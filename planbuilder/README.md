@@ -131,6 +131,13 @@ Click **Studio** in the top bar. The model is shown the way it gets built, on a 
 - A line with no price shows **"— no price"**, adds $0 and is counted at the top (*"12 with no price — not in the total"*) and on its layer.
 - **Include framing, foundation & MEP** adds Studio's structure lines (figured from the drawing); their unit price is the Studio rate (typing one sets that rate for the plan).
 - Hidden in the customer view, like every price.
+## Live 3D: sun, doors, tour, video, drag and drop
+- **☀ Time of day** (3D toolbar): drag the slider and the sun moves across the sky (east in the morning, south at noon, west in the evening; plan up is north), shadows follow, dawn and dusk turn warm, and at night the sky goes dark and the rooms light up (lit windows). **☀ ▶** plays a whole day; double-click the slider for the standard light.
+- **🚪 Doors:** click a door that is already selected to swing it open or shut, or open / shut them all. In **🚶 Walk**, doors open as you reach them and close behind you.
+- **🎬 Tour:** the camera circles the house, looks down into the rooms, then visits each room at eye height with its name on screen, and ends outside. Press again to stop.
+- **⏺ Record:** saves what the 3D view shows to a video file (.webm; Chrome / Edge) — press 🎬 Tour while recording for a presentation video, or move around yourself.
+- **Drag from the product list onto the 3D:** furniture and fixtures land where you drop them, doors and windows on the wall you drop them on, flooring / paint / siding / roofing on the floor, wall, room or roof under the pointer.
+- New pieces pop into place, and a ripple runs across the ground when a style or furniture is applied.
 
 ## Damage, entered estimates and the customer view
 > **Hidden for now (owner 12/7):** water / fire damage (mitigation) — the job types and templates, damage marking, *Show damage*, the drying log, moisture map, equipment and the 💧 Drying & repairs view — is switched off by one flag, `FEATURES.mitigation` in `js/features.js`. The code is kept. To try it in one browser: `localStorage.setItem('pb.feature.mitigation', '1')` and reload. The two sections below describe it with the flag on.
@@ -247,6 +254,7 @@ Each project's estimate is priced from **your catalog prices** (the default) or 
 | `js/dress.js`, `js/dress3d.js` | The front of the building, storefront pieces (sign, canopy, fins, accent panels, parapet) and their quantities; the site around the building; their 3D |
 | `js/photomatch.js` | 📷 Match photo: Google Earth / satellite links for the address, reference photos (add, shrink, keep), overlay and side by side, saved camera views, photo under the 2D plan |
 | `js/fixtures3d.js` | Detailed cabinets, vanities, toilets, tubs, showers and appliances for the 3D view |
+| `js/live3d.js` | Live 3D: sun and time of day, night lights, opening doors, the tour, video recording, drag-and-drop onto the 3D, pop-in and ripple |
 | `vendor/pdfjs/` | pdf.js 4.10 (Apache-2.0, see `PDFJS-LICENSE.txt`) for reading PDF plans, served from here |
 | `vendor/web-ifc/` | web-ifc 0.0.77 (MPL-2.0, see its `LICENSE.md` and `README.md`) for reading IFC files, served from here; loaded only when an IFC is imported |
 | `vendor/` | Three.js r170 and its add-ons in `vendor/addons/` (orbit controls, studio light, rounded boxes, glow, .glb export, and the .glb / .gltf, .obj / .mtl, .dae, .fbx loaders with fflate for .fbx; MIT, see `THREE-LICENSE.txt`), served from here so it works without the internet |
@@ -259,6 +267,7 @@ Each project's estimate is priced from **your catalog prices** (the default) or 
 | `tests/crm.smoke.cjs` | Browser test of CRM prices with the CRM's storage filled in: reading it, linking (typed, hourly, automatic + check), estimate prices, tax & margin, Studio rates, a CRM price change, customer view (same way to run) |
 | `tests/auth.smoke.cjs` | Browser test of the sign-in (with a stand-in sign-in service): refused people, starting password, staff in, shared CRM session, refresh, idle sign-out, CRM sign-out, Sign out (same way to run) |
 | `tests/photomatch.smoke.cjs` | Browser test of Match photo: the address links, adding photos (a non-picture skipped), shrinking, overlay / side by side, saving and flying to a view, using a photo on the 2D plan, Turn picture, kept after reload (same way to run) |
+| `tests/live.smoke.cjs` | Browser test of the live 3D: sun by hour, night lights, play a day, doors (all, one, walking up), drag-and-drop (furniture, floor, window), pop-in, the tour and its video (same way to run) |
 | `tests/save.smoke.cjs` | Browser test of saving to the computer, Done – save & remove, reopening a job (with its custom products, photos, renditions), versions, the note after saving, and the weekly clean-up (same way to run) |
 | `tests/realism.smoke.cjs` | Browser test of the realistic 3D: sign / canopy / fin / panel toggles and their Studio lines, storefront fill, dark stage vs. Present, site dressing and making it editable, Studio x-ray colors and Finished, hover labels, detailed fixtures, pool and border pricing, stamped patterns, customer view (same way to run) |
 | `tests/water.test.js` | `node planbuilder/tests/water.test.js` — water math (flood cuts less doors, readings status, equipment-days, dry-by, room status, estimate lines with no labor / no made-up price) and the ESX / PDF / CSV / Excel readers on the synthetic fixtures (`tests/fixtures/make-water-fixtures.py`) |
