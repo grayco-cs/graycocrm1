@@ -4,9 +4,10 @@
 
 import * as THREE from 'three';
 import { installLive } from './live3d.js';
+import { refine as refineKind, showGroup, build as buildFurniture, makeKit } from './furniture3d.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { surfaceKind, surfaceSpec, surfaceCanvas } from './surfaces.js';
+import { surfaceKind, surfaceSpec, surfaceCanvas, surfaceBump } from './surfaces.js';
 import { wallLength, wallPieces, wallHeight, wallOpenings, pointInPoly, roofTriangles, bbox, lerp, projectOnSeg, polyArea, centroid, ridgeAxis as ridgeAxisOf, insetPoly } from './geom.js';
 import { findProduct } from './catalog.js';
 import { FLOOR_DEPTH, wallsAtPoint } from './model.js';
@@ -33,6 +34,9 @@ function shade(hex, k) {
   const f = v => Math.max(0, Math.min(255, Math.round(v * k)));
   return '#' + [f(n >> 16 & 255), f(n >> 8 & 255), f(n & 255)].map(v => v.toString(16).padStart(2, '0')).join('');
 }
+
+// Seen on screen: it and every group it sits in are visible (hidden furniture groups can't be clicked).
+function shown(o) { for (; o; o = o.parent) if (!o.visible) return false; return true; }
 
 // A box with softly rounded edges (radius clamped to fit), so nothing in the model looks blocky.
 function RB(w, h, d, r = 0.07) {
@@ -75,7 +79,7 @@ export class View3D {
     this.texCache = new Map();
     this.matCache = new Map();
     let present = false; try { present = localStorage.getItem('pb.present') === '1'; } catch (e) { /* storage blocked */ }
-    this.opts = { showRoof: true, upTo: -1, cutaway: false, ceilings: false, phaseView: 'after', highlightNew: false, damage: false, holo: false, spin: false, studio: false, present };
+    this.opts = { hide: (() => { try { return new Set(JSON.parse(localStorage.getItem('pb.pref.hide3d') || '[]')); } catch (e) { return new Set(); } })(), showRoof: true, upTo: -1, cutaway: false, ceilings: false, phaseView: 'after', highlightNew: false, damage: false, holo: false, spin: false, studio: false, present };
     this._lights();
     this._ground();
     this._applyLook();
@@ -324,6 +328,9 @@ export class View3D {
       m = new Ctor({ map: tx, roughness: spec.roughness, metalness: spec.metal, side: opts.side ?? THREE.FrontSide });
       if (kind === 'stoneSlab') { m.clearcoat = 1; m.clearcoatRoughness = 0.12; }
       if (kind === 'water') { m.clearcoat = 1; m.clearcoatRoughness = 0.02; m.envMapIntensity = 1.4; }
+      const bump = surfaceBump(kind);
+      if (bump) { m.bumpMap = tx; m.bumpScale = bump; }   // grout, plank seams, mortar and weave catch the light
+      if (kind === 'wood' && !opts.side) { m.roughness = 0.42; }   // finished floors have a soft sheen
       m.userData.repeatFt = spec.span;
       this.matCache.set(key, m);
     }
@@ -385,6 +392,7 @@ export class View3D {
     if (this.opts.highlightNew || this.opts.damage) this._markRoofs();
     if (this.opts.holo) this._holoize();
     try { applyLayers(this); } catch (e) { console.warn(e); }   // layers: show / hide / see-through / X-ray (layers.js)
+    this._applyHide();   // Show ▾ groups the person turned off stay off (layers above turn whole layers back on)
     try { if (this.app.tradeFilter3d) this.app.tradeFilter3d(this); } catch (e) { console.warn(e); }   // patch PBTRADES: trades on / off (pbtrades.js)
     this._fitShadowsToModel();
     if (this._sel) this.setSelection(this._sel, true);
@@ -394,7 +402,8 @@ export class View3D {
   }
 
   // Layers changed (layers.js): show / hide / fade the pieces in place, no rebuild.
-  layersChanged() { if (this.opts.studio) return; applyLayers(this); try { if (this.app.tradeFilter3d) this.app.tradeFilter3d(this); } catch (e) { console.warn(e); } this.render(); }
+  _applyHide() { const hide = this.opts.hide; if (!hide || !hide.size) return; this.root.traverse(o => { if (o.isGroup && o.userData.show && hide.has(o.userData.show)) o.visible = false; }); }
+  layersChanged() { if (this.opts.studio) return; applyLayers(this); this._applyHide(); try { if (this.app.tradeFilter3d) this.app.tradeFilter3d(this); } catch (e) { console.warn(e); } this.render(); }
 
   // ---- phases: Before = existing + what gets torn out; After = existing + new work ----
   showPhase(o) {
@@ -434,7 +443,7 @@ export class View3D {
   setSelection(sel, again) {
     if (this.opts.studio) { this._sel = sel; return; }
     if (this._hl) this._hl.forEach(([o, m]) => { o.material = m; });
-    this._hl = []; this._sel = sel;
+    this._hl = []; this._sel = sel; this._hlAt = performance.now();
     if (sel) {
       this.root.traverse(o => {
         if (!o.isMesh || !o.userData.pick || o.userData.pick.id !== sel.id) return;
@@ -651,7 +660,10 @@ export class View3D {
     const fk = this.opts.holo ? null : fixtureKind(p, type);
     // is there a wall right behind this local point of the item? (tile surrounds only go where there is a wall)
     const near = (lx, lz) => { const a = -it.rot * Math.PI / 180, wx = it.x + lx * Math.cos(a) + lz * Math.sin(a), wz = it.y - lx * Math.sin(a) + lz * Math.cos(a); return level.walls.some(w => projectOnSeg({ x: wx, y: wz }, w.a, w.b).d < (w.thickness || 0.5) / 2 + 0.7); };
-    if (fk && buildFixture(fk, add, it, p, m, this.counterMat(it, level), level, near)) { /* detailed piece */ }
+    const kind = this.opts.holo ? null : refineKind(p);
+    grp.userData.show = showGroup(p);
+    if (fk && buildFixture(fk, add, it, p, m, this.counterMat(it, level), level, near)) { /* detailed piece (fixtures3d.js) */ }
+    else if (kind && buildFurniture(kind, { W, D, H, add, K: this.kit(), color, p, it, level, main: m, grp, art: kind === 'art' || kind === 'tv' ? this.artTexture(it.id, it.color || color) : null })) { /* drawn as a real shape (furniture3d.js) */ }
     else if (type === 'base') {
       add(RB(W, H - 0.15, D - 0.1), m, 0, (H - 0.15) / 2, 0.05);
       add(RB(W + 0.05, 0.15, D + 0.05, 0.04), this.counterMat(), 0, H - 0.075, 0);
@@ -754,8 +766,10 @@ export class View3D {
       add(RB(W, H, D), m, 0, H / 2, 0);
     }
     if (p && ['landscape', 'hardscape', 'outdoor'].includes(p.category) && level.elevation === 0) grp.position.y -= FLOOR_DEPTH * (this._onSlab(it, level) ? 0 : 1);
+    if (this.opts.hide && this.opts.hide.has(grp.userData.show)) grp.visible = false;   // 3D toolbar → Show ▾
     g.add(this._tag(grp, 4, type === 'tree' || type === 'shrub' ? 'pop' : 'drop'));
   }
+  kit() { return this._kit || (this._kit = makeKit(this)); }
   // Is a placed item inside a (non-outdoor) room, i.e. standing on the slab rather than the ground?
   _ball(detail, seed) { const k = detail + '|' + (seed % 4); this._balls = this._balls || {}; const g = this._balls[k] || (this._balls[k] = noisyBall(detail, 0.15, seed % 4 + 1)); g.userData.keepGeo = true; return g; }
   _onSlab(it, level) { return level.rooms.some(r => !r.outdoor && pointInPoly({ x: it.x, y: it.y }, r.points)); }
@@ -834,7 +848,11 @@ export class View3D {
       if (k === 'grow') { const e = Math.max(0.001, ease(p)); o.scale.y = a.scale.y * e; o.position.y = a.pos.y - a.h / 2 + (a.h * e) / 2; }
       else if (k === 'rise') { o.position.y = a.pos.y - 0.8 * (1 - ease(p)); }
       else if (k === 'pop') { const e = Math.max(0.001, back(p)); o.scale.set(a.scale.x * e, a.scale.y * e, a.scale.z * e); }
-      else if (k === 'drop') { o.position.y = a.pos.y + 7 * (1 - back(p)); }
+      else if (k === 'drop') {   // fall in, then squash and settle
+        o.position.y = a.pos.y + 7 * (1 - ease(Math.min(1, p / 0.7)));
+        const q = p < 0.7 ? 0 : (p - 0.7) / 0.3, sq = Math.sin(q * Math.PI) * 0.12 * (1 - q * 0.4);
+        o.scale.set(a.scale.x * (1 + sq * 0.5), a.scale.y * (1 - sq), a.scale.z * (1 + sq * 0.5));
+      }
       else if (k === 'lower') { o.position.y = a.pos.y + 14 * (1 - ease(p)); }
     };
     items.forEach(o => apply(o, 0));
