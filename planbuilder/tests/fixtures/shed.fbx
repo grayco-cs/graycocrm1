@@ -1,0 +1,42 @@
+; FBX 7.3.0 project file
+; ----------------------------------------------------
+FBXHeaderExtension:  {
+	FBXHeaderVersion: 1003
+	FBXVersion: 7300
+	Creator: "make-fixtures.py"
+}
+GlobalSettings:  {
+	Version: 1000
+	Properties70:  {
+		P: "UpAxis", "int", "Integer", "",1
+		P: "UnitScaleFactor", "double", "Number", "",1
+	}
+}
+Objects:  {
+	Geometry: 1001, "Geometry::Shed", "Mesh" {
+		Vertices: *30 {
+			a: 0.00,0.00,0.00,304.80,0.00,0.00,304.80,0.00,243.84,0.00,0.00,243.84,0.00,243.84,0.00,304.80,243.84,0.00,304.80,243.84,243.84,0.00,243.84,243.84,0.00,335.28,121.92,304.80,335.28,121.92
+		}
+		PolygonVertexIndex: *34 {
+			a: 0,1,5,-5,1,2,6,-6,2,3,7,-7,3,0,4,-8,0,3,2,-2,5,6,-10,7,4,-9,4,5,9,-9,6,7,8,-10
+		}
+		GeometryVersion: 124
+	}
+	Model: 1002, "Model::Shed", "Mesh" {
+		Version: 232
+		Properties70:  {
+		}
+	}
+	Material: 1003, "Material::Siding", "" {
+		Version: 102
+		ShadingModel: "lambert"
+		Properties70:  {
+			P: "DiffuseColor", "Color", "", "A",0.8,0.74,0.6
+		}
+	}
+}
+Connections:  {
+	C: "OO",1002,0
+	C: "OO",1001,1002
+	C: "OO",1003,1002
+}

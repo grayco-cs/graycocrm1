@@ -87,7 +87,7 @@ const RATE_INFO = Object.fromEntries(RATE_LIST.map(([k, label, unit]) => [k, { l
 export function structureType(P) {
   const s = P.settings && P.settings.structure;
   if (s === 'steel' || s === 'wood') return s;
-  return P.type === 'commercial' ? 'steel' : 'wood';
+  return /^commercial/.test(P.type) ? 'steel' : 'wood';   // commercial new build or remodel / build-out
 }
 
 const ph = o => (o && o.phase) || 'new';

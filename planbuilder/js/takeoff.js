@@ -122,8 +122,9 @@ export function computeTakeoff(project, catalog, opts = {}) {
       if (r.wallFinishId) add(r.wallFinishId, st.wallArea, 'SF', where, s.wallWaste);
       const ceil = r.ceilingId || s.ceilingFinishId;
       if (ceil) add(ceil, st.area, 'SF', where, s.wallWaste, r.ceilingId ? '' : 'ceilings');
-      if (r.baseboard !== false && s.baseboardId) add(s.baseboardId, st.baseLF, 'LF', where, s.wallWaste);
-      if (s.drywallId && !r.ceilingId) add(s.drywallId, st.area, 'SF', where, s.wallWaste, 'ceilings');
+      const base = r.baseboardId || s.baseboardId;
+      if (r.baseboard !== false && base) add(base, st.baseLF, 'LF', where, s.wallWaste);
+      if ((r.drywallId || s.drywallId) && !r.ceilingId) add(r.drywallId || s.drywallId, st.area, 'SF', where, s.wallWaste, 'ceilings');
     });
     // Walls: drywall faces, exterior finish
     level.walls.forEach(w => {
@@ -137,6 +138,8 @@ export function computeTakeoff(project, catalog, opts = {}) {
       } else {
         lv.intWallLF += L;
         if (s.drywallId) add(w.finishIn || s.drywallId, face * 2, 'SF', `${level.name}: walls`, s.wallWaste, 'walls');
+        // inside-wall framing priced by the wall (commercial metal studs); Studio's structure lines replace it
+        if (s.framingId && !s.includeStructure) add(s.framingId, face, 'SF', `${level.name}: walls`, 0, 'framing');
       }
     });
     level.openings.forEach(o => {
@@ -144,6 +147,11 @@ export function computeTakeoff(project, catalog, opts = {}) {
       if (ph(o) === 'demo') { add('lb-demo-opening', 1, 'EA', `${level.name}: doors & windows to remove`); return; }
       summary.openings++;
       if (o.productId) add(o.productId, 1, 'EA', `${level.name}: doors & windows`);
+      // door casing: both faces of an inside door, the inside face of an outside one (not garage or storefront)
+      if (s.casingId && o.type === 'door' && o.width < 7.5) {
+        const w = level.walls.find(x => x.id === o.wallId), p = findProduct(catalog, o.productId);
+        if (w && !(p && (p.category === 'commercial' || /garage/i.test(p.name)))) add(s.casingId, (2 * (o.height || 6.67) + o.width) * (w.exterior ? 1 : 2), 'LF', `${level.name}: doors & windows`, s.wallWaste, 'casing');
+      }
     });
     level.items.forEach(it => {
       if (ph(it) === 'existing') return;
@@ -232,6 +240,15 @@ export function computeTakeoff(project, catalog, opts = {}) {
   const order = ['structure', 'roofing', 'siding', 'masonry', 'window', 'door', 'drywall', 'paint', 'trim', 'flooring', 'tile', 'cabinet', 'countertop', 'plumbing', 'appliance', 'electrical', 'commercial', 'outdoor', 'hardscape', 'landscape', 'furniture', 'labor', 'other'];
   out.sort((a, b) => (order.indexOf(a.category) - order.indexOf(b.category)) || a.name.localeCompare(b.name));
 
+  // Products with no price or no labor entered yet (build-standard products, items made from plan text):
+  // listed so the owner can price them in 📦 Catalog. Nothing is made up for them.
+  const needs = [];
+  out.forEach(l => {
+    const p = l.productId ? findProduct(catalog, l.productId) : null; if (!p || l.priced === 'list') return;
+    const lab = p.laborNeeded && !(+p.labor > 0), mat = (p.priceNeeded || p.fromPlans) && !(+p.price > 0);
+    if ((lab || mat) && !needs.some(n => n.productId === p.id)) needs.push({ productId: p.id, name: p.name, labor: lab, price: mat, fromPlans: !!p.fromPlans });
+  });
+  if (needs.length) warnings.push(`⚑ Labor price needed: ${needs.length} item${needs.length > 1 ? 's' : ''} on this estimate ha${needs.length > 1 ? 've' : 's'} no ${needs.some(n => n.price) ? 'price or labor' : 'labor'} entered yet (${needs.map(n => n.name).join('; ')}). Enter them in 📦 Catalog.`);
   const material = out.reduce((t, l) => t + l.material, 0);
   const labor = out.reduce((t, l) => t + l.laborTotal, 0);
   const tax = out.reduce((t, l) => t + (l.taxBase || 0), 0) * (s.taxRate || 0) / 100;
@@ -244,7 +261,7 @@ export function computeTakeoff(project, catalog, opts = {}) {
   const gkey = l => byRoom ? (l.sources && l.sources[0]) || l.source || 'Other' : l.category;
   out.forEach(l => { const k = gkey(l); let g = groups.find(x => x.key === k); if (!g) { g = { key: k, category: l.category, name: byRoom ? k : categoryName(l.category), lines: [], total: 0 }; groups.push(g); } g.lines.push(l); g.total += l.total; });
   if (byRoom) groups.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
-  return { lines: out, groups, totals, summary, warnings, pricedFrom: book ? book.name : 'Your catalog prices', book: !!book, byRoom };
+  return { lines: out, groups, totals, summary, warnings, needsPrice: needs, pricedFrom: book ? book.name : 'Your catalog prices', book: !!book, byRoom };
 }
 
 export function estimateCSV(project, t) {

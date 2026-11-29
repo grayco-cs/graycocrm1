@@ -161,7 +161,7 @@ export function parseDXF(text) {
     }
   }
   flush();
-  const segs = [], texts = [], arcs = [];
+  const segs = [], texts = [], arcs = [], circles = [], dims = [];
   const val = (g, code, d = 0) => { const f = g.find(x => x[0] === code); return f ? f[1] : d; };
   const emit = (ents, T, depth, layerOver) => {
     let poly = null;
@@ -170,11 +170,19 @@ export function parseDXF(text) {
       const P = (x, y) => T(+x, +y);
       if (e.type === 'LINE') segs.push({ a: P(val(g, 10), val(g, 20)), b: P(val(g, 11), val(g, 21)), layer });
       else if (e.type === 'LWPOLYLINE') {
-        const pts = []; let x = null;
-        g.forEach(([c, v]) => { if (c === 10) x = +v; if (c === 20 && x != null) { pts.push(P(x, +v)); x = null; } });
-        const closed = (+val(g, 70, 0)) & 1;
-        for (let k = 0; k + 1 < pts.length; k++) segs.push({ a: pts[k], b: pts[k + 1], layer });
-        if (closed && pts.length > 2) segs.push({ a: pts[pts.length - 1], b: pts[0], layer });
+        // vertices with their bulge (code 42: the segment to the next vertex is an arc, tan(sweep / 4))
+        const raw = []; let cur = null;
+        g.forEach(([c, v]) => { if (c === 10) { cur = { x: +v, y: 0, bulge: 0 }; raw.push(cur); } else if (c === 20 && cur) cur.y = +v; else if (c === 42 && cur) cur.bulge = +v; });
+        const closed = (+val(g, 70, 0)) & 1, n = raw.length;
+        for (let k = 0; k < (closed ? n : n - 1); k++) {
+          const p = raw[k], q = raw[(k + 1) % n];
+          if (Math.abs(p.bulge) > 0.05) {
+            // the arc's middle point, then all three through the transform
+            const ch = hyp(q.x - p.x, q.y - p.y), sag = p.bulge * ch / 2, mx = (p.x + q.x) / 2, my = (p.y + q.y) / 2;
+            const nx = (q.y - p.y) / ch, ny = -(q.x - p.x) / ch;
+            arcs.push(arc3(P(p.x, p.y), P(mx + nx * sag, my + ny * sag), P(q.x, q.y), layer));
+          } else segs.push({ a: P(p.x, p.y), b: P(q.x, q.y), layer });
+        }
       } else if (e.type === 'POLYLINE') poly = { pts: [], closed: (+val(g, 70, 0)) & 1, layer };
       else if (e.type === 'VERTEX' && poly) poly.pts.push(P(val(g, 10), val(g, 20)));
       else if (e.type === 'SEQEND' && poly) {
@@ -184,8 +192,19 @@ export function parseDXF(text) {
       } else if (e.type === 'TEXT' || e.type === 'MTEXT') {
         let s = g.filter(([c]) => c === 3).map(x => x[1]).join('') + val(g, 1, '');
         s = s.replace(/\\[PpNn]/g, ' ').replace(/\\[A-Za-z][^;]*;/g, '').replace(/[{}]/g, '').replace(/%%[cdp]/gi, '').trim();
-        if (s) texts.push({ ...P(val(g, 10), val(g, 20)), text: s, layer });
-      } else if (e.type === 'ARC') arcs.push({ c: P(val(g, 10), val(g, 20)), layer });
+        if (s) texts.push({ ...P(val(g, 10), val(g, 20)), text: s, layer, h: +val(g, 40, 0) });
+      } else if (e.type === 'ARC') {
+        const cx = +val(g, 10), cy = +val(g, 20), r = +val(g, 40), a0 = (+val(g, 50, 0)) * Math.PI / 180;
+        let a1 = (+val(g, 51, 0)) * Math.PI / 180; if (a1 <= a0) a1 += Math.PI * 2;
+        const at = a => P(cx + r * Math.cos(a), cy + r * Math.sin(a));
+        arcs.push(arc3(at(a0), at((a0 + a1) / 2), at(a1), layer));
+      } else if (e.type === 'CIRCLE') {
+        const c = P(val(g, 10), val(g, 20)), e1 = P(+val(g, 10) + +val(g, 40), +val(g, 20));
+        circles.push({ c, r: hyp(e1.x - c.x, e1.y - c.y), layer });
+      } else if (e.type === 'DIMENSION') {
+        const t = String(val(g, 1, '')).replace(/\\[A-Za-z][^;]*;/g, '').replace(/[{}]/g, '').trim();
+        dims.push({ p1: P(val(g, 13), val(g, 23)), p2: P(val(g, 14), val(g, 24)), measured: +val(g, 42, 0), text: t === '<>' ? '' : t, layer });
+      }
       else if (e.type === 'INSERT' && depth < 4) {
         const b = blocks.get(val(g, 2, '')); if (!b) return;
         const ix = +val(g, 10), iy = +val(g, 20), sx = +val(g, 41, 1) || 1, sy = +val(g, 42, 1) || 1, rot = (+val(g, 50, 0)) * Math.PI / 180, c = Math.cos(rot), s = Math.sin(rot);
@@ -194,7 +213,81 @@ export function parseDXF(text) {
     });
   };
   emit(top, (x, y) => ({ x, y }), 0, null);
-  return { segs, texts, arcs, units, layers: [...new Set(segs.map(s => s.layer))] };
+  return { segs, texts, arcs, circles, dims, units, layers: [...new Set(segs.map(s => s.layer))] };
+}
+// An arc through three points (drawing units): centre, radius, sweep, the two ends and the middle.
+function arc3(p0, pm, p1, layer) {
+  const ax = p0.x, ay = p0.y, bx = pm.x, by = pm.y, cx = p1.x, cy = p1.y;
+  const d = 2 * (ax * (by - cy) + bx * (cy - ay) + cx * (ay - by));
+  if (Math.abs(d) < 1e-12) return { c: pm, r: 0, p0, p1, pm, sweep: 0, layer };
+  const ux = ((ax * ax + ay * ay) * (by - cy) + (bx * bx + by * by) * (cy - ay) + (cx * cx + cy * cy) * (ay - by)) / d;
+  const uy = ((ax * ax + ay * ay) * (cx - bx) + (bx * bx + by * by) * (ax - cx) + (cx * cx + cy * cy) * (bx - ax)) / d;
+  const r = hyp(ax - ux, ay - uy), ang = v => Math.atan2(v.y - uy, v.x - ux);
+  let sweep = Math.abs(ang(p1) - ang(p0)); if (sweep > Math.PI) sweep = Math.PI * 2 - sweep;
+  if (hyp(pm.x - (ax + cx) / 2, pm.y - (ay + cy) / 2) > r) sweep = Math.PI * 2 - sweep;   // the long way round
+  return { c: { x: ux, y: uy }, r, p0, p1, pm, sweep, layer };
+}
+
+/**
+ * Check the drawing's units against its dimensions: a dimension's text (36'-0") over the length it measures
+ * (432 drawing units) says the units (inches). parseLen: text -> feet. Returns { units, agree, total, ftPerUnit } or null.
+ */
+export function dxfDimensionUnits(dxf, parseLen) {
+  const ratios = [];
+  (dxf.dims || []).forEach(d => {
+    if (!d.text) return;
+    const ft = parseLen(d.text); if (!(ft > 0)) return;
+    const len = d.measured > 0 ? d.measured : hyp(d.p2.x - d.p1.x, d.p2.y - d.p1.y);
+    if (len > 0) ratios.push(ft / len);
+  });
+  if (!ratios.length) return null;
+  let best = null;
+  Object.entries(DXF_UNITS).forEach(([code, k]) => {
+    const agree = ratios.filter(r => Math.abs(r / k - 1) < 0.03).length;
+    if (agree && (!best || agree > best.agree)) best = { units: +code, agree, total: ratios.length, ftPerUnit: k };
+  });
+  return best || { units: 0, agree: 0, total: ratios.length, ftPerUnit: ratios.sort((a, b) => a - b)[ratios.length >> 1] };
+}
+
+/**
+ * Door swings: a quarter-circle arc (ARC, or a bulged polyline) whose centre sits on a wall is a door: the
+ * hinge at the centre, the leaf as wide as the radius, swinging to the side the arc bulges to.
+ * Updates the matching opening (type, width, hinge, swing) or adds a door where the wall has no gap.
+ * walls / openings in feet (plan, y down); arcs in drawing units. Returns how many swings were used.
+ */
+export function doorsFromArcs(walls, openings, arcs, ftPerUnit) {
+  const k = ftPerUnit, F = p => ({ x: p.x * k, y: -p.y * k });
+  let used = 0;
+  arcs.forEach(a0 => {
+    const r = a0.r * k, sw = (a0.sweep || 0) * 180 / Math.PI;
+    if (!(r >= 1.4 && r <= 4.6) || sw < 60 || sw > 120) return;
+    const c = F(a0.c), ends = [F(a0.p0), F(a0.p1)];
+    let best = null;
+    walls.forEach((w, wi) => {
+      const L = hyp(w.b.x - w.a.x, w.b.y - w.a.y); if (L < 1) return;
+      const u = { x: (w.b.x - w.a.x) / L, y: (w.b.y - w.a.y) / L }, n = { x: -u.y, y: u.x };
+      const off = p => (p.x - w.a.x) * n.x + (p.y - w.a.y) * n.y, along = p => (p.x - w.a.x) * u.x + (p.y - w.a.y) * u.y;
+      const tol = (w.t || 0.4) / 2 + 0.45;
+      if (Math.abs(off(c)) > tol) return;
+      ends.forEach((e, ei) => {
+        if (Math.abs(off(e)) > tol) return;               // the closed position lies along the wall
+        const s0 = along(c), s1 = along(e);
+        if (Math.min(s0, s1) < -0.6 || Math.max(s0, s1) > L + 0.6) return;
+        const side = off(ends[1 - ei]);
+        if (Math.abs(side) < r * 0.5) return;
+        const score = Math.abs(off(c)) + Math.abs(off(e));
+        if (!best || score < best.score) best = { wi, L, s0, s1, side, score };
+      });
+    });
+    if (!best) return;
+    used++;
+    const mid = clamp((best.s0 + best.s1) / 2, r / 2, best.L - r / 2);
+    const swing = { type: 'door', width: Math.round(r * 12) / 12, hinge: best.s0 < best.s1 ? 'left' : 'right', flip: best.side < 0, arc: true };
+    const hit = openings.find(o => o.wall === best.wi && Math.abs(o.c - mid) < Math.max(o.width, r) / 2 + 0.3);
+    if (hit) { Object.assign(hit, swing); hit.c = mid; }
+    else openings.push({ wall: best.wi, c: mid, ink: 0, ...swing });
+  });
+  return used;
 }
 // Feet per drawing unit (DXF $INSUNITS; unitless architectural drawings are usually inches).
 export function dxfScale(units) { return DXF_UNITS[units] || 1 / 12; }
@@ -476,10 +569,21 @@ export function applyImport(level, plan, settings, M, products, opts = {}) {
     let prod = o.type === 'window' ? products.window : w.exterior ? (width >= 7.5 ? products.garage : products.extDoor) : (width > 4.2 ? products.cased : products.door);
     const op = M.addOpening(level, w, clamp(o.c / L, 0.01, 0.99), prod);
     op.width = width; if (opts.phase) op.phase = opts.phase;
+    if (o.height > 0) op.height = Math.round(o.height * 12) / 12;
+    if (o.sill != null && o.type === 'window') op.sill = Math.round(o.sill * 12) / 12;
+    if (o.hinge) { op.hinge = o.hinge; op.flip = !!o.flip; op._keepSwing = true; }
+    op.plan = { ...(o.plan || {}), width: op.width };   // the drawing's own size wins over a standard door's
+    if (o.specText) op.specText = o.specText;
     if (op.type === 'window') windows++; else doors++;
   });
   rooms.forEach(r => { const rm = M.addRoom(level, r.points, { name: r.name, phase: opts.phase }); if (opts.phase) rm.phase = opts.phase; });
-  if (M.swingDoorsIntoRooms) M.swingDoorsIntoRooms(level);
+  if (M.swingDoorsIntoRooms) {
+    // the drawing's own swings win; the other doors turn to swing into their rooms
+    const keep = level.openings.filter(o => o._keepSwing).map(o => [o, o.flip]);
+    M.swingDoorsIntoRooms(level);
+    keep.forEach(([o, f]) => { o.flip = f; });
+  }
+  level.openings.forEach(o => { delete o._keepSwing; });
   return { walls: made.length, doors, windows, rooms: rooms.length, area: rooms.reduce((a, r) => a + r.area, 0) };
 }
 
@@ -510,9 +614,11 @@ export function planFromDXF(dxf, ftPerUnit) {
     return c >= 2 ? 1 : 0;
   };
   const cw = cleanWalls(dw.segs, { gapInk, windowInk: 0.5 });
+  const swings = doorsFromArcs(cw.walls, cw.openings, dxf.arcs || [], ftPerUnit);
   const fr = findRooms(cw.walls);
   nameRooms(fr.rooms, dxf.texts.map(t => ({ x: t.x * ftPerUnit, y: -t.y * ftPerUnit, text: t.text })));
-  return { ...cw, rooms: fr.rooms, outside: fr.outside, mode: dw.mode };
+  const columns = (dxf.circles || []).filter(c => c.r * ftPerUnit < 2).length;
+  return { ...cw, rooms: fr.rooms, outside: fr.outside, mode: dw.mode, swings, columns };
 }
 // Move a plan so its top-left corner sits at (0, 0).
 export function normalizePlan(plan) {

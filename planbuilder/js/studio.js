@@ -98,7 +98,7 @@ export function installStudio(app) {
           <button class="st-eye" aria-label="Show or hide ${esc(s.name)}">${sc && sc.st.hidden.has(s.id) ? EYE_OFF : EYE}</button></li>`).join('')}
       </ul>
       <div class="st-opts">
-        <label>Structure <select id="st-type"><option value="auto">Auto (${P.type === 'commercial' ? 'steel' : 'wood'})</option><option value="wood">Wood frame</option><option value="steel">Steel frame</option></select></label>
+        <label>Structure <select id="st-type"><option value="auto">Auto (${/^commercial/.test(P.type) ? 'steel' : 'wood'})</option><option value="wood">Wood frame</option><option value="steel">Steel frame</option></select></label>
         <label class="price-only"><input type="checkbox" id="st-inc"> Include structure, MEP &amp; site in the estimate</label>
         <button class="btn price-only" id="st-rates">Unit rates…</button>
       </div>`;
