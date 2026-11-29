@@ -54,7 +54,7 @@ export function installStudio(app) {
     const hit = sc.hit(e);
     if (!hit) { tip.hidden = true; return; }
     const m = hit.object.userData.member || {}, sys = (this._studioA.systems.find(x => x.id === hit.object.userData.sys) || { name: 'Existing', color: '#7a828c' });
-    tip.innerHTML = `<i style="background:${sys.color}"></i><b>${esc(m.label || sys.name)}</b>` + (m.cost > 0 ? `<span class="price-only">${m0(m.cost * (this._studioA.markupFactor || 1))}</span>` : '') + `<small>${esc(sys.name)}</small>`;
+    tip.innerHTML = `<i style="background:${sys.color}"></i><b>${esc(m.label || sys.name)}</b>` + `<small>${esc(sys.name)}</small>` + (m.cost > 0 ? `<span class="price-only">${mK(m.cost * (this._studioA.markupFactor || 1))}</span>` : '');
     const r = $('#stage').getBoundingClientRect();
     tip.style.left = (e.clientX - r.left + 14) + 'px'; tip.style.top = (e.clientY - r.top - 12) + 'px';
     tip.hidden = false;

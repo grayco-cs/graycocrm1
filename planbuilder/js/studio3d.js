@@ -4,6 +4,9 @@
 
 import * as THREE from 'three';
 import { wallLength, wallHeight, wallPieces, wallOpenings, bbox, polyArea, centroid } from './geom.js';
+import { storefrontPlan } from './dress.js';
+import { buildPiece, buildParapet, buildSite, contactShadow } from './dress3d.js';
+import { FLOOR_DEPTH } from './model.js';
 
 const GHOST = '#8d97a3';
 
@@ -26,6 +29,11 @@ export class StudioScene {
       else if (kind === 'lit') m = new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.22, roughness: 0.35, metalness: 0.3, side: THREE.DoubleSide });
       else if (kind === 'litSkin') m = new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.3, transparent: true, opacity: 0.55, depthWrite: false, roughness: 0.5, side: THREE.DoubleSide });
       else if (kind === 'line') m = new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.32 });
+      // x-ray: the finished shell see-through, studs faint, partitions light, so steel, ducts and pipes read
+      else if (kind === 'shell') m = new THREE.MeshStandardMaterial({ color: '#efe9dc', transparent: true, opacity: 0.17, depthWrite: false, roughness: 0.6, side: THREE.DoubleSide });
+      else if (kind === 'stud') m = new THREE.MeshStandardMaterial({ color, transparent: true, opacity: 0.16, depthWrite: false, roughness: 0.7 });
+      else if (kind === 'partition') m = new THREE.MeshStandardMaterial({ color: '#e6eaee', transparent: true, opacity: 0.34, depthWrite: false, roughness: 0.6, side: THREE.DoubleSide });
+      else if (kind === 'roofskin') m = new THREE.MeshStandardMaterial({ color, transparent: true, opacity: 0.14, depthWrite: false, roughness: 0.7, side: THREE.DoubleSide });
       else m = new THREE.MeshStandardMaterial({ color, roughness: 0.55, metalness: 0.15, side: THREE.DoubleSide });
       this.mats.set(key, m);
     }
@@ -46,7 +54,15 @@ export class StudioScene {
       return lg;
     };
     const unit = new THREE.BoxGeometry(1, 1, 1);
+    const SF = A.members.some(m => m.type === 'dress') ? storefrontPlan(P, this.app.catalog) : null;
     A.members.forEach(m => {
+      if (m.type === 'dress') {
+        if (!SF) return;
+        const o = m.part === 'parapet' ? buildParapet(v, P, SF) : buildPiece(v, SF, SF.pieces.find(pc => pc.part === m.part && Math.abs(pc.u0 - m.piece.u0) < 0.01) || m.piece);
+        o.traverse(x => { x.userData.member = m; x.userData.sys = m.sys; x.userData.noEdges = true; });
+        levelGroup(m.step, m.levelId).add(o); this._prep(o, m);
+        return;
+      }
       const step = m.step || 0, color = this.color[m.sys] || '#999';
       let obj = null;
       if (m.type === 'box') {
@@ -96,6 +112,11 @@ export class StudioScene {
       this._prep(obj, m);
     });
     this._stage();
+    // the site (Finished look): lawn, walks, planters, trees; and a soft contact shadow
+    const site = buildSite(v, P); if (site) { site.userData.studioSite = true; v.root.add(site); }
+    this.site = site;
+    const pts = []; (P.levels[0] ? P.levels[0].walls : []).forEach(w => pts.push(w.a, w.b));
+    this.contact = pts.length ? contactShadow(bbox(pts), -FLOOR_DEPTH + 0.02) : null; if (this.contact) v.root.add(this.contact);
     this.apply();
   }
   // remember each mesh's own (realistic) material, and give solid pieces outline edges for the ghost look
@@ -249,7 +270,15 @@ export class StudioScene {
       g.visible = s <= st.step;
       if (!g.userData.anim) { g.position.y = st.explode * this._lift(s); g.scale.y = 1; }
     });
-    if (this.blueprint) this.blueprint.visible = st.blueprint;
+    const real = st.finished && this.v.realLook;
+    if (this.blueprint) {   // under the site in the Finished look, so walks and planters sit on it
+      this.blueprint.visible = st.blueprint && !real;
+      this.blueprint.position.y = st.finished ? -FLOOR_DEPTH - 0.006 : -0.36; this.blueprint.material.opacity = st.finished ? 0.7 : 1;
+    }
+    if (this.site) { this.site.visible = st.finished && st.step >= 16; this.site.traverse(o => { if (o.userData.lawn) o.visible = real; }); }
+    this.v.darkGround.visible = st.finished && !real;
+    if (this.contact) this.contact.visible = st.finished;
+    this.v._applyLook();
     this.v.grid.material.opacity = st.grid ? 0.32 : 0;
     this.groups.forEach(g => g.traverse(o => {
       const sys = o.userData.sys; if (!sys) return;
@@ -265,12 +294,22 @@ export class StudioScene {
         if (st.finished) mat = o.userData.real;
         else if (st.sel && sys !== st.sel) mat = this.sysMat(GHOST, 'ghost');
         else if (st.sel) mat = this.sysMat(color, o.userData.skin ? 'litSkin' : 'lit');
-        else mat = this.sysMat(color, o.userData.skin || sys === 'exist' ? 'skin' : 'solid');
+        else mat = this.sysMat(color, this._xray(o, m, sys));
         o.material = mat; o.castShadow = !(st.sel && sys !== st.sel);
         o.children.forEach(e => { if (e.userData.edge) e.visible = !st.finished && (!st.sel || sys !== st.sel || e.userData.grid); });
       }
     }));
     this.v.render();
+  }
+  // x-ray material kind for a piece when nothing is picked
+  _xray(o, m, sys) {
+    if (sys === 'exist') return 'skin';
+    if (m.type === 'dress') return 'shell';
+    if (m.type === 'inst' && (sys === 'extfr' || sys === 'intfr' || sys === 'deck' || m.wood)) return 'stud';
+    if (m.deckSheet) return 'roofskin';
+    if (o.userData.skin) return sys === 'dry' ? 'partition' : sys === 'env' || sys === 'extfr' ? 'shell' : sys === 'ceil' ? 'roofskin' : 'skin';
+    if (m.type === 'ref' && m.ref === 'roof') return 'roofskin';
+    return 'solid';
   }
   _lift(step) { return step <= 0 ? 0 : (step - 1) * 2.4; }
   select(id) { this.st.sel = id || null; this.apply(); }

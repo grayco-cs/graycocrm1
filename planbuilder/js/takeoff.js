@@ -1,7 +1,7 @@
 // PlanBuilder takeoff: turns a drawn plan into quantities and a priced estimate.
 // Pure functions (no page code) so tests can check the numbers.
 
-import { polyArea, polyPerimeter, centroid, pointInPoly, projectOnSeg, wallLength, wallPieces, wallHeight, openingArea, roofMeasure, ridgeAxis } from './geom.js';
+import { insetPoly, polyArea, polyPerimeter, centroid, pointInPoly, projectOnSeg, wallLength, wallPieces, wallHeight, openingArea, roofMeasure, ridgeAxis } from './geom.js';
 import { findProduct, categoryName } from './catalog.js';
 import { structureEstimateLines } from './systems.js';
 import { normCode, convertUnit } from './pricebook.js';
@@ -113,8 +113,23 @@ export function computeTakeoff(project, catalog, opts = {}) {
         const net = Math.max(0, st.area - inside.reduce((a, o) => a + polyArea(o.points), 0));
         lv.rooms[lv.rooms.length - 1].area = net;
         lv.outdoorArea = (lv.outdoorArea || 0) + net;
-        if (r.floorId) add(r.floorId, net, 'SF', where, s.floorWaste);
+        const fp = findProduct(catalog, r.floorId);
+        // a border course (soldier / sailor) around the edge of a drive or patio, priced by its own SF
+        const bw = +r.borderWidth || 0;
+        let field = net;
+        if (r.borderId && bw > 0 && !(fp && fp.pool)) {
+          const bsf = Math.max(0, Math.min(st.area, st.area - polyArea(insetPoly(r.points, bw))));
+          add(r.borderId, bsf, 'SF', where, s.floorWaste, 'border'); field = Math.max(0, net - bsf);
+        }
+        if (r.floorId) add(r.floorId, field, 'SF', where, fp && fp.pool ? 0 : s.floorWaste);
         if (r.underId) add(r.underId, net, 'SF', where, 0);
+        // a pool: shell by SF of water (above), coping and waterline tile by the edge, equipment, spa
+        if (fp && fp.pool) {
+          add(r.copingId || 'od-pool-coping-travertine', st.perim, 'LF', where);
+          add(r.poolTileId || 'od-pool-tile', st.perim, 'LF', where);
+          add('od-pool-equip', 1, 'EA', where);
+          if (r.spa) add('od-spa', 1, 'EA', where);
+        }
         return;
       }
       lv.floorArea += st.area;

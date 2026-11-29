@@ -100,6 +100,16 @@ const path = require('path');
   assert.equal(await ev(() => PlanBuilder.project.refModels[0].hidden.length), 1); await p.waitForTimeout(500);
   assert.ok(await ev(() => { let hid = 0; PlanBuilder.view3d._refs.traverse(o => { if (o.userData.storey != null && !o.visible) hid++; }); return hid === 1; }));
   const grandIfc = await ev(() => PlanBuilder.takeoff.totals.grand);
+  // the reference stays in the presenting look (when this build has it) and is hidden in Studio
+  if (await ev(() => !!PlanBuilder.view3d.setPresent)) {
+    await ev(() => PlanBuilder.view3d.setPresent(true)); await p.waitForTimeout(400);
+    assert.ok(await ev(() => PlanBuilder.view3d._refs.visible && PlanBuilder.view3d.refInfo().every(x => x.loaded)), 'reference shows in Present');
+    await ev(() => PlanBuilder.view3d.setPresent(false));
+  }
+  await p.click('[data-view="studio"]'); await p.waitForTimeout(800);
+  assert.equal(await ev(() => PlanBuilder.view3d._refs.visible), false, 'Studio shows the systems, not the reference');
+  await p.click('[data-view="3d"]'); await p.waitForTimeout(500);
+  assert.equal(await ev(() => PlanBuilder.view3d._refs.visible), true);
 
   // 4) 3D models as references: .gltf, .obj + .mtl, .dae, .fbx; never priced
   for (const [files, fmt] of [[['box.gltf'], 'glb'], [['shed.obj', 'shed.mtl'], 'obj'], [['shed.dae'], 'dae'], [['shed.fbx'], 'fbx']]) {

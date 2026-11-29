@@ -242,6 +242,66 @@ add('od-pergola', 'outdoor', 'object', 'Pergola 12×12 – cedar', 'EA', 6500, 3
 add('od-shed', 'outdoor', 'object', 'Storage shed 10×12', 'EA', 4200, 1500, '#c7b9a0', { w: 12, d: 10, h: 9, objType: 'box' });
 add('od-pool', 'outdoor', 'object', 'In-ground pool 16×32 (allowance)', 'EA', 32000, 18000, '#4fa3c9', { w: 32, d: 16, h: 0.1, objType: 'box' });
 
+// ---------------- Storefront dressing (commercial 3D look; the pieces are priced by Studio's unit rates) ----------------
+[['Fiber-cement panel – cedar tone', 'cedar', '#a0704a'], ['Fiber-cement panel – charcoal', 'charcoal', '#3d4044'], ['Fiber-cement panel – warm white', 'white', '#ece6da'], ['Fiber-cement panel – sage', 'sage', '#8f9c86'], ['Fiber-cement panel – terracotta', 'terracotta', '#b5674a']].forEach(([n, id, color]) => {
+  add(`sid-fc-panel-${id}`, 'siding', 'wall', `${n} (open-joint, 4×8)`, 'SF', 9.5, 7.5, color, { material: 'Fiber cement panel', pattern: 'fcpanel' });
+});
+[['Metal fin screen – black', 'ext-fin-black', '#1d1f22'], ['Metal fin screen – dark bronze', 'ext-fin-bronze', '#4a3a2c'], ['Metal fin screen – silver', 'ext-fin-silver', '#a9afb5'], ['Metal fin screen – white', 'ext-fin-white', '#eceeee'],
+ ['Entry canopy – black steel', 'ext-canopy-black', '#1f2124'], ['Entry canopy – dark bronze', 'ext-canopy-bronze', '#4a3a2c'], ['Entry canopy – white', 'ext-canopy-white', '#f0f0ee'],
+ ['Parapet cap – silver', 'ext-cap-silver', '#b9bec2'], ['Parapet cap – black', 'ext-cap-black', '#222426'], ['Parapet cap – bronze', 'ext-cap-bronze', '#4a3a2c']].forEach(([n, id, color]) => {
+  add(id, 'commercial', 'object', n, 'EA', 0, 0, color, { w: 1, d: 1, h: 1, objType: 'box', notes: 'Look of the storefront piece in 3D. Priced in Studio, Unit rates.', look: true });
+});
+add('ext-planter-concrete', 'hardscape', 'object', 'Concrete planter box 5×3', 'EA', 650, 150, '#c9c5bd', { w: 5, d: 3, h: 2, objType: 'planter' });
+
+// ---------------- Hardscape patterns (stamped concrete, pavers, stone) ----------------
+// pattern = how it is drawn in 3D; color2 = release / accent color. Prices are placeholders per SF.
+[['ashlar', 'Ashlar slate'], ['cobble', 'Cobblestone'], ['fan', 'European fan'], ['herring', 'Herringbone brick'], ['random', 'Random stone'], ['plank', 'Wood plank']].forEach(([pat, n]) => {
+  [['Sandstone / charcoal release', 'sandstone', '#c2a985', '#5a5048'], ['Gray / black release', 'gray', '#a7a49e', '#3c3b39'], ['Terracotta / walnut release', 'terracotta', '#b37a5a', '#4e3426']].forEach(([cn, cid, color, color2]) => {
+    add(`hs-stamp-${pat}-${cid}`, 'hardscape', 'floor', `Stamped concrete – ${n}, ${cn}`, 'SF', 8, 9, color, { material: 'Stamped concrete', pattern: 'stamp-' + pat, color2, colorName: cn });
+  });
+});
+[['Colored concrete – adobe', 'hs-colored-concrete-adobe', '#b98e6a', 'colored'], ['Concrete – broom finish, light', 'hs-concrete-broom-light', '#c9c5bd', 'broom'], ['Concrete – exposed aggregate, river', 'hs-concrete-aggregate-river', '#9c9182', 'aggregate']].forEach(([n, id, color, pat]) => {
+  add(id, 'hardscape', 'floor', n + ' 4"', 'SF', pat === 'aggregate' ? 6.5 : 5, 5, color, { material: 'Concrete', pattern: pat });
+});
+[['runbond', 'running bond'], ['herring45', 'herringbone 45°'], ['herring90', 'herringbone 90°'], ['basket', 'basketweave'], ['circle', 'circle kit'], ['ipattern', 'I-pattern']].forEach(([pat, n]) => {
+  [['Charcoal blend', 'charcoal', '#6d6a66', '#4c4a47'], ['Tan / brown blend', 'tan', '#b49c7c', '#8a7356'], ['Red / brown blend', 'red', '#9a5240', '#6e3a2d']].forEach(([cn, cid, color, color2]) => {
+    add(`hs-paver-${pat}-${cid}`, 'hardscape', 'floor', `Pavers – ${n}, ${cn.toLowerCase()}`, 'SF', 7.5, 9, color, { material: 'Concrete pavers', pattern: 'paver-' + pat, color2, colorName: cn });
+  });
+});
+[['Travertine – French pattern, ivory', 'hs-travertine-french-ivory', '#e2d4b8', 'travertine', 13, 9], ['Bluestone – full color, 2×2', 'hs-bluestone-full-color', '#6f7b84', 'bluestone', 14, 11], ['Flagstone – irregular, buff', 'hs-flagstone-irregular-buff', '#c9a97f', 'flag', 12, 14],
+ ['Brick pavers – running bond, red', 'hs-brick-runbond-red', '#93412f', 'paver-runbond', 9, 10], ['Brick pavers – herringbone, clay', 'hs-brick-herring-clay', '#a05a3e', 'paver-herring45', 9.5, 10.5], ['Brick pavers – basketweave, used', 'hs-brick-basket-used', '#8a5a48', 'paver-basket', 9.5, 10.5],
+ ['Pea gravel – 3" (per SF)', 'hs-pea-gravel-sf', '#b9ab95', 'gravel', 1.2, 0.9], ['Decomposed granite – stabilized', 'hs-decomposed-granite', '#c29a6e', 'dg', 2.6, 2.4], ['Artificial turf – premium', 'hs-artificial-turf-premium', '#4f9a3f', 'turf', 6.5, 4.5]].forEach(([n, id, color, pat, price, labor]) => {
+  add(id, 'hardscape', 'floor', n, 'SF', price, labor, color, { material: n.split(' –')[0], pattern: pat });
+});
+// borders (soldier / sailor course along a drive or patio edge: an outside area's Border)
+[['Border – soldier course, charcoal paver', 'hs-border-soldier-charcoal', '#4c4a47', 'paver-runbond'], ['Border – sailor course, red brick', 'hs-border-sailor-brick', '#8f3a2b', 'paver-runbond'], ['Border – travertine', 'hs-border-travertine', '#e2d4b8', 'travertine'], ['Border – bluestone', 'hs-border-bluestone', '#6f7b84', 'bluestone']].forEach(([n, id, color, pat]) => {
+  add(id, 'hardscape', 'floor', n, 'SF', 11, 12, color, { material: 'Border', pattern: pat, border: true });
+});
+// pools: draw the water with the Room / Shape tool (or Kidney shape), then click a pool finish
+[['Pool – plaster, white', 'od-pool-plaster-white', '#9fd8ea'], ['Pool – pebble, midnight blue', 'od-pool-pebble-midnight', '#2e6f9c'], ['Pool – plaster, tahoe blue', 'od-pool-plaster-tahoe', '#4aa7d0']].forEach(([n, id, color]) => {
+  add(id, 'outdoor', 'floor', `${n} (gunite shell, per SF of water)`, 'SF', 55, 45, color, { material: 'Pool', pool: true });
+});
+add('od-pool-coping-travertine', 'outdoor', 'object', 'Pool coping – travertine 12"', 'LF', 28, 22, '#e2d4b8', { w: 1, d: 1, h: 0.2, objType: 'box', poolPart: 'coping' });
+add('od-pool-coping-concrete', 'outdoor', 'object', 'Pool coping – cantilever concrete', 'LF', 22, 20, '#d5d1c8', { w: 1, d: 1, h: 0.2, objType: 'box', poolPart: 'coping' });
+add('od-pool-tile', 'outdoor', 'object', 'Pool waterline tile 6"', 'LF', 18, 16, '#2f6f8f', { w: 1, d: 1, h: 0.5, objType: 'box', poolPart: 'tile' });
+add('od-pool-equip', 'outdoor', 'object', 'Pool equipment – pump, filter, heater (LS)', 'LS', 6500, 2500, '#6c7378', { w: 4, d: 3, h: 3, objType: 'box', poolPart: 'equip' });
+add('od-spa', 'outdoor', 'object', 'Spa – attached, 7′ round', 'EA', 9500, 5500, '#4aa7d0', { w: 7, d: 7, h: 0.1, objType: 'spa', poolPart: 'spa' });
+add('od-outdoor-kitchen', 'outdoor', 'object', 'Outdoor kitchen – 10′ grill island', 'EA', 9800, 4200, '#8a8178', { w: 10, d: 3, h: 3, objType: 'base' });
+add('od-fireplace', 'outdoor', 'object', 'Outdoor fireplace – stone', 'EA', 8500, 5200, '#8a8178', { w: 6, d: 3, h: 8, objType: 'box' });
+add('od-picket', 'outdoor', 'object', 'Picket fence 4\' – white', 'LF', 22, 12, '#f2f2ee', { w: 10, d: 0.2, h: 4, objType: 'fence' });
+add('ls-edging-brick', 'landscape', 'object', 'Brick border edging', 'LF', 7, 7, '#8f3a2b', { w: 10, d: 0.4, h: 0.3, objType: 'fence' });
+add('ls-edging-plastic', 'landscape', 'object', 'Plastic landscape edging', 'LF', 1.2, 1.5, '#222222', { w: 10, d: 0.05, h: 0.25, objType: 'fence' });
+add('ls-raised-bed', 'landscape', 'object', 'Raised bed 4×8 – cedar', 'EA', 320, 180, '#b4683e', { w: 8, d: 4, h: 1.5, objType: 'planter' });
+add('hs-seat-wall', 'hardscape', 'object', 'Seat wall 18" w/ cap – stone (per LF)', 'LF', 65, 70, '#9d9183', { w: 10, d: 1.2, h: 1.6, objType: 'fence' });
+add('hs-stepping-stone', 'hardscape', 'object', 'Stepping stone 2′ flagstone', 'EA', 25, 15, '#c9a97f', { w: 2, d: 2, h: 0.1, objType: 'cyl' });
+[['Perennials – lavender', 'lavender', '#8f7bc7', 1.8, 1.5], ['Perennials – coneflower', 'coneflower', '#d46a8c', 1.8, 2.5], ['Perennials – black-eyed Susan', 'black-eyed-susan', '#e0b22e', 1.8, 2], ['Ornamental grass – fountain', 'fountain-grass', '#c2b57f', 3, 3.5], ['Daylily – orange', 'daylily', '#e0782e', 1.8, 1.8]].forEach(([n, id, color, w, hgt]) => {
+  add(`ls-plant-${id}`, 'landscape', 'object', `${n} 1 gal`, 'EA', 14, 9, color, { w, d: w, h: hgt, objType: 'shrub', flowers: true });
+});
+[['Stone veneer – stacked ledgestone, gray', 'stn-ledge-gray', '#8e8a84', 'ledge'], ['Stone veneer – fieldstone, earth', 'stn-field-earth', '#9c8a74', 'field'], ['Stone veneer – river rock', 'stn-river-rock-mix', '#a09888', 'river']].forEach(([n, id, color, pat]) => {
+  add(id, 'masonry', 'wall', n, 'SF', 13, 16, color, { material: 'Stone veneer', pattern: pat });
+});
+[['Stucco – sand', 'sid-stucco-sand', '#d8c9aa'], ['Stucco – white', 'sid-stucco-white', '#efece4'], ['Stucco – terracotta', 'sid-stucco-terracotta', '#c48a68']].forEach(([n, id, color]) => add(id, 'siding', 'wall', n + ' (3 coat)', 'SF', 4, 6.5, color, { material: 'Stucco' }));
+
 // ---------------- Furniture & decor (for presentations; price 0 unless you add an allowance) ----------------
 const F = (id, name, w, d, hgt, objType, color, extra = {}) => add('fn-' + id, 'furniture', 'object', name, 'EA', 0, 0, color, { w, d, h: hgt, objType, ...extra });
 F('sofa-3', 'Sofa – 3 seat', 7.5, 3.2, 2.8, 'sofa', '#7d8792'); F('sofa-sect', 'Sectional sofa', 10, 3.3, 2.8, 'sofa', '#8a8178');

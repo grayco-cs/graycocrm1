@@ -9,6 +9,7 @@
 
 import { wallLength, wallHeight, wallOpenings, bbox, polyArea, centroid } from './geom.js';
 import { findProduct } from './catalog.js';
+import { storefrontPlan } from './dress.js';
 
 export const STEPS = ['Site Prep', 'Footings', 'Underground', 'Rebar + Vapor', 'Slab Pour', 'Frame Erection', 'Joists + Deck', 'Roofing',
   'Exterior Framing', 'Envelope', 'Interior Framing', 'MEP Rough-in', 'Drywall', 'Ceilings', 'Interior Finishes', 'Site + Landscape'];
@@ -27,7 +28,7 @@ const SYS = [
   ['env', 'Envelope', 'Envelope', 10, '#d9cdb4'],
   ['win', 'Storefront + Windows', 'Windows + Ext. Doors', 10, '#58c4ff'],
   ['intfr', 'Interior Framing', 'Interior Framing', 11, '#c9a46a'],
-  ['hvac', 'HVAC', 'HVAC', 12, '#45d1c4'],
+  ['hvac', 'HVAC', 'HVAC', 12, '#aab4be'],
   ['plumb', 'Plumbing', 'Plumbing', 12, '#3b82f6'],
   ['elec', 'Electrical', 'Electrical', 12, '#ffd23f'],
   ['fire', 'Fire Sprinkler', 'Fire Sprinkler', 12, '#ff5f7e'],
@@ -72,6 +73,11 @@ export const RATE_LIST = [
   ['elecRes', 'Electrical rough & trim (residential)', 'SF', 7.5],
   ['elecCom', 'Electrical rough & trim (commercial)', 'SF', 14],
   ['sprinkler', 'Wet-pipe fire sprinkler', 'SF', 4.4],
+  ['canopy', 'Entry canopy – steel, hung (per LF of width)', 'LF', 950],
+  ['signage', 'Building sign – channel letters, lit', 'EA', 12500],
+  ['fins', 'Vertical metal fin / slat screen', 'SF', 68],
+  ['fcPanel', 'Fiber-cement accent panels, open joint', 'SF', 24],
+  ['parapet', 'Parapet wall, cladding & metal cap', 'LF', 85],
 ];
 // Rates linked to CRM prices (set by the CRM connection); a job's own typed rate still wins.
 let CRM_RATES = {};
@@ -374,6 +380,21 @@ export function buildSystems(P, catalog) {
     add({ sys: 'roof', step: 8, type: 'ref', ref: 'roof', id: sec.id, levelId: lv.id, label: (findProduct(catalog || [], sec.materialId) || {}).name || 'Roof', cost: 0, existing: !isNew });
   });
 
+  // storefront pieces on the front of a commercial building (shown in 3D, toggled in the project settings)
+  const SF = storefrontPlan(P, catalog);
+  if (SF && SF.F.phase === 'new') {
+    const F = SF.F, E0 = F.level.elevation || 0;
+    SF.pieces.forEach(pc => {
+      const qty = pc.part === 'canopy' ? pc.lf : pc.part === 'sign' ? 1 : pc.sf;
+      const key = { canopy: 'canopy', sign: 'signage', fins: 'fins', accent: 'fcPanel' }[pc.part];
+      add({ sys: 'env', step: 10, type: 'dress', part: pc.part, piece: pc, levelId: F.level.id, z0: E0, label: pc.label, cost: qty * R[key] });
+      line('env', key, qty, pc.part === 'sign' ? `"${pc.text}"` : pc.part === 'canopy' ? 'Over the entry' : `${Math.round(pc.w)}′ wide × ${Math.round(pc.h)}′ high`);
+    });
+    if (SF.parapetOwn && SF.parapetLF > 0) {
+      add({ sys: 'env', step: 10, type: 'dress', part: 'parapet', levelId: F.level.id, z0: E0, label: `Parapet ${SF.parapetH}′ + metal cap · ${Math.round(SF.parapetLF)} LF`, cost: SF.parapetLF * R.parapet });
+      line('env', 'parapet', SF.parapetLF, `${SF.parapetH}′ high around the outside walls`);
+    }
+  }
   stat.steelTons = stat.steelLB / 2000;
   return { type, members, lines, stat, areaNew };
 }

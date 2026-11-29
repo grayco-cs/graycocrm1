@@ -268,3 +268,38 @@ export function footprintRect(level) {
   const pts = []; use.forEach(w => { pts.push(w.a, w.b); });
   return bbox(pts);
 }
+
+// Polygon moved inward by d feet (outward for d < 0), corner by corner.
+export function insetPoly(pts, d) {
+  const n = pts.length; if (n < 3) return pts;
+  let area = 0; for (let i = 0; i < n; i++) { const a = pts[i], b = pts[(i + 1) % n]; area += a.x * b.y - b.x * a.y; }
+  const sg = area > 0 ? 1 : -1;
+  return pts.map((p, i) => {
+    const a = pts[(i - 1 + n) % n], b = pts[(i + 1) % n];
+    const n1 = norm({ x: -(p.y - a.y) * sg, y: (p.x - a.x) * sg }), n2 = norm({ x: -(b.y - p.y) * sg, y: (b.x - p.x) * sg });
+    const m = norm({ x: n1.x + n2.x, y: n1.y + n2.y }), cos = Math.max(0.35, m.x * n1.x + m.y * n1.y);
+    return { x: p.x + m.x * d / cos, y: p.y + m.y * d / cos };
+  });
+}
+function norm(v) { const l = Math.hypot(v.x, v.y) || 1; return { x: v.x / l, y: v.y / l }; }
+
+// Rounded corners (Chaikin): each pass cuts every corner; good for beds, walks and pools.
+export function smoothPoly(pts, passes = 2) {
+  let p = pts;
+  for (let k = 0; k < passes; k++) {
+    const out = [];
+    for (let i = 0; i < p.length; i++) { const a = p[i], b = p[(i + 1) % p.length]; out.push({ x: a.x * 0.75 + b.x * 0.25, y: a.y * 0.75 + b.y * 0.25 }, { x: a.x * 0.25 + b.x * 0.75, y: a.y * 0.25 + b.y * 0.75 }); }
+    p = out;
+  }
+  return p.map(q => ({ x: Math.round(q.x * 100) / 100, y: Math.round(q.y * 100) / 100 }));
+}
+// A kidney shape filling a box { x, y, w, h }.
+export function kidneyPts(b, n = 40) {
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const t = i / n * Math.PI * 2, c = Math.cos(t), s = Math.sin(t);
+    const pinch = 1 - 0.32 * Math.exp(-Math.pow((t - Math.PI / 2) / 0.55, 2));   // the bite on one long side
+    out.push({ x: Math.round((b.x + b.w / 2 + c * b.w / 2) * 100) / 100, y: Math.round((b.y + b.h / 2 + s * b.h / 2 * (s > 0 ? pinch * (0.85 + 0.15 * Math.abs(c)) : 1)) * 100) / 100 });
+  }
+  return out;
+}

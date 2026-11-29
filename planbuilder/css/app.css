@@ -590,3 +590,4 @@ body.locked > *:not(#pb-gate) { visibility: hidden; }
 .stds select { max-width: 460px; }
 .new-type { align-items: center; gap: 10px; margin: 0 0 10px; flex-wrap: wrap; }
 .new-type .hint { font-size: 12px; margin: 0; }
+.st-tip small::before, .st-tip span::before { content: '·'; margin-right: 7px; color: #9aa0aa; }

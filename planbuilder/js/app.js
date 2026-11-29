@@ -2,7 +2,9 @@
 
 import { Plan2D } from './plan2d.js';
 import { fmtFtIn, parseFtIn, wallLength, wallDir, roofMeasure, bbox } from './geom.js';
-import { newLevel, restack, normalize, fromTemplate, TEMPLATES, PROJECT_TYPES, isRestoration, isCommercial, typeName, buildingKind, splitWall, wallsForRoom, autoRoof, markExterior, uid, swingDoorsIntoRooms, PHASES, setDrawPhase, getDrawPhase } from './model.js';
+import { newLevel, restack, normalize, fromTemplate, TEMPLATES, PROJECT_TYPES, isRestoration, isCommercial, typeName, buildingKind, splitWall, wallsForRoom, autoRoof, markExterior, uid, swingDoorsIntoRooms, PHASES, setDrawPhase, getDrawPhase, addRoom, addItem, addOpening } from './model.js';
+import { dressSettings, siteToDrawing, frontOf } from './dress.js';
+import { smoothPoly, kidneyPts } from './geom.js';
 import { STYLES, styleById, applyStyle, autoFurnish, roomType } from './styles.js';
 import { normCode, parseEstimateText } from './pricebook.js';
 import { DEFAULT_CATALOG, CATEGORIES, UNITS, KINDS, findProduct, categoryName, CSV_COLUMNS, toCSV, catalogFromCSV, EXTERIOR_CATS, OUTDOOR_CATS } from './catalog.js';
@@ -277,6 +279,8 @@ const app = {
     $('#view-pane').addEventListener('drop', e => { const fs = [...((e.dataTransfer && e.dataTransfer.files) || [])]; if (fs.some(f => IMPORT_EXT.test(f.name))) { e.preventDefault(); this.showImport(fs); } });
     $('#v-holo').addEventListener('click', async e => { const v = this.ensure3D(); const on = !v.opts.holo; e.currentTarget.classList.toggle('on', on); await v.setHolo(on); });
     $('#v-spin').addEventListener('click', e => { const v = this.ensure3D(); const on = !v.opts.spin; e.currentTarget.classList.toggle('on', on); v.setSpin(on); });
+    $('#v-present').addEventListener('click', e => { const v = this.ensure3D(); if (!v.setPresent) return; const on = !v.opts.present; e.currentTarget.classList.toggle('on', on); v.setPresent(on); });
+    try { $('#v-present').classList.toggle('on', localStorage.getItem('pb.present') === '1'); } catch (e) { /* storage blocked */ }
     $$('#phase-seg button').forEach(b => b.addEventListener('click', () => this.setPhase(b.dataset.phase)));
     $('#btn-rend').addEventListener('click', () => this.showRenditions());
     $('#btn-customer').addEventListener('click', () => this.setCustomer(!this.customer));
@@ -438,6 +442,7 @@ const app = {
     $('#btn-customer').textContent = this.customer ? '👁 Customer view: ON' : '👁 Customer view';
     $('.views [data-view="estimate"]').textContent = this.customer ? 'Scope' : 'Estimate';
     try { localStorage.setItem('pb.customer', this.customer ? '1' : '0'); } catch (e) { /* ignore */ }
+    if (this.view3d && this.view3d.visible && !quiet) this.view3d.rebuild();
     if (this.project) this.refresh(true);
   },
 
@@ -608,6 +613,19 @@ const app = {
       if (r.outdoor) {
         el.append(field('Surface', productSelect(this.catalog, p => p.kind === 'floor' && !p.ceiling, r.floorId, v => { r.floorId = v; this.commit('Surface'); }, 'None')));
         el.append(field('Under it', productSelect(this.catalog, p => p.kind === 'floor' && (p.category === 'landscape' || p.category === 'hardscape'), r.underId || '', v => { r.underId = v; this.commit('Under layer'); }, 'Nothing')));
+        const fp = findProduct(this.catalog, r.floorId);
+        if (fp && fp.pool) {
+          el.append(field('Coping', productSelect(this.catalog, p => p.poolPart === 'coping', r.copingId || 'od-pool-coping-travertine', v => { r.copingId = v; this.commit('Coping'); })));
+          el.append(field('Waterline tile', productSelect(this.catalog, p => p.poolPart === 'tile', r.poolTileId || 'od-pool-tile', v => { r.poolTileId = v; this.commit('Waterline tile'); })));
+          el.append(field('Spa', h('input', { type: 'checkbox', checked: !!r.spa, onchange: e => { r.spa = e.target.checked; this.commit(r.spa ? 'Spa added' : 'Spa removed'); } })));
+          el.append(field('Depth', select([['3-6', "3′ to 6′"], ['3-8', "3′ to 8′ (diving)"], ['4', "4′ flat"]], r.poolDepth || '3-6', v => { r.poolDepth = v; this.commit('Pool depth'); })));
+        } else {
+          el.append(field('Border', productSelect(this.catalog, p => p.kind === 'floor' && (p.border || p.category === 'hardscape'), r.borderId || '', v => { r.borderId = v; if (v && !(r.borderWidth > 0)) r.borderWidth = 1; this.commit('Border'); }, 'None')));
+          if (r.borderId) el.append(lengthField('Border width', r.borderWidth || 1, v => { r.borderWidth = Math.max(0, v || 0); this.commit('Border width'); }));
+        }
+        el.append(h('div', { class: 'row' },
+          h('button', { class: 'btn small', id: 'area-smooth', title: 'Rounds the corners into curves (beds, pools, walks)', onclick: () => { r.points = smoothPoly(r.points); this.commit('Curved edges'); } }, '◠ Smooth curves'),
+          h('button', { class: 'btn small', title: 'Turns this area into a kidney shape that fits its size (for a pool)', onclick: () => { r.points = kidneyPts(bbox(r.points)); this.commit('Kidney shape'); } }, '⬭ Kidney shape')));
       } else {
         const tags = [['floor', 'Floor', r.floorId], ['wall', 'Walls', r.wallFinishId], ['ceiling', 'Ceiling', r.ceilingId], ['base', 'Base', r.baseboardId]].map(([k, n, v]) => [n, sourceOf(r, k, v)]).filter(x => x[1]);
         if (tags.length) el.append(h('div', { class: 'src-tags' }, ...tags.map(([n, sv]) => h('span', { class: 'src-tag ' + sv, title: sv === 'plan' ? 'Read from the plans' : sv === 'std' ? 'The build standard' : 'Picked by hand' }, `${n}: ${SOURCE_TAG[sv]}`))));
@@ -700,6 +718,46 @@ const app = {
   },
   viewPhoto(src) { this.modal(h('div', {}, h('img', { src, style: 'width:100%;border-radius:8px' }))); },
 
+  // Exterior look: the site around the building, and the storefront pieces of a commercial front.
+  renderExteriorProps(el) {
+    const P = this.project, s = P.settings, D = dressSettings(P), com = /^commercial/.test(P.type);
+    const setD = (k, v, label) => { s.dress = { ...(s.dress || {}), [k]: v }; this.commit(label); this.renderProps(); };
+    const chk = (label, k, title) => field(label, h('input', { type: 'checkbox', 'data-dress': k, title: title || '', checked: !!D[k], onchange: e => setD(k, e.target.checked, label + (e.target.checked ? ' on' : ' off')) }));
+    el.append(h('hr', { class: 'sep' }), h('h3', {}, 'Exterior look'));
+    el.append(chk('Site dressing', 'site', 'Lawn, driveway or sidewalk, walks, beds, shrubs and trees around the building, drawn in the Present look (not priced)'));
+    if (D.site) el.append(h('div', { class: 'row' }, h('button', { class: 'btn small', id: 'dress-editable', title: 'Turns the site into outside areas and plants you can select, change and delete. Then it is priced like anything you draw.', onclick: () => { const n = siteToDrawing(P, this.catalog, addRoom, addItem); this.commit(n ? `Site made editable: ${n} areas and plants (now priced)` : 'Nothing to convert'); this.renderProps(); } }, '✎ Make the site editable')));
+    if (com) {
+      el.append(chk('Building sign', 'sign'));
+      if (D.sign) el.append(field('Sign text', h('input', { id: 'dress-sign', value: s.dress && s.dress.signText || '', placeholder: (P.client || P.name || '').toUpperCase(), onchange: e => setD('signText', e.target.value.trim(), 'Sign text') })));
+      el.append(chk('Entry canopy', 'canopy'));
+      if (D.canopy) el.append(field('Canopy finish', productSelect(this.catalog, p => /^ext-canopy-/.test(p.id), D.canopyId, v => setD('canopyId', v, 'Canopy finish'))));
+      el.append(chk('Metal fin screen', 'fins'));
+      if (D.fins) el.append(field('Fin finish', productSelect(this.catalog, p => /^ext-fin-/.test(p.id), D.finId, v => setD('finId', v, 'Fin finish'))));
+      el.append(chk('Accent panels', 'accent'));
+      if (D.accent) el.append(field('Panel', productSelect(this.catalog, p => p.pattern === 'fcpanel' || (p.kind === 'wall' && EXTERIOR_CATS.includes(p.category)), D.accentId, v => setD('accentId', v, 'Accent panels'))));
+      el.append(lengthField('Parapet', D.parapet, v => setD('parapet', Math.max(0, v || 0), 'Parapet height'), '', 'Parapet above the walls when no flat roof draws one (0 = none)'));
+      el.append(field('Parapet cap', productSelect(this.catalog, p => /^ext-cap-/.test(p.id), D.capId, v => setD('capId', v, 'Parapet cap'))));
+      el.append(h('p', { class: 'hint price-only', style: 'margin:4px 0' }, 'Canopy, sign, fins, accent panels and parapet are priced in Studio (Envelope) at the Unit rates.'));
+      el.append(h('div', { class: 'row' }, h('button', { class: 'btn small', id: 'dress-glaze', title: 'Adds storefront glazing to the open stretches of the front wall (priced as storefront windows)', onclick: () => { const n = this.fillStorefront(); this.commit(n ? `${n} storefront windows added to the front` : 'No room for more storefront on the front wall'); } }, '▦ Fill the front with storefront')));
+    }
+  },
+  // Storefront glazing units along the solid stretches of the front wall.
+  fillStorefront() {
+    const P = this.project, F = frontOf(P, this.catalog); if (!F) return 0;
+    const prod = findProduct(this.catalog, 'wn-storefront'); if (!prod) return 0;
+    const H = F.H, ht = Math.min(H - 1, Math.max(7, H - 2)); let n = 0;
+    const keep = getDrawPhase(); setDrawPhase(F.phase === 'existing' ? 'existing' : 'new');
+    const D = dressSettings(P), keep1 = (D.fins || D.accent) ? F.solid.reduce((m, s2) => (!m || s2[1] - s2[0] > m[1] - m[0] ? s2 : m), null) : null;   // the longest stretch stays solid for the fins / panels
+    F.solid.forEach(sp => {
+      const [a, b] = sp; if (sp === keep1) return;
+      const len = b - a - 2; if (len < 4) return;
+      const k = Math.max(1, Math.round(len / 10)), wd = len / k;
+      for (let i = 0; i < k; i++) { const c = a + 1 + wd * (i + 0.5), o = addOpening(F.level, F.wall, c / F.len, prod); o.width = Math.max(3, wd - 0.5); o.height = ht; o.sill = 0.5; n++; }
+    });
+    setDrawPhase(keep);
+    return n;
+  },
+
   renderProjectProps(el) {
     const P = this.project, L = this.level, s = P.settings;
     const t = this.takeoff;
@@ -747,6 +805,7 @@ const app = {
       u ? h('button', { class: 'btn small', onclick: () => { this.setTool('umove'); this.status('Drag the picture to line it up. Press V when done.'); } }, '✥ Move picture') : null));
     if (u) el.append(field('Picture', h('input', { type: 'range', min: '0', max: '1', step: '0.05', value: u.hidden ? 0 : (u.opacity ?? 0.5), oninput: e => { u.opacity = +e.target.value; u.hidden = u.opacity === 0; this.plan.draw(); }, onchange: () => this.commit('Picture opacity') })),
       h('div', { class: 'row' }, h('button', { class: 'btn small danger', onclick: () => { delete L.underlay; this.commit('Picture removed'); } }, 'Remove picture')));
+    this.renderExteriorProps(el);
     el.append(h('hr', { class: 'sep' }), h('h3', {}, 'Defaults'));
     el.append(field('Outside walls', productSelect(this.catalog, p => p.kind === 'wall' && EXTERIOR_CATS.includes(p.category), s.exteriorFinishId, v => { s.exteriorFinishId = v; this.commit('Outside finish'); }, 'None')));
     el.append(field('Drywall', productSelect(this.catalog, p => p.kind === 'wall' && p.category === 'drywall', s.drywallId, v => { s.drywallId = v; this.commit('Drywall'); }, 'Not included')));
