@@ -263015,6 +263015,15 @@ function newestEst(id){
     return cloudGet('estimates').then(function(cl){ arr(cl).forEach(function(e){ if (e.id === id) c.push(e); }); c.sort(function(a, b){ return stamp(b) < stamp(a) ? -1 : stamp(b) > stamp(a) ? 1 : 0; }); return JSON.parse(JSON.stringify(c[0])); });
   });
 }
+/* lines a person deleted, per estimate: recorded at the moment of the delete (the dl() hook below) */
+var DELS = {};
+function allDeleted(id){
+  return Promise.all([ebList(), idbGet('estimates')]).then(function(r){
+    var out = arr(DELS[id]).slice();
+    arr(r[0]).concat(arr(r[1])).forEach(function(e){ if (e.id === id) arr(e.pbDeleted).forEach(function(d){ if (d.key && !out.some(function(x){ return x.key === d.key; })) out.push(d); }); });
+    return out;
+  });
+}
 function tomb(id){ try { return typeof W._gcIsTombstoned === 'function' && W._gcIsTombstoned('estimates', id); } catch (e) { return false; } }
 function writeEst(est){
   var p;
@@ -263043,10 +263052,17 @@ PB.upsertEstimate = function(plan){
   var go = EQ.then(function(){
     var id = 'est_pb_' + plan.id;
     if (tomb(id)) return { id: id, name: '', why: 'the estimate was deleted in the CRM' };
-    return Promise.all([newestEst(id), ebSettings()]).then(function(r){
+    return Promise.all([newestEst(id), ebSettings(), allDeleted(id)]).then(function(r){
       var est = r[0], st = r[1], fresh = !est, at = nowIso(), who = s(plan.by) || meName();
       /* open in the builder: what is on the screen is the newest (a line a person deleted there, not saved yet, stays deleted) */
       if (est && ebReady()) { try { openSlots.forEach(function(sl, ix){ if (sl && sl._savedEstId === id) est.lines = JSON.parse(JSON.stringify(ix === activeSlot ? lines : (sl.lines || []))); }); } catch (e) {} }
+      /* every line a person deleted — recorded when they deleted it (any copy of the estimate, this page's memory) — stays deleted */
+      if (est) {
+        var dels = arr(est.pbDeleted).slice();
+        arr(r[2]).concat(arr(DELS[id])).forEach(function(d){ if (d && d.key && !dels.some(function(x){ return x.key === d.key; })) dels.push(d); });
+        est.pbDeleted = dels;
+        if (dels.length) est.lines = arr(est.lines).filter(function(l){ return !(l.pb && l.pb.planId === plan.id && dels.some(function(d){ return d.key === l.pb.key; })); });
+      }
       if (est && LOCKED.test(s(est.status))) return summary(est, st, plan, { kept: [], deleted: [], archived: [], locked: true });
       var job = plan.kind === 'lead' ? leadOf(plan.pid) : jobOf(plan.pid);
       if (fresh) {
@@ -263349,7 +263365,9 @@ PB.postReceipt = function(rows, meta){
 /* ── the 💲 Price changes screen (a sheet, and ⚙ Admin's section) ── */
 var CSS = '#gc-pc{position:fixed;inset:0;z-index:2147482500;background:rgba(15,23,42,.45);display:flex;align-items:flex-start;justify-content:center;overflow:auto;font:14px Inter,Arial,sans-serif}' +
   '#gc-pc .in{background:#fff;color:#111827;width:min(1100px,100%);margin:24px 12px;border-radius:14px;box-shadow:0 20px 60px rgba(0,0,0,.25)}#gc-pc .hd{display:flex;align-items:center;gap:10px;padding:14px 16px;border-bottom:1px solid #e5e7eb;position:sticky;top:0;background:#fff;border-radius:14px 14px 0 0}' +
-  '#gc-pc .hd b{flex:1;font-size:17px}.gcpc-x{border:none;background:none;font-size:22px;cursor:pointer;min-width:40px;min-height:40px}.gcpc{padding:12px 16px;overflow-x:auto}.gcpc table{width:100%;border-collapse:collapse;font-size:13px;table-layout:fixed;min-width:760px}.gcpc th:nth-child(1){width:22%}.gcpc th:nth-child(2),.gcpc th:nth-child(3){width:10%}.gcpc th:nth-child(4){width:14%}.gcpc th:nth-child(6){width:22%}.gcpc td{overflow-wrap:anywhere}.gcpc th{text-align:left;font-size:11px;text-transform:uppercase;color:#6b7280;padding:6px;border-bottom:1px solid #e5e7eb}' +
+  '#gc-pc .hd b{flex:1;font-size:17px}.gcpc-x{border:none;background:none;font-size:22px;cursor:pointer;min-width:40px;min-height:40px}.gcpc{padding:12px 16px;overflow-x:auto}.gcpc table{width:100%;border-collapse:collapse;font-size:13px;table-layout:fixed;min-width:760px}.gcpc th:nth-child(1){width:20%}.gcpc th:nth-child(2),.gcpc th:nth-child(3){width:9%}.gcpc th:nth-child(4){width:13%}.gcpc th:nth-child(6){width:17%}.gcpc td{overflow-wrap:anywhere}' +
+  '.gcpc td.src a.lnk{display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}.gcpc td.dec button{display:block;width:100%;margin:0 0 4px;white-space:normal}' +
+  '@media (max-width:700px){.gcpc table{min-width:0;table-layout:auto}.gcpc thead{display:none}.gcpc table,.gcpc tbody,.gcpc tr,.gcpc td{display:block;width:auto!important}.gcpc tr{border-bottom:1px solid #e5e7eb;padding:6px 0}.gcpc td{border:0;padding:3px 0}.gcpc td.dec button{display:inline-block;width:auto}}.gcpc th{text-align:left;font-size:11px;text-transform:uppercase;color:#6b7280;padding:6px;border-bottom:1px solid #e5e7eb}' +
   '.gcpc td{padding:7px 6px;border-bottom:1px solid #f1f5f9;vertical-align:top}.gcpc .up{color:#b91c1c;font-weight:700}.gcpc .dn{color:#15803d;font-weight:700}.gcpc .mut{color:#6b7280;font-size:12px}.gcpc .tag{display:inline-block;border-radius:999px;padding:1px 8px;font-size:11px;font-weight:700;background:#f3f4f6;color:#374151}' +
   '.gcpc .tag.low{background:#fee2e2;color:#991b1b}.gcpc .tag.ok{background:#dcfce7;color:#166534}.gcpc .tag.no{background:#f3f4f6;color:#6b7280}.gcpc button{border:1px solid #d1d5db;background:#f9fafb;border-radius:8px;padding:5px 10px;font:700 12.5px Inter,Arial,sans-serif;cursor:pointer;margin:1px}' +
   '.gcpc button.pri{background:#0e7490;border-color:#0e7490;color:#fff}.gcpc button:disabled{opacity:.45;cursor:default}.gcpc input[type=number]{width:90px;padding:4px 6px;border:1px solid #d1d5db;border-radius:6px}.gcpc .bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:0 0 10px}.gcpc .note{background:#fef3c7;color:#92400e;border-radius:8px;padding:8px 10px;margin:0 0 10px;font-size:13px}' +
@@ -263361,7 +263379,7 @@ function srcText(c){
   var x = c.source || {};
   if (c.kind === 'receipt') return 'Receipt · ' + esc(x.vendor || 'supplier') + (x.date ? ' · ' + esc(x.date) : '') + (x.ref && typeof W._gcOpenRef === 'function' ? ' · <a href="#" data-pc-ref="' + esc(x.ref) + '">receipt</a>' : x.file ? ' · ' + esc(x.file) : '');
   if (c.kind === 'planbuilder') return 'PlanBuilder';
-  return 'Online · ' + (x.url ? '<a href="' + esc(x.url) + '" target="_blank" rel="noopener">' + esc(clip(x.store || 'store')) + '</a>' : esc(clip(x.store))) + (x.date ? ' · ' + esc(x.date) : '') +
+  return 'Online · ' + (x.url ? '<a class="lnk" href="' + esc(x.url) + '" target="_blank" rel="noopener" title="' + esc(x.store || x.url) + '">' + esc(x.store || 'store') + '</a>' : esc(clip(x.store))) + (x.date ? ' · ' + esc(x.date) : '') +
     (x.confidence ? ' · <span class="tag' + (/low/i.test(x.confidence) ? ' low' : '') + '">' + (/low/i.test(x.confidence) ? 'low confidence — check' : esc(x.confidence) + ' confidence') + '</span>' : '') +
     (x.low != null && x.high != null ? ' <span class="mut">(' + money(x.low) + '–' + money(x.high) + ')</span>' : '');
 }
@@ -263389,7 +263407,7 @@ function render(el){
         h += '<tr data-pc-id="' + esc(c.id) + '"><td><b>' + esc(c.name) + '</b><div class="mut">' + esc(c.unit) + (c.cat ? ' · ' + esc(c.cat) : '') + (c.target && c.target.newRate ? ' · new Rate Book item' : '') + '</div></td>' +
           '<td>' + (c.oldCost == null ? '<span class="tag no">no price yet</span>' : money(c.oldCost)) + '</td><td><b>' + money(c.decided && c.decided.new != null ? c.decided.new : c.newCost) + '</b></td>' +
           '<td>' + (d == null ? '→ ' + money(c.newCost) : '<span class="' + (d > 0 ? 'up' : 'dn') + '">' + (d > 0 ? '▲ +' : '▼ ') + money(Math.abs(d)).replace('$', d > 0 ? '$' : '-$') + ' (' + (pc > 0 ? '+' : '') + pc + '%)</span>') + '</td>' +
-          '<td class="mut">' + srcText(c) + '</td><td>';
+          '<td class="mut src">' + srcText(c) + '</td><td class="dec">';
         if (c.status === 'pending') h += can ? '<button class="pri" data-pc-ok>✓ Approve</button><button data-pc-ed>✏ Edit then approve</button><button data-pc-no>✕ Reject</button>' : '<span class="mut">Admins decide' + (b && b.notifyAt ? ' until ' + new Date(Date.parse(b.notifyAt) + H48).toLocaleString() : '') + '</span>';
         else h += '<span class="tag ' + (c.status === 'approved' ? 'ok' : 'no') + '">' + esc(c.status) + '</span><div class="mut">' + esc(c.decided && c.decided.by || '') + (c.decided && c.decided.at ? ' · ' + esc(new Date(c.decided.at).toLocaleString()) : '') + (c.decided && c.decided.edited ? ' · edited' : '') + '</div>';
         h += '</td></tr>';
@@ -263469,6 +263487,29 @@ W.addEventListener('hashchange', function(){ if (/^#pricechanges\b/.test(locatio
 
 /* ── the Estimate Builder: an estimate made from a plan ── */
 /* a person's edit of a PlanBuilder line is stamped (who, when) so the plan never overwrites it */
+/* a PlanBuilder line a person deletes in the builder is recorded as deleted right away (on the estimate record too) */
+try {
+  if (typeof dl === 'function' && !dl.__pbest) {
+    var _dl0 = dl;
+    dl = function(id){
+      var l0 = null; try { l0 = lines.find(function(x){ return x.id === id; }) || null; } catch (e) {}
+      var r = _dl0.apply(this, arguments);
+      try {
+        if (l0 && l0.pb && !lines.some(function(x){ return x.id === id; })) {
+          var sl = openSlots[activeSlot], eid = sl && (sl._savedEstId || sl._draftId);
+          if (eid) {
+            var d = { key: l0.pb.key, desc: l0.desc, at: nowIso(), by: meName() };
+            DELS[eid] = arr(DELS[eid]).filter(function(x){ return x.key !== d.key; }).concat([d]);
+            var e = estimates.filter(function(x){ return x.id === eid; })[0];
+            if (e) { e.pbDeleted = arr(e.pbDeleted).filter(function(x){ return x.key !== d.key; }).concat([d]); e.lines = lines.slice(); e.savedAt = e.updatedAt = nowIso(); try { saveEstLocal(); } catch (x) {} }
+          }
+        }
+      } catch (e) {}
+      return r;
+    };
+    dl.__pbest = true;
+  }
+} catch (e) { warn(e); }
 try {
   if (typeof ul === 'function' && !ul.__pbest) {
     var _ul0 = ul;

@@ -175,7 +175,7 @@ try {
   await H.waitFor(A, id => { try { return window._gcPBEST.ebReady() && openSlots[activeSlot] && openSlots[activeSlot]._savedEstId === id && lines.length > 0; } catch (e) { return false; } }, 'est_pb_' + made.id, 30000);
   const edited = await A.ev(() => {
     const l = lines.find(x => x.pb && x.pb.part === 'mat' && /LVP/.test(x.desc));
-    const d = lines.find(x => x.pb && x.pb.part === 'lab' && /Interior paint/i.test(x.desc));
+    const d = lines.find(x => x.pb && x.pb.part === 'lab' && /LVP/.test(x.desc));   // its item stays in the plan
     ul(l.id, 'qty', '999');
     dl(d.id); dl(d.id);
     return { key: l.pb.key, del: d.pb.key, delDesc: d.desc };
