@@ -143,7 +143,7 @@ export function floorAO(points, y) {
 
 // ---------- site ----------
 // A soft, lumpy ball (smooth normals) for tree crowns and shrubs.
-function noisyBall(detail = 2, amp = 0.14, seed = 1) {
+export function noisyBall(detail = 2, amp = 0.14, seed = 1) {
   const seg = detail >= 2 ? 22 : 14, geo = new THREE.SphereGeometry(1, seg, Math.round(seg * 0.7)), p = geo.attributes.position;
   const f = seed * 1.7 + 0.3;
   for (let i = 0; i < p.count; i++) {
@@ -151,7 +151,7 @@ function noisyBall(detail = 2, amp = 0.14, seed = 1) {
     const k = 1 + amp * (Math.sin(x * 3.1 + f) * Math.cos(y * 2.7 - f) + 0.6 * Math.sin(z * 4.3 + y * 1.9 + f * 2) + 0.35 * Math.sin((x + z) * 7.1 + f));
     p.setXYZ(i, x * k, y * k, z * k);
   }
-  geo.computeVertexNormals(); return geo;
+  geo.computeVertexNormals(); geo.userData.keepGeo = true; return geo;
 }
 const GEO = {};
 function tree(v, color, size, seed) {

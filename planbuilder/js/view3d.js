@@ -12,7 +12,7 @@ import { findProduct } from './catalog.js';
 import { FLOOR_DEPTH, wallsAtPoint } from './model.js';
 import { StudioScene } from './studio3d.js';
 import { buildFixture, fixtureKind, porcelain } from './fixtures3d.js';
-import { buildStorefront, buildSite, buildRTUs, contactShadow, floorAO } from './dress3d.js';
+import { buildStorefront, buildSite, buildRTUs, contactShadow, floorAO, noisyBall } from './dress3d.js';
 import { frontOf } from './dress.js';
 
 // How much the device can draw: 'high' (desktop GPU) or 'low' (phones, tablets, software rendering).
@@ -116,7 +116,7 @@ export class View3D {
     this.sun = sun; this.scene.add(sun); this.scene.add(sun.target);
   }
   _ground() {
-    const gt = new THREE.CanvasTexture(surfaceCanvas('grass', '#7f9b62', 'ground'));
+    const gt = new THREE.CanvasTexture(surfaceCanvas('grass', '#5f7d45', 'ground'));
     gt.wrapS = gt.wrapT = THREE.RepeatWrapping; gt.repeat.set(2000 / 6, 2000 / 6); gt.colorSpace = THREE.SRGBColorSpace; gt.anisotropy = 8;
     const g = new THREE.Mesh(new THREE.PlaneGeometry(2000, 2000), new THREE.MeshStandardMaterial({ color: '#ffffff', map: gt, roughness: 1 }));
     g.rotation.x = -Math.PI / 2; g.position.y = -FLOOR_DEPTH - 0.02; g.receiveShadow = true; g.userData.ground = true;
@@ -299,7 +299,7 @@ export class View3D {
   rebuild() {
     const P = this.app.project; if (!P) return;
     if (this._anim) this.stopBuild();
-    this.root.traverse(o => { if (o.geometry && !o.userData.keepGeo) o.geometry.dispose(); });
+    this.root.traverse(o => { if (o.geometry && !o.geometry.userData.keepGeo) o.geometry.dispose(); });   // shared tree / shrub shapes are kept
     this.root.clear();
     const real = this._applyLook();
     this._com = P.type === 'commercial';
@@ -677,10 +677,15 @@ export class View3D {
     } else if (type === 'tree') {
       const trunkH = H * 0.35;
       add(new THREE.CylinderGeometry(Math.max(0.15, W * 0.04), Math.max(0.2, W * 0.06), trunkH, 10), this.mat('#6b4a32'), 0, trunkH / 2, 0);
-      const crown = add(new THREE.IcosahedronGeometry(1, 1), this.mat(color, { roughness: 1 }), 0, trunkH + (H - trunkH) / 2, 0);
-      crown.scale.set(W / 2, (H - trunkH) / 2, D / 2);
+      // a soft crown of a few lumpy blobs
+      const leaf = this.mat(color, { roughness: 0.95 }), leaf2 = this.mat(shade(color, 0.82), { roughness: 0.95 }), ch = (H - trunkH) / 2;
+      [[0, 0, 0, 1, leaf], [0.28, -0.25, 0.12, 0.66, leaf2], [-0.25, -0.2, -0.14, 0.7, leaf2], [0.06, 0.35, -0.1, 0.6, leaf]].forEach(([x, y, z, k, mm], i) => {
+        const b = add(this._ball(i ? 1 : 2, i), mm, x * W / 2, trunkH + ch + y * ch, z * D / 2); b.scale.set(W / 2 * k, ch * k, D / 2 * k);
+      });
     } else if (type === 'shrub') {
-      const b = add(new THREE.IcosahedronGeometry(1, 1), this.mat(color, { roughness: 1 }), 0, H / 2, 0); b.scale.set(W / 2, H / 2, D / 2);
+      const leaf = this.mat(color, { roughness: 0.95 });
+      if (p && p.flowers) { add(this._ball(1, 9), this.mat('#4a6b3a', { roughness: 1 }), 0, H * 0.35, 0).scale.set(W / 2, H * 0.38, D / 2); for (let i = 0; i < 7; i++) { const a = i * 2.4; add(this._ball(1, i), leaf, Math.cos(a) * W * 0.28, H * 0.62, Math.sin(a) * D * 0.28).scale.setScalar(Math.min(W, H) * 0.14); } }
+      else [[0, 0, 0.5], [0.24, -0.06, 0.36], [-0.22, -0.05, 0.38]].forEach(([x, z, r], i) => { add(this._ball(1, i + 3), leaf, x * W, H * 0.45, z * D).scale.set(W * r, H * 0.55 * r * 2, D * r); });
     } else if (type === 'fence') {           // fences, railings, edging, retaining walls: a run W long
       const posts = Math.max(2, Math.round(W / 8) + 1);
       add(RB(W, H * 0.9, Math.max(0.06, D * 0.4)), m, 0, H * 0.45 + 0.05, 0);
@@ -699,6 +704,7 @@ export class View3D {
     g.add(this._tag(grp, 4, type === 'tree' || type === 'shrub' ? 'pop' : 'drop'));
   }
   // Is a placed item inside a (non-outdoor) room, i.e. standing on the slab rather than the ground?
+  _ball(detail, seed) { const k = detail + '|' + (seed % 4); this._balls = this._balls || {}; const g = this._balls[k] || (this._balls[k] = noisyBall(detail, 0.15, seed % 4 + 1)); g.userData.keepGeo = true; return g; }
   _onSlab(it, level) { return level.rooms.some(r => !r.outdoor && pointInPoly({ x: it.x, y: it.y }, r.points)); }
 
   buildRoof(sec, level) {
@@ -870,8 +876,8 @@ export class View3D {
       const cm = this.productMat(cop ? cop.id : '', '#e2d4b8', 4), cw = 1.1;
       ring(insetPoly(r.points, -cw), r.points, cop && cop.id === 'od-pool-coping-travertine' ? this.productMat('hs-travertine-french-ivory', '#e2d4b8', 8) : cm, 0.22, y - 0.03);
       const tile = this.mat(findProduct(this.app.catalog, r.poolTileId || 'od-pool-tile') ? findProduct(this.app.catalog, r.poolTileId || 'od-pool-tile').color : '#2f6f8f', { roughness: 0.2 });
-      ring(r.points, insetPoly(r.points, 0.08), tile, 0.12, y - 0.2);
-      mesh.position.y = y - 0.25;
+      ring(r.points, insetPoly(r.points, 0.45), tile, 0.02, y - 0.005);
+      mesh.position.y = y - 0.01;
       return;
     }
     const bp = r.borderId && findProduct(this.app.catalog, r.borderId), bw = +r.borderWidth || 0;
