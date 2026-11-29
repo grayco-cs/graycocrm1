@@ -43,7 +43,7 @@ The first build is the foundation: drawing, levels, 3D, catalog and estimate all
 - Customers saving their own renditions from the GrayCo Portal (needs the shared database of Phase 2).
 - 360° room photos placed in the walk-through.
 - Good / better / best options on the same plan with price differences.
-- Better materials and lighting in 3D, saved camera views, a walk-through video.
+- Done: realistic 3D (Present look, storefront pieces, site dressing, detailed fixtures, landscaping patterns, pools). Next: screen-space ambient occlusion on desktops, saved camera views, a walk-through video, customers picking materials on the Portal (every look is already a catalog id).
 - Customer view in the GrayCo Portal: 3D model and selections, approve options online.
 
 ## Phase 7: commercial

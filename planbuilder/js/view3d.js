@@ -7,10 +7,25 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { surfaceKind, surfaceSpec, surfaceCanvas } from './surfaces.js';
-import { wallLength, wallPieces, wallHeight, wallOpenings, pointInPoly, roofTriangles, bbox, lerp, projectOnSeg, polyArea, centroid, ridgeAxis as ridgeAxisOf } from './geom.js';
+import { wallLength, wallPieces, wallHeight, wallOpenings, pointInPoly, roofTriangles, bbox, lerp, projectOnSeg, polyArea, centroid, ridgeAxis as ridgeAxisOf, insetPoly } from './geom.js';
 import { findProduct } from './catalog.js';
 import { FLOOR_DEPTH, wallsAtPoint } from './model.js';
 import { StudioScene } from './studio3d.js';
+import { buildFixture, fixtureKind, porcelain } from './fixtures3d.js';
+import { buildStorefront, buildSite, buildRTUs, contactShadow, floorAO } from './dress3d.js';
+import { frontOf } from './dress.js';
+
+// How much the device can draw: 'high' (desktop GPU) or 'low' (phones, tablets, software rendering).
+// localStorage pb.quality = 'high' / 'low' overrides.
+function detectQuality(renderer) {
+  try { const q = localStorage.getItem('pb.quality'); if (q === 'high' || q === 'low') return q; } catch (e) { /* storage blocked */ }
+  let gpu = '';
+  try { const gl = renderer.getContext(), ext = gl.getExtension('WEBGL_debug_renderer_info'); gpu = ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : ''; } catch (e) { /* ignore */ }
+  const mobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '') || (navigator.maxTouchPoints > 1 && /Mac/.test(navigator.platform || ''));
+  if (/SwiftShader|llvmpipe|Software|Mali-4|Adreno \(TM\) [345]\d\d|PowerVR SGX/i.test(gpu)) return 'low';
+  if (mobile || (navigator.hardwareConcurrency || 8) <= 4) return 'low';
+  return 'high';
+}
 
 function shade(hex, k) {
   const n = parseInt(String(hex).replace('#', ''), 16); if (!isFinite(n)) return hex;
@@ -29,12 +44,13 @@ export class View3D {
   constructor(container, app) {
     this.el = container; this.app = app;
     this.renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
-    this.fullRatio = Math.min(2, window.devicePixelRatio || 1);
+    this.quality = detectQuality(this.renderer);
+    this.fullRatio = Math.min(this.quality === 'low' ? 1.5 : 2, window.devicePixelRatio || 1);
     this.renderer.setPixelRatio(this.fullRatio);
     this.renderer.shadowMap.enabled = true;
     // Shadows are redrawn only when the model changes, not when the camera moves.
     this.renderer.shadowMap.autoUpdate = false; this._shadowDirty = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = this.quality === 'low' ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
@@ -55,9 +71,11 @@ export class View3D {
     this.root = new THREE.Group(); this.scene.add(this.root);
     this.texCache = new Map();
     this.matCache = new Map();
-    this.opts = { showRoof: true, upTo: -1, cutaway: false, ceilings: false, phaseView: 'after', highlightNew: false, damage: false, holo: false, spin: false, studio: false };
+    let present = false; try { present = localStorage.getItem('pb.present') === '1'; } catch (e) { /* storage blocked */ }
+    this.opts = { showRoof: true, upTo: -1, cutaway: false, ceilings: false, phaseView: 'after', highlightNew: false, damage: false, holo: false, spin: false, studio: false, present };
     this._lights();
     this._ground();
+    this._applyLook();
     this.ray = new THREE.Raycaster();
     this.renderer.domElement.addEventListener('pointerdown', e => this._pDown(e));
     this.renderer.domElement.addEventListener('pointermove', e => this._pMove(e));
@@ -91,7 +109,8 @@ export class View3D {
     const sun = new THREE.DirectionalLight(0xfff3e2, 2.6);
     sun.position.set(-80, 140, 60);
     sun.castShadow = true;
-    sun.shadow.mapSize.set(2048, 2048); sun.shadow.radius = 3;
+    const sm = this.quality === 'low' ? 1024 : 2048;
+    sun.shadow.mapSize.set(sm, sm); sun.shadow.radius = 3;
     const sc = sun.shadow.camera; sc.left = -120; sc.right = 120; sc.top = 120; sc.bottom = -120; sc.near = 1; sc.far = 500;
     sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.05;
     this.sun = sun; this.scene.add(sun); this.scene.add(sun.target);
@@ -104,6 +123,36 @@ export class View3D {
     this.ground = g; this.scene.add(g);
     const grid = new THREE.GridHelper(600, 120, 0x39e1ff, 0x1d5f8f); grid.position.y = -FLOOR_DEPTH - 0.01; grid.material.transparent = true; grid.material.opacity = 0.0;
     this.grid = grid; this.scene.add(grid);
+    // the editing stage: dark floor with a fine blueprint grid
+    const dg = new THREE.Mesh(new THREE.PlaneGeometry(2000, 2000), new THREE.MeshStandardMaterial({ color: '#161b22', roughness: 0.95, metalness: 0 }));
+    dg.rotation.x = -Math.PI / 2; dg.position.y = -FLOOR_DEPTH - 0.02; dg.receiveShadow = true; dg.userData.ground = true;
+    this.darkGround = dg; this.scene.add(dg);
+    const eg = new THREE.GridHelper(400, 80, 0x4a6a8f, 0x24364c); eg.position.y = -FLOOR_DEPTH - 0.012; eg.material.transparent = true; eg.material.opacity = 0.55; eg.material.depthWrite = false;
+    this.editGrid = eg; this.scene.add(eg);
+  }
+
+  // ---- looks: dark stage while editing, sky / lawn / haze for presenting ----
+  // Present is used by the Present button, customer view, Turntable, Walk, and pictures (renditions, print, PNG).
+  get realLook() { return !!(this.opts.present || this.opts.spin || this.walk || (this.app && this.app.customer) || this._presentShot); }
+  setPresent(on, quiet) {
+    this.opts.present = !!on;
+    try { localStorage.setItem('pb.present', on ? '1' : '0'); } catch (e) { /* storage blocked */ }
+    if (!quiet) this.rebuild();
+  }
+  _applyLook() {
+    const studio = this.opts.studio, holo = this.opts.holo, real = this.realLook;
+    const sky = !holo && (studio ? real && this.studio && this.studio.st.finished : real);
+    this.sky.visible = sky || holo;
+    this.ground.visible = sky;
+    this.darkGround.visible = !sky && !holo && !studio;   // Studio's Finished look turns it on (studio3d)
+    this.editGrid.visible = !sky && !holo && !studio;
+    this.scene.background = sky || holo ? null : new THREE.Color(studio ? '#0b0d11' : '#0f1319');
+    this.scene.fog.color.set(sky ? '#d9e4ee' : holo ? '#06101f' : studio ? '#0b0d11' : '#0f1319');
+    this.scene.fog.near = sky ? 260 : 400; this.scene.fog.far = sky ? 1400 : 1600;
+    this.hemi.color.set(sky ? 0xe4eefc : 0xe6ecf5); this.hemi.groundColor.set(sky ? 0x4f5a44 : 0x3a3f46); this.hemi.intensity = sky ? 0.62 : 0.85;
+    this.sun.intensity = sky ? 2.15 : 2.2; this.renderer.toneMappingExposure = sky ? 0.95 : 1.0;
+    this.scene.environmentIntensity = studio ? 0.75 : sky ? 0.55 : 0.7;
+    return sky;
   }
 
   resize() {
@@ -153,8 +202,7 @@ export class View3D {
     this.opts.holo = !!on;
     if (on) await this._bloom();
     this.skyMat.uniforms.top.value.set(on ? '#03060f' : '#5d8fd6'); this.skyMat.uniforms.mid.value.set(on ? '#081a33' : '#cfe0f2'); this.skyMat.uniforms.bottom.value.set(on ? '#050b18' : '#e9eef2');
-    this.scene.fog.color.set(on ? '#06101f' : '#d9e4ee');
-    this.ground.visible = !on; this.grid.material.opacity = on ? 0.35 : 0;
+    this.grid.material.opacity = on ? 0.35 : 0;
     this.rebuild();
   }
   _holoize() {
@@ -175,12 +223,7 @@ export class View3D {
     this.opts.studio = !!on;
     if (!this.studio) this.studio = new StudioScene(this);
     if (on && this.opts.holo) { this.opts.holo = false; }
-    this.sky.visible = !on; this.ground.visible = !on && !this.opts.holo;
-    this.scene.background = on ? new THREE.Color('#0b0d11') : null;
-    this.scene.fog.color.set(on ? '#0b0d11' : this.opts.holo ? '#06101f' : '#d9e4ee');
-    this.scene.fog.near = on ? 400 : 260;
     this.grid.material.opacity = 0;
-    this.scene.environmentIntensity = on ? 0.75 : 0.55;
     if (!on) { this.renderer.clippingPlanes = []; if (this.ortho) this.setOrtho(false); }
     this.rebuild();
   }
@@ -205,7 +248,7 @@ export class View3D {
   }
 
   // Slowly turn the model like a showroom turntable.
-  setSpin(on) { this.opts.spin = !!on; this.controls.autoRotate = !!on; this.controls.autoRotateSpeed = 0.7; this.render(); }
+  setSpin(on) { this.opts.spin = !!on; this.controls.autoRotate = !!on; this.controls.autoRotateSpeed = 0.7; this.rebuild(); }
 
   // ---------- materials ----------
   tex(product) {
@@ -240,11 +283,12 @@ export class View3D {
     let m = this.matCache.get(key);
     if (!m) {
       const spec = surfaceSpec(kind);
-      const tx = new THREE.CanvasTexture(surfaceCanvas(kind, color, p.id));
+      const tx = new THREE.CanvasTexture(surfaceCanvas(kind, color, p.id, p.color2 || ''));
       tx.wrapS = tx.wrapT = THREE.RepeatWrapping; tx.colorSpace = THREE.SRGBColorSpace; tx.anisotropy = this.renderer.capabilities.getMaxAnisotropy();
-      const Ctor = kind === 'stoneSlab' ? THREE.MeshPhysicalMaterial : THREE.MeshStandardMaterial;
+      const Ctor = kind === 'stoneSlab' || kind === 'water' || kind === 'travertine' ? THREE.MeshPhysicalMaterial : THREE.MeshStandardMaterial;
       m = new Ctor({ map: tx, roughness: spec.roughness, metalness: spec.metal, side: opts.side ?? THREE.FrontSide });
       if (kind === 'stoneSlab') { m.clearcoat = 1; m.clearcoatRoughness = 0.12; }
+      if (kind === 'water') { m.clearcoat = 1; m.clearcoatRoughness = 0.02; m.envMapIntensity = 1.4; }
       m.userData.repeatFt = spec.span;
       this.matCache.set(key, m);
     }
@@ -255,11 +299,14 @@ export class View3D {
   rebuild() {
     const P = this.app.project; if (!P) return;
     if (this._anim) this.stopBuild();
-    this.root.traverse(o => { if (o.geometry) o.geometry.dispose(); });
+    this.root.traverse(o => { if (o.geometry && !o.userData.keepGeo) o.geometry.dispose(); });
     this.root.clear();
+    const real = this._applyLook();
+    this._com = P.type === 'commercial';
     if (this.opts.studio) {   // Studio: the construction systems instead of the finished house
       const A = this.app.studioAnalysis && this.app.studioAnalysis();
       if (A) this.studio.build(A);
+      this._fitShadowsToModel();
       this.render(); return;
     }
     const upTo = this.opts.upTo < 0 ? P.levels.length - 1 : Math.min(this.opts.upTo, P.levels.length - 1);
@@ -278,8 +325,24 @@ export class View3D {
         this.buildRoof(sec, P.levels[li]);
       });
     }
+    // exterior: storefront pieces (commercial), rooftop units, contact shadow, and the site when presenting
+    if (!this.opts.holo) {
+      const L0 = P.levels[0], g0 = this.root.children.find(c => c.userData.levelId === L0.id);
+      if (g0 && this.opts.phaseView !== 'before') {
+        const SF = buildStorefront(this, P, L0, g0);
+        if (this._com && this.opts.showRoof && !this.opts.cutaway) {
+          const flat = P.roofs.find(r => r.style === 'flat' && r.levelId === L0.id);
+          const bx = flat ? { x: flat.x, y: flat.y, w: flat.w, h: flat.d } : SF && SF.parapetOwn ? SF.F.box : null;
+          if (bx && flat) this.root.add(buildRTUs(this, bx, L0.elevation + L0.height + 0.8));
+        }
+      }
+      const pts0 = []; L0.walls.forEach(w => pts0.push(w.a, w.b));
+      if (pts0.length) this.root.add(contactShadow(bbox(pts0), -FLOOR_DEPTH + 0.012));
+      if (real && this.opts.phaseView !== 'before') { const site = buildSite(this, P); if (site) this.root.add(site); }
+    }
     if (this.opts.highlightNew || this.opts.damage) this._markRoofs();
     if (this.opts.holo) this._holoize();
+    this._fitShadowsToModel();
     if (this._sel) this.setSelection(this._sel, true);
     if (this.walk) this._walkPrep();
     this.render();
@@ -362,6 +425,8 @@ export class View3D {
     // floors
     level.rooms.forEach(r => {
       const shape = new THREE.Shape(r.points.map(p => new THREE.Vector2(p.x, -p.y)));
+      // an outside area (yard, deck) leaves holes for the smaller areas drawn inside it (patio, pool, bed)
+      if (r.outdoor) level.rooms.forEach(o => { if (o !== r && o.outdoor && polyArea(o.points) < polyArea(r.points) && o.points.every(q => pointInPoly(q, r.points))) shape.holes.push(new THREE.Path(o.points.map(q => new THREE.Vector2(q.x, -q.y)))); });
       const geo = new THREE.ShapeGeometry(shape); geo.rotateX(-Math.PI / 2);
       const m = this.productMat(r.floorId, '#cccccc', 2);
       if (m.map) this._uvPlanar(geo, m.userData.repeatFt || 2);
@@ -370,9 +435,12 @@ export class View3D {
       mesh.position.y = r.outdoor ? (level.elevation > 0 ? 0.02 : -FLOOR_DEPTH + 0.03 + (/deck/i.test(r.name) ? 0.5 : 0)) : 0.02;
       mesh.userData.pick = { kind: 'room', id: r.id, levelId: level.id };
       g.add(tag(mesh, r.outdoor ? 0 : 1, 'rise'));
+      if (r.outdoor) this._outdoorExtras(r, mesh, g, level);
+      else { g.add(floorAO(r.points, 0.035)); if (r.baseboard !== false && !this.opts.holo) this._baseboards(r, level, g, cut); }
       if (this.opts.ceilings && !cut && !r.outdoor) {
         const cg = geo.clone(); const cm = new THREE.Mesh(cg, this.productMat(r.ceilingId || s.ceilingFinishId, '#fafafa', 2, { side: THREE.BackSide }));
         cm.position.y = (r.height || level.height) - 0.01; g.add(cm);
+        this._ceilingLights(r, (r.height || level.height) - 0.02, g);
       }
     });
     // walls
@@ -433,6 +501,7 @@ export class View3D {
     grp.rotation.y = -ang;
     grp.userData.pick = { kind: 'opening', id: o.id, levelId: level.id };
     const color = p ? p.color : '#ffffff';
+    if (w.exterior && this._com && (o.type === 'window' || o.type === 'slider' || /storefront|sf-/.test(o.productId || '') || (p && p.category === 'commercial'))) { this._storefront(sp, w, ang, dir, t, h, sill, grp, o, p); g.add(this._tag(grp, 3, 'pop')); return; }
     const frameM = this.mat(o.type === 'window' || o.type === 'slider' ? '#f4f4f4' : '#efefea');
     const fr = 0.15;
     const add = (geo, m, x, y, z) => { const mesh = new THREE.Mesh(geo, m); mesh.position.set(x, y, z); mesh.castShadow = true; mesh.userData.pick = grp.userData.pick; grp.add(mesh); return mesh; };
@@ -442,27 +511,77 @@ export class View3D {
     add(new THREE.BoxGeometry(fr, h, t + 0.05), frameM, -width / 2 + fr / 2, 0, 0);
     add(new THREE.BoxGeometry(fr, h, t + 0.05), frameM, width / 2 - fr / 2, 0, 0);
     const glass = this._glass || (this._glass = new THREE.MeshPhysicalMaterial({ color: '#bfe3ff', roughness: 0.04, metalness: 0, transparent: true, opacity: 0.28, envMapIntensity: 1.6, side: THREE.DoubleSide, depthWrite: false }));
+    // casing trim on both faces (and a sill outside windows)
+    if (o.type !== 'garage' && !this.opts.holo) {
+      const cw = 0.29, ct = 0.06, trimM = this.mat('#f6f5f1', { roughness: 0.5 });
+      [1, -1].forEach(sd => {
+        const z = sd * (t / 2 + ct / 2);
+        add(new THREE.BoxGeometry(width + cw * 2, cw, ct), trimM, 0, h / 2 + cw / 2, z);
+        add(new THREE.BoxGeometry(cw, h + (sill > 0 ? cw : 0), ct), trimM, -width / 2 - cw / 2, sill > 0 ? cw / 2 * 0 : 0, z);
+        add(new THREE.BoxGeometry(cw, h + (sill > 0 ? cw : 0), ct), trimM, width / 2 + cw / 2, 0, z);
+        if (sill > 0) add(new THREE.BoxGeometry(width + cw * 2.4, 0.09, ct + 0.18), trimM, 0, -h / 2 - 0.05, z + sd * 0.06);
+      });
+    }
     if (o.type === 'window') {
       add(new THREE.BoxGeometry(width - fr * 2, h - fr * 2, 0.04), glass, 0, 0, 0);
-      add(new THREE.BoxGeometry(width - fr * 2, 0.08, 0.1), frameM, 0, 0, 0);   // meeting rail
+      add(new THREE.BoxGeometry(width - fr * 2, 0.12, 0.16), frameM, 0, 0, 0.02);   // meeting rail
+      [-1, 1].forEach(sd => add(new THREE.BoxGeometry(width - fr * 2, 0.08, 0.1), frameM, 0, sd * (h / 2 - fr - 0.04), 0.04));
     } else if (o.type === 'slider') {
       add(new THREE.BoxGeometry(width - fr * 2, h - fr, 0.04), glass, 0, -fr / 2, 0);
       add(new THREE.BoxGeometry(0.1, h - fr, 0.1), frameM, 0, -fr / 2, 0);
     } else if (o.type === 'door') {
-      const leaf = add(new THREE.BoxGeometry(width - fr * 2, h - fr, 0.15), this.mat(color, { roughness: 0.6 }), 0, -fr / 2, 0);
+      const leafM = this.mat(color, { roughness: 0.45 }), lw = width - fr * 2, lh = h - fr;
+      const leaf = add(new THREE.BoxGeometry(lw, lh, 0.15), leafM, 0, -fr / 2, 0);
+      // raised panels on both faces (6-panel / 2-panel look), from the product name
+      const panels = /6.?p|six/i.test((p && p.name) || o.productId || '') ? [[0.24, 0.17], [0.24, 0.5], [0.24, 0.83]] : /ext|entry|steel/i.test(o.productId || '') ? [[0.24, 0.35], [0.24, 0.78]] : [];
+      panels.forEach(([pw, py]) => [-1, 1].forEach(sx => [1, -1].forEach(sz => { const pn = new THREE.Mesh(RB(lw * pw * 1.3, lh * (py === 0.5 ? 0.18 : 0.26), 0.04, 0.02), leafM); pn.position.set(sx * lw * 0.22, -lh / 2 + lh * py, sz * 0.085); pn.castShadow = true; pn.userData.pick = grp.userData.pick; leaf.add(pn); })));
       // open slightly so the space reads
       const hingeX = (o.hinge === 'right' ? 1 : -1) * (width / 2 - fr);
       const pivot = new THREE.Group(); pivot.position.set(hingeX, 0, 0); grp.add(pivot);
       grp.remove(leaf); leaf.position.set(-hingeX, -fr / 2, 0); pivot.add(leaf);
       pivot.rotation.y = -(o.flip ? -1 : 1) * (o.hinge === 'right' ? -1 : 1) * 0.35;   // same side as the swing arc on the plan
-      const knob = new THREE.Mesh(new THREE.SphereGeometry(0.1, 12, 8), this.mat('#b08d57', { metalness: 0.8, roughness: 0.3 }));
-      knob.position.set(-hingeX * 1.8, -0.6, 0.12); pivot.add(knob);
+      const hw = this.mat('#b9b5ad', { metalness: 0.9, roughness: 0.3 });
+      [1, -1].forEach(sz => {
+        const rose = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.04, 16), hw); rose.rotation.x = Math.PI / 2; rose.position.set(-hingeX * 1.8, -0.55, sz * 0.1); pivot.add(rose);
+        const lever = new THREE.Mesh(RB(0.42, 0.06, 0.06, 0.025), hw); lever.position.set(-hingeX * 1.8 + Math.sign(hingeX || 1) * 0.17, -0.55, sz * 0.16); pivot.add(lever);
+      });
     } else if (o.type === 'garage') {
       const panel = add(new THREE.BoxGeometry(width - fr * 2, h - fr, 0.2), this.mat(color, { roughness: 0.5 }), 0, -fr / 2, 0);
       void panel;
       for (let i = 1; i < 4; i++) add(new THREE.BoxGeometry(width - fr * 2, 0.05, 0.24), this.mat('#c9c7c0'), 0, -h / 2 + (h * i) / 4, 0);
     }
     g.add(this._tag(grp, 3, 'pop'));
+  }
+
+  // Commercial storefront: black aluminum frame, vertical mullions, a transom bar on tall units, tinted
+  // reflective glass you can see the lit rooms through; doors get glass leaves with a long pull.
+  _storefront(sp, w, ang, dir, t, h, sill, grp, o, p) {
+    const width = sp.u1 - sp.u0, fr = 0.2, depth = Math.min(0.55, t + 0.05);
+    const blk = this.mat('#1b1d20', { metalness: 0.55, roughness: 0.38 });
+    const glass = this._sfGlass || (this._sfGlass = new THREE.MeshPhysicalMaterial({ color: '#a9c2cf', roughness: 0.03, metalness: 0.05, transparent: true, opacity: 0.32, envMapIntensity: 2.2, side: THREE.DoubleSide, depthWrite: false }));
+    const add = (geo, m, x, y, z) => { const mesh = new THREE.Mesh(geo, m); mesh.position.set(x, y, z); mesh.castShadow = m !== glass; mesh.userData.pick = grp.userData.pick; grp.add(mesh); return mesh; };
+    add(new THREE.BoxGeometry(width, fr, depth), blk, 0, h / 2 - fr / 2, 0);
+    add(new THREE.BoxGeometry(width, fr, depth), blk, 0, -h / 2 + fr / 2, 0);
+    add(new THREE.BoxGeometry(fr, h, depth), blk, -width / 2 + fr / 2, 0, 0);
+    add(new THREE.BoxGeometry(fr, h, depth), blk, width / 2 - fr / 2, 0, 0);
+    const door = o.type === 'door' || o.type === 'slider';
+    if (door) {
+      const leaves = width > 5 ? 2 : 1, lw = (width - fr * 2) / leaves, lh = h - fr - 0.02;
+      for (let i = 0; i < leaves; i++) {
+        const cx = -width / 2 + fr + lw * (i + 0.5);
+        add(new THREE.BoxGeometry(lw - 0.04, lh - 0.04, 0.04), glass, cx, -fr / 2, 0);
+        [[0, lh / 2 - 0.2, lw, 0.33], [0, -lh / 2 + 0.45, lw, 0.85]].forEach(([x, y, ww, hh]) => add(new THREE.BoxGeometry(ww - 0.04, hh, 0.18), blk, cx + x, -fr / 2 + y, 0));
+        [-1, 1].forEach(sd => add(new THREE.BoxGeometry(0.3, lh, 0.18), blk, cx + sd * (lw / 2 - 0.17), -fr / 2, 0));
+        const px = cx + (leaves === 2 ? (i ? -1 : 1) * (lw / 2 - 0.5) : lw / 2 - 0.55);
+        [1, -1].forEach(sz => add(new THREE.CylinderGeometry(0.04, 0.04, 3.4, 10), this.mat('#c9ccd0', { metalness: 0.95, roughness: 0.2 }), px, -fr / 2 + 0.1, sz * 0.24));
+      }
+      if (h > 8) add(new THREE.BoxGeometry(width, 0.22, depth), blk, 0, h / 2 - 1.1, 0);
+      return;
+    }
+    add(new THREE.BoxGeometry(width - fr * 2, h - fr * 2, 0.04), glass, 0, 0, 0);
+    const n = Math.max(1, Math.round(width / 4.5));
+    for (let i = 1; i < n; i++) add(new THREE.BoxGeometry(0.16, h - fr * 2, depth - 0.05), blk, -width / 2 + width * i / n, 0, 0);
+    if (sill + h > 8.5) add(new THREE.BoxGeometry(width - fr * 2, 0.18, depth - 0.05), blk, 0, h / 2 - Math.max(1.2, sill + h - 7.6), 0);
   }
 
   buildItem(it, g, level) {
@@ -476,7 +595,11 @@ export class View3D {
     const m = it.color ? this.mat(it.color, { roughness: 0.7 }) : this.productMat(it.productId, color, 2, { roughness: 0.6 });
     const add = (geo, mat, x, y, z) => { const mesh = new THREE.Mesh(geo, mat); mesh.position.set(x, y, z); mesh.castShadow = true; mesh.receiveShadow = true; mesh.userData.pick = grp.userData.pick; grp.add(mesh); return mesh; };
     const W = it.w, D = it.d, H = it.h;
-    if (type === 'base') {
+    const fk = this.opts.holo ? null : fixtureKind(p, type);
+    // is there a wall right behind this local point of the item? (tile surrounds only go where there is a wall)
+    const near = (lx, lz) => { const a = -it.rot * Math.PI / 180, wx = it.x + lx * Math.cos(a) + lz * Math.sin(a), wz = it.y - lx * Math.sin(a) + lz * Math.cos(a); return level.walls.some(w => projectOnSeg({ x: wx, y: wz }, w.a, w.b).d < (w.thickness || 0.5) / 2 + 0.7); };
+    if (fk && buildFixture(fk, add, it, p, m, this.counterMat(it, level), level, near)) { /* detailed piece */ }
+    else if (type === 'base') {
       add(RB(W, H - 0.15, D - 0.1), m, 0, (H - 0.15) / 2, 0.05);
       add(RB(W + 0.05, 0.15, D + 0.05, 0.04), this.counterMat(), 0, H - 0.075, 0);
       add(RB(W - 0.1, 0.35, 0.02), this.mat('#222'), 0, 0.2, D / 2 - 0.04);  // toe kick shadow
@@ -688,8 +811,72 @@ export class View3D {
   get building() { return !!this._anim; }
   get flying() { return !!this._flying; }
 
-  counterMat() {
+  // Countertop: a countertop product placed over the cabinet wins, else a polished quartz.
+  counterMat(it, level) {
+    if (it && level) {
+      const top = level.items.find(x => x !== it && /^ctr-/.test(x.productId) && Math.abs(x.x - it.x) < Math.max(1, it.w / 2) && Math.abs(x.y - it.y) < Math.max(1, it.d / 2));
+      if (top) { const pm = this.productMat(top.productId, '#ebe8e2', 6); if (pm) return pm; }
+    }
     return this._counter || (this._counter = new THREE.MeshPhysicalMaterial({ color: '#ebe8e2', roughness: 0.22, clearcoat: 1, clearcoatRoughness: 0.1 }));
+  }
+
+  // ---------- realism helpers ----------
+  // Baseboard along a room's edges, broken at doors.
+  _baseboards(r, level, g, cut) {
+    void cut;
+    const m = this.mat('#f6f5f1', { roughness: 0.45 }), pts = r.points;
+    const doors = [];
+    level.openings.forEach(o => { if ((o.sill || 0) > 0.25) return; const w = level.walls.find(x => x.id === o.wallId); if (!w) return; doors.push({ c: { x: w.a.x + (w.b.x - w.a.x) * o.t, y: w.a.y + (w.b.y - w.a.y) * o.t }, half: o.width / 2 + 0.3, reach: (w.thickness || 0.5) / 2 + 0.4 }); });
+    let area = 0; for (let i = 0; i < pts.length; i++) { const a = pts[i], b = pts[(i + 1) % pts.length]; area += a.x * b.y - b.x * a.y; }
+    const sg = area > 0 ? 1 : -1;
+    for (let i = 0; i < pts.length; i++) {
+      const a = pts[i], b = pts[(i + 1) % pts.length], L = Math.hypot(b.x - a.x, b.y - a.y); if (L < 0.4) continue;
+      const d = { x: (b.x - a.x) / L, y: (b.y - a.y) / L }, n = { x: -d.y * sg, y: d.x * sg };
+      // walls are centered on the room line: sit the baseboard on the wall face
+      const wall = level.walls.find(w => projectOnSeg(lerp(a, b, 0.5), w.a, w.b).d < 0.05);
+      const inset = wall ? (wall.thickness || 0.5) / 2 + 0.03 : 0.03;
+      const cuts = doors.filter(dd => projectOnSeg(dd.c, a, b).d < dd.reach).map(dd => { const u = (dd.c.x - a.x) * d.x + (dd.c.y - a.y) * d.y; return [u - dd.half, u + dd.half]; }).sort((x, y) => x[0] - y[0]);
+      let u = inset; const runs = [];
+      cuts.forEach(([c0, c1]) => { if (c0 > u + 0.1) runs.push([u, c0]); u = Math.max(u, c1); });
+      if (L - inset > u + 0.1) runs.push([u, L - inset]);
+      runs.forEach(([u0, u1]) => {
+        const bb = new THREE.Mesh(new THREE.BoxGeometry(u1 - u0, 0.36, 0.05), m);
+        const c = (u0 + u1) / 2; bb.position.set(a.x + d.x * c + n.x * inset, 0.2, a.y + d.y * c + n.y * inset); bb.rotation.y = -Math.atan2(d.y, d.x); bb.raycast = () => {};
+        g.add(bb);
+      });
+    }
+  }
+  // Recessed lights (or 2×4 troffers in commercial rooms) on the ceiling.
+  _ceilingLights(r, y, g) {
+    const b = bbox(r.points), com = this._com, sx = com ? 8 : 6, sy = com ? 8 : 6;
+    const m = this._canM || (this._canM = new THREE.MeshStandardMaterial({ color: '#fffaf0', emissive: '#fff1d6', emissiveIntensity: 1.1, side: THREE.DoubleSide }));
+    for (let x = b.x + sx / 2; x < b.x + b.w; x += sx) for (let z = b.y + sy / 2; z < b.y + b.h; z += sy) {
+      if (!pointInPoly({ x, y: z }, r.points)) continue;
+      const l = new THREE.Mesh(com ? new THREE.BoxGeometry(2, 0.04, 4) : new THREE.CylinderGeometry(0.28, 0.28, 0.03, 20), m);
+      l.position.set(x, y, z); l.raycast = () => {}; g.add(l);
+    }
+  }
+  // Outside areas: a border course around the edge, and pools (coping, waterline tile, water).
+  _outdoorExtras(r, mesh, g, level) {
+    const P = this.app.project, p = findProduct(this.app.catalog, r.floorId);
+    const y = mesh.position.y, shapeOf = pts => new THREE.Shape(pts.map(q => new THREE.Vector2(q.x, -q.y)));
+    const ring = (outer, inner, m, h, yy) => {
+      const sh = shapeOf(outer); sh.holes.push(new THREE.Path(inner.map(q => new THREE.Vector2(q.x, -q.y))));
+      const geo = new THREE.ExtrudeGeometry(sh, { depth: h, bevelEnabled: false }); geo.rotateX(-Math.PI / 2); if (m.map) this._uvPlanar(geo, m.userData.repeatFt || 4);
+      const rm = new THREE.Mesh(geo, m); rm.position.y = yy; rm.receiveShadow = true; rm.castShadow = h > 0.1; rm.userData.pick = mesh.userData.pick; g.add(rm); return rm;
+    };
+    if (p && p.pool) {
+      const cop = findProduct(this.app.catalog, r.copingId || 'od-pool-coping-travertine');
+      const cm = this.productMat(cop ? cop.id : '', '#e2d4b8', 4), cw = 1.1;
+      ring(insetPoly(r.points, -cw), r.points, cop && cop.id === 'od-pool-coping-travertine' ? this.productMat('hs-travertine-french-ivory', '#e2d4b8', 8) : cm, 0.22, y - 0.03);
+      const tile = this.mat(findProduct(this.app.catalog, r.poolTileId || 'od-pool-tile') ? findProduct(this.app.catalog, r.poolTileId || 'od-pool-tile').color : '#2f6f8f', { roughness: 0.2 });
+      ring(r.points, insetPoly(r.points, 0.08), tile, 0.12, y - 0.2);
+      mesh.position.y = y - 0.25;
+      return;
+    }
+    const bp = r.borderId && findProduct(this.app.catalog, r.borderId), bw = +r.borderWidth || 0;
+    if (bp && bw > 0) ring(r.points, insetPoly(r.points, bw), this.productMat(bp.id, bp.color, 4), 0.02, y + 0.005);
+    void P; void level;
   }
   // Abstract art for wall pieces, different for each item, in the style's accent color.
   artTexture(seed, accent) {
@@ -743,9 +930,17 @@ export class View3D {
     this._flying = true;
     requestAnimationFrame(step);
   }
+  // Shadow camera sized to the model (sharper shadows on small models, nothing cut off on big ones).
+  _fitShadowsToModel() {
+    const box = new THREE.Box3();
+    this.root.children.forEach(o => { if (!o.userData.site) box.expandByObject(o); });
+    if (box.isEmpty()) return;
+    this._fitShadows(box.getCenter(new THREE.Vector3()), box.getSize(new THREE.Vector3()));
+  }
   _fitShadows(c, size) {
-    const r = Math.max(size.x, size.z) * 0.75 + 25, sc = this.sun.shadow.camera;
-    sc.left = -r; sc.right = r; sc.top = r; sc.bottom = -r; sc.updateProjectionMatrix();
+    const r = Math.max(size.x, size.z) * 0.62 + 18, sc = this.sun.shadow.camera;
+    sc.left = -r; sc.right = r; sc.top = r; sc.bottom = -r; sc.far = r * 5; sc.updateProjectionMatrix();
+    this.sun.shadow.bias = -0.0004; this.sun.shadow.normalBias = Math.max(0.03, r / 1500);
     this.sun.position.set(c.x - r * 0.8, c.y + r * 1.4, c.z + r * 0.6); this.sun.target.position.copy(c); this.sun.target.updateMatrixWorld();
   }
   _modelBox() {
@@ -760,7 +955,8 @@ export class View3D {
     const c = box.getCenter(new THREE.Vector3()), size = box.getSize(new THREE.Vector3());
     const r = Math.max(size.x, size.z, size.y * 1.5) * 0.9 + 10;
     this._fitShadows(c, size);
-    this.flyTo(new THREE.Vector3(c.x + r * 0.75, c.y + r * 0.6, c.z + r * 1.0), c, smooth ? 900 : 0);
+    const [ox, oz] = this._toFront(r * 0.75, r * 1.0);
+    this.flyTo(new THREE.Vector3(c.x + ox, c.y + r * 0.6, c.z + oz), c, smooth ? 900 : 0);
   }
   // Double-click a piece: the camera glides in to frame it.
   focusOn(pick) {
@@ -777,7 +973,15 @@ export class View3D {
     const c = box.getCenter(new THREE.Vector3()), size = box.getSize(new THREE.Vector3());
     const r = Math.max(size.x, size.z) * 1.1 + 10;
     const pos = { front: [0, size.y * 0.3, r], back: [0, size.y * 0.3, -r], left: [-r, size.y * 0.3, 0], right: [r, size.y * 0.3, 0], top: [0.01, r * 1.4, 0.01], iso: [r * 0.7, r * 0.7, r * 0.9] }[name] || [r, r, r];
+    if (name !== 'top') { const [ox, oz] = this._toFront(pos[0], pos[2]); pos[0] = ox; pos[2] = oz; }
     this.flyTo(new THREE.Vector3(c.x + pos[0], c.y + pos[1], c.z + pos[2]), c, this._shot ? 0 : 900);
+  }
+
+  // Camera offsets are written for a front facing +z (plan south); turn them to face the real front (the entry wall).
+  _toFront(x, z) {
+    let F = null; try { F = this.app.project && frontOf(this.app.project, this.app.catalog); } catch (e) { F = null; }
+    if (!F) return [x, z];
+    const n = F.n; return [x * n.y + z * n.x, -x * n.x + z * n.y];
   }
 
   // ---------- pointer: click to select, drag the selected piece to move it, walk-mode look / glide ----------
@@ -849,6 +1053,7 @@ export class View3D {
       const rooms = L.rooms.filter(r => !r.outdoor && this.showPhase(r)).sort((a, b) => polyArea(b.points) - polyArea(a.points));
       const c = rooms[0] ? centroid(rooms[0].points) : { x: 0, y: 0 };
       this.walk = { yaw: 0, pitch: -0.05, eye: L.elevation + 5.4, vx: 0, vz: 0, roomId: null, glide: null };
+      this.hemi.intensity = 1.0;
       this._ceilBefore = this.opts.ceilings; this.opts.ceilings = true;
       this.camera.position.set(c.x, this.walk.eye, c.y);
       this.controls.enabled = false;
@@ -915,11 +1120,18 @@ export class View3D {
     if (h) this.app.pickFrom3D(h.object.userData.pick); else this.app.select(null);
   }
 
-  screenshot() { this._sharpen(); this.render(); return this.renderer.domElement.toDataURL('image/png'); }
-  shots(names) { this._shot = true; const out = names.map(n => { this.setPreset(n); return this.screenshot(); }); this._shot = false; return out; }
+  // Pictures (renditions, print, PNG export) use the realistic look.
+  _withPresent(fn) {
+    const need = !this.realLook && !this.opts.studio && !this.opts.holo;
+    if (need) { this._presentShot = true; this.rebuild(); }
+    try { return fn(); } finally { if (need) { this._presentShot = false; this.rebuild(); } }
+  }
+  screenshot() { return this._withPresent(() => { this._sharpen(); this.render(); return this.renderer.domElement.toDataURL('image/png'); }); }
+  shots(names) { return this._withPresent(() => { this._shot = true; const out = names.map(n => { this.setPreset(n); this._sharpen(); this.render(); return this.renderer.domElement.toDataURL('image/png'); }); this._shot = false; return out; }); }
 
   async exportGLB() {
     const { GLTFExporter } = await import('three/addons/exporters/GLTFExporter.js');
     return new Promise((res, rej) => new GLTFExporter().parse(this.root, r => res(new Blob([r], { type: 'model/gltf-binary' })), rej, { binary: true }));
   }
 }
+
