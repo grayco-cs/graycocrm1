@@ -8,7 +8,11 @@
 //                                  [id, cat, cost, name, sku, unit]) with the CRM's own edits "priceEdits" {id: cost}
 //   • Products (added / supplier)  IndexedDB grayco_crm → kv "customProducts"  [{id, name, cat, unit, cost, sku}]
 //   • Labor rates (per hour)       IndexedDB grayco_crm → kv "laborRates"  [{cat, desc, rate}]
-// PlanBuilder only READS these. Nothing is written back to the CRM.
+// Since patch PBEST there is ONE price book: the Estimate Builder's. PlanBuilder reads it (through the CRM page when it is
+// open in this browser: the CRM tab around PlanBuilder, or the window that opened it; else from the CRM's storage here),
+// and a price a PERSON types on a linked product in PlanBuilder is written to the Estimate Builder (js/ebsync.js).
+// Online prices (data/online-prices.json) never change a price here: they are suggestions, and the CRM's
+// 💲 Price changes list is where a person approves them. Labor is never taken from anywhere but a person.
 //
 // A PlanBuilder product is linked to a CRM line for its material price and one for its labor price:
 //   p.crm = { mat: {key, per?}, lab: {key, per?, hrs?} }
@@ -90,7 +94,12 @@ async function baseProducts() {
 }
 
 // Everything the CRM has, as one list of price sources.
-export async function loadCRM() {
+export async function loadCRM(fromPage) {
+  // fromPage: what the CRM page itself has in memory (its newest copy), when PlanBuilder can reach it (js/ebsync.js)
+  if (fromPage && (Array.isArray(fromPage.rateBook) || Array.isArray(fromPage.custom))) {
+    const raw = { rateBook: fromPage.rateBook || [], custom: fromPage.custom || [], edits: fromPage.edits || {}, laborRates: fromPage.laborRates || [], settings: fromPage.settings || null };
+    return buildCRM(raw, await baseProducts(), true);
+  }
   const idb = await readCrmIDB(['laborRates', 'customProducts', 'priceEdits', '__est__gc_rates_v3', '__est__gc_settings_v1']);
   const asArr = v => (typeof v === 'string' ? (() => { try { return JSON.parse(v); } catch (e) { return null; } })() : v);
   const rateBook = asArr(lsJSON('__est__gc_rates_v3') || lsJSON('gc_rates_v3') || idb['__est__gc_rates_v3']);
@@ -229,3 +238,69 @@ export function autoLink(p, crm, kind) {
 
 // A margin (share of the selling price) as the markup PlanBuilder adds on cost.
 export const marginToMarkup = m => (m > 0 && m < 100 ? Math.round(m / (100 - m) * 10000) / 100 : 0);
+
+// ---------- patch PBEST: placeholders, writing a linked price back, online prices ----------
+// A starting price from catalog.js / library.js that nobody has replaced is a PLACEHOLDER: it is shown as
+// "placeholder — enter your price" and, on a plan tied to a CRM job, it is not priced (no made-up numbers go into the
+// Estimate Builder). Replaced = linked to an Estimate Builder price, or typed by a person (p.own[field]).
+// defaults: Map id → the starting product.
+export function isPlaceholder(p, field, defaults) {
+  if (!p || (field !== 'price' && field !== 'labor')) return false;
+  const k = field === 'price' ? 'mat' : 'lab';
+  if (p.crm && p.crm[k]) return false;
+  if (p.own && p.own[field]) return false;
+  const d = defaults && defaults.get ? defaults.get(p.id) : null;
+  if (!d) return false;
+  const v = +p[field] || 0;
+  return v > 0 && Math.abs(v - (+d[field] || 0)) < 1e-9;
+}
+// Every product (not furniture) with a placeholder material or labor price: [{p, price: bool, labor: bool}]
+export function placeholderList(catalog, defaults) {
+  const out = [];
+  (catalog || []).forEach(p => {
+    if (!p || p.category === 'furniture') return;
+    const a = isPlaceholder(p, 'price', defaults), b = isPlaceholder(p, 'labor', defaults);
+    if (a || b) out.push({ p, price: a, labor: b });
+  });
+  return out;
+}
+// The Estimate Builder price a typed PlanBuilder price means for a link: { key, cost } (per the CRM line's own unit),
+// or { key, why } when it cannot be written (an hourly labor rate: change the rate per hour in the CRM).
+export function writeBackOf(link, crm, pbUnit, value) {
+  if (!link || !link.key) return null;
+  const x = crm && crm.byKey && crm.byKey.get(link.key);
+  if (!x) return { key: link.key, why: 'not in the Estimate Builder any more' };
+  if (x.kind === 'hourly') return { key: link.key, why: 'an hourly rate: change the rate per hour in the CRM' };
+  const per = +link.per > 0 ? +link.per : unitFactor(x.unit, pbUnit, x.name);
+  if (!(per > 0)) return { key: link.key, why: 'the units cannot be converted' };
+  return { key: link.key, cost: round(+value / per), from: x.from, name: x.name, unit: x.unitText || x.unit, kind: x.kind };
+}
+
+// Online material prices (data/online-prices.json, written by the monthly update). Never labor.
+let ONLINE = null;
+export async function loadOnline(force) {
+  if (ONLINE && !force) return ONLINE;
+  try { const r = await fetch(new URL('../data/online-prices.json', import.meta.url), { cache: 'no-store' }); ONLINE = r.ok ? await r.json() : []; } catch (e) { ONLINE = ONLINE || []; }
+  if (!Array.isArray(ONLINE)) ONLINE = [];
+  ONLINE = ONLINE.filter(o => o && o.name && +o.material > 0);
+  return ONLINE;
+}
+export function setOnline(list) { ONLINE = Array.isArray(list) ? list.filter(o => o && o.name && +o.material > 0) : []; }
+// The online price for a product: p.onlineKey when a person picked one, else the closest name with the same unit.
+export function onlineFor(p, list) {
+  list = list || ONLINE || [];
+  if (!p || !list.length || p.category === 'furniture') return null;
+  if (p.onlineKey) return list.find(o => o.key === p.onlineKey) || null;
+  const pw = words([p.name, p.material].filter(Boolean).join(' '));
+  if (!pw.length) return null;
+  let best = null, bs = 0;
+  list.forEach(o => {
+    if (normUnit(o.unit) !== String(p.unit || '').toUpperCase()) return;
+    const ow = new Set(words(o.name));
+    const hit = pw.filter(w => ow.has(w)).length;
+    const sc = hit / Math.max(pw.length, ow.size, 1);
+    if (sc > bs) { bs = sc; best = o; }
+  });
+  return bs >= 0.5 ? best : null;
+}
+export const onlineLabel = o => (o ? ['Online', o.date, o.source].filter(Boolean).join(' · ') : '');

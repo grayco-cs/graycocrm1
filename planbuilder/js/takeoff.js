@@ -2,9 +2,23 @@
 // Pure functions (no page code) so tests can check the numbers.
 
 import { insetPoly, polyArea, polyPerimeter, centroid, pointInPoly, projectOnSeg, wallLength, wallPieces, wallHeight, openingArea, roofMeasure, ridgeAxis } from './geom.js';
-import { findProduct, categoryName } from './catalog.js';
-import { structureEstimateLines } from './systems.js';
+import { findProduct, categoryName, DEFAULT_CATALOG } from './catalog.js';
+import { structureEstimateLines, RATE_LIST, crmRateKeys } from './systems.js';
 import { normCode, convertUnit } from './pricebook.js';
+import { isPlaceholder } from './crm.js';
+
+// patch PBEST: the starting products, to tell a placeholder price from one a person set (crm.js isPlaceholder)
+let DEFAULTS = null;
+export function defaultsMap() { if (!DEFAULTS) DEFAULTS = new Map(DEFAULT_CATALOG.map(p => [p.id, p])); return DEFAULTS; }
+// A plan tied to a CRM job prices no placeholder (it goes into the Estimate Builder: no made-up numbers);
+// opts.placeholders 'exclude' | 'count' overrides; settings.placeholderPrices 'count' keeps the old behaviour.
+export function excludesPlaceholders(project, opts = {}) {
+  if (opts.placeholders) return opts.placeholders === 'exclude';
+  const s = project.settings || {};
+  if (s.placeholderPrices === 'count') return false;
+  if (s.placeholderPrices === 'exclude') return true;
+  return !!(project.crmJob && project.crmJob.pid);
+}
 
 const ph = o => (o && o.phase) || 'new';   // existing / new / demo
 
@@ -81,6 +95,7 @@ export function gableArea(sec) {
 export function computeTakeoff(project, catalog, opts = {}) {
   const s = project.settings;
   const book = opts.book || null;
+  const DEF = defaultsMap(), noPh = excludesPlaceholders(project, opts);
   const byRoom = s.estimateLayout === 'room';
   const lines = new Map();
   const warnings = [];
@@ -229,7 +244,12 @@ export function computeTakeoff(project, catalog, opts = {}) {
     const group = (L.key.split('|')[1] || '');
     if (b) { out.push({ ...L, ...b, name: b.name + (group ? ` – ${group}` : ''), source: L.sources.join('; ') }); continue; }
     const qty = roundQty(withWaste, L.unit);
-    out.push({ ...L, code: p && p.xmCode ? normCode(p.xmCode) : '', qty, material: qty * L.price, laborTotal: qty * L.labor, total: qty * (L.price + L.labor), taxBase: qty * L.price, priced: book ? 'own' : 'catalog', source: L.sources.join('; ') });
+    // patch PBEST: a placeholder price is flagged on the line; on a job's plan it is not priced ("price needed")
+    const ph = { price: isPlaceholder(p, 'price', DEF) ? L.price : null, labor: isPlaceholder(p, 'labor', DEF) ? L.labor : null };
+    if (noPh) { if (ph.price != null) L.price = 0; if (ph.labor != null) L.labor = 0; }
+    const flags = ph.price != null || ph.labor != null ? { placeholder: ph } : {};
+    if (!L.price && !L.labor) flags.needPrice = true;
+    out.push({ ...L, ...flags, code: p && p.xmCode ? normCode(p.xmCode) : '', qty, material: qty * L.price, laborTotal: qty * L.labor, total: qty * (L.price + L.labor), taxBase: qty * L.price, priced: book ? 'own' : 'catalog', source: L.sources.join('; ') });
   }
   // Hand-added lines
   (project.extraLines || []).forEach(x => {
@@ -241,8 +261,12 @@ export function computeTakeoff(project, catalog, opts = {}) {
     if (x.roomId) project.levels.forEach(l => { const r = l.rooms.find(rr => rr.id === x.roomId); if (r) where = `${l.name}: ${r.name}`; });
     const base = { key: 'x|' + x.id, extraId: x.id, productId: x.productId || '', roomId: x.roomId || '', category: x.category || (p ? p.category : 'other'), raw: qty, waste: 0, source: where, sources: [where] };
     if (b) { out.push({ ...base, ...b, qty }); return; }
-    const price = x.price != null && x.price !== '' ? +x.price : (p ? +p.price : 0);
-    const labor = x.labor != null && x.labor !== '' ? +x.labor : (p ? +p.labor : 0);
+    let price = x.price != null && x.price !== '' ? +x.price : (p ? +p.price : 0);
+    let labor = x.labor != null && x.labor !== '' ? +x.labor : (p ? +p.labor : 0);
+    const ph = { price: !(x.price != null && x.price !== '') && isPlaceholder(p, 'price', DEF) ? price : null, labor: !(x.labor != null && x.labor !== '') && isPlaceholder(p, 'labor', DEF) ? labor : null };   /* patch PBEST */
+    if (noPh) { if (ph.price != null) price = 0; if (ph.labor != null) labor = 0; }
+    if (ph.price != null || ph.labor != null) base.placeholder = ph;
+    if (!price && !labor) base.needPrice = true;
     out.push({ ...base, code: x.code ? normCode(x.code) : (p && p.xmCode ? normCode(p.xmCode) : ''), name: x.name || (p ? p.name : 'Line item'), unit: x.unit || (p ? p.unit : 'EA'), qty, price, labor, material: qty * price, laborTotal: qty * labor, total: qty * (price + labor), taxBase: qty * price, priced: !book ? 'catalog' : (x.code && hasOwn ? 'entered' : 'own') });
   });
   if (book) {
@@ -251,7 +275,20 @@ export function computeTakeoff(project, catalog, opts = {}) {
     if (!book.hasMaterial) warnings.push(`"${book.name}" has no Material column, so sales tax is figured only on lines priced from your catalog.`);
   }
   // Structure, MEP and sitework figured from the drawing (Studio), when the job includes them
-  if (s.includeStructure) out.push(...structureEstimateLines(project, catalog));
+  if (s.includeStructure) {
+    // patch PBEST: a Studio rate still at its starting value (not typed for the job, not linked) is a placeholder
+    const typed = s.sysRates || {}, linked = new Set(crmRateKeys());
+    const free = RATE_LIST.filter(([k]) => !(typed[k] != null && typed[k] !== '') && !linked.has(k));
+    structureEstimateLines(project, catalog).forEach(l => {
+      const hit = free.find(([, , u, v]) => u === l.unit && Math.abs(v - l.price) < 1e-9);
+      if (hit) {
+        l.placeholder = { price: l.price, labor: null, rate: hit[0] };
+        if (noPh) { l.price = 0; l.material = 0; l.total = 0; }
+      }
+      if (!l.price) l.needPrice = true;
+      out.push(l);
+    });
+  }
   const order = ['structure', 'roofing', 'siding', 'masonry', 'window', 'door', 'drywall', 'paint', 'trim', 'flooring', 'tile', 'cabinet', 'countertop', 'plumbing', 'appliance', 'electrical', 'commercial', 'outdoor', 'hardscape', 'landscape', 'furniture', 'labor', 'other'];
   out.sort((a, b) => (order.indexOf(a.category) - order.indexOf(b.category)) || a.name.localeCompare(b.name));
 
