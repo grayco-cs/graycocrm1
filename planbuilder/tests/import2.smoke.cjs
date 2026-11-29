@@ -98,7 +98,7 @@ const path = require('path');
   // hide the upper storey
   await p.uncheck('#props .ref-card label:has-text("Level 2") input');
   assert.equal(await ev(() => PlanBuilder.project.refModels[0].hidden.length), 1); await p.waitForTimeout(500);
-  assert.ok(await ev(() => { let hid = 0; PlanBuilder.view3d._refs.traverse(o => { if (o.userData.storey != null && !o.visible) hid++; }); return hid === 1; }));
+  await p.waitForFunction(() => { let hid = 0; PlanBuilder.view3d._refs.traverse(o => { if (o.userData.storey != null && !o.visible) hid++; }); return hid === 1; }, null, { timeout: 15000 });
   const grandIfc = await ev(() => PlanBuilder.takeoff.totals.grand);
   // the reference stays in the presenting look (when this build has it) and is hidden in Studio
   if (await ev(() => !!PlanBuilder.view3d.setPresent)) {
@@ -133,7 +133,8 @@ const path = require('path');
   assert.ok(await ev(() => { const id = PlanBuilder.project.refModels[2].id; let names = new Set(); PlanBuilder.view3d._refs.traverse(o => { if (o.isMesh) (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => names.add(m.name)); }); return names.has('Siding') && names.has('Roofing'); }));
   // move / turn / scale the shed from the panel
   await ev(() => { const r = PlanBuilder.project.refModels[2]; r.x = 70; r.rot = 45; r.scale = 2; PlanBuilder.commit('move shed'); }); await p.waitForTimeout(500);
-  assert.ok(await ev(() => { let ok = false; PlanBuilder.view3d._refs.children.forEach(w => { if (Math.abs(w.position.x - 70) < 1e-6 && Math.abs(w.rotation.y + Math.PI / 4) < 1e-6) ok = true; }); return ok; }));
+  // the 3D rebuilds a moment after a change (and the presenting look takes longer): wait for it
+  await p.waitForFunction(() => PlanBuilder.view3d._refs.children.some(w => Math.abs(w.position.x - 70) < 1e-6 && Math.abs(w.rotation.y + Math.PI / 4) < 1e-6), null, { timeout: 15000 });
   await ev(() => PlanBuilder.view3d.fitAll()); await p.waitForTimeout(500);
   if (out) await p.screenshot({ path: out + '/reference-models.png' });
 
