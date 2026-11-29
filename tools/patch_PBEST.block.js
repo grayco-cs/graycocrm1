@@ -194,7 +194,7 @@ function newestEst(id){
     var c = [];
     arr(r[0]).forEach(function(e){ if (e.id === id) c.push(e); }); arr(r[1]).forEach(function(e){ if (e.id === id) c.push(e); });
     if (!c.length) return null;
-    return cloudGet('estimates').then(function(cl){ arr(cl).forEach(function(e){ if (e.id === id) c.push(e); }); c.sort(function(a, b){ return stamp(b) < stamp(a) ? -1 : stamp(b) > stamp(a) ? 1 : 0; }); return JSON.parse(JSON.stringify(c[0])); });
+    return cloudGet('estimates').then(function(cl){ arr(cl).forEach(function(e){ if (e.id === id) c.push(e); }); c.sort(function(a, b){ var ra = +a.pbRev || 0, rb = +b.pbRev || 0; if (ra !== rb) return rb - ra; return stamp(b) < stamp(a) ? -1 : stamp(b) > stamp(a) ? 1 : 0; }); return JSON.parse(JSON.stringify(c[0])); });   /* the highest PlanBuilder revision first, then the newest stamp */
   });
 }
 /* lines a person deleted, per estimate: recorded at the moment of the delete (the dl() hook below) */
@@ -212,7 +212,10 @@ function writeEst(est){
   if (ebReady()) {
     var i = estimates.findIndex(function(e){ return e && e.id === est.id; }); if (i >= 0) estimates[i] = est; else estimates.unshift(est);
     /* an open tab of the builder shows the new lines (what a person typed there is in est already: it was the newest copy) */
-    try { openSlots.forEach(function(sl, ix){ if (sl && sl._savedEstId === est.id) { sl.lines = est.lines.slice(); if (ix === activeSlot) { lines = sl.lines.slice(); try { renderLines(); renderSummary(); } catch (e) {} } } }); } catch (e) {}
+    try { openSlots.forEach(function(sl, ix){ if (sl && sl._savedEstId === est.id) { sl.lines = est.lines.slice(); sl.pbRev = est.pbRev; if (ix === activeSlot) { lines = sl.lines.slice(); try { renderLines(); renderSummary(); } catch (e) {} } } }); } catch (e) {}
+    /* the open-tabs store too (the builder restores its tabs from it when it is idle): an older copy of these lines
+       must never come back on the screen and be saved again */
+    try { if (typeof _gcSaveSlots === 'function') _gcSaveSlots(); } catch (e) {}
     try { saveEstDB(); } catch (e) { warn(e); }
     p = Promise.resolve();
   } else {
@@ -237,7 +240,11 @@ PB.upsertEstimate = function(plan){
     return Promise.all([newestEst(id), ebSettings(), allDeleted(id)]).then(function(r){
       var est = r[0], st = r[1], fresh = !est, at = nowIso(), who = s(plan.by) || meName();
       /* open in the builder: what is on the screen is the newest (a line a person deleted there, not saved yet, stays deleted) */
-      if (est && ebReady()) { try { openSlots.forEach(function(sl, ix){ if (sl && sl._savedEstId === id) est.lines = JSON.parse(JSON.stringify(ix === activeSlot ? lines : (sl.lines || []))); }); } catch (e) {} }
+      /* ...but only a screen that holds this revision (or the copy it was opened from): a tab the builder restored from an
+         older copy is put back in step with the record instead of being saved over it */
+      if (est && ebReady()) { try { openSlots.forEach(function(sl, ix){ if (!sl || sl._savedEstId !== id) return; var scr = ix === activeSlot ? lines : (sl.lines || []);
+        var ok = sl.pbRev == null ? !scr.some(function(l){ return l && l.pb && l.pb.rev != null && l.pb.rev < (+est.pbRev || 0); }) : +sl.pbRev === (+est.pbRev || 0);
+        if (ok) est.lines = JSON.parse(JSON.stringify(scr)); }); } catch (e) {} }
       /* every line a person deleted — recorded when they deleted it (any copy of the estimate, this page's memory) — stays deleted */
       if (est) {
         var dels = arr(est.pbDeleted).slice();
@@ -259,6 +266,11 @@ PB.upsertEstimate = function(plan){
       var T = totalsOf(est.lines, st);
       Object.assign(est, T);
       est.pbTotals = { planBuilder: +(plan.est && plan.est.total) || 0, estimateBuilder: Math.round(T.totalCharge * 100) / 100, at: at, tax: +st.tax || 0, planTax: +(plan.est && plan.est.tax) || 0 };
+      /* a strictly newer stamp and revision than any copy read: no older copy can ever look as new as this one */
+      var prevT = Date.parse(stamp(est)) || 0, t = Math.max(Date.now(), prevT + 1);
+      at = new Date(t).toISOString();
+      est.pbRev = (+est.pbRev || 0) + 1;
+      arr(est.lines).forEach(function(l){ if (l.pb && l.pb.planId === plan.id) l.pb.rev = est.pbRev; });
       est.savedAt = est.updatedAt = at; est.pbSyncedAt = at;
       return writeEst(est).then(function(){ return summary(est, st, plan, res); });
     });
