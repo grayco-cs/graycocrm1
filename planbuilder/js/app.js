@@ -13,6 +13,7 @@ import { installStudio } from './studio.js';
 import { installImport } from './importui.js';
 import { installCmd } from './cmdline.js';
 import { installCRM } from './crmui.js';
+import { installEB } from './ebsync.js';
 import { requireSignIn, signOut, signedInEmail, gateNeeded } from './auth.js';
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -57,6 +58,7 @@ const app = {
     if (p) this.open(p); else this.open(fromTemplate('ranch', this.catalog), false);   // the sample is kept only once you change it
     this.renderPicker();
     installCRM(this);   // reads the CRM's prices (on the CRM's own site) and keeps linked products in step
+    installEB(this);    // patch PBEST: the plan's estimate in the CRM's Estimate Builder, plans in the CRM's cloud
     if (gateNeeded()) { $('#btn-signout').hidden = false; $('#signout-who').textContent = signedInEmail(); }
     setTimeout(() => this.cleanupCheck(), 1500);
     if (!p) this.toast('Started with the Ranch sample. 📁 Projects → New to start a blank or another template.');
@@ -808,6 +810,7 @@ const app = {
       h('div', {}, h('b', {}, String(sm.openings)), h('span', {}, 'Doors & windows')),
       h('div', {}, h('b', {}, money0(t.totals.grand)), h('span', {}, 'Total'))));
     t.warnings.forEach(w => wrap.append(h('div', { class: 'warn' }, '⚠ ' + w)));
+    if (this.ebPanel) wrap.append(this.ebPanel(t));   // patch PBEST: the job, its Estimate Builder estimate, placeholder prices
     const tbl = h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'Code'), h('th', {}, 'Item'), h('th', { class: 'n' }, 'Qty'), h('th', {}, 'Unit'), h('th', { class: 'n' }, t.book ? 'Unit price' : 'Material'), h('th', { class: 'n' }, t.book ? '' : 'Labor'), h('th', { class: 'n' }, 'Total'), h('th', {}, ''))));
     const tb = h('tbody');
     t.groups.forEach(g => {
@@ -817,7 +820,7 @@ const app = {
         const qtyCell = x ? h('input', { type: 'number', step: '0.01', value: x.qty, onchange: e => { x.qty = num(e.target.value); this.commit('Quantity'); } }) : l.qty.toLocaleString('en-US', { maximumFractionDigits: 2 });
         tb.append(h('tr', {},
           h('td', { class: 'code' }, l.code || '', l.priced === 'own' ? h('div', { class: 'src', title: 'Priced from your catalog: no code, or the code is not in the price list' }, '⚑ own price') : null),
-          h('td', {}, l.name, h('div', { class: 'src' }, (t.byRoom ? '' : l.source) + (l.waste ? `${t.byRoom ? '' : ' · '}+${l.waste}% waste` : ''))),
+          h('td', {}, l.name, h('div', { class: 'src' }, (t.byRoom ? '' : l.source) + (l.waste ? `${t.byRoom ? '' : ' · '}+${l.waste}% waste` : '')), this.lineTags ? this.lineTags(l) : null),
           h('td', { class: 'n' }, qtyCell), h('td', {}, l.unit),
           t.book && l.priced === 'list' ? h('td', { class: 'n' }, money(l.price) + '/' + l.unit) : h('td', { class: 'n' }, money(l.material), h('div', { class: 'src' }, money(l.price) + '/' + l.unit)),
           t.book && l.priced === 'list' ? h('td') : h('td', { class: 'n' }, money(l.laborTotal), h('div', { class: 'src' }, money(l.labor) + '/' + l.unit)),
@@ -983,6 +986,7 @@ const app = {
         h('button', { class: 'btn small', onclick: () => { const p = store.loadProject(x.id); if (!p) return; p.id = uid('prj'); p.name += ' (copy)'; store.saveProject(p); this.showProjects(); } }, 'Copy'), ' ',
         h('button', { class: 'btn small danger', onclick: () => { if (!confirm(`Delete "${x.name}"? This cannot be undone (export it first to keep a copy).`)) return; store.deleteProject(x.id); if (x.id === this.project.id) this.open(fromTemplate('blank', this.catalog), true); this.showProjects(); } }, 'Delete')))));
     tbl.append(tb); body.append(tbl);
+    if (this.ebPlansBox) body.append(this.ebPlansBox());   // patch PBEST: plans saved in the CRM (other computers, the team)
     body.append(h('p', { class: 'hint', style: 'margin:12px 0 0' }, 'Jobs are kept in this browser only while you work on them. 💾 Save to computer keeps a file (a new version each time); Save & close job, or Clear all jobs, takes them out of the browser. 📂 Open a job from computer brings one back.'));
     this.modal(body);
   },
@@ -1020,8 +1024,8 @@ const app = {
         const MAX = 150;
         if (list.length > MAX) tb.append(h('tr', {}, h('td', { colspan: 16, class: 'hint' }, `Showing ${MAX} of ${list.length}. Type in Filter or pick a category to narrow it.`)));
         list.slice(0, MAX).forEach(p => {
-          const upd = (k, v) => { p[k] = v; this.saveCat(); };
-          const n = (k, w = 60) => { const lk = p.crm && p.crm[{ price: 'mat', labor: 'lab' }[k]]; return h('td', { class: 'num' + (lk ? ' crm-linked' : '') }, h('input', { type: 'number', step: '0.01', style: `width:${w}px`, value: p[k] ?? '', title: lk ? 'Linked to the CRM: this price follows the CRM (🔗 CRM prices to change the link)' : null, onchange: e => upd(k, e.target.value === '' ? undefined : num(e.target.value)) })); };
+          const upd = (k, v) => { p[k] = v; if ((k === 'price' || k === 'labor') && this.onPriceTyped) this.onPriceTyped(p, k); this.saveCat(); };   // patch PBEST: a typed price is the person's own (and goes to the Estimate Builder when linked)
+          const n = (k, w = 60) => { const lk = p.crm && p.crm[{ price: 'mat', labor: 'lab' }[k]]; const ph = !lk && this.phTag ? this.phTag(p, k) : ''; return h('td', { class: 'num' + (lk ? ' crm-linked' : '') + (ph ? ' ph' : '') }, h('input', { type: 'number', step: '0.01', style: `width:${w}px`, value: p[k] ?? '', title: lk ? 'Linked to the Estimate Builder: this price is the Estimate Builder\'s (typing here changes it there too)' : (ph || null), onchange: e => upd(k, e.target.value === '' ? undefined : num(e.target.value)) }), ph ? h('div', { class: 'pb-tag ph' }, 'placeholder') : null); };
           const imgBtn = h('button', { class: 'btn small', title: 'Picture / texture', onclick: async () => {
             const f = await store.pickFile('image/*'); if (!f) return;
             p.texture = await shrinkImage(await store.readDataURL(f), 256); this.saveCat(); drawRows();

@@ -11,7 +11,9 @@ The first build is the foundation: drawing, levels, 3D, catalog and estimate all
 - Projects: templates, save in the browser, export / import.
 
 ## Phase 2: shared and connected to the CRM
-- Done: **CRM prices**. PlanBuilder reads the CRM's Rate Book, Products, Labor Rates and tax / margin in the same browser and prices linked products and Studio rates from them (read only).
+- Done: **CRM prices**. PlanBuilder reads the CRM's Rate Book, Products, Labor Rates and tax / margin in the same browser and prices linked products and Studio rates from them.
+- Done (patch PBEST): **one price book** with the Estimate Builder (typed prices go both ways, placeholders are marked and not priced on a job's plan, online prices are proposals approved in 💲 Price changes); plans tied to a CRM job / lead and saved in the CRM's cloud; the plan's estimate is an Estimate Builder estimate on the job that follows the plan (keeping what people changed there); 📐 Open plan / Open in Estimate Builder.
+- Next: product links in the cloud for the whole team (today each browser keeps its own links); pictures of a plan in the CRM's file store.
 - Next: read prices straight from the CRM's cloud database with the CRM sign-in, so the latest prices arrive even when the CRM has not been opened in that browser; keep the product links in the cloud so the team shares them.
 - Sign in with the GrayCo CRM login; save projects and the catalog in the CRM's database (like RoofScout) so the whole team sees them on any device.
 - Link a plan to a CRM job / lead / claim; open it from the job; push the estimate into the CRM estimate builder and proposal PDF.
