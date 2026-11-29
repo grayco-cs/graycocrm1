@@ -57,8 +57,8 @@ export function ebLines(t, settings) {
   t.lines.forEach(l => {
     const room = byRoom ? (l.sources && l.sources[0]) || l.source || '' : ((l.sources && l.sources.length === 1) ? l.sources[0] : '');
     const trade = categoryName(l.category) || 'Other';
-    const base = { room, trade, cat: byRoom ? (room || trade) : trade, unit: l.unit, qty: r4(l.qty), waste: l.waste || 0, code: l.code || '', name: l.name, source: l.source || '' };
-    const push = (part, type, cost, extra = {}) => out.push({ ...base, ...extra, pbKey: l.key + '#' + part, part, type, cost: r4(cost), desc: l.name + (room ? ' — ' + room : '') + (part === 'lab' ? ' (labor)' : '') });
+    const base = { room, trade, cat: byRoom ? (room || trade) : trade, unit: l.unit, qty: +l.qty || 0, waste: l.waste || 0, code: l.code || '', name: l.name, source: l.source || '' };
+    const push = (part, type, cost, extra = {}) => out.push({ ...base, ...extra, pbKey: l.key + '#' + part, part, type, cost: +cost || 0, desc: l.name + (room ? ' — ' + room : '') + (part === 'lab' ? ' (labor)' : '') });
     const ph = l.placeholder || {};
     if (l.priced === 'list') {
       const mu = l.qty ? (l.taxBase || 0) / l.qty : 0, rest = l.qty ? (l.total - (l.taxBase || 0)) / l.qty : 0;

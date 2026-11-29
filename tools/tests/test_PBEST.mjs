@@ -125,7 +125,7 @@ try {
     const txt = (document.querySelector('.crm-win') || document.body).innerText;
     const o = A.onlineFor(vct);
     A.closeModal && A.closeModal();
-    return { vct: o && o.material, label: o && A.onlineLabel(o), txt: txt.slice(0, 6000), vctPrice: vct.price, oakOnline: !!A.onlineFor(oak) };
+    return { vct: o && o.material, label: o && A.onlineLabel(o), txt: [(txt.match(/No price yet → \$550\.00/) || [''])[0], (txt.match(/placeholder — enter your price/) || [''])[0], (txt.match(/low confidence — check/) || [''])[0]].join(' | '), vctPrice: vct.price, oakOnline: !!A.onlineFor(oak) };
   });
   ok(on.vct === 550 && /Online · 2026-11-29 · Home Depot/.test(on.label), 'an online material price is found for a product, labeled "Online · date · source"', on.label);
   ok(/No price yet → \$550\.00/.test(on.txt) && /placeholder — enter your price/.test(on.txt), 'a product with no price of its own shows "No price yet → $X"; placeholders are listed', on.txt.slice(0, 300));
@@ -175,7 +175,7 @@ try {
   await H.waitFor(A, id => { try { return window._gcPBEST.ebReady() && openSlots[activeSlot] && openSlots[activeSlot]._savedEstId === id && lines.length > 0; } catch (e) { return false; } }, 'est_pb_' + made.id, 30000);
   const edited = await A.ev(() => {
     const l = lines.find(x => x.pb && x.pb.part === 'mat' && /LVP/.test(x.desc));
-    const d = lines.find(x => x.pb && x.pb.part === 'mat' && /paint/i.test(x.desc));
+    const d = lines.find(x => x.pb && x.pb.part === 'lab' && /Interior paint/i.test(x.desc));
     ul(l.id, 'qty', '999');
     dl(d.id); dl(d.id);
     return { key: l.pb.key, del: d.pb.key, delDesc: d.desc };
@@ -184,7 +184,7 @@ try {
   if (shots) await A.ev(() => { const f = document.getElementById('pbt-frame'); if (f) f.style.display = 'none'; });
   const upd = await fr.evaluate(async () => {
     const A = PlanBuilder, P = A.project, lv = P.levels[0];
-    const r0 = lv.rooms[lv.rooms.length - 1]; const gone = r0.name; delete r0.floorId;         // an item out of the plan
+    const gone = 'Interior paint'; lv.rooms.forEach(r => { delete r.wallFinishId; });          // an item out of the plan (paint)
     P.extraLines.push({ id: 'xl1', productId: 'flr-lvp-oak', qty: 40, note: 'Closet' });   // a new line
     P.settings.profitPct = 25;                                                                // a changed setting
     A.commit('test change'); const r = await A.ebSend(true);
@@ -255,7 +255,7 @@ try {
     await A.page().screenshot({ path: shots + '/3_price_changes_online_prices.png' });
     await A.ev(() => { const o = document.getElementById('gc-pc'); if (o) o.remove(); });
     await A.ev(() => { const f = document.getElementById('pbt-frame'); if (f) f.style.display = ''; });
-    await fr.evaluate(async () => { PlanBuilder.showCRM('products'); await new Promise(r => setTimeout(r, 1500)); const q = document.querySelector('#crm-q'); if (q) { q.value = 'lvp'; q.dispatchEvent(new Event('input')); } });
+    await fr.evaluate(async () => { PlanBuilder.showCRM('products'); await new Promise(r => setTimeout(r, 1500)); const q = document.querySelector('#crm-q'); if (q) { q.value = 'vct'; q.dispatchEvent(new Event('input')); } });
     await sleep(800);
     await A.page().screenshot({ path: shots + '/4_planbuilder_price_links.png' });
     await fr.evaluate(() => PlanBuilder.closeModal && PlanBuilder.closeModal());

@@ -62,7 +62,7 @@ function norm(v){ return low(v).replace(/[^a-z0-9"'./-]+/g, ' ').trim(); }
 function rbKey(r){ return 'rb:' + norm(r.desc) + '|' + norm(r.unit); }
 var PB = W._gcPBEST = W._gcPBEST || {};
 PB.now = function(){ return PB._clock != null ? +PB._clock : Date.now(); };
-function nowIso(){ return new Date(PB.now()).toISOString(); }
+function nowIso(){ return new Date().toISOString(); }
 
 /* ── who (roles only, never names) ── */
 function users(){ try { return arr(W._crm && W._crm.users); } catch (e) { return []; } }
@@ -113,7 +113,7 @@ function writeList(k, list){ return idbSet(k, list).then(function(){ push(k, lis
 /* change records of a list: start from the newest copy, apply, write the whole list once */
 var QUEUE = {};
 function mutate(k, fn){
-  var p = (QUEUE[k] || Promise.resolve()).then(function(){ return newestList(k); }).then(function(list){ var r = fn(list); return Promise.resolve(r).then(function(out){ var L = out && out.list ? out.list : list; return writeList(k, L).then(function(){ return out && 'value' in out ? out.value : L; }); }); });
+  var p = (QUEUE[k] || Promise.resolve()).then(function(){ return newestList(k); }).then(function(list){ var r = fn(list); return Promise.resolve(r).then(function(out){ if (out && out.skip) return out.value; var L = out && out.list ? out.list : list; return writeList(k, L).then(function(){ return out && 'value' in out ? out.value : L; }); }); });
   QUEUE[k] = p.catch(function(){}); return p;
 }
 
@@ -141,7 +141,7 @@ PB.totalsOf = totalsOf;
 /* ── a plan's lines into its estimate (pure: also used by the tests) ── */
 function lineFrom(x, plan, mult){
   var u = s(x.unit) || 'EA';
-  return { desc: x.desc, cost: r4(x.cost), qty: r4(x.qty), cat: x.cat || x.trade || 'General', type: x.type, mult: String(mult), unit: 'per ' + u, supplier: 'PlanBuilder',
+  return { desc: x.desc, cost: +x.cost || 0, qty: +x.qty || 0, cat: x.cat || x.trade || 'General', type: x.type, mult: String(mult), unit: 'per ' + u, supplier: 'PlanBuilder',
     notes: x.needPrice ? ('price needed' + (x.placeholder != null ? ' (PlanBuilder had a placeholder ' + money(x.placeholder) + ')' : '')) : '' };
 }
 PB.mergeLines = function(est, plan, who){
@@ -272,7 +272,7 @@ PB.savePlan = function(rec){
     var i = list.findIndex(function(p){ return p.id === rec.id; }), ex = i >= 0 ? list[i] : null;
     /* the cloud copy changed since this PlanBuilder copy was last in step with it (another computer / person): never
        written over — PlanBuilder offers the newer copy, or "keep mine" (a person's choice) */
-    if (ex && stamp(ex) > s(rec.base) && stamp(ex) !== s(rec.updatedAt)) { stale = ex; return { list: list, value: null }; }
+    if (ex && stamp(ex) > s(rec.base) && stamp(ex) !== s(rec.updatedAt)) { stale = ex; return { skip: true, value: null }; }
     var r = Object.assign({}, rec, { savedAt: rec.updatedAt || nowIso(), updatedAt: rec.updatedAt || nowIso(), by: rec.by || meName() });
     if (i >= 0) list[i] = r; else list.unshift(r);
     return { list: list, value: r };
@@ -372,7 +372,7 @@ PB.propose = function(list, meta){
     var created = PB.now();
     var batch = { type: 'batch', id: bid, kind: kind, label: meta.label || (kind === 'receipt' ? 'Receipt' : 'Online prices'), createdAt: at, updatedAt: at, notifyAt: new Date(workTime(created)).toISOString(), count: rows.length, up: up, down: down, fresh: rows.length - up - down, by: meName(), file: meta.file || null };
     return mutate(K_CHG, function(cur){
-      if (cur.some(function(x){ return x.id === bid; })) return { list: cur, value: { ok: true, n: 0, why: 'already there' } };
+      if (cur.some(function(x){ return x.id === bid; })) return { skip: true, value: { ok: true, n: 0, why: 'already there' } };   /* another computer made it first: nothing written */
       /* an older pending proposal for the same item is superseded (kept, never purged) */
       rows.forEach(function(r){ cur.forEach(function(o){ if (o.type === 'change' && o.status === 'pending' && JSON.stringify(o.target) === JSON.stringify(r.target)) { o.status = 'superseded'; o.updatedAt = at; o.decided = { by: 'newer proposal', at: at }; } }); });
       cur = [batch].concat(rows, cur); made = rows;
@@ -388,7 +388,9 @@ PB.loadOnline = function(force){
   return W.fetch('/planbuilder/data/online-prices.json', { cache: 'no-store' }).then(function(r){ return r.ok ? r.json() : []; }, function(){ return []; }).then(function(list){
     list = arr(list).filter(function(o){ return o.name && +o.material > 0; });
     if (!list.length) return null;
-    var bid = 'OPB_' + hash(JSON.stringify(list.map(function(o){ return [o.key, o.material, o.date]; })));
+    /* one id per file: its date + a hash of its prices — every computer that opens the CRM makes the SAME batch id */
+    var day = list.map(function(o){ return s(o.date); }).sort().pop() || 'nodate';
+    var bid = 'OPB_' + day.replace(/[^0-9]/g, '') + '_' + hash(JSON.stringify(list.map(function(o){ return [o.key, o.material, o.date]; })));
     return changes().then(function(cur){
       if (cur.some(function(x){ return x.id === bid; })) return null;
       return ebRates().then(function(rb){
@@ -474,32 +476,36 @@ function doneTodos(bid){
 var checking = null;
 PB.check = function(){
   if (checking) return checking;
-  checking = changes().then(function(cur){
-    var now = PB.now(), at = nowIso(), touched = [];
-    cur.filter(function(b){ return b.type === 'batch'; }).forEach(function(b){
-      var pend = cur.filter(function(c){ return c.type === 'change' && c.batchId === b.id && c.status === 'pending'; });
-      if (!pend.length) { if (b.adminTodoAt || b.officeTodoAt) doneTodos(b.id); if (!b.closedAt) { b.closedAt = at; b.updatedAt = at; touched.push(b.id); } return; }
-      var txt = batchText(b, pend), notifyAt = Date.parse(b.notifyAt || b.createdAt) || now;
-      if (now >= notifyAt && !b.adminTodoAt) {
-        var adm = emails(users().filter(isAdminU));
-        if (adm.length) {
-          addTodo('PRICECHG_' + b.id + '_admin', adm, b, txt);
-          try { if (typeof W._gcNotify === 'function') W._gcNotify(adm, { kind: 'approval', link: '#pricechanges', title: '💲 ' + txt.title, body: txt.body }); } catch (e) {}
-          b.adminTodoAt = at; b.updatedAt = at; touched.push(b.id);
-        }
-      }
-      var esc48 = workTime(notifyAt + H48);
-      if (b.adminTodoAt && now >= esc48 && !b.officeTodoAt) {
-        var who = emails(users().filter(function(u){ return isOfficeU(u) || isEstU(u); }));
-        if (who.length) {
-          addTodo('PRICECHG_' + b.id + '_office', who, b, { title: txt.title, body: 'No admin has decided in 48 hours: the office and estimators may approve now. ' + txt.body });
-          try { if (typeof W._gcNotify === 'function') W._gcNotify(who, { kind: 'approval', link: '#pricechanges', title: '💲 ' + txt.title, body: txt.body }); } catch (e) {}
-        }
-        b.officeTodoAt = at; b.updatedAt = at; touched.push(b.id);
-      }
+  /* only the people who see the list (admins, the office, estimators) write here — never every role at start-up */
+  if (!PB.canView()) return Promise.resolve(null);
+  /* what is due, decided on the newest copy (this computer's + the cloud's) and CLAIMED in that same write: a stamp is
+     set only where the newest copy has none, so two computers opening at once make one To-Do and one notice */
+  var due = function(list){
+    var now = PB.now(), at = nowIso(), out = [];
+    list.filter(function(b){ return b.type === 'batch'; }).forEach(function(b){
+      var pend = list.filter(function(c){ return c.type === 'change' && c.batchId === b.id && c.status === 'pending'; });
+      if (!pend.length) { if (!b.closedAt) { b.closedAt = at; b.updatedAt = at; out.push({ b: b, what: 'close' }); } return; }
+      var notifyAt = Date.parse(b.notifyAt || b.createdAt) || now;
+      if (now >= notifyAt && !b.adminTodoAt && users().some(isAdminU)) { b.adminTodoAt = at; b.updatedAt = at; out.push({ b: b, what: 'admin', pend: pend }); }
+      if (b.adminTodoAt && now >= workTime(notifyAt + H48) && !b.officeTodoAt) { b.officeTodoAt = at; b.updatedAt = at; out.push({ b: b, what: 'office', pend: pend }); }
     });
-    if (!touched.length) return cur;
-    return mutate(K_CHG, function(list){ list.forEach(function(x){ if (touched.indexOf(x.id) >= 0) { var b = cur.filter(function(y){ return y.id === x.id; })[0]; ['adminTodoAt', 'officeTodoAt', 'closedAt', 'updatedAt'].forEach(function(k){ if (b[k] && !x[k]) x[k] = b[k]; }); if (b.updatedAt > s(x.updatedAt)) x.updatedAt = b.updatedAt; } }); return { list: list }; });
+    return out;
+  };
+  checking = changes().then(function(cur){
+    if (!due(JSON.parse(JSON.stringify(cur))).length) return [];   /* nothing to do: nothing written */
+    var won = [];
+    return mutate(K_CHG, function(list){ won = due(list); return won.length ? { list: list } : { skip: true, value: null }; }).then(function(){ return won; });
+  }).then(function(won){
+    (won || []).forEach(function(w){
+      var b = w.b;
+      if (w.what === 'close') { doneTodos(b.id); return; }
+      var txt = batchText(b, w.pend);
+      var who = w.what === 'admin' ? emails(users().filter(isAdminU)) : emails(users().filter(function(u){ return isOfficeU(u) || isEstU(u); }));
+      if (!who.length) return;
+      addTodo('PRICECHG_' + b.id + '_' + w.what, who, b, w.what === 'admin' ? txt : { title: txt.title, body: 'No admin has decided in 48 hours: the office and estimators may approve now. ' + txt.body });
+      try { if (typeof W._gcNotify === 'function') W._gcNotify(who, { kind: 'approval', link: '#pricechanges', title: '💲 ' + txt.title, body: txt.body }); } catch (e) {}
+    });
+    return won;
   }).catch(function(e){ warn(e); }).then(function(r){ checking = null; return r; });
   return checking;
 };
@@ -525,18 +531,19 @@ PB.postReceipt = function(rows, meta){
 /* ── the 💲 Price changes screen (a sheet, and ⚙ Admin's section) ── */
 var CSS = '#gc-pc{position:fixed;inset:0;z-index:2147482500;background:rgba(15,23,42,.45);display:flex;align-items:flex-start;justify-content:center;overflow:auto;font:14px Inter,Arial,sans-serif}' +
   '#gc-pc .in{background:#fff;color:#111827;width:min(1100px,100%);margin:24px 12px;border-radius:14px;box-shadow:0 20px 60px rgba(0,0,0,.25)}#gc-pc .hd{display:flex;align-items:center;gap:10px;padding:14px 16px;border-bottom:1px solid #e5e7eb;position:sticky;top:0;background:#fff;border-radius:14px 14px 0 0}' +
-  '#gc-pc .hd b{flex:1;font-size:17px}.gcpc-x{border:none;background:none;font-size:22px;cursor:pointer;min-width:40px;min-height:40px}.gcpc{padding:12px 16px}.gcpc table{width:100%;border-collapse:collapse;font-size:13px}.gcpc th{text-align:left;font-size:11px;text-transform:uppercase;color:#6b7280;padding:6px;border-bottom:1px solid #e5e7eb}' +
+  '#gc-pc .hd b{flex:1;font-size:17px}.gcpc-x{border:none;background:none;font-size:22px;cursor:pointer;min-width:40px;min-height:40px}.gcpc{padding:12px 16px;overflow-x:auto}.gcpc table{width:100%;border-collapse:collapse;font-size:13px;table-layout:fixed;min-width:760px}.gcpc th:nth-child(1){width:22%}.gcpc th:nth-child(2),.gcpc th:nth-child(3){width:10%}.gcpc th:nth-child(4){width:14%}.gcpc th:nth-child(6){width:22%}.gcpc td{overflow-wrap:anywhere}.gcpc th{text-align:left;font-size:11px;text-transform:uppercase;color:#6b7280;padding:6px;border-bottom:1px solid #e5e7eb}' +
   '.gcpc td{padding:7px 6px;border-bottom:1px solid #f1f5f9;vertical-align:top}.gcpc .up{color:#b91c1c;font-weight:700}.gcpc .dn{color:#15803d;font-weight:700}.gcpc .mut{color:#6b7280;font-size:12px}.gcpc .tag{display:inline-block;border-radius:999px;padding:1px 8px;font-size:11px;font-weight:700;background:#f3f4f6;color:#374151}' +
   '.gcpc .tag.low{background:#fee2e2;color:#991b1b}.gcpc .tag.ok{background:#dcfce7;color:#166534}.gcpc .tag.no{background:#f3f4f6;color:#6b7280}.gcpc button{border:1px solid #d1d5db;background:#f9fafb;border-radius:8px;padding:5px 10px;font:700 12.5px Inter,Arial,sans-serif;cursor:pointer;margin:1px}' +
   '.gcpc button.pri{background:#0e7490;border-color:#0e7490;color:#fff}.gcpc button:disabled{opacity:.45;cursor:default}.gcpc input[type=number]{width:90px;padding:4px 6px;border:1px solid #d1d5db;border-radius:6px}.gcpc .bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:0 0 10px}.gcpc .note{background:#fef3c7;color:#92400e;border-radius:8px;padding:8px 10px;margin:0 0 10px;font-size:13px}' +
   '@media (prefers-color-scheme: dark){:root:not([data-theme="light"]) #gc-pc .in,:root:not([data-theme="light"]) #gc-pc .hd{background:#1f2937;color:#e5e7eb}:root:not([data-theme="light"]) .gcpc td{border-color:#374151}:root:not([data-theme="light"]) .gcpc button{background:#374151;color:#e5e7eb;border-color:#4b5563}}';
 function css(){ if (D.getElementById('gc-pc-css')) return; var st = D.createElement('style'); st.id = 'gc-pc-css'; st.textContent = CSS; D.head.appendChild(st); }
 var UI = { show: 'pending', msg: '' };
+function clip(t){ t = s(t); return t.length > 70 ? t.slice(0, 68) + '…' : t; }
 function srcText(c){
   var x = c.source || {};
   if (c.kind === 'receipt') return 'Receipt · ' + esc(x.vendor || 'supplier') + (x.date ? ' · ' + esc(x.date) : '') + (x.ref && typeof W._gcOpenRef === 'function' ? ' · <a href="#" data-pc-ref="' + esc(x.ref) + '">receipt</a>' : x.file ? ' · ' + esc(x.file) : '');
   if (c.kind === 'planbuilder') return 'PlanBuilder';
-  return 'Online · ' + (x.url ? '<a href="' + esc(x.url) + '" target="_blank" rel="noopener">' + esc(x.store || 'store') + '</a>' : esc(x.store || '')) + (x.date ? ' · ' + esc(x.date) : '') +
+  return 'Online · ' + (x.url ? '<a href="' + esc(x.url) + '" target="_blank" rel="noopener">' + esc(clip(x.store || 'store')) + '</a>' : esc(clip(x.store))) + (x.date ? ' · ' + esc(x.date) : '') +
     (x.confidence ? ' · <span class="tag' + (/low/i.test(x.confidence) ? ' low' : '') + '">' + (/low/i.test(x.confidence) ? 'low confidence — check' : esc(x.confidence) + ' confidence') + '</span>' : '') +
     (x.low != null && x.high != null ? ' <span class="mut">(' + money(x.low) + '–' + money(x.high) + ')</span>' : '');
 }
