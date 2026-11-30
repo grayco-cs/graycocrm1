@@ -23,6 +23,16 @@
       every clear kept in l.lwClearLog) takes the lead off the clock for good — the card, the To-Do, the speed-to-lead texts and the
       PM-reply ladder — UNLESS something new happens on the lead (clearSig changes: a new PM / assignment, the stage or status moved,
       it came in again, a call / follow-up / comment was logged). The lead itself is never deleted or closed.
+   5. patch LEADMAKE (owner 11/30: "Well yes I want to send to pm but don't make it a lead unless he makes it one, yes good Google lsa
+      until marked good or bad"):
+        lsaUnmarked — a Google LSA lead nobody marked yet (pending / no answer / nothing): the 5 PM rule never gives it to a PM, it sends
+                      ONE "not marked yet" reminder instead (bid-inbox.js defaultAssign; remindDay: Monday–Friday only)
+        waitState   — a customer lead the server (or the CRM's hold expiry) sent to a PM BY ITSELF (hold 'auto' done by 'auto', or lwSent)
+                      is NOT a lead until a person makes it one: 'pm' (sent to the PM — waiting for them), 'lsa' (a Google LSA lead
+                      not marked yet — an old auto-made one), '' (a lead). Read-time only: nothing stored is migrated. A person's own
+                      act ends the wait: ✅ Make it a lead (lwMade), a GOOD on a Google lead, an assignment / stage move by a person;
+                      ✕ Not a lead archives it (lwNot, never deleted).
+        makeFields / notLeadFields — what those two buttons write (a person's values: stamped in _fe, never overwritten by older copies)
    Pure: no I/O, no names, no e-mails. Nothing here contacts anyone.
    ========================================================================== */
 (function(root){
@@ -199,9 +209,47 @@ function defaultDue(items, crmLeads, now, holdUntil){
   });
 }
 
+/* ── patch LEADMAKE ── */
+var MARKED = /^(good|pm_good|bad|pm_bad)$/;
+function lsaMark(l){ var ex = obj(l && l.leadExtra); return low((l && l.lsaCheck) || ex.lsaCheck); }
+/* a Google LSA lead nobody marked 👍 / 👎 yet (pending, no answer, nothing) */
+function lsaUnmarked(l){ return !!l && isLsa(l) && !MARKED.test(lsaMark(l)); }
+/* the reminder goes on a work day (Monday–Friday from 7 AM, Central time) — a weekend waits for Monday morning. ct = lead-hold.js ct */
+function remindDay(now, ct){ var t = typeof now === 'number' ? now : Date.now(), w = typeof ct === 'function' ? ct(t) : null; if (!w) { var d = new Date(t - 6 * H); w = { dow: d.getUTCDay(), h: d.getUTCHours() }; } return w.dow >= 1 && w.dow <= 5 && w.h >= 7; }
+var AUTO_BY = /^(auto\b|lead inbox|system|crm\b|server|grayco text|lead ?watch)/i;
+/* sent to a PM by the server / the hold expiry, nobody's own choice */
+function autoSent(l){ var h = obj(l && l.hold); if (s(obj(l && l.lwSent).at)) return true; return h.state === 'auto' && (!s(h.doneBy) || low(h.doneBy) === 'auto'); }
+function personMoved(l){
+  if (l.assignConfirmed === true || s(obj(l.lwGood).at)) return true;
+  var by = s(l.assignedBy); if (by && !AUTO_BY.test(by)) return true;
+  var st = low(l.stage); return !!st && !/^(new|new lead|lead|unassigned)$/.test(st);
+}
+/* '' (a lead) | 'pm' (sent to the PM by itself — waiting for them to make it a lead) | 'lsa' (a Google LSA lead not marked yet) */
+function waitState(l){
+  if (!l || closed(l) || !isCustomer(l)) return '';
+  var ex = obj(l.leadExtra);
+  if (s(obj(l.lwMade).at) || s(obj(ex.lwMade).at)) return '';
+  if (!autoSent(l) || obj(l.hold).field === 'estimator' || (s(l.estimator) && !s(l.pm))) return '';
+  if (isLsa(l)) return /^(good|pm_good)$/.test(lsaMark(l)) ? '' : 'lsa';
+  return personMoved(l) ? '' : 'pm';
+}
+/* ✅ Make it a lead / ✕ Not a lead: the fields to write. who = { name, email }; now = epoch ms */
+function makeFields(l, who, now){
+  who = obj(who); var at = new Date(typeof now === 'number' ? now : Date.now()).toISOString(), v = { at: at, by: s(who.name) || s(who.email), byEmail: low(who.email), was: waitState(l) || '' };
+  var fe = Object.assign({}, obj(l && l._fe)); fe.lwMade = { v: v, at: at, by: v.by };
+  return { lwMade: v, _fe: fe, activity: arr(l && l.activity).concat([{ id: 'LEADMAKE_' + at, at: at, by: v.by, type: 'note', text: '✅ Made it a lead (' + v.by + ')' }]).slice(-200) };
+}
+function notLeadFields(l, why, who, now){
+  who = obj(who); why = s(why) || 'not a lead'; var at = new Date(typeof now === 'number' ? now : Date.now()).toISOString(), by = s(who.name) || s(who.email);
+  var v = { at: at, by: by, byEmail: low(who.email), why: why.slice(0, 300) }, fe = Object.assign({}, obj(l && l._fe)); fe.lwNot = { v: v, at: at, by: by };
+  return { lwNot: v, archived: true, archivedAt: at, archivedBy: by, archivedWhy: 'not a lead — ' + why.slice(0, 200), _fe: fe,
+    activity: arr(l && l.activity).concat([{ id: 'LEADNOT_' + at, at: at, by: by, type: 'note', text: '✕ Not a lead (' + by + '): ' + why.slice(0, 200) + ' — archived, not deleted' }]).slice(-200) };
+}
+
 var API = { V: 1, NOPM_H: NOPM_H, NOPM2_H: NOPM2_H, PM_H: PM_H, OWNER_H: OWNER_H, CARD_DAYS: CARD_DAYS, LABEL: LABEL,
   kindOf: kindOf, subWhy: subWhy, isCustomer: isCustomer, isBid: isBid, isLsa: isLsa, closed: closed, assignee: assignee, bornAt: bornAt, asgAt: asgAt,
-  contacted: contacted, risk: risk, clearSig: clearSig, cleared: cleared, atRisk: atRisk, defaultDue: defaultDue, ago: ago };
+  contacted: contacted, risk: risk, clearSig: clearSig, cleared: cleared, atRisk: atRisk, defaultDue: defaultDue, ago: ago,
+  lsaUnmarked: lsaUnmarked, remindDay: remindDay, autoSent: autoSent, waitState: waitState, makeFields: makeFields, notLeadFields: notLeadFields };   /* patch LEADMAKE */
 if (typeof module !== 'undefined' && module.exports) module.exports = API;
 else root._gcLeadWatchCore = API;
 })(typeof window !== 'undefined' ? window : this);

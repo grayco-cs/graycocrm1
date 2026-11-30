@@ -224,10 +224,11 @@ const BARTLETT = { id: 'LI-a3dfebd4', title: 'Generator-Animal Shelter', source:
   AUTO_ON = Object.assign({}, AUTO_ON, { lead_auto_assign: true }); AUTO._t.reset();
   let d2 = await BI._lib.defaultAssign(crm);
   const ib = getKv('gc_lead_inbox'), it5 = ib.find(x => x.id === 'LI-d5'), it9 = ib.find(x => x.id === 'LI-ls9');
-  ok(d2.assigned === 2 && it5.pm === 'Ben Owner' && it5.pmEmail === EM.o2 && it5.hold && it5.hold.state === 'auto' && /^Auto · 5 PM default PM/.test(it5.assignedBy), '5:01 PM → the website lead nobody assigned goes to Owner 2 (the default PM, by role); hold "auto" so the CRM copies it', { d2, it5 });
-  ok(it9.pm === 'Pat Miller' && it9.hold.state === 'auto', 'the held Google lead → its suggested PM', it9);
+  ok(d2.assigned === 1 && it5.pm === 'Ben Owner' && it5.pmEmail === EM.o2 && it5.hold && it5.hold.state === 'auto' && /^Auto · 5 PM default PM/.test(it5.assignedBy), '5:01 PM → the website lead nobody assigned goes to Owner 2 (the default PM, by role); hold "auto" so the CRM copies it', { d2, it5 });
+  /* patch LEADMAKE (owner 11/30: "yes good Google lsa until marked good or bad"): an unmarked Google lead is never given to a PM at 5 PM — one reminder instead */
+  ok(!it9.pm && it9.hold.state === 'held' && it9.lwRemind && it9.lwRemind.at, 'LEADMAKE: the held Google lead (not marked) → nobody; one "not marked yet" reminder', it9);
   ok(!ib.find(x => x.id === BARTLETT.id).pm && !ib.find(x => x.id === 'LI-em1').pm && !ib.find(x => x.id === 'LI-crm1').pm, 'the bid, the emergency and the lead the CRM already assigned are left alone', ib.map(x => [x.id, x.pm]));
-  ok(/^GrayCo: GrayCo website lead [A-Z0-9]{4} for you: Cus Tomer5 📞 \(901\) 555-/.test((toPh(O2)[0] || {}).Body || '') && /^GrayCo: Google LSA lead [A-Z0-9]{4} for you/.test((toPh(PAT)[0] || {}).Body || ''), 'each PM gets the GrayCo lead text (Owner 2 the website lead, Pat the Google lead)', SMS.map(x => [x.To, x.Body.slice(0, 80)]));
+  ok(/^GrayCo: new lead sent to you — open to review and make it a lead: .*GrayCo website lead [A-Z0-9]{4}: Cus Tomer5 📞 \(901\) 555-/.test((toPh(O2).find(x => /Cus Tomer5/.test(x.Body)) || {}).Body || '') && !toPh(PAT).length && toPh(O1).some(x => /^GrayCo: Google LSA call [A-Z0-9]{4} not marked yet — mark 👍 Good or 👎 Bad:/.test(x.Body)), 'LEADMAKE: Owner 2 gets "new lead sent to you — open to review and make it a lead"; Pat nothing; the owners the Google reminder', SMS.map(x => [x.To, x.Body.slice(0, 80)]));
   SMS.length = 0; let d3 = await BI._lib.defaultAssign(crm);
   ok(!d3.assigned && !SMS.length, 'the next run: nothing again');
 

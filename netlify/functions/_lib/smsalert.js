@@ -1358,13 +1358,31 @@ async function pmLeadText(pm, lead, o){
   let claim = false;
   await _D.kvCas(SKEY, v => { const st = loadState(v); claim = false; if (low(obj(st.lsaPmTx[leadId]).pm) === em) return undefined; st.lsaPmTx[leadId] = { pm: em, at: new Date(now()).toISOString() }; claim = true; return st; }).catch(() => { claim = true; });
   if (!claim) return { already: true };
-  const said = s(msg).replace(/\s+/g, ' '), head = 'GrayCo: ' + label + ' ' + code + ' for you' + (byN ? ' from ' + clip(byN.split(/\s+/)[0], 20) : '') + ': ' + w.line + (job ? ' · ' + job : '') + (addr ? ' · ' + addr : '');
-  const tail = ' CRM: ' + (await lwLinkFor(leadId)) + ' Call them, then tap ✅ Contacted on the lead (or reply here with what they said — it goes on the lead).', room = MAX - head.length - tail.length - 4;
+  /* patch LEADMAKE (owner 11/30: "send to pm but don't make it a lead unless he makes it one"): sent by the 5 PM rule / the hold expiry →
+     never "lead for you": it is sent to review, and it is a lead once a person taps ✅ Make it a lead */
+  const waitPm = LWc().waitState(Object.assign({}, ex, l)) === 'pm';
+  const said = s(msg).replace(/\s+/g, ' '), head = waitPm ? 'GrayCo: new lead sent to you — open to review and make it a lead: ' + (await lwLinkFor(leadId)) + ' · ' + label + ' ' + code + ': ' + w.line + (job ? ' · ' + job : '') + (addr ? ' · ' + addr : '')
+    : 'GrayCo: ' + label + ' ' + code + ' for you' + (byN ? ' from ' + clip(byN.split(/\s+/)[0], 20) : '') + ': ' + w.line + (job ? ' · ' + job : '') + (addr ? ' · ' + addr : '');
+  const tail = waitPm ? ' (✅ Make it a lead or Not a lead on that page.)' : ' CRM: ' + (await lwLinkFor(leadId)) + ' Call them, then tap ✅ Contacted on the lead (or reply here with what they said — it goes on the lead).', room = MAX - head.length - tail.length - 4;
   const text = head + (said && room > 16 ? ' "' + clip(said, room) + '"' : '') + tail;
   const res = await notify({ type: 'assigned', text, body: () => text, link: site() + '/#leads', only: [em], mine: [em], thread: 'lead:' + leadId + ':pm:' + em, leadId, hold: true, sqOnly: true, emergency: emg,
     lsa: { leadId: s(l.inboxId) || leadId, code, name: w.nm, phone: w.ph, link: '', said: '', em: emg, isLsa: false, fu: true, label, staffEmail: em, staffName: s(pm.name), codeOnly: false, adminsOnly: false, done: '' } });   /* the PM's replies: BAD / info notes */
   if (s(l.inboxId)) { try { await escStart(s(l.inboxId), 'reply', { code, name: w.nm, phone: w.ph, link: '', pmName: s(pm.name), item: { pm: s(pm.name), pmEmail: em } }, { sent0: true, again: true }); } catch (e) {} }   /* LEADWATCH: the PM must reply */
   return res;
+}
+/* patch LEADMAKE (owner 11/30: "yes good Google lsa until marked good or bad"): a Google LSA lead still not marked 👍 / 👎 at its 5 PM point
+   (bid-inbox.js lsaRemind — once per lead, work days only) → the people who mark Google leads: the owners (by role) + the office role. Never
+   the PM, never marketing (MKTNOTEXT), never a customer. Business / quiet hours as every lead text (held to the next open morning). */
+async function lsaUnmarkedText(x){
+  x = obj(x); const leadId = s(x.id); if (!leadId) return { skipped: 'no lead' };
+  await loadOwners();
+  let pp = {}; try { pp = await _D.people(); } catch (e) { pp = {}; }
+  const only = lsaAdmins().concat(officeEmails(pp)).map(low).filter((e, i, a) => e && a.indexOf(e) === i);
+  if (!only.length) return { skipped: 'nobody marks Google leads' };
+  const c = obj(x.contact), code = lsaCode(leadId), ph = phone10(c.phone), nm = clip(s(c.name).replace(/^Google LSA caller.*$/i, ''), 30);
+  const text = 'GrayCo: Google LSA call ' + code + ' not marked yet — mark 👍 Good or 👎 Bad: ' + crmLink(leadId) + (nm ? ' · ' + nm : '') + (ph.length === 10 ? ' 📞 ' + tidy(ph) : '') + ' (or reply GOOD ' + code + ' / BAD ' + code + ' <why>)';
+  return notify({ type: 'lead', text, body: () => text, link: site() + '/#leads', only, thread: 'lsa:' + leadId + ':unmarked', leadId, hold: true,
+    lsa: { leadId, code, name: nm || 'Google caller', phone: ph, link: lsaLinkOf(x), said: '', em: false, isLsa: true, fu: true, label: 'Google LSA lead', codeOnly: true, adminsOnly: false } });
 }
 async function speedText(kind, x){
   x = obj(x); const owners = await loadOwners(), l = obj(x.raw), w = lwWho(Object.assign({}, l, { name: s(l.name || x.title) })), label = leadLabel(l, l), id = s(x.key || l.id);
@@ -1383,7 +1401,8 @@ async function speedText(kind, x){
   if (kind === 'unasg') {
     let sug = (obj(l.hold).state === 'held' ? s(obj(l.hold).name) : '') || s(x.suggest);   /* patch PITCH2: never the word "false" */
     if (/^(false|true|null|undefined)$/i.test(sug)) sug = '';
-    if (!sug && s(l.inboxId)) { try { if (await require('./automations.js').isOn('lead_auto_assign')) { const d = await lsaDefaultPm(); if (d) sug = s(d.name); } } catch (e) {} }   /* the 5 PM default assign (bid-inbox.js) */
+    if (LWc().lsaUnmarked(Object.assign({}, obj(l.leadExtra), l))) sug = '';   /* patch LEADMAKE: an unmarked Google lead goes to nobody at 5 PM */
+    else if (!sug && s(l.inboxId)) { try { if (await require('./automations.js').isOn('lead_auto_assign')) { const d = await lsaDefaultPm(); if (d) sug = s(d.name); } } catch (e) {} }   /* the 5 PM default assign (bid-inbox.js) */
     text = 'GrayCo: 👤 assign ' + label + (code ? ' ' + code : '') + ' — ' + w.line + ' came in ' + ago + ' ago and has no PM.' + (sug ? ' It goes to ' + clip(sug, 24) + ' at 5 PM unless you pick someone.' : '') + (code ? ' Reply GOOD ' + code + ' <PM> to assign.' : '') + ' ' + link;
     only = owners.map(o => o.email);
   } else if (kind === 'pm24') {
@@ -1896,5 +1915,5 @@ async function lsaAgeCheck(){
   return out;
 }
 
-module.exports = { escClose, custFrom, sendC, jobReady, lsaQualifiedG, goodLadder, escStart, pmAppt, LSA_DISPUTE_WINDOW_H, LSA_WARN_LEFT_H, lsaEscTick, goodCust, pmLeadText, speedText, bidDueText, pmAssignText, lsaBad, lsaDisputed, lsaMark, lsaMine, lsaAgeCheck, _lsaQualified: lsaQualified, loadOwners, lsaAdmins, lsaFollowUp, lsaIntake, lsaAssign, lsaPms, lsaDefaultPm, lsaSetDefaultPm, lsaList, sevenOk, bundleTexts, lsaCallBits, HOLD_KEY, emqArm, emqSend, emqOnCustomer, emqDue, _emqText: emqText, lsaCustOf, webAsk, _findJob: findJob, apptText, lsaVetted, jobNote, lsaAsk, lsaCustomer, lsaPmText, _lsaCode: lsaCode, _lsaParseMulti: lsaParseMulti, _isLsaLead: isLsaLead, _lsaReply: lsaReply, _D: _D, _isSubBid: isSubBid, ROLE_MIT, DEFAULT_PEOPLE, resolve, mitigationHolders, leadText, KEY, SKEY, TYPES, RATE_MS, REPLY_MS, settings, cleanPerson, staffList, load, save, notify, flushHeld, staffInbound, isStaffPhone, inboundText, missedCall, leads, assigned, approvals, textable, system,
+module.exports = { lsaUnmarkedText, escClose,custFrom, sendC, jobReady, lsaQualifiedG, goodLadder, escStart, pmAppt, LSA_DISPUTE_WINDOW_H, LSA_WARN_LEFT_H, lsaEscTick, goodCust, pmLeadText, speedText, bidDueText, pmAssignText, lsaBad, lsaDisputed, lsaMark, lsaMine, lsaAgeCheck, _lsaQualified: lsaQualified, loadOwners, lsaAdmins, lsaFollowUp, lsaIntake, lsaAssign, lsaPms, lsaDefaultPm, lsaSetDefaultPm, lsaList, sevenOk, bundleTexts, lsaCallBits, HOLD_KEY, emqArm, emqSend, emqOnCustomer, emqDue, _emqText: emqText, lsaCustOf, webAsk, _findJob: findJob, apptText, lsaVetted, jobNote, lsaAsk, lsaCustomer, lsaPmText, _lsaCode: lsaCode, _lsaParseMulti: lsaParseMulti, _isLsaLead: isLsaLead, _lsaReply: lsaReply, _D: _D, _isSubBid: isSubBid, ROLE_MIT, DEFAULT_PEOPLE, resolve, mitigationHolders, leadText, KEY, SKEY, TYPES, RATE_MS, REPLY_MS, settings, cleanPerson, staffList, load, save, notify, flushHeld, staffInbound, isStaffPhone, inboundText, missedCall, leads, assigned, approvals, textable, system,
   inQuiet, quietNow, centralHour, compose, wants, _D };

@@ -1423,7 +1423,10 @@ async function releaseHolds(crmLeads){
           if (c && !x.pm && !x.estimator && LH.assignee(c)) { if (c.estimator) { x.estimator = s(c.estimator); x.estimatorEmail = low(c.estimatorEmail); } else { x.pm = s(c.pm || c.apm); x.pmEmail = low(c.pmEmail); } x.assignedBy = s(c.assignedBy) || 'CRM'; x.assignedAt = s(c.assignedAt) || nowIso(); }
           if (x.hold.state === 'auto') out.assigned.push(Object.assign({}, x));   /* the CRM released it itself: the notice still goes from here (once) */
           x.rev = (x.rev || 1) + 1; x.updatedAt = nowIso(); ch = true; return; }
-        if (want[x.id] && !LH.assignee(x) && Date.parse(x.hold.until) <= now) { Object.assign(x, LH.releaseFields(x, 'auto', '', now)); if (x.status === 'new') x.status = 'imported'; x.rev = (x.rev || 1) + 1; x.updatedAt = nowIso(); out.assigned.push(Object.assign({}, x)); ch = true; }
+        if (want[x.id] && !LH.assignee(x) && Date.parse(x.hold.until) <= now) { const LW0 = require('./_lib/lead-watch.js'), xl = Object.assign({}, x.leadExtra, x);
+          if (LW0.lsaUnmarked(xl)) return;   /* patch LEADMAKE: a Google LSA lead waits for 👍 / 👎 */
+          Object.assign(x, LH.releaseFields(x, 'auto', '', now)); if (x.status === 'new') x.status = 'imported';
+          if (x.hold.field !== 'estimator' && LW0.isCustomer(xl)) x.lwSent = { at: new Date(now).toISOString(), to: s(x.pm), how: 'hold' };   /* patch LEADMAKE: sent to the PM — not a lead until a person makes it one */ x.rev = (x.rev || 1) + 1; x.updatedAt = nowIso(); out.assigned.push(Object.assign({}, x)); ch = true; }
       });
       return ch ? list : undefined; });
     out.dropped = plan.drop.length;
@@ -1445,28 +1448,50 @@ async function releaseHolds(crmLeads){
 async function defaultAssign(crmLeads){
   if (env('LEAD_DEFAULT_ASSIGN') === '0') return { off: true };
   const LW = require('./_lib/lead-watch.js'), LH = require('./_lib/lead-hold.js'), now = typeof exports._now === 'function' ? exports._now() : Date.now();
-  const due = LW.defaultDue(arr(await kvGet(KV)), crmLeads, now, LH.holdUntil);
-  if (!due.length) return { assigned: 0 };
+  const due0 = LW.defaultDue(arr(await kvGet(KV)), crmLeads, now, LH.holdUntil);
+  /* patch LEADMAKE (owner 11/30: "yes good Google lsa until marked good or bad"): a Google LSA lead nobody marked 👍 / 👎 is never given to a
+     PM here — ONE "not marked yet" reminder to the people who mark them (the owners + the office), on a work day (a weekend → Monday) */
+  if (!due0.length) return { assigned: 0 };
   const AUTO = require('./_lib/automations.js');
-  if (!(await AUTO.isOn('lead_auto_assign'))) return { assigned: 0, held: await AUTO.held('lead_auto_assign', due.length, due.map(x => s(x.title || x.id)).slice(0, 3)) };
+  if (!(await AUTO.isOn('lead_auto_assign'))) return { assigned: 0, held: await AUTO.held('lead_auto_assign', due0.length, due0.map(x => s(x.title || x.id)).slice(0, 3)) };   /* ⚡ OFF: the 5 PM rule does nothing (no reminder either) */
+  const unm = due0.filter(it => LW.lsaUnmarked(Object.assign({}, it.leadExtra, it))), due = due0.filter(it => unm.indexOf(it) < 0);
+  let remind = null; if (unm.length) { try { remind = await lsaRemind(unm, now); } catch (e) { remind = { error: s(e && e.message) }; } }
+  if (!due.length) return remind ? { assigned: 0, remind } : { assigned: 0 };
   let dflt = null; try { dflt = await require('./_lib/smsalert.js').lsaDefaultPm(); } catch (e) { dflt = null; }
   const want = {}; due.forEach(it => { want[it.id] = 1; });
   const done = [];
   await kvCas(KV, v => { const list = arr(v); done.length = 0;
     list.forEach(x => {
-      if (!x || !want[x.id] || LH.assignee(x)) return;
+      if (!x || !want[x.id] || LH.assignee(x) || LW.lsaUnmarked(Object.assign({}, x.leadExtra, x))) return;   /* patch LEADMAKE: never an unmarked Google lead */
       const at = new Date(now).toISOString();
       if (x.hold && x.hold.state === 'held' && s(x.hold.name)) Object.assign(x, LH.releaseFields(x, 'auto', '', now));   /* a held Google lead → its suggested PM */
       else if (dflt && dflt.email) { x.pm = s(dflt.name); x.pmEmail = low(dflt.email); x.assignedBy = 'Auto · 5 PM default PM (nobody assigned it)'; x.assignedAt = at; x.autoAssignedAt = at;
         x.hold = { state: 'auto', name: s(dflt.name), email: low(dflt.email), field: 'pm', label: 'Default PM', k: 'default', until: at, at, doneAt: at, doneBy: 'auto' }; }   /* hold 'auto': the CRM copies the PM onto its lead (LEADHOLD fromItem) */
       else return;
       if (x.status === 'new') x.status = 'imported';
+      x.lwSent = { at, to: s(x.pm), how: '5pm' };   /* patch LEADMAKE: sent to the PM — "waiting for them", not a lead until a person makes it one (lead-watch.js waitState) */
       x.rev = (x.rev || 1) + 1; x.updatedAt = at; done.push(Object.assign({}, x));
     });
     return done.length ? list : undefined; });
   const A = alertsApi(); let notified = 0;
   for (const x of done) { try { const r = await A.notifyAssigned(Object.assign({}, x, { id: s(x.leadId) || ('LEADIN-' + s(x.id).replace(/^LI-/, '')) }), { by: 'auto' }); if (r && (r.sent || (r.cell && r.cell.sent))) notified++; } catch (e) {} }
   return { assigned: done.length, notified, to: done.map(x => ({ id: x.id, pm: s(x.pm) })), noDefault: !dflt };
+}
+/* patch LEADMAKE: the 5 PM point of a Google LSA lead nobody marked → ONE reminder per lead ("Google LSA call <code> not marked yet — mark
+   👍 Good or 👎 Bad: <link>") to the owners + the office (smsalert lsaUnmarkedText). Claimed on the item first (lwRemind) so a later run never
+   sends it again; a weekend run sends nothing — Monday's first run (7 AM on) does. */
+async function lsaRemind(items, now){
+  const LW = require('./_lib/lead-watch.js'), LH = require('./_lib/lead-hold.js'), out = { due: items.length, sent: [], waiting: 0 };
+  const todo = items.filter(it => !(it.lwRemind && it.lwRemind.at));
+  if (!todo.length) return out;
+  if (!LW.remindDay(now, LH.ct)) { out.waiting = todo.length; out.why = 'weekend — Monday morning'; return out; }
+  const want = {}; todo.forEach(it => { want[it.id] = 1; }); const mine = [];
+  await kvCas(KV, v => { const list = arr(v); mine.length = 0;
+    list.forEach(x => { if (!x || !want[x.id] || (x.lwRemind && x.lwRemind.at) || !LW.lsaUnmarked(Object.assign({}, x.leadExtra, x))) return;
+      x.lwRemind = { at: new Date(now).toISOString(), why: 'not marked at 5 PM' }; mine.push(Object.assign({}, x)); });
+    return mine.length ? list : undefined; });
+  for (const x of mine) { try { const r = await require('./_lib/smsalert.js').lsaUnmarkedText(x); out.sent.push({ id: x.id, r: r && (r.sent != null ? r.sent : r.skipped || r.held) }); } catch (e) { out.sent.push({ id: x.id, error: s(e && e.message) }); } }
+  return out;
 }
 async function routeLead(id){
   const LR = require('./_lib/lead-roles.js');
