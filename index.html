@@ -234102,10 +234102,9 @@ function render(pid){
   var stored = plans.filter(function(f){ return f.state === 'stored' || f.state === 'moving'; }), gone = plans.filter(function(f){ return f.state !== 'stored' && f.state !== 'moving'; });
   var bytes = stored.reduce(function(a, f){ return a + (+f.size || 0); }, 0), can = canArchive(), ups = Object.keys(S.ups).map(function(k){ return S.ups[k]; }).filter(function(u){ return u.pid === pid; });
   var A = S.arc[pid], verified = arcs.filter(function(a){ return a.state === 'verified'; }).pop();
-  var h = '<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center"><b style="flex:1 1 200px">📐 Plan sets (big files)' + (stored.length ? ' · ' + stored.length + ' in the CRM · ' + CORE.mb(bytes) : '') + '</b>'
-    + '<label style="background:#3B2E8C;color:#fff;border-radius:8px;padding:6px 11px;font:700 12px Inter,Arial,sans-serif;cursor:pointer">⬆ Upload a big plan set<input type="file" data-bp-pick multiple accept=".pdf,.dwg,.dxf,.dwf,.zip,.tif,.tiff,.ifc,.rvt,.skp,.glb,.gltf,.obj,application/pdf" style="display:none"></label>'
-    + (can ? btn('data-bp-arcopen', '📦 Archive job', '') : '') + '</div>';
-  h += '<div style="color:#64748b;font-size:12px;margin-top:2px">400-page plan sets, 300 MB – 2 GB: sent in 6 MB pieces and picked up where they stopped if the connection drops. Smaller files still go in 📎 Files.</div>';
+  /* patch BPBTNS (owner 12/1): ⬆ Upload plan set / 📦 Archive job live in the job's top button row (topRow()); no explanation line;
+     the card is only content and is hidden when there is none (render returns '') */
+  var head = '<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center"><b style="flex:1 1 200px">📐 Plan sets (big files)' + (stored.length ? ' · ' + stored.length + ' in the CRM · ' + CORE.mb(bytes) : '') + '</b></div>', h = '';
   if (d.err) h += '<div style="color:#b91c1c;font-size:12px;margin-top:4px">' + esc(d.err) + '</div>';
   h += limitHtml();
   /* closed → the offer (admins / the office) */
@@ -234122,7 +234121,7 @@ function render(pid){
       + (u.status === 'uploading' ? btn('data-bp-pause="' + esc(u.id) + '"', '⏸ Pause', '') : '') + '</div>'
       + '<div style="background:#e2e8f0;border-radius:6px;height:10px;overflow:hidden;margin-top:6px"><div data-upbar style="height:10px;width:' + Math.round(f * 100) + '%;background:' + (u.status === 'error' ? '#f97316' : '#22c55e') + '"></div></div>'
       + '<div data-uptxt style="font-size:12px;color:#475569;margin-top:4px">' + esc(upText(u)) + '</div></div>'; });
-  unfinished(pid).forEach(function(r){ h += '<div data-unf style="font-size:12px;color:#92400e;background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:6px 10px;margin:6px 0">⏸ ' + esc(r.name) + ' (' + CORE.mb(r.size) + ') did not finish — pick the same file with ⬆ Upload to go on from where it stopped.</div>'; });
+  unfinished(pid).forEach(function(r){ h += '<div data-unf style="font-size:12px;color:#92400e;background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:6px 10px;margin:6px 0">⏸ ' + esc(r.name) + ' (' + CORE.mb(r.size) + ') did not finish — pick the same file with ⬆ Upload plan set (top of the job) to go on from where it stopped.</div>'; });
   /* the plan sets */
   if (plans.length) h += '<div style="margin-top:8px;display:flex;flex-direction:column;gap:6px">' + plans.map(function(f){
     var inCrm = f.state === 'stored' || f.state === 'moving', mv = S.move[f.id];
@@ -234142,16 +234141,15 @@ function render(pid){
     if (mv) r += '<div data-bp-movemsg style="font-size:12px;color:#334155;margin-top:4px">' + esc(mv.msg) + (mv.download ? ' <a href="' + esc(mv.download) + '" download>⬇ Save the plan set</a> <label style="color:#3B2E8C;cursor:pointer;font-weight:700">· Pick the saved file<input type="file" data-bp-movecheck="' + esc(f.id) + '" style="display:none"></label>' : '') + '</div>';
     if (f.lastMoveError && f.state === 'stored') r += '<div style="font-size:12px;color:#b91c1c;margin-top:4px">Last move did not finish: ' + esc(f.lastMoveError) + ' (nothing was deleted)</div>';
     return r + '</div>'; }).join('') + '</div>';
-  else if (!ups.length) h += '<div style="font-size:12px;color:#64748b;margin-top:6px">No big plan sets on this job.</div>';
   /* the archive panel */
   if (can && (S.open.arc || A)) h += arcHtml(pid, d, A);
-  /* settings (admins) + history */
-  if (isAdmin()) { var dd = +(d.settings && d.settings.autoMoveDays) || 0;
+  /* settings (admins, only with plan sets on the job) + history */
+  if (isAdmin() && plans.length) { var dd = +(d.settings && d.settings.autoMoveDays) || 0;
     h += '<div style="font-size:12px;color:#475569;margin-top:8px">Move plan sets to Google Drive automatically <select data-bp-auto>' + [0, 7, 14, 30, 60, 90].map(function(n){ return '<option value="' + n + '"' + (n === dd ? ' selected' : '') + '>' + (n ? n + ' days after the model is built' : 'never (off)') + '</option>'; }).join('') + '</select></div>'; }
   var lg = arr(d.log);
   if (lg.length) h += '<details data-bp-hist' + (S.open.hist ? ' open' : '') + ' style="margin-top:8px;font-size:12px"><summary style="cursor:pointer;color:#475569">🕘 History (' + lg.length + ')</summary><div style="max-height:220px;overflow:auto">' + lg.slice().reverse().map(function(x){
     return '<div style="border-top:1px solid #f1f5f9;padding:3px 0">' + esc(new Date(x.at).toLocaleString('en-US')) + ' · <b>' + esc(x.act) + '</b> · ' + esc(x.who) + (x.name ? ' · ' + esc(x.name) : '') + (x.size ? ' · ' + esc(CORE.mb(x.size)) : '') + (x.where ? ' · ' + esc(x.where) : '') + (x.why ? ' — ' + esc(x.why) : '') + '</div>'; }).join('') + '</div></details>';
-  return h;
+  return h ? head + h : '';
 }
 function arcHtml(pid, d, A){
   var inv = inventory(pid), p = proj(pid) || {}, rm = inv.removable, rmB = rm.reduce(function(a, f){ return a + f.size; }, 0);
@@ -234185,10 +234183,11 @@ var SIG = '';
 function paint(force){
   try {
     var op = W._gcOpenProject, pid = op && op.id ? String(op.id) : '', el = D.getElementById('gc-bp-card');
-    if (!pid || !jobPage()) { if (el) el.remove(); S.pid = ''; return; }
+    if (!pid || !jobPage()) { if (el) el.remove(); topRow(''); S.pid = ''; return; }
     if (pid !== S.pid) { S.pid = pid; S.open.arc = false; load(pid); }
     var p = proj(pid), d = S.data[pid];
     if (d && p && s(p.status) !== s(d.status) && !S.busy['st' + pid]) { S.busy['st' + pid] = 1; later(function(){ S.busy['st' + pid] = 0; S.at[pid] = 0; load(pid, true); }, 1500); }   /* the status changed here (Lost / reopened / Closed) */
+    topRow(pid);
     var a = anchor(); if (!a) return;
     if (!el) { el = D.createElement('div'); el.id = 'gc-bp-card'; el.setAttribute('data-gc-keep', '1'); el.setAttribute('data-pid', pid);
       el.style.cssText = 'margin:8px 0;background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:10px 12px;font:13px Inter,-apple-system,Arial,sans-serif;color:#0f172a;max-width:100%;box-sizing:border-box;overflow-wrap:anywhere'; }
@@ -234197,8 +234196,36 @@ function paint(force){
     var html = render(pid), sig = pid + '|' + html.length + '|' + html.slice(0, 60) + html.slice(-200) + JSON.stringify(Object.keys(S.ups));
     if (!force && el.__sig === sig && el.getAttribute('data-pid') === pid) return;
     if (force || el.__html !== html) { el.innerHTML = html; el.__html = html; wire(el, pid); }
+    el.style.display = html ? '' : 'none';
     el.__sig = sig; el.setAttribute('data-pid', pid);
   } catch (e) { warn(e); }
+}
+function openArc(){ S.open.arc = true; paint(true); var x = D.querySelector('#gc-bp-card [data-bp-arc]'); if (x && x.scrollIntoView) x.scrollIntoView({ block: 'nearest' }); }
+/* ── patch BPBTNS: the job's top button row (📄 Generate Proposal · 📝 Word Doc · 📢 Put on bid portal · ✏️ Edit Project) gets
+   ⬆ Upload plan set and 📦 Archive job (admins / the office) after ✏️ Edit Project, and every button there — and ✉️ E-mail next to the PO — one size:
+   36 px high, 13 px bold, 8 px corners, centred (each keeps its own colours and what it does); on a phone the row wraps under the title. ── */
+var TOPCSS = '.gc-jobhead .gc-toprow{display:flex!important;flex-wrap:wrap!important;gap:6px!important;align-items:center!important;justify-content:flex-end!important;margin-top:4px}'
+  + '.gc-jobhead .gc-toprow>button,.gc-jobhead .gc-toprow>label,.gc-jobhead .gc-toprow>a,.gc-jobhead ._gcJobMailBtn{display:inline-flex!important;align-items:center!important;justify-content:center!important;gap:5px;box-sizing:border-box!important;height:36px!important;min-height:36px!important;max-height:36px!important;padding:0 12px!important;margin:0!important;font:700 13px/1.1 Inter,-apple-system,system-ui,Arial,sans-serif!important;border-radius:8px!important;white-space:nowrap!important;vertical-align:middle!important;align-self:center!important;cursor:pointer;text-decoration:none}'
+  + '.gc-jobhead ._gcJobMailBtn{margin:6px 0!important}'
+  + '.gc-jobhead .gc-bp-topbtn{background:#fff;color:#0b1a2e;border:1px solid #d5dbe5}.gc-jobhead .gc-bp-topbtn:hover{background:#f8fafc}.gc-jobhead .gc-bp-topbtn:focus-within{outline:2px solid #2563eb;outline-offset:1px}'
+  + '@media (max-width:700px){.gc-jobhead{flex-wrap:wrap!important;gap:8px!important}.gc-jobhead>.gc-toprow-col{flex:1 1 100%!important;text-align:left!important}.gc-jobhead .gc-toprow{justify-content:flex-start!important}}';
+function topRow(pid){
+  var up = D.getElementById('gc-bp-up'), ar = D.getElementById('gc-bp-arcbtn'), ed = null, main = pid && D.querySelector('main');
+  if (main) { var bs = main.getElementsByTagName('button'); for (var i = 0; i < bs.length && i < 160; i++) if (/^\s*(✏️\s*)?Edit Project\s*$/.test(bs[i].textContent || '')) { ed = bs[i]; break; } }
+  if (!ed || !ed.parentElement) { if (up) up.remove(); if (ar) ar.remove(); return; }
+  if (!D.getElementById('gc-bp-topcss')) { var st = D.createElement('style'); st.id = 'gc-bp-topcss'; st.textContent = TOPCSS; (D.head || D.documentElement).appendChild(st); }
+  var row = ed.parentElement, col = row.parentElement, hd = col && col.parentElement;
+  if (!row.classList.contains('gc-toprow')) row.classList.add('gc-toprow');
+  if (col && hd && col !== main && hd !== main) { if (!col.classList.contains('gc-toprow-col')) col.classList.add('gc-toprow-col'); if (!hd.classList.contains('gc-jobhead')) hd.classList.add('gc-jobhead'); }
+  if (!up) { up = D.createElement('label'); up.id = 'gc-bp-up'; up.className = 'gc-bp-topbtn'; up.setAttribute('data-gc-keep', '1'); up.title = 'Big plan sets (300 MB – 2 GB) — smaller files go in 📎 Files';
+    up.innerHTML = '⬆ Upload plan set<input type="file" data-bp-pick multiple accept=".pdf,.dwg,.dxf,.dwf,.zip,.tif,.tiff,.ifc,.rvt,.skp,.glb,.gltf,.obj,application/pdf" style="display:none">';
+    var inp = up.querySelector('input'); inp.onchange = function(){ var fs = [].slice.call(inp.files || []); inp.value = ''; if (fs.length && up.__pid) upload(fs, up.__pid); }; }
+  up.__pid = pid;
+  if (canArchive()) { if (!ar) { ar = D.createElement('button'); ar.type = 'button'; ar.id = 'gc-bp-arcbtn'; ar.className = 'gc-bp-topbtn'; ar.setAttribute('data-gc-keep', '1'); ar.setAttribute('data-bp-arcopen', ''); ar.textContent = '📦 Archive job'; ar.onclick = function(){ openArc(); }; } }
+  else if (ar) { ar.remove(); ar = null; }
+  /* after ✏️ Edit Project — 📢 Put on bid portal (patch BPHEAD) keeps its place just before it, so the two never trade places */
+  if (up.parentNode !== row || ed.nextSibling !== up) row.insertBefore(up, ed.nextSibling);
+  if (ar && (ar.parentNode !== row || up.nextSibling !== ar)) row.insertBefore(ar, up.nextSibling);
 }
 function fileById(pid, id){ return arr((S.data[pid] || {}).files).filter(function(f){ return f.id === id; })[0]; }
 function wire(el, pid){
@@ -234209,7 +234236,7 @@ function wire(el, pid){
   q('[data-bp-keep]', function(c){ c.onchange = function(){ var id = c.getAttribute('data-bp-keep'); fn({ action: 'keep', id: id, keep: c.checked }).then(function(r){ if (!r.ok) toast(r.error || 'Could not change it.'); else toast(c.checked ? '📌 Kept for records — it stays in the CRM' : 'No longer kept for records'); S.at[pid] = 0; load(pid, true); }); }; });
   q('[data-bp-keepall]', function(b){ b.onclick = function(){ var l = arr((S.data[pid] || {}).files).filter(function(f){ return f.lostDeleteAt && f.state === 'stored'; }); b.disabled = true;
     Promise.all(l.map(function(f){ return fn({ action: 'keep', id: f.id, keep: true }); })).then(function(){ toast('📌 Plans kept — they will not be deleted'); S.at[pid] = 0; load(pid, true); }); }; });
-  q('[data-bp-arcopen]', function(b){ b.onclick = function(){ S.open.arc = true; paint(true); var x = el.querySelector('[data-bp-arc]'); if (x && x.scrollIntoView) x.scrollIntoView({ block: 'nearest' }); }; });
+  q('[data-bp-arcopen]', function(b){ b.onclick = function(){ openArc(); }; });
   q('[data-bp-arcclose]', function(b){ b.onclick = function(){ S.open.arc = false; var A = S.arc[pid]; if (A && (A.stage === 'done' || A.stage === 'error')) delete S.arc[pid]; paint(true); }; });
   q('[data-bp-arcgo]', function(b){ b.onclick = function(){ b.disabled = true; archive(pid); }; });
   q('[data-bp-arccheck]', function(i){ i.onchange = function(){ var f = i.files && i.files[0]; i.value = ''; if (f) checkSaved(pid, f); }; });
