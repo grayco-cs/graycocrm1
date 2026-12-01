@@ -4,7 +4,7 @@
 //     the rest with a reason → "Partly accepted (2 of 3 · $X of $55,536.39)", ✓ / ✕ per line, the draft PO + e-mail said inline
 //   · Sub bids card: a bid with one PDF per scope → Accept → amount per file → partly accepted; the estimate line = the accepted amount
 //   · ＋ Add a bid we got outside the portal (both cards): the form, "Not on the GrayCo portal — 📨 Invite to sign up" ticked by default →
-//     saved, tagged "entered by GrayCo (not from portal)", the invite e-mailed; with ⏸ data-entry mode on the invite is held and it says so
+//     saved, tagged "entered by GrayCo (not from portal)", the invite e-mailed; in ⏸ data-entry mode the invite still goes (owner 11/20); with bid-site e-mail off it is held and it says so
 //   · other staff (not admin / estimator / office / the job's PM) see no Accept / Add buttons
 //   · the supplier sees "Partly accepted" with the accepted lines on their quote
 import path from 'path'; import fs from 'fs'; import { createRequire } from 'module';
@@ -105,8 +105,8 @@ try {
   const mt = await text(A, '[data-bm-manual="' + mb().id + '"]');
   ok('12 tagged "✍ Entered by GrayCo (not from portal)", "Not on the GrayCo portal", 📨 Invite sent', /Entered by GrayCo \(not from portal\)/.test(mt) && /Not on the GrayCo portal/.test(mt) && /Invite sent/.test(mt), mt);
 
-  /* material quotes card: data-entry mode on → the invite is held, said inline */
-  W.H.cset('gc_automation_pause', { on: true, why: 'test' }); PAUSE.reset && PAUSE.reset();
+  /* material quotes card: bid-site e-mail off → the invite is held, said inline (data-entry mode would not hold it — owner 11/20) */
+  process.env.PORTAL_MAIL_OFF = '1';
   await A.click('[data-bm-addbtn="mquotes"]');
   await A.waitForSelector('[data-bm-add="mquotes"]');
   await A.fill('[data-bm-add="mquotes"] [data-bm-f="company"]', 'Cool Air HVAC Supply'); await A.fill('[data-bm-add="mquotes"] [data-bm-f="email"]', 'cora@coolair.test');
@@ -118,17 +118,17 @@ try {
   await A.waitForSelector('[data-bm-add="mquotes"] [data-bm-acct="off"]', { timeout: 10000 });
   await A.click('[data-bm-add="mquotes"] [data-bm-save]');
   const mq = () => rowsOf('mquotes').map(r => r.data).find(d => d.userCompany === 'Cool Air HVAC Supply');
-  ok('13 the manual material quote is saved (2 lines, $22,000); data-entry mode holds the invite — nothing sent', await until(() => mq() && mq().total === 22000 && mq().invite && mq().invite.state === 'held') && !MAIL.some(m => (m.to || []).includes('cora@coolair.test')), mq());
+  ok('13 the manual material quote is saved (2 lines, $22,000); e-mail off holds the invite — nothing sent', await until(() => mq() && mq().total === 22000 && mq().invite && mq().invite.state === 'held') && !MAIL.some(m => (m.to || []).includes('cora@coolair.test')), mq());
   await A.waitForSelector('[data-bm-manual="' + mq().id + '"] [data-bm-invite-state="held"]', { timeout: 10000 });
-  ok('14 said inline: "⏸ Data-entry mode is on — the invite e-mail is held"', /Data-entry mode is on/.test(await text(A, '[data-bm-manual="' + mq().id + '"]')));
+  ok('14 said inline: "Bid-site e-mail is off — the invite is held"', /e-mail is off/.test(await text(A, '[data-bm-manual="' + mq().id + '"]')));
   /* the manual quote accepts in part like a portal one */
   await A.click('[data-mq-accept="' + mq().id + '"]');
   await A.waitForSelector('[data-bm-picker="' + mq().id + '"] [data-bm-check="l:m1"]', { timeout: 10000 });
   await A.check('[data-bm-picker="' + mq().id + '"] [data-bm-check="l:m1"]'); await A.click('[data-bm-picker="' + mq().id + '"] [data-bm-go]');
   ok('15 the manual quote accepts in part (condenser only)', await until(() => mq().status === 'partial' && mq().acceptedTotal === 12000), mq());
-  W.H.cset('gc_automation_pause', { on: false }); PAUSE.reset && PAUSE.reset();
+  delete process.env.PORTAL_MAIL_OFF; W.H.cset('gc_automation_pause', { on: true, why: 'test' }); PAUSE.reset && PAUSE.reset();
   await A.click('[data-bm-invite="' + mq().id + '"]');
-  ok('16 data-entry mode off → 📨 Invite to sign up (a click) sends it', await until(() => MAIL.some(m => (m.to || []).includes('cora@coolair.test'))) && await until(() => mq().invite.state === 'sent'));
+  ok('16 e-mail on (⏸ data-entry mode ON) → 📨 Invite to sign up (a click) sends it', await until(() => MAIL.some(m => (m.to || []).includes('cora@coolair.test'))) && await until(() => mq().invite.state === 'sent'));
 
   /* ═══ other staff: no Accept / Add ═══ */
   const X = await page(await W.bidsCtx(browser, BUILD, F, 'desktop'));

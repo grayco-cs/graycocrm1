@@ -2771,8 +2771,8 @@ async function crmMarkRead(who, ids){
                  so it shows, compares, accepts (in part too) and feeds the estimate the same way — tagged "entered by GrayCo".
    · bid-acct    is that company / e-mail on the GrayCo portal? (by e-mail, then company name / phone — the one sub matcher, sub-match.js)
    · bid-invite  📨 Invite to sign up (a person's click; ticked by default when saving a manual bid): the bid-site invite e-mail with a
-                 sign-up link for THIS job; when they sign up the manual bid is put on their new account. ⏸ Data-entry mode holds it
-                 (nothing is sent; it says so; 📨 Invite again once it is off). Never to a customer's e-mail.
+                 sign-up link for THIS job; when they sign up the manual bid is put on their new account. Like every bid-site invite it
+                 goes out in ⏸ data-entry mode (owner 11/20); e-mail off → held, said so. Never to a customer's e-mail.
    · who:        an admin, an estimator or the office — and the job's PM on their own job (gc_staff / the CRM's people list roles,
                  never names). */
 function BPT(){ return require('./_lib/bidparts.js'); }
@@ -2883,16 +2883,16 @@ async function bmInviteSend(who, kind, rec, job){
   const have = (await listRows([eq('collection', 'invites'), eq('job_id', s(job.id))])).find(function(r){ return low(r.email) === email && !(r.data && r.data.usedAt); });
   const inv = Object.assign({}, have ? have.data : BI.newInvite(s(job.id), email, who.email, 'manual-bid'), { as: supplier ? 'supplier' : 'sub', company: s(rec.userCompany).slice(0, 120), name: s(rec.contactName).slice(0, 120) });
   inv.manual = arr(inv.manual).filter(function(x){ return !(x.kind === kind && x.id === rec.id); }).concat([{ kind: kind, id: s(rec.id) }]);
-  let paused = true; try { paused = await require('./_lib/pause.js').isPaused(); } catch (e) { paused = true; }
-  if (paused) {
+  /* the owner's 11/20 rule (patch BIDINVITE): a bid-site invite to a sub / supplier is not a customer send — it goes out in ⏸ data-entry
+     mode too (tagged 'trade'); e-mail switched off (PORTAL_MAIL_OFF) → held, said so */
+  if (mailOff()) {
     inv.heldAt = at; await upsertRows([rowFor('invites', inv)], who.email);
-    return done({ state: 'held', inviteId: inv.id, why: '⏸ Data-entry mode is on — the invite e-mail is held (nothing was sent). Press 📨 Invite again once data-entry mode is off.' });
+    return done({ state: 'held', inviteId: inv.id, why: '✉️ Bid-site e-mail is off (PORTAL_MAIL_OFF) — the invite is held (nothing was sent). Press 📨 Invite again once e-mail is on.' });
   }
   const BMl = require('./_lib/bidmail.js'); let sw = {}; try { sw = await BMl.cfg(); } catch (e) { sw = { invite: true }; }
   let sent = false, why = '';
   if (sw.invite === false) why = 'switched off (Admin → 📧 Bid site e-mails → Invitation to bid)';
-  else if (mailOff()) why = 'e-mail is off (PORTAL_MAIL_OFF)';
-  else { const m = BMl.inviteMail(job, BI.link(inv, false, supplier), false, supplier, false); try { sent = !!(await sendMail(email, m.subject, m.html)); } catch (e) { sent = false; } if (!sent) why = 'the e-mail could not be sent'; }
+  else { const m = BMl.inviteMail(job, BI.link(inv, false, supplier), false, supplier, false); try { sent = !!(await BI.sendMail(email, m)); } catch (e) { sent = false; } if (!sent) why = 'the e-mail could not be sent'; }
   if (sent) { inv.mailedAt = at; inv.mailedBy = who.email; delete inv.heldAt; }
   inv.sends = arr(inv.sends).concat([{ at: at, by: who.email, email: sent }]).slice(-20);
   await upsertRows([rowFor('invites', inv)], who.email);

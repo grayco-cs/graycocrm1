@@ -7,7 +7,7 @@
 //     lines; the CRM's 📨 Bids / estimate use the accepted amount; the supplier / sub sees which parts (no GrayCo names)
 //   · who: admin / estimator / office, the job's PM on their own job — not other staff, never a sub
 //   · ＋ Add a bid we got outside the portal: stored + listed like a portal bid (source manual, enteredBy); matched to a portal account by e-mail,
-//     then company name / phone; the invite only when not a portal account; never to a customer; ⏸ data-entry mode holds it (said so);
+//     then company name / phone; the invite only when not a portal account; never to a customer; it goes out in ⏸ data-entry mode like every bid-site invite (owner 11/20); e-mail off holds it (said so);
 //     the invited company signs up → the manual bid is on their new account (and a same-e-mail sign-up once confirmed)
 import path from 'path'; import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
@@ -146,17 +146,22 @@ ok('30 other staff cannot add a bid (403)', r.code === 403);
 r = await call('tk-owner', { action: 'bid-manual', kind: 'bids', jobId: 'J1', company: '', amount: 1 });
 ok('31 company is required', r.code === 400);
 
-/* ═══ ⏸ data-entry mode holds the invite ═══ */
+/* ═══ ⏸ data-entry mode: the invite goes out like every bid-site invite (owner 11/20, BIDINVITE); e-mail off → held ═══ */
 W.H.cset('gc_automation_pause', { on: true, why: 'data entry (test)' }); PAUSE.reset && PAUSE.reset();
 m0 = MAIL.length;
 r = await call('tk-owner', { action: 'bid-manual', kind: 'mquotes', jobId: 'J1', company: 'Cool Air HVAC Supply', contact: 'Cora Cool', email: 'cora@coolair.test', trade: 'HVAC', amount: 22000, leadTime: '2 weeks', validUntil: DAY(20), via: 'email', invite: true,
   lines: [{ desc: 'Condenser 3 ton', qty: 2, unitPrice: 6000 }, { desc: 'Air handler', qty: 2, unitPrice: 5000 }] });
 const MQ = r.b.record || {};
-ok('32 data-entry mode ON: the manual quote is saved; the invite is HELD — nothing sent — and it says so', r.code === 200 && MQ.source === 'manual' && MQ.lines.length === 2 && MQ.total === 22000 && r.b.invite.state === 'held' && /Data-entry mode is on/.test(r.b.invite.why) && !MAIL.slice(m0).some(x => (x.to || []).includes('cora@coolair.test')) && rowsOf('invites').some(x => x.email === 'cora@coolair.test' && x.data.heldAt), r.b.invite);
-W.H.cset('gc_automation_pause', { on: false }); PAUSE.reset && PAUSE.reset();
-r = await call('tk-office', { action: 'bid-invite', kind: 'mquotes', id: MQ.id });
 const cm = MAIL.slice(m0).find(x => (x.to || []).includes('cora@coolair.test'));
-ok('33 data-entry mode off → 📨 Invite (a person\'s click) sends it: a supplier sign-up link (as=supplier) for this job', r.code === 200 && r.b.invite.state === 'sent' && !!cm && /as=supplier/.test(html(cm).replace(/&amp;/g, '&')) && rowData('mquotes/' + MQ.id).inviteLog.length === 2, r.b);
+ok('32 data-entry mode ON: the manual quote is saved and the invite still goes out (a sub / supplier invite, owner 11/20): a supplier sign-up link (as=supplier) for this job', r.code === 200 && MQ.source === 'manual' && MQ.lines.length === 2 && MQ.total === 22000 && r.b.invite.state === 'sent' && !!cm && /as=supplier/.test(html(cm).replace(/&amp;/g, '&')), r.b.invite);
+process.env.PORTAL_MAIL_OFF = '1';
+m0 = MAIL.length;
+r = await call('tk-owner', { action: 'bid-manual', kind: 'bids', jobId: 'J1', company: 'Frost Mechanical', email: 'fay@frostmech.test', trade: 'HVAC', amount: 18000, via: 'phone', invite: true });
+const FQ = r.b.record || {};
+ok('33 bid-site e-mail OFF (PORTAL_MAIL_OFF): the invite is HELD — nothing sent — and it says so', r.code === 200 && r.b.invite.state === 'held' && /e-mail is off/.test(r.b.invite.why) && !MAIL.slice(m0).some(x => (x.to || []).includes('fay@frostmech.test')) && rowsOf('invites').some(x => x.email === 'fay@frostmech.test' && x.data.heldAt), r.b.invite);
+delete process.env.PORTAL_MAIL_OFF; W.H.cset('gc_automation_pause', { on: false }); PAUSE.reset && PAUSE.reset();
+r = await call('tk-office', { action: 'bid-invite', kind: 'bids', id: FQ.id });
+ok('33b e-mail on → 📨 Invite (a person\'s click) sends it; both tries kept on the bid', r.code === 200 && r.b.invite.state === 'sent' && MAIL.slice(m0).some(x => (x.to || []).includes('fay@frostmech.test') && /invited you to bid/.test(x.subject)) && rowData('bids/' + FQ.id).inviteLog.length === 2, r.b);
 
 /* ═══ sign-up links the manual bid ═══ */
 const tokOf = e => rowsOf('invites').find(x => x.email === e).data.token;
