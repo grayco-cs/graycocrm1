@@ -129,7 +129,7 @@ export function applyStandards(project, catalog, standards, opts = {}) {
       set(r, 'floor', 'floorId', pick(floorSlot(k)));
       set(r, 'wall', 'wallFinishId', pick('paintWall'));
       if (kind === 'commercial' && k !== 'restroom' && k !== 'storage') set(r, 'ceiling', 'ceilingId', pick('ceiling'));
-      if (kind === 'commercial' && ceilH && (level.height || 9) > ceilH && pick('ceiling')) r.height = ceilH;
+      if (kind === 'commercial' && ceilH && (level.height || 9) > ceilH && pick('ceiling') && !(r.plan && r.plan.height)) r.height = ceilH;   // a height from the plans (RCP) stays
       if (k === 'garage') { set(r, 'drywall', 'drywallId', pick('drywallFire')); r.baseboard = false; }
       if (r.plan && r.plan.base) set(r, 'base', 'baseboardId', r.plan.base);
     });

@@ -10,6 +10,7 @@
 import { wallLength, wallHeight, wallOpenings, bbox, polyArea, centroid } from './geom.js';
 import { findProduct } from './catalog.js';
 import { storefrontPlan } from './dress.js';
+import { applyPlanLayers } from './planlayers.js';
 
 export const STEPS = ['Site Prep', 'Footings', 'Underground', 'Rebar + Vapor', 'Slab Pour', 'Frame Erection', 'Joists + Deck', 'Roofing',
   'Exterior Framing', 'Envelope', 'Interior Framing', 'MEP Rough-in', 'Drywall', 'Ceilings', 'Interior Finishes', 'Site + Landscape'];
@@ -78,6 +79,11 @@ export const RATE_LIST = [
   ['fins', 'Vertical metal fin / slat screen', 'SF', 68],
   ['fcPanel', 'Fiber-cement accent panels, open joint', 'SF', 24],
   ['parapet', 'Parapet wall, cladding & metal cap', 'LF', 85],
+  // quantities read from a plan set's layers (planlayers.js): no rate until the owner enters one
+  ['ductLF', 'Ductwork (from plans)', 'LF', 0], ['diffuser', 'Diffusers / grilles (from plans)', 'EA', 0], ['pipeLF', 'Piping (from plans)', 'LF', 0],
+  ['lightFixture', 'Light fixtures (from plans)', 'EA', 0], ['panel', 'Electrical panels (from plans)', 'EA', 0], ['sprinklerHead', 'Sprinkler heads (from plans)', 'EA', 0],
+  ['paving', 'Paving (from plans)', 'SF', 0], ['parkingStall', 'Parking stalls – striping (from plans)', 'EA', 0], ['curb', 'Concrete curb (from plans)', 'LF', 0],
+  ['siteUtility', 'Site utility lines (from plans)', 'LF', 0], ['tree', 'Trees / plants (from plans)', 'EA', 0],
 ];
 // Rates linked to CRM prices (set by the CRM connection); a job's own typed rate still wins.
 let CRM_RATES = {};
@@ -395,6 +401,7 @@ export function buildSystems(P, catalog) {
       line('env', 'parapet', SF.parapetLF, `${SF.parapetH}′ high around the outside walls`);
     }
   }
+  if (P.planLayers) applyPlanLayers(P, { members, lines, add, line, R, steel, levels });   // a plan set's layers: the plans' own quantities
   stat.steelTons = stat.steelLB / 2000;
   return { type, members, lines, stat, areaNew };
 }

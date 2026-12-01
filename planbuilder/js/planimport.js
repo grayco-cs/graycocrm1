@@ -567,6 +567,7 @@ export function applyImport(level, plan, settings, M, products, opts = {}) {
     const L = hyp(w.b.x - w.a.x, w.b.y - w.a.y);
     const width = Math.round(o.width * 6) / 6;
     let prod = o.type === 'window' ? products.window : w.exterior ? (width >= 7.5 ? products.garage : products.extDoor) : (width > 4.2 ? products.cased : products.door);
+    if (o.cased && o.type !== 'window' && !w.exterior && products.cased) prod = products.cased;   // a gap with no swing drawn
     const op = M.addOpening(level, w, clamp(o.c / L, 0.01, 0.99), prod);
     op.width = width; if (opts.phase) op.phase = opts.phase;
     if (o.height > 0) op.height = Math.round(o.height * 12) / 12;
@@ -574,9 +575,11 @@ export function applyImport(level, plan, settings, M, products, opts = {}) {
     if (o.hinge) { op.hinge = o.hinge; op.flip = !!o.flip; op._keepSwing = true; }
     op.plan = { ...(o.plan || {}), width: op.width };   // the drawing's own size wins over a standard door's
     if (o.specText) op.specText = o.specText;
+    if (o._q) op.unverified = o._q.slice();   // a plan question not answered yet
     if (op.type === 'window') windows++; else doors++;
   });
-  rooms.forEach(r => { const rm = M.addRoom(level, r.points, { name: r.name, phase: opts.phase }); if (opts.phase) rm.phase = opts.phase; });
+  rooms.forEach(r => { const rm = M.addRoom(level, r.points, { name: r.name, phase: opts.phase }); if (opts.phase) rm.phase = opts.phase; if (r._q) rm.unverified = r._q.slice(); });
+  made.forEach((m, i) => { if (walls[i] && walls[i]._q) m.unverified = walls[i]._q.slice(); });
   if (M.swingDoorsIntoRooms) {
     // the drawing's own swings win; the other doors turn to swing into their rooms
     const keep = level.openings.filter(o => o._keepSwing).map(o => [o, o.flip]);

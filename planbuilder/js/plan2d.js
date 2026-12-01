@@ -500,13 +500,13 @@ export class Plan2D {
     this.drawUnderlay();
     const li = this.project.levels.indexOf(this.level);
     if (li > 0) this.drawGhost(this.project.levels[li - 1]);
-    this.drawRooms();
+    const PLo = this.project.planLayers && this.project.planLayers.on, archOff = !!(PLo && PLo.A === false);   // plan-set layer "Architectural" off
+    if (!archOff) this.drawRooms();
     if (this.app.showRoofs) this.drawRoofs();
-    this.drawWalls();
-    this.drawOpenings();
-    this.drawItems();
+    if (!archOff) { this.drawWalls(); this.drawOpenings(); this.drawItems(); }
     if (this.app.drawWater) this.app.drawWater(this);
-    this.drawRoomLabels();
+    if (!archOff) this.drawRoomLabels();
+    if (this.app.drawPlanLayers) this.app.drawPlanLayers(this);   // plan-set layers + unverified marks (planset.js)
     this.drawSelectionDims();
     this.drawTools();
   }

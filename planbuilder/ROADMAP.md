@@ -51,4 +51,5 @@ The first build is the foundation: drawing, levels, 3D, catalog and estimate all
 ## Phase 7: commercial
 - Ceiling grids, storefront systems, demising walls, door hardware schedules.
 - ADA clearance checks, egress / occupancy notes.
+- Done: **plan sets** — whole architect PDF sets read from the vector drawing (scale, sheet index, levels, heights, ceilings, schedules, demising walls), every discipline as a layer (grid / columns / beams / footings → Studio steel, ducts and units → HVAC, fixtures, lights and panels, heads, site paving and utilities), questions instead of guesses. Next: curved walls, SHX-stroked text (OCR), single-line MEP sizes, scans read by OCR, storefront systems priced by the mullion.
 - DXF / DWG import and export for architects. *(Done: DXF with door swings from arcs and dimension text checking the scale, PDF plan sets with page picking, pictures, IFC (plan + 3D reference), SketchUp / glb / obj / dae / fbx as 3D references, build standards with plan schedules and notes winning. Next: DXF export, DWG direct (needs a reader that is not GPL), angled walls from pictures, IFC curtain walls and curved walls, AutoCAD TABLE schedules.)*
