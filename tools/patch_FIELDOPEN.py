@@ -94,7 +94,7 @@ function pushOn(){
         .then(function(sub){ step = 'save'; var j = sub.toJSON ? sub.toJSON() : sub; return call({ op: 'subscribe', sub: { endpoint: j.endpoint, keys: j.keys }, device: device(), ua: s(navigator.userAgent).slice(0, 120) }); })
         .then(function(r){
           if (r && r.ok) { toast('🔔 Notifications are on for this phone — a test is on its way.'); call({ op: 'test' }); }
-          else toast(r && r.__status === 0 ? '⚠ No internet — try again when this phone has signal.' : '⚠ Could not save this phone on the server' + (r && r.error ? ' (' + s(r.error).slice(0, 100) + ')' : '') + ' — try again.');
+          else toast(!r || r.__status === 0 || r.__status >= 500 || (!s(r.error) && r.__status !== 200) ? '⚠ No internet, or the GrayCo server did not answer — try again when this phone has signal.' : '⚠ Could not save this phone on the server' + (r.error ? ' (' + s(r.error).slice(0, 100) + ')' : '') + ' — try again.');
           return refresh(true).then(function(){ return !!(r && r.ok); });
         });
     });
