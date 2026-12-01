@@ -195,6 +195,9 @@ function compute(D){
     if (s(l.mergedInto) && s(l.mergedInto) !== s(l.id)) return exclude('merged', 'merged into another lead', l, 'lead');
     var tw = testWhy(l, staff); if (tw) return exclude('test', tw, l, 'lead');
     if (isImportLead(l)) return exclude('imported', 'a copy of an imported job (QuickBooks / CompanyCam) — no real lead date', l, 'lead');
+    var lmw = typeof D.waitState === 'function' ? D.waitState : (typeof window !== 'undefined' && window._gcLeadWatchCore && typeof window._gcLeadWatchCore.waitState === 'function' ? window._gcLeadWatchCore.waitState : null), lmk = '';
+    try { lmk = lmw ? lmw(l) : ''; } catch (e) { lmk = ''; }
+    if (lmk === 'pm') return exclude('waiting', 'sent to a PM by the 5 PM rule — not a lead until a person makes it one', l, 'lead');   /* patch LEADMAKE */
     if (l.dismissed === true || /clean-?up/i.test(s(l.archivedWhy)) || s(l.mergedInto)) return exclude('cleanup', 'closed by the clean-up (dismissed / archived)', l, 'lead');
     var d = firstDay(l.createdAt, l.receivedAt, l.inboxAt, l.leadExtra && l.leadExtra.receivedAt, l.created, l.date);
     /* the job it became: only by the ids the CRM writes when a lead becomes a job */
