@@ -1,10 +1,24 @@
 // PlanBuilder takeoff: turns a drawn plan into quantities and a priced estimate.
 // Pure functions (no page code) so tests can check the numbers.
 
-import { polyArea, polyPerimeter, centroid, pointInPoly, projectOnSeg, wallLength, wallPieces, wallHeight, openingArea, roofMeasure, ridgeAxis } from './geom.js';
-import { findProduct, categoryName } from './catalog.js';
-import { structureEstimateLines } from './systems.js';
+import { insetPoly, polyArea, polyPerimeter, centroid, pointInPoly, projectOnSeg, wallLength, wallPieces, wallHeight, openingArea, roofMeasure, ridgeAxis } from './geom.js';
+import { findProduct, categoryName, DEFAULT_CATALOG } from './catalog.js';
+import { structureEstimateLines, RATE_LIST, crmRateKeys } from './systems.js';
 import { normCode, convertUnit } from './pricebook.js';
+import { isPlaceholder } from './crm.js';
+
+// patch PBEST: the starting products, to tell a placeholder price from one a person set (crm.js isPlaceholder)
+let DEFAULTS = null;
+export function defaultsMap() { if (!DEFAULTS) DEFAULTS = new Map(DEFAULT_CATALOG.map(p => [p.id, p])); return DEFAULTS; }
+// A plan tied to a CRM job prices no placeholder (it goes into the Estimate Builder: no made-up numbers);
+// opts.placeholders 'exclude' | 'count' overrides; settings.placeholderPrices 'count' keeps the old behaviour.
+export function excludesPlaceholders(project, opts = {}) {
+  if (opts.placeholders) return opts.placeholders === 'exclude';
+  const s = project.settings || {};
+  if (s.placeholderPrices === 'count') return false;
+  if (s.placeholderPrices === 'exclude') return true;
+  return !!(project.crmJob && project.crmJob.pid);
+}
 
 const ph = o => (o && o.phase) || 'new';   // existing / new / demo
 
@@ -81,6 +95,7 @@ export function gableArea(sec) {
 export function computeTakeoff(project, catalog, opts = {}) {
   const s = project.settings;
   const book = opts.book || null;
+  const DEF = defaultsMap(), noPh = excludesPlaceholders(project, opts);
   const byRoom = s.estimateLayout === 'room';
   const lines = new Map();
   const warnings = [];
@@ -113,8 +128,23 @@ export function computeTakeoff(project, catalog, opts = {}) {
         const net = Math.max(0, st.area - inside.reduce((a, o) => a + polyArea(o.points), 0));
         lv.rooms[lv.rooms.length - 1].area = net;
         lv.outdoorArea = (lv.outdoorArea || 0) + net;
-        if (r.floorId) add(r.floorId, net, 'SF', where, s.floorWaste);
+        const fp = findProduct(catalog, r.floorId);
+        // a border course (soldier / sailor) around the edge of a drive or patio, priced by its own SF
+        const bw = +r.borderWidth || 0;
+        let field = net;
+        if (r.borderId && bw > 0 && !(fp && fp.pool)) {
+          const bsf = Math.max(0, Math.min(st.area, st.area - polyArea(insetPoly(r.points, bw))));
+          add(r.borderId, bsf, 'SF', where, s.floorWaste, 'border'); field = Math.max(0, net - bsf);
+        }
+        if (r.floorId) add(r.floorId, field, 'SF', where, fp && fp.pool ? 0 : s.floorWaste);
         if (r.underId) add(r.underId, net, 'SF', where, 0);
+        // a pool: shell by SF of water (above), coping and waterline tile by the edge, equipment, spa
+        if (fp && fp.pool) {
+          add(r.copingId || 'od-pool-coping-travertine', st.perim, 'LF', where);
+          add(r.poolTileId || 'od-pool-tile', st.perim, 'LF', where);
+          add('od-pool-equip', 1, 'EA', where);
+          if (r.spa) add('od-spa', 1, 'EA', where);
+        }
         return;
       }
       lv.floorArea += st.area;
@@ -122,8 +152,9 @@ export function computeTakeoff(project, catalog, opts = {}) {
       if (r.wallFinishId) add(r.wallFinishId, st.wallArea, 'SF', where, s.wallWaste);
       const ceil = r.ceilingId || s.ceilingFinishId;
       if (ceil) add(ceil, st.area, 'SF', where, s.wallWaste, r.ceilingId ? '' : 'ceilings');
-      if (r.baseboard !== false && s.baseboardId) add(s.baseboardId, st.baseLF, 'LF', where, s.wallWaste);
-      if (s.drywallId && !r.ceilingId) add(s.drywallId, st.area, 'SF', where, s.wallWaste, 'ceilings');
+      const base = r.baseboardId || s.baseboardId;
+      if (r.baseboard !== false && base) add(base, st.baseLF, 'LF', where, s.wallWaste);
+      if ((r.drywallId || s.drywallId) && !r.ceilingId) add(r.drywallId || s.drywallId, st.area, 'SF', where, s.wallWaste, 'ceilings');
     });
     // Walls: drywall faces, exterior finish
     level.walls.forEach(w => {
@@ -137,6 +168,8 @@ export function computeTakeoff(project, catalog, opts = {}) {
       } else {
         lv.intWallLF += L;
         if (s.drywallId) add(w.finishIn || s.drywallId, face * 2, 'SF', `${level.name}: walls`, s.wallWaste, 'walls');
+        // inside-wall framing priced by the wall (commercial metal studs); Studio's structure lines replace it
+        if (s.framingId && !s.includeStructure) add(s.framingId, face, 'SF', `${level.name}: walls`, 0, 'framing');
       }
     });
     level.openings.forEach(o => {
@@ -144,6 +177,11 @@ export function computeTakeoff(project, catalog, opts = {}) {
       if (ph(o) === 'demo') { add('lb-demo-opening', 1, 'EA', `${level.name}: doors & windows to remove`); return; }
       summary.openings++;
       if (o.productId) add(o.productId, 1, 'EA', `${level.name}: doors & windows`);
+      // door casing: both faces of an inside door, the inside face of an outside one (not garage or storefront)
+      if (s.casingId && o.type === 'door' && o.width < 7.5) {
+        const w = level.walls.find(x => x.id === o.wallId), p = findProduct(catalog, o.productId);
+        if (w && !(p && (p.category === 'commercial' || /garage/i.test(p.name)))) add(s.casingId, (2 * (o.height || 6.67) + o.width) * (w.exterior ? 1 : 2), 'LF', `${level.name}: doors & windows`, s.wallWaste, 'casing');
+      }
     });
     level.items.forEach(it => {
       if (ph(it) === 'existing') return;
@@ -206,7 +244,12 @@ export function computeTakeoff(project, catalog, opts = {}) {
     const group = (L.key.split('|')[1] || '');
     if (b) { out.push({ ...L, ...b, name: b.name + (group ? ` – ${group}` : ''), source: L.sources.join('; ') }); continue; }
     const qty = roundQty(withWaste, L.unit);
-    out.push({ ...L, code: p && p.xmCode ? normCode(p.xmCode) : '', qty, material: qty * L.price, laborTotal: qty * L.labor, total: qty * (L.price + L.labor), taxBase: qty * L.price, priced: book ? 'own' : 'catalog', source: L.sources.join('; ') });
+    // patch PBEST: a placeholder price is flagged on the line; on a job's plan it is not priced ("price needed")
+    const ph = { price: isPlaceholder(p, 'price', DEF) ? L.price : null, labor: isPlaceholder(p, 'labor', DEF) ? L.labor : null };
+    if (noPh) { if (ph.price != null) L.price = 0; if (ph.labor != null) L.labor = 0; }
+    const flags = ph.price != null || ph.labor != null ? { placeholder: ph } : {};
+    if (!L.price && !L.labor) flags.needPrice = true;
+    out.push({ ...L, ...flags, code: p && p.xmCode ? normCode(p.xmCode) : '', qty, material: qty * L.price, laborTotal: qty * L.labor, total: qty * (L.price + L.labor), taxBase: qty * L.price, priced: book ? 'own' : 'catalog', source: L.sources.join('; ') });
   }
   // Hand-added lines
   (project.extraLines || []).forEach(x => {
@@ -218,8 +261,12 @@ export function computeTakeoff(project, catalog, opts = {}) {
     if (x.roomId) project.levels.forEach(l => { const r = l.rooms.find(rr => rr.id === x.roomId); if (r) where = `${l.name}: ${r.name}`; });
     const base = { key: 'x|' + x.id, extraId: x.id, productId: x.productId || '', roomId: x.roomId || '', category: x.category || (p ? p.category : 'other'), raw: qty, waste: 0, source: where, sources: [where] };
     if (b) { out.push({ ...base, ...b, qty }); return; }
-    const price = x.price != null && x.price !== '' ? +x.price : (p ? +p.price : 0);
-    const labor = x.labor != null && x.labor !== '' ? +x.labor : (p ? +p.labor : 0);
+    let price = x.price != null && x.price !== '' ? +x.price : (p ? +p.price : 0);
+    let labor = x.labor != null && x.labor !== '' ? +x.labor : (p ? +p.labor : 0);
+    const ph = { price: !(x.price != null && x.price !== '') && isPlaceholder(p, 'price', DEF) ? price : null, labor: !(x.labor != null && x.labor !== '') && isPlaceholder(p, 'labor', DEF) ? labor : null };   /* patch PBEST */
+    if (noPh) { if (ph.price != null) price = 0; if (ph.labor != null) labor = 0; }
+    if (ph.price != null || ph.labor != null) base.placeholder = ph;
+    if (!price && !labor) base.needPrice = true;
     out.push({ ...base, code: x.code ? normCode(x.code) : (p && p.xmCode ? normCode(p.xmCode) : ''), name: x.name || (p ? p.name : 'Line item'), unit: x.unit || (p ? p.unit : 'EA'), qty, price, labor, material: qty * price, laborTotal: qty * labor, total: qty * (price + labor), taxBase: qty * price, priced: !book ? 'catalog' : (x.code && hasOwn ? 'entered' : 'own') });
   });
   if (book) {
@@ -228,10 +275,32 @@ export function computeTakeoff(project, catalog, opts = {}) {
     if (!book.hasMaterial) warnings.push(`"${book.name}" has no Material column, so sales tax is figured only on lines priced from your catalog.`);
   }
   // Structure, MEP and sitework figured from the drawing (Studio), when the job includes them
-  if (s.includeStructure) out.push(...structureEstimateLines(project, catalog));
+  if (s.includeStructure) {
+    // patch PBEST: a Studio rate still at its starting value (not typed for the job, not linked) is a placeholder
+    const typed = s.sysRates || {}, linked = new Set(crmRateKeys());
+    const free = RATE_LIST.filter(([k]) => !(typed[k] != null && typed[k] !== '') && !linked.has(k));
+    structureEstimateLines(project, catalog).forEach(l => {
+      const hit = free.find(([, , u, v]) => u === l.unit && Math.abs(v - l.price) < 1e-9);
+      if (hit) {
+        l.placeholder = { price: l.price, labor: null, rate: hit[0] };
+        if (noPh) { l.price = 0; l.material = 0; l.total = 0; }
+      }
+      if (!l.price) l.needPrice = true;
+      out.push(l);
+    });
+  }
   const order = ['structure', 'roofing', 'siding', 'masonry', 'window', 'door', 'drywall', 'paint', 'trim', 'flooring', 'tile', 'cabinet', 'countertop', 'plumbing', 'appliance', 'electrical', 'commercial', 'outdoor', 'hardscape', 'landscape', 'furniture', 'labor', 'other'];
   out.sort((a, b) => (order.indexOf(a.category) - order.indexOf(b.category)) || a.name.localeCompare(b.name));
 
+  // Products with no price or no labor entered yet (build-standard products, items made from plan text):
+  // listed so the owner can price them in 📦 Catalog. Nothing is made up for them.
+  const needs = [];
+  out.forEach(l => {
+    const p = l.productId ? findProduct(catalog, l.productId) : null; if (!p || l.priced === 'list') return;
+    const lab = p.laborNeeded && !(+p.labor > 0), mat = (p.priceNeeded || p.fromPlans) && !(+p.price > 0);
+    if ((lab || mat) && !needs.some(n => n.productId === p.id)) needs.push({ productId: p.id, name: p.name, labor: lab, price: mat, fromPlans: !!p.fromPlans });
+  });
+  if (needs.length) warnings.push(`⚑ Labor price needed: ${needs.length} item${needs.length > 1 ? 's' : ''} on this estimate ha${needs.length > 1 ? 've' : 's'} no ${needs.some(n => n.price) ? 'price or labor' : 'labor'} entered yet (${needs.map(n => n.name).join('; ')}). Enter them in 📦 Catalog.`);
   const material = out.reduce((t, l) => t + l.material, 0);
   const labor = out.reduce((t, l) => t + l.laborTotal, 0);
   const tax = out.reduce((t, l) => t + (l.taxBase || 0), 0) * (s.taxRate || 0) / 100;
@@ -244,7 +313,7 @@ export function computeTakeoff(project, catalog, opts = {}) {
   const gkey = l => byRoom ? (l.sources && l.sources[0]) || l.source || 'Other' : l.category;
   out.forEach(l => { const k = gkey(l); let g = groups.find(x => x.key === k); if (!g) { g = { key: k, category: l.category, name: byRoom ? k : categoryName(l.category), lines: [], total: 0 }; groups.push(g); } g.lines.push(l); g.total += l.total; });
   if (byRoom) groups.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
-  return { lines: out, groups, totals, summary, warnings, pricedFrom: book ? book.name : 'Your catalog prices', book: !!book, byRoom };
+  return { lines: out, groups, totals, summary, warnings, needsPrice: needs, pricedFrom: book ? book.name : 'Your catalog prices', book: !!book, byRoom };
 }
 
 export function estimateCSV(project, t) {

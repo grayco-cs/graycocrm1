@@ -2,7 +2,9 @@
 
 import { Plan2D } from './plan2d.js';
 import { fmtFtIn, parseFtIn, wallLength, wallDir, roofMeasure, bbox } from './geom.js';
-import { newLevel, restack, normalize, fromTemplate, TEMPLATES, PROJECT_TYPES, splitWall, wallsForRoom, autoRoof, markExterior, uid, swingDoorsIntoRooms, PHASES, setDrawPhase, getDrawPhase } from './model.js';
+import { newLevel, restack, normalize, fromTemplate, TEMPLATES, PROJECT_TYPES, isRestoration, isCommercial, typeName, buildingKind, splitWall, wallsForRoom, autoRoof, markExterior, uid, swingDoorsIntoRooms, PHASES, setDrawPhase, getDrawPhase, addRoom, addItem, addOpening } from './model.js';
+import { dressSettings, siteToDrawing, frontOf } from './dress.js';
+import { smoothPoly, kidneyPts } from './geom.js';
 import { STYLES, styleById, applyStyle, autoFurnish, roomType } from './styles.js';
 import { normCode, parseEstimateText } from './pricebook.js';
 import { DEFAULT_CATALOG, CATEGORIES, UNITS, KINDS, findProduct, categoryName, CSV_COLUMNS, toCSV, catalogFromCSV, EXTERIOR_CATS, OUTDOOR_CATS } from './catalog.js';
@@ -10,9 +12,12 @@ import { computeTakeoff, estimateCSV, lineItemsCSV, roomStats } from './takeoff.
 import { priceBookFromCSV } from './pricebook.js';
 import * as store from './store.js';
 import { installStudio } from './studio.js';
-import { installImport } from './importui.js';
+import { installImport, IMPORT_EXT } from './importui.js';
+import { applyStandards, mergeStandards, defaultStandards, SLOTS, sourceOf, SOURCE_TAG, missingProducts } from './standards.js';
+import { attachRefs, refPanel, exportFiles, importFiles } from './refmodel.js';
 import { installCmd } from './cmdline.js';
 import { installCRM } from './crmui.js';
+import { installEB } from './ebsync.js';
 import { requireSignIn, signOut, signedInEmail, gateNeeded } from './auth.js';
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -57,6 +62,7 @@ const app = {
     if (p) this.open(p); else this.open(fromTemplate('ranch', this.catalog), false);   // the sample is kept only once you change it
     this.renderPicker();
     installCRM(this);   // reads the CRM's prices (on the CRM's own site) and keeps linked products in step
+    installEB(this);    // patch PBEST: the plan's estimate in the CRM's Estimate Builder, plans in the CRM's cloud
     if (gateNeeded()) { $('#btn-signout').hidden = false; $('#signout-who').textContent = signedInEmail(); }
     setTimeout(() => this.cleanupCheck(), 1500);
     if (!p) this.toast('Started with the Ranch sample. 📁 Projects → New to start a blank or another template.');
@@ -77,7 +83,20 @@ const app = {
   // ---------- change tracking ----------
   takeSnapshot() { /* the state before a change is always this.lastSaved */ },
   dropSnapshot() { },
+  // Build standards on what was just drawn: new rooms and doors / windows get the standard materials.
+  // A door or window placed with a product picked on the left keeps it; placed products keep theirs.
+  autoStandards() {
+    const P = this.project; let any = false;
+    P.levels.forEach(l => {
+      l.items.forEach(it => { if (!it.std) it.std = {}; });
+      l.openings.forEach(o => { if (!o.std) { any = true; if (o.productId && !['dr-int-6p', 'wn-sh-3050'].includes(o.productId)) o.std = {}; } });
+      l.rooms.forEach(r => { if (!r.std) any = true; });
+    });
+    if (any) applyStandards(P, this.catalog, this.standards(), { only: 'new', settings: false });
+  },
+  standards() { return mergeStandards(store.pref('standards', null)); },
   commit(label) {
+    try { this.autoStandards(); } catch (e) { console.warn(e); }
     const now = JSON.stringify(this.project);
     if (now === this.lastSaved) return;
     this.project.dirty = true;
@@ -257,9 +276,13 @@ const app = {
     $('#btn-import').addEventListener('click', () => this.showImport());
     // drop a plan file anywhere on the drawing to import it
     $('#plan-pane').addEventListener('dragover', e => { if ([...(e.dataTransfer.items || [])].some(it => it.kind === 'file')) e.preventDefault(); });
-    $('#plan-pane').addEventListener('drop', e => { const f = e.dataTransfer.files && e.dataTransfer.files[0]; if (f && /\.(pdf|dxf|png|jpe?g|webp|gif|bmp)$/i.test(f.name)) { e.preventDefault(); this.showImport(f); } });
+    $('#plan-pane').addEventListener('drop', e => { const fs = [...((e.dataTransfer && e.dataTransfer.files) || [])]; if (fs.some(f => IMPORT_EXT.test(f.name))) { e.preventDefault(); this.showImport(fs); } });
+    $('#view-pane').addEventListener('dragover', e => { if ([...(e.dataTransfer.items || [])].some(it => it.kind === 'file')) e.preventDefault(); });
+    $('#view-pane').addEventListener('drop', e => { const fs = [...((e.dataTransfer && e.dataTransfer.files) || [])]; if (fs.some(f => IMPORT_EXT.test(f.name))) { e.preventDefault(); this.showImport(fs); } });
     $('#v-holo').addEventListener('click', async e => { const v = this.ensure3D(); const on = !v.opts.holo; e.currentTarget.classList.toggle('on', on); await v.setHolo(on); });
     $('#v-spin').addEventListener('click', e => { const v = this.ensure3D(); const on = !v.opts.spin; e.currentTarget.classList.toggle('on', on); v.setSpin(on); });
+    $('#v-present').addEventListener('click', e => { const v = this.ensure3D(); if (!v.setPresent) return; const on = !v.opts.present; e.currentTarget.classList.toggle('on', on); v.setPresent(on); });
+    try { $('#v-present').classList.toggle('on', localStorage.getItem('pb.present') === '1'); } catch (e) { /* storage blocked */ }
     $$('#phase-seg button').forEach(b => b.addEventListener('click', () => this.setPhase(b.dataset.phase)));
     $('#btn-rend').addEventListener('click', () => this.showRenditions());
     $('#btn-customer').addEventListener('click', () => this.setCustomer(!this.customer));
@@ -348,6 +371,7 @@ const app = {
     try {
       const { View3D } = await import('./view3d.js');
       this.view3d = new View3D($('#view-pane'), this);
+      attachRefs(this, this.view3d);
       return this.view3d;
     } catch (e) {
       console.error(e);
@@ -420,6 +444,7 @@ const app = {
     $('#btn-customer').textContent = this.customer ? '👁 Customer view: ON' : '👁 Customer view';
     $('.views [data-view="estimate"]').textContent = this.customer ? 'Scope' : 'Estimate';
     try { localStorage.setItem('pb.customer', this.customer ? '1' : '0'); } catch (e) { /* ignore */ }
+    if (this.view3d && this.view3d.visible && !quiet) this.view3d.rebuild();
     if (this.project) this.refresh(true);
   },
 
@@ -570,6 +595,8 @@ const app = {
     } else if (sel.kind === 'opening') {
       const o = obj, w = this.level.walls.find(x => x.id === o.wallId), L = w ? wallLength(w) : 0;
       el.append(h('h3', {}, { door: 'Door', window: 'Window', slider: 'Sliding door', garage: 'Garage door', opening: 'Opening' }[o.type] || 'Opening'), h('div', { class: 'sub' }, `${fmtFtIn(o.width)} × ${fmtFtIn(o.height)}` + (o.sill ? ` · sill ${fmtFtIn(o.sill)}` : '')));
+      const oSrc = sourceOf(o, 'product', o.productId);
+      if (oSrc) el.append(h('div', { class: 'src-tags' }, h('span', { class: 'src-tag ' + oSrc, title: oSrc === 'plan' ? 'Read from the plans (schedule, notes or the IFC)' : oSrc === 'std' ? 'The build standard' : 'Picked by hand' }, 'Product: ' + SOURCE_TAG[oSrc])));
       el.append(field('Product', productSelect(this.catalog, p => p.kind === 'opening', o.productId, v => { const p = findProduct(this.catalog, v); o.productId = v; if (p) Object.assign(o, { type: p.openingType || o.type, width: p.w || o.width, height: p.h || o.height, sill: p.sill ?? o.sill }); this.commit('Product'); }, 'None (not priced)')));
       el.append(field('Type', select([['door', 'Door'], ['window', 'Window'], ['slider', 'Sliding door'], ['garage', 'Garage door'], ['opening', 'Cased opening']], o.type, v => { o.type = v; this.commit('Type'); })));
       el.append(lengthField('Width', o.width, v => { if (v > 0.5 && v < L) { o.width = v; this.commit('Width'); } }));
@@ -588,12 +615,28 @@ const app = {
       if (r.outdoor) {
         el.append(field('Surface', productSelect(this.catalog, p => p.kind === 'floor' && !p.ceiling, r.floorId, v => { r.floorId = v; this.commit('Surface'); }, 'None')));
         el.append(field('Under it', productSelect(this.catalog, p => p.kind === 'floor' && (p.category === 'landscape' || p.category === 'hardscape'), r.underId || '', v => { r.underId = v; this.commit('Under layer'); }, 'Nothing')));
+        const fp = findProduct(this.catalog, r.floorId);
+        if (fp && fp.pool) {
+          el.append(field('Coping', productSelect(this.catalog, p => p.poolPart === 'coping', r.copingId || 'od-pool-coping-travertine', v => { r.copingId = v; this.commit('Coping'); })));
+          el.append(field('Waterline tile', productSelect(this.catalog, p => p.poolPart === 'tile', r.poolTileId || 'od-pool-tile', v => { r.poolTileId = v; this.commit('Waterline tile'); })));
+          el.append(field('Spa', h('input', { type: 'checkbox', checked: !!r.spa, onchange: e => { r.spa = e.target.checked; this.commit(r.spa ? 'Spa added' : 'Spa removed'); } })));
+          el.append(field('Depth', select([['3-6', "3′ to 6′"], ['3-8', "3′ to 8′ (diving)"], ['4', "4′ flat"]], r.poolDepth || '3-6', v => { r.poolDepth = v; this.commit('Pool depth'); })));
+        } else {
+          el.append(field('Border', productSelect(this.catalog, p => p.kind === 'floor' && (p.border || p.category === 'hardscape'), r.borderId || '', v => { r.borderId = v; if (v && !(r.borderWidth > 0)) r.borderWidth = 1; this.commit('Border'); }, 'None')));
+          if (r.borderId) el.append(lengthField('Border width', r.borderWidth || 1, v => { r.borderWidth = Math.max(0, v || 0); this.commit('Border width'); }));
+        }
+        el.append(h('div', { class: 'row' },
+          h('button', { class: 'btn small', id: 'area-smooth', title: 'Rounds the corners into curves (beds, pools, walks)', onclick: () => { r.points = smoothPoly(r.points); this.commit('Curved edges'); } }, '◠ Smooth curves'),
+          h('button', { class: 'btn small', title: 'Turns this area into a kidney shape that fits its size (for a pool)', onclick: () => { r.points = kidneyPts(bbox(r.points)); this.commit('Kidney shape'); } }, '⬭ Kidney shape')));
       } else {
+        const tags = [['floor', 'Floor', r.floorId], ['wall', 'Walls', r.wallFinishId], ['ceiling', 'Ceiling', r.ceilingId], ['base', 'Base', r.baseboardId]].map(([k, n, v]) => [n, sourceOf(r, k, v)]).filter(x => x[1]);
+        if (tags.length) el.append(h('div', { class: 'src-tags' }, ...tags.map(([n, sv]) => h('span', { class: 'src-tag ' + sv, title: sv === 'plan' ? 'Read from the plans' : sv === 'std' ? 'The build standard' : 'Picked by hand' }, `${n}: ${SOURCE_TAG[sv]}`))));
         el.append(field('Floor', productSelect(this.catalog, p => p.kind === 'floor' && !p.ceiling, r.floorId, v => { r.floorId = v; this.commit('Floor'); }, 'None')));
         el.append(field('Walls', productSelect(this.catalog, p => p.kind === 'wall' && !['drywall', 'trim', 'siding', 'masonry'].includes(p.category), r.wallFinishId, v => { r.wallFinishId = v; this.commit('Wall finish'); }, 'None')));
         el.append(field('Ceiling', productSelect(this.catalog, p => (p.kind === 'wall' && p.category === 'paint') || p.ceiling, r.ceilingId, v => { r.ceilingId = v; this.commit('Ceiling'); }, 'Project default')));
         el.append(lengthField('Ceiling height', r.height || 0, v => { r.height = v > 0 ? v : 0; this.commit('Ceiling height'); }, '', `Blank = level height (${fmtFtIn(this.level.height)})`));
         el.append(field('Baseboard', h('input', { type: 'checkbox', checked: r.baseboard !== false, onchange: e => { r.baseboard = e.target.checked; this.commit('Baseboard'); } })));
+        if (r.baseboard !== false) el.append(field('Base', productSelect(this.catalog, p => p.kind === 'wall' && (p.category === 'trim' || /base/i.test(p.name)), r.baseboardId || '', v => { r.baseboardId = v; this.commit('Base'); }, 'Project default')));
       }
       if (r.points.length === 4) {
         const b = bbox(r.points);
@@ -677,17 +720,63 @@ const app = {
   },
   viewPhoto(src) { this.modal(h('div', {}, h('img', { src, style: 'width:100%;border-radius:8px' }))); },
 
+  // Exterior look: the site around the building, and the storefront pieces of a commercial front.
+  renderExteriorProps(el) {
+    const P = this.project, s = P.settings, D = dressSettings(P), com = /^commercial/.test(P.type);
+    const setD = (k, v, label) => { s.dress = { ...(s.dress || {}), [k]: v }; this.commit(label); this.renderProps(); };
+    const chk = (label, k, title) => field(label, h('input', { type: 'checkbox', 'data-dress': k, title: title || '', checked: !!D[k], onchange: e => setD(k, e.target.checked, label + (e.target.checked ? ' on' : ' off')) }));
+    el.append(h('hr', { class: 'sep' }), h('h3', {}, 'Exterior look'));
+    el.append(chk('Site dressing', 'site', 'Lawn, driveway or sidewalk, walks, beds, shrubs and trees around the building, drawn in the Present look (not priced)'));
+    if (D.site) el.append(h('div', { class: 'row' }, h('button', { class: 'btn small', id: 'dress-editable', title: 'Turns the site into outside areas and plants you can select, change and delete. Then it is priced like anything you draw.', onclick: () => { const n = siteToDrawing(P, this.catalog, addRoom, addItem); this.commit(n ? `Site made editable: ${n} areas and plants (now priced)` : 'Nothing to convert'); this.renderProps(); } }, '✎ Make the site editable')));
+    if (com) {
+      el.append(chk('Building sign', 'sign'));
+      if (D.sign) el.append(field('Sign text', h('input', { id: 'dress-sign', value: s.dress && s.dress.signText || '', placeholder: (P.client || P.name || '').toUpperCase(), onchange: e => setD('signText', e.target.value.trim(), 'Sign text') })));
+      el.append(chk('Entry canopy', 'canopy'));
+      if (D.canopy) el.append(field('Canopy finish', productSelect(this.catalog, p => /^ext-canopy-/.test(p.id), D.canopyId, v => setD('canopyId', v, 'Canopy finish'))));
+      el.append(chk('Metal fin screen', 'fins'));
+      if (D.fins) el.append(field('Fin finish', productSelect(this.catalog, p => /^ext-fin-/.test(p.id), D.finId, v => setD('finId', v, 'Fin finish'))));
+      el.append(chk('Accent panels', 'accent'));
+      if (D.accent) el.append(field('Panel', productSelect(this.catalog, p => p.pattern === 'fcpanel' || (p.kind === 'wall' && EXTERIOR_CATS.includes(p.category)), D.accentId, v => setD('accentId', v, 'Accent panels'))));
+      el.append(lengthField('Parapet', D.parapet, v => setD('parapet', Math.max(0, v || 0), 'Parapet height'), '', 'Parapet above the walls when no flat roof draws one (0 = none)'));
+      el.append(field('Parapet cap', productSelect(this.catalog, p => /^ext-cap-/.test(p.id), D.capId, v => setD('capId', v, 'Parapet cap'))));
+      el.append(h('p', { class: 'hint price-only', style: 'margin:4px 0' }, 'Canopy, sign, fins, accent panels and parapet are priced in Studio (Envelope) at the Unit rates.'));
+      el.append(h('div', { class: 'row' }, h('button', { class: 'btn small', id: 'dress-glaze', title: 'Adds storefront glazing to the open stretches of the front wall (priced as storefront windows)', onclick: () => { const n = this.fillStorefront(); this.commit(n ? `${n} storefront windows added to the front` : 'No room for more storefront on the front wall'); } }, '▦ Fill the front with storefront')));
+    }
+  },
+  // Storefront glazing units along the solid stretches of the front wall.
+  fillStorefront() {
+    const P = this.project, F = frontOf(P, this.catalog); if (!F) return 0;
+    const prod = findProduct(this.catalog, 'wn-storefront'); if (!prod) return 0;
+    const H = F.H, ht = Math.min(H - 1, Math.max(7, H - 2)); let n = 0;
+    const keep = getDrawPhase(); setDrawPhase(F.phase === 'existing' ? 'existing' : 'new');
+    const D = dressSettings(P), keep1 = (D.fins || D.accent) ? F.solid.reduce((m, s2) => (!m || s2[1] - s2[0] > m[1] - m[0] ? s2 : m), null) : null;   // the longest stretch stays solid for the fins / panels
+    F.solid.forEach(sp => {
+      const [a, b] = sp; if (sp === keep1) return;
+      const len = b - a - 2; if (len < 4) return;
+      const k = Math.max(1, Math.round(len / 10)), wd = len / k;
+      for (let i = 0; i < k; i++) { const c = a + 1 + wd * (i + 0.5), o = addOpening(F.level, F.wall, c / F.len, prod); o.width = Math.max(3, wd - 0.5); o.height = ht; o.sill = 0.5; n++; }
+    });
+    setDrawPhase(keep);
+    return n;
+  },
+
   renderProjectProps(el) {
     const P = this.project, L = this.level, s = P.settings;
     const t = this.takeoff;
     el.append(h('h3', {}, 'Project'), h('div', { class: 'sub' }, 'Nothing selected. Click something on the plan to edit it.'));
-    el.append(field('Type', select(PROJECT_TYPES, P.type, v => { P.type = v; this.commit('Project type'); this.renderProps(); })));
+    el.append(field('Type', select(PROJECT_TYPES, P.type, v => { const was = buildingKind(P.type); P.type = v; this.commit('Project type: ' + typeName(v)); this.renderProps(); if (buildingKind(v) !== was) this.toast(`Now a ${buildingKind(v)} job: ${isCommercial(v) ? 'steel structure in Studio, commercial standards' : 'wood framing and trusses in Studio, house standards'}.`, 6000, { label: 'Apply standards to this plan', run: () => this.applyStandardsToPlan() }); })));
     const txt = (label, key, ph) => field(label, h('input', { value: P[key] || '', placeholder: ph || '', onchange: e => { P[key] = e.target.value; this.commit(label); } }));
     el.append(txt('Client', 'client'), txt('Address', 'address'));
-    if (P.type === 'insurance') el.append(txt('Claim #', 'claimNo'), txt('Carrier', 'carrier'), txt('Adjuster', 'adjuster'), field('Date of loss', h('input', { type: 'date', value: P.dateOfLoss || '', onchange: e => { P.dateOfLoss = e.target.value; this.commit('Date of loss'); } })));
+    if (isRestoration(P.type)) el.append(h('div', { class: 'resto' }, h('b', {}, P.type === 'fire' ? '🔥 Fire damage' : '💧 Water damage'), ' — mark damaged rooms (select a room → Damaged), enter the Xactimate estimate, price from your Xactimate price list.',
+      h('div', { class: 'row' }, h('button', { class: 'btn small', onclick: () => this.enterEstimate('') }, '✍ Enter Xactimate estimate'), h('button', { class: 'btn small', onclick: () => this.showPriceLists() }, '📥 Xactimate price list'),
+        h('button', { class: 'btn small', onclick: async () => { await this.setView('3d'); const c = $('#v-dmg'); if (c && !c.checked) { c.checked = true; c.dispatchEvent(new Event('change')); } } }, '🟥 Show damage in 3D'),
+        P.settings.estimateLayout !== 'room' ? h('button', { class: 'btn small', onclick: () => { P.settings.estimateLayout = 'room'; this.commit('Estimate room by room'); } }, 'Estimate room by room') : null)));
+    if (isRestoration(P.type) || P.claimNo) el.append(txt('Claim #', 'claimNo'), txt('Carrier', 'carrier'), txt('Adjuster', 'adjuster'), field('Date of loss', h('input', { type: 'date', value: P.dateOfLoss || '', onchange: e => { P.dateOfLoss = e.target.value; this.commit('Date of loss'); } })));
     el.append(field('Notes', h('textarea', { rows: 2, value: P.notes || '', onchange: e => { P.notes = e.target.value; this.commit('Notes'); } }), true));
     el.append(h('div', { class: 'cover' }, P.cover ? h('img', { src: P.cover, alt: 'House photo', onclick: () => this.viewPhoto(P.cover) }) : null,
       h('div', { class: 'row' }, h('button', { class: 'btn small', onclick: async () => { const f = await store.pickFile('image/*'); if (!f) return; P.cover = await shrinkImage(await store.readDataURL(f), 1200); this.commit('House photo'); } }, P.cover ? '📷 Change house photo' : '📷 Add a photo of the house'), P.cover ? h('button', { class: 'btn small', onclick: () => { delete P.cover; this.commit('Photo removed'); } }, 'Remove') : null)));
+    el.append(h('div', { class: 'row' }, h('button', { class: 'btn small', onclick: () => this.showStandards() }, '📐 Build standards…'), h('button', { class: 'btn small', title: 'Put the build standards on every room, door and window (what came from the plans stays)', onclick: () => this.applyStandardsToPlan() }, 'Apply standards to this plan')));
+    const refs = refPanel(this, h); if (refs) el.append(refs);
     el.append(h('hr', { class: 'sep' }), h('h3', {}, 'Style'));
     const cards = h('div', { class: 'style-cards' });
     STYLES.forEach(st => cards.append(h('button', { class: 'style-card' + (P.style === st.id ? ' on' : ''), title: st.desc, onclick: () => { this._style = st.id; this.renderProps(); } },
@@ -718,6 +807,7 @@ const app = {
       u ? h('button', { class: 'btn small', onclick: () => { this.setTool('umove'); this.status('Drag the picture to line it up. Press V when done.'); } }, '✥ Move picture') : null));
     if (u) el.append(field('Picture', h('input', { type: 'range', min: '0', max: '1', step: '0.05', value: u.hidden ? 0 : (u.opacity ?? 0.5), oninput: e => { u.opacity = +e.target.value; u.hidden = u.opacity === 0; this.plan.draw(); }, onchange: () => this.commit('Picture opacity') })),
       h('div', { class: 'row' }, h('button', { class: 'btn small danger', onclick: () => { delete L.underlay; this.commit('Picture removed'); } }, 'Remove picture')));
+    this.renderExteriorProps(el);
     el.append(h('hr', { class: 'sep' }), h('h3', {}, 'Defaults'));
     el.append(field('Outside walls', productSelect(this.catalog, p => p.kind === 'wall' && EXTERIOR_CATS.includes(p.category), s.exteriorFinishId, v => { s.exteriorFinishId = v; this.commit('Outside finish'); }, 'None')));
     el.append(field('Drywall', productSelect(this.catalog, p => p.kind === 'wall' && p.category === 'drywall', s.drywallId, v => { s.drywallId = v; this.commit('Drywall'); }, 'Not included')));
@@ -807,7 +897,11 @@ const app = {
       h('div', {}, h('b', {}, fmtFtIn(sm.extWallLF)), h('span', {}, 'Outside walls')),
       h('div', {}, h('b', {}, String(sm.openings)), h('span', {}, 'Doors & windows')),
       h('div', {}, h('b', {}, money0(t.totals.grand)), h('span', {}, 'Total'))));
-    t.warnings.forEach(w => wrap.append(h('div', { class: 'warn' }, '⚠ ' + w)));
+    t.warnings.filter(w => !/^⚑/.test(w)).forEach(w => wrap.append(h('div', { class: 'warn' }, '⚠ ' + w)));
+    if ((t.needsPrice || []).length) wrap.append(h('div', { class: 'warn needs-price' }, h('b', {}, `⚑ Labor price needed: ${t.needsPrice.length} item${t.needsPrice.length > 1 ? 's' : ''}`), ' — no labor (or price) entered yet, so they count $0 here. Enter them in 📦 Catalog.',
+      h('ul', {}, ...t.needsPrice.map(n => h('li', {}, n.name, n.fromPlans ? h('span', { class: 'src-tag plan' }, 'from plans') : null, ` (${[n.price ? 'price' : '', n.labor ? 'labor' : ''].filter(Boolean).join(' + ')} needed)`))),
+      h('button', { class: 'btn small', onclick: () => this.showCatalog() }, '📦 Open the catalog')));
+    if (this.ebPanel) wrap.append(this.ebPanel(t));   // patch PBEST: the job, its Estimate Builder estimate, placeholder prices
     const tbl = h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'Code'), h('th', {}, 'Item'), h('th', { class: 'n' }, 'Qty'), h('th', {}, 'Unit'), h('th', { class: 'n' }, t.book ? 'Unit price' : 'Material'), h('th', { class: 'n' }, t.book ? '' : 'Labor'), h('th', { class: 'n' }, 'Total'), h('th', {}, ''))));
     const tb = h('tbody');
     t.groups.forEach(g => {
@@ -817,7 +911,7 @@ const app = {
         const qtyCell = x ? h('input', { type: 'number', step: '0.01', value: x.qty, onchange: e => { x.qty = num(e.target.value); this.commit('Quantity'); } }) : l.qty.toLocaleString('en-US', { maximumFractionDigits: 2 });
         tb.append(h('tr', {},
           h('td', { class: 'code' }, l.code || '', l.priced === 'own' ? h('div', { class: 'src', title: 'Priced from your catalog: no code, or the code is not in the price list' }, '⚑ own price') : null),
-          h('td', {}, l.name, h('div', { class: 'src' }, (t.byRoom ? '' : l.source) + (l.waste ? `${t.byRoom ? '' : ' · '}+${l.waste}% waste` : ''))),
+          h('td', {}, l.name, h('div', { class: 'src' }, (t.byRoom ? '' : l.source) + (l.waste ? `${t.byRoom ? '' : ' · '}+${l.waste}% waste` : '')), this.lineTags ? this.lineTags(l) : null),
           h('td', { class: 'n' }, qtyCell), h('td', {}, l.unit),
           t.book && l.priced === 'list' ? h('td', { class: 'n' }, money(l.price) + '/' + l.unit) : h('td', { class: 'n' }, money(l.material), h('div', { class: 'src' }, money(l.price) + '/' + l.unit)),
           t.book && l.priced === 'list' ? h('td') : h('td', { class: 'n' }, money(l.laborTotal), h('div', { class: 'src' }, money(l.labor) + '/' + l.unit)),
@@ -873,7 +967,7 @@ const app = {
   // ---------- jobs on the computer ----------
   // The job file holds everything: drawing, renditions, photos, damage, estimate lines, and a copy of any
   // product it uses that is not in the starting catalog (so it opens the same on a clean browser).
-  jobFile() {
+  jobFile(refFiles) {
     const P = this.project;
     P.version = (P.version || 0) + 1; P.savedAt = new Date().toISOString();
     const used = new Set();
@@ -885,10 +979,11 @@ const app = {
     const products = this.catalog.filter(p => used.has(p.id) && defaults.get(p.id) !== JSON.stringify(p));   // custom or edited ones
     const base = (P.name || 'job').replace(/[\\/:*?"<>|]+/g, '').trim() || 'job';
     const name = `${base} - v${P.version} - ${new Date().toISOString().slice(0, 10)}.planbuilder.json`;
-    return { name, text: JSON.stringify({ planbuilder: 1, ...P, products }) };
+    return { name, text: JSON.stringify({ planbuilder: 1, ...P, products, ...(refFiles && Object.keys(refFiles).length ? { refFiles } : {}) }) };
   },
   async saveToComputer(quiet) {
-    const f = this.jobFile();
+    let refFiles = null; try { refFiles = await exportFiles(this.project); } catch (e) { console.warn(e); }
+    const f = this.jobFile(refFiles);
     const ok = await store.saveFile(f.name, f.text);
     if (!ok) { this.project.version--; return false; }
     this.project.dirty = false;
@@ -949,6 +1044,7 @@ const app = {
     if (differ && confirm(`${differ} product${differ > 1 ? 's' : ''} in this job ha${differ > 1 ? 've' : 's'} different prices or colors than your catalog.\n\nOK = use the job's versions (updates your catalog)\nCancel = keep your catalog as it is`)) incoming.forEach(p => { const i = this.catalog.findIndex(x => x.id === p.id); if (i >= 0) this.catalog[i] = p; });
     if (added || differ) store.saveCatalog(this.catalog);
     delete data.products; delete data.planbuilder;
+    if (data.refFiles) { try { await importFiles(data.refFiles); } catch (e) { console.warn(e); } delete data.refFiles; }
     const p = normalize(data);
     p.dirty = false;   // it matches the file it came from
     this.open(p, true); this.closeModal(); this.renderPicker();
@@ -961,8 +1057,16 @@ const app = {
     const body = h('div', {});
     body.append(h('h2', {}, 'Projects'));
     body.append(h('h4', {}, 'Start a new one'));
-    body.append(h('div', { class: 'import-card' }, h('h4', {}, '📐 Start from a plan you have'), h('p', {}, 'Picture, scan, PDF or AutoCAD DXF: the walls, doors, windows and rooms are drawn for you and built in 3D.'), h('button', { class: 'btn primary small', onclick: () => this.showImport() }, 'Import a plan')));
-    body.append(h('div', { class: 'grid-cards' }, TEMPLATES.map(t => h('div', { class: 'card' }, h('h4', {}, t.name), h('p', {}, t.desc), h('button', { class: 'btn primary small', onclick: () => { const p = fromTemplate(t.id, this.catalog); this.open(p, true); this.closeModal(); this.toast('New project: ' + p.name); } }, 'Start')))));
+    body.append(h('div', { class: 'import-card' }, h('h4', {}, '📐 Start from a plan you have'), h('p', {}, 'Picture, scan, PDF, AutoCAD DXF or IFC (Revit, ArchiCAD …): the walls, doors, windows and rooms are drawn for you and built in 3D. SketchUp and other 3D models show as a reference.'), h('button', { class: 'btn primary small', onclick: () => this.showImport() }, 'Import a plan')));
+    const typeSel = select([['', 'Job type: from the template'], ...PROJECT_TYPES], '', () => {});
+    typeSel.id = 'new-type';
+    body.append(h('div', { class: 'row new-type' }, h('label', {}, 'Kind of job ', typeSel), h('span', { class: 'hint' }, 'Residential types get wood framing, trusses and the house standards; commercial ones steel and the commercial standards; water and fire damage get the damage and Xactimate tools.')));
+    body.append(h('div', { class: 'grid-cards' }, TEMPLATES.map(t => h('div', { class: 'card' }, h('h4', {}, t.name), h('p', {}, t.desc), h('button', { class: 'btn primary small', onclick: () => {
+      const p = fromTemplate(t.id, this.catalog);
+      if (typeSel.value) p.type = typeSel.value;
+      if (t.id === 'blank') applyStandards(p, this.catalog, this.standards(), { only: 'all' });
+      this.open(p, true); this.closeModal(); this.toast(`New project: ${p.name} (${typeName(p.type)})`);
+    } }, 'Start')))));
     body.append(h('div', { class: 'row' }, h('button', { class: 'btn', onclick: async () => {
       const f = await store.pickFile('.json,application/json'); if (!f) return;
       try { const p = normalize(JSON.parse(await store.readText(f))); if (!p.levels) throw new Error('not a plan'); if (store.listProjects().some(x => x.id === p.id) && !confirm('A project with this id is already saved here. Replace it?')) p.id = uid('prj'); this.open(p, true); this.closeModal(); this.toast('Imported ' + p.name); }
@@ -983,8 +1087,33 @@ const app = {
         h('button', { class: 'btn small', onclick: () => { const p = store.loadProject(x.id); if (!p) return; p.id = uid('prj'); p.name += ' (copy)'; store.saveProject(p); this.showProjects(); } }, 'Copy'), ' ',
         h('button', { class: 'btn small danger', onclick: () => { if (!confirm(`Delete "${x.name}"? This cannot be undone (export it first to keep a copy).`)) return; store.deleteProject(x.id); if (x.id === this.project.id) this.open(fromTemplate('blank', this.catalog), true); this.showProjects(); } }, 'Delete')))));
     tbl.append(tb); body.append(tbl);
+    if (this.ebPlansBox) body.append(this.ebPlansBox());   // patch PBEST: plans saved in the CRM (other computers, the team)
     body.append(h('p', { class: 'hint', style: 'margin:12px 0 0' }, 'Jobs are kept in this browser only while you work on them. 💾 Save to computer keeps a file (a new version each time); Save & close job, or Clear all jobs, takes them out of the browser. 📂 Open a job from computer brings one back.'));
     this.modal(body);
+  },
+
+  // ---------- build standards: the default material of every piece, by building kind ----------
+  showStandards(tab) {
+    const cur = this.standards(), kind = tab || buildingKind(this.project.type);
+    const body = h('div', { class: 'stds' });
+    body.append(h('h2', {}, '📐 Build standards'), h('p', { class: 'hint', style: 'margin:0 0 10px;font-size:13px' }, 'What every new or imported room, wall, door and window gets unless the plans say otherwise (schedules and notes on the plans always win). Pick any catalog product; prices and looks come from the catalog. Kept in this browser with your catalog.'));
+    body.append(h('div', { class: 'tabs' }, ...[['residential', 'Residential'], ['commercial', 'Commercial']].map(([k, n]) => h('button', { class: 'btn small' + (k === kind ? ' primary' : ''), 'data-tab': k, onclick: () => this.showStandards(k) }, n))));
+    const tbl = h('table', { class: 'cat-table' }, h('tbody', {}, ...SLOTS.map(([slot, label, fit]) => h('tr', {}, h('td', {}, label),
+      h('td', {}, (() => { const sel = productSelect(this.catalog, fit, cur[kind][slot] || '', v => { const all = this.standards(); all[kind][slot] = v; store.setPref('standards', all); }, 'None'); sel.dataset.slot = slot; return sel; })())))));
+    body.append(tbl);
+    if (kind === 'commercial') body.append(h('label', { class: 'row', style: 'gap:6px;align-items:center;margin-top:6px' }, 'Ceiling grid height (ft) ', h('input', { type: 'number', step: '0.5', value: String(cur.ceilingHeight.commercial || 0), style: 'width:70px', onchange: e => { const all = this.standards(); all.ceilingHeight.commercial = Math.max(0, num(e.target.value, 9)); store.setPref('standards', all); } })));
+    const miss = missingProducts(cur, this.catalog);
+    if (miss.length) body.append(h('div', { class: 'warn' }, `⚠ ${miss.length} standard${miss.length > 1 ? 's point' : ' points'} at a product that is not in the catalog: ${miss.map(m => m.id).join(', ')}.`));
+    body.append(h('div', { class: 'row', style: 'margin-top:12px' },
+      h('button', { class: 'btn primary', onclick: () => { this.closeModal(); this.applyStandardsToPlan(); } }, 'Apply standards to this plan'),
+      h('button', { class: 'btn', onclick: () => { if (!confirm('Put every standard back to the GrayCo defaults?')) return; store.setPref('standards', defaultStandards()); this.showStandards(kind); } }, 'Back to GrayCo defaults'),
+      h('button', { class: 'btn', onclick: () => this.closeModal() }, 'Done')));
+    this.modal(body);
+  },
+  applyStandardsToPlan() {
+    const n = applyStandards(this.project, this.catalog, this.standards(), { only: 'all' });
+    this.commit(`Build standards applied: ${n.std} from the standards, ${n.plan} kept from the plans`);
+    this.toast(`Standards applied (${buildingKind(this.project.type)}): ${n.std} set from the standards · ${n.plan} kept from the plans.`, 6000);
   },
 
   // ---------- catalog editor ----------
@@ -997,6 +1126,7 @@ const app = {
       const filter = h('input', { type: 'search', placeholder: 'Filter', oninput: () => drawRows() });
       const catF = h('select', { onchange: () => drawRows() }, h('option', { value: '' }, 'All categories'), CATEGORIES.map(([id, n]) => h('option', { value: id }, n)));
       body.append(h('div', { class: 'row' }, filter, catF,
+        h('button', { class: 'btn', onclick: () => this.showStandards() }, '📐 Build standards'),
         h('button', { class: 'btn primary', onclick: () => { const p = { id: uid('p'), category: catF.value || 'other', kind: 'object', name: 'New product', brand: '', colorName: '', finish: '', material: '', unit: 'EA', price: 0, labor: 0, color: '#b0b0b0', w: 2, d: 2, h: 3, sku: '', vendor: '', notes: '' }; this.catalog.unshift(p); this.saveCat(); filter.value = ''; drawRows(); } }, '+ Add product'),
         h('button', { class: 'btn', onclick: async () => {
           const f = await store.pickFile('.csv,text/csv'); if (!f) return;
@@ -1020,8 +1150,8 @@ const app = {
         const MAX = 150;
         if (list.length > MAX) tb.append(h('tr', {}, h('td', { colspan: 16, class: 'hint' }, `Showing ${MAX} of ${list.length}. Type in Filter or pick a category to narrow it.`)));
         list.slice(0, MAX).forEach(p => {
-          const upd = (k, v) => { p[k] = v; this.saveCat(); };
-          const n = (k, w = 60) => { const lk = p.crm && p.crm[{ price: 'mat', labor: 'lab' }[k]]; return h('td', { class: 'num' + (lk ? ' crm-linked' : '') }, h('input', { type: 'number', step: '0.01', style: `width:${w}px`, value: p[k] ?? '', title: lk ? 'Linked to the CRM: this price follows the CRM (🔗 CRM prices to change the link)' : null, onchange: e => upd(k, e.target.value === '' ? undefined : num(e.target.value)) })); };
+          const upd = (k, v) => { p[k] = v; if ((k === 'price' || k === 'labor') && this.onPriceTyped) this.onPriceTyped(p, k); this.saveCat(); };   // patch PBEST: a typed price is the person's own (and goes to the Estimate Builder when linked)
+          const n = (k, w = 60) => { const lk = p.crm && p.crm[{ price: 'mat', labor: 'lab' }[k]]; const ph = !lk && this.phTag ? this.phTag(p, k) : ''; return h('td', { class: 'num' + (lk ? ' crm-linked' : '') + (ph ? ' ph' : '') }, h('input', { type: 'number', step: '0.01', style: `width:${w}px`, value: p[k] ?? '', title: lk ? 'Linked to the Estimate Builder: this price is the Estimate Builder\'s (typing here changes it there too)' : (ph || null), onchange: e => upd(k, e.target.value === '' ? undefined : num(e.target.value)) }), ph ? h('div', { class: 'pb-tag ph' }, 'placeholder') : null); };
           const imgBtn = h('button', { class: 'btn small', title: 'Picture / texture', onclick: async () => {
             const f = await store.pickFile('image/*'); if (!f) return;
             p.texture = await shrinkImage(await store.readDataURL(f), 256); this.saveCat(); drawRows();

@@ -1,0 +1,298 @@
+// patch PBEST: PlanBuilder and the CRM's Estimate Builder work hand in hand.
+//
+//   • A plan is tied to a CRM job (or lead): project.crmJob = { pid, name, kind: 'job' | 'lead' }. Opening PlanBuilder from
+//     the CRM (?job=<id>, or the 📐 PlanBuilder tab with a job open) ties it; or pick the job on the Estimate screen.
+//   • A tied plan is saved in the CRM's cloud (gc_kv "gc_pb_plans", one record per plan, through the CRM page's own
+//     sync: the newest copy is read first, a record is replaced only by a newer one) and this browser keeps its copy
+//     (localStorage, store.js) for working offline.
+//   • Its estimate becomes an Estimate Builder estimate on that job ("From PlanBuilder: <plan name>") with the same lines
+//     (material and labor as their own Estimate Builder lines), updated when the plan changes — the CRM keeps every
+//     line or field a person changed in the Estimate Builder, never brings back a line a person deleted there, and
+//     archives (never deletes) a line whose item left the plan. index.html patch PBEST does that part.
+//   • How PlanBuilder reaches the CRM: the CRM page around it (the 📐 PlanBuilder tab) or the CRM window that opened it
+//     (both on the same site): window._gcPBEST there. With neither open, what is to be sent waits in this browser
+//     (localStorage "gc_pbest_outbox_v1", same site as the CRM) and the CRM sends it the next time it is opened here.
+//   Nothing here runs on a timer: a change is sent a moment after a person's edit (and when the page is left).
+
+import { categoryName } from './catalog.js';
+import { newProject } from './model.js';
+import { readCrmIDB, writeBackOf, isPlaceholder, placeholderList, onlineFor, onlineLabel, loadOnline } from './crm.js';
+import { defaultsMap, excludesPlaceholders } from './takeoff.js';
+import * as store from './store.js';
+
+const OUTBOX = 'gc_pbest_outbox_v1';
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const money = v => '$' + (+v || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const r2 = v => Math.round((+v || 0) * 100) / 100;
+const r4 = v => Math.round((+v || 0) * 10000) / 10000;
+
+// ---------- the CRM page ----------
+export function bridge() {
+  const look = w => { try { return w && w !== window && w._gcPBEST && typeof w._gcPBEST.savePlan === 'function' ? w._gcPBEST : null; } catch (e) { return null; } };
+  return look(window.parent) || look(window.opener) || null;
+}
+function outbox() { try { return JSON.parse(localStorage.getItem(OUTBOX) || '[]') || []; } catch (e) { return []; } }
+function queue(item) {
+  const q = outbox().filter(x => !(item.op === 'savePlan' && x.op === 'savePlan' && x.rec && x.rec.id === item.rec.id));
+  q.push({ ...item, at: new Date().toISOString() });
+  try { localStorage.setItem(OUTBOX, JSON.stringify(q.slice(-60))); return true; } catch (e) { return false; }
+}
+export const outboxCount = () => outbox().length;
+
+// ---------- a plan as the CRM keeps it ----------
+// Pictures (data: URLs) stay in this browser's copy and the file you save; the cloud copy has the drawing and the estimate.
+function slim(v, n) {
+  if (typeof v === 'string') { if (v.length > 20000 && /^data:/.test(v)) { n.k++; return undefined; } return v; }
+  if (Array.isArray(v)) return v.map(x => slim(x, n)).filter(x => x !== undefined);
+  if (v && typeof v === 'object') { const o = {}; Object.keys(v).forEach(k => { const x = slim(v[k], n); if (x !== undefined) o[k] = x; }); return o; }
+  return v;
+}
+
+// The Estimate Builder lines for a PlanBuilder estimate: each PlanBuilder line is one material line and (when it has
+// labor) one labor line; a price-list line is its material part + the rest; a Studio installed rate is one sub line.
+// Estimate Builder math: material × (1 + tax), labor, sub — each × the line's margin (1 + overhead % + profit %).
+export function ebLines(t, settings) {
+  const out = [];
+  const byRoom = !!t.byRoom;
+  t.lines.forEach(l => {
+    const room = byRoom ? (l.sources && l.sources[0]) || l.source || '' : ((l.sources && l.sources.length === 1) ? l.sources[0] : '');
+    const trade = categoryName(l.category) || 'Other';
+    const base = { room, trade, cat: byRoom ? (room || trade) : trade, unit: l.unit, qty: +l.qty || 0, waste: l.waste || 0, code: l.code || '', name: l.name, source: l.source || '' };
+    const push = (part, type, cost, extra = {}) => out.push({ ...base, ...extra, pbKey: l.key + '#' + part, part, type, cost: +cost || 0, desc: l.name + (room ? ' — ' + room : '') + (part === 'lab' ? ' (labor)' : '') });
+    const ph = l.placeholder || {};
+    if (l.priced === 'list') {
+      const mu = l.qty ? (l.taxBase || 0) / l.qty : 0, rest = l.qty ? (l.total - (l.taxBase || 0)) / l.qty : 0;
+      if (mu > 0) push('mat', 'material', mu);
+      push('sub', 'sub', rest);
+      return;
+    }
+    if (l.category === 'structure') { push('sub', 'sub', l.price, { needPrice: !l.price, placeholder: ph.price != null ? ph.price : undefined }); return; }
+    push('mat', 'material', l.price, { needPrice: !l.price && !l.labor, placeholder: ph.price != null ? ph.price : undefined });
+    if (l.labor > 0 || ph.labor != null) push('lab', 'labor', l.labor, { needPrice: !l.labor, placeholder: ph.labor != null ? ph.labor : undefined });
+  });
+  const s = settings || {};
+  const mult = r4(1 + ((+s.overheadPct || 0) + (+s.profitPct || 0)) / 100) || 1;
+  return { lines: out, mult, tax: +s.taxRate || 0 };
+}
+
+export function planRecord(app) {
+  const P = app.project, t = app.takeoffNow(), n = { k: 0 };
+  const data = slim(JSON.parse(JSON.stringify(P)), n);
+  const eb = ebLines(t, P.settings);
+  return {
+    id: P.id, name: P.name, pid: P.crmJob.pid, jobName: P.crmJob.name || '', kind: P.crmJob.kind || 'job',
+    updatedAt: P.updated || new Date().toISOString(), base: P.cloudAt || '', by: app.who ? app.who() : '',
+    pictures: n.k, data,
+    est: { lines: eb.lines, mult: eb.mult, tax: eb.tax, overheadPct: +P.settings.overheadPct || 0, profitPct: +P.settings.profitPct || 0,
+      layout: t.byRoom ? 'room' : 'category', total: r2(t.totals.grand), totals: t.totals, placeholdersExcluded: excludesPlaceholders(P) },
+  };
+}
+
+// ---------- installing it ----------
+export function installEB(app) {
+  app.eb = { last: null, sending: false, err: '' };
+  let tmr = null;
+  const tied = () => !!(app.project && app.project.crmJob && app.project.crmJob.pid);
+
+  // send this plan to the CRM (a moment after the last edit; at once when asked)
+  app.ebSend = async (now) => {
+    clearTimeout(tmr); tmr = null;
+    if (!tied()) return null;
+    const rec = planRecord(app);
+    const B = bridge();
+    if (!B) { queue({ op: 'savePlan', rec }); app.eb.last = { queued: true, at: rec.updatedAt }; paint(); return app.eb.last; }
+    app.eb.sending = true;
+    try {
+      const r = await B.savePlan(rec);
+      app.eb.last = r || null; app.eb.err = '';
+      if (r && r.ok && r.plan) app.project.cloudAt = r.plan.updatedAt;
+      if (r && r.est && r.est.id) app.project.ebEstId = r.est.id;
+      if (r && r.ok) store.saveProject(app.project);
+      if (r && r.stale) app.eb.last = { stale: r.stale, why: r.why };
+    } catch (e) { app.eb.err = String(e && e.message || e); queue({ op: 'savePlan', rec }); }
+    app.eb.sending = false; paint();
+    return app.eb.last;
+  };
+  const soon = () => { if (!tied()) return; clearTimeout(tmr); tmr = setTimeout(() => app.ebSend(), 1800); };
+  const save0 = app.save.bind(app);
+  app.save = function () { save0(); soon(); };
+  window.addEventListener('pagehide', () => { if (tmr) app.ebSend(true); });
+
+  app.who = () => { try { const B = bridge(); if (B && B.me) { const m = B.me(); if (m && m.email) return m.email; } } catch (e) { /* ignore */ } return ''; };
+
+  // ---- jobs to tie a plan to ----
+  app.ebJobs = async () => {
+    const B = bridge();
+    if (B && B.jobs) { try { return await B.jobs(); } catch (e) { /* fall through */ } }
+    const v = await readCrmIDB(['projects', 'leads']);
+    const arr = x => (Array.isArray(x) ? x : (typeof x === 'string' ? (() => { try { return JSON.parse(x); } catch (e) { return []; } })() : []));
+    return arr(v.projects).filter(p => p && p.id && !/^(completed|lost|archived|deleted)$/i.test(String(p.status || '')))
+      .map(p => ({ id: String(p.id), name: p.name || p.po || String(p.id), client: p.client || '', address: p.address || '', kind: 'job' }))
+      .concat(arr(v.leads).filter(l => l && l.id).map(l => ({ id: String(l.id), name: l.name || String(l.id), client: l.company || '', address: l.address || '', kind: 'lead' })));
+  };
+  app.tieJob = (job) => {
+    const P = app.project;
+    if (!job) { delete P.crmJob; app.commit('Not tied to a CRM job'); paint(); return; }
+    P.crmJob = { pid: String(job.id), name: job.name || '', kind: job.kind || 'job' };
+    if (!P.client && job.client) P.client = job.client;
+    if (!P.address && job.address) P.address = job.address;
+    app.commit('Tied to ' + (job.name || job.id));
+    app.ebSend(true);
+  };
+  // plans the CRM has (this person's other devices, the team)
+  app.ebPlans = async () => {
+    const B = bridge();
+    if (B && B.plans) { try { return await B.plans(); } catch (e) { /* fall through */ } }
+    const v = await readCrmIDB(['gc_pb_plans']);
+    const l = typeof v.gc_pb_plans === 'string' ? JSON.parse(v.gc_pb_plans) : v.gc_pb_plans;
+    return Array.isArray(l) ? l : [];
+  };
+  // open a plan from the CRM: the newer of the CRM's copy and this browser's
+  app.openCloudPlan = (rec) => {
+    if (!rec || !rec.data) return false;
+    const local = store.loadProject(rec.id);
+    const pick = local && String(local.updated || '') >= String(rec.updatedAt || '') ? local : { ...rec.data, updated: rec.updatedAt, cloudAt: rec.updatedAt };
+    app.open(pick, !local); store.saveProject(app.project);
+    if (pick !== local && rec.pictures) app.toast(`Opened "${rec.name}" from the CRM. ${rec.pictures} picture${rec.pictures > 1 ? 's are' : ' is'} kept only on the computer it was drawn on.`, 6000);
+    return true;
+  };
+  app.ebPlansBox = () => {
+    const box = document.createElement('div'); box.className = 'eb-plans';
+    box.innerHTML = '<h4 style="margin-top:18px">Plans saved in the CRM</h4><p class="hint">Reading the CRM…</p>';
+    app.ebPlans().then(list => {
+      list = list.filter(r => r && r.id && !r.archived).sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
+      if (!list.length) { box.innerHTML = '<h4 style="margin-top:18px">Plans saved in the CRM</h4><p class="hint">None yet. A plan tied to a CRM job (Estimate screen → Pick the CRM job) is saved there for the team and your other devices.</p>'; return; }
+      box.innerHTML = '<h4 style="margin-top:18px">Plans saved in the CRM (' + list.length + ')</h4><table class="cat-table"><thead><tr><th>Plan</th><th>Job</th><th>Saved</th><th></th></tr></thead><tbody>' +
+        list.slice(0, 200).map(r => `<tr><td><b>${esc(r.name)}</b>${app.project && r.id === app.project.id ? ' (open)' : ''}</td><td>${esc(r.jobName || r.pid)}</td><td>${esc(new Date(r.updatedAt).toLocaleString())}${r.by ? ' · ' + esc(r.by) : ''}</td><td><button class="btn small" data-open="${esc(r.id)}">Open</button></td></tr>`).join('') + '</tbody></table>';
+      box.querySelectorAll('[data-open]').forEach(b => { b.onclick = () => { const r = list.find(x => x.id === b.dataset.open); if (app.openCloudPlan(r) && app.closeModal) app.closeModal(); }; });
+    });
+    return box;
+  };
+  app.openInEB = () => {
+    const B = bridge(), id = app.project.ebEstId;
+    if (B && B.openEstimate && id) { B.openEstimate(id); return true; }
+    const u = '/?pbest=' + encodeURIComponent(id || '') + '#estimates';
+    window.open(u, '_blank', 'noopener'); return false;
+  };
+
+  // ---- a price a person typed in PlanBuilder ----
+  app.onPriceTyped = (p, field) => {
+    p.own = { ...(p.own || {}), [field]: true };
+    const k = field === 'price' ? 'mat' : 'lab';
+    const link = p.crm && p.crm[k];
+    if (!link || !app.crm || !app.crm.found) return;
+    const wb = writeBackOf(link, app.crm, p.unit, p[field]);
+    if (!wb) return;
+    if (wb.why) { app.toast(`${p.name}: this price follows the Estimate Builder (${wb.why}).`, 6000); return; }
+    const src = app.crm.byKey.get(wb.key); if (src) src.cost = wb.cost;   // so the next refresh does not put the old one back
+    const msg = { key: wb.key, cost: wb.cost, field, name: wb.name, pbProductId: p.id, pbName: p.name };
+    const B = bridge();
+    if (B && B.setPrice) Promise.resolve(B.setPrice(msg)).then(r => { if (r && r.ok) app.toast(`Saved to the Estimate Builder: ${wb.name} ${money(wb.cost)} ${wb.unit}.`); else app.toast('Not saved to the Estimate Builder: ' + ((r && r.why) || 'the CRM did not answer'), 6000); });
+    else { queue({ op: 'setPrice', msg }); app.toast(`Saved here; it goes to the Estimate Builder the next time the CRM is open in this browser.`, 6000); }
+  };
+  // online price → the CRM's 💲 Price changes list (a person approves it there; nothing changes before that)
+  app.proposeOnline = (p, o) => {
+    if (!o) return;
+    const link = p.crm && p.crm.mat;
+    const ch = { kind: 'online', name: p.name, unit: p.unit, newCost: +o.material, cat: categoryName(p.category), pbProductId: p.id,
+      target: link && /^rb:/.test(link.key) ? { key: link.key } : { newRate: { desc: p.name, unit: 'per ' + p.unit, cat: categoryName(p.category), type: 'material' } },
+      source: { kind: 'online', store: o.source || '', url: o.url || '', date: o.date || '', confidence: o.confidence || '', low: o.low, high: o.high, key: o.key } };
+    const B = bridge();
+    if (B && B.propose) Promise.resolve(B.propose([ch])).then(r => app.toast(r && r.ok ? 'Sent to 💲 Price changes in the CRM for approval.' : 'The CRM did not take it: ' + ((r && r.why) || '')));
+    else { queue({ op: 'propose', changes: [ch] }); app.toast('It goes to 💲 Price changes the next time the CRM is open in this browser.'); }
+  };
+  app.ebProposals = async () => { const B = bridge(); if (B && B.priceChanges) { try { return await B.priceChanges(); } catch (e) { /* ignore */ } } const v = await readCrmIDB(['gc_price_changes']); return Array.isArray(v.gc_price_changes) ? v.gc_price_changes : []; };
+
+  // labels for the estimate table and the catalog
+  app.lineTags = (l) => {
+    const tags = [];
+    const ph = l.placeholder || {};
+    if (ph.price != null || ph.labor != null) tags.push(['ph', `placeholder — enter your price (${[ph.price != null ? 'material ' + money(ph.price) : '', ph.labor != null ? 'labor ' + money(ph.labor) : ''].filter(Boolean).join(', ')}${excludesPlaceholders(app.project) ? ', not priced' : ''})`]);
+    if (l.needPrice) tags.push(['need', 'price needed']);
+    const span = document.createElement('div'); span.className = 'src';
+    tags.forEach(([c, t]) => { const b = document.createElement('span'); b.className = 'pb-tag ' + c; b.textContent = t; span.append(b, ' '); });
+    return tags.length ? span : null;
+  };
+  app.phTag = (p, field) => (isPlaceholder(p, field, defaultsMap()) ? 'placeholder — enter your price' : '');
+
+  // ---- the panel on the Estimate screen ----
+  let jobsCache = null;
+  app.ebPanel = (t) => {
+    const P = app.project, box = document.createElement('div');
+    box.className = 'eb-panel price-only'; box.id = 'eb-panel';
+    const phs = placeholderList(app.catalog, defaultsMap()).filter(x => (t.lines || []).some(l => l.productId === x.p.id));
+    const need = (t.lines || []).filter(l => l.needPrice).length;
+    const last = app.eb.last, est = last && last.est;
+    const B = bridge();
+    let html = '<div class="eb-head"><b>🧮 Estimate Builder</b> ';
+    if (!tied()) html += '<span class="hint">This plan is not tied to a CRM job yet. Pick the job: its Estimate Builder estimate is made from this plan and kept up to date.</span>';
+    else html += `<span>Job: <b>${esc(P.crmJob.name || P.crmJob.pid)}</b> <small>(${esc(P.crmJob.kind || 'job')})</small></span>`;
+    html += '</div><div class="row eb-row"><select id="eb-job"><option value="">' + (tied() ? 'Change the job…' : 'Pick the CRM job…') + '</option></select>' +
+      (tied() ? '<button class="btn" id="eb-untie" title="The plan stays; its Estimate Builder estimate stays on the job">Untie</button> <button class="btn" id="eb-send">⟳ Update the Estimate Builder now</button>' : '') +
+      (P.ebEstId ? ' <button class="btn primary" id="eb-open">Open in Estimate Builder</button>' : '') + '</div>';
+    if (tied()) {
+      if (last && last.stale) html += `<div class="eb-note warn">${esc(last.why || 'A newer copy of this plan is in the CRM.')} <button class="btn small" id="eb-newer">Open the newer copy</button> <button class="btn small" id="eb-mine">Keep mine (save it as the newest)</button></div>`;
+      if (last && last.queued) html += `<div class="eb-note warn">Saved in this browser. It goes to the CRM (and its Estimate Builder) the next time the CRM is open here${outboxCount() ? ' · ' + outboxCount() + ' waiting' : ''}.</div>`;
+      else if (app.eb.err) html += `<div class="eb-note bad">⚠ Not sent: ${esc(app.eb.err)}</div>`;
+      if (est) {
+        const same = Math.abs((+est.total || 0) - t.totals.grand) < 0.01;
+        html += `<div class="eb-note ${same ? 'ok' : 'warn'}">Estimate Builder: <b>${esc(est.name || '')}</b> · ${(est.lines || 0)} lines · <b>${money(est.total)}</b> ${same ? '— the same total as here ✓' : `— PlanBuilder says ${money(t.totals.grand)}${est.why ? ' (' + esc(est.why) + ')' : ''}`}</div>`;
+        if (est.taxRate != null && Math.abs(est.taxRate - (+P.settings.taxRate || 0)) > 1e-9) html += `<div class="eb-note warn">The Estimate Builder figures sales tax at ${est.taxRate}%; this plan uses ${P.settings.taxRate}%. <button class="btn small" id="eb-tax">Use ${est.taxRate}%</button></div>`;
+        if (est.kept && est.kept.length) html += `<div class="eb-note"><b>Changed in Estimate Builder, kept:</b><ul>${est.kept.slice(0, 30).map(k => `<li>${esc(k.desc)}: ${esc(k.fields.join(', '))}${k.by ? ' · ' + esc(k.by) : ''}</li>`).join('')}</ul></div>`;
+        if (est.deleted && est.deleted.length) html += `<div class="eb-note">Deleted in the Estimate Builder, stays deleted: ${est.deleted.slice(0, 20).map(esc).join(' · ')}</div>`;
+        if (est.archived && est.archived.length) html += `<div class="eb-note">Taken out of the plan, archived on the estimate: ${est.archived.slice(0, 20).map(esc).join(' · ')}</div>`;
+      } else if (!B && !(last && last.queued)) html += '<div class="eb-note">Open PlanBuilder from the CRM (its 📐 PlanBuilder tab, or a job) to send the estimate now; otherwise it is sent the next time the CRM is open in this browser.</div>';
+    }
+    if (phs.length || need) {
+      html += `<details class="eb-note warn"${phs.length > 0 && phs.length < 8 ? ' open' : ''}><summary><b>${phs.length}</b> placeholder price${phs.length === 1 ? '' : 's'} on this plan — enter your price${need ? ` · <b>${need}</b> line${need === 1 ? '' : 's'} need a price` : ''}${excludesPlaceholders(P) ? ' (not priced: this plan goes into the Estimate Builder)' : ''}</summary><ul>` +
+        phs.slice(0, 60).map(x => `<li>${esc(x.p.name)}: ${[x.price ? 'material ' + money(x.p.price) + '/' + esc(x.p.unit) : '', x.labor ? 'labor ' + money(x.p.labor) + '/' + esc(x.p.unit) : ''].filter(Boolean).join(', ')}</li>`).join('') +
+        '</ul><button class="btn small" id="eb-cat">🔗 Link them to Estimate Builder prices…</button></details>';
+    }
+    box.innerHTML = html;
+    const sel = box.querySelector('#eb-job');
+    const fill = list => { jobsCache = list; sel.innerHTML = `<option value="">${tied() ? 'Change the job…' : 'Pick the CRM job…'}</option>` + list.slice(0, 800).map(j => `<option value="${esc(j.kind + ':' + j.id)}"${tied() && P.crmJob.pid === j.id ? ' selected' : ''}>${esc(j.name)}${j.client ? ' — ' + esc(j.client) : ''}${j.kind === 'lead' ? ' (lead)' : ''}</option>`).join(''); };
+    if (jobsCache) fill(jobsCache); else app.ebJobs().then(fill);
+    sel.onchange = () => { const v = sel.value; if (!v) return; const [kind, ...rest] = v.split(':'); const id = rest.join(':'); const j = (jobsCache || []).find(x => x.id === id && x.kind === kind); if (j) app.tieJob(j); };
+    const on = (id, f) => { const b = box.querySelector(id); if (b) b.onclick = f; };
+    on('#eb-untie', () => app.tieJob(null));
+    on('#eb-send', () => app.ebSend(true));
+    on('#eb-open', () => app.openInEB());
+    on('#eb-tax', () => { P.settings.taxRate = est.taxRate; app.commit('Tax ' + est.taxRate + '%'); });
+    on('#eb-cat', () => app.showCRM && app.showCRM('products'));
+    on('#eb-newer', () => { const r = last.stale; app.eb.last = null; app.open({ ...r.data, updated: r.updatedAt, cloudAt: r.updatedAt }); store.saveProject(app.project); });
+    on('#eb-mine', () => { app.project.cloudAt = last.stale.updatedAt; store.saveProject(app.project); app.eb.last = null; app.ebSend(true); });
+    return box;
+  };
+  function paint() { if (app.view === 'estimate' && !app.customer) { const old = document.getElementById('eb-panel'); if (old) old.replaceWith(app.ebPanel(app.takeoff || app.takeoffNow())); } }
+  app.ebPaint = paint;
+
+  // the CRM tells us when its prices or the estimate changed
+  try { const B = bridge(); if (B && B.on) B.on('estimate', (d) => { if (d && app.project && d.planId === app.project.id) { app.eb.last = { est: d.est }; paint(); } }); } catch (e) { /* ignore */ }
+
+  // ---- opened from the CRM: ?job=<id> (&kind=lead) or ?plan=<id> ----
+  (async () => {
+    let q; try { q = new URLSearchParams(location.search); } catch (e) { return; }
+    const planId = q.get('plan'), job = q.get('job') || (() => { try { return window.frameElement && window.frameElement.getAttribute('data-pid'); } catch (e) { return ''; } })();
+    if (planId) {
+      const local = store.loadProject(planId);
+      const cloud = (await app.ebPlans()).find(r => r && r.id === planId);
+      if (cloud) app.openCloudPlan(cloud); else if (local) app.open(local);
+      if (q.get('view') === 'estimate' && app.setView) app.setView('estimate');
+      return;
+    }
+    if (!job) return;
+    if (app.project && app.project.crmJob && app.project.crmJob.pid === job) return;
+    const mine = store.listProjects().map(x => store.loadProject(x.id)).find(p => p && p.crmJob && p.crmJob.pid === job);
+    if (mine) { app.open(mine); return; }
+    const cloud = (await app.ebPlans()).filter(r => r && r.pid === job).sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)))[0];
+    if (cloud) { app.openCloudPlan(cloud); return; }
+    const jobs = await app.ebJobs(); const j = jobs.find(x => x.id === job) || { id: job, name: q.get('name') || job, kind: q.get('kind') || 'job' };
+    const P = newProject(j.name || 'Plan', 'custom'); P.crmJob = { pid: String(j.id), name: j.name || '', kind: j.kind || 'job' }; P.client = j.client || ''; P.address = j.address || '';
+    app.open(P, true);
+    app.toast(`New plan for ${j.name || job}. Its estimate goes into the Estimate Builder on that job.`, 6000);
+  })();
+
+  loadOnline().then(() => { app.online = true; });
+  app.onlineFor = p => onlineFor(p);
+  app.onlineLabel = onlineLabel;
+}

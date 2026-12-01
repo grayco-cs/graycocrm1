@@ -1,5 +1,6 @@
 // PlanBuilder saving: projects and the company catalog live in this browser (localStorage)
-// and can be exported / imported as files. (Shared saving through the CRM is the next phase: see ROADMAP.md.)
+// and can be exported / imported as files. A plan tied to a CRM job is also saved in the CRM's cloud
+// (gc_kv "gc_pb_plans", through the CRM page: js/ebsync.js); this browser's copy is the offline copy.
 
 import { DEFAULT_CATALOG } from './catalog.js';
 import { normalize } from './model.js';
@@ -23,7 +24,7 @@ export function saveProject(p) {
   if (!ok) return false;
   const idx = get(K_INDEX, []).filter(x => x.id !== p.id);
   const prev = get(K_INDEX, []).find(x => x.id === p.id) || {};
-  idx.push({ id: p.id, name: p.name, type: p.type, client: p.client, address: p.address, claimNo: p.claimNo, updated: p.updated, opened: prev.opened || p.updated, savedAt: p.savedAt || '', version: p.version || 0, dirty: !!p.dirty });
+  idx.push({ id: p.id, name: p.name, type: p.type, client: p.client, address: p.address, claimNo: p.claimNo, updated: p.updated, opened: prev.opened || p.updated, savedAt: p.savedAt || '', version: p.version || 0, dirty: !!p.dirty, pid: (p.crmJob && p.crmJob.pid) || '', job: (p.crmJob && p.crmJob.name) || '' });
   put(K_INDEX, idx);
   put(K_LAST, p.id);
   return true;

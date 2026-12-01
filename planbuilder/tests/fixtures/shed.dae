@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<COLLADA xmlns="http://www.collada.org/2005/11/COLLADASchema" version="1.4.1">
+<asset><contributor><authoring_tool>make-fixtures.py</authoring_tool></contributor><unit meter="1" name="meter"/><up_axis>Y_UP</up_axis></asset>
+<library_effects><effect id="Siding-fx"><profile_COMMON><technique sid="c"><lambert><diffuse><color>0.8 0.74 0.6 1</color></diffuse></lambert></technique></profile_COMMON></effect><effect id="Roofing-fx"><profile_COMMON><technique sid="c"><lambert><diffuse><color>0.25 0.27 0.3 1</color></diffuse></lambert></technique></profile_COMMON></effect></library_effects>
+<library_materials><material id="Siding-mat" name="Siding"><instance_effect url="#Siding-fx"/></material><material id="Roofing-mat" name="Roofing"><instance_effect url="#Roofing-fx"/></material></library_materials>
+<library_geometries><geometry id="shed" name="Shed"><mesh>
+<source id="shed-p"><float_array id="shed-pa" count="30">0.0000 0.0000 0.0000 3.0480 0.0000 0.0000 3.0480 0.0000 2.4384 0.0000 0.0000 2.4384 0.0000 2.4384 0.0000 3.0480 2.4384 0.0000 3.0480 2.4384 2.4384 0.0000 2.4384 2.4384 0.0000 3.3528 1.2192 3.0480 3.3528 1.2192</float_array><technique_common><accessor source="#shed-pa" count="10" stride="3"><param name="X" type="float"/><param name="Y" type="float"/><param name="Z" type="float"/></accessor></technique_common></source>
+<vertices id="shed-v"><input semantic="POSITION" source="#shed-p"/></vertices>
+<polylist material="Siding" count="7"><input semantic="VERTEX" source="#shed-v" offset="0"/><vcount>4 4 4 4 4 3 3</vcount><p>0 1 5 4 1 2 6 5 2 3 7 6 3 0 4 7 0 3 2 1 5 6 9 7 4 8</p></polylist><polylist material="Roofing" count="2"><input semantic="VERTEX" source="#shed-v" offset="0"/><vcount>4 4</vcount><p>4 5 9 8 6 7 8 9</p></polylist>
+</mesh></geometry></library_geometries>
+<library_visual_scenes><visual_scene id="Scene"><node id="ShedNode" name="Shed"><instance_geometry url="#shed"><bind_material><technique_common><instance_material symbol="Siding" target="#Siding-mat"/><instance_material symbol="Roofing" target="#Roofing-mat"/></technique_common></bind_material></instance_geometry></node></visual_scene></library_visual_scenes>
+<scene><instance_visual_scene url="#Scene"/></scene>
+</COLLADA>

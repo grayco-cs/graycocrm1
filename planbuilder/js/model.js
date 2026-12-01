@@ -19,9 +19,21 @@ export function uid(prefix = 'x') {
   return prefix + '-' + Date.now().toString(36) + '-' + _n.toString(36) + Math.random().toString(36).slice(2, 6);
 }
 
+// Kinds of job. Each one says how the job is built and which tools it gets:
+//  group 'residential' = wood frame + trusses, house standards; 'commercial' = steel structure, commercial standards;
+//  claim = claim fields (claim #, carrier, adjuster, date of loss), damage marking and Xactimate tools up front.
 export const PROJECT_TYPES = [
-  ['insurance', 'Insurance claim'], ['custom', 'Custom home'], ['remodel', 'Remodel / addition'], ['commercial', 'Commercial build-out'],
+  ['newhome', 'New home'], ['addition', 'Residential addition'], ['kitchenbath', 'Kitchen / bath remodel'], ['remodel', 'Residential remodel'],
+  ['water', 'Water damage (restoration)'], ['fire', 'Fire damage (restoration)'],
+  ['commercial-new', 'Commercial new build'], ['commercial', 'Commercial remodel / build-out'],
 ];
+// Values saved by older versions.
+export const OLD_TYPES = { insurance: 'water', custom: 'newhome' };
+export function projectType(t) { t = OLD_TYPES[t] || t; return PROJECT_TYPES.some(x => x[0] === t) ? t : 'newhome'; }
+export const isCommercial = t => /^commercial/.test(projectType(t));
+export const isRestoration = t => ['water', 'fire'].includes(projectType(t));
+export const buildingKind = t => isCommercial(t) ? 'commercial' : 'residential';
+export const typeName = t => (PROJECT_TYPES.find(x => x[0] === projectType(t)) || PROJECT_TYPES[0])[1];
 
 export function defaultSettings() {
   return {
@@ -39,6 +51,8 @@ export function defaultSettings() {
     drywallId: 'dw-half',
     ceilingFinishId: 'pnt-ceiling',
     baseboardId: 'trm-base',
+    casingId: '',           // door casing (LF, both faces of inside doors), set by the build standards
+    framingId: '',          // inside-wall framing priced per SF of wall (commercial metal studs), set by the build standards
     pricing: 'catalog',     // 'catalog' = your own prices, or the id of an imported price list
     xmActivity: 'rr',       // with a price list: 'rr' remove & replace, 'replace', 'remove'
     estimateLayout: 'category',   // 'category' (by trade) or 'room' (room by room, the way adjusters read it)
@@ -50,10 +64,10 @@ export function newLevel(name, height = 9, elevation = 0) {
   return { id: uid('lvl'), name, height, elevation, walls: [], openings: [], rooms: [], items: [] };
 }
 
-export function newProject(name = 'Untitled plan', type = 'custom') {
+export function newProject(name = 'Untitled plan', type = 'newhome') {
   const now = new Date().toISOString();
   return {
-    schema: SCHEMA, id: uid('prj'), name, type,
+    schema: SCHEMA, id: uid('prj'), name, type: projectType(type),
     client: '', address: '', claimNo: '', carrier: '', adjuster: '', dateOfLoss: '', notes: '',
     created: now, updated: now,
     settings: defaultSettings(),
@@ -199,14 +213,17 @@ export function markExterior(level, settings) {
 
 // ---- Migrate / repair loaded files ----
 export function normalize(p) {
-  const d = newProject(p.name || 'Untitled plan', p.type || 'custom');
-  const out = { ...d, ...p };
+  const d = newProject(p.name || 'Untitled plan', p.type || 'newhome');
+  const out = { ...d, ...p, type: projectType(p.type) };
   out.settings = { ...defaultSettings(), ...(p.settings || {}) };
   out.settings.roofAccessories = { ...defaultSettings().roofAccessories, ...((p.settings || {}).roofAccessories || {}) };
   out.levels = (p.levels && p.levels.length ? p.levels : d.levels).map(l => ({ walls: [], openings: [], rooms: [], items: [], height: 9, elevation: 0, ...l }));
   out.roofs = p.roofs || [];
   out.extraLines = p.extraLines || [];
   out.renditions = p.renditions || [];
+  out.refModels = p.refModels || [];
+  // what was already on the plan keeps its materials: build standards only fill in pieces drawn from now on
+  out.levels.forEach(l => ['rooms', 'openings', 'items'].forEach(k => l[k].forEach(o => { if (!o.std) o.std = {}; })));
   restack(out);
   return out;
 }
@@ -238,7 +255,10 @@ export const TEMPLATES = [
   { id: 'twostory', name: 'Two-story 4 bed – 2,560 SF', desc: '40×32 two floors, gable roof 8/12, attached garage.' },
   { id: 'commercial', name: 'Commercial suite build-out – 2,400 SF', desc: '60×40 tenant space: storefront, offices, conference, restrooms, flat roof.' },
   { id: 'office4056', name: 'Office in front of warehouse – 40×56', desc: 'Drawn from the owner sketch: conference + lobby across the front, center hall and right hall, 5 offices, kitchen and restrooms along the right wall.' },
+  { id: 'kitchen', name: 'Kitchen remodel – 14×16', desc: 'An existing 40×28 house (not priced) with the kitchen redone: new floor, paint, white shaker cabinets, quartz, sink and appliances.' },
+  { id: 'waterdmg', name: 'Water damage – ranch, wet kitchen + hall bath', desc: 'The 60×30 ranch as it stands (existing), with the kitchen and the hall bath marked damaged and set up to be repaired.' },
 ];
+const TEMPLATE_TYPE = { commercial: 'commercial', office4056: 'commercial', kitchen: 'kitchenbath', waterdmg: 'water' };
 
 export function fromTemplate(id, catalog) {
   const keep = drawPhase; drawPhase = 'new';
@@ -246,9 +266,9 @@ export function fromTemplate(id, catalog) {
 }
 function buildTemplate(id, catalog) {
   const t = TEMPLATES.find(x => x.id === id) || TEMPLATES[0];
-  const p = newProject(t.id === 'blank' ? 'New plan' : t.name.split(' – ')[0], (t.id === 'commercial' || t.id === 'office4056') ? 'commercial' : 'custom');
+  const p = newProject(t.id === 'blank' ? 'New plan' : t.name.split(' – ')[0], TEMPLATE_TYPE[t.id] || 'newhome');
   const L1 = p.levels[0];
-  if (t.id === 'ranch') {
+  if (t.id === 'ranch' || t.id === 'waterdmg') {
     const b = builder(p, L1);
     const [n, e, s, w] = b.box(0, 0, 60, 30);
     const i1 = b.wall(32, 0, 32, 30);
@@ -389,6 +409,39 @@ function buildTemplate(id, catalog) {
     b.item('cm-ada-wc', 38.75, 35, 90, catalog); b.item('cab-vanity', 39.1, 39, 90, catalog);
     b.item('cm-ada-wc', 38.75, 46, 90, catalog); b.item('cab-vanity', 39.1, 51, 90, catalog);
     swingDoorsIntoRooms(L1);
+  } else if (t.id === 'kitchen') {
+    // the house as it is (existing, not priced) with the kitchen remodeled (new floor, paint, cabinets, fixtures)
+    const b = builder(p, L1);
+    const [n, e, s, w] = b.box(0, 0, 40, 28);
+    const k1 = b.wall(14, 0, 14, 16), k2 = b.wall(0, 16, 14, 16), h1 = b.wall(26, 0, 26, 28), h2 = b.wall(26, 14, 40, 14);
+    b.open(s, 20, 'dr-ext-steel', catalog); b.open(n, 7, 'wn-sh-3050', catalog); b.open(n, 20, 'wn-sh-3050', catalog); b.open(n, 33, 'wn-sh-3050', catalog);
+    b.open(s, 8, 'wn-pic-6050', catalog); b.open(e, 7, 'wn-sh-3050', catalog); b.open(e, 21, 'wn-sh-3050', catalog);
+    b.open(k1, 10, 'op-cased', catalog); b.open(k2, 10, 'op-cased', catalog); b.open(h1, 8, 'dr-int-6p', catalog); b.open(h1, 21, 'dr-int-6p', catalog);
+    void w; void h2;
+    b.room('Kitchen', 0, 0, 14, 16, 'flr-lvp-oak', 'pnt-sheen-eggshell');
+    b.room('Dining', 0, 16, 14, 12, 'flr-hardwood', 'pnt-int-greige');
+    b.room('Living', 14, 0, 12, 28, 'flr-hardwood', 'pnt-int-greige');
+    b.room('Bedroom 1', 26, 0, 14, 14, 'flr-carpet', 'pnt-int-white');
+    b.room('Bedroom 2', 26, 14, 14, 14, 'flr-carpet', 'pnt-int-white');
+    ['walls', 'openings', 'rooms'].forEach(k => L1[k].forEach(o => { o.phase = 'existing'; }));
+    L1.rooms.find(r => r.name === 'Kitchen').phase = 'new';
+    const cab = id => catalog.some(c => c.id === id) ? id : 'cab-base';
+    b.item(cab('cab-shaker-white-base'), 7, 1.0, 0, catalog, { w: 10 });
+    b.item(cab('cab-shaker-white-wall'), 7, 0.5, 0, catalog, { w: 10 });
+    b.item('ctr-quartz', 7, 1.0, 0, catalog, { w: 10 });
+    b.item('pl-ksink', 7, 1.0, 0, catalog); b.item('ap-range', 3, 1.1, 0, catalog); b.item('ap-dw', 9.5, 1.1, 0, catalog); b.item('ap-fridge', 12.75, 1.25, 0, catalog);
+    b.item('cab-island', 7, 8.5, 0, catalog);
+    addRoof(p, L1, { x: 0, y: 0, w: 40, h: 28 }, { style: 'gable', pitch: 6, overhang: 1, phase: 'existing' });
+  }
+  if (t.id === 'waterdmg') {
+    // everything is there today; the wet kitchen and hall bath are repaired (floor, paint, base, fixtures)
+    ['walls', 'openings', 'rooms', 'items'].forEach(k => L1[k].forEach(o => { o.phase = 'existing'; }));
+    p.roofs.forEach(r => { r.phase = 'existing'; });
+    const wet = { Kitchen: 'Water from the dishwasher supply line: floor cupped, base and drywall wet to 2 ft, lower cabinets swollen.', 'Bath 2': 'Toilet supply line leak: floor and subfloor wet, vanity and drywall wet to 2 ft.' };
+    L1.rooms.forEach(r => { if (wet[r.name]) { r.phase = 'new'; r.damaged = true; r.damage = wet[r.name]; } });
+    L1.rooms.find(r => r.name === 'Bath 2').name = 'Hall bath';
+    L1.items.forEach(it => { if (['cab-base', 'cab-vanity', 'pl-toilet'].includes(it.productId) && (it.x < 32 || it.y < 13) && (it.x < 50)) it.phase = 'new'; });
+    p.dateOfLoss = '';
   }
   restack(p);
   return p;

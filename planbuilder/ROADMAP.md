@@ -11,7 +11,9 @@ The first build is the foundation: drawing, levels, 3D, catalog and estimate all
 - Projects: templates, save in the browser, export / import.
 
 ## Phase 2: shared and connected to the CRM
-- Done: **CRM prices**. PlanBuilder reads the CRM's Rate Book, Products, Labor Rates and tax / margin in the same browser and prices linked products and Studio rates from them (read only).
+- Done: **CRM prices**. PlanBuilder reads the CRM's Rate Book, Products, Labor Rates and tax / margin in the same browser and prices linked products and Studio rates from them.
+- Done (patch PBEST): **one price book** with the Estimate Builder (typed prices go both ways, placeholders are marked and not priced on a job's plan, online prices are proposals approved in 💲 Price changes); plans tied to a CRM job / lead and saved in the CRM's cloud; the plan's estimate is an Estimate Builder estimate on the job that follows the plan (keeping what people changed there); 📐 Open plan / Open in Estimate Builder.
+- Next: product links in the cloud for the whole team (today each browser keeps its own links); pictures of a plan in the CRM's file store.
 - Next: read prices straight from the CRM's cloud database with the CRM sign-in, so the latest prices arrive even when the CRM has not been opened in that browser; keep the product links in the cloud so the team shares them.
 - Sign in with the GrayCo CRM login; save projects and the catalog in the CRM's database (like RoofScout) so the whole team sees them on any device.
 - Link a plan to a CRM job / lead / claim; open it from the job; push the estimate into the CRM estimate builder and proposal PDF.
@@ -43,10 +45,10 @@ The first build is the foundation: drawing, levels, 3D, catalog and estimate all
 - Customers saving their own renditions from the GrayCo Portal (needs the shared database of Phase 2).
 - 360° room photos placed in the walk-through.
 - Good / better / best options on the same plan with price differences.
-- Better materials and lighting in 3D, saved camera views, a walk-through video.
+- Done: realistic 3D (Present look, storefront pieces, site dressing, detailed fixtures, landscaping patterns, pools). Next: screen-space ambient occlusion on desktops, saved camera views, a walk-through video, customers picking materials on the Portal (every look is already a catalog id).
 - Customer view in the GrayCo Portal: 3D model and selections, approve options online.
 
 ## Phase 7: commercial
 - Ceiling grids, storefront systems, demising walls, door hardware schedules.
 - ADA clearance checks, egress / occupancy notes.
-- DXF / DWG import and export for architects. *(DXF, PDF and picture import done; next: DXF export, DWG direct, angled walls from pictures, reading dimension text for the scale, door swings from arcs.)*
+- DXF / DWG import and export for architects. *(Done: DXF with door swings from arcs and dimension text checking the scale, PDF plan sets with page picking, pictures, IFC (plan + 3D reference), SketchUp / glb / obj / dae / fbx as 3D references, build standards with plan schedules and notes winning. Next: DXF export, DWG direct (needs a reader that is not GPL), angled walls from pictures, IFC curtain walls and curved walls, AutoCAD TABLE schedules.)*

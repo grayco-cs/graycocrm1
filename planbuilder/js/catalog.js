@@ -113,6 +113,15 @@ const BASE_CATALOG = [
   P('lb-dumpster', 'labor', 'labor', 'Dumpster 30 yd', 'EA', 650, 0, '#999999'),
   P('lb-permit', 'labor', 'labor', 'Permit & inspections', 'LS', 850, 0, '#999999'),
   P('lb-super', 'labor', 'labor', 'Supervision', 'HR', 0, 65, '#999999'),
+  // Build standards that had no product yet. No price and no labor on purpose: they are entered by the owner
+  // (📦 Catalog); until then the estimate lists them under "price needed".
+  P('trm-casing-214', 'trim', 'wall', 'Door casing 2-1/4" – paint grade', 'LF', 0, 0, '#f2f1ec', { priceNeeded: true, laborNeeded: true }),
+  P('cm-base-rubber4', 'commercial', 'wall', 'Rubber cove base 4"', 'LF', 0, 0, '#3b3d40', { priceNeeded: true, laborNeeded: true }),
+  P('cm-door-scw-hm', 'door', 'opening', 'Door 3-0×7-0 solid-core flush wood, hollow-metal frame', 'EA', 0, 0, '#b48a5a', { w: 3, h: 7, sill: 0, openingType: 'door', priceNeeded: true, laborNeeded: true }),
+  P('cm-mstud-358', 'structure', 'wall', 'Metal studs 3-5/8" 25 ga @ 16" (per SF of wall)', 'SF', 0, 0, '#a8adb2', { priceNeeded: true, laborNeeded: true }),
+  P('cm-act-2x4', 'commercial', 'floor', 'ACT 2×4 grid ceiling – acoustic tile', 'SF', 0, 0, '#f4f4f0', { ceiling: true, priceNeeded: true, laborNeeded: true }),
+  P('flr-lvt-comm', 'flooring', 'floor', 'LVT – commercial grade', 'SF', 0, 0, '#9a9389', { priceNeeded: true, laborNeeded: true }),
+  P('obj-stairs', 'structure', 'object', 'Stairs – one flight', 'EA', 0, 0, '#b8936a', { w: 3, d: 10, h: 9, objType: 'box', priceNeeded: true, laborNeeded: true }),
 ];
 
 export const DEFAULT_CATALOG = BASE_CATALOG.concat(LIBRARY.filter(p => !BASE_CATALOG.some(b => b.id === p.id)));

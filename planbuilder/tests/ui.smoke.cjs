@@ -103,7 +103,8 @@ const shots = process.argv[2];
 
   // 9) Estimate has the roof, floor, door and fridge
   const est = await ev(() => PlanBuilder.takeoff.lines.map(l => l.productId));
-  ['rf-arch-shingle', 'flr-tile-porc', 'dr-int-6p', 'wn-sh-3050', 'ap-fridge', 'sid-vinyl'].forEach(id => assert.ok(est.includes(id), 'estimate has ' + id));
+  // (the door on the south wall is an outside door: the build standards make it the steel entry door)
+  ['rf-arch-shingle', 'flr-tile-porc', 'dr-ext-steel', 'wn-sh-3050', 'ap-fridge', 'sid-vinyl'].forEach(id => assert.ok(est.includes(id), 'estimate has ' + id));
   if (shots) await p.screenshot({ path: shots + '/smoke-plan.png' });
 
   // 10) 3D builds, cutaway, two levels

@@ -54,7 +54,7 @@ export function installStudio(app) {
     const hit = sc.hit(e);
     if (!hit) { tip.hidden = true; return; }
     const m = hit.object.userData.member || {}, sys = (this._studioA.systems.find(x => x.id === hit.object.userData.sys) || { name: 'Existing', color: '#7a828c' });
-    tip.innerHTML = `<i style="background:${sys.color}"></i><b>${esc(m.label || sys.name)}</b>` + (m.cost > 0 ? `<span class="price-only">${m0(m.cost * (this._studioA.markupFactor || 1))}</span>` : '') + `<small>${esc(sys.name)}</small>`;
+    tip.innerHTML = `<i style="background:${sys.color}"></i><b>${esc(m.label || sys.name)}</b>` + `<small>${esc(sys.name)}</small>` + (m.cost > 0 ? `<span class="price-only">${mK(m.cost * (this._studioA.markupFactor || 1))}</span>` : '');
     const r = $('#stage').getBoundingClientRect();
     tip.style.left = (e.clientX - r.left + 14) + 'px'; tip.style.top = (e.clientY - r.top - 12) + 'px';
     tip.hidden = false;
@@ -98,7 +98,7 @@ export function installStudio(app) {
           <button class="st-eye" aria-label="Show or hide ${esc(s.name)}">${sc && sc.st.hidden.has(s.id) ? EYE_OFF : EYE}</button></li>`).join('')}
       </ul>
       <div class="st-opts">
-        <label>Structure <select id="st-type"><option value="auto">Auto (${P.type === 'commercial' ? 'steel' : 'wood'})</option><option value="wood">Wood frame</option><option value="steel">Steel frame</option></select></label>
+        <label>Structure <select id="st-type"><option value="auto">Auto (${/^commercial/.test(P.type) ? 'steel' : 'wood'})</option><option value="wood">Wood frame</option><option value="steel">Steel frame</option></select></label>
         <label class="price-only"><input type="checkbox" id="st-inc"> Include structure, MEP &amp; site in the estimate</label>
         <button class="btn price-only" id="st-rates">Unit rates…</button>
       </div>`;
