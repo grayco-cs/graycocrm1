@@ -2485,6 +2485,12 @@ function VisToggle({ t, item, kind, onChange }) {
 }
 
 /*DOCPILLS*/ /* Olympus-style document buttons: PLANS · SPECS · ADDENDUM #n · PLAN ROOM */
+function isPlanFileLink(u) {
+  let x; try { x = new URL(String(u || '')); } catch (e) { return false; }
+  if (!/^https?:$/.test(x.protocol)) return false;
+  if (/(^|\.)(drive\.google\.com|docs\.google\.com|dropbox\.com|dropboxusercontent\.com)$/i.test(x.host)) return true;
+  return /\.pdf$/i.test(x.pathname);
+}
 function docGroups(job) {
   const plans = [], specs = [], add = {}, out = [];
   (job.plans || []).forEach(f => {
@@ -2498,7 +2504,9 @@ function docGroups(job) {
   if (plans.length) out.push({ key: 'plans', kind: 'plans', files: plans });
   if (specs.length) out.push({ key: 'specs', kind: 'specs', files: specs });
   Object.values(add).sort((a, b) => a.num - b.num).forEach(g => out.push({ key: 'add' + g.num, kind: 'addendum', num: g.num, files: g.plan, addFiles: g.files }));
-  (job.plansLinks || []).forEach((l, i) => l && l.url && out.push({ key: 'link' + i, kind: 'link', url: l.url, label: l.label }));
+  /* patch PLANSONLY (owner 12/1): "Open plans" is ONLY a Google Drive / Dropbox plan link or a PDF — never an invitation, plan room, bid board or
+     bid-documents link (those are GrayCo-only and listed under the job's links for staff, never as Open plans) */
+  (job.plansLinks || []).forEach((l, i) => l && l.url && isPlanFileLink(l.url) && out.push({ key: 'link' + i, kind: 'link', url: l.url, label: l.label }));
   return out;
 }
 function DocPills({ t, job, onPick, compact }) {

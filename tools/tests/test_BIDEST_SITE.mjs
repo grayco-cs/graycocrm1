@@ -33,7 +33,7 @@ putRow('subdocs', 'u_sub', { items: [] }, { user_id: 'u_sub' });
 const SOL = 'https://www.demo-city.test/bids/26-014';
 const job = (id, x) => putRow('jobs', id, Object.assign({ id, status: 'open', visibility: 'public', draft: false, bidDueDate: DAY(20), pmId: 'st_owner', estimatorId: '', grayCoRole: 'gc', tradesSought: 'HVAC', createdAt: now }, x), { job_id: id });
 job('J1', { title: 'Auditorium HVAC Demo', address: 'Demo City, TN',
-  plansLinks: [{ id: 'pl1', url: SOL, label: 'Solicitation & documents (Demo City)', board: 'Government' }, { id: 'pl2', url: 'https://files.demo.test/plans', label: 'Plan set' }],
+  plansLinks: [{ id: 'pl1', url: SOL, label: 'Solicitation & documents (Demo City)', board: 'Government' }, { id: 'pl2', url: 'https://drive.google.com/file/d/DEMO-PLANSET/view', label: 'Plan set' }],
   plans: [{ name: 'Invitation to Bid.pdf', size: 1000 }, { name: 'M-101 HVAC Plan.pdf', size: 2000 }, { name: 'Addendum 1.pdf', size: 300 }],
   scopeDocs: [{ id: 'sc1', name: 'GrayCo HVAC Scope.pdf', size: 1000, fileRef: 'staff/x/scope.pdf' }] });
 job('J2', { title: 'Residential Demo', projectType: 'residential' });

@@ -40,8 +40,11 @@ function planSetLink(item){
   const own = [item.name, item.label, item.title].map(s).join(' ').replace(/[_\-.]+/g, ' ');
   if (!s(item.url) || s(item.board)) return false;
   if (/(^|\.)(drive\.google\.com|docs\.google\.com|dropbox\.com)$/i.test(hostOf(item.url))) return true;   /* patch DRIVEPLANS (owner 11/25): a Drive / Dropbox link GrayCo posts is plans, whatever its label */
+  /* patch PLANSONLY (owner 12/1: "open plans should only be the Google Drive link or PDF … bid documents, invitations etc cannot"): besides Drive /
+     Dropbox, only a direct PDF file link — never a page on a plan room / bid board / invitation site, whatever its label says */
   if (ROOM.test(own) || isSolicitation(item, 'link') || HOST.test(hostOf(item.url))) return false;
-  return PLANWORD.test(own);
+  let path = ''; try { path = new URL(s(item.url)).pathname; } catch (e) { path = ''; }
+  return /\.pdf$/i.test(path);
 }
 function visible(item, kind){
   if (!item || typeof item !== 'object') return false;

@@ -30,8 +30,8 @@ putRow('users', 'u_sub', { id: 'u_sub', role: 'sub', approved: true, email: 'sub
 const SOL = 'https://www.demo-city.test/bids/26-014';
 const job = (id, x) => putRow('jobs', id, Object.assign({ id, status: 'open', visibility: 'public', draft: false, bidDueDate: DAY(20), pmId: 'st_owner', estimatorId: '', grayCoRole: 'gc', tradesSought: 'HVAC', createdAt: now }, x), { job_id: id });
 job('J1', { title: 'Auditorium HVAC Demo', address: 'Demo City, TN', sourceLink: SOL, leadInbox: { id: 'L1', source: 'Demo City bids', type: 'commercial' },
-  notes: 'From GrayCo Construction Services — bid # 26-014.\nGovernment: ' + SOL + '\nBid #: 26-014\nPlans: https://files.demo.test/plans',
-  plansLinks: [{ url: SOL, label: 'Solicitation & documents (Demo City)', board: 'Government' }, { url: 'https://files.demo.test/plans', label: 'Plans' }, { url: 'https://app.buildingconnected.com/opportunities/x/info', label: 'Open on BuildingConnected', board: 'BuildingConnected', subsVisible: true }],
+  notes: 'From GrayCo Construction Services — bid # 26-014.\nGovernment: ' + SOL + '\nBid #: 26-014\nPlans: https://drive.google.com/file/d/DEMO-PLANSET/view',
+  plansLinks: [{ url: SOL, label: 'Solicitation & documents (Demo City)', board: 'Government' }, { url: 'https://drive.google.com/file/d/DEMO-PLANSET/view', label: 'Plans' }, { url: 'https://app.buildingconnected.com/opportunities/x/info', label: 'Open on BuildingConnected', board: 'BuildingConnected', subsVisible: true }],
   plans: [{ name: 'Invitation to Bid.pdf', size: 1000 }, { name: 'M-101 HVAC Plan.pdf', size: 2000 }, { name: 'Bid Form.pdf', size: 500 }, { name: 'Addendum 1.pdf', size: 300 }, { name: 'M-201 Details.pdf', size: 300, subsVisible: false }],
   specDocs: [{ id: 'sd1', name: 'Project Manual.pdf', size: 10 }, { id: 'sd2', name: 'Instructions to Bidders.pdf', size: 10 }],
   scopeDocs: [{ id: 'sc1', name: 'GrayCo HVAC Scope.pdf', size: 10 }],
@@ -52,7 +52,7 @@ ok('V1 hidden by default: the solicitation link, a bid board page, the invitatio
   && !V.visible({ name: 'Invitation to Bid.pdf' }, 'plan') && !V.visible({ name: 'Bid Form.pdf', category: 'scope' }, 'plan') && !V.visible({ name: 'Instructions to Bidders.pdf' }, 'spec'));
 ok('V2 shown by default: plans, a plan set named after the ITB, addenda, specs, GrayCo\'s own plan-set link (NOLINKS: never a plan room link), GrayCo\'s scope files',
   V.visible({ name: 'M-101 HVAC Plan.pdf' }, 'plan') && V.visible({ name: 'ITB_26-014_Drawings.pdf' }, 'plan') && V.visible({ name: 'Addendum 2.pdf' }, 'plan')
-  && V.visible({ name: 'Project Manual.pdf' }, 'spec') && !V.visible({ url: 'https://files.demo.test/x', label: 'Plan room' }, 'link') && V.visible({ url: 'https://files.demo.test/x', label: 'Plans (Google Drive)' }, 'link') && V.visible({ name: 'Bid Form.pdf' }, 'scope'));
+  && V.visible({ name: 'Project Manual.pdf' }, 'spec') && !V.visible({ url: 'https://files.demo.test/x', label: 'Plan room' }, 'link') && V.visible({ url: 'https://drive.google.com/drive/folders/x', label: 'Plans (Google Drive)' }, 'link') && V.visible({ url: 'https://files.demo.test/plans/set.pdf', label: 'Plan set' }, 'link') && !V.visible({ url: 'https://files.demo.test/x', label: 'Plans' }, 'link') /* PLANSONLY 12/1: only Drive / Dropbox or a PDF */ && V.visible({ name: 'Bid Form.pdf' }, 'scope'));
 ok('V3 the admin tick wins both ways', V.visible({ name: 'Invitation to Bid.pdf', subsVisible: true }, 'plan') && !V.visible({ name: 'M-1.pdf', subsVisible: false }, 'plan'));
 
 /* ═══ admin load ═══ */
@@ -79,7 +79,7 @@ ok('S2 no solicitation link; the plan link is there; NOLINKS (owner 11/24): the 
 ok('S3 plans: no Invitation to Bid, no Bid Form, not the one ticked hidden; M-101 + Addendum 1', SJ.plans.map(p => p.name).join('|') === 'M-101 HVAC Plan.pdf|Addendum 1.pdf', SJ.plans);
 ok('S4 plans:J1 (the files) the same two', r.b.data['plans:J1'].map(p => p.name).join('|') === 'M-101 HVAC Plan.pdf|Addendum 1.pdf', r.b.data['plans:J1']);
 ok('S5 specs: the project manual, not the instructions to bidders; GrayCo\'s scope doc, the HVAC trade scope file, the addendum files', SJ.specDocs.map(d => d.name).join() === 'Project Manual.pdf' && SJ.scopeDocs.length === 1 && SJ.tradeScopes[0].files.length === 1 && SJ.addenda[0].files.length === 1);
-ok('S6 no source link, no lead inbox record, no _estAuto, the solicitation line gone from the notes (the plan link line kept)', !('sourceLink' in SJ) && !('leadInbox' in SJ) && !('_estAuto' in SJ) && SJ.notes.indexOf(SOL) < 0 && /Plans: https:\/\/files\.demo\.test\/plans/.test(SJ.notes) && !/Bid #: 26-014|From GrayCo/.test(SJ.notes) /* NOTESCLEAN: no bid # / "From GrayCo" line for subs */, SJ.notes);
+ok('S6 no source link, no lead inbox record, no _estAuto, the solicitation line gone from the notes (the plan link line kept)', !('sourceLink' in SJ) && !('leadInbox' in SJ) && !('_estAuto' in SJ) && SJ.notes.indexOf(SOL) < 0 && /Plans: https:\/\/drive\.google\.com\/file\/d\/DEMO-PLANSET\/view/.test(SJ.notes) && !/Bid #: 26-014|From GrayCo/.test(SJ.notes) /* NOTESCLEAN: no bid # / "From GrayCo" line for subs */, SJ.notes);
 ok('S7 nothing in the sub\'s whole answer names the solicitation URL', JSON.stringify(r.b).indexOf(SOL) < 0);
 /* the admin ticks the invitation to bid visible, and hides the plan link */
 const j1 = rowData('jobs/J1');
