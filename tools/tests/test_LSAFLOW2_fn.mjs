@@ -116,7 +116,7 @@ const ALL_CUST = [];
   await arrive(L1);
   ok(toPh(O1).length === 1 && toPh(O2).length === 1 && toPh(PAT).length === 0 && toPh(OFF).length === 0, 'Owner 1 and Owner 2 get it (by role), nobody else', SMS.map(x => [x.To, x.Body]));
   const b0 = toPh(O1)[0].Body;
-  ok(b0.includes(c1) && /\(901\) 555-7001/.test(b0) && /Roofing — roof repair/.test(b0) && /▶ crm\.grayco-cs\.com\/#leads&lead=LI-f1&rec=1/.test(b0) && new RegExp('GOOD ' + c1 + ' Pat = PM Pat').test(b0), 'the text: number, job type, ▶ recording, code, "GOOD <code> <PM>"', b0);
+  ok(b0.includes(c1) && /\(901\) 555-7001/.test(b0) && /Roofing — roof repair/.test(b0) && /▶ crm\.grayco-cs\.com\/#leads&lead=LI-f1&rec=1/.test(b0) && new RegExp('Reply GOOD ' + c1 + ' / BAD ' + c1).test(b0) && b0.length <= 300, 'the text: number, job type, ▶ recording, code, "GOOD <code>" — ≤ 300 characters (LSACALLLINK, owner 12/1: the first-month how-to is the first thing left out when it would not fit)', b0);
   ok(task('LSAIN_LI-f1') && task('LSAIN_LI-f1').prio !== 'high' && /optional/.test(task('LSAIN_LI-f1').label), 'the office gets an optional notes To-Do (not required, not high)', task('LSAIN_LI-f1'));
 
   console.log('2. assign by text → the PM\'s GrayCo text');

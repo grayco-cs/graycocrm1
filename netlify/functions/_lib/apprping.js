@@ -96,8 +96,11 @@ async function gather(now, o){
   const base = got.base || A.crmBase(), data = got.data || {};
   const box = {}; Object.keys(got.box || {}).forEach(function(e){ box[low(e)] = (got.box[e] || []).map(function(it){ it.key = keyOf(it); return it; }); });
   let admins = []; try { admins = C().adminEmails(data).filter(staffEmail); } catch (e) {}
-  const extra = {}, stale = {}; admins.forEach(function(e){ extra[e] = []; stale[e] = []; });
-  const addAdmins = function(it, to){ to = to || extra; admins.forEach(function(e){ if (!to[e].some(function(x){ return x.key === it.key; })) to[e].push(it); }); };
+  /* NOTIFYPROF: the CRM-only approvals + Form 941 go to whoever handles "CRM approvals" (default: the admins — today's rule; an employee's
+     profile can add / take off this queue) */
+  let feedTo = admins; try { const NP = require('./notifyprefs.js'), W = await NP.duties(); if (W) feedTo = NP.dutyList(W, 'feed', admins).filter(staffEmail); } catch (e) { feedTo = admins; }
+  const extra = {}, stale = {}; feedTo.forEach(function(e){ extra[e] = []; stale[e] = []; });
+  const addAdmins = function(it, to){ to = to || extra; feedTo.forEach(function(e){ if (!to[e].some(function(x){ return x.key === it.key; })) to[e].push(it); }); };
   /* Form 941 waiting on review (admins) */
   let pa = []; try { pa = arr((await C().kvRead(['gc_payroll_approvals'])).gc_payroll_approvals); } catch (e) {}
   pa.forEach(function(x){ if (x && x.kind === 'f941' && x.status === 'waiting') addAdmins({ key: 'f941:' + s(x.id), title: '🧾 Form 941 for Q' + s(x.q) + ' ' + s(x.year) + ': review and approve', sub: 'due ' + s(x.due), raw: { kind: 'f941', createdAt: x.createdAt, urgency: 'soon' } }); });

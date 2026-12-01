@@ -42,8 +42,13 @@ const TYPES = [
   { id: 'missed', label: 'Missed calls (screened callers)' },
   { id: 'subs', label: 'Sub texts' },
   { id: 'approvals', label: 'Approvals waiting for me (daily summary)' },
-  { id: 'system', label: 'Admin / system alerts (admins only)', adminOnly: true }
+  { id: 'system', label: 'Admin / system alerts (admins only)', adminOnly: true },
+  /* NOTIFYPROF: the per-employee 🔔 Notifications & approvals (_lib/notifyprefs.js) — text switches by lead kind */
+  { id: 'bids', label: 'Commercial leads / bid invitations' },
+  { id: 'resi', label: 'Residential leads' },
+  { id: 'lsa', label: 'Google LSA leads (marking good / bad)' }
 ];
+function NP(){ return require('./notifyprefs.js'); }   /* NOTIFYPROF */
 const BOOL_TYPES = TYPES.filter(t => !t.choice).map(t => t.id);
 const START = /^\s*(start|unstop)\s*[.!]*\s*$/i;
 /* owner 10/28 defaults (used until an admin saves the card): Owner 1 + Owner 2 (OWNERROLE — by role, _lib/owners.js) get emergencies +
@@ -211,6 +216,13 @@ function cleanPerson(p){
     cust: /^(off|mine|all)$/.test(s(p.cust)) ? s(p.cust) : 'off',
     qOff: !!p.qOff, qFrom: hourOf(p.qFrom, 21), qTo: hourOf(p.qTo, 7) };
   BOOL_TYPES.forEach(t => { out[t] = !!p[t]; });
+  /* NOTIFYPROF: the e-mail switches, approval duties, the switches a person chose, when they saved */
+  const mail = {}; Object.keys(obj(p.mail)).slice(0, 30).forEach(k => { if (/^[a-zA-Z]{2,12}$/.test(k)) mail[k] = !!p.mail[k]; }); if (Object.keys(mail).length) out.mail = mail;
+  const appr = {}; Object.keys(obj(p.appr)).slice(0, 30).forEach(k => { if (/^[a-zA-Z]{2,12}$/.test(k)) appr[k] = !!p.appr[k]; }); if (Object.keys(appr).length) out.appr = appr;
+  if (Array.isArray(p.set)) out.set = p.set.map(s).filter(x => /^[tma]:[a-zA-Z]{2,12}$/.test(x)).filter((x, i, l) => l.indexOf(x) === i).slice(0, 60);
+  if (s(p._fe)) out._fe = s(p._fe).slice(0, 40);
+  if (s(p._by)) out._by = low(p._by).slice(0, 120);
+  if (p.v === 2) out.v = 2;
   return out;
 }
 function settings(v){
@@ -244,7 +256,7 @@ function staffList(pp){
   const by = {}, owners = ownerEmails();
   arr(pp.users).forEach(u => {
     const e = low(u.email); if (!staffEmail(e) || !isActiveUser(u)) return;
-    by[e] = { email: e, name: s(u.name) || e, phone: phone10(u.cell || u.mobile || u.phone || u.cellPhone), admin: /^admin$/i.test(s(u.role)) || low(u.payType) === 'owner' };
+    by[e] = { email: e, name: s(u.name) || e, phone: phone10(u.cell || u.mobile || u.phone || u.cellPhone), admin: /^admin$/i.test(s(u.role)) || low(u.payType) === 'owner', u };
   });
   arr(pp.staff).forEach(r => {
     const e = low(r.email); if (!staffEmail(e)) return;
@@ -254,6 +266,9 @@ function staffList(pp){
   });
   owners.forEach(e => { if (by[e]) by[e].admin = true; });
   Object.keys(by).forEach(e => { if (by[e].phone.length !== 10) by[e].phone = ''; });
+  /* NOTIFYPROF: the role key (owner / admin / office / pm / estimator / other — by role, never by name) */
+  const sr = {}; arr(pp.staff).forEach(r => { if (r && r.email) sr[low(r.email)] = s(r.role); });
+  Object.keys(by).forEach(e => { try { by[e].role = NP().roleOf(by[e].u, sr[e], owners.indexOf(e) >= 0); } catch (er) { by[e].role = 'other'; } delete by[e].u; });
   return Object.keys(by).map(e => by[e]).sort((a, b) => a.name.localeCompare(b.name));
 }
 async function load(){ await loadOwners(); try { return settings(await _D.kvGet(KEY)); } catch (e) { return settings(null); } }   /* OWNERROLE: the owners first (the defaults are theirs) */
@@ -265,16 +280,21 @@ function mitigationHolders(pp){
 }
 /* everyone who can get a text now: [{ key, email, phone, p }] — a person's own cell from the card, else from their CRM record;
    the mitigation-manager row → its holder(s) (merged with their own row: either one's switches count) */
+function effOf(set, x){ try { return Object.assign(cleanPerson({}), NP().effective(set.people[x.email] || {}, x.role || 'other', !!set.defaults)); } catch (e) { return set.people[x.email] || cleanPerson({}); } }   /* NOTIFYPROF */
 function resolve(set, pp){
   const list = staffList(pp), by = {}, out = {};
   list.forEach(x => { by[x.email] = x; });
-  Object.keys(set.people).forEach(k => {
+  /* NOTIFYPROF: every staff person's EFFECTIVE row — what they / an admin chose, else the role default (a Project Manager or
+     an Estimator without a row still gets "new leads assigned to me") */
+  const ppl = {}; list.forEach(x => { if (set.people[x.email] || /^(pm|estimator|owner)$/.test(x.role)) ppl[x.email] = effOf(set, x); });
+  Object.keys(set.people).forEach(k => { if (k === ROLE_MIT) ppl[k] = set.people[k]; });
+  Object.keys(ppl).forEach(k => {
     if (k === ROLE_MIT) return;
-    const p = set.people[k], x = by[k]; if (!x) return;
+    const p = ppl[k], x = by[k]; if (!x) return;
     const phone = p.phone || x.phone; if (!p.on || phone.length !== 10) return;
     out[k] = { key: k, email: k, phone, p: p.name ? p : Object.assign({}, p, { name: x.name }) };   /* TEXTEDPM: the text log names the person */
   });
-  const rp = set.people[ROLE_MIT];
+  const rp = ppl[ROLE_MIT];
   if (rp && rp.on) mitigationHolders(pp).forEach(x => {
     const phone = rp.phone || x.phone; if (phone.length !== 10) return;
     if (out[x.email]) { const m = Object.assign({}, out[x.email].p); BOOL_TYPES.forEach(t2 => { m[t2] = m[t2] || rp[t2]; }); out[x.email].p = m; }
@@ -286,14 +306,83 @@ function resolve(set, pp){
 async function save(v, by){
   const pp = await _D.people(), list = staffList(pp), admin = {}, known = {};
   list.forEach(x => { known[x.email] = 1; if (x.admin) admin[x.email] = 1; });
-  const set = settings(v);
+  const set = settings(v); if (!Object.keys(obj(obj(v).people)).length) set.people = {};   /* NOTIFYPROF: nothing sent = nothing changed (never the starting rows over saved ones) */
   Object.keys(set.people).forEach(e => {
     if (e === ROLE_MIT) { const r = set.people[e]; BOOL_TYPES.forEach(t2 => { if (t2 !== 'emerg') r[t2] = false; }); r.cust = 'off'; return; }   /* the role row: emergencies only */
     if (!known[e]) { delete set.people[e]; return; } if (!admin[e]) set.people[e].system = false; });
   delete set.defaults;
-  set.by = low(by); set.at = new Date(now()).toISOString();
-  await _D.kvCas(KEY, () => set);
-  return set;
+  /* NOTIFYPROF (SYNC rules): ONE row at a time is merged into what is saved now — a row from an older copy (its _fe older than the saved
+     row's) never overwrites, a row not sent is kept, the profile's e-mail switches / duties stay; a switch the card changed (against the
+     person's effective value) is marked as chosen. Never a whole list from an old copy. */
+  const role = {}; list.forEach(x => { role[x.email] = x.role || 'other'; });
+  const at = new Date(now()).toISOString(); let outSet = null;
+  await _D.kvCas(KEY, cur => {
+    const base = settings(cur), people = Object.assign({}, base.people);
+    Object.keys(set.people).forEach(e => {
+      const n = set.people[e], o = people[e];
+      if (o && s(o._fe) && (!s(n._fe) || s(n._fe) < s(o._fe))) return;
+      if (e === ROLE_MIT) { people[e] = n; return; }
+      const raw = obj(obj(obj(v).people)[e]), sent = {}; Object.keys(raw).forEach(k => { if (k in n) sent[k] = n[k]; });   /* only the fields this copy sent */
+      const was = NP().effective(o || {}, role[e] || 'other', !!base.defaults), m = Object.assign({}, o || {}, sent);
+      ['mail', 'appr'].forEach(k => { if (!sent[k] && o && o[k]) m[k] = o[k]; });
+      const st = (Array.isArray(n.set) ? n.set : []).concat(Array.isArray(o && o.set) ? o.set : []);
+      ['on'].concat(BOOL_TYPES).forEach(f => { if ((f in sent) && !!sent[f] !== !!was[f] && st.indexOf('t:' + f) < 0) st.push('t:' + f); });
+      if (('cust' in sent) && s(sent.cust) !== s(was.cust) && st.indexOf('t:cust') < 0) st.push('t:cust');
+      m.set = st.filter((x, i, l) => l.indexOf(x) === i); m._fe = s(n._fe) || at; m.v = 2;
+      people[e] = cleanPerson(m);
+    });
+    outSet = { people, by: low(by), at }; return outSet;
+  });
+  return outSet;
+}
+/* NOTIFYPROF: one person's row changed from their profile (a person: their own switches; an admin: anyone's, + the approval duties).
+   who = { email, admin, office }. Never the whole list. → { ok, row, eff } */
+async function savePerson(email, patch, who){
+  email = low(email); who = who || {};
+  if (!staffEmail(email)) return { ok: false, code: 400, error: 'Not a staff e-mail.' };
+  const self = low(who.email) === email, admin = !!who.admin;
+  if (!self && !(admin || who.office)) return { ok: false, code: 403, error: 'Only an admin can change someone else\'s notifications.' };
+  const pp = await _D.people(), list = staffList(pp), x = list.find(y => y.email === email);
+  if (!x) return { ok: false, code: 404, error: 'Not an active staff member.' };
+  const p0 = obj(patch); if ('phone' in p0 && s(p0.phone) && phone10(p0.phone).length !== 10) return { ok: false, code: 400, error: 'Type a 10-digit cell number.' };
+  if (!admin && p0.appr && Object.keys(obj(p0.appr)).length) return { ok: false, code: 403, error: 'Only an admin changes approval duties.' };
+  const at = new Date(now()).toISOString(); let row = null, stale = false;
+  await _D.kvCas(KEY, cur => {
+    const base = settings(cur), people = Object.assign({}, base.people), o = people[email] || {};
+    stale = false; if (s(p0._fe0) && s(o._fe) && s(o._fe) > s(p0._fe0)) stale = true;   /* the page's copy is older than the saved row: the switches it did not touch stay as saved (applyPatch only changes the switches it was sent) */
+    row = cleanPerson(NP().applyPatch(o, Object.assign({}, p0, { name: s(o.name) || x.name }), { canAppr: admin, canSystem: x.admin, at, by: who.email }));
+    people[email] = row;
+    return { people, by: low(who.email), at };
+  });
+  const set = await load();
+  return { ok: true, row, eff: effOf(set, x), stale };
+}
+/* NOTIFYPROF: the 📱 card / the profile show EFFECTIVE rows (the role default where nobody chose) */
+function viewSettings(set, pp){ const out = Object.assign({}, set, { people: Object.assign({}, set.people) }); staffList(pp).forEach(x => { if (out.people[x.email] || /^(pm|estimator)$/.test(x.role)) out.people[x.email] = Object.assign(effOf(set, x), { _fe: s((set.people[x.email] || {})._fe) || undefined }); }); return out; }
+/* NOTIFYPROF: one person's profile view */
+async function personView(email){
+  email = low(email); const set = await load(), pp = await _D.people(), list = staffList(pp), x = list.find(y => y.email === email); if (!x) return null;
+  const N = NP(), W = N.build(set, pp, ownerEmails()), row = set.people[email] || {}, eff = effOf(set, x);
+  return { email, name: x.name, role: x.role, roleLabel: N.ROLE_LABEL[x.role] || x.role, admin: !!x.admin, row, eff, defaults: N.defaults(x.role, !!set.defaults),
+    cell: { alerts: phone10(row.phone).length === 10 ? phone10(row.phone) : '', crm: x.phone, effective: (phone10(row.phone).length === 10 ? phone10(row.phone) : '') || x.phone },
+    duties: N.dutiesOf(W, email), chosen: Array.isArray(row.set) ? row.set : [], kinds: N.KINDS, dutyList: N.DUTIES, _fe: s(row._fe) };
+}
+/* NOTIFYPROF: the cell a staff text goes to: the 📱 text-alerts / profile cell, else the CRM record → '' when none */
+async function cellOf(email){ email = low(email); let pp = {}; try { pp = await _D.people(); } catch (e) {} const set = await load(); const x = staffList(pp).find(y => y.email === email); if (!x) return ''; const p = set.people[email]; return phone10((p && p.phone) || x.phone).length === 10 ? phone10((p && p.phone) || x.phone) : ''; }
+/* NOTIFYPROF (owner 12/1): "📨 Send welcome text" on an employee's profile (an admin presses it) — ONE staff text from the staff-alerts
+   number. A staff text (tag 'staff'): it goes in data-entry mode like every staff alert (_lib/pause PASS_TAGS); never to a phone
+   that texted STOP; logged in the text log (TEXTLOG). Never a customer. */
+async function welcome(email, by){
+  email = low(email); if (!staffEmail(email)) return { ok: false, why: 'not a staff e-mail' };
+  if (env('SMS_ALERTS_OFF') === '1') return { ok: false, why: 'staff texts are off (SMS_ALERTS_OFF)' };
+  let pp = {}; try { pp = await _D.people(); } catch (e) {}
+  const x = staffList(pp).find(y => y.email === email); if (!x) return { ok: false, why: 'not an active staff member' };
+  const ph = await cellOf(email); if (!ph) return { ok: false, why: x.name + ' has no cell number — add it in their profile first' };
+  const opt = await _D.optouts(); if (opt[ph]) return { ok: false, why: tidy(ph) + ' texted STOP — they must text START to the GrayCo number first', to: tidy(ph) };
+  const first = s(x.name).split(/\s+/)[0] || 'there';
+  const body = 'GrayCo: Welcome to GrayCo texts, ' + first + '! You\'ll get your lead and job alerts here. Reply STOP to turn them off.';
+  let r = null; try { r = await sendL(ph, body, fromNum(), 'staff', { who: x.name, email, kind: 'staff', type: 'welcome', by: low(by) }); } catch (e) { r = { ok: false, why: s(e && e.message) }; }
+  return r && r.ok ? { ok: true, to: tidy(ph), text: body } : { ok: false, why: s(r && (r.why || r.error)) || 'Twilio did not send it', to: tidy(ph) };
 }
 
 /* ── quiet hours (Central) ── */
@@ -395,8 +484,21 @@ async function notify(o){
   let want = Object.keys(R).filter(e => wants(R[e].p, e, o, !!admins[e]));
   if (Array.isArray(o.only)) {   /* patch SUBALERT: a sub bid goes only to its estimator(s) — by their CRM cell even before they are on the text list */
     const only = o.only.map(low), sl = {}; staffList(pp).forEach(x => { sl[x.email] = x; });
-    only.forEach(e => { if (!R[e] && sl[e] && sl[e].phone) { const sp = set.people[e]; if (!sp || sp.on !== false) R[e] = { key: e, email: e, phone: sl[e].phone, p: Object.assign({ on: true, newAll: true, name: sl[e].name }, sp || {}) }; } });
+    /* NOTIFYPROF: a row switched off (chosen) = nobody; an "assigned" text needs "New leads assigned to me" (on by default for a PM /
+       an Estimator; a person / an admin may turn it off) */
+    const effE = e => sl[e] ? effOf(set, sl[e]) : (set.people[e] || null);   /* a lead given to them: the role default counts (an old card row "off" was not a choice); anything else: a row "off" = nobody, as before */
+    only.forEach(e => { if (!R[e] && sl[e] && sl[e].phone) { const sp = set.people[e], ef = effE(e); if (!sp || sp.on !== false || (o.type === 'assigned' && ef && ef.onAssigned)) R[e] = { key: e, email: e, phone: phone10((sp && sp.phone) || sl[e].phone).length === 10 ? phone10((sp && sp.phone) || sl[e].phone) : sl[e].phone, p: Object.assign({ on: true, newAll: true, name: sl[e].name }, sp || {}) }; } });
     want = Object.keys(R).filter(e => only.indexOf(e) >= 0);
+    if (o.type === 'assigned') want = want.filter(e => { const sp = set.people[e] || {}; if (NP().chosenOff(sp, 't:on', sp.on) || NP().chosenOff(sp, 't:newMine', sp.newMine)) { (out.skipped.off = out.skipped.off || []).push(e); return false; } return true; });
+    /* NOTIFYPROF: a lead-kind text (o.kind: lsa / resi / bids / emerg) — also everyone whose switch for that kind (or "all new leads") is on;
+       nobody who turned that kind off */
+    if (o.kind) {
+      const tf = { lsa: 'lsa', resi: 'resi', bids: 'bids', emerg: 'emerg' }[o.kind];
+      if (tf) {
+        Object.keys(R).forEach(e => { const p = R[e].p || {}; if (want.indexOf(e) < 0 && p.on && (p[tf] || (o.kind !== 'emerg' && p.newAll))) want.push(e); });
+        want = want.filter(e => { const sp = set.people[e] || {}; const off = NP().chosenOff(sp, 't:' + tf, sp[tf]) && !(o.kind !== 'emerg' && NP().chosen(sp, 't:newAll') && sp.newAll); if (off) (out.skipped.off = out.skipped.off || []).push(e); return !off; });
+      }
+    }
   }
   /* LEADWATCH: people found by role who are not on the staff list (e.g. the marketing manager on another domain) — their own cell */
   arr(o.direct).forEach(d => { const e = low(d.email) || ('direct:' + phone10(d.phone)), ph = phone10(d.phone); if (ph.length !== 10) return; if (!R[e]) R[e] = { key: e, email: e, phone: ph, p: { on: true, name: s(d.name) } }; if (want.indexOf(e) < 0) want.push(e); });
@@ -459,7 +561,7 @@ async function notify(o){
   if ((out.sent || out.skipped.held) && o.lsa && o.lsa.isLsa && !o.lsa.fu) {   /* LSADIRECT: what the first text already carried (no follow-up for it) */
     const body0 = s(typeof o.body === 'function' ? o.body(0, { newbie: false }) : o.text), lid = s(o.lsa.leadId);
     await _D.kvCas(SKEY, v => { const st = loadState(v); st.lsaFu = obj(st.lsaFu); const mk = obj(st.lsaFu[lid]);
-      st.lsaFu[lid] = Object.assign({}, mk, { phone: mk.phone || phone10(o.lsa.phone).length === 10, rec: mk.rec || /▶/.test(body0), sum: mk.sum || /📝/.test(body0), at: mk.at || at }); return st; }).catch(() => {});
+      st.lsaFu[lid] = Object.assign({}, mk, { phone: mk.phone || phone10(o.lsa.phone).length === 10, rec: mk.rec || /▶ (?!Google LSA:)/.test(body0), sum: mk.sum || /📝/.test(body0), at: mk.at || at }); return st; }).catch(() => {});
   }
   if (out.sent && o.lsa) {   /* LSATEXT: the phones that got this LSA lead can answer GOOD / BAD (72 h) */
     const adm = lsaAdmins(), ph2 = go.filter(g => out.to.indexOf(g.email) >= 0 && (!o.lsa.adminsOnly || adm.indexOf(low(g.email)) >= 0)).map(g => g.phone);   /* LEADTXT: an emergency / NEW LEAD code answers from the admins' cells only */
@@ -684,13 +786,18 @@ async function leads(list, raw, isEm){
       /* LSAWORD (owner 11/10: "google lsa lead from 9016927255 wesley says blah blah blah, reply with if the lead is good and who is the PM") */
       const det = lsaL ? lsaDetails(r, x) : '';   /* LSAREC: Google's call length + job type (Google Ads API), when known */
       const cb = lsaL ? lsaCallBits(r, x) : { at: '', rec: '', sum: '' };   /* LSADIRECT: the call time, ▶ recording, transcript summary */
-      const lt = (more, g) => { const head = (em ? '🚨 ' : '') + 'GrayCo: ' + label + ' ' + code + (more ? ' (+' + more + ' more)' : '') + ' from ' + (callPh.length === 10 ? tidy(callPh) + ' ' : '') + clip(name, 40) + det,
+      const rl = lsaL ? lsaRecLink(r, x) : null;   /* LSACALLLINK */
+      const lt = (more, g) => { const head = (em ? '🚨 ' : '') + 'GrayCo: ' + label + ' ' + code + (more ? ' (+' + more + ' more)' : '') + ' from ' + (callPh.length === 10 ? tidy(callPh) + ' ' : '') + clip(name, 40) + (lsaL && callPh.length !== 10 ? ' (no number yet — open lead)' : '') + det,
           tail = lsaHint(code) + ((!g || g.newbie !== false) ? lsaHowto(code) : ''),   /* HOWTO (owner 11/10): the how-to only in a person's first month · LEADTXT: the short GOOD / BAD + code hint always */ said = s(msg).replace(/\s+/g, ' '), room = MAX - head.length - tail.length - link.length - 10;
         const callNote = /call to the office/.test(label) ? (callPh.length === 10 ? ' Missed it? Call them back from your cell.' : ' Google did not send the number: open the LSA app → Leads to call back.') : '';   /* LSACALL (owner 11/10) */   /* LSACALL2 */
         const more2 = (cb.at ? ' Called ' + cb.at + '.' : '') + (cb.sum ? ' 📝 ' + clip(cb.sum, 120) : '') + (cb.rec ? ' ▶ ' + cb.rec : '');   /* LSADIRECT */
         const room2 = room - more2.length;
+        if (lsaL) {   /* LSACALLLINK: the phone and the recording / Google LSA link always; the excerpt, the summary, the how-to, the call note go first */
+          const said2 = said && !callNote && !cb.sum ? ' says "' + clip(said, 90) + '"' : '', sum2 = cb.sum ? ' 📝 ' + clip(cb.sum, 120) : '', how = (!g || g.newbie !== false) ? lsaHowto(code) : '';
+          return fitMax([head, '.', cb.at ? ' Called ' + cb.at + '.' : '', lsaRecTxt(rl), ' ' + link + lsaHint(code)], [said2, callNote, sum2, '', how]);
+        }
         return head + (said && !callNote && !cb.sum && room2 > 12 ? ' says "' + clip(said, room2) + '".' : '.') + callNote + more2 + ' ' + link + tail; };   /* LEADLINK */
-      try { out.push(await notify({ type: 'lead', lsa: { leadId: s(x.id), code, name: clip(name, 60), phone: callPh, link: s(obj(r.leadExtra).lsaLink || r.lsaLink), said: clip(s(msg).replace(/\s+/g, ' '), 140), em: !!em, isLsa: lsaL, label }, text: lt(0), body: lt, link, only: lsaAdmins(), thread: ph ? 'p:' + ph : 'lsa:' + s(x.id), emergency: em }));   /* a texter's lead and their first text collapse into one alert */ } catch (e) { out.push({ error: s(e && e.message) }); }
+      try { out.push(await notify({ type: 'lead', lsa: { leadId: s(x.id), code, name: clip(name, 60), phone: callPh, link: s(obj(r.leadExtra).lsaLink || r.lsaLink), said: clip(s(msg).replace(/\s+/g, ' '), 140), em: !!em, isLsa: lsaL, label }, text: lt(0), body: lt, link, only: lsaAdmins(), kind: em ? 'emerg' : lsaL ? 'lsa' : 'resi', thread: ph ? 'p:' + ph : 'lsa:' + s(x.id), emergency: em }));   /* NOTIFYPROF: kind — the profile switches add / take off people */   /* a texter's lead and their first text collapse into one alert */ } catch (e) { out.push({ error: s(e && e.message) }); }
       const custTxt = await require('./automations.js').isOn('lead_qualify_text').catch(() => false);   /* CUSTTEXT2 (owner 11/19): the qualify ask is ON again ("they'll vet our calls better") — its own switch */
       if (custTxt && lsaL && !obj(r.leadExtra).lsaCall) try { out.push({ lsaAsk: await lsaAsk(callPh, { leadId: s(x.id), code, name, em, svc: s(obj(r.leadExtra).service || r.service || x.title) }) }); } catch (e) { out.push({ lsaAskError: s(e && e.message) }); }   /* LSAFLOW */
       else if (custTxt && !lsaL && /website lead/i.test(label) && callPh.length === 10) try { out.push({ webAsk: await webAsk(callPh, { leadId: s(x.id), name, em, svc: s(obj(r.leadExtra).service || r.service || '') }) }); } catch (e) { out.push({ webAskError: s(e && e.message) }); }   /* WEBTEXT */
@@ -706,7 +813,7 @@ async function leads(list, raw, isEm){
       if (bidRole !== 'prime') { out.push({ bid: true, role: bidRole || 'unmarked', crmOnly: true }); continue; }
       const bcode = lsaCode(x.id);
       const bt = 'GrayCo PRIME BID ' + bcode + ': ' + clip(s(x.title || r.title || r.name) || 'new bid', 70) + (to ? ' for ' + clip(to, 40) : '') + (where ? ' · ' + clip(where, 30) : '') + (dueS ? ' · due ' + dueS : ' · due date not found — add it') + ' (' + clip(s(r.source || x.source) || 'Lead Inbox', 30) + ') ' + link + lsaHint(bcode);
-      try { out.push(Object.assign(await notify({ type: 'lead', text: bt, body: () => bt, link, only: only || [], thread: 'bid:' + s(x.key || x.id), leadId: s(x.key || x.id),
+      try { out.push(Object.assign(await notify({ type: 'lead', kind: 'bids', text: bt, body: () => bt, link, only: only || [], thread: 'bid:' + s(x.key || x.id), leadId: s(x.key || x.id),
         lsa: { leadId: s(x.id), code: bcode, name: clip(s(x.title || r.title), 60), phone: '', link: '', said: '', em: false, isLsa: false, label: 'prime bid', codeOnly: true, adminsOnly: true } }), { bid: true, role: 'prime' })); } catch (e) { out.push({ error: s(e && e.message) }); }
       continue;
     }
@@ -762,6 +869,15 @@ function lsaCallBits(r, x){
   const sum = ex.callTranscript && s(ex.callTranscript.summary) ? s(ex.callTranscript.summary) : '';
   return { at, rec, sum, vm: recs.some(z => z.kind === 'voicemail') };
 }
+/* LSACALLLINK (owner 12/1: "the LSA leads in the text should send a link to the recordings with phone numbers so I can call them directly
+   from the lead text"): the caller's number written plainly — "(901) 555-0142" (iPhone / Android make it tap-to-call) — or "no number yet —
+   open lead"; and where to hear the call: our own office-line recording (the CRM lead page that plays it — never a raw Twilio URL), else
+   Google's recording link, else the lead's page in Google LSA (the CRM's "Open in Google LSA" link) */
+function lsaPhoneTxt(ph){ ph = phone10(ph); return ph.length === 10 ? tidy(ph) : 'no number yet — open lead'; }
+function lsaRecLink(r, x){ const cb = lsaCallBits(r, x); if (cb.rec) return { url: cb.rec, ours: /#leads&lead=/.test(cb.rec) }; const it = Object.assign({}, obj(x), obj(r), { leadExtra: Object.assign({}, obj(obj(x).leadExtra), obj(obj(r).leadExtra)) }); return { url: lsaLinkOf(it), lsa: true }; }
+function lsaRecTxt(rl){ return rl && rl.url ? (rl.lsa ? ' ▶ Google LSA: ' : ' ▶ ') + rl.url : ''; }
+/* ≤ 300 characters: the fixed parts (code, phone, links) always stay; the optional ones go first, in order (the excerpt first) */
+function fitMax(fixed, opt){ const parts = opt.slice(); const join = () => fixed.map((f, i) => f + (parts[i] || '')).join(''); let out = join(); while (out.length > MAX && parts.some(Boolean)) { const k = parts.findIndex(Boolean); parts[k] = ''; out = join(); } return out.length > MAX ? clip(out, MAX) : out; }
 function isLsaLead(r, x){ const it = Object.assign({}, r || {}, x || {}), ex = obj(it.leadExtra); return it.lsaCheck === 'pending' || ex.lsaCheck === 'pending' || /google\s*lsa|local\s*services/i.test([it.source, it.leadSource, ex.leadSource].map(s).join(' ')); }
 function lsaCode(id){ const h = require('crypto').createHash('sha256').update(s(id)).digest('hex'), A = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; let c = ''; for (let i = 0; i < 4; i++) c += A[parseInt(h.slice(i * 2, i * 2 + 2), 16) % A.length]; return c; }
 function lsaAdmins(){ return ownerEmails(); }   /* OWNERROLE: Owner 1 and Owner 2 (by role) */
@@ -893,7 +1009,8 @@ async function lsaApply(ph, who, isAdm, verb, rec, reason, o){
   let gc = null; if (good) { try { gc = await goodCust(rec.leadId, pm); } catch (e) {} }
   if (good && selfPm) { try { await pmReplied(rec.leadId); await goodLadder(rec.leadId); } catch (e) {} }   /* LEADWATCH: an owner who takes it himself has answered as its PM; an owner's GOOD <code> <PM> waits for that PM's reply */   /* CUSTTEXT2: "a PM will reach out shortly" · LEADWATCH: the GOOD ladder */
   let pmTx = null; if (good && pm && rec.isLsa !== false && low(pm.email) !== low(who.email)) { try { pmTx = await pmAssignText(pm, { leadId: rec.leadId, code: rec.code, name: rec.name, phone: rec.phone, notes, by: who.name || who.email, em: !!rec.em }); } catch (e) {} }   /* LSAFLOW2: the PM's GrayCo text */
-  const gTxt = selfPm ? 'GOOD — it\'s yours (you answered it). To give it to someone else reply GOOD ' + rec.code + ' <PM>.' + (gc && gc.sent ? ' The customer is told a PM will reach out shortly.' : '') : (pm ? 'GOOD — PM ' + pm.name + ' assigned; ' + pm.name.split(' ')[0] + ' is told' + (gc && (gc.sent || gc.skipped === 'already sent') ? ' and the customer is told a PM will reach out shortly.' : ' (nothing goes to the customer).') : 'GOOD — no PM set: pick the PM in CRM Approvals (or reply GOOD ' + rec.code + ' <PM name>).') + (notes ? ' Notes saved on the lead.' : '');
+  let pmNoCell = false; if (good && pm && !selfPm && low(pm.email)) { try { pmNoCell = !(await cellOf(pm.email)); } catch (e) {} }   /* NOTIFYPROF */
+  const gTxt = selfPm ? 'GOOD — it\'s yours (you answered it). To give it to someone else reply GOOD ' + rec.code + ' <PM>.' + (gc && gc.sent ? ' The customer is told a PM will reach out shortly.' : '') : (pm ? 'GOOD — PM ' + pm.name + ' assigned; ' + pm.name.split(' ')[0] + ' is told' + (gc && (gc.sent || gc.skipped === 'already sent') ? ' and the customer is told a PM will reach out shortly.' : ' (nothing goes to the customer).') : 'GOOD — no PM set: pick the PM in CRM Approvals (or reply GOOD ' + rec.code + ' <PM name>).') + (notes ? ' Notes saved on the lead.' : '') + (pmNoCell ? ' ' + pm.name + ' has no cell number — add it in their profile to text them.' : '');
   let conf = null; if (!o.quiet) { try { conf = await sendL(ph, 'GrayCo: ' + rec.code + ' ' + clip(rec.name, 40) + ' marked ' + (good ? gTxt : 'BAD (' + clip(reason || 'no reason given', 50) + ') — closed, no PM.' + (rec.isLsa !== false ? ' Dispute it in Google: ' + (await lsaAcct(rec.link)) : '')) + more, leadNum()); } catch (e) {} }
   const line = lsaShort(rec) + ' — ' + (good ? (pm ? 'GOOD, PM ' + pm.name + ' assigned' : 'GOOD, no PM yet (GOOD ' + rec.code + ' <PM>)') + (notes ? ', notes saved' : '') : 'BAD (' + clip(reason || 'no reason given', 40) + '), closed');
   return { res: { handled: true, staff: who.email, lsa: rec.leadId, good, reason: good ? '' : reason, pm: pm ? pm.name : '', pmAsked, notes, saved: r, pmText: pmTx, confirmed: !!(conf && conf.ok) }, line };
@@ -1317,7 +1434,22 @@ async function lsaVetted(o){
   return notify({ type: 'lead', lsa: { leadId: id, code, name, phone: ph, link: '', said: clip(s(o.note), 140), em: false, isLsa: true, label }, text: lt(0), body: lt, link: site() + '/#leads', only: lsaAdmins(), thread: 'p:' + ph });
 }
 /* a lead assigned later (bid-alerts.js notifyAssigned) */
-async function assigned(x, raw){
+/* NOTIFYPROF (owner 12/1: "when we give a lead to [a PM] on crm or grayco text send it to his phone number too"): the assignee's text as
+   before (pmAssignText / pmLeadText / the "assigned" alert — the PM / Estimator roles have "New leads assigned to me" on by default);
+   + noCell when that person has no cell anywhere (the CRM says so where the lead is assigned). ctx.coBid: the second person on a
+   commercial bid (the Senior Roofing PM) — not their lead: a text only when their "Commercial leads / bid invitations" text is on. */
+async function assigned(x, raw, ctx){
+  ctx = ctx || {}; const em = low(x && x.assigneeEmail);
+  let noCell = false; if (em) { try { noCell = !(await cellOf(em)); } catch (e) { noCell = false; } }
+  let r;
+  if (ctx.coBid) {
+    let on = false; try { const set = await load(), pp = await _D.people(), sx = staffList(pp).find(y => y.email === em); on = !!(sx && effOf(set, sx).on && effOf(set, sx).bids); } catch (e) { on = false; }
+    r = on ? await notify({ type: 'assigned', text: 'bid invitation (you are the second person on it): ' + clip(x.title, 60), link: site() + '/#leads', only: [em], mine: [em], thread: 'lead:' + s(x.key || x.id) + ':co', leadId: s(x.key || x.id), hold: true })
+      : { sent: 0, skipped: 'second person on a commercial bid — their commercial bid texts are off' };
+  } else r = await assigned0(x, raw);
+  return noCell ? Object.assign({}, r || {}, { noCell: true, noCellName: s(x.assignee) }) : r;
+}
+async function assigned0(x, raw){
   /* LSAFLOW2 (owner 11/19: "when we assign it, it's sent to the PM"): a Google LSA lead given to a PM — any way (GOOD <code> <PM> by text,
      the CRM, the office) — → the PM's GrayCo text (pmAssignText: name, number, job type, recording, notes, the CRM link, "Reply BAD …"),
      once per lead and PM */
@@ -1331,7 +1463,9 @@ async function assigned(x, raw){
      (name, number, what they asked, the CRM link), once per lead and PM, whether or not they are on the 📱 Text alerts list */
   const lw = Object.assign({}, obj(y), obj(raw)); if (!s(lw.id)) lw.id = s(x.key || x.id); if (y && !s(lw.inboxId)) lw.inboxId = s(y.id);
   if (low(x.assigneeEmail) && LWc().isCustomer(lw)) { const r2 = await pmLeadText({ name: s(x.assignee), email: low(x.assigneeEmail) }, lw, { by: s(x.assignedBy) }); return r2 && r2.already ? { sent: 0, already: true, to: [low(x.assigneeEmail)] } : r2; }
-  return notify({ type: 'assigned', text: 'lead assigned to you: ' + clip(x.title, 60) + (x.assignedBy ? ' (by ' + clip(x.assignedBy, 24) + ')' : ''), link: site() + '/#leads', thread: 'lead:' + s(x.key || x.id), mine: [x.assigneeEmail], leadId: s(x.key || x.id) });   /* TEXTEDPM: on the lead's timeline */
+  /* NOTIFYPROF: by their cell even before they are on the text list (only-mode) — "New leads assigned to me" decides (a PM / an Estimator: on by default) */
+  const em0 = low(x.assigneeEmail); let want0 = false; try { const set0 = await load(), sx0 = staffList(await _D.people()).find(y => y.email === em0); const ef0 = sx0 ? effOf(set0, sx0) : null; want0 = !!(ef0 && ef0.onAssigned && ef0.newMine); } catch (e) { want0 = false; }
+  return notify({ type: 'assigned', text: 'lead assigned to you: ' + clip(x.title, 60) + (x.assignedBy ? ' (by ' + clip(x.assignedBy, 24) + ')' : ''), link: site() + '/#leads', thread: 'lead:' + s(x.key || x.id), mine: [x.assigneeEmail], only: want0 ? [em0] : undefined, leadId: s(x.key || x.id) });   /* TEXTEDPM: on the lead's timeline */
 }
 /* ── LEADWATCH (owner 11/19: "I need to make sure all my leads don't get ignored, get sent to PM etc.") ──
    pmLeadText  — a customer lead (not Google LSA: pmAssignText) given to a PM → "GrayCo: website lead K7Q2 for you: <name> 📞 <number> …
@@ -1380,7 +1514,7 @@ async function lsaUnmarkedText(x){
   const only = lsaAdmins().concat(officeEmails(pp)).map(low).filter((e, i, a) => e && a.indexOf(e) === i);
   if (!only.length) return { skipped: 'nobody marks Google leads' };
   const c = obj(x.contact), code = lsaCode(leadId), ph = phone10(c.phone), nm = clip(s(c.name).replace(/^Google LSA caller.*$/i, ''), 30);
-  const text = 'GrayCo: Google LSA call ' + code + ' not marked yet — mark 👍 Good or 👎 Bad: ' + crmLink(leadId) + (nm ? ' · ' + nm : '') + (ph.length === 10 ? ' 📞 ' + tidy(ph) : '') + ' (or reply GOOD ' + code + ' / BAD ' + code + ' <why>)';
+  const text = fitMax(['GrayCo: Google LSA call ' + code + ' not marked yet — mark 👍 Good or 👎 Bad: ' + crmLink(leadId), ' 📞 ' + lsaPhoneTxt(ph) + lsaRecTxt(lsaRecLink(x, x)), ' (or reply GOOD ' + code + ' / BAD ' + code + ' <why>)'], [nm ? ' · ' + nm : '', '', '']);   /* LSACALLLINK: the number + the recording / Google LSA link */
   return notify({ type: 'lead', text, body: () => text, link: site() + '/#leads', only, thread: 'lsa:' + leadId + ':unmarked', leadId, hold: true,
     lsa: { leadId, code, name: nm || 'Google caller', phone: ph, link: lsaLinkOf(x), said: '', em: false, isLsa: true, fu: true, label: 'Google LSA lead', codeOnly: true, adminsOnly: false } });
 }
@@ -1434,8 +1568,9 @@ async function approvals(email, n){
 async function textable(email){
   email = low(email); if (env('SMS_ALERTS_OFF') === '1' || !staffEmail(email)) return false;
   const set = await load(); let pp = {}; try { pp = await _D.people(); } catch (e) { pp = {}; }
-  const sp = set.people[email]; if (sp && sp.on === false) return false;
+  const sp = set.people[email];
   const x = staffList(pp).find(y => y.email === email); if (!x) return false;
+  if (sp && sp.on === false && !effOf(set, x).on) return false;   /* NOTIFYPROF: the effective switch (a PM is on by default) */
   const ph = phone10((sp && sp.phone) || x.phone); if (ph.length !== 10) return false;
   let opt = {}; try { opt = await _D.optouts(); } catch (e) { opt = {}; }
   return !opt[ph];
@@ -1691,8 +1826,9 @@ async function pmAssignText(pm, o){
   let claim = false;
   await _D.kvCas(SKEY, v => { const st = loadState(v); claim = false; if (low(obj(st.lsaPmTx[leadId]).pm) === em) return undefined; st.lsaPmTx[leadId] = { pm: em, at: new Date(now()).toISOString() }; claim = true; return st; }).catch(() => { claim = true; });
   if (!claim) return { already: true };
-  const text = 'GrayCo: Google LSA lead ' + code + ' for you' + (byN ? ' from ' + clip(byN.split(/\s+/)[0], 20) : '') + ': ' + nm + (ph.length === 10 ? ' 📞 ' + tidy(ph) : '') + (job ? ' · ' + job : '')
-    + (cb.rec ? ' ▶ ' + cb.rec : '') + (notes ? ' Notes: ' + notes : '') + ' CRM: ' + (await lwLinkFor(leadId)) + ' Reply BAD ' + code + ' <reason> if it\'s not a real lead.';
+  /* LSACALLLINK: the number (or "no number yet — open lead") + the recording / Google LSA link always; the notes are shortened first */
+  const text = fitMax(['GrayCo: Google LSA lead ' + code + ' for you' + (byN ? ' from ' + clip(byN.split(/\s+/)[0], 20) : '') + ': ' + nm + ' 📞 ' + lsaPhoneTxt(ph) + (job ? ' · ' + job : '') + lsaRecTxt(lsaRecLink(x, x)), ' CRM: ' + (await lwLinkFor(leadId)) + ' Reply BAD ' + code + ' <reason> if it\'s not a real lead.'],
+    [notes ? ' Notes: ' + notes : '', '']);
   const res = await notify({ type: 'assigned', text, body: () => text, link: site() + '/#leads', only: [em], mine: [em], thread: 'lsa:' + leadId + ':pm:' + em, leadId, hold: true, sqOnly: true, emergency: emg,
     lsa: { leadId, code, name: nm, phone: ph, link: lsaLinkOf(x), said: '', em: emg, isLsa: true, fu: true, label: 'Google LSA lead', staffEmail: em, staffName: s(pm.name), codeOnly: false, adminsOnly: false, done: '' } });
   /* LEADWATCH (owner 11/19): "the PM must reply" — no reply is not good any more: the reply ladder (this text = the PM's step; 1 hour apart the office,
@@ -1915,5 +2051,5 @@ async function lsaAgeCheck(){
   return out;
 }
 
-module.exports = { lsaUnmarkedText, escClose,custFrom, sendC, jobReady, lsaQualifiedG, goodLadder, escStart, pmAppt, LSA_DISPUTE_WINDOW_H, LSA_WARN_LEFT_H, lsaEscTick, goodCust, pmLeadText, speedText, bidDueText, pmAssignText, lsaBad, lsaDisputed, lsaMark, lsaMine, lsaAgeCheck, _lsaQualified: lsaQualified, loadOwners, lsaAdmins, lsaFollowUp, lsaIntake, lsaAssign, lsaPms, lsaDefaultPm, lsaSetDefaultPm, lsaList, sevenOk, bundleTexts, lsaCallBits, HOLD_KEY, emqArm, emqSend, emqOnCustomer, emqDue, _emqText: emqText, lsaCustOf, webAsk, _findJob: findJob, apptText, lsaVetted, jobNote, lsaAsk, lsaCustomer, lsaPmText, _lsaCode: lsaCode, _lsaParseMulti: lsaParseMulti, _isLsaLead: isLsaLead, _lsaReply: lsaReply, _D: _D, _isSubBid: isSubBid, ROLE_MIT, DEFAULT_PEOPLE, resolve, mitigationHolders, leadText, KEY, SKEY, TYPES, RATE_MS, REPLY_MS, settings, cleanPerson, staffList, load, save, notify, flushHeld, staffInbound, isStaffPhone, inboundText, missedCall, leads, assigned, approvals, textable, system,
+module.exports = { lsaPhoneTxt, lsaRecLink, fitMax, viewSettings, personView, savePerson, cellOf, welcome, effOf, ownerEmails, lsaUnmarkedText, escClose,custFrom, sendC, jobReady, lsaQualifiedG, goodLadder, escStart, pmAppt, LSA_DISPUTE_WINDOW_H, LSA_WARN_LEFT_H, lsaEscTick, goodCust, pmLeadText, speedText, bidDueText, pmAssignText, lsaBad, lsaDisputed, lsaMark, lsaMine, lsaAgeCheck, _lsaQualified: lsaQualified, loadOwners, lsaAdmins, lsaFollowUp, lsaIntake, lsaAssign, lsaPms, lsaDefaultPm, lsaSetDefaultPm, lsaList, sevenOk, bundleTexts, lsaCallBits, HOLD_KEY, emqArm, emqSend, emqOnCustomer, emqDue, _emqText: emqText, lsaCustOf, webAsk, _findJob: findJob, apptText, lsaVetted, jobNote, lsaAsk, lsaCustomer, lsaPmText, _lsaCode: lsaCode, _lsaParseMulti: lsaParseMulti, _isLsaLead: isLsaLead, _lsaReply: lsaReply, _D: _D, _isSubBid: isSubBid, ROLE_MIT, DEFAULT_PEOPLE, resolve, mitigationHolders, leadText, KEY, SKEY, TYPES, RATE_MS, REPLY_MS, settings, cleanPerson, staffList, load, save, notify, flushHeld, staffInbound, isStaffPhone, inboundText, missedCall, leads, assigned, approvals, textable, system,
   inQuiet, quietNow, centralHour, compose, wants, _D };
