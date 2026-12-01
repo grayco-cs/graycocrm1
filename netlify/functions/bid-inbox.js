@@ -98,6 +98,7 @@ const BF = require('./_lib/bid-filter.js');   /* patch BIDFILTER: the always-on 
 const EW = require('./_lib/envwords.js');   /* patch LEADBOTH: the ☢️ asbestos / lead / mold words (kept + tagged) */
 const BR = require('./_lib/bid-role.js');   /* patch PRIMESUB: 🏛 prime (to the owner) or 🔧 sub (to a GC) */
 const BM = require('./_lib/bid-merge.js');   /* patch BIDMERGE: one lead per project, every GC and trade on it */
+const BG = require('./_lib/bid-gcs.js');   /* patch BIDGCS: who is a GC (not a plan room / architect / owner), which link is whose, junk links out */
 
 const KV = 'gc_lead_inbox', KV_SET = 'gc_lead_inbox_settings', KV_NOTE = 'gc_lead_inbox_notices';
 const KEEP_ACTIVE = 600, KEEP_DISMISSED = 3000;
@@ -751,7 +752,7 @@ function bmAddedKeys(before, it){ const o = {}; BM_LISTS.forEach(f => { const k 
 /* fold one invitation's GC into the project; returns { from, to } when the project's earliest bid due moved SOONER */
 function bmFold(hit, rec, seed, dueWas, t){
   const g = BM.addGc(seed, BM.gcOf(rec, t));
-  hit.gcs = g.gcs.slice(0, 40);
+  hit.gcs = bgKind(g.gcs.slice(0, 40), rec);   /* patch BIDGCS */
   hit.trades = uniqBy(arr(hit.trades).concat(BM.tradesOf(hit)), x => low(x)).slice(0, 40);
   const line = g.added && hit.gcs.length > 1 ? '+1 GC: ' + BM.gcLine(g.gc) : g.newTrades.length ? '+ ' + BM.gcLine(Object.assign({}, g.gc, { packages: [] }), g.newTrades) : '';
   if (line) hit.history = arr(hit.history).concat([{ at: t, type: 'bidmerge', text: line.slice(0, 300) }]).slice(-40);
@@ -763,6 +764,13 @@ function bmFold(hit, rec, seed, dueWas, t){
     return { from: dueWas, to: s(hit.bidDue) };
   }
   return null;
+}
+/* patch BIDGCS: the invitation's GC row says what kind of party it is (read from its own e-mail when it came in; a person's answer on the
+   CRM page — the gc_bid_gc_kinds memory — wins over it there) */
+function bgKind(gcs, rec){
+  const k = rec && rec.gcKind; if (!k || !k.kind) return gcs;
+  const key = BM.gcOf(rec).key;
+  return gcs.map(g => g && g.key === key && !g.kind ? Object.assign({}, g, { kind: k.kind, kindSure: !!k.sure, kindWhy: s(k.why).slice(0, 120) }) : g);
 }
 function uniqBy(list, key){ const seen = {}, out = []; list.forEach(x => { const k = key(x); if (!k || seen[k]) return; seen[k] = 1; out.push(x); }); return out; }
 function fill(dst, src, fields){ fields.forEach(f => { if ((dst[f] == null || dst[f] === '' || (Array.isArray(dst[f]) && !dst[f].length)) && src[f] != null && src[f] !== '') dst[f] = src[f]; }); }
@@ -776,7 +784,7 @@ function upsert(items, rec){
     const it = Object.assign({}, rec, { status: 'new', rev: 1, receivedAt: t, updatedAt: t, sources: rec.sources || [{ name: rec.source, at: t, ref: rec.sourceRef || '' }] });
     delete it.addendum; delete it.sourceRef;
     { const br = BR.roleOf(it); if (br.role) { it.bidRole = br.role; it.bidRoleWhy = br.why; } }   /* patch PRIMESUB: stored on the item, copied to its lead */
-    if (bmBid(rec)) { it.gcs = [BM.gcOf(rec, t)]; const ct = BM.cleanTitle(it.title, it.city); if (ct && ct !== it.title) { it.titleRaw = it.title; it.title = ct.slice(0, 200); } }   /* patch BIDMERGE: the project, not one trade ('UrgentVet - Memphis') */
+    if (bmBid(rec)) { it.gcs = bgKind([BM.gcOf(rec, t)], rec); const ct = BM.cleanTitle(it.title, it.city); if (ct && ct !== it.title) { it.titleRaw = it.title; it.title = ct.slice(0, 200); } }   /* patch BIDMERGE: the project, not one trade ('UrgentVet - Memphis') */
     if (rec.addendum) { it.addenda = [{ n: rec.addendum, at: t, subject: rec.sourceRef || '' }]; it.addendumCount = rec.addendum; it.flag = 'Addendum #' + rec.addendum + ' received'; }
     items.push(it);
     return { items: trim(items), action: 'added', id: it.id };
@@ -886,6 +894,15 @@ function recordsFrom(mail, ai, links, hint, stored, rawRef){
       emails: [emailRow], emailIds: mail.id ? [mail.id] : [], rawRef, notes, addendum: isAdd ? (parseInt(addN, 10) || 1) : 0,
       needsReview: !ai.ok, aiConfidence: L.confidence != null ? +L.confidence : null, origin: 'email'
     };
+    { /* patch BIDGCS (owner 12/1: "SAYS 4 GCS BUT 3 ARE website or architects"): what the e-mail's GC / due-to company is (a GC, a plan room,
+         an architect, the owner — with the e-mail's own words as evidence), and its links: unsubscribe / click trackers / bare homepages out,
+         each labelled (View this RFP / Send Bid / Bidding / an addendum …) and a GC's RFP action stamped with whose it is */
+      const ev = { text: [mail.subject, s(mail.text).slice(0, 8000)].join('\n'), mails: [{ fromName: mail.from.name, from: mail.from.email, subject: mail.subject }], owner: rec.owner, rows: [] };
+      const cands = [rec.dueToCompany, rec.gc].map(s).filter(Boolean), gi = cands.findIndex(n => { const v = BG.kindOf(n, ev); return v.kind === 'gc' && v.sure; });
+      const fv = cands.length ? BG.kindOf(BM.gcOf(rec).name, ev) : null;
+      if (fv && fv.kind) rec.gcKind = { kind: fv.kind, sure: fv.sure, why: fv.why };
+      rec.plansLinks = BG.cleanLinks(rec.plansLinks, { gc: gi >= 0 ? cands[gi] : '' });
+    }
     EW.tag(rec, [title, L.scope_summary, arr(L.trades).join(' '), L.notes, mail.subject, mail.text.slice(0, 3000)].join(' '));   /* patch LEADBOTH: ☢️ asbestos / lead / mold — the CRM lists it on Environmental (a GC bid also on Construction) */
     if (!rec.contact.email && mail.from.domain && !/grayco-cs\.com$/.test(mail.from.domain) && !boardOf(mail.from.domain)) rec.contact = { name: rec.contact.name || mail.from.name, email: mail.from.email, phone: rec.contact.phone };
     return rec;

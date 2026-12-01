@@ -1,0 +1,161 @@
+<script id="gc-patch-bidgcs">
+/* __BIDGCS_CORE_BEGIN__ netlify/functions/_lib/bid-gcs.js, inlined word for word: */
+/* __BIDGCS_CORE_END__ */
+</script>
+<script id="gc-patch-bidgcs-ui">
+/* ── patch BIDGCS (owner 12/1, a PlanHub bid lead: "SAYS 4 GCS BUT 3 ARE website or architects, Linkous is a GC, so I need the links to
+   where these bids come from so our estimator can click whoever it is we have to bid for.") ──────────────────────────────────────────
+   The lead drawer's ⏰ Bid section, read at draw time (nothing on a lead is written):
+     Bid to:  🏢 only the real GCs (window._gcBidGcsCore.parties — plan rooms / platforms / websites, architects / engineers and the
+              owner never count); a name nobody can be sure of gets a "?" chip with ✓ GC / ✕ Not a GC — the answer is remembered for
+              that company name on every bid (gc_kv gc_bid_gc_kinds, a person's answer; the machine never writes it); below it, small:
+              "via PlanHub · BuildingConnected · Architect: 4FDesign · Owner: …".
+     Plans & links: grouped by whose — each GC with a "Bid for: <GC> → 📤 Send Bid" button and its labelled links (🔗 View this RFP ·
+              📤 Send Bid · ✋ Bidding), then 📐 Plans & documents (plan room, solicitation, addenda by number and date), then 🌐 Platforms
+              (the project's page on PlanHub …), then other links; unsubscribe, e-mail trackers, bare homepages and duplicates hidden
+              (counted in one small line). Files stored in the CRM and "Add link" stay as they were.
+   The Leads list's Bid-to column and the 🔗 N GCs chip count the same GCs. */
+(function(){
+'use strict';
+var W = window, D = document, KEY = 'gc_bid_gc_kinds';
+function C(){ return W._gcBidGcsCore || null; }
+function s(v){ return v == null ? '' : String(v).trim(); }
+function low(v){ return s(v).toLowerCase(); }
+function arr(v){ return Array.isArray(v) ? v : []; }
+function esc(v){ return s(v).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+var MEM = {}, VER = 1, LOADED = 0;
+try { var m0 = JSON.parse(localStorage.getItem(KEY) || '{}'); if (m0 && typeof m0 === 'object' && !Array.isArray(m0)) MEM = m0; } catch (e) {}
+function load(){
+  if (Date.now() - LOADED < 120000 || typeof W._gcCloudGet !== 'function') return;
+  LOADED = Date.now();
+  try { Promise.resolve(W._gcCloudGet(KEY)).then(function(v){ if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { v = null; } }
+    if (!v || typeof v !== 'object' || Array.isArray(v)) return; var ch = false;
+    Object.keys(v).forEach(function(k){ var x = v[k]; if (x && (x.kind === 'gc' || x.kind === 'not') && (!MEM[k] || s(x.at) > s(MEM[k].at))) { MEM[k] = x; ch = true; } });
+    if (ch) { VER++; CACHE = {}; CN = 0; try { localStorage.setItem(KEY, JSON.stringify(MEM)); } catch (e) {} redraw(); } }, function(){}); } catch (e) {}
+}
+function me(){ try { var u = (W._crm && W._crm.user) || null; if (u && u.name) return s(u.name); } catch (e) {} try { return s(localStorage.getItem('grayco_user')) || 'a person'; } catch (e) { return 'a person'; } }
+function save(){ try { localStorage.setItem(KEY, JSON.stringify(MEM)); } catch (e) {} try { W.__GC_MANUAL_SAVE__ = true; if (W._supaUpsertNow) W._supaUpsertNow(KEY, MEM); else if (W._supaUpsert) W._supaUpsert(KEY, MEM); } catch (e) {} setTimeout(function(){ try { W.__GC_MANUAL_SAVE__ = false; } catch (e) {} }, 1500); }
+function answer(name, kind){
+  var c = C(); if (!c) return; var k = c.keyOf(name); if (!k) return;
+  MEM[k] = { kind: kind === 'gc' ? 'gc' : 'not', name: s(name), at: new Date().toISOString(), by: me() };
+  VER++; CACHE = {}; CN = 0; save(); redraw();
+  toast(kind === 'gc' ? '✓ ' + s(name) + ' is a GC — remembered for every bid' : '✕ ' + s(name) + ' is not a GC — remembered for every bid');
+}
+function redraw(){ try { var H = W._gcLeadsHub; if (!H) return; var id = H.ui && H.ui().open; if (H.redraw) H.redraw(); if (id && H.open) H.open(id); } catch (e) {} }
+function toast(msg){ try { var t = D.createElement('div'); t.setAttribute('data-gc-keep', '1'); t.className = 'gcl-toast bgc-toast'; t.setAttribute('role', 'status'); t.textContent = msg; D.body.appendChild(t); setTimeout(function(){ t.remove(); }, 4200); } catch (e) {} }
+
+/* one answer per lead object and memory version */
+var CACHE = {}, CN = 0, PC = typeof WeakMap === 'function' ? new WeakMap() : null;
+function partiesOf(l, item, extra){
+  var c = C(); if (!c || !l) return null; load();
+  var sig = VER + '|' + arr(extra).join('\u0001');
+  if (PC && typeof l === 'object') { var h = PC.get(l); if (h && h.sig === sig && h.item === item) return h.v; }
+  var v = c.parties(l, { item: item || null, memory: MEM, extra: extra });
+  if (PC && typeof l === 'object') PC.set(l, { sig: sig, item: item, v: v });
+  return v;
+}
+/* the verdict on one name for one lead: 'gc' (sure), 'unsure', 'not' */
+function verdict(name, l, item){
+  var c = C(); if (!c || !s(name)) return 'gc'; load();
+  var k = VER + '|' + s(l && l.id) + '|' + (item ? 'i' + s(item.rev) : '') + '|' + low(name);
+  if (CACHE[k]) return CACHE[k];
+  if (++CN > 5000) { CACHE = {}; CN = 0; }
+  var ev = c.evidence(l || {}, item || null); ev.memory = MEM;
+  ev.rows = arr(l && l.gcs).filter(function(g){ return g && c.keyOf(g.name) === c.keyOf(name); });
+  var v = c.kindOf(name, ev);
+  return (CACHE[k] = v.kind === 'gc' ? (v.sure ? 'gc' : 'unsure') : 'not');
+}
+function maybeGc(name, l, item){ return verdict(name, l, item) !== 'not'; }
+/* the Bid-to cell of the Leads list: { txt, names (sure GCs), unsure, k } */
+function bidCell(names, l, fallback, item){
+  var sure = [], uns = [];
+  arr(names).forEach(function(n){ var v = verdict(n, l, item); if (v === 'gc') sure.push(n); else if (v === 'unsure') uns.push(n); });
+  var txt = sure.length > 1 ? sure.length + ' GCs' : sure.length ? sure[0] : uns.length ? uns[0] + ' ?' : s(fallback);
+  if (sure.length && uns.length) txt += ' +' + uns.length + ' ?';
+  return { txt: txt, names: sure.length ? sure : uns, sure: sure, unsure: uns, k: low(txt) };
+}
+
+/* ── the drawer ── */
+function chipQ(g, l){
+  return '<span class="bgc-q" data-bgc-key="' + esc(g.key) + '"><span class="bgc-qn" title="' + esc('Not sure this is a GC: ' + g.why + '. Tap ✓ GC or ✕ Not a GC — remembered for every bid.') + '">' + esc(g.name) + ' <b>?</b></span>'
+    + '<button type="button" class="bgc-a yes" data-bgc-ans="gc" data-bgc-name="' + esc(g.name) + '" title="It is a GC we bid to — remembered for every bid">✓ GC</button>'
+    + '<button type="button" class="bgc-a no" data-bgc-ans="not" data-bgc-name="' + esc(g.name) + '" title="Not a GC (a plan room, architect, owner …) — remembered for every bid">✕ Not a GC</button></span>';
+}
+function bidToHtml(l, item, names, fallback){
+  var P = partiesOf(l, item, names); if (!P) return '';
+  var n = P.gcs.length;
+  var line = n ? '<span class="bgc-gcn" title="' + esc(P.gcs.map(function(g){ return g.name + ': ' + g.why; }).join('\n')) + '">🏢 ' + esc(n + ' GC' + (n === 1 ? '' : 's') + ': ' + P.gcs.map(function(g){ return g.name; }).join(' · ')) + '</span>'
+    : P.unsure.length ? '🏢 <span class="note">no sure GC yet</span>' : esc(P.owners[0] || (fallback && maybeGc(fallback, l, item) ? fallback : '') || '—');
+  var info = [];
+  if (P.platforms.length) info.push('via ' + P.platforms.join(' · '));
+  if (P.architects.length) info.push('Architect: ' + P.architects.join(' · '));
+  if (P.owners.length && (n || P.unsure.length)) info.push('Owner: ' + P.owners.join(' · '));
+  if (P.not.length) info.push('Not GCs: ' + P.not.join(' · '));
+  return '<div class="kv bgc-to" data-bgc-gcs="' + n + '"><span>Bid to:</span> ' + line + '</div>'
+    + (P.unsure.length ? '<div class="bgc-qs">' + P.unsure.map(function(g){ return chipQ(g, l); }).join('') + '</div>' : '')
+    + (info.length ? '<div class="note bgc-info">' + esc(info.join(' · ')) + '</div>' : '');
+}
+function a(o, cls){ return '<a class="' + (cls || 'bgc-l') + '" data-bgc-what="' + esc(o.what) + '" target="_blank" rel="noopener" href="' + esc(o.url) + '" title="' + esc((o.whose ? o.whose + ' — ' : '') + o.text + (o.board ? ' on ' + o.board : '') + (o.name ? ' — ' + o.name : '') + '\n' + o.url) + '">' + o.icon + ' ' + esc(o.text) + '</a>'
+  + (o.why ? ' <span class="note">' + esc(o.why) + '</span>' : o.stored ? ' <span class="note">also stored in the CRM</span>' : ''); }
+function linksHtml(l, item, names){
+  var c = C(), P = partiesOf(l, item, names); if (!c || !P) return '';
+  var L = c.links(l, { item: item || null, memory: MEM, parties: P }), h = '';
+  L.gcs.forEach(function(g){
+    if (!g.links.length && !g.primary) return;
+    h += '<div class="bgc-gc" data-bgc-gc="' + esc(g.name) + '"><div class="bgc-gh"><b>' + esc(g.name) + '</b>' + (g.unsure ? ' <span class="bgc-unsure" title="Not sure this is a GC — answer above">?</span>' : '') + (g.boards.length ? ' <span class="bgc-src">' + esc(g.boards.join(' · ')) + '</span>' : '') + '</div>'
+      + (g.primary ? '<a class="bgc-bid" data-bgc-bid="' + esc(g.name) + '" target="_blank" rel="noopener" href="' + esc(g.primary.url) + '">Bid for: ' + esc(g.name) + ' → ' + (/^mailto:/.test(g.primary.url) ? '✉️ ' : g.primary.text === 'Send Bid' ? '📤 ' : '') + esc(g.primary.text) + '</a>' : '')
+      + (g.links.length ? '<div class="bgc-ln">' + g.links.map(function(o){ return a(o); }).join('<span class="bgc-dot"> · </span>') + '</div>' : '') + '</div>';
+  });
+  if (L.noGc.length) h += '<div class="bgc-gc"><div class="bgc-gh"><b>GC not named</b> <span class="note">— which GC sent these is not in the e-mail</span></div><div class="bgc-ln">' + L.noGc.map(function(o){ return a(o); }).join('<span class="bgc-dot"> · </span>') + '</div></div>';
+  var grp = function(t, list, cls){ return list.length ? '<div class="bgc-grp ' + cls + '"><div class="bgc-h">' + t + '</div>' + list.map(function(o){ return '<div class="bgc-r">' + a(o) + '</div>'; }).join('') + '</div>' : ''; };
+  h += grp('📐 Plans &amp; documents', L.docs, 'bgc-docs') + grp('🌐 Platforms', L.platforms, 'bgc-plat') + grp('🔗 Other links', L.other, 'bgc-oth');
+  var hd = L.hidden, bits = [];
+  if (hd.unsubscribe) bits.push(hd.unsubscribe + ' unsubscribe'); if (hd.tracker) bits.push(hd.tracker + ' e-mail tracker' + (hd.tracker === 1 ? '' : 's')); if (hd.homepage) bits.push(hd.homepage + ' homepage' + (hd.homepage === 1 ? '' : 's')); if (hd.duplicate) bits.push(hd.duplicate + ' duplicate' + (hd.duplicate === 1 ? '' : 's'));
+  if (bits.length) h += '<div class="note bgc-hid">Hidden: ' + esc(bits.join(', ')) + '</div>';
+  return h ? '<div class="bgc-plans">' + h + '</div>' : '';
+}
+var ROW = /<div class="row"><a target="_blank" rel="noopener" href="[^"]*" style="font-weight:700">🔗 [\s\S]*?↗<\/a>(?:<span class="note">[\s\S]*?<\/span>)?<\/div>/g;
+function plansHtml(l, item, old, names){
+  old = String(old || ''); var g = ''; try { g = linksHtml(l, item, names); } catch (e) { return old; }
+  if (!g) return old;
+  var at = old.search(ROW), body = old.replace(ROW, '').replace('<div class="note">No plans yet.</div>', '');
+  if (at < 0) { var j = body.indexOf('<div class="row"><input type="text" data-d="planurl"'); at = j < 0 ? body.length : j; }
+  else { var pre = old.slice(0, at).replace(ROW, ''); at = pre.length; }
+  return body.slice(0, at) + g + body.slice(at);
+}
+/* the 🔗 N GCs chip (BIDMERGE): only rows that may be GCs; the count only sure ones */
+function gcRows(rows, l){ return arr(rows).filter(function(g){ return g && maybeGc(g.name, l); }); }
+function sureRows(rows, l){ return arr(rows).filter(function(g){ return g && verdict(g.name, l) === 'gc'; }); }
+
+D.addEventListener('click', function(e){
+  var b = e.target && e.target.closest && e.target.closest('[data-bgc-ans]'); if (!b) return;
+  e.preventDefault(); e.stopPropagation();
+  answer(b.getAttribute('data-bgc-name'), b.getAttribute('data-bgc-ans'));
+}, true);
+function css(){
+  if (D.getElementById('gc-bidgcs-css')) return;
+  var st = D.createElement('style'); st.id = 'gc-bidgcs-css';
+  st.textContent = [
+    '.bgc-qs{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 2px}',
+    '.bgc-q{display:inline-flex;align-items:center;gap:4px;flex-wrap:wrap;background:#fff7e6;border:1px solid #f1c27d;border-radius:999px;padding:3px 4px 3px 10px;font:13px Arial;color:#5b3b00}',
+    '.bgc-q .bgc-qn b{color:#b45309}',
+    '.bgc-a{border:1px solid #d6d3ea;background:#fff;color:#241968;border-radius:999px;padding:5px 10px;font:700 12px Arial;cursor:pointer;min-height:30px}',
+    '.bgc-a.yes{border-color:#86c79a;color:#14532d}.bgc-a.no{border-color:#e5a3a3;color:#7f1d1d}',
+    '.bgc-info{margin:2px 0 4px;font-size:12px;color:#6b6790}',
+    '.bgc-plans{display:flex;flex-direction:column;gap:8px;margin:4px 0 8px}',
+    '.bgc-gc{border:1px solid #e4e1f3;border-left:4px solid #241968;border-radius:8px;padding:8px 10px;background:#fbfaff}',
+    '.bgc-gh{font:14px Arial;color:#1b1640;margin:0 0 6px}.bgc-src{font-size:12px;color:#6b6790;background:#eeecf8;border-radius:6px;padding:1px 6px;margin-left:4px}',
+    '.bgc-unsure{display:inline-block;background:#fde68a;color:#7c2d12;border-radius:999px;padding:0 6px;font-weight:700}',
+    '.bgc-bid{display:inline-block;background:#d4a017;color:#1b1640;text-decoration:none;font:700 14px Arial;padding:9px 12px;border-radius:8px;margin:0 0 6px;max-width:100%;box-sizing:border-box;overflow-wrap:anywhere}',
+    '.bgc-bid:hover{filter:brightness(1.05)}',
+    '.bgc-ln{font:13px Arial;line-height:1.9}.bgc-ln a,.bgc-r a{color:#241968;font-weight:700;text-decoration:none;overflow-wrap:anywhere}.bgc-ln a:hover,.bgc-r a:hover{text-decoration:underline}.bgc-dot{color:#9a96b8}',
+    '.bgc-grp{border:1px solid #ece9f7;border-radius:8px;padding:6px 10px}.bgc-h{font:700 12px Arial;color:#6b6790;text-transform:uppercase;letter-spacing:.03em;margin:0 0 4px}',
+    '.bgc-r{font:13px Arial;padding:3px 0}.bgc-hid{font-size:12px;color:#8a86a8}'
+  ].join('\n');
+  (D.head || D.documentElement).appendChild(st);
+}
+css();
+W._gcBidGcs = { verdict: verdict, maybeGc: maybeGc, bidCell: bidCell, bidToHtml: bidToHtml, plansHtml: plansHtml, linksHtml: linksHtml, parties: partiesOf, gcRows: gcRows, sureRows: sureRows, answer: answer,
+  ver: function(){ load(); return VER; }, memory: function(){ return JSON.parse(JSON.stringify(MEM)); }, KEY: KEY };
+})();
+</script>
