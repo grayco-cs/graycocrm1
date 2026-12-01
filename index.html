@@ -70745,9 +70745,10 @@ console.log('[GC] Register writes land once per burst; reads see the newest valu
 /* ===== Alert admin + office about any active job that has no PM assigned ===== */
 (function(){
   'use strict';
+  var SCANC=null;
   function pushTask(store, label, note){
     try{
-      var list=JSON.parse(localStorage.getItem(store)||'[]');
+      var list=SCANC&&SCANC[store]?SCANC[store]:JSON.parse(localStorage.getItem(store)||'[]'); if(SCANC) SCANC[store]=list;   /* patch FIELDOPEN: once per scan, not once per job (gc_office_tasks is ~700 KB) */
       // Dedup: don't re-add the same job's missing-PM alert if it's still open.
       if(list.some(function(t){ return t && !t.done && t.label===label; })) return;
       // Do NOT re-open a system alert someone already ticked off by hand. A
@@ -70775,6 +70776,7 @@ console.log('[GC] Register writes land once per burst; reads see the newest valu
     }catch(e){}
   }
   function scan(){
+    SCANC={};
     try{
       var projects=((window._crm&&window._crm.projects)||[]).filter(Boolean);
       var openLabels=[];
@@ -70795,6 +70797,7 @@ console.log('[GC] Register writes land once per burst; reads see the newest valu
       clearResolved('gc_admin_tasks', openLabels);
       clearResolved('gc_office_tasks', openLabels);
     }catch(e){ console.warn('no-pm scan', e); }
+    SCANC=null;
   }
   setTimeout(scan, 8000);
   setInterval(scan, 45000);
@@ -149775,13 +149778,16 @@ function state(force){
   /* BADGEFIX (owner 11/19, the Field home's "Today's to-dos 584" while the To-Do said ~160): the list is built again when the jobs /
      invoices arrive or change — a list built before the job list was there kept every older job's paper (PAPERS drops those by
      the job's dates) for up to a minute, longer on a phone that holds its screen updates */
-  try { var ds = projects().length + ':' + invoices().length; if (ds !== dataSig) { dataSig = ds; force = true; } } catch (e) {}
+  var dsF = false; try { var ds = projects().length + ':' + invoices().length; if (ds !== dataSig) { dataSig = ds; dsF = true; } } catch (e) {}   /* patch FIELDOPEN: dsF, see below */
   var vw = vas() ? 'vas:' + myKey() + ':' + W._gcVAS.label() : '';   /* patch VAS: another person's list → build it again */
   if (vw !== vasWho) { vasWho = vw; force = true; }
   try { vw = W._gcCo ? W._gcCo.filter() : ''; if (vw !== coWho) { coWho = vw; force = true; } } catch (e) {}   /* patch COLEAK2 */
   /* patch LEADPERF: with no To-Do on screen (only the menu badge asks) a list nothing changed in is rebuilt every 60 s, not 12 s — on the
      live-size data a rebuild is 80-280 ms, so every 12 s the Leads (or any) page froze for the badge; a change still rebuilds at once (dirty) */
-  if (force || dirty || !STATE || Date.now() - STATE.at > (hosts().length ? 12000 : 60000)) { dirty = false; STATE = build(); }
+  /* __GC_PATCH_FIELDOPEN__ (owner 12/1, Field "lags when you first open"): with no To-Do on screen only a badge / tile number asks — a list
+     the arriving syncs mark dirty again and again is rebuilt at most every 8 s (each build 150-370 ms on a phone), not on every ask */
+  if (!force && (dsF || dirty) && STATE && !hosts().length && Date.now() - STATE.at < 8000) { dirty = true; return STATE; }
+  if (force || dsF || dirty || !STATE || Date.now() - STATE.at > (hosts().length ? 12000 : 60000)) { dirty = false; STATE = build(); }
   return STATE;
 }
 
@@ -206747,7 +206753,10 @@ function render(force){
   });
   h += '</div>';
   var _fpTop = el.querySelector('.fh-wrap > .gc-ra-top'), _fpBot = el.querySelector('.fh-wrap > .gc-ra-bot'), _fpSt = el.scrollTop;   /* FIELDPERF */
+  var _foK = []; Array.prototype.forEach.call(el.children, function(c){ if (!c.id || !c.hasAttribute('data-gc-keep')) return; var pv = c.previousElementSibling; while (pv && pv.id && pv.hasAttribute('data-gc-keep')) pv = pv.previousElementSibling; _foK.push([c, pv && pv.classList.length ? pv.classList[0] : '']); });   /* patch FIELDOPEN */
   el.innerHTML = h;
+  try { var _foAt = {}; _foK.forEach(function(x){ var c = x[0], k = x[1]; if (D.getElementById(c.id)) return; var an = _foAt[k] || (k ? el.querySelector(':scope > .' + k) : null);
+    if (an) an.insertAdjacentElement('afterend', c); else if (k) el.appendChild(c); else el.insertBefore(c, el.firstChild); _foAt[k] = c; }); } catch (e) {}   /* the 🔔 card etc. stay (no wipe, no flicker) */
   try { var _fpW = el.querySelector('.fh-wrap'); if (_fpW) { if (_fpTop) { _fpW.insertBefore(_fpTop, _fpW.firstChild); var _fpTl = _fpW.querySelector('.fh-tiles'); if (_fpTl && !_fpTl.children.length) _fpTl.style.display = 'none'; } if (_fpBot) _fpW.appendChild(_fpBot); } if (_fpSt) el.scrollTop = _fpSt; } catch (e) {}   /* FIELDPERF: no flash, no jump */
   paintSync(); paintTabs(m.n);
 }
@@ -247693,7 +247702,8 @@ function esc(v){ return String(v == null ? '' : v).replace(/[&<>"']/g, function(
 function lsGet(k){ try { return localStorage.getItem(k); } catch (e) { return null; } }
 function lsSet(k, v){ try { localStorage.setItem(k, v); } catch (e) {} }
 function warn(e){ try { console.warn('[GC AWAY]', e && e.message || e); } catch (x) {} }
-function toast(t){ try { var d = D.createElement('div'); d.setAttribute('data-gc-keep', '1'); d.className = 'gc-away-toast'; d.textContent = t; d.style.cssText = 'position:fixed;bottom:84px;left:50%;transform:translateX(-50%);background:#0f2440;color:#fff;padding:10px 16px;border-radius:10px;z-index:2147483600;font:600 14px Inter,Arial,sans-serif;max-width:92vw;box-shadow:0 6px 24px rgba(0,0,0,.3)'; D.body.appendChild(d); later(function(){ d.remove(); }, 4500); } catch (e) {} }
+function toast(t){ t = s(t); if (!t || /^[⚠️\s]*$/.test(t)) t = '⚠ Could not turn notifications on — try again.';   /* patch FIELDOPEN: never an empty box */
+  try { var d = D.createElement('div'); d.setAttribute('data-gc-keep', '1'); d.className = 'gc-away-toast'; d.textContent = t; d.style.cssText = 'position:fixed;bottom:84px;left:50%;transform:translateX(-50%);background:#0f2440;color:#fff;padding:10px 16px;border-radius:10px;z-index:2147483600;font:600 14px Inter,Arial,sans-serif;max-width:92vw;box-shadow:0 6px 24px rgba(0,0,0,.3)'; D.body.appendChild(d); later(function(){ d.remove(); }, 4500); } catch (e) {} }
 function first(n){ return s(n).split(/\s+/)[0] || s(n); }
 function myEmail(){ try { return low(W.__GC_AUTH__ && W.__GC_AUTH__.email && W.__GC_AUTH__.email()); } catch (e) { return ''; } }
 function signedIn(){ return !!myEmail(); }
@@ -247732,19 +247742,42 @@ function needsHomeScreen(){ return iosDev() && !standalone(); }
 function swReg(){ return navigator.serviceWorker.register('/crm-push-sw.js', { scope: '/' }).then(function(){ return navigator.serviceWorker.ready; }); }
 function endpoint(){ if (!pushSupported()) return Promise.resolve(''); try { return navigator.serviceWorker.getRegistration('/').then(function(r){ return r && r.pushManager ? r.pushManager.getSubscription() : null; }).then(function(x){ return x ? x.endpoint : ''; }, function(){ return ''; }); } catch (e) { return Promise.resolve(''); } }
 function b64u(str){ var b = atob(s(str).replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s(str).length + 3) % 4)); var u = new Uint8Array(b.length); for (var i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u; }
+/* patch FIELDOPEN: every failure in plain English (owner 12/1: an iPhone showed a white box with only ⚠️) */
+var HOME_MSG = '📲 On iPhone, notifications only work from the GrayCo app on your Home Screen: tap Share → Add to Home Screen, open GrayCo from there, then tap Turn on.';
+var BLOCK_MSG = '🔕 Notifications are blocked for GrayCo on this phone — iPhone: Settings → Notifications → GrayCo → Allow (Android: tap the lock by the address → Notifications → Allow).';
+function keysMsg(){ return isAdmin() ? '⚠ Phone notifications aren\'t set up on the server yet — the owner needs to add the VAPID keys in Netlify. Texts / e-mails still come.' : '⚠ Phone notifications are not available yet. Approvals still come by text or e-mail.'; }
+function failMsg(e, step){
+  var n = s(e && e.name), m = s(e && e.message);
+  if (needsHomeScreen()) return HOME_MSG;
+  if (n === 'NotAllowedError' || (W.Notification && W.Notification.permission === 'denied')) return BLOCK_MSG;
+  if (n === 'TypeError' && /fetch|network|load/i.test(m) || /no internet|offline|network/i.test(m) || navigator.onLine === false) return '⚠ No internet — try again when this phone has signal.';
+  if (step === 'sw') return '⚠ The notification helper could not start on this phone' + (m ? ' (' + m.slice(0, 80) + ')' : '') + ' — close GrayCo, open it again and tap Turn on.';
+  if (n === 'InvalidCharacterError' || n === 'InvalidAccessError' || /applicationServerKey|server key|p256/i.test(m)) return isAdmin() ? '⚠ The server\'s notification key is not valid — the owner needs to check the VAPID keys in Netlify.' : '⚠ Phone notifications are not available yet. Approvals still come by text or e-mail.';
+  if (n === 'AbortError' || n === 'InvalidStateError' || step === 'sub') return '⚠ This phone\'s push service did not answer' + (m ? ' (' + m.slice(0, 80) + ')' : '') + ' — try again in a minute with Wi-Fi or cell data on.';
+  return '⚠ Could not turn notifications on' + (m ? ': ' + m.slice(0, 120) : n ? ' (' + n + ')' : '') + ' — try again.';
+}
 function pushOn(){
-  if (!pushSupported() || needsHomeScreen()) { howTo(); return Promise.resolve(false); }
-  var perm;
+  if (needsHomeScreen()) { howTo(); return Promise.resolve(false); }
+  if (!pushSupported()) { toast('⚠ This browser cannot show notifications. Approvals still come by text or e-mail.'); return Promise.resolve(false); }
+  var perm, step = 'perm';
   try { perm = Notification.requestPermission(); } catch (e) { perm = Promise.resolve(Notification.permission); }   /* first, straight from the tap (iPhone asks only then) */
   return Promise.resolve(perm).then(function(p){
-    if (p !== 'granted') { toast(p === 'denied' ? '🔕 Notifications are blocked for GrayCo — iPhone: Settings → Notifications → GrayCo → Allow.' : 'Notifications were not turned on.'); return false; }
+    if (p !== 'granted') { toast(p === 'denied' ? BLOCK_MSG : '🔕 Notifications were not turned on — tap Turn on again and choose Allow.'); return false; }
+    step = 'state';
     return refresh(true).then(function(st){
-      if (!st || !st.push || !st.push.ready) { toast('⚠ Phone notifications are not set up on the server yet (Netlify VAPID keys). Texts / e-mails still come.'); return false; }
-      return swReg().then(function(reg){ return reg.pushManager.getSubscription().then(function(x){ return x || reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64u(st.push.key) }); }); })
-        .then(function(sub){ var j = sub.toJSON ? sub.toJSON() : sub; return call({ op: 'subscribe', sub: { endpoint: j.endpoint, keys: j.keys }, device: device(), ua: s(navigator.userAgent).slice(0, 120) }); })
-        .then(function(r){ if (r && r.ok) { toast('🔔 Notifications are on for this phone — a test is on its way.'); call({ op: 'test' }); } else toast('⚠ ' + ((r && r.error) || 'Could not turn them on.')); return refresh(true).then(function(){ return !!(r && r.ok); }); });
+      if (!st) { toast('⚠ No internet — try again when this phone has signal.'); return false; }
+      if (!st.ok) { toast('⚠ The GrayCo server did not answer' + (st.error ? ' (' + s(st.error).slice(0, 80) + ')' : '') + ' — try again.'); return false; }
+      if (!st.push || !st.push.ready || !s(st.push.key)) { toast(keysMsg()); return false; }
+      step = 'sw';
+      return swReg().then(function(reg){ step = 'sub'; return reg.pushManager.getSubscription().then(function(x){ return x || reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64u(st.push.key) }); }); })
+        .then(function(sub){ step = 'save'; var j = sub.toJSON ? sub.toJSON() : sub; return call({ op: 'subscribe', sub: { endpoint: j.endpoint, keys: j.keys }, device: device(), ua: s(navigator.userAgent).slice(0, 120) }); })
+        .then(function(r){
+          if (r && r.ok) { toast('🔔 Notifications are on for this phone — a test is on its way.'); call({ op: 'test' }); }
+          else toast(r && r.__status === 0 ? '⚠ No internet — try again when this phone has signal.' : '⚠ Could not save this phone on the server' + (r && r.error ? ' (' + s(r.error).slice(0, 100) + ')' : '') + ' — try again.');
+          return refresh(true).then(function(){ return !!(r && r.ok); });
+        });
     });
-  }).catch(function(e){ toast('⚠ ' + s(e && e.message).slice(0, 120)); return false; });
+  }).catch(function(e){ toast(failMsg(e, step)); return false; });
 }
 function pushOff(){
   if (!pushSupported()) return Promise.resolve(false);
@@ -247952,17 +247985,38 @@ function feed(){
 
 /* ── painting: the Field card, ☰ More, 💎, Team access, My Profile, the "covering" note ── */
 function fieldHome(){ return D.querySelector('#_gcJobPick.gc-fh'); }
+/* patch FIELDOPEN (owner 12/1: "keeps coming back and going away"): decided once the server state is known (live), never shown again on
+   this page once this phone is on or a Turn on failed, and the Field home redraw no longer wipes it. iPhone Safari (not the Home Screen app):
+   a one-line hint instead of Turn on (Later: 7 days). Server push keys missing: only admins see it. A browser without push: nothing. */
+var PC = { onSeen: false, fail: 0 };
+function cardMode(){
+  if (needsHomeScreen()) return 'home';
+  if (!pushSupported()) return '';
+  if (STATE && STATE.push && !STATE.push.ready && !isAdmin()) return '';
+  return 'push';
+}
 function fieldCard(){
   var home = fieldHome(), c = D.getElementById('gc-away-pushcard');
-  var want = !!home && signedIn() && live() && !pushIsOn() && !(Date.now() - (+lsGet('gc_away_push_later') || 0) < 3 * 864e5);
+  if (pushIsOn()) PC.onSeen = true;
+  var mode = live() ? cardMode() : '', sk = mode === 'home' ? 'gc_away_home_later' : 'gc_away_push_later', sms = mode === 'home' ? 7 * 864e5 : 3 * 864e5;
+  var want = !!home && signedIn() && live() && !!mode && !PC.onSeen && !PC.fail && !(Date.now() - (+lsGet(sk) || 0) < sms);
   if (!want) { if (c) c.remove(); return; }
-  if (c && home.contains(c)) return;
+  if (c && home.contains(c) && c.getAttribute('data-mode') === mode) return;
   if (c) c.remove();
-  c = D.createElement('div'); c.id = 'gc-away-pushcard'; c.setAttribute('data-gc-keep', '1');
-  c.style.cssText = 'background:#ecfdf5;border:1px solid #10b981;border-radius:12px;padding:10px 12px;margin:8px 0;display:flex;gap:10px;align-items:center;flex-wrap:wrap;font:13.5px Inter,Arial,sans-serif;color:#064e3b';
-  c.innerHTML = '<span style="font-size:22px">🔔</span><span style="flex:1;min-width:160px"><b>Get your approvals on this phone</b><br><span style="font-size:12px">' + (needsHomeScreen() ? 'iPhone: Share → Add to Home Screen, open GrayCo from there, then tap Turn on.' : 'A notification for each new approval — tap it to open that one.') + '</span></span>' +
-    '<button type="button" data-gcaway-card="on" style="' + BTN + 'background:#16a34a;color:#fff">' + (needsHomeScreen() ? 'How' : 'Turn on') + '</button><button type="button" data-gcaway-card="later" style="border:none;background:none;color:#065f46;cursor:pointer;font-size:12px">Later</button>';
-  c.onclick = function(e){ var b = e.target.closest && e.target.closest('[data-gcaway-card]'); if (!b) return; e.stopPropagation(); if (b.getAttribute('data-gcaway-card') === 'later') { lsSet('gc_away_push_later', String(Date.now())); c.remove(); return; } pushOn(); };
+  c = D.createElement('div'); c.id = 'gc-away-pushcard'; c.setAttribute('data-gc-keep', '1'); c.setAttribute('data-mode', mode);
+  if (mode === 'home') {
+    c.style.cssText = 'background:#ecfdf5;border:1px solid #10b981;border-radius:12px;padding:8px 12px;margin:8px 0;display:flex;gap:8px;align-items:center;flex-wrap:wrap;font:13px Inter,Arial,sans-serif;color:#064e3b';
+    c.innerHTML = '<span style="flex:1;min-width:160px">📲 <b>Approvals on this phone:</b> Share → Add to Home Screen, then open GrayCo from there.</span>' +
+      '<button type="button" data-gcaway-card="how" style="border:1px solid #10b981;background:#fff;color:#065f46;border-radius:8px;padding:6px 10px;font-weight:800;cursor:pointer">How</button><button type="button" data-gcaway-card="later" style="border:none;background:none;color:#065f46;cursor:pointer;font-size:12px">Later</button>';
+  } else {
+    c.style.cssText = 'background:#ecfdf5;border:1px solid #10b981;border-radius:12px;padding:10px 12px;margin:8px 0;display:flex;gap:10px;align-items:center;flex-wrap:wrap;font:13.5px Inter,Arial,sans-serif;color:#064e3b';
+    c.innerHTML = '<span style="font-size:22px">🔔</span><span style="flex:1;min-width:160px"><b>Get your approvals on this phone</b><br><span style="font-size:12px">A notification for each new approval — tap it to open that one.</span></span>' +
+      '<button type="button" data-gcaway-card="on" style="' + BTN + 'background:#16a34a;color:#fff">Turn on</button><button type="button" data-gcaway-card="later" style="border:none;background:none;color:#065f46;cursor:pointer;font-size:12px">Later</button>';
+  }
+  c.onclick = function(e){ var b = e.target.closest && e.target.closest('[data-gcaway-card]'); if (!b) return; e.stopPropagation(); var a = b.getAttribute('data-gcaway-card');
+    if (a === 'later') { lsSet(sk, String(Date.now())); c.remove(); return; }
+    if (a === 'how') { howTo(); return; }
+    b.disabled = true; pushOn().then(function(ok){ if (!ok) { PC.fail = Date.now(); } b.disabled = false; try { fieldCard(); } catch (x) {} }, function(){ PC.fail = Date.now(); try { fieldCard(); } catch (x) {} }); };
   home.insertBefore(c, home.firstChild);
 }
 function live(){ return !!(STATE && STATE.me && STATE.push); }   /* the real server answered (nothing is painted before) */
