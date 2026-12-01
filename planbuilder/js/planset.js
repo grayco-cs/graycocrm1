@@ -324,7 +324,8 @@ async function reread(S, s) {
 }
 
 // ---------------------------------------------------------------- the review canvas
-async function showSheet(S, s) {
+function showSheet(S, s) { return drawSheet(S, s).catch(e => { if (!S.closed) console.warn(e); }); }   // a render cut short when the window closes is fine
+async function drawSheet(S, s) {
   if (!s || S.closed) return;
   const cv = $('#ps-canvas'); if (!cv) return;
   const k = Math.min(3, 3600 / Math.max(s.W, s.H));
@@ -333,6 +334,7 @@ async function showSheet(S, s) {
     const c = document.createElement('canvas'); c.width = Math.round(vp.width); c.height = Math.round(vp.height);
     const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height);
     await page.render({ canvasContext: x, viewport: vp }).promise; page.cleanup();
+    if (S.closed) return;
     if (S.img && S.img.c) { S.img.c.width = S.img.c.height = 0; }
     S.img = { i: s.i, c, k };
   }
