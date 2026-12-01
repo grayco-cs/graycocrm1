@@ -31266,7 +31266,7 @@ function doSave(update){
       if(_versions.length>50) _versions=_versions.slice(_versions.length-50);
     }
     var _carry={};
-    ['fromPlan','pbPlanName','pbWritten','pbDeleted','pbArchived','pbTotals','pbSyncedAt','leadId',/* patch PBEST */'pid','estBuilderId','pdf','pdfDocId','pdfId','pdfName','pdfAt','_sentAt','sentAt','sentTo','createdAt','firstSavedAt','source','_proposalDocId','proposalDocId','contractId','jobId','winner','won','_winner','pm','pmName','pmEmail'].forEach(function(k){ if(_prev[k]!==undefined && est[k]===undefined) _carry[k]=_prev[k]; });   /* patch ESTMATH2 */
+    ['fromPlan','pbPlanName','pbWritten','pbDeleted','pbArchived','pbTotals','pbSyncedAt','leadId',/* patch PBEST */'pid','estBuilderId','pdf','pdfDocId','pdfId','pdfName','pdfAt','_sentAt','sentAt','sentTo','createdAt','firstSavedAt','source','_proposalDocId','proposalDocId','contractId','jobId','winner','won','_winner','pm','pmName','pmEmail','proposalTemplate'].forEach(function(k){ if(_prev[k]!==undefined && est[k]===undefined) _carry[k]=_prev[k]; });   /* patch ESTMATH2 */
     Object.assign(est, _carry);
     est.versions=_versions;
     est.versionNo=_versions.length+1;
@@ -31277,6 +31277,7 @@ function doSave(update){
     estimates.unshift(est);
   }
   est.jobType=(qs('ej-type')||{}).value||'';est.savedAt=new Date().toISOString();est.updatedAt=est.savedAt;   /* patch EST */
+  try{ if(window._gcEstTpl&&window._gcEstTpl.onSave) window._gcEstTpl.onSave(est); }catch(_pt){}   /* patch FIELDDOCS: 📄 Proposal template */
   try{ _slot._savedEstId=_stableId; }catch(_e){}
   // HARDENED PERSISTENCE: write this saved estimate to every store so it can never look 'lost'
   // and always appears in the Saved Estimates tab (and the CRM's Estimates tab).
@@ -204582,12 +204583,14 @@ function applyTpl(html, t, est){
   }
   return html;
 }
-function proposalHtml(e){
+function proposalHtml(e, o){   /* patch FIELDDOCS: o.tpl — a template id, or 'std' = the GrayCo standard */
   var t = tpl(), lines = sellLines(e);
   var est = Object.assign({}, e, { lines: lines, totalCharge: totalOf(e) || lines.reduce(function(a, x){ return a + x.charge; }, 0) });
   var html = builtIn(est);
   if (!html) html = '<!DOCTYPE html><html><head><meta charset="UTF-8"><title>GrayCo Proposal</title></head><body><h1>GrayCo Construction Services, LLC</h1><div>(901) 585-0944 · billing@grayco-cs.com · TN License # 85034 BCB</div><h2>' + esc(est.name) + '</h2><ol class="scope">' + lines.map(function(l){ return '<li><b>' + esc(l.cat || '') + ' - ' + esc(l.desc || '') + '</b> - <b>' + esc(money(l.charge)) + '</b></li>'; }).join('') + '</ol><div class="total">The total amount of this Proposal is: ' + esc(money(est.totalCharge)) + '</div><div class="sig">Customer Signature:______________ Date:________</div></body></html>';
-  return applyTpl(html, t, est);
+  var _gh = applyTpl(html, t, est);
+  try { if (W._gcEstTpl && typeof W._gcEstTpl.wrap === 'function') return W._gcEstTpl.wrap(_gh, e, o && o.tpl); } catch (x) {}   /* patch FIELDDOCS (PORTALTPL) */
+  return _gh;
 }
 /* the proposal as a file in the CRM's private storage (PDF; the HTML page when the PDF maker cannot load) */
 function loadScript(src){ return new Promise(function(res){ var x = D.createElement('script'); x.src = src; x.onload = function(){ res(true); }; x.onerror = function(){ res(false); }; D.head.appendChild(x); later(function(){ res(false); }, 15000); }); }
@@ -204600,7 +204603,12 @@ function pdfBlob(html){
       .from(holder).toPdf().get('pdf').then(function(pdf){ holder.remove(); return pdf.output('blob'); }, function(){ holder.remove(); return null; });
   });
 }
-function storeProposal(e, pid, html){
+function storeProposal(e, pid, html){   /* patch FIELDDOCS: a template with the portal section → the job's portal link first (link only, nothing sent) */
+  var _lf = null; try { _lf = W._gcEstTpl && W._gcEstTpl.linkFirst ? W._gcEstTpl.linkFirst(e, pid) : null; } catch (x) { _lf = null; }
+  if (_lf) return Promise.resolve(_lf).then(null, function(){ return null; }).then(function(){ return storeProposal0(e, pid, proposalHtml(Object.assign({}, e, { pid: pid }))); });
+  return storeProposal0(e, pid, html);
+}
+function storeProposal0(e, pid, html){
   var base = 'Proposal - ' + s(e.name || 'Estimate').replace(/[\\/:*?"<>|]/g, '-').slice(0, 80);
   return pdfBlob(html).then(function(b){
     /* patch ESTPDF: "The PDF has to be in the CRM to be sent out" — a PDF or nothing (no HTML stand-in), its upload confirmed */
@@ -205278,7 +205286,7 @@ function open(tab){
 function paint(){
   var list = recent(), review = list.filter(function(e){ return e.estinReview; });
   var tabs = '<div class="gces-tabs"><button class="gces-b' + (TAB === 'all' ? ' on' : '') + '" data-es="tab" data-v="all">All (' + list.length + ')</button><button class="gces-b' + (TAB === 'review' ? ' on' : '') + '" data-es="tab" data-v="review">Needs a look (' + review.length + ')</button><button class="gces-b' + (TAB === 'pos' ? ' on' : '') + '" data-es="tab" data-v="pos">🚚 Supplier orders (' + S.pos.length + ')</button>' +
-    '<span style="flex:1"></span><button class="gces-b pri" data-es="upload">📤 Upload estimate</button><button class="gces-b" data-es="draft">✨ Draft estimate</button>' + (isAdmin() ? '<button class="gces-b" data-es="tpl">⚙ Proposal template</button>' : '') + '</div>';
+    '<span style="flex:1"></span><button class="gces-b pri" data-es="upload">📤 Upload estimate</button><button class="gces-b" data-es="draft">✨ Draft estimate</button>' + (isAdmin() ? '<button class="gces-b" data-es="tpl">⚙ Proposal template</button>' : '') + (isAdmin() && W._gcEstTpl ? '<button class="gces-b" data-gcpt-open>📄 Estimate templates</button>' : '') + '</div>';
   var body;
   if (TAB === 'pos') body = S.pos.length ? S.pos.slice().reverse().map(function(po){ var p = proj(po.pid) || {}; return '<div class="gces-row"><div class="t"><b>' + esc(po.poNo) + ' · ' + esc(po.supplier) + '</b><span>' + esc(p.name || po.pid) + ' · ' + po.items.length + ' item(s)' + (isAdmin() || isOffice() ? ' · cost ' + esc(money(po.cost)) : '') + '</span></div><span class="gces-chip ' + (po.status === 'needs-supplier' ? 'bad' : 'w') + '">' + (po.status === 'needs-supplier' ? 'Pick the supplier (Vendors e-mail)' : 'Draft — e-mail waits on ✅ Approvals') + '</span></div>'; }).join('') : '<div class="gces-note">No supplier orders yet. They are drafted when an estimate is signed.</div>';
   else {
@@ -215462,9 +215470,9 @@ function customerCopy(e){
   out.lines = arr(e && e.lines).map(function(l){ var c = {}; Object.keys(l).forEach(function(k){ if (!/note|internal|memo|vendor|supplier/i.test(k)) c[k] = l[k]; }); if (typeof c.desc === 'string') c.desc = scrub(c.desc, words); if (typeof c.cat === 'string') c.cat = scrub(c.cat, words); return c; });
   return { est: out, words: words };
 }
-function proposalHtml(e){
+function proposalHtml(e, tplId){   /* patch FIELDDOCS: tplId — the estimate template (none = the GrayCo standard) */
   var cc = customerCopy(e), html = '';
-  try { if (W._gcEstin && typeof W._gcEstin.proposalHtml === 'function') html = W._gcEstin.proposalHtml(cc.est); } catch (x) { warn(x); }
+  try { if (W._gcEstin && typeof W._gcEstin.proposalHtml === 'function') html = W._gcEstin.proposalHtml(cc.est, { tpl: tplId || 'std' }); } catch (x) { warn(x); }
   if (!html) { try { if (typeof W._gcBuildGrayCoProposal === 'function') html = W._gcBuildGrayCoProposal(cc.est); } catch (x) { warn(x); } }
   if (!html) return '';
   html = scrub(html, cc.words);
@@ -215549,6 +215557,7 @@ function viaFrame(html){
 }
 var DESIGNS = { p5: 'GrayCo 5-page proposal', simple: 'Simple estimate', uploaded: 'The uploaded estimate PDF' };
 function designDefault(p, e){
+  try { if (W._gcEstTpl) { var _td = W._gcEstTpl.designFor(p, e); if (_td) return _td; } } catch (x) {}   /* patch FIELDDOCS: the estimate's template (its own choice, or its person's default) */
   if (e && e.customerSees === 'template') { var gT = ''; try { gT = W._gcJA ? W._gcJA.groupOf(p || {}) : ''; } catch (x) {} return S.designs && S.designs[gT] === 'p5' ? 'p5' : 'simple'; }   /* patch CUSTPORTAL: "Customer sees: Template version" */
   if (isUploadPdf(e)) return 'uploaded';
   var g = ''; try { g = W._gcJA ? W._gcJA.groupOf(p || {}) : ''; } catch (x) {}
@@ -215565,6 +215574,13 @@ function makePdf(e, design){
     return got.then(function(b){ return b ? { blob: b, how: 'job file: ' + s(fd.name) } : null; }, function(){ return null; });
   }
   if (design === 'uploaded' && isUploadPdf(e) && typeof W._gcFileBlob === 'function') return W._gcFileBlob(e.sourceRef).then(function(b){ return { blob: b, how: 'uploaded PDF' }; }, function(){ return null; });   /* an uploaded estimate IS its PDF */
+  if (/^tpl:/.test(design)) {   /* patch FIELDDOCS: an estimate template — the job's portal link made first when missing (link only) */
+    var T = W._gcEstTpl, tid = design.slice(4), tj = jobOf(e);
+    return Promise.resolve(T && T.linkFirst ? T.linkFirst(Object.assign({}, e, { proposalTemplate: tid }), tj ? tj.id : '') : null).then(null, function(){ return null; }).then(function(){
+      var ht = proposalHtml(e, tid); if (!ht) return null;
+      return viaFrame(ht).then(function(b){ return b ? { blob: b, how: s(((T && T.get(tid)) || {}).name) || 'GrayCo template' } : null; });   /* the whole page drawn like the 5-page proposal */
+    });
+  }
   if (design === 'p5') { var h5 = proposal5Html(e); if (!h5) return Promise.resolve(null); return viaFrame(h5).then(function(b){ return b ? { blob: b, how: DESIGNS.p5 } : null; }); }   /* the 5-page design or nothing (never a different design in its place) */
   var html = proposalHtml(e);
   return (html ? viaHtml2pdf(html) : Promise.resolve(null)).then(function(b){ return b ? { blob: b, how: 'GrayCo proposal' } : viaJsPdf(e).then(function(b2){ return b2 ? { blob: b2, how: 'GrayCo proposal (plain)' } : null; }); });
@@ -215846,10 +215862,10 @@ function designHtml(p, e){
   var d = designDefault(p, e), g = ''; try { g = W._gcJA ? W._gcJA.groupOf(p || {}) : ''; } catch (x) {}
   var opt = function(v, l){ return '<option value="' + v + '"' + (d === v ? ' selected' : '') + '>' + l + '</option>'; };
   return '<label for="gcep-design">PDF design</label><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><select id="gcep-design" data-design style="flex:1;min-width:220px">' +
-    opt('p5', '📘 GrayCo 5-page proposal (cover, scope, estimate, schedule, warranty, contact)') + opt('simple', '📄 Simple estimate') + (isUploadPdf(e) ? opt('uploaded', '📎 The uploaded estimate PDF (as it is)') : '') +
+    opt('p5', '📘 GrayCo 5-page proposal (cover, scope, estimate, schedule, warranty, contact)') + opt('simple', '📄 Simple estimate') + (W._gcEstTpl ? W._gcEstTpl.list().map(function(t){ return opt('tpl:' + t.id, '📄 ' + t.name + ' (portal sign-in + QR)'); }).join('') : '') + (isUploadPdf(e) ? opt('uploaded', '📎 The uploaded estimate PDF (as it is)') : '') +
     (function(){ var L = jobPdfs(p); return L.length ? '<optgroup label="📁 A PDF from the job\'s Files">' + L.map(function(d){ return opt('file:' + s(d.id), '📁 ' + s(d.name).slice(0, 70)); }).join('') + '</optgroup>' : ''; })() +   /* ESTSEND2 */
     opt('upload', '📤 Upload the one I sent (text / Google Docs)') + '</select><button type="button" class="gcep-sm" data-dprev>👁 Preview</button>' +
-    (realAdmin() && g ? '<button type="button" class="gcep-sm" data-ddef data-g="' + esc(g) + '">⚙ Default for ' + esc(g) + ' jobs</button>' : '') + '</div>';
+    (realAdmin() && g ? '<button type="button" class="gcep-sm" data-ddef data-g="' + esc(g) + '">⚙ Default for ' + esc(g) + ' jobs</button>' : '') + (W._gcEstTpl && W._gcEstTpl.isAdmin() ? '<button type="button" class="gcep-sm" data-gcpt-open>⚙ Templates</button>' : '') + '</div>';
 }
 function wireDesign(ov, p, e, toUpload){
   var sel = ov.querySelector('[data-design]'); if (!sel) return;
@@ -216054,6 +216070,7 @@ function openSend(estId, opts){
 function send(estId, o, msg){
   msg = msg || function(){};
   var e = estById(estId); if (!e) return Promise.resolve({ ok: false, error: 'Estimate not found.' });
+  try { if (o && o.design && W._gcEstTpl) W._gcEstTpl.chosen(estId, o.design, setEst); } catch (x) {}   /* patch FIELDDOCS: the template picked at Send stays the estimate's */
   try { if (o && o.design && o.design !== 'upload') { var csNew = (o.design === 'uploaded' || /^file:/.test(o.design)) ? 'pdf' : 'template'; if (s(e.customerSees) !== csNew && !(csNew === 'pdf' && !s(e.customerSees))) setEst(estId, { customerSees: csNew, customerSeesBy: meName(), customerSeesAt: nowIso() }); } } catch (x) {}   /* patch CUSTPORTAL: what was sent is what the customer sees */
   if (!/^[^@\s,;]+@[^@\s,;]+\.[a-z]{2,}$/i.test(s(o.to).split(/[,;\s]+/)[0] || '')) { msg('Check the "To" address.', true); return Promise.resolve({ ok: false, error: 'to' }); }
   if (!s(o.subject) || !s(o.body)) { msg('Add a subject and a message.', true); return Promise.resolve({ ok: false, error: 'subject' }); }
@@ -216561,7 +216578,7 @@ later(function(){
   try { if (!(isAdmin()) || !signedIn()) return; var k = 'gc_estpdf_bf_day', d = today(); if (localStorage.getItem(k) === d) return; localStorage.setItem(k, d); backfill({ apply: true }); } catch (e) {}
 }, 45000);
 
-W._gcEstPdf = { openNewPdf: openNewPdf, uploadNew: uploadNew, showPdf: showPdf, standalone: standaloneApp, makeProposal: makeProposal, proposal5Html: proposal5Html, designDefault: designDefault, openSend: openSend, send: send, openUpload: openUpload, uploadSent: uploadSent, inPortal: inPortal, gateSheet: gateSheet, fromLine: fromLine, versions: versions, current: current, hasSend: hasSend, paintSlot: paintSlot, openCard: openCard, view: view, versionsList: versionsList, attach: attach,
+W._gcEstPdf = { makePdf: makePdf, openNewPdf: openNewPdf, uploadNew: uploadNew, showPdf: showPdf, standalone: standaloneApp, makeProposal: makeProposal, proposal5Html: proposal5Html, designDefault: designDefault, openSend: openSend, send: send, openUpload: openUpload, uploadSent: uploadSent, inPortal: inPortal, gateSheet: gateSheet, fromLine: fromLine, versions: versions, current: current, hasSend: hasSend, paintSlot: paintSlot, openCard: openCard, view: view, versionsList: versionsList, attach: attach,
   backfill: backfill, backfillPlan: backfillPlan, loadEvidence: loadEvidence, outside: outside, raCard: raCard, profileGaps: profileGaps, profileOf: profileOf, profileSheet: profileSheet,
   features: featureState, featureList: FEATURES, saveFeatures: saveFeatures, openFeatureDefaults: openFeatureDefaults, newCustomer: newCustomer, makeCustomer: makeCustomer,
   jobList: jobList, drafts: draftsFor, customerCopy: customerCopy, proposalHtml: proposalHtml, makePdf: makePdf, storeConfirmed: storeConfirmed, pull: pull, fold: fold, scrub: scrub,
@@ -266090,5 +266107,777 @@ var T0 = Date.now();
 (function first(n){ var busy = false; try { busy = typeof W._gcPullBusy === 'function' && W._gcPullBusy(); } catch (e) {} if (signed() && (!busy || Date.now() - T0 > 60000) && Date.now() - T0 > 4000) return wake(); if (n < 150) later(function(){ first(n + 1); }, 1000); })(0);
 PB.wake = wake; PB.ebReady = ebReady;
 try { console.log('[GC] 📐 PlanBuilder ↔ 🧮 Estimate Builder + 💲 Price changes (patch PBEST) — _gcPBEST'); } catch (e) {}
+})();
+</script>
+<script id="gc-patch-portaltpl">
+/* __GC_PATCH_PORTALTPL__ — ESTIMATE / CONTRACT TEMPLATES: "GrayCo — Residential (Steven)" (owner 12/1).
+   "make me a new template for estimate for Steven with our stuff but have in the contract to go sign in at portal.grayco-cs.com
+   so they can see all their documents in one place" + "So Steven will have to create an estimate in the app and it will
+   automatically give the customer a QR link etc."
+   • A template = the current GrayCo proposal (patch ESTIN's GrayCo layout + its ⚙ Proposal template wording, the company header
+     of the job's company — patch MULTICO / LOGO2) with: its own title ("PROPOSAL & CONTRACT"), homeowner wording (GC/Owner →
+     the Owner, optional), a "Your GrayCo team" box (the job's company: phone, e-mail, address, license, Google review link; the
+     estimator / PM) and, inside the contract above the signatures, the section "Your GrayCo customer portal: sign in at
+     portal.grayco-cs.com …" with the job's own portal link and its QR code. A job with no portal link yet gets one when the PDF
+     is made — the same "make the link" the CRM uses (patch Q, window._gcPortal.link: the link only, nothing is sent; never when
+     the job's portal is turned off or its features say no portal). Nothing goes to the customer until someone presses Send.
+   • Templates live in gc_kv "gc_estimate_templates" { list: [...] }. The built-in one is there until an admin saves a change;
+     a saved record always wins over the built-in (a person's edit is permanent).
+   • "Default for": user records (ids) on the template. Never set → the person named in the template's name "(…)" when exactly
+     one active user has that first name (shown in the editor; Save keeps it as the link). An estimate uses its template when:
+       its own choice (estimate.proposalTemplate = template id, or "std" for the GrayCo standard) — set in the 📐 Estimate
+       Builder ("📄 Proposal template", a new estimate starts on the default of its estimator / me) or in 📤 Send's PDF design;
+       else the default: the estimate was first saved after the template began (template.since — older estimates and the ones
+       already sent are never changed) AND its estimator / PM (or the job's PM) is one of the "default for" users AND the job is
+       the template's company.
+   • Selectable by everyone: the builder's select, 📤 Send estimate → PDF design. Admins edit them: Estimates (patch ESTIN
+     panel) → 📄 Estimate templates, or the "⚙ Templates" button next to PDF design.
+   API: window._gcEstTpl = { list, get, forEst, designFor, wrap, html, linkFirst, onSave, chosen, editor, users, mountBuilder } */
+(function(){
+'use strict';
+if (window.__GC_PATCH_PORTALTPL__) return; window.__GC_PATCH_PORTALTPL__ = true;
+var W = window, D = document;
+var ST = W.__GC_NATIVE_SETTIMEOUT__ || W.setTimeout;
+function later(f, ms){ return ST.call(W, f, ms || 0); }
+function s(v){ return v == null ? '' : String(v).trim(); }
+function low(v){ return s(v).toLowerCase(); }
+function arr(v){ return Array.isArray(v) ? v : []; }
+function esc(v){ return s(v).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function warn(e){ try { console.warn('[GC PORTALTPL]', e && e.message || e); } catch (x) {} }
+function C(){ return W._crm || {}; }
+function nowIso(){ return new Date().toISOString(); }
+var SB = 'https://ieeonhpfahmwwecizdut.supabase.co', KEY = 'gc_estimate_templates';
+var PORTAL_TEXT = 'Your GrayCo customer portal: sign in at portal.grayco-cs.com to see all your documents in one place — your contract, change orders, invoices and payments, schedule, photos and warranty.';
+var CLAUSE = 'Portal and documents: GrayCo will post this signed contract, every change order, invoices and receipts, the schedule, job photos and the warranty papers to your portal as the job goes. Paper copies are available from your project manager on request.';
+var BUILTIN = [{ id: 'grayco-resi-portal', name: 'GrayCo — Residential (Steven)', base: 'grayco', title: 'PROPOSAL & CONTRACT', companyId: 'construction', resi: true,
+  portal: { on: true, link: true, host: 'portal.grayco-cs.com', text: PORTAL_TEXT, clause: CLAUSE }, team: true, notes: [], exclusions: [], defaultFor: null,
+  since: '2026-12-01T06:00:00.000Z', builtin: true }];
+var S = { saved: null, loaded: false, made: {} };
+
+/* ── gc_kv (the same way the other patches read / write it) ── */
+function creds(){ try { return { u: (localStorage.getItem('grayco_sb_url') || SB).replace(/\/$/, ''), k: localStorage.getItem('grayco_sb_key') || '' }; } catch (e) { return { u: SB, k: '' }; } }
+function kvRead(key){
+  var c = creds(), h = c.k ? { apikey: c.k, Authorization: 'Bearer ' + c.k } : {};
+  return W.fetch(c.u + '/rest/v1/gc_kv?select=value&key=eq.' + encodeURIComponent(key), { headers: h, cache: 'no-store' })
+    .then(function(r){ return r.ok ? r.json() : null; }, function(){ return null; })
+    .then(function(rows){ if (!Array.isArray(rows)) return undefined; var v = rows[0] ? rows[0].value : null; if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { v = null; } } return v; });
+}
+function kvWrite(key, value){
+  var c = creds(), h = { 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates,return=minimal' }; if (c.k) { h.apikey = c.k; h.Authorization = 'Bearer ' + c.k; }
+  try { W.__GC_MANUAL_SAVE__ = true; if (W._gcManualNow) W._gcManualNow('estimate templates'); } catch (e) {}
+  later(function(){ try { W.__GC_MANUAL_SAVE__ = false; } catch (e) {} }, 1500);
+  return W.fetch(c.u + '/rest/v1/gc_kv?on_conflict=key', { method: 'POST', headers: h, body: JSON.stringify({ key: key, value: value, updated_at: nowIso() }) }).then(function(r){ return !!(r && r.ok); }, function(){ return false; });
+}
+function lsGet(k){ try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } }
+function lsSet(k, v){ try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+function load(){
+  return kvRead(KEY).then(function(v){ if (v && Array.isArray(v.list)) { S.saved = v; lsSet('gc_esttpl_v1', v); } S.loaded = true; return list(); });
+}
+
+/* ── the templates ── */
+function list(){
+  var saved = S.saved || lsGet('gc_esttpl_v1') || {}, by = {}, out = [];
+  arr(saved.list).forEach(function(t){ if (t && t.id) by[t.id] = t; });
+  BUILTIN.forEach(function(b){ var x = by[b.id] ? Object.assign({}, b, by[b.id], { portal: Object.assign({}, b.portal, by[b.id].portal || {}) }) : Object.assign({}, b); delete by[b.id]; if (!x.deleted) out.push(x); });
+  Object.keys(by).forEach(function(k){ var t = by[k]; if (!t.deleted) out.push(Object.assign({ portal: Object.assign({}, BUILTIN[0].portal), base: 'grayco' }, t)); });
+  return out;
+}
+function get(id){ return list().filter(function(t){ return t.id === s(id); })[0] || null; }
+function users(){ return arr(C().users).filter(function(u){ return u && u.id && u.active !== false && !/^(inactive|deactivated|disabled)$/i.test(s(u.status)); }); }
+function userById(id){ return arr(C().users).filter(function(u){ return u && s(u.id) === s(id); })[0] || null; }
+/* "default for": the user ids on the template; never set → the one active user whose first name is in the template's name "(…)" */
+function defaultIds(t){
+  if (Array.isArray(t.defaultFor)) return t.defaultFor.map(s).filter(Boolean);
+  var m = /\(([^)]+)\)\s*$/.exec(s(t.name)); if (!m) return [];
+  var hint = low(m[1]), hit = users().filter(function(u){ return low(s(u.name).split(/\s+/)[0]) === hint; });
+  return hit.length === 1 ? [s(hit[0].id)] : [];
+}
+function defaultNames(t){ return defaultIds(t).map(function(id){ var u = userById(id); return u ? s(u.name) : ''; }).filter(Boolean); }
+function proj(pid){ pid = s(pid); if (!pid) return null; return arr(C().projects).filter(function(p){ return p && s(p.id) === pid; })[0] || null; }
+function jobOfEst(e){ if (!e) return null; return proj(e.pid || e.projectId || e.jobId) || arr(C().projects).filter(function(p){ return p && (s(p.estimateId) === s(e.id) || s(p._lastEstId) === s(e.id)); })[0] || null; }
+function coOf(p){ try { return W._gcCo && p ? W._gcCo.ofJob(p) : 'construction'; } catch (e) { return 'construction'; } }
+function firstAt(e){ return s(e.firstSavedAt || e.createdAt || e.created || e.savedAt || e.date); }
+function peopleOf(e, p){
+  return [e.estimator, e.estimatorName, e.estimatorEmail, e.by, e.createdBy, e.pm, e.pmName, e.pmEmail, p && p.pm, p && p.pmName, p && p.pmEmail, p && p.estimator].map(low).filter(Boolean);
+}
+function isFor(t, e, p){
+  var who = peopleOf(e, p); if (!who.length) return false;
+  return defaultIds(t).some(function(id){ var u = userById(id); return u && (who.indexOf(low(u.name)) >= 0 || (u.email && who.indexOf(low(u.email)) >= 0)); });
+}
+/* the template an estimate uses (null = the GrayCo standard) */
+function forEst(e, explicitId){
+  if (!e) return null;
+  var want = s(explicitId || e.proposalTemplate);
+  if (want === 'std') return null;
+  if (want) return get(want);
+  var p = jobOfEst(e), at = firstAt(e);
+  if (!at) return null;
+  var L = list();
+  for (var i = 0; i < L.length; i++) {
+    var t = L[i];
+    if (!(at >= s(t.since || t.createdAt))) continue;   /* estimates made before the template began are never changed */
+    if (t.companyId && coOf(p) !== t.companyId) continue;
+    if (isFor(t, e, p)) return t;
+  }
+  return null;
+}
+/* patch ESTPDF's "PDF design": 'tpl:<id>' or '' (an uploaded estimate's own PDF stays its own) */
+function designFor(p, e){
+  if (!e) return '';
+  var cs = s(e.customerSees), up = !!(e.sourceRef && /upload|email/i.test(s(e.source)));
+  if (s(e.proposalTemplate) === 'std') return '';
+  if (up && cs !== 'template' && !s(e.proposalTemplate)) return '';
+  var t = forEst(e); return t ? 'tpl:' + t.id : '';
+}
+
+/* ── the portal link: the job's own (patch Q's link format); made when missing (link only — nothing is sent) ── */
+var LINK = /^https:\/\/[^\s]+\/(?:portal\.html)?#t=[A-Za-z0-9_-]{43}$/;
+function linkOf(p){ if (!p || p.portalOff) return ''; var u = s(p.portalUrl); if (!LINK.test(u)) u = s(S.made[p.id]); return LINK.test(u) ? u : ''; }
+function linkFirst(e, pid){
+  try {
+    var p = proj(pid) || jobOfEst(e); if (!p) return null;
+    var t = forEst(e); if (!t || !(t.portal && t.portal.on !== false && t.portal.link !== false)) return null;
+    if (linkOf(p) || p.portalOff) return null;
+    if (W._gcJA && typeof W._gcJA.allows === 'function' && !W._gcJA.allows(p, 'portalLink')) return null;
+    if (!W._gcPortal || typeof W._gcPortal.link !== 'function') return null;
+    return new Promise(function(res){
+      var done = false, fin = function(u){ if (done) return; done = true; if (u && LINK.test(s(u))) S.made[p.id] = s(u); res(u || ''); };
+      later(function(){ fin(''); }, 9000);
+      Promise.resolve(W._gcPortal.link(p.id)).then(fin, function(){ fin(''); });
+    });
+  } catch (x) { warn(x); return null; }
+}
+function qrData(url){
+  try { if (typeof W.__gcQr !== 'function') return ''; var q = W.__gcQr(0, 'M'); q.addData(url); q.make(); return q.createDataURL(4, 2); } catch (e) { warn(e); return ''; }
+}
+
+/* ── the template on the GrayCo proposal ── */
+function coInfo(p){
+  var B = W.GC_BRAND || {}, c = {}; try { c = W._gcCo ? W._gcCo.get(coOf(p)) || {} : {}; } catch (e) {}
+  var addr = s(c.address); if (!addr) { try { addr = s(W._gcCompanyAddress ? W._gcCompanyAddress() : B.address); } catch (e) {} }
+  return { name: s(c.legal) || s(B.legalName) || 'GrayCo Construction Services, LLC', phone: s(c.phone) || s(B.phone) || '(901) 585-0944', email: s(c.email) || s(B.email) || 'office@grayco-cs.com',
+    address: addr, license: s(c.license) || s(B.licenses), review: s(B.reviewUrl), web: s(B.web) || 'https://grayco-cs.com' };
+}
+function person(name){ var n = low(name); if (!n) return null; return arr(C().users).filter(function(u){ return u && (low(u.name) === n || low(u.email) === n); })[0] || null; }
+function teamHtml(e, p){
+  var co = coInfo(p), est = s(e.estimator || e.by), pm = s(p && p.pm), rows = [];
+  var who = function(label, n){ var u = person(n), ph = s(u && (u.phone || u.cell)).replace(/\D/g, ''); return '<div><b>' + label + ':</b> ' + esc(s(u && u.name) || n) + (ph.length >= 10 ? ' · (' + ph.slice(-10, -7) + ') ' + ph.slice(-7, -4) + '-' + ph.slice(-4) : '') + (u && /@grayco-cs\.com$/i.test(s(u.email)) ? ' · ' + esc(low(u.email)) : '') + '</div>'; };
+  if (est) rows.push(who('Your estimator', est)); if (pm && low(pm) !== low(est)) rows.push(who('Your project manager', pm));
+  rows.push('<div><b>Office:</b> ' + esc(co.phone) + ' · ' + esc(co.email) + (co.address ? ' · ' + esc(co.address) : '') + '</div>');
+  if (co.license) rows.push('<div><b>Licensed:</b> ' + esc(co.license) + '</div>');
+  if (co.review) rows.push('<div><b>Happy with our work?</b> A Google review helps a local business: ' + esc(co.review) + '</div>');
+  return '<div class="gc-tplteam" data-gc-tpl-team="1" style="margin:14px 0 6px;padding:8px 12px;border:1px solid #d6d3d1;border-radius:6px;font-size:9.5pt;line-height:1.5;page-break-inside:avoid;break-inside:avoid">' +
+    '<div style="font-weight:700;text-transform:uppercase;letter-spacing:.03em;font-size:10pt;margin-bottom:3px">Your GrayCo team</div>' + rows.join('') + '</div>';
+}
+function portalHtml(t, e, p, url){
+  var P = t.portal || {}, text = s(P.text) || PORTAL_TEXT, host = s(P.host) || 'portal.grayco-cs.com';
+  var body = esc(text).replace(esc(host), '<b>' + esc(host) + '</b>').replace(/^Your GrayCo customer portal:/, '<b>Your GrayCo customer portal:</b>');
+  var qr = url && P.link !== false ? qrData(url) : '';
+  var linkRow = url && P.link !== false ? '<table style="border-collapse:collapse;margin:8px 0 2px"><tr>' + (qr ? '<td style="padding:0 12px 0 0;vertical-align:middle"><img data-gc-tpl-qr="1" src="' + qr + '" alt="QR code for your portal" style="width:1.15in;height:1.15in;display:block"></td>' : '') +
+      '<td style="vertical-align:middle;font-size:9.5pt;line-height:1.45"><b>Your own link for this job</b> (no password to remember — it opens your portal):<br><span data-gc-tpl-link="1" style="word-break:break-all">' + esc(url) + '</span><br>' + (qr ? 'Or point your phone\'s camera at the code.' : '') + '</td></tr></table>'
+    : '<div style="font-size:9.5pt;margin-top:4px">Your own portal link comes by e-mail or text from GrayCo once the job is set up.</div>';
+  return '<div class="gc-tplportal" data-gc-tpl-portal="1" style="box-sizing:border-box;margin:16px 0 10px;padding:10px 14px;border:1.5px solid #d4a017;border-left:5px solid #d4a017;border-radius:6px;background:#fffbeb;color:#1a1a1a;font-size:10.5pt;line-height:1.5;page-break-inside:avoid;break-inside:avoid;-webkit-print-color-adjust:exact;print-color-adjust:exact">' +
+    '<div style="font-weight:700;text-transform:uppercase;letter-spacing:.03em;font-size:11pt;margin-bottom:4px">Your GrayCo customer portal</div>' +
+    '<div data-gc-tpl-text="1">' + body + '</div>' + linkRow +
+    (s(P.clause) ? '<div style="font-size:9.5pt;margin-top:6px">' + esc(P.clause) + '</div>' : '') + '</div>';
+}
+function liList(a){ return arr(a).map(s).filter(Boolean).map(function(x){ return '<li>' + esc(x) + '</li>'; }).join(''); }
+function wrap(html, e, id){
+  html = String(html || ''); if (!html || s(id) === 'std') return html;
+  var t = id ? get(id) : forEst(e); if (!t) return html;
+  e = e || {};
+  var p = jobOfEst(e), url = linkOf(p);
+  if (s(t.title)) html = html.replace('<div class="ptitle">PROPOSAL</div>', '<div class="ptitle">' + esc(t.title) + '</div>').replace(/<title>GrayCo Proposal/, '<title>GrayCo ' + esc(t.title));
+  if (t.resi !== false) html = html.replace(/\(GrayCo Construction Services, LLC &(amp;)? GC\/Ownership\)/g, '(GrayCo Construction Services, LLC &amp; the Owner)').replace(/a representative of GC\/Ownership/g, 'the Owner').replace(/GC\/Ownership/g, 'the Owner').replace(/the GC\/owner/g, 'the Owner').replace(/GC\/owner/g, 'the Owner');
+  if (arr(t.notes).length) html = html.replace(/<h2>Notes:<\/h2>\s*<ul class="notes small">[\s\S]*?<\/ul>/, '<h2>Notes:</h2><ul class="notes small">' + liList(t.notes) + '</ul>');
+  if (arr(t.exclusions).length) html = html.replace(/<h2>Exclusions:<\/h2>\s*<ul class="notes small">[\s\S]*?<\/ul>/, '<h2>Exclusions:</h2><ul class="notes small">' + liList(t.exclusions) + '</ul>');
+  var add = (t.team !== false ? teamHtml(e, p) : '') + (t.portal && t.portal.on !== false ? portalHtml(t, e, p, url) : '');
+  var box = /<div class="gc-portal-box"[^>]*>[\s\S]*?<\/div>/;
+  if (t.portal && t.portal.on !== false && box.test(html)) html = html.replace(box, '');   /* the short portal note becomes the full section */
+  var at = html.indexOf('<div class="sig">');
+  if (at < 0) at = html.search(/<\/body>/i);
+  html = at < 0 ? html + add : html.slice(0, at) + add + html.slice(at);
+  html = html.replace(/<body([^>]*)>/i, '<body$1 data-gc-tpl="' + esc(t.id) + '">');
+  return html;
+}
+/* the whole template for an estimate (the GrayCo proposal from patch ESTIN, wrapped) — previews and tests */
+function html(e, id){
+  var base = ''; try { base = W._gcEstin && W._gcEstin.proposalHtml ? W._gcEstin.proposalHtml(e, { tpl: 'std' }) : (W._gcBuildGrayCoProposal ? W._gcBuildGrayCoProposal(e) : ''); } catch (x) { warn(x); }
+  return wrap(base, e, id || (forEst(e) || {}).id || BUILTIN[0].id);
+}
+
+/* ── the estimate's own choice ── */
+function slot(){ try { /* the builder's globals (classic script, shared global scope) */ return (typeof openSlots !== 'undefined' && typeof activeSlot !== 'undefined') ? openSlots[activeSlot] : null; } catch (e) { return null; } }   // eslint-disable-line no-undef
+function builderEsts(){ try { return typeof estimates !== 'undefined' && Array.isArray(estimates) ? estimates : []; } catch (e) { return []; } }   // eslint-disable-line no-undef
+function onSave(est){
+  try {
+    var sl = slot(), sel = D.getElementById('ej-ptpl'), v = sel ? s(sel.value) : (sl && sl.proposalTemplate != null ? s(sl.proposalTemplate) : '');
+    if (v) est.proposalTemplate = v;
+  } catch (x) { warn(x); }
+}
+function chosen(estId, design, setEst){
+  try {
+    var v = /^tpl:/.test(s(design)) ? s(design).slice(4) : (/^(p5|simple)$/.test(s(design)) ? 'std' : '');
+    if (v && typeof setEst === 'function') setEst(estId, { proposalTemplate: v });
+  } catch (x) { warn(x); }
+}
+/* the default of a NEW estimate in the builder: the estimator's (else mine) */
+function myUser(){ var m = ''; try { m = low(W.__GC_AUTH__ && W.__GC_AUTH__.email && W.__GC_AUTH__.email()); } catch (e) {} return arr(C().users).filter(function(u){ return u && m && low(u.email) === m; })[0] || null; }
+function defaultForPerson(name){
+  var u = person(name) || myUser(); if (!u) return null;
+  var L = list(); for (var i = 0; i < L.length; i++) if (defaultIds(L[i]).indexOf(s(u.id)) >= 0) return L[i];
+  return null;
+}
+
+/* ── 📐 Estimate Builder: "📄 Proposal template" ── */
+function optsHtml(cur, autoLabel){
+  var o = '<option value=""' + (!cur ? ' selected' : '') + '>' + esc(autoLabel || 'Automatic (by who the estimate is for)') + '</option><option value="std"' + (cur === 'std' ? ' selected' : '') + '>GrayCo standard proposal</option>';
+  list().forEach(function(t){ var n = defaultNames(t); o += '<option value="' + esc(t.id) + '"' + (cur === t.id ? ' selected' : '') + '>' + esc(t.name) + (n.length ? ' — default for ' + esc(n.join(', ')) : '') + '</option>'; });
+  return o;
+}
+function paintBuilder(){
+  var sel = D.getElementById('ej-ptpl'); if (!sel) return;
+  var sl = slot(), cur = '';
+  if (sl) {
+    if (sl.proposalTemplate == null) {
+      var id = s(sl._savedEstId), e = id ? (builderEsts().filter(function(x){ return x && x.id === id; })[0] || arr(W._gcEstimatesState).filter(function(x){ return x && x.id === id; })[0]) : null;
+      if (e) sl.proposalTemplate = s(e.proposalTemplate);
+      else { var f = D.getElementById('ej-est'), t = defaultForPerson(f && f.value); sl.proposalTemplate = t ? t.id : ''; sl._ptplAuto = true; }
+    }
+    cur = s(sl.proposalTemplate);
+  }
+  sel.innerHTML = optsHtml(cur);
+  sel.value = cur;
+}
+function mountBuilder(){
+  var est = D.getElementById('ej-est'); if (!est) return false;
+  if (!D.getElementById('ej-ptpl')) {
+    var host = est.parentNode, box = D.createElement('div'); box.className = 'gc-ptpl-f'; box.setAttribute('data-gc-keep', '1');
+    box.innerHTML = '<label for="ej-ptpl" style="display:block;font-size:11px;font-weight:700;color:#4b5563;margin:6px 0 3px">📄 Proposal template</label><select id="ej-ptpl" style="width:100%;max-width:100%;box-sizing:border-box;min-height:40px;padding:6px 8px;border:1px solid #d1d5db;border-radius:8px;background:#fff;color:#111827;font-size:14px"></select>';
+    if (host && host.parentNode) host.parentNode.insertBefore(box, host.nextSibling); else return false;
+    var sel = box.querySelector('select');
+    sel.addEventListener('change', function(){ var sl = slot(); if (sl) { sl.proposalTemplate = s(sel.value); sl._ptplAuto = false; } });
+    est.addEventListener('change', function(){ var sl = slot(); if (sl && sl._ptplAuto && !sl._savedEstId) { var t = defaultForPerson(est.value); sl.proposalTemplate = t ? t.id : ''; paintBuilder(); } });
+  }
+  paintBuilder();
+  return true;
+}
+function wrapGlobal(name){
+  var f = W[name]; if (typeof f !== 'function' || f.__gcPT) return;
+  var w = function(){ var r = f.apply(this, arguments); try { mountBuilder(); } catch (e) { warn(e); } return r; };
+  w.__gcPT = true; try { W[name] = w; } catch (e) {}
+}
+
+/* ── ⚙ the editor (admins) ── */
+function isAdmin(){ try { if (W.__GC_AUTH__ && W.__GC_AUTH__.isAdmin && W.__GC_AUTH__.isAdmin()) return true; } catch (e) {} try { return !!(W._gcIsOfficeFull && W._gcIsOfficeFull()); } catch (e) { return false; } }
+function meName(){ var u = myUser(); return u ? s(u.name) : ''; }
+function css(){
+  if (D.getElementById('gcpt-css')) return;
+  var st = D.createElement('style'); st.id = 'gcpt-css';
+  st.textContent = '.gcpt-ov{position:fixed;inset:0;z-index:2147483200;background:rgba(17,24,39,.45);display:flex;align-items:flex-end;justify-content:center;font-family:Inter,-apple-system,Arial,sans-serif}' +
+    '.gcpt-in{background:#fff;color:#111827;width:min(720px,100%);max-height:92vh;overflow:auto;border-radius:16px 16px 0 0;padding:14px 16px calc(18px + env(safe-area-inset-bottom,0px));box-sizing:border-box}' +
+    '@media(min-width:760px){.gcpt-ov{align-items:center}.gcpt-in{border-radius:14px}}' +
+    '.gcpt-in h3{margin:0 0 6px;font-size:17px}.gcpt-in label{display:block;font-size:12px;font-weight:700;color:#4b5563;margin:10px 0 3px}.gcpt-in input[type=text],.gcpt-in textarea,.gcpt-in select{width:100%;box-sizing:border-box;border:1px solid #d1d5db;border-radius:8px;padding:8px;font:14px Inter,Arial,sans-serif}' +
+    '.gcpt-b{border:1px solid #d1d5db;background:#fff;color:#111827;border-radius:9px;padding:8px 12px;font:700 13px Inter,Arial,sans-serif;cursor:pointer;min-height:38px}.gcpt-b.pri{background:#b45309;border-color:#b45309;color:#fff}' +
+    '.gcpt-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:12px}.gcpt-note{font-size:12px;color:#4b5563;margin:4px 0}.gcpt-ck{display:flex!important;gap:8px;align-items:center;font-weight:600!important;color:#111827!important}' +
+    '.gcpt-users{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:4px 10px;border:1px solid #e5e7eb;border-radius:8px;padding:8px;max-height:180px;overflow:auto}.gcpt-users label{margin:0;font-weight:500;color:#111827}' +
+    '.gcpt-card{border:1px solid #e5e7eb;border-radius:10px;padding:10px 12px;margin:8px 0}.gcpt-card b{display:block}.gcpt-msg{font-size:13px;margin-top:8px;color:#166534}';
+  (D.head || D.documentElement).appendChild(st);
+}
+function overlay(html){
+  css(); var old = D.querySelector('.gcpt-ov'); if (old) old.remove();
+  var o = D.createElement('div'); o.className = 'gcpt-ov'; o.setAttribute('data-gc-keep', '1'); o.setAttribute('data-gcnav-ignore', '1'); o.setAttribute('data-gc-pu-own', '1');
+  o.innerHTML = '<div class="gcpt-in" role="dialog" aria-label="Estimate templates">' + html + '</div>';
+  o.addEventListener('click', function(e){ if (e.target === o || (e.target.closest && e.target.closest('[data-pt-x]'))) o.remove(); });
+  D.body.appendChild(o); return o;
+}
+function editor(id){
+  var L = list();
+  if (!id) {
+    return overlay('<h3>📄 Estimate templates</h3><div class="gcpt-note">Every estimate can use any of these (📐 Estimate Builder → 📄 Proposal template, or 📤 Send → PDF design). "Default for" picks it by itself for that person\'s new estimates.</div>' +
+      '<div class="gcpt-card"><b>GrayCo standard proposal</b><span class="gcpt-note">Every estimate with no template — its wording: Estimates → ⚙ Proposal template.</span></div>' +
+      L.map(function(t){ var n = defaultNames(t); return '<div class="gcpt-card" data-pt-card="' + esc(t.id) + '"><b>' + esc(t.name) + '</b><span class="gcpt-note">' + (n.length ? 'Default for ' + esc(n.join(', ')) + (Array.isArray(t.defaultFor) ? '' : ' (linked from the template name)') : 'No default person — anyone can pick it') + ' · ' + (t.portal && t.portal.on !== false ? 'portal sign-in section + the job\'s link / QR' : 'no portal section') + '</span>' +
+        '<div class="gcpt-row">' + (isAdmin() ? '<button type="button" class="gcpt-b" data-pt-edit="' + esc(t.id) + '">✏ Edit</button>' : '') + '<button type="button" class="gcpt-b" data-pt-prev="' + esc(t.id) + '">👁 Preview</button></div></div>'; }).join('') +
+      '<div class="gcpt-row"><button type="button" class="gcpt-b" data-pt-x>Close</button></div>');
+  }
+  var t = get(id); if (!t) return null;
+  if (!isAdmin()) { return overlay('<h3>' + esc(t.name) + '</h3><div class="gcpt-note">Only an admin or the office can change a template.</div><div class="gcpt-row"><button type="button" class="gcpt-b" data-pt-x>Close</button></div>'); }
+  var ids = defaultIds(t), P = t.portal || {};
+  var co = []; try { co = W._gcCo ? W._gcCo.list() : []; } catch (e) {}
+  var o = overlay('<h3>✏ ' + esc(t.name) + '</h3><div class="gcpt-note">The GrayCo proposal (logo, company, licenses, scope, terms, signatures) with what you set here. Changes apply to new PDFs; PDFs already made or sent stay as they are.</div>' +
+    '<label for="gcpt-name">Name</label><input type="text" id="gcpt-name" value="' + esc(t.name) + '">' +
+    '<label for="gcpt-title">Title on the paper</label><input type="text" id="gcpt-title" value="' + esc(t.title || 'PROPOSAL') + '">' +
+    '<label>Default for (their new estimates use this template)' + (Array.isArray(t.defaultFor) ? '' : ' — linked from the template name until you save') + '</label><div class="gcpt-users">' +
+      users().map(function(u){ return '<label><input type="checkbox" data-pt-user="' + esc(u.id) + '"' + (ids.indexOf(s(u.id)) >= 0 ? ' checked' : '') + '> ' + esc(u.name) + (u.role ? ' <span class="gcpt-note">' + esc(u.role) + '</span>' : '') + '</label>'; }).join('') + '</div>' +
+    '<label for="gcpt-co">Company (the default only applies to its jobs)</label><select id="gcpt-co">' + co.map(function(c){ return '<option value="' + esc(c.id) + '"' + (c.id === (t.companyId || 'construction') ? ' selected' : '') + '>' + esc(c.legal) + '</option>'; }).join('') + '</select>' +
+    '<label class="gcpt-ck"><input type="checkbox" id="gcpt-portal"' + (P.on !== false ? ' checked' : '') + '> The "Your GrayCo customer portal" section in the contract</label>' +
+    '<label class="gcpt-ck"><input type="checkbox" id="gcpt-link"' + (P.link !== false ? ' checked' : '') + '> With the job\'s own portal link and QR code (made for the job if it has none — nothing is sent)</label>' +
+    '<label for="gcpt-text">Portal sentence</label><textarea id="gcpt-text" rows="3">' + esc(P.text || PORTAL_TEXT) + '</textarea>' +
+    '<label for="gcpt-clause">Contract term under it</label><textarea id="gcpt-clause" rows="3">' + esc(P.clause == null ? CLAUSE : P.clause) + '</textarea>' +
+    '<label class="gcpt-ck"><input type="checkbox" id="gcpt-team"' + (t.team !== false ? ' checked' : '') + '> "Your GrayCo team" box (estimator, PM, office phone, license, review link)</label>' +
+    '<label class="gcpt-ck"><input type="checkbox" id="gcpt-resi"' + (t.resi !== false ? ' checked' : '') + '> Homeowner wording ("GC/Owner" → "the Owner")</label>' +
+    '<label for="gcpt-notes">Notes (one per line — blank = the GrayCo proposal\'s)</label><textarea id="gcpt-notes" rows="4">' + esc(arr(t.notes).join('\n')) + '</textarea>' +
+    '<label for="gcpt-excl">Exclusions (one per line — blank = the GrayCo proposal\'s)</label><textarea id="gcpt-excl" rows="4">' + esc(arr(t.exclusions).join('\n')) + '</textarea>' +
+    '<div class="gcpt-row"><button type="button" class="gcpt-b pri" data-pt-save="' + esc(t.id) + '">Save template</button><button type="button" class="gcpt-b" data-pt-prev="' + esc(t.id) + '">👁 Preview</button><button type="button" class="gcpt-b" data-pt-list>‹ All templates</button></div><div class="gcpt-msg" data-pt-msg></div>');
+  return o;
+}
+function save(id, o){
+  var t = get(id); if (!t) return Promise.resolve(false);
+  var v = function(sel){ var e = o.querySelector(sel); return e ? (e.type === 'checkbox' ? e.checked : e.value) : ''; };
+  var lines = function(x){ return String(x || '').split(/\n/).map(s).filter(Boolean); };
+  var rec = { id: t.id, name: s(v('#gcpt-name')) || t.name, title: s(v('#gcpt-title')) || 'PROPOSAL', companyId: s(v('#gcpt-co')) || 'construction', resi: !!v('#gcpt-resi'), team: !!v('#gcpt-team'),
+    portal: { on: !!v('#gcpt-portal'), link: !!v('#gcpt-link'), host: s((t.portal || {}).host) || 'portal.grayco-cs.com', text: s(v('#gcpt-text')) || PORTAL_TEXT, clause: s(v('#gcpt-clause')) },
+    notes: lines(v('#gcpt-notes')), exclusions: lines(v('#gcpt-excl')),
+    defaultFor: Array.prototype.filter.call(o.querySelectorAll('[data-pt-user]'), function(c){ return c.checked; }).map(function(c){ return c.getAttribute('data-pt-user'); }),
+    since: t.since || nowIso(), base: 'grayco', editedBy: meName(), editedAt: nowIso(), _fe: nowIso() };
+  return kvRead(KEY).then(function(cur){
+    var l = arr(cur && cur.list).filter(function(x){ return x && x.id !== rec.id; }); l.push(rec);
+    var val = { list: l, v: 1, updatedAt: nowIso(), by: meName() };
+    S.saved = val; lsSet('gc_esttpl_v1', val);
+    return kvWrite(KEY, val);
+  });
+}
+function preview(id){
+  var e = { id: 'preview', name: 'Sample kitchen remodel', client: 'Sample Homeowner', address: '100 Sample St', estimator: meName(), firstSavedAt: nowIso(), lines: [{ cat: 'Cabinets', desc: 'Install base and wall cabinets', qty: 1, cost: 1000, charge: 6500 }, { cat: 'Counters', desc: 'Quartz countertops', qty: 1, cost: 1000, charge: 4200 }], totalCharge: 10700 };
+  var h = html(e, id), o = overlay('<h3>👁 Preview</h3><div class="gcpt-note">A sample estimate. On a real job the portal link and QR code are that job\'s own.</div><iframe title="Template preview" style="width:100%;height:65vh;border:1px solid #e5e7eb;border-radius:8px;background:#fff"></iframe><div class="gcpt-row"><button type="button" class="gcpt-b" data-pt-list>‹ All templates</button><button type="button" class="gcpt-b" data-pt-x>Close</button></div>');
+  try { o.querySelector('iframe').srcdoc = h; } catch (x) {}
+  return o;
+}
+D.addEventListener('click', function(e){
+  var t = e.target; if (!t || !t.closest) return;
+  var b;
+  if ((b = t.closest('[data-gcpt-open]'))) { e.preventDefault(); load().then(function(){ editor(); }); editor(); return; }
+  if (!t.closest('.gcpt-ov')) return;
+  if ((b = t.closest('[data-pt-edit]'))) { editor(b.getAttribute('data-pt-edit')); return; }
+  if ((b = t.closest('[data-pt-prev]'))) { preview(b.getAttribute('data-pt-prev')); return; }
+  if ((b = t.closest('[data-pt-list]'))) { editor(); return; }
+  if ((b = t.closest('[data-pt-save]'))) {
+    var o = b.closest('.gcpt-ov'), m = o.querySelector('[data-pt-msg]'); b.disabled = true; if (m) m.textContent = 'Saving…';
+    save(b.getAttribute('data-pt-save'), o).then(function(ok){ b.disabled = false; if (m) { m.textContent = ok ? '✓ Saved — new PDFs use it.' : 'Saved on this computer — the cloud did not answer; press Save again with a signal.'; m.style.color = ok ? '#166534' : '#b42318'; } try { paintBuilder(); } catch (x) {} });
+  }
+}, true);
+
+function start(){
+  wrapGlobal('renderSlotTabs'); wrapGlobal('addNewSlot'); wrapGlobal('switchSlot');
+  try { mountBuilder(); } catch (e) {}
+  load().then(function(){ try { paintBuilder(); } catch (e) {} }, function(){});
+}
+later(start, 1200);
+W._gcEstTpl = { list: list, get: get, forEst: forEst, designFor: designFor, wrap: wrap, html: html, linkFirst: linkFirst, onSave: onSave, chosen: chosen, editor: editor, preview: preview, users: users, defaultIds: defaultIds,
+  defaultForPerson: defaultForPerson, mountBuilder: mountBuilder, paintBuilder: paintBuilder, optsHtml: optsHtml, load: load, isAdmin: isAdmin, PORTAL_TEXT: PORTAL_TEXT, BUILTIN: BUILTIN, linkOf: linkOf };
+try { console.log('[GC] 📄 Estimate templates: GrayCo — Residential with the customer portal section (patch PORTALTPL) — _gcEstTpl'); } catch (e) {}
+})();
+</script>
+<script id="gc-patch-fielddocs">
+/* __GC_PATCH_FIELDDOCS__ — GrayCo Field: ⬇ Job documents + 📐 New estimate (owner 12/1).
+   "I need on the jobs on field view too to have a button where the PM can download certain or all job documents he needs so
+   he can give them in person, but all those will also be on the portal." + "Steven will have to create an estimate in the app".
+   • The Field job page (#_gcJobDash): "⬇ Job documents" under the tiles — admins / owner / office on every job, a PM / APM on his
+     own jobs (patch FIELDPORTAL's rule: window._gcFP.perms(pid).cust — roles, never names). A sheet lists the job's papers
+     (the same list as 📄 Documents — patch FIELDPORTAL2's _gcFP2.papers — plus the big plan sets of patch BIGPLANS when that is
+     on the site) grouped: Contract & change orders · Estimates / proposals · Invoices & receipts · Permits / inspections · Plans
+     · Warranty · Lien waivers · Photos & reports · Other; each with its size and a checkbox; "Select all".
+     Download: one file → shared (iPhone share sheet: AirDrop / Print / Messages) or saved; several → the share sheet with the
+     files when the phone has one (navigator.share), else ONE ZIP made in the browser file by file (each file read in pieces for
+     its checksum; the ZIP is put together from the files themselves — no copy of everything in memory; on a computer that can,
+     written straight to disk), else one by one. Big plan sets go by their own signed link (never in the ZIP), with a size
+     warning (cellular data). "These are also on the customer's portal." Every download is logged on the job (who, when, which,
+     how) in gc_kv "gc_jobdocs_dl:<job id>" and shown at the bottom of the sheet.
+   • 📐 New estimate: a tile on the Field home (PM / admin / office / estimator) and on a Field job — opens the 📐 Estimate
+     Builder for that job with the person's template pre-selected (patch PORTALTPL: its "default for" setting).
+   Nothing here contacts a customer. No timers beyond a re-check right after the job page opens. API: window._gcFieldDocs */
+(function(){
+'use strict';
+if (window.__GC_PATCH_FIELDDOCS__) return; window.__GC_PATCH_FIELDDOCS__ = true;
+var W = window, D = document;
+var ST = W.__GC_NATIVE_SETTIMEOUT__ || W.setTimeout;
+function later(f, ms){ return ST.call(W, f, ms || 0); }
+function s(v){ return v == null ? '' : String(v).trim(); }
+function low(v){ return s(v).toLowerCase(); }
+function arr(v){ return Array.isArray(v) ? v : []; }
+function esc(v){ return s(v).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function warn(e){ try { console.warn('[GC FIELDDOCS]', e && e.message || e); } catch (x) {} }
+function C(){ return W._crm || {}; }
+function nowIso(){ return new Date().toISOString(); }
+var SB = 'https://ieeonhpfahmwwecizdut.supabase.co';
+function proj(pid){ pid = s(pid); var p = arr(C().projects).filter(function(x){ return x && s(x.id) === pid; })[0]; if (!p && W._gcCurrentJob && s(W._gcCurrentJob.id) === pid) p = W._gcCurrentJob; return p || null; }
+function myEmail(){ try { if (W.__GC_AUTH__ && W.__GC_AUTH__.email) return low(W.__GC_AUTH__.email()); } catch (e) {} return ''; }
+function me(){ var m = myEmail(); return arr(C().users).filter(function(u){ return u && m && low(u.email) === m; })[0] || null; }
+function meName(){ var u = me(); return u ? s(u.name) : (myEmail() || 'someone'); }
+function role(){ try { return W._gcRP && W._gcRP.role ? s(W._gcRP.role()) : ''; } catch (e) { return ''; } }
+function seesAll(){ try { if (typeof W._gcProjSeesAll === 'function') return !!W._gcProjSeesAll(); } catch (e) {} try { return !!(W.__GC_AUTH__ && W.__GC_AUTH__.isAdmin && W.__GC_AUTH__.isAdmin()); } catch (e) { return false; } }
+/* who gets ⬇ Job documents: admin / owner / office on every job; a PM on his own (FIELDPORTAL's customer-portal rule) */
+function canDocs(p){
+  if (!p) return false;
+  try { if (W._gcFP && typeof W._gcFP.perms === 'function') return !!W._gcFP.perms(p.id).cust; } catch (e) {}
+  return seesAll();
+}
+/* who gets 📐 New estimate: the roles that make estimates */
+function canEstimate(p){
+  if (seesAll()) return true;
+  var r = role(); if (/estimat|admin|office/i.test(r)) return true;
+  if (/project manager|\bapm\b|assistant p/i.test(r)) return p ? canDocs(p) : true;
+  return false;
+}
+function toast(t){
+  var el = D.getElementById('gcfd-toast'); if (!el) { el = D.createElement('div'); el.id = 'gcfd-toast'; el.setAttribute('data-gc-keep', '1'); el.setAttribute('role', 'status'); D.body.appendChild(el); }
+  el.textContent = t; el.style.display = 'block'; clearTimeout(el.__t); el.__t = later(function(){ el.style.display = 'none'; }, 5000);
+}
+function mb(n){ n = +n || 0; if (!n) return ''; if (n < 1024) return n + ' B'; if (n < 1048576) return Math.round(n / 1024) + ' KB'; if (n < 1073741824) return (n / 1048576).toFixed(n < 10485760 ? 1 : 0) + ' MB'; return (n / 1073741824).toFixed(2) + ' GB'; }
+function token(){ try { var x = W.__GC_AUTH__ && W.__GC_AUTH__.session && W.__GC_AUTH__.session(); if (x && x.access_token) return x.access_token; } catch (e) {} try { return (JSON.parse(localStorage.getItem('gc_auth_v1') || 'null') || {}).access_token || ''; } catch (e) { return ''; } }
+
+/* ══ the list ══ */
+var GROUPS = [['contract', 'Contract & change orders'], ['est', 'Estimates / proposals'], ['money', 'Invoices & receipts'], ['permit', 'Permits / inspections'], ['plans', 'Plans'], ['warranty', 'Warranty'], ['lien', 'Lien waivers'], ['photos', 'Photos & reports'], ['other', 'Other']];
+function groupOf(it){
+  var t = low([it.t, it.sub, it.d && it.d.cat, it.d && it.d.name, it.d && it.d.kind].join(' ')), ty = low(it.d && (it.d.type || it.d.mime));
+  if (it.k === 'plan') return 'plans';
+  if (it.k === 'co' || /change.?order/.test(t)) return 'contract';
+  if (/lien|waiver/.test(t)) return 'lien';
+  if (/warrant/.test(t)) return 'warranty';
+  if (it.k === 'inv' || /invoice|receipt|payment|pay app|\bdraw\b/.test(t)) return 'money';
+  if (/permit|inspection|certificate of occupancy/.test(t)) return 'permit';
+  if (it.k === 'sign' || /contract|agreement|signed|work.?auth|authori[sz]ation/.test(t)) return 'contract';
+  if (it.k === 'est' || /estimate|proposal|\bbid\b|quote/.test(t)) return 'est';
+  if (/\bplans?\b|drawing|blueprint|\bsheets?\b|\.(dwg|dxf)\b/.test(t)) return 'plans';
+  if (/photo|report|companycam|\.(jpe?g|png|heic|webp)\b/.test(t) || /^image\//.test(ty)) return 'photos';
+  return 'other';
+}
+function nameOf(it){
+  var n = s(it.d && (it.d.name || it.d.fileName)) || s(it.t).replace(/^[^\w(]+/, '') || 'Document';
+  var ext = (/\.([a-z0-9]{2,5})$/i.exec(n) || [])[1];
+  if (!ext) { var r = /\.([a-z0-9]{2,5})$/i.exec(s(it.ref)); if (r) n += '.' + r[1]; else if (/pdf/i.test(s(it.d && it.d.type))) n += '.pdf'; }
+  return n.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '-').slice(0, 150);
+}
+function sizeOf(it){ var d = it.d || {}; return +(d.size || d.bytes || d.fileSize || d.sizeBytes || it.size || 0) || 0; }
+function bigPlans(pid){
+  return W.fetch('/.netlify/functions/bigplans', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token() }, body: JSON.stringify({ action: 'list', pid: pid }), cache: 'no-store' })
+    .then(function(r){ return r.ok ? r.json() : null; }, function(){ return null; })
+    .then(function(r){ return r && r.ok ? arr(r.files).filter(function(f){ return f && f.kind !== 'archive' && f.state === 'stored'; }) : []; }, function(){ return []; });
+}
+function items(pid){
+  var P = W._gcFP2 && W._gcFP2.papers ? Promise.resolve(W._gcFP2.papers(pid)).then(arr, function(){ return []; }) : Promise.resolve([]);
+  return Promise.all([P, bigPlans(pid)]).then(function(a){
+    var out = a[0].map(function(x){
+      var it = Object.assign({}, x); it.g = groupOf(x); it.name = nameOf(x); it.size = sizeOf(x);
+      it.file = !!(s(x.ref) || (x.d && /^data:/.test(s(x.d.data))) || (x.url && !/docs\.google\.com|drive\.google\.com/.test(x.url) && /\.[a-z0-9]{2,5}(\?|$)/i.test(x.url)));
+      it.key = x.k + ':' + x.id;
+      return it;
+    });
+    a[1].forEach(function(f){ out.push({ k: 'plan', id: s(f.id), key: 'plan:' + s(f.id), g: 'plans', t: s(f.name), name: s(f.name).replace(/[\\/:*?"<>|]+/g, '-'), sub: 'Plan set (big file)', size: +f.size || 0, big: true, file: true, shown: false, at: s(f.uploadedAt), bp: f }); });
+    return out;
+  });
+}
+
+/* ══ getting one file ══ */
+function blobOf(it){
+  if (it.ref && typeof W._gcFileBlob === 'function') return Promise.resolve(W._gcFileBlob(it.ref));
+  if (it.d && /^data:/.test(s(it.d.data))) return W.fetch(it.d.data).then(function(r){ return r.blob(); });
+  if (it.url) return W.fetch(it.url).then(function(r){ if (!r.ok) throw new Error('HTTP ' + r.status); return r.blob(); });
+  return Promise.reject(new Error('no file'));
+}
+function planUrl(it){
+  return W.fetch('/.netlify/functions/bigplans', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token() }, body: JSON.stringify({ action: 'sign', id: it.id, download: true }) })
+    .then(function(r){ return r.json().catch(function(){ return {}; }); }, function(){ return {}; }).then(function(r){ if (!r || !r.ok || !r.url) throw new Error((r && r.error) || 'no link'); return r.url; });
+}
+function saveBlob(blob, name){
+  name = s(name).replace(/[\u2012-\u2015]/g, '-').replace(/[^\x20-\x7e\u00a0-\u00ff]/g, '') || 'download';   /* a plain name: some browsers drop a name with long dashes */
+  var u = URL.createObjectURL(blob), a = D.createElement('a'); a.href = u; a.download = name; a.rel = 'noopener'; a.style.display = 'none'; D.body.appendChild(a); a.click();
+  later(function(){ a.remove(); try { URL.revokeObjectURL(u); } catch (e) {} }, 60000);
+}
+function saveUrl(url, name){ var a = D.createElement('a'); a.href = url; a.download = name || ''; a.rel = 'noopener'; a.target = '_blank'; a.style.display = 'none'; D.body.appendChild(a); a.click(); later(function(){ a.remove(); }, 2000); }
+function shareOk(files){ try { return !!(W.navigator.share && W.navigator.canShare && W.navigator.canShare({ files: files })); } catch (e) { return false; } }
+function asFile(b, name){ try { return new File([b], name, { type: b.type || 'application/octet-stream' }); } catch (e) { return null; } }
+
+/* ══ the ZIP (stored, the files put together as they are — PDFs and photos are already compressed) ══ */
+var CRCT = (function(){ var t = new Uint32Array(256); for (var n = 0; n < 256; n++) { var c = n; for (var k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+function crcOf(blob){
+  /* the blob read in pieces (its stream) — never one copy of the whole file */
+  var c = 0xFFFFFFFF, add = function(u){ for (var i = 0; i < u.length; i++) c = CRCT[(c ^ u[i]) & 255] ^ (c >>> 8); };
+  if (blob.stream) { var rd = blob.stream().getReader(); return (function pump(){ return rd.read().then(function(x){ if (x.done) return (c ^ 0xFFFFFFFF) >>> 0; add(x.value); return pump(); }); })(); }
+  var CH = 4194304, at = 0;
+  return (function next(){ if (at >= blob.size) return Promise.resolve((c ^ 0xFFFFFFFF) >>> 0); var part = blob.slice(at, at + CH); at += CH; return part.arrayBuffer().then(function(b){ add(new Uint8Array(b)); return next(); }); })();
+}
+function u8(n){ return new Uint8Array(n); }
+function dosTime(d){ return { t: (d.getHours() << 11) | (d.getMinutes() << 5) | (Math.floor(d.getSeconds() / 2)), d: ((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate() }; }
+function zipParts(entries, onp){
+  /* entries: [{ name, get() → Promise<Blob> }] → { parts: [Uint8Array | Blob …], size, names } */
+  var enc = new TextEncoder(), parts = [], cd = [], off = 0, dt = dosTime(new Date()), used = {}, names = [], i = 0, skipped = [];
+  function uniqName(n){ var b = n, k = 2; while (used[low(n)]) { var m = /^(.*?)(\.[^.\/]+)?$/.exec(b); n = m[1] + ' (' + (k++) + ')' + (m[2] || ''); } used[low(n)] = 1; return n; }
+  function one(){
+    if (i >= entries.length) return Promise.resolve();
+    var en = entries[i++];
+    if (onp) onp(i, entries.length, en.name);
+    return Promise.resolve(en.get()).then(function(blob){
+      if (!blob) throw new Error('empty');
+      return crcOf(blob).then(function(crc){
+        var nm = uniqName(en.name), nb = enc.encode(nm), sz = blob.size;
+        if (off + sz > 0xFFFFFFF0) throw Object.assign(new Error('too big for one ZIP'), { big: true });
+        var h = u8(30 + nb.length), v = new DataView(h.buffer);
+        v.setUint32(0, 0x04034b50, true); v.setUint16(4, 20, true); v.setUint16(6, 0x0800, true); v.setUint16(8, 0, true); v.setUint16(10, dt.t, true); v.setUint16(12, dt.d, true);
+        v.setUint32(14, crc, true); v.setUint32(18, sz, true); v.setUint32(22, sz, true); v.setUint16(26, nb.length, true); v.setUint16(28, 0, true); h.set(nb, 30);
+        var c = u8(46 + nb.length), w = new DataView(c.buffer);
+        w.setUint32(0, 0x02014b50, true); w.setUint16(4, 20, true); w.setUint16(6, 20, true); w.setUint16(8, 0x0800, true); w.setUint16(10, 0, true); w.setUint16(12, dt.t, true); w.setUint16(14, dt.d, true);
+        w.setUint32(16, crc, true); w.setUint32(20, sz, true); w.setUint32(24, sz, true); w.setUint16(28, nb.length, true); w.setUint32(42, off, true); c.set(nb, 46);
+        parts.push(h, blob); cd.push(c); off += h.length + sz; names.push(nm);
+      });
+    }).then(null, function(e){ if (e && e.big) throw e; skipped.push(en.name + ' (' + s(e && e.message) + ')'); }).then(function(){ return one(); });
+  }
+  return one().then(function(){
+    var cdLen = cd.reduce(function(a, x){ return a + x.length; }, 0), e = u8(22), v = new DataView(e.buffer);
+    v.setUint32(0, 0x06054b50, true); v.setUint16(8, cd.length, true); v.setUint16(10, cd.length, true); v.setUint32(12, cdLen, true); v.setUint32(16, off, true);
+    return { parts: parts.concat(cd, [e]), size: off + cdLen + 22, names: names, skipped: skipped };
+  });
+}
+function zipTo(entries, fname, onp){
+  return zipParts(entries, onp).then(function(z){
+    if (!z.names.length) throw new Error('none of the files could be read');
+    /* a computer that can write straight to disk (Chrome / Edge): piece by piece */
+    if (typeof W.showSaveFilePicker === 'function' && !/iphone|ipad|android/i.test(W.navigator.userAgent || '') && !W.__gcfdNoPicker) {
+      return W.showSaveFilePicker({ suggestedName: fname, types: [{ description: 'ZIP', accept: { 'application/zip': ['.zip'] } }] }).then(function(h){ return h.createWritable(); }).then(function(wr){
+        var k = 0; return (function next(){ if (k >= z.parts.length) return wr.close(); return wr.write(z.parts[k++]).then(next); })();
+      }).then(function(){ return z; }, function(e){ if (e && e.name === 'AbortError') throw e; saveBlob(new Blob(z.parts, { type: 'application/zip' }), fname); return z; });
+    }
+    saveBlob(new Blob(z.parts, { type: 'application/zip' }), fname);   /* a Blob made of the files themselves — the browser keeps them, no second copy */
+    return z;
+  });
+}
+
+/* ══ the log on the job ══ */
+function creds(){ try { return { u: (localStorage.getItem('grayco_sb_url') || SB).replace(/\/$/, ''), k: localStorage.getItem('grayco_sb_key') || '' }; } catch (e) { return { u: SB, k: '' }; } }
+function logKey(pid){ return 'gc_jobdocs_dl:' + s(pid); }
+function logRead(pid){
+  var c = creds(), h = c.k ? { apikey: c.k, Authorization: 'Bearer ' + c.k } : {};
+  return W.fetch(c.u + '/rest/v1/gc_kv?select=value&key=eq.' + encodeURIComponent(logKey(pid)), { headers: h, cache: 'no-store' }).then(function(r){ return r.ok ? r.json() : null; }, function(){ return null; })
+    .then(function(rows){ var v = Array.isArray(rows) && rows[0] ? rows[0].value : null; if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { v = null; } } return arr(v && v.list); });
+}
+function logAdd(pid, entry){
+  var c = creds(), h = { 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates,return=minimal' }; if (c.k) { h.apikey = c.k; h.Authorization = 'Bearer ' + c.k; }
+  return logRead(pid).then(function(l){
+    if (!l.some(function(x){ return x && x.id === entry.id; })) l.push(entry);
+    l = l.slice(-300);
+    try { W.__GC_MANUAL_SAVE__ = true; } catch (e) {} later(function(){ try { W.__GC_MANUAL_SAVE__ = false; } catch (e) {} }, 1500);
+    return W.fetch(c.u + '/rest/v1/gc_kv?on_conflict=key', { method: 'POST', headers: h, body: JSON.stringify({ key: logKey(pid), value: { list: l, pid: s(pid), updatedAt: nowIso() }, updated_at: nowIso() }) }).then(function(r){ return !!(r && r.ok); }, function(){ return false; });
+  }).then(function(ok){ S.log[pid] = null; return ok; });
+}
+function logged(pid, how, list, bytes){
+  var p = proj(pid) || {};
+  var e = { id: 'dl' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), at: nowIso(), by: meName(), email: myEmail(), how: how, n: list.length, files: list.slice(0, 200), bytes: bytes || 0, job: s(p.name), po: s(p.autoPO || p.po) };
+  return logAdd(pid, e).then(function(){ return e; });
+}
+
+/* ══ the sheet ══ */
+var S = { pid: '', items: [], sel: {}, busy: false, log: {} };
+function cell(){ try { var c = W.navigator.connection; if (!c) return ''; if (c.type === 'cellular') return 'cell'; if (/2g|3g/.test(s(c.effectiveType))) return 'slow'; return c.type || ''; } catch (e) { return ''; } }
+function sheet(html){
+  css();
+  Array.prototype.forEach.call(D.querySelectorAll('.gcfd-ov'), function(o){ o.remove(); });
+  var o = D.createElement('div'); o.className = 'gcfd-ov'; o.setAttribute('data-gc-keep', '1'); o.setAttribute('data-gcnav-ignore', '1'); o.setAttribute('data-gc-pu-own', '1');   /* PHONEUI: its own header, scroll and buttons */
+  o.innerHTML = '<div class="gcfd-in" role="dialog" aria-label="Job documents">' + html + '</div>';
+  o.addEventListener('click', function(e){ if (e.target === o || (e.target.closest && e.target.closest('[data-fd-x]'))) o.remove(); });
+  D.body.appendChild(o); return o;
+}
+function open(pid){
+  var p = proj(pid); if (!p) { toast('Open a job first.'); return null; }
+  if (!canDocs(p)) { toast('Job documents are for the job\'s PM, the office and admins.'); return null; }
+  S.pid = s(p.id); S.sel = {}; S.items = [];
+  var o = sheet('<div class="gcfd-hd"><b>⬇ Job documents</b><button type="button" class="gcfd-x" data-fd-x aria-label="Close">✕</button></div>' +
+    '<div class="gcfd-sub">' + esc(s(p.name)) + '</div><div class="gcfd-note">📱 These are also on the customer\'s portal — download what you want to hand over in person.</div>' +
+    '<div class="gcfd-body" data-fd-body><div class="gcfd-mut">Loading the job\'s documents…</div></div>' +
+    '<div class="gcfd-bar" data-fd-bar></div><div class="gcfd-log" data-fd-log></div>');
+  o.setAttribute('data-fd-pid', S.pid);
+  items(S.pid).then(function(list){ if (!D.body.contains(o) || S.pid !== s(p.id)) return; S.items = list; paint(o); }, function(e){ warn(e); var b = o.querySelector('[data-fd-body]'); if (b) b.innerHTML = '<div class="gcfd-mut">Could not load the documents — try again with a signal.</div>'; });
+  paintLog(o);
+  return o;
+}
+function selected(){ return S.items.filter(function(it){ return S.sel[it.key]; }); }
+function paint(o){
+  var body = o.querySelector('[data-fd-body]'), by = {};
+  S.items.forEach(function(it){ (by[it.g] = by[it.g] || []).push(it); });
+  var files = S.items.filter(function(it){ return it.file; });
+  var h = files.length ? '<label class="gcfd-all"><input type="checkbox" data-fd-all> <b>Select all</b> <span>(' + files.length + ' file' + (files.length === 1 ? '' : 's') + ')</span></label>' : '';
+  GROUPS.forEach(function(g){
+    var l = by[g[0]] || []; if (!l.length) return;
+    h += '<div class="gcfd-g" data-fd-g="' + g[0] + '"><div class="gcfd-gk">' + esc(g[1]) + ' (' + l.length + ')</div>' + l.map(function(it){
+      var meta = [it.big ? '📐 ' + mb(it.size) + ' — big file' : mb(it.size), it.sub, it.at ? s(it.at).slice(0, 10) : '', it.shown ? '👁 on the portal' : ''].filter(Boolean).join(' · ');
+      return '<label class="gcfd-it' + (it.file ? '' : ' off') + '" data-fd-key="' + esc(it.key) + '"><input type="checkbox" data-fd-ck="' + esc(it.key) + '"' + (it.file ? '' : ' disabled') + '>' +
+        '<span class="tx"><b>' + esc(it.t) + '</b><small>' + esc(meta) + (it.file ? '' : (it.url ? ' · a link — opens in the browser' : ' · no file to download yet')) + '</small></span>' +
+        (it.url && !it.file ? '<a class="gcfd-ln" href="' + esc(it.url) + '" target="_blank" rel="noopener">Open</a>' : '') + '</label>';
+    }).join('') + '</div>';
+  });
+  if (!S.items.length) h += '<div class="gcfd-mut">No documents on this job yet.</div>';
+  body.innerHTML = h;
+  bar(o);
+}
+function bar(o){
+  var b = o.querySelector('[data-fd-bar]'), L = selected(), small = L.filter(function(x){ return !x.big; }), big = L.filter(function(x){ return x.big; });
+  var bytes = L.reduce(function(a, x){ return a + (x.size || 0); }, 0), unknown = L.some(function(x){ return !x.size; });
+  var all = o.querySelector('[data-fd-all]'); if (all) { var n = S.items.filter(function(x){ return x.file; }).length; all.checked = !!n && L.length === n; all.indeterminate = !!L.length && L.length < n; }
+  if (!L.length) { b.innerHTML = '<div class="gcfd-mut">Tick the documents you need.</div>'; return; }
+  var c = cell(), warnBig = big.length ? '<div class="gcfd-warn" data-fd-bigwarn>⚠ ' + big.length + ' plan set' + (big.length === 1 ? '' : 's') + ' — ' + mb(big.reduce(function(a, x){ return a + x.size; }, 0)) + (c === 'cell' || c === 'slow' ? ' on cellular data — use Wi-Fi if you can.' : '. Big files download on their own (not in the ZIP) — on cellular data use Wi-Fi if you can.') + '</div>' : '';
+  var share = W.navigator.share && W.navigator.canShare;
+  var lbl = L.length + ' selected' + (bytes ? ' · ' + mb(bytes) + (unknown ? '+' : '') : '');
+  var btns = small.length === 1
+    ? '<button type="button" class="gcfd-b pri" data-fd-go="one">' + (share ? '📤 Share / save' : '⬇ Download') + '</button>' + (big.length ? '<button type="button" class="gcfd-b" data-fd-go="plans">⬇ Plan set' + (big.length === 1 ? '' : 's') + ' (' + big.length + ')</button>' : '')
+    : (small.length ? (share ? '<button type="button" class="gcfd-b pri" data-fd-go="share">📤 Share ' + small.length + ' files</button><button type="button" class="gcfd-b" data-fd-go="zip">🗜 ZIP</button>' : '<button type="button" class="gcfd-b pri" data-fd-go="zip">⬇ Download ZIP (' + small.length + ')</button><button type="button" class="gcfd-b" data-fd-go="each">One by one</button>') : '') +
+      (big.length ? '<button type="button" class="gcfd-b' + (small.length ? '' : ' pri') + '" data-fd-go="plans">⬇ Plan set' + (big.length === 1 ? '' : 's') + ' (' + big.length + ')</button>' : '');
+  b.innerHTML = '<div class="gcfd-sel" data-fd-sel>' + esc(lbl) + '</div>' + warnBig + '<div class="gcfd-acts">' + btns + '</div><div class="gcfd-msg" data-fd-msg></div>';
+}
+function msg(o, t, bad){ var m = o.querySelector('[data-fd-msg]'); if (m) { m.textContent = t; m.className = 'gcfd-msg' + (bad ? ' bad' : ''); } }
+function paintLog(o){
+  var box = o.querySelector('[data-fd-log]'), pid = S.pid; if (!box) return;
+  logRead(pid).then(function(l){
+    if (!D.body.contains(box)) return;
+    l = l.slice(-5).reverse();
+    box.innerHTML = l.length ? '<div class="gcfd-gk">🕘 Downloaded from this job</div>' + l.map(function(x){ var d = new Date(x.at); return '<div class="gcfd-lr" data-fd-lr="' + esc(x.id) + '"><b>' + esc(x.by) + '</b> · ' + esc(isNaN(d) ? '' : d.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })) + ' · ' + esc(x.n + ' file' + (x.n === 1 ? '' : 's') + ' (' + ({ zip: 'ZIP', share: 'shared', one: 'one file', each: 'one by one', plans: 'plan sets' }[x.how] || x.how) + ')') + '<small>' + esc(arr(x.files).slice(0, 6).join(', ') + (x.n > 6 ? ' …' : '')) + '</small></div>'; }).join('') : '';
+  });
+}
+function go(o, how){
+  if (S.busy) return; var L = selected(), small = L.filter(function(x){ return !x.big; }), big = L.filter(function(x){ return x.big; });
+  if (!L.length) return;
+  S.busy = true; var pid = S.pid, done = function(){ S.busy = false; paintLog(o); };
+  var job = proj(pid) || {}, base = (s(job.autoPO || job.po) ? s(job.autoPO || job.po) + ' ' : '') + s(job.name || 'Job');
+  var entries = small.map(function(it){ var g = GROUPS.map(function(x){ return x[0]; }).indexOf(it.g); return { name: ('0' + (g + 1)).slice(-2) + ' ' + GROUPS[g][1].replace(/\//g, '-') + '/' + it.name, it: it, get: function(){ return blobOf(it); } }; });
+  var finish = function(h, list, bytes, text){ return logged(pid, h, list, bytes).then(function(){ msg(o, text); done(); }, function(){ msg(o, text); done(); }); };
+  if (how === 'plans') {
+    msg(o, 'Getting the plan set link' + (big.length === 1 ? '' : 's') + '…');
+    var k = 0; (function next(){ if (k >= big.length) return finish('plans', big.map(function(x){ return x.name; }), big.reduce(function(a, x){ return a + x.size; }, 0), '✓ ' + big.length + ' plan set' + (big.length === 1 ? '' : 's') + ' downloading (big — keep the app open).');
+      var it = big[k++]; planUrl(it).then(function(u){ saveUrl(u, it.name); later(next, 600); }, function(e){ msg(o, 'Could not get ' + it.name + ': ' + s(e && e.message), true); done(); }); })();
+    return;
+  }
+  if (how === 'one') {
+    var it1 = small[0]; msg(o, 'Getting ' + it1.name + '…');
+    blobOf(it1).then(function(b){
+      var f = asFile(b, it1.name);
+      if (f && shareOk([f])) return W.navigator.share({ files: [f], title: it1.name }).then(function(){ return finish('share', [it1.name], b.size, '✓ Shared ' + it1.name); }, function(e){ if (e && e.name === 'AbortError') { msg(o, 'Not shared.'); done(); return; } saveBlob(b, it1.name); return finish('one', [it1.name], b.size, '✓ Downloaded ' + it1.name); });
+      saveBlob(b, it1.name); return finish('one', [it1.name], b.size, '✓ Downloaded ' + it1.name);
+    }, function(e){ msg(o, 'Could not get ' + it1.name + ' — ' + s(e && e.message) + '. Try again with a signal.', true); done(); });
+    return;
+  }
+  if (how === 'share') {
+    msg(o, 'Getting ' + small.length + ' files…');
+    var got = [], i = 0;
+    (function next(){
+      if (i >= small.length) {
+        var files = got.map(function(x){ return x.f; }).filter(Boolean);
+        if (files.length && shareOk(files)) return W.navigator.share({ files: files, title: base + ' — documents' }).then(function(){ return finish('share', got.map(function(x){ return x.n; }), got.reduce(function(a, x){ return a + x.f.size; }, 0), '✓ Shared ' + files.length + ' files'); },
+          function(e){ if (e && e.name === 'AbortError') { msg(o, 'Not shared.'); done(); return; } go2('zip'); });
+        go2('zip'); return;
+      }
+      var it = small[i++]; blobOf(it).then(function(b){ got.push({ f: asFile(b, it.name), n: it.name }); next(); }, function(){ next(); });
+    })();
+    return;
+  }
+  function go2(h){ S.busy = false; go(o, h); }
+  if (how === 'each') {
+    var j = 0, names = [], bytes2 = 0;
+    (function next(){ if (j >= small.length) return finish('each', names, bytes2, '✓ ' + names.length + ' files downloaded one by one.');
+      var it = small[j++]; msg(o, 'Downloading ' + j + ' of ' + small.length + ': ' + it.name);
+      blobOf(it).then(function(b){ saveBlob(b, it.name); names.push(it.name); bytes2 += b.size; later(next, 400); }, function(){ later(next, 0); }); })();
+    return;
+  }
+  /* zip */
+  msg(o, 'Making the ZIP…');
+  zipTo(entries, base.replace(/[\\/:*?"<>|]+/g, '-') + ' — documents.zip', function(n, t, nm){ msg(o, 'Adding ' + n + ' of ' + t + ': ' + nm.split('/').pop()); }).then(function(z){
+    return finish('zip', z.names.map(function(x){ return x.split('/').pop(); }), z.size, '✓ ZIP saved — ' + z.names.length + ' file' + (z.names.length === 1 ? '' : 's') + ', ' + mb(z.size) + (z.skipped.length ? ' · not included: ' + z.skipped.join(', ') : '') + (big.length ? ' · the plan sets: tap ⬇ Plan sets' : ''));
+  }, function(e){
+    if (e && e.name === 'AbortError') { msg(o, 'Not saved.'); done(); return; }
+    warn(e); msg(o, 'The ZIP could not be made (' + s(e && e.message) + ') — downloading them one by one.'); go2('each');
+  });
+}
+D.addEventListener('change', function(e){
+  var t = e.target, o = t && t.closest && t.closest('.gcfd-ov'); if (!o) return;
+  if (t.hasAttribute('data-fd-all')) { S.items.forEach(function(it){ if (it.file) S.sel[it.key] = t.checked; }); Array.prototype.forEach.call(o.querySelectorAll('[data-fd-ck]'), function(c){ if (!c.disabled) c.checked = t.checked; }); bar(o); return; }
+  var k = t.getAttribute('data-fd-ck'); if (k) { S.sel[k] = t.checked; bar(o); }
+}, true);
+D.addEventListener('click', function(e){
+  var t = e.target; if (!t || !t.closest) return;
+  var b = t.closest('[data-fd-go]'); if (b) { var o = b.closest('.gcfd-ov'); if (o) go(o, b.getAttribute('data-fd-go')); return; }
+  b = t.closest('[data-gcfd="open"]'); if (b) { e.preventDefault(); e.stopPropagation(); open(b.getAttribute('data-pid')); return; }
+  b = t.closest('[data-gcne]'); if (b) { e.preventDefault(); e.stopPropagation(); newEstimate(b.getAttribute('data-pid') || ''); }
+}, true);
+
+/* ══ 📐 New estimate: the builder for this job, the person's template pre-selected (patch PORTALTPL) ══ */
+function newEstimate(pid){
+  var p = pid ? proj(pid) : null;
+  try { D.querySelectorAll('.gcfp-sheet,.gc-ra-sheet').forEach(function(o){ o.remove(); }); } catch (e) {}
+  var after = function(){ later(function(){ try { if (W._gcEstTpl && W._gcEstTpl.mountBuilder) W._gcEstTpl.mountBuilder(); } catch (e) { warn(e); } }, 1500); };
+  if (W._gcEST3 && typeof W._gcEST3.newEst === 'function') {
+    try { var dash = D.getElementById('_gcJobDash'); if (dash) dash.remove(); } catch (e) {}
+    try { if (W._gcField && W._gcField.close) W._gcField.close(); } catch (e) {}
+    W._gcEST3.newEst(p ? s(p.id) : ''); after(); return true;
+  }
+  if (W._gcField && typeof W._gcField.estimate === 'function') { W._gcField.estimate(p ? { pid: s(p.id), name: s(p.name) } : {}); after(); return true; }
+  toast('The Estimate Builder is not on this phone yet.'); return false;
+}
+var NE_TILE = '<button type="button" class="gc-pmf-t" data-gcne="home"><span class="e">📐</span><span class="l">New estimate</span><small>Builder · your template</small></button>';
+function wrapHome(){
+  var f = W._gcRaFieldTop; if (typeof f !== 'function' || f.__gcFD) return;
+  var w = function(a, h0, kit){
+    var h = f.apply(this, arguments);
+    try {
+      if (typeof h === 'string' && h.indexOf('data-gcne') < 0 && canEstimate(null) && !/data-ra-a="quickest"/.test(h)) {
+        var i = h.indexOf('<div class="gc-pmf-q">');
+        if (i >= 0) { var j = h.indexOf('</div>', i); if (j > 0) h = h.slice(0, j) + NE_TILE + h.slice(j); }
+        else if ((i = h.indexOf('<div class="gc-ra-q"')) >= 0) { var j2 = h.indexOf('</div>', i); if (j2 > 0) h = h.slice(0, j2) + NE_TILE.replace('gc-pmf-t', 'gc-ra-qb') + h.slice(j2); }
+      }
+    } catch (e) { warn(e); }
+    return h;
+  };
+  Object.keys(f).forEach(function(k){ w[k] = f[k]; }); if (f.takes) w.takes = f.takes;
+  w.__gcFD = true; W._gcRaFieldTop = w;
+}
+
+/* ══ the Field job page: ⬇ Job documents · 📐 New estimate ══ */
+function decorate(pid){
+  var ov = D.getElementById('_gcJobDash'), p = proj(pid); if (!ov || !p) return false;
+  if (ov.querySelector('.gcfd-row[data-pid="' + s(p.id).replace(/"/g, '') + '"]')) return true;
+  Array.prototype.forEach.call(ov.querySelectorAll('.gcfd-row'), function(x){ x.remove(); });
+  var docs = canDocs(p), est = canEstimate(p); if (!docs && !est) return false;
+  var row = D.createElement('div'); row.className = 'gcfd-row'; row.setAttribute('data-pid', s(p.id));
+  row.innerHTML = (docs ? '<button type="button" class="gcfd-open" data-gcfd="open" data-pid="' + esc(p.id) + '"><span class="e">⬇</span><span>Job documents<small>Pick some or all — ZIP, share or print</small></span></button>' : '') +
+    (est ? '<button type="button" class="gcfd-open ne" data-gcne="job" data-pid="' + esc(p.id) + '"><span class="e">📐</span><span>New estimate<small>For this job — your template</small></span></button>' : '');
+  var top = ov.querySelector('.gcfp-top'), body = ov.querySelector('.gcfp-body') || ov.children[1];
+  if (top) top.appendChild(row); else if (body) body.insertBefore(row, body.firstChild); else ov.appendChild(row);
+  css();
+  return true;
+}
+function wrapDash(){
+  var f = W._gcJobDashboard; if (typeof f !== 'function' || f.__gcFD) return;
+  var w = function(jobId){ var r = f.apply(this, arguments); var id = jobId && jobId.id ? jobId.id : jobId; try { decorate(id); } catch (e) { warn(e); } later(function(){ try { decorate(id); } catch (e) {} }, 0); later(function(){ try { decorate(id); } catch (e) {} }, 400); return r; };
+  try { Object.keys(f).forEach(function(k){ if (!(k in w)) w[k] = f[k]; }); } catch (e) {}
+  w.__gcFD = true; W._gcJobDashboard = w;
+}
+
+function css(){
+  if (D.getElementById('gcfd-css')) return;
+  var st = D.createElement('style'); st.id = 'gcfd-css';
+  st.textContent = [
+    '.gcfd-row{display:flex;flex-direction:column;gap:8px;margin:10px 0 4px}',
+    '.gcfd-open{display:flex;align-items:center;gap:12px;width:100%;box-sizing:border-box;min-height:56px;padding:10px 14px;border:1px solid #e5e7eb;border-radius:14px;background:#fff;color:#111827;text-align:left;font:700 15px Inter,-apple-system,sans-serif;cursor:pointer;touch-action:manipulation}',
+    '.gcfd-open .e{font-size:22px;width:30px;text-align:center}.gcfd-open small{display:block;font-weight:500;font-size:12px;color:#4b5563;margin-top:2px}.gcfd-open:active{transform:scale(.98)}',
+    '.gcfd-ov{position:fixed;inset:0;z-index:2147483100;background:rgba(17,24,39,.45);display:flex;align-items:flex-end;justify-content:center;font-family:Inter,-apple-system,Arial,sans-serif}',
+    '.gcfd-in{background:#f9fafb;color:#111827;width:min(640px,100%);max-height:94vh;display:flex;flex-direction:column;border-radius:18px 18px 0 0;box-sizing:border-box;padding:12px 14px calc(12px + env(safe-area-inset-bottom,0px))}',
+    '@media(min-width:700px){.gcfd-ov{align-items:center}.gcfd-in{border-radius:16px}}',
+    '.gcfd-hd{display:flex;align-items:center;gap:8px}.gcfd-hd b{flex:1;font-size:18px}.gcfd-x{border:0;background:#e5e7eb;color:#111827;border-radius:999px;width:36px;height:36px;font-size:16px;cursor:pointer}',
+    '.gcfd-sub{font-size:13px;color:#4b5563;margin:2px 0 6px}.gcfd-note{font-size:12.5px;background:#ecfdf5;color:#065f46;border:1px solid #a7f3d0;border-radius:10px;padding:7px 10px;margin-bottom:8px}',
+    '.gcfd-body{flex:1 1 auto;min-height:120px;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain}',
+    '.gcfd-all{display:flex;align-items:center;gap:10px;padding:10px 12px;margin:0 0 6px;background:#fff;border:1px solid #e5e7eb;border-radius:12px;font-size:15px;cursor:pointer}.gcfd-all span{color:#4b5563;font-weight:500;font-size:13px}',
+    '.gcfd-gk{font-size:12px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;color:#8a5a00;margin:12px 0 6px}',
+    '.gcfd-it{display:flex;align-items:center;gap:10px;min-height:52px;margin:0 0 6px;padding:9px 12px;border:1px solid #e5e7eb;border-radius:12px;background:#fff;cursor:pointer;box-sizing:border-box}',
+    '.gcfd-it input,.gcfd-all input{-webkit-appearance:checkbox!important;appearance:auto!important;display:inline-block!important;opacity:1!important;position:static!important;visibility:visible!important;width:22px!important;height:22px!important;min-width:22px;margin:0!important;flex:0 0 auto;accent-color:#b45309}.gcfd-it .tx{flex:1;min-width:0;overflow-wrap:anywhere;font-size:14px}.gcfd-it small{display:block;color:#4b5563;font-size:12px;margin-top:2px}',
+    '.gcfd-it.off{opacity:.65;cursor:default}.gcfd-ln{flex:0 0 auto;font-size:13px;font-weight:700;color:#b45309;text-decoration:none;padding:6px 8px}',
+    '.gcfd-bar{border-top:1px solid #e5e7eb;padding-top:8px;margin-top:6px}.gcfd-sel{font-size:13px;font-weight:700;margin-bottom:6px}',
+    '.gcfd-acts{display:flex;gap:8px;flex-wrap:wrap}.gcfd-b{flex:1 1 auto;min-height:46px;border:1px solid #d1d5db;border-radius:12px;background:#fff;color:#111827;font:800 14px Inter,-apple-system,sans-serif;padding:8px 12px;cursor:pointer}.gcfd-b.pri{background:#b45309;border-color:#b45309;color:#fff}',
+    '.gcfd-warn{font-size:12.5px;background:#fff7ed;color:#9a3412;border:1px solid #fdba74;border-radius:10px;padding:7px 10px;margin:0 0 8px}',
+    '.gcfd-msg{font-size:13px;margin-top:6px;color:#166534;overflow-wrap:anywhere}.gcfd-msg.bad{color:#b42318}.gcfd-mut{color:#4b5563;font-size:13px;padding:8px 0}',
+    '.gcfd-log{max-height:22vh;overflow:auto}.gcfd-lr{font-size:12.5px;padding:5px 0;border-bottom:1px solid #eef0f3}.gcfd-lr small{display:block;color:#4b5563}',
+    '#gcfd-toast{position:fixed;left:50%;bottom:calc(96px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:2147483300;background:#111827;color:#fff;padding:10px 16px;border-radius:10px;font:600 14px Inter,Arial,sans-serif;max-width:92vw;display:none}'
+  ].join('\n');
+  (D.head || D.documentElement).appendChild(st);
+}
+function start(){ css(); wrapDash(); wrapHome(); }
+start(); later(start, 1500);
+W._gcFieldDocs = { open: open, items: items, groupOf: groupOf, zipParts: zipParts, zipTo: zipTo, canDocs: function(pid){ return canDocs(proj(pid)); }, canEstimate: function(pid){ return canEstimate(pid ? proj(pid) : null); }, newEstimate: newEstimate, decorate: decorate, logRead: logRead, state: function(){ return S; } };
+try { console.log('[GC] ⬇ Field job documents (pick, ZIP, share) + 📐 New estimate (patch FIELDDOCS) — _gcFieldDocs'); } catch (e) {}
 })();
 </script>
