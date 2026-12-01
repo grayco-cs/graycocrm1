@@ -65307,7 +65307,7 @@ console.log('[GC] Register writes land once per burst; reads see the newest valu
           +(mine?'':'<div style="font-size:10px;font-weight:800;color:#64748b;margin-bottom:2px">'+esc(m.authorName)+'</div>')
           + (window._gcJM?window._gcJM.chipText(esc(m.text)):esc(m.text))   /* patch JOBMENTION */
           + (tagged?('<div style="font-size:10px;opacity:.8;margin-top:3px">'+esc(tagged)+'</div>'):'')
-          +'</div><div style="font-size:9px;color:#94a3b8;margin-top:1px">'+esc(when)+'</div>'+(window._gcSubflow&&!mine?window._gcSubflow.btn(m,pid):'')+'</div>';   /* SUBFLOW: ↩ Reply to the sub */
+          +'</div><div style="font-size:9px;color:#94a3b8;margin-top:1px">'+esc(when)+'</div>'+(window._gcSubflow&&!mine?window._gcSubflow.btn(m,pid):'')+(window._gcMsgRoute?window._gcMsgRoute.bar(m,pid,'thread'):'')+'</div>';   /* SUBFLOW: ↩ Reply to the sub · MSGROUTE: ➡ Send to… / ↩ Reply */
       }).join('') : '<div style="text-align:center;color:#94a3b8;padding:24px;font-size:13px">No messages yet. Start the conversation for this job.</div>';
 
       // tag options (accounts)
@@ -173200,7 +173200,7 @@ function escalatedQ(x, now){ return !!(x && x.status === 'waiting' && x.step ===
 var KIND = { portal_publish: 'Put in customer portal', portal_link: 'Portal link', portal_docs: 'New papers notice', final_invoice: 'Final invoice e-mail', final_reminder: 'Invoice reminder',
   lien_waiver: 'Lien waiver', contract: 'Contract', thank_you: 'Thank-you e-mail', lead_first_contact: 'First e-mail to a new lead', invoice: 'Invoice e-mail',
   selection_sign: 'Selections to sign', co: 'Change order', change_order: 'Change order', portal_post: 'Portal post', announcement: 'Announcement',
-  weekly_update: 'Weekly update', receipt: 'Payment receipt', review_request: 'Review request', maintenance: 'Maintenance tips' };
+  weekly_update: 'Weekly update', receipt: 'Payment receipt', review_request: 'Review request', maintenance: 'Maintenance tips', msg_reply: '↩ Reply from 💬 Messages' };   /* patch MSGROUTE */
 var ICON = { portal_publish: '📄', invoice: '🧾', final_invoice: '🧾', final_reminder: '⏰', thank_you: '🎉', portal_link: '🔗', portal_docs: '📄', lien_waiver: '📜', contract: '✍️',
   selection_sign: '🎨', co: '📝', change_order: '📝', portal_post: '📸', announcement: '📣' };
 function kindLabel(k){ k = s(k); if (k === 'bp_notice') return '🏗 Bid portal e-mail';   /* patch BPAPPR */ return KIND[k] || (/^mkt|social|post/i.test(k) ? 'Marketing post' : k.replace(/_/g, ' ').replace(/^\w/, function(c){ return c.toUpperCase(); })) || 'Approval'; }
@@ -262464,6 +262464,327 @@ function addenda(jobId, list){
 }
 W._gcSubflow = { btn: btn, what: what, sheet: sheet, addenda: addenda };
 try { console.log('[GC] ↩ Reply to the sub from the job thread (patch SUBFLOW): _gcSubflow'); } catch (e) {}
+})(window, document);
+</script>
+<script id="gc-patch-msgroute">
+/* __GC_PATCH_MSGROUTE__ — 💬 Messages: ➡ Send to… and ↩ Reply on every message card, bid-site messages filed by bid job
+   (owner 12/1: "these messages need to be able for admin to send them to the correct PM, estimator, office, whoever" and
+   "I also need to be able to answer these messages from the messages button"). Server: netlify/functions/msg-route.js
+   (_lib/msgroute.js has the rules).
+     • ➡ Send to… (ADMINS AND THE OFFICE — by role, never a name): every active staff member, grouped by role, the job's PM /
+       estimator first; an optional note. The person gets it in 🔔 For you + their To-Do, a push / text by their own settings and an
+       e-mail when their profile's "Messages sent to me" switch is on. The card shows "📍 With <name>" and every "Sent to … by … at …".
+     • ↩ Reply: answers the sender where the message came from — a bid question privately or 📣 to all bidders, a 📩 plan request
+       (↩ Reply / ✅ Mark sent / 📂 the job's Q&A), a sub (their thread), a CUSTOMER text / e-mail → ✅ Approvals only (never sent
+       from here), a team message → a reply that @tags the writer. The card then says "✓ Answered by …".
+     • 🏗 Bid: <title> — a message from the bid site / sub portal names its bid job (bidJobId, a "bidjob:" thread, the job title in a
+       reply): it is shown under that bid job (read-time grouping — nothing stored is changed), not in 📥 Unsorted. The rest keep
+       "Pick a job / Move". A bid job linked to a CRM job already writes to that job's thread.
+   No popups (a small note at the bottom), no timer that reads the cloud (a 1-second look at this page only).
+   API: window._gcMsgRoute = { kindOf, bidOf, groups, bar, route, reply, decorate, state } */
+(function(W, D){
+'use strict';
+if (W.__GC_PATCH_MSGROUTE__) return; W.__GC_PATCH_MSGROUTE__ = true;
+var ST = W.__GC_NATIVE_SETTIMEOUT__ || W.__GC_RAW_SETTIMEOUT__ || W.setTimeout;
+var RI = W.__GC_NATIVE_SETINTERVAL__ || W.__GC_RAW_SETINTERVAL__ || W.setInterval;
+var FN = '/.netlify/functions/msg-route', GC_NO = '9015828255';
+function s(v){ return v == null ? '' : String(v).trim(); }
+function low(v){ return s(v).toLowerCase(); }
+function arr(v){ return Array.isArray(v) ? v : []; }
+function obj(v){ return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; }
+function esc(v){ return s(v).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function clean(n){ return s(n).replace(/\s+[—–-]+\s+\d+\s+jobs?\b.*$/, '').replace(/\s+/g, ' ').trim(); }
+function ph10(v){ var d = s(v).replace(/\D/g, ''); return d.length === 11 && d[0] === '1' ? d.slice(1) : d; }
+function staffEmail(e){ return /^[a-z0-9._%+-]+@(in\.)?grayco-cs\.com$/.test(low(e)); }
+function users(){ try { return arr((W._crm || {}).users); } catch (e) { return []; } }
+function projects(){ try { return arr((W._crm || {}).projects).filter(function(p){ return p && p.id && p.deleted !== true; }); } catch (e) { return []; } }
+function leads(){ var L = []; try { if (typeof W._gcLaLeads === 'function') L = arr(W._gcLaLeads()); } catch (e) {} if (!L.length) try { L = arr((W._crm || {}).leads); } catch (e) {} return L.filter(function(l){ return l && l.id && !l.deleted; }); }
+var MC = { raw: -1, l: [], by: {} };
+function msgs(){
+  var raw = '[]'; try { raw = localStorage.getItem('gc_job_messages') || '[]'; } catch (e) {}
+  if (raw.length !== MC.raw || raw.slice(-80) !== MC.tail) { var l = []; try { l = arr(JSON.parse(raw)); } catch (e) {} var by = {}; l.forEach(function(m){ if (m && m.id) by[m.id] = m; }); MC = { raw: raw.length, tail: raw.slice(-80), l: l, by: by }; }
+  return MC.l;
+}
+function byId(id){ msgs(); return MC.by[id] || null; }
+function setLocal(id, extra, add){
+  try {
+    var l = arr(JSON.parse(localStorage.getItem('gc_job_messages') || '[]'));
+    l = l.map(function(m){ return m && m.id === id && extra ? Object.assign({}, m, extra) : m; });
+    if (add && add.id && !l.some(function(m){ return m && m.id === add.id; })) l.push(add);
+    localStorage.setItem('gc_job_messages', JSON.stringify(l)); MC.raw = -1;
+  } catch (e) {}
+}
+function isAdmin(){ try { return !!(W.__GC_AUTH__ && W.__GC_AUTH__.isAdmin && W.__GC_AUTH__.isAdmin()); } catch (e) { return false; } }
+function canRoute(){ try { if (W._gcIsOfficeFull && W._gcIsOfficeFull()) return true; } catch (e) {} return isAdmin(); }
+function myEmail(){ try { return low(W.__GC_AUTH__ && W.__GC_AUTH__.email && W.__GC_AUTH__.email()); } catch (e) { return ''; } }
+function toast(msg, bad){
+  try { var t = D.createElement('div'); t.setAttribute('data-gc-keep', '1'); t.className = 'gcmr-toast'; t.setAttribute('role', 'status'); t.textContent = msg;
+    t.style.cssText = 'position:fixed;left:50%;bottom:calc(22px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:100420;background:' + (bad ? '#7f1d1d' : '#14532d') + ';color:#fff;padding:10px 16px;border-radius:10px;font:600 13px Arial,sans-serif;box-shadow:0 8px 24px rgba(0,0,0,.3);max-width:90vw;text-align:center;pointer-events:none';
+    D.body.appendChild(t); ST.call(W, function(){ try { t.remove(); } catch (e) {} }, 5000); } catch (e) {}
+}
+function when(v){ var d = new Date(v); if (isNaN(d)) return ''; try { return d.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); } catch (e) { return ''; } }
+
+/* ── what a message is (the same rule as _lib/msgroute.js kindOf) ── */
+function kindOf(m){
+  m = obj(m); var sf = obj(m.sf), aid = s(m.authorId);
+  var base = { pid: s(m.pid), company: s(sf.company) || s(m.authorName).replace(/\s*\((bid site|sub portal)\)\s*$/, '') };
+  if (/^(bid|mquote|matreq)$/.test(s(sf.kind))) return Object.assign(base, { kind: 'bidnote', sfKind: s(sf.kind) });
+  if (/^(question|planreq|message)$/.test(s(sf.kind))) return Object.assign(base, { kind: s(sf.kind), id: s(sf.id) });
+  if (s(m.planReqId)) return Object.assign(base, { kind: 'planreq', id: s(m.planReqId) });
+  if (s(m.dir) === 'in' && (s(m.channel) === 'subportal' || /^sub:/.test(aid)) && (s(m.subId) || /^sub:/.test(aid))) return Object.assign(base, { kind: 'portal', company: s(m.subName) || clean(s(m.authorName).replace(/^[^\w]+/, '').replace(/\s*\((sub portal|text)\)\s*$/, '')) || 'the sub' });
+  var ph = [ph10(m.smsFrom), ph10(m.smsTo)].filter(function(x){ return x.length === 10 && x !== GC_NO; })[0] || (/sms:(\d{10})/.exec(aid) || [])[1] || '';
+  if ((s(m.channel) === 'sms' || s(m.source) === 'sms' || m.smsFrom) && ph && s(m.dir) !== 'out') return Object.assign(base, { kind: 'customer', channel: 'sms', to: ph });
+  var em = low(m.emailFrom || m.fromEmail || (/^(email|mail)$/.test(s(m.channel) || s(m.source)) ? (m.from || m.authorEmail) : ''));
+  if (em && /@/.test(em) && !staffEmail(em) && s(m.dir) !== 'out') return Object.assign(base, { kind: 'customer', channel: 'email', to: em });
+  if (/^bidsite:/.test(aid)) return Object.assign(base, { kind: 'bidnote', sfKind: '' });
+  return Object.assign(base, { kind: 'team', toName: clean(m.authorName), mine: (low(m.authorEmail) && low(m.authorEmail) === myEmail()) || (aid && aid.indexOf('@') > 0 && low(aid) === myEmail()) });
+}
+
+/* ── the bid job a message belongs to: { key, jobId, title, leadId } (read-time; nothing stored changes) ── */
+var TITLE_RX = /\bbid (?:portal )?job ["“']([^"”']{2,140})["”']/i;
+function projIds(){ var m = {}; projects().forEach(function(p){ m[s(p.id)] = p; }); return m; }
+function bidOf(m, P, depth){
+  if (!m) return null;
+  P = P || projIds();
+  if (s(m.pid) && P[s(m.pid)]) return null;   /* on a CRM job: its own thread */
+  var sf = obj(m.sf), jobId = s(m.bidJobId || sf.jobId) || (/^bidjob:(.+)$/.exec(s(m.pid)) || [])[1] || '';
+  var title = s(sf.jobTitle || m.bidTitle) || (TITLE_RX.exec(s(m.text)) || [])[1] || '';
+  if (!jobId && !title && (depth || 0) < 3) { var o = byId(s(m.routeOf || m.replyTo || m.sfReplyTo)); if (o) { var b = bidOf(o, P, (depth || 0) + 1); if (b) return b; } }
+  if (!jobId && !title) return null;
+  var lead = null; if (s(m.pid) && !/^bidjob:/.test(s(m.pid))) lead = leads().filter(function(l){ return s(l.id) === s(m.pid); })[0] || null;
+  return { key: jobId ? 'j:' + jobId : 't:' + low(title), jobId: jobId, title: title, pid: s(m.pid), leadId: lead ? s(lead.id) : '', leadName: lead ? s(lead.name || lead.title) : '' };
+}
+/* the bid-job threads: [{ key, jobId, title, leadId, pid, items: [m] }] newest first */
+var GC = { sig: '', g: [] };
+function groups(){
+  var l = msgs(), P = projIds(), sig = MC.raw + '|' + MC.tail + '|' + Object.keys(P).length;
+  if (sig === GC.sig) return GC.g;
+  var by = {}, out = [];
+  l.forEach(function(m){
+    if (!m || !m.id || m.deleted === true || m.unsortedHidden === true) return;
+    var b = bidOf(m, P); if (!b) return;
+    var g = by[b.key]; if (!g) { g = by[b.key] = { key: b.key, jobId: b.jobId, title: b.title, leadId: b.leadId, leadName: b.leadName, pid: b.pid, items: [], last: '' }; out.push(g); }
+    if (!g.title && b.title) g.title = b.title; if (!g.jobId && b.jobId) g.jobId = b.jobId; if (!g.leadId && b.leadId) { g.leadId = b.leadId; g.leadName = b.leadName; }
+    if (!g.pid || /^bidjob:/.test(g.pid) && b.pid && !/^bidjob:/.test(b.pid)) g.pid = b.pid || g.pid;
+    g.items.push(m); if (s(m.at) > g.last) g.last = s(m.at);
+  });
+  out.forEach(function(g){ g.items.sort(function(a, b){ return s(a.at).localeCompare(s(b.at)); }); });
+  out.sort(function(a, b){ return b.last.localeCompare(a.last); });
+  GC = { sig: sig, g: out }; return out;
+}
+function filed(m){ return !!(m && (s(m.routeOf) || s(m.replyTo) || bidOf(m))); }   /* a ➡ / ↩ post shows on its message's card */
+
+/* ── people for ➡ Send to… ── */
+function inactive(u){ return !u || u.active === false || u.disabled === true || !!u.terminated || !!u.letGo || !!u.departed || /^(inactive|terminated|disabled|former|let go)$/i.test(s(u.status)); }
+function external(u){ return /\b(sub|subcontractor|customer|client|vendor|supplier|homeowner)\b/i.test(s(u.role) + ' ' + s(u.type) + ' ' + s(u.profile)) || !!u.isCustomer || !!u.isSub; }
+function roleGroup(u){
+  var t = s(u.role) + ' ' + s(u.title) + ' ' + s(u.profile);
+  if (/office|reception|admin\s*assist/i.test(t) || low(u.email).indexOf('office@') === 0) return 'Office';
+  if (/estimat/i.test(t)) return 'Estimators';
+  if (/project\s*manager|\bpm\b|\bapm\b/i.test(t)) return 'Project managers';
+  if (/^(admin|owner)$/i.test(s(u.role)) || low(u.payType) === 'owner') return 'Admins & owners';
+  return 'Field & others';
+}
+var ORDER = ['Project managers', 'Estimators', 'Office', 'Admins & owners', 'Field & others'];
+function staff(){
+  var seen = {}, out = [];
+  users().forEach(function(u){ if (inactive(u) || external(u)) return; var n = clean(u.name), e = low(u.email); if (!n || !e || seen[e] || seen[low(n)]) return; seen[e] = seen[low(n)] = 1; out.push({ n: n, e: e, id: s(u.id), g: roleGroup(u) }); });
+  try { if (W._gcCo && W._gcCo.passName && W._gcCo.filter() !== 'all') out = out.filter(function(x){ return W._gcCo.passName(x.n); }); } catch (e) {}
+  return out.sort(function(a, b){ return a.n.localeCompare(b.n); });
+}
+function suggested(m){
+  var names = [], P = projIds(), p = P[s(m.pid)];
+  if (p) { if (s(p.pm)) names.push({ n: clean(p.pm), why: 'PM' }); if (s(p.estimator)) names.push({ n: clean(p.estimator), why: 'Estimator' }); }
+  var l = leads().filter(function(x){ return s(x.id) === s(m.pid); })[0];
+  if (l) { if (s(l.pm)) names.push({ n: clean(l.pm), why: 'PM' }); if (s(l.estimator)) names.push({ n: clean(l.estimator), why: 'Estimator' }); }
+  arr(m.notify).forEach(function(x){ if (x && (x.n || x.e)) names.push({ n: clean(x.n), e: low(x.e), why: x.why === 'mention' ? 'named on it' : x.why === 'pm' ? 'PM' : '' }); });
+  var all = staff(), out = [];
+  names.forEach(function(x){ var p2 = all.filter(function(y){ return (x.e && y.e === x.e) || (x.n && low(y.n) === low(x.n)); })[0]; if (p2 && !out.some(function(z){ return z.e === p2.e; })) out.push(Object.assign({}, p2, { why: x.why })); });
+  return out;
+}
+
+/* ── the bar on a card: who it is with, its log, ➡ Send to… and ↩ Reply ── */
+var OPEN = {};   /* msg id → { t: 'route' | 'reply', text, note, to, busy, err } */
+function answeredBy(m){
+  if (s(m.answeredBy)) return s(m.answeredBy);
+  var by = ''; msgs().forEach(function(x){ if (x && (s(x.sfReplyTo) === s(m.id) || s(x.replyTo) === s(m.id)) && !by) by = s(x.authorName); }); return by;
+}
+var BTN = 'display:inline-flex;align-items:center;gap:4px;min-height:34px;padding:5px 11px;border-radius:8px;font:700 12px Arial,sans-serif;cursor:pointer;touch-action:manipulation;';
+function barHtml(m, ctx){
+  if (!m || !m.id) return '';
+  var k = kindOf(m), h = '', rt = arr(m.routes), ans = answeredBy(m);
+  if (s(m.routedToName)) h += '<span class="gcmr-with" style="display:inline-block;background:#ecfdf5;border:1px solid #a7f3d0;color:#065f46;border-radius:999px;padding:2px 9px;font:700 11px Arial,sans-serif;margin:0 6px 4px 0">📍 With ' + esc(m.routedToName) + '</span>';
+  if (ans) h += '<span class="gcmr-ans" style="display:inline-block;color:' + (/^approval/.test(s(m.answeredVia)) ? '#92400e' : '#15803d') + ';font:700 11px Arial,sans-serif;margin:0 6px 4px 0">' + (/^approval/.test(s(m.answeredVia)) ? '🛡 Reply by ' + esc(ans) + ' waits on ✅ Approvals' : '✓ Answered by ' + esc(ans)) + '</span>';
+  if (rt.length) h += '<div class="gcmr-log" style="font:11px Arial,sans-serif;color:#475569;margin:0 0 4px">' + rt.slice(-4).map(function(r){ return '<div>➡ Sent to <b>' + esc(r.toName || r.to) + '</b> by ' + esc(r.byName || r.by) + ' · ' + esc(when(r.at)) + (s(r.note) ? ' — “' + esc(r.note) + '”' : '') + '</div>'; }).join('') + '</div>';
+  var b = '';
+  if (canRoute()) b += '<button type="button" data-mr-act="route" data-mr-id="' + esc(m.id) + '" style="' + BTN + 'border:1px solid #059669;background:#ecfdf5;color:#065f46">➡ Send to…</button>';
+  var subInThread = ctx === 'thread' && /^(question|planreq|message|portal)$/.test(k.kind);   /* the job thread already has SUBFLOW's ↩ Reply to the sub */
+  if (k.kind === 'bidnote') b += '<span style="font:11px Arial,sans-serif;color:#475569">' + (k.sfKind === 'matreq' ? '🧱 Approve or decline it in ✅ Approvals' : '📨 Compare it in 🏗 Bid portal → 📨 Bids') + '</span>';
+  else if (!subInThread && !(k.kind === 'team' && (k.mine || s(m.source) === 'route'))) b += '<button type="button" data-mr-act="reply" data-mr-id="' + esc(m.id) + '" style="' + BTN + 'border:1px solid #2563eb;background:#eff6ff;color:#1d4ed8">↩ Reply</button>';
+  if (!h && !b) return '';
+  return '<div class="gcmr-bar" data-gc-keep="1" data-mr-bar="' + esc(m.id) + '" data-mr-ctx="' + esc(ctx || '') + '" style="flex:1 1 100%;margin-top:4px;text-align:left">' + h + (b ? '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">' + b + '</div>' : '') + '</div>';
+}
+function boxHtml(m, st){
+  var k = kindOf(m), inp = 'width:100%;box-sizing:border-box;border:1px solid #cbd5e1;border-radius:8px;padding:8px;font:14px Arial,sans-serif;color:#1e293b;background:#fff';
+  var wrap = '<div class="gcmr-box" data-gc-keep="1" data-mr-box="' + esc(m.id) + '" style="flex:1 1 100%;background:#f8fafc;border:1px solid #cbd5e1;border-radius:10px;padding:10px;margin:6px 0;text-align:left;font:13px Arial,sans-serif;color:#1e293b">';
+  var err = '<div class="gcmr-err" role="alert" style="color:#b91c1c;font-size:12px;min-height:14px">' + esc(st.err || '') + '</div>';
+  var cancel = '<button type="button" data-mr-act="cancel" data-mr-id="' + esc(m.id) + '" style="' + BTN + 'border:1px solid #cbd5e1;background:#fff;color:#334155">Cancel</button>';
+  if (st.t === 'route') {
+    var sug = suggested(m), all = staff(), g = {}, opts = '<option value="">Pick a person…</option>';
+    if (sug.length) opts += '<optgroup label="Suggested for this job">' + sug.map(function(x){ return '<option value="' + esc(x.e) + '">' + esc(x.n) + (x.why ? ' — ' + esc(x.why) : '') + '</option>'; }).join('') + '</optgroup>';
+    all.forEach(function(x){ (g[x.g] = g[x.g] || []).push(x); });
+    ORDER.forEach(function(k2){ if (g[k2]) opts += '<optgroup label="' + esc(k2) + '">' + g[k2].map(function(x){ return '<option value="' + esc(x.e) + '">' + esc(x.n) + '</option>'; }).join('') + '</optgroup>'; });
+    return wrap + '<div style="font-weight:800;margin-bottom:6px">➡ Send to…</div>'
+      + '<select data-mr-f="to" aria-label="Send to" style="' + inp + ';margin-bottom:6px">' + opts + '</select>'
+      + '<input data-mr-f="note" maxlength="600" placeholder="Note for them (optional) — e.g. Can you answer this?" style="' + inp + '">'
+      + '<div style="font-size:11px;color:#64748b;margin:4px 0">It goes in their 🔔 For you and To-Do, and to their phone / e-mail by their notification settings.</div>' + err
+      + '<div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">' + cancel + '<button type="button" data-mr-act="send-route" data-mr-id="' + esc(m.id) + '" style="' + BTN + 'border:0;background:#059669;color:#fff">➡ Send</button></div></div>';
+  }
+  var who = k.kind === 'customer' ? (k.channel === 'sms' ? 'the text from ' + k.to.replace(/^(\d{3})(\d{3})(\d{4})$/, '($1) $2-$3') : k.to) : k.kind === 'team' ? (k.toName || 'them') : (k.company || 'the sub');
+  var head = k.kind === 'question' ? '❓ Answer ' + esc(who) + '\'s question' : k.kind === 'planreq' ? '📩 Answer ' + esc(who) + '\'s plan request' : k.kind === 'customer' ? '↩ Reply to ' + esc(who) : '↩ Reply to ' + esc(who);
+  var where = k.kind === 'question' ? 'Privately: only they see it on the bid site. 📣 To all bidders: it goes on the job\'s Q&A (its e-mail waits on ✅ Approvals).'
+    : k.kind === 'planreq' ? 'They see it on the bid site (e-mail held in data-entry mode). ✅ Mark sent clears the request when the plans went another way.'
+    : k.kind === 'customer' ? '🛡 Customer replies wait on ✅ Approvals — nothing goes to the customer until the office or an admin approves it (data-entry mode holds it even then).'
+    : k.kind === 'team' ? 'Posts on the thread and @tags ' + esc(who) + '.' : 'They see it in their GrayCo Portal / on the bid site and get a notice.';
+  var btns = '';
+  if (k.kind === 'question') btns = '<button type="button" data-mr-act="send-reply" data-mr-mode="public" data-mr-id="' + esc(m.id) + '" style="' + BTN + 'border:0;background:#7c3aed;color:#fff">📣 Answer to all bidders</button><button type="button" data-mr-act="send-reply" data-mr-mode="private" data-mr-id="' + esc(m.id) + '" style="' + BTN + 'border:0;background:#16a34a;color:#fff">↩ Answer privately</button>';
+  else if (k.kind === 'planreq') btns = '<button type="button" data-mr-act="send-reply" data-mr-mode="sent" data-mr-id="' + esc(m.id) + '" style="' + BTN + 'border:1px solid #16a34a;background:#f0fdf4;color:#166534">✅ Mark sent</button><button type="button" data-mr-act="send-reply" data-mr-mode="reply" data-mr-id="' + esc(m.id) + '" style="' + BTN + 'border:0;background:#16a34a;color:#fff">↩ Reply to ' + esc(who) + '</button>';
+  else if (k.kind === 'customer') btns = '<button type="button" data-mr-act="send-reply" data-mr-mode="approval" data-mr-id="' + esc(m.id) + '" style="' + BTN + 'border:0;background:#16a34a;color:#fff">↩ Send to ✅ Approvals</button>';
+  else btns = '<button type="button" data-mr-act="send-reply" data-mr-mode="reply" data-mr-id="' + esc(m.id) + '" style="' + BTN + 'border:0;background:#16a34a;color:#fff">↩ Send</button>';
+  var b = bidOf(m), extra = (k.kind === 'planreq' || k.kind === 'question') && b && b.jobId ? '<button type="button" data-mr-act="bidopen" data-mr-job="' + esc(b.jobId) + '" style="' + BTN + 'border:1px solid #cbd5e1;background:#fff;color:#334155">📂 Open the job\'s Q&amp;A</button>' : '';
+  return wrap + '<div style="font-weight:800;margin-bottom:2px">' + head + '</div><div style="font-size:11.5px;color:#64748b;margin-bottom:6px">' + where + '</div>'
+    + '<textarea data-mr-f="text" rows="3" maxlength="4000" placeholder="Your answer" style="' + inp + ';min-height:76px;resize:vertical"></textarea>' + err
+    + '<div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">' + extra + cancel + btns + '</div></div>';
+}
+
+/* ── the server ── */
+function call(body){
+  return W.fetch(FN, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), cache: 'no-store' })
+    .then(function(r){ return r.json().catch(function(){ return {}; }).then(function(j){ if (!r.ok || j.error) throw new Error(j.error || ('The server answered ' + r.status)); return j; }); });
+}
+function route(id, to, note){
+  return call({ op: 'route', msgId: id, to: to, note: note || '' }).then(function(r){
+    var m = byId(id) || {}, rec = r.route || {};
+    setLocal(id, { routes: arr(m.routes).concat([rec]), routedTo: rec.to, routedToName: rec.toName, routedAt: rec.at, routedBy: rec.byName }, r.post);
+    return r;
+  });
+}
+function reply(id, text, mode){
+  return call({ op: 'reply', msgId: id, text: text, mode: mode || '' }).then(function(r){
+    setLocal(id, { answeredAt: r.answeredAt, answeredBy: r.answeredBy, answeredVia: r.via }, r.post);
+    return r;
+  });
+}
+
+/* ── put the bars / boxes on the page (this page only — nothing is read from the cloud) ── */
+function ensureBox(bar, id){
+  var st = OPEN[id], m = byId(id), next = bar.nextElementSibling, has = next && next.getAttribute && next.getAttribute('data-mr-box') === id ? next : null;
+  if (!st || !m) { if (has) has.remove(); return; }
+  if (has && has.getAttribute('data-mr-t') === st.t) { var e = has.querySelector('.gcmr-err'); if (e && e.textContent !== (st.err || '')) e.textContent = st.err || ''; Array.prototype.forEach.call(has.querySelectorAll('button[data-mr-act^="send"]'), function(x){ x.disabled = !!st.busy; }); return; }
+  if (has) has.remove();
+  var tmp = D.createElement('div'); tmp.innerHTML = boxHtml(m, st); var box = tmp.firstChild; box.setAttribute('data-mr-t', st.t);
+  bar.parentNode.insertBefore(box, bar.nextSibling);
+  ['text', 'note', 'to'].forEach(function(f){ var x = box.querySelector('[data-mr-f="' + f + '"]'); if (x && st[f]) x.value = st[f]; });
+  var first = box.querySelector(st.t === 'route' ? '[data-mr-f="to"]' : '[data-mr-f="text"]');
+  if (st.focus !== false && first && (!D.activeElement || D.activeElement === D.body || !D.activeElement.isConnected)) { try { first.focus({ preventScroll: true }); } catch (e) {} }
+}
+function decorate(){
+  try {
+    wrap();
+    /* 📥 Unsorted rows */
+    var box = D.querySelector('.gc-qa-unsorted');
+    if (box) Array.prototype.forEach.call(box.querySelectorAll('.gc-qa-urow'), function(row){
+      var sel = row.querySelector('[data-qa-pick]'), id = sel && sel.getAttribute('data-qa-pick'); if (!id) return;
+      var cur = row.querySelector('.gcmr-bar'), html = barHtml(byId(id), 'unsorted');
+      if (cur && cur.getAttribute('data-sig') === html) return;
+      if (cur) cur.remove(); if (!html) return;
+      var t = D.createElement('div'); t.innerHTML = html; var bar = t.firstChild; bar.setAttribute('data-sig', html);
+      var x = row.querySelector('.gcsbx-x'); row.insertBefore(bar, x || null);
+    });
+    /* every bar: up to date, its box open / closed */
+    Array.prototype.forEach.call(D.querySelectorAll('.gcmr-bar[data-mr-bar]'), function(bar){
+      var id = bar.getAttribute('data-mr-bar'), m = byId(id);
+      if (m && bar.getAttribute('data-mr-ctx') !== 'unsorted') { var html = barHtml(m, bar.getAttribute('data-mr-ctx')); if (bar.getAttribute('data-sig') === null) bar.setAttribute('data-sig', html); else if (bar.getAttribute('data-sig') !== html) { var t = D.createElement('div'); t.innerHTML = html; var nb = t.firstChild; if (nb) { nb.setAttribute('data-sig', html); bar.replaceWith(nb); bar = nb; } } }
+      ensureBox(bar, id);
+    });
+  } catch (e) { try { console.warn('[GC] msgroute', e); } catch (x) {} }
+}
+function soon(){ ST.call(W, decorate, 0); }
+
+/* ── 🏗 Bid: <title> threads in 💬 Messages (under 📥 Unsorted) ── */
+var GOPEN = {};
+function cardHtml(m){
+  return '<div class="gcmr-card" data-mr-card="' + esc(m.id) + '" style="background:#fff;border:1px solid #e2e8f0;border-radius:8px;padding:8px 10px;margin:6px 0 0;font:13px Arial,sans-serif;color:#1e293b">'
+    + '<div><b>' + esc(m.authorName || 'Someone') + '</b> <span style="color:#64748b;font-size:11px">' + esc(when(m.at) || s(m.at).slice(0, 10)) + '</span></div>'
+    + '<div style="overflow-wrap:anywhere;white-space:pre-wrap">' + esc(s(m.text).slice(0, 600)) + '</div>' + barHtml(m, 'bid') + '</div>';
+}
+function groupsHtml(){
+  var g = groups(); if (!g.length) return '';
+  var co = true; try { co = !W._gcCo || /^(all|construction)$/.test(W._gcCo.filter()); } catch (e) {}
+  if (!co) return '';
+  return '<div class="gcmr-bids" data-gc-keep="1" style="background:#f5f3ff;border:1px solid #ddd6fe;border-radius:10px;padding:10px 12px;margin:0 0 10px;text-align:left">'
+    + '<b style="color:#5b21b6">🏗 Bid jobs — messages from the bid site and sub portal (' + g.length + ')</b><div style="font-size:12px;color:#6d28d9;margin:2px 0 6px">Filed by bid job (bid jobs are not CRM jobs). Answer here, or open the job in 🏗 Bid portal.</div>'
+    + g.slice(0, 30).map(function(x, i){
+      var items = x.items.filter(function(m){ return !s(m.routeOf); }), open = x.key in GOPEN ? GOPEN[x.key] : i < 3;
+      var waiting = items.filter(function(m){ var k = kindOf(m).kind; return /^(question|planreq|message|portal)$/.test(k) && !answeredBy(m); }).length;
+      return '<details class="gcmr-grp" data-mr-grp="' + esc(x.key) + '"' + (open ? ' open' : '') + ' style="border-top:1px solid #e9e5ff;padding:6px 0">'
+        + '<summary style="cursor:pointer;font:700 13px Arial,sans-serif;color:#3b0764;list-style-position:inside">Bid: ' + esc(x.title || 'bid job') + ' <span style="color:#6d28d9;font-weight:400">(' + items.length + (waiting ? ' · ' + waiting + ' to answer' : '') + ')</span></summary>'
+        + '<div style="display:flex;gap:6px;flex-wrap:wrap;margin:6px 0">'
+        + (x.jobId ? '<button type="button" data-mr-act="bidopen" data-mr-job="' + esc(x.jobId) + '" style="' + BTN + 'border:1px solid #c4b5fd;background:#fff;color:#5b21b6">🏗 Open in Bid portal</button>' : '')
+        + (x.leadId ? '<button type="button" data-mr-act="lead" data-mr-lead="' + esc(x.leadId) + '" style="' + BTN + 'border:1px solid #c4b5fd;background:#fff;color:#5b21b6">📋 Open lead' + (x.leadName ? ': ' + esc(x.leadName.slice(0, 40)) : '') + '</button>' : '')
+        + (x.pid ? '<button type="button" data-mr-act="thread" data-mr-pid="' + esc(x.pid) + '" style="' + BTN + 'border:1px solid #c4b5fd;background:#fff;color:#5b21b6">💬 Whole thread</button>' : '')
+        + '</div>' + items.slice(-10).map(cardHtml).join('') + '</details>';
+    }).join('') + '</div>';
+}
+
+/* ── wrap the Messages screen's Unsorted list (filed messages leave it; the bid threads come after it) ── */
+function wrap(){
+  var f = W._gcMsgUnsorted;
+  if (typeof f === 'function' && !f.__mr) { var w = function(){ return arr(f.apply(this, arguments)).filter(function(m){ return !filed(m); }); }; w.__mr = true; Object.keys(f).forEach(function(k){ if (!(k in w)) w[k] = f[k]; }); W._gcMsgUnsorted = w; }
+  var h = W._gcMsgUnsortedHtml;
+  if (typeof h === 'function' && !h.__mr) { var w2 = function(){ var a = ''; try { a = h.apply(this, arguments) || ''; } catch (e) {} var b = ''; try { b = groupsHtml(); } catch (e) {} return a + b; }; w2.__mr = true; W._gcMsgUnsortedHtml = w2; }
+}
+
+/* ── clicks / typing ── */
+D.addEventListener('input', function(ev){
+  var t = ev.target, box = t && t.closest && t.closest('[data-mr-box]'); if (!box) return;
+  var st = OPEN[box.getAttribute('data-mr-box')], f = t.getAttribute('data-mr-f'); if (st && f) st[f] = t.value;
+}, true);
+D.addEventListener('change', function(ev){ var t = ev.target, box = t && t.closest && t.closest('[data-mr-box]'); if (!box) return; var st = OPEN[box.getAttribute('data-mr-box')], f = t.getAttribute('data-mr-f'); if (st && f) st[f] = t.value; }, true);
+D.addEventListener('toggle', function(ev){ var d = ev.target; if (d && d.getAttribute && d.getAttribute('data-mr-grp')) GOPEN[d.getAttribute('data-mr-grp')] = d.open; }, true);
+D.addEventListener('click', function(ev){
+  var t = ev.target && ev.target.closest && ev.target.closest('[data-mr-act]'); if (!t) return;
+  ev.preventDefault(); ev.stopPropagation();
+  var a = t.getAttribute('data-mr-act'), id = t.getAttribute('data-mr-id') || '';
+  if (a === 'bidopen') { try { if (W._gcSys2 && W._gcSys2.open) W._gcSys2.open(t.getAttribute('data-mr-job'), 'qa'); else if (W._setView) W._setView('bidportal'); } catch (e) {} return; }
+  if (a === 'lead') { try { W._gcOpenLead(t.getAttribute('data-mr-lead')); } catch (e) {} return; }
+  if (a === 'thread') { try { W._gcOpenJobMessages(t.getAttribute('data-mr-pid')); } catch (e) {} return; }
+  if (a === 'route' || a === 'reply') { var want = a === 'route' ? 'route' : 'reply'; OPEN[id] = OPEN[id] && OPEN[id].t === want ? null : { t: want }; if (!OPEN[id]) delete OPEN[id]; decorate(); return; }
+  if (a === 'cancel') { delete OPEN[id]; decorate(); return; }
+  var st = OPEN[id]; if (!st || st.busy) return;
+  var box = t.closest('[data-mr-box]'), val = function(f){ var x = box && box.querySelector('[data-mr-f="' + f + '"]'); return x ? s(x.value) : s(st[f]); };
+  if (a === 'send-route') {
+    var to = val('to'); if (!to) { st.err = 'Pick a person.'; decorate(); return; }
+    st.busy = true; st.err = ''; decorate();
+    var nm = (staff().filter(function(x){ return x.e === to; })[0] || {}).n || to;
+    route(id, to, val('note')).then(function(r){ delete OPEN[id]; decorate(); toast('➡ Sent to ' + nm + ' — it is in their 🔔 For you' + (r.mailed ? ' and e-mail' : '') + '.'); }, function(e){ st.busy = false; st.err = s(e && e.message) || 'Not sent — try again.'; decorate(); });
+    return;
+  }
+  if (a === 'send-reply') {
+    var mode = t.getAttribute('data-mr-mode') || '', text = val('text');
+    if (!text && mode !== 'sent') { st.err = 'Write the answer first.'; decorate(); return; }
+    st.busy = true; st.err = ''; decorate();
+    reply(id, text, mode === 'approval' || mode === 'reply' ? '' : mode).then(function(r){
+      delete OPEN[id]; decorate();
+      toast(r.queued ? '🛡 ' + (r.say || 'Waits on ✅ Approvals.') : mode === 'public' ? '📣 Answered to all bidders (its e-mail waits on ✅ Approvals)' : mode === 'sent' ? '✅ Marked sent — the request is closed' : '↩ Answered' + (r.mail === 'held' ? ' — e-mail held (data-entry mode); they see it on the bid site' : ''));
+    }, function(e){ st.busy = false; st.err = s(e && e.message) || 'Not sent — try again.'; decorate(); });
+  }
+}, true);
+
+wrap(); ST.call(W, wrap, 800); ST.call(W, wrap, 3000);
+RI.call(W, function(){ if (!D.hidden) decorate(); }, 1000);
+W._gcMsgRoute = { kindOf: kindOf, bidOf: bidOf, groups: groups, filed: filed, bar: function(m, pid, ctx){ return barHtml(m, ctx || 'thread'); }, route: route, reply: reply, decorate: decorate, staff: staff, suggested: suggested, state: function(){ return { open: JSON.parse(JSON.stringify(OPEN)), groups: groups().map(function(g){ return { key: g.key, title: g.title, n: g.items.length }; }) }; } };
+try { console.log('[GC] 💬 Messages: ➡ Send to… · ↩ Reply · 🏗 Bid threads (patch MSGROUTE) — _gcMsgRoute'); } catch (e) {}
 })(window, document);
 </script>
 <script id="gc-patch-newbidjob">

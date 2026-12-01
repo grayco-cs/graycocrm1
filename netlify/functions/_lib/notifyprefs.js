@@ -44,6 +44,7 @@ const KINDS = [
   { id: 'subs', label: 'Sub texts', text: 'subs', mail: false },
   { id: 'missed', label: 'Missed calls', text: 'missed', mail: true },
   { id: 'approvals', label: 'Approvals waiting', text: 'approvals', mail: true },
+  { id: 'routed', label: 'Messages sent to me (➡ Send to… in 💬 Messages)', text: '', mail: true },   /* patch MSGROUTE: the text / push follow the job-message rules (📱 Text alerts row, quiet hours) */
   { id: 'system', label: 'System alerts (admins only)', text: 'system', mail: false, admin: true }
 ];
 const TEXT_BOOL = KINDS.filter(k => k.text && !k.choice).map(k => k.text);
@@ -72,8 +73,8 @@ const ROLE_LABEL = { owner: 'Owner / admin', admin: 'Admin', office: 'Office', p
 /* defaults(role, neverSaved) → { text: {}, mail: {} } */
 function defaults(role, neverSaved){
   const allMail = {}; MAIL_KINDS.forEach(k => { allMail[k] = true; });
-  if (role === 'pm') return { text: { on: true, newMine: true }, mail: { assigned: true, approvals: true } };
-  if (role === 'estimator') return { text: { on: true, newMine: true }, mail: { approvals: true } };   /* owner 12/1: "stop giving the notifications to [the estimator's] emails for leads — they go in his CRM and notify him there, we don't want to double it": lead / bid-invitation e-mails OFF (the CRM lead list / To-Dos / alerts carry them); his profile can turn any back on */   /* bid invitations by E-MAIL; the PRIME BID text stays the owners' (LEADWATCH owner decision 11/19) unless the estimator / an admin turns it on */
+  if (role === 'pm') return { text: { on: true, newMine: true }, mail: { assigned: true, approvals: true, routed: true } };
+  if (role === 'estimator') return { text: { on: true, newMine: true }, mail: { approvals: true, routed: true } };   /* owner 12/1: "stop giving the notifications to [the estimator's] emails for leads — they go in his CRM and notify him there, we don't want to double it": lead / bid-invitation e-mails OFF (the CRM lead list / To-Dos / alerts carry them); his profile can turn any back on */   /* bid invitations by E-MAIL; the PRIME BID text stays the owners' (LEADWATCH owner decision 11/19) unless the estimator / an admin turns it on */
   if (role === 'owner') return { text: neverSaved ? { on: true, emerg: true, newAll: true } : {}, mail: allMail };
   return { text: {}, mail: allMail };   /* admin, office, other: as before — the lists decide */
 }
