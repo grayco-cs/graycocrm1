@@ -113,3 +113,4 @@ exports.handler = async function(event){
   catch (e) { return reply(502, headers, { ok: false, error: clip(e && e.message || e, 200) }); }
 };
 exports._test = { action, account, configured, root, jobFolder, setToken: function(v){ TOK = { v: v, exp: Date.now() + 3600e3 }; } };
+exports._drive = { token, api, configured, root, originOf, ALL };   /* patch BIGPLANS: the closed-job archive / plan-set move (_lib/bigplans.js) uses the same service account */

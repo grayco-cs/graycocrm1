@@ -224,6 +224,10 @@ exports.handler = async function (event) {
       report.push({ table: t, error: e.message });
     }
   }
+  /* patch BIGPLANS: the nightly plan-set rules, after the backup — a Lost job's plan sets go 30 days after it was marked Lost (unless
+     reopened / kept for records), stuck moves are reset, and (when an admin turned it on) plan sets move to Google Drive N days after
+     their PlanBuilder model was built. Everything it does is logged in gc_kv gc_bigplans_log (kept forever). _lib/bigplans.js */
+  try { report.push({ table: 'bigplans', sweep: await require('./_lib/bigplans.js').sweep() }); } catch (e) { report.push({ table: 'bigplans', note: String(e && e.message || e).slice(0, 160) }); }
   console.log('[gc-backup]', JSON.stringify(report));
   { const bad = report.filter(function(x){ return x && x.error; }); if (bad.length) { try { await require('./_lib/smsalert.js').system('backup', 'nightly backup had errors (' + bad.length + ' table' + (bad.length === 1 ? '' : 's') + ': ' + bad.slice(0, 3).map(function(x){ return x.table; }).join(', ') + ').'); } catch (e) {} } }   /* patch SMSALERT: admin cells */
   return { statusCode: 200, headers, body: JSON.stringify({ ok: true, at: new Date().toISOString(), report }) };
