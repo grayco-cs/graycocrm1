@@ -186,6 +186,7 @@ async function listRows(filters){
   }
   return out;
 }
+function PSUBS(){ return require('./_lib/portalsubs.js'); }   /* patch PORTALSUBS: mark() never throws */
 function eq(col, v){ return col + '=eq.' + encodeURIComponent(v); }
 function inList(col, vals){ return col + '=in.(' + vals.map(function(v){ return '"' + String(v).replace(/"/g, '') + '"'; }).join(',') + ')'; }
 /* the papers a sub must have on file to bid: W-9, general liability, workers' comp — on file and not expired → '' or the reason */
@@ -1060,6 +1061,7 @@ async function saveCollection(who, key, upsert, del, ctx){
   }
   await upsertRows(rows, who.email);
   if (dropKeys.length) await deleteKeys(dropKeys);
+  if (key === 'users' && (rows.length || dropKeys.length)) await PSUBS().mark('profile');   /* patch PORTALSUBS: the CRM's Subs list catches it within seconds */
   for (const n of notes) { try { await notify(n); } catch (e) { console.warn('[subportal] mail', e.message); } }
   return { saved: rows.length, removed: dropKeys.length };
 }
@@ -1111,6 +1113,7 @@ async function saveKeyed(who, key, value, ctx){
   } else throw Fail(400, 'Unknown record: ' + key);
   if (value == null) await deleteKeys([row.collection + '/' + row.id]);
   else await upsertRows([row], who.email);
+  if (head === 'subdocs') await PSUBS().mark('docs');   /* patch PORTALSUBS */
   return { saved: 1 };
 }
 
@@ -1213,6 +1216,7 @@ async function register(body){
   if (svProven) { profile.emailVerifiedAt = profile.createdAt; profile.emailVerifiedVia = 'invite-link'; }
   try { await upsertRows([rowFor('users', profile)], email); }
   catch (e) { if (profile.authUserId) await deleteAuthUser(profile.authUserId); throw e; }
+  await PSUBS().mark('signup');   /* patch PORTALSUBS: a new sign-up → the CRM's Subs list within seconds */
   if (svTok) { const sent = await svMail(profile, svTok); await svText(profile, svCode); return { ok: true, approved: false, verify: true, sent: !!sent, message: SV_MSG }; }   /* SIGNUPVERIFY · LATECODE: + the code by GrayCo text */
   if (tmatch.ask) { try { await TEAM().add(TEAM().keySub(tmatch.ask.id), { name: p.name, email: email, phone: p.phone }, { email: email, name: s(p.name), role: 'signup' }, { kind: 'sub', companyName: tmatch.ask.company, status: 'requested', via: 'request', primary: { email: tmatch.ask.email, phone: tmatch.ask.phone } }); } catch (e) { console.warn('[subportal] join request', e.message); } }
   if (invited) await upsertRows([rowFor('invites', Object.assign({}, inv.data, { usedAt: new Date().toISOString(), usedBy: profile.id }))], email);
@@ -1306,6 +1310,7 @@ async function svConfirmRow(u, via){   /* patch LATECODE: the confirm itself —
   delete prof.emailVerify; delete prof.onConfirm;
   if (oc.approved === true) { prof.approved = true; ['approvedAuto', 'invitedJobId', 'vetPending'].forEach(function(k){ if (oc[k] !== undefined) prof[k] = oc[k]; }); }
   await upsertRows([rowFor('users', prof)], low(prof.email));
+  await PSUBS().mark('confirm');   /* patch PORTALSUBS */
   let bmInv = null;
   if (oc.inviteId) { try { const ir = await getRow('invites', oc.inviteId); bmInv = ir && ir.data; if (ir && ir.data && !ir.data.usedAt) await upsertRows([rowFor('invites', Object.assign({}, ir.data, { usedAt: now, usedBy: prof.id }))], low(prof.email)); } catch (e) {} }
   try { await bmLinkSignup(prof, bmInv); } catch (e) {}   /* patch BIDMANUAL: the confirmed e-mail → the bids GrayCo entered for it */
@@ -1425,6 +1430,7 @@ async function signupPapers(body){
   const one = { w9: 1, insurance_general: 1, insurance_workers_comp: 1 };
   const keep = have.filter(function(d){ return !(d && one[d.type] && add.some(function(a){ return a.type === d.type; })); });
   await upsertRows([{ collection: 'subdocs', id: id, user_id: id, data: { items: keep.concat(add) } }], s(u.data.email) || 'signup');
+  await PSUBS().mark('docs');   /* patch PORTALSUBS */
   return { ok: true, saved: add.length };
 }
 async function deleteAuthUser(id){

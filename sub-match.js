@@ -109,7 +109,117 @@ function merge(rec, x, at){
   if (n && !s(rec.bidPortalLinkedAt)) rec.bidPortalLinkedAt = at;
   return n;
 }
-var API = { match: match, merge: merge, normCo: normCo, phone10: phone10, emailsOf: emailsOf, phonesOf: phonesOf, keyOf: keyOf, sbpId: sbpId, similarCo: similarCo };
+/* patch PORTALSUBS (owner 12/1: "all these new subs signed in the portal — all their info should be in my Subs tab, all documents, phone
+   numbers etc"): every bid-site / sub-portal account (sub or supplier, pending / approved / suspended) → the CRM's Subs / Vendors list.
+   portalApply(feed, list, opts) — feed: sub-accounts.js crm-feed accounts; list: the CRM's records (newest copies). Per account:
+     the link (bidPortalUserId / SBP id / alias / crmSubId) → else match() (e-mail → phone → company name); strong → portalMerge into that
+     record; weak → nothing (review); none → a new record (source "portal"; a supplier is a vendor, isSub false).
+   portalMerge(rec, a, at) — fills ONLY empty fields that no person edited (rec._fe[field]); a different value the CRM already has stays and
+     the portal's is kept beside it (rec.portalSays[field]); a new e-mail / phone / team member → contacts; the portal's papers → rec.portal.docs
+     (links signed on demand, never copied) and the compliance fields (w9 / coi + insExp / wc + wcExp / license + licenseExp: blank, or an
+     expiry the portal has a later paper for — never a person-edited one). rec.portal = status, sign-up, last sign-in, bids / quotes, docs, team.
+   Idempotent: a second run with the same feed changes nothing. → { add: [rec], upd: { id: rec }, changes: [{ id, name, what: [] }], review: [] } */
+var PF = [['company', 'company'], ['contact', 'contact'], ['contactTitle', 'title'], ['phone', 'phone'], ['email', 'email'], ['city', 'city'], ['state', 'state'], ['zip', 'zip'],
+  ['web', 'website'], ['dba', 'dba'], ['serviceArea', 'serviceArea'], ['license', 'license']];
+function feOf(rec, k){ return !!(rec && rec._fe && rec._fe[k]); }
+function cmpv(k, v){ return k === 'phone' ? phone10(v) || low(v) : k === 'email' ? low(v) : low(v).replace(/[^a-z0-9]+/g, ' ').trim(); }
+function addrFull(a){ return [s(a.address), s(a.city), [s(a.state), s(a.zip)].filter(Boolean).join(' ')].filter(Boolean).join(', '); }
+function tradesOfA(a){ var seen = {}; return arr(a.trades).map(s).filter(function(t){ return t && !seen[low(t)] && (seen[low(t)] = 1); }); }
+function docsNewest(docs, kind){ return arr(docs).filter(function(d){ return d && d.kind === kind && !d.rejected; }).sort(function(x, y){ return s(y.exp || y.at).localeCompare(s(x.exp || x.at)); })[0] || null; }
+function portalBlock(a){
+  return { userId: s(a.portalUserId), role: a.role === 'supplier' ? 'supplier' : 'sub', status: s(a.status) || 'pending', signupAt: s(a.signupAt), approvedAt: s(a.approvedAt), lastSignInAt: s(a.lastSignInAt),
+    bids: +a.bids || 0, quotes: +a.quotes || 0, emailUnconfirmed: a.emailUnconfirmed === true, yearsInBusiness: a.yearsInBusiness || null, numEmployees: a.numEmployees || null,
+    docs: arr(a.docs).map(function(d){ return { id: s(d.id), kind: s(d.kind), type: s(d.type), label: s(d.label), name: s(d.name), exp: s(d.exp), at: s(d.at), exempt: d.exempt === true || undefined, rejected: d.rejected === true || undefined, file: d.file !== false }; }),
+    team: arr(a.team).map(function(m){ return { name: s(m.name), email: low(m.email), phone: s(m.phone), status: s(m.status) }; }) };
+}
+function portalMerge(rec, a, at){
+  at = at || new Date().toISOString();
+  var what = [], says = {};
+  var put = function(k, v){ v = s(v); if (!v) return; if (!s(rec[k]) && !feOf(rec, k)) { rec[k] = v; what.push(k); } else if (cmpv(k, rec[k]) !== cmpv(k, v)) says[k] = v; };
+  var hadE = emailsOf(rec), hadP = phonesOf(rec), e = low(a.email), p = s(a.phone);
+  PF.forEach(function(f){
+    var v = s(a[f[1]]);
+    if (f[0] === 'email') { if (!okEmail(e)) return; if (!s(rec.email) && !feOf(rec, 'email')) { rec.email = e; what.push('email'); } else if (!s(rec.email)) says.email = e; else { if (hadE.indexOf(e) < 0) { rec.altEmails = arr(rec.altEmails).concat([e]); if (!s(rec.altEmail)) rec.altEmail = e; what.push('e-mail (extra)'); } if (s(rec.email) && low(rec.email) !== e) says.email = e; } return; }
+    if (f[0] === 'phone') { if (!phone10(p)) return; if (!s(rec.phone) && !feOf(rec, 'phone')) { rec.phone = p; what.push('phone'); } else if (!s(rec.phone)) says.phone = p; else { if (hadP.indexOf(phone10(p)) < 0) { rec.altPhones = arr(rec.altPhones).concat([p]); if (!s(rec.altPhone)) rec.altPhone = p; what.push('phone (extra)'); } if (s(rec.phone) && phone10(rec.phone) !== phone10(p)) says.phone = p; } return; }
+    if (f[0] === 'company' && !v) return;
+    put(f[0], v);
+  });
+  var addr = addrFull(a);
+  if (s(a.address)) { if (!s(rec.address) && !feOf(rec, 'address')) { rec.address = addr; what.push('address'); } else if (low(rec.address).indexOf(low(a.address)) < 0) says.address = addr; }
+  var t = tradesOfA(a);
+  if (t.length) {
+    if (!s(rec.trade) && !feOf(rec, 'trade')) { rec.trade = t.join(', '); if (!arr(rec.trades).length) rec.trades = t; what.push('trades'); }
+    else { var have = low(rec.trade) + ' ' + arr(rec.trades).map(low).join(' '); if (t.some(function(x){ return have.indexOf(low(x)) < 0; })) says.trade = t.join(', '); }
+  }
+  /* the team: anyone not on the record yet → a contact */
+  var cs = arr(rec.contacts).slice(), cE = emailsOf(rec), cP = phonesOf(rec), nc = 0;
+  arr(a.team).forEach(function(m){
+    if (!m || (m.status && !/^(active|requested)$/.test(s(m.status)))) return;
+    var me = low(m.email), mp = phone10(m.phone);
+    if ((me && cE.indexOf(me) > -1) || (!me && (!mp || cP.indexOf(mp) > -1))) return;
+    cs.push({ name: s(m.name), email: okEmail(me) ? me : '', phone: s(m.phone), role: 'team member', source: 'portal', at: at }); if (me) cE.push(me); if (mp) cP.push(mp); nc++;
+  });
+  if (okEmail(e) && hadE.indexOf(e) < 0 && s(rec.email) !== e) { if (cE.indexOf(e) < 0 || !cs.some(function(c){ return low(c.email) === e; })) { cs.push({ name: s(a.contact), email: e, phone: p, role: 'portal sign-in', source: 'portal', at: at }); nc++; } }
+  if (nc) { rec.contacts = cs; what.push(nc + ' contact' + (nc === 1 ? '' : 's')); }
+  /* the papers → the compliance fields */
+  var docs = arr(a.docs), dExp = function(field, alsoK, d){
+    if (!d || !d.exp) return;
+    var cur = s(rec[field]).slice(0, 10);
+    if (!cur && !feOf(rec, field)) { rec[field] = d.exp; alsoK.forEach(function(k){ rec[k] = d.exp; }); what.push(field); }
+    else if (d.exp > cur && !feOf(rec, field)) { rec[field] = d.exp; alsoK.forEach(function(k){ rec[k] = d.exp; }); what.push(field + ' (newer paper)'); }
+    else if (d.exp !== cur) says[field] = d.exp;
+  };
+  var flag = function(k, d){ if (d && rec[k] !== true && !feOf(rec, k)) { rec[k] = true; what.push(k); } };
+  var w9 = docsNewest(docs, 'w9'), gl = docsNewest(docs, 'coi'), wc = docsNewest(docs, 'wc'), li = docsNewest(docs, 'license');
+  flag('w9', w9); flag('coi', gl); dExp('insExp', ['coiExp', 'glExp'], gl);
+  if (wc) { flag('wc', wc); if (wc.exempt && !rec.wcExempt && !feOf(rec, 'wcExempt')) { rec.wcExempt = true; what.push('wcExempt'); } dExp('wcExp', [], wc.exempt ? null : wc); }
+  arr(docs).forEach(function(d){ if (!d || d.kind !== 'other' || d.rejected) return; var t = s(d.label) + ' ' + s(d.name);   /* a signed agreement / bond letter they uploaded → Documents on File */
+    if (/agreement/i.test(t)) flag('subAgreement', d); else if (/bond/i.test(t)) flag('bondLetter', d); });
+  if (li) { var lt = [s(li.licState), s(li.licType), s(li.licNumber)].filter(Boolean).join(' '); if (lt && !s(rec.license) && !feOf(rec, 'license')) { rec.license = lt; what.push('license'); } dExp('licenseExp', [], li); }
+  /* the link (never opens their pay: portal-access needs crmSubId / an owner-confirmed link / the same e-mail) */
+  if (s(a.portalUserId) && !s(rec.bidPortalUserId)) { rec.bidPortalUserId = s(a.portalUserId); what.push('portal link'); }
+  if (okEmail(e)) { var al = sbpId(e); if (s(rec.id) !== al && arr(rec.portalAliases).indexOf(al) < 0) { rec.portalAliases = arr(rec.portalAliases).concat([al]); what.push('portal alias'); } }
+  /* a record made from a sign-up GrayCo has not approved yet: no sub portal on it until it is approved */
+  if (rec.portalHold === true && s(a.status) === 'approved') { delete rec.portalHold; what.push('approved'); }
+  var sk = Object.keys(says).sort(), so = {}; sk.forEach(function(k){ so[k] = says[k]; });
+  if (JSON.stringify(rec.portalSays || {}) !== JSON.stringify(so)) { if (sk.length) rec.portalSays = so; else delete rec.portalSays; what.push('portal says'); }
+  var pb = portalBlock(a), old = rec.portal ? Object.assign({}, rec.portal) : null; if (old) delete old.syncedAt;
+  if (!old || JSON.stringify(old) !== JSON.stringify(pb)) { rec.portal = Object.assign(pb, { syncedAt: at }); what.push('portal status / papers'); }
+  if (what.length) { rec.updatedAt = at; rec.savedAt = at; }
+  return what;
+}
+function portalRec(a, at){
+  var e = low(a.email), sup = a.role === 'supplier', t = tradesOfA(a);
+  var rec = { id: sbpId(e), name: s(a.company) || s(a.contact) || e, company: s(a.company), contact: s(a.contact), email: e, phone: s(a.phone), trade: t.join(', '), trades: t,
+    isSub: !sup, cat: sup ? 'Supplier' : 'Subcontractor', source: 'portal', addedDate: at.slice(0, 10), createdAt: at,
+    note: 'Added from the GrayCo ' + (sup ? 'supplier' : 'sub') + ' portal sign-up (bids.grayco-cs.com). Their details and papers come from their portal account.' };
+  if (s(a.status) !== 'approved') rec.portalHold = true;
+  portalMerge(rec, a, at);
+  return rec;
+}
+function portalApply(feed, list, opts){
+  opts = opts || {}; var at = opts.at || new Date().toISOString(), tomb = opts.tomb || function(){ return false; };
+  var cur = arr(list).filter(function(r){ return r && s(r.id); }), out = { add: [], upd: {}, changes: [], review: [] };
+  var byId = {}; cur.forEach(function(r){ byId[s(r.id)] = r; });
+  arr(feed).forEach(function(a){
+    var e = low(a && a.email); if (!a || !okEmail(e)) return;
+    var al = sbpId(e), pu = s(a.portalUserId), live = cur.concat(out.add).filter(function(r){ return !tomb(r.id); });
+    if (tomb(al) || (s(a.crmSubId) && tomb(a.crmSubId))) return;   /* deleted in the CRM on purpose: never brought back */
+    var c = live.filter(function(r){ return (s(a.crmSubId) && s(r.id) === s(a.crmSubId)) || s(r.id) === al || (pu && s(r.bidPortalUserId) === pu) || arr(r.portalAliases).indexOf(al) > -1; })[0] || null;
+    if (!c) {
+      var m = match({ email: e, phone: a.phone, company: a.company, dba: a.dba, name: a.contact, contact: a.contact, city: a.city, state: a.state, portalUserId: pu }, live, { decisions: opts.decisions || {} });
+      if (m.kind === 'strong') c = m.rec;
+      else if (m.kind === 'weak') { out.review.push({ email: e, company: s(a.company), cands: m.cands.map(function(x){ return { id: s(x.rec.id), name: s(x.rec.name || x.rec.company), why: x.why }; }) }); return; }
+    }
+    if (!c) { var nr = portalRec(a, at); out.add.push(nr); out.changes.push({ id: nr.id, name: nr.name, isNew: true, what: ['new ' + (nr.isSub ? 'sub' : 'supplier') + ' (' + (s(a.status) || 'pending') + ')'] }); return; }
+    var isAdd = out.add.indexOf(c) > -1, v = isAdd ? c : Object.assign({}, out.upd[s(c.id)] || c), w = portalMerge(v, a, at);
+    if (!w.length) return;
+    if (!isAdd) { out.upd[s(c.id)] = v; var j = cur.indexOf(c); if (j > -1) cur[j] = v; }
+    out.changes.push({ id: s(v.id), name: s(v.name), what: w });
+  });
+  return out;
+}
+var API = { portalApply: portalApply, portalMerge: portalMerge, portalRec: portalRec, portalBlock: portalBlock, match: match, merge: merge, normCo: normCo, phone10: phone10, emailsOf: emailsOf, phonesOf: phonesOf, keyOf: keyOf, sbpId: sbpId, similarCo: similarCo };
 if (typeof module !== 'undefined' && module.exports) module.exports = API;
 if (root) root._gcSubMatch = API;
 })(typeof window !== 'undefined' ? window : null);
