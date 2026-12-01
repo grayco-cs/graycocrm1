@@ -29,7 +29,7 @@ The first build is the foundation: drawing, levels, 3D, catalog and estimate all
 - Done so far: imported price lists (Xactimate exports or supplier lists), Xactimate codes on products, R&R / replace / remove, room-by-room layout, Xactimate-ready line-item export.
 - Sending the sketch and line items straight into Xactimate (ESX) through Verisk's partner program, if GrayCo is approved for it.
 - Your own line-item codes per catalog product; remove / replace / detach-reset lines; depreciation, ACV / RCV, recoverable depreciation.
-- Damage marking per room / wall / roof face (affected area only), with CompanyCam photos pinned to the plan.
+- Done: damage marking of the affected area (wet floor / ceiling shapes, flood cuts per wall, source of loss pin), moisture map + drying log + equipment-days, repairs per room, the customer *Drying & repairs* view (not in the portal yet), best-effort ESX / estimate PDF / MICA-style imports. Next: test the importers on real ESX and MICA files from the owner; roof-face damage; CompanyCam photos pinned to the plan; embed `renderDryingView` in the GrayCo Portal.
 - Scope sheet and supplement tracking (what was added after the first estimate, why).
 - Room-by-room report the way adjusters read it.
 

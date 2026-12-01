@@ -19,6 +19,7 @@ import { installCmd } from './cmdline.js';
 import { installCRM } from './crmui.js';
 import { installEB } from './ebsync.js';
 import { requireSignIn, signOut, signedInEmail, gateNeeded } from './auth.js';
+import { installWater } from './waterui.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -57,6 +58,7 @@ const app = {
     installStudio(this);
     installImport(this);
     installCmd(this);
+    installWater(this);   // water / fire damage: marking, moisture map, drying log, repairs, imports, customer drying view
     try { this.setCustomer(localStorage.getItem('pb.customer') === '1', true); } catch (e) { /* storage blocked */ }
     try { this.setTheme(localStorage.getItem('pb.theme') || 'dark', true); } catch (e) { this.setTheme('dark', true); }
     if (p) this.open(p); else this.open(fromTemplate('ranch', this.catalog), false);   // the sample is kept only once you change it
@@ -97,6 +99,7 @@ const app = {
   standards() { return mergeStandards(store.pref('standards', null)); },
   commit(label) {
     try { this.autoStandards(); } catch (e) { console.warn(e); }
+    try { if (this.syncWater) this.syncWater(); } catch (e) { console.warn(e); }
     const now = JSON.stringify(this.project);
     if (now === this.lastSaved) return;
     this.project.dirty = true;
@@ -181,6 +184,7 @@ const app = {
   findSel(sel) {
     if (!sel) return null;
     if (sel.kind === 'roof') return this.project.roofs.find(r => r.id === sel.id) || null;
+    if (/^wd-/.test(sel.kind)) return this.waterFind ? this.waterFind(sel) : null;
     const L = this.level;
     const list = { wall: L.walls, opening: L.openings, room: L.rooms, item: L.items }[sel.kind];
     return list ? list.find(x => x.id === sel.id) || null : null;
@@ -577,6 +581,7 @@ const app = {
     const el = $('#props'); el.innerHTML = '';
     const sel = this.selection, obj = this.findSel(sel);
     if (!obj) return this.renderProjectProps(el);
+    if (/^wd-/.test(sel.kind)) return this.renderWaterProps(el, sel, obj);
     const P = this.project, s = P.settings;
     const set = (fn, label) => () => { fn(); this.commit(label || 'Changed'); };
     if (sel.kind === 'wall') {
@@ -710,7 +715,8 @@ const app = {
     el.append(field('Damaged', h('input', { type: 'checkbox', checked: !!r.damaged, onchange: e => { r.damaged = e.target.checked; this.commit(r.damaged ? 'Marked damaged' : 'Not damaged'); } })));
     if (r.damaged) el.append(field('What happened', h('textarea', { rows: 2, value: r.damage || '', placeholder: 'e.g. Water from the dishwasher: floor cupped, drywall wet to 2\'', onchange: e => { r.damage = e.target.value; this.commit('Damage notes'); } }), true));
     const lines = this.project.extraLines.filter(x => x.roomId === r.id);
-    if (lines.length) el.append(h('div', { class: 'kv repair' }, ...lines.flatMap(x => [h('span', {}, (x.code ? x.code + ' ' : '') + (x.name || (findProduct(this.catalog, x.productId) || {}).name || 'Line')), h('b', {}, `${x.qty} ${x.unit || ''}`)])));
+    if (this.renderWaterRoom && isRestoration(this.project.type)) this.renderWaterRoom(el, r);
+    else if (lines.length) el.append(h('div', { class: 'kv repair' }, ...lines.flatMap(x => [h('span', {}, (x.code ? x.code + ' ' : '') + (x.name || (findProduct(this.catalog, x.productId) || {}).name || 'Line')), h('b', {}, `${x.qty} ${x.unit || ''}`)])));
     el.append(h('div', { class: 'row' }, h('button', { class: 'btn small', onclick: () => this.enterEstimate(r.id) }, lines.length ? '✍ Add repair lines' : '✍ Add what we will do (repair lines)')));
     el.append(h('hr', { class: 'sep' }), h('h3', {}, 'Photos'));
     const ph = h('div', { class: 'photos' });
@@ -771,6 +777,7 @@ const app = {
       h('div', { class: 'row' }, h('button', { class: 'btn small', onclick: () => this.enterEstimate('') }, '✍ Enter Xactimate estimate'), h('button', { class: 'btn small', onclick: () => this.showPriceLists() }, '📥 Xactimate price list'),
         h('button', { class: 'btn small', onclick: async () => { await this.setView('3d'); const c = $('#v-dmg'); if (c && !c.checked) { c.checked = true; c.dispatchEvent(new Event('change')); } } }, '🟥 Show damage in 3D'),
         P.settings.estimateLayout !== 'room' ? h('button', { class: 'btn small', onclick: () => { P.settings.estimateLayout = 'room'; this.commit('Estimate room by room'); } }, 'Estimate room by room') : null)));
+    if (isRestoration(P.type) && this.renderWaterPanel) this.renderWaterPanel(el);
     if (isRestoration(P.type) || P.claimNo) el.append(txt('Claim #', 'claimNo'), txt('Carrier', 'carrier'), txt('Adjuster', 'adjuster'), field('Date of loss', h('input', { type: 'date', value: P.dateOfLoss || '', onchange: e => { P.dateOfLoss = e.target.value; this.commit('Date of loss'); } })));
     el.append(field('Notes', h('textarea', { rows: 2, value: P.notes || '', onchange: e => { P.notes = e.target.value; this.commit('Notes'); } }), true));
     el.append(h('div', { class: 'cover' }, P.cover ? h('img', { src: P.cover, alt: 'House photo', onclick: () => this.viewPhoto(P.cover) }) : null,
@@ -1282,6 +1289,8 @@ function productSelect(catalog, filter, value, onChange, emptyLabel) {
 }
 // ---- GrayCo price memory: every priced line you enter is remembered by its code (latest price wins) ----
 const LEARNED_ID = 'pl-learned';
+app.learnedPrice = code => learnedPrice(code);
+app.rememberPrices = lines => rememberPrices(lines);
 function learnedBook() { return store.getBook(LEARNED_ID); }
 function learnedPrice(code) { const b = learnedBook(); return b ? b.items[normCode(code)] || null : null; }
 function rememberPrices(lines) {

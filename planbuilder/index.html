@@ -31,6 +31,7 @@
     <button id="btn-make3d" class="btn build-btn" title="Show the model in 3D and watch it build">🏗 Make 3D</button>
     <button id="btn-rend" class="btn" title="Save and switch between versions of this house">🖼 Renditions</button>
     <button id="btn-customer" class="btn" title="Hide every price, to show the plan to a customer">👁 Customer view</button>
+    <button id="btn-dry" class="btn resto-only" hidden title="Customer view of the drying and the repairs: the timeline, each room's status, the drawing and photos, no prices">💧 Drying &amp; repairs</button>
     <button id="btn-theme" class="icon" title="Light / dark"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M20 14.5A8 8 0 019.5 4 8 8 0 1020 14.5z"/></svg></button>
     <button id="btn-undo" class="icon" title="Undo (Ctrl+Z)">↶</button>
     <button id="btn-redo" class="icon" title="Redo (Ctrl+Y)">↷</button>
@@ -114,6 +115,7 @@
             <select id="v-phase" aria-label="Before / after"><option value="after">After (finished)</option><option value="before">Before (today)</option><option value="all">Everything</option></select>
             <label><input type="checkbox" id="v-new"> Show new work</label>
             <label><input type="checkbox" id="v-dmg"> Show damage</label>
+            <label class="resto-only" hidden title="Wet areas, flood cuts, the source, moisture points and drying equipment for the day on the timeline"><input type="checkbox" id="v-water" checked> 💧 Drying</label>
             <button id="v-holo" title="Futuristic glowing view">✦ Holo</button>
             <button id="v-spin" title="Turn the model slowly">⟳ Turntable</button>
             <button id="v-present" title="Realistic background for presenting: sky, lawn and the site around the building (editing uses the dark stage)">☀ Present</button>
@@ -147,6 +149,7 @@
           </div>
           <div class="st-tip" id="st-tip" hidden></div>
         </div>
+        <div id="wd-bar" class="wd-bar" hidden></div>
         <div id="walk-hud" class="walk-hud" hidden></div>
         <div id="walk-pad" class="walk-pad" hidden>
           <button data-k="ArrowLeft" aria-label="Turn left">⟲</button><button data-k="KeyW" aria-label="Forward">▲</button><button data-k="ArrowRight" aria-label="Turn right">⟳</button>

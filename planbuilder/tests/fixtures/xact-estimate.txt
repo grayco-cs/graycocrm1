@@ -1,0 +1,21 @@
+SYNTHETIC TEST ESTIMATE - NOT FROM XACTIMATE
+Insured: Sample Owner
+Type of Loss: Water Damage
+
+Kitchen  Height: 8'
+LxWxH 14' x 16' x 8'
+480.00 SF Walls  224.00 SF Ceiling
+DESCRIPTION  QUANTITY  UNIT PRICE  TAX  RCV
+1. Remove Baseboard - 3 1/4"  38.00  LF  0.42  0.00  15.96
+2. R&R Drywall - 1/2"  72.00  SF  2.95  0.00  212.40
+3. Air mover (per 24 hour period) - No monitoring  12.00  EA  30.10  0.00  361.20
+Totals: Kitchen  589.56
+
+Hall Bath  Height: 8'
+LxWxH 6' x 13' x 8'
+DESCRIPTION  QUANTITY  UNIT PRICE  TAX  RCV
+4. Detach & Reset Toilet  1.00  EA  231.00  0.00  231.00
+5. Tear out wet drywall, cleanup, bag for disposal  36.00  LF  1.85  0.00  66.60
+Totals: Hall Bath  297.60
+
+Line Item Totals: SAMPLE-WATER-01  887.16

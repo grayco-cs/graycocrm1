@@ -184,6 +184,8 @@ export class Plan2D {
     }
     if (e.button === 2) { this.finishTool(); return; }
     const tool = this.app.tool;
+    if (tool === 'wd' && this.app.waterDown) return this.app.waterDown(P, e);
+    if (tool === 'select' && this.app.waterPick && this.app.waterPick(P, e)) return;
     if (tool === 'select') return this.selectDown(P, e);
     if (tool === 'wall') return this.wallClick(P, e);
     if (tool === 'room' || tool === 'roof') { const a = this.snapWorld(P.w, e); this.dragRect = { a, b: a, tool }; return; }
@@ -215,6 +217,7 @@ export class Plan2D {
     const d = this.drag;
     if (d) {
       if (d.kind === 'pan') { this.view.ox = d.ox + P.sx - d.sx; this.view.oy = d.oy + P.sy - d.sy; this.drawSoon(); return; }
+      if (d.onMove) { d.onMove(P, e); d.moved = true; this.draw(); return; }
       if (d.kind === 'umove') { const u = this.level.underlay; u.x = d.x0 + P.w.x - d.sx; u.y = d.y0 + P.w.y - d.sy; d.moved = true; this.draw(); return; }
       return this.selectDrag(P, e);
     }
@@ -245,6 +248,7 @@ export class Plan2D {
       }
       this.draw(); return;
     }
+    if (this.drag && this.drag.onUp) { const d = this.drag; this.drag = null; d.onUp(d.moved); this.draw(); return; }
     if (this.drag && this.drag.kind !== 'pan' && this.drag.moved) this.app.commit(this.drag.label || 'Move');
     else if (this.drag && this.drag.kind !== 'pan' && this.drag.snapshot) this.app.dropSnapshot();
     this.drag = null;
@@ -253,6 +257,7 @@ export class Plan2D {
 
   onDbl(e) {
     if (this.app.tool === 'wall' || this.app.tool === 'roompoly') { this.finishTool(); return; }
+    if (this.app.tool === 'wd') { if (this.app.waterFinish) this.app.waterFinish(); return; }
     if (this.app.tool === 'select') {
       const P = this._pos(e), h = this.hit(P.w);
       if (h && h.kind === 'wall') { // double-click a wall: split it there
@@ -274,6 +279,7 @@ export class Plan2D {
     if (this.chain) { const n = this.chain.made; this.chain = null; if (n) this.app.commit('Draw walls'); else this.app.dropSnapshot(); }
     if (this.poly) { const pts = this.poly; this.poly = null; if (pts.length >= 3) this.makePolyRoom(pts); }
     this.measure = null; this.dragRect = null;
+    if (this.app.tool === 'wd' && this.app.waterFinish) this.app.waterFinish();
     this.app.status('');
     this.draw();
   }
@@ -473,6 +479,7 @@ export class Plan2D {
     else if (s.kind === 'item') L.items = L.items.filter(o => o.id !== s.id);
     else if (s.kind === 'room') L.rooms = L.rooms.filter(o => o.id !== s.id);
     else if (s.kind === 'roof') this.project.roofs = this.project.roofs.filter(o => o.id !== s.id);
+    else if (/^wd-/.test(s.kind) && this.app.waterDelete) { this.app.waterDelete(s); return true; }
     else return false;
     this.app.select(null);
     this.app.commit('Delete');
@@ -498,6 +505,7 @@ export class Plan2D {
     this.drawWalls();
     this.drawOpenings();
     this.drawItems();
+    if (this.app.drawWater) this.app.drawWater(this);
     this.drawRoomLabels();
     this.drawSelectionDims();
     this.drawTools();
@@ -543,7 +551,7 @@ export class Plan2D {
       c.beginPath(); r.points.forEach((p, i) => { const s = this.toScreen(p); i ? c.lineTo(s.x, s.y) : c.moveTo(s.x, s.y); }); c.closePath();
       c.globalAlpha = (r.phase === 'existing' ? 0.16 : 0.35); c.fillStyle = prod ? prod.color : '#cccccc'; c.fill(); c.globalAlpha = 1;
       if (r.phase === 'demo') { c.setLineDash([5, 4]); c.strokeStyle = '#d0392b'; c.lineWidth = 1.5; c.stroke(); c.setLineDash([]); }
-      if (r.damaged) { c.save(); c.clip(); c.strokeStyle = 'rgba(208,57,43,.45)'; c.lineWidth = 2; c.beginPath(); const bb0 = bbox(r.points), a0 = this.toScreen({ x: bb0.x, y: bb0.y }), a1 = this.toScreen({ x: bb0.x + bb0.w, y: bb0.y + bb0.h }); for (let k = a0.x - (a1.y - a0.y); k < a1.x; k += 12) { c.moveTo(k, a1.y); c.lineTo(k + (a1.y - a0.y), a0.y); } c.stroke(); c.restore(); }
+      if (r.damaged && !(this.app.wdMarked && this.app.wdMarked(r))) { c.save(); c.clip(); c.strokeStyle = 'rgba(208,57,43,.45)'; c.lineWidth = 2; c.beginPath(); const bb0 = bbox(r.points), a0 = this.toScreen({ x: bb0.x, y: bb0.y }), a1 = this.toScreen({ x: bb0.x + bb0.w, y: bb0.y + bb0.h }); for (let k = a0.x - (a1.y - a0.y); k < a1.x; k += 12) { c.moveTo(k, a1.y); c.lineTo(k + (a1.y - a0.y), a0.y); } c.stroke(); c.restore(); }
       if (r.outdoor) { c.setLineDash([2, 4]); c.strokeStyle = this.colors.dim; c.lineWidth = 1; c.stroke(); c.setLineDash([]); }
       if (sel && sel.kind === 'room' && sel.id === r.id) {
         c.strokeStyle = this.colors.sel; c.lineWidth = 2; c.setLineDash([6, 4]); c.stroke(); c.setLineDash([]);
@@ -747,6 +755,7 @@ export class Plan2D {
   drawTools() {
     const c = this.ctx, C = this.colors, tool = this.app.tool;
     const m = this.mouse;
+    if (tool === 'wd' && this.app.drawWaterTool) this.app.drawWaterTool(this);
     if (this.snapMark) {
       const s = this.toScreen(this.snapMark);
       c.strokeStyle = this.snapMark.kind === 'close' ? '#27ae60' : '#e67e22'; c.lineWidth = 2;

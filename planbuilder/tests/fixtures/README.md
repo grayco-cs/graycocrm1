@@ -16,3 +16,5 @@ repository's own terms. All together they are under 100 KB.
 | `plan-3pages.pdf` | 3 pages: cover sheet with a room finish schedule and a general note, the floor plan (page 2), elevations | `make-fixtures.py` |
 
 Run `python3 planbuilder/tests/fixtures/make-fixtures.py` to write them again.
+| `xact-sample.esx`, `xact-encrypted.esx`, `xact-estimate.pdf` (+ `.txt`) | **Synthetic** Xactimate-shaped files (an ESX-like ZIP with XML inside, one flagged encrypted, an estimate-style PDF). Not produced by Xactimate | `make-water-fixtures.py` |
+| `mica-readings.csv`, `mica-log.xlsx`, `mica-report.pdf` (+ `.txt`), `mica-odd.csv` | **Synthetic** drying logs in the shapes the MICA importer looks for (long CSV, wide Excel with atmospheric and equipment sheets, a report PDF, unknown columns). Not produced by MICA | `make-water-fixtures.py` |

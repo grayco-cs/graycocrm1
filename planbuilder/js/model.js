@@ -2,6 +2,7 @@
 // A project is plain JSON so it can be saved, exported, imported and (later) synced to the CRM.
 
 import { dist, projectOnSeg, footprintRect, pointInPoly } from './geom.js';
+import { syncWaterLines } from './water.js';
 
 export const SCHEMA = 1;
 
@@ -257,8 +258,9 @@ export const TEMPLATES = [
   { id: 'office4056', name: 'Office in front of warehouse – 40×56', desc: 'Drawn from the owner sketch: conference + lobby across the front, center hall and right hall, 5 offices, kitchen and restrooms along the right wall.' },
   { id: 'kitchen', name: 'Kitchen remodel – 14×16', desc: 'An existing 40×28 house (not priced) with the kitchen redone: new floor, paint, white shaker cabinets, quartz, sink and appliances.' },
   { id: 'waterdmg', name: 'Water damage – ranch, wet kitchen + hall bath', desc: 'The 60×30 ranch as it stands (existing), with the kitchen and the hall bath marked damaged and set up to be repaired.' },
+  { id: 'waterdry', name: 'Drying job sample – ranch kitchen leak', desc: 'The same ranch, 4 days into drying a dishwasher leak: source pin, wet floor areas, 2 ft flood cuts, 7 moisture points with daily readings, air movers, a dehumidifier, atmospheric readings and repairs per room.' },
 ];
-const TEMPLATE_TYPE = { commercial: 'commercial', office4056: 'commercial', kitchen: 'kitchenbath', waterdmg: 'water' };
+const TEMPLATE_TYPE = { commercial: 'commercial', office4056: 'commercial', kitchen: 'kitchenbath', waterdmg: 'water', waterdry: 'water' };
 
 export function fromTemplate(id, catalog) {
   const keep = drawPhase; drawPhase = 'new';
@@ -268,7 +270,7 @@ function buildTemplate(id, catalog) {
   const t = TEMPLATES.find(x => x.id === id) || TEMPLATES[0];
   const p = newProject(t.id === 'blank' ? 'New plan' : t.name.split(' – ')[0], TEMPLATE_TYPE[t.id] || 'newhome');
   const L1 = p.levels[0];
-  if (t.id === 'ranch' || t.id === 'waterdmg') {
+  if (t.id === 'ranch' || t.id === 'waterdmg' || t.id === 'waterdry') {
     const b = builder(p, L1);
     const [n, e, s, w] = b.box(0, 0, 60, 30);
     const i1 = b.wall(32, 0, 32, 30);
@@ -433,7 +435,7 @@ function buildTemplate(id, catalog) {
     b.item('cab-island', 7, 8.5, 0, catalog);
     addRoof(p, L1, { x: 0, y: 0, w: 40, h: 28 }, { style: 'gable', pitch: 6, overhang: 1, phase: 'existing' });
   }
-  if (t.id === 'waterdmg') {
+  if (t.id === 'waterdmg' || t.id === 'waterdry') {
     // everything is there today; the wet kitchen and hall bath are repaired (floor, paint, base, fixtures)
     ['walls', 'openings', 'rooms', 'items'].forEach(k => L1[k].forEach(o => { o.phase = 'existing'; }));
     p.roofs.forEach(r => { r.phase = 'existing'; });
@@ -442,7 +444,59 @@ function buildTemplate(id, catalog) {
     L1.rooms.find(r => r.name === 'Bath 2').name = 'Hall bath';
     L1.items.forEach(it => { if (['cab-base', 'cab-vanity', 'pl-toilet'].includes(it.productId) && (it.x < 32 || it.y < 13) && (it.x < 50)) it.phase = 'new'; });
     p.dateOfLoss = '';
+    if (t.id === 'waterdry') dryingSample(p, L1);
   }
   restack(p);
   return p;
+}
+
+// The drying sample: a dishwasher supply-line leak 4 days ago (dates follow today), the marking, the daily log, repairs.
+function dryingSample(p, L) {
+  const pad = n => String(n).padStart(2, '0');
+  const day = k => { const d = new Date(); d.setDate(d.getDate() - 4 + k); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
+  const room = n => L.rooms.find(r => r.name === n);
+  const K = room('Kitchen'), B = room('Hall bath'), H = room('Hall');
+  K.damage = 'Dishwasher supply line let go overnight: tile floor and subfloor wet, base cabinets and drywall wet to 2 ft.';
+  B.damage = 'Water ran under the wall from the kitchen side: floor and subfloor wet, drywall wet to 2 ft.';
+  H.damaged = true; H.damage = 'Wet LVP at the bath door.'; H.phase = 'new';
+  p.dateOfLoss = day(0);
+  const rect = (x, y, w, h) => [{ x, y }, { x: x + w, y }, { x: x + w, y: y + h }, { x, y: y + h }];
+  K.wd = { floor: [rect(18, 0, 14, 9)], ceil: [], cuts: { 0: 2, 1: 2, 3: 2 } };
+  B.wd = { floor: [B.points.map(q => ({ ...q }))], ceil: [], cuts: { 0: 2, 1: 2, 2: 2, 3: 2 } };
+  H.wd = { floor: [rect(40, 13, 12, 4)], ceil: [], cuts: {} };
+  const pt = (id, r, x, y, name, surface, material, goal, vals) => ({ id, levelId: L.id, roomId: r.id, x, y, name, surface, h: surface === 'wall' ? 1 : 0, material, goal, meter: 'Pin meter', readings: vals.map((v, k) => v == null ? null : { t: `${day(k)}T${pad(9 + (k % 2))}:${pad(15 * (k % 3))}`, v, by: k % 2 ? 'Marcus' : 'Dana' }).filter(Boolean) });
+  p.water = {
+    sources: [{ id: 'wsrc-sample', levelId: L.id, roomId: K.id, x: 25.5, y: 1.6, text: 'Dishwasher supply line', cat: 1, cls: 2, date: day(0) }],
+    points: [
+      pt('wpt-s1', K, 22, 4.5, 'P1', 'floor', 'wood', 15, [38, 30, 22, 17, 14]),
+      pt('wpt-s2', K, 25, 0.6, 'P2', 'wall', 'drywall', 12, [45, 34, 24, 16, 11]),
+      pt('wpt-s3', K, 31.45, 8, 'P3', 'wall', 'drywall', 12, [40, 33, 27, 21, 17]),
+      pt('wpt-s4', K, 28.5, 6, 'P4', 'floor', 'wood', 15, [36, 31, 25, 19, 15]),
+      pt('wpt-s5', B, 47, 7, 'P5', 'floor', 'wood', 15, [42, 39, 33, 27, 22]),
+      pt('wpt-s6', B, 44.55, 3, 'P6', 'wall', 'drywall', 12, [48, 40, 31, 20, 13]),
+      pt('wpt-s7', H, 46, 15, 'P7', 'floor', 'hardwood', 12, [28, 20, 15, 12, 11]),
+    ],
+    equip: [
+      { id: 'weq-s1', levelId: L.id, roomId: K.id, x: 21, y: 7.5, rot: 0, kind: 'am', label: 'AM-04', set: day(0) + 'T10:00', removed: '' },
+      { id: 'weq-s2', levelId: L.id, roomId: K.id, x: 26, y: 3.4, rot: 270, kind: 'am', label: 'AM-07', set: day(0) + 'T10:00', removed: '' },
+      { id: 'weq-s3', levelId: L.id, roomId: K.id, x: 29.6, y: 11, rot: 0, kind: 'am', label: 'AM-11', set: day(0) + 'T10:00', removed: '' },
+      { id: 'weq-s4', levelId: L.id, roomId: K.id, x: 21.5, y: 12.5, rot: 0, kind: 'lgr', label: 'DH-2', set: day(0) + 'T10:30', removed: '' },
+      { id: 'weq-s5', levelId: L.id, roomId: B.id, x: 47, y: 10.5, rot: 180, kind: 'am', label: 'AM-02', set: day(0) + 'T11:00', removed: '' },
+      { id: 'weq-s6', levelId: L.id, roomId: B.id, x: 47, y: 3.5, rot: 0, kind: 'inject', label: 'INJ-1', set: day(1) + 'T09:30', removed: '' },
+      { id: 'weq-s7', levelId: L.id, roomId: H.id, x: 54, y: 15, rot: 180, kind: 'am', label: 'AM-09', set: day(0) + 'T11:00', removed: day(3) + 'T09:00' },
+    ],
+    atmos: [0, 1, 2, 3, 4].flatMap(k => [
+      { id: 'wat-o' + k, t: `${day(k)}T09:00`, where: 'outside', temp: [74, 77, 72, 70, 75][k], rh: [62, 58, 66, 60, 55][k] },
+      { id: 'wat-u' + k, t: `${day(k)}T09:05`, where: 'unaffected', temp: 72, rh: [48, 46, 45, 44, 44][k] },
+      { id: 'wat-a' + k, t: `${day(k)}T09:10`, where: 'affected', temp: [78, 82, 84, 83, 82][k], rh: [68, 52, 41, 36, 33][k] },
+    ]),
+    codes: {}, lines: true,
+  };
+  p.water.atmos.forEach(a => { const T = (a.temp - 32) * 5 / 9, pws = 0.61094 * Math.exp(17.625 * T / (T + 243.04)), pw = a.rh / 100 * pws; a.gpp = Math.round(0.621945 * pw / (101.325 - pw) * 7000 * 10) / 10; });
+  const line = (r, name, qty, unit, status) => ({ id: `xl-s-${r.name.replace(/\W+/g, '')}-${p.extraLines.length}`, code: '', name, unit, qty, price: '', labor: '', category: 'other', roomId: r.id, note: 'Entered estimate', status });
+  p.extraLines.push(
+    line(K, 'R&R Baseboard - 3 1/4"', 38, 'LF', ''), line(K, 'Detach & reset base cabinets', 12, 'LF', ''), line(K, 'R&R Porcelain tile floor', 126, 'SF', ''),
+    line(B, 'Detach & reset toilet', 1, 'EA', ''), line(B, 'R&R Vinyl / tile floor', 78, 'SF', ''),
+    line(H, 'Clean and dry LVP – affected area', 48, 'SF', 'done'));
+  syncWaterLines(p, null, day(4));
 }
