@@ -260,19 +260,35 @@ function make(d){
   /* extra: the assigned estimator / PM; only: just these people (not the admins) */
   /* TEXTFIRST (owner 11/10: "I don't want a million notifications … one or the other, and text is the easiest for lead notifications and
      CRM notifications, but not e-mails"): `texted` = the people who just got this same alert by text — no e-mail or push for them too */
-  async function deliver(m, extra, only, texted){
+  /* NOTIFYPROF (owner 12/1: "steven gets emails from commercial leads he shouldnt get those"): pk = { kind, assigned, always } — every
+     staff address is kept only when that person's 🔔 e-mail switch for this kind is on (_lib/notifyprefs.js; a Project Manager: only
+     what is assigned to them by default; an Estimator: + commercial bids; admins / office / others: as before). A mailbox (office@) or an
+     outside address is never filtered. */
+  async function deliver(m, extra, only, texted, pk){
     m = linkify(m);   /* patch HOT1 */
     if (m && m.html) { try { m = Object.assign({}, m, { html: LM().telify(m.html) }); } catch (e) {} }   /* patch LEADMAILMSG: every phone number is a tel: link */
     const tx = (Array.isArray(texted) ? texted : []).map(low);
-    const to = (only ? Array.from(new Set(arr(only).map(low).filter(Boolean))) : (await recipients(extra)).filter(x => x !== 'office@grayco-cs.com')).filter(x => tx.indexOf(x) < 0);   /* LEADROUTE2 (owner 11/9): lead / bid e-mails never go to office@ — the routed estimator / PM gets them */   /* TEXTFIRST */
+    let to = (only ? Array.from(new Set(arr(only).map(low).filter(Boolean))) : (await recipients(extra)).filter(x => x !== 'office@grayco-cs.com')).filter(x => tx.indexOf(x) < 0);   /* LEADROUTE2 (owner 11/9): lead / bid e-mails never go to office@ — the routed estimator / PM gets them */   /* TEXTFIRST */
+    let prefDropped = [];
+    if (pk && pk.kind && to.length) { try { const f = await require('./notifyprefs.js').filterMail(to, pk.kind, pk); to = f.keep; prefDropped = f.dropped; } catch (e) {} }   /* NOTIFYPROF */
+    if (prefDropped.length && !to.length) return { ok: true, why: 'their notification settings (no e-mail of this kind)', to, pushed: 0, prefDropped };
     if (only && !to.length && tx.length) return { ok: true, why: 'sent by text', to, texted: tx, pushed: 0 };   /* TEXTFIRST: everyone got it by text */
     /* QUIET (owner 11/16: "From 9 [PM] – 6 [AM] only call-outs and emergency notifications go through; all else wait until 7 AM"): a
        lead / bid e-mail + push is held for the 7 AM bundle (_lib/staffquiet.js); the 🚨 emergency alert goes now */
     try { const SQ = require('./staffquiet.js'); if (to.length && !SQ.emergency({ subject: m.subject, title: m.push && m.push.title }) && await SQ.isQuiet(now())) { await SQ.hold(to, { kind: 'mail', title: m.push && m.push.title || m.subject, body: m.push && m.push.body, subject: m.subject, html: m.html, url: m.link || '' }); return { ok: true, why: 'quiet hours — held until 7 AM', to, pushed: 0, held: true }; } } catch (e) {}
     const r = (!only && !to.length && (MAIL_OFF || true)) ? { ok: true, why: 'lead e-mails are off' } : await sendMail(to, m);   /* PMBID */
     const p = await push(to.length ? to : (MAIL_OFF ? ['office@grayco-cs.com'] : to), m.push);   /* the push goes out even when the e-mail could not */
-    return { ok: r.ok, why: r.why, to, pushed: p.sent, pushWhy: p.why };
+    return { ok: r.ok, why: r.why, to, pushed: p.sent, pushWhy: p.why, prefDropped };
   }
+  /* NOTIFYPROF: the e-mail kind of a group of new leads */
+  function mailKind(g, raw0, isLsaL){
+    if (g.some(isLsaL)) return 'lsa';
+    const bid = x => { const it = Object.assign({}, (raw0 || {})[x.id] || {}, x); try { if (LW().kindOf(Object.assign({}, it.leadExtra || {}, it)) === 'bid') return true; } catch (e) {} try { return require('./lead-roles.js').classify(it) === 'bid'; } catch (e) { return false; } };
+    if (g.some(bid)) return 'bids';
+    if (g.every(x => x.form === 'Missed call')) return 'missed';
+    return 'resi';
+  }
+  function isBidLead(l){ try { if (LW().kindOf(Object.assign({}, (l && l.leadExtra) || {}, l || {})) === 'bid') return true; } catch (e) {} try { return require('./lead-roles.js').classify(l || {}) === 'bid'; } catch (e) { return false; } }
   async function note(last){ try { await kvCas(KA, v => { const st = loadState(v); st.last = last; return st; }); } catch (e) {} }
 
   /* ── 1. new leads ──────────────────────────────────────────────────────────── */
@@ -325,7 +341,7 @@ function make(d){
       m.text = m.subject + '\n\n' + LM().boxText(x.said) + '\n' + [c.name, c.phone, c.email].filter(Boolean).join(' · ') + (x.detail ? '\n' + x.detail : '') + '\n\nOn it: ' + who + '\nOpen it: ' + site() + '/#leads' + (pri ? '\n⭐ PRIORITY CUSTOMER (maintenance plan: ' + pri.plans.join(', ') + ') — Emergency Ready file: ' + site() + '/#maint' : '');
       m.push = { title: ('🚨 Emergency: ' + x.title).slice(0, 100), body: ([c.name, c.phone].filter(Boolean).join(' · ') + (x.detail ? ' — ' + x.detail : '')).slice(0, 180) || 'Call them now', tag: 'lead-emerg-' + x.id };
       m.area = 'area:Leads';
-      const r = await deliver(m, null, px.to.concat([x.assigneeEmail].concat(x.coEmails || [])).filter(Boolean));   /* + whoever the lead roles gave it to */
+      const r = await deliver(m, null, px.to.concat([x.assigneeEmail].concat(x.coEmails || [])).filter(Boolean), null, { kind: 'emerg', always: [x.assigneeEmail, plan.lead && plan.lead.email].filter(Boolean) });   /* + whoever the lead roles gave it to */   /* NOTIFYPROF: on call + the assignee always (safety) */
       /* the 🔴 ASAP to-do (the on-call PM + the shared office list) */
       try {
         const tid = 'EMERG_' + s(x.key || x.id).replace(/[^A-Za-z0-9_:-]/g, '').slice(0, 80), at = nowIso();
@@ -386,8 +402,9 @@ function make(d){
       /* LSAOFFICE (owner 11/10: "I don't want the e-mails going to Wesley — I want the leads from LSA all to go through the GrayCo number"):
          Wesley and Nick get the LSA lead by TEXT only; the e-mail goes to the office (+ an assignee who was not texted) */
       const lsaTo = g.some(isLsaL) ? Array.from(new Set(asg.concat(['office@grayco-cs.com']).map(low).filter(e => /^[^@\s]+@[^@\s]+\.[a-z]{2,}$/.test(e)))) : null;
-      const r = lsaTo ? await deliver(Object.assign({}, mailNew(g), { subject: '🔎 Google LSA lead — good or bad? ' + s(mailNew(g).subject).replace(/^🔎 Google LSA lead — good or bad\? /, '') }), [], lsaTo, texted)
-        : await deliver(mailNew(g), asg, null, texted);   /* patch HOT2: + coAssignees */   /* TEXTFIRST */
+      const pk = { kind: mailKind(g, raw0, isLsaL), assigned: g.map(x => x.assigneeEmail).filter(Boolean) };   /* NOTIFYPROF: the second person on a bid (coEmails) is not "assigned" */
+      const r = lsaTo ? await deliver(Object.assign({}, mailNew(g), { subject: '🔎 Google LSA lead — good or bad? ' + s(mailNew(g).subject).replace(/^🔎 Google LSA lead — good or bad\? /, '') }), [], lsaTo, texted, pk)
+        : await deliver(mailNew(g), asg, null, texted, pk);   /* patch HOT2: + coAssignees */   /* TEXTFIRST */
       out.messages++; out.to = r.to; out.pushed = (out.pushed || 0) + (r.pushed || 0); if (r.pushWhy) out.pushWhy = r.pushWhy;
       if (r.ok) out.sent += g.length; else { out.failed += g.length; out.why = r.why; }
       const at = nowIso();
@@ -429,7 +446,7 @@ function make(d){
     const out = { sent: 0, messages: 0 };
     for (const it of mine) {
       const x = Object.assign(entry(it), { gcs: arr(it.gcs) });
-      const r = await deliver(mailSooner(x, s(it.dueWas)), [x.assigneeEmail].concat(x.coEmails || []));
+      const r = await deliver(mailSooner(x, s(it.dueWas)), [x.assigneeEmail].concat(x.coEmails || []), null, null, { kind: 'bids', assigned: [x.assigneeEmail].filter(Boolean) });   /* NOTIFYPROF */
       out.messages++; if (r.ok) out.sent++; else out.why = r.why;
     }
     return out;
@@ -441,7 +458,7 @@ function make(d){
     const due = st.retry.filter(g => g && now() - Date.parse(g.at || 0) < RETRY_H * 3600000);
     let sent = 0;
     for (const g of due) {
-      const r = await deliver(mailNew(arr(g.list)), arr(g.list).map(x => x.assigneeEmail));
+      const r = await deliver(mailNew(arr(g.list)), arr(g.list).map(x => x.assigneeEmail), null, null, { kind: arr(g.list).some(x => x.lsa) ? 'lsa' : arr(g.list).some(x => isBidLead(x)) ? 'bids' : 'resi', assigned: arr(g.list).map(x => x.assigneeEmail).filter(Boolean) });   /* NOTIFYPROF */
       await kvCas(KA, v => {
         const cur = loadState(v);
         const i = cur.retry.findIndex(x => x && x.at === g.at && arr(x.list).length && arr(g.list).length && x.list[0].id === g.list[0].id);
@@ -519,7 +536,8 @@ function make(d){
       /* LEADWATCH: a bid invite's own due reminder by text to the Estimator role (the e-mail as before; whoever got the text gets no e-mail) */
       let bc = null; if (x.lwBid) { try { bc = await require('./smsalert.js').bidDueText(x.kind, x); } catch (e) { bc = null; } }
       const btx = bc && Array.isArray(bc.to) ? bc.to : [];
-      const r = x.kind === 'eve' ? await deliver(mailRemind(x, x.kind), null, who, btx) : await deliver(mailRemind(x, x.kind), who, null, btx);
+      const rpk = { kind: 'bids', assigned: [x.assigneeEmail].filter(Boolean) };   /* NOTIFYPROF: the second person (coEmails) only with their commercial-bid e-mails on */
+      const r = x.kind === 'eve' ? await deliver(mailRemind(x, x.kind), null, who, btx, rpk) : await deliver(mailRemind(x, x.kind), who, null, btx, rpk);
       out.list.push({ key: x.key, kind: x.kind, ok: r.ok, why: r.why || '', to: r.to });
       if (r.ok) out.sent++; else out.failed++;
       await kvCas(KA, v => {
@@ -685,7 +703,7 @@ function make(d){
       const subject = n === 1 ? 'This bid has no due date yet: ' + list[0].title : n + ' new bids have no due date yet';
       const html = frame('GrayCo — bids with no due date yet', (n === 1 ? 'This bid has no due date yet: <b>' + esc(line(list[0])) + '</b>.' : 'These new bids have no due date yet.') + ' Add the due date on the lead, or archive it if you\'re not bidding. (You get this once per bid.)', list.map(rowHtml).join(''), FOOT);
       const r = await deliver({ subject, html, text: subject + '\n\n' + list.map(x => '- ' + line(x)).join('\n') + '\n\nAdd the due date on the lead, or archive it if you\'re not bidding.\n' + site() + '/#leads',
-        push: { title: subject.slice(0, 100), body: list.slice(0, 3).map(x => x.title).join('\n').slice(0, 180), tag: 'lead-nag-' + e } }, null, [e]);
+        push: { title: subject.slice(0, 100), body: list.slice(0, 3).map(x => x.title).join('\n').slice(0, 180), tag: 'lead-nag-' + e } }, null, [e], null, { kind: 'assigned', assigned: [e] });   /* NOTIFYPROF */
       if (r.ok) sent++; else await kvCas(KA, v => { const st = loadState(v); list.forEach(x => { delete st.reminded['nagLead|' + x.key]; }); return st; }).catch(() => {});
     }
     return { sent, people: people.length };
@@ -709,12 +727,14 @@ function make(d){
     if (closed(lead)) return { sent: 0, why: 'closed' };
     const k = x.key + '|' + x.assigneeEmail; let claim = false;
     await kvCas(KA, v => { const st = loadState(v); st.assigned = st.assigned || {}; if (st.assigned[k]) return undefined; st.assigned[k] = nowIso(); claim = true; return st; });
-    if (!claim) return { sent: 0, already: true };
-    let cell = null; try { cell = await require('./smsalert.js').assigned(x, lead); } catch (e) {}   /* patch SMSALERT */   /* LEADWATCH: + the lead, for the PM's GrayCo lead text */   /* TEXTFIRST: the text first — texted → no e-mail too */
-    const r = await deliver(mailAssigned(x), null, [x.assigneeEmail], cell && Array.isArray(cell.to) ? cell.to : []);
+    if (!claim) { let nc = false; try { nc = !(await require('./smsalert.js').cellOf(x.assigneeEmail)); } catch (e) {} return { sent: 0, already: true, noCell: nc || undefined, noCellName: nc ? x.assignee : undefined }; }   /* NOTIFYPROF: the page still says "no cell" */
+    /* NOTIFYPROF: the second person on a commercial bid (the CRM tells them with pm = them) is not its owner — a commercial-bid notice for them */
+    const coBid = !!(lead && arr(require('./lead-roles.js').coList(lead)).some(c => c && low(c.email) === x.assigneeEmail) && low(lead.estimatorEmail) !== x.assigneeEmail && isBidLead(lead));
+    let cell = null; try { cell = await require('./smsalert.js').assigned(x, lead, { coBid }); } catch (e) {}   /* patch SMSALERT */   /* LEADWATCH: + the lead, for the PM's GrayCo lead text */   /* TEXTFIRST: the text first — texted → no e-mail too */
+    const r = await deliver(mailAssigned(x), null, [x.assigneeEmail], cell && Array.isArray(cell.to) ? cell.to : [], coBid ? { kind: 'bids' } : { kind: 'assigned', assigned: [x.assigneeEmail] });   /* NOTIFYPROF */
     if (!r.ok) await kvCas(KA, v => { const st = loadState(v); if (st.assigned) delete st.assigned[k]; return st; }).catch(() => {});
     try { await require('./smsalert.js').lsaPmText(lead, x); } catch (e) {}   /* CUSTTEXT2: "a PM will reach out shortly" (lead_good_text, ON; the PM's name only with lead_good_text_pm) */   /* NOCUSTTEXT (owner 11/19): off unless switched on */   /* patch LSAFLOW: the LSA customer gets the PM's name and number */
-    return { sent: r.ok ? 1 : 0, to: r.to, why: r.why || '', cell };
+    return { sent: r.ok ? 1 : 0, to: r.to, why: r.why || '', cell, noCell: !!(cell && cell.noCell), noCellName: cell && cell.noCell ? x.assignee : undefined, coBid: coBid || undefined };
   }
   /* every 10 minutes: an assignment nobody's page reported (a phone offline, …). The first run only takes note. */
   async function sweepAssigned(src, t){
@@ -896,7 +916,8 @@ function make(d){
          never to whoever got the text */
       let cell = null; if (w.kind !== 'pm4') { try { cell = await require('./smsalert.js').speedText(w.kind, x); } catch (e) { cell = { error: s(e && e.message) }; } }
       const tx = cell && Array.isArray(cell.to) ? cell.to : [];
-      const r = w.kind === 'pm4' || w.kind === 'pm24' ? await deliver(m, null, [x.assigneeEmail], tx) : w.kind === 'pm48' ? await deliver(m, [x.assigneeEmail], null, tx) : await deliver(m, null, null, tx);
+      const spk = { kind: 'resi', assigned: [x.assigneeEmail].filter(Boolean) };   /* NOTIFYPROF */
+      const r = w.kind === 'pm4' || w.kind === 'pm24' ? await deliver(m, null, [x.assigneeEmail], tx, spk) : w.kind === 'pm48' ? await deliver(m, [x.assigneeEmail], null, tx, spk) : await deliver(m, null, null, tx, spk);
       if (cell) r.cell = cell;
       const okAny = r.ok || !!(cell && (cell.sent || (cell.skipped && cell.skipped.held) || (cell.todo && cell.todo.ok)));
       out.list.push({ key: x.key, kind: w.kind, ok: okAny, why: r.why || '', to: r.to, texted: tx });

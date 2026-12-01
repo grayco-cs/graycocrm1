@@ -24,7 +24,13 @@ async function collect(now){
   const data = await C.crmData(true);
   const cur = await C.kvListRead(C.AQ_KEY);
   const extra = await C.kvRead(['gc_sub_approvals', 'gc_expense_approvals', 'payrollRuns']);
-  const admins = C.adminEmails(data).filter(staffEmail), office = C.officeEmails(data).filter(staffEmail);
+  const admins0 = C.adminEmails(data).filter(staffEmail), office = C.officeEmails(data).filter(staffEmail);
+  /* NOTIFYPROF: "Approvals they handle" on each employee's profile — every queue defaults to today's role rule exactly; a ✓ adds a person,
+     a ✗ takes them off (_lib/notifyprefs.js) */
+  let NPW = null, NP = null; try { NP = require('./notifyprefs.js'); NPW = await NP.duties(); } catch (e) { NPW = null; }
+  const duty = function(id, base){ return NPW ? NP.dutyList(NPW, id, base).filter(staffEmail) : base; };
+  const pmTakes = function(e){ return NPW ? NP.pmDuty(NPW, e) : true; };
+  const admins = duty('admin', admins0), officeCust = duty('cust', office), officeCosts = duty('costs', office), payrollTo = duty('payroll', admins0), pmFallback = admins;
   const users = arr(data.users), byName = {};
   users.forEach(function(u){ if (u && u.name && staffEmail(u.email)) byName[low(u.name)] = low(u.email); });
   const nameOf = {}; users.forEach(function(u){ if (u && staffEmail(u.email)) nameOf[low(u.email)] = s(u.name); });
@@ -37,8 +43,8 @@ async function collect(now){
     if (!x || x.status !== 'waiting') return;
     const it = { key: 'ap2:' + s(x.id), title: s(x.title) || s(x.kind), sub: s(x.jobName), link: base + '/#appr=' + encodeURIComponent(s(x.id)), raw: x };   /* AWAY: key = the CRM's approval key */
     const offK = OK4.isOfficeKind(x), adminOnly = OK4.isAdminOnly(x);   /* patch APOFFICE4: a customer-facing kind is the office's own at once, any step; money / permission kinds never */
-    if (offK) office.forEach(function(e){ add(e, it); });
-    if (x.step === 'pm') { if (staffEmail(x.pmEmail)) add(x.pmEmail, it); else admins.forEach(function(e){ add(e, it); }); if (!offK && !adminOnly) optional(); return; }   /* patch APOFFICE2: the office may take the PM step at once — one count line, not in her list */
+    if (offK) officeCust.forEach(function(e){ add(e, it); });
+    if (x.step === 'pm') { if (staffEmail(x.pmEmail) && pmTakes(x.pmEmail)) add(x.pmEmail, it); else pmFallback.forEach(function(e){ add(e, it); }); if (!offK && !adminOnly) optional(); return; }   /* patch APOFFICE2: the office may take the PM step at once — one count line, not in her list */
     admins.forEach(function(e){ add(e, it); });
     const esc24 = x.escalated || (Date.parse(x.adminSince || x.createdAt || 0) && now - Date.parse(x.adminSince || x.createdAt) >= (C.portalSide && C.portalSide(x) ? 48 : 24) * 3600e3);   /* PORTAL48: portal-side items wait 48 h for an admin */
     if (!adminOnly && (x.officeOk === true || esc24)) office.forEach(function(e){ add(e, it); });
@@ -46,9 +52,9 @@ async function collect(now){
   /* patch SUBINV (owner 10/27): JOB COSTS (sub invoices, job expenses / receipts) go to the job's PM; after 24 hours without
      the PM — or at once when the job has no PM — to the OFFICE. An admin gets one only as that job's PM — never as the extra / default approver. */
   const jobCost = function(pmName, since, it){
-    const e = byName[low(pmName)], late = since && now - since >= 24 * 3600e3;
+    const e0 = byName[low(pmName)], e = e0 && pmTakes(e0) ? e0 : '', late = since && now - since >= 24 * 3600e3;
     if (e) add(e, it);
-    if (!e || late) office.forEach(function(x){ add(x, it); }); else optional();   /* patch APOFFICE2: sooner = optional for the office (a count line) */
+    if (!e || late) officeCosts.forEach(function(x){ add(x, it); }); else optional();   /* patch APOFFICE2: sooner = optional for the office (a count line) */
   };
   arr(extra.gc_sub_approvals).forEach(function(a){
     if (!a || a.status !== 'pending_pm') return;
@@ -64,7 +70,7 @@ async function collect(now){
     if (!r || r.status !== 'pending') return;
     const n = arr(r.lines).filter(function(L){ return L && L.status !== 'denied'; }).length;
     const it = { key: 'pay:' + s(r.id), title: '💵 Payroll for ' + s(r.payDate) + ' — ' + n + ' check' + (n === 1 ? '' : 's') + ', net ' + usd(r.totals && r.totals.net), sub: r.auto ? 'made by itself on Thursday' : '', link: base + '/#apx=' + encodeURIComponent('pay:' + s(r.id)),   /* AWAY */ raw: { kind: 'payroll_run', meta: { urgency: 'soon' }, createdAt: r.submittedAt || r.createdAt } };
-    admins.forEach(function(e){ add(e, it); });
+    payrollTo.forEach(function(e){ add(e, it); });
   });
   /* AWAY: an admin on 🏖 Away gets nothing (the 7 AM digest, the 12 PM reminder, the 5-minute pings); what waited on them
      alone goes to their cover — "any admin" items the other admin has already (_lib/away.js routeBox) */

@@ -144201,7 +144201,7 @@ function reportAssignments(){
     var k = l.id + '|' + low(assigneeOf(l)); if (STATE.posted[k]) return; STATE.posted[k] = Date.now(); save();
     var lead = {}; ['id', 'name', 'pm', 'pmEmail', 'estimator', 'estimatorEmail', 'bidDue', 'dueToCompany', 'dueToContact', 'dueToEmail', 'dueToPhone', 'submitMethod', 'submitWhere', 'dueUnknown', 'leadKind', 'type', 'source', 'address', 'assignedBy', 'assignedAt', 'stage', 'status'].forEach(function(f){ if (l[f] != null) lead[f] = l[f]; });
     if (!lead.pmEmail && l.pm) lead.pmEmail = emailOfName(l.pm) || (low(l.pm) === low(estimator().name) ? estimator().email : '');
-    try { W.fetch('/.netlify/functions/bid-inbox?notify=1', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ lead: lead }), cache: 'no-store' }).catch(function(){}); } catch (e) {}
+    try { W.fetch('/.netlify/functions/bid-inbox?notify=1', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ lead: lead }), cache: 'no-store' }).then(function(r){ return r.json(); }).then(function(r){ try { if (W._gcNoCellNote) W._gcNoCellNote(r, assigneeOf(l)); } catch (e) {} }).catch(function(){}); } catch (e) {}   /* patch NOTIFYPROF */
     log.push({ at: nowIso(), notified: k });
   });
 }
@@ -181646,7 +181646,7 @@ function assign(id, name){
   return patchLead(id, function(l){ var commercial = isBidL(l); if (commercial && ((!l.pm && !/won/i.test(s(l.stage))) || !(W._gcBidRole && W._gcBidRole.admin()))) l.estimator = name; else l.pm = name;   /* patch BIDROLE: on a bid only an admin sets the PM (after Won) */ if (commercial) delete l.autoAssignedAt;   /* patch HOT2 */ l.assignedAt = at; l.assignedBy = myName(); logAct(l, 'assign', 'Assigned to ' + name); })
     .then(function(ok){
       toast(ok ? 'Assigned to ' + name : 'Could not save — try again');
-      if (ok) { var l = leads().filter(function(x){ return x.id === id; })[0]; if (l) fn('bid-inbox?notify=1', { body: { lead: l } }).catch(function(){}); if (W._gcLeadHold) W._gcLeadHold.picked(id, name); try { W.dispatchEvent(new CustomEvent('gc-lead-assigned', { detail: { id: id, to: name } })); } catch (e) {} }   /* patch APPRCOUNT */   /* patch LEADHOLD */
+      if (ok) { var l = leads().filter(function(x){ return x.id === id; })[0]; if (l) fn('bid-inbox?notify=1', { body: { lead: l } }).then(function(r){ try { if (W._gcNoCellNote) W._gcNoCellNote(r, name); } catch (e) {} }).catch(function(){});   /* patch NOTIFYPROF */ if (W._gcLeadHold) W._gcLeadHold.picked(id, name); try { W.dispatchEvent(new CustomEvent('gc-lead-assigned', { detail: { id: id, to: name } })); } catch (e) {} }   /* patch APPRCOUNT */   /* patch LEADHOLD */
       redraw(); return ok;
     });
 }
@@ -183023,7 +183023,7 @@ function approve(id){
       if (!x) { toast('That lead is not waiting any more.'); return false; }
       LOG.push({ at: nowIso(), approved: id }); MEMO.ref = null;
       tellInbox(x, s(x.hold.name), x.hold.field);
-      fn('bid-inbox?notify=1', { lead: x });
+      fn('bid-inbox?notify=1', { lead: x }).then(function(r){ try { if (W._gcNoCellNote) W._gcNoCellNote(r, s(x.hold && x.hold.name)); } catch (e) {} });   /* patch NOTIFYPROF */
       toast('✅ Assigned to ' + s(x.hold.name));
       try { if (W._gcLeadsHub && W._gcLeadsHub.redraw) W._gcLeadsHub.redraw(); } catch (e) {}
       return true;
@@ -189271,19 +189271,27 @@ function render(box){
       + (staff.length ? staff.map(function(x){ return row(x, set.people[x.email]); }).join('') : '<tr><td colspan="12" style="padding:12px;color:#64748b">No active staff with a @grayco-cs.com e-mail yet (⚙ Admin → Employees).</td></tr>')
       + arr(o.roles).map(function(r){ return roleRow(r, set.people[r.key]); }).join('')
       + '</tbody></table></div>'
+      + '<div style="font-size:12px;color:#334155;margin-top:6px">🔔 Each person\'s full settings — e-mail switches, commercial / residential / Google LSA leads, the approvals they handle, the 📨 welcome text: ⚙ Admin → 👤 Employees → 👁 Profile → <b>🔔 Notifications &amp; approvals</b> (the same settings as this card). A Project Manager or Estimator with no switch chosen gets “Assigned to me” by default.</div>'   /* patch NOTIFYPROF */
       + (set.defaults ? '<div style="font-size:12px;color:#075985;margin-top:6px">These are the starting settings (Nick and Wesley: emergencies + every new lead; the mitigation manager: emergencies). Change anything and press Save.</div>' : '')
       + '<div style="font-size:12px;color:#475569;margin-top:8px">Customer texts: <b>Their jobs</b> = texts on jobs they manage or texts routed to them; <b>All</b> = every customer text. Emergencies ignore quiet hours. Outside business hours (📞 Call order hours) only emergencies are texted — other leads / texts are not texted later (the e-mail has them). Admin / system alerts that come in during quiet hours wait until the morning.</div>'
       + '<div style="margin-top:10px"><button type="button" data-g="save" style="border:0;border-radius:8px;padding:9px 16px;background:#16a34a;color:#fff;font-weight:800;cursor:pointer">Save</button></div></div>';
+    var snap = function(){ var o0 = {}, f0 = readForm(box).people; Object.keys(f0).forEach(function(e){ o0[e] = JSON.stringify(f0[e]); }); box.__gcsa0 = o0; };   /* patch NOTIFYPROF */
+    snap();
     box.onchange = function(ev){ var tr = ev.target && ev.target.closest && ev.target.closest('.gcsa-row'); if (tr && ev.target.getAttribute('data-k') === 'on') tr.style.background = ev.target.checked ? '#fff' : '#f8fafc'; };
     box.onclick = function(ev){
       if (!(ev.target && ev.target.getAttribute && ev.target.getAttribute('data-g') === 'save')) return;
-      var v = readForm(box), bad = Object.keys(v.people).filter(function(e){ var p = v.people[e]; return p.on && !p.hasPhone; });
+      /* patch NOTIFYPROF (SYNC rules): only the rows changed here are sent, each stamped _fe — the server merges them one by one and a
+         row someone saved later (an employee's profile) is never overwritten from this copy */
+      var v0 = readForm(box), v = { people: {} }, at0 = new Date().toISOString();
+      Object.keys(v0.people).forEach(function(e){ if (JSON.stringify(v0.people[e]) !== (box.__gcsa0 || {})[e]) { v.people[e] = v0.people[e]; v.people[e]._fe = at0; } });
+      if (!Object.keys(v.people).length) { toast('Nothing changed.'); return; }
+      var bad = Object.keys(v.people).filter(function(e){ var p = v.people[e]; return p.on && !p.hasPhone; });
       Object.keys(v.people).forEach(function(e){ delete v.people[e].hasPhone; });
       if (bad.length) { toast('Add a 10-digit cell for: ' + bad.join(', '), true); return; }
       ev.target.disabled = true;
       j(FN, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ settings: v }) }).then(function(r){
         ev.target.disabled = false;
-        if (r && r.ok) { if (DATA) DATA.settings = r.settings; toast('✅ Text alerts saved.'); } else toast('Not saved: ' + s(r && r.error), true);
+        if (r && r.ok) { if (DATA) DATA.settings = r.settings; try { snap(); } catch (e) {} toast('✅ Text alerts saved.'); } else toast('Not saved: ' + s(r && r.error), true);
       });
     };
   });
@@ -189298,6 +189306,153 @@ function addSection(){
 if (!addSection()) { var tries = 0, iv = RI.call(W, function(){ if (addSection() || ++tries > 120) clearInterval(iv); }, 500); }
 W._gcSmsAlerts = { render: render, readForm: readForm, cols: COLS };
 try { console.log('[GC] 📱 Text alerts to cell phones: ⚙ Admin → 📱 Text alerts (patch SMSALERT) — _gcSmsAlerts'); } catch (e) {}
+})();
+</script>
+<script id="gc-patch-notifyprof">
+/* __GC_PATCH_NOTIFYPROF__ — 🔔 NOTIFICATIONS & APPROVALS on each employee's profile (owner 12/1: "when we give a lead to [a PM] on crm or
+   grayco text send it to his phone number too … [he] gets emails from commercial leads he shouldnt get those, we should be able to edit
+   on each employees profiles what notifications approvals etc that they have to do").
+     • ⚙ Admin → 👤 Employees → 👁 Profile → "🔔 Notifications & approvals": per kind a TEXT and an E-MAIL switch (new leads assigned
+       to me, all new leads, commercial leads / bid invitations, residential, Google LSA marking, emergencies, customer texts off / mine /
+       all, sub texts, missed calls, approvals waiting, system alerts — admins only), their cell (the SAME value the 📱 Text alerts card
+       uses — one row per person on the server, gc_sms_alerts), "Approvals they handle" (admins change these) and "📨 Send welcome text"
+       (admins). Switches nobody chose show "default" (the role's: Project Manager = assigned to me; Estimator = + commercial bids).
+     • A person sees and changes their own (GrayCo Field → ⚙ Settings → 🔔 Notifications) — not their approval duties.
+     • Each switch saves ONE person's row at once (texts.js ?nprefs=1) — never a whole list, never from an older copy.
+     • After an assignment, a short note when the person has no cell: "<name> has no cell number — add it in their profile to text them". */
+(function(){
+'use strict';
+if (window.__GC_PATCH_NOTIFYPROF__) return; window.__GC_PATCH_NOTIFYPROF__ = true;
+var W = window, D = document;
+var ST = W.__GC_NATIVE_SETTIMEOUT__ || W.__GC_RAW_SETTIMEOUT__ || W.setTimeout;
+var FN = '/.netlify/functions/texts?nprefs=1';
+function s(v){ return v == null ? '' : String(v).trim(); }
+function arr(v){ return Array.isArray(v) ? v : []; }
+function esc(v){ return s(v).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function d10(v){ var d = s(v).replace(/\D/g, ''); return d.length === 11 && d[0] === '1' ? d.slice(1) : d; }
+function tidy(v){ var d = d10(v); return d.length === 10 ? '(' + d.slice(0, 3) + ') ' + d.slice(3, 6) + '-' + d.slice(6) : s(v); }
+function j(path, opts){
+  return W.fetch(path, opts).then(function(r){ return r.text().then(function(t){ var o = {}; try { o = JSON.parse(t); } catch (e) { o = { error: t.slice(0, 200) }; } o.__status = r.status; return o; }); },
+    function(e){ return { error: 'Cannot reach the server (' + s(e && e.message) + ').', __status: 0 }; });
+}
+function css(){
+  if (D.getElementById('gcnp-css')) return;
+  var st = D.createElement('style'); st.id = 'gcnp-css';
+  st.textContent = '.gcnp{font:13px Inter,system-ui,sans-serif;color:#1f2937;border:1px solid #e2e8f0;border-radius:10px;padding:12px;margin-top:10px;background:#fff;max-width:100%;box-sizing:border-box}'
+    + '.gcnp h4{margin:0 0 8px;font-size:14px;color:#14532d}.gcnp-mut{color:#64748b;font-size:12px}.gcnp-bad{color:#b91c1c}.gcnp-warn{color:#b45309;font-size:12px}'
+    + '.gcnp table{border-collapse:collapse;width:100%;font-size:13px}.gcnp td,.gcnp th{padding:5px 6px;border-bottom:1px solid #f1f5f9;text-align:center;vertical-align:middle}'
+    + '.gcnp td:first-child,.gcnp th:first-child{text-align:left}.gcnp th{font-size:11px;color:#475569;background:#f8fafc}'
+    + '.gcnp input[type=checkbox]{width:18px;height:18px;cursor:pointer}.gcnp-def{font-size:10px;color:#64748b;background:#f1f5f9;border-radius:999px;padding:1px 6px;margin-left:4px}'
+    + '.gcnp-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:6px 0}.gcnp input[type=tel]{width:150px;padding:6px;border:1px solid #cbd5e1;border-radius:6px;font-size:13px}'
+    + '.gcnp button{border:0;border-radius:8px;padding:7px 12px;font-weight:700;cursor:pointer;background:#e2e8f0;color:#1f2937}.gcnp button.pri{background:#16a34a;color:#fff}'
+    + '.gcnp-ok{color:#15803d;font-size:12px}.gcnp-sub{font-weight:800;font-size:12px;margin:12px 0 4px;color:#334155}.gcnp-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch}';
+  D.head.appendChild(st);
+}
+function cb(key, on, dis, title){ return '<input type="checkbox" data-np="' + esc(key) + '"' + (on ? ' checked' : '') + (dis ? ' disabled' : '') + (title ? ' title="' + esc(title) + '"' : '') + '>'; }
+function draw(box, o, opts){
+  css(); opts = opts || {};
+  var e = o.eff || {}, mail = e.mail || {}, ch = arr(o.chosen), ro = !o.canEdit, cell = o.cell || {};
+  var dflt = function(keys){ return keys.every(function(k){ return ch.indexOf(k) < 0; }) ? '<span class="gcnp-def">default</span>' : ''; };
+  var rows = arr(o.kinds).filter(function(k){ return !k.admin || o.admin; }).map(function(k){
+    var t = k.choice ? '<select data-np="t:cust"' + (ro ? ' disabled' : '') + ' style="font-size:12px;padding:3px">' + [['off', 'Off'], ['mine', 'Mine'], ['all', 'All']].map(function(x){ return '<option value="' + x[0] + '"' + (e.cust === x[0] ? ' selected' : '') + '>' + x[1] + '</option>'; }).join('') + '</select>'
+      : k.text ? cb('t:' + k.text, e[k.text], ro, 'Text: ' + k.label) : '<span class="gcnp-mut">—</span>';
+    var m = k.mail ? cb('m:' + k.id, mail[k.id], ro, 'E-mail: ' + k.label) : '<span class="gcnp-mut" title="No e-mail is sent for this">—</span>';
+    return '<tr data-kind="' + esc(k.id) + '"><td>' + esc(k.label) + dflt(['t:' + k.text, 'm:' + k.id]) + '</td><td>' + t + '</td><td>' + m + '</td></tr>';
+  }).join('');
+  var src = cell.alerts ? 'saved here' : cell.crm ? 'from their CRM record' : '';
+  var cellH = '<div class="gcnp-row"><b>📱 Cell for texts</b> <input type="tel" inputmode="tel" data-np-cell placeholder="10-digit cell" value="' + esc(cell.effective ? tidy(cell.effective) : '') + '"' + (ro ? ' disabled' : '') + '>'
+    + (ro ? '' : '<button type="button" data-np-go="cell">Save cell</button>') + ' <span class="gcnp-mut">' + esc(src) + '</span><span data-np-msg="cell"></span></div>'
+    + (cell.effective ? '' : '<div class="gcnp-warn">⚠ ' + esc(o.name) + ' has no cell number — add it here to text them (lead texts cannot reach them until then).</div>');
+  var duties = arr(o.dutyList).map(function(d){ return '<label class="gcnp-row" style="margin:3px 0">' + cb('a:' + d.id, (o.duties || {})[d.id], !o.canAppr) + ' ' + esc(d.label) + (ch.indexOf('a:' + d.id) < 0 ? '<span class="gcnp-def">default</span>' : '') + '</label>'; }).join('');
+  box.innerHTML = '<div class="gcnp" data-np-email="' + esc(o.email) + '">'
+    + '<h4>🔔 Notifications &amp; approvals' + (opts.self ? '' : ' — ' + esc(o.name)) + '</h4>'
+    + '<div class="gcnp-mut">' + esc(o.roleLabel || '') + ' · switches marked <span class="gcnp-def">default</span> follow the role; change one and it is ' + (o.self ? 'yours' : 'theirs') + '.' + (ro ? ' (view only)' : '') + '</div>'
+    + cellH
+    + '<label class="gcnp-row">' + cb('t:on', e.on, ro) + ' <b>Texts to this cell on</b>' + (ch.indexOf('t:on') < 0 ? '<span class="gcnp-def">default</span>' : '') + (!e.on && e.onAssigned && e.newMine ? ' <span class="gcnp-mut">— off for other alerts; leads given to them still text (role default)</span>' : '') + '</label>'
+    + '<div class="gcnp-wrap"><table><thead><tr><th>Notification</th><th>📱 Text</th><th>✉️ E-mail</th></tr></thead><tbody>' + rows + '</tbody></table></div>'
+    + '<div class="gcnp-mut" style="margin-top:4px">E-mail is skipped when the same alert already went to them by text. Quiet hours, STOP and business hours still apply to texts.</div>'
+    + '<div class="gcnp-sub">✅ Approvals they handle' + (o.canAppr ? '' : ' <span class="gcnp-mut">(an admin changes these)</span>') + '</div>' + duties
+    + (o.canWelcome ? '<div class="gcnp-row" style="margin-top:10px"><button type="button" class="pri" data-np-go="welcome">📨 Send welcome text</button><span data-np-msg="welcome" class="gcnp-mut">One text from the GrayCo staff-alerts number to ' + esc(cell.effective ? tidy(cell.effective) : 'their cell') + '.</span></div>' : '')
+    + '<div data-np-msg="save" style="min-height:16px"></div></div>';
+  var msg = function(k, t, bad){ var el = box.querySelector('[data-np-msg="' + k + '"]'); if (el) { el.className = bad ? 'gcnp-bad' : 'gcnp-ok'; el.textContent = ' ' + t; } };
+  var send = function(patch, k){
+    msg(k || 'save', 'Saving…');
+    return j(FN, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: o.email, patch: patch }) }).then(function(r){
+      if (!r || !r.ok) { msg(k || 'save', 'Not saved: ' + s(r && r.error), true); return; }
+      draw(box, r, opts); msg(k || 'save', '✓ Saved');
+    });
+  };
+  box.onchange = function(ev){
+    var t = ev.target, key = t && t.getAttribute && t.getAttribute('data-np'); if (!key || ro) return;
+    var kind = key.slice(0, 1), f = key.slice(2), patch = {};
+    if (key === 't:on') patch.on = t.checked;
+    else if (key === 't:cust') patch.cust = t.value;
+    else if (kind === 't') { patch.text = {}; patch.text[f] = t.checked; }
+    else if (kind === 'm') { patch.mail = {}; patch.mail[f] = t.checked; }
+    else if (kind === 'a') { patch.appr = {}; patch.appr[f] = t.checked; }
+    send(patch);
+  };
+  box.onclick = function(ev){
+    var b = ev.target && ev.target.closest && ev.target.closest('[data-np-go]'); if (!b) return;
+    var go = b.getAttribute('data-np-go');
+    if (go === 'cell') { var v = d10((box.querySelector('[data-np-cell]') || {}).value); if (v && v.length !== 10) { msg('cell', 'Type a 10-digit cell.', true); return; } send({ phone: v }, 'cell'); return; }
+    if (go === 'welcome') {
+      b.disabled = true; msg('welcome', 'Sending…');
+      j(FN + '&welcome=1', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: o.email }) }).then(function(r){
+        b.disabled = false;
+        if (r && r.ok) msg('welcome', '✓ Sent to ' + s(r.to)); else msg('welcome', 'Not sent: ' + s((r && (r.why || r.error)) || 'no answer'), true);
+      });
+    }
+  };
+}
+function render(box, email, opts){
+  box.innerHTML = '<div class="gcnp-mut">Loading notifications…</div>';
+  return j(FN + '&email=' + encodeURIComponent(s(email).toLowerCase())).then(function(o){
+    if (!o || !o.ok) { box.innerHTML = '<div class="gcnp-bad" style="font-size:12px">🔔 Notifications could not be loaded (' + esc((o && o.error) || 'no answer') + ').</div>'; return o; }
+    draw(box, o, opts); return o;
+  });
+}
+/* ⚙ Admin → 👤 Employees → 👁 Profile: the section goes under the profile's info boxes (a local page watch — nothing goes to the cloud
+   until a profile is open) */
+var PEND = false;
+function emailIn(boxEl){
+  var sp = boxEl.querySelectorAll('span'); for (var i = 0; i < sp.length; i++) { if (s(sp[i].textContent) === 'Email') { var v = sp[i].nextElementSibling; var t = s(v && v.textContent); if (/@/.test(t)) return t.toLowerCase(); } }
+  return '';
+}
+function scan(){
+  PEND = false;
+  var bs = D.querySelectorAll('b');
+  for (var i = 0; i < bs.length; i++) {
+    if (s(bs[i].textContent) !== '📋 Personal Info') continue;
+    var info = bs[i].parentElement, grid = info && info.parentElement; if (!grid || !grid.parentNode) continue;
+    var email = emailIn(info); if (!email) continue;
+    var sec = grid.nextElementSibling && grid.nextElementSibling.hasAttribute('data-gc-notifprof') ? grid.nextElementSibling : null;
+    if (sec && sec.getAttribute('data-email') === email) continue;
+    if (!sec) { sec = D.createElement('div'); sec.setAttribute('data-gc-notifprof', '1'); grid.parentNode.insertBefore(sec, grid.nextSibling); }
+    sec.setAttribute('data-email', email);
+    render(sec, email, {});
+  }
+}
+function later(){ if (PEND) return; PEND = true; ST.call(W, scan, 250); }
+try { new MutationObserver(function(){ later(); }).observe(D.body || D.documentElement, { childList: true, subtree: true }); } catch (e) {}
+later();
+/* after an assignment: "<name> has no cell number — add it in their profile to text them" (a note, not a popup) */
+function noCellNote(r, name){
+  r = r || {}; var c = r.cell || {};
+  if (!(r.noCell || c.noCell)) return false;
+  var who = s(r.noCellName || c.noCellName || name) || 'This person';
+  try {
+    var t = D.createElement('div'); t.setAttribute('data-gc-keep', '1'); t.setAttribute('data-gc-nocell', '1');
+    t.style.cssText = 'position:fixed;left:16px;right:16px;bottom:70px;margin:0 auto;max-width:520px;z-index:100250;background:#fff7ed;color:#7c2d12;border:1px solid #fdba74;padding:10px 14px;border-radius:10px;font:600 13px Inter,sans-serif;box-shadow:0 6px 18px rgba(0,0,0,.18)';
+    t.textContent = '📵 ' + who + ' has no cell number — add it in their profile to text them (⚙ Admin → 👤 Employees → 👁 Profile → 🔔 Notifications).';
+    t.onclick = function(){ try { t.remove(); } catch (e) {} };
+    D.body.appendChild(t); ST.call(W, function(){ try { t.remove(); } catch (e) {} }, 12000);
+  } catch (e) {}
+  return true;
+}
+W._gcNoCellNote = noCellNote;
+W._gcNotifProf = { render: render, draw: draw, scan: scan };
+try { console.log('[GC] 🔔 Notifications & approvals on each employee profile (patch NOTIFYPROF) — _gcNotifProf'); } catch (e) {}
 })();
 </script>
 <script id="gc-patch-salesblock">
@@ -212653,6 +212808,7 @@ function adminOffice(ctx){ if (ctx && ctx.admin) return true; if (/^(admin|offic
 function fetchJ(url, opts){ return W.fetch(url, opts).then(function(r){ return r.text().then(function(t){ var o = {}; try { o = JSON.parse(t); } catch (e) { o = { error: t.slice(0, 200) }; } o.__status = r.status; return o; }); }, function(e){ return { error: 'No signal (' + s(e && e.message) + ')' }; }); }
 function hourOpts(sel){ var o = ''; for (var h = 0; h < 24; h++) o += '<option value="' + h + '"' + (h === sel ? ' selected' : '') + '>' + ((h % 12) || 12) + (h < 12 ? ' AM' : ' PM') + '</option>'; return o; }
 function notifBox(box){
+  if (W._gcNotifProf && W._gcNotifProf.render) { W._gcNotifProf.render(box, myEmail(), { self: true }); return; }   /* patch NOTIFYPROF: one row per person (texts.js ?nprefs=1) */
   var me = myEmail(); box.innerHTML = '<div class="gcfp-mut">Loading your text alerts…</div>';
   fetchJ('/.netlify/functions/texts?alerts=1').then(function(o){
     if (!o || !o.ok || !o.settings) { box.innerHTML = '<div class="gcfp-mut">Your text alerts could not be loaded right now (' + esc((o && o.error) || 'no answer') + ').</div>'; return; }
@@ -212697,7 +212853,7 @@ function settings(o, ctx){
   var h = sec('profile', '👤 My profile', '<div class="gcfp-me">' + (photo ? '<img alt="" src="' + esc(photo) + '">' : '<span class="ph">' + esc((s(u.name) || '?').charAt(0)) + '</span>') +
       '<div><b>' + esc(u.name || lsGet('grayco_user') || '') + '</b><div class="gcfp-mut">' + esc(u.phone || u.cell || 'No phone on file') + ' · ' + esc(me || u.email || '') + '</div></div></div>' +
       '<div class="gcfp-two"><button type="button" class="gcfp-sm" data-g="profile">✏️ Photo, name & phone</button>' + (typeof W._gcChangeMyPassword === 'function' ? '<button type="button" class="gcfp-sm" data-g="pw">🔑 Change password</button>' : '') + '</div>') +
-    sec('notif', '🔔 Notifications', ao ? '<div data-box="notif"></div>' : '<div class="gcfp-mut">Which text alerts you get (new leads, emergencies, approvals, messages) and your quiet hours are set by the office — ask Wesley or the office to change them.</div>') +
+    sec('notif', '🔔 Notifications', '<div data-box="notif"></div>')   /* patch NOTIFYPROF: everyone — their own switches (not their approval duties) */ +
     sec('oncall', '📟 On call', (W._gcX10 && W._gcX10.oncall ? '<button type="button" class="gcfp-sm" data-g="oncall">📟 On call (Mitigation) — this week</button>' : '<div class="gcfp-mut">On call is not on this phone yet.</div>') +
       (ao ? '<button type="button" class="gcfp-sm" data-g="calls">📞 Show the call order</button><div data-box="calls"></div>' : '')) +
     (adm && W._gcPause ? sec('pause', '⏸ Data-entry mode', '<div class="gcfp-mut">' + (pz && pz.paused ? '⏸ ON — nothing goes out to customers, subs or the public.' : 'Off — the CRM sends as usual.') + '</div><button type="button" class="gcfp-sm" data-g="pause">⏸ Data-entry mode…</button>') : '') +

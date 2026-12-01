@@ -239,6 +239,25 @@ exports.handler = async function(event){
       if (qs.lsapm && m === 'POST') { if (!who.admin) return J(403, { ok: false, error: 'Only an admin changes the default PM.' }, C); const r = await SA.lsaSetDefaultPm(b.id, who.email); return J(r.ok ? 200 : 400, r, C); }
       return J(405, { ok: false, error: 'Method not allowed.' }, C);
     }
+    /* NOTIFYPROF: 🔔 Notifications & approvals on an employee's profile — GET ?nprefs=1&email= (yourself, or anyone for an admin / the
+       office); POST ?nprefs=1 { email, patch } changes ONE person's row (approval duties: admins only); POST ?nprefs=1&welcome=1 { email }
+       (admins): "📨 Send welcome text"; GET ?nprefs=1&cell=<email>: does this person have a cell for texts (any signed-in staff) */
+    if (qs.nprefs) {
+      if (!who.ok) return J(403, { ok: false, error: 'Sign in first.' }, C);
+      const SA = require('./_lib/smsalert.js');
+      if (m === 'GET' && qs.cell) { const ph = await SA.cellOf(s(qs.cell)); return J(200, { ok: true, email: low(qs.cell), hasCell: !!ph }, C); }
+      let b = {}; if (m === 'POST') { try { b = JSON.parse(event.body || '{}') || {}; } catch (e) { return J(400, { ok: false, error: 'Not JSON.' }, C); } }
+      const target = low((m === 'POST' ? b.email : qs.email) || who.email);
+      const self = target === low(who.email), boss = !!(who.admin || who.office);
+      if (!self && !boss) return J(403, { ok: false, error: 'You can see only your own notifications.' }, C);
+      if (m === 'POST' && qs.welcome) {
+        if (!who.admin) return J(403, { ok: false, error: 'Only an admin sends the welcome text.' }, C);
+        const r = await SA.welcome(target, who.email); return J(200, r, C);
+      }
+      if (m === 'POST') { const r = await SA.savePerson(target, b.patch || {}, { email: low(who.email), admin: !!who.admin, office: !!who.office }); if (!r.ok) return J(r.code || 400, r, C); }
+      const v = await SA.personView(target); if (!v) return J(404, { ok: false, error: 'Not an active staff member.' }, C);
+      return J(200, Object.assign({ ok: true, canAppr: !!who.admin, canEdit: self || boss, canWelcome: !!who.admin, self }, v), C);
+    }
     /* patch SMSALERT: Admin → 📱 Text alerts to cell phones (admins) — gc_lead_inbox_kv "gc_sms_alerts" */
     if (qs.alerts) {
       if (!(who.admin || who.office)) return J(403, { ok: false, error: 'Only an admin or the office can change the text alerts.' }, C);   /* patch OFFICEFULL */
@@ -247,12 +266,13 @@ exports.handler = async function(event){
         const pp = await SA._D.people(), staff = SA.staffList(pp), set = await SA.load();
         const roles = [{ key: SA.ROLE_MIT, name: 'Mitigation manager', holders: SA.mitigationHolders(pp).map(x => ({ name: x.name, email: x.email, phone: x.phone })) }];
         let paused = true; try { paused = await require('./_lib/pause').isPaused(); } catch (e) {}
-        return J(200, { ok: true, settings: set, staff, roles, types: SA.TYPES, ready: MC().ready(), from: S.tidy(env('TWILIO_FROM_ALERTS') || env('TWILIO_FROM')), paused, costCents: 1 }, C);
+        return J(200, { ok: true, settings: SA.viewSettings(set, pp), staff, roles, types: SA.TYPES, ready: MC().ready(), from: S.tidy(env('TWILIO_FROM_ALERTS') || env('TWILIO_FROM')), paused, costCents: 1 }, C);
       }
       if (m === 'POST') {
         let b = {}; try { b = JSON.parse(event.body || '{}') || {}; } catch (e) { return J(400, { ok: false, error: 'Not JSON.' }, C); }
         const v = await SA.save(b.settings || b, who.email);
-        return J(200, { ok: true, settings: v }, C);
+        let view = v; try { view = SA.viewSettings(v, await SA._D.people()); } catch (e) {}   /* NOTIFYPROF */
+        return J(200, { ok: true, settings: view }, C);
       }
     }
     if (qs.settings || qs.try) {
