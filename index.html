@@ -184620,7 +184620,7 @@ function css(){
     + '#gc-sys-lsb{margin-top:10px;border-top:1px dashed #d6d1e6;padding-top:8px}#gc-sys-lsb table{width:100%;border-collapse:collapse;font-size:13px}#gc-sys-lsb td{padding:4px 6px;border-bottom:1px solid #f0edf7}#gc-sys-lsb .trade td{background:#f7f5fc;font-weight:800}#gc-sys-lsb .low td{background:#f0fdf4}';
   D.head.appendChild(st);
 }
-var SRC = { email: { ic: '✉️', l: 'bids@' }, portal: { ic: '🏗', l: 'Bid portal' }, subportal: { ic: '🔨', l: 'Sub portal' } };
+var SRC = { email: { ic: '✉️', l: 'bids@' }, portal: { ic: '🏗', l: 'Bid portal' }, subportal: { ic: '🔨', l: 'Sub portal' }, manual: { ic: '✍', l: 'Entered by GrayCo (not from portal)' } };   /* patch BIDMANUAL */
 function srcTag(x){ var o = SRC[x] || SRC.portal; return '<span title="Came in by ' + esc(o.l) + '">' + o.ic + ' ' + esc(o.l) + '</span>'; }
 function visPill(v){ return v === 'public' ? '<span class="pill pub">🌐 Public</span>' : v === 'draft' ? '<span class="pill draft">📝 Draft</span>' : '<span class="pill priv">🔒 Private</span>'; }
 /* patch PLANREQ-A (owner 11/12: "need to click private/public"): the pill is a one-click switch — 🔒 Private → 🌐 Public (a confirm: every
@@ -234715,7 +234715,7 @@ function group(list){
       return Object.assign({}, b, { isLow: priced.length > 1 && b.amount != null && Number(b.amount) === lowAmt, status: b.awarded ? 'awarded' : (b.notSelected || aw) ? 'notselected' : 'pending' }); }) };
   });
 }
-var SRC = { email: ['✉️', 'bids@'], portal: ['🏗', 'Bid portal'], subportal: ['🔨', 'Sub portal'] };
+var SRC = { email: ['✉️', 'bids@'], portal: ['🏗', 'Bid portal'], subportal: ['🔨', 'Sub portal'], manual: ['✍', 'Entered by GrayCo (not from portal)'] };   /* patch BIDMANUAL */
 var UI = { jobId: '', lead: '', bids: null, err: '', busy: false, pick: null, confirm: null, sent: null };
 var TD = { at: 0, v: [] };
 function css(){
@@ -234799,11 +234799,11 @@ function draw(){
           + (ie ? '<button type="button" class="b" data-be="remove" data-k="' + esc(k) + '"' + (busy ? ' disabled' : '') + '>➖ Take off estimate</button>' : '<button type="button" class="b" data-be="add" data-k="' + esc(k) + '"' + (busy ? ' disabled' : '') + '>➕ Add to estimate</button>');
         return '<tr data-be-bid="' + esc(k) + '" data-amount="' + (b.amount == null ? '' : esc(b.amount)) + '"' + (b.isLow ? ' class="low"' : '') + '>'
           + '<td><b>' + esc(b.company || b.sub || b.email || 'Sub') + '</b>' + (b.sub && b.company ? '<div class="mut">' + esc(b.sub) + '</div>' : '') + (b.email ? '<div class="mut">' + esc(b.email) + '</div>' : '') + '</td>'
-          + '<td class="num">' + money(b.amount) + (b.isLow ? '<span class="lowtag" data-be-low>⬇ Lowest</span>' : '') + readCell(b) + '</td>'
+          + '<td class="num">' + money(b.amount) + (b.partial ? '<div class="mut" data-be-part="' + esc(k) + '">✂ accepted part of ' + money(b.bidAmount) + '</div>' : '') + (b.isLow ? '<span class="lowtag" data-be-low>⬇ Lowest</span>' : '') + readCell(b) + '</td>'   /* patch BIDMANUAL */
           + (function(){ var P = scopeOf(b), raw = [s(b.scope), s(b.notes)].filter(Boolean).join(' · '); return '<td class="sc" title="' + esc(raw) + '"><div class="scn" data-be-scn="' + P.inc.length + '/' + P.exc.length + '"><span class="i">✅ ' + P.inc.length + ' included</span> · <span class="x">⛔ ' + P.exc.length + ' excluded</span></div>' + (function(){ var hs = scopeHits(b, b.trade); return hs.length ? '<div class="red" data-be-red="' + esc(hs.map(function(h){ return h.label; }).join('|')) + '">🚩 Excludes part of our scope: ' + esc(hs.map(function(h){ return h.label; }).join(', ')) + '</div>' : ''; })() + (raw ? esc(short(raw, 140)) : '<span class="mut">—</span>') + '</td>'; })()
           + '<td>' + (arr(b.files).length ? arr(b.files).map(function(f){ return (f.ref || f.url) ? '<button type="button" class="fl" data-be="file" data-ref="' + esc(f.ref || '') + '" data-url="' + esc(f.url || '') + '" data-name="' + esc(f.name) + '">📄 ' + esc(f.name) + '</button>' : '<span>📄 ' + esc(f.name) + '</span>'; }).join('') : '<span class="mut">—</span>') + '</td>'
           + '<td class="mut">' + src[0] + ' ' + esc(src[1]) + (b.at ? '<br>' + esc(when(b.at)) : '') + (b.late ? '<div data-be-late="' + esc(k) + '" style="color:#b45309;font-weight:800">⏰ Late bid</div>' : '') + '</td>'   /* patch LATEBID */
-          + '<td><span class="st ' + b.status + '" data-be-status="' + b.status + '">' + { awarded: '🏆 Awarded', notselected: 'Not selected', pending: 'Pending' }[b.status] + '</span></td>'
+          + '<td><span class="st ' + b.status + '" data-be-status="' + b.status + '">' + (b.partial && b.partLabel ? '✂ ' + esc(b.partLabel) : { awarded: '🏆 Awarded', notselected: 'Not selected', pending: 'Pending' }[b.status]) + '</span></td>'   /* patch BIDMANUAL */
           + '<td>' + (ie ? '<span class="ine" title="' + esc(ie.est.name) + '">✓ In estimate</span><div class="mut">' + esc(short(ie.est.name, 40)) + '</div>' : '<span class="mut">—</span>') + '</td>'
           + '<td><div class="acts">' + acts + '</div></td></tr>';
       }).join('') + '</tbody></table></div>' + scopeTable(g);

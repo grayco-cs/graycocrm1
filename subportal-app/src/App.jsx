@@ -157,7 +157,7 @@ const T = {
     mqTitle: 'Material quote', mqEnter: 'Send a material quote', mqDesc: 'Item', mqQty: 'Qty', mqUnit: 'Unit', mqPrice: 'Unit price', mqAddLine: '+ Add a line',
     mqLead: 'Lead time', mqValid: 'Valid until', mqNotes: 'Notes', mqTax: 'Tax', mqFreight: 'Freight / delivery', mqSubtotal: 'Subtotal', mqTotal: 'Total',
     mqSubmit: 'Send quote', mqUpdate: 'Update quote', mqSent: 'Quote sent to GrayCo.', mqNeedLine: 'Add at least one item with a description.',
-    mqStatus: { submitted: 'Sent — GrayCo is reviewing', accepted: 'Accepted', declined: 'Not selected' }, mqClosed: 'This job is not taking material quotes right now.',
+    mqStatus: { submitted: 'Sent — GrayCo is reviewing', accepted: 'Accepted', declined: 'Not selected', partial: 'Partly accepted' }, mqClosed: 'This job is not taking material quotes right now.',
     mqAdminTitle: 'Material quotes (suppliers)', mqNone: 'No material quotes yet.', mqAccept: 'Accept', mqDecline: 'Decline', mqReopen: 'Undo', mqNoJobs: 'No jobs are open for material quotes right now.',
     supWorkTitle: 'My orders & bills with GrayCo', supNotLinked: 'GrayCo has not linked your account to its vendor record yet. Once it does, your purchase orders and bills show here.',
     supPos: 'Purchase orders', supBills: 'Bills', supJobs: 'Jobs', supOpen: 'Open bills', supPaidYr: 'Paid this year', supNoPos: 'No purchase orders yet.', supNoBills: 'No bills on file yet.',
@@ -478,7 +478,7 @@ const T = {
     mqTitle: 'Cotización de materiales', mqEnter: 'Enviar una cotización de materiales', mqDesc: 'Artículo', mqQty: 'Cant.', mqUnit: 'Unidad', mqPrice: 'Precio unitario', mqAddLine: '+ Agregar línea',
     mqLead: 'Tiempo de entrega', mqValid: 'Válida hasta', mqNotes: 'Notas', mqTax: 'Impuesto', mqFreight: 'Flete / entrega', mqSubtotal: 'Subtotal', mqTotal: 'Total',
     mqSubmit: 'Enviar cotización', mqUpdate: 'Actualizar cotización', mqSent: 'Cotización enviada a GrayCo.', mqNeedLine: 'Agregue al menos un artículo con descripción.',
-    mqStatus: { submitted: 'Enviada — GrayCo la está revisando', accepted: 'Aceptada', declined: 'No seleccionada' }, mqClosed: 'Este trabajo no recibe cotizaciones de materiales ahora.',
+    mqStatus: { submitted: 'Enviada — GrayCo la está revisando', accepted: 'Aceptada', declined: 'No seleccionada', partial: 'Aceptada en parte' }, mqClosed: 'Este trabajo no recibe cotizaciones de materiales ahora.',
     mqAdminTitle: 'Cotizaciones de materiales (proveedores)', mqNone: 'Aún no hay cotizaciones.', mqAccept: 'Aceptar', mqDecline: 'Rechazar', mqReopen: 'Deshacer', mqNoJobs: 'No hay trabajos abiertos para cotizar materiales ahora.',
     supWorkTitle: 'Mis pedidos y facturas con GrayCo', supNotLinked: 'GrayCo aún no ha vinculado su cuenta a su registro de proveedor. Cuando lo haga, sus órdenes de compra y facturas aparecerán aquí.',
     supPos: 'Órdenes de compra', supBills: 'Facturas', supJobs: 'Trabajos', supOpen: 'Facturas abiertas', supPaidYr: 'Pagado este año', supNoPos: 'Aún no hay órdenes de compra.', supNoBills: 'Aún no hay facturas.',
@@ -3466,7 +3466,38 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
     return est;
   }
 
-  function acceptBid(bid) {
+  /* patch BIDMANUAL: Accept → the part picker when the bid has several parts (lines / one PDF per scope), else all of it; the server
+     decides and e-mails; the estimate line follows the ACCEPTED amount (a price typed over it in the estimate stays) */
+  const [bmPick, setBmPick] = useState(null);
+  const [bmDecl, setBmDecl] = useState(null);
+  const [bmAdd, setBmAdd] = useState(false);
+  const [bmNoteM, setBmNoteM] = useState({});
+  const [bmCan, setBmCan] = useState(true);
+  useEffect(() => { if (!isAdmin) return; let on = true; api('bid-perm', { jobId: job.id }).then(r => { if (on) setBmCan(!!r.can); }).catch(() => {}); return () => { on = false; }; }, [job.id]);
+  function bmPut(rec) { setBids(list => list.some(b => b.id === rec.id) ? list.map(b => b.id === rec.id ? rec : b) : [...list, rec]); }
+  function bmSyncEst(bid) {
+    const est0 = estimates.find(e => e.jobId === job.id);
+    if (!bid.accepted) { if (est0) setEstimates(prev => prev.map(e => e.id === est0.id ? { ...e, lineItems: e.lineItems.filter(li => li.bidId !== bid.id) } : e)); return; }
+    const est = ensureEstimate(), amt = bid.partial ? Number(bid.acceptedAmount) || 0 : Number(bid.amount) || 0;
+    const acc = bid.partial && bid.accept ? (bid.accept.parts || []).filter(p => p.state === 'accepted').map(p => p.label).join(', ') : '';
+    const desc = (acc ? 'Accepted part: ' + acc + ' — ' : '') + (bid.scope || `Awarded to ${bid.userCompany}`);
+    setEstimates(prev => {
+      const has = prev.find(e => e.id === est.id), base = has || est, li = base.lineItems.find(x => x.bidId === bid.id);
+      const typed = li && li.bidAmount != null && Number(li.unitPrice) !== Number(li.bidAmount);   /* a price a person typed over the bid stays */
+      const lineItems = li ? base.lineItems.map(x => x.bidId === bid.id ? (typed ? { ...x, bidAmount: amt } : { ...x, unitPrice: amt, bidAmount: amt, description: desc }) : x)
+        : [...base.lineItems, { id: newId('li'), bidId: bid.id, category: (bid.userCompany || 'Subcontractor'), description: desc, qty: 1, unit: 'LS', unitPrice: amt, bidAmount: amt, notes: bid.notes || '', source: 'bid' }];
+      const updated = { ...base, lineItems };
+      return has ? prev.map(e => e.id === est.id ? updated : e) : [updated, ...prev];
+    });
+  }
+  function bmDone(b, r) { if (r && r.record) { bmPut(r.record); bmSyncEst(r.record); } setBmPick(null); setBmDecl(null); setBmNoteM(n => ({ ...n, [b.id]: bmNote(r) })); showToast((r && r.summary && r.summary.label) || 'Saved'); }
+  async function bmAct(b, body) { try { bmDone(b, await api('bid-parts', { kind: 'bids', id: b.id, ...body })); } catch (e) { setBmNoteM(n => ({ ...n, [b.id]: e.message || 'Not saved' })); showToast(e.message || 'Not saved', 'error'); } }
+  function acceptBid(bid) { setBmDecl(null); if (bmMulti(bid)) setBmPick(bmPick === bid.id ? null : bid.id); else bmAct(bid, { accept: '*' }); }
+  function unacceptBid(bid) { bmAct(bid, { reopen: '*' }); }
+  function rejectBid(bid) { setBmPick(null); setBmDecl(bmDecl === bid.id ? null : bid.id); }
+  function unrejectBid(bid) { bmAct(bid, { reopen: '*' }); }
+
+  function acceptBidOld(bid) {
     try {
       // Mark the bid accepted, clear any rejection
       setBids(bids.map(b => b.id === bid.id ? {
@@ -3497,7 +3528,7 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
     }
   }
 
-  function unacceptBid(bid) {
+  function unacceptBidOld(bid) {
     setBids(bids.map(b => b.id === bid.id ? {
       ...b, accepted: false, acceptedAt: null, acceptedBy: null, acceptedById: null,
     } : b));
@@ -3509,7 +3540,7 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
     showToast('Bid un-accepted.');
   }
 
-  function rejectBid(bid) {
+  function rejectBidOld(bid) {
     setBids(bids.map(b => b.id === bid.id ? {
       ...b, rejected: true, accepted: false,
       rejectedAt: new Date().toISOString(),
@@ -3517,7 +3548,7 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
     } : b));
   }
 
-  function unrejectBid(bid) {
+  function unrejectBidOld(bid) {
     setBids(bids.map(b => b.id === bid.id ? {
       ...b, rejected: false, rejectedAt: null, rejectedBy: null, rejectedById: null,
     } : b));
@@ -4174,12 +4205,17 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
           )}
 
           {/* ADMIN: VIEW BIDS */}
-          {isAdmin && jobBids.length > 0 && (
-            <Card>
-              <h3 style={sectionTitleStyle}><DollarSign size={18} /> {t.bidsReceived} ({jobBids.length})</h3>
+          {isAdmin && (jobBids.length > 0 || bmCan) && (
+            <Card data-bids-admin="1">
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                <h3 style={sectionTitleStyle}><DollarSign size={18} /> {t.bidsReceived} ({jobBids.length})</h3>
+                {bmCan && !bmAdd && <Btn size="sm" variant="ghost" data-bm-addbtn="bids" onClick={() => setBmAdd(true)}>＋ Add a bid we got outside the portal</Btn>}
+              </div>
+              {bmAdd && <BmAddForm kind="bids" job={job} showToast={showToast} onCancel={() => setBmAdd(false)} onSaved={r => { if (r.record) { bmPut(r.record); setBmNoteM(n => ({ ...n, [r.record.id]: bmNote(r) })); } setBmAdd(false); showToast('Bid saved'); }} />}
+              {!jobBids.length && !bmAdd && <div style={{ fontSize: 13, color: styles.text2 }}>No bids yet.</div>}
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                 {jobBids.sort((a, b) => a.amount - b.amount).map((b, idx) => (
-                  <div key={b.id} style={{
+                  <div key={b.id} data-bid-row={b.id} style={{
                     border: `2px solid ${b.accepted ? styles.green : (b.rejected ? '#FCA5A5' : styles.border)}`,
                     borderRadius: 6, padding: 14,
                     background: b.accepted ? '#F0FDF4' : (b.rejected ? '#FEF2F2' : styles.cream),
@@ -4196,7 +4232,8 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
                             {idx === 0 ? '1ST' : idx === 1 ? '2ND' : idx === 2 ? '3RD' : `${idx + 1}TH`}
                           </span>
                           <div style={{ fontWeight: 700, fontSize: 15 }}>{b.userCompany}</div>
-                          {b.accepted && <Badge color={styles.green}>✓ {t.accepted}</Badge>}
+                          {b.accepted && !b.partial && <Badge color={styles.green}>✓ {t.accepted}</Badge>}
+                          {b.partial && <span data-bid-partial={b.id}><Badge color={styles.green}>✂ {bmLabel(b)}</Badge></span>}
                           {b.rejected && <Badge color={styles.red}>{t.rejected}</Badge>}
                           {b.late && <span data-latebid={b.id} title={b.lateChangedAt ? 'Changed after the due date' : 'Sent after the due date'}><Badge color="#B45309">⏰ {t.lateBid}</Badge></span>}
                         </div>
@@ -4204,8 +4241,15 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
                       </div>
                       <div style={{
                         fontFamily: styles.fontDisplay, fontSize: 22, fontWeight: 700, color: styles.accent,
-                      }}>${b.amount.toLocaleString()}</div>
+                      }}>{b.partial ? <span data-bid-acc={b.id}>${(Number(b.acceptedAmount) || 0).toLocaleString()} <span style={{ fontSize: 13, color: styles.text2, fontWeight: 500 }}>of ${(Number(b.amount) || 0).toLocaleString()}</span></span> : '$' + (Number(b.amount) || 0).toLocaleString()}</div>
                     </div>
+                    <BmManualTag kind="bids" rec={b} onRecord={bmPut} />
+                    {b.trade && b.source === 'manual' && <div style={{ fontSize: 12, color: styles.text2, marginTop: 4 }}>Trade: {b.trade}{b.validUntil ? ' · valid until ' + b.validUntil : ''}</div>}
+                    {b.exclusions && <div style={{ fontSize: 13, marginTop: 4, color: styles.text2 }}><strong>Excluded:</strong> {b.exclusions}</div>}
+                    <BmPartsList rec={b} />
+                    {bmPick === b.id && <BmPicker kind="bids" rec={b} onCancel={() => setBmPick(null)} onDone={r => bmDone(b, r)} />}
+                    {bmDecl === b.id && <BmDecline kind="bids" rec={b} onCancel={() => setBmDecl(null)} onDone={r => bmDone(b, r)} />}
+                    {bmNoteM[b.id] && <div data-bm-note={b.id} style={{ fontSize: 12, color: styles.text2, marginTop: 6 }}>{bmNoteM[b.id]}</div>}
                     {b.scope && <div style={{ fontSize: 13, marginTop: 8 }}><strong>Scope:</strong> {b.scope}</div>}
                     {b.notes && <div style={{ fontSize: 13, marginTop: 4, color: styles.text2 }}><strong>Notes:</strong> {b.notes}</div>}
                     {(b.takeoff || []).length > 0 && <div data-bid-tk={b.id} style={{ fontSize: 13, marginTop: 4, color: styles.text2 }}><strong>📐 Takeoff:</strong> {b.takeoff.map(r => `${r.name} ${Number(r.qty).toLocaleString('en-US')} ${r.unit}`).join(' · ')}</div>}
@@ -4249,7 +4293,8 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
                       </div>
                     )}
 
-                    <div style={{ marginTop: 10, display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                    {bmCan && <div style={{ marginTop: 10, display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                      {b.partial && <Btn size="sm" variant="success" data-bid-more={b.id} onClick={() => setBmPick(bmPick === b.id ? null : b.id)}>Accept more / change</Btn>}
                       {!b.accepted && !b.rejected && (
                         <>
                           <Btn size="sm" variant="success" icon={Check} onClick={() => acceptBid(b)}>
@@ -4270,7 +4315,7 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
                           {t.unacceptBid}
                         </Btn>
                       )}
-                    </div>
+                    </div>}
                   </div>
                 ))}
               </div>
@@ -4322,6 +4367,12 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
                   fontSize: 12, color: styles.blue, marginBottom: 12, fontWeight: 600,
                 }}>
                   ${myBid.amount.toLocaleString()} submitted {new Date(myBid.submittedAt).toLocaleDateString()}
+                </div>
+              )}
+              {myBid && myBid.accept && myBid.accept.state !== 'open' && (   /* patch BIDMANUAL: which parts GrayCo accepted */
+                <div data-mybid-parts={myBid.id} style={{ background: '#F0FDF4', border: '1px solid #86EFAC', padding: '8px 12px', borderRadius: 6, marginBottom: 12, fontSize: 12 }}>
+                  <b style={{ color: styles.green }}>{myBid.partial ? (t === T.es ? 'GrayCo aceptó parte de su oferta' : 'GrayCo accepted part of your bid') + ': $' + (Number(myBid.acceptedAmount) || 0).toLocaleString() + (t === T.es ? ' de $' : ' of $') + (Number(myBid.amount) || 0).toLocaleString() : myBid.accepted ? '✓ ' + t.accepted : t.rejected}</b>
+                  <BmPartsList rec={myBid} />
                 </div>
               )}
               <Field label={t.bidAmount} required>
@@ -5165,6 +5216,7 @@ function MyBids({ t, bids, jobs, user, onOpen }) {
                   <div style={{ fontSize: 13, color: styles.text2 }}>
                     {job.address && <>{job.address} • </>}
                     Submitted {new Date(b.submittedAt).toLocaleDateString()}
+                    {b.partial ? <span data-mybids-partial={b.id} style={{ color: styles.green, fontWeight: 700 }}> • {t === T.es ? 'Aceptada en parte' : 'Partly accepted'}: ${(Number(b.acceptedAmount) || 0).toLocaleString()}</span> : b.accepted ? <span style={{ color: styles.green, fontWeight: 700 }}> • ✓ {t.accepted}</span> : null}
                   </div>
                 </div>
                 <div style={{
@@ -5212,8 +5264,9 @@ function SupplierQuoteForm({ t, job, user, mquotes, setMquotes, showToast }) {
   return (
     <Card data-mq-form="1">
       <h3 style={{ ...sectionTitleStyle, marginTop: 0 }}><Send size={18} /> {mine ? t.mqTitle : t.mqEnter}</h3>
-      {mine && <div data-mq-status={mine.status || 'submitted'} style={{ fontSize: 12, fontWeight: 700, marginBottom: 10, color: mine.status === 'accepted' ? styles.green : mine.status === 'declined' ? styles.red : styles.text2 }}>
-        {(t.mqStatus || {})[mine.status || 'submitted']}{mine.gcNote ? ' — ' + mine.gcNote : ''}</div>}
+      {mine && <div data-mq-status={mine.status || 'submitted'} style={{ fontSize: 12, fontWeight: 700, marginBottom: 10, color: mine.status === 'accepted' || mine.status === 'partial' ? styles.green : mine.status === 'declined' ? styles.red : styles.text2 }}>
+        {(t.mqStatus || {})[mine.status || 'submitted']}{mine.status === 'partial' && mine.accept ? ' (' + mine.accept.accepted + '/' + mine.accept.of + ' · ' + usd2(mine.acceptedTotal) + ')' : ''}{mine.gcNote ? ' — ' + mine.gcNote : ''}</div>}
+      {mine && mine.accept && mine.accept.state !== 'open' && <BmPartsList rec={mine} />}
       {!open && !mine && <div style={{ fontSize: 13, color: styles.text2 }}>{t.mqClosed}</div>}
       {(open || mine) && <>
         <div style={{ display: 'grid', gap: 6 }}>
@@ -5249,40 +5302,311 @@ function SupplierQuoteForm({ t, job, user, mquotes, setMquotes, showToast }) {
 function MaterialQuotesAdmin({ t, job, mquotes, setMquotes, showToast }) {
   const qs = (mquotes || []).filter(q => q.jobId === job.id).sort((a, b) => (Number(a.total) || 0) - (Number(b.total) || 0));
   const [openId, setOpenId] = useState(null);
-  function decide(q, status) { setMquotes(mquotes.map(x => x.id === q.id ? { ...x, status } : x)); showToast((t.mqStatus || {})[status] || status); }
+  /* patch BIDMANUAL: Accept → the inline part picker; Decline with a reason; ＋ Add a quote we got outside the portal; who may (bid-perm) */
+  const [pick, setPick] = useState(null);
+  const [decl, setDecl] = useState(null);
+  const [add, setAdd] = useState(false);
+  const [note, setNote] = useState({});
+  const [can, setCan] = useState(true);
+  useEffect(() => { let on = true; api('bid-perm', { jobId: job.id }).then(r => { if (on) setCan(!!r.can); }).catch(() => {}); return () => { on = false; }; }, [job.id]);
+  const put = rec => setMquotes(list => (list || []).some(x => x.id === rec.id) ? list.map(x => x.id === rec.id ? rec : x) : [...(list || []), rec]);
+  function done(q, r) { if (r && r.record) put(r.record); setPick(null); setDecl(null); setNote(n => ({ ...n, [q.id]: bmNote(r) })); showToast((r && r.summary && r.summary.label) || 'Saved'); }
+  async function act(q, body) { try { done(q, await api('bid-parts', { kind: 'mquotes', id: q.id, ...body })); } catch (e) { setNote(n => ({ ...n, [q.id]: e.message || 'Not saved' })); showToast(e.message || 'Not saved', 'error'); } }
   return (
     <Card style={{ marginBottom: 16 }} data-mq-admin="1">
-      <h3 style={sectionTitleStyle}><Building2 size={18} /> {t.mqAdminTitle} ({qs.length})</h3>
-      {!qs.length ? <div style={{ fontSize: 13, color: styles.text2 }}>{t.mqNone}</div> : qs.map(q => (
-        <div key={q.id} data-mq-row={q.id} style={{ border: `1px solid ${styles.border}`, borderRadius: 8, padding: 10, marginBottom: 8, background: styles.cream }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+        <h3 style={sectionTitleStyle}><Building2 size={18} /> {t.mqAdminTitle} ({qs.length})</h3>
+        {can && !add && <Btn size="sm" variant="ghost" data-bm-addbtn="mquotes" onClick={() => setAdd(true)}>＋ Add a bid we got outside the portal</Btn>}
+      </div>
+      {add && <BmAddForm kind="mquotes" job={job} showToast={showToast} onCancel={() => setAdd(false)} onSaved={r => { if (r.record) put(r.record); setAdd(false); if (r.record) setNote(n => ({ ...n, [r.record.id]: bmNote(r) })); showToast('Quote saved'); }} />}
+      {!qs.length ? <div style={{ fontSize: 13, color: styles.text2 }}>{t.mqNone}</div> : qs.map(q => {
+        const st = q.status || 'submitted', lab = bmLabel(q), ps = (q.accept && q.accept.parts) || [], psBy = {}; ps.forEach(p => { psBy[p.key] = p; });
+        return (
+        <div key={q.id} data-mq-row={q.id} data-mq-st={st} style={{ border: `1px solid ${st === 'partial' ? '#86EFAC' : styles.border}`, borderRadius: 8, padding: 10, marginBottom: 8, background: styles.cream }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
             <div style={{ cursor: 'pointer' }} onClick={() => setOpenId(openId === q.id ? null : q.id)}>
               <div style={{ fontWeight: 700 }}>{q.userCompany} <span style={{ fontWeight: 400, color: styles.text2, fontSize: 12 }}>· {q.userName}{q.leadTime ? ' · ' + t.mqLead + ': ' + q.leadTime : ''}{q.validUntil ? ' · ' + t.mqValid + ' ' + q.validUntil : ''}</span></div>
-              <div style={{ fontSize: 12, color: q.status === 'accepted' ? styles.green : q.status === 'declined' ? styles.red : styles.text2, fontWeight: 700 }}>{(t.mqStatus || {})[q.status || 'submitted']} · {(q.lines || []).length} line(s)</div>
+              <div data-mq-label={q.id} style={{ fontSize: 12, color: st === 'accepted' || st === 'partial' ? styles.green : st === 'declined' ? styles.red : styles.text2, fontWeight: 700 }}>{lab || (t.mqStatus || {})[st]} · {(q.lines || []).length} line(s)</div>
             </div>
-            <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-              <b style={{ fontSize: 16 }}>{usd2(q.total)}</b>
-              {(!q.status || q.status === 'submitted') ? <>
-                <Btn size="sm" variant="success" onClick={() => decide(q, 'accepted')}>{t.mqAccept}</Btn>
-                <Btn size="sm" variant="ghost" onClick={() => decide(q, 'declined')}>{t.mqDecline}</Btn>
-              </> : <Btn size="sm" variant="ghost" onClick={() => decide(q, 'submitted')}>{t.mqReopen}</Btn>}
+            <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+              <b style={{ fontSize: 16 }}>{st === 'partial' ? <span data-mq-acctotal={q.id}>{usd2(q.acceptedTotal)} <span style={{ fontWeight: 400, fontSize: 12, color: styles.text2 }}>of {usd2(q.total)}</span></span> : usd2(q.total)}</b>
+              {can && (st === 'submitted' ? <>
+                <Btn size="sm" variant="success" data-mq-accept={q.id} onClick={() => { setDecl(null); if (bmMulti(q)) setPick(pick === q.id ? null : q.id); else act(q, { accept: '*' }); }}>{t.mqAccept}</Btn>
+                <Btn size="sm" variant="ghost" data-mq-decline={q.id} onClick={() => { setPick(null); setDecl(decl === q.id ? null : q.id); }}>{t.mqDecline}</Btn>
+              </> : <>
+                {st === 'partial' && <Btn size="sm" variant="success" data-mq-more={q.id} onClick={() => setPick(pick === q.id ? null : q.id)}>Accept more / change</Btn>}
+                <Btn size="sm" variant="ghost" data-mq-undo={q.id} onClick={() => act(q, { reopen: '*' })}>{t.mqReopen}</Btn>
+              </>)}
             </div>
           </div>
-          {openId === q.id && (
+          <BmManualTag kind="mquotes" rec={q} onRecord={put} />
+          {pick === q.id && <BmPicker kind="mquotes" rec={q} onCancel={() => setPick(null)} onDone={r => done(q, r)} />}
+          {decl === q.id && <BmDecline kind="mquotes" rec={q} onCancel={() => setDecl(null)} onDone={r => done(q, r)} />}
+          {note[q.id] && <div data-bm-note={q.id} style={{ fontSize: 12, color: styles.text2, marginTop: 6 }}>{note[q.id]}</div>}
+          {(openId === q.id || st === 'partial') && (
             <table style={{ width: '100%', fontSize: 12, marginTop: 8, borderCollapse: 'collapse' }}>
               <tbody>
-                {(q.lines || []).map(l => <tr key={l.id}><td style={{ padding: '3px 4px' }}>{l.desc}{l.spec ? <span style={{ color: styles.text2 }}> · {l.spec}</span> : null}</td><td style={{ textAlign: 'right' }}>{l.qty} {l.unit}</td><td style={{ textAlign: 'right' }}>{usd2(l.unitPrice)}</td><td style={{ textAlign: 'right', fontWeight: 700 }}>{usd2(l.total)}</td></tr>)}
+                {(q.lines || []).map((l, i) => { const p = psBy['l:' + (l.id || String(i + 1))]; return <tr key={l.id || i} data-mq-line-state={p ? p.state : 'open'}><td style={{ padding: '3px 4px', color: p && p.state === 'declined' ? styles.text3 : undefined }}>{p && p.state === 'accepted' ? <b style={{ color: styles.green }}>✓ </b> : p && p.state === 'declined' ? <b style={{ color: styles.red }}>✕ </b> : null}{l.desc}{l.spec ? <span style={{ color: styles.text2 }}> · {l.spec}</span> : null}{p && p.reason ? <span style={{ color: styles.text2 }}> — {p.reason}</span> : null}</td><td style={{ textAlign: 'right' }}>{l.qty} {l.unit}</td><td style={{ textAlign: 'right' }}>{usd2(l.unitPrice)}</td><td style={{ textAlign: 'right', fontWeight: 700 }}>{usd2(l.total)}</td></tr>; })}
                 {Number(q.tax) > 0 && <tr><td colSpan={3}>{t.mqTax}</td><td style={{ textAlign: 'right' }}>{usd2(q.tax)}</td></tr>}
                 {Number(q.freight) > 0 && <tr><td colSpan={3}>{t.mqFreight}</td><td style={{ textAlign: 'right' }}>{usd2(q.freight)}</td></tr>}
               </tbody>
             </table>
           )}
           {openId === q.id && q.notes && <div style={{ fontSize: 12, marginTop: 6, whiteSpace: 'pre-wrap' }}>{q.notes}</div>}
+          {openId === q.id && (q.inclusions || q.exclusions) && <div style={{ fontSize: 12, marginTop: 6 }}>{q.inclusions ? <div><b>Included:</b> {q.inclusions}</div> : null}{q.exclusions ? <div><b>Excluded:</b> {q.exclusions}</div> : null}</div>}
           {(q.docs || []).length > 0 && <div data-mq-files={q.id} style={{ fontSize: 12, marginTop: 6, display: 'flex', gap: 8, flexWrap: 'wrap' }}>{q.docs.map(d => <a key={d.id || d.name} href="#" onClick={e => { e.preventDefault(); openFile(d.dataUrl, d.name); }} style={{ color: styles.accentDk || styles.accent }}>📎 {d.name}</a>)}</div>}
-        </div>
-      ))}
+        </div>); })}
     </Card>
   );
+}
+/* ============================================================
+   patch BIDMANUAL (owner 12/1) — accept PART of a bid / quote (inline picker, no popups) and bids we got outside the portal
+   "if they send in multiple quotes be able to accept some part of the quote and not all when we accept, also be able to manually
+   add bids here we got off portal … if they aren't in the portal then send invite to email to sign up in portal"
+   The parts, the decision, the e-mails, the PO and the invite are the server's (subportal.js bid-parts / bid-manual / bid-invite,
+   _lib/bidparts.js); this only shows them and asks.
+   ============================================================ */
+const bmUsd = n => '$' + (Number(n) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const bmNum = v => Number(String(v == null ? '' : v).replace(/[^0-9.\-]/g, '')) || 0;
+const BM_STATE = { accepted: { c: '#15803D', l: '✓ Accepted' }, declined: { c: '#B91C1C', l: '✕ Declined' }, open: { c: '#64748B', l: 'Open' } };
+/* more than one part to pick from? (several priced lines, or several files) */
+function bmMulti(r) {
+  if (r && r.accept && Array.isArray(r.accept.parts)) return r.accept.parts.length > 1;
+  const priced = (r.lines || []).filter(l => l && (Number(l.total) || Number(l.amount) || Number(l.unitPrice)));
+  return priced.length > 1 || (!priced.length && (r.docs || []).length > 1) || (priced.length === 1 && Number(r.amount) > (Number(priced[0].total) || Number(priced[0].amount) || 0) + 0.009);
+}
+/* the status line a person reads: "Partly accepted (2 of 3 · $X of $Y)" */
+function bmLabel(r) { return r && r.accept && r.accept.state && r.accept.state !== 'open' ? r.accept.label : ''; }
+function BmPartsList({ rec }) {
+  const ps = (rec && rec.accept && rec.accept.parts) || [];
+  if (!ps.length || !rec.accept || rec.accept.state === 'open' && !ps.some(p => p.state !== 'open')) return null;
+  return (
+    <div data-bm-parts={rec.id} style={{ marginTop: 6, fontSize: 12, display: 'grid', gap: 2 }}>
+      {ps.map(p => <div key={p.key} data-bm-part={p.key} data-bm-state={p.state} style={{ display: 'flex', gap: 8, justifyContent: 'space-between' }}>
+        <span style={{ color: BM_STATE[p.state].c, fontWeight: 600 }}>{p.state === 'accepted' ? '✓' : p.state === 'declined' ? '✕' : '○'} {p.label}{p.reason ? <span style={{ color: styles.text2, fontWeight: 400 }}> — {p.reason}</span> : null}</span>
+        <span>{p.amount != null ? bmUsd(p.amount) : '—'}</span></div>)}
+    </div>
+  );
+}
+/* the inline picker: each part with qty / unit / price and a checkbox; the rest open or declined with a reason */
+function BmPicker({ kind, rec, onDone, onCancel }) {
+  const [parts, setParts] = useState(null);
+  const [sel, setSel] = useState({});
+  const [amt, setAmt] = useState({});
+  const [rest, setRest] = useState('open');
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  useEffect(() => {
+    let on = true;
+    api('bid-parts', { kind, id: rec.id, preview: true }).then(r => {
+      if (!on) return;
+      const ps = r.parts || [], s0 = {}, a0 = {};
+      ps.forEach(p => { if (p.state === 'accepted') s0[p.key] = true; if (p.kind === 'file' && p.amount != null) a0[p.key] = String(p.amount); });
+      setParts(ps); setSel(s0); setAmt(a0);
+    }).catch(e => { if (on) setErr(e.message || 'Could not load the parts.'); });
+    return () => { on = false; };
+  }, [rec.id]);
+  const picked = (parts || []).filter(p => sel[p.key]);
+  const sum = picked.reduce((a, p) => a + (p.kind === 'file' ? bmNum(amt[p.key]) : (Number(p.amount) || 0)), 0);
+  async function go() {
+    setErr('');
+    const accept = picked.map(p => p.key);
+    const decline = rest === 'decline' ? parts.filter(p => !sel[p.key] && p.state !== 'declined').map(p => p.key) : [];
+    const reopen = rest === 'open' ? parts.filter(p => !sel[p.key] && p.state === 'accepted').map(p => p.key) : [];
+    if (!accept.length && !decline.length && !reopen.length) { setErr('Tick at least one part to accept.'); return; }
+    if (decline.length && !reason.trim()) { setErr('Say why the rest is declined.'); return; }
+    const missing = picked.find(p => p.kind === 'file' && !(bmNum(amt[p.key]) > 0));
+    if (missing) { setErr('Enter the amount for "' + missing.label + '".'); return; }
+    const amounts = {}; picked.forEach(p => { if (p.kind === 'file') amounts[p.key] = bmNum(amt[p.key]); });
+    setBusy(true);
+    try { onDone(await api('bid-parts', { kind, id: rec.id, accept, decline, reopen, amounts, reason: reason.trim() })); }
+    catch (e) { setErr(e.message || 'Not saved.'); }
+    setBusy(false);
+  }
+  const cell = { ...inputStyle, padding: '6px 8px', fontSize: 13, marginBottom: 0 };
+  return (
+    <div data-bm-picker={rec.id} style={{ marginTop: 10, border: `2px solid ${styles.green}`, borderRadius: 10, padding: 12, background: '#fff' }}>
+      <div style={{ fontWeight: 700, marginBottom: 2 }}>Accept which parts?</div>
+      <div style={{ fontSize: 12, color: styles.text2, marginBottom: 8 }}>Tick what you accept. The rest stays open (accept it later) or is declined with a reason.
+        {parts && parts.length > 1 && <button type="button" data-bm-all="1" onClick={() => { const a = {}; parts.forEach(p => { a[p.key] = true; }); setSel(a); }} style={{ marginLeft: 8, border: 'none', background: 'transparent', color: styles.accentDk, fontWeight: 700, cursor: 'pointer', padding: 0 }}>Tick all</button>}</div>
+      {!parts ? <div style={{ fontSize: 13 }}>{err || 'Loading the parts…'}</div> : <>
+        <div style={{ display: 'grid', gap: 4 }}>
+          {parts.map(p => (
+            <label key={p.key} data-bm-row={p.key} style={{ display: 'grid', gridTemplateColumns: 'auto 1fr auto', gap: 8, alignItems: 'center', padding: '6px 4px', borderBottom: `1px dashed ${styles.border}`, cursor: 'pointer' }}>
+              <input type="checkbox" data-bm-check={p.key} checked={!!sel[p.key]} onChange={e => setSel({ ...sel, [p.key]: e.target.checked })} />
+              <span style={{ fontSize: 13 }}>
+                <b>{p.kind === 'file' ? '📎 ' : ''}{p.label}</b>
+                {p.qty != null ? <span style={{ color: styles.text2 }}> · {p.qty} {p.unit}{p.price != null ? ' × ' + bmUsd(p.price) : ''}</span> : null}
+                {p.state !== 'open' ? <span style={{ marginLeft: 6, fontSize: 11, color: BM_STATE[p.state].c, fontWeight: 700 }}>{BM_STATE[p.state].l}</span> : null}
+              </span>
+              {p.kind === 'file'
+                ? <input style={{ ...cell, width: 120 }} inputMode="decimal" data-bm-amount={p.key} placeholder="$ this part" value={amt[p.key] || ''} onClick={e => e.preventDefault()} onChange={e => setAmt({ ...amt, [p.key]: e.target.value })} />
+                : <b style={{ fontSize: 13 }}>{bmUsd(p.amount)}</b>}
+            </label>))}
+        </div>
+        {parts.some(p => p.kind === 'file') && <div style={{ fontSize: 11, color: styles.text2, marginTop: 4 }}>These files have no itemized prices — enter the amount of each part you accept (from its PDF).</div>}
+        <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', margin: '10px 0 6px', fontSize: 13 }}>
+          <b>The rest:</b>
+          <label style={{ cursor: 'pointer' }}><input type="radio" name={'bmrest' + rec.id} data-bm-rest="open" checked={rest === 'open'} onChange={() => setRest('open')} /> Leave open — accept later</label>
+          <label style={{ cursor: 'pointer' }}><input type="radio" name={'bmrest' + rec.id} data-bm-rest="decline" checked={rest === 'decline'} onChange={() => setRest('decline')} /> Decline with a reason</label>
+        </div>
+        {rest === 'decline' && <input style={cell} data-bm-reason="1" placeholder="Why (kept with the bid; the sender sees it)" value={reason} onChange={e => setReason(e.target.value)} />}
+        {kind === 'mquotes' && <div style={{ fontSize: 11, color: styles.text2, marginTop: 6 }}>Tax and freight follow the accepted lines (prorated). The accepted lines go on a draft PO for the CRM job.</div>}
+        {err && <div data-bm-err="1" style={{ color: styles.red, fontSize: 12, marginTop: 6 }}>{err}</div>}
+        <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
+          <Btn size="sm" variant="success" icon={Check} disabled={busy} data-bm-go="1" onClick={go}>{busy ? 'Saving…' : 'Accept ' + picked.length + ' selected (' + bmUsd(sum) + ')'}</Btn>
+          <Btn size="sm" variant="ghost" onClick={onCancel}>Cancel</Btn>
+        </div>
+      </>}
+    </div>
+  );
+}
+/* Decline the whole bid / quote — inline, with a reason */
+function BmDecline({ kind, rec, onDone, onCancel }) {
+  const [reason, setReason] = useState('');
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+  async function go() {
+    if (!reason.trim()) { setErr('Say why (kept with the bid).'); return; }
+    setBusy(true);
+    try { onDone(await api('bid-parts', { kind, id: rec.id, decline: '*', reason: reason.trim() })); } catch (e) { setErr(e.message || 'Not saved.'); }
+    setBusy(false);
+  }
+  return (
+    <div data-bm-decline={rec.id} style={{ marginTop: 8, display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+      <input style={{ ...inputStyle, padding: '6px 8px', fontSize: 13, marginBottom: 0, flex: '1 1 220px' }} data-bm-decline-reason="1" placeholder="Why declined (kept with the bid)" value={reason} onChange={e => setReason(e.target.value)} />
+      <Btn size="sm" variant="danger" disabled={busy} onClick={go}>Decline</Btn>
+      <Btn size="sm" variant="ghost" onClick={onCancel}>Cancel</Btn>
+      {err && <span style={{ color: styles.red, fontSize: 12 }}>{err}</span>}
+    </div>
+  );
+}
+/* "entered by GrayCo (not from portal)" + the invite to the portal */
+function BmManualTag({ kind, rec, onRecord }) {
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState('');
+  if (!rec || rec.source !== 'manual') return null;
+  const inv = rec.invite || null;
+  async function invite() {
+    setBusy(true); setMsg('');
+    try { const r = await api('bid-invite', { kind, id: rec.id }); if (r.record) onRecord(r.record); setMsg(bmInviteText(r.invite)); }
+    catch (e) { setMsg(e.message || 'Not sent.'); }
+    setBusy(false);
+  }
+  const by = rec.enteredBy && (rec.enteredBy.name || rec.enteredBy.email);
+  return (
+    <div data-bm-manual={rec.id} style={{ marginTop: 6, fontSize: 12, display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+      <span style={{ background: '#FEF3C7', color: '#92400E', border: '1px solid #FCD34D', borderRadius: 999, padding: '2px 9px', fontWeight: 700 }}>✍ Entered by GrayCo (not from portal)</span>
+      <span style={{ color: styles.text2 }}>{by ? by + ' · ' : ''}received {rec.receivedAt || ''}{rec.receivedVia ? ' by ' + rec.receivedVia : ''}</span>
+      {rec.userId ? <span data-bm-onportal="1" style={{ color: styles.green, fontWeight: 600 }}>✓ On the GrayCo portal — it is on their account</span>
+        : <span data-bm-notportal="1" style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
+          <span style={{ color: '#B45309', fontWeight: 600 }}>Not on the GrayCo portal</span>
+          <Btn size="sm" variant="ghost" disabled={busy || !(rec.contactEmail || rec.userEmail)} data-bm-invite={rec.id} onClick={invite}>📨 Invite to sign up</Btn>
+        </span>}
+      {(msg || (inv && !rec.userId)) && <span data-bm-invite-state={inv ? inv.state : ''} style={{ color: inv && inv.state === 'sent' ? styles.green : '#B45309' }}>{msg || bmInviteText(inv)}</span>}
+    </div>
+  );
+}
+function bmInviteText(i) {
+  if (!i) return '';
+  if (i.state === 'sent') return '📨 Invite sent to ' + (i.to || 'them') + (i.at ? ' · ' + new Date(i.at).toLocaleDateString() : '');
+  return i.why || i.state;
+}
+/* ＋ Add a bid we got outside the portal */
+function BmAddForm({ kind, job, onSaved, onCancel, showToast }) {
+  const [f, setF] = useState({ company: '', contact: '', email: '', phone: '', trade: '', amount: '', inclusions: '', exclusions: '', validUntil: '', leadTime: '', receivedAt: new Date().toISOString().slice(0, 10), via: 'email', notes: '' });
+  const [lines, setLines] = useState([]);
+  const [docs, setDocs] = useState([]);
+  const [acct, setAcct] = useState(null);
+  const [invite, setInvite] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const [trades, setTrades] = useState(['Plumbing', 'HVAC', 'Electrical', 'Roofing', 'Framing', 'Drywall', 'Painting', 'Flooring', 'Concrete', 'Siding', 'Windows & doors', 'Other']);
+  useEffect(() => { api('bid-perm', { jobId: job.id }).then(r => { if (r.trades && r.trades.length) setTrades(r.trades); }).catch(() => {}); }, [job.id]);
+  async function check(next) {
+    const x = next || f;
+    if (!x.email.trim() && !x.company.trim()) { setAcct(null); return; }
+    try { setAcct(await api('bid-acct', { email: x.email.trim(), company: x.company.trim(), phone: x.phone.trim() })); } catch (e) { setAcct(null); }
+  }
+  const set = (k, v) => setF({ ...f, [k]: v });
+  const lineSum = lines.reduce((a, l) => a + bmNum(l.qty || 1) * bmNum(l.unitPrice), 0);
+  async function save() {
+    setErr('');
+    if (!f.company.trim()) { setErr('Enter the company.'); return; }
+    if (!(bmNum(f.amount) > 0) && !lineSum) { setErr('Enter the amount (or its lines).'); return; }
+    setBusy(true);
+    try {
+      const up = [];
+      for (const d of docs) up.push(d.dataUrl && String(d.dataUrl).startsWith('data:') ? { id: d.id, name: d.name, type: d.type, size: d.size, fileRef: await uploadDataUrl(d.dataUrl, d.name) } : d);
+      const r = await api('bid-manual', { kind, jobId: job.id, ...f, amount: f.amount ? bmNum(f.amount) : '', lines: lines.filter(l => String(l.desc).trim()).map(l => ({ desc: l.desc, qty: bmNum(l.qty || 1), unit: l.unit, unitPrice: bmNum(l.unitPrice) })), docs: up, invite: !!invite });
+      onSaved(r);
+    } catch (e) { setErr(e.message || 'Not saved.'); }
+    setBusy(false);
+  }
+  const cell = { ...inputStyle, padding: '8px 10px', fontSize: 13, marginBottom: 0 };
+  const lab = { fontSize: 11, color: styles.text2, fontWeight: 600, display: 'grid', gap: 3 };
+  const showInvite = acct && !acct.onPortal && !acct.customer && /@/.test(f.email);
+  return (
+    <div data-bm-add={kind} style={{ border: `2px solid ${styles.accent}`, borderRadius: 10, padding: 14, margin: '8px 0 14px', background: '#FFFDF5' }}>
+      <div style={{ fontWeight: 700, marginBottom: 2 }}>{kind === 'mquotes' ? 'Add a material quote we got outside the portal' : 'Add a bid we got outside the portal'}</div>
+      <div style={{ fontSize: 12, color: styles.text2, marginBottom: 10 }}>It is kept with the portal {kind === 'mquotes' ? 'quotes' : 'bids'} — it compares, accepts (in part too) and goes into the estimate the same way, tagged "entered by GrayCo".</div>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 8 }}>
+        <label style={lab}>Company *<input style={cell} data-bm-f="company" value={f.company} onChange={e => set('company', e.target.value)} onBlur={() => check()} /></label>
+        <label style={lab}>Contact name<input style={cell} data-bm-f="contact" value={f.contact} onChange={e => set('contact', e.target.value)} /></label>
+        <label style={lab}>E-mail<input style={cell} data-bm-f="email" type="email" value={f.email} onChange={e => set('email', e.target.value)} onBlur={() => check()} /></label>
+        <label style={lab}>Phone<input style={cell} data-bm-f="phone" value={f.phone} onChange={e => set('phone', e.target.value)} onBlur={() => check()} /></label>
+        <label style={lab}>Trade<select style={cell} data-bm-f="trade" value={f.trade} onChange={e => set('trade', e.target.value)}><option value="">— pick —</option>{trades.map(x => <option key={x} value={x}>{x}</option>)}</select></label>
+        <label style={lab}>Amount ($){lines.length ? ' — lines: ' + bmUsd(lineSum) : ''}<input style={cell} data-bm-f="amount" inputMode="decimal" value={f.amount} onChange={e => set('amount', e.target.value)} /></label>
+        <label style={lab}>Valid until<input style={cell} data-bm-f="validUntil" type="date" value={f.validUntil} onChange={e => set('validUntil', e.target.value)} /></label>
+        <label style={lab}>Lead time<input style={cell} data-bm-f="leadTime" placeholder="e.g. 3 weeks" value={f.leadTime} onChange={e => set('leadTime', e.target.value)} /></label>
+        <label style={lab}>Received<input style={cell} data-bm-f="receivedAt" type="date" value={f.receivedAt} onChange={e => set('receivedAt', e.target.value)} /></label>
+        <label style={lab}>How received<select style={cell} data-bm-f="via" value={f.via} onChange={e => set('via', e.target.value)}><option value="email">E-mail</option><option value="paper">Paper</option><option value="phone">Phone</option><option value="text">Text</option><option value="in person">In person</option></select></label>
+      </div>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 8, marginTop: 8 }}>
+        <label style={lab}>What's included<textarea style={{ ...cell, minHeight: 54 }} data-bm-f="inclusions" value={f.inclusions} onChange={e => set('inclusions', e.target.value)} /></label>
+        <label style={lab}>What's excluded<textarea style={{ ...cell, minHeight: 54 }} data-bm-f="exclusions" value={f.exclusions} onChange={e => set('exclusions', e.target.value)} /></label>
+      </div>
+      <div style={{ marginTop: 8 }}>
+        <div style={{ fontSize: 11, color: styles.text2, fontWeight: 600 }}>Lines (optional — so parts can be accepted)</div>
+        {lines.map((l, i) => (
+          <div key={l.id} data-bm-line={i} style={{ display: 'grid', gridTemplateColumns: '2fr 0.7fr 0.7fr 1fr auto', gap: 4, marginTop: 4 }}>
+            <input style={cell} placeholder="What" data-bm-l="desc" value={l.desc} onChange={e => setLines(ls => ls.map(x => x.id === l.id ? { ...x, desc: e.target.value } : x))} />
+            <input style={cell} placeholder="Qty" inputMode="decimal" data-bm-l="qty" value={l.qty} onChange={e => setLines(ls => ls.map(x => x.id === l.id ? { ...x, qty: e.target.value } : x))} />
+            <input style={cell} placeholder="Unit" data-bm-l="unit" value={l.unit} onChange={e => setLines(ls => ls.map(x => x.id === l.id ? { ...x, unit: e.target.value } : x))} />
+            <input style={cell} placeholder="$ each" inputMode="decimal" data-bm-l="price" value={l.unitPrice} onChange={e => setLines(ls => ls.map(x => x.id === l.id ? { ...x, unitPrice: e.target.value } : x))} />
+            <button type="button" aria-label="Remove line" onClick={() => setLines(ls => ls.filter(x => x.id !== l.id))} style={{ border: 'none', background: 'transparent', color: styles.red, cursor: 'pointer' }}><X size={14} /></button>
+          </div>))}
+        <button type="button" data-bm-addline="1" onClick={() => setLines(ls => [...ls, { id: newId('ml'), desc: '', qty: '1', unit: '', unitPrice: '' }])} style={{ border: 'none', background: 'transparent', color: styles.accentDk, fontWeight: 700, cursor: 'pointer', padding: '6px 0' }}>＋ Add a line</button>
+      </div>
+      <AttachmentList t={{ attachDoc: 'Upload the bid PDF(s)' }} label="The bid PDF(s)" docs={docs} setDocs={setDocs} accept={ACCEPT_ALL} showToast={showToast} />
+      {acct && (acct.onPortal
+        ? <div data-bm-acct="on" style={{ fontSize: 13, color: styles.green, fontWeight: 600, marginBottom: 8 }}>✓ On the GrayCo portal as {acct.company || acct.email} (matched by {acct.why}) — the bid goes on their account.</div>
+        : acct.customer ? <div data-bm-acct="customer" style={{ fontSize: 13, color: styles.red, marginBottom: 8 }}>That e-mail is a customer's — no portal invite goes to a customer.</div>
+        : <div data-bm-acct="off" style={{ fontSize: 13, marginBottom: 8, background: '#FFF7ED', border: '1px solid #FDBA74', borderRadius: 8, padding: '8px 10px' }}>
+            <b style={{ color: '#B45309' }}>Not on the GrayCo portal</b>{acct.maybe ? <span style={{ color: styles.text2 }}> (maybe {acct.maybe.company}? — {acct.maybe.why})</span> : null}
+            {showInvite ? <label style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 6, cursor: 'pointer' }}>
+              <input type="checkbox" data-bm-invite-on="1" checked={invite} onChange={e => setInvite(e.target.checked)} />
+              <span>📨 Invite to sign up — e-mail {f.email.trim()} the bid-site sign-up link for this job (their sign-up gets this {kind === 'mquotes' ? 'quote' : 'bid'})</span>
+            </label> : <div style={{ fontSize: 12, color: styles.text2, marginTop: 4 }}>Add their e-mail to invite them to sign up.</div>}
+          </div>)}
+      {err && <div data-bm-err="1" style={{ color: styles.red, fontSize: 12, marginBottom: 6 }}>{err}</div>}
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+        <Btn size="sm" icon={Check} disabled={busy} data-bm-save="1" onClick={save}>{busy ? 'Saving…' : 'Save ' + (kind === 'mquotes' ? 'quote' : 'bid')}</Btn>
+        <Btn size="sm" variant="ghost" onClick={onCancel}>Cancel</Btn>
+      </div>
+    </div>
+  );
+}
+/* what a save / accept answered, said inline under the card (no popups) */
+function bmNote(r) {
+  const bits = [];
+  if (r && r.summary && r.summary.label) bits.push(r.summary.label);
+  if (r && r.mail) bits.push(r.mail.sent ? '✉️ the sender was e-mailed (only the accepted parts)' : r.mail.skipped ? '✉️ not e-mailed: ' + r.mail.skipped : '');
+  if (r && r.po) bits.push(r.po.poNo ? (r.po.cancelled ? 'draft PO ' + r.po.poNo + ' cancelled (nothing accepted)' : r.po.locked ? 'PO ' + r.po.poNo + ': ' + r.po.why : 'draft PO ' + r.po.poNo + ' on the CRM job (' + (r.po.items || 0) + ' line(s))') : r.po.why ? 'PO: ' + r.po.why : '');
+  if (r && r.invite) bits.push(bmInviteText(r.invite));
+  if (r && r.account && r.account.onPortal) bits.push('on the portal as ' + (r.account.company || r.account.email));
+  return bits.filter(Boolean).join(' · ');
 }
 /* patch BIDSITE3 E/F: what a sub sees of a job's materials — the material list (no prices), the suppliers' materials once WON or when an
    admin ticked "Show supplier materials to subs while bidding" (no supplier, no price), and "Request more materials" (item, qty, why) →
@@ -5370,7 +5694,7 @@ function MyQuotes({ t, mquotes, jobs, user, onOpen }) {
           <Card key={q.id} hover onClick={() => job && onOpen(job)}>
             <div data-myquote={q.id} style={{ display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'center' }}>
               <div><div style={{ fontFamily: styles.fontDisplay, fontSize: 18, fontWeight: 600 }}>{job ? job.title : q.jobId}</div>
-                <div style={{ fontSize: 13, color: styles.text2 }}>{(t.mqStatus || {})[q.status || 'submitted']} · {new Date(q.submittedAt || q.updatedAt || Date.now()).toLocaleDateString()}</div></div>
+                <div style={{ fontSize: 13, color: styles.text2 }}>{(t.mqStatus || {})[q.status || 'submitted']}{q.status === 'partial' ? ' · ' + usd2(q.acceptedTotal) : ''} · {new Date(q.submittedAt || q.updatedAt || Date.now()).toLocaleDateString()}</div></div>
               <div style={{ fontFamily: styles.fontDisplay, fontSize: 22, fontWeight: 700, color: styles.accent }}>{usd2(q.total)}</div>
             </div>
           </Card>); })}
@@ -7589,7 +7913,7 @@ function EstimateBuilder({ t, estimate, job, bids, users, estimates, setEstimate
     const acceptedBidsList = bids.filter(b => b.jobId === estimate.jobId && b.accepted).map(b => ({
       bidId: b.id, company: b.userCompany, contact: b.userName,
       email: b.userEmail || null,
-      amount: b.amount, scope: b.scope || '', notes: b.notes || '',
+      amount: b.partial ? b.acceptedAmount : b.amount, bidAmount: b.amount, acceptedParts: b.partial && b.accept ? (b.accept.parts || []).filter(p => p.state === 'accepted').map(p => p.label) : undefined, scope: b.scope || '', notes: b.notes || '',   /* patch BIDMANUAL: the accepted part only */
       submittedAt: b.submittedAt,
     }));
     return {
