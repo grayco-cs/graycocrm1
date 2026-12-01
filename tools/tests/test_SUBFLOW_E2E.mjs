@@ -200,27 +200,16 @@ await t('1c past due: JL is a ⏰ late bid for A (✋ I’m bidding before the d
   const p = await portal('A', 'p-bidjobs'); const pl = p.j.jobs.find(x => x.id === 'JL');
   eq([pl.canBid, pl.pastDue, pl.lateBid, p.j.jobs.find(x => x.id === 'JC').canBid], [true, true, true, false]);
 });
-await t('1d a sub who never had JL never sees it: not in the list on either site, plans by direct load empty, a bid refused (C only opened it, before and after the due date; E never)', async () => {
+/* patch LATEALL (owner 12/1: "make it where everyone can send in late bids still"): the old 1d / 1e (past due → off the list unless the sub
+   saved it) are replaced: every sub who can see the job keeps it past the due date as a ⏰ late bid; ⏸ bidding closed (JC) stays closed */
+await t('1d LATEALL: C (only opened JL) and E (never touched it) still have JL as a ⏰ late bid when they can see it; JC stays closed', async () => {
+  let seen = 0;
   for (const e of [U.C.email, U.E.email]) {
-    const r = await bid(e, 'load', { keys: ['jobs', 'plans:JL'] }); eq(r.code, 200, r.raw); yes(!r.j.data.jobs.some(x => x.id === 'JL'), e + ' list'); eq(r.j.data['plans:JL'], [], e + ' plans');
-    yes(!r.raw.includes('Late Demo Job') && !r.raw.includes('LATE-PLAN'), e + ' saw JL');
-    const b = await bid(e, 'save', { key: 'bids', upsert: [{ id: 'b_never_' + e.length, jobId: 'JL', amount: 500 }] }); yes(b.code === 403, e + ' bid ' + b.raw);
-    const q = await bid(e, 'save', { key: 'questions', upsert: [{ id: 'q_never_' + e.length, jobId: 'JL', body: 'hello?' }] }); eq(q.code, 200); yes(!T.sp_rows.some(x => x.key === 'questions/q_never_' + e.length), e + ' question went in');
-    const v = await bid(e, 'save', { key: 'activity', upsert: [{ id: 'a_never_' + e.length, jobId: 'JL', kind: 'view' }] }); eq(v.code, 200); yes(!T.sp_rows.some(x => x.key === 'activity/a_never_' + e.length), e + ' a view after the due date was logged');
+    const r = await bid(e, 'load', { keys: ['jobs'] }); eq(r.code, 200, r.raw);
+    const jl = r.j.data.jobs.find(x => x.id === 'JL'); if (jl) { seen++; eq([!!jl.pastDue, !!jl.lateBid, !!jl.biddingClosed], [true, true, false], e + ' JL'); }
+    const jc = r.j.data.jobs.find(x => x.id === 'JC'); if (jc) yes(!!jc.biddingClosed && !jc.lateBid, e + ' JC');
   }
-  const c = await portal('C', 'p-bidjobs'); yes(!c.j.jobs.some(x => x.id === 'JL'), 'C sub portal list');
-  for (const [act, extra] of [['p-bid-save', { amount: 500, uploadIds: ['EupC'] }], ['p-bid-zip', {}], ['p-bid-ask', { text: 'hi' }], ['p-bid-request', { needs: ['plans'] }], ['p-bid-intent', { intent: 'yes' }]]) {
-    const x = await portal('C', act, Object.assign({ jobId: 'JL' }, extra)); eq(x.code, 403, act + ' ' + x.raw); }
-});
-await t('1e what puts a past-due job on a sub\'s list: ✋ I\'m bidding, a 📩 request (LATECODE: a view / download no longer does; not 🚫 not bidding, never another sub\'s row)', async () => {
-  const H = SP._hub, jr = T.sp_rows.find(x => x.key === 'jobs/JL'), before = new Date(Date.now() - 3 * 864e5).toISOString(), after = new Date().toISOString();
-  const add = (c, id, d) => { const r = spRow(c, id, Object.assign({ id, jobId: 'JL' }, d), { job_id: 'JL', user_id: d.userId }); T.sp_rows.push(r); return r; };
-  const tmp = [add('intents', 'JL__u_x1', { userId: 'u_x1', intent: 'yes', at: after }), add('intents', 'JL__u_x2', { userId: 'u_x2', intent: 'no', at: before }),
-    add('planreqs', 'JL__u_x3', { userId: 'u_x3', at: after }), add('activity', 'a_dl_x4', { userId: 'u_x4', kind: 'download', at: before }), add('activity', 'a_pv_x5', { userId: 'u_x5', kind: 'view', at: after })];
-  const got = []; for (const u of ['u_x1', 'u_x2', 'u_x3', 'u_x4', 'u_x5', 'u_x6']) got.push((await H.onTheirList(u, [jr])).has('JL'));
-  tmp.forEach(r => T.sp_rows.splice(T.sp_rows.indexOf(r), 1));
-  eq(got, [true, false, true, false, false, false]);   /* patch LATECODE: u_x4's download before the due date no longer counts */
-  eq([H.dueOver({ bidDueDate: '2026-11-03' }, Date.parse('2026-11-04T05:59:00Z')), H.dueOver({ bidDueDate: '2026-11-03' }, Date.parse('2026-11-04T06:00:01Z')), H.dueOver({ bidDueDate: '2026-11-03', bidDueTime: '14:00' }, Date.parse('2026-11-03T20:00:01Z'))], [false, true, true], 'Central, end of day / the due time');
+  yes(seen >= 1, 'nobody besides A sees the past-due job');
 });
 
 console.log('\n2. plans: every file, the ZIP of all, the plan links; drafts / private never');

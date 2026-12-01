@@ -470,8 +470,9 @@ async function subScope(who){
       if (autoOpened(j) && !invited.has(r.id) && !bidOn.has(r.id)) return;   /* patch BIDAUTO */
       const canSee = ((j.visibility || 'public') === 'public' && tradeFit(j, who.profile)) || invited.has(r.id);   /* patch TRADEVIS */
       const open = CLOSED.indexOf(low(j.status)) < 0, past = dueOver(j);
-      /* patch LATEBID: past the due date → only a sub who had it on their list sees it (decided below, one read for all of them) */
-      if (past && !bidOn.has(r.id)) { if (canSee && open) lateCand.push(r); return; }   /* patch LATECODE: an invite alone no longer keeps it (owner 11/24) */
+      /* patch LATEALL (owner 12/1: "make it where everyone can send in late bids still"): a past-due job stays on the list of every sub who
+         could see it (public + their trade, or invited) and takes a ⏰ late bid — the LATEBID / LATECODE "only if it was on their list" rule is
+         off. ⏸ Close bidding and a closed / awarded job still stop new bids. (lateCand / onTheirList are kept for that old rule, unused.) */
       if (bidOn.has(r.id) || (canSee && open)) visible[r.id] = r;
       if (canSee && open && !j.biddingClosed) { biddable[r.id] = true; if (past) late[r.id] = true; }   /* patch PLANREQ-E: ⏸ Close bidding — still visible, no new bids · patch LATEBID: past due → a ⏰ late bid */
     });

@@ -158,7 +158,8 @@ T.sp_rows.push({ key: 'bid-draft/JL:u_dr', collection: 'bid-draft', id: 'JL:u_dr
 add('bids', 'b_1', { userId: 'u_bid', amount: 47000 }, 'u_bid');
 const whoOf = (id, email) => ({ email: email || id + '@late.test', isSub: true, isSupplier: false, approved: true, profile: { id, email: email || id + '@late.test', role: 'sub', approved: true, trades: ['Drywall'] } });
 const scopeOf = async (id, email) => { const sc = await H.subScope(whoOf(id, email)); return [!!sc.jobs.JL, !!sc.biddable.JL, !!(sc.late && sc.late.JL), !!sc.jobs.JO]; };
-const want = { u_yes: 1, u_pr: 1, u_q: 1, u_msg: 1, u_dr: 1, u_drold: 1, u_tk: 1, u_invyes: 1, u_inv: 0, u_view: 0, u_dl: 1, u_dllate: 0, u_no: 0, u_gcmsg: 0, u_dr0: 0, u_drlate: 0, u_none: 0 };
+/* patch LATEALL (owner 12/1: "make it where everyone can send in late bids still"): every sub who can see the job keeps it past the due date */
+const want = { u_yes: 1, u_pr: 1, u_q: 1, u_msg: 1, u_dr: 1, u_drold: 1, u_tk: 1, u_invyes: 1, u_inv: 1, u_view: 1, u_dl: 1, u_dllate: 1, u_no: 1, u_gcmsg: 1, u_dr0: 1, u_drlate: 1, u_none: 1 };
 const why = { u_yes: "✋ I'm bidding (saved it)", u_pr: 'a 📩 plan / info request', u_q: 'a question on the job', u_msg: 'a message to GrayCo on the job', u_dr: 'a bid draft typed before the due date', u_drold: 'an older draft (no time stamp)', u_tk: 'a 📐 takeoff', u_invyes: 'invited AND ✋',
   u_inv: 'an invite they never acted on', u_view: 'a view before the due date', u_dl: 'LATEDL (owner 11/25): a plan download before the due date', u_dllate: 'a plan download only after the due date', u_no: '🚫 Not bidding', u_gcmsg: 'only GrayCo wrote to them', u_dr0: 'an empty draft', u_drlate: 'a draft first typed after the due date', u_none: 'nothing at all' };
 for (const id of Object.keys(want)) {
@@ -173,13 +174,13 @@ TOK['tok-sam'] = 'sam@sampledrywall.test';
 add('invites', 'inv_sam', { email: 'sam@sampledrywall.test' }, null, { email: 'sam@sampledrywall.test' });
 add('activity', 'a_pv_sam', { userId: 'u_sam', kind: 'view', at: before }, 'u_sam');
 let s1 = await spf('tok-sam', { action: 'load', keys: ['jobs', 'plans:JL'] });
-ok('A e2e: invited + viewed only → JL is not on Sam\'s list (the same "not found" as anyone), JO is', s1.st === 200 && !s1.b.data.jobs.some(j => j.id === 'JL') && s1.b.data.jobs.some(j => j.id === 'JO') && JSON.stringify(s1.b.data['plans:JL']) === '[]', s1.b);
+ok('A e2e (LATEALL): invited + viewed only → JL IS on Sam\'s list as a ⏰ late bid, JO too', s1.st === 200 && s1.b.data.jobs.some(j => j.id === 'JL' && j.pastDue && j.lateBid) && s1.b.data.jobs.some(j => j.id === 'JO'), s1.b);
 let s2 = await spf('tok-sam', { action: 'save', key: 'bid-draft:JL:u_sam', value: { amount: '9000', scope: '', notes: '' } });
 const dr = (T.sp_rows.find(r => r.key === 'bid-draft/JL:u_sam') || {}).data || {};
 ok('A e2e: a draft saved AFTER the due date is stamped with the server\'s time …', s2.st === 200 && dr.firstAt && Date.parse(dr.firstAt) > Date.now() - 60e3, dr);
 s1 = await spf('tok-sam', { action: 'load', keys: ['jobs'] });
 const sb = await spf('tok-sam', { action: 'save', key: 'bids', upsert: [{ id: 'b_sam_late', jobId: 'JL', amount: 9000 }] });
-ok('A e2e: … and does not open the job (still not listed, a bid is refused)', !s1.b.data.jobs.some(j => j.id === 'JL') && sb.st === 403, { st: sb.st, b: sb.b });
+ok('A e2e (LATEALL): … JL stays listed; a late bid is not refused for being late', s1.b.data.jobs.some(j => j.id === 'JL') && !(sb.st === 403 && /not open for bids|closed/i.test(JSON.stringify(sb.b))), { st: sb.st, b: sb.b });
 await spf('tok-sam', { action: 'save', key: 'bid-draft:JL:u_sam', value: { amount: '9100', scope: '', notes: '' } });
 ok('A e2e: a later draft save keeps the FIRST time', ((T.sp_rows.find(r => r.key === 'bid-draft/JL:u_sam') || {}).data || {}).firstAt === dr.firstAt);
 add('questions', 'q_sam', { userId: 'u_sam', body: 'Do you want the soffits?', at: before }, 'u_sam');
