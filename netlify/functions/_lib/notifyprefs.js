@@ -17,8 +17,9 @@
      owner / admin  text: as before (the never-saved starting rows: emergencies + every new lead); e-mail: everything (the lists decide)
      office         text: as before (nothing unless switched on); e-mail: everything (the lists decide)
      Project Manager text + e-mail: new leads assigned to me only (+ approvals waiting, as today)
-     Estimator      text: assigned to me; e-mail: assigned to me + commercial leads / bid invitations (+ approvals waiting) — the prime-bid TEXT
-                    stays the owners' (LEADWATCH owner decision) unless switched on
+     Estimator      text: assigned to me; e-mail: NO lead / bid-invitation e-mails (owner 12/1: "they go in his CRM and notify him there, we
+                    don't want to double it") — only approvals waiting; the prime-bid TEXT stays the owners' (LEADWATCH owner decision);
+                    every switch can be turned on on his profile
      anyone else    text: nothing; e-mail: as before (the lists decide)
    Approval duties default to exactly today's role rule (admins: the admin step, payroll, the CRM-only approvals; the office: customer
    e-mails & texts and job costs after 24 h; a job's PM: the PM step on their jobs). A ✓ adds a queue to someone, a ✗ takes it off.
@@ -72,7 +73,7 @@ const ROLE_LABEL = { owner: 'Owner / admin', admin: 'Admin', office: 'Office', p
 function defaults(role, neverSaved){
   const allMail = {}; MAIL_KINDS.forEach(k => { allMail[k] = true; });
   if (role === 'pm') return { text: { on: true, newMine: true }, mail: { assigned: true, approvals: true } };
-  if (role === 'estimator') return { text: { on: true, newMine: true }, mail: { assigned: true, bids: true, approvals: true } };   /* bid invitations by E-MAIL; the PRIME BID text stays the owners' (LEADWATCH owner decision 11/19) unless the estimator / an admin turns it on */
+  if (role === 'estimator') return { text: { on: true, newMine: true }, mail: { approvals: true } };   /* owner 12/1: "stop giving the notifications to [the estimator's] emails for leads — they go in his CRM and notify him there, we don't want to double it": lead / bid-invitation e-mails OFF (the CRM lead list / To-Dos / alerts carry them); his profile can turn any back on */   /* bid invitations by E-MAIL; the PRIME BID text stays the owners' (LEADWATCH owner decision 11/19) unless the estimator / an admin turns it on */
   if (role === 'owner') return { text: neverSaved ? { on: true, emerg: true, newAll: true } : {}, mail: allMail };
   return { text: {}, mail: allMail };   /* admin, office, other: as before — the lists decide */
 }

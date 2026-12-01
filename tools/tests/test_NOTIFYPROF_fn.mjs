@@ -152,7 +152,7 @@ const patch = (email, p, who) => SA.savePerson(email, p, who || { email: EM.o1, 
   setKv('gc_lead_inbox', [BID('LI-b1', 'Church reroof — Main St')]);
   const A4 = BI._lib.alertsApi(); await A4.loadPeople(USERS);
   const n4 = await A4.notifyNew([item('LI-b1')]);
-  ok(mailTo(EM.est).length === 1, 'the estimator (assigned) gets the new bid e-mail', MAIL.map(x => [x.to, x.subject]));
+  ok(!mailTo(EM.est).length && item('LI-b1').estimatorEmail === EM.est, 'the estimator (assigned): the bid is his in the CRM lead list, NO e-mail by default (owner 12/1: "they go in his CRM … we don\'t want to double it")', MAIL.map(x => [x.to, x.subject]));
   ok(!mailTo(EM.sam).length, 'the PM (second person on a commercial roofing bid AND on the alert list) does NOT', { n4, mail: MAIL.map(x => [x.to, x.subject]) });
   MAIL.length = 0;
   const co = await A4.notifyAssigned(Object.assign({}, item('LI-b1'), { id: 'LEADIN-b1', name: 'Church reroof — Main St', pm: 'Sam Roofer', pmEmail: EM.sam, estimator: '', estimatorEmail: '' }), {});
@@ -164,7 +164,17 @@ const patch = (email, p, who) => SA.savePerson(email, p, who || { email: EM.o1, 
   MAIL.length = 0; setKv('gc_lead_inbox', [BID('LI-b2', 'Office roof — Elm St')]);
   await A4.notifyNew([item('LI-b2')]);
   ok(mailTo(EM.sam).length === 1, 'switch "Commercial leads / bid invitations" e-mail ON in his profile → he gets them', MAIL.map(x => [x.to, x.subject]));
-  ok(NP.roleOf(USERS[1]) === 'pm' && NP.roleOf(USERS[5]) === 'estimator' && NP.defaults('pm').mail.bids !== true && NP.defaults('pm').text.newMine === true && NP.defaults('estimator').mail.bids === true, 'role defaults: PM assigned-to-me only, no commercial e-mails; Estimator commercial e-mails (by role, never by name)');
+  ok(NP.roleOf(USERS[1]) === 'pm' && NP.roleOf(USERS[5]) === 'estimator' && NP.roleOf({ role: 'Estimator', title: 'Commercial Estimator' }) === 'estimator' && NP.defaults('pm').mail.bids !== true && NP.defaults('pm').text.newMine === true
+    && !NP.defaults('estimator').mail.bids && !NP.defaults('estimator').mail.assigned && !NP.defaults('estimator').mail.newAll && NP.defaults('estimator').text.newMine === true, 'role defaults: PM assigned-to-me only; Estimator (any title) no lead / bid e-mails, the assigned text stays (by role, never by name)');
+  /* an estimator assigned a bid in the CRM: the CRM notice (the lead list + the assignment recorded), no e-mail; his e-mail switch ON → it goes */
+  MAIL.length = 0; setKv('gc_lead_inbox', [BID('LI-b3', 'Warehouse reroof'), BID('LI-b4', 'Clinic roof')]);
+  const ea = await A4.notifyAssigned(Object.assign({}, item('LI-b3'), { id: 'LEADIN-b3', name: 'Warehouse reroof', assignedBy: 'Ann Owner' }), { by: EM.o1 });
+  const st4 = getKv('gc_lead_inbox_alerts') || {};
+  ok(!mailTo(EM.est).length && Object.keys(st4.assigned || {}).some(k => /LEADIN-b3/.test(k)) && item('LI-b3').estimator === 'Eddie Est', 'estimator assigned a bid → no "Assigned to you" e-mail by default; the assignment stays in his CRM (lead list, recorded once)', { ea, mail: MAIL.map(x => [x.to, x.subject]) });
+  await patch(EM.est, { mail: { assigned: true, bids: true }, text: { newMine: false } }, { email: EM.est });   /* (texted → no e-mail too: TEXTFIRST; his text is off here so the e-mail shows) */
+  await A4.notifyAssigned(Object.assign({}, item('LI-b4'), { id: 'LEADIN-b4', name: 'Clinic roof', assignedBy: 'Ann Owner' }), { by: EM.o1 });
+  await A4.notifyNew([Object.assign({}, item('LI-b4'), { id: 'LI-b5' })]);
+  ok(mailTo(EM.est).some(x => /Assigned to you/.test(x.subject)) && mailTo(EM.est).some(x => /New lead/i.test(x.subject)), 'his profile e-mail switches ON → the "Assigned to you" and new-bid e-mails go', MAIL.map(x => [x.to, x.subject]));
 
   console.log('5. profile switches change who gets lead texts');
   world(); T = TUE10;
@@ -220,6 +230,27 @@ const patch = (email, p, who) => SA.savePerson(email, p, who || { email: EM.o1, 
   await SA.save({ people: { [EM.est]: { cust: 'mine', _fe: iso(T + 60e3) } } }, EM.o1);
   const sv2 = getKv('gc_sms_alerts').people;
   ok(sv2[EM.pat] && sv2[EM.pat].mail && sv2[EM.pat].mail.bids === true && sv2[EM.est].cust === 'mine' && sv2[EM.est].bids === true, 'a card save with one row keeps every other row and the fields it did not send', sv2[EM.est]);
+
+  console.log('9. Google LSA lead texts: the number to tap + the recording / Google LSA link, ≤ 300 characters');
+  world(); T = TUE10;
+  const REC = 'RE' + 'a'.repeat(32), LONG = 'My roof is leaking over the kitchen and the den, water is coming through the ceiling light, we had hail last week and the shingles are missing on the back side, please call me as soon as you can today';
+  setKv('gc_lead_inbox', [LSA('LI-c1', { leadExtra: { leadSource: 'Google LSA', lsaCheck: 'pending', lsaJob: 'Roofing', callRecs: [{ rsid: REC, kind: 'call' }], callTranscript: { summary: 'Caller has a roof leak after hail and wants an inspection this week; asked about insurance and how soon someone can come out.' }, said: { message: LONG } } }),
+    LSA('LI-c2', { contact: { name: 'Google LSA caller' }, leadExtra: { leadSource: 'Google LSA', lsaCheck: 'pending', lsaLink: 'https://ads.google.com/localservices/lead/1234567890?cid=42', said: { message: LONG } } })]);
+  for (const id of ['LI-c1', 'LI-c2']) await SA.leads([{ id, key: id, title: 'Google LSA call', source: 'Google LSA', contact: item(id).contact }], { [id]: item(id) }, () => false);
+  const lt1 = toPh(O1).find(x => x.Body.indexOf(SA._lsaCode('LI-c1')) > 0), lt2 = toPh(O1).find(x => x.Body.indexOf(SA._lsaCode('LI-c2')) > 0);
+  ok(lt1 && /\(901\) 555-7001/.test(lt1.Body) && /▶ crm\.grayco-cs\.com\/#leads&lead=LI-c1&rec=1/.test(lt1.Body) && !/twilio/i.test(lt1.Body) && lt1.Body.length <= 300, 'the owners\' LSA text: "(901) 555-7001" (tap to call) + our recording on the CRM lead page (never a Twilio URL), ≤ 300', lt1 && [lt1.Body.length, lt1.Body]);
+  ok(lt1 && lt1.Body.indexOf(SA._lsaCode('LI-c1')) > 0 && /Reply GOOD/.test(lt1.Body), 'the code and the GOOD / BAD hint stay (the excerpt is what gets shortened)', lt1 && lt1.Body);
+  ok(lt2 && /no number yet — open lead/.test(lt2.Body) && /▶ Google LSA: https:\/\/ads\.google\.com\/localservices\/lead\/1234567890/.test(lt2.Body) && lt2.Body.length <= 300, 'no number → "no number yet — open lead" + the lead\'s Google LSA page, ≤ 300', lt2 && [lt2.Body.length, lt2.Body]);
+  SMS.length = 0;
+  const un = await SA.lsaUnmarkedText(item('LI-c1')); const ub = (toPh(O1)[0] || {}).Body || '';
+  ok(/📞 \(901\) 555-7001/.test(ub) && /&rec=1/.test(ub) && ub.length <= 300, 'the 5 PM "not marked yet" reminder: the number + the recording link, ≤ 300', [ub.length, ub]);
+  SMS.length = 0;
+  await SA.pmAssignText({ name: 'Pat Miller', email: EM.pat }, { leadId: 'LI-c2', by: 'Ann Owner', notes: LONG });
+  const pb = (toPh(PAT)[0] || {}).Body || '';
+  ok(/no number yet — open lead/.test(pb) && /ads\.google\.com\/localservices\/lead\/1234567890/.test(pb) && pb.indexOf(SA._lsaCode('LI-c2')) > 0 && pb.length <= 300, 'the PM\'s Google LSA lead text: "no number yet — open lead" + the Google LSA link + the code, ≤ 300 (notes shortened)', [pb.length, pb]);
+  await SA.pmAssignText({ name: 'Pat Miller', email: EM.pat }, { leadId: 'LI-c1', by: 'Ann Owner', notes: LONG });
+  const pb1 = (toPh(PAT).find(x => x.Body.indexOf(SA._lsaCode('LI-c1')) > 0) || {}).Body || '';
+  ok(/📞 \(901\) 555-7001/.test(pb1) && /&rec=1/.test(pb1) && pb1.length <= 300, 'with a number and our recording: both, ≤ 300', [pb1.length, pb1]);
 
   console.log('8. 📨 Send welcome text');
   world(); T = TUE10;

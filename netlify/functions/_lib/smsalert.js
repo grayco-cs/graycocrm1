@@ -561,7 +561,7 @@ async function notify(o){
   if ((out.sent || out.skipped.held) && o.lsa && o.lsa.isLsa && !o.lsa.fu) {   /* LSADIRECT: what the first text already carried (no follow-up for it) */
     const body0 = s(typeof o.body === 'function' ? o.body(0, { newbie: false }) : o.text), lid = s(o.lsa.leadId);
     await _D.kvCas(SKEY, v => { const st = loadState(v); st.lsaFu = obj(st.lsaFu); const mk = obj(st.lsaFu[lid]);
-      st.lsaFu[lid] = Object.assign({}, mk, { phone: mk.phone || phone10(o.lsa.phone).length === 10, rec: mk.rec || /▶/.test(body0), sum: mk.sum || /📝/.test(body0), at: mk.at || at }); return st; }).catch(() => {});
+      st.lsaFu[lid] = Object.assign({}, mk, { phone: mk.phone || phone10(o.lsa.phone).length === 10, rec: mk.rec || /▶ (?!Google LSA:)/.test(body0), sum: mk.sum || /📝/.test(body0), at: mk.at || at }); return st; }).catch(() => {});
   }
   if (out.sent && o.lsa) {   /* LSATEXT: the phones that got this LSA lead can answer GOOD / BAD (72 h) */
     const adm = lsaAdmins(), ph2 = go.filter(g => out.to.indexOf(g.email) >= 0 && (!o.lsa.adminsOnly || adm.indexOf(low(g.email)) >= 0)).map(g => g.phone);   /* LEADTXT: an emergency / NEW LEAD code answers from the admins' cells only */
@@ -786,11 +786,16 @@ async function leads(list, raw, isEm){
       /* LSAWORD (owner 11/10: "google lsa lead from 9016927255 wesley says blah blah blah, reply with if the lead is good and who is the PM") */
       const det = lsaL ? lsaDetails(r, x) : '';   /* LSAREC: Google's call length + job type (Google Ads API), when known */
       const cb = lsaL ? lsaCallBits(r, x) : { at: '', rec: '', sum: '' };   /* LSADIRECT: the call time, ▶ recording, transcript summary */
-      const lt = (more, g) => { const head = (em ? '🚨 ' : '') + 'GrayCo: ' + label + ' ' + code + (more ? ' (+' + more + ' more)' : '') + ' from ' + (callPh.length === 10 ? tidy(callPh) + ' ' : '') + clip(name, 40) + det,
+      const rl = lsaL ? lsaRecLink(r, x) : null;   /* LSACALLLINK */
+      const lt = (more, g) => { const head = (em ? '🚨 ' : '') + 'GrayCo: ' + label + ' ' + code + (more ? ' (+' + more + ' more)' : '') + ' from ' + (callPh.length === 10 ? tidy(callPh) + ' ' : '') + clip(name, 40) + (lsaL && callPh.length !== 10 ? ' (no number yet — open lead)' : '') + det,
           tail = lsaHint(code) + ((!g || g.newbie !== false) ? lsaHowto(code) : ''),   /* HOWTO (owner 11/10): the how-to only in a person's first month · LEADTXT: the short GOOD / BAD + code hint always */ said = s(msg).replace(/\s+/g, ' '), room = MAX - head.length - tail.length - link.length - 10;
         const callNote = /call to the office/.test(label) ? (callPh.length === 10 ? ' Missed it? Call them back from your cell.' : ' Google did not send the number: open the LSA app → Leads to call back.') : '';   /* LSACALL (owner 11/10) */   /* LSACALL2 */
         const more2 = (cb.at ? ' Called ' + cb.at + '.' : '') + (cb.sum ? ' 📝 ' + clip(cb.sum, 120) : '') + (cb.rec ? ' ▶ ' + cb.rec : '');   /* LSADIRECT */
         const room2 = room - more2.length;
+        if (lsaL) {   /* LSACALLLINK: the phone and the recording / Google LSA link always; the excerpt, the summary, the how-to, the call note go first */
+          const said2 = said && !callNote && !cb.sum ? ' says "' + clip(said, 90) + '"' : '', sum2 = cb.sum ? ' 📝 ' + clip(cb.sum, 120) : '', how = (!g || g.newbie !== false) ? lsaHowto(code) : '';
+          return fitMax([head, '.', cb.at ? ' Called ' + cb.at + '.' : '', lsaRecTxt(rl), ' ' + link + lsaHint(code)], [said2, callNote, sum2, '', how]);
+        }
         return head + (said && !callNote && !cb.sum && room2 > 12 ? ' says "' + clip(said, room2) + '".' : '.') + callNote + more2 + ' ' + link + tail; };   /* LEADLINK */
       try { out.push(await notify({ type: 'lead', lsa: { leadId: s(x.id), code, name: clip(name, 60), phone: callPh, link: s(obj(r.leadExtra).lsaLink || r.lsaLink), said: clip(s(msg).replace(/\s+/g, ' '), 140), em: !!em, isLsa: lsaL, label }, text: lt(0), body: lt, link, only: lsaAdmins(), kind: em ? 'emerg' : lsaL ? 'lsa' : 'resi', thread: ph ? 'p:' + ph : 'lsa:' + s(x.id), emergency: em }));   /* NOTIFYPROF: kind — the profile switches add / take off people */   /* a texter's lead and their first text collapse into one alert */ } catch (e) { out.push({ error: s(e && e.message) }); }
       const custTxt = await require('./automations.js').isOn('lead_qualify_text').catch(() => false);   /* CUSTTEXT2 (owner 11/19): the qualify ask is ON again ("they'll vet our calls better") — its own switch */
@@ -864,6 +869,15 @@ function lsaCallBits(r, x){
   const sum = ex.callTranscript && s(ex.callTranscript.summary) ? s(ex.callTranscript.summary) : '';
   return { at, rec, sum, vm: recs.some(z => z.kind === 'voicemail') };
 }
+/* LSACALLLINK (owner 12/1: "the LSA leads in the text should send a link to the recordings with phone numbers so I can call them directly
+   from the lead text"): the caller's number written plainly — "(901) 555-0142" (iPhone / Android make it tap-to-call) — or "no number yet —
+   open lead"; and where to hear the call: our own office-line recording (the CRM lead page that plays it — never a raw Twilio URL), else
+   Google's recording link, else the lead's page in Google LSA (the CRM's "Open in Google LSA" link) */
+function lsaPhoneTxt(ph){ ph = phone10(ph); return ph.length === 10 ? tidy(ph) : 'no number yet — open lead'; }
+function lsaRecLink(r, x){ const cb = lsaCallBits(r, x); if (cb.rec) return { url: cb.rec, ours: /#leads&lead=/.test(cb.rec) }; const it = Object.assign({}, obj(x), obj(r), { leadExtra: Object.assign({}, obj(obj(x).leadExtra), obj(obj(r).leadExtra)) }); return { url: lsaLinkOf(it), lsa: true }; }
+function lsaRecTxt(rl){ return rl && rl.url ? (rl.lsa ? ' ▶ Google LSA: ' : ' ▶ ') + rl.url : ''; }
+/* ≤ 300 characters: the fixed parts (code, phone, links) always stay; the optional ones go first, in order (the excerpt first) */
+function fitMax(fixed, opt){ const parts = opt.slice(); const join = () => fixed.map((f, i) => f + (parts[i] || '')).join(''); let out = join(); while (out.length > MAX && parts.some(Boolean)) { const k = parts.findIndex(Boolean); parts[k] = ''; out = join(); } return out.length > MAX ? clip(out, MAX) : out; }
 function isLsaLead(r, x){ const it = Object.assign({}, r || {}, x || {}), ex = obj(it.leadExtra); return it.lsaCheck === 'pending' || ex.lsaCheck === 'pending' || /google\s*lsa|local\s*services/i.test([it.source, it.leadSource, ex.leadSource].map(s).join(' ')); }
 function lsaCode(id){ const h = require('crypto').createHash('sha256').update(s(id)).digest('hex'), A = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; let c = ''; for (let i = 0; i < 4; i++) c += A[parseInt(h.slice(i * 2, i * 2 + 2), 16) % A.length]; return c; }
 function lsaAdmins(){ return ownerEmails(); }   /* OWNERROLE: Owner 1 and Owner 2 (by role) */
@@ -1500,7 +1514,7 @@ async function lsaUnmarkedText(x){
   const only = lsaAdmins().concat(officeEmails(pp)).map(low).filter((e, i, a) => e && a.indexOf(e) === i);
   if (!only.length) return { skipped: 'nobody marks Google leads' };
   const c = obj(x.contact), code = lsaCode(leadId), ph = phone10(c.phone), nm = clip(s(c.name).replace(/^Google LSA caller.*$/i, ''), 30);
-  const text = 'GrayCo: Google LSA call ' + code + ' not marked yet — mark 👍 Good or 👎 Bad: ' + crmLink(leadId) + (nm ? ' · ' + nm : '') + (ph.length === 10 ? ' 📞 ' + tidy(ph) : '') + ' (or reply GOOD ' + code + ' / BAD ' + code + ' <why>)';
+  const text = fitMax(['GrayCo: Google LSA call ' + code + ' not marked yet — mark 👍 Good or 👎 Bad: ' + crmLink(leadId), ' 📞 ' + lsaPhoneTxt(ph) + lsaRecTxt(lsaRecLink(x, x)), ' (or reply GOOD ' + code + ' / BAD ' + code + ' <why>)'], [nm ? ' · ' + nm : '', '', '']);   /* LSACALLLINK: the number + the recording / Google LSA link */
   return notify({ type: 'lead', text, body: () => text, link: site() + '/#leads', only, thread: 'lsa:' + leadId + ':unmarked', leadId, hold: true,
     lsa: { leadId, code, name: nm || 'Google caller', phone: ph, link: lsaLinkOf(x), said: '', em: false, isLsa: true, fu: true, label: 'Google LSA lead', codeOnly: true, adminsOnly: false } });
 }
@@ -1812,8 +1826,9 @@ async function pmAssignText(pm, o){
   let claim = false;
   await _D.kvCas(SKEY, v => { const st = loadState(v); claim = false; if (low(obj(st.lsaPmTx[leadId]).pm) === em) return undefined; st.lsaPmTx[leadId] = { pm: em, at: new Date(now()).toISOString() }; claim = true; return st; }).catch(() => { claim = true; });
   if (!claim) return { already: true };
-  const text = 'GrayCo: Google LSA lead ' + code + ' for you' + (byN ? ' from ' + clip(byN.split(/\s+/)[0], 20) : '') + ': ' + nm + (ph.length === 10 ? ' 📞 ' + tidy(ph) : '') + (job ? ' · ' + job : '')
-    + (cb.rec ? ' ▶ ' + cb.rec : '') + (notes ? ' Notes: ' + notes : '') + ' CRM: ' + (await lwLinkFor(leadId)) + ' Reply BAD ' + code + ' <reason> if it\'s not a real lead.';
+  /* LSACALLLINK: the number (or "no number yet — open lead") + the recording / Google LSA link always; the notes are shortened first */
+  const text = fitMax(['GrayCo: Google LSA lead ' + code + ' for you' + (byN ? ' from ' + clip(byN.split(/\s+/)[0], 20) : '') + ': ' + nm + ' 📞 ' + lsaPhoneTxt(ph) + (job ? ' · ' + job : '') + lsaRecTxt(lsaRecLink(x, x)), ' CRM: ' + (await lwLinkFor(leadId)) + ' Reply BAD ' + code + ' <reason> if it\'s not a real lead.'],
+    [notes ? ' Notes: ' + notes : '', '']);
   const res = await notify({ type: 'assigned', text, body: () => text, link: site() + '/#leads', only: [em], mine: [em], thread: 'lsa:' + leadId + ':pm:' + em, leadId, hold: true, sqOnly: true, emergency: emg,
     lsa: { leadId, code, name: nm, phone: ph, link: lsaLinkOf(x), said: '', em: emg, isLsa: true, fu: true, label: 'Google LSA lead', staffEmail: em, staffName: s(pm.name), codeOnly: false, adminsOnly: false, done: '' } });
   /* LEADWATCH (owner 11/19): "the PM must reply" — no reply is not good any more: the reply ladder (this text = the PM's step; 1 hour apart the office,
@@ -2036,5 +2051,5 @@ async function lsaAgeCheck(){
   return out;
 }
 
-module.exports = { viewSettings, personView, savePerson, cellOf, welcome, effOf, ownerEmails, lsaUnmarkedText, escClose,custFrom, sendC, jobReady, lsaQualifiedG, goodLadder, escStart, pmAppt, LSA_DISPUTE_WINDOW_H, LSA_WARN_LEFT_H, lsaEscTick, goodCust, pmLeadText, speedText, bidDueText, pmAssignText, lsaBad, lsaDisputed, lsaMark, lsaMine, lsaAgeCheck, _lsaQualified: lsaQualified, loadOwners, lsaAdmins, lsaFollowUp, lsaIntake, lsaAssign, lsaPms, lsaDefaultPm, lsaSetDefaultPm, lsaList, sevenOk, bundleTexts, lsaCallBits, HOLD_KEY, emqArm, emqSend, emqOnCustomer, emqDue, _emqText: emqText, lsaCustOf, webAsk, _findJob: findJob, apptText, lsaVetted, jobNote, lsaAsk, lsaCustomer, lsaPmText, _lsaCode: lsaCode, _lsaParseMulti: lsaParseMulti, _isLsaLead: isLsaLead, _lsaReply: lsaReply, _D: _D, _isSubBid: isSubBid, ROLE_MIT, DEFAULT_PEOPLE, resolve, mitigationHolders, leadText, KEY, SKEY, TYPES, RATE_MS, REPLY_MS, settings, cleanPerson, staffList, load, save, notify, flushHeld, staffInbound, isStaffPhone, inboundText, missedCall, leads, assigned, approvals, textable, system,
+module.exports = { lsaPhoneTxt, lsaRecLink, fitMax, viewSettings, personView, savePerson, cellOf, welcome, effOf, ownerEmails, lsaUnmarkedText, escClose,custFrom, sendC, jobReady, lsaQualifiedG, goodLadder, escStart, pmAppt, LSA_DISPUTE_WINDOW_H, LSA_WARN_LEFT_H, lsaEscTick, goodCust, pmLeadText, speedText, bidDueText, pmAssignText, lsaBad, lsaDisputed, lsaMark, lsaMine, lsaAgeCheck, _lsaQualified: lsaQualified, loadOwners, lsaAdmins, lsaFollowUp, lsaIntake, lsaAssign, lsaPms, lsaDefaultPm, lsaSetDefaultPm, lsaList, sevenOk, bundleTexts, lsaCallBits, HOLD_KEY, emqArm, emqSend, emqOnCustomer, emqDue, _emqText: emqText, lsaCustOf, webAsk, _findJob: findJob, apptText, lsaVetted, jobNote, lsaAsk, lsaCustomer, lsaPmText, _lsaCode: lsaCode, _lsaParseMulti: lsaParseMulti, _isLsaLead: isLsaLead, _lsaReply: lsaReply, _D: _D, _isSubBid: isSubBid, ROLE_MIT, DEFAULT_PEOPLE, resolve, mitigationHolders, leadText, KEY, SKEY, TYPES, RATE_MS, REPLY_MS, settings, cleanPerson, staffList, load, save, notify, flushHeld, staffInbound, isStaffPhone, inboundText, missedCall, leads, assigned, approvals, textable, system,
   inQuiet, quietNow, centralHour, compose, wants, _D };
