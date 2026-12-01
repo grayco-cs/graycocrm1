@@ -218075,20 +218075,65 @@ var QUICK = [
   ['lead', '➕', 'New lead', 'Into Leads'],
   ['sched', '📅', 'My Schedule', 'Day · week · time off']
 ];
+/* __GC_PATCH_FIELDSCHEDOPEN__ (owner 12/1): "the entire large button should click on the project" — the row's job: its own id
+   (pid / projectId / jobId); only a row with no id at all is matched by its job / customer name, and only when one job matches */
+function itemJob(x){
+  if (!x || x.virtual) return null;
+  var id = s(x.pid || x.projectId || x.jobId);
+  if (id) { var q = proj(id); return q && !q.deleted ? q : null; }
+  var nm = [x.jobName, x.projectName, x.project, x.job, x.customer, x.client].map(function(v){ return low(typeof v === 'string' ? v : ''); }).filter(Boolean);
+  if (!nm.length) return null;
+  var J = arr(C().projects).filter(function(q){ return q && !q.deleted && (nm.indexOf(low(q.name)) >= 0 || nm.indexOf(low(q.client)) >= 0); });
+  if (J.length > 1) J = J.filter(openJob);
+  return J.length === 1 ? J[0] : null;
+}
 function itemRow(x, showDay){
   var p = proj(x.pid), who = x.virtual ? s(x.address) : whoOf(x), ed = x.virtual || canEdit(x);   /* patch SCHEDFREEZE: a bid date opens its lead / job */
-  return '<button type="button" class="gc-pmf-it" ' + (x.virtual ? 'data-pmf-a="bidev" data-lead="' + esc(x.leadId) + '" data-pid="' + esc(x.pid) + '"' : 'data-pmf-a="item"') + ' data-id="' + esc(x.id) + '"><span class="tm">' + esc(showDay ? dayLbl(dayOf(x)).replace(/^(Today|Tomorrow) · .*/, '$1') + (x.time ? ' ' + t12(x.time) : '') : (x.time ? t12(x.time) : 'All day')) + '</span>' +
+  var tm = '<span class="tm">' + esc(showDay ? dayLbl(dayOf(x)).replace(/^(Today|Tomorrow) · .*/, '$1') + (x.time ? ' ' + t12(x.time) : '') : (x.time ? t12(x.time) : 'All day')) + '</span>';
+  if (!x.virtual) { var jp = itemJob(x); if (!p && jp) p = jp;   /* patch FIELDSCHEDOPEN: the card opens the job; ✏️ opens the editor */
+    return '<div class="gc-pmf-it gc-pmf-itj" role="button" tabindex="0" data-pmf-a="itemjob" data-id="' + esc(x.id) + '" data-pid="' + esc(jp ? jp.id : '') + '">' + tm +
+      '<span class="tx"><b>' + kindIc(x) + ' ' + esc(s(x.title) || 'Work') + '</b><small>' + esc([p ? s(p.name) : s(x.customer || x.address), who].filter(Boolean).join(' · ')) + '</small></span>' +
+      '<button type="button" class="gc-pmf-ied" data-pmf-a="item" data-id="' + esc(x.id) + '">' + (ed ? '✏️ Edit schedule' : '📅 Details') + '</button>' + (jp ? '<span class="go">›</span>' : '<span class="go" aria-hidden="true" style="visibility:hidden">›</span>') + '</div>'; }
+  return '<button type="button" class="gc-pmf-it" ' + (x.virtual ? 'data-pmf-a="bidev" data-lead="' + esc(x.leadId) + '" data-pid="' + esc(x.pid) + '"' : 'data-pmf-a="item"') + ' data-id="' + esc(x.id) + '">' + tm +
     '<span class="tx"><b>' + kindIc(x) + ' ' + esc(s(x.title) || 'Work') + '</b><small>' + esc([p ? s(p.name) : s(x.customer || x.address), who].filter(Boolean).join(' · ')) + '</small></span>' + (ed ? '<span class="go">›</span>' : '') + '</button>';
 }
+/* the card's tap: the job page (the same one Jobs opens); no job → the schedule editor, as before */
+function openItemJob(id, pid){
+  var x = sched().filter(function(y){ return s(y.id) === s(id); })[0];
+  var p = (pid && proj(pid)) || (x ? itemJob(x) : null);
+  if (!p || p.deleted || !K() || !K().openJob) return openItem(id);
+  closeSheets(); leaveHome(); return K().openJob(p);
+}
+/* patch FIELDSCHEDOPEN: the admin's two lists, built once per Home build (dashHtml is cached — HC) from the in-memory schedule */
+var TW = { mine: [], co: [], ex: { mine: false, co: false } }, TW_N = 6, TW_DAYS = 2;
+function two(t, all){
+  var b = addDays(t, TW_DAYS - 1), M = itemsOn(t, b, false), seen = {};
+  M.forEach(function(x){ seen[s(x.id)] = 1; });
+  TW.mine = M; TW.co = itemsOn(t, b, all).filter(function(x){ return !seen[s(x.id)]; });
+}
+function twDay(d){ var t = today(); if (d === t) return 'Today'; if (d === addDays(t, 1)) return 'Tomorrow'; try { return new Date(d + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }).replace(/,/g, ''); } catch (e) { return d; } }
+function twRows(L){ var h = '', last = ''; L.forEach(function(x){ var d = dayOf(x); if (d !== last) { last = d; h += '<div class="gc-pmf-dh" data-day="' + esc(d) + '">' + esc(twDay(d)) + '</div>'; } h += itemRow(x, false); }); return h; }
+function secBody(k){
+  var L = TW[k], ex = TW.ex[k], V = ex ? L : L.slice(0, TW_N);
+  if (!L.length) return '<div class="fh-empty gc-pmf-none">Nothing on the company schedule today or tomorrow. <button type="button" class="gc-pmf-lnk" data-pmf-a="schedw" data-v="all">Open the schedule ›</button></div>';
+  return '<div class="gc-pmf-today">' + twRows(V) + (!ex && L.length > TW_N ? '<button type="button" class="gc-pmf-more" data-pmf-a="twall" data-sec="' + k + '">Show all ' + L.length + ' ›</button>' : '') + '</div>';
+}
+function secHtml(k){
+  var L = TW[k]; if (k === 'mine' && !L.length) return '';   /* my own: only when there is one */
+  return '<div class="gc-pmf-tw" data-tw="' + k + '"><div class="fh-sec"><span>' + (k === 'mine' ? '👤 My schedule' : '🏢 Company schedule') + ' (' + L.length + ')</span><button type="button" data-pmf-a="schedw" data-v="' + (k === 'mine' ? 'mine' : 'all') + '">My Schedule ›</button></div>' + secBody(k) + '</div>';
+}
+/* Show all: the rest drawn now, in place (no Home redraw) */
+function twAll(k){ if (!TW[k]) return; TW.ex[k] = true; var box = D.querySelector('.gc-pmf-tw[data-tw="' + k + '"]'); if (!box) return; var old = box.querySelector('.gc-pmf-today'); if (!old) return; var tmp = D.createElement('div'); tmp.innerHTML = secBody(k); old.replaceWith(tmp.firstChild); }
 function dashHtml(a, h0){
   var k = K(), t = today(), all = a === 'admin' && seesAll();
   var qi = s(h0).indexOf('</div>'), rest = /^<div class="gc-ra-q"/.test(s(h0)) && qi > 0 ? s(h0).slice(qi + 6) : '';
-  var key = [a, t, C().schedule, C().projects, C().leads, C().users, k.apprCount(), vasOn(), myName(), SAVES, pausedOn(), rest, coF(), jmCount(), Math.floor(Date.now() / 30000), (W._gcApprPhone ? W._gcApprPhone.sig() : '')];   /* patch APPRPHONE: + the approvals acted on here */
+  var key = [a, t, C().schedule, C().projects, C().leads, C().users, k.apprCount(), vasOn(), myName(), SAVES, pausedOn(), rest, coF(), jmCount(), Math.floor(Date.now() / 30000), (W._gcApprPhone ? W._gcApprPhone.sig() : ''), TW.ex.mine, TW.ex.co];   /* patch FIELDSCHEDOPEN: + Show all */   /* patch APPRPHONE: + the approvals acted on here */
   if (HC.k && same(HC.k, key)) return HC.h;
-  var T = itemsOn(t, t, all), h = '<div class="gc-pmf" data-pmf-app="' + a + '">';
-  /* 1. Today */
-  h += '<div class="fh-sec"><span>📅 Today' + (all ? ' on the schedule' : '') + ' (' + T.length + ')</span><button type="button" data-pmf-a="sched">My Schedule ›</button></div>';
-  h += T.length ? '<div class="gc-pmf-today">' + T.slice(0, 8).map(function(x){ return itemRow(x, false); }).join('') + (T.length > 8 ? '<button type="button" class="gc-pmf-more" data-pmf-a="sched">All ' + T.length + ' today ›</button>' : '') + '</div>'
+  var adm = a === 'admin', T = adm ? [] : itemsOn(t, t, all), h = '<div class="gc-pmf" data-pmf-app="' + a + '">';
+  /* 1. Today (patch FIELDSCHEDOPEN: the admin — my schedule above the company's, today and tomorrow) */
+  if (adm) { two(t, all); h += secHtml('mine') + secHtml('co'); }
+  else h += '<div class="fh-sec"><span>📅 Today' + (all ? ' on the schedule' : '') + ' (' + T.length + ')</span><button type="button" data-pmf-a="sched">My Schedule ›</button></div>';
+  if (!adm) h += T.length ? '<div class="gc-pmf-today">' + T.slice(0, 8).map(function(x){ return itemRow(x, false); }).join('') + (T.length > 8 ? '<button type="button" class="gc-pmf-more" data-pmf-a="sched">All ' + T.length + ' today ›</button>' : '') + '</div>'
     : '<div class="fh-empty">Nothing on your schedule today. Tap <b>📅 New appointment</b> or <b>🛠 Schedule work</b>.</div>';
   /* 2. the quick actions — big tiles */
   var com = !hourly();
@@ -218472,6 +218517,9 @@ function onClick(ev){
     if (a === 'jmsg') return jmSheet();
     if (a === 'jmsg1') { closeSheets(); var jp = b.getAttribute('data-pid'); try { if (W._gcOpenJobMessages) W._gcOpenJobMessages(jp); else if (W._gcFP && proj(jp)) W._gcFP.run('fp-msg', proj(jp)); } catch (e) { warn(e); } return; }
     if (a === 'item') return openItem(b.getAttribute('data-id'));
+    if (a === 'twall') return twAll(b.getAttribute('data-sec'));   /* patch FIELDSCHEDOPEN */
+    if (a === 'schedw') { SV.who = seesAll() && b.getAttribute('data-v') === 'all' ? 'all' : 'mine'; SV.view = 'week'; return openSched({ reset: true }); }
+    if (a === 'itemjob') return openItemJob(b.getAttribute('data-id'), b.getAttribute('data-pid'));   /* patch FIELDSCHEDOPEN */
     if (a === 'bidev') { var bp = proj(b.getAttribute('data-pid')); if (bp && K() && K().openJob) { closeSheets(); leaveHome(); return K().openJob(bp); } return openLead(b.getAttribute('data-lead')); }   /* patch SCHEDFREEZE */
     if (a === 'fu') return fuSheet();
     if (a === 'papers') { var PD = papersDue(); return listSheet('📄 Paperwork due before the job can start (' + PD.length + ')', PD.map(function(p){ var m = []; try { m = arr(W._gcHazGate.missing(p)); } catch (e) {} return '<div class="gc-ra-item"><div class="t"><b>' + esc(p.name) + '</b><small>' + esc(m.length + ' paper' + (m.length === 1 ? '' : 's') + ' not in the customer\'s hands yet (' + m.join(', ') + ')') + '</small></div><div class="b"><button type="button" class="gc-ra-sm pri" data-ra-a="openjob" data-pid="' + esc(p.id) + '">Open</button></div></div>'; }), 'Every hazard paper is in the customer\'s hands. ✓'); }
@@ -218811,6 +218859,11 @@ function css(){
     '.gc-pmf .gc-pmf-today{display:flex;flex-direction:column;gap:6px}',
     '.gc-pmf-it{display:flex;align-items:center;gap:10px;width:100%;text-align:left;background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:10px 12px;min-height:54px;font:14px Inter,-apple-system,sans-serif;color:#111827;cursor:pointer}',
     '.gc-pmf-it .tm{flex:0 0 66px;font-weight:800;font-size:12.5px;color:#1d4ed8}.gc-pmf-it .tx{flex:1;min-width:0}.gc-pmf-it .tx b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.gc-pmf-it .tx small{display:block;color:#6b7280;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.gc-pmf-it .go{color:#9ca3af;font-size:20px}',
+    '.gc-pmf-itj{box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}.gc-pmf-itj:active{background:#f3f4f6}.gc-pmf-itj .go{flex:0 0 auto}.gc-pmf-itj{gap:8px;padding:8px 10px}.gc-pmf-itj .tm{flex-basis:60px;font-size:12px;white-space:nowrap}.gc-pmf-itj .tx b{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;line-height:1.25}',   /* patch FIELDSCHEDOPEN */
+    '.gc-pmf-ied{flex:0 0 auto;min-height:40px;padding:0 8px;border:1px solid #cbd5e1;border-radius:10px;background:#fff;color:#1d4ed8;font:700 12.5px Inter,-apple-system,sans-serif;white-space:nowrap;cursor:pointer}.gc-pmf-ied:active{background:#eff6ff}',
+    '.gc-pmf-dh{margin:6px 2px 0;font:800 11.5px Inter,sans-serif;color:#6b7280;text-transform:uppercase;letter-spacing:.04em}.gc-pmf-today>.gc-pmf-dh:first-child{margin-top:0}.gc-pmf-tw{margin-bottom:4px}',
+    '.gc-pmf-lnk{border:0;background:none;color:#1d4ed8;font:700 13px Inter,sans-serif;padding:8px 4px;min-height:40px;cursor:pointer}',
+    '@media (max-width:360px){.gc-pmf-it .tm{flex-basis:54px}.gc-pmf-ied{padding:0 8px;font-size:12px}}',
     '.gc-pmf-q{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:12px 0 8px}',
     '.gc-pmf-t{display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:3px;min-height:84px;background:#fff;border:1px solid #e5e7eb;border-radius:14px;padding:10px 12px;font:800 15px Inter,-apple-system,sans-serif;color:#111827;text-align:left;cursor:pointer;box-shadow:0 1px 2px rgba(16,24,40,.05)}',
     '.gc-pmf-q>button:last-child:nth-child(odd){grid-column:span 2}',
