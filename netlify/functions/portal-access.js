@@ -1812,7 +1812,10 @@ async function bidPapers(profileId, profile){
   return out;
 }
 function bidStatus(b){ return b.accepted ? 'accepted' : b.rejected ? 'rejected' : 'pending'; }
-function myBidOut(b){ return b ? { trade: clip(b.trade, 80), inclusions: clip(b.inclusions, 4000), exclusions: clip(b.exclusions, 4000), notesOwn: clip(b.notesOwn != null ? b.notesOwn : b.notes, 4000), files: arr(b.docs).filter(function(f){ return f && f.name; }).map(function(f){ return { name: clip(f.name, 160) }; }).slice(0, 10), lines: arr(b.lines).map(function(l){ return { id: s(l.id), amount: l.amount, note: clip(l.note, 300) }; }), id: s(b.id), amount: money(b.amount), notes: clip(b.notes, 4000), submittedAt: s(b.submittedAt), updatedAt: s(b.updatedAt), status: bidStatus(b), award: awardOut(b), hasPdf: bidHasPdf(b.docs) } : null; }
+function myBidOut(b){ return b ? { trade: clip(b.trade, 80), inclusions: clip(b.inclusions, 4000), exclusions: clip(b.exclusions, 4000), notesOwn: clip(b.notesOwn != null ? b.notesOwn : b.notes, 4000), files: arr(b.docs).filter(function(f){ return f && f.name; }).map(function(f){ return { name: clip(f.name, 160) }; }).slice(0, 10), lines: arr(b.lines).map(function(l){ return { id: s(l.id), amount: l.amount, note: clip(l.note, 300) }; }), id: s(b.id), amount: money(b.amount), notes: clip(b.notes, 4000), submittedAt: s(b.submittedAt), updatedAt: s(b.updatedAt), status: bidStatus(b), award: awardOut(b), hasPdf: bidHasPdf(b.docs),
+  /* patch BIDMANUAL (owner 12/1): part of the bid accepted — which parts, the accepted amount (no GrayCo names) */
+  partial: b.partial === true, acceptedAmount: b.partial === true ? money(b.acceptedAmount) : undefined,
+  parts: b.accept && b.accept.state && b.accept.state !== 'open' ? arr(b.accept.parts).map(function(p){ return { label: clip(p.label, 200), amount: p.amount == null ? null : money(p.amount), state: s(p.state), reason: clip(p.reason, 500) }; }).slice(0, 40) : undefined } : null; }
 /* patch BIDSCOPE: an awarded bid — when, the GrayCo PM to call, what GrayCo asks them to confirm (the CRM's award confirm sheet) */
 function awardOut(b){
   if (!b || !b.accepted) return null;

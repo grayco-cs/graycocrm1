@@ -94,6 +94,8 @@ try {
   ok('11 admin: "Material quotes" lists Demo Supply Co · $40,050.00 · lead time', /Demo Supply Co/.test(ad) && /\$40,050\.00/.test(ad) && /3 weeks/.test(ad), ad);
   await A.locator('[data-mq-admin]').scrollIntoViewIfNeeded(); await shot(A, 'supplier_admin_quotes');
   await A.locator('[data-mq-admin]').getByRole('button', { name: 'Accept', exact: true }).click();
+  /* patch BIDMANUAL (owner 12/1): a quote with several lines → Accept opens the inline part picker; Tick all → accept all of it */
+  if (await A.waitForSelector('[data-bm-picker] [data-bm-all]', { timeout: 8000 }).catch(() => null)) { await A.click('[data-bm-picker] [data-bm-all]'); await A.click('[data-bm-picker] [data-bm-go]'); }
   ok('12 accepted (saved)', await until(() => qrow() && qrow().data.status === 'accepted'), qrow() && qrow().data);
 
   /* ═══ Suppliers → link the CRM vendor (likely match by e-mail) ═══ */

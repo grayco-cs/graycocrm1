@@ -308,8 +308,10 @@ async function subBids(jobId){
   const out = rows.map(r => r.data || {}).filter(b => b.id && !b.fromEmailBid).map(b => {   /* patch BIDSCOPE: an e-mailed bid's portal copy is listed once (as the e-mail) */
     const u = byId[s(b.userId)] || byEmail[low(b.userEmail)] || {};
     const viaPortal = s(b.via) === 'portal' || !!(u.crmSubId || u.bidsRequested);
-    return { source: viaPortal ? 'subportal' : 'portal', id: s(b.id), sub: s(b.userName || u.name), company: s(b.userCompany || u.company), email: low(b.userEmail || u.email),
-      trade: s(b.trade) || tradeOf(u, crmByEmail, b.userEmail || u.email), amount: b.amount == null || b.amount === '' ? null : Number(b.amount),
+    const BPS = require('./_lib/bidparts.js').summary(b, 'bids');   /* patch BIDMANUAL: part of it accepted → the accepted amount everywhere (compare, estimate, award) */
+    return { source: b.manual ? 'manual' : viaPortal ? 'subportal' : 'portal', id: s(b.id), manual: !!b.manual, enteredBy: b.manual ? s(b.enteredBy && (b.enteredBy.name || b.enteredBy.email)) : undefined, receivedVia: b.manual ? s(b.receivedVia) : undefined,
+      partial: BPS.state === 'partial', partLabel: BPS.state === 'partial' ? BPS.label : '', bidAmount: b.amount == null || b.amount === '' ? null : Number(b.amount), sub: s(b.userName || u.name), company: s(b.userCompany || u.company), email: low(b.userEmail || u.email),
+      trade: s(b.trade) || tradeOf(u, crmByEmail, b.userEmail || u.email), amount: BPS.state === 'partial' ? BPS.amount : b.amount == null || b.amount === '' ? null : Number(b.amount),
       files: arr(b.docs).map(fileOut), at: s(b.submittedAt || b.updatedAt), awarded: !!b.accepted, notSelected: !b.accepted && !!b.rejected, scope: s(b.scope).slice(0, 3000),
       notes: s(b.notes).slice(0, 3000), awardMailedAt: s(b.awardMailedAt), lang: langOf(u, crmByEmail[low(b.userEmail || u.email)]),
       phone: s(b.userPhone || u.phone), late: !!b.late, lateAt: s(b.lateAt), lateChangedAt: s(b.lateChangedAt), read: readOut(b.read),   /* patch LATEBID: ⏰ Late bid */
@@ -584,8 +586,12 @@ async function award(who, b){
     const row = await SP.getRow('bids', id); if (!row || (s(b.jobId) && row.job_id !== s(b.jobId))) return { code: 404, error: 'No such sub bid.' };
     const d = row.data || {}, email = low(d.userEmail) || low((us.find(u => s(u.id) === s(d.userId)) || {}).email);
     awardedTrade = s(d.trade); awardedEmail = email;
-    if (on) out.mail = await mailTo(email, s(d.trade) || s(b.trade), d.amount, s(d.awardMailedAt));
+    if (on) out.mail = await mailTo(email, s(d.trade) || s(b.trade), (function(){ try { const sm = require('./_lib/bidparts.js').summary(d, 'bids'); return sm.state === 'partial' ? sm.amount : d.amount; } catch (e) { return d.amount; } })(), s(d.awardMailedAt));   /* patch BIDMANUAL: the accepted amount */
     const bid = Object.assign({}, d, on ? { accepted: true, rejected: false, acceptedAt: at, acceptedBy: who.email, awardPm: pm, awardExclusions: exclusions, awardPo: awardPo } : { accepted: false, acceptedAt: '', awardPo: '' }, out.mail.sent ? { awardMailedAt: at } : {});
+    /* patch BIDMANUAL: 🏆 Award of a bid with no part picked = all of it; ↩ Undo → every part open again (kept in acceptLog) */
+    try { const BPX2 = require('./_lib/bidparts.js'), sm0 = BPX2.summary(d, 'bids');
+      if (!on && sm0.state !== 'open') { BPX2.setAll(bid, 'bids', 'open', { email: who.email, name: who.name }, at, '↩ award taken off in the CRM'); bid.accepted = false; }
+      else if (on && sm0.state === 'open') BPX2.setAll(bid, 'bids', 'accepted', { email: who.email, name: who.name }, at, '🏆 awarded in the CRM'); } catch (e) {}
     /*AWARDFLOW: the other portal bids on this job in the same trade → Not selected (Undo puts them back) */
     const others = [];
     try {

@@ -558,7 +558,7 @@ function supplierJobView(j){
   v.materialList = noPrices(j.materialList);   /* patch BIDSITE3: never a price */
   return v;
 }
-const MQ_STATUS = ['submitted', 'accepted', 'declined'];
+const MQ_STATUS = ['submitted', 'accepted', 'declined'];   /* patch BIDMANUAL: + 'partial' (set only by bid-parts, never by a save) */
 function mqLines(v){
   return arr(v).slice(0, 200).map(function(l, i){
     const qty = num(l.qty), price = num(l.unitPrice);
@@ -668,8 +668,8 @@ async function withSupplierMaterials(list){
   return list.map(function(j){
     if (!materialsShown(j)) return j;
     const qs = rows.filter(function(r){ return r.job_id === j.id; }).map(function(r){ return r.data || {}; }).filter(function(q){ return q.status !== 'declined'; });
-    const acc = qs.filter(function(q){ return q.status === 'accepted'; }), use = acc.length ? acc : qs;
-    const out = use.map(function(q){ return { lines: arr(q.lines).map(function(l){ return { desc: s(l.desc), spec: s(l.spec), qty: num(l.qty), unit: s(l.unit) }; }).filter(function(l){ return l.desc; }), leadTime: s(q.leadTime) }; }).filter(function(q){ return q.lines.length; });
+    const acc = qs.filter(function(q){ return q.status === 'accepted' || q.status === 'partial'; }), use = acc.length ? acc : qs;   /* patch BIDMANUAL: + partly accepted (its accepted lines only) */
+    const out = use.map(function(q){ const ok = q.status === 'partial' ? BPT().acceptedParts(q, 'mquotes').map(function(p){ return p.key; }) : null; return { lines: arr(q.lines).filter(function(l, i){ return !ok || ok.indexOf('l:' + (s(l.id) || String(i + 1))) > -1; }).map(function(l){ return { desc: s(l.desc), spec: s(l.spec), qty: num(l.qty), unit: s(l.unit) }; }).filter(function(l){ return l.desc; }), leadTime: s(q.leadTime) }; }).filter(function(q){ return q.lines.length; });
     return out.length ? Object.assign({}, j, { supplierMaterials: out }) : j;
   });
 }
@@ -700,7 +700,7 @@ async function loadKey(who, key, ctx){
       return all.filter(function(r){ return r.id === sc.me || (r.data.role === 'admin' && staff.has(low(r.email))); })
         .map(function(r){ return r.id === sc.me ? r.data : pick(r.data, STAFF_PUBLIC_FIELDS); });
     }
-    if (key === 'mquotes') return sc.supplier ? sc.myQuotes.map(function(r){ return r.data; }) : [];   /* patch SUPPLIER: their own quotes only */
+    if (key === 'mquotes') return sc.supplier ? sc.myQuotes.map(function(r){ return BPT().subView(r.data, 'mquotes'); }) : [];   /* patch BIDMANUAL: which lines were accepted, no GrayCo names */   /* patch SUPPLIER: their own quotes only */
     if (key === 'jobs' && sc.supplier) {   /* patch SUPPLIER */
       const ps = await poSync(Object.keys(sc.jobs).map(function(id){ return sc.jobs[id].data; }), { noAssign: true, by: 'bidpo-sync' });
       return (await estFill(ps.jobs, ctx)).map(function(j){ const v = supplierJobView(j); v.quotable = !!sc.quotable[j.id]; return v; });
@@ -768,7 +768,7 @@ async function loadKey(who, key, ctx){
 // A sub's own bids, plus — only where GrayCo turned on results sharing for that job — their
 // place among the bids (and, for "full", the amounts with no names). Nothing else of anyone else.
 async function bidsWithResults(sc){
-  const mine = sc.myBids.map(function(r){ return clone(r.data); });
+  const mine = sc.myBids.map(function(r){ return BPT().subView(clone(r.data), 'bids'); });   /* patch BIDMANUAL: which parts were accepted, no GrayCo names */
   const shareJobs = mine.map(function(b){ return sc.jobs[b.jobId] && sc.jobs[b.jobId].data; })
     .filter(function(j){ return j && j.bidResultsSharing && j.bidResultsSharing !== 'private'; })
     .map(function(j){ return j.id; });
@@ -861,7 +861,8 @@ async function saveCollection(who, key, upsert, del, ctx){
           const old = existing[rec0.id] && existing[rec0.id].data; if (!old) continue;
           const st = MQ_STATUS.indexOf(s(rec0.status)) > -1 ? s(rec0.status) : old.status;
           const rec = Object.assign({}, old, { status: st, gcNote: s(rec0.gcNote).slice(0, 2000) });
-          if (st !== old.status) { rec.decidedAt = new Date().toISOString(); rec.decidedBy = who.email; }
+          if (st !== old.status) { rec.decidedAt = new Date().toISOString(); rec.decidedBy = who.email;
+            BPT().setAll(rec, 'mquotes', st === 'accepted' ? 'accepted' : st === 'declined' ? 'declined' : 'open', { email: who.email, name: s(who.profile && who.profile.name) }, rec.decidedAt, 'the whole quote (one button)'); }   /* patch BIDMANUAL: every line follows; kept in acceptLog */
           if (st === 'accepted' && old.status !== 'accepted' && !old.acceptMailedAt && okEmail(low(old.userEmail))) { rec.acceptMailedAt = new Date().toISOString(); notes.push({ kind: 'accepted-mail', email: low(old.userEmail), jobId: s(old.jobId), quote: true }); }   /* patch BIDSITE3 C */
           rows.push(rowFor('mquotes', rec));
         }
@@ -910,6 +911,11 @@ async function saveCollection(who, key, upsert, del, ctx){
         if (key === 'bids') {   /* patch BIDSITE3 C: an admin accepts a sub's bid on the bid site → "Your bid was accepted" (once; the CRM's 🏆 Award stamps the same) */
           const old = existing[rec.id] && existing[rec.id].data;
           if (old && old.awardMailedAt && !rec.awardMailedAt) rec.awardMailedAt = old.awardMailedAt;
+          /* patch BIDMANUAL: which parts were accepted is the server's (Accept → bid-parts); the old one-button yes / no makes every part follow */
+          if (old) { ['partState', 'acceptLog', 'accept', 'acceptedAmount', 'partial', 'fileAmounts', 'source', 'manual', 'enteredBy', 'enteredAt', 'invite', 'inviteLog', 'acceptMails', 'linkedAt', 'linkedVia'].forEach(function(k){ if (old[k] !== undefined) rec[k] = old[k]; else delete rec[k]; });
+            const yes = rec.accepted === true, no = rec.rejected === true;
+            if (yes !== (old.accepted === true) || no !== (old.rejected === true)) { const keep = { acceptedAt: rec.acceptedAt, acceptedBy: rec.acceptedBy, rejectedAt: rec.rejectedAt, rejectedBy: rec.rejectedBy };
+              BPT().setAll(rec, 'bids', yes ? 'accepted' : no ? 'declined' : 'open', { email: who.email, name: s(who.profile && who.profile.name) }, new Date().toISOString(), 'the whole bid (one button)'); Object.assign(rec, keep); } }
           if (rec.accepted === true && !(old && old.accepted === true) && !rec.awardMailedAt && okEmail(low(rec.userEmail || (old && old.userEmail)))) { rec.awardMailedAt = new Date().toISOString(); notes.push({ kind: 'accepted-mail', email: low(rec.userEmail || old.userEmail), jobId: s(rec.jobId || (old && old.jobId)), quote: false }); }
         }
         rows.push(rowFor(key, rec));
@@ -934,6 +940,8 @@ async function saveCollection(who, key, upsert, del, ctx){
         const prev = old ? old.data : null;
         const jobId = prev ? prev.jobId : s(x.jobId);
         if (prev && prev.status && prev.status !== 'submitted') throw Fail(409, 'GrayCo has already decided on this quote; it can no longer be changed.');
+        if (prev && prev.manual) throw Fail(409, 'GrayCo entered this quote from the one you sent them — send a new quote here, or message GrayCo to change it.');   /* patch BIDMANUAL */
+        if (prev && prev.partState && Object.keys(prev.partState).some(function(k){ return prev.partState[k] && prev.partState[k].state !== 'open'; })) throw Fail(409, 'GrayCo has already decided on part of this quote; it can no longer be changed.');
         if (!sc.quotable[jobId]) throw Fail(403, 'This job is not open for material quotes.');
         checkRefs(x, prev, me);
         const lines = mqLines(x.lines);
@@ -958,6 +966,7 @@ async function saveCollection(who, key, upsert, del, ctx){
         const prev = old ? old.data : null;
         const jobId = prev ? prev.jobId : s(x.jobId);
         if (prev && (prev.accepted || prev.rejected)) throw Fail(409, 'This bid has already been decided by GrayCo and can no longer be changed.');
+        if (prev && prev.manual) throw Fail(409, 'GrayCo entered this bid from the one you sent them — send a new bid here, or message GrayCo to change it.');   /* patch BIDMANUAL */
         if (!sc.biddable[jobId]) throw Fail(403, 'This job is not open for bids.');
         checkRefs(x, prev, me);
         const b = Object.assign({}, prev || {}, {
@@ -1207,6 +1216,7 @@ async function register(body){
   if (svTok) { const sent = await svMail(profile, svTok); await svText(profile, svCode); return { ok: true, approved: false, verify: true, sent: !!sent, message: SV_MSG }; }   /* SIGNUPVERIFY · LATECODE: + the code by GrayCo text */
   if (tmatch.ask) { try { await TEAM().add(TEAM().keySub(tmatch.ask.id), { name: p.name, email: email, phone: p.phone }, { email: email, name: s(p.name), role: 'signup' }, { kind: 'sub', companyName: tmatch.ask.company, status: 'requested', via: 'request', primary: { email: tmatch.ask.email, phone: tmatch.ask.phone } }); } catch (e) { console.warn('[subportal] join request', e.message); } }
   if (invited) await upsertRows([rowFor('invites', Object.assign({}, inv.data, { usedAt: new Date().toISOString(), usedBy: profile.id }))], email);
+  try { await bmLinkSignup(profile, invited ? inv.data : null); } catch (e) { console.warn('[subportal] manual bids', e.message); }   /* patch BIDMANUAL: the bids GrayCo entered for them */
   try { await notify({ kind: 'registered', user: profile }); } catch (e) { console.warn('[subportal] mail', e.message); }
   return { ok: true, approved: profile.approved, paperToken: paperToken(profile.id) };   /* patch SIGNUPPAPERS: upload the papers right after signing up */
 }
@@ -1296,7 +1306,9 @@ async function svConfirmRow(u, via){   /* patch LATECODE: the confirm itself —
   delete prof.emailVerify; delete prof.onConfirm;
   if (oc.approved === true) { prof.approved = true; ['approvedAuto', 'invitedJobId', 'vetPending'].forEach(function(k){ if (oc[k] !== undefined) prof[k] = oc[k]; }); }
   await upsertRows([rowFor('users', prof)], low(prof.email));
-  if (oc.inviteId) { try { const ir = await getRow('invites', oc.inviteId); if (ir && ir.data && !ir.data.usedAt) await upsertRows([rowFor('invites', Object.assign({}, ir.data, { usedAt: now, usedBy: prof.id }))], low(prof.email)); } catch (e) {} }
+  let bmInv = null;
+  if (oc.inviteId) { try { const ir = await getRow('invites', oc.inviteId); bmInv = ir && ir.data; if (ir && ir.data && !ir.data.usedAt) await upsertRows([rowFor('invites', Object.assign({}, ir.data, { usedAt: now, usedBy: prof.id }))], low(prof.email)); } catch (e) {} }
+  try { await bmLinkSignup(prof, bmInv); } catch (e) {}   /* patch BIDMANUAL: the confirmed e-mail → the bids GrayCo entered for it */
   if (prof.wantsJoin && prof.wantsJoin.companyId) { try { const c = await getRow('users', prof.wantsJoin.companyId); if (c && c.data) await TEAM().add(TEAM().keySub(c.data.id), { name: prof.name, email: prof.email, phone: prof.phone }, { email: prof.email, name: s(prof.name), role: 'signup' }, { kind: 'sub', companyName: c.data.company, status: 'requested', via: 'request', primary: { email: c.data.email, phone: c.data.phone } }); } catch (e) {} }
   try { await notify({ kind: 'registered', user: prof }); } catch (e) { console.warn('[subportal] mail', e.message); }   /* the office's card / e-mail only now */
   return prof;
@@ -2645,7 +2657,7 @@ async function mrToPo(d, job){
   const pid = s(job && job.crmProjectId); if (!pid) return { id: '', why: 'no CRM job linked' };
   let proj = {}; try { proj = arr((await crmData()).projects).find(function(x){ return s(x.id) === pid; }) || {}; } catch (e) {}
   let sup = { name: '', id: '' };
-  try { const q = (await listRows([eq('collection', 'mquotes'), eq('job_id', s(job.id))])).map(function(r){ return r.data || {}; }).find(function(x){ return x.status === 'accepted'; });
+  try { const q = (await listRows([eq('collection', 'mquotes'), eq('job_id', s(job.id))])).map(function(r){ return r.data || {}; }).find(function(x){ return x.status === 'accepted' || x.status === 'partial'; });   /* patch BIDMANUAL: + partly accepted */
     if (q) { const u = await getRow('users', s(q.userId)); sup = { name: s(q.userCompany), id: s(u && u.data && u.data.crmVendorId) }; } } catch (e) {}
   const at = new Date().toISOString(), item = { desc: d.item, qty: num(d.qty) || 1, unit: s(d.unit), cost: 0, note: 'Requested by ' + s(d.userCompany) + ': ' + s(d.reason).slice(0, 300), matreqId: d.id };
   let made = null;
@@ -2747,6 +2759,170 @@ async function crmMarkRead(who, ids){
   await fetch(sbUrl() + '/rest/v1/gc_portal_msg?party=eq.' + encodeURIComponent('s:' + s(sub.id)) + '&side=eq.gc&read_at=is.null&id=in.(' + ids.map(function(x){ return '"' + x + '"'; }).join(',') + ')',
     { method: 'PATCH', headers: H({ Prefer: 'return=minimal' }), body: JSON.stringify({ read_at: new Date().toISOString() }) });
 }
+/* ═══ patch BIDMANUAL (owner 12/1) — part of a bid / quote accepted; bids we got off the portal; invite them to the portal ═══
+   "if they send in multiple quotes be able to accept some part of the quote and not all when we accept, also be able to manually add
+   bids here we got off portal so we can have them in the same place like we got a plumbing and hvac bid not in portal i want to post who
+   it is the pdf price etc and if they aren't in the portal then send invite to email to sign up in portal"
+   · bid-parts   (Accept on the bid site's sub bids / material quotes): accept the picked parts (lines, or the attached files with the
+                 amount of each), decline the rest with a reason, or leave it open — rules in _lib/bidparts.js. Who / when / which parts in
+                 acceptLog (never purged). The sub / supplier's "accepted" e-mail lists ONLY the accepted parts and the accepted amount; a
+                 material quote's accepted lines go on a DRAFT supplier PO on the linked CRM job (never sent by itself).
+   · bid-manual  (＋ Add a bid we got outside the portal): stored as a bid / material quote like a portal one (source 'manual', enteredBy),
+                 so it shows, compares, accepts (in part too) and feeds the estimate the same way — tagged "entered by GrayCo".
+   · bid-acct    is that company / e-mail on the GrayCo portal? (by e-mail, then company name / phone — the one sub matcher, sub-match.js)
+   · bid-invite  📨 Invite to sign up (a person's click; ticked by default when saving a manual bid): the bid-site invite e-mail with a
+                 sign-up link for THIS job; when they sign up the manual bid is put on their new account. Like every bid-site invite it
+                 goes out in ⏸ data-entry mode (owner 11/20); e-mail off → held, said so. Never to a customer's e-mail.
+   · who:        an admin, an estimator or the office — and the job's PM on their own job (gc_staff / the CRM's people list roles,
+                 never names). */
+function BPT(){ return require('./_lib/bidparts.js'); }
+async function bmRole(who, job){
+  if (!who || !who.isAdmin) return { can: false, role: '', why: 'GrayCo staff only.' };
+  let txt = low(who.staff && who.staff.role);
+  try { const r = await fetch(sbUrl() + '/rest/v1/gc_staff?select=profile,role&email=eq.' + encodeURIComponent(who.email), { headers: H() });
+    if (r.ok) { const row = arr(await r.json()).find(function(x){ return !x.email || low(x.email) === who.email; }); if (row) txt += ' ' + low(row.profile) + ' ' + low(row.role); } } catch (e) {}
+  try { const u = (await crmUsers()).find(function(x){ return x && low(x.email) === who.email && x.active !== false; }); if (u) txt += ' ' + low(u.role) + ' ' + low(u.profile) + ' ' + low(u.title); } catch (e) {}
+  const role = /\b(admin|owner)\b/.test(txt) ? 'admin' : /estimat/.test(txt) ? 'estimator' : /office/.test(txt) ? 'office' : /\bpm\b|project manager/.test(txt) ? 'pm' : 'staff';
+  if (role === 'admin' || role === 'estimator' || role === 'office') return { can: true, role: role };
+  const me = s(who.profile && who.profile.id);
+  if (job && me && (s(job.pmId) === me || low(job.pmEmail) === who.email)) return { can: true, role: 'pm' };
+  return { can: false, role: role, why: 'Only an admin, an estimator, the office or this job\'s PM accepts or adds bids.' };
+}
+const BM_KINDS = { bids: 1, mquotes: 1 };
+async function bmJob(jobId){ const jr = okId(s(jobId)) ? await getRow('jobs', s(jobId)) : null; if (!jr || isGone(jr.data)) throw Fail(404, 'No such bid job.'); return jr.data; }
+/* the portal account of a company / e-mail: e-mail first, then the company name / phone (sub-match.js) */
+async function bmAccount(x){
+  const users = (await listRows([eq('collection', 'users')])).map(function(r){ return r.data || {}; }).filter(function(u){ return (u.role === 'sub' || u.role === 'supplier') && u.id; });
+  const email = low(x && x.email);
+  const view = function(u, why){ return { onPortal: true, userId: s(u.id), company: s(u.company), name: s(u.name), email: low(u.email), role: u.role, approved: u.approved === true, why: why }; };
+  if (okEmail(email)) { const u = users.find(function(y){ return low(y.email) === email; }); if (u) return view(u, 'e-mail'); }
+  let m = { kind: 'none' };
+  try { m = require('../../sub-match.js').match({ company: s(x && x.company), phone: s(x && x.phone) }, users.map(function(u){ return { id: u.id, company: u.company, dba: u.dbaName, phone: u.phone, name: u.company }; })); } catch (e) {}
+  if (m.kind === 'strong' && m.rec) { const u = users.find(function(y){ return y.id === m.rec.id; }); if (u) return view(u, m.why); }
+  if (m.kind === 'weak' && m.cands && m.cands.length) { const u = users.find(function(y){ return y.id === m.cands[0].rec.id; }); if (u) return { onPortal: false, maybe: { company: s(u.company), name: s(u.name), why: m.cands[0].why } }; }
+  return { onPortal: false };
+}
+/* never invite a customer: the e-mail of a CRM job / lead / customer that is not also a CRM sub / vendor */
+async function bmCustomer(email){
+  let d = {}; try { d = await kvRead(['projects', 'leads', 'customers', 'subs', 'vendors']); } catch (e) { return false; }
+  const trade = {}; arr(d.subs).concat(arr(d.vendors)).forEach(function(v){ [v.email, v.repEmail, v.billingEmail, v.contactEmail].forEach(function(e){ if (okEmail(low(e))) trade[low(e)] = 1; }); });
+  if (trade[email]) return false;
+  return arr(d.projects).concat(arr(d.leads), arr(d.customers)).some(function(p){ return [p.email, p.clientEmail, p.customerEmail, p.homeownerEmail, p.email2].some(function(e){ return low(e) === email; }); });
+}
+async function bmSave(kind, rec, by){ await upsertRows([rowFor(kind, rec)], by); }
+/* a material quote's accepted lines → ONE draft supplier PO on the linked CRM job (gc_kv gc_supplier_pos, PO_mq_<quote id>); never sent by
+   itself; nothing accepted any more → that draft is cancelled (kept); a PO already sent is not touched (the CRM changes it) */
+async function bmQuotePo(q, job, who){
+  const pid = s(job && job.crmProjectId); if (!pid) return { id: '', why: 'the bid job is not linked to a CRM job — make the PO in the CRM' };
+  let proj = {}; try { proj = arr((await crmData()).projects).find(function(x){ return s(x.id) === pid; }) || {}; } catch (e) {}
+  let vendorId = ''; try { const u = s(q.userId) ? await getRow('users', s(q.userId)) : null; vendorId = s(u && u.data && u.data.crmVendorId); } catch (e) {}
+  const parts = BPT().acceptedParts(q, 'mquotes'), sm = BPT().summary(q, 'mquotes'), at = new Date().toISOString(), id = 'PO_mq_' + s(q.id).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 60);
+  const items = parts.map(function(p){ return { desc: p.label, qty: p.qty == null ? 1 : p.qty, unit: p.unit, cost: p.price == null ? p.amount : p.price, mquoteId: s(q.id), partKey: p.key }; });
+  let out = { id: id };
+  const res = await kvListUpd('gc_supplier_pos', function(list){
+    const i = list.findIndex(function(x){ return x && s(x.id) === id; }), po = i > -1 ? list[i] : null;
+    if (po && !/^(draft|cancel+ed)$/i.test(s(po.status))) { out = { id: id, poNo: s(po.poNo), locked: true, why: 'the PO was already sent — change it in the CRM' }; return null; }
+    if (!items.length) { if (!po || /^cancel/i.test(s(po.status))) { out = { id: '', why: 'nothing accepted' }; return null; } list[i] = Object.assign({}, po, { status: 'cancelled', cancelledAt: at, cancelledBy: who.email, cancelledWhy: 'nothing on the quote is accepted now', updatedAt: at }); out = { id: id, cancelled: true }; return { list: list }; }
+    const n = list.filter(function(x){ return x && s(x.pid) === pid && /^PO_mq_/.test(s(x.id)); }).length;
+    const row = Object.assign({}, po || { id: id, pid: pid, poNo: (s(proj.autoPO) || s(job.poNumber) || 'PO') + '-Q' + (n + 1), createdAt: at, by: 'Bid site material quote' },
+      { supplier: s(q.userCompany), vendorId: vendorId || s(po && po.vendorId), items: items, cost: sm.amount, status: 'draft', mquoteId: s(q.id), quoteTotal: sm.total, quoteLabel: sm.label, updatedAt: at, updatedBy: who.email });
+    delete row.cancelledAt; delete row.cancelledBy; delete row.cancelledWhy;
+    if (i > -1) list[i] = row; else list.push(row);
+    out = { id: id, poNo: row.poNo, items: items.length, cost: sm.amount };
+    return { list: list, check: function(l){ return l.some(function(x){ return x && s(x.id) === id && arr(x.items).length === items.length; }); } };
+  });
+  if (!res.ok) return Object.assign(out, { error: 'The purchase order list could not be saved.' });
+  return out;
+}
+async function bidParts(who, b){
+  const kind = s(b.kind); if (!BM_KINDS[kind]) throw Fail(400, 'Bid or material quote?');
+  const id = s(b.id), row = okId(id) ? await getRow(kind, id) : null; if (!row) throw Fail(404, 'No such ' + (kind === 'mquotes' ? 'quote.' : 'bid.'));
+  const job = await bmJob(row.data.jobId), perm = await bmRole(who, job); if (!perm.can) throw Fail(403, perm.why);
+  if (b.preview) return { ok: true, parts: BPT().view(row.data, kind), summary: BPT().summary(row.data, kind) };   /* the picker */
+  const by = { email: who.email, name: s(who.profile && who.profile.name) || who.email };
+  const r = BPT().decide(row.data, kind, { accept: b.accept, decline: b.decline, reopen: b.reopen, amounts: b.amounts, reason: b.reason }, by);
+  if (!r.ok) throw Fail(400, r.error);
+  const rec = r.rec, out = { ok: true, summary: r.sm, mail: { sent: false } };
+  /* the "accepted" e-mail: only when parts were newly accepted; it lists the accepted parts only */
+  const to = low(rec.userEmail || rec.contactEmail);
+  if (r.newly.length && okEmail(to) && (rec.userId || !rec.manual)) {
+    try { const parts = BPT().acceptedParts(rec, kind); out.mail = await require('./_lib/bidmail.js').accepted(job, to, kind === 'mquotes', { parts: parts, summary: r.sm }); } catch (e) { out.mail = { sent: false, error: s(e && e.message) }; }
+    if (out.mail && out.mail.sent) { rec[kind === 'mquotes' ? 'acceptMailedAt' : 'awardMailedAt'] = new Date().toISOString(); rec.acceptMails = arr(rec.acceptMails).concat([{ at: new Date().toISOString(), to: to, parts: BPT().acceptedParts(rec, kind).map(function(p){ return p.key; }), amount: r.sm.amount }]); }
+  } else if (r.newly.length && rec.manual && !rec.userId) out.mail = { sent: false, skipped: 'entered by GrayCo — they are not on the portal (📨 Invite them to sign up)' };
+  await bmSave(kind, rec, who.email);
+  if (kind === 'mquotes') { try { out.po = await bmQuotePo(rec, job, who); } catch (e) { out.po = { error: s(e && e.message) }; } }
+  out.record = (await signAll({ r: rec })).r;
+  return out;
+}
+async function bidManual(who, b){
+  const kind = s(b.kind); if (!BM_KINDS[kind]) throw Fail(400, 'Bid or material quote?');
+  const job = await bmJob(b.jobId), perm = await bmRole(who, job); if (!perm.can) throw Fail(403, perm.why);
+  const by = { email: who.email, name: s(who.profile && who.profile.name) || who.email };
+  const m = BPT().manualRecord(kind, Object.assign({}, b, { jobId: job.id }), by, { id: (kind === 'mquotes' ? 'mqm_' : 'bm_') + Date.now().toString(36) + crypto.randomBytes(3).toString('hex') });
+  if (m.error) throw Fail(400, m.error);
+  const rec = m.rec; cleanFiles(rec);
+  if (JSON.stringify(rec).length > MAX_ROW) throw Fail(413, 'That record is too big to save.');
+  const acct = await bmAccount({ email: rec.contactEmail, company: rec.userCompany, phone: rec.contactPhone });
+  if (acct.onPortal) Object.assign(rec, { userId: acct.userId, userEmail: acct.email || rec.userEmail, linkedVia: 'match: ' + acct.why, linkedAt: rec.enteredAt });
+  rec.log = [{ at: rec.enteredAt, by: by.email, what: '✍ Entered by GrayCo (received by ' + rec.receivedVia + ' on ' + rec.receivedAt + ')' }];
+  await bmSave(kind, rec, who.email);
+  const out = { ok: true, account: acct, invite: null };
+  if (!acct.onPortal && b.invite !== false && okEmail(rec.contactEmail)) out.invite = await bmInviteSend(who, kind, rec, job);
+  out.record = (await signAll({ r: (await getRow(kind, rec.id)).data })).r;
+  return out;
+}
+async function bmInviteSend(who, kind, rec, job){
+  const email = low(rec.contactEmail || rec.userEmail), at = new Date().toISOString(), supplier = kind === 'mquotes';
+  const done = async function(st){ rec.invite = Object.assign({ at: at, by: who.email }, st); rec.inviteLog = arr(rec.inviteLog).concat([rec.invite]); await bmSave(kind, rec, who.email); return rec.invite; };
+  if (s(rec.userId)) return { state: 'on-portal', why: 'They are on the GrayCo portal already.' };
+  if (!okEmail(email)) return done({ state: 'no-email', why: 'No e-mail on this bid — add one to invite them.' });
+  if (await bmCustomer(email)) return done({ state: 'refused', why: 'That e-mail belongs to a customer — GrayCo never sends a bid-site invite to a customer.' });
+  const acct = await bmAccount({ email: email, company: rec.userCompany, phone: rec.contactPhone });
+  if (acct.onPortal) { Object.assign(rec, { userId: acct.userId, userEmail: acct.email || email, linkedVia: 'match: ' + acct.why, linkedAt: at }); return done({ state: 'on-portal', why: 'Already on the portal (' + acct.company + ') — the bid is on their account.' }); }
+  const BI = require('./_lib/bidinvite.js');
+  const have = (await listRows([eq('collection', 'invites'), eq('job_id', s(job.id))])).find(function(r){ return low(r.email) === email && !(r.data && r.data.usedAt); });
+  const inv = Object.assign({}, have ? have.data : BI.newInvite(s(job.id), email, who.email, 'manual-bid'), { as: supplier ? 'supplier' : 'sub', company: s(rec.userCompany).slice(0, 120), name: s(rec.contactName).slice(0, 120) });
+  inv.manual = arr(inv.manual).filter(function(x){ return !(x.kind === kind && x.id === rec.id); }).concat([{ kind: kind, id: s(rec.id) }]);
+  /* the owner's 11/20 rule (patch BIDINVITE): a bid-site invite to a sub / supplier is not a customer send — it goes out in ⏸ data-entry
+     mode too (tagged 'trade'); e-mail switched off (PORTAL_MAIL_OFF) → held, said so */
+  if (mailOff()) {
+    inv.heldAt = at; await upsertRows([rowFor('invites', inv)], who.email);
+    return done({ state: 'held', inviteId: inv.id, why: '✉️ Bid-site e-mail is off (PORTAL_MAIL_OFF) — the invite is held (nothing was sent). Press 📨 Invite again once e-mail is on.' });
+  }
+  const BMl = require('./_lib/bidmail.js'); let sw = {}; try { sw = await BMl.cfg(); } catch (e) { sw = { invite: true }; }
+  let sent = false, why = '';
+  if (sw.invite === false) why = 'switched off (Admin → 📧 Bid site e-mails → Invitation to bid)';
+  else { const m = BMl.inviteMail(job, BI.link(inv, false, supplier), false, supplier, false); try { sent = !!(await BI.sendMail(email, m)); } catch (e) { sent = false; } if (!sent) why = 'the e-mail could not be sent'; }
+  if (sent) { inv.mailedAt = at; inv.mailedBy = who.email; delete inv.heldAt; }
+  inv.sends = arr(inv.sends).concat([{ at: at, by: who.email, email: sent }]).slice(-20);
+  await upsertRows([rowFor('invites', inv)], who.email);
+  return done(sent ? { state: 'sent', inviteId: inv.id, to: email } : { state: 'not-sent', inviteId: inv.id, why: why });
+}
+async function bidInvite(who, b){
+  const kind = s(b.kind); if (!BM_KINDS[kind]) throw Fail(400, 'Bid or material quote?');
+  const row = okId(s(b.id)) ? await getRow(kind, s(b.id)) : null; if (!row) throw Fail(404, 'No such bid.');
+  const job = await bmJob(row.data.jobId), perm = await bmRole(who, job); if (!perm.can) throw Fail(403, perm.why);
+  const rec = Object.assign({}, row.data);
+  if (okEmail(low(b.email)) && !s(rec.userId)) { rec.contactEmail = low(b.email); rec.userEmail = low(b.email); }
+  const invite = await bmInviteSend(who, kind, rec, job);
+  return { ok: true, invite: invite, record: (await signAll({ r: (await getRow(kind, rec.id)).data })).r };
+}
+/* a new account (invite link, or a sign-up with the same e-mail once it is confirmed) → the manual bids / quotes GrayCo entered for it */
+async function bmLinkSignup(profile, inviteData){
+  if (!profile || !profile.id) return 0;
+  const email = low(profile.email), want = {}; arr(inviteData && inviteData.manual).forEach(function(x){ want[s(x.kind) + '/' + s(x.id)] = 1; });
+  const rows = [], at = new Date().toISOString();
+  for (const kind of ['bids', 'mquotes']) {
+    (await listRows([eq('collection', kind)]).catch(function(){ return []; })).filter(function(r){ return !r.user_id; })
+      .forEach(function(r){ const d = r.data || {}; if (!d.manual || s(d.userId) || rows.some(function(x){ return x.collection === kind && x.id === d.id; })) return;
+        if (!(want[kind + '/' + s(d.id)] || (okEmail(email) && low(d.contactEmail) === email))) return;
+        rows.push(rowFor(kind, Object.assign({}, d, { userId: profile.id, userEmail: email, userName: s(d.contactName) || s(profile.name), linkedAt: at, linkedVia: want[kind + '/' + s(d.id)] ? 'invite sign-up' : 'sign-up (same e-mail)',
+          log: arr(d.log).concat([{ at: at, by: 'sign-up', what: '🔗 ' + (s(profile.company) || email) + ' signed up — the bid is on their account now' }]) }))); });
+  }
+  if (rows.length) await upsertRows(rows, email);
+  return rows.length;
+}
+
 exports.handler = async function (event) {
   const headers = gcCors(event);
   const J = function(code, body){ return { statusCode: code, headers: headers, body: JSON.stringify(body) }; };
@@ -2890,7 +3066,15 @@ exports.handler = async function (event) {
       return J(200, await myWork(target));
     }
     if (action === 'takeoffs') return J(200, await takeoffsAct(who, body));   /* patch MEASURE */
-    if (action === 'invite-send') return J(200, await inviteSend(who, body));   /* patch BIDSITE3 B: Invite → the e-mail at once */
+    if (action === 'invite-send') return J(200, await inviteSend(who, body));
+    if (action === 'bid-perm' || action === 'bid-parts' || action === 'bid-manual' || action === 'bid-invite' || action === 'bid-acct') {   /* patch BIDMANUAL */
+      if (!who.isAdmin) return J(403, { error: 'GrayCo staff only.' });
+      if (action === 'bid-perm') { const pr = await bmRole(who, await bmJob(body.jobId)); return J(200, { ok: true, can: pr.can, role: pr.role, why: pr.why || '', trades: BPT().TRADES, via: BPT().VIA }); }
+      if (action === 'bid-acct') return J(200, Object.assign({ ok: true }, await bmAccount({ email: body.email, company: body.company, phone: body.phone }), okEmail(low(body.email)) && await bmCustomer(low(body.email)) ? { customer: true } : {}));
+      if (action === 'bid-parts') return J(200, await bidParts(who, body));
+      if (action === 'bid-manual') return J(200, await bidManual(who, body));
+      return J(200, await bidInvite(who, body));
+    }   /* patch BIDSITE3 B: Invite → the e-mail at once */
     if (action === 'bidmail-cfg') return J(200, await bidmailCfg(who, body));   /* patch BIDSITE3 C: Admin → 📧 Bid site e-mails */
     if (action === 'invite-groups') return J(200, await inviteGroups(who, body));   /* patch INVGROUPS: saved invite groups (admin) */
     if (action === 'matreq') return J(200, await matReq(who, body, ctx));       /* patch BIDSITE3 F: "Request more materials" */
@@ -2920,6 +3104,7 @@ exports._sv = { svUnconfirmed, svConfirm, svResend, SV_MSG, svConfirmCode };   /
 exports._papers = { paperToken, paperUser, cleanPaper, signupPapers, signupUpload, PAPER_TYPES };   /* patch SIGNUPPAPERS: tests */
 exports._hub = { appTip: appTip, autoOpened: autoOpened, crmPapersOf: function(){ return crmPapersOf.apply(null, arguments); }, mergeCrm: mergeCrm, kvListUpd, matReqsOpen, matReqDecide, inviteSend, withSupplierMaterials, noPrices, crmSiteWalkPush, poSync, poData, poView, poLink, poCands, poCacheClear: function(){ poCache = null; kvCache = null; }, kvRead, listRows, eq, inList, getRow, upsertRows, rowFor, crmSubs, crmData, crmSubList, sendMail, mailHtml, esc, okEmail, PORTAL_ORIGIN, saveCollection, isGone, subJobView, subPlans, plansOf, subScope, signAll, isDraft, papersMissing, plansImport, plansGuess, bidLines,
   requestPlans, planReqAct, planReqsFor, notifyPlanRequests, subReqView, planReqContacts, prOpen, plansCount };   /* patch PLANREQ */   /* patch SYS2: + the Q&A save, the sub view, plans · patch SUBBIDS: + subScope / signAll / isDraft (the sub portal's 📋 Jobs to bid) */
+exports._hub.bidmanual = { bmRole, bmAccount, bmCustomer, bidParts, bidManual, bidInvite, bmInviteSend, bmLinkSignup, bmQuotePo };   /* patch BIDMANUAL */
 exports._hub.tradeFit = tradeFit; exports._hub.jobTrades = jobTrades;   /* patch TRADEVIS */
 Object.assign(exports._hub, { addendumNum, sfTell, sfDone, sfPing, sfPid, dueOver, dueAt, onTheirList, plansZip, zipBuild, planReqAct, toCrmThread, crmSubFor });   /* patch SUBFLOW */
 /* patch LOGOALL (owner 10/23: "should have our logo on it"): every customer / sub / GC e-mail this file sends

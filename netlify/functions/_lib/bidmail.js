@@ -72,12 +72,22 @@ function inviteMail(job, link, es, supplier, hasAccount){
   ];
   return { subject: subject.slice(0, 240), html: H.mailHtml(es ? 'Invitación a ofertar' : 'Invitation to bid', lines.filter(Boolean), { href: link, label: hasAccount ? (es ? 'Entrar y ver el trabajo' : 'Sign in and see the job') : (es ? 'Crear mi cuenta y ver el trabajo' : 'Sign up and see the job') }, H.appTip ? H.appTip(es) : '') };   /* patch A2HS */
 }
-function acceptedMail(job, quote, es){
+function acceptedMail(job, quote, es, extra){
   const H = SP(), t = title(job);
-  const subject = es ? (quote ? 'Su cotización fue aceptada — ' : 'Su oferta fue aceptada — ') + t : (quote ? 'Your quote was accepted — ' : 'Your bid was accepted — ') + t;
+  /* patch BIDMANUAL: part of it accepted → the subject says so and the e-mail lists ONLY the accepted parts and the accepted amount */
+  const sm = extra && extra.summary, part = !!(sm && sm.state === 'partial'), parts = extra && Array.isArray(extra.parts) ? extra.parts : [];
+  const subject = es ? (quote ? (part ? 'Parte de su cotización fue aceptada — ' : 'Su cotización fue aceptada — ') : (part ? 'Parte de su oferta fue aceptada — ' : 'Su oferta fue aceptada — ')) + t
+    : (quote ? (part ? 'Part of your quote was accepted — ' : 'Your quote was accepted — ') : (part ? 'Part of your bid was accepted — ' : 'Your bid was accepted — ')) + t;
   const lines = es ? ['¡Buenas noticias! GrayCo Construction Services aceptó su ' + (quote ? 'cotización de materiales' : 'oferta') + ' para <b>' + H.esc(t) + '</b>' + (tag(job) ? ' (' + H.esc(tag(job)) + ')' : '') + '.', quote ? 'GrayCo le enviará la orden de compra.' : 'Su gerente de proyecto de GrayCo se comunicará con usted con los próximos pasos.']
     : ['Good news! GrayCo Construction Services accepted your ' + (quote ? 'material quote' : 'bid') + ' for <b>' + H.esc(t) + '</b>' + (tag(job) ? ' (' + H.esc(tag(job)) + ')' : '') + '.', quote ? 'GrayCo will send you the purchase order.' : 'Your GrayCo project manager will be in touch with the next steps.'];
-  return { subject: subject.slice(0, 240), html: H.mailHtml(es ? '¡Aceptada!' : (quote ? 'Your quote was accepted' : 'Your bid was accepted'), lines, { href: H.PORTAL_ORIGIN + '/', label: es ? 'Abrir el sitio de licitaciones' : 'Open the bid site' }) };
+  if (part) {
+    const usd = function(n){ return '$' + (Math.round((Number(n) || 0) * 100) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); };
+    lines[0] = es ? 'GrayCo Construction Services aceptó <b>parte</b> de su ' + (quote ? 'cotización de materiales' : 'oferta') + ' para <b>' + H.esc(t) + '</b>' + (tag(job) ? ' (' + H.esc(tag(job)) + ')' : '') + ':'
+      : 'GrayCo Construction Services accepted <b>part</b> of your ' + (quote ? 'material quote' : 'bid') + ' for <b>' + H.esc(t) + '</b>' + (tag(job) ? ' (' + H.esc(tag(job)) + ')' : '') + ':';
+    lines.splice(1, 0, parts.map(function(p){ return '✓ ' + H.esc(p.label) + (p.qty != null ? ' — ' + H.esc(p.qty) + (p.unit ? ' ' + H.esc(p.unit) : '') : '') + (p.amount != null ? ' — ' + usd(p.amount) : ''); }).join('<br>'),
+      (es ? 'Total aceptado: <b>' : 'Accepted total: <b>') + usd(sm.amount) + '</b>' + (es ? ' de ' : ' of ') + usd(sm.total) + '. ' + (es ? 'Lo demás no está aceptado (por ahora).' : 'The rest is not accepted (for now).'));
+  }
+  return { subject: subject.slice(0, 240), html: H.mailHtml(es ? '¡Aceptada!' : (part ? (quote ? 'Part of your quote was accepted' : 'Part of your bid was accepted') : (quote ? 'Your quote was accepted' : 'Your bid was accepted')), lines, { href: H.PORTAL_ORIGIN + '/', label: es ? 'Abrir el sitio de licitaciones' : 'Open the bid site' }) };
 }
 function wonNotUsedMail(job, es){
   const H = SP(), t = title(job);
@@ -112,7 +122,7 @@ async function biddersOf(jobId){
   (await H.listRows([H.eq('collection', 'users')])).forEach(function(r){ users[s(r.id)] = r.data || {}; });
   const add = function(d, accepted){ const u = users[s(d.userId)] || {}, e = s(d.userEmail || u.email).toLowerCase(); if (!H.okEmail(e)) return; const o = out[e] || (out[e] = { email: e, es: u.lang === 'es', accepted: false }); if (accepted) o.accepted = true; };
   (await H.listRows([H.eq('collection', 'bids'), H.eq('job_id', jobId)])).forEach(function(r){ const d = r.data || {}; add(d, d.accepted === true); });
-  (await H.listRows([H.eq('collection', 'mquotes'), H.eq('job_id', jobId)])).forEach(function(r){ const d = r.data || {}; add(d, d.status === 'accepted'); });
+  (await H.listRows([H.eq('collection', 'mquotes'), H.eq('job_id', jobId)])).forEach(function(r){ const d = r.data || {}; add(d, d.status === 'accepted' || d.status === 'partial'); });   /* patch BIDMANUAL: + partly accepted */
   return Object.keys(out).map(function(k){ return out[k]; });
 }
 async function langOf(email){
@@ -126,9 +136,9 @@ async function result(job, kind){
   const list = (await biddersOf(job.id)).filter(function(x){ return kind === 'lost' || !x.accepted; });
   return { sent: await sendEach(list, function(x){ return kind === 'won' ? wonNotUsedMail(job, x.es) : lostMail(job, x.es); }) };
 }
-async function accepted(job, email, quote){
+async function accepted(job, email, quote, extra){
   const c = await cfg(); if (!c.accepted) return { sent: false, off: true };
-  const es = await langOf(email), m = acceptedMail(job, quote, es);
+  const es = await langOf(email), m = acceptedMail(job, quote, es, extra);   /* patch BIDMANUAL: + the accepted parts */
   const ok = await trade(function(){ return SP().sendMail(email, m.subject, m.html); });
   return { sent: !!ok };
 }

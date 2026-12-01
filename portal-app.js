@@ -435,8 +435,15 @@ function bidCss(){
 }
 function daysTo(d){ if (!d) return null; var a = new Date(d + 'T12:00:00'), b = new Date(todayYmd() + 'T12:00:00'); return Math.round((a - b) / 864e5); }
 function dueText(d){ var n = daysTo(d); if (n == null) return ''; return t('bidDue') + ' ' + dt(d) + ' · ' + (n < 0 ? t('pastDue') : n === 0 ? t('dueToday') : n === 1 ? t('dayLeft') : t('daysLeft', { n: n })); }
+try { Object.assign(L.en, { bidPartly: 'Part of your bid was accepted', bidPartOf: 'of' }); Object.assign(L.es, { bidPartly: 'Aceptaron parte de su oferta', bidPartOf: 'de' }); } catch (e) {}   /* patch BIDMANUAL */
+function bidPartsBox(b){   /* patch BIDMANUAL (owner 12/1): which parts of their bid GrayCo accepted / declined */
+  if (!b || !b.partial || !(b.parts || []).length) return null;
+  return h('div', { class: 'box', 'data-bidparts': '1' }, [h('b', { text: t('bidPartly') + ': ' + usd(b.acceptedAmount) + ' ' + t('bidPartOf') + ' ' + usd(b.amount) }),
+    h('ul', null, b.parts.map(function(p){ return h('li', { text: (p.state === 'accepted' ? '✓ ' : p.state === 'declined' ? '✕ ' : '○ ') + p.label + (p.amount != null ? ' — ' + usd(p.amount) : '') + (p.reason ? ' (' + p.reason + ')' : '') }); }))]);
+}
 function bidPill(j){
   var b = j.myBid;
+  if (b && b.partial) return pill(t('bidPartly') + ' · ' + usd(b.acceptedAmount), 'ok');   /* patch BIDMANUAL */
   if (b && b.status === 'accepted') return pill(t('bidAccepted'), 'ok');
   if (b && b.status === 'rejected') return pill(t('bidRejected'), 'skip');
   if (b) return pill(t('bidPending') + ' · ' + usd(b.amount), 'ok');
@@ -538,6 +545,7 @@ function bidSheet(j){
   if (b) sec.push(h('div', { class: 'mybid' }, [h('b', { text: usd(b.amount) }), h('span', { class: 'muted', text: t('bidSentOn', { d: dt(b.submittedAt) }) + (b.updatedAt && b.updatedAt.slice(0, 16) !== String(b.submittedAt || '').slice(0, 16) ? ' · ' + t('bidUpdOn', { d: dt(b.updatedAt) }) : '') })]));
   if (b && b.notes) sec.push(h('p', { class: 'pre muted', text: b.notes }));
   var decided = b && (b.status === 'accepted' || b.status === 'rejected');
+  { var pbx = bidPartsBox(b); if (pbx) sec.push(pbx); }   /* patch BIDMANUAL */
   if (b && b.award) {   /* patch BIDSCOPE: 🏆 Awarded — the PM to call, the next step, what to confirm */
     var aw = b.award, pmL = [aw.pm && aw.pm.name, aw.pm && aw.pm.phone, aw.pm && aw.pm.email].filter(Boolean).join(' · ');
     sec.push(h('div', { class: 'box', 'data-bidaward': '1' }, [h('b', { text: t('bidAccepted') }),
