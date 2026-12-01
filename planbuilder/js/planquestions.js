@@ -134,7 +134,7 @@ export const QCSS = `
 .pq-crop{width:150px;height:104px;object-fit:cover;border-radius:6px;background:#fff;flex:none;border:1px solid var(--line)}
 .pq-body{flex:1;min-width:0}.pq-where{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
 .pq-text{margin:3px 0 6px}.pq-sug{font-size:12px;color:var(--muted);margin-bottom:6px}.pq-sug b{color:#ff9bf6}
-.pq-ch{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.pq-in{display:inline-flex;gap:4px}.pq-in input{width:140px}
+.pq-ch{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.pq-in{display:inline-flex;gap:4px;flex-wrap:wrap;max-width:100%}.pq-in input{width:120px;min-width:0}
 .pq-ans{font-size:12px;color:var(--ok);margin-top:6px}
 .unv-tag{display:inline-block;margin-left:6px;padding:0 6px;border-radius:8px;font-size:11px;background:#ff3df2;color:#fff}
 `;

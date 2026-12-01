@@ -273,7 +273,7 @@ export function houseOneTruth() {
 function sheetSize() { return [2592, 1728]; }
 
 /** 1-story house at 1/4" = 1'-0": floor plan sheet + cover with schedules. Returns { bytes, truth }. */
-export function houseOne({ form = true, uniform = false, k = 18, note = '1/4" = 1\'-0"', bar = true, dims = true, unnamed = [], gap = null } = {}) {
+export function houseOne({ form = true, uniform = false, poche = 0, k = 18, note = '1/4" = 1\'-0"', bar = true, dims = true, unnamed = [], gap = null } = {}) {
   // k: points per foot it is drawn at (18 = 1/4"); note: the scale note printed (null: none); unnamed: room names left off;
   // gap: { wall, c, w } an extra plain gap (no swing, no glass) — for the "don't guess" tests
   const doc = new Pdf(), B = houseOneTruth();
@@ -294,7 +294,7 @@ export function houseOne({ form = true, uniform = false, k = 18, note = '1/4" = 
   titleBlock(pg, { project: 'SMITH RESIDENCE', number: 'A1.0', title: 'FLOOR PLAN' });
   const ox = 400, oy = 1300;
   const draw = () => {
-    drawBuilding(pg, B, k, ox, oy, { tags: true, fixtures: B.fixtures, ...(uniform ? { wallLw: 0.5, thinLw: 0.5 } : {}) });
+    drawBuilding(pg, B, k, ox, oy, { tags: true, poche, fixtures: B.fixtures, ...(uniform ? { wallLw: 0.5, thinLw: 0.5 } : {}) });
     if (!dims) return;
     // dimensions to outside faces and chains along the top
     dimension(pg, k, ox, oy, -0.25, 56.25, -6, true);

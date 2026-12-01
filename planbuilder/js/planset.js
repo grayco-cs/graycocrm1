@@ -118,7 +118,7 @@ export function installPlanSet(app) {
     if (hit) { const t = document.createElement('span'); t.className = 'unv-tag'; t.textContent = 'unverified'; t.title = 'From a plan question not answered yet'; span.append(t); }
     return span;
   };
-  app.planSetOpen = (file, lib) => openSet(app, file, lib);
+  app.planSetOpen = (file, lib) => { if (app._pdfAsPicture) { app._pdfAsPicture = false; return Promise.resolve(false); } return openSet(app, file, lib); };
 }
 function unverifiedSets(P) {
   const open = new Set(openQuestions(P).map(q => q.id)), rooms = new Set(), products = new Set(); let count = 0;
@@ -133,7 +133,6 @@ function standardList(P) {
 }
 
 // ---------------------------------------------------------------- opening a set
-class FileRange { }
 async function openDoc(lib, file) {
   // ranges straight from the file: a 150 MB set is never copied into memory at once
   const head = new Uint8Array(await file.slice(0, Math.min(file.size, 65536)).arrayBuffer());
@@ -144,7 +143,6 @@ async function openDoc(lib, file) {
   }
   return lib.getDocument({ data: new Uint8Array(await file.arrayBuffer()), verbosity: 0 }).promise;
 }
-void FileRange;
 // a plan SET (or a scaled vector plan) goes to the reader; a 1–3 page PDF with no scale anywhere goes to the picture reader
 async function isSet(doc) {
   if (doc.numPages >= 4) return true;
@@ -225,6 +223,7 @@ async function read(S) {
   clearInterval(beat);
   S.stats.pass1Ms = Math.round(S.t1 || 0); S.stats.pass2Ms = Math.round(S.t2 - (S.t1 || 0)); S.stats.cropMs = Math.round(performance.now() - t0 - S.t2); S.stats.maxGap = Math.round(maxGap); S.stats.ms = Math.round(performance.now() - t0);
   prog(res.cancelled ? 'Stopped. What was read so far is below.' : `Read ${S.sheets.length} sheets in ${(S.stats.ms / 1000).toFixed(1)} s.`, 1);
+  S.done = true;
   window.__pbPlanSet = S;   // for the tests: stats and the set
   paintAll(S);
 }
@@ -281,8 +280,8 @@ function ui(S) {
   app.modal(body); $('#modal .modal-card').classList.add('wide'); $('#modal .modal-card').style.width = 'min(1500px, 98vw)'; $('#modal').classList.add('ps-open');
   $('#ps-cancel').onclick = () => { S.cancelled = true; };
   $('#ps-build').onclick = () => build(S).catch(e => { console.error(e); app.toast(e.message || 'That did not work.', 7000); });
-  $('#ps-picture').onclick = () => { const s = S.sel || S.sheets[0]; S.doc.destroy(); app.closeModal(); app.showImport && app.pictureFromPdf ? app.pictureFromPdf(S.file, s ? s.i : 1) : app.showImport([S.file]); };
-  $('#ps-target').onchange = () => { const P = app.project; S.frame = $('#ps-target').value === 'add' && P.planLayers ? P.planLayers.frame : null; if (S.sheets.length && !S.cancelled) { rebuild(S); paintAll(S); } };
+  $('#ps-picture').onclick = () => { app.closeModal(); app._pdfAsPicture = true; app.showImport([S.file]); };   // scans: the picture reader (overall width)
+  $('#ps-target').onchange = () => { const P = app.project; S.frame = $('#ps-target').value === 'add' && P.planLayers ? P.planLayers.frame : null; if (S.done) { rebuild(S); paintAll(S); } };   // only once the set is read
   const cv = $('#ps-canvas'); cv.addEventListener('click', e => onCanvasClick(S, e));
   // close the document with the window
   const x0 = app.closeModal.bind(app);
@@ -311,6 +310,7 @@ function paintSide(S) {
     <h4 id="ps-qh">❓ Questions (${open.length})</h4><div id="ps-q"></div>
     ${S.stats ? `<div class="hint">Read ${S.stats.pages} sheets in ${(S.stats.ms / 1000).toFixed(1)} s${S.stats.mem ? ` · ${S.stats.mem} MB in use` : ''}.</div>` : ''}`;
   const qb = $('#ps-q');
+  st.questions.forEach(q => { if (!q.crop && S.cropMap && S.cropMap[q.id]) q.crop = S.cropMap[q.id]; });
   open.concat(st.questions.filter(q => q.answer != null)).forEach(q => qb.append(questionCard(q, (qq, v) => { S.answers[qq.id] = v; qq.answer = v; qq.by = (S.app.who && S.app.who()) || 'this computer'; qq.at = new Date().toISOString(); try { const all = JSON.parse(localStorage.getItem('pb_plan_answers_v1') || '{}'); all[S.fp] = all[S.fp] || {}; all[S.fp][qq.id] = { value: v, by: qq.by, at: qq.at }; localStorage.setItem('pb_plan_answers_v1', JSON.stringify(all)); } catch (e) { /* ignore */ } if (qq.kind === 'scale') applyScaleAnswer(S, qq, v).then(() => { rebuild(S); paintAll(S); }); else { rebuild(S); paintAll(S); } })));
 }
 async function applyScaleAnswer(S, q, v) {
@@ -470,7 +470,7 @@ async function build(S) {
       const r = applyImport(L, plan, P.settings, { addWall, addOpening, addRoom, swingDoorsIntoRooms }, prods, { height: 0 });
       Object.keys(res).forEach(k => { res[k] += r[k]; });
       // ceilings from the RCP, demising walls
-      L.rooms.forEach((rm, i) => { const src = plan.rooms[i]; if (src && src.ceiling) { rm.height = Math.round(src.ceiling.height * 12) / 12; const pr = matchProduct(src.ceiling.type, 'ceiling', cat); if (pr) { rm.plan = { ...(rm.plan || {}), ceiling: pr.id }; } rm.ceilingSrc = src.ceiling.sheet; } if (src && src.no) rm.number = src.no; });
+      L.rooms.forEach((rm, i) => { const src = plan.rooms[i]; if (src && src.ceiling) { rm.height = Math.round(src.ceiling.height * 12) / 12; rm.plan = { ...(rm.plan || {}), height: rm.height }; const pr = /GYP|GWB|DRYWALL/.test(src.ceiling.type) ? null : matchProduct(src.ceiling.type, 'ceiling', cat); if (pr) rm.plan.ceiling = pr.id; else if (/GYP|GWB|DRYWALL/.test(src.ceiling.type)) rm.plan.gypCeiling = true; rm.ceilingSrc = src.ceiling.sheet; } if (src && src.no) rm.number = src.no; });
       L.walls.forEach((w, i) => { const src = plan.walls[i]; if (src && src.demising) { w.demising = true; w.note = 'Demising wall (from plans)'; } });
       if (Ls.heightSrc && /standard/.test(Ls.heightSrc)) { const q = set.questions.find(q => q.kind === 'height' && q.key === 'L' + Ls.n); if (q) L.planQ = { height: q.id }; }
       PL.levelMap[Ls.n] = L.id;
@@ -484,6 +484,7 @@ async function build(S) {
       const r = applyPlanSpec(P, L, set.spec, cat, labels); made.push(...r.made);
     });
     applyStandards(P, cat, app.standards ? app.standards() : null, { only: 'new', levels: P.levels, settings: target === 'new' });
+    P.levels.forEach(L => L.rooms.forEach(r => { if (r.plan && r.plan.gypCeiling) { r.ceilingId = ''; if (r.std) delete r.std.ceiling; } }));   // the RCP says a drywall ceiling: no tile grid
     // finishes / doors from schedules that name no product: unverified until the spec question is answered
     const qFin = set.questions.find(q => q.kind === 'spec' && q.key === 'finish' && q.answer == null), qDoor = set.questions.find(q => q.kind === 'spec' && q.key === 'door' && q.answer == null), qWin = set.questions.find(q => q.kind === 'spec' && q.key === 'window' && q.answer == null);
     P.levels.forEach(L => {
@@ -495,13 +496,16 @@ async function build(S) {
     app.level = P.levels[0];
   }
   // ---- the layers
-  Object.entries(set.layers).forEach(([d, L]) => { PL[d] = L; if (PL.on[d] == null) PL.on[d] = true; });
+  // this upload's disciplines replace their layers; a layer it only touches (the grid on S) is merged, not wiped
+  Object.entries(set.layers).forEach(([d, L]) => { if (discs.includes(d) || !PL[d] || !(PL[d].items || []).length) PL[d] = PL[d] && !discs.includes(d) ? { ...PL[d], grid: PL[d].grid || L.grid } : L; else if (L.grid && !PL[d].grid) PL[d].grid = L.grid; if (PL.on[d] == null) PL.on[d] = true; });
   if (PL.on.A == null) PL.on.A = true;
   if (set.grid) PL.frame = { grid: set.grid, baseBox: set.baseBox };
   else if (set.baseBox) PL.frame = { grid: null, baseBox: set.baseBox };
   // ---- the questions (answers kept)
   const keep = new Map((P.planQuestions || []).map(q => [q.id, q]));
-  P.planQuestions = set.questions.map(q => { const k = keep.get(q.id); const out = { ...q }; delete out.affects; if (k && k.answer != null && out.answer == null) Object.assign(out, { answer: k.answer, by: k.by, at: k.at }); if (out.answer != null && !out.by) { out.by = (app.who && app.who()) || 'this computer'; out.at = new Date().toISOString(); } return out; });
+  const fresh = new Set(set.questions.map(q => q.id));
+  const kept = target === 'add' ? (P.planQuestions || []).filter(q => !fresh.has(q.id) && !(archArrives && q.sheet && S.sheets.some(s => s.number && String(q.sheet).includes(s.number)))) : [];
+  P.planQuestions = kept.concat(set.questions.map(q => { const k = keep.get(q.id); const out = { ...q }; delete out.affects; if (k && k.answer != null && out.answer == null) Object.assign(out, { answer: k.answer, by: k.by, at: k.at }); if (out.answer != null && !out.by) { out.by = (app.who && app.who()) || 'this computer'; out.at = new Date().toISOString(); } return out; }));
   if (made.length && app.saveCat) app.saveCat();
   app.closeModal();
   app.commit(`Plan set read: ${set.levels.length} level${set.levels.length === 1 ? '' : 's'}, ${res.walls} walls, ${res.doors} doors, ${res.windows} windows, ${res.rooms} rooms`);
@@ -511,6 +515,7 @@ async function build(S) {
   app.lastPlanSetChanges = changes;
   app.toast(`Plan set built: ${set.levels.length} level${set.levels.length === 1 ? '' : 's'}, ${res.rooms} rooms, ${Math.round(res.area).toLocaleString()} SF${Object.keys(set.layers).length ? ', layers ' + Object.keys(set.layers).join(' ') : ''}.${ch ? ' Revision: ' + ch + '. The older sheets are kept.' : ''}${open ? ` ❓ ${open} question${open > 1 ? 's' : ''} to answer (❓ Questions) — a To-Do and a notice go to the job's estimator and PM.` : ''}`, 10000);
   if (open) notifyQuestions(app).catch(() => {});
-  if (make3d && archArrives) app.make3D();
+  // the 3D after the plan has been fitted on screen (a new job fits on the next frame)
+  if (make3d && archArrives) requestAnimationFrame(() => requestAnimationFrame(() => { app.plan.fit(); app.make3D(); }));
 }
 export { LAYER_NAME, KIND_LABEL };
