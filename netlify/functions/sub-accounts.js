@@ -233,6 +233,31 @@ const FILTERS = {
   unconfirmed: function(r){ return r.emailUnconfirmed === true; }   /* SIGNUPVERIFY */   /* patch PORTALTEAM: 👥 someone wants to join this company */
 };
 
+/* ── patch PORTALSUBS: every sub / supplier account for the CRM's Subs list (portal → CRM only; nothing goes back to a sub) ── */
+function PS(){ return require('./_lib/portalsubs.js'); }
+async function crmFeed(){
+  const SPh = SP();
+  const countBy = function(rows){ const o = {}; rows.forEach(function(r){ const u = s(r.user_id || (r.data && r.data.userId)); if (u) o[u] = (o[u] || 0) + 1; }); return o; };
+  const [rows, auths, docs, team, off, staff, bids, quotes] = await Promise.all([
+    SPh.listRows([SPh.eq('collection', 'users')]), authUsers().catch(function(){ return []; }), papersAll(), TEAM().all().catch(function(){ return []; }),
+    kvGet(OFF_KEY).catch(function(){ return null; }), staffEmails(),
+    SPh.listRows([SPh.eq('collection', 'bids')]).catch(function(){ return []; }), SPh.listRows([SPh.eq('collection', 'mquotes')]).catch(function(){ return []; })]);
+  return PS().feedOf({ profiles: rows.map(function(r){ return r.data || {}; }), auths: auths, docs: docs, team: team, off: offMap(off).ids, staff: staff,
+    bids: countBy(bids.filter(function(r){ return !(r.data && (r.data.draft === true || r.data.deleted === true)); })), quotes: countBy(quotes) });
+}
+/* a portal paper → a short signed link (one hour), staff only; the file stays in the portal's private bucket */
+async function docLink(body){
+  if (!okId(body.id) || !/^[A-Za-z0-9_-]{1,80}$/.test(s(body.docId))) throw Fail(400, 'Pick a document.');
+  const row = await SP().getRow('users', s(body.id)); const prof = row && row.data;
+  if (!prof || (prof.role !== 'sub' && prof.role !== 'supplier')) throw Fail(404, 'That account is gone.');
+  const d = await SP().getRow('subdocs', s(prof.id)), item = arr(d && d.data && d.data.items).find(function(x){ return s(x.id) === s(body.docId); });
+  if (!item || !s(item.fileRef)) throw Fail(404, 'That document is no longer in their portal.');
+  const signed = await require('./portal-access.js')._papers.spSign([s(item.fileRef)]);
+  const url = signed[s(item.fileRef)];
+  if (!url) throw Fail(502, 'The document could not be opened just now. Try again.');
+  return { url: url, name: clip(item.fileName || item.label, 160), type: s(item.fileType) };
+}
+
 /* ── the actions ── */
 function profileOut(p){
   const keep = ['id', 'authUserId', 'email', 'role', 'approved', 'bidsRevoked', 'bidsRevokedAt', 'bidsApprovedAt', 'bidsApprovedBy', 'bidsRequestedAt', 'name', 'phone', 'contactTitle', 'company', 'dbaName',
@@ -346,6 +371,8 @@ async function act(action, body, who, event){
     const per = Math.max(10, Math.min(200, parseInt(body.per, 10) || 50)), page = Math.max(1, parseInt(body.page, 10) || 1);
     return { ok: true, accounts: hits.slice((page - 1) * per, page * per), total: hits.length, page: page, per: per, counts: counts, canEdit: !!who.admin, me: who.email };
   }
+  if (action === 'crm-feed') return { ok: true, accounts: await crmFeed(), at: new Date().toISOString() };   /* patch PORTALSUBS: the CRM's Subs sync (read only) */
+  if (action === 'doc-link') return Object.assign({ ok: true }, await docLink(body));   /* patch PORTALSUBS: a portal paper opened from the CRM sub record */
   if (action === 'log') return { ok: true, log: (await kvGet(LOG_KEY).catch(function(){ return []; }) || []).slice(0, Math.max(1, Math.min(500, parseInt(body.n, 10) || 60))), canEdit: !!who.admin };
   if (action === 'crm-subs') {   /* the picker for 🔗 Link to CRM sub */
     const data = await PA().crmData(true);
@@ -495,11 +522,13 @@ exports.handler = async function(event){
     const who = await staffAuth(event);
     if (!who.ok) return reply(who.statusCode, { ok: false, error: who.error });
     if (!who.admin && !who.office) return reply(403, { ok: false, error: 'Only an owner (Wesley or Nick) — or the office, to look — opens sub portal accounts.' });
-    return reply(200, await act(action, body, who, event));
+    const out = await act(action, body, who, event);
+    if (['list', 'log', 'crm-subs', 'get', 'crm-feed', 'doc-link'].indexOf(action) < 0) { try { await PS().mark('account'); } catch (e) {} }   /* patch PORTALSUBS: the CRM's Subs list catches the change */
+    return reply(200, out);
   } catch (e) {
     if (e && e.status) return reply(e.status, { ok: false, error: e.message });
     console.error('[sub-accounts]', action, e);
     return reply(500, { ok: false, error: 'Something went wrong. Try again.' });
   }
 };
-exports._t = { genPassword: genPassword, checkPassword: checkPassword, statusOf: statusOf, papersOut: papersOut, FILTERS: FILTERS };
+exports._t = { crmFeed: crmFeed, docLink: docLink, genPassword: genPassword, checkPassword: checkPassword, statusOf: statusOf, papersOut: papersOut, FILTERS: FILTERS };

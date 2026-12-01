@@ -237,7 +237,7 @@ function crmSubOf(data, prof){
   const list = crmSubs(data), e = low(prof.email), alias = okEmail(e) ? bidSubId(e) : '';
   return (s(prof.crmSubId) && subById(data, prof.crmSubId))
     || list.find(function(r){ return r.bidPortalLinkVerified === true && ((s(prof.id) && s(r.bidPortalUserId) === s(prof.id)) || (alias && arr(r.portalAliases).indexOf(alias) > -1)); })
-    || (okEmail(e) ? list.find(function(r){ return low(r.email) === e; }) : null) || null;
+    || (okEmail(e) ? list.find(function(r){ return low(r.email) === e && r.portalHold !== true; }) : null) || null;   /* patch PORTALSUBS: a record made from a sign-up GrayCo has not approved yet opens nothing */
 }
 /* subById, or (for an 'SBP…' id) the CRM sub that account was merged into, else the approved bid-site profile behind it */
 async function subResolve(data, id){
