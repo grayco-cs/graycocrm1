@@ -959,7 +959,7 @@ export class View3D {
     const box = this._modelBox();
     if (box.isEmpty()) { this.camera.position.set(40, 40, 60); this.controls.target.set(0, 0, 0); this.render(); return; }
     const c = box.getCenter(new THREE.Vector3()), size = box.getSize(new THREE.Vector3());
-    const r = Math.max(size.x, size.z, size.y * 1.5) * 0.58 + 6;   /* closer: the building fills the view (was ×0.9 + 10, the house looked tiny) */
+    const r = Math.max(size.x, size.z, size.y * 1.5) * 0.72 + 8;   /* closer: the building fills the view (was ×0.9 + 10, the house looked tiny) */
     this._fitShadows(c, size);
     const [ox, oz] = this._toFront(r * 0.75, r * 1.0);
     this.flyTo(new THREE.Vector3(c.x + ox, c.y + r * 0.6, c.z + oz), c, smooth ? 900 : 0);
