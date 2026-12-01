@@ -266843,7 +266843,7 @@ function decorate(pid){
 }
 function wrapDash(){
   var f = W._gcJobDashboard; if (typeof f !== 'function' || f.__gcFD) return;
-  var w = function(jobId){ var r = f.apply(this, arguments); var id = jobId && jobId.id ? jobId.id : jobId; try { decorate(id); } catch (e) { warn(e); } later(function(){ try { decorate(id); } catch (e) {} }, 0); later(function(){ try { decorate(id); } catch (e) {} }, 400); return r; };
+  var w = function(jobId){ var r = f.apply(this, arguments); var id = jobId && jobId.id ? jobId.id : jobId; later(function(){ try { decorate(id); } catch (e) { warn(e); } }, 0); later(function(){ try { decorate(id); } catch (e) {} }, 400); return r; };   /* after the page is on screen — never in the tap's own work */
   try { Object.keys(f).forEach(function(k){ if (!(k in w)) w[k] = f[k]; }); } catch (e) {}
   w.__gcFD = true; W._gcJobDashboard = w;
 }
