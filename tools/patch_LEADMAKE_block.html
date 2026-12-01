@@ -1,0 +1,199 @@
+<script id="gc-patch-leadmake">
+/* __GC_PATCH_LEADMAKE__ — SENT TO A PM IS NOT A LEAD UNTIL A PERSON MAKES IT ONE; A GOOGLE LSA LEAD WAITS FOR 👍 / 👎 (owner 11/30)
+   Owner: "Well yes I want to send to pm but don't make it a lead unless he makes it one, yes good Google lsa until marked good or bad".
+   The rule is window._gcLeadWatchCore.waitState (netlify/functions/_lib/lead-watch.js, inlined word for word): a customer lead the server's
+   5 PM rule or the hold expiry sent to a PM BY ITSELF is 'pm' ("Sent to <PM> — waiting for them"); an old auto-made Google LSA lead that
+   nobody marked is 'lsa' ("waiting — not marked yet"). Worked out when it is read — nothing stored is changed or migrated.
+   While it waits it is not a lead: off the Leads list / board, its stage counts and pipeline (patch LEADS scoped()), never a job by itself
+   (GOODJOB goodLead), not in the marketing lead numbers (MKTMATH). It is listed in a "📨 Waiting" strip on Leads (admins / the office: all;
+   a PM: the ones sent to them), and the open lead shows the waiting box:
+     'pm'  → ✅ Make it a lead (a normal lead now: lwMade, then the GOODJOB approval → its job in Pipeline as Bidding when the role makes jobs)
+             ✕ Not a lead (a reason, inline — archived with it, never deleted: 🗄 Archived on Leads)
+     'lsa' → 👍 Good — make it a lead (the GOOD flow: texts.js ?lsamark verdict good → gc_lsa_decisions, the PM / customer texts, GOODJOB)
+             👎 Bad — not a lead (?lsamark verdict bad + the reason: the dispute link, the office To-Do — as every BAD)
+   The Google LSA bar on the lead ("📍 GOOGLE LSA — code, state, send to a PM") says it is waiting too.
+   The buttons: admins and the office on any waiting lead, a PM (by role) on the ones sent to them; nobody while "View as". No pop-ups.
+   A person's own values (lwMade / lwNot) are stamped in _fe — an older copy never takes them back.
+   API: window._gcLeadMake = { waiting(l), list(), make(id), notLead(id, why), good(id), bad(id, why), canAct(l), paint(), boxHtml(l) } */
+(function(W){
+'use strict';
+if (W.__GC_PATCH_LEADMAKE__) return; W.__GC_PATCH_LEADMAKE__ = true;
+var D = W.document, ST = W.__GC_NATIVE_SETTIMEOUT__ || W.setTimeout, SI = W.__GC_NATIVE_SETINTERVAL__ || W.setInterval;
+function s(v){ return v == null ? '' : String(v).trim(); }
+function low(v){ return s(v).toLowerCase(); }
+function arr(v){ return Array.isArray(v) ? v : []; }
+function obj(v){ return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; }
+function esc(v){ return s(v).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function core(){ return W._gcLeadWatchCore || null; }
+
+/* ── the rule, remembered per lead version ── */
+var MEMO = {}, MEMO_N = 0;
+function waiting(l){
+  var C = core(); if (!C || typeof C.waitState !== 'function' || !l || !l.id) return '';
+  var ex = obj(l.leadExtra), h = obj(l.hold), k = [s(l.id), s(l.updatedAt || l.savedAt), low(l.lsaCheck || ex.lsaCheck), s(l.pm), s(l.stage), l.archived ? 1 : 0, s(h.state), s(obj(l.lwMade).at), s(obj(l.lwGood).at), s(l.assignedBy)].join('|');
+  if (Object.prototype.hasOwnProperty.call(MEMO, k)) return MEMO[k];
+  if (++MEMO_N > 6000) { MEMO = {}; MEMO_N = 0; }
+  var v = ''; try { v = C.waitState(l) || ''; } catch (e) { v = ''; }
+  return (MEMO[k] = v);
+}
+
+/* ── who ── */
+function auth(){ return W.__GC_AUTH__ || {}; }
+function myEmail(){ try { var e = auth().email && auth().email(); if (e) return low(e); } catch (e) {} var g = ''; try { g = s(localStorage.getItem('grayco_user')); } catch (e) {} if (/^\{/.test(g)) { try { return low(JSON.parse(g).email); } catch (e) { return ''; } } return /@/.test(g) ? low(g) : ''; }
+function meU(){ var e = myEmail(); return arr(W._crm && W._crm.users).filter(function(u){ return u && e && low(u.email) === e; })[0] || null; }
+function myName(){ var u = meU(); return u ? s(u.name) : ''; }
+function isAdmin(){ try { if (auth().isAdmin && auth().isAdmin()) return true; } catch (e) {} var u = meU(); return !!u && (/admin/i.test(s(u.role)) || low(u.payType) === 'owner'); }
+function isOffice(){ try { if (typeof W._gcIsOfficeFull === 'function' && W._gcIsOfficeFull()) return true; } catch (e) {} var u = meU() || {}; return /office/i.test([u.role, u.profile, u.title].map(s).join(' ')); }
+function isPm(){ var u = meU() || {}, r = ''; try { r = s(typeof W._gcRoleOf === 'function' ? W._gcRoleOf(u) : ''); } catch (e) {} return /project\s*manager|\bpm\b/i.test(r + ' ' + [u.role, u.profile, u.title].map(s).join(' ')); }
+function vas(){ try { return !!(W._gcVAS && W._gcVAS.active && W._gcVAS.active()); } catch (e) { return false; } }
+function sentToMe(l){ var e = myEmail(), n = low(myName()); return (!!e && low(l.pmEmail) === e) || (!!n && low(l.pm) === n); }
+/* by role: admins and the office on any waiting lead; a PM on the ones sent to them */
+function canAct(l){ if (!l || vas()) return false; if (isAdmin() || isOffice()) return true; return isPm() && sentToMe(l); }
+function canSee(l){ return isAdmin() || isOffice() || sentToMe(l); }
+
+/* ── the leads ── */
+function leads(){ return arr(W._crm && W._crm.leads); }
+function byId(id){ return leads().filter(function(l){ return l && s(l.id) === s(id); })[0] || null; }
+function list(){ return leads().filter(function(l){ return l && !l.deleted && !l._deleted && waiting(l); }); }
+function sentAt(l){ var t = Date.parse(s(obj(l.lwSent).at || obj(l.hold).doneAt || l.autoAssignedAt || l.assignedAt)); return isFinite(t) ? t : 0; }
+function when(t){ if (!t) return ''; try { return new Date(t).toLocaleString('en-US', { timeZone: 'America/Chicago', weekday: 'short', month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' }); } catch (e) { return ''; } }
+function pmOf(l){ return s(l.pm || l.apm) || 'the PM'; }
+
+/* ── saving ── */
+function save(id, patch){
+  var H = W._gcLeadsHub;
+  if (H && typeof H.patchLead === 'function') return Promise.resolve(H.patchLead(id, function(l){ Object.assign(l, typeof patch === 'function' ? patch(l) : patch); })).then(function(ok){ return ok !== false; }, function(){ return false; });
+  if (typeof W._setLeads !== 'function') return Promise.resolve(false);
+  try { W._setLeads(function(prev){ return arr(prev).map(function(l){ return l && s(l.id) === s(id) ? Object.assign({}, l, typeof patch === 'function' ? patch(l) : patch, { updatedAt: new Date().toISOString() }) : l; }); }); } catch (e) { return Promise.resolve(false); }
+  return Promise.resolve(true);
+}
+function who(){ return { name: myName() || myEmail(), email: myEmail() }; }
+function api(q, body){
+  return W.fetch('/.netlify/functions/texts?' + q, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) })
+    .then(function(r){ return r.json().catch(function(){ return {}; }).then(function(j){ j.__s = r.status; return j; }); }, function(){ return { ok: false, error: 'No signal — try again.' }; });
+}
+var LAST = { log: [] };
+function note(x){ x.at = new Date().toISOString(); LAST.log.push(x); LAST.log = LAST.log.slice(-30); return x; }
+function approve(id, how){ try { var LW = W._gcLeadWatch; if (LW && typeof LW.approve === 'function') return LW.approve(id, how); } catch (e) {} return null; }
+/* ✅ Make it a lead */
+function make(id){
+  var l = byId(id), C = core(); if (!l || !C) return Promise.resolve(note({ id: id, skipped: 'no lead' }));
+  if (!canAct(l)) return Promise.resolve(note({ id: id, skipped: 'not allowed' }));
+  if (waiting(l) !== 'pm') return Promise.resolve(note({ id: id, skipped: 'not waiting' }));
+  return save(id, function(x){ return C.makeFields(x, who(), Date.now()); }).then(function(ok){ if (ok) approve(id, 'made'); paintSoon(); return note({ id: id, made: !!ok }); });
+}
+/* ✕ Not a lead — archived with the reason, never deleted */
+function notLead(id, why){
+  var l = byId(id), C = core(); if (!l || !C) return Promise.resolve(note({ id: id, skipped: 'no lead' }));
+  if (!canAct(l)) return Promise.resolve(note({ id: id, skipped: 'not allowed' }));
+  if (waiting(l) !== 'pm') return Promise.resolve(note({ id: id, skipped: 'not waiting' }));
+  return save(id, function(x){ return C.notLeadFields(x, why, who(), Date.now()); }).then(function(ok){ paintSoon(); return note({ id: id, archived: !!ok }); });
+}
+/* a Google lead: 👍 Good (the GOOD flow on the server, then a lead) / 👎 Bad */
+function good(id){
+  var l = byId(id), C = core(); if (!l || !C || !canAct(l) || waiting(l) !== 'lsa') return Promise.resolve(note({ id: id, skipped: 'not allowed / not waiting' }));
+  return api('lsamark=1', { leadId: id, verdict: 'good' }).then(function(j){
+    if (!j || !j.ok) return note({ id: id, error: s(j && j.error) || 'Could not save — try again.' });
+    var at = new Date().toISOString(), w = who();
+    return save(id, function(x){ return Object.assign(C.makeFields(x, w, Date.now()), { lsaCheck: 'good', leadExtra: Object.assign({}, obj(x.leadExtra), { lsaCheck: 'good' }), lsaDecidedBy: w.name, lsaDecidedAt: at }); })
+      .then(function(ok){ if (ok) approve(id, 'good'); paintSoon(); return note({ id: id, good: !!ok, code: s(j.code) }); });
+  });
+}
+function bad(id, why){
+  var l = byId(id); if (!l || !canAct(l) || waiting(l) !== 'lsa') return Promise.resolve(note({ id: id, skipped: 'not allowed / not waiting' }));
+  why = s(why) || 'not a real lead';
+  return api('lsamark=1', { leadId: id, verdict: 'bad', reason: why }).then(function(j){
+    if (!j || !j.ok) return note({ id: id, error: s(j && j.error) || 'Could not save — try again.' });
+    var at = new Date().toISOString(), w = who();
+    return save(id, { lsaCheck: 'bad', leadExtra: Object.assign({}, obj(l.leadExtra), { lsaCheck: 'bad' }), lsaReason: why, lsaReasonBy: w.name, lsaReasonAt: at, lsaDecidedBy: w.name, lsaDecidedAt: at })
+      .then(function(ok){ paintSoon(); return note({ id: id, bad: !!ok }); });
+  });
+}
+
+/* ── what people see ── */
+var BTN = 'min-height:40px;padding:0 12px;border-radius:9px;font:700 14px Inter,Arial,sans-serif;cursor:pointer;';
+var PICKS = ['Not a real customer', 'Duplicate of another lead', 'Spam / wrong number', 'Outside our area / work we don\'t do', 'Only had a question'];
+function lsaLine(l){
+  if (waiting(l) !== 'lsa') return '';
+  var t = sentAt(l);
+  return '<div data-lm-lsaline style="margin-top:6px;padding:6px 9px;border-radius:8px;background:#fef3c7;color:#78350f;font-size:13px">⏳ <b>Waiting — not marked yet.</b> '
+    + (s(l.pm) ? 'It was sent to ' + esc(pmOf(l)) + ' automatically' + (t ? ' (' + esc(when(t)) + ')' : '') + ', but it ' : 'It ') + 'is not a lead until someone marks it 👍 Good (a lead, and a job in Pipeline as Bidding) or 👎 Bad.</div>';
+}
+function boxHtml(l){
+  var k = waiting(l); if (!k) return '';
+  var t = sentAt(l), act = canAct(l), id = esc(l.id);
+  var head = k === 'pm' ? '📨 Sent to ' + esc(pmOf(l)) + ' — waiting for them' : '⏳ Google LSA — waiting, not marked yet';
+  var sub = k === 'pm'
+    ? 'The 5 PM rule sent this to ' + esc(pmOf(l)) + (t ? ' on ' + esc(when(t)) : '') + '. It is not a lead yet — not on the Leads list, the stage counts, the pipeline or the marketing numbers — until someone taps ✅ Make it a lead.'
+    : (s(l.pm) ? 'It went to ' + esc(pmOf(l)) + ' automatically' + (t ? ' (' + esc(when(t)) + ')' : '') + ' before anyone marked it. ' : '') + 'A Google LSA lead is not a lead until it is marked 👍 Good (then it is a lead and a job in Pipeline as Bidding) or 👎 Bad.';
+  var btns = !act ? '<div style="font-size:12.5px;color:#64748b;margin-top:6px">' + (k === 'pm' ? esc(pmOf(l)) + ', an admin or the office makes it a lead.' : 'The PM it was sent to, an admin or the office marks it.') + '</div>'
+    : '<div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px">'
+      + (k === 'pm' ? '<button type="button" data-lm-make="' + id + '" style="' + BTN + 'border:1px solid #166534;background:#166534;color:#fff">✅ Make it a lead</button>'
+        + '<button type="button" data-lm-not="' + id + '" style="' + BTN + 'border:1px solid #cbd5e1;background:#fff;color:#334155">✕ Not a lead</button>'
+        : '<button type="button" data-lm-good="' + id + '" style="' + BTN + 'border:1px solid #166534;background:#166534;color:#fff">👍 Good — make it a lead</button>'
+        + '<button type="button" data-lm-bad="' + id + '" style="' + BTN + 'border:1px solid #fca5a5;background:#fee2e2;color:#991b1b">👎 Bad — not a lead</button>')
+      + '</div>';
+  var why = act ? '<div data-lm-why="' + id + '" hidden style="margin-top:8px"><div style="font-size:12.5px;font-weight:700;margin-bottom:4px">Why is it not a lead?</div><div style="display:flex;flex-wrap:wrap;gap:6px">'
+    + PICKS.map(function(p){ return '<button type="button" data-lm-pick="' + esc(p) + '" style="border:1px solid #cbd5e1;background:#fff;border-radius:999px;padding:4px 10px;font:12.5px Inter,Arial,sans-serif;cursor:pointer">' + esc(p) + '</button>'; }).join('')
+    + '</div><div style="display:flex;gap:6px;margin-top:6px"><input data-lm-reason aria-label="Why it is not a lead" placeholder="Or type why" style="flex:1;min-width:0;min-height:40px;border:1px solid #cbd5e1;border-radius:9px;padding:0 10px;font:14px Inter,Arial,sans-serif">'
+    + '<button type="button" data-lm-save="' + id + '" style="' + BTN + 'border:1px solid #991b1b;background:#991b1b;color:#fff">Save</button><button type="button" data-lm-cancel style="' + BTN + 'border:1px solid #cbd5e1;background:#fff;color:#334155">Cancel</button></div></div>' : '';
+  return '<div id="gc-lm-box" data-lm-kind="' + k + '" data-lm-id="' + id + '" role="status" style="margin:0 0 10px;padding:10px 12px;border-radius:10px;border:1px solid ' + (k === 'pm' ? '#bfdbfe;background:#eff6ff' : '#fde68a;background:#fffbeb') + ';font:14px Inter,Arial,sans-serif;color:#0f172a;box-sizing:border-box;max-width:100%">'
+    + '<div style="font-weight:800;font-size:15px">' + head + '</div><div style="font-size:13px;color:#334155;margin-top:3px">' + sub + '</div>' + btns + why + '<div data-lm-msg style="font-size:12.5px;color:#b91c1c;margin-top:4px"></div></div>';
+}
+function openId(){ try { var H = W._gcLeadsHub; return H && H.ui ? s(H.ui().open) : ''; } catch (e) { return ''; } }
+function paintBox(){
+  var d = D.getElementById('gcl-drawer'), have = D.getElementById('gc-lm-box');
+  if (!d || !d.getClientRects().length) { if (have) have.remove(); return; }
+  var l = byId(openId()), h = l ? boxHtml(l) : '';
+  if (!h) { if (have) have.remove(); return; }
+  if (have && have.parentElement === d && have.__h === h) return;
+  if (have && have.contains(D.activeElement)) return;
+  if (have) have.remove();
+  var tmp = D.createElement('div'); tmp.innerHTML = h; var b = tmp.firstChild; b.__h = h; b.setAttribute('data-gc-keep', '1');
+  var bar = d.querySelector('#gc-lc-bar'); if (bar && bar.parentElement === d) bar.insertAdjacentElement('beforebegin', b); else d.insertBefore(b, d.firstChild);
+}
+function paintStrip(){
+  var hub = D.getElementById('gc-leads-hub'), have = D.getElementById('gc-lm-strip');
+  if (!hub || !hub.getClientRects().length) { if (have) have.remove(); return; }
+  var w = list().filter(canSee).sort(function(a, b){ return sentAt(b) - sentAt(a); });
+  if (!w.length) { if (have) have.remove(); return; }
+  var h = '<div style="font-weight:800;margin-bottom:4px">📨 Waiting — sent to a PM, not a lead yet (' + w.length + ')</div>'
+    + w.slice(0, 12).map(function(l){ var k = waiting(l);
+      return '<div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:4px 0;border-top:1px solid #dbeafe"><b>' + esc(l.name || l.title || l.contactName || 'Lead') + '</b><span style="font-size:12.5px;color:#334155">'
+        + (k === 'lsa' ? '⏳ Google LSA — not marked yet' + (s(l.pm) ? ' (went to ' + esc(pmOf(l)) + ')' : '') : 'Sent to ' + esc(pmOf(l)) + ' — waiting for them') + '</span>'
+        + '<button type="button" data-lm-open="' + esc(l.id) + '" style="margin-left:auto;border:1px solid #cbd5e1;background:#fff;border-radius:8px;padding:4px 10px;font:700 13px Inter,Arial,sans-serif;cursor:pointer;color:#241968">Open</button></div>'; }).join('')
+    + (w.length > 12 ? '<div style="font-size:12px;color:#64748b">+' + (w.length - 12) + ' more</div>' : '');
+  if (have && have.__h === h && have.parentElement) return;
+  if (!have) { have = D.createElement('div'); have.id = 'gc-lm-strip'; have.setAttribute('data-gc-keep', '1'); have.style.cssText = 'margin:0 0 10px;padding:8px 12px;border-radius:10px;border:1px solid #bfdbfe;background:#eff6ff;font:14px Inter,Arial,sans-serif;color:#0f172a;box-sizing:border-box;max-width:100%'; }
+  if (have.__h !== h) { have.innerHTML = h; have.__h = h; }
+  var top = hub.querySelector('.gcl-top');
+  if (top && top.parentElement) { if (top.nextSibling !== have) top.insertAdjacentElement('afterend', have); } else if (have.parentElement !== hub) hub.insertBefore(have, hub.firstChild);
+}
+function paint(){ try { paintBox(); } catch (e) {} try { paintStrip(); } catch (e) {} }
+function paintSoon(){ ST.call(W, paint, 60); ST.call(W, paint, 700); }
+SI.call(W, paint, 1200);
+W.addEventListener('gc:leads-changed', paintSoon);
+
+function msg(t){ var m = D.querySelector('#gc-lm-box [data-lm-msg]'); if (m) m.textContent = t; }
+D.addEventListener('click', function(e){
+  var t = e.target && e.target.closest ? e.target.closest('[data-lm-make],[data-lm-not],[data-lm-good],[data-lm-bad],[data-lm-pick],[data-lm-save],[data-lm-cancel],[data-lm-open]') : null; if (!t) return;
+  e.preventDefault(); e.stopPropagation();
+  var box = t.closest('#gc-lm-box'), whyRow = box && box.querySelector('[data-lm-why]');
+  if (t.hasAttribute('data-lm-open')) { var oid = t.getAttribute('data-lm-open'); try { W._gcLeadsHub.open(oid); } catch (x) {} paintSoon(); return; }
+  if (t.hasAttribute('data-lm-make')) { t.disabled = true; t.textContent = 'Saving…'; make(t.getAttribute('data-lm-make')).then(function(r){ if (!r.made) { t.disabled = false; t.textContent = '✅ Make it a lead'; msg(r.skipped ? 'Not saved (' + r.skipped + ').' : 'Could not save — try again.'); } }); return; }
+  if (t.hasAttribute('data-lm-good')) { t.disabled = true; t.textContent = 'Saving…'; good(t.getAttribute('data-lm-good')).then(function(r){ if (!r.good) { t.disabled = false; t.textContent = '👍 Good — make it a lead'; msg(r.error || 'Could not save — try again.'); } }); return; }
+  if (t.hasAttribute('data-lm-not') || t.hasAttribute('data-lm-bad')) { if (whyRow) { whyRow.hidden = false; whyRow.setAttribute('data-lm-verdict', t.hasAttribute('data-lm-bad') ? 'bad' : 'not'); var inp = whyRow.querySelector('[data-lm-reason]'); if (inp) inp.focus(); } return; }
+  if (t.hasAttribute('data-lm-cancel')) { if (whyRow) whyRow.hidden = true; return; }
+  if (t.hasAttribute('data-lm-pick')) { var i2 = whyRow && whyRow.querySelector('[data-lm-reason]'); if (i2) i2.value = t.getAttribute('data-lm-pick'); return; }
+  if (t.hasAttribute('data-lm-save')) {
+    var id = t.getAttribute('data-lm-save'), why = s((whyRow && whyRow.querySelector('[data-lm-reason]') || {}).value);
+    if (!why) { msg('Pick or type why first.'); return; }
+    t.disabled = true; t.textContent = 'Saving…';
+    (whyRow && whyRow.getAttribute('data-lm-verdict') === 'bad' ? bad(id, why) : notLead(id, why)).then(function(r){ if (!(r.archived || r.bad)) { t.disabled = false; t.textContent = 'Save'; msg(r.error || (r.skipped ? 'Not saved (' + r.skipped + ').' : 'Could not save — try again.')); } });
+  }
+}, true);
+
+W._gcLeadMake = { waiting: waiting, list: list, make: make, notLead: notLead, good: good, bad: bad, canAct: canAct, canSee: canSee, paint: paint, boxHtml: boxHtml, lsaLine: lsaLine, state: function(){ return { log: LAST.log.slice() }; } };
+try { console.log('[GC] 📨 Sent to a PM is not a lead until a person makes it one; Google LSA waits for 👍 / 👎 (patch LEADMAKE) — _gcLeadMake'); } catch (e) {}
+})(window);
+</script>
