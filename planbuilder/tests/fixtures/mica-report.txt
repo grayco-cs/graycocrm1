@@ -1,0 +1,20 @@
+SYNTHETIC DRYING REPORT - NOT FROM MICA
+Job: SAMPLE-WATER-01
+
+Moisture Readings
+Room  Point  Material  Goal  11/26/2026  11/27/2026  11/28/2026  11/29/2026
+Kitchen  K1  Drywall  12  44  31  19  11
+Kitchen  K2  Subfloor  15  35  28  21  16
+Hall Bath  B1  Drywall  12  40  29  18  12
+
+Atmospheric Readings
+Date  Location  Temp  RH  GPP
+11/26/2026  Outside  71  64  
+11/26/2026  Affected  79  58  
+11/28/2026  Affected  84  35  
+
+Equipment
+Room  Equipment  Qty  Placed  Removed
+Kitchen  Air Mover  3  11/26/2026  11/29/2026
+Kitchen  LGR Dehumidifier  1  11/26/2026  
+Hall Bath  Air Mover  1  11/26/2026  11/28/2026

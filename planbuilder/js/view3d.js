@@ -340,6 +340,7 @@ export class View3D {
       if (pts0.length) this.root.add(contactShadow(bbox(pts0), -FLOOR_DEPTH + 0.012));
       if (real && this.opts.phaseView !== 'before') { const site = buildSite(this, P); if (site) this.root.add(site); }
     }
+    if (this.app.water3d && !this.opts.holo) this.app.water3d(this);   // water / fire damage marking and the drying log
     if (this.opts.highlightNew || this.opts.damage) this._markRoofs();
     if (this.opts.holo) this._holoize();
     this._fitShadowsToModel();
