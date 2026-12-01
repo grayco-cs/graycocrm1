@@ -70745,9 +70745,10 @@ console.log('[GC] Register writes land once per burst; reads see the newest valu
 /* ===== Alert admin + office about any active job that has no PM assigned ===== */
 (function(){
   'use strict';
+  var SCANC=null;
   function pushTask(store, label, note){
     try{
-      var list=JSON.parse(localStorage.getItem(store)||'[]');
+      var list=SCANC&&SCANC[store]?SCANC[store]:JSON.parse(localStorage.getItem(store)||'[]'); if(SCANC) SCANC[store]=list;   /* patch FIELDOPEN: once per scan, not once per job (gc_office_tasks is ~700 KB) */
       // Dedup: don't re-add the same job's missing-PM alert if it's still open.
       if(list.some(function(t){ return t && !t.done && t.label===label; })) return;
       // Do NOT re-open a system alert someone already ticked off by hand. A
@@ -70775,6 +70776,7 @@ console.log('[GC] Register writes land once per burst; reads see the newest valu
     }catch(e){}
   }
   function scan(){
+    SCANC={};
     try{
       var projects=((window._crm&&window._crm.projects)||[]).filter(Boolean);
       var openLabels=[];
@@ -70795,6 +70797,7 @@ console.log('[GC] Register writes land once per burst; reads see the newest valu
       clearResolved('gc_admin_tasks', openLabels);
       clearResolved('gc_office_tasks', openLabels);
     }catch(e){ console.warn('no-pm scan', e); }
+    SCANC=null;
   }
   setTimeout(scan, 8000);
   setInterval(scan, 45000);
@@ -131616,6 +131619,7 @@ document.addEventListener('click', function(e){
   try{ if(!e.isTrusted) return; var t = e.target;
     for(var d = 0; t && d < 4; d++, t = t.parentElement){
       var a = t.getAttribute ? ((t.getAttribute('data-status') || '') + ' ' + (t.getAttribute('title') || '')) : '';
+      if(t === document.documentElement || t === document.body) break;   /* patch LEADSLAG: never the whole page's text (25 MB with the scripts) */
       var x = a + ' ' + (d < 2 ? String(t.textContent || '').slice(0, 60) : '');
       if(/\b(re-?open|status|mark (as )?(active|approved|bidding|on.?hold|lost|completed?|won)|put back)\b/i.test(x)){ stGest.push(Date.now()); return; }
       if(d < 2 && /^\s*[^a-z]{0,3}\s*(active|approved|bidding|on.?hold|in progress|completed?|lost|won|cancell?ed)\s*$/i.test(String(t.textContent || '').slice(0, 40))){ stGest.push(Date.now()); return; }
@@ -149774,13 +149778,16 @@ function state(force){
   /* BADGEFIX (owner 11/19, the Field home's "Today's to-dos 584" while the To-Do said ~160): the list is built again when the jobs /
      invoices arrive or change — a list built before the job list was there kept every older job's paper (PAPERS drops those by
      the job's dates) for up to a minute, longer on a phone that holds its screen updates */
-  try { var ds = projects().length + ':' + invoices().length; if (ds !== dataSig) { dataSig = ds; force = true; } } catch (e) {}
+  var dsF = false; try { var ds = projects().length + ':' + invoices().length; if (ds !== dataSig) { dataSig = ds; dsF = true; } } catch (e) {}   /* patch FIELDOPEN: dsF, see below */
   var vw = vas() ? 'vas:' + myKey() + ':' + W._gcVAS.label() : '';   /* patch VAS: another person's list → build it again */
   if (vw !== vasWho) { vasWho = vw; force = true; }
   try { vw = W._gcCo ? W._gcCo.filter() : ''; if (vw !== coWho) { coWho = vw; force = true; } } catch (e) {}   /* patch COLEAK2 */
   /* patch LEADPERF: with no To-Do on screen (only the menu badge asks) a list nothing changed in is rebuilt every 60 s, not 12 s — on the
      live-size data a rebuild is 80-280 ms, so every 12 s the Leads (or any) page froze for the badge; a change still rebuilds at once (dirty) */
-  if (force || dirty || !STATE || Date.now() - STATE.at > (hosts().length ? 12000 : 60000)) { dirty = false; STATE = build(); }
+  /* __GC_PATCH_FIELDOPEN__ (owner 12/1, Field "lags when you first open"): with no To-Do on screen only a badge / tile number asks — a list
+     the arriving syncs mark dirty again and again is rebuilt at most every 8 s (each build 150-370 ms on a phone), not on every ask */
+  if (!force && (dsF || dirty) && STATE && !hosts().length && Date.now() - STATE.at < 8000) { dirty = true; return STATE; }
+  if (force || dsF || dirty || !STATE || Date.now() - STATE.at > (hosts().length ? 12000 : 60000)) { dirty = false; STATE = build(); }
   return STATE;
 }
 
@@ -181541,9 +181548,45 @@ function mount(){
   var sig = [refId(rawLeads()), OVL_V, (function(){ try { return W._gcCo ? (W._gcCo.leadView ? W._gcCo.leadView() : W._gcCo.filter()) : ''; } catch (e) { return ''; } })(), JSON.stringify(UI), JSON.stringify(MORE), Object.keys(PICK).filter(function(k){ return PICK[k]; }).length, myScope().kind, myScope().why, GEO.ver, GEO.from, Object.keys(LC_GONE).length, LU.more, LU.adv, rsoOk(), (typeof BULK === 'object' && BULK ? BULK.on + ':' + BULK.v : ''), Math.floor(Date.now() / 6e5)].join('|');   /* patch LEADBULK */   /* patch LEADSUI: the model's version — nothing changed, nothing drawn */
   if (sig === HUB_SIG) return;
   HUB_SIG = sig;
-  var hh = hubHtml(); if (hh !== hub.__gcHtml) { hub.__gcHtml = hh; held(function(){ hub.innerHTML = hh; try { if (W._gcLeadsChips) W._gcLeadsChips.mount(hub); } catch (e) {} });   /* patch BARSTILL2: the same chips, same step */ watchMore(hub); if (bkOn()) bkSync(); }   /* patch LEADBULK */   /* patch LEADPERF-2: watchMore */   /* patch HOT2c: a new minute or a sync with nothing new on screen draws nothing (and another patch then has nothing to re-label) */
+  var hh = hubHtml(); if (hh !== hub.__gcHtml) { hub.__gcHtml = hh; held(function(){ try { swapHub(hub, hh); } catch (e) { hub.innerHTML = hh; } try { if (W._gcLeadsChips) W._gcLeadsChips.mount(hub); } catch (e) {} });   /* patch LEADSLAG */   /* patch BARSTILL2: the same chips, same step */ watchMore(hub); if (bkOn()) bkSync(); }   /* patch LEADBULK */   /* patch LEADPERF-2: watchMore */   /* patch HOT2c: a new minute or a sync with nothing new on screen draws nothing (and another patch then has nothing to re-label) */
   if (refocus) { var el = hub.querySelector('[data-gcl-f="' + refocus + '"]'); if (el) { try { el.focus(); if (caret != null) el.setSelectionRange(caret, caret); } catch (e) {} } }
   if (UI.v === 'boards' && typeof W._gcRenderBidBoards === 'function') { try { W._gcRenderBidBoards(hub.querySelector('#gcl-boards')); } catch (e) { warn(e); } }
+}
+/* __GC_PATCH_LEADSLAG__ (owner 12/1 "theres lags up here"): a redraw changes only the parts of the hub whose drawing changed; what other
+   patches put in the hub (➕ Lead from an e-mail, ❓ Same job?, 📨 Waiting, 🚨 Leads at risk, the toolbar's 📞 Google calls …) stays where
+   it is. Before, hub.innerHTML wiped them on every chip / search / sync and each came back 0.9–2 s later: the screen jumped. */
+function swapHub(hub, hh){
+  var tmp = D.createElement('div'); tmp.innerHTML = hh;
+  var fresh = Array.prototype.slice.call(tmp.childNodes), kids = Array.prototype.slice.call(hub.childNodes);
+  function idIn(id){ try { return !!tmp.querySelector('#' + (W.CSS && W.CSS.escape ? W.CSS.escape(id) : id)); } catch (e) { return true; } }
+  function keyOf(n){ return n.nodeType === 1 ? (n.id ? '#' + n.id : '.' + String(n.className || n.nodeName).split(' ')[0]) : '#text'; }
+  var foreign = [], pool = {}, keysNew = {}, want = [], seen = {};
+  kids.forEach(function(n, i){
+    if (n.nodeType === 1 && n.__gcSec != null) { (pool[n.__gcSec] = pool[n.__gcSec] || []).push(n); return; }
+    if (n.nodeType === 1 && n.id && n.hasAttribute('data-gc-keep') && !idIn(n.id)) { var an = []; for (var j = i + 1; j < kids.length; j++) if (kids[j].nodeType === 1 && kids[j].__gcSec != null) an.push(keyOf(kids[j])); foreign.push({ n: n, an: an }); }
+  });
+  fresh.forEach(function(f){ keysNew[keyOf(f)] = 1; });
+  function emitFor(k){ foreign.forEach(function(x){ if (x.done) return; var a = x.an.filter(function(q){ return keysNew[q]; })[0]; if (a === k) { x.done = 1; want.push(x.n); } }); }
+  fresh.forEach(function(f){
+    var k = keyOf(f); if (!seen[k]) { seen[k] = 1; emitFor(k); }
+    if (f.nodeType !== 1) { want.push(f); return; }
+    var h = f.outerHTML, old = pool[h] && pool[h].shift();
+    if (old) { want.push(old); return; }
+    f.__gcSec = h; want.push(f);
+  });
+  foreign.forEach(function(x){ if (!x.done) want.push(x.n); });
+  /* other patches' things inside a part drawn anew (the toolbar's own buttons): carried into the new part, same order */
+  Object.keys(pool).forEach(function(h){ pool[h].forEach(function(o){
+    var ks = Array.prototype.slice.call(o.querySelectorAll('[data-gc-keep][id]')).filter(function(x){ var up = x.parentElement && x.parentElement.closest('[data-gc-keep][id]'); return !(up && o.contains(up)) && !idIn(x.id); });
+    ks.forEach(function(x){
+      var par = x.parentElement, c = par && (par.id ? '#' + par.id : par.classList.length ? '.' + par.classList[0] : ''); if (!c) return;
+      for (var i = 0; i < want.length; i++) { var w = want[i]; if (w.nodeType !== 1 || w.__gcSec == null || w === o) continue; var dst = w.matches(c) ? w : w.querySelector(c); if (dst) { dst.appendChild(x); return; } }
+    });
+  }); });
+  kids.forEach(function(n){ if (want.indexOf(n) < 0 && n.parentNode === hub) hub.removeChild(n); });
+  var ref = hub.firstChild;
+  want.forEach(function(n){ if (n === ref) { ref = ref.nextSibling; return; } hub.insertBefore(n, ref); });
+  while (ref) { var nx = ref.nextSibling; hub.removeChild(ref); ref = nx; }
 }
 function redraw(){ HUB_SIG = ''; FORCE = true; mount(); FORCE = false; }
 /* patch LEADSUI: the Leads screen's light housekeeping (no drawing): Outreach under the header, distances, the old Bid Board */
@@ -206868,7 +206911,10 @@ function render(force){
   });
   h += '</div>';
   var _fpTop = el.querySelector('.fh-wrap > .gc-ra-top'), _fpBot = el.querySelector('.fh-wrap > .gc-ra-bot'), _fpSt = el.scrollTop;   /* FIELDPERF */
+  var _foK = []; Array.prototype.forEach.call(el.children, function(c){ if (!c.id || !c.hasAttribute('data-gc-keep')) return; var pv = c.previousElementSibling; while (pv && pv.id && pv.hasAttribute('data-gc-keep')) pv = pv.previousElementSibling; _foK.push([c, pv && pv.classList.length ? pv.classList[0] : '']); });   /* patch FIELDOPEN */
   el.innerHTML = h;
+  try { var _foAt = {}; _foK.forEach(function(x){ var c = x[0], k = x[1]; if (D.getElementById(c.id)) return; var an = _foAt[k] || (k ? el.querySelector(':scope > .' + k) : null);
+    if (an) an.insertAdjacentElement('afterend', c); else if (k) el.appendChild(c); else el.insertBefore(c, el.firstChild); _foAt[k] = c; }); } catch (e) {}   /* the 🔔 card etc. stay (no wipe, no flicker) */
   try { var _fpW = el.querySelector('.fh-wrap'); if (_fpW) { if (_fpTop) { _fpW.insertBefore(_fpTop, _fpW.firstChild); var _fpTl = _fpW.querySelector('.fh-tiles'); if (_fpTl && !_fpTl.children.length) _fpTl.style.display = 'none'; } if (_fpBot) _fpW.appendChild(_fpBot); } if (_fpSt) el.scrollTop = _fpSt; } catch (e) {}   /* FIELDPERF: no flash, no jump */
   paintSync(); paintTabs(m.n);
 }
@@ -248312,7 +248358,8 @@ function esc(v){ return String(v == null ? '' : v).replace(/[&<>"']/g, function(
 function lsGet(k){ try { return localStorage.getItem(k); } catch (e) { return null; } }
 function lsSet(k, v){ try { localStorage.setItem(k, v); } catch (e) {} }
 function warn(e){ try { console.warn('[GC AWAY]', e && e.message || e); } catch (x) {} }
-function toast(t){ try { var d = D.createElement('div'); d.setAttribute('data-gc-keep', '1'); d.className = 'gc-away-toast'; d.textContent = t; d.style.cssText = 'position:fixed;bottom:84px;left:50%;transform:translateX(-50%);background:#0f2440;color:#fff;padding:10px 16px;border-radius:10px;z-index:2147483600;font:600 14px Inter,Arial,sans-serif;max-width:92vw;box-shadow:0 6px 24px rgba(0,0,0,.3)'; D.body.appendChild(d); later(function(){ d.remove(); }, 4500); } catch (e) {} }
+function toast(t){ t = s(t); if (!t || /^[⚠️\s]*$/.test(t)) t = '⚠ Could not turn notifications on — try again.';   /* patch FIELDOPEN: never an empty box */
+  try { var d = D.createElement('div'); d.setAttribute('data-gc-keep', '1'); d.className = 'gc-away-toast'; d.textContent = t; d.style.cssText = 'position:fixed;bottom:84px;left:50%;transform:translateX(-50%);background:#0f2440;color:#fff;padding:10px 16px;border-radius:10px;z-index:2147483600;font:600 14px Inter,Arial,sans-serif;max-width:92vw;box-shadow:0 6px 24px rgba(0,0,0,.3)'; D.body.appendChild(d); later(function(){ d.remove(); }, 4500); } catch (e) {} }
 function first(n){ return s(n).split(/\s+/)[0] || s(n); }
 function myEmail(){ try { return low(W.__GC_AUTH__ && W.__GC_AUTH__.email && W.__GC_AUTH__.email()); } catch (e) { return ''; } }
 function signedIn(){ return !!myEmail(); }
@@ -248351,19 +248398,42 @@ function needsHomeScreen(){ return iosDev() && !standalone(); }
 function swReg(){ return navigator.serviceWorker.register('/crm-push-sw.js', { scope: '/' }).then(function(){ return navigator.serviceWorker.ready; }); }
 function endpoint(){ if (!pushSupported()) return Promise.resolve(''); try { return navigator.serviceWorker.getRegistration('/').then(function(r){ return r && r.pushManager ? r.pushManager.getSubscription() : null; }).then(function(x){ return x ? x.endpoint : ''; }, function(){ return ''; }); } catch (e) { return Promise.resolve(''); } }
 function b64u(str){ var b = atob(s(str).replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s(str).length + 3) % 4)); var u = new Uint8Array(b.length); for (var i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u; }
+/* patch FIELDOPEN: every failure in plain English (owner 12/1: an iPhone showed a white box with only ⚠️) */
+var HOME_MSG = '📲 On iPhone, notifications only work from the GrayCo app on your Home Screen: tap Share → Add to Home Screen, open GrayCo from there, then tap Turn on.';
+var BLOCK_MSG = '🔕 Notifications are blocked for GrayCo on this phone — iPhone: Settings → Notifications → GrayCo → Allow (Android: tap the lock by the address → Notifications → Allow).';
+function keysMsg(){ return isAdmin() ? '⚠ Phone notifications aren\'t set up on the server yet — the owner needs to add the VAPID keys in Netlify. Texts / e-mails still come.' : '⚠ Phone notifications are not available yet. Approvals still come by text or e-mail.'; }
+function failMsg(e, step){
+  var n = s(e && e.name), m = s(e && e.message);
+  if (needsHomeScreen()) return HOME_MSG;
+  if (n === 'NotAllowedError' || (W.Notification && W.Notification.permission === 'denied')) return BLOCK_MSG;
+  if (n === 'TypeError' && /fetch|network|load/i.test(m) || /no internet|offline|network/i.test(m) || navigator.onLine === false) return '⚠ No internet — try again when this phone has signal.';
+  if (step === 'sw') return '⚠ The notification helper could not start on this phone' + (m ? ' (' + m.slice(0, 80) + ')' : '') + ' — close GrayCo, open it again and tap Turn on.';
+  if (n === 'InvalidCharacterError' || n === 'InvalidAccessError' || /applicationServerKey|server key|p256/i.test(m)) return isAdmin() ? '⚠ The server\'s notification key is not valid — the owner needs to check the VAPID keys in Netlify.' : '⚠ Phone notifications are not available yet. Approvals still come by text or e-mail.';
+  if (n === 'AbortError' || n === 'InvalidStateError' || step === 'sub') return '⚠ This phone\'s push service did not answer' + (m ? ' (' + m.slice(0, 80) + ')' : '') + ' — try again in a minute with Wi-Fi or cell data on.';
+  return '⚠ Could not turn notifications on' + (m ? ': ' + m.slice(0, 120) : n ? ' (' + n + ')' : '') + ' — try again.';
+}
 function pushOn(){
-  if (!pushSupported() || needsHomeScreen()) { howTo(); return Promise.resolve(false); }
-  var perm;
+  if (needsHomeScreen()) { howTo(); return Promise.resolve(false); }
+  if (!pushSupported()) { toast('⚠ This browser cannot show notifications. Approvals still come by text or e-mail.'); return Promise.resolve(false); }
+  var perm, step = 'perm';
   try { perm = Notification.requestPermission(); } catch (e) { perm = Promise.resolve(Notification.permission); }   /* first, straight from the tap (iPhone asks only then) */
   return Promise.resolve(perm).then(function(p){
-    if (p !== 'granted') { toast(p === 'denied' ? '🔕 Notifications are blocked for GrayCo — iPhone: Settings → Notifications → GrayCo → Allow.' : 'Notifications were not turned on.'); return false; }
+    if (p !== 'granted') { toast(p === 'denied' ? BLOCK_MSG : '🔕 Notifications were not turned on — tap Turn on again and choose Allow.'); return false; }
+    step = 'state';
     return refresh(true).then(function(st){
-      if (!st || !st.push || !st.push.ready) { toast('⚠ Phone notifications are not set up on the server yet (Netlify VAPID keys). Texts / e-mails still come.'); return false; }
-      return swReg().then(function(reg){ return reg.pushManager.getSubscription().then(function(x){ return x || reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64u(st.push.key) }); }); })
-        .then(function(sub){ var j = sub.toJSON ? sub.toJSON() : sub; return call({ op: 'subscribe', sub: { endpoint: j.endpoint, keys: j.keys }, device: device(), ua: s(navigator.userAgent).slice(0, 120) }); })
-        .then(function(r){ if (r && r.ok) { toast('🔔 Notifications are on for this phone — a test is on its way.'); call({ op: 'test' }); } else toast('⚠ ' + ((r && r.error) || 'Could not turn them on.')); return refresh(true).then(function(){ return !!(r && r.ok); }); });
+      if (!st) { toast('⚠ No internet — try again when this phone has signal.'); return false; }
+      if (!st.ok) { toast('⚠ The GrayCo server did not answer' + (st.error ? ' (' + s(st.error).slice(0, 80) + ')' : '') + ' — try again.'); return false; }
+      if (!st.push || !st.push.ready || !s(st.push.key)) { toast(keysMsg()); return false; }
+      step = 'sw';
+      return swReg().then(function(reg){ step = 'sub'; return reg.pushManager.getSubscription().then(function(x){ return x || reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64u(st.push.key) }); }); })
+        .then(function(sub){ step = 'save'; var j = sub.toJSON ? sub.toJSON() : sub; return call({ op: 'subscribe', sub: { endpoint: j.endpoint, keys: j.keys }, device: device(), ua: s(navigator.userAgent).slice(0, 120) }); })
+        .then(function(r){
+          if (r && r.ok) { toast('🔔 Notifications are on for this phone — a test is on its way.'); call({ op: 'test' }); }
+          else toast(!r || r.__status === 0 || r.__status >= 500 || (!s(r.error) && r.__status !== 200) ? '⚠ No internet, or the GrayCo server did not answer — try again when this phone has signal.' : '⚠ Could not save this phone on the server' + (r.error ? ' (' + s(r.error).slice(0, 100) + ')' : '') + ' — try again.');
+          return refresh(true).then(function(){ return !!(r && r.ok); });
+        });
     });
-  }).catch(function(e){ toast('⚠ ' + s(e && e.message).slice(0, 120)); return false; });
+  }).catch(function(e){ toast(failMsg(e, step)); return false; });
 }
 function pushOff(){
   if (!pushSupported()) return Promise.resolve(false);
@@ -248571,17 +248641,38 @@ function feed(){
 
 /* ── painting: the Field card, ☰ More, 💎, Team access, My Profile, the "covering" note ── */
 function fieldHome(){ return D.querySelector('#_gcJobPick.gc-fh'); }
+/* patch FIELDOPEN (owner 12/1: "keeps coming back and going away"): decided once the server state is known (live), never shown again on
+   this page once this phone is on or a Turn on failed, and the Field home redraw no longer wipes it. iPhone Safari (not the Home Screen app):
+   a one-line hint instead of Turn on (Later: 7 days). Server push keys missing: only admins see it. A browser without push: nothing. */
+var PC = { onSeen: false, fail: 0 };
+function cardMode(){
+  if (needsHomeScreen()) return 'home';
+  if (!pushSupported()) return '';
+  if (STATE && STATE.push && !STATE.push.ready && !isAdmin()) return '';
+  return 'push';
+}
 function fieldCard(){
   var home = fieldHome(), c = D.getElementById('gc-away-pushcard');
-  var want = !!home && signedIn() && live() && !pushIsOn() && !(Date.now() - (+lsGet('gc_away_push_later') || 0) < 3 * 864e5);
+  if (pushIsOn()) PC.onSeen = true;
+  var mode = live() ? cardMode() : '', sk = mode === 'home' ? 'gc_away_home_later' : 'gc_away_push_later', sms = mode === 'home' ? 7 * 864e5 : 3 * 864e5;
+  var want = !!home && signedIn() && live() && !!mode && !PC.onSeen && !PC.fail && !(Date.now() - (+lsGet(sk) || 0) < sms);
   if (!want) { if (c) c.remove(); return; }
-  if (c && home.contains(c)) return;
+  if (c && home.contains(c) && c.getAttribute('data-mode') === mode) return;
   if (c) c.remove();
-  c = D.createElement('div'); c.id = 'gc-away-pushcard'; c.setAttribute('data-gc-keep', '1');
-  c.style.cssText = 'background:#ecfdf5;border:1px solid #10b981;border-radius:12px;padding:10px 12px;margin:8px 0;display:flex;gap:10px;align-items:center;flex-wrap:wrap;font:13.5px Inter,Arial,sans-serif;color:#064e3b';
-  c.innerHTML = '<span style="font-size:22px">🔔</span><span style="flex:1;min-width:160px"><b>Get your approvals on this phone</b><br><span style="font-size:12px">' + (needsHomeScreen() ? 'iPhone: Share → Add to Home Screen, open GrayCo from there, then tap Turn on.' : 'A notification for each new approval — tap it to open that one.') + '</span></span>' +
-    '<button type="button" data-gcaway-card="on" style="' + BTN + 'background:#16a34a;color:#fff">' + (needsHomeScreen() ? 'How' : 'Turn on') + '</button><button type="button" data-gcaway-card="later" style="border:none;background:none;color:#065f46;cursor:pointer;font-size:12px">Later</button>';
-  c.onclick = function(e){ var b = e.target.closest && e.target.closest('[data-gcaway-card]'); if (!b) return; e.stopPropagation(); if (b.getAttribute('data-gcaway-card') === 'later') { lsSet('gc_away_push_later', String(Date.now())); c.remove(); return; } pushOn(); };
+  c = D.createElement('div'); c.id = 'gc-away-pushcard'; c.setAttribute('data-gc-keep', '1'); c.setAttribute('data-mode', mode);
+  if (mode === 'home') {
+    c.style.cssText = 'background:#ecfdf5;border:1px solid #10b981;border-radius:12px;padding:8px 12px;margin:8px 0;display:flex;gap:8px;align-items:center;flex-wrap:wrap;font:13px Inter,Arial,sans-serif;color:#064e3b';
+    c.innerHTML = '<span style="flex:1;min-width:160px">📲 <b>Approvals on this phone:</b> Share → Add to Home Screen, then open GrayCo from there.</span>' +
+      '<button type="button" data-gcaway-card="how" style="border:1px solid #10b981;background:#fff;color:#065f46;border-radius:8px;padding:6px 10px;font-weight:800;cursor:pointer">How</button><button type="button" data-gcaway-card="later" style="border:none;background:none;color:#065f46;cursor:pointer;font-size:12px">Later</button>';
+  } else {
+    c.style.cssText = 'background:#ecfdf5;border:1px solid #10b981;border-radius:12px;padding:10px 12px;margin:8px 0;display:flex;gap:10px;align-items:center;flex-wrap:wrap;font:13.5px Inter,Arial,sans-serif;color:#064e3b';
+    c.innerHTML = '<span style="font-size:22px">🔔</span><span style="flex:1;min-width:160px"><b>Get your approvals on this phone</b><br><span style="font-size:12px">A notification for each new approval — tap it to open that one.</span></span>' +
+      '<button type="button" data-gcaway-card="on" style="' + BTN + 'background:#16a34a;color:#fff">Turn on</button><button type="button" data-gcaway-card="later" style="border:none;background:none;color:#065f46;cursor:pointer;font-size:12px">Later</button>';
+  }
+  c.onclick = function(e){ var b = e.target.closest && e.target.closest('[data-gcaway-card]'); if (!b) return; e.stopPropagation(); var a = b.getAttribute('data-gcaway-card');
+    if (a === 'later') { lsSet(sk, String(Date.now())); c.remove(); return; }
+    if (a === 'how') { howTo(); return; }
+    b.disabled = true; pushOn().then(function(ok){ if (!ok) { PC.fail = Date.now(); } b.disabled = false; try { fieldCard(); } catch (x) {} }, function(){ PC.fail = Date.now(); try { fieldCard(); } catch (x) {} }); };
   home.insertBefore(c, home.firstChild);
 }
 function live(){ return !!(STATE && STATE.me && STATE.push); }   /* the real server answered (nothing is painted before) */
@@ -255929,7 +256020,7 @@ function paintBox(){
 function paintStrip(){
   var hub = D.getElementById('gc-leads-hub'), have = D.getElementById('gc-lm-strip');
   if (!hub || !hub.getClientRects().length) { if (have) have.remove(); return; }
-  var w = list().filter(canSee).sort(function(a, b){ return sentAt(b) - sentAt(a); });
+  var seeAll = isAdmin() || isOffice(), w = list().filter(function(l){ return seeAll || sentToMe(l); }).sort(function(a, b){ return sentAt(b) - sentAt(a); });   /* patch LEADSLAG: the role once per paint */
   if (!w.length) { if (have) have.remove(); return; }
   var h = '<div style="font-weight:800;margin-bottom:4px">📨 Waiting — sent to a PM, not a lead yet (' + w.length + ')</div>'
     + w.slice(0, 12).map(function(l){ var k = waiting(l);
@@ -255941,10 +256032,31 @@ function paintStrip(){
   if (!have) { have = D.createElement('div'); have.id = 'gc-lm-strip'; have.setAttribute('data-gc-keep', '1'); have.style.cssText = 'margin:0 0 10px;padding:8px 12px;border-radius:10px;border:1px solid #bfdbfe;background:#eff6ff;font:14px Inter,Arial,sans-serif;color:#0f172a;box-sizing:border-box;max-width:100%'; }
   if (have.__h !== h) { have.innerHTML = h; have.__h = h; }
   var top = hub.querySelector('.gcl-top');
-  if (top && top.parentElement) { if (top.nextSibling !== have) top.insertAdjacentElement('afterend', have); } else if (have.parentElement !== hub) hub.insertBefore(have, hub.firstChild);
+  if (top && top.parentElement) { if (top.nextSibling !== have) top.insertAdjacentElement('afterend', have); }
+  else {   /* patch LEADSLAG: just before the toolbar (.gclu-top), where it showed; left alone when only other kept blocks sit between */
+    var t2 = null; for (var c = hub.firstElementChild; c; c = c.nextElementSibling) if (c.classList && c.classList.contains('gclu-top')) { t2 = c; break; }
+    if (!t2) { if (have.parentElement !== hub) hub.insertBefore(have, hub.firstChild); }
+    else { var inPl = have.parentElement === hub, n2 = have.nextElementSibling; if (inPl) { while (n2 && n2 !== t2 && n2.hasAttribute('data-gc-keep')) n2 = n2.nextElementSibling; inPl = n2 === t2; } if (!inPl) hub.insertBefore(have, t2); }
+  }
 }
-function paint(){ try { paintBox(); } catch (e) {} try { paintStrip(); } catch (e) {} }
-function paintSoon(){ ST.call(W, paint, 60); ST.call(W, paint, 700); }
+/* patch LEADSLAG: painted when something it shows changed (the leads, the hub, the drawer and its lead, who) — the 1.2 s tick only
+   compares that (a full paint at least every 15 s all the same) */
+var LM_SIG = '', LM_AT = 0, LM_ARR = null, LM_GEN = 0, LM_IDS = 0;
+function lmKey(){
+  var L = W._crm && W._crm.leads; if (L !== LM_ARR) { LM_ARR = L; LM_GEN++; }
+  var hub = D.getElementById('gc-leads-hub'), d = D.getElementById('gcl-drawer'), st = D.getElementById('gc-lm-strip'), bx = D.getElementById('gc-lm-box');
+  var nid = function(n){ return n ? (n.__gcLmId || (n.__gcLmId = ++LM_IDS)) : 0; };
+  return [LM_GEN, L ? L.length : -1, nid(hub), hub && hub.getClientRects().length ? 1 : 0, st ? (st.parentElement === hub ? 1 : 2) : 0, nid(d), d && d.getClientRects().length ? 1 : 0, openId(), bx ? (bx.parentElement === d ? 1 : 2) : 0, myEmail(), vas() ? 1 : 0].join('|');
+}
+function paint(force){
+  var k = ''; try { k = lmKey(); } catch (e) { k = ''; }
+  var now = Date.now(); if (force !== true && k && k === LM_SIG && now - LM_AT < 15000) return;
+  LM_SIG = k; LM_AT = now;
+  try { paintBox(); } catch (e) {} try { paintStrip(); } catch (e) {}
+  try { LM_SIG = lmKey(); } catch (e) {}
+}
+function paintNow(){ paint(true); }
+function paintSoon(){ ST.call(W, paintNow, 60); ST.call(W, paintNow, 700); }
 SI.call(W, paint, 1200);
 W.addEventListener('gc:leads-changed', paintSoon);
 
@@ -255967,7 +256079,7 @@ D.addEventListener('click', function(e){
   }
 }, true);
 
-W._gcLeadMake = { waiting: waiting, list: list, make: make, notLead: notLead, good: good, bad: bad, canAct: canAct, canSee: canSee, paint: paint, boxHtml: boxHtml, lsaLine: lsaLine, state: function(){ return { log: LAST.log.slice() }; } };
+W._gcLeadMake = { waiting: waiting, list: list, make: make, notLead: notLead, good: good, bad: bad, canAct: canAct, canSee: canSee, paint: paintNow, boxHtml: boxHtml, lsaLine: lsaLine, state: function(){ return { log: LAST.log.slice() }; } };
 try { console.log('[GC] 📨 Sent to a PM is not a lead until a person makes it one; Google LSA waits for 👍 / 👎 (patch LEADMAKE) — _gcLeadMake'); } catch (e) {}
 })(window);
 </script>
@@ -257709,14 +257821,16 @@ function place(id, parent, before, L, kind){
   var h = cardHtml(L, kind);
   if (!box) { box = D.createElement('div'); box.id = id; box.setAttribute('data-gc-keep', '1'); box.style.cssText = BOX; }
   if (box.__h !== h) { box.__h = h; box.innerHTML = h; }
-  if (box.parentElement !== parent || (before && box.nextSibling !== before)) parent.insertBefore(box, before || parent.firstChild);
+  if (box.parentElement !== parent || (before && before !== box && box.nextSibling !== before)) parent.insertBefore(box, before || parent.firstChild);   /* patch LEADSLAG: before === box: in place */
 }
 function paint(){
   try {
     if (D.hidden) return;
     var L = admin() ? list() : [];
     var hub = D.getElementById('gc-leads-hub'), top = hub && hub.getClientRects().length ? hub.querySelector('.gclu-top') : null;
-    place('gc-lw-card', top ? top.parentElement : null, top ? top.nextSibling : null, L, 'leads');
+    var lwBefore = top ? top.nextSibling : null, lwHave = D.getElementById('gc-lw-card');   /* patch LEADSLAG: in place when only other kept blocks sit between the toolbar and it */
+    if (top && lwHave && lwHave.parentElement === top.parentElement) { var q = top.nextSibling; while (q && q !== lwHave && q.nodeType === 1 && q.hasAttribute('data-gc-keep')) q = q.nextSibling; if (q === lwHave) lwBefore = lwHave; }
+    place('gc-lw-card', top ? top.parentElement : null, lwBefore, L, 'leads');
     var home = D.querySelector('#_gcJobPick.gc-fh .fh-wrap'), ra = home ? home.querySelector('.gc-ra-top') : null;
     /* patch QUIET: after the strips that also sit under the top (time off, health records), not fighting them for the place */
     var anc = ra; while (anc && anc.nextSibling && (anc.nextSibling.id === 'gc-to-strip' || anc.nextSibling.id === 'gc-ec-minebtn')) anc = anc.nextSibling;
