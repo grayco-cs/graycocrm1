@@ -149,6 +149,15 @@ async function storageRoutes(A){
 const go = async (A, id) => { for (let k = 0; k < 5; k++) { await A.ev(id => { window._gcOpenProject = { id }; window._setView('projects'); window._navToJob(id); }, id);
   if (await H.waitFor(A, id => window._gcOpenProject && window._gcOpenProject.id === id && /← All Projects/.test((document.querySelector('main') || {}).innerText || '') && document.querySelector('#gc-bp-card[data-pid="' + id + '"]'), id, 6000)) return true; } return false; };
 const card = A => A.ev(() => { const c = document.getElementById('gc-bp-card'); return c ? c.innerText : ''; });
+/* patch BPBTNS: the job's top button row — every button / label in it (and ✉️ E-mail by the PO), with its rendered box */
+const top = A => A.ev(() => { const row = document.querySelector('main .gc-toprow'); if (!row) return null;
+  const box = e => { const r = e.getBoundingClientRect(), cs = getComputedStyle(e); return { t: (e.textContent || '').trim().slice(0, 30), h: Math.round(r.height * 10) / 10, top: r.top, mid: r.top + r.height / 2, left: r.left, right: r.right, fs: cs.fontSize, fw: cs.fontWeight, pad: cs.paddingLeft + ' ' + cs.paddingRight, rad: cs.borderTopLeftRadius, disp: cs.display, ai: cs.alignItems, bg: cs.backgroundColor }; };
+  const items = [...row.children].filter(e => /^(BUTTON|LABEL|A)$/.test(e.tagName) && e.getBoundingClientRect().height > 0).map(box);
+  const mail = document.querySelector('main .gc-jobhead ._gcJobMailBtn');
+  return { items, mail: mail ? box(mail) : null, up: !!row.querySelector('#gc-bp-up [data-bp-pick]'), arc: !!row.querySelector('#gc-bp-arcbtn'), edit: [...row.children].some(e => /Edit Project/.test(e.textContent)), gen: [...row.children].some(e => /Generate Proposal/.test(e.textContent)),
+    cardShown: (() => { const c = document.getElementById('gc-bp-card'); return !!(c && c.offsetHeight); })(), explain: /400-page plan sets|No big plan sets|sent in 6 MB pieces/.test(document.body.innerText), vw: innerWidth, sx: document.documentElement.scrollWidth }; });
+const same = t => { const all = t.items.concat(t.mail ? [t.mail] : []), hs = all.map(x => x.h), k = x => [x.fs, x.fw, x.pad, x.rad, x.disp, x.ai].join('|');
+  return all.length >= 5 && Math.max(...hs) - Math.min(...hs) <= 1 && all.every(x => k(x) === k(all[0])) && t.items.every(x => t.items.every(y => Math.abs(y.mid - x.mid) <= 1 || Math.abs(y.mid - x.mid) >= x.h)); };   /* on one line = the same centre */
 async function shot(A, name, sel){
   if (!SHOTS) return; fs.mkdirSync(SHOTS, { recursive: true });
   const p = A.page(), cdp = await A.ctx.newCDPSession(p), vp = p.viewportSize();
@@ -169,10 +178,16 @@ console.log('== admin');
 const A = await boot('admin', 'u-wesley');
 try {
   ok(await go(A, 'P1'), 'P1: the job page shows 📐 Plan sets (big files)');
-  ok(/Upload a big plan set/.test(await card(A)) && /No big plan sets/.test(await card(A)), 'an empty card with ⬆ Upload a big plan set');
+  /* patch BPBTNS: no explanation, no lone empty card; ⬆ Upload plan set + 📦 Archive job in the top row, every button there one size */
+  const t0 = await H.waitFor(A, () => !!document.querySelector('main .gc-toprow #gc-bp-up'), null, 8000) && await top(A);
+  ok(t0 && t0.up && t0.arc && t0.edit && t0.gen, 'the top row (Generate Proposal … Edit Project) has ⬆ Upload plan set and 📦 Archive job', t0 && t0.items.map(x => x.t));
+  ok(t0 && !t0.explain && !t0.cardShown && !/Upload a big plan set|400-page/.test(await card(A)), 'no explanation line, no "No big plan sets", the empty card is hidden', t0);
+  ok(t0 && same(t0), 'desktop: every button in the top row and ✉️ E-mail the same height (±1 px), font, padding, corners, centred in line', t0 && t0.items.concat([t0.mail]).map(x => x && [x.t, x.h, x.fs, x.pad, x.rad, Math.round(x.mid)]));
+  ok(t0 && t0.items.every(x => x.bg !== 'rgb(59, 46, 140)' && x.bg !== 'rgb(36, 25, 104)'), 'the new buttons are not navy (they match ✏️ Edit Project)');
+  ok(await A.ev(() => new Promise(r => { const row = document.querySelector('main .gc-toprow'); let n = 0; const mo = new MutationObserver(l => { n += l.length; }); mo.observe(row, { childList: true }); setTimeout(() => { mo.disconnect(); r(n === 0); }, 4000); })), 'the row stays still (no button trading places between patches)');
   /* 1. the 320 MB upload, slowed down so it can be watched, one dropped connection */
   TUS.delay = 120; TUS.dropAt = [4];
-  await A.page().setInputFiles('#gc-bp-card [data-bp-pick]', BIG);
+  await A.page().setInputFiles('#gc-bp-up [data-bp-pick]', BIG);
   const mid = await H.waitFor(A, () => { const t = (document.querySelector('#gc-bp-card [data-uptxt]') || {}).textContent || ''; const m = /^(\d+)%/.exec(t); return m && +m[1] >= 30 ? t : null; }, null, 120000);
   ok(mid && /of 320 MB/.test(mid) && /keep this page open/.test(mid), 'progress shows "% · MB of 320 MB"', mid);
   ok(await A.ev(() => { const b = document.querySelector('#gc-bp-card [data-upbar]'); return b && parseFloat(b.style.width) >= 30; }), 'the progress bar moves');
@@ -190,7 +205,7 @@ try {
 
   /* 2. too big for the store */
   TUS.limit = 50 * 1048576; const small = bigFile('Huge set.pdf', 60);
-  await A.page().setInputFiles('#gc-bp-card [data-bp-pick]', small);
+  await A.page().setInputFiles('#gc-bp-up [data-bp-pick]', small);
   const lim = await H.waitFor(A, () => { const e = document.querySelector('#gc-bp-card [data-bp-limit]'); return e ? e.innerText : null; }, null, 20000);
   ok(lim && /size limit is too low/.test(lim) && /Storage → Settings/.test(lim) && /Upload file size limit/.test(lim) && /docs\/bigplans\.sql/.test(lim), 'the store refuses the size (413) → the Supabase steps on the job', lim);
   TUS.limit = 0;
@@ -263,7 +278,8 @@ try {
   ok(await go(M, 'P3'), 'PM: P3 opens');
   await H.waitFor(M, () => /Archived to Google Drive/.test((document.getElementById('gc-bp-card') || {}).innerText || ''), null, 15000);
   const t = await card(M);
-  ok(!/📦 Archive job/.test(t) && /Archived · open in Google Drive/.test(t) && /Archived to Google Drive · open/.test(t), 'a PM sees the archive and the stubs, no 📦 Archive job button', t.slice(0, 400));
+  const tm = await top(M);
+  ok(!/📦 Archive job/.test(t) && tm && !tm.arc && tm.up && /Archived · open in Google Drive/.test(t) && /Archived to Google Drive · open/.test(t), 'a PM sees the archive and the stubs, ⬆ Upload plan set but no 📦 Archive job button', t.slice(0, 400));
   ok(await M.ev(() => { const k = document.querySelector('#gc-bp-card [data-bp-keep]'); return !!k; }), 'a PM can still mark "keep for records"');
 } finally { await M.close(); }
 
@@ -274,7 +290,10 @@ try {
   ok(await go(P, 'P2'), 'phone: P2 opens');
   const w = await H.waitFor(P, () => { const c = document.getElementById('gc-bp-card'); if (!c || !c.querySelector('[data-bpf]') || !c.querySelector('[data-bp-lost]')) return null; const r = c.getBoundingClientRect(); return { left: r.left, right: r.right, vw: innerWidth, sx: document.documentElement.scrollWidth, lost: !!c.querySelector('[data-bp-lost]') }; }, null, 20000);
   ok(w && w.left >= 0 && w.right <= w.vw + 1 && w.lost, 'the card fits the phone (' + (w && Math.round(w.right - w.left)) + ' px of ' + (w && w.vw) + '), with the lost-job notice', w);
-  ok(/Archive job/.test(await card(P)), 'the office may archive (role)');
+  const tp = await top(P);
+  ok(tp && tp.arc && tp.up, 'the office may archive (role): 📦 Archive job in the top row');
+  ok(tp && same(tp) && tp.sx <= tp.vw + 1 && tp.items.every(x => x.left >= 0 && x.right <= tp.vw + 1), 'phone: the top row wraps on the screen, every button the same height (±1 px)', tp && { sx: tp.sx, vw: tp.vw, b: tp.items.concat([tp.mail]).map(x => x && [x.t, x.h, Math.round(x.left), Math.round(x.right)]) });
+  if (SHOTS) { await P.page().evaluate(() => scrollTo(0, 0)); await sleep(300); fs.mkdirSync(SHOTS, { recursive: true }); await P.page().screenshot({ path: path.join(SHOTS, 'bpbtns-phone-top.png'), clip: { x: 0, y: 0, width: 390, height: 700 } }); }
 } finally { await P.close(); }
 fs.rmSync(TMP, { recursive: true, force: true });
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
