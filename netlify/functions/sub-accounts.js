@@ -117,11 +117,11 @@ async function audit(who, action, prof, detail){
   catch (er) { console.warn('[sub-accounts] audit', er && er.message); }
   return e;
 }
-async function profiles(){ return (await SP().listRows([SP().eq('collection', 'users')])).map(function(r){ return r.data || {}; }).filter(function(u){ return u.role === 'sub' && s(u.id); }); }
+async function profiles(){ return (await SP().listRows([SP().eq('collection', 'users')])).map(function(r){ return r.data || {}; }).filter(function(u){ return (u.role === 'sub' || u.role === 'supplier') && s(u.id); }); }   /* patch SUPACCT (owner 12/1): a SUPPLIER account is a real account, never "a sign-in with no profile" */
 async function profileOf(id){
   if (!okId(id)) throw Fail(400, 'Pick an account.');
   const row = await SP().getRow('users', s(id));
-  if (!row || !row.data || row.data.role !== 'sub') throw Fail(404, 'That account is gone.');
+  if (!row || !row.data || (row.data.role !== 'sub' && row.data.role !== 'supplier')) throw Fail(404, 'That account is gone.');
   return row.data;
 }
 async function saveProfile(prof, who){ await SP().upsertRows([SP().rowFor('users', prof)], who.email); }
@@ -359,6 +359,9 @@ async function act(action, body, who, event){
     if (action !== 'delete') throw Fail(409, 'This sign-in has no profile — it can only be deleted.');
     needAdmin(who);
     if (low(body.confirm) !== a.email) throw Fail(400, 'Type the e-mail ' + a.email + ' to confirm.');
+    /* patch SUPACCT: never delete a sign-in that HAS a profile (a sub OR a supplier) — only a true half-finished sign-up */
+    const hasProf = (await SP().listRows([SP().eq('collection', 'users')])).some(function(r){ const d = r.data || {}; return (s(d.authUserId) && s(d.authUserId) === a.id) || (low(d.email) && low(d.email) === low(a.email)); });
+    if (hasProf) throw Fail(409, 'This sign-in belongs to an account (sub or supplier) — it was not deleted.');
     const r = await fetch(sbUrl() + '/auth/v1/admin/users/' + encodeURIComponent(a.id), { method: 'DELETE', headers: H() });
     if (!r.ok && r.status !== 404) throw Fail(502, 'The sign-in could not be deleted (' + r.status + ').');
     await audit(who, 'delete', { id: 'auth:' + a.id, email: a.email }, 'sign-in without a profile deleted');
