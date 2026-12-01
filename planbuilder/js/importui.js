@@ -167,6 +167,7 @@ export function installImport(app) {
         show('dxf');
       } else if (/\.pdf$/.test(name) || file.type === 'application/pdf') {
         const lib = await loadPdf();
+        if (app.planSetOpen && await app.planSetOpen(file, lib)) { app.status(''); return; }   // a plan set / scaled vector plan: planset.js
         S.pdf = await lib.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
         $('#imp-page').innerHTML = Array.from({ length: S.pdf.numPages }, (_, i) => `<option value="${i + 1}">Page ${i + 1}</option>`).join('');
         $('#imp-page-wrap').hidden = S.pdf.numPages < 2;

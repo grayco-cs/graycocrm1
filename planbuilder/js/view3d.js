@@ -310,8 +310,9 @@ export class View3D {
       this.render(); return;
     }
     const upTo = this.opts.upTo < 0 ? P.levels.length - 1 : Math.min(this.opts.upTo, P.levels.length - 1);
+    const archOff = !!(P.planLayers && P.planLayers.on && P.planLayers.on.A === false);   // plan-set layer "Architectural" off
     P.levels.forEach((level, li) => {
-      if (li > upTo) return;
+      if (li > upTo || archOff) return;
       const g = new THREE.Group(); g.position.y = level.elevation; g.userData.levelId = level.id;
       this._stage = li * 10;
       this.buildLevel(this.viewLevel(level), g, li === upTo && this.opts.cutaway);
@@ -340,6 +341,7 @@ export class View3D {
       if (pts0.length) this.root.add(contactShadow(bbox(pts0), -FLOOR_DEPTH + 0.012));
       if (real && this.opts.phaseView !== 'before') { const site = buildSite(this, P); if (site) this.root.add(site); }
     }
+    if (this.app.planLayers3D && !this.opts.holo) { const lg = this.app.planLayers3D(); if (lg) this.root.add(lg); }   // plan-set layers (planset.js)
     if (this.opts.highlightNew || this.opts.damage) this._markRoofs();
     if (this.opts.holo) this._holoize();
     this._fitShadowsToModel();

@@ -18,6 +18,7 @@ import { attachRefs, refPanel, exportFiles, importFiles } from './refmodel.js';
 import { installCmd } from './cmdline.js';
 import { installCRM } from './crmui.js';
 import { installEB } from './ebsync.js';
+import { installPlanSet } from './planset.js';
 import { requireSignIn, signOut, signedInEmail, gateNeeded } from './auth.js';
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -63,6 +64,7 @@ const app = {
     this.renderPicker();
     installCRM(this);   // reads the CRM's prices (on the CRM's own site) and keeps linked products in step
     installEB(this);    // patch PBEST: the plan's estimate in the CRM's Estimate Builder, plans in the CRM's cloud
+    installPlanSet(this);   // plan sets: sheets, layers, questions (after installEB: it wraps the estimate panel)
     if (gateNeeded()) { $('#btn-signout').hidden = false; $('#signout-who').textContent = signedInEmail(); }
     setTimeout(() => this.cleanupCheck(), 1500);
     if (!p) this.toast('Started with the Ranch sample. 📁 Projects → New to start a blank or another template.');

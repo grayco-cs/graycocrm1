@@ -56,6 +56,7 @@ export class StudioScene {
     const unit = new THREE.BoxGeometry(1, 1, 1);
     const SF = A.members.some(m => m.type === 'dress') ? storefrontPlan(P, this.app.catalog) : null;
     A.members.forEach(m => {
+      if (m.layer && P.planLayers && P.planLayers.on && P.planLayers.on[m.layer] === false) return;   // a plan-set layer turned off
       if (m.type === 'dress') {
         if (!SF) return;
         const o = m.part === 'parapet' ? buildParapet(v, P, SF) : buildPiece(v, SF, SF.pieces.find(pc => pc.part === m.part && Math.abs(pc.u0 - m.piece.u0) < 0.01) || m.piece);

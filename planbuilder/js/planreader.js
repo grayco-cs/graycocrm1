@@ -1,0 +1,390 @@
+// Reading a whole plan set (one PDF of 1–150+ sheets, every discipline mixed, or several uploads of one job):
+//  pass 1, every sheet: its text → sheet number, title, discipline, kind, level; schedules, level marks, scale notes.
+//  pass 2, only the sheets that hold geometry we use (floor plans, RCPs, foundation / framing plans, MEP / site plans):
+//          the vector drawing → walls, openings, rooms, grid, and each discipline's items.
+//  then:   one PlanBuilder level per floor plan sheet, aligned to each other (grid → outline → where it sits on its
+//          sheet), heights from sections / elevations, ceilings from the RCPs, schedules from any sheet, and every
+//          discipline as a layer on the same building. Whatever is unsure or missing becomes a QUESTION (never a
+//          silent guess); the suggestion is labelled as one.
+// The page-by-page work (pdf.js) is in planset.js; this module is plain functions, also run by the tests in Node.
+
+import { geometryFromOps, textRuns, isScan } from './pdfvector.js';
+import { sheetScale, scaleLabel, parseDim } from './planscale.js';
+import { sheetIdentity, sheetIndex, levelMarks, levelHeights, ceilingTags, levelName, DISC_NAME } from './plansheets.js';
+import { readFloorPlan, readDisciplineSheet, findGrid, alignByGrid, alignByOutline, xf, titleCase } from './vectorplan.js';
+import { readPlanText, matchProduct } from './planspec.js';
+import { normalizePlan, findRooms } from './planimport.js';
+
+const hyp = Math.hypot;
+export function hashText(t) { let h = 5381; t = String(t); for (let i = 0; i < t.length; i++) h = ((h << 5) + h + t.charCodeAt(i)) | 0; return (h >>> 0).toString(36); }
+export const GEOM_KINDS = new Set(['plan', 'rcp', 'foundation', 'framing', 'mep', 'site', 'landscape', 'roof']);
+
+// ---------------------------------------------------------------- pass 1: one sheet's text
+/** items: getTextContent().items; vt: viewport.transform (scale 1). */
+export function sheetFromText(i, items, vt, W, H) {
+  const texts = textRuns(items, vt);
+  const id = sheetIdentity(texts, W, H);
+  const spec = readPlanText(texts.filter(t => !t.rot).map(t => ({ x: t.x, y: t.y, text: t.text })), 3);
+  return { i, W, H, texts, ...id, idSure: !!id.number, spec, marks: levelMarks(texts), index: sheetIndex(texts), hash: hashText(texts.map(t => t.text).join('|')), words: texts.length };
+}
+/** After pass 1: titles from the cover's sheet index win (the title block may say less), and kinds follow. */
+export function useIndex(sheets) {
+  const index = new Map(); sheets.forEach(s => s.index.forEach((v, k) => { if (!index.has(k)) index.set(k, v); }));
+  if (!index.size) return index;
+  sheets.forEach(s => {
+    if (s.number && index.has(s.number)) {
+      const t = index.get(s.number);
+      if (t !== s.title) { const id = sheetIdentity(s.texts, s.W, s.H, index); Object.assign(s, { title: id.title, disc: id.disc, kind: id.kind, level: id.level }); }
+    }
+  });
+  return index;
+}
+/** Which sheets need their drawing read (pass 2). */
+export function needsGeometry(s) { return s.disc !== 'G' && GEOM_KINDS.has(s.kind) && s.kind !== 'roof'; }
+
+// ---------------------------------------------------------------- pass 2: one sheet's drawing
+export function sheetGeometry(s, fnArray, argsArray, OPS, vt) {
+  const geom = geometryFromOps(fnArray, argsArray, OPS, vt);
+  s.scan = isScan(geom, s.W, s.H);
+  // the scale: the note nearest the heavy drawing
+  const heavy = geom.segs.filter(g => g.w >= 1); const near = heavy.length ? { x: heavy.reduce((a, g) => a + g.x1, 0) / heavy.length, y: heavy.reduce((a, g) => a + g.y1, 0) / heavy.length } : null;
+  s.scale = sheetScale(s.texts, geom.segs, near);
+  if (s.scaleOverride) s.scale = { ...s.scale, ftPerPt: s.scaleOverride, source: 'answer', label: scaleLabel(s.scaleOverride), mismatch: false };
+  s.grid = findGrid(geom, s.texts);
+  const k = s.scale.ftPerPt;
+  if (!k || s.scan) return s;
+  if (s.disc === 'A' && (s.kind === 'plan' || s.kind === 'demo')) s.plan = readFloorPlan(geom, s.texts, k, s.W, s.H);
+  else if (s.disc === 'A' && s.kind === 'rcp') { s.ceil = ceilingTags(s.texts); s.box = outlineBox(geom, k, s.W, s.H); }
+  else if (s.disc !== 'A' && s.disc !== 'G') s.layer = readDisciplineSheet(s.disc, s.kind, geom, s.texts, k, s.W, s.H);
+  if (s.disc !== 'A' || s.kind !== 'plan') s.box = s.box || outlineBox(geom, k, s.W, s.H);
+  return s;
+}
+// the building's outline box on a sheet (points): the extent of its heaviest long lines
+function outlineBox(geom, k, W, H) {
+  // the biggest closed rectangle inside the drawing area (not the border), else the heaviest long lines
+  const A = { x0: W * 0.03, y0: H * 0.03, x1: W * 0.85, y1: H * 0.97 };
+  const rects = (geom.boxes || []).map(b => { const xs = b.pts.map(p => p[0]), ys = b.pts.map(p => p[1]); return { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) }; })
+    .filter(r => r.x0 > A.x0 && r.y0 > A.y0 && r.x1 < A.x1 && r.y1 < A.y1 && (r.x1 - r.x0) * k > 20 && (r.y1 - r.y0) * k > 20);
+  if (rects.length) return rects.sort((a, b) => (b.x1 - b.x0) * (b.y1 - b.y0) - (a.x1 - a.x0) * (a.y1 - a.y0))[0];
+  const ls = geom.segs.filter(g => !g.d && hyp(g.x2 - g.x1, g.y2 - g.y1) * k > 10 && g.x1 < W * 0.85 && g.x2 < W * 0.85 && g.y1 > H * 0.03 && g.y1 < H * 0.97);
+  if (!ls.length) return null;
+  const wmax = Math.max(...ls.map(g => g.w)), hv = ls.filter(g => g.w >= wmax * 0.8);
+  const xs = hv.flatMap(g => [g.x1, g.x2]), ys = hv.flatMap(g => [g.y1, g.y2]);
+  return { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) };
+}
+
+// ---------------------------------------------------------------- questions
+let QN = 0;
+function Q(list, o) {
+  const id = 'q' + hashText([o.kind, o.sheet || '', o.key || o.text].join('|'));
+  if (list.some(q => q.id === id)) return null;
+  const q = { id, n: ++QN, answer: null, ...o }; list.push(q); return q;
+}
+
+// ---------------------------------------------------------------- the whole set
+/**
+ * sheets: pass-1 + pass-2 results (every upload of the job). answers: { [questionId]: value } given before (re-used).
+ * Returns { levels, grid, spec, layers, questions, cantRead, summary }.
+ */
+export function buildSet(sheets, answers = {}, opts = {}) {
+  const questions = [], cantRead = [];
+  const live = sheets.filter(s => !s.archived && !s.skip);
+  // sheets we could not identify
+  live.forEach(s => {
+    if (!s.idSure) { const q = Q(questions, { kind: 'sheet', sheet: 'page ' + s.i, page: s.i, upload: s.upload, text: `Page ${s.i}: no sheet number found in a title block. Which discipline is it?`, suggestion: { label: `${DISC_NAME[s.disc] || 'Architectural'} (${s.kind})`, value: s.disc }, choices: ['A', 'S', 'C', 'M', 'P', 'E', 'FP', 'L', 'G'].map(d => ({ label: DISC_NAME[d], value: d })) }); if (q && answers[q.id]) s.disc = answers[q.id]; }
+    if (s.scan) cantRead.push(`${s.number || 'Page ' + s.i}: a scanned picture — read it with “Read as a picture” (walls only; type the overall width).`);
+  });
+  // floor plans → levels
+  const plans = live.filter(s => s.disc === 'A' && s.kind === 'plan');
+  plans.forEach(s => {
+    if ((s.level === null || s.level === undefined) && plans.length === 1) s.levelN = 1;
+    else if (s.level === null || s.level === undefined) {
+      const q = Q(questions, { kind: 'level', sheet: s.number, page: s.i, text: `${s.number} “${s.title}”: which floor is this plan?`, suggestion: { label: plans.length === 1 ? 'First floor (the only floor plan)' : `${levelName(plans.indexOf(s) + 1)} (by sheet order)`, value: plans.indexOf(s) + 1 }, choices: [1, 2, 3, 4, 0].map(n => ({ label: levelName(n), value: n })).concat([{ label: 'Not a level (leave it out)', value: -1 }]) });
+      const a = q ? answers[q.id] : null;
+      s.levelN = a != null ? +a : plans.indexOf(s) + 1; s.levelGuess = a == null; s.levelQ = q && q.id;
+    } else s.levelN = s.level;
+  });
+  const byLevel = new Map();
+  plans.filter(s => s.levelN >= 0 && s.plan && s.plan.walls.length).forEach(s => { const L = byLevel.get(s.levelN) || []; L.push(s); byLevel.set(s.levelN, L); });
+  plans.filter(s => !s.plan || !s.plan.walls.length).forEach(s => cantRead.push(`${s.number} ${s.title}: ${s.scan ? 'scanned' : !s.scale || !s.scale.ftPerPt ? 'no scale could be read' : 'no walls found'}.`));
+  // scale questions
+  live.filter(s => needsGeometry(s) && s.scale).forEach(s => {
+    if (!s.scale.ftPerPt && !s.scan) Q(questions, { kind: 'scale', sheet: s.number, page: s.i, where: null, text: `${s.number} “${s.title}”: no drawing scale could be read (no scale note, scale bar or dimensions).`, suggestion: null, choices: [`1/4" = 1'-0"`, `1/8" = 1'-0"`, `3/16" = 1'-0"`, `1/2" = 1'-0"`, `1" = 20'`].map(l => ({ label: l, value: l })), input: 'scale' });
+    else if (s.scale.mismatch) Q(questions, { kind: 'scale', sheet: s.number, page: s.i, text: s.scale.why, suggestion: { label: scaleLabel(s.scale.dims.ftPerPt) + ' (what the dimensions measure)', value: scaleLabel(s.scale.dims.ftPerPt) }, choices: [{ label: s.scale.label + ' (the note)', value: s.scale.label }, { label: scaleLabel(s.scale.dims.ftPerPt) + ' (the dimensions)', value: scaleLabel(s.scale.dims.ftPerPt) }], input: 'scale', affects: [{ level: s.levelN }] });
+  });
+  // the levels, lowest first; two sheets for one level: ask
+  const levelNs = [...byLevel.keys()].sort((a, b) => a - b);
+  const levels = [];
+  levelNs.forEach(n => {
+    let list = byLevel.get(n);
+    if (list.length > 1) {
+      const q = Q(questions, { kind: 'twoPlans', sheet: list.map(s => s.number).join(' / '), text: `${levelName(n)} has ${list.length} floor plan sheets (${list.map(s => s.number + ' ' + s.title).join('; ')}). Which one is the plan to build?`, suggestion: { label: list[0].number + ' (most walls)', value: list.slice().sort((a, b) => b.plan.walls.length - a.plan.walls.length)[0].number }, choices: list.map(s => ({ label: s.number + ' ' + s.title, value: s.number })) });
+      const a = q && answers[q.id]; const pick = list.find(s => s.number === a) || list.slice().sort((x, y) => y.plan.walls.length - x.plan.walls.length)[0];
+      list = [pick];
+    }
+    levels.push({ n, name: levelName(n), sheet: list[0] });
+  });
+  // the building frame: the lowest level's plan, moved to (0, 0)
+  const out = { levels: [], grid: null, spec: mergeSpecs(live), layers: {}, questions, cantRead, sheets: live };
+  if (levels.length) {
+    const base = levels[0].sheet, k0 = base.scale.ftPerPt, P0 = normalizePlan(base.plan);
+    const sh = P0.shift;   // sheet feet → building feet: x·k − shift
+    const baseM = [k0, 0, 0, k0, -sh.x, -sh.y];
+    base.m = baseM; base.alignBy = 'base';
+    const gridFt = base.grid && base.grid.xs.length >= 2 ? { xs: base.grid.xs.map(g => ({ label: g.label, x: g.x * k0 - sh.x })), ys: base.grid.ys.map(g => ({ label: g.label, y: g.y * k0 - sh.y })) } : null;
+    out.grid = gridFt;
+    const extBox = P => { const e = P.walls.filter(w => isExteriorish(P, w)); const pts = (e.length ? e : P.walls).flatMap(w => [w.a, w.b]); return { x0: Math.min(...pts.map(p => p.x)), y0: Math.min(...pts.map(p => p.y)), x1: Math.max(...pts.map(p => p.x)), y1: Math.max(...pts.map(p => p.y)) }; };
+    const baseBoxFt = extBox(P0);
+    out.baseBox = baseBoxFt;
+    levels.forEach((L, li) => {
+      const s = L.sheet, k = s.scale.ftPerPt;
+      let m = li === 0 ? baseM : null, by = li === 0 ? 'base' : '';
+      if (!m && gridFt && s.grid) { const a = alignByGrid(gridFt, s.grid, k); if (a && a.residual < 1) { m = a.m; by = 'grid'; } }
+      if (!m) {
+        // outline: this plan's exterior box (sheet feet) onto the base's
+        const bx = extBox(s.plan), boxPt = { x0: bx.x0 / k, y0: bx.y0 / k, x1: bx.x1 / k, y1: bx.y1 / k };
+        const a = alignByOutline(baseBoxFt, boxPt, k); if (a) { m = a.m; by = 'outline'; }
+      }
+      if (!m) {
+        m = [k, 0, 0, k, -sh.x, -sh.y]; by = 'sheet';
+        const q = Q(questions, { kind: 'align', sheet: s.number, page: s.i, text: `${s.number}: ${L.name} could not be lined up with ${levels[0].sheet.number} by grid lines or by its outline (it is a different shape). I placed it where it sits on its sheet.`, suggestion: { label: 'Keep it where it sits on the sheet', value: 'sheet' }, choices: [{ label: 'That is right', value: 'sheet' }, { label: 'Line it up by two points (in the review)', value: 'points' }], affects: [{ level: L.n }] });
+        L.alignQ = q && q.id;
+      }
+      if (s.mAnswer) { m = s.mAnswer; by = 'points'; }
+      s.m = m; s.alignBy = by;
+      L.plan = planToFrame(s.plan, m, k);
+      L.alignBy = by;
+    });
+    // heights: sections / elevations, then notes; never a silent default
+    const marks = live.filter(s => ['section', 'elevation'].includes(s.kind) && s.disc === 'A').flatMap(s => s.marks.map(m => ({ ...m, sheet: s.number })));
+    const hs = levelHeights(marks);
+    // marks that disagree between sheets
+    const byName = new Map(); marks.forEach(m => { const k = m.name.toUpperCase(); (byName.get(k) || byName.set(k, []).get(k)).push(m); });
+    byName.forEach((list, name) => { const vals = [...new Set(list.map(m => m.elev.toFixed(3)))]; if (vals.length > 1) Q(questions, { kind: 'conflict', sheet: list.map(m => m.sheet).join(' / '), key: name, text: `“${name}” is at different elevations on different sheets: ${list.map(m => m.sheet + ' says ' + fmt(m.elev)).join(', ')}.`, suggestion: { label: fmt(list[0].elev) + ' (' + list[0].sheet + ')', value: list[0].elev }, choices: list.map(m => ({ label: fmt(m.elev) + ' (' + m.sheet + ')', value: m.elev })) }); });
+    const note = noteCeiling(live);
+    levels.forEach((L, i) => {
+      const h = hs.get(L.n), top = i === levels.length - 1;
+      let height = null, src = '';
+      if (h && h.f2f) { height = top ? h.f2f : h.f2f - 1; src = `${h.f2f === height ? 'floor to top' : 'floor to floor ' + fmt(h.f2f) + ' less 1′ of floor framing'} (sections / elevations)`; L.elev = h.elev; }
+      else if (note) { height = note.h; src = `general note on ${note.sheet} (“${note.text}”)`; }
+      let q = null;
+      if (!height) q = Q(questions, { kind: 'height', sheet: L.sheet.number, key: 'L' + L.n, text: `${L.name}: no wall / ceiling height is given on the plans (no section, elevation, RCP or note with it).`, suggestion: { label: `9'-0" (standard, not on plans)`, value: 9 }, input: 'length', affects: [{ level: L.n }] });
+      const a = q && answers[q.id];
+      L.height = a != null && a !== '' ? +a : (height || 9); L.heightSrc = a != null && a !== '' ? 'answer' : src || 'standard (not on plans)'; L.heightQ = q && !(a != null && a !== '') ? q.id : null;
+    });
+    // RCPs: ceiling heights and types into the rooms of their level
+    live.filter(s => s.kind === 'rcp' && s.ceil && s.ceil.length).forEach(s => {
+      const L = levels.find(l => l.n === (s.level ?? 1)); if (!L) return;
+      const k = s.scale && s.scale.ftPerPt; if (!k) return;
+      let m = gridFt && s.grid ? (alignByGrid(gridFt, s.grid, k) || {}).m : null;
+      if (!m && L.sheet.W === s.W && Math.abs(L.sheet.scale.ftPerPt - k) < 1e-9) m = L.sheet.m;   // drawn in the same spot of the same size sheet
+      if (!m) { Q(questions, { kind: 'align', sheet: s.number, page: s.i, text: `${s.number} (ceilings) could not be lined up with the ${L.name} plan.`, choices: [{ label: 'Leave the RCP out', value: 'skip' }, { label: 'Line it up by two points (in the review)', value: 'points' }] }); return; }
+      s.m = m; s.alignBy = gridFt && s.grid ? 'grid' : 'sheet';
+      s.ceil.forEach(c => {
+        const p = xf(m, c.x, c.y), r = L.plan.rooms.find(r => inPoly(p, r.points));
+        if (r) { r.ceiling = { height: c.height, type: c.type, sheet: s.number }; }
+      });
+      if (note) L.plan.rooms.forEach(r => { if (r.ceiling && Math.abs(r.ceiling.height - note.h) > 0.01 && !note.unless) Q(questions, { kind: 'conflict', sheet: note.sheet + ' / ' + s.number, key: 'clg' + r.name, text: `${r.name}: the general note says ceilings are ${fmt(note.h)}, the RCP ${s.number} says ${fmt(r.ceiling.height)}.`, suggestion: { label: fmt(r.ceiling.height) + ' (the RCP: the more specific drawing)', value: r.ceiling.height }, choices: [{ label: fmt(r.ceiling.height) + ' (RCP)', value: r.ceiling.height }, { label: fmt(note.h) + ' (note)', value: note.h }] }); });
+    });
+    // per-level questions from the floor plans (unsure walls, unnamed rooms, cased openings)
+    levels.forEach(L => {
+      const s = L.sheet, P = L.plan;
+      P.rooms.forEach((r, ri) => {
+        if (!r.named) { const q = Q(questions, { kind: 'roomName', sheet: s.number, page: s.i, key: 'R' + L.n + ':' + Math.round(r.c.x) + ',' + Math.round(r.c.y), where: r.wherePt, text: `${s.number}: a ${Math.round(r.area)} SF space has no room name on the plan.`, suggestion: { label: suggestRoomName(r, P.rooms), value: suggestRoomName(r, P.rooms) }, input: 'text', affects: [{ level: L.n, room: ri }] }); if (q) { const a = answers[q.id]; if (a) { r.name = a; r.named = true; } else (r._q = r._q || []).push(q.id); } }
+        if (!r.ceiling && L.heightQ) (r._q = r._q || []).push(L.heightQ);
+      });
+      P.openings.forEach((o, oi) => {
+        if (!o.cased) return;
+        const q = Q(questions, { kind: 'opening', sheet: s.number, page: s.i, key: 'O' + L.n + ':' + Math.round(o.at.x) + ',' + Math.round(o.at.y), where: o.wherePt, text: `${s.number}: a ${fmt(o.width)} gap in a wall with no door swing or window drawn.`, suggestion: { label: 'Cased opening (no door)', value: 'cased' }, choices: [{ label: 'Cased opening (no door)', value: 'cased' }, { label: 'Door', value: 'door' }, { label: 'Pocket / sliding / bifold door', value: 'slider' }, { label: 'Window', value: 'window' }], affects: [{ level: L.n, opening: oi }] });
+        if (q) { const a = answers[q.id]; if (a) applyOpeningAnswer(o, a); else (o._q = o._q || []).push(q.id); }
+      });
+      P.walls.forEach((w, wi) => { if (w.conf < 0.7) { const q = Q(questions, { kind: 'wall', sheet: s.number, page: s.i, key: 'W' + L.n + ':' + Math.round(w.a.x) + ',' + Math.round(w.a.y), where: w.wherePt, text: `${s.number}: a short wall piece (${fmt(hyp(w.b.x - w.a.x, w.b.y - w.a.y))}) — is it a wall?`, suggestion: { label: 'Keep it', value: 'keep' }, choices: [{ label: 'Keep it', value: 'keep' }, { label: 'Not a wall (delete)', value: 'delete' }], affects: [{ level: L.n, wall: wi }] }); if (q) { const a = answers[q.id]; if (a === 'delete') w.deleted = true; else if (!a) (w._q = w._q || []).push(q.id); } } });
+      if (s.scale.source === 'dims' || s.scale.mismatch) { const qid = questions.find(q => q.kind === 'scale' && q.sheet === s.number); if (qid && !answers[qid.id]) P.walls.forEach(w => (w._q = w._q || []).push(qid.id)); }
+    });
+    // schedules vs. tags on the plans
+    scheduleQuestions(out, levels, questions, answers);
+    // demising walls (commercial): text "DEMISING" along a wall
+    levels.forEach(L => {
+      const s = L.sheet, k = s.scale.ftPerPt;
+      s.texts.filter(t => /DEMISING/i.test(t.text)).forEach(t => {
+        const p = xf(s.m, t.cx ?? t.x, t.cy ?? t.y);
+        let best = null, bd = 6; L.plan.walls.forEach(w => { const d = distToSeg(p, w); if (d < bd) { bd = d; best = w; } }); if (best) best.demising = true;
+      });
+      void k;
+    });
+    // the other disciplines as layers on the same building
+    out.layers = buildLayers(live, levels, gridFt, baseBoxFt, questions, answers);
+    out.levels = levels.map(L => ({ n: L.n, name: L.name, sheet: L.sheet.number, page: L.sheet.i, height: L.height, heightSrc: L.heightSrc, elev: L.elev, alignBy: L.alignBy, plan: L.plan, m: L.sheet.m, confidence: L.sheet.plan.confidence, scale: L.sheet.scale }));
+  } else if (opts.frame) {
+    // a discipline upload added to a job whose architectural plans were read before: line it up with them
+    out.grid = opts.frame.grid; out.baseBox = opts.frame.baseBox;
+    out.layers = buildLayers(live, [], opts.frame.grid, opts.frame.baseBox, questions, answers);
+  } else if (!plans.length) cantRead.push('No floor plan sheet was found in this set (titles with “FLOOR PLAN” / “LEVEL n PLAN”). Pick the plan sheet in the list.');
+  // schedule rows / notes with no manufacturer named: ask once per kind
+  specQuestions(out, questions, answers);
+  // what is used from the plans vs. the standards
+  out.summary = { sheets: live.length, levels: out.levels.length, questions: questions.length, open: questions.filter(q => !answers[q.id] && !q.quiet).length };
+  questions.forEach(q => { if (answers[q.id] != null) q.answer = answers[q.id]; });
+  return out;
+}
+const fmt = v => { if (!isFinite(v)) return '?'; let ft = Math.floor(v + 1e-9), i = Math.round((v - ft) * 12 * 8) / 8; if (i >= 12) { ft++; i -= 12; } return `${ft}'-${+i.toFixed(3)}"`; };
+export { fmt as fmtFt };
+function inPoly(p, pts) { let c = false; for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) { const a = pts[i], b = pts[j]; if ((a.y > p.y) !== (b.y > p.y) && p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x) c = !c; } return c; }
+function distToSeg(p, w) { const dx = w.b.x - w.a.x, dy = w.b.y - w.a.y, L2 = dx * dx + dy * dy || 1e-9, t = Math.max(0, Math.min(1, ((p.x - w.a.x) * dx + (p.y - w.a.y) * dy) / L2)); return hyp(p.x - w.a.x - dx * t, p.y - w.a.y - dy * t); }
+function isExteriorish(P, w) { if (!P.outside) return false; const L = hyp(w.b.x - w.a.x, w.b.y - w.a.y) || 1, n = { x: -(w.b.y - w.a.y) / L, y: (w.b.x - w.a.x) / L }, m = { x: (w.a.x + w.b.x) / 2, y: (w.a.y + w.b.y) / 2 }, o = (w.t || 0.4) / 2 + 0.6; return P.outside(m.x + n.x * o, m.y + n.y * o) !== P.outside(m.x - n.x * o, m.y - n.y * o); }
+export function applyOpeningAnswer(o, a) {
+  if (a === 'window') { o.type = 'window'; o.cased = false; }
+  else if (a === 'door' || a === 'slider') { o.type = 'door'; o.cased = false; if (a === 'slider') o.slider = true; }
+  else { o.type = 'door'; o.cased = true; o.casedOk = true; }
+}
+function suggestRoomName(r, rooms) {
+  const xs = r.points.map(p => p.x), ys = r.points.map(p => p.y), bw = Math.max(...xs) - Math.min(...xs), bh = Math.max(...ys) - Math.min(...ys);
+  if (r.area < 30) return 'Closet';
+  if (Math.min(bw, bh) <= 5.5 && Math.max(bw, bh) / Math.max(0.1, Math.min(bw, bh)) >= 2.4) return 'Hall';
+  return 'Room';
+}
+// a sheet plan (sheet feet) into the building frame through m (sheet points → building feet)
+function planToFrame(P, m, k) {
+  const T = p => xf(m, p.x / k, p.y / k), r3 = v => Math.round(v * 1000) / 1000, R = p => ({ x: r3(p.x), y: r3(p.y) });
+  const walls = P.walls.map(w => ({ ...w, a: R(T(w.a)), b: R(T(w.b)), wherePt: { x: (w.a.x + w.b.x) / 2 / k, y: (w.a.y + w.b.y) / 2 / k } }));
+  const fr = findRooms(walls, { minArea: 12 });
+  const rooms = P.rooms.map(r => { const pts = r.points.map(p => R(T(p))); const c = pts.reduce((a, p) => ({ x: a.x + p.x / pts.length, y: a.y + p.y / pts.length }), { x: 0, y: 0 }); return { ...r, points: pts, c, wherePt: { x: (r.points.reduce((a, p) => a + p.x, 0) / r.points.length) / k, y: (r.points.reduce((a, p) => a + p.y, 0) / r.points.length) / k } }; });
+  const openings = P.openings.map(o => { const w = P.walls[o.wall], L = hyp(w.b.x - w.a.x, w.b.y - w.a.y), u = { x: (w.b.x - w.a.x) / L, y: (w.b.y - w.a.y) / L }; const at = { x: w.a.x + u.x * o.c, y: w.a.y + u.y * o.c }; return { ...o, at: T(at), wherePt: { x: at.x / k, y: at.y / k } }; });
+  return { walls, openings, rooms, outside: fr.outside, columns: (P.columns || []).map(c => ({ ...T(c), w: c.w, h: c.h })), shift: { x: 0, y: 0 }, confidence: P.confidence };
+}
+
+function mergeSpecs(sheets) {
+  const all = { rooms: [], doors: [], windows: [], notes: {}, from: {} };
+  sheets.forEach(s => {
+    const sp = s.spec; if (!sp) return;
+    sp.rooms.forEach(r => all.rooms.push({ ...r, sheet: s.number }));
+    sp.doors.forEach(r => all.doors.push({ ...r, sheet: s.number }));
+    sp.windows.forEach(r => all.windows.push({ ...r, sheet: s.number }));
+    Object.entries(sp.notes).forEach(([k, v]) => { if (!all.notes[k]) { all.notes[k] = v; all.from[k] = s.number; } });
+  });
+  return all;
+}
+// "ALL CEILINGS 9'-0" A.F.F." in the general notes
+function noteCeiling(sheets) {
+  for (const s of sheets) for (const t of s.texts) {
+    const m = t.text.toUpperCase().match(/CEILINGS?\s+(?:HEIGHTS?\s+)?(?:ARE\s+|AT\s+|TO\s+BE\s+)?(\d+\s*'\s*-?\s*\d*\s*"?)\s*(?:A\.?F\.?F\.?)?(\s+UNLESS|\s+U\.?N\.?O)?/);
+    if (m) { const h = parseDim(m[1]); if (h > 6 && h < 30) return { h, sheet: s.number, text: t.text.trim().slice(0, 80), unless: !!m[2] }; }
+  }
+  return null;
+}
+function scheduleQuestions(out, levels, questions, answers) {
+  const sp = out.spec;
+  // the same mark twice with different sizes
+  [['door', sp.doors], ['window', sp.windows]].forEach(([kind, rows]) => {
+    const by = new Map(); rows.forEach(r => { if (!r.mark) return; const k = r.mark.toUpperCase(); (by.get(k) || by.set(k, []).get(k)).push(r); });
+    by.forEach((list, mark) => { const sizes = [...new Set(list.map(r => (r.size || '') + (r.type || '')))]; if (sizes.length > 1) Q(questions, { kind: 'conflict', sheet: [...new Set(list.map(r => r.sheet))].join(' / '), key: kind + mark, text: `${kind === 'door' ? 'Door' : 'Window'} ${mark} is in the schedules twice, differently: ${list.map(r => `${r.size || ''} ${r.type || ''} (${r.sheet})`).join(' vs. ')}.`, suggestion: { label: `${list[0].size || ''} ${list[0].type || ''}`.trim(), value: 0 }, choices: list.map((r, i) => ({ label: `${r.size || ''} ${r.type || ''} (${r.sheet})`, value: i })) }); });
+  });
+  // tags on the plans vs. schedule rows
+  const marksOnPlans = new Set();
+  levels.forEach(L => L.sheet.texts.forEach(t => marksOnPlans.add(t.text.toUpperCase())));
+  [['door', sp.doors], ['window', sp.windows]].forEach(([kind, rows]) => {
+    const missing = rows.filter(r => r.mark && !marksOnPlans.has(String(r.mark).toUpperCase()));
+    if (missing.length && levels.length) Q(questions, { kind: 'schedule', sheet: [...new Set(missing.map(r => r.sheet))].join(' / '), key: kind + 'missing', text: `${missing.length} ${kind} schedule row${missing.length > 1 ? 's are' : ' is'} not tagged on any floor plan read: ${missing.map(r => r.mark).join(', ')}.`, suggestion: { label: 'They are on sheets not read (enlarged plans, other areas)', value: 'ok' }, choices: [{ label: 'That is fine (other sheets / not in this job)', value: 'ok' }, { label: 'Check the plans — tell the architect', value: 'rfi' }], quiet: false });
+  });
+}
+function specQuestions(out, questions, answers) {
+  const sp = out.spec; if (!sp) return;
+  const brand = /\b(by|mfr|manufacturer|model|series|sherwin|benjamin|mohawk|shaw|armstrong|usg|daltile|interface|marvin|andersen|pella|jeld|masonite|kawneer|ykk|tarkett|mannington|johnsonite|roppe)\b/i;
+  const groups = [['finish', sp.rooms.flatMap(r => ['floor', 'base', 'wall', 'ceiling'].map(f => r[f]).filter(Boolean))], ['door', sp.doors.map(r => [r.type, r.material].filter(Boolean).join(' '))], ['window', sp.windows.map(r => [r.type, r.material].filter(Boolean).join(' '))]];
+  groups.forEach(([kind, list]) => {
+    const vague = [...new Set(list.map(x => x.trim().toUpperCase()).filter(x => x && !brand.test(x) && !/^(NONE|N\/A|-+|EXIST\w*)$/.test(x)))];
+    if (!vague.length) return;
+    Q(questions, { kind: 'spec', sheet: [...new Set((kind === 'finish' ? sp.rooms : kind === 'door' ? sp.doors : sp.windows).map(r => r.sheet))].join(' / '), key: kind, text: `The ${kind === 'finish' ? 'room finish' : kind} schedule names no manufacturer or product for: ${vague.join(', ')}.`, suggestion: { label: 'Use the closest catalog products (listed on each room / door as “from plans”)', value: 'catalog' }, choices: [{ label: 'Use the closest catalog products', value: 'catalog' }, { label: 'Ask the architect (RFI) — keep them flagged', value: 'rfi' }], items: vague });
+  });
+}
+
+// ---------------------------------------------------------------- discipline layers on the building
+function buildLayers(sheets, levels, gridFt, baseBox, questions, answers) {
+  const layers = {};
+  const lvOf = s => { const n = s.level; if (s.kind === 'foundation') return levels.length ? levels[0].n : 1; if (n == null) return /ROOF/i.test(s.title) ? 'roof' : (levels.length ? levels[0].n : 1); return n; };
+  sheets.filter(s => s.layer && s.layer.disc !== 'A').forEach(s => {
+    const k = s.scale.ftPerPt, d = s.disc;
+    let a = null;
+    if (s.mAnswer) a = { m: s.mAnswer, by: 'points' };
+    if (!a && gridFt && s.grid && s.grid.xs.length >= 2) a = alignByGrid(gridFt, s.grid, k);
+    if (!a && baseBox && s.layer.items.some(i => i.type === 'building')) { const b = s.layer.items.find(i => i.type === 'building'); a = alignByOutline(baseBox, { x0: Math.min(...b.pts.map(p => p[0])), y0: Math.min(...b.pts.map(p => p[1])), x1: Math.max(...b.pts.map(p => p[0])), y1: Math.max(...b.pts.map(p => p[1])) }, k); }
+    if (!a && baseBox && s.box) a = alignByOutline(baseBox, s.box, k);
+    const L = layers[d] = layers[d] || { disc: d, items: [], sheets: [], counts: {}, notes: [] };
+    if (!a) {
+      const q = Q(questions, { kind: 'align', sheet: s.number, page: s.i, text: `${s.number} “${s.title}” (${DISC_NAME[d]}) could not be lined up with the floor plans — no matching grid lines or building outline.`, suggestion: null, choices: [{ label: 'Line it up by two points (in the review)', value: 'points' }, { label: 'Leave this sheet out of the model', value: 'skip' }] });
+      L.sheets.push({ number: s.number, title: s.title, page: s.i, aligned: false, q: q && q.id });
+      return;
+    }
+    s.m = a.m; s.alignBy = a.by;
+    L.sheets.push({ number: s.number, title: s.title, page: s.i, aligned: true, by: a.by, residual: a.residual });
+    const lv = lvOf(s);
+    const T = p => xf(a.m, p.x, p.y);
+    s.layer.items.forEach(it => {
+      const o = { ...it, level: lv, sheet: s.number };
+      if (it.x != null) Object.assign(o, T(it));
+      if (it.a) { o.a = T(it.a); o.b = T(it.b); }
+      if (it.pts) o.pts = it.pts.map(p => { const q = T({ x: p[0], y: p[1] }); return [q.x, q.y]; });
+      if (it.w != null && it.type !== 'duct') { o.w = it.w; o.h = it.h; }
+      L.items.push(o);
+    });
+    Object.entries(s.layer.counts).forEach(([k2, v]) => { L.counts[k2] = (L.counts[k2] || 0) + v; });
+    ['slab', 'joists', 'contFooting'].forEach(f => { if (s.layer[f] != null) L[f] = s.layer[f]; });
+  });
+  if (gridFt) { layers.S = layers.S || { disc: 'S', items: [], sheets: [], counts: {}, notes: [] }; layers.S.grid = gridFt; }
+  // columns drawn on the architectural plans too (when there are no structural sheets)
+  if (levels.length && (!layers.S || !layers.S.items.some(i => i.type === 'column'))) {
+    const cols = levels[0].plan.columns || [];
+    if (cols.length) { layers.S = layers.S || { disc: 'S', items: [], sheets: [], counts: {}, notes: [] }; cols.forEach(c => layers.S.items.push({ type: 'column', x: c.x, y: c.y, w: c.w, h: c.h, level: levels[0].n, sheet: levels[0].sheet.number })); }
+  }
+  // de-duplicate (the same column on the foundation and every framing plan is one column, all floors)
+  if (layers.S) {
+    const seen = []; layers.S.items = layers.S.items.filter(i => { if (i.type !== 'column') return true; const d = seen.find(c => hyp(c.x - i.x, c.y - i.y) < 1); if (d) { d.levels = [...new Set([...(d.levels || [d.level]), i.level])]; return false; } i.levels = [i.level]; seen.push(i); return true; });
+  }
+  return layers;
+}
+
+// ---------------------------------------------------------------- reading a PDF page by page (browser and Node)
+/**
+ * pdf: a pdf.js document; OPS: pdfjs OPS. Pass 1 over every page (text), pass 2 over the sheets with geometry we use.
+ * opts: { from: first page (1), onPage(s, phase, i, n), thumb(page, s) → Promise, pause() → Promise (lets the page breathe),
+ *         maxPages, upload, answers }. Pages are released (page.cleanup()) as soon as they are read: memory stays bounded.
+ */
+export async function readPdfSet(pdf, OPS, opts = {}) {
+  const n = Math.min(pdf.numPages, opts.maxPages || 400), sheets = [];
+  for (let i = 1; i <= n; i++) {
+    const page = await pdf.getPage(i), vp = page.getViewport({ scale: 1 });
+    const tc = await page.getTextContent();
+    const s = sheetFromText(i, tc.items, vp.transform, vp.width, vp.height);
+    s.upload = opts.upload || ''; s.rotate = page.rotate || 0;
+    if (opts.thumb) await opts.thumb(page, s);
+    page.cleanup();
+    sheets.push(s);
+    if (opts.onPage) opts.onPage(s, 1, i, n);
+    if (opts.pause) { const w = opts.pause(); if (w) await w; }
+    if (opts.cancelled && opts.cancelled()) return { sheets, cancelled: true };
+  }
+  useIndex(sheets);
+  const need = sheets.filter(needsGeometry);
+  for (let j = 0; j < need.length; j++) {
+    const s = need[j], page = await pdf.getPage(s.i), vp = page.getViewport({ scale: 1 });
+    const ol = await page.getOperatorList();
+    if (opts.analyze) await opts.analyze(s, ol, vp.transform);
+    else sheetGeometry(s, ol.fnArray, ol.argsArray, OPS, vp.transform);
+    page.cleanup();
+    if (opts.onPage) opts.onPage(s, 2, j + 1, need.length);
+    if (opts.pause) { const w = opts.pause(); if (w) await w; }
+    if (opts.cancelled && opts.cancelled()) return { sheets, cancelled: true };
+  }
+  return { sheets };
+}
+
+// ---------------------------------------------------------------- a revised upload: what changed
+/** old / new sheet lists of one discipline (or the whole set) → { added, removed, changed, same } by sheet number. */
+export function diffSheets(oldS, newS) {
+  const o = new Map(oldS.map(s => [s.number || 'p' + s.i, s])), n = new Map(newS.map(s => [s.number || 'p' + s.i, s]));
+  const added = [], removed = [], changed = [], same = [];
+  n.forEach((s, k) => { if (!o.has(k)) added.push(k); else if (o.get(k).hash !== s.hash) changed.push(k); else same.push(k); });
+  o.forEach((s, k) => { if (!n.has(k)) removed.push(k); });
+  return { added, removed, changed, same };
+}
+export { scaleLabel, titleCase, matchProduct };
