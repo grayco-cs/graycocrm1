@@ -207,6 +207,25 @@ exports.handler = async function(event){
       const r = await require('./_lib/smsalert.js').jobReady(s(b.leadId), s(b.pid)); return J(200, Object.assign({ ok: true }, r || {}), C);
     }
     if (qs.lsamine && m === 'GET') { const items = await require('./_lib/smsalert.js').lsaMine(who.email, who.name); return J(200, { ok: true, items }, C); }
+    /* SENDPM (owner 12/1): 📤 Send to PM / estimator + 🧭 the Lead trail (_lib/sendpm.js).
+       POST ?sendpm=1 { leadId, to, note, lead }   → the office / admins: assign + the PM's GrayCo text + the e-mail per their settings
+       GET  ?sendpm=1&people=1                     → the office / admins: the PMs / estimators (has a cell for texts or not)
+       POST ?sendpm=1&open=1 { sid }               → any staff: the link was opened (recorded when it is the person it was sent to)
+       POST ?sendpm=1&log=1 { leadId, sid, kind, … } → any staff: a call / appointment / note / 👍 / 👎 / made-a-lead on the trail
+       GET  ?sendpm=1&trail=<leadId>               → any staff: the lead's trail
+       GET  ?sendpm=1&report=1&days=30             → the office / admins: the 🧭 Lead trail report */
+    if (qs.sendpm) {
+      const SP = require('./_lib/sendpm.js'), boss = !!(who.admin || who.office);
+      const me = { name: s(who.name), email: low(who.email), admin: !!who.admin, office: !!who.office };
+      let b = {}; if (m === 'POST') { try { b = JSON.parse(event.body || '{}') || {}; } catch (e) { return J(400, { ok: false, error: 'Not JSON.' }, C); } }
+      if (m === 'GET' && qs.people) { if (!boss) return J(403, { ok: false, error: 'Only the office or an admin.' }, C); return J(200, { ok: true, people: await SP.people() }, C); }
+      if (m === 'GET' && qs.trail) return J(200, { ok: true, events: await SP.trail(s(qs.trail)) }, C);
+      if (m === 'GET' && qs.report) { if (!boss) return J(403, { ok: false, error: 'Only the office or an admin.' }, C); return J(200, Object.assign({ ok: true }, await SP.report(+qs.days || 30)), C); }
+      if (m === 'POST' && qs.open) { const r = await SP.opened(b, me); return J(r.ok ? 200 : (r.code || 400), r, C); }
+      if (m === 'POST' && qs.log) { const r = await SP.log(b, me); return J(r.ok ? 200 : (r.code || 400), r, C); }
+      if (m === 'POST') { const r = await SP.send(b, me); return J(r.ok ? 200 : (r.code || 400), r, C); }
+      return J(405, { ok: false, error: 'Method not allowed.' }, C);
+    }
     /* OWNERROLE: Admin → Team roles → Owner 1 / Owner 2 (admins; the server kv "gc_owner_roles", by user id) */
     if (qs.owners) {
       if (!who.admin) return J(403, { ok: false, error: 'Only an admin can set Owner 1 / Owner 2.' }, C);

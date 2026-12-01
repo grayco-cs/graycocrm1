@@ -1,0 +1,457 @@
+<script id="gc-patch-sendpm">
+/* __GC_PATCH_SENDPM__ — 📤 SEND A LEAD TO A PM / ESTIMATOR, THE PM'S PHONE PAGE AND THE 🧭 LEAD TRAIL (owner 12/1)
+   Owner: "can you make a button for office employees to send leads to PMs from the CRM so that lead gets sent to GrayCo text to that PM or
+   estimator, we need to track where our leads go, if the employee calls, makes appointments etc, we need links to the PM for the CRM for
+   the lead/project, the Google ad good or bad link, and they need to put these appointments and calls in CRM from there."
+   1. "📤 Send to PM / estimator" on every lead (the lead page + a 📤 on each Leads list row) — the office role and admins (by role, never
+      names; nobody while "View as"): pick the PM or estimator (with their open leads / jobs, 📵 when they have no cell for texts), an
+      optional note → texts.js ?sendpm (_lib/sendpm.js): the lead is theirs (a person's action — it IS a lead, not waiting: lwMade), ONE
+      GrayCo text (name, address, the customer's number to tap, the note, the link to the lead, Google LSA: 👍 Good / 👎 Bad links + the
+      recording / LSA link), the e-mail per their 🔔 settings. No cell → said right there. Sending it again to someone else is allowed and
+      logged. The page writes the same assignment on its lead (stamped in _fe — an older copy never takes it back) + the lead's activity.
+   2. 🧭 Lead trail on each lead: sent by <office person> to <PM> at <time> · text sent / failed / no cell · <PM> opened the link · first
+      call logged · appointment set · estimate sent · won / lost. Leads → "🧭 Lead trail" (the office / admins): per PM — leads sent,
+      opened, called within 1 h / 24 h, appointments set, not touched after 24 h (red), each lead with its link. Memphis time.
+   3. The PM's link (#sp=<id>, from the text; the signed-in CRM): lands on the lead with big buttons — 📞 Call (then: reached / voicemail /
+      no answer + notes), 📅 Set appointment (day, time, the address filled in → the CRM schedule + the lead), 👍 Good / 👎 Bad (Google
+      LSA, the existing ?lsamark marking, 👎 with the reason picker), 📝 Note, ✅ Make it a lead / 📂 Open project. Everything goes on the
+      lead's activity and the trail. "&v=g" (the 👍 link) marks it good on arrival; "&v=b" opens the 👎 reason. No pop-ups (inline only).
+   Reads the server only when a person opens a lead, the picker, the report or the link — no background calls.
+   API: window._gcSendPm = { canSend(), rowBtn(l), openPick(id), send(id, email, note), land(sid, v), closeLand(), trail(id), report(days),
+                             call(id, outcome, notes), appt(id, o), note(id, text), good(id), bad(id, why), state() } */
+(function(W){
+'use strict';
+if (W.__GC_PATCH_SENDPM__) return; W.__GC_PATCH_SENDPM__ = true;
+var D = W.document, ST = W.__GC_NATIVE_SETTIMEOUT__ || W.setTimeout, SI = W.__GC_NATIVE_SETINTERVAL__ || W.setInterval;
+function s(v){ return v == null ? '' : String(v).trim(); }
+function low(v){ return s(v).toLowerCase(); }
+function arr(v){ return Array.isArray(v) ? v : []; }
+function obj(v){ return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; }
+function esc(v){ return s(v).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function nowIso(){ return new Date().toISOString(); }
+function tidy(p){ p = s(p).replace(/\D/g, ''); if (p.length === 11 && p[0] === '1') p = p.slice(1); return p.length === 10 ? '(' + p.slice(0, 3) + ') ' + p.slice(3, 6) + '-' + p.slice(6) : ''; }
+function memphis(v){ var t = typeof v === 'number' ? v : Date.parse(s(v)); if (!isFinite(t) || !t) return ''; try { return new Date(t).toLocaleString('en-US', { timeZone: 'America/Chicago', weekday: 'short', month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' }); } catch (e) { return new Date(t).toLocaleString(); } }
+function dayLabel(d, t){ if (!/^\d{4}-\d{2}-\d{2}$/.test(s(d))) return s(d); var x = new Date(s(d) + 'T12:00:00'), lb = ''; try { lb = x.toLocaleDateString('en-US', { weekday: 'short', month: 'numeric', day: 'numeric' }); } catch (e) { lb = s(d); }
+  if (/^\d{2}:\d{2}$/.test(s(t))) { var h = +t.slice(0, 2), mi = t.slice(3); lb += ', ' + ((h % 12) || 12) + ':' + mi + ' ' + (h < 12 ? 'AM' : 'PM'); } return lb; }
+
+/* ── who ── */
+function auth(){ return W.__GC_AUTH__ || {}; }
+function myEmail(){ try { var e = auth().email && auth().email(); if (e) return low(e); } catch (e) {} var g = ''; try { g = s(localStorage.getItem('grayco_user')); } catch (e) {} if (/^\{/.test(g)) { try { return low(JSON.parse(g).email); } catch (e) { return ''; } } return /@/.test(g) ? low(g) : ''; }
+function users(){ return arr(W._crm && W._crm.users); }
+function meU(){ var e = myEmail(), m = users().filter(function(u){ return u && e && low(u.email) === e && u.active !== false; }); return m.filter(function(u){ return /\s/.test(s(u.name)); }).slice(-1)[0] || m[0] || null; }   /* a full name over a bare mailbox label */
+function myName(){ var u = meU(); return u ? s(u.name) : myEmail(); }
+function isAdmin(){ try { if (auth().isAdmin && auth().isAdmin()) return true; } catch (e) {} var u = meU(); return !!u && (/^admin$/i.test(s(u.role)) || low(u.payType) === 'owner'); }
+function isOffice(){ try { if (typeof W._gcIsOfficeFull === 'function' && W._gcIsOfficeFull()) return true; } catch (e) {} var u = meU() || {}; return /office|admin\s*assist|reception/i.test([u.role, u.profile, u.title].map(s).join(' ')); }
+function vas(){ try { return !!(W._gcVAS && W._gcVAS.active && W._gcVAS.active()); } catch (e) { return false; } }
+function canSend(){ return !vas() && (isAdmin() || isOffice()); }
+
+/* ── the leads ── */
+function leads(){ return arr(W._crm && W._crm.leads); }
+function byId(id){ id = s(id); var c = /^LI-/.test(id) ? 'LEADIN-' + id.slice(3) : id; return leads().filter(function(l){ return l && (s(l.id) === c || s(l.id) === id || (s(l.inboxId) && s(l.inboxId) === id)); })[0] || null; }
+function inboxIdOf(l){ var id = s(l && l.id); return s(l && (l.inboxId || l.leadInboxId)) || (/^LEADIN-/.test(id) ? 'LI-' + id.slice(7) : id); }
+function nameOf(l){ l = obj(l); var c = obj(l.contact); return s(l.contactName) || s(c.name) || s(l.client) || s(l.name || l.title) || 'Lead'; }
+function titleOf(l){ var n = s(obj(l).name || obj(l).title); return n && !/^Google LSA caller/i.test(n) ? n : nameOf(l); }
+function phoneOf(l){ l = obj(l); var c = obj(l.contact), ex = obj(l.leadExtra); var v = [l.phone, c.phone, ex.phone, ex.smsFrom].map(function(x){ return s(x).replace(/\D/g, '').replace(/^1(\d{10})$/, '$1'); }).filter(function(x){ return x.length === 10; })[0]; return v || ''; }
+function addrOf(l){ l = obj(l); var a = s(l.address) || s(obj(l.contact).address), c = s(l.city); return a + (c && low(a).indexOf(low(c)) < 0 ? ', ' + c : ''); }
+function isLsa(l){ var ex = obj(l && l.leadExtra); return !!l && (!!l.lsaCheck || !!ex.lsaCheck || /google\s*lsa|local\s*services/i.test([l.source, l.leadSource, ex.leadSource].map(s).join(' '))); }
+function lsaState(l){ var ex = obj(l && l.leadExtra); return low(l && (l.lsaCheck || ex.lsaCheck)) || 'pending'; }
+function lsaOpen(l){ return isLsa(l) && !/^(good|bad|pm_good)$/.test(lsaState(l)) && !s(l.lsaDisputedAt); }
+function stageOf(l){ var st = s(obj(l).stage || obj(l).status); if (/won/i.test(st)) return 'Won'; if (/lost|dead|declin|no ?bid/i.test(st)) return 'Lost'; if (/negotiat/i.test(st)) return 'Negotiating'; if (/estimate|quote|proposal|submit/i.test(st)) return 'Estimate Sent'; if (/site|visit|appoint/i.test(st)) return 'Site Visit'; if (/contact/i.test(st)) return 'Contacted'; return 'New Lead'; }
+function closedL(l){ var st = stageOf(l); return st === 'Won' || st === 'Lost' || !!(l && (l.converted || l.archived || l.dismissed)); }
+function jobOf(l){ if (!l) return null; var ps = arr(W._crm && W._crm.projects); return ps.filter(function(p){ return p && !p.deleted && (s(p.leadId) === s(l.id) || (s(l.projectId) && s(p.id) === s(l.projectId)) || (s(l.convertedTo) && s(p.id) === s(l.convertedTo))); })[0] || null; }
+function waitingOf(l){ try { return W._gcLeadMake && l ? s(W._gcLeadMake.waiting(l)) : ''; } catch (e) { return ''; } }
+
+/* ── saving a lead (the hub's patchLead: shows at once, saved with the sync rules) ── */
+function fe(l, k, v, at){ var f = Object.assign({}, obj(l._fe)); f[k] = { v: v, at: at, by: myName() }; l._fe = f; }
+function act(l, type, text, at){ l.activity = arr(l.activity).concat([{ id: 'SPM_' + type + '_' + at, type: type, text: s(text).slice(0, 500), at: at, by: myName() }]).slice(-200); }
+function save(id, fn2){
+  var H = W._gcLeadsHub;
+  if (H && typeof H.patchLead === 'function') return Promise.resolve(H.patchLead(id, function(l){ return fn2(l); })).then(function(ok){ return ok !== false; }, function(){ return false; });
+  if (typeof W._setLeads !== 'function') return Promise.resolve(false);
+  try { W._setLeads(function(prev){ return arr(prev).map(function(l){ if (!l || s(l.id) !== s(id)) return l; var c = Object.assign({}, l); fn2(c); c.updatedAt = nowIso(); return c; }); }); } catch (e) { return Promise.resolve(false); }
+  return Promise.resolve(true);
+}
+function api(method, q, body){
+  return W.fetch('/.netlify/functions/texts?' + q, method === 'GET' ? { cache: 'no-store' } : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) })
+    .then(function(r){ return r.json().catch(function(){ return {}; }).then(function(j){ j = j || {}; j.__s = r.status; return j; }); }, function(){ return { ok: false, error: 'No signal — try again.' }; });
+}
+var LOG = [];
+function note0(x){ x.at = nowIso(); LOG.push(x); LOG = LOG.slice(-40); return x; }
+
+/* ── the people (the PMs / estimators, with their load) ── */
+var PPL = { list: [], at: 0, busy: null };
+function loadPeople(){
+  if (PPL.busy) return PPL.busy;
+  if (Date.now() - PPL.at < 60000 && PPL.list.length) return Promise.resolve(PPL.list);
+  PPL.busy = api('GET', 'sendpm=1&people=1').then(function(j){ PPL.busy = null; if (j && j.ok) { PPL.list = arr(j.people); PPL.at = Date.now(); } return PPL.list; }, function(){ PPL.busy = null; return PPL.list; });
+  return PPL.busy;
+}
+function loadOf(name, email){
+  var n = low(name), e = low(email);
+  var ls = leads().filter(function(l){ return l && !closedL(l) && !l.deleted && (low(l.pm || l.estimator || l.apm) === n || (e && (low(l.pmEmail) === e || low(l.estimatorEmail) === e))); }).length;
+  var js = arr(W._crm && W._crm.projects).filter(function(p){ return p && low(p.pm) === n && !/complete|closed|cancel|lost/i.test(s(p.status) + ' ' + s(p.stage)); }).length;
+  return { leads: ls, jobs: js };
+}
+function roleTxt(r){ return { pm: 'PM', estimator: 'Estimator', owner: 'Owner', admin: 'Admin' }[r] || r; }
+
+/* ── 1. 📤 send ── */
+var S = { pick: '', sel: '', note: '', busy: false, msg: '', res: {}, trail: {}, trailAt: {}, trailBusy: {}, open: '' };
+function send(id, email, note){
+  var l = byId(id); if (!l) return Promise.resolve(note0({ id: id, error: 'no lead' }));
+  if (!canSend()) return Promise.resolve(note0({ id: id, error: 'Only the office or an admin sends leads to a PM.' }));
+  var snap = { id: l.id, inboxId: l.inboxId, name: l.name, title: l.title, contactName: l.contactName, contact: l.contact, phone: l.phone, address: l.address, city: l.city, source: l.source, leadSource: l.leadSource, lsaCheck: l.lsaCheck, leadExtra: l.leadExtra, stage: l.stage, websiteLead: l.websiteLead, origin: l.origin, leadKind: l.leadKind, type: l.type };
+  return api('POST', 'sendpm=1', { leadId: l.id, to: email, note: s(note).slice(0, 300), lead: JSON.parse(JSON.stringify(snap)) }).then(function(j){
+    if (!j || !j.ok) return note0({ id: id, error: s(j && j.error) || 'Could not send — try again.' });
+    var at = s(j.at) || nowIso(), field = j.role === 'estimator' ? 'estimator' : 'pm', was = s(l[field]) || s(l.pm || l.estimator);
+    return save(l.id, function(x){
+      x[field] = j.to; x[field + 'Email'] = j.toEmail; x.assignedAt = at; x.assignedBy = myName(); x.assignConfirmed = true;
+      x.sentToPm = { sid: j.sid, to: j.to, toEmail: j.toEmail, role: field, by: myName(), byEmail: myEmail(), at: at, note: s(note).slice(0, 300), sms: j.sms };
+      fe(x, field, j.to, at); fe(x, 'sentToPm', x.sentToPm, at);
+      if (!s(obj(x.lwMade).at)) { var v = { at: at, by: myName(), byEmail: myEmail(), was: waitingOf(x) || 'sent to PM' }; x.lwMade = v; fe(x, 'lwMade', v, at); }   /* a person sent it: a lead (LEADMAKE) */
+      if (x.hold && typeof x.hold === 'object' && x.hold.state !== 'approved') x.hold = Object.assign({}, x.hold, { state: 'approved', name: j.to, email: j.toEmail, doneAt: at, doneBy: myName() + ' (📤 Send to PM)' });
+      act(x, 'assign', '📤 Sent to ' + j.to + ' (' + (field === 'estimator' ? 'estimator' : 'PM') + ') by ' + myName() + (j.resend && j.prevTo && j.prevTo !== j.to ? ' — it was with ' + j.prevTo : '') + ' · ' + (j.noCell ? '📵 ' + j.to + ' has no cell number' : s(j.say) || j.sms) + (s(note) ? ' · Note: ' + s(note).slice(0, 200) : ''), at);
+    }).then(function(ok){
+      try { if (W._gcLeadHold && W._gcLeadHold.picked) W._gcLeadHold.picked(l.id, j.to); } catch (e) {}
+      try { W.dispatchEvent(new CustomEvent('gc-lead-assigned', { detail: { id: l.id, to: j.to, via: 'sendpm' } })); } catch (e) {}
+      delete S.trailAt[l.id]; return note0({ id: id, sent: true, saved: !!ok, j: j, was: was });
+    });
+  });
+}
+function rowBtn(l){ if (!l || !canSend()) return ''; return '<button type="button" class="gclu-nb" data-spm-row="' + esc(l.id) + '" title="📤 Send to PM / estimator (GrayCo text)" aria-label="Send to PM or estimator">📤</button>'; }
+function openPick(id){ S.pick = s(id); S.sel = ''; S.note = ''; S.msg = ''; loadPeople().then(paintSoon); paintSoon(); }
+
+/* ── 2. the trail ── */
+function trail(id, force){
+  var l = byId(id); if (!l) return Promise.resolve([]);
+  var k = s(l.id); if (!force && S.trail[k] && Date.now() - (S.trailAt[k] || 0) < 45000) return Promise.resolve(S.trail[k]);
+  if (S.trailBusy[k]) return S.trailBusy[k];
+  S.trailBusy[k] = api('GET', 'sendpm=1&trail=' + encodeURIComponent(k)).then(function(j){ delete S.trailBusy[k]; S.trailAt[k] = Date.now(); if (j && j.ok) S.trail[k] = arr(j.events); else if (!S.trail[k]) S.trail[k] = []; paintSoon(); return S.trail[k]; }, function(){ delete S.trailBusy[k]; return S.trail[k] || []; });
+  return S.trailBusy[k];
+}
+var OUT = { reached: 'reached them', voicemail: 'left a voicemail', noanswer: 'no answer' };
+var SMS = { sent: ['✓', 'text sent', '#166534'], held: ['⏰', 'text waits for 7:00 AM', '#92400e'], optout: ['⛔', 'their phone texted STOP — no text', '#b91c1c'], off: ['🔕', 'their assigned-lead texts are off', '#92400e'], rate: ['⏳', 'just texted them — not sent again', '#92400e'], paused: ['⏸', 'staff texts are off', '#b91c1c'], failed: ['✗', 'text failed', '#b91c1c'], nocell: ['📵', 'no cell number on file', '#b91c1c'] };
+/* the server's events + what the lead itself says (estimate sent, won / lost), oldest first */
+function trailItems(l){
+  var ev = arr(S.trail[s(l.id)]).slice(), out = [], firstCall = true;
+  ev.forEach(function(e){
+    var t = Date.parse(e.at), by = esc(e.by);
+    if (e.kind === 'sent') { var sm = SMS[e.sms] || SMS.failed; out.push({ t: t, ic: '📤', h: 'Sent by <b>' + by + '</b> to <b>' + esc(e.to) + '</b>' + (e.prevTo && e.prevTo !== e.to ? ' <span style="color:#64748b">(it was with ' + esc(e.prevTo) + ')</span>' : '') + ' · <span style="color:' + sm[2] + '">' + sm[0] + ' ' + esc(sm[1]) + '</span>' + (e.mail === 'sent' ? ' · ✉️ e-mailed' : '') + (e.note ? '<div style="color:#475569">Note: ' + esc(e.note) + '</div>' : '') }); }
+    else if (e.kind === 'open') out.push({ t: t, ic: '👀', h: '<b>' + by + '</b> opened the link' });
+    else if (e.kind === 'call') { out.push({ t: t, ic: '📞', h: (firstCall ? '<b>First call logged</b>' : 'Call logged') + ' — ' + esc(OUT[e.outcome] || e.outcome) + ' (' + by + ')' + (e.notes ? '<div style="color:#475569">' + esc(e.notes) + '</div>' : '') }); firstCall = false; }
+    else if (e.kind === 'appt') out.push({ t: t, ic: '📅', h: '<b>Appointment set</b>: ' + esc(dayLabel(e.date, e.time)) + (e.address ? ' · ' + esc(e.address) : '') + ' (' + by + ')' });
+    else if (e.kind === 'note') out.push({ t: t, ic: '📝', h: 'Note (' + by + '): ' + esc(e.notes) });
+    else if (e.kind === 'good') out.push({ t: t, ic: '👍', h: 'Marked <b>good</b> (' + by + ')' });
+    else if (e.kind === 'bad') out.push({ t: t, ic: '👎', h: 'Marked <b>bad</b> (' + by + ')' + (e.notes ? ': ' + esc(e.notes) : '') });
+    else if (e.kind === 'made') out.push({ t: t, ic: '✅', h: 'Made it a lead (' + by + ')' });
+  });
+  var st = stageOf(l), sc = Date.parse(s(l.stageChangedAt || l.updatedAt));
+  if (s(l.estimateSentAt) || st === 'Estimate Sent' || st === 'Negotiating' || (st === 'Won' && s(l.estimateSentAt))) out.push({ t: Date.parse(s(l.estimateSentAt)) || sc, ic: '💲', h: '<b>Estimate sent</b>' });
+  if (st === 'Won') out.push({ t: sc, ic: '🏆', h: '<b>Won</b>' }); else if (st === 'Lost') out.push({ t: sc, ic: '✕', h: '<b>Lost</b>' + (s(l.lostReason) ? ' — ' + esc(l.lostReason) : '') });
+  return out.sort(function(a, b){ return (a.t || 0) - (b.t || 0); });
+}
+function trailHtml(l, max){
+  var k = s(l.id), it = trailItems(l), loading = !!S.trailBusy[k] && !S.trail[k];
+  var rows = it.slice(-(max || 50)).map(function(x){ return '<li style="list-style:none;margin:0 0 6px;padding-left:2px"><span aria-hidden="true">' + x.ic + '</span> ' + x.h + ' <span style="color:#64748b;font-size:12px;white-space:nowrap">' + esc(memphis(x.t)) + '</span></li>'; }).join('');
+  return '<div data-spm-trail style="margin-top:8px"><div style="font-weight:800;font-size:13.5px;margin-bottom:4px">🧭 Lead trail <span style="font-weight:400;color:#64748b;font-size:12px">(Memphis time)</span></div>'
+    + (rows ? '<ul style="margin:0;padding:0;font-size:13px">' + rows + '</ul>' : '<div style="font-size:12.5px;color:#64748b">' + (loading ? 'Loading…' : 'Not sent to a PM from the CRM yet.') + '</div>') + '</div>';
+}
+
+/* ── the lead page: 📤 Send to PM / estimator + 🧭 Lead trail ── */
+var BTN = 'min-height:40px;padding:0 12px;border-radius:9px;font:700 14px Inter,Arial,sans-serif;cursor:pointer;';
+function pickHtml(l){
+  var mine = low(l.pmEmail || l.estimatorEmail), ppl = PPL.list.map(function(p){ return Object.assign({ ld: loadOf(p.name, p.email) }, p); })
+    .sort(function(a, b){ var ra = a.role === 'pm' || a.role === 'estimator' ? 0 : 1, rb = b.role === 'pm' || b.role === 'estimator' ? 0 : 1; return ra - rb || (a.ld.leads + a.ld.jobs) - (b.ld.leads + b.ld.jobs) || (a.name < b.name ? -1 : 1); });
+  var list = !PPL.at ? '<div style="color:#64748b;font-size:13px;padding:6px 0">Loading the PMs and estimators…</div>'
+    : !ppl.length ? '<div style="color:#64748b;font-size:13px;padding:6px 0">Nobody to send to yet (Admin → Employees: a Project Manager or Estimator role).</div>'
+    : ppl.map(function(p){ var on = S.sel === p.email;
+      return '<button type="button" data-spm-to="' + esc(p.email) + '" aria-pressed="' + on + '" style="display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;justify-content:space-between;width:100%;text-align:left;margin:0 0 6px;padding:8px 10px;min-height:44px;border-radius:9px;cursor:pointer;font:14px Inter,Arial,sans-serif;border:' + (on ? '2px solid #166534;background:#f0fdf4' : '1px solid #cbd5e1;background:#fff') + ';color:#0f172a">'
+        + '<span><b>' + esc(p.name) + '</b> <span style="color:#64748b;font-size:12.5px">' + esc(roleTxt(p.role)) + (mine && mine === low(p.email) ? ' · has it now' : '') + '</span></span>'
+        + '<span style="font-size:12.5px;color:#475569">' + p.ld.leads + ' open lead' + (p.ld.leads === 1 ? '' : 's') + ' · ' + p.ld.jobs + ' job' + (p.ld.jobs === 1 ? '' : 's') + (p.hasCell ? '' : ' · <b style="color:#b91c1c">📵 no cell</b>') + '</span></button>'; }).join('');
+  var selP = PPL.list.filter(function(p){ return p.email === S.sel; })[0];
+  return '<div data-spm-pick style="margin-top:8px;padding:10px;border-radius:10px;border:1px solid #bbf7d0;background:#fff">'
+    + '<div style="font-weight:800;margin-bottom:6px">📤 Send this lead to…</div>' + list
+    + '<textarea data-spm-note maxlength="300" rows="2" aria-label="Note for them" placeholder="Note for them (optional) — e.g. wants an inspection Thursday" style="width:100%;box-sizing:border-box;min-height:56px;border:1px solid #cbd5e1;border-radius:9px;padding:8px;font:14px Inter,Arial,sans-serif;margin-top:2px">' + esc(S.note) + '</textarea>'
+    + '<div style="font-size:12.5px;color:#475569;margin:4px 0">They get a GrayCo text: ' + esc(nameOf(l)) + ', the address, the number to tap, your note and the link to this lead' + (lsaOpen(l) ? ', plus the Google 👍 Good / 👎 Bad links and the recording' : '') + '.'
+    + (selP && !selP.hasCell ? ' <b style="color:#b91c1c">📵 ' + esc(selP.name) + ' has no cell number — they get the e-mail only (add the cell in their profile).</b>' : '') + '</div>'
+    + '<div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" data-spm-send="' + esc(l.id) + '"' + (S.busy ? ' disabled' : '') + ' style="' + BTN + 'border:1px solid #166534;background:#166534;color:#fff">' + (S.busy ? 'Sending…' : '📤 Send' + (selP ? ' to ' + esc(selP.name.split(' ')[0]) : '')) + '</button>'
+    + '<button type="button" data-spm-cancel style="' + BTN + 'border:1px solid #cbd5e1;background:#fff;color:#334155">Cancel</button></div>'
+    + '<div data-spm-msg role="status" style="font-size:12.5px;color:#b91c1c;margin-top:4px">' + esc(S.msg) + '</div></div>';
+}
+function resHtml(l){
+  var r = S.res[s(l.id)]; if (!r) return '';
+  var j = r.j || {}, sm = SMS[j.sms] || SMS.failed;
+  return '<div data-spm-res role="status" style="margin-top:8px;padding:8px 10px;border-radius:9px;background:' + (j.noCell || /failed|optout|paused/.test(j.sms) ? '#fff7ed;border:1px solid #fdba74' : '#f0fdf4;border:1px solid #bbf7d0') + ';font-size:13.5px">'
+    + '📤 Sent to <b>' + esc(j.to) + '</b> · ' + esc(j.atLabel || memphis(j.at)) + ' · <span style="color:' + sm[2] + '">' + sm[0] + ' ' + esc(j.noCell ? j.to + ' has no cell number — add it in their profile (⚙ Admin → 👤 Employees → 🔔 Notifications) to text them' : sm[1]) + '</span>'
+    + (j.mail && j.mail.sent ? ' · ✉️ e-mailed' : '') + (j.resend && j.prevTo && j.prevTo !== j.to ? ' · it was with ' + esc(j.prevTo) : '') + '</div>';
+}
+function boxHtml(l){
+  var k = s(l.id), cur = obj(l.sentToPm), who = s(l.pm || l.estimator);
+  var head = '<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">'
+    + (canSend() ? '<button type="button" data-spm-open="' + esc(k) + '" style="' + BTN + 'border:1px solid #166534;background:' + (S.pick === k ? '#f0fdf4;color:#166534' : '#166534;color:#fff') + '">📤 Send to PM / estimator</button>' : '')
+    + '<span style="font-size:12.5px;color:#475569">' + (s(cur.to) ? 'Sent to <b>' + esc(cur.to) + '</b> by ' + esc(cur.by) + ' · ' + esc(memphis(cur.at)) : who ? 'With <b>' + esc(who) + '</b>' : 'Not sent to anyone yet') + '</span></div>';
+  return head + (S.pick === k && canSend() ? pickHtml(l) : '') + resHtml(l) + trailHtml(l, 12);
+}
+function openId(){ try { var H = W._gcLeadsHub; return H && H.ui ? s(H.ui().open) : ''; } catch (e) { return ''; } }
+var OBS = null;
+function paintBox(){
+  var d = D.getElementById('gcl-drawer'), have = D.getElementById('gc-spm-box');
+  if (!d || !d.getClientRects().length) { if (have) have.remove(); S.open = ''; return; }
+  var l = byId(openId()); if (!l) { if (have) have.remove(); return; }
+  if (S.open !== s(l.id)) { S.open = s(l.id); if (S.pick && S.pick !== S.open) S.pick = ''; trail(l.id); }
+  var h = boxHtml(l);
+  if (have && have.parentElement === d && have.__h === h) return;
+  if (have && have.parentElement === d && have.contains(D.activeElement) && /TEXTAREA|INPUT/.test(D.activeElement.tagName)) return;
+  if (!have) { have = D.createElement('section'); have.id = 'gc-spm-box'; have.setAttribute('data-gc-keep', '1'); have.setAttribute('aria-label', 'Send to PM and lead trail'); have.style.cssText = 'padding:10px 16px;border-bottom:1px solid #f0eef8;background:#f8fffa;font:14px Inter,Arial,sans-serif;color:#0f172a'; }
+  have.innerHTML = h; have.__h = h;
+  var hd = d.querySelector('.hd'), anchor = d.querySelector('#gc-lm-box') || (hd && hd.parentElement === d ? hd : null);
+  if (anchor && anchor.parentElement === d) { if (anchor.nextSibling !== have) anchor.insertAdjacentElement('afterend', have); } else if (have.parentElement !== d) d.insertBefore(have, d.firstChild);
+  if (!OBS || OBS.__d !== d) { try { if (OBS) OBS.disconnect(); OBS = new MutationObserver(function(){ if (!D.getElementById('gc-spm-box')) paintSoon(); }); OBS.observe(d, { childList: true }); OBS.__d = d; } catch (e) {} }
+}
+
+/* ── 3. the PM's page (#sp=<id>) ── */
+var LAND = { sid: '', v: '', info: null, id: '', form: '', msg: '', busy: false, done: {}, autoV: '' };
+function pendRead(){ var m = /[#&]sp=([A-Za-z0-9]{5,12})(?:&v=([gb]))?/.exec(s(W.location.hash)); if (m) return { sid: m[1].toUpperCase(), v: m[2] || '' }; try { var p = JSON.parse(sessionStorage.getItem('gc_spm_pend') || 'null'); if (p && p.sid && Date.now() - (p.at || 0) < 30 * 60000) return p; } catch (e) {} return null; }
+var PEND = pendRead();
+if (PEND) { try { sessionStorage.setItem('gc_spm_pend', JSON.stringify({ sid: PEND.sid, v: PEND.v, at: Date.now() })); } catch (e) {} if (/[#&]sp=/.test(s(W.location.hash))) { try { W.history.replaceState(W.history.state, '', '#leads'); } catch (e) {} } }
+var PEND_T0 = Date.now(), PEND_BUSY = false;
+function pendTick(){
+  if (!PEND || PEND_BUSY) return;
+  if (!myEmail() || !W._crm || !leads().length || !W._gcLeadsHub) { if (Date.now() - PEND_T0 > 10 * 60000) PEND = null; return; }
+  PEND_BUSY = true; var p = PEND;
+  land(p.sid, p.v).then(function(){ PEND = null; PEND_BUSY = false; try { sessionStorage.removeItem('gc_spm_pend'); } catch (e) {} }, function(){ PEND_BUSY = false; });
+}
+function land(sid, v){
+  sid = s(sid).toUpperCase(); LAND.sid = sid; LAND.v = s(v); LAND.form = ''; LAND.msg = ''; LAND.autoV = '';
+  try { if (W._setView) W._setView('leads'); } catch (e) {}
+  return api('POST', 'sendpm=1&open=1', { sid: sid }).then(function(j){
+    if (!j || !j.ok) { LAND.sid = ''; toast(s(j && j.error) || 'Could not open that lead — open it from Leads.'); return note0({ land: sid, error: s(j && j.error) }); }
+    LAND.info = j; LAND.id = s(j.leadId);
+    var wait = Date.now();
+    return new Promise(function(res){ (function look(){ var l = byId(LAND.id) || byId(j.inboxId); if (l || Date.now() - wait > 60000) { if (l) LAND.id = s(l.id); paintLand(); res(note0({ land: sid, leadId: LAND.id, found: !!l, first: !!j.first })); } else ST.call(W, look, 500); })(); });
+  });
+}
+function closeLand(){ var o = D.getElementById('gc-spm-land'); if (o) o.remove(); LAND.sid = ''; LAND.form = ''; try { D.documentElement.style.overflow = ''; } catch (e) {} }
+function fv(k, d){ var v = obj(LAND.fv)[k]; return v == null ? d : v; }   /* what was typed survives a redraw */
+var LB = 'display:flex;align-items:center;justify-content:center;gap:8px;width:100%;box-sizing:border-box;min-height:54px;padding:8px 12px;border-radius:12px;font:800 16px Inter,Arial,sans-serif;cursor:pointer;text-decoration:none;';
+function landHtml(l){
+  var j = LAND.info || {}, ph = phoneOf(l), ad = addrOf(l), job = jobOf(l), w = waitingOf(l), lsa = isLsa(l), open = lsaOpen(l);
+  var tomorrow = new Date(Date.now() + 864e5), ymd = tomorrow.getFullYear() + '-' + String(tomorrow.getMonth() + 1).padStart(2, '0') + '-' + String(tomorrow.getDate()).padStart(2, '0');
+  var form = '';
+  if (LAND.form === 'call') form = '<div data-spm-f="call" style="margin-top:10px;padding:12px;border:2px solid #86efac;border-radius:12px;background:#f0fdf4"><div style="font-weight:800;margin-bottom:6px">📞 How did the call go?</div>'
+    + '<div style="display:flex;gap:6px;flex-wrap:wrap">' + ['reached', 'voicemail', 'noanswer'].map(function(k){ var on = LAND.out === k; return '<button type="button" data-spm-out="' + k + '" aria-pressed="' + on + '" style="flex:1 1 30%;min-height:46px;border-radius:10px;font:700 14px Inter,Arial,sans-serif;cursor:pointer;border:' + (on ? '2px solid #166534;background:#166534;color:#fff' : '1px solid #86efac;background:#fff;color:#14532d') + '">' + { reached: '✅ Reached them', voicemail: '📨 Voicemail', noanswer: '📵 No answer' }[k] + '</button>'; }).join('') + '</div>'
+    + '<textarea data-spm-cnotes rows="2" maxlength="500" aria-label="Call notes" placeholder="What they said (optional)" style="width:100%;box-sizing:border-box;margin-top:8px;min-height:60px;border:1px solid #cbd5e1;border-radius:10px;padding:8px;font:15px Inter,Arial,sans-serif">' + esc(fv('cnotes', '')) + '</textarea>'
+    + '<div style="display:flex;gap:8px;margin-top:8px"><button type="button" data-spm-savecall style="' + LB + 'border:1px solid #166534;background:#166534;color:#fff">Save the call</button><button type="button" data-spm-fx style="' + LB + 'width:auto;border:1px solid #cbd5e1;background:#fff;color:#334155">Cancel</button></div></div>';
+  if (LAND.form === 'appt') form = '<div data-spm-f="appt" style="margin-top:10px;padding:12px;border:2px solid #93c5fd;border-radius:12px;background:#eff6ff"><div style="font-weight:800;margin-bottom:6px">📅 Set the appointment</div>'
+    + '<div style="display:flex;gap:8px;flex-wrap:wrap"><label style="flex:1 1 140px;font-size:13px">Day<input type="date" data-spm-ad value="' + esc(fv('ad', ymd)) + '" style="display:block;width:100%;box-sizing:border-box;min-height:46px;border:1px solid #cbd5e1;border-radius:10px;padding:0 8px;font:15px Inter,Arial,sans-serif"></label>'
+    + '<label style="flex:1 1 110px;font-size:13px">Time<input type="time" data-spm-at value="' + esc(fv('at', '09:00')) + '" style="display:block;width:100%;box-sizing:border-box;min-height:46px;border:1px solid #cbd5e1;border-radius:10px;padding:0 8px;font:15px Inter,Arial,sans-serif"></label></div>'
+    + '<label style="display:block;font-size:13px;margin-top:6px">Address<input type="text" data-spm-aa value="' + esc(fv('aa', ad)) + '" style="display:block;width:100%;box-sizing:border-box;min-height:46px;border:1px solid #cbd5e1;border-radius:10px;padding:0 8px;font:15px Inter,Arial,sans-serif"></label>'
+    + '<div style="display:flex;gap:6px;margin-top:6px">' + [['site visit', '🏠 Site visit'], ['estimate', '💲 Estimate']].map(function(k){ var on = (LAND.akind || 'site visit') === k[0]; return '<button type="button" data-spm-ak="' + k[0] + '" aria-pressed="' + on + '" style="flex:1;min-height:42px;border-radius:10px;font:700 14px Inter,Arial,sans-serif;cursor:pointer;border:' + (on ? '2px solid #1d4ed8;background:#1d4ed8;color:#fff' : '1px solid #93c5fd;background:#fff;color:#1e40af') + '">' + k[1] + '</button>'; }).join('') + '</div>'
+    + '<div style="display:flex;gap:8px;margin-top:8px"><button type="button" data-spm-saveappt style="' + LB + 'border:1px solid #1d4ed8;background:#1d4ed8;color:#fff">Save the appointment</button><button type="button" data-spm-fx style="' + LB + 'width:auto;border:1px solid #cbd5e1;background:#fff;color:#334155">Cancel</button></div></div>';
+  if (LAND.form === 'note') form = '<div data-spm-f="note" style="margin-top:10px;padding:12px;border:2px solid #cbd5e1;border-radius:12px;background:#f8fafc"><div style="font-weight:800;margin-bottom:6px">📝 Note on the lead</div>'
+    + '<textarea data-spm-ntext rows="3" maxlength="500" aria-label="Note" placeholder="What happened, what is next…" style="width:100%;box-sizing:border-box;min-height:80px;border:1px solid #cbd5e1;border-radius:10px;padding:8px;font:15px Inter,Arial,sans-serif">' + esc(fv('ntext', '')) + '</textarea>'
+    + '<div style="display:flex;gap:8px;margin-top:8px"><button type="button" data-spm-savenote style="' + LB + 'border:1px solid #334155;background:#334155;color:#fff">Save the note</button><button type="button" data-spm-fx style="' + LB + 'width:auto;border:1px solid #cbd5e1;background:#fff;color:#334155">Cancel</button></div></div>';
+  var lsaRow = !lsa ? '' : open
+    ? '<div style="display:flex;gap:8px;margin-top:8px"><button type="button" data-spm-good style="' + LB + 'border:1px solid #166534;background:#dcfce7;color:#14532d">👍 Good</button><button type="button" data-spm-bad style="' + LB + 'border:1px solid #fca5a5;background:#fee2e2;color:#991b1b">👎 Bad</button></div><div data-spm-badat></div>'
+    : '<div style="margin-top:8px;padding:8px 10px;border-radius:10px;background:' + (lsaState(l) === 'bad' ? '#fee2e2;color:#991b1b' : '#dcfce7;color:#14532d') + ';font-weight:700">' + (lsaState(l) === 'bad' ? '👎 Marked bad' : '👍 Marked good') + ' (Google LSA' + (j.code ? ' ' + esc(j.code) : '') + ')</div>';
+  var made = job ? '<button type="button" data-spm-job="' + esc(job.id) + '" style="' + LB + 'border:1px solid #334155;background:#fff;color:#0f172a">📂 Open project — ' + esc(s(job.name) || 'the job') + '</button>'
+    : w === 'pm' ? '<button type="button" data-spm-make style="' + LB + 'border:1px solid #166534;background:#fff;color:#166534">✅ Make it a lead</button>' : '';
+  var rec = j.recUrl ? '<a href="' + esc(/^https?:/.test(j.recUrl) ? j.recUrl : 'https://' + j.recUrl) + '" target="_blank" rel="noopener" style="color:#1d4ed8;font-weight:700">▶ ' + (j.recUrl === j.lsaLink ? 'Google LSA lead' : 'Recording') + '</a>' : '';
+  return '<div style="position:sticky;top:0;z-index:2;display:flex;align-items:center;gap:8px;padding:10px 14px;background:#f8fafc;border-bottom:1px solid #e2e8f0">'
+    + '<button type="button" data-spm-lx data-gc-pu-own-back style="min-height:42px;padding:0 12px;border-radius:10px;border:1px solid #cbd5e1;background:#fff;font:700 14px Inter,Arial,sans-serif;cursor:pointer;color:#0f172a">◀ Leads</button>'
+    + '<b style="flex:1;font-size:15px;color:#166534">GrayCo lead for you</b><button type="button" data-spm-full style="min-height:42px;padding:0 10px;border-radius:10px;border:1px solid #cbd5e1;background:#fff;font:700 13px Inter,Arial,sans-serif;cursor:pointer;color:#0f172a">Full lead</button></div>'
+    + '<div style="max-width:560px;margin:0 auto;padding:12px 16px 40px;box-sizing:border-box">'
+    + '<div style="font-size:13px;color:#475569">📤 Sent ' + (j.mine ? 'to you' : 'to ' + esc(j.to)) + ' by <b>' + esc(j.sentBy) + '</b> · ' + esc(j.sentAtLabel || memphis(j.sentAt)) + (j.resentTo ? ' · <b style="color:#b45309">now with ' + esc(j.resentTo) + '</b>' : '') + '</div>'
+    + '<h1 style="margin:6px 0 2px;font:800 24px/1.2 Inter,Arial,sans-serif;color:#0f172a;overflow-wrap:anywhere">' + esc(nameOf(l)) + '</h1>'
+    + (titleOf(l) !== nameOf(l) ? '<div style="font-size:14px;color:#334155">' + esc(titleOf(l)) + '</div>' : '')
+    + (ad ? '<a href="https://maps.google.com/?q=' + encodeURIComponent(ad) + '" target="_blank" rel="noopener" style="display:inline-block;margin-top:4px;color:#1d4ed8;font-size:15px;text-decoration:none">📍 ' + esc(ad) + '</a>' : '<div style="color:#64748b;font-size:14px;margin-top:4px">No address yet</div>')
+    + '<div style="font-size:13px;color:#475569;margin-top:4px">' + esc([s(l.source || l.leadSource), stageOf(l), lsa && j.code ? 'Google LSA ' + j.code : ''].filter(Boolean).join(' · ')) + (rec ? ' · ' + rec : '') + '</div>'
+    + (s(j.note) ? '<div style="margin-top:8px;padding:8px 10px;border-radius:10px;background:#fefce8;border:1px solid #fde68a;font-size:14.5px">📝 <b>' + esc(s(j.sentBy).split(' ')[0]) + ':</b> ' + esc(j.note) + '</div>' : '')
+    + '<div style="display:grid;gap:8px;margin-top:12px">'
+    + (ph ? '<a href="tel:' + ph + '" data-spm-call style="' + LB + 'border:1px solid #166534;background:#166534;color:#fff">📞 Call ' + esc(tidy(ph)) + '</a>' : '<button type="button" data-spm-call style="' + LB + 'border:1px solid #cbd5e1;background:#f1f5f9;color:#334155">📞 No number yet — log a call</button>')
+    + '<div style="display:flex;gap:8px"><button type="button" data-spm-appt style="' + LB + 'border:1px solid #1d4ed8;background:#1d4ed8;color:#fff">📅 Set appointment</button><button type="button" data-spm-note style="' + LB + 'border:1px solid #cbd5e1;background:#fff;color:#0f172a">📝 Note</button></div>'
+    + lsaRow + made + '</div>'
+    + form + '<div data-spm-lmsg role="status" style="margin-top:8px;font-size:14px;font-weight:700;color:' + (/^✗|^Could/.test(LAND.msg) ? '#b91c1c' : '#166534') + '">' + esc(LAND.msg) + '</div>'
+    + '<div style="margin-top:14px;padding-top:10px;border-top:1px solid #e2e8f0">' + trailHtml(l, 30) + '</div></div>';
+}
+function paintLand(){
+  if (!LAND.sid) return;
+  var l = byId(LAND.id); var o = D.getElementById('gc-spm-land');
+  if (!l) { if (o) return; if (!LAND.miss) LAND.miss = Date.now(); if (Date.now() - LAND.miss > 60000) { toast('That lead is not on this computer\'s Leads list yet — open Leads in a moment.'); LAND.sid = ''; LAND.miss = 0; } return; }   /* the list can be empty for a moment while it reloads */
+  LAND.miss = 0;
+  if (!o) { o = D.createElement('div'); o.id = 'gc-spm-land'; o.setAttribute('data-gc-keep', '1'); o.setAttribute('role', 'region'); o.setAttribute('aria-label', 'Lead for you'); o.setAttribute('data-gc-pu-own', '1');   /* PHONEUI: its own full-screen page (its own ◀ Leads header) */
+    o.style.cssText = 'position:fixed;inset:0;z-index:2147483646;background:#fff;overflow-y:auto;-webkit-overflow-scrolling:touch;font:15px Inter,Arial,sans-serif;color:#0f172a'; D.body.appendChild(o); trail(l.id, true);
+    if (!D.getElementById('gc-spm-css')) { var cs = D.createElement('style'); cs.id = 'gc-spm-css'; cs.textContent = '#gc-spm-land a[data-spm-call]{background:#166534!important;color:#fff!important;border-color:#166534!important}#gc-spm-land{padding-bottom:env(safe-area-inset-bottom)}'; (D.head || D.documentElement).appendChild(cs); } }
+  if (o.contains(D.activeElement) && /TEXTAREA|INPUT/.test(D.activeElement.tagName) && o.__id === s(l.id)) { var m = o.querySelector('[data-spm-lmsg]'); if (m) m.textContent = LAND.msg; return; }
+  var h = landHtml(l); if (o.__h === h) return; o.__h = h; o.__id = s(l.id); o.innerHTML = h;
+  if (LAND.v && LAND.autoV !== LAND.v) { LAND.autoV = LAND.v; if (LAND.v === 'g' && lsaOpen(l)) good(l.id).then(function(r){ LAND.msg = r.good ? '👍 Marked good — thanks. Now call them and set the appointment.' : '✗ ' + (r.error || 'Could not mark it — try again.'); paintLand(); });
+    else if (LAND.v === 'b' && lsaOpen(l)) ST.call(W, function(){ var b = o.querySelector('[data-spm-bad]'); if (b) b.click(); }, 60); }
+}
+function toast(msg){ var t = D.createElement('div'); t.setAttribute('role', 'status'); t.setAttribute('data-gc-keep', '1'); t.textContent = msg;
+  t.style.cssText = 'position:fixed;left:16px;right:16px;bottom:24px;margin:0 auto;max-width:520px;background:#0f172a;color:#fff;padding:10px 16px;border-radius:10px;font:14px Inter,Arial,sans-serif;z-index:2147483600;text-align:center';
+  D.body.appendChild(t); ST.call(W, function(){ try { t.remove(); } catch (e) {} }, 4200); }
+
+/* ── what the PM does (the lead's activity + the trail) ── */
+function sidFor(l){ return LAND.sid && s(LAND.id) === s(l.id) ? LAND.sid : s(obj(l.sentToPm).sid); }
+function logT(l, body){ return api('POST', 'sendpm=1&log=1', Object.assign({ leadId: l.id, sid: sidFor(l) }, body)).then(function(j){ delete S.trailAt[s(l.id)]; trail(l.id, true); return j; }); }
+function call(id, outcome, notes){
+  var l = byId(id); if (!l) return Promise.resolve(note0({ id: id, error: 'no lead' }));
+  outcome = OUT[outcome] ? outcome : 'reached'; notes = s(notes).slice(0, 500); var at = nowIso();
+  return save(l.id, function(x){
+    act(x, 'call', '📞 Call — ' + OUT[outcome] + (notes ? ': ' + notes : ''), at); x.lastCallAt = at; x.lastCallOutcome = outcome;
+    if (outcome === 'reached') { x.lastContact = at; if (!s(x.contactedAt)) { x.contactedAt = at; x.contactedBy = myName(); fe(x, 'contactedAt', at, at); } if (stageOf(x) === 'New Lead') { x.stage = 'Contacted'; x.stageChangedAt = at; fe(x, 'stage', 'Contacted', at); } }
+    else { x.lastAttemptAt = at; }
+    if (notes) { x.notes = (s(x.notes) ? s(x.notes) + '\n' : '') + '📞 ' + notes; x.lastNote = { text: '📞 ' + notes, at: at, by: myName() }; }
+  }).then(function(ok){ return logT(l, { kind: 'call', outcome: outcome, notes: notes }).then(function(j){ return note0({ id: id, call: !!ok, logged: !!(j && j.ok) }); }); });
+}
+function appt(id, o){
+  o = obj(o); var l = byId(id); if (!l) return Promise.resolve(note0({ id: id, error: 'no lead' }));
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s(o.date))) return Promise.resolve(note0({ id: id, error: 'Pick the day.' }));
+  var at = nowIso(), time = /^\d{2}:\d{2}$/.test(s(o.time)) ? s(o.time) : '', kind = o.kind === 'estimate' ? 'estimate' : 'site visit', address = s(o.address) || addrOf(l), job = jobOf(l);
+  var row = { id: 'SCH_SPM_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), leadId: s(l.id), pid: job ? s(job.id) : '', title: (kind === 'estimate' ? '💲 Estimate — ' : '🏠 Site visit — ') + nameOf(l), date: s(o.date), time: time, endTime: '',
+    assignee: myName(), assigneeEmail: myEmail(), vendor: '', type: kind, apptKind: kind, address: address, phone: phoneOf(l), notes: s(o.notes).slice(0, 300), scope: 'job', private: false, internal: false, by: myName(), source: 'sendpm', addedAt: at };
+  var put = false;
+  if (typeof W._setSchedule === 'function') { try { W._setSchedule(function(prev){ var nx = arr(prev).filter(function(x){ return !(x && x.id === row.id); }).concat([row]); try { if (W._supaUpsert) W._supaUpsert('schedule', nx); } catch (e) {} try { if (W._gcRecIDBput) W._gcRecIDBput('schedule', nx); } catch (e) {} return nx; }); put = true; } catch (e) { put = false; } }
+  return save(l.id, function(x){
+    x.apptDate = row.date; x.apptTime = time; x.apptAddress = address; x.apptKind = kind; x.apptSetAt = at; x.apptBy = myName(); x.apptSchedId = row.id;
+    fe(x, 'apptDate', row.date, at); fe(x, 'apptTime', time, at);
+    if (/^(New Lead|Contacted)$/.test(stageOf(x))) { x.stage = 'Site Visit'; x.stageChangedAt = at; fe(x, 'stage', 'Site Visit', at); }
+    if (!s(x.contactedAt)) { x.contactedAt = at; x.contactedBy = myName(); }
+    act(x, 'appointment', '📅 Appointment set: ' + (kind === 'estimate' ? 'estimate' : 'site visit') + ' ' + dayLabel(row.date, time) + (address ? ' · ' + address : '') + ' (on the schedule)', at);
+  }).then(function(ok){ return logT(l, { kind: 'appt', date: row.date, time: time, address: address, notes: s(o.notes) }).then(function(j){ return note0({ id: id, appt: !!ok, schedule: put, row: row, logged: !!(j && j.ok) }); }); });
+}
+function noteL(id, text){
+  var l = byId(id); text = s(text).replace(/\s+/g, ' ').slice(0, 500); if (!l || !text) return Promise.resolve(note0({ id: id, error: 'empty' }));
+  var at = nowIso();
+  return save(l.id, function(x){ act(x, 'note', text, at); x.notes = (s(x.notes) ? s(x.notes) + '\n' : '') + text; x.lastNote = { text: text, at: at, by: myName() }; })
+    .then(function(ok){ return logT(l, { kind: 'note', notes: text }).then(function(){ return note0({ id: id, note: !!ok }); }); });
+}
+function good(id){
+  var l = byId(id); if (!l || !lsaOpen(l)) return Promise.resolve(note0({ id: id, error: 'not a Google lead to mark' }));
+  return api('POST', 'lsamark=1', { leadId: inboxIdOf(l), verdict: 'good' }).then(function(j){
+    if (!j || !j.ok) return note0({ id: id, error: s(j && j.error) || 'Could not save — try again.' });
+    var at = nowIso(), C = W._gcLeadWatchCore;
+    return save(l.id, function(x){
+      if (C && typeof C.makeFields === 'function' && !s(obj(x.lwMade).at)) Object.assign(x, C.makeFields(x, { name: myName(), email: myEmail() }, Date.now()));
+      x.lsaCheck = 'good'; x.leadExtra = Object.assign({}, obj(x.leadExtra), { lsaCheck: 'good' }); x.lsaDecidedBy = myName(); x.lsaDecidedAt = at; fe(x, 'lsaCheck', 'good', at);
+      act(x, 'note', '👍 Marked good (Google LSA ' + s(j.code) + ') — ' + myName(), at);
+    }).then(function(ok){ return logT(l, { kind: 'good' }).then(function(){ return note0({ id: id, good: !!ok, code: s(j.code) }); }); });
+  });
+}
+function bad(id, why){
+  var l = byId(id); why = s(why); if (!l || !lsaOpen(l) || !why) return Promise.resolve(note0({ id: id, error: 'not a Google lead to mark / no reason' }));
+  return api('POST', 'lsamark=1', { leadId: inboxIdOf(l), verdict: 'bad', reason: why }).then(function(j){
+    if (!j || !j.ok) return note0({ id: id, error: s(j && j.error) || 'Could not save — try again.' });
+    var at = nowIso();
+    return save(l.id, function(x){
+      x.lsaCheck = 'bad'; x.leadExtra = Object.assign({}, obj(x.leadExtra), { lsaCheck: 'bad', badReason: { text: why, by: myName(), byEmail: myEmail(), at: at } }); x.lsaReason = why; x.lsaReasonBy = myName(); x.lsaReasonAt = at; x.lsaDecidedBy = myName(); x.lsaDecidedAt = at;
+      fe(x, 'lsaCheck', 'bad', at); act(x, 'note', '👎 Marked bad (Google LSA ' + s(j.code) + '): ' + why + ' — ' + myName(), at);
+    }).then(function(ok){ return logT(l, { kind: 'bad', reason: why }).then(function(){ return note0({ id: id, bad: !!ok }); }); });
+  });
+}
+function makeLead(id){
+  var l = byId(id); if (!l || !W._gcLeadMake) return Promise.resolve(note0({ id: id, error: 'no lead' }));
+  return Promise.resolve(W._gcLeadMake.make(l.id)).then(function(r){ if (r && r.made) return logT(l, { kind: 'made' }).then(function(){ return r; }); return r || {}; });
+}
+
+/* ── the 🧭 Lead trail report (Leads → 🧭 Lead trail; the office / admins) ── */
+var REP = { days: 30, data: null, busy: false, err: '', open: {} };
+function report(days){
+  REP.days = +days || REP.days; REP.busy = true; paintRep();
+  return api('GET', 'sendpm=1&report=1&days=' + REP.days).then(function(j){ REP.busy = false; if (j && j.ok) { REP.data = j; REP.err = ''; } else REP.err = s(j && j.error) || 'Could not read the report.'; paintRep(); return REP.data; });
+}
+function repHtml(){
+  var d = REP.data, th = 'padding:6px 8px;text-align:right;font-size:12px;color:#475569;white-space:nowrap', td = 'padding:6px 8px;text-align:right;border-top:1px solid #e2e8f0';
+  var head = '<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between"><b style="font-size:17px">🧭 Lead trail — where our leads go</b><span style="display:flex;gap:6px;flex-wrap:wrap">'
+    + [7, 30, 90].map(function(n){ return '<button type="button" data-spm-days="' + n + '" aria-pressed="' + (REP.days === n) + '" style="min-height:36px;padding:0 10px;border-radius:8px;cursor:pointer;font:700 13px Inter,Arial,sans-serif;border:1px solid ' + (REP.days === n ? '#166534;background:#166534;color:#fff' : '#cbd5e1;background:#fff;color:#0f172a') + '">' + n + ' days</button>'; }).join('')
+    + '<button type="button" data-spm-rx style="min-height:36px;padding:0 12px;border-radius:8px;border:1px solid #cbd5e1;background:#fff;cursor:pointer;font:700 13px Inter,Arial,sans-serif">Close</button></span></div>'
+    + '<div style="font-size:12.5px;color:#475569;margin:4px 0 8px">Leads sent to a PM / estimator from the CRM (📤 Send to PM). Called = a call they logged from the lead. <b style="color:#b91c1c">Red</b> = still theirs and not touched (no call, appointment, note or mark) 24 hours after it was sent. Times are Memphis time.</div>';
+  if (REP.err) return head + '<div style="color:#b91c1c">' + esc(REP.err) + '</div>';
+  if (!d) return head + '<div style="color:#64748b">' + (REP.busy ? 'Loading…' : '') + '</div>';
+  if (!d.pms || !d.pms.length) return head + '<div style="color:#475569;padding:8px 0">No leads were sent to a PM from the CRM in the last ' + d.days + ' days.</div>';
+  var rows = d.pms.map(function(p){ var op = !!REP.open[p.email];
+    var main = '<tr data-spm-pm="' + esc(p.email) + '" style="cursor:pointer' + (p.untouched ? ';background:#fef2f2' : '') + '"><td style="padding:6px 8px;border-top:1px solid #e2e8f0;text-align:left"><button type="button" data-spm-pmx="' + esc(p.email) + '" aria-expanded="' + op + '" style="border:0;background:none;font:800 14px Inter,Arial,sans-serif;cursor:pointer;padding:0;color:#0f172a">' + (op ? '▾ ' : '▸ ') + esc(p.name) + '</button></td>'
+      + '<td style="' + td + '">' + p.sent + '</td><td style="' + td + '">' + p.opened + '</td><td style="' + td + '">' + p.called1h + '</td><td style="' + td + '">' + p.called24h + '</td><td style="' + td + '">' + p.appts + '</td><td style="' + td + ';' + (p.untouched ? 'color:#b91c1c;font-weight:800' : '') + '">' + p.untouched + '</td></tr>';
+    var sub = !op ? '' : '<tr><td colspan="7" style="padding:0 8px 8px"><ul style="margin:0;padding:0">' + p.rows.map(function(r){
+      return '<li style="list-style:none;padding:6px 8px;margin-top:4px;border-radius:8px;border:1px solid ' + (r.untouched ? '#fca5a5;background:#fef2f2' : '#e2e8f0;background:#fff') + ';font-size:13px">'
+        + '<button type="button" data-spm-go="' + esc(r.leadId) + '" style="border:0;background:none;padding:0;font:800 13.5px Inter,Arial,sans-serif;color:#1d4ed8;cursor:pointer;text-decoration:underline">' + esc(r.name) + '</button> · sent ' + esc(r.atLabel) + ' by ' + esc(r.by)
+        + (r.current ? '' : ' · <i>sent on to someone else</i>') + '<div style="color:#334155">' + [r.openedAt ? '👀 opened ' + esc(memphis(r.openedAt)) : '👀 not opened', r.firstCallAt ? '📞 first call ' + esc(memphis(r.firstCallAt)) + (r.called1h ? ' (within 1 h)' : r.called24h ? ' (within 24 h)' : ' (after 24 h)') : '📞 no call logged', r.appt ? '📅 ' + esc(dayLabel(r.appt.date, r.appt.time)) : '', r.estimate ? '💲 estimate sent' : '', r.won ? '🏆 won' : r.lost ? '✕ lost' : '', r.untouched ? '<b style="color:#b91c1c">not touched after 24 h</b>' : ''].filter(Boolean).join(' · ') + '</div></li>'; }).join('') + '</ul></td></tr>';
+    return main + sub; }).join('');
+  return head + '<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:14px"><thead><tr><th style="' + th + ';text-align:left">PM / estimator</th><th style="' + th + '">Sent</th><th style="' + th + '">Opened</th><th style="' + th + '">Called ≤ 1 h</th><th style="' + th + '">Called ≤ 24 h</th><th style="' + th + '">Appts set</th><th style="' + th + '">Not touched 24 h</th></tr></thead><tbody>' + rows + '</tbody></table></div>';
+}
+function openRep(){
+  var o = D.getElementById('gc-spm-rep'); if (o) o.remove();
+  o = D.createElement('div'); o.id = 'gc-spm-rep'; o.setAttribute('data-gc-keep', '1');
+  o.style.cssText = 'position:fixed;inset:0;z-index:2147483300;background:rgba(15,23,42,.55);display:flex;align-items:flex-start;justify-content:center;padding:12px;overflow:auto;font:14px Inter,Arial,sans-serif';
+  o.innerHTML = '<div role="region" aria-label="Lead trail" data-spm-repbox style="background:#fff;color:#0f172a;border-radius:14px;width:min(900px,100%);padding:14px 16px;box-sizing:border-box"></div>';
+  D.body.appendChild(o); paintRep(); report(REP.days);
+}
+function paintRep(){ var b = D.querySelector('#gc-spm-rep [data-spm-repbox]'); if (!b) return; var h = repHtml(); if (b.__h !== h) { b.__h = h; b.innerHTML = h; } }
+function paintRepBtn(){
+  try {
+    var hub = D.getElementById('gc-leads-hub'), views = hub && hub.getClientRects().length ? hub.querySelector('.gclu-views') : null, btn = D.getElementById('gc-spm-rbtn');
+    if (!views || !canSend()) { if (btn) btn.remove(); return; }
+    if (!btn || btn.parentElement !== views) { if (btn) btn.remove(); btn = D.createElement('button'); btn.type = 'button'; btn.id = 'gc-spm-rbtn'; btn.setAttribute('data-gc-keep', '1'); btn.title = 'Where our leads go: sent to which PM, opened, called, appointments, not touched (red)'; btn.textContent = '🧭 Lead trail'; views.appendChild(btn); }
+  } catch (e) {}
+}
+
+/* ── painting + clicks ── */
+function paint(){ try { pendTick(); } catch (e) {} try { paintBox(); } catch (e) {} try { paintRepBtn(); } catch (e) {} try { if (LAND.sid) paintLand(); } catch (e) {} }
+var PS = 0; function paintSoon(){ if (PS) return; PS = 1; ST.call(W, function(){ PS = 0; paint(); }, 40); }
+SI.call(W, function(){ if (!D.hidden) paint(); }, 800);
+W.addEventListener('gc:leads-changed', paintSoon);
+W.addEventListener('hashchange', function(){ var p = pendRead(); if (p && (!PEND || PEND.sid !== p.sid)) { PEND = p; PEND_T0 = Date.now(); try { sessionStorage.setItem('gc_spm_pend', JSON.stringify({ sid: p.sid, v: p.v, at: Date.now() })); } catch (e) {} try { W.history.replaceState(W.history.state, '', '#leads'); } catch (e) {} pendTick(); } });
+function lmsg(t){ LAND.msg = t; var m = D.querySelector('#gc-spm-land [data-spm-lmsg]'); if (m) { m.textContent = t; m.style.color = /^✗|^Could/.test(t) ? '#b91c1c' : '#166534'; } }
+function keepField(e){ var t = e.target; if (!t || !t.matches) return; if (t.matches('#gc-spm-box [data-spm-note]')) S.note = t.value;
+  var m = t.matches('#gc-spm-land [data-spm-ad],#gc-spm-land [data-spm-at],#gc-spm-land [data-spm-aa],#gc-spm-land [data-spm-cnotes],#gc-spm-land [data-spm-ntext]') ? /data-spm-(ad|at|aa|cnotes|ntext)/.exec(t.outerHTML) : null; if (m) { LAND.fv = obj(LAND.fv); LAND.fv[m[1]] = t.value; } }
+D.addEventListener('input', keepField, true); D.addEventListener('change', keepField, true);
+D.addEventListener('click', function(e){
+  var t = e.target && e.target.closest ? e.target.closest('[data-spm-row],[data-spm-open],[data-spm-to],[data-spm-send],[data-spm-cancel],#gc-spm-rbtn,[data-spm-days],[data-spm-rx],[data-spm-pmx],[data-spm-go],#gc-spm-land [data-spm-lx],#gc-spm-land [data-spm-full],#gc-spm-land [data-spm-call],#gc-spm-land [data-spm-appt],#gc-spm-land [data-spm-note],#gc-spm-land [data-spm-out],#gc-spm-land [data-spm-ak],#gc-spm-land [data-spm-fx],#gc-spm-land [data-spm-savecall],#gc-spm-land [data-spm-saveappt],#gc-spm-land [data-spm-savenote],#gc-spm-land [data-spm-good],#gc-spm-land [data-spm-bad],#gc-spm-land [data-spm-make],#gc-spm-land [data-spm-job]') : null;
+  if (!t) return;
+  var isTel = t.hasAttribute('data-spm-call') && t.tagName === 'A';
+  if (!isTel) e.preventDefault(); e.stopPropagation();
+  if (t.hasAttribute('data-spm-row')) { var rid = t.getAttribute('data-spm-row'); try { W._gcLeadsHub.open(rid); } catch (x) {} openPick(rid); return; }
+  if (t.hasAttribute('data-spm-open')) { var oid = t.getAttribute('data-spm-open'); if (S.pick === oid) { S.pick = ''; paintSoon(); } else openPick(oid); return; }
+  if (t.hasAttribute('data-spm-to')) { S.sel = t.getAttribute('data-spm-to'); S.msg = ''; var ta = D.querySelector('#gc-spm-box [data-spm-note]'); if (ta) S.note = ta.value; paintSoon(); return; }
+  if (t.hasAttribute('data-spm-cancel')) { S.pick = ''; paintSoon(); return; }
+  if (t.hasAttribute('data-spm-send')) {
+    var sid0 = t.getAttribute('data-spm-send'), ta2 = D.querySelector('#gc-spm-box [data-spm-note]'); if (ta2) S.note = ta2.value;
+    if (!S.sel) { S.msg = 'Pick the PM or estimator first.'; paintSoon(); return; }
+    S.busy = true; S.msg = ''; paintSoon();
+    send(sid0, S.sel, S.note).then(function(r){ S.busy = false; if (r.sent) { S.res[s(byId(sid0) ? byId(sid0).id : sid0)] = r; S.pick = ''; S.note = ''; S.sel = ''; trail(sid0, true); } else S.msg = r.error || 'Could not send — try again.'; paintSoon(); });
+    return;
+  }
+  if (t.id === 'gc-spm-rbtn') { openRep(); return; }
+  if (t.hasAttribute('data-spm-days')) { report(+t.getAttribute('data-spm-days')); return; }
+  if (t.hasAttribute('data-spm-rx')) { var ro = D.getElementById('gc-spm-rep'); if (ro) ro.remove(); return; }
+  if (t.hasAttribute('data-spm-pmx')) { var em = t.getAttribute('data-spm-pmx'); REP.open[em] = !REP.open[em]; paintRep(); return; }
+  if (t.hasAttribute('data-spm-go')) { var gid = t.getAttribute('data-spm-go'), ro2 = D.getElementById('gc-spm-rep'); if (ro2) ro2.remove(); try { if (W._setView) W._setView('leads'); } catch (x) {} ST.call(W, function(){ try { W._gcLeadsHub.open(gid); } catch (x) {} }, 250); return; }
+  /* the PM's page */
+  var l = byId(LAND.id);
+  if (t.hasAttribute('data-spm-lx')) { closeLand(); return; }
+  if (t.hasAttribute('data-spm-full')) { var fid = LAND.id; closeLand(); try { W._gcLeadsHub.open(fid); } catch (x) {} return; }
+  if (!l) return;
+  if (t.hasAttribute('data-spm-call')) { LAND.form = 'call'; LAND.fv = {}; LAND.out = ''; LAND.msg = ''; paintLand(); return; }   /* the tel: link dials; the form waits for when they come back */
+  if (t.hasAttribute('data-spm-appt')) { LAND.form = 'appt'; LAND.fv = {}; LAND.akind = 'site visit'; LAND.msg = ''; paintLand(); return; }
+  if (t.hasAttribute('data-spm-note')) { LAND.form = 'note'; LAND.fv = {}; LAND.msg = ''; paintLand(); return; }
+  if (t.hasAttribute('data-spm-fx')) { LAND.form = ''; paintLand(); return; }
+  if (t.hasAttribute('data-spm-out')) { LAND.out = t.getAttribute('data-spm-out'); [].forEach.call(D.querySelectorAll('#gc-spm-land [data-spm-out]'), function(b){ var on = b === t; b.setAttribute('aria-pressed', String(on)); b.style.background = on ? '#166534' : '#fff'; b.style.color = on ? '#fff' : '#14532d'; b.style.border = on ? '2px solid #166534' : '1px solid #86efac'; }); return; }
+  if (t.hasAttribute('data-spm-ak')) { LAND.akind = t.getAttribute('data-spm-ak'); [].forEach.call(D.querySelectorAll('#gc-spm-land [data-spm-ak]'), function(b){ var on = b === t; b.setAttribute('aria-pressed', String(on)); b.style.background = on ? '#1d4ed8' : '#fff'; b.style.color = on ? '#fff' : '#1e40af'; b.style.border = on ? '2px solid #1d4ed8' : '1px solid #93c5fd'; }); return; }
+  if (t.hasAttribute('data-spm-savecall')) { if (!LAND.out) { lmsg('✗ Tap how it went first: reached / voicemail / no answer.'); return; } var cn = s((D.querySelector('#gc-spm-land [data-spm-cnotes]') || {}).value); t.disabled = true;
+    call(l.id, LAND.out, cn).then(function(r){ LAND.form = ''; LAND.msg = r.call ? '📞 Call saved on the lead — ' + OUT[LAND.out] + '.' : '✗ Could not save — try again.'; paintLand(); }); return; }
+  if (t.hasAttribute('data-spm-saveappt')) { var f = D.querySelector('#gc-spm-land [data-spm-f="appt"]'); var o2 = { date: s((f.querySelector('[data-spm-ad]') || {}).value), time: s((f.querySelector('[data-spm-at]') || {}).value), address: s((f.querySelector('[data-spm-aa]') || {}).value), kind: LAND.akind };
+    if (!o2.date) { lmsg('✗ Pick the day.'); return; } t.disabled = true;
+    appt(l.id, o2).then(function(r){ LAND.form = ''; LAND.msg = r.appt ? '📅 Appointment saved: ' + dayLabel(o2.date, o2.time) + ' — on the schedule and the lead.' : '✗ ' + (r.error || 'Could not save — try again.'); paintLand(); }); return; }
+  if (t.hasAttribute('data-spm-savenote')) { var nt = s((D.querySelector('#gc-spm-land [data-spm-ntext]') || {}).value); if (!nt) { lmsg('✗ Type the note first.'); return; } t.disabled = true;
+    noteL(l.id, nt).then(function(r){ LAND.form = ''; LAND.msg = r.note ? '📝 Note saved on the lead.' : '✗ Could not save — try again.'; paintLand(); }); return; }
+  if (t.hasAttribute('data-spm-good')) { t.disabled = true; t.textContent = 'Saving…'; good(l.id).then(function(r){ LAND.msg = r.good ? '👍 Marked good.' : '✗ ' + (r.error || 'Could not save — try again.'); paintLand(); }); return; }
+  if (t.hasAttribute('data-spm-bad')) { if (!W._gcBadWhy) { lmsg('✗ The reason picker is still loading — try again.'); return; } var at0 = D.querySelector('#gc-spm-land [data-spm-badat]');
+    W._gcBadWhy.open(t, { after: at0 || t }).then(function(why){ if (why == null) return; bad(l.id, why).then(function(r){ LAND.msg = r.bad ? '👎 Marked bad — the dispute link goes out as usual.' : '✗ ' + (r.error || 'Could not save — try again.'); paintLand(); }); }); return; }
+  if (t.hasAttribute('data-spm-make')) { t.disabled = true; makeLead(l.id).then(function(r){ LAND.msg = r && r.made ? '✅ It is a lead now.' : '✗ Not saved' + (r && r.skipped ? ' (' + r.skipped + ')' : '') + '.'; paintLand(); }); return; }
+  if (t.hasAttribute('data-spm-job')) { var pid = t.getAttribute('data-spm-job'); closeLand(); try { W.location.hash = '#job=' + encodeURIComponent(pid); } catch (x) {} return; }
+}, true);
+
+W._gcSendPm = { canSend: canSend, rowBtn: rowBtn, openPick: openPick, send: send, land: land, closeLand: closeLand, trail: trail, report: report, openReport: openRep, call: call, appt: appt, note: noteL, good: good, bad: bad, make: makeLead,
+  trailItems: function(id){ var l = byId(id); return l ? trailItems(l) : []; }, paint: paint, state: function(){ return { log: LOG.slice(), pick: S.pick, sel: S.sel, land: { sid: LAND.sid, id: LAND.id, info: LAND.info, form: LAND.form, msg: LAND.msg }, pend: PEND, rep: REP.data }; } };
+try { console.log('[GC] 📤 Send to PM / estimator, the PM\'s lead page (#sp=) and the 🧭 Lead trail (patch SENDPM) — _gcSendPm'); } catch (e) {}
+})(window);
+</script>
