@@ -187,7 +187,7 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); ou
   .topbar { flex-wrap: wrap; height: auto; padding: 8px 16px; }
   .main { flex-direction: column; height: auto; }
   .left, .right { width: 100%; border: 0; }
-  .center { height: 70vh; }
+  .center { flex: 0 0 auto; height: 70vh; min-height: 360px; }   /* PBQUIET: the column has no height of its own, so flex:1 (basis 0) left the 2D plan 0 px tall on a phone */
   .pick-list { max-height: 260px; }
   .tools { grid-template-columns: repeat(4, 1fr); }
   .save-state, .brand-name { display: none; }
