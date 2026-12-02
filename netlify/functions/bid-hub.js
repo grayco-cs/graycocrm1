@@ -92,6 +92,7 @@ async function jobsList(){
     pastDue: !!(SP.dueOver && SP.dueOver(j)), lateBids: k.late || 0,   /* patch LATEBID: past the sub due date (Central, the server's rule) → off the default Open list; ⏰ late bids */
     biddingClosed: !!j.biddingClosed, projectType: s(j.projectType), ourDue: validDay(j.ourDue), ourDueTime: s(j.ourDueTime), crmProjectId: s(j.crmProjectId), crmProjectName: s(j.crmProjectName),   /* patch BIDEST: the CRM project this job's awarded bids go into */
     crmLeadId: s(j.crmLeadId), crmEstId: s(j.crmEstId), postedBy: s(j.postedBy), postedByName: s(j.postedByName), postedAt: s(j.postedAt), pmEmail: s(j.pmEmail), pmName: s(j.pmName),   /* patch BIDPOST */
+    nameSync: j.nameSync && j.nameSync.want ? { want: s(j.nameSync.want), project: s(j.nameSync.project) } : null, dueSetVia: s(j.dueSetVia),   /* patch BIDDUE: a bid-site rename for the CRM job */
     dueSetAt: s(j.dueSetAt), lastPostedAt: s(j.lastPostedAt), createdAt: s(j.createdAt), dueNotify: j.dueNotify ? { from: s(j.dueNotify.from), to: s(j.dueNotify.to) } : null,   /* patch BIDDUE: the CRM's bid date → this job (staff only) */
     auto: !GONE.test(s(j.status)) && autoAdded(j, k)
   }; }).sort((a, b) => (a.draft - b.draft) || (s(a.due) || '9999').localeCompare(s(b.due) || '9999') || a.title.localeCompare(b.title));
@@ -186,6 +187,7 @@ async function postjob(who, b){
   const at = nowIso(), isNew = !job;
   if (!job) job = { id: 'j_' + Date.now().toString(36) + crypto.randomBytes(3).toString('hex'), createdBy: 'crm-post', createdByName: s(who.name) || who.email, createdAt: at,
     tradeScopes: [], scopeDocs: [], specDocs: [], bidResultsSharing: 'private', grayCoRole: 'gc', poNumber: s(b.po).slice(0, 40), pmId: '', estimatorId: '' };
+  if (!isNew && s(job.title) !== title) { job.titleSetAt = at; job.titleSetBy = who.email; delete job.titleSetVia; }   /* patch BIDDUE: a person renamed it (the CRM job follows) */
   const wasGone = GONE.test(s(job.status));
   if (wasGone) { delete job.archivedAt; delete job.archivedBy; delete job.archivedReason; delete job.archivedFrom; }
   const keepTs = {}; arr(job.tradeScopes).forEach(x => { if (x && s(x.trade)) keepTs[low(x.trade)] = x; });
@@ -816,7 +818,7 @@ async function addendum(who, b){
   const num = want >= 1 && want <= 99 && used.indexOf(want) < 0 ? want : Math.max(0, ...used) + 1;   /* patch SUBFLOW: the number the file says (Addendum #2), else the next */
   const a = { num, date: s(b.date).slice(0, 10) || nowIso().slice(0, 10), title, text, files, publishedAt: nowIso(), by: who.email };
   const nd = s(b.newDue).slice(0, 10);
-  if (nd && /^\d{4}-\d{2}-\d{2}$/.test(nd) && nd !== s(job.bidDueDate)) { a.dueFrom = s(job.bidDueDate) + (s(job.bidDueTime) ? ' ' + s(job.bidDueTime) : ''); job.bidDueDate = nd; job.dueSetAt = nowIso(); job.dueSetBy = who.email; if (s(b.newDueTime)) job.bidDueTime = s(b.newDueTime).slice(0, 5); a.dueTo = nd + (s(job.bidDueTime) ? ' ' + s(job.bidDueTime) : ''); }
+  if (nd && /^\d{4}-\d{2}-\d{2}$/.test(nd) && nd !== s(job.bidDueDate)) { a.dueFrom = s(job.bidDueDate) + (s(job.bidDueTime) ? ' ' + s(job.bidDueTime) : ''); job.bidDueDate = nd; job.dueSetAt = nowIso(); job.dueSetBy = who.email; delete job.dueSetVia; if (s(b.newDueTime)) job.bidDueTime = s(b.newDueTime).slice(0, 5); a.dueTo = nd + (s(job.bidDueTime) ? ' ' + s(job.bidDueTime) : ''); }
   const to = b.notify === false ? [] : await audience(job);
   a.notice = await queueNotice(who, job, 'addendum', num, a, to);
   if (a.dueTo && to.length) delete job.dueNotify;   /* patch BIDDUE: the addendum notice carries the new date */
@@ -866,7 +868,7 @@ async function addendumEdit(who, b){
     if (to !== from || (s(a.dueTo) && s(a.dueTo) !== to)) {
       if (!s(a.dueTo)) a.dueFrom = from === 'no due date' ? '' : from;   /* the date before the addendum moved it (kept from the first change) */
       a.dueTo = to;
-      if (to !== from) { job.bidDueDate = nd; job.bidDueTime = tm; job.dueSetAt = at; job.dueSetBy = who.email; dueMoved = true; }
+      if (to !== from) { job.bidDueDate = nd; job.bidDueTime = tm; job.dueSetAt = at; job.dueSetBy = who.email; delete job.dueSetVia; dueMoved = true; }
       changed.push('bid due → ' + to);
     }
   }
@@ -985,7 +987,7 @@ async function details(who, b){
   if (!who.canInvite && !(await posterRole(who, {}, job))) return { code: 403, error: 'Only an admin, an estimator, the office or the job\'s PM changes a bid job.' };
   const out = { ok: true, jobId: job.id }, log = [], subs = [];
   const set = (k, v, label, forSubs, show) => { const was = JSON.stringify(job[k] === undefined ? '' : job[k]); if (was === JSON.stringify(v)) return; job[k] = v; log.push(label); if (forSubs) subs.push(show || label); };
-  if (b.title !== undefined) { const t = s(b.title).slice(0, 200); if (!t) return { code: 400, error: 'Give the job a title.' }; set('title', t, 'title'); }
+  if (b.title !== undefined) { const t = s(b.title).slice(0, 200); if (!t) return { code: 400, error: 'Give the job a title.' }; if (s(job.title) !== t) { job.titleSetAt = nowIso(); job.titleSetBy = who.email; delete job.titleSetVia; } set('title', t, 'title'); }   /* patch BIDDUE: the CRM job follows */
   if (b.address !== undefined) set('address', s(b.address).slice(0, 240), 'site address', true, 'Site address: ' + s(b.address).slice(0, 240));
   if (b.ownerGc !== undefined) set('ownerGc', s(b.ownerGc).slice(0, 200), 'owner / GC');
   if (b.showOwnerGc !== undefined) set('showOwnerGc', b.showOwnerGc === true, 'owner / GC shown to subs: ' + (b.showOwnerGc === true ? 'yes' : 'no'));
@@ -1023,7 +1025,7 @@ async function details(who, b){
     const from = dueText(validDay(job.bidDueDate), s(job.bidDueTime));
     job.bidDueDate = d; job.bidDueTime = d ? (/^\d{2}:\d{2}$/.test(s(b.dueTime)) ? s(b.dueTime) : (b.dueTime === '' ? '' : s(job.bidDueTime))) : '';
     const to = dueText(job.bidDueDate, job.bidDueTime);
-    if (to !== from) { job.dueSetAt = nowIso(); job.dueSetBy = who.email;   /* patch BIDREMIND2: a person set it (the Lead Inbox re-sync keeps it) */
+    if (to !== from) { job.dueSetAt = nowIso(); job.dueSetBy = who.email; delete job.dueSetVia;   /* patch BIDREMIND2: a person set it (the Lead Inbox re-sync keeps it) */
       delete job.dueNotify;   /* patch BIDDUE: this change tells the subs itself */
       log.push('⏰ bid due ' + from + ' → ' + to); subs.unshift(d ? 'Bid due date changed to ' + to + ' (was ' + from + ')' : 'The bid due date was taken off (was ' + from + ')'); }
     out.due = job.bidDueDate; out.dueTime = job.bidDueTime;

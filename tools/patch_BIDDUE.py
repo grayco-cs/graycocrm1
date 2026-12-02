@@ -68,6 +68,44 @@ function dueSync(){
     }, function(e){ warn(e); });
   });
 }
+/* the other way: a date a person set on the bid site (Manage → Details, ✎ Edit Job Details, an addendum) newer than the lead's → the lead
+   (one date only: a job posted with its own "our bid due" keeps two dates by design, PLANREQ-F) */
+var DUEBACK = {};
+function dueBack(X){
+  arr(JOBS.list).forEach(function(j){
+    if (!j || j.deleted || s(j.ourDue) || !s(j.due) || !s(j.dueSetAt) || s(j.dueSetVia) === 'crm') return;
+    var l = leadOfJob(j, X); if (!l) return;
+    var o = ourDueOf(l); if (o.date === s(j.due) && (o.time === s(j.dueTime) || !s(j.dueTime))) return;
+    if (dms(j.dueSetAt) <= dms(l.bidDueAt)) return;   /* the lead's date is newer: the sync above moves the job */
+    var v = s(j.due) + (s(j.dueTime) ? 'T' + s(j.dueTime) : ''), k = j.id + '|' + v; if (DUEBACK[k]) return;
+    if (!(isAdmin() || isEst() || mine(l.pm) || mine(l.estimator))) return;
+    if (!(W._gcLA && typeof W._gcLA.setDue === 'function')) return;
+    DUEBACK[k] = 1;
+    Promise.resolve(W._gcLA.setDue(l.id, v)).then(function(okd){ if (okd !== false) toast('⏰ Lead "' + s(l.name || j.title) + '": bid due now ' + md(j.due) + (j.dueTime ? ' ' + j.dueTime : '') + ' (changed on the bid portal).'); }, warn);
+  });
+}
+/* the name: a bid job renamed by a person (newer) → the CRM job (bid-hub / bidpo.js nameSync says which name: nameSync.want) */
+var NAMESYNC = {};
+function nameBack(){
+  arr(JOBS.list).forEach(function(j){
+    var w = s(j && j.nameSync && j.nameSync.want); if (!w || j.deleted || !s(j.crmProjectId)) return;
+    var p = proj(j.crmProjectId); if (!p || s(p.name) === w) return;
+    var k = j.id + '|' + w; if (NAMESYNC[k]) return;
+    if (!(isAdmin() || isEst() || mine(p.pm) || mine(p.pmEmail))) return;
+    if (typeof W._setProjects !== 'function') return;
+    NAMESYNC[k] = 1;
+    var at = new Date().toISOString(), next = null;
+    try { W.__GC_MANUAL_SAVE__ = true; } catch (e) {}
+    W._setProjects(function(list){ next = arr(list).map(function(x){ return x && x.id === p.id ? Object.assign({}, x, { name: w, nameSetAt: at, nameSetVia: 'bid portal', updatedAt: at }) : x; }); return next; });
+    later(function(){
+      try { if (next) { if (W._crm) W._crm.projects = next; if (typeof W.idbSet === 'function') W.idbSet('projects', next); if (typeof W._supaUpsert === 'function') W._supaUpsert('projects', next); } } catch (e) { warn(e); }
+      later(function(){ try { W.__GC_MANUAL_SAVE__ = false; } catch (e) {} }, 1500);
+      toast('✏️ Job renamed "' + w + '" (renamed on the bid portal).');
+    }, 0);
+  });
+}
+function syncBoth(){ dueSync(); var X = leadIndex(); dueBack(X); nameBack(); }
+W._gcBidNameSync = { run: nameBack, sent: function(){ return Object.keys(NAMESYNC); } };
 W._gcBidDueSync = { wants: function(){ return syncWants().map(function(x){ return { jobId: x.job.id, due: x.due, at: x.at, auto: x.auto }; }); }, run: dueSync, sent: function(){ return Object.keys(DUESYNC); } };
 ''' + A1)
 
@@ -78,7 +116,7 @@ rep("  var out = []; arr(JOBS.list).forEach(function(j){\n    if (!j || j.delete
 
 # 3. the paint loop runs it
 rep("try { paintLead(); } catch (e) { warn(e); } try { paintDueOffer(); } catch (e) { warn(e); } }",
-    "try { paintLead(); } catch (e) { warn(e); } try { dueSync(); } catch (e) { warn(e); } /* patch BIDDUE */ try { paintDueOffer(); } catch (e) { warn(e); } }")
+    "try { paintLead(); } catch (e) { warn(e); } try { syncBoth(); } catch (e) { warn(e); } /* patch BIDDUE */ try { paintDueOffer(); } catch (e) { warn(e); } }")
 
 # 4. Manage's header: the optional notify button
 A4 = "    + ' <button type=\"button\" data-a=\"dtab\" data-f=\"due\" style=\"font:700 12px system-ui;min-height:26px;min-width:0;padding:2px 10px;border:1px solid #c9c3ea;border-radius:999px;color:#fff;background:rgba(255,255,255,.08)\">✏️ Due</button>'\n"
@@ -87,6 +125,10 @@ rep(A4, A4 + "    + (j.dueNotify ? ' <button type=\"button\" data-a=\"duenotify\
 # 5. its click
 A5 = "  if (a === 'dsave') return saveDetails(t);\n"
 rep(A5, A5 + "  if (a === 'duenotify') return post({ op: 'duenotify' }, t, function(r){ var n = r && r.notice; toast(n && n.status === 'nobody' ? 'No subs on this job to tell yet' : '🔔 The bidders were told of the new bid due date' + (n && n.status === 'waiting' ? ' — the e-mail waits on ✅ Approvals' : '')); });   /* patch BIDDUE */\n")
+
+# 6. the lead's bid date, set from the bid portal (the same save as the lead's own Bid due editor: the lead + the Lead Inbox)
+A6 = "  formOk: formOk, estimator: estimator, editEstimator: editEstimator, setStatus: setStatus,"
+rep(A6, "  setDue: function(id, due){ if (!findLead(id)) peekLeads(); var l = findLead(id); if (!l) return Promise.resolve(false); return saveDue(id, s(due).slice(0, 16), !!l.notBidding, {}); },   /* patch BIDDUE */\n" + A6)
 
 open(path, 'w', encoding='utf-8').write(src)
 print('patched BIDDUE')

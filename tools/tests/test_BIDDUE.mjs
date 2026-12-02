@@ -122,12 +122,30 @@ await BPI.draft(Object.assign({}, item, { rev: 4, bidDue: DAY(9) + 'T10:00' }));
 ok('F19 … an older typed date, or an automatic one, does not (BIDREMIND2 kept)', rowData('jobs/' + rid).bidDueDate === DAY(6), rowData('jobs/' + rid).bidDueDate);
 ok('F20 the rule: plan() is pure (no date → nothing; the same date → nothing)', DS.plan({ bidDueDate: OLD }, { due: 'soon', at: ago(1) }) === null && DS.plan({ bidDueDate: NEW, ourDue: NEW, ourDueTime: '' }, { due: NEW, at: ago(1) }) === null);
 
+/* ═══════════════════ N. the name, both ways (same job, PO H-sample) ═══════════════════ */
+console.log('\nN. the name, both ways');
+const PN0 = 'Sample fire- other buildings', PN1 = 'Sample fire', PN2 = 'Sample fire - Bldg B';
+W.H.cset('projects', [{ id: 'P_R', name: PN0, autoPO: 'H901', client: 'Sample Roofs', status: 'bidding', address: '2817 Sample Ct', pm: 'Demo Owner', createdAt: ago(200), updatedAt: ago(100) }]);
+job('JR', { title: PN0, address: '2817 Sample Ct', crmProjectId: 'P_R', poNumber: 'H901', poSource: 'crm', bidDueDate: DAY(3), postedAt: ago(90) });
+SPH.poCacheClear(); await hubList();
+ok('N0 the first sync only remembers the pair (nothing guessed)', rowData('jobs/JR').nameSync && rowData('jobs/JR').nameSync.project === PN0 && rowData('jobs/JR').title === PN0, rowData('jobs/JR').nameSync);
+r = await hub(OWN, { op: 'details', jobId: 'JR', title: PN1 });
+SPH.poCacheClear(); let hr = (await hubList()).find(x => x.id === 'JR');
+ok('N1 renamed on the bid portal (📂 Manage → Details) → the bid job keeps the new name (the sync does not put the CRM name back) and asks the CRM to take it (nameSync.want)', r.code === 200 && rowData('jobs/JR').title === PN1 && !!rowData('jobs/JR').titleSetAt && hr.title === PN1 && hr.nameSync && hr.nameSync.want === PN1, { r: r.raw, hr });
+const staleR = Object.assign({}, rowData('jobs/JR'), { title: PN0 });
+r = await bid(OWN, 'save', { key: 'jobs', upsert: [Object.assign({}, staleR, { notes: 'Gate code 1234.', _baseTitle: PN0, _baseDue: DAY(3) + '|14:00' })] });
+ok('N2 a bid-site page loaded before the rename saves the job → the newer name stays', rowData('jobs/JR').title === PN1 && rowData('jobs/JR').notes === 'Gate code 1234.', rowData('jobs/JR').title);
+const s2 = await subJob('JR');
+ok('N3 the sub never gets the staff-only name marks', s2 && s2.title === PN1 && !('nameSync' in s2) && !('titleSetBy' in s2), s2 && Object.keys(s2).filter(k => /name|title/i.test(k)));
+/* the reverse due date: a Lead Inbox job whose date a person set on the bid site AFTER the lead's → the lead (checked in the CRM below) */
+job('JDB', { title: 'Sample Reverse Due', leadInbox: { id: 'LI-rev1' }, createdBy: 'lead-inbox', bidDueDate: DAY(6), bidDueTime: '11:00', dueSetAt: ago(0.5), dueSetBy: OWN });
+
 /* ═══════════════════ C. the CRM → B. the bid site ═══════════════════ */
 /* the owner's case: a Lead Inbox job showing the old day; the lead's bid date changed to the new day in the CRM (✏️ Fix) an hour ago */
 const FIRE = 'JFIRE', FT = 'Sample Ct Apartment Fire';
 job(FIRE, { title: FT, address: '2817 Sample Ct', leadInbox: { id: 'LI-fire1', source: 'email' }, createdBy: 'lead-inbox', bidDueDate: OLD, bidDueTime: '14:00', addenda: [{ num: 1, date: DAY(-3), title: 'Addendum #1', text: 'Revised scope.', files: [], publishedAt: ago(70) }] });
 await bid('al@alpha.test', 'save', { key: 'activity', upsert: [{ id: 'a_fire1', jobId: FIRE, kind: 'view' }] });
-W.H.cset('leads', [{ id: 'LEADIN-fire1', inboxId: 'LI-fire1', name: FT, type: 'Insurance', stage: 'Bidding', source: 'Lead Inbox', bidDue: NEW + 'T14:00', bidDueWas: OLD + 'T14:00', bidDueManual: true, bidDueBy: 'Demo Owner', bidDueAt: ago(1), dueToCompany: 'Sample Owner LLC', createdAt: ago(96), updatedAt: ago(1) }]);
+W.H.cset('leads', [{ id: 'LEADIN-rev1', inboxId: 'LI-rev1', name: 'Sample Reverse Due', type: 'Commercial', stage: 'Bidding', bidDue: DAY(4) + 'T11:00', bidDueManual: true, bidDueAt: ago(3), dueToCompany: 'Sample GC', createdAt: ago(96), updatedAt: ago(3) }, { id: 'LEADIN-fire1', inboxId: 'LI-fire1', name: FT, type: 'Insurance', stage: 'Bidding', source: 'Lead Inbox', bidDue: NEW + 'T14:00', bidDueWas: OLD + 'T14:00', bidDueManual: true, bidDueBy: 'Demo Owner', bidDueAt: ago(1), dueToCompany: 'Sample Owner LLC', createdAt: ago(96), updatedAt: ago(1) }]);
 if (!NOB) {
   const { chromium } = require(path.join(process.env.NODE_PATH || '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/node_modules', 'playwright'));
   const browser = await chromium.launch({ args: ['--proxy-server=http://127.0.0.1:9'] });
@@ -146,7 +164,17 @@ if (!NOB) {
     ok('C4 📂 Manage: "Subs due ' + NEW + ' 14:00" and the optional "🔔 Notify bidders of new date"', !!hdr && hdr.includes('Subs due ' + NEW + ' 14:00') && /Notify bidders of new date/.test(hdr), hdr);
     await C.ev(() => document.querySelector('#gcsys2 [data-a="duenotify"]').click());
     ok('C5 clicked → the subs get the update (bid site now, the e-mail on ✅ Approvals); the button goes away', await until(() => msgsFor(FIRE).length >= 1 && queue().length === q0 + 1 && !rowData('jobs/' + FIRE).dueNotify, 20000) && await W.H.waitFor(C, () => !document.querySelector('#gcsys2 [data-a="duenotify"]') && document.querySelector('#gcsys2 [data-hdr-due]') ? true : null, null, 20000));
+    /* the name: renamed on the bid portal → the CRM job (its header reads project.name) */
+    ok('C7 the bid portal rename reaches the CRM job: its name is "' + PN1 + '" on this computer and saved to the cloud', await W.H.waitFor(C, n => { const p = ((window._crm || {}).projects || []).find(x => x.id === 'P_R'); return p && p.name === n ? true : null; }, PN1, 30000) && await until(() => ((W.H.cget('projects') || []).find(x => x.id === 'P_R') || {}).name === PN1, 30000), (W.H.cget('projects') || []).find(x => x.id === 'P_R'));
+    SPH.poCacheClear(); await hubList();
+    ok('C8 … and the pair is in step again (no more rename asked)', rowData('jobs/JR').nameSync && !rowData('jobs/JR').nameSync.want && rowData('jobs/JR').nameSync.project === PN1, rowData('jobs/JR').nameSync);
+    /* the due date the other way: set on the bid portal after the lead's → the lead */
+    ok('C9 a due date a person set on the bid portal (newer than the lead\'s) → the CRM lead\'s bid date', await until(() => ((W.H.cget('leads') || []).find(x => x.id === 'LEADIN-rev1') || {}).bidDue === DAY(6) + 'T11:00', 30000), (W.H.cget('leads') || []).find(x => x.id === 'LEADIN-rev1'));
+    await sleep(3000);
+    ok('C10 … with no echo back to the job (it is not moved again)', rowData('jobs/JDB').bidDueDate === DAY(6) && !rowData('jobs/JDB').dueNotify, rowData('jobs/JDB'));
     ok('C6 no page errors (CRM)', !C.errs.length, C.errs.slice(0, 5));
+    /* now renamed in the CRM (Edit Project) → the bid portal, through the PO sync on the next load */
+    W.H.cset('projects', (W.H.cget('projects') || []).map(p => p.id === 'P_R' ? Object.assign({}, p, { name: PN2, updatedAt: new Date().toISOString() }) : p)); SPH.poCacheClear();
     /* the bid site, a sub on a phone */
     const S = await (await W.bidsCtx(browser, BUILD, F, 'phone')).newPage(); S.on('pageerror', e => errs.push(String(e.message).slice(0, 200)));
     await S.goto('https://bids.test/'); await W.bidsLogin(S, 'al@alpha.test', 'Sub-Pass-1');
@@ -159,11 +187,17 @@ if (!NOB) {
     const head = await S.evaluate(() => document.body.innerText);
     ok('B2 the job header: "Due ' + want + '"; the PLANS / ADDENDUM #1 job is the same one', head.includes('Due ' + want) && /Addend/i.test(head), head.slice(0, 400));
     ok('B3 the late cutoff uses the new date: no "⏰ the bid due date has passed" notice', !(await S.$('[data-bidlate="1"]')) && !(await S.$('[data-bidding-closed="1"]')));
+    await S.goto('https://bids.test/'); await S.waitForSelector('h3:has-text("' + PN2 + '")', { timeout: 30000 }).catch(() => null);
+    ok('B5 renamed in the CRM → the bid site list shows "' + PN2 + '" (and the job record has it)', !!(await S.$('h3:has-text("' + PN2 + '")')) && rowData('jobs/JR').title === PN2, rowData('jobs/JR').title);
     ok('B4 no page errors (bid site)', errs.length === 0, errs);
   } finally { for (const c of OPEN) await c.close().catch(() => {}); await browser.close(); }
 } else {
   const r2 = await hub(OWN, { op: 'crmdue', jobId: FIRE, due: NEW + 'T14:00', at: ago(1), inboxId: 'LI-fire1' });
   ok('C2 (no browser) the owner\'s job: the lead\'s new date reaches it', r2.j.moved === true && rowData('jobs/' + FIRE).bidDueDate === NEW, r2.raw);
+  W.H.cset('projects', (W.H.cget('projects') || []).map(p => p.id === 'P_R' ? Object.assign({}, p, { name: PN1, updatedAt: new Date().toISOString() }) : p)); SPH.poCacheClear(); await hubList();
+  W.H.cset('projects', (W.H.cget('projects') || []).map(p => p.id === 'P_R' ? Object.assign({}, p, { name: PN2, updatedAt: new Date().toISOString() }) : p)); SPH.poCacheClear();
+  const s3 = await subJob('JR');
+  ok('B5 (no browser) renamed in the CRM → the sub\'s bid site has the new name', s3 && s3.title === PN2 && rowData('jobs/JR').title === PN2, s3 && s3.title);
 }
 const bad = R.filter(x => !x).length;
 console.log('\n' + (R.length - bad) + '/' + R.length + ' passed');

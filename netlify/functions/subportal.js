@@ -89,6 +89,7 @@ function subJobView(j, trades){
   const v = Object.assign({}, j);
   delete v.log; delete v.archivedFrom; delete v.scopeAsks; delete v.scopeReview;   /* patch SUBSIMPLE: staff only (who was asked about what) */
   delete v._po; delete v.poHistory; delete v.poNoMatch; delete v.poNoMatchBy; delete v.poNoMatchAt; delete v.crmProjectAuto; delete v.crmProjectAt; delete v.crmProjectBy; delete v.poAssignedAt;   /* patch BIDPO: staff only */
+  delete v.nameSync; delete v.titleSetBy; delete v.titleSetVia;   /* patch BIDDUE: staff only */
   delete v.dueNotify; delete v.dueSetBy; delete v.dueSetVia; delete v.dueAutoAt;   /* patch BIDDUE: staff only (who moved the date, the 🔔 notify mark) */
   delete v.internalNotes; delete v.crmFileRefs; delete v.ourDue; delete v.ourDueTime;   /* patch PLANREQ-F: subs see only the sub due date */ if (!v.showOwnerGc) delete v.ownerGc;   /* patch PLANREQ-E: internal notes never; the owner / GC only when GrayCo ticks "show it" */
   if (v.siteWalk && typeof v.siteWalk === 'object') v.siteWalk = pick(v.siteWalk, ['date', 'time', 'location', 'mandatory']);   /* never the RSVP list */
@@ -878,6 +879,10 @@ async function saveCollection(who, key, upsert, del, ctx){
              stale page put 12/2 back over the CRM's 12/4, stamped as a person's change and told the subs) */
           const bd = typeof rec._baseDue === 'string' ? rec._baseDue : null; delete rec._baseDue;
           const dk = function(x){ return s(x && x.bidDueDate).slice(0, 10) + '|' + s(x && x.bidDueTime); };
+          const bt = typeof rec._baseTitle === 'string' ? rec._baseTitle : null; delete rec._baseTitle;   /* the same for the title (the CRM job's name comes over) */
+          if (old && bt !== null && s(rec.title) === bt && s(old.title) !== bt) ['title', 'titleSetAt', 'titleSetBy', 'titleSetVia', 'nameSync'].forEach(function(k){ if (old[k] !== undefined) rec[k] = old[k]; else delete rec[k]; });
+          else if (old && s(old.title) !== s(rec.title)) { rec.titleSetAt = new Date().toISOString(); rec.titleSetBy = who.email; delete rec.titleSetVia; }   /* a person renamed it here: the CRM job follows (bidpo.js nameSync) */
+          if (old) ['nameSync', 'titleSetAt', 'titleSetBy'].forEach(function(k){ if (rec[k] === undefined && old[k] !== undefined) rec[k] = old[k]; });
           if (old && bd !== null && dk(rec) === bd && dk(old) !== bd) ['bidDueDate', 'bidDueTime', 'ourDue', 'ourDueTime', 'dueSetAt', 'dueSetBy', 'dueSetVia', 'dueNotify', 'dueAutoAt'].forEach(function(k){ if (old[k] !== undefined) rec[k] = old[k]; else delete rec[k]; });
           if (rec.showSupplierMaterials !== undefined) rec.showSupplierMaterials = rec.showSupplierMaterials === true;
           /* patch BIDSITE3 C: marked WON / LOST → the result e-mails (each once per job; their switches decide) */
