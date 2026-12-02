@@ -2173,6 +2173,18 @@ async function approvalAction(body, who){
   const cur = await kvListRead(AQ_KEY);
   if (!cur) return { status: 502, out: { ok: false, error: 'Could not read the approvals list.' } };
   if (op === 'list') return { status: 200, out: { ok: true, items: cur.list } };
+  /* patch AUTOAPPROVE: the auto-send settings (Admin settings → ✅ Approvals) — anyone on staff may read them, only an admin may change them */
+  if (op === 'auto_cfg') return { status: 200, out: Object.assign({ ok: true, now: new Date().toISOString() }, await autoCfgState()) };
+  if (op === 'auto_cfg_set') {
+    if (!admin) return { status: 403, out: { ok: false, adminOnly: true, error: 'Only an admin can change the automatic approvals.' } };
+    const AA = AAP(), was = await autoCfgRead(), cl = AA.cleanSet(body.cfg, was);
+    if (cl.error) return { status: 400, out: { ok: false, error: cl.error } };
+    cl.cfg.updatedBy = s(who.name) || low(who.email); cl.cfg.updatedAt = new Date().toISOString();
+    const w = await fetch(sbUrl() + '/rest/v1/gc_kv?on_conflict=key', { method: 'POST', headers: H({ Prefer: 'resolution=merge-duplicates,return=minimal' }),
+      body: JSON.stringify({ key: AA.KEY, value: JSON.stringify(cl.cfg), updated_at: cl.cfg.updatedAt }) });
+    if (!w.ok) return { status: 502, out: { ok: false, error: 'Could not save the settings (' + w.status + ').' } };
+    return { status: 200, out: Object.assign({ ok: true, saved: true }, await autoCfgState()) };
+  }
   if (op === 'queue') {
     /* the CRM's automatic thank-you e-mail (job complete + paid): it waits here for the PM, then an admin.
        The recipient is the job's own customer e-mail (never one the page sends). */
@@ -2218,6 +2230,20 @@ async function approvalAction(body, who){
       x.status = 'waiting'; x.step = (Array.isArray(x.steps) && x.steps[0]) || 'pm'; x.resubmittedAt = nowR; x.resubmittedBy = low(who.email); x.updatedAt = nowR;
       return { list: l, check: function(l2){ const z = l2.find(function(y){ return s(y.id) === id; }); return !!(z && z.resubmittedAt === nowR); }, result: x }; });
     return { status: rr && rr.ok ? 200 : 409, out: { ok: !!(rr && rr.ok), item: rr && rr.result } };
+  }
+  /* patch AUTOAPPROVE: ⏸ Hold — this one never goes out by itself (it waits for a person); ▶ Release hold undoes it.
+     Whoever may act on it: an admin, the office, the item's PM. Gated by role, never by name. */
+  if (op === 'hold' || op === 'unhold') {
+    if (!admin && !isPm && !(await isOffice(who))) return { status: 403, out: { ok: false, error: 'Only an admin, the office or the job\'s PM can hold it.' } };
+    if (it0.status !== 'waiting') return { status: 409, out: { ok: false, error: 'It is not waiting any more (' + s(it0.status) + ').', item: it0 } };
+    const atH = new Date().toISOString(), byH = s(myName) || low(who.email), roleH = admin ? 'admin' : isPm ? 'pm' : 'office';
+    const rh = await kvListUpdate(AQ_KEY, function(l){ const x = l.find(function(y){ return s(y.id) === id; }); if (!x || x.status !== 'waiting') return { list: null, result: x };
+      if (op === 'hold') { if (x.onHold) return { list: null, result: x }; x.onHold = { by: byH, email: low(who.email), role: roleH, at: atH }; }
+      else { if (!x.onHold) return { list: null, result: x }; x.holdHistory = arr(x.holdHistory).concat([Object.assign({}, x.onHold, { releasedBy: byH, releasedAt: atH })]).slice(-10); delete x.onHold; }
+      x.log = arr(x.log).concat([{ at: atH, by: byH, what: op === 'hold' ? '⏸ On hold — will not go out by itself' : '▶ Hold released' }]).slice(-30); x.updatedAt = atH;
+      return { list: l, check: function(l2){ const z = l2.find(function(y){ return s(y.id) === id; }); return !!(z && (op === 'hold' ? z.onHold && z.onHold.at === atH : !z.onHold)); }, result: x }; });
+    if (!rh || !rh.ok) return { status: 409, out: { ok: false, error: 'Could not save it — look again.' } };
+    return { status: 200, out: { ok: true, item: rh.result, held: !!(rh.result && rh.result.onHold) } };
   }
   const stale = it0.status === 'sending' && Date.now() - Date.parse(it0.updatedAt || 0) > 10 * 60e3;
   /* patch CUSTQUIET: "Send now (emergency)" — an admin sends ONE scheduled item before 7 AM; nobody else can */
@@ -2458,6 +2484,101 @@ async function escalateDue(opts){
     return { list: l.concat(add).slice(-300), check: function(l2){ return add.every(function(n){ return l2.some(function(m){ return m && m.id === n.id; }); }); } };
   });
   return { ok: true, escalated: fresh.length, ids: fresh.map(function(x){ return s(x.id); }), office: office, admins: admins };
+}
+/* ── patch AUTOAPPROVE (owner 12/2: "Feb 1 let's start doing automatically after 24 hours with no approval by admin or office").
+   _lib/autoappr.js holds the rules (start date, hours, the weekday 8 AM–6 PM Central shift, what never goes by itself).
+   approval-escalate.js (every 15 minutes, the existing approvals sweep — no new timer) calls autoApproveDue: each due item is
+   claimed (status 'sending' + a claim, so two runs never send it twice), recorded on the item ("Auto-approved after 24 h (no
+   answer)" with the time, in its approvals and its log, role 'auto') and sent through aqSend exactly like ✅ Approve & send.
+   A failed send puts it back to waiting with autoFailed: a person must decide (it is never retried by itself).
+   ⏸ Data-entry mode holds everything (no auto-send, no reminder). The reminder ~4 h before goes once per batch to the admins
+   and the office (the approvals notice list gc_appr_notices + one phone push each — the AP4 escalation's path). ── */
+function AAP(){ return require('./_lib/autoappr.js'); }
+async function autoCfgRead(){ try { const v = await kvRead([AAP().KEY]); return v[AAP().KEY] || null; } catch (e) { return null; } }
+async function autoCfgState(){ const AA = AAP(), c = AA.cfgOf(await autoCfgRead()); return { cfg: c, startMs: AA.startMs(c), active: AA.active(c, Date.now()), startL: AA.startL(c), defaults: AA.DEFAULTS, labels: AA.EXCL_LABEL }; }
+async function autoPaused(){ try { return !!(await require('./_lib/pause.js').isPaused()); } catch (e) { return true; } }   /* unreadable → paused (fail closed) */
+async function autoSendOne(id, cfg, nowMs){
+  const AA = AAP(), claim = 'u' + Date.now().toString(36) + crypto.randomBytes(3).toString('hex'), at = new Date(nowMs).toISOString(), note = AA.noteFor(cfg);
+  const me = { by: note, email: '', role: 'auto', at: at, auto: true };
+  const cqHold = !CQ().off() && CQ().quiet(nowMs);
+  let r = await kvListUpdate(AQ_KEY, function(l){
+    const x = l.find(function(y){ return y && s(y.id) === s(id); });
+    if (!x || !AA.isDue(x, cfg, nowMs)) return { list: null, result: x };
+    x.approvals = arr(x.approvals).concat([Object.assign({ step: x.step }, me)]);
+    x.autoApproved = { at: at, note: note, hours: AA.cfgOf(cfg).hours, dueAt: new Date(AA.dueAt(x, cfg)).toISOString() };
+    x.log = arr(x.log).concat([{ at: at, by: 'GrayCo', what: note + ' — ' + AA.whenL(nowMs) }]).slice(-30);
+    if (cqHold) { x.status = 'scheduled'; x.releaseAt = new Date(CQ().nextRelease(nowMs)).toISOString(); x.scheduledAt = at; x.scheduledBy = note; x.scheduledMe = me; }
+    else x.status = 'sending';
+    x.claim = claim; x.lastError = ''; x.updatedAt = at;
+    return { list: l, check: function(l2){ const z = l2.find(function(y){ return y && s(y.id) === s(id); }); return !!(z && z.claim === claim); }, result: x };
+  });
+  if (!r || !r.ok || !r.result || r.result.claim !== claim) return { ok: false, skipped: true };
+  const it0 = r.result;
+  try { await require('./_lib/apprping.js').audit({ key: 'ap2:' + s(id), src: 'queue', kind: s(it0.kind), title: s(it0.title) || s(it0.subject) || s(it0.kind), job: s(it0.jobName), decision: 'approved', by: note, email: '', role: 'auto', device: '', since: s(it0.createdAt), note: note }); } catch (e) {}
+  if (cqHold) return { ok: true, scheduled: true, item: it0 };
+  let sent; try { sent = await aqSend(it0, at); } catch (e) { sent = { ok: false, error: clip(e && e.message || e, 120) }; }
+  r = await kvListUpdate(AQ_KEY, function(l){
+    const x = l.find(function(y){ return y && s(y.id) === s(id); }); if (!x || x.claim !== claim) return null;
+    const t1 = new Date().toISOString();
+    if (sent.ok) { x.status = 'sent'; x.sentAt = t1; x.sentBy = note; x.lastError = ''; }
+    else { x.status = 'waiting'; x.lastError = s(sent.error); x.autoFailed = { at: t1, error: clip(sent.error, 160) }; x.log = arr(x.log).concat([{ at: t1, by: 'GrayCo', what: 'The automatic send failed — needs a person: ' + clip(sent.error, 120) }]).slice(-30); }
+    x.updatedAt = t1;
+    return { list: l, check: function(l2){ const z = l2.find(function(y){ return y && s(y.id) === s(id); }); return !!(z && z.status === (sent.ok ? 'sent' : 'waiting')); }, result: x };
+  });
+  const item = (r && r.result) || it0;
+  if (sent.ok && s(item.kind) !== 'portal_publish') { try { await gateFromMail(item, me); } catch (e) {} }
+  if (sent.ok) { try { await require('./_lib/capp.js').onPublished(exports._core, item); } catch (e) {} }
+  return { ok: !!sent.ok, item: item, error: sent.ok ? '' : s(sent.error) };
+}
+async function autoRemind(cfg, nowMs){
+  const AA = AAP(), at = new Date(nowMs).toISOString();
+  let fresh = [];
+  const r = await kvListUpdate(AQ_KEY, function(l){
+    fresh = [];
+    l.forEach(function(x){ if (x && AA.remindNow(x, cfg, nowMs)) { x.autoRemindedAt = at; fresh.push({ id: s(x.id), due: AA.dueAt(x, cfg), title: s(x.title) || s(x.subject) || s(x.kind) }); } });
+    if (!fresh.length) return null;
+    const ids = fresh.map(function(f){ return f.id; });
+    return { list: l, check: function(l2){ return ids.every(function(id){ const z = l2.find(function(y){ return y && s(y.id) === id; }); return !!(z && z.autoRemindedAt === at); }); } };
+  });
+  if (!r || !r.ok || !fresh.length) return { reminded: 0, batches: 0 };
+  const by = {}; fresh.forEach(function(f){ (by[f.due] = by[f.due] || []).push(f); });
+  let data = {}; try { data = await crmData(true); } catch (e) {}
+  const office = officeEmails(data), admins = adminEmails(data), notices = [], texts = [];
+  for (const due of Object.keys(by)) {
+    const g = by[due], text = AA.remindText(g.length, +due, nowMs), bid = 'autoap_' + due;
+    texts.push(text);
+    notices.push({ id: bid + '_admins', to: 'admins', itemIds: g.map(function(f){ return f.id; }), itemId: g[0].id, at: at, text: '⏰ ' + text + ' (⏸ Hold on ✅ Approvals).' });
+    notices.push({ id: bid + '_office', to: 'office', itemIds: g.map(function(f){ return f.id; }), itemId: g[0].id, at: at, text: '⏰ ' + text + ' (⏸ Hold on ✅ Approvals).' });
+    const all = admins.concat(office).filter(function(e, i, a){ return a.indexOf(e) === i; });
+    try { await pushTo(all, { title: '⏰ Approvals go out by themselves', body: text, tag: bid, url: baseUrl({}) + '/#approvals' }); } catch (e) {}
+  }
+  await kvListUpdate('gc_appr_notices', function(l){
+    const have = {}; l.forEach(function(n){ have[s(n && n.id)] = 1; });
+    const add = notices.filter(function(n){ return !have[n.id]; }); if (!add.length) return null;
+    return { list: l.concat(add).slice(-300), check: function(l2){ return add.every(function(n){ return l2.some(function(m){ return m && m.id === n.id; }); }); } };
+  });
+  return { reminded: fresh.length, batches: Object.keys(by).length, texts: texts };
+}
+async function autoApproveDue(opts){
+  opts = opts || {};
+  const AA = AAP(), nowMs = opts.now ? +new Date(opts.now) : Date.now();
+  const cfg = opts.cfg ? AA.cfgOf(opts.cfg) : AA.cfgOf(await autoCfgRead());
+  if (!cfg.on) return { ok: true, off: true, sent: 0 };
+  if (!AA.active(cfg, nowMs)) return { ok: true, notYet: true, startL: AA.startL(cfg), sent: 0 };
+  if (await autoPaused()) return { ok: true, paused: true, sent: 0 };   /* ⏸ data-entry mode holds everything */
+  const cur = await kvListRead(AQ_KEY);
+  if (!cur) return { ok: false, error: 'Could not read the approvals list.' };
+  const due = cur.list.filter(function(x){ return x && AA.isDue(x, cfg, nowMs); })
+    .sort(function(a, b){ return s(a.createdAt).localeCompare(s(b.createdAt)) || s(a.id).localeCompare(s(b.id)); });
+  const out = { ok: true, sent: 0, scheduled: 0, failed: 0, items: [] };
+  for (const x of due.slice(0, 25)) {
+    const one = await autoSendOne(x.id, cfg, nowMs);
+    if (one.skipped) continue;
+    if (one.scheduled) out.scheduled++; else if (one.ok) out.sent++; else out.failed++;
+    out.items.push({ id: s(x.id), kind: s(x.kind), ok: !!one.ok, error: one.error || '' });
+  }
+  try { out.remind = await autoRemind(cfg, nowMs); } catch (e) { out.remind = { error: clip(e && e.message || e, 120) }; }
+  return out;
 }
 /* patch AP3: the approved first reminder of an invoice (the newest one sent), the template for the later ones */
 async function approvedReminder(invId){
@@ -3221,6 +3342,7 @@ Object.assign(exports._core, { crmData: crmData, kvRead: kvRead, activeFor: acti
 Object.assign(exports._core, { gcStaffAuth: gcStaffAuth, signRefs: signRefs, tokenRow: tokenRow, sessionRow: sessionRow, ccPhotos: ccPhotos, ccHidden: ccHidden, ccCustomerPhotos: ccCustomerPhotos, grayCoRecords: grayCoRecords, withJob: withJob, jobTag: jobTag, pushTo: pushTo, ipOf: ipOf, limited: limited, noteBad: noteBad, gcCors: gcCors, gcHeader: gcHeader, adminEmails: adminEmails, officeEmails: officeEmails, listOf: listOf, TOKEN_RE: TOKEN_RE, OFFICE_PHONE: OFFICE_PHONE, MIN_FAIL_MS: MIN_FAIL_MS, SIGN_SECS: SIGN_SECS });
 /* patch INSP */
 Object.assign(exports._core, { esc: esc, isOffice: isOffice, kvListUpdate: kvListUpdate, queueApproval: queueApproval, AQ_KEY: AQ_KEY, approvalAction: approvalAction });   /* patch SUBCONTACT */
+Object.assign(exports._core, { autoApproveDue: autoApproveDue, autoRemind: autoRemind, autoCfgState: autoCfgState });   /* patch AUTOAPPROVE */
 Object.assign(exports._core, { COMMON_CARRIERS: COMMON_CARRIERS });
 Object.assign(exports._core, { portalSteps: portalSteps, portalStyle: portalStyle, clientIsCompany: clientIsCompany, GC_STAGES: GC_STAGES, portalShowFor: portalShowFor, showApply: showApply, settingsGet: settingsGet, custStages: custStages, custStageName: custStageName });   /* patch PORTALSEE: portalShowFor / showApply */   /* patch GCPORTAL */   /* patch PORTALREQ: never a carrier in a portal request answer */
 /* patch ESTPDF: every approval that carries an estimate (the proposal e-mail, the "please sign" e-mail, "Put in the customer

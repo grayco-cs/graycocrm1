@@ -1,5 +1,6 @@
 // netlify/functions/approval-escalate.js — patch AP4 (owner, 21 Oct 2026):
 // "If Nick and Wesley do not approve by 24 hours, then it goes to the office to approve."
+// patch AUTOAPPROVE: the same run also sends what waited 24 h with no answer (from the start date; _lib/autoappr.js, docs/AUTOAPPROVE.md).
 // Every 15 minutes (netlify.toml): an approval item waiting at the ADMIN step for 24 hours is escalated to the
 // office (portal.js escalateDue: the office may approve it from then on; the admins still can). The admins and the
 // office are told once (office to-do, CRM notice, phone push). PM-step items are never escalated.
@@ -75,6 +76,7 @@ exports.handler = async function (event) {
     const AUTO = require('./_lib/automations.js');   /* patch AUTOPANEL */
     const out = (await AUTO.gate('approval_escalation')) ? { ok: true, held: 'approval_escalation' } : await portal._core.escalateDue({});
     try { out.portalGate = (await AUTO.gate('portal_gate_queue')) || await gateScanIfChanged(); } catch (e) { out.portalGate = { ok: false, error: String(e && e.message || e).slice(0, 120) }; }   /* patch PORTALGATE: new portal things → ✅ Approvals (patch AUTOFIX-GATE: only when something changed) */
+    try { out.autoApprove = await portal._core.autoApproveDue({}); } catch (e) { out.autoApprove = { ok: false, error: String(e && e.message || e).slice(0, 120) }; }   /* patch AUTOAPPROVE: from Feb 1 (Admin settings → ✅ Approvals) an item nobody answered in 24 h goes out by itself (weekdays 8 AM–6 PM Central; never money / ads / payments / security / legal / on hold; data-entry mode holds it) + the one reminder ~4 h before */
     try { out.textLeads = (await AUTO.gate('text_thread_copy')) || await require('./_lib/textlead.js').syncConverted(); } catch (e) { out.textLeads = { error: String(e && e.message || e).slice(0, 120) }; }   /* patch TEXTLEAD: a texted lead that became a job → its conversation + notes on the job */
     try { console.log('[approval-escalate]', JSON.stringify({ escalated: out.escalated || 0 })); } catch (e) {}
     return { statusCode: out.ok ? 200 : 502, headers, body: JSON.stringify(out) };
