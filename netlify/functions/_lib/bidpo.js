@@ -176,6 +176,23 @@ function nextPO(data, jobs, rnd){
   return 'X' + String(Date.now()).slice(-5);
 }
 
+/* patch BIDDUE (owner 12/2: renamed "Apartment fire" — the bid site showed it, the CRM job header kept "Apartment fire- other buildings"): the
+   CRM job's name and the bid job's title were two copies, posted once and never synced. Here (every bid-site load / CRM bid-jobs list — the
+   existing PO sync) job.nameSync remembers the last pair seen in step { project, title }:
+     · the CRM job renamed (and the bid title not, or the CRM's change is newer) → the bid job takes the CRM name;
+     · the bid title renamed (Manage → Details, ✎ Edit Job Details on the bid site; newer) → nameSync.want = the new title: the CRM page
+       (gc-patch-bidpost, its existing paint loop) renames the CRM job to it;
+     · the first time two different names are seen nothing is guessed (only remembered): the next rename on either side flows. */
+function tms(v){ const t = Date.parse(s(v)); return isFinite(t) ? t : 0; }
+function nameSync(job, p, at){
+  const pn = s(p && p.name), jt = s(job.title); if (!pn || !jt) return;
+  const ns = job.nameSync && typeof job.nameSync === 'object' ? job.nameSync : null;
+  if (pn === jt) { if (!ns || s(ns.project) !== pn || s(ns.title) !== jt || ns.want) job.nameSync = { project: pn, title: jt }; return; }
+  if (!ns) { job.nameSync = { project: pn, title: jt }; return; }
+  const crm = pn !== s(ns.project), bid = jt !== s(ns.title);
+  if (crm && (!bid || tms(p.nameSetAt || p.updatedAt) > tms(job.titleSetAt))) { job.title = pn.slice(0, 200); job.titleSetAt = at; job.titleSetVia = 'crm'; job.nameSync = { project: pn, title: job.title }; return; }
+  if (bid && s(ns.want) !== jt) job.nameSync = { project: s(ns.project), title: s(ns.title), want: jt };
+}
 /* the job with the CRM's PO → { job (a copy), changed, info } — info is for an admin only (never stored, never to a sub) */
 function apply(job0, data, opts){
   opts = opts || {};
@@ -190,6 +207,7 @@ function apply(job0, data, opts){
     const p = r.project, po = poOf(p);
     if (s(job.crmProjectId) !== s(p.id)) { job.crmProjectId = s(p.id); job.crmProjectAuto = r.how; job.crmProjectAt = at; job.crmProjectBy = opts.by || 'auto'; }
     if (s(job.crmProjectName) !== label(p)) job.crmProjectName = label(p);
+    nameSync(job, p, at);   /* patch BIDDUE: the name, both ways */
     if (po) { setPo(po, r.how === 'link' || r.how === 'bidJobId' ? 'the CRM job\'s PO' : 'matched to the CRM job (' + r.how + ')'); job.poSource = 'crm'; }
     delete job.poNoMatch;
   } else if (r.state === 'none') {

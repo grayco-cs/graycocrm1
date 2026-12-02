@@ -173,7 +173,10 @@ export function sset(key, value) {
         });
         const del = [...base.keys()].filter(id => !now.has(id));
         if (!upsert.length && !del.length) return true;
-        await api('save', { key, upsert, del });
+        /* patch BIDDUE: a job is saved whole — say which due date this page loaded, so a date moved meanwhile elsewhere (the CRM) is not put back */
+        const send = key === 'jobs' ? upsert.map(x => { let b = null; try { b = base.has(x.id) ? JSON.parse(base.get(x.id)) : null; } catch (e) { b = null; }
+          return b ? { ...x, _baseDue: String(b.bidDueDate || '').slice(0, 10) + '|' + String(b.bidDueTime || '').trim(), _baseTitle: String(b.title || '').trim() } : x; }) : upsert;
+        await api('save', { key, upsert: send, del });
         baselines.set(key, now);
         return true;
       }

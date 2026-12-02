@@ -8220,7 +8220,7 @@ W.__GC_STATUSFIX__ = { isTerm:isTerm, norm:norm, sig:sig, stampChanged:stampChan
   firstYear:firstYear, jobYearOf:jobYearOf, stats:function(){ return Object.assign({}, stats); }, _last:LAST };
 })(window);
 </script>
-<!-- GrayCo CRM Build: 33.390-2026-12-02-r65 -->
+<!-- GrayCo CRM Build: 33.391-2026-12-02-r66 -->
 <script>
 /* ===== PERFORMANCE GOVERNOR (must run first) — tames dozens of timers + observers ===== */
 (function(){
@@ -9192,7 +9192,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   window.GC.isUserActive = function(){ return window.__GC_IS_ACTIVE__; };
 
   console.log("[GC] Conservative perf guards active.");
-  console.log("[GC] Build 33.390-2026-12-02-r65");
+  console.log("[GC] Build 33.391-2026-12-02-r66");
   console.log("[GC] Paid-to-date badges DISABLED — use 💎 → 💰 Project Payments.");
 })();
 
@@ -9240,7 +9240,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   // This used to do parseInt("33.1-2026-07-10-v71") -> 33 and compare it against
   // a unix timestamp, so the test was always false and the update bar NEVER
   // appeared. Anyone leaving the CRM open kept running an old build forever.
-  var BUILD_ID = "33.390-2026-12-02-r65"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
+  var BUILD_ID = "33.391-2026-12-02-r66"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
   window.__GC_BUILD_ID__ = BUILD_ID;
   try{ localStorage.setItem('gc_build_id', BUILD_ID); }catch(e){}
 
@@ -144953,6 +144953,7 @@ function start(){
 }
 W._gcLA = {
   onLeads: onLeads, cell: cell, isNew: isNew, newTag: newTag, sort: sort, edit: function(id, anchor){ if (!anchor && typeof W._gcOpenLead === 'function') { try { W._gcOpenLead(id); return true; } catch (e) {} } return edit(id, anchor); },   /* patch OFFFIX3: Open on a lead (no anchor) opens the lead, the bid-due chips keep the editor */ saveDue: saveDue, chip: chipOf, fmtDue: fmtDue,
+  setDue: function(id, due){ if (!findLead(id)) peekLeads(); var l = findLead(id); if (!l) return Promise.resolve(false); return saveDue(id, s(due).slice(0, 16), !!l.notBidding, {}); },   /* patch BIDDUE */
   formOk: formOk, estimator: estimator, editEstimator: editEstimator, setStatus: setStatus, stats: function(name){ return stats(bidsOf(name || myName())); }, bids: function(name){ return bidsOf(name || myName()).map(function(l){ return l.id; }); },
   dashboard: function(name){ dashFor = s(name); mountDash(); return dashShown(); }, estimators: estimators,
   count: function(){ return onLeadsView() ? 0 : unseen().length; }, unseen: function(){ return unseen().map(function(l){ return l.id; }); },
@@ -185587,6 +185588,7 @@ function hdrTradesDue(j){
     + ' <button type="button" data-a="dtab" data-f="trades" style="font:700 12px system-ui;min-height:26px;min-width:0;padding:2px 10px;border:1px solid #c9c3ea;border-radius:999px;color:#fff;background:rgba(255,255,255,.08)">✏️ Trades</button>'
     + ' <span class="mut" style="color:#c9c3ea;margin-left:6px" data-hdr-due>⏰ ' + esc(j.due ? 'Subs due ' + j.due + (j.dueTime ? ' ' + j.dueTime : '') : 'No sub due date') + (j.ourDue ? ' · Our bid due ' + j.ourDue + (j.ourDueTime ? ' ' + j.ourDueTime : '') : '') + '</span>'   /* patch PLANREQ-F */
     + ' <button type="button" data-a="dtab" data-f="due" style="font:700 12px system-ui;min-height:26px;min-width:0;padding:2px 10px;border:1px solid #c9c3ea;border-radius:999px;color:#fff;background:rgba(255,255,255,.08)">✏️ Due</button>'
+    + (j.dueNotify ? ' <button type="button" data-a="duenotify" data-due-notify="' + esc(j.id) + '" title="The bid due date moved from ' + esc(j.dueNotify.from) + ' to ' + esc(j.dueNotify.to) + ' without telling the subs. This sends them an update (on the bid site now; the e-mail waits on ✅ Approvals)." style="font:700 12px system-ui;min-height:26px;min-width:0;padding:2px 10px;border:1px solid #fcd34d;border-radius:999px;color:#78350f;background:#fef3c7">🔔 Notify bidders of new date</button>' : '')   /* patch BIDDUE */
     + (j.biddingClosed ? ' <span class="pill warn">⏸ bidding closed</span>' : '')
     + (function(){ var en = ''; try { var lk = linkGuess(j); en = W._gcEstimatorFor ? s(W._gcEstimatorFor({ leadId: lk.leadId, pid: lk.pid })) : ''; } catch (e) {} return en ? ' <span class="mut" style="color:#e9d5ff" data-hdr-estimating>📐 Estimating: ' + esc(en) + '</span>' : ''; })() + '</div>';   /* patch PLANREQ-J */
 }
@@ -185962,6 +185964,7 @@ function onClick(ev){
   if (a === 'bfrm') { readBf(); DT.bidForm.splice(+t.getAttribute('data-i'), 1); return draw(); }
   if (a === 'nodue') { var dd = D.querySelector('#gcsys2 [data-d="due"]'), dtm = D.querySelector('#gcsys2 [data-d="dueTime"]'); if (dd) dd.value = ''; if (dtm) dtm.value = ''; return; }
   if (a === 'dsave') return saveDetails(t);
+  if (a === 'duenotify') return post({ op: 'duenotify' }, t, function(r){ var n = r && r.notice; toast(n && n.status === 'nobody' ? 'No subs on this job to tell yet' : '🔔 The bidders were told of the new bid due date' + (n && n.status === 'waiting' ? ' — the e-mail waits on ✅ Approvals' : '')); });   /* patch BIDDUE */
   if (a === 'cfill') { readBf(); DT.c = contactsGuess(job(), DT.lk || linkGuess(job())); DT.cAuto = true; draw(); ['pmName', 'pmPhone', 'pmEmail', 'estName', 'estPhone', 'estEmail'].forEach(function(k){ var x = D.querySelector('#gcsys2 [data-d="' + k + '"]'); if (x) x.value = DT.c[k] || ''; }); return toast('↻ Contacts filled from the CRM'); }   /* patch PLANREQ-J */
   if (a === 'rvdrop') { RV.items = []; return draw(); }
   if (a === 'tsfiles') { var ti0 = M.ts[+t.getAttribute('data-i')]; if (!ti0 || !s(ti0.trade)) return; if (!ti0.id) return toast('Save the scopes first (💾), then add files to ' + ti0.trade + '.', true); return pickFiles(function(fs){ uploadPlans(fs, { kind: 'scope', trades: [ti0.trade] }); }); }
@@ -237641,8 +237644,9 @@ function paintLead(){
 /* patch PLANREQ-F: our due date on the lead changed after the job went on the bid portal → OFFER to move the sub due date (never silently) */
 var DUEASK = {};
 function dueOffers(){
-  var out = []; arr(JOBS.list).forEach(function(j){
-    if (!j || j.deleted || !s(j.crmLeadId) || !s(j.ourDue)) return;
+  var out = [], mv = {}; syncWants().forEach(function(x){ mv[x.job.id] = 1; }); Object.keys(DUESYNC).forEach(function(y){ mv[DUESYNC[y]] = 1; });   /* patch BIDDUE: a job the sync moves by itself is not offered */
+  arr(JOBS.list).forEach(function(j){
+    if (!j || j.deleted || !s(j.crmLeadId) || !s(j.ourDue) || mv[j.id]) return;
     var l = lead(j.crmLeadId), o = ourDueOf(l); if (!o.date) return;
     if (o.date === s(j.ourDue) && o.time === s(j.ourDueTime)) return;
     var k = j.id + '|' + o.date + '|' + o.time; if (DUEASK[k]) return;
@@ -237666,6 +237670,89 @@ function paintDueOffer(){
   old.__h = h; old.__x = x; old.innerHTML = h;
   Array.prototype.forEach.call(old.querySelectorAll('button'), function(b){ b.style.cssText = 'border:1px solid #d97706;background:' + (b.getAttribute('data-dueoffer') === 'move' ? '#d97706;color:#fff' : '#fff;color:#78350f') + ';border-radius:8px;padding:5px 10px;font-weight:700;cursor:pointer;margin-left:4px'; });
 }
+/* patch BIDDUE v1 */ /* the CRM lead's bid date → its bid site job (bid-hub op crmdue; _lib/bid-duesync.js decides) */
+var DUESYNC = {}, SW = { k: '', t: 0, v: [] };
+function leadIndex(){   /* one pass over the leads (the lists lead() searches), not one search per job */
+  var by = {}, ib = {}, L = arr(crm().leads); try { var k = W._gcLeadsHubKit && W._gcLeadsHubKit.all && W._gcLeadsHubKit.all(); if (arr(k).length) L = L.concat(arr(k)); } catch (e) {}
+  L = L.concat(arr(W._gcLeadsList));
+  L.forEach(function(l){ if (!l || !s(l.id)) return; if (!by[l.id]) by[l.id] = l; var x = s(l.inboxId); if (x && (!ib[x] || l.id === 'LEADIN-' + x.replace(/^LI-/, ''))) ib[x] = l; });
+  return { by: by, ib: ib, n: L.length };
+}
+function leadOfJob(j, X){
+  if (s(j.crmLeadId)) return X.by[s(j.crmLeadId)] || null;
+  if (!s(j.leadId)) return null;   /* a Lead Inbox job: its lead */
+  return X.by['LEADIN-' + s(j.leadId).replace(/^LI-/, '')] || X.ib[s(j.leadId)] || null;
+}
+function dms(v){ var t = Date.parse(s(v)); return isFinite(t) ? t : 0; }
+function syncWants(){
+  var list = arr(JOBS.list); if (!list.length) return [];
+  var X = leadIndex(), key = JOBS.at + '|' + list.length + '|' + X.n;
+  if (SW.k === key && Date.now() - SW.t < 4000) return SW.v;   /* the paint loop runs every 1.5 s: worked out at most every 4 s */
+  var out = [];
+  list.forEach(function(j){
+    if (!j || j.deleted || !s(j.id)) return;
+    var l = leadOfJob(j, X); if (!l) return;
+    var o = ourDueOf(l); if (!o.date) return;
+    if (s(j.ourDue) ? (o.date === s(j.ourDue) && o.time === s(j.ourDueTime)) : (o.date === s(j.due) && (!o.time || o.time === s(j.dueTime)))) return;   /* in step */
+    var manual = !!(l.bidDueManual && s(l.bidDueAt)), auto = false;
+    if (manual) { if (dms(l.bidDueAt) <= Math.max(dms(j.dueSetAt), dms(j.lastPostedAt), dms(j.postedAt), dms(j.createdAt))) return; }   /* the bid site's date is newer: it stays */
+    else { if (!s(j.leadId) || s(j.crmLeadId) || s(j.ourDue) || s(j.dueSetAt)) return; auto = true; }   /* an automatic date: only a Lead Inbox copy nobody set by hand */
+    var due = o.date + (o.time ? 'T' + o.time : ''), k = j.id + '|' + due + '|' + s(l.bidDueAt);
+    out.push({ job: j, lead: l, due: due, at: s(l.bidDueAt), auto: auto, key: k });
+  });
+  SW = { k: key, t: Date.now(), v: out };
+  return out;
+}
+function dueSync(){
+  syncWants().forEach(function(x){
+    if (DUESYNC[x.key]) return;
+    if (!(isAdmin() || isEst() || mine(x.job.pmName) || low(x.job.pmEmail) === myEmail() || low(x.job.postedBy) === myEmail())) return;
+    DUESYNC[x.key] = x.job.id;
+    fn('bid-hub', { op: 'crmdue', jobId: x.job.id, due: x.due, at: x.at, auto: x.auto, leadId: s(x.job.crmLeadId) ? s(x.lead.id) : '', inboxId: s(x.job.leadId) }).then(function(r){
+      if (r && r.moved) toast('⏰ "' + s(x.job.title) + '": the bid site due date is now ' + md(r.due) + (r.dueTime ? ' ' + r.dueTime : '') + ' (the lead\'s bid date). Subs were not told — 📂 Manage → 🔔 Notify bidders of new date.');
+      jobs(true);
+    }, function(e){ warn(e); });
+  });
+}
+/* the other way: a date a person set on the bid site (Manage → Details, ✎ Edit Job Details, an addendum) newer than the lead's → the lead
+   (one date only: a job posted with its own "our bid due" keeps two dates by design, PLANREQ-F) */
+var DUEBACK = {};
+function dueBack(X){
+  arr(JOBS.list).forEach(function(j){
+    if (!j || j.deleted || s(j.ourDue) || !s(j.due) || !s(j.dueSetAt) || s(j.dueSetVia) === 'crm') return;
+    var l = leadOfJob(j, X); if (!l) return;
+    var o = ourDueOf(l); if (o.date === s(j.due) && (o.time === s(j.dueTime) || !s(j.dueTime))) return;
+    if (dms(j.dueSetAt) <= dms(l.bidDueAt)) return;   /* the lead's date is newer: the sync above moves the job */
+    var v = s(j.due) + (s(j.dueTime) ? 'T' + s(j.dueTime) : ''), k = j.id + '|' + v; if (DUEBACK[k]) return;
+    if (!(isAdmin() || isEst() || mine(l.pm) || mine(l.estimator))) return;
+    if (!(W._gcLA && typeof W._gcLA.setDue === 'function')) return;
+    DUEBACK[k] = 1;
+    Promise.resolve(W._gcLA.setDue(l.id, v)).then(function(okd){ if (okd !== false) toast('⏰ Lead "' + s(l.name || j.title) + '": bid due now ' + md(j.due) + (j.dueTime ? ' ' + j.dueTime : '') + ' (changed on the bid portal).'); }, warn);
+  });
+}
+/* the name: a bid job renamed by a person (newer) → the CRM job (bid-hub / bidpo.js nameSync says which name: nameSync.want) */
+var NAMESYNC = {};
+function nameBack(){
+  arr(JOBS.list).forEach(function(j){
+    var w = s(j && j.nameSync && j.nameSync.want); if (!w || j.deleted || !s(j.crmProjectId)) return;
+    var p = proj(j.crmProjectId); if (!p || s(p.name) === w) return;
+    var k = j.id + '|' + w; if (NAMESYNC[k]) return;
+    if (!(isAdmin() || isEst() || mine(p.pm) || mine(p.pmEmail))) return;
+    if (typeof W._setProjects !== 'function') return;
+    NAMESYNC[k] = 1;
+    var at = new Date().toISOString(), next = null;
+    try { W.__GC_MANUAL_SAVE__ = true; } catch (e) {}
+    W._setProjects(function(list){ next = arr(list).map(function(x){ return x && x.id === p.id ? Object.assign({}, x, { name: w, nameSetAt: at, nameSetVia: 'bid portal', updatedAt: at }) : x; }); return next; });
+    later(function(){
+      try { if (next) { if (W._crm) W._crm.projects = next; if (typeof W.idbSet === 'function') W.idbSet('projects', next); if (typeof W._supaUpsert === 'function') W._supaUpsert('projects', next); } } catch (e) { warn(e); }
+      later(function(){ try { W.__GC_MANUAL_SAVE__ = false; } catch (e) {} }, 1500);
+      toast('✏️ Job renamed "' + w + '" (renamed on the bid portal).');
+    }, 0);
+  });
+}
+function syncBoth(){ dueSync(); var X = leadIndex(); dueBack(X); nameBack(); }
+W._gcBidNameSync = { run: nameBack, sent: function(){ return Object.keys(NAMESYNC); } };
+W._gcBidDueSync = { wants: function(){ return syncWants().map(function(x){ return { jobId: x.job.id, due: x.due, at: x.at, auto: x.auto }; }); }, run: dueSync, sent: function(){ return Object.keys(DUESYNC); } };
 /* patch BPHEAD */ function paintHead(){   /* the job header's button group, next to ✏️ Edit Project */
   var hb = D.getElementById('gcbp-head'), op = W._gcOpenProject, p = op && op.id ? proj(op.id) : null, ed = null, main = D.querySelector('main');
   if (p && main) { var bs = main.getElementsByTagName('button'); for (var i = 0; i < bs.length && i < 120; i++) if (/^\s*(✏️\s*)?Edit Project\s*$/.test(bs[i].textContent || '')) { ed = bs[i]; break; } }
@@ -237677,7 +237764,7 @@ function paintDueOffer(){
   if (hb.textContent !== t) { hb.textContent = t; hb.title = on ? 'On the GrayCo bid portal — change it or take it off' : 'Put this job on the GrayCo bid portal for sub pricing'; }
   hb.__pid = p.id; if (hb.nextSibling !== ed) ed.parentNode.insertBefore(hb, ed);
 }
-function paint(){ try { paintEst(); } catch (e) { warn(e); } try { paintJob(); } catch (e) { warn(e); } try { paintHead(); } catch (e) { warn(e); } try { paintLead(); } catch (e) { warn(e); } try { paintDueOffer(); } catch (e) { warn(e); } }
+function paint(){ try { paintEst(); } catch (e) { warn(e); } try { paintJob(); } catch (e) { warn(e); } try { paintHead(); } catch (e) { warn(e); } try { paintLead(); } catch (e) { warn(e); } try { syncBoth(); } catch (e) { warn(e); } /* patch BIDDUE */ try { paintDueOffer(); } catch (e) { warn(e); } }
 var TICK = 0;
 RI.call(W, function(){ if (D.hidden) return; TICK++; if (!JOBS.list && !JOBS.busy && (isAdmin() || isEst() || arr(crm().projects).some(function(p){ return p && mine(p.pm); })) && W._crm) jobs(false); paint(); }, 1500);
 

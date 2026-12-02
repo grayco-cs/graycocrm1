@@ -140,6 +140,9 @@ function make(d){
     /* patch BIDREMIND2 (owner 11/23: "i changed the bid date on job details and this didnt change"): a bid due date a person set (✎ Edit Job
        Details, 📂 Manage → 📝 Details, an addendum — job.dueSetAt) is never put back to the lead's date by a later Lead Inbox update */
     const keepDue = !!(prev && prev.dueSetAt && s(prev.bidDueDate));
+    /* patch BIDDUE (owner 12/2: "i changed bid date to 12/4 and on here its still 12/2"): keepDue kept the bid site's date even when a person
+       changed the lead's date in the CRM LATER — the newest date a person set wins (_lib/bid-duesync.js; an automatic date never does) */
+    const DS = require('./bid-duesync.js'), dp = keepDue && item.bidDueManual === true ? DS.plan(prev, { due: s(item.bidDue), at: s(item.bidDueAt) }) : null;
     const j = Object.assign({}, base, {
       title: s(item.title).slice(0, 200), address: where(item), bidDueDate: keepDue ? s(prev.bidDueDate) : dd.day, bidDueTime: keepDue ? s(prev.bidDueTime) : dd.time,
       scope: (prev && prev.crmScope) ? prev.scope : s(item.scope), notes: (prev && prev.notesEditedAt) ? s(prev.notes) /* NOTESCLEAN: notes a person typed stay */ : notesFor(item, !!(prev && prev.draft === false)) + (prev && arr(prev.crmNotes).length ? '\n\nFrom the GrayCo team:\n' + prev.crmNotes.map(n => '• ' + n).join('\n') : ''), tradesSought: arr(item.trades).join(', '),
@@ -148,6 +151,7 @@ function make(d){
       leadInbox: { id: item.id, source: s(item.source), type: s(item.type), bidNumber: s(item.bidNumber), alsoOn: arr(item.alsoOn), rev: item.rev || 1 },
       updatedAt: nowIso()
     });
+    if (dp) DS.apply(j, dp, { at: s(item.bidDueAt), by: s(item.bidDueBy) || 'crm', now: nowIso() });
     if (!prev || prev.draft) { j.status = 'draft'; j.visibility = 'private'; j.draft = true; }   /* never published here */
     return j;
   }

@@ -92,6 +92,8 @@ async function jobsList(){
     pastDue: !!(SP.dueOver && SP.dueOver(j)), lateBids: k.late || 0,   /* patch LATEBID: past the sub due date (Central, the server's rule) → off the default Open list; ⏰ late bids */
     biddingClosed: !!j.biddingClosed, projectType: s(j.projectType), ourDue: validDay(j.ourDue), ourDueTime: s(j.ourDueTime), crmProjectId: s(j.crmProjectId), crmProjectName: s(j.crmProjectName),   /* patch BIDEST: the CRM project this job's awarded bids go into */
     crmLeadId: s(j.crmLeadId), crmEstId: s(j.crmEstId), postedBy: s(j.postedBy), postedByName: s(j.postedByName), postedAt: s(j.postedAt), pmEmail: s(j.pmEmail), pmName: s(j.pmName),   /* patch BIDPOST */
+    nameSync: j.nameSync && j.nameSync.want ? { want: s(j.nameSync.want), project: s(j.nameSync.project) } : null, dueSetVia: s(j.dueSetVia),   /* patch BIDDUE: a bid-site rename for the CRM job */
+    dueSetAt: s(j.dueSetAt), lastPostedAt: s(j.lastPostedAt), createdAt: s(j.createdAt), dueNotify: j.dueNotify ? { from: s(j.dueNotify.from), to: s(j.dueNotify.to) } : null,   /* patch BIDDUE: the CRM's bid date → this job (staff only) */
     auto: !GONE.test(s(j.status)) && autoAdded(j, k)
   }; }).sort((a, b) => (a.draft - b.draft) || (s(a.due) || '9999').localeCompare(s(b.due) || '9999') || a.title.localeCompare(b.title));
 }
@@ -185,6 +187,7 @@ async function postjob(who, b){
   const at = nowIso(), isNew = !job;
   if (!job) job = { id: 'j_' + Date.now().toString(36) + crypto.randomBytes(3).toString('hex'), createdBy: 'crm-post', createdByName: s(who.name) || who.email, createdAt: at,
     tradeScopes: [], scopeDocs: [], specDocs: [], bidResultsSharing: 'private', grayCoRole: 'gc', poNumber: s(b.po).slice(0, 40), pmId: '', estimatorId: '' };
+  if (!isNew && s(job.title) !== title) { job.titleSetAt = at; job.titleSetBy = who.email; delete job.titleSetVia; }   /* patch BIDDUE: a person renamed it (the CRM job follows) */
   const wasGone = GONE.test(s(job.status));
   if (wasGone) { delete job.archivedAt; delete job.archivedBy; delete job.archivedReason; delete job.archivedFrom; }
   const keepTs = {}; arr(job.tradeScopes).forEach(x => { if (x && s(x.trade)) keepTs[low(x.trade)] = x; });
@@ -713,7 +716,7 @@ async function manageView(jobId){
       /* patch PLANREQ-E: 📝 Details */ ownerGc: s(job.ownerGc), showOwnerGc: !!job.showOwnerGc, projectType: s(job.projectType), siteWalk: job.siteWalk || null, questionsDue: s(job.questionsDue), startDate: s(job.startDate), duration: s(job.duration),
       bidInstructions: s(job.bidInstructions), requirements: job.requirements || {}, alternates: arr([]).concat(job.alternates || []), unitPrices: arr([]).concat(job.unitPrices || []), bidForm: arr(job.bidForm), contacts: job.contacts || {},
       internalNotes: s(job.internalNotes), ourDue: validDay(job.ourDue), ourDueTime: s(job.ourDueTime), crmLeadId: s(job.crmLeadId), crmProjectId: s(job.crmProjectId), crmProjectName: s(job.crmProjectName), biddingClosed: !!job.biddingClosed, pmName: s(job.pmName), pmEmail: s(job.pmEmail), status: s(job.status),
-      planRoom: job.planRoom || null, sourceLink: s(job.sourceLink) },   /* patch PLANROOM: 📐 plan room details (staff only — this view is never a sub's) */
+      planRoom: job.planRoom || null, sourceLink: s(job.sourceLink), dueNotify: job.dueNotify ? { from: s(job.dueNotify.from), to: s(job.dueNotify.to), at: s(job.dueNotify.at) } : null },   /* patch BIDDUE: 🔔 Notify bidders of new date */   /* patch PLANROOM: 📐 plan room details (staff only — this view is never a sub's) */
     plans: plans.map(p => ({ name: s(p.name), size: p.size || 0, type: s(p.type), fileRef: s(p.fileRef), category: s(p.category), version: s(p.version), date: s(p.date), current: !!p.current, at: s(p.at), by: s(p.by), trades: arr(p.trades) })),
     questions: qs.map(r => r.data || {}).sort((a, b) => s(b.at).localeCompare(s(a.at))),
     acks: acks.map(r => r.data || {}), activity: act.map(r => r.data || {}).sort((a, b) => s(b.at).localeCompare(s(a.at))).slice(0, 200),
@@ -815,9 +818,10 @@ async function addendum(who, b){
   const num = want >= 1 && want <= 99 && used.indexOf(want) < 0 ? want : Math.max(0, ...used) + 1;   /* patch SUBFLOW: the number the file says (Addendum #2), else the next */
   const a = { num, date: s(b.date).slice(0, 10) || nowIso().slice(0, 10), title, text, files, publishedAt: nowIso(), by: who.email };
   const nd = s(b.newDue).slice(0, 10);
-  if (nd && /^\d{4}-\d{2}-\d{2}$/.test(nd) && nd !== s(job.bidDueDate)) { a.dueFrom = s(job.bidDueDate) + (s(job.bidDueTime) ? ' ' + s(job.bidDueTime) : ''); job.bidDueDate = nd; job.dueSetAt = nowIso(); job.dueSetBy = who.email; if (s(b.newDueTime)) job.bidDueTime = s(b.newDueTime).slice(0, 5); a.dueTo = nd + (s(job.bidDueTime) ? ' ' + s(job.bidDueTime) : ''); }
+  if (nd && /^\d{4}-\d{2}-\d{2}$/.test(nd) && nd !== s(job.bidDueDate)) { a.dueFrom = s(job.bidDueDate) + (s(job.bidDueTime) ? ' ' + s(job.bidDueTime) : ''); job.bidDueDate = nd; job.dueSetAt = nowIso(); job.dueSetBy = who.email; delete job.dueSetVia; if (s(b.newDueTime)) job.bidDueTime = s(b.newDueTime).slice(0, 5); a.dueTo = nd + (s(job.bidDueTime) ? ' ' + s(job.bidDueTime) : ''); }
   const to = b.notify === false ? [] : await audience(job);
   a.notice = await queueNotice(who, job, 'addendum', num, a, to);
+  if (a.dueTo && to.length) delete job.dueNotify;   /* patch BIDDUE: the addendum notice carries the new date */
   job.addenda = arr(job.addenda).concat([a]);
   logTo(job, who, '📎 Addendum #' + num + ' posted' + (a.dueTo ? ' — bid due changed to ' + a.dueTo : '') + ' · e-mail: ' + a.notice.status + (a.notice.n ? ' (' + a.notice.n + ')' : ''));
   await saveJob(job, who);
@@ -864,7 +868,7 @@ async function addendumEdit(who, b){
     if (to !== from || (s(a.dueTo) && s(a.dueTo) !== to)) {
       if (!s(a.dueTo)) a.dueFrom = from === 'no due date' ? '' : from;   /* the date before the addendum moved it (kept from the first change) */
       a.dueTo = to;
-      if (to !== from) { job.bidDueDate = nd; job.bidDueTime = tm; job.dueSetAt = at; job.dueSetBy = who.email; dueMoved = true; }
+      if (to !== from) { job.bidDueDate = nd; job.bidDueTime = tm; job.dueSetAt = at; job.dueSetBy = who.email; delete job.dueSetVia; dueMoved = true; }
       changed.push('bid due → ' + to);
     }
   }
@@ -877,6 +881,7 @@ async function addendumEdit(who, b){
   /* patch BIDREMIND2: a due date moved by the edit with "E-mail the subs" NOT ticked → the same automatic update as ✎ Edit Job Details and
      📂 Manage → 📝 Details ("Bid due date changed to …": on the bid site at once, its e-mail waits on ✅ Approvals, held in ⏸) — never silent */
   let dueNotice = null;
+  if (dueMoved) delete job.dueNotify;   /* patch BIDDUE: told below (or by the addendum e-mail) */
   if (dueMoved && b.notify !== true) dueNotice = await subNotice(who, job, 'Bid due date changed to ' + dueText(job.bidDueDate, job.bidDueTime) + ' (addendum #' + a.num + ' was updated).');
   logTo(job, who, '✎ Addendum #' + a.num + ' edited: ' + changed.join(' · ') + (dueMoved ? ' — the job\'s bid due date is now ' + dueText(job.bidDueDate, job.bidDueTime) : '') + ' · e-mail: ' + (b.notify === true ? a.notice.status + (a.notice.n ? ' (' + a.notice.n + ')' : '') : 'not sent'));
   await saveJob(job, who);
@@ -942,6 +947,35 @@ async function subNotice(who, job, body){
   job.posts = arr(job.posts).concat([p]).slice(-200);
   return p.notice;
 }
+/* patch BIDDUE (owner 12/2: "i changed bid date to 12/4 and on here its still 12/2"): the bid date a person set on the CRM lead reaches the
+   bid site job (bidDueDate / bidDueTime — the list card, the job header and the late-bid cutoff all read it). The newest date wins, a person's
+   date is never undone by an automatic one, the PLANREQ-F gap to our bid due is kept (_lib/bid-duesync.js). Subs are NOT told: the job gets
+   dueNotify and 📂 Manage offers "🔔 Notify bidders of new date". b: { jobId, due: 'YYYY-MM-DD[THH:MM]', at (when it was changed in the CRM),
+   leadId | inboxId (the job must be that lead's), auto (an automatic Lead Inbox date) } */
+async function crmDue(who, b){
+  const DS = require('./_lib/bid-duesync.js');
+  const job = await jobRow(b.jobId); if (!job || GONE.test(s(job.status))) return { code: 404, error: 'No such bid job.' };
+  if (!who.canInvite && !(await posterRole(who, {}, job))) return { code: 403, error: 'Only an admin, an estimator, the office or the job\'s PM changes a bid job.' };
+  const mine = (s(b.leadId) && s(job.crmLeadId) === s(b.leadId)) || (s(b.inboxId) && job.leadInbox && s(job.leadInbox.id) === s(b.inboxId));
+  if (!mine) return { code: 409, error: 'That bid job is not this lead\'s.' };
+  const p = DS.plan(job, { due: b.due, at: b.at, auto: b.auto === true });
+  if (!p) return { ok: true, jobId: job.id, unchanged: true, due: s(job.bidDueDate), dueTime: s(job.bidDueTime) };
+  DS.apply(job, p, { at: b.at, by: who.email, auto: b.auto === true, now: nowIso() });
+  if (p.moved) logTo(job, who, '⏰ Bid due ' + p.from + ' → ' + p.to + ' (the CRM lead\'s bid date' + (b.auto === true ? ', from the Lead Inbox' : '') + ') · subs not told — 🔔 Notify bidders of new date');
+  await saveJob(job, who);
+  return { ok: true, jobId: job.id, moved: p.moved, due: s(job.bidDueDate), dueTime: s(job.bidDueTime), ourDue: s(job.ourDue), ourDueTime: s(job.ourDueTime), notify: !!job.dueNotify };
+}
+async function dueNotify(who, b){
+  const job = await jobRow(b.jobId); if (!job || GONE.test(s(job.status))) return { code: 404, error: 'No such bid job.' };
+  if (!who.canInvite && !(await posterRole(who, {}, job))) return { code: 403, error: 'Only an admin, an estimator, the office or the job\'s PM tells the bidders.' };
+  const n = job.dueNotify; if (!n) return { ok: true, jobId: job.id, already: true };
+  const to = dueText(validDay(job.bidDueDate), s(job.bidDueTime));
+  const notice = await subNotice(who, job, (validDay(job.bidDueDate) ? 'Bid due date changed to ' + to : 'The bid due date was taken off (no due date for now)') + (s(n.from) && s(n.from) !== to ? ' (was ' + s(n.from) + ').' : '.'));
+  delete job.dueNotify;
+  logTo(job, who, '🔔 Bidders told of the new bid due date ' + to + ' · ' + s(notice && notice.status));
+  await saveJob(job, who);
+  return { ok: true, jobId: job.id, notice };
+}
 async function dueChanged(who, job, from){   /* the bid site's own due-date save (subportal.js) */
   const to = dueText(validDay(job.bidDueDate), s(job.bidDueTime));
   if (to === from) return null;
@@ -953,7 +987,7 @@ async function details(who, b){
   if (!who.canInvite && !(await posterRole(who, {}, job))) return { code: 403, error: 'Only an admin, an estimator, the office or the job\'s PM changes a bid job.' };
   const out = { ok: true, jobId: job.id }, log = [], subs = [];
   const set = (k, v, label, forSubs, show) => { const was = JSON.stringify(job[k] === undefined ? '' : job[k]); if (was === JSON.stringify(v)) return; job[k] = v; log.push(label); if (forSubs) subs.push(show || label); };
-  if (b.title !== undefined) { const t = s(b.title).slice(0, 200); if (!t) return { code: 400, error: 'Give the job a title.' }; set('title', t, 'title'); }
+  if (b.title !== undefined) { const t = s(b.title).slice(0, 200); if (!t) return { code: 400, error: 'Give the job a title.' }; if (s(job.title) !== t) { job.titleSetAt = nowIso(); job.titleSetBy = who.email; delete job.titleSetVia; } set('title', t, 'title'); }   /* patch BIDDUE: the CRM job follows */
   if (b.address !== undefined) set('address', s(b.address).slice(0, 240), 'site address', true, 'Site address: ' + s(b.address).slice(0, 240));
   if (b.ownerGc !== undefined) set('ownerGc', s(b.ownerGc).slice(0, 200), 'owner / GC');
   if (b.showOwnerGc !== undefined) set('showOwnerGc', b.showOwnerGc === true, 'owner / GC shown to subs: ' + (b.showOwnerGc === true ? 'yes' : 'no'));
@@ -991,7 +1025,8 @@ async function details(who, b){
     const from = dueText(validDay(job.bidDueDate), s(job.bidDueTime));
     job.bidDueDate = d; job.bidDueTime = d ? (/^\d{2}:\d{2}$/.test(s(b.dueTime)) ? s(b.dueTime) : (b.dueTime === '' ? '' : s(job.bidDueTime))) : '';
     const to = dueText(job.bidDueDate, job.bidDueTime);
-    if (to !== from) { job.dueSetAt = nowIso(); job.dueSetBy = who.email;   /* patch BIDREMIND2: a person set it (the Lead Inbox re-sync keeps it) */
+    if (to !== from) { job.dueSetAt = nowIso(); job.dueSetBy = who.email; delete job.dueSetVia;   /* patch BIDREMIND2: a person set it (the Lead Inbox re-sync keeps it) */
+      delete job.dueNotify;   /* patch BIDDUE: this change tells the subs itself */
       log.push('⏰ bid due ' + from + ' → ' + to); subs.unshift(d ? 'Bid due date changed to ' + to + ' (was ' + from + ')' : 'The bid due date was taken off (was ' + from + ')'); }
     out.due = job.bidDueDate; out.dueTime = job.bidDueTime;
   }
@@ -1205,7 +1240,9 @@ exports.handler = async function(event){
     else if (b.op === 'notice') r = await noticeAgain(who, b);
     else if (b.op === 'planreq') r = await planreq(who, b);   /* patch PLANREQ */
     else if (b.op === 'subreply') r = await subReply(who, b);   /* patch SUBFLOW: ↩ Reply from the job's 💬 Messages */
-    else if (b.op === 'details') r = await details(who, b);   /* patch PLANREQ-T/D: ✏️ trades, ✏️ bid due */
+    else if (b.op === 'details') r = await details(who, b);
+    else if (b.op === 'crmdue') r = await crmDue(who, b);   /* patch BIDDUE: the CRM lead's bid date → the bid site job */
+    else if (b.op === 'duenotify') r = await dueNotify(who, b);   /* patch BIDDUE: 🔔 Notify bidders of new date (a person's click) */   /* patch PLANREQ-T/D: ✏️ trades, ✏️ bid due */
     else if (b.op === 'bidding') r = await bidding(who, b);
     else if (b.op === 'resort') r = await resort(who, b);   /* patch PLANREQ-I */   /* patch PLANREQ-E: ⏸ Close bidding / ▶ Reopen */
     else if (b.op === 'duplicate') r = await duplicate(who, b);   /* patch PLANREQ-E: 📋 Duplicate */
