@@ -1244,6 +1244,7 @@ async function pHome(ctx){
              paidMonth: money(inv.filter(function(x){ return x.state === 'paid' && x.paidDate.slice(0, 7) === mon; }).reduce(function(t, x){ return t + x.amount; }, 0)) },
     invoices: inv.slice(0, 60), papers: papers, bids: await bidsState(sub),
     poGuard: await srHome(ctx),   /* patch POGUARD: 🧾 their receipts + ✏️ Add PO */
+    signPapers: await SSG().forSub(sub, pids).catch(function(){ return []; }),   /* patch PORTALDOCS2: ✍️ Waiting for your signature (+ ✅ signed, ⬇ copy) — their own papers only */
     payRule: 'wed-fri'
   };
 }
@@ -1331,7 +1332,8 @@ async function pJob(ctx, pid){
       files: arr((e.data || {}).files).map(function(f){ return fileOut(f, signed); }).filter(Boolean) }; }),
     invoices: inv, unread: (await unreadFor([s(p.id)], 's:' + sub.id))[s(p.id)] || 0,
     lien: { required: sub.lien === true || p.lienRequired === true },
-    docs: await subDocs(data, p)   /* patch SUBPORTAL3: plans / drawings / specs on the job, and files a person shared with subs */
+    docs: await subDocs(data, p, sub),   /* patch SUBPORTAL3: plans / drawings / specs on the job, and files a person shared with subs */
+    signPapers: await SSG().forSub(sub, [s(p.id)]).catch(function(){ return []; })   /* patch PORTALDOCS2 */
   };
   try { const ix = await inspOf(ctx, p); out.inspections = ix.list; out.inspReqs = ix.reqs; out.inspTypes = IN2().TYPES.map(function(t){ return { k: t[0], l: t[1] }; }); } catch (e) { out.inspections = []; out.inspReqs = []; }   /* patch INSPECT2 */
   return out;
@@ -1502,6 +1504,17 @@ async function partnerAction(action, body, ctx){
   if (action === 'p-avail' || action === 'p-avail-set') return pAvail(ctx, body, action);   /* patch X10: my schedule + the days I can't work */
   if (action === 'p-codes') return pCodes(ctx, body.projectId);   /* patch X10: the job's access codes — only on my scheduled days, every look logged */   /* patch AUTO7: the sub's own scorecard (Papers, at the bottom) */
   if (action === 'p-job') return pJob(ctx, body.projectId);
+  if (action === 'p-sign-paper') {   /* patch PORTALDOCS2: ✍️ sign a paper GrayCo posted (only here — the e-mail's link opens this) */
+    const r = await SSG().sign({ sub: sub, ip: ctx.ip, ua: ctx.ua, cleanStrokes: cleanStrokes }, body);
+    if (!r.ok) throw Fail(r.status || 409, r.error, r.replaced ? { replaced: true, to: r.to } : undefined);
+    return r;
+  }
+  if (action === 'p-paper-file') {   /* patch PORTALDOCS2: ⬇ the paper / the signed copy — their own only */
+    const ref = await SSG().fileRef(sub, s(body.id), s(body.which) === 'doc' ? 'doc' : 'signed');
+    const u = ref ? (await signRefs([ref]))[ref] : '';
+    if (!u) throw Fail(404, 'That file is not available.');
+    return { ok: true, url: u };
+  }
   if (action === 'p-measure') return pMeasure(ctx, body);   /* patch MEASURE */
   if (action === 'p-insp-req') return pInspReq(ctx, body);   /* patch INSPECT2: 📋 Request an inspection → the job's PM (superintendent on commercial) To-Do */
   if (action === 'p-upload') {
@@ -1682,27 +1695,37 @@ async function allPhotos(ctx, p){
 }
 const SUBDOC_OK = /plan|drawing|blue.?print|\bspec|survey|elevation|layout|architect|engineer|structural|submittal|cut.?sheet|install(ation)? (guide|instructions)/i;
 const SUBDOC_NO = /proposal|estimate|contract|invoice|insurance|\bclaim|carrier|adjust|\bcost|budget|pric|\bbid|quote|agreement|w-?9|\bcoi\b|payment|check|receipt|lien|statement|change.?order|xactimate|scope of loss|\btax|payroll|commission|profit|margin|\$/i;
-function subDocPick(data, p){
-  return arr(data.projectDocs).filter(function(d){
+/* patch PORTALDOCS (owner 12/2): among the papers a sub may see (the rule above is unchanged), a newer posted version replaces an unsigned
+   one (it is archived in the CRM, off this portal) and is added beside a signed one ("— v2 (new)") — /docver-core.js, the CRM's same rule */
+function DVR(){ return require('../../docver-core.js'); }
+function SSG(){ return require('./_lib/subsign.js'); }   /* patch PORTALDOCS2 */
+function subDocPick(data, p, sub){
+  const pick = arr(data.projectDocs).filter(function(d){
     if (s(d.pid || d.projectId) !== s(p.id) || d.deleted === true || d.hideFromSubs === true || d.hideSubs === true || !refPath(d.ref)) return false;
+    if (s(d.subOnly) && (!sub || s(sub.id) !== s(d.subOnly))) return false;   /* patch PORTALDOCS2: posted to ONE sub's portal (📄 Post a document) */
     if (d.shareSubs === true) return true;
     const t = s(d.cat) + ' | ' + s(d.name) + ' | ' + s(d.kind);
     return SUBDOC_OK.test(t) && !SUBDOC_NO.test(t);
+  });
+  let res = null; try { res = DVR().resolve(pick); } catch (e) { res = null; }
+  return pick.filter(function(d){ return !(res && DVR().hidden(res, d.id)); }).map(function(d){
+    const inf = res && res.of(d.id);
+    return inf && inf.versioned ? Object.assign({}, d, { name: DVR().portalTitle(d.name, inf) }) : d;
   }).slice(0, 60);
 }
 /* patch MEASURE: 📐 Measure on a plan in the job's Plans & documents → the bid site's measure tool for that one file (a signed 12-hour
    ticket: this sub, this job, this file; their takeoff is saved to them on the server) */
 async function pMeasure(ctx, body){
   const p = jobOf(ctx, body.projectId);
-  const d = subDocPick(ctx.data, p).find(function(x){ return clip(SS().clean(x.name) || 'File', 120) === s(body.name); });
+  const d = subDocPick(ctx.data, p, ctx.sub).find(function(x){ return clip(SS().clean(x.name) || 'File', 120) === s(body.name); });
   if (!d) throw Fail(404, 'That plan is not shared with you.');
   const type = s(d.type) || (/\.pdf$/i.test(s(d.ref)) ? 'application/pdf' : '');
   if (!/pdf|image/.test(type + ' ' + s(d.ref))) throw Fail(415, 'Only a PDF or a picture can be measured.');
   const tk = require('./_lib/takeoffs.js').mint({ sub: ctx.sub.id, pid: p.id, ref: refPath(d.ref), name: clip(SS().clean(d.name) || 'File', 120), type: type, job: clip(SS().clean(p.name), 120) });
   return { ok: true, url: bidsBase() + '/#measure=' + tk };
 }
-async function subDocs(data, p){
-  const pick = subDocPick(data, p);
+async function subDocs(data, p, sub){
+  const pick = subDocPick(data, p, sub);
   const signed = await signRefs(pick.map(function(d){ return d.ref; }));
   return pick.map(function(d){ const u = signed[s(d.ref)]; return u ? { name: clip(SS().clean(d.name) || 'File', 120), cat: clip(d.cat, 40), type: s(d.type) || (/\.pdf$/i.test(s(d.ref)) ? 'application/pdf' : ''), url: u, at: ymd(d.uploadedAt || d.uploaded || d.savedAt) } : null; }).filter(Boolean);
 }
@@ -2533,6 +2556,7 @@ exports._core = { msgInsert: function(){ return msgInsert.apply(null, arguments)
 /* LEGAL2-patch */
 exports._a2hs = { mailHtml: mailHtml, MAIL: MAIL };   /* patch A2HS: tests (the home-screen tip in the sub link / approval e-mails) */
 exports._portalpol = { CMN: CMN, questionsFor: questionsFor, custMsgNotify: custMsgNotify };   /* patch PORTALPOL: tests */
+exports._docver = { subDocPick: subDocPick };   /* patch PORTALDOCS: tests */
 exports._sched = { schedFor: schedFor, bidJobsFor: bidJobsFor };   /* patch VOICESCHED: tests · BIDLIST */
 exports._bids = { myBidOut: myBidOut, awardOut: awardOut, bidHasPdf: bidHasPdf, readAfterSave: function(){ return bidReadAfterSave.apply(null, arguments); } };   /* patch BIDSCOPE: tests */
 exports._signup = { onApproved: function(item, now){ return SUL().onApproved(item, now, suDeps()); }, onRejected: function(item, me){ return SUL().onRejected(item, me, suDeps()); } };   /* patch PORTALSIGNUP: portal.js (✅ Approvals) */

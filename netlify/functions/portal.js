@@ -916,6 +916,30 @@ async function gateState(pid){
   return { ok: true, since: G.since, items: items };
 }
 
+/* patch PORTALDOCS (owner 12/2): "if the documents are already signed then leave them in portal and this will be a new one, if they arent
+   signed then replace them with the new ones" — the rule and the matching key live in /docver-core.js (the CRM page uses the same file).
+   docVerOf: one job's papers the portal shows (after the gate) → the resolution (replaced / kept-signed / v2 (new)); the signed state
+   includes the job's signed portal signatures (gc_sign_requests). verDocs: the same for portal-sign.js (a sign request on a replaced
+   paper can no longer be signed). */
+function DV(){ return require('../../docver-core.js'); }
+async function signReqsList(data){
+  let l = data && data.gc_sign_requests;
+  if (l === undefined) { try { l = (await kvRead(['gc_sign_requests'])).gc_sign_requests; } catch (e) { l = []; } }
+  if (typeof l === 'string') { try { l = JSON.parse(l); } catch (e) { l = []; } }
+  return arr(l);
+}
+async function docVerOf(data, docs){
+  try { return DV().resolve(docs, { reqs: await signReqsList(data) }); } catch (e) { return { byId: {}, chains: {}, of: function(){ return null; } }; }
+}
+async function verDocs(data, p){
+  const pid = s(p.id), G = await gateGet(data);
+  const rawEsts = arr(data.estimates).filter(function(e){ return proposalShown(e, pid, p); });
+  const rawEst = {}; rawEsts.forEach(function(e){ rawEst[s(e.id)] = 1; });
+  const ins = isInsJob(p) || (p.isInsurance !== false && !!insClaim(data, pid));
+  const docs = arr(data.projectDocs).filter(function(d){ return ins ? insDocShown(d, pid, rawEst) : docShown(d, pid, rawEst); })
+    .filter(function(d){ return !s(d.estimateId) && gateAllows(G, p, gateKeyOf('d', d), d, null, null); });
+  return docVerOf(data, docs);
+}
 async function buildView(data, p, opts){
   opts = opts || {};
   const pid = s(p.id);
@@ -931,10 +955,12 @@ async function buildView(data, p, opts){
   const shownEst = {}; ests.forEach(function(e){ shownEst[s(e.id)] = 1; });
   const ins = isInsJob(p) || (p.isInsurance !== false && !!insClaim(data, pid));   /* patch INSP; patch BB2: a job with a claim (gc_claims) is an insurance job */
   const estPick = {}; rawEsts.forEach(function(e){ const c = chooseEstPdf(e, estPdfsOf(data, e, pid)); if (c) estPick[s(e.id)] = s(c.id); });   /* patch CUSTPORTAL */
-  const pdocs = arr(data.projectDocs).filter(function(d){ return ins ? insDocShown(d, pid, rawEst) : docShown(d, pid, rawEst); })
+  const pdocs0 = arr(data.projectDocs).filter(function(d){ return ins ? insDocShown(d, pid, rawEst) : docShown(d, pid, rawEst); })
     .filter(function(d){ const ek = s(d.estimateId); return !(ek && rawEst[ek] && estPick[ek] && d.source !== 'portal-signature' && d.sentPdf !== true && /\.pdf$/i.test(s(d.ref)) && s(d.id) !== estPick[ek]); })   /* never both: only the chosen estimate PDF */
     .filter(function(d){ const ek = s(d.estimateId); if (ek && rawEst[ek]) return !!shownEst[ek] || gateAllows(G, p, gateKeyOf('d', d), d, null, null);   /* an estimate's own PDF follows the estimate's approval */
       return gateAllows(G, p, gateKeyOf('d', d), d, gatePend, { type: 'd', title: s(d.name) || 'Document', refId: s(d.id) }); });
+  const dver = await docVerOf(data, pdocs0);   /* patch PORTALDOCS: a newer posted version replaces an unsigned one; a signed one stays beside it */
+  const pdocs = pdocs0.filter(function(d){ return !DV().hidden(dver, d.id); });
   const openPunch = arr(data.punch).some(function(x){ return pidOf(x) === pid && !/complete|done|closed/.test(low(x.status)); });
   const lead = arr(data.leads).find(function(l){ return s(l.fromProjectId) === pid || pidOf(l) === pid; }) || null;
 
@@ -986,7 +1012,7 @@ async function buildView(data, p, opts){
     const u = signed[d.ref] || (d.ref ? '' : httpsUrl(d.url));
     if (!u) return;
     if (d.internal === true || d.portalNever === true) return;   /* patch ESTPDF: never an internal paper */
-    addDoc({ kind: 'file', title: clip((d.name || 'Document') + (d.supersededBy ? ' (superseded)' : ''), 90), date: ymd(d.uploadedAt || d.uploaded || d.savedAt), superseded: d.supersededBy ? true : undefined,   /* patch ESTPDF: an older sent version stays, marked */
+    addDoc({ kind: 'file', title: clip(DV().portalTitle((d.name || 'Document') + (d.supersededBy ? ' (superseded)' : ''), dver.of(d.id)), 90),   /* patch PORTALDOCS: "— v2 (new)" / "— Signed <date>" */ date: ymd(d.uploadedAt || d.uploaded || d.savedAt), superseded: d.supersededBy ? true : undefined,   /* patch ESTPDF: an older sent version stays, marked */
       type: fileType(d.type + ' ' + d.name), url: u });
   });
   /* the papers behind approved change orders and customer invoices (when a PDF is attached) */
@@ -1983,6 +2009,7 @@ async function aqSend(item, now){
   if (s(item.kind) === 'bp_notice') return require('./_lib/bp-notice.js').onApproved(item, now);   /* patch SYS2: a bid-job addendum / update to the invited subs */
   if (/^gcp_/.test(s(item.kind))) return require('./_lib/gcp.js').onApproved(item, now);   /* patch GCP: GC pay apps / change orders / company COI / inspection offers */
   if (s(item.kind) === 'sub_lien_request') return require('./_lib/lien.js').onApproved(item, now);   /* patch AUTO-LIEN: the first lien-waiver request to a sub */
+  if (s(item.kind) === 'sub_sign_request') return require('./_lib/subsign.js').onApproved(item, now);   /* patch PORTALDOCS2: the first paper-to-sign e-mail to a sub (its button opens the portal) */
   if (item.kind === 'refcredit' || item.kind === 'refgift') return require('./_lib/referral.js').onApproved(item, now);   /* patch REF: approved → credit on the member's balance / a one-time gift code (only its hash kept) */
   if (item.kind === 'warranty_check') return require('./_lib/care11.js').onApproved(item, now);   /* patch AUTO11: warranty check-up offers, one e-mail each from news@ */
   if (item.kind === 'cneeds_remind') { try { await require('./_lib/care11.js').needsApproved(item); } catch (e) {} }   /* patch AUTO11: the first "We need from you" reminder was approved — it goes out below; day 7 then goes by itself */
@@ -3333,7 +3360,8 @@ exports.handler = async function (event) {
 
 /* for portal-reminders.js and the tests */
 exports._a2hs = { linkMailHtml: linkMailHtml };   /* patch A2HS: tests (the home-screen tip in the portal link e-mail) */
-exports._core = { starterFirst: starterFirst, pwSentence: pwSentence, withPwLine: withPwLine, firstForPid: firstForPid, seniorPm: async function(){ let d = {}; try { d = await crmData(true); } catch (e) {} return PEOPLE().seniorPm(d.users, d.gc_senior_pm); }, people: PEOPLE, JA: JA, jaAllows: jaAllows, pmByName: async function(name){ const n = s(name); if (!n) return null; let d = {}; try { d = await crmData(true); } catch (e) {} return pmOf(d, { pm: n }); }, officeTodo: officeTodo, taskListOf: taskListOf, kvListUpdate: kvListUpdate, queueApproval: queueApproval, gateScan: gateScan, gateState: gateState, gateGet: gateGet, gateAllows: gateAllows, staffLiveDoc: staffLiveDoc, gateKeyOf: gateKeyOf, gateSet: gateSet, GATE_KEY: GATE_KEY, _gateReset: function(){ GATE_LAST = null; GATE_AT = 0; }, approvalAction: approvalAction, aqMerge: aqMerge, AQ_KEY: AQ_KEY, LINK_PH: LINK_PH, notifyDocs: notifyDocs, notifyAll: notifyAll, noticeItems: noticeItems, sendLink: sendLink, settingsGet: settingsGet, warrantyOf: warrantyOf, buildView: buildView, runReminders: runReminders, stageOf: stageOf, gdocInfo: gdocInfo, ccIdOf: ccIdOf,
+exports._core = { verDocs: verDocs, docVerOf: docVerOf,   /* patch PORTALDOCS */
+  starterFirst: starterFirst, pwSentence: pwSentence, withPwLine: withPwLine, firstForPid: firstForPid, seniorPm: async function(){ let d = {}; try { d = await crmData(true); } catch (e) {} return PEOPLE().seniorPm(d.users, d.gc_senior_pm); }, people: PEOPLE, JA: JA, jaAllows: jaAllows, pmByName: async function(name){ const n = s(name); if (!n) return null; let d = {}; try { d = await crmData(true); } catch (e) {} return pmOf(d, { pm: n }); }, officeTodo: officeTodo, taskListOf: taskListOf, kvListUpdate: kvListUpdate, queueApproval: queueApproval, gateScan: gateScan, gateState: gateState, gateGet: gateGet, gateAllows: gateAllows, staffLiveDoc: staffLiveDoc, gateKeyOf: gateKeyOf, gateSet: gateSet, GATE_KEY: GATE_KEY, _gateReset: function(){ GATE_LAST = null; GATE_AT = 0; }, approvalAction: approvalAction, aqMerge: aqMerge, AQ_KEY: AQ_KEY, LINK_PH: LINK_PH, notifyDocs: notifyDocs, notifyAll: notifyAll, noticeItems: noticeItems, sendLink: sendLink, settingsGet: settingsGet, warrantyOf: warrantyOf, buildView: buildView, runReminders: runReminders, stageOf: stageOf, gdocInfo: gdocInfo, ccIdOf: ccIdOf,
   newToken: newToken, grayCoPhotos: grayCoPhotos, escalateDue: escalateDue, escalatedOrDue: escalatedOrDue, ESC_MS: ESC_MS, PORTAL_ESC_MS: PORTAL_ESC_MS, portalSide: portalSide, approvedReminder: approvedReminder, aqSend: aqSend, replyToFor: replyToFor, invoiceDoc: invoiceDoc, invoicePdf: invoicePdf, invNumber: invNumber, invCustStatus: invCustStatus,
   queueInvoiceMail: queueInvoiceMail, queueNewInvoices: queueNewInvoices, invMailWanted: invMailWanted, news: function(){ return newsLib(); }, STAGES: STAGES, NOT_ACTIVE: NOT_ACTIVE, _reset: function(){ kvCache = null; photoCache.clear(); hits.clear(); GATE_LAST = null; GATE_AT = 0; } };
 /* patch AUTAI */

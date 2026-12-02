@@ -327,7 +327,7 @@ const T = {
     mwIntro: 'Your work with GrayCo, straight from our books: jobs you are on, invoices we have received from you and where each one stands, and what we have on file for your insurance and taxes.',
     mwNotLinked: 'Your company is not connected to GrayCo\'s records yet. Once the office links your account, your jobs, payments and 1099 information will show here. Call 901-585-0944 if you have already worked with us.',
     mwJobs: 'Jobs with GrayCo', mwNoJobs: 'No jobs on file with you yet.', mwSched: '📅 Enter my schedule for this job (GrayCo Portal)',
-    mwScopes: 'Scopes of work sent to you', mwAgreements: 'Subcontract agreements',
+    mwScopes: 'Scopes of work sent to you', mwAgreements: 'Subcontract agreements', mwAgrSigned: 'Signed', mwAgrNew: 'new',
     mwPay: 'Invoices & payments', mwNoPay: 'No invoices from you on file yet.',
     mwWaiting: 'Waiting for approval', mwApproved: 'Approved, not yet paid', mwPaidYear: 'Paid this year', mwPaidAll: 'Paid all time',
     mwInsurance: 'Insurance & papers on file', mwOkToPay: 'Everything GrayCo needs to pay you is on file.',
@@ -631,7 +631,7 @@ const T = {
     mwIntro: 'Su trabajo con GrayCo, tomado de nuestros registros: los trabajos en los que está, las facturas que hemos recibido de usted y su estado, y lo que tenemos archivado de su seguro e impuestos.',
     mwNotLinked: 'Su compañía todavía no está conectada a los registros de GrayCo. Cuando la oficina vincule su cuenta, aquí verá sus trabajos, pagos e información del 1099. Llame al 901-585-0944 si ya ha trabajado con nosotros.',
     mwJobs: 'Trabajos con GrayCo', mwNoJobs: 'Todavía no hay trabajos registrados con usted.', mwSched: '📅 Poner mi horario para este trabajo (Portal GrayCo)',
-    mwScopes: 'Alcances de trabajo enviados', mwAgreements: 'Contratos de subcontratista',
+    mwScopes: 'Alcances de trabajo enviados', mwAgreements: 'Contratos de subcontratista', mwAgrSigned: 'Firmado', mwAgrNew: 'nuevo',
     mwPay: 'Facturas y pagos', mwNoPay: 'Todavía no hay facturas suyas registradas.',
     mwWaiting: 'Esperando aprobación', mwApproved: 'Aprobado, sin pagar', mwPaidYear: 'Pagado este año', mwPaidAll: 'Pagado en total',
     mwInsurance: 'Seguros y documentos archivados', mwOkToPay: 'GrayCo tiene todo lo necesario para pagarle.',
@@ -6277,7 +6277,7 @@ function MyWork({ t, user, asAdmin = false }) {
                 <h4 style={{ margin: '16px 0 8px', fontSize: 13 }}>{t.mwAgreements}</h4>
                 {data.agreements.map(a => (
                   <details key={a.id} style={{ border: `1px solid ${styles.border}`, borderRadius: 10, padding: '8px 12px', marginBottom: 6 }}>
-                    <summary style={{ cursor: 'pointer', fontWeight: 600, fontSize: 13 }}>{a.job} · {usd(a.amount)}{a.date ? ` · ${day(a.date)}` : ''}</summary>
+                    <summary style={{ cursor: 'pointer', fontWeight: 600, fontSize: 13 }}>{a.job} · {usd(a.amount)}{a.date ? ` · ${day(a.date)}` : ''}{a.version > 1 ? ` · v${a.version}${a.isNew ? ` (${t.mwAgrNew})` : ''}` : ''}{a.signed ? <span data-agr-signed="1"> · ✓ {t.mwAgrSigned}{typeof a.signed === 'string' ? ` ${day(a.signed)}` : ''}</span> : null}</summary>
                     {a.scope && <div style={{ whiteSpace: 'pre-wrap', fontSize: 12, lineHeight: 1.5, marginTop: 8 }}>{a.scope}</div>}
                     {a.terms && <div style={{ whiteSpace: 'pre-wrap', fontSize: 12, color: styles.text2, lineHeight: 1.5, marginTop: 8 }}>{a.terms}</div>}
                   </details>

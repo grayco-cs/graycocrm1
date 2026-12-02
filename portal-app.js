@@ -656,6 +656,7 @@ function home(){
      the small 📲 line. The bid list lives in the Bids tab. */
   ssCss();
   var v = HOME, out = [];
+  var sp = spCard(); if (sp) out.push(sp);   /* patch PORTALDOCS2: ✍️ Waiting for your signature — at the top */
   var ts = tsCard(); if (ts) out.push(ts);
   var today = v.today || [], tIds = today.map(function(x){ return x.id; }), jIds = (v.jobs || []).map(function(j){ return j.id; });
   var needs = (v.needs || []).filter(function(n){ return !(v.toSign && (n.kind === 'scope' || n.kind === 'co')); });
@@ -992,6 +993,64 @@ function ssCss(){
     '#gcs-a2-line{margin:10px 0 2px;padding:6px 2px;border:0;background:transparent;font-size:13px;color:var(--mute,#55626F);display:flex;gap:8px;align-items:center;justify-content:center;flex-wrap:wrap}#gcs-a2-line .btn.sm{min-height:32px;font-size:13px;padding:0 10px}';
   document.head.appendChild(st);
 }
+/* patch PORTALDOCS2 (owner 12/2: "any documents needing signature go to email and portal and the email has a link to portal so they sign in
+   portal and they can download their signed copy from portal"): the papers GrayCo posted for this sub to sign (lien waivers, sub agreements,
+   change orders, work orders, any paper) — ✍️ Waiting for your signature at the top of the portal; the e-mail's link (#sign=<id>) opens
+   the paper here (after sign-in); signed → "✅ Signed <date>" + "⬇ Download signed copy" (always here); a replaced version says so and
+   opens the new one — it can never be signed. */
+function spDate(d){ var x = new Date(String(d).slice(0, 10) + 'T12:00:00'); return isNaN(x) ? '' : x.toLocaleDateString(LANG === 'es' ? 'es-US' : 'en-US', { month: 'short', day: 'numeric', year: 'numeric' }); }
+function spFile(x, which){ return api('p-paper-file', { id: x.id, which: which }).then(function(r){ if (r.url) window.open(r.url, '_blank', 'noopener'); }, function(e){ toast(e.message, true); }); }
+function spFind(id){ return ((HOME && HOME.signPapers) || []).filter(function(x){ return x.id === id; })[0] || null; }
+function spCard(){
+  var L3 = (HOME && HOME.signPapers) || []; if (!L3.length) return null;
+  var todo = L3.filter(function(x){ return x.status === 'pending'; }), done = L3.filter(function(x){ return x.status === 'signed'; });
+  if (!todo.length && !done.length) return null;
+  var kids = [h('h2', { text: todo.length ? '✍️ ' + (LANG === 'es' ? 'Esperando su firma' : 'Waiting for your signature') + ' (' + todo.length + ')' : '✅ ' + (LANG === 'es' ? 'Papeles firmados' : 'Signed papers') })];
+  todo.forEach(function(x){ kids.push(h('button', { type: 'button', class: 'need', 'data-sign-paper': x.id, on: { click: function(){ spSheet(x); } } }, [h('span', { class: 'dotg', 'aria-hidden': 'true' }),
+    h('span', { class: 'grow', text: x.label + ': ' + x.title + (x.version > 1 ? ' (v' + x.version + ')' : '') + ' — ' + x.job + (x.amount ? ' · ' + usd(x.amount) : '') }), h('span', { class: 'chev', text: LANG === 'es' ? 'Firmar ›' : 'Sign ›' })])); });
+  done.slice(0, 12).forEach(function(x){ kids.push(h('div', { class: 'need', 'data-signed-paper': x.id }, [h('span', { class: 'grow', text: '✅ ' + (LANG === 'es' ? 'Firmado ' : 'Signed ') + spDate(x.signedAt) + ' — ' + x.label + ': ' + x.title + ' — ' + x.job }),
+    h('button', { type: 'button', class: 'btn sm', 'data-signed-copy': x.id, text: '⬇ ' + (LANG === 'es' ? 'Descargar copia firmada' : 'Download signed copy'), on: { click: function(){ spFile(x, 'signed'); } } })])); });
+  return h('section', { class: 'card tosign', id: 'gcs-signpapers', 'data-sign-papers': String(todo.length) }, kids);
+}
+function spSheet(x){
+  if (x.status === 'replaced') {   /* an old link to a replaced version */
+    var nx = spFind(x.replacedBy);
+    var shr = sheet(x.label, [h('p', { 'data-sign-replaced': '1', text: LANG === 'es' ? 'Este documento fue reemplazado — firme el nuevo.' : 'This document was replaced — sign the new one.' }),
+      nx ? h('button', { type: 'button', class: 'btn gold', 'data-open-new': nx.id, text: (LANG === 'es' ? 'Abrir el nuevo' : 'Open the new one') + ' (v' + nx.version + ')', on: { click: function(){ shr.close(); spSheet(nx); } } }) : null]);
+    return shr;
+  }
+  if (x.status === 'signed') {
+    return sheet(x.label, [h('p', { 'data-sign-done': '1', text: '✅ ' + (LANG === 'es' ? 'Firmado ' : 'Signed ') + spDate(x.signedAt) + (x.signedName ? ' — ' + x.signedName : '') }),
+      h('button', { type: 'button', class: 'btn gold', 'data-signed-copy': x.id, text: '⬇ ' + (LANG === 'es' ? 'Descargar copia firmada' : 'Download signed copy'), on: { click: function(){ spFile(x, 'signed'); } } })]);
+  }
+  var pad = makePad(), esg = window.GCLegal ? window.GCLegal.esignBox({ base: '' }) : null;
+  var nm = h('input', { type: 'text', class: 'inp', id: 'spName', maxlength: '80', autocomplete: 'name' }), ti = h('input', { type: 'text', class: 'inp', id: 'spTitle', maxlength: '80' });
+  var ag = h('input', { type: 'checkbox', id: 'spAgree' }), msg = h('div', { class: 'muted', id: 'spMsg', role: 'status' });
+  var go = h('button', { type: 'button', class: 'btn gold', id: 'spGo', text: t('signBtn') });
+  var sh = sheet('✍️ ' + x.label + ' — ' + x.job, [window.gcDocHead ? window.gcDocHead() : null,
+    h('h3', { text: x.title + (x.version > 1 ? ' (v' + x.version + ')' : '') }), x.amount ? h('div', { class: 'row total' }, [h('span', { class: 'muted', text: LANG === 'es' ? 'Monto' : 'Amount' }), h('b', { text: usd(x.amount) })]) : null,
+    x.hasDoc ? h('button', { type: 'button', class: 'btn', 'data-read-paper': x.id, text: '📄 ' + (LANG === 'es' ? 'Leer el documento' : 'Read the document'), on: { click: function(){ spFile(x, 'doc'); } } }) : null,
+    (esg ? esg.el : null), field(t('signName'), nm), field(LANG === 'es' ? 'Cargo (dueño, gerente…)' : 'Title (owner, office manager…)', ti), h('div', { class: 'muted', text: t('signDraw') }), pad.el,
+    h('button', { type: 'button', class: 'btn', text: t('signClear'), on: { click: function(){ pad.clear(); } } }),
+    h('label', { class: 'fld', style: 'display:flex;gap:8px;align-items:flex-start' }, [ag, h('span', { text: LANG === 'es' ? 'Leí este documento y lo firmo por mi empresa. Mi nombre escrito es mi firma.' : 'I have read this document and sign it for my company. My typed name is my signature.' })]), go, msg]);
+  go.addEventListener('click', function(){
+    if (!esg) { msg.textContent = 'The consent form did not load. Please refresh this page.'; return; } if (!esg.ok()) { msg.textContent = 'Tick the box to agree to do business electronically.'; esg.el.scrollIntoView({ block: 'center' }); return; }
+    if (nm.value.trim().length < 3) { msg.textContent = t('signNeedName'); nm.focus(); return; }
+    if (!ag.checked) { msg.textContent = t('signNeedAgree'); return; }
+    busy(go, true); msg.textContent = t('signing');
+    api('p-sign-paper', { id: x.id, name: nm.value, title: ti.value, agree: true, esignConsent: esg.record(), strokes: pad.strokes() }).then(function(){ sh.close(); toast('✅ ' + (LANG === 'es' ? 'Firmado — su copia está aquí para descargar.' : 'Signed — your copy is here to download.')); reloadHome(); },
+      function(e){ busy(go, false); msg.textContent = e.message; });
+  });
+  return sh;
+}
+/* #sign=<id> (the e-mail's button; kept through sign-in) → that paper */
+function hashSign(){
+  var m = /[#&]sign=([A-Za-z0-9_.:%-]{3,120})/.exec(location.hash || ''), id = m ? decodeURIComponent(m[1]) : '';
+  try { if (!id) id = sessionStorage.getItem('gc_sign_go') || ''; sessionStorage.removeItem('gc_sign_go'); } catch (e) {}
+  if (!id) return; var x = spFind(id);
+  if (x) spSheet(x); else toast(LANG === 'es' ? 'Ese papel no está en su portal.' : 'That paper is not in your portal.', true);
+}
+try { var m0 = /[#&]sign=([A-Za-z0-9_.:%-]{3,120})/.exec(location.hash || ''); if (m0) sessionStorage.setItem('gc_sign_go', decodeURIComponent(m0[1])); } catch (e) {}
 function tsCard(){
   var L2 = HOME.toSign || []; if (!L2.length) return null;
   return h('section', { class: 'card tosign', 'data-tosign': String(L2.length) }, [h('h2', { text: t('ssToSign') + ' (' + L2.length + ')' })].concat(L2.map(function(x){
@@ -2286,6 +2345,7 @@ window.GCPartner = {
       if (!saved && r.lang && r.lang !== LANG) setLang(r.lang, false);
       paintHello(); draw();
       a2Btn(); setTimeout(a2Card, 2500);   /* patch A2HS */
+      if (/[#&]sign=/.test(location.hash || '') || (function(){ try { return !!sessionStorage.getItem('gc_sign_go'); } catch (e) { return false; } })()) hashSign(); else   /* patch PORTALDOCS2 */
       hashJob();   /* patch SUBHOME2: #job=<id>[&tab=…][&co=<id>] */
       try { if (sessionStorage.getItem('gc_go') === 'papers' || /[#&]go=papers/.test(location.hash || '')) { sessionStorage.removeItem('gc_go'); goTab('papers'); } } catch (e) {}   /* patch PAPERS1 */
       setInterval(function(){ if (!document.hidden && !document.querySelector('.sheet')) reloadHome(); }, 60000);

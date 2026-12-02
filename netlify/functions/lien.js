@@ -19,7 +19,11 @@ const JH = { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' };
 function J(code, body){ return { statusCode: code, headers: JH, body: JSON.stringify(body) }; }
 function page(w, t){
   const done = w && /^(signed|uploaded)$/.test(s(w.status));
+  const gone = w && s(w.status) === 'replaced';   /* patch PORTALDOCS: a replaced version is never signed here — it points to the new one */
   const body = !w ? '<p>This link is not valid any more. Ask GrayCo for a new one: office@grayco-cs.com · 901-585-0944.</p>'
+    : gone ? '<p data-gc-replaced="1" style="font-size:16px;font-weight:bold">This document was replaced' + (s(w.replacedAt) ? ' on ' + esc(s(w.replacedAt).slice(0, 10)) : '') + ' — open the new one.</p>' +
+      '<p>GrayCo sent the new version' + (w.replacedByVersion ? ' (v' + esc(String(w.replacedByVersion)) + ')' : '') + ' of this lien waiver to your e-mail on file. Open the link in that newest e-mail to read and sign it. This older version can no longer be signed.</p>' +
+      '<p style="color:#55626F">Questions? office@grayco-cs.com · 901-585-0944.</p>'
     : '<p style="color:#55626F;margin:0 0 6px">' + esc(w.sub) + ' · ' + esc(w.jobName) + (w.jobAddress ? ' · ' + esc(w.jobAddress) : '') + ' · ' + usd(w.amount) + '</p>' +
       '<div style="border:1px solid #E2DCCD;border-radius:10px;padding:12px 14px;background:#FBFAF6">' + L.waiverText(w) + '</div>' +
       (done ? '<p style="font-size:16px;font-weight:bold;color:#14532d">✅ ' + (w.status === 'signed' ? 'Signed by ' + esc(w.signerName) + ' on ' + esc(s(w.signedAt).slice(0, 10)) : 'Your signed copy was received on ' + esc(s(w.uploadedAt).slice(0, 10))) + '. Thank you.</p>'
@@ -30,7 +34,7 @@ function page(w, t){
           '<button style="font-size:17px;font-weight:bold;padding:12px;border:none;border-radius:10px;background:#0F1D2F;color:#fff">Sign the waiver</button></form>' +
           '<p style="margin-top:18px">Or upload your own signed waiver (PDF, JPG or PNG, under 8 MB):</p><input id="up" type="file" accept="application/pdf,image/jpeg,image/png">' +
           '<p id="msg" style="font-weight:bold"></p>');
-  const js = w && !done ? '<script>(function(){var T=' + JSON.stringify(s(t)) + ';function post(b){return fetch(location.pathname,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(b)}).then(function(r){return r.json();});}' +
+  const js = w && !done && !gone ? '<script>(function(){var T=' + JSON.stringify(s(t)) + ';function post(b){return fetch(location.pathname,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(b)}).then(function(r){return r.json();});}' +
     'var m=document.getElementById("msg");document.getElementById("f").onsubmit=function(e){e.preventDefault();if(!document.getElementById("ag").checked){m.textContent="Tick the box to sign.";return;}' +
     'post({action:"sign",t:T,name:document.getElementById("n").value,title:document.getElementById("ti").value}).then(function(j){if(j.ok)location.reload();else m.textContent=j.error||"Try again.";});};' +
     'document.getElementById("up").onchange=function(){var f=this.files[0];if(!f)return;if(f.size>8*1024*1024){m.textContent="That file is over 8 MB.";return;}var r=new FileReader();r.onload=function(){m.textContent="Uploading…";post({action:"upload",t:T,file:r.result,name:f.name}).then(function(j){if(j.ok)location.reload();else m.textContent=j.error||"Try again.";});};r.readAsDataURL(f);};})();</script>' : '';
@@ -45,13 +49,18 @@ exports.handler = async function(event){
   const qs = event.queryStringParameters || {};
   if ((event.httpMethod || 'GET') === 'GET') {
     const w = s(qs.t) ? await L.byToken(qs.t) : null;
+    /* patch PORTALDOCS2 (owner 12/2: "the email has a link to portal so they sign in portal"): an old sign link opens that waiver in the
+       sub's GrayCo Portal (a replaced one opens the newest version) — there is no sign page of its own any more */
+    if (w) return { statusCode: 302, headers: { Location: L.portalLink(w.status === 'replaced' && w.replacedBy ? { id: w.replacedBy, pid: w.pid } : w), 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' }, body: '' };
     return { statusCode: w ? 200 : 404, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' }, body: page(w, qs.t) };
   }
   if (event.httpMethod !== 'POST') return J(405, { ok: false, error: 'POST only.' });
   let b = {}; try { b = JSON.parse(event.body || '{}'); } catch (e) { return J(400, { ok: false, error: 'Bad request.' }); }
   const act = s(b.action);
-  if (act === 'sign') { const r = await L.sign(b.t, b.name, b.title, ipOf(event), hdr(event, 'user-agent')); return J(r.status || 200, r); }
-  if (act === 'upload') { const r = await L.upload(b.t, b.file, b.name, ipOf(event)); return J(r.status || 200, r); }
+  if (act === 'sign' || act === 'upload') {   /* patch PORTALDOCS2: signing happens only in the GrayCo Portal */
+    const w = await L.byToken(b.t);
+    return J(w ? 410 : 404, { ok: false, portal: w ? L.portalLink(w.status === 'replaced' && w.replacedBy ? { id: w.replacedBy, pid: w.pid } : w) : '', error: w ? 'Sign it in your GrayCo Portal — open the link in GrayCo’s e-mail and sign in.' : 'This link is not valid any more. Ask GrayCo for a new one.' });
+  }
   const who = await A.core().gcStaffAuth(event);
   if (!who.ok) return J(who.statusCode || 401, { ok: false, error: who.error });
   const admin = require('./_lib/staff-role.js').isAdmin(who);   /* patch AUTHFIX */

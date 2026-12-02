@@ -23,7 +23,9 @@ const SINCE = '2026-10-24';   /* only invoices approved / jobs closed from the d
 const OFFICE_FROM = 'GrayCo Construction Services <office@grayco-cs.com>';
 function hash(t){ return crypto.createHash('sha256').update(String(t)).digest('hex'); }
 function newToken(){ return crypto.randomBytes(24).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }
-function signLink(token){ return A.crmBase() + '/.netlify/functions/lien?t=' + encodeURIComponent(token); }
+function signLink(token){ return A.crmBase() + '/.netlify/functions/lien?t=' + encodeURIComponent(token); }   /* old links: lien.js redirects them into the portal */
+/* patch PORTALDOCS2 (owner 12/2): the e-mail's button opens the waiver in the sub's GrayCo Portal — they sign there, never on a page of its own */
+function portalLink(w){ return require('../portal-access.js')._core.portalBase() + '/#job=' + encodeURIComponent(s(w.pid)) + '&sign=' + encodeURIComponent('lw:' + s(w.id)); }
 function subKey(subId, name){ return s(subId) ? 'id:' + s(subId) : 'n:' + low(name).replace(/\s+/g, ' '); }
 function isSubInv(r){ return /sub/.test(low(r.type)) || (!s(r.type) && !!(r.sub || r.subId)); }
 function approvedAt(r, appr){
@@ -78,8 +80,8 @@ function requestHtml(w, link){
   return '<div style="font-family:Arial,Helvetica,sans-serif;max-width:560px;margin:0 auto;color:#14202E;font-size:15px;line-height:1.5">' +
     '<p>Hello ' + esc(w.sub || '') + ',</p>' +
     '<p>GrayCo Construction Services asks for a <b>' + (w.kind === 'final' ? 'final' : 'conditional') + ' lien waiver</b> for <b>' + esc(w.jobName) + '</b>' + (w.jobAddress ? ' (' + esc(w.jobAddress) + ')' : '') + ', amount <b>' + usd(w.amount) + '</b>' + (w.invNum ? ', your invoice ' + esc(w.invNum) : '') + '. It only takes effect once you have been paid.</p>' +
-    '<p style="text-align:center;margin:22px 0"><a href="' + esc(link) + '" style="background:#D4A017;color:#0F1D2F;font-weight:bold;text-decoration:none;padding:12px 20px;border-radius:10px;display:inline-block">Review and sign</a></p>' +
-    '<p>You can sign it online, or upload your own signed waiver on the same page. Questions? Reply to this e-mail or call the office at 901-585-0944.</p>' +
+    '<p style="text-align:center;margin:22px 0"><a href="' + esc(link) + '" style="background:#D4A017;color:#0F1D2F;font-weight:bold;text-decoration:none;padding:12px 20px;border-radius:10px;display:inline-block">Sign in your GrayCo portal</a></p>' +
+    '<p>Sign in to your GrayCo Portal (or use the sign-in link GrayCo sent you) and the waiver opens; you sign it there and can download your signed copy there any time. Questions? Reply to this e-mail or call the office at 901-585-0944.</p>' +
     '<p style="font-size:13px;color:#55626F">Send all invoices and pay requests to <b>invoices@grayco-cs.com</b> (include the job name/PO).</p></div>';
 }
 async function contacted(email){
@@ -127,9 +129,20 @@ async function request(o, data){
     sub: sc.name, subId: sc.id, subEmail: sc.email, amount: Math.round(num(o.amount) * 100) / 100, through: ymd(o.through) || now.slice(0, 10), tokenHash: hash(token),
     status: 'new', requestedBy: s(o.by) || 'CRM (automatic)', createdAt: now, updatedAt: now };
   try { const Wd = await require('./offfeat.js').wording(), wk = w.kind === 'final' ? 'sub_final' : 'sub_conditional'; if (Wd.custom[wk]) w.wording = Wd.texts[wk]; } catch (e) {}   /* patch OFFFEAT: edited wording (else the built-in text below) */
-  const put = await C.kvListUpdate(KEY, function(l){ const rest = l.filter(function(x){ return s(x.id) !== id; }); return { list: rest.concat([w]), check: function(l2){ const z = l2.find(function(x){ return s(x.id) === id; }); return !!(z && z.tokenHash === w.tokenHash); } }; });
+  const put = await C.kvListUpdate(KEY, function(l){ let rest = l.filter(function(x){ return s(x.id) !== id; });
+    /* patch PORTALDOCS (owner 12/2): "Request again" never overwrites the earlier waiver any more. It is archived under <id>_v<n>: a SIGNED /
+       uploaded one is kept as it is (the new one is v2 beside it); an unsigned one is marked replaced — its link then says "This document was
+       replaced" and can no longer be signed (sign / upload below). */
+    const cur = l.find(function(x){ return s(x.id) === id; });
+    if (cur && o.again && s(cur.status) !== 'no_email') {
+      const ag = require('../../../docver-core.js').lienAgain(cur, now), v = (+cur.version || 1), aid = id + '_v' + v;
+      const arch = Object.assign({}, cur, { id: aid, archivedFrom: id, version: v, updatedAt: now }, ag.action === 'beside' ? { keptSigned: true } : { status: 'replaced', prevStatus: s(cur.status), replacedBy: id, replacedAt: now, replacedByVersion: v + 1 });
+      rest = rest.filter(function(x){ return s(x.id) !== aid; }).concat([arch]);
+      w.version = v + 1; w.prevId = aid; w.prevSigned = ag.action === 'beside' ? true : undefined;
+    }
+    return { list: rest.concat([w]), check: function(l2){ const z = l2.find(function(x){ return s(x.id) === id; }); return !!(z && z.tokenHash === w.tokenHash); } }; });
   if (!put.ok) return { ok: false, error: 'Could not save the waiver.' };
-  const html = requestHtml(w, signLink(token));
+  const html = requestHtml(w, portalLink(w));
   if (!o.viaApproval && await contacted(sc.email)) {   /* patch OFFFEAT: a request from the job page's ⚖️ Liens & waivers always waits on ✅ Approvals */
     const sent = await sendNow(w, html);
     await patchWaiver(id, function(x){ if (sent.ok) { x.status = 'sent'; x.sentAt = new Date().toISOString(); } else x.lastError = sent.error; });
@@ -139,7 +152,15 @@ async function request(o, data){
   /* a first request to this sub is already waiting on approvals: hold this one; it goes out once that one is approved */
   const Cq = await C.kvListRead(C.AQ_KEY);
   if (Cq && Cq.list.some(function(x){ return x && x.kind === KIND && (x.status === 'waiting' || x.status === 'sending') && (o.viaApproval ? s((x.meta || {}).waiverId) === id : low(x.to) === sc.email); }))
+  {
+    /* patch PORTALDOCS: "Request again" while this waiver's own e-mail still waits on ✅ Approvals — that waiting e-mail now carries the NEW
+       version's link (the old link only says "replaced"); still nothing is sent until a person approves it */
+    if (o.again && o.viaApproval) { try { await C.kvListUpdate(C.AQ_KEY, function(l){ const it = l.find(function(x){ return x && x.kind === KIND && x.status === 'waiting' && s((x.meta || {}).waiverId) === id; }); if (!it) return null;
+      const nl = encodeURIComponent(token); Object.keys(it).forEach(function(k){ if (typeof it[k] === 'string') it[k] = it[k].replace(/(lien\?t=)[A-Za-z0-9_%-]+/g, '$1' + nl); });   /* every copy of the old link (html, text, preview) */
+      it.html = html; it.updatedAt = new Date().toISOString(); it.note = 'Updated to version ' + (w.version || 2) + ' of the waiver';
+      return { list: l, check: function(l2){ return l2.some(function(y){ return y && y.id === it.id && y.html === html; }); } }; }); } catch (e) {} }
     return { ok: true, held: true, waiver: strip(w) };
+  }
   const qok = await C.queueApproval({ id: 'appr_lien_' + id, kind: KIND, pid: s(o.pid), jobName: w.jobName, pm: null, officeOk: true, to: sc.email,
     title: '📝 Lien waiver request (' + (o.viaApproval ? '' : 'first one ') + 'to ' + sc.name + ') — ' + (w.jobName || 'job') + ' ' + usd(w.amount),
     subject: 'Lien waiver to sign — ' + (w.jobName || 'GrayCo job') + ' (' + usd(w.amount) + ')', html: html, attachments: [], meta: { waiverId: id, sub: sc.name, by: s(o.by) || 'auto-lien' } });
@@ -163,6 +184,7 @@ async function run(opts){
   opts = opts || {};
   const C = A.core(), rep = { ok: true, requested: 0, queued: 0, sent: 0, noEmail: 0 };
   if (await A.paused()) return Object.assign(rep, { dataEntryMode: true });
+  try { if (!A.central().wd.match(/Sat|Sun/)) rep.subSign = await require('./subsign.js').flushHeld(); } catch (e) {}   /* patch PORTALDOCS2: held "to sign" notices — no new timer */
   const tally = async function(res){ if (res.queued) rep.queued++; else if (res.held) rep.held = (rep.held || 0) + 1; else if (res.sent) rep.sent++; else if (res.noEmail) rep.noEmail++; if (!res.already) rep.requested++; };
   /* held requests: once that sub has been contacted, send them (each with a fresh link) */
   for (const w of (await list() || [])) {
@@ -174,14 +196,14 @@ async function run(opts){
       if (!y0) continue;
       const qok = await C.queueApproval({ id: 'appr_lien_' + w.id + '_' + Date.now().toString(36), kind: KIND, pid: s(w.pid), jobName: w.jobName, pm: null, officeOk: true, to: w.subEmail,
         title: '📝 Lien waiver request (first one to ' + w.sub + ') — ' + (w.jobName || 'job') + ' ' + usd(w.amount), subject: 'Lien waiver to sign — ' + (w.jobName || 'GrayCo job') + ' (' + usd(w.amount) + ')',
-        html: requestHtml(y0, signLink(tk)), attachments: [], meta: { waiverId: w.id, sub: w.sub, by: 'auto-lien' } });
+        html: requestHtml(y0, portalLink(y0)), attachments: [], meta: { waiverId: w.id, sub: w.sub, by: 'auto-lien' } });
       if (qok) { await patchWaiver(w.id, function(y){ y.status = 'waiting_approval'; }); rep.queued++; }
       continue;
     }
     const token = newToken();
     const x = await patchWaiver(w.id, function(y){ if (s(y.status) !== 'new') return false; y.tokenHash = hash(token); });
     if (!x) continue;
-    const sent = await sendNow(x, requestHtml(x, signLink(token)));
+    const sent = await sendNow(x, requestHtml(x, portalLink(x)));
     await patchWaiver(w.id, function(y){ if (sent.ok) { y.status = 'sent'; y.sentAt = new Date().toISOString(); y.lastError = ''; } else y.lastError = sent.error; });
     if (sent.ok) rep.sent++;
   }
@@ -215,15 +237,20 @@ async function run(opts){
 }
 /* the sub's side (no sign-in: the token) */
 async function byToken(t){ const h = hash(s(t)); const l = await list() || []; return l.find(function(w){ return w && w.tokenHash && w.tokenHash === h; }) || null; }
+/* patch PORTALDOCS: a replaced waiver's link — never signed; it points to the new version (sent to the sub's e-mail on file) */
+const REPLACED_MSG = 'This document was replaced — open the new one. GrayCo sent the new version to your e-mail on file.';
+function replacedOut(w){ return { ok: false, status: 409, replaced: true, error: REPLACED_MSG, replacedAt: s(w.replacedAt).slice(0, 10), newVersion: w.replacedByVersion || 0 }; }
 async function sign(t, name, title, ip, agent){
   const w = await byToken(t); if (!w) return { ok: false, status: 404, error: 'This link is not valid any more. Ask GrayCo for a new one.' };
+  if (s(w.status) === 'replaced') return replacedOut(w);
   if (/^(signed|uploaded)$/.test(s(w.status))) return { ok: true, already: true, waiver: strip(w) };
   if (s(name).length < 3) return { ok: false, status: 400, error: 'Type your full name to sign.' };
-  const x = await patchWaiver(w.id, function(y){ if (/^(signed|uploaded)$/.test(s(y.status))) return false; y.status = 'signed'; y.signedAt = new Date().toISOString(); y.signerName = clip(name, 80); y.signerTitle = clip(title, 80); y.ip = clip(ip, 60); y.agent = clip(agent, 160); y.textHash = hash(waiverText(y)); });
+  const x = await patchWaiver(w.id, function(y){ if (/^(signed|uploaded|replaced)$/.test(s(y.status))) return false; y.status = 'signed'; y.signedAt = new Date().toISOString(); y.signerName = clip(name, 80); y.signerTitle = clip(title, 80); y.ip = clip(ip, 60); y.agent = clip(agent, 160); y.textHash = hash(waiverText(y)); });
   return x ? { ok: true, waiver: strip(x) } : { ok: false, status: 409, error: 'Could not save it — try again.' };
 }
 async function upload(t, b64, fileName, ip){
   const w = await byToken(t); if (!w) return { ok: false, status: 404, error: 'This link is not valid any more. Ask GrayCo for a new one.' };
+  if (s(w.status) === 'replaced') return replacedOut(w);   /* patch PORTALDOCS */
   let buf; try { buf = Buffer.from(s(b64).replace(/^data:[^,]*,/, ''), 'base64'); } catch (e) { buf = null; }
   if (!buf || buf.length < 100 || buf.length > 8 * 1024 * 1024) return { ok: false, status: 400, error: 'Upload a PDF or photo under 8 MB.' };
   const pdf = buf.slice(0, 4).toString() === '%PDF', img = buf[0] === 0xFF && buf[1] === 0xD8 || buf.slice(1, 4).toString() === 'PNG';
@@ -231,7 +258,7 @@ async function upload(t, b64, fileName, ip){
   const path = 'lien/' + w.id.replace(/[^A-Za-z0-9_.-]/g, '_') + '-' + Date.now().toString(36) + (pdf ? '.pdf' : img && buf[0] === 0xFF ? '.jpg' : '.png');
   const r = await fetch(sbUrl() + '/storage/v1/object/crm-files/' + path, { method: 'POST', headers: Object.assign(H(), { 'Content-Type': pdf ? 'application/pdf' : 'image/' + (buf[0] === 0xFF ? 'jpeg' : 'png'), 'x-upsert': 'true' }), body: buf });
   if (!r.ok) return { ok: false, status: 502, error: 'The upload did not go through — try again.' };
-  const x = await patchWaiver(w.id, function(y){ y.status = 'uploaded'; y.uploadedAt = new Date().toISOString(); y.file = { ref: 'sb:crm-files/' + path, name: clip(fileName || 'waiver', 100) }; y.ip = clip(ip, 60); });
+  const x = await patchWaiver(w.id, function(y){ if (s(y.status) === 'replaced') return false; y.status = 'uploaded'; y.uploadedAt = new Date().toISOString(); y.file = { ref: 'sb:crm-files/' + path, name: clip(fileName || 'waiver', 100) }; y.ip = clip(ip, 60); });
   return x ? { ok: true, waiver: strip(x) } : { ok: false, status: 409, error: 'Could not save it — try again.' };
 }
 /* what the CRM's office screens see */
@@ -245,4 +272,18 @@ async function override(pid, who, reason){
   const r = await A.core().kvListUpdate(KEY, function(l){ const rest = l.filter(function(x){ return s(x.id) !== id; }); return { list: rest.concat([{ id: id, kind: 'override', pid: s(pid), status: 'override', by: s(who && (who.name || who.email)), at: now, reason: clip(reason, 300) }]), check: function(l2){ return l2.some(function(x){ return s(x.id) === id && x.at === now; }); } }; });
   return r.ok;
 }
-module.exports = { requestHtml, run, request, onApproved, sign, upload, byToken, forCrm, override, toggle, settings, waiverText, subKey, onFor, approvedAt, closedAt, KEY, SKEY, KIND, SINCE, hash, strip };
+/* patch PORTALDOCS2: a lien waiver posted / made in the CRM for a check (📄 Post a document, ✍️ Needs signature) and signed in the portal:
+   the check's waiver (LWc_<invId>) gets the signed copy, so the pay list's "⚠ no lien waiver yet" clears (archive, never overwrite a signed one) */
+async function fromPortal(rec, signed){
+  const id = 'LWc_' + s(rec.invId), now = new Date().toISOString();
+  const r = await A.core().kvListUpdate(KEY, function(l){
+    const cur = l.find(function(x){ return s(x.id) === id; });
+    if (cur && /^(signed|uploaded)$/.test(s(cur.status))) return null;
+    const rest = l.filter(function(x){ return s(x.id) !== id; }).concat(cur ? [Object.assign({}, cur, { id: id + '_v' + (+cur.version || 1), archivedFrom: id, status: 'replaced', prevStatus: s(cur.status), replacedBy: id, replacedAt: now })] : []);
+    const w = { id: id, kind: 'conditional', invId: s(rec.invId), pid: s(rec.pid), jobName: s(rec.jobName), jobAddress: s(rec.jobAddress), sub: s(rec.sub), subId: s(rec.subId), subEmail: s(rec.subEmail), amount: rec.amount || 0,
+      status: 'signed', signedAt: s(signed.at), signerName: s(signed.name), esign: signed.esign, via: 'portal', fromSubSign: s(rec.id), file: { ref: s(signed.ref), name: s(signed.docName) }, version: cur ? (+cur.version || 1) + 1 : 1, createdAt: now, updatedAt: now };
+    return { list: rest.concat([w]), check: function(l2){ return l2.some(function(x){ return s(x.id) === id && x.status === 'signed'; }); } };
+  });
+  return !!(r && r.ok);
+}
+module.exports = { portalLink, fromPortal, contacted, list, patch: patchWaiver, requestHtml, run, request, onApproved, sign, upload, byToken, forCrm, override, toggle, settings, waiverText, subKey, onFor, approvedAt, closedAt, KEY, SKEY, KIND, SINCE, hash, strip };

@@ -215,6 +215,14 @@ function visible(r, aq){
   const a = apprOf(aq, r); return !!(a && a.status === 'sent');
 }
 
+/* patch PORTALDOCS (owner 12/2): a signature request whose paper was replaced by a newer unsigned-over version (docver-core.js) —
+   by a newer request for the same paper (same job + kind/slot), or because the CRM posted a newer version of its document — can no
+   longer be signed; the customer sees "This document was replaced — open the new one". A signed one stays (the new one is v2). */
+function DV(){ return require('../../docver-core.js'); }
+async function replacedMap(data, p, mine){
+  try { const dres = core().verDocs ? await core().verDocs(data, p) : null; return DV().resolveReqs(mine, dres); } catch (e) { return {}; }
+}
+
 /* ── STAFF: ask for a signature ── */
 const ID_RE = /^[A-Za-z0-9_.:-]{1,90}$/;
 function cleanLines(v){
@@ -352,13 +360,16 @@ async function view(pid){
   if (!p) return null;
   const T = scrubber(p), l = (await readReqs()) || [], aq = await approvals();
   const mine = l.filter(function(x){ return s(x.pid) === pid && visible(x, aq); });
+  const rv = await replacedMap(data, p, mine);   /* patch PORTALDOCS */
   const refs = []; mine.forEach(function(x){ if (refPath(x.docRef)) refs.push(x.docRef); if (x.signed && refPath(x.signed.docRef)) refs.push(x.signed.docRef); });
   const signed = await signRefs(refs);
   const pm = pmFull(data, p) || { name: '', phone: '', email: '' };
   const items = mine.sort(function(a, b){ return s(a.createdAt) < s(b.createdAt) ? 1 : -1; }).map(function(x){
-    return { id: s(x.id), kind: x.kind, label: KINDS[x.kind] || 'Document', title: T(x.title), amount: x.amount != null ? money(x.amount) : null,
-      lines: arr(x.lines).map(function(y){ return { l: T(y.l), r: T(y.r) }; }), doc: signed[x.docRef] || (x.url && !refPath(x.docRef) ? x.url : ''),
-      status: x.status, at: s(x.createdAt), signed: x.status === 'signed' && x.signed ? { name: clip(x.signed.name, 80), at: s(x.signed.at), url: signed[x.signed.docRef] || '' } : null,
+    const rp = rv[s(x.id)] || null, gone = !!(rp && rp.state === 'replaced');   /* patch PORTALDOCS: a replaced paper — no document, no signing, a pointer to the new one */
+    return { id: s(x.id), kind: x.kind, label: KINDS[x.kind] || 'Document', title: T(DV().portalTitle(x.title, rp && !gone ? { state: rp.state, version: rp.version, isNew: rp.isNew, versioned: true, signed: { at: rp.signedAt } } : null)), amount: x.amount != null ? money(x.amount) : null,
+      lines: arr(x.lines).map(function(y){ return { l: T(y.l), r: T(y.r) }; }), doc: gone ? '' : (signed[x.docRef] || (x.url && !refPath(x.docRef) ? x.url : '')),
+      replaced: gone ? { at: s(rp.at), to: rp.to ? { id: s(rp.to.id), title: T(rp.to.title), version: rp.to.version || 0, doc: rp.to.doc === true } : null } : undefined,
+      status: gone ? 'replaced' : x.status, at: s(x.createdAt), signed: x.status === 'signed' && x.signed ? { name: clip(x.signed.name, 80), at: s(x.signed.at), url: signed[x.signed.docRef] || '' } : null,
       declined: x.status === 'declined' && x.declined ? { at: s(x.declined.at) } : null,
       choices: arr(x.choices).length ? arr(x.choices).map(function(c){ return { id: s(c.id), n: T(c.n), u: T(c.u), c: T(c.c), pick: x.status === 'signed' && x.signed && x.signed.picks ? (x.signed.picks[s(c.id)] || '') : '' }; }) : undefined,   /* patch SDS */
       note: arr(x.choices).length ? T(x.note) : undefined,
@@ -435,6 +446,11 @@ async function sign(event, pid, body){
   const r = l.find(function(x){ return s(x.id) === id && s(x.pid) === pid && visible(x, aq); });
   if (!r) return { status: 404, out: { ok: false, error: 'That paper is not on your job.' } };
   if (r.status !== 'pending') return { status: 409, out: { ok: false, error: r.status === 'signed' ? 'You already signed this one.' : 'This paper does not need your signature any more.' } };
+  {   /* patch PORTALDOCS: never sign a replaced version */
+    const rv = await replacedMap(data, p, l.filter(function(x){ return s(x.pid) === pid && visible(x, aq); }));
+    const rp = rv[s(r.id)];
+    if (rp && rp.state === 'replaced') return { status: 409, out: { ok: false, replaced: true, to: rp.to ? { id: s(rp.to.id), doc: rp.to.doc === true } : null, error: 'This document was replaced — open the new one.' } };
+  }
   /* patch SDS: a paper with products — an answer (Approve = yes / Do not use = no) for EVERY product, and the sensitivities note */
   const chs = arr(r.choices); let picks = null, sens = '';
   if (chs.length) {
