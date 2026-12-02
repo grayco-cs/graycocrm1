@@ -5,13 +5,12 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { surfaceKind, surfaceSpec, surfaceCanvas } from './surfaces.js';
 import { wallLength, wallPieces, wallHeight, wallOpenings, pointInPoly, roofTriangles, bbox, lerp, projectOnSeg, polyArea, centroid, ridgeAxis as ridgeAxisOf, insetPoly } from './geom.js';
 import { findProduct } from './catalog.js';
 import { FLOOR_DEPTH, wallsAtPoint } from './model.js';
 import { StudioScene } from './studio3d.js';
-import { buildFixture, fixtureKind, porcelain } from './fixtures3d.js';
+import { buildFixture, fixtureKind, porcelain, roundedBox, sweepRoundedBoxes } from './fixtures3d.js';
 import { buildStorefront, buildSite, buildRTUs, contactShadow, floorAO, noisyBall } from './dress3d.js';
 import { frontOf } from './dress.js';
 
@@ -37,7 +36,7 @@ function shade(hex, k) {
 function RB(w, h, d, r = 0.07) {
   const m = Math.min(w, h, d) / 2 - 0.002;
   const rr = Math.max(0.001, Math.min(r, m));
-  return rr < 0.012 ? new THREE.BoxGeometry(w, h, d) : new RoundedBoxGeometry(w, h, d, 3, rr);
+  return rr < 0.012 ? new THREE.BoxGeometry(w, h, d) : roundedBox(w, h, d, 3, rr);   // shared per size (fixtures3d.js)
 }
 
 export class View3D {
@@ -300,6 +299,7 @@ export class View3D {
     const P = this.app.project; if (!P) return;
     if (this._anim) this.stopBuild();
     this.root.traverse(o => { if (o.geometry && !o.geometry.userData.keepGeo) o.geometry.dispose(); });   // shared tree / shrub shapes are kept
+    sweepRoundedBoxes();   // rounded boxes the last build did not use
     this.root.clear();
     const real = this._applyLook();
     this._com = /^commercial/.test(P.type);
@@ -1036,7 +1036,7 @@ export class View3D {
       d.ja.forEach(([x, end]) => { x[end] = { ...w.a }; }); d.jb.forEach(([x, end]) => { x[end] = { ...w.b }; });
       this._liveRebuild();
     }
-    this.app.plan.draw();
+    this.app.plan.drawSoon();
   }
   _liveRebuild() { if (this._lrT) return; this._lrT = setTimeout(() => { this._lrT = null; this.rebuild(); }, 70); }
   _pUp(e) {

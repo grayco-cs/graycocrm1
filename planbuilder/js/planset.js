@@ -80,7 +80,7 @@ export function installPlanSet(app) {
       PL.on[c.dataset.d] = c.checked;
       if (c.dataset.d === 'A') P.levels.forEach(L => { L.hiddenArch = !c.checked; });
       app.commit((c.checked ? 'Showing ' : 'Hiding ') + LAYER_NAME[c.dataset.d]);
-      app.plan.draw(); if (app.view3d) app.view3d.rebuild();
+      app.plan.draw();   // the 3D (when it shows) is rebuilt once by the commit; a hidden 3D is rebuilt when it opens
     });
   }
   app.togglePlanLayers = toggleLayers;
@@ -91,7 +91,7 @@ export function installPlanSet(app) {
       const qs = P.planQuestions || [], open = qs.filter(q => q.answer == null);
       body.innerHTML = `<h2>❓ Questions on the plans (${open.length} open)</h2><p class="hint">PlanBuilder does not guess. These are the things the plans did not say clearly. Everything they touch is marked <span class="unv-tag">unverified</span> in the plan, the 3D and the estimate until it is answered. ${P.planLayers && P.planLayers.notified ? `The job's estimator and PM were notified ${new Date(P.planLayers.notified.at).toLocaleString()}.` : ''}</p><div id="pq-list"></div>`;
       const list = $('#pq-list', body);
-      open.concat(qs.filter(q => q.answer != null)).forEach(q => list.append(questionCard(q, (qq, v) => { answerQuestion(app, qq, v); paint(); app.plan.draw(); if (app.view3d) app.view3d.rebuild(); })));
+      open.concat(qs.filter(q => q.answer != null)).forEach(q => list.append(questionCard(q, (qq, v) => { answerQuestion(app, qq, v); paint(); app.plan.draw(); if (app.view3d && app.view3d.visible) app.view3d.rebuild(); })));
     };
     paint(); app.modal(body); $('#modal .modal-card').classList.add('wide');
   };

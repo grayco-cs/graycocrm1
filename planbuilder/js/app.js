@@ -81,7 +81,7 @@ const app = {
     store.markOpened(this.project.id);
     $('#prj-name').value = this.project.name;
     this.refresh(true);
-    requestAnimationFrame(() => { this.plan.resize(); this.plan.fit(); if (this.view3d) { this.view3d.rebuild(); this.view3d.fit(); } });
+    requestAnimationFrame(() => { this.plan.resize(); this.plan.fit(); if (this.view3d) { if (this.view3d.visible) { this.view3d.rebuild(); this.view3d.fit(); } else this._fitted3d = false; } });   // a hidden 3D is built (and fitted) when it opens
   },
 
   // ---------- change tracking ----------
@@ -131,14 +131,14 @@ const app = {
     $('#prj-name').value = this.project.name;
     this.save(); this.refresh(true);
   },
+  // Saved into this browser once the edits stop for a moment (store.SAVE_IDLE), not on every edit.
   save() {
-    const ok = store.saveProject(this.project);
-    $('#save-state').textContent = ok ? 'Saved ' + new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '⚠ Not saved (browser storage full)';
+    store.saveProjectSoon(this.project, ok => { $('#save-state').textContent = ok ? 'Saved ' + new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '⚠ Not saved (browser storage full)'; });
   },
 
   refresh(full = true, fast = false) {
+    if (fast) { this.plan.drawSoon(); if (this.view === '3d' || this.view === 'split' || this.view === 'studio') this.schedule3D(); return; }
     this.plan.draw();
-    if (fast) { if (this.view === '3d' || this.view === 'split' || this.view === 'studio') this.schedule3D(); return; }
     this.takeoff = this.takeoffNow();
     $('#totals').textContent = `${Math.round(this.takeoff.summary.floorArea).toLocaleString()} SF · ${this.takeoff.summary.roofSquares.toFixed(1)} SQ roof` + (this.customer ? '' : ` · ${money0(this.takeoff.totals.grand)}`);
     this.renderLevels();
