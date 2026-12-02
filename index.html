@@ -8220,7 +8220,7 @@ W.__GC_STATUSFIX__ = { isTerm:isTerm, norm:norm, sig:sig, stampChanged:stampChan
   firstYear:firstYear, jobYearOf:jobYearOf, stats:function(){ return Object.assign({}, stats); }, _last:LAST };
 })(window);
 </script>
-<!-- GrayCo CRM Build: 33.391-2026-12-02-r66 -->
+<!-- GrayCo CRM Build: 33.392-2026-12-02-r67 -->
 <script>
 /* ===== PERFORMANCE GOVERNOR (must run first) — tames dozens of timers + observers ===== */
 (function(){
@@ -9192,7 +9192,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   window.GC.isUserActive = function(){ return window.__GC_IS_ACTIVE__; };
 
   console.log("[GC] Conservative perf guards active.");
-  console.log("[GC] Build 33.391-2026-12-02-r66");
+  console.log("[GC] Build 33.392-2026-12-02-r67");
   console.log("[GC] Paid-to-date badges DISABLED — use 💎 → 💰 Project Payments.");
 })();
 
@@ -9240,7 +9240,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   // This used to do parseInt("33.1-2026-07-10-v71") -> 33 and compare it against
   // a unix timestamp, so the test was always false and the update bar NEVER
   // appeared. Anyone leaving the CRM open kept running an old build forever.
-  var BUILD_ID = "33.391-2026-12-02-r66"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
+  var BUILD_ID = "33.392-2026-12-02-r67"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
   window.__GC_BUILD_ID__ = BUILD_ID;
   try{ localStorage.setItem('gc_build_id', BUILD_ID); }catch(e){}
 
@@ -54030,6 +54030,7 @@ sbWrite.onDone = function(key, value, ok, status){
     /* APPLAG: while this copy is out of date the stale gate holds shared uploads and shows its own "update the CRM" bar — that
        is not "the database did not answer" */
     try{ if(window._gcStaleGate && typeof window._gcStaleGate.stale === 'function' && window._gcStaleGate.stale()) keys = []; }catch(e){}
+    try{ if(document.documentElement.classList.contains('_fieldmode')) keys = []; }catch(e){}   /* FIELDQUIET: in Field view the header's ⚠ says it (after 2 min), not this pill */
     if(!keys.length){ if(el) el.remove(); return; }
     if(!el){ el = document.createElement('div'); el.id = 'gc-unsent-note'; el.setAttribute('role', 'status'); el.setAttribute('data-gcnav-ignore', '1');
       el.style.cssText = 'position:fixed;right:12px;bottom:calc(12px + env(safe-area-inset-bottom,0px));z-index:2147482000;background:#92400e;color:#fff;padding:5px 10px;border-radius:999px;font:600 12px Arial,sans-serif;box-shadow:0 2px 8px rgba(0,0,0,.2);max-width:260px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none;opacity:.9';   /* NOTEFIX (owner 11/19: "blocking buttons"): a small pill bottom-right, the full sentence in its title */   /* never in the way of a button under it (it retries by itself) */
@@ -206556,20 +206557,86 @@ function hookApprovals(){
 }
 
 /* ── the sync pill: only this app's own saves (projects, the Site Book, office to-dos) ── */
+/* FIELDQUIET: the Field saves silently (owner 12/1): the header never changes words or width on a save; one fixed-size ⚠ only when
+   saves have been waiting longer than the limit (2 min). Coalesced, no layout reads, no re-paint chains. */
 function syncState(){
   var waiting = 0; try { waiting = W._gcSyncQ ? arr(W._gcSyncQ.waiting()).filter(function(x){ return x && /^(projects|gc_sitebook|gc_office_tasks|gc_job_messages|gc_timeclock_.*|leads|customers|schedule|invs|expenses|estimates|projectDocs)$/.test(x.key); }).length : 0; } catch (e) {}
   try { if (typeof W._gcUnsent === 'function') waiting += arr(W._gcUnsent()).length; } catch (e) {}   /* SAVES: an upload that failed is not "All sent" */
   try { if (typeof W._gcSending === 'function') waiting += arr(W._gcSending()).length; } catch (e) {}   /* APPLAG: still on its way (weak signal) — "sending…" */
   try { var cs = W._gcClaims && W._gcClaims.status && W._gcClaims.status(); if (cs && cs.dirty && cs.dirty.claims) waiting++; } catch (e) {}   /* SAVES: a drying reading not sent yet */
   var sbDirty = false; try { sbDirty = !!(W._gcRP && W._gcRP.site && W._gcRP.site().state().dirty); } catch (e) {}
-  if (!navigator.onLine) return (waiting || sbDirty) ? { k: 'off', t: '📴 Saved on phone, will send' } : { k: 'off', t: '⚠️ Offline — showing saved data' };   /* patch FIELDFAST */
-  if (waiting || sbDirty) return { k: 'wait', t: '⏳ Saved on phone, sending…' };
+  var nW = waiting + (sbDirty ? 1 : 0);   /* FIELDQUIET */
+  if (!navigator.onLine) return nW ? { k: 'off', t: '📴 Saved on phone, will send', n: nW } : { k: 'off', t: '⚠️ Offline — showing saved data', n: 0 };   /* patch FIELDFAST */
+  if (nW) return { k: 'wait', t: '⏳ Saved on phone, sending…', n: nW };
   try { if (W.__gcNet && W.__gcNet.stuck()) return { k: 'off', t: '⚠️ Offline — showing saved data' }; } catch (e) {}   /* patch FIELDFAST: requests hung — never "All sent" */
   try { if (W._gcDataLoaded && !W._gcDataLoaded()) return { k: 'wait', t: '⏳ Loading…' }; } catch (e) {}   /* patch FIELDFAST: the jobs have not loaded yet */
   return { k: 'ok', t: '✓ All sent' };
 }
-(W.__GC_NATIVE_SETINTERVAL__ || W.setInterval).call(W, function(){ try { if (!D.hidden && D.getElementById('gc-fh-sync')) paintSync(); } catch (e) {} }, 2000);   /* patch FIELDFAST: a stall changes nothing else on screen — the pill is looked at again */
-function paintSync(){ var el = D.getElementById('gc-fh-sync'); if (!el) return; var st = syncState(); if (el.textContent !== st.t) el.textContent = st.t; if (el.getAttribute('data-k') !== st.k) el.setAttribute('data-k', st.k); if (st.k !== 'ok') later(paintSync, 2500); }
+var FQ = { since: 0, clean: 0, fail: 0, stuck: false, n: 0, k: 'ok', t: '', q: 0 };   /* FIELDQUIET */
+function fqLimit(){ var v = +W.__gcFieldQuietMs; return v > 0 ? v : 120000; }
+(W.__GC_NATIVE_SETINTERVAL__ || W.setInterval).call(W, function(){ try { if (!D.hidden && (FQ.since || FQ.stuck || D.getElementById('gc-fh-sync'))) fqCheck(); } catch (e) {} }, 5000);   /* FIELDQUIET: the 2-minute limit is looked at every 5 s (no DOM work unless the state changed) */
+try { W.addEventListener('online', function(){ paintSync(); }); W.addEventListener('offline', function(){ paintSync(); }); } catch (e) {}
+/* FIELDQUIET: after a save / a Home render — one check at a time (the old pill started a new 2.5 s re-paint chain on every call) */
+function paintSync(){ if (FQ.q) return; FQ.q = later(function(){ FQ.q = 0; try { fqCheck(); } catch (e) {} }, 120); }
+function fqCheck(){
+  var st = syncState(), now = Date.now(); FQ.k = st.k; FQ.t = st.t; FQ.n = st.n || 0;
+  /* saves waiting, or offline / requests hung. A failed upload (the app retries it) can read as "nothing waiting" between
+     its tries: once an upload failure was seen, the episode ends only after 15 s with nothing waiting and nothing failing. */
+  var bad = FQ.n > 0 || st.k === 'off', fail = fqFailed();
+  if (bad || fail) { if (!FQ.since) FQ.since = now; FQ.clean = 0; if (fail) FQ.fail = 1; }
+  else { if (!FQ.clean) FQ.clean = now; if (!FQ.fail || now - FQ.clean >= 15000) { FQ.since = 0; FQ.fail = 0; } }
+  FQ.stuck = !!FQ.since && now - FQ.since >= fqLimit() && (bad || fail || !!FQ.fail);
+  var el = D.getElementById('gc-fh-sync');
+  if (el) {
+    if (el.getAttribute('data-k') !== st.k) el.setAttribute('data-k', st.k);   /* (only a colour / cursor hook: the box never changes) */
+    if (FQ.stuck !== (el.getAttribute('data-stuck') === '1')) { if (FQ.stuck) el.setAttribute('data-stuck', '1'); else el.removeAttribute('data-stuck'); }
+  }
+  if (!FQ.stuck) fqInfoClose(); else if (D.getElementById('gc-fq-info')) fqInfoFill();
+}
+function fqFailed(){
+  try { if (typeof W._gcUnsent === 'function' && arr(W._gcUnsent()).length) return true; } catch (e) {}
+  try { if (W._gcSyncQ && arr(W._gcSyncQ.waiting()).some(function(x){ return x && x.tries > 0; })) return true; } catch (e) {}
+  try { var lf = W.__gcLiveFail; if (lf && Date.now() - lf.at < 120000) return true; } catch (e) {}
+  return false;
+}
+function fqWhat(){
+  var out = [];
+  try { if (W._gcSyncQ) arr(W._gcSyncQ.waiting()).forEach(function(x){ if (x && x.key) out.push(x.key + (x.tries ? ' (' + x.tries + ' tries)' : '')); }); } catch (e) {}
+  try { if (typeof W._gcUnsent === 'function') arr(W._gcUnsent()).forEach(function(x){ if (x && x.key && out.indexOf(x.key) < 0) out.push(x.key); }); } catch (e) {}
+  return out;
+}
+function fqInfoClose(){ var d = D.getElementById('gc-fq-info'); if (d) d.remove(); }
+function fqInfoFill(){
+  var d = D.getElementById('gc-fq-info'); if (!d) return;
+  var why = navigator.onLine === false ? 'this phone has no connection' : 'the office database did not answer';
+  var mins = FQ.since ? Math.max(1, Math.round((Date.now() - FQ.since) / 60000)) : 0, what = fqWhat();
+  var h = '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px"><b>' + (FQ.n ? '⚠ Not sent yet' : (navigator.onLine === false ? '⚠ No connection' : '⚠ The office database is not answering')) + '</b><button type="button" data-fq="x" aria-label="Close" style="border:none;background:none;font-size:18px;line-height:1;padding:2px 6px;cursor:pointer;color:#7c2d12">✕</button></div>' +
+    '<div style="margin:4px 0 8px">' + (FQ.n ? esc(String(FQ.n)) + ' save' + (FQ.n === 1 ? ' is' : 's are') + ' kept on this phone' : 'Anything you save now is kept on this phone') + (mins ? ' (' + mins + ' min)' : '') + ' — ' + esc(why) + '. Nothing is lost: it keeps trying by itself and sends as soon as it can.</div>' +
+    (what.length ? '<div style="font-size:12px;color:#9a3412;margin-bottom:8px">Waiting: ' + esc(what.slice(0, 6).join(', ')) + '</div>' : '') +
+    '<button type="button" data-fq="send" style="padding:8px 14px;border-radius:10px;border:1px solid #c2410c;background:#fff;color:#9a3412;font:700 14px Inter,sans-serif;cursor:pointer">Send now</button>';
+  if (d.__fqH !== h) { d.__fqH = h; d.innerHTML = h; }
+}
+function fqInfoOpen(){
+  var d = D.getElementById('gc-fq-info');
+  if (!d) {
+    d = D.createElement('div'); d.id = 'gc-fq-info'; d.setAttribute('role', 'dialog'); d.setAttribute('aria-label', 'Saves not sent yet'); d.setAttribute('data-gcnav-ignore', '1');
+    d.style.cssText = 'position:fixed;top:calc(64px + env(safe-area-inset-top,0px));right:10px;left:auto;max-width:min(320px,calc(100vw - 20px));z-index:99995;background:#fff7ed;color:#7c2d12;border:1px solid #fdba74;border-radius:12px;box-shadow:0 6px 20px rgba(0,0,0,.18);padding:10px 12px;font:500 13.5px/1.35 Inter,-apple-system,sans-serif';
+    d.addEventListener('click', function(ev){
+      var b = ev.target && ev.target.closest ? ev.target.closest('[data-fq]') : null; if (!b) return;
+      ev.preventDefault(); ev.stopPropagation();
+      if (b.getAttribute('data-fq') === 'x') { fqInfoClose(); return; }
+      b.disabled = true; b.textContent = 'Trying…';
+      try { if (typeof W._gcPushAll === 'function') W._gcPushAll(); } catch (e) {}
+      try { if (W._gcSyncQ && typeof W._gcSyncQ.flush === 'function') W._gcSyncQ.flush(); } catch (e) {}
+      try { if (W._gcClaims && typeof W._gcClaims.flush === 'function') W._gcClaims.flush(); } catch (e) {}
+      later(function(){ d.__fqH = ''; fqCheck(); }, 4000);
+    });
+    (D.body || D.documentElement).appendChild(d);
+  }
+  fqInfoFill();
+}
+D.addEventListener('click', function(ev){ var t = ev.target && ev.target.closest ? ev.target.closest('#gc-fh-sync') : null; if (!t) return; ev.preventDefault(); if (t.getAttribute('data-stuck') === '1') { if (D.getElementById('gc-fq-info')) fqInfoClose(); else fqInfoOpen(); } });
+W._gcFieldQuiet = { state: function(){ return { k: FQ.k, n: FQ.n, stuck: FQ.stuck, since: FQ.since ? new Date(FQ.since).toISOString() : '', limit: fqLimit(), words: FQ.t }; }, check: function(){ fqCheck(); return W._gcFieldQuiet.state(); }, open: fqInfoOpen };
 
 /* ── the look ── */
 function css(){
@@ -206580,8 +206647,8 @@ function css(){
     '.gc-fh .fh-top{background:#fff;border-bottom:1px solid #e5e7eb;padding:calc(10px + env(safe-area-inset-top,0px)) 14px 10px;display:flex;justify-content:space-between;align-items:center;gap:8px;position:sticky;top:0;z-index:2}',
     '.gc-fh .fh-brand{display:flex;align-items:center;gap:10px;min-width:0}.gc-fh .fh-logo{width:38px;height:38px;border-radius:8px;object-fit:contain;background:#fff;border:1px solid #e5e7eb;flex:0 0 auto}',
     '.gc-fh .fh-h{font-size:19px;font-weight:800;line-height:1.1}.gc-fh .fh-s{color:#6b7280;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
-    '.gc-fh #gc-fh-sync{font-size:11.5px;border-radius:999px;padding:4px 8px;white-space:nowrap;color:#047857;background:#ecfdf5;border:1px solid #a7f3d0}',
-    '.gc-fh #gc-fh-sync[data-k="wait"]{color:#92400e;background:#fffbeb;border-color:#fcd34d}.gc-fh #gc-fh-sync[data-k="off"]{color:#9a3412;background:#fff7ed;border-color:#fdba74}',
+    '.gc-fh #gc-fh-sync{flex:0 0 22px;width:22px!important;height:22px!important;min-width:22px!important;min-height:22px!important;max-width:22px;max-height:22px;box-sizing:border-box;padding:0!important;margin:0;border:0;border-radius:50%;background:#f59e0b;color:#fff;font:700 12px/22px system-ui,sans-serif;text-align:center;overflow:hidden;contain:strict;visibility:hidden;cursor:pointer;-webkit-tap-highlight-color:transparent}',   /* FIELDQUIET: one fixed box, shown only when saves are stuck */
+    '.gc-fh #gc-fh-sync[data-stuck="1"]{visibility:visible}',
     '.gc-fh .fh-wrap{padding:10px 12px}',
     '.gc-fh .fh-tiles{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:2px 0 4px}',
     '.gc-fh .fh-tile{display:flex;align-items:center;gap:10px;background:#fff;border:1px solid #e5e7eb;border-radius:14px;padding:12px;font-weight:800;font-size:14.5px;color:#1f2a37;cursor:pointer;min-height:58px;font-family:inherit;text-align:left}',
@@ -207135,7 +207202,7 @@ function render(force){
   render.__ffAt = Date.now();
   lastSig = sig;
   var k = rk(), dt = new Date().toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
-  var h = '<div class="fh-top"><div class="fh-brand"><img class="fh-logo" src="' + esc(fieldLogo(k)) + '" alt="GrayCo"><div style="min-width:0"><div class="fh-h">GrayCo Field</div><div class="fh-s">' + esc(myName()) + ' · ' + esc(ROLE_NAMES[k] || '') + ' · ' + esc(dt) + '</div></div></div><span id="gc-fh-sync" data-k="ok">✓ All sent</span>' + (W._gcView && W._gcView.headBtn ? W._gcView.headBtn() : '') + '</div><div class="fh-wrap">' /* patch FIELDDESK */;
+  var h = '<div class="fh-top"><div class="fh-brand"><img class="fh-logo" src="' + esc(fieldLogo(k)) + '" alt="GrayCo"><div style="min-width:0"><div class="fh-h">GrayCo Field</div><div class="fh-s">' + esc(myName()) + ' · ' + esc(ROLE_NAMES[k] || '') + ' · ' + esc(dt) + '</div></div></div><button type="button" id="gc-fh-sync" data-quiet="1" data-k="' + esc((FQ && FQ.k) || 'ok') + '"' + (FQ && FQ.stuck ? ' data-stuck="1"' : '') + ' aria-label="Saves not sent yet — details" title="Saves not sent yet — tap for details">⚠</button>' + (W._gcView && W._gcView.headBtn ? W._gcView.headBtn() : '') + '</div><div class="fh-wrap">' /* patch FIELDDESK */;
   h += '<div class="fh-tiles">' + m.L.tiles.map(function(t){ var x = TILES[t]; return x ? '<button type="button" class="fh-tile ' + x[2] + '" data-fa="tile" data-tile="' + t + '"><span class="e">' + x[0] + '</span>' + esc(x[1]) + '</button>' : ''; }).join('') + '</div>';
   m.L.sections.forEach(function(sec){
     if (sec === 'jobs') {
@@ -207171,11 +207238,13 @@ function render(force){
   });
   h += '</div>';
   var _fpTop = el.querySelector('.fh-wrap > .gc-ra-top'), _fpBot = el.querySelector('.fh-wrap > .gc-ra-bot'), _fpSt = el.scrollTop;   /* FIELDPERF */
+  var _fqX = []; try { var _fqT = el.querySelector(':scope > .fh-top'); if (_fqT) Array.prototype.forEach.call(_fqT.children, function(c){ if (c.id && !/^gc-fh-sync$/.test(c.id)) _fqX.push(c); }); } catch (e) {}   /* FIELDQUIET: the header's added buttons (❓) stay */
   var _foK = []; Array.prototype.forEach.call(el.children, function(c){ if (!c.id || !c.hasAttribute('data-gc-keep')) return; var pv = c.previousElementSibling; while (pv && pv.id && pv.hasAttribute('data-gc-keep')) pv = pv.previousElementSibling; _foK.push([c, pv && pv.classList.length ? pv.classList[0] : '']); });   /* patch FIELDOPEN */
   el.innerHTML = h;
   try { var _foAt = {}; _foK.forEach(function(x){ var c = x[0], k = x[1]; if (D.getElementById(c.id)) return; var an = _foAt[k] || (k ? el.querySelector(':scope > .' + k) : null);
     if (an) an.insertAdjacentElement('afterend', c); else if (k) el.appendChild(c); else el.insertBefore(c, el.firstChild); _foAt[k] = c; }); } catch (e) {}   /* the 🔔 card etc. stay (no wipe, no flicker) */
   try { var _fpW = el.querySelector('.fh-wrap'); if (_fpW) { if (_fpTop) { _fpW.insertBefore(_fpTop, _fpW.firstChild); var _fpTl = _fpW.querySelector('.fh-tiles'); if (_fpTl && !_fpTl.children.length) _fpTl.style.display = 'none'; } if (_fpBot) _fpW.appendChild(_fpBot); } if (_fpSt) el.scrollTop = _fpSt; } catch (e) {}   /* FIELDPERF: no flash, no jump */
+  try { var _fqN = el.querySelector(':scope > .fh-top'); if (_fqN) _fqX.forEach(function(c){ if (!_fqN.querySelector('#' + c.id)) _fqN.appendChild(c); }); } catch (e) {}   /* FIELDQUIET */
   paintSync(); paintTabs(m.n);
 }
 var orig = null;
@@ -208230,6 +208299,7 @@ function show(txt, kind){
 }
 function tick(){
   try {
+    if (D.documentElement.classList.contains('_fieldmode')) { show('', ''); prevWaiting = 0; return; }   /* FIELDQUIET: Field saves silently (the header's ⚠ says when something is stuck) */
     var q = W._gcSyncQ; if (!q || typeof q.state !== 'function') return;
     var lf = W.__gcLiveFail;   /* patch SCHEDQUIET: the live push could not send a list: say so (it retries on its own) */
     if (lf && Date.now() - lf.at < 120000) { show('\u26a0 A save is kept on this ' + _gcSaveNoteDev() + ' \u2014 not sent yet, trying again' + (lf.why ? ' (' + lf.why + ')' : ''), 'warn'); prevWaiting = prevWaiting || 1; return; }
