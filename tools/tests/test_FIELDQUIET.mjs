@@ -54,7 +54,7 @@ const stopWatch = A => A.ev(() => { const M = window.__fq; M.on = false; const c
 const shot = async (A, name) => { if (!SHOT) return; const t = await A.page().$('#_gcJobPick.gc-fh .fh-top'); if (t) await t.screenshot({ path: path.join(SHOT, name + '.png') }); };
 const sched = (A, id, pid, title) => A.ev(([id, pid, title]) => window._gcPmField.saveSched([{ id, pid, title, date: new Date().toLocaleDateString('en-CA'), time: '3:00 PM', assignee: 'Nick Gray', type: 'work', scope: 'company', by: 'Nick Gray', updatedAt: new Date().toISOString() }], []), [id, pid, title]);
 const tabChange = async A => { await A.page().locator('#gc-fh-tabs [data-t="ra-sched"]').first().tap({ timeout: 5000 }).catch(() => {}); await sleep(1500);
-  await A.ev(() => { document.querySelectorAll('.gc-ra-sheet,.gc-to-ov,.gc-fh-sheet,._gcSheetOv,.gcfp-sheet').forEach(o => o.remove()); try { window._gcField.open(); } catch (e) {} }); };
+  await A.ev(() => { document.querySelectorAll('.gc-ra-sheet,.gc-to-ov,.gc-fh-sheet,._gcSheetOv,.gcfp-sheet,#gcpd-sheet').forEach(o => o.remove()); try { window._gcField.open(); } catch (e) {} }); };
 /* the CRM sends waiting lists at a tab change (and on its own timers): tap one now and then until they are in the cloud */
 const sentSoon = async (A, ids, ms) => { const t = Date.now(); let n = 0; while (Date.now() - t < (ms || 120000)) { const c = (cget('schedule') || []).map(x => x && x.id); if (ids.every(id => c.includes(id))) return Math.round((Date.now() - t) / 1000) + 1; if (Date.now() - t > n * 20000) { n++; await tabChange(A); } await sleep(500); } return 0; };
 const inCloud = async (id, ms) => { const t = Date.now(); while (Date.now() - t < ms) { if ((cget('schedule') || []).some(x => x && x.id === id)) return true; await sleep(500); } return false; };
@@ -90,7 +90,7 @@ try {
   }
   await A.ev(() => { const b = document.querySelector('#_gcJobPick.gc-fh .fh-tile'); if (b) b.click(); });   /* a Home tile */
   await sleep(1500);
-  await A.ev(() => { document.querySelectorAll('.gc-ra-sheet,.gc-to-ov,.gc-fh-sheet,._gcSheetOv,.gcfp-sheet').forEach(o => o.remove()); try { window._gcField.open(); } catch (e) {} });
+  await A.ev(() => { document.querySelectorAll('.gc-ra-sheet,.gc-to-ov,.gc-fh-sheet,._gcSheetOv,.gcfp-sheet,#gcpd-sheet').forEach(o => o.remove()); try { window._gcField.open(); } catch (e) {} });
   await sleep(6000);
   const m1 = await stopWatch(A);
   const sent = await sentSoon(A, ['SCHQ1', 'SCHQ2', 'SCHQ3']);
