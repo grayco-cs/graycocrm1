@@ -12,7 +12,7 @@ path = sys.argv[1] if len(sys.argv) > 1 else os.path.join(root, 'index.html')
 src = open(path, encoding='utf-8').read()
 MARK = 'id="gc-patch-portaldocs"'
 MARK2 = 'id="gc-patch-portaldocs2"'
-if MARK in src and MARK2 in src:
+if MARK in src and MARK2 in src and '/* patch PORTALDOCS3: Post job files tile */' in src:
     print('already patched'); sys.exit(0)
 block = open(os.path.join(root, 'tools', 'portaldocs_block.html'), encoding='utf-8').read().rstrip('\n')
 block2 = open(os.path.join(root, 'tools', 'portaldocs2_block.html'), encoding='utf-8').read().rstrip('\n')
@@ -86,10 +86,30 @@ def stage2():
 (function hook(){""")
   assert src.count(MARK2) == 1
 
+MARK3 = '/* patch PORTALDOCS3: Post job files tile */'
+def stage3():
+  # GrayCo Field: the home tile "📄 Post job files — Scan or pick files" (first, for the roles that may post)
+  rep("""  photos: ['📸', 'GrayCo Photos', 'ph'], addjob: ['＋', 'Add job', 'add'],""",
+      """  postfiles: ['📄', 'Post job files — Scan or pick files', 'pf'], """ + MARK3 + """
+  photos: ['📸', 'GrayCo Photos', 'ph'], addjob: ['＋', 'Add job', 'add'],""")
+  rep("""function runTile(k){
+  if (k === 'photos') return openPhotos();""", """function runTile(k){
+  if (k === 'postfiles') { if (W._gcPostDoc) W._gcPostDoc.open({ field: true }); return; }   /* patch PORTALDOCS3 */
+  if (k === 'photos') return openPhotos();""")
+  rep("""m.L.tiles.map(function(t){ var x = TILES[t];""", """((W._gcPostDoc && W._gcPostDoc.canPost()) ? ['postfiles'] : []).concat(m.L.tiles).map(function(t){ var x = TILES[t];""")
+  # an open Field job: the same tile, the job filled in
+  rep("""  var order = [by.progress, by.info,""", """  var order = [(W._gcPostDoc && W._gcPostDoc.canPost()) && mk('postfiles', '📄', 'Post job files'), by.progress, by.info,""")
+  # the desk: the job's Documents list
+  rep("""    document.getElementById('_jdlCreate').onclick=function(){ ov.remove(); window._gcJobCreateDoc(job); };""",
+      """    document.getElementById('_jdlCreate').onclick=function(){ ov.remove(); window._gcJobCreateDoc(job); };
+    try { if (window._gcPostDoc) window._gcPostDoc.attach(body, { pid: job.id }); } catch (e) {}   /* patch PORTALDOCS3: 📄 Post job files on the job's documents */""")
+
 if MARK not in src:
   stage1()
   assert src.count(MARK) == 1
 if MARK2 not in src:
   stage2()
+if MARK3 not in src:
+  stage3()
 open(path, 'w', encoding='utf-8').write(src)
 print('patched')

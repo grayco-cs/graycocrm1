@@ -32,7 +32,8 @@ async function textOf(buf, ext, mime){
   const isPdf = ext === 'pdf' || /pdf/.test(s(mime));
   let t = isPdf ? require('./_lib/pdftext.js').text(buf, { maxChars: 20000 }) : '';
   let via = t ? 'pdf' : '';
-  if (!t) {   /* a scan or a photo: the existing AI reader (the same key sub-doc-read.js uses) — off → nothing is guessed */
+  const img = /^(jpe?g|png|webp|gif)$/.test(ext) || /^image\/(jpeg|png|webp|gif)$/.test(s(mime));
+  if (!t && (isPdf || img)) {   /* a scan or a photo (an Office file is filed by its name and where it was posted from): the existing AI reader (the same key sub-doc-read.js uses) — off → nothing is guessed */
     try {
       const AI = require('./_lib/ai.js');
       if (AI.ready() && buf.length < 15 * 1048576) {

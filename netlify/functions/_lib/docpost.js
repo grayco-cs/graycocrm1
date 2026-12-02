@@ -47,15 +47,20 @@ const KINDS = [   /* [kind, test on the words (file name + text), label] — the
   ['change_order', /\bchange\s*order\b/i, 'Change order'],
   ['addendum', /\baddend(um|a)\b/i, 'Addendum'],
   ['plans', /\b(plan\s*set|drawings?|blue\s*prints?|sheet\s+[a-z]-?\d|floor\s*plans?|elevations?)\b/i, 'Plans'],
+  ['receipt', /\breceipt\b|thank\s+you\s+for\s+(shopping|your\s+purchase)|\bsubtotal\b[\s\S]{0,80}\btax\b/i, 'Receipt'],
   ['invoice', /\binvoice\b|\bpay\s*app(lication)?\b/i, 'Invoice'],
-  ['permit', /\bbuilding\s+permit\b|\bpermit\s*(no|#|number)\b/i, 'Permit'],
+  ['inspection', /\binspection\s+(report|result|record)\b|\binspector\b|\b(passed|failed)\s+inspection\b/i, 'Inspection'],
+  ['permit', /\bbuilding\s+permit\b|\bpermit\s*(no|#|number)\b|\bpermit\b/i, 'Permit'],
+  ['claim', /\bdate\s+of\s+loss\b|\badjuster\b|\bstatement\s+of\s+loss\b|\bproof\s+of\s+loss\b|\bxactimate\b/i, 'Insurance claim paper'],
   ['warranty', /\bwarranty\b/i, 'Warranty'],
   ['scope', /\bscope\s+of\s+work\b/i, 'Scope of work'],
   ['contract', /\bcontract\b|\bagreement\b/i, 'Contract'],
   ['proposal', /\bproposal\b|\bestimate\b/i, 'Proposal']
 ];
 const LABEL = {}; KINDS.forEach(function(k){ LABEL[k[0]] = k[2]; }); LABEL.other = 'Document';
-const SUB_KINDS = { lien: 1, sub_agreement: 1, work_order: 1, scope: 1, coi: 1, w9: 1 };
+const SUB_KINDS = { lien: 1, sub_agreement: 1, work_order: 1, scope: 1 };
+const SUBREF_KINDS = { invoice: 1, coi: 1, w9: 1 };   /* the sub / supplier is read (the invoice router, the sub's profile) — never posted to a portal */
+const NOJOB_KINDS = { coi: 1, w9: 1 };   /* a COI / W-9 belongs to the sub, not to a job */
 const CUST_KINDS = { contract: 1, proposal: 1, warranty: 1 };
 const SIGN_KINDS = { lien: 1, sub_agreement: 1, change_order: 1, work_order: 1 };
 
@@ -77,7 +82,8 @@ function parse(text, fileName){
   const date = field(all, /\b(?:date|dated|through|thru)\b[^0-9\n]{0,12}(\d{1,2}\/\d{1,2}\/\d{2,4}|\d{4}-\d{2}-\d{2})/i);
   return {
     po: po, address: am ? am[0] : '', addrKey: am ? addrKey(am[0]) : '', claim: field(all, /\bclaim\s*(?:#|no\.?|number)?\s*[:#]?\s*([A-Z0-9-]{5,})/i),
-    names: { sub: field(t, /\b(?:sub-?contractor|claimant|company|vendor|from)\s*(?:name)?\s*:\s*([^\n]{3,80})/i), customer: field(t, /\b(?:customer|owner|homeowner|client)\s*(?:name)?\s*:\s*([^\n]{3,80})/i) },
+    invNum: field(all, /\binvoice\s*(?:#|no\.?|number)\s*:?\s*([A-Z0-9-]{2,20})\b/i),
+    names: { sub: field(t, /\b(?:sub-?contractor|claimant|company|vendor|from|bill\s+from|remit\s+to|insured)\s*(?:name)?\s*:\s*([^\n]{3,80})/i), customer: field(t, /\b(?:customer|owner|homeowner|client)\s*(?:name)?\s*:\s*([^\n]{3,80})/i) },
     kind: kind, kinds: kinds, label: LABEL[kind] || 'Document', lien: lien, amount: amount || null, date: date,
     signed: /\/s\/\s*\S|\bsigned\s+by\s*:?\s*[A-Z][a-z]|\bdigitally\s+signed\b|\belectronically\s+signed\b/.test(t),
     sideSub: /\bsub-?contractor\b/i.test(t), sideCust: /\b(home)?owner\b|\bcustomer\b/i.test(t),
@@ -97,6 +103,7 @@ function match(P, data, opts){
   const T = low(opts.text || '');
   /* the job */
   let job = { pid: '', certain: false, why: '', candidates: [] };
+  const noJob = !!NOJOB_KINDS[P.kind];
   if (s(opts.pid)) {
     const p = projects.find(function(x){ return s(x.id) === s(opts.pid); });
     if (p) job = { pid: s(p.id), certain: true, why: 'posted from this job', candidates: [] };
@@ -125,9 +132,9 @@ function match(P, data, opts){
   let kind = P.kind, audience = SUB_KINDS[kind] ? 'sub' : CUST_KINDS[kind] ? 'customer' : /^(plans|addendum)$/.test(kind) ? 'plans' : kind === 'change_order' ? '' : 'office';
   if (kind === 'change_order') audience = P.sideSub && !P.sideCust ? 'sub' : P.sideCust && !P.sideSub ? 'customer' : (opts.subId ? 'sub' : '');
   if (opts.audience === 'sub' || opts.audience === 'customer') audience = opts.audience;
-  /* the sub (sub papers only) */
+  /* the sub (sub papers; and who sent an invoice / COI / W-9) */
   let sub = { id: '', name: '', certain: false, why: '', candidates: [] };
-  if (audience === 'sub') {
+  if (audience === 'sub' || SUBREF_KINDS[kind]) {
     if (s(opts.subId)) { const r = subs.find(function(x){ return s(x.id) === s(opts.subId); }); if (r) sub = { id: s(r.id), name: s(r.company || r.name), certain: true, why: 'posted for this sub', candidates: [] }; }
     if (!sub.id) {
       const named = coKey(P.names.sub);
@@ -149,11 +156,14 @@ function match(P, data, opts){
   const needsSign = !!SIGN_KINDS[kind] && audience !== 'customer' ? !P.signed : (audience === 'customer' && /^(contract|change_order)$/.test(kind) && !P.signed);
   /* the ONE question (the first thing not certain) */
   let question = null;
-  if (!job.pid || !job.certain) question = { ask: 'Which job is this for?', kind: 'job', choices: job.candidates.map(function(c){ return { id: c.pid, label: c.name + (c.po ? ' · PO ' + c.po : '') + (c.address ? ' · ' + c.address : ''), why: c.why }; }) };
+  if (noJob) {   /* a COI / W-9: the sub is what matters (the job is filed too when it is sure) */
+    if (!sub.certain) question = { ask: 'Which sub is this for?', kind: 'sub', choices: sub.candidates.map(function(c){ return { id: c.id, label: c.name }; }) };
+  }
+  else if (!job.pid || !job.certain) question = { ask: 'Which job is this for?', kind: 'job', choices: job.candidates.map(function(c){ return { id: c.pid, label: c.name + (c.po ? ' · PO ' + c.po : '') + (c.address ? ' · ' + c.address : ''), why: c.why }; }) };
   else if (!kindClear) question = { ask: 'What is this paper?', kind: 'kind', choices: ['lien', 'sub_agreement', 'change_order', 'work_order', 'contract', 'plans', 'other'].map(function(k){ return { id: k, label: LABEL[k] || 'Other' }; }) };
   else if (!audience) question = { ask: 'Is this for the customer or for a sub?', kind: 'audience', choices: [{ id: 'customer', label: 'The customer' }].concat(p ? subsOnJob(p).slice(0, 2).map(function(x){ return { id: 'sub:' + x.id, label: x.name + ' (sub)' }; }) : [{ id: 'sub', label: 'A sub' }]) };
   else if (audience === 'sub' && !sub.certain) question = { ask: 'Which sub is this for?', kind: 'sub', choices: sub.candidates.map(function(c){ return { id: c.id, label: c.name }; }) };
-  return { job: job, sub: sub, kind: kind, label: LABEL[kind] || 'Document', audience: audience, dest: dest, needsSign: !!needsSign, certain: !question, question: question,
+  return { noJob: noJob, invNum: P.invNum, vendor: P.names.sub, claim: P.claim, job: job, sub: sub, kind: kind, label: LABEL[kind] || 'Document', audience: audience, dest: dest, needsSign: !!needsSign, certain: !question, question: question,
     amount: P.amount, date: P.date, signed: P.signed, lien: P.lien, po: P.po, address: P.address };
 }
-module.exports = { parse, match, addrKey, coKey, LABEL, SUB_KINDS, CUST_KINDS, SIGN_KINDS };
+module.exports = { parse, match, addrKey, coKey, LABEL, SUB_KINDS, CUST_KINDS, SIGN_KINDS, SUBREF_KINDS, NOJOB_KINDS };
