@@ -69,7 +69,7 @@ try {
     await A.ev(() => { window.dispatchEvent(new Event('online')); Object.defineProperty(document, 'hidden', { configurable: true, get: () => true }); Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' }); document.dispatchEvent(new Event('visibilitychange')); });
     await sleep(1500);
     await A.ev(() => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => false }); Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' }); document.dispatchEvent(new Event('visibilitychange')); window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })); });
-    await p.unroute(RX); }
+  }
   ok(!!(await waitFor(A, () => !!document.querySelector('#_gcJobPick.gc-fh .fh-top') && !!document.querySelector('#gc-fh-tabs[data-ra-bar]'), null, 60000)), 'the Field home opens on the iPhone');
   await waitFor(A, () => (window._crm && window._crm.schedule || []).length >= 2 && (window._crm.leads || []).length >= 1, null, 30000);
   await sleep(8000);   /* the start-up redraws and pulls settle */
