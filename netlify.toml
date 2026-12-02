@@ -61,6 +61,10 @@
 
 # Approvals (patch AP4): an item Wesley and Nick have not answered 24 hours after it reached them goes to the
 # office too. Checked every 15 minutes; the admins and the office are told once.
+# patch AUTOAPPROVE (owner 12/2): the same run — no new timer — sends, from Feb 1 2027 (Admin settings → ✅ Approvals), an item nobody
+# approved / rejected / held 24 h after it entered the list, as if approved (weekday 8 AM–6 PM Central only; never price changes, paid ads,
+# payments / refunds, security or legal items, or one on ⏸ Hold; ⏸ data-entry mode holds everything) and tells the admins + office once
+# ~4 h before. _lib/autoappr.js, docs/AUTOAPPROVE.md
 [functions."approval-escalate"]
   schedule = "*/15 * * * *"
 
