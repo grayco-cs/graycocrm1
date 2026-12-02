@@ -98,7 +98,7 @@ def stage3():
   if (k === 'photos') return openPhotos();""")
   rep("""m.L.tiles.map(function(t){ var x = TILES[t];""", """((W._gcPostDoc && W._gcPostDoc.canPost()) ? ['postfiles'] : []).concat(m.L.tiles).map(function(t){ var x = TILES[t];""")
   # an open Field job: the same tile, the job filled in
-  rep("""  var order = [by.progress, by.info,""", """  var order = [(W._gcPostDoc && W._gcPostDoc.canPost()) && mk('postfiles', '📄', 'Post job files'), by.progress, by.info,""")
+  rep("""  var order = [by.progress, by.info,""", """  var order = [(W._gcPostDoc && W._gcPostDoc.canPost()) && (pm.cust || pm.sub) && mk('postfiles', '📄', 'Post job files'), by.progress, by.info,""")
   # the desk: the job's Documents list
   rep("""    document.getElementById('_jdlCreate').onclick=function(){ ov.remove(); window._gcJobCreateDoc(job); };""",
       """    document.getElementById('_jdlCreate').onclick=function(){ ov.remove(); window._gcJobCreateDoc(job); };

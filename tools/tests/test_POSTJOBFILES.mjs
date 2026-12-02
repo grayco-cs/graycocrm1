@@ -119,7 +119,7 @@ console.log('B. the right audience only');
 console.log('C. GrayCo Field on a phone: the tile, 📷 Scan (mocked camera), offline → online');
 {
   ok(/postfiles: \['📄', 'Post job files — Scan or pick files', 'pf'\]/.test(html) && /if \(k === 'postfiles'\) \{ if \(W\._gcPostDoc\) W\._gcPostDoc\.open\(\{ field: true \}\)/.test(html) && /\['postfiles'\] : \[\]\)\.concat\(m\.L\.tiles\)/.test(html), 'the Field home tile "📄 Post job files — Scan or pick files" (first, for the roles that may post)');
-  ok(/mk\('postfiles', '📄', 'Post job files'\)/.test(html), 'an open Field job has the same tile (the job filled in)');
+  ok(/\(pm\.cust \|\| pm\.sub\) && mk\('postfiles', '📄', 'Post job files'\)/.test(html), 'an open Field job has the same tile (the job filled in) — on the jobs whose portals the person may use');
   const { page } = await newPage(true);
   await page.evaluate(() => window._gcPostDoc.open({ field: true }));
   const geo = await page.evaluate(() => { const r = (s) => document.querySelector(s).getBoundingClientRect(); return { scan: r('[data-gcpd-scan]').height, pick: r('[data-gcpd-pickf]').height, sw: document.documentElement.scrollWidth, cap: document.querySelector('[data-gcpd-cam]').getAttribute('capture') }; });
