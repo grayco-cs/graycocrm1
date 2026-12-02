@@ -1,0 +1,112 @@
+<script src="docver-core.js"></script>   <!-- patch PORTALDOCS: shared with netlify/functions (portal.js, portal-sign.js, portal-access.js, subportal.js, _lib/lien.js) -->
+<script id="gc-patch-portaldocs">
+/* patch PORTALDOCS (owner 12/2): "when i post new documents into jobs the portals update with new ones correct, if the documents are already
+   signed then leave them in portal and this will be a new one, if they arent signed then replace them with the new ones".
+   The rule and the matching key: /docver-core.js (window.GCDocVer) — the portals' servers use the same file.
+   What staff see here (nothing is sent, nothing blocks):
+     · posting a paper (🏠 Portal → 📄 What the customer sees → ⬆ Upload, or switching a file on) → a small note:
+       "Replaces the unsigned Contract v1" / "Contract v1 is signed — this is added as v2";
+     · a new sub agreement for the same sub → the same note;
+     · the version chains on the job's documents lists (📄 What the customer sees, and Documents already on this job):
+       "Contract v1 · Replaced by v2 on Dec 2, 2026 · archived, not on the portal" / "v1 · Signed Nov 3 · kept on the portal" /
+       "v2 (new) · added beside the signed version", with "Keep as a separate paper" on a newer version (it then matches nothing). */
+(function(W){
+'use strict';
+if (W.__GC_PORTALDOCS__) return; W.__GC_PORTALDOCS__ = true;
+var V = W.GCDocVer;
+if (!V) { try { console.warn('[GC] patch PORTALDOCS: docver-core.js did not load'); } catch (e) {} return; }
+function s(v){ return v == null ? '' : String(v).trim(); }
+function esc(v){ return s(v).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function arr(v){ return Array.isArray(v) ? v.filter(function(x){ return x && typeof x === 'object'; }) : []; }
+var CUSTOMER_DOC = /proposal|contract|change.?order|\binvoice|warrant|welcome|faq|completion|certificate of (substantial )?completion|final inspection|sign.?off|lien|waiver|work auth|customer portal|closeout|receipt/i;
+var INTERNAL_DOC = /\bsub(contract(or)?)?\b|subcontract|sub.?agreement|job sheet|w-?9|\bcoi\b|certificate of insurance|onboarding|\bbid|vendor|supplier|\bcost|budget|payroll|commission|internal|operations manual|takeoff|purchase order|timesheet|tax return/i;
+/* what the customer portal would show (the portal card's own rule) */
+function custShown(d){
+  if (!d || d.deleted === true || d.internal === true || d.portalNever === true) return false;
+  if (d.portalShare === true) return true; if (d.portalShare === false) return false;
+  if (/companycam/i.test(s(d.cat) + s(d.source))) return false;
+  var t = s(d.cat) + ' | ' + s(d.name) + ' | ' + s(d.kind);
+  return !INTERNAL_DOC.test(t) && CUSTOMER_DOC.test(t);
+}
+/* the job's signed portal signatures (patch AUTO5 keeps a copy on this device) — a short cache */
+var RQ = { at: 0, v: [] };
+function reqs(){
+  if (Date.now() - RQ.at < 60e3) return Promise.resolve(RQ.v);
+  return Promise.resolve(W.idbGet ? W.idbGet('gc_sign_requests') : null).then(function(v){ if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { v = null; } } RQ = { at: Date.now(), v: arr(v) }; return RQ.v; }, function(){ return RQ.v; });
+}
+function reqsNow(){ if (Date.now() - RQ.at > 60e3) reqs(); return RQ.v; }
+function resolveDocs(docs, filter){ return V.resolve(arr(docs).filter(filter || custShown), { reqs: reqsNow() }); }
+/* the notes for papers just posted (ids not in `before`) */
+function notesFor(docs, before, filter){
+  var res = resolveDocs(docs, filter), out = [];
+  arr(docs).forEach(function(d){ if (before && before[d.id]) return; var n = V.postNote(res, d.id); if (n && out.indexOf(n) < 0) out.push(n); });
+  return out.join(' · ');
+}
+function noteOne(docs, rec, filter){
+  var res = resolveDocs(arr(docs).map(function(d){ return String(d.id) === String(rec.id) ? rec : d; }), filter);
+  return V.postNote(res, rec.id);
+}
+/* the version chains of one job (customer papers + sub agreements) as a small block */
+function agrList(agreements){ return arr(agreements).map(function(a){ return Object.assign({}, a, { type: 'sub_agreement', uploadedAt: a.sentAt || a.createdAt, name: 'Sub agreement — ' + s(a.sub || a.subName) }); }); }
+function chains(res){
+  var out = [];
+  Object.keys(res.chains).forEach(function(k){
+    var infos = res.chains[k].map(function(x){ return res.of(x.r.id); }).filter(Boolean);
+    if (!infos.some(function(i){ return i.versioned; })) return;
+    out.push(infos);
+  });
+  return out;
+}
+function block(docs, o){
+  o = o || {};
+  var res1 = resolveDocs(docs, o.filter), res2 = V.resolve(agrList(o.agreements));
+  var all = chains(res1).concat(chains(res2));
+  if (!all.length) return '';
+  var dark = o.dark === true, mut = dark ? '#8fa8c4' : '#55626F', fg = dark ? '#fff' : '#14202E', bd = dark ? '#1e3a5f' : '#EFEAE0';
+  var h = '<div class="gc-dv" data-gc-docver="1" style="margin:10px 0 12px;border:1px solid ' + bd + ';border-radius:12px;padding:10px 12px;color:' + fg + '">' +
+    '<div style="font-weight:800;font-size:12px;color:' + (dark ? '#f0c451' : '#8A5A00') + ';margin-bottom:4px">🔁 VERSIONS ON THE PORTALS</div>' +
+    '<div style="font-size:12px;color:' + mut + ';margin-bottom:6px">A new version replaces an unsigned one (the old one stays here, archived). A signed one stays on the portal and the new one is added beside it.</div>';
+  all.forEach(function(infos){
+    h += '<div style="border-top:1px solid ' + bd + ';padding:6px 0">';
+    infos.forEach(function(i){
+      var nm = s(i.rec.name || i.rec.title) || i.label;
+      h += '<div data-gc-dv-id="' + esc(i.id) + '" data-gc-dv-state="' + esc(i.state) + '" style="font-size:13px;overflow-wrap:anywhere;' + (i.state === 'replaced' ? 'opacity:.7;' : '') + '">' +
+        (i.state === 'replaced' ? '🗄 ' : i.state === 'kept' ? '✅ ' : '📄 ') + '<b>' + esc(V.chainLine(i)) + '</b> <span style="color:' + mut + '">— ' + esc(nm) + '</span>' +
+        (o.keep && i.state === 'live' && i.version > 1 && !/^subagr:/.test(i.key) ? ' <button type="button" class="gcq-dv-keep" data-id="' + esc(i.id) + '" style="font:inherit;font-size:12px;border:1px solid #C9C2B2;border-radius:8px;background:transparent;color:inherit;padding:2px 8px;cursor:pointer">Keep as a separate paper</button>' : '') +
+        '</div>';
+    });
+    h += '</div>';
+  });
+  return h + '</div>';
+}
+/* a small note that does not block (role=status, gone after a few seconds) */
+function flash(text){
+  if (!s(text)) return;
+  try {
+    var el = document.createElement('div'); el.setAttribute('role', 'status'); el.setAttribute('data-gc-docver-note', '1'); el.textContent = '🔁 ' + text;
+    el.style.cssText = 'position:fixed;left:16px;right:16px;bottom:calc(16px + env(safe-area-inset-bottom,0px));z-index:100050;max-width:520px;margin:0 auto;background:#0F1D2F;color:#fff;border-radius:12px;padding:12px 14px;font:600 14px/1.4 Inter,-apple-system,sans-serif;box-shadow:0 6px 24px rgba(0,0,0,.25);pointer-events:none';
+    document.body.appendChild(el); setTimeout(function(){ try { el.remove(); } catch (e) {} }, 7000);
+  } catch (e) {}
+}
+/* a new sub agreement (Documents → Sub agreement): what the rule does with the earlier one for the same sub */
+function agrNote(job, rec){
+  var list = agrList(arr(job && job.subAgreements).filter(function(a){ return a.id !== rec.id; }).concat([rec]));
+  var res = V.resolve(list.map(function(a){ return a.id === rec.id ? Object.assign({}, a, { docVerRule: true }) : a; }));
+  return V.postNote(res, rec.id);
+}
+/* the job's documents list: a line under each file of a chain */
+function decorate(root, docs){
+  try {
+    var resC = resolveDocs(docs), resO = resolveDocs(docs, function(d){ return d && d.deleted !== true && !custShown(d); });   /* customer portal papers / the rest (each portal on its own) */
+    Array.prototype.forEach.call(root.querySelectorAll('[data-id]:not(.gcq-dv-keep)'), function(b){
+      var id = b.getAttribute('data-id'), inf = resC.of(id) || resO.of(id); if (!inf || !inf.versioned || b.querySelector('[data-gc-dv-line]')) return;
+      var ln = document.createElement('div'); ln.setAttribute('data-gc-dv-line', inf.state); ln.textContent = V.chainLine(inf);
+      ln.style.cssText = 'font-size:11px;color:' + (inf.state === 'replaced' ? '#f59e0b' : '#8fa8c4') + ';margin-top:3px;overflow-wrap:anywhere';
+      var host = b.querySelector('span:last-child') || b; host.appendChild(ln);
+    });
+  } catch (e) {}
+}
+reqs();
+W._gcDocVer = { custShown: custShown, reqs: reqs, reqsNow: reqsNow, notesFor: notesFor, noteOne: noteOne, block: block, flash: flash, agrNote: agrNote, decorate: decorate, resolveDocs: resolveDocs };
+})(window);
+</script>

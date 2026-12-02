@@ -1,0 +1,82 @@
+// netlify/functions/doc-post.js — patch PORTALDOCS2: 📄 Post a document / ➕ Make a document (the CRM's 💎 menu, a job's 👷 Subs & portal,
+// the Field 🔧 Sub portal sheet). Signed in to the CRM (staff), and only staff who may post to portals (never the Marketing Manager,
+// never crew / field-only roles — gc_staff role, not names).
+//   POST { action:'read', items:[{ ref, name, mime }], pid?, subId? } → each paper read (the PDF's own words: _lib/pdftext.js; a scan /
+//        photo: the existing AI reader _lib/ai.js when it is set up) and matched (_lib/docpost.js): job, sub, kind, where it goes, ✍️,
+//        CERTAIN or the one question. Nothing is written.
+//   POST { action:'sign-post', pid, subId, kind, title, docRef, docName, amount, invId, through, holdMs } → the sub's ✍️ paper to sign
+//        (_lib/subsign.js: the version rule, the portal card, the e-mail with the portal link through the existing gate)
+//   POST { action:'undo', id } · { action:'release', id } · { action:'signed' } (the signed copies the CRM files on the job)
+'use strict';
+require('./_lib/pause').install();
+const A = require('./_lib/auto-common.js');
+const DP = require('./_lib/docpost.js');
+const SS = require('./_lib/subsign.js');
+const { s, low, clip, arr } = A;
+const JH = { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' };
+function J(code, body){ return { statusCode: code, headers: JH, body: JSON.stringify(body) }; }
+function canPost(who){
+  const R = require('./_lib/staff-role.js');
+  if (!who || who.ok === false || who.marketing === true || low(who.role) === 'marketing' || low(who.profile) === 'marketing') return false;
+  if (R.isOfficeOrAdmin(who)) return true;
+  return !/crew|field|labor|helper|tech|driver|viewer|read.?only/.test(low(who.role));
+}
+async function fileBuf(ref){
+  const m = /^sb:crm-files\/([0-9a-f]{64})\.([a-z0-9]{1,5})$/.exec(s(ref)); if (!m) return null;
+  const k = s(process.env.SUPABASE_SERVICE_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY), url = s(process.env.SUPABASE_URL || 'https://ieeonhpfahmwwecizdut.supabase.co').replace(/\/$/, '');
+  const h = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(k) ? { apikey: k, Authorization: 'Bearer ' + k } : { apikey: k };
+  try { const r = await fetch(url + '/storage/v1/object/crm-files/' + m[1] + '.' + m[2], { headers: h }); if (!r.ok) return null; return { buf: Buffer.from(await r.arrayBuffer()), ext: m[2] }; } catch (e) { return null; }
+}
+const TEXT_TOOL = { name: 'paper_text', description: 'The words printed on this construction paper.', input_schema: { type: 'object', properties: { text: { type: 'string', description: 'the printed words, in reading order, as plain text' } }, required: ['text'] } };
+async function textOf(buf, ext, mime){
+  const isPdf = ext === 'pdf' || /pdf/.test(s(mime));
+  let t = isPdf ? require('./_lib/pdftext.js').text(buf, { maxChars: 20000 }) : '';
+  let via = t ? 'pdf' : '';
+  if (!t) {   /* a scan or a photo: the existing AI reader (the same key sub-doc-read.js uses) — off → nothing is guessed */
+    try {
+      const AI = require('./_lib/ai.js');
+      if (AI.ready() && buf.length < 15 * 1048576) {
+        const media = isPdf ? 'application/pdf' : (/png/.test(ext) ? 'image/png' : 'image/jpeg');
+        const r = await AI.ask({ tool: TEXT_TOOL, maxTokens: 3000, effort: 'low', timeoutMs: 25000, content: [{ type: isPdf ? 'document' : 'image', source: { type: 'base64', media_type: media, data: buf.toString('base64') } }, { type: 'text', text: 'Give the printed words of this paper exactly as printed (no guessing) with the paper_text tool.' }] });
+        if (r.ok && r.out && s(r.out.text)) { t = s(r.out.text).slice(0, 20000); via = 'ai'; }
+      }
+    } catch (e) {}
+  }
+  return { text: t, via: via };
+}
+exports.handler = async function(event){
+  event = event || {};
+  if (event.httpMethod === 'OPTIONS') return { statusCode: 200, headers: JH, body: '' };
+  if (event.httpMethod !== 'POST') return J(405, { ok: false, error: 'POST only.' });
+  const who = await A.core().gcStaffAuth(event);
+  if (!who.ok) return J(who.statusCode || 401, { ok: false, error: who.error });
+  if (!canPost(who)) return J(403, { ok: false, error: 'Posting documents to the portals is for the office, the PMs and the admins.' });
+  let b = {}; try { b = JSON.parse(event.body || '{}') || {}; } catch (e) { return J(400, { ok: false, error: 'Bad request' }); }
+  const act = s(b.action), by = s(who.name) || who.email;
+  try {
+    if (act === 'read') {
+      const C = A.core(), data = await C.crmData(true);
+      try { const ex = await C.kvRead(['subs', 'vendors']); data.subs = ex.subs; data.vendors = ex.vendors; } catch (e) {}
+      const out = [];
+      for (const it of arr(b.items).slice(0, 12)) {
+        const f = await fileBuf(it.ref);
+        if (!f) { out.push({ ref: s(it.ref), name: clip(it.name, 140), ok: false, error: 'The file could not be read.' }); continue; }
+        const tx = await textOf(f.buf, f.ext, it.mime);
+        const P = DP.parse(tx.text, it.name);
+        if (s(b.kind) && (DP.LABEL[s(b.kind)] || s(b.kind) === 'other')) { P.kind = s(b.kind); P.kinds = [P.kind]; P.label = DP.LABEL[P.kind] || 'Document'; }   /* the person answered "What is this paper?" / ➕ Make a document */
+        const M = DP.match(P, data, { pid: b.pid, subId: b.subId, text: tx.text + '\n' + s(it.name), audience: b.audience });
+        out.push({ ref: s(it.ref), name: clip(it.name, 140), ok: true, via: tx.via, read: { po: P.po, address: P.address, claim: P.claim, sub: P.names.sub, kind: P.kind, amount: P.amount, date: P.date, signed: P.signed, lien: P.lien }, match: M });
+      }
+      return J(200, { ok: true, items: out });
+    }
+    if (act === 'sign-post') {
+      const r = await SS.create({ pid: b.pid, subId: b.subId, sub: b.sub, kind: b.kind, title: b.title, docRef: b.docRef, docName: b.docName, amount: b.amount, invId: b.invId, through: b.through, docSlot: b.docSlot, urgent: b.urgent === true, holdMs: +b.holdMs || 0, by: by });
+      return J(r.ok ? 200 : (r.status || 502), r);
+    }
+    if (act === 'undo') { const r = await SS.undo(s(b.id), by); return J(r.ok ? 200 : 409, r); }
+    if (act === 'release') return J(200, await SS.release(s(b.id)));
+    if (act === 'signed') return J(200, { ok: true, items: await SS.signedForCrm() });
+    return J(400, { ok: false, error: 'Bad request' });
+  } catch (e) { return J(500, { ok: false, error: 'Something went wrong: ' + clip(e && e.message || e, 120) }); }
+};
+exports._t = { canPost: canPost, textOf: textOf };

@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <script src="/gc-address.js"></script>
+<script>/* patch PORTALDOCS2: the "Sign in your GrayCo portal" e-mail link (#job=…&sign=<id>) — kept through sign-in, then the paper opens */try{var m=/[#&]sign=([A-Za-z0-9_.:%-]{3,120})/.exec(location.hash||'');if(m)sessionStorage.setItem('gc_sign_go',decodeURIComponent(m[1]));}catch(e){}</script>
 <script src="/portal-signup.js"></script>   <!-- PORTALSIGNUP: "New here? Sign up" (Customer / Subcontractor / Supplier / Other) -->
 <script>
 /* patch LOGO: the GrayCo header on every document view in the portal (customer portal + sub portal): logo at the left, name, phone, licenses */
@@ -1691,7 +1692,16 @@ function kept(el, k, ck){ if (ck) { el.checked = !!keep[k]; el.addEventListener(
 function itemBox(x){
   var box = h('div', { class: 'es-item', 'data-id': x.id, 'data-status': x.status }, [
     window.gcDocHead ? window.gcDocHead() : null,
-    h('div', { class: 'row' }, [h('b', { text: x.label + ': ' + x.title }), x.status === 'pending' ? h('span', { class: 'pill now', text: 'To sign' }) : x.status === 'signed' ? h('span', { class: 'pill ok', text: '✓ Signed' }) : h('span', { class: 'pill skip', text: 'Not signed' })])]);
+    h('div', { class: 'row' }, [h('b', { text: x.label + ': ' + x.title }), x.status === 'pending' ? h('span', { class: 'pill now', text: 'To sign' }) : x.status === 'signed' ? h('span', { class: 'pill ok', text: '✓ Signed' }) : x.status === 'replaced' ? h('span', { class: 'pill skip', text: 'Replaced' }) : h('span', { class: 'pill skip', text: 'Not signed' })])]);
+  if (x.status === 'replaced') {   /* patch PORTALDOCS: a replaced version can never be signed — point to the new one */
+    var to = x.replaced && x.replaced.to;
+    box.appendChild(h('div', { class: 'muted', 'data-gc-replaced': '1', text: 'This document was replaced' + (x.replaced && x.replaced.at ? ' on ' + dt(String(x.replaced.at).slice(0, 10) + 'T12:00:00') : '') + ' — open the new one.' }));
+    if (to && (to.id || to.doc)) box.appendChild(h('button', { type: 'button', class: 'btn gold', 'data-gc-open-new': to.id || 'docs', text: 'Open the new one' + (to.title ? ': ' + to.title : ''), on: { click: function(){
+      if (to.id) { var el = document.querySelector('#gcesign .es-item[data-id="' + String(to.id).replace(/["\\]/g, '') + '"]'); if (el && el.scrollIntoView) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
+      var tb = document.querySelector('#tabs button[data-tab="docs"]'); if (tb) tb.click();
+    } } }));
+    return box;
+  }
   var chs = x.choices && x.choices.length ? x.choices : null, pickEls = {}, sensEl = null;   /* patch SDS: Approve / Do not use on each product */
   if (x.lines && x.lines.length && !chs) box.appendChild(h('table', { class: 'es-lines' }, [h('tbody', null, x.lines.map(function(l){ return h('tr', null, [h('td', { text: l.l }), h('td', { text: l.r || '' })]); }))]));
   if (chs) {
@@ -1783,7 +1793,7 @@ function itemBox(x){
 }
 function paint(){
   var items = (D && D.items) || [];
-  var todo = items.filter(function(x){ return x.status === 'pending'; }), done = items.filter(function(x){ return x.status !== 'pending'; });
+  var todo = items.filter(function(x){ return x.status === 'pending'; }), done = items.filter(function(x){ return x.status !== 'pending' && x.status !== 'replaced'; }), gone = items.filter(function(x){ return x.status === 'replaced'; });   /* patch PORTALDOCS */
   if (!items.length) { if (card && card.parentNode) card.parentNode.removeChild(card); card = null; }
   else {
     var c = card || h('section', { class: 'card es', id: 'gcesign' }); c.innerHTML = '';
@@ -1792,6 +1802,7 @@ function paint(){
     if (note._top) c.appendChild(h('div', { class: 'sel-msg', id: 'gcesign-msg', text: note._top }));
     if (todo.length) { var a = h('div', { class: 'es-sec', id: 'gcesign-todo' }); todo.forEach(function(x){ a.appendChild(itemBox(x)); }); c.appendChild(a); }
     if (done.length) { var b = h('div', { class: 'es-sec', id: 'gcesign-done' }, [h('h3', { text: '📄 Signed papers' })]); done.forEach(function(x){ b.appendChild(itemBox(x)); }); c.appendChild(b); }
+    if (gone.length) { var g = h('div', { class: 'es-sec', id: 'gcesign-replaced' }, [h('h3', { text: 'Replaced papers' })]); gone.forEach(function(x){ g.appendChild(itemBox(x)); }); c.appendChild(g); }   /* patch PORTALDOCS */
     c.appendChild(h('div', { class: 'muted', text: 'Questions about a paper? Call ' + ((D.pm && D.pm.name) || 'your Project Manager') + (D.pm && D.pm.phone ? ' at ' + D.pm.phone : '') + ' or the office at ' + OFFICE + '.' }));
     card = c;
   }

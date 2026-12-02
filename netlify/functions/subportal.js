@@ -2408,6 +2408,7 @@ function daysUntil(d){ const t = ymd(d); if (!t) return null; return Math.ceil((
 // Everything a subcontractor may see of their own work with GrayCo, from the CRM.
 // Only once GrayCo has linked the portal account to the CRM record (Approved Subs → "CRM record"):
 // sign-up e-mails are not verified, so a matching name or e-mail alone never opens anyone's pay.
+function DOCVER(){ return require('../../docver-core.js'); }   /* patch PORTALDOCS */
 async function myWork(profile){
   const data = await crmData();
   const subs = crmSubList(data);
@@ -2447,9 +2448,19 @@ async function myWork(profile){
   });
   const agreements = [];
   projects.forEach(function(p){
-    arr(p.subAgreements).filter(function(a){ return isMine(a.sub); }).forEach(function(a){
+    /* patch PORTALDOCS (owner 12/2): only THIS sub's agreements on the job (as before), then the rule (/docver-core.js): a newer one replaces
+       an unsigned one (archived on the CRM job, not shown here); a signed one (the sub or GrayCo signed) stays and the new one is "v2 (new)" */
+    const mineA = arr(p.subAgreements).filter(function(a){ return isMine(a.sub); });
+    let dres = null; try { dres = DOCVER().resolve(mineA.map(function(a){ return Object.assign({}, a, { type: 'sub_agreement', subId: s(crm.id), uploadedAt: a.sentAt || a.createdAt }); })); } catch (e) { dres = null; }
+    mineA.forEach(function(a){
+      const inf = dres && dres.of(a.id);
+      if (inf && inf.state === 'replaced') return;
+      const sg = DOCVER().signOf(a);
       agreements.push({ id: s(a.id), job: s(p.name), amount: money(a.amount), scope: s(a.scope).slice(0, 3000),
-        terms: s(a.terms).slice(0, 2000), date: ymd(a.createdAt) });
+        terms: s(a.terms).slice(0, 2000), date: ymd(a.createdAt),
+        version: inf && inf.versioned ? inf.version : undefined, isNew: inf && inf.isNew ? true : undefined,
+        signed: sg.signed ? (sg.at || true) : undefined,
+        label: inf && inf.versioned ? DOCVER().portalTitle('Sub agreement', inf).replace(/^Sub agreement — /, '') : (sg.signed ? 'Signed' + (sg.at ? ' ' + DOCVER().fmt(sg.at) : '') : '') });
     });
   });
 
@@ -3119,6 +3130,7 @@ exports.handler = async function (event) {
   }
 };
 /* patch SYS: the CRM's 🏗 Bid portal tab (bid-hub.js) works on the same rows with the same helpers — one copy of each */
+exports._docver = { myWork: function(pr){ return myWork(pr); } };   /* patch PORTALDOCS: tests */
 exports._sv = { svUnconfirmed, svConfirm, svResend, SV_MSG, svConfirmCode };   /* + patch LATECODE */   /* SIGNUPVERIFY: portal-access / sub-accounts / tests */
 exports._papers = { paperToken, paperUser, cleanPaper, signupPapers, signupUpload, PAPER_TYPES };   /* patch SIGNUPPAPERS: tests */
 exports._hub = { appTip: appTip, autoOpened: autoOpened, crmPapersOf: function(){ return crmPapersOf.apply(null, arguments); }, mergeCrm: mergeCrm, kvListUpd, matReqsOpen, matReqDecide, inviteSend, withSupplierMaterials, noPrices, crmSiteWalkPush, poSync, poData, poView, poLink, poCands, poCacheClear: function(){ poCache = null; kvCache = null; }, kvRead, listRows, eq, inList, getRow, upsertRows, rowFor, crmSubs, crmData, crmSubList, sendMail, mailHtml, esc, okEmail, PORTAL_ORIGIN, saveCollection, isGone, subJobView, subPlans, plansOf, subScope, signAll, isDraft, papersMissing, plansImport, plansGuess, bidLines,
