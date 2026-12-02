@@ -120,11 +120,13 @@ const assert = require('assert');
   await p.waitForTimeout(1500);
   assert.ok(await ev(() => window.__perf.renders) >= 1, 'orbiting renders');
   // the orbit glides to a stop (damping) and is drawn sharp once more, then nothing (software rendering is slow: up to 30 s)
-  let idle2 = -1, waited = 0;
-  for (; waited < 30000; waited += 1500) { await ev(() => { window.__perf.renders = 0; }); await p.waitForTimeout(1500); idle2 = await ev(() => window.__perf.renders); if (idle2 <= 1) break; }
-  assert.ok(idle2 <= 1, `idle again after orbiting: ${idle2} renders in 1.5 s (after ${waited} ms)`);
-  await ev(() => { window.__perf.renders = 0; }); await p.waitForTimeout(2000);
-  assert.ok(await ev(() => window.__perf.renders) <= 1, 'and stays idle');
+  // (two quiet 2 s windows in a row: on a loaded machine one slow software frame can fall in a window by itself)
+  let idle2 = -1, waited = 0, quiet = 0;
+  for (; waited < 45000 && quiet < 2; waited += 2000) { await ev(() => { window.__perf.renders = 0; }); await p.waitForTimeout(2000); idle2 = await ev(() => window.__perf.renders); quiet = idle2 <= 1 ? quiet + 1 : 0; }
+  assert.equal(quiet, 2, `idle again after orbiting: ${idle2} renders in the last 2 s (after ${waited} ms)`);
+  await ev(() => { window.__perf.renders = 0; }); await p.waitForTimeout(3000);
+  const idle3 = await ev(() => window.__perf.renders);
+  assert.ok(idle3 <= 1, `and stays idle (${idle3} renders in 3 s)`);
   await ev(() => PlanBuilder.setView('plan'));
 
   assert.deepEqual(errs, [], 'no page errors');
