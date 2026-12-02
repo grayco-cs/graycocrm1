@@ -10,7 +10,29 @@ const K_PRJ = id => 'pb.project.v1.' + id;
 const K_CAT = 'pb.catalog.v1';
 const K_LAST = 'pb.last.v1';
 
-function get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } }
+// A plan is saved after the edits stop (SAVE_IDLE ms), not on every edit: each save writes the whole plan into localStorage
+// (and, inside the CRM, every write is announced to the CRM page). Anything that reads the saved jobs, a page being closed or
+// hidden, and a direct saveProject() write the waiting save first; deleting a job drops it.
+export const SAVE_IDLE = 500;
+let pend = null, pendT = 0;
+export function saveProjectSoon(p, done) {
+  if (pend && pend.p.id !== p.id) flushSave();
+  pend = { p, done }; clearTimeout(pendT); pendT = setTimeout(flushSave, SAVE_IDLE);
+}
+export function flushSave() {
+  clearTimeout(pendT); pendT = 0;
+  const x = pend; pend = null; if (!x) return true;
+  const ok = saveProject(x.p);
+  if (x.done) { try { x.done(ok); } catch (e) { /* ignore */ } }
+  return ok;
+}
+export function savePending() { return !!pend; }
+if (typeof window !== 'undefined') {
+  window.addEventListener('pagehide', flushSave);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) flushSave(); });
+}
+
+function get(k, d) { if (pend && (k === K_INDEX || k === K_LAST || k === K_PRJ(pend.p.id))) flushSave(); try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } }
 function put(k, v) {
   try { localStorage.setItem(k, JSON.stringify(v)); return true; }
   catch (e) { console.warn('Save failed', e); return false; }
@@ -19,6 +41,7 @@ function put(k, v) {
 export function listProjects() { return get(K_INDEX, []).sort((a, b) => String(b.updated).localeCompare(String(a.updated))); }
 export function loadProject(id) { const p = get(K_PRJ(id), null); return p ? normalize(p) : null; }
 export function saveProject(p) {
+  if (pend) { if (pend.p.id === p.id) { const x = pend; pend = null; clearTimeout(pendT); pendT = 0; const ok = saveProject(p); if (x.done) { try { x.done(ok); } catch (e) { /* ignore */ } } return ok; } flushSave(); }
   p.updated = new Date().toISOString();
   const ok = put(K_PRJ(p.id), p);
   if (!ok) return false;
@@ -30,6 +53,7 @@ export function saveProject(p) {
   return true;
 }
 export function deleteProject(id) {
+  if (pend && pend.p.id === id) { pend = null; clearTimeout(pendT); pendT = 0; }
   try { localStorage.removeItem(K_PRJ(id)); } catch (e) { /* ignore */ }
   put(K_INDEX, get(K_INDEX, []).filter(x => x.id !== id));
 }
@@ -98,6 +122,7 @@ export function storageUse() {
 }
 // Take every job out of this browser (keeps the catalog, price lists and price memory).
 export function clearAllJobs() {
+  pend = null; clearTimeout(pendT); pendT = 0;
   listProjects().forEach(p => deleteProject(p.id));
   try { localStorage.removeItem('pb.projects.v1'); localStorage.removeItem('pb.last.v1'); } catch (e) { /* ignore */ }
 }

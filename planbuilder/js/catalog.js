@@ -126,7 +126,20 @@ const BASE_CATALOG = [
 
 export const DEFAULT_CATALOG = BASE_CATALOG.concat(LIBRARY.filter(p => !BASE_CATALOG.some(b => b.id === p.id)));
 
-export function findProduct(catalog, id) { return catalog.find(p => p.id === id) || null; }
+// By id, through an index of the catalog (the plan and the takeoff look products up thousands of times per draw). The index is
+// only a hint: a hit is checked against the catalog itself, and anything else falls back to the plain search, so an edited,
+// added or removed product is always found as before.
+const _idx = new WeakMap();
+export function findProduct(catalog, id) {
+  if (!catalog || id == null) return (catalog || []).find(p => p.id === id) || null;
+  let m = _idx.get(catalog);
+  if (!m || m.n !== catalog.length) { m = { n: catalog.length, at: new Map() }; catalog.forEach((p, i) => { if (p && !m.at.has(p.id)) m.at.set(p.id, i); }); _idx.set(catalog, m); }
+  const i = m.at.get(id);
+  if (i !== undefined && catalog[i] && catalog[i].id === id) return catalog[i];
+  const k = catalog.findIndex(p => p.id === id);
+  if (k >= 0) m.at.set(id, k);
+  return k >= 0 ? catalog[k] : null;
+}
 export function categoryName(id) { const c = CATEGORIES.find(c => c[0] === id); return c ? c[1] : id; }
 
 // CSV columns, in order. Same columns are written by export and read by import.

@@ -10,7 +10,22 @@ import { surfaceCanvas } from './surfaces.js';
 
 function RB(w, h, d, r = 0.04) {
   const m = Math.min(w, h, d) / 2 - 0.002, rr = Math.max(0.001, Math.min(r, m));
-  return rr < 0.008 ? new THREE.BoxGeometry(w, h, d) : new RoundedBoxGeometry(w, h, d, 2, rr);
+  return rr < 0.008 ? new THREE.BoxGeometry(w, h, d) : roundedBox(w, h, d, 2, rr);
+}
+// Rounded boxes are the slowest shapes to make, and a rebuild of the 3D (after every edit) makes the same ones again.
+// One geometry per exact size is shared (never changed after it is made; marked keepGeo so a rebuild does not dispose it);
+// sizes not used by the last build are let go when the next one starts (sweepRoundedBoxes).
+const RBC = new Map(); let rbGen = 0;
+export function roundedBox(w, h, d, seg, r) {
+  const k = w + '|' + h + '|' + d + '|' + seg + '|' + r;
+  let e = RBC.get(k);
+  if (!e) { const g = new RoundedBoxGeometry(w, h, d, seg, r); g.userData.keepGeo = true; e = { g, gen: rbGen }; RBC.set(k, e); }
+  e.gen = rbGen;
+  return e.g;
+}
+export function sweepRoundedBoxes() {
+  RBC.forEach((e, k) => { if (e.gen < rbGen) { e.g.dispose(); RBC.delete(k); } });
+  rbGen++;
 }
 const M = {};
 const mat = (k, f) => M[k] || (M[k] = f());

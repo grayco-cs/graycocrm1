@@ -36,7 +36,7 @@ export class Plan2D {
 
   resize() {
     const r = this.cv.parentElement.getBoundingClientRect();
-    const dpr = window.devicePixelRatio || 1;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);   // phones at 3×: 2× is as sharp to the eye with half the pixels to draw
     this.cv.width = Math.max(1, Math.round(r.width * dpr)); this.cv.height = Math.max(1, Math.round(r.height * dpr));
     this.cv.style.width = r.width + 'px'; this.cv.style.height = r.height + 'px';
     this.dpr = dpr; this.w = r.width; this.h = r.height;
@@ -60,10 +60,24 @@ export class Plan2D {
     this.view.ox = sx - w.x * this.view.scale; this.view.oy = sy - w.y * this.view.scale;
     this.drawSoon();
   }
-  // Zoom and pan can fire many events per screen frame; draw once per frame.
-  drawSoon() {
+  // Zoom, pan, drags and the tools' rubber bands can fire many events per screen frame; draw once per frame.
+  // overlay: only the tool's rubber band / preview / snap mark moved (the drawing did not change): the drawing is put back
+  // from the copy kept by the last full draw and the overlay drawn on it (big plans: the whole plan is not drawn again)
+  drawSoon(overlay) {
+    if (!overlay) this._fullSoon = true;
     if (this._drawRaf) return;
-    this._drawRaf = requestAnimationFrame(() => { this._drawRaf = 0; this.draw(); });
+    this._drawRaf = requestAnimationFrame(() => { this._drawRaf = 0; const full = this._fullSoon; this._fullSoon = false; if (full || !this.drawOverlay()) this.draw(); });
+  }
+  // The key of what the kept copy shows besides the model (a full draw refreshes the copy after any model change).
+  _baseKey() { const v = this.view, sel = this.app.selection; return [v.scale, v.ox, v.oy, this.w, this.h, this.dpr, this._colorKey, this.app.tool, sel ? sel.kind + ':' + sel.id : '', this.level && this.level.id, this.app.showRoofs, this.app.showDims].join('|'); }
+  drawOverlay() {
+    const B = this._base;
+    if (!B || !B.ok || B.project !== this.app.project || B.key !== this._baseKey() || B.cv.width !== this.cv.width || B.cv.height !== this.cv.height) return false;
+    const c = this.ctx, dpr = this.dpr || 1;
+    c.setTransform(1, 0, 0, 1, 0, 0); c.drawImage(B.cv, 0, 0);
+    c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    this.drawTools();
+    return true;
   }
 
   // ---------- snapping ----------
@@ -217,19 +231,25 @@ export class Plan2D {
     const d = this.drag;
     if (d) {
       if (d.kind === 'pan') { this.view.ox = d.ox + P.sx - d.sx; this.view.oy = d.oy + P.sy - d.sy; this.drawSoon(); return; }
-      if (d.onMove) { d.onMove(P, e); d.moved = true; this.draw(); return; }
-      if (d.kind === 'umove') { const u = this.level.underlay; u.x = d.x0 + P.w.x - d.sx; u.y = d.y0 + P.w.y - d.sy; d.moved = true; this.draw(); return; }
+      if (d.onMove) { d.onMove(P, e); d.moved = true; this.drawSoon(); return; }
+      if (d.kind === 'umove') { const u = this.level.underlay; u.x = d.x0 + P.w.x - d.sx; u.y = d.y0 + P.w.y - d.sy; d.moved = true; this.drawSoon(); return; }
       return this.selectDrag(P, e);
     }
-    if (this.dragRect) { this.dragRect.b = this.snapWorld(P.w, e); this.draw(); this.app.status(this.rectInfo()); return; }
-    if (this.measure && !this.measure.done) { this.measure.b = this.snapWorld(P.w, e, this.measure.a); this.draw(); this.app.status('Distance: ' + fmtFtIn(dist(this.measure.a, this.measure.b))); return; }
-    if (this.app.tool === 'select') { const h = this.hit(P.w); this.hover = h; this.cv.style.cursor = this.spaceDown ? 'grab' : (h ? (h.kind.includes('end') || h.kind.includes('pt') || h.kind.includes('corner') ? 'crosshair' : 'move') : 'default'); }
+    if (this.dragRect) { this.dragRect.b = this.snapWorld(P.w, e); this.drawSoon(true); this.app.status(this.rectInfo()); return; }
+    if (this.measure && !this.measure.done) { this.measure.b = this.snapWorld(P.w, e, this.measure.a); this.drawSoon(true); this.app.status('Distance: ' + fmtFtIn(dist(this.measure.a, this.measure.b))); return; }
+    if (this.app.tool === 'select') {
+      const h = this.hit(P.w), was = this.hover; this.hover = h;
+      this.cv.style.cursor = this.spaceDown ? 'grab' : (h ? (h.kind.includes('end') || h.kind.includes('pt') || h.kind.includes('corner') ? 'crosshair' : 'move') : 'default');
+      // with the select tool nothing on the plan follows the pointer but the hover highlight: draw only when that changes
+      const same = (a, b) => a === b || (!!a && !!b && a.kind === b.kind && (a.obj || a.wall || a.room || a.roof || a.item) === (b.obj || b.wall || b.room || b.roof || b.item) && a.end === b.end && a.i === b.i);
+      if (same(h, was)) return;
+    }
     if (this.app.tool === 'wall' || this.app.tool === 'roompoly') {
       const from = this.chain ? this.chain.pts[this.chain.pts.length - 1] : (this.poly && this.poly.length ? this.poly[this.poly.length - 1] : null);
       this.mouse.snap = this.snapWorld(P.w, e, from);
       if (from) this.app.status(`Length ${fmtFtIn(dist(from, this.mouse.snap))} — type a length and press Enter, or click. Double-click / Esc to finish.`);
     }
-    this.drawSoon();
+    this.drawSoon(this.app.tool !== 'select');   // a tool following the pointer: its overlay only
   }
 
   onUp(e) {
@@ -460,8 +480,7 @@ export class Plan2D {
         break;
       }
     }
-    this.app.refresh(false, true);
-    this.draw();
+    this.app.refresh(false, true);   // redraws on the next frame (once, however many moves came in)
   }
 
   rectInfo() {
@@ -489,12 +508,20 @@ export class Plan2D {
   // ================= drawing =================
   draw() {
     const c = this.ctx, dpr = this.dpr || 1;
+    if (this._drawRaf) { cancelAnimationFrame(this._drawRaf); this._drawRaf = 0; }   // drawn now: no second draw this frame
     if (!this.app.project) return;
     c.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const css = getComputedStyle(document.documentElement);
-    const col = n => css.getPropertyValue(n).trim();
-    this.colors = { existing: col('--plan-existing') || '#9aa0a6', newWork: col('--plan-new') || '#d9822b', bg: col('--plan-bg'), grid: col('--plan-grid'), grid5: col('--plan-grid5'), wall: col('--plan-wall'), wallExt: col('--plan-wall-ext'), text: col('--plan-text'), sel: col('--accent'), ghost: col('--plan-ghost'), dim: col('--plan-dim') };
+    // the theme colors are read again only when the theme (or the print look) changes: reading them every frame forces
+    // a style pass over the whole page
+    const de = document.documentElement, ck = de.className + '|' + (de.dataset.theme || '') + '|' + (document.body ? document.body.className : '');
+    if (!this.colors || this._colorKey !== ck) {
+      const css = getComputedStyle(de);
+      const col = n => css.getPropertyValue(n).trim();
+      this.colors = { existing: col('--plan-existing') || '#9aa0a6', newWork: col('--plan-new') || '#d9822b', bg: col('--plan-bg'), grid: col('--plan-grid'), grid5: col('--plan-grid5'), wall: col('--plan-wall'), wallExt: col('--plan-wall-ext'), text: col('--plan-text'), sel: col('--accent'), ghost: col('--plan-ghost'), dim: col('--plan-dim') };
+      this._colorKey = ck;
+    }
     const C = this.colors;
+    this._phased = this.phased();   // once per draw, not once per wall
     c.fillStyle = C.bg; c.fillRect(0, 0, this.w, this.h);
     this.drawGrid();
     this.drawUnderlay();
@@ -508,7 +535,18 @@ export class Plan2D {
     if (!archOff) this.drawRoomLabels();
     if (this.app.drawPlanLayers) this.app.drawPlanLayers(this);   // plan-set layers + unverified marks (planset.js)
     this.drawSelectionDims();
+    this._keepBase();
     this.drawTools();
+  }
+  // Keep a copy of the drawing without the tool overlay, while a tool that follows the pointer is in use.
+  _keepBase() {
+    const t = this.app.tool;
+    if (!/^(wall|roompoly|opening|item|wd|measure|room|roof)$/.test(t) || this.cv.width < 2) { if (this._base) this._base.ok = false; return; }
+    let B = this._base;
+    if (!B) { const cv = document.createElement('canvas'); B = this._base = { cv, ctx: cv.getContext('2d') }; }
+    if (B.cv.width !== this.cv.width || B.cv.height !== this.cv.height) { B.cv.width = this.cv.width; B.cv.height = this.cv.height; }
+    B.ctx.setTransform(1, 0, 0, 1, 0, 0); B.ctx.clearRect(0, 0, B.cv.width, B.cv.height); B.ctx.drawImage(this.cv, 0, 0);
+    B.ok = true; B.project = this.app.project; B.key = this._baseKey();
   }
 
   // A picture (scan, sketch, photo of a plan, satellite view) under the drawing, at a set scale.
@@ -590,7 +628,7 @@ export class Plan2D {
     this.level.walls.forEach(w => {
       const poly = this.wallPoly(w).map(p => this.toScreen(p));
       c.beginPath(); poly.forEach((p, i) => i ? c.lineTo(p.x, p.y) : c.moveTo(p.x, p.y)); c.closePath();
-      const ph = w.phase || 'new', phased = this.phased();
+      const ph = w.phase || 'new', phased = this._phased;
       if (ph === 'demo') { c.setLineDash([5, 4]); c.strokeStyle = '#d0392b'; c.lineWidth = 1.5; c.stroke(); c.setLineDash([]); c.globalAlpha = 0.12; c.fillStyle = '#d0392b'; c.fill(); c.globalAlpha = 1; return; }
       c.fillStyle = phased && ph === 'existing' ? C.existing : phased && ph === 'new' ? C.newWork : (w.exterior ? C.wallExt : C.wall); c.fill();
       if (phased && ph === 'existing') { c.save(); c.clip(); c.strokeStyle = 'rgba(0,0,0,.25)'; c.lineWidth = 1; c.beginPath(); for (let k = -400; k < 400; k += 6) { c.moveTo(poly[0].x + k, poly[0].y - 200); c.lineTo(poly[0].x + k + 200, poly[0].y); } c.stroke(); c.restore(); }
