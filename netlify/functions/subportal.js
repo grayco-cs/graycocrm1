@@ -89,6 +89,7 @@ function subJobView(j, trades){
   const v = Object.assign({}, j);
   delete v.log; delete v.archivedFrom; delete v.scopeAsks; delete v.scopeReview;   /* patch SUBSIMPLE: staff only (who was asked about what) */
   delete v._po; delete v.poHistory; delete v.poNoMatch; delete v.poNoMatchBy; delete v.poNoMatchAt; delete v.crmProjectAuto; delete v.crmProjectAt; delete v.crmProjectBy; delete v.poAssignedAt;   /* patch BIDPO: staff only */
+  delete v.dueNotify; delete v.dueSetBy; delete v.dueSetVia; delete v.dueAutoAt;   /* patch BIDDUE: staff only (who moved the date, the 🔔 notify mark) */
   delete v.internalNotes; delete v.crmFileRefs; delete v.ourDue; delete v.ourDueTime;   /* patch PLANREQ-F: subs see only the sub due date */ if (!v.showOwnerGc) delete v.ownerGc;   /* patch PLANREQ-E: internal notes never; the owner / GC only when GrayCo ticks "show it" */
   if (v.siteWalk && typeof v.siteWalk === 'object') v.siteWalk = pick(v.siteWalk, ['date', 'time', 'location', 'mandatory']);   /* never the RSVP list */
   const mine = (Array.isArray(trades) ? trades : []).map(function(x){ return low(x); }).filter(Boolean);   /* arr() keeps objects only */
@@ -871,7 +872,13 @@ async function saveCollection(who, key, upsert, del, ctx){
         if (key === 'jobs') {   /* patch LD2: a draft stays a draft until "Publish to bid portal" */
           const old = existing[rec.id] && existing[rec.id].data;
           const publish = rec._publish === true; delete rec._publish;
-          if (old) ['leadInbox', 'specDocs', 'sourceLink', 'createdBy', 'createdByName', 'createdAt', 'resultMailed', 'dueReminderAt', 'dueSetAt', 'dueSetBy'].forEach(function(k){ if (rec[k] === undefined && old[k] !== undefined) rec[k] = old[k]; });   /* + patch BIDSITE3: the e-mail stamps */
+          if (old) ['leadInbox', 'specDocs', 'sourceLink', 'createdBy', 'createdByName', 'createdAt', 'resultMailed', 'dueReminderAt', 'dueSetAt', 'dueSetBy', 'dueSetVia', 'dueNotify', 'dueAutoAt'].forEach(function(k){ if (rec[k] === undefined && old[k] !== undefined) rec[k] = old[k]; });   /* + patch BIDSITE3: the e-mail stamps */
+          /* patch BIDDUE: the page saves the WHOLE job it loaded (up to a minute old). Its due date is the one it loaded (_baseDue) but the job's
+             date moved since (the CRM lead's bid date, 📂 Manage, an addendum) → the page did not change the date: the newer one stays (a
+             stale page put 12/2 back over the CRM's 12/4, stamped as a person's change and told the subs) */
+          const bd = typeof rec._baseDue === 'string' ? rec._baseDue : null; delete rec._baseDue;
+          const dk = function(x){ return s(x && x.bidDueDate).slice(0, 10) + '|' + s(x && x.bidDueTime); };
+          if (old && bd !== null && dk(rec) === bd && dk(old) !== bd) ['bidDueDate', 'bidDueTime', 'ourDue', 'ourDueTime', 'dueSetAt', 'dueSetBy', 'dueSetVia', 'dueNotify', 'dueAutoAt'].forEach(function(k){ if (old[k] !== undefined) rec[k] = old[k]; else delete rec[k]; });
           if (rec.showSupplierMaterials !== undefined) rec.showSupplierMaterials = rec.showSupplierMaterials === true;
           /* patch BIDSITE3 C: marked WON / LOST → the result e-mails (each once per job; their switches decide) */
           if (old && !isDraft(old) && low(rec.status) !== low(old.status) && /^(won|lost)$/i.test(s(rec.status))) {
@@ -905,6 +912,7 @@ async function saveCollection(who, key, upsert, del, ctx){
           }
           if (old && arr(rec.plansLinks).filter(function(l){ return SV().visible(l, 'link'); }).length > arr(old.plansLinks).filter(function(l){ return SV().visible(l, 'link'); }).length) notes.push({ kind: 'plans-added', jobId: rec.id });   /* patch NOLINKS: a GrayCo-only link is no notice to subs */
           if (old && (s(old.bidDueDate).slice(0, 10) !== s(rec.bidDueDate).slice(0, 10) || s(old.bidDueTime) !== s(rec.bidDueTime))) { rec.dueSetAt = new Date().toISOString(); rec.dueSetBy = who.email; }   /* patch BIDREMIND2: a person set it — the Lead Inbox re-sync keeps it (_lib/bid-portal.js) */
+          if (old && (s(old.bidDueDate).slice(0, 10) !== s(rec.bidDueDate).slice(0, 10) || s(old.bidDueTime) !== s(rec.bidDueTime))) { delete rec.dueSetVia; if (!isDraft(old)) delete rec.dueNotify; }   /* patch BIDDUE: a person's own change here (the subs are told just below) */
           if (old && !isDraft(old) && (s(old.bidDueDate).slice(0, 10) !== s(rec.bidDueDate).slice(0, 10) || s(old.bidDueTime) !== s(rec.bidDueTime)))   /* patch PLANREQ-D: the bid due date changed on the bid site */
             notes.push({ kind: 'due-changed', jobId: rec.id, from: s(old.bidDueDate).slice(0, 10) ? s(old.bidDueDate).slice(0, 10) + (s(old.bidDueTime) ? ' ' + s(old.bidDueTime) : '') : 'no due date', who: { email: who.email, name: s(who.profile && who.profile.name) || who.email } });   /* patch PLANREQ: a 🔗 plan link added on the bid site → whoever asked hears */
         }
