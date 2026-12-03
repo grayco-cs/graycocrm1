@@ -8330,7 +8330,7 @@ W.__GC_STATUSFIX__ = { isTerm:isTerm, norm:norm, sig:sig, stampChanged:stampChan
   firstYear:firstYear, jobYearOf:jobYearOf, stats:function(){ return Object.assign({}, stats); }, _last:LAST };
 })(window);
 </script>
-<!-- GrayCo CRM Build: 33.418-2026-12-03-r93 -->
+<!-- GrayCo CRM Build: 33.419-2026-12-03-r94 -->
 <script>
 /* ===== PERFORMANCE GOVERNOR (must run first) — tames dozens of timers + observers ===== */
 (function(){
@@ -9302,7 +9302,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   window.GC.isUserActive = function(){ return window.__GC_IS_ACTIVE__; };
 
   console.log("[GC] Conservative perf guards active.");
-  console.log("[GC] Build 33.418-2026-12-03-r93");
+  console.log("[GC] Build 33.419-2026-12-03-r94");
   console.log("[GC] Paid-to-date badges DISABLED — use 💎 → 💰 Project Payments.");
 })();
 
@@ -9350,7 +9350,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   // This used to do parseInt("33.1-2026-07-10-v71") -> 33 and compare it against
   // a unix timestamp, so the test was always false and the update bar NEVER
   // appeared. Anyone leaving the CRM open kept running an old build forever.
-  var BUILD_ID = "33.418-2026-12-03-r93"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
+  var BUILD_ID = "33.419-2026-12-03-r94"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
   window.__GC_BUILD_ID__ = BUILD_ID;
   try{ localStorage.setItem('gc_build_id', BUILD_ID); }catch(e){}
 
@@ -187739,8 +187739,11 @@ function isAdmin(){ try { return !!(W.__GC_AUTH__ && W.__GC_AUTH__.isAdmin && W.
 function signedIn(){ try { return !!(W.__GC_AUTH__ && W.__GC_AUTH__.email()); } catch (e) { return false; } }
 function when(iso){ var t = Date.parse(iso || ''); if (!t) return ''; try { return new Date(t).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); } catch (e) { return s(iso); } }
 function toast(msg, bad){
-  try { var t = D.createElement('div'); t.setAttribute('data-gc-keep', '1'); t.textContent = msg;
-    t.style.cssText = 'position:fixed;left:50%;bottom:22px;transform:translateX(-50%);z-index:100200;background:' + (bad ? '#7f1d1d' : '#78350f') + ';color:#fff;padding:10px 16px;border-radius:10px;font:600 13px Inter,sans-serif;box-shadow:0 6px 24px rgba(0,0,0,.3);max-width:90vw';
+  /* PBBUILD: the data-entry note never takes a tap (patch PBBUILD, owner 12/3: "the build button doesnt work"): taps go through it to the
+     button under it, and over the 📐 PlanBuilder frame it shows at the top, not over PlanBuilder's Build / Estimate buttons */
+  try { var t = D.createElement('div'); t.setAttribute('data-gc-keep', '1'); t.setAttribute('data-gc-pausetoast', '1'); t.textContent = msg;
+    var pbUp = false; try { var pf = D.querySelector('#gc-pb-mount iframe'); if (pf) { var pr = pf.getBoundingClientRect(); pbUp = pr.width > 40 && pr.height > 40 && pr.bottom > 0 && pr.top < (W.innerHeight || 0); } } catch (e) {}
+    t.style.cssText = 'position:fixed;left:50%;' + (pbUp ? 'top:12px' : 'bottom:22px') + ';transform:translateX(-50%);z-index:100200;pointer-events:none;background:' + (bad ? '#7f1d1d' : '#78350f') + ';color:#fff;padding:10px 16px;border-radius:10px;font:600 13px Inter,sans-serif;box-shadow:0 6px 24px rgba(0,0,0,.3);max-width:90vw';
     D.body.appendChild(t); later(function(){ try { t.remove(); } catch (e) {} }, 4500); } catch (e) {}
 }
 /* patch PAUSEFIX: "Could not change it: 503". The 503 never came from the server (its errors always carry words): it was the
