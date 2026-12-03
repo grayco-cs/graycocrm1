@@ -51,7 +51,7 @@ const TYPES = {
 const VIA = {
   'coi-request': 'coi_request', 'customer-needs': 'customer_doc_request', 'customer-needs-reminder': 'customer_doc_request',
   'ins-followup': 'insurance_doc_request', 'mortgage': 'insurance_doc_request', 'claims': 'insurance_doc_request',
-  'bid-results': 'bid_results_request', 'bid-send': 'bid', 'maint-invoice': 'invoice', 'warranty-ticket': 'warranty', 'warranty-48h': 'warranty',
+  'w9_reply': 'other', 'bid-results': 'bid_results_request', 'bid-send': 'bid', 'maint-invoice': 'invoice', 'warranty-ticket': 'warranty', 'warranty-48h': 'warranty',
   'referral': 'news', 'followup': 'followup', 'dispatch': 'internal', 'daily-plan': 'internal', 'lead-alert': 'internal', 'crm-health': 'internal',
   'oncall-page': 'internal', 'sms-relay': 'internal', 'bid-reply-alert': 'internal', 'est-price-watch': 'internal'
 };

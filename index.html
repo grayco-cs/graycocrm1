@@ -97058,7 +97058,7 @@ console.log('[GC] Approve sticks — one click, saved to device + cloud, invoice
           +'✅ <b>The blank W-9 is here and ready to send</b> ('+(w9.companyCopyRev||'Rev. March 2024')+')'
           +(w9.stored?(' · plus your own upload: <b>'+String(w9.stored.name)+'</b>'):'')+'</div>'
         +'<div style="display:flex;gap:8px;flex-wrap:wrap">'
-          +'<a href="/w9/GrayCo-W-9-4ad8a7807c2d45df.pdf" target="_blank" rel="noreferrer" style="background:#166534;color:#fff;text-decoration:none;border-radius:7px;padding:9px 14px;font-size:12px;font-weight:800">📄 Open our W-9 ↗</a>'
+          +'<a href="/w9/GrayCo-W-9-4ad8a7807c2d45df.pdf" target="_blank" rel="noreferrer" style="background:#166534;color:#fff;text-decoration:none;border-radius:7px;padding:9px 14px;font-size:12px;font-weight:800">📄 Blank W-9 for subs ↗</a>' + (window._gcW9 ? window._gcW9.buttons({}) : '')   /* patch W9AUTO */
           +'<a href="/w9/GrayCo-W-9-4ad8a7807c2d45df.pdf" download="IRS-Form-W-9.pdf" style="background:#0f2440;color:#fff;text-decoration:none;border-radius:7px;padding:9px 14px;font-size:12px;font-weight:800">⬇ Download to send</a>'
           +'<a href="'+IRS_W9+'" target="_blank" rel="noreferrer" style="background:#334;color:#fff;text-decoration:none;border-radius:7px;padding:9px 14px;font-size:12px;font-weight:800">Check irs.gov for a newer revision ↗</a>'
           +'<button id="_cdW9Up" style="background:#166534;color:#fff;border:none;border-radius:7px;padding:9px 14px;font-size:12px;font-weight:800;cursor:pointer">⬆ Store a copy in the CRM</button>'
@@ -134641,7 +134641,7 @@ function officeMe(){ if(isAdmin()) return false; var u = myUser(); return myEmai
 window._gcApOfficeMe = officeMe;
 /* patch APOFFICE4 (owner 10/30): every customer / outside-facing approval is the office's own at once, at any step, and her
    approval is final; owner money / permission kinds never are. Same lists as netlify/functions/_lib/office-kinds.js. */
-var AP4K_OFFICE = ["portal_publish","portal_link","portal_docs","portal_post","weekly_update","sub_contact","gcp_link","invoice","final_invoice","final_reminder","payment_reminder","invoice_statement","maint_invoice","pay_app","gcp_payapp_invoice","proposal_send","sign_contract","contract","estimate_followup","maint_quote","selection_sign","walkthrough_sign","gcp_co_contract","document","thank_you","review_request","lead_first_contact","welcome","next_steps","appt_confirm","appt_reminder","closeout","checkup","progress_update","anniversary","warranty_check","cneeds_remind","winback","mail_followup","brain_email","maintenance","applicant_reply","lien_waiver","sub_lien_request","bp_notice","gcp_coi","gcp_inspect","mkt_campaign","newsletter","social_post","soc_week","mkt_neighbor","mkt_event","mkt_giveaway","mkt_outreach","mkt_page","lead_assign","assign_estimator","assign_pm","sub_doc_request","gcp_co_nudge","sign_co_nudge","maint_outreach","maint_repair","maint_reminder","preq_change","preq_project","preq_reply","preq_decline","portal_signup"];   /* patch OFFFIX1: lead assignment is office work */
+var AP4K_OFFICE = ["portal_publish","portal_link","portal_docs","portal_post","weekly_update","sub_contact","gcp_link","invoice","final_invoice","final_reminder","payment_reminder","invoice_statement","maint_invoice","pay_app","gcp_payapp_invoice","proposal_send","sign_contract","contract","estimate_followup","maint_quote","selection_sign","walkthrough_sign","gcp_co_contract","document","thank_you","review_request","lead_first_contact","welcome","next_steps","appt_confirm","appt_reminder","closeout","checkup","progress_update","anniversary","warranty_check","cneeds_remind","winback","mail_followup","brain_email","maintenance","applicant_reply","lien_waiver","sub_lien_request","bp_notice","gcp_coi","gcp_inspect","mkt_campaign","newsletter","social_post","soc_week","mkt_neighbor","mkt_event","mkt_giveaway","mkt_outreach","mkt_page","lead_assign","assign_estimator","assign_pm","sub_doc_request","gcp_co_nudge","sign_co_nudge","maint_outreach","maint_repair","maint_reminder","preq_change","preq_project","preq_reply","preq_decline","portal_signup","w9_reply"];   /* patch OFFFIX1: lead assignment is office work */
 var AP4K_ADMIN = ["offer_letter","refcredit","refgift","mkt_payout","mkt_ad","mkt_addraft","mkt_experiment","mkt_feature"];
 var AP4K_ADMIN_RE = /payroll|pay_?run|pay_?stub|paycheck|pay_?week|pay_?change|pay_?rate|raise|wage|bank|cash|owner_?draw|^draw|delete|merge|staff|access|permission|role|override/, AP4K_PREFIX = /^sign_[a-z0-9_]+$/;
 function ap4kKind(x){ return low(x && typeof x === 'object' ? x.kind : x); }
@@ -148423,7 +148423,7 @@ function embedHtml(r){
     var st9 = cd.w9 && cd.w9.stored;
     return '<div id="gc-adm-w9" class="w" style="color:#334155;margin-top:4px">' + (st9 ? chip(true, 'On file') + ' ' + esc(st9.name || 'W-9') + (st9.savedAt ? ' · ' + esc(new Date(st9.savedAt).toLocaleDateString()) : '') : chip(false, '', 'Not uploaded yet')) + '</div>'
       + '<div style="display:flex;gap:8px;margin-top:6px"><button type="button" class="gc-adm-btn" id="gc-adm-w9-up"' + (fnOf('_gcStoreCompanyDoc') ? '' : ' disabled') + '>' + (st9 ? 'Replace' : 'Upload') + ' signed W-9 (PDF)</button>'
-      + '<button type="button" class="gc-adm-btn ghost" id="gc-adm-w9-open"' + (fnOf('_gcOpenCompanyDocuments') ? '' : ' disabled') + '>Company Documents</button></div>';
+      + '<button type="button" class="gc-adm-btn ghost" id="gc-adm-w9-open"' + (fnOf('_gcOpenCompanyDocuments') ? '' : ' disabled') + '>Company Documents</button>' + (W._gcW9 ? W._gcW9.buttons({}) : '') + '</div>';   /* patch W9AUTO */
   }
   if (r.embed === 'compliance') return '<div id="gc-adm-comp" class="gc-adm-comp">Loading…</div>';
   if (r.embed === 'checklist') {
@@ -182806,6 +182806,7 @@ function drawerHtml0(l){
     + (c.phone ? '<a class="b" style="text-decoration:none;display:inline-block;padding:9px 11px;border:1px solid #d6d3ea;border-radius:8px;font:700 13px Arial;color:#241968" data-d="log" data-k="call" href="tel:' + esc(c.phone.replace(/[^0-9+]/g, '')) + '">📞 Call</a><a class="b" style="text-decoration:none;display:inline-block;padding:9px 11px;border:1px solid #d6d3ea;border-radius:8px;font:700 13px Arial;color:#241968" data-d="log" data-k="text" href="sms:' + esc(c.phone.replace(/[^0-9+]/g, '')) + '">💬 Text</a>' : '')
     + (c.email ? '<a class="b" style="text-decoration:none;display:inline-block;padding:9px 11px;border:1px solid #d6d3ea;border-radius:8px;font:700 13px Arial;color:#241968" data-d="log" data-k="email" target="_blank" rel="noopener" href="' + esc(llMailHref(l, c)) + '" title="Opens Gmail with this lead\'s CRM copy address in Bcc — keep it there and the e-mail is saved on the lead">✉️ E-mail</a>' : '')   /* patch LEADLOG: the Bcc */
     + (c.phone && W._gcTexts ? '<button type="button" class="b" data-d="llgc">🏢 Text from the GrayCo number</button>' : '')
+    + (c.email && W._gcW9 ? W._gcW9.leadButton(l, c) : '')   /* patch W9AUTO */
     + '<button type="button" class="b" data-d="lognote">📝 Log a call / note</button>' + (typeof W._gcCustomer360 === 'function' ? '<button type="button" class="b" data-d="cust">👤 Customer</button>' : '') + (typeof W._gcVisitNotes === 'function' ? '<button type="button" class="b" data-d="visit">🎤 Visit notes (talk or type)</button>' : '') + '</div><div class="note gcll-cap">' + LL_CAP + (c.email ? ' <button type="button" class="gcll-lnk" data-d="llcheck">↻ Check for e-mail</button>' : '') + '</div>' + llStrip(l, c) + '</section>'   /* patch LEADLOG */
     /* bid info */
     + '<section><h4>⏰ Bid</h4><div class="kv"><span>Due:</span> ' + (s(l.bidDue) ? esc(s(l.bidDue).replace('T', ' ')) + ' ' + dueChip(l) : '<b style="color:#b45309">NOT FOUND — add it</b>') + '</div>'
@@ -188483,7 +188484,10 @@ T('coi_request', 'Certificate of Insurance (COI) Request', 'Subcontractor', ['co
   checks(['Commercial general liability (limits per our subcontract)', 'Workers’ compensation (or a valid exemption)', 'Auto liability, if vehicles are used on site', GCO + ' named as certificate holder' + ', and additional insured where the subcontract requires']) +
   p('Please e-mail it to our office or call {office_phone} with questions. Work cannot start and payments cannot be released without a current certificate.'));
 
-T('w9_request', 'W-9 Request to Subcontractor', 'Subcontractor', ALL, false,
+T('grayco_w9', 'GrayCo\u2019s W-9 (dated today)', 'Company & Internal', ALL, true,   /* patch W9AUTO: a PDF made by the server — the buttons open it, this page is only the fallback */
+  title('GrayCo\u2019s W-9') + p('GrayCo\u2019s W-9 is the signed IRS form from 📁 Company documents → 🧾 Tax, dated today. Open it with 📄 GrayCo W-9 dated today (Company documents → Tax, or ➕ Make a document → GrayCo\u2019s W-9).'));
+
+T('w9_request', 'Ask a sub for their W-9 (W-9 Request to Subcontractor)', 'Subcontractor', ALL, false,
   title('W-9 Request') + info([['To (subcontractor / vendor)', '____________________'], ['Date', '{date}']]) +
   p('Please complete and return an IRS Form W-9 so we can set you up for payment and year-end reporting. Payments cannot be released until we have it on file.') +
   p('Please return it to our office (or upload it in your GrayCo portal if you were invited). Questions: {office_phone}. Do not e-mail your full tax ID in the body of an e-mail.'));
@@ -188746,6 +188750,7 @@ T("vendor_po", "Purchase Order", "Vendors & Purchasing", ["insurance", "resident
 T("credit_app", "Vendor Credit / Account Setup", "Vendors & Purchasing", ["insurance", "residential", "commercial"], false, l2([["title", "Vendor Account Setup", "Information GrayCo gives a supplier to open an account"], ["info", [["Company", "GrayCo Construction Services, LLC"], ["Billing e-mail", "{billing_email}"], ["Office phone", "{office_phone}"], ["License #", "{license}"], ["Date", "{date}"]]], ["info", [["Vendor", "&nbsp;"], ["Account #", "&nbsp;"], ["Terms", "&nbsp;"], ["Tax exempt?", "&nbsp;"], ["Authorized buyers", "&nbsp;"]]], ["p", "Every purchase needs a GrayCo job PO. Purchases without a PO are not authorized."], ["sigs", "GrayCo (officer)", "Vendor"]]));
 function builtins(){ return L; }
 function byId(id){ id = s(id); for (var i = 0; i < L.length; i++) if (L[i].id === id || L[i].file === id) return L[i]; return null; }
+function isW9T(id){ var b = byId(id); return !!b && b.id === 'gcb_grayco_w9'; }   /* patch W9AUTO */
 function metaOf(t){ return { id: t.id, file: t.file, name: t.name, category: t.category, scope: t.scope, jobTypes: t.jobTypes.slice(), clientFacing: t.clientFacing, editable: true, builtin: true, kind: 'html' }; }
 
 /* ── the merged list: the cloud's (a loaded .json and anything seeded) + every built-in not there yet ── */
@@ -188753,6 +188758,7 @@ function readIndex(){ return sb(IDX).then(function(v){ var t = v; if (v && v.tem
 function merged(list){
   var have = {}, out = (list || []).filter(Boolean).slice();
   out.forEach(function(x){ have[s(x.id)] = 1; });
+  out = out.map(function(x){ return x && (x.id === 'gcb_w9_request' || x.id === 'gcb_grayco_w9') && byId(x.id) ? Object.assign({}, x, { name: byId(x.id).name }) : x; });   /* patch W9AUTO: the clear names on a list seeded before */
   L.forEach(function(t){ if (!have[t.id]) out.push(metaOf(t)); });
   return out;
 }
@@ -188844,11 +188850,12 @@ function openWin(html, print){
   try { w.document.open(); w.document.write(html); w.document.close(); if (print) ST.call(W, function(){ try { w.focus(); w.print(); } catch (e) {} }, 500); } catch (e) {}
   return w;
 }
-function preview(id, pid, print){ return render(id, pid).then(function(r){ if (!r) { toast('Could not open that document.', true); return null; } openWin(r.page, print); return r; }); }
+function preview(id, pid, print){ if (isW9T(id) && W._gcW9) return W._gcW9.open().catch(function(){ return null; });   /* patch W9AUTO */ return render(id, pid).then(function(r){ if (!r) { toast('Could not open that document.', true); return null; } openWin(r.page, print); return r; }); }
 
 /* ── save to the job's 📁 Files & Docs (projectDocs) ── */
 function b64(str){ try { return btoa(unescape(encodeURIComponent(str))); } catch (e) { return ''; } }
 function saveToJob(id, pid){
+  if (isW9T(id) && W._gcW9) return W._gcW9.toJob(pid);   /* patch W9AUTO: the dated PDF, not a page */
   if (!pid) { toast('Open a job first.', true); return Promise.resolve(null); }
   return render(id, pid).then(function(r){
     if (!r) { toast('Could not make that document.', true); return null; }
@@ -188871,6 +188878,7 @@ function saveToJob(id, pid){
 
 /* ── send: a client-facing paper goes to the job's own customer through ✅ Approvals (never straight out) ── */
 function send(id, pid){
+  if (isW9T(id) && W._gcW9) { W._gcW9.sendForJob(pid); return Promise.resolve({ ok: true, form: true }); }   /* patch W9AUTO: a reply on ✅ Approvals (the box asks where to) */
   if (!pid) { toast('Open a job first.', true); return Promise.resolve({ ok: false }); }
   if (paused()) { toast('⏸ Data-entry mode is on — nothing is sent. Use 💾 Save to job instead.', true); return Promise.resolve({ ok: false, paused: true }); }
   var b = byId(id); if (b && !b.clientFacing) { toast('That one is for internal / sub use — print it or save it to the job.', true); return Promise.resolve({ ok: false }); }
@@ -189249,7 +189257,7 @@ function entries(){
   slot({ id: 'sds', folder: 'safety', title: 'Safety Data Sheets (SDS) binder', desc: 'One PDF with the SDS for every hazardous product we use (Safety Program §5).', kind: 'safety', expiry: false, access: 'all', shareGc: false });
   /* every document in the CRM's library: HR → HR, marketing → Marketing, everything else → Legal & contracts */
   lib().forEach(function(t){
-    if (!t || !t.id || t.id === 'gcb_toolbox') return;
+    if (!t || !t.id || t.id === 'gcb_toolbox' || t.id === 'gcb_grayco_w9') return;   /* patch W9AUTO: GrayCo's W-9 lives in 🧾 Tax */
     gen({ id: t.id, folder: folderOfCat(t.category), title: s(t.name), desc: s(t.category), cat: s(t.category), access: 'all', shareGc: false, kind: folderOfCat(t.category) === 'hr' ? 'hr' : 'legal', builtin: true });
   });
   gen({ id: 'company_info', folder: 'company', title: 'Company information sheet', desc: 'Legal name, address, phone, licenses — for vendor set-up forms, bids and GCs.', access: 'all', shareGc: false, kind: 'company' });
@@ -189430,6 +189438,7 @@ function rowSlot(e){
   var h = '<div class="row" data-entry="' + esc(e.id) + '"><div class="t">' + esc(e.title) + (st ? bd(st.k, st.t) : '') + (accessOf(e) === 'office' ? bd('off', 'Admin + office only') : '') + (sharedOf(e) ? bd('gc', 'Shared with GCs') : '') + '</div>'
     + '<div class="w">' + esc(e.desc) + (d ? '<br>On file: <b>' + esc(d.name || d.title) + '</b> · added ' + day(d.at) : '') + '</div><div class="acts">'
     + (d ? btn('open-up', d.id, '👁 View / download') : (ed ? '' : '<span class="w">Not uploaded yet — ask the office.</span>'))
+    + (e.id === 'w9' && W._gcW9 ? W._gcW9.rowButtons(!!d) : '')   /* patch W9AUTO: GrayCo's W-9 dated today */
     + (ed ? btn('form', e.id, d ? '⬆ Replace' : '⬆ Upload', d ? 'g' : 'y') : '')
     + (ed && d ? btn('gear', e.id, '⚙ Settings', 'g') : '')
     + arr(e.more).map(function(m){ return '<a class="g" href="' + esc(m[1]) + '" target="_blank" rel="noreferrer">' + esc(m[0]) + '</a>'; }).join('') + '</div>';
@@ -236195,6 +236204,7 @@ function make(o){
   function fromPay(){ var r = arr(crm().invoices || crm().invs).filter(function(x){ return String(x.id) === q('pay').value; })[0]; if (!r) return; q('amt').value = String(r.amt != null ? r.amt : r.amount || ''); q('thru').value = s(r.through || r.workThrough || r.paidDate || r.date).slice(0, 10); q('chk').value = s(r.checkNo || r.check || ''); }
   q('job').onchange = paySel; q('sub').onchange = paySel; q('pay').onchange = fromPay; paySel();
   q('fill').onclick = function(){
+    if (q('tpl').value === 'gcb_grayco_w9' && W._gcW9) { W._gcW9.makeCard(q('edit'), { pid: q('job').value }); return; }   /* patch W9AUTO */
     var tid = q('tpl').value, jp = q('job').value, sb = subById(q('sub').value), t = tplList().filter(function(x){ return x.id === tid; })[0] || { id: tid, name: 'Document' };
     if (!W._gcDocLib || !W._gcDocLib.render) { flash('The Forms & Docs library is still loading — try again in a moment.'); return; }
     W._gcDocLib.render(tid, jp).then(function(r){
@@ -273477,5 +273487,156 @@ W._gcAwardSub = { MARK: MARK, onJobs: onJobs, refresh: refresh, watch: watch, ma
   sweep: sweep, sweepAll: sweepAll, setPick: setPick, pickSheet: pickSheet, linkSheet: linkSheet, strip: strip, infoLine: infoLine, todoItems: todoItems, estPackages: estPackages,
   isWon: isWon, isReverted: isReverted, tkey: tkey,
   state: function(){ return { log: LOG.slice(-60), unlinked: UNLINKED, created: CREATED.map(function(r){ return r.id; }), me: ME, jobsAt: JOBS.at, staff: canStaff(), award: canAward() }; } };
+})();
+</script>
+<script id="gc-patch-w9auto">
+/* __GC_PATCH_W9AUTO__ — patch W9AUTO (owner 12/3: "we should have automatic w9s created with current date for requests
+   from companies" · "once i click create w9 on document it should …"). GrayCo's W-9, signed and dated TODAY, wherever the
+   CRM offers it — made by the server (netlify/functions/w9-dated.js) from the signed W-9 in 📁 Company documents → 🧾 Tax;
+   only its date changes; kept in the private file storage, opened through a short-lived link.
+     W._gcW9.open() / .download()           → today's copy (the CRM's viewer / a download), GrayCo-W-9-<YYYY-MM-DD>.pdf
+     W._gcW9.file()                         → a File of it (for an e-mail the CRM builds)
+     W._gcW9.sendForm(host, ctx)            → an inline "Send GrayCo's W-9 (dated today) to …" box → a reply on ✅ Approvals
+                                              (never sent from here: an admin or the office approves it)
+     W._gcW9.toJob(pid)                     → 💾 the dated copy in the job's Files & Docs
+     W._gcW9.makeCard(host, { pid })        → ➕ Make a document → "GrayCo's W-9 (dated today)"
+   Who may open it follows the signed W-9's own setting (admins + the office by default — it carries the tax ID); anyone on
+   the staff may put a reply on ✅ Approvals. No popups, no timers: the server is asked only when someone taps. */
+(function(){
+'use strict';
+var W = window, D = document;
+if (W.__GC_W9AUTO__) return; W.__GC_W9AUTO__ = true;
+var FN = '/.netlify/functions/w9-dated', ST = W.setTimeout;
+function s(v){ return v == null ? '' : String(v).trim(); }
+function low(v){ return s(v).toLowerCase(); }
+function esc(v){ return String(v == null ? '' : v).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function okEmail(e){ return /^[^@\s,;<>"]+@[^@\s,;<>"]+\.[a-z]{2,}$/i.test(s(e)); }
+function ymdLocal(){ var d = new Date(); try { var p = {}; new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(d).forEach(function(x){ p[x.type] = x.value; }); return p.year + '-' + p.month + '-' + p.day; } catch (e) { return d.toISOString().slice(0, 10); } }
+function nice(day){ try { return new Date(s(day || ymdLocal()) + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }); } catch (e) { return s(day); } }
+function fileName(day){ return 'GrayCo-W-9-' + (day || ymdLocal()) + '.pdf'; }
+function toast(msg, bad){
+  try { var t = D.createElement('div'); t.setAttribute('data-gc-keep', '1'); t.setAttribute('role', 'status'); t.setAttribute('data-gcw9-toast', ''); t.textContent = msg;
+    t.style.cssText = 'position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:2147483600;background:' + (bad ? '#b91c1c' : '#14532d') + ';color:#fff;border-radius:10px;padding:10px 16px;font:600 13px Inter,Arial,sans-serif;box-shadow:0 8px 26px rgba(0,0,0,.35);max-width:calc(100vw - 32px)';
+    D.body.appendChild(t); ST.call(W, function(){ try { t.remove(); } catch (e) {} }, 5000); } catch (e) {}
+}
+function token(){
+  var A = W.__GC_AUTH__;
+  if (!A || typeof A.fresh !== 'function') return Promise.reject(new Error('Sign in to the CRM first.'));
+  return Promise.resolve(A.fresh()).then(function(x){ if (!x || !x.access_token) throw new Error('Sign in to the CRM first.'); return x.access_token; });
+}
+function api(body){
+  return token().then(function(t){ return W.fetch(FN, { method: 'POST', cache: 'no-store', headers: { Authorization: 'Bearer ' + t, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); })
+    .then(function(r){ return r.text().then(function(t){ var j = {}; try { j = JSON.parse(t); } catch (e) { j = { error: 'The server answered ' + r.status + '.' }; } if (!r.ok || !j.ok) { var er = new Error(j.error || ('The server answered ' + r.status + '.')); er.missing = !!j.missing; throw er; } return j; }); });
+}
+function link(){ return api({ op: 'link' }); }
+function show(download){
+  return link().then(function(j){
+    if (download) {
+      if (typeof W._gcDownloadRef === 'function') W._gcDownloadRef(j.ref, j.name);
+      else { var a = D.createElement('a'); a.href = j.download || j.url; a.download = j.name; a.rel = 'noopener'; D.body.appendChild(a); a.click(); a.remove(); }
+    } else if (typeof W._gcOpenRef === 'function') W._gcOpenRef(j.ref, j.name);
+    else if (j.url) W.open(j.url, '_blank', 'noopener');
+    toast('GrayCo’s W-9 dated ' + nice(j.day) + ' — ' + j.name);
+    return j;
+  }, function(e){ toast(e.message, true); throw e; });
+}
+function file(){
+  return api({ op: 'file' }).then(function(j){
+    var bin = atob(j.content), u = new Uint8Array(bin.length); for (var i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+    var f; try { f = new File([u], j.name, { type: 'application/pdf' }); } catch (e) { f = new Blob([u], { type: 'application/pdf' }); f.name = j.name; }
+    return f;
+  });
+}
+function queue(o){
+  return api(Object.assign({ op: 'queue' }, o || {})).then(function(j){
+    toast(j.already ? (j.error || 'A reply with GrayCo’s W-9 is already waiting on ✅ Approvals.') : '✅ GrayCo’s W-9 (dated the day it goes out) is waiting on ✅ Approvals' + (j.noBase ? ' — upload the signed W-9 in 📁 Company documents → 🧾 Tax first' : '') + '.');
+    try { if (W._gcApprovalsRefresh) W._gcApprovalsRefresh(); } catch (e) {}
+    return j;
+  });
+}
+/* ── the inline "send to" box (never a popup): host given → under it; none → a small card at the bottom ── */
+var CSS = '.gcw9-box{margin:8px 0;padding:10px;border:1px solid #bbf7d0;border-radius:10px;background:#f0fdf4;font:13px Inter,Arial,sans-serif;color:#14532d;display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end;box-sizing:border-box;max-width:100%}'
+  + '.gcw9-box label{display:flex;flex-direction:column;gap:3px;font-size:11px;font-weight:700;color:#166534;flex:1;min-width:200px}.gcw9-box input{box-sizing:border-box;width:100%;min-height:36px;padding:7px 9px;border:1px solid #86efac;border-radius:8px;font:14px Inter,Arial,sans-serif}'
+  + '.gcw9-box button,.gcw9-b{min-height:36px;border:none;border-radius:8px;padding:7px 12px;font:700 12.5px Inter,Arial,sans-serif;cursor:pointer;background:#166534;color:#fff}.gcw9-box button.g,.gcw9-b.g{background:#e2e8f0;color:#14532d}'
+  + '.gcw9-box .m{flex-basis:100%;font-size:11.5px;color:#3f6212}.gcw9-float{position:fixed;right:12px;bottom:12px;z-index:2147483500;width:min(420px,calc(100vw - 24px));box-shadow:0 10px 30px rgba(0,0,0,.25)}'
+  + '#gc-cl .acts .gcw9-b{background:#166534;color:#fff}#gc-cl .acts .gcw9-b.g{background:#e2e8f0;color:#14532d}'
+  + '.gcw9-card{margin-top:8px;padding:10px;border:1px solid #bbf7d0;border-radius:10px;background:#f0fdf4;font:13px Inter,Arial,sans-serif;color:#14532d}.gcw9-card .r{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}';
+function css(){ if (D.getElementById('gcw9-css')) return; var st = D.createElement('style'); st.id = 'gcw9-css'; st.textContent = CSS; D.head.appendChild(st); }
+function ctxAttrs(o){ o = o || {}; return ['to', 'company', 'contact', 'pid', 'jobName', 'leadId', 'customerId'].map(function(k){ return o[k] ? ' data-' + k.toLowerCase() + '="' + esc(o[k]) + '"' : ''; }).join(''); }
+function ctxOf(el){ var o = {}; ['to', 'company', 'contact', 'pid', 'jobName', 'leadId', 'customerId'].forEach(function(k){ var v = el && el.getAttribute('data-' + k.toLowerCase()); if (v) o[k] = v; }); return o; }
+function sendForm(host, o){
+  css(); o = o || {};
+  var old = (host && host.parentNode ? host.parentNode : D).querySelector('[data-gcw9-form]'); if (old) { old.remove(); if (host) return null; }
+  var box = D.createElement('div'); box.className = 'gcw9-box' + (host ? '' : ' gcw9-float'); box.setAttribute('data-gcw9-form', ''); box.setAttribute('data-gc-keep', '1');
+  box.innerHTML = '<label>Send GrayCo’s W-9 (dated today) to<input type="email" data-gcw9-to autocomplete="email" placeholder="name@company.com" value="' + esc(o.to || '') + '"></label>'
+    + '<button type="button" data-gcw9-go>Put on ✅ Approvals</button><button type="button" class="g" data-gcw9-x>Cancel</button>'
+    + '<div class="m" data-gcw9-msg>' + esc(o.company ? 'For ' + o.company + '. ' : '') + 'It goes out only after an admin or the office approves it, with the W-9 dated the day it is sent.</div>';
+  if (host && host.parentNode) host.parentNode.insertBefore(box, host.nextSibling); else D.body.appendChild(box);
+  var inp = box.querySelector('[data-gcw9-to]'), msg = box.querySelector('[data-gcw9-msg]'), go = box.querySelector('[data-gcw9-go]');
+  box.querySelector('[data-gcw9-x]').onclick = function(){ box.remove(); };
+  go.onclick = function(){
+    var to = s(inp.value);
+    if (!okEmail(to)) { msg.textContent = 'Type the e-mail address of the company that asked.'; inp.focus(); return; }
+    go.disabled = true; go.textContent = 'Putting it on ✅ Approvals…';
+    queue(Object.assign({}, o, { to: to })).then(function(j){ msg.textContent = j.already ? (j.error || 'Already waiting on ✅ Approvals.') : '✅ Waiting on ✅ Approvals.'; go.textContent = 'Done'; ST.call(W, function(){ try { box.remove(); } catch (e) {} }, 2500); },
+      function(e){ go.disabled = false; go.textContent = 'Put on ✅ Approvals'; msg.textContent = e.message; });
+  };
+  try { if (!o.to) inp.focus(); } catch (e) {}
+  return box;
+}
+/* ── 💾 to the job's Files & Docs (the reference to the private copy; nothing public) ── */
+function sb(k){ try { return Promise.resolve(W._ehSb ? W._ehSb(k) : null).then(function(v){ if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) {} } return v; }); } catch (e) { return Promise.resolve(null); } }
+function put(k, v){ try { var f = W._supaUpsertNow || W._supaUpsert; return Promise.resolve(f ? f(k, v) : null); } catch (e) { return Promise.resolve(null); } }
+function job(pid){ return (((W._crm || {}).projects) || []).filter(function(x){ return x && String(x.id) === String(pid); })[0] || null; }
+function me(){ try { return JSON.parse(localStorage.getItem('grayco_user') || '{}') || {}; } catch (e) { return {}; } }
+function toJob(pid){
+  if (!pid) { toast('Pick the job first.', true); return Promise.resolve(null); }
+  return link().then(function(j){
+    return sb('projectDocs').then(function(list){
+      if (list != null && !Array.isArray(list)) { toast('Could not read the job files list — nothing was changed. Try again.', true); return null; }
+      var ds = Array.isArray(list) ? list.slice() : [], seen = {}; ds.forEach(function(x){ if (x && x.id) seen[x.id] = 1; });
+      try { (((W._crm || {}).projectDocs) || []).forEach(function(x){ if (x && x.id && !seen[x.id]) { ds.push(x); seen[x.id] = 1; } }); } catch (e) {}
+      if (ds.some(function(x){ return x && String(x.pid) === String(pid) && x.data === j.ref; })) { toast('Today’s W-9 is already in this job’s Files & Docs.'); return null; }
+      var doc = { id: 'DOC' + Date.now().toString(36) + Math.floor(Math.random() * 999).toString(36), pid: String(pid), cat: 'Other', name: j.name, type: 'application/pdf', data: j.ref,
+        uploaded: ymdLocal(), by: s(me().name) || 'Office', confirmed: false, fromTemplate: 'gcb_grayco_w9', w9Dated: j.day };
+      ds.push(doc);
+      try { if (W._gcApplySync) W._gcApplySync('projectDocs', ds); } catch (e) {}
+      return put('projectDocs', ds).then(function(){ try { if (W._crm) W._crm.projectDocs = ds; } catch (e) {} var p = job(pid); toast('✓ Saved ' + j.name + ' to ' + (p ? p.name : 'the job') + ' → Files & Docs'); return doc; });
+    });
+  }, function(e){ toast(e.message, true); return null; });
+}
+function jobCtx(pid){
+  var p = job(pid) || {};
+  return { pid: s(pid), jobName: s(p.name), to: s(p.gcEmail || p.clientEmail || p.customerEmail || p.email), company: s(p.gc || p.client || p.customer), contact: s(p.gcContact || p.client) };
+}
+/* ── the buttons the CRM's screens draw ── */
+function buttons(o, opts){
+  opts = opts || {}; css();
+  return (opts.noOpen ? '' : '<button type="button" class="gcw9-b" data-gcw9="open"' + ctxAttrs(o) + '>📄 GrayCo W-9 dated today</button><button type="button" class="gcw9-b g" data-gcw9="dl"' + ctxAttrs(o) + '>⬇ Download</button>')
+    + (opts.job && o && o.pid ? '<button type="button" class="gcw9-b g" data-gcw9="job"' + ctxAttrs(o) + '>💾 Save to this job</button>' : '')
+    + '<button type="button" class="gcw9-b g" data-gcw9="send"' + ctxAttrs(o) + '>✉ Send GrayCo W-9 (dated today)</button>';
+}
+function rowButtons(has){ css(); return has ? buttons({}) : ''; }
+function leadButton(l, c){ css(); return '<button type="button" class="b" data-gcw9="send"' + ctxAttrs({ to: c && c.email, company: s(l && (l.company || l.gc || l.title || l.name)), contact: s(c && c.name), leadId: s(l && l.id) }) + '>📄 Send GrayCo W-9 (dated today)</button>'; }
+function makeCard(host, o){
+  css(); if (!host) return null; o = o || {};
+  var c = jobCtx(o.pid);
+  host.innerHTML = '<div class="gcw9-card" data-gcw9-card><b>GrayCo’s W-9 — signed, dated ' + esc(nice()) + '</b><div style="font-size:12px;margin-top:3px">Made from the signed W-9 in 📁 Company documents → 🧾 Tax; only the date is today’s. File: ' + esc(fileName()) + '</div>'
+    + '<div class="r">' + buttons(c, { job: true }) + '</div></div>';
+  return host.firstChild;
+}
+D.addEventListener('click', function(ev){
+  var b = ev.target && ev.target.closest ? ev.target.closest('[data-gcw9]') : null; if (!b) return;
+  ev.preventDefault(); ev.stopPropagation();
+  var a = b.getAttribute('data-gcw9'), o = ctxOf(b);
+  if (a === 'open' || a === 'dl') { b.disabled = true; show(a === 'dl').then(function(){ b.disabled = false; }, function(){ b.disabled = false; }); return; }
+  if (a === 'job') { b.disabled = true; toJob(o.pid).then(function(){ b.disabled = false; }); return; }
+  if (a === 'send') { sendForm(b.parentNode || b, o); return; }
+}, true);
+
+W._gcW9 = { open: function(){ return show(false); }, download: function(){ return show(true); }, file: file, queue: queue, sendForm: sendForm, toJob: toJob, makeCard: makeCard,
+  sendForJob: function(pid){ return sendForm(null, jobCtx(pid)); }, rowButtons: rowButtons, leadButton: leadButton, buttons: buttons, status: function(){ return api({ op: 'status' }); },
+  fileName: fileName, TPL: 'gcb_grayco_w9' };
+try { console.log('[GC] 📄 GrayCo W-9 dated today (patch W9AUTO): _gcW9.open()'); } catch (e) {}
 })();
 </script>

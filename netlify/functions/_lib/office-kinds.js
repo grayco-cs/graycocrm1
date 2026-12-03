@@ -44,7 +44,9 @@ const OFFICE_KINDS = [
   /* PORTALREQ: a customer's / GC's portal request (its card), our reply and our "not possible" note in their portal */
   'preq_change', 'preq_project', 'preq_reply', 'preq_decline',
   /* PORTALSIGNUP: a portal sign-up matched to a job by name + address — let them in (or another job / deny) */
-  'portal_signup'
+  'portal_signup',
+  /* W9AUTO: a reply to a company that asked for GrayCo's W-9 (the W-9 dated the day it goes out) */
+  'w9_reply'
 ];
 const OFFICE_PREFIX = /^sign_[a-z0-9_]+$/;   /* portal-sign.js: 'sign_' + the paper's kind (a change order, a warranty paper …) to the customer */
 const ADMIN_ONLY_KINDS = [
