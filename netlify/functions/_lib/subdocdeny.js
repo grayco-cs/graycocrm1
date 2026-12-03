@@ -19,7 +19,9 @@ function okEmail(v){ return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s(v)); }
 function phone10(v){ const d = s(v).replace(/\D/g, ''); return d.length === 11 && d[0] === '1' ? d.slice(1) : d; }
 function paperWord(kind){ return kind === 'w9' ? 'W-9' : 'insurance certificate (COI)'; }
 /* the words the sub sees (portal, e-mail, text) */
-function words(reason){ return 'Rejected: ' + clip(reason, 200) + ' — please upload a new one'; }
+function words(reason){ const r = clip(reason, 200); return /\b(upload|enter)\b/i.test(r) ? 'Rejected: ' + r.replace(/[.\s]+$/, '') : 'Rejected: ' + r + ' — please upload a new one'; }   /* patch DENYNOTE: "Can't read it" already says what to do */
+/* patch DENYNOTE: the sub can fix it in either portal (a banner there: 📷 Upload a clearer copy / ✍ Enter it by hand) */
+const HOW = 'Sign in to your GrayCo portal to upload a clearer copy or enter it by hand.';
 
 /* deps: { readsUpdate(fn), hub (subportal _hub), crmSubs(), sendMail(to, subj, html), sendSms(to10, text), optout(), portalLink(subId), bidsUrl, now } */
 async function reject(body, who, deps){
@@ -32,7 +34,12 @@ async function reject(body, who, deps){
   try {
     const w = await deps.readsUpdate(function(l){
       const hit = l.filter(function(y){ return y && (s(y.id) === s(body.id) || (ref && s(y.ref) === ref)) && y.status !== 'rejected'; });
-      if (!hit.length) return null;
+      if (!hit.length) {   /* patch COIAGAIN: denied before anybody read it — a stub keeps the decision for this file on every computer */
+        const m = /^sb:crm-files\/([0-9a-f]{64})\.[a-z0-9]{1,8}$/.exec(ref); if (!m) return null;
+        const id = 'sd_' + m[1].slice(0, 20), has = function(l2){ return l2.some(function(y){ return y && s(y.id) === id && y.status === 'rejected'; }); };
+        if (l.some(function(y){ return y && (s(y.id) === id || s(y.ref) === ref); })) return null;
+        return { list: l.concat([{ id: id, ref: ref, subId: subId, kind: kind, name: clip(body.fileName, 120), at: at, status: 'rejected', reason: reason, doneBy: s(who && who.email), doneAt: at, stub: true, source: 'denied' }]).slice(-500), check: has };
+      }
       hit.forEach(function(x){ x.status = 'rejected'; x.reason = reason; x.doneBy = s(who && who.email); x.doneAt = at; });
       return { list: l, check: function(l2){ return l2.filter(function(y){ return y && (s(y.id) === s(body.id) || (ref && s(y.ref) === ref)); }).every(function(y){ return y.status === 'rejected'; }); } };
     });
@@ -56,7 +63,7 @@ async function reject(body, who, deps){
   if (!sub) { out.why.push('sub not found — not told'); return out; }
   const file = clip(body.fileName, 120), name = s(sub.contact) || s(sub.name) || 'there';
   const where = m ? s(deps.bidsUrl) || 'https://bids.grayco-cs.com' : s(await Promise.resolve(deps.portalLink ? deps.portalLink(subId) : '').catch(function(){ return ''; }));
-  const line = 'GrayCo could not accept your ' + paperWord(kind) + (file ? ' (' + file + ')' : '') + '. ' + words(reason) + '.';
+  const line = 'GrayCo could not accept your ' + paperWord(kind) + (file ? ' (' + file + ')' : '') + '. ' + words(reason) + '. ' + HOW;   /* patch DENYNOTE: + HOW */
   const mail = low(sub.email);
   if (okEmail(mail) && deps.sendMail) {
     try {
@@ -73,4 +80,4 @@ async function reject(body, who, deps){
   } else out.why.push('no mobile on the sub');
   return out;
 }
-module.exports = { reject: reject, words: words };
+module.exports = { reject: reject, words: words, HOW: HOW };

@@ -95,6 +95,7 @@ let pc = null; function core(){ if (!pc) pc = require('./portal.js')._core; retu
 function env(k){ return String(process.env[k] == null ? '' : process.env[k]).trim(); }
 function s(v){ return v == null ? '' : String(v).trim(); }
 function low(v){ return s(v).toLowerCase(); }
+function arr(v){ return Array.isArray(v) ? v : []; }
 function clip(v, n){ const t = s(v); return t.length > n ? t.slice(0, n - 1) + '…' : t; }
 function J(code, body, extra){ return { statusCode: code, headers: Object.assign({ 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }, extra || {}), body: JSON.stringify(body) }; }
 function sbUrl(){ return (env('SUPABASE_URL') || GC_SB_DEFAULT_URL).replace(/\/$/, ''); }
@@ -182,7 +183,7 @@ async function read(o){
   const id = 'sd_' + hash.slice(0, 20);
   const prev = await core().kvListRead(READS);
   const had = prev && prev.list.find(function(x){ return s(x.id) === id; });
-  if (had && !o.force) return { ok: true, read: had, cached: true };
+  if (had && !o.force && !had.stub) return { ok: true, read: had, cached: true };   /* patch COIAGAIN: a stub (denied before it was read) is read for real */
   if (!AI.ready()) return { ok: false, error: 'ANTHROPIC_API_KEY is not set on Netlify' };
   const r = await AI.ask({ tool: TOOL, maxTokens: 2500, effort: 'medium', timeoutMs: 25000, content: [{ type: TYPES[mime], source: { type: 'base64', media_type: mime, data: buf.toString('base64') } }, { type: 'text', text: PROMPT + (o.kind ? ' (It was filed as a ' + (o.kind === 'w9' ? 'W-9' : 'COI') + '.)' : '') }] });
   if (!r.ok) return { ok: false, error: r.why };
@@ -193,9 +194,20 @@ async function read(o){
     const k = await keepTin(rec.taxRef, f.tin, f.fields.tinType || 'ein', o.subId, o.by);
     rec.tinStored = !!k.ok;
   }
-  const has = function(l){ return l.some(function(x){ return s(x.id) === id; }); };
-  await core().kvListUpdate(READS, function(l){ return has(l) ? null : { list: l.concat([rec]).slice(-500), check: has }; });
+  const has = function(l){ return l.some(function(x){ return s(x.id) === id && !x.stub; }); };
+  await core().kvListUpdate(READS, function(l){
+    if (has(l)) return null;
+    const st = l.find(function(x){ return s(x.id) === id && x.stub; });   /* patch COIAGAIN: the stub's decision (rejected) is kept */
+    if (st) { ['status', 'reason', 'doneBy', 'doneAt'].forEach(function(k){ if (st[k] != null) rec[k] = st[k]; }); }
+    return { list: l.filter(function(x){ return s(x.id) !== id; }).concat([rec]).slice(-500), check: has };
+  });
   return { ok: true, read: rec };
+}
+
+/* patch COIAGAIN: what was decided, per file — { id, ref, subId, kind, status, at, doneAt } (no read values) */
+function closedOf(list){
+  return arr(list).filter(function(x){ return x && x.status && x.status !== 'new' && /^sb:crm-files\//.test(s(x.ref)); }).slice(-500)
+    .map(function(x){ return { id: s(x.id), ref: s(x.ref), subId: s(x.subId), kind: s(x.kind), status: s(x.status), at: s(x.at), doneAt: s(x.doneAt) }; });
 }
 
 exports.handler = async function(event){
@@ -206,7 +218,15 @@ exports.handler = async function(event){
   if (!who.ok) return J(who.statusCode, { ok: false, error: who.error }, cors);
   const qs = event.queryStringParameters || {};
   try {
-    if (event.httpMethod === 'GET' && qs.list) { const cur = await core().kvListRead(READS); return J(200, { ok: true, items: cur ? cur.list.filter(function(x){ return x.status === 'new'; }).slice(-100) : [] }, cors); }
+    if (event.httpMethod === 'GET' && qs.list) {
+      const cur = await core().kvListRead(READS), out = { ok: true, items: cur ? cur.list.filter(function(x){ return x.status === 'new' && !x.stub; }).slice(-100) : [] };
+      /* patch COIAGAIN (owner 12/3: "I ALREADY CLICKED THESE TO CONFIRM"): the files somebody already confirmed / denied / closed, by file
+         (content-addressed ref) — the CRM keeps them off "COI / W-9 to confirm" on every computer, whatever copy of the sub record it holds.
+         Admins and the office only (the people who see that list); no read values, no tax ids. */
+      let office = false; try { office = await require('./_lib/office-access.js').officeOrAdmin(who); } catch (e) { office = false; }
+      if (office && cur) out.closed = closedOf(cur.list);
+      return J(200, out, cors);
+    }
     if (event.httpMethod !== 'POST') return J(405, { ok: false, error: 'Method not allowed' }, cors);
     let body = {}; try { body = JSON.parse(event.body || '{}') || {}; } catch (e) { return J(400, { ok: false, error: 'Bad request' }, cors); }
     if (body.act === 'link') {
@@ -238,4 +258,4 @@ exports.handler = async function(event){
     return J(r.ok ? 200 : 502, r, cors);
   } catch (e) { return J(500, { ok: false, error: 'Could not read it: ' + clip(e && e.message || e, 120) }, cors); }
 };
-exports._core = { read: read, fieldsOf: fieldsOf, mask: mask };
+exports._core = { read: read, fieldsOf: fieldsOf, mask: mask, closedOf: closedOf, keepTin: keepTin };   /* patch DENYNOTE: + keepTin (a W-9 typed in by the sub) */

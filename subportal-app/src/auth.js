@@ -209,7 +209,8 @@ export async function api(action, payload = {}, { anonymous = false, retried = f
   if (!r.ok) {
     const err = new Error(j.error || ('Request failed (' + r.status + ')'));
     err.status = r.status;
-    if (r.status !== 401 && r.status !== 409 && action !== 'client-error') { reportError('call', { call: action, status: r.status, message: err.message }); err.reported = true; }   /* patch BIDSITEOK */
+    if (r.status !== 401 && r.status !== 409 && action !== 'client-error' && !(r.status === 403 && /^Your bid can't go through until GrayCo has a valid /.test(String(err.message || '')))) {   /* patch DENYNOTE: a bid kept back for papers is an answer, not a fault */
+    reportError('call', { call: action, status: r.status, message: err.message }); err.reported = true; }   /* patch BIDSITEOK */
     if (r.status >= 500 || r.status === 429) err.offline = true;
     throw err;
   }

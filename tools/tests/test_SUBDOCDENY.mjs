@@ -91,7 +91,7 @@ if (process.env.NOBROWSER !== '1') {
     await c.ev(k => [...document.querySelectorAll('[data-apx-act]')].find(b => b.getAttribute('data-apx-act').indexOf(k + '|coideny') >= 0).click(), keyA);
     await H.sleep(400);
     const sh = await c.ev(() => { const d = document.getElementById('gc-coi-deny'); return d ? { why: [...d.querySelectorAll('[data-why]')].map(b => b.textContent), bg: getComputedStyle(d.querySelector('[role=dialog]')).backgroundColor } : null; });
-    ok(sh && sh.why.join('|') === 'Expired|Wrong company name|GrayCo is not listed as additional insured|Limits too low|Not a COI / wrong file|Other' && sh.bg === 'rgb(255, 255, 255)', 'Deny asks why: the quick picks + Other (a white sheet)', sh);
+    ok(sh && sh.why.join('|') === 'Can\'t read it|Expired|GrayCo not listed as certificate holder / additional insured|Wrong document|Other' && sh.bg === 'rgb(255, 255, 255)', 'Deny asks why: the quick picks + Other (a white sheet)', sh);
     await c.ev(() => document.querySelector('#gc-coi-deny [data-dn="go"]').click()); await H.sleep(300);
     ok(await c.ev(() => !!document.getElementById('gc-coi-deny')) && !SRV.posts.some(p => p.act === 'reject'), 'nothing goes without a reason');
     await c.ev(() => { document.querySelector('#gc-coi-deny [data-why="other"]').click(); document.querySelector('#gc-coi-deny [data-dn="go"]').click(); }); await H.sleep(300);
@@ -116,12 +116,12 @@ if (process.env.NOBROWSER !== '1') {
     await H.waitFor(c, k => !!document.querySelector('[data-apx-act*="' + k + '|coideny"]'), keyB, 10000);
     await c.ev(k => [...document.querySelectorAll('[data-apx-act]')].find(b => b.getAttribute('data-apx-act').indexOf(k + '|coideny') >= 0).click(), keyB); await H.sleep(300);
     const w9why = await c.ev(() => [...document.querySelectorAll('#gc-coi-deny [data-why]')].map(b => b.textContent));
-    ok(w9why.join('|') === 'Expired|Wrong company name|Not a W-9 / wrong file|Other', 'W-9: its own picks', w9why);
-    await c.ev(() => { document.querySelector('#gc-coi-deny [data-why="name"]').click(); document.querySelector('#gc-coi-deny [data-dn-txt]').value = 'says Paint Pros'; document.querySelector('#gc-coi-deny [data-dn="go"]').click(); });
+    ok(w9why.join('|') === 'Can\'t read it|Wrong document|Other', 'W-9: its own picks (patch DENYNOTE)', w9why);
+    await c.ev(() => { document.querySelector('#gc-coi-deny [data-why="wrong"]').click(); document.querySelector('#gc-coi-deny [data-dn-txt]').value = 'says Paint Pros'; document.querySelector('#gc-coi-deny [data-dn="go"]').click(); });
     await H.sleep(2000);
     const w = await c.ev(() => { const s2 = window._crm.subs.find(x => x.id === 'S2'); return { rows: window._gcAPX.rows().filter(r => r.src === 'coi').length, w9: s2.w9, f: s2.files[0] }; });
     const pb = SRV.posts.filter(p => p.act === 'reject').pop();
-    ok(w.rows === 0 && w.w9 === false && w.f.rejected && w.f.rejected.reason === 'Wrong company name — says Paint Pros' && pb.fileId === 'SBPAP_d2' && pb.kind === 'w9', 'W-9 denied: card gone, w9 back to needed, reason with the detail, the bid-site id sent', { w, pb });
+    ok(w.rows === 0 && w.w9 === false && w.f.rejected && w.f.rejected.reason === 'Wrong document — says Paint Pros' && pb.fileId === 'SBPAP_d2' && pb.kind === 'w9', 'W-9 denied: card gone, w9 back to needed, reason with the detail, the bid-site id sent', { w, pb });
     const errs = c.errs.filter(e => !/ResizeObserver|Failed to fetch|NetworkError|net::/i.test(e));
     ok(errs.length === 0, 'no page errors', errs.slice(0, 5));
   } finally { await c.b.close().catch(() => {}); }

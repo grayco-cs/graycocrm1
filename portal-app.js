@@ -373,7 +373,7 @@ function needRow(n, short){   /* patch SUBHOME2: short = a line under today's jo
   else if (n.kind === 'coi-expired') label = t('nCoiExp');
   else if (n.kind === 'coi-expiring') label = t('nCoiSoon', { d: n.days });
   else if (n.kind === 'w9') label = t('nW9');
-  else if (n.kind === 'paper-rejected') label = (n.paper === 'w9' ? t('w9') : t('coi')) + ' — ' + t('rejectedP', { r: n.reason });   /* patch SUBDOCDENY */
+  else if (n.kind === 'paper-rejected') label = (n.paper === 'w9' ? t('w9') : t('coi')) + ' — ' + dnRej(n.reason);   /* patch DENYNOTE: dnRej */   /* patch SUBDOCDENY */
   if (n.pid) go = function(){ openJob(n.pid, n.kind === 'scope' ? 'scope' : n.kind === 'co' ? 'cos' : n.kind === 'punch' ? 'punch' : n.kind === 'message' ? 'messages' : 'overview'); };
   else go = function(){ goTab('papers'); };
   return h('button', { type: 'button', class: 'need' + (short ? ' sm' : ''), 'data-need': n.kind + (n.pid ? '|' + n.pid : ''), on: { click: go } }, [h('span', { class: 'dotg', 'aria-hidden': 'true' }), h('span', { text: label }), h('span', { class: 'chev', 'aria-hidden': 'true', text: '›' })]);
@@ -1227,7 +1227,7 @@ function quickInvoiceSheet(pid){
 
 /* ── PAPERS ── */
 function paperRow(k, label, st, needsExp){
-  var tag = st.sent ? pill(t('sentFile')) : st.rejected ? pill(t('rejectedP', { r: st.rejected.reason }), 'due') : st.onFile ? (st.days != null && st.days < 0 ? pill(t('expired') + ' ' + dt(st.exp), 'due') : st.days != null && st.days <= 30 ? pill(t('expires') + ' ' + dt(st.exp), 'now') : pill(t('onFile') + (st.exp ? ' · ' + t('expires') + ' ' + dt(st.exp) : ''), 'ok')) : pill(t('missing'), 'due');
+  var tag = st.sent ? pill(t('sentFile')) : st.rejected ? pill(dnRej(st.rejected.reason), 'due') : st.onFile ? (st.days != null && st.days < 0 ? pill(t('expired') + ' ' + dt(st.exp), 'due') : st.days != null && st.days <= 30 ? pill(t('expires') + ' ' + dt(st.exp), 'now') : pill(t('onFile') + (st.exp ? ' · ' + t('expires') + ' ' + dt(st.exp) : ''), 'ok')) : pill(t('missing'), 'due');
   var btn = h('button', { type: 'button', class: 'btn', 'data-paper': k, text: st.onFile || st.rejected ? t('uploadNew') : t('upload'), on: { click: function(){ paperSheet(k, label, needsExp); } } });
   return h('div', { class: 'paper' }, [h('div', { class: 'row' }, [h('b', { text: label }), tag]), btn]);
 }
@@ -1249,6 +1249,72 @@ function papersTab(){
   var langBox = h('div', { class: 'btns' }, [h('button', { type: 'button', class: 'btn' + (LANG === 'en' ? ' navy' : ''), 'aria-pressed': LANG === 'en' ? 'true' : 'false', disabled: LANG === 'en', text: 'English', on: { click: function(){ setLang('en', true); } } }), h('button', { type: 'button', class: 'btn' + (LANG === 'es' ? ' navy' : ''), 'aria-pressed': LANG === 'es' ? 'true' : 'false', disabled: LANG === 'es', text: 'Español', on: { click: function(){ setLang('es', true); } } })]);
   return [card(t('papers'), [paperRow('w9', t('w9'), p.w9 || {}), paperRow('coi', t('coi'), p.coi || {}, true), paperRow('wc', t('wcP'), p.wc || {}, true), paperRow('license', t('licP'), p.license || {}, true), paperRow('agreement', t('agreement'), p.agreement || {}), paperRow('lien', t('lienW'), { onFile: false, sent: (p.lien || {}).sent })]),
     teamCard(), card(t('language'), [langBox]), scoreCard()];   /* patch PORTALTEAM: + 👥 My team */
+}
+
+/* ═══ patch DENYNOTE (owner 12/3: "if i deny a coi … because i cant read it make sure when sub gets on their portal they get notified … please
+   enter manually or send a more clean picture or document"). A banner at the top of every tab (not a popup) for each COI / W-9 GrayCo
+   denied (wherever the file came from) — until a newer one is sent: 📷 Upload a clearer copy (the Papers upload for that paper) or
+   ✍ Enter it by hand (a short form, inline). Typed values go to GrayCo's "COI / W-9 to confirm" (portal-access p-paper-typed); they count
+   only after GrayCo confirms. The full tax ID is never shown back (last 4 only). Server: netlify/functions/_lib/denynote.js. */
+Object.assign(L.en, { dnHead: '⚠ GrayCo couldn\'t accept your {p} ({f}, {d})', dnUp: '📷 Upload a clearer copy', dnType: '✍ Enter it by hand', dnTypedOk: '✓ GrayCo has the {p} you typed in{m} — they will check it.',
+  dnInsurer: 'Insurance company', dnGlPol: 'General liability policy #', dnWcPol: 'Workers\' comp policy # (if any)', dnAutoPol: 'Auto policy # (if any)', dnGlEach: 'General liability — each occurrence ($)', dnGlAgg: 'General liability — aggregate ($)',
+  dnWcEach: 'Workers\' comp — each accident ($)', dnAutoCsl: 'Auto — combined single limit ($)', dnEff: 'Effective date', dnExp: 'Expiration date', dnAgent: 'Agent name', dnAgentPh: 'Agent phone', dnHolder: 'Is GrayCo listed as certificate holder / additional insured?',
+  dnYes: 'Yes', dnNo: 'No', dnLegal: 'Legal name (as on your tax return)', dnBiz: 'Business name / DBA (if different)', dnClass: 'Tax classification', dnAddr: 'Address, city, state, ZIP', dnTinType: 'Tax ID type', dnTin: 'Tax ID number (9 digits)',
+  dnTinWhy: 'Kept private — GrayCo shows only the last 4.', dnSign: 'Type your full name to sign', dnSignDate: 'Date', dnSend: 'Send to GrayCo', dnCancel: 'Cancel', dnPick: '— pick one —', dnNote: 'GrayCo checks what you type before it counts.' });
+Object.assign(L.es, { dnHead: '⚠ GrayCo no pudo aceptar su {p} ({f}, {d})', dnUp: '📷 Subir una copia más clara', dnType: '✍ Escribirlo a mano', dnTypedOk: '✓ GrayCo recibió el {p} que escribió{m} — lo van a revisar.',
+  dnInsurer: 'Compañía de seguros', dnGlPol: 'Póliza de responsabilidad general #', dnWcPol: 'Póliza de compensación # (si tiene)', dnAutoPol: 'Póliza de auto # (si tiene)', dnGlEach: 'Responsabilidad general — por ocurrencia ($)', dnGlAgg: 'Responsabilidad general — agregado ($)',
+  dnWcEach: 'Compensación — por accidente ($)', dnAutoCsl: 'Auto — límite combinado ($)', dnEff: 'Fecha de inicio', dnExp: 'Fecha de vencimiento', dnAgent: 'Nombre del agente', dnAgentPh: 'Teléfono del agente', dnHolder: '¿GrayCo aparece como titular del certificado / asegurado adicional?',
+  dnYes: 'Sí', dnNo: 'No', dnLegal: 'Nombre legal (como en su declaración de impuestos)', dnBiz: 'Nombre del negocio / DBA (si es diferente)', dnClass: 'Clasificación de impuestos', dnAddr: 'Dirección, ciudad, estado, código postal', dnTinType: 'Tipo de número de impuestos', dnTin: 'Número de impuestos (9 dígitos)',
+  dnTinWhy: 'Privado — GrayCo muestra solo los últimos 4.', dnSign: 'Escriba su nombre completo para firmar', dnSignDate: 'Fecha', dnSend: 'Enviar a GrayCo', dnCancel: 'Cancelar', dnPick: '— escoja —', dnNote: 'GrayCo revisa lo que escriba antes de que cuente.' });
+function dnRej(r){ r = String(r || ''); return /\b(upload|enter)\b/i.test(r) ? t('rejectedP', { r: '' }).split(':')[0] + ': ' + r.replace(/[.\s]+$/, '') : t('rejectedP', { r: r }); }   /* "Can't read it" already says what to do */
+var DN_CLASSES = ['Individual / sole proprietor', 'C corporation', 'S corporation', 'Partnership', 'Trust / estate', 'LLC — C corporation', 'LLC — S corporation', 'LLC — partnership', 'LLC — single member', 'Other'];
+var DN_OPEN = '';   /* the hand-entry form that is open (its notice key) */
+function dnBanner(){
+  var list = (HOME && HOME.deniedPapers) || [], typed = (HOME && HOME.typedPapers) || [];
+  if (!list.length && !typed.length) return null;
+  var box = h('div', { id: 'dnBanner', 'data-denied-banner': '1', style: 'display:flex;flex-direction:column;gap:10px;margin-bottom:12px' });
+  list.forEach(function(n){
+    var pw = n.paper === 'w9' ? 'W-9' : 'COI', form = h('div', { 'data-dn-form': n.key, style: 'display:flex;flex-direction:column;gap:10px' });
+    var row = h('section', { class: 'card', 'data-denied': n.key, 'data-paper-kind': n.paper, role: 'alert', style: 'border:2px solid #b91c1c;background:#fff5f5;gap:8px' }, [
+      h('b', { style: 'color:#8a1c1c;font-size:16px;line-height:1.35', text: t('dnHead', { p: pw, f: n.file, d: dt(n.date) }) + ':' }),
+      h('div', { 'data-dn-reason': '1', style: 'font-size:15px;line-height:1.45;color:#14202E', text: n.reason }),
+      h('div', { class: 'btns', style: 'display:flex;gap:8px;flex-wrap:wrap' }, [
+        h('button', { type: 'button', class: 'btn gold', 'data-dn-up': n.paper, style: 'flex:1 1 180px', text: t('dnUp'), on: { click: function(){ paperSheet(n.paper, n.paper === 'w9' ? t('w9') : t('coi'), n.paper === 'coi'); } } }),
+        h('button', { type: 'button', class: 'btn', 'data-dn-type': n.paper, style: 'flex:1 1 180px', text: t('dnType'), on: { click: function(){ DN_OPEN = DN_OPEN === n.key ? '' : n.key; form.innerHTML = ''; if (DN_OPEN) dnForm(form, n.paper); } } })]),
+      form]);
+    if (DN_OPEN === n.key) dnForm(form, n.paper);
+    box.appendChild(row);
+  });
+  typed.forEach(function(w){
+    box.appendChild(h('div', { class: 'card', 'data-dn-typed': w.paper, style: 'border:1px solid #1D5E2C;background:#E3F1E6;color:#1D5E2C;font-weight:600;font-size:14px', text: t('dnTypedOk', { p: w.paper === 'w9' ? 'W-9' : 'COI', m: w.tinMasked ? ' (' + w.tinMasked + ')' : '' }) }));
+  });
+  return box;
+}
+function dnForm(box, paper){
+  var I = {}, inp = function(k, attrs){ I[k] = h('input', Object.assign({ class: 'inp', 'data-dn-f': k, autocomplete: 'off' }, attrs || {})); return I[k]; };
+  var sel = function(k, opts){ I[k] = h('select', { class: 'inp', 'data-dn-f': k }, opts.map(function(o){ return h('option', { value: o[0], text: o[1] }); })); return I[k]; };
+  var err = h('div', { class: 'err', role: 'alert', 'data-dn-err': '1', style: 'color:#8a1c1c;font-weight:600' });
+  var kids = paper === 'w9' ? [
+    field(t('dnLegal'), inp('legalName', { maxlength: '120' })), field(t('dnBiz'), inp('businessName', { maxlength: '120' })),
+    field(t('dnClass'), sel('taxClass', [['', t('dnPick')]].concat(DN_CLASSES.map(function(c){ return [c, c]; })))), field(t('dnAddr'), inp('address', { maxlength: '200' })),
+    field(t('dnTinType'), sel('tinType', [['ein', 'EIN'], ['ssn', 'SSN']])),
+    field(t('dnTin'), inp('tin', { type: 'password', inputmode: 'numeric', maxlength: '11', autocomplete: 'off', 'data-dn-tin': '1' })), h('div', { class: 'muted', style: 'font-size:13px', text: t('dnTinWhy') }),
+    field(t('dnSign'), inp('signName', { maxlength: '80' })), field(t('dnSignDate'), inp('signDate', { type: 'date', value: new Date().toISOString().slice(0, 10) }))
+  ] : [
+    field(t('dnInsurer'), inp('insurer', { maxlength: '100' })), field(t('dnGlPol'), inp('glPolicy', { maxlength: '60' })), field(t('dnGlEach'), inp('glEach', { inputmode: 'decimal' })), field(t('dnGlAgg'), inp('glAgg', { inputmode: 'decimal' })),
+    field(t('dnWcPol'), inp('wcPolicy', { maxlength: '60' })), field(t('dnWcEach'), inp('wcEach', { inputmode: 'decimal' })), field(t('dnAutoPol'), inp('autoPolicy', { maxlength: '60' })), field(t('dnAutoCsl'), inp('autoCsl', { inputmode: 'decimal' })),
+    field(t('dnEff'), inp('eff', { type: 'date' })), field(t('dnExp'), inp('exp', { type: 'date' })), field(t('dnAgent'), inp('agent', { maxlength: '80' })), field(t('dnAgentPh'), inp('agentPhone', { type: 'tel', maxlength: '30' })),
+    field(t('dnHolder'), sel('holder', [['', t('dnPick')], ['yes', t('dnYes')], ['no', t('dnNo')]]))
+  ];
+  var go = h('button', { type: 'button', class: 'btn gold', 'data-dn-send': paper, text: t('dnSend') });
+  var no = h('button', { type: 'button', class: 'btn', text: t('dnCancel'), on: { click: function(){ DN_OPEN = ''; box.innerHTML = ''; } } });
+  go.addEventListener('click', function(){
+    var b = { paper: paper }; Object.keys(I).forEach(function(k){ b[k] = I[k].value; });
+    err.textContent = ''; busy(go, true);
+    api('p-paper-typed', b).then(function(r){ if (I.tin) I.tin.value = ''; DN_OPEN = ''; toast(t('dnTypedOk', { p: paper === 'w9' ? 'W-9' : 'COI', m: r && r.tinMasked ? ' (' + r.tinMasked + ')' : '' })); reloadHome(); },
+      function(e){ busy(go, false); err.textContent = (e && e.message) || t('failed'); });
+  });
+  [h('div', { class: 'muted', style: 'font-size:13px', text: t('dnNote') })].concat(kids, [err, h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap' }, [go, no])]).forEach(function(k){ box.appendChild(k); });
 }
 
 /* ═══ patch PORTALTEAM (owner 11/23: "everyone that signs up the entire company can check out the portal") — 👥 My team, in Papers.
@@ -1698,6 +1764,7 @@ function draw(){
   var main = document.getElementById('main'); main.innerHTML = '';
   if (TAB === 'jobs') TAB = 'home';   /* patch SUBSIMPLE: Jobs is the first tab (home) */
   var parts = TAB === 'sched' ? schedTab() : TAB === 'bids' ? bidsTab() : TAB === 'pay' ? payTab() : TAB === 'papers' ? papersTab() : home();
+  if (HOME && HOME.kind === 'partner') { var dnb = dnBanner(); if (dnb) main.appendChild(dnb); }   /* patch DENYNOTE: ⚠ a COI / W-9 GrayCo denied — at the top of every tab */
   var wide = false;   /* patch SUBSIMPLE: one simple column, top to bottom, on every screen */
   if (wide && TAB === 'home') {
     main.appendChild(h('div', { class: 'two' }, [h('aside', { class: 'col-l' }, parts.slice(0, 3)), h('section', { class: 'col-r' }, parts.slice(3))]));

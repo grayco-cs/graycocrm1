@@ -1285,6 +1285,7 @@ async function pHome(ctx){
   const scopes = ctx.scopes.map(function(x){ return scopeOut(x, {}); });
   const inv = await partnerInvoices(ctx), mon = today.slice(0, 7);
   const papers = papersOf(sub, events);
+  const denied = await require('./_lib/denynote.js').forPortal(sub, events, papers, dbGet, ctx.preview === true).catch(function(){ return { notices: [], waiting: [] }; });   /* patch DENYNOTE: ⚠ GrayCo couldn't accept your COI / W-9 (banner) */
   const needs = [];
   scopes.filter(function(x){ return x.status === 'new'; }).forEach(function(x){ const p = ctx.jobs.find(function(j){ return s(j.id) === s(ctx.scopes.find(function(y){ return s(y.id) === x.id; }).project_id); }) || {}; needs.push({ kind: x.kind === 'co' ? 'co' : 'scope', pid: s(p.id), job: s(p.name), title: x.title }); });
   punch.forEach(function(x){ const p = ctx.jobs.find(function(j){ return s(j.id) === s(x.pid); }) || {}; needs.push({ kind: 'punch', pid: s(p.id), job: s(p.name), title: clip(SS().clean(x.item), 160) }); });   /* patch SUBPORTAL3: SS().clean */
@@ -1309,7 +1310,7 @@ async function pHome(ctx){
     money: { submitted: money(inv.filter(function(x){ return x.state === 'submitted'; }).reduce(function(t, x){ return t + x.amount; }, 0)),
              approved: money(inv.filter(function(x){ return x.state === 'approved'; }).reduce(function(t, x){ return t + x.amount; }, 0)),
              paidMonth: money(inv.filter(function(x){ return x.state === 'paid' && x.paidDate.slice(0, 7) === mon; }).reduce(function(t, x){ return t + x.amount; }, 0)) },
-    invoices: inv.slice(0, 60), papers: papers, bids: await bidsState(sub),
+    invoices: inv.slice(0, 60), papers: papers, deniedPapers: denied.notices, typedPapers: denied.waiting, bids: await bidsState(sub),
     poGuard: await srHome(ctx),   /* patch POGUARD: 🧾 their receipts + ✏️ Add PO */
     signPapers: await SSG().forSub(sub, pids).catch(function(){ return []; }),   /* patch PORTALDOCS2: ✍️ Waiting for your signature (+ ✅ signed, ⬇ copy) — their own papers only */
     payRule: 'wed-fri'
@@ -1669,6 +1670,7 @@ async function partnerAction(action, body, ctx){
     await addEvent('punch', sub, p.id, { punchId: s(item.id), item: clip(item.item, 200), note: clip(body.note, 500), files: await uploadsOf(sub, [body.uploadId], p.id) });
     return { ok: true };
   }
+  if (action === 'p-paper-typed') return require('./_lib/denynote.js').typed(body, { sub: sub, company: s(sub.company || sub.name), by: s(sub.contact || sub.name) + ' (sub portal)', via: 'sub portal' }).catch(function(e){ throw Fail(e.status || 500, e.status ? e.message : 'Could not save it just now — try again in a minute.'); });   /* patch DENYNOTE: ✍ Enter it by hand (their own session's sub only) */
   if (action === 'p-paper') {
     const k = low(body.paper);
     if (['w9', 'coi', 'agreement', 'lien', 'wc', 'license'].indexOf(k) < 0) throw Fail(400, 'Bad request');   /* patch PAPERS1: + workers' comp, license */

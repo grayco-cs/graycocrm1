@@ -1,0 +1,131 @@
+// netlify/functions/_lib/paperwait.js — patch DENYNOTE part 2 (owner 12/3: "make sure when something is refused, a bid etc, for no COI or
+// insurance, notify that they need to put that in and be valid for bids to go through").
+//
+// The bid site refuses a bid when the sub has no VALID W-9 / general liability COI / workers' comp on file (missing; expired; a COI that
+// runs out before the bid is due; denied by GrayCo and not replaced). Then:
+//   · the refusal says which paper and why, and how to fix it (My Documents, or ✍ enter it by hand);
+//   · what they typed is KEPT as a draft (sp_rows collection 'paperwait', one per sub per job — never a bid, GrayCo's bid lists never
+//     read it) and they send it with one tap (📨 Send my bid) once the papers are valid — the same save, the same papers check again,
+//     so nothing ever goes without a valid paper;
+//   · the sub is told once per job per day (e-mail + text, tagged 'subdoc' like every sub-paper notice: data-entry mode lets it through,
+//     a STOP'd number is never texted, 7 PM – 7 AM the text waits for 7 AM);
+//   · GrayCo's Activity card for the job shows "⏳ Bid waiting on papers (COI expired)" for that sub (an activity row, kind 'paperwait').
+'use strict';
+function s(v){ return v == null ? '' : String(v).trim(); }
+function arr(v){ return Array.isArray(v) ? v : []; }
+function clip(v, n){ const t = s(v); return t.length > n ? t.slice(0, n - 1) + '…' : t; }
+function num(v){ const n = Number(String(v == null ? '' : v).replace(/[$,\s]/g, '')); return isFinite(n) ? n : 0; }
+function Fail(status, message, extra){ const e = new Error(message); e.status = status; if (extra) e.extra = extra; return e; }
+const REQ = [['w9', 'W-9', 'w9'], ['insurance_general', 'COI', 'coi'], ['insurance_workers_comp', 'workers\' comp', 'wc']];
+function day10(v){ const m = /^(\d{4}-\d{2}-\d{2})/.exec(s(v)); return m ? m[1] : ''; }
+function us(d){ const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s(d)); return m ? (+m[2]) + '/' + (+m[3]) + '/' + m[1] : s(d); }
+function central(){ try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date()); } catch (e) { return new Date().toISOString().slice(0, 10); } }
+
+/* the papers a bid needs and what is wrong with each: [{ key: w9|coi|wc, paper, state: missing|expired|expires|denied, exp, reason }] */
+function problems(items, due){
+  const today = central(), out = [];
+  due = day10(due);
+  REQ.forEach(function(q){
+    const all = arr(items).filter(function(d){ return d && d.type === q[0]; }), ok = all.filter(function(d){ return !d.rejected; });
+    if (!ok.length) { const rj = all.filter(function(d){ return d.rejected; }).sort(function(a, b){ return s(b.rejected.at).localeCompare(s(a.rejected.at)); })[0];
+      out.push(rj ? { key: q[2], paper: q[1], state: 'denied', reason: clip(rj.rejected.reason, 160) } : { key: q[2], paper: q[1], state: 'missing' }); return; }
+    const exps = ok.map(function(d){ return day10(d.expirationDate); });
+    if (exps.some(function(e){ return !e; })) return;   /* no expiry (a W-9, a WC exemption) */
+    const best = exps.sort().slice(-1)[0];
+    if (best < today) out.push({ key: q[2], paper: q[1], state: 'expired', exp: best });
+    else if (due && q[2] !== 'w9' && best < due) out.push({ key: q[2], paper: q[1], state: 'expires', exp: best, due: due });
+  });
+  return out;
+}
+function what(p){
+  return p.state === 'missing' ? 'your ' + p.paper + ' is missing'
+    : p.state === 'expired' ? 'your ' + p.paper + ' expired ' + us(p.exp)
+    : p.state === 'expires' ? 'your ' + p.paper + ' runs out ' + us(p.exp) + ', before the bid is due ' + us(p.due)
+    : 'GrayCo could not accept your ' + p.paper + (p.reason ? ' (' + p.reason + ')' : '');
+}
+function papersList(P){ const n = P.map(function(p){ return p.paper; }).filter(function(x, i, a){ return a.indexOf(x) === i; }); return n.length > 1 ? n.slice(0, -1).join(', ') + ' and ' + n.slice(-1) : n[0] || ''; }
+/* the refusal (the form and the banner say the same) */
+function message(P){
+  return 'Your bid can\'t go through until GrayCo has a valid ' + papersList(P) + ' on file — ' + P.map(what).join('; ') + '. Upload it in My Documents (or ✍ enter it by hand). '
+    + 'Your bid is kept as a draft — once your papers are on file, send it with one tap (📨 Send my bid at the top of the page).';
+}
+/* "COI expired", "W-9 missing" — for GrayCo's Activity card */
+function short(P){ return P.map(function(p){ return p.paper + ' ' + (p.state === 'expires' ? 'runs out before the due date' : p.state === 'denied' ? 'not accepted' : p.state); }).join(', '); }
+
+function draftOf(x){
+  const d = { id: clip(x.id, 80), amount: num(x.amount), scope: clip(x.scope, 20000), notes: clip(x.notes, 20000), docs: arr(x.docs).slice(0, 20) };
+  ['trade', 'inclusions', 'exclusions', 'notesOwn'].forEach(function(k){ if (x[k] !== undefined) d[k] = clip(x[k], k === 'trade' ? 80 : 4000); });
+  if (Array.isArray(x.lines)) d.lines = x.lines.slice(0, 80);
+  if (x.attachTakeoff === true || x.attachTakeoff === false) d.attachTakeoff = x.attachTakeoff;
+  return d;
+}
+const rowId = function(me, jobId){ return clip(me, 80) + '--' + clip(jobId, 80); };
+
+/* d = { items(), getRow, upsertRows, sendMail, mailHtml, bidsUrl } — throws the refusal when a paper is not valid (after keeping the draft) */
+async function gate(who, p, upsert, sc, d){
+  const items = await d.items();
+  const byJob = {};
+  upsert.forEach(function(x){ const j = s(x && x.jobId); if (j) byJob[j] = x; });
+  const jobs = Object.keys(byJob); if (!jobs.length) jobs.push('');
+  let first = null;
+  for (const jobId of jobs) {
+    const job = (sc && sc.jobs && sc.jobs[jobId] && sc.jobs[jobId].data) || {};
+    const P = problems(items, job.bidDueDate);
+    if (!P.length) continue;
+    if (!first) first = P;
+    if (jobId && byJob[jobId] && sc && sc.biddable && sc.biddable[jobId]) { try { await keep(who, p, jobId, job, byJob[jobId], P, d); } catch (e) { console.warn('[paperwait] keep', e && e.message); } }
+  }
+  if (first) throw Fail(403, message(first), { papers: first });
+}
+async function keep(who, p, jobId, job, x, P, d){
+  const me = s(p.id), id = rowId(me, jobId), now = new Date().toISOString(), today = central();
+  const old = await d.getRow('paperwait', id), prev = old && old.data || {};
+  const data = Object.assign({}, prev, { id: id, jobId: jobId, userId: me, company: clip(p.company, 120), name: clip(p.name, 80), jobTitle: clip(job.title, 160), papers: P, why: short(P),
+    status: 'waiting', at: now, draft: draftOf(x) });
+  const tell = prev.notifiedDay !== today;
+  if (tell) data.notifiedDay = today;
+  await d.upsertRows([{ collection: 'paperwait', id: id, user_id: me, job_id: jobId, email: s(p.email).toLowerCase() || null, data: data },
+    { collection: 'activity', id: 'pw_' + id, user_id: me, job_id: jobId, data: { id: 'pw_' + id, jobId: jobId, userId: me, userName: s(p.name), userCompany: s(p.company), kind: 'paperwait', why: short(P), at: now } }], who.email || 'bid site');
+  if (tell) { try { await notify(p, job, P, d); } catch (e) { console.warn('[paperwait] notify', e && e.message); } }
+}
+async function notify(p, job, P, d){
+  const CQ = require('./custquiet.js'), link = s(d.bidsUrl) || 'https://bids.grayco-cs.com';
+  const line = 'GrayCo couldn\'t take your bid for ' + (s(job.title) || 'the job') + ' — we need a valid ' + papersList(P) + ' on file (' + P.map(what).join('; ') + '). Upload it here: ' + link;
+  const out = { mailed: false, texted: false };
+  if (s(p.email) && d.sendMail) {
+    const html = d.mailHtml ? d.mailHtml('Your bid needs your papers', [line.replace(/ Upload it here: \S+$/, '.'), 'Your bid is kept as a draft — once your papers are on file, send it with one tap on the bid site.'], { href: link, label: 'Upload my papers' })
+      : '<p>' + line + '</p>';
+    out.mailed = !!(await CQ.run('subdoc', function(){ return d.sendMail(s(p.email), 'GrayCo: your bid needs a valid ' + papersList(P), html); }));
+  }
+  const ph = s(p.phone).replace(/\D/g, '').replace(/^1(\d{10})$/, '$1');
+  if (ph.length === 10) {
+    const MC = require('../missed-call.js')._test;
+    let stop = null; try { stop = (await MC.stateGet()).optout || {}; } catch (e) { stop = null; }
+    if (stop && !stop[ph]) { try { const r = await CQ.run('subdoc', function(){ return MC.sendSms(ph, line + ' — GrayCo'); }); out.texted = !!(r && r.ok); } catch (e) {} }
+  }
+  return out;
+}
+/* the sub's own waiting bids (for the banner) — canSend when their papers are valid for that job now */
+async function waitingFor(p, items, d){
+  const rows = await d.listRows([d.eq('collection', 'paperwait'), d.eq('user_id', s(p.id))]);
+  const out = [];
+  for (const r of rows) {
+    const w = r.data || {}; if (w.status !== 'waiting') continue;
+    let job = null; try { const jr = await d.getRow('jobs', w.jobId); job = jr && jr.data; } catch (e) { job = null; }
+    const P = problems(items, job && job.bidDueDate);
+    out.push({ jobId: s(w.jobId), job: s(w.jobTitle || (job && job.title)), amount: num(w.draft && w.draft.amount), papers: P, canSend: !P.length, at: s(w.at) });
+  }
+  return out.slice(0, 10);
+}
+/* 📨 Send my bid: the kept draft through the same save (and the same papers check) */
+async function send(who, p, jobId, d){
+  const id = rowId(s(p.id), s(jobId)), r = await d.getRow('paperwait', id), w = r && r.data;
+  if (!w || w.status !== 'waiting' || !w.draft) throw Fail(404, 'There is no bid waiting for this job.');
+  const x = Object.assign({}, w.draft, { jobId: w.jobId, submittedAt: new Date().toISOString() });
+  await d.save([x]);   /* refused again (403, the same words) while a paper is still not valid */
+  const now = new Date().toISOString();
+  await d.upsertRows([{ collection: 'paperwait', id: id, user_id: s(p.id), job_id: s(w.jobId), email: s(p.email).toLowerCase() || null, data: Object.assign({}, w, { status: 'sent', sentAt: now }) },
+    { collection: 'activity', id: 'pw_' + id, user_id: s(p.id), job_id: s(w.jobId), data: { id: 'pw_' + id, jobId: s(w.jobId), userId: s(p.id), userName: s(p.name), userCompany: s(p.company), kind: 'paperwait', done: true, why: s(w.why), at: now } }], who.email || 'bid site');
+  return { ok: true, bidId: x.id, jobId: s(w.jobId) };
+}
+module.exports = { problems: problems, message: message, short: short, gate: gate, waitingFor: waitingFor, send: send, notify: notify, what: what };
