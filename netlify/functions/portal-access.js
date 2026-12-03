@@ -1102,6 +1102,11 @@ function previewAllowed(action, body){
   return true;
 }
 function cPreviewAllowed(action){ return CPREVIEW_READ.indexOf(action) > -1; }
+/* patch PORTALFIX2: each job on the customer's job switcher carries toSign (papers waiting for their signature — portal-sign.js) */
+async function withToSign(r){
+  try { if (r && Array.isArray(r.jobs) && r.jobs.length) { const ts = await require('./portal-sign.js')._ps.toSignCounts(r.jobs.map(function(j){ return s(j.id); })); r.jobs.forEach(function(j){ j.toSign = ts[s(j.id)] || 0; }); } } catch (e) {}
+  return r;
+}
 async function previewOf(token, kind){
   if (!TOKEN_RE.test(s(token))) return null;
   const row = (await dbGet('gc_portal_session', 'select=*&kind=eq.' + (kind || 'preview') + '&id=' + eq(sha(token))))[0];
@@ -2129,8 +2134,7 @@ async function customerAction(action, body, pids, event){
   if (action === 'c-jobs') {
     const unread = await unreadFor(projects.map(function(p){ return s(p.id); }), 'c');
     let qs = {}; try { qs = await questionsFor(projects.map(function(p){ return s(p.id); })); } catch (e) { qs = {}; }   /* patch PORTALPOL: "💬 1 new question from GrayCo" */
-    let ts = {}; try { ts = await require('./portal-sign.js')._ps.toSignCounts(projects.map(function(p){ return s(p.id); })); } catch (e) { ts = {}; }   /* patch PORTALFIX2: "✍️ N to sign" on the job switcher */
-    return { ok: true, kind: 'customer', jobs: projects.map(function(p){ return { id: s(p.id), name: s(p.name), address: s(p.address), unread: unread[s(p.id)] || 0, questions: qs[s(p.id)] || 0, toSign: ts[s(p.id)] || 0 }; }) };
+    return { ok: true, kind: 'customer', jobs: projects.map(function(p){ return { id: s(p.id), name: s(p.name), address: s(p.address), unread: unread[s(p.id)] || 0, questions: qs[s(p.id)] || 0 }; }) };
   }
   const pid = s(body.projectId) || (projects.length === 1 ? s(projects[0].id) : '');
   const p = projects.find(function(x){ return s(x.id) === pid; });
@@ -2634,6 +2638,7 @@ exports.handler = async function (event) {
       const pids = await customerPids(event);
       if (!pids) { noteBad(ip, 'pub'); return notActive(headers, t0); }
       if (/^c-team/.test(action)) return reply(200, await cTeam(event, action, body, pids));   /* patch PORTALTEAM: 👥 Household / My team */
+      if (action === 'c-jobs') return reply(200, await withToSign(await customerAction(action, body, pids, event)));   /* patch PORTALFIX2: "✍️ N to sign" on the job switcher */
       return reply(200, await customerAction(action, body, pids, event));   /* patch PORTALTEAM: + event (who is writing) */
     }
     if (action === 'p-bid-request' && limited(ip, 'bid')) return reply(429, { ok: false, error: 'Too many requests sent from here. Wait a few minutes.' });   /* patch PLANREQ */

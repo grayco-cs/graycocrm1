@@ -658,11 +658,12 @@ function startCustomer(){
 function picker(){
   V = null; $('tabs').hidden = true; $('hello').hidden = true;
   var main = $('main'); main.innerHTML = '';
-  var nSign = JOBS.reduce(function(a, j){ return a + (Number(j.toSign) || 0); }, 0);   /* patch PORTALFIX2 */
-  main.appendChild(card(tr('pick'), [nSign ? h('div', { id: 'gcesign-notice', role: 'status', 'data-gc-tosign': String(nSign) }, [h('span', { class: 'grow', text: '✍️ You have ' + nSign + ' paper' + (nSign === 1 ? '' : 's') + ' to sign — open the job marked ✍️.' })]) : null, h('p', { class: 'muted', text: tr('pickNote') })].concat(JOBS.map(function(j){
+  main.appendChild(card(tr('pick'), [h('p', { class: 'muted', text: tr('pickNote') })].concat(JOBS.map(function(j){
     return h('button', { type: 'button', class: 'jobrow', 'data-job': j.id, on: { click: function(){ PID = j.id; PHOTOS = null; MSGS = null; TAB = 'home'; loadView(); } } },
       [h('span', { class: 'grow' }, [h('b', { text: j.name }), h('span', { class: 'muted', text: j.address || '' })]), j.unread ? h('span', { class: 'badge', text: String(j.unread) }) : null, j.toSign ? h('span', { class: 'badge sign', 'data-gc-tosign': String(j.toSign), title: j.toSign + ' to sign', text: '✍️ ' + j.toSign }) : null]);   /* patch PORTALFIX2 */
   }))));
+  var nSign = JOBS.reduce(function(a, j){ return a + (Number(j.toSign) || 0); }, 0);   /* patch PORTALFIX2: "You have N papers to sign" over the job list */
+  if (nSign) { var pc = main.lastElementChild; if (pc) pc.insertBefore(h('div', { id: 'gcesign-notice', role: 'status', 'data-gc-tosign': String(nSign) }, [h('span', { class: 'grow', text: '✍️ You have ' + nSign + ' paper' + (nSign === 1 ? '' : 's') + ' to sign — open the job marked ✍️.' })]), pc.children[1] || null); }
 }
 /* patch COTRAIN: a GrayCo Mitigation / Environmental job → that company's logo, name and license in the header, footer and papers
    (V.company from the server; null = GrayCo Construction Services, the page as it is) */
