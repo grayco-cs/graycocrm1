@@ -7359,40 +7359,7 @@ function InvitePanel({ t, job, invites, addInvite, setInvites, showToast, users 
       <div style={{ fontSize: 12, color: styles.text2, marginBottom: 10, lineHeight: 1.5 }}>
         {t.inviteHint2}
       </div>
-      <div data-invite-as={asWho} style={{ display: 'flex', gap: 6, alignItems: 'center', marginBottom: 8, fontSize: 12, flexWrap: 'wrap' }}>
-        <span style={{ color: styles.text2 }}>{t.inviteAs}</span>
-        {[['sub', '🔨 ' + t.inviteSub], ['supplier', '🧱 ' + t.inviteSupplier]].map(([k, l]) => (
-          <button key={k} type="button" data-invite-pick={k} onClick={() => setAsWho(k)} style={{ border: `1px solid ${asWho === k ? styles.accent : styles.border}`, background: asWho === k ? '#FFFBEB' : '#fff', borderRadius: 999, padding: '4px 10px', cursor: 'pointer', fontWeight: 700, fontSize: 12 }}>{l}</button>
-        ))}
-      </div>
-      <div style={{ position: 'relative', marginBottom: 6 }}>
-        <input style={{ ...inputStyle, width: '100%', boxSizing: 'border-box' }} type="text" data-invite-company="1" autoComplete="off"
-          placeholder={t.inviteCompany || 'Company name (type to search)'}
-          value={company}
-          onFocus={() => { loadDir(); setCoOpen(true); }}
-          onBlur={() => setTimeout(() => setCoOpen(false), 150)}
-          onChange={e => { setCompany(e.target.value); setCoOpen(true); loadDir(); }}
-          onKeyDown={e => { if (e.key === 'Enter' && coHits.length) { e.preventDefault(); pickCo(coHits[0]); } }} />
-        {coOpen && coHits.length > 0 && (
-          <div data-invite-hits="1" style={{ position: 'absolute', left: 0, right: 0, top: '100%', zIndex: 20, background: '#fff', border: `1px solid ${styles.border}`, borderRadius: 6, boxShadow: '0 6px 18px rgba(0,0,0,.12)', maxHeight: 260, overflowY: 'auto' }}>
-            {coHits.map((d, i) => (
-              <button key={d.name + '|' + d.email + i} type="button" data-invite-hit={d.name} onMouseDown={e => { e.preventDefault(); pickCo(d); }}
-                style={{ display: 'block', width: '100%', textAlign: 'left', padding: '8px 10px', border: 'none', borderBottom: `1px solid ${styles.border}`, background: '#fff', cursor: 'pointer', fontSize: 13 }}>
-                <strong>{d.flag === 'preferred' ? '⭐ ' : ''}{d.name}</strong>
-                <span style={{ color: styles.text2, fontSize: 12 }}>{d.trade ? ' · ' + d.trade : ''}{d.email ? ' · ' + d.email : ' · no e-mail on file'}</span>
-              </button>
-            ))}
-          </div>
-        )}
-      </div>
-      <div style={{ display: 'flex', gap: 6, marginBottom: 12 }}>
-        <input style={{ ...inputStyle, flex: 1 }} type="email" data-invite-email="1"
-          placeholder={asWho === 'supplier' ? 'sales@supplier.com' : 'subcontractor@email.com'}
-          value={email}
-          onChange={e => setEmail(e.target.value)}
-          onKeyDown={e => e.key === 'Enter' && addOne()} />
-        <Btn size="md" icon={Send} onClick={addOne} disabled={busy} data-invite-send="1">{t.inviteSend}</Btn>
-      </div>
+      <InvitePick t={t} job={job} invites={invites} setInvites={setInvites} users={users} showToast={showToast} />   {/* patch INVITEPICK: one search box (company / person / trade / e-mail) */}
       {/* patch INVGROUPS: 👥 Pick several — bulk invite + saved groups */}
       <InviteBulk t={t} job={job} invites={invites} setInvites={setInvites} users={users} showToast={showToast} crmDir={crmDir} loadDir={loadDir} />
 
@@ -7423,6 +7390,238 @@ function InvitePanel({ t, job, invites, addInvite, setInvites, showToast, users 
         </div>
       )}
     </Card>
+  );
+}
+
+/* ============================================================
+   patch INVITEPICK (owner 12/3: "invite subs i should be able to type companies here or names of companies pms sub names etc")
+   ✉ Invite subs: one box — type a company, a person (a sub's PM / estimator / owner), a trade or an e-mail. Suggestions come from the
+   CRM's Subs (⭐ Preferred first, ⛔ Do not use never shown — the same list as MANUALBID's "sub not listed" picker, subportal.js crm-subs,
+   now with each sub's contacts; staff who may work the job only) and the bid-site accounts. Tap a person → on the "To invite" list; a
+   company with several people → tick who (or all at the company); "Invite all <trade> subs" chips for the job's trades list who would
+   be invited, with ticks. Already invited / bid in → marked, never invited twice. No e-mail → "add one" (used for this invite; the CRM's
+   Subs list is written only by the CRM). Sending is unchanged: invite-send, one person per call (same e-mail, same rules). Inline, no popups.
+   ============================================================ */
+const ipLow = v => String(v || '').trim().toLowerCase();
+const ipMail = e => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(ipLow(e)) && ipLow(e).length <= 200;
+const ipTyped = q => { const l = String(q || '').split(/[\s,;]+/).map(ipLow).filter(Boolean); return l.length && l.every(ipMail) ? Array.from(new Set(l)) : []; };
+function InvitePick({ t, job, invites, setInvites, users, showToast }) {
+  const [asWho, setAsWho] = useState('sub');
+  const [q, setQ] = useState('');
+  const [dir, setDir] = useState(null);          /* { subs, onJob } once loaded */
+  const [denied, setDenied] = useState('');
+  const [box, setBox] = useState(null);          /* { kind: 'co', key } | { kind: 'trade', trade } */
+  const [ticks, setTicks] = useState(null);      /* email → true in the open box (null = its default) */
+  const [tray, setTray] = useState([]);          /* [{ email, name, company, kind, raw }] */
+  const [nm, setNm] = useState({});              /* person key → the e-mail being typed for a sub with none */
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState('');
+  const asked = useRef(false);
+  function load() {
+    if (asked.current) return; asked.current = true;
+    api('crm-subs', { contacts: true, jobId: job.id }).then(r => setDir({ subs: r.subs || [], onJob: (r.onJob || []).map(ipLow) }))
+      .catch(e => setDenied(e.message || 'Could not load the sub list — type the e-mail instead.'));
+  }
+  const invitedHere = React.useMemo(() => { const m = {}; invites.forEach(i => { if (i.jobId === job.id && i.email) m[ipLow(i.email)] = i; }); return m; }, [invites, job.id]);
+  const onJob = React.useMemo(() => new Set(dir ? dir.onJob : []), [dir]);
+  /* companies → people (CRM Subs first, then bid-site accounts not already among them) */
+  const { cos, byMail } = React.useMemo(() => {
+    const out = [], by = {};
+    if (!dir) return { cos: out, byMail: by };
+    dir.subs.forEach(c => {
+      const company = c.company || c.name || '';
+      const ppl = (c.contacts && c.contacts.length) ? c.contacts : [{ name: c.company && c.name !== c.company ? c.name : '', email: c.email || '', role: '' }];
+      const co = { key: 'c:' + c.id, company, trades: (c.trades && c.trades.length) ? c.trades : igTrades(c.trade), flag: c.flag || '', src: 'crm', kind: 'sub', people: [] };
+      ppl.forEach((p, i) => { const e = ipLow(p.email); const pp = { key: co.key + ':' + i, name: p.name || '', role: p.role || '', email: ipMail(e) && !by[e] ? e : '', co };
+        if (ipMail(e) && by[e]) return; if (pp.email) by[pp.email] = pp; co.people.push(pp); });
+      if (co.people.length) out.push(co);
+    });
+    (users || []).forEach(u => {
+      if (!u || !(u.role === 'sub' || u.role === 'supplier')) return; const e = ipLow(u.email); if (!ipMail(e)) return;
+      if (by[e]) { by[e].onSite = true; return; }
+      const co = { key: 'u:' + u.id, company: u.company || u.name || e, trades: igTrades(Array.isArray(u.trades) ? u.trades : u.trade), flag: '', src: 'site', kind: u.role, people: [] };
+      const pp = { key: co.key + ':0', name: u.name && u.name !== co.company ? u.name : '', role: '', email: e, co, onSite: true }; co.people.push(pp); by[e] = pp; out.push(co);
+    });
+    return { cos: out, byMail: by };
+  }, [dir, users]);
+  const inTray = e => tray.some(x => x.email === e);
+  const stateOf = p => !p.email ? 'nomail' : invitedHere[p.email] ? 'invited' : onJob.has(p.email) ? 'onjob' : inTray(p.email) ? 'picked' : 'ok';
+  const kindOf = co => co.src === 'site' ? (co.kind === 'supplier' ? 'supplier' : 'sub') : asWho;
+  const ql = q.trim().toLowerCase();
+  const typed = ipTyped(q);
+  const hits = React.useMemo(() => {
+    if (!dir || ql.length < 2) return [];
+    const res = [];
+    cos.forEach(co => {
+      const cn = co.company.toLowerCase();
+      if (cn.includes(ql) || co.trades.some(x => String(x).toLowerCase().includes(ql))) { res.push({ co, p: co.people.length === 1 ? co.people[0] : null, r: cn.startsWith(ql) ? 0 : cn.includes(ql) ? 1 : 2 }); return; }
+      co.people.forEach(p => { if ((p.name + ' ' + p.email + ' ' + p.role).toLowerCase().includes(ql)) res.push({ co, p, r: p.name.toLowerCase().startsWith(ql) ? 0 : 1 }); });
+    });
+    return res.sort((a, b) => (a.co.flag === 'preferred' ? 0 : 1) - (b.co.flag === 'preferred' ? 0 : 1) || a.r - b.r || a.co.company.localeCompare(b.co.company)).slice(0, 12);
+  }, [dir, cos, ql]);
+  function add(list) {
+    const fresh = list.filter(p => p.email && stateOf(p) === 'ok');
+    if (!fresh.length) return 0;
+    setTray(tr => tr.concat(fresh.filter(p => !tr.some(x => x.email === p.email)).map(p => ({ email: p.email, name: p.name || '', company: p.co ? p.co.company : '', kind: p.co ? kindOf(p.co) : asWho }))));
+    setMsg(''); return fresh.length;
+  }
+  function addTyped() {
+    if (!typed.length) return;
+    const skip = typed.filter(e => invitedHere[e] || onJob.has(e));
+    const go = typed.filter(e => !skip.includes(e) && !inTray(e));
+    setTray(tr => tr.concat(go.map(e => { const p = byMail[e]; return p ? { email: e, name: p.name, company: p.co.company, kind: kindOf(p.co) } : { email: e, name: '', company: '', kind: asWho, raw: true }; })));
+    setQ(''); setMsg(skip.length ? skip.join(', ') + ' — ' + (t.ipAlready || 'already invited / bid in on this job') : '');
+  }
+  function tapHit(h) {
+    if (h.p) { const st = stateOf(h.p); if (st === 'ok') { add([h.p]); setQ(''); } else if (st === 'nomail') setNm(m => ({ ...m, [h.p.key]: m[h.p.key] || '' })); return; }
+    setBox({ kind: 'co', key: h.co.key }); setTicks(null);
+  }
+  function addNoMail(p) {
+    const e = ipLow(nm[p.key]);
+    if (!ipMail(e)) { setMsg(t.ipBadMail || 'Type a full e-mail address.'); return; }
+    if (invitedHere[e] || onJob.has(e)) { setMsg(e + ' — ' + (t.ipAlready || 'already invited / bid in on this job')); return; }
+    if (!inTray(e)) setTray(tr => tr.concat([{ email: e, name: p.name || '', company: p.co.company, kind: kindOf(p.co), typedFor: true }]));
+    setNm(m => { const n = { ...m }; delete n[p.key]; return n; }); setMsg(''); setQ('');
+  }
+  /* the open box: a company's people, or everyone of a trade */
+  const boxRows = React.useMemo(() => {
+    if (!box || !dir) return [];
+    if (box.kind === 'co') { const co = cos.find(c => c.key === box.key); return co ? co.people : []; }
+    const rows = [];
+    cos.filter(co => igTradeHit(co.trades, [box.trade])).sort((a, b) => (a.flag === 'preferred' ? 0 : 1) - (b.flag === 'preferred' ? 0 : 1) || a.company.localeCompare(b.company)).forEach(co => co.people.forEach(p => rows.push(p)));
+    return rows;
+  }, [box, dir, cos]);
+  const defTicks = React.useMemo(() => {   /* a trade: the first person at each company who can be invited; a company: nobody yet */
+    const m = {}; if (!box || box.kind !== 'trade') return m;
+    const seen = {}; boxRows.forEach(p => { if (stateOf(p) === 'ok' && !seen[p.co.key]) { seen[p.co.key] = 1; m[p.email] = true; } });
+    return m;
+  }, [box, boxRows, invitedHere, onJob]);
+  const tk = ticks || defTicks;
+  const ticked = boxRows.filter(p => p.email && tk[p.email] && stateOf(p) === 'ok');
+  function boxAdd(all) { const n = add(all ? boxRows : ticked); setBox(null); setTicks(null); if (!n) setMsg(t.ipNoneNew || 'Nobody new to add.'); }
+  async function send() {
+    const list = tray.slice();
+    typed.forEach(e => { if (!list.some(x => x.email === e)) { const p = byMail[e]; list.push(p ? { email: e, name: p.name, company: p.co.company, kind: kindOf(p.co) } : { email: e, name: '', company: '', kind: asWho, raw: true }); } });
+    if (!list.length) { const m = q.trim() ? (t.ipPickOrMail || 'Pick someone from the list, or type a full e-mail address.') : (t.ipTypeFirst || 'Type a company, person, trade or e-mail.'); setMsg(m); showToast(m, 'error'); return; }
+    const skip = list.filter(x => invitedHere[x.email] || onJob.has(x.email)), go = list.filter(x => !skip.includes(x));
+    if (!go.length) { setMsg(skip.map(x => x.email).join(', ') + ' — ' + (t.ipAlready || 'already invited / bid in on this job')); return; }
+    setBusy(true); setMsg('');
+    const got = []; let mailed = 0, failed = 0, err = '';
+    for (const x of go) {
+      try { const r = await api('invite-send', { jobId: job.id, emails: [x.email], as: x.kind === 'supplier' ? 'supplier' : 'sub', company: String(x.company || '').trim().slice(0, 120) }); (r.invites || []).forEach(g => got.push(g)); mailed += r.mailed || 0; }
+      catch (e) { failed++; err = e.message || 'Could not send the invite.'; }
+    }
+    if (got.length) setInvites(prev => { const next = [...prev.filter(i => !got.some(g => g.id === i.id)), ...got]; try { rememberLoaded(['invites'], { invites: next }); } catch (e) {} return next; });
+    const done = new Set(got.map(g => ipLow(g.email)));
+    setTray(tr => tr.filter(x => !done.has(x.email)));
+    if (typed.length && typed.every(e => done.has(e) || invitedHere[e] || onJob.has(e))) setQ('');
+    setMsg([got.length ? '✉ ' + got.length + ' ' + (t.igInvited || 'invited') : '', skip.length ? skip.length + ' ' + (t.ipSkipped || 'already invited — not sent again') : '', failed ? '⚠ ' + failed + ' ' + (t.ipFailed || 'not sent') + ' — ' + err : ''].filter(Boolean).join(' · '));
+    if (failed) showToast(err, 'error'); else showToast(mailed ? t.inviteMailed + ' (' + mailed + ')' : t.inviteNotMailed);
+    setBusy(false);
+  }
+  const jobTrades = mbJobTrades(job);
+  const pill = on => ({ border: `1px solid ${on ? styles.accent : styles.border}`, background: on ? '#FFFBEB' : '#fff', borderRadius: 999, padding: '5px 10px', cursor: 'pointer', fontWeight: 700, fontSize: 12, color: styles.text, maxWidth: '100%', overflowWrap: 'anywhere', textAlign: 'left' });
+  const small = { fontSize: 12, color: styles.text2 };
+  const wrap = { overflowWrap: 'anywhere', wordBreak: 'break-word', minWidth: 0 };
+  const badge = st => st === 'invited' ? <span data-ip-mark="invited" style={{ color: styles.green, fontWeight: 700 }}>✓ {t.ipInvited || 'invited'}</span>
+    : st === 'onjob' ? <span data-ip-mark="onjob" style={{ color: styles.green, fontWeight: 700 }}>✓ {t.ipOnJob || 'bid in — on the job'}</span>
+    : st === 'picked' ? <span data-ip-mark="picked" style={{ color: styles.accentDk, fontWeight: 700 }}>✓ {t.ipPicked || 'on the list'}</span> : null;
+  const person = (p, withCo) => (
+    <span style={wrap}>
+      {withCo && <b>{p.co.flag === 'preferred' ? '⭐ ' : ''}{p.co.company}</b>}
+      {p.name ? <span>{withCo ? ' · ' : ''}{p.name}{p.role ? <span style={{ color: styles.text2 }}> ({p.role})</span> : null}</span> : null}
+      {withCo && p.co.trades.length ? <span style={{ color: styles.text2 }}> · {p.co.trades.slice(0, 3).join(', ')}</span> : null}
+      <span style={{ color: styles.text2 }}> · {p.email ? '📧 ' + p.email : '📵 ' + (t.ipNoMail || 'no e-mail — add one')}</span>
+    </span>
+  );
+  const noMailBox = p => nm[p.key] !== undefined && (
+    <div data-ip-nomailbox={p.key} style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', margin: '4px 0 6px 0' }}>
+      <input data-ip-nomail={p.key} type="email" autoComplete="off" value={nm[p.key]} placeholder={(p.name || p.co.company) + ' — e-mail'} onChange={e => setNm(m => ({ ...m, [p.key]: e.target.value }))}
+        onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); addNoMail(p); } }} style={{ ...inputStyle, padding: '7px 10px', fontSize: 16, flex: '1 1 180px', width: 'auto', minWidth: 0 }} />
+      <button type="button" data-ip-nomail-add={p.key} onClick={() => addNoMail(p)} style={pill(true)}>＋ {t.ipAdd || 'Add'}</button>
+      <span style={{ ...small, flexBasis: '100%' }}>{t.ipNoMailHint || 'Used for this invite. To keep it, add it on the sub\'s card in the CRM\'s Subs.'}</span>
+    </div>
+  );
+  return (
+    <div data-ip="1" style={{ marginBottom: 12, minWidth: 0 }}>
+      <div data-invite-as={asWho} style={{ display: 'flex', gap: 6, alignItems: 'center', marginBottom: 8, fontSize: 12, flexWrap: 'wrap' }}>
+        <span style={{ color: styles.text2 }}>{t.inviteAs}</span>
+        {[['sub', '🔨 ' + t.inviteSub], ['supplier', '🧱 ' + t.inviteSupplier]].map(([k, l]) => (
+          <button key={k} type="button" data-invite-pick={k} onClick={() => setAsWho(k)} style={pill(asWho === k)}>{l}</button>
+        ))}
+      </div>
+      <div style={{ display: 'flex', gap: 6, marginBottom: 6, flexWrap: 'wrap' }}>
+        <input style={{ ...inputStyle, flex: '1 1 200px', width: 'auto', minWidth: 0, fontSize: 16 }} type="text" data-invite-email="1" data-ip-q="1" autoComplete="off"
+          placeholder={t.ipPlaceholder || 'Company, person, trade or e-mail'} value={q}
+          onFocus={load} onChange={e => { setQ(e.target.value); setMsg(''); load(); }}
+          onKeyDown={e => { if (e.key !== 'Enter') return; e.preventDefault(); if (typed.length) addTyped(); else if (hits.length === 1) tapHit(hits[0]); }} />
+        <Btn size="md" icon={Send} onClick={send} disabled={busy} data-invite-send="1">{busy ? '…' : (t.inviteSend || 'Invite') + (tray.length ? ' (' + (tray.length + typed.filter(e => !inTray(e)).length) + ')' : '')}</Btn>
+      </div>
+      {denied && <div data-ip-denied="1" style={{ ...small, color: '#B45309', marginBottom: 6 }}>{denied}</div>}
+      {!denied && ql.length >= 2 && (
+        <div data-ip-hits="1" style={{ border: `1px solid ${styles.border}`, borderRadius: 8, background: '#fff', marginBottom: 8, overflow: 'hidden' }}>
+          {typed.length > 0 && <button type="button" data-ip-addmail="1" onClick={addTyped} style={{ display: 'block', width: '100%', textAlign: 'left', padding: '8px 10px', border: 'none', borderBottom: `1px solid ${styles.border}`, background: '#FFFBEB', cursor: 'pointer', fontSize: 13, ...wrap }}>
+            ＋ {t.ipAddMail || 'Add'} <b>{typed.join(', ')}</b></button>}
+          {!dir && <div style={{ ...small, padding: '8px 10px' }}>{t.ipLoading || 'Loading the CRM\'s subs…'}</div>}
+          {dir && !hits.length && !typed.length && <div data-ip-nohit="1" style={{ ...small, padding: '8px 10px' }}>{t.ipNoHit || 'No sub matches — keep typing, or type their e-mail.'}</div>}
+          {hits.map(h => {
+            const st = h.p ? stateOf(h.p) : '', multi = !h.p;
+            const usable = multi ? h.co.people.filter(p => stateOf(p) === 'ok').length : 0;
+            return (
+              <div key={h.co.key + (h.p ? '|' + h.p.key : '')} style={{ borderBottom: `1px solid ${styles.border}` }}>
+                <button type="button" data-ip-hit={h.p ? h.p.key : h.co.key} data-ip-state={multi ? 'company' : st} onClick={() => tapHit(h)}
+                  style={{ display: 'flex', gap: 8, justifyContent: 'space-between', alignItems: 'flex-start', width: '100%', textAlign: 'left', padding: '8px 10px', border: 'none', background: st === 'invited' || st === 'onjob' ? styles.cream : '#fff', cursor: st === 'invited' || st === 'onjob' ? 'default' : 'pointer', fontSize: 13 }}>
+                  {multi ? <span style={wrap}><b>{h.co.flag === 'preferred' ? '⭐ ' : ''}{h.co.company}</b><span style={{ color: styles.text2 }}>{h.co.trades.length ? ' · ' + h.co.trades.slice(0, 3).join(', ') : ''} · 👥 {h.co.people.length} {t.ipPeople || 'people'} — {t.ipTick || 'tick who'} ▸</span></span> : person(h.p, true)}
+                  <span style={{ fontSize: 11, flexShrink: 0 }}>{badge(st) || (multi ? <span style={{ color: styles.text2 }}>{usable} {t.ipCan || 'to invite'}</span> : <span style={{ color: styles.text2 }}>{h.co.src === 'crm' ? 'CRM Subs' : (t.ipSite || 'Bid site')}</span>)}</span>
+                </button>
+                {h.p && noMailBox(h.p) ? <div style={{ padding: '0 10px' }}>{noMailBox(h.p)}</div> : null}
+              </div>
+            );
+          })}
+        </div>
+      )}
+      {jobTrades.length > 0 && !denied && (
+        <div data-ip-trades="1" style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 8, alignItems: 'center' }}>
+          {jobTrades.map(tr => <button key={tr} type="button" data-ip-trade={tr} onClick={() => { load(); setBox(box && box.kind === 'trade' && box.trade === tr ? null : { kind: 'trade', trade: tr }); setTicks(null); }} style={pill(box && box.kind === 'trade' && box.trade === tr)}>{(t.ipAllOf || 'Invite all') + ' ' + tr + ' ' + (t.ipSubsWord || 'subs')}</button>)}
+        </div>
+      )}
+      {box && (
+        <div data-ip-box={box.kind === 'trade' ? 'trade:' + box.trade : box.key} style={{ border: `2px solid ${styles.accent}`, borderRadius: 8, padding: 10, marginBottom: 8, background: '#FFFDF5', minWidth: 0 }}>
+          <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 6, ...wrap }}>{box.kind === 'trade' ? (t.ipWhoTrade || 'Who would be invited —') + ' ' + box.trade : ((cos.find(c => c.key === box.key) || {}).company || '') + ' — ' + (t.ipTickWho || 'tick who to invite')}</div>
+          {!dir ? <div style={small}>{t.ipLoading || 'Loading the CRM\'s subs…'}</div> : !boxRows.length ? <div data-ip-empty="1" style={small}>{t.ipNoneTrade || 'No subs with this trade in the CRM or on the bid site.'}</div> : (
+            <div style={{ display: 'grid', gap: 2, maxHeight: 340, overflowY: 'auto' }}>
+              {boxRows.map(p => { const st = stateOf(p); return (
+                <div key={p.key} data-ip-row={p.email || p.key} data-ip-state={st} style={{ fontSize: 13, padding: '4px 0', borderBottom: `1px dashed ${styles.border}` }}>
+                  <label style={{ display: 'flex', gap: 8, alignItems: 'flex-start', cursor: st === 'ok' ? 'pointer' : 'default' }}>
+                    <input type="checkbox" data-ip-tick={p.email || p.key} disabled={st !== 'ok'} checked={st === 'ok' ? !!tk[p.email] : st !== 'nomail'}
+                      onChange={() => setTicks({ ...tk, [p.email]: !tk[p.email] })} style={{ marginTop: 3, flexShrink: 0 }} />
+                    <span style={{ flex: 1, minWidth: 0 }}>{person(p, box.kind === 'trade')} {badge(st)}</span>
+                  </label>
+                  {st === 'nomail' && (nm[p.key] === undefined ? <button type="button" data-ip-nomail-open={p.key} onClick={() => setNm(m => ({ ...m, [p.key]: '' }))} style={{ border: 'none', background: 'transparent', color: styles.accentDk, fontWeight: 700, cursor: 'pointer', padding: '2px 0 0 24px', fontSize: 12 }}>＋ {t.ipAddMailFor || 'add an e-mail'}</button> : <div style={{ paddingLeft: 24 }}>{noMailBox(p)}</div>)}
+                </div>); })}
+            </div>
+          )}
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 8 }}>
+            <button type="button" data-ip-boxadd="1" disabled={!ticked.length} onClick={() => boxAdd(false)} style={{ ...pill(true), opacity: ticked.length ? 1 : 0.5 }}>＋ {(t.ipAddTicked || 'Add the ticked') + ' (' + ticked.length + ')'}</button>
+            {box.kind === 'co' && <button type="button" data-ip-coall="1" onClick={() => boxAdd(true)} style={pill(false)}>{t.ipAllCo || 'All at this company'}</button>}
+            <button type="button" data-ip-boxclose="1" onClick={() => { setBox(null); setTicks(null); }} style={{ ...pill(false), fontWeight: 500 }}>{t.cancel || 'Cancel'}</button>
+          </div>
+        </div>
+      )}
+      {tray.length > 0 && (
+        <div data-ip-tray="1" style={{ border: `1px solid ${styles.border}`, borderRadius: 8, padding: 8, marginBottom: 8, background: styles.cream }}>
+          <div style={{ ...small, fontWeight: 700, marginBottom: 4 }}>{t.ipToInvite || 'To invite'} ({tray.length}) — {t.ipTapInvite || 'tap Invite to e-mail them'}</div>
+          {tray.map(x => (
+            <div key={x.email} data-ip-sel={x.email} style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap', fontSize: 13, padding: '3px 0' }}>
+              <span style={{ flex: '1 1 200px', ...wrap }}>{x.company ? <b>{x.company}</b> : null}{x.name ? (x.company ? ' · ' : '') + x.name : ''}{x.company || x.name ? ' · ' : ''}📧 {x.email}{x.kind === 'supplier' ? ' · 🧱' : ''}</span>
+              {x.raw && <input data-ip-selco={x.email} value={x.company} placeholder={t.ipCoOpt || 'Company (optional)'} onChange={e => { const v = e.target.value; setTray(tr => tr.map(y => y.email === x.email ? { ...y, company: v } : y)); }} style={{ ...inputStyle, padding: '5px 8px', fontSize: 16, flex: '1 1 140px', width: 'auto', minWidth: 0 }} />}
+              <button type="button" data-ip-unsel={x.email} onClick={() => setTray(tr => tr.filter(y => y.email !== x.email))} title={t.ipRemove || 'Remove'} style={{ border: 'none', background: 'transparent', color: styles.red, cursor: 'pointer', padding: 2 }}><X size={14} /></button>
+            </div>
+          ))}
+        </div>
+      )}
+      {msg && <div data-ip-msg="1" style={{ ...small, color: styles.text, marginBottom: 6, ...wrap }}>{msg}</div>}
+    </div>
   );
 }
 
