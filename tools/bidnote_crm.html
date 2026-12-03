@@ -1,0 +1,106 @@
+<script>
+/* ═══ patch BIDNOTE (owner 12/3: "be able to comment on the bids from here, jordans i want to say, can you please make sure labor is in
+   there etc, and those should go as notifications on the sub portal and here in the bid portal for the sub") — the CRM side.
+   On every bid row of 🏗 Bid portal → 📊 All bids and the 📨 Sub bids (bids@) list: "💬 Comment / ask the sub" → an inline box (quick notes +
+   your own words — never a popup), the thread under the bid ("You: … · time" / "Sub: … · time"), ↩ Retract (kept, marked retracted) and
+   "💬 1 new reply". The same thread as the bid site (bids.grayco-cs.com): stored on the bid, written by the server
+   (netlify/functions/_lib/bidnote.js via subportal action 'bid-note', role-checked: admin / estimator / office / the job's PM). The sub gets
+   it on their bid site + sub portal (🔔) and one e-mail + text. Loads when the list draws — no timers.
+   Console: _gcBidNote.state() */
+(function(){
+'use strict';
+if (window._gcBidNote) return;
+var W = window, D = document;
+function s(v){ return v == null ? '' : String(v).trim(); }
+function arr(v){ return Array.isArray(v) ? v : []; }
+function esc(v){ return s(v).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function when(t){ try { return t ? new Date(t).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : ''; } catch (e) { return ''; } }
+function me(){ try { var A = W.__GC_AUTH__; return s(A && A.email && A.email()).toLowerCase(); } catch (e) { return ''; } }
+var BN = { jobs: {}, em: {}, chips: [], can: {}, open: {}, pick: {}, draft: {}, msg: {}, busy: {}, last: {} };
+function api(body){
+  return W.fetch('/.netlify/functions/subportal', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ action: 'bid-note' }, body)), cache: 'no-store' })
+    .then(function(r){ return r.json().catch(function(){ return {}; }).then(function(j){ if (!r.ok) throw new Error(j.error || ('The server answered ' + r.status)); return j; }); });
+}
+function css(){
+  if (D.getElementById('gc-bidnote-css')) return;
+  var st = D.createElement('style'); st.id = 'gc-bidnote-css'; st.setAttribute('data-gc-keep', '1');
+  st.textContent = '.gc-bn{font:13px/1.45 Inter,Arial,sans-serif;color:#1f2937;margin:4px 0 2px}.gc-bn .bnb{border:1px solid #e5e7eb;background:#fff;border-radius:999px;padding:5px 10px;font:600 12px Inter,Arial,sans-serif;cursor:pointer;color:#1f2937;min-height:30px}'
+    + '.gc-bn .bnb.on{border-color:#b45309;background:#fffbeb;color:#b45309}.gc-bn .go{border:0;background:#d4a017;color:#1f2937;border-radius:8px;padding:7px 12px;font:700 13px Inter,Arial,sans-serif;cursor:pointer;min-height:34px}'
+    + '.gc-bn .n{padding:5px 9px;border-radius:8px;margin:3px 0;background:#fffbeb;border-left:3px solid #f59e0b;overflow-wrap:anywhere}.gc-bn .n.sub{background:#ecfdf5;border-left-color:#16a34a}.gc-bn .n.rt .tx{text-decoration:line-through;color:#6b7280}'
+    + '.gc-bn .mut{color:#6b7280;font-size:11px}.gc-bn .un{display:inline-block;background:#b45309;color:#fff;border-radius:999px;padding:2px 9px;font-size:12px;font-weight:700;margin-left:6px;cursor:pointer}'
+    + '.gc-bn .box{border:1px solid #f59e0b;background:#fffbeb;border-radius:10px;padding:8px;margin-top:6px}.gc-bn .chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px}.gc-bn textarea{width:100%;box-sizing:border-box;font:inherit;padding:6px;border:1px solid #d1d5db;border-radius:8px}'
+    + '.gc-bn .rtb{border:0;background:none;color:#6b7280;text-decoration:underline;cursor:pointer;font-size:11px;padding:0;margin-left:6px}.gc-bn .err{color:#b91c1c;font-size:12px}.gc-bn .ok{color:#166534;font-size:12px}';
+  (D.head || D.body).appendChild(st);
+}
+function th(key){ return BN.em[key] || null; }
+function html(key){
+  var t = th(key), can = !!(t ? t.canComment : BN.can[key]), list = arr(t && t.comments), mine = me(), h = '';
+  h += '<div class="gc-bn" data-bn-crm="' + esc(key) + '">';
+  if (can && !BN.open[key]) h += '<button type="button" class="bnb" data-bn-act="open" data-bn-k="' + esc(key) + '">💬 Comment / ask the sub</button>';
+  if (t && t.unread) h += '<span class="un" data-bn-unread="' + esc(key) + '" data-bn-act="seen" data-bn-k="' + esc(key) + '">💬 ' + t.unread + ' new repl' + (t.unread === 1 ? 'y' : 'ies') + '</span>';
+  list.forEach(function(n){
+    var who = n.from === 'sub' ? 'Sub' : (n.by && n.by === mine ? 'You' : (n.byName || 'GrayCo'));
+    h += '<div class="n' + (n.from === 'sub' ? ' sub' : '') + (n.retracted ? ' rt' : '') + '" data-bn-note="' + esc(n.id) + '"><b>' + esc(who) + ':</b> <span class="tx">' + esc(n.text).replace(/\n/g, '<br>') + '</span> <span class="mut">· ' + esc(when(n.at)) + (n.via === 'email' ? ' · by e-mail' : n.via === 'portal' ? ' · sub portal' : '') + (n.retracted ? ' · retracted' + (n.retractedBy ? ' by ' + esc(n.retractedBy) : '') : '') + '</span>'
+      + (can && n.from !== 'sub' && !n.retracted ? '<button type="button" class="rtb" data-bn-act="retract" data-bn-k="' + esc(key) + '" data-bn-n="' + esc(n.id) + '">↩ Retract</button>' : '') + '</div>';
+  });
+  if (BN.open[key]) {
+    var pk = BN.pick[key] || {};
+    h += '<div class="box"><div class="chips">' + BN.chips.map(function(c){ return '<button type="button" class="bnb' + (pk[c] ? ' on' : '') + '" data-bn-act="chip" data-bn-k="' + esc(key) + '" data-bn-c="' + esc(c) + '" aria-pressed="' + (pk[c] ? 'true' : 'false') + '">' + (pk[c] ? '✓ ' : '') + esc(c) + '</button>'; }).join('') + '</div>'
+      + '<textarea rows="2" data-bn-text="' + esc(key) + '" placeholder="Your own words to the sub (optional with a quick note)">' + esc(BN.draft[key] || '') + '</textarea>'
+      + '<div class="mut">Goes to this sub only — 🔔 on their bid site & sub portal, one e-mail + text (texts wait 7 PM–7 AM; several notes in 10 min = one message).</div>'
+      + '<div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap"><button type="button" class="go" data-bn-act="send" data-bn-k="' + esc(key) + '"' + (BN.busy[key] ? ' disabled' : '') + '>' + (BN.busy[key] ? 'Sending…' : '💬 Send to the sub') + '</button><button type="button" class="bnb" data-bn-act="close" data-bn-k="' + esc(key) + '">Cancel</button></div></div>';
+  }
+  if (BN.msg[key]) h += '<div class="' + (BN.msg[key].bad ? 'err' : 'ok') + '" data-bn-msg="' + esc(key) + '">' + esc(BN.msg[key].t) + '</div>';
+  return h + '</div>';
+}
+function paint(key){ Array.prototype.forEach.call(D.querySelectorAll('[data-bn-slot="' + (W.CSS && CSS.escape ? CSS.escape(key) : key) + '"]'), function(el){ el.innerHTML = html(key); }); }
+function put(key, t){ if (t) BN.em[key] = t; paint(key); }
+function act(ev){
+  var b = ev.target && ev.target.closest ? ev.target.closest('[data-bn-act]') : null; if (!b) return;
+  ev.preventDefault(); ev.stopPropagation();
+  var a = b.getAttribute('data-bn-act'), key = b.getAttribute('data-bn-k');
+  if (a === 'open') { BN.open[key] = true; delete BN.msg[key]; paint(key); seen(key); return; }
+  if (a === 'close') { BN.open[key] = false; paint(key); return; }
+  if (a === 'seen') return seen(key);
+  if (a === 'chip') { var c = b.getAttribute('data-bn-c'), p = BN.pick[key] = BN.pick[key] || {}; if (p[c]) delete p[c]; else p[c] = 1; paint(key); return; }
+  if (a === 'retract') { api({ op: 'retract', id: key, noteId: b.getAttribute('data-bn-n') }).then(function(r){ BN.msg[key] = { t: '↩ Retracted — kept, marked retracted.' }; put(key, r.thread); }, function(e){ BN.msg[key] = { t: e.message, bad: true }; paint(key); }); return; }
+  if (a === 'send') {
+    var chips = Object.keys(BN.pick[key] || {}), text = s(BN.draft[key]);
+    if (!chips.length && !text) { BN.msg[key] = { t: 'Pick a quick note or type what to ask.', bad: true }; paint(key); return; }
+    BN.busy[key] = true; paint(key);
+    api({ op: 'add', id: key, chips: chips, text: text, via: 'crm' }).then(function(r){
+      var sn = r.sent || {}; BN.busy[key] = false; BN.open[key] = false; BN.pick[key] = {}; BN.draft[key] = '';
+      BN.msg[key] = { t: sn.deduped ? '✓ Added — messaged them in the last 10 minutes, so this one is on their 🔔 and the bid site (no second e-mail / text).' : '✓ Sent' + (sn.notice ? ' · 🔔 bid site & sub portal' : '') + (sn.mail ? ' · ✉ e-mail' : '') + (sn.text ? ' · 💬 text' : '') + (arr(sn.why).length ? ' (' + sn.why.join('; ') + ')' : '') };
+      put(key, r.thread);
+    }, function(e){ BN.busy[key] = false; BN.msg[key] = { t: e.message, bad: true }; paint(key); });
+  }
+}
+function onInput(ev){ var t = ev.target; if (t && t.hasAttribute && t.hasAttribute('data-bn-text')) BN.draft[t.getAttribute('data-bn-text')] = t.value; }
+function seen(key){ var t = th(key); if (!t || !t.unread) return; api({ op: 'seen', id: key }).then(function(r){ put(key, r.thread); }, function(){}); }
+function wire(root){ if (!root || root.__bnWired) return; root.__bnWired = 1; root.addEventListener('click', act, true); root.addEventListener('input', onInput, true); }
+function load(q, then){ return api(Object.assign({ op: 'list' }, q)).then(function(r){ BN.chips = arr(r.chips); Object.keys(r.threads || {}).forEach(function(k){ BN.em[k] = r.threads[k]; BN.can[k] = !!r.threads[k].canComment; }); if (then) then(); }, function(){}); }
+/* 📊 All bids (bid-hub ?subbids): a row under each bid */
+function keyOf(b){ return b && b.source === 'email' ? 'em_' + s(b.id) : s(b && b.id); }
+function decorateBe(box, bids, jobId, beKey){
+  if (!box || !arr(bids).length) return; css();
+  var tbl = box.closest('#gcsys-modal') || box; wire(tbl);
+  var slots = function(){ arr(bids).forEach(function(b){
+    var k = keyOf(b), bk = beKey ? beKey(b) : k, tr = box.querySelector('tr[data-be-bid="' + (W.CSS && CSS.escape ? CSS.escape(bk) : bk) + '"]'); if (!tr || !k) return;
+    var nx = tr.nextElementSibling; if (nx && nx.hasAttribute('data-bn-tr')) return;
+    var row = D.createElement('tr'); row.setAttribute('data-bn-tr', k); row.innerHTML = '<td colspan="8" style="padding-top:0"><div data-bn-slot="' + esc(k) + '"></div></td>';
+    tr.parentNode.insertBefore(row, tr.nextSibling); row.querySelector('[data-bn-slot]').innerHTML = html(k);
+  }); };
+  slots();
+  if (BN.last.be !== bids) { BN.last.be = bids; load({ jobId: jobId }, function(){ arr(bids).forEach(function(b){ paint(keyOf(b)); }); }); }
+}
+/* 📨 Sub bids (bids@): under each e-mail */
+function decorateSb(el, items){
+  if (!el) return; css(); wire(el);
+  var ids = [];
+  arr(items).forEach(function(x){ if (!x || !x.id) return; var sel = el.querySelector('[data-sbj="' + (W.CSS && CSS.escape ? CSS.escape(x.id) : x.id) + '"]'), row = sel && sel.closest('.gc-sb-row'); if (!row || row.querySelector('[data-bn-slot]')) return;
+    var k = 'em_' + x.id, d = D.createElement('div'); d.setAttribute('data-bn-slot', k); d.innerHTML = html(k); row.appendChild(d); ids.push(k); });
+  if (ids.length) load({ emIds: ids }, function(){ ids.forEach(paint); });
+}
+W._gcBidNote = { decorateBe: decorateBe, decorateSb: decorateSb, state: function(){ return { threads: Object.keys(BN.em).length, open: Object.keys(BN.open).filter(function(k){ return BN.open[k]; }) }; } };
+})();
+</script>

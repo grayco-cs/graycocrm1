@@ -1724,6 +1724,7 @@ async function partnerAction(action, body, ctx){
   if (action === 'p-bids') return bidsAccept(sub, body);
   if (action === 'p-bidjobs') return pBidJobs(sub);               /* patch SUBBIDS: 📋 Jobs to bid — the bid site's open jobs this sub may bid on + their own bid */
   if (action === 'p-bid-save') return pBidSave(sub, body);
+  if (action === 'p-bid-note-reply' || action === 'p-bid-note-seen') return pBidNote(sub, action, body);   /* patch BIDNOTE: answer GrayCo's note on their bid */
   if (action === 'p-bid-intent' || action === 'p-bid-view' || action === 'p-bid-note-read') return pBidIntent(sub, action, body);   /* patch BIDREMIND2: ✋ I'm bidding / 🚫 Not bidding, opened, 🔔 read */
   if (action === 'p-bid-ask') return pBidAsk(sub, body);
   if (action === 'p-receipt') return pReceipt(ctx, body);         /* patch POGUARD: 🧾 Send a receipt / expense — with its PO (or "I don't know" → the No-PO alert) */
@@ -1940,6 +1941,7 @@ async function pBidJobs(sub){
   if (!c.approved) return { ok: true, linked: true, approved: false, url: bidsBase(), docs: docs, jobs: [] };
   const sc = c.sc, mine = {}, invited = new Set(sc.invites.map(function(r){ return s(r.job_id); }));
   sc.myBids.forEach(function(r){ if (s(r.user_id) === s(c.profile.id)) mine[s(r.job_id)] = r.data || {}; });
+  let bnT = {}; try { bnT = await require('./_lib/bidnote.js').portalMine(c.who, sc, mine); } catch (e) { bnT = {}; }   /* patch BIDNOTE: GrayCo's notes on their bid; their e-mailed bid shows as theirs */
   const ids = Object.keys(sc.jobs);
   const plans = {};
   if (ids.length) {
@@ -1983,6 +1985,7 @@ async function pBidJobs(sub){
       intent: s(bst.intents[s(id)]), reminder: bst.notes.filter(function(n){ return n.jobId === s(id) && !n.readAt; })[0] || null,   /* patch BIDREMIND2: ✋ / 🚫 and the 🔔 bid-due reminder */
       messages: (msgs[id] || []).sort(function(a, b){ return s(a.at).localeCompare(s(b.at)); }).slice(-40), pastDue: !!HUB().dueOver(sc.jobs[id].data || {}), lateBid: open && !!(sc.late && sc.late[id]) };   /* patch SUBFLOW · LATEBID: past due and still on their list → a ⏰ late bid */
   });
+  jobs.forEach(function(j){ if (bnT[j.id]) j.bidNotes = bnT[j.id]; if (j.myBid && mine[j.id] && mine[j.id].emailed) j.myBid.emailed = true; });   /* patch BIDNOTE */
   jobs.sort(function(a, b){ return (b.canBid ? 1 : 0) - (a.canBid ? 1 : 0) || (b.invited ? 1 : 0) - (a.invited ? 1 : 0) || (a.bidDueDate || '9').localeCompare(b.bidDueDate || '9'); });
   return { ok: true, linked: true, approved: true, url: bidsBase(), docs: docs, jobs: jobs.slice(0, 60), reminders: bst.notes.filter(function(n){ return !n.readAt && ids.indexOf(n.jobId) > -1; }).slice(0, 10), me: { company: clip(c.profile.company, 160), name: clip(c.profile.name, 120), phone: clip(c.profile.phone, 40), email: low(c.profile.email), trades: (Array.isArray(c.profile.trades) ? c.profile.trades : []).map(function(x){ return clip(x, 60); }).slice(0, 20) } };   /* patch PLANREQ: the request form shows who it is from; PLANREQ-T: their trades ("Your trade") */
 }
@@ -2061,6 +2064,12 @@ async function bidReadAfterSave(row, uploadIds, sub){
 }
 /* patch BIDREMIND2: the sub portal's ✋ I'm bidding / 🚫 Not bidding, "opened this job" (for the bid-due reminders) and 🔔 dismiss —
    the bid site's own rows (_lib/bidintent.js), as the linked bid-site account */
+async function pBidNote(sub, action, body){   /* patch BIDNOTE: the same thread as the bid site (one login) — their own bid only */
+  const c = await bidCtx(sub);
+  if (!c.linked) throw Fail(403, 'Join GrayCo bids first (📋 Jobs to bid on Home).');
+  if (!c.approved) throw Fail(403, 'Your company is waiting for GrayCo to approve it for bids.');
+  try { return await require('./_lib/bidnote.js').act(c.who, { op: action === 'p-bid-note-seen' ? 'seen' : 'reply', id: s(body.bidId), text: s(body.text) }, 'portal'); } catch (e) { throw Fail(e.status || 500, e.message); }
+}
 async function pBidIntent(sub, action, body){
   const BI = require('./_lib/bidintent.js');
   const c = await bidCtx(sub);
