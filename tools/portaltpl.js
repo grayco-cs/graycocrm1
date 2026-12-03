@@ -234,8 +234,8 @@ function paintBuilder(){
     }
     cur = s(sl.proposalTemplate);
   }
-  sel.innerHTML = optsHtml(cur);
-  sel.value = cur;
+  var _h = optsHtml(cur); if (sel.__gcH !== _h || sel.options.length < 2) { sel.innerHTML = _h; sel.__gcH = _h; }   /* patch ESTLAG: only when the list changed */
+  if (sel.value !== cur) sel.value = cur;
 }
 function mountBuilder(){
   var est = D.getElementById('ej-est'); if (!est) return false;

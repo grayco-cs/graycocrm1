@@ -580,7 +580,7 @@ function pqWait(o, j){
   if (!o || PQ.off || !PQ.on || !pqOn()) return false;
   var c = pqClass(o);
   if (c !== 'park' && j.src && /\bpull/i.test(j.src) && !/push|save|flush|upsert/i.test(j.src)) c = 'park';   /* a cloud read on a timer: waits (the live feed and the 3-minute sync still bring changes; it runs on leaving) */
-  if (c === 'keep' || !(j.ms < 60000)) return false;
+  if (c === 'keep' || !(j.ms < 60000) || pqEBKeep(o)) return false;
   if (c === 'slow') { var n = Date.now(); if (n - (j.pqRan || 0) >= 60000) { j.pqRan = n; PQ.slowRuns++; return false; } return true; }
   if (!j.pqHeld) { j.pqHeld = 1; PQ.spreadHeld = (PQ.spreadHeld || 0) + 1; PQ.by[o] = (PQ.by[o] || 0) + 1; }
   return true;
@@ -592,8 +592,18 @@ function pqOn(){
   if (PQ.off) return false;
   var n = Date.now(); if (n - pqOnAt < 200) return pqOnV; pqOnAt = n;
   try { pqOnV = D.visibilityState === 'hidden' || pqPBUp(); } catch (e) { pqOnV = false; }
+  try { PQ.eb = !pqOnV && pqEBUp(); if (PQ.eb) pqOnV = true; } catch (e) { PQ.eb = false; }   /* patch ESTLAG */
   return pqOnV;
 }
+/* __GC_PATCH_ESTLAG__: the Estimate Builder is being worked in (a key, a tap or typing inside it in the last 5 s) — the
+   background screen / badge / sweep loops wait, as for 📐 PlanBuilder. The builder's own scripts keep running. */
+var pqEBAt = 0, PQ_EB_MS = 5000, PQ_EB_KEEP = /^gc-patch-(rp|est[a-z0-9]*|bidest|pbest)$|^anon:.*(Estimate Builder|ESTIMATE BUILDER|SEED DATA|_estHTML)/;
+try { ['keydown', 'input', 'pointerdown'].forEach(function(n){ D.addEventListener(n, function(ev){ try { var x = ev.target; if (x && x.closest && x.closest('#gc-est-overlay')) pqEBAt = Date.now(); } catch (e) {} }, { capture: true, passive: true }); }); } catch (e) {}
+function pqEBUp(){
+  if (!pqEBAt || Date.now() - pqEBAt > PQ_EB_MS) return false;
+  var ov = D.getElementById('gc-est-overlay'); return !!(ov && ov.classList.contains('gcv') && ov.isConnected);
+}
+function pqEBKeep(o){ return !!(PQ.eb && o && PQ_EB_KEEP.test(o)); }
 /* the 📐 tab's frame is what is on screen: not while the CRM's Estimate Builder (or any CRM window) is open over it */
 function pqPBUp(){
   var f = D.querySelector('#gc-pb-mount iframe'); if (!f) return false;
@@ -629,7 +639,7 @@ function pqFlush(pb){
 }
 if (!PQ.off) nSI.call(W, function(){
   var on = pqOn(), n = Date.now();
-  if (on && !PQ.on) { PQ.on = true; PQ.pb = false; PQ.at = n; pqReg.forEach(function(b){ if (b.cls === 'park' && b.ms < 60000) pqPark(b); }); }
+  if (on && !PQ.on) { PQ.on = true; PQ.pb = false; PQ.at = n; pqReg.forEach(function(b){ if (b.cls === 'park' && b.ms < 60000 && !pqEBKeep(b.o)) pqPark(b); }); }
   else if (!on && PQ.on) { PQ.on = false; PQ.onMs += n - PQ.at; pqFlush(PQ.pb); }
   if (on && !PQ.pb) { try { PQ.pb = pqPBUp(); } catch (e) {} }   /* the 📐 tab (not only a hidden page) */
 }, 400);
@@ -642,7 +652,7 @@ function timer(native, repeat){
     var pace = repeat && +ms > 0 && +ms <= 2000 && !!PACE[o], slow = Math.max(3000, 2 * ms), ranAt = 0;   /* SYNCCPU (IDLEPACE) */
     var pc = PQ.off ? 'keep' : pqClass(o), pb = { o: o, f: f, repeat: repeat, ms: +ms || 0, cls: pc, native: native, a: a, ran: 0 };   /* PBQUIET */
     a[0] = function(){
-      if (pc !== 'keep' && PQ.on && pqOn()) {   /* PBQUIET: the 📐 tab is up */
+      if (pc !== 'keep' && PQ.on && pqOn() && !pqEBKeep(o)) {   /* PBQUIET: the 📐 tab is up */
         if (pc === 'slow') { if (repeat) { var sn = Date.now(); if (sn - pb.ran >= 60000) { pb.ran = sn; PQ.slowRuns++; var sa = arguments, ss = this; RIC(function(){ run(o, f, ss, sa); }); } return; } }
         else if (repeat ? pb.ms < 60000 : pb.ms >= 1000) { pb.self = this; pb.args = arguments; if (repeat) pqPark(pb); else { PQ.heldT++; pqHeld.set(pb, pb); } return; }
       }
@@ -651,7 +661,7 @@ function timer(native, repeat){
       return run(o, f, this, arguments);
     };
     var id = native.apply(W, a); pb.id = id;
-    if (repeat && pc !== 'keep') { pb.nat = id; pqReg.set(id, pb); if (pc === 'park' && pb.ms < 60000 && PQ.on && pqOn()) pqPark(pb); }   /* PBQUIET */
+    if (repeat && pc !== 'keep') { pb.nat = id; pqReg.set(id, pb); if (pc === 'park' && pb.ms < 60000 && PQ.on && pqOn() && !pqEBKeep(o)) pqPark(pb); }   /* PBQUIET */
     return id;
   };
 }
@@ -8320,7 +8330,7 @@ W.__GC_STATUSFIX__ = { isTerm:isTerm, norm:norm, sig:sig, stampChanged:stampChan
   firstYear:firstYear, jobYearOf:jobYearOf, stats:function(){ return Object.assign({}, stats); }, _last:LAST };
 })(window);
 </script>
-<!-- GrayCo CRM Build: 33.415-2026-12-03-r90 -->
+<!-- GrayCo CRM Build: 33.416-2026-12-03-r91 -->
 <script>
 /* ===== PERFORMANCE GOVERNOR (must run first) — tames dozens of timers + observers ===== */
 (function(){
@@ -9292,7 +9302,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   window.GC.isUserActive = function(){ return window.__GC_IS_ACTIVE__; };
 
   console.log("[GC] Conservative perf guards active.");
-  console.log("[GC] Build 33.415-2026-12-03-r90");
+  console.log("[GC] Build 33.416-2026-12-03-r91");
   console.log("[GC] Paid-to-date badges DISABLED — use 💎 → 💰 Project Payments.");
 })();
 
@@ -9340,7 +9350,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   // This used to do parseInt("33.1-2026-07-10-v71") -> 33 and compare it against
   // a unix timestamp, so the test was always false and the update bar NEVER
   // appeared. Anyone leaving the CRM open kept running an old build forever.
-  var BUILD_ID = "33.415-2026-12-03-r90"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
+  var BUILD_ID = "33.416-2026-12-03-r91"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
   window.__GC_BUILD_ID__ = BUILD_ID;
   try{ localStorage.setItem('gc_build_id', BUILD_ID); }catch(e){}
 
@@ -9816,6 +9826,19 @@ W._gcStaleGate = {
 })();
 </script>
 <style>html._fieldmode #gc-hub-btn{display:none !important;}@media (max-width:640px) and (hover:none) and (pointer:coarse){html._fieldmode #_gcMicBtn{display:none!important}html._fieldmode body>#_gcFieldHubBtn{visibility:hidden!important}}/* owner 11/19 (phone, Field): no 🎤 button of its own (🎤 Voice note is in the 💎 menu), and the 💎 shows once it sits in the bottom bar — not floating over the home's tiles while the page is still starting */</style><style id="_gcHideFabs">/* Only the diamond hub + voice stay out; everything else lives in the diamond menu. *//* HUBFIX: #_cashPos, #_ctrRevWrap, #_pmComm, #_subXtra, #_teamStat are the SCREENS 💎 Cash Position / contract review / PM Commission Setup / Sub Details / Team Status open, not floating buttons — hiding them made those items do nothing */#_gc1099Btn,#_gcAlertsBtn,#_gcContractBtn,#_gcDeskProfileBtn,#_gcFinBtn,#_gcHelpBtn,#_gcInvPill,#_gcMergeBtn,#_gcMergeProjBtn,#_gcMoveSchedBtn,#_gcMyFinBtn,#_gcPmApprovalPill,#_gcPmBell,#_gcPrintSchedBtn,#_gcProgPill,#_gcQAFab,#_gcRunOfficeBtn,#_gcSubPill,#_gcSubSearchBtn,#_officeHomeBtn,#_officeHomeWrap{display:none !important;}</style>
+<style id="gc-patch-estlag-css">/* patch ESTLAG: on a phone the builder is a full-screen page — the 📐-tab rule's right:auto made it as wide as its content */
+html.gc-pu-app #gc-est-overlay.gc-rp-tab.gc-pu-page{right:0!important;bottom:var(--gc-pu-tabs,0px)!important;width:auto!important;height:auto!important;max-width:100vw!important}
+html.gc-pu-app #gc-est-overlay.gc-pu-page #gc-est-bar{flex-wrap:wrap;min-width:0;max-width:100%;box-sizing:border-box}
+html.gc-pu-app #gc-est-overlay.gc-pu-page #gc-est-bar>*{min-width:0;max-width:100%}
+html.gc-pu-app #gc-est-overlay.gc-pu-page #gc-est3-acts{flex-wrap:wrap;min-width:0;max-width:100%}
+html.gc-pu-app #gc-est-overlay.gc-pu-page #gc-est-wrap{min-width:0;max-width:100%;overflow-x:hidden}
+@media(max-width:640px){
+/* the builder's own phone rule ".g4{1fr 1fr}" lost to "#gc-est-overlay .g4" (4 columns: Date / Due cut off); fields may shrink */
+html #gc-est-overlay .g2,html #gc-est-overlay .g3,html #gc-est-overlay .g4{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+#gc-est-overlay #add-line-form>div[style*="grid-template-columns"]{grid-template-columns:minmax(0,1fr) minmax(0,1fr)!important}#gc-est-overlay #add-line-form>div[style*="grid-template-columns"]>.f:first-child{grid-column:1/-1}
+#gc-est-overlay .f{min-width:0}#gc-est-overlay .f>input,#gc-est-overlay .f>select,#gc-est-overlay .f>textarea{min-width:0;max-width:100%;box-sizing:border-box}
+}
+</style>
 </head>
   <body>
 <script>
@@ -10280,7 +10303,8 @@ function look(){
     var v=view();
     if(v!==curView){ curView=v; settled=null; sameFor=0; formLevel=null; heldSince=0; }
 
-    var c=fields().length;
+    var c, _fhNow=Date.now();   /* patch ESTLAG: the cursor in a box — counted at most every 2 s */
+    if(lastSeen>=0 && focusedField() && _fhNow-(look._at||0)<2000) c=lastSeen; else { c=fields().length; look._at=_fhNow; }
     if(c===lastSeen) sameFor++; else { sameFor=0; lastSeen=c; }
 
     var focus=focusedField();
@@ -28537,7 +28561,7 @@ async function init(){
   try{refreshCalcDropdowns();}catch(_e){}
   // Auto-save slot label when job name changes
   const ejName=qs('ej-name');
-  if(ejName)ejName.addEventListener('input',()=>{openSlots[activeSlot].label=ejName.value||'Estimate '+(activeSlot+1);renderSlotTabs();});
+  if(ejName)ejName.addEventListener('input',()=>{openSlots[activeSlot].label=ejName.value||'Estimate '+(activeSlot+1);clearTimeout(ejName._gcTabT);ejName._gcTabT=setTimeout(function(){ try{ renderSlotTabs(); }catch(e){} },250);});   /* patch ESTLAG: the tab label once typing pauses */
   // Save slot state on change of any job field so switching slots preserves all info
   ['ej-name','ej-gc','ej-num','ej-est','ej-date','ej-due','ej-status','ej-notes','ej-address','ej-po','ej-state','ej-subto-company','ej-subto-contact','ej-subto-email'].forEach(id=>{
     const el=qs(id);
@@ -34624,7 +34648,7 @@ function _gcSaveSlots(){
     try{ if(window.storage) window.storage.set('gc_builder_slots', payload, true); }catch(e){}
   }catch(e){}
 }
-function _gcSaveSlotsDebounced(){ if(_gcSlotSaveT) clearTimeout(_gcSlotSaveT); _gcSlotSaveT=setTimeout(_gcSaveSlots, 500); }
+function _gcSaveSlotsDebounced(){ var _n=Date.now(); if(_gcSlotSaveT){ if(_n-(_gcSaveSlotsDebounced._t0||_n)>=2000) return; clearTimeout(_gcSlotSaveT); } else _gcSaveSlotsDebounced._t0=_n; _gcSlotSaveT=setTimeout(function(){ _gcSlotSaveT=null; _gcSaveSlots(); }, 500); }   /* patch ESTLAG: at least every 2 s while typing */
 var _gcLiveSaveT=null;
 function _gcAutoSaveEstimateLive(){
   try{
@@ -34722,7 +34746,7 @@ function _gcAutoSaveEstimateLive(){
     try{ saveEstLocal(); }catch(e){}
   }catch(e){ console.warn('live estimate autosave skipped',e); }
 }
-function _gcAutoSaveEstimateLiveDebounced(){ if(_gcLiveSaveT) clearTimeout(_gcLiveSaveT); _gcLiveSaveT=setTimeout(_gcAutoSaveEstimateLive, 900); }
+function _gcAutoSaveEstimateLiveDebounced(){ var _n=Date.now(); if(_gcLiveSaveT){ if(_n-(_gcAutoSaveEstimateLiveDebounced._t0||_n)>=2000) return; clearTimeout(_gcLiveSaveT); } else _gcAutoSaveEstimateLiveDebounced._t0=_n; _gcLiveSaveT=setTimeout(function(){ _gcLiveSaveT=null; _gcAutoSaveEstimateLive(); }, 900); }   /* patch ESTLAG: at least every 2 s while typing */
 function saveSlotState(){
   const s=openSlots[activeSlot];if(!s)return;
   s.lines=[...lines];
@@ -232381,8 +232405,8 @@ function paint(){
     var strip = D.getElementById('gc-co-strip');
     if (!c) { if (strip) strip.remove(); }
     else { if (!strip) { strip = D.createElement('div'); strip.id = 'gc-co-strip'; strip.setAttribute('data-gc-keep', '1'); strip.setAttribute('aria-hidden', 'true'); D.body.appendChild(strip); }
-      strip.style.cssText = 'position:fixed;left:0;right:0;top:0;height:4px;z-index:99970;pointer-events:none;background:' + c.color; }
-    D.documentElement.setAttribute('data-gc-co', C.filter());
+      var _css = 'position:fixed;left:0;right:0;top:0;height:4px;z-index:99970;pointer-events:none;background:' + c.color; if (strip.__gcCss !== _css) { strip.style.cssText = _css; strip.__gcCss = _css; } }   /* patch ESTLAG: only when it changed */
+    var _co = String(C.filter()); if (D.documentElement.getAttribute('data-gc-co') !== _co) D.documentElement.setAttribute('data-gc-co', _co);   /* patch ESTLAG: only when it changed */
   } catch (e) {}
 }
 C.onPaint(paint);
@@ -271433,8 +271457,8 @@ function paintBuilder(){
     }
     cur = s(sl.proposalTemplate);
   }
-  sel.innerHTML = optsHtml(cur);
-  sel.value = cur;
+  var _h = optsHtml(cur); if (sel.__gcH !== _h || sel.options.length < 2) { sel.innerHTML = _h; sel.__gcH = _h; }   /* patch ESTLAG: only when the list changed */
+  if (sel.value !== cur) sel.value = cur;
 }
 function mountBuilder(){
   var est = D.getElementById('ej-est'); if (!est) return false;
