@@ -87,12 +87,13 @@ function matchJob(mail, jobs){
     let sc = 0; const why = [];
     const po = low(j.po); if (po && po.length >= 3 && new RegExp('\\b' + po.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b').test(h)) { sc += 10; why.push('PO'); }
     const sk = streetKey(j.address); if (sk && h.indexOf(sk) >= 0) { sc += 4; why.push('address'); }
-    if (from && arr(j.invited).map(low).indexOf(from) >= 0) { sc += 4; why.push('invited'); }
+    if (from && arr(j.invited).map(low).indexOf(from) >= 0) { sc += 2; why.push('invited'); }   /* patch MAILQUOTE: being invited alone is not evidence (owner: "bids@ don't go to jobs just randomly") */
     const tw = words(j.title).filter((w, i, a) => a.indexOf(w) === i);
     if (tw.length) { const hit = tw.filter(w => hw[w]).length; const f = hit / tw.length; if (hit >= 2) { sc += Math.min(8, hit * 2) + (f >= 0.6 ? 1 : 0); why.push('title'); } else if (tw.length === 1 && hit === 1) { sc += 2; why.push('title'); } }
     if (!best || sc > best.score) { second = best ? best.score : 0; best = { job: j, score: sc, why }; } else if (sc > second) second = sc;
   });
   if (!best || best.score < 4 || best.score === second) return null;   /* too weak or a tie: the estimator decides */
+  if (!best.why.some(w => w !== 'invited')) return null;   /* patch MAILQUOTE: a PO#, the address or the job's name must be in the e-mail */
   return best;
 }
 function subName(mail){
@@ -116,14 +117,14 @@ function isSubBid(mail){ return SUB_BID.test(s(mail && mail.subject) + '\n' + s(
 function isStaffEmail(e){ return /@(?:[a-z0-9-]+\.)*grayco-cs\.com$/i.test(low(e)); }
 const FWD_MARK = /(?:^|\n)[ \t>]*(?:-{2,}\s*(?:Forwarded message|Original Message)\s*-{2,}|_{8,}|Begin forwarded message:)[^\n]*/i;
 const HDR = /^[ \t>]*\*?(From|Sent|Date|To|Cc|Subject|Reply-To)\s*:\*?\s*(.*)$/i;
-function unforward(mail){
+function unforward(mail, depth){
   const from = (mail && mail.from) || {};
   if (!mail || !isStaffEmail(from.email)) return mail;
   const t = s(mail.text).replace(/\r\n?/g, '\n');
   let at = -1; const mk = FWD_MARK.exec(t);
   if (mk) at = mk.index + (mk[0][0] === '\n' ? 1 : 0);
   else { const m = /(?:^|\n)[ \t>]*\*?From:\*?[^\n]*\n[ \t>]*\*?(?:Sent|Date):/i.exec(t); if (m) at = m.index + (m[0][0] === '\n' ? 1 : 0); }
-  if (at < 0) return mail;
+  if (at < 0) return replyLayer(mail, t, depth || 0);   /* patch MAILQUOTE: a staff reply / forward-as-reply quoting the sub ("On … wrote:") */
   const lines = t.slice(at).split('\n'); let i = mk ? 1 : 0;
   while (i < lines.length && !s(lines[i])) i++;
   const hdr = {}; let last = '';
@@ -135,17 +136,85 @@ function unforward(mail){
     else break;
   }
   const fl = s(hdr.from), em = fl.match(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/i);
-  if (!em || isStaffEmail(em[0])) return mail;
+  if (!em) return mail;
   const email = low(em[0]);
   const name = fl.replace(/\[mailto:[^\]]*\]|<[^>]*>|\([^)]*@[^)]*\)/gi, '').replace(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/gi, '').replace(/["*]/g, '').replace(/\s+/g, ' ').trim();
   const body = lines.slice(i).join('\n').replace(/^\s+/, '');
-  const note = t.slice(0, at).trim();
+  const note = stripSig(t.slice(0, at), from.name);
   const subj = s(hdr.subject) || s(mail.subject).replace(/^\s*(?:(?:fwd?|fw)\s*:\s*)+/i, '');
+  const by = { email: low(from.email), name: s(from.name) };
+  /* patch MAILQUOTE: the forwarded message is a GrayCo person's own (Wesley forwarding his reply to the sub) → look under it for the sub */
+  if (isStaffEmail(email)) {
+    if ((depth || 0) >= 3) return mail;
+    const inner = unforward({ from: { email, name }, subject: subj, text: body, files: mail.files }, (depth || 0) + 1);
+    if (!inner || !inner.fwdBy) return mail;
+    return Object.assign({}, mail, { from: inner.from, subject: inner.subject, text: inner.text, fwdBy: by, staffNotes: (note ? [{ by, text: note }] : []).concat(inner.staffNotes || []) });
+  }
   return Object.assign({}, mail, {
     from: { email, name, domain: email.split('@')[1] },
     subject: subj,
     text: body + (note ? '\n\n[Forwarded by ' + (s(from.name) || low(from.email)) + ']\n' + note : ''),
-    fwdBy: { email: low(from.email), name: s(from.name) }
+    fwdBy: by, staffNotes: note ? [{ by, text: note }] : []
   });
 }
-module.exports = { isBidInvite, isInviteForBids, isSubBid, matchJob, subName, words, streetKey, unforward, isStaffEmail, INVITE, HOMEOWNER };
+/* patch MAILQUOTE: "On Tue, Dec 1, 2026 at 9:14 AM Daniel Demo <daniel@…> wrote:" under a GrayCo person's words → the quoted message is the
+   sub's (its "> " taken off); the words above are GrayCo's note */
+const ON_WROTE = /(?:^|\n)[ \t>]*On\s([^\n]{4,220}?(?:\n[^\n]{0,160}?)?)\s*wrote:[ \t]*\n/i;
+function replyLayer(mail, t, depth){
+  const m = ON_WROTE.exec(t); if (!m) return mail;
+  const em = m[1].match(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/i);
+  const from = mail.from || {}, by = { email: low(from.email), name: s(from.name) };
+  const note = stripSig(t.slice(0, m.index), from.name);
+  const quoted = t.slice(m.index + m[0].length).split('\n').map(function(L){ return L.replace(/^[ \t]*>[ \t]?/, ''); }).join('\n').replace(/^\s+/, '');
+  const subj = s(mail.subject).replace(/^\s*(?:(?:fwd?|fw|re|aw)\s*:\s*)+/i, '');
+  if (!em) return mail;
+  const email = low(em[0]);
+  const name = m[1].replace(/<[^>]*>|\[mailto:[^\]]*\]/g, '').replace(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/gi, '').replace(/^.*?\b(?:\d{4}|[AP]M)\b[,\s]*/i, '').replace(/^(?:at\s+)?\d{1,2}:\d{2}\s*(?:[AP]M)?\s*/i, '').replace(/["*,]/g, '').replace(/\s+/g, ' ').trim();
+  if (isStaffEmail(email)) {   /* a GrayCo reply quoting another GrayCo reply: go one deeper */
+    if (depth >= 3) return mail;
+    const inner = replyLayer({ from: { email, name }, subject: subj, text: quoted, files: mail.files }, quoted, depth + 1);
+    if (!inner || !inner.fwdBy) return mail;
+    return Object.assign({}, mail, { from: inner.from, subject: inner.subject, text: inner.text, fwdBy: by, staffNotes: (note ? [{ by, text: note }] : []).concat(inner.staffNotes || []) });
+  }
+  return Object.assign({}, mail, { from: { email, name, domain: email.split('@')[1] }, subject: subj,
+    text: quoted + (note ? '\n\n[Forwarded by ' + (s(from.name) || low(from.email)) + ']\n' + note : ''), fwdBy: by, staffNotes: note ? [{ by, text: note }] : [], viaReply: true });
+}
+/* a GrayCo person's typed words, without their signature / disclaimer */
+function stripSig(t, nm){
+  let x = s(t).replace(/\n[^\n]*(?:confidential|intended (?:solely|only) for|this e-?mail (?:and any|is|may))[\s\S]*$/i, '');
+  const cut = x.search(/\n\s*(?:--\s*\n|thanks?\b[^\n]{0,20}\n|thank you\b[^\n]{0,20}\n|regards\b|best\b[^\n]{0,20}\n|sent from my )/i);
+  if (cut > 0) x = x.slice(0, cut);
+  x = x.split('\n').filter(function(L){ return !/grayco construction|grayco-cs\.com|^\s*\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}\s*$/i.test(L) && !(s(nm) && low(L) === low(nm)) && !(s(nm) && low(L) === low(s(nm).split(/\s+/)[0])); }).join('\n');
+  return s(x).slice(0, 1500);
+}
+/* patch MAILQUOTE (owner 12/3: "this is for cordova club apartments"): the job named in GrayCo's own note comes FIRST, ahead of the
+   subject and the quoted body; then the usual evidence (PO#, address, the job's name) */
+function matchJobNoted(mail, jobs){
+  const notes = arr(mail && mail.staffNotes).map(function(n){ return s(n && n.text); }).filter(Boolean).join('\n');
+  if (notes) { const m = matchJob({ from: { email: '' }, subject: '', text: notes }, jobs); if (m) { m.why = ['staff note'].concat(m.why); return m; } }
+  return matchJob(mail, jobs);
+}
+/* ── patch MAILQUOTE (owner 12/3, the live Belltower "Bids received": "none of these are right") ─────────────────────────────────
+   isOwnRec(x): a stored bids@ record that is GrayCo's OWN mail — sent from a GrayCo address and not a forward of an outside sender's
+   message (a bid request / invitation to subs, a group mailing with the bids+unsubscribe@ footer, a staff reply) — or a "bidder" named
+   GrayCo. It is never a sub bid: never on a job, never ranked (records kept, archive never purge — they are only not shown as bids).
+   fixRec(x): a record stored before unforward() could read its forward (the staff forwarder became the bidder) is read again at load
+   time from its own text — the original sender is the bidder. Nothing is written. */
+function isGrayCoName(t){ return /\bgray\s?co\b|grayco-cs/i.test(s(t)); }
+function fixRec(x){
+  if (!x || typeof x !== 'object') return x;
+  const sub = x.sub || {};
+  if (x.fwdBy || !isStaffEmail(sub.email)) return x;
+  const m = unforward({ from: { email: low(sub.email), name: s(sub.name) }, subject: s(x.subject), text: s(x.text), files: [] });
+  if (!m || !m.fwdBy) return x;
+  return Object.assign({}, x, { sub: { name: s(m.from.name), email: low(m.from.email), company: '' , phone: '' }, subject: s(m.subject) || s(x.subject), text: s(m.text), fwdBy: m.fwdBy, staffNotes: m.staffNotes || [], refwd: true });
+}
+function isOwnRec(x){
+  if (!x || typeof x !== 'object') return false;
+  const y = fixRec(x), sub = y.sub || {};
+  if (isStaffEmail(sub.email) && !y.fwdBy) return true;
+  if (isGrayCoName(sub.company) || (isGrayCoName(sub.name) && !y.fwdBy)) return true;
+  if (/\bbids\+unsubscribe@/i.test(s(y.text)) && !y.fwdBy) return true;
+  return false;
+}
+module.exports = { matchJobNoted, stripSig, isOwnRec, fixRec, isGrayCoName, isBidInvite, isInviteForBids, isSubBid, matchJob, subName, words, streetKey, unforward, isStaffEmail, INVITE, HOMEOWNER };

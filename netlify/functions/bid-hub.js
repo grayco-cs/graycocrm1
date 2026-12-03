@@ -58,6 +58,38 @@ function amountOf(t){   /* "$12,500.00" / "12,500 total" in an e-mailed bid — 
   const m = /\$\s?(\d{1,3}(?:,\d{3})+(?:\.\d{2})?|\d{3,9}(?:\.\d{2})?)/.exec(s(t)) || /\b(?:total|bid|price|amount|lump sum)\b[^\d$]{0,20}(\d{1,3}(?:,\d{3})+(?:\.\d{2})?|\d{3,9}(?:\.\d{2})?)/i.exec(s(t));
   return m ? Math.round(parseFloat(m[1].replace(/,/g, '')) * 100) / 100 : null;
 }
+/* ── patch MAILQUOTE: an e-mailed bid (gc_sub_bids_email) read at load time — _lib/mailquote.js: the price typed in the body (items, total,
+   basis "per building", trades), the attached file's read (_lib/emailbidread.js), GrayCo's corrections; GrayCo's own mail (isOwnRec) never;
+   one row per trade when the items clearly belong to different trades ("<id>~<trade>"); an e-mail pricing several jobs → only THIS job's
+   lines (by its PO# / name), and its row on another job named in it is "<id>~j-<job>". Nothing is written. */
+function MQ(){ return require('./_lib/mailquote.js'); }
+function MQS(){ return require('./_lib/subbids.js'); }
+function jobKey(id){ return 'j-' + low(id).replace(/[^a-z0-9]+/g, '-').slice(0, 26); }
+function emailRows(x, job){
+  if (!x || MQS().isOwnRec(x)) return [];
+  const jid = s(job && job.id), on = s(x.jobId) === jid;
+  const v = MQ().view(x, job ? { id: jid, po: s(job.poNumber || job.po), title: s(job.title) } : null);
+  if (!on && !(v.multiJob && v.multiJob.on)) return [];
+  const y = MQS().fixRec(x), sub = y.sub || {}, bd = v.bidder || {}, PA = x.partAwards && typeof x.partAwards === 'object' ? x.partAwards : null, AP = x.appliedParts && typeof x.appliedParts === 'object' ? x.appliedParts : {};
+  const rowsList = on ? v.rows : [{ key: jobKey(jid), trade: v.trade, amount: v.amount, items: v.multiJob.items, basis: v.basis }];
+  return rowsList.map(r => {
+    const key = s(r.key), awarded = key ? !!(PA && PA[key]) || (!!x.awarded && !PA) : !!x.awarded && (!PA || !!PA['']);
+    return { id: key ? s(x.id) + '~' + key : s(x.id), part: key, x, v, sub: { name: s(bd.name) || s(sub.name), company: s(bd.company) || s(sub.company), email: low(sub.email), phone: s(bd.phone) || s(sub.phone) },
+      trade: s(r.trade), amount: r.amount == null ? null : Number(r.amount), awarded, selected: !awarded && x.selected === true, applied: key ? AP[key] || null : x.appliedToJob, quote: MQ().crmView(v), rowItems: arr(r.items), split: rowsList.length > 1 || !on };
+  });
+}
+/* patch MAILQUOTE: GrayCo's words on an e-mailed bid ("this is for cordova club apartments", "good deal, our best number") on the job's own
+   log (staff only — subJobView drops job.log for subs) */
+async function noteToJob(jobId, notes, rec){
+  const job = await jobRow(jobId); if (!job) return false;
+  const co = s(rec && rec.sub && (rec.sub.company || rec.sub.name)) || 'a sub';
+  const seen = {}; arr(job.log).forEach(l => { seen[s(l && l.what)] = 1; });
+  let n = 0;
+  arr(notes).forEach(x => { const who = s(x.by && (x.by.name || x.by.email)) || 'GrayCo', what = ('📝 Note from ' + who + ' on ' + co + '\'s e-mailed bid: ' + s(x.text).replace(/\s+/g, ' ')).slice(0, 300); if (seen[what]) return; seen[what] = 1; logTo(job, { name: who }, what); n++; });
+  if (n) await saveJob(job, { email: s(arr(notes)[0] && arr(notes)[0].by && arr(notes)[0].by.email) || 'bid-inbox' });
+  return n > 0;
+}
+async function jobFor(jobId){ try { return await jobRow(jobId); } catch (e) { return null; } }
 function tradeOf(u, crmByEmail, email){
   const t = arr(u && u.trades).map(s).filter(Boolean);
   if (t.length) return t[0];
@@ -73,7 +105,7 @@ async function jobsList(){
   const [jobs, invites, bids, plans, qs, mq] = await Promise.all([
     SP.listRows([SP.eq('collection', 'jobs')]), SP.listRows([SP.eq('collection', 'invites')]).catch(() => []), SP.listRows([SP.eq('collection', 'bids')]).catch(() => []),
     SP.listRows([SP.eq('collection', 'plans')]).catch(() => []), SP.listRows([SP.eq('collection', 'questions')]).catch(() => []), SP.listRows([SP.eq('collection', 'mquotes')]).catch(() => [])]);
-  const mail = arr(await L.kvGet(T.KV_SUBBIDS).catch(() => []));
+  const mail = arr(await L.kvGet(T.KV_SUBBIDS).catch(() => [])).filter(x => !MQS().isOwnRec(x));   /* patch MAILQUOTE: GrayCo's own mail is never a bid */
   const prAll = {}, mqN = {}; mq.forEach(r => { if (r && r.job_id) mqN[r.job_id] = (mqN[r.job_id] || 0) + 1; });   /* patch BIDAUTO: every plan / info request and material quote a sub ever sent */
   const reqN = {}, reqAt = {}; (await SP.listRows([SP.eq('collection', 'planreqs')]).catch(() => [])).forEach(r => { if (r && r.job_id) prAll[r.job_id] = (prAll[r.job_id] || 0) + 1; if (SP.prOpen && SP.prOpen(r.data)) { reqN[r.job_id] = (reqN[r.job_id] || 0) + 1; const a = s(r.data && r.data.at); if (a && (!reqAt[r.job_id] || a < reqAt[r.job_id])) reqAt[r.job_id] = a; } });   /* + the oldest open one (patch BPAPPR) */   /* patch PLANREQ: 📩 open plan / info requests */
   const c = counts(invites, bids, mail, plans, qs);
@@ -268,6 +300,13 @@ async function bidFileBuf(d){
 }
 async function bidRead(who, b){
   if (!who.canInvite && !who.canPublic) return { code: 403, error: 'Only an admin, an estimator or the office reads sub bids.' };
+  if (s(b.source) === 'email') {   /* patch MAILQUOTE: an e-mailed bid's file → the bid inbox's background reader */
+    const sp = MQ().splitId(b.id), x = arr(await L.kvGet(T.KV_SUBBIDS).catch(() => [])).find(y => y && y.id === sp.id); if (!x) return { code: 404, error: 'No such sub bid.' };
+    if (!require('./_lib/emailbidread.js').fileOf(x)) return { code: 409, error: 'This e-mail has no file the reader can open.' };
+    await L.kvCas(T.KV_SUBBIDS, v => { const l = arr(v); const y = l.find(z => z && z.id === sp.id); if (!y) return undefined; y.readQueuedAt = nowIso(); return l; });
+    let ok = false; try { ok = await require('./bid-inbox.js')._lib.handOffJson({ type: 'subbid.read', ids: [sp.id], force: true, by: who.email }); } catch (e) {}
+    return { ok: true, queued: !!ok, read: null };
+  }
   const row = await SP.getRow('bids', s(b.id)); if (!row || !row.data) return { code: 404, error: 'No such sub bid.' };
   const d = Object.assign({}, row.data), pdf = arr(d.docs).filter(x => x && (/pdf/i.test(s(x.type)) || /\.pdf$/i.test(s(x.name || x.fileName)))).pop();
   if (!pdf) return { code: 409, error: 'This bid has no PDF to read.' };
@@ -322,10 +361,16 @@ async function subBids(jobId){
       phone: s(b.userPhone || u.phone), late: !!b.late, lateAt: s(b.lateAt), lateChangedAt: s(b.lateChangedAt), read: readOut(b.read),   /* patch LATEBID: ⏰ Late bid */
       hasPdf: arr(b.docs).some(d => d && (/pdf/i.test(s(d.type)) || /\.pdf$/i.test(s(d.name || d.fileName)))) };   /* patch SUBSIMPLE: what GrayCo's reader got from the bid PDF (staff only) */   /* patch BIDSCOPE: included (scope) / notes-exclusions, for the scope comparison */
   });
-  arr(await L.kvGet(T.KV_SUBBIDS).catch(() => [])).filter(x => x && x.jobId === jobId).forEach(x => {
-    const sub = x.sub || {};
-    out.push({ source: 'email', id: s(x.id), sub: s(sub.name), company: s(sub.company), email: low(sub.email), trade: s(x.trade) || tradeOf(byEmail[low(sub.email)], crmByEmail, sub.email),
-      amount: x.amount != null ? Number(x.amount) : amountOf(s(x.subject) + '\n' + s(x.text)), files: arr(x.files).map(fileOut), at: s(x.at), awarded: !!x.awarded, selected: !x.awarded && x.selected === true, auto: !!x.autoAward, applied: awApplied(x.appliedToJob), phone: s(sub.phone), scope: s(x.text).slice(0, 3000), awardMailedAt: s(x.awardMailedAt), lang: langOf(byEmail[low(sub.email)], crmByEmail[low(sub.email)]) });
+  const job0 = await jobFor(jobId) || { id: jobId };
+  try { await require('./_lib/emailbidread.js').queue(arr(await L.kvGet(T.KV_SUBBIDS).catch(() => [])).filter(x => x && x.jobId === jobId), { kvCas: L.kvCas, KEY: T.KV_SUBBIDS, handOff: L.handOffJson }); } catch (e) {}   /* patch MAILQUOTE */
+  arr(await L.kvGet(T.KV_SUBBIDS).catch(() => [])).filter(x => x && x.kind !== 'unsorted' && s(x.jobId)).forEach(x => {   /* patch MAILQUOTE: read at load time (mailquote.js) */
+    emailRows(x, job0).forEach(r => { const sub = r.sub, q = r.quote;
+      out.push({ source: 'email', id: r.id, part: r.part || undefined, emailId: s(x.id), sub: s(sub.name), company: s(sub.company), email: low(sub.email), trade: r.trade || tradeOf(byEmail[low(sub.email)], crmByEmail, sub.email),
+        amount: r.amount, files: arr(x.files).map(fileOut), at: s(x.at), awarded: r.awarded, selected: r.selected, auto: !!x.autoAward, applied: awApplied(r.applied), phone: s(sub.phone),
+        scope: (q.scopeText || s(x.text)).slice(0, 3000), emailText: s(x.text).slice(0, 3000), awardMailedAt: s(x.awardMailedAt), lang: langOf(byEmail[low(sub.email)], crmByEmail[low(sub.email)]),
+        quote: q, rowItems: r.rowItems, split: r.split, basis: q.basis || '', check: !!q.check, fwdBy: x.fwdBy || undefined, staffNotes: q.staffNotes || [],
+        read: q.file ? { status: 'read', total: q.file.total, file: q.file.file, scopeItems: q.file.scopeItems, inclusions: q.file.inclusions, exclusions: q.file.exclusions, alternates: q.file.alternates, clarifications: q.file.clarifications, validity: q.file.validity, schedule: q.file.schedule } : null });
+    });
   });
   return out.sort((a, b) => s(a.trade).localeCompare(s(b.trade)) || (a.amount == null) - (b.amount == null) || (a.amount || 0) - (b.amount || 0));
 }
@@ -561,9 +606,10 @@ function awardsByJob(bidRows, mail, us){
     add(s(r.job_id || b.jobId), { source: b.manual ? 'manual' : viaPortal ? 'subportal' : 'portal', id: s(b.id), company: s(b.userCompany || u.company), name: s(b.userName || u.name), email, phone: s(b.userPhone || u.phone),
       trade: s(b.trade) || s(arr(u.trades)[0]), amount: awAmt(b), crmSubId: s(u.crmSubId || b.crmSubId) /* patch MANUALBID */, userId: s(b.userId || u.id), sbp: email ? 'SBP' + email.replace(/[^a-z0-9]+/g, '').slice(0, 24) : '',
       selected: sel && !aw, awarded: aw, auto: b.autoAward === true, selectedAt: s(b.acceptedAt), awardedAt: s(b.crmAwardedAt), applied: ap }); });
-  arr(mail).forEach(x => { if (!x || !x.jobId) return; const ap = awApplied(x.appliedToJob), sel = !x.awarded && x.selected === true; if (!x.awarded && !sel && !ap) return; const sub = x.sub || {}, email = low(sub.email);
-    add(s(x.jobId), { source: 'email', id: s(x.id), company: s(sub.company), name: s(sub.name), email, phone: s(sub.phone), trade: s(x.trade), amount: x.amount != null ? Number(x.amount) : amountOf(s(x.subject) + '\n' + s(x.text)),
-      crmSubId: '', userId: s((byEmail[email] || {}).id), sbp: email ? 'SBP' + email.replace(/[^a-z0-9]+/g, '').slice(0, 24) : '', selected: sel, awarded: !!x.awarded, auto: x.autoAward === true, selectedAt: '', awardedAt: s(x.awardedAt), applied: ap }); });
+  arr(mail).forEach(x => { if (!x || !x.jobId) return; if (!x.awarded && x.selected !== true && !awApplied(x.appliedToJob) && !(x.appliedParts && Object.keys(x.appliedParts).length)) return;
+    emailRows(x, { id: s(x.jobId) }).forEach(r => { const ap = awApplied(r.applied), sel = r.selected; if (!r.awarded && !sel && !ap) return; const sub = r.sub, email = low(sub.email);   /* patch MAILQUOTE: per trade row, its own amount */
+      add(s(x.jobId), { source: 'email', id: r.id, company: s(sub.company), name: s(sub.name), email, phone: s(sub.phone), trade: r.trade || s(x.trade), amount: r.amount,
+        crmSubId: '', userId: s((byEmail[email] || {}).id), sbp: email ? 'SBP' + email.replace(/[^a-z0-9]+/g, '').slice(0, 24) : '', selected: sel, awarded: r.awarded, auto: x.autoAward === true, selectedAt: '', awardedAt: s(x.awardedAt), applied: ap }); }); });
   return out;
 }
 /* op applied {jobId, source, id, state:'applied'|'reverted'|'cancelled', pid, rowId, auto}: the CRM put the sub on (or took them off) its job */
@@ -575,9 +621,11 @@ async function applied(who, b){
     if (st === 'applied') return { pid: s(b.pid).slice(0, 120), rowId: s(b.rowId).slice(0, 80), key: s(b.source) + ':' + id, at, by: who.email, auto: b.auto === true };
     o[st + 'At'] = at; o[st + 'By'] = who.email; return o; };
   if (s(b.source) === 'email') {
-    let hit = null; await L.kvCas(T.KV_SUBBIDS, v => { const l = arr(v); const x = l.find(y => y && y.id === id); if (!x) return undefined; x.appliedToJob = next(x.appliedToJob); hit = x; return l; });
+    const sp = MQ().splitId(id);   /* patch MAILQUOTE: one trade row of an e-mailed bid */
+    let hit = null; await L.kvCas(T.KV_SUBBIDS, v => { const l = arr(v); const x = l.find(y => y && y.id === sp.id); if (!x) return undefined;
+      if (sp.part) { x.appliedParts = Object.assign({}, x.appliedParts || {}); x.appliedParts[sp.part] = next(x.appliedParts[sp.part]); } else x.appliedToJob = next(x.appliedToJob); hit = x; return l; });
     if (!hit) return { code: 404, error: 'No such sub bid.' };
-    return { ok: true, applied: awApplied(hit.appliedToJob) };
+    return { ok: true, applied: awApplied(sp.part ? hit.appliedParts[sp.part] : hit.appliedToJob) };
   }
   const row = await SP.getRow('bids', id); if (!row || (s(b.jobId) && row.job_id !== s(b.jobId))) return { code: 404, error: 'No such sub bid.' };
   const d = Object.assign({}, row.data || {}); d.appliedToJob = next(d.appliedToJob);
@@ -608,13 +656,19 @@ async function award(who, b){
   }
   let awardedTrade = '', awardedEmail = '';
   if (src === 'email') {
-    const cur = arr(await L.kvGet(T.KV_SUBBIDS).catch(() => [])).find(y => y && y.id === id);
+    const sp = MQ().splitId(id);   /* patch MAILQUOTE: a trade row ("<id>~<trade>") / another job's line ("<id>~j-<job>") */
+    const cur = arr(await L.kvGet(T.KV_SUBBIDS).catch(() => [])).find(y => y && y.id === sp.id);
     if (!cur) return { code: 404, error: 'No such sub bid.' };
-    const email = low(cur.sub && cur.sub.email), trade = s(cur.trade), amount = cur.amount != null ? Number(cur.amount) : amountOf(s(cur.subject) + '\n' + s(cur.text));
+    if (MQS().isOwnRec(cur)) return { code: 409, error: 'This is GrayCo\'s own e-mail, not a sub\'s bid.' };
+    const er = emailRows(cur, (await jobFor(s(b.jobId) || s(cur.jobId))) || { id: s(b.jobId) || s(cur.jobId) }).find(r => r.id === id) || emailRows(cur, { id: s(cur.jobId) })[0];
+    const email = low(cur.sub && cur.sub.email) && !MQS().isStaffEmail(cur.sub.email) ? low(cur.sub.email) : low(er && er.sub.email), trade = s(er && er.trade) || s(cur.trade), amount = er ? er.amount : null;
     awardedTrade = trade; awardedEmail = email;
     if (on) out.mail = await mailTo(email, trade, amount, s(cur.awardMailedAt));
     let hit = null;
-    await L.kvCas(T.KV_SUBBIDS, v => { const l = arr(v); const x = l.find(y => y && y.id === id); if (!x) return undefined; x.awarded = on; x.awardedAt = on ? at : ''; x.awardedBy = who.email;
+    await L.kvCas(T.KV_SUBBIDS, v => { const l = arr(v); const x = l.find(y => y && y.id === sp.id); if (!x) return undefined;
+      if (sp.part || (x.partAwards && typeof x.partAwards === 'object')) { const P = Object.assign({}, x.partAwards || {}); if (on) P[sp.part] = { at, by: who.email, amount, trade }; else delete P[sp.part]; x.partAwards = P; }   /* patch MAILQUOTE */
+      const onx = x.partAwards && typeof x.partAwards === 'object' ? Object.keys(x.partAwards).length > 0 : on;
+      x.awarded = onx; x.awardedAt = onx ? (on ? at : s(x.awardedAt)) : ''; x.awardedBy = who.email;
       if (on) { x.crmAwardedAt = at; x.autoAward = b.auto === true; x.selected = false; } else if (b.keepSelected === true && x.autoAward) { x.selected = true; x.crmAwardedAt = ''; x.autoAward = false; }   /* patch AWARDSUB: won job → auto award; the job lost → back to Selected */
       if (on) { x.awardPm = pm; x.awardExclusions = exclusions; x.awardPo = awardPo; } if (out.mail.sent) x.awardMailedAt = at; hit = x; return l; });
     if (!hit) return { code: 404, error: 'No such sub bid.' };
@@ -1306,7 +1360,7 @@ exports.handler = async function(event){
     return J(e.status || 502, { error: e.status ? e.message : 'The bid portal could not be reached: ' + s(e && e.message) }, C);
   }
 };
-exports._test = { awardsByJob, applied, awSel, awCrm, addendum, addendumEdit, subReply, canAnswer, bidRead, scopeAsk, scopeReview, readOut, papersSum, postjob, unpost, cleanup, postedView, posterRole, autoAdded, postedOnPurpose, validDay, jobsList, sentScope, awardMail, notSelectedMail, mailGate, pmOf, link, fileOut, amountOf, subBids, subsList, jobsList, invite, visibility, award, sweep, inviteMail, whoIs, archive, restore, manageView, audience, noticeMail, planreq, details, dueChanged, bidding, duplicate, subNotice, tradesPicked, resort, resortCount };
+exports._test = { noteToJob, emailRows, awardsByJob, applied, awSel, awCrm, addendum, addendumEdit, subReply, canAnswer, bidRead, scopeAsk, scopeReview, readOut, papersSum, postjob, unpost, cleanup, postedView, posterRole, autoAdded, postedOnPurpose, validDay, jobsList, sentScope, awardMail, notSelectedMail, mailGate, pmOf, link, fileOut, amountOf, subBids, subsList, jobsList, invite, visibility, award, sweep, inviteMail, whoIs, archive, restore, manageView, audience, noticeMail, planreq, details, dueChanged, bidding, duplicate, subNotice, tradesPicked, resort, resortCount };
 /* patch LOGOALL (owner 10/23: "should have our logo on it"): every customer / sub / GC e-mail this file sends
    straight to Resend gets the GrayCo shell (centered logo, office line, licenses). Internal @grayco-cs.com mail is untouched. */
 try { require('./_lib/brand.js').installResend(); } catch (e) {}

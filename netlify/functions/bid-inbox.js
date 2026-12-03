@@ -961,13 +961,61 @@ async function knownSubs(){
   try { const r = await sb('gc_kv?select=value&key=eq.subs'); if (r.ok) { const rows = await r.json(); (JSON.stringify(rows && rows[0] ? rows[0].value : '').match(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/gi) || []).forEach(e => { set[low(e)] = 1; }); } } catch (e) {}
   return e => !!set[low(e)];
 }
+/* patch MAILQUOTE: the stored sub bid this e-mail answers — In-Reply-To / References (the sub's own Message-ID), else the same subject
+   from the same sub (unmatched ones, the last 60 days) */
+function thSubj(t){ return low(t).replace(/^\s*(?:(?:re|fwd?|fw|aw|rv)\s*:\s*)+/i, '').replace(/\s+/g, ' ').trim(); }
+async function threadHit(mail, m2){
+  const H = mail.headers || {}, refs = (s(H['in-reply-to']) + ' ' + s(H['references'])).match(/<[^>]+>/g) || [];
+  const list = arr(await kvGet(KV_SUBBIDS)).filter(x => x && x.kind !== 'unsorted' && !/^sbu_/.test(s(x.id)));
+  if (list.some(x => x.id === 'sbe_' + itemId('subbid|' + (mail.messageId || mail.id || (mail.from.email + mail.subject + mail.date))))) return null;   /* the same e-mail again */
+  const sameText = x => { const MQ = require('./_lib/mailquote.js'), k = t => low(MQ.clean(s(t))).replace(/[^a-z0-9$]+/g, ' ').trim().slice(0, 160); return !!(m2 && m2.fwdBy) && k(m2.text) === k(x.text); };
+  for (const r of refs.reverse()) { const id = 'sbe_' + itemId('subbid|' + r); const x = list.find(y => y.id === id || s(y.mid) === r); if (x) return x; }
+  const subj = thSubj(m2 && m2.subject || mail.subject), who = low(m2 && m2.from && m2.from.email);
+  if (!subj || subj.length < 4) return null;
+  if (!(m2 && m2.fwdBy) && !/^\s*(?:re|fwd?|fw|aw|rv)\s*:/i.test(s(mail.subject))) return null;   /* a new GrayCo mailing is never a note on a bid */
+  const since = Date.now() - 60 * 864e5;
+  const c = list.filter(x => thSubj(x.subject) === subj && Date.parse(x.at || 0) > since && (!(m2 && m2.fwdBy) || sameText(x)) && (!who || SB_isStaff(who) || low(x.sub && x.sub.email) === who));
+  return c.length === 1 ? c[0] : null;
+}
+function SB_isStaff(e){ return require('./_lib/subbids.js').isStaffEmail(e); }
+/* GrayCo's words on a sub's bid already on file: kept as notes (staff only), and the job they name files it — unless a person already
+   picked its job by hand, and never a job the note does not name */
+async function staffThread(mail, m2, x0){
+  const SB = require('./_lib/subbids.js'), by = { email: low(mail.from.email), name: s(mail.from.name) };
+  let notes = arr(m2 && m2.staffNotes);
+  if (!notes.length) { const own = SB.stripSig(require('./_lib/mailquote.js').clean(s(mail.text)), mail.from.name); if (own) notes = [{ by, text: own }]; }
+  notes = notes.map(n => ({ at: nowIso(), by: n.by, text: s(n.text).slice(0, 1500), via: 'reply' })).filter(n => n.text);
+  let m = null; try { m = SB.matchJobNoted({ from: { email: '' }, subject: '', text: '', staffNotes: notes }, await portalJobs()); if (m && m.why[0] !== 'staff note') m = null; } catch (e) { m = null; }
+  let out = null;
+  await kvCas(KV_SUBBIDS, v => { const l = arr(v); const x = l.find(y => y && y.id === x0.id); if (!x) return undefined;
+    const have = {}; arr(x.staffNotes).forEach(n => { have[low(n.text)] = 1; });
+    x.staffNotes = arr(x.staffNotes).concat(notes.filter(n => !have[low(n.text)])).slice(-30);
+    const byHand = /^picked by /.test(s(x.match));
+    if (m && !byHand && (!x.jobId || x.status === 'unmatched')) { x.jobId = m.job.id; x.jobTitle = s(m.job.title); x.leadId = s(m.job.leadId); x.status = 'matched'; x.match = 'staff reply by ' + (by.name || by.email); x.refiledAt = nowIso(); }
+    out = { id: x.id, jobId: x.jobId, refiled: !!x.refiledAt && x.match === 'staff reply by ' + (by.name || by.email), notes: notes.length }; return l; });
+  if (out && out.jobId && notes.length) { try { await require('./bid-hub.js')._test.noteToJob(out.jobId, notes, x0); } catch (e) {} }
+  return Object.assign({ ok: true, thread: true }, out || {});
+}
+function ansReq(subj){ return /\b(?:bid|quote|pricing|price)\s+request\b/i.test(s(subj)) && /^\s*(?:(?:re|aw|rv|fwd?|fw)\s*:\s*)+/i.test(s(subj)) && /^\s*(?:(?:fwd?|fw)\s*:\s*)*(?:re|aw|rv)\s*:/i.test(s(subj)); }   /* patch MAILQUOTE: "RE: Bid Request – …" answers OUR request */
 async function bidsKind(mail){
   const SB = require('./_lib/subbids.js'), R = repliesApi();
-  const isSub = await knownSubs(), ctx = await R.context();
-  if (R.match(mail, ctx, { isSub })) { const r = await R.handle(mail, { via: 'bids@', ctx, isSub }); if (r) return { kind: 'reply', r }; }
-  /* patch BIDSITEOK: a bid forwarded by GrayCo staff is sorted by its ORIGINAL sender; staff forwarding something to bids@
-     that is not an invitation is a sub's bid */
+  /* patch MAILQUOTE (owner 12/3: GrayCo's own "Bid Request – … – Plumbing" to subs showed as the 1ST bid): mail SENT BY GrayCo (a bid
+     request / invitation to subs, a group mailing with the bids+unsubscribe@ footer, a staff reply) is never a sub bid. Only a staff
+     FORWARD of an outside sender's message counts — credited to that sender. A staff "Fwd:" whose original sender cannot be read
+     waits in Unsorted for a person. */
   const m2 = SB.unforward(mail), fwd = !!(m2 && m2.fwdBy);
+  /* patch MAILQUOTE (owner 12/3): GrayCo staff answering / forwarding a sub's bid already on file (same thread) → its note / job, no new bid */
+  if (SB.isStaffEmail(mail.from.email)) { const th = await threadHit(mail, m2); if (th) return { kind: 'thread', x: th, m2 }; }
+  if (SB.isStaffEmail(m2.from.email)) return /^\s*(?:fwd?|fw)\s*:/i.test(s(mail.subject)) || /forwarded message|original message|begin forwarded/i.test(s(mail.text)) ? { kind: 'unsorted', own: true } : { kind: 'own' };
+  /* patch MAILQUOTE (owner 12/3: "the pdfs from pro source i just forwarded and i don't see them in the bids"): a staff forward of an
+     outside sender (a sub's or a supplier's quote) is a sub bid unless it is from a bid board — before, the forwarded text (often our
+     own quoted request: "please quote…", "bids due…") read as an invitation or a GC's reply and it never reached the bids */
+  if (fwd && (ansReq(m2.subject) || !SB.isInviteForBids({ from: m2.from, subject: m2.subject, text: '' }, boardOf))) return { kind: 'sub' };
+  const isSub = await knownSubs(), ctx = await R.context();
+  /* a sub answering OUR bid / quote request ("RE: Bid Request – …") is a sub bid, never a GC's reply */
+  const ansOurRequest = ansReq(mail.subject);
+  if (!ansOurRequest && R.match(mail, ctx, { isSub })) { const r = await R.handle(mail, { via: 'bids@', ctx, isSub }); if (r) return { kind: 'reply', r }; }
+  if (ansOurRequest) return { kind: 'sub' };
   if (isSub(m2.from.email)) return { kind: 'sub' };
   if (SB.isInviteForBids(m2, boardOf)) return { kind: 'invite' };
   if (SB.isSubBid(m2) || fwd) return { kind: 'sub' };
@@ -992,7 +1040,7 @@ async function subBidFromEmail(mail0){
   if (have.some(x => x && x.id === id)) return { ok: true, already: true, id };
   const mail = SB.unforward(mail0);   /* patch BIDSITEOK: a staff forward → the original sender is the bidder */
   const jobs = await portalJobs();
-  const m = SB.matchJob(mail, jobs);
+  const m = SB.matchJobNoted(mail, jobs);   /* patch MAILQUOTE: the job GrayCo's own note names comes first */
   const files = [];
   for (const f of mail.files) { const st = await storeFile(f.buf, f.type, f.name); files.push({ name: f.name, type: f.type, size: f.size, ref: st.ref, stored: st.stored }); }
   /* the job's own estimator (its Lead Inbox item), else the Senior Estimator */
@@ -1003,9 +1051,14 @@ async function subBidFromEmail(mail0){
   const rec = { id, at: nowIso(), sub: SB.subName(mail), subject: s(mail.subject).slice(0, 240), text: s(mail.text).replace(/\n>.*$/s, '').slice(0, 3000),
     files, jobId: m ? m.job.id : '', jobTitle: m ? m.job.title : '', leadId: m ? m.job.leadId : '', match: m ? m.why.join(', ') : '', estimator: est ? est.email : '', status: m ? 'matched' : 'unmatched' };
   if (mail.fwdBy) rec.fwdBy = mail.fwdBy;   /* patch BIDSITEOK: who on staff forwarded it (shown as "✉ forwarded by …") */
+  if (s(mail0.messageId)) rec.mid = s(mail0.messageId).slice(0, 300);   /* patch MAILQUOTE: a later staff reply in this thread finds it */
+  if (arr(mail.staffNotes).length) rec.staffNotes = mail.staffNotes.map(n => ({ at: nowIso(), by: n.by, text: s(n.text).slice(0, 1500), via: 'forward' })).filter(n => n.text);   /* patch MAILQUOTE: GrayCo's words — staff only */
   await kvCas(KV_SUBBIDS, v => arr(v).filter(x => x && x.id !== id).concat([rec]).slice(-500));
   const told = await subBidMailTo(rec, est, head);
   try { await kvCas(KV_SUBBIDS, v => { const l = arr(v); const x = l.find(y => y && y.id === id); if (!x) return undefined; x.told = { ok: told.ok, to: told.to || [], why: told.why || '' }; return l; }); } catch (e) {}
+  if (rec.jobId && arr(rec.staffNotes).length) { try { await require('./bid-hub.js')._test.noteToJob(rec.jobId, rec.staffNotes, rec); } catch (e) {} }   /* patch MAILQUOTE: the note on the job (staff only) */
+  /* patch MAILQUOTE: no price in the body + a PDF / picture / document → the document reader reads it (background) */
+  try { const EBR = require('./_lib/emailbidread.js'); if (EBR.needs(rec)) await EBR.queue([rec], { kvCas, KEY: KV_SUBBIDS, handOff: o => handOff(JSON.stringify(o)) }); } catch (e) {}
   return { ok: true, id, matched: !!m, jobId: rec.jobId, files: files.length, told: told.ok };
 }
 
@@ -1195,6 +1248,8 @@ async function processEventCore(evt, opts){
     let k;
     try { k = await bidsKind(mail); } catch (e) { return { status: 503, body: { ok: false, error: 'GrayCo could not sort this bids@ e-mail yet (' + (e && e.message) + ') — retry.' } }; }
     if (k.kind === 'reply') return { status: 200, body: Object.assign({ inbox: 'bid-replies' }, k.r) };
+    if (k.kind === 'thread') { try { const r = await staffThread(mail, k.m2, k.x); return { status: 200, body: Object.assign({ inbox: 'sub-bids' }, r) }; } catch (e) { return { status: 503, body: { ok: false, error: 'GrayCo could not file this note yet (' + s(e && e.message).slice(0, 120) + ') — retry.' } }; } }   /* patch MAILQUOTE */
+    if (k.kind === 'own') return { status: 200, body: { ok: true, ignored: 'GrayCo\'s own e-mail to bids@ (a bid request / mailing / reply) — not a sub bid' } };   /* patch MAILQUOTE */
     if (k.kind === 'sub') subBidMail = true;
     else if (k.kind === 'unsorted') {
       try { const ur = await unsortedBidsMail(mail);
@@ -2091,7 +2146,12 @@ exports.handler = async function(event){
   if (qs.subbids) {
     const who = await staffAuth(event); if (!who.ok) return J(who.code, { error: who.error }, C);
     if (event.httpMethod === 'GET') {
-      const list = arr(await kvGet(KV_SUBBIDS)).slice(-200).reverse();
+      const raw = arr(await kvGet(KV_SUBBIDS));
+      /* patch MAILQUOTE: each e-mail read at load time (the price typed in the body / the file's read, the bidder, GrayCo's own mail
+         marked "not a bid") — nothing stored changes; files with no price in the body are queued for the document reader once */
+      const MQ = require('./_lib/mailquote.js'), SBX = require('./_lib/subbids.js');
+      try { await require('./_lib/emailbidread.js').queue(raw.filter(x => x && x.kind !== 'unsorted'), { kvCas, KEY: KV_SUBBIDS, handOff: o => handOff(JSON.stringify(o)) }); } catch (e) {}
+      const list = raw.slice(-200).reverse().map(x => { if (!x || typeof x !== 'object') return x; try { const y = SBX.fixRec(x), v = MQ.view(x); return Object.assign({}, x, { sub: y.sub, fwdBy: y.fwdBy || x.fwdBy, own: v.own, quote: MQ.crmView(v) }); } catch (e) { return x; } });
       let jobs = []; try { jobs = (await portalJobs()).map(j => ({ id: j.id, title: j.title, po: j.po })); } catch (e) {}
       return J(200, { ok: true, items: list, jobs, unmatched: list.filter(x => x && x.status === 'unmatched').length, unsorted: list.filter(x => x && x.status === 'unsorted').length }, C);
     }
@@ -2106,7 +2166,25 @@ exports.handler = async function(event){
       await kvCas(KV_SUBBIDS, v => { const l = arr(v); const y = l.find(z => z && z.id === x.id); if (!y) return undefined; y.status = 'handled'; y.kind = 'reply'; y.leadId = s(b.leadId); y.handledBy = who.email; y.handledAt = nowIso(); out = y; return l; });
       return J(200, { ok: true, item: out, reply: r }, C);
     }
+    /* patch MAILQUOTE: 📄 Read the attached file (again) — the background reader; ✎ a staff correction of the amount / basis / trade (logged) */
+    if (op === 'read') {
+      const x = arr(await kvGet(KV_SUBBIDS)).find(y => y && y.id === s(b.id)); if (!x) return J(400, { error: 'No such sub bid.' }, C);
+      if (!require('./_lib/emailbidread.js').fileOf(x)) return J(409, { error: 'This e-mail has no file the reader can open.' }, C);
+      await kvCas(KV_SUBBIDS, v => { const l = arr(v); const y = l.find(z => z && z.id === x.id); if (!y) return undefined; y.readQueuedAt = nowIso(); return l; });
+      const ok = await handOff(JSON.stringify({ type: 'subbid.read', ids: [x.id], force: true, by: who.email }));
+      return J(200, { ok: true, queued: ok }, C);
+    }
+    if (op === 'quote') {
+      let res = null;
+      await kvCas(KV_SUBBIDS, v => { const l = arr(v); const x = l.find(y => y && y.id === s(b.id)); if (!x) { err = 'No such sub bid.'; return undefined; }
+        res = require('./_lib/mailquote.js').edit(x, { amount: b.amount, basis: b.basis, trade: b.trade, part: b.part }, { email: who.email, name: who.name });
+        if (!res.ok) { err = res.error; return undefined; } if (res.same) return undefined; out = x; return l; });
+      if (err) return J(400, { error: err }, C);
+      const x2 = arr(await kvGet(KV_SUBBIDS)).find(y => y && y.id === s(b.id));
+      return J(200, { ok: true, changes: res && res.changes, item: x2 ? Object.assign({}, x2, { quote: require('./_lib/mailquote.js').crmView(require('./_lib/mailquote.js').view(x2)) }) : null }, C);
+    }
     await kvCas(KV_SUBBIDS, v => { const l = arr(v); const x = l.find(y => y && y.id === s(b.id)); if (!x) { err = 'No such sub bid.'; return undefined; }
+      if (op === 'assign' && require('./_lib/subbids.js').isOwnRec(x)) { err = 'This is GrayCo\'s own e-mail, not a sub\'s bid — it cannot go on a bid job.'; return undefined; }   /* patch MAILQUOTE */
       if (op === 'assign') { x.jobId = s(b.jobId).slice(0, 80); x.jobTitle = s(b.jobTitle).slice(0, 200); x.status = x.jobId ? 'matched' : 'unmatched'; x.match = 'picked by ' + who.email; }
       else if (op === 'done') { x.status = 'handled'; x.handledBy = who.email; x.handledAt = nowIso(); }
       else if (op === 'sub') { x.kind = 'sub'; x.status = x.jobId ? 'matched' : 'unmatched'; x.match = 'sorted by ' + who.email; }   /* patch BIDSEND: "it is a sub bid" */
@@ -2258,6 +2336,7 @@ exports.backgroundHandler = async function(event){
   let evt; try { evt = JSON.parse(raw || '{}'); } catch (e) { return J(400, { error: 'Not JSON.' }); }
   if (evt && evt.type === 'sentpdf.pull') { try { const out = await require('./_lib/sent-pdf.js').drain({ budgetMs: 780000 }); console.log('[bid-inbox] ' + JSON.stringify({ sentPdfs: out })); return { statusCode: 202 }; } catch (e) { console.error('[bid-inbox] sent pdfs: ' + s(e && e.message)); return { statusCode: 202 }; } }   /* patch SENTPDF */
   if (evt && evt.type === 'money.pull') { try { const out = await require('./_lib/money-box.js').drain({ budgetMs: 780000 }); console.log('[bid-inbox] ' + JSON.stringify({ inbox: 'office@ mailbox', read: out.read || 0, filed: (out.filed || []).map(f => f.ignored ? 'ignored: ' + f.ignored : f.error ? 'error: ' + f.error : (f.kind || '?') + (f.route ? ' ' + f.route : '')).slice(0, 20), skipped: out.skipped || '' })); return J(200, out); } catch (e) { console.error('[bid-inbox] office@ mailbox read failed: ' + (e && e.message)); return J(500, { error: 'mailbox read failed' }); } }   /* patch SUBINV */
+  if (evt && evt.type === 'subbid.read') { try { const out = await require('./_lib/emailbidread.js').drain(arr(evt.ids), { kvGet, kvCas, KEY: KV_SUBBIDS, force: evt.force === true, by: s(evt.by) }); console.log('[bid-inbox] ' + JSON.stringify({ subBidRead: out.map(o => o.status || 'skipped') })); return J(200, { ok: true }); } catch (e) { console.error('[bid-inbox] e-mailed bid file read failed: ' + s(e && e.message)); return J(500, { error: 'read failed' }); } }   /* patch MAILQUOTE */
   if (evt && evt.type === 'planroom.auto') { try { const ids = arr(evt.ids).map(s).slice(0, 5), items = arr(await kvGet(KV)).filter(x => x && ids.indexOf(x.id) >= 0); const r = await planRoomAuto(items, { inline: true }); console.log('[bid-inbox] ' + JSON.stringify({ planRoomAuto: r })); return J(200, r); } catch (e) { console.error('[bid-inbox] plan room auto read failed: ' + s(e && e.message)); return J(500, { error: 'plan room auto read failed' }); } }   /* patch PLANROOM */
   if (evt && evt.type === 'planroom.read') { try { const r = await planRoomRun(evt.b || {}, s(evt.by) || 'staff', { budgetMs: 120000 }); if (!r.ok) await prRemember([prKey(evt.b || {})], { state: 'error', why: s(r.error) }); console.log('[bid-inbox] ' + JSON.stringify({ planRoom: prKey(evt.b || {}), ok: !!r.ok })); return J(200, { ok: !!r.ok }); } catch (e) { await prRemember([prKey(evt.b || {})], { state: 'error', why: s(e && e.message).slice(0, 160) }); console.error('[bid-inbox] plan room read failed: ' + s(e && e.message)); return J(500, { error: 'plan room read failed' }); } }   /* patch PLANROOM */
   if (evt && evt.type === 'watch.run') { try { const out = await require('./bid-watch.js').runAll({ only: s(evt.source), by: s(evt.by) }); console.log('[bid-inbox] ' + JSON.stringify({ inbox: 'bid watcher', source: s(evt.source) || 'all', ok: !!(out && out.ok !== false) })); return J(200, out); } catch (e) { console.error('[bid-inbox] watcher failed: ' + (e && e.message)); return J(500, { error: 'watcher failed' }); } }
