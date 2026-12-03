@@ -49,7 +49,7 @@ function setDocs(add){ const all = W.get('projectDocs').filter(d => !/^pdoc_t/.t
 async function view(){ const r = await W.handlerCall('portal', { action: 'view' }, L()); return r.data; }
 async function signView(){ const r = await W.handlerCall('portal-sign', { action: 'view' }, L()); return r.data; }
 const SIGN = (id) => ({ action: 'sign', id, name: 'Sample Customer', agree: true, esignConsent: { agree: true, version: 'v1', at: new Date().toISOString() }, strokes: [[[10, 10], [60, 40]]] });
-const titles = v => (v.docs || []).map(d => d.title);
+const titles = v => (v.docs || []).map(d => d.title + (/\.pdf$/i.test(d.file || '') && !/\.pdf$/i.test(d.title) ? '.pdf' : ''));   /* PORTALFIX3: the portal shows the title without ".pdf" (d.file keeps the stored name) — compared as before */
 
 console.log('B. CUSTOMER portal');
 {

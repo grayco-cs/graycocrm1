@@ -121,6 +121,9 @@ body.gc-variant #gcpp-maint,body.gc-variant #gcpp-heard,body.gc-variant #gcph-ho
 .doc{min-height:52px;display:flex;align-items:center;gap:12px;border-top:1px solid var(--rule);padding-top:10px}
 .doc:first-of-type{border-top:0;padding-top:0}
 .doc .n{font-size:14px;font-weight:600;overflow-wrap:anywhere}
+/* patch PORTALFIX3: the document sections */
+h3.doc-sec{margin:14px 0 2px;font-size:15px}.doc-tosign{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:4px 0 6px}.doc-tosign h3{margin:0;font-size:15px;flex:1 1 auto}
+.doc .grow .pill{align-self:flex-start;margin-top:4px}.doc .doc-note{font-style:italic}
 .doc .act{display:flex;gap:6px;flex:0 0 auto}
 .doc .act .btn{min-height:44px;font-size:14px;padding:0 12px}
 iframe.prev{width:100%;height:420px;border:1px solid var(--edge);border-radius:10px;background:#fff}
@@ -262,6 +265,10 @@ ul.tips{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:6px;fo
 .rf .es-sec{display:flex;flex-direction:column;gap:8px;border-top:1px solid var(--rule);padding-top:10px}
 .es-op{font-size:13px;line-height:1.45;border:1px solid var(--rule);border-radius:8px;padding:8px 10px;background:#fffdf5}
 .es-item{display:flex;flex-direction:column;gap:6px;border:1px solid var(--rule);border-radius:12px;padding:10px;min-width:0}
+/* patch PORTALFIX2: ✍️ Papers to sign (N) — the list, Sign now, all signed, the highlight, the sign-in notice, the badges */
+.es-list{display:flex;flex-direction:column;gap:6px;margin:4px 0 2px}.es-row{display:flex;align-items:center;gap:10px;border:1px solid var(--rule);border-radius:10px;padding:8px 10px;min-width:0}.es-row .grow{flex:1 1 auto;min-width:0;overflow-wrap:anywhere}
+.es-hl{outline:3px solid #D4A017;outline-offset:2px;transition:outline-color 1.5s}.es-allok{display:flex;flex-direction:column;gap:6px}.es-allok a{overflow-wrap:anywhere}
+.badge.sign{background:#D4A017;color:#0F1D2F}#gcesign-notice{display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:#FFF4D6;border:1px solid #D4A017;color:#5B3B00;border-radius:12px;padding:10px 12px;margin:0 0 12px;font-weight:600}#gcesign-notice .grow{flex:1 1 auto;min-width:0}
 .es-choices{margin:8px 0}.es-ch{border-top:1px solid var(--rule);padding:8px 0}.es-pick{display:flex;gap:16px;flex-wrap:wrap}.es-pick .sel-agree{margin:4px 0}
 .es-lines{width:100%;border-collapse:collapse;font-size:14px}.es-lines td{border-top:1px solid var(--rule);padding:5px 2px;vertical-align:top;overflow-wrap:anywhere}.es-lines td+td{text-align:right;white-space:nowrap}
 .es-amt{font-size:16px;font-weight:700}.es-btns{display:flex;gap:8px;flex-wrap:wrap}.es-btns .btn{flex:1 1 140px}
@@ -653,8 +660,10 @@ function picker(){
   var main = $('main'); main.innerHTML = '';
   main.appendChild(card(tr('pick'), [h('p', { class: 'muted', text: tr('pickNote') })].concat(JOBS.map(function(j){
     return h('button', { type: 'button', class: 'jobrow', 'data-job': j.id, on: { click: function(){ PID = j.id; PHOTOS = null; MSGS = null; TAB = 'home'; loadView(); } } },
-      [h('span', { class: 'grow' }, [h('b', { text: j.name }), h('span', { class: 'muted', text: j.address || '' })]), j.unread ? h('span', { class: 'badge', text: String(j.unread) }) : null]);
+      [h('span', { class: 'grow' }, [h('b', { text: j.name }), h('span', { class: 'muted', text: j.address || '' })]), j.unread ? h('span', { class: 'badge', text: String(j.unread) }) : null, j.toSign ? h('span', { class: 'badge sign', 'data-gc-tosign': String(j.toSign), title: j.toSign + ' to sign', text: '✍️ ' + j.toSign }) : null]);   /* patch PORTALFIX2 */
   }))));
+  var nSign = JOBS.reduce(function(a, j){ return a + (Number(j.toSign) || 0); }, 0);   /* patch PORTALFIX2: "You have N papers to sign" over the job list */
+  if (nSign) { var pc = main.lastElementChild; if (pc) pc.insertBefore(h('div', { id: 'gcesign-notice', role: 'status', 'data-gc-tosign': String(nSign) }, [h('span', { class: 'grow', text: '✍️ You have ' + nSign + ' paper' + (nSign === 1 ? '' : 's') + ' to sign — open the job marked ✍️.' })]), pc.children[1] || null); }
 }
 /* patch COTRAIN: a GrayCo Mitigation / Environmental job → that company's logo, name and license in the header, footer and papers
    (V.company from the server; null = GrayCo Construction Services, the page as it is) */
@@ -678,7 +687,7 @@ function loadView(){
     /* patch GCPORTAL: a company client is greeted by its name ("A & B Construction Co., Inc. — your project", never "Hi A") */
     $('hi').textContent = (LANG === 'es' ? 'Hola ' : 'Hi ') + ((LANG === 'es' ? c.greetEs : c.greet) || c.firstName || (c.company && c.name ? c.name : (LANG === 'es' ? '' : 'there'))) + (LANG === 'es' ? ' — su proyecto' : ' — your project');   /* patch GREETCO: the server's greeting for WHO signed in ("Hi Maria" / "Hi Head Start team"), never a split company name */
     try { document.body.classList.toggle('gc-variant', V.variant === 'gc'); } catch (e) {}   /* patch GCPORTAL: the GC (we are the sub) portal */
-    try { var SHW = V.show || {}; ['plans', 'heard', 'review', 'referral', 'project', 'myhome', 'super', 'pay', 'photos', 'docs'].forEach(function(k){ document.body.classList.toggle('ps-off-' + k, SHW[k] === false); });
+    try { var SHW = V.show || {}; ['plans', 'heard', 'review', 'referral', 'project', 'myhome', 'super', 'pay', 'photos', 'docs', 'checklist', 'updates', 'needs', 'choices'].forEach(function(k){ document.body.classList.toggle('ps-off-' + k, SHW[k] === false); });
       document.body.classList.toggle('ps-com', SHW.commercial === true); if (SHW[TAB] === false && /^(pay|photos|docs)$/.test(TAB)) TAB = 'home'; } catch (e) {}   /* patch PORTALSEE: what this customer sees; ps-com = "property" words */
     $('jobName').textContent = j.name || 'Your project';
     $('jobSub').textContent = [j.address, j.po ? 'Job ' + j.po : ''].filter(Boolean).join(' · ');
@@ -776,7 +785,7 @@ function photosButton(){
     h('span', { style: 'flex:1 1 auto;display:flex;flex-direction:column;gap:2px;text-align:left' }, [h('span', { text: tr('seeAll') }), h('span', { class: 'muted', style: 'color:#C9D3DF', text: tr('photosAll') })]),
     h('span', { 'aria-hidden': 'true', style: 'color:#D4A017;font-size:20px', text: '›' })]);
 }
-function updates(){ var posts = V.posts || []; return card('Updates from your team', posts.length ? posts.slice(0, 10).map(postEl) : [h('div', { class: 'empty', text: 'Your Project Manager posts updates and photos here.' })]); }
+function updates(){ var posts = V.posts || []; if (!posts.length || (V.show && V.show.updates === false)) return null; return card('Updates from your team', posts.slice(0, 10).map(postEl)); }   /* patch PORTALFIX (PORTALJOB): no empty "posts updates here" card; the job's switch hides it */
 function reviewCard(){
   if (!(V.showReview && V.review)) return null;
   return card('Thank you for choosing GrayCo!', [
@@ -1003,12 +1012,28 @@ function docs0(skip){
     h('div', { class: 'muted', text: wr.start ? 'From ' + dt(wr.start) + ' to ' + dt(wr.end) + '.' : 'Starts the day your job is complete.' })]) : null;
   if (!list.length) { var folded = !!(skip && skip.id && Object.keys(skip.id).length); box.appendChild(h('div', { class: 'empty', text: folded ? (LANG === 'es' ? 'Su estimado está arriba. Otros documentos (contratos, órdenes de cambio, garantías) aparecerán aquí.' : 'Your estimate is above. Other papers — contracts, change orders, warranties — will appear here.') : 'Nothing here yet — your proposal and papers will appear here.' })); return [box, wcard]; }   /* patch ESTPDF2 */
   var firstPreview = true;
+  /* patch PORTALFIX3 (owner 12/3): sections in order (never an empty one), 1-2-3 across the list, a clean title with the job line under
+     it, ONE badge: ✍️ Needs your signature / ✅ Signed <date> / none */
+  var secs = V.docSections || [], bySec = {}, secHead = {};
+  if (secs.length) {
+    var toSign = 0; try { var ED = window._gcPortalESignCard && window._gcPortalESignCard.data(); toSign = ED ? (ED.items || []).filter(function(x){ return x.status === 'pending' && !x.replaced; }).length : 0; } catch (e) {}
+    if (toSign) box.appendChild(h('div', { class: 'doc-sec doc-tosign', 'data-doc-sec': 'tosign' }, [h('h3', { text: '✍️ To sign (' + toSign + ')' }),
+      h('button', { type: 'button', class: 'btn gold', text: 'Sign now', on: { click: function(){ try { sessionStorage.setItem('gc_go', 'papers'); } catch (e) {} go('home'); } } })]));
+    list = list.filter(function(d){ return d.n; }).sort(function(a, b){ return a.n - b.n; });
+    secs.forEach(function(x){ secHead[x.k] = x; });
+  }
+  var lastSec = '';
   list.forEach(function(d){
-    var note = [d.kind === 'proposal' ? (d.status === 'Signed' ? 'Signed proposal' : 'Proposal') : (d.kind === 'gdoc' ? 'Google Doc' : (d.type === 'pdf' ? 'PDF' : (d.type === 'word' ? 'Word file' : 'File'))), dt(d.date), d.total ? usd(d.total) : ''].filter(Boolean).join(' · ');
+    if (secs.length && d.section !== lastSec) { lastSec = d.section; var sh = secHead[d.section] || { label: 'Other', icon: '📄' }; box.appendChild(h('h3', { class: 'doc-sec', 'data-doc-sec': d.section, text: (sh.icon ? sh.icon + ' ' : '') + sh.label })); }
+    var kindW = d.kind === 'proposal' ? (d.status === 'Signed' ? 'Signed proposal' : 'Proposal') : (d.kind === 'gdoc' ? 'Google Doc' : d.kind === 'link' ? 'Link' : (d.type === 'pdf' ? 'PDF' : (d.type === 'word' ? 'Word file' : d.type === 'image' ? 'Picture' : 'File')));
+    var note = [d.sub || '', kindW, dt(d.date), d.total ? usd(d.total) : ''].filter(Boolean).join(' · ');
+    var badge = d.sign && d.sign.state === 'needs' ? h('span', { class: 'pill now', 'data-doc-sign': 'needs', text: '✍️ Needs your signature' })
+      : d.sign && d.sign.state === 'signed' ? h('span', { class: 'pill ok', 'data-doc-sign': 'signed', text: '✅ Signed' + (d.sign.at ? ' ' + dt(d.sign.at) : '') + (d.sign.by && d.sign.by.length ? ' · ' + d.sign.by.map(function(w){ return w === 'customer' ? 'by you' : 'by ' + w; }).join(' & ') : '') }) : null;
     var frame = null;
     var act = h('div', { class: 'act' });
-    if (d.url) act.appendChild(h('a', { class: 'btn' + (d.kind === 'proposal' ? ' gold' : ''), href: d.url, target: '_blank', rel: 'noopener', text: d.type === 'word' ? 'Download' : 'Open' }));
-    var row = h('div', { class: 'doc' }, [h('span', { 'aria-hidden': 'true', style: 'font-size:20px', text: d.kind === 'proposal' || d.kind === 'gdoc' ? '📝' : '📄' }), h('div', { class: 'grow' }, [h('span', { class: 'n', text: d.title || 'Document' }), h('span', { class: 'muted', text: note })]), act]);
+    if (d.url) act.appendChild(h('a', { class: 'btn' + (d.kind === 'proposal' ? ' gold' : ''), href: d.url, target: '_blank', rel: 'noopener', title: d.file || null, 'data-file': d.file || null, text: d.type === 'word' ? 'Download' : 'Open' }));
+    var row = h('div', { class: 'doc', 'data-doc-n': d.n || null, 'data-doc-section': d.section || null }, [h('span', { 'aria-hidden': 'true', style: 'font-size:20px', text: d.kind === 'proposal' || d.kind === 'gdoc' ? '📝' : d.section === 'selection' ? '🎨' : '📄' }),
+      h('div', { class: 'grow' }, [h('span', { class: 'n', text: (d.n ? d.n + ' · ' : '') + (d.title || 'Document') }), h('span', { class: 'muted', text: note }), d.note ? h('span', { class: 'muted doc-note', text: d.note }) : null, badge]), act]);
     box.appendChild(row);
     if (d.preview) {
       var show = function(){ if (frame) return; frame = h('iframe', { class: 'prev', src: d.preview, loading: 'lazy', title: d.title || 'Preview', referrerpolicy: 'no-referrer', sandbox: 'allow-scripts allow-same-origin allow-popups' }); row.parentNode.insertBefore(frame, row.nextSibling); pb.textContent = 'Preview below'; pb.disabled = true; };
@@ -1277,7 +1302,8 @@ function draw(){
   var main = $('main'); main.innerHTML = '';
   var parts = TAB === 'photos' ? photos() : TAB === 'docs' ? docs() : TAB === 'pay' ? pay() : TAB === 'msgs' ? msgs() : home();
   var top = [];
-  if (JOBS && JOBS.length > 1) top.push(h('div', { class: 'jobbar' }, [h('button', { type: 'button', class: 'back', id: 'allJobs', text: tr('allProjects'), on: { click: function(){ V = null; PID = ''; picker(); } } })]));
+  var otherSign = JOBS ? JOBS.reduce(function(a, j){ return a + (j.id !== PID ? Number(j.toSign) || 0 : 0); }, 0) : 0;   /* patch PORTALFIX2: papers to sign on the customer's other jobs */
+  if (JOBS && JOBS.length > 1) top.push(h('div', { class: 'jobbar' }, [h('button', { type: 'button', class: 'back', id: 'allJobs', text: tr('allProjects'), on: { click: function(){ V = null; PID = ''; picker(); } } }, [otherSign ? h('span', { class: 'badge sign', 'data-gc-tosign': String(otherSign), title: otherSign + ' to sign on your other jobs', text: '✍️ ' + otherSign }) : null])]));
   if (wide()) {
     var left = h('aside', { class: 'col-l' }, [V.insurance ? null : tracker(), pmCard(), superCard(), infoCard()].filter(Boolean));   /* PORTALSEE: + 👷 Superintendent */
     var right = h('section', { class: 'col-r' }, []);
@@ -1673,7 +1699,7 @@ var FN = '/.netlify/functions/portal-sign', OFFICE = '901-585-0944';
 var token = '';
 try { var m = /(?:^#|&)t=([A-Za-z0-9_-]{20,80})/.exec(location.hash || ''); if (m) token = m[1]; } catch (e) {}
 try { if (!token) token = localStorage.getItem('gc_portal_t') || ''; } catch (e) {}
-var PREVIEW = /(?:^#|&)p=1(?:&|$)/.test(location.hash || '');
+var PREVIEW = /(?:^#|&)p=1(?:&|$)/.test(location.hash || '') || !!(window.__GC_PREVIEW__ && window.__GC_PREVIEW__.kind === 'customer');   /* patch PORTALFIX2: + the staff preview (#cp=) — read only */
 function sess(){ try { return token ? '' : (localStorage.getItem('gc_portal_s') || ''); } catch (e) { return ''; } }
 function pid(){ try { return String(window.PID || ''); } catch (e) { return ''; } }
 var D = null, card = null, rcard = null, pads = {}, keep = {}, note = {}, busy = false, started = false, lastPid = '', rnote = '', rkeep = {};
@@ -1813,20 +1839,77 @@ function itemBox(x){
 function paint(){
   var items = (D && D.items) || [];
   var todo = items.filter(function(x){ return x.status === 'pending'; }), done = items.filter(function(x){ return x.status !== 'pending' && x.status !== 'replaced'; }), gone = items.filter(function(x){ return x.status === 'replaced'; });   /* patch PORTALDOCS */
-  if (!items.length) { if (card && card.parentNode) card.parentNode.removeChild(card); card = null; }
+  if (!items.length || (!todo.length && !done.some(function(x){ return x.status === 'signed'; }))) { if (card && card.parentNode) card.parentNode.removeChild(card); card = null; }   /* patch PORTALFIX3: only when something needs signing, or once something was signed */
   else {
     var c = card || h('section', { class: 'card es', id: 'gcesign' }); c.innerHTML = '';
-    c.appendChild(h('div', { class: 'row' }, [h('h2', { text: '✍️ Papers to sign' }), h('span', { class: 'pill ' + (todo.length ? 'now' : 'ok'), text: todo.length ? todo.length + ' to sign' : 'All signed' })]));
+    c.setAttribute('data-to-sign', String(todo.length));
+    /* patch PORTALFIX2 (owner 12/3): "✍️ Papers to sign (N)" — each waiting paper with Sign now (its signing box below); all signed →
+       "✓ All papers signed" with the signed copies to download */
+    c.appendChild(h('div', { class: 'row' }, [h('h2', { id: 'gcesign-h', text: todo.length ? '✍️ Papers to sign (' + todo.length + ')' : '✓ All papers signed' }), h('span', { class: 'pill ' + (todo.length ? 'now' : 'ok'), text: todo.length ? todo.length + ' to sign' : 'All signed' })]));
     if (PREVIEW) c.appendChild(h('div', { class: 'muted', text: 'Preview — only the customer can sign.' }));
     if (note._top) c.appendChild(h('div', { class: 'sel-msg', id: 'gcesign-msg', text: note._top }));
+    if (todo.length) c.appendChild(h('div', { class: 'es-list', id: 'gcesign-list' }, todo.map(function(x){
+      return h('div', { class: 'es-row', 'data-id': x.id }, [h('span', { class: 'grow' }, [h('b', { text: x.label + ': ' + x.title }), x.amount != null ? h('span', { class: 'muted', text: ' · ' + usd(x.amount) }) : null]),
+        h('button', { type: 'button', class: 'btn gold es-now', 'data-sign-now': x.id, disabled: PREVIEW, title: PREVIEW ? 'Preview — only the customer can sign' : null, text: 'Sign now', on: { click: function(){ signNow(x.id); } } })]); })));
     if (todo.length) { var a = h('div', { class: 'es-sec', id: 'gcesign-todo' }); todo.forEach(function(x){ a.appendChild(itemBox(x)); }); c.appendChild(a); }
-    if (done.length) { var b = h('div', { class: 'es-sec', id: 'gcesign-done' }, [h('h3', { text: '📄 Signed papers' })]); done.forEach(function(x){ b.appendChild(itemBox(x)); }); c.appendChild(b); }
+    if (!todo.length && done.length) {
+      var cps = done.filter(function(x){ return x.status === 'signed' && x.signed && x.signed.url; });
+      c.appendChild(h('div', { class: 'es-allok', id: 'gcesign-allok' }, [h('div', { class: 'muted', text: 'Every paper on this job is signed. Your signed copies:' })].concat(cps.map(function(x){ return h('a', { class: 'btn', href: x.signed.url, target: '_blank', rel: 'noopener', download: '', 'data-signed-copy': x.id, text: '⬇ ' + x.label + ': ' + x.title }); }))));
+    }
+    if (done.length) { var b = h(todo.length ? 'div' : 'details', { class: 'es-sec', id: 'gcesign-done' }, [h(todo.length ? 'h3' : 'summary', { text: '📄 Signed papers' + (todo.length ? '' : ' (' + done.length + ')') })]); done.forEach(function(x){ b.appendChild(itemBox(x)); }); c.appendChild(b); }
     if (gone.length) { var g = h('div', { class: 'es-sec', id: 'gcesign-replaced' }, [h('h3', { text: 'Replaced papers' })]); gone.forEach(function(x){ g.appendChild(itemBox(x)); }); c.appendChild(g); }   /* patch PORTALDOCS */
     c.appendChild(h('div', { class: 'muted', text: 'Questions about a paper? Call ' + ((D.pm && D.pm.name) || 'your Project Manager') + (D.pm && D.pm.phone ? ' at ' + D.pm.phone : '') + ' or the office at ' + OFFICE + '.' }));
     card = c;
   }
   paintRefer();
   place();
+  goPapers();   /* patch PORTALFIX */
+  notice();   /* patch PORTALFIX2 */
+  setTimeout(place, 600); setTimeout(place, 2500);   /* one-shot: "Request a change" may land after this paint (no polling) */
+}
+/* patch PORTALFIX2: Sign now → the paper's signing box (the existing flow), scrolled to, highlighted, the name box ready */
+function hl(el){ if (!el) return; try { el.classList.add('es-hl'); setTimeout(function(){ el.classList.remove('es-hl'); }, 2600); } catch (e) {} }
+function signNow(id){
+  if (PREVIEW || !card) return;
+  var el = card.querySelector('#gcesign-todo .es-item[data-id="' + String(id).replace(/["\\]/g, '') + '"]'); if (!el) return;
+  try { el.scrollIntoView({ block: 'start', behavior: 'smooth' }); } catch (e) { try { el.scrollIntoView(); } catch (x) {} }
+  hl(el); var nm = el.querySelector('input.sel-name'); if (nm) { try { nm.focus({ preventScroll: true }); } catch (e) {} }
+}
+/* the Home tab's badge + "You have N papers to sign" once per visit (per job) on sign-in — in the page only, never an e-mail or text */
+function tabBadge(n){
+  var b = document.querySelector('nav.tabs button[data-tab="home"]'); if (!b) return;
+  var s0 = b.querySelector('#gcesign-tabbadge');
+  if (!n) { if (s0) s0.remove(); return; }
+  if (!s0) { s0 = document.createElement('span'); s0.id = 'gcesign-tabbadge'; s0.className = 'badge sign'; b.appendChild(s0); }
+  if (s0.textContent !== '✍️ ' + n) { s0.textContent = '✍️ ' + n; s0.setAttribute('data-gc-tosign', String(n)); s0.title = n + ' to sign'; }
+}
+function notice(){
+  var n = card ? Number(card.getAttribute('data-to-sign')) || 0 : 0; tabBadge(n);
+  var old = document.getElementById('gcesign-notice'), k = 'gc_sign_notice_' + pid();
+  if (!n || !homeShown()) { if (old && old.getAttribute('data-gc-job')) old.remove(); return; }
+  var seen = false; try { seen = sessionStorage.getItem(k) === String(n); } catch (e) {}
+  if (seen && !old) return;
+  try { sessionStorage.setItem(k, String(n)); } catch (e) {}
+  var main = document.getElementById('main'); if (!main) return;
+  var txt = 'You have ' + n + ' paper' + (n === 1 ? '' : 's') + ' to sign.';
+  if (old && old.getAttribute('data-gc-job') && old.querySelector('.grow').textContent === '✍️ ' + txt) return;
+  if (old) old.remove();
+  var nb = h('div', { id: 'gcesign-notice', role: 'status', 'data-gc-job': pid() || '1', 'data-gc-tosign': String(n) }, [h('span', { class: 'grow', text: '✍️ ' + txt }),
+    h('button', { type: 'button', class: 'btn gold', text: PREVIEW ? 'See them' : 'Sign now', on: { click: function(){ var f = card && card.querySelector('[data-sign-now]'); if (f && !PREVIEW) signNow(f.getAttribute('data-sign-now')); else if (card) { try { card.scrollIntoView({ block: 'start', behavior: 'smooth' }); } catch (e) {} hl(card); } } } }),
+    h('button', { type: 'button', class: 'btn', 'aria-label': 'Close', text: '✕', on: { click: function(){ nb.remove(); } } })]);
+  main.insertBefore(nb, main.firstChild);
+}
+/* patch PORTALFIX: the sign e-mail's button (#t=…&go=papers[&paper=<id>]) opens on ✍️ Papers to sign — scrolled to that paper; once */
+var wentPapers = false;
+function goPapers(){
+  if (wentPapers || !card || !card.parentNode) return;
+  var hs = '', want = false; try { hs = location.hash || ''; want = /(?:^#|&)go=papers(?:&|$)/.test(hs) || sessionStorage.getItem('gc_go') === 'papers'; } catch (e) {}
+  if (!want) return;
+  wentPapers = true; try { sessionStorage.removeItem('gc_go'); } catch (e) {}
+  var m = /(?:^#|&)paper=([A-Za-z0-9_.:-]{1,80})/.exec(hs), el = null;
+  if (m) { var L = card.querySelectorAll('.es-item'); for (var i = 0; i < L.length; i++) if (L[i].getAttribute('data-id') === m[1]) { el = L[i]; break; } }
+  try { (el || card).scrollIntoView({ block: 'start', behavior: 'smooth' }); } catch (e) { try { (el || card).scrollIntoView(); } catch (x) {} }
+  hl(el || card); if (el) { var ln = card.querySelector('.es-row[data-id="' + m[1] + '"]'); hl(ln); }   /* patch PORTALFIX2: highlighted */
 }
 /* 🎁 Refer a friend — owner: "Contact your PM about our referral program" */
 function paintRefer(){
@@ -1873,6 +1956,10 @@ function place(){
     host.insertBefore(card, after && after.parentNode === host ? after.nextSibling : first || null);
   }
   if (rcard && (rcard.parentNode !== host || host.lastElementChild !== rcard)) host.appendChild(rcard);
+  /* patch PORTALFIX2: ✍️ Papers to sign sits above "➕ Request a change" (portal-req.js leaves its card where it is once placed) */
+  var rq = document.getElementById('gcpr-card');
+  if (card && card.parentNode === host && rq && rq.parentNode === host && (rq.compareDocumentPosition(card) & 4)) host.insertBefore(rq, card.nextSibling);
+  try { tabBadge(card ? Number(card.getAttribute('data-to-sign')) || 0 : 0); } catch (e) {}
 }
 function start(){
   if (window.GCPartner) return;   /* patch SUB: the sub portal has none of this */
