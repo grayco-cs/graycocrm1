@@ -1020,6 +1020,8 @@ function outcomeOf(r){
   const b = (r && r.body) || {}, st = r ? r.status : 0;
   if (st >= 500 || b.ok === false) return { stored: false, what: 'error: ' + s(b.error || 'status ' + st).slice(0, 160), retry: true };
   if (b.ignored) return { stored: false, what: 'ignored: ' + s(b.ignored).slice(0, 140), retry: true };
+  if (b.inbox === 'leadlog') return b.stored ? { stored: true, what: 'saved: e-mail on a lead (Notes & activity)' } : { stored: false, what: 'ignored: ' + s(b.why || 'not kept').slice(0, 140) };   /* patch LEADLOG */
+  if (b.inbox === 'history' && !b.stored && b.leadlog && b.leadlog.stored) return { stored: true, what: 'saved: lead e-mail (Notes & activity)' };   /* patch LEADLOG */
   if (b.inbox === 'history') return b.stored ? { stored: true, what: 'saved: job e-mail history' + (b.pid ? ' (job ' + s(b.pid) + ')' : '') } : { stored: false, what: 'ignored: taken for an e-mail-history copy and thrown away (' + s(b.why || 'not a job e-mail') + ')', retry: true };
   if (b.inbox === 'sub-invoices' || b.inbox === 'receipts') {
     if (b.notice) return { stored: true, what: 'saved: Gmail forwarding code (office To-Do)' };
@@ -1038,6 +1040,7 @@ function outcomeOf(r){
 }
 function logLine(evt, r, ms){
   const d = (evt && (evt.data || evt)) || {}, o = outcomeOf(r), b = (r && r.body) || {};
+  if (b.inbox === 'leadlog' || (b.inbox === 'history' && b.leadlog)) return '[bid-inbox] ' + JSON.stringify({ inbox: s(b.inbox), status: r ? r.status : 0, stored: o.stored, outcome: o.what, ms: ms });   /* patch LEADLOG: a lead's e-mail — no address or subject in the log */
   if (b.inbox === 'mailbox-copy' && !b.kept && r && r.status < 500) return '[bid-inbox] ' + JSON.stringify({ inbox: 'mailbox-copy', status: r.status, stored: false, outcome: 'not an invoice (Wesley / Nick / office@ copy — nothing kept)', ms: ms });   /* patch INVMAIL: personal mail leaves no trace */
   return '[bid-inbox] ' + JSON.stringify({ inbox: recvKind(evt) || s(b.inbox) || 'other', status: r ? r.status : 0, stored: o.stored, outcome: o.what, from: addr(d.from).email, subject: s(d.subject).slice(0, 120), email: s(d.email_id || d.id), ms: ms });
 }
@@ -1094,6 +1097,14 @@ async function processEventCore(evt, opts){
       from: mail.from.email, fromName: mail.from.name, subject: s(mail.subject).slice(0, 200), text: s(mail.text).replace(/\n>.*$/s, '').slice(0, 1500) }).catch(() => false);
     return ok ? { status: 200, body: { ok: true, results: true } } : { status: 503, body: { ok: false, error: 'GrayCo could not store the bid results yet — retry.' } };
   }
+  /* patch LEADLOG: the lead window's ✉️ E-mail button puts lead+<lead>@in.grayco-cs.com in Bcc — the e-mail as sent is kept on that
+     lead (_lib/leadlog.js; only mail from a GrayCo address; never a new lead, a bid or job history) */
+  { const LLG = require('./_lib/leadlog.js'), lt = LLG.tokIn(recipients(mail, data).concat(list(data.bcc).map(x => x.email)));
+    if (lt) {
+      if (!dbReady()) return { status: 503, body: { ok: false, error: 'database not configured' } };
+      try { return { status: 200, body: Object.assign({ inbox: 'leadlog' }, await LLG.fromBcc(mail, lt)) }; }
+      catch (e) { return { status: 503, body: { ok: false, inbox: 'leadlog', error: 'The lead\'s e-mail log could not store this yet — retry.' } }; }
+    } }
   /* patch PERMITS2: a reply to the MSCCE permit-list request (reply-to permits@in.grayco-cs.com) → an Office To-Do "import it" */
   if (require('./_lib/permit-records.js').isReplyMail(recipients(mail, data))) {
     if (ownOrAuto(mail)) return { status: 200, body: { ok: true, ignored: ownOrAuto(mail) } };
@@ -1119,7 +1130,10 @@ async function processEventCore(evt, opts){
     /* patch INVMAIL: the history copy of mail to Wesley / Nick / office@ is read for invoices too (the job history keeps its copy) */
     let im = null; const wb = require('./_lib/invmail.js').watchedIn(mail, recipients(mail, data));
     if (wb.length && !/@(in\.)?grayco-cs\.com$/i.test(mail.from.email)) { try { im = await invmailTake(mail, wb, 'history', opts); } catch (e) { im = { error: s(e && e.message).slice(0, 120) }; } }
-    return { status: 200, body: Object.assign({ inbox: 'history' }, await CM.fromJournal(mail), br ? { bidReply: br } : {}, im ? { invmail: im } : {}) }; } }
+    const jr = await CM.fromJournal(mail);
+    /* patch LEADLOG: the same copy, to / from a lead's e-mail address → on that lead's Notes & activity too (the lead's replies) */
+    let ll = null; try { ll = await require('./_lib/leadlog.js').fromHistory(mail); } catch (e) { ll = null; }
+    return { status: 200, body: Object.assign({ inbox: 'history' }, jr, br ? { bidReply: br } : {}, im ? { invmail: im } : {}, ll && ll.stored ? { leadlog: { stored: true, added: ll.added } } : {}) }; } }
   catch (e) { return { status: 503, body: { ok: false, error: 'The e-mail history could not store this yet (' + (e && e.message) + ') — retry.' } }; }
   /* patch OWNERTODO: receipts@ / invoices@ — a receipt or a sub's invoice for the CRM (never a lead, a bid or an order) */
   { const MM = require('./_lib/money-mail.js');
