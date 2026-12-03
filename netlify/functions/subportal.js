@@ -2431,7 +2431,7 @@ async function myWork(profile){
   // Jobs: the CRM job's subcontractor list (project.subs[]), plus scopes of work sent to this sub.
   const jobs = [];
   projects.forEach(function(p){
-    arr(p.subs).filter(function(x){ return isMine(x.name, x.vendorId || x.subId); }).forEach(function(x){
+    arr(p.subs).filter(function(x){ return isMine(x.name, x.vendorId || x.subId) && !/^removed/i.test(s(x.status)) && !s(x.removedAt); }).forEach(function(x){   /* patch SUBJOBS: a Removed row leaves the list */
       jobs.push({ id: s(p.id) + ':' + s(x.id), pid: s(p.id), job: s(p.name),   /* patch SUBSCHED: pid → 📅 My schedule for this job (the portal) */
         address: s(p.address || p.jobAddress), po: s(p.autoPO || p.po),
         trade: s(x.trade), status: s(x.status) || 'Bidding', scope: s(x.scope).slice(0, 4000), amount: money(x.bidAmt),

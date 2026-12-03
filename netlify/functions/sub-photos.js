@@ -116,7 +116,7 @@ const REMOVED = /\b(removed|declined|cancel+ed|fired|terminated|replaced|lost|re
 function subMatches(entry, sub){
   if (!entry || typeof entry !== 'object' || REMOVED.test(s(entry.status))) return false;
   const ids = [entry.id, entry.vendorId, entry.subId].map(s).filter(Boolean);
-  if (sub.id && ids.indexOf(s(sub.id)) >= 0) return true;
+  if ([sub.id].concat(Array.isArray(sub.portalAliases) ? sub.portalAliases : []).map(s).filter(Boolean).some(function(x){ return ids.indexOf(x) >= 0; })) return true;   /* patch SUBJOBS: + the sub's alias ids */
   if (sub.email && low(entry.email) && low(entry.email) === low(sub.email)) return true;
   if (sub.name && low(entry.name) && low(entry.name) === low(sub.name)) return true;
   return false;
@@ -131,11 +131,12 @@ function liveProject(data, pid){
 function assigned(data, sub, pid){
   const p = liveProject(data, pid); if (!p) return null;
   if (ids(sub.jobIds).indexOf(String(pid)) >= 0) return p;
-  return arr(p.subs).some(function(e){ return subMatches(e, sub); }) ? p : null;
+  return arr(p.subs).some(function(e){ return subMatches(e, sub) && !rowGoneSJ(e); }) ? p : null;   /* patch SUBJOBS: a Removed row is not on the job */
 }
+function rowGoneSJ(e){ return !!e && (/^(removed|rejected|declined)/i.test(String(e.status || '')) || !!e.removedAt); }   /* patch SUBJOBS */
 function jobsOf(data, sub){
   const extra = ids(sub.jobIds);
-  return arr(data.projects).filter(function(p){ return p && p.id && liveProject(data, p.id) && (extra.indexOf(String(p.id)) >= 0 || arr(p.subs).some(function(e){ return subMatches(e, sub); })); });
+  return arr(data.projects).filter(function(p){ return p && p.id && liveProject(data, p.id) && (extra.indexOf(String(p.id)) >= 0 || arr(p.subs).some(function(e){ return subMatches(e, sub) && !rowGoneSJ(e); })); });
 }
 
 /* ── CompanyCam (server key; optional) ── */
