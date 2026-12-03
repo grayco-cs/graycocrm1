@@ -73,6 +73,7 @@ function officeViewer(){
 /* the payroll profile → is it a 1099 contractor's? (userId, then e-mail, then name) */
 function skipPay(p){
   if (!p) return false;
+  if (low(p.payType) === 'day_rate') return false;   /* patch DAYRATE: a 1099 contractor the office pays by the day IS on payroll (nothing withheld) */
   var u = null, id = s(p.userId), L = users();
   if (id) for (var i = 0; i < L.length; i++) if (s(L[i].id) === id) { u = L[i]; break; }
   if (!u && okEmail(p.email)) u = userBy(p.email);

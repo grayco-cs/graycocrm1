@@ -64,6 +64,7 @@ function lineFicaWages(L){ return L.medWages!=null ? n2(L.medWages) : lineWages(
 function lineKind(L){
   var pt=s(L.payType);
   if(pt==='contractor_1099') return '1099';
+  if(pt==='day_rate') return s(L.taxType)==='w2' ? 'w2' : '1099';   /* patch DAYRATE: the tax type the check was paid under */
   if(pt==='owner_draw') return (n2(L.ss)+n2(L.med)+n2(L.fed)>0) ? 'w2' : 'draw';
   return 'w2';
 }

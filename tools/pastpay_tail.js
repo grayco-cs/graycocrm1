@@ -112,7 +112,8 @@ var W2_TYPES={ hourly:1, salary:1, commission:1, salary_commission:1 };
 function w2Employees(profiles, users){
   users=Array.isArray(users)?users:[];
   return (profiles||[]).filter(function(x){
-    if(!x || !s(x.name) || x.active===false || /^(contractor_1099|1099|owner_draw|owner)$/.test(low(x.payType))) return false;   /* patch PASTPAYEMP: no pay type yet = still an employee */
+    if(!x || !s(x.name) || x.active===false || /^(contractor_1099|1099|owner_draw|owner)$/.test(low(x.payType))) return false;
+    if(low(x.payType)==='day_rate' && low(x.dayTax)!=='w2') return false;   /* patch DAYRATE: a day-rate 1099 worker */   /* patch PASTPAYEMP: no pay type yet = still an employee */
     var u=users.filter(function(y){ return y && ((x.userId && s(y.id)===s(x.userId)) || low(y.name)===low(x.name)); })[0]||null;
     var em=low((u&&u.email)||x.email), role=low(u&&u.role), nm=low(x.name);
     /* only the SHARED Office sign-in: named exactly "Office", the office@ mailbox, or flagged as a shared login.
