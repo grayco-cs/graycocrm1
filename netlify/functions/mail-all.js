@@ -71,6 +71,7 @@ async function syncBox(box, state, match, deadline){
   const rows = (await G.pool(ids, 5, async id => { if (Date.now() > deadline) return null; return G.meta(box, id); })).filter(r => r && !r.error && r.id);
   rows.forEach(r => Object.assign(r, match(r)));
   if (rows.length) await X.addRows(X.boxKey(box), rows, X.MAX_BOX);
+  try { if (rows.some(r => r.lead)) await require('./_lib/leadlog.js').fromRows(rows.filter(r => r.lead)); } catch (e) {}   /* patch LEADLOG: e-mail with a lead → that lead's Notes & activity */
   /* patch SENTLOG: a reply in any GrayCo mailbox answers a waiting request */
   try { const inb = rows.filter(r => r.dir === 'in'); if (inb.length) await require('./_lib/sentlog.js').onInbound(inb); } catch (e) {}
   /* patch SUBINV: invoices / receipts / orders in the office@ mailbox → queued for the money readers */
