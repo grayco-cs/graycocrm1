@@ -39,10 +39,10 @@ const crypto = require('crypto');
 
 const K_LINKS = 'gc_gcp_links', K_JOBS = 'gc_gcp_jobs', K_DOCS = 'gc_company_docs', K_DOCST = 'gc_compdocs_state', K_CHECK = 'gc_checkins', K_INSP = 'gc_inspect';
 const TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
-const DOC_KINDS = { coi: 'Certificate of insurance (COI)', w9: 'W-9', license: 'License', safety: 'Safety program / records', lien: 'Lien information', hr: 'HR / policies', legal: 'Legal & contracts', marketing: 'Marketing', company: 'Company info', other: 'Other' };
+const DOC_KINDS = { coi: 'Certificate of insurance (COI)', w9: 'W-9', license: 'License', safety: 'Safety program / records', lien: 'Lien information', hr: 'HR / policies', legal: 'Legal & contracts', marketing: 'Marketing', company: 'Company info', cert: 'Certification / approval', overhead: 'Overhead (bills / contracts)', other: 'Other' };   /* patch CODOCS: cert, overhead */
 /* patch COMPANYDOCS: the one company library — folders, who may see a document (everyone on the staff / admin + office), and what GCs see */
-const DOC_FOLDERS = { insurance: 'Insurance', tax: 'Tax', licenses: 'Licenses', safety: 'Safety', hr: 'HR', legal: 'Legal & contracts', marketing: 'Marketing', company: 'Company info' };
-const KIND_FOLDER = { coi: 'insurance', w9: 'tax', license: 'licenses', safety: 'safety', lien: 'legal', hr: 'hr', legal: 'legal', marketing: 'marketing', company: 'company', other: 'company' };
+const DOC_FOLDERS = { insurance: 'Insurance', tax: 'Tax', licenses: 'Licenses', certs: 'Certifications & approvals', safety: 'Safety', hr: 'HR', legal: 'Legal & contracts', marketing: 'Marketing', overhead: 'Overhead', company: 'Company info' };   /* patch CODOCS: certs, overhead */
+const KIND_FOLDER = { coi: 'insurance', w9: 'tax', license: 'licenses', safety: 'safety', lien: 'legal', hr: 'hr', legal: 'legal', marketing: 'marketing', company: 'company', cert: 'certs', overhead: 'overhead', other: 'company' };
 const GC_KINDS = { coi: 1, w9: 1, license: 1, safety: 1 };   /* shared with GCs unless someone turned it off */
 function docFolder(d){ return DOC_FOLDERS[s(d && d.folder)] ? s(d.folder) : (KIND_FOLDER[s(d && d.kind)] || 'company'); }
 function docAccess(d){ const a = s(d && d.access); return a === 'all' || a === 'office' ? a : (s(d && d.kind) === 'w9' ? 'office' : 'all'); }   /* the W-9 carries the tax ID: admin + office unless the owner opens it */
@@ -461,6 +461,7 @@ async function docAdd(data, b, who){
   if (b.access === 'all' || b.access === 'office') rec.access = b.access;
   if (typeof b.shareGc === 'boolean') rec.shareGc = b.shareGc;
   if (/^[a-z0-9_:.-]{1,60}$/i.test(s(b.gen))) { rec.gen = s(b.gen); rec.genRev = clip(b.genRev, 40); }
+  if (/^[a-z-]{1,30}$/.test(s(b.from))) rec.from = s(b.from);   /* patch CODOCS: where it came from (zip-import / unsorted) */
   let replaced = [];
   await cas(K_DOCS, function(v){
     const l = arr(v);
