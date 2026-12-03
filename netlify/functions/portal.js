@@ -124,6 +124,7 @@ const FACEBOOK_URL = 'https://www.facebook.com/p/GrayCo-Construction-Services-LL
 const KV_KEYS = ['projects', 'invs', 'invoices', 'cos', 'changeOrders', 'estimates', 'projectDocs', 'users',
                  'customers', 'leads', 'punch', 'projectPayments', 'gc_deleted_projects', 'gc_claims', 'jobAutoDefaults', 'gc_companies',   /* patch COTRAIN: the marketing switch of each company */
                  'gc_portal_auto_posts',   /* patch AUTAI: approved weekly updates / voice posts */
+                 'gc_doc_categories',   /* patch PORTALFIX3: the company's own document categories (customer-visible ones are portal sections) */
                  'gc_senior_pm', 'gc_team_settings',   /* patch PMG: the Senior PM, "APMs may approve" (Admin → Employees) */
                  'gc_claim_help',   /* patch CLAIMHELP: "🛡 Your insurance claim" — the published steps + Q&A (_lib/claimhelp.js) */
                  'schedule'];   /* patch SCHEDPICK: the plan steps the customer sees must be on the real schedule (no suggestions) */
@@ -706,6 +707,7 @@ function reviewHides(d){ return !!d && d.needsReview === true && !sizeOnlyReview
 function docShown(d, pid, shownEst){
   if (!d || pidOf(d) !== pid) return false;
   if (reviewHides(d) || d.deleted === true) return false;   /* patch PORTALFIX: was any needsReview */
+  if (secHides(d)) return false;   /* patch PORTALFIX3: never an index / README, never a paper left in 📂 Unsorted */
   if (estinDocHidden(d)) return false;   /* patch ESTIN */
   if (d.portalShare === true) return true;
   if (d.portalShare === false) return false;
@@ -808,6 +810,7 @@ function gateExempt(p, key, rec){
    one, never one the customer may not have (portalShare must be true). One a person rejected on ✅ Approvals AFTER it was
    shared stays out. The e-mail telling the customer about it is unchanged (✅ Approvals). */
 function staffLiveDoc(key, rec){
+  if (rec && key.slice(0, 2) === 'l:' && s(rec.docKind) === 'selection' && rec.portalLive === true && rec.hidden !== true) return true;   /* patch PORTALFIX3: 🎨 material choices a person added — live at once, like a staff-posted paper */
   if (!rec || key.slice(0, 2) !== 'd:' || rec.portalShare !== true || rec.deleted === true || reviewHides(rec)) return false;   /* patch PORTALFIX: a ref-stored file flagged only for size still goes live */
   if (rec.internal === true || rec.portalNever === true || s(rec.estimateId) || estinDocHidden(rec) || rec.estinWaiting === true) return false;
   if (/^(estin|estin-source|gdoc|proposal|estimate|estimate-sent|estimate-upload|generated)$/.test(s(rec.source))) return false;
@@ -936,6 +939,9 @@ async function gateState(pid){
    includes the job's signed portal signatures (gc_sign_requests). verDocs: the same for portal-sign.js (a sign request on a replaced
    paper can no longer be signed). */
 function DV(){ return require('../../docver-core.js'); }
+/* patch PORTALFIX3: the document list's sections, clean titles, the job line, signed / needs-signature, 1-2-3 (portalsec-core.js) */
+function PSEC(){ return require('../../portalsec-core.js'); }
+function secHides(d){ try { return PSEC().unsorted(d) || PSEC().isIndex(d.name) || PSEC().isIndex(d.zipPath); } catch (e) { return false; } }
 async function signReqsList(data){
   let l = data && data.gc_sign_requests;
   if (l === undefined) { try { l = (await kvRead(['gc_sign_requests'])).gc_sign_requests; } catch (e) { l = []; } }
@@ -974,7 +980,9 @@ async function buildView(data, p, opts){
     .filter(function(d){ const ek = s(d.estimateId); if (ek && rawEst[ek]) return !!shownEst[ek] || gateAllows(G, p, gateKeyOf('d', d), d, null, null);   /* an estimate's own PDF follows the estimate's approval */
       return gateAllows(G, p, gateKeyOf('d', d), d, gatePend, { type: 'd', title: s(d.name) || 'Document', refId: s(d.id) }); });
   const dver = await docVerOf(data, pdocs0);   /* patch PORTALDOCS: a newer posted version replaces an unsigned one; a signed one stays beside it */
-  const pdocs = pdocs0.filter(function(d){ return !DV().hidden(dver, d.id); });
+  let sreqs = []; try { sreqs = arr(await signReqsList(data)).filter(function(q){ return s(q.pid) === pid; }); } catch (e) { sreqs = []; }   /* patch PORTALFIX3 */
+  let exHide = {}; try { exHide = PSEC().execHidden(pdocs0, { reqs: sreqs, slot: function(d){ const sl = DV().slotOf(d); return sl ? sl.key : ''; } }); } catch (e) { exHide = {}; }   /* the signed-together version only */
+  const pdocs = pdocs0.filter(function(d){ return !DV().hidden(dver, d.id) && !exHide[s(d.id)]; });
   const openPunch = arr(data.punch).some(function(x){ return pidOf(x) === pid && !/complete|done|closed/.test(low(x.status)); });
   const lead = arr(data.leads).find(function(l){ return s(l.fromProjectId) === pid || pidOf(l) === pid; }) || null;
 
@@ -999,7 +1007,24 @@ async function buildView(data, p, opts){
 
   const docs = [];
   const seenUrl = {};
-  function addDoc(d){ const key = d.url || d.title; if (seenUrl[key]) return; seenUrl[key] = 1; docs.push(d); }
+  function addDoc(d, rec){ const key = d.url || d.title; if (seenUrl[key]) return; seenUrl[key] = 1; try { secTag(d, rec); } catch (e) {} docs.push(d); }
+  /* patch PORTALFIX3: section · clean title (the file's own name kept for the download) · the job line · ONE sign badge */
+  const catList = arr(data.gc_doc_categories), jobLine = (function(){ try { return PSEC().subtitle(p); } catch (e) { return ''; } })();
+  function secTag(d, rec){
+    const P = PSEC(); rec = rec || {};
+    d.section = P.sectionOf(Object.assign({ title: d.title }, rec, d.kind === 'proposal' || d.kind === 'gdoc' ? { docKind: rec.docKind || 'proposal' } : {}, d.secKind ? { docKind: d.secKind } : {}), catList);
+    if (rec.name) { d.file = clip(rec.name, 140); }
+    d.sub = jobLine;
+    const pend = rec.ref ? sreqs.find(function(q){ return q.status === 'pending' && s(q.docRef) === s(rec.ref); }) : null;
+    const rk = P.signRank(rec.name ? rec : { name: d.title });
+    if (pend) d.sign = { state: 'needs' };
+    else if (rk > 0 || d.status === 'Signed') {
+      const by = P.signedWho(rec.name ? rec : { name: d.title });
+      d.sign = { state: 'signed', at: ymd(rec.signedAt || rec.countersignedAt || rec.uploadedAt || rec.uploaded || d.date), by: by };
+    }
+    delete d.secKind;
+    if (opts.recOf && rec.id) opts.recOf.set(d, { id: s(rec.id), ps: s(rec.portalSection), link: !rec.ref && !rec.name });   /* the CRM's list only */
+  }
   ests.forEach(function(e){
     const g = gdocInfo(e.gdocUrl);
     /* patch ESTPDF: the copy the customer was SENT (the newest version) — not the first file that happens to carry the estimate's id */
@@ -1019,19 +1044,20 @@ async function buildView(data, p, opts){
     const g = gdocInfo(l.url), u = httpsUrl(l.url);
     if (!u) return;
     if (!gateAllows(G, p, gateKeyOf('l', l), l, gatePend, { type: 'l', title: s(l.title) || 'Link', refId: s(l.id) })) return;   /* patch PORTALGATE */
-    addDoc({ kind: g ? 'gdoc' : 'link', title: clip(l.title || (g ? 'Google Doc' : 'Document'), 90), date: ymd(l.at), url: u, preview: g ? g.preview : '' });
+    addDoc({ kind: g ? 'gdoc' : 'link', title: clip(l.title || (g ? 'Google Doc' : 'Document'), 90), date: ymd(l.at), url: u, preview: g ? g.preview : '', note: clip(l.note, 200) || undefined },   /* patch PORTALFIX3: a note ("pick a shingle color by Dec 15") */
+      { title: s(l.title), portalSection: s(l.portalSection), docKind: s(l.docKind) || (g ? '' : '') });
   });
   function fileType(ty){ ty = low(ty); return /pdf/.test(ty) ? 'pdf' : (/word|\.docx?\b|msword|rtf/.test(ty) ? 'word' : (/image|jpe?g|png|heic|webp/.test(ty) ? 'image' : 'file')); }
   pdocs.forEach(function(d){
     const u = signed[d.ref] || (d.ref ? '' : httpsUrl(d.url));
     if (!u) return;
     if (d.internal === true || d.portalNever === true) return;   /* patch ESTPDF: never an internal paper */
-    addDoc({ kind: 'file', title: clip(DV().portalTitle((d.name || 'Document') + (d.supersededBy ? ' (superseded)' : ''), dver.of(d.id)), 90),   /* patch PORTALDOCS: "— v2 (new)" / "— Signed <date>" */ date: ymd(d.uploadedAt || d.uploaded || d.savedAt), superseded: d.supersededBy ? true : undefined,   /* patch ESTPDF: an older sent version stays, marked */
-      type: fileType(d.type + ' ' + d.name), url: u });
+    addDoc({ kind: 'file', note: clip(d.portalNote, 200) || undefined, title: clip(DV().portalTitle(PSEC().cleanTitle(d.portalTitleText || d.name || 'Document') + (d.supersededBy ? ' (superseded)' : ''), dver.of(d.id)), 90),   /* patch PORTALFIX3: the clean title (display only) */   /* patch PORTALDOCS: "— v2 (new)" / "— Signed <date>" */ date: ymd(d.uploadedAt || d.uploaded || d.savedAt), superseded: d.supersededBy ? true : undefined,   /* patch ESTPDF: an older sent version stays, marked */
+      type: fileType(d.type + ' ' + d.name), url: u }, d);
   });
   /* the papers behind approved change orders and customer invoices (when a PDF is attached) */
-  cos.forEach(function(c){ arr(c.files).forEach(function(f, i){ const u = signed[f.ref]; if (u) addDoc({ kind: 'file', title: clip('Change order — ' + (c.desc || c.title || '') , 90), date: ymd(c.date || c.savedAt), type: fileType(f.type + ' ' + f.name), url: u }); }); });
-  invoices.forEach(function(r){ arr(r.files).concat(arr(r._files)).forEach(function(f){ const u = signed[f.ref]; if (u && r.needsReview !== true) addDoc({ kind: 'file', title: clip((invFinal(r) ? 'Final invoice ' : 'Invoice ') + s(r.invNum || r.num || ''), 90), date: ymd(r.date || r.sentDate || r.savedAt), type: fileType(f.type + ' ' + f.name), url: u }); }); });
+  cos.forEach(function(c){ arr(c.files).forEach(function(f, i){ const u = signed[f.ref]; if (u) addDoc({ kind: 'file', secKind: 'change_order', title: clip('Change order — ' + (c.desc || c.title || '') , 90), date: ymd(c.date || c.savedAt), type: fileType(f.type + ' ' + f.name), url: u }, { name: s(f.name), ref: s(f.ref), docKind: 'change_order' }); }); });
+  invoices.forEach(function(r){ arr(r.files).concat(arr(r._files)).forEach(function(f){ const u = signed[f.ref]; if (u && r.needsReview !== true) addDoc({ kind: 'file', secKind: 'invoice', title: clip((invFinal(r) ? 'Final invoice ' : 'Invoice ') + s(r.invNum || r.num || ''), 90), date: ymd(r.date || r.sentDate || r.savedAt), type: fileType(f.type + ' ' + f.name), url: u }, { name: s(f.name), ref: s(f.ref), docKind: 'invoice' }); }); });
 
   if (gatePend.length && opts.noGateQueue !== true) { try { await gateQueue(data, p, gatePend); } catch (e) {} }   /* patch PORTALGATE: new things → ✅ Approvals */
   /* money */
@@ -1110,6 +1136,14 @@ async function buildView(data, p, opts){
   /* patch PORTALPOL (owner 11/19: "we can show the name of their insurance company; we also get claim number etc."): the customer's own
      carrier is no longer replaced; a TPA / program / adjusting company still reads "your insurance company" */
   if (style.gc) { delete view.job.insurance; return chAttach(scrub(view, carrierWords(p).concat(claimWords(data, pid, false), portalInsWords(data, p))), data, p, null); }   /* PORTALPOL: a GC (we are the sub) is not the insured — its page stays as it was, no carrier */
+  try {   /* patch PORTALFIX3: 1, 2, 3 … in display order (section, date posted, title) — an estimate shown as its own card first keeps no
+     number in the list; the sections shown (never an empty one); the same list as the CRM's "Portal documents" (staff action portal-docs) */
+    const P = PSEC(), estIds = {}, estT = {}; arr(view.estimates).forEach(function(x){ if (x.id) estIds[s(x.id)] = 1; if (x.title) estT[s(x.title)] = 1; });
+    const inList = view.docs.filter(function(d){ return d.section && !(d.kind === 'proposal' && arr(view.estimates).length && ((d.estId && estIds[s(d.estId)]) || estT[s(d.title)])); });
+    const rest = view.docs.filter(function(d){ return inList.indexOf(d) < 0; });
+    view.docs = rest.concat(P.number(inList, catList));
+    view.docSections = P.groups(inList, catList).map(function(g){ return { k: g.k, label: g.label, icon: g.icon, n: g.items.length }; });
+  } catch (e) {}
   return chAttach(scrub(view, portalInsWords(data, p)), data, p, null);   /* patch CLAIMHELP */
 }
 
@@ -1362,6 +1396,7 @@ function insGroupOf(d){
 /* insurance job: the claim papers show by themselves (each can be turned off); internal ones never */
 function insDocShown(d, pid, shownEst){
   if (!d || pidOf(d) !== pid || reviewHides(d) || d.deleted === true) return false;   /* patch PORTALFIX */
+  if (secHides(d)) return false;   /* patch PORTALFIX3 */
   if (insInternal(d)) return false;
   if (estinDocHidden(d)) return false;   /* patch ESTIN */
   if (d.portalShare === true) return true;
@@ -2901,7 +2936,7 @@ function noticeItems(data, p){
     if (d.noNotice === true) return;                                       /* patch GDOCS */
     if (/final invoice|\binvoice/i.test(s(d.name) + ' ' + s(d.cat)) && !/proposal/i.test(s(d.cat))) return;
     if (!(d.portalShare === true && /customer portal/i.test(s(d.cat))) && !NOTIFY_DOC.test(s(d.cat) + ' ' + s(d.name)) && !(insJ && insGroupOf(d))) return;
-    out.push({ key: 'doc:' + s(d.id), title: s(d.name) || 'Document', kind: 'doc', at: ymd(d.uploadedAt || d.uploaded || d.savedAt) });
+    out.push({ key: 'doc:' + s(d.id), title: (function(){ try { return PSEC().cleanTitle(d.portalTitleText || d.name); } catch (e) { return s(d.name); } })() || 'Document', kind: 'doc', at: ymd(d.uploadedAt || d.uploaded || d.savedAt) });   /* patch PORTALFIX3: the clean title */
   });
   arr(p.portalLinks).forEach(function(l){ if (l.hidden !== true && httpsUrl(l.url) && gateAllows(null, p, gateKeyOf('l', l), l)) out.push({ key: 'link:' + s(l.id), title: s(l.title) || 'Document', kind: 'doc', at: ymd(l.at) }); });
   if (gdocInfo(p.gdocUrl) && gateAllows(null, p, gateKeyOf('g', null, p), p)) out.push({ key: 'pgdoc:' + s(p.gdocUrl).slice(-40), title: 'Your proposal', kind: 'proposal', at: ymd(p.updatedAt) });
@@ -3190,7 +3225,7 @@ exports.handler = async function (event) {
   const action = s(body.action || 'view');
 
   /* STAFF */
-  if (['create', 'revoke', 'regenerate', 'status', 'final-now', 'send-link', 'settings', 'notify-docs', 'approval', 'invoice-pdf', 'news', 'links', 'payment-receipt', 'gate', 'subshare', 'devices', 'claimhelp', 'portalsee'].indexOf(action) >= 0) {
+  if (['create', 'revoke', 'regenerate', 'status', 'final-now', 'send-link', 'settings', 'notify-docs', 'approval', 'invoice-pdf', 'news', 'links', 'payment-receipt', 'gate', 'subshare', 'devices', 'claimhelp', 'portalsee', 'portal-docs'].indexOf(action) >= 0) {
     const who = await gcStaffAuth(event);
     if (!who.ok && who.statusCode === 403 && !svcKey()) return reply(500, headers, { ok: false, error: 'Server setting missing: SUPABASE_SERVICE_KEY (without it the staff list cannot be read).' });
     if (!who.ok) return reply(who.statusCode, headers, { ok: false, error: who.error });
@@ -3254,6 +3289,15 @@ exports.handler = async function (event) {
     if (action === 'approval') {
       try { const a = await approvalAction(body, who); return reply(a.status, headers, a.out); }
       catch (e) { return reply(500, headers, { ok: false, error: 'The approval hit a problem: ' + clip(e && e.message || e, 120) }); }
+    }
+    if (action === 'portal-docs') {   /* patch PORTALFIX3: the job's portal documents exactly as the customer sees them (number, section, title,
+      the job line, signed / needs signature) — the CRM's "Portal documents" list. Titles only: no links, nothing changes. */
+      try {
+        const data = await crmData(true), p = findProject(data, s(body.projectId)); if (!p) return reply(404, headers, { ok: false, error: 'That job is not in the cloud yet.' });
+        const recOf = new Map(), v = await buildView(data, p, { noGateQueue: true, recOf: recOf });
+        const docs = arr(v.docs).filter(function(d){ return d.n; }).map(function(d){ const r = recOf.get(d) || {}; return { n: d.n, id: r.id || '', link: !!r.link, override: r.ps || '', section: d.section, title: d.title, file: d.file || '', sub: d.sub || '', date: d.date || '', sign: d.sign || null }; });
+        return reply(200, headers, { ok: true, docs: docs, sections: v.docSections || [] });
+      } catch (e) { return reply(502, headers, { ok: false, error: 'Could not read the portal list just now.' }); }
     }
     if (action === 'invoice-pdf') {   /* patch AP2: the PDF the customer gets, for the approval preview */
       try {

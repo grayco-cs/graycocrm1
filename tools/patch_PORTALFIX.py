@@ -158,7 +158,7 @@ function isReadme(name){ var n = low(name); return /\\.(txt|md|rtf)$/.test(n) &&
 function folderRule(path, name){
   var segs = s(path).split('/').filter(Boolean), nm = s(name) || segs[segs.length - 1] || '';
   if (segs.some(function(x){ return FR_NEVER.test(frNorm(x)); })) return { rule: 'never', why: 'the folder says it is not for any portal' };
-  if (isReadme(nm)) return { rule: 'readme', why: 'a README / index note' };
+  if (isReadme(nm) || (W.GCPortalSec && W.GCPortalSec.isIndex(nm))) return { rule: 'readme', why: 'a README / index note' };   /* patch PORTALFIX3: "00 Index - Read First.pdf" too */
   for (var i = segs.length - 1; i >= 0; i--) {
     var t = frNorm(segs[i]);
     if (FR_SUB.test(t)) return { rule: 'subs', why: 'the folder says Show in Sub Portal' };
@@ -315,5 +315,132 @@ sub("""W._gcZipImport = { open: open, openPlace: openPlace, match: match, placeB
   folderRule: folderRule, docRec: docRec, recheck: { plan: rcPlan, apply: rcApply, undo: rcUndo, open: rcOpen, paint: rcPaint, last: function(){ return RC.last; } },   /* patch PORTALFIX */""")
 sub("""portal: r.portal, portalWhy: r.portalWhy, sched:""", """portal: r.portal, portalWhy: r.portalWhy, portalRule: r.portalRule || '', subs: !!r.subs, sched:""")
 
+# ═════════ PORTALFIX3 (owner 12/3): the customer portal's document list — sections, clean titles + the job line, 1-2-3, signed / needs
+# signature, no index, the signed-together version only, 🎨 material choices. CRM side: the shared rules file, the index rule in the ZIP
+# import (above), and ONE small "📄 Portal documents" line under Files & Docs (the list as the customer sees it, its "⋯ Portal section"
+# and "More ▸ 🎨 Add material choices") — no per-section upload slots, no new required step. ═════════
+sub("""<script src="docver-core.js"></script>   <!-- patch PORTALDOCS: shared with netlify/functions (portal.js, portal-sign.js, portal-access.js, subportal.js, _lib/lien.js) -->""",
+"""<script src="docver-core.js"></script>   <!-- patch PORTALDOCS: shared with netlify/functions (portal.js, portal-sign.js, portal-access.js, subportal.js, _lib/lien.js) -->
+<script src="portalsec-core.js"></script>   <!-- patch PORTALFIX3: the portal's document sections / titles / numbering — shared with netlify/functions/portal.js -->""")
+sub("""function watch(){
+  rcPaint();   /* patch PORTALFIX */""", """/* patch PORTALFIX3: "📄 Portal documents" — the job's portal list exactly as the customer sees it (portal.js portal-docs: the same
+   numbers, sections, titles and job line), opened on a tap (no polling); "⋯" on a row → Portal section; "More ▸" → 🎨 Add material choices.
+   Display only: a stored file is never renamed. */
+var PD = { pid: '', open: false, busy: false, list: null, err: '', more: false };
+function pdCats(){ return arr(crm().gc_doc_categories || W.gc_doc_categories); }
+function pdSecs(){ var P = W.GCPortalSec; return P ? P.sections(pdCats()) : []; }
+function pdFetch(pid){
+  PD.busy = true; PD.err = ''; pdDraw();
+  return W.fetch('/.netlify/functions/portal', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'portal-docs', projectId: String(pid) }) })
+    .then(function(r){ return r.json().catch(function(){ return {}; }); }).then(function(j){
+      PD.busy = false; if (PD.pid !== String(pid)) return;
+      if (!j || !j.ok) { PD.list = null; PD.err = (j && j.error) || 'Could not read the portal list just now.'; } else { PD.list = j; }
+      pdDraw();
+    }, function(){ PD.busy = false; PD.err = 'Offline — try again.'; pdDraw(); });
+}
+function pdBadge(g){ if (!g) return ''; if (g.state === 'needs') return '<span class="pdb need">✍️ Needs signature</span>'; if (g.state === 'signed') return '<span class="pdb ok">✅ Signed' + (g.at ? ' ' + esc(g.at) : '') + (g.by && g.by.length ? ' · ' + esc(g.by.join(' & ')) : '') + '</span>'; return ''; }
+function pdDraw(){
+  var host = D.getElementById('gcpd3'); if (!host) return;
+  var L = PD.list && PD.list.docs || [], secL = {}; pdSecs().forEach(function(x){ secL[x.k] = x; });
+  var h = '<div class="pdh"><button type="button" data-pd-toggle class="pdbtn">' + (PD.open ? '▾' : '▸') + ' 📄 Portal documents' + (PD.list ? ' (' + L.length + ')' : '') + '</button><span class="mut">as the customer sees them</span>'
+    + (PD.open ? '<button type="button" data-pd-more class="pdlink">More ▸</button>' : '') + '</div>';
+  if (PD.open) {
+    if (PD.more) h += '<div class="pdmore"><button type="button" class="pdbtn" data-pd-mat>🎨 Add material choices</button><span class="mut">colors, brochures, spec sheets, links — customer-visible, never needs a signature, no notice sent</span></div>';
+    if (PD.busy) h += '<div class="mut">Reading…</div>';
+    else if (PD.err) h += '<div class="mut">' + esc(PD.err) + '</div>';
+    else if (PD.list && !L.length) h += '<div class="mut">Nothing in this job’s customer portal yet.</div>';
+    var last = '';
+    L.forEach(function(d){
+      if (d.section !== last) { last = d.section; var sx = secL[d.section] || { label: d.section, icon: '' }; h += '<div class="pdsec">' + esc((sx.icon ? sx.icon + ' ' : '') + sx.label) + '</div>'; }
+      h += '<div class="pdrow" data-pd-n="' + d.n + '"><div class="pdt"><b>' + d.n + ' · ' + esc(d.title) + '</b>' + pdBadge(d.sign) + '<small>' + esc([d.sub, d.date].filter(Boolean).join(' · ')) + (d.file ? ' · <span title="the stored file">' + esc(d.file) + '</span>' : '') + '</small></div>'
+        + (d.id && !d.link ? '<button type="button" class="pdlink" data-pd-sec="' + esc(d.id) + '" title="Portal section">⋯</button>' : '') + '</div>';
+    });
+  }
+  host.innerHTML = h;
+}
+function pdSetSection(id, key){
+  return docsNow().then(function(all){
+    var ids = {}, at = nowIso(), next = all.map(function(d){ if (!d || d.id !== id) return d; ids[d.id] = 1; return Object.assign({}, d, { portalSection: key || '', portalSectionBy: myName(), portalSectionAt: at, updatedAt: at }); });
+    return rcSave(next, ids);
+  }).then(function(){ toast('Portal section saved.'); return pdFetch(PD.pid); });
+}
+function pdSecMenu(id, btn){
+  var old = D.getElementById('gcpd3-menu'); if (old) old.remove();
+  var cur = (PD.list && PD.list.docs || []).find(function(x){ return x.id === id; }) || {};
+  var m = D.createElement('div'); m.id = 'gcpd3-menu'; m.className = 'pdmenu';
+  m.innerHTML = '<div class="mut">Portal section</div><select data-pd-pick>' + '<option value="">Automatic (from the kind)</option>' + pdSecs().map(function(x){ return '<option value="' + esc(x.k) + '"' + (cur.override === x.k ? ' selected' : '') + '>' + esc((x.icon ? x.icon + ' ' : '') + x.label) + '</option>'; }).join('') + '</select>'
+    + '<button type="button" class="pdbtn" data-pd-save>Save</button><button type="button" class="pdlink" data-pd-close>Cancel</button>';
+  btn.parentNode.parentNode.insertBefore(m, btn.parentNode.nextSibling);
+  m.addEventListener('click', function(e){
+    if (e.target.closest('[data-pd-close]')) m.remove();
+    if (e.target.closest('[data-pd-save]')) { var v = m.querySelector('[data-pd-pick]').value; m.remove(); pdSetSection(id, v); }
+  });
+}
+/* 🎨 Add material choices: PDFs / pictures (stored like every job file) or a link — each with a title and an optional note */
+function pdMat(pid){
+  var p = proj(pid), body = shell('gczi-mat', '🎨 Add material choices' + (p ? ' — ' + (s(p.name) || 'job') : ''));
+  body.innerHTML = '<div class="mut">Color charts, brochures, spec sheets or a link. They show in the customer’s portal under 🎨 Material choices & selections. Never a signature, no e-mail or text is sent.</div>'
+    + '<label class="pdf">Title<input type="text" data-m-title maxlength="90" placeholder="Shingle colors — GAF Timberline HDZ"></label>'
+    + '<label class="pdf">Note (optional)<input type="text" data-m-note maxlength="200" placeholder="Pick a shingle color by Dec 15"></label>'
+    + '<label class="pdf">File (PDF or picture)<input type="file" data-m-file accept="application/pdf,image/*"></label>'
+    + '<label class="pdf">…or a link<input type="url" data-m-url placeholder="https://"></label>'
+    + '<div class="foot"><button type="button" class="btn go" data-m-go>Add to the portal</button><span class="mut" data-m-msg></span></div>';
+  body.querySelector('[data-m-go]').addEventListener('click', function(){
+    var t = s(body.querySelector('[data-m-title]').value), note = s(body.querySelector('[data-m-note]').value), f = body.querySelector('[data-m-file]').files[0], u = s(body.querySelector('[data-m-url]').value), msg = body.querySelector('[data-m-msg]');
+    if (!f && !/^https:\\/\\/\\S{4,}$/.test(u)) { msg.textContent = 'Add a file, or a link that starts with https://'; return; }
+    msg.textContent = 'Adding…';
+    pdMatAdd(pid, { title: t, note: note, file: f, url: u }).then(function(){ msg.textContent = '✓ Added'; toast('🎨 Added to the customer portal.'); if (PD.open && PD.pid === String(pid)) pdFetch(pid); }, function(e){ msg.textContent = 'Could not add it: ' + (e && e.message || e); });
+  });
+}
+function pdMatAdd(pid, o){
+  var at = nowIso(), by = myName(), title = s(o.title) || (o.file ? s(o.file.name) : 'Material choices');
+  if (o.file) {
+    if (typeof W._gcStoreFile !== 'function') return Promise.reject(new Error('file storage is not ready'));
+    return Promise.resolve(W._gcStoreFile(o.file, { kind: 'doc' })).then(function(ref){
+      ref = s(ref && ref.ref || ref); if (!ref) throw new Error('the file was not stored');
+      var rec = { id: uid('mat_'), pid: String(pid), name: s(o.file.name) || 'Material choices.pdf', ref: ref, type: s(o.file.type), size: o.file.size || 0, uploadedAt: at, uploaded: at.slice(0, 10), savedAt: at, updatedAt: at,
+        source: 'material-choices', docKind: 'selection', portalSection: 'selection', portalTitleText: title, portalNote: s(o.note).slice(0, 200), portalShare: true, portalLive: true, portalLiveAt: at, portalLiveBy: by, cat: 'Selections' };
+      return docsNow().then(function(all){ var ids = {}; ids[rec.id] = 1; return rcSave(all.concat([rec]), ids); });
+    });
+  }
+  var lk = { id: uid('ml_'), title: title.slice(0, 90), url: s(o.url), at: at, by: by, note: s(o.note).slice(0, 200), docKind: 'selection', portalSection: 'selection', portalLive: true, portalLiveAt: at, portalLiveBy: by };
+  try { if (W._setProjects) W._setProjects(function(prev){ return (Array.isArray(prev) ? prev : []).map(function(x){ return x && String(x.id) === String(pid) ? Object.assign({}, x, { portalLinks: arr(x.portalLinks).concat([lk]), updatedAt: at }) : x; }); }); } catch (e) { return Promise.reject(e); }
+  personWrote(['projects']);
+  return Promise.resolve(lk);
+}
+function pdPaint(){
+  try {
+    var host = D.getElementById('gcpd3'), j = W._gcOpenProject && W._gcOpenProject.id ? proj(W._gcOpenProject.id) : null, tab = '';
+    try { tab = sessionStorage.getItem('grayco_subtab') || ''; } catch (e) {}
+    var b = [].slice.call(D.querySelectorAll('main button')).filter(function(x){ return /^Files & Docs \\(/.test(s(x.textContent)); })[0], st = b ? b.parentElement : null;
+    if (!st || !j || tab !== 'projfiles' || D.hidden) { if (host) host.remove(); return; }
+    if (PD.pid !== String(j.id)) { PD = { pid: String(j.id), open: false, busy: false, list: null, err: '', more: false }; if (host) { host.remove(); host = null; } }
+    if (!host) {
+      if (!D.getElementById('gcpd3-css')) { var cs = D.createElement('style'); cs.id = 'gcpd3-css'; cs.textContent = '#gcpd3{margin:0 0 10px;font:13px Inter,Arial,sans-serif}#gcpd3 .pdh{display:flex;gap:8px;align-items:center;flex-wrap:wrap}#gcpd3 .mut{color:#64748b}#gcpd3 .pdbtn{border:1px solid #cbd5e1;background:#fff;border-radius:8px;padding:6px 10px;font:700 13px Inter,Arial,sans-serif;min-height:36px;cursor:pointer}#gcpd3 .pdlink{border:0;background:none;color:#1d4ed8;font:600 13px Inter,Arial,sans-serif;cursor:pointer;min-height:32px;padding:4px 8px}#gcpd3 .pdsec{margin:10px 0 2px;font-weight:800;color:#0f172a}#gcpd3 .pdrow{display:flex;gap:8px;align-items:flex-start;border-top:1px solid #e2e8f0;padding:6px 0}#gcpd3 .pdt{flex:1 1 auto;min-width:0;overflow-wrap:anywhere}#gcpd3 .pdt small{display:block;color:#64748b}#gcpd3 .pdb{display:inline-block;margin-left:6px;border-radius:999px;padding:1px 8px;font-size:12px}#gcpd3 .pdb.need{background:#fef3c7;color:#92400e}#gcpd3 .pdb.ok{background:#dcfce7;color:#166534}#gcpd3 .pdmore,#gcpd3 .pdmenu{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:6px 0}#gcpd3 select{min-height:36px;max-width:100%}'; D.head.appendChild(cs); }
+      host = D.createElement('div'); host.id = 'gcpd3'; host.setAttribute('data-gc-keep', '1');
+      host.addEventListener('click', function(e){
+        var t = e.target.closest ? e.target : null; if (!t) return;
+        if (t.closest('[data-pd-toggle]')) { PD.open = !PD.open; if (PD.open && !PD.list && !PD.busy) pdFetch(PD.pid); else pdDraw(); }
+        else if (t.closest('[data-pd-more]')) { PD.more = !PD.more; pdDraw(); }
+        else if (t.closest('[data-pd-mat]')) pdMat(PD.pid);
+        else if (t.closest('[data-pd-sec]')) pdSecMenu(t.closest('[data-pd-sec]').getAttribute('data-pd-sec'), t.closest('[data-pd-sec]'));
+      });
+    }
+    host.setAttribute('data-pid', j.id);
+    var n = st.nextElementSibling, after = st; while (n && n !== host && n.getAttribute && n.getAttribute('data-gc-keep') === '1') { after = n; n = n.nextElementSibling; }
+    if (n !== host) after.parentElement.insertBefore(host, after.nextSibling);
+    if (!host.firstChild) pdDraw();
+  } catch (e) { warn(e); }
+}
+function watch(){
+  pdPaint();   /* patch PORTALFIX3 */
+  rcPaint();   /* patch PORTALFIX */""")
+sub("""  folderRule: folderRule, docRec: docRec, recheck: { plan: rcPlan, apply: rcApply, undo: rcUndo, open: rcOpen, paint: rcPaint, last: function(){ return RC.last; } },   /* patch PORTALFIX */""",
+"""  folderRule: folderRule, docRec: docRec, recheck: { plan: rcPlan, apply: rcApply, undo: rcUndo, open: rcOpen, paint: rcPaint, last: function(){ return RC.last; } },   /* patch PORTALFIX */
+  portalDocs: { paint: pdPaint, fetch: pdFetch, state: function(){ return PD; }, setSection: pdSetSection, material: pdMat, addMaterial: pdMatAdd },   /* patch PORTALFIX3 */""")
+
+sub("""        '<div class="gcpd-mut">' + esc(it.name) + ' · ' + esc(m.noJob ? (m.sub && m.sub.why || '') : (m.job.why || '')) + '</div>' +""",
+"""        (p && W.GCPortalSec ? '<div class="gcpd-mut" data-gcpd-desc><b>' + esc(W.GCPortalSec.cleanTitle(it.name)) + '</b> · ' + esc(W.GCPortalSec.subtitle(p)) + '</div>' : '') +   /* patch PORTALFIX3: the same descriptive title + job line as the portal (display only) */
+        '<div class="gcpd-mut">' + esc(it.name) + ' · ' + esc(m.noJob ? (m.sub && m.sub.why || '') : (m.job.why || '')) + '</div>' +""")
 open(p, 'w', encoding='utf-8').write(s)
 print('PORTALFIX ok')

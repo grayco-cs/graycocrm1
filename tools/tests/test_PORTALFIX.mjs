@@ -10,6 +10,10 @@
 //      · an older live job gets its hazard papers from the sweep (request-many with Lead 01 / 02); the gate flips a job back once;
 //      · ZIP import folder rules (never / sub portal / owner portal / README), ↻ Re-check portal folders (preview → apply → Undo, a
 //        hand-changed doc untouched); a held send → "Held …" toast, never "e-mailed"; no page errors.
+//   C. ✍️ Papers to sign (N) on the customer's job page (PORTALFIX2): counts, c-jobs toSign, the push on a new paper (no weekend / night /
+//      ⏸ / automation off), the card, Sign now, badges, the sign-in notice, go=papers, the read-only #cp= preview, all signed.
+//   D. the document list (PORTALFIX3): sections, clean titles + the job line, 1-2-3, one sign badge, no index / unsorted, the
+//      signed-together version only, 🎨 material choices, custom categories, no empty section; B8: the CRM's "📄 Portal documents".
 // Made-up data only; nothing leaves the machine.
 import fs from 'fs'; import path from 'path'; import { pathToFileURL } from 'url'; import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
@@ -264,6 +268,32 @@ try {
   const rcPlan2 = await a.ev(async () => window._gcZipImport.recheck.plan(await window.idbGet('projectDocs'), 'HS6').changes.length);
   ok(rcPlan2 === 5, 'after Undo the re-check offers the same 5 again (a person decides)', rcPlan2);
 
+  console.log('B8. 📄 Portal documents on the job (PORTALFIX3): the same numbers, "⋯" Portal section, More ▸ 🎨 Add material choices; the index rule');
+  ok(await a.ev(() => !!window.GCPortalSec && window._gcZipImport.folderRule('Brinkley/00 Index - Read First.pdf', '00 Index - Read First.pdf').rule === 'readme'), 'ZIP import: "00 Index - Read First.pdf" is never portal-visible (index rule)');
+  H.onFn('portal', ({ body }) => body && body.action === 'portal-docs' ? { ok: true, sections: [], docs: [
+    { n: 1, id: 'z1', section: 'contract', title: 'Contract', sub: 'Head Start 6 · PO 1006 · 6 Test St, Brinkley AR', date: '2026-11-30', file: 'GrayCo_Contract.pdf', sign: { state: 'signed', at: '2026-11-30', by: ['customer', 'GrayCo'] } },
+    { n: 2, id: 'z7', section: 'safety', title: 'Asbestos Abatement Notice', sub: 'Head Start 6 · PO 1006 · 6 Test St, Brinkley AR', date: '2026-11-30', file: '08_GrayCo_Asbestos_Abatement_Notice.pdf', sign: { state: 'needs' } }] } : { ok: true });
+  await a.ev(() => window._gcZipImport.portalDocs.paint());
+  const pd0 = await a.ev(() => { const h = document.getElementById('gcpd3'); return h ? h.innerText : null; });
+  ok(pd0 && /Portal documents/.test(pd0) && !/Contract/.test(pd0), 'one small closed line under Files & Docs (no per-section slots, nothing loaded until tapped)', pd0);
+  await a.ev(() => document.querySelector('#gcpd3 [data-pd-toggle]').click());
+  const pd1 = await H.waitFor(a, () => { const h = document.getElementById('gcpd3'); return h && h.querySelector('[data-pd-n="2"]') ? h.innerText : null; }, null, 8000);
+  ok(pd1 && /1 · Contract/.test(pd1) && /2 · Asbestos Abatement Notice/.test(pd1) && /PO 1006/.test(pd1) && /Needs signature/.test(pd1) && /✅ Signed/.test(pd1) && /08_GrayCo_Asbestos_Abatement_Notice\.pdf/.test(pd1),
+    'opened: "1 · Contract", "2 · Asbestos Abatement Notice" with the job line, the badges and the stored file name (the portal\'s own numbers)', pd1);
+  await a.ev(() => document.querySelector('#gcpd3 [data-pd-sec="z7"]').click());
+  await a.ev(() => { const m = document.getElementById('gcpd3-menu'); m.querySelector('[data-pd-pick]').value = 'permit'; m.querySelector('[data-pd-save]').click(); });
+  await sleep(1800);
+  const z7 = await a.ev(async () => ((await window.idbGet('projectDocs')) || []).find(d => d.id === 'z7'));
+  ok(z7 && z7.portalSection === 'permit' && z7.name === 'Plans.pdf', '"⋯" → Portal section saved on the record (the stored file is not renamed)', z7 && [z7.portalSection, z7.name]);
+  await a.ev(() => document.querySelector('#gcpd3 [data-pd-more]').click());
+  const more = await a.ev(() => !!document.querySelector('#gcpd3 [data-pd-mat]'));
+  ok(more, 'More ▸ → 🎨 Add material choices');
+  await a.ev(() => window._gcZipImport.portalDocs.addMaterial('HS6', { title: 'Shingle colors', note: 'Pick a shingle color by Dec 15', url: 'https://example.com/colors' }));
+  await sleep(600);
+  const lk = await a.ev(() => { const p = (window._crm && window._crm.projects || []).find(x => x.id === 'HS6') || {}; return (p.portalLinks || []).find(l => l.title === 'Shingle colors') || null; });
+  ok(lk && lk.portalSection === 'selection' && lk.docKind === 'selection' && lk.note === 'Pick a shingle color by Dec 15' && lk.url === 'https://example.com/colors', 'a material-choices link: section 🎨, the note; no signature asked, nothing sent', lk);
+  ok(!SIGN.some(b => JSON.stringify(b).includes('Shingle colors')), '…no sign request for it');
+
   console.log('B7. page errors');
   const errs = a.errs.filter(e => !/ResizeObserver|Failed to fetch|NetworkError|Load failed|net::ERR/.test(e));
   ok(!errs.length, 'no page errors', errs);
@@ -399,6 +429,132 @@ console.log('C2. the portal page: the card, Sign now, badges, the notice, go=pap
     /* sub papers never reach the customer's card */
     const v = (await W.handlerCall('portal-sign', { action: 'view' }, L)).data;
     ok(!JSON.stringify(v).includes(S.sub) && !JSON.stringify(v).includes(String(S.subPrice)), 'the customer\'s papers never include the sub\'s', (v.items || []).map(x => x.title));
+    const E = errs.filter(e => !/ResizeObserver|Failed to fetch|NetworkError|Load failed|net::ERR/.test(e));
+    ok(!E.length, 'no page errors, no pop-ups', E);
+  } finally { try { await browser.close(); } catch (e) {} try { await srv.close(); } catch (e) {} }
+}
+/* ═════════ D. the document list: sections, clean titles + the job line, 1-2-3, one sign badge, no index, the signed-together version
+   only, 🎨 material choices, custom categories, no empty section (owner 12/3) ═════════ */
+console.log('D1. the shared rules (portalsec-core.js)');
+const PSC = require(path.join(build, 'portalsec-core.js'));
+{
+  ok(PSC.cleanTitle('GrayCo_Davis_Bacon_Forms_Filled_Brinkley.pdf') === 'Davis Bacon Forms Filled Brinkley' && PSC.cleanTitle('08_GrayCo_Asbestos_Abatement_Notice.pdf') === 'Asbestos Abatement Notice'
+    && PSC.cleanTitle('03_GrayCo_RRP_PreRenovation_Acknowledgment.pdf') === 'RRP PreRenovation Acknowledgment' && PSC.cleanTitle('GrayCo Care plan.pdf') === 'GrayCo Care plan',
+    'clean titles: no "GrayCo_", no underscores, no "08_" (the portal numbers 1, 2, 3 itself), no .pdf — "GrayCo Care" stays');
+  ok(PSC.isIndex('00 Index - Read First.pdf') && PSC.isIndex('README.txt') && PSC.isIndex('Table of Contents.pdf') && PSC.isIndex('index.txt') && !PSC.isIndex('Indexed roof photos.pdf') && !PSC.isIndex('Daily Sign-In Sheet.pdf'),
+    'an index / README / table of contents is recognised (and nothing else)');
+  const sec = n => PSC.sectionOf({ name: n });
+  ok(sec('Tentative Schedule.pdf') === 'schedule' && sec('08_GrayCo_Asbestos_Abatement_Notice.pdf') === 'safety' && sec('03_GrayCo_RRP_PreRenovation_Acknowledgment.pdf') === 'safety'
+    && sec('Shingle color chart.pdf') === 'selection' && sec('Change Order 3.pdf') === 'co' && sec('Pay App 2.pdf') === 'invoice' && sec('Building permit.pdf') === 'permit'
+    && sec('Warranty.pdf') === 'closeout' && sec('Scope of Work.pdf') === 'scope' && sec('Proposal.pdf') === 'proposal' && sec('Contract.pdf') === 'contract' && sec('Job Board Posting.pdf') === 'other',
+    'sections from the words: schedule, safety (asbestos / RRP), material choices, change orders, pay apps, permits, closeout, scope, proposals, contracts, other');
+  ok(PSC.sectionOf({ name: 'x.pdf', docKind: 'change_order' }) === 'co' && PSC.sectionOf({ name: 'Contract.pdf', portalSection: 'schedule' }) === 'schedule', 'the CRM\'s read kind (docKind), and a person\'s "Portal section" wins');
+  ok(PSC.subtitle({ name: 'Brinkley - CDI', po: 'O875', address: '123 Main St, Brinkley, AR 72021' }) === 'Brinkley - CDI · PO O875 · 123 Main St, Brinkley AR' && PSC.subtitle({ name: 'J1', address: 'x' }) === 'J1',
+    'the job line: job · PO · street, city ST (a placeholder address "x" left out)', PSC.subtitle({ name: 'Brinkley - CDI', po: 'O875', address: '123 Main St, Brinkley, AR 72021' }));
+  const cats = [{ id: 'cat_b', name: 'Fence paperwork', customerVisible: true, order: 2 }, { id: 'cat_a', name: 'HOA', customerVisible: true, order: 1 }, { id: 'cat_x', name: 'Internal', customerVisible: false, order: 0 }];
+  const ks = PSC.sections(cats).map(x => x.k);
+  ok(ks.indexOf('cat_a') === ks.length - 3 && ks.indexOf('cat_b') === ks.length - 2 && ks[ks.length - 1] === 'other' && ks.indexOf('cat_x') < 0 && ks[0] === 'contract',
+    'custom categories (customer-visible) come after the built-in sections, by their order, before "Other"; a hidden one is not a section', ks);
+  ok(PSC.sectionOf({ name: 'a.pdf', portalSection: 'cat_x' }, cats) === 'other' && PSC.unsorted({ portalSection: 'unsorted' }), 'a paper in a hidden category falls to Other; "unsorted" is recognised');
+  const items = [{ section: 'other', date: '2026-11-01', title: 'b' }, { section: 'contract', date: '2026-11-20', title: 'z' }, { section: 'contract', date: '2026-11-02', title: 'a' }, { section: 'schedule', date: '2026-10-01', title: 'c' }];
+  const nn = PSC.number(items).map(x => x.n + ':' + x.title).join(',');
+  ok(nn === '1:a,2:z,3:c,4:b', 'numbered 1, 2, 3 … across the whole list: section, then date posted, then title (a new paper lands at the end of its section)', nn);
+  ok(PSC.groups(items).map(g => g.k).join() === 'contract,schedule,other', 'only sections with papers (never an empty one)');
+  const hx = PSC.execHidden([{ id: 'a', name: 'Contract.pdf', uploadedAt: '2026-11-01' }, { id: 'b', name: 'Contract - Signed by GrayCo.pdf', uploadedAt: '2026-11-03' },
+    { id: 'c', name: 'Contract - Fully Executed.pdf', uploadedAt: '2026-11-05' }, { id: 'd', name: 'Contract v2.pdf', uploadedAt: '2026-11-20' }, { id: 'e', name: 'Daily Sign-In Sheet.pdf', uploadedAt: '2026-11-01' }]);
+  ok(hx.a && hx.b && !hx.c && !hx.d && !hx.e, 'the signed-together version only: the unsigned and the one-side copies are hidden; a NEWER different version stays (v2)', hx);
+}
+
+console.log('D2. server: the customer\'s document list');
+{
+  W.resetCaches();
+  const R = n => W.storeFile(W.pdfOf(n, [n]), 'pdf', 'application/pdf');
+  const D = (id, name, day, extra) => Object.assign({ id, pid: S.pid, name, ref: R(name + id), type: 'application/pdf', size: 3000, uploadedAt: '2026-11-' + day + 'T15:00:00Z', portalShare: true, portalLive: true, portalLiveAt: '2026-11-' + day + 'T15:00:00Z', source: 'zip-import' }, extra || {});
+  const added = [D('dx1', 'GrayCo_Contract_Brinkley.pdf', '21'), D('dx2', 'GrayCo_Contract_Brinkley - Signed by CDI.pdf', '25', { countersigned: true }),
+    D('dx3', '00 Index - Read First.pdf', '21'), D('dx4', '08_GrayCo_Asbestos_Abatement_Notice.pdf', '22'), D('dx5', 'Tentative Schedule.pdf', '23'),
+    D('dx6', 'Shingle colors.pdf', '24', { docKind: 'selection', source: 'material-choices', portalTitleText: 'Shingle colors — GAF Timberline', portalNote: 'Pick a shingle color by Dec 15' }),
+    D('dx7', 'Loose scan.pdf', '24', { portalSection: 'unsorted' }), D('dx8', 'Fence permit.pdf', '24', { portalSection: 'cat_fence' }), D('dx9', 'HOA letter.pdf', '24', { portalSection: 'cat_int' }),
+    D('dx10', 'Lead_Safe_Pamphlet_Ack.pdf', '26')];
+  W.put('projectDocs', (W.get('projectDocs') || []).concat(added));
+  W.put('gc_doc_categories', [{ id: 'cat_fence', name: 'Fence paperwork', customerVisible: true, order: 2 }, { id: 'cat_int', name: 'Office only', customerVisible: false, order: 1 }]);
+  const projs = W.get('projects'); const pj = projs.find(p => p.id === S.pid); pj.portalLinks = (pj.portalLinks || []).concat([{ id: 'ml1', title: 'Cabinet door styles', url: 'https://example.com/cabinets', at: '2026-11-27T15:00:00Z', note: 'Choose by Dec 20', docKind: 'selection', portalSection: 'selection', portalLive: true, portalLiveAt: '2026-11-27T15:00:00Z' }]); W.put('projects', projs);
+  /* a paper that needs a signature: a sign request on dx10's own file */
+  await W.handlerCall('portal-sign', { action: 'request-many', projectId: S.pid, items: [{ refId: 'pfx3_lead', title: 'Lead-safe pamphlet acknowledgment', docRef: added[9].ref, docName: added[9].name }] }, PM);
+  W.resetCaches();
+  const v = (await W.handlerCall('portal', { action: 'view' }, { 'x-portal-token': S.link })).data;
+  const L = (v.docs || []).filter(d => d.n), T = L.map(d => d.title).join(' | ');
+  ok(L.length >= 8 && L.every((d, i) => d.n === i + 1), 'every listed paper numbered 1 … N, in display order', L.map(d => d.n));
+  const order = v.docSections.map(x => x.k);
+  const builtin = PSC.SECTIONS.map(x => x.k);
+  ok(order.filter(k => builtin.includes(k)).every((k, i, a) => i === 0 || builtin.indexOf(a[i - 1]) < builtin.indexOf(k)) && order.indexOf('cat_fence') === order.length - 2 && order[order.length - 1] === 'other',
+    'sections in the owner\'s order; the custom "Fence paperwork" after the built-ins, before Other', order);
+  ok(v.docSections.every(x => x.n > 0) && !order.includes('permit') === !L.some(d => d.section === 'permit'), 'no empty section is sent');
+  ok(!/Index - Read First/i.test(T) && !/Loose scan/.test(T), 'the "00 Index - Read First" paper and an Unsorted paper are not in the portal', T);
+  ok(/HOA letter/.test(T) && L.find(d => /HOA letter/.test(d.title)).section === 'other', 'a paper in a category the customer may not see as a section falls under Other (it was ticked for the portal)');
+  const c1 = L.filter(d => /Contract Brinkley/.test(d.title));
+  ok(c1.length === 1 && /Signed by CDI/.test(c1[0].title) && c1[0].sign && c1[0].sign.state === 'signed' && c1[0].sign.by.includes('GrayCo') && c1[0].sign.by.includes('CDI'),
+    'signed by the customer and GrayCo → only the signed-together version shows, "✅ Signed" with who signed', c1);
+  ok((W.get('projectDocs') || []).some(d => d.id === 'dx1' && d.deleted !== true), '…the unsigned copy stays in the CRM records (hidden from the portal, never purged)');
+  const asb = L.find(d => d.title === 'Asbestos Abatement Notice');
+  ok(asb && asb.section === 'safety' && asb.file === '08_GrayCo_Asbestos_Abatement_Notice.pdf' && !asb.sign, 'clean title, the stored file\'s own name kept for the download; an informational paper has no badge', asb);
+  ok(L.every(d => d.sub === 'Sample Customer — Roof & Kitchen · PO S1001 · 123 Sample St, Memphis TN'), 'each paper carries the job line (job · PO · address)', L[0].sub);
+  const ld = L.find(d => /Lead Safe Pamphlet/.test(d.title));
+  ok(ld && ld.sign && ld.sign.state === 'needs', 'a paper with a waiting signature request → "✍️ Needs your signature"', ld);
+  ok(L.filter(d => d.sign && d.sign.state === 'needs').length === 1, 'only papers that need a signature carry that badge');
+  const mat = L.filter(d => d.section === 'selection').map(d => [d.title, d.note]);
+  ok(mat.some(x => x[0] === 'Shingle colors — GAF Timberline' && x[1] === 'Pick a shingle color by Dec 15') && mat.some(x => x[0] === 'Cabinet door styles' && x[1] === 'Choose by Dec 20') && !L.filter(d => d.section === 'selection').some(d => d.sign),
+    '🎨 Material choices: a PDF and a link, each with its note, never a signature badge', mat);
+  /* the CRM's list: the same numbers */
+  const st = (await W.handlerCall('portal', { action: 'portal-docs', projectId: S.pid }, PM)).data;
+  ok(st.ok && st.docs.length === L.length && st.docs.every((d, i) => d.n === L[i].n && d.title === L[i].title && d.section === L[i].section), 'the CRM\'s "📄 Portal documents" (portal-docs) has the same numbers, titles and sections', st.error || st.docs.length);
+  ok(st.docs.find(d => d.title === 'Asbestos Abatement Notice').id === 'dx4', '…with the record id for the "⋯ Portal section" change');
+  const nst = await W.handlerCall('portal', { action: 'portal-docs', projectId: S.pid }, { 'x-portal-token': S.link });
+  ok(nst.status === 401 || nst.status === 403 || !nst.data.ok, 'portal-docs is staff only', nst.status);
+  /* a job with only a contract */
+  const docs2 = W.get('projectDocs'); docs2.push(Object.assign(D('ox1', 'Contract.pdf', '20'), { pid: S.other })); W.put('projectDocs', docs2); W.resetCaches();
+  const v2 = (await W.handlerCall('portal', { action: 'view' }, { 'x-portal-token': S.otherLink })).data;
+  ok(v2.ok !== false && (v2.docSections || []).map(x => x.k).join() === 'contract' && (v2.docs || []).filter(d => d.n).length === 1, 'a job with only a contract: just "Contracts & agreements"', [v2.docSections, (v2.docs || []).map(d => d.title)]);
+}
+
+console.log('D3. the portal page: the Documents tab');
+{
+  W.resetCaches();
+  const srv = await W.startServer(), browser = await W.launch();
+  const errs = [];
+  const watchPg = pg => { pg.on('pageerror', e => errs.push(String(e && e.message))); pg.on('dialog', d => { errs.push('dialog: ' + d.message()); d.dismiss().catch(() => {}); }); };
+  try {
+    const ctx = await W.context(browser, 'phone'), pg = await ctx.newPage(); watchPg(pg);
+    await pg.goto(srv.ORIGIN + '/#t=' + S.link); await pg.waitForSelector('#tabs button[data-tab="docs"]', { timeout: 20000 });
+    await pg.click('#tabs button[data-tab="docs"]'); await pg.waitForSelector('.doc[data-doc-n]', { timeout: 15000 });
+    const d = await pg.evaluate(() => ({ heads: Array.from(document.querySelectorAll('h3.doc-sec')).map(x => x.getAttribute('data-doc-sec')), rows: Array.from(document.querySelectorAll('.doc[data-doc-n]')).map(x => ({ n: x.getAttribute('data-doc-n'), sec: x.getAttribute('data-doc-section'), t: x.querySelector('.n').textContent, txt: x.textContent, file: (x.querySelector('a[data-file]') || {}).getAttribute ? x.querySelector('a[data-file]').getAttribute('data-file') : '' })),
+      tosign: !!document.querySelector('[data-doc-sec="tosign"]'), wide: document.documentElement.scrollWidth <= innerWidth + 1 }));
+    ok(d.heads.length >= 6 && new Set(d.heads).size === d.heads.length && d.heads.every(k => d.rows.some(r => r.sec === k)), 'one heading per section that has papers — no empty heading', d.heads);
+    ok(d.rows.every((r, i) => r.n === String(i + 1) && r.t.startsWith((i + 1) + ' · ')), 'rows read "1 · …", "2 · …" in order', d.rows.map(r => r.t).slice(0, 5));
+    const asb = d.rows.find(r => /Asbestos Abatement Notice/.test(r.t));
+    ok(asb && asb.t === asb.n + ' · Asbestos Abatement Notice' && /PO S1001/.test(asb.txt) && asb.file === '08_GrayCo_Asbestos_Abatement_Notice.pdf' && !/Needs your signature|✅ Signed/.test(asb.txt), 'a clean title, the job line under it, the file name kept on Open, no badge', asb);
+    ok(d.rows.some(r => /Needs your signature/.test(r.txt)) && d.rows.some(r => /✅ Signed/.test(r.txt)), '"✍️ Needs your signature" and "✅ Signed <date>" badges');
+    ok(d.tosign, '✍️ To sign first in the list (Sign now → the papers card)');
+    ok(!d.rows.some(r => /Index|Loose scan/.test(r.t)), 'no index, no unsorted paper');
+    ok(d.wide, 'phone: no sideways scrolling');
+    await ctx.close();
+    /* a job with only a contract */
+    const ctx2 = await W.context(browser, 'desktop'), pg2 = await ctx2.newPage(); watchPg(pg2);
+    await pg2.goto(srv.ORIGIN + '/#t=' + S.otherLink); await pg2.waitForSelector('#tabs button[data-tab="docs"]', { timeout: 20000 });
+    await pg2.click('#tabs button[data-tab="docs"]'); await pg2.waitForSelector('.doc[data-doc-n]', { timeout: 15000 });
+    const o = await pg2.evaluate(() => ({ heads: Array.from(document.querySelectorAll('h3.doc-sec')).map(x => x.textContent), n: document.querySelectorAll('.doc[data-doc-n]').length, empty: document.querySelectorAll('.empty').length, sign: !!document.getElementById('gcesign') }));
+    ok(o.heads.length === 1 && /Contracts & agreements/.test(o.heads[0]) && o.n === 1 && !o.empty, 'only a contract → only "Contracts & agreements"; no empty sections', o);
+    await pg2.click('#tabs button[data-tab="home"]'); await pg2.waitForTimeout(800);
+    ok(!(await pg2.$('#gcesign')), 'nothing to sign and nothing ever signed → no ✍️ card at all');
+    await ctx2.close();
+    /* the staff preview shows the same list, read only */
+    const pv = await W.handlerCall('portal-access', { action: 's-cust-preview', projectId: S.pid }, { authorization: 'Bearer good-admin' });
+    const ctx3 = await W.context(browser, 'desktop'), pg3 = await ctx3.newPage(); watchPg(pg3);
+    await pg3.goto(srv.ORIGIN + '/' + pv.data.url.slice(pv.data.url.indexOf('#'))); await pg3.waitForSelector('#tabs button[data-tab="docs"]', { timeout: 20000 });
+    await pg3.click('#tabs button[data-tab="docs"]'); await pg3.waitForSelector('.doc[data-doc-n]', { timeout: 15000 });
+    const p3 = await pg3.evaluate(() => ({ n: document.querySelectorAll('.doc[data-doc-n]').length, heads: document.querySelectorAll('h3.doc-sec').length, bar: !!document.getElementById('gcPreviewBar') }));
+    ok(p3.n === d.rows.length && p3.heads === d.heads.length && p3.bar, 'staff preview (#cp=): the same sections and numbers, under the read-only bar', p3);
+    const w = await W.handlerCall('portal', { action: 'photo-add', projectId: S.pid }, { 'x-portal-session': pv.data.url.split('#cp=')[1].split('&')[0] });
+    ok(w.status === 403 && w.data.preview, 'the preview session cannot write (403 preview)', w.status);
     const E = errs.filter(e => !/ResizeObserver|Failed to fetch|NetworkError|Load failed|net::ERR/.test(e));
     ok(!E.length, 'no page errors, no pop-ups', E);
   } finally { try { await browser.close(); } catch (e) {} try { await srv.close(); } catch (e) {} }
