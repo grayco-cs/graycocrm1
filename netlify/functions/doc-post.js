@@ -4,6 +4,8 @@
 //   POST { action:'read', items:[{ ref, name, mime }], pid?, subId? } → each paper read (the PDF's own words: _lib/pdftext.js; a scan /
 //        photo: the existing AI reader _lib/ai.js when it is set up) and matched (_lib/docpost.js): job, sub, kind, where it goes, ✍️,
 //        CERTAIN or the one question. Nothing is written.
+//        patch DOCFILL: read.fill = what a contract / customer PO / signed proposal / customer change order states (_lib/docpost.js extract) —
+//        the CRM fills the job's empty fields with it and asks (Use / Keep) about one that already holds a different value.
 //   POST { action:'sign-post', pid, subId, kind, title, docRef, docName, amount, invId, through, holdMs } → the sub's ✍️ paper to sign
 //        (_lib/subsign.js: the version rule, the portal card, the e-mail with the portal link through the existing gate)
 //   POST { action:'undo', id } · { action:'release', id } · { action:'signed' } (the signed copies the CRM files on the job)
@@ -45,6 +47,18 @@ async function textOf(buf, ext, mime){
   }
   return { text: t, via: via };
 }
+/* one paper: its words → what it is, whose job, which sub — and (patch DOCFILL) what a contract / PO / signed proposal / change order states */
+async function readOne(it, b, data, getBuf){
+  const f = await getBuf(it.ref);
+  if (!f) return { ref: s(it.ref), name: clip(it.name, 140), ok: false, error: 'The file could not be read.' };
+  const tx = await textOf(f.buf, f.ext, it.mime);
+  const P = DP.parse(tx.text, it.name);
+  if (s(b.kind) && (DP.LABEL[s(b.kind)] || s(b.kind) === 'other')) { P.kind = s(b.kind); P.kinds = [P.kind]; P.label = DP.LABEL[P.kind] || 'Document'; }   /* the person answered "What is this paper?" / ➕ Make a document */
+  const M = DP.match(P, data, { pid: b.pid, subId: b.subId, text: tx.text + '\n' + s(it.name), audience: b.audience });
+  let fill = null;
+  try { if (M.audience !== 'sub') fill = DP.extract(tx.text, it.name, P); } catch (e) { fill = null; }   /* a sub's change order / work order is never the customer's contract */
+  return { ref: s(it.ref), name: clip(it.name, 140), ok: true, via: tx.via, read: { po: P.po, address: P.address, claim: P.claim, sub: P.names.sub, kind: P.kind, amount: P.amount, date: P.date, signed: P.signed, lien: P.lien, fill: fill }, match: M };
+}
 exports.handler = async function(event){
   event = event || {};
   if (event.httpMethod === 'OPTIONS') return { statusCode: 200, headers: JH, body: '' };
@@ -59,15 +73,7 @@ exports.handler = async function(event){
       const C = A.core(), data = await C.crmData(true);
       try { const ex = await C.kvRead(['subs', 'vendors']); data.subs = ex.subs; data.vendors = ex.vendors; } catch (e) {}
       const out = [];
-      for (const it of arr(b.items).slice(0, 12)) {
-        const f = await fileBuf(it.ref);
-        if (!f) { out.push({ ref: s(it.ref), name: clip(it.name, 140), ok: false, error: 'The file could not be read.' }); continue; }
-        const tx = await textOf(f.buf, f.ext, it.mime);
-        const P = DP.parse(tx.text, it.name);
-        if (s(b.kind) && (DP.LABEL[s(b.kind)] || s(b.kind) === 'other')) { P.kind = s(b.kind); P.kinds = [P.kind]; P.label = DP.LABEL[P.kind] || 'Document'; }   /* the person answered "What is this paper?" / ➕ Make a document */
-        const M = DP.match(P, data, { pid: b.pid, subId: b.subId, text: tx.text + '\n' + s(it.name), audience: b.audience });
-        out.push({ ref: s(it.ref), name: clip(it.name, 140), ok: true, via: tx.via, read: { po: P.po, address: P.address, claim: P.claim, sub: P.names.sub, kind: P.kind, amount: P.amount, date: P.date, signed: P.signed, lien: P.lien }, match: M });
-      }
+      for (const it of arr(b.items).slice(0, 12)) out.push(await readOne(it, b, data, fileBuf));
       return J(200, { ok: true, items: out });
     }
     if (act === 'sign-post') {
@@ -80,4 +86,4 @@ exports.handler = async function(event){
     return J(400, { ok: false, error: 'Bad request' });
   } catch (e) { return J(500, { ok: false, error: 'Something went wrong: ' + clip(e && e.message || e, 120) }); }
 };
-exports._t = { canPost: canPost, textOf: textOf };
+exports._t = { canPost: canPost, textOf: textOf, readOne: readOne };
