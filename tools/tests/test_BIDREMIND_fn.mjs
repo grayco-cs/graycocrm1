@@ -22,7 +22,10 @@ let STORE = {}, NOW = 0; const TEXTS = [], TODOS = [];
 const deps = { now: () => NOW, kvCas: async (k, f) => { const v = f(JSON.parse(JSON.stringify(STORE[k] || null))); if (v !== undefined) STORE[k] = v; return v; },
   people: async () => ({ users: [], staff: [] }), owners: async () => OWNERS, tasks: async () => TODOS.filter(t => t.done),
   notify: async o => { TEXTS.push(o); return { sent: o.only.length, to: o.only }; }, todo: async (x, to) => { TODOS.push({ id: x.tid, to, step: x.st.k, done: false }); return true; } };
-const runAt = async (day, hm, leads) => { NOW = at(day, hm); const n0 = TEXTS.length; await BR.run({ leads: leads || [lead], items: [] }, deps); return TEXTS.slice(n0); };
+/* owner 12/3: items for the same bid sent at the same time are ONE text (o.items) — the checks below look at each item (flattened) */
+const SENT = [];
+const flat = l => l.flatMap(o => (o.items && o.items.length ? o.items : [{ key: o.key, step: o.step }]).map(i => Object.assign({}, o, { key: i.key, step: i.step, group: o })));
+const runAt = async (day, hm, leads) => { NOW = at(day, hm); const n0 = TEXTS.length; await BR.run({ leads: leads || [lead], items: [] }, deps); const raw = TEXTS.slice(n0); SENT.push(...raw); return flat(raw); };
 const kinds = l => l.map(x => x.key.split('|')[1] + ':' + x.step).sort();
 
 /* ── what the bid needs ── */
@@ -41,14 +44,18 @@ ok('6 7 days before, before 8 AM: each item gets only the step it is in now (pre
 got = await runAt(addDays(D, -7), '08:05');
 ok('7 7 days before at 8 AM: the bond, the sealed delivery and the bid due (7 days); prequal moves to 1 day, questions to 3 days', JSON.stringify(kinds(got.map(o => ({ key: o.key, step: o.step })))) === JSON.stringify(['biddue:d7', 'bond:d7', 'prequal:d1', 'questions:d3', 'sealed:d7']), got.map(o => o.key + ' ' + o.step));
 ok('8 to the assigned estimator AND Owner 1 / Owner 2 (staff only)', got.length === 5 && got.every(o => o.only.join() === 'est@grayco-cs.com,owner1@grayco-cs.com,owner2@grayco-cs.com'), got.map(o => o.only));
-ok('9 the text: what, the bid, when, and a ✓ Done link', /^GrayCo ⏰ in 7 days: BID BOND — order it from the surety \(5% of the bid\)/.test(got.find(o => /\|bond$/.test(o.key)).text) && got.every(o => /✓ Done: https:\/\/\S+bidremind_done=/.test(o.text)), got.map(o => o.text));
+ok('9 the text: what, the bid, when, and a ✓ Done link', /(^GrayCo ⏰ |\n• )in 7 days: BID BOND — order it from the surety \(5% of the bid\)/m.test(got.find(o => /\|bond$/.test(o.key)).text) && got.every(o => /✓ Done: https:\/\/\S+bidremind_done=/.test(o.text)), got.map(o => o.text));
+const grp = got[0].group;
+ok('9b ONE text for the bid (not back-to-back texts): its 5 items listed, one ✓ Done link', got.every(o => o.group === grp) && grp.items.length === 5 && (grp.text.match(/^• /gm) || []).length === 5 && (grp.text.match(/bidremind_done=/g) || []).length === 1 && /^GrayCo ⏰ .+ · bid due /.test(grp.text) && /• in 7 days: BID BOND — order it from the surety \(5% of the bid\)/.test(grp.text), grp.text);
 const n9 = TEXTS.length; await runAt(addDays(D, -7), '09:15'); await runAt(addDays(D, -6), '12:00');
 ok('10 once only per step: later runs the same / next day send nothing new (no repeats)', TEXTS.length === n9 + 0 + (TEXTS.slice(n9).length) && !TEXTS.slice(n9).some(o => /\|(bond|sealed|biddue)$/.test(o.key)), TEXTS.slice(n9).map(o => o.key + ' ' + o.step));
-ok('11 a CRM To-Do with every text (for the same people)', TODOS.length === TEXTS.length && TODOS.every(t => t.to.length === 3));
+ok('11 a CRM To-Do with every item (for the same people)', TODOS.length === flat(TEXTS).length && TODOS.every(t => t.to.length === 3));
 
 /* ✓ Done from the text link → that item stops */
-const link = TEXTS.find(o => /\|sealed$/.test(o.key)).text.split('✓ Done: ')[1];
-const tok = decodeURIComponent(/bidremind_done=([^\s]+)/.exec(link)[1]);
+const link = flat(TEXTS).find(o => /\|sealed$/.test(o.key)).group.text.split('✓ Done: ')[1];
+const gtok = decodeURIComponent(/bidremind_done=([^\s]+)/.exec(link)[1]);
+ok('12a the grouped ✓ Done link is signed and names every item in the text', BR.keysOf(BR.checkToken(gtok)).indexOf('L_BOND|sealed') > -1 && BR.keysOf(BR.checkToken(gtok)).length === 5, BR.checkToken(gtok));
+const tok = decodeURIComponent(/bidremind_done=([^\s]+)/.exec(BR.doneLink('L_BOND|sealed'))[1]);
 ok('12 the ✓ Done link is signed (a changed one is refused)', BR.checkToken(tok) === 'L_BOND|sealed' && !BR.checkToken(tok.replace(/.$/, c => c === 'a' ? 'b' : 'a')) && !BR.checkToken('L_BOND|bond.000000000000000000000000'));
 await BR.markDone(BR.checkToken(tok), 'Demo Estimator', { kvCas: deps.kvCas, noTodo: true });
 /* the bond box ticked on the bid card */

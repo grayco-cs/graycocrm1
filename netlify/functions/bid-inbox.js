@@ -1861,8 +1861,16 @@ exports.handler = async function(event){
     const BR = require('./_lib/bidremind.js'), key = BR.checkToken(qs.bidremind_done);
     const page = (t, ok) => ({ statusCode: ok ? 200 : 400, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }, body: '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>GrayCo</title><body style="font:17px Arial,sans-serif;padding:24px;color:#0f172a"><h2>' + (ok ? '✓ Done' : 'Link not valid') + '</h2><p>' + t + '</p></body>' });
     if (!key) return page('This link is not valid (or was changed). Tick the box on the bid card in the CRM instead.', false);
+    /* owner 12/3: one text can list several items for the bid — its ✓ Done link opens this list (tick one, or all) */
+    const ks = BR.keysOf(key);
+    if (ks.length > 1 && qs.all !== '1') {
+      const NM = { bond: 'Bid bond ordered', prebid: 'Pre-bid / site walk', sealed: 'Sealed bid delivered', prequal: 'Pre-qualification paperwork', questions: 'Questions / RFIs sent', biddue: 'Bid submitted' };
+      const btn = (href, t) => '<a href="' + href.replace(/&/g, '&amp;').replace(/"/g, '&quot;') + '" style="display:block;margin:10px 0;padding:14px;border:1px solid #cbd5e1;border-radius:10px;color:#0f172a;text-decoration:none;font-weight:600">✓ ' + t + '</a>';
+      return { statusCode: 200, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }, body: '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>GrayCo</title><body style="font:17px Arial,sans-serif;padding:24px;color:#0f172a"><h2>Which is done?</h2>'
+        + ks.map(k => btn(BR.doneLink(k), NM[k.split('|').pop()] || 'This item')).join('') + btn(BR.doneLink(key) + '&all=1', 'All of them') + '</body>' };
+    }
     try { await BR.markDone(key, 'text link'); } catch (e) { return page('Could not save — try again in a minute.', false); }
-    return page('No more reminders for this item. (The bid\'s other reminders keep going.)', true);
+    return page(ks.length > 1 ? 'No more reminders for these ' + ks.length + ' items.' : 'No more reminders for this item. (The bid\'s other reminders keep going.)', true);
   }
 
   /* patch MONEY: the e-mailed invoices / receipts list (gc_kv "gc_mail_money" is admin-only in Supabase — docs/email-all.sql —

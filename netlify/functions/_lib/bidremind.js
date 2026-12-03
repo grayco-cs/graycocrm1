@@ -116,21 +116,40 @@ async function run(src, deps){
     return mine.length ? S : undefined;
   });
   const out = { sent: 0, todos: 0, list: [] };
+  /* owner 12/3: reminders for the same bid that go out at the same time are ONE text (a list), not back-to-back texts */
+  const groups = [], gi = {};
   for (const x of mine) {
     const est = x.b.estimatorEmail || emailOf(x.b.estimator, pp && pp.users);
-    const to = Array.from(new Set([est].concat(arr(owners).map(o => low(o && o.email))).filter(e => /@(in\.)?grayco-cs\.com$/.test(e))));
-    const text = 'GrayCo ⏰ ' + x.st.l + ': ' + x.it.text + ' — ' + clip(x.b.title || 'bid', 70) + ' · ' + (x.it.kind === 'prebid' ? 'pre-bid ' : 'due ') + fmt(x.it.due) + '. ✓ Done: ' + doneLink(x.key);
-    let r = {}; try { r = deps.notify ? await deps.notify({ only: to, text, key: x.key, step: x.st.k }) : await SA().notify({ type: 'bidreq', text, body: () => text, link: '', only: to, thread: 'bidreq:' + x.sk, hold: true, sqOnly: true }); } catch (e) { r = { error: s(e && e.message) }; }
-    let td = false; try { td = deps.todo ? await deps.todo(x, to) : await todoUpsert(x, to, pp); } catch (e) { td = false; }
-    if (td) out.todos++;
-    if (r && (r.sent || (r.skipped && r.skipped.held))) out.sent++;
-    out.list.push({ key: x.key, step: x.st.k, to, text, sent: r && r.sent, held: !!(r && r.skipped && r.skipped.held) });
+    x.to = Array.from(new Set([est].concat(arr(owners).map(o => low(o && o.email))).filter(e => /@(in\.)?grayco-cs\.com$/.test(e))));
+    const gk = x.b.key + '|' + x.to.slice().sort().join(',');
+    if (gi[gk] == null) { gi[gk] = groups.length; groups.push([]); }
+    groups[gi[gk]].push(x);
+  }
+  for (const g of groups) {
+    const x = g[0], to = x.to, bidDay = day10(x.b.bidDue || obj(obj(x.b.planRoom).fields).bidDue);
+    const one = y => y.st.l + ': ' + y.it.text;
+    const key = g.map(y => y.key).join('~~');
+    const text = g.length === 1
+      ? 'GrayCo ⏰ ' + x.st.l + ': ' + x.it.text + ' — ' + clip(x.b.title || 'bid', 70) + ' · ' + (x.it.kind === 'prebid' ? 'pre-bid ' : 'due ') + fmt(x.it.due) + '. ✓ Done: ' + doneLink(x.key)
+      : 'GrayCo ⏰ ' + clip(x.b.title || 'bid', 70) + (bidDay ? ' · bid due ' + fmt(bidDay) : '') + ':\n'
+        + g.map(y => '• ' + one(y) + (y.it.due !== bidDay ? ' (' + (y.it.kind === 'prebid' ? 'pre-bid ' : 'due ') + fmt(y.it.due) + ')' : '')).join('\n')
+        + '\n✓ Done: ' + doneLink(key);
+    const items = g.map(y => ({ key: y.key, step: y.st.k }));
+    let r = {}; try { r = deps.notify ? await deps.notify({ only: to, text, key: x.key, step: x.st.k, items }) : await SA().notify({ type: 'bidreq', text, body: () => text, link: '', only: to, thread: 'bidreq:' + g.map(y => y.sk).join('~~'), hold: true, sqOnly: true }); } catch (e) { r = { error: s(e && e.message) }; }
+    const sentOk = !!(r && (r.sent || (r.skipped && r.skipped.held)));
+    for (const y of g) {
+      let td = false; try { td = deps.todo ? await deps.todo(y, to) : await todoUpsert(y, to, pp); } catch (e) { td = false; }
+      if (td) out.todos++;
+      if (sentOk) out.sent++;
+      out.list.push({ key: y.key, step: y.st.k, to, text, sent: r && r.sent, held: !!(r && r.skipped && r.skipped.held), texts: 1, grouped: g.length });
+    }
   }
   return out;
 }
 /* ✓ Done (the text's link, or the CRM): that item's ladder stops */
 async function markDone(key, by, deps){
   deps = deps || {}; key = s(key); if (!key) return { ok: false };
+  if (key.indexOf('~~') > -1) { const ks = key.split('~~').filter(Boolean); for (const k of ks) await markDone(k, by, deps); return { ok: true, keys: ks }; }
   const kvCas = deps.kvCas || ((k, f) => SA()._D.kvCas(k, f));
   await kvCas(KEY, v => { const S = Object.assign({ sent: {}, done: {} }, obj(v)); S.done = obj(S.done); S.done[key] = { at: new Date().toISOString(), by: s(by) || 'text link' }; return S; });
   try { if (!deps.noTodo) await todoClose('bidreq_' + key.replace(/[^A-Za-z0-9_-]+/g, '_'), by); } catch (e) {}
@@ -152,4 +171,5 @@ async function todoClose(tid, by){
   const at = new Date().toISOString();
   return SP().kvListUpd('gc_office_tasks', l => { const i = l.findIndex(y => y && s(y.id) === tid); if (i < 0 || l[i].done) return null; l[i] = Object.assign({}, l[i], { done: true, doneAt: at, doneBy: s(by) || 'text link', updatedAt: at }); return { list: l }; });
 }
-module.exports = { KEY, STEPS, itemsOf, stepNow, bidsOf, run, markDone, doneLink, checkToken, dateIn };
+function keysOf(key){ return s(key).split('~~').filter(Boolean); }
+module.exports = { keysOf, KEY, STEPS, itemsOf, stepNow, bidsOf, run, markDone, doneLink, checkToken, dateIn };
