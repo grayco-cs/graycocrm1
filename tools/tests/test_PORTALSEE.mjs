@@ -40,7 +40,7 @@ for (const kind of ['phone', 'desktop']) {
   const t = await pg.evaluate(() => document.body.innerText);
   ok(!(await pg.isVisible('#gcpp-maint').catch(() => false)) && !/GrayCo Care|Protect your home/i.test(t), kind + ': commercial job, company switch ON — no GrayCo Care plans');
   ok(await pg.isVisible('#gcpp-heard').catch(() => false), kind + ': "How did you hear about us" is kept on the commercial job');
-  ok(/My property/.test(t) && !/🏠 My home/.test(t), kind + ': "🏢 My property", not "My home"');
+  ok(!/My property/.test(t) && !/🏠 My home/.test(t), kind + ': PORTALJOB (owner 12/3): no "🏢 My property" record on a commercial job by default, never "My home"');
   const sup = await pg.evaluate(() => { const c = document.getElementById('gcSuper'); return c ? c.innerText : ''; });
   ok(/Your Superintendent/.test(sup) && /Sam Steel/.test(sup) && /901-555-0177/.test(sup) && /super\.sample@grayco-cs\.com/.test(sup) && /Call/.test(sup) && /Text/.test(sup), kind + ': 👷 Your Superintendent — name, phone, e-mail, Call / Text', sup);
   const pmTop = await pg.evaluate(() => { const pm = document.querySelector('.pm'); const s = document.getElementById('gcSuper'); return pm && s ? [Math.round(pm.closest('section').getBoundingClientRect().top), Math.round(s.getBoundingClientRect().top), pm.closest('section').parentNode === s.parentNode] : null; });
@@ -111,7 +111,7 @@ W.seedSample({ photos: 4, crmDocs: false });
 const LIST_KEYS = ['projects', 'projectDocs', 'users', 'customers', 'schedule', 'estimates', 'invs', 'cos', 'changeOrders', 'subs', 'leads'];
 const synced = new Map();
 function sync(){ let n = 0; for (const k of LIST_KEYS) { const r = H.cloud.get(k); if (!r) continue; if (synced.get(k) === r.updated_at) continue; synced.set(k, r.updated_at); W.put(k, r.value); n++; } if (n) W.resetCaches(); }
-const REAL = new Set(['portal', 'portal-access', 'cust-care', 'portal-sign', 'portal-plus', 'portal-home', 'selections', 'portal-extra']);
+const REAL = new Set(['portal-cfg', 'portal', 'portal-access', 'cust-care', 'portal-sign', 'portal-plus', 'portal-home', 'selections', 'portal-extra']);
 let ipn = 0;
 const A = await H.computer('Admin', { build, viewport: { width: 1366, height: 900 } });
 await A.ctx.route(u => /\/\.netlify\/functions\//.test(String(u.href || u)), async route => {
@@ -130,21 +130,24 @@ try {
   ok(await H.signIn(A, ADMIN, 20000), 'the admin signs in');
   await H.waitFor(A, () => !!window._gcPortalEd && (window._crm && window._crm.projects || []).length >= 1, null, 45000); await sleep(2500);
   ok(await A.ev(id => window._gcPortalEd.openSee(id), S.pid), '_gcPortalEd.openSee opens the editor');
-  await H.waitFor(A, () => !!document.querySelector('#gcpe [data-pe-seekind]'), null, 15000);
-  const st = await A.ev(() => { const s = document.querySelector('#gcpe [data-pe-sec="see"]'); return s ? { kind: s.querySelector('[data-pe-seekind]').getAttribute('data-pe-seekind'), rows: [...s.querySelectorAll('[data-pe-see]')].map(r => r.getAttribute('data-pe-see')), text: s.innerText } : null; });
-  ok(!!st && st.kind === 'commercial' && ['plans', 'heard', 'review', 'referral', 'project', 'myhome', 'super', 'pay', 'photos', 'docs'].every(k => st.rows.includes(k)), '👤 What the customer sees: every switch, "a commercial job"', st);
-  ok(!!st && /Maintenance plans[\s\S]*Now: hidden/.test(st.text) && /Superintendent card[\s\S]*Now: shown/.test(st.text), 'Automatic says what it means here (plans hidden, superintendent shown)', st && st.text.slice(0, 600));
+  /* PORTALJOB: the section is now the customer / Only-this-job panel (data-pj-*) */
+  await H.waitFor(A, () => !!document.querySelector('#gcpe [data-pe-sec="see"] [data-pj-key="plans"]'), null, 15000);
+  const st = await A.ev(() => { const s = document.querySelector('#gcpe [data-pe-sec="see"]'); return s ? { rows: [...s.querySelectorAll('[data-pj-key]')].map(r => r.getAttribute('data-pj-key')), text: s.innerText } : null; });
+  ok(!!st && ['plans', 'heard', 'review', 'referral', 'project', 'myhome', 'super', 'pay', 'photos', 'docs'].every(k => st.rows.includes(k)), '👤 What the customer sees: every switch', st);
+  ok(!!st && /Maintenance plans[\s\S]*Now: hidden/.test(st.text) && /Superintendent card[\s\S]*Now: shown/.test(st.text) && /My property record[\s\S]*Now: hidden \(commercial job\)/.test(st.text), 'Automatic says what it means here (plans hidden, superintendent shown, My property hidden: commercial job)', st && st.text.slice(0, 900));
   const navy = await A.ev(() => [...document.querySelectorAll('#gcpe [data-pe-sec="see"] *')].some(e => { const c = getComputedStyle(e); return /rgb\(15, 29, 47\)/.test(c.backgroundColor); }));
   ok(!navy, 'no navy in the new switches');
   await A.page().locator('#gcpe [data-pe-sec="see"]').screenshot({ path: path.join(SHOTS, 'crm_editor_switches.png') });
   await sleep(6000);   /* the CRM's own start-up work on the job (e-sign status, logs) settles first */
   /* the newest copy of the job on this computer (what the person-edit path starts from) */
   const before = await A.ev(id => JSON.parse(JSON.stringify((window._crm.projects || []).find(p => p.id === id) || {})), S.pid);
-  await A.ev(() => document.querySelector('#gcpe [data-pe="see-set"][data-k="heard"][data-v="off"]').click());
-  const saved = await (async () => { const t0 = Date.now(); while (Date.now() - t0 < 20000) { const p = (H.cget('projects') || []).find(x => x.id === S.pid) || {}; if (p.portalShow && p.portalShow.heard === 'off') return p; await sleep(400); } return null; })();
-  ok(!!saved, 'Hide "How did you hear" → job.portalShow.heard = off reaches the cloud', saved && saved.portalShow);
-  if (saved) { const diff = Object.keys(Object.assign({}, before, saved)).filter(k => !/^(portalShow|updatedAt|updatedBy|_fe|_lastEdit|savedAt|_v|_rev)$/.test(k) && JSON.stringify(before[k]) !== JSON.stringify(saved[k])); ok(diff.length === 0, '…from the newest copy of the job, and nothing else on it changed', diff); }
-  ok(await A.ev(() => /Saved — 🙋 How did you hear about us: hidden from the customer/.test(document.querySelector('#gcpe [data-pe-seemsg]').textContent)), 'the editor says what was saved (nothing was sent)');
+  await A.ev(() => document.querySelector('#gcpe [data-pe-sec="see"] [data-pj="only"]').click());   /* PORTALJOB: Only this job */
+  await H.waitFor(A, () => !!document.querySelector('#gcpe [data-pj-scope="job"]'), null, 5000);
+  await A.ev(() => document.querySelector('#gcpe [data-pj="set"][data-k="heard"][data-v="off"]').click());
+  const saved = await (async () => { const t0 = Date.now(); while (Date.now() - t0 < 20000) { const p = (H.cget('projects') || []).find(x => x.id === S.pid) || {}; if (p.portalOverrides && p.portalOverrides.heard === 'off') return p; await sleep(400); } return null; })();
+  ok(!!saved, 'Hide "How did you hear" (Only this job) → job.portalOverrides.heard = off reaches the cloud', saved && saved.portalOverrides);
+  if (saved) { const diff = Object.keys(Object.assign({}, before, saved)).filter(k => !/^(portalShow|portalOverrides|portalOverrideLog|updatedAt|updatedBy|_fe|_lastEdit|savedAt|_v|_rev)$/.test(k) && JSON.stringify(before[k]) !== JSON.stringify(saved[k])); ok(diff.length === 0, '…from the newest copy of the job, and nothing else on it changed', diff); }
+  ok(await A.ev(() => /Saved — 🙋 How did you hear about us: Hide on this job only\. Nothing was sent/.test(document.querySelector('#gcpe [data-pj-msg]').textContent)), 'the editor says what was saved (nothing was sent)');
   await A.page().locator('#gcpe [data-pe-sec="see"]').screenshot({ path: path.join(SHOTS, 'crm_editor_switches_saved.png') });
   /* 👁 Customer view = exactly what the customer gets */
   await A.ev(() => document.querySelector('#gcpe [data-pe="mode"][data-m="cust"]').click());

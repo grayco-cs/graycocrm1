@@ -13,7 +13,8 @@
          review   ⭐ Review / testimonial ask  auto = as before (never on a GC job)
          referral 🎁 Referral program / Refer a friend   auto = as before (never on a GC job)
          project  🏗 Request a new project    auto = as before (never on a GC job)
-         myhome   🏠 My home / My property    auto = as before (never on a GC job)
+         myhome   🏠 My home / My property    auto = residential jobs only — hidden on a commercial or GC job (patch PORTALJOB,
+                                              owner 12/3: "This shouldn't show if it's a commercial job … default is off")
          super    👷 Your Superintendent card (owner 11/27: "for commercial jobs should also have superintendent here")
                                               auto = commercial / GC jobs only; only when the job has a superintendent
          pay      Payments tab                auto = shown
@@ -21,7 +22,15 @@
          docs     Documents tab               auto = shown
        'on' = always shown, 'off' = never shown, whatever the job type or the company switch.
    The servers (portal.js view, portal-plus.js, portal-home.js) send nothing of a hidden section. */
-const KEYS = ['plans', 'heard', 'review', 'referral', 'project', 'myhome', 'super', 'pay', 'photos', 'docs'];
+/* patch PORTALJOB (owner 12/3: "if there's no info from me in there, don't show that feature. Only show things I edit for them"):
+   the features whose content staff put in — Automatic = shown only once there is something in it (p._pcHas, filled by
+   _lib/portalcfg.js jobView; unknown = shown, the card hides itself while empty). Show / Hide still win.
+         checklist ✅ Your project checklist   (job.portalTasks)
+         updates   📣 Updates from your team   (job.portalPosts + approved auto posts)
+         needs     📎 We need from you         (cust-care needs)
+         choices   🎨 Your selections          (selections) */
+const CONTENT = ['checklist', 'updates', 'needs', 'choices'];
+const KEYS = ['plans', 'heard', 'review', 'referral', 'project', 'myhome', 'super', 'pay', 'photos', 'docs'].concat(CONTENT);
 function s(v){ return v == null ? '' : String(v).trim(); }
 function low(v){ return s(v).toLowerCase(); }
 /* the job's own picks: only 'on' / 'off' are kept ('auto' and anything else = automatic) */
@@ -42,7 +51,9 @@ function commercial(p, cust){
 function resolve(p, o){
   o = o || {};
   const ps = norm(p && p.portalShow), gc = !!o.gc, com = !!o.commercial || gc;
-  const auto = { plans: o.plansOn === true && !com && !(p && p.maintOffer === false), heard: !gc, review: !gc, referral: !gc, project: !gc, myhome: !gc, super: com, pay: true, photos: true, docs: true };
+  const auto = { plans: o.plansOn === true && !com && !(p && p.maintOffer === false), heard: !gc, review: !gc, referral: !gc, project: !gc, myhome: !com /* patch PORTALJOB: residential only */, super: com, pay: true, photos: true, docs: true };
+  const has = p && p._pcHas && typeof p._pcHas === 'object' ? p._pcHas : {};
+  CONTENT.forEach(function(k){ auto[k] = has[k] !== false; });   /* patch PORTALJOB: nothing added → hidden */
   const out = { commercial: com, gc: gc, plansOn: o.plansOn === true, mode: {} };
   KEYS.forEach(function(k){ out.mode[k] = ps[k] || 'auto'; out[k] = ps[k] === 'on' ? true : ps[k] === 'off' ? false : auto[k]; });
   return out;
@@ -57,4 +68,4 @@ function superOf(p, users){
   return { name: clip(nm, 60), phone: clip(u.phone || u.cell || u.mobile || '', 40), email: /^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(em) ? em : '' };
 }
 function forPage(r){ const out = { commercial: !!r.commercial }; KEYS.forEach(function(k){ out[k] = r[k] !== false; }); return out; }
-module.exports = { KEYS: KEYS, norm: norm, commercial: commercial, resolve: resolve, forPage: forPage, superOf: superOf };
+module.exports = { KEYS: KEYS, CONTENT: CONTENT, norm: norm, commercial: commercial, resolve: resolve, forPage: forPage, superOf: superOf };

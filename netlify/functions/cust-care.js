@@ -100,7 +100,7 @@ async function customer(event, headers, body, action){
   try { data = await C.crmData(false); p = C.findProject(data, row.project_id); } catch (e) { return reply(503, headers, { ok: false, error: 'Please try again in a minute.' }); }
   if (!p) return reply(404, headers, { ok: false, error: 'This link is not active — call GrayCo ' + OFFICE_PHONE });
   const pid = s(p.id);
-  if (action === 'needs') return reply(200, headers, { ok: true, items: await CARE.needsFor(pid, true) });
+  if (action === 'needs') return reply(200, headers, { ok: true, items: (await require('./_lib/portalcfg.js').hiddenFor(pid, 'needs')) ? [] : await CARE.needsFor(pid, true) });   /* patch PORTALJOB */
   /* needs-answer */
   if (body.preview === true) return reply(403, headers, { ok: false, error: 'Preview — only the customer can send this.' });
   const cur = (await CARE.needsAll()).find(function(x){ return s(x.id) === s(body.id) && s(x.pid) === pid; });

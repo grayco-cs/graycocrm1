@@ -134,7 +134,8 @@ try {
   await shot(A, '03_customer_view');
   await tap(A, '#gcpe [data-pe="mode"][data-m="edit"]');
 
-  /* a task: "Visible to the customer" first; Cancel saves nothing */
+  /* a task: "Visible to the customer" first; Cancel saves nothing (PORTALJOB: an empty checklist is one compact row — open it first) */
+  await A.ev(() => { const d = document.querySelector('#gcpe [data-pe-sec="tasks"] details'); if (d) d.open = true; });
   await A.page().locator('#gcpe [data-f="task-text"]').fill('Cancelled task — never saved');
   await tap(A, '#gcpe [data-pe="task-add"]');
   const vis0 = await A.ev(() => { const v = document.querySelector('#gcpe .pe-vis'); return v ? v.innerText : ''; });
