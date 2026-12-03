@@ -569,6 +569,25 @@ function paintBids(){
   });
   body.appendChild(h('a', { class: 'btn navy', href: D.url, target: '_blank', rel: 'noopener', text: t('bidsSite') }));
 }
+/* patch BIDNOTE (owner 12/3: "comment on the bids … those should go as notifications on the sub portal and here in the bid portal for the sub"):
+   GrayCo's notes on THEIR bid (j.bidNotes from p-bidjobs — their own bid only) and a Reply box (p-bid-note-reply). Loads with the page. */
+function bnBox(j){
+  var T = j && j.bidNotes; if (!T || !(T.comments || []).length) return null;
+  var es = LANG === 'es', box = h('div', { class: 'box', 'data-bn-portal': T.bidId, style: 'border-left:4px solid #d97706' });
+  function paint(){
+    box.innerHTML = '';
+    box.appendChild(h('b', { text: es ? '💬 GrayCo preguntó sobre su oferta' : '💬 GrayCo asked about your bid' }));
+    (T.comments || []).forEach(function(n){ box.appendChild(h('div', { class: 'muted', 'data-bn-note': n.id, style: 'margin:4px 0', text: (n.from === 'sub' ? (es ? 'Usted' : 'You') : 'GrayCo') + ': ' + (n.retracted ? (es ? '(retirado por GrayCo)' : '(taken back by GrayCo)') : n.text) + ' · ' + dt(n.at) })); });
+    var ta = h('textarea', { rows: '2', 'data-bn-portal-text': T.bidId, placeholder: es ? 'Su respuesta a GrayCo' : 'Your answer to GrayCo', style: 'width:100%;box-sizing:border-box' });
+    box.appendChild(ta);
+    box.appendChild(h('div', { class: 'row' }, [h('button', { type: 'button', class: 'btn gold', 'data-bn-portal-send': T.bidId, text: es ? 'Responder' : 'Reply', on: { click: function(ev){
+      var v = String(ta.value || '').trim(); if (!v) { toast(es ? 'Escriba su respuesta.' : 'Type your answer.', true); return; }
+      ev.target.disabled = true;
+      api('p-bid-note-reply', { bidId: T.bidId, text: v }).then(function(r){ T.comments = r.comments || T.comments; T.unread = 0; paint(); toast(es ? 'Enviado a GrayCo' : 'Sent to GrayCo'); }, function(e){ ev.target.disabled = false; toast(e.message, true); }); } } })]));
+  }
+  if (T.unread) { try { api('p-bid-note-seen', { bidId: T.bidId }).catch(function(){}); } catch (e) {} }
+  paint(); return box;
+}
 function intentBox(j){   /* patch BIDREMIND2: ✋ I'm bidding / 🚫 Not bidding (the bid-due reminders go to the subs who are bidding or opened the job) */
   if (!j.canBid || j.myBid || j.pastDue) return null;   /* patch LATEBID: no ✋ after the due date */
   var box = h('div', { class: 'box', 'data-bidintent': j.id });
@@ -604,6 +623,7 @@ function bidSheet(j){
   var sec = [h('div', { class: 'row' }, [h('h2', { text: t('yourBid') }), bidPill(j)])];
   if (b) sec.push(h('div', { class: 'mybid' }, [h('b', { text: usd(b.amount) }), h('span', { class: 'muted', text: t('bidSentOn', { d: dt(b.submittedAt) }) + (b.updatedAt && b.updatedAt.slice(0, 16) !== String(b.submittedAt || '').slice(0, 16) ? ' · ' + t('bidUpdOn', { d: dt(b.updatedAt) }) : '') })]));
   if (b && b.notes) sec.push(h('p', { class: 'pre muted', text: b.notes }));
+  { var bnx = bnBox(j); if (bnx) sec.push(bnx); }   /* patch BIDNOTE: GrayCo's notes on their bid + Reply (the same thread as the bid site) */
   var decided = b && (b.status === 'accepted' || b.status === 'rejected');
   { var pbx = bidPartsBox(b); if (pbx) sec.push(pbx); }   /* patch BIDMANUAL */
   if (b && b.award) {   /* patch BIDSCOPE: 🏆 Awarded — the PM to call, the next step, what to confirm */

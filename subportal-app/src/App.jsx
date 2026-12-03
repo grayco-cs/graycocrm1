@@ -16,6 +16,7 @@ import { authToken, signIn as authSignIn, signUp as authSignUp, signOut as authS
 import { EMBEDDED, COMPANY as CFG_COMPANY, PORTAL_URL } from './config.js';
 import logoUrl from './grayco-logo.png';
 import MeasureTool, { MeasureFromPortal, canMeasure } from './Measure.jsx';   // patch MEASURE
+import { BnStaff, BnBadge, BnSubBanner, BnBell } from './BidNotes.jsx';   // patch BIDNOTE
 
 /* ============================================================
    TRANSLATIONS — every visible string is keyed
@@ -1562,6 +1563,7 @@ function BidApp() {
               </div>
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
+              {user.role === 'sub' && !impersonatedFrom && <BnBell jobs={jobs} lang={lang} onOpen={j => { setView('jobs'); setActiveJob(j); }} />}   {/* patch BIDNOTE */}
               <LangToggle lang={lang} setLang={(l) => { setLang(l); if (user && user.role === 'sub' && !impersonatedFrom && user.lang !== l) { setUsers(users.map(u => u.id === user.id ? { ...u, lang: l } : u)); setUser({ ...user, lang: l }); } }} />
               {(user.role === 'sub' || user.role === 'supplier') && a2hsAvailable() && (   /* patch A2HS: always here (outside the installed app) */
                 <button type="button" id="bids-a2-btn" onClick={a2hsOpen} aria-label={A2T[lang === 'es' ? 'es' : 'en'].btn} title={A2T[lang === 'es' ? 'es' : 'en'].btn}
@@ -3601,6 +3603,7 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
       <Btn variant="ghost" size="sm" icon={ChevronLeft} onClick={onBack} style={{ marginBottom: 20 }}>
         {t.back}
       </Btn>
+      {user.role === 'sub' && <BnSubBanner job={job} lang={t === T.es ? 'es' : 'en'} showToast={showToast} />}   {/* patch BIDNOTE: GrayCo's notes on their bid + Reply + Update my bid */}
 
       {/* EDIT JOB PANEL — shown as an overlay card when editing */}
       {editing && (
@@ -4318,6 +4321,7 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
                       </div>
                     )}
 
+                    <BnStaff bid={b} job={job} me={String(user.email || '').toLowerCase()} />   {/* patch BIDNOTE: 💬 Comment / ask the sub */}
                     {/* Audit trail — who accepted or rejected this bid, and when */}
                     {b.accepted && b.acceptedBy && (
                       <div style={{
@@ -7826,6 +7830,7 @@ function ActivityPanel({ t, job, activity, bids, users, me, canEnter, onPut, onG
                           background: '#DCFCE7', padding: '3px 10px',
                           borderRadius: styles.radiusFull,
                         }}>✓ Bid ${(Number(b.amount) || 0).toLocaleString()}{b.trade ? ' · ' + b.trade : ''}{b.source === 'manual' ? ' ✍' : ''}{b.source === 'email' ? ' · ' + emailBidTag(b) : ''}</span>)}
+                        {cb.map(b => <BnBadge key={'bn' + b.id} jobId={job.id} bidId={b.id} />)}   {/* patch BIDNOTE */}
                       </span>
                     ) : (
                       <span data-mb-nobid={s.userId} style={{

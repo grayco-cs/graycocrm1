@@ -1192,6 +1192,7 @@ async function processEventCore(evt, opts){
   }
   if (!mail.files.length && !mail.text) return { status: 200, body: { ok: true, ignored: 'empty e-mail' } };
   if (toBids && !viaLeads) {   /* patch BIDSEND (+ LEADROUTE) */
+    { let bn = null; try { bn = await require('./_lib/bidnote.js').fromMail(mail); } catch (e) { bn = null; } if (bn && bn.ok) return { status: 200, body: Object.assign({ inbox: 'bid-note' }, bn) }; }   /* patch BIDNOTE: a sub's e-mail reply to GrayCo's note ("[Bid #…]") → their answer on that bid */
     let k;
     try { k = await bidsKind(mail); } catch (e) { return { status: 503, body: { ok: false, error: 'GrayCo could not sort this bids@ e-mail yet (' + (e && e.message) + ') — retry.' } }; }
     if (k.kind === 'reply') return { status: 200, body: Object.assign({ inbox: 'bid-replies' }, k.r) };

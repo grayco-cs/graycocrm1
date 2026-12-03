@@ -464,6 +464,7 @@ async function subScope(who){
     listRows([eq('collection', 'bids'), eq('user_id', me)]).then(function(rs){ return rs.filter(function(r){ return !bmGone(r.data); }); })   /* patch MANUALBID: a withdrawn manual bid is not theirs to see */
   ]);
   const invited = new Set(invites.map(function(r){ return r.job_id; }));
+  try { (await require('./_lib/bidnote.js').emailJobsOf(who)).forEach(function(id){ invited.add(id); }); } catch (e) {}   /* patch BIDNOTE: a job their e-mailed bid is on is theirs to see (one login: bid site + sub portal) */
   const bidOn = new Set(myBids.map(function(r){ return r.job_id; }));
   const visible = {}, biddable = {}, late = {}, lateCand = [];
   if (who.approved) {
@@ -719,7 +720,7 @@ async function loadKey(who, key, ctx){
         return v;
       })); }
     if (key === 'acks') return (await listRows([eq('collection', 'acks'), eq('user_id', sc.me)])).map(function(r){ return r.data; });
-    if (key === 'bids') return bidsWithResults(sc);
+    if (key === 'bids') return require('./_lib/bidnote.js').forSub(who, sc, await bidsWithResults(sc));   /* patch BIDNOTE: GrayCo's notes as the sub sees them + their own e-mailed bids */
     if (key === 'messages') {
       if (!who.approved) return [];
       const own = (await listRows([eq('collection', 'messages'), eq('user_id', sc.me)])).map(function(r){ return r.data; });
@@ -796,6 +797,7 @@ async function bidsWithResults(sc){
 async function saveCollection(who, key, upsert, del, ctx){
   upsert = Array.isArray(upsert) ? upsert.filter(function(x){ return x && typeof x === 'object' && okId(x.id); }) : [];
   del = Array.isArray(del) ? del.filter(okId) : [];
+  if (key === 'bids' && !who.isAdmin && who.profile) upsert = await require('./_lib/bidnote.js').emRevise(who, upsert);   /* patch BIDNOTE: their own e-mailed bid updated on the site → a new bid-site bid (the e-mail kept) */
   if (key === 'bids') { upsert = upsert.filter(function(x){ return !/^em_/.test(s(x.id)); }); del = del.filter(function(id){ return !/^em_/.test(s(id)); }); }   /* patch BIDSITEOK: an e-mailed bid lives on its e-mail (Accept / Decline: bid-parts) */
   upsert.forEach(cleanFiles);
   upsert.forEach(function(x){ if (JSON.stringify(x).length > MAX_ROW) throw Fail(413, 'That record is too big to save.'); });
@@ -999,6 +1001,7 @@ async function saveCollection(who, key, upsert, del, ctx){
           const tt = TK().totals(tr).slice(0, 80); if (tt.length) { b.takeoff = tt; b.takeoffAt = new Date().toISOString(); }
         } else if (x.attachTakeoff === false) { delete b.takeoff; delete b.takeoffAt; }   /* patch PLANREQ-E: the bid form's line items, filled in by the sub */
         ['_rank', '_total', '_amounts'].forEach(function(k){ delete b[k]; });
+        require('./_lib/bidnote.js').revise(prev, b, x);   /* patch BIDNOTE: "Update my bid" keeps what it was (history) */
         if (prev && prev.read && JSON.stringify(arr(prev.docs)) !== JSON.stringify(arr(b.docs))) delete b.read;   /* patch SUBSIMPLE: a new PDF → GrayCo reads it again ("Not read yet") */
         if (!prev && x.via === 'portal') b.via = 'portal';   /* patch SUBFLOW: sent from the sub portal's 📋 Jobs to bid */
         /* patch LATEBID: sent or changed after the due date → ⏰ Late bid (the server's clock, never the browser's); a change after the due date
@@ -3081,6 +3084,7 @@ async function clientError(body, event, whoId){
    Nothing here e-mails or texts the sub (they did not submit on the portal); a withdrawn bid leaves every list (bid site, the sub's own
    account, the CRM's 📨 Bids, awards, counts, rank sharing). Who: bmRole (admin / estimator / office / the job's PM — roles, never names). */
 const MB_KEEP = ['log', 'history', 'withdrawn', 'withdrawnAt', 'withdrawnBy', 'withdrawnWhy', 'restoredAt', 'restoredBy', 'crmSubId', 'pickedFrom', 'editedAt', 'editedBy'];
+MB_KEEP.push('comments', 'notesSeenAt', 'notesSentAt', 'notesSubSeenAt', 'bnToken', 'revisions', 'revisesEmail', 'revisedBy');   /* patch BIDNOTE: the bid's notes thread is the server's (bid-note) — a page's save never changes it */
 function bmGone(d){ return !!(d && d.withdrawn === true); }
 function bmLocked(d, kind){
   const ap = d && d.appliedToJob;
@@ -3258,6 +3262,7 @@ exports.handler = async function (event) {
       return J(200, { user: who.profile, role: who.isAdmin ? 'admin' : (who.isSupplier ? 'supplier' : 'sub'), team: who.member ? { member: who.member.name, email: who.member.email } : undefined });   /* patch PORTALTEAM */
     }
     needSub(who, false);
+    if (action === 'bid-note') return J(200, await require('./_lib/bidnote.js').act(who, body));   /* patch BIDNOTE: 💬 comment / ask the sub on a bid, the sub's reply */
     if (action === 'load') {
       const keys = Array.isArray(body.keys) ? body.keys.map(s).filter(Boolean).slice(0, 40) : [];
       const data = {};
@@ -3375,6 +3380,7 @@ exports._hub = { appTip: appTip, autoOpened: autoOpened, crmPapersOf: function()
   requestPlans, planReqAct, planReqsFor, notifyPlanRequests, subReqView, planReqContacts, prOpen, plansCount };   /* patch PLANREQ */   /* patch SYS2: + the Q&A save, the sub view, plans · patch SUBBIDS: + subScope / signAll / isDraft (the sub portal's 📋 Jobs to bid) */
 exports._hub.bidmanual = { bmRole, bmAccount, bmCustomer, bidParts, bidManual, bidInvite, bmInviteSend, bmLinkSignup, bmQuotePo, bidManualEdit, bidManualWithdraw, bidManualGone, bmGone };   /* patch BIDMANUAL */
 exports._hub.tradeFit = tradeFit; exports._hub.jobTrades = jobTrades;   /* patch TRADEVIS */
+Object.assign(exports._hub, { sfEmails, embRecords, embItems });   /* patch BIDNOTE */
 Object.assign(exports._hub, { addendumNum, sfTell, sfDone, sfPing, sfPid, dueOver, dueAt, onTheirList, plansZip, zipBuild, planReqAct, toCrmThread, crmSubFor });   /* patch SUBFLOW */
 /* patch LOGOALL (owner 10/23: "should have our logo on it"): every customer / sub / GC e-mail this file sends
    straight to Resend gets the GrayCo shell (centered logo, office line, licenses). Internal @grayco-cs.com mail is untouched. */
