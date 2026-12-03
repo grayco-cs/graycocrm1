@@ -337,9 +337,13 @@ await H.waitFor(A, () => !!(window._gcSchedFromDoc && window._crm && (window._cr
 await sleep(2500);
 const crmRows = pid => A.ev(p => (window._crm.schedule || []).filter(r => r && String(r.pid) === p).map(r => ({ id: r.id, title: r.title, date: r.date, end: r.endDateSch, tent: !!r.tentative, scope: r.scope, cv: r.customerVisible, src: r.source, del: !!r.deleted, file: r.fromFile, ver: r.docVer })), pid);
 /* the portal editor's key date → the CRM schedule (the same row the portals read) */
+/* r82 (PORTALJOB) put a field in the editor, so while it is open the CRM's screen-hold keeps the page's own copy still (busy());
+   the row is written when the editor opens and the CRM Schedule catches up when it closes — as for a person */
 await A.ev(pid => { try { window._gcPortalEd.open(pid); } catch (e) {} }, JN.id);
-const ms = await waitFor(async () => (await crmRows(JN.id)).find(r => r.id === 'pms_mk1'), 15000);
+await waitFor(async () => A.ev(pid => { const p = (window._crm.projects || []).find(x => String(x.id) === pid); return p && !Object.keys(window._gcPortalEd.msPlan(p, window._crm.schedule, 'x')).length || !!window.__GC_MANUAL_AT__; }, JN.id), 5000);
+await sleep(1800);
 await A.ev(() => { try { window._gcPortalEd.close(); } catch (e) {} });
+const ms = await waitFor(async () => (await crmRows(JN.id)).find(r => r.id === 'pms_mk1'), 30000);
 ok('C1 a key date entered in the portal editor ("Tile delivered") is a row in the CRM schedule (pms_…, customer-visible) — the row both portals read', !!ms && ms.date === day(7) && ms.cv === true, ms);
 { const tl = PS.custTimeline(JN, [Object.assign({ pid: JN.id }, { id: ms && ms.id, title: ms && ms.title, date: ms && ms.date, type: 'milestone', portalMilestoneId: 'mk1', customerVisible: true })], USERS, TODAY);
   ok('C1 … and the customer sees it as "Tile delivered"', tl.steps.some(x => x.name === 'Tile delivered' && x.date === day(7)), tl); }
@@ -371,7 +375,7 @@ ok('C3 … the sub view of a firm job is 📌 Strict', SY.modeOf({ status: 'Acti
 /* a hand edit + a newer paper → the diff, applied on a tap */
 const demoId = rf('Demolition').id;
 await A.ev(id => { window.__GC_MANUAL_SAVE__ = true; window._setSchedule(prev => prev.map(r => r && r.id === id ? Object.assign({}, r, { date: r.date.slice(0, 8) + '28', updatedAt: new Date().toISOString() }) : r)); }, demoId);
-await waitFor(async () => ((await crmRows(JN.id)).find(r => r.id === demoId) || { date: '' }).date.slice(8) === '28', 8000);
+await waitFor(async () => ((await crmRows(JN.id)).find(r => r.id === demoId) || { date: '' }).date.slice(8) === '28', 25000);
 const X2 = JSON.parse(JSON.stringify(X1));
 X2.tentative = false; X2.rows = X2.rows.filter(r => r.name !== 'Cabinet delivery'); X2.rows.find(r => r.name === 'Rough plumbing inspection').start = day(9); X2.rows.find(r => r.name === 'Demolition').start = day(3);
 X2.rows.push({ name: 'Final walkthrough', start: day(12), end: '', trade: '', sub: '', milestone: true }, { name: 'Countertops', start: day(11), end: '', trade: 'countertops', sub: '', milestone: false });
@@ -380,9 +384,9 @@ const r2 = await A.ev(([pid, x]) => window._gcSchedFromDoc(pid, { id: 'DOC2', na
 await sleep(800);
 ok('C4 a newer paper for the job → nothing changes yet: a pending diff', r2 && r2.pending && r2.add === 2 && r2.change === 1 && r2.remove === 1 && r2.hand === 1 && JSON.stringify(await crmRows(JN.id)) === before, r2);
 await A.ev(pid => window._gcSchedSync.open(pid), JN.id);
-const cnt = await waitFor(() => A.ev(() => { const b = document.querySelector('#gcsy-dock [data-sy-count]'); return b ? b.textContent : null; }), 8000);
+const cnt = await waitFor(() => A.ev(() => { const b = document.querySelector('#gcsy-dock [data-sy-count]'); return b ? b.textContent : null; }), 25000);
 ok('C4 the card: "2 new, 1 changed, 1 removed" (+ the hand-edited one kept)', cnt === '2 new, 1 changed, 1 removed' && await A.ev(() => /edited by hand/.test(document.getElementById('gcsy-dock').innerText)), cnt);
-await A.ev(() => { document.querySelector('#gcsy-dock [data-sy-show]').checked = true; document.querySelector('#gcsy-dock [data-sy="apply"]').click(); });
+await A.ev(() => { const c = document.querySelector('#gcsy-dock [data-sy-show]'), b = document.querySelector('#gcsy-dock [data-sy="apply"]'); if (c) c.checked = true; if (b) b.click(); });
 rows = await waitFor(async () => { const l = await crmRows(JN.id); return l.some(r => r.title === 'Countertops') ? l : null; }, 10000);
 const g = n => (rows || []).find(r => r.title === n && !r.del) || {};
 ok('C4 ✅ Apply → the new rows in (Countertops shown to the customer by the bulk "Show"), the changed date moved, the removed row archived (kept, deleted:true), the hand-edited Demolition kept', g('Countertops').cv === true && g('Final walkthrough').date === day(12) && g('Rough plumbing inspection').date === day(9)

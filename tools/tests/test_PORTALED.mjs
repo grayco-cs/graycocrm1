@@ -189,12 +189,12 @@ try {
   await tap(A, '#gcpe .pe-vis [data-v="ok"]');
   ok(await waitCloud(() => /kitchen remodel/.test(((cloudJob(S.pid).portalSummary) || {}).text || '')), 'About your project saved');
   await A.page().locator('#gcpe [data-f="ms-name"]').fill('Cabinets installed');
-  await A.page().locator('#gcpe [data-f="ms-date"]').fill('2026-12-03');
+  await A.page().locator('#gcpe [data-f="ms-date"]').fill('2026-11-06');   /* patch SCHEDSYNC: inside the customer's 2-week view (the world's day is 11/02) */
   await tap(A, '#gcpe [data-pe="ms-add"]'); await tap(A, '#gcpe .pe-vis [data-v="ok"]');
   ok(await waitCloud(() => (cloudJob(S.pid).portalMilestones || []).some(m => m.name === 'Cabinets installed')), 'milestone saved');
   /* PORTALPOL: the milestone is on the job's 📅 Schedule too (customer-visible, no sub, no appointment message) */
   const msId = await A.ev(() => { const m = (window._crm.projects.find(p => p.id === 'PSAMPLE1').portalMilestones || []).find(x => x.name === 'Cabinets installed'); return m ? window._gcPortalEd.msRowId(m) : ''; });
-  ok(await waitCloud(() => (H.cget('schedule') || []).some(r => r.id === msId && r.pid === S.pid && r.date === '2026-12-03' && r.customerVisible === true && r.notify === false && !r.vendor && !r.assignee && r.type === 'milestone' && /Cabinets installed/.test(r.title))), 'PORTALPOL: milestone → a 📅 Schedule row on the job (customerVisible, notify off, no sub / assignee)', (H.cget('schedule') || []).filter(r => /pms_/.test(r.id)));
+  ok(await waitCloud(() => (H.cget('schedule') || []).some(r => r.id === msId && r.pid === S.pid && r.date === '2026-11-06' && r.customerVisible === true && r.notify === false && !r.vendor && !r.assignee && r.type === 'milestone' && /Cabinets installed/.test(r.title))), 'PORTALPOL: milestone → a 📅 Schedule row on the job (customerVisible, notify off, no sub / assignee)', (H.cget('schedule') || []).filter(r => /pms_/.test(r.id)));
   const msB = await A.ev(() => [...document.querySelectorAll('#gcpe [data-ms]')].map(x => x.getAttribute('data-ms')));
   await A.ev(() => { const r = [...document.querySelectorAll('#gcpe [data-ms]')].find(x => /Cabinets installed/.test(x.textContent)); r.querySelector('[data-pe="ms-done"]').setAttribute('data-test-msd', '1'); });
   await tap(A, '#gcpe [data-test-msd]'); await tap(A, '#gcpe .pe-vis [data-v="ok"]');
