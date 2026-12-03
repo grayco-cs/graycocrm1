@@ -8314,7 +8314,7 @@ W.__GC_STATUSFIX__ = { isTerm:isTerm, norm:norm, sig:sig, stampChanged:stampChan
   firstYear:firstYear, jobYearOf:jobYearOf, stats:function(){ return Object.assign({}, stats); }, _last:LAST };
 })(window);
 </script>
-<!-- GrayCo CRM Build: 33.403-2026-12-03-r78 -->
+<!-- GrayCo CRM Build: 33.404-2026-12-03-r79 -->
 <script>
 /* ===== PERFORMANCE GOVERNOR (must run first) — tames dozens of timers + observers ===== */
 (function(){
@@ -9286,7 +9286,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   window.GC.isUserActive = function(){ return window.__GC_IS_ACTIVE__; };
 
   console.log("[GC] Conservative perf guards active.");
-  console.log("[GC] Build 33.403-2026-12-03-r78");
+  console.log("[GC] Build 33.404-2026-12-03-r79");
   console.log("[GC] Paid-to-date badges DISABLED — use 💎 → 💰 Project Payments.");
 })();
 
@@ -9334,7 +9334,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   // This used to do parseInt("33.1-2026-07-10-v71") -> 33 and compare it against
   // a unix timestamp, so the test was always false and the update bar NEVER
   // appeared. Anyone leaving the CRM open kept running an old build forever.
-  var BUILD_ID = "33.403-2026-12-03-r78"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
+  var BUILD_ID = "33.404-2026-12-03-r79"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
   window.__GC_BUILD_ID__ = BUILD_ID;
   try{ localStorage.setItem('gc_build_id', BUILD_ID); }catch(e){}
 
@@ -235052,14 +235052,16 @@ function postIt(card, it, m, read){
       card.innerHTML = '<div data-gcpd-line>' + esc(line) + '</div>' + (note ? '<div class="gcpd-mut" data-gcpd-note>🔁 ' + esc(note) + '</div>' : '') + (rt.also ? '<div class="gcpd-mut" data-gcpd-also>' + esc(rt.also) + '</div>' : '') +
         '<div class="gcpd-mut">' + esc(it.name) + ' · ' + esc(m.noJob ? (m.sub && m.sub.why || '') : (m.job.why || '')) + '</div>' +
         '<div class="gcpd-row"><button type="button" class="gcpd-btn" data-gcpd-undo>↩ Undo (3 min)</button></div>';
+      var fillP = null; try { if (W._gcDocFill && p) fillP = W._gcDocFill.run({ card: card, it: it, m: m, read: read, p: p, rec: rec, docs: all }); } catch (e) {}   /* patch DOCFILL: the paper's values → the job */
       today(it.name, line.replace(/^✅ /, ''));
       var ub = card.querySelector('[data-gcpd-undo]'), ssId = sg && sg.id, custReq = sg && sg.custReq, gone = false;
       var rel = setTimeout(function(){ gone = true; if (ub && ub.parentNode) ub.parentNode.remove(); if (ssId) post({ action: 'release', id: ssId }); }, UNDO_MS);   /* the one timer: the 3 minutes */
       ub.onclick = function(){
         if (gone) return; clearTimeout(rel); ub.disabled = true;
         Promise.all([rec ? setDoc(rec.id, function(q){ q.portalShare = false; q.portalLive = false; q.shareSubs = false; q.archived = true; q.undoneAt = nowIso(); q.undoneBy = me(); }) : null,
-          ssId ? post({ action: 'undo', id: ssId }) : null, custReq ? call('portal-sign', { action: 'void', id: custReq }) : null, rt.undo ? rt.undo() : null]).then(function(){
-          card.className = 'gcpd-card'; card.innerHTML = '<div data-gcpd-undone>↩ Undone — ' + esc(it.name) + ' is archived and off the portals. Nothing was sent.</div>';
+          ssId ? post({ action: 'undo', id: ssId }) : null, custReq ? call('portal-sign', { action: 'void', id: custReq }) : null, rt.undo ? rt.undo() : null,
+          fillP ? Promise.resolve(fillP).then(function(f){ return f && f.undo ? f.undo() : 0; }, function(){ return 0; }) : 0]).then(function(r5){   /* patch DOCFILL: the job's values go back too */
+          card.className = 'gcpd-card'; card.innerHTML = '<div data-gcpd-undone>↩ Undone — ' + esc(it.name) + ' is archived and off the portals. Nothing was sent.</div>' + (r5 && +r5[4] > 0 ? '<div class="gcpd-mut" data-gcdf-undone>The job’s values from this paper are back as they were.</div>' : '');
           today(it.name, 'undone');
         });
       };
@@ -235282,7 +235284,212 @@ W.addEventListener('drop', function(e){
   if (!D.getElementById('gcpd-sheet')) open({ pid: pid });
   files(fl);
 });
-W._gcPostDoc = { open: open, make: make, files: files, pull: pull, attach: attach, canPost: canPost, _one: one };
+W._gcPostDoc = { open: open, make: make, files: files, pull: pull, attach: attach, canPost: canPost, _one: one, _setDoc: setDoc };   /* patch DOCFILL: _setDoc */
+})(window);
+</script>
+<script id="gc-patch-docfill">
+/* patch DOCFILL (owner 12/3): "I thought if I upload all documents, contracts etc. it would read them and add contract value etc. in that job".
+   📄 Post job files already reads each paper on the server (doc-post.js → _lib/docpost.js) and files it. Now, when the paper is a contract, a
+   customer's purchase order, a SIGNED proposal / estimate or a customer change order on a job it matched for sure, what the paper STATES
+   (read.fill — only values a label on the paper says plainly, once; never a guess) goes into the job:
+     · an EMPTY job field (contract value, PO #, start date, completion date, client, scope) → filled at once, written through the job's
+       own person-edit save (window._gcxPatchJob — the path ✏️ Edit Project's edits are stamped with), shown on the done card
+       ("Contract value $48,500 added from Contract.pdf") and taken back by the same ↩ Undo (3 min);
+     · a field that already holds a DIFFERENT value → never changed by itself (a person's value stays): one small line on the card,
+       "Contract says $48,500 — job has $45,000. Use $48,500?" [Use] [Keep] — nothing blocks, no popup; a price changes only on that tap;
+     · a change order → the job's change orders (the CRM's own list, window._gcSetCOs): SIGNED → added as approved (the contract total
+       with change orders counts it), NOT signed → added as pending (not counted). The same CO number already on the job with another
+       amount (or pending while this paper is signed) → the Use / Keep line, never a silent change.
+   Each value keeps where it came from on the job (job.docFill: the file, its version, who posted it, who tapped Use / Keep, Undo) —
+   entries are only ever added or marked, never removed. Who: the roles that may post job files (the Post job files gate). */
+(function(W){
+'use strict';
+if (W.__GC_DOCFILL__) return; W.__GC_DOCFILL__ = true;
+var D = document;
+function s(v){ return v == null ? '' : String(v).trim(); }
+function low(v){ return s(v).toLowerCase(); }
+function arr(v){ return Array.isArray(v) ? v.filter(function(x){ return x && typeof x === 'object'; }) : []; }
+function esc(v){ return s(v).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function crm(){ return W._crm || {}; }
+function proj(pid){ return arr(crm().projects).filter(function(p){ return String(p.id) === String(pid); })[0] || null; }
+function nowIso(){ return new Date().toISOString(); }
+function rid(p){ return p + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
+function me(){ try { var u = W._gcMeUser && W._gcMeUser(); if (u && u.name) return s(u.name); } catch (e) {} try { return s(W.__GC_AUTH__ && W.__GC_AUTH__.email()); } catch (e) { return ''; } }
+function num(v){ var n = parseFloat(String(v == null ? '' : v).replace(/[$,\s]/g, '')); return isFinite(n) ? n : 0; }
+function money(v){ var n = Math.round(num(v) * 100) / 100, neg = n < 0; n = Math.abs(n); return (neg ? '−' : '') + '$' + n.toLocaleString('en-US', { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 }); }
+function dateTxt(v){ var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s(v)); if (!m) return s(v); return new Date(+m[1], +m[2] - 1, +m[3]).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }); }
+function clip(v, n){ v = s(v); return v.length > n ? v.slice(0, n - 1) + '…' : v; }
+function canFill(){ try { return !!(W._gcPostDoc && W._gcPostDoc.canPost && W._gcPostDoc.canPost()); } catch (e) { return false; } }
+/* the job fields a paper can fill — the same fields ✏️ Edit Project edits */
+var FIELDS = [
+  { k: 'contract', f: 'contract', label: 'Contract value', money: true },
+  { k: 'po', f: 'autoPO', label: 'PO #', say: 'PO #' },
+  { k: 'start', f: 'startDate', label: 'Start date', say: 'start date', date: true },
+  { k: 'end', f: 'endDate', label: 'Completion date', say: 'completion date', date: true },
+  { k: 'client', f: 'client', label: 'Client', say: 'client' },
+  { k: 'scope', f: 'scope', label: 'Scope', say: 'scope', long: true }
+];
+function show(F, v){ return F.money ? money(v) : F.date ? dateTxt(v) : F.long ? '“' + clip(v, 80) + '”' : s(v); }
+function nrm(v){ return low(v).replace(/[^a-z0-9]+/g, ' ').trim(); }
+function empty(F, v){ return v == null || s(v) === '' || (F.money && !(num(v) > 0)); }
+function same(F, a, b){
+  if (F.money) return Math.abs(num(a) - num(b)) < 0.01;
+  if (F.date) return s(a).slice(0, 10) === s(b).slice(0, 10);
+  if (F.f === 'autoPO') return low(a).replace(/[^a-z0-9]/g, '') === low(b).replace(/[^a-z0-9]/g, '');
+  if (F.long) { var x = nrm(a), y = nrm(b); return x === y || (x.length > 8 && y.indexOf(x) > -1) || (y.length > 8 && x.indexOf(y) > -1); }
+  return nrm(a) === nrm(b);
+}
+/* one job write at a time: several papers dropped together must not read the job list before the previous write is on it */
+var Q = Promise.resolve(true);
+function patchJob(pid, patch, why){
+  if (typeof W._gcxPatchJob !== 'function') return Promise.resolve(false);
+  var go = function(){ var pt = typeof patch === 'function' ? patch(proj(pid)) : patch; if (!pt) return false; return Promise.resolve(W._gcxPatchJob(String(pid), pt, why)).then(function(ok){ return !!ok; }, function(){ return false; }); };
+  var r = Q.then(go, go); Q = r.then(function(){ return true; }, function(){ return true; }); return r;
+}
+/* the job's record of where each value came from (only added to / marked — never removed) */
+function logPut(p, entries){ var L = arr(p && p.docFill).slice(); entries.forEach(function(e){ var i = -1; L.forEach(function(x, j){ if (x.id === e.id) i = j; }); if (i > -1) L[i] = Object.assign({}, L[i], e); else L.push(e); }); return L; }
+function coKey(v){ var m = /(\d+)\s*[a-z]?\s*$/i.exec(s(v)); return m ? String(+m[1]) : low(v); }
+function coNum(v){ v = s(v); return /^\d+[A-Z]?$/i.test(v) ? 'CO-' + v : v; }
+function cosOf(pid){ return arr(crm().changeOrders).filter(function(c){ return String(c.pid) === String(pid) && c.deleted !== true && c.archived !== true && !/^void/i.test(s(c.status)); }); }
+function setCOs(fn){ if (typeof W._gcSetCOs !== 'function') return false; W._gcSetCOs(function(l){ return fn(Array.isArray(l) ? l : []); }); try { var c = W._crm; if (c && Array.isArray(c.changeOrders)) c.changeOrders = fn(c.changeOrders); } catch (e) {} return true; }
+function approved(c){ return low(c && c.status) === 'approved'; }
+
+function css(){
+  if (D.getElementById('gcdf-css')) return;
+  var st = D.createElement('style'); st.id = 'gcdf-css';
+  st.textContent = '.gcdf{margin:8px 0 2px;display:flex;flex-direction:column;gap:6px}.gcdf-l{font-size:13px;color:#14532d;overflow-wrap:anywhere}.gcdf-l.p{color:#55626F}' +
+    '.gcdf-q{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;background:#fffbeb;border:1px solid #fcd34d;color:#78350f;border-radius:10px;padding:6px 10px;font-size:13px}.gcdf-q span{flex:1 1 220px;min-width:0;overflow-wrap:anywhere}' +
+    '.gcdf-q button{min-height:36px;border-radius:8px;border:1px solid #C9C2B2;background:#fff;color:#14202E;font:600 13px Inter,-apple-system,sans-serif;padding:0 12px;cursor:pointer}.gcdf-q button[data-gcdf-use]{background:#16a34a;border-color:#15803d;color:#fff}';
+  D.head.appendChild(st);
+}
+
+/* one posted paper → the job */
+function run(o){
+  var fill = o && o.read && o.read.fill, m = o && o.m, card = o && o.card;
+  if (!fill || !m || !m.job || !m.job.pid || !card || !canFill()) return Promise.resolve(null);
+  if (m.audience === 'sub') return Promise.resolve(null);   /* a sub's paper is the sub's cost, never the customer's contract */
+  var pid = String(m.job.pid), it = o.it || {}, rec = o.rec || {}, file = s(it.name) || 'the paper', kindLbl = m.label || 'The paper';
+  var p0 = proj(pid) || o.p; if (!p0) return Promise.resolve(null);
+  css();
+  var host = D.createElement('div'); host.className = 'gcdf'; host.setAttribute('data-gcdf', pid);
+  var row = card.querySelector('[data-gcpd-undo]'); row = row && row.parentNode;
+  if (row && row.parentNode === card) card.insertBefore(host, row); else card.appendChild(host);
+  var at = nowIso(), by = me(), version = 1;
+  try { var DV = W.GCDocVer; if (DV && rec.id) { var res = DV.resolve(arr(o.docs).filter(function(d){ return String(d.pid) === pid && d.archived !== true && d.deleted !== true; })); var inf = res.of(rec.id); if (inf && inf.version) version = inf.version; } } catch (e) {}
+  var src = { file: file, docId: s(rec.id), ref: s(it.ref), version: version, kind: m.kind, postedBy: by, at: at };
+  var S = { pid: pid, filled: [], asks: [], co: null, undone: false };
+  var patch = {}, log = [], lines = [];
+  if (fill.skipped === 'not signed') lines.push('<div class="gcdf-l p" data-gcdf-skip>' + esc(kindLbl) + ' is not signed — nothing was taken into the job from it.</div>');
+  FIELDS.forEach(function(F){
+    var v = fill[F.k]; if (v == null || s(v) === '') return;
+    var cur = p0[F.f];
+    if (!empty(F, cur) && same(F, cur, v)) return;
+    var id = rid('df_'), e = Object.assign({ id: id, field: F.f, label: F.label, value: v, was: cur == null ? '' : cur }, src);
+    if (empty(F, cur)) {
+      patch[F.f] = F.money ? num(v) : v; e.how = 'filled';
+      if (F.f === 'contract') patch.contractFrom = { file: file, amount: num(v), at: at, by: by, via: 'post-job-files', version: version, docId: s(rec.id) };
+      S.filled.push({ F: F, v: patch[F.f], was: cur, id: id });
+      lines.push('<div class="gcdf-l" data-gcdf-filled="' + esc(F.f) + '">✅ ' + esc(F.label + ' ' + show(F, v) + ' added from ' + file) + '</div>');
+    } else {
+      e.how = 'asked';
+      S.asks.push({ F: F, v: v, was: cur, id: id });
+      lines.push(askLine(id, kindLbl + ' says ' + (F.money ? '' : F.say + ' ') + show(F, v) + ' — job has ' + show(F, cur) + '. Use ' + show(F, v) + '?'));
+    }
+    log.push(e);
+  });
+  var co = fill.co;
+  if (co && m.kind === 'change_order' && m.audience === 'customer') {
+    if (!(num(co.amount) !== 0)) lines.push('<div class="gcdf-l p" data-gcdf-co-noamt>Change order' + (co.num ? ' ' + esc(coNum(co.num)) : '') + ': the paper does not state one clear amount — nothing added to the job’s change orders.</div>');
+    else {
+      var list = cosOf(pid), hit = co.num ? list.filter(function(c){ return coKey(c.num || c.coNum || c.number) === coKey(co.num); })[0] : null;
+      if (!hit) hit = list.filter(function(c){ return it.ref && (s(c.fileRef) === s(it.ref) || arr(c.files).some(function(f){ return s(f.ref) === s(it.ref); })); })[0] || null;
+      var nm = co.num ? coNum(co.num) : '';
+      var id2 = rid('df_'), e2 = Object.assign({ id: id2, field: 'changeOrder', label: 'Change order' + (nm ? ' ' + nm : ''), value: num(co.amount), signed: !!co.signed }, src);
+      if (!hit) {
+        var cid = rid('CO'), cr = { id: cid, pid: pid, num: nm || ('CO-' + (list.length + 1)), desc: s(co.desc) || ('Change order from ' + file), amt: num(co.amount), status: co.signed ? 'approved' : 'pending', customerSigned: !!co.signed,
+          date: s(co.date) || at.slice(0, 10), by: by, createdBy: by, createdAt: at, source: 'post-job-files', fileRef: s(it.ref), fileName: file, docId: s(rec.id), files: it.ref ? [{ name: file, ref: s(it.ref), type: 'application/pdf' }] : [], fromPaper: { file: file, version: version, at: at, by: by } };
+        if (co.signed) { cr.signedVia = 'signed paper (Post job files)'; cr.approvedAt = at; }
+        if (setCOs(function(l){ return l.some(function(c){ return c && c.id === cid; }) ? l : l.concat([cr]); })) {
+          S.co = { id: cid, added: true }; e2.how = 'co-added'; e2.coId = cid; log.push(e2);
+          lines.push(co.signed ? '<div class="gcdf-l" data-gcdf-co="signed">✅ ' + esc('Change order ' + cr.num + ' ' + money(cr.amt) + ' (signed) added from ' + file + ' — counted in the contract total') + '</div>'
+            : '<div class="gcdf-l p" data-gcdf-co="pending">📝 ' + esc('Change order ' + cr.num + ' ' + money(cr.amt) + ' added from ' + file + ' as pending — not signed, so not counted until it is') + '</div>');
+        }
+      } else {
+        var amtDiff = Math.abs(num(hit.amt != null ? hit.amt : hit.amount) - num(co.amount)) >= 0.01, signNew = co.signed && !approved(hit);
+        if (amtDiff || signNew) {
+          e2.how = 'asked'; e2.coId = s(hit.id); e2.was = num(hit.amt != null ? hit.amt : hit.amount); e2.wasStatus = s(hit.status); log.push(e2);
+          S.asks.push({ co: true, coId: s(hit.id), v: num(co.amount), signed: !!co.signed, id: id2, was: e2.was, wasStatus: s(hit.status) });
+          var hn = s(hit.num || hit.coNum || nm);
+          lines.push(askLine(id2, amtDiff ? 'Change order ' + hn + ' says ' + money(co.amount) + ' — job has ' + money(e2.was) + '. Use ' + money(co.amount) + (co.signed && !approved(hit) ? ' (signed)' : '') + '?'
+            : 'Change order ' + hn + ' is signed on this paper — the job has it pending. Count it as signed?'));
+        } else lines.push('<div class="gcdf-l p" data-gcdf-co="same">Change order ' + esc(s(hit.num || nm)) + ' ' + esc(money(co.amount)) + ' is already on the job.</div>');
+      }
+    }
+  }
+  host.innerHTML = lines.join('');
+  if (!host.innerHTML) host.remove();
+  if (!log.length) return Promise.resolve(S.filled.length || S.asks.length || S.co ? S : null);
+  var full = function(p){ return Object.assign({}, patch, { docFill: logPut(p || p0, log) }); };
+  var why = Object.keys(patch).filter(function(k){ return k !== 'contractFrom'; }).length ? 'values from ' + file : 'paper read: ' + file;
+  return patchJob(pid, full, why).then(function(ok){
+    if (!ok && S.filled.length) {   /* the job could not be saved: say so, nothing pretends */
+      Array.prototype.forEach.call(host.querySelectorAll('[data-gcdf-filled]'), function(x){ x.className = 'gcdf-l p'; x.textContent = 'Could not save ' + x.textContent.replace(/^✅ /, '') + ' — open the job and try again.'; });
+      S.filled = [];
+    }
+    if (W._gcPostDoc && W._gcPostDoc._setDoc && rec.id && (fill.contract != null || co)) { try { W._gcPostDoc._setDoc(rec.id, function(q){ q.docFilled = true; }); } catch (e) {} }   /* CONTRACTREAD2 does not read it a second time */
+    wire(host, S, kindLbl, file);
+    S.undo = function(){ return undo(S, host); };
+    return S;
+  });
+}
+function askLine(id, text){ return '<div class="gcdf-q" data-gcdf-ask="' + esc(id) + '"><span>' + esc(text) + '</span><button type="button" data-gcdf-use="' + esc(id) + '">Use</button><button type="button" data-gcdf-keep="' + esc(id) + '">Keep</button></div>'; }
+function wire(host, S, kindLbl, file){
+  Array.prototype.forEach.call(host.querySelectorAll('[data-gcdf-use],[data-gcdf-keep]'), function(b){
+    b.onclick = function(){
+      var use = b.hasAttribute('data-gcdf-use'), id = b.getAttribute(use ? 'data-gcdf-use' : 'data-gcdf-keep'), q = S.asks.filter(function(x){ return x.id === id; })[0];
+      var box = host.querySelector('[data-gcdf-ask="' + id + '"]'); if (!q || !box || S.undone) return;
+      Array.prototype.forEach.call(box.querySelectorAll('button'), function(x){ x.disabled = true; });
+      decide(S, q, use, file).then(function(msg){ box.className = 'gcdf-l' + (use ? '' : ' p'); box.setAttribute('data-gcdf-done', use ? 'used' : 'kept'); box.textContent = msg; },
+        function(){ Array.prototype.forEach.call(box.querySelectorAll('button'), function(x){ x.disabled = false; }); });
+    };
+  });
+}
+/* the person's tap: Use (their edit, stamped as theirs) or Keep */
+function decide(S, q, use, file){
+  var p = proj(S.pid); if (!p) return Promise.reject(new Error('no job'));
+  var at = nowIso(), by = me(), mark = { id: q.id, how: use ? 'used' : 'kept', acceptedBy: by, acceptedAt: at };
+  if (q.co) {
+    if (use && !setCOs(function(l){ return l.map(function(c){ if (!c || String(c.id) !== q.coId) return c; var n = Object.assign({}, c, { amt: q.v, amtWas: arr(c.amtWas).concat([{ amt: c.amt, status: c.status, at: at, by: by, file: file }]), updatedAt: at, updatedBy: by });
+      if (q.signed) { n.status = 'approved'; n.customerSigned = true; n.signedVia = 'signed paper (Post job files)'; n.approvedAt = at; } return n; }); })) return Promise.reject(new Error('change orders not ready'));
+    q.decided = use ? 'used' : 'kept';
+    return patchJob(S.pid, function(pp){ return { docFill: logPut(pp || p, [mark]) }; }, 'change order ' + (use ? 'updated' : 'kept')).then(function(){ return use ? '✅ Change order updated to ' + money(q.v) + (q.signed ? ' (signed)' : '') + ' — from ' + file : 'Kept the change order as it is on the job (' + money(q.was) + ').'; });
+  }
+  var patch = {};
+  if (use) { patch[q.F.f] = q.F.money ? num(q.v) : q.v; if (q.F.f === 'contract') patch.contractFrom = { file: file, amount: num(q.v), at: at, by: by, via: 'post-job-files', replaced: q.was, acceptedBy: by }; }
+  return patchJob(S.pid, function(pp){ return Object.assign({}, patch, { docFill: logPut(pp || p, [mark]) }); }, use ? q.F.label + ' ' + show(q.F, q.v) + ' from ' + file : q.F.label + ' kept').then(function(ok){
+    if (!ok) throw new Error('not saved');
+    q.decided = use ? 'used' : 'kept';
+    return use ? '✅ ' + q.F.label + ' set to ' + show(q.F, q.v) + ' — from ' + file : 'Kept ' + show(q.F, q.was) + ' (' + q.F.label.toLowerCase() + ').';
+  });
+}
+/* ↩ Undo: every value this paper put on the job goes back (only where the job still shows it), the change order is archived (void) */
+function undo(S, host){
+  if (S.undone) return Promise.resolve(0); S.undone = true;
+  var p = proj(S.pid); if (!p) return Promise.resolve(0);
+  var at = nowIso(), by = me(), marks = [], n = 0, back = S.filled.concat(S.asks.filter(function(q){ return !q.co && q.decided === 'used'; }));
+  back.forEach(function(x){ marks.push({ id: x.id, undoneAt: at, undoneBy: by }); });
+  S.asks.filter(function(q){ return !q.decided; }).forEach(function(q){ marks.push({ id: q.id, how: 'dropped', undoneAt: at, undoneBy: by }); });
+  if (S.co && S.co.added) { setCOs(function(l){ return l.map(function(c){ return c && c.id === S.co.id ? Object.assign({}, c, { status: 'void', archived: true, voidReason: 'Undone (Post job files)', undoneAt: at, undoneBy: by, updatedAt: at }) : c; }); }); n++; }
+  S.asks.filter(function(q){ return q.co && q.decided === 'used'; }).forEach(function(q){ setCOs(function(l){ return l.map(function(c){ if (!c || String(c.id) !== q.coId) return c; var w = arr(c.amtWas).slice(-1)[0] || {}; return Object.assign({}, c, { amt: w.amt != null ? w.amt : q.was, status: w.status || q.wasStatus || c.status, customerSigned: low(w.status || q.wasStatus) === 'approved' ? c.customerSigned : false, updatedAt: at, updatedBy: by }); }); }); n++; });
+  arr(p.docFill).forEach(function(e){ if (S.co && e.coId === S.co.id) marks.push({ id: e.id, undoneAt: at, undoneBy: by }); });
+  return patchJob(S.pid, function(pp){
+    pp = pp || p; var patch = {};
+    back.forEach(function(x){ var F = x.F; if (same(F, pp[F.f], x.v)) { patch[F.f] = x.was == null ? '' : x.was; n++; } });   /* only where the job still shows the paper's value */
+    if (patch.contract != null) patch.contractFrom = Object.assign({}, pp.contractFrom || {}, { undoneAt: at, undoneBy: by });
+    patch.docFill = logPut(pp, marks); return patch;
+  }, 'Undo: values from a posted paper').then(function(){ try { host.remove(); } catch (e) {} return n; });
+}
+W._gcDocFill = { run: run, FIELDS: FIELDS, _same: same };
 })(window);
 </script>
 <script src="bigplans-core.js"></script>   <!-- patch BIGPLANS: shared with netlify/functions/_lib/bigplans.js -->
@@ -266285,6 +266492,7 @@ var CT2_NOT = /\bsub ?contract|\bsub(contractor)? ?agreement|\bsubs?\b|change ?o
 /* the contract file's rank: 1 signed contract · 2 contract / agreement · 3 exhibit / award · 4 proposal / estimate (the note only) · 0 not one */
 function ctTier(d){
   if (!d || !/^(pdf|docx|xlsx|xls)$/.test(docExt(d))) return 0;
+  if (d.docFilled === true) return 0;   /* patch DOCFILL: read when it was posted (📄 Post job files) */
   var n = nmz(docName(d)), cat = low(d.cat);
   if (/\bsub/.test(cat) || CT2_NOT.test(n)) return 0;
   if (!(cat === 'contracts' || /contract|agreement|award|exhibit|proposal|estimate|quote/.test(n))) return 0;
