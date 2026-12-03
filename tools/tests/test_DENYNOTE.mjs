@@ -154,7 +154,7 @@ try {
   const page = async ctx => { const p = await ctx.newPage(); p.on('pageerror', e => errs.push('bids: ' + String(e.message).slice(0, 200))); p.on('dialog', d => { dialogs++; d.dismiss().catch(() => {}); }); await p.goto('https://bids.test/'); return p; };
   const B = await page(await W.bidsCtx(C.b, BUILD, F, 'desktop'));
   await W.bidsLogin(B, S1.email, 'Sub-u_dry');
-  const ban = await until(() => B.evaluate(() => { const b = document.getElementById('bids-denied'); return b && b.querySelectorAll('[data-denied]').length === 2 ? { text: b.innerText, up: b.querySelectorAll('[data-dn-up]').length, ty: b.querySelectorAll('[data-dn-type]').length, top: b.getBoundingClientRect().top, main: document.querySelector('main').getBoundingClientRect().top } : null; }), 30000);
+  const ban = await until(() => B.evaluate(() => { const b = document.getElementById('bids-denied'); return b && b.querySelectorAll('[data-denied]').length === 2 ? { text: b.innerText, up: b.querySelectorAll('[data-denied] [data-dn-up]').length, ty: b.querySelectorAll('[data-denied] [data-dn-type]').length, top: b.getBoundingClientRect().top, main: document.querySelector('main').getBoundingClientRect().top } : null; }), 30000);
   ok('C1 bid site: a banner at the top (above the page, not a popup) — "⚠ GrayCo couldn\'t accept your COI (blurry-coi.jpg, <date>): <reason>" and the W-9; 📷 Upload a clearer copy + ✍ Enter it by hand on each',
     ban && /GrayCo couldn't accept your COI \(blurry-coi\.jpg, [^)]+\):/.test(ban.text) && /GrayCo couldn't accept your W-9 \(w9-photo\.jpg/.test(ban.text) && ban.text.indexOf(REASON) > -1 && ban.up === 2 && ban.ty === 2 && ban.top < ban.main, ban);
   if (SHOTS) await B.screenshot({ path: path.join(SHOTS, 'denynote_bids_desktop.png') });
@@ -174,7 +174,7 @@ try {
   const O = await page(await W.bidsCtx(C.b, BUILD, F, 'desktop'));
   await W.bidsLogin(O, S2.email, 'Sub-u_oth'); await O.waitForSelector('main', { timeout: 30000 }); await sleep(2500);
   const on = await bids('tk-u_oth', { action: 'paper-notes' });
-  ok('C5 another sub sees nothing (no banner; their paper-notes are empty)', !(await O.evaluate(() => !!document.getElementById('bids-denied'))) && on.code === 200 && on.b.notices.length === 0 && on.b.waiting.length === 0, on);
+  ok('C5 another sub sees nothing of this sub\'s (no denial banner; their paper-notes have no notices — only their own missing papers, part 2)', !(await O.evaluate(() => !!document.querySelector('[data-denied]') || /blurry-coi|w9-photo|Demo Drywall/.test(document.body.innerText))) && on.code === 200 && on.b.notices.length === 0 && on.b.waiting.length === 0, on);
   await O.context().close();
   /* phone */
   const PH = await page(await W.bidsCtx(C.b, BUILD, F, 'phone'));
