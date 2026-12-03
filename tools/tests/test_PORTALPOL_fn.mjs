@@ -61,7 +61,7 @@ console.log('2. staff papers go live at once');
   W.resetCaches();
   const mails0 = W.RESEND.length;
   let r = await W.handlerCall('portal', { action: 'view' }, TOK);
-  const titles = (r.data.docs || []).map(d => d.title);
+  const titles = (r.data.docs || []).map(d => d.title + (/\.pdf$/i.test(d.file || '') && !/\.pdf$/i.test(d.title) ? '.pdf' : ''));   /* PORTALFIX3: the shown title has no ".pdf" (d.file keeps it) */
   ok(['Kitchen plans A.pdf', 'Deck drawing B.pdf', 'Fence layout C.pdf'].every(t => titles.includes(t)), 'portal-editor / 🏠 Portal card uploads and a hand switch-on are in the customer\'s Documents at once', titles);
   ok(!titles.includes('Office upload D.pdf') && !titles.includes('Estimate E.pdf') && !titles.includes('Rejected F.pdf'), 'a paper the office filed by itself, an estimate\'s paper and one rejected after sharing are not', titles);
   r = await W.handlerCall('portal', { action: 'gate', op: 'scan', projectId: S.pid }, ADM);

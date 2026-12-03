@@ -31,7 +31,6 @@ var SECTIONS = [
   { k: 'contract', label: 'Contracts & agreements', icon: '📃' },
   { k: 'proposal', label: 'Proposals & estimates', icon: '📝' },
   { k: 'scope', label: 'Scope of work', icon: '🧾' },
-  { k: 'schedule', label: 'Schedule', icon: '📅' },
   { k: 'co', label: 'Change orders', icon: '🔁' },
   { k: 'invoice', label: 'Invoices & pay applications', icon: '💵' },
   { k: 'selection', label: 'Material choices & selections', icon: '🎨' },
@@ -54,7 +53,7 @@ var WORDS = [
   ['invoice', /\b(invoices?|pay\s*app(lication)?s?|payment\s*applications?|g\s*70[23]|billing|receipts?)\b/],
   ['permit', /\b(permits?|inspections?|certificate\s*of\s*occupancy)\b/],
   ['closeout', /\b(warrant(y|ies)|close\s*-?\s*out|lien\s*(waiver|release)s?|final\s*release|completion\s*certificate|substantial\s*completion|o\s*&\s*m\s*manual)\b/],
-  ['schedule', /\b(schedules?|timeline|look\s*-?\s*ahead|calendar|gantt)\b/],
+  ['schedule', /\b(schedules?|timeline|look\s*-?\s*ahead|calendar|gantt)\b/],   /* never a portal section: isSchedule() keeps it off the list */
   ['scope', /\b(scope(\s*of\s*work)?|work\s*orders?|specifications?|plan\s*sets?|floor\s*plans?|site\s*plans?|construction\s*plans?|drawings?|blue\s*prints?)\b/],
   ['proposal', /\b(proposals?|estimates?|quotes?|bids?)\b/],
   ['contract', /\b(contracts?|agreements?|subcontracts?|purchase\s*orders?|addend(um|a)|notice\s*to\s*proceed|davis\s*-?\s*bacon)\b/]
@@ -67,9 +66,20 @@ function sections(catList){
     .map(function(c){ return { k: s(c.id), label: s(c.name).slice(0, 60), icon: '📁', custom: true }; });
   return SECTIONS.slice(0, -1).concat(cs, SECTIONS.slice(-1));
 }
+/* a schedule PDF is read into the real schedule (SCHEDSYNC) and the customer sees "📅 Your job schedule" — never a paper in the list.
+   "Schedule of values" (a pay application page), a payment / fee schedule are not schedules. */
+var NOT_SCHED = /\b(schedule\s*of\s*values|payment\s*schedule|fee\s*schedule|draw\s*schedule|pay\s*app|g\s*70[23])\b/;
+function isSchedule(d){
+  d = d || {};
+  if (BUILTIN[s(d.portalSection)] && s(d.portalSection) !== 'other') return false;   /* a person put it in a section on purpose */
+  var k = low(d.docKind || d.postKind); if (k === 'schedule') return true; if (k && KIND_SEC[k] && k !== 'other') return false;
+  var t = words([d.zipPath, d.cat, d.category, d.name || d.title].map(s).join(' '));
+  return /\b(schedules?|look\s*-?\s*ahead|gantt)\b/.test(t) && !NOT_SCHED.test(t);
+}
 function unsorted(d){ return !!d && low(d.portalSection) === 'unsorted'; }
 function sectionOf(d, catList){
   d = d || {};
+  if (isSchedule(d)) return 'schedule';
   var ov = s(d.portalSection);
   if (ov && BUILTIN[ov]) return ov;
   if (ov && ov !== 'unsorted') { var c = cats(catList).find(function(x){ return s(x.id) === ov; }); if (c) return c.customerVisible === true ? ov : 'other'; }
@@ -92,6 +102,7 @@ function cleanTitle(name){
   t = t.replace(/^(\s*\d{1,3}[\s._-]+)?gray\s*co_+/i, '$1');   /* "GrayCo_…", "08_GrayCo_…" (not "GrayCo Care") */
   t = t.replace(/[_]+/g, ' ');
   t = t.replace(/^\s*\d{1,3}\s*[-.)]?\s+(?=\S)/, '');         /* "08 Asbestos …", "3. Scope" — the portal numbers 1, 2, 3 itself */
+  t = t.replace(/^\s*(new|final|updated|revised|latest)\s*[-–—:]\s*/i, '').replace(/^\s*(NEW|FINAL|UPDATED|REVISED)\s+(?=\S)/, '');   /* "NEW - …", "FINAL - …", "NEW …" */
   t = t.replace(/\s+/g, ' ').trim();
   return (t || s(name) || 'Document').slice(0, 120);
 }
@@ -178,6 +189,6 @@ function groups(items, catList){
   var by = {}; (items || []).forEach(function(x){ (by[x.section] = by[x.section] || []).push(x); });
   return sections(catList).filter(function(x){ return by[x.k] && by[x.k].length; }).map(function(x){ return { k: x.k, label: x.label, icon: x.icon, items: by[x.k] }; });
 }
-return { V: 1, SECTIONS: SECTIONS, KIND_SEC: KIND_SEC, sections: sections, sectionOf: sectionOf, unsorted: unsorted, isIndex: isIndex, cleanTitle: cleanTitle,
+return { V: 1, SECTIONS: SECTIONS, KIND_SEC: KIND_SEC, sections: sections, sectionOf: sectionOf, isSchedule: isSchedule, unsorted: unsorted, isIndex: isIndex, cleanTitle: cleanTitle,
   shortAddr: shortAddr, subtitle: subtitle, signRank: signRank, signedWho: signedWho, paperKey: paperKey, execHidden: execHidden, number: number, groups: groups };
 });

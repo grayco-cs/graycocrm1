@@ -448,7 +448,12 @@ const PSC = require(path.join(build, 'portalsec-core.js'));
     && sec('Shingle color chart.pdf') === 'selection' && sec('Change Order 3.pdf') === 'co' && sec('Pay App 2.pdf') === 'invoice' && sec('Building permit.pdf') === 'permit'
     && sec('Warranty.pdf') === 'closeout' && sec('Scope of Work.pdf') === 'scope' && sec('Proposal.pdf') === 'proposal' && sec('Contract.pdf') === 'contract' && sec('Job Board Posting.pdf') === 'other',
     'sections from the words: schedule, safety (asbestos / RRP), material choices, change orders, pay apps, permits, closeout, scope, proposals, contracts, other');
-  ok(PSC.sectionOf({ name: 'x.pdf', docKind: 'change_order' }) === 'co' && PSC.sectionOf({ name: 'Contract.pdf', portalSection: 'schedule' }) === 'schedule', 'the CRM\'s read kind (docKind), and a person\'s "Portal section" wins');
+  ok(PSC.cleanTitle('01 NEW - Tentative Construction Schedule - Dec 1 2026.pdf') === 'Tentative Construction Schedule - Dec 1 2026' && PSC.cleanTitle('FINAL - Contract.pdf') === 'Contract' && PSC.cleanTitle('NEW Asbestos Notice.pdf') === 'Asbestos Notice' && PSC.cleanTitle('New construction notes.pdf') === 'New construction notes',
+    '"NEW -", "NEW ", "FINAL -" prefixes come off the shown title (a title that starts with the word "New" stays)');
+  ok(PSC.isSchedule({ name: '01 NEW - Tentative Construction Schedule - Dec 1 2026.pdf' }) && PSC.isSchedule({ name: 'x.pdf', docKind: 'schedule' }) && PSC.isSchedule({ name: 'Plan.pdf', zipPath: 'Job/Schedule/Plan.pdf' })
+    && !PSC.isSchedule({ name: 'G703 Schedule of Values.pdf' }) && !PSC.isSchedule({ name: 'Payment schedule.pdf' }) && !PSC.sections().some(x => x.k === 'schedule'),
+    'a schedule PDF (title, kind or import folder) is recognised — not "Schedule of values" / a payment schedule; "Schedule" is not a portal section (📅 Your job schedule replaces it)');
+  ok(PSC.sectionOf({ name: 'x.pdf', docKind: 'change_order' }) === 'co' && PSC.sectionOf({ name: 'Contract.pdf', portalSection: 'permit' }) === 'permit', 'the CRM\'s read kind (docKind), and a person\'s "Portal section" wins');
   ok(PSC.subtitle({ name: 'Brinkley - CDI', po: 'O875', address: '123 Main St, Brinkley, AR 72021' }) === 'Brinkley - CDI · PO O875 · 123 Main St, Brinkley AR' && PSC.subtitle({ name: 'J1', address: 'x' }) === 'J1',
     'the job line: job · PO · street, city ST (a placeholder address "x" left out)', PSC.subtitle({ name: 'Brinkley - CDI', po: 'O875', address: '123 Main St, Brinkley, AR 72021' }));
   const cats = [{ id: 'cat_b', name: 'Fence paperwork', customerVisible: true, order: 2 }, { id: 'cat_a', name: 'HOA', customerVisible: true, order: 1 }, { id: 'cat_x', name: 'Internal', customerVisible: false, order: 0 }];
@@ -456,10 +461,10 @@ const PSC = require(path.join(build, 'portalsec-core.js'));
   ok(ks.indexOf('cat_a') === ks.length - 3 && ks.indexOf('cat_b') === ks.length - 2 && ks[ks.length - 1] === 'other' && ks.indexOf('cat_x') < 0 && ks[0] === 'contract',
     'custom categories (customer-visible) come after the built-in sections, by their order, before "Other"; a hidden one is not a section', ks);
   ok(PSC.sectionOf({ name: 'a.pdf', portalSection: 'cat_x' }, cats) === 'other' && PSC.unsorted({ portalSection: 'unsorted' }), 'a paper in a hidden category falls to Other; "unsorted" is recognised');
-  const items = [{ section: 'other', date: '2026-11-01', title: 'b' }, { section: 'contract', date: '2026-11-20', title: 'z' }, { section: 'contract', date: '2026-11-02', title: 'a' }, { section: 'schedule', date: '2026-10-01', title: 'c' }];
+  const items = [{ section: 'other', date: '2026-11-01', title: 'b' }, { section: 'contract', date: '2026-11-20', title: 'z' }, { section: 'contract', date: '2026-11-02', title: 'a' }, { section: 'permit', date: '2026-10-01', title: 'c' }];
   const nn = PSC.number(items).map(x => x.n + ':' + x.title).join(',');
   ok(nn === '1:a,2:z,3:c,4:b', 'numbered 1, 2, 3 … across the whole list: section, then date posted, then title (a new paper lands at the end of its section)', nn);
-  ok(PSC.groups(items).map(g => g.k).join() === 'contract,schedule,other', 'only sections with papers (never an empty one)');
+  ok(PSC.groups(items).map(g => g.k).join() === 'contract,permit,other', 'only sections with papers (never an empty one)');
   const hx = PSC.execHidden([{ id: 'a', name: 'Contract.pdf', uploadedAt: '2026-11-01' }, { id: 'b', name: 'Contract - Signed by GrayCo.pdf', uploadedAt: '2026-11-03' },
     { id: 'c', name: 'Contract - Fully Executed.pdf', uploadedAt: '2026-11-05' }, { id: 'd', name: 'Contract v2.pdf', uploadedAt: '2026-11-20' }, { id: 'e', name: 'Daily Sign-In Sheet.pdf', uploadedAt: '2026-11-01' }]);
   ok(hx.a && hx.b && !hx.c && !hx.d && !hx.e, 'the signed-together version only: the unsigned and the one-side copies are hidden; a NEWER different version stays (v2)', hx);
@@ -471,7 +476,7 @@ console.log('D2. server: the customer\'s document list');
   const R = n => W.storeFile(W.pdfOf(n, [n]), 'pdf', 'application/pdf');
   const D = (id, name, day, extra) => Object.assign({ id, pid: S.pid, name, ref: R(name + id), type: 'application/pdf', size: 3000, uploadedAt: '2026-11-' + day + 'T15:00:00Z', portalShare: true, portalLive: true, portalLiveAt: '2026-11-' + day + 'T15:00:00Z', source: 'zip-import' }, extra || {});
   const added = [D('dx1', 'GrayCo_Contract_Brinkley.pdf', '21'), D('dx2', 'GrayCo_Contract_Brinkley - Signed by CDI.pdf', '25', { countersigned: true }),
-    D('dx3', '00 Index - Read First.pdf', '21'), D('dx4', '08_GrayCo_Asbestos_Abatement_Notice.pdf', '22'), D('dx5', 'Tentative Schedule.pdf', '23'),
+    D('dx3', '00 Index - Read First.pdf', '21'), D('dx11', '01 NEW - Tentative Construction Schedule - Dec 1 2026.pdf', '21'), D('dx12', 'Pay App 2 - G703 Schedule of Values.pdf', '21'), D('dx4', '08_GrayCo_Asbestos_Abatement_Notice.pdf', '22'), D('dx5', 'Tentative Schedule.pdf', '23'),
     D('dx6', 'Shingle colors.pdf', '24', { docKind: 'selection', source: 'material-choices', portalTitleText: 'Shingle colors — GAF Timberline', portalNote: 'Pick a shingle color by Dec 15' }),
     D('dx7', 'Loose scan.pdf', '24', { portalSection: 'unsorted' }), D('dx8', 'Fence permit.pdf', '24', { portalSection: 'cat_fence' }), D('dx9', 'HOA letter.pdf', '24', { portalSection: 'cat_int' }),
     D('dx10', 'Lead_Safe_Pamphlet_Ack.pdf', '26')];
@@ -479,7 +484,7 @@ console.log('D2. server: the customer\'s document list');
   W.put('gc_doc_categories', [{ id: 'cat_fence', name: 'Fence paperwork', customerVisible: true, order: 2 }, { id: 'cat_int', name: 'Office only', customerVisible: false, order: 1 }]);
   const projs = W.get('projects'); const pj = projs.find(p => p.id === S.pid); pj.portalLinks = (pj.portalLinks || []).concat([{ id: 'ml1', title: 'Cabinet door styles', url: 'https://example.com/cabinets', at: '2026-11-27T15:00:00Z', note: 'Choose by Dec 20', docKind: 'selection', portalSection: 'selection', portalLive: true, portalLiveAt: '2026-11-27T15:00:00Z' }]); W.put('projects', projs);
   /* a paper that needs a signature: a sign request on dx10's own file */
-  await W.handlerCall('portal-sign', { action: 'request-many', projectId: S.pid, items: [{ refId: 'pfx3_lead', title: 'Lead-safe pamphlet acknowledgment', docRef: added[9].ref, docName: added[9].name }] }, PM);
+  const rqL = await W.handlerCall('portal-sign', { action: 'request-many', projectId: S.pid, items: [{ refId: 'pfx3_lead', title: 'Lead-safe pamphlet acknowledgment', docRef: added.find(x => x.id === 'dx10').ref, docName: added.find(x => x.id === 'dx10').name }] }, PM);
   W.resetCaches();
   const v = (await W.handlerCall('portal', { action: 'view' }, { 'x-portal-token': S.link })).data;
   const L = (v.docs || []).filter(d => d.n), T = L.map(d => d.title).join(' | ');
@@ -490,6 +495,8 @@ console.log('D2. server: the customer\'s document list');
     'sections in the owner\'s order; the custom "Fence paperwork" after the built-ins, before Other', order);
   ok(v.docSections.every(x => x.n > 0) && !order.includes('permit') === !L.some(d => d.section === 'permit'), 'no empty section is sent');
   ok(!/Index - Read First/i.test(T) && !/Loose scan/.test(T), 'the "00 Index - Read First" paper and an Unsorted paper are not in the portal', T);
+  ok(!/Schedule/i.test(T.replace(/Schedule of Values/g, '')) && !order.includes('schedule') && /G703 Schedule of Values/.test(T), 'schedule PDFs ("Tentative Schedule", "01 NEW - Tentative Construction Schedule") are never listed; a G703 "Schedule of Values" stays (pay apps)', T);
+  ok((W.get('projectDocs') || []).some(d => d.id === 'dx11'), '…the schedule PDF stays in the CRM\'s job documents');
   ok(/HOA letter/.test(T) && L.find(d => /HOA letter/.test(d.title)).section === 'other', 'a paper in a category the customer may not see as a section falls under Other (it was ticked for the portal)');
   const c1 = L.filter(d => /Contract Brinkley/.test(d.title));
   ok(c1.length === 1 && /Signed by CDI/.test(c1[0].title) && c1[0].sign && c1[0].sign.state === 'signed' && c1[0].sign.by.includes('GrayCo') && c1[0].sign.by.includes('CDI'),
@@ -499,7 +506,7 @@ console.log('D2. server: the customer\'s document list');
   ok(asb && asb.section === 'safety' && asb.file === '08_GrayCo_Asbestos_Abatement_Notice.pdf' && !asb.sign, 'clean title, the stored file\'s own name kept for the download; an informational paper has no badge', asb);
   ok(L.every(d => d.sub === 'Sample Customer — Roof & Kitchen · PO S1001 · 123 Sample St, Memphis TN'), 'each paper carries the job line (job · PO · address)', L[0].sub);
   const ld = L.find(d => /Lead Safe Pamphlet/.test(d.title));
-  ok(ld && ld.sign && ld.sign.state === 'needs', 'a paper with a waiting signature request → "✍️ Needs your signature"', ld);
+  ok(ld && ld.sign && ld.sign.state === 'needs', 'a paper with a waiting signature request → "✍️ Needs your signature"', [ld, rqL.data, (W.get('gc_sign_requests') || []).filter(q => /pfx3/.test(q.id))]);
   ok(L.filter(d => d.sign && d.sign.state === 'needs').length === 1, 'only papers that need a signature carry that badge');
   const mat = L.filter(d => d.section === 'selection').map(d => [d.title, d.note]);
   ok(mat.some(x => x[0] === 'Shingle colors — GAF Timberline' && x[1] === 'Pick a shingle color by Dec 15') && mat.some(x => x[0] === 'Cabinet door styles' && x[1] === 'Choose by Dec 20') && !L.filter(d => d.section === 'selection').some(d => d.sign),

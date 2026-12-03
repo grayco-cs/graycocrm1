@@ -941,7 +941,7 @@ async function gateState(pid){
 function DV(){ return require('../../docver-core.js'); }
 /* patch PORTALFIX3: the document list's sections, clean titles, the job line, signed / needs-signature, 1-2-3 (portalsec-core.js) */
 function PSEC(){ return require('../../portalsec-core.js'); }
-function secHides(d){ try { return PSEC().unsorted(d) || PSEC().isIndex(d.name) || PSEC().isIndex(d.zipPath); } catch (e) { return false; } }
+function secHides(d){ try { return PSEC().unsorted(d) || PSEC().isIndex(d.name) || PSEC().isIndex(d.zipPath) || PSEC().isSchedule(d); } catch (e) { return false; } }   /* + a schedule PDF: the customer sees 📅 Your job schedule instead */
 async function signReqsList(data){
   let l = data && data.gc_sign_requests;
   if (l === undefined) { try { l = (await kvRead(['gc_sign_requests'])).gc_sign_requests; } catch (e) { l = []; } }
