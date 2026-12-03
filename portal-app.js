@@ -215,6 +215,66 @@ function lateRow(x, line){
   return wrap;
 }
 
+/* ── patch SCHEDSYNC (owner 12/03): "📅 Your schedule on <job>" — one timeline: my days (assigned to me) + the job's key dates
+   (job milestones: start, inspections, deliveries, completion), the job's colour chip, 📌 Strict / 〰 Relaxed banner. On each of
+   my days: ✓ Confirm · 📅 Propose new date(s) · 🚫 Can't be there (a reason, a new date optional). A proposal never changes the
+   schedule by itself — it goes to my PM to approve; the answer shows here and in my messages. No pop-ups. ── */
+Object.assign(L.en, { ssT: '📅 Your schedule on {job}', ssStrict: '📌 Strict dates — hold these days', ssRelaxed: '〰 Relaxed dates — target dates, we\'ll confirm', ssKey: 'Job milestone', ssTent: 'Tentative',
+  ssConfirm: '✓ Confirm', ssPropose: '📅 Propose new date(s)', ssCant: '🚫 Can\'t be there', ssNew: 'New first day', ssNewEnd: 'New last day (optional)', ssNewOpt: 'A new day that works (optional)', ssWhy: 'Reason (your PM sees it)',
+  ssSend: 'Send to my PM', ssSent: 'Sent — your PM will approve or answer here', ssConfd: '✅ You confirmed this day', ssPend: '⏳ Waiting for your PM: ', ssAppr: '✅ PM approved — now ', ssDecl: '✖ PM kept the day: ', ssPickDate: 'Pick the new day.', ssNeedWhy: 'Type the reason.' });
+Object.assign(L.es, { ssT: '📅 Su calendario en {job}', ssStrict: '📌 Fechas firmes — mantenga estos días', ssRelaxed: '〰 Fechas flexibles — fechas objetivo, las confirmamos', ssKey: 'Hito del trabajo', ssTent: 'Tentativo',
+  ssConfirm: '✓ Confirmar', ssPropose: '📅 Proponer otra(s) fecha(s)', ssCant: '🚫 No puedo ir', ssNew: 'Nuevo primer día', ssNewEnd: 'Nuevo último día (opcional)', ssNewOpt: 'Un día que le sirva (opcional)', ssWhy: 'Razón (su PM la ve)',
+  ssSend: 'Enviar a mi PM', ssSent: 'Enviado — su PM lo aprueba o contesta aquí', ssConfd: '✅ Usted confirmó este día', ssPend: '⏳ Esperando a su PM: ', ssAppr: '✅ El PM aprobó — ahora ', ssDecl: '✖ El PM dejó el día: ', ssPickDate: 'Escoja el nuevo día.', ssNeedWhy: 'Escriba la razón.' });
+function ssRange(a, b){ return dts(a) + (b && b !== a ? ' – ' + dts(b) : ''); }
+function ssCard(){
+  var V = JOB && JOB.ssched; if (!V || !V.rows) return null;
+  if (!V.rows.length) return null;   /* nothing visible → no section */
+  var kids = [h('div', { class: 'row' }, [h('h2', { text: t('ssT', { job: V.job }) }), h('span', { class: 'pill', 'data-ss-chip': '1', style: 'background:' + V.color + ';color:#fff', text: V.job })]),
+    h('div', { class: 'how', 'data-ss-mode': V.mode, style: V.mode === 'strict' ? 'background:#fef2f2;border-left:3px solid #b91c1c;padding:6px 10px;border-radius:6px;color:#7f1d1d' : 'background:#f0fdf4;border-left:3px solid #15803d;padding:6px 10px;border-radius:6px;color:#14532d', text: V.mode === 'strict' ? t('ssStrict') : t('ssRelaxed') })];
+  V.rows.forEach(function(x){
+    var line = h('div', { class: 'line', style: 'border-left:4px solid ' + V.color + ';padding-left:8px' }, [h('span', { text: ssRange(x.date, x.end) }), h('span', { style: 'color:' + V.color + ';font-weight:600', text: [x.time, x.title].filter(Boolean).join(' · ') }),
+      x.key ? pill(t('ssKey'), 'now') : null, x.tent ? pill(t('ssTent'), 'now') : null]);
+    var box = h('div', { class: 'post', 'data-ss-row': x.id, 'data-ss-mine': x.mine ? '1' : '0' }, [x.mine ? lateRow({ pid: JOB.job.id, date: x.date, time: x.time, title: x.title }, line) : line]);
+    if (x.mine) {
+      var q = x.req;
+      if (q && q.status === 'pending') box.appendChild(h('div', { class: 'muted', 'data-ss-state': 'pending', text: t('ssPend') + (q.to ? ssRange(q.to.date, q.to.end) : t('ssCant')) }));
+      else if (q && q.status === 'approved') box.appendChild(h('div', { class: 'muted', 'data-ss-state': 'approved', text: t('ssAppr') + ssRange(x.date, x.end) }));
+      else if (q && q.status === 'declined') box.appendChild(h('div', { class: 'muted', 'data-ss-state': 'declined', text: t('ssDecl') + (q.note || '') }));
+      if (x.confirmed && !(q && q.status === 'pending')) box.appendChild(h('div', { class: 'muted', 'data-ss-state': 'confirmed', text: t('ssConfd') }));
+      if (x.canAct && !(q && q.status === 'pending')) box.appendChild(h('div', { class: 'btns' }, [
+        x.confirmed ? null : h('button', { type: 'button', class: 'btn', 'data-ss-act': 'confirm', text: t('ssConfirm'), on: { click: function(ev){ ssSend(x, 'confirm', {}, ev.currentTarget); } } }),
+        h('button', { type: 'button', class: 'btn', 'data-ss-act': 'propose', text: t('ssPropose'), on: { click: function(){ ssForm(box, x, 'propose'); } } }),
+        h('button', { type: 'button', class: 'btn', 'data-ss-act': 'cant', text: t('ssCant'), on: { click: function(){ ssForm(box, x, 'cant'); } } })]));
+    }
+    kids.push(box);
+  });
+  return h('section', { class: 'card', id: 'ssched', 'data-pid': JOB.job.id, 'data-color': V.color }, kids);
+}
+function ssForm(box, x, kind){
+  var old = box.querySelector('.ss-form'); if (old) { old.remove(); if (old.getAttribute('data-kind') === kind) return; }
+  var today = (JOB.ssched && JOB.ssched.today) || todayYmd();
+  var d1 = h('input', { type: 'date', class: 'inp', 'data-ss-f': 'date', min: today }), d2 = h('input', { type: 'date', class: 'inp', 'data-ss-f': 'end', min: today });
+  var why = h('textarea', { class: 'inp', rows: '2', maxlength: '500', 'data-ss-f': 'reason', 'aria-label': t('ssWhy'), placeholder: t('ssWhy') });
+  var err = h('div', { class: 'err', role: 'alert' });
+  var go = h('button', { type: 'button', class: 'btn gold', 'data-ss-act': 'send', text: t('ssSend') });
+  d1.addEventListener('change', function(){ d2.min = d1.value || today; if (d2.value && d2.value < d1.value) d2.value = ''; });
+  go.addEventListener('click', function(){
+    err.textContent = '';
+    if (kind === 'propose' && !d1.value) { err.textContent = t('ssPickDate'); return; }
+    if (why.value.trim().length < 3) { err.textContent = t('ssNeedWhy'); return; }
+    ssSend(x, kind, { date: d1.value, end: d2.value, reason: why.value.trim() }, go, err);
+  });
+  var f = h('div', { class: 'late-form ss-form', 'data-kind': kind }, kind === 'propose' ? [field(t('ssNew'), d1), field(t('ssNewEnd'), d2), field(t('ssWhy'), why), err, go] : [field(t('ssWhy'), why), field(t('ssNewOpt'), d1), err, go]);
+  box.appendChild(f);
+}
+function ssSend(x, kind, o, btn, err){
+  busy(btn, true);
+  api('p-sched-req', { projectId: JOB.job.id, rowId: x.id, kind: kind, date: o.date || '', end: o.end || '', reason: o.reason || '', lang: LANG }).then(function(r){
+    if (r.view) JOB.ssched = r.view; toast(kind === 'confirm' ? t('ssConfd') : t('ssSent')); drawJob();
+    var c = document.getElementById('ssched'); if (c && c.scrollIntoView) try { c.scrollIntoView({ block: 'nearest' }); } catch (e) {}
+  }, function(e){ busy(btn, false); if (err) err.textContent = e.message; else toast(e.message, true); });
+}
+
 /* ── the server ── */
 /* patch SUBSESS (owner 11/12: "keep subs signed in on portal"): "not active" signs the sub out only when it is real — this
    browser's copy is read again (another tab may have signed in anew), the session is checked (whoami) and the call is tried
@@ -1334,8 +1394,8 @@ function jobDetails(){
   var j = JOB.job, s = j.site || {}, pm = JOB.pm || {}, out = [];
   var msc = mySchedCard(); if (msc) out.push(msc);   /* patch SUBSCHED: 📅 My schedule for this job */
   var isc = inspCardSub(); if (isc) out.push(isc);   /* patch INSPECT2: 📋 Inspections on this job (my trade) + Request an inspection */
-  var sch = JOB.schedule || [];
-  out.push(card(t('schedule'), sch.length ? sch.map(function(x){ return lateRow(x, h('div', { class: 'line' }, [h('span', { text: dts(x.date) }), h('span', { text: [x.time && x.endTime ? x.time + '–' + x.endTime : x.time, x.title].filter(Boolean).join(' · ') })])); }) : [h('div', { class: 'empty', text: t('noWeek') })]));
+  var sch = JOB.schedule || [], ssc = ssCard();   /* patch SCHEDSYNC: 📅 Your schedule on <job> (my days + the job's key dates) — the old list when the server has no view */
+  if (ssc) out.push(ssc); else if (!JOB.ssched) out.push(card(t('schedule'), sch.length ? sch.map(function(x){ return lateRow(x, h('div', { class: 'line' }, [h('span', { text: dts(x.date) }), h('span', { text: [x.time && x.endTime ? x.time + '–' + x.endTime : x.time, x.title].filter(Boolean).join(' · ') })])); }) : [h('div', { class: 'empty', text: t('noWeek') })]));
   out.push(codesCard(j.id));   /* patch X10 */
   var rows = [['gate', s.gate], ['parking', s.parking], ['hours', s.hours], ['dumpster', s.dumpster], ['power', s.power], ['water', s.water], ['notes', s.notes]].filter(function(x){ return x[1]; });
   out.push(card(t('site'), rows.length ? [h('dl', { class: 'info' }, [].concat.apply([], rows.map(function(x){ return [h('dt', { text: t(x[0]) }), h('dd', { text: x[1] })]; })))] : [h('div', { class: 'empty', text: t('none') })]));

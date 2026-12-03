@@ -56,7 +56,8 @@ const KINDS = [   /* [kind, test on the words (file name + text), label] — the
   ['scope', /\bscope\s+of\s+work\b/i, 'Scope of work'],
   ['contract', /\bcontract\b|\bagreement\b/i, 'Contract'],
   ['proposal', /\bproposal\b|\bestimate\b/i, 'Proposal'],
-  ['purchase_order', /\bpurchase\s+order\b/i, 'Purchase order']   /* patch DOCFILL: a customer's PO (last: a contract that mentions a PO stays a contract) */
+  ['purchase_order', /\bpurchase\s+order\b/i, 'Purchase order'],   /* patch DOCFILL: a customer's PO (last: a contract that mentions a PO stays a contract) */
+  ['schedule', /\b(?:tentative|construction|project|job|production|master|baseline|work|proposed|preliminary|revised|updated)\s+schedule\b|\blook.?ahead\b|\bgantt\b|^\s*schedule\s*$|(?<!(?:payment|pay|draw|billing|values)\s)\bschedule(?:\s+v?\d+)?\s*(?:\.pdf)?$/im, 'Schedule']   /* patch SCHEDSYNC: a schedule paper (last: a contract that mentions the project schedule stays a contract; its file name / title names it) — never a schedule of values / payment schedule */
 ];
 const LABEL = {}; KINDS.forEach(function(k){ LABEL[k[0]] = k[2]; }); LABEL.other = 'Document';
 const SUB_KINDS = { lien: 1, sub_agreement: 1, work_order: 1, scope: 1 };
@@ -255,4 +256,65 @@ function scopeOf(lines){
   }
   return one(vals, function(v){ return low(v); });
 }
-module.exports = { parse, match, extract, isoOf, FILL_KINDS, addrKey, coKey, LABEL, SUB_KINDS, CUST_KINDS, SIGN_KINDS, SUBREF_KINDS, NOJOB_KINDS };
+/* ── patch SCHEDSYNC (owner 12/03: "If I enter PDFs with schedules, it should be read and used. If it says tentative it can be
+   tentative, unless the job is active"): extractSchedule(text, fileName) — a schedule paper's rows, next to DOCFILL's extract().
+   Each row: the task / phase, its start and end (or start + a duration in work days), the trade / sub when the line names one,
+   and whether it is a milestone (inspection, delivery, start, completion …). Dates are NEVER guessed: a date needs its year
+   (12/8 alone is not read); a task line with no date goes on needsDate for the PM. tentative = "tentative / proposed /
+   preliminary / draft" in the file name or the paper's first lines; grayco = GrayCo's own paper (its name / letterhead). The CRM
+   (index.html patch SCHEDSYNC, window._gcSchedFromDoc) puts the rows on the job's schedule. Never throws. ── */
+const SCH_DATE = /\b(\d{1,2})\/(\d{1,2})\/(\d{4}|\d{2})\b|\b(\d{4})-(\d{2})-(\d{2})\b|\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})\b/gi;
+const SCH_TRADES = ['demolition', 'demo', 'framing', 'roofing', 'roof', 'siding', 'gutters', 'windows', 'doors', 'insulation', 'drywall', 'paint', 'painting', 'flooring', 'tile', 'cabinets', 'countertops', 'trim', 'electrical', 'plumbing', 'hvac', 'mechanical', 'concrete', 'foundation', 'masonry', 'landscaping', 'excavation', 'mitigation', 'abatement', 'carpentry', 'fencing', 'steel', 'sprinkler', 'fire alarm', 'low voltage', 'glazing', 'millwork', 'appliances'];
+const SCH_KEY = /\b(project start|job start|start of (work|construction)|notice to proceed|mobiliz\w*|kick.?off|substantial(ly)? complet\w*|final complet\w*|completion|project (end|finish|complete)|final walk.?through|walk.?through|punch ?list walk|move.?in|turn.?over|hand.?over|close.?out|inspection|inspect\w*|deliver(y|ies|ed)?|milestone|permit)\b/i;
+const SCH_HEAD = /^(activity|task|task name|activity name|description|phase|name|start|finish|end|duration|id|wbs|printed|print date|run date|data date|date|page|project\s*(?:name|#|no\.?|:|$)|report|as of|prepared|layout|filter|total float|resource|trade|sub|notes?)\b|\bpage \d+ of \d+/i;
+function schIso(m){
+  let y, mo, d;
+  if (m[1]) { mo = +m[1]; d = +m[2]; y = +m[3]; if (y < 100) y += 2000; }
+  else if (m[4]) { y = +m[4]; mo = +m[5]; d = +m[6]; }
+  else { mo = MONTHS[low(m[7]).slice(0, 4)] || MONTHS[low(m[7]).slice(0, 3)]; d = +m[8]; y = +m[9]; }
+  if (!(y >= 2020 && y <= 2099 && mo >= 1 && mo <= 12 && d >= 1 && d <= 31)) return '';
+  const dt = new Date(Date.UTC(y, mo - 1, d)); if (dt.getUTCMonth() !== mo - 1) return '';
+  return y + '-' + String(mo).padStart(2, '0') + '-' + String(d).padStart(2, '0');
+}
+function schWorkEnd(start, n){ let d = new Date(start + 'T12:00:00Z'), c = 1; while (c < n) { d.setUTCDate(d.getUTCDate() + 1); const w = d.getUTCDay(); if (w !== 0 && w !== 6) c++; } return d.toISOString().slice(0, 10); }
+function schClean(t){ return s(t).replace(/^[\s\-–•*]*(?:[A-Z]{0,4}[\-.]?\d+(?:[.\-]\d+)*[\s.)\-:]+)?/, '').replace(/\s(on|from|to|thru|through|–|-|—)\s*$/i, '').replace(/[\s,;:|\-–—]+$/, '').replace(/\s+/g, ' ').trim(); }
+function extractSchedule(text, fileName){
+  try {
+    const t = s(text).replace(/\r/g, ''), nm = s(fileName).replace(/[_]+/g, ' ');
+    const head = nm + '\n' + t.slice(0, 3000);
+    const out = { kind: 'schedule', tentative: /\b(tentative|proposed|preliminary|prelim|draft)\b/i.test(head), grayco: /\bgray\s?co\b/i.test(head), rows: [], needsDate: [] };
+    const lines = t.split('\n').map(function(l){ return l.replace(/\s+/g, ' ').trim(); }).filter(Boolean);
+    let first = -1, last = -1; const seen = {};
+    lines.forEach(function(l, i){
+      SCH_DATE.lastIndex = 0; const ds = []; let m;
+      while ((m = SCH_DATE.exec(l))) { const d = schIso(m); if (d) ds.push({ d: d, i: m.index }); }
+      if (!ds.length || ds[0].i < 3) return;
+      const pre = l.slice(0, ds[0].i), rest = l.slice(ds[ds.length - 1].i).replace(SCH_DATE, ' ');
+      let name = schClean(pre); const tradeIn = function(x){ const lx = ' ' + low(x).replace(/[^a-z ]/g, ' ') + ' '; return SCH_TRADES.filter(function(w){ return lx.indexOf(' ' + w + ' ') > -1; })[0] || ''; };
+      if (!/[a-z].*[a-z].*[a-z]/i.test(name) || name.length > 120 || SCH_HEAD.test(name)) return;
+      const subM = /\b(?:by|sub|subcontractor|crew)\s*:?\s+([A-Z][A-Za-z0-9&'.\- ]{2,50}?(?:LLC|Inc\.?|Co\.?|Company|Corp\.?)?)\s*$/.exec(name) || /\(([A-Z][A-Za-z0-9&'.\- ]{2,50}(?:LLC|Inc\.?|Co\.?|Company|Corp\.?))\)/.exec(l);
+      let sub = subM ? s(subM[1]) : '';
+      if (sub && subM.index != null && subM[0] && name.indexOf(subM[0]) > -1) name = schClean(name.replace(subM[0], ''));
+      const du = /\b(\d{1,3})\s*(?:work\s*)?(?:d|days?|wd)\b/i.exec(rest) || /\b(\d{1,3})\s*(?:work\s*)?(?:d|days?|wd)\b/i.exec(pre.slice(name.length));
+      let start = ds[0].d, end = ds[1] ? ds[1].d : '';
+      if (end && end < start) end = '';
+      if (!end && du && +du[1] > 1 && +du[1] <= 260) end = schWorkEnd(start, +du[1]);
+      const k = low(name) + '|' + start; if (seen[k]) return; seen[k] = 1;
+      const trade = tradeIn(name) || tradeIn(rest);
+      out.rows.push({ name: name.slice(0, 120), start: start, end: end && end !== start ? end : '', days: du ? +du[1] : 0, trade: trade, sub: sub.slice(0, 80), milestone: SCH_KEY.test(name) || (/\bmilestone\b/i.test(l)) });
+      if (first < 0) first = i; last = i;
+    });
+    if (out.rows.length) {   /* a task line between the dated ones with no date of its own → "needs a date" (never guessed) */
+      for (let i = Math.max(0, first - 3); i <= Math.min(lines.length - 1, last + 3); i++) {
+        const l = lines[i]; SCH_DATE.lastIndex = 0; if (SCH_DATE.test(l)) continue;
+        const name = schClean(l.replace(/\b\d{1,2}\/\d{1,2}\b/g, ' ').replace(/\b(tbd|t\.b\.d\.|to be (scheduled|determined)|pending|n\/a)\b/ig, ''));
+        if (!/[a-z]{3}/i.test(name) || name.length > 90 || SCH_HEAD.test(name) || /gray\s?co|\bphone\b|\b\d{3}[-.]\d{3}[-.]\d{4}\b|tentative|schedule\b/i.test(l)) continue;
+        if (!/\b(tbd|t\.b\.d\.|to be (scheduled|determined)|pending)\b/i.test(l) && !SCH_KEY.test(name) && !SCH_TRADES.some(function(w){ return (' ' + low(name) + ' ').indexOf(' ' + w + ' ') > -1; })) continue;
+        out.needsDate.push({ name: name.slice(0, 120), trade: SCH_TRADES.filter(function(w){ return (' ' + low(name) + ' ').indexOf(' ' + w + ' ') > -1; })[0] || '', milestone: SCH_KEY.test(name) });
+      }
+    }
+    out.rows = out.rows.slice(0, 300); out.needsDate = out.needsDate.slice(0, 60);
+    return out;
+  } catch (e) { return { kind: 'schedule', tentative: false, grayco: false, rows: [], needsDate: [], error: s(e && e.message) }; }
+}
+module.exports = { extractSchedule, parse, match, extract, isoOf, FILL_KINDS, addrKey, coKey, LABEL, SUB_KINDS, CUST_KINDS, SIGN_KINDS, SUBREF_KINDS, NOJOB_KINDS };

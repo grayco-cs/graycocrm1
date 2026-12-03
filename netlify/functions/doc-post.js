@@ -57,7 +57,7 @@ async function readOne(it, b, data, getBuf){
   const M = DP.match(P, data, { pid: b.pid, subId: b.subId, text: tx.text + '\n' + s(it.name), audience: b.audience });
   let fill = null;
   try { if (M.audience !== 'sub') fill = DP.extract(tx.text, it.name, P); } catch (e) { fill = null; }   /* a sub's change order / work order is never the customer's contract */
-  return { ref: s(it.ref), name: clip(it.name, 140), ok: true, via: tx.via, read: { po: P.po, address: P.address, claim: P.claim, sub: P.names.sub, kind: P.kind, amount: P.amount, date: P.date, signed: P.signed, lien: P.lien, fill: fill }, match: M };
+  return { ref: s(it.ref), name: clip(it.name, 140), ok: true, via: tx.via, read: { po: P.po, address: P.address, claim: P.claim, sub: P.names.sub, kind: P.kind, amount: P.amount, date: P.date, signed: P.signed, lien: P.lien, fill: fill, schedule: P.kind === 'schedule' ? DP.extractSchedule(tx.text, it.name) : undefined }, match: M };   /* patch SCHEDSYNC: read.schedule — the CRM's window._gcSchedFromDoc puts it on the job's schedule */
 }
 exports.handler = async function(event){
   event = event || {};

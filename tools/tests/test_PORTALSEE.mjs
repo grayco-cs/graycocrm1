@@ -23,6 +23,10 @@ const SUPER = { id: 'U9', name: 'Sam Steel', email: 'super.sample@grayco-cs.com'
 function seed(job, settings){
   W.setDay(); W.seedSample({ photos: 4, crmDocs: false });
   const jobs = W.get('projects'), j = jobs.find(x => x.id === S.pid); Object.assign(j, job || {}); W.put('projects', jobs);
+  /* patch SCHEDSYNC: the customer sees today → +14 days, and the world's plan steps are all past — one upcoming step keeps the card */
+  const up = new Date(W.realNow() + 3 * 864e5).toISOString().slice(0, 10);
+  j.schedPlan.steps.push({ id: 'st5', name: 'Lobby tile', date: up, portal: true }); W.put('projects', jobs);
+  W.put('schedule', W.get('schedule').concat([{ id: 'sc5', pid: S.pid, tplTask: 'st5', task: 'Lobby tile', date: up }]));
   W.put('users', W.get('users').concat([SUPER]));
   if (settings) W.put('gc_portal_settings', settings);
   W.resetCaches();
