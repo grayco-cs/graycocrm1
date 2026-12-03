@@ -65,7 +65,7 @@ function writeDocs(next, rec){
 }
 function addDoc(rec){ return allDocs().then(function(all){ if (all.some(function(d){ return d && d.id === rec.id; })) return false; writeDocs(all.concat([rec]), rec); return true; }); }
 function setDoc(id, change){ return allDocs().then(function(all){ var hit = null; var next = all.map(function(d){ if (d && String(d.id) === String(id)) { hit = Object.assign({}, d); change(hit); hit.updatedAt = nowIso(); hit.savedAt = hit.updatedAt; return hit; } return d; }); if (hit) writeDocs(next, hit); return hit; }); }
-var CAT = { lien: 'Lien Waivers', sub_agreement: 'Sub Docs', change_order: 'Change Orders', work_order: 'Sub Docs', scope: 'Sub Docs', coi: 'Insurance Certs', w9: 'Sub Docs', plans: 'Plans/Drawings', addendum: 'Plans/Drawings', invoice: 'Invoices', permit: 'Permits', warranty: 'Warranty Docs', contract: 'Contracts', proposal: 'Contracts', other: 'Other' };
+var CAT = { lien: 'Lien Waivers', sub_agreement: 'Sub Docs', change_order: 'Change Orders', work_order: 'Sub Docs', scope: 'Sub Docs', coi: 'Insurance Certs', w9: 'Sub Docs', plans: 'Plans/Drawings', addendum: 'Plans/Drawings', invoice: 'Invoices', pay_app: 'Invoices', permit: 'Permits', warranty: 'Warranty Docs', contract: 'Contracts', proposal: 'Contracts', other: 'Other' };
 
 /* ── the sheet ── */
 function css(){
@@ -112,10 +112,11 @@ function open(o){
   sh.body.querySelector('[data-gcpd-make]').onclick = function(){ make({ pid: CTX.pid, subId: CTX.subId }); };
   var pk = sh.body.querySelector('[data-gcpd-pick]'); if (pk) pk.onclick = function(){ pickExisting(); };
   paintToday(); pull(); waitingNow();
+  try { if (W._gcDocUnify) { W._gcDocUnify.chooser(sh, o); W._gcDocUnify.needsJobInto(sh.body); } } catch (e) {}   /* patch DOCUNIFY: the job chooser */
   return sh;
 }
 /* ── one paper: store → read → post (certain) or ask (not certain) ── */
-function newCard(name){ var c = D.createElement('div'); c.className = 'gcpd-card'; c.setAttribute('data-gcpd-card', ''); c.innerHTML = '<b>' + esc(name) + '</b><div class="gcpd-mut" data-st>Reading…</div>'; (CARDS || D.body).appendChild(c); return c; }
+function newCard(name, host){   /* patch DOCUNIFY: host — the job page's strip */ var c = D.createElement('div'); c.className = 'gcpd-card'; c.setAttribute('data-gcpd-card', ''); c.innerHTML = '<b>' + esc(name) + '</b><div class="gcpd-mut" data-st>Reading…</div>'; (host || CARDS || D.body).appendChild(c); return c; }
 var ACCEPT = 'application/pdf,image/*,.pdf,.doc,.docx,.xls,.xlsx,.csv,.txt,.dwg,.zip,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 var BIG = +W.__gcpdBig || 40 * 1048576;   /* a plan set this big goes through the CRM's resumable big-plan upload (📐 Plan sets) */
 function files(list){
@@ -143,7 +144,7 @@ function scanned(list){
 }
 function storeFile(f, name){ if (typeof W._gcStoreFile !== 'function') return Promise.reject(new Error('file storage is not ready')); return Promise.resolve(W._gcStoreFile(f, { kind: 'doc', pid: CTX.pid || '', name: name })); }
 function one(it){
-  var card = newCard(it.name);
+  var card = newCard(it.name, it.host); it.card = card;   /* patch DOCUNIFY */
   var st = function(t){ var e = card.querySelector('[data-st]'); if (e) e.textContent = t; };
   if (it.file && it.file.size > BIG && typeof W._gcBigFile === 'function') return bigOne(card, it);
   var getRef = it.ref ? Promise.resolve({ ref: it.ref, type: it.mime, size: it.size }) : storeFile(it.file, it.name);
@@ -157,10 +158,13 @@ function one(it){
 function readAndGo(card, it, force){
   var st = function(t){ var e = card.querySelector('[data-st]'); if (e) e.textContent = t; };
   st('Reading…');
-  return post({ action: 'read', items: [{ ref: it.ref, name: it.name, mime: it.type }], pid: force.pid || CTX.pid, subId: force.subId || CTX.subId, audience: force.audience, kind: force.kind }).then(function(j){
+  return (it.preRead ? Promise.resolve({ ok: true, items: [it.preRead] }) : post({ action: 'read', items: [{ ref: it.ref, name: it.name, mime: it.type }], pid: force.pid || CTX.pid, subId: force.subId || CTX.subId, audience: force.audience, kind: force.kind })).then(function(j){ it.preRead = null;   /* patch DOCUNIFY: ↻ preview → Apply reads once */
     var r = j && j.ok && j.items && j.items[0];
     if (!r || !r.ok) { if (navigator.onLine === false || (j && j.error === 'No connection.') || /could not be read/.test(s(r && r.error))) return waitOffline(card, it); card.className = 'gcpd-card err'; st((r && r.error) || (j && j.error) || 'Could not read it.'); return; }
     var m = r.match; if (force.needsSign != null) m.needsSign = force.needsSign;
+    var DU = W._gcDocUnify;   /* patch DOCUNIFY: a paper from the job's documents whose kind is not clear → 📂 Unsorted; a picked job vs. a file naming another */
+    if (it.quiet && DU && DU.unsorted && m.job && m.job.certain && (m.kind === 'other' || (m.question && m.question.kind === 'kind'))) return DU.unsorted(card, it, m, r.read);
+    if (DU && DU.mismatch && m.certain) { var mm = DU.mismatch(card, it, m, r.read, force, function(f2){ it.force = f2; return readAndGo(card, it, f2); }, function(){ return postIt(card, it, m, r.read); }); if (mm) return mm; }
     if (it.photo && m.kind === 'other' && !r.read.po && !r.read.address) return photoGo(card, it, m, force);   /* a jobsite photo → GrayCo Photos */
     if (m.certain) return postIt(card, it, m, r.read);
     return ask(card, it, m, force);
@@ -196,12 +200,12 @@ function postIt(card, it, m, read){
   read = read || {};
   var p = m.job.pid ? (proj(m.job.pid) || { id: m.job.pid, name: '' }) : null, now = nowIso(), sb = m.sub && m.sub.id ? (subById(m.sub.id) || { id: m.sub.id, name: m.sub.name }) : null;
   var rec = p ? { id: it.docId || rid('pdoc_'), pid: s(p.id), name: it.name, cat: CAT[m.kind] || 'Other', type: it.type || 'application/pdf', size: it.size || 0, ref: it.ref, uploaded: now.slice(0, 10), uploadedAt: now, by: me(),
-    source: 'post-job-files', docKind: m.kind, savedAt: now, updatedAt: now, portalShare: false } : null;
+    source: 'post-job-files', docKind: m.kind, savedAt: now, updatedAt: now, portalShare: false, docRead: { at: now, by: me(), via: it.quiet ? 'intake' : 'post-job-files', kind: m.kind } } : null;   /* patch DOCUNIFY: read once */
   if (rec && m.dest.customer) Object.assign(rec, { portalShare: true });   /* the customer portal: through the portal's own gate (⏳ ✅ Approvals) — never live by itself */
   if (rec && m.dest.sub && sb) Object.assign(rec, { shareSubs: true, subOnly: s(sb.id), hideFromCustomer: true });
   if (rec && m.dest.subs) Object.assign(rec, { shareSubs: true });
   if (rec && sb && !m.dest.sub) rec.subId = s(sb.id);
-  var save = !rec ? Promise.resolve(null) : it.docId ? setDoc(it.docId, function(q){ ['portalShare', 'shareSubs', 'subOnly', 'hideFromCustomer', 'docKind'].forEach(function(k){ if (rec[k] != null) q[k] = rec[k]; }); }) : addDoc(rec);
+  var save = !rec ? Promise.resolve(null) : it.docId ? setDoc(it.docId, function(q){ ['portalShare', 'shareSubs', 'subOnly', 'hideFromCustomer', 'docKind', 'docRead'].forEach(function(k){ if (rec[k] != null && (rec[k] || !it.quiet)) q[k] = rec[k]; });   /* patch DOCUNIFY: a quiet read never turns a portal flag off */ }) : addDoc(rec);
   return Promise.resolve(save).then(function(){ return allDocs(); }).then(function(all){
     var vn = '';
     if (rec) try { var DV = W.GCDocVer, jobDocs = all.filter(function(d){ return d && String(d.pid) === String(p.id); }); if (DV) { var res = DV.resolve(jobDocs.filter(function(d){ return m.dest.customer ? d.portalShare === true : d.shareSubs === true && (!d.subOnly || d.subOnly === rec.subOnly); })); vn = DV.postNote(res, rec.id); } } catch (e) {}
@@ -220,6 +224,7 @@ function postIt(card, it, m, read){
       card.innerHTML = '<div data-gcpd-line>' + esc(line) + '</div>' + (note ? '<div class="gcpd-mut" data-gcpd-note>🔁 ' + esc(note) + '</div>' : '') + (rt.also ? '<div class="gcpd-mut" data-gcpd-also>' + esc(rt.also) + '</div>' : '') +
         '<div class="gcpd-mut">' + esc(it.name) + ' · ' + esc(m.noJob ? (m.sub && m.sub.why || '') : (m.job.why || '')) + '</div>' +
         '<div class="gcpd-row"><button type="button" class="gcpd-btn" data-gcpd-undo>↩ Undo (3 min)</button></div>';
+      try { if (W._gcDocUnify && W._gcDocUnify.chip) W._gcDocUnify.chip(card, it, p); } catch (e) {}   /* patch DOCUNIFY: the per-file job chip */
       var fillP = null; try { if (W._gcDocFill && p) fillP = W._gcDocFill.run({ card: card, it: it, m: m, read: read, p: p, rec: rec, docs: all }); } catch (e) {}   /* patch DOCFILL: the paper's values → the job */
       today(it.name, line.replace(/^✅ /, ''));
       var ub = card.querySelector('[data-gcpd-undo]'), ssId = sg && sg.id, custReq = sg && sg.custReq, gone = false;
@@ -229,7 +234,7 @@ function postIt(card, it, m, read){
         Promise.all([rec ? setDoc(rec.id, function(q){ q.portalShare = false; q.portalLive = false; q.shareSubs = false; q.archived = true; q.undoneAt = nowIso(); q.undoneBy = me(); }) : null,
           ssId ? post({ action: 'undo', id: ssId }) : null, custReq ? call('portal-sign', { action: 'void', id: custReq }) : null, rt.undo ? rt.undo() : null,
           fillP ? Promise.resolve(fillP).then(function(f){ return f && f.undo ? f.undo() : 0; }, function(){ return 0; }) : 0]).then(function(r5){   /* patch DOCFILL: the job's values go back too */
-          card.className = 'gcpd-card'; card.innerHTML = '<div data-gcpd-undone>↩ Undone — ' + esc(it.name) + ' is archived and off the portals. Nothing was sent.</div>' + (r5 && +r5[4] > 0 ? '<div class="gcpd-mut" data-gcdf-undone>The job’s values from this paper are back as they were.</div>' : '');
+          card.className = 'gcpd-card'; card.innerHTML = '<div data-gcpd-undone>↩ Undone — ' + esc(it.name) + ' is archived and off the portals. Nothing was sent.</div>' + (r5 && typeof r5[4] === 'string' ? '<div class="gcpd-mut" data-gcdu-undone>' + esc(r5[4]) + '</div>' : r5 && +r5[4] > 0 ? '<div class="gcpd-mut" data-gcdf-undone>The job’s values from this paper are back as they were.</div>' : '');
           today(it.name, 'undone');
         });
       };
@@ -241,7 +246,7 @@ function postIt(card, it, m, read){
 function route(m, it, rec, p, sb, read){
   var k = m.kind, now = nowIso(), amt = +m.amount || 0;
   try {
-    if (k === 'invoice' && p) {   /* a sub / supplier invoice → the sub-invoice router (it matches sub + job and asks the PM) or the supplier bills */
+    if ((k === 'invoice' || k === 'pay_app') && p && m.audience !== 'customer') {   /* patch DOCUNIFY: GrayCo's own invoice → 💰 Invoices (DOCFILL → _gcDocUnify.invoice) */   /* a sub / supplier invoice → the sub-invoice router (it matches sub + job and asks the PM) or the supplier bills */
       var vend = arr(crm().vendors).filter(function(v){ var n = low(v.company || v.name); return n && (low(m.vendor) === n || (sb && low(sb.company || sb.name) === n)); })[0];
       if (vend && !sb && typeof W._gcSaveSupplierBill === 'function') {
         return Promise.resolve(W._gcSaveSupplierBill({ vendor: s(vend.company || vend.name), vendorId: s(vend.id), pid: s(p.id), amt: amt, billNum: s(m.invNum), billDate: now.slice(0, 10), fileRef: it.ref, fileName: it.name, source: 'post-job-files' }))
@@ -289,6 +294,7 @@ function bigOne(card, it){
 var WAIT_KEY = 'gc_postjobfiles_wait';
 function waitList(){ return Promise.resolve(W.idbGet ? W.idbGet(WAIT_KEY) : null).then(function(v){ return Array.isArray(v) ? v : []; }, function(){ return []; }); }
 function waitOffline(card, it){
+  if (it.quiet) { try { card.remove(); } catch (e) {} return Promise.resolve(null); }   /* patch DOCUNIFY: read again when the job page sees it online */
   var row = { ref: it.ref, name: it.name, mime: it.type, size: it.size, force: it.force || {}, ctx: { pid: CTX.pid, subId: CTX.subId }, at: nowIso() };
   card.className = 'gcpd-card q'; card.setAttribute('data-gcpd-wait', ''); card.innerHTML = '<b>' + esc(it.name) + '</b><div class="gcpd-mut" data-st>📶 Saved on this phone — it is filed as soon as you are back online.</div>';
   return waitList().then(function(l){ if (!l.some(function(x){ return x.ref === row.ref; })) l.push(row); return W.idbSet ? W.idbSet(WAIT_KEY, l) : null; });
@@ -452,6 +458,6 @@ W.addEventListener('drop', function(e){
   if (!D.getElementById('gcpd-sheet')) open({ pid: pid });
   files(fl);
 });
-W._gcPostDoc = { open: open, make: make, files: files, pull: pull, attach: attach, canPost: canPost, _one: one, _setDoc: setDoc };   /* patch DOCFILL: _setDoc */
+W._gcPostDoc = { open: open, make: make, files: files, pull: pull, attach: attach, canPost: canPost, _one: one, _setDoc: setDoc, _ctx: function(o){ if (o) { if (o.pid != null) CTX.pid = s(o.pid); if (o.picked != null) CTX.picked = !!o.picked; } return CTX; } };   /* patch DOCUNIFY: _ctx (the job chooser) */   /* patch DOCFILL: _setDoc */
 })(window);
 </script>
