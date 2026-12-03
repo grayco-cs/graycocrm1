@@ -78,6 +78,7 @@ function css(){
 function run(o){
   var fill = o && o.read && o.read.fill, m = o && o.m, card = o && o.card;
   if (!fill || !m || !m.job || !m.job.pid || !card || !canFill()) return Promise.resolve(null);
+  if ((m.kind === 'invoice' || m.kind === 'pay_app') && fill.inv) return W._gcDocUnify && W._gcDocUnify.invoice ? W._gcDocUnify.invoice(o) : Promise.resolve(null);   /* patch DOCUNIFY: an invoice / pay application → 💰 Invoices */
   if (m.audience === 'sub') return Promise.resolve(null);   /* a sub's paper is the sub's cost, never the customer's contract */
   var pid = String(m.job.pid), it = o.it || {}, rec = o.rec || {}, file = s(it.name) || 'the paper', kindLbl = m.label || 'The paper';
   var p0 = proj(pid) || o.p; if (!p0) return Promise.resolve(null);

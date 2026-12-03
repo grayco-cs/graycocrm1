@@ -42,6 +42,7 @@ const KINDS = [   /* [kind, test on the words (file name + text), label] — the
   ['lien', /\blien\s*waiver|waiver\s+and\s+release|release\s+of\s+lien|\blien\s+release\b/i, 'Lien waiver'],
   ['coi', /certificate\s+of\s+(liability\s+)?insurance|\bacord\s*25\b/i, 'Certificate of insurance'],
   ['w9', /\bform\s*w-?9\b|request\s+for\s+taxpayer\s+identification/i, 'W-9'],
+  ['pay_app', /\bapplication\s+(?:and\s+certificate\s+)?for\s+payment\b|\bpay(?:ment)?\s*app(?:lication)?\b/i, 'Pay application'],   /* patch DOCUNIFY: a pay application (AIA G702 style) */
   ['sub_agreement', /\bsub(contract(or)?)?\s*agreement\b|\bsubcontract\b/i, 'Sub agreement'],
   ['work_order', /\bwork\s*order\b/i, 'Work order'],
   ['change_order', /\bchange\s*order\b/i, 'Change order'],
@@ -61,7 +62,7 @@ const KINDS = [   /* [kind, test on the words (file name + text), label] — the
 ];
 const LABEL = {}; KINDS.forEach(function(k){ LABEL[k[0]] = k[2]; }); LABEL.other = 'Document';
 const SUB_KINDS = { lien: 1, sub_agreement: 1, work_order: 1, scope: 1 };
-const SUBREF_KINDS = { invoice: 1, coi: 1, w9: 1 };   /* the sub / supplier is read (the invoice router, the sub's profile) — never posted to a portal */
+const SUBREF_KINDS = { invoice: 1, pay_app: 1, coi: 1, w9: 1 };   /* the sub / supplier is read (the invoice router, the sub's profile) — never posted to a portal */
 const NOJOB_KINDS = { coi: 1, w9: 1 };   /* a COI / W-9 belongs to the sub, not to a job */
 const CUST_KINDS = { contract: 1, proposal: 1, warranty: 1 };
 const SIGN_KINDS = { lien: 1, sub_agreement: 1, change_order: 1, work_order: 1 };
@@ -93,8 +94,17 @@ function parse(text, fileName){
     kind: kind, kinds: kinds, label: LABEL[kind] || 'Document', lien: lien, amount: amount || null, date: date,
     signed: /\/s\/\s*\S|\bsigned\s+by\s*:?\s*[A-Z][a-z]|\bdigitally\s+signed\b|\belectronically\s+signed\b/.test(t),
     sideSub: /\bsub-?contractor\b/i.test(t), sideCust: /\b(home)?owner\b|\bcustomer\b/i.test(t),
+    fromUs: fromUs(t), toUs: toUs(t),   /* patch DOCUNIFY: an invoice / pay application GrayCo issued (to its customer) vs one billed TO GrayCo (a sub / supplier) */
     text: t.length > 0
   };
+}
+/* patch DOCUNIFY: who issued an invoice / pay application — GrayCo's own letterhead or "Contractor: GrayCo" (to the customer), or a
+   paper that bills GrayCo ("Bill to: GrayCo", "To: GrayCo") — a sub's or a supplier's. */
+function toUs(t){ return /^\s*(?:bill(?:ed)?\s*to|sold\s*to|to|invoice\s*to|customer|owner|general\s+contractor|gc)\s*:?[^\n]{0,40}grayco/im.test(s(t)); }
+function fromUs(t){
+  t = s(t); if (toUs(t)) return false;
+  const top = t.split('\n').map(function(l){ return l.trim(); }).filter(Boolean).slice(0, 3).join('\n');
+  return /grayco/i.test(top) || /^\s*(?:contractor|from|remit\s*to|bill\s*from|payable\s+to)\s*:?[^\n]{0,40}grayco/im.test(t);
 }
 function jobAddr(p){ return s(p.address || p.jobAddress); }
 function jobPo(p){ return s(p.autoPO || p.po); }
@@ -137,10 +147,11 @@ function match(P, data, opts){
   /* the audience */
   let kind = P.kind, audience = SUB_KINDS[kind] ? 'sub' : CUST_KINDS[kind] ? 'customer' : /^(plans|addendum)$/.test(kind) ? 'plans' : kind === 'change_order' ? '' : 'office';
   if (kind === 'change_order') audience = P.sideSub && !P.sideCust ? 'sub' : P.sideCust && !P.sideSub ? 'customer' : (opts.subId ? 'sub' : '');
+  if ((kind === 'invoice' || kind === 'pay_app') && P.fromUs) audience = 'customer';   /* patch DOCUNIFY: GrayCo's own invoice → the job's 💰 Invoices (the customer's) */
   if (opts.audience === 'sub' || opts.audience === 'customer') audience = opts.audience;
   /* the sub (sub papers; and who sent an invoice / COI / W-9) */
   let sub = { id: '', name: '', certain: false, why: '', candidates: [] };
-  if (audience === 'sub' || SUBREF_KINDS[kind]) {
+  if (audience === 'sub' || (SUBREF_KINDS[kind] && audience !== 'customer')) {
     if (s(opts.subId)) { const r = subs.find(function(x){ return s(x.id) === s(opts.subId); }); if (r) sub = { id: s(r.id), name: s(r.company || r.name), certain: true, why: 'posted for this sub', candidates: [] }; }
     if (!sub.id) {
       const named = coKey(P.names.sub);
@@ -157,8 +168,8 @@ function match(P, data, opts){
       if (!sub.id) sub.why = jobHits.length > 1 ? 'two subs fit' : 'no sub name matched';
     }
   }
-  const kindClear = kind !== 'other' && !(P.kinds.length > 1 && !SUB_KINDS[kind] && !CUST_KINDS[kind] && kind !== 'change_order' && kind !== 'plans' && kind !== 'addendum' && kind !== 'invoice' && kind !== 'permit' && kind !== 'purchase_order');
-  const dest = { job: true, sub: audience === 'sub', subs: audience === 'plans', customer: audience === 'customer' };
+  const kindClear = kind !== 'other' && !(P.kinds.length > 1 && !SUB_KINDS[kind] && !CUST_KINDS[kind] && kind !== 'change_order' && kind !== 'plans' && kind !== 'addendum' && kind !== 'invoice' && kind !== 'pay_app' && kind !== 'permit' && kind !== 'purchase_order');
+  const dest = { job: true, sub: audience === 'sub', subs: audience === 'plans', customer: audience === 'customer' && kind !== 'invoice' && kind !== 'pay_app' };   /* patch DOCUNIFY: a customer invoice shows in the portal's Invoices (its PDF there), not twice */
   const needsSign = !!SIGN_KINDS[kind] && audience !== 'customer' ? !P.signed : (audience === 'customer' && /^(contract|change_order)$/.test(kind) && !P.signed);
   /* the ONE question (the first thing not certain) */
   let question = null;
@@ -177,7 +188,7 @@ function match(P, data, opts){
    and the paper says it once (two different values for the same thing → nothing). Never a guess: a field the paper does not clearly state
    is left out, and the CRM leaves that job field alone.
      extract(text, fileName, parsed) → null | { kind, signed, contract?, po?, start?, end?, client?, scope?, co?: { num, amount, signed, desc } } */
-const FILL_KINDS = { contract: 1, proposal: 1, change_order: 1, purchase_order: 1 };
+const FILL_KINDS = { contract: 1, proposal: 1, change_order: 1, purchase_order: 1, invoice: 1, pay_app: 1 };   /* patch DOCUNIFY: + invoice, pay_app */
 const MONTHS = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, sept: 9, oct: 10, nov: 11, dec: 12 };
 const DATE_RE = /(\d{1,2})\/(\d{1,2})\/(\d{2}|\d{4})\b|\b(\d{4})-(\d{2})-(\d{2})\b|\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})\b/i;
 function isoOf(m){
@@ -215,6 +226,7 @@ function extract(text, fileName, P){
   const lines = t.split('\n').map(function(l){ return l.replace(/\s+/g, ' ').trim(); }).filter(Boolean);
   const signed = !!P.signed || /\b([Ss]igned|[Aa]ccepted|[Aa]pproved)\s+([Aa]nd\s+[Aa]greed\s+)?[Bb]y\s*:?\s*(\/s\/\s*)?[A-Z][a-z]/.test(t) || /\b(owner|customer|client|homeowner)(['’]s)?\s+signature\s*:?\s*\/s\/\s*\S/i.test(t);
   const out = { kind: kind, signed: signed };
+  if (kind === 'invoice' || kind === 'pay_app') { out.inv = invoiceOf(t, lines, kind, fileName); return out; }   /* patch DOCUNIFY */
   if (kind === 'proposal' && !signed) { out.skipped = 'not signed'; return out; }   /* an estimate / proposal only counts once it is signed */
   if (kind === 'change_order') {
     const nm = /\bchange\s*order\s*(?:#|no\.?|number)\s*:?\s*([A-Z]{0,3}-?\d{1,4}[A-Z]?)\b/i.exec(t) || /\bCO\s*(?:#|no\.?)\s*:?\s*(\d{1,4})\b/.exec(t) || /\bchange\s*order\s*(?:#|no\.?|number)?\s*[-_ ]?\s*(\d{1,4})\b/i.exec(s(fileName).replace(/[_]+/g, ' '));
@@ -243,6 +255,35 @@ function extract(text, fileName, P){
   if (cl) out.client = cl;
   const sc = scopeOf(lines); if (sc) out.scope = sc;
   return out;
+}
+/* ── patch DOCUNIFY (owner 12/3: "I entered a payment application and invoice into the documents; it should be creating the invoice in
+   Invoices too"): what an invoice / pay application STATES — each value only when a label says it plainly, once.
+     { num, payApp, date, due, amountDue, periodFrom, periodTo, retainage, contractToDate, final, draft, issued, payment{amount,date,check} } */
+function invoiceOf(t, lines, kind, fileName){
+  const o = {};
+  const nm = /\binvoice\s*(?:#|no\.?|number)\s*:?\s*([A-Z0-9][A-Z0-9-]{1,19})\b/i.exec(t); if (nm) o.num = s(nm[1]);
+  const pa = /\b(?:application|pay(?:ment)?\s*app(?:lication)?)\s*(?:#|no\.?|number)\s*:?\s*(\d{1,4})\b/i.exec(t) || (kind === 'pay_app' ? /\bpay\s*app(?:lication)?\s*[-_ #]*(\d{1,4})\b/i.exec(s(fileName).replace(/[_]+/g, ' ')) : null);
+  if (pa) o.payApp = String(+pa[1]);
+  const dt = dateAfter(lines, /\b(?:invoice\s+date|application\s+date|date\s+of\s+(?:invoice|application)|^date)\b/i); if (dt) o.date = dt;
+  const du = dateAfter(lines, /\b(?:due\s+date|payment\s+due(?:\s+by|\s+on)?|due\s+by)\b/i); if (du) o.due = du;
+  const pt = dateAfter(lines, /\b(?:period\s+(?:to|ending|end|through|thru)|application\s+period\s+to|work\s+(?:through|thru)|billing\s+period\s+(?:to|ending))\b/i); if (pt) o.periodTo = pt;
+  const pf = dateAfter(lines, /\b(?:period\s+from|billing\s+period\s+from)\b/i); if (pf) o.periodFrom = pf;
+  const due = labelled(lines, /\b(?:current\s+payment\s+due|amount\s+due(?:\s+this\s+(?:invoice|application|period))?|total\s+(?:amount\s+)?due|balance\s+due|amount\s+of\s+this\s+(?:invoice|application)|invoice\s+(?:total|amount)|total\s+this\s+(?:invoice|application))\b\s*:?/i, /\bpaid\b|\breceived\b|previous|prior|retain/i);
+  if (due != null && due > 0) o.amountDue = due;
+  else if (kind === 'invoice') { const tt = labelled(lines, /^(?:grand\s+)?total\b\s*:?/i, /sub-?\s*total|\btax\b|\bpaid\b/i); if (tt != null && tt > 0) o.amountDue = tt; }
+  const rt = labelled(lines, /\b(?:total\s+)?(?:retainage|retention)\b(?:\s+(?:held|withheld|to\s+date|amount))?\s*:?/i, /\%\s*$|\brelease/i); if (rt != null && rt > 0) o.retainage = rt;
+  const cs = labelled(lines, /\bcontract\s+sum\s+to\s+date\b\s*:?/i); if (cs != null && cs > 0) o.contractToDate = cs;
+  const pr = labelled(lines, /\b(?:payment\s+received|amount\s+(?:paid|received)|paid\s+(?:on|by)\s+check|payment\s+of)\b\s*:?/i, /\bdue\b|previous\s+(?:certificates|payments)\b/i);
+  if (pr != null && pr > 0) {
+    const pl = lines.filter(function(l){ return /\b(?:payment\s+received|amount\s+(?:paid|received)|paid\s+(?:on|by)\s+check|payment\s+of)\b/i.test(l); }).join(' ');
+    const ck = /\bche(?:ck|que)\s*(?:#|no\.?|number)?\s*:?\s*(\d{2,10})\b/i.exec(pl) || /\bche(?:ck|que)\s*(?:#|no\.?|number)\s*:?\s*(\d{2,10})\b/i.exec(t);
+    const pd = DATE_RE.exec(pl.replace(/\$\s?[\d,]+(\.\d{1,2})?/g, ' '));
+    o.payment = { amount: pr, date: pd ? isoOf(pd) : '', check: ck ? s(ck[1]) : '' };
+  }
+  o.final = /\bfinal\s+(?:invoice|pay(?:ment)?\s*app(?:lication)?|application|billing|payment\s+application)\b/i.test(t);
+  o.draft = /\bdraft\b|\bpro[\s-]?forma\b|\bnot\s+an\s+invoice\b|\bestimate\s+only\b/i.test(t);
+  o.issued = !o.draft && !!(o.num || o.payApp) && !!o.date && o.amountDue > 0;   /* a final, issued paper: its number, its date, the amount due — else a draft */
+  return o;
 }
 /* "Scope of work: …" (and the lines under it, up to the next "Label:" line) */
 function scopeOf(lines){

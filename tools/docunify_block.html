@@ -1,0 +1,558 @@
+<script id="gc-patch-docunify">
+/* patch DOCUNIFY (owner 12/3): "I entered a payment application and invoice into the documents; it should be creating the invoice in Invoices
+   too. It should be doing the document reading when I enter into CRM directly, always, so it should put it into the portal when I make
+   documents too. Everything should be working together." — and: "The way documents get into the system is uploading them, and they get read
+   by the CRM and put where they need to go. If they don't find a home, they go into documents on the job with no placement … Notify the PM".
+
+   ONE intake path. Every way a paper lands on a job ends in the job's documents (projectDocs): the job's Files & Docs / Docs upload, ✍️
+   Customer papers, estimate / proposal files, GrayCo Field uploads and scans, the e-mail / Google Docs inbox once filed, the papers the CRM
+   makes. A NEW paper there (seen by this page after it opened, made after DOCUNIFY went live, never read) is read ONCE through the same
+   reader as 📄 Post job files (doc-post.js read → classify + DOCFILL extract → fill / invoice / portal post + version rules — window.
+   _gcPostDoc._one with the paper's own record, so nothing is added twice). Each paper is marked (doc.docRead) — never read or posted again.
+     · quiet: no sheet. What it did / asks shows as the same small cards (Use / Keep, ↩ Undo 3 min) in "📄 From this job's documents" on
+       the job page; a card with nothing to say goes away by itself. A paper read here never asks for a signature (no outbound notice).
+     · a paper the CRM MADE (an invoice from 💰 Invoices, a change order, a proposal, ✍️ Customer papers, a sub scope …): the CRM knows
+       what it is — posted straight to its place (a proposal file → the customer portal through its own ✅ gate; a sub scope → that sub);
+       one already in a portal (sent to sign, signed in a portal) is only marked.
+     · the job is sure but the kind is not → "📂 Unsorted" on the job (no portal, nothing changed): "Put in →" (a section, or ➕ New
+       category, company-wide in gc_doc_categories {id, name, customerVisible, order}; doc.portalSection = its id) runs the normal placement.
+       The job's PM gets ONE notice (in-app To-Do; a phone push only Monday–Friday). A paper with no job → a "Document needs a job" To-Do
+       and a job picker in 📄 Post job files. What a person picks is remembered (gc_doc_hints: the file-name pattern / the sender →
+       that kind or category): the next similar paper is placed by itself, with ↩ Undo.
+   Invoices / pay applications (doc-post.js read.fill.inv): GrayCo's own → the job's 💰 Invoices (window._setInvoices — the CRM's record
+   shape and save; "sent" when the paper is an issued invoice with number, date and amount due, else "draft"); the paper is its PDF and the
+   customer portal lists it like any CRM invoice. The same number / pay-app # (or a QuickBooks invoice with the same amount and date) → linked,
+   never a copy; a different amount → Use / Keep; a payment the paper states → "Record payment $X?" — only on that tap. A sub's invoice →
+   the sub-invoice router (as today). ↩ Undo voids (archives) the invoice, never deletes. Where it came from stays on it (fromDoc).
+   ↻ Read job documents (staff): the papers already on the job that were never read — a preview of what each would do, then Apply.
+   Who: the roles that may post job files (window._gcPostDoc.canPost — never by name). No timers: the page's own render hook and 'online'. */
+(function(W){
+'use strict';
+if (W.__GC_DOCUNIFY__) return; W.__GC_DOCUNIFY__ = true;
+var D = document, SINCE = +W.__GC_DOCUNIFY_SINCE__ || Date.parse('2026-12-03T12:00:00Z'), FRESH_MS = 2 * 864e5;
+function s(v){ return v == null ? '' : String(v).trim(); }
+function low(v){ return s(v).toLowerCase(); }
+function arr(v){ return Array.isArray(v) ? v.filter(function(x){ return x && typeof x === 'object'; }) : []; }
+function esc(v){ return s(v).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function crm(){ return W._crm || {}; }
+function proj(pid){ return arr(crm().projects).filter(function(p){ return String(p.id) === String(pid); })[0] || null; }
+function nowIso(){ return new Date().toISOString(); }
+function today(){ var d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+function rid(p){ return p + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
+function me(){ try { var u = W._gcMeUser && W._gcMeUser(); if (u && u.name) return s(u.name); } catch (e) {} try { return s(W.__GC_AUTH__ && W.__GC_AUTH__.email()); } catch (e) { return ''; } }
+function myEmail(){ try { return low(W.__GC_AUTH__ && W.__GC_AUTH__.email()); } catch (e) { return ''; } }
+function num(v){ var n = parseFloat(String(v == null ? '' : v).replace(/[$,\s]/g, '')); return isFinite(n) ? n : 0; }
+function money(v){ var n = Math.round(num(v) * 100) / 100; return '$' + n.toLocaleString('en-US', { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 }); }
+function dateTxt(v){ var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s(v)); if (!m) return s(v); return new Date(+m[1], +m[2] - 1, +m[3]).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }); }
+function canRead(){ try { return !!(W._gcPostDoc && W._gcPostDoc.canPost && W._gcPostDoc.canPost()); } catch (e) { return false; } }
+function PD(){ return W._gcPostDoc || {}; }
+function setDoc(id, fn){   /* Post job files' own save (IndexedDB + the screen + the cloud); a paper only on the screen yet → the screen's list */
+  return Promise.resolve(PD()._setDoc ? PD()._setDoc(id, fn) : null).then(function(hit){
+    if (hit) return hit; var d0 = docById(id); if (!d0 || typeof W._setProjectDocs !== 'function') return null;
+    var out = JSON.parse(JSON.stringify(d0)); fn(out); out.updatedAt = nowIso(); out.savedAt = out.updatedAt;
+    W._setProjectDocs(function(prev){ return (Array.isArray(prev) ? prev : []).map(function(d){ return d && String(d.id) === String(id) ? out : d; }); });
+    if (LIST) LIST = LIST.map(function(d){ return d && String(d.id) === String(id) ? out : d; });
+    return out;
+  }, function(){ return null; });
+}
+var LIST = null;   /* the job documents as last written (IndexedDB 'projectDocs' — every upload path writes it) */
+function docsAll(){ if (LIST) return LIST; var g = arr(W._gcProjectDocs); return g.length ? g : arr(crm().projectDocs); }
+function docById(id){ return docsAll().filter(function(d){ return String(d.id) === String(id); })[0] || null; }
+function hasRef(d){ return /^sb:crm-files\/[0-9a-f]{64}\.[a-z0-9]{1,8}$/.test(s(d && d.ref)); }
+function dataUrl(d){ var v = s(d && (d.data || d.url)); return /^data:[a-z]+\/[a-z0-9.+-]+;base64,/i.test(v) ? v : ''; }
+function docName(d){ return s(d && (d.name || d.fileName || d.title)) || 'Document'; }
+function docAt(d){ return Date.parse(s(d && (d.uploadedAt || d.savedAt || d.createdAt || d.at))) || Date.parse(s(d && d.uploaded) + 'T12:00:00') || 0; }
+function kv(k){ return Promise.resolve(W.idbGet ? W.idbGet(k) : null).then(function(v){ if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { v = null; } } return v; }, function(){ return null; }); }
+function kvPut(k, v){ try { if (W.idbSet) W.idbSet(k, v); } catch (e) {} try { if (W._supaUpsert) W._supaUpsert(k, v); } catch (e) {} }
+var LABEL = { contract: 'Contract', proposal: 'Proposal', change_order: 'Change order', purchase_order: 'Purchase order', invoice: 'Invoice', pay_app: 'Pay application',
+  lien: 'Lien waiver', sub_agreement: 'Sub agreement', work_order: 'Work order', scope: 'Scope of work', plans: 'Plans', addendum: 'Addendum', permit: 'Permit', inspection: 'Inspection',
+  warranty: 'Warranty', receipt: 'Receipt', claim: 'Insurance claim paper', coi: 'Certificate of insurance', w9: 'W-9' };
+
+function css(){
+  if (D.getElementById('gcdu-css')) return;
+  var st = D.createElement('style'); st.id = 'gcdu-css';
+  st.textContent = '.gcdu{margin:8px 0;border:1px solid #E2DCCD;border-radius:12px;padding:8px 12px;background:#fff;color:#14202E;font:14px/1.45 Inter,-apple-system,sans-serif}.gcdu:empty{display:none}' +
+    '.gcdu-hd{display:flex;flex-wrap:wrap;align-items:center;gap:8px}.gcdu-hd b{flex:1 1 200px;font-size:14px}.gcdu .gcpd-card{border:1px solid #E2DCCD;border-radius:12px;padding:10px 12px;margin:8px 0;overflow-wrap:anywhere}' +
+    '.gcdu .gcpd-card.ok{border-color:#86efac;background:#f0fdf4}.gcdu .gcpd-card.q{border-color:#fcd34d;background:#fffbeb}.gcdu .gcpd-card.err{border-color:#fca5a5;background:#fef2f2}.gcdu .gcpd-mut,.gcdu-mut{color:#55626F;font-size:12px}' +
+    '.gcdu .gcpd-row{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0}.gcdu .gcpd-btn,.gcdu-btn{min-height:40px;border:1px solid #C9C2B2;border-radius:10px;background:#fff;color:#14202E;font:600 13px Inter,-apple-system,sans-serif;padding:0 12px;cursor:pointer}' +
+    '.gcdu-btn.g{background:#16a34a;border-color:#15803d;color:#fff}.gcdu select,.gcdu input[type=text]{min-height:40px;border:1px solid #C9C2B2;border-radius:8px;padding:0 8px;font:13px inherit;max-width:100%;box-sizing:border-box}' +
+    '.gcdu-chips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}.gcdu-chip{min-height:40px;max-width:100%;border:1px solid #C9C2B2;border-radius:999px;background:#fff;color:#14202E;font:600 13px Inter,-apple-system,sans-serif;padding:0 12px;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.gcdu-chip.on{background:#0F1D2F;border-color:#0F1D2F;color:#fff}' +
+    '.gcdu input[type=search]{width:100%;min-height:44px;border:1px solid #C9C2B2;border-radius:10px;padding:0 10px;font:15px Inter,-apple-system,sans-serif;box-sizing:border-box}.gcdu-list{display:flex;flex-direction:column;gap:6px;margin-top:6px}' +
+    '.gcdu-job{display:flex;flex-direction:column;align-items:flex-start;text-align:left;min-height:52px;width:100%;box-sizing:border-box;border:1px solid #E2DCCD;border-radius:10px;background:#fff;padding:8px 12px;cursor:pointer;font:14px Inter,-apple-system,sans-serif;color:#14202E}.gcdu-job span{color:#55626F;font-size:12px;overflow-wrap:anywhere}' +
+    '.gcdu-ch{max-width:100%;box-sizing:border-box}.gcdu-field .gcpd-in{max-width:520px}.gcdu-field .gcpd-in,.gcdu-field .gcpd-bd{overflow-x:hidden}.gcdu-field .gcpd-two{grid-template-columns:1fr 1fr}' +
+    '.gcdu-u{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;padding:6px 0;border-top:1px solid #F1ECE0}.gcdu-u>span{flex:1 1 200px;min-width:0;overflow-wrap:anywhere}.gcdu-pv{margin:4px 0 4px 14px;font-size:13px}';
+  D.head.appendChild(st);
+}
+
+/* ── the job's strip: "📄 From this job's documents" (cards, 📂 Unsorted, ↻ Read job documents) ── */
+var HOST = {};
+function hostFor(pid){
+  pid = s(pid); css();
+  if (!HOST[pid]) {
+    var h = D.createElement('div'); h.className = 'gcdu'; h.setAttribute('data-gcdu-host', pid); h.setAttribute('data-gc-keep', '1'); h.setAttribute('data-gcnav-ignore', '1');
+    h.innerHTML = '<div class="gcdu-hd" data-gcdu-head></div><div data-gcdu-unsorted></div><div data-gcdu-prev></div><div data-gcdu-cards></div>';
+    HOST[pid] = h;
+  }
+  return HOST[pid];
+}
+function cardsOf(pid){ return hostFor(pid).querySelector('[data-gcdu-cards]'); }
+function openPid(){ try { var op = W._gcOpenProject; return op && op.id ? s(op.id) : ''; } catch (e) { return ''; } }
+function unread(pid){ return docsAll().filter(function(d){ return s(d.pid) === s(pid) && !d.docRead && d.deleted !== true && d.archived !== true && !d.unsorted && (hasRef(d) || dataUrl(d) || known(d)); }); }
+function unsortedOf(pid){ return docsAll().filter(function(d){ return s(d.pid) === s(pid) && d.unsorted === true && d.deleted !== true && d.archived !== true; }); }
+function paintHead(pid){
+  var h = hostFor(pid), hd = h.querySelector('[data-gcdu-head]'), n = canRead() ? unread(pid).length : 0;
+  var sig = n + '|' + canRead(); if (hd.__sig === sig) return; hd.__sig = sig;
+  hd.innerHTML = n ? '<b>📄 From this job’s documents</b><button type="button" class="gcdu-btn" data-gcdu-readall>↻ Read job documents (' + n + ')</button>' : '';
+  var b = hd.querySelector('[data-gcdu-readall]'); if (b) b.onclick = function(){ preview(pid); };
+}
+function place(){
+  var pid = openPid(); if (!pid || !canRead()) return;
+  var h = hostFor(pid); paintHead(pid); paintUnsorted(pid);
+  var busy = h.querySelector('[data-gcdu-cards]').children.length || h.querySelector('[data-gcdu-prev]').children.length || h.querySelector('[data-gcdu-unsorted]').children.length || h.querySelector('[data-gcdu-readall]');
+  if (!busy) { if (h.parentNode) h.remove(); return; }
+  var a = D.querySelector('main .gc-jobhead') || D.querySelector('.gc-jobhead');
+  if (a && a.parentNode && (h.parentNode !== a.parentNode || a.nextSibling !== h)) a.parentNode.insertBefore(h, a.nextSibling);
+  else if (!a && !h.parentNode) { var m = D.querySelector('main'); if (m) m.insertBefore(h, m.firstChild); }
+}
+
+/* ── a paper the CRM made: it knows what it is ── */
+function known(d){
+  var src = low(d.source), by = low(d.by), cat = low(d.cat), ty = low(d.type);
+  if (src === 'post-job-files') return { kind: s(d.docKind) || 'other', act: 'mark', why: 'posted with 📄 Post job files' };
+  if (ty === 'invoice' || d.invId) return { kind: 'invoice', act: 'mark', why: 'made in 💰 Invoices (the portal lists the invoice)' };
+  if (ty === 'co' || d.coId) return { kind: 'change_order', act: 'mark', why: 'made from the job’s change order' };
+  if (d.sentForSignature === true || /sent to the customer to sign/.test(by)) return { kind: 'customer_paper', act: 'mark', why: 'sent to the customer to sign (✍️ Customer papers)' };
+  if (/^(portal-signature|walkthrough)/.test(src) || /\((customer|sub) portal\)/.test(by) || d.signedAt) return { kind: 'signed', act: 'mark', why: 'signed in a portal' };
+  if (src === 'estin' || /grayco template/.test(by) || (cat === 'proposals' && (ty === 'estimate' || d.estId || d.estimateId))) return { kind: 'proposal', act: 'customer', why: 'a proposal the CRM made' };
+  if (cat === 'sub scope' || by === 'sub agreement') return { kind: 'scope', act: 'sub', why: 'a sub scope the CRM made' };
+  if (cat === 'estimates' || src === 'companycam' || cat === 'companycam' || /photo/.test(cat) || ty === 'estimate') return { kind: 'internal', act: 'mark', why: 'kept on the job (internal)' };
+  return null;
+}
+function generated(d, k){
+  var at = nowIso(), by = me(), did = '';
+  return setDoc(d.id, function(q){
+    if (q.docRead) return;
+    q.docRead = { at: at, by: by, via: 'generated', kind: k.kind, why: k.why };
+    if (k.act === 'customer' && (hasRef(q) || dataUrl(q)) && q.portalShare !== true && q.hideFromCustomer !== true && q.estinWaiting !== true) { q.portalShare = true; q.docKind = k.kind; did = 'customer'; }   /* through the portal's own ✅ gate */
+    if (k.act === 'sub') { var nm = low(q.sub || q.subName), sb = arr(crm().subs).concat(arr(crm().vendors)).filter(function(x){ return nm && low(x.company || x.name) === nm; })[0]; if (sb) { q.shareSubs = true; q.subOnly = s(sb.id); q.hideFromCustomer = true; did = 'sub'; } }
+  }).then(function(){ return { generated: true, did: did }; });
+}
+
+/* ── a stored copy for a paper kept inline (data: URL) so the reader can open it ── */
+function ensureRef(d){
+  if (hasRef(d)) return Promise.resolve(s(d.ref));
+  var u = dataUrl(d); if (!u || u.length > 28e6 || typeof W._gcStoreFile !== 'function') return Promise.resolve('');
+  try {
+    var m = /^data:([^;]+);base64,(.*)$/i.exec(u), b = atob(m[2]), a = new Uint8Array(b.length); for (var i = 0; i < b.length; i++) a[i] = b.charCodeAt(i);
+    var f = new File([a], docName(d), { type: m[1] });
+    return Promise.resolve(W._gcStoreFile(f, { kind: 'doc', pid: s(d.pid), name: docName(d) })).then(function(meta){ if (!meta || !meta.ref) return ''; d.ref = meta.ref; return setDoc(d.id, function(q){ q.ref = meta.ref; }).then(function(){ return meta.ref; }); }, function(){ return ''; });
+  } catch (e) { return Promise.resolve(''); }
+}
+
+/* ── learned placements (gc_doc_hints) and custom categories (gc_doc_categories) ── */
+function pat(name){ return low(name).replace(/\.[a-z0-9]{2,5}$/, '').replace(/\d+/g, '#').replace(/[^a-z#]+/g, ' ').replace(/\s+/g, ' ').trim(); }
+function sender(d){ return low(d && (d.from || d.sender || d.fromEmail || d.emailFrom)); }
+var HINTS = null, CATS = null;
+function hints(){ return HINTS ? Promise.resolve(HINTS) : kv('gc_doc_hints').then(function(v){ HINTS = arr(v); return HINTS; }); }
+function cats(){ return CATS ? Promise.resolve(CATS) : kv('gc_doc_categories').then(function(v){ CATS = arr(v).concat(arr(crm().gc_doc_categories)).filter(function(c, i, a){ return c.id && a.findIndex(function(y){ return y.id === c.id; }) === i; }); return CATS; }); }
+function hintFor(d){ return hints().then(function(L){ var p = pat(docName(d)), f = sender(d); return L.filter(function(h){ return h.undone !== true && ((p.length >= 4 && h.pat === p) || (f && h.from === f)); }).slice(-1)[0] || null; }); }
+function learn(d, to){
+  return hints().then(function(L){ var p = pat(docName(d)), f = sender(d); L = L.filter(function(h){ return !(h.pat === p && (!f || h.from === f)); });
+    L.push(Object.assign({ id: rid('dh_'), pat: p, from: f, file: docName(d), by: me(), at: nowIso() }, to)); HINTS = L.slice(-300); kvPut('gc_doc_hints', HINTS); });
+}
+function addCat(name, vis){ return cats().then(function(L){ var c = { id: 'cat_' + low(name).replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 40) + '_' + Date.now().toString(36).slice(-4), name: s(name).slice(0, 60), customerVisible: !!vis, order: L.length + 1, by: me(), at: nowIso() };
+  CATS = L.concat([c]); kvPut('gc_doc_categories', CATS); return c; }); }
+
+/* ── the PM is told once (in-app To-Do; a phone push only on a weekday) ── */
+function tasks(){ var l = []; try { l = JSON.parse(localStorage.getItem('gc_office_tasks') || '[]'); } catch (e) {} if (typeof l === 'string') { try { l = JSON.parse(l); } catch (e) { l = []; } } return Array.isArray(l) ? l : []; }
+function tell(d, kind){
+  var id = 'DOCU_' + kind + '_' + s(d.id), l = tasks(); if (l.some(function(x){ return x && x.id === id; })) return false;
+  var p = proj(d.pid), pm = s(p && p.pm);
+  var t = { id: id, kind: kind === 'nojob' ? 'doc_needs_job' : 'doc_unsorted', docId: s(d.id), pid: s(d.pid), assignedTo: pm || 'the office', for: pm || 'the office', link: p ? '#job/' + s(p.id) : '#postjobfiles',
+    label: kind === 'nojob' ? '📄 Document needs a job: ' + docName(d) : '📂 Unsorted document on ' + s(p && p.name) + ': ' + docName(d),
+    note: kind === 'nojob' ? 'Pick its job in 📄 Post job files (📄 Documents that need a job).' : 'Open the job → 📂 Unsorted → Put in →.', addedBy: 'CRM (document reader)', addedAt: nowIso(), done: false };
+  l.push(t); try { localStorage.setItem('gc_office_tasks', JSON.stringify(l)); } catch (e) {} try { if (W._gcOfficeTasksPush) W._gcOfficeTasksPush(); else if (W._gcApplySync) W._gcApplySync('gc_office_tasks', l); } catch (e) {}
+  var wd = new Date().getDay();
+  if (pm && wd !== 0 && wd !== 6 && typeof W._gcNotify === 'function') { try { W._gcNotify(pm, { kind: 'doc', link: t.link, title: t.label.slice(0, 110), quiet: true }); } catch (e) {} }   /* no weekend push */
+  return true;
+}
+
+/* ── 📂 Unsorted: the job is sure, the kind is not → on the job, in no portal, nothing changed ── */
+function unsorted(card, it, m){
+  var id = s(it.docId), at = nowIso(), pid = s((it.force && it.force.pid) || (m.job && m.job.pid));
+  var go = id ? setDoc(id, function(q){ q.unsortedFrom = { cat: s(q.cat), portalShare: q.portalShare === true, shareSubs: q.shareSubs === true }; q.unsorted = true; q.cat = '📂 Unsorted'; q.portalShare = false; q.portalLive = false; q.shareSubs = false;
+    q.docRead = { at: at, by: me(), via: 'intake', kind: 'unsorted' }; }) : Promise.resolve(null);
+  return go.then(function(q){ if (q) tell(q, 'unsorted'); try { card.remove(); } catch (e) {} paintUnsorted(pid, true); place(); return { unsorted: true }; });
+}
+var PUT = ['contract', 'proposal', 'change_order', 'purchase_order', 'invoice', 'pay_app', 'lien', 'sub_agreement', 'work_order', 'scope', 'plans', 'permit', 'inspection', 'warranty', 'receipt', 'claim', 'coi', 'w9'];
+function paintUnsorted(pid, force){
+  var h = hostFor(pid), box = h.querySelector('[data-gcdu-unsorted]'), L = unsortedOf(pid);
+  return cats().then(function(C){
+    var sig = L.map(function(d){ return d.id; }).join(',') + '|' + C.length; if (!force && box.__sig === sig) return; box.__sig = sig;
+    if (!L.length) { box.innerHTML = ''; return; }
+    var opts = '<option value="">Put in →</option>' + PUT.map(function(k){ return '<option value="k:' + k + '">' + esc(LABEL[k]) + '</option>'; }).join('') + '<option value="internal">Job documents (internal)</option>' +
+      C.map(function(c){ return '<option value="c:' + esc(c.id) + '">' + esc(c.name) + (c.customerVisible ? ' (customer sees it)' : '') + '</option>'; }).join('');
+    box.innerHTML = '<div style="font-weight:800;font-size:12px;color:#8A5A00;margin:6px 0 2px">📂 Unsorted (' + L.length + ')</div>' + L.map(function(d){
+      return '<div class="gcdu-u" data-gcdu-u="' + esc(d.id) + '"><span>' + esc(docName(d)) + '</span><select data-gcdu-put aria-label="Put in">' + opts + '</select><button type="button" class="gcdu-btn" data-gcdu-newcat>➕ New category</button>' +
+        '<span data-gcdu-nc hidden><input type="text" data-gcdu-ncname placeholder="Category name"> <label class="gcdu-mut"><input type="checkbox" data-gcdu-ncvis> customer sees it</label> <button type="button" class="gcdu-btn g" data-gcdu-ncsave>Save</button></span></div>'; }).join('');
+    Array.prototype.forEach.call(box.querySelectorAll('[data-gcdu-u]'), function(row){
+      var d = docById(row.getAttribute('data-gcdu-u')); if (!d) return;
+      row.querySelector('[data-gcdu-put]').onchange = function(){ var v = this.value; if (v) putIn(d, v); };
+      row.querySelector('[data-gcdu-newcat]').onclick = function(){ row.querySelector('[data-gcdu-nc]').hidden = false; row.querySelector('[data-gcdu-ncname]').focus(); };
+      row.querySelector('[data-gcdu-ncsave]').onclick = function(){ var n = s(row.querySelector('[data-gcdu-ncname]').value); if (!n) return; addCat(n, row.querySelector('[data-gcdu-ncvis]').checked).then(function(c){ putIn(d, 'c:' + c.id); }); };
+    });
+  });
+}
+/* "Put in →": one tap runs the normal placement (and is remembered for the next similar paper) */
+function putIn(d, v, auto){
+  var pid = s(d.pid), at = nowIso(), by = me();
+  var clear = function(q){ q.unsorted = false; q.sortedBy = by; q.sortedAt = at; if (q.cat === '📂 Unsorted') q.cat = s(q.unsortedFrom && q.unsortedFrom.cat) || 'Documents'; };
+  if (!auto) learn(d, /^k:/.test(v) ? { kind: v.slice(2) } : /^c:/.test(v) ? { catId: v.slice(2) } : { internal: true });
+  if (/^k:/.test(v)) return setDoc(d.id, function(q){ clear(q); q.docRead = null; }).then(function(){
+    var dd = docById(d.id) || d; return readNow(dd, { force: { kind: v.slice(2) }, note: auto }); }).then(function(r){ paintUnsorted(pid, true); place(); return r; });
+  return cats().then(function(C){
+    var c = /^c:/.test(v) ? C.filter(function(x){ return x.id === v.slice(2); })[0] : null;
+    return setDoc(d.id, function(q){ clear(q); if (c) { q.cat = c.name; q.portalSection = c.id; q.portalShare = !!c.customerVisible; q.hideFromSubs = true; } else q.cat = 'Documents';
+      q.docRead = { at: at, by: by, via: auto ? 'learned' : 'put-in', kind: c ? 'category' : 'internal', catId: c ? c.id : '' }; }).then(function(){
+      paintUnsorted(pid, true);
+      if (auto) { var cd = D.createElement('div'); cd.className = 'gcpd-card ok'; cd.setAttribute('data-gcpd-card', ''); cd.setAttribute('data-gcdu-learned', d.id);
+        cd.innerHTML = '<div>' + esc('✅ ' + docName(d) + ' → ' + (c ? c.name : 'Job documents') + ' (placed like ' + auto + ')') + '</div><div class="gcpd-row"><button type="button" class="gcpd-btn" data-gcdu-lundo>↩ Undo (3 min)</button></div>';
+        cardsOf(pid).appendChild(cd); var t = setTimeout(function(){ var b = cd.querySelector('[data-gcdu-lundo]'); if (b) b.parentNode.remove(); }, 180000);
+        cd.querySelector('[data-gcdu-lundo]').onclick = function(){ clearTimeout(t); setDoc(d.id, function(q){ q.unsorted = true; q.cat = '📂 Unsorted'; q.portalShare = false; q.portalSection = ''; q.learnedUndoneAt = nowIso(); }).then(function(){ cd.innerHTML = '<div>↩ Undone — ' + esc(docName(d)) + ' is back in 📂 Unsorted.</div>'; paintUnsorted(pid, true); }); }; }
+      place(); return { placed: c ? c.id : 'internal' };
+    });
+  });
+}
+
+/* ── one paper → the reader (the same as 📄 Post job files), quietly, once ── */
+var INFLIGHT = {}, QUEUE = Promise.resolve(), WAIT = {};
+function readNow(d, o){
+  o = o || {};
+  return ensureRef(d).then(function(ref){
+    if (!ref) return setDoc(d.id, function(q){ if (!q.docRead) q.docRead = { at: nowIso(), by: me(), via: 'intake', kind: 'no-file' }; }).then(function(){ return null; });
+    var pid = s(d.pid);
+    return setDoc(d.id, function(q){ q.docRead = Object.assign({}, q.docRead || {}, { at: nowIso(), by: me(), via: 'intake', state: 'reading' }); }).then(function(){
+      var it = { ref: ref, name: docName(d), mime: s(d.type), size: +d.size || 0, docId: s(d.id), host: cardsOf(pid), quiet: true, preRead: o.preRead || null,
+        force: Object.assign({ pid: pid, needsSign: false }, o.force || {}), learned: o.note || '' };
+      place();
+      return Promise.resolve(PD()._one(it)).then(function(){ settle(it); place(); return it; });
+    });
+  });
+}
+/* a card with nothing to say goes away; one that moved, filled, made or asks something stays */
+function settle(it){
+  var c = it.card; if (!c || !c.parentNode) return;
+  if (!c.hasAttribute('data-gcpd-done')) return;
+  if (it.learned) { var l = D.createElement('div'); l.className = 'gcpd-mut'; l.textContent = 'Placed like ' + it.learned + ' (learned).'; c.insertBefore(l, c.firstChild); return; }
+  var tx = c.textContent || '';
+  if (c.querySelector('[data-gcdf] *,[data-gcpd-also],[data-gcpd-note]') || /portal|subs|Invoices|✍️/.test(tx)) return;
+  setTimeout(function(){ try { c.remove(); } catch (e) {} place(); }, 0);
+}
+function intake(d, o){
+  o = o || {};
+  if (!d || !d.id || INFLIGHT[d.id] || (d.docRead && !o.again) || d.deleted === true || d.archived === true || !canRead()) return Promise.resolve(null);
+  if (!s(d.pid) || !proj(d.pid)) { if (hasRef(d) || dataUrl(d)) tell(d, 'nojob'); return Promise.resolve(null); }
+  if (navigator.onLine === false) { WAIT[d.id] = 1; return Promise.resolve(null); }
+  INFLIGHT[d.id] = 1;
+  var k = known(d), fin = function(r){ delete INFLIGHT[d.id]; delete WAIT[d.id]; return r; };
+  if (k) return generated(d, k).then(fin, fin);
+  return hintFor(d).then(function(h){
+    if (h && h.catId) return putIn(d, 'c:' + h.catId, h.file);
+    if (h && h.internal) return putIn(d, 'internal', h.file);
+    return readNow(d, { preRead: o.preRead, force: h && h.kind ? { kind: h.kind } : null, note: h && h.kind ? h.file : '' });
+  }).then(fin, fin);
+}
+function queue(d, o){ var r = QUEUE.then(function(){ return intake(d, o); }); QUEUE = r.then(function(){}, function(){}); return r; }
+
+/* ── who reads a new paper: the one who put it there (a role that may read); a crew upload → the job's PM (no PM: an admin) ── */
+function mine(d){ var b = low(d.by || d.uploadedBy || d.createdBy); return !b || b === low(me()) || (myEmail() && b === myEmail()); }
+function crewUpload(d){
+  var b = low(d.by || d.uploadedBy), u = arr(crm().users).filter(function(x){ return b && (low(x.name) === b || low(x.email) === b); })[0];
+  return low(d.source) === 'field' || low(d.cat) === 'field upload' || !!(u && /crew|field|labor|helper|tech|driver/.test(low(u.role)));
+}
+function mineToRead(d){
+  if (known(d)) return true;   /* the CRM's own paper: marking / posting it is the same from any computer */
+  if (mine(d)) return true;
+  if (crewUpload(d)) { var p = proj(d.pid); return p && s(p.pm) ? low(p.pm) === low(me()) : /admin/.test(low(((W._gcMeUser && W._gcMeUser()) || {}).role)); }
+  return false;
+}
+function fresh(d){ var t = docAt(d); return t >= SINCE && Date.now() - t < FRESH_MS && !d.docRead && d.deleted !== true && d.archived !== true; }
+var SEEN = null, LAST = null, PEND = false, LASTPID = '';
+function scan(){
+  PEND = false;
+  var L = docsAll();
+  if (!SEEN) { SEEN = {}; L.forEach(function(d){ SEEN[d.id] = 1; if (fresh(d) && mineToRead(d) && canRead()) queue(d); }); }
+  else L.forEach(function(d){ if (!d.id || SEEN[d.id]) return; SEEN[d.id] = 1; if (fresh(d) && mineToRead(d) && canRead()) queue(d); });
+  place();
+}
+function seeList(v){ if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { v = null; } } if (!Array.isArray(v)) return; LIST = arr(v); if (!PEND) { PEND = true; setTimeout(scan, 0); } }
+/* every write of the job documents passes here (the CRM's own idbSet, wrapped like its other write guards — the chain is kept) */
+function hookIdb(){
+  var f = W.idbSet; if (typeof f !== 'function' || f.__gcdu) return;
+  var w = function(k, v){ var r = f.apply(this, arguments); if (k === 'projectDocs') { try { seeList(v); } catch (e) {} } return r; };
+  Object.keys(f).forEach(function(k){ try { w[k] = f[k]; } catch (e) {} }); w.__gcdu = true; try { W.idbSet = w; } catch (e) {}
+}
+hookIdb();
+var BOOTED = false;
+(function(){ var prev = W.__gcCrmBox; W.__gcCrmBox = function(o){ var r = typeof prev === 'function' ? prev(o) : o;
+  try { hookIdb(); var op = openPid();
+    if (!BOOTED && W.idbGet) { BOOTED = true; kv('projectDocs').then(function(v){ if (!LIST) seeList(v); }); }
+    if (op !== LASTPID) { LASTPID = op; if (!PEND) { PEND = true; setTimeout(scan, 0); } } } catch (e) {} return r; }; })();
+W.addEventListener('online', function(){ Object.keys(WAIT).forEach(function(id){ var d = docById(id); if (d) queue(d); }); });   /* an event, not a timer */
+
+/* ── GrayCo's own invoice / pay application → 💰 Invoices (called by DOCFILL's run for read.fill.inv) ── */
+function invsOf(pid){ return arr(crm().invoices || crm().invs).filter(function(x){ return s(x.pid) === s(pid) && x.deleted !== true && x.archived !== true && !/^(void|voided|deleted|cancel)/.test(low(x.status)) && !/sub|vendor|bill|expense/.test(low(x.type)); }); }
+function nkey(v){ return low(v).replace(/^#/, '').replace(/[^a-z0-9]/g, ''); }
+function invNo(x){ return s(x.invNum || x.qbNum || x.num || x.number || x.docNumber || x.invoiceNumber); }
+function isQB(x){ return /^QB:invoice:/i.test(s(x.qbKey)) || arr(x.qbKeys).length > 0 || (Array.isArray(x.qbKeys) && x.qbKeys.some(function(k){ return /^QB:invoice:/i.test(s(k)); })) || !!s(x.qbNum) || /quickbooks|qb/i.test(s(x.source) + ' ' + s(x.importedBy || x.by)); }
+function payNo(x){ var m = /\bpay\s*app(?:lication)?\s*#?\s*(\d+)/i.exec([x.drawType, x.desc, x.invNum].map(s).join(' ')); return s(x.payAppNum) || (m ? String(+m[1]) : ''); }
+function findInv(pid, iv, ref){
+  var L = invsOf(pid), amt = num(iv.amountDue);
+  var hit = ref ? L.filter(function(x){ return x.fromDoc && s(x.fromDoc.ref) === s(ref); })[0] : null;
+  if (!hit && iv.num) hit = L.filter(function(x){ var a = nkey(invNo(x)), b = nkey(iv.num), da = a.replace(/\D/g, ''), db = b.replace(/\D/g, ''); return a && (a === b || (da.length >= 3 && da === db)); })[0];
+  if (!hit && iv.payApp) hit = L.filter(function(x){ return payNo(x) === String(iv.payApp); })[0];
+  if (!hit && amt > 0 && iv.date) hit = L.filter(function(x){ return isQB(x) && Math.abs(num(x.amt != null ? x.amt : x.amount) - amt) < 0.01 && s(x.date).slice(0, 10) === iv.date; })[0];
+  return hit || null;
+}
+function invLabel(kind, iv){ return kind === 'pay_app' || (iv.payApp && !iv.num) ? 'Pay App' + (iv.payApp ? ' #' + iv.payApp : '') : 'Invoice' + (iv.num ? ' #' + iv.num : ''); }
+function setInvs(fn){ if (typeof W._setInvoices !== 'function') return false; W._setInvoices(function(l){ return fn(Array.isArray(l) ? l : []); }); return true; }
+function patchInv(id, fn){ return setInvs(function(l){ return l.map(function(x){ if (!x || String(x.id) !== String(id)) return x; var n = Object.assign({}, x); fn(n); n.updatedAt = nowIso(); n.updatedBy = me(); return n; }); }); }
+function line(cls, attr, text){ return '<div class="gcdf-l' + (cls ? ' ' + cls : '') + '" ' + attr + '>' + esc(text) + '</div>'; }
+function ask(id, text, yes, no){ return '<div class="gcdf-q" data-gcdf-ask="' + esc(id) + '"><span>' + esc(text) + '</span><button type="button" data-gcdf-use="' + esc(id) + '">' + esc(yes || 'Use') + '</button><button type="button" data-gcdf-keep="' + esc(id) + '">' + esc(no || 'Keep') + '</button></div>'; }
+function invoice(o){
+  var m = o && o.m, fill = o && o.read && o.read.fill, iv = fill && fill.inv, card = o && o.card;
+  if (!iv || !m || m.audience !== 'customer' || !m.job || !m.job.pid || !card) return Promise.resolve(null);
+  var pid = s(m.job.pid), p = proj(pid) || o.p; if (!p) return Promise.resolve(null);
+  var it = o.it || {}, rec = o.rec || {}, file = s(it.name) || 'the paper', at = nowIso(), by = me(), version = 1;
+  try { var DV = W.GCDocVer; if (DV && rec.id) { var inf = DV.resolve(arr(o.docs).filter(function(d){ return String(d.pid) === pid && d.archived !== true; })).of(rec.id); if (inf && inf.version) version = inf.version; } } catch (e) {}
+  var src = { file: file, docId: s(rec.id), ref: s(it.ref), version: version, kind: m.kind, by: by, at: at };
+  var lab = invLabel(m.kind, iv), amt = num(iv.amountDue), S = { pid: pid, made: '', link: '', asks: [], undone: false }, L = [];
+  var host = D.createElement('div'); host.className = 'gcdf'; host.setAttribute('data-gcdf', pid); host.setAttribute('data-gcdu-inv', '');
+  var row = card.querySelector('[data-gcpd-undo]'); row = row && row.parentNode; if (row && row.parentNode === card) card.insertBefore(host, row); else card.appendChild(host);
+  var hit = findInv(pid, iv, it.ref), file1 = { ref: s(it.ref), name: file, type: s(it.type) || 'application/pdf', fromDoc: true };
+  if (!hit) {
+    if (!(amt > 0)) L.push(line('p', 'data-gcdu-noamt', lab + ': the paper does not state one clear amount due — no invoice made.'));
+    else {
+      var id = 'INV-' + Date.now().toString(36).toUpperCase() + '-' + Math.random().toString(36).slice(2, 5).toUpperCase(), st = iv.issued ? 'sent' : 'draft';
+      var inv = { id: id, pid: pid, type: 'client', drawType: lab, desc: lab + (iv.periodTo ? ' — period to ' + dateTxt(iv.periodTo) : '') + ' (from ' + file + ')', amt: amt, date: iv.date || today(), due: s(iv.due), status: st,
+        po: s(p.autoPO || p.po), client: s(p.client), created: today(), invNum: s(iv.num) || (iv.payApp ? 'PA-' + iv.payApp : ''), payAppNum: s(iv.payApp), periodFrom: s(iv.periodFrom), periodTo: s(iv.periodTo),
+        retainage: iv.retainage != null ? num(iv.retainage) : undefined, contractToDate: iv.contractToDate != null ? num(iv.contractToDate) : undefined, isFinal: iv.final === true,
+        files: it.ref ? [file1] : [], fileRef: s(it.ref), fileName: file, source: 'document', fromDoc: src, createdBy: by, createdAt: at, updatedAt: at,
+        noSend: true };   /* the paper was issued outside the CRM: never e-mailed / reminded by itself (a person sends from 💰 Invoices) */
+      if (setInvs(function(l){ return l.some(function(x){ return x && x.id === id; }) ? l : [inv].concat(l); })) {
+        S.made = id;
+        L.push(line('', 'data-gcdu-made="' + esc(st) + '"', '✅ Created ' + lab + ' ' + money(amt) + ' in 💰 Invoices' + (st === 'sent' ? ' — sent; the customer portal lists it' : ' as a draft (not in the portal until it is sent)') + (iv.retainage ? ' · retainage ' + money(iv.retainage) : '')));
+      }
+    }
+  } else {
+    var hamt = num(hit.amt != null ? hit.amt : hit.amount), hl = invNo(hit) || s(hit.drawType) || 'the invoice';
+    S.link = s(hit.id); S.linkHad = arr(hit.files).some(function(f){ return s(f.ref) === s(it.ref); });
+    patchInv(hit.id, function(n){ if (it.ref && !S.linkHad) n.files = arr(n.files).concat([file1]); n.docLinks = arr(n.docLinks).concat([src]); });
+    if (amt > 0 && Math.abs(hamt - amt) >= 0.01) { var aid = rid('du_'); S.asks.push({ id: aid, inv: s(hit.id), v: amt, was: hamt }); L.push(ask(aid, lab + ' says ' + money(amt) + ' — Invoices has ' + money(hamt) + ' (' + hl + '). Use ' + money(amt) + '?')); }
+    else L.push(line('p', 'data-gcdu-linked="' + esc(hit.id) + '"', lab + ' is already in 💰 Invoices (' + hl + (isQB(hit) ? ', from QuickBooks' : '') + ') — this paper is linked to it, nothing copied.'));
+  }
+  var pay = iv.payment, invId = S.made || S.link;
+  if (pay && num(pay.amount) > 0 && invId) { var pid2 = rid('du_'); S.asks.push({ id: pid2, pay: true, inv: invId, p: pay }); L.push(ask(pid2, 'Record payment ' + money(pay.amount) + (pay.check ? ' (check #' + pay.check + ')' : '') + (pay.date ? ' on ' + dateTxt(pay.date) : '') + '?', 'Record payment', 'Not now')); }
+  host.innerHTML = L.join('');
+  if (!host.innerHTML) host.remove();
+  wire(host, S, file, src);
+  if (rec.id) setDoc(rec.id, function(q){ q.docFilled = true; q.invId = invId || ''; });
+  S.undo = function(){ return undo(S, host); };
+  return Promise.resolve(S);
+}
+function wire(host, S, file, src){
+  Array.prototype.forEach.call(host.querySelectorAll('[data-gcdf-use],[data-gcdf-keep]'), function(b){
+    b.onclick = function(){
+      var use = b.hasAttribute('data-gcdf-use'), id = b.getAttribute(use ? 'data-gcdf-use' : 'data-gcdf-keep'), q = S.asks.filter(function(x){ return x.id === id; })[0], box = host.querySelector('[data-gcdf-ask="' + id + '"]');
+      if (!q || !box || S.undone || q.decided) return; q.decided = use ? 'used' : 'kept';
+      Array.prototype.forEach.call(box.querySelectorAll('button'), function(x){ x.disabled = true; });
+      var done = function(msg){ box.className = 'gcdf-l' + (use ? '' : ' p'); box.setAttribute('data-gcdf-done', use ? 'used' : 'kept'); box.textContent = msg; };
+      if (q.pay) { if (!use) return done('Payment not recorded.'); return recordPay(q.inv, q.p, file, src).then(function(r){ done(r ? '✅ Payment ' + money(q.p.amount) + ' recorded — from ' + file : 'That payment is already recorded.'); }); }
+      if (!use) return done('Kept ' + money(q.was) + ' in 💰 Invoices.');
+      patchInv(q.inv, function(n){ n.amtWas = arr(n.amtWas).concat([{ amt: n.amt, at: nowIso(), by: me(), file: file }]); n.amt = q.v; if (n.amount != null) n.amount = q.v; n.amtFrom = Object.assign({ acceptedBy: me() }, src); });
+      done('✅ Invoice set to ' + money(q.v) + ' — from ' + file);
+    };
+  });
+}
+function recordPay(invId, pay, file, src){
+  return kv('invoicePayments').then(function(all){
+    all = all && typeof all === 'object' && !Array.isArray(all) ? all : {};
+    var l = arr(all[invId]); if (l.some(function(x){ return x.fromDoc && s(x.fromDoc.ref) === s(src.ref) && Math.abs(num(x.amount) - num(pay.amount)) < 0.01; })) return false;
+    l.push({ id: rid('PMT-'), type: 'Payment', amount: num(pay.amount), date: s(pay.date) || today(), method: pay.check ? 'Check' : '', checkNo: s(pay.check), note: 'From ' + file, fromDoc: src, by: me(), at: nowIso() });
+    all[invId] = l; kvPut('invoicePayments', all);
+    var paid = l.reduce(function(t, x){ return t + num(x.amount); }, 0), inv = arr(crm().invoices || crm().invs).filter(function(x){ return String(x.id) === String(invId); })[0] || {};
+    patchInv(invId, function(n){ if (paid >= num(inv.amt) - 0.01) { n.status = 'paid'; n.paidDate = s(pay.date) || today(); } else { n.status = 'partial'; n.partialPaid = paid; } });
+    return true;
+  });
+}
+function undo(S, host){
+  if (S.undone) return Promise.resolve(0); S.undone = true;
+  var at = nowIso(), by = me(), msg = '';
+  if (S.made) { patchInv(S.made, function(n){ n.status = 'void'; n.archived = true; n.voidReason = 'Undone (read from a document)'; n.undoneAt = at; n.undoneBy = by; }); msg = 'The invoice made from this paper is voided (archived, not deleted).'; }
+  if (S.link) { patchInv(S.link, function(n){ var w = null; S.asks.forEach(function(q){ if (!q.pay && q.decided === 'used') w = arr(n.amtWas).slice(-1)[0]; }); if (w) { n.amt = w.amt; if (n.amount != null) n.amount = w.amt; }
+    if (!S.linkHad) n.files = arr(n.files).filter(function(f){ return !f.fromDoc || !host.__ref || s(f.ref) !== host.__ref; }); n.docLinks = arr(n.docLinks).map(function(x){ return Object.assign({}, x, { undoneAt: at, undoneBy: by }); }); }); msg = msg || 'The invoice is back as it was.'; }
+  try { host.remove(); } catch (e) {}
+  return Promise.resolve(msg || 0);
+}
+
+/* ── ↻ Read job documents: a preview of what each paper would do; Apply runs it ── */
+function post(body){ return W.fetch('/.netlify/functions/doc-post', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(function(r){ return r.json().catch(function(){ return {}; }); }, function(){ return { ok: false, error: 'No connection.' }; }); }
+function previewOf(r, p){
+  var m = r.match || {}, f = (r.read && r.read.fill) || null, out = [], lab = m.label || 'Document';
+  if (m.question) out.push(m.question.kind === 'kind' ? '📂 Unsorted on this job (what it is is not clear) — the PM is told' : 'Asks: ' + m.question.ask);
+  if (f && f.inv && m.audience === 'customer') {
+    var iv = f.inv, l = invLabel(m.kind, iv), h = findInv(p.id, iv, r.ref), a = num(iv.amountDue);
+    if (!h) out.push(a > 0 ? 'Create invoice ' + l + ' ' + money(a) + (iv.issued ? '' : ' (draft)') : l + ': no clear amount due — no invoice');
+    else if (a > 0 && Math.abs(num(h.amt) - a) >= 0.01) out.push('Ask: ' + l + ' says ' + money(a) + ' — Invoices has ' + money(h.amt));
+    else out.push('Link to ' + (invNo(h) || 'the invoice') + ' already in Invoices');
+    if (iv.payment && num(iv.payment.amount) > 0) out.push('Ask: record payment ' + money(iv.payment.amount));
+  } else if ((m.kind === 'invoice' || m.kind === 'pay_app') && p) out.push('Sub / supplier invoice ' + (m.amount ? money(m.amount) : '') + ' → Sub invoices (waits for the PM)');
+  var DF = W._gcDocFill;
+  if (f && DF && DF.FIELDS) DF.FIELDS.forEach(function(F){ var v = f[F.k]; if (v == null || s(v) === '') return; var cur = p[F.f], show = F.money ? money(v) : F.date ? dateTxt(v) : s(v).slice(0, 60);
+    var emp = cur == null || s(cur) === '' || (F.money && !(num(cur) > 0)); if (emp) out.push('Fill ' + F.label + ' ' + show); else if (!DF._same(F, cur, v)) out.push('Ask: ' + F.label + ' ' + show + ' (job has ' + (F.money ? money(cur) : s(cur).slice(0, 40)) + ')'); });
+  if (f && f.co && num(f.co.amount)) out.push('Change order ' + money(f.co.amount) + (f.co.signed ? ' (signed)' : ' (pending)'));
+  if (m.dest && m.dest.customer) out.push('Show in the customer portal (after ✅ Approvals)');
+  if (m.dest && m.dest.sub) out.push('Post to ' + s(m.sub && m.sub.name) + '’s portal');
+  if (m.dest && m.dest.subs) out.push('Share with the job’s subs (plans)');
+  if (!out.length) out.push('File as ' + lab + ' (nothing to fill)');
+  return lab + ': ' + out.join(' · ');
+}
+function preview(pid){
+  if (!canRead()) return Promise.resolve(null);
+  var p = proj(pid), h = hostFor(pid), box = h.querySelector('[data-gcdu-prev]'), list = unread(pid).slice(0, 24);
+  box.innerHTML = '<div class="gcpd-card q" data-gcdu-preview><b>↻ Read job documents</b><div class="gcdu-mut" data-st>Reading ' + list.length + ' document' + (list.length === 1 ? '' : 's') + '…</div></div>';
+  var plan = [];
+  return list.reduce(function(pr, d){ return pr.then(function(){
+    var k = known(d); if (k) { plan.push({ d: d, k: k, text: docName(d) + ' — ' + (k.act === 'customer' ? 'post to the customer portal (' + k.why + ')' : k.act === 'sub' ? 'post to the sub (' + k.why + ')' : 'mark as read (' + k.why + ')') }); return; }
+    return ensureRef(d).then(function(ref){ if (!ref) { plan.push({ d: d, skip: true, text: docName(d) + ' — no file to read' }); return; }
+      return post({ action: 'read', items: [{ ref: ref, name: docName(d), mime: s(d.type) }], pid: pid }).then(function(j){ var r = j && j.ok && j.items && j.items[0];
+        plan.push(r && r.ok ? { d: d, r: r, text: docName(d) + ' — ' + previewOf(r, p || {}) } : { d: d, skip: true, text: docName(d) + ' — could not be read now' }); }); });
+  }); }, Promise.resolve()).then(function(){
+    var go = plan.filter(function(x){ return !x.skip; });
+    box.innerHTML = '<div class="gcpd-card q" data-gcdu-preview><b>↻ Read job documents — what it would do</b>' + plan.map(function(x){ return '<div class="gcdu-pv" data-gcdu-pv="' + esc(x.d.id) + '">' + esc(x.text) + '</div>'; }).join('') +
+      '<div class="gcpd-row">' + (go.length ? '<button type="button" class="gcdu-btn g" data-gcdu-apply>Apply (' + go.length + ')</button>' : '') + '<button type="button" class="gcdu-btn" data-gcdu-cancel>Cancel</button></div></div>';
+    var ap = box.querySelector('[data-gcdu-apply]'), cn = box.querySelector('[data-gcdu-cancel]');
+    cn.onclick = function(){ box.innerHTML = ''; place(); };
+    if (ap) ap.onclick = function(){ ap.disabled = true; cn.disabled = true; box.innerHTML = '';
+      go.reduce(function(pr, x){ return pr.then(function(){ return x.k ? intake(x.d) : x.r.match && x.r.match.question && x.r.match.question.kind === 'kind' ? readNow(x.d, { preRead: x.r }) : intake(x.d, { preRead: x.r }); }); }, Promise.resolve()).then(function(){ paintHead(pid); place(); }); };
+    place();
+    return plan;
+  });
+}
+
+/* ── 📄 Post job files: "Documents that need a job" (a paper on no job) — a job picker, one tap ── */
+function needsJobInto(body){
+  if (!body || !canRead()) return;
+  var L = docsAll().filter(function(d){ return !s(d.pid) && (hasRef(d) || dataUrl(d)) && !d.docRead && d.deleted !== true && d.archived !== true && docAt(d) >= SINCE; }).slice(-12);
+  if (!L.length) return;
+  var box = D.createElement('div'); box.className = 'gcdu'; box.setAttribute('data-gcdu-nojob', '');
+  var jobs = arr(crm().projects).filter(function(p){ return p.deleted !== true; }).slice(0, 400).map(function(p){ return '<option value="' + esc(p.id) + '">' + esc(p.name) + (s(p.autoPO) ? ' · PO ' + esc(p.autoPO) : '') + '</option>'; }).join('');
+  box.innerHTML = '<div style="font-weight:800;font-size:12px;color:#8A5A00">📄 Documents that need a job</div>' + L.map(function(d){ return '<div class="gcdu-u" data-gcdu-nj="' + esc(d.id) + '"><span>' + esc(docName(d)) + '</span><select data-gcdu-job><option value="">Pick the job →</option>' + jobs + '</select></div>'; }).join('');
+  Array.prototype.forEach.call(box.querySelectorAll('[data-gcdu-nj]'), function(row){ row.querySelector('[data-gcdu-job]').onchange = function(){ var pid = this.value, id = row.getAttribute('data-gcdu-nj'); if (!pid) return;
+    setDoc(id, function(q){ q.pid = pid; q.projectId = pid; q.jobPickedBy = me(); q.jobPickedAt = nowIso(); }).then(function(q){ row.remove(); if (q) queue(q, { again: true }); }); }; });
+  body.appendChild(box);
+}
+
+
+/* ── 📄 Post job files: the job chooser (owner: "Make sure you can add and upload documents directly in Field view, and click what job it's
+   for in there" · "Desktop is used for multiple" · "in Field view you'll just do one at a time"). At the top of the sheet: 🔎 Auto — read
+   each file (the default on the desk; each file finds its own job), quick chips (my jobs today / tomorrow on the schedule, my recent jobs,
+   the jobs I run), 🔍 search by name / PO / address (a big list, no tiny select). A picked job wins for every file of that drop; the reader
+   still sets the kind, the fills and the portal. A file that clearly names ANOTHER job (its exact PO / address) asks once, inline. Each done
+   file has its own job chip (tap → another job: the post is undone and made again there). Field: the job first, then 📷 Scan / 📎 Pick, and
+   "📷 Scan another". The jobs shown: the office / admins every job; anyone else the jobs they are on (PM / super / crew / schedule). ── */
+function meU(){ try { return (W._gcMeUser && W._gcMeUser()) || {}; } catch (e) { return {}; } }
+function officeRole(){ return /admin|office|owner|account|book|exec|manager|ops/.test(low(meU().role) + ' ' + low(meU().payType)) && !/project\s*manager/.test(low(meU().role)); }
+function onJob(p){ var n = low(me()), e = myEmail(); if (!n && !e) return false;
+  return [p.pm, p.super, p.superintendent, p.supervisor, p.estimator, p.foreman].some(function(x){ var v = low(x); return v && (v === n || v === e); }) || arr(p.crew).concat(arr(p.team)).some(function(x){ return low(x.name) === n || low(x.email) === e; }) || (Array.isArray(p.crew) && p.crew.some(function(x){ return typeof x === 'string' && low(x) === n; })); }
+function schedPids(days){
+  var out = {}, d0 = new Date(), ds = []; for (var i = 0; i < days; i++) { var d = new Date(d0.getTime() + i * 864e5); ds.push(d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0')); }
+  var n = low(me());
+  arr(crm().schedule).forEach(function(x){ if (x.deleted) return; var a = s(x.date || x.start || x.startDate).slice(0, 10), b = s(x.end || x.endDate).slice(0, 10) || a; if (!a || !ds.some(function(t){ return a <= t && t <= b; })) return;
+    var who = low([x.crew, x.assignee, x.assignees, x.who, x.workers, x.pm].map(function(v){ return Array.isArray(v) ? v.map(function(y){ return typeof y === 'string' ? y : s(y && y.name); }).join(' ') : s(v); }).join(' '));
+    if (!n || who.indexOf(n) > -1 || officeRole()) out[s(x.pid || x.projectId || x.jobId)] = 1; });
+  return out;
+}
+function jobsAllowed(){ var all = arr(crm().projects).filter(function(p){ return p.id != null && p.deleted !== true && p.archived !== true; }); if (officeRole()) return all; var sp = schedPids(14);
+  return all.filter(function(p){ return onJob(p) || sp[s(p.id)] || recent().indexOf(s(p.id)) > -1; }); }
+function recent(){ try { return JSON.parse(localStorage.getItem('gc_du_recent') || '[]') || []; } catch (e) { return []; } }
+function addRecent(pid){ try { var l = recent().filter(function(x){ return x !== s(pid); }); l.unshift(s(pid)); localStorage.setItem('gc_du_recent', JSON.stringify(l.slice(0, 8))); } catch (e) {} }
+function chipJobs(){
+  var ok = {}, A = jobsAllowed(); A.forEach(function(p){ ok[s(p.id)] = p; });
+  var out = [], add = function(id, why){ id = s(id); if (ok[id] && !out.some(function(x){ return x.p === ok[id]; })) out.push({ p: ok[id], why: why }); };
+  var sp = schedPids(2); Object.keys(sp).forEach(function(id){ add(id, 'today / tomorrow'); });
+  try { var fj = W._gcField && W._gcField.jobs && W._gcField.jobs(); arr(fj && fj.list).forEach(function(p){ add(p.id, 'today'); }); } catch (e) {}
+  recent().forEach(function(id){ add(id, 'recent'); });
+  A.filter(function(p){ return onJob(p) && /active|approved|progress|scheduled/i.test(s(p.status)); }).forEach(function(p){ add(p.id, 'my job'); });
+  return out.slice(0, 6);
+}
+function jobLbl(p){ return s(p.name) + (s(p.autoPO || p.po) ? ' · PO ' + s(p.autoPO || p.po) : ''); }
+function poN(v){ return low(v).replace(/[^a-z0-9]/g, ''); }
+function adK(v){ var m = /\b(\d{2,6})\s+(?:[nsew]\.?\s+)?([a-z0-9'-]+)/i.exec(low(v).replace(/\./g, '')); return m ? m[1] + ' ' + m[2] : ''; }
+/* a picker (chips + search) into `box`; pick(pid|'') */
+function picker(box, cur, pick, o){
+  o = o || {}; css();
+  var chips = chipJobs(), html = '<div class="gcdu-chips">' + (o.auto !== false ? '<button type="button" class="gcdu-chip' + (!cur ? ' on' : '') + '" data-gcdu-pick="">🔎 Auto — read each file</button>' : '') +
+    chips.map(function(c){ return '<button type="button" class="gcdu-chip' + (s(c.p.id) === s(cur) ? ' on' : '') + '" data-gcdu-pick="' + esc(c.p.id) + '" title="' + esc(c.why) + '">' + esc(jobLbl(c.p)) + '</button>'; }).join('') +
+    (cur && !chips.some(function(c){ return s(c.p.id) === s(cur); }) && proj(cur) ? '<button type="button" class="gcdu-chip on" data-gcdu-pick="' + esc(cur) + '">' + esc(jobLbl(proj(cur))) + '</button>' : '') + '</div>' +
+    '<input type="search" data-gcdu-q placeholder="🔍 Search jobs — name, PO or address" autocomplete="off"><div class="gcdu-list" data-gcdu-list></div>';
+  box.innerHTML = html;
+  var go = function(id){ if (id) addRecent(id); pick(s(id)); };
+  Array.prototype.forEach.call(box.querySelectorAll('[data-gcdu-pick]'), function(b){ b.onclick = function(){ go(b.getAttribute('data-gcdu-pick')); }; });
+  var q = box.querySelector('[data-gcdu-q]'), list = box.querySelector('[data-gcdu-list]');
+  q.oninput = function(){ var t = low(q.value); if (t.length < 2) { list.innerHTML = ''; return; }
+    var hits = jobsAllowed().filter(function(p){ return low([p.name, p.autoPO, p.po, p.address, p.client].join(' ')).indexOf(t) > -1; }).slice(0, 8);
+    list.innerHTML = hits.length ? hits.map(function(p){ return '<button type="button" class="gcdu-job" data-gcdu-hit="' + esc(p.id) + '"><b>' + esc(p.name) + '</b><span>' + esc([s(p.autoPO || p.po) ? 'PO ' + s(p.autoPO || p.po) : '', s(p.address)].filter(Boolean).join(' · ')) + '</span></button>'; }).join('') : '<div class="gcdu-mut">No job matches.</div>';
+    Array.prototype.forEach.call(list.querySelectorAll('[data-gcdu-hit]'), function(b){ b.onclick = function(){ go(b.getAttribute('data-gcdu-hit')); }; }); };
+}
+var SHEETO = {};
+function chooser(sh, o){
+  o = o || {}; if (!sh || !sh.body || !canRead()) return;
+  css(); SHEETO = o;
+  var field = !!o.field || (!!o.pid && W.innerWidth < 700);
+  var ctx = PD()._ctx ? PD()._ctx() : { pid: s(o.pid) };
+  var wrap = D.createElement('div'); wrap.className = 'gcdu gcdu-ch' + (field ? ' field' : ''); wrap.setAttribute('data-gcdu-chooser', field ? 'field' : 'desk');
+  var paint = function(){ var pid = s(PD()._ctx ? PD()._ctx().pid : ''), p = pid ? proj(pid) : null;
+    wrap.innerHTML = '<div class="gcdu-hd"><b data-gcdu-cur>' + (p ? '📁 Job: ' + esc(jobLbl(p)) : '🔎 Auto — read each file' + (field ? '' : ' (each file finds its own job)')) + '</b>' + (p || !field ? '<button type="button" class="gcdu-btn" data-gcdu-change>' + (p ? 'Change' : 'Pick a job') + '</button>' : '') + '</div><div data-gcdu-pk' + (p || !field ? ' hidden' : '') + '></div>';
+    var pk = wrap.querySelector('[data-gcdu-pk]'), ch = wrap.querySelector('[data-gcdu-change]');
+    var open = function(){ pk.hidden = false; picker(pk, pid, function(id){ if (PD()._ctx) PD()._ctx({ pid: id, picked: !!id }); var c2 = sh.body.querySelector('[data-gcpd-ctx]'); if (c2) c2.remove(); paint(); }); };
+    if (ch) ch.onclick = open; if (!pk.hidden) open(); };
+  paint();
+  sh.body.insertBefore(wrap, sh.body.firstChild);
+  if (field) sh.ov.classList.add('gcdu-field');
+  if (ctx && ctx.pid && PD()._ctx) PD()._ctx({ picked: true });
+}
+/* the picked job wins — unless the file clearly names another job: one inline question */
+function mismatch(card, it, m, read, force, reread, cont){
+  if (it.quiet || !m || !m.job || !m.job.pid || force.keepJob) return null;
+  var ctx = PD()._ctx ? PD()._ctx() : {}, picked = s(force.pid || (ctx.picked ? ctx.pid : '')); if (!picked || s(m.job.pid) !== picked) return null;
+  var po = poN(read && read.po), ak = adK(read && read.address), all = arr(crm().projects).filter(function(p){ return p.deleted !== true; });
+  var uniq = function(l){ var seen = {}; return l.filter(function(p){ var k = s(p.id); if (seen[k]) return false; seen[k] = 1; return true; }); };
+  var byPo = po ? uniq(all.filter(function(p){ return poN(p.autoPO || p.po) === po || poN(p.po) === po; })) : [], byAd = ak ? uniq(all.filter(function(p){ return adK(p.address) === ak; })) : [];
+  var mine = proj(picked) || {}; if ((po && poN(mine.autoPO || mine.po) === po) || (ak && adK(mine.address) === ak)) return null;
+  var other = byPo.length === 1 ? byPo[0] : (!byPo.length && byAd.length === 1 ? byAd[0] : null); if (!other || s(other.id) === picked) return null;
+  card.className = 'gcpd-card q';
+  card.innerHTML = '<b>' + esc(it.name) + '</b><div data-gcdu-mismatch style="margin:6px 0">' + esc('This file says ' + (byPo.length === 1 ? 'PO ' + s(read.po) : s(read.address)) + ' (' + s(other.name) + ') — post to ' + s(other.name) + ' instead?') + '</div>' +
+    '<div class="gcpd-row"><button type="button" class="gcpd-btn" data-gcdu-other>Post to ' + esc(other.name) + '</button><button type="button" class="gcpd-btn" data-gcdu-keepjob>Keep ' + esc(mine.name || 'the picked job') + '</button></div>';
+  return new Promise(function(res){
+    card.querySelector('[data-gcdu-other]').onclick = function(){ card.className = 'gcpd-card'; card.innerHTML = '<b>' + esc(it.name) + '</b><div class="gcpd-mut" data-st>…</div>'; res(reread(Object.assign({}, force, { pid: s(other.id), keepJob: true }))); };
+    card.querySelector('[data-gcdu-keepjob]').onclick = function(){ card.className = 'gcpd-card'; res(cont()); };
+  });
+}
+/* each done file: its own job chip (tap → another job) and, in Field, 📷 Scan another */
+function chip(card, it, p){
+  if (!card || it.quiet || !p) return;
+  var row = D.createElement('div'); row.className = 'gcpd-row'; row.setAttribute('data-gcdu-chiprow', '');
+  row.innerHTML = '<button type="button" class="gcdu-chip on" data-gcdu-jobchip>📁 ' + esc(jobLbl(p)) + ' ▾</button>' + (SHEETO.field || D.querySelector('#gcpd-sheet.gcdu-field') ? '<button type="button" class="gcpd-btn" data-gcdu-scanmore>📷 Scan another</button>' : '') + '<div data-gcdu-chippk style="flex:1 1 100%" hidden></div>';
+  card.appendChild(row);
+  var sm = row.querySelector('[data-gcdu-scanmore]'); if (sm) sm.onclick = function(){ var c = D.querySelector('#gcpd-sheet [data-gcpd-cam]'); if (c) c.click(); };
+  row.querySelector('[data-gcdu-jobchip]').onclick = function(){ var pk = row.querySelector('[data-gcdu-chippk]'); pk.hidden = false;
+    picker(pk, s(p.id), function(id){ if (!id || id === s(p.id)) { pk.hidden = true; return; }
+      var ub = card.querySelector('[data-gcpd-undo]'); if (!ub) { pk.innerHTML = '<div class="gcdu-mut">Too late to move it here (after 3 minutes) — move it from the job’s documents.</div>'; return; }
+      ub.click(); PD()._one({ ref: it.ref, name: it.name, mime: it.type, size: it.size, force: { pid: id, keepJob: true } }); }, { auto: false }); };
+}
+
+W._gcDocUnify = { intake: queue, readNow: readNow, known: known, invoice: invoice, unsorted: unsorted, putIn: putIn, preview: preview, unread: unread, unsortedOf: unsortedOf,
+  host: hostFor, place: place, needsJobInto: needsJobInto, chooser: chooser, mismatch: mismatch, chip: chip, jobsAllowed: jobsAllowed, chipJobs: chipJobs, findInv: findInv, cats: cats, hints: hints, _scan: scan, _docs: docsAll, _seen: function(){ return SEEN; }, _pat: pat };
+})(window);
+</script>
