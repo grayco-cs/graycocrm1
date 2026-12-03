@@ -2129,7 +2129,8 @@ async function customerAction(action, body, pids, event){
   if (action === 'c-jobs') {
     const unread = await unreadFor(projects.map(function(p){ return s(p.id); }), 'c');
     let qs = {}; try { qs = await questionsFor(projects.map(function(p){ return s(p.id); })); } catch (e) { qs = {}; }   /* patch PORTALPOL: "💬 1 new question from GrayCo" */
-    return { ok: true, kind: 'customer', jobs: projects.map(function(p){ return { id: s(p.id), name: s(p.name), address: s(p.address), unread: unread[s(p.id)] || 0, questions: qs[s(p.id)] || 0 }; }) };
+    let ts = {}; try { ts = await require('./portal-sign.js')._ps.toSignCounts(projects.map(function(p){ return s(p.id); })); } catch (e) { ts = {}; }   /* patch PORTALFIX2: "✍️ N to sign" on the job switcher */
+    return { ok: true, kind: 'customer', jobs: projects.map(function(p){ return { id: s(p.id), name: s(p.name), address: s(p.address), unread: unread[s(p.id)] || 0, questions: qs[s(p.id)] || 0, toSign: ts[s(p.id)] || 0 }; }) };
   }
   const pid = s(body.projectId) || (projects.length === 1 ? s(projects[0].id) : '');
   const p = projects.find(function(x){ return s(x.id) === pid; });

@@ -270,5 +270,138 @@ try {
   const dl = a.dialogs.filter(d => d.type === 'alert');
   ok(!dl.length, 'no blocking alert boxes', dl);
 } finally { for (const c of OPEN) { try { await c.close(); } catch (e) {} } }
+/* ═════════ C. ✍️ Papers to sign (N) on the customer's job page (owner request, 12/3) ═════════ */
+console.log('C1. server: the to-sign counts, the job switcher, the push on a new paper');
+{
+  W.resetCaches();
+  const reqs = W.get('gc_sign_requests') || [];
+  const n0 = (await PS.toSignCounts([S.pid]))[S.pid];
+  const mine = reqs.filter(x => x.pid === S.pid && x.status === 'pending');
+  ok(typeof n0 === 'number' && n0 >= 1 && n0 <= mine.length, 'toSignCounts: the job\'s pending papers the customer can see', { n0, pending: mine.map(x => x.id) });
+  /* a replaced (older) version and a signed one do not count */
+  reqs.push({ id: 'pfx_signed', pid: S.pid, kind: 'doc', refId: 'pfx_s', title: 'Already signed', status: 'signed', createdAt: '2026-11-01T15:00:00Z', signed: { at: '2026-11-02T15:00:00Z', name: 'Sample Customer' } });
+  W.put('gc_sign_requests', reqs); W.resetCaches();
+  ok((await PS.toSignCounts([S.pid]))[S.pid] === n0, 'a signed paper is not counted');
+  ok(JSON.stringify(await PS.toSignCounts(['NOPE123'])) === '{"NOPE123":0}', 'a job that is not in the CRM → 0');
+  const sin = await W.handlerCall('portal-access', { action: 'signin-password', email: S.customer.email, password: 'Sample' });
+  const cj = sin.data.session ? (await W.handlerCall('portal-access', { action: 'c-jobs' }, { 'x-portal-session': sin.data.session })).data : {};
+  const j = (cj.jobs || []).find(x => x.id === S.pid);
+  ok(j && j.toSign === n0, 'c-jobs: each job carries toSign (the job switcher\'s ✍️ badge)', cj);
+  /* the push on a new paper: the existing customer-app path only, never weekends / overnight / ⏸ / with the automation off */
+  const CAPP = fn('_lib/capp.js');
+  ok(CAPP.PUSH_KINDS ? !!CAPP.PUSH_KINDS.sign_request : /sign_request:/.test(fs.readFileSync(path.join(build, 'netlify/functions/_lib/capp.js'), 'utf8')), 'capp.js knows the kind sign_request (Home section)');
+  const SAT = '2026-12-05T18:00:00Z', THU_NOON = '2026-12-03T18:00:00Z', THU_2AM = '2026-12-03T08:00:00Z';
+  ok(PS.centralWeekday(Date.parse(THU_NOON)) && !PS.centralWeekday(Date.parse(SAT)) && !PS.centralWeekday(Date.parse('2026-12-06T03:00:00Z')), 'centralWeekday: Thursday yes; Saturday and Saturday night (Central) no');
+  ok((await PS.pushSignNew(S.pid, ['x'], { now: SAT })).skipped === 'weekend', 'Saturday → no push (the no-weekend rule)');
+  ok((await PS.pushSignNew(S.pid, ['x'], { now: THU_2AM })).skipped === 'quiet hours', '2 AM Central → no push (and nothing held to land later)');
+  const save = W.get('gc_automation_pause'); W.put('gc_automation_pause', { on: true }); try { pauseLib.reset(); } catch (e) {}
+  const pz = await PS.pushSignNew(S.pid, ['x'], { now: THU_NOON });
+  W.put('gc_automation_pause', save || { on: false }); try { pauseLib.reset(); } catch (e) {}
+  ok(pz.skipped === 'paused', '⏸ data-entry mode → no push', pz);
+  const AUTO = path.join(build, 'netlify/functions/_lib/automations.js');
+  const fresh = () => { delete require.cache[require.resolve(AUTO)]; };
+  W.put('gc_automations', { customer_app_push: false }); fresh();
+  ok((await PS.pushSignNew(S.pid, ['x'], { now: THU_NOON })).skipped === 'automation off', 'the "Customer app pushes" automation off → no push');
+  W.put('gc_automations', { customer_app_push: true }); fresh();
+  const on = await PS.pushSignNew(S.pid, ['x'], { now: THU_NOON });
+  ok(on && on.skipped !== 'weekend' && on.skipped !== 'quiet hours' && on.skipped !== 'paused' && on.skipped !== 'automation off', 'a weekday, daytime, not paused, automation on → handed to the customer-app push (capp.onPublished: consent / keys decide)', on);
+  W.put('gc_automations', {}); fresh();
+  const PSJ = fs.readFileSync(path.join(build, 'netlify/functions/portal-sign.js'), 'utf8');
+  ok(/pushSignNew\(pid, made\.map/.test(PSJ) || /pushSignNew\(pid,/.test(PSJ), 'request-many calls the push after making new papers (no new e-mail path)');
+}
+
+console.log('C2. the portal page: the card, Sign now, badges, the notice, go=papers, the staff preview, all signed');
+{
+  W.resetCaches();
+  const srv = await W.startServer(), browser = await W.launch();
+  const errs = [];
+  const watchPg = pg => { pg.on('pageerror', e => errs.push(String(e && e.message))); pg.on('dialog', d => { errs.push('dialog: ' + d.message()); d.dismiss().catch(() => {}); }); };
+  try {
+    const want = (await PS.toSignCounts([S.pid]))[S.pid];
+    const reqs0 = (W.get('gc_sign_requests') || []).filter(x => x.pid === S.pid && x.status === 'pending');
+    const ctx = await W.context(browser, 'desktop'), pg = await ctx.newPage(); watchPg(pg);
+    await pg.goto(srv.ORIGIN + '/#t=' + S.link); await pg.waitForSelector('#gcesign .es-row', { timeout: 20000 });
+    const head = await pg.textContent('#gcesign-h');
+    ok(head === '✍️ Papers to sign (' + want + ')', 'the card: "✍️ Papers to sign (N)"', head);
+    const order = await pg.evaluate(() => { const c = document.getElementById('gcesign'), r = document.getElementById('gcpr-card'); return { c: !!c, r: !!r, above: !!(c && r && (c.compareDocumentPosition(r) & 4)) }; });
+    const order2 = await pg.waitForFunction(() => { const c = document.getElementById('gcesign'), r = document.getElementById('gcpr-card'); return !!(c && r && (c.compareDocumentPosition(r) & 4)); }, null, { timeout: 10000 }).then(() => true).catch(() => false);
+    ok(order2, 'above "➕ Request a change"', order);
+    const rows = await pg.$$eval('#gcesign .es-row [data-sign-now]', b => b.map(x => ({ id: x.getAttribute('data-sign-now'), dis: x.disabled, t: x.textContent })));
+    ok(rows.length === want && rows.every(r => r.t === 'Sign now' && !r.dis), 'one "Sign now" per waiting paper', rows);
+    const tb = await pg.evaluate(() => { const b = document.getElementById('gcesign-tabbadge'); return b ? b.textContent : null; });
+    ok(tb === '✍️ ' + want, 'the Home tab shows a ✍️ N badge', tb);
+    const nt = await pg.evaluate(() => { const n = document.getElementById('gcesign-notice'); return n ? n.textContent : ''; });
+    ok(new RegExp('You have ' + want + ' papers? to sign').test(nt), 'on sign-in: "You have N papers to sign" (in the page, closable — no pop-up)', nt);
+    const first = rows[0] && rows[0].id;
+    await pg.click('#gcesign [data-sign-now="' + first + '"]');
+    await pg.waitForTimeout(300);
+    const sn = await pg.evaluate(id => { const el = document.querySelector('#gcesign-todo .es-item[data-id="' + id + '"]'); const a = document.activeElement; return { hl: !!(el && el.classList.contains('es-hl')), focus: !!(a && el && el.contains(a) && a.matches('input.sel-name')) }; }, first);
+    ok(sn.hl && sn.focus, 'Sign now → that paper\'s signing box (the existing flow), highlighted, name box ready', sn);
+    await pg.click('#gcesign-notice button[aria-label="Close"]');
+    ok(!(await pg.$('#gcesign-notice')), 'the notice closes');
+    await ctx.close();
+    /* &go=papers&paper=<id> → scrolled to + highlighted */
+    const last = rows[rows.length - 1] && rows[rows.length - 1].id;
+    const ctx2 = await W.context(browser, 'phone'), pg2 = await ctx2.newPage(); watchPg(pg2);
+    await pg2.goto(srv.ORIGIN + '/#t=' + S.link + '&go=papers&paper=' + last);
+    await pg2.waitForSelector('#gcesign .es-row', { timeout: 20000 });
+    const hlSeen = await pg2.waitForFunction(id => { const el = document.querySelector('#gcesign-todo .es-item[data-id="' + id + '"]'); return !!(el && el.classList.contains('es-hl')); }, last, { timeout: 8000 }).then(() => true).catch(() => false);
+    const g0 = await pg2.waitForFunction(id => { const el = document.querySelector('#gcesign-todo .es-item[data-id="' + id + '"]'); const r = el && el.getBoundingClientRect(); return r && r.top >= -5 && r.top < innerHeight ? { top: Math.round(r.top), vh: innerHeight } : null; }, last, { timeout: 6000 }).then(h => h.jsonValue()).catch(() => null);
+    const g = hlSeen && g0;
+    ok(g && g.top < g.vh, 'go=papers&paper=<id> (the sign e-mail\'s button) → that paper, scrolled into view and highlighted', g);
+    const noScroll = await pg2.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1);
+    ok(noScroll, 'phone: no sideways scrolling');
+    await ctx2.close();
+    /* the job switcher: ✍️ N on each job; the jobbar's "All projects" shows the other jobs' count */
+    const sin = await W.handlerCall('portal-access', { action: 'signin-password', email: S.customer.email, password: 'Sample' });
+    const ctx3 = await W.context(browser, 'desktop');
+    await ctx3.addInitScript(t => { try { localStorage.setItem('gc_portal_s', t); } catch (e) {} }, sin.data.session);
+    await ctx3.route('**/.netlify/functions/portal-access', async r => {
+      const b = JSON.parse(r.request().postData() || '{}');
+      if (b.action !== 'c-jobs') return r.continue();
+      const hd = r.request().headers(), d = (await W.handlerCall('portal-access', b, { 'x-portal-session': hd['x-portal-session'] || '', 'x-portal-token': hd['x-portal-token'] || '' })).data;
+      if (d && d.jobs) d.jobs.push({ id: 'PFXOTHER', name: 'Second job (made up)', address: '9 Test Ave', unread: 0, questions: 0, toSign: 2 });
+      return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(d) });
+    });
+    const pg3 = await ctx3.newPage(); watchPg(pg3);
+    await pg3.goto(srv.ORIGIN + '/'); await pg3.waitForSelector('.jobrow', { timeout: 20000 });
+    const pk = await pg3.evaluate(() => ({ badges: Array.from(document.querySelectorAll('.jobrow .badge.sign')).map(b => b.textContent), note: (document.getElementById('gcesign-notice') || {}).textContent || '' }));
+    ok(pk.badges.includes('✍️ 2') && pk.badges.includes('✍️ ' + want), 'the job switcher: ✍️ N on each job with papers to sign', pk);
+    ok(new RegExp('You have ' + (want + 2) + ' papers to sign').test(pk.note), 'portal home (the job list): "You have N papers to sign" across the jobs', pk.note);
+    await pg3.evaluate(pid => { const b = Array.from(document.querySelectorAll('.jobrow')).find(x => x.textContent.includes('Sample') || x.getAttribute('data-id') === pid) || document.querySelector('.jobrow'); b.click(); }, S.pid);
+    const ab = await pg3.waitForFunction(() => { const b = document.querySelector('#allJobs .badge.sign'); return b ? b.textContent : null; }, null, { timeout: 15000 }).then(h => h.jsonValue()).catch(() => null);
+    ok(ab === '✍️ 2' || ab === '✍️ ' + want, 'in a job: "All projects" shows ✍️ N for the other jobs', ab);
+    await ctx3.close();
+    /* staff preview (#cp=): the card read only, Sign now off */
+    const pv = await W.handlerCall('portal-access', { action: 's-cust-preview', projectId: S.pid }, { authorization: 'Bearer good-admin' });
+    if (pv.data && pv.data.url) {
+      const ctx4 = await W.context(browser, 'desktop'), pg4 = await ctx4.newPage(); watchPg(pg4);
+      await pg4.goto(srv.ORIGIN + '/' + pv.data.url.slice(pv.data.url.indexOf('#')));
+      await pg4.waitForSelector('#gcesign .es-row', { timeout: 20000 });
+      const p4 = await pg4.evaluate(() => ({ h: document.getElementById('gcesign-h').textContent, now: Array.from(document.querySelectorAll('#gcesign [data-sign-now]')).map(b => b.disabled), sign: Array.from(document.querySelectorAll('#gcesign .es-sign')).map(b => b.disabled), txt: document.getElementById('gcesign').textContent }));
+      ok(/Papers to sign \(\d+\)/.test(p4.h) && p4.now.length && p4.now.every(Boolean) && p4.sign.every(Boolean) && /Preview — only the customer can sign/.test(p4.txt), 'staff preview (#cp=): the same card, read only — Sign now and Sign are off', p4);
+      await ctx4.close();
+    } else ok(false, 'staff preview link', pv);
+    /* all signed → "✓ All papers signed" + the signed copies */
+    const L = { 'x-portal-token': S.link };
+    for (const r of reqs0) {
+      const q = await W.handlerCall('portal-sign', { action: 'sign', id: r.id, name: 'Sample Customer', agree: true, esignConsent: { agree: true, version: 'v1', at: new Date().toISOString() }, strokes: [[[10, 10], [60, 50], [120, 20]]] }, L);
+      if (!q.data.ok) console.log('    (sign ' + r.id + ': ' + JSON.stringify(q.data).slice(0, 160) + ')');
+    }
+    W.resetCaches();
+    ok((await PS.toSignCounts([S.pid]))[S.pid] === 0, 'every paper signed → 0 to sign');
+    const ctx5 = await W.context(browser, 'desktop'), pg5 = await ctx5.newPage(); watchPg(pg5);
+    await pg5.goto(srv.ORIGIN + '/#t=' + S.link); await pg5.waitForSelector('#gcesign-allok', { timeout: 20000 });
+    const p5 = await pg5.evaluate(() => ({ h: document.getElementById('gcesign-h').textContent, links: Array.from(document.querySelectorAll('#gcesign-allok a[data-signed-copy]')).map(a => a.getAttribute('href')), det: !!document.querySelector('details#gcesign-done'), badge: !!document.getElementById('gcesign-tabbadge'), notice: !!document.getElementById('gcesign-notice'), rows: document.querySelectorAll('#gcesign .es-row').length }));
+    ok(p5.h === '✓ All papers signed' && p5.links.length >= 1 && p5.links.every(u => /^https:\/\//.test(u)) && p5.det && !p5.rows, 'all signed → "✓ All papers signed" with links to the signed copies (the papers folded away)', p5);
+    ok(!p5.badge && !p5.notice, '…no badge, no notice', p5);
+    await ctx5.close();
+    /* sub papers never reach the customer's card */
+    const v = (await W.handlerCall('portal-sign', { action: 'view' }, L)).data;
+    ok(!JSON.stringify(v).includes(S.sub) && !JSON.stringify(v).includes(String(S.subPrice)), 'the customer\'s papers never include the sub\'s', (v.items || []).map(x => x.title));
+    const E = errs.filter(e => !/ResizeObserver|Failed to fetch|NetworkError|Load failed|net::ERR/.test(e));
+    ok(!E.length, 'no page errors, no pop-ups', E);
+  } finally { try { await browser.close(); } catch (e) {} try { await srv.close(); } catch (e) {} }
+}
 console.log('\nPORTALFIX: ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

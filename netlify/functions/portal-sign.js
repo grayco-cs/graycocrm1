@@ -303,6 +303,34 @@ async function request(body, who){
     meta: { signRequestId: r.id, kind: kind, amount: r.amount, refId: refId, fromPm: true, by: who.email } });
   return { status: q ? 200 : 502, out: { ok: !!q, id: r.id, queued: !!q } };
 }
+/* patch PORTALFIX2: the customer portal's "✍️ Papers to sign (N)" — how many papers wait for this customer's signature on each job
+   (pending, visible to the customer, the current version only: a replaced one never counts). Customer sign requests only — a sub's
+   papers live in _lib/subsign.js and never reach this list. */
+async function toSignCounts(pids){
+  const want = (Array.isArray(pids) ? pids : []).map(s).filter(Boolean).slice(0, 50), out = {}; if (!want.length) return out;
+  const data = await jobData(false), l = (await readReqs()) || [], aq = await approvals();
+  for (const pid of want) {
+    const p = core().findProject(data, pid); if (!p) { out[pid] = 0; continue; }
+    const mine = l.filter(function(x){ return s(x.pid) === pid && visible(x, aq); });
+    let rv = {}; try { rv = await replacedMap(data, p, mine); } catch (e) { rv = {}; }
+    out[pid] = mine.filter(function(x){ return x.status === 'pending' && !(rv[s(x.id)] && rv[s(x.id)].state === 'replaced'); }).length;
+  }
+  return out;
+}
+/* patch PORTALFIX2: a new paper to sign → one push to the customer's installed portal app (_lib/capp.js — only with their consent),
+   through the existing path. Never on a weekend (Central), never 7 PM–7 AM (no overnight hold that would land on a Saturday), never in
+   ⏸ data-entry mode, only while the "Customer app pushes" automation is on. No e-mail, no text. */
+function centralWeekday(ms){ try { return !/^(Sat|Sun)/.test(new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', weekday: 'short' }).format(new Date(ms))); } catch (e) { return false; } }
+async function pushSignNew(pid, ids, opts){
+  try {
+    const now = opts && opts.now ? +new Date(opts.now) : Date.now();
+    if (!centralWeekday(now)) return { skipped: 'weekend' };
+    const C = require('./_lib/capp.js'); if (C.isQuiet(now)) return { skipped: 'quiet hours' };
+    if (await require('./_lib/pause.js').isPaused()) return { skipped: 'paused' };
+    try { if (!(await require('./_lib/automations.js').isOn('customer_app_push'))) return { skipped: 'automation off' }; } catch (e) { return { skipped: 'automation off' }; }
+    return await C.onPublished(require('./portal.js')._core, { kind: 'sign_request', id: 'sign:' + (Array.isArray(ids) ? ids : [ids]).map(s).join(','), pid: s(pid) }, { now: now });
+  } catch (e) { return { skipped: 'error' }; }
+}
 /* patch PORTALFIX: the sign e-mail's button opens ✍️ Papers to sign (portal.html: #t=…&go=papers[&paper=<request id>]) — written after
    the {{PORTAL_LINK}} placeholder, so the link the approval / send step puts there keeps it */
 function papersHash(id){ const k = s(id).replace(/[^A-Za-z0-9_.:-]/g, '').slice(0, 80); return '&amp;go=papers' + (k ? '&amp;paper=' + k : ''); }
@@ -317,6 +345,7 @@ function papersHash(id){ const k = s(id).replace(/[^A-Za-z0-9_.:-]/g, '').slice(
   if (!made.length) return { status: 200, out: { ok: true, made: 0, already: had.length } };
   const data = await jobData(true), p = core().findProject(data, pid), T = scrubber(p), pm = pmFull(data, p), to = custEmail(p);
   if (body.quiet === true) return { status: 200, out: { ok: true, made: made.length, mailed: false } };
+  let pushed = null; try { pushed = await pushSignNew(pid, made.map(function(x){ return x.id; })); } catch (e) {}   /* patch PORTALFIX2 */
   if (!okEmail(to)) {
     await core().officeTodo('portal_sign_many_' + pid + '_' + made[0].id, '✍️ ' + made.length + ' paper' + (made.length === 1 ? '' : 's') + ' to sign in ' + (s(p.client) || 'the customer') + '\'s portal — ' + T(p.name), 'No customer e-mail on file. They wait in their GrayCo Portal (Home → ✍️ Papers to sign): ' + made.map(function(x){ return T(x.title); }).join(', ') + '. Call or text them the portal link.');
     return { status: 200, out: { ok: true, made: made.length, mailed: false, noEmail: true } };
@@ -332,7 +361,7 @@ function papersHash(id){ const k = s(id).replace(/[^A-Za-z0-9_.:-]/g, '').slice(
       const b = Buffer.from(await r.arrayBuffer()); if (tot + b.length > 30 * 1048576) continue; tot += b.length;
       atts.push({ filename: (clip(m.docName || m.title, 110) || 'paper').replace(/[^\w .()#-]+/g, '-') + (/\.pdf$/i.test(m.docName) ? '' : '.pdf'), content: b.toString('base64') }); } catch (e) {} } }
   const sent = await sendFromPm({ to: to, subject: (made.length === 1 ? 'Please review and sign: ' + T(made[0].title) : made.length + ' papers to review and sign'), html: html + (atts.length ? '<p style="font-size:13px;color:#55626F">' + (atts.length === 1 ? 'A copy is attached' : 'Copies are attached') + ' to this e-mail too.</p>' : ''), attachments: atts }, p, pm);
-  if (sent.held) return { status: 200, out: { ok: true, made: made.length, mailed: false, held: true, say: HELD_SAY } };   /* patch PORTALFIX */
+  if (sent.held) return { status: 200, out: { ok: true, made: made.length, mailed: false, held: true, say: HELD_SAY, push: pushed } };   /* patch PORTALFIX */
   return { status: 200, out: { ok: true, made: made.length, mailed: !!sent.ok, mailError: sent.ok ? '' : sent.error } };
 }
 async function listFor(pid){
@@ -717,7 +746,9 @@ exports.handler = async function(event){
   if ((!TOKEN_RE.test(token) && !sess) || !svcKey()) { noteBad(ip); return notActive(headers, t0); }
   let row = null;
   try { row = TOKEN_RE.test(token) ? await tokenRow(token) : await sessionLinkRow(sess, s(body.projectId)); } catch (e) {}
+  if (!row && !TOKEN_RE.test(token)) { try { row = await core().cpreviewRow(sess, s(body.projectId)); } catch (e) { row = null; } }   /* patch PORTALFIX2: 👁 staff preview — read only */
   if (!row || row.revoked === true) { noteBad(ip); return notActive(headers, t0); }
+  if (row.preview) { body.preview = true; if (action !== 'view') return reply(403, headers, { ok: false, preview: true, error: 'Preview — only the customer can sign or send a referral.' }); }
   const pid = s(row.project_id);
   try {
     if (action === 'view') { const v = await view(pid); return v ? reply(200, headers, v) : notActive(headers, t0); }
@@ -728,6 +759,7 @@ exports.handler = async function(event){
   } catch (e) { return reply(500, headers, { ok: false, error: 'Something went wrong — please call GrayCo ' + OFFICE_PHONE + '.' }); }
 };
 exports._ps = { requestMany: requestMany, request: request, sendFromPm: sendFromPm, pausedAnswer: pausedAnswer, papersHash: papersHash, HELD_SAY: HELD_SAY,   /* patch PORTALFIX */
+  toSignCounts: toSignCounts, pushSignNew: pushSignNew, centralWeekday: centralWeekday,   /* patch PORTALFIX2 */
   runFollowups: runFollowups, visible: visible, signedCopyPdf: signedCopyPdf, KEY: KEY, FU_KEY: FU_KEY, FU_DAYS: FU_DAYS, KINDS: KINDS, _reset: function(){ hits.clear(); writes.clear(); } };
 
 /* LEGAL2-patch */

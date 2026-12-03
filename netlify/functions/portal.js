@@ -1603,6 +1603,20 @@ async function sessionRow(sessTok, pid){
   const live = (await q.json()) || [];
   return live.find(function(x){ return String(x.project_id) === String(pid); }) || (!pid && live.length === 1 ? live[0] : null);
 }
+/* patch PORTALFIX2: the staff preview of a customer's portal (#cp=, portal-access s-cust-preview: a 15-minute "cpreview" session tied
+   to job ids) opens the job page READ ONLY — the view, photos, invoices, the crew; nothing it does is a visit, a signature or a write */
+async function cpreviewRow(sessTok, pid){
+  if (!TOKEN_RE.test(s(sessTok))) return null;
+  const id = crypto.createHash('sha256').update(s(sessTok)).digest('hex');
+  const r = await fetch(sbUrl() + '/rest/v1/gc_portal_session?select=kind,links,expires_at,revoked&kind=eq.cpreview&id=eq.' + id, { headers: H() });
+  if (!r.ok) return null;
+  const ses = ((await r.json()) || [])[0];
+  if (!ses || ses.kind !== 'cpreview' || ses.revoked === true || !(Date.parse(ses.expires_at) > Date.now())) return null;
+  const pids = (Array.isArray(ses.links) ? ses.links : []).map(String).filter(function(x){ return /^[A-Za-z0-9_.:-]{1,90}$/.test(x); });
+  const want = s(pid) ? (pids.indexOf(s(pid)) > -1 ? s(pid) : '') : (pids.length === 1 ? pids[0] : '');
+  return want ? { project_id: want, token: '', revoked: false, preview: true } : null;
+}
+const CPREVIEW_OK = ['view', 'photos', 'invoice', 'crew', 'app', 'est-viewed'];
 /* what went wrong, in plain words (shown on the job card) */
 function dbError(status, what){
   const e = new Error(what || 'db');
@@ -3303,7 +3317,9 @@ exports.handler = async function (event) {
   if (!TOKEN_RE.test(token) && TOKEN_RE.test(sessTok) && svcKey()) {
     /* 33.151: signed in with a code (portal-access.js) — the session opens only jobs whose link is still on */
     try { row = await sessionRow(sessTok, s(body.projectId)); } catch (e) { row = null; }
+    if (!row) { try { row = await cpreviewRow(sessTok, s(body.projectId)); } catch (e) { row = null; } }   /* patch PORTALFIX2: 👁 staff preview */
     if (!row) { noteBad(ip); return notActive(headers, t0); }
+    if (row.preview) { body.preview = true; if (CPREVIEW_OK.indexOf(action) < 0) return reply(403, headers, { ok: false, preview: true, error: 'This is a preview — only the customer can do this from their own portal.' }); }
   } else {
   if (!TOKEN_RE.test(token) || !svcKey()) { noteBad(ip); return notActive(headers, t0); }
   try { row = await tokenRow(token); } catch (e) { row = null; }
@@ -3383,7 +3399,8 @@ Object.assign(exports._core, { docShown: docShown, staffLiveDoc: staffLiveDoc, i
 /* patch AUTAI */
 Object.assign(exports._core, { crmData: crmData, kvRead: kvRead, activeFor: activeFor, sendText: sendText, LINK_PH_: LINK_PH, pmOf: pmOf, findProject: findProject, textHtml: textHtml, kvListRead: kvListRead, autaiReceipt: autaiReceipt, autaiQueue: autaiQueue, AUTAI_POST: AUTAI_POST });
 /* patch GCP: the GC portal and the customer-portal extras (gc-portal.js, _lib/gcp.js) */
-Object.assign(exports._core, { gcStaffAuth: gcStaffAuth, signRefs: signRefs, tokenRow: tokenRow, sessionRow: sessionRow, ccPhotos: ccPhotos, ccHidden: ccHidden, ccCustomerPhotos: ccCustomerPhotos, grayCoRecords: grayCoRecords, withJob: withJob, jobTag: jobTag, pushTo: pushTo, ipOf: ipOf, limited: limited, noteBad: noteBad, gcCors: gcCors, gcHeader: gcHeader, adminEmails: adminEmails, officeEmails: officeEmails, listOf: listOf, TOKEN_RE: TOKEN_RE, OFFICE_PHONE: OFFICE_PHONE, MIN_FAIL_MS: MIN_FAIL_MS, SIGN_SECS: SIGN_SECS });
+Object.assign(exports._core, { cpreviewRow: cpreviewRow,   /* patch PORTALFIX2 */
+  gcStaffAuth: gcStaffAuth, signRefs: signRefs, tokenRow: tokenRow, sessionRow: sessionRow, ccPhotos: ccPhotos, ccHidden: ccHidden, ccCustomerPhotos: ccCustomerPhotos, grayCoRecords: grayCoRecords, withJob: withJob, jobTag: jobTag, pushTo: pushTo, ipOf: ipOf, limited: limited, noteBad: noteBad, gcCors: gcCors, gcHeader: gcHeader, adminEmails: adminEmails, officeEmails: officeEmails, listOf: listOf, TOKEN_RE: TOKEN_RE, OFFICE_PHONE: OFFICE_PHONE, MIN_FAIL_MS: MIN_FAIL_MS, SIGN_SECS: SIGN_SECS });
 /* patch INSP */
 Object.assign(exports._core, { esc: esc, isOffice: isOffice, kvListUpdate: kvListUpdate, queueApproval: queueApproval, AQ_KEY: AQ_KEY, approvalAction: approvalAction });   /* patch SUBCONTACT */
 Object.assign(exports._core, { autoApproveDue: autoApproveDue, autoRemind: autoRemind, autoCfgState: autoCfgState });   /* patch AUTOAPPROVE */

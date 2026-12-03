@@ -30,7 +30,8 @@ const PUSH_KINDS = {
   portal_publish:{ sec: 'docs', title: 'GrayCo: something new on your project page' },
   portal_docs:   { sec: 'docs', title: 'GrayCo: new document on your project' },
   invoice:       { sec: 'pay',  title: 'GrayCo: new invoice on your project' },
-  final_invoice: { sec: 'pay',  title: 'GrayCo: your final invoice is ready' }
+  final_invoice: { sec: 'pay',  title: 'GrayCo: your final invoice is ready' },
+  sign_request:  { sec: 'home', title: 'GrayCo: a paper is waiting for your signature' }   /* patch PORTALFIX2: a new paper to sign (portal-sign pushSignNew) */
 };
 
 function s(v){ return v == null ? '' : String(v); }
