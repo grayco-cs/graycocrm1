@@ -220,7 +220,7 @@ async function runTickets(){
 /* ── the one-year note ── */
 function annivHtml(p, tip, pmU, cust){
   return '<p style="margin:0 0 4px;font-size:12px;font-weight:bold;letter-spacing:.06em;color:#D4A017">ONE YEAR WITH YOUR GRAYCO PROJECT</p>' +
-    '<p>Hi ' + esc(s(cust).split(/\s+/)[0] || 'there') + ',</p>' +
+    '<p>Hi ' + esc(require('./_lib/greetname.js').hi(p && (p.client || p.customer) ? p : s(cust))) + ',</p>' +
     '<p>It has been a year since we finished <b>' + esc(p.name) + '</b>' + (p.address ? ' at ' + esc(s(p.address).split(',')[0]) : '') + ' — thank you again for choosing GrayCo.</p>' +
     '<p><b>A quick maintenance tip:</b> ' + esc(tip) + '</p>' +
     '<p>Happy with the work? A short review helps a small Memphis business more than you know: <a href="' + esc(C.REVIEW_URL) + '">leave a Google review</a>.</p>' +

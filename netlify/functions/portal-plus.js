@@ -64,6 +64,7 @@ function mailOff(){ return /^(1|true|yes)$/i.test(s(process.env.PORTAL_MAIL_OFF)
 function central(iso){ try { return new Date(iso).toLocaleString('en-US', { timeZone: 'America/Chicago', year: 'numeric', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' }) + ' (Central)'; } catch (e) { return iso; } }
 function niceDay(d){ try { return new Date(s(d).slice(0, 10) + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' }); } catch (e) { return s(d); } }
 function firstName(n){ return s(n).split(/\s+/)[0]; }
+function GN(){ return require('./_lib/greetname.js'); }   /* patch GREETCO: who a message is addressed to (never a split company name) */
 
 /* patch BIDSITE3 G (owner 11/20): the customer's OWN carrier may show on their maintenance plan papers / e-mails — scrub() takes out only
    another carrier's name (the common list); carrierWords(p) is the job's own carrier names (kept) (was: the carrier's name never reached the customer) */
@@ -286,7 +287,7 @@ async function sign(event, row, body, A, p){
   let mailed = { ok: false };
   const to = custEmail(p);
   if (okEmail(to)) mailed = await resend({ to: to, replyTo: pm && /@grayco-cs\.com$/i.test(pm.email) ? pm.email : '', subject: 'Your GrayCo maintenance plan — ' + tag,
-    html: shell(job, '<p>Hi ' + esc(firstName(customer) || 'there') + ',</p><p>Thank you! You signed up for the <b>' + esc(c0.planName) + '</b> (' + esc(usd(c0.price)) + ' per year). Your first visit is planned for <b>' + esc(niceDay(nextVisit)) + '</b> — we will call before we come.</p><p>Your signed copy is attached and is always in your GrayCo Portal. Questions? Call ' + esc(pm ? pm.name : 'us') + ' or the office at ' + OFFICE_PHONE + '.</p>'),
+    html: shell(job, '<p>Hi ' + esc(GN().hi(p)) + ',</p><p>Thank you! You signed up for the <b>' + esc(c0.planName) + '</b> (' + esc(usd(c0.price)) + ' per year). Your first visit is planned for <b>' + esc(niceDay(nextVisit)) + '</b> — we will call before we come.</p><p>Your signed copy is attached and is always in your GrayCo Portal. Questions? Call ' + esc(pm ? pm.name : 'us') + ' or the office at ' + OFFICE_PHONE + '.</p>'),
     attachments: [{ filename: docName.replace(/[^\w .()-]+/g, '-'), content: pdf.toString('base64') }] });
   return { status: 200, out: { ok: true, ref: ref, nextVisit: nextVisit, emailed: !!mailed.ok } };
 }
@@ -403,7 +404,7 @@ async function staffAct(body, who){
     const total = money(done.reduce(function(t, c){ return t + money(c.price); }, 0));
     let queued = false;
     if (okEmail(to)) {
-      const html = shell(job, '<p>Hi ' + esc(firstName(custName(p)) || 'there') + ',</p>' + (done.length === 1
+      const html = shell(job, '<p>Hi ' + esc(GN().hi(p)) + ',</p>' + (done.length === 1
           ? '<p>Your price for the <b>' + line(done[0]) + '. You can pick monthly or yearly billing, read what is included and sign up in your GrayCo Portal:</p>'
           : '<p>Here are your prices for the maintenance plans we picked for your home:</p><ul>' + done.map(function(c){ return '<li>' + line(c) + '</li>'; }).join('') + '</ul><p>You can read what each plan includes and sign up for any or all of them in your GrayCo Portal:</p>') +
         (kits.length ? '<p>Also for you:</p><ul>' + kits.map(function(k){ return '<li>' + esc(k.name) + (k.qty > 1 ? ' × ' + k.qty : '') + ' — ' + esc(usd(k.price * k.qty)) + ' <span style="color:#55626F">(' + esc(k.contents) + ')</span></li>'; }).join('') + '</ul>' : '') +

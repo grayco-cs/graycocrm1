@@ -162,7 +162,7 @@ function make(ctx){
       if (!okEmail(to)) return { status: 400, out: { ok: false, error: 'No e-mail address for this contact — add one first (texts are not used: e-mail only).' } };
       const tpl = A.settings.templates[s(body.template)] || A.settings.templates.plan;
       const me = person(A, who.email) || { name: who.name || who.email };
-      const v = { first: s((pr && pr.contact) || (p && (p.client || p.clientName)) || '').split(/\s+/)[0] || 'there', property: s((pr && (pr.properties || pr.company)) || (p && (p.address || p.name)) || 'your property'), me: me.name, phone: '901-585-0944' };
+      const v = { first: (pr && s(pr.contact) ? require('./greetname.js').firstWord(pr.contact) : (p ? require('./greetname.js').hi(p, A.data && A.data.customers, { fallback: '' }) : '')) || 'there',   /* patch GREETCO */ property: s((pr && (pr.properties || pr.company)) || (p && (p.address || p.name)) || 'your property'), me: me.name, phone: '901-585-0944' };
       const subject = clip(s(body.subject) || fill(tpl.subject, v), 200), text = clip(s(body.body) || fill(tpl.body, v), 6000);
       const pm = pr ? person(A, pr.assigned) : (p ? ctx.pmOf(A.data, p) : null);
       const id = 'appr_mto_' + (pr ? pr.id : 'job' + s(body.pid)).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40) + '_' + s(body.template || 'plan').replace(/\W/g, '') + '_' + Date.now().toString(36);
@@ -208,7 +208,7 @@ function make(ctx){
         const words = ctx.carrierWords(p), job = ctx.scrub(p.name, words) || 'your property', to = s(p.clientEmail || p.customerEmail || p.email);
         repairId = 'appr_mtr_' + c0.id + '_' + Date.now().toString(36);
         const total = money(repairs.reduce(function(t, x){ return t + x.net; }, 0));
-        const html = '<p>Hi ' + esc(s(p.client).split(/\s+/)[0] || 'there') + ',</p><p>On your ' + esc(c0.planName) + ' visit we found ' + (repairs.length === 1 ? 'one thing' : repairs.length + ' things') + ' that need a repair. As a ' + esc(M.TIERS[tier].name) + ' member you get ' + A.settings.tiers[tier].discount + '% off:</p><ul>' +
+        const html = '<p>Hi ' + esc(require('./greetname.js').hi(p)) + ',</p><p>On your ' + esc(c0.planName) + ' visit we found ' + (repairs.length === 1 ? 'one thing' : repairs.length + ' things') + ' that need a repair. As a ' + esc(M.TIERS[tier].name) + ' member you get ' + A.settings.tiers[tier].discount + '% off:</p><ul>' +
           repairs.map(function(x){ return '<li>' + esc(x.desc) + ' — <s>' + esc(usd(x.price)) + '</s> <b>' + esc(usd(x.net)) + '</b></li>'; }).join('') + '</ul><p>Total: <b>' + esc(usd(total)) + '</b>. You can see it in your GrayCo Portal and reply or call us to go ahead:</p>' +
           '<p style="text-align:center;margin:22px 0"><a href="' + C().LINK_PH + '" style="background:#D4A017;color:#0F1D2F;font-weight:bold;text-decoration:none;padding:13px 22px;border-radius:10px;display:inline-block">See the repair quote</a></p>';
         const q2 = okEmail(to) ? await C().queueApproval({ id: repairId, kind: 'maint_repair', pid: s(c0.pid), jobName: job, pm: ctx.pmOf(A.data, p), to: to, subject: 'Repair quote from your maintenance visit — ' + job, html: html, meta: { contractId: c0.id, repairIds: repairs.map(function(x){ return x.id; }), total: total, tier: tier, by: who.email } }) : false;

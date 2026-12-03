@@ -32,6 +32,7 @@ function clip(v, n){ const t = s(v); return t.length > n ? t.slice(0, n - 1) + '
 function esc(v){ return s(v).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
 function okEmail(v){ return /^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(s(v)); }
 function firstName(v){ return s(v).split(/\s+/)[0] || ''; }
+function GN(){ return require('./_lib/greetname.js'); }   /* patch GREETCO: who a message is addressed to (never a split company name) */
 function sleep(ms){ return new Promise(function(r){ setTimeout(r, ms); }); }
 function portalCore(){ return require('./portal.js')._core; }
 
@@ -116,7 +117,7 @@ async function sign(event, body, J){
     html: SEL.mailShell(jobName, '<p>' + esc(name) + ' signed the final walkthrough in the customer portal (' + esc(SEL.central(at)) + ').</p>' + (rec.open ? '<p><b>' + rec.open + ' item(s) still to finish</b> — as listed on the walkthrough.</p>' : '') + '<p>The final invoice is drafted in the CRM and waits on ✅ Approvals.</p>') });
   const to = s(J.p.clientEmail || J.p.customerEmail || J.p.email);
   if (okEmail(to)) custMail = await SEL.resend({ to: to, replyTo: /@grayco-cs\.com$/i.test(pm.email || '') ? pm.email : '', subject: 'Your signed final walkthrough — ' + jobTag(J, jobName),
-    html: SEL.mailShell(jobName, '<p>Hi ' + esc(firstName(customer || name) || 'there') + ',</p><p>Thank you! You signed the final walkthrough for your job in your GrayCo Portal. Your copy is attached and is always in your portal.</p><p>Questions? Call ' + esc(pm.name || 'us') + ' or the office at ' + SEL.OFFICE_PHONE + '.</p>'),
+    html: SEL.mailShell(jobName, '<p>Hi ' + esc(GN().hi(J.p)) + ',</p><p>Thank you! You signed the final walkthrough for your job in your GrayCo Portal. Your copy is attached and is always in your portal.</p><p>Questions? Call ' + esc(pm.name || 'us') + ' or the office at ' + SEL.OFFICE_PHONE + '.</p>'),
     attachments: [{ filename: docName.replace(/[^\w .()-]+/g, '-'), content: pdf.toString('base64') }] });
   return { status: 200, out: { ok: true, ref: ref, copy: !!docRef, emailed: !!custMail.ok, pmTold: !!pmMail.ok } };
 }
@@ -137,7 +138,7 @@ async function requestSign(pid, who){
     return { status: 200, out: { ok: true, todo: true, noEmail: true } };
   }
   const list = J.wt.items.slice(0, 30).map(function(x){ return '<li>' + esc(SEL.scrubText(clip(x.text, 200), words)) + (x.done === false ? ' <i>(to finish)</i>' : '') + '</li>'; }).join('');
-  const html = SEL.mailShell(jobName, '<p>Hi ' + esc(firstName(J.p.client) || 'there') + ',</p><p>Your job is finished! Please look over the final walkthrough' + (pm.name ? ' you did with ' + esc(pm.name) : '') + ' and sign it in your GrayCo Portal:</p><ul>' + list + '</ul>' +
+  const html = SEL.mailShell(jobName, '<p>Hi ' + esc(GN().hi(J.p)) + ',</p><p>Your job is finished! Please look over the final walkthrough' + (pm.name ? ' you did with ' + esc(pm.name) : '') + ' and sign it in your GrayCo Portal:</p><ul>' + list + '</ul>' +
     '<p style="text-align:center;margin:22px 0"><a href="' + core.LINK_PH + '" style="background:#D4A017;color:#0F1D2F;font-weight:bold;text-decoration:none;padding:13px 22px;border-radius:10px;display:inline-block">Review and sign</a></p>' +
     '<p style="font-size:13px;color:#55626F">Questions? Call ' + esc(pm.name || 'us') + ' or the office at ' + SEL.OFFICE_PHONE + '.</p>');
   const id = 'appr_wt_' + pid + '_' + J.wt.id.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40);
