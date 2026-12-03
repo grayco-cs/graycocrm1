@@ -1827,6 +1827,18 @@ function paint(){
   }
   paintRefer();
   place();
+  goPapers();   /* patch PORTALFIX */
+}
+/* patch PORTALFIX: the sign e-mail's button (#t=…&go=papers[&paper=<id>]) opens on ✍️ Papers to sign — scrolled to that paper; once */
+var wentPapers = false;
+function goPapers(){
+  if (wentPapers || !card || !card.parentNode) return;
+  var hs = '', want = false; try { hs = location.hash || ''; want = /(?:^#|&)go=papers(?:&|$)/.test(hs) || sessionStorage.getItem('gc_go') === 'papers'; } catch (e) {}
+  if (!want) return;
+  wentPapers = true; try { sessionStorage.removeItem('gc_go'); } catch (e) {}
+  var m = /(?:^#|&)paper=([A-Za-z0-9_.:-]{1,80})/.exec(hs), el = null;
+  if (m) { var L = card.querySelectorAll('.es-item'); for (var i = 0; i < L.length; i++) if (L[i].getAttribute('data-id') === m[1]) { el = L[i]; break; } }
+  try { (el || card).scrollIntoView({ block: 'start', behavior: 'smooth' }); } catch (e) { try { (el || card).scrollIntoView(); } catch (x) {} }
 }
 /* 🎁 Refer a friend — owner: "Contact your PM about our referral program" */
 function paintRefer(){

@@ -691,9 +691,21 @@ function proposalShown(e, pid, p){
   if (/sent|sign|approv|accept|final|won|contract/.test(low(e.status))) return true;
   return !!gdocInfo(e.gdocUrl);   /* a Google Doc proposal linked to the job (gdocs-sync) */
 }
+/* patch PORTALFIX: the CRM's "over 1 MB" flag (oversize → needsReview) was meant for files kept INSIDE the job file. A file kept in
+   storage (ref sb:crm-files/…, no inline data) is not in the job file at all — a survey report or signed contract over 1 MB that
+   someone ticked for the portal is shown. needsReview set for any other reason (a quick-add / phone upload or import still
+   waiting, confirmed:false, an import preview, reviewWhy other than size) still hides it. */
+function sizeOnlyReview(d){
+  if (!d || d.needsReview !== true || d.oversize !== true || d.portalShare !== true) return false;
+  if (!refPath(d.ref) || (typeof d.data === 'string' && d.data.length > 0)) return false;
+  if (s(d.reviewWhy) && s(d.reviewWhy) !== 'size') return false;
+  if (d.confirmed === false || d.importPreview === true || d.needsFiling === true || /^(quickadd|mobile|voice)$/i.test(s(d.source))) return false;
+  return true;
+}
+function reviewHides(d){ return !!d && d.needsReview === true && !sizeOnlyReview(d); }
 function docShown(d, pid, shownEst){
   if (!d || pidOf(d) !== pid) return false;
-  if (d.needsReview === true || d.deleted === true) return false;
+  if (reviewHides(d) || d.deleted === true) return false;   /* patch PORTALFIX: was any needsReview */
   if (estinDocHidden(d)) return false;   /* patch ESTIN */
   if (d.portalShare === true) return true;
   if (d.portalShare === false) return false;
@@ -796,7 +808,7 @@ function gateExempt(p, key, rec){
    one, never one the customer may not have (portalShare must be true). One a person rejected on ✅ Approvals AFTER it was
    shared stays out. The e-mail telling the customer about it is unchanged (✅ Approvals). */
 function staffLiveDoc(key, rec){
-  if (!rec || key.slice(0, 2) !== 'd:' || rec.portalShare !== true || rec.deleted === true || rec.needsReview === true) return false;
+  if (!rec || key.slice(0, 2) !== 'd:' || rec.portalShare !== true || rec.deleted === true || reviewHides(rec)) return false;   /* patch PORTALFIX: a ref-stored file flagged only for size still goes live */
   if (rec.internal === true || rec.portalNever === true || s(rec.estimateId) || estinDocHidden(rec) || rec.estinWaiting === true) return false;
   if (/^(estin|estin-source|gdoc|proposal|estimate|estimate-sent|estimate-upload|generated)$/.test(s(rec.source))) return false;
   return rec.portalLive === true || s(rec.source) === 'portal-editor' || s(rec.source) === 'portal-card' || /^(pped_|pdoc_)/.test(s(rec.id));
@@ -1349,7 +1361,7 @@ function insGroupOf(d){
 }
 /* insurance job: the claim papers show by themselves (each can be turned off); internal ones never */
 function insDocShown(d, pid, shownEst){
-  if (!d || pidOf(d) !== pid || d.needsReview === true || d.deleted === true) return false;
+  if (!d || pidOf(d) !== pid || reviewHides(d) || d.deleted === true) return false;   /* patch PORTALFIX */
   if (insInternal(d)) return false;
   if (estinDocHidden(d)) return false;   /* patch ESTIN */
   if (d.portalShare === true) return true;
@@ -1685,6 +1697,7 @@ async function sendMail(to, subject, html){
   if (!key || mailOff()) return { ok: false, skipped: 'no-key' };
   const r = await fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
     body: JSON.stringify({ from: billingFrom(), reply_to: billingEmail(), to: [to], subject: subject, html: html }) });   /* patch BILL */
+  if (require('./_lib/pause.js').heldAnswer(r)) return { ok: false, held: true, status: 'held (data-entry mode, not sent)' };   /* patch PORTALFIX: not "sent" — tried again after */
   return { ok: r.ok, status: r.status };
 }
 async function mailRows(){
@@ -3366,6 +3379,7 @@ exports._core = { verDocs: verDocs, docVerOf: docVerOf,   /* patch PORTALDOCS */
   starterFirst: starterFirst, pwSentence: pwSentence, withPwLine: withPwLine, firstForPid: firstForPid, seniorPm: async function(){ let d = {}; try { d = await crmData(true); } catch (e) {} return PEOPLE().seniorPm(d.users, d.gc_senior_pm); }, people: PEOPLE, JA: JA, jaAllows: jaAllows, pmByName: async function(name){ const n = s(name); if (!n) return null; let d = {}; try { d = await crmData(true); } catch (e) {} return pmOf(d, { pm: n }); }, officeTodo: officeTodo, taskListOf: taskListOf, kvListUpdate: kvListUpdate, queueApproval: queueApproval, gateScan: gateScan, gateState: gateState, gateGet: gateGet, gateAllows: gateAllows, staffLiveDoc: staffLiveDoc, gateKeyOf: gateKeyOf, gateSet: gateSet, GATE_KEY: GATE_KEY, _gateReset: function(){ GATE_LAST = null; GATE_AT = 0; }, approvalAction: approvalAction, aqMerge: aqMerge, AQ_KEY: AQ_KEY, LINK_PH: LINK_PH, notifyDocs: notifyDocs, notifyAll: notifyAll, noticeItems: noticeItems, sendLink: sendLink, settingsGet: settingsGet, warrantyOf: warrantyOf, buildView: buildView, runReminders: runReminders, stageOf: stageOf, gdocInfo: gdocInfo, ccIdOf: ccIdOf,
   newToken: newToken, grayCoPhotos: grayCoPhotos, escalateDue: escalateDue, escalatedOrDue: escalatedOrDue, ESC_MS: ESC_MS, PORTAL_ESC_MS: PORTAL_ESC_MS, portalSide: portalSide, approvedReminder: approvedReminder, aqSend: aqSend, replyToFor: replyToFor, invoiceDoc: invoiceDoc, invoicePdf: invoicePdf, invNumber: invNumber, invCustStatus: invCustStatus,
   queueInvoiceMail: queueInvoiceMail, queueNewInvoices: queueNewInvoices, invMailWanted: invMailWanted, news: function(){ return newsLib(); }, STAGES: STAGES, NOT_ACTIVE: NOT_ACTIVE, _reset: function(){ kvCache = null; photoCache.clear(); hits.clear(); GATE_LAST = null; GATE_AT = 0; } };
+Object.assign(exports._core, { docShown: docShown, staffLiveDoc: staffLiveDoc, insDocShown: insDocShown, sizeOnlyReview: sizeOnlyReview, reviewHides: reviewHides });   /* patch PORTALFIX */
 /* patch AUTAI */
 Object.assign(exports._core, { crmData: crmData, kvRead: kvRead, activeFor: activeFor, sendText: sendText, LINK_PH_: LINK_PH, pmOf: pmOf, findProject: findProject, textHtml: textHtml, kvListRead: kvListRead, autaiReceipt: autaiReceipt, autaiQueue: autaiQueue, AUTAI_POST: AUTAI_POST });
 /* patch GCP: the GC portal and the customer-portal extras (gc-portal.js, _lib/gcp.js) */

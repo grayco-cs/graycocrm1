@@ -295,7 +295,7 @@ async function request(body, who){
   const amt = r.amount != null ? '<p style="font-size:15px"><b>' + (kind === 'change_order' ? 'Change to your contract: ' : 'Amount: ') + esc(usd(r.amount)) + '</b></p>' : '';
   const html = '<p>Hi ' + esc(firstName(p.client) || 'there') + ',</p><p>' + esc(pm ? pm.name : 'Your Project Manager') + ' sent you ' + (kind === 'change_order' ? 'a change order' : kind === 'doc' ? 'a paper' : 'your ' + label.toLowerCase()) + ' for <b>' + esc(T(p.name)) + '</b>: <b>' + esc(T(title)) + '</b>.</p>' + amt +
     '<p>Please look it over and sign it in your GrayCo Portal — it takes a minute, on your phone or computer.</p>' +
-    '<p style="text-align:center;margin:22px 0"><a href="' + core().LINK_PH + '" style="background:#D4A017;color:#0F1D2F;font-weight:bold;text-decoration:none;padding:13px 22px;border-radius:10px;display:inline-block">Review and sign</a></p>' +
+    '<p style="text-align:center;margin:22px 0"><a href="' + core().LINK_PH + papersHash(r.id) + '" style="background:#D4A017;color:#0F1D2F;font-weight:bold;text-decoration:none;padding:13px 22px;border-radius:10px;display:inline-block">Review and sign</a></p>' +
     '<p style="font-size:13px;color:#55626F">Questions? Call ' + esc(pm ? pm.name : 'us') + (pm && pm.phone ? ' at ' + esc(pm.phone) : '') + ' or the office at ' + OFFICE_PHONE + '. You get a copy of what you sign.</p>';
   const q = await core().queueApproval({ id: apprId(r), kind: body.estin === true ? 'proposal_send' : (kind === 'estimate' || kind === 'contract' ? 'sign_contract' : 'sign_' + kind), priority: s(body.priority), pid: pid, jobName: T(p.name), pm: pm ? { name: pm.name, email: pm.email } : null, to: to,
     title: body.estin === true && s(body.apprTitle) ? T(clip(body.apprTitle, 120)) : '✍️ ' + label + ' to sign — ' + T(title),
@@ -303,6 +303,9 @@ async function request(body, who){
     meta: { signRequestId: r.id, kind: kind, amount: r.amount, refId: refId, fromPm: true, by: who.email } });
   return { status: q ? 200 : 502, out: { ok: !!q, id: r.id, queued: !!q } };
 }
+/* patch PORTALFIX: the sign e-mail's button opens ✍️ Papers to sign (portal.html: #t=…&go=papers[&paper=<request id>]) — written after
+   the {{PORTAL_LINK}} placeholder, so the link the approval / send step puts there keeps it */
+function papersHash(id){ const k = s(id).replace(/[^A-Za-z0-9_.:-]/g, '').slice(0, 80); return '&amp;go=papers' + (k ? '&amp;paper=' + k : ''); }
 /*DOCAUTO*/ async function requestMany(body, who){
   const pid = s(body.projectId); if (!ID_RE.test(pid)) return { status: 400, out: { ok: false, error: 'Open a job first.' } };
   const items = arr(body.items).slice(0, 30), made = [], had = [];
@@ -320,7 +323,7 @@ async function request(body, who){
   }
   const html = '<p>Hi ' + esc(firstName(p.client) || 'there') + ',</p><p>Your papers for <b>' + esc(T(p.name)) + '</b> are ready in your GrayCo Portal:</p><ul>' + made.map(function(x){ return '<li>' + esc(T(x.title)) + '</li>'; }).join('') + '</ul>' +
     '<p>Please read them and sign — it takes a minute, on your phone or computer. You get a copy of everything you sign.</p>' +
-    '<p style="text-align:center;margin:22px 0"><a href="' + core().LINK_PH + '" style="background:#D4A017;color:#0F1D2F;font-weight:bold;text-decoration:none;padding:13px 22px;border-radius:10px;display:inline-block">Review and sign</a></p>' +
+    '<p style="text-align:center;margin:22px 0"><a href="' + core().LINK_PH + papersHash(made.length === 1 ? made[0].id : '') + '" style="background:#D4A017;color:#0F1D2F;font-weight:bold;text-decoration:none;padding:13px 22px;border-radius:10px;display:inline-block">Review and sign</a></p>' +
     '<p style="font-size:13px;color:#55626F">Questions? Call ' + esc(pm ? pm.name : 'us') + (pm && pm.phone ? ' at ' + esc(pm.phone) : '') + ' or the office at ' + OFFICE_PHONE + '.</p>';
   /*DOCAUTO2*/ let atts = [];
   if (body.attach === true) { let tot = 0;
@@ -329,6 +332,7 @@ async function request(body, who){
       const b = Buffer.from(await r.arrayBuffer()); if (tot + b.length > 30 * 1048576) continue; tot += b.length;
       atts.push({ filename: (clip(m.docName || m.title, 110) || 'paper').replace(/[^\w .()#-]+/g, '-') + (/\.pdf$/i.test(m.docName) ? '' : '.pdf'), content: b.toString('base64') }); } catch (e) {} } }
   const sent = await sendFromPm({ to: to, subject: (made.length === 1 ? 'Please review and sign: ' + T(made[0].title) : made.length + ' papers to review and sign'), html: html + (atts.length ? '<p style="font-size:13px;color:#55626F">' + (atts.length === 1 ? 'A copy is attached' : 'Copies are attached') + ' to this e-mail too.</p>' : ''), attachments: atts }, p, pm);
+  if (sent.held) return { status: 200, out: { ok: true, made: made.length, mailed: false, held: true, say: HELD_SAY } };   /* patch PORTALFIX */
   return { status: 200, out: { ok: true, made: made.length, mailed: !!sent.ok, mailError: sent.ok ? '' : sent.error } };
 }
 async function listFor(pid){
@@ -420,6 +424,7 @@ async function resend(o){
     const r = await fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
       body: JSON.stringify(Object.assign({ from: o.from || 'GrayCo Construction Services Portal <portal@grayco-cs.com>', reply_to: o.replyTo || (s(process.env.REPLY_TO_ADMIN) || 'replies@grayco-cs.com'), to: [o.to],
         subject: require('./_lib/mailtag.js').tag(o.subject, [o.to], o.area || 'portal signed'), html: o.html }, o.attachments ? { attachments: o.attachments } : {})) });
+    if (await pausedAnswer(r)) return { ok: false, held: true, status: r.status };   /* patch PORTALFIX */
     return { ok: r.ok, status: r.status };
   } catch (e) { return { ok: false }; }
 }
@@ -589,9 +594,18 @@ async function sendFromPm(item, p, pm){
     reply_to: fromPm ? pm.email : (s(process.env.REPLY_TO_ADMIN) || 'replies@grayco-cs.com'), to: [item.to], subject: core().withJob(item.subject, p), html: html };
   if (Array.isArray(item.cc) && item.cc.length) payload.cc = item.cc.slice(0, 5);
   if (Array.isArray(item.attachments) && item.attachments.length) payload.attachments = item.attachments.slice(0, 10);   /* DOCAUTO2 */
-  try { const r = await fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' }, body: JSON.stringify(payload) }); return { ok: r.ok, error: r.ok ? '' : String(r.status) }; }
+  try { const r = await fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+    if (await pausedAnswer(r)) return { ok: false, held: true, error: 'data-entry mode' };   /* patch PORTALFIX: pause.js answers a skipped send like a success — it was NOT sent */
+    return { ok: r.ok, error: r.ok ? '' : String(r.status) }; }
   catch (e) { return { ok: false, error: 'no answer' }; }
 }
+/* patch PORTALFIX: pause.js (⏸ data-entry mode) skips the send and answers like Resend would (x-gc-paused: 1, body paused: true).
+   Nothing is queued for later (pause.js: "nothing retries it later") — callers say "held / not sent", never "e-mailed". */
+async function pausedAnswer(r){
+  try { if (r && r.headers && typeof r.headers.get === 'function' && s(r.headers.get('x-gc-paused')) === '1') return true; } catch (e) {}
+  try { const c = r && typeof r.clone === 'function' ? r.clone() : r; const j = c && typeof c.json === 'function' ? await c.json() : null; return !!(j && j.paused === true); } catch (e) { return false; }
+}
+const HELD_SAY = 'Held — ⏸ Data-entry mode is on, so the e-mail did not go out. Nothing is queued: the papers are in the customer\'s portal; send the e-mail again after data-entry mode is turned off.';
 async function runFollowups(opts){
   opts = opts || {};
   if (process.env.EST_FOLLOWUPS_OFF === '1') return { ok: true, off: true };
@@ -660,8 +674,9 @@ async function runFollowups(opts){
     const sent = await sendFromPm(first, p, pm);
     await core().kvListUpdate(FU_KEY, function(l){ const x = l.find(function(y){ return s(y.id) === c.key; }); if (!x) return null;
       const list = arr(x.sent).filter(function(y){ return !(y.n === n && y.how === 'sending'); }); if (sent.ok) list.push({ n: n, at: nowIso, how: 'auto (approved text)' });
-      const rec = Object.assign({}, x, { sent: list, lastError: sent.ok ? '' : s(sent.error) }); return { list: l.map(function(y){ return y === x ? rec : y; }), check: function(){ return true; } }; });
+      const rec = Object.assign({}, x, { sent: list, lastError: sent.ok ? '' : sent.held ? 'held: data-entry mode (not sent)' : s(sent.error) });   /* patch PORTALFIX */ return { list: l.map(function(y){ return y === x ? rec : y; }), check: function(){ return true; } }; });
     if (sent.ok) { rep.sent++; rep.details.push({ key: c.key, n: n, how: 'auto' }); }
+    else if (sent.held) { rep.held = (rep.held || 0) + 1; rep.details.push({ key: c.key, n: n, how: 'held (data-entry mode)' }); }   /* patch PORTALFIX */
   }
   return Object.assign({ ok: true }, rep);
 }
@@ -712,6 +727,7 @@ exports.handler = async function(event){
     return reply(r.status, headers, r.out);
   } catch (e) { return reply(500, headers, { ok: false, error: 'Something went wrong — please call GrayCo ' + OFFICE_PHONE + '.' }); }
 };
-exports._ps = { requestMany: requestMany, request: request, runFollowups: runFollowups, visible: visible, signedCopyPdf: signedCopyPdf, KEY: KEY, FU_KEY: FU_KEY, FU_DAYS: FU_DAYS, KINDS: KINDS, _reset: function(){ hits.clear(); writes.clear(); } };
+exports._ps = { requestMany: requestMany, request: request, sendFromPm: sendFromPm, pausedAnswer: pausedAnswer, papersHash: papersHash, HELD_SAY: HELD_SAY,   /* patch PORTALFIX */
+  runFollowups: runFollowups, visible: visible, signedCopyPdf: signedCopyPdf, KEY: KEY, FU_KEY: FU_KEY, FU_DAYS: FU_DAYS, KINDS: KINDS, _reset: function(){ hits.clear(); writes.clear(); } };
 
 /* LEGAL2-patch */

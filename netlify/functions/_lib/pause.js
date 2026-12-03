@@ -216,4 +216,6 @@ function install(){
 /* for code that holds its own fetch: true when this send must be skipped right now */
 async function shouldSkip(url, opts){ const c = classify(url, opts); if (c && c.twilio && PASS_TAGS[safetyTag()]) return false; if (c && c.mail && (safetyTag() === 'reply' || safetyTag() === 'subdoc')) return false; if (c && (c.mail || c.twilio) && safetyTag() === 'trade') return false; return !!(c && await isPaused()); }
 
-module.exports = { install, isPaused, why, reset, classify, staffOnly, shouldSkip, KEY, PASS_TAGS, _t: { readFlag, addrList, fakeResponse, sendKind, logSend } };
+/* patch PORTALFIX: did pause.js answer this send itself (skipped — NOT sent, nothing queued)? Callers report "held", never "e-mailed". */
+function heldAnswer(r){ try { return !!(r && r.headers && typeof r.headers.get === 'function' && s(r.headers.get('x-gc-paused')) === '1'); } catch (e) { return false; } }
+module.exports = { install, isPaused, heldAnswer, why, reset, classify, staffOnly, shouldSkip, KEY, PASS_TAGS, _t: { readFlag, addrList, fakeResponse, sendKind, logSend } };

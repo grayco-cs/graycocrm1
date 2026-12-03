@@ -433,6 +433,7 @@ async function resend(o){
   try {
     const r = await fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
       body: JSON.stringify(Object.assign({ from: o.from || 'GrayCo Construction Services Portal <portal@grayco-cs.com>', reply_to: (String(process.env.REPLY_TO_ADMIN || '').trim() || 'replies@grayco-cs.com'), to: [o.to], subject: require('./_lib/mailtag.js').tag(o.subject, [o.to], 'portal selection'), html: o.html }, o.attachments ? { attachments: o.attachments } : {}, o.replyTo ? { reply_to: o.replyTo } : {})) });
+    if (require('./_lib/pause.js').heldAnswer(r)) return { ok: false, held: true, status: r.status };   /* patch PORTALFIX: data-entry mode skipped it, not e-mailed */
     return { ok: r.ok, status: r.status };
   } catch (e) { return { ok: false }; }
 }

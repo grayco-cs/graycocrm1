@@ -53822,6 +53822,15 @@ function docBytes(d){
   try{ return JSON.stringify(d).length; }catch(e){ return 0; }
 }
 
+/* patch PORTALFIX: stored by reference (sb:crm-files/…, no inline data) — the job file holds a few hundred bytes, whatever its size */
+function _gcDocRefStored(d){ return !!(d && /^sb:crm-files\//.test(String(d.ref || '')) && !(typeof d.data === 'string' && d.data.length)); }
+/* a review flag the size check set (reviewWhy 'size', or an old flag with nothing else waiting on it) */
+function _gcSizeOnlyReview(d){
+  if(!d || d.needsReview !== true) return false;
+  if(d.reviewWhy) return d.reviewWhy === 'size';
+  return d.confirmed !== false && d.importPreview !== true && d.needsFiling !== true && !/^(quickadd|mobile|voice)$/i.test(String(d.source || ''));
+}
+window._gcDocRefStored = _gcDocRefStored; window._gcSizeOnlyReview = _gcSizeOnlyReview;
 // Scan the library, mark oversize documents, and leave a small summary that the
 // alert bar can read without loading megabytes of file data.
 window._gcFlagBigDocs = async function(){
@@ -53835,12 +53844,13 @@ window._gcFlagBigDocs = async function(){
   docs.forEach(function(d){
     if(!d || !d.id) return;
     var b = docBytes(d);
-    var big = b > _DOC_FLAG_BYTES;
+    var big = b > _DOC_FLAG_BYTES && !_gcDocRefStored(d);   /* patch PORTALFIX: a file kept in storage is not in the job file */
     if(big){
       summary.push({ id:d.id, name:d.name || d.id, bytes:b, pid:d.pid || '' });
-      if(!d.oversize){ d.oversize = true; d.needsReview = true; d.sizeBytes = b; changed = true; }
+      if(!d.oversize){ var _had = d.needsReview === true; d.oversize = true; d.needsReview = true; if(!_had) d.reviewWhy = 'size'; d.sizeBytes = b; changed = true; }
     } else if(d.oversize){
-      delete d.oversize; delete d.needsReview; d.sizeBytes = b; changed = true;
+      /* patch PORTALFIX: only a size-only review flag comes off — one set for another reason (an import / quick-add waiting) stays */
+      var _so = _gcSizeOnlyReview(d); d.oversize = false; if(_so){ d.needsReview = false; d.reviewWhy = ''; } d.sizeBytes = b; changed = true;   /* explicit values: a dropped key can come back from a merge */
     }
   });
   try{ localStorage.setItem('gc_big_docs', JSON.stringify(summary)); }catch(e){}
@@ -189381,6 +189391,25 @@ function forJob(pid){
   });
 }
 /* DOCKEYS: which papers the words on a job call for */
+/* patch PORTALFIX: lead from the job's words. "No lead" / "lead-free" / "lead test negative" / "does not have lead" are taken out
+   first (never a false yes); then "has / does have / contains / found lead", "lead present / found / positive", lead paint / lead-based
+   say yes. A pre-1978 child-occupied building (Head Start, school, daycare, preschool) needs the lead papers too (EPA RRP). */
+var LEAD_NEG = [/\blead[- ]?free\b/g,
+  /\b(?:no|not|non|without|zero|never|free of|negative for|absence of|nothing)\s+(?:any\s+|known\s+|detectable\s+|the\s+)?lead\b(?:[- ]?(?:based|paint|hazards?|found|present))?/g,
+  /\b(?:does|do|did|has|have|had|is|was|were)\s*(?:n['\u2019]?t|\s+not)\s+(?:have\s+|has\s+|had\s+|contain\s+|show\s+|find\s+|test(?:ed)?\s+positive\s+for\s+)?(?:any\s+)?lead\b(?:[- ]?(?:based|paint))?/g,
+  /\blead\s+(?:test(?:s|ing|ed)?|results?|swabs?|samples?|screen(?:ing)?|check)\s+(?:came back\s+|were\s+|was\s+|is\s+|are\s+)?(?:negative|clear|clean|neg)\b/g,
+  /\blead[- ]?(?:negative|neg)\b/g];
+var LEAD_POS = /\b(?:has|have|had|having|contains?|containing|contained|found|finding|positive for|presence of|confirmed|detected|there(?:'s|\u2019s| is| are| was))\s+(?:some\s+|a little\s+|definitely\s+|known\s+|confirmed\s+)?lead\b(?![- ]?(?:time|gen|source|generation|s?\s+(?:to|from|for)\b))|\blead\s+(?:is\s+|was\s+)?(?:present|found|detected|confirmed|positive)\b|\blead[- ]based|\blead paint|\blead[- ](?:hazard|abatement|safe|dust|soil|inspection|risk)/;
+var CHILD_OCC = /school|daycare|day care|head ?start|child[- ]?occupied|child ?care|preschool|pre-k|early (?:learning|childhood)/;
+function leadStrip(t){ t = String(t == null ? '' : t).toLowerCase(); LEAD_NEG.forEach(function(re){ t = t.replace(re, ' '); }); return t; }
+function leadSays(t){ return LEAD_POS.test(leadStrip(t)); }
+function notesText(n){ return Array.isArray(n) ? n.map(function(x){ return x && typeof x === 'object' ? [x.text, x.note, x.body].filter(Boolean).join(' ') : s(x); }).join(' ') : s(n); }
+function leadExtra(pj){ return [notesText(pj.notes), notesText(pj.noteLog), pj.scopeOfWork, pj.scopeText, pj.siteNotes].filter(function(v){ return v && typeof v === 'string'; }).join(' '); }
+function pre1978(pj, t){ var la = pj.leadAsb || {}, y = parseInt(la.yearBuilt || pj.yearBuilt || pj.builtYear, 10); return (y > 1800 && y < 1978) || /pre[- ]?1978|before 1978|built (?:in )?(?:18\d\d|19[0-6]\d|197[0-7])\b/.test(String(t || '').toLowerCase()); }
+function childOcc(pj, t){ return CHILD_OCC.test((String(t || '') + ' ' + [pj.client, pj.customer, pj.type, pj.jobType, pj.name].map(s).join(' ')).toLowerCase()); }
+function leadNeed(pj){ if (!pj) return { lead: false, child: false }; var t = leadStrip([pj.name, pj.type, pj.jobType, pj.scope, pj.description, pj.internalNotes, pj.scopeNotes, pj.desc, pj.workDescription].map(s).join(' ') + ' ' + leadExtra(pj)), c = childOcc(pj, t);
+  return { lead: LEAD_POS.test(t) || (c && pre1978(pj, t)), child: c, pre1978: pre1978(pj, t), says: LEAD_POS.test(t) }; }
+W._gcLeadStrip = leadStrip; W._gcLeadSays = leadSays; W._gcLeadNeed = leadNeed;
 function keyDocs(pj){
   if (!pj) return [];
   var la = pj.leadAsb || {};
@@ -189394,7 +189423,10 @@ function keyDocs(pj){
     });
     t += ' ';
   } catch (e) {}
+  t = leadStrip(t + ' ' + leadExtra(pj)) + ' ';   /* patch PORTALFIX: the notes list / scope fields too; "no lead" / "lead-free" out first */
+  var PFX_CHILD = childOcc(pj, t), PFX_LEAD = LEAD_POS.test(t) || (PFX_CHILD && pre1978(pj, t));
   var out = [], add = function(a){ a.forEach(function(x){ if (out.indexOf(x) < 0) out.push('gcb_' + x); }); }, has = function(re){ return re.test(t); };
+  if (PFX_LEAD) { add(['lead_01', 'lead_03', 'lead_05']); if (PFX_CHILD) add(['lead_02']); }   /* patch PORTALFIX */
   if (/*LEADWORD*/ has(/(?<!\b(good|bad|new|hot|warm|cold|lsa|google|sales|qualified|real|fake|spam|web|website|referral|partner|facebook|angi|homeadvisor|thumbtack|this|that|the|a|no|our|your|his|her|their|my|next|old|dead|open|closed|lost|won)\s)\blead\b(?![ -]?(time|gen|source|in\b|s?\s+(to|from|for|is|was|came|said|says|called|wants|asked|needs|from)))|lead[- ]based|lead paint|lead[- ](hazard|test|found|abatement|safe|dust)|\brrp\b|pre[- ]?1978/) || la.leadFound || (la.disturbsPaint && parseInt(la.yearBuilt, 10) < 1978)) { add(['lead_01', 'lead_03', 'lead_05']); if (has(/school|daycare|day care|head start|child[- ]occupied|preschool|pre-k/)) add(['lead_02']); }
   /* HAZARDTAG (owner 11/9): "for lead and asbestos have hazard as the tag … including with mold" */
   if (has(/\bhazard|hazmat|haz-?mat/)) { add(['lead_01', 'lead_03', 'asb_01', 'mold']); if (has(/school|daycare|day care|head start|child[- ]occupied|preschool|pre-k/)) add(['lead_02']); }
@@ -219413,7 +219445,7 @@ function papersSheet(p){
 function papersTap(a, o, b){
   var p = o.__pmf && o.__pmf.p, A = W._gcDocAuto; if (!p || !A) return;
   if (a === 'pphand') { var id = b.getAttribute('data-id'); if (!W.confirm('Mark it as given to the customer in person (a signed paper copy)? Keep the signed copy for the job\'s documents.')) return; try { A.giveByHand(p.id, id); } catch (e) { warn(e); } b.disabled = true; b.textContent = '✓ Given'; toast('✓ Marked as given in person.'); return; }
-  if (a === 'ppsend') { if (pausedOn()) { toast('⏸ Data-entry mode is on — nothing is sent.'); return; } b.disabled = true; b.textContent = 'Making the papers…'; Promise.resolve(A.run(p.id, { force: true })).then(function(r){ toast(r && r.ok ? '✍️ ' + (r.made || 0) + ' paper(s) in the customer\'s portal' + (r.mailed ? ' — e-mailed' : '') : 'Not sent: ' + s(r && (r.error || r.why) || 'try again')); closeSheets(); }, function(){ toast('Not sent — try again with a signal.'); b.disabled = false; }); }
+  if (a === 'ppsend') { if (pausedOn()) { toast('⏸ Data-entry mode is on — nothing is sent.'); return; } b.disabled = true; b.textContent = 'Making the papers…'; Promise.resolve(A.run(p.id, { force: true })).then(function(r){ toast(r && r.ok ? '✍️ ' + (r.made || 0) + ' paper(s) in the customer\'s portal' + (r.held ? ' — ' + 'Held — ⏸ Data-entry mode is on, so the e-mail did not go out (nothing is queued). The papers are in the customer\'s portal; send the e-mail again after data-entry mode is turned off.' : r.mailed ? ' — e-mailed' : '') : 'Not sent: ' + s(r && (r.error || r.why) || 'try again')); closeSheets(); }, function(){ toast('Not sent — try again with a signal.'); b.disabled = false; }); }
 }
 /* 📆 TPA dates — this job's claim milestones (the claims app's own list) */
 function tpaJob(p){
@@ -230274,8 +230306,9 @@ var PLAY = {
    description then it comes up"): lead / asbestos show on a job only when its words say so (notes, description, scope, name, type) or the
    ☣️ card already has answers — not because the job type lists the forms */
 function hazWords(p){ if (!p) return ''; var n = p.notes; if (Array.isArray(n)) n = n.map(function(x){ return x && typeof x === 'object' ? (x.text || x.note || '') : x; }).join(' '); return [p.name, p.title, p.description, p.desc, p.scope, p.scopeOfWork, p.workDescription, n, p.type, p.jobType, p.lossType, p.damageType].map(s).join(' '); }
-W._gcHazOf = function(p){ var t = hazWords(p), out = {}, a = (p && p.leadAsb) || {};
+W._gcHazOf = function(p){ var t = W._gcLeadStrip ? W._gcLeadStrip(hazWords(p)) : hazWords(p), out = {}, a = (p && p.leadAsb) || {};   /* patch PORTALFIX: "no lead" / "lead-free" never read as lead */
   out.lead = /lead[- ]?based|lead paint|\blead (abatement|hazard|test|testing|safe|dust|soil|found|inspection|risk)|\bRRP\b|renovate right|pre[- ]?1978/i.test(t) || !!(a.leadFound || a.abatement || a.testKit);
+  try { if (!out.lead && W._gcLeadNeed && W._gcLeadNeed(p).lead) out.lead = true; } catch (e) {}   /* patch PORTALFIX: "this does have lead", a pre-1978 Head Start */
   out.asbestos = /asbestos|\bACM\b|vermiculite|popcorn ceiling/i.test(t) || !!a.asbFound;
   out.mold = /\bmold\b|\bmould\b|microbial|mildew/i.test(t);
   out.fire = /\bfire\b|smoke|soot|char(red|ring)?\b/i.test(t);
@@ -230538,7 +230571,7 @@ var HZ = {};   /* pid → { at, ids } — the job's hazard papers (worked out fr
 function hazNeeded(pid){ return setOf(pid).then(function(ids){ var h = ids.filter(function(id){ return HAZ.indexOf(id) > -1; }); HZ[pid] = { at: Date.now(), ids: h }; return h; }); }
 function missing(p){ try { if (W._gcJobDocs && W._gcJobDocs.emergency(p)) return []; } catch (e) {}   /* JOBDOCS: emergency water / fire / mold mitigation is never held back — the papers show as due on 📑 Paperwork */
   var h = HZ[p.id]; return h ? h.ids.filter(function(id){ return !delivered(p, id); }) : []; }
-W._gcHazGate = { missing: function(p){ return p ? missing(p) : []; }, needed: hazNeeded, HAZ: HAZ };
+W._gcHazGate = { missing: function(p){ return p ? missing(p) : []; }, needed: hazNeeded, HAZ: HAZ, gate: function(){ return gate(); }, sweep: function(force){ if (force) LAST = 0; return sweep(); }, run: function(pid, o){ return run(pid, o); }, flipped: function(){ return Object.keys(FLIPPED); } };   /* patch PORTALFIX: + gate / sweep / run for tests */
 var AUTH = ['gcb_water_emergency_auth', 'gcb_fire_work_auth', 'gcb_board_up_auth', 'gcb_storm_inspection_auth'], GEN = 'gcb_work_auth';
 var AUTO = ['gcb_direction_to_pay', 'gcb_sewage_notice', 'gcb_mold', 'gcb_lead_01', 'gcb_lead_02', 'gcb_asb_01', 'gcb_roof_preinstall'];
 function rank(ids){
@@ -230587,7 +230620,9 @@ async function fileDocs(pid, items, now){
   try { if (W._supaUpsert) W._supaUpsert('projectDocs', next); } catch (e) {}
 }
 /* DOCAUTO2: the gate — a job whose hazard papers are not in the customer's hands goes back to where it was when someone starts it */
-var STARTED = /^(active|in progress|completed|complete)$/i, LASTST = {};
+var STARTED = /^(active|in progress|completed|complete)$/i, LASTST = {}, FLIPPED = {};   /* patch PORTALFIX: FLIPPED — once per change */
+/* patch PORTALFIX: the blocker on the job card, when the gate already put the status back once and someone (or a sync) set it again */
+function gateNote(p){ var g = p && p.hazGate; if (!g || !g.held) return ''; return ' <span style="font-weight:600">— the status says ' + esc(g.status || 'started') + '; the CRM put it back once and now leaves it, but the papers below are still missing.</span>'; }
 function gate(){
   try {
     var P = (W._crm && W._crm.projects) || [];
@@ -230596,12 +230631,23 @@ function gate(){
       if (!HZ[p.id] || Date.now() - HZ[p.id].at > 120000) hazNeeded(p.id);
       if (prev == null || prev === st || !STARTED.test(st) || STARTED.test(prev)) return;
       var miss = missing(p); if (!miss.length) return;
+      /* patch PORTALFIX: at most ONE flip back per change (this job, this from → to, these missing papers) — remembered here and on the
+         job (another computer, a sync echo, a reload); after that the status stays and the job card shows the blocker */
+      var gk = String(p.id) + '|' + prev + '>' + st + '|' + miss.slice().sort().join(','), hg = p.hazGate || {};
+      if (FLIPPED[gk] || (hg.key === gk && hg.flipped)) {
+        LASTST[p.id] = st;
+        if (!(hg.key === gk && hg.held)) { var hf = function(list){ return (list || []).map(function(q){ if (!q || q.id !== p.id) return q; return Object.assign({}, q, { hazGate: { key: gk, flipped: true, held: true, status: st, missing: miss.slice(), at: new Date().toISOString() }, updatedAt: new Date().toISOString() }); }); };
+          if (W._setProjects) W._setProjects(hf); if (W._crm) W._crm.projects = hf(W._crm.projects);
+          try { if (W._gcApplySync && W._crm) W._gcApplySync('projects', W._crm.projects); } catch (e) {} }
+        return;
+      }
+      FLIPPED[gk] = 1;
       LASTST[p.id] = prev;
-      var f = function(list){ return (list || []).map(function(q){ if (!q || q.id !== p.id) return q; var n = Object.assign({}, q, { status: prev, updatedAt: new Date().toISOString() }); n.statusLog = (Array.isArray(q.statusLog) ? q.statusLog : []).concat([{ from: st, to: prev, at: new Date().toISOString(), why: 'lead / asbestos / mold papers not given yet', by: 'gate' }]).slice(-30); return n; }); };
+      var f = function(list){ return (list || []).map(function(q){ if (!q || q.id !== p.id) return q; var n = Object.assign({}, q, { status: prev, updatedAt: new Date().toISOString(), hazGate: { key: gk, flipped: true, from: st, to: prev, missing: miss.slice(), at: new Date().toISOString() } }); n.statusLog = (Array.isArray(q.statusLog) ? q.statusLog : []).concat([{ from: st, to: prev, at: new Date().toISOString(), why: 'lead / asbestos / mold papers not given yet', by: 'gate' }]).slice(-30); return n; }); };
       if (W._setProjects) W._setProjects(f); else if (W._crm) W._crm.projects = f(W._crm.projects);
       try { if (W._gcApplySync && W._crm) W._gcApplySync('projects', W._crm.projects); } catch (e) {}
       var names = miss.map(function(id){ var b = byId(id); return b ? b.name : id; }).join(', ');
-      try { (W._gcStageNote ? W._gcStageNote.alert : W.alert)('⛔ "' + s(p.name) + '" cannot be ' + st + ' yet.\n\nThese must be in the customer\'s hands first (portal, e-mail or signed):\n• ' + names.split(', ').join('\n• ') + '\n\nOpen the job → ✍️ Customer papers → send them, or mark "✓ Given in person".'); } catch (e) {}
+      try { (W._gcStageNote ? W._gcStageNote.alert : function(){})('⛔ "' + s(p.name) + '" cannot be ' + st + ' yet.\n\nThese must be in the customer\'s hands first (portal, e-mail or signed):\n• ' + names.split(', ').join('\n• ') + '\n\nOpen the job → ✍️ Customer papers → send them, or mark "✓ Given in person".'); } catch (e) {}
     });
   } catch (e) {}
 }
@@ -230625,7 +230671,7 @@ async function run(pid, opts){
   BUSY[pid] = 1;
   try {
     var list = opts.ids ? opts.ids.map(byId).filter(function(b){ return b && b.clientFacing && !NEVER.test(b.name + ' ' + b.id + ' ' + (b.category || '')); }) : await papers(pid), sent = (p.docAuto && p.docAuto.sent) || {};
-    var todo = list.filter(function(b){ return !sent[b.id] && (!hazOnly || HAZ.indexOf(b.id) > -1); }).slice(0, opts.ids ? 10 : MAX);
+    var todo = list.filter(function(b){ return !sent[b.id] && !(hazOnly && delivered(p, b.id)) && (!hazOnly || HAZ.indexOf(b.id) > -1); }).slice(0, opts.ids ? 10 : MAX);   /* patch PORTALFIX: one given by hand is not sent again */
     if (!todo.length) return { ok: true, made: 0 };
     var items = [];
     for (var i = 0; i < todo.length; i++) {
@@ -230643,7 +230689,7 @@ async function run(pid, opts){
     if (W._setProjects) W._setProjects(fx); else if (W._crm) W._crm.projects = fx(W._crm.projects);
     try { if (W._gcApplySync && W._crm) W._gcApplySync('projects', W._crm.projects); } catch (e) {}
     try { await fileDocs(pid, items, now); } catch (e) {}   /* DOCAUTO2: in the job's documents too */
-    return { ok: true, made: j.made || 0, mailed: !!j.mailed, noEmail: !!j.noEmail };
+    return { ok: true, made: j.made || 0, mailed: !!j.mailed && !j.held, held: !!j.held, noEmail: !!j.noEmail, hazOnly: hazOnly };   /* patch PORTALFIX: held = ⏸ skipped the e-mail */
   } finally { delete BUSY[pid]; }
 }
 /* in the background: active jobs started from START on, a few at a time */
@@ -230651,7 +230697,11 @@ var LAST = 0;
 function sweep(){
   if (Date.now() - LAST < 10 * 60000 || paused() || D.hidden) return; LAST = Date.now();
   try { if (!(W.__GC_AUTH__ && W.__GC_AUTH__.email())) return; } catch (e) { return; }
-  var L = ((W._crm && W._crm.projects) || []).filter(function(p){ return active(p) && (started(p) || (p.docAuto && p.docAuto.on)); }).slice(0, 40), i = 0;
+  /* patch PORTALFIX: + every live job that still needs its hazard papers (older jobs too — run() sends only those: hazOnly); not worked
+     out yet → run() works it out. Newer / switched-on jobs first. The pause gate above and in run() is unchanged. */
+  var hzDue = function(p){ if (started(p) || (p.docAuto && p.docAuto.on)) return false; return !HZ[p.id] || missing(p).length > 0; };
+  var all = ((W._crm && W._crm.projects) || []).filter(function(p){ return active(p); });
+  var L = all.filter(function(p){ return started(p) || (p.docAuto && p.docAuto.on); }).concat(all.filter(hzDue)).slice(0, 40), i = 0;
   (function next(){ if (i >= L.length) return; var p = L[i++]; run(p.id, {}).then(function(){ setTimeout(next, 1500); }, function(){ setTimeout(next, 1500); }); })();
 }
 /* ── the card on the job page ── */
@@ -230678,7 +230728,7 @@ function paint(force){
     var h = '<div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center"><b style="font-size:15px">✍️ Customer papers · ' + signed + '/' + list.length + ' signed</b>' +
       (waiting ? '<button type="button" data-da-go style="border:0;background:#0F1D2F;color:#fff;border-radius:8px;padding:8px 12px;font:700 13px Inter,Arial,sans-serif;min-height:40px;cursor:pointer">✍️ Put ' + waiting + ' paper' + (waiting === 1 ? '' : 's') + ' in the portal</button>' : '') + '</div>' +
       '<div style="color:#64748b;font-size:12.5px;margin:2px 0 6px">At most ' + MAX + ' papers, picked by job type and the words on the job. They go to the customer\'s portal to e-sign — no approval; the customer gets one e-mail. ' + (started(p) || (p.docAuto && p.docAuto.on) ? 'This job sends them by itself.' : 'Older job: tap the button to send.') + '</div>';
-    var mz = missing(p); if (mz.length) h += '<div style="background:#fef2f2;border:1px solid #fca5a5;color:#991b1b;border-radius:8px;padding:8px 10px;margin:4px 0 6px;font-size:13px"><b>⛔ This job cannot start</b> until these are in the customer\'s hands (portal, e-mail or signed): ' + mz.map(function(id){ var b = byId(id); return esc(b ? b.name : id) + ' <button type="button" data-da-hand="' + esc(id) + '" style="border:1px solid #fca5a5;background:#fff;border-radius:6px;padding:2px 8px;font:600 12px Inter,Arial,sans-serif;cursor:pointer">✓ Given in person</button>'; }).join(' · ') + '</div>';
+    var mz = missing(p); if (mz.length) h += '<div style="background:#fef2f2;border:1px solid #fca5a5;color:#991b1b;border-radius:8px;padding:8px 10px;margin:4px 0 6px;font-size:13px"><b>⛔ This job cannot start</b>' + gateNote(p) + ' until these are in the customer\'s hands (portal, e-mail or signed): ' + mz.map(function(id){ var b = byId(id); return esc(b ? b.name : id) + ' <button type="button" data-da-hand="' + esc(id) + '" style="border:1px solid #fca5a5;background:#fff;border-radius:6px;padding:2px 8px;font:600 12px Inter,Arial,sans-serif;cursor:pointer">✓ Given in person</button>'; }).join(' · ') + '</div>';
     h += list.map(function(b){ var r = rq(b), st = !r ? (sent[b.id] ? '⏳ sending…' : '— not sent yet') : r.status === 'signed' ? '✅ Signed' + (r.signed && r.signed.name ? ' by ' + esc(r.signed.name) : '') : r.status === 'declined' ? '⚠️ Declined' : r.inPortal ? '📬 In the portal — waiting to sign' : '⏳ waiting';
       return '<div style="display:flex;justify-content:space-between;gap:8px;border-top:1px solid #f1f5f9;padding:5px 0;flex-wrap:wrap"><span>' + esc(b.name) + '</span><span style="font-size:12.5px;color:#334155">' + st + '</span></div>'; }).join('') || '<div style="color:#64748b;font-size:12.5px">No customer papers for this job.</div>';
     if (more.length) h += '<details style="margin-top:6px"><summary style="cursor:pointer;font-weight:700;font-size:13px">More papers for this job (' + more.length + ') — send when it is time</summary>' + more.map(function(b){ var r = rq(b);
@@ -230696,7 +230746,7 @@ D.addEventListener('click', function(e){
   if (paused()) { W.alert('⏸ Data-entry mode is on — nothing is sent.'); return; }
   b.disabled = true; b.textContent = one ? 'Sending…' : 'Making the papers…';
   run(pid, one ? { force: true, ids: [one] } : { force: true }).then(function(r){
-    var msg = r.ok ? (r.made ? '✍️ ' + r.made + ' paper' + (r.made === 1 ? '' : 's') + ' in the customer\'s portal' + (r.mailed ? ' — e-mailed' : r.noEmail ? ' — no e-mail on file, a to-do is on the office list' : '') : 'Already in the portal') : 'Not sent: ' + r.why;
+    var msg = r.ok ? (r.made ? '✍️ ' + r.made + ' paper' + (r.made === 1 ? '' : 's') + ' in the customer\'s portal' + (r.held ? ' — ' + 'Held — ⏸ Data-entry mode is on, so the e-mail did not go out (nothing is queued). The papers are in the customer\'s portal; send the e-mail again after data-entry mode is turned off.' : r.mailed ? ' — e-mailed' : r.noEmail ? ' — no e-mail on file, a to-do is on the office list' : '') : 'Already in the portal') : 'Not sent: ' + r.why;
     try { if (W._gcSys && W._gcSys.toast) W._gcSys.toast(msg, !r.ok); else W.alert(msg); } catch (er) {}
     LISTS[pid] = null; paint(true);
   });
@@ -255372,6 +255422,7 @@ function sendVia(pid, k, ch){
   if (T(x).internal) { toast('This one is filled out by ' + T(x).label.replace(/ fills it out.*$/, '').toLowerCase() + ' — share it or mark it done.', true); return Promise.resolve({ ok: false }); }
   if (ch === 'portal' || (ch === 'email' && hasFile(x))) {
     return toPortal(p, x, ch === 'email').then(function(j){
+      if (j && j.ok && j.held) { log(pid, k, { act: 'held', via: chName, note: 'data-entry mode — in the portal, the e-mail did not go out' }); toast('Held — ⏸ Data-entry mode is on, so the e-mail did not go out (nothing is queued). The papers are in the customer\'s portal; send the e-mail again after data-entry mode is turned off.', true); return { ok: true, held: true }; }   /* patch PORTALFIX */
       if (j && j.ok) { var via = ch === 'email' ? 'e-mail with the file attached + customer portal' : 'customer portal — to ' + (x.act === 'fill' ? 'fill out' : 'e-sign'); log(pid, k, { act: 'sent', via: via, to: 'customer', sentVia: ch === 'email' ? 'e-mail + portal' : 'portal e-sign' }); toast(ch === 'email' ? '✉️ E-mailed to the customer (the file attached) and in their portal.' : '✍️ In the customer\'s portal to ' + (x.act === 'fill' ? 'fill out.' : 'sign.')); return { ok: true }; }
       toast('Not sent: ' + s(j && j.error || 'try again'), true); return j || { ok: false };
     });
@@ -266043,6 +266094,61 @@ var INTERNAL_RULES = [
 /* PORTALSTRICT: the portal box starts ticked ONLY for customer paperwork about the work */
 var CUST_OK = /owner portal|for signature|signature|authorization|acknowledg|compliance (plan|package)|contract|agreement|schedule|look ?ahead|timeline|notice|notification|letter|memo|permit|plans?\b|drawings?|blueprint|specs?\b|specification|submittal|warranty|completion|closeout|close-out|inspection|report|minutes|meeting|safety plan|site plan|photo|certificate of occupancy|\bco\b cert|approval/;
 function custOk(path){ return CUST_OK.test(low(path).replace(/[_]+/g, ' ')); }
+/* patch PORTALFIX (owner's Head Start ZIPs): what a FOLDER (or the file name) says beats the file-name rules.
+   never  — "do NOT show in any portal", "not for portal", "no portal", "past / old versions", "superseded", "internal only"
+   subs   — "Show in Sub Portal": the job's subs see it (shareSubs), never the customer
+   owner  — "Show in Owner Portal" / "Owner Portal": the customer sees it (change orders and pay apps in it too) — but never sub /
+            W-9 / COI / payroll / vendor papers (standing rule: never sub data to customers)
+   readme — a README / index / read-first note (.txt / .md / .rtf): never in any portal
+   The deepest folder that says something wins; "never" anywhere in the path wins over everything. */
+var FR_NEVER = /\b(?:do\s*n[o']?t|don'?t|never)\s+(?:show|share|post|put)\b[^\/]*\bportals?\b|\bnot\s+(?:for|in|on)\s+(?:any\s+|the\s+)?(?:\w+\s+)?portals?\b|\bno\s+portals?\b|\bpast\s+versions?\b|\bold\s+versions?\b|\bsuperseded\b|\binternal\s+only\b/;
+var FR_SUB = /\b(?:show|share|post|put)\s+(?:in|on|to)\s+(?:the\s+)?sub(?:contractor)?s?['\u2019]?\s*portal|\bsub(?:contractor)?s?['\u2019]?\s*portal\b/;
+var FR_OWNER = /\b(?:show|share|post|put)\s+(?:in|on|to)\s+(?:the\s+)?(?:owner|customer|client)s?['\u2019]?\s*portal|\b(?:owner|customer|client)s?['\u2019]?\s*portal\b/;
+var FR_HARD = /\bw-?9\b|\bcoi\b|certificate of insurance|insurance cert|\bsubs?\b|subcontract|sub-?contractor|sub.?agreement|payroll|timesheet|pay ?stub|commission|\b1099\b|tax return|vendor|supplier|purchase order/;
+function frNorm(t){ return low(t).replace(/[_]+/g, ' ').replace(/\s+/g, ' '); }
+function isReadme(name){ var n = low(name); return /\.(txt|md|rtf)$/.test(n) && /read\s*-?\s*me|^index\b|read first|^instructions?\b/.test(n.replace(/[_]+/g, ' ')); }
+function folderRule(path, name){
+  var segs = s(path).split('/').filter(Boolean), nm = s(name) || segs[segs.length - 1] || '';
+  if (segs.some(function(x){ return FR_NEVER.test(frNorm(x)); })) return { rule: 'never', why: 'the folder says it is not for any portal' };
+  if (isReadme(nm)) return { rule: 'readme', why: 'a README / index note' };
+  for (var i = segs.length - 1; i >= 0; i--) {
+    var t = frNorm(segs[i]);
+    if (FR_SUB.test(t)) return { rule: 'subs', why: 'the folder says Show in Sub Portal' };
+    if (FR_OWNER.test(t)) {
+      var rest = frNorm(segs.join(' / ')).replace(FR_OWNER, ' ').replace(/\b(?:show|share|post|put)\s+(?:in|on|to)\b/g, ' ');
+      if (FR_HARD.test(rest)) return { rule: '', why: '' };   /* sub / tax / payroll / vendor paper: the file-name rule keeps it out */
+      return { rule: 'owner', why: 'the folder says Show in Owner Portal' };
+    }
+  }
+  return { rule: '', why: '' };
+}
+/* the portal fields a folder rule sets on a doc (null = not set) */
+var FR_KEYS = ['portalShare', 'portalLive', 'shareSubs', 'hideFromCustomer', 'hideFromSubs', 'internal', 'portalNever', 'portalOffWhy', 'portalRule'];
+function frTarget(fr){
+  if (fr.rule === 'never' || fr.rule === 'readme') return { portalShare: false, portalLive: false, shareSubs: false, hideFromCustomer: true, hideFromSubs: true, internal: true, portalNever: true, portalOffWhy: fr.why, portalRule: fr.rule };
+  if (fr.rule === 'subs') return { portalShare: false, portalLive: false, shareSubs: true, hideFromCustomer: true, hideFromSubs: null, internal: null, portalNever: null, portalOffWhy: fr.why + ' (the job\u2019s subs see it, never the customer)', portalRule: 'subs' };
+  if (fr.rule === 'owner') return { portalShare: true, portalLive: true, shareSubs: null, hideFromCustomer: null, internal: null, portalNever: null, portalOffWhy: null, portalRule: 'owner' };
+  return null;
+}
+function frBlank(k){ return k === 'portalOffWhy' || k === 'portalRule' ? '' : false; }
+function frSnap(d){ var o = {}; FR_KEYS.forEach(function(k){ o[k] = d && d[k] != null && d[k] !== '' ? d[k] : null; }); return o; }
+function frSame(a, b, keys){ return (keys || FR_KEYS).every(function(k){ var x = a[k], y = b[k]; if (typeof x === 'boolean' || typeof y === 'boolean' || x == null || y == null) return !!x === !!y; return String(x) === String(y); }); }
+var FR_FLAGS = ['portalShare', 'shareSubs', 'hideFromCustomer', 'hideFromSubs', 'internal', 'portalNever'];
+/* changed by a person after the import (or after the last re-check)? then a re-check never touches it */
+function frHand(d){
+  if (d.zipPortal && typeof d.zipPortal === 'object') return !frSame(frSnap(d), d.zipPortal, FR_FLAGS);
+  if (d.portalHand === true || s(d.subOnly) || d.shareSubs === true || d.hideFromCustomer === true || d.hideFromSubs === true) return true;
+  if (d.portalShare === true && d.internal === true) return true;
+  if (d.portalShare === true && s(d.portalLiveAt) && s(d.uploadedAt) && s(d.portalLiveAt) !== s(d.uploadedAt)) return true;   /* ticked again later */
+  if (d.portalShare !== true && s(d.portalLiveAt)) return true;   /* it was in the portal, someone took it out */
+  return false;
+}
+function applyFolder(r){
+  var fr = folderRule(r.path, r.name); r.portalRule = fr.rule;
+  if (fr.rule === 'never' || fr.rule === 'readme') { r.portal = false; r.portalWhy = fr.why; r.portalNote = ''; }
+  else if (fr.rule === 'subs') { r.portal = false; r.portalWhy = ''; r.subs = true; r.portalNote = fr.why + ' — the job’s subs see it, never the customer'; }
+  else if (fr.rule === 'owner') { r.portal = true; r.portalWhy = ''; r.portalNote = ''; }
+}
 function internalWhy(path){
   var t = low(path).replace(/[_]+/g, ' ');
   for (var i = 0; i < INTERNAL_RULES.length; i++) if (INTERNAL_RULES[i][0].test(t)) return INTERNAL_RULES[i][1];
@@ -266148,6 +266254,13 @@ function docRec(pid, f, meta, batchId, by){
     portalShare: on };
   if (on) { r.portalLive = true; r.portalLiveAt = at; r.portalLiveBy = by; }   /* patch PORTALPOL: staff put it in the portal — live at once */
   else if (f.portalWhy) { r.internal = true; r.portalNever = true; r.portalOffWhy = f.portalWhy; }
+  /* patch PORTALFIX: the folder's instruction (from the stored path) — "never" / README always win; "subs" unless a person ticked the customer box */
+  var fr = folderRule(f.path, f.name), tg = frTarget(fr);
+  if (tg && (fr.rule === 'never' || fr.rule === 'readme' || (fr.rule === 'subs' && !on))) {
+    Object.keys(tg).forEach(function(k){ if (tg[k] == null) delete r[k]; else r[k] = tg[k]; });
+    delete r.portalLiveAt; delete r.portalLiveBy;
+  } else if (fr.rule) r.portalRule = fr.rule;
+  r.zipPortal = frSnap(r);
   return r;
 }
 
@@ -266783,6 +266896,7 @@ function addRow(o){
   var why = internalWhy(o.path);
   var r = { id: 'r' + S.rows.length, path: o.path, folder: o.path.split('/').slice(0, -1).join('/') || '(top level)', name: o.name, size: o.size, type: o.type || '', get: o.get, zipName: o.zipName || '',
     cat: isPhoto(o.name, o.type) ? 'Other' : guessCat(o.path, o.type), portal: !why && custOk(o.path), portalWhy: why, portalNote: (!why && !custOk(o.path)) ? 'not clearly customer paperwork — tick to share it' : '', auto: null, pid: '', status: '' };   /* PORTALSTRICT */
+  applyFolder(r);   /* patch PORTALFIX: the folder's instruction */
   if (r.size > MAX_FILE) r.status = 'big';
   S.rows.push(r);
 }
@@ -266873,7 +266987,7 @@ function paint(){
       h += '<div class="row" data-zi-row="' + r.id + '"><div class="fn">' + esc(r.name) + '<small>' + (r.size ? kb(r.size) + ' · ' : '') + rowHow(r) + '</small></div>' +
         '<select class="rj" data-zi-job="' + r.id + '" aria-label="Job">' + rowOpts(r.pid) + '</select>' +
         '<select class="rc" data-zi-cat="' + r.id + '" aria-label="Category">' + CATS.map(function(c){ return '<option' + (c === r.cat ? ' selected' : '') + '>' + esc(c) + '</option>'; }).join('') + '</select>' +
-        '<label class="pt"><input type="checkbox" data-zi-portal="' + r.id + '"' + (r.portal ? ' checked' : '') + '><span>Show in the customer’s portal' + (!r.portalWhy && r.portalNote && !r.portal ? '<br><span class="why">Off: ' + esc(r.portalNote) + '</span>' : '') + (r.portalWhy ? '<br><span class="why">' + (r.portal ? '⚠ looks like ' : 'Off: looks like ') + esc(r.portalWhy) + ' — never shown to customers' + (r.portal ? ' (you turned it on)' : '') + '</span>' : '') + '</span></label></div>' + schedHtml(r);
+        '<label class="pt"><input type="checkbox" data-zi-portal="' + r.id + '"' + (r.portal ? ' checked' : '') + (r.portalRule === 'never' || r.portalRule === 'readme' ? ' disabled' : '') + '><span>Show in the customer’s portal' + (!r.portalWhy && r.portalNote && !r.portal ? '<br><span class="why">Off: ' + esc(r.portalNote) + '</span>' : '') + (r.portalWhy ? '<br><span class="why">' + (r.portal ? '⚠ looks like ' : 'Off: looks like ') + esc(r.portalWhy) + ' — never shown to customers' + (r.portal ? ' (you turned it on)' : '') + '</span>' : '') + '</span></label></div>' + schedHtml(r);
     });
     h += '</div>';
   });
@@ -267021,7 +267135,95 @@ function fresh(){
   try { if (typeof W._gcApprovalSetFresh === 'function') W._gcApprovalSetFresh(); } catch (e) {}
   try { if (W._gcAPX && W._gcAPX.draw) W._gcAPX.draw(); } catch (e) {}
 }
+/* patch PORTALFIX: ↻ Re-check portal folders — the folder rules again, by each imported doc's stored ZIP path (zipPath) */
+function rcPlan(all, pid){
+  var out = { changes: [], hand: [], same: 0 };
+  arr(all).forEach(function(d){
+    if (!d || String(d.pid) !== String(pid) || !s(d.zipPath) || d.deleted === true || d.archived === true) return;
+    var fr = folderRule(d.zipPath, d.name), tg = frTarget(fr); if (!tg) return;
+    var before = frSnap(d), after = Object.assign({}, before, tg);
+    if (frSame(before, after, FR_FLAGS)) { out.same++; return; }
+    if (frHand(d)) { out.hand.push({ id: d.id, name: s(d.name), path: s(d.zipPath) }); return; }
+    out.changes.push({ id: d.id, name: s(d.name), path: s(d.zipPath), rule: fr.rule, why: fr.why, before: before, after: after });
+  });
+  return out;
+}
+function rcSay(x){ return x.portalNever || x.internal && !x.shareSubs && !x.portalShare ? 'no portal' : x.portalShare ? 'customer portal' : x.shareSubs ? 'sub portal only' : 'not shared'; }
+function rcSave(next, ids){
+  return Promise.resolve(typeof W.idbSet === 'function' ? W.idbSet('projectDocs', next) : null).catch(function(){}).then(function(){
+    var by = {}; next.forEach(function(d){ if (d && ids[d.id]) by[d.id] = d; });
+    try { if (W._setProjectDocs) W._setProjectDocs(function(prev){ return Array.isArray(prev) ? prev.map(function(d){ return d && by[d.id] ? by[d.id] : d; }) : next; }); } catch (e) {}
+    try { if (W._crm) W._crm.projectDocs = next; } catch (e) {}
+    personWrote(['projectDocs']);
+    try { if (W._supaUpsert) W._supaUpsert('projectDocs', next); } catch (e) {}
+    return Object.keys(by).length;
+  });
+}
+function rcApply(pid, plan){
+  var run = uid('rc_'), at = nowIso(), by = myName(), want = {}; plan.changes.forEach(function(c){ want[c.id] = c; });
+  return docsNow().then(function(all){
+    var ids = {}, next = all.map(function(d){
+      var c = d && want[d.id]; if (!c || !frSame(frSnap(d), c.before, FR_KEYS)) return d;   /* changed since the preview: left alone */
+      var n = Object.assign({}, d);
+      FR_KEYS.forEach(function(k){ n[k] = c.after[k] == null ? frBlank(k) : c.after[k]; });   /* explicit values (a dropped key can come back from a merge) */
+      if (n.portalShare === true && d.portalShare !== true) { n.portalLiveAt = at; n.portalLiveBy = by; }
+      n.portalRecheck = { run: run, at: at, by: by, before: c.before, beforeLiveAt: s(d.portalLiveAt), beforeLiveBy: s(d.portalLiveBy) }; n.zipPortal = frSnap(n); n.updatedAt = at; ids[d.id] = 1; return n;
+    });
+    return rcSave(next, ids).then(function(n){ RC.last = { run: run, pid: String(pid), n: n, at: at }; return { run: run, applied: n }; });
+  });
+}
+function rcUndo(run){
+  return docsNow().then(function(all){
+    var ids = {}, kept = 0, at = nowIso(), next = all.map(function(d){
+      var r = d && d.portalRecheck; if (!r || r.run !== run || r.undone) return d;
+      if (d.zipPortal && !frSame(frSnap(d), d.zipPortal, FR_FLAGS)) { kept++; return d; }   /* changed by hand since: kept */
+      var n = Object.assign({}, d);
+      FR_KEYS.forEach(function(k){ n[k] = r.before[k] == null ? frBlank(k) : r.before[k]; });
+      if (!r.before.portalShare && d.portalShare) { n.portalLiveAt = s(r.beforeLiveAt); n.portalLiveBy = s(r.beforeLiveBy); }
+      n.portalRecheck = Object.assign({}, r, { undone: at }); n.zipPortal = frSnap(n); n.updatedAt = at; ids[d.id] = 1; return n;
+    });
+    return rcSave(next, ids).then(function(n){ return { undone: n, kept: kept }; });
+  });
+}
+var RC = { last: null };
+function rcOpen(pid){
+  if (!canImport()) { toast('Re-checking portal folders is for admins, the office and PMs.'); return; }
+  var p = proj(pid), body = shell('gczi-rc', '↻ Re-check portal folders' + (p ? ' — ' + (s(p.name) || 'job') : ''));
+  body.innerHTML = '<div class="mut">Reading this job’s imported files…</div>';
+  docsNow().then(function(all){
+    var plan = rcPlan(all, pid);
+    var h = '<div class="mut">The ZIP folder instructions, applied again to the files already imported (by the folder each one came from): “do NOT show in any portal” / “past versions” → no portal · “Show in Sub Portal” → the job’s subs only · “Show in Owner Portal” → the customer · README notes → no portal. Nothing changes until you press Apply.</div>';
+    if (!plan.changes.length) h += '<div class="sum">✓ Nothing to change' + (plan.same ? ' — ' + plan.same + ' file' + (plan.same === 1 ? ' is' : 's are') + ' already right' : '') + '.</div>';
+    else h += '<div class="grp">' + plan.changes.map(function(c){ return '<div class="row" data-rc="' + esc(c.id) + '"><div class="fn">' + esc(c.name) + '<small>' + esc(c.path) + ' · ' + esc(c.why) + '</small></div><div class="mut">' + esc(rcSay(c.before)) + ' → <b>' + esc(rcSay(c.after)) + '</b></div></div>'; }).join('') + '</div>';
+    if (plan.hand.length) h += '<div class="mut" style="margin-top:8px">Left alone — changed by a person after the import: ' + plan.hand.map(function(x){ return esc(x.name); }).join(' · ') + '</div>';
+    h += '<div class="foot">' + (plan.changes.length ? '<button type="button" class="btn go" data-rc-go>✓ Apply ' + plan.changes.length + ' change' + (plan.changes.length === 1 ? '' : 's') + '</button>' : '') + '<button type="button" class="btn" data-zi="close">Close</button></div><div data-rc-msg class="mut"></div>';
+    body.innerHTML = h;
+    var go = body.querySelector('[data-rc-go]');
+    if (go) go.onclick = function(){ go.disabled = true; rcApply(pid, plan).then(function(r){
+      var m = body.querySelector('[data-rc-msg]'); m.innerHTML = '✓ ' + r.applied + ' file' + (r.applied === 1 ? '' : 's') + ' changed. <button type="button" class="btn" data-rc-undo>↩ Undo</button>';
+      toast('↻ ' + r.applied + ' file' + (r.applied === 1 ? '' : 's') + ' re-checked — ↩ Undo is in the sheet.');
+      m.querySelector('[data-rc-undo]').onclick = function(){ this.disabled = true; rcUndo(r.run).then(function(u){ m.textContent = '↩ Undone — ' + u.undone + ' file' + (u.undone === 1 ? '' : 's') + ' back as before' + (u.kept ? ' (' + u.kept + ' changed by hand since: kept)' : '') + '.'; toast('↩ Re-check undone.'); }); };
+    }, function(e){ go.disabled = false; toast('Not saved: ' + s(e && e.message || e)); }); };
+  });
+}
+/* the button: the open job's Files & Docs tab, when it has imported files (staff who may import) — painted from the 3 s watch below */
+function rcPaint(){
+  try {
+    var host = D.getElementById('gczi-rcbar'), j = W._gcOpenProject && W._gcOpenProject.id ? proj(W._gcOpenProject.id) : null, tab = '';
+    try { tab = sessionStorage.getItem('grayco_subtab') || ''; } catch (e) {}
+    var b = [].slice.call(D.querySelectorAll('main button')).filter(function(x){ return /^Files & Docs \(/.test(s(x.textContent)); })[0], st = b ? b.parentElement : null;
+    var has = j && arr(W._gcProjectDocs || crm().projectDocs).some(function(d){ return d && String(d.pid) === String(j.id) && s(d.zipPath) && d.deleted !== true; });
+    if (!st || !j || tab !== 'projfiles' || !has || !canImport() || D.hidden) { if (host) host.remove(); return; }
+    if (!host) { host = D.createElement('div'); host.id = 'gczi-rcbar'; host.setAttribute('data-gc-keep', '1'); host.style.cssText = 'margin:0 0 10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;font:13px Inter,Arial,sans-serif';
+      host.innerHTML = '<button type="button" data-rc-open style="border:1px solid #cbd5e1;background:#fff;border-radius:8px;padding:7px 12px;font:700 13px Inter,Arial,sans-serif;min-height:38px;cursor:pointer">↻ Re-check portal folders</button><span style="color:#64748b">ZIP folder instructions (no portal · sub portal · owner portal) applied again — preview first</span>';
+      host.addEventListener('click', function(e){ if (e.target.closest && e.target.closest('[data-rc-open]')) { var jj = W._gcOpenProject; if (jj && jj.id) rcOpen(jj.id); } }); }
+    host.setAttribute('data-pid', j.id);
+    var n = st.nextElementSibling, after = st; while (n && n !== host && n.getAttribute && n.getAttribute('data-gc-keep') === '1') { after = n; n = n.nextElementSibling; }
+    if (n !== host) after.parentElement.insertBefore(host, after.nextSibling);
+  } catch (e) { warn(e); }
+}
 function watch(){
+  rcPaint();   /* patch PORTALFIX */
   wrapSet();
   try { var n = items().map(function(x){ return x.id + ':' + waitingFiles(x.b).length; }).join('|'); if (n !== sig) { sig = n; fresh(); } } catch (e) { warn(e); }
 }
@@ -267103,10 +267305,11 @@ W._gcApxExtra = arr(W._gcApxExtra); W._gcApxExtra.push(rows);
 W._gcDocRead = { run: drRun, open: drOpen, tier: ctTier, isSched: isSchedDoc, record: drRec, paint: drPaint,
   state: function(){ return { busy: DR.busy, runs: DR.runs, lastRun: DR.lastRun, errs: DR.errs, last: DR.last.slice() }; } };   /* patch CONTRACTREAD2 */
 W._gcZipImport = { open: open, openPlace: openPlace, match: match, placeByPath: placeByPath, internalWhy: internalWhy, guessCat: guessCat,
+  folderRule: folderRule, docRec: docRec, recheck: { plan: rcPlan, apply: rcApply, undo: rcUndo, open: rcOpen, paint: rcPaint, last: function(){ return RC.last; } },   /* patch PORTALFIX */
   contractFromText: contractFromText, contractFromRows: contractFromRows, ctPaint: ctPaint,
   schedFromText: schedFromText, rowsToItems: rowsToItems, ymd: ymd,
   refresh: function(){ return refresh(true); }, list: cache, items: items, canImport: canImport,
-  state: function(){ return S ? { rows: S.rows.map(function(r){ return { path: r.path, name: r.name, size: r.size, pid: r.pid, auto: r.auto, cat: r.cat, portal: r.portal, portalWhy: r.portalWhy, sched: r.sched ? { on: r.sched.on, tent: r.sched.tent, n: r.sched.items.length, items: r.sched.items } : null }; }), mode: S.mode, busy: S.busy, done: !!S.done } : null; } };
+  state: function(){ return S ? { rows: S.rows.map(function(r){ return { path: r.path, name: r.name, size: r.size, pid: r.pid, auto: r.auto, cat: r.cat, portal: r.portal, portalWhy: r.portalWhy, portalRule: r.portalRule || '', subs: !!r.subs, sched: r.sched ? { on: r.sched.on, tent: r.sched.tent, n: r.sched.items.length, items: r.sched.items } : null }; }), mode: S.mode, busy: S.busy, done: !!S.done } : null; } };
 try { console.log('[GC] 📦 Import ZIP of job files (💎 menu) — _gcZipImport'); } catch (e) {}
 })();
 </script>
