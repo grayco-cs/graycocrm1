@@ -779,7 +779,7 @@ async function leads(list, raw, isEm){
       const mk = arr(pp.users).filter(u => u && isActiveUser(u) && /marketing/i.test([u.role, u.title, u.profile].map(s).join(' ')) && low(u.email)).map(u => low(u.email));
       if (mk.length) out.push({ mkt: await _D.officeTask({ id: 'LSAMKT_' + s(x.id), kind: 'lsa_mkt', leadId: s(x.id), code: lsaCode(x.id), assignees: mk, prio: 'low', personal: false,
         label: (em ? '🚨 ' : '') + '📞 Google LSA call came in ' + lsaCode(x.id) + ': ' + clip(name, 40) + (callPh.length === 10 ? ' ' + tidy(callPh) : ''),
-        note: 'For marketing: a Google Local Services call just came in.' + (s(msg) ? ' ' + clip(s(msg).replace(/\s+/g, ' '), 200) : '') + ' Nothing to do unless it is junk — the owners and the office have it.' }) });
+        note: 'For marketing: a Google Local Services call just came in.' + (s(msg) ? ' ' + clip(s(msg).replace(/\s+/g, ' '), 200) : '') + ' Mark it 👍 Good (send to a PM) or 👎 Bad in Leads → 📞 Google calls if you know — the owners and the office have it.' }) });
     } catch (e) { out.push({ mktError: s(e && e.message) }); } }
     if (lwK !== 'sub' && (lsaL || (!em && !only && (cust || !bidLike(r, x))))) {   /* SUBSEEK: never a sub / supplier · LSATEXT: owner 11/10 — Google LSA leads to the owners' cells; they text back GOOD or BAD */
       const code = lsaCode(x.id), who = clip(name, 40) + (callPh.length === 10 ? ' ' + tidy(callPh) : '');

@@ -195,7 +195,7 @@ exports.handler = async function(event){
        app (_lib/smsalert.js lsaMark checks who may); ?lsamine = my own Google LSA leads (the PM's buttons) */
     if (qs.lsamark && m === 'POST') {
       let b = {}; try { b = JSON.parse(event.body || '{}') || {}; } catch (e) { return J(400, { ok: false, error: 'Not JSON.' }, C); }
-      const r = await require('./_lib/smsalert.js').lsaMark(b, { name: s(who.name), email: low(who.email), admin: !!who.admin, office: !!who.office });
+      const r = await require('./_lib/smsalert.js').lsaMark(b, { name: s(who.name), email: low(who.email), admin: !!who.admin, office: !!who.office || (who.ok && (who.marketing === true || /marketing/i.test(String(who.role || '') + ' ' + String(who.profile || '')))) });   /* patch LSAMKTMARK */
       return J(r.ok ? 200 : (r.code || 400), r, C);
     }
     /* LEADWATCH (owner 11/19): the CRM (an admin's / the office's page) made the job from a GOOD lead → the PM gets the job link + the customer's
@@ -240,13 +240,14 @@ exports.handler = async function(event){
       return J(200, { ok: true, owners: O.resolve(pp.users, pp.staff, saved), admins, saved: saved || null }, C);
     }
     if (qs.lsaleads || qs.lsaintake || qs.lsaassign || qs.lsapm) {
-      if (!(who.admin || who.office)) return J(403, { ok: false, error: 'Only an admin or the office can do this.' }, C);
+      const mktLsa = (who.ok && (who.marketing === true || /marketing/i.test(String(who.role || '') + ' ' + String(who.profile || ''))));   /* patch LSAMKTMARK: marketing marks Good / Bad like the office */
+      if (!(who.admin || who.office || mktLsa)) return J(403, { ok: false, error: 'Only an admin, the office or marketing can do this.' }, C);
       const SA = require('./_lib/smsalert.js');
       let b = {}; if (m === 'POST') { try { b = JSON.parse(event.body || '{}') || {}; } catch (e) { return J(400, { ok: false, error: 'Not JSON.' }, C); } }
-      const me = { name: s(who.name), email: low(who.email), admin: !!who.admin, office: !!who.office };
+      const me = { name: s(who.name), email: low(who.email), admin: !!who.admin, office: !!who.office || mktLsa, marketing: mktLsa };
       if (qs.lsaleads && m === 'GET') {
         const [items, pms, dpm, own] = await Promise.all([SA.lsaList(+qs.days || 30), SA.lsaPms(), SA.lsaDefaultPm(), SA.loadOwners()]);
-        return J(200, { ok: true, items, pms, defaultPm: dpm ? dpm.id : '', defaultPmName: dpm ? dpm.name : '', defaultPmAuto: !!(dpm && dpm.auto), admin: !!who.admin, office: !!who.office, assign: !!(who.admin || who.office), owners: own.map(x => ({ slot: x.slot, name: x.name })) }, C);
+        return J(200, { ok: true, items, pms, defaultPm: dpm ? dpm.id : '', defaultPmName: dpm ? dpm.name : '', defaultPmAuto: !!(dpm && dpm.auto), admin: !!who.admin, office: !!who.office || mktLsa, marketing: mktLsa, assign: !!(who.admin || who.office || mktLsa), owners: own.map(x => ({ slot: x.slot, name: x.name })) }, C);
       }
       if (qs.lsaintake && m === 'POST') { const r = await SA.lsaIntake(b, me); return J(r.ok ? 200 : 400, r, C); }
       if (qs.lsaassign && m === 'POST') {
