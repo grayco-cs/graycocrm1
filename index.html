@@ -8330,7 +8330,7 @@ W.__GC_STATUSFIX__ = { isTerm:isTerm, norm:norm, sig:sig, stampChanged:stampChan
   firstYear:firstYear, jobYearOf:jobYearOf, stats:function(){ return Object.assign({}, stats); }, _last:LAST };
 })(window);
 </script>
-<!-- GrayCo CRM Build: 33.420-2026-12-03-r95 -->
+<!-- GrayCo CRM Build: 33.422-2026-12-03-r97 -->
 <script>
 /* ===== PERFORMANCE GOVERNOR (must run first) — tames dozens of timers + observers ===== */
 (function(){
@@ -9302,7 +9302,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   window.GC.isUserActive = function(){ return window.__GC_IS_ACTIVE__; };
 
   console.log("[GC] Conservative perf guards active.");
-  console.log("[GC] Build 33.420-2026-12-03-r95");
+  console.log("[GC] Build 33.422-2026-12-03-r97");
   console.log("[GC] Paid-to-date badges DISABLED — use 💎 → 💰 Project Payments.");
 })();
 
@@ -9350,7 +9350,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   // This used to do parseInt("33.1-2026-07-10-v71") -> 33 and compare it against
   // a unix timestamp, so the test was always false and the update bar NEVER
   // appeared. Anyone leaving the CRM open kept running an old build forever.
-  var BUILD_ID = "33.420-2026-12-03-r95"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
+  var BUILD_ID = "33.422-2026-12-03-r97"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
   window.__GC_BUILD_ID__ = BUILD_ID;
   try{ localStorage.setItem('gc_build_id', BUILD_ID); }catch(e){}
 
@@ -178304,10 +178304,11 @@ function load(force){
 function canSee(){ var m = me(); return isAdmin() || isEst(m) || /project manager|^pm$|apm|office/i.test(s(m.role)); }
 function row(x){
   var who = x.sub ? (x.sub.company ? esc(x.sub.company) + ' · ' : '') + esc(x.sub.name) + ' <span class="em">' + esc(x.sub.email) + '</span>' : '';
+  if (x.fwdBy && x.fwdBy.email) who += ' <span class="em" data-sb-fwd="' + esc(x.id) + '">· ✉ forwarded by ' + esc(x.fwdBy.name || x.fwdBy.email) + '</span>';   /* patch BIDSITEOK */
   var files = arr(x.files).map(function(f, i){ return f.ref ? '<button type="button" class="lk" data-sbf="' + esc(x.id) + '|' + i + '">📎 ' + esc(f.name) + '</button>' : '<span class="em">📎 ' + esc(f.name) + ' (not kept)</span>'; }).join(' ');
   var job = x.jobId ? '<b>' + esc(x.jobTitle || x.jobId) + '</b>' + (x.match ? ' <span class="em">(' + esc(x.match) + ')</span>' : '')
     : '<span style="color:#b45309;font-weight:700">No matching bid job</span>';
-  var pick = '<select data-sbj="' + esc(x.id) + '"><option value="">' + (x.jobId ? 'Change job…' : 'Pick the bid job…') + '</option>' + SB.jobs.map(function(j){ return '<option value="' + esc(j.id) + '">' + esc(j.title || j.id) + (j.po ? ' (PO ' + esc(j.po) + ')' : '') + '</option>'; }).join('') + '</select>';
+  var pick = '<select data-sbj="' + esc(x.id) + '"><option value="">' + (x.jobId ? 'Change job…' : 'Put on bid job →') + '</option>' + SB.jobs.map(function(j){ return '<option value="' + esc(j.id) + '">' + esc(j.title || j.id) + (j.po ? ' (PO ' + esc(j.po) + ')' : '') + '</option>'; }).join('') + '</select>';
   return '<div class="gc-sb-row' + (x.status === 'handled' ? ' done' : '') + '"><div>' + who + ' <span class="em">· ' + esc(s(x.at).slice(0, 16).replace('T', ' ')) + '</span></div>'
     + '<div>' + job + '</div><div class="em">' + esc(x.subject) + '</div>' + (files ? '<div>' + files + '</div>' : '')
     + '<div class="acts">' + pick + (x.status !== 'handled' ? ' <button type="button" data-sbd="' + esc(x.id) + '">✓ Handled</button>' : ' <span class="em">handled</span>') + '</div></div>';
@@ -187971,8 +187972,8 @@ try { console.log('[GC] CompanyCam sync status + review list (patch CCSYNC)'); }
    texts / calls, social posts, review replies, Google Ads changes and QuickBooks writes are skipped. It FAILS CLOSED.
    This page part:
      • the switch: 💎 → "⏸ Data-entry mode" and Admin → ⏸ Data-entry mode (admins), with a confirm; who / when shown;
-     • a sticky amber banner for everyone while it is on (admins get "Resume");
-     • approval cards say "won't be sent — data-entry mode" while it is on; a send the page asks for says so too;
+     • a small "⏸ Data entry is off" button bottom right while it is on (admins tap it for details), gone when it is off
+       (patch PAUSESMALL 12/3 — the amber banner and the per-card "won't be sent" badges are gone); a send the page asks for says so;
      • "✅ Approve all as record-only (no sending)": closes waiting customer e-mails / invoices / reminders as handled
        without sending them (server op "record") — works whether the mode is on or off, and never sends.
    API: window._gcPause = { state(), refresh(), open(), setOn(bool, note), recordAll(opts) } */
@@ -188047,10 +188048,8 @@ function setOn(on, note){
 function css(){
   if (D.getElementById('gcp-css')) return;
   var st = D.createElement('style'); st.id = 'gcp-css';
-  st.textContent = '#gcp-banner{position:fixed;left:12px;bottom:12px;z-index:100050;max-width:min(560px,calc(100vw - 24px));background:#f59e0b;color:#1f1300;font:700 12px Inter,sans-serif;display:flex;align-items:center;flex-wrap:wrap;gap:6px 8px;padding:6px 8px 6px 12px;border-radius:12px;box-shadow:0 4px 16px rgba(0,0,0,.28)}' +   /* patch PAUSEPILL (owner 11/13: the top banner covered the top-bar buttons and the ⚙ gear): a corner card, nothing pushed or covered */
-    '#gcp-banner.gcp-min{padding:6px 10px;border-radius:999px;cursor:pointer}#gcp-banner.gcp-min .gcp-full{display:none}#gcp-banner:not(.gcp-min) .gcp-short{display:none}' +
-    '#gcp-banner button{border:none;border-radius:6px;padding:3px 10px;font:700 12px Inter,sans-serif;cursor:pointer;background:#1f1300;color:#fde68a}' +
-    '#gcp-banner .gcp-sub{font-weight:500;font-size:12px;opacity:.85}' +
+  st.textContent = '#gcp-banner{position:fixed;right:8px;bottom:8px;z-index:100050;background:#f59e0b;color:#1f1300;font:700 11px Inter,sans-serif;padding:3px 9px;border-radius:999px;box-shadow:0 2px 8px rgba(0,0,0,.25);cursor:default;white-space:nowrap;opacity:.92}' +   /* patch PAUSESMALL (owner 12/3: "take this off … have a small button bottom right that says data entry is off … it goes away when it's on again") */
+    '#gcp-banner.gcp-adm{cursor:pointer}' +
     '.gcp-note{display:inline-block;margin:4px 6px;padding:2px 8px;border-radius:999px;background:#fef3c7;color:#92400e;font:700 11px Inter,sans-serif;border:1px solid #f59e0b}' +
     '.gcp-modal .gcp-row{display:flex;gap:8px;align-items:center;margin:8px 0;flex-wrap:wrap}' +
     '.gcp-modal button{border:none;border-radius:8px;padding:8px 14px;font:700 13px Inter,sans-serif;cursor:pointer}' +
@@ -188064,27 +188063,24 @@ function paint(){
   var b = D.getElementById('gcp-banner');
   if (!STATE.paused) { if (b) b.remove(); D.documentElement.classList.remove('gc-paused'); return; }
   D.documentElement.classList.add('gc-paused');
-  var f = STATE.flag || {}, txt = '⏸ Data-entry mode — nothing is sent to customers, subs or GCs.';
-  var sub = f.on ? ('On since ' + when(f.since || f.at) + (f.byName || f.by ? ' · by ' + esc(f.byName || f.by) : '') + (f.note ? ' · ' + esc(f.note) : ''))
-                 : esc(STATE.why || 'the switch could not be read, so the server is not sending (fail safe)');
-  var html = '<span class="gcp-short" data-gcp="max" title="Data-entry mode is on — tap for details">⏸ Data-entry mode</span><span class="gcp-full">' + txt + '</span><span class="gcp-sub gcp-full">' + sub + '</span>' + (isAdmin() && f.on ? '<button type="button" class="gcp-full" data-gcp="resume">▶ Resume sending</button>' : '') + (isAdmin() ? '<button type="button" class="gcp-full" data-gcp="open">Details</button>' : '') + '<button type="button" class="gcp-full" data-gcp="min" title="Make it small">–</button>';
+  var f = STATE.flag || {};
+  var tip = 'Data-entry mode: nothing is sent to customers, subs or GCs. ' + (f.on ? ('On since ' + when(f.since || f.at) + (f.byName || f.by ? ' by ' + s(f.byName || f.by) : '') + (f.note ? ' \u00b7 ' + s(f.note) : ''))
+                 : s(STATE.why || 'the switch could not be read, so the server is not sending (fail safe)')) + (isAdmin() ? ' \u2014 tap for details' : '');
+  var html = '\u23f8 Data entry is off';
   if (!b) {
     b = D.createElement('div'); b.id = 'gcp-banner'; b.setAttribute('data-gc-keep', '1'); b.setAttribute('role', 'status');
-    b.addEventListener('click', function(ev){
-      var t = ev.target && ev.target.getAttribute && ev.target.getAttribute('data-gcp');
-      if (t === 'resume') { if (confirm('Turn data-entry mode OFF?\n\nFrom now on the CRM sends again (invoices, reminders, posts, texts). Nothing that came due while it was on is sent afterwards.')) setOn(false); }
-      if (t === 'open') open();
-      if (t === 'min' || t === 'max') { var mn = t === 'min'; b.classList.toggle('gcp-min', mn); try { localStorage.setItem('gcp_min', mn ? '1' : ''); } catch (e) {} }   /* patch PAUSEPILL */
-    });
+    b.addEventListener('click', function(){ if (isAdmin()) open(); });   /* patch PAUSESMALL: admins tap it for the switch and details */
     D.body.appendChild(b);
-    try { if (localStorage.getItem('gcp_min') !== '') b.classList.add('gcp-min'); } catch (e) { b.classList.add('gcp-min'); }   /* small by default */
   }
+  b.classList.toggle('gcp-adm', isAdmin()); if (b.title !== tip) b.title = tip;
   if (b.__html !== html) { b.innerHTML = html; b.__html = html; }
 }
 
 /* ── approval cards: say it plainly while the mode is on ── */
 function decorate(){
-  if (!STATE.paused) { Array.prototype.forEach.call(D.querySelectorAll('.gcp-note'), function(n){ n.remove(); }); return; }
+  /* patch PAUSESMALL (owner 12/3: the amber badge on every approval card lagged the screen): no badge any more — the
+     small "Data entry is off" button bottom right says it once. Old badges are cleared; nothing else is scanned. */
+  Array.prototype.forEach.call(D.querySelectorAll('.gcp-note'), function(n){ n.remove(); }); return;
   var bs = D.querySelectorAll('button');
   for (var i = 0; i < bs.length; i++) {
     var b = bs[i], t = s(b.textContent);
