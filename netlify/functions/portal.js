@@ -2272,6 +2272,53 @@ async function approveNoSend(it0, body, me, o){
   try { console.log('[portal] approved without sending: ' + s(it0.id) + ' (' + s(it0.kind) + ') by ' + me.email); } catch (e) {}
   return { status: 200, out: { ok: true, noSend: true, recorded: true, sent: false, item: r.result, invoiceId: inv || s(((it0.attachments || []).find(function(a){ return a && a.invoiceId; }) || {}).invoiceId), note: note } };
 }
+/* APPRPM2 (owner 12/3: "when i approve here the email i should also match with a pm so when i send it it says who will get the lead for us
+   and who will be calling"): the first e-mail to a new lead names its PM. The office / an admin picks the PM (by ROLE pm, never by name)
+   on the ✅ Approvals card → op 'setpm' stores meta.pm { id, name, email } and puts ONE line in the e-mail (html + text):
+   "<PM>, your GrayCo project manager, will call you shortly at <the customer's phone> — you can reach them at <PM work phone> / <PM work
+   e-mail>." Only what the staff record has (a work / business number, never their cell; their work e-mail) — a part that is missing is
+   left out, never made up. Picking another PM replaces the line; "no PM" takes it out (the e-mail as it was, when nobody edited it since).
+   Nothing is sent here. (The page then sends the lead to that PM through 📤 Send to PM when the e-mail is approved.) */
+const PM2_MARK = 'data-gc-pmline="1"', PM2_SAYS = ', your GrayCo project manager, will call you shortly';
+function pm2Tel(v){ let d = s(v).replace(/\D/g, ''); if (d.length === 11 && d[0] === '1') d = d.slice(1); return d.length === 10 ? '(' + d.slice(0, 3) + ') ' + d.slice(3, 6) + '-' + d.slice(6) : ''; }
+function pm2Card(p, u){
+  u = u && typeof u === 'object' ? u : {};
+  const work = [u.workPhone, u.businessPhone, u.officePhone, u.phone].map(pm2Tel).filter(Boolean)[0] || '';   /* a work number from the staff record; never cell / mobile */
+  const em = low(u.workEmail) || low(p.email);
+  return { id: s(u.id) || low(p.email), name: s(u.name) || s(p.name), email: low(p.email), phone: work, workEmail: /^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(em) ? em : '' };
+}
+function pm2Line(card, custPhone){
+  const reach = [card.phone, card.workEmail].filter(Boolean), cp = pm2Tel(custPhone);
+  return card.name + PM2_SAYS + (cp ? ' at ' + cp : '') + (reach.length ? ' — you can reach them at ' + reach.join(' / ') : '') + '.';
+}
+function pm2Strip(html, text){
+  html = String(html || '').replace(/<p data-gc-pmline="1"[^>]*>[\s\S]*?<\/p>/g, '');
+  text = String(text || '').split('\n').filter(function(l){ return l.indexOf(PM2_SAYS) < 0; }).join('\n').replace(/\n{3,}/g, '\n\n');
+  return { html: html, text: text };
+}
+function pm2Txt(text, line){   /* before the sign-off ("GrayCo Construction Services"), else at the end */
+  const m = /\n+GrayCo Construction Services/.exec(text);
+  return m && m.index > 0 ? text.slice(0, m.index) + '\n\n' + line + text.slice(m.index) : text.replace(/\s*$/, '') + '\n\n' + line;
+}
+function pm2Put(html, text, line){
+  const P = '<p ' + PM2_MARK + '>' + esc(line) + '</p>';
+  /* lead-intake.js's own "<someone> handles our estimates …" line would name a second person — the picked PM replaces it */
+  html = html.replace(/<p>(?:(?!<\/p>)[\s\S])*handles our estimates(?:(?!<\/p>)[\s\S])*<\/p>/g, '');
+  text = text.split('\n').filter(function(l){ return l.indexOf(' handles our estimates') < 0; }).join('\n').replace(/\n{3,}/g, '\n\n');
+  if (/white-space:pre-wrap/.test(html)) {   /* an edited e-mail is built from its text */
+    const t = pm2Txt(text, line);
+    return { html: textHtml(t), text: t };
+  }
+  const foot = html.search(/<p style="margin-top:22px/i), end = html.lastIndexOf('</div>');
+  const h = foot > 0 ? html.slice(0, foot) + P + html.slice(foot) : end > 0 ? html.slice(0, end) + P + html.slice(end) : html + P;
+  return { html: h, text: pm2Txt(text, line) };
+}
+async function pm2CustPhone(it){
+  const m = it.meta || {}; if (pm2Tel(m.phone)) return m.phone;
+  try { const ids = [s(m.leadId), s(it.pid), s(it.jobId)].filter(Boolean); const L = arr((await kvRead(['leads'])).leads);
+    const l = L.find(function(z){ return z && (ids.indexOf(s(z.id)) >= 0 || (s(z.inboxId) && ids.indexOf('LEADIN-' + s(z.inboxId).replace(/^LI-/, '')) >= 0)); });
+    return l ? s(l.phone || (l.contact && l.contact.phone)) : ''; } catch (e) { return ''; }
+}
 /* approve / reject / edit-then-approve, from the CRM. who = the signed-in person (gcStaffAuth). */
 async function approvalAction(body, who){
   const op = s(body.op), id = s(body.id);
@@ -2374,6 +2421,37 @@ async function approvalAction(body, who){
       return { list: l, check: function(l2){ const z = l2.find(function(y){ return s(y.id) === id; }); return !!(z && z.sentToPm && z.sentToPm.at === atT); }, result: x }; });
     if (!rt || !rt.ok || !rt.result || !rt.result.sentToPm || rt.result.sentToPm.at !== atT) return { status: 409, out: { ok: false, error: 'Could not save it — look again.', item: rt && rt.result } };
     return { status: 200, out: { ok: true, item: rt.result, pm: s(pmT.name), sent: false } };
+  }
+  /* APPRPM2: the PM for the first e-mail to a new lead (see pm2Card above) — the office / an admin; PM role only; nothing is sent */
+  if (op === 'pmdefault' || op === 'setpm') {
+    if (!admin && !(await isOffice(who))) return { status: 403, out: { ok: false, error: 'Only the office or an admin picks the PM for a lead.' } };
+    if (s(it0.kind) !== 'lead_first_contact') return { status: 400, out: { ok: false, error: 'Only the first e-mail to a new lead names its PM.' } };
+    let ppl2 = []; try { ppl2 = (await require('./_lib/sendpm.js').people()).filter(function(p){ return p && p.role === 'pm'; }); } catch (e) { ppl2 = []; }
+    if (op === 'pmdefault') {   /* the CRM's lead-routing default (⚙ Lead settings → Default PM), when it is a PM */
+      let d2 = null; try { d2 = await require('./_lib/smsalert.js').lsaDefaultPm(); } catch (e) { d2 = null; }
+      const p2 = d2 && ppl2.find(function(p){ return low(p.email) === low(d2.email); });
+      return { status: 200, out: { ok: true, pm: p2 ? { name: s(p2.name), email: low(p2.email) } : null } };
+    }
+    if (it0.status !== 'waiting') return { status: 409, out: { ok: false, error: 'It is not waiting any more (' + s(it0.status) + ').', item: it0 } };
+    const em2 = low(body.to);
+    const p2 = em2 ? ppl2.find(function(p){ return low(p.email) === em2; }) : null;
+    if (em2 && !p2) return { status: 404, out: { ok: false, error: 'That person is not an active GrayCo PM.' } };
+    let u2 = null; if (p2) { try { u2 = arr((await kvRead(['users'])).users).find(function(u){ return u && low(u.email) === em2; }) || null; } catch (e) { u2 = null; } }
+    const card = p2 ? pm2Card(p2, u2) : null, cp2 = card ? await pm2CustPhone(it0) : '', line2 = card ? pm2Line(card, cp2) : '';
+    const at2 = new Date().toISOString(), by2 = s(myName) || low(who.email);
+    const r2 = await kvListUpdate(AQ_KEY, function(l){ const x = l.find(function(y){ return s(y.id) === id; }); if (!x || x.status !== 'waiting') return { list: null, result: x };
+      const m = Object.assign({}, x.meta || {}), was = m.pm && m.pm.at ? s(m.pm.at) : '';
+      if (!m.pmOrig) m.pmOrig = { html: s(x.html), text: s(x.text), at: at2 };
+      const untouched = !x.editedAt || s(x.editedAt) <= (was || s(m.pmOrig.at));
+      const base = untouched ? { html: m.pmOrig.html, text: m.pmOrig.text } : pm2Strip(x.html, x.text);
+      const nx = card ? pm2Put(base.html, base.text, line2) : base;
+      x.html = nx.html; x.text = nx.text;
+      if (card) m.pm = { id: card.id, name: card.name, email: card.email, phone: card.phone, workEmail: card.workEmail, line: line2, by: by2, at: at2 }; else delete m.pm;
+      x.meta = m;
+      x.log = arr(x.log).concat([{ at: at2, by: by2, what: card ? '👷 PM for this lead: ' + card.name + ' (the e-mail says they will call)' : '👷 PM taken off the e-mail' }]).slice(-30); x.updatedAt = at2;
+      return { list: l, check: function(l2){ const z = l2.find(function(y){ return s(y.id) === id; }); return !!(z && z.updatedAt === at2); }, result: x }; });
+    if (!r2 || !r2.ok || !r2.result || r2.result.updatedAt !== at2) return { status: 409, out: { ok: false, error: 'Could not save it — look again.', item: r2 && r2.result } };
+    return { status: 200, out: { ok: true, item: r2.result, pm: card ? { name: card.name, email: card.email } : null, line: line2, sent: false } };
   }
   const stale = it0.status === 'sending' && Date.now() - Date.parse(it0.updatedAt || 0) > 10 * 60e3;
   /* patch CUSTQUIET: "Send now (emergency)" — an admin sends ONE scheduled item before 7 AM; nobody else can */

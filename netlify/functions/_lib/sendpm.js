@@ -74,10 +74,17 @@ async function people(){
 async function byNameOf(who){ who = obj(who); const n = s(who.name); if (n && !/@/.test(n)) return n; try { const u = arr((await SA()._D.people()).users).find(z => low(z.email) === low(who.email)); if (u && s(u.name)) return s(u.name); } catch (e) {} return n || s(who.email); }
 
 /* ── the text ── */
+/* APPRPM2 (owner 12/3: "they get the grayco text notification for the lead to call any documents for them will be in the link for the
+   crm"): a lead sent from its ✅ Approvals card (d.deep) reads "New lead to call: <name>, <phone>, <address> · <scope>" and carries the
+   CRM link to the lead (#leads&lead=<id>: the customer's message, contact and every document / photo / plan link that came with it) */
+function deepOf(id){ return site() + '/#leads&lead=' + encodeURIComponent(s(id)); }
+function scopeOf(m){ m = obj(m); const ex = obj(m.leadExtra); return clip(s(m.websiteForm || ex.websiteForm || m.jobType || ex.jobType || m.leadKind || m.type).replace(/^(website|lead inbox)$/i, ''), 40); }
 function textOf(o){
   const sp = host() + '/#sp=' + o.sid;
-  const head = 'GrayCo: ' + (o.isLsa ? 'Google LSA lead ' + o.code : 'Lead') + ' for you' + (o.byFirst ? ' from ' + o.byFirst : '') + ': ' + o.nm + (o.addr ? ' · ' + o.addr : '') + ' 📞 ' + (o.ph ? tidy(o.ph) : 'no number yet — open lead');
-  const open = ' Open: ' + sp;
+  const head = o.deep
+    ? 'GrayCo: New lead to call' + (o.byFirst ? ' (from ' + o.byFirst + ')' : '') + ': ' + o.nm + ', ' + (o.ph ? tidy(o.ph) : 'no number yet') + (o.addr ? ', ' + o.addr : '') + (o.scope ? ' · ' + o.scope : '')
+    : 'GrayCo: ' + (o.isLsa ? 'Google LSA lead ' + o.code : 'Lead') + ' for you' + (o.byFirst ? ' from ' + o.byFirst : '') + ': ' + o.nm + (o.addr ? ' · ' + o.addr : '') + ' 📞 ' + (o.ph ? tidy(o.ph) : 'no number yet — open lead');
+  const open = (o.deep ? ' Lead, message + files in the CRM: ' + o.deep.replace(/^https?:\/\//, '') + ' ·' : '') + ' Open: ' + sp;   /* APPRPM2 */
   const gb = o.lsaOpen ? ' 👍 Good: ' + sp + '&v=g 👎 Bad: ' + sp + '&v=b' : '';
   const hint = o.lsaOpen ? ' (or reply GOOD ' + o.code + ' / BAD ' + o.code + ' why)' : '';
   const rec = o.rec || '';
@@ -143,7 +150,8 @@ async function send(d, who){
 
   /* the text */
   const cell = await A.cellOf(em), noCell = !cell;
-  const text = textOf({ sid, isLsa, code, byFirst: low(who.email) === em ? '' : byFirst, nm, addr, ph, note, lsaOpen, rec });
+  const deep = d.deep ? deepOf(crmId) : '';   /* APPRPM2 */
+  const text = textOf({ sid, isLsa, code, byFirst: low(who.email) === em ? '' : byFirst, nm, addr, ph, note, lsaOpen, rec, deep, scope: deep ? scopeOf(m) : '' });
   let res = null;
   if (!noCell) {
     try { res = await A.notify({ type: 'assigned', text, body: () => text, link: site() + '/#leads', only: [em], mine: [em], thread: 'sendpm:' + crmId + ':' + em, leadId: inboxId || crmId, hold: true, sqOnly: true,
@@ -157,16 +165,17 @@ async function send(d, who){
   /* the e-mail: per their 🔔 notification settings (texted → no e-mail too) */
   let mail = null;
   try { const AA = BI().alertsApi(); if (AA && typeof AA.deliver === 'function') {
-    const subject = clip('Assigned to you: ' + nm + (addr ? ' — ' + addr : ''), 200), link = site() + '/#sp=' + sid;
+    const subject = clip((deep ? 'New lead to call: ' + nm + (ph ? ', ' + tidy(ph) : '') : 'Assigned to you: ' + nm) + (addr ? ' — ' + addr : ''), 200), link = site() + '/#sp=' + sid;
     const esc = v => s(v).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
     const html = '<p>' + esc(byName) + ' sent you this lead' + (isLsa ? ' (Google LSA ' + esc(code) + ')' : '') + ':</p><p><b>' + esc(nm) + '</b>' + (addr ? '<br>' + esc(addr) : '') + (ph ? '<br>📞 <a href="tel:' + ph + '">' + esc(tidy(ph)) + '</a>' : '') + '</p>'
-      + (note ? '<p>Note: ' + esc(note) + '</p>' : '') + '<p><a href="' + esc(link) + '">Open the lead</a> — call them, set the appointment and put it in the CRM from there.</p>';
-    const r = await AA.deliver({ subject, html, text: subject + '\n\n' + (note ? 'Note: ' + note + '\n' : '') + link, push: { title: subject.slice(0, 100), body: clip(nm + (note ? ' — ' + note : ''), 170), tag: 'sendpm-' + sid, url: link } }, null, [em], sms === 'sent' || sms === 'held' ? [em] : [], { kind: 'assigned', assigned: [em] });
+      + (note ? '<p>Note: ' + esc(note) + '</p>' : '') + '<p><a href="' + esc(link) + '">Open the lead</a> — call them, set the appointment and put it in the CRM from there.</p>'
+      + (deep ? '<p><a href="' + esc(deep) + '">The lead in the CRM</a> — the customer’s message, contact and every document, photo and plan link that came with it.</p>' : '');   /* APPRPM2 */
+    const r = await AA.deliver({ subject, html, text: subject + '\n\n' + (note ? 'Note: ' + note + '\n' : '') + link + (deep ? '\nThe lead in the CRM (message, contact, documents): ' + deep : ''), push: { title: subject.slice(0, 100), body: clip(nm + (note ? ' — ' + note : ''), 170), tag: 'sendpm-' + sid, url: link } }, null, [em], sms === 'sent' || sms === 'held' ? [em] : [], { kind: 'assigned', assigned: [em] });
     mail = { sent: !!(r && r.ok && Array.isArray(r.to) && r.to.length && !r.why), why: s(r && r.why) };
   } } catch (e) { mail = { sent: false, why: s(e && e.message) }; }
 
   const ev = { kind: 'sent', sid, leadId: crmId, inboxId, name: nm, by: byName, byEmail: low(who.email), to: x.name, toEmail: em, role: field, note, sms, smsWhy: SMS_SAY[sms] || '', mail: mail && mail.sent ? 'sent' : '',
-    isLsa, code: isLsa ? code : '', lsaOpen, recUrl, lsaLink, at, resend: !!prev, prevTo: prev ? s(prev.to) : '', prevToEmail: prev ? low(prev.toEmail) : '' };
+    isLsa, code: isLsa ? code : '', lsaOpen, recUrl, lsaLink, at, resend: !!prev, deep: deep || undefined, prevTo: prev ? s(prev.to) : '', prevToEmail: prev ? low(prev.toEmail) : '' };
   const saved = await addEvent(ev);
   return { ok: true, sid, leadId: crmId, inboxId, to: x.name, toEmail: em, role: field, noCell, noCellName: noCell ? x.name : undefined, sms, say: SMS_SAY[sms] || '', text: noCell ? '' : text,
     mail, inbox: inboxOk, resend: !!prev, prevTo: ev.prevTo, event: ev, saved, at, atLabel: memphis(ts(at)) };
@@ -236,4 +245,4 @@ async function report(days){
   let leads = []; try { leads = arr((await core().kvRead(['leads'])).leads); } catch (e) {}
   return reportOf(await events(), leads, now(), { days });
 }
-module.exports = { TRAIL_KEY, KINDS, OUTCOMES, SMS_SAY, send, opened, log, trail, events, people, report, reportOf, textOf, memphis, _newSid: newSid };
+module.exports = { deepOf, TRAIL_KEY, KINDS, OUTCOMES, SMS_SAY, send, opened, log, trail, events, people, report, reportOf, textOf, memphis, _newSid: newSid };
