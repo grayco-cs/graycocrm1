@@ -558,6 +558,7 @@ function portalStyle(data, p){
 function PS(){ return require('./_lib/portalshow.js'); }
 async function portalShowFor(data, p){
   const st = await settingsGet();
+  p = await require('./_lib/portalcfg.js').jobView(data, p);   /* patch PORTALJOB: the job's own pick > the customer's pick > Automatic */
   return PS().resolve(p, { gc: portalStyle(data, p).gc, commercial: PS().commercial(p, custRecOf(data, p)), plansOn: st.plans === true });
 }
 /* takes a hidden section out of the customer's view (never sent), and tells the page what to show */
@@ -577,6 +578,7 @@ function custStageName(name){ return STAGES.indexOf(s(name)) >= 0 && STAGES.inde
 function showApply(view, sh){
   if (!view || !sh) return view;
   view.show = PS().forPage(sh);
+  require('./_lib/portalcfg.js').strip(view, sh);   /* patch PORTALJOB: a hidden checklist / updates is not sent */
   if (view.variant !== 'gc') custStages(view, sh.commercial);
   if (sh.review === false) { view.showReview = false; view.review = null; }
   if (sh.pay === false) { view.money = { contract: 0, changeOrders: [], invoices: [], payments: [], paid: 0, due: 0, finalInvoice: null }; view.payCard = null; }
@@ -3197,7 +3199,7 @@ exports.handler = async function (event) {
       try {
         const data = await crmData(true), p = findProject(data, s(body.projectId));
         if (!p) return reply(404, headers, { ok: false, error: 'That job is not in the CRM.' });
-        const a = await portalShowFor(data, Object.assign({}, p, { portalShow: {} }));
+        const a = await portalShowFor(data, Object.assign({}, p, { portalShow: {}, portalOverrides: null, _pcfgAuto: true }));   /* patch PORTALJOB: Automatic alone */
         const auto = {}; PS().KEYS.forEach(function(k){ auto[k] = a[k] === true; });
         return reply(200, headers, { ok: true, commercial: a.commercial, gc: a.gc, plansOn: a.plansOn, auto: auto, hasSuper: !!s(p.superintendent) });
       } catch (e) { return reply(502, headers, { ok: false, error: 'Could not read the portal settings.' }); }

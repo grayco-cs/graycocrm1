@@ -336,7 +336,8 @@ function custSheet(pid){
     x += '</section><div class="gcsj-cta">' + (info && info.loginWorks ? '<button type="button" class="gcsj-btn g" data-gcsj="welcome" data-pid="' + esc(pid) + '">📨 Send welcome / login</button>' : '')
       + '<button type="button" class="gcsj-btn" data-gcsj="cmsgs" data-pid="' + esc(pid) + '">💬 Messages' + (u.customer ? ' (' + u.customer + ' new)' : '') + '</button>'
       + '<button type="button" class="gcsj-btn" data-gcsj="cpreview" data-pid="' + esc(pid) + '">👁 View their portal</button></div>'
-      + '<div class="gcsj-muted">The preview shows exactly what the customer sees — read only (nothing is signed, paid or sent).</div>';
+      + '<div class="gcsj-muted">The preview shows exactly what the customer sees — read only (nothing is signed, paid or sent).</div>'
+      + (W._gcPortalJob ? W._gcPortalJob.sheetHtml(pid) : '');   /* patch PORTALJOB: 👤 What the customer sees (Only this job ON here) */
     sh.body.innerHTML = x;
   }
   paint();

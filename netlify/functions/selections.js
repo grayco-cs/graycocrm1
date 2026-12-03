@@ -625,7 +625,7 @@ exports.handler = async function(event){
   let J = null;
   try { J = await loadJob(s(row.project_id)); } catch (e) { return reply(503, headers, { ok: false, error: 'We could not load your selections just now. Please try again in a minute, or call GrayCo ' + OFFICE_PHONE + '.' }); }
   if (!J) return notActive(headers, t0);
-  if (action === 'view') return reply(200, headers, await view(J));
+  if (action === 'view') return reply(200, headers, (await require('./_lib/portalcfg.js').hiddenFor(s(row.project_id), 'choices')) ? { ok: true, items: [], docs: [] } : await view(J));   /* patch PORTALJOB */
   if (body.preview === true) return reply(403, headers, { ok: false, error: 'Preview — only the customer can pick or sign.' });
   if (tooManyWrites(row.token)) return reply(429, headers, { ok: false, error: 'Too many tries. Please call GrayCo ' + OFFICE_PHONE + '.' });
   try { const r = await record(event, row, body, J, action); return reply(r.status, headers, r.out); }
