@@ -12,6 +12,7 @@ exports.handler = async function(){
   let report = {};
   try { report = await require('./sub-texts.js')._lib.run({}); } catch (e) { report = { error: s(e && e.message || e) }; }
   try { report.firstDay = await require('./sub-texts.js')._lib.firstDayRun({}); } catch (e) { report.firstDay = { error: s(e && e.message || e) }; }   /* patch SUBPHOTOS: the first-day portal text */
+  try { report.schedMissed = await require('./portal-access.js')._schedMissed(); } catch (e) { report.schedMissed = { error: s(e && e.message || e) }; }   /* patch SCHEDSYNC */
   try { console.log('[sub-texts-scheduled]', JSON.stringify(report).slice(0, 400)); } catch (e) {}
   return { statusCode: 200, headers, body: JSON.stringify({ ok: true, report }) };
 };

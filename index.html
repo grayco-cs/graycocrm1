@@ -214711,6 +214711,357 @@ W._gcTentPost = { tentOf: tentOf, ask: ask, post: post, edit: edit, later: later
 try { console.log('[GC] 📅 Active with a tentative schedule → ✅ Post · ✏️ Edit first · Later (patch TENTPOST) — _gcTentPost.state()'); } catch (e) {}
 })();
 </script>
+<script id="gc-patch-schedsync">
+/* __GC_PATCH_SCHEDSYNC__ — 📅 ONE SCHEDULE (owner 12/03: "If I'm entering schedules, key dates etc. — and even entering new schedules — it
+   should be editing schedules in the real CRM schedule area, and in customer portals and sub portals. When they change dates or say they
+   won't be there etc., it goes to the PM to approve the change in schedule. They get a notification as soon as there's a scheduling issue
+   with a sub, so they can act on it." + "If I enter PDFs with schedules, it should be read and used …").
+   • The CRM schedule list is the one schedule: the job page, 📅 Schedule, the Field ✏️ Edit schedule, a template, the portal editor's
+     milestones (pms_ rows) all write it; the portals read it on their next load (netlify/functions/_lib/schedsync.js has the rules:
+     key dates show to the customer, a sub's work dates only after 👁 Show, a sub's own dates never by default, 2 weeks out).
+   • The job page card "📅 Schedule & portals" (admins, the office, PMs — by role) under the job's 🏠 Portal card:
+       📌 Strict / 〰 Relaxed (one tap; a job that is not active is Relaxed, it turns Strict when it goes active);
+       ⚠ the sub's / customer's change requests: ✅ Approve · 📅 Pick another date · ✖ Decline (a note to them) — the server moves the
+         schedule row and writes the history; after a customer-visible date moves, "✉️ Tell the customer" (a draft — one tap sends it
+         to their portal messages; off in ⏸ Data-entry mode and on weekends, never sent by itself);
+       👁 Show to customer / 🙈 Hide on the job's sub work dates;
+       a newer schedule PDF: "12 new, 3 changed, 1 removed" → ✅ Apply (hand-edited entries kept unless ticked; ☐ Show the sub rows to
+         the customer) · Later; an empty schedule filled from a PDF → "↩ Undo" for 3 minutes.
+   • window._gcSchedFromDoc(pid, doc, read) — the document intake's ONE call for a schedule paper (read.schedule from doc-post.js
+     _lib/docpost.js extractSchedule). Never twice for a document (doc.schedRead + the rows' fromDocId). Tentative + the job not active →
+     Tentative entries (the portals tag them); active → firm. Rows without a date → one To-Do "needs a date" for the PM (never guessed).
+   • A job goes active → its Tentative PDF entries become firm by themselves, Strict, and ONE notice to the PM ("Brinkley schedule is now
+     firm — 14 entries from Tentative Schedule.pdf").
+   • The schedule changed here → a double-booked sub / a slipped dependency is checked; one To-Do per issue (the server keeps "once").
+   No cloud polling: the page looks at its own copy (no network) and asks the server only when the job page opens, after a tap, or when
+   the schedule changed. No pop-ups. API: window._gcSchedSync = { open(pid), state(), plan(pid, read, doc), apply(pid), firmTick(), issues() } */
+(function(){
+'use strict';
+var W = window, D = document;
+if (W.__GC_PATCH_SCHEDSYNC__) return; W.__GC_PATCH_SCHEDSYNC__ = true;
+var ST = W.__GC_NATIVE_SETTIMEOUT__ || W.setTimeout, SI = W.__GC_NATIVE_SETINTERVAL__ || W.setInterval;
+var FN = '/.netlify/functions/portal-access';
+function later(f, ms){ return ST.call(W, f, ms || 0); }
+function s(v){ return v == null ? '' : String(v).trim(); }
+function low(v){ return s(v).toLowerCase(); }
+function arr(v){ return Array.isArray(v) ? v.filter(function(x){ return x && typeof x === 'object'; }) : []; }
+function esc(v){ return s(v).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function nowIso(){ return new Date().toISOString(); }
+function hash(t){ var h = 5381; t = String(t); for (var i = 0; i < t.length; i++) h = ((h << 5) + h + t.charCodeAt(i)) | 0; return (h >>> 0).toString(36); }
+function today(){ var d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+var DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+function md(d){ if (!/^\d{4}-\d{2}-\d{2}/.test(s(d))) return s(d); var x = new Date(s(d).slice(0, 10) + 'T12:00:00'); return DOW[x.getDay()] + ' ' + (x.getMonth() + 1) + '/' + x.getDate(); }
+var STATS = { applied: 0, diffs: 0, firmed: 0, reqs: 0, errs: [] };
+function oops(e){ try { console.warn('[GC SCHEDSYNC]', e && e.message || e); STATS.errs.push(String(e && e.message || e).slice(0, 160)); if (STATS.errs.length > 20) STATS.errs.shift(); } catch (x) {} }
+function crm(){ return W._crm || {}; }
+function projects(){ return arr(crm().projects); }
+function proj(pid){ return projects().filter(function(p){ return String(p.id) === String(pid); })[0] || null; }
+function sched(){ return arr(crm().schedule); }
+function myEmail(){ try { return low(W.__GC_AUTH__ && W.__GC_AUTH__.email && W.__GC_AUTH__.email()); } catch (e) { return ''; } }
+function meU(){ var e = myEmail(); return arr(crm().users).filter(function(u){ return e && low(u.email) === e; })[0] || null; }
+function myName(){ var u = meU(); if (u && s(u.name)) return s(u.name); try { return s(localStorage.getItem('grayco_user')) || myEmail() || 'someone'; } catch (e) { return myEmail() || 'someone'; } }
+function role(){ try { if (W._gcRP && typeof W._gcRP.role === 'function') { var r = s(W._gcRP.role()); if (r) return r; } } catch (e) {} var u = meU(); return s(u && u.role); }
+function isAdmin(){ try { return !!(W.__GC_AUTH__ && W.__GC_AUTH__.isAdmin && W.__GC_AUTH__.isAdmin()); } catch (e) { return false; } }
+/* admins, the office and PMs (an APM counts) — by role, never by name */
+function canPm(){
+  if (!myEmail()) return false;
+  if (isAdmin()) return true;
+  var r = role(), u = meU();
+  return /^(office|admin)|project manager|^pm$|^apm$|assistant\s*(pm|project)|operations/i.test(r) || !!(u && (low(u.payType) === 'owner' || /^(office|admin)|project manager|^pm$|^apm$/i.test(s(u.role))));
+}
+function paused(){ try { return !!(W._gcPause && W._gcPause.state && W._gcPause.state().paused); } catch (e) { return false; } }
+function weekend(){ var w = new Date().getDay(); return w === 0 || w === 6; }
+var GO = /^(active|in[ _-]?progress)$/i;   /* an Approved job is not active yet */
+function active(p){ return GO.test(s(p && p.status)); }
+function modeOf(p){ var m = low(p && p.schedMode); if (m === 'strict' || m === 'relaxed') return m; return active(p) ? 'strict' : 'relaxed'; }
+function live(r){ return !!r && r.deleted !== true && r.archived !== true && r._deleted !== true && r.draft !== true && !/^(personal|private)$/i.test(s(r.scope)) && r.private !== true; }
+function isTent(r){ return !!r && (r.tentative === true || s(r.scope) === 'tentative'); }
+function pidOf(r){ return s(r && (r.pid != null && r.pid !== '' ? r.pid : (r.projectId || r.jobId))); }
+function startOf(r){ return s(r && (r.date || r.start)).slice(0, 10); }
+function endOf(r){ var d = startOf(r), e = s(r && (r.endDateSch || r.endDate || r.end)).slice(0, 10); return e && e > d ? e : d; }
+var KEY_TITLE = /\b(project start|job start|start date|kick.?off|mobiliz\w*|substantial(ly)? complet\w*|final complet\w*|completion|walk.?through|move.?in|turn.?over|close.?out|inspection|inspect\w*|deliver(y|ies|ed)?|milestone|permit)\b/i;
+function subAssigned(r){ return !!r && (!!s(r.subEntryId) || !!s(r.subId) || !!s(r.vendor) || !!s(r.sub)); }
+function isKey(r){ if (!r) return false; if (r.keyDate === true || r.milestone === true || s(r.portalMilestoneId) || s(r.insId) || /^(milestone|inspection|delivery)$/i.test(s(r.type))) return true; if (r.keyDate === false || subAssigned(r)) return false; return KEY_TITLE.test(s(r.title)); }
+function api(body){
+  return W.fetch(FN, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(function(r){
+    return r.text().then(function(t){ var j = null; try { j = JSON.parse(t); } catch (e) {} return { status: r.status, ok: r.ok && !!(j && j.ok), data: j || {} }; });
+  }, function(){ return { status: 0, ok: false, data: { error: 'No internet — try again.' } }; });
+}
+function toast(msg, bad){
+  try { var t = D.createElement('div'); t.className = 'gcsy-toast'; t.setAttribute('data-gc-keep', ''); t.setAttribute('role', 'status'); t.textContent = msg;
+    t.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:calc(120px + env(safe-area-inset-bottom,0px));z-index:2147483100;background:' + (bad ? '#B42318' : '#1D5E2C') + ';color:#fff;padding:12px 16px;border-radius:10px;font:600 14px Inter,-apple-system,sans-serif;max-width:90vw';
+    D.body.appendChild(t); later(function(){ t.remove(); }, 5200); } catch (e) {}
+}
+/* the one way this block writes the schedule: the CRM's own list (synced like any person's edit; SCHEDHIST records who / old → new) */
+function writeSched(fn, why){
+  try { W.__GC_MANUAL_SAVE__ = true; if (W._gcManualNow) W._gcManualNow(why || 'schedule'); } catch (e) {}
+  var done = false;
+  try { if (typeof W._setSchedule === 'function') W._setSchedule(function(prev){ var out = fn(Array.isArray(prev) ? prev.slice() : sched().slice()); done = true; try { if (W._crm) W._crm.schedule = out; } catch (e) {} return out; }); } catch (e) { oops(e); }
+  if (!done) { try { var out = fn(sched().slice()); if (W._crm) W._crm.schedule = out; } catch (e) { oops(e); } }
+  later(function(){ try { W.__GC_MANUAL_SAVE__ = false; } catch (e) {} }, 1500);
+}
+function patchJob(pid, patch, why){ try { if (typeof W._gcxPatchJob === 'function') return Promise.resolve(W._gcxPatchJob(String(pid), patch, why)); } catch (e) { oops(e); } return Promise.resolve(false); }
+
+/* ═════ 1. a schedule paper → the job's schedule ═════ */
+var LS_PEND = 'gc_schedsync_pend', LS_DONE = 'gc_schedsync_docs';
+function lsJ(k, d){ try { var v = JSON.parse(localStorage.getItem(k) || 'null'); return v == null ? d : v; } catch (e) { return d; } }
+function lsS(k, v){ try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+var PEND = lsJ(LS_PEND, {}), DONE = lsJ(LS_DONE, {}), UNDO = {};
+function vendorByName(n){ var k = low(n).replace(/[^a-z0-9]/g, ''); if (k.length < 4) return null; return arr(crm().vendors).concat(arr(crm().subs)).filter(function(v){ return low(v.name || v.company).replace(/[^a-z0-9]/g, '') === k; })[0] || null; }
+function recsOf(pid, X, doc, opt){
+  var p = proj(pid) || {}, tent = !!X.tentative && !active(p), fromSub = !!(opt && opt.fromSub), at = nowIso(), by = myName(), seen = {}, file = s(doc.name || doc.fileName) || 'the schedule';
+  return arr(X.rows).map(function(r){
+    var nm = s(r.name).slice(0, 120); if (!nm || !/^\d{4}-\d{2}-\d{2}$/.test(s(r.start))) return null;
+    var k = low(nm).replace(/[^a-z0-9]+/g, ' ').trim(); seen[k] = (seen[k] || 0) + 1;
+    var v = s(r.sub) ? vendorByName(r.sub) : null, key = r.milestone === true, subish = !!(s(r.sub) || s(r.trade)) && !key;
+    return { id: 'SD_' + hash(pid + '|' + k + '|' + seen[k]), pid: String(pid), title: nm, date: r.start, endDateSch: s(r.end) && r.end > r.start ? r.end : '', time: '', endTime: '',
+      type: key ? 'milestone' : 'work', keyDate: key, trade: s(r.trade), vendor: s(r.sub), subId: v ? s(v.id) : '', address: s(p.address),
+      scope: tent ? 'tentative' : 'company', tentative: tent, tentShow: tent && X.grayco !== false && !fromSub, customerVisible: fromSub ? false : (subish ? false : true), fromSub: fromSub || undefined,
+      source: 'sched-doc', fromFile: file, fromDocId: s(doc.id), docVer: +doc.version || 1, docSnap: { title: nm, date: r.start, end: s(r.end) }, docKey: k + '|' + seen[k],
+      notes: 'From ' + file + (s(r.trade) ? ' | Trade: ' + r.trade : '') + (s(r.sub) ? ' | Sub: ' + r.sub : ''), by: by, createdBy: by, createdAt: at, updatedAt: at, notify: false };
+  }).filter(Boolean);
+}
+function handEdited(r){ var sn = r && r.docSnap; if (!sn) return false; return s(r.title) !== s(sn.title) || startOf(r) !== s(sn.date) || (s(sn.end) ? endOf(r) !== s(sn.end) : endOf(r) !== startOf(r)); }
+/* the diff against the job's earlier schedule-paper rows (rows a person typed are never touched) */
+function plan(pid, read, doc, opt){
+  var X = read && read.schedule; if (!X) return null;
+  var recs = recsOf(pid, X, doc || {}, opt), prev = sched().filter(function(r){ return pidOf(r) === String(pid) && r.source === 'sched-doc' && live(r); });
+  var byKey = {}; prev.forEach(function(r){ byKey[s(r.docKey) || low(r.title)] = r; });
+  var out = { pid: String(pid), file: s(doc && (doc.name || doc.fileName)), docId: s(doc && doc.id), at: nowIso(), add: [], change: [], remove: [], hand: [], same: 0, recs: recs, needsDate: arr(X.needsDate), tentative: !!X.tentative };
+  var used = {};
+  recs.forEach(function(n){ var o = byKey[n.docKey]; if (!o) { out.add.push(n); return; } used[o.id] = 1;
+    var dif = s(o.title) !== s(n.title) || startOf(o) !== n.date || endOf(o) !== (n.endDateSch || n.date) || isTent(o) !== isTent(n);
+    if (!dif) { out.same++; return; }
+    (handEdited(o) ? out.hand : out.change).push({ id: o.id, from: { title: o.title, date: startOf(o), end: endOf(o) }, to: n }); });
+  prev.forEach(function(o){ if (!used[o.id]) (handEdited(o) ? out.hand : out.remove).push({ id: o.id, from: { title: o.title, date: startOf(o), end: endOf(o) }, to: null }); });
+  out.empty = !sched().some(function(r){ return pidOf(r) === String(pid) && live(r) && r.source !== 'portal-editor' && !r._autoBookend; });   /* the portal editor's key dates / the automatic bookends don't make it "not empty" */
+  return out;
+}
+function applyPlan(P, o){
+  o = o || {};
+  var at = nowIso(), by = myName(), adds = P.add.map(function(n){ var x = Object.assign({}, n); if (o.showSubs && x.customerVisible === false && !x.fromSub) { x.customerVisible = true; x.shownBy = by; x.shownAt = at; } return x; });
+  var ch = {}; P.change.concat(o.hand ? P.hand : []).forEach(function(c){ ch[c.id] = c; });
+  writeSched(function(l){
+    var have = {}; l.forEach(function(r){ if (r && r.id) have[r.id] = 1; });
+    l = l.map(function(r){
+      if (!r || !ch[r.id]) return r;
+      var c = ch[r.id];
+      if (!c.to) return Object.assign({}, r, { deleted: true, archived: true, archivedBy: by, archivedAt: at, archiveWhy: 'not in the newer schedule ' + P.file, updatedAt: at });   /* archive, never purge */
+      return Object.assign({}, r, { title: c.to.title, date: c.to.date, endDateSch: c.to.endDateSch, tentative: c.to.tentative, scope: c.to.scope, tentShow: c.to.tentShow, fromFile: c.to.fromFile, fromDocId: c.to.fromDocId, docVer: c.to.docVer, docSnap: c.to.docSnap,
+        customerVisible: o.showSubs && r.customerVisible === false && !r.fromSub ? true : r.customerVisible, movedBy: by, movedAt: at, moveWhy: 'newer schedule ' + P.file, updatedAt: at });
+    });
+    P.remove.forEach(function(c){ ch[c.id] = c; });
+    l = l.map(function(r){ var c = r && ch[r.id]; return c && !c.to && r.deleted !== true ? Object.assign({}, r, { deleted: true, archived: true, archivedBy: by, archivedAt: at, archiveWhy: 'not in the newer schedule ' + P.file, updatedAt: at }) : r; });
+    return l.concat(adds.filter(function(x){ return !have[x.id]; }));
+  }, 'schedule from ' + P.file);
+  STATS.applied++;
+  return adds.length + P.change.length + P.remove.length + (o.hand ? P.hand.length : 0);
+}
+function needsDateNotice(P){
+  if (!P.needsDate.length) return;
+  var p = proj(P.pid) || {};
+  api({ action: 's-sched-req', op: 'notice', pid: P.pid, id: 'nd_' + hash(P.pid + '|' + P.docId + '|' + P.file), label: '📅 ' + (s(p.name) || 'Job') + ': ' + P.needsDate.length + ' schedule row' + (P.needsDate.length === 1 ? '' : 's') + ' need a date (from ' + P.file + ')',
+    note: 'No date on the paper — nothing was guessed:\n' + P.needsDate.map(function(x){ return '• ' + x.name; }).join('\n') + '\nAdd them in 📅 Schedule.' });
+}
+function fromDoc(pid, doc, read, opt){
+  doc = doc || {}; opt = opt || {};
+  try {
+    if (!pid || !read || !read.schedule) return { skipped: 'not a schedule' };
+    var did = s(doc.id) || hash(s(doc.ref) + '|' + s(doc.name));
+    if (doc.schedRead === true || DONE[did] || sched().some(function(r){ return r && r.source === 'sched-doc' && s(r.fromDocId) && s(r.fromDocId) === s(doc.id); })) return { skipped: 'already read' };
+    DONE[did] = Date.now(); lsS(LS_DONE, DONE); doc.schedRead = true;
+    try { if (W._gcPostDoc && W._gcPostDoc._setDoc && doc.id) W._gcPostDoc._setDoc(doc.id, function(q){ q.schedRead = true; }); } catch (e) {}
+    var P = plan(pid, read, doc, opt); if (!P) return { skipped: 'nothing' };
+    needsDateNotice(P);
+    if (!P.recs.length) return { skipped: 'no dated rows', needsDate: P.needsDate.length };
+    if (P.empty) {   /* an empty schedule fills by itself — ↩ Undo for 3 minutes */
+      var n = applyPlan(P, {}); UNDO[P.pid] = { at: Date.now(), ids: P.add.map(function(x){ return x.id; }), file: P.file, n: n }; later(paint, 30);
+      return { applied: n, undo: true, tentative: P.recs.some(isTent) };
+    }
+    if (!P.add.length && !P.change.length && !P.remove.length && !P.hand.length) return { same: P.same };
+    PEND[P.pid] = { at: P.at, file: P.file, docId: P.docId, read: { schedule: read.schedule }, doc: { id: doc.id, name: doc.name, version: doc.version }, opt: opt }; lsS(LS_PEND, PEND); STATS.diffs++;
+    later(paint, 30);
+    return { pending: true, add: P.add.length, change: P.change.length, remove: P.remove.length, hand: P.hand.length };
+  } catch (e) { oops(e); return { error: s(e && e.message) }; }
+}
+function undo(pid){
+  var u = UNDO[pid]; if (!u || Date.now() - u.at > 180000) return false;
+  var ids = {}; u.ids.forEach(function(i){ ids[i] = 1; }); var at = nowIso(), by = myName();
+  writeSched(function(l){ return l.map(function(r){ return r && ids[r.id] ? Object.assign({}, r, { deleted: true, archived: true, archivedBy: by, archivedAt: at, archiveWhy: '↩ Undo of ' + u.file, updatedAt: at }) : r; }); }, 'undo schedule from ' + u.file);
+  delete UNDO[pid]; paint(); toast('↩ Undone — the ' + u.n + ' entries from ' + u.file + ' are off the schedule (kept in the archive).'); return true;
+}
+
+/* ═════ 2. a job goes active → its Tentative PDF entries are firm (one notice) ═════ */
+var STAT0 = null, FIRMED = {};
+function firmTick(){
+  if (!canPm()) return 0;
+  var now = {}, n = 0; projects().forEach(function(p){ now[s(p.id)] = s(p.status); });
+  var was = STAT0; STAT0 = now;
+  projects().forEach(function(p){
+    if (!active(p)) return;
+    var rows = sched().filter(function(r){ return pidOf(r) === s(p.id) && r.source === 'sched-doc' && live(r) && isTent(r); }); if (!rows.length) return;
+    var fk = s(p.id) + '|' + rows.map(function(r){ return r.id; }).join(','); if (FIRMED[fk] && Date.now() - FIRMED[fk] < 120000) return; FIRMED[fk] = Date.now();
+    var ids = {}; rows.forEach(function(r){ ids[r.id] = 1; }); var at = nowIso(), by = myName(), files = Array.from(new Set(rows.map(function(r){ return s(r.fromFile); }))).filter(Boolean);
+    writeSched(function(l){ return l.map(function(r){ return r && ids[r.id] ? Object.assign({}, r, { tentative: false, scope: 'company', tentShow: false, firmAt: at, firmBy: by, firmWhy: 'the job is active', updatedAt: at }) : r; }); }, 'schedule firm — job active');
+    if (low(p.schedMode) === 'relaxed' && was && was[s(p.id)] !== undefined && !GO.test(was[s(p.id)])) patchJob(p.id, { schedMode: 'strict', schedModeBy: 'went active', schedModeAt: at }, 'Strict dates — the job is active');
+    var label = s(p.name).split(/\s+[—–-]\s+/)[0] + ' schedule is now firm — ' + rows.length + ' entr' + (rows.length === 1 ? 'y' : 'ies') + ' from ' + (files.join(', ') || 'the schedule');
+    api({ action: 's-sched-req', op: 'notice', pid: s(p.id), id: 'firm_' + hash(s(p.id) + '|' + files.join('|')), label: label, note: 'The job is active, so the Tentative entries are scheduled as the paper has them (📌 Strict dates). Subs see their days as scheduled; the customer sees the key dates as firm. Edit them in 📅 Schedule as usual.' });
+    STATS.firmed += rows.length; n += rows.length;
+  });
+  return n;
+}
+
+/* ═════ 3. the PM's card on the job page ═════ */
+var REQ = {}, REQAT = {}, DRAFT = {}, OPENPID = '', FORM = {};
+function loadReqs(pid, force){
+  if (!canPm() || !pid) return Promise.resolve([]);
+  if (!force && REQAT[pid] && Date.now() - REQAT[pid] < 60000) return Promise.resolve(REQ[pid] || []);
+  REQAT[pid] = Date.now();
+  return api({ action: 's-sched-req', op: 'list', pid: String(pid) }).then(function(r){ if (r.ok) { REQ[pid] = arr(r.data.reqs); STATS.reqs = REQ[pid].length; paint(true); } return REQ[pid] || []; });
+}
+function subRows(pid){ var t = today(); return sched().filter(function(r){ return pidOf(r) === String(pid) && live(r) && subAssigned(r) && !isKey(r) && endOf(r) >= t && !s(r.subEntryId); }).sort(function(a, b){ return startOf(a) < startOf(b) ? -1 : 1; }); }
+function css(){
+  if (D.getElementById('gcsy-css')) return;
+  var st = D.createElement('style'); st.id = 'gcsy-css';
+  st.textContent = '.gcsy{margin:10px 0;background:#fff;border:1px solid #d6d3d1;border-radius:12px;padding:10px 12px;color:#292524;font:14px Inter,-apple-system,sans-serif}.gcsy h3{margin:0 0 6px;font-size:15px;color:#292524}' +
+    '.gcsy .r{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:6px 0;border-top:1px solid #f0ebe3}.gcsy .r span{flex:1 1 220px;min-width:0;overflow-wrap:anywhere}.gcsy .flag{color:#9a3412;font-weight:700}' +
+    '.gcsy button{min-height:38px;border-radius:8px;border:1px solid #C9C2B2;background:#fff;color:#292524;font:600 13px Inter,-apple-system,sans-serif;padding:0 12px;cursor:pointer}.gcsy button.pri{background:#15803d;border-color:#166534;color:#fff}.gcsy button[aria-pressed="true"]{background:#0f766e;border-color:#115e59;color:#fff}' +
+    '.gcsy input,.gcsy textarea{min-height:36px;border:1px solid #C9C2B2;border-radius:8px;padding:4px 8px;font:14px Inter,-apple-system,sans-serif;max-width:100%}.gcsy textarea{width:100%;box-sizing:border-box}.gcsy .m{color:#57534e;font-size:12px}' +
+    '#gcsy-dock{position:fixed;right:12px;bottom:calc(80px + env(safe-area-inset-bottom,0px));width:min(440px,calc(100vw - 24px));max-height:70vh;overflow:auto;z-index:2147482000;box-shadow:0 8px 24px rgba(0,0,0,.18)}';
+  D.head.appendChild(st);
+}
+function cardHtml(pid){
+  var p = proj(pid) || {}, m = modeOf(p), h = '<h3>📅 Schedule &amp; portals — ' + esc(p.name || 'job') + '</h3>';
+  h += '<div class="r"><span>Dates on this job:</span><button type="button" data-sy="mode" data-v="strict" data-pid="' + esc(pid) + '" aria-pressed="' + (m === 'strict') + '">📌 Strict dates</button><button type="button" data-sy="mode" data-v="relaxed" data-pid="' + esc(pid) + '" aria-pressed="' + (m === 'relaxed') + '">〰 Relaxed dates</button></div>';
+  var u = UNDO[pid]; if (u && Date.now() - u.at < 180000) h += '<div class="r" data-sy-undo="' + esc(pid) + '"><span>📅 Schedule filled from <b>' + esc(u.file) + '</b> (' + u.n + ' entries).</span><button type="button" data-sy="undo" data-pid="' + esc(pid) + '">↩ Undo</button></div>';
+  var pd = PEND[pid];
+  if (pd) { var P = plan(pid, pd.read, pd.doc, pd.opt); if (P && (P.add.length || P.change.length || P.remove.length || P.hand.length)) {
+    h += '<div class="r" data-sy-diff="' + esc(pid) + '"><span>📄 <b>' + esc(pd.file) + '</b>: <b data-sy-count>' + P.add.length + ' new, ' + P.change.length + ' changed, ' + P.remove.length + ' removed</b>' + (P.hand.length ? ' · ' + P.hand.length + ' you edited by hand (kept)' : '') + '</span></div>' +
+      '<div class="m">' + P.add.slice(0, 6).map(function(x){ return '＋ ' + esc(x.title) + ' ' + md(x.date); }).concat(P.change.slice(0, 6).map(function(c){ return '✎ ' + esc(c.from.title) + ' ' + md(c.from.date) + ' → ' + md(c.to.date); }), P.remove.slice(0, 4).map(function(c){ return '− ' + esc(c.from.title) + ' ' + md(c.from.date); }), P.hand.slice(0, 4).map(function(c){ return '✋ ' + esc(c.from.title) + ' (edited by hand)'; })).join('<br>') + '</div>' +
+      '<div class="r"><label><input type="checkbox" data-sy-show> Show these sub dates to the customer</label>' + (P.hand.length ? '<label><input type="checkbox" data-sy-hand> Also replace the hand-edited ones</label>' : '') + '<button type="button" class="pri" data-sy="apply" data-pid="' + esc(pid) + '">✅ Apply</button><button type="button" data-sy="dismiss" data-pid="' + esc(pid) + '">Later</button></div>';
+  } }
+  var rq = arr(REQ[pid]), pend = rq.filter(function(q){ return q.status === 'pending'; });
+  pend.forEach(function(q){
+    var f = FORM[q.id] || '';
+    h += '<div class="r" data-sy-req="' + esc(q.id) + '"><span><span class="flag">' + esc(q.flag) + '</span>' + (q.urgent ? ' · 🔴 Strict' : '') + '<br><span class="m">' + esc(q.title) + (q.reason ? ' — “' + esc(q.reason) + '”' : '') + (q.key ? ' · moves a key date the customer sees' : '') + '</span></span>' +
+      (q.to ? '<button type="button" class="pri" data-sy="approve" data-id="' + esc(q.id) + '" data-pid="' + esc(pid) + '">✅ Approve</button>' : '') + '<button type="button" data-sy="pickf" data-id="' + esc(q.id) + '" data-pid="' + esc(pid) + '">📅 Pick another date</button><button type="button" data-sy="declinef" data-id="' + esc(q.id) + '" data-pid="' + esc(pid) + '">✖ Decline</button></div>';
+    if (f === 'pick') h += '<div class="r" data-sy-form="' + esc(q.id) + '"><input type="date" data-sy-date min="' + today() + '"><input type="date" data-sy-end min="' + today() + '" aria-label="Last day (optional)"><button type="button" class="pri" data-sy="pick" data-id="' + esc(q.id) + '" data-pid="' + esc(pid) + '">Save this date</button></div>';
+    if (f === 'decline') h += '<div class="r" data-sy-form="' + esc(q.id) + '"><textarea data-sy-note rows="2" maxlength="500" placeholder="A short note for them (goes to their portal thread)"></textarea><button type="button" data-sy="decline" data-id="' + esc(q.id) + '" data-pid="' + esc(pid) + '">Send &amp; keep the day</button></div>';
+  });
+  var dr = DRAFT[pid];
+  if (dr) h += '<div class="r" data-sy-draft="' + esc(pid) + '"><span>✉️ Tell the customer (a draft — nothing is sent by itself):<textarea data-sy-dtext rows="2" maxlength="600">' + esc(dr) + '</textarea>' + (paused() ? '<span class="m">⏸ Data-entry mode is on — sending is off.</span>' : weekend() ? '<span class="m">Weekend — send it on Monday.</span>' : '') + '</span>' +
+    '<button type="button" class="pri" data-sy="tell" data-pid="' + esc(pid) + '"' + (paused() || weekend() ? ' disabled' : '') + '>✉️ Tell the customer</button><button type="button" data-sy="nodraft" data-pid="' + esc(pid) + '">Not now</button></div>';
+  var sr = subRows(pid);
+  if (sr.length) {
+    h += '<div class="m" style="margin-top:6px">Sub work dates — the customer sees only the ones you show (date + task, never the sub):</div>';
+    sr.slice(0, 10).forEach(function(r){ var on = r.customerVisible === true;
+      h += '<div class="r" data-sy-row="' + esc(r.id) + '"><span>' + esc(md(startOf(r))) + (endOf(r) !== startOf(r) ? '–' + esc(md(endOf(r))) : '') + ' · ' + esc(r.title) + (isTent(r) ? ' · Tentative' : '') + '</span><button type="button" data-sy="' + (on ? 'hide' : 'show') + '" data-id="' + esc(r.id) + '" data-pid="' + esc(pid) + '">' + (on ? '🙈 Hide from customer' : '👁 Show to customer') + '</button></div>'; });
+    if (sr.length > 10) h += '<div class="m">' + (sr.length - 10) + ' more in 📅 Schedule.</div>';
+  }
+  if (!pend.length) h += '<div class="m" data-sy-none>No schedule changes waiting.</div>';
+  return h;
+}
+function anchorFor(pid){
+  var c = D.querySelector('#_gcJobDash .gcq-card[data-field][data-pid="' + pid + '"]') || D.querySelector('main .gcq-card:not([data-field])[data-pid="' + pid + '"]');
+  return c && c.parentNode ? c : null;
+}
+function openPids(){
+  var out = []; Array.prototype.forEach.call(D.querySelectorAll('#_gcJobDash .gcq-card[data-field][data-pid], main .gcq-card:not([data-field])[data-pid]'), function(c){ var p = c.getAttribute('data-pid'); if (p && out.indexOf(p) < 0) out.push(p); });
+  return out;
+}
+var painting = false;
+function paint(){
+  if (painting || !canPm()) return; painting = true;
+  try {
+    css();
+    var pids = openPids();
+    Array.prototype.forEach.call(D.querySelectorAll('.gcsy[data-pid]:not(#gcsy-dock)'), function(el){ if (pids.indexOf(el.getAttribute('data-pid')) < 0) el.remove(); });
+    pids.forEach(function(pid){
+      var a = anchorFor(pid); if (!a) return;
+      if (!REQAT[pid]) loadReqs(pid);
+      var el = D.querySelector('.gcsy[data-pid="' + pid + '"]:not(#gcsy-dock)');
+      if (!el) { el = D.createElement('section'); el.className = 'gcsy'; el.setAttribute('data-pid', pid); el.setAttribute('role', 'region'); el.setAttribute('aria-label', 'Schedule and portals'); }
+      var tp = a.nextElementSibling && a.nextElementSibling.classList && a.nextElementSibling.classList.contains('gc-tp-card') ? a.nextElementSibling : a;
+      if (el.previousElementSibling !== tp) tp.parentNode.insertBefore(el, tp.nextSibling);
+      var html = cardHtml(pid); if (el.__h !== html && !el.contains(D.activeElement)) { el.innerHTML = html; el.__h = html; }
+    });
+    var dock = D.getElementById('gcsy-dock');
+    if (OPENPID && pids.indexOf(OPENPID) < 0) {
+      if (!dock) { dock = D.createElement('section'); dock.id = 'gcsy-dock'; dock.className = 'gcsy'; dock.setAttribute('data-gc-keep', '1'); dock.setAttribute('data-gcnav-ignore', '1'); dock.setAttribute('role', 'region'); dock.setAttribute('aria-label', 'Schedule and portals'); D.body.appendChild(dock); }
+      dock.setAttribute('data-pid', OPENPID);
+      var h2 = cardHtml(OPENPID) + '<div class="r"><button type="button" data-sy="close">Close</button></div>'; if (dock.__h !== h2 && !dock.contains(D.activeElement)) { dock.innerHTML = h2; dock.__h = h2; }
+    } else if (dock) dock.remove();
+  } catch (e) { oops(e); }
+  painting = false;
+}
+function setRow(id, patch, why){ var at = nowIso(); writeSched(function(l){ return l.map(function(r){ return r && r.id === id ? Object.assign({}, r, patch, { updatedAt: at }) : r; }); }, why); }
+function decide(pid, id, op, extra, btn){
+  if (btn) btn.disabled = true;
+  return api(Object.assign({ action: 's-sched-req', op: op, id: id }, extra || {})).then(function(r){
+    if (btn) btn.disabled = false;
+    if (!r.ok) { toast(s(r.data.error) || 'Could not save — try again.', true); return r; }
+    delete FORM[id];
+    var row = r.data.row;
+    if (row) { setRow(row.id, { date: row.date, endDateSch: row.endDateSch, movedBy: myName(), movedAt: nowIso() }, 'schedule change approved'); }   /* the page's own copy follows at once (the cloud already has it) */
+    if (r.data.custDraft) DRAFT[pid] = r.data.custDraft;
+    toast(op === 'decline' ? 'Declined — the day stays; they get your note in their portal.' : '✅ Schedule updated — both portals show it on their next load.');
+    return loadReqs(pid, true).then(function(){ paint(); return r; });
+  });
+}
+D.addEventListener('click', function(e){
+  var b = e.target && e.target.closest && e.target.closest('[data-sy]'); if (!b) return;
+  e.preventDefault(); e.stopPropagation();
+  var a = b.getAttribute('data-sy'), pid = b.getAttribute('data-pid') || OPENPID, id = b.getAttribute('data-id'), box = b.closest('.gcsy');
+  try {
+    if (a === 'close') { OPENPID = ''; paint(); return; }
+    if (!canPm()) return;
+    if (a === 'mode') { var v = b.getAttribute('data-v'); patchJob(pid, { schedMode: v, schedModeBy: myName(), schedModeAt: nowIso() }, v === 'strict' ? '📌 Strict dates' : '〰 Relaxed dates').then(function(){ try { var p = proj(pid); if (p) p.schedMode = v; } catch (x) {} paint(); toast(v === 'strict' ? '📌 Strict dates — subs see "hold these days".' : '〰 Relaxed dates — target dates.'); }); return; }
+    if (a === 'undo') { undo(pid); return; }
+    if (a === 'apply') { var pd = PEND[pid]; if (!pd) return; var P = plan(pid, pd.read, pd.doc, pd.opt); var n = applyPlan(P, { showSubs: !!(box && box.querySelector('[data-sy-show]:checked')), hand: !!(box && box.querySelector('[data-sy-hand]:checked')) }); delete PEND[pid]; lsS(LS_PEND, PEND); toast('✅ ' + n + ' schedule change' + (n === 1 ? '' : 's') + ' from ' + pd.file); paint(); return; }
+    if (a === 'dismiss') { delete PEND[pid]; lsS(LS_PEND, PEND); paint(); return; }
+    if (a === 'approve') { decide(pid, id, 'approve', {}, b); return; }
+    if (a === 'pickf') { FORM[id] = FORM[id] === 'pick' ? '' : 'pick'; paint(); return; }
+    if (a === 'declinef') { FORM[id] = FORM[id] === 'decline' ? '' : 'decline'; paint(); return; }
+    if (a === 'pick') { var f = box.querySelector('[data-sy-form="' + id + '"]'), d = f && f.querySelector('[data-sy-date]').value, en = f && f.querySelector('[data-sy-end]').value; if (!d) { toast('Pick the date.', true); return; } decide(pid, id, 'pick', { date: d, end: en || '' }, b); return; }
+    if (a === 'decline') { var f2 = box.querySelector('[data-sy-form="' + id + '"]'), nt = f2 && s(f2.querySelector('[data-sy-note]').value); if (!nt || nt.length < 3) { toast('Type a short note for them.', true); return; } decide(pid, id, 'decline', { note: nt }, b); return; }
+    if (a === 'show' || a === 'hide') { setRow(id, a === 'show' ? { customerVisible: true, shownBy: myName(), shownAt: nowIso() } : { customerVisible: false, hiddenBy: myName(), hiddenAt: nowIso() }, a === 'show' ? 'shown to the customer' : 'hidden from the customer'); paint(); toast(a === 'show' ? '👁 The customer sees the date and the task (never the sub).' : '🙈 Hidden from the customer.'); return; }
+    if (a === 'nodraft') { delete DRAFT[pid]; paint(); return; }
+    if (a === 'tell') { if (paused() || weekend()) return; var tx = s((box.querySelector('[data-sy-dtext]') || {}).value); if (!tx) return; b.disabled = true;
+      api({ action: 's-send', projectId: String(pid), party: 'c', text: tx }).then(function(r){ b.disabled = false; if (!r.ok) { toast(s(r.data.error) || 'Not sent — try again.', true); return; } delete DRAFT[pid]; paint(); toast('✉️ Sent to the customer\'s portal messages.'); }); return; }
+  } catch (x) { oops(x); }
+}, true);
+
+/* ═════ 4. the schedule changed here → double-booked subs / slipped dependencies → the server (one To-Do per issue) ═════ */
+var ISIG = '', ISIGAT = 0;
+function localIssues(){
+  var t = today(), by = {}, n = 0;
+  sched().forEach(function(r){ if (!live(r) || isTent(r) || !s(r.subId) || endOf(r) < t) return; for (var d = startOf(r), i = 0; d && d <= endOf(r) && i < 60; i++) { var k = r.subId + '|' + d; (by[k] = by[k] || {})[pidOf(r)] = 1; var x = new Date(d + 'T12:00:00'); x.setDate(x.getDate() + 1); d = x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0') + '-' + String(x.getDate()).padStart(2, '0'); } });
+  Object.keys(by).forEach(function(k){ if (Object.keys(by[k]).length > 1) n++; });
+  var ids = {}; sched().forEach(function(r){ if (r && r.id) ids[r.id] = r; });
+  sched().forEach(function(r){ var dp = s(r && (r.dependsOn || r.after || r.predecessor)); if (dp && ids[dp] && live(r) && live(ids[dp]) && endOf(ids[dp]) >= startOf(r) && endOf(r) >= t) n++; });
+  return n;
+}
+function issueTick(){
+  if (!canPm()) return;
+  var sig = hash(sched().filter(function(r){ return r && (r.subId || r.dependsOn || r.after); }).map(function(r){ return [r.id, startOf(r), endOf(r), r.subId, r.deleted ? 1 : 0, isTent(r) ? 1 : 0].join(','); }).join('|'));
+  if (sig === ISIG) return;
+  var first = !ISIG; ISIG = sig;
+  if (first || Date.now() - ISIGAT < 20000) return;   /* when the page opens, nothing changed here; at most every 20 s */
+  ISIGAT = Date.now();
+  if (localIssues()) api({ action: 's-sched-req', op: 'issues' });
+}
+
+function tick(){ if (D.hidden) return; try { firmTick(); } catch (e) { oops(e); } try { issueTick(); } catch (e) { oops(e); } try { paint(); } catch (e) { oops(e); } }
+SI.call(W, tick, 2000);
+later(tick, 1500);
+
+W._gcSchedFromDoc = fromDoc;
+W._gcSchedSync = { open: function(pid){ OPENPID = String(pid || ''); loadReqs(OPENPID, true); paint(); return !!OPENPID; }, reload: function(pid){ return loadReqs(String(pid), true); }, plan: plan, apply: function(pid, o){ var pd = PEND[pid]; if (!pd) return 0; var n = applyPlan(plan(pid, pd.read, pd.doc, pd.opt), o); delete PEND[pid]; lsS(LS_PEND, PEND); paint(); return n; },
+  undo: undo, firmTick: firmTick, issues: localIssues, modeOf: modeOf, paint: paint,
+  state: function(){ return { pend: Object.keys(PEND), undo: Object.keys(UNDO), reqs: Object.keys(REQ).map(function(k){ return [k, arr(REQ[k]).length]; }), draft: Object.keys(DRAFT), stats: JSON.parse(JSON.stringify(STATS)), can: canPm() }; } };
+try { console.log('[GC] 📅 One schedule — sub / customer change requests → the PM, schedule PDFs → the schedule (patch SCHEDSYNC) — _gcSchedSync.state()'); } catch (e) {}
+})();
+</script>
 <script id="gc-patch-portaled">
 /* __GC_PATCH_PORTALED__ — 👤 CUSTOMER PORTAL: open the job's portal full screen, see what the customer sees, and edit it.
    Owner 11/19 (iPhone, GrayCo Field): "If I click customer portal I'd like to open their portal and see what's in it, edit
@@ -235059,6 +235410,7 @@ function postIt(card, it, m, read){
         '<div class="gcpd-mut">' + esc(it.name) + ' · ' + esc(m.noJob ? (m.sub && m.sub.why || '') : (m.job.why || '')) + '</div>' +
         '<div class="gcpd-row"><button type="button" class="gcpd-btn" data-gcpd-undo>↩ Undo (3 min)</button></div>';
       var fillP = null; try { if (W._gcDocFill && p) fillP = W._gcDocFill.run({ card: card, it: it, m: m, read: read, p: p, rec: rec, docs: all }); } catch (e) {}   /* patch DOCFILL: the paper's values → the job */
+      try { if (W._gcSchedFromDoc && p && read && read.schedule) W._gcSchedFromDoc(String(p.id), Object.assign({}, rec, { name: rec.name || it.name, ref: rec.ref || it.ref }), read, { fromSub: m && m.from === 'sub' }); } catch (e) {}   /* patch SCHEDSYNC: a schedule paper → the job's schedule (once: doc.schedRead) */
       today(it.name, line.replace(/^✅ /, ''));
       var ub = card.querySelector('[data-gcpd-undo]'), ssId = sg && sg.id, custReq = sg && sg.custReq, gone = false;
       var rel = setTimeout(function(){ gone = true; if (ub && ub.parentNode) ub.parentNode.remove(); if (ssId) post({ action: 'release', id: ssId }); }, UNDO_MS);   /* the one timer: the 3 minutes */

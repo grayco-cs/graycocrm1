@@ -30,9 +30,12 @@ console.log('A. _lib/portaled.js');
   ok(out.tasks.length === 2 && out.tasks[0].id === 't1' && out.tasks[1].done === true && !/Old task/.test(js), 'checklist: open first, then done; archived never sent', out.tasks);
   ok(!/INTERNAL|margin|8765|12000|999|Demo PM/.test(js) && out.tasks.every(t => Object.keys(t).join() === 'id,text,due,done,doneAt'), 'never a note, a cost, a price, a bid or who made it', out.tasks);
   ok(out.scopes.length === 1 && Object.keys(out.scopes[0].lines[0]).join() === 'area,work,qty,unit' && out.scopes[0].lines[0].qty === 32, 'scope lines: area / work / qty / unit only; the archived scope is not sent', out.scopes);
-  const view = { job: { steps: [{ name: 'Materials delivered', date: '2020-01-01', done: true }, { name: 'Roof', date: '2030-02-01', now: true }] } };
-  L.attach(view, p, []);
-  ok(view.job.steps.map(x => x.name).join('|') === 'Materials delivered|Cabinets installed|Roof' && view.job.steps.filter(x => x.now).length === 1 && view.job.steps[1].now === true, 'milestones join the schedule in date order, one "next"', view.job.steps);
+  /* patch SCHEDSYNC (owner 12/03): the customer sees today → +14 days; past days drop off, later ones become "Estimated completion" */
+  const dd = n => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
+  const p2 = Object.assign({}, p, { portalMilestones: [{ id: 'm1', name: 'Cabinets installed', date: dd(3) }, { id: 'm2', name: 'Archived one', date: dd(2), archived: true }, { id: 'm3', name: 'Final completion', date: dd(40) }] });
+  const view = { job: { steps: [{ name: 'Materials delivered', date: '2020-01-01', done: true }, { name: 'Roof', date: dd(10), now: true }] } };
+  L.attach(view, p2, []);
+  ok(view.job.steps.map(x => x.name).join('|') === 'Cabinets installed|Roof' && view.job.steps.filter(x => x.now).length === 1 && view.job.steps[0].now === true && view.job.estDone === dd(40), 'milestones join the schedule in date order (2-week view), one "next", Estimated completion', view.job);
   const v2 = { job: { steps: [] } }; L.attach(v2, { id: 'X' }, []);
   ok(!v2.job.summary && Array.isArray(v2.checklist) && !v2.checklist.length && !v2.scopes.length && !v2.job.steps.length, 'a job without the fields: nothing added', v2);
 }

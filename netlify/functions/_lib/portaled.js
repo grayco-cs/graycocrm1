@@ -61,12 +61,14 @@ function attach(view, p){
   view.checklist = x.tasks;
   view.scopes = x.scopes;
   if (x.milestones.length) {
-    const t = new Date(Date.now()).toISOString().slice(0, 10);
-    const steps = arr(view.job.steps).map(function(y){ const o = Object.assign({}, y); delete o.now; return o; })
-      .concat(x.milestones.map(function(m){ const e = m.end || m.date; return { name: m.name, date: m.date, end: m.end, done: m.done || (!!e && e < t) }; }));
-    steps.sort(function(a, b){ return (a.date || '9999') < (b.date || '9999') ? -1 : (a.date || '9999') > (b.date || '9999') ? 1 : 0; });
-    const i = steps.findIndex(function(y){ return !y.done; }); if (i >= 0) steps[i].now = true;
-    view.job.steps = steps;
+    /* patch SCHEDSYNC: a milestone is also a row on the job's schedule (pms_…, already in the steps) — once; the 2-week window */
+    const t = new Date(Date.now()).toISOString().slice(0, 10), have = {};
+    const steps = arr(view.job.steps).map(function(y){ const o = Object.assign({}, y); delete o.now; have[s(o.name).toLowerCase() + '|' + s(o.date)] = 1; return o; })
+      .concat(x.milestones.filter(function(m){ return !have[s(m.name).toLowerCase() + '|' + s(m.date)]; }).map(function(m){ return { name: m.name, date: m.date, end: m.end, done: m.done || false, completion: /complet|final|finish/i.test(m.name) }; }));
+    const Y = require('./schedsync.js'), w = Y.custWindow(steps, t, { relaxed: Y.modeOf(p) === 'relaxed' });
+    steps.forEach(function(y){ if (y.tent) { const z = w.steps.find(function(q){ return q.name === y.name && q.date === y.date; }); if (z && !z.tent && Y.modeOf(p) === 'relaxed') z.tent = true; } });
+    view.job.steps = w.steps;
+    if (w.estDone && (!view.job.estDone || w.estDone > view.job.estDone)) view.job.estDone = w.estDone;
   }
   return view;
 }

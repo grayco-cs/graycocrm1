@@ -1397,6 +1397,7 @@ async function pJob(ctx, pid){
     docs: await subDocs(data, p, sub),   /* patch SUBPORTAL3: plans / drawings / specs on the job, and files a person shared with subs */
     signPapers: await SSG().forSub(sub, [s(p.id)]).catch(function(){ return []; })   /* patch PORTALDOCS2 */
   };
+  try { out.ssched = SY().subView(data, p, sub, Object.values(((await x10Lib().kvGet(SY().KEY)) || {}).list || {}), todayCentral(), rowIsSub); } catch (e) { out.ssched = null; }   /* patch SCHEDSYNC: 📅 Your schedule on <job> */
   try { const ix = await inspOf(ctx, p); out.inspections = ix.list; out.inspReqs = ix.reqs; out.inspTypes = IN2().TYPES.map(function(t){ return { k: t[0], l: t[1] }; }); } catch (e) { out.inspections = []; out.inspReqs = []; }   /* patch INSPECT2 */
   return out;
 }
@@ -1553,6 +1554,12 @@ async function srHome(ctx){
   } catch (e) { return { receipts: [], poNeeded: [] }; }
 }
 function SSCH(){ return require('./_lib/subsched.js'); }
+/* patch SCHEDSYNC: one schedule — the sub's 📅 Propose / 🚫 Can't be there / ✓ Confirm, the PM's ✅ Approve / 📅 Pick / ✖ Decline (_lib/schedsync.js) */
+function SY(){ return require('./_lib/schedsync.js'); }
+function syDeps(data){
+  return { jobOf: jobOf, pmOf: function(p){ return pmOf(data, p); }, addEvent: addEvent, msgInsert: function(){ return msgInsert.apply(null, arguments); }, rowIsSub: rowIsSub, data: data,
+    kv: x10Lib(), core: function(){ return require('./portal.js')._core; }, today: todayCentral, Fail: Fail, crmData: function(){ return crmData(true); }, dbGet: dbGet, wall: function(t){ return require('./_lib/x10.js').wall(t); } };
+}
 function schedDeps(data){
   return { jobOf: jobOf, rowFor: rowFor, poOf: function(p){ return SW().poOf(p); }, pmOf: function(p){ return pmOf(data, p); }, addEvent: addEvent, msgInsert: function(){ return msgInsert.apply(null, arguments); },
     kv: x10Lib(), core: function(){ return require('./portal.js')._core; }, today: todayCentral, Fail: Fail };
@@ -1714,6 +1721,7 @@ async function partnerAction(action, body, ctx){
   if (action === 'p-bid-ask') return pBidAsk(sub, body);
   if (action === 'p-receipt') return pReceipt(ctx, body);         /* patch POGUARD: 🧾 Send a receipt / expense — with its PO (or "I don't know" → the No-PO alert) */
   if (action === 'p-receipt-po') return pReceiptPo(ctx, body);   /* patch POGUARD: ✏️ Add / fix the PO on their own receipt until it is approved */
+  if (action === 'p-sched-req') return SY().partner(ctx, body, syDeps(ctx.data));   /* patch SCHEDSYNC */
   if (action === 'p-sched') return SSCH().partner(ctx, body, schedDeps(ctx.data));   /* patch SUBSCHED: 📅 My schedule for this job (list / save / cancel) */
   if (action === 'p-bid-zip') return pBidZip(sub, body);   /* patch SUBFLOW: ⬇ All plans (ZIP) */
   if (action === 'p-bid-request') return pBidRequest(sub, body);   /* patch PLANREQ: 📩 Request plans / more info */           /* patch BIDPOST: ❓ Ask a question about a job */         /* patch SUBBIDS: send / update their bid (papers first) */
@@ -2123,17 +2131,33 @@ async function customerPids(event){
   const sess = await sessionOf(gcHeader(event, 'x-portal-session'));
   return sess && sess.kind === 'customer' ? sess.pids : null;
 }
+/* patch SCHEDSYNC (owner 12/03): several jobs → one "📅 Your schedule — next 2 weeks", colour per job, one estimated completion per job */
+function cSched2w(data, projects){
+  try {
+    const PS = require('./portal.js')._sched, PE = require('./_lib/portaled.js'), today = todayCentral(), items = [], est = [];
+    projects.forEach(function(p){
+      const tl = PS.custTimeline(p, arr(data.schedule), data.users, today), v = { job: { steps: tl.steps, estDone: tl.estDone } };
+      try { PE.attach(v, p); } catch (e) {}
+      const c = SY().jobColor(p.id);
+      arr(v.job.steps).forEach(function(x){ items.push({ pid: s(p.id), job: s(p.name), color: c, name: x.name, date: x.date, end: x.end || '', tent: !!x.tent }); });
+      if (v.job.estDone) est.push({ pid: s(p.id), job: s(p.name), color: c, date: v.job.estDone });
+    });
+    items.sort(function(a, b){ return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; });
+    return { from: today, items: items.slice(0, 80), est: est, jobs: projects.filter(function(p){ return items.some(function(x){ return x.pid === s(p.id); }) || est.some(function(x){ return x.pid === s(p.id); }); }).map(function(p){ return { pid: s(p.id), job: s(p.name), color: SY().jobColor(p.id) }; }) };
+  } catch (e) { return null; }
+}
 async function customerAction(action, body, pids, event){
   const data = await crmData(false);
   const projects = liveProjects(data).filter(function(p){ return pids.indexOf(s(p.id)) > -1; });
   if (action === 'c-jobs') {
     const unread = await unreadFor(projects.map(function(p){ return s(p.id); }), 'c');
     let qs = {}; try { qs = await questionsFor(projects.map(function(p){ return s(p.id); })); } catch (e) { qs = {}; }   /* patch PORTALPOL: "💬 1 new question from GrayCo" */
-    return { ok: true, kind: 'customer', jobs: projects.map(function(p){ return { id: s(p.id), name: s(p.name), address: s(p.address), unread: unread[s(p.id)] || 0, questions: qs[s(p.id)] || 0 }; }) };
+    return { ok: true, kind: 'customer', jobs: projects.map(function(p){ return { id: s(p.id), name: s(p.name), address: s(p.address), unread: unread[s(p.id)] || 0, questions: qs[s(p.id)] || 0, color: SY().jobColor(p.id) }; }), sched2w: cSched2w(data, projects) };   /* patch SCHEDSYNC: + the combined 2-week schedule, each job's colour */
   }
   const pid = s(body.projectId) || (projects.length === 1 ? s(projects[0].id) : '');
   const p = projects.find(function(x){ return s(x.id) === pid; });
   if (!p) throw Fail(404, NOT_ACTIVE);
+  if (action === 'c-sched-req') { if (body.preview === true) throw Fail(400, 'This is a preview.'); return SY().customer(p, body, syDeps(data)); }   /* patch SCHEDSYNC: a date change is a request to the PM, never an edit */
   if (action === 'c-msgs') { const th = await threadOut(p.id, 'c', 'them', body.preview === true);   /* a staff preview (patch INSP) does not mark anything read */
   th.pm = pmOf(data, p); return th; }
   if (action === 'c-send') {
@@ -2332,6 +2356,7 @@ async function staffAction(action, body, who){
     await dbPatch('gc_sub_link', 'token=' + eq(l.token), { sent_at: new Date().toISOString(), sent_via: 'email' });
     return { ok: true, sent: true, url: linkFor(l.token) };
   }
+  if (action === 's-sched-req') return SY().staff(body, who, me, syDeps(data));   /* patch SCHEDSYNC: the PM's decisions */
   if (action === 's-sched') return SSCH().staff(body, who, me, schedDeps(data));   /* patch SUBSCHED: the subs' own schedule entries (list) · ✅ confirm · 📨 ask to move */
   if (action === 's-ack') {
     const ids = (Array.isArray(body.ids) ? body.ids : []).map(s).filter(okId).slice(0, 300);
@@ -2638,6 +2663,7 @@ exports.handler = async function (event) {
     if (action === 'p-bid-request' && limited(ip, 'bid')) return reply(429, { ok: false, error: 'Too many requests sent from here. Wait a few minutes.' });   /* patch PLANREQ */
     if (action === 'p-bid-ask' && limited(ip, 'bid')) return reply(429, { ok: false, error: 'Too many questions sent from here. Wait a few minutes.' });   /* patch BIDPOST */
     if (action === 'p-insp-req' && limited(ip, 'sched')) return reply(429, { ok: false, error: 'Too many requests sent from here. Wait a few minutes.' });   /* patch INSPECT2 */
+    if (action === 'p-sched-req' && s(body.kind) && limited(ip, 'sched')) return reply(429, { ok: false, error: 'Too many schedule changes sent from here. Wait a few minutes.' });   /* patch SCHEDSYNC */
     if (action === 'p-sched' && s(body.op) && s(body.op) !== 'list' && limited(ip, 'sched')) return reply(429, { ok: false, error: 'Too many schedule changes sent from here. Wait a few minutes.' });   /* patch SUBSCHED */
     if (action === 'p-bid-save' && limited(ip, 'bid')) return reply(429, { ok: false, error: 'Too many bids sent from here. Wait a few minutes.' });   /* patch SUBBIDS */
     if (action === 'p-invoice-make' && s(body.op) === 'send' && limited(ip, 'invmk')) return reply(429, { ok: false, error: 'Too many invoices sent from here. Wait a few minutes.' });   /* patch SUBINVMAKE */
@@ -2671,7 +2697,8 @@ exports._a2hs = { mailHtml: mailHtml, MAIL: MAIL };   /* patch A2HS: tests (the 
 exports._portalpol = { CMN: CMN, questionsFor: questionsFor, custMsgNotify: custMsgNotify };   /* patch PORTALPOL: tests */
 exports._docver = { subDocPick: subDocPick };
 exports._subjobs = { rowLive: rowLive, subOnJob: subOnJob, rowIsSub: rowIsSub, subAliasIds: subAliasIds, previewAllowed: previewAllowed, cPreviewAllowed: cPreviewAllowed, previewRole: previewRole, custPreviewRole: custPreviewRole, previewOf: function(t, k){ return previewOf(t, k); }, weekendCT: weekendCT, PREVIEW_READ: PREVIEW_READ, CPREVIEW_READ: CPREVIEW_READ };   /* patch SUBJOBS: tests */   /* patch PORTALDOCS: tests */
-exports._sched = { schedFor: schedFor, bidJobsFor: bidJobsFor };   /* patch VOICESCHED: tests · BIDLIST */
+exports._sched = { schedFor: schedFor, bidJobsFor: bidJobsFor };
+exports._schedMissed = async function(){ const data = await crmData(true); return SY().missedRun(syDeps(data)); };   /* patch SCHEDSYNC: the 15-minute clock's "no check-in by noon on a confirmed day" */   /* patch VOICESCHED: tests · BIDLIST */
 exports._bids = { myBidOut: myBidOut, awardOut: awardOut, bidHasPdf: bidHasPdf, readAfterSave: function(){ return bidReadAfterSave.apply(null, arguments); } };   /* patch BIDSCOPE: tests */
 exports._signup = { onApproved: function(item, now){ return SUL().onApproved(item, now, suDeps()); }, onRejected: function(item, me){ return SUL().onRejected(item, me, suDeps()); } };   /* patch PORTALSIGNUP: portal.js (✅ Approvals) */
 exports._match = { crmSubOf: crmSubOf, subResolve: subResolve, partnerMatch: partnerMatch, customerMatch: customerMatch };   /* patch SUBSYNC: tests */
