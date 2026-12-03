@@ -1704,6 +1704,7 @@ function BidApp() {
         )}
 
         {user.role === 'sub' && !impersonatedFrom && <DeniedPapers t={t} docsKey={(subDocs[user.id] || []).map(d => d.id + (d.rejected ? 'x' : '')).join(',')} showToast={showToast}
+          onBidSent={() => { api('load', { keys: ['bids'] }).then(r => { if (r && r.data && Array.isArray(r.data.bids)) { rememberLoaded(['bids'], r.data); setBids(r.data.bids); } }).catch(() => {}); }}
           onUpload={ty => { setDocOpen(ty); setActiveJob(null); setView('mySettings'); try { window.scrollTo(0, 0); } catch (e) { /* ignore */ } }} />}   {/* patch DENYNOTE */}
         {!impersonatedFrom && <BidsA2hs lang={lang} user={user} />}   {/* patch A2HS */}
         {/* MAIN CONTENT */}
@@ -3268,8 +3269,8 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
     if (bidBusy) return;
     setBidErr('');
     if (user.role === 'sub') {
-      const miss = missingPapers(user.id, subDocs, t);
-      if (miss.length) { const m = t.docsBidBlocked + ' ' + t.docsNeed + ' ' + miss.join(', ') + '.'; setBidErr(m); showToast(t.docsBidBlocked, 'error'); return; }
+      /* patch DENYNOTE: no early stop here — the server decides (a valid W-9 / COI / WC for THIS job), keeps what they typed as a draft
+         and says why; the words come back below */
     }
     const amount = parseMoney(bidForm.amount);
     if (!(amount > 0)) { setBidErr(t.bidAmountNeed); showToast(t.bidAmountNeed, 'error'); return; }
@@ -3290,7 +3291,7 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
     setBidBusy(true);
     const saved = await sset('bids', next);
     setBidBusy(false);
-    if (!saved) { const m = lastSaveError('bids') || t.bidNotSent; setBidErr(m); return; }
+    if (!saved) { const m = lastSaveError('bids') || t.bidNotSent; setBidErr(m); try { window.dispatchEvent(new Event('gc-papers-refresh')); } catch (e) { /* ignore */ } return; }   /* patch DENYNOTE: the banner shows the draft waiting */
     setBids(next);
     setBidForm({ amount: String(amount), scope: bidForm.scope || '', notes: bidForm.notes || '', inclusions: bidForm.inclusions || '', exclusions: bidForm.exclusions || '' });
     showToast(t.bidSubmitted);
@@ -6602,12 +6603,16 @@ const DN_W = {
     insurer: 'Insurance company', glPolicy: 'General liability policy #', glEach: 'General liability — each occurrence ($)', glAgg: 'General liability — aggregate ($)', wcPolicy: 'Workers\' comp policy # (if any)', wcEach: 'Workers\' comp — each accident ($)',
     autoPolicy: 'Auto policy # (if any)', autoCsl: 'Auto — combined single limit ($)', eff: 'Effective date', exp: 'Expiration date', agent: 'Agent name', agentPhone: 'Agent phone', holder: 'Is GrayCo listed as certificate holder / additional insured?', yes: 'Yes', no: 'No', pick: '— pick one —',
     legalName: 'Legal name (as on your tax return)', businessName: 'Business name / DBA (if different)', taxClass: 'Tax classification', address: 'Address, city, state, ZIP', tinType: 'Tax ID type', tin: 'Tax ID number (9 digits)', tinWhy: 'Kept private — GrayCo shows only the last 4.',
-    signName: 'Type your full name to sign', signDate: 'Date', send: 'Send to GrayCo', cancel: 'Cancel', sending: 'Sending…' },
+    signName: 'Type your full name to sign', signDate: 'Date', send: 'Send to GrayCo', cancel: 'Cancel', sending: 'Sending…',
+    pMissing: '⚠ Your {p} is missing — bids can\'t go through until it\'s updated.', pExpired: '⚠ Your {p} expired {d} — bids can\'t go through until it\'s updated.', pDenied: '⚠ GrayCo couldn\'t accept your {p} — bids can\'t go through until it\'s updated.',
+    wait: '⏳ Your bid for {j} is kept as a draft — it can\'t go through until GrayCo has a valid {p} on file.', ready: '✓ Your papers are on file — your bid for {j} is ready to send.', sendBid: '📨 Send my bid', pUp: '📷 Upload it', sent: '✓ Your bid for {j} was sent to GrayCo.' },
   es: { head: '⚠ GrayCo no pudo aceptar su {p} ({f}, {d})', up: '📷 Subir una copia más clara', type: '✍ Escribirlo a mano', ok: '✓ GrayCo recibió el {p} que escribió{m} — lo van a revisar.', note: 'GrayCo revisa lo que escriba antes de que cuente.',
     insurer: 'Compañía de seguros', glPolicy: 'Póliza de responsabilidad general #', glEach: 'Responsabilidad general — por ocurrencia ($)', glAgg: 'Responsabilidad general — agregado ($)', wcPolicy: 'Póliza de compensación # (si tiene)', wcEach: 'Compensación — por accidente ($)',
     autoPolicy: 'Póliza de auto # (si tiene)', autoCsl: 'Auto — límite combinado ($)', eff: 'Fecha de inicio', exp: 'Fecha de vencimiento', agent: 'Nombre del agente', agentPhone: 'Teléfono del agente', holder: '¿GrayCo aparece como titular del certificado / asegurado adicional?', yes: 'Sí', no: 'No', pick: '— escoja —',
     legalName: 'Nombre legal (como en su declaración de impuestos)', businessName: 'Nombre del negocio / DBA (si es diferente)', taxClass: 'Clasificación de impuestos', address: 'Dirección, ciudad, estado, código postal', tinType: 'Tipo de número de impuestos', tin: 'Número de impuestos (9 dígitos)', tinWhy: 'Privado — GrayCo muestra solo los últimos 4.',
-    signName: 'Escriba su nombre completo para firmar', signDate: 'Fecha', send: 'Enviar a GrayCo', cancel: 'Cancelar', sending: 'Enviando…' },
+    signName: 'Escriba su nombre completo para firmar', signDate: 'Fecha', send: 'Enviar a GrayCo', cancel: 'Cancelar', sending: 'Enviando…',
+    pMissing: '⚠ Falta su {p} — sus ofertas no pueden pasar hasta que lo actualice.', pExpired: '⚠ Su {p} venció el {d} — sus ofertas no pueden pasar hasta que lo actualice.', pDenied: '⚠ GrayCo no pudo aceptar su {p} — sus ofertas no pueden pasar hasta que lo actualice.',
+    wait: '⏳ Su oferta para {j} está guardada como borrador — no puede pasar hasta que GrayCo tenga un {p} válido.', ready: '✓ Sus documentos están en archivo — su oferta para {j} está lista.', sendBid: '📨 Enviar mi oferta', pUp: '📷 Subirlo', sent: '✓ Su oferta para {j} se envió a GrayCo.' },
 };
 function dnDate(v) { if (!v) return ''; const d = new Date(String(v).length === 10 ? v + 'T12:00:00' : v); return isNaN(d) ? '' : d.toLocaleDateString(); }
 function DnForm({ W, paper, onDone, onCancel }) {
@@ -6647,14 +6652,25 @@ function DnForm({ W, paper, onDone, onCancel }) {
     </div>
   );
 }
-function DeniedPapers({ t, docsKey, onUpload, showToast }) {
+function DeniedPapers({ t, docsKey, onUpload, showToast, onBidSent }) {
   const W = DN_W[t === T.es ? 'es' : 'en'];
-  const [d, setD] = useState({ notices: [], waiting: [] });
+  const [d, setD] = useState({ notices: [], waiting: [], papers: [], bidsWaiting: [] });
   const [open, setOpen] = useState('');
   const [n, setN] = useState(0);
-  useEffect(() => { let off = false; api('paper-notes', {}).then(r => { if (!off && r) setD({ notices: r.notices || [], waiting: r.waiting || [] }); }).catch(() => {}); return () => { off = true; }; }, [docsKey, n]);
-  if (!d.notices.length && !d.waiting.length) return null;
+  const [busy, setBusy] = useState('');
+  useEffect(() => { let off = false; api('paper-notes', {}).then(r => { if (!off && r) setD({ notices: r.notices || [], waiting: r.waiting || [], papers: r.papers || [], bidsWaiting: r.bidsWaiting || [] }); }).catch(() => {}); return () => { off = true; }; }, [docsKey, n]);
+  useEffect(() => { const f = () => setN(x => x + 1); window.addEventListener('gc-papers-refresh', f); return () => window.removeEventListener('gc-papers-refresh', f); }, []);   /* a bid refused for papers: show it now (no timer) */
+  if (!d.notices.length && !d.waiting.length && !d.papers.length && !d.bidsWaiting.length) return null;
   const pw = p => p === 'w9' ? 'W-9' : 'COI';
+  const docType = k => k === 'w9' ? 'w9' : k === 'wc' ? 'insurance_workers_comp' : 'insurance_general';
+  const pname = k => k === 'w9' ? 'W-9' : k === 'wc' ? (t === T.es ? 'compensación de trabajadores' : 'workers\' comp') : 'COI';
+  const plist = P => { const a = P.map(p => pname(p.key)).filter((x, i, l) => l.indexOf(x) === i); return a.join(t === T.es ? ' y ' : ' and '); };
+  async function sendBid(w) {
+    setBusy(w.jobId);
+    try { await api('paperwait-send', { jobId: w.jobId }); showToast(W.sent.replace('{j}', w.job)); setN(n + 1); if (onBidSent) onBidSent(); }
+    catch (e) { showToast((e && e.message) || 'Try again.', 'error'); setN(n + 1); }
+    setBusy('');
+  }
   return (
     <div id="bids-denied" data-denied-banner="1" style={{ background: '#FFF5F5', borderBottom: `2px solid ${styles.red}`, padding: '12px 16px' }}>
       <div style={{ maxWidth: 1280, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -6668,6 +6684,23 @@ function DeniedPapers({ t, docsKey, onUpload, showToast }) {
             </div>
             {open === x.key && <DnForm W={W} paper={x.paper} onCancel={() => setOpen('')}
               onDone={r => { setOpen(''); showToast(W.ok.replace('{p}', pw(x.paper)).replace('{m}', r && r.tinMasked ? ' (' + r.tinMasked + ')' : '')); setN(n + 1); }} />}
+          </div>
+        ))}
+        {d.papers.map(p => (
+          <div key={'p' + p.key} data-paper-need={p.key} data-paper-state={p.state} role="alert" style={{ background: '#fff', border: `1px solid #FCA5A5`, borderRadius: styles.radius, padding: '12px 14px' }}>
+            <div style={{ fontWeight: 700, color: styles.red, fontSize: 15, lineHeight: 1.35 }}>{(p.state === 'missing' ? W.pMissing : p.state === 'denied' ? W.pDenied : W.pExpired).replace('{p}', pname(p.key)).replace('{d}', dnDate(p.exp))}</div>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 10 }}>
+              <Btn data-dn-up={'need-' + p.key} onClick={() => onUpload(docType(p.key))}>{W.pUp}</Btn>
+              <Btn variant="secondary" data-dn-type={'need-' + p.key} onClick={() => setOpen(open === 'need-' + p.key ? '' : 'need-' + p.key)}>{W.type}</Btn>
+            </div>
+            {open === 'need-' + p.key && <DnForm W={W} paper={p.key === 'w9' ? 'w9' : 'coi'} onCancel={() => setOpen('')}
+              onDone={r => { setOpen(''); showToast(W.ok.replace('{p}', p.key === 'w9' ? 'W-9' : 'COI').replace('{m}', r && r.tinMasked ? ' (' + r.tinMasked + ')' : '')); setN(n + 1); }} />}
+          </div>
+        ))}
+        {d.bidsWaiting.map(w => (
+          <div key={'bw' + w.jobId} data-bid-waiting={w.jobId} style={{ background: w.canSend ? styles.greenSoft : '#fff', border: `1px solid ${w.canSend ? styles.green : '#FCA5A5'}`, borderRadius: styles.radius, padding: '12px 14px' }}>
+            <div style={{ fontWeight: 700, fontSize: 14, color: w.canSend ? styles.green : styles.text, lineHeight: 1.4 }}>{w.canSend ? W.ready.replace('{j}', w.job) : W.wait.replace('{j}', w.job).replace('{p}', plist(w.papers))}</div>
+            {w.canSend && <div style={{ marginTop: 8 }}><Btn data-bid-send={w.jobId} disabled={busy === w.jobId} onClick={() => sendBid(w)}>{busy === w.jobId ? W.sending : W.sendBid}</Btn></div>}
           </div>
         ))}
         {d.waiting.map((w, i) => (
@@ -7837,6 +7870,7 @@ function ActivityPanel({ t, job, activity, bids, users, me, canEnter, onPut, onG
     const b = bySub[a.userId];
     if (a.kind === 'view') b.views++;
     if (a.kind === 'download') { b.downloads++; if (a.planName) b.downloadedPlans.add(a.planName); }
+    if (a.kind === 'paperwait') b.paperwait = a.done ? null : a;   /* patch DENYNOTE: a bid kept back until the sub's papers are valid */
     if (new Date(a.at) > new Date(b.lastAt)) b.lastAt = a.at;
     if (new Date(a.at) < new Date(b.firstAt)) b.firstAt = a.at;
   });
@@ -7928,6 +7962,9 @@ function ActivityPanel({ t, job, activity, bids, users, me, canEnter, onPut, onG
                       }}>No bid yet</span>
                     )}
                   </div>
+                  {s.paperwait && !bid && <div data-pw-wait={s.userId} style={{ fontSize: 12, fontWeight: 600, color: '#92400E', background: '#FEF3C7', borderRadius: styles.radius, padding: '6px 10px', marginBottom: 6 }}>
+                    ⏳ Bid waiting on papers ({s.paperwait.why || 'papers'}){/* patch DENYNOTE */}
+                  </div>}
                   {!s.noActivity && <div style={{
                     display: 'flex', gap: 12, fontSize: 12, color: styles.text2,
                     flexWrap: 'wrap', alignItems: 'center',
@@ -7981,7 +8018,7 @@ function ActivityPanel({ t, job, activity, bids, users, me, canEnter, onPut, onG
                   <div style={{ flex: 1, lineHeight: 1.3 }}>
                     <span style={{ fontWeight: 600 }}>{a.userCompany || a.userName}</span>
                     <span style={{ color: styles.text2 }}>
-                      {' '}{a.kind === 'view' ? t.viewedAt : `${t.downloadedAt} ${a.planName || ''}`}
+                      {' '}{a.kind === 'paperwait' ? (a.done ? 'sent a bid that was waiting on papers' : 'bid waiting on papers (' + (a.why || '') + ')') : a.kind === 'view' ? t.viewedAt : `${t.downloadedAt} ${a.planName || ''}`}
                     </span>
                   </div>
                   <span style={{ color: styles.text3, fontSize: 10 }}>{new Date(a.at).toLocaleString()}</span>

@@ -165,6 +165,11 @@ async function bidSite(who, body, action, hub){
   if (action === 'paper-typed') return typed(body, { sub: sub, company: s(P.company) || s(P.name), bidUser: s(P.id), by: s((who.member && who.member.name) || P.name) + ' (bid site)', via: 'bid site' });
   let docs = []; try { const r = await hub.getRow('subdocs', P.id); docs = arr(r && r.data && r.data.items); } catch (e) { docs = []; }
   const r = await forSub({ sub: sub, bidDocs: docs, bidUser: s(P.id), where: 'bid site' });
+  /* patch DENYNOTE part 2: a paper missing / expired (bids can't go through) and their bids kept as drafts waiting on papers */
+  r.papers = []; r.bidsWaiting = [];
+  if (hub.items) { try { const PW = require('./paperwait.js'), it = await hub.items();
+    r.papers = PW.problems(it, null).filter(function(p){ return p.key === 'wc' || !r.notices.some(function(n){ return n.paper === p.key; }); });
+    r.bidsWaiting = await PW.waitingFor(P, it, hub); } catch (e) { r.papers = []; r.bidsWaiting = []; } }
   return Object.assign({ ok: true }, r);
 }
 /* the sub portal (portal-access.js pHome): the bid site's own documents of the same company, if linked */

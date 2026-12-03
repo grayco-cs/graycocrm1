@@ -234,6 +234,9 @@ async function withCrmPapers(profile, items){
   list.forEach(function(d){ if (d.fromCrm) delete d.crmRef; });
   return list;
 }
+/* patch DENYNOTE: what _lib/paperwait.js needs from here */
+function pwDeps(me, p){ return { items: async function(){ let it = []; try { const r = await getRow('subdocs', me); it = arr(r && r.data && r.data.items); } catch (e) { it = []; } return mergeCrm(it, await crmPapersOf(p).catch(function(){ return []; })); },
+  getRow: getRow, listRows: listRows, eq: eq, upsertRows: upsertRows, sendMail: sendMail, mailHtml: mailHtml, bidsUrl: PORTAL_ORIGIN }; }
 async function papersMissing(userId, profile){
   let items = []; try { const r = await getRow('subdocs', userId); items = arr(r && r.data && r.data.items); } catch (e) { items = []; }
   if (profile) items = mergeCrm(items, await crmPapersOf(profile).catch(function(){ return []; }));   /* patch PAPERS1 */
@@ -975,7 +978,7 @@ async function saveCollection(who, key, upsert, del, ctx){
       del.forEach(function(id){ const old = existing[id]; if (who.isSupplier && old && old.user_id === me && s(old.data.status || 'submitted') === 'submitted') dropKeys.push('mquotes/' + id); });
     } else if (key === 'bids') {
       /* PAPERS (owner 11/11: "have to have valid credentials in the portal before a bid is accepted"): the server checks too, not only the page */
-      if (upsert.length) { const miss = await papersMissing(me, p); if (miss) throw Fail(403, miss); }
+      if (upsert.length) await require('./_lib/paperwait.js').gate(who, p, upsert, sc, pwDeps(me, p));   /* patch DENYNOTE: a valid W-9 / COI / WC for this job (not expired, not running out before it is due, not denied) — else the words, the draft kept, the sub told once a day, ⏳ on GrayCo's Activity card (was: papersMissing) */
       for (const x of upsert) {
         const old = existing[x.id];
         if (old && old.user_id !== me) continue;
@@ -3330,7 +3333,9 @@ exports.handler = async function (event) {
       if (target.role === 'supplier') return J(200, await supplierWork(target));   /* patch SUPPLIER: their POs + supplier bills */
       return J(200, await myWork(target));
     }
-    if (action === 'paper-notes' || action === 'paper-typed') return J(200, await require('./_lib/denynote.js').bidSite(who, body, action, { getRow: getRow }));   /* patch DENYNOTE: ⚠ a COI / W-9 GrayCo denied + ✍ Enter it by hand (the signed-in sub's own company only) */
+    if (action === 'paperwait-send') { if (who.isAdmin || !who.isSub || who.isSupplier) return J(403, { error: 'Subcontractors only.' }); needSub(who, true);   /* patch DENYNOTE: 📨 Send my bid (the kept draft, the same save + papers check) */
+      return J(200, await require('./_lib/paperwait.js').send(who, who.profile, s(body.jobId), Object.assign(pwDeps(who.profile.id, who.profile), { save: function(up){ return saveCollection(who, 'bids', up, [], ctx); } }))); }
+    if (action === 'paper-notes' || action === 'paper-typed') return J(200, await require('./_lib/denynote.js').bidSite(who, body, action, Object.assign({ getRow: getRow }, who.profile && !who.isAdmin ? pwDeps(who.profile.id, who.profile) : {})));   /* patch DENYNOTE: ⚠ a COI / W-9 GrayCo denied + ✍ Enter it by hand (the signed-in sub's own company only) */
     if (action === 'takeoffs') return J(200, await takeoffsAct(who, body));   /* patch MEASURE */
     if (action === 'invite-send') return J(200, await inviteSend(who, body));
     if (action === 'bid-perm' || action === 'bid-parts' || action === 'bid-manual' || action === 'bid-invite' || action === 'bid-acct' || action === 'bid-manual-edit' || action === 'bid-manual-withdraw' || action === 'bid-manual-gone') {   /* patch BIDMANUAL */
