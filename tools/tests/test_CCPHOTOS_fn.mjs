@@ -216,13 +216,20 @@ const rev = () => KV.gc_cc_review || [];
 ok('sync ran (full re-read for the new rule)', s1r.ok && s1r.full === true, JSON.stringify({ ok: s1r.ok, full: s1r.full }));
 ok('PO in the project name → that job', P('JP').ccProjectId === '601');
 ok('same address → that job', P('JA').ccProjectId === '602');
-ok('archived 2026 project at a finished job\'s address → on that job', P('JC').ccProjectId === '604');
+/* CCMATCH: an address alone on a FINISHED job is only "likely" (it may be a repeat customer's new work), so the archived 2026 project is
+   asked on the list ("that job, or new work?") instead of being put on JC by itself. A person's Yes links it (second run below). */
+ok('archived 2026 project at a finished job\'s address → asked on the list, not linked by itself', !P('JC').ccProjectId && rev().some(x => x.cc === '604' && x.kind === 'link' && x.jobs && x.jobs[0].id === 'JC'), JSON.stringify(rev().find(x => x.cc === '604')));
 ok('a name two jobs share: on the review list with both, linked to neither', !P('JT1').ccProjectId && !P('JT2').ccProjectId && rev().some(x => x.cc === '603' && x.jobs && x.jobs.length === 2));
 ok('a project made before 2026: never linked by itself, on the list for one tap', !P('JD').ccProjectId && rev().some(x => x.cc === '605' && x.jobs && x.jobs[0].id === 'JD'));
 ok('a PO whose job is at another address: asked, not linked', !P('JX').ccProjectId && rev().some(x => x.cc === '607' && x.jobs && x.jobs[0].id === 'JX'));
-ok('a project nobody has becomes ONE new job', KV.projects.filter(p => p.id === 'PRJcc_606').length === 1 && KV.projects.length === n0 + 1, KV.projects.map(p => p.id).join());
+/* CCMATCH: a project nobody has is no longer made into a job by the sync: it waits on the list as "New CompanyCam project — link to
+   a job" (picker + ＋ Create job). The person's ＋ Create job (request make) makes ONE job on the next run; Yes on 604 links it to JC. */
+ok('a project nobody has is NOT made into a job by itself: on the list as "link to a job" (kind new)', !KV.projects.some(p => p.id === 'PRJcc_606') && KV.projects.length === n0 && rev().some(x => x.cc === '606' && x.kind === 'new'), KV.projects.map(p => p.id).join());
+KV.gc_cc_sync_request = { make: { '606': 1 }, link: { '604': 'JC' } };
 const s2r = await SYNC._t.run();
-ok('second run: no duplicate jobs, links unchanged', KV.projects.length === n0 + 1 && P('JP').ccProjectId === '601' && !P('JP').ccMoreIds && s2r.full === false);
+ok('a person\'s ＋ Create job makes ONE job; their Yes puts 604 on JC', KV.projects.filter(p => p.id === 'PRJcc_606').length === 1 && P('JC').ccProjectId === '604', KV.projects.map(p => p.id).join());
+const s3r = await SYNC._t.run();
+ok('second run: no duplicate jobs, links unchanged', KV.projects.length === n0 + 1 && P('JP').ccProjectId === '601' && !P('JP').ccMoreIds && s3r.full === false);
 /* and the photo index follows the links */
 for (const k of Object.keys(KV)) if (/^ccidx/.test(k)) delete KV[k];
 CCP[601].photos = mkPhotos(601, 12); CCP[602].photos = mkPhotos(602, 5); CCP[604].photos = mkPhotos(604, 7); CCP[605].photos = mkPhotos(605, 9);

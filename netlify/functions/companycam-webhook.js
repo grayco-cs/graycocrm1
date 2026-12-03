@@ -337,15 +337,25 @@ exports.handler = async function(event, context) {
       }
       let b = {}; try{ b = JSON.parse(event.body || '{}') || {}; }catch(e){ b = {}; }
       const cc = String(b.cc || '').trim(), act = String(b.act || ''), kind = String(b.kind || ''), job = String(b.job || '').trim();
-      if(!/^\d{1,20}$/.test(cc) || !/^(dismiss|make|done|link|notthis|contact)$/.test(act)) return { statusCode: 400, headers, body: JSON.stringify({ ok: false, error: 'cc and act (make | dismiss | done | link | notthis | contact) are required' }) };
+      if(!/^\d{1,20}$/.test(cc) || !/^(dismiss|make|done|link|notthis|contact|unlink)$/.test(act)) return { statusCode: 400, headers, body: JSON.stringify({ ok: false, error: 'cc and act (make | dismiss | done | link | notthis | contact) are required' }) };
       /* patch CCCONTACT2: "＋ Save and make the job" on a 📷 Needs contact info row — the phone / e-mail is kept for the next sync */
       let cPh = String(b.phone || '').replace(/\D/g, ''); if (cPh.length === 11 && cPh[0] === '1') cPh = cPh.slice(1); const cEm = String(b.email || '').trim().slice(0, 160);
       if(act === 'contact' && cPh.length !== 10 && !/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(cEm)) return { statusCode: 400, headers, body: JSON.stringify({ ok: false, error: 'A 10-digit phone or an e-mail, please.' }) };
-      if((act === 'link' || act === 'notthis') && !/^[A-Za-z0-9_\-:.]{1,80}$/.test(job)) return { statusCode: 400, headers, body: JSON.stringify({ ok: false, error: 'job is required' }) };
+      if((act === 'link' || act === 'notthis' || act === 'unlink') && !/^[A-Za-z0-9_\-:.]{1,80}$/.test(job)) return { statusCode: 400, headers, body: JSON.stringify({ ok: false, error: 'job is required' }) };
       const list = Array.isArray(cur.gc_cc_review) ? cur.gc_cc_review : [];
       /* patch PHOTOLINK: "Link" — the project's photos go on that job (the 15-minute sync ties it; the CRM page ties it at once);
          "Not this job" — that pair is never suggested or linked again (gc_kv gc_cc_link_no); the project stays on the list
          with whatever other jobs it could be */
+      /* patch CCMATCH: Undo of an automatic link — that pair is never linked again (gc_cc_link_no), the 15-minute sync takes the id off the
+         job (gc_cc_sync_request.unlink), and the project waits for a person again (its "📸 Linked to …" line goes) */
+      if(act === 'unlink'){
+        const no = Object.assign({}, isObj(cur.gc_cc_link_no) ? cur.gc_cc_link_no : {}); no[cc + '|' + job] = { at: at, by: who.email || '', why: 'undo' };
+        req.unlink = Object.assign({}, isObj(req.unlink) ? req.unlink : {}); req.unlink[cc + '|' + job] = at;
+        if(isObj(req.link) && String(req.link[cc]) === job){ req.link = Object.assign({}, req.link); delete req.link[cc]; }
+        const next = list.filter(function(x){ return !(x && String(x.cc) === cc && x.kind === 'linked'); });
+        const ok = await wr([{ key: 'gc_cc_link_no', value: no }, { key: 'gc_cc_sync_request', value: req }, { key: 'gc_cc_review', value: next }]);
+        return { statusCode: 200, headers, body: JSON.stringify({ ok: ok }) };
+      }
       if(act === 'notthis'){
         const no = Object.assign({}, isObj(cur.gc_cc_link_no) ? cur.gc_cc_link_no : {}); no[cc + '|' + job] = { at: at, by: who.email || '' };
         const next = list.map(function(x){ return x && String(x.cc) === cc && Array.isArray(x.jobs) ? Object.assign({}, x, { jobs: x.jobs.filter(function(j){ return j && String(j.id) !== job; }) }) : x; });
@@ -630,12 +640,13 @@ exports.handler = async function(event, context) {
         if(!r.ok) break;
         const list = await r.json();
         if(!Array.isArray(list) || list.length===0) break;
+        /* patch CCMATCH: the shared matcher (photo-match-core.js), sure only — the PO, the house number + street, or the name with the
+           customer / city; never "the name contains", never the first 14 letters of an address */
+        const PMC = require('../../photo-match-core.js');
+        const crmJob = { id: 'q', name: String(qs.name || '').slice(0, 200), address: String(qs.address || '').slice(0, 300), po: String(qs.po || '').slice(0, 20), client: String(qs.client || '').slice(0, 120), status: 'active' };
         for(const p of list){
-          const pn = String(p.name||'').toLowerCase().trim();
-          const pa = p.address ? String(p.address.street_address_1||'').toLowerCase().trim() : '';
-          const nameHit = wantName && pn && (pn===wantName || pn.includes(wantName) || wantName.includes(pn));
-          const addrHit = wantAddr && pa && (pa.includes(wantAddr) || wantAddr.includes(pa.slice(0,14)));
-          if(nameHit || addrHit){ match=p; break; }
+          const m = PMC.match(PMC.project(p), [crmJob], {});
+          if(m.outcome === 'sure'){ match=p; break; }
         }
         if(list.length<50) break;
       }

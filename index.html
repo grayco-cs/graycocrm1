@@ -6745,6 +6745,11 @@ window.__gcSafeSetter = function(name, raw){
   if(raw.__gcSafe) return raw;
   var have = made.get(raw); if(have) return have;
   var w = function(v){
+    var G = name === '_setProjects' && typeof window.__gcJobGuard === 'function' ? window.__gcJobGuard : null;   /* patch CCMATCH: never a second copy of a job */
+    if(G){ if(typeof v === 'function'){ var fv = v; v = function(prev){ return G(fv(prev)); }; } else if(Array.isArray(v)) v = G(v); return w2.call(this, v); }
+    return w2.apply(this, arguments);
+  };
+  var w2 = function(v){
     if(!Array.isArray(v)) return raw.apply(this, arguments);
     var u = toUpdate(v);
     if(!u){ stats.plain++; return raw.call(this, v); }
@@ -8315,7 +8320,7 @@ W.__GC_STATUSFIX__ = { isTerm:isTerm, norm:norm, sig:sig, stampChanged:stampChan
   firstYear:firstYear, jobYearOf:jobYearOf, stats:function(){ return Object.assign({}, stats); }, _last:LAST };
 })(window);
 </script>
-<!-- GrayCo CRM Build: 33.408-2026-12-03-r83 -->
+<!-- GrayCo CRM Build: 33.409-2026-12-03-r84 -->
 <script>
 /* ===== PERFORMANCE GOVERNOR (must run first) — tames dozens of timers + observers ===== */
 (function(){
@@ -9287,7 +9292,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   window.GC.isUserActive = function(){ return window.__GC_IS_ACTIVE__; };
 
   console.log("[GC] Conservative perf guards active.");
-  console.log("[GC] Build 33.408-2026-12-03-r83");
+  console.log("[GC] Build 33.409-2026-12-03-r84");
   console.log("[GC] Paid-to-date badges DISABLED — use 💎 → 💰 Project Payments.");
 })();
 
@@ -9335,7 +9340,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   // This used to do parseInt("33.1-2026-07-10-v71") -> 33 and compare it against
   // a unix timestamp, so the test was always false and the update bar NEVER
   // appeared. Anyone leaving the CRM open kept running an old build forever.
-  var BUILD_ID = "33.408-2026-12-03-r83"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
+  var BUILD_ID = "33.409-2026-12-03-r84"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
   window.__GC_BUILD_ID__ = BUILD_ID;
   try{ localStorage.setItem('gc_build_id', BUILD_ID); }catch(e){}
 
@@ -45304,7 +45309,7 @@ window.gcCCIntegration = {
         if(!Array.isArray(docs)) docs = [];
         var cname = (cp.name||'').toLowerCase().trim();
         var caddr = ((cp.address && (cp.address.street_address_1||cp.address.formatted))||'').toLowerCase().trim();
-        var match = crmProjs.find(function(p){ if(!p) return false; if(p.ccId && p.ccId===ccId) return true; if(cname && p.name && p.name.toLowerCase().trim()===cname) return true; if(caddr && p.address && p.address.toLowerCase().trim()===caddr) return true; return false; });
+        var match = window.GCPhotoMatch ? (function(){ var m = window.GCPhotoMatch.match(cp, crmProjs, {}); return (m.outcome === 'sure' || m.outcome === 'linked') ? m.job : null; })() : crmProjs.find(function(p){ if(!p) return false; if(p.ccId && p.ccId===ccId) return true; if(cname && p.name && p.name.toLowerCase().trim()===cname) return true; if(caddr && p.address && p.address.toLowerCase().trim()===caddr) return true; return false; });
         var pid = match ? match.id : '';
         for(var d=0; d<docs.length; d++){
           var doc = docs[d];
@@ -124232,6 +124237,7 @@ async function autoCreate(){
   try {
     await compute();
     if (!lastNew.length) return 0;
+    if (window.GCPhotoMatch) return 0;   /* patch CCMATCH (owner 12/3): never a job by itself — the To-Do "New CompanyCam project — link to a job" */
     if (!(window._gcAutoGate ? window._gcAutoGate('companycam_new_jobs', lastNew.length, lastNew.slice(0, 3).map(function(p){ return p.name || p.address || p.id; })) : false)) return 0;   /* patch AUTOPANEL */
     var n = await makeJobs(lastNew, false);
     if (n) await compute();
@@ -139538,6 +139544,7 @@ function linkHtml(){
     '<div class="pv-sub" style="margin:0 0 8px">Photo projects that look like a job here. Link one and its photos show on that job.</div>' +
     (LK.msg ? '<div class="pv-sub" role="status" style="margin:0 0 8px;font-weight:700">' + esc(LK.msg) + '</div>' : '') +
     l.slice(0, 20).map(function(x){
+      if (window.__GC_PATCH_CCMATCH__ && ccmRowOk(x)) return ccmRow(x);   /* patch CCMATCH */
       var js = linkJobsOf(x);
       return '<div class="pv-lk" style="border:1px solid #E3E5EE;border-radius:12px;padding:10px 12px;margin:0 0 8px;background:#fff">' +
         '<div style="font-weight:800">' + esc(x.name || ('Photo project ' + x.cc)) + '</div>' +
@@ -139579,6 +139586,73 @@ function linkAct(act, cc, jobId){
   w.then(function(){ return window.fetch(FN_CC + '?proxy=review', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-gc-cc': '1' }, body: JSON.stringify({ cc: cc, act: act === 'lklink' ? 'link' : 'notthis', job: String(jobId), kind: '' }) }); })
     .then(function(r){ return r && r.json ? r.json() : null; }).then(function(j){ if (!j || !j.ok) toast(act === 'lklink' ? 'Linked here; the server list updates on the next sync.' : 'Saved here; the server list could not be updated — try again later.'); }, function(){})
     .then(function(){ emit('cc'); });
+}
+/* patch CCMATCH: the shared matcher's three answers on this list (sure / likely / none) — one inline question, never a popup */
+LK.pick = LK.pick || {}; LK.arm = LK.arm || {};
+function ccmRowOk(x){ return !!x && (x.kind === 'linked' || x.kind === 'link' || x.kind === 'new' || x.kind === 'contact'); }
+function ccmBtn(a, cc, id, label, main){ return '<button class="' + (main ? 'pv-cta' : 'pv-link') + '" style="min-height:40px;padding:0 ' + (main ? 16 : 12) + 'px" data-a="' + a + '" data-v="' + esc(cc) + '" data-id="' + esc(id || '') + '">' + label + '</button>'; }
+function ccmJobs(x){
+  var first = linkJobsOf(x), seen = {}, out = [];
+  first.forEach(function(j){ if (!seen[j.id]) { seen[j.id] = 1; out.push({ id: j.id, name: j.name }); } });
+  items().filter(function(it){ return it && it.kind === 'job' && !seen[it.id]; }).sort(function(a, b){ return low(a.name) < low(b.name) ? -1 : 1; }).slice(0, 400)
+    .forEach(function(it){ out.push({ id: it.id, name: s(it.name) + (it.address ? ' — ' + s(it.address) : '') }); });
+  return out;
+}
+function ccmPicker(x){
+  return '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:8px"><select data-lkpick="' + esc(x.cc) + '" aria-label="Pick its job" style="flex:1 1 220px;min-width:0;min-height:40px;border:1px solid #CBD2DC;border-radius:10px;padding:0 8px">' +
+    '<option value="">Pick its job…</option>' + ccmJobs(x).map(function(j){ return '<option value="' + esc(j.id) + '">' + esc(j.name || j.id) + '</option>'; }).join('') + '</select>' +
+    ccmBtn('lkpicklink', x.cc, '', 'Link', true) + '</div>';
+}
+function ccmRow(x){
+  var nm = x.name || ('Photo project ' + x.cc), js = linkJobsOf(x), j0 = js[0], h = '<div class="pv-lk" data-ccm="' + esc(x.kind) + '" style="border:1px solid #E3E5EE;border-radius:12px;padding:10px 12px;margin:0 0 8px;background:#fff">';
+  var sub = '<div class="pv-sub">' + esc([x.address, x.creator ? 'by ' + x.creator : '', x.created].filter(Boolean).join(' · ')) + '</div>';
+  if (x.kind === 'linked') {
+    var jid = s(x.job) || (j0 && j0.id) || '', it = itemById(jid), jn = it ? it.name : (j0 ? j0.name : jid);
+    return h + '<div style="font-weight:800">' + esc(window.GCPhotoMatch ? window.GCPhotoMatch.linkedText(jn, x.by) : '📸 Linked to ' + jn) + '</div><div class="pv-sub">CompanyCam project “' + esc(nm) + '”' + (x.address ? ' · ' + esc(x.address) : '') + '</div>' +
+      '<div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px">' + ccmBtn('lkundo', x.cc, jid, 'Undo', false) + ccmBtn('lkok', x.cc, jid, 'OK', true) + '</div></div>';
+  }
+  if (x.kind === 'link' && j0 && !LK.pick[x.cc]) {
+    var po = '', it0 = itemById(j0.id), raw = it0 && (it0.raw || it0.job || it0);
+    try { po = s(raw && (raw.po || raw.autoPO)); } catch (e) {}
+    return h + '<div style="font-weight:800">CompanyCam project “' + esc(nm) + '” — is this ' + esc(j0.name || j0.id) + (po ? ' (PO ' + esc(po) + ')' : '') + '?</div>' + sub +
+      (x.why ? '<div class="pv-sub" style="margin-top:4px">' + esc(x.why) + '</div>' : '') +
+      '<div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px">' + ccmBtn('lklink', x.cc, j0.id, 'Yes', true) + ccmBtn('lkpick', x.cc, '', 'Pick another', false) + ccmBtn('lkmake', x.cc, '', 'It’s a new job', false) + '</div></div>';
+  }
+  return h + '<div style="font-weight:800">' + (x.kind === 'link' ? 'Which job is CompanyCam project “' + esc(nm) + '”?' : 'New CompanyCam project — link to a job') + '</div>' +
+    (x.kind === 'link' ? sub : '<div class="pv-sub">“' + esc(nm) + '”' + (x.address ? ' · ' + esc(x.address) : '') + '</div>') + ccmPicker(x) +
+    '<div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px">' + ccmBtn('lkmake', x.cc, '', '＋ Create job', false) + '</div></div>';
+}
+/* Undo: the project comes off that job here at once (the server takes it off on the next sync and never links that pair again) */
+function ccmUnlinkLocal(pid, cc){
+  var now = nowIso();
+  function off(p){
+    var have = ccIdsOf(p); if (have.indexOf(cc) < 0) return p;
+    var o = Object.assign({}, p);
+    ['ccProjectId', 'companyCamId', 'companycamId', 'ccId', 'ccamId', 'ccProjectUrl', 'companyCamUrl', 'ccamUrl', 'ccUrl', 'sourceUrl'].forEach(function(f){ if (s(o[f]) && (s(o[f]) === cc || s(o[f]).indexOf('/projects/' + cc) >= 0)) o[f] = ''; });
+    o.ccMoreIds = arr(o.ccMoreIds).filter(function(v){ return s(v) !== cc && s(v).indexOf('/projects/' + cc) < 0; });
+    o.photoLinks = arr(o.photoLinks).map(function(l){ return l && s(l.projectId) === cc && !l.undone ? Object.assign({}, l, { undone: now, undoneBy: myName() }) : l; });
+    return Object.assign(o, { ccUnlinkedAt: now, savedAt: now, updatedAt: now });
+  }
+  if (/^PRJcc_/.test(s(pid))) return Promise.resolve();
+  try { window.__GC_MANUAL_SAVE__ = true; } catch (e) {}
+  try { if (window._setProjects) window._setProjects(function(prev){ return Array.isArray(prev) ? prev.map(function(p){ return p && String(p.id) === String(pid) ? off(p) : p; }) : prev; }); } catch (e) {}
+  return Promise.resolve(typeof window._gcProjectsRaw === 'function' ? window._gcProjectsRaw() : (window.idbGet ? window.idbGet('projects') : null)).then(function(all){
+    if (!Array.isArray(all)) return;
+    var next = all.map(function(p){ return p && String(p.id) === String(pid) ? off(p) : p; });
+    return Promise.resolve(window.idbSet ? window.idbSet('projects', next) : null).then(function(){ try { if (window._supaUpsert) window._supaUpsert('projects', next); } catch (e) {} });
+  }).catch(function(){}).then(function(){ later(function(){ try { window.__GC_MANUAL_SAVE__ = false; } catch (e) {} }, 1500); itemsMemo = null; delete ccCache[pid]; });
+}
+window._gcCCUnlinkLocal = ccmUnlinkLocal;
+function ccmPost(body){ return window.fetch(FN_CC + '?proxy=review', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-gc-cc': '1' }, body: JSON.stringify(body) }).then(function(r){ return r && r.json ? r.json() : null; }).catch(function(){ return null; }); }
+function ccmAct(a, cc, jobId, b){
+  if (!cc || !linkAllowed()) return;
+  if (a === 'lkpick') { LK.pick[cc] = 1; return renderMain(); }
+  if (a === 'lkpicklink') { var sel = b && b.parentElement && b.parentElement.querySelector('select[data-lkpick]'), v = sel ? s(sel.value) : ''; if (!v) { LK.msg = 'Pick its job first.'; return renderMain(); } return linkAct('lklink', cc, v); }
+  var it = itemById(jobId), jn = it ? it.name : jobId;
+  if (a === 'lkundo') { LK.done[cc] = 1; LK.msg = 'Undone — that CompanyCam project is off ' + jn + ' and won’t be linked there again.'; renderMain();
+    return ccmUnlinkLocal(jobId, cc).then(function(){ return ccmPost({ cc: cc, act: 'unlink', job: String(jobId), kind: 'linked' }); }).then(function(j){ if (!j || !j.ok) toast('Undone here; the server list updates on the next sync.'); emit('cc'); }); }
+  if (a === 'lkok') { LK.done[cc] = 1; LK.msg = ''; renderMain(); return ccmPost({ cc: cc, act: 'done', kind: 'linked' }).then(function(){ emit('cc'); }); }
+  if (a === 'lkmake') { LK.done[cc] = 1; LK.msg = 'It becomes a new job on the next sync (within 15 minutes).'; renderMain(); return ccmPost({ cc: cc, act: 'make', kind: '' }).then(function(j){ if (!j || !j.ok) toast('Could not ask the server — try again later.'); emit('cc'); }); }
 }
 function pcoverBtn(){ try { if (!window._gcPhotoCover || !window._gcPhotoCover.allowed()) return ''; } catch (e) { return ''; }   /* patch PHOTOCOVER */
   return '<div style="display:flex;justify-content:flex-end;margin:0 0 -16px"><button class="pv-link" data-a="pcover" title="Every active and bidding job: its CompanyCam project, photos indexed / copied, problems first">📸 Photo coverage</button></div>'; }
@@ -140625,6 +140699,7 @@ function onClick(ev){
     case 'sec': S.section = v; S.more = 30; S.pm = 24; setHTML(root.querySelector('.gcu-hd'), headHtml()); bindHead(); return renderMain();
     case 'more': S.more += 30; S.pm += 24; return renderMain();
     case 'lklink': case 'lkno': return linkAct(a, v, id);   /* patch PHOTOLINK */
+    case 'lkundo': case 'lkok': case 'lkmake': case 'lkpick': case 'lkpicklink': return ccmAct(a, v, id, b);   /* patch CCMATCH */
     case 'pcover': try { if (window._gcPhotoCover) window._gcPhotoCover.open(); } catch (e) {} return;   /* patch PHOTOCOVER */
     case 'fmore': S.fm += 40; return renderMain();
     case 'pmf': pmfSet(v); S.pm = 24; S.fm = 40; return renderMain();
@@ -187339,7 +187414,7 @@ function runCtl(k){
   if (k === 'docs') { if (I && I.syncDocuments) I.syncDocuments(); return; }
   if (k === 'notes') { if (W._gcAutoReadAllCCNotes) W._gcAutoReadAllCCNotes(function(m){ if (st) st.textContent = m; }); return; }
 }
-var KIND = { match: 'Looks like an existing job', ask: 'Same address as a finished job', pm: 'Given to the Senior PM', link: 'Which job is it? (Link it on 📸 GrayCo Photos)', contact: '📷 Needs contact info' };   /* patch CCCONTACT2 */   /* patch PHOTOLINK */
+var KIND = { linked: '📸 Linked automatically', new: 'New CompanyCam project — link to a job', match: 'Looks like an existing job', ask: 'Same address as a finished job', pm: 'Given to the Senior PM', link: 'Which job is it? (Link it on 📸 GrayCo Photos)', contact: '📷 Needs contact info' };   /* patch CCCONTACT2 */   /* patch PHOTOLINK */
 /* patch CCPHOTOS1: the server's photo index (companycam-photos) in one line */
 function pixLine(pi){
   if (!pi) return 'Not run yet — the first run after this release lists every photo of every linked project (within 15 minutes). ⟳ Index all photos now starts it at once.';
@@ -187436,6 +187511,7 @@ function body(){
     + '<div style="color:#64748b;font-size:12px;margin:4px 0 10px">New projects also come in right away when CompanyCam\'s webhook is set: CompanyCam → Settings → Integrations → Webhooks → https://crm.grayco-cs.com/.netlify/functions/companycam-webhook (project.created, photo.created).</div>'
     + '<div style="font-weight:800;margin-top:6px">Waiting for a person (' + rv.length + ')</div>';
   if (!rv.length) h1 += '<div style="color:#64748b;margin-top:4px">Nothing waiting.</div>';
+  if (W._gcCCMatchMerge) { try { h1 += W._gcCCMatchMerge.html(); } catch (e) {} }   /* patch CCMATCH: duplicate jobs → Merge into */
   rv.forEach(function(x){
     h1 += '<div style="border:1px solid #e2e8f0;border-radius:10px;padding:10px;margin-top:8px">'
       + '<div style="font-weight:700">' + esc(x.name || ('CompanyCam ' + x.cc)) + '</div>'
@@ -187444,7 +187520,9 @@ function body(){
       + '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">'
       + ''
       + (x.kind === 'contact' ? '<input data-ccs-ph type="tel" inputmode="tel" placeholder="Customer phone" style="padding:6px 8px;border:1px solid #cbd5e1;border-radius:8px;width:150px"><input data-ccs-em type="email" placeholder="or e-mail" style="padding:6px 8px;border:1px solid #cbd5e1;border-radius:8px;width:190px"><button type="button" data-ccs-act="contact" data-cc="' + esc(x.cc) + '" data-kind="contact" style="padding:6px 10px;border-radius:8px;border:0;background:#16a34a;color:#fff;font-weight:700;cursor:pointer">＋ Save and make the job</button><button type="button" data-ccs-act="dismiss" data-cc="' + esc(x.cc) + '" data-kind="contact" style="padding:6px 10px;border-radius:8px;border:1px solid #cbd5e1;background:#fff;cursor:pointer">Not a job</button>' : '')   /* patch CCCONTACT2 */
-      + (x.kind === 'contact' ? '' : x.kind === 'pm' ? '<button type="button" data-ccs-act="done" data-cc="' + esc(x.cc) + '" data-kind="pm" style="padding:6px 10px;border-radius:8px;border:0;background:#16a34a;color:#fff;font-weight:700;cursor:pointer">✓ Done</button>'
+      + (x.kind === 'linked' ? '<button type="button" data-ccs-act="unlink" data-cc="' + esc(x.cc) + '" data-job="' + esc(x.job || (x.jobs && x.jobs[0] && x.jobs[0].id) || '') + '" data-kind="linked" style="padding:6px 10px;border-radius:8px;border:1px solid #cbd5e1;background:#fff;cursor:pointer">Undo</button>'
+          + '<button type="button" data-ccs-act="done" data-cc="' + esc(x.cc) + '" data-kind="linked" style="padding:6px 10px;border-radius:8px;border:0;background:#16a34a;color:#fff;font-weight:700;cursor:pointer">OK</button>' : '')   /* patch CCMATCH */
+      + (x.kind === 'contact' || x.kind === 'linked' ? '' : x.kind === 'pm' ? '<button type="button" data-ccs-act="done" data-cc="' + esc(x.cc) + '" data-kind="pm" style="padding:6px 10px;border-radius:8px;border:0;background:#16a34a;color:#fff;font-weight:700;cursor:pointer">✓ Done</button>'
         : '<button type="button" data-ccs-act="make" data-cc="' + esc(x.cc) + '" data-kind="' + esc(x.kind) + '" style="padding:6px 10px;border-radius:8px;border:0;background:#16a34a;color:#fff;font-weight:700;cursor:pointer">＋ Make it a new job</button>'
           + '<button type="button" data-ccs-act="dismiss" data-cc="' + esc(x.cc) + '" data-kind="' + esc(x.kind) + '" style="padding:6px 10px;border-radius:8px;border:1px solid #cbd5e1;background:#fff;cursor:pointer">Not a new job (it\'s already here)</button>')
       + '</div></div>';
@@ -187472,6 +187550,7 @@ function open(){
 function onClick(e){
   var t = e.target;
   if ((OV && t === OV) || t.closest('[data-ccs-close]')) { close(); paint(); return; }
+  if (W._gcCCMatchMerge && W._gcCCMatchMerge.click(t, paint)) return;   /* patch CCMATCH */
   var c = t.closest('[data-ccs-ctl]'); if (c) { runCtl(c.getAttribute('data-ccs-ctl')); return; }
   if (t.closest('[data-ccs-refresh]')) { load(true).then(paint); return; }
   var cpb = t.closest('[data-ccs-copy]');   /* patch CCPHOTOS2: the switch (owner / admin; the server checks too) */
@@ -187496,8 +187575,9 @@ function onClick(e){
     var cbox = b.parentElement, cph = cbox && cbox.querySelector('[data-ccs-ph]'), cem = cbox && cbox.querySelector('[data-ccs-em]');   /* patch CCCONTACT2 */
     if (act === 'contact' && window._gcHasContact && !window._gcHasContact({ clientPhone: cph && cph.value, clientEmail: cem && cem.value })) { S.msg = 'Type the customer\u2019s 10-digit phone or e-mail first.'; paint(); return; }
     b.disabled = true;
-    post('review', { cc: cc, act: act, kind: act === 'make' ? '' : kind, phone: cph ? cph.value : '', email: cem ? cem.value : '' }).then(function(r){
-      S.msg = r.ok ? (act === 'contact' ? 'Saved — it becomes a job with that contact on the next sync (within 15 minutes).' : act === 'make' ? 'It becomes a job on the next sync (within 15 minutes).' : act === 'dismiss' ? 'Marked "not a new job" — it won\'t come back.' : 'Done.') : ('Could not save: ' + s(r.error));
+    if (act === 'unlink' && W._gcCCUnlinkLocal) { try { W._gcCCUnlinkLocal(b.getAttribute('data-job') || '', cc); } catch (e) {} }   /* patch CCMATCH */
+    post('review', { cc: cc, act: act, job: b.getAttribute('data-job') || '', kind: act === 'make' ? '' : kind, phone: cph ? cph.value : '', email: cem ? cem.value : '' }).then(function(r){
+      S.msg = r.ok ? (act === 'unlink' ? 'Undone — it won\'t be linked to that job again; pick its job on 📸 GrayCo Photos.' : act === 'contact' ? 'Saved — it becomes a job with that contact on the next sync (within 15 minutes).' : act === 'make' ? 'It becomes a job on the next sync (within 15 minutes).' : act === 'dismiss' ? 'Marked "not a new job" — it won\'t come back.' : 'Done.') : ('Could not save: ' + s(r.error));
       return load(true);
     }).then(paint);
   }
@@ -187550,7 +187630,9 @@ try {
         var ccv = null; try { ccv = d && W._gcCCSync && W._gcCCSync._judgeFor ? W._gcCCSync._judgeFor(d) : null; } catch (e) {}   /* patch CCBANNER: the one verdict */
         if (d && ccv && ccv.ok === false)
           out.push({ id: 'ccsync_broken', cat: 'CompanyCam', label: '📸 CompanyCam sync isn\'t working', sub: plainLine(), color: '#dc2626', action: open });
-        if (rv.length) out.push({ id: 'ccsync_review', cat: 'CompanyCam', label: '📸 CompanyCam: ' + rv.length + ' project' + (rv.length === 1 ? '' : 's') + ' to review',
+        var rvNew = rv.filter(function(x){ return x && (x.kind === 'new' || x.kind === 'contact'); }).length;   /* patch CCMATCH */
+        rv = rv.filter(function(x){ return x && x.kind !== 'linked'; });
+        if (rv.length) out.push({ id: 'ccsync_review', cat: 'CompanyCam', label: rvNew === rv.length ? '📸 New CompanyCam project — link to a job' + (rvNew > 1 ? ' (' + rvNew + ')' : '') : '📸 CompanyCam: ' + rv.length + ' project' + (rv.length === 1 ? '' : 's') + ' to review',
           sub: 'New CompanyCam projects that need a person (look-alike jobs, a finished job at the same address, or the Senior PM got them).', color: '#0ea5e9', action: open });
       }
       return out;
@@ -234725,6 +234807,308 @@ W._gcToBidPortal = toPortal;
 W._gcDrive = { status: status, fn: fn, _reset: function(){ ST = { at: 0, v: null }; } };
 })(window);
 </script>
+<script src="photo-match-core.js"></script>   <!-- patch CCMATCH: the one photo-project ↔ job matcher, shared with netlify/functions/companycam-sync.js + companycam-webhook.js -->
+<script>
+/* __GC_PATCH_CCMATCH__ — owner 12/3: "Don't allow duplicate jobs." One matcher (/photo-match-core.js, window.GCPhotoMatch) for:
+
+   1. THE GUARD on every job this computer makes (New Project, Launch Job / lead → job, bid → job, Post job files "Create job",
+      estimate → job …): they all go through the projects setter, whose bottom layer (window.__gcSafeSetter) hands every list to
+      window.__gcJobGuard. A job that is NEW in that write (an id the list did not have, made in the last 3 minutes, not one a person
+      already said "it's a different job" to — _dupOk) is checked with GCPhotoMatch.guardNew against the live jobs:
+        · sure = the PO exactly the same, or an external id (photo project, QuickBooks, bid-site, lead id) already on a live job →
+          it is NOT added: its data goes onto the job it is (blanks, notes, qbIds, photo projects — foldInto); a note says
+          "Already in the CRM: <job>"; window._gcJobRedirect[newId] = that job's id. A PO alone on a job a person typed (no import,
+          no external id) is never dropped silently — it is the question below (the ➕ New project form asks before saving:
+          "Did you mean …?" with the PO, and "Create a NEW project anyway");
+        · likely (the same address + customer, a close name — the owner runs separate jobs for one customer at one address) →
+          added, with dupQuestion { job, why }: the office / PM To-Do "Same as <job>? Yes, merge / It's a different job".
+      The servers (companycam-sync.js) never make a job without a person; the QuickBooks import makes customers, not jobs (33.123).
+   2. 🧹 DUPLICATE JOBS (admin / office — the role, never a name): Admin → ⚙ Admin settings → 🧹 Duplicate jobs, the To-Do line, and
+      📸 CompanyCam sync status. Groups of jobs that are one job: the same PO; the same address + customer; a job made from a
+      CompanyCam project that is another job; QuickBooks copies (QB_…). Never across different customers; never a finished job and a
+      newer job at the same address (a repeat customer). Each group: its records (name, PO, status, created, source, photo projects,
+      invoices, schedule items); the one to keep (default: not a copy, most complete, newest live — a person can pick another);
+      "Merge into <job>" (two taps, no popup) and "Merge all sure groups" (the PO-exact / same-photo-project ones; a person taps it).
+      A merge moves estimates, invoices, change orders, expenses, schedule, files, payments and leads (pid / projectId / jobId),
+      the photo projects, notes, QuickBooks ids and blank fields onto the kept job, and ARCHIVES the others (archived: true,
+      archivedWhy 'merged', mergedInto) — never deleted. "Unmerge" puts it back for 7 days (the undo record rides on the archived job).
+   API: window._gcCCMatchMerge = { groups, html, click, merge, unmerge, mergeAllSure, open }, window._gcDupReview() */
+(function(){
+'use strict';
+if (window.__GC_PATCH_CCMATCH__) return; window.__GC_PATCH_CCMATCH__ = true;
+var W = window, D = document;
+var RI = W.__GC_NATIVE_SETINTERVAL__ || W.__GC_RAW_SETINTERVAL__ || W.setInterval;
+function s(v){ return v == null ? '' : String(v).trim(); }
+function low(v){ return s(v).toLowerCase(); }
+function arr(v){ return Array.isArray(v) ? v : []; }
+function esc(v){ return s(v).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function isAdmin(){ try { return !!(W.__GC_AUTH__ && W.__GC_AUTH__.isAdmin && W.__GC_AUTH__.isAdmin()); } catch (e) { return false; } }
+function isOffice(){ try { if (W._gcRP && typeof W._gcRP.role === 'function' && /office/i.test(s(W._gcRP.role()))) return true; } catch (e) {} try { return /office/i.test(s(W._gcMeNow && (W._gcMeNow.role || W._gcMeNow.title))); } catch (e) { return false; } }
+function allowed(){ return isAdmin() || isOffice(); }
+function me(){ try { return s(W._gcMeNow && W._gcMeNow.name) || 'staff'; } catch (e) { return 'staff'; } }
+function M(){ return W.GCPhotoMatch; }
+function jobs(){ return arr(W._crm && W._crm.projects); }
+function ms(v){ var t = typeof v === 'number' ? (v < 1e12 ? v * 1000 : v) : Date.parse(v); return isNaN(t) ? 0 : t; }
+function born(j){ return ms(j.createdAt) || ms(j.created) || ms(j.date) || 0; }
+function po(j){ return s(j && (j.po || j.autoPO)); }
+var ST = { arm: '', msg: '', open: false, keep: {}, last: null };
+
+/* ── 1. the guard ── */
+W._gcJobRedirect = W._gcJobRedirect || {};
+var said = {};
+var SEEN = Object.create(null), SEENn = 0;
+function note(t){ try { if (W._gcToast) return W._gcToast(t); } catch (e) {}
+  try { var d = D.createElement('div'); d.setAttribute('role', 'status'); d.textContent = t; d.style.cssText = 'position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:100001;background:#0f172a;color:#fff;padding:10px 16px;border-radius:10px;font-weight:600;max-width:92vw';
+    D.body.appendChild(d); setTimeout(function(){ d.remove(); }, 6000); } catch (e) {} }
+function imported(r){ return M().extIds(r).length > 0 || /quickbooks|companycam|grayco_photos|import|bid|website|lead|portal/i.test(s(r.source) + ' ' + s(r.createdVia) + ' ' + s(r.importedFrom)); }
+function guardList(next){
+  var Mx = M(); if (!Mx || !Array.isArray(next)) return next;
+  /* the ids this guard has already let through (a page may put the new list on window._crm before the write — so not that) */
+  if (!SEENn) jobs().forEach(function(p){ if (p && p.id != null && !SEEN[p.id] && !(born(p) && Date.now() - born(p) < 3 * 60e3)) { SEEN[p.id] = 1; SEENn++; } });
+  var had = SEEN, now = Date.now();
+  var live = next.filter(function(p){ return p && p.id != null && had[p.id] && !p.deleted && !p.archived && !p.mergedInto; });
+  var drop = {}, fold = {}, out = next;
+  next.forEach(function(r){
+    if (!r || r.id == null || had[r.id] || r._dupOk === true || r.dupQuestion || r._ccServer || r.deleted || r.archived) return;
+    var b = born(r); if (b && now - b > 3 * 60e3) return;   /* not made just now (a sync bringing an older job in) */
+    var g = Mx.guardNew(r, live, { now: now });
+    /* a PO alone on a record a person typed (no import, no external id) is never dropped silently: it becomes the question */
+    if (g.outcome === 'sure' && g.by === 'PO' && !imported(r)) g = { outcome: 'likely', job: g.job, why: g.why + ' — open that job instead, or keep this as a separate job?' };
+    if (g.outcome === 'sure' && g.job) { drop[r.id] = 1; fold[g.job.id] = Mx.foldInto(fold[g.job.id] || g.job, r); W._gcJobRedirect[r.id] = g.job.id;
+      if (!said[r.id]) { said[r.id] = 1; setTimeout(function(){ note('Already in the CRM: ' + (g.job.name || g.job.id) + ' (matched by ' + (g.by || 'its details') + ') — added there, not a second job.'); }, 0); } }
+    else if (g.outcome === 'likely' && g.job) { r.dupQuestion = { job: s(g.job.id), name: s(g.job.name), why: s(g.why).slice(0, 200), at: new Date(now).toISOString() }; }
+  });
+  if (Object.keys(drop).length) out = next.filter(function(r){ return !(r && drop[r.id]); }).map(function(r){ return r && fold[r.id] ? fold[r.id] : r; });
+  out.forEach(function(p){ if (p && p.id != null && !SEEN[p.id]) { SEEN[p.id] = 1; SEENn++; } });
+  return out;
+}
+/* the hook: the projects setter's bottom layer (window.__gcSafeSetter, every write of every path, person or job) calls this
+   with the list about to be drawn (patch CCMATCH in index.html) */
+W.__gcJobGuard = function(list){ try { return guardList(list); } catch (e) { return list; } };
+W._gcJobDupGuard = function(job){ var Mx = M(); return Mx ? Mx.guardNew(job, jobs().filter(function(p){ return p && !p.deleted && !p.archived && !p.mergedInto; })) : { outcome: 'none' }; };
+
+/* ── 2. groups ── */
+function sameCust(a, b){ var Mx = M(), x = Mx.customerOf(a), y = Mx.customerOf(b); return !x || !y || Mx.sameCustomer(x, y) || Mx.sameCustomer(x, b.name) || Mx.sameCustomer(a.name, y); }
+function custKey(j){ var Mx = M(); return Mx.customerOf(j) || s(j.name); }
+function oneCust(a, b){ var Mx = M(), x = custKey(a), y = custKey(b); if (!x || !y) return true; return Mx.sameCustomer(x, y) || Mx.nameSim(x, y) >= 0.8; }
+function endOf(j){ return ms(j.completionDate || j.endDate || j.closedAt || j.completedAt) || born(j); }
+function repeat(a, b){ var Mx = M(); var c = Mx.closed(a) ? a : Mx.closed(b) ? b : null, o = c === a ? b : a; return !!c && !Mx.closed(o) && born(o) > endOf(c); }
+function groups(){
+  var Mx = M(); if (!Mx) return [];
+  var list = jobs().filter(function(j){ return j && j.id != null && !j.deleted && !j.archived && !j.mergedInto; });
+  var A = list.map(function(j){ return Mx.addr(Mx.addrOf(j)); }), P = list.map(function(j){ return Mx.posOf(j); }), C = list.map(function(j){ return Mx.linkedIds(j); });
+  var par = list.map(function(_, i){ return i; }), mem = list.map(function(_, i){ return [i]; }), why = {};
+  function root(i){ while (par[i] !== i) i = par[i] = par[par[i]]; return i; }
+  for (var i = 0; i < list.length; i++) for (var k = i + 1; k < list.length; k++) {
+    var a = list[i], b = list[k], by = '';
+    if (P[i].length && P[k].length && P[i].some(function(x){ return P[k].indexOf(x) >= 0; })) by = 'PO';
+    else if (C[i].length && C[k].length && C[i].some(function(x){ return C[k].indexOf(x) >= 0; })) by = 'same photo project';
+    else if (A[i] && A[k] && Mx.sameAddr(A[i], A[k]) && Mx.customerOf(a) && Mx.customerOf(b) && sameCust(a, b)) by = 'address + customer';
+    else if (A[i] && A[k] && Mx.sameAddr(A[i], A[k]) && (Mx.photoMade(a) || Mx.photoMade(b))) by = 'address (made from CompanyCam)';
+    if (!by || !sameCust(a, b) || repeat(a, b)) continue;
+    var ra = root(i), rb = root(k);
+    if (ra !== rb) {
+      /* never across different customers: every pair of the two groups must be the same customer (no chain "Harry Davis" — "Peggy Davis") */
+      var ok = mem[ra].every(function(x){ return mem[rb].every(function(y){ return oneCust(list[x], list[y]) && !repeat(list[x], list[y]); }); });
+      if (!ok) continue;
+      par[rb] = ra; mem[ra] = mem[ra].concat(mem[rb]); mem[rb] = [];
+    }
+    var r = root(i); why[r] = why[r] || {}; why[r][by] = 1;
+  }
+  var g = {}; list.forEach(function(j, i){ var r = root(i); (g[r] = g[r] || []).push(j); });
+  return Object.keys(g).filter(function(r){ return g[r].length > 1; }).map(function(r){
+    var by = Object.keys(why[r] || {}), recs = g[r], keep = keepOf(recs);
+    var kid = ST.keep[recs.map(function(x){ return x.id; }).sort().join('|')];
+    if (kid) keep = recs.filter(function(x){ return x.id === kid; })[0] || keep;
+    return { key: recs.map(function(x){ return x.id; }).sort().join('|'), recs: recs, keep: keep, by: by, sure: by.every(function(x){ return x === 'PO' || x === 'same photo project'; }) };
+  }).sort(function(a, b){ return b.recs.length - a.recs.length; });
+}
+function counts(j){
+  var c = W._crm || {}, n = function(l){ return arr(l).filter(function(r){ return r && (r.pid === j.id || r.projectId === j.id); }).length; };
+  return { photos: M().linkedIds(j).length, invoices: n(c.invoices), schedule: n(c.schedule), estimates: n(c.estimates) };
+}
+function keepOf(recs){
+  var Mx = M();
+  return recs.slice().sort(function(a, b){
+    var f = function(j){ var c = counts(j); return (Mx.photoMade(j) ? 0 : Mx.qbCopy(j) ? 1000 : 2000) + (+j.contract > 0 ? 50 : 0) + (c.invoices + c.schedule + c.estimates) * 5 + c.photos + (s(j.client) ? 2 : 0) + (s(j.address) ? 2 : 0); };
+    return f(b) - f(a) || born(b) - born(a);
+  })[0];
+}
+function srcOf(j){ var Mx = M(); return Mx.qbCopy(j) ? 'QuickBooks copy' : Mx.photoMade(j) ? 'CompanyCam' : s(j.source) || 'CRM'; }
+function day(j){ var t = born(j); return t ? new Date(t).toISOString().slice(0, 10) : ''; }
+
+/* ── merge / unmerge ── */
+var CHILD = ['estimates', 'invs', 'cos', 'expenses', 'schedule', 'projectDocs', 'projectPayments', 'leads'];
+var SETTER = { estimates: '_gcSetEstimates', invs: '_setInvoices', expenses: '_setExpenses', schedule: '_setSchedule' };
+var KEEP_FIELDS = ['ccProjectId', 'ccamId', 'ccamUrl', 'companyCamUrl', 'ccMoreIds', 'photoLinks', 'notes', 'mergedFrom', 'qbIds', 'client', 'clientPhone', 'clientEmail', 'address', 'po', 'claimNumber', 'portalIds'];
+function moveChildren(map, back){
+  /* map: { fromId: toId } — every record whose pid / projectId / jobId is a from-id moves; back: { key: [ids] } limits it to those records */
+  var moved = {};
+  return CHILD.reduce(function(pr, key){ return pr.then(function(){
+    return Promise.resolve(W.idbGet ? W.idbGet(key) : null).then(function(list){
+      if (!Array.isArray(list)) return;
+      var ch = false, ids = moved[key] = [];
+      var next = list.map(function(r){
+        if (!r || typeof r !== 'object') return r;
+        if (back && arr(back[key]).indexOf(r.id) < 0) return r;
+        var o = null;
+        ['pid', 'projectId', 'jobId'].forEach(function(f){ if (r[f] != null && map[r[f]]) { o = o || Object.assign({}, r); o[f] = map[r[f]]; } });
+        if (o) { ch = true; ids.push(r.id); return o; } return r;
+      });
+      if (!ch) return;
+      return Promise.resolve(W.idbSet(key, next)).then(function(){
+        try { if (W._gcApplySync) W._gcApplySync(key, next); } catch (e) {}
+        try { if (SETTER[key] && W[SETTER[key]]) W[SETTER[key]](next); } catch (e) {}
+        try { if (!W._gcApplySync && W._supaUpsert) W._supaUpsert(key, next); } catch (e) {}
+      });
+    }).catch(function(){});
+  }); }, Promise.resolve()).then(function(){ return moved; });
+}
+function canMerge(dup, keep){
+  if (!dup || !keep || dup.id === keep.id) return 'Those jobs are not here.';
+  if (!sameCust(dup, keep)) return 'Different customers — not merged.';
+  if (repeat(dup, keep)) return 'A finished job and a newer job at the same address (a repeat customer) — not merged.';
+  return '';
+}
+function merge(dupId, keepId){
+  var Mx = M(); if (!allowed() || !Mx) return Promise.resolve({ ok: false, error: 'Only an admin or the office can merge jobs.' });
+  var list = jobs(), dup = list.filter(function(p){ return p && p.id === dupId; })[0], keep = list.filter(function(p){ return p && p.id === keepId; })[0];
+  var bad = canMerge(dup, keep); if (bad) return Promise.resolve({ ok: false, error: bad });
+  var now = new Date().toISOString(), prev = {};
+  KEEP_FIELDS.forEach(function(f){ prev[f] = keep[f] === undefined ? null : keep[f]; });
+  var k2 = Mx.foldInto(keep, dup, now);
+  Mx.linkedIds(dup).forEach(function(id){
+    k2.photoLinks = arr(k2.photoLinks).concat([Mx.linkRecord({ photoSource: s(dup.photoSource) || 'companycam', projectId: id, job: { id: keepId } }, { by: 'merge', why: 'merged from ' + dupId, auto: false, who: me(), at: now })]);
+  });
+  if (!Mx.linkedIds(keep).length && arr(k2.ccMoreIds).length) { var f0 = s(k2.ccMoreIds[0]); k2.ccMoreIds = k2.ccMoreIds.slice(1); Object.assign(k2, { ccProjectId: f0, ccamId: f0, ccamUrl: 'https://app.companycam.com/projects/' + f0, companyCamUrl: 'https://app.companycam.com/projects/' + f0 }); }
+  if (arr(dup.portalIds).length) k2.portalIds = arr(k2.portalIds).concat(dup.portalIds);
+  k2.mergedFrom = arr(k2.mergedFrom).concat([dupId]);
+  try { W.__GC_MANUAL_SAVE__ = true; } catch (e) {}
+  var map = {}; map[dupId] = keepId;
+  return moveChildren(map).then(function(moved){
+    var d2 = Object.assign({}, dup, { archived: true, archivedWhy: 'merged', archivedAt: now, archivedBy: me(), mergedInto: keepId, mergedAt: now, updatedAt: now, savedAt: now,
+      mergeUndo: { keepPrev: prev, moved: moved, prevStatus: s(dup.status) } });
+    try { if (W._setProjects) W._setProjects(function(l){ return arr(l).map(function(p){ return p && p.id === keepId ? k2 : p && p.id === dupId ? d2 : p; }); }); } catch (e) {}
+    W._gcJobRedirect[dupId] = keepId;
+    setTimeout(function(){ try { W.__GC_MANUAL_SAVE__ = false; } catch (e) {} }, 1500);
+    return { ok: true, moved: moved };
+  });
+}
+function unmerge(dupId){
+  if (!allowed()) return Promise.resolve({ ok: false, error: 'Only an admin or the office can unmerge.' });
+  var list = jobs(), dup = list.filter(function(p){ return p && p.id === dupId; })[0];
+  if (!dup || !dup.mergedInto || !dup.mergeUndo) return Promise.resolve({ ok: false, error: 'Nothing to unmerge.' });
+  if (Date.now() - ms(dup.mergedAt) > 7 * 864e5) return Promise.resolve({ ok: false, error: 'Merged more than 7 days ago.' });
+  var keepId = dup.mergedInto, u = dup.mergeUndo, now = new Date().toISOString(), map = {}; map[keepId] = dupId;
+  try { W.__GC_MANUAL_SAVE__ = true; } catch (e) {}
+  return moveChildren(map, u.moved).then(function(){
+    try { if (W._setProjects) W._setProjects(function(l){ return arr(l).map(function(p){
+      if (p && p.id === keepId) { var k = Object.assign({}, p); Object.keys(u.keepPrev || {}).forEach(function(f){ if (u.keepPrev[f] === null) delete k[f]; else k[f] = u.keepPrev[f]; }); k.updatedAt = now; k.savedAt = now; return k; }
+      if (p && p.id === dupId) { var d = Object.assign({}, p, { archived: false, archiveRestoredAt: now, unmergedAt: now, updatedAt: now, savedAt: now }); delete d.mergedInto; delete d.mergeUndo; delete d.archivedWhy; return d; }
+      return p; }); }); } catch (e) {}
+    delete W._gcJobRedirect[dupId];
+    setTimeout(function(){ try { W.__GC_MANUAL_SAVE__ = false; } catch (e) {} }, 1500);
+    return { ok: true };
+  });
+}
+function mergeGroup(g){ var p = Promise.resolve(), n = 0, errs = [];
+  g.recs.forEach(function(r){ if (r.id === g.keep.id) return; p = p.then(function(){ return merge(r.id, g.keep.id).then(function(x){ if (x.ok) n++; else errs.push(x.error); }); }); });
+  return p.then(function(){ return { n: n, errs: errs }; }); }
+function mergeAllSure(){ var gs = groups().filter(function(g){ return g.sure; }), p = Promise.resolve(), n = 0;
+  gs.forEach(function(g){ p = p.then(function(){ return mergeGroup(g).then(function(x){ n += x.n; }); }); });
+  return p.then(function(){ return { groups: gs.length, merged: n }; }); }
+function recent(){ return jobs().filter(function(j){ return j && j.mergedInto && j.mergeUndo && Date.now() - ms(j.mergedAt) <= 7 * 864e5; }); }
+function questions(){ return jobs().filter(function(j){ return j && j.dupQuestion && !j.archived && !j.deleted && !j.mergedInto; }); }
+
+/* ── the screen ── */
+var BTN = 'padding:6px 10px;border-radius:8px;cursor:pointer;font-weight:700;';
+function btn(attr, label, main, armed){ return '<button type="button" ' + attr + ' style="' + BTN + (armed ? 'border:0;background:#b45309;color:#fff' : main ? 'border:0;background:#2563eb;color:#fff' : 'border:1px solid #cbd5e1;background:#fff;color:#0f172a') + '">' + label + '</button>'; }
+function html(){
+  if (!allowed() || !M()) return '';
+  var gs = groups(), qs = questions(), rc = recent(), sure = gs.filter(function(g){ return g.sure; }).length;
+  var extra = gs.reduce(function(n, g){ return n + g.recs.length - 1; }, 0);
+  var h = '<div data-ccm-merge-box style="margin-top:14px;border-top:1px solid #e2e8f0;padding-top:10px"><div style="font-weight:800;font-size:16px">🧹 Duplicate jobs</div>'
+    + '<div style="font-size:12px;color:#475569;margin:2px 0 6px">' + gs.length + ' group' + (gs.length === 1 ? '' : 's') + ' · ' + extra + ' extra record' + (extra === 1 ? '' : 's') + '. A merge moves everything onto the job you keep and archives the others — nothing is deleted; Unmerge for 7 days.</div>'
+    + (ST.msg ? '<div role="status" style="color:#166534;font-weight:600;margin:4px 0">' + esc(ST.msg) + '</div>' : '');
+  qs.slice(0, 20).forEach(function(j){ var q = j.dupQuestion;
+    h += '<div style="border:1px solid #fcd34d;background:#fffbeb;border-radius:10px;padding:8px 10px;margin-top:6px;font-size:13px"><b>' + esc(j.name || j.id) + '</b> — same as <b>' + esc(q.name || q.job) + '</b>? <span style="color:#64748b">' + esc(q.why) + '</span><div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">'
+      + btn('data-ccm-qyes="' + esc(j.id) + '" data-into="' + esc(q.job) + '"', ST.arm === 'q:' + j.id ? 'Tap again to merge' : 'Yes, merge', true, ST.arm === 'q:' + j.id) + btn('data-ccm-qno="' + esc(j.id) + '"', 'It’s a different job', false) + '</div></div>'; });
+  if (gs.length) {
+    h += '<div style="display:flex;gap:6px;flex-wrap:wrap;margin:6px 0">' + (ST.open ? '' : btn('data-ccm-show', 'Show the groups', false)) + (sure ? btn('data-ccm-all', ST.arm === 'all' ? 'Tap again: merge ' + sure + ' sure group' + (sure === 1 ? '' : 's') : 'Merge all sure groups (' + sure + ')', true, ST.arm === 'all') : '') + '</div>';
+    if (ST.open) gs.slice(0, 30).forEach(function(g){
+      h += '<div data-ccm-group="' + esc(g.key) + '" style="border:1px solid #e2e8f0;border-radius:10px;padding:8px 10px;margin-top:6px;font-size:13px"><div style="font-weight:700">' + esc(g.keep.name || g.keep.id) + ' <span style="color:#64748b;font-weight:400">— same ' + esc(g.by.join(', ')) + (g.sure ? ' · sure' : '') + '</span></div>';
+      g.recs.forEach(function(r){ var c = counts(r), k = r.id === g.keep.id;
+        h += '<label style="display:flex;gap:6px;align-items:flex-start;margin-top:4px"><input type="radio" name="k_' + esc(g.key) + '" data-ccm-keep="' + esc(r.id) + '" data-g="' + esc(g.key) + '"' + (k ? ' checked' : '') + '><span>' + (k ? '<b>Keep</b> ' : '') + esc(r.name || r.id) + ' <span style="color:#64748b">' + esc([r.id, po(r) ? 'PO ' + po(r) : '', r.status, day(r), srcOf(r), c.photos + ' photo project' + (c.photos === 1 ? '' : 's'), c.invoices + ' invoice' + (c.invoices === 1 ? '' : 's'), c.schedule + ' schedule', c.estimates + ' estimate' + (c.estimates === 1 ? '' : 's')].filter(Boolean).join(' · ')) + '</span></span></label>'; });
+      h += '<div style="margin-top:6px">' + btn('data-ccm-merge="' + esc(g.key) + '"', ST.arm === g.key ? 'Tap again to merge into ' + esc(g.keep.name || g.keep.id) : 'Merge into ' + esc(g.keep.name || g.keep.id), true, ST.arm === g.key) + '</div></div>';
+    });
+  }
+  if (rc.length) h += '<div style="font-weight:700;margin-top:10px">Merged in the last 7 days</div>' + rc.slice(0, 20).map(function(j){ return '<div style="font-size:13px;margin-top:4px">' + esc(j.name || j.id) + ' → ' + esc(j.mergedInto) + ' ' + btn('data-ccm-unmerge="' + esc(j.id) + '"', 'Unmerge', false) + '</div>'; }).join('');
+  return h + '</div>';
+}
+function setDupOk(id){ var now = new Date().toISOString();
+  try { if (W._setProjects) W._setProjects(function(l){ return arr(l).map(function(p){ if (p && p.id === id) { var o = Object.assign({}, p, { _dupOk: true, dupAnswered: { at: now, by: me() }, updatedAt: now, savedAt: now }); delete o.dupQuestion; return o; } return p; }); }); } catch (e) {} }
+function click(t, repaint){
+  if (!t || !t.closest) return false;
+  var done = function(m){ ST.msg = m; repaint(); };
+  if (t.closest('[data-ccm-show]')) { ST.open = true; repaint(); return true; }
+  var kp = t.closest('[data-ccm-keep]'); if (kp) { ST.keep[kp.getAttribute('data-g')] = kp.getAttribute('data-ccm-keep'); ST.arm = ''; repaint(); return true; }
+  var um = t.closest('[data-ccm-unmerge]'); if (um) { unmerge(um.getAttribute('data-ccm-unmerge')).then(function(r){ done(r.ok ? 'Unmerged — both jobs are back.' : 'Could not unmerge: ' + s(r.error)); }); return true; }
+  var qn = t.closest('[data-ccm-qno]'); if (qn) { setDupOk(qn.getAttribute('data-ccm-qno')); done('OK — kept as its own job.'); return true; }
+  var qy = t.closest('[data-ccm-qyes]'); if (qy) { var qid = qy.getAttribute('data-ccm-qyes');
+    if (ST.arm !== 'q:' + qid) { ST.arm = 'q:' + qid; repaint(); return true; }
+    ST.arm = ''; merge(qid, qy.getAttribute('data-into')).then(function(r){ done(r.ok ? 'Merged.' : 'Could not merge: ' + s(r.error)); }); return true; }
+  if (t.closest('[data-ccm-all]')) { if (ST.arm !== 'all') { ST.arm = 'all'; repaint(); return true; }
+    ST.arm = ''; mergeAllSure().then(function(r){ done('Merged ' + r.merged + ' record' + (r.merged === 1 ? '' : 's') + ' in ' + r.groups + ' group' + (r.groups === 1 ? '' : 's') + '.'); }); return true; }
+  var b = t.closest('[data-ccm-merge]'); if (!b) return false;
+  var key = b.getAttribute('data-ccm-merge');
+  if (ST.arm !== key) { ST.arm = key; repaint(); return true; }
+  ST.arm = ''; b.disabled = true;
+  var g = groups().filter(function(x){ return x.key === key; })[0];
+  if (!g) { done('That group changed — look again.'); return true; }
+  mergeGroup(g).then(function(r){ done('Merged ' + r.n + ' into ' + (g.keep.name || g.keep.id) + (r.errs.length ? ' · ' + r.errs[0] : '') + '.'); });
+  return true;
+}
+
+/* its own window (the To-Do line, the admin section) */
+var OV = null, ADM = null;
+function paint(){ if (ADM && !ADM.isConnected) ADM = null; if (ADM) ADM.innerHTML = html(); if (OV) { var b = OV.querySelector('[data-ccm-box]'); if (b) b.innerHTML = html() + '<div style="text-align:right;margin-top:12px"><button type="button" data-ccm-close style="padding:8px 14px;border-radius:8px;border:1px solid #cbd5e1;background:#fff;cursor:pointer">Close</button></div>'; } }
+function open(){
+  if (!allowed()) return;
+  if (!OV) { OV = D.createElement('div'); OV.id = 'gc-dupjobs-ov'; OV.setAttribute('data-gc-keep', '1');
+    OV.style.cssText = 'position:fixed;inset:0;z-index:100000;background:rgba(15,23,42,.45);display:flex;align-items:flex-start;justify-content:center;overflow:auto;padding:24px 12px';
+    OV.innerHTML = '<div data-ccm-box style="background:#fff;color:#0f172a;max-width:760px;width:100%;border-radius:14px;padding:18px;box-shadow:0 10px 40px rgba(0,0,0,.25)"></div>';
+    OV.addEventListener('click', function(e){ if (e.target === OV || e.target.closest('[data-ccm-close]')) { OV.remove(); OV = null; return; } click(e.target, paint); });
+    D.body.appendChild(OV); }
+  ST.open = true; paint();
+}
+W._gcDupReview = open;
+W._gcCCMatchMerge = { groups: groups, html: html, click: click, merge: merge, unmerge: unmerge, mergeAllSure: mergeAllSure, open: open, guardList: guardList };
+function addSection(){
+  if (typeof W._gcAdmAddSection !== 'function') return false;
+  W._gcAdmAddSection({ id: 'dupjobs', after: 'ccsync', ic: '🧹', t: 'Duplicate jobs', d: 'The same job more than once (PO, address + customer, CompanyCam / QuickBooks copies) · Merge into · Unmerge',
+    render: function(box){ ADM = box; box.onclick = function(e){ click(e.target, paint); }; ST.open = true; box.innerHTML = html(); },
+    count: function(){ var n = groups().length + questions().length; return n ? n + ' to look at' : ''; } });
+  return true;
+}
+if (!addSection()) { var tr = 0, iv0 = RI.call(W, function(){ if (addSection() || ++tr > 120) clearInterval(iv0); }, 500); }
+(function wrapTodo(){
+  var n = 0, iv = RI.call(W, function(){
+    var f = W._gcJOfficeTasks; if (typeof f !== 'function') { if (n++ > 120) clearInterval(iv); return; }
+    clearInterval(iv); if (f.__ccmatch) return;
+    var w = function(){
+      var out = []; try { out = f.apply(this, arguments) || []; } catch (e) {}
+      try { if (allowed()) {
+        questions().slice(0, 5).forEach(function(j){ out.push({ id: 'dupq_' + j.id, cat: 'Jobs', label: '🧹 Same as ' + (j.dupQuestion.name || j.dupQuestion.job) + '? ' + (j.name || j.id), sub: 'Yes / It’s a different job', color: '#b45309', action: open }); });
+      } } catch (e) {}
+      return out;
+    };
+    Object.keys(f).forEach(function(k){ try { w[k] = f[k]; } catch (e) {} });
+    w.__ccmatch = true; W._gcJOfficeTasks = w;
+  }, 1000);
+})();
+})();
+
+</script>
 <script src="docver-core.js"></script>   <!-- patch PORTALDOCS: shared with netlify/functions (portal.js, portal-sign.js, portal-access.js, subportal.js, _lib/lien.js) -->
 <script id="gc-patch-portaldocs">
 /* patch PORTALDOCS (owner 12/2): "when i post new documents into jobs the portals update with new ones correct, if the documents are already
@@ -246827,7 +247211,7 @@ function make(f, o){
     var at = nowIso(), me = meName();
     var note = '📝 Data-entry: made while entering ' + (KIND_L[o.kind] || 'an invoice').toLowerCase() + (o.invNum ? ' #' + o.invNum : '') + ((o.vendor || o.customer) ? ' (' + (o.vendor || o.customer) + (o.amount ? ', ' + money(o.amount) : '') + ')' : '') + ' — ' + today() + ', ' + me + '.';
     var extra = { status: f.status, statusChangedAt: at, companyId: f.co || 'construction', companyIdBy: me + ' (invoice entry)', autoPO: autoPO(f.po || o.po), contract: f.contract || 0,
-      createdVia: 'invoice-entry', dataEntry: { via: 'invoice-entry', invoiceId: o.id || '', kind: o.kind || '', vendor: o.vendor || '', customer: o.customer || '', amount: o.amount || 0, invNum: o.invNum || '', invDate: o.date || '', at: at, by: me },
+      _dupOk: true, createdVia: 'invoice-entry', dataEntry: { via: 'invoice-entry', invoiceId: o.id || '', kind: o.kind || '', vendor: o.vendor || '', customer: o.customer || '', amount: o.amount || 0, invNum: o.invNum || '', invDate: o.date || '', at: at, by: me },
       graycoOrigin: true, source: 'grayco' };
     if (f.po && extra.autoPO === f.po) extra.po = f.po;
     if (f.pm) { extra.pm = f.pm; extra.needsPm = false; }
