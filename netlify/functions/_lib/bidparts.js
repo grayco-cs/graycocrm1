@@ -177,6 +177,7 @@ function subView(rec, kind){
   if (!rec || typeof rec !== 'object') return rec;
   const out = Object.assign({}, rec);
   delete out.acceptLog; delete out.enteredBy; delete out.invite; delete out.gcOnly;
+  ['log', 'history', 'withdrawn', 'withdrawnAt', 'withdrawnBy', 'withdrawnWhy', 'restoredAt', 'restoredBy', 'editedBy', 'crmSubId', 'pickedFrom', 'inviteLog', 'linkedVia'].forEach(function(k){ delete out[k]; });   /* patch MANUALBID: GrayCo's own history / names stay with GrayCo */
   if (out.partState && typeof out.partState === 'object') { const ps = {}; Object.keys(out.partState).forEach(function(k){ const x = out.partState[k] || {}; ps[k] = { state: x.state }; if (x.amount != null) ps[k].amount = x.amount; if (x.state === 'declined' && x.reason) ps[k].reason = x.reason; }); out.partState = ps; }
   return out;
 }

@@ -120,7 +120,8 @@ async function sendEach(list, make){
 async function biddersOf(jobId){
   const H = SP(), out = {}, users = {};
   (await H.listRows([H.eq('collection', 'users')])).forEach(function(r){ users[s(r.id)] = r.data || {}; });
-  const add = function(d, accepted){ const u = users[s(d.userId)] || {}, e = s(d.userEmail || u.email).toLowerCase(); if (!H.okEmail(e)) return; const o = out[e] || (out[e] = { email: e, es: u.lang === 'es', accepted: false }); if (accepted) o.accepted = true; };
+  const add = function(d, accepted){ if (d.manual || d.withdrawn === true) return;   /* patch MANUALBID: a bid GrayCo entered by hand is never on a results mailing */
+    const u = users[s(d.userId)] || {}, e = s(d.userEmail || u.email).toLowerCase(); if (!H.okEmail(e)) return; const o = out[e] || (out[e] = { email: e, es: u.lang === 'es', accepted: false }); if (accepted) o.accepted = true; };
   (await H.listRows([H.eq('collection', 'bids'), H.eq('job_id', jobId)])).forEach(function(r){ const d = r.data || {}; add(d, d.accepted === true); });
   (await H.listRows([H.eq('collection', 'mquotes'), H.eq('job_id', jobId)])).forEach(function(r){ const d = r.data || {}; add(d, d.status === 'accepted' || d.status === 'partial'); });   /* patch BIDMANUAL: + partly accepted */
   return Object.keys(out).map(function(k){ return out[k]; });
