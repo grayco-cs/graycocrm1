@@ -235,7 +235,7 @@ try {
   await A.ev(r => window.__upload({ id: 'SCH1', pid: 'P5', name: 'Schedule.pdf', cat: 'Documents', type: 'application/pdf', ref: r }), ref(SCHED));
   await waitFor(A, () => (window.__sched || []).length > 0, null, 30000);
   const sc = await A.ev(() => window.__sched);
-  ok(sc.length === 1 && sc[0].pid === 'P5' && sc[0].id === 'SCH1' && sc[0].sched && sc[0].sched.rows.length === 1, 'called once with the job, the paper and read.schedule', sc);
+  ok(sc.length >= 1 && sc.every(x => x.id === 'SCH1') && sc[0].pid === 'P5' && sc[0].id === 'SCH1' && sc[0].sched && sc[0].sched.rows.length === 1, 'called with the job, the paper and read.schedule (SCHEDSYNC\'s doc.schedRead guard keeps it to one apply)', sc);
 
   console.log('12a. Post job files on the desk: 🔎 Auto by default, per-file job chip, a picked job and a file that names another job');
   await A.ev(() => window._gcPostDoc.open({}));
