@@ -4283,19 +4283,20 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
                       </div>
                       <div style={{
                         fontFamily: styles.fontDisplay, fontSize: 22, fontWeight: 700, color: styles.accent,
-                      }}>{b.partial ? <span data-bid-acc={b.id}>${(Number(b.acceptedAmount) || 0).toLocaleString()} <span style={{ fontSize: 13, color: styles.text2, fontWeight: 500 }}>of ${(Number(b.amount) || 0).toLocaleString()}</span></span> : '$' + (Number(b.amount) || 0).toLocaleString()}</div>
+                      }}>{b.partial ? <span data-bid-acc={b.id}>${(Number(b.acceptedAmount) || 0).toLocaleString()} <span style={{ fontSize: 13, color: styles.text2, fontWeight: 500 }}>of ${(Number(b.amount) || 0).toLocaleString()}</span></span> : b.amountUnread ? <span data-bid-noamt={b.id} style={{ fontSize: 14, color: '#B45309' }}>{b.docs && b.docs.length ? '❓ amount not found — open the file' : '❓ amount not stated'}</span> : <span>{'$' + (Number(b.amount) || 0).toLocaleString()}{b.basis ? <span data-bid-basis={b.id} style={{ fontSize: 13, color: styles.text2, fontWeight: 600 }}> {b.basis}</span> : null}</span>}</div>
                     </div>
                     <BmManualTag kind="bids" rec={b} onRecord={bmPut} />
                     {b.source === 'manual' && <MbTools rec={b} job={job} users={users} me={user.name || user.email} canEnter={bmCan} onPut={bmPut} onGone={rec => setBids(list => list.filter(x => x.id !== rec.id))} showToast={showToast} noTag />}   {/* patch MANUALBID: ✎ Edit / 🗄 Withdraw / History */}
                     {b.trade && b.source === 'manual' && <div style={{ fontSize: 12, color: styles.text2, marginTop: 4 }}>Trade: {b.trade}{b.validUntil ? ' · valid until ' + b.validUntil : ''}</div>}
                     {b.source === 'email' && <div data-bid-email={b.id} style={{ fontSize: 12, marginTop: 4, color: styles.text2 }}>{emailBidTag(b)}{b.amountUnread ? ' · the amount was not found in the e-mail — open the file' : ''}</div>}   {/* patch BIDSITEOK */}
+                    {b.source === 'email' && b.quote && <MqQuote b={b} onPut={bmPut} showToast={showToast} />}   {/* patch MAILQUOTE */}
                     {b.inclusions && <div data-bid-inc={b.id} style={{ fontSize: 13, marginTop: 4, color: styles.text2 }}><strong>Included:</strong> {b.inclusions}</div>}
                     {b.exclusions && <div style={{ fontSize: 13, marginTop: 4, color: styles.text2 }}><strong>Excluded:</strong> {b.exclusions}</div>}
                     <BmPartsList rec={b} />
                     {bmPick === b.id && <BmPicker kind="bids" rec={b} onCancel={() => setBmPick(null)} onDone={r => bmDone(b, r)} />}
                     {bmDecl === b.id && <BmDecline kind="bids" rec={b} onCancel={() => setBmDecl(null)} onDone={r => bmDone(b, r)} />}
                     {bmNoteM[b.id] && <div data-bm-note={b.id} style={{ fontSize: 12, color: styles.text2, marginTop: 6 }}>{bmNoteM[b.id]}</div>}
-                    {b.scope && <div style={{ fontSize: 13, marginTop: 8 }}><strong>Scope:</strong> {b.scope}</div>}
+                    {b.scope && !(b.source === 'email' && b.quote) && <div style={{ fontSize: 13, marginTop: 8 }}><strong>Scope:</strong> {b.scope}</div>}
                     {b.notes && <div style={{ fontSize: 13, marginTop: 4, color: styles.text2 }}><strong>Notes:</strong> {b.notes}</div>}
                     {(b.takeoff || []).length > 0 && <div data-bid-tk={b.id} style={{ fontSize: 13, marginTop: 4, color: styles.text2 }}><strong>📐 Takeoff:</strong> {b.takeoff.map(r => `${r.name} ${Number(r.qty).toLocaleString('en-US')} ${r.unit}`).join(' · ')}</div>}
                     {b.docs && b.docs.length > 0 && (
@@ -7722,6 +7723,62 @@ function MbWithdrawn({ job, canEnter, onPut, showToast }) {
 
 /* patch BIDSITEOK: a bid that came by e-mail to bids@ — sent by the sub, or forwarded by GrayCo staff */
 function rankAmt(b) { const n = Number(b && b.amount); return b && !b.amountUnread && n > 0 ? n : Number.MAX_SAFE_INTEGER; }   /* no amount read → last, never 1ST */
+/* ── patch MAILQUOTE (owner 12/3: "also be able to read basic emails quote when they just type things in like this") — an e-mailed bid as read
+   by the server (netlify/functions/_lib/mailquote.js): the priced lines with their scope, the total (stated / added up / from the file), the
+   basis ("per building" — never multiplied), counts, exclusions, alternates, the original e-mail behind a toggle; GrayCo staff correct the
+   amount / basis / trade inline (logged who / when). Staff only — e-mailed bids never load for a sub. */
+function mqUsd(n) { return n == null || !isFinite(Number(n)) ? '—' : '$' + Number(n).toLocaleString('en-US', { maximumFractionDigits: 2 }); }
+function mqChip(b) {
+  const amt = b.amountUnread ? (b.docs && b.docs.length ? '❓ amount not found' : '❓ amount not stated') : '$' + (Number(b.amount) || 0).toLocaleString() + (b.basis ? ' ' + b.basis : '');
+  return '✓ Bid ' + amt + ((b.tradeText || b.trade) ? ' · ' + (b.tradeText || b.trade) : '') + (b.check && !b.amountUnread ? ' · ❓ check amount' : '');
+}
+function MqQuote({ b, onPut, showToast }) {
+  const q = b.quote || {};
+  const [ed, setEd] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const items = (q.items || []).filter(i => !i.otherJob);
+  const other = (q.items || []).filter(i => i.otherJob);
+  const src = { stated: q.totalLabel ? 'stated: “' + q.totalLabel + '”' : 'stated total', summed: 'summed — the lines added up', single: 'the one price in the e-mail', file: 'read from the attached file', edited: 'set by GrayCo' }[q.totalSource] || '';
+  const fl = q.file && q.file.lines && q.file.lines.length ? q.file.lines : null;
+  async function save() {
+    setBusy(true);
+    try { const r = await api('email-bid-quote', { id: b.id, amount: ed.amount, basis: ed.basis, trade: ed.trade }); if (r && r.record) onPut(r.record); setEd(null); showToast('Saved'); }
+    catch (e) { showToast(e.message || 'Not saved'); }
+    setBusy(false);
+  }
+  const cell = { padding: '3px 6px', borderBottom: `1px dashed ${styles.border}`, verticalAlign: 'top' };
+  return (
+    <div data-mq={b.id} style={{ marginTop: 8, fontSize: 13 }}>
+      {(b.staffNotes || []).map((n, k) => <div key={k} data-mq-note={b.id} style={{ background: '#FEF9C3', border: '1px solid #FDE68A', borderRadius: 6, padding: '4px 8px', marginBottom: 4 }}><strong>📝 Note from {(n.by && (n.by.name || n.by.email)) || 'GrayCo'}:</strong> <span style={{ whiteSpace: 'pre-wrap' }}>{n.text}</span></div>)}
+      {(q.check || q.mismatch) && <div data-mq-check={b.id} style={{ color: '#B45309', fontWeight: 700, marginBottom: 4 }}>{q.check ? '❓ check amount' + (q.checkWhy ? ' — ' + q.checkWhy : '') : ''}{q.mismatch ? (q.check ? ' · ' : '') + '⚠ ' + q.mismatchText + ' (the stated total is kept)' : ''}</div>}
+      {q.basis && <div data-mq-basis={b.id} style={{ color: styles.text2 }}><strong>Basis:</strong> {mqUsd(b.amount)} {q.basis} — not the whole-job number{(q.quantities || []).length ? ' · ' + q.quantities.map(x => x.text).join(' · ') : ''}</div>}
+      {!q.basis && (q.quantities || []).length > 0 && <div style={{ color: styles.text2 }}><strong>Counts in the e-mail:</strong> {q.quantities.map(x => x.text).join(' · ')}</div>}
+      {items.length > 0 && <table data-mq-items={b.id} style={{ width: '100%', borderCollapse: 'collapse', marginTop: 4 }}><tbody>
+        {items.map(i => <tr key={i.id} data-mq-item={i.id}><td style={cell}><strong>{i.label}</strong>{i.trade ? <span style={{ color: styles.text2 }}> · {i.trade}</span> : null}{i.spec ? <span style={{ color: styles.text2 }}> · {i.spec}</span> : null}{(i.scope || []).length ? <div style={{ color: styles.text2 }}>{i.scope.join(' · ')}</div> : null}</td><td style={{ ...cell, textAlign: 'right', whiteSpace: 'nowrap' }}>{mqUsd(i.amount)}</td></tr>)}
+        <tr><td style={{ ...cell, fontWeight: 700 }}>Total{q.basis ? ' ' + q.basis : ''}{src ? <span style={{ color: styles.text2, fontWeight: 400 }}> ({src})</span> : null}</td><td style={{ ...cell, textAlign: 'right', fontWeight: 700 }}>{b.amountUnread ? '❓' : mqUsd(b.amount)}</td></tr>
+      </tbody></table>}
+      {items.length === 0 && src && !b.amountUnread && <div style={{ color: styles.text2 }}>Amount: {src}</div>}
+      {other.length > 0 && <div data-mq-other={b.id} style={{ color: styles.text2, marginTop: 4 }}>Also in this e-mail, for other jobs (not counted here): {other.map(i => i.label + ' ' + mqUsd(i.amount)).join(' · ')}</div>}
+      {fl && <details data-mq-file={b.id} style={{ marginTop: 4 }}><summary>📄 {q.file.file || 'The file'} — {fl.length} line{fl.length === 1 ? '' : 's'}{q.file.total != null ? ' · total ' + mqUsd(q.file.total) : ''}</summary>
+        <table style={{ width: '100%', borderCollapse: 'collapse' }}><tbody>{fl.map((l, k) => <tr key={k}><td style={cell}>{l.desc}</td><td style={cell}>{[l.qty, l.unit].filter(Boolean).join(' ')}</td><td style={{ ...cell, textAlign: 'right' }}>{l.unitPrice != null ? mqUsd(l.unitPrice) : ''}</td><td style={{ ...cell, textAlign: 'right' }}>{l.amount != null ? mqUsd(l.amount) : ''}</td></tr>)}</tbody></table></details>}
+      {q.fileReadState === 'queued' && b.amountUnread && <div style={{ color: styles.text2 }}>📄 The attached file is being read…</div>}
+      {(q.alternates || []).length > 0 && <div style={{ color: styles.text2, marginTop: 4 }}><strong>Alternates / options:</strong> {q.alternates.map(a => (a.kind === 'deduct' ? '− ' : a.kind === 'add' ? '+ ' : '') + a.label + ' ' + mqUsd(a.amount) + (a.basis ? ' ' + a.basis : '')).join(' · ')}</div>}
+      {(q.notes || []).length > 0 && <div style={{ color: styles.text2, marginTop: 4 }}><strong>Notes:</strong> {q.notes.join(' · ')}</div>}
+      {q.bidder && q.bidder.phone && <div style={{ color: styles.text2, marginTop: 4 }}>{[q.bidder.name, q.bidder.company, q.bidder.phone].filter(Boolean).join(' · ')}</div>}
+      {b.scope && <div style={{ marginTop: 6 }}><strong>Scope:</strong> <span style={{ whiteSpace: 'pre-wrap' }}>{b.scope}</span></div>}
+      {b.emailText && <details data-mq-orig={b.id} style={{ marginTop: 4 }}><summary>✉ Original e-mail</summary><div style={{ whiteSpace: 'pre-wrap', color: styles.text2, fontSize: 12 }}>{b.emailText}</div></details>}
+      {(q.log || []).length > 0 && <div data-mq-log={b.id} style={{ color: styles.text2, fontSize: 12, marginTop: 4 }}>✎ {q.log.map(l => (l.byName || l.by) + ' ' + new Date(l.at).toLocaleString() + ': ' + Object.keys(l.changes || {}).map(k => k + ' ' + (l.changes[k][0] == null || l.changes[k][0] === '' ? '—' : l.changes[k][0]) + ' → ' + (l.changes[k][1] == null || l.changes[k][1] === '' ? '—' : l.changes[k][1])).join(', ')).join(' · ')}</div>}
+      {!ed && <button type="button" data-mq-edit={b.id} onClick={() => setEd({ amount: b.amountUnread ? '' : String(b.amount), basis: b.basis || '', trade: b.trade || '' })} style={{ marginTop: 6, fontSize: 12, padding: '6px 10px', border: `1px solid ${styles.border}`, borderRadius: 6, background: '#fff', cursor: 'pointer' }}>✎ Fix amount / basis / trade</button>}
+      {ed && <div data-mq-form={b.id} style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', marginTop: 6 }}>
+        <input data-mq-amt aria-label="Amount" inputMode="decimal" value={ed.amount} onChange={e => setEd({ ...ed, amount: e.target.value })} placeholder="Amount" style={{ width: 120, padding: 6, border: `1px solid ${styles.border}`, borderRadius: 6, fontSize: 16 }} />
+        <input data-mq-basis-in aria-label="Basis" value={ed.basis} onChange={e => setEd({ ...ed, basis: e.target.value })} placeholder="e.g. per building" style={{ width: 140, padding: 6, border: `1px solid ${styles.border}`, borderRadius: 6, fontSize: 16 }} />
+        <input data-mq-trade aria-label="Trade" value={ed.trade} onChange={e => setEd({ ...ed, trade: e.target.value })} placeholder="Trade" style={{ width: 130, padding: 6, border: `1px solid ${styles.border}`, borderRadius: 6, fontSize: 16 }} />
+        <button type="button" data-mq-save disabled={busy} onClick={save} style={{ padding: '6px 12px', borderRadius: 6, border: 'none', background: styles.accent, fontWeight: 700, cursor: 'pointer' }}>Save</button>
+        <button type="button" onClick={() => setEd(null)} style={{ padding: '6px 10px', borderRadius: 6, border: `1px solid ${styles.border}`, background: '#fff', cursor: 'pointer' }}>Cancel</button>
+      </div>}
+    </div>
+  );
+}
 function emailBidTag(b) { const f = b && b.fwdBy; return f ? '✉ forwarded by ' + (f.name || f.email) : '✉ e-mailed'; }
 function ActivityPanel({ t, job, activity, bids, users, me, canEnter, onPut, onGone, showToast }) {   /* patch MANUALBID: + enter / edit / withdraw bids here */
   const [mbOpen, setMbOpen] = useState('');   /* 'card:<userId>' | 'other' */
@@ -7825,7 +7882,7 @@ function ActivityPanel({ t, job, activity, bids, users, me, canEnter, onPut, onG
                           fontSize: 11, fontWeight: 700, color: '#065F46',
                           background: '#DCFCE7', padding: '3px 10px',
                           borderRadius: styles.radiusFull,
-                        }}>✓ Bid ${(Number(b.amount) || 0).toLocaleString()}{b.trade ? ' · ' + b.trade : ''}{b.source === 'manual' ? ' ✍' : ''}{b.source === 'email' ? ' · ' + emailBidTag(b) : ''}</span>)}
+                        }}>{mqChip(b)}{b.source === 'manual' ? ' ✍' : ''}{b.source === 'email' ? ' · ' + emailBidTag(b) : ''}</span>)}
                       </span>
                     ) : (
                       <span data-mb-nobid={s.userId} style={{

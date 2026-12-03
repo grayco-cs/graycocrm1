@@ -2960,36 +2960,68 @@ async function bidInvite(who, b){
    and shows as Selected in the CRM's 📨 Bids. Nothing here e-mails or texts the sub, and a sub never loads these (staff only). */
 const EMB_STATE = ['partState', 'acceptLog', 'accept', 'accepted', 'rejected', 'partial', 'acceptedAmount', 'acceptedAt', 'acceptedBy', 'rejectedAt', 'rejectedBy', 'decidedAt', 'decidedBy', 'fileAmounts'];
 function embLib(){ const BI = require('./bid-inbox.js'); return { kvGet: BI._lib.kvGet, kvCas: BI._lib.kvCas, KEY: BI._test.KV_SUBBIDS }; }
-async function embItems(){ try { const L = embLib(); return arr(await L.kvGet(L.KEY)).filter(function(x){ return x && s(x.id) && s(x.jobId) && x.kind !== 'unsorted'; }); } catch (e) { return []; } }
-function embAmount(x){
-  if (x && x.amount != null && x.amount !== '' && isFinite(Number(x.amount))) return Number(x.amount);
-  try { const a = require('./bid-hub.js')._test.amountOf(s(x && x.subject) + '\n' + s(x && x.text)); return a == null ? null : a; } catch (e) { return null; }
+async function embItems(){ try { const L = embLib(), SBX = require('./_lib/subbids.js'); return arr(await L.kvGet(L.KEY)).filter(function(x){ return x && s(x.id) && s(x.jobId) && x.kind !== 'unsorted' && !SBX.isOwnRec(x); }); } catch (e) { return []; } }   /* patch MAILQUOTE: GrayCo's own mail is never a bid */
+/* patch MAILQUOTE: the e-mailed bid read at load time (_lib/mailquote.js) for ONE job — its own job, or another job one of its lines names
+   (an e-mail pricing several jobs: "<id>~j-<job>") */
+function embMQ(){ return require('./_lib/mailquote.js'); }
+function embJobKey(id){ return 'j-' + low(id).replace(/[^a-z0-9]+/g, '-').slice(0, 26); }
+async function embExpand(items, jobsOpt){
+  const out = [];
+  let jobs = jobsOpt || null;
+  for (const x of items) {
+    out.push({ x: x, jobId: s(x.jobId), part: '' });
+    let v0 = null; try { v0 = embMQ().view(x); } catch (e) { v0 = null; }
+    if (!v0 || !embMQ().forJob(v0, { po: '\u0000', title: '' }).multi) continue;
+    if (!jobs) { try { jobs = (await listRows([eq('collection', 'jobs')])).map(function(r){ return r.data || {}; }).filter(function(j){ return j && j.id && !j.deleted && !j.deletedAt; }); } catch (e) { jobs = []; } }
+    jobs.forEach(function(j){ if (s(j.id) === s(x.jobId)) return; const f = embMQ().forJob(v0, { po: s(j.poNumber || j.po), title: s(j.title) }); if (f.on) out.push({ x: x, jobId: s(j.id), part: embJobKey(j.id) }); });
+  }
+  return out;
 }
+function embAmount(x){ try { const v = embMQ().view(x); return v.amount == null ? null : v.amount; } catch (e) { return null; } }
 async function embRecords(items, opt){
   opt = opt || {};
   if (!items.length) return [];
   const users = opt.users || (await listRows([eq('collection', 'users')])).map(function(r){ return r.data || {}; });
   const subsU = users.filter(function(u){ return u && u.id && u.role === 'sub'; });
   let crm = []; try { crm = crmSubList(await crmData()); } catch (e) { crm = []; }
+  const SBX = require('./_lib/subbids.js'), MQ = embMQ();
+  const jobCache = {};
   const out = [];
-  for (const x of items) {
-    const sub = x.sub || {}, email = low(sub.email);
-    let u = okEmail(email) ? subsU.find(function(y){ return low(y.email) === email; }) : null;
-    if (!u && s(sub.company)) { try { const m = require('../../sub-match.js').match({ company: s(sub.company) }, subsU.map(function(y){ return { id: y.id, company: y.company, dba: y.dbaName, phone: y.phone, name: y.company }; })); if (m.kind === 'strong' && m.rec) u = subsU.find(function(y){ return y.id === m.rec.id; }) || null; } catch (e) {} }
-    const c = crm.find(function(r){ return okEmail(email) && [r.email, r.repEmail, r.contactEmail, r.billingEmail].some(function(e){ return low(e) === email; }); })
-      || (s(sub.company) ? crm.find(function(r){ return norm(r.name || r.company) && norm(r.name || r.company) === norm(sub.company); }) : null);
-    const amt = embAmount(x);
+  for (const it of items) {
+    const ent = it && it.x ? it : { x: it, jobId: s(it && it.jobId), part: '' }, x = ent.x;
+    if (!jobCache[ent.jobId]) { try { const jr = await getRow('jobs', ent.jobId); jobCache[ent.jobId] = jr && jr.data ? jr.data : { id: ent.jobId }; } catch (e) { jobCache[ent.jobId] = { id: ent.jobId }; } }
+    const jb = jobCache[ent.jobId];
+    const v = MQ.view(x, { id: ent.jobId, po: s(jb.poNumber || jb.po), title: s(jb.title) });
+    if (v.own) continue;
+    const y = SBX.fixRec(x), sub = y.sub || {}, bd = v.bidder || {};
+    /* the bidder: by the ORIGINAL sender's address (never a GrayCo address), then the exact company name — never a loose match */
+    const email0 = low(sub.email), email = okEmail(email0) && !SBX.isStaffEmail(email0) ? email0 : '';
+    const company = s(bd.company) || s(sub.company);
+    let u = email ? subsU.find(function(z){ return low(z.email) === email; }) : null;
+    if (!u && company) u = subsU.find(function(z){ return norm(z.company) && (norm(z.company) === norm(company) || norm(z.dbaName) === norm(company)); }) || null;
+    const c = (email ? crm.find(function(r){ return [r.email, r.repEmail, r.contactEmail, r.billingEmail].some(function(e){ return low(e) === email; }); }) : null)
+      || (company ? crm.find(function(r){ return norm(r.name || r.company) && norm(r.name || r.company) === norm(company); }) : null);
+    const amt = v.amount;
     const docs = arr(x.files).map(function(f, i){ const m = /^sb:crm-files\/([0-9a-f]{64}\.[a-z0-9]{1,8})$/.exec(s(f && f.ref)); return { id: 'emf' + i, name: s(f && f.name) || 'file', type: s(f && f.type), size: Number(f && f.size) || 0, crmRef: m ? m[1] : '', fromEmail: true }; });
-    const fw = x.fwdBy && okEmail(low(x.fwdBy.email)) ? { email: low(x.fwdBy.email), name: s(x.fwdBy.name) } : null;
-    const rec = { id: 'em_' + s(x.id), jobId: s(x.jobId), source: 'email', viaEmail: true, emailBidId: s(x.id), receivedVia: 'email', fwdBy: fw || undefined,
-      userId: u ? s(u.id) : '', userName: s(sub.name) || (u ? s(u.name) : ''), userCompany: (u && s(u.company)) || s(sub.company) || (c && s(c.name || c.company)) || s(sub.name) || email,
-      userEmail: email, contactName: s(sub.name), contactEmail: email, crmSubId: c ? s(c.id) : '', onPortal: !!u,
-      trade: s(x.trade) || (u && arr(u.trades)[0] ? s(u.trades[0]) : '') || (c ? s(c.trade) : ''),
-      amount: amt == null ? 0 : amt, amountUnread: amt == null, scope: s(x.text).slice(0, 3000), notes: 'E-mailed to bids@' + (fw ? ' — forwarded by ' + (fw.name || fw.email) : '') + (s(x.subject) ? ' · subject: ' + s(x.subject).slice(0, 200) : ''),
-      docs: docs, submittedAt: s(x.at), receivedAt: s(x.at).slice(0, 10), accepted: false, rejected: false, match: s(x.match) };
-    const st = x.siteState && typeof x.siteState === 'object' ? x.siteState : null;
+    const fw = y.fwdBy && okEmail(low(y.fwdBy.email)) ? { email: low(y.fwdBy.email), name: s(y.fwdBy.name) } : null;
+    const q = MQ.crmView(v), mine = v.multiJob ? arr(v.multiJob.items) : null;
+    const its = arr(q.items).filter(function(i2){ return !i2.otherJob && (!mine || mine.indexOf(i2.id) >= 0); });
+    const rid = 'em_' + s(x.id) + (ent.part ? '~' + ent.part : '');
+    const rec = { id: rid, jobId: ent.jobId, source: 'email', viaEmail: true, emailBidId: s(x.id), receivedVia: 'email', fwdBy: fw || undefined,
+      userId: u ? s(u.id) : '', userName: s(bd.name) || s(sub.name) || (u ? s(u.name) : ''), userCompany: (u && s(u.company)) || company || (c && s(c.name || c.company)) || s(bd.name) || s(sub.name) || email,
+      userEmail: email, contactName: s(bd.name) || s(sub.name), contactEmail: email, contactPhone: s(bd.phone), crmSubId: c ? s(c.id) : '', onPortal: !!u,
+      trade: s(v.trade) || (u && arr(u.trades)[0] ? s(u.trades[0]) : '') || (c ? s(c.trade) : ''), tradeText: arr(v.trades).length > 1 ? v.trades.join(' + ') : '',
+      amount: amt == null ? 0 : amt, amountUnread: amt == null, basis: s(v.basis), check: !!v.check, checkWhy: s(v.checkWhy), quote: q,
+      staffNotes: arr(q.staffNotes), lines: its.length >= 2 ? its.map(function(i2){ return { id: i2.id, desc: i2.label, amount: i2.amount, trade: i2.trade, spec: arr(i2.scope).slice(0, 4).join(' · ').slice(0, 200) }; }) : undefined,
+      scope: s(v.scopeText).slice(0, 3000), emailText: s(x.text).slice(0, 3000), inclusions: arr(v.inclusions).concat(v.file ? arr(v.file.inclusions) : []).join('; ').slice(0, 1500), exclusions: arr(v.exclusions).concat(v.file ? arr(v.file.exclusions) : []).join('; ').slice(0, 1500),
+      notes: 'E-mailed to bids@' + (fw ? ' — forwarded by ' + (fw.name || fw.email) : '') + (s(y.subject) ? ' · subject: ' + s(y.subject).slice(0, 200) : ''),
+      docs: docs, submittedAt: s(x.at), receivedAt: s(x.at).slice(0, 10), accepted: false, rejected: false, match: ent.part ? 'its line names this job' : s(x.match) };
+    const st0 = ent.part ? (x.siteStateBy && x.siteStateBy[ent.part]) : x.siteState;
+    const st = st0 && typeof st0 === 'object' ? st0 : null;
     if (st) EMB_STATE.forEach(function(k){ if (st[k] !== undefined) rec[k] = clone(st[k]); });
-    if (x.awarded === true) { rec.accepted = true; rec.crmAwardedAt = s(x.crmAwardedAt || x.awardedAt); if (!rec.acceptedBy) { rec.acceptedBy = 'GrayCo (🏆 awarded in the CRM)'; rec.acceptedAt = s(x.awardedAt); } }
+    const PA = x.partAwards && typeof x.partAwards === 'object' ? x.partAwards : null;
+    const awarded = PA ? Object.keys(PA).some(function(k){ return k === ent.part || (!ent.part && !/^j-/.test(k)); }) : x.awarded === true && !ent.part;
+    if (awarded) { rec.accepted = true; rec.crmAwardedAt = s(x.crmAwardedAt || x.awardedAt); if (!rec.acceptedBy) { rec.acceptedBy = 'GrayCo (🏆 awarded in the CRM)'; rec.acceptedAt = s(x.awardedAt); } }
     out.push(rec);
   }
   /* the files: signed links from the CRM's file store (staff only) */
@@ -3005,15 +3037,19 @@ async function embRecords(items, opt){
 /* the staff 'bids' load: the rows + the e-mailed bids (each once) */
 async function embMerge(rows){
   const list = rows.filter(function(d){ return !(d && d.fromEmailBid); });
-  const em = await embRecords(await embItems()).catch(function(){ return []; });
+  const items = await embItems();
+  try { const L = embLib(), BI = require('./bid-inbox.js'); await require('./_lib/emailbidread.js').queue(items, { kvCas: L.kvCas, KEY: L.KEY, handOff: BI._lib.handOffJson }); } catch (e) {}   /* patch MAILQUOTE: files with no price in the body → read once */
+  const em = await embRecords(await embExpand(items)).catch(function(){ return []; });
   const have = {}; list.forEach(function(d){ if (d && d.id) have[d.id] = 1; });
   return list.concat(em.filter(function(r){ return !have[r.id]; }));
 }
 async function embBidParts(who, b){
-  const id = s(b.id).replace(/^em_/, ''), L = embLib();
+  const raw = s(b.id).replace(/^em_/, ''), sp = embMQ().splitId(raw), id = sp.id, L = embLib();
   const x = (await embItems()).find(function(y){ return s(y.id) === id; }); if (!x) throw Fail(404, 'No such bid.');
-  const job = await bmJob(x.jobId), perm = await bmRole(who, job); if (!perm.can) throw Fail(403, perm.why);
-  const rec0 = (await embRecords([x]))[0];
+  const ent = sp.part ? (await embExpand([x])).find(function(e){ return e.part === sp.part; }) : { x: x, jobId: s(x.jobId), part: '' };
+  if (!ent) throw Fail(404, 'No such bid.');
+  const job = await bmJob(ent.jobId), perm = await bmRole(who, job); if (!perm.can) throw Fail(403, perm.why);
+  const rec0 = (await embRecords([ent]))[0]; if (!rec0) throw Fail(404, 'No such bid.');
   if (b.preview) return { ok: true, parts: BPT().view(rec0, 'bids'), summary: BPT().summary(rec0, 'bids') };
   const by = { email: who.email, name: s(who.profile && who.profile.name) || who.email };
   const r = BPT().decide(rec0, 'bids', { accept: b.accept, decline: b.decline, reopen: b.reopen, amounts: b.amounts, reason: b.reason }, by);
@@ -3021,10 +3057,25 @@ async function embBidParts(who, b){
   const st = {}; EMB_STATE.forEach(function(k){ if (r.rec[k] !== undefined) st[k] = clone(r.rec[k]); });
   let hit = false;
   await L.kvCas(L.KEY, function(v){ const l = arr(v); const y = l.find(function(z){ return z && s(z.id) === id; }); if (!y) return undefined;
-    y.siteState = st; if (!y.awarded) y.selected = !!r.rec.accepted; y.siteBy = who.email; y.siteAt = new Date().toISOString(); hit = true; return l; });
+    if (sp.part) { y.siteStateBy = Object.assign({}, y.siteStateBy || {}); y.siteStateBy[sp.part] = st; } else { y.siteState = st; if (!y.awarded) y.selected = !!r.rec.accepted; }
+    y.siteBy = who.email; y.siteAt = new Date().toISOString(); hit = true; return l; });
   if (!hit) throw Fail(404, 'No such bid.');
   const x2 = (await embItems()).find(function(y){ return s(y.id) === id; }) || x;
-  return { ok: true, summary: r.sm, mail: { sent: false, skipped: 'an e-mailed bid — GrayCo never e-mails the sub by itself (tell them yourself, or 🏆 Award in the CRM)' }, record: (await embRecords([x2]))[0] };
+  return { ok: true, summary: r.sm, mail: { sent: false, skipped: 'an e-mailed bid — GrayCo never e-mails the sub by itself (tell them yourself, or 🏆 Award in the CRM)' }, record: (await embRecords([Object.assign({}, ent, { x: x2 })]))[0] };
+}
+/* patch MAILQUOTE: ✎ GrayCo corrects an e-mailed bid's amount / basis / trade on the bid site (staff with the bid role; logged who / when) */
+async function embQuoteEdit(who, b){
+  const sp = embMQ().splitId(s(b.id).replace(/^em_/, '')), L = embLib();
+  const x = (await embItems()).find(function(y){ return s(y.id) === sp.id; }); if (!x) throw Fail(404, 'No such bid.');
+  const job = await bmJob(x.jobId), perm = await bmRole(who, job); if (!perm.can) throw Fail(403, perm.why);
+  let res = null;
+  await L.kvCas(L.KEY, function(v){ const l = arr(v); const y = l.find(function(z){ return z && s(z.id) === sp.id; }); if (!y) return undefined;
+    res = embMQ().edit(y, { amount: b.amount, basis: b.basis, trade: b.trade }, { email: who.email, name: s(who.profile && who.profile.name) || who.email });
+    return res.ok && !res.same ? l : undefined; });
+  if (!res || !res.ok) throw Fail(400, (res && res.error) || 'Could not save.');
+  const x2 = (await embItems()).find(function(y){ return s(y.id) === sp.id; }) || x;
+  const ent = sp.part ? ((await embExpand([x2])).find(function(e){ return e.part === sp.part; }) || { x: x2, jobId: s(x2.jobId), part: '' }) : { x: x2, jobId: s(x2.jobId), part: '' };
+  return { ok: true, changes: res.changes, record: (await embRecords([ent]))[0] };
 }
 
 /* ═══ patch BIDSITEOK: client error reporting — "some subs say it doesnt work". The bid site POSTs its own uncaught errors and its failed calls
@@ -3332,11 +3383,12 @@ exports.handler = async function (event) {
     }
     if (action === 'takeoffs') return J(200, await takeoffsAct(who, body));   /* patch MEASURE */
     if (action === 'invite-send') return J(200, await inviteSend(who, body));
-    if (action === 'bid-perm' || action === 'bid-parts' || action === 'bid-manual' || action === 'bid-invite' || action === 'bid-acct' || action === 'bid-manual-edit' || action === 'bid-manual-withdraw' || action === 'bid-manual-gone') {   /* patch BIDMANUAL */
+    if (action === 'bid-perm' || action === 'bid-parts' || action === 'bid-manual' || action === 'bid-invite' || action === 'bid-acct' || action === 'bid-manual-edit' || action === 'bid-manual-withdraw' || action === 'bid-manual-gone' || action === 'email-bid-quote') {   /* patch BIDMANUAL */   /* patch MAILQUOTE: + email-bid-quote */
       if (!who.isAdmin) return J(403, { error: 'GrayCo staff only.' });
       if (action === 'bid-perm') { const pr = await bmRole(who, await bmJob(body.jobId)); return J(200, { ok: true, can: pr.can, role: pr.role, why: pr.why || '', trades: BPT().TRADES, via: BPT().VIA }); }
       if (action === 'bid-acct') return J(200, Object.assign({ ok: true }, await bmAccount({ email: body.email, company: body.company, phone: body.phone }), okEmail(low(body.email)) && await bmCustomer(low(body.email)) ? { customer: true } : {}));
       if (action === 'bid-parts') return J(200, await bidParts(who, body));
+      if (action === 'email-bid-quote') return J(200, await embQuoteEdit(who, body));   /* patch MAILQUOTE */
       if (action === 'bid-manual') return J(200, await bidManual(who, body));
       if (action === 'bid-manual-edit') return J(200, await bidManualEdit(who, body));   /* patch MANUALBID */
       if (action === 'bid-manual-withdraw') return J(200, await bidManualWithdraw(who, body));
