@@ -686,7 +686,7 @@ function loadView(){
     /* patch GCPORTAL: a company client is greeted by its name ("A & B Construction Co., Inc. — your project", never "Hi A") */
     $('hi').textContent = c.company && c.name ? c.name + (LANG === 'es' ? ' — su proyecto' : ' — your project') : (LANG === 'es' ? 'Hola ' : 'Hi ') + (c.firstName || (LANG === 'es' ? '' : 'there')) + (LANG === 'es' ? ' — su proyecto' : ' — your project');
     try { document.body.classList.toggle('gc-variant', V.variant === 'gc'); } catch (e) {}   /* patch GCPORTAL: the GC (we are the sub) portal */
-    try { var SHW = V.show || {}; ['plans', 'heard', 'review', 'referral', 'project', 'myhome', 'super', 'pay', 'photos', 'docs'].forEach(function(k){ document.body.classList.toggle('ps-off-' + k, SHW[k] === false); });
+    try { var SHW = V.show || {}; ['plans', 'heard', 'review', 'referral', 'project', 'myhome', 'super', 'pay', 'photos', 'docs', 'checklist', 'updates', 'needs', 'choices'].forEach(function(k){ document.body.classList.toggle('ps-off-' + k, SHW[k] === false); });
       document.body.classList.toggle('ps-com', SHW.commercial === true); if (SHW[TAB] === false && /^(pay|photos|docs)$/.test(TAB)) TAB = 'home'; } catch (e) {}   /* patch PORTALSEE: what this customer sees; ps-com = "property" words */
     $('jobName').textContent = j.name || 'Your project';
     $('jobSub').textContent = [j.address, j.po ? 'Job ' + j.po : ''].filter(Boolean).join(' · ');
@@ -784,7 +784,7 @@ function photosButton(){
     h('span', { style: 'flex:1 1 auto;display:flex;flex-direction:column;gap:2px;text-align:left' }, [h('span', { text: tr('seeAll') }), h('span', { class: 'muted', style: 'color:#C9D3DF', text: tr('photosAll') })]),
     h('span', { 'aria-hidden': 'true', style: 'color:#D4A017;font-size:20px', text: '›' })]);
 }
-function updates(){ var posts = V.posts || []; return card('Updates from your team', posts.length ? posts.slice(0, 10).map(postEl) : [h('div', { class: 'empty', text: 'Your Project Manager posts updates and photos here.' })]); }
+function updates(){ var posts = V.posts || []; if (!posts.length || (V.show && V.show.updates === false)) return null; return card('Updates from your team', posts.slice(0, 10).map(postEl)); }   /* patch PORTALFIX (PORTALJOB): no empty "posts updates here" card; the job's switch hides it */
 function reviewCard(){
   if (!(V.showReview && V.review)) return null;
   return card('Thank you for choosing GrayCo!', [
