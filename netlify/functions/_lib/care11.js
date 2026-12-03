@@ -56,6 +56,7 @@ function ymd(v){ const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s(v)); if (m) return 
 function env(k){ return String(process.env[k] == null ? '' : process.env[k]).trim(); }
 function nowIso(){ return new Date().toISOString(); }
 function newToken(){ return crypto.randomBytes(32).toString('base64url'); }
+function GN(){ return require('./greetname.js'); }   /* patch GREETCO: who a message is addressed to (never a split company name) */
 function firstName(n){ n = s(n).replace(/^(mr|mrs|ms|dr)\.?\s+/i, ''); const w = n.split(/[\s,&]+/)[0] || ''; return /^[A-Za-z][A-Za-z'-]{1,20}$/.test(w) ? w[0].toUpperCase() + w.slice(1).toLowerCase() : ''; }
 function L(){ return require('../bid-inbox.js')._lib; }
 let CORE = null; function core(){ return CORE || require('../portal.js')._core; }
@@ -240,7 +241,7 @@ function warrDue(data, state, t){
     const left = daysUntil(w.end, t); if (left < 0 || left > WARR_DAYS) return;
     if (done[s(p.id) + '|' + w.end]) return;
     seen[email] = 1;
-    out.push({ pid: s(p.id), email: email, name: s(p.client || p.customer), first: firstName(p.client || p.customer), pm: s(p.pm), end: w.end, years: w.years, title: s(p.name), address: s(p.address) });
+    out.push({ pid: s(p.id), email: email, name: s(p.client || p.customer), first: GN().hi(p, null, { fallback: '' }), pm: s(p.pm), end: w.end, years: w.years, title: s(p.name), address: s(p.address) });
   });
   return out;
 }
@@ -405,7 +406,7 @@ async function needsNotifyPm(p, item, pmU, remaining){
   return !!r.ok;
 }
 function needsMail(p, open){
-  const first = firstName(p.client || p.customer);
+  const first = GN().hi(p, null, { fallback: '' });   /* patch GREETCO */
   const subject = 'A quick reminder: we still need a few things from you';
   const html = '<div style="font-family:Arial,Helvetica,sans-serif;max-width:560px;margin:0 auto;color:#14202E;font-size:15px;line-height:1.55">' +
     '<p>Hi ' + esc(first || 'there') + ',</p><p>To keep your project moving, we still need:</p><ul>' + open.map(function(x){ return '<li><b>' + esc(x.label) + '</b>' + (x.note ? ' — ' + esc(x.note) : '') + '</li>'; }).join('') + '</ul>' +

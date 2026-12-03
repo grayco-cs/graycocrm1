@@ -96,6 +96,7 @@ function keyHeaders(k){ return isJwt(k) ? { apikey: k, Authorization: 'Bearer ' 
 function H(extra){ return Object.assign(keyHeaders(svcKey()), { 'Content-Type': 'application/json' }, extra || {}); }
 function esc(v){ return s(v).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
 function firstName(v){ return s(v).split(/[\s,&]+/)[0] || ''; }
+function GN(){ return require('./_lib/greetname.js'); }   /* patch GREETCO: who a message is addressed to (never a split company name) */
 function mailOff(){ return process.env.PORTAL_MAIL_OFF === '1' || process.env.PORTAL_MAIL_OFF === 'true'; }
 function okEmail(v){ return /^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(s(v)); }
 function needsApproval(){ return process.env.PORTAL_AUTO_EMAIL !== '1'; }
@@ -293,7 +294,7 @@ async function request(body, who){
     return { status: 200, out: { ok: true, id: r.id, queued: false, noEmail: true } };
   }
   const amt = r.amount != null ? '<p style="font-size:15px"><b>' + (kind === 'change_order' ? 'Change to your contract: ' : 'Amount: ') + esc(usd(r.amount)) + '</b></p>' : '';
-  const html = '<p>Hi ' + esc(firstName(p.client) || 'there') + ',</p><p>' + esc(pm ? pm.name : 'Your Project Manager') + ' sent you ' + (kind === 'change_order' ? 'a change order' : kind === 'doc' ? 'a paper' : 'your ' + label.toLowerCase()) + ' for <b>' + esc(T(p.name)) + '</b>: <b>' + esc(T(title)) + '</b>.</p>' + amt +
+  const html = '<p>Hi ' + esc(GN().hi(p)) + ',</p><p>' + esc(pm ? pm.name : 'Your Project Manager') + ' sent you ' + (kind === 'change_order' ? 'a change order' : kind === 'doc' ? 'a paper' : 'your ' + label.toLowerCase()) + ' for <b>' + esc(T(p.name)) + '</b>: <b>' + esc(T(title)) + '</b>.</p>' + amt +
     '<p>Please look it over and sign it in your GrayCo Portal — it takes a minute, on your phone or computer.</p>' +
     '<p style="text-align:center;margin:22px 0"><a href="' + core().LINK_PH + '" style="background:#D4A017;color:#0F1D2F;font-weight:bold;text-decoration:none;padding:13px 22px;border-radius:10px;display:inline-block">Review and sign</a></p>' +
     '<p style="font-size:13px;color:#55626F">Questions? Call ' + esc(pm ? pm.name : 'us') + (pm && pm.phone ? ' at ' + esc(pm.phone) : '') + ' or the office at ' + OFFICE_PHONE + '. You get a copy of what you sign.</p>';
@@ -318,7 +319,7 @@ async function request(body, who){
     await core().officeTodo('portal_sign_many_' + pid + '_' + made[0].id, '✍️ ' + made.length + ' paper' + (made.length === 1 ? '' : 's') + ' to sign in ' + (s(p.client) || 'the customer') + '\'s portal — ' + T(p.name), 'No customer e-mail on file. They wait in their GrayCo Portal (Home → ✍️ Papers to sign): ' + made.map(function(x){ return T(x.title); }).join(', ') + '. Call or text them the portal link.');
     return { status: 200, out: { ok: true, made: made.length, mailed: false, noEmail: true } };
   }
-  const html = '<p>Hi ' + esc(firstName(p.client) || 'there') + ',</p><p>Your papers for <b>' + esc(T(p.name)) + '</b> are ready in your GrayCo Portal:</p><ul>' + made.map(function(x){ return '<li>' + esc(T(x.title)) + '</li>'; }).join('') + '</ul>' +
+  const html = '<p>Hi ' + esc(GN().hi(p)) + ',</p><p>Your papers for <b>' + esc(T(p.name)) + '</b> are ready in your GrayCo Portal:</p><ul>' + made.map(function(x){ return '<li>' + esc(T(x.title)) + '</li>'; }).join('') + '</ul>' +
     '<p>Please read them and sign — it takes a minute, on your phone or computer. You get a copy of everything you sign.</p>' +
     '<p style="text-align:center;margin:22px 0"><a href="' + core().LINK_PH + '" style="background:#D4A017;color:#0F1D2F;font-weight:bold;text-decoration:none;padding:13px 22px;border-radius:10px;display:inline-block">Review and sign</a></p>' +
     '<p style="font-size:13px;color:#55626F">Questions? Call ' + esc(pm ? pm.name : 'us') + (pm && pm.phone ? ' at ' + esc(pm.phone) : '') + ' or the office at ' + OFFICE_PHONE + '.</p>';
@@ -506,7 +507,7 @@ async function sign(event, pid, body){
     html: shell(jobName, '<p>' + esc(name) + ' signed the ' + esc(label.toLowerCase()) + ' <b>' + esc(T(r.title)) + '</b>' + (r.amount != null ? ' (' + esc(usd(r.amount)) + ')' : '') + ' in the customer portal (' + esc(central(at)) + ').</p>' + (pickLine ? '<p><b>' + esc(pickLine.trim()) + '</b></p>' : '') + '<p>The signed copy is in the job\'s documents in the CRM.</p>') });
   const to = custEmail(p);
   if (okEmail(to)) custMail = await resend({ to: to, replyTo: pm && /@grayco-cs\.com$/i.test(pm.email) ? pm.email : '', subject: 'Your signed ' + label.toLowerCase() + ' — ' + jobTag(p, T),
-    html: shell(jobName, '<p>Hi ' + esc(firstName(customer)) + ',</p><p>Thank you! You signed <b>' + esc(T(r.title)) + '</b> in your GrayCo Portal. Your copy is attached and is always in your portal.</p><p>Questions? Call ' + esc(pm ? pm.name : 'us') + (pm && pm.phone ? ' at ' + esc(pm.phone) : '') + ' or the office at ' + OFFICE_PHONE + '.</p>'),
+    html: shell(jobName, '<p>Hi ' + esc(GN().hi(p)) + ',</p><p>Thank you! You signed <b>' + esc(T(r.title)) + '</b> in your GrayCo Portal. Your copy is attached and is always in your portal.</p><p>Questions? Call ' + esc(pm ? pm.name : 'us') + (pm && pm.phone ? ' at ' + esc(pm.phone) : '') + ' or the office at ' + OFFICE_PHONE + '.</p>'),
     attachments: [{ filename: docName.replace(/[^\w .()-]+/g, '-'), content: pdf.toString('base64') }] });
   return { status: 200, out: { ok: true, ref: sigId, copy: !!docRef, emailed: !!custMail.ok, pmTold: !!pmMail.ok } };
 }
@@ -568,7 +569,7 @@ const SIGNED_ST = /^(active|approved|in.?progress|scheduled|contract|signed|sold
 const DEAD = /lost|dead|cancel|declin|no.?bid|not.?bidding/i;
 function fuHtml(p, T, pm, n, r){
   const what = r ? (r.kind === 'contract' ? 'contract' : 'estimate') : 'estimate';
-  return '<p>Hi ' + esc(firstName(p.client) || 'there') + ',</p><p>' + (n === 1 ? 'Just checking in on the ' + what + ' we sent for <b>' + esc(T(p.name)) + '</b>. Do you have any questions, or anything you would like us to change?'
+  return '<p>Hi ' + esc(GN().hi(p)) + ',</p><p>' + (n === 1 ? 'Just checking in on the ' + what + ' we sent for <b>' + esc(T(p.name)) + '</b>. Do you have any questions, or anything you would like us to change?'
     : 'Following up on your ' + what + ' for <b>' + esc(T(p.name)) + '</b>. We would love to get you on the schedule.') + '</p>' +
     '<p>You can look it over' + (r ? ' and sign it' : '') + ' in your GrayCo Portal:</p>' +
     '<p style="text-align:center;margin:22px 0"><a href="' + core().LINK_PH + '" style="background:#D4A017;color:#0F1D2F;font-weight:bold;text-decoration:none;padding:13px 22px;border-radius:10px;display:inline-block">Open my ' + what + '</a></p>' +

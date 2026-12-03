@@ -1266,7 +1266,7 @@ async function questionsFor(pids){
    🏖 Away cover, quiet hours, one per 5 minutes per thread). The link opens the job's portal editor in the CRM. */
 const CMN = { run: function(who, b){ return require('./_lib/jobmsgnotify.js').run(who, b); } };
 async function custMsgNotify(p, msgId, text){
-  const first = s(p.client).split(/\s+/)[0] || 'The customer';
+  const first = require('./_lib/greetname.js').who(p) || 'The customer';   /* patch GREETCO: "Head Start", never "Head" */
   return CMN.run({ email: 'customer@portal.invalid', name: first }, { pid: s(p.id), msgId: s(msgId), text: '💬 Portal: ' + clip(text, 1900), head: first + ' (customer portal) on ' + (s(p.name) || 'a job'), link: (s(process.env.CRM_URL) || 'https://crm.grayco-cs.com').replace(/\/$/, '') + '/?portaled=' + encodeURIComponent(s(p.id)) });
 }
 async function pHome(ctx){
@@ -2140,7 +2140,7 @@ async function customerAction(action, body, pids, event){
     if (body.preview === true) throw Fail(400, 'This is a preview — messages are sent from the customer\'s own portal.');
     const text = clip(body.text, 4000); if (!text) throw Fail(400, 'Type a message.');
     let tmA = null; try { const ss = event && !TOKEN_RE.test(s(gcHeader(event, 'x-portal-token'))) ? await sessionOf(gcHeader(event, 'x-portal-session')) : null; tmA = await teamMemberBySession(ss, 'customer'); } catch (e) { tmA = null; }   /* patch PORTALTEAM */
-    const cid = await msgInsert(p.id, 'c', 'them', tmA ? s(tmA.name) : (s(p.client).split(/\s+/)[0] || 'Customer'), text, []);
+    const cid = await msgInsert(p.id, 'c', 'them', tmA ? s(tmA.name) : (require('./_lib/greetname.js').who(p) || 'Customer'), text, []);
     /* patch PORTALPOL (owner 11/19: "questions are answered in the portal"): the customer's answer / message tells the job's PM (a STAFF
        notification: phone push + staff text alert, _lib/jobmsgnotify.js; no PM → the owners). Nothing goes to the customer. */
     let notified = null; try { notified = await custMsgNotify(p, cid, text); } catch (e) { notified = { ok: false }; }
@@ -2379,7 +2379,7 @@ async function staffAction(action, body, who){
       /* the welcome note (the PM's click is the approval): by text when Twilio is set up, else from the PM's own phone */
       const link = portalBase() + '/#t=' + linkRow.token;
       const firstName = s(p.client).split(/\s+/)[0];
-      const msg = 'Hi ' + (firstName || 'there') + ', this is GrayCo. Your project page: ' + link + ' — or sign in at ' + portalBase().replace(/^https:\/\//, '') + ' · ' + (phone && !email ? 'Phone: ' + phone : 'E-mail: ' + email) + (ch ? ' · Password: the one you chose' : ' · Your password is your first name: ' + (firstName.replace(/[^A-Za-z0-9'-]/g, '') || first || 'your first name') + ' (you can change it after you sign in).');   /* patch CUSTPORTAL (owner 11/02) */
+      const msg = 'Hi ' + require('./_lib/greetname.js').greet(data, p) + ', this is GrayCo. Your project page: ' + link + ' — or sign in at ' + portalBase().replace(/^https:\/\//, '') + ' · ' + (phone && !email ? 'Phone: ' + phone : 'E-mail: ' + email) + (ch ? ' · Password: the one you chose' : ' · Your password is your first name: ' + (firstName.replace(/[^A-Za-z0-9'-]/g, '') || first || 'your first name') + ' (you can change it after you sign in).');   /* patch CUSTPORTAL (owner 11/02) */
       out.message = msg;
       let smsNo = false; try { const SC = require('./_lib/smsconsent.js'); smsNo = SC.statusFor({ projects: [p] }, phone, await SC.registry()) === 'no' || (await SC.live(phone)) === 'no'; } catch (e) {}   /* patch SMSCONSENT: declined → the PM sends it from their own phone */
       if (phone && textReady() && !smsNo && body.via !== 'pm-phone') { let pk = null; try { pk = await require('./_lib/smsalert.js').custFrom(phone); } catch (e) {}   /* patch LOCALNUMS: the PM's welcome goes out on the customer's local number */

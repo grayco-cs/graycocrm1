@@ -87,6 +87,7 @@ function H(extra){ return Object.assign(keyHeaders(svcKey()), { 'Content-Type': 
 function esc(v){ return s(v).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
 function usd(n){ return '$' + money(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
 function firstName(v){ return s(v).split(/\s+/)[0] || ''; }
+function GN(){ return require('./_lib/greetname.js'); }   /* patch GREETCO: who a message is addressed to (never a split company name) */
 function mailOff(){ return process.env.PORTAL_MAIL_OFF === '1' || process.env.PORTAL_MAIL_OFF === 'true'; }
 function okEmail(v){ return /^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(s(v)); }
 function portalCore(){ return require('./portal.js')._core; }   /* the approvals list, the office to-dos, the shared-list writer */
@@ -556,7 +557,7 @@ async function record(event, row, body, J, kind){
   const to = s(J.p.clientEmail || J.p.customerEmail || J.p.email);
   const jobTagSel = [s(J.p.autoPO || J.p.po) ? 'PO ' + s(J.p.autoPO || J.p.po) : '', jobName, s(J.p.address || J.p.jobAddress)].filter(Boolean).join(' \u00b7 ');   /* owner 10/21: the job in every subject; replies go to the PM */
   if (okEmail(to)) custMail = await resend({ to: to, replyTo: /@grayco-cs\.com$/i.test(pmEmail || '') ? pmEmail : '', subject: 'Your ' + (kind === 'sign' ? 'signed ' : '') + 'selections — ' + jobTagSel,
-    html: mailShell(jobName, '<p>Hi ' + esc(firstName(customer || name) || 'there') + ',</p><p>Thank you! ' + (kind === 'sign' ? 'You signed these selections' : 'You chose these selections') + ' in your GrayCo Portal:</p><ul>' + items.map(function(x){ return '<li>' + esc(x.title) + ': <b>' + esc(x.label) + '</b></li>'; }).join('') + '</ul><p>Your copy is attached and is always in your portal. Questions? Call ' + esc(pmName || 'us') + ' or the office at ' + OFFICE_PHONE + '.</p>'),
+    html: mailShell(jobName, '<p>Hi ' + esc(GN().hi(J.p)) + ',</p><p>Thank you! ' + (kind === 'sign' ? 'You signed these selections' : 'You chose these selections') + ' in your GrayCo Portal:</p><ul>' + items.map(function(x){ return '<li>' + esc(x.title) + ': <b>' + esc(x.label) + '</b></li>'; }).join('') + '</ul><p>Your copy is attached and is always in your portal. Questions? Call ' + esc(pmName || 'us') + ' or the office at ' + OFFICE_PHONE + '.</p>'),
     attachments: [{ filename: docName.replace(/[^\w .()-]+/g, '-'), content: pdf.toString('base64') }] });
   return { status: 200, out: { ok: true, ref: sigId, saved: recs.length, copy: !!docRef, emailed: !!custMail.ok, pmTold: !!pmMail.ok } };
 }
@@ -580,7 +581,7 @@ async function requestSign(pid, who){
       'No customer e-mail on file. The selections the PM picked wait for the customer\'s signature in their portal (Home → Your selections). Call or text them the portal link.');
     return { status: 200, out: { ok: true, todo: true, noEmail: true } };
   }
-  const html = mailShell(jobName, '<p>Hi ' + esc(firstName(J.p.client) || 'there') + ',</p><p>' + esc(pm ? pm.name : 'Your Project Manager') + ' picked these for your job. Please look them over and sign in your GrayCo Portal:</p><ul>' + list + '</ul>' +
+  const html = mailShell(jobName, '<p>Hi ' + esc(GN().hi(J.p)) + ',</p><p>' + esc(pm ? pm.name : 'Your Project Manager') + ' picked these for your job. Please look them over and sign in your GrayCo Portal:</p><ul>' + list + '</ul>' +
     '<p style="text-align:center;margin:22px 0"><a href="' + core.LINK_PH + '" style="background:#D4A017;color:#0F1D2F;font-weight:bold;text-decoration:none;padding:13px 22px;border-radius:10px;display:inline-block">Review and sign</a></p>' +
     '<p style="font-size:13px;color:#55626F">Questions? Call ' + esc(pm ? pm.name : 'us') + ' or the office at ' + OFFICE_PHONE + '.</p>');
   const id = 'appr_sel_' + pid + '_' + key;

@@ -93,6 +93,7 @@ function uid(p){ return p + '_' + Date.now().toString(36) + crypto.randomBytes(4
 function newToken(){ return crypto.randomBytes(32).toString('base64url'); }
 function pidOf(r){ return s(r && (r.pid || r.projectId || r.jobId || r.project_id)); }
 function env(k){ return s(process.env[k]); }
+function GN(){ return require('./greetname.js'); }   /* patch GREETCO: who a message is addressed to (never a split company name) */
 function firstName(n){ n = s(n).replace(/^(mr|mrs|ms|dr)\.?\s+/i, ''); const w = n.split(/[\s,&]+/)[0] || ''; return /^[A-Za-z][A-Za-z'-]{1,20}$/.test(w) ? w[0].toUpperCase() + w.slice(1).toLowerCase() : ''; }
 function portalBase(){ const v = env('PORTAL_BASE_URL').replace(/\/$/, ''); return /^https:\/\//.test(v) ? v : 'https://portal.grayco-cs.com'; }
 function crmBase(){ const v = (env('CRM_URL') || env('SITE_ORIGIN').split(',')[0] || 'https://crm.grayco-cs.com').replace(/\/$/, ''); return /^https:\/\//.test(v) ? v : 'https://crm.grayco-cs.com'; }
@@ -720,7 +721,7 @@ function inspectList(data, t){
     const done = ymd(p.completionDate || p.completedAt || p.endDate); if (done && done > cut) return;
     const ll = llOf(p); if (ll && miles(OFFICE_LL, ll) > radius) return;
     seen[email] = 1;
-    cand.push({ pid: s(p.id), email: email, name: s(p.client || p.customer), first: firstName(p.client || p.customer), pm: s(p.pm), address: s(p.address), ll: ll, roof: /roof|shingle/i.test(s(p.type) + ' ' + s(p.name)) });
+    cand.push({ pid: s(p.id), email: email, name: s(p.client || p.customer), first: GN().hi(p, null, { fallback: '' }), pm: s(p.pm), address: s(p.address), ll: ll, roof: /roof|shingle/i.test(s(p.type) + ' ' + s(p.name)) });
   });
   const withLL = cand.filter(function(c){ return c.ll; });
   return cand.filter(function(c){ return !c.ll || withLL.length < 2 || withLL.some(function(o){ return o !== c && miles(c.ll, o.ll) <= 10; }); });

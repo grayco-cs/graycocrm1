@@ -676,7 +676,7 @@ function loadView(){
     try { coBrand(V.company); } catch (e) {}   /* patch COTRAIN */
     var c = V.customer || {}, j = V.job || {};
     /* patch GCPORTAL: a company client is greeted by its name ("A & B Construction Co., Inc. — your project", never "Hi A") */
-    $('hi').textContent = c.company && c.name ? c.name + (LANG === 'es' ? ' — su proyecto' : ' — your project') : (LANG === 'es' ? 'Hola ' : 'Hi ') + (c.firstName || (LANG === 'es' ? '' : 'there')) + (LANG === 'es' ? ' — su proyecto' : ' — your project');
+    $('hi').textContent = (LANG === 'es' ? 'Hola ' : 'Hi ') + ((LANG === 'es' ? c.greetEs : c.greet) || c.firstName || (c.company && c.name ? c.name : (LANG === 'es' ? '' : 'there'))) + (LANG === 'es' ? ' — su proyecto' : ' — your project');   /* patch GREETCO: the server's greeting for WHO signed in ("Hi Maria" / "Hi Head Start team"), never a split company name */
     try { document.body.classList.toggle('gc-variant', V.variant === 'gc'); } catch (e) {}   /* patch GCPORTAL: the GC (we are the sub) portal */
     try { var SHW = V.show || {}; ['plans', 'heard', 'review', 'referral', 'project', 'myhome', 'super', 'pay', 'photos', 'docs'].forEach(function(k){ document.body.classList.toggle('ps-off-' + k, SHW[k] === false); });
       document.body.classList.toggle('ps-com', SHW.commercial === true); if (SHW[TAB] === false && /^(pay|photos|docs)$/.test(TAB)) TAB = 'home'; } catch (e) {}   /* patch PORTALSEE: what this customer sees; ps-com = "property" words */
