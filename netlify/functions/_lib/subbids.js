@@ -104,4 +104,48 @@ function subName(mail){
 
 /* patch BIDSEND: a sub sending its own number ("our price is attached") */
 function isSubBid(mail){ return SUB_BID.test(s(mail && mail.subject) + '\n' + s(mail && mail.text).slice(0, 1500)); }
-module.exports = { isBidInvite, isInviteForBids, isSubBid, matchJob, subName, words, streetKey, INVITE, HOMEOWNER };
+
+/* ── patch BIDSITEOK (owner 12/3: "if nick or me forward a bid from someone from our email to bids@ will that bid go
+   directly into the bid portal"): a bid FORWARDED to bids@ by GrayCo staff (any @grayco-cs.com address — by domain,
+   never by name) is the ORIGINAL sender's bid. unforward(mail) reads the forwarded header block (Gmail
+   "---------- Forwarded message ---------", Outlook "From: … Sent: …" / "-----Original Message-----", Apple
+   "Begin forwarded message:") and returns a copy of the e-mail with from = the original sender, subject = the original
+   subject, text = the original body (then the staff note), and fwdBy = the staff forwarder. The files stay as they are.
+   Not a staff forward (or no readable original sender) → the same e-mail back, unchanged. The staff forwarder is never
+   the bidder. */
+function isStaffEmail(e){ return /@(?:[a-z0-9-]+\.)*grayco-cs\.com$/i.test(low(e)); }
+const FWD_MARK = /(?:^|\n)[ \t>]*(?:-{2,}\s*(?:Forwarded message|Original Message)\s*-{2,}|_{8,}|Begin forwarded message:)[^\n]*/i;
+const HDR = /^[ \t>]*\*?(From|Sent|Date|To|Cc|Subject|Reply-To)\s*:\*?\s*(.*)$/i;
+function unforward(mail){
+  const from = (mail && mail.from) || {};
+  if (!mail || !isStaffEmail(from.email)) return mail;
+  const t = s(mail.text).replace(/\r\n?/g, '\n');
+  let at = -1; const mk = FWD_MARK.exec(t);
+  if (mk) at = mk.index + (mk[0][0] === '\n' ? 1 : 0);
+  else { const m = /(?:^|\n)[ \t>]*\*?From:\*?[^\n]*\n[ \t>]*\*?(?:Sent|Date):/i.exec(t); if (m) at = m.index + (m[0][0] === '\n' ? 1 : 0); }
+  if (at < 0) return mail;
+  const lines = t.slice(at).split('\n'); let i = mk ? 1 : 0;
+  while (i < lines.length && !s(lines[i])) i++;
+  const hdr = {}; let last = '';
+  for (; i < lines.length; i++) {
+    const L = lines[i]; if (!s(L)) { if (Object.keys(hdr).length) break; continue; }
+    const h = HDR.exec(L);
+    if (h) { last = h[1].toLowerCase(); if (last === 'sent') last = 'date'; if (!hdr[last]) hdr[last] = s(h[2]); }
+    else if (last && Object.keys(hdr).length && /^\s/.test(L)) hdr[last] += ' ' + s(L);   /* a wrapped header line */
+    else break;
+  }
+  const fl = s(hdr.from), em = fl.match(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/i);
+  if (!em || isStaffEmail(em[0])) return mail;
+  const email = low(em[0]);
+  const name = fl.replace(/\[mailto:[^\]]*\]|<[^>]*>|\([^)]*@[^)]*\)/gi, '').replace(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/gi, '').replace(/["*]/g, '').replace(/\s+/g, ' ').trim();
+  const body = lines.slice(i).join('\n').replace(/^\s+/, '');
+  const note = t.slice(0, at).trim();
+  const subj = s(hdr.subject) || s(mail.subject).replace(/^\s*(?:(?:fwd?|fw)\s*:\s*)+/i, '');
+  return Object.assign({}, mail, {
+    from: { email, name, domain: email.split('@')[1] },
+    subject: subj,
+    text: body + (note ? '\n\n[Forwarded by ' + (s(from.name) || low(from.email)) + ']\n' + note : ''),
+    fwdBy: { email: low(from.email), name: s(from.name) }
+  });
+}
+module.exports = { isBidInvite, isInviteForBids, isSubBid, matchJob, subName, words, streetKey, unforward, isStaffEmail, INVITE, HOMEOWNER };
