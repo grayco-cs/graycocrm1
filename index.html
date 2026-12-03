@@ -8314,7 +8314,7 @@ W.__GC_STATUSFIX__ = { isTerm:isTerm, norm:norm, sig:sig, stampChanged:stampChan
   firstYear:firstYear, jobYearOf:jobYearOf, stats:function(){ return Object.assign({}, stats); }, _last:LAST };
 })(window);
 </script>
-<!-- GrayCo CRM Build: 33.401-2026-12-03-r76 -->
+<!-- GrayCo CRM Build: 33.402-2026-12-03-r77 -->
 <script>
 /* ===== PERFORMANCE GOVERNOR (must run first) — tames dozens of timers + observers ===== */
 (function(){
@@ -9286,7 +9286,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   window.GC.isUserActive = function(){ return window.__GC_IS_ACTIVE__; };
 
   console.log("[GC] Conservative perf guards active.");
-  console.log("[GC] Build 33.401-2026-12-03-r76");
+  console.log("[GC] Build 33.402-2026-12-03-r77");
   console.log("[GC] Paid-to-date badges DISABLED — use 💎 → 💰 Project Payments.");
 })();
 
@@ -9334,7 +9334,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   // This used to do parseInt("33.1-2026-07-10-v71") -> 33 and compare it against
   // a unix timestamp, so the test was always false and the update bar NEVER
   // appeared. Anyone leaving the CRM open kept running an old build forever.
-  var BUILD_ID = "33.401-2026-12-03-r76"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
+  var BUILD_ID = "33.402-2026-12-03-r77"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
   window.__GC_BUILD_ID__ = BUILD_ID;
   try{ localStorage.setItem('gc_build_id', BUILD_ID); }catch(e){}
 
@@ -235702,7 +235702,9 @@ function progress(pid){ var el = D.querySelector('#gc-bp-card [data-bp-arcmsg]')
 function jobPage(){ return [].some.call(D.querySelectorAll('main button'), function(b){ return /^\s*←\s*All Projects\s*$/.test(b.textContent || ''); }); }
 function anchor(){
   var strip = [].slice.call(D.querySelectorAll('main button, #root button')).filter(function(x){ return /^Files & Docs \(/.test(s(x.textContent)); })[0];
-  if (strip && strip.parentElement && strip.parentElement.parentNode) return { before: strip.parentElement };
+  if (strip && strip.parentElement && strip.parentElement.parentNode) { /* patch BPLOWER: under the open tab's content (owner 12/3) */
+    var tc = strip.parentElement.nextElementSibling; while (tc && tc.id === 'gc-bp-card') tc = tc.nextElementSibling;
+    return tc ? { after: tc } : { before: strip.parentElement }; }
   var row = D.getElementById('_gcCCLinkRow'); if (row && row.parentNode) return { after: row };
   var h1 = D.querySelector('main h1') || D.querySelector('h1'); return h1 && h1.parentNode ? { after: h1 } : null;
 }
