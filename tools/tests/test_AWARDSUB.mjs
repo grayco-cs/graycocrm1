@@ -181,8 +181,12 @@ ok('C17 the award taken off → the row archived (Removed, removedBy "award canc
 /* the Estimate Builder: 👷 a Sub per trade group */
 let ui = 'api';
 try {
-  await C.ev(() => window._gcEST3.open('EST_c1'));
-  const chip = await until(() => C.ev(() => { const b = [...document.querySelectorAll('#gc-aws-strip [data-aws="pick"]')].find(x => x.getAttribute('data-t') === 'Flooring'); return b && b.offsetParent ? b.textContent : null; }), 12000);
+  for (let k = 0; k < 3; k++) {   /* the builder loads the estimate's lines a moment after it opens */
+    await C.ev(() => window._gcEST3.open('EST_c1'));
+    if (await until(() => C.ev(() => typeof lines !== 'undefined' && lines.length > 0), 12000)) break;
+    await C.ev(() => window._setView('projects')); await sleep(800);
+  }
+  const chip = await until(() => C.ev(() => { const b = [...document.querySelectorAll('#gc-aws-strip [data-aws="pick"]')].find(x => x.getAttribute('data-t') === 'Flooring'); return b && b.offsetParent ? b.textContent : null; }), 30000);
   if (chip) {
     ok('C18 the builder shows an optional chip per trade group ("Flooring ＋ Sub" until used)', /Flooring\s*＋ Sub/.test(chip), chip);
     await C.ev(() => [...document.querySelectorAll('#gc-aws-strip [data-aws="pick"]')].find(x => x.getAttribute('data-t') === 'Flooring').click());
@@ -192,7 +196,7 @@ try {
     ui = 'ui';
   }
 } catch (e) { console.log('builder UI: ' + e.message); }
-if (ui === 'api') { ok('C18/19 (builder UI not reachable here — the API)', true); await C.ev(() => window._gcAwardSub.setPick('PJC', 'Flooring', 'SUBflr')); }
+if (ui === 'api') { ok('C18 the builder shows an optional chip per trade group', false, await C.ev(() => { let es = null; try { es = window._gcEST3.status(); } catch (e) {} return { lines: !!document.getElementById('est-lines'), vis: !!(document.getElementById('est-lines') || {}).offsetParent, strip: !!document.getElementById('gc-aws-strip'), sess: es && es.session, view: es && es.view, n: (typeof lines !== 'undefined' ? lines.length : -1) }; })); await C.ev(() => window._gcAwardSub.setPick('PJC', 'Flooring', 'SUBflr')); }
 const pc = await until(async () => { const p = await proj('PJC'); return p && p.tradeSubs && p.tradeSubs.flooring && p.tradeSubs.flooring.subId === 'SUBflr' ? p : null; }, 10000);
 ok('C20 the pick → the job\'s one selection for the trade (project.tradeSubs, from estimate); not on project.subs before the win', !!pc && pc.tradeSubs.flooring.from === 'estimate' && !(pc.subs || []).some(r => r.subId === 'SUBflr'), pc && pc.tradeSubs);
 const chip2 = await until(() => C.ev(() => { const b = [...document.querySelectorAll('#gc-aws-strip [data-aws="pick"]')].find(x => x.getAttribute('data-t') === 'Flooring'); return b && /Sub:/.test(b.textContent) ? b.textContent : ''; }), 8000);
