@@ -147,6 +147,7 @@ function ymd(v){
 }
 function clip(v, n){ const t = s(v); return t.length > n ? t.slice(0, n - 1) + '…' : t; }
 function firstName(v){ return s(v).split(/\s+/)[0] || ''; }
+function GN(){ return require('./_lib/greetname.js'); }   /* patch GREETCO: who a message is addressed to (never a split company name) */
 function pidOf(r){ return s(r && (r.pid || r.projectId || r.jobId || r.project_id)); }
 function arr(v){
   if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { return []; } }
@@ -1047,7 +1048,7 @@ async function buildView(data, p, opts){
   const view = {
     ok: true,
     office: { phone: OFFICE_PHONE },
-    customer: { name: clip(clientName || cust.name, 80), firstName: firstName(clientName || cust.name),
+    customer: { name: clip(clientName || cust.name, 80), firstName: GN().greet(data, p, { fallback: '' }),
       address: clip(p.address || p.jobAddress || cust.address, 160),
       phone: clip(p.clientPhone || p.customerPhone || p.phone || cust.phone, 40),
       email: clip(p.clientEmail || p.customerEmail || p.email || cust.email, 120) },
@@ -1081,7 +1082,7 @@ async function buildView(data, p, opts){
   }
   /* patch GCPORTAL: the company client is greeted by its name; a GC job gets the GC variant — commercial sub stages, no homeowner
      offers (GrayCo Care, My home, referral, review ask, the residential warranty), GrayCo's own COI / W-9 (shared with GCs) */
-  if (clientIsCompany(data, p)) { view.customer.company = true; view.customer.firstName = ''; }
+  if (clientIsCompany(data, p)) { view.customer.company = true; }   /* patch GREETCO: firstName stays the greeting word ("Head Start team" / the contact) */
   const style = portalStyle(data, p);
   view.variant = style.gc ? 'gc' : 'home';
   if (style.gc) {
@@ -1580,7 +1581,7 @@ async function tokenRow(token){
    it may open; a link turned off in the CRM closes that job (and with no link left, the session). */
 async function sessionRow(sessTok, pid){
   const id = crypto.createHash('sha256').update(sessTok).digest('hex');
-  const r = await fetch(sbUrl() + '/rest/v1/gc_portal_session?select=kind,links,expires_at,revoked&id=eq.' + id, { headers: H() });
+  const r = await fetch(sbUrl() + '/rest/v1/gc_portal_session?select=kind,links,expires_at,revoked,ident&id=eq.' + id, { headers: H() });
   if (!r.ok) return null;
   const ses = ((await r.json()) || [])[0];
   if (!ses || ses.kind !== 'customer' || ses.revoked === true || Date.parse(ses.expires_at) < Date.now()) return null;
@@ -1589,7 +1590,9 @@ async function sessionRow(sessTok, pid){
   const q = await fetch(sbUrl() + '/rest/v1/gc_portal?select=token,project_id,revoked,last_viewed_at&revoked=eq.false&token=in.(' + links.map(function(t){ return '"' + t + '"'; }).join(',') + ')', { headers: H() });
   if (!q.ok) return null;
   const live = (await q.json()) || [];
-  return live.find(function(x){ return String(x.project_id) === String(pid); }) || (!pid && live.length === 1 ? live[0] : null);
+  const hit = live.find(function(x){ return String(x.project_id) === String(pid); }) || (!pid && live.length === 1 ? live[0] : null);
+  if (hit) hit.ident = ses.ident || null;   /* patch GREETCO: who signed in (portal-access.js: an HMAC of their e-mail / phone) */
+  return hit;
 }
 /* what went wrong, in plain words (shown on the job card) */
 function dbError(status, what){
@@ -1778,7 +1781,7 @@ function invoiceDoc(data, p, r){
     .filter(function(l){ return l.desc || l.amt; });
   if (!lines.length) lines = [{ desc: s(r.desc || r.description || r.drawType || 'Invoice'), amt: total }];
   return { number: invNumber(r), date: ymd(r.date || r.sentDate || r.created || r.savedAt), due: ymd(r.dueDate || r.due), terms: s(r.terms),
-    status: invCustStatus(r, bal), client: clip(clientName || cust.name, 80), address: clip(p.address || p.jobAddress || cust.address, 160),
+    status: invCustStatus(r, bal), client: clip(clientName || cust.name, 80), greet: GN().greet(data, p), address: clip(p.address || p.jobAddress || cust.address, 160),
     email: clip(p.clientEmail || p.customerEmail || p.email || cust.email, 120), job: clip(p.name, 90), jobAddress: clip(p.address || p.jobAddress, 160),
     po: clip(p.autoPO || r.po || p.po, 20), lines: lines, total: total, paid: money(Math.max(0, total - bal)), balance: bal, isFinal: invFinal(r),
     pm: clip(pmName, 60), pmPhone: clip(pmUser.phone || pmUser.cell || pmUser.mobile || '', 40) };
@@ -1810,7 +1813,7 @@ function invoiceMailHtml(doc, pmPhone){
     '<img src="' + esc((String(process.env.LOGO_BASE_URL || '').trim() || 'https://crm.grayco-cs.com').replace(/\/$/, '') + '/portal-logo.png') + '" alt="GrayCo Construction Services" width="180" style="display:block;margin:0 auto 6px">' +
     '<div style="font-size:18px;font-weight:bold">' + esc(doc.job) + '</div></div>' +
     '<div style="background:#fff;border:1px solid #E2DCCD;border-top:none;padding:20px;border-radius:0 0 12px 12px">' +
-    '<p style="font-size:15px">Hi ' + esc(firstName(doc.client) || 'there') + ',</p>' +
+    '<p style="font-size:15px">Hi ' + esc(doc.greet || 'there') + ',</p>' +
     '<p style="font-size:15px;line-height:1.5">Your ' + (doc.isFinal ? 'final ' : '') + 'invoice from GrayCo is attached \u2014 open it in any browser on your phone or computer; its \u2b07\ufe0f Download PDF button saves it as a PDF.</p>' +   /* patch CUSTPORTAL: the attachment is the CRM's own invoice */
     '<p style="font-size:15px;line-height:1.5"><b>Invoice #' + esc(doc.number) + ' \u2014 ' + usd(doc.total) + '</b>' + (doc.balance !== doc.total ? ' (balance due ' + usd(doc.balance) + ')' : '') + (doc.due ? '<br>Due ' + esc(doc.due) : '') + '</p>' +
     '<p style="font-size:15px;line-height:1.5">How to pay: a <b>check</b> made out to GrayCo Construction Services, or <b>cash</b> \u2014 hand it to ' + esc(doc.pm || 'your Project Manager') + '. Or <b>direct deposit</b> — call (901) 585-0944 or e-mail billing@grayco-cs.com for our bank details. Every way to pay (and card payments, once GrayCo takes them) is on the Payments tab of your portal.</p>' +
@@ -3088,7 +3091,7 @@ async function autaiQueue(body, who){
 }
 function autaiReceiptHtml(doc, amt, date, method){   /* the body: _lib/brand.js puts the GrayCo shell around it */
   return '<p style="margin:0 0 4px;font-size:12px;font-weight:bold;letter-spacing:.06em;color:#D4A017">PAYMENT RECEIVED — THANK YOU</p>' +
-    '<p>Hi ' + esc(firstName(doc.client) || 'there') + ',</p>' +
+    '<p>Hi ' + esc(doc.greet || 'there') + ',</p>' +
     '<p>We received your payment of <b>' + usd(amt) + '</b>' + (date ? ' on ' + esc(date) : '') + (method ? ' (' + esc(method) + ')' : '') + ' for <b>' + esc(doc.job) + '</b>, invoice #' + esc(doc.number) + '.</p>' +
     '<p>Invoice total ' + usd(doc.total) + ' · balance now <b>' + usd(Math.max(0, doc.balance)) + '</b>.</p>' +
     '<p style="margin:20px 0"><a href="' + LINK_PH + '" style="display:inline-block;background:#0F1D2F;color:#ffffff;text-decoration:none;font-weight:bold;padding:12px 20px;border-radius:8px">See it on my GrayCo project page</a></p>';
@@ -3348,6 +3351,7 @@ exports.handler = async function (event) {
     return reply(200, headers, { ok: true, html: v.html, number: v.number });
   }
   const view = await buildView(data, p);
+  try { const GNL = GN(), mem = row.ident ? await GNL.members(data, p) : []; view.customer.greet = GNL.portal(data, p, row.ident || null, mem, 'en').greet; view.customer.greetEs = GNL.portal(data, p, row.ident || null, mem, 'es').greet; } catch (e) {}   /* patch GREETCO: the greeting is WHO signed in (a person → their first name; the company's own login → "<Company> team") */
   try { const cd = (await settingsGet()).card; view.payCard = cd.url ? { url: cd.url, note: cd.note } : null; } catch (e) { view.payCard = null; }   /* patch PAYCARD */
   try { const sa = await subcLib().readAll(exports._core); view.crew = subcLib().crewFor(p, sa.subs, subcLib().recOf(sa.list, p.id)); } catch (e) { view.crew = []; }   /* patch SUBCONTACT: only the approved subs' shared fields */
   try { showApply(view, await portalShowFor(data, p)); } catch (e) { showApply(view, PS().resolve(p, { gc: view.variant === 'gc', commercial: true, plansOn: false })); }   /* patch PORTALSEE: what this customer sees (a hidden section is never sent) */

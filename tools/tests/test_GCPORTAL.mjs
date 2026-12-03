@@ -85,7 +85,7 @@ if (!process.argv.includes('--no-browser') && HAVE && ROTC) {
       await ctx.route(/https:\/\/(img|static)\.companycam\.com\//, r => r.fulfill({ status: 200, contentType: 'image/png', body: PNG }));
       const pg = await ctx.newPage(); pg.on('pageerror', e => ERRS.push(kind + ': ' + e.message));
       await pg.goto(srv.ORIGIN + '/#t=' + L); await pg.waitForSelector('#track', { timeout: 30000 }); await sleep(3500);
-      assert.strictEqual(await pg.textContent('#hi'), 'A & B Construction Co., Inc. — your project');
+      assert.strictEqual(await pg.textContent('#hi'), 'Hi A & B Construction Co., Inc. team — your project');   /* patch GREETCO: "Hi <Company> team" */
       const tr = await pg.textContent('#track'); assert.ok(/Bid submitted/.test(tr) && /Pay application \/ final invoice/.test(tr) && !/Appointment booked/.test(tr), tr.slice(0, 200));
       for (const sel of ['#gcpp-maint', '#gcph-home', '#gcph-testi', '#gcRefCard', '#gcrefer', '#gcpp-heard', '#gcpr-project']) assert.ok(!(await pg.isVisible(sel).catch(() => false)), sel + ' hidden');
       await pg.waitForSelector('#gcpr-change', { timeout: 15000 }); assert.ok(/Request a change order/.test(await pg.textContent('#gcpr-change')));

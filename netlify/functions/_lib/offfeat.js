@@ -62,6 +62,7 @@ function open(x){ return !!x && (x.status === 'waiting' || x.status === 'sending
 function stamp(){ return _D.now().toString(36); }
 function safeId(v){ return s(v).replace(/[^A-Za-z0-9_.:-]/g, '_').slice(0, 90); }
 function R(status, out){ return { status: status, out: out }; }
+function GN(){ return require('./greetname.js'); }   /* patch GREETCO: who a message is addressed to (never a split company name) */
 function firstName(n){ n = s(n).replace(/^(mr|mrs|ms|dr)\.?\s+/i, ''); const w = n.split(/[\s,&]+/)[0] || ''; return /^[A-Za-z][A-Za-z'-]{1,20}$/.test(w) ? w[0].toUpperCase() + w.slice(1).toLowerCase() : ''; }
 function niceDay(d){ try { return new Date(s(d).slice(0, 10) + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' }); } catch (e) { return s(d); } }
 async function aqList(){ const cur = await C().kvListRead(C().AQ_KEY); return cur ? cur.list : null; }
@@ -188,7 +189,7 @@ async function cos(opts){
 }
 function nudgeHtml(p, co, pmName){
   const amt = co.amount != null ? '<p style="font-size:15px"><b>Change to your contract: ' + esc(usd(co.amount)) + '</b></p>' : '';
-  return '<p>Hi ' + esc(firstName(p.client || p.customer) || 'there') + ',</p>' +
+  return '<p>Hi ' + esc(GN().hi(p)) + ',</p>' +
     '<p>A friendly reminder: the change order <b>' + esc(co.title) + '</b> for <b>' + esc(s(p.name) || 'your project') + '</b> is still waiting for your signature' + (co.days ? ' (sent ' + co.days + ' day' + (co.days === 1 ? '' : 's') + ' ago)' : '') + '.</p>' + amt +
     '<p>You can review and sign it in your GrayCo Portal in a minute, on your phone or computer. If something in it needs a second look, just reply and ' + esc(pmName || 'your Project Manager') + ' will help.</p>' +
     '<p style="text-align:center;margin:22px 0"><a href="' + (C().LINK_PH || C().LINK_PH_) + '" style="background:#D4A017;color:#0F1D2F;font-weight:bold;text-decoration:none;padding:13px 22px;border-radius:10px;display:inline-block">Review and sign</a></p>' +
@@ -324,7 +325,7 @@ async function lienCustomer(body, who){
   const W = await wording(), number = c.invNumber(r), payer = s(p.client || p.customer || p.clientName) || 'the owner';
   const vals = { AMOUNT: usd(kind === 'unconditional' ? got : (bal > 0 ? bal : amt)), JOB: s(p.name) + (s(p.address) ? ', ' + s(p.address) : ''), THROUGH: niceDay(ymd(r.date || r.invDate) || today()),
     INVOICE: ' (invoice ' + number + ')', PAYER: payer, CLAIMANT: 'GrayCo Construction Services', DATE: niceDay(today()) };
-  const html = '<p>Hi ' + esc(firstName(payer) || 'there') + ',</p><p>Attached below is GrayCo’s ' + kind + ' lien waiver for invoice #' + esc(number) + ' on ' + esc(s(p.name) || 'your project') + '.</p>' +
+  const html = '<p>Hi ' + esc(GN().hi(p, data && data.customers)) + ',</p><p>Attached below is GrayCo’s ' + kind + ' lien waiver for invoice #' + esc(number) + ' on ' + esc(s(p.name) || 'your project') + '.</p>' +
     '<div style="border:1px solid #E2DCCD;border-radius:10px;padding:12px 14px;background:#FBFAF6">' + fill(W.texts['cust_' + kind], vals) + '</div>';
   const qid = 'appr_lienw_' + safeId(invId) + '_' + kind + '_' + stamp();
   const ok = await c.queueApproval({ id: qid, kind: K.CWAIVER, pid: s(p.id), jobName: p.name, pm: c.pmOf(data, p), officeOk: true, to: to,

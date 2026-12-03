@@ -158,7 +158,7 @@ function firstEmail(lead, contact) {
   contact = contact || {};
   const who = s(contact.name) || CONTACT_NAME;
   const tel = tidyPhone(s(contact.phone) || (who && who === CONTACT_NAME ? CONTACT_PHONE : '') || (!who ? CONTACT_PHONE : ''));
-  const hi = lead.name ? ('Hi ' + esc(lead.name.split(/\s+/)[0]) + ',') : 'Hello,';
+  const hi = lead.name ? ('Hi ' + esc(require('./_lib/greetname.js').hi(lead.name)) + ',') : 'Hello,';   /* patch GREETCO */
   const what = lead.jobType ? esc(lead.jobType.toLowerCase()) : '';   /* patch SALESBLOCK: never assume the topic */
   const whoH = who ? esc(who) : 'One of our project managers';
   const line = tel

@@ -349,7 +349,7 @@ async function staff(action, body, who, D){
     const tok = linkMakeToken(D, pid, LINK_DAYS), url = D.portalBase() + '/?signup=customer&job=' + tok;
     const list = (await rows(D)).filter(function(x){ return s(x.pid) === pid || s(x.link && x.link.pid) === pid; }).map(function(x){
       return { id: x.id, name: x.name, email: x.email, phone: x.phone, status: x.status, via: x.outcome || '', at: x.updatedAt, by: x.grant && x.grant.by ? x.grant.by.name || x.grant.by.email : '', removedBy: x.removedBy ? x.removedBy.name || x.removedBy.email : '' }; });
-    const c = custOf(data, p), first = s(p.client).split(/\s+/)[0];
+    const c = custOf(data, p), first = require('./greetname.js').hi(p, data.customers, { fallback: '' });   /* patch GREETCO */
     return { ok: true, url: url, expires: new Date(Date.now() + LINK_DAYS * 86400e3).toISOString(), linkOn: !p.portalOff, email: low(p.clientEmail || p.email || c.email), phone: s(p.clientPhone || p.phone || c.phone),
       message: 'Hi ' + (first || 'there') + ', this is GrayCo. Sign up for your GrayCo Portal here (your project page: updates, photos, documents and payments): ' + url + ' — it works for ' + LINK_DAYS + ' days.', signups: list, canRemove: isOfficeOrAdmin(D, who) };
   }

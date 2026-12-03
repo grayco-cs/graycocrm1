@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
   <head>
+<script src="greetname.js"></script>   <!-- patch GREETCO: who a customer message / button is addressed to (the server requires the same file) -->
 <script id="gc-patch-synccpu-early">
 /* __GC_PATCH_SYNCCPU_EARLY__ (tools/patch_SYNCCPU.py): a count of the writes of each IndexedDB "kv" key on this page, so a background
    job can tell "this list was not written since I last looked" without reading and serialising it again. The first script on the
@@ -8314,7 +8315,7 @@ W.__GC_STATUSFIX__ = { isTerm:isTerm, norm:norm, sig:sig, stampChanged:stampChan
   firstYear:firstYear, jobYearOf:jobYearOf, stats:function(){ return Object.assign({}, stats); }, _last:LAST };
 })(window);
 </script>
-<!-- GrayCo CRM Build: 33.407-2026-12-03-r82 -->
+<!-- GrayCo CRM Build: 33.408-2026-12-03-r83 -->
 <script>
 /* ===== PERFORMANCE GOVERNOR (must run first) — tames dozens of timers + observers ===== */
 (function(){
@@ -9286,7 +9287,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   window.GC.isUserActive = function(){ return window.__GC_IS_ACTIVE__; };
 
   console.log("[GC] Conservative perf guards active.");
-  console.log("[GC] Build 33.407-2026-12-03-r82");
+  console.log("[GC] Build 33.408-2026-12-03-r83");
   console.log("[GC] Paid-to-date badges DISABLED — use 💎 → 💰 Project Payments.");
 })();
 
@@ -9334,7 +9335,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   // This used to do parseInt("33.1-2026-07-10-v71") -> 33 and compare it against
   // a unix timestamp, so the test was always false and the update bar NEVER
   // appeared. Anyone leaving the CRM open kept running an old build forever.
-  var BUILD_ID = "33.407-2026-12-03-r82"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
+  var BUILD_ID = "33.408-2026-12-03-r83"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
   window.__GC_BUILD_ID__ = BUILD_ID;
   try{ localStorage.setItem('gc_build_id', BUILD_ID); }catch(e){}
 
@@ -57389,14 +57390,14 @@ console.log("[GC] Business Brain components loaded:", !!window.GrayCoBrain, !!wi
 
   // Build the celebration page link with the client name + address baked in
   window._gcCelebrateLink = function(proj){
-    var first = ((proj.client||'').trim().split(/\s+/)[0]) || '';
+    var first = window.gcGreetName.who(proj);   /* patch GREETCO */
     var addr = (proj.address||'').trim();
     return 'https://graycocrm1.netlify.app/celebrate.html?name=' + encodeURIComponent(first) + '&addr=' + encodeURIComponent(addr);
   };
 
   // The editable default thank-you message (warm, not scripted). Admins/PM can edit before send.
   window._gcThankYouDefault = function(proj){
-    var first = ((proj.client||'').trim().split(/\s+/)[0]) || 'there';
+    var first = window.gcGreetName.hi(proj);   /* patch GREETCO */
     var addr = (proj.address||'') || 'your home';
     return "Hi " + first + ",\n\n" +
       "From all of us at GrayCo — thank you for trusting us with your project at " + addr + ". " +
@@ -57406,7 +57407,7 @@ console.log("[GC] Business Brain components loaded:", !!window.GrayCoBrain, !!wi
 
   // Build the full HTML email from a (possibly edited) message body
   window._gcBuildThankYou = function(proj, messageBody){
-    var first = ((proj.client||'').trim().split(/\s+/)[0]) || '';
+    var first = window.gcGreetName.hi(proj, null, { fallback: '' });   /* patch GREETCO */
     var msg = (messageBody || window._gcThankYouDefault(proj)).replace(/\n/g,'<br>');
     var celebrate = window._gcCelebrateLink(proj);
     return '' +
@@ -76605,7 +76606,7 @@ window._gcApproveInvoice = function(invId, who, isAdmin){
           if(window._gcMarkInvoiceSentFromField) window._gcMarkInvoiceSentFromField(iv.id);
           var phone=(j&&(j.clientPhone||j.customerPhone))||'';
           var amt=money(iv.amt||iv.amount);
-          var body='Hi'+(j&&j.client?(' '+j.client.split(' ')[0]):'')+', here is your invoice from GrayCo Construction for '+(j?j.name:'your project')+' \u2014 '+amt+'. The PDF just downloaded to your phone; please attach it. Thank you!';
+          var body='Hi'+(j&&j.client?(' '+window.gcGreetName.hi(j)):'')+', here is your invoice from GrayCo Construction for '+(j?j.name:'your project')+' \u2014 '+amt+'. The PDF just downloaded to your phone; please attach it. Thank you!';
           var sms='sms:'+phone.replace(/[^0-9+]/g,'')+(/(iPhone|iPad|Macintosh)/.test(navigator.userAgent)?'&':'?')+'body='+encodeURIComponent(body);
           setTimeout(function(){ window.location.href=sms; btn.textContent='\uD83D\uDCF2 Text It'; }, 600);
         }).catch(function(){ alert('Could not build PDF.'); btn.textContent='\uD83D\uDCF2 Text It'; });
@@ -77192,7 +77193,7 @@ window._gcApproveInvoice = function(invId, who, isAdmin){
   window._gcSendThankYouEmail = function(job){
     var email=job.clientEmail||job.customerEmail;
     if(!email) return Promise.resolve({ok:false, reason:'no email'});
-    var name=(job.client||'').split(' ')[0]||'there';
+    var name=window.gcGreetName.hi(job);   /* patch GREETCO */
     var subject='\uD83C\uDF89 Thank You from GrayCo Construction!';
     var html='<div style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto;">'+
       '<div style="background:linear-gradient(135deg,#0f2440,#2563eb);padding:40px 24px;text-align:center;border-radius:12px 12px 0 0;">'+
@@ -78567,7 +78568,7 @@ window._gcApproveInvoice = function(invId, who, isAdmin){
     if(callBtn) callBtn.onclick=function(){ window.location.href='tel:'+cphone.replace(/[^0-9+]/g,''); };
     var emailBtn=document.getElementById('_jpEmail');
     if(emailBtn) emailBtn.onclick=function(){
-      var subj='GrayCo \u2014 '+name; var body='Hi'+(client?(' '+client.split(' ')[0]):'')+',\n\n';
+      var subj='GrayCo \u2014 '+name; var body='Hi'+(client?(' '+window.gcGreetName.hi(job)):'')+',\n\n';
       window._gcMailNav('mailto:'+cemail+'?subject='+encodeURIComponent(subj)+'&body='+encodeURIComponent(body)); /* AP2: Gmail / CRM compose */
     };
 
@@ -128389,7 +128390,7 @@ async function sendLinkNow(pid){
     var d = r.data || {};
     if (r.ok && (d.sent || (d.already && d.sentAt))) {
       await saveProject(pid, function(q){ q.portalSentAt = d.sentAt || new Date().toISOString(); q.portalSentVia = d.sent || d.via || 'email'; });
-      sendQueue(pid, false); if (d.sent) toast('Portal link e-mailed to ' + (first(p.client) || 'the customer') + '.'); repaint(pid);
+      sendQueue(pid, false); if (d.sent) toast('Portal link e-mailed to ' + (window.gcGreetName.who(p) || 'the customer') + '.'); repaint(pid);
     } else if (r.ok && d.todo) {
       await saveProject(pid, function(q){ q.portalSentVia = 'todo'; q.portalTodoAt = new Date().toISOString(); });
       sendQueue(pid, false); repaint(pid);
@@ -128508,7 +128509,7 @@ function copy(text){
 function custPhone(p){ return s(p.clientPhone || p.customerPhone || p.phone || custRec(p).phone); }
 function custEmail(p){ return s(p.clientEmail || p.customerEmail || p.email || custRec(p).email); }
 function custRec(p){ var n = low(p.client || p.customer); return (crm().customers || window._graycoCustomers || []).find(function(c){ return c && n && low(c.name || c.company) === n; }) || {}; }
-function message(p, url){ return 'Hi ' + (first(p.client) || 'there') + ', this is ' + (first(me()) || 'your Project Manager') + ' with GrayCo. Here is your GrayCo Portal, your own project page: progress and updates, job photos, every document and your payments, all in one place. Open it here: ' + url + ' — or sign in at portal.grayco-cs.com with your e-mail or mobile number. Your password is your first name: ' + (s(p.client).split(/\s+/)[0].replace(/[^A-Za-z0-9'-]/g, '') || 'your first name') + ' (you can change it after you sign in).'; }   /* patch CUSTPORTAL */
+function message(p, url){ return 'Hi ' + window.gcGreetName.hi(p) + ', this is ' + (first(me()) || 'your Project Manager') + ' with GrayCo. Here is your GrayCo Portal, your own project page: progress and updates, job photos, every document and your payments, all in one place. Open it here: ' + url + ' — or sign in at portal.grayco-cs.com with your e-mail or mobile number. Your password is your first name: ' + (s(p.client).split(/\s+/)[0].replace(/[^A-Za-z0-9'-]/g, '') || 'your first name') + ' (you can change it after you sign in).'; }   /* patch CUSTPORTAL */
 function smsHref(p, url){ var ph = custPhone(p).replace(/[^0-9+]/g, ''); return 'sms:' + ph + '?&body=' + encodeURIComponent(message(p, url)); }
 function mailHref(p, url){ return 'mailto:' + encodeURIComponent(custEmail(p)) + '?subject=' + encodeURIComponent('Your GrayCo Portal') + '&body=' + encodeURIComponent(message(p, url)); }
 function sheet(id, title){
@@ -128529,7 +128530,7 @@ var BTN = 'min-height:44px;border-radius:10px;border:1px solid #1A3A5F;backgroun
 function openPost(pid){
   var p = proj(pid); if (!p) return;
   var files = [];
-  var sh = sheet('gcq-post', '📣 Post to ' + (first(p.client) || 'the customer'));
+  var sh = sheet('gcq-post', '📣 Post to ' + (window.gcGreetName.who(p) || 'the customer'));
   sh.body.innerHTML =
     '<div style="font-size:13px;color:#55626F;margin-bottom:8px">' + esc(p.name || '') + ' — the customer sees this on their page right away.</div>' +
     '<textarea id="gcq-post-text" rows="4" placeholder="What happened today? (e.g. Cabinets are in. Countertops Thursday.)" style="width:100%;box-sizing:border-box;border:1px solid #C9C2B2;border-radius:12px;padding:12px;font-size:16px;font-family:inherit;resize:vertical"></textarea>' +
@@ -128573,7 +128574,7 @@ function openPost(pid){
       q.portalPosts = l;
     });
     sh.ov.remove();
-    toast('Posted ✓ — ' + (first(p.client) || 'the customer') + ' sees it on their page.');
+    toast('Posted ✓ — ' + (window.gcGreetName.who(p) || 'the customer') + ' sees it on their page.');
     repaint(pid);
     if (!linkOf(proj(pid))) ensureLink(pid, 'post');
   };
@@ -128625,7 +128626,7 @@ async function uploadDocs(pid, files, msg){
 var GDOC_RE = /^https:\/\/(docs\.google\.com\/(document|spreadsheets|presentation)\/d\/[A-Za-z0-9_-]{15,}|drive\.google\.com\/file\/d\/[A-Za-z0-9_-]{15,})/;
 async function openDocs(pid){
   var p = proj(pid); if (!p) return;
-  var sh = sheet('gcq-docs', '📄 What ' + (first(p.client) || 'the customer') + ' sees');
+  var sh = sheet('gcq-docs', '📄 What ' + (window.gcGreetName.who(p) || 'the customer') + ' sees');
   var docs = await jobDocs(pid);
   var links = (Array.isArray(p.portalLinks) ? p.portalLinks : []).filter(function(l){ return l && !l.hidden; });
   var h = '<div style="font-size:13px;color:#55626F;margin-bottom:10px">Proposals, contracts, change orders, invoices, warranty, welcome packet, completion papers and lien waivers show by themselves. Internal papers never do. Turn any file on or off. All CompanyCam photos always show.</div>' +
@@ -141910,7 +141911,7 @@ async function openLibrary(start){
 /* ── 🎨 Customer choices on a job ─────────────────────────────────────────────── */
 async function openChoices(pid){
   var p = proj(pid); if (!p) { toast('Open a job first.', '#991b1b'); return; }
-  var sh = sheet('gcch-choices', '🎨 Customer choices — ' + (s(p.client).split(/\s+/)[0] || s(p.name) || 'customer'));
+  var sh = sheet('gcch-choices', '🎨 Customer choices — ' + (window.gcGreetName.who(p) || s(p.name) || 'customer'));
   sh.body.innerHTML = '<div style="color:#55626F;font-size:13px">Loading…</div>';
   await Promise.all([LIB.local(), CH.local()]); paintChoices(sh, pid);
   if (HOOKS.opened) HOOKS.opened(pid, sh);   /* patch SEL: the customers' picks / signatures */
@@ -142028,7 +142029,7 @@ function paintChoices(sh, pid){
   $('gcch-print').onclick = function(){ openSheetPreview(pid); };
   $('gcch-post').onclick = async function(){
     var list = jobChoices(pid); if (!list.length) { toast('Add a choice first.', '#92400e'); return; }
-    var sure = true; try { sure = confirm('Post your selections to ' + ((s((proj(pid) || {}).client).split(/\s+/)[0]) || 'the customer') + '’s portal page?'); } catch (e) {} if (!sure) return;
+    var sure = true; try { sure = confirm('Post your selections to ' + (window.gcGreetName.who(proj(pid) || {}) || 'the customer') + '’s portal page?'); } catch (e) {} if (!sure) return;
     this.disabled = true; await postToPortal(pid, selectionsText(pid)); this.disabled = false;
     toast('Posted ✓ — the customer sees it on their portal page.');
   };
@@ -144390,7 +144391,7 @@ function wrapProfile(){
       if(ln && (box || (ov && ov.children[1]))) (box || ov.children[1]).appendChild(ln);
       if(ov && ov.children[1]){
         var cname = cust.name || cust.company || idOrName;
-        if(email){ var mb = mailBtn('✉️ E-mail ' + s(cname).split(/\s+/)[0]); mb.onclick = function(ev){ ev.stopPropagation(); window._gcCompose({ to: email, customer: cname, about: 'customer' }); }; (box || ov.children[1]).appendChild(mb); }
+        if(email){ var mb = mailBtn('✉️ E-mail ' + (window.gcGreetName.who(s(cname)) || s(cname))); mb.onclick = function(ev){ ev.stopPropagation(); window._gcCompose({ to: email, customer: cname, about: 'customer' }); }; (box || ov.children[1]).appendChild(mb); }
         var lb = logBox(email ? { email: email } : { pid: '__none__' }, true); lb.setAttribute('data-theme', 'Dark'); ov.children[1].appendChild(lb);
       }
     }catch(e){}
@@ -144632,7 +144633,7 @@ function jobScreen(){
   var job = window._gcCurrentJob; if(!job) return;
   var head = ov.firstElementChild; if(!head) return;
   var to = job.clientEmail || job.customerEmail || '';
-  var b = mailBtn('✉️ E-mail ' + (job.client ? s(job.client).split(/\s+/)[0] : 'the customer'));
+  var b = mailBtn('✉️ E-mail ' + (window.gcGreetName.who(job) || 'the customer'));
   b.onclick = function(e){ e.stopPropagation(); window._gcCompose({ to: to, pid: job.id, customer: job.client, about: 'job' }); };
   var _fpLow = ov.querySelector('.gcfp-low'); (_fpLow || head).appendChild(b);   /* patch FIELDPORTAL: below the tiles */
   var body = ov.children[1]; if(body){ var lb = logBox({ pid: job.id }, true); lb.setAttribute('data-theme', 'Dark'); lb.style.padding = '0 14px'; body.insertBefore(lb, body.firstChild); }
@@ -145559,7 +145560,7 @@ function deskJob(){
     if(have && have.getAttribute('data-pid') === String(job.id)) continue;
     if(have) have.remove();
     var b = document.createElement('button'); b.type = 'button'; b.className = '_gcJobMailBtn'; b.setAttribute('data-pid', String(job.id));
-    b.textContent = '✉️ E-mail ' + (job.client ? String(job.client).split(/\s+/)[0] : 'the customer');
+    b.textContent = '✉️ E-mail ' + (window.gcGreetName.who(job) || 'the customer');   /* patch GREETCO: "✉️ E-mail Head Start", never "Head" */
     b.style.cssText = 'margin:6px 0;padding:6px 12px;border-radius:8px;border:none;background:#2563eb;color:#fff;font-weight:700;font-size:13px;cursor:pointer;font-family:inherit';
     (function(job, to){ b.onclick = function(e){ e.stopPropagation(); compose({ to: to, pid: job.id, customer: job.client, about: 'job' }); }; })(job, to);
     par.appendChild(b);
@@ -149270,7 +149271,7 @@ function pmCard(pm){
 function apptHtml(kind, r, p){
   var pm = pmOf(p), addr = s(r.address) || s(p.address);
   var lead = kind === 'appt_reminder' ? 'A quick reminder: we will see you <b>tomorrow, ' + esc(niceDate(r.date)) + '</b>.' : 'This confirms your appointment with GrayCo on <b>' + esc(niceDate(r.date)) + '</b>.';
-  return '<p>Hi ' + esc(first(p.client)) + ',</p><p>' + lead + '</p>' +
+  return '<p>Hi ' + esc(window.gcGreetName.hi(p)) + ',</p><p>' + lead + '</p>' +
     '<table role="presentation" cellpadding="0" cellspacing="0" style="font-size:15px;line-height:1.6;margin:10px 0">' +
     '<tr><td style="color:#55626F;padding-right:12px">What</td><td><b>' + esc(what(r)) + '</b></td></tr>' +
     '<tr><td style="color:#55626F;padding-right:12px">When</td><td>' + esc(niceDate(r.date)) + ', ' + esc(windowOf(r)) + '</td></tr>' +
@@ -155745,7 +155746,7 @@ VIEWS.reviews = function(){
     jobs.map(function(p){ var a = asks[s(p.id)], rv = revs.filter(function(r){ return r.jobId === s(p.id); })[0];
       var ph = s(p.clientPhone || p.phone).replace(/[^\d+]/g, '');
       return '<tr><td>' + esc(p.name || p.client) + '<div class="gmt-muted">' + esc(C.kindOf(p)) + '</div></td><td>' + esc(C.doneDate(p) || '—') + '</td><td>' + (a ? '✓ ' + esc(s(a.at).slice(0, 10)) : (p.reviewRequestedAt || p.mkReviewAskedAt ? '✓' : '—')) + '</td><td>' + (rv ? (+rv.rating || 5) + '★' : '—') + '</td><td class="gmt-row">' +
-        (W._gcMMData ? '<span class="gmt-muted">the office sends it</span>' : '<button class="gmt-btn o" data-a="rv-ask" data-id="' + esc(p.id) + '">Ask (e-mail)</button>')   /* patch MKTFIX3 */ + (ph ? '<a class="gmt-btn o" style="text-decoration:none" href="sms:' + esc(ph) + '?&body=' + encodeURIComponent('Hi ' + (C.firstName(p.client) || 'there') + ', thank you for choosing GrayCo! Would you leave us a quick Google review? ' + reviewLink()) + '">Text</a>' : '') + '</td></tr>'; }).join('') + '</table></div>';
+        (W._gcMMData ? '<span class="gmt-muted">the office sends it</span>' : '<button class="gmt-btn o" data-a="rv-ask" data-id="' + esc(p.id) + '">Ask (e-mail)</button>')   /* patch MKTFIX3 */ + (ph ? '<a class="gmt-btn o" style="text-decoration:none" href="sms:' + esc(ph) + '?&body=' + encodeURIComponent('Hi ' + window.gcGreetName.hi(p) + ', thank you for choosing GrayCo! Would you leave us a quick Google review? ' + reviewLink()) + '">Text</a>' : '') + '</td></tr>'; }).join('') + '</table></div>';
   h += '<div class="gmt-card"><h2>⭐ Reviews (' + revs.length + ')</h2><div class="gmt-row"><input id="gmt-rv-a" placeholder="Name (first name + initial)" style="width:180px"><select id="gmt-rv-r"><option>5</option><option>4</option><option>3</option><option>2</option><option>1</option></select><input id="gmt-rv-t" placeholder="What they wrote" style="flex:1;min-width:200px"><select id="gmt-rv-j"><option value="">job (optional)</option>' + jobs.map(function(p){ return '<option value="' + esc(p.id) + '">' + esc(p.name || p.client) + '</option>'; }).join('') + '</select><button class="gmt-btn" data-a="rv-add">Add review</button></div>' +
     '<div class="gmt-muted">With the Google Business Profile connected, new Google reviews come in by themselves (every 15 minutes) with a reply draft.</div>' +
     revs.map(function(r){ var canOk = full(), mmHold = !!W._gcMMData && !(W._gcMMReplyOk && W._gcMMReplyOk(r)); return '<div class="gmt-card" style="margin:10px 0 0" data-review="' + esc(r.id) + '"><b>' + '★★★★★'.slice(0, +r.rating || 5) + ' ' + esc(r.author) + '</b> <span class="gmt-muted">' + esc(r.date || '') + ' · ' + esc(r.source || 'added by hand') + '</span><div style="margin:4px 0">' + esc(r.text) + '</div>' +
@@ -176569,7 +176570,7 @@ function send(){
     if (typeof W._gcSendEstimate === 'function') { try { return W._gcSendEstimate(rec, pid); } catch (e) { warn(e); } }
     try { if (W._gcProposalToPdf) W._gcProposalToPdf(rec, pid); } catch (e) { warn(e); }
     var p = proj(pid) || {}, nm = s(rec.name) || s(p.name) || 'your project';
-    var html = '<p>Hello' + (p.client ? ' ' + esc(String(p.client).split(/\s+/)[0]) : '') + ',</p><p>Your estimate from GrayCo Construction Services for <b>' + esc(nm) + '</b> is ready' + (sellOf(rec) ? ' (' + money2(sellOf(rec)) + ')' : '') + '. You can review it and sign it in your GrayCo portal:</p><p><a href="{{PORTAL_LINK}}">Open my GrayCo portal</a></p><p>Questions? Just reply to this e-mail or call us at 901-585-0944.</p><p>Thank you,<br>GrayCo Construction Services</p>';
+    var html = '<p>Hello' + (p.client ? ' ' + esc(window.gcGreetName.hi(p)) : '') + ',</p><p>Your estimate from GrayCo Construction Services for <b>' + esc(nm) + '</b> is ready' + (sellOf(rec) ? ' (' + money2(sellOf(rec)) + ')' : '') + '. You can review it and sign it in your GrayCo portal:</p><p><a href="{{PORTAL_LINK}}">Open my GrayCo portal</a></p><p>Questions? Just reply to this e-mail or call us at 901-585-0944.</p><p>Thank you,<br>GrayCo Construction Services</p>';
     return W.fetch('/.netlify/functions/portal', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'approval', op: 'queue', kind: 'contract', projectId: pid, ref: s(rec.id).replace(/[^A-Za-z0-9_.:-]/g, ''), subject: 'Your GrayCo estimate — ' + nm, html: html, title: '📤 Estimate for signature — ' + nm }) })
       .then(function(r){ return r.json().catch(function(){ return {}; }); }).then(function(j){
         if (j && (j.ok || j.queued || j.id)) { setStatus('Submitted'); toast('📤 Sent for approval — it goes to the customer once approved (✅ Approvals).'); }
@@ -197141,7 +197142,7 @@ var HO_TEXT = {
   closed: 'Your project is complete. Thank you for choosing GrayCo.'
 };
 function homeownerUpdate(c){
-  var p = proj(c.projectId) || {}, k = stageOf(c), name = s(p.client || c.insured).split(/\s+/)[0] || 'there';
+  var p = proj(c.projectId) || {}, k = stageOf(c), name = window.gcGreetName.hi(s(p.client) ? p : s(c.insured));   /* patch GREETCO */
   var pm = s(p.pm), addr = s(p.address || c.address);
   /* patch BIDSITE3 G (owner 11/20): the customer's OWN insurance company and claim # may be named in their update */
   var carrier = s(c.carrier) || s(p.insCarrier || p.carrier || p.insuranceCompany), claimNo = s(c.claimNumber || c.claimNo || p.claimNumber);
@@ -214969,7 +214970,7 @@ function confirmVis(anchor, o){
   box = D.createElement('div'); box.className = 'pe-vis'; box.setAttribute('data-pe-vis', '1');
   box.innerHTML = '<b>👁 Visible to the customer</b>' + arr(o.lines).map(function(l){ return '<q>' + esc(l) + '</q>'; }).join('') +
     w.map(function(x){ return '<div class="w">⚠ ' + esc(x) + '</div>'; }).join('') +
-    '<div class="pe-note">' + esc(o.note || ('Shows in ' + (first(p.client) || 'the customer') + '’s portal. Nothing is e-mailed or texted.')) + '</div>' +
+    '<div class="pe-note">' + esc(o.note || ('Shows in ' + (window.gcGreetName.who(p) || 'the customer') + '’s portal. Nothing is e-mailed or texted.')) + '</div>' +
     '<div class="pe-btns two"><button type="button" class="pe-b pri" data-v="ok">' + esc(o.ok || 'Save — the customer sees it') + '</button><button type="button" class="pe-b" data-v="no">Cancel</button></div>';
   anchor.parentNode.insertBefore(box, anchor.nextSibling);
   try { box.scrollIntoView({ block: 'nearest' }); } catch (e) {}
@@ -215052,7 +215053,7 @@ function paint(){
   if (linkOf(p)) paintDocs();
 }
 function makeHtml(p){
-  var who = first(p.client) || 'the customer';
+  var who = window.gcGreetName.who(p) || 'the customer';   /* patch GREETCO */
   if (p.portalOff) return '<div class="pe-card pe-make"><div class="big">🔒</div><h3 style="justify-content:center">The portal link is turned off for this job</h3><p class="pe-sub">Turn it back on from the desk (the job’s 🏠 Portal card → ⋯ → New link). Nothing is sent from there either.</p></div>';
   return '<div class="pe-card pe-make" data-pe-make="1"><div class="big">🏠</div><h3 style="justify-content:center">No customer portal yet</h3>' +
     '<p class="pe-sub" style="font-size:14px">Make ' + esc(who) + '’s portal for <b>' + esc(p.name) + '</b> in one tap. Then you can see it and add updates, tasks, plans, papers to sign and questions.</p>' +
@@ -215069,7 +215070,7 @@ function makeConfirmHtml(p){
 function sec(id, title, sub, inner){ return '<section class="pe-card" data-pe-sec="' + id + '"><h3>' + title + '</h3>' + (sub ? '<p class="pe-sub">' + sub + '</p>' : '') + inner + '</section>'; }
 function pill(st){ return st === 'ok' ? '<span class="pe-pill ok">Customer sees it</span>' : st === 'wait' ? '<span class="pe-pill wait">⏳ Waiting for approval — not in portal</span>' : st === 'off' ? '<span class="pe-pill off">Hidden from customer</span>' : '<span class="pe-pill">' + esc(st) + '</span>'; }
 function editHtml(p){
-  var who = first(p.client) || 'the customer', h = '';
+  var who = window.gcGreetName.who(p) || 'the customer', h = '';   /* patch GREETCO */
   if (paused()) h += '<div class="pe-ban" data-pe-paused="1">⏸ Data-entry mode is on: nothing is sent to customers. Messages, signature requests and "Tell the customer" are off until ▶ Resume sending. What you save here still shows in the portal.</div>';
   h += '<div class="pe-card" data-pe-sec="status"><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><span class="pe-pill ok">🔗 Portal ready</span><span class="pe-note" data-pe-viewed>' + (CUR.viewed === undefined ? 'Checking when it was last opened…' : CUR.viewed ? 'Opened by the customer ' + esc(ago(CUR.viewed)) : 'Not opened by the customer yet') + '</span></div>' +
     '<div class="pe-btns two"><button type="button" class="pe-b" data-pe="view">👁 See it as ' + esc(who) + '</button><button type="button" class="pe-b" data-pe="copy">📋 Copy link</button></div>' +
@@ -215104,7 +215105,7 @@ function seeSec(p){
         return '<button type="button" class="pe-b sm' + (m === o[0] ? ' pri' : '') + '" data-pe="see-set" data-k="' + x[0] + '" data-v="' + o[0] + '" aria-pressed="' + (m === o[0] ? 'true' : 'false') + '">' + o[1] + '</button>'; }).join('') + '</div></div>';
   });
   h += '<p class="pe-note" data-pe-seemsg role="status" style="margin:6px 0 0">' + esc(CUR.seeMsg || 'Each tap saves on the job — nothing is sent to the customer. 👁 Customer view shows exactly what they get.') + '</p>';
-  return sec('see', '👤 What the customer sees', 'Turn sections of ' + esc(first(p.client) || 'the customer') + '’s portal on or off for this job.', h);
+  return sec('see', '👤 What the customer sees', 'Turn sections of ' + esc(window.gcGreetName.who(p) || 'the customer') + '’s portal on or off for this job.', h);
 }
 /* 📝 details */
 function detailsSec(p){
@@ -215267,7 +215268,7 @@ function msgSec(p){
   if (CUR.msgs === null) h += '<p class="pe-note">Loading…</p>';
   else if (CUR.msgs === false) h += '<p class="pe-note">Could not load the messages — check the signal.</p>';
   else h += CUR.msgs.slice(-12).map(function(m){ return '<div class="pe-msg ' + (m.mine ? 'gc' : 'them') + '"><small>' + esc((m.mine ? (m.by || 'GrayCo') : (m.by || 'Customer')) + ' · ' + ago(m.at)) + '</small>' + esc(m.text) + '</div>'; }).join('') || '<p class="pe-note">No messages yet.</p>';
-  h += '</div><label class="pe-f" style="margin-top:8px"><span>Ask ' + esc(first(p.client) || 'the customer') + ' a question</span><textarea class="pe-i" data-f="msg-text" maxlength="4000" placeholder="e.g. Do you want the gutters white or bronze?"></textarea></label>' +
+  h += '</div><label class="pe-f" style="margin-top:8px"><span>Ask ' + esc(window.gcGreetName.who(p) || 'the customer') + ' a question</span><textarea class="pe-i" data-f="msg-text" maxlength="4000" placeholder="e.g. Do you want the gutters white or bronze?"></textarea></label>' +
     '<button type="button" class="pe-b navy" data-pe="msg-send" style="width:100%"' + (off ? ' disabled' : '') + '>💬 Send in the portal</button>' + (off ? '<p class="pe-note">Off while ⏸ data-entry mode is on.</p>' : '');
   return sec('msgs', '💬 Questions & messages', 'The portal’s Messages: they answer there (their Home shows the new question). No e-mail or text is sent; the job’s PM is told when they answer.', h);
 }
@@ -215286,14 +215287,14 @@ function jobsSec(p){
   var mine = arr(crm().projects).filter(function(x){ if (!x || x.id === p.id || x.deleted || x.tombstoned) return false; var e2 = low(x.clientEmail || x.email), p2 = s(x.clientPhone || x.phone).replace(/\D/g, '').slice(-10); return (em && e2 === em) || (ph && ph.length === 10 && p2 === ph) || (nm && low(x.client) === nm); });
   var h = mine.slice(0, 10).map(function(x){ var ok = !!linkOf(x); return '<div class="pe-row" data-job="' + esc(x.id) + '"><span class="pe-x">' + esc(x.name) + '<small>' + esc(s(x.status)) + '</small>' + (ok ? '<span class="pe-pill ok">In their portal</span>' : '<span class="pe-pill off">No portal</span>') + '</span>' +
     (can(x) ? '<button type="button" class="pe-b sm" data-pe="job-open" data-id="' + esc(x.id) + '">' + (ok ? 'Open' : '🏠 Make') + '</button>' : '') + '</div>'; }).join('') || '<p class="pe-note">No other jobs for this customer.</p>';
-  if (canAddJob()) h += '<button type="button" class="pe-b" data-pe="job-add" style="width:100%;margin-top:8px">➕ Add a job for ' + esc(first(p.client) || 'this customer') + '</button><p class="pe-note" style="margin:4px 0 0">The CRM’s ＋ New project form, filled in with this customer. Then 🏠 Make its portal (nothing is sent): it shows in their portal’s job list when they sign in with the same e-mail or phone.</p>';
+  if (canAddJob()) h += '<button type="button" class="pe-b" data-pe="job-add" style="width:100%;margin-top:8px">➕ Add a job for ' + esc(window.gcGreetName.who(p) || 'this customer') + '</button><p class="pe-note" style="margin:4px 0 0">The CRM’s ＋ New project form, filled in with this customer. Then 🏠 Make its portal (nothing is sent): it shows in their portal’s job list when they sign in with the same e-mail or phone.</p>';
   return sec('jobs', '🏗 This customer’s jobs', 'Each job has its own portal page; one sign-in shows them all.', h);
 }
 /* ✉️ the one button that may e-mail the customer */
 function tellSec(p){
   var off = paused();
   return sec('tell', '✉️ Tell the customer', 'Nothing above e-mails or texts the customer.',
-    '<button type="button" class="pe-b" data-pe="tell" style="width:100%"' + (off ? ' disabled' : '') + '>✉️ E-mail ' + esc(first(p.client) || 'the customer') + ' about new papers in the portal</button>' +
+    '<button type="button" class="pe-b" data-pe="tell" style="width:100%"' + (off ? ' disabled' : '') + '>✉️ E-mail ' + esc(window.gcGreetName.who(p) || 'the customer') + ' about new papers in the portal</button>' +
     '<p class="pe-note" style="margin:6px 0 0">' + (off ? 'Off while ⏸ data-entry mode is on.' : 'Goes to ✅ Approvals first: an admin or the office approves it (or ✅ Approve — don’t send). Only new proposals, contracts, change orders and portal papers are listed.') + '</p>');
 }
 
@@ -215324,7 +215325,7 @@ function onChange(e){
 function onClick(e){
   var b = e.target.closest && e.target.closest('[data-pe]'); if (!b || b.disabled) return;
   var a = b.getAttribute('data-pe'), pid = CUR.pid, p = proj(pid); if (!p) return;
-  var who = first(p.client) || 'the customer';
+  var who = window.gcGreetName.who(p) || 'the customer';   /* patch GREETCO */
   if (a === 'close') { close(); return; }
   if (a === 'mode') {
     if (b.getAttribute('data-m') === 'cust' && !linkOf(proj(CUR.pid))) {   /* patch BTNFIX: no portal yet — say so, next to 🏠 Make the portal */

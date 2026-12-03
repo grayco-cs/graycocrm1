@@ -31,7 +31,7 @@ function letter(stage, o){
     15: 'Our records show invoice #' + esc(o.number) + ' for ' + esc(o.job) + ' is now ' + o.days + ' days past due (due ' + esc(o.due) + '). Please arrange payment this week. If something on the invoice needs a second look, reply and we will sort it out right away.',
     30: 'Invoice #' + esc(o.number) + ' for ' + esc(o.job) + ' is now ' + o.days + ' days past due (due ' + esc(o.due) + '). Please send payment, or call us so we can work out a plan together.'
   };
-  return '<p style="font-size:15px">Hi ' + esc(first(o.client) || 'there') + ',</p>' +
+  return '<p style="font-size:15px">Hi ' + esc(o.greet || first(o.client) || 'there') + ',</p>' +
     '<p style="font-size:15px;line-height:1.5">' + lines[stage] + '</p>' +
     '<p style="font-size:15px;line-height:1.5"><b>Balance due: ' + usd(o.balance) + '</b>' + (o.paid > 0 ? ' (thank you for the ' + usd(o.paid) + ' already paid)' : '') + '</p>' +
     '<p style="font-size:15px;line-height:1.5">How to pay: a <b>check</b> made out to GrayCo Construction Services, or <b>cash</b>, handed to ' + esc(o.pm || 'your Project Manager') + '. The invoice is attached and is always in your portal. Or <b>direct deposit</b> — call (901) 585-0944 or e-mail billing@grayco-cs.com for our bank details. Every way to pay (and card payments, once GrayCo takes them) is on the Payments tab of your portal.</p>' +
@@ -82,7 +82,7 @@ async function run(opts){
         note: (p.name || '') + ' · ' + usd(bal) + ' open. Add the customer e-mail on the job, or remind them by phone.' })) rep.noEmail++;
       continue;
     }
-    const o = { number: number, job: s(p.name) || 'your project', due: due, days: days, balance: bal, paid: Math.max(0, amt - bal), client: client, pm: pm && pm.name };
+    const o = { number: number, job: s(p.name) || 'your project', due: due, days: days, balance: bal, paid: Math.max(0, amt - bal), client: client, greet: require('./greetname.js').hi(p, data && data.customers), pm: pm && pm.name };
     const ok = await C.queueApproval({ id: qid, kind: KIND, pid: s(p.id), jobName: p.name, pm: null, officeOk: true, to: to,
       title: '⏰ Payment reminder (' + days + ' days late) — invoice #' + number + ' ' + usd(bal) + ' to ' + (client || to),
       subject: (stage >= 30 ? 'Past due: ' : stage >= 15 ? 'Second reminder: ' : 'Friendly reminder: ') + 'GrayCo invoice #' + number + ' — ' + usd(bal),
