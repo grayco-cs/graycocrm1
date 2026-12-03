@@ -1716,7 +1716,7 @@ function BidApp() {
               questions={questions} setQuestions={setQuestions}
               acks={acks} setAcks={setAcks}
               mquotes={mquotes} setMquotes={setMquotes}
-              setView={setView} />
+              setView={v => { setActiveJob(null); setView(v); }} />   /* patch BIDSITEOK: "My Documents" from a job's bid form opened nothing (the job stayed on screen) */
           ) : (
             <>
               {view === 'jobs' && user && (user.role === 'sub' || user.role === 'supplier') && !(user.trades || []).filter(Boolean).length && !impersonatedFrom &&
