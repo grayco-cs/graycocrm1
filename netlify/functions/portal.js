@@ -2353,6 +2353,28 @@ async function approvalAction(body, who){
     if (!rh || !rh.ok) return { status: 409, out: { ok: false, error: 'Could not save it — look again.' } };
     return { status: 200, out: { ok: true, item: rh.result, held: !!(rh.result && rh.result.onHold) } };
   }
+  /* APPRPM (owner 12/3: "i want to be able to send the lead to a pm too"): an approval tied to a lead (the first e-mail to a new
+     lead, or any item that carries a lead id) now waits on the PM the office / an admin sent the lead to (📤 Send to PM,
+     _lib/sendpm.js — the page sends the lead first). The PM is picked by ROLE (pm), never by name. The item's steps start over
+     at that PM: the PM may approve / approve-don't-send / deny it; admins and the office still may too. Nothing is sent here. */
+  if (op === 'topm') {
+    if (!admin && !(await isOffice(who))) return { status: 403, out: { ok: false, error: 'Only the office or an admin sends a lead to a PM.' } };
+    if (it0.status !== 'waiting') return { status: 409, out: { ok: false, error: 'It is not waiting any more (' + s(it0.status) + ').', item: it0 } };
+    const mT = it0.meta || {};
+    if (!(s(it0.kind) === 'lead_first_contact' || s(mT.leadId) || /^(LEADIN-|LI-)/.test(s(it0.jobId)))) return { status: 400, out: { ok: false, error: 'This approval is not tied to a lead.' } };
+    const emT = low(body.to); if (!emT) return { status: 400, out: { ok: false, error: 'Pick the PM first.' } };
+    let pmT = null; try { pmT = (await require('./_lib/sendpm.js').people()).find(function(p){ return p && p.role === 'pm' && low(p.email) === emT; }) || null; } catch (e) { pmT = null; }
+    if (!pmT) return { status: 404, out: { ok: false, error: 'That person is not an active GrayCo PM.' } };
+    const atT = new Date().toISOString(), byT = s(myName) || low(who.email);
+    const rt = await kvListUpdate(AQ_KEY, function(l){ const x = l.find(function(y){ return s(y.id) === id; }); if (!x || x.status !== 'waiting') return { list: null, result: x };
+      const was = { pm: s(x.pm), pmEmail: s(x.pmEmail), step: s(x.step), steps: Array.isArray(x.steps) ? x.steps.slice() : [] };
+      x.pm = s(pmT.name); x.pmEmail = low(pmT.email); x.steps = stepsFor(x.kind, { name: x.pm, email: x.pmEmail }); x.step = x.steps[0]; if (x.step === 'admin') x.adminSince = atT;
+      x.sentToPm = { name: x.pm, email: x.pmEmail, by: byT, byEmail: low(who.email), role: admin ? 'admin' : 'office', at: atT, was: was };
+      x.log = arr(x.log).concat([{ at: atT, by: byT, what: '👷 Sent to ' + x.pm + ' (PM) — waits on them now' }]).slice(-30); x.updatedAt = atT;
+      return { list: l, check: function(l2){ const z = l2.find(function(y){ return s(y.id) === id; }); return !!(z && z.sentToPm && z.sentToPm.at === atT); }, result: x }; });
+    if (!rt || !rt.ok || !rt.result || !rt.result.sentToPm || rt.result.sentToPm.at !== atT) return { status: 409, out: { ok: false, error: 'Could not save it — look again.', item: rt && rt.result } };
+    return { status: 200, out: { ok: true, item: rt.result, pm: s(pmT.name), sent: false } };
+  }
   const stale = it0.status === 'sending' && Date.now() - Date.parse(it0.updatedAt || 0) > 10 * 60e3;
   /* patch CUSTQUIET: "Send now (emergency)" — an admin sends ONE scheduled item before 7 AM; nobody else can */
   if (op === 'sendnow') {
