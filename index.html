@@ -8320,7 +8320,7 @@ W.__GC_STATUSFIX__ = { isTerm:isTerm, norm:norm, sig:sig, stampChanged:stampChan
   firstYear:firstYear, jobYearOf:jobYearOf, stats:function(){ return Object.assign({}, stats); }, _last:LAST };
 })(window);
 </script>
-<!-- GrayCo CRM Build: 33.412-2026-12-03-r87 -->
+<!-- GrayCo CRM Build: 33.413-2026-12-03-r88 -->
 <script>
 /* ===== PERFORMANCE GOVERNOR (must run first) — tames dozens of timers + observers ===== */
 (function(){
@@ -9292,7 +9292,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   window.GC.isUserActive = function(){ return window.__GC_IS_ACTIVE__; };
 
   console.log("[GC] Conservative perf guards active.");
-  console.log("[GC] Build 33.412-2026-12-03-r87");
+  console.log("[GC] Build 33.413-2026-12-03-r88");
   console.log("[GC] Paid-to-date badges DISABLED — use 💎 → 💰 Project Payments.");
 })();
 
@@ -9340,7 +9340,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   // This used to do parseInt("33.1-2026-07-10-v71") -> 33 and compare it against
   // a unix timestamp, so the test was always false and the update bar NEVER
   // appeared. Anyone leaving the CRM open kept running an old build forever.
-  var BUILD_ID = "33.412-2026-12-03-r87"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
+  var BUILD_ID = "33.413-2026-12-03-r88"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
   window.__GC_BUILD_ID__ = BUILD_ID;
   try{ localStorage.setItem('gc_build_id', BUILD_ID); }catch(e){}
 
@@ -28234,6 +28234,21 @@ async function confirmReceiptImport(){
 function previewDocImport(){ runReceiptImport(); }
 function confirmDocImport(){ confirmReceiptImport(); }
 
+/* __GC_PATCH_ESTOPENRACE__: init() / a cloud reload put the saved draft slots back — keep the estimates opened meanwhile.
+   Returns {slots, active} with them kept (and open), or null when nothing was opened from an estimate (the old restore). */
+function _gcKeepLoadedSlots(saved){
+  try{
+    if(!Array.isArray(saved)||!saved.length||!Array.isArray(openSlots)) return null;
+    var ids={}; saved.forEach(function(x){ if(x&&x.slotId) ids[x.slotId]=1; });
+    var keep=openSlots.filter(function(x){ return x&&x._savedEstId&&!ids[x.slotId]; });
+    if(!keep.length) return null;
+    try{ saveSlotState(); }catch(e){}
+    var cur=openSlots[activeSlot], est={}; keep.forEach(function(x){ est[x._savedEstId]=1; });
+    var rest=saved.filter(function(x){ var f=(x&&x.fields)||{}; return x&&!(x._savedEstId&&est[x._savedEstId])&&((x.lines||[]).length||x._savedEstId||f.name||f.num||f.gc); });
+    var slots=rest.slice(0,Math.max(0,6-keep.length)).concat(keep), a=slots.indexOf(cur);
+    return { slots: slots, active: a<0 ? slots.length-1 : a };
+  }catch(e){ return null; }
+}
 async function init(){
   try{let r=await window.storage.get(RK,true);rates=r&&r.value?JSON.parse(r.value):SEED.map(s=>({...s,id:uid()}));if(!r||!r.value)await window.storage.set(RK,JSON.stringify(rates),true);}catch(e){rates=SEED.map(s=>({...s,id:uid()}));}
   // SAFE MERGE: make sure the default price book (wood studs, tracks, plates, etc.) is always
@@ -28550,8 +28565,9 @@ async function init(){
     if(_rawSlots){
       var _parsed=JSON.parse(_rawSlots);
       if(_parsed&&Array.isArray(_parsed.slots)&&_parsed.slots.length){
-        openSlots=_parsed.slots;
-        activeSlot=Math.min(_parsed.active||0, openSlots.length-1);
+        var _gcK=_gcKeepLoadedSlots(_parsed.slots);   /* patch ESTOPENRACE */
+        openSlots=_gcK?_gcK.slots:_parsed.slots;
+        activeSlot=_gcK?_gcK.active:Math.min(_parsed.active||0, openSlots.length-1);
         try{ loadSlotState(); }catch(e){}
         try{ renderSlotTabs(); }catch(e){}
       }
@@ -31927,8 +31943,9 @@ window._gcReloadEstimatorData = async function(){
         if(_p && Array.isArray(_p.slots) && _p.slots.length && typeof openSlots!=='undefined'){
           // Only replace if the cloud copy is newer than what we have loaded.
           if(!window._gcSlotsTs || (_p.ts && _p.ts > window._gcSlotsTs)){
-            openSlots = _p.slots;
-            activeSlot = Math.min(_p.active||0, openSlots.length-1);
+            var _gcK = _gcKeepLoadedSlots(_p.slots);   /* patch ESTOPENRACE */
+            openSlots = _gcK ? _gcK.slots : _p.slots;
+            activeSlot = _gcK ? _gcK.active : Math.min(_p.active||0, openSlots.length-1);
             window._gcSlotsTs = _p.ts||Date.now();
             try{ loadSlotState(); }catch(e){}
             try{ renderSlotTabs(); }catch(e){}
