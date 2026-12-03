@@ -926,7 +926,7 @@ async function saveCollection(who, key, upsert, del, ctx){
           const old = existing[rec.id] && existing[rec.id].data;
           if (old && old.awardMailedAt && !rec.awardMailedAt) rec.awardMailedAt = old.awardMailedAt;
           /* patch BIDMANUAL: which parts were accepted is the server's (Accept → bid-parts); the old one-button yes / no makes every part follow */
-          if (old) { ['partState', 'acceptLog', 'accept', 'acceptedAmount', 'partial', 'fileAmounts', 'source', 'manual', 'enteredBy', 'enteredAt', 'invite', 'inviteLog', 'acceptMails', 'linkedAt', 'linkedVia'].forEach(function(k){ if (old[k] !== undefined) rec[k] = old[k]; else delete rec[k]; });
+          if (old) { ['partState', 'acceptLog', 'accept', 'acceptedAmount', 'crmAwardedAt', 'crmAwardedBy', 'autoAward', 'appliedToJob', /* patch AWARDSUB: GrayCo's award / the CRM job link are the server's */ 'partial', 'fileAmounts', 'source', 'manual', 'enteredBy', 'enteredAt', 'invite', 'inviteLog', 'acceptMails', 'linkedAt', 'linkedVia'].forEach(function(k){ if (old[k] !== undefined) rec[k] = old[k]; else delete rec[k]; });
             const yes = rec.accepted === true, no = rec.rejected === true;
             if (yes !== (old.accepted === true) || no !== (old.rejected === true)) { const keep = { acceptedAt: rec.acceptedAt, acceptedBy: rec.acceptedBy, rejectedAt: rec.rejectedAt, rejectedBy: rec.rejectedBy };
               BPT().setAll(rec, 'bids', yes ? 'accepted' : no ? 'declined' : 'open', { email: who.email, name: s(who.profile && who.profile.name) }, new Date().toISOString(), 'the whole bid (one button)'); Object.assign(rec, keep); } }
