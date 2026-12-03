@@ -32,7 +32,12 @@ async function reject(body, who, deps){
   try {
     const w = await deps.readsUpdate(function(l){
       const hit = l.filter(function(y){ return y && (s(y.id) === s(body.id) || (ref && s(y.ref) === ref)) && y.status !== 'rejected'; });
-      if (!hit.length) return null;
+      if (!hit.length) {   /* patch COIAGAIN: denied before anybody read it — a stub keeps the decision for this file on every computer */
+        const m = /^sb:crm-files\/([0-9a-f]{64})\.[a-z0-9]{1,8}$/.exec(ref); if (!m) return null;
+        const id = 'sd_' + m[1].slice(0, 20), has = function(l2){ return l2.some(function(y){ return y && s(y.id) === id && y.status === 'rejected'; }); };
+        if (l.some(function(y){ return y && (s(y.id) === id || s(y.ref) === ref); })) return null;
+        return { list: l.concat([{ id: id, ref: ref, subId: subId, kind: kind, name: clip(body.fileName, 120), at: at, status: 'rejected', reason: reason, doneBy: s(who && who.email), doneAt: at, stub: true, source: 'denied' }]).slice(-500), check: has };
+      }
       hit.forEach(function(x){ x.status = 'rejected'; x.reason = reason; x.doneBy = s(who && who.email); x.doneAt = at; });
       return { list: l, check: function(l2){ return l2.filter(function(y){ return y && (s(y.id) === s(body.id) || (ref && s(y.ref) === ref)); }).every(function(y){ return y.status === 'rejected'; }); } };
     });

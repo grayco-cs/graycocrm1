@@ -163085,6 +163085,7 @@ function applySubRead(rd, sid, form, meta){
   pend[sid] = { at: Date.now(), f: all, file: file }; lsSet(SUBF, JSON.stringify(pend));
   if (rd.taxRef) fn('sub-doc-read', { act: 'link', taxRef: rd.taxRef, subId: sid });
   (function done(n){ fn('sub-doc-read', { act: 'done', id: rd.id, subId: sid }).then(function(j){ if ((!j || !j.ok) && n < 3) ST(function(){ done(n + 1); }, 4000 * n); }); })(1);   /* patch COICONF: checked, tried again */
+  try { if (file.ref) markDone(file.ref, sid, rd.kind); } catch (e) {}   /* patch COIAGAIN */
   try { if (file.ref) { SEENDOC[file.ref] = 1; SDQ = SDQ.filter(function(z){ return z.ref !== file.ref; }); paintPills(); } } catch (e) {}   /* SUBDOCREAD: off the list at once */
   try { W._gcPushAll && ST(W._gcPushAll, 800); } catch (e) {}
   try { if (W._gcApprHist) { var _hm = /([0-9a-f]{64})/i.exec(s(file.ref)); W._gcApprHist.log({ key: 'coi:subdoc_' + (_hm ? _hm[1].slice(0, 20) : s(file.ref).replace(/[^A-Za-z0-9]/g, '').slice(-24)), src: 'coi', kind: 'Sub COI / W-9', title: (rd.kind === 'w9' ? '🧾 W-9' : '🛡 COI') + ' confirmed — ' + s(sb.name) + ': ' + s(file.name), decision: 'approved' }); } } catch (e) {}   /* patch APPRHIST */
@@ -163111,7 +163112,7 @@ SI(reapplySubExtras, 4000);
 var SEENDOC = {}, SEENK = 'gc_subdoc_seen';   /* patch COIAPPR: what was closed as "not a COI or W-9" stays off this computer's list */
 try { var _sd = JSON.parse(lsGet(SEENK) || '{}') || {}; Object.keys(_sd).forEach(function(k){ SEENDOC[k] = 1; }); } catch (e) {}
 function dropSubDoc(ref, keep){
-  ref = s(ref); if (!ref) return; SEENDOC[ref] = 1; SDQ = SDQ.filter(function(z){ return z.ref !== ref; });
+  ref = s(ref); if (!ref) return; if (keep) markDone(ref); SEENDOC[ref] = 1; SDQ = SDQ.filter(function(z){ return z.ref !== ref; });
   if (keep) { try { var o = JSON.parse(lsGet(SEENK) || '{}') || {}; o[ref] = Date.now(); var ks = Object.keys(o); if (ks.length > 300) ks.sort(function(x, y){ return o[x] - o[y]; }).slice(0, ks.length - 300).forEach(function(k){ delete o[k]; }); lsSet(SEENK, JSON.stringify(o)); } catch (e) {} }
   paintPills();
 }
@@ -163121,14 +163122,34 @@ function subDocQueue(){
   subs().forEach(function(sb){ arr(sb.files).forEach(function(f){
     var t = s(f.cat) + ' ' + s(f.name) + ' ' + s(f.kind);   /* patch AUTO11: a COI / W-9 sent in the sub portal (kind coi / w9) is read too */
     if (f.aiRead || f.rejected || !/^sb:crm-files\/[0-9a-f]{64}\.(pdf|jpe?g|png|webp)$/i.test(s(f.ref)) || SEENDOC[f.ref]) return;   /* patch SUBDOCDENY: f.rejected */
+    if (DONEREF[f.ref] || readBefore(sb, f)) return;   /* patch COIAGAIN: confirmed / denied on any computer, or the sub record says it was read */
     if (!/\bcoi\b|certificate|insurance|acord|\bw-?9\b/i.test(t)) return;
-    if (Date.parse(f.at || f.uploadedAt || f.savedAt || 0) && Date.now() - Date.parse(f.at || f.uploadedAt || f.savedAt) > 45 * 864e5) return;   /* recent ones only */
+    if (fileWhen(f) && Date.now() - fileWhen(f) > 45 * 864e5) return;   /* recent ones only */   /* patch COIAGAIN: + a paper's date */
     cands.push({ sub: sb, f: f });
   }); });
   return cands;
 }
 var SDQ = [];
 /* patch COICONF: close a server read again (a confirm's close that was lost): once a session per read */
+/* patch COIAGAIN: files already decided (confirmed / denied / closed) — by the file (content-addressed ref), from the server
+   (sub-doc-read ?list=1 → closed) and this computer; a re-filed copy of the same file never comes back */
+var DONEREF = {}, DONEKIND = {}, DONEK = 'gc_subdoc_done';
+try { var _dn = JSON.parse(lsGet(DONEK) || '{}') || {}; Object.keys(_dn.r || {}).forEach(function(k){ DONEREF[k] = _dn.r[k]; }); Object.keys(_dn.k || {}).forEach(function(k){ DONEKIND[k] = _dn.k[k]; }); } catch (e) {}
+function doneSave(){ try { var ks = Object.keys(DONEREF); if (ks.length > 600) ks.sort(function(x, y){ return DONEREF[x] - DONEREF[y]; }).slice(0, ks.length - 600).forEach(function(k){ delete DONEREF[k]; }); lsSet(DONEK, JSON.stringify({ r: DONEREF, k: DONEKIND })); } catch (e) {} }
+function isW9f(f){ return /\bw-?9\b/i.test(s(f && f.kind) + ' ' + s(f && f.cat) + ' ' + s(f && f.name)); }
+function markDone(ref, subId, kind){ ref = s(ref); if (!ref) return; DONEREF[ref] = DONEREF[ref] || Date.now(); if (s(subId)) DONEKIND[s(subId) + ':' + (kind === 'w9' ? 'w9' : 'coi')] = 1; doneSave(); }
+function noteDone(list){ var n = 0; arr(list).forEach(function(r){ if (!r || !/^sb:crm-files\//.test(s(r.ref))) return; if (!DONEREF[r.ref]) { DONEREF[r.ref] = Date.parse(r.doneAt || r.at) || Date.now(); n++; } if (s(r.subId) && (r.status === 'applied' || r.status === 'dismissed') && (r.kind === 'w9' || r.kind === 'coi')) { var k = s(r.subId) + ':' + r.kind; if (!DONEKIND[k]) { DONEKIND[k] = 1; n++; } } }); if (n) doneSave(); }
+/* when the file came in: its time, else its date (a sub-portal paper has only the day) */
+function fileWhen(f){ var v = s(f && (f.at || f.uploadedAt || f.savedAt || f.date)); return Date.parse(/^\d{4}-\d{2}-\d{2}$/.test(v) ? v + 'T12:00:00' : v) || 0; }
+/* the sub record says this paper was read: its W-9 / COI read stamp is after the file came in (a day-only paper: a later day) */
+function readBefore(sb, f){
+  var rt = Date.parse(s(isW9f(f) ? sb && sb.w9ReadAt : sb && sb.coiReadAt)); if (!rt) return false;
+  var v = s(f.at || f.uploadedAt || f.savedAt || f.date); if (!v) return true;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(v)) { var d = new Date(rt), day = d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); return v < day; }
+  var t = Date.parse(v); return !!t && t <= rt;
+}
+/* the sub had a W-9 / COI confirmed before → this one is a new upload */
+function againOf(sb, f){ var w9 = isW9f(f), sid = s(sb && sb.id); return !!((w9 ? sb && sb.w9ReadAt : sb && sb.coiReadAt) || DONEKIND[sid + ':' + (w9 ? 'w9' : 'coi')]); }
 var CLOSED = {};
 function closeRead(w){ var id = s(w && w.id); if (!/^sd_/.test(id) || CLOSED[id]) return; CLOSED[id] = 1; fn('sub-doc-read', { act: 'done', id: id, subId: s(w.subId) }).then(function(j){ if (!j || !j.ok) delete CLOSED[id]; }); }
 function scanSubDocs(){
@@ -163136,8 +163157,9 @@ function scanSubDocs(){
   var c = subDocQueue() || [];
   fn('sub-doc-read?list=1', null, 'GET').then(function(j){
     var rjx = {}, rdx = {}; subs().forEach(function(sb){ arr(sb.files).forEach(function(f){ if (f && f.rejected && f.ref) rjx[f.ref] = 1; if (f && f.aiRead && f.ref) rdx[f.ref] = 1; }); });   /* patch SUBDOCDENY; patch COICONF: + read on the sub */
-    var waiting = arr(j.items).filter(function(w){ if (w && (rdx[w.ref] || rjx[w.ref])) { closeRead(w); return false; } return !SEENDOC[w.ref] && !rjx[w.ref]; });   /* patch COICONF: a confirmed file is confirmed on every computer */   /* patch COIAPPR: a confirmed / dismissed one does not come back from a slow list */
-    SDQ = waiting.concat(c.filter(function(x){ return !waiting.some(function(w){ return w.ref === x.f.ref; }); }).map(function(x){ return { pending: true, ref: x.f.ref, name: x.f.name, subId: x.sub.id, cat: x.f.cat }; }));
+    noteDone(j && j.closed); c = c.filter(function(x){ return !DONEREF[x.f.ref]; });   /* patch COIAGAIN: decided on any computer */
+    var waiting = arr(j.items).filter(function(w){ if (w && (rdx[w.ref] || rjx[w.ref] || DONEREF[w.ref])) { closeRead(w); return false; } return !SEENDOC[w.ref] && !rjx[w.ref]; });   /* patch COICONF: a confirmed file is confirmed on every computer */   /* patch COIAPPR: a confirmed / dismissed one does not come back from a slow list */
+    SDQ = waiting.concat(c.filter(function(x){ return !waiting.some(function(w){ return w.ref === x.f.ref; }); }).map(function(x){ return { pending: true, ref: x.f.ref, name: x.f.name, subId: x.sub.id, cat: x.f.cat, at: s(x.f.at || x.f.uploadedAt || x.f.savedAt || x.f.date), again: againOf(x.sub, x.f) }; }));   /* patch COIAGAIN: + at, again */
     paintPills();
   });
 }
@@ -163422,7 +163444,7 @@ W._gcAUTAI = {
   speak: function(pid){ return openMic(pid != null ? pid : null, { listen: true }); }, want: function(t){ return vsWant(t); }, fill: function(t, dest){ var a = { dest: dest || stWant(t), text: t }; stFill(a, ''); return a; },   /* SPEAKTILE */
   route: function(text, pid){ return fn('voice-intake', { action: 'route', text: text, projectId: pid || '', jobs: jobList(), people: peopleNames(), today: vsToday() }); },
   apply: apply, addMatches: addMatches, payMatches: function(){ scanPayments(); return PM.list.slice(); }, findMatches: findMatches, openPayMatches: openPayMatches, confirmPayment: confirmPayment,
-  subDocs: function(){ return SDQ.slice(); }, scanSubDocs: scanSubDocs, openSubDoc: openSubDoc, openSubDocs: openSubDocs, dropSubDoc: dropSubDoc,   /* patch COIAPPR */
+  subDocs: function(){ return SDQ.slice(); }, subDocsDone: function(){ return Object.keys(DONEREF); }, scanSubDocs: scanSubDocs,   /* patch COIAGAIN: + subDocsDone */ openSubDoc: openSubDoc, openSubDocs: openSubDocs, dropSubDoc: dropSubDoc,   /* patch COIAPPR */
   readSubFile: readSubFile, applySubRead: applySubRead, confirmSubRead: confirmSubRead, sheet: sheet,
   readReceipt: readReceipt, jobFor: jobFor, catFor: catFor, mirrorPosts: mirrorPosts, speechUsable: speechUsable,
   state: function(){ return { log: LOG.slice(-30), payMatches: PM.list.length, subDocs: SDQ.length, caps: CAPS, mic: !!D.getElementById('_gcMicBtn') }; }
@@ -244268,13 +244290,14 @@ function items(){
     var sb = subOf(x.subId) || {}, f = x.fields || {};
     var sub = s(sb.name || sb.company) || s(f.businessName || f.insuredName || f.legalName) || 'Sub';
     var file = (arr(sb.files).filter(function(z){ return z && z.ref === x.ref; })[0]) || {};
-    return { id: idOf(x.ref), ref: s(x.ref), sub: sub, subId: s(x.subId), file: s(x.name) || s(file.name) || 'document', kind: isW9(x) ? 'w9' : 'coi', pending: !!x.pending,
+    return { id: idOf(x.ref), ref: s(x.ref), sub: sub, subId: s(x.subId), file: s(x.name) || s(file.name) || 'document', kind: isW9(x) ? 'w9' : 'coi', pending: !!x.pending, again: !!x.again, day: dayOf(x.at || file.at || file.uploadedAt || file.date),   /* patch COIAGAIN */
       readId: /^sd_/.test(s(x.id)) ? s(x.id) : '', fileId: s(file.id),   /* patch SUBDOCDENY */
       at: Date.parse(x.at || file.at || file.uploadedAt || 0) || 0, portal: /sub-?portal|portal/i.test(s(x.source) + ' ' + s(file.source) + ' ' + s(file.by)) };
   });
 }
 function title(it){ return (it.kind === 'w9' ? '🧾 W-9' : '🛡 COI') + ' to confirm — ' + it.sub + ': ' + it.file; }
-function note(it){ return (it.pending ? 'not read yet — tap Read & confirm' : 'read, waiting for you to confirm') + (it.portal ? ' · from the sub portal' : ''); }
+function note(it){ return (it.again ? 'new upload' + (it.day ? ' ' + it.day : '') + ' · ' : '') + (it.pending ? 'not read yet — tap Read & confirm' : 'read, waiting for you to confirm') + (it.portal ? ' · from the sub portal' : ''); }   /* patch COIAGAIN: + new upload <date> */
+function dayOf(v){ v = s(v); var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v); if (m) return (+m[2]) + '/' + (+m[3]); var t = Date.parse(v); if (!t) return ''; var d = new Date(t); return (d.getMonth() + 1) + '/' + d.getDate(); }   /* patch COIAGAIN */
 function open(ref){
   var a = A(); if (!a) return false;
   try { if (typeof a.openSubDoc === 'function' && a.openSubDoc(ref)) return true; } catch (e) { warn(e); }
