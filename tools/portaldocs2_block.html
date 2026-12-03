@@ -221,6 +221,7 @@ function postIt(card, it, m, read){
         '<div class="gcpd-mut">' + esc(it.name) + ' · ' + esc(m.noJob ? (m.sub && m.sub.why || '') : (m.job.why || '')) + '</div>' +
         '<div class="gcpd-row"><button type="button" class="gcpd-btn" data-gcpd-undo>↩ Undo (3 min)</button></div>';
       var fillP = null; try { if (W._gcDocFill && p) fillP = W._gcDocFill.run({ card: card, it: it, m: m, read: read, p: p, rec: rec, docs: all }); } catch (e) {}   /* patch DOCFILL: the paper's values → the job */
+      try { if (W._gcSchedFromDoc && p && read && read.schedule) W._gcSchedFromDoc(String(p.id), Object.assign({}, rec, { name: rec.name || it.name, ref: rec.ref || it.ref }), read, { fromSub: m && m.from === 'sub' }); } catch (e) {}   /* patch SCHEDSYNC: a schedule paper → the job's schedule (once: doc.schedRead) */
       today(it.name, line.replace(/^✅ /, ''));
       var ub = card.querySelector('[data-gcpd-undo]'), ssId = sg && sg.id, custReq = sg && sg.custReq, gone = false;
       var rel = setTimeout(function(){ gone = true; if (ub && ub.parentNode) ub.parentNode.remove(); if (ssId) post({ action: 'release', id: ssId }); }, UNDO_MS);   /* the one timer: the 3 minutes */

@@ -646,7 +646,7 @@ function startCustomer(){
   if (session && !token) {
     return acc('c-jobs').then(function(r){
       if (!r.data.ok) { store('gc_portal_s', ''); session = ''; return notActive(r.data.error); }
-      JOBS = r.data.jobs || [];
+      JOBS = r.data.jobs || []; SCHED2W = r.data.sched2w || null;   /* patch SCHEDSYNC */
       var want = /[#&]job=([A-Za-z0-9_.:-]{1,80})/.exec(location.hash || '');
       if (want && JOBS.some(function(j){ return j.id === want[1]; })) { PID = want[1]; return loadView(); }
       if (JOBS.length === 1) { PID = JOBS[0].id; return loadView(); }
@@ -658,6 +658,7 @@ function startCustomer(){
 function picker(){
   V = null; $('tabs').hidden = true; $('hello').hidden = true;
   var main = $('main'); main.innerHTML = '';
+  var s2w = sched2wCard(); if (s2w) main.appendChild(s2w);   /* patch SCHEDSYNC: one combined 2-week schedule for every job */
   main.appendChild(card(tr('pick'), [h('p', { class: 'muted', text: tr('pickNote') })].concat(JOBS.map(function(j){
     return h('button', { type: 'button', class: 'jobrow', 'data-job': j.id, on: { click: function(){ PID = j.id; PHOTOS = null; MSGS = null; TAB = 'home'; loadView(); } } },
       [h('span', { class: 'grow' }, [h('b', { text: j.name }), h('span', { class: 'muted', text: j.address || '' })]), j.unread ? h('span', { class: 'badge', text: String(j.unread) }) : null, j.toSign ? h('span', { class: 'badge sign', 'data-gc-tosign': String(j.toSign), title: j.toSign + ' to sign', text: '✍️ ' + j.toSign }) : null]);   /* patch PORTALFIX2 */
@@ -716,17 +717,39 @@ function tracker(){
   return h('section', { class: 'card', id: 'track' }, kids);
 }
 /* patch PORTALSEE: 📅 Your schedule — its own card, at the top of Home (it was inside "Where your job is") */
+/* patch SCHEDSYNC (owner 12/03): "📅 Your job schedule" — the next 2 weeks (+ in progress), the job's colour, a small "Tentative" tag
+   (Relaxed jobs only — the server decides), one "Estimated completion" line; no list at all when nothing is visible. Several jobs:
+   one combined "📅 Your schedule — next 2 weeks" on the job list, colour + job-name chip per entry, a legend (never colour alone). */
+var SCHED2W = null;
+function ssDay(x){ return x ? new Date(x + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : ''; }
+function ssEs(){ return typeof LANG !== 'undefined' && LANG === 'es'; }
+function ssChip(job, color){ return h('span', { class: 'pill', 'data-ss-chip': job, style: 'background:' + color + ';color:#fff;font-size:11px;margin-left:6px', text: job }); }
 function schedCard(){
-  var j = V.job || {}, kids = [];
+  var j = V.job || {}, kids = [], col = j.color || '#0f766e';
   if (j.steps && j.steps.length) {   /* patch AUT3: the job's schedule, step by step (dates move when the schedule does) */
     var sl = h('ol', { class: 'steps', id: 'schedSteps' });
     j.steps.forEach(function(x){
-      var d = x.date ? new Date(x.date + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) + (x.end && x.end !== x.date ? ' – ' + new Date(x.end + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : '') : '';
-      sl.appendChild(h('li', { class: x.done ? 'done' : (x.now ? 'now' : 'todo') }, [h('span', { class: 'dot', 'aria-hidden': 'true' }), h('span', { text: x.name + (d ? ' · ' + d : '') + (x.now ? (typeof LANG !== 'undefined' && LANG === 'es' ? ' — siguiente' : ' — next') : '') })]));
+      var d = x.date ? ssDay(x.date) + (x.end && x.end !== x.date ? ' – ' + ssDay(x.end) : '') : '';
+      sl.appendChild(h('li', { class: x.done ? 'done' : (x.now ? 'now' : 'todo') }, [h('span', { class: 'dot', 'aria-hidden': 'true' }), h('span', { style: 'color:' + col, text: x.name + (d ? ' · ' + d : '') + (x.now ? (ssEs() ? ' — siguiente' : ' — next') : '') }),
+        x.tent ? h('span', { class: 'pill', 'data-tent': '1', style: 'font-size:11px;margin-left:6px', text: ssEs() ? 'Tentativo' : 'Tentative' }) : null]));
     });
-    kids.push(h('h2', { text: (typeof LANG !== 'undefined' && LANG === 'es' ? '📅 Su calendario' : '📅 Your schedule') }), sl);
+    kids.push(h('h2', { text: ssEs() ? '📅 Su calendario de trabajo' : '📅 Your job schedule' }), sl);
   }
+  if (j.estDone) kids.push(h('div', { class: 'muted', id: 'estDone', style: 'color:' + col + ';margin-top:6px', text: (ssEs() ? 'Terminación estimada: ' : 'Estimated completion: ') + ssDay(j.estDone) }));
+  if (kids.length && !(j.steps && j.steps.length)) kids.unshift(h('h2', { text: ssEs() ? '📅 Su calendario de trabajo' : '📅 Your job schedule' }));
   return kids.length ? h('section', { class: 'card', id: 'gcSched' }, kids) : null;
+}
+function sched2wCard(){
+  var S = SCHED2W; if (!S || !((S.items && S.items.length) || (S.est && S.est.length))) return null;
+  var kids = [h('h2', { text: ssEs() ? '📅 Su calendario — próximas 2 semanas' : '📅 Your schedule — next 2 weeks' }),
+    h('div', { id: 'ss2wLegend', class: 'muted' }, (S.jobs || []).map(function(x){ return ssChip(x.job, x.color); }))];
+  var ul = h('ol', { class: 'steps', id: 'ss2w' });
+  (S.items || []).forEach(function(x){ ul.appendChild(h('li', { class: 'todo', 'data-pid': x.pid }, [h('span', { class: 'dot', 'aria-hidden': 'true', style: 'background:' + x.color }),
+    h('span', { style: 'color:' + x.color, text: x.name + ' · ' + ssDay(x.date) + (x.end && x.end !== x.date ? ' – ' + ssDay(x.end) : '') }), ssChip(x.job, x.color),
+    x.tent ? h('span', { class: 'pill', 'data-tent': '1', style: 'font-size:11px;margin-left:6px', text: ssEs() ? 'Tentativo' : 'Tentative' }) : null])); });
+  kids.push(ul);
+  (S.est || []).forEach(function(x){ kids.push(h('div', { class: 'muted', 'data-est': x.pid, style: 'color:' + x.color }, [h('span', { text: (ssEs() ? 'Terminación estimada: ' : 'Estimated completion: ') + ssDay(x.date) }), ssChip(x.job, x.color)])); });
+  return h('section', { class: 'card', id: 'gcSched2w' }, kids);
 }
 function postEl(p){
   var kids = [h('div', { class: 'row' }, [h('b', { style: 'font-size:13px', text: (p.by ? p.by + ' · ' : '') + tr('yourTeam') }), h('span', { class: 'muted', text: when(p.at) })])];

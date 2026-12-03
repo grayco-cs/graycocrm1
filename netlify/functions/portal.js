@@ -499,15 +499,25 @@ function rowTitle(r, users){
     .replace(/\(\s*\)/g, ' ').replace(/\s*([—–\-:|,]\s*)+$/g, '').replace(/^\s*[—–\-:|,]+\s*/, '').replace(/\s*[—–\-:|]\s*[—–\-:|]\s*/g, ' — ').replace(/\s+/g, ' ').trim();
   return t;
 }
+function SYN(){ return require('./_lib/schedsync.js'); }   /* patch SCHEDSYNC: one schedule — who sees what */
 function rowShown(r, p){
   if (!r || typeof r !== 'object' || s(r.pid || r.projectId) !== s(p.id)) return false;
-  if (r.deleted === true || r.archived === true || r.tentative === true || /^(tentative|personal|private)$/i.test(s(r.scope))) return false;
+  const tentDoc = SYN().isTent(r) && s(r.source) === 'sched-doc' && r.tentShow === true;   /* patch SCHEDSYNC: a GrayCo "Tentative" schedule PDF's rows show, tagged */
+  if (r.deleted === true || r.archived === true || (!tentDoc && (r.tentative === true || /^tentative$/i.test(s(r.scope)))) || /^(personal|private)$/i.test(s(r.scope))) return false;
   if (r.private === true || r.internal === true || r.staffOnly === true || r.customerVisible === false || r.portal === false || r.hideCustomer === true) return false;
+  if (!SYN().custVisible(r)) return false;   /* patch SCHEDSYNC: a sub's work dates only after the PM's 👁 Show; a sub's own entries never by default */
   if (ROW_HIDE_TYPE.test(s(r.type))) return false;
   if (p.portalInspections === false && (r.insId || /^inspection$/i.test(s(r.type)))) return false;
   return !!ymd(r.date || r.start);
 }
-function custSteps(p, sched, users){
+/* patch SCHEDSYNC (owner 12/03: "Show 2 weeks out for customer portals scheduling"): 📅 Your job schedule = today … +14 days (+ in
+   progress), "Tentative" only on a Relaxed job, one "Estimated completion" past the window; the job's name is taken off a row's title */
+function custTimeline(p, sched, users, today){
+  const all = custStepsAll(p, sched, users, true), Y = SYN();
+  return Y.custWindow(all, today || new Date().toISOString().slice(0, 10), { relaxed: Y.modeOf(p) === 'relaxed' });
+}
+function custSteps(p, sched, users){ return custTimeline(p, sched, users).steps; }
+function custStepsAll(p, sched, users, rich){
   const plan = portalSteps(p, sched).map(function(x){ return { name: x.name, date: x.date, end: x.end, done: x.done }; });
   if (!Array.isArray(sched) || !p) { const k0 = plan.findIndex(function(x){ return !x.done; }); if (k0 >= 0) plan[k0].now = true; return plan; }
   const t = new Date().toISOString().slice(0, 10), planIds = {}, planDays = {}, seen = {};
@@ -520,11 +530,15 @@ function custSteps(p, sched, users){
     if (s(r.tplTask) && planIds[s(r.tplTask)] && plan.length) return;   /* the plan step shows it */
     const d = ymd(r.date || r.start), e = ymd(r.endDateSch || r.endDate || r.end);
     if ((SCHEDVIS.kindOf(r) || /^\s*(start|finish|end|completion)\b\s*[—–:-]/i.test(s(r.title))) && planDays[d]) return;   /* a hand Start / Finish entry on a plan step's day */
-    const name = clip(rowTitle(r, users), 90); if (!name || !/[a-z]/i.test(name)) return;
+    let name = clip(rowTitle(r, users), 90); if (!name || !/[a-z]/i.test(name)) return;
+    if (rich && s(p.name) && name.toLowerCase().indexOf(low(p.name) + ' — ') === 0) name = name.slice(s(p.name).length + 3).trim();   /* patch SCHEDSYNC: "<job> — Cabinets installed" → "Cabinets installed" */
     const k = low(name) + '|' + d; if (seen[k]) return; seen[k] = 1;
     const end = e && e > d ? e : '';
-    rows.push({ name: name, date: d, end: end, done: (end || d) < t });
+    const o = { name: name, date: d, end: end, done: (end || d) < t };
+    if (rich) { if (SYN().isTent(r)) o.tent = true; if (SYN().isCompletion(r)) o.completion = true; }
+    rows.push(o);
   });
+  if (rich) { plan.forEach(function(x){ if (SYN().isCompletion({ title: x.name })) x.completion = true; }); return plan.concat(rows); }   /* patch SCHEDSYNC: the window is cut after (custTimeline) */
   const l = plan.concat(rows).sort(function(a, b){ return (a.date || '9999') < (b.date || '9999') ? -1 : (a.date || '9999') > (b.date || '9999') ? 1 : 0; }).slice(0, 60);
   const i = l.findIndex(function(x){ return !x.done; }); if (i >= 0) l[i].now = true;
   return l;
@@ -1090,7 +1104,7 @@ async function buildView(data, p, opts){
       address: clip(p.address || p.jobAddress || cust.address, 160),
       phone: clip(p.clientPhone || p.customerPhone || p.phone || cust.phone, 40),
       email: clip(p.clientEmail || p.customerEmail || p.email || cust.email, 120) },
-    job: { name: clip(p.name, 90), address: clip(p.address || p.jobAddress, 160), po: clip(p.autoPO || p.po, 20), stage: stage, stageName: STAGES[stage], stages: STAGES, steps: custSteps(p, schedNow, users) },   /* patch PORTALSCHED: + the posted schedule rows */
+    job: { name: clip(p.name, 90), address: clip(p.address || p.jobAddress, 160), po: clip(p.autoPO || p.po, 20), stage: stage, stageName: STAGES[stage], stages: STAGES, steps: custSteps(p, schedNow, users), estDone: custTimeline(p, schedNow, users).estDone, color: SYN().jobColor(p.id) },   /* patch SCHEDSYNC: + estimated completion, the job's colour */   /* patch PORTALSCHED: + the posted schedule rows */
     pm: { name: clip(pmName, 60), phone: clip(pmUser.phone || pmUser.cell || pmUser.mobile || '', 40), email: clip(pmUser.email || '', 120) },
     money: { contract: contract, changeOrders: cos.map(function(c){ return { title: clip(c.desc || c.description || c.title || c.name || 'Change order', 120), amount: money(num(c.amt != null ? c.amt : (c.amount != null ? c.amount : c.total))), date: ymd(c.date || c.approvedDate || c.savedAt) }; }),
       invoices: invOut, payments: payments, paid: paid, due: due,
@@ -3475,4 +3489,4 @@ Object.assign(exports._core, { tokenRow: tokenRow, sessionRow: sessionRow, withJ
   ipOf: ipOf, limited: limited, noteBad: noteBad, sbUrl: sbUrl, svcKey: svcKey, keyHeaders: keyHeaders, H: H, TOKEN_RE: TOKEN_RE, OFFICE_PHONE: OFFICE_PHONE, NOT_ACTIVE: NOT_ACTIVE,
   pushTo: pushTo, adminEmails: adminEmails, officeEmails: officeEmails, REVIEW_URL: REVIEW_URL });
 exports._estin = { estinEstHidden: estinEstHidden, estinDocHidden: estinDocHidden, proposalShown: proposalShown, docShown: docShown, insDocShown: insDocShown };   /* patch ESTIN: tests */
-exports._sched = { portalSteps: portalSteps, custSteps: custSteps, rowTitle: rowTitle, rowShown: rowShown };   /* patch PORTALSCHED: + custSteps */   /* patch VOICESCHED: tests */
+exports._sched = { portalSteps: portalSteps, custSteps: custSteps, custTimeline: custTimeline, custStepsAll: custStepsAll, rowTitle: rowTitle, rowShown: rowShown };   /* patch SCHEDSYNC: + custTimeline */   /* patch PORTALSCHED: + custSteps */   /* patch VOICESCHED: tests */
