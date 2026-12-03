@@ -49,6 +49,13 @@ const CSS = `
 .pb-layers label{display:flex;gap:8px;align-items:center;margin:4px 0;font-size:13px}.pb-layers i{width:12px;height:12px;border-radius:3px;display:inline-block}
 .ps-foot{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:8px}.ps-foot label.f{display:flex;gap:6px;align-items:center;margin:0}.ps-foot select{max-width:420px}
 .unv-banner{border:1px solid #ff3df2;background:rgba(255,61,242,.08);border-radius:10px;padding:8px 10px;margin:8px 0}
+.ps-foot{position:sticky;bottom:-20px;z-index:3;background:var(--panel-solid,#16202e);border-top:1px solid var(--line);padding:8px 0 12px}
+.ps-foot .btn:disabled{opacity:.45;cursor:not-allowed}
+.ps-msg{flex:1 1 100%;border:1px solid #ffb36b;background:rgba(255,179,107,.10);border-radius:10px;padding:8px 10px;font-size:13px;line-height:1.45;max-height:40vh;overflow:auto}
+.ps-msg.ok{border-color:var(--accent);background:rgba(57,208,255,.08)}.ps-msg ul{margin:4px 0 4px 18px;padding:0}.ps-msg li{margin:3px 0}.ps-msg .btn{margin:2px 4px 2px 0}
+.ps-ask{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:6px 0;font-size:13px}.ps-ask input{width:110px}.ps-ask .bad{color:#ffb36b}
+#modal.ps-open ~ #toast{top:14px;bottom:auto}
+@media (max-width:900px){.ps{grid-template-columns:1fr;min-height:0}.ps-list{max-height:34vh;border-right:0;border-bottom:1px solid var(--line);padding:0 0 6px}.ps-side{max-height:none}.ps-foot select{max-width:100%}.ps-foot>.btn{flex:1 1 auto;min-height:40px}.ps-tools select{max-width:46%}}
 ` + QCSS;
 
 export function installPlanSet(app) {
@@ -118,8 +125,7 @@ export function installPlanSet(app) {
     if (hit) { const t = document.createElement('span'); t.className = 'unv-tag'; t.textContent = 'unverified'; t.title = 'From a plan question not answered yet'; span.append(t); }
     return span;
   };
-  app.planSetOpen = (file, lib) => { if (app._pdfAsPicture) { app._pdfAsPicture = false; return Promise.resolve(false); } return openSet(app, file, lib); };
-}
+  app.planSetOpen = (file, lib) => { if (app._pdfAsPicture) { app._pdfAsPicture = false; return Promise.resolve(false); } return openSet(app, file, lib); };}
 function unverifiedSets(P) {
   const open = new Set(openQuestions(P).map(q => q.id)), rooms = new Set(), products = new Set(); let count = 0;
   const un = o => (o.unverified || []).some(id => open.has(id));
@@ -200,17 +206,30 @@ async function read(S) {
   const analyze = async (s, ol, vt) => {
     try { Object.assign(s, await inWorker(s, ol, vt, lib.OPS)); }
     catch (e) { R.sheetGeometry(s, ol.fnArray, ol.argsArray, lib.OPS, vt); if (s.plan) delete s.plan.outside; }
+    s.geomRead = true;
   };
-  const res = await R.readPdfSet(doc, lib.OPS, {
-    maxPages: S.maxPages, upload: S.name,
-    thumb: async (page, s) => { s.thumb = await thumbOf(page); },
-    analyze, pause, cancelled: () => S.cancelled,
-    onPage: (s, phase, i, n) => {
-      if (phase === 2 && i === 1 && !S.t1) S.t1 = performance.now() - t0;
-      if (phase === 1) { S.sheets.push(s); prog(`Reading the sheet list: ${i} of ${n}…`, i / n * 0.5); if (i % 12 === 0 || i === n) paintList(S); }
-      else prog(`Reading the drawings: ${i} of ${n} (${s.number || 'page ' + s.i})…`, 0.5 + i / n * 0.5);
-    },
-  });
+  let res;
+  try {
+    res = await R.readPdfSet(doc, lib.OPS, {
+      maxPages: S.maxPages, upload: S.name,
+      thumb: async (page, s) => { s.thumb = await thumbOf(page); },
+      analyze, pause, cancelled: () => S.cancelled || S.closed,
+      first: s => (s.disc === 'A' && (s.kind === 'plan' || s.kind === 'demo') ? 1 : 0),   // floor plans first: Build pressed mid-read still has walls
+      onPage: (s, phase, i, n) => {
+        if (S.closed) return;
+        if (phase === 2 && i === 1 && !S.t1) S.t1 = performance.now() - t0;
+        if (phase === 1) { S.sheets.push(s); prog(`Reading the sheet list: ${i} of ${n}…`, i / n * 0.5); if (i % 12 === 0 || i === n) paintList(S); }
+        else prog(`Reading the drawings: ${i} of ${n} (${s.number || 'page ' + s.i})…`, 0.5 + i / n * 0.5);
+      },
+    });
+  } catch (e) {
+    // a page that cannot be read (or the window closed under it): keep what was read, say so, Build still works
+    if (S.closed) { clearInterval(beat); return; }
+    console.warn(e);
+    res = { sheets: S.sheets.slice(), cancelled: true, error: e };
+  }
+  if (S.closed) { clearInterval(beat); return; }
+  for (const s of S.sheets.filter(x => x.regeom)) { delete s.plan; delete s.layer; delete s.ceil; delete s.box; delete s.regeom; if (R.needsGeometry(s)) { try { await reread(S, s); } catch (e) { console.warn(e); } } }   // changed by hand while reading
   S.t2 = performance.now() - t0;
   S.sheets = res.sheets;
   S.stats = { ms: Math.round(performance.now() - t0), maxGap: Math.round(maxGap), pages: S.sheets.length, mem: performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1e6) : null };
@@ -222,10 +241,12 @@ async function read(S) {
   await crops(S);
   clearInterval(beat);
   S.stats.pass1Ms = Math.round(S.t1 || 0); S.stats.pass2Ms = Math.round(S.t2 - (S.t1 || 0)); S.stats.cropMs = Math.round(performance.now() - t0 - S.t2); S.stats.maxGap = Math.round(maxGap); S.stats.ms = Math.round(performance.now() - t0);
-  prog(res.cancelled ? 'Stopped. What was read so far is below.' : `Read ${S.sheets.length} sheets in ${(S.stats.ms / 1000).toFixed(1)} s.`, 1);
-  S.done = true;
+  if (S.closed) return;
+  prog(res.error ? `Reading stopped on a page that could not be read (${res.error.message || res.error}). What was read so far is below.` : res.cancelled ? 'Stopped. What was read so far is below.' : `Read ${S.sheets.length} sheets in ${(S.stats.ms / 1000).toFixed(1)} s.`, 1);
+  S.done = true; S.stopped = !!res.cancelled;
   window.__pbPlanSet = S;   // for the tests: stats and the set
   paintAll(S);
+  if (S.buildQueued) onBuild(S);   // Build was pressed while reading
 }
 function rebuild(S) {
   S.set = R.buildSet(S.sheets, S.answers, { frame: S.frame });
@@ -271,23 +292,105 @@ function ui(S) {
     <div class="ps-prog" id="ps-prog"><i></i></div><div class="hint" id="ps-status">Opening…</div>
     <div class="ps">
       <div class="ps-list"><div class="ps-disc" id="ps-disc"></div><div id="ps-rows"></div></div>
-      <div class="ps-view"><div class="ps-tools" id="ps-tools"></div><canvas id="ps-canvas" width="1200" height="800"></canvas><div class="hint" id="ps-vinfo"></div></div>
+      <div class="ps-view"><div class="ps-tools" id="ps-tools"></div><div class="ps-ask" id="ps-ask" hidden></div><canvas id="ps-canvas" width="1200" height="800"></canvas><div class="hint" id="ps-vinfo"></div></div>
       <div class="ps-side" id="ps-side"></div>
     </div>
-    <div class="ps-foot"><label class="f"><span>Put it</span><select id="ps-target"><option value="new">In a new job</option>${hasSet ? '<option value="add">Add to this job’s plan set (replaces those disciplines’ sheets; the older revision is kept)</option>' : ''}<option value="level">In this job (replaces its levels)</option></select></label>
+    <div class="ps-foot"><div class="ps-msg" id="ps-msg" role="status" aria-live="polite" hidden></div><label class="f"><span>Put it</span><select id="ps-target"><option value="new">In a new job</option>${hasSet ? '<option value="add">Add to this job’s plan set (replaces those disciplines’ sheets; the older revision is kept)</option>' : ''}<option value="level">In this job (replaces its levels)</option></select></label>
       <label class="chk"><input type="checkbox" id="ps-3d" checked> Build the 3D when done</label>
-      <button class="btn" id="ps-cancel">Stop reading</button><button class="btn" id="ps-picture">Read a sheet as a picture</button><button class="btn primary" id="ps-build" disabled>Build</button></div>`;
+      <button class="btn" id="ps-cancel">Stop reading</button><button class="btn" id="ps-picture">Read a sheet as a picture</button><button class="btn primary" id="ps-build">Build</button></div>`;
   app.modal(body); $('#modal .modal-card').classList.add('wide'); $('#modal .modal-card').style.width = 'min(1500px, 98vw)'; $('#modal').classList.add('ps-open');
-  $('#ps-cancel').onclick = () => { S.cancelled = true; };
-  $('#ps-build').onclick = () => build(S).catch(e => { console.error(e); app.toast(e.message || 'That did not work.', 7000); });
-  $('#ps-picture').onclick = () => { app.closeModal(); app._pdfAsPicture = true; app.showImport([S.file]); };   // scans: the picture reader (overall width)
+  $('#ps-cancel').onclick = () => { if (S.done) return; S.cancelled = true; $('#ps-cancel').disabled = true; $('#ps-status').textContent = 'Stopping after the page in hand…'; };
+  $('#ps-build').onclick = () => onBuild(S);
+  // scans: the picture reader (overall width), on the sheet that is open here
+  $('#ps-picture').onclick = () => { const pg = S.sel && S.sel.i; app.closeModal(); app._pdfAsPicture = true; app._pdfPicturePage = pg || 0; app.showImport([S.file]); };
   $('#ps-target').onchange = () => { const P = app.project; S.frame = $('#ps-target').value === 'add' && P.planLayers ? P.planLayers.frame : null; if (S.done) { rebuild(S); paintAll(S); } };   // only once the set is read
   const cv = $('#ps-canvas'); cv.addEventListener('click', e => onCanvasClick(S, e));
   // close the document with the window
   const x0 = app.closeModal.bind(app);
   app.closeModal = function () { app.closeModal = x0; $('#modal').classList.remove('ps-open'); const ms = $('#modal .modal-card'); if (ms) ms.style.width = ''; try { S.doc.destroy(); } catch (e) { /* closed */ } S.closed = true; return x0(); };
 }
-function paintAll(S) { paintList(S); paintSide(S); if (!S.sel) S.sel = (S.set.levels[0] && S.sheets.find(s => s.number === S.set.levels[0].sheet)) || S.sheets[0]; showSheet(S, S.sel); $('#ps-build').disabled = !(S.set.levels.length || Object.keys(S.set.layers).length); }
+function paintAll(S) {
+  paintList(S); paintSide(S); if (!S.sel) S.sel = (S.set.levels[0] && S.sheets.find(s => s.number === S.set.levels[0].sheet)) || S.sheets[0]; showSheet(S, S.sel);
+  const c = $('#ps-cancel'); if (c && S.done) c.hidden = true;   // nothing left to stop
+  if (S.msgKind === 'why') say(S, buildable(S) ? readyText(S) : whyNot(S), buildable(S) ? 'ok' : '', 'why');   // a fix made in the review: the message follows it
+}
+
+// ---------------------------------------------------------------- Build: it always answers
+// While reading: Build is queued (it runs when reading ends); pressed again it stops the reading and builds from what is read
+// (the floor plans are read first). Nothing buildable: an inline message names each floor-plan sheet and why, with a next
+// step. Plans are never guessed: no scale, no walls. MEP / details / schedules are never used for walls (a note says so).
+const buildable = S => !!(S.set && (S.set.levels.length || Object.keys(S.set.layers).length));
+const sheetName = s => esc(s.number || 'page ' + s.i);
+const isFloorPlan = s => s.disc === 'A' && (s.kind === 'plan' || s.kind === 'demo');
+function say(S, html, cls, kind) {
+  const m = $('#ps-msg'); if (!m) return;
+  S.msgKind = html ? kind || '' : '';
+  m.className = 'ps-msg' + (cls ? ' ' + cls : ''); m.innerHTML = html || ''; m.hidden = !html;
+  if (!html) return;
+  m.querySelectorAll('[data-open]').forEach(b => b.onclick = () => openSheet(S, +b.dataset.open));
+  const pic = m.querySelector('[data-picture]'); if (pic) pic.onclick = () => $('#ps-picture').click();
+}
+function openSheet(S, i) {
+  const s = S.sheets.find(x => x.i === i); if (!s) return;
+  S.sel = s; S.tool = ''; S.clicks = []; S.disc = ''; paintList(S); showSheet(S, s);
+  const cv = $('#ps-canvas'); if (cv && cv.scrollIntoView) cv.scrollIntoView({ block: 'start', behavior: 'smooth' });
+}
+function notForWalls(S) {
+  const other = S.sheets.filter(s => !isFloorPlan(s));
+  if (!other.length) return '';
+  const list = other.slice(0, 8).map(s => `${sheetName(s)} (${esc(KIND_NAME[s.kind] || s.kind)})`).join(', ');
+  return `Not used for walls: ${list}${other.length > 8 ? ` and ${other.length - 8} more` : ''}${S.set && S.set.levels.length && Object.keys(S.set.layers).length ? ' (the MEP / structural sheets go on as layers over the plan).' : '.'}`;
+}
+function planReason(S, s) {
+  if (!s.geomRead) return `its drawing was not read — the reading was stopped first. Open the plan set again and let it finish.`;
+  if (s.scan) return `it is a scanned picture, not drawn lines. Press <button class="btn small" data-picture>Read a sheet as a picture</button> on it and type the building’s overall width.`;
+  if (!s.scale || !s.scale.ftPerPt) return `no scale could be read (no scale note, scale bar or dimensions). Open it, press <b>📏 Set the scale</b> and click both ends of a dimension you know — or answer its scale question on the right.`;
+  if (!s.plan || !s.plan.walls.length) return `no walls were found at ${esc(s.scale.label || 'its scale')}. Check that it is the floor plan (not a ceiling, MEP or site plan) — or read it as a picture.`;
+  if (s.levelN != null && s.levelN < 0) return 'it is set as not a floor (its “which floor” question).';
+  return 'it was not used.';
+}
+function whyNot(S) {
+  const plans = S.sheets.filter(isFloorPlan), n = S.sheets.length;
+  let h = `<b>Nothing to build yet — no floor plan in this set could be read to scale.</b> Walls are built only from the architectural floor plans, and a scale is never guessed.`;
+  if (plans.length) h += `<ul>${plans.map(s => `<li><b>${sheetName(s)}${s.title ? ' ' + esc(s.title) : ''}</b>: ${planReason(S, s)} <button class="btn small" data-open="${s.i}">Open ${sheetName(s)}</button></li>`).join('')}</ul>`;
+  else h += `<br>No architectural floor plan was found among the ${n} sheet${n === 1 ? '' : 's'}${S.stopped ? ' read before the reading was stopped' : ''}.`;
+  const nw = notForWalls(S); if (nw) h += `<div>${nw}</div>`;
+  if (!plans.length) {
+    const cand = S.sheets.filter(s => !isFloorPlan(s) && s.geomRead && R.needsGeometry(s)).slice(0, 4);
+    h += `<div><b>Next step:</b> if one of these sheets is the floor plan, open it and set <b>What it is</b> to <b>Floor plan</b>${cand.length ? ' (' + cand.map(s => `<button class="btn small" data-open="${s.i}">Open ${sheetName(s)}</button>`).join('') + ')' : ''}. Otherwise add the architectural floor plans (A sheets) — or press <button class="btn small" data-picture>Read a sheet as a picture</button> and type the overall width.</div>`;
+  }
+  return h;
+}
+function readyText(S) {
+  const st = S.set;
+  return `<b>Ready to build:</b> ${st.levels.length ? st.levels.map(L => `${esc(L.name)} from ${esc(L.sheet)} (${L.plan.walls.length} walls)`).join(', ') : 'the layers'}. Press <b>Build</b>.${notForWalls(S) ? ' ' + notForWalls(S) : ''}`;
+}
+async function onBuild(S) {
+  const btn = $('#ps-build'); if (S.closed || S.building || !btn) return;
+  if (!S.done) {
+    if (S.buildQueued) {   // pressed again: stop and build from what is read so far
+      S.cancelled = true; btn.disabled = true; btn.textContent = 'Stopping…';
+      say(S, '<b>Stopping the reading</b> — the build starts from the sheets read so far as soon as the page in hand is done.', 'ok');
+      return;
+    }
+    S.buildQueued = true; btn.textContent = 'Build now';
+    say(S, '<b>Build is queued:</b> it starts by itself as soon as the reading finishes. Press <b>Build now</b> to stop reading and build from what is read so far (the floor plans are read first).', 'ok');
+    return;
+  }
+  S.buildQueued = false; btn.disabled = false; btn.textContent = 'Build';
+  if (!buildable(S)) { say(S, whyNot(S), '', 'why'); return; }
+  S.building = true; btn.disabled = true; btn.textContent = 'Building…';
+  say(S, '<b>Building…</b>', 'ok');
+  try { await build(S); }
+  catch (e) {
+    console.error(e);
+    if (!S.closed) say(S, `<b>The build stopped on an error:</b> ${esc(e.message || e)}. Press Build to try again; if it stops again, read the floor plan with <button class="btn small" data-picture>Read a sheet as a picture</button>.`);
+    else S.app.toast('The build stopped on an error: ' + (e.message || e) + '. ↶ Undo puts the job back.', 9000);
+  } finally {
+    S.building = false;
+    const b = $('#ps-build'); if (b && !S.closed) { b.disabled = false; b.textContent = 'Build'; }
+  }
+}
 function paintList(S) {
   const counts = {}; S.sheets.forEach(s => { counts[s.disc] = (counts[s.disc] || 0) + 1; });
   $('#ps-disc').innerHTML = `<button data-d="" class="${S.disc ? '' : 'on'}">All ${S.sheets.length}</button>` + DISCIPLINES.filter(d => counts[d[0]]).map(d => `<button data-d="${d[0]}" class="${S.disc === d[0] ? 'on' : ''}" title="${esc(d[1])}"><span class="ps-badge" style="background:${d[2]}">${d[0]}</span>${counts[d[0]]}</button>`).join('');
@@ -313,6 +416,14 @@ function paintSide(S) {
   st.questions.forEach(q => { if (!q.crop && S.cropMap && S.cropMap[q.id]) q.crop = S.cropMap[q.id]; });
   open.concat(st.questions.filter(q => q.answer != null)).forEach(q => qb.append(questionCard(q, (qq, v) => { S.answers[qq.id] = v; qq.answer = v; qq.by = (S.app.who && S.app.who()) || 'this computer'; qq.at = new Date().toISOString(); try { const all = JSON.parse(localStorage.getItem('pb_plan_answers_v1') || '{}'); all[S.fp] = all[S.fp] || {}; all[S.fp][qq.id] = { value: v, by: qq.by, at: qq.at }; localStorage.setItem('pb_plan_answers_v1', JSON.stringify(all)); } catch (e) { /* ignore */ } if (qq.kind === 'scale') applyScaleAnswer(S, qq, v).then(() => { rebuild(S); paintAll(S); }); else { rebuild(S); paintAll(S); } })));
 }
+// the discipline / kind changed by hand: read its drawing again for what it now is
+async function regeom(S, s) {
+  if (!S.done) { s.regeom = true; paintList(S); showSheet(S, s); return; }   // done when the reading ends
+  delete s.plan; delete s.layer; delete s.ceil; delete s.box; delete s.regeom;
+  if (R.needsGeometry(s)) { try { await reread(S, s); } catch (e) { if (!S.closed) console.warn(e); } }
+  if (S.closed) return;
+  rebuild(S); paintAll(S);
+}
 async function applyScaleAnswer(S, q, v) {
   const s = S.sheets.find(x => x.number === q.sheet), sc = parseScaleText(String(v))[0]; if (!s || !sc) return;
   s.scaleOverride = sc.ftPerPt; await reread(S, s);
@@ -320,7 +431,7 @@ async function applyScaleAnswer(S, q, v) {
 async function reread(S, s) {
   const page = await S.doc.getPage(s.i), vp = page.getViewport({ scale: 1 }), ol = await page.getOperatorList();
   try { Object.assign(s, await inWorker(s, ol, vp.transform, S.lib.OPS)); } catch (e) { R.sheetGeometry(s, ol.fnArray, ol.argsArray, S.lib.OPS, vp.transform); }
-  page.cleanup();
+  page.cleanup(); s.geomRead = true;
 }
 
 // ---------------------------------------------------------------- the review canvas
@@ -367,10 +478,12 @@ async function drawSheet(S, s) {
   S.clicks.forEach(p => { x.strokeStyle = '#ff00e0'; x.lineWidth = 3; x.beginPath(); x.arc(p.x * K, p.y * K, 9, 0, Math.PI * 2); x.stroke(); });
   x.restore();
   // tools
-  const isPlan = !!s.plan, lv = S.set.levels.find(l => l.sheet === s.number);
-  $('#ps-tools').innerHTML = (isPlan ? `<button class="btn small${S.tool === 'del' ? ' on' : ''}" data-t="del">✂ Delete a wall (click it)</button><button class="btn small" data-t="join">⟷ Join gaps up to 18″</button>` : '') + `<button class="btn small${S.tool === 'scale' ? ' on' : ''}" data-t="scale">📏 Set the scale (click both ends of a dimension)</button>` + (S.set.levels.length && !(lv && lv.n === S.set.levels[0].n) ? `<button class="btn small${S.tool === 'align' ? ' on' : ''}" data-t="align">⊕ Line it up by two points</button>` : '') + `<span class="ps-badge" style="background:${DISC_COLOR[s.disc]}">${esc(DISC_NAME[s.disc])}</span><select id="ps-disc-set" title="Discipline">${DISCIPLINES.map(d => `<option value="${d[0]}"${d[0] === s.disc ? ' selected' : ''}>${esc(d[1])}</option>`).join('')}</select>`;
+  const LV = (S.set && S.set.levels) || [], isPlan = !!s.plan, lv = LV.find(l => l.sheet === s.number);   // a sheet opened while reading: no set yet
+  $('#ps-tools').innerHTML = (isPlan ? `<button class="btn small${S.tool === 'del' ? ' on' : ''}" data-t="del">✂ Delete a wall (click it)</button><button class="btn small" data-t="join">⟷ Join gaps up to 18″</button>` : '') + `<button class="btn small${S.tool === 'scale' ? ' on' : ''}" data-t="scale">📏 Set the scale (click both ends of a dimension)</button>` + (LV.length && !(lv && lv.n === LV[0].n) ? `<button class="btn small${S.tool === 'align' ? ' on' : ''}" data-t="align">⊕ Line it up by two points</button>` : '') + `<span class="ps-badge" style="background:${DISC_COLOR[s.disc]}">${esc(DISC_NAME[s.disc])}</span><select id="ps-disc-set" title="Discipline">${DISCIPLINES.map(d => `<option value="${d[0]}"${d[0] === s.disc ? ' selected' : ''}>${esc(d[1])}</option>`).join('')}</select><select id="ps-kind-set" title="What it is (a floor plan is what the walls are built from)" aria-label="What it is">${Object.entries(KIND_NAME).map(([k, n]) => `<option value="${k}"${k === s.kind ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select>`;
   $('#ps-tools').querySelectorAll('[data-t]').forEach(b => b.onclick = () => tool(S, b.dataset.t));
-  $('#ps-disc-set').onchange = async e => { s.disc = e.target.value; s.idSure = true; if (R.needsGeometry(s) && !s.plan && !s.layer) await reread(S, s); rebuild(S); paintAll(S); };
+  $('#ps-disc-set').onchange = async e => { s.disc = e.target.value; s.idSure = true; await regeom(S, s); };
+  // what the sheet is: the person says so (a floor plan named oddly, an MEP sheet read as a plan) — never guessed for them
+  $('#ps-kind-set').onchange = async e => { s.kind = e.target.value; if (s.kind === 'plan' || s.kind === 'rcp') s.disc = 'A'; s.idSure = true; await regeom(S, s); };
   const sc = s.scale;
   $('#ps-vinfo').innerHTML = `${esc(s.number)} ${esc(s.title)} · ${esc(KIND_NAME[s.kind] || s.kind)} · ${sc ? (sc.ftPerPt ? `scale ${esc(sc.label)} (${sc.source === 'note' ? 'scale note' : sc.source === 'bar' ? 'scale bar' : sc.source === 'dims' ? 'measured from dimensions' : sc.source})${sc.dims && sc.dims.n ? ` · ${sc.dims.agree} of ${sc.dims.n} dimensions agree` : ''}${sc.mismatch ? ' · <b style="color:#ff00e0">dimensions disagree</b>' : ''}` : '<b style="color:#ff00e0">no scale</b>') : 'not a drawing we build from'}${s.alignBy ? ` · lined up by ${esc(s.alignBy)}` : ''}${S.tool ? ' · <b>' + esc({ del: 'click a wall to delete it', scale: 'click both ends of a known dimension', align: S.clicks.length < 2 ? `click two points on this sheet (${S.clicks.length}/2)` : 'now click the same two points on the first floor plan' }[S.tool] || '') + '</b>' : ''}`;
 }
@@ -404,8 +517,7 @@ async function onCanvasClick(S, e) {
   if (S.tool === 'scale') {
     S.clicks.push(pt); if (S.clicks.length < 2) return showSheet(S, s);
     const [a, b] = S.clicks, d = Math.hypot(b.x - a.x, b.y - a.y); S.clicks = []; S.tool = '';
-    const v = prompt('How long is that dimension? (e.g. 12\'-6")'); const f = parseFtIn(v || '');
-    if (f > 0 && d > 2) { s.scaleOverride = f / d; await reread(S, s); rebuild(S); paintAll(S); } else showSheet(S, s);
+    showSheet(S, s); askLength(S, s, d);   // asked right here, not in a pop-up
     return;
   }
   if (S.tool === 'align') {
@@ -419,6 +531,21 @@ async function onCanvasClick(S, e) {
     showSheet(S, s);
   }
 }
+function askLength(S, s, d) {
+  const box = $('#ps-ask'); if (!box) return;
+  box.hidden = false;
+  box.innerHTML = `<label for="ps-len">How long is the dimension you clicked on ${sheetName(s)}?</label><input id="ps-len" placeholder="12'-6&quot;" autocomplete="off"><button class="btn small primary" id="ps-len-ok">Set the scale</button><button class="btn small" id="ps-len-no">Cancel</button><span class="bad" id="ps-len-bad"></span>`;
+  const inp = $('#ps-len'), close = () => { box.hidden = true; box.innerHTML = ''; };
+  const go = async () => {
+    const f = parseFtIn(inp.value || '');
+    if (!(f > 0)) { $('#ps-len-bad').textContent = 'Type a length like 12\'-6" or 24.'; inp.focus(); return; }
+    if (!(d > 2)) { $('#ps-len-bad').textContent = 'The two clicks were on the same spot — press 📏 Set the scale and click both ends again.'; return; }
+    close(); s.scaleOverride = f / d; await reread(S, s); if (S.closed) return; rebuild(S); paintAll(S);
+  };
+  $('#ps-len-ok').onclick = go; $('#ps-len-no').onclick = close;
+  inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); go(); } else if (e.key === 'Escape') { e.stopPropagation(); close(); } });
+  try { inp.focus({ preventScroll: true }); } catch (e) { inp.focus(); }
+}
 function segDist(p, w) { const dx = w.b.x - w.a.x, dy = w.b.y - w.a.y, L2 = dx * dx + dy * dy || 1e-9, t = Math.max(0, Math.min(1, ((p.x - w.a.x) * dx + (p.y - w.a.y) * dy) / L2)); return Math.hypot(p.x - w.a.x - dx * t, p.y - w.a.y - dy * t); }
 
 // ---------------------------------------------------------------- build
@@ -430,7 +557,9 @@ async function build(S) {
   const old = app.project.planLayers;
   const discs = [...new Set(S.sheets.map(s => s.disc))];
   const archArrives = set.levels.length > 0;
-  if (target === 'level' && app.project.levels.some(l => l.walls.length) && archArrives && !confirm('Replace the levels of this job with the plan set’s floors?')) return;
+  // replacing this job's floors: no pop-up — the toast after the build has ↶ Undo (one step puts the old levels back)
+  const replacing = target === 'level' && archArrives && app.project.levels.some(l => l.walls.length);
+  const skipped = notForWalls(S).replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>');
   if (target === 'new') {
     const p = fromTemplate('blank', cat);
     p.name = S.name.replace(/\.[a-z0-9]+$/i, '').replace(/[_-]+/g, ' ').slice(0, 60) || 'Plan set';
@@ -515,7 +644,8 @@ async function build(S) {
   const open = openQuestions(P).length;
   const ch = changes ? Object.entries(changes).map(([d, c]) => `${DISC_NAME[d]}: ${c.added.length} added, ${c.changed.length} changed, ${c.removed.length} removed${c.changed.length ? ' (' + c.changed.join(', ') + ')' : ''}`).join('; ') : '';
   app.lastPlanSetChanges = changes;
-  app.toast(`Plan set built: ${set.levels.length} level${set.levels.length === 1 ? '' : 's'}, ${res.rooms} rooms, ${Math.round(res.area).toLocaleString()} SF${Object.keys(set.layers).length ? ', layers ' + Object.keys(set.layers).join(' ') : ''}.${ch ? ' Revision: ' + ch + '. The older sheets are kept.' : ''}${open ? ` ❓ ${open} question${open > 1 ? 's' : ''} to answer (❓ Questions) — a To-Do and a notice go to the job's estimator and PM.` : ''}`, 10000);
+  const from = set.levels.length ? ` Walls from ${set.levels.map(L => L.sheet).join(', ')}.` : '';
+  app.toast(`Plan set built: ${set.levels.length} level${set.levels.length === 1 ? '' : 's'}, ${res.rooms} rooms, ${Math.round(res.area).toLocaleString()} SF${Object.keys(set.layers).length ? ', layers ' + Object.keys(set.layers).join(' ') : ''}.${from}${skipped ? ' ' + skipped : ''}${ch ? ' Revision: ' + ch + '. The older sheets are kept.' : ''}${open ? ` ❓ ${open} question${open > 1 ? 's' : ''} to answer (❓ Questions) — a To-Do and a notice go to the job's estimator and PM.` : ''}${replacing ? ' This job’s old levels were replaced.' : ''}`, 12000, replacing ? { label: '↶ Undo', run: () => app.doUndo() } : undefined);
   if (open) notifyQuestions(app).catch(() => {});
   // the 3D after the plan has been fitted on screen (a new job fits on the next frame)
   if (make3d && archArrives) requestAnimationFrame(() => requestAnimationFrame(() => { app.plan.fit(); app.make3D(); }));

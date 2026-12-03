@@ -173,6 +173,8 @@ export function installImport(app) {
         $('#imp-page-wrap').hidden = S.pdf.numPages < 2;
         S.page = 1;
         if (S.pdf.numPages > 1) await thumbs();
+        const want = app._pdfPicturePage; app._pdfPicturePage = 0;   // "Read a sheet as a picture" from the plan-set window: the sheet that was open there
+        if (want > 0 && want <= S.pdf.numPages) { S.page = want; $('#imp-page').value = String(want); document.querySelectorAll('.imp-thumb').forEach(b => b.classList.toggle('on', +b.dataset.page === want)); }
         await renderPdfPage();
         await pdfSpec();
         show('pdf');
@@ -406,10 +408,15 @@ export function installImport(app) {
     if (S.kind === 'model') return createModel(target, make3d);
     if (S.kind === 'ifc') return createIfc(target, make3d);
     const P = S.plan;
-    if (!P || !P.walls.length) { app.toast('No walls to make yet.'); return; }
+    if (!P || !P.walls.length) {
+      const raster = S.kind === 'image' || S.kind === 'pdf', w = $('#imp-width');
+      app.toast(raster ? 'No walls yet — type the building’s overall width (left to right) so the picture can be measured, or pick the floor-plan page.' : 'No walls to make yet.', 7000);
+      if (raster && w) w.focus();
+      return;
+    }
     const height = parseFtIn($('#imp-height').value), phase = $('#imp-phase').value;
     const keep = $('#imp-keep').checked, roof = $('#imp-roof').checked;
-    if (target === 'level' && (app.level.walls.length || app.level.rooms.length) && !confirm('Replace everything drawn on this level with the imported plan?')) return;
+    const replacing = target === 'level' && (app.level.walls.length || app.level.rooms.length);   // no pop-up: ↶ Undo on the toast
     if (target === 'new') newJob();
     const L = app.level, proj = app.project;
     L.walls = []; L.openings = []; L.rooms = []; L.items = [];
@@ -427,7 +434,7 @@ export function installImport(app) {
     app.closeModal();
     app.commit(`Imported plan: ${res.walls} walls, ${res.doors} doors, ${res.windows} windows, ${res.rooms} rooms`);
     app.plan.fit();
-    app.toast(`Plan drawn: ${res.rooms} rooms, ${Math.round(res.area).toLocaleString()} SF. ${sumText(sum)}. Check the walls and room names, then fix anything with the Select tool.`, 9000);
+    app.toast(`Plan drawn: ${res.rooms} rooms, ${Math.round(res.area).toLocaleString()} SF. ${sumText(sum)}. Check the walls and room names, then fix anything with the Select tool.${replacing ? ' What was drawn on this level was replaced.' : ''}`, 9000, replacing ? { label: '↶ Undo', run: () => app.doUndo() } : undefined);
     if (make3d) app.make3D();
   }
 

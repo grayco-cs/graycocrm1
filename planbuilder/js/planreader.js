@@ -365,6 +365,7 @@ export async function readPdfSet(pdf, OPS, opts = {}) {
   }
   useIndex(sheets);
   const need = sheets.filter(needsGeometry);
+  if (opts.first) need.sort((a, b) => opts.first(b) - opts.first(a));   // e.g. the floor plans first: a read stopped early still has walls to build
   for (let j = 0; j < need.length; j++) {
     const s = need[j], page = await pdf.getPage(s.i), vp = page.getViewport({ scale: 1 });
     const ol = await page.getOperatorList();
