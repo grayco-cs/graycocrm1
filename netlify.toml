@@ -117,11 +117,11 @@
 [functions."gc-portal-daily"]
   schedule = "40 13 * * *"
 
-# CompanyCam (patch CC, docs/COMPANYCAM.md): every 15 minutes, on the server — every CompanyCam project changed
+# CompanyCam (patch CC, docs/COMPANYCAM.md): every hour (owner 12/3), on the server — every CompanyCam project changed
 # since the last look; a new 2026+ one becomes a Bidding job with the PM who made it in CompanyCam. Nobody has
 # to have the CRM open. Needs COMPANYCAM_TOKEN and SUPABASE_SERVICE_KEY.
 [functions."companycam-sync"]
-  schedule = "*/15 * * * *"
+  schedule = "11 * * * *"   # owner 12/3: new CompanyCam projects are checked once an hour
 
 # CompanyCam photos (patch CCPHOTOS, _lib/cc-photos.js): every 15 minutes, between the sync's runs — every photo of every
 # CompanyCam project a job or lead is linked to is listed for GrayCo Photos (CompanyCam's own small links). Patch CCPHOTOS2: when

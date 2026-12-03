@@ -8314,7 +8314,7 @@ W.__GC_STATUSFIX__ = { isTerm:isTerm, norm:norm, sig:sig, stampChanged:stampChan
   firstYear:firstYear, jobYearOf:jobYearOf, stats:function(){ return Object.assign({}, stats); }, _last:LAST };
 })(window);
 </script>
-<!-- GrayCo CRM Build: 33.405-2026-12-03-r80 -->
+<!-- GrayCo CRM Build: 33.406-2026-12-03-r81 -->
 <script>
 /* ===== PERFORMANCE GOVERNOR (must run first) — tames dozens of timers + observers ===== */
 (function(){
@@ -9286,7 +9286,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   window.GC.isUserActive = function(){ return window.__GC_IS_ACTIVE__; };
 
   console.log("[GC] Conservative perf guards active.");
-  console.log("[GC] Build 33.405-2026-12-03-r80");
+  console.log("[GC] Build 33.406-2026-12-03-r81");
   console.log("[GC] Paid-to-date badges DISABLED — use 💎 → 💰 Project Payments.");
 })();
 
@@ -9334,7 +9334,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   // This used to do parseInt("33.1-2026-07-10-v71") -> 33 and compare it against
   // a unix timestamp, so the test was always false and the update bar NEVER
   // appeared. Anyone leaving the CRM open kept running an old build forever.
-  var BUILD_ID = "33.405-2026-12-03-r80"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
+  var BUILD_ID = "33.406-2026-12-03-r81"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
   window.__GC_BUILD_ID__ = BUILD_ID;
   try{ localStorage.setItem('gc_build_id', BUILD_ID); }catch(e){}
 
@@ -187172,7 +187172,7 @@ function judge(){
   if (tr.token === 'bad') return { ok: false, text: pre + 'make a new token in CompanyCam (Settings → Access tokens) and paste it into ' + HOW + '.' };
   if (!h) {
     if (d.serviceKey === false) return { ok: null, text: pre + '⚠ No CompanyCam sync run recorded — SUPABASE_SERVICE_KEY is not set in Netlify, so the 15-minute sync cannot run.' };
-    return { ok: null, text: pre + '⚠ No CompanyCam sync run recorded yet — it runs every 15 minutes after a deploy (Netlify → Deploys → Trigger deploy if it never has).' };
+    return { ok: null, text: pre + '⚠ No CompanyCam sync run recorded yet — it runs every hour after a deploy (Netlify → Deploys → Trigger deploy if it never has).' };
   }
   var age = Date.now() - (Date.parse(h.at) || 0), at = when(h.at), shape = h.tokenShape && h.tokenShape.malformed ? ' (the token in Netlify had extra spaces, quotes or "Bearer " — cleaned automatically; re-paste it when you can)' : '';
   /* failing: the last run failed AND the one before it (fails, written by companycam-sync); a row from before fails was
@@ -187392,7 +187392,7 @@ function plainLine(){
   if (!d) { try { if (W._gcCCSync && typeof W._gcCCSync.text === 'function') { var t = W._gcCCSync.text(); t = t && typeof t === 'object' ? t.text : t; if (t) return String(t); } } catch (e) {} return S.err || 'Checking…'; }
   if (!d.tokenSet) return '⚠ CompanyCam token not set in Netlify — nothing syncs. Add COMPANYCAM_TOKEN in Netlify → Environment variables, then Trigger deploy.';
   if (d.serviceKey === false) return '⚠ SUPABASE_SERVICE_KEY is not set in Netlify, so the 15-minute sync cannot run.';
-  if (!h) return '⚠ No CompanyCam sync run recorded yet (it runs every 15 minutes after a deploy).';
+  if (!h) return '⚠ No CompanyCam sync run recorded yet (it runs every hour after a deploy).';
   if (h.error) return '⚠ Last sync ' + when(h.at) + ' failed: ' + s(h.error);
   if (h.skipped) return '⚠ Last sync ' + when(h.at) + ' skipped: ' + s(h.skipped);
   return 'Last sync ' + when(h.at) + ' — OK';
