@@ -2978,6 +2978,7 @@ async function embExpand(items, jobsOpt){
   return out;
 }
 function embAmount(x){ try { const v = embMQ().view(x); return v.amount == null ? null : v.amount; } catch (e) { return null; } }
+function embSa(v){ return Array.isArray(v) ? v.filter(function(x){ return typeof x === 'string' && x; }) : []; }   /* patch MAILQUOTE: lists of words (arr() keeps objects only) */
 async function embRecords(items, opt){
   opt = opt || {};
   if (!items.length) return [];
@@ -3004,16 +3005,16 @@ async function embRecords(items, opt){
     const amt = v.amount;
     const docs = arr(x.files).map(function(f, i){ const m = /^sb:crm-files\/([0-9a-f]{64}\.[a-z0-9]{1,8})$/.exec(s(f && f.ref)); return { id: 'emf' + i, name: s(f && f.name) || 'file', type: s(f && f.type), size: Number(f && f.size) || 0, crmRef: m ? m[1] : '', fromEmail: true }; });
     const fw = y.fwdBy && okEmail(low(y.fwdBy.email)) ? { email: low(y.fwdBy.email), name: s(y.fwdBy.name) } : null;
-    const q = MQ.crmView(v), mine = v.multiJob ? arr(v.multiJob.items) : null;
+    const q = MQ.crmView(v), mine = v.multiJob ? embSa(v.multiJob.items) : null;
     const its = arr(q.items).filter(function(i2){ return !i2.otherJob && (!mine || mine.indexOf(i2.id) >= 0); });
     const rid = 'em_' + s(x.id) + (ent.part ? '~' + ent.part : '');
     const rec = { id: rid, jobId: ent.jobId, source: 'email', viaEmail: true, emailBidId: s(x.id), receivedVia: 'email', fwdBy: fw || undefined,
       userId: u ? s(u.id) : '', userName: s(bd.name) || s(sub.name) || (u ? s(u.name) : ''), userCompany: (u && s(u.company)) || company || (c && s(c.name || c.company)) || s(bd.name) || s(sub.name) || email,
       userEmail: email, contactName: s(bd.name) || s(sub.name), contactEmail: email, contactPhone: s(bd.phone), crmSubId: c ? s(c.id) : '', onPortal: !!u,
-      trade: s(v.trade) || (u && arr(u.trades)[0] ? s(u.trades[0]) : '') || (c ? s(c.trade) : ''), tradeText: arr(v.trades).length > 1 ? v.trades.join(' + ') : '',
+      trade: s(v.trade) || (u && arr(u.trades)[0] ? s(u.trades[0]) : '') || (c ? s(c.trade) : ''), tradeText: embSa(v.trades).length > 1 ? embSa(v.trades).join(' + ') : '',
       amount: amt == null ? 0 : amt, amountUnread: amt == null, basis: s(v.basis), check: !!v.check, checkWhy: s(v.checkWhy), quote: q,
-      staffNotes: arr(q.staffNotes), lines: its.length >= 2 ? its.map(function(i2){ return { id: i2.id, desc: i2.label, amount: i2.amount, trade: i2.trade, spec: arr(i2.scope).slice(0, 4).join(' · ').slice(0, 200) }; }) : undefined,
-      scope: s(v.scopeText).slice(0, 3000), emailText: s(x.text).slice(0, 3000), inclusions: arr(v.inclusions).concat(v.file ? arr(v.file.inclusions) : []).join('; ').slice(0, 1500), exclusions: arr(v.exclusions).concat(v.file ? arr(v.file.exclusions) : []).join('; ').slice(0, 1500),
+      staffNotes: arr(q.staffNotes), lines: its.length >= 2 ? its.map(function(i2){ return { id: i2.id, desc: i2.label, amount: i2.amount, trade: i2.trade, spec: embSa(i2.scope).slice(0, 4).join(' · ').slice(0, 200) }; }) : undefined,
+      scope: s(v.scopeText).slice(0, 3000), emailText: s(x.text).slice(0, 3000), inclusions: embSa(v.inclusions).concat(v.file ? embSa(v.file.inclusions) : []).join('; ').slice(0, 1500), exclusions: embSa(v.exclusions).concat(v.file ? embSa(v.file.exclusions) : []).join('; ').slice(0, 1500),
       notes: 'E-mailed to bids@' + (fw ? ' — forwarded by ' + (fw.name || fw.email) : '') + (s(y.subject) ? ' · subject: ' + s(y.subject).slice(0, 200) : ''),
       docs: docs, submittedAt: s(x.at), receivedAt: s(x.at).slice(0, 10), accepted: false, rejected: false, match: ent.part ? 'its line names this job' : s(x.match) };
     const st0 = ent.part ? (x.siteStateBy && x.siteStateBy[ent.part]) : x.siteState;
