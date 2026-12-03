@@ -2573,6 +2573,35 @@ async function inviteSend(who, body){
   await upsertRows(rows, who.email);
   return { ok: true, invites: out, mailed: mailed, mailOff: !sw.invite, skippedDnu: skippedDnu };
 }
+/* ═══ patch INVITEPICK (owner 12/3 "invite subs i should be able to type companies here or names of companies pms sub names etc"): the bid
+   site's ✉ Invite subs search — the same CRM Subs list as MANUALBID's "sub not listed" picker (crmSubs: ⭐ first, ⛔ Do-not-use dropped here),
+   plus each sub's people (the main contact, the rep, contacts[] — a company's PM / estimator / office) with their e-mail, and the e-mails
+   already on this job (a bid in). Staff who may work the job only: an admin, an estimator, the office or this job's PM (bmRole, by role,
+   never a name). Read only — nothing is sent or saved here; invites still go one by one through invite-send on a person's tap. */
+function ipPeople(r){
+  const out = [], seen = {};
+  const add = function(name, email, role){ const e = low(email); name = s(name).slice(0, 80); if (!okEmail(e)) { if (name && !out.some(function(x){ return !x.email && low(x.name) === low(name); })) out.push({ name: name, email: '', role: s(role).slice(0, 40) }); return; }
+    if (seen[e]) { const o = out.find(function(x){ return x.email === e; }); if (o && !o.name && name) o.name = name; return; } seen[e] = 1; out.push({ name: name, email: e, role: s(role).slice(0, 40) }); };
+  add(r.contact || r.contactName, r.email, r.contactTitle);
+  add(r.contactName && r.contact !== r.contactName ? r.contactName : '', r.contactEmail, '');
+  add(r.rep, r.repEmail, r.rep || r.repEmail ? 'rep' : '');
+  arr(r.contacts).forEach(function(c){ if (c && typeof c === 'object') add(c.name, c.email, c.role || c.title); });
+  /* a name-only row is kept only when nobody at the company has an e-mail (it is "📵 no e-mail — add one") */
+  const withMail = out.filter(function(x){ return x.email; });
+  return (withMail.length ? withMail.concat(out.filter(function(x){ return !x.email && x.name && !withMail.some(function(y){ return low(y.name) === low(x.name); }); })) : out).slice(0, 25);
+}
+async function invitePickDir(who, body){
+  const job = await bmJob(body.jobId), pr = await bmRole(who, job);
+  if (!pr.can) throw Fail(403, 'Only an admin, an estimator, the office or this job\'s PM can search the sub list — type the e-mail instead.');
+  const data = await crmData(), raw = {}; crmSubList(data).forEach(function(r){ if (s(r.id)) raw[s(r.id)] = r; });
+  const subs = (await crmSubs()).filter(function(c){ return c.flag !== 'dnu'; }).map(function(c){
+    const r = raw[c.id] || {}, tr = (Array.isArray(r.trades) ? r.trades : []).map(s).filter(Boolean);
+    return { id: c.id, name: c.name, company: c.company, trade: c.trade, trades: tr.length ? tr.slice(0, 12) : c.trade ? [c.trade] : [], flag: c.flag, email: c.email, contacts: ipPeople(r) };
+  });
+  const onJob = {};
+  (await listRows([eq('collection', 'bids'), eq('job_id', s(job.id))])).forEach(function(x){ const d = x.data || {}; if (bmGone(d)) return; [d.userEmail, d.contactEmail].forEach(function(e){ if (okEmail(low(e))) onJob[low(e)] = 1; }); });
+  return { ok: true, subs: subs, onJob: Object.keys(onJob), role: pr.role };
+}
 /* C. Admin → 📧 Bid site e-mails: the switches */
 async function bidmailCfg(who, body){
   if (!who.isAdmin) throw Fail(403, 'GrayCo staff only.');
@@ -3354,6 +3383,7 @@ exports.handler = async function (event) {
     }
     if (action === 'crm-subs') {
       if (!who.isAdmin) return J(403, { error: 'GrayCo staff only.' });
+      if (body.contacts) return J(200, await invitePickDir(who, body));   /* patch INVITEPICK: + each sub's contacts, for one job's ✉ Invite subs */
       return J(200, { subs: await crmSubs() });
     }
     if (action === 'ai-plans') {

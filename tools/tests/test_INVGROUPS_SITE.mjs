@@ -143,7 +143,7 @@ try {
   const sv = await F.sp._hub.inviteSend({ isAdmin: true, email: 'owner@grayco-cs.com' }, { jobId: 'J_PHONE', emails: ['bad@dnu.test'], as: 'sub', skipDnu: true });
   ok('25 server: a bulk send skips a ⛔ e-mail', sv.skippedDnu === 1 && !rowsOf('invites').some(r => r.data.jobId === 'J_PHONE' && r.data.email === 'bad@dnu.test'), sv);
   /* the old single invite still works */
-  await A.fill('[data-invite-company]', 'Brand New Roofing Co'); await A.fill('[data-invite-email]', 'hello@newroof.test'); await A.click('[data-invite-send]');
+  await A.fill('[data-invite-email]', 'hello@newroof.test'); await A.press('[data-invite-email]', 'Enter'); await A.fill('[data-ip-selco="hello@newroof.test"]', 'Brand New Roofing Co'); await A.click('[data-invite-send]');   /* patch INVITEPICK: one search box; a typed e-mail's company on the list */
   ok('26 the single invite (company + e-mail) still works', await until(() => rowsOf('invites').map(r => r.data).some(r => r.jobId === 'J_PRIV' && r.email === 'hello@newroof.test' && r.company === 'Brand New Roofing Co')));
 
   /* ── phone ── */
