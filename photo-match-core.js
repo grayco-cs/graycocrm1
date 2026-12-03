@@ -157,7 +157,7 @@ function project(p, source){
   var c = p.contact || p.primary_contact || (Array.isArray(p.contacts) && p.contacts[0]) || null;
   return { id: s(p.id || p.projectId || p.ccId), name: s(p.name || p.projectName), notes: s(p.notes || p.notepad || p.description || ''),
     address: full, street: street, contact: { name: c ? s(c.name || c.full_name || [c.first_name, c.last_name].filter(Boolean).join(' ')) : s(p.customer || p.client || '') },
-    created_at: p.created_at || p.createdAt || 0, photoSource: source || s(p.photoSource) || 'companycam' };
+    po: poKey(p.po || p.poNumber), created_at: p.created_at || p.createdAt || 0, photoSource: source || s(p.photoSource) || 'companycam' };
 }
 
 /* ── one job against one project: what agrees ── */
@@ -189,7 +189,8 @@ function canonical(list){
   var live = list.filter(function(j){ return !gone(j); });
   var real = live.filter(function(j){ return !qbCopy(j) && !photoMade(j); });
   if (real.length === 1) return real[0];
-  var pool = (real.length ? real : live.length ? live : list).slice();
+  var copies = live.filter(function(j){ return !photoMade(j); });   /* a QuickBooks copy before a CompanyCam-made placeholder */
+  var pool = (real.length ? real : copies.length ? copies : live.length ? live : list).slice();
   pool.sort(function(a, b){ return (msOf(b.createdAt) || msOf(b.created) || touched(b)) - (msOf(a.createdAt) || msOf(a.created) || touched(a)) || (s(b.id) > s(a.id) ? 1 : -1); });
   return pool[0];
 }
@@ -212,7 +213,7 @@ function match(p, jobs, opts){
   if (P.id) { var own = live.filter(function(j){ return linkedIds(j).indexOf(P.id) >= 0; });
     if (own.length) return res({ outcome: 'linked', job: own[0], by: 'id', why: 'its ' + P.photoSource + ' id is on ' + label(own[0]) }); }
   var pa = addr(P.street && P.address.toLowerCase().indexOf(P.street.toLowerCase()) < 0 ? P.street + ', ' + P.address : (P.address || P.street));
-  var pos = posIn(P.name + ' \n ' + P.notes);
+  var pos = posIn(P.name + ' \n ' + P.notes); if (P.po && pos.indexOf(P.po) < 0) pos.unshift(P.po);
   var sigs = live.filter(function(j){ return !(P.id && no[P.id + '|' + j.id]); }).map(function(j){ return signals(P, pa, pos, j); });
   var other = function(j){ return linkedIds(j).filter(function(id){ return id !== P.id; }).length > 0; };
   var ask = function(list, why){ return res({ outcome: 'likely', job: list[0], jobs: list.slice(0, 5), by: '', why: why }); };
@@ -224,7 +225,7 @@ function match(p, jobs, opts){
   /* 1. the PO, exactly */
   var poH = sigs.filter(function(g){ return g.po; });
   if (poH.length === 1) {
-    var g = poH[0], w = 'PO ' + g.po + ' in the project ' + (posIn(P.name).indexOf(g.po) >= 0 ? 'name' : 'notes');
+    var g = poH[0], w = 'PO ' + g.po + (P.po === g.po ? '' : ' in the project ' + (posIn(P.name).indexOf(g.po) >= 0 ? 'name' : 'notes'));
     if (g.addrConflict) return ask([g.job], w + ' is "' + label(g.job) + '", but the addresses differ');
     return sure(g, g.addr ? 'PO + address' : 'PO', w + ' is "' + label(g.job) + '"');
   }
@@ -251,6 +252,32 @@ function match(p, jobs, opts){
   if (strong.length > 1) return ask(strong.map(function(x){ return x.g.job; }), 'looks like ' + strong.length + ' jobs: ' + strong.slice(0, 3).map(function(x){ return label(x.g.job); }).join(', '));
   if (weak.length) { weak.sort(function(a, b){ return b.score - a.score; }); return ask(weak.map(function(x){ return x.g.job; }), weak[0].why); }
   return res({ outcome: 'none', job: null, by: '', why: 'no CRM job has its PO, address, customer or name' });
+}
+
+/* ── the duplicate guard for EVERY path that makes a CRM job (owner 12/3: "Don't allow duplicate jobs") ──
+   guardNew(newJob, jobs) → { outcome: 'sure' | 'likely' | 'none', job, why }: the new job read as a project (its name, notes, address,
+   customer, an explicit PO) against the live jobs. sure → never make it, add its data to that job; likely → one question. */
+function guardNew(nj, jobs, opts){
+  nj = nj || {}; opts = opts || {};
+  var p = { id: '', name: s(nj.name), notes: s(nj.notes || nj.description), address: addrOf(nj), contact: { name: customerOf(nj) }, po: nj.po || nj.poNumber, photoSource: 'crm' };
+  var others = arr(jobs).filter(function(j){ return j && s(j.id) !== s(nj.id); });
+  var m = match(p, others, { now: opts.now, source: 'crm' });
+  if (m.outcome === 'sure' && /already has a photo project/.test(m.why)) m.outcome = 'likely';
+  /* a photo project already on that job is not a reason to ask about a new CRM job */
+  if (m.outcome === 'likely' && m.job && /already has a photo project/.test(m.why)) { m.outcome = 'sure'; m.why = m.why.replace(/ — .*$/, ''); }
+  return { outcome: m.outcome === 'linked' ? 'sure' : m.outcome, job: m.job, jobs: m.jobs, why: m.why, by: m.by };
+}
+/* fold an incoming job's data into the job it duplicates: blanks filled, ids (QuickBooks qbIds, photo projects) added, notes appended */
+function foldInto(keep, nj, at){
+  var k = Object.assign({}, keep), now = at || new Date().toISOString();
+  ['client', 'clientPhone', 'clientEmail', 'address', 'po', 'type', 'pm', 'claimNumber'].forEach(function(f){ if (!s(k[f]) && s(nj[f])) k[f] = nj[f]; });
+  var q = arr(k.qbIds).slice(); [nj.qbId, nj.qbCustomerId, nj.qbJobId, /^QB_/.test(s(nj.id)) ? nj.id : ''].concat(arr(nj.qbIds)).forEach(function(v){ v = s(v); if (v && q.indexOf(v) < 0) q.push(v); });
+  if (q.length) k.qbIds = q;
+  linkedIds(nj).forEach(function(id){ if (linkedIds(k).indexOf(id) < 0) k.ccMoreIds = arr(k.ccMoreIds).concat([id]); });
+  if (s(nj.notes) && s(k.notes).indexOf(s(nj.notes)) < 0) k.notes = (s(k.notes) ? s(k.notes) + '\n\n' : '') + s(nj.notes);
+  k.dupFolded = arr(k.dupFolded).concat([{ id: s(nj.id), name: s(nj.name), at: now }]).slice(-20);
+  k.updatedAt = now; k.savedAt = now;
+  return k;
 }
 
 /* the record a link leaves on the job (jobs[].photoLinks) — why it was linked, by whom, and whether a person can undo it */
@@ -289,5 +316,5 @@ function findDuplicates(jobs){
 
 return { addr: addr, addrOf: addrOf, sameAddr: sameAddr, addrKey: addrKey, poKey: poKey, posIn: posIn, posOf: posOf, normName: normName, nameSim: nameSim,
   personKey: personKey, sameCustomer: sameCustomer, customerOf: customerOf, linkedIds: linkedIds, photoMade: photoMade, recent: recent, closed: closed,
-  project: project, match: match, canonical: canonical, sameJob: sameJob, qbCopy: qbCopy, findCopies: findCopies, linkRecord: linkRecord, linkedText: linkedText, findDuplicates: findDuplicates, ID_FIELDS: ID_FIELDS, RECENT_DAYS: RECENT_DAYS };
+  project: project, match: match, canonical: canonical, sameJob: sameJob, qbCopy: qbCopy, findCopies: findCopies, guardNew: guardNew, foldInto: foldInto, linkRecord: linkRecord, linkedText: linkedText, findDuplicates: findDuplicates, ID_FIELDS: ID_FIELDS, RECENT_DAYS: RECENT_DAYS };
 });
