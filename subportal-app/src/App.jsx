@@ -4252,6 +4252,7 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
                       }}>{b.partial ? <span data-bid-acc={b.id}>${(Number(b.acceptedAmount) || 0).toLocaleString()} <span style={{ fontSize: 13, color: styles.text2, fontWeight: 500 }}>of ${(Number(b.amount) || 0).toLocaleString()}</span></span> : '$' + (Number(b.amount) || 0).toLocaleString()}</div>
                     </div>
                     <BmManualTag kind="bids" rec={b} onRecord={bmPut} />
+                    {b.source === 'manual' && <MbTools rec={b} job={job} users={users} me={user.name || user.email} canEnter={bmCan} onPut={bmPut} onGone={rec => setBids(list => list.filter(x => x.id !== rec.id))} showToast={showToast} noTag />}   {/* patch MANUALBID: ✎ Edit / 🗄 Withdraw / History */}
                     {b.trade && b.source === 'manual' && <div style={{ fontSize: 12, color: styles.text2, marginTop: 4 }}>Trade: {b.trade}{b.validUntil ? ' · valid until ' + b.validUntil : ''}</div>}
                     {b.exclusions && <div style={{ fontSize: 13, marginTop: 4, color: styles.text2 }}><strong>Excluded:</strong> {b.exclusions}</div>}
                     <BmPartsList rec={b} />
@@ -4619,7 +4620,7 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
               isAdmin={true} showToast={showToast} />
 
             {/* Activity log */}
-            <ActivityPanel t={t} job={job} activity={activity} bids={bids} />
+            <ActivityPanel t={t} job={job} activity={activity} bids={bids} users={users} me={user.name || user.email} canEnter={bmCan} onPut={bmPut} onGone={rec => setBids(list => list.filter(b => b.id !== rec.id))} showToast={showToast} />
             </>
           )}
         </div>
@@ -7481,7 +7482,191 @@ function MessagesPanel({ t, job, user, users, messages, setMessages, isAdmin, sh
   );
 }
 
-function ActivityPanel({ t, job, activity, bids }) {
+/* ============================================================
+   patch MANUALBID (owner 12/3) — "neded to be able to add manuel bids here so i can estimate better, make sure it works together"
+   The ACTIVITY card of each sub: ＋ Enter bid (a bid that came by e-mail / phone / PDF), and ＋ a sub not listed (pick a CRM sub or a portal
+   account, or type a new name + trade). Saved by the server exactly like a portal bid (subportal.js bid-manual: source 'manual', enteredBy) —
+   it shows on the card and in Bids received (ranked), accepts, goes into the estimate and the CRM's 📨 Bids / 🏆 Award like any bid.
+   ✎ Edit keeps every change (history), 🗄 Withdraw archives it (kept, ↩ Restore). Nothing here e-mails or texts the sub; inline, no popups.
+   ============================================================ */
+const MB_VIA = [['email', 'E-mail'], ['phone', 'Phone'], ['paper', 'Paper / PDF'], ['text', 'Text'], ['in person', 'In person']];
+const mbDay = iso => { const d = String(iso || '').slice(0, 10); return /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : ''; };
+function mbJobTrades(job) {
+  const a = Array.isArray(job && job.tradesSought) ? job.tradesSought.map(x => (x && typeof x === 'object' ? x.trade : x)) : String((job && job.tradesSought) || '').split(/\s*[,;\n]\s*/);
+  const b = (Array.isArray(job && job.tradeScopes) ? job.tradeScopes : []).map(x => x && x.trade);
+  return a.concat(b).map(x => String(x || '').trim()).filter((x, i, l) => x && l.indexOf(x) === i);
+}
+/* the form: mode 'card' (a sub on the Activity list: their portal account), 'other' (pick / type), 'edit' (a manual bid) */
+function MbForm({ job, mode, sub, rec, users, me, onSaved, onCancel, showToast }) {
+  const r0 = rec || {};
+  const [f, setF] = useState({
+    company: mode === 'card' ? (sub.company || sub.name || '') : (r0.userCompany || ''), contact: mode === 'card' ? (sub.name || '') : (r0.contactName || ''),
+    email: r0.contactEmail || '', phone: r0.contactPhone || '', trade: r0.trade || (sub && sub.trade) || '', amount: r0.amount != null && r0.amount !== '' ? String(r0.amount) : '',
+    inclusions: r0.inclusions || '', exclusions: r0.exclusions || '', notes: r0.notes || '', receivedAt: r0.receivedAt || new Date().toISOString().slice(0, 10), via: r0.receivedVia || 'email',
+  });
+  const [docs, setDocs] = useState(r0.docs || []);
+  const [pick, setPick] = useState(null);           // { kind: 'portal' | 'crm', id, label }
+  const [q, setQ] = useState('');
+  const [dir, setDir] = useState(null);             // the CRM's subs (staff only)
+  const [trades, setTrades] = useState(mbJobTrades(job));
+  const [invite, setInvite] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  useEffect(() => {
+    let on = true;
+    api('bid-perm', { jobId: job.id }).then(r => { if (on && r.trades) setTrades(tt => tt.concat(r.trades).filter((x, i, l) => x && l.indexOf(x) === i)); }).catch(() => {});
+    if (mode === 'other') api('crm-subs').then(r => { if (on) setDir(r.subs || []); }).catch(() => { if (on) setDir([]); });
+    return () => { on = false; };
+  }, [job.id]);
+  const set = (k, v) => setF(x => ({ ...x, [k]: v }));
+  const portalSubs = (users || []).filter(u => u && u.role === 'sub');
+  const ql = q.trim().toLowerCase();
+  const hits = mode !== 'other' || ql.length < 2 || pick ? [] : portalSubs.filter(u => ((u.company || '') + ' ' + (u.name || '')).toLowerCase().includes(ql)).slice(0, 6).map(u => ({ key: 'p:' + u.id, kind: 'portal', id: u.id, company: u.company || u.name, name: u.name, trade: (u.trades || [])[0] || '', tag: 'On the bid site' }))
+    .concat((dir || []).filter(c => c.flag !== 'dnu' && ((c.company || '') + ' ' + (c.name || '') + ' ' + (c.trade || '')).toLowerCase().includes(ql)).slice(0, 8).map(c => ({ key: 'c:' + c.id, kind: 'crm', id: c.id, company: c.company || c.name, name: c.company && c.name !== c.company ? c.name : '', trade: c.trade || '', email: c.email, phone: c.phone, tag: (c.flag === 'preferred' ? '⭐ ' : '') + 'CRM Subs' })));
+  function choose(h) {
+    setPick({ kind: h.kind, id: h.id, label: h.company });
+    setQ(h.company);
+    setF(x => ({ ...x, company: h.company, contact: x.contact || h.name || '', trade: x.trade || h.trade || '', email: h.kind === 'crm' ? (h.email || '') : '', phone: h.kind === 'crm' ? (h.phone || '') : '' }));
+  }
+  async function save() {
+    setErr('');
+    const company = mode === 'other' ? (pick ? f.company : q.trim()) : f.company.trim();
+    if (!company) { setErr('Pick the company, or type a new one.'); return; }
+    if (mode === 'other' && !pick && !f.trade.trim()) { setErr('A new company needs its trade.'); return; }
+    if (!(bmNum(f.amount) > 0)) { setErr('Enter the bid amount.'); return; }
+    setBusy(true);
+    try {
+      const up = [];
+      for (const d of docs) up.push(d.dataUrl && String(d.dataUrl).startsWith('data:') ? { id: d.id, name: d.name, type: d.type, size: d.size, fileRef: await uploadDataUrl(d.dataUrl, d.name) } : d);
+      const body = { kind: 'bids', company, contact: f.contact.trim(), email: f.email.trim(), phone: f.phone.trim(), trade: f.trade.trim(), amount: bmNum(f.amount), inclusions: f.inclusions, exclusions: f.exclusions, notes: f.notes, receivedAt: f.receivedAt, via: f.via, docs: up };
+      let r;
+      if (mode === 'edit') r = await api('bid-manual-edit', { ...body, id: r0.id });
+      else r = await api('bid-manual', { ...body, jobId: job.id, invite: mode === 'other' && !pick && invite,
+        ...(mode === 'card' ? { userId: sub.userId } : pick && pick.kind === 'portal' ? { userId: pick.id } : pick && pick.kind === 'crm' ? { crmSubId: pick.id } : {}) });
+      onSaved(r);
+    } catch (e) { setErr(e.message || 'Not saved.'); }
+    setBusy(false);
+  }
+  const cell = { ...inputStyle, padding: '8px 10px', fontSize: 13, marginBottom: 0, width: '100%', boxSizing: 'border-box' };
+  const lab = { fontSize: 11, color: styles.text2, fontWeight: 600, display: 'grid', gap: 3, minWidth: 0 };
+  const tid = 'mbtr-' + (mode === 'edit' ? r0.id : mode === 'card' ? sub.userId : 'other');
+  const linked = mode === 'edit' && !!r0.userId;
+  return (
+    <div data-mb-form={mode === 'edit' ? 'edit:' + r0.id : mode === 'card' ? 'card:' + sub.userId : 'other'} style={{ border: `2px solid ${styles.accent}`, borderRadius: 10, padding: 12, margin: '8px 0', background: '#FFFDF5' }}>
+      <div style={{ fontWeight: 700, marginBottom: 2 }}>{mode === 'edit' ? '✎ Change this bid' : mode === 'card' ? '＋ Enter the bid ' + (sub.company || sub.name) + ' sent us' : '＋ Enter a bid from a sub not listed'}</div>
+      <div style={{ fontSize: 12, color: styles.text2, marginBottom: 8 }}>{mode === 'edit' ? 'Every change is kept in the bid\'s history.' : 'A bid that came by e-mail, phone or PDF. It is kept with the portal bids — ranked, accepted, put in the estimate and awarded the same way — tagged "entered by GrayCo". The sub is not e-mailed or texted.'}</div>
+      {mode === 'other' && <div style={{ marginBottom: 8 }}>
+        <label style={lab}>Company * — pick from the CRM's subs / the bid site, or type a new one
+          <input style={cell} data-mb-f="company" value={q} placeholder="Start typing a company name" onChange={e => { setQ(e.target.value); setPick(null); set('company', e.target.value); }} />
+        </label>
+        {pick && <div data-mb-picked={pick.kind} style={{ fontSize: 12, color: styles.green, fontWeight: 600, marginTop: 4 }}>✓ {pick.kind === 'portal' ? 'On the bid site — the bid goes on their account' : 'From the CRM\'s Subs'} <button type="button" onClick={() => setPick(null)} style={{ border: 'none', background: 'transparent', color: styles.accentDk, cursor: 'pointer', fontWeight: 700 }}>change</button></div>}
+        {!pick && q.trim().length > 1 && <div style={{ fontSize: 11, color: styles.text2, marginTop: 4 }}>{dir === null ? 'Loading the CRM\'s subs…' : hits.length ? 'Tap one, or keep typing for a new company:' : 'Not in the list — saved as a new company (add its trade).'}</div>}
+        {hits.length > 0 && <div data-mb-hits="1" style={{ display: 'grid', gap: 4, marginTop: 4 }}>
+          {hits.map(h => <button type="button" key={h.key} data-mb-hit={h.key} onClick={() => choose(h)} style={{ textAlign: 'left', border: `1px solid ${styles.border}`, borderRadius: 8, background: '#fff', padding: '7px 10px', cursor: 'pointer', fontSize: 13, display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+            <span><b>{h.company}</b>{h.name ? <span style={{ color: styles.text2 }}> · {h.name}</span> : null}{h.trade ? <span style={{ color: styles.text2 }}> · {h.trade}</span> : null}</span>
+            <span style={{ fontSize: 11, color: styles.text2 }}>{h.tag}</span></button>)}
+        </div>}
+      </div>}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 8 }}>
+        {mode === 'edit' && !linked && <label style={lab}>Company *<input style={cell} data-mb-f="company" value={f.company} onChange={e => set('company', e.target.value)} /></label>}
+        <label style={lab}>Trade / scope{mode === 'other' && !pick ? ' *' : ''}<input style={cell} data-mb-f="trade" list={tid} value={f.trade} placeholder="e.g. Plumbing" onChange={e => set('trade', e.target.value)} /><datalist id={tid}>{trades.map(x => <option key={x} value={x} />)}</datalist></label>
+        <label style={lab}>Amount ($) *<input style={cell} data-mb-f="amount" inputMode="decimal" value={f.amount} placeholder="0.00" onChange={e => set('amount', e.target.value)} /></label>
+        <label style={lab}>Received<input style={cell} data-mb-f="receivedAt" type="date" value={f.receivedAt} onChange={e => set('receivedAt', e.target.value)} /></label>
+        <label style={lab}>How it came<select style={cell} data-mb-f="via" value={f.via} onChange={e => set('via', e.target.value)}>{MB_VIA.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
+        {mode !== 'card' && !linked && !(pick && pick.kind === 'portal') && <>
+          <label style={lab}>Contact name<input style={cell} data-mb-f="contact" value={f.contact} onChange={e => set('contact', e.target.value)} /></label>
+          <label style={lab}>E-mail (optional)<input style={cell} data-mb-f="email" type="email" value={f.email} onChange={e => set('email', e.target.value)} /></label>
+          <label style={lab}>Phone (optional)<input style={cell} data-mb-f="phone" value={f.phone} onChange={e => set('phone', e.target.value)} /></label>
+        </>}
+      </div>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 8, marginTop: 8 }}>
+        <label style={lab}>What's included<textarea style={{ ...cell, minHeight: 48 }} data-mb-f="inclusions" value={f.inclusions} onChange={e => set('inclusions', e.target.value)} /></label>
+        <label style={lab}>What's excluded<textarea style={{ ...cell, minHeight: 48 }} data-mb-f="exclusions" value={f.exclusions} onChange={e => set('exclusions', e.target.value)} /></label>
+        <label style={lab}>Notes<textarea style={{ ...cell, minHeight: 48 }} data-mb-f="notes" value={f.notes} onChange={e => set('notes', e.target.value)} /></label>
+      </div>
+      <AttachmentList t={{ attachDoc: 'Attach the bid PDF' }} label="The bid PDF (optional)" docs={docs} setDocs={setDocs} accept={ACCEPT_ALL} showToast={showToast} />
+      {mode === 'other' && !pick && /@/.test(f.email) && <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 12, margin: '4px 0 8px', cursor: 'pointer' }}>
+        <input type="checkbox" data-mb-invite="1" checked={invite} onChange={e => setInvite(e.target.checked)} />
+        <span>📨 Also e-mail them a bid-site sign-up invite (off unless you tick it)</span></label>}
+      <div style={{ fontSize: 11, color: styles.text2, marginBottom: 6 }}>Entered by {mode === 'edit' && r0.enteredBy ? (r0.enteredBy.name || r0.enteredBy.email) : (me || 'you')}{mode === 'edit' ? ' · changed by ' + (me || 'you') : ''}</div>
+      {err && <div data-mb-err="1" style={{ color: styles.red, fontSize: 12, marginBottom: 6 }}>{err}</div>}
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+        <Btn size="sm" variant="success" icon={Check} disabled={busy} data-mb-save="1" onClick={save}>{busy ? 'Saving…' : mode === 'edit' ? 'Save changes' : 'Save bid'}</Btn>
+        <Btn size="sm" variant="ghost" onClick={onCancel}>Cancel</Btn>
+      </div>
+    </div>
+  );
+}
+/* a manual bid's tools: who entered it, ✎ Edit, 🗄 Withdraw (inline reason), History */
+function MbTools({ rec, job, users, me, canEnter, onPut, onGone, showToast, noTag }) {
+  const [mode, setMode] = useState('');
+  const [why, setWhy] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  if (!rec || rec.source !== 'manual') return null;
+  const hist = (rec.history || []).slice().reverse();
+  async function withdraw() {
+    setBusy(true); setErr('');
+    try { const r = await api('bid-manual-withdraw', { kind: 'bids', id: rec.id, reason: why.trim() }); onGone(r.record || rec); showToast('Bid withdrawn — kept under Withdrawn bids'); setMode(''); }
+    catch (e) { setErr(e.message || 'Not saved.'); }
+    setBusy(false);
+  }
+  const by = rec.enteredBy && (rec.enteredBy.name || rec.enteredBy.email);
+  const fmt = v => v == null ? '—' : Array.isArray(v) ? (v.join(', ') || '—') : typeof v === 'number' ? bmUsd(v) : String(v).slice(0, 80);
+  return (
+    <div data-mb-tools={rec.id} style={{ marginTop: 6, fontSize: 12 }}>
+      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+        {!noTag && <span data-mb-tag={rec.id} style={{ background: '#FEF3C7', color: '#92400E', border: '1px solid #FCD34D', borderRadius: 999, padding: '1px 8px', fontWeight: 700 }}>✍ Entered by GrayCo</span>}
+        {!noTag && <span style={{ color: styles.text2 }}>{by ? by + ' · ' : ''}received {rec.receivedAt || ''}{rec.receivedVia ? ' by ' + rec.receivedVia : ''}{rec.editedAt ? ' · edited' : ''}</span>}
+        {canEnter && mode === '' && <>
+          <button type="button" data-mb-edit={rec.id} onClick={() => { setErr(''); setMode('edit'); }} style={{ border: 'none', background: 'transparent', color: styles.accentDk, fontWeight: 700, cursor: 'pointer', padding: 0 }}>✎ Edit</button>
+          <button type="button" data-mb-withdraw={rec.id} onClick={() => { setErr(''); setMode('withdraw'); }} style={{ border: 'none', background: 'transparent', color: styles.red, fontWeight: 700, cursor: 'pointer', padding: 0 }}>🗄 Withdraw</button>
+        </>}
+      </div>
+      {mode === 'edit' && <MbForm job={job} mode="edit" rec={rec} users={users} me={me} showToast={showToast} onCancel={() => setMode('')}
+        onSaved={r => { if (r.record) onPut(r.record); setMode(''); showToast(r.unchanged ? 'Nothing changed' : 'Bid changed — kept in its history'); }} />}
+      {mode === 'withdraw' && <div data-mb-wd={rec.id} style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', marginTop: 6 }}>
+        <input style={{ ...inputStyle, padding: '6px 8px', fontSize: 13, marginBottom: 0, flex: '1 1 200px' }} data-mb-why="1" placeholder="Why (optional — kept with the bid)" value={why} onChange={e => setWhy(e.target.value)} />
+        <Btn size="sm" variant="danger" disabled={busy} data-mb-wdgo="1" onClick={withdraw}>Withdraw (kept, not deleted)</Btn>
+        <Btn size="sm" variant="ghost" onClick={() => setMode('')}>Cancel</Btn>
+      </div>}
+      {err && <div data-mb-err="1" style={{ color: styles.red, marginTop: 4 }}>{err}</div>}
+      {hist.length > 0 && <details data-mb-hist={rec.id} style={{ marginTop: 4 }}>
+        <summary style={{ cursor: 'pointer', color: styles.text2, fontWeight: 600 }}>History ({hist.length} change{hist.length === 1 ? '' : 's'})</summary>
+        <div style={{ display: 'grid', gap: 3, marginTop: 4 }}>
+          {hist.map((h, i) => <div key={i} data-mb-histrow={i} style={{ color: styles.text2 }}>
+            <b style={{ color: styles.text }}>{new Date(h.at).toLocaleString()}</b> · {h.name || h.by}: {Object.keys(h.changes || {}).map(k => k === 'withdrawn' ? (h.changes[k].to ? 'withdrawn' : 'restored') : k + ' ' + fmt(h.changes[k].from) + ' → ' + fmt(h.changes[k].to)).join('; ')}{h.why ? ' (' + h.why + ')' : ''}
+          </div>)}
+        </div>
+      </details>}
+    </div>
+  );
+}
+/* the job's withdrawn manual bids — kept for good; ↩ Restore puts one back everywhere */
+function MbWithdrawn({ job, canEnter, onPut, showToast }) {
+  const [list, setList] = useState(null);
+  const [err, setErr] = useState('');
+  function load() { if (list !== null) return; setList([]); api('bid-manual-gone', { jobId: job.id }).then(r => setList(r.bids || [])).catch(e => setErr(e.message || 'Could not load.')); }
+  async function restore(b) {
+    try { const r = await api('bid-manual-withdraw', { kind: 'bids', id: b.id, undo: true }); setList(l => (l || []).filter(x => x.id !== b.id)); if (r.record) onPut(r.record); showToast('Bid restored'); }
+    catch (e) { setErr(e.message || 'Not restored.'); }
+  }
+  if (!canEnter) return null;
+  return (
+    <details data-mb-gone="1" onToggle={e => { if (e.currentTarget.open) load(); }} style={{ fontSize: 12, marginBottom: 8 }}>
+      <summary style={{ cursor: 'pointer', color: styles.text2, fontWeight: 600, padding: '4px 0' }}>Withdrawn bids (kept)</summary>
+      {!list || !list.length ? <div style={{ color: styles.text2, padding: 4 }}>{list && !err ? 'None.' : ''}</div>
+        : list.map(b => <div key={b.id} data-mb-gonerow={b.id} style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', padding: '4px 0', borderBottom: `1px dashed ${styles.border}` }}>
+          <b>{b.userCompany}</b><span>{bmUsd(b.amount)}</span><span style={{ color: styles.text2 }}>{b.trade || ''} · withdrawn {mbDay(b.withdrawnAt)}{b.withdrawnWhy ? ' — ' + b.withdrawnWhy : ''}</span>
+          <button type="button" data-mb-restore={b.id} onClick={() => restore(b)} style={{ border: 'none', background: 'transparent', color: styles.accentDk, fontWeight: 700, cursor: 'pointer', padding: 0 }}>↩ Restore</button>
+        </div>)}
+      {err && <div style={{ color: styles.red }}>{err}</div>}
+    </details>
+  );
+}
+
+function ActivityPanel({ t, job, activity, bids, users, me, canEnter, onPut, onGone, showToast }) {   /* patch MANUALBID: + enter / edit / withdraw bids here */
+  const [mbOpen, setMbOpen] = useState('');   /* 'card:<userId>' | 'other' */
   const jobActivity = activity.filter(a => a.jobId === job.id)
     .sort((a, b) => new Date(b.at) - new Date(a.at));
 
@@ -7505,8 +7690,13 @@ function ActivityPanel({ t, job, activity, bids }) {
     if (new Date(a.at) < new Date(b.firstAt)) b.firstAt = a.at;
   });
 
-  const jobBidsByUser = {};
-  (bids || []).filter(b => b.jobId === job.id).forEach(b => { jobBidsByUser[b.userId] = b; });
+  /* patch MANUALBID: every bid on the job — a sub can have more than one (one per trade); a bid with no activity (entered by GrayCo for a
+     sub not on the list, or a portal sub who never opened the page) gets its own card */
+  const bidsByCard = {};
+  const jobBidsAll = (bids || []).filter(b => b.jobId === job.id && !b.withdrawn);
+  jobBidsAll.forEach(b => { const k = b.userId && bySub[b.userId] ? b.userId : b.userId ? b.userId : 'm:' + b.id; (bidsByCard[k] = bidsByCard[k] || []).push(b); });
+  Object.keys(bidsByCard).forEach(k => { if (bySub[k]) return; const b0 = bidsByCard[k][0];
+    bySub[k] = { userId: k, userName: b0.contactName || b0.userName || '', userCompany: b0.userCompany, views: 0, downloads: 0, downloadedPlans: new Set(), firstAt: b0.submittedAt || b0.enteredAt, lastAt: b0.submittedAt || b0.enteredAt || new Date().toISOString(), noActivity: true, onPortal: !!b0.userId }; });
 
   // Sort subs by most recent activity
   const subSummaries = Object.values(bySub).sort((a, b) => new Date(b.lastAt) - new Date(a.lastAt));
@@ -7532,7 +7722,16 @@ function ActivityPanel({ t, job, activity, bids }) {
         )}
       </h3>
 
-      {jobActivity.length === 0 ? (
+      {/* patch MANUALBID: ＋ a bid from a sub not on this list (a CRM sub, a portal account, or a new name + trade) */}
+      {canEnter && mbOpen !== 'other' && (
+        <div style={{ marginBottom: 10 }}>
+          <Btn size="sm" variant="ghost" icon={Plus} data-mb-other="1" onClick={() => setMbOpen('other')}>Enter a bid from a sub not listed</Btn>
+        </div>
+      )}
+      {canEnter && mbOpen === 'other' && <MbForm job={job} mode="other" users={users} me={me} showToast={showToast} onCancel={() => setMbOpen('')}
+        onSaved={r => { if (r.record) onPut(r.record); setMbOpen(''); showToast('Bid saved — entered by GrayCo'); }} />}
+
+      {subSummaries.length === 0 ? (
         <div style={{ fontSize: 12, color: styles.text2, fontStyle: 'italic' }}>
           {t.noActivity}
         </div>
@@ -7541,9 +7740,11 @@ function ActivityPanel({ t, job, activity, bids }) {
           {/* PER-SUB SUMMARY */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 16 }}>
             {subSummaries.map(s => {
-              const bid = jobBidsByUser[s.userId];
+              const cb = (bidsByCard[s.userId] || []).slice().sort((a, b) => (Number(a.amount) || 0) - (Number(b.amount) || 0));
+              const bid = cb[0];
+              const open = mbOpen === 'card:' + s.userId;
               return (
-                <div key={s.userId} style={{
+                <div key={s.userId} data-mb-card={s.userId} style={{
                   padding: 12, borderRadius: styles.radius, background: '#fff',
                   border: `1px solid ${bid ? '#86EFAC' : styles.border}`,
                   boxShadow: styles.shadowSm,
@@ -7557,24 +7758,26 @@ function ActivityPanel({ t, job, activity, bids }) {
                         {s.userCompany || s.userName}
                       </div>
                       <div style={{ fontSize: 11, color: styles.text2, marginTop: 2 }}>
-                        {s.userName}
+                        {s.userName}{s.noActivity ? (s.onPortal ? ' · has not opened this job on the bid site' : ' · not on the bid site') : ''}
                       </div>
                     </div>
                     {bid ? (
-                      <span style={{
-                        fontSize: 11, fontWeight: 700, color: '#065F46',
-                        background: '#DCFCE7', padding: '3px 10px',
-                        borderRadius: styles.radiusFull,
-                      }}>✓ Bid ${bid.amount.toLocaleString()}</span>
+                      <span style={{ display: 'flex', gap: 4, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                        {cb.map(b => <span key={b.id} data-mb-bid={b.id} style={{
+                          fontSize: 11, fontWeight: 700, color: '#065F46',
+                          background: '#DCFCE7', padding: '3px 10px',
+                          borderRadius: styles.radiusFull,
+                        }}>✓ Bid ${(Number(b.amount) || 0).toLocaleString()}{b.trade ? ' · ' + b.trade : ''}{b.source === 'manual' ? ' ✍' : ''}</span>)}
+                      </span>
                     ) : (
-                      <span style={{
+                      <span data-mb-nobid={s.userId} style={{
                         fontSize: 11, fontWeight: 600, color: styles.text2,
                         background: styles.surface, padding: '3px 10px',
                         borderRadius: styles.radiusFull,
                       }}>No bid yet</span>
                     )}
                   </div>
-                  <div style={{
+                  {!s.noActivity && <div style={{
                     display: 'flex', gap: 12, fontSize: 12, color: styles.text2,
                     flexWrap: 'wrap', alignItems: 'center',
                   }}>
@@ -7594,14 +7797,22 @@ function ActivityPanel({ t, job, activity, bids }) {
                     <span style={{ marginLeft: 'auto', color: styles.text3, fontSize: 11 }}>
                       last: {timeAgo(s.lastAt)}
                     </span>
-                  </div>
+                  </div>}
+                  {cb.filter(b => b.source === 'manual').map(b => <MbTools key={b.id} rec={b} job={job} users={users} me={me} canEnter={canEnter} onPut={onPut} onGone={onGone} showToast={showToast} />)}
+                  {canEnter && !open && !String(s.userId).startsWith('m:') && (
+                    <button type="button" data-mb-enter={s.userId} onClick={() => setMbOpen('card:' + s.userId)} style={{ marginTop: 8, border: `1px dashed ${styles.accent}`, background: '#FFFDF5', color: styles.accentDk, fontWeight: 700, borderRadius: 8, padding: '6px 12px', cursor: 'pointer', fontSize: 12 }}>
+                      ＋ {bid ? 'Enter another bid' : 'Enter bid'}
+                    </button>
+                  )}
+                  {open && <MbForm job={job} mode="card" sub={{ userId: s.userId, company: s.userCompany, name: s.userName, trade: (((users || []).find(u => u && u.id === s.userId) || {}).trades || [])[0] || '' }} users={users} me={me} showToast={showToast} onCancel={() => setMbOpen('')}
+                    onSaved={r => { if (r.record) onPut(r.record); setMbOpen(''); showToast('Bid saved — entered by GrayCo'); }} />}
                 </div>
               );
             })}
           </div>
 
           {/* RAW EVENT LOG — collapsed by default via details/summary */}
-          <details style={{ fontSize: 12 }}>
+          {jobActivity.length > 0 && <details style={{ fontSize: 12 }}>
             <summary style={{
               cursor: 'pointer', color: styles.text2, fontWeight: 600,
               padding: '6px 0', letterSpacing: '-0.005em',
@@ -7626,9 +7837,10 @@ function ActivityPanel({ t, job, activity, bids }) {
                 </div>
               ))}
             </div>
-          </details>
+          </details>}
         </>
       )}
+      <MbWithdrawn job={job} canEnter={canEnter} onPut={onPut} showToast={showToast} />
     </Card>
   );
 }

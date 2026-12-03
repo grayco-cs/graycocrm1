@@ -113,7 +113,7 @@ function validDay(v){ const d = s(v).slice(0, 10); if (!/^\d{4}-\d{2}-\d{2}$/.te
 function counts(invites, bids, mail, plans, qs){
   const n = {}; const add = (id, k, v) => { if (!id) return; const o = n[id] || (n[id] = { invites: 0, bids: 0, plans: 0, leadPlans: 0, questions: 0, openQ: 0, late: 0 }); o[k] += v == null ? 1 : v; };
   invites.forEach(r => add(r.job_id, 'invites'));
-  bids.forEach(r => { if (!(r.data && r.data.fromEmailBid)) { add(r.job_id, 'bids'); if (r.data && r.data.late) add(r.job_id, 'late'); } });   /* patch LATEBID: + ⏰ late bids */
+  bids.forEach(r => { if (!(r.data && (r.data.fromEmailBid || r.data.withdrawn === true /* patch MANUALBID */))) { add(r.job_id, 'bids'); if (r.data && r.data.late) add(r.job_id, 'late'); } });   /* patch LATEBID: + ⏰ late bids */
   mail.forEach(x => { if (x && x.jobId) add(x.jobId, 'bids'); });
   plans.forEach(r => { const it = arr(r.data && r.data.items); add(r.job_id || r.id, 'plans', it.length); add(r.job_id || r.id, 'leadPlans', it.filter(leadFile).length); });   /* patch QAA: the bid-board files the Lead Inbox copied in */
   qs.forEach(r => { add(r.job_id, 'questions'); if (!s(r.data && r.data.answer)) add(r.job_id, 'openQ'); });
@@ -310,15 +310,15 @@ async function subBids(jobId){
   const [rows, us, raw] = await Promise.all([SP.listRows([SP.eq('collection', 'bids'), SP.eq('job_id', jobId)]).catch(() => []), users(), crmSubsRaw()]);
   const byId = {}, byEmail = {}; us.forEach(u => { if (u.id) byId[u.id] = u; if (u.email) byEmail[low(u.email)] = u; });
   const crmByEmail = {}; raw.forEach(r => { if (r && r.email) crmByEmail[low(r.email)] = r; });
-  const out = rows.map(r => r.data || {}).filter(b => b.id && !b.fromEmailBid).map(b => {   /* patch BIDSCOPE: an e-mailed bid's portal copy is listed once (as the e-mail) */
+  const out = rows.map(r => r.data || {}).filter(b => b.id && !b.fromEmailBid && b.withdrawn !== true /* patch MANUALBID: a withdrawn manual bid is archived, not listed */).map(b => {   /* patch BIDSCOPE: an e-mailed bid's portal copy is listed once (as the e-mail) */
     const u = byId[s(b.userId)] || byEmail[low(b.userEmail)] || {};
     const viaPortal = s(b.via) === 'portal' || !!(u.crmSubId || u.bidsRequested);
     const BPS = require('./_lib/bidparts.js').summary(b, 'bids');   /* patch BIDMANUAL: part of it accepted → the accepted amount everywhere (compare, estimate, award) */
     return { source: b.manual ? 'manual' : viaPortal ? 'subportal' : 'portal', id: s(b.id), manual: !!b.manual, enteredBy: b.manual ? s(b.enteredBy && (b.enteredBy.name || b.enteredBy.email)) : undefined, receivedVia: b.manual ? s(b.receivedVia) : undefined,
       partial: BPS.state === 'partial', partLabel: BPS.state === 'partial' ? BPS.label : '', bidAmount: b.amount == null || b.amount === '' ? null : Number(b.amount), sub: s(b.userName || u.name), company: s(b.userCompany || u.company), email: low(b.userEmail || u.email),
       trade: s(b.trade) || tradeOf(u, crmByEmail, b.userEmail || u.email), amount: BPS.state === 'partial' ? BPS.amount : b.amount == null || b.amount === '' ? null : Number(b.amount),
-      files: arr(b.docs).map(fileOut), at: s(b.submittedAt || b.updatedAt), awarded: awCrm(b), selected: awSel(b) && !awCrm(b), auto: !!b.autoAward, applied: awApplied(b.appliedToJob), crmSubId: s(u.crmSubId), userId: s(b.userId || u.id), notSelected: !b.accepted && !!b.rejected,   /* patch AWARDSUB: Accept on the bid site = Selected; GrayCo's award (or the won job) = Awarded */ scope: s(b.scope).slice(0, 3000),
-      notes: s(b.notes).slice(0, 3000), awardMailedAt: s(b.awardMailedAt), lang: langOf(u, crmByEmail[low(b.userEmail || u.email)]),
+      files: arr(b.docs).map(fileOut), at: s(b.submittedAt || b.updatedAt), awarded: awCrm(b), selected: awSel(b) && !awCrm(b), auto: !!b.autoAward, applied: awApplied(b.appliedToJob), crmSubId: s(u.crmSubId || b.crmSubId) /* patch MANUALBID: a bid entered for a CRM sub carries its id */, userId: s(b.userId || u.id), notSelected: !b.accepted && !!b.rejected,   /* patch AWARDSUB: Accept on the bid site = Selected; GrayCo's award (or the won job) = Awarded */ scope: s(b.scope).slice(0, 3000),
+      notes: s(b.notes).slice(0, 3000), awardMailedAt: s(b.awardMailedAt), receivedAt: b.manual ? s(b.receivedAt) : undefined, edited: b.manual ? arr(b.history).filter(h => h && h.changes && !h.changes.withdrawn).length : undefined, /* patch MANUALBID */ lang: langOf(u, crmByEmail[low(b.userEmail || u.email)]),
       phone: s(b.userPhone || u.phone), late: !!b.late, lateAt: s(b.lateAt), lateChangedAt: s(b.lateChangedAt), read: readOut(b.read),   /* patch LATEBID: ⏰ Late bid */
       hasPdf: arr(b.docs).some(d => d && (/pdf/i.test(s(d.type)) || /\.pdf$/i.test(s(d.name || d.fileName)))) };   /* patch SUBSIMPLE: what GrayCo's reader got from the bid PDF (staff only) */   /* patch BIDSCOPE: included (scope) / notes-exclusions, for the scope comparison */
   });
@@ -555,11 +555,11 @@ function awApplied(v){ return v && typeof v === 'object' ? { pid: s(v.pid), rowI
 function awardsByJob(bidRows, mail, us){
   const byId = {}, byEmail = {}; arr(us).forEach(u => { if (u && u.id) byId[u.id] = u; if (u && u.email) byEmail[low(u.email)] = u; });
   const out = {}, add = (jid, x) => { if (jid) (out[jid] = out[jid] || []).push(x); };
-  arr(bidRows).forEach(r => { const b = r && r.data || {}; if (!b.id || b.fromEmailBid) return;
+  arr(bidRows).forEach(r => { const b = r && r.data || {}; if (!b.id || b.fromEmailBid || b.withdrawn === true /* patch MANUALBID */) return;
     const sel = awSel(b), aw = awCrm(b), ap = awApplied(b.appliedToJob); if (!sel && !aw && !ap) return;
     const u = byId[s(b.userId)] || byEmail[low(b.userEmail)] || {}, viaPortal = s(b.via) === 'portal' || !!(u.crmSubId || u.bidsRequested), email = low(b.userEmail || u.email);
     add(s(r.job_id || b.jobId), { source: b.manual ? 'manual' : viaPortal ? 'subportal' : 'portal', id: s(b.id), company: s(b.userCompany || u.company), name: s(b.userName || u.name), email, phone: s(b.userPhone || u.phone),
-      trade: s(b.trade) || s(arr(u.trades)[0]), amount: awAmt(b), crmSubId: s(u.crmSubId), userId: s(b.userId || u.id), sbp: email ? 'SBP' + email.replace(/[^a-z0-9]+/g, '').slice(0, 24) : '',
+      trade: s(b.trade) || s(arr(u.trades)[0]), amount: awAmt(b), crmSubId: s(u.crmSubId || b.crmSubId) /* patch MANUALBID */, userId: s(b.userId || u.id), sbp: email ? 'SBP' + email.replace(/[^a-z0-9]+/g, '').slice(0, 24) : '',
       selected: sel && !aw, awarded: aw, auto: b.autoAward === true, selectedAt: s(b.acceptedAt), awardedAt: s(b.crmAwardedAt), applied: ap }); });
   arr(mail).forEach(x => { if (!x || !x.jobId) return; const ap = awApplied(x.appliedToJob), sel = !x.awarded && x.selected === true; if (!x.awarded && !sel && !ap) return; const sub = x.sub || {}, email = low(sub.email);
     add(s(x.jobId), { source: 'email', id: s(x.id), company: s(sub.company), name: s(sub.name), email, phone: s(sub.phone), trade: s(x.trade), amount: x.amount != null ? Number(x.amount) : amountOf(s(x.subject) + '\n' + s(x.text)),
@@ -589,7 +589,8 @@ async function award(who, b){
   if (!who.canPublic) return { code: 403, error: 'Only an admin or an estimator marks a sub bid awarded.' };
   const on = b.on !== false, id = s(b.id), at = nowIso(), src = s(b.source);
   const found = await jobRow(b.jobId).catch(() => null), job = found || { id: s(b.jobId), title: '' };
-  const pm = pmOf(b, who), exclusions = cleanList(b.exclusions), wantMail = on && b.mail !== false;
+  const pm = pmOf(b, who), exclusions = cleanList(b.exclusions);
+  let wantMail = on && b.mail !== false;
   const awardPo = on ? s(b.po) ? s(b.po).toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 30) : s(job.poNumber).toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 30) : '';   /* patch BIDMULTI: the job's PO for the awarded sub (the CRM sends its job's) · patch BIDPO: none sent → the bid job's PO (= the CRM job's) */
   const us = on ? await users() : [], uByEmail = {}; us.forEach(u => { if (u && u.email) uByEmail[low(u.email)] = u; });
   let crmByEmail = null; const langFor = async e => { if (!crmByEmail) { crmByEmail = {}; (await crmSubsRaw()).forEach(r => { if (r && r.email) crmByEmail[low(r.email)] = r; }); } return langOf(uByEmail[low(e)], crmByEmail[low(e)]); };
@@ -634,6 +635,8 @@ async function award(who, b){
   } else {
     const row = await SP.getRow('bids', id); if (!row || (s(b.jobId) && row.job_id !== s(b.jobId))) return { code: 404, error: 'No such sub bid.' };
     const d = row.data || {}, email = low(d.userEmail) || low((us.find(u => s(u.id) === s(d.userId)) || {}).email);
+    if (on && d.withdrawn === true) return { code: 409, error: 'That bid was withdrawn — restore it on the bid site first.' };   /* patch MANUALBID */
+    if (d.manual && b.mail !== true) wantMail = false;   /* patch MANUALBID: a bid GrayCo entered by hand → the award e-mail only when a person ticks it */
     awardedTrade = s(d.trade); awardedEmail = email;
     if (on) out.mail = await mailTo(email, s(d.trade) || s(b.trade), (function(){ try { const sm = require('./_lib/bidparts.js').summary(d, 'bids'); return sm.state === 'partial' ? sm.amount : d.amount; } catch (e) { return d.amount; } })(), s(d.awardMailedAt));   /* patch BIDMANUAL: the accepted amount */
     const keepSel = !on && b.keepSelected === true && d.autoAward === true;   /* patch AWARDSUB: an AUTO award taken off (the job was lost) → the bid is Selected again */
@@ -650,7 +653,7 @@ async function award(who, b){
     try {
       const tr = s(bid.trade).toLowerCase(), tag = 'award:' + id;
       (await SP.listRows([SP.eq('collection', 'bids'), SP.eq('job_id', row.job_id)])).forEach(function(r){ const o = r.data || {};
-        if (!o.id || o.id === id || s(o.trade).toLowerCase() !== tr) return;
+        if (!o.id || o.id === id || s(o.trade).toLowerCase() !== tr || o.withdrawn === true /* patch MANUALBID */) return;
         if (on && !o.accepted && !o.rejected) others.push(Object.assign({}, o, { rejected: true, rejectedAt: at, rejectedBy: tag, notSelected: true }));
         if (!on && o.rejected && o.rejectedBy === tag) others.push(Object.assign({}, o, { rejected: false, rejectedAt: '', rejectedBy: '', notSelected: false }));
       });
@@ -664,7 +667,7 @@ async function award(who, b){
     const gate = await mailGate(true);   /* patch BIDSITE3: a sub e-mail */
     if (gate) out.others.skipped = gate;
     else {
-      const trade = s(b.trade) || awardedTrade, tr = low(trade), list = (await subBids(s(b.jobId) || s(job.id)).catch(() => [])).filter(x => x && !(x.source === src && x.id === id) && low(x.trade) === tr && !x.awarded);
+      const trade = s(b.trade) || awardedTrade, tr = low(trade), list = (await subBids(s(b.jobId) || s(job.id)).catch(() => [])).filter(x => x && !(x.source === src && x.id === id) && low(x.trade) === tr && !x.awarded && x.source !== 'manual' /* patch MANUALBID: no automatic e-mail to a sub GrayCo entered by hand */);
       const seen = {}; if (awardedEmail) seen[awardedEmail] = 1;
       for (const x of list) {
         const e = low(x.email); if (!SP.okEmail(e) || seen[e]) continue; seen[e] = 1;
@@ -744,7 +747,7 @@ async function audience(job){
     out[e] = { email: e, how, userId: u && u.approved ? s(u.id) : '', name: s((u && u.name) || (c && c.name)), company: s((u && u.company) || (c && (c.company || c.name))),
       trades: arr(u && u.trades).concat(c && (c.trade || c.cat) ? [s(c.trade || c.cat)] : []).map(s).filter(Boolean), lang: langOf(u, c) }; };
   inv.forEach(r => add(r.email || (r.data && r.data.email), 'invited'));
-  bids.forEach(r => add(r.data && r.data.userEmail, 'bid'));
+  bids.forEach(r => { if (r.data && (r.data.manual || r.data.withdrawn === true)) return; add(r.data && r.data.userEmail, 'bid'); });   /* patch MANUALBID: a bid GrayCo entered by hand puts no one on the job's mailings */
   if (s(job.visibility) === 'public' && !(job.draft === true)) us.filter(u => u.role === 'sub' && u.approved).forEach(u => add(u.email, 'public'));
   return Object.keys(out).map(k => out[k]);
 }

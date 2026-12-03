@@ -243,7 +243,7 @@ async function crmFeed(){
     kvGet(OFF_KEY).catch(function(){ return null; }), staffEmails(),
     SPh.listRows([SPh.eq('collection', 'bids')]).catch(function(){ return []; }), SPh.listRows([SPh.eq('collection', 'mquotes')]).catch(function(){ return []; })]);
   return PS().feedOf({ profiles: rows.map(function(r){ return r.data || {}; }), auths: auths, docs: docs, team: team, off: offMap(off).ids, staff: staff,
-    bids: countBy(bids.filter(function(r){ return !(r.data && (r.data.draft === true || r.data.deleted === true)); })), quotes: countBy(quotes) });
+    bids: countBy(bids.filter(function(r){ return !(r.data && (r.data.draft === true || r.data.deleted === true || r.data.withdrawn === true /* patch MANUALBID */)); })), quotes: countBy(quotes) });
 }
 /* a portal paper → a short signed link (one hour), staff only; the file stays in the portal's private bucket */
 async function docLink(body){

@@ -8330,7 +8330,7 @@ W.__GC_STATUSFIX__ = { isTerm:isTerm, norm:norm, sig:sig, stampChanged:stampChan
   firstYear:firstYear, jobYearOf:jobYearOf, stats:function(){ return Object.assign({}, stats); }, _last:LAST };
 })(window);
 </script>
-<!-- GrayCo CRM Build: 33.416-2026-12-03-r91 -->
+<!-- GrayCo CRM Build: 33.417-2026-12-03-r92 -->
 <script>
 /* ===== PERFORMANCE GOVERNOR (must run first) — tames dozens of timers + observers ===== */
 (function(){
@@ -9302,7 +9302,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   window.GC.isUserActive = function(){ return window.__GC_IS_ACTIVE__; };
 
   console.log("[GC] Conservative perf guards active.");
-  console.log("[GC] Build 33.416-2026-12-03-r91");
+  console.log("[GC] Build 33.417-2026-12-03-r92");
   console.log("[GC] Paid-to-date badges DISABLED — use 💎 → 💰 Project Payments.");
 })();
 
@@ -9350,7 +9350,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   // This used to do parseInt("33.1-2026-07-10-v71") -> 33 and compare it against
   // a unix timestamp, so the test was always false and the update bar NEVER
   // appeared. Anyone leaving the CRM open kept running an old build forever.
-  var BUILD_ID = "33.416-2026-12-03-r91"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
+  var BUILD_ID = "33.417-2026-12-03-r92"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
   window.__GC_BUILD_ID__ = BUILD_ID;
   try{ localStorage.setItem('gc_build_id', BUILD_ID); }catch(e){}
 
@@ -238799,7 +238799,7 @@ function draw(){
           + '<td class="num">' + money(b.amount) + (b.partial ? '<div class="mut" data-be-part="' + esc(k) + '">✂ accepted part of ' + money(b.bidAmount) + '</div>' : '') + (b.isLow ? '<span class="lowtag" data-be-low>⬇ Lowest</span>' : '') + readCell(b) + '</td>'   /* patch BIDMANUAL */
           + (function(){ var P = scopeOf(b), raw = [s(b.scope), s(b.notes)].filter(Boolean).join(' · '); return '<td class="sc" title="' + esc(raw) + '"><div class="scn" data-be-scn="' + P.inc.length + '/' + P.exc.length + '"><span class="i">✅ ' + P.inc.length + ' included</span> · <span class="x">⛔ ' + P.exc.length + ' excluded</span></div>' + (function(){ var hs = scopeHits(b, b.trade); return hs.length ? '<div class="red" data-be-red="' + esc(hs.map(function(h){ return h.label; }).join('|')) + '">🚩 Excludes part of our scope: ' + esc(hs.map(function(h){ return h.label; }).join(', ')) + '</div>' : ''; })() + (raw ? esc(short(raw, 140)) : '<span class="mut">—</span>') + '</td>'; })()
           + '<td>' + (arr(b.files).length ? arr(b.files).map(function(f){ return (f.ref || f.url) ? '<button type="button" class="fl" data-be="file" data-ref="' + esc(f.ref || '') + '" data-url="' + esc(f.url || '') + '" data-name="' + esc(f.name) + '">📄 ' + esc(f.name) + '</button>' : '<span>📄 ' + esc(f.name) + '</span>'; }).join('') : '<span class="mut">—</span>') + '</td>'
-          + '<td class="mut">' + src[0] + ' ' + esc(src[1]) + (b.at ? '<br>' + esc(when(b.at)) : '') + (b.late ? '<div data-be-late="' + esc(k) + '" style="color:#b45309;font-weight:800">⏰ Late bid</div>' : '') + '</td>'   /* patch LATEBID */
+          + '<td class="mut">' + src[0] + ' ' + esc(src[1]) + (b.at ? '<br>' + esc(when(b.at)) : '') + (b.source === 'manual' ? '<div data-be-manual="' + esc(k) + '">' + (b.enteredBy ? 'by ' + esc(b.enteredBy) : '') + (b.receivedVia ? ' · got by ' + esc(b.receivedVia) : '') + (b.edited ? ' · ✎ edited ' + esc(b.edited) + '×' : '') + '</div>' : '') /* patch MANUALBID */ + (b.late ? '<div data-be-late="' + esc(k) + '" style="color:#b45309;font-weight:800">⏰ Late bid</div>' : '') + '</td>'   /* patch LATEBID */
           + '<td><span class="st ' + b.status + '" data-be-status="' + b.status + '">' + (b.partial && b.partLabel ? '✂ ' + esc(b.partLabel) : b.selected && b.status !== 'awarded' ? '✅ Selected — pending our win' /* patch AWARDSUB */ : { awarded: '🏆 Awarded', notselected: 'Not selected', pending: 'Pending' }[b.status]) + '</span></td>'   /* patch BIDMANUAL */
           + '<td>' + (ie ? '<span class="ine" title="' + esc(ie.est.name) + '">✓ In estimate</span><div class="mut">' + esc(short(ie.est.name, 40)) + '</div>' : '<span class="mut">—</span>') + '</td>'
           + '<td><div class="acts">' + acts + '</div></td></tr>';
@@ -238870,7 +238870,7 @@ function confirmSheet(key, pid){
     + (gaps.length ? '<p class="mut">These become “⚠ Scope gaps to check” on the estimate and a To-Do for the PM (“Ask ' + esc(coName(b)) + ' about …”) until each one is checked.</p>' : '')
     + '<label for="gcbe-note"><b>Note for the PM</b> <span class="mut">(stays in the CRM)</span></label><textarea id="gcbe-note" data-be-note rows="2" placeholder="e.g. confirm the 200A panel is in their number"></textarea>'
     + (b.awardMailedAt ? '<label class="ck"><input type="checkbox" data-be-again> <span>✉️ Already e-mailed the award ' + esc(s(b.awardMailedAt).slice(0, 10)) + ' — <b>send again</b></span></label>'
-      : '<label class="ck"><input type="checkbox" data-be-mail checked> <span>✉️ E-mail ' + esc(coName(b)) + ' the award' + (b.email ? ' (' + esc(b.email) + ')' : ' — <b>no e-mail on this bid</b>') + (gaps.length ? ', asking them to confirm the ' + gaps.length + ' item' + (gaps.length === 1 ? '' : 's') + ' above' : '') + '</span></label>')
+      : '<label class="ck"><input type="checkbox" data-be-mail' + (b.source === 'manual' ? '' : ' checked') + '> <span>✉️ E-mail ' + esc(coName(b)) + ' the award' + (b.source === 'manual' ? ' <span class="mut" data-be-manualmail>(entered by GrayCo — off unless you tick it)</span>' : '') /* patch MANUALBID */ + '' + (b.email ? ' (' + esc(b.email) + ')' : ' — <b>no e-mail on this bid</b>') + (gaps.length ? ', asking them to confirm the ' + gaps.length + ' item' + (gaps.length === 1 ? '' : 's') + ' above' : '') + '</span></label>')
     + (others ? '<label class="ck"><input type="checkbox" data-be-others> <span>Tell the other ' + others + ' bidder' + (others === 1 ? '' : 's') + ' in this trade they were not selected <span class="mut">(a short polite e-mail — no prices, no names)</span></span></label>' : '')
     + '<div class="bar"><button type="button" class="b gold" data-be="cfgo">🏆 Award</button><button type="button" class="b" data-be="cfcancel">Cancel</button></div></div>';
 }
