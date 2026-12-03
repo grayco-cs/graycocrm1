@@ -1,8 +1,8 @@
 /* __GC_PATCH_CCMATCH__ — owner 12/3: "Don't allow duplicate jobs." One matcher (/photo-match-core.js, window.GCPhotoMatch) for:
 
    1. THE GUARD on every job this computer makes (New Project, Launch Job / lead → job, bid → job, Post job files "Create job",
-      estimate → job …): they all go through the projects setter, whose every write passes window._gcStripDeletedProjects (the
-      tombstone guard). A job that is NEW in that write (an id the list did not have, made in the last 3 minutes, not one a person
+      estimate → job …): they all go through the projects setter, whose bottom layer (window.__gcSafeSetter) hands every list to
+      window.__gcJobGuard. A job that is NEW in that write (an id the list did not have, made in the last 3 minutes, not one a person
       already said "it's a different job" to — _dupOk) is checked with GCPhotoMatch.guardNew against the live jobs:
         · sure (PO exact; the same house number + street; a recent customer + the job name; …) → it is NOT added: its data goes onto
           the job it is (blanks, notes, QuickBooks qbIds, photo projects — foldInto); a note says "Already in the CRM: <job>";
@@ -49,7 +49,7 @@ function note(t){ try { if (W._gcToast) return W._gcToast(t); } catch (e) {}
 function guardList(next){
   var Mx = M(); if (!Mx || !Array.isArray(next)) return next;
   /* the ids this guard has already let through (a page may put the new list on window._crm before the write — so not that) */
-  if (!SEENn) jobs().forEach(function(p){ if (p && p.id != null && !SEEN[p.id]) { SEEN[p.id] = 1; SEENn++; } });
+  if (!SEENn) jobs().forEach(function(p){ if (p && p.id != null && !SEEN[p.id] && !(born(p) && Date.now() - born(p) < 3 * 60e3)) { SEEN[p.id] = 1; SEENn++; } });
   var had = SEEN, now = Date.now();
   var live = next.filter(function(p){ return p && p.id != null && had[p.id] && !p.deleted && !p.archived && !p.mergedInto; });
   var drop = {}, fold = {}, out = next;
@@ -65,12 +65,9 @@ function guardList(next){
   out.forEach(function(p){ if (p && p.id != null && !SEEN[p.id]) { SEEN[p.id] = 1; SEENn++; } });
   return out;
 }
-(function hook(){
-  var f = W._gcStripDeletedProjects;
-  if (typeof f !== 'function' || f.__ccmatch) return;
-  var w = function(list){ var l = f.apply(this, arguments); try { return guardList(l); } catch (e) { return l; } };
-  w.__ccmatch = true; W._gcStripDeletedProjects = w;
-})();
+/* the hook: the projects setter's bottom layer (window.__gcSafeSetter, every write of every path, person or job) calls this
+   with the list about to be drawn (patch CCMATCH in index.html) */
+W.__gcJobGuard = function(list){ try { return guardList(list); } catch (e) { return list; } };
 W._gcJobDupGuard = function(job){ var Mx = M(); return Mx ? Mx.guardNew(job, jobs().filter(function(p){ return p && !p.deleted && !p.archived && !p.mergedInto; })) : { outcome: 'none' }; };
 
 /* ── 2. groups ── */

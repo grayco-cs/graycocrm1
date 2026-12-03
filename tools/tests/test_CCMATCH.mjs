@@ -152,8 +152,8 @@ function world(projects, extra){
   W._setProjects = v => { store.projects = typeof v === 'function' ? v(store.projects) : v; };
   W._gcStripDeletedProjects = l => l;
   vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'tools/ccmatch_tail.js'), 'utf8'), W);
-  /* the tombstone guard's call on every write */
-  W.write = v => { const next = typeof v === 'function' ? v(store.projects) : v; store.projects = W._gcStripDeletedProjects(next); };
+  /* the projects setter's bottom layer hands every list to the guard */
+  W.write = v => { const next = typeof v === 'function' ? v(store.projects) : v; store.projects = W.__gcJobGuard(next); };
   return { W, store };
 }
 {
@@ -251,6 +251,7 @@ if (bi > 0) {
   await sleep(1500);
   const guarded = await p.evaluate(async () => {
     const now = new Date().toISOString();
+    try { window._gcManualNow && window._gcManualNow('save project'); } catch (e) {}   /* a person's save, as the New Project form does */
     window._setProjects(l => l.concat([{ id: 'PCMDUP', name: 'Demo Lopez Roof', client: 'Sample Lopez', po: 'R200', address: '55 Demo Maple Ave, Bartlett TN', status: 'bidding', createdAt: now }]));
     await new Promise(r => setTimeout(r, 1500));
     return { ok: !(window._crm.projects || []).some(x => x.id === 'PCMDUP') && (window._gcJobRedirect || {}).PCMDUP === 'PCM2',

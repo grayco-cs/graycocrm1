@@ -134,6 +134,15 @@ rep("        if (rv.length) out.push({ id: 'ccsync_review', cat: 'CompanyCam', l
 rep("        var match = crmProjs.find(function(p){ if(!p) return false; if(p.ccId && p.ccId===ccId) return true;",
     "        var match = window.GCPhotoMatch ? (function(){ var m = window.GCPhotoMatch.match(cp, crmProjs, {}); return (m.outcome === 'sure' || m.outcome === 'linked') ? m.job : null; })() : crmProjs.find(function(p){ if(!p) return false; if(p.ccId && p.ccId===ccId) return true;")
 
+# 6. the duplicate guard at the projects setter's bottom layer (every path that makes a job)
+rep("  var w = function(v){\n    if(!Array.isArray(v)) return raw.apply(this, arguments);",
+    "  var w = function(v){\n"
+    "    var G = name === '_setProjects' && typeof window.__gcJobGuard === 'function' ? window.__gcJobGuard : null;   /* patch CCMATCH: never a second copy of a job */\n"
+    "    if(G){ if(typeof v === 'function'){ var fv = v; v = function(prev){ return G(fv(prev)); }; } else if(Array.isArray(v)) v = G(v); return w2.call(this, v); }\n"
+    "    return w2.apply(this, arguments);\n"
+    "  };\n"
+    "  var w2 = function(v){\n    if(!Array.isArray(v)) return raw.apply(this, arguments);")
+
 # 5. no job by itself from the browser
 rep("    if (!lastNew.length) return 0;\n    if (!(window._gcAutoGate ? window._gcAutoGate('companycam_new_jobs', lastNew.length",
     "    if (!lastNew.length) return 0;\n    if (window.GCPhotoMatch) return 0;   /* patch CCMATCH (owner 12/3): never a job by itself — the To-Do \"New CompanyCam project — link to a job\" */\n"
