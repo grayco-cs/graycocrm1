@@ -220,14 +220,16 @@ function postIt(card, it, m, read){
       card.innerHTML = '<div data-gcpd-line>' + esc(line) + '</div>' + (note ? '<div class="gcpd-mut" data-gcpd-note>🔁 ' + esc(note) + '</div>' : '') + (rt.also ? '<div class="gcpd-mut" data-gcpd-also>' + esc(rt.also) + '</div>' : '') +
         '<div class="gcpd-mut">' + esc(it.name) + ' · ' + esc(m.noJob ? (m.sub && m.sub.why || '') : (m.job.why || '')) + '</div>' +
         '<div class="gcpd-row"><button type="button" class="gcpd-btn" data-gcpd-undo>↩ Undo (3 min)</button></div>';
+      var fillP = null; try { if (W._gcDocFill && p) fillP = W._gcDocFill.run({ card: card, it: it, m: m, read: read, p: p, rec: rec, docs: all }); } catch (e) {}   /* patch DOCFILL: the paper's values → the job */
       today(it.name, line.replace(/^✅ /, ''));
       var ub = card.querySelector('[data-gcpd-undo]'), ssId = sg && sg.id, custReq = sg && sg.custReq, gone = false;
       var rel = setTimeout(function(){ gone = true; if (ub && ub.parentNode) ub.parentNode.remove(); if (ssId) post({ action: 'release', id: ssId }); }, UNDO_MS);   /* the one timer: the 3 minutes */
       ub.onclick = function(){
         if (gone) return; clearTimeout(rel); ub.disabled = true;
         Promise.all([rec ? setDoc(rec.id, function(q){ q.portalShare = false; q.portalLive = false; q.shareSubs = false; q.archived = true; q.undoneAt = nowIso(); q.undoneBy = me(); }) : null,
-          ssId ? post({ action: 'undo', id: ssId }) : null, custReq ? call('portal-sign', { action: 'void', id: custReq }) : null, rt.undo ? rt.undo() : null]).then(function(){
-          card.className = 'gcpd-card'; card.innerHTML = '<div data-gcpd-undone>↩ Undone — ' + esc(it.name) + ' is archived and off the portals. Nothing was sent.</div>';
+          ssId ? post({ action: 'undo', id: ssId }) : null, custReq ? call('portal-sign', { action: 'void', id: custReq }) : null, rt.undo ? rt.undo() : null,
+          fillP ? Promise.resolve(fillP).then(function(f){ return f && f.undo ? f.undo() : 0; }, function(){ return 0; }) : 0]).then(function(r5){   /* patch DOCFILL: the job's values go back too */
+          card.className = 'gcpd-card'; card.innerHTML = '<div data-gcpd-undone>↩ Undone — ' + esc(it.name) + ' is archived and off the portals. Nothing was sent.</div>' + (r5 && +r5[4] > 0 ? '<div class="gcpd-mut" data-gcdf-undone>The job’s values from this paper are back as they were.</div>' : '');
           today(it.name, 'undone');
         });
       };
@@ -450,6 +452,6 @@ W.addEventListener('drop', function(e){
   if (!D.getElementById('gcpd-sheet')) open({ pid: pid });
   files(fl);
 });
-W._gcPostDoc = { open: open, make: make, files: files, pull: pull, attach: attach, canPost: canPost, _one: one };
+W._gcPostDoc = { open: open, make: make, files: files, pull: pull, attach: attach, canPost: canPost, _one: one, _setDoc: setDoc };   /* patch DOCFILL: _setDoc */
 })(window);
 </script>

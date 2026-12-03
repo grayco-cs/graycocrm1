@@ -55,7 +55,8 @@ const KINDS = [   /* [kind, test on the words (file name + text), label] — the
   ['warranty', /\bwarranty\b/i, 'Warranty'],
   ['scope', /\bscope\s+of\s+work\b/i, 'Scope of work'],
   ['contract', /\bcontract\b|\bagreement\b/i, 'Contract'],
-  ['proposal', /\bproposal\b|\bestimate\b/i, 'Proposal']
+  ['proposal', /\bproposal\b|\bestimate\b/i, 'Proposal'],
+  ['purchase_order', /\bpurchase\s+order\b/i, 'Purchase order']   /* patch DOCFILL: a customer's PO (last: a contract that mentions a PO stays a contract) */
 ];
 const LABEL = {}; KINDS.forEach(function(k){ LABEL[k[0]] = k[2]; }); LABEL.other = 'Document';
 const SUB_KINDS = { lien: 1, sub_agreement: 1, work_order: 1, scope: 1 };
@@ -76,6 +77,10 @@ function parse(text, fileName){
   let kind = kinds[0] || 'other';
   /* "Change order" printed on a sub agreement's form list etc.: the file name wins when it names a kind */
   const byName = KINDS.filter(function(k){ return k[1].test(s(fileName)); }).map(function(k){ return k[0]; })[0];
+  /* patch DOCFILL: the paper's own heading (its first lines after GrayCo's letterhead) names it before a word further down ("Scope of work:" on a contract) */
+  const head = t.split('\n').map(function(l){ return l.trim(); }).filter(function(l){ return l && !/grayco|\b\d{3}[-.]\d{3}[-.]\d{4}\b|\b(TN|AR|MS)\s*#\s*\d/i.test(l); }).slice(0, 2).join('\n');
+  const byTitle = KINDS.filter(function(k){ return k[1].test(head); }).map(function(k){ return k[0]; })[0];
+  if (byTitle) kind = byTitle;
   if (byName) kind = byName;
   const lien = kind === 'lien' ? { cond: !/\bunconditional\b/i.test(all), final: /\bfinal\b/i.test(all) } : null;
   const amount = num(field(all, /\b(?:amount|sum|total|payment|price|contract\s+amount)\b[^$\n]{0,40}\$\s?([\d,]+(?:\.\d{2})?)/i) || field(all, /\$\s?([\d,]+\.\d{2})/));
@@ -151,7 +156,7 @@ function match(P, data, opts){
       if (!sub.id) sub.why = jobHits.length > 1 ? 'two subs fit' : 'no sub name matched';
     }
   }
-  const kindClear = kind !== 'other' && !(P.kinds.length > 1 && !SUB_KINDS[kind] && !CUST_KINDS[kind] && kind !== 'change_order' && kind !== 'plans' && kind !== 'addendum' && kind !== 'invoice' && kind !== 'permit');
+  const kindClear = kind !== 'other' && !(P.kinds.length > 1 && !SUB_KINDS[kind] && !CUST_KINDS[kind] && kind !== 'change_order' && kind !== 'plans' && kind !== 'addendum' && kind !== 'invoice' && kind !== 'permit' && kind !== 'purchase_order');
   const dest = { job: true, sub: audience === 'sub', subs: audience === 'plans', customer: audience === 'customer' };
   const needsSign = !!SIGN_KINDS[kind] && audience !== 'customer' ? !P.signed : (audience === 'customer' && /^(contract|change_order)$/.test(kind) && !P.signed);
   /* the ONE question (the first thing not certain) */
@@ -166,4 +171,88 @@ function match(P, data, opts){
   return { noJob: noJob, invNum: P.invNum, vendor: P.names.sub, claim: P.claim, job: job, sub: sub, kind: kind, label: LABEL[kind] || 'Document', audience: audience, dest: dest, needsSign: !!needsSign, certain: !question, question: question,
     amount: P.amount, date: P.date, signed: P.signed, lien: P.lien, po: P.po, address: P.address };
 }
-module.exports = { parse, match, addrKey, coKey, LABEL, SUB_KINDS, CUST_KINDS, SIGN_KINDS, SUBREF_KINDS, NOJOB_KINDS };
+/* ── patch DOCFILL (owner 12/3: "I thought if I upload all documents, contracts etc. it would read them and add contract value etc. in that job")
+   What a contract / customer PO / SIGNED proposal / customer change order STATES — each value only when a label on the paper says it plainly
+   and the paper says it once (two different values for the same thing → nothing). Never a guess: a field the paper does not clearly state
+   is left out, and the CRM leaves that job field alone.
+     extract(text, fileName, parsed) → null | { kind, signed, contract?, po?, start?, end?, client?, scope?, co?: { num, amount, signed, desc } } */
+const FILL_KINDS = { contract: 1, proposal: 1, change_order: 1, purchase_order: 1 };
+const MONTHS = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, sept: 9, oct: 10, nov: 11, dec: 12 };
+const DATE_RE = /(\d{1,2})\/(\d{1,2})\/(\d{2}|\d{4})\b|\b(\d{4})-(\d{2})-(\d{2})\b|\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})\b/i;
+function isoOf(m){
+  if (!m) return '';
+  let y, mo, d;
+  if (m[1]) { mo = +m[1]; d = +m[2]; y = +m[3]; if (y < 100) y += 2000; }
+  else if (m[4]) { y = +m[4]; mo = +m[5]; d = +m[6]; }
+  else { mo = MONTHS[low(m[7]).slice(0, 4)] || MONTHS[low(m[7]).slice(0, 3)]; d = +m[8]; y = +m[9]; }
+  if (!(y >= 2000 && y <= 2100 && mo >= 1 && mo <= 12 && d >= 1 && d <= 31)) return '';
+  const dt = new Date(Date.UTC(y, mo - 1, d)); if (dt.getUTCMonth() !== mo - 1) return '';
+  return y + '-' + String(mo).padStart(2, '0') + '-' + String(d).padStart(2, '0');
+}
+function one(list, key){ const seen = {}; list.forEach(function(v){ if (v !== '' && v != null) seen[key ? key(v) : String(v)] = v; }); const k = Object.keys(seen); return k.length === 1 ? seen[k[0]] : null; }
+function moneyIn(rest){
+  const out = []; const re = /(\(\s*)?(-\s*)?\$\s?([\d,]+(?:\.\d{1,2})?)/g; let m;
+  while ((m = re.exec(rest))) { const v = num(m[3]); if (v > 0 && /^\d{1,3}(,\d{3})*(\.\d{1,2})?$|^\d+(\.\d{1,2})?$/.test(m[3])) out.push(m[1] || m[2] ? -v : v); }
+  return out;
+}
+/* lines whose label matches `lab` (and not `bad`): the one amount each states */
+function labelled(lines, lab, bad){
+  const vals = [];
+  lines.forEach(function(l){ const m = lab.exec(l); if (!m || (bad && bad.test(l))) return; const a = moneyIn(l.slice(m.index + m[0].length)); const u = one(a); if (u != null) vals.push(Math.round(u * 100) / 100); else if (a.length) vals.push(NaN); });
+  if (vals.some(function(v){ return isNaN(v); })) return null;   /* a line with two different amounts: not plain */
+  return one(vals);
+}
+function dateAfter(lines, lab){
+  const vals = [];
+  lines.forEach(function(l){ const m = lab.exec(l); if (!m) return; const rest = l.slice(m.index + m[0].length, m.index + m[0].length + 40); const d = DATE_RE.exec(rest); if (d && /^[\s:,.\-–—]*(on\s+|is\s+|of\s+)?$/i.test(rest.slice(0, d.index))) { const v = isoOf(d); if (v) vals.push(v); } });
+  return one(vals);
+}
+function extract(text, fileName, P){
+  P = P || parse(text, fileName);
+  const kind = P.kind; if (!FILL_KINDS[kind]) return null;
+  const t = s(text).replace(/\r/g, ''); if (!t) return null;
+  const lines = t.split('\n').map(function(l){ return l.replace(/\s+/g, ' ').trim(); }).filter(Boolean);
+  const signed = !!P.signed || /\b([Ss]igned|[Aa]ccepted|[Aa]pproved)\s+([Aa]nd\s+[Aa]greed\s+)?[Bb]y\s*:?\s*(\/s\/\s*)?[A-Z][a-z]/.test(t) || /\b(owner|customer|client|homeowner)(['’]s)?\s+signature\s*:?\s*\/s\/\s*\S/i.test(t);
+  const out = { kind: kind, signed: signed };
+  if (kind === 'proposal' && !signed) { out.skipped = 'not signed'; return out; }   /* an estimate / proposal only counts once it is signed */
+  if (kind === 'change_order') {
+    const nm = /\bchange\s*order\s*(?:#|no\.?|number)\s*:?\s*([A-Z]{0,3}-?\d{1,4}[A-Z]?)\b/i.exec(t) || /\bCO\s*(?:#|no\.?)\s*:?\s*(\d{1,4})\b/.exec(t) || /\bchange\s*order\s*(?:#|no\.?|number)?\s*[-_ ]?\s*(\d{1,4})\b/i.exec(s(fileName).replace(/[_]+/g, ' '));
+    const amt = labelled(lines, /\b(?:change\s*order\s+(?:amount|total|price|sum|value)|amount\s+of\s+(?:this\s+)?change(?:\s*order)?|this\s+change(?:\s*order)?\s+(?:amount|total)?|(?:co|change)\s+(?:amount|total)|total\s+change(?:\s*order)?(?:\s+amount)?|^(?:total|amount|price))\b\s*:?/i,
+      /\b(new|revised|adjusted|original|previous|prior)\s+contract|\bcontract\s+(sum|amount|price|total)|sub-?total|\btax\b/i);
+    const desc = scopeOf(lines);
+    out.co = { num: nm ? s(nm[1]).toUpperCase() : '', amount: amt, signed: signed, desc: desc, date: P.date ? isoOf(DATE_RE.exec(P.date)) : '' };
+    return out;
+  }
+  const bad = /change\s*order|\bco\s*#|deposit|down\s*payment|sub-?\s*total|\btax\b|balance|retain|allowance|\bpaid\b|\bper\s|\beach\b|\bdraw\b|payment\s*(#|\d)|\boriginal\b|\brevised\b|\badjusted\b|\bprevious\b|\bprior\b|\boptional\b|\balternate\b/i;
+  const strong = /\b(?:(?:total\s+)?contract\s+(?:sum|amount|price|value|total)|total\s+contract(?:\s+(?:sum|amount|price|value))?|(?:purchase\s+order|po)\s+(?:total|amount|value)|(?:proposal|estimate|bid|quote)\s+(?:total|amount|price)|total\s+(?:proposal|estimate|bid|price|project\s+(?:cost|price)|cost|amount))\b\s*:?/i;
+  let c = labelled(lines, strong, bad);
+  if (c == null && !lines.some(function(l){ return strong.test(l) && !bad.test(l); })) c = labelled(lines, /^(?:grand\s+)?total\b\s*:?/i, bad);
+  if (c != null && c > 0) out.contract = c;
+  const po = /\bpurchase\s+order\s*(?:#|no\.?|number)\s*:?\s*([A-Z]{0,3}-?\d{2,8}[A-Z]?)\b/i.exec(t);
+  if (po) out.po = s(po[1]); else if (P.po && /\bP\.?\s?O\.?\s*(?:#|no\.?|number)?\s*[:#]?\s*[A-Z]{0,3}-?\d/i.test(t)) out.po = P.po;   /* the PO printed on the paper (not only its file name) */
+  const st = dateAfter(lines, /\b(?:start(?:ing)?\s+date|commencement\s+date|date\s+of\s+commencement|work\s+(?:to\s+|will\s+|shall\s+)?(?:start|begin|commence)s?|start)\b/i);
+  if (st) out.start = st;
+  const en = dateAfter(lines, /\b(?:(?:substantial\s+)?completion\s+date|date\s+of\s+(?:substantial\s+)?completion|substantial(?:ly)?\s+complet(?:ion|ed)(?:\s+by)?|(?:end|finish)\s+date|(?:to\s+be\s+)?completed\s+by|completion)\b/i);
+  if (en) out.end = en;
+  const cl = one(lines.map(function(l){
+    const m = /^(?:property\s+)?(?:owner|customer|client|homeowner)(?:\s*\/\s*(?:owner|customer|client|homeowner))?(?:['’]s)?(?:\s+name)?\s*:\s*(.+)$/i.exec(l); if (!m) return '';
+    const v = s(m[1]).replace(/\s{2,}.*$/, '').replace(/[,;]\s*$/, '');
+    return v.length >= 3 && v.length <= 80 && /[a-z]{2}/i.test(v) && !/grayco|signature|\/s\/|\bdate\b|^\d/i.test(v) && !ADDR_RE.test(v) ? v : '';
+  }), function(v){ return coKey(v); });
+  if (cl) out.client = cl;
+  const sc = scopeOf(lines); if (sc) out.scope = sc;
+  return out;
+}
+/* "Scope of work: …" (and the lines under it, up to the next "Label:" line) */
+function scopeOf(lines){
+  const vals = [];
+  for (let i = 0; i < lines.length; i++) {
+    const m = /^(?:scope\s+of\s+(?:the\s+)?work|scope|description\s+of\s+(?:the\s+)?(?:work|change)|work\s+to\s+be\s+performed|project\s+description|description)\s*:\s*(.*)$/i.exec(lines[i]); if (!m) continue;
+    const parts = [s(m[1])];
+    for (let j = i + 1; j < lines.length && j < i + 12; j++) { if (/^[A-Z][A-Za-z #\/'’.()-]{1,40}:/.test(lines[j]) || /\$\s?[\d,]+/.test(lines[j]) || /^(signed|accepted|approved|\/s\/)/i.test(lines[j])) break; parts.push(lines[j]); }
+    const v = parts.join(' ').replace(/\s+/g, ' ').trim();
+    if (v.length >= 8) vals.push(v.length > 600 ? v.slice(0, 597).replace(/\s+\S*$/, '') + '…' : v);
+  }
+  return one(vals, function(v){ return low(v); });
+}
+module.exports = { parse, match, extract, isoOf, FILL_KINDS, addrKey, coKey, LABEL, SUB_KINDS, CUST_KINDS, SIGN_KINDS, SUBREF_KINDS, NOJOB_KINDS };
