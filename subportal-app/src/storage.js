@@ -153,11 +153,15 @@ function enqueue(key, job) {
 }
 
 let onError = (msg) => console.error(msg);
+const lastErr = new Map();   // patch BIDSITEOK: key → the last save's error (a form says it where the person is looking)
+/** Why the last save of this key did not go ('' when it went). */
+export function lastSaveError(key) { return lastErr.get(key) || ''; }
 /** The app shows save problems as a toast. */
 export function setSaveErrorHandler(fn) { onError = fn; }
 
 export function sset(key, value) {
   return enqueue(key, async () => {
+    lastErr.delete(key);
     try {
       if (COLLECTIONS.includes(key)) {
         const base = baselines.get(key);
@@ -188,6 +192,7 @@ export function sset(key, value) {
       return true;
     } catch (e) {
       console.error('save failed for', key, e);
+      lastErr.set(key, e.message || 'Could not save. Try again.');
       onError(e.message || 'Could not save. Try again.');
       return false;
     }

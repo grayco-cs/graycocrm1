@@ -694,7 +694,8 @@ async function loadKey(who, key, ctx){
         const ps = await poSync(list, { by: who.email });
         return estFill(ps.jobs.map(function(j){ return poView(j, j && ps.info[j.id], ps.data); }), ctx);   /* patch BIDEST */
       }
-      return (await listRows([eq('collection', key)])).map(function(r){ return r.data; }).filter(function(d){ return !((key === 'bids' || key === 'mquotes') && bmGone(d)); });   /* patch MANUALBID: a withdrawn manual bid is kept (archived), listed only under Withdrawn */
+      const all = (await listRows([eq('collection', key)])).map(function(r){ return r.data; }).filter(function(d){ return !((key === 'bids' || key === 'mquotes') && bmGone(d)); });   /* patch MANUALBID: a withdrawn manual bid is kept (archived), listed only under Withdrawn */
+      return key === 'bids' ? embMerge(all) : all;   /* patch BIDSITEOK: + the bids e-mailed to bids@ (staff only) */
     }
     const sc = ctx.scope || (ctx.scope = await subScope(who));
     if (key === 'users') {
@@ -795,6 +796,7 @@ async function bidsWithResults(sc){
 async function saveCollection(who, key, upsert, del, ctx){
   upsert = Array.isArray(upsert) ? upsert.filter(function(x){ return x && typeof x === 'object' && okId(x.id); }) : [];
   del = Array.isArray(del) ? del.filter(okId) : [];
+  if (key === 'bids') { upsert = upsert.filter(function(x){ return !/^em_/.test(s(x.id)); }); del = del.filter(function(id){ return !/^em_/.test(s(id)); }); }   /* patch BIDSITEOK: an e-mailed bid lives on its e-mail (Accept / Decline: bid-parts) */
   upsert.forEach(cleanFiles);
   upsert.forEach(function(x){ if (JSON.stringify(x).length > MAX_ROW) throw Fail(413, 'That record is too big to save.'); });
   const existing = {};
@@ -2866,6 +2868,7 @@ async function bmQuotePo(q, job, who){
 }
 async function bidParts(who, b){
   const kind = s(b.kind); if (!BM_KINDS[kind]) throw Fail(400, 'Bid or material quote?');
+  if (kind === 'bids' && /^em_/.test(s(b.id))) return embBidParts(who, b);   /* patch BIDSITEOK: an e-mailed bid */
   const id = s(b.id), row = okId(id) ? await getRow(kind, id) : null; if (!row) throw Fail(404, 'No such ' + (kind === 'mquotes' ? 'quote.' : 'bid.'));
   const job = await bmJob(row.data.jobId), perm = await bmRole(who, job); if (!perm.can) throw Fail(403, perm.why);
   if (b.preview) return { ok: true, parts: BPT().view(row.data, kind), summary: BPT().summary(row.data, kind) };   /* the picker */
@@ -2947,6 +2950,127 @@ async function bidInvite(who, b){
   const invite = await bmInviteSend(who, kind, rec, job);
   return { ok: true, invite: invite, record: (await signAll({ r: (await getRow(kind, rec.id)).data })).r };
 }
+/* ═══ patch BIDSITEOK (owner 12/3: "if nick or me forward a bid from someone from our email to bids@ will that bid go directly into the bid
+   portal if there is a job that matches, it needs to") — a bid e-mailed to bids@ (by the sub, or forwarded by GrayCo staff: bid-inbox.js
+   reads the ORIGINAL sender, never the staff forwarder) that is matched to a bid job (or put on one with the CRM's job picker) is on that
+   job's bid site for GrayCo STAFF: the sub's Activity card ("✓ Bid $X · ✉ e-mailed" / "✉ forwarded by …"), "subs engaged", Bids received with
+   its files, rank / Accept / Decline like a portal bid. ONE record: the e-mail itself (gc_sub_bids_email) — read here at load time (nothing is
+   copied, so bids already e-mailed show the day this ships); its id on the bid site is "em_<e-mail id>". The CRM award's portal copy
+   (b_em_<id>, fromEmailBid) is the sub's own view and is not listed twice. Accept / Decline here is kept on the e-mail record (siteState)
+   and shows as Selected in the CRM's 📨 Bids. Nothing here e-mails or texts the sub, and a sub never loads these (staff only). */
+const EMB_STATE = ['partState', 'acceptLog', 'accept', 'accepted', 'rejected', 'partial', 'acceptedAmount', 'acceptedAt', 'acceptedBy', 'rejectedAt', 'rejectedBy', 'decidedAt', 'decidedBy', 'fileAmounts'];
+function embLib(){ const BI = require('./bid-inbox.js'); return { kvGet: BI._lib.kvGet, kvCas: BI._lib.kvCas, KEY: BI._test.KV_SUBBIDS }; }
+async function embItems(){ try { const L = embLib(); return arr(await L.kvGet(L.KEY)).filter(function(x){ return x && s(x.id) && s(x.jobId) && x.kind !== 'unsorted'; }); } catch (e) { return []; } }
+function embAmount(x){
+  if (x && x.amount != null && x.amount !== '' && isFinite(Number(x.amount))) return Number(x.amount);
+  try { const a = require('./bid-hub.js')._test.amountOf(s(x && x.subject) + '\n' + s(x && x.text)); return a == null ? null : a; } catch (e) { return null; }
+}
+async function embRecords(items, opt){
+  opt = opt || {};
+  if (!items.length) return [];
+  const users = opt.users || (await listRows([eq('collection', 'users')])).map(function(r){ return r.data || {}; });
+  const subsU = users.filter(function(u){ return u && u.id && u.role === 'sub'; });
+  let crm = []; try { crm = crmSubList(await crmData()); } catch (e) { crm = []; }
+  const out = [];
+  for (const x of items) {
+    const sub = x.sub || {}, email = low(sub.email);
+    let u = okEmail(email) ? subsU.find(function(y){ return low(y.email) === email; }) : null;
+    if (!u && s(sub.company)) { try { const m = require('../../sub-match.js').match({ company: s(sub.company) }, subsU.map(function(y){ return { id: y.id, company: y.company, dba: y.dbaName, phone: y.phone, name: y.company }; })); if (m.kind === 'strong' && m.rec) u = subsU.find(function(y){ return y.id === m.rec.id; }) || null; } catch (e) {} }
+    const c = crm.find(function(r){ return okEmail(email) && [r.email, r.repEmail, r.contactEmail, r.billingEmail].some(function(e){ return low(e) === email; }); })
+      || (s(sub.company) ? crm.find(function(r){ return norm(r.name || r.company) && norm(r.name || r.company) === norm(sub.company); }) : null);
+    const amt = embAmount(x);
+    const docs = arr(x.files).map(function(f, i){ const m = /^sb:crm-files\/([0-9a-f]{64}\.[a-z0-9]{1,8})$/.exec(s(f && f.ref)); return { id: 'emf' + i, name: s(f && f.name) || 'file', type: s(f && f.type), size: Number(f && f.size) || 0, crmRef: m ? m[1] : '', fromEmail: true }; });
+    const fw = x.fwdBy && okEmail(low(x.fwdBy.email)) ? { email: low(x.fwdBy.email), name: s(x.fwdBy.name) } : null;
+    const rec = { id: 'em_' + s(x.id), jobId: s(x.jobId), source: 'email', viaEmail: true, emailBidId: s(x.id), receivedVia: 'email', fwdBy: fw || undefined,
+      userId: u ? s(u.id) : '', userName: s(sub.name) || (u ? s(u.name) : ''), userCompany: (u && s(u.company)) || s(sub.company) || (c && s(c.name || c.company)) || s(sub.name) || email,
+      userEmail: email, contactName: s(sub.name), contactEmail: email, crmSubId: c ? s(c.id) : '', onPortal: !!u,
+      trade: s(x.trade) || (u && arr(u.trades)[0] ? s(u.trades[0]) : '') || (c ? s(c.trade) : ''),
+      amount: amt == null ? 0 : amt, amountUnread: amt == null, scope: s(x.text).slice(0, 3000), notes: 'E-mailed to bids@' + (fw ? ' — forwarded by ' + (fw.name || fw.email) : '') + (s(x.subject) ? ' · subject: ' + s(x.subject).slice(0, 200) : ''),
+      docs: docs, submittedAt: s(x.at), receivedAt: s(x.at).slice(0, 10), accepted: false, rejected: false, match: s(x.match) };
+    const st = x.siteState && typeof x.siteState === 'object' ? x.siteState : null;
+    if (st) EMB_STATE.forEach(function(k){ if (st[k] !== undefined) rec[k] = clone(st[k]); });
+    if (x.awarded === true) { rec.accepted = true; rec.crmAwardedAt = s(x.crmAwardedAt || x.awardedAt); if (!rec.acceptedBy) { rec.acceptedBy = 'GrayCo (🏆 awarded in the CRM)'; rec.acceptedAt = s(x.awardedAt); } }
+    out.push(rec);
+  }
+  /* the files: signed links from the CRM's file store (staff only) */
+  const refs = Array.from(new Set(out.reduce(function(a, r){ return a.concat(r.docs.map(function(d){ return d.crmRef; }).filter(Boolean)); }, [])));
+  if (refs.length) {
+    try { const r = await fetch(sbUrl() + '/storage/v1/object/sign/crm-files', { method: 'POST', headers: H(), body: JSON.stringify({ expiresIn: SIGN_SECS, paths: refs }) });
+      const m = {}; (r.ok ? await r.json() : []).forEach(function(z){ if (z && z.path && z.signedURL && !z.error) m[z.path] = sbUrl() + '/storage/v1' + z.signedURL; });
+      out.forEach(function(rec){ rec.docs.forEach(function(d){ if (m[d.crmRef]) d.dataUrl = m[d.crmRef]; }); }); } catch (e) {}
+  }
+  out.forEach(function(rec){ rec.docs.forEach(function(d){ delete d.crmRef; }); });
+  return out;
+}
+/* the staff 'bids' load: the rows + the e-mailed bids (each once) */
+async function embMerge(rows){
+  const list = rows.filter(function(d){ return !(d && d.fromEmailBid); });
+  const em = await embRecords(await embItems()).catch(function(){ return []; });
+  const have = {}; list.forEach(function(d){ if (d && d.id) have[d.id] = 1; });
+  return list.concat(em.filter(function(r){ return !have[r.id]; }));
+}
+async function embBidParts(who, b){
+  const id = s(b.id).replace(/^em_/, ''), L = embLib();
+  const x = (await embItems()).find(function(y){ return s(y.id) === id; }); if (!x) throw Fail(404, 'No such bid.');
+  const job = await bmJob(x.jobId), perm = await bmRole(who, job); if (!perm.can) throw Fail(403, perm.why);
+  const rec0 = (await embRecords([x]))[0];
+  if (b.preview) return { ok: true, parts: BPT().view(rec0, 'bids'), summary: BPT().summary(rec0, 'bids') };
+  const by = { email: who.email, name: s(who.profile && who.profile.name) || who.email };
+  const r = BPT().decide(rec0, 'bids', { accept: b.accept, decline: b.decline, reopen: b.reopen, amounts: b.amounts, reason: b.reason }, by);
+  if (!r.ok) throw Fail(400, r.error);
+  const st = {}; EMB_STATE.forEach(function(k){ if (r.rec[k] !== undefined) st[k] = clone(r.rec[k]); });
+  let hit = false;
+  await L.kvCas(L.KEY, function(v){ const l = arr(v); const y = l.find(function(z){ return z && s(z.id) === id; }); if (!y) return undefined;
+    y.siteState = st; if (!y.awarded) y.selected = !!r.rec.accepted; y.siteBy = who.email; y.siteAt = new Date().toISOString(); hit = true; return l; });
+  if (!hit) throw Fail(404, 'No such bid.');
+  const x2 = (await embItems()).find(function(y){ return s(y.id) === id; }) || x;
+  return { ok: true, summary: r.sm, mail: { sent: false, skipped: 'an e-mailed bid — GrayCo never e-mails the sub by itself (tell them yourself, or 🏆 Award in the CRM)' }, record: (await embRecords([x2]))[0] };
+}
+
+/* ═══ patch BIDSITEOK: client error reporting — "some subs say it doesnt work". The bid site POSTs its own uncaught errors and its failed calls
+   (status ≥ 400 other than the expected 401 / 409) to 'client-error'; they are kept in gc_kv gc_bidsite_errlog (the newest 300, the same
+   error counted, not repeated): the message, the action, the status, the build, the browser family, the time and a hash of who (never an
+   e-mail, a phone number or an amount — they are blanked). Written here with the service key; rate-limited per sub and per address.
+   Read: 'client-errors', GrayCo staff only. No timers anywhere — only when something actually failed. */
+const CE_KEY = 'gc_bidsite_errlog', CE_MAX = 300;
+function ceClean(v, n){
+  return s(v).replace(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/gi, '[e-mail]').replace(/eyJ[\w-]{8,}\.[\w-]+\.[\w-]+/g, '[token]')
+    .replace(/(https?:\/\/[^\s?#'"]+)[?#][^\s'"]*/g, '$1').replace(/\$\s?\d[\d,]*(?:\.\d+)?/g, '$[n]').replace(/\+?\d[\d ().-]{6,}\d/g, '[n]').replace(/\b\d{1,3}(?:,\d{3})+(?:\.\d+)?\b/g, '[n]')
+    .replace(/\s+/g, ' ').slice(0, n);
+}
+function ceUa(ua){
+  ua = s(ua);
+  const dev = /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) ? 'iPad' : /Android/.test(ua) ? 'Android' : /Macintosh|Mac OS X/.test(ua) ? 'Mac' : /Windows/.test(ua) ? 'Windows' : /CrOS/.test(ua) ? 'Chromebook' : /Linux/.test(ua) ? 'Linux' : 'Other';
+  const br = /SamsungBrowser/.test(ua) ? 'Samsung' : /Edg\//.test(ua) ? 'Edge' : /CriOS/.test(ua) ? 'Chrome' : /FxiOS|Firefox\//.test(ua) ? 'Firefox' : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : 'Other';
+  return dev + ' ' + br;
+}
+function ceWho(id){ return id ? crypto.createHash('sha256').update('gc-bidsite-errlog|' + s(id)).digest('hex').slice(0, 12) : ''; }
+async function ceRead(){
+  const r = await fetch(sbUrl() + '/rest/v1/gc_kv?select=value,updated_at&key=eq.' + CE_KEY, { headers: H() });
+  if (!r.ok) return null;
+  const rows = await r.json().catch(function(){ return null; }); if (!Array.isArray(rows)) return null;
+  let v = rows[0] ? rows[0].value : null; if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { v = null; } }
+  return { rows: arr(v && v.rows), at: s(rows[0] && rows[0].updated_at), exists: !!rows[0] };
+}
+async function clientError(body, event, whoId){
+  const row = { who: ceWho(whoId), kind: s(body.kind) === 'call' ? 'call' : 'error', msg: ceClean(body.message, 300), where: ceClean(body.where, 160), call: s(body.call).replace(/[^\w:-]/g, '').slice(0, 40),
+    status: Math.max(0, Math.min(999, parseInt(body.status, 10) || 0)), build: s(body.build).replace(/[^\w.-]/g, '').slice(0, 60), ua: ceUa(gcHeader(event, 'user-agent')), at: new Date().toISOString(), n: 1 };
+  if (!row.msg && !row.call) return { ok: true, skipped: true };
+  const sig = [row.kind, row.msg, row.call, row.status, row.build, row.where].join('|');
+  for (let i = 0; i < 4; i++) {
+    const cur = await ceRead(); if (!cur) return { ok: false };
+    const list = cur.rows.slice(), have = list.find(function(x){ return x && [x.kind, x.msg, x.call, x.status, x.build, x.where].join('|') === sig; });
+    if (have) { have.n = (Number(have.n) || 1) + 1; have.last = row.at; if (row.who && have.who !== row.who) have.others = Math.min(999, (Number(have.others) || 0) + 1); }
+    else list.push(row);
+    const next = { v: 1, rows: list.slice(-CE_MAX) }, now = new Date().toISOString();
+    const w = cur.exists
+      ? await fetch(sbUrl() + '/rest/v1/gc_kv?key=eq.' + CE_KEY + '&updated_at=eq.' + encodeURIComponent(cur.at), { method: 'PATCH', headers: H({ Prefer: 'return=representation' }), body: JSON.stringify({ value: next, updated_at: now }) })
+      : await fetch(sbUrl() + '/rest/v1/gc_kv', { method: 'POST', headers: H({ Prefer: 'return=representation' }), body: JSON.stringify({ key: CE_KEY, value: next, updated_at: now }) });
+    if (w.ok) { const back = await w.json().catch(function(){ return []; }); if (!cur.exists || (Array.isArray(back) && back.length)) return { ok: true }; }
+  }
+  return { ok: false };
+}
+
 /* ═══ patch MANUALBID (owner 12/3) — "needed to be able to add manual bids here so i can estimate better, make sure it works together"
    The bid site's ACTIVITY card per sub: ＋ Enter bid (a bid that came by e-mail / phone / PDF), or ＋ a sub not listed (a CRM sub, or a new
    name + trade). Stored exactly like the BIDMANUAL "outside the portal" bid (bids / mquotes rows, source 'manual', manual: true, enteredBy),
@@ -3116,8 +3240,19 @@ exports.handler = async function (event) {
       if (limited(ipOf(event), 120)) return J(429, { error: 'Too many tries. Wait a minute.' });
       return J(200, await takeoffsAct(null, body));
     }
+    if (action === 'client-error') {   /* patch BIDSITEOK: the bid site's own errors (signed in or not) — rate-limited per address and per sub */
+      if (limited('ce:' + ipOf(event), 30)) return J(200, { ok: true, limited: true });
+      let id = ''; try { const t = await tokenUser(event); id = s(t.uid) || low(t.email); } catch (e) { id = ''; }
+      if (id && limited('ces:' + id, 20)) return J(200, { ok: true, limited: true });
+      return J(200, await clientError(body, event, id));
+    }
     const who = await whoAmI(event);
     const ctx = {};
+    if (action === 'client-errors') {   /* patch BIDSITEOK: read the log — GrayCo staff only */
+      if (!who.isAdmin) return J(403, { error: 'GrayCo staff only.' });
+      const cur = await ceRead(); if (!cur) return J(503, { error: 'The error log could not be read.' });
+      return J(200, { ok: true, rows: cur.rows.slice().reverse() });
+    }
     if (action === 'me') {
       if (!who.profile) return J(200, { user: null, error: 'This sign-in has no subcontractor portal account. Register first, or call GrayCo ' + OFFICE_PHONE + '.' });
       return J(200, { user: who.profile, role: who.isAdmin ? 'admin' : (who.isSupplier ? 'supplier' : 'sub'), team: who.member ? { member: who.member.name, email: who.member.email } : undefined });   /* patch PORTALTEAM */
