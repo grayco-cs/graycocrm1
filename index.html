@@ -8330,7 +8330,7 @@ W.__GC_STATUSFIX__ = { isTerm:isTerm, norm:norm, sig:sig, stampChanged:stampChan
   firstYear:firstYear, jobYearOf:jobYearOf, stats:function(){ return Object.assign({}, stats); }, _last:LAST };
 })(window);
 </script>
-<!-- GrayCo CRM Build: 33.421-2026-12-03-r96 -->
+<!-- GrayCo CRM Build: 33.422-2026-12-03-r97 -->
 <script>
 /* ===== PERFORMANCE GOVERNOR (must run first) — tames dozens of timers + observers ===== */
 (function(){
@@ -9302,7 +9302,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   window.GC.isUserActive = function(){ return window.__GC_IS_ACTIVE__; };
 
   console.log("[GC] Conservative perf guards active.");
-  console.log("[GC] Build 33.421-2026-12-03-r96");
+  console.log("[GC] Build 33.422-2026-12-03-r97");
   console.log("[GC] Paid-to-date badges DISABLED — use 💎 → 💰 Project Payments.");
 })();
 
@@ -9350,7 +9350,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   // This used to do parseInt("33.1-2026-07-10-v71") -> 33 and compare it against
   // a unix timestamp, so the test was always false and the update bar NEVER
   // appeared. Anyone leaving the CRM open kept running an old build forever.
-  var BUILD_ID = "33.421-2026-12-03-r96"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
+  var BUILD_ID = "33.422-2026-12-03-r97"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
   window.__GC_BUILD_ID__ = BUILD_ID;
   try{ localStorage.setItem('gc_build_id', BUILD_ID); }catch(e){}
 
@@ -178207,10 +178207,11 @@ function load(force){
 function canSee(){ var m = me(); return isAdmin() || isEst(m) || /project manager|^pm$|apm|office/i.test(s(m.role)); }
 function row(x){
   var who = x.sub ? (x.sub.company ? esc(x.sub.company) + ' · ' : '') + esc(x.sub.name) + ' <span class="em">' + esc(x.sub.email) + '</span>' : '';
+  if (x.fwdBy && x.fwdBy.email) who += ' <span class="em" data-sb-fwd="' + esc(x.id) + '">· ✉ forwarded by ' + esc(x.fwdBy.name || x.fwdBy.email) + '</span>';   /* patch BIDSITEOK */
   var files = arr(x.files).map(function(f, i){ return f.ref ? '<button type="button" class="lk" data-sbf="' + esc(x.id) + '|' + i + '">📎 ' + esc(f.name) + '</button>' : '<span class="em">📎 ' + esc(f.name) + ' (not kept)</span>'; }).join(' ');
   var job = x.jobId ? '<b>' + esc(x.jobTitle || x.jobId) + '</b>' + (x.match ? ' <span class="em">(' + esc(x.match) + ')</span>' : '')
     : '<span style="color:#b45309;font-weight:700">No matching bid job</span>';
-  var pick = '<select data-sbj="' + esc(x.id) + '"><option value="">' + (x.jobId ? 'Change job…' : 'Pick the bid job…') + '</option>' + SB.jobs.map(function(j){ return '<option value="' + esc(j.id) + '">' + esc(j.title || j.id) + (j.po ? ' (PO ' + esc(j.po) + ')' : '') + '</option>'; }).join('') + '</select>';
+  var pick = '<select data-sbj="' + esc(x.id) + '"><option value="">' + (x.jobId ? 'Change job…' : 'Put on bid job →') + '</option>' + SB.jobs.map(function(j){ return '<option value="' + esc(j.id) + '">' + esc(j.title || j.id) + (j.po ? ' (PO ' + esc(j.po) + ')' : '') + '</option>'; }).join('') + '</select>';
   return '<div class="gc-sb-row' + (x.status === 'handled' ? ' done' : '') + '"><div>' + who + ' <span class="em">· ' + esc(s(x.at).slice(0, 16).replace('T', ' ')) + '</span></div>'
     + '<div>' + job + '</div><div class="em">' + esc(x.subject) + '</div>' + (files ? '<div>' + files + '</div>' : '')
     + '<div class="acts">' + pick + (x.status !== 'handled' ? ' <button type="button" data-sbd="' + esc(x.id) + '">✓ Handled</button>' : ' <span class="em">handled</span>') + '</div></div>';

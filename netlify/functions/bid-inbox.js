@@ -965,13 +965,16 @@ async function bidsKind(mail){
   const SB = require('./_lib/subbids.js'), R = repliesApi();
   const isSub = await knownSubs(), ctx = await R.context();
   if (R.match(mail, ctx, { isSub })) { const r = await R.handle(mail, { via: 'bids@', ctx, isSub }); if (r) return { kind: 'reply', r }; }
-  if (isSub(mail.from.email)) return { kind: 'sub' };
-  if (SB.isInviteForBids(mail, boardOf)) return { kind: 'invite' };
-  if (SB.isSubBid(mail)) return { kind: 'sub' };
+  /* patch BIDSITEOK: a bid forwarded by GrayCo staff is sorted by its ORIGINAL sender; staff forwarding something to bids@
+     that is not an invitation is a sub's bid */
+  const m2 = SB.unforward(mail), fwd = !!(m2 && m2.fwdBy);
+  if (isSub(m2.from.email)) return { kind: 'sub' };
+  if (SB.isInviteForBids(m2, boardOf)) return { kind: 'invite' };
+  if (SB.isSubBid(m2) || fwd) return { kind: 'sub' };
   return { kind: 'unsorted' };
 }
-async function unsortedBidsMail(mail){
-  const SB = require('./_lib/subbids.js');
+async function unsortedBidsMail(mail0){
+  const SB = require('./_lib/subbids.js'), mail = SB.unforward(mail0);   /* patch BIDSITEOK */
   const id = 'sbu_' + itemId('unsorted|' + (mail.messageId || mail.id || (mail.from.email + mail.subject + mail.date)));
   if (arr(await kvGet(KV_SUBBIDS)).some(x => x && x.id === id)) return { ok: true, already: true, id };
   const files = [];
@@ -982,11 +985,12 @@ async function unsortedBidsMail(mail){
   await kvCas(KV_SUBBIDS, v => arr(v).filter(x => x && x.id !== id).concat([rec]).slice(-500));
   return { ok: true, id, unsorted: true };
 }
-async function subBidFromEmail(mail){
+async function subBidFromEmail(mail0){
   const SB = require('./_lib/subbids.js');
-  const id = 'sbe_' + itemId('subbid|' + (mail.messageId || mail.id || (mail.from.email + mail.subject + mail.date)));
+  const id = 'sbe_' + itemId('subbid|' + (mail0.messageId || mail0.id || (mail0.from.email + mail0.subject + mail0.date)));
   const have = arr(await kvGet(KV_SUBBIDS));
   if (have.some(x => x && x.id === id)) return { ok: true, already: true, id };
+  const mail = SB.unforward(mail0);   /* patch BIDSITEOK: a staff forward → the original sender is the bidder */
   const jobs = await portalJobs();
   const m = SB.matchJob(mail, jobs);
   const files = [];
@@ -998,6 +1002,7 @@ async function subBidFromEmail(mail){
   if (!est) est = head;
   const rec = { id, at: nowIso(), sub: SB.subName(mail), subject: s(mail.subject).slice(0, 240), text: s(mail.text).replace(/\n>.*$/s, '').slice(0, 3000),
     files, jobId: m ? m.job.id : '', jobTitle: m ? m.job.title : '', leadId: m ? m.job.leadId : '', match: m ? m.why.join(', ') : '', estimator: est ? est.email : '', status: m ? 'matched' : 'unmatched' };
+  if (mail.fwdBy) rec.fwdBy = mail.fwdBy;   /* patch BIDSITEOK: who on staff forwarded it (shown as "✉ forwarded by …") */
   await kvCas(KV_SUBBIDS, v => arr(v).filter(x => x && x.id !== id).concat([rec]).slice(-500));
   const told = await subBidMailTo(rec, est, head);
   try { await kvCas(KV_SUBBIDS, v => { const l = arr(v); const x = l.find(y => y && y.id === id); if (!x) return undefined; x.told = { ok: told.ok, to: told.to || [], why: told.why || '' }; return l; }); } catch (e) {}

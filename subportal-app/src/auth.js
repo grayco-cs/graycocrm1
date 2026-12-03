@@ -158,6 +158,31 @@ export function keepSignedIn() {
 /**
  * Call the portal's server function. Throws an Error whose message is shown to people.
  */
+/* ── patch BIDSITEOK (owner 12/3: "some subs say it doesnt work"): the bid site tells GrayCo when something breaks ──
+   An uncaught error on the page, or a call to the bid-site function that failed (status 400+ other than the expected 401 sign-in
+   renewal and 409 "already decided"), is sent once to 'client-error' (the server blanks e-mails, phone numbers and amounts, hashes
+   who it was, de-duplicates and caps the log). At most 20 reports per page load, each one once; never retried, never a timer. */
+let repN = 0;
+const repSeen = new Set();
+export function buildName() {
+  try { const m = /\/assets\/([\w.-]+\.js)/.exec(String(import.meta.url || '')); if (m) return m[1]; } catch (e) { /* ignore */ }
+  try { const el = document.querySelector('script[type=module][src*="/assets/"]'); const m = el && /\/assets\/([\w.-]+\.js)/.exec(el.src); if (m) return m[1]; } catch (e) { /* ignore */ }
+  return 'dev';
+}
+export function reportError(kind, info = {}) {
+  try {
+    const msg = String(info.message || '').slice(0, 300);
+    if (kind === 'error' && (!msg || /^Script error\.?$|ResizeObserver loop/i.test(msg))) return;
+    const sig = kind + '|' + (info.call || '') + '|' + (info.status || '') + '|' + msg.slice(0, 120);
+    if (repSeen.has(sig) || repN >= 20) return;
+    repSeen.add(sig); repN++;
+    const s = load(), headers = { 'Content-Type': 'application/json' };
+    if (s && s.access_token && fresh(s, 0)) headers.Authorization = 'Bearer ' + s.access_token;
+    const body = JSON.stringify({ action: 'client-error', kind, message: msg, where: String(info.where || '').slice(0, 160), call: info.call || '', status: info.status || 0, build: buildName() });
+    fetch(API_URL, { method: 'POST', headers, body, keepalive: true }).catch(() => {});
+  } catch (e) { /* never let reporting break the page */ }
+}
+
 export async function api(action, payload = {}, { anonymous = false, retried = false } = {}) {
   const headers = { 'Content-Type': 'application/json' };
   let used = '';
@@ -184,6 +209,7 @@ export async function api(action, payload = {}, { anonymous = false, retried = f
   if (!r.ok) {
     const err = new Error(j.error || ('Request failed (' + r.status + ')'));
     err.status = r.status;
+    if (r.status !== 401 && r.status !== 409 && action !== 'client-error') { reportError('call', { call: action, status: r.status, message: err.message }); err.reported = true; }   /* patch BIDSITEOK */
     if (r.status >= 500 || r.status === 429) err.offline = true;
     throw err;
   }
