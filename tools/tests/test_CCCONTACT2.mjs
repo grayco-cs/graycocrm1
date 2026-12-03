@@ -41,7 +41,11 @@ const FN = path.join(BUILD, 'netlify/functions');
   const SYNC = require(path.join(FN, 'companycam-sync.js'));
   const r1 = await SYNC._t.run({ person: true });
   const P = id => KV.projects.find(p => p.id === id);
-  ok('A1 the project with a phone and the one with an e-mail become jobs (contact on the job)', P('PRJcc_7101') && P('PRJcc_7101').clientPhone === '(901) 555-0161' && P('PRJcc_7103') && P('PRJcc_7103').clientEmail === 'dee@demo.test', { ok: r1.ok, ids: KV.projects.map(p => p.id), err: r1.error });
+  /* CCMATCH (owner 12/2 "don't duplicate"): a project no CRM job matches is no longer made into a job by the sync. It goes on the
+     list as "New CompanyCam project — link to a job" (kind new) with a picker and ＋ Create job; a person makes the job. So the projects
+     with a phone / an e-mail are NOT jobs yet; they are on the list, and the one with neither still asks for the contact (below). */
+  const rn = id => (KV.gc_cc_review || []).find(x => x.cc === id);
+  ok('A1 the project with a phone and the one with an e-mail are NOT auto-made into jobs: both are on the list as "link to a job" (kind new)', !P('PRJcc_7101') && !P('PRJcc_7103') && rn('7101') && rn('7101').kind === 'new' && rn('7103') && rn('7103').kind === 'new', { ok: r1.ok, ids: KV.projects.map(p => p.id), err: r1.error, review: KV.gc_cc_review });
   ok('A1 the one with neither is NOT a job', !P('PRJcc_7102'));
   const row = (KV.gc_cc_review || []).find(x => x.cc === '7102');
   ok('A1 …it is on the list as 📷 Needs contact info (kind contact)', row && row.kind === 'contact' && /no customer phone or e-mail/.test(row.why), KV.gc_cc_review);

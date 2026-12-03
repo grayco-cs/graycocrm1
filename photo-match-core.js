@@ -219,7 +219,7 @@ function match(p, jobs, opts){
   var ask = function(list, why){ return res({ outcome: 'likely', job: list[0], jobs: list.slice(0, 5), by: '', why: why }); };
   var sure = function(sg, by, why){
     var j = sg.job;
-    if (other(j)) return ask([j], why + ' — "' + label(j) + '" already has a photo project; add this one too?');
+    if (other(j)) { var q = ask([j], why + ' — "' + label(j) + '" already has a photo project; add this one too?'); q.also = true; return q; }
     return res({ outcome: 'sure', job: j, by: by, why: why });
   };
   /* 1. the PO, exactly */
@@ -257,15 +257,40 @@ function match(p, jobs, opts){
 /* ── the duplicate guard for EVERY path that makes a CRM job (owner 12/3: "Don't allow duplicate jobs") ──
    guardNew(newJob, jobs) → { outcome: 'sure' | 'likely' | 'none', job, why }: the new job read as a project (its name, notes, address,
    customer, an explicit PO) against the live jobs. sure → never make it, add its data to that job; likely → one question. */
+/* the external ids a record carries: its photo projects, QuickBooks ids, bid-site ids, the lead it came from */
+function extIds(j){
+  var out = [];
+  function add(kind, v){ v = s(v); if (v && out.indexOf(kind + ':' + v) < 0) out.push(kind + ':' + v); }
+  if (!j || typeof j !== 'object') return out;
+  linkedIds(j).forEach(function(id){ add('photo project', id); });
+  [j.qbId, j.qbJobId].concat(arr(j.qbIds)).forEach(function(v){ add('QuickBooks', v); });
+  if (/^QB_/.test(s(j.id))) add('QuickBooks', j.id);
+  [j.bidSiteId, j.bidId, j.bidKey, j.bidUid].forEach(function(v){ add('bid', v); });
+  [j.leadId, j.fromLeadId, j.sourceLeadId].forEach(function(v){ add('lead', v); });
+  return out;
+}
+/* guardNew(newJob, jobs) → { outcome: 'sure' | 'likely' | 'none', job, why, by }
+   sure ONLY when the PO is exactly the same or an external id (photo project, QuickBooks, bid-site, lead) is already on a live job —
+   the owner runs separate jobs for one customer at one address ("Apartment fire" / "Apartment fire – other buildings", a roof and a
+   kitchen at one house), so the same address + customer, or a close name, is only ever a question (likely). */
 function guardNew(nj, jobs, opts){
   nj = nj || {}; opts = opts || {};
-  var p = { id: '', name: s(nj.name), notes: s(nj.notes || nj.description), address: addrOf(nj), contact: { name: customerOf(nj) }, po: nj.po || nj.poNumber, photoSource: 'crm' };
-  var others = arr(jobs).filter(function(j){ return j && s(j.id) !== s(nj.id); });
+  var others = arr(jobs).filter(function(j){ return j && typeof j === 'object' && !gone(j) && s(j.id) !== s(nj.id); });
+  var ids = extIds(nj);
+  if (ids.length) {
+    var hit = others.filter(function(j){ var x = extIds(j); return ids.some(function(k){ return x.indexOf(k) >= 0; }); });
+    if (hit.length) { var h = hit.length > 1 ? canonical(hit) : hit[0], k0 = ids.filter(function(k){ return extIds(h).indexOf(k) >= 0; })[0] || '';
+      return { outcome: 'sure', job: h, jobs: hit, by: 'same ' + k0.split(':')[0] + ' id', why: 'its ' + k0.split(':')[0] + ' id is already on "' + label(h) + '"' }; }
+  }
+  var po = poKey(nj.po || nj.poNumber || nj.autoPO);
+  if (po) {
+    var ph = others.filter(function(j){ return posOf(j).indexOf(po) >= 0; });
+    if (ph.length) { var pj = ph.length > 1 ? canonical(ph) : ph[0]; return { outcome: 'sure', job: pj, jobs: ph, by: 'PO', why: 'PO ' + po + ' is already "' + label(pj) + '"' }; }
+  }
+  var p = { id: '', name: s(nj.name), notes: s(nj.notes || nj.description), address: addrOf(nj), contact: { name: customerOf(nj) }, photoSource: 'crm' };
   var m = match(p, others, { now: opts.now, source: 'crm' });
-  if (m.outcome === 'sure' && /already has a photo project/.test(m.why)) m.outcome = 'likely';
-  /* a photo project already on that job is not a reason to ask about a new CRM job */
-  if (m.outcome === 'likely' && m.job && /already has a photo project/.test(m.why)) { m.outcome = 'sure'; m.why = m.why.replace(/ — .*$/, ''); }
-  return { outcome: m.outcome === 'linked' ? 'sure' : m.outcome, job: m.job, jobs: m.jobs, why: m.why, by: m.by };
+  if ((m.outcome === 'sure' || m.outcome === 'likely') && m.job) return { outcome: 'likely', job: m.job, jobs: m.jobs, by: m.by, why: s(m.why).replace(/ — .*already has a photo project.*$/, '') };
+  return { outcome: 'none', job: null, jobs: [], by: '', why: m.why };
 }
 /* fold an incoming job's data into the job it duplicates: blanks filled, ids (QuickBooks qbIds, photo projects) added, notes appended */
 function foldInto(keep, nj, at){
@@ -316,5 +341,5 @@ function findDuplicates(jobs){
 
 return { addr: addr, addrOf: addrOf, sameAddr: sameAddr, addrKey: addrKey, poKey: poKey, posIn: posIn, posOf: posOf, normName: normName, nameSim: nameSim,
   personKey: personKey, sameCustomer: sameCustomer, customerOf: customerOf, linkedIds: linkedIds, photoMade: photoMade, recent: recent, closed: closed,
-  project: project, match: match, canonical: canonical, sameJob: sameJob, qbCopy: qbCopy, findCopies: findCopies, guardNew: guardNew, foldInto: foldInto, linkRecord: linkRecord, linkedText: linkedText, findDuplicates: findDuplicates, ID_FIELDS: ID_FIELDS, RECENT_DAYS: RECENT_DAYS };
+  project: project, match: match, canonical: canonical, sameJob: sameJob, qbCopy: qbCopy, findCopies: findCopies, guardNew: guardNew, foldInto: foldInto, extIds: extIds, linkRecord: linkRecord, linkedText: linkedText, findDuplicates: findDuplicates, ID_FIELDS: ID_FIELDS, RECENT_DAYS: RECENT_DAYS };
 });

@@ -65,7 +65,9 @@ const COP = [{ id: 'QB_1', name: 'Ann Lee', client: 'Ann Lee', po: 'Q123', addre
 ok('copies of one job: the one non-copy job is linked, not all', M.match({ id: '1', name: 'Ann Q123' }, COP).job.id === 'PRJa');
 ok('…only copies: the newest one', M.match({ id: '1', name: 'Ann Q123' }, COP.slice(0, 2)).job.id === 'QB_2');
 /* the guard for every new CRM job */
-ok('guard: same address + customer → sure (never made)', M.guardNew({ id: 'n', name: 'Henderson kitchen 2', client: 'Pat Henderson', address: '1234 Oak St, Bartlett TN' }, JOBS).outcome === 'sure');
+ok('guard: same address + customer, no PO / id → only a question (separate jobs at one house happen)', M.guardNew({ id: 'n', name: 'Henderson kitchen 2', client: 'Pat Henderson', address: '1234 Oak St, Bartlett TN' }, JOBS).outcome === 'likely');
+ok('guard: "Apartment fire – other buildings" next to "Apartment fire" → a question, never refused', M.guardNew({ id: 'n', name: 'Apartment fire – other buildings', client: 'Acme Apts', address: '9 Elm St, Memphis' }, [{ id: 'AF', name: 'Apartment fire', client: 'Acme Apts', address: '9 Elm St, Memphis', status: 'Active', po: 'A100' }]).outcome === 'likely');
+ok('guard: the same external id (lead) → sure', M.guardNew({ id: 'n', name: 'whatever', leadId: 'L-9' }, JOBS.concat([{ id: 'JL', name: 'From lead', leadId: 'L-9', status: 'bidding' }])).job.id === 'JL');
 ok('guard: the same PO typed → sure', M.guardNew({ id: 'n', name: 'Whatever', po: 'R200' }, JOBS).outcome === 'sure');
 ok('guard: a repeat customer at a finished job → ask, not refused', M.guardNew({ id: 'n', name: 'Barn roof', client: 'Sam Old', address: '12 Barn Rd, Eads' }, JOBS).outcome === 'likely');
 ok('guard: new work → none', M.guardNew({ id: 'n', name: 'Pool', client: 'Zed', address: '1 Pine St' }, JOBS).outcome === 'none');
@@ -160,8 +162,14 @@ function world(projects, extra){
   const { W, store } = world(JSON.parse(JSON.stringify(JOBS)));
   const nowIso = new Date().toISOString();
   W.write(l => l.concat([{ id: 'NEW1', name: 'Henderson Kitchen', client: 'Pat Henderson', address: '1234 Oak St, Bartlett, TN 38133', status: 'bidding', createdAt: nowIso, notes: 'typed again' }]));
-  ok('New Project / Launch Job: a sure duplicate is never added', !store.projects.some(p => p.id === 'NEW1') && W._gcJobRedirect.NEW1 === 'J1');
-  ok('…its data goes onto the job it is', /typed again/.test(store.projects.find(p => p.id === 'J1').notes || ''));
+  const n1 = store.projects.find(p => p.id === 'NEW1');
+  ok('same address + customer typed again → made, with the question (never refused)', n1 && n1.dupQuestion && n1.dupQuestion.job === 'J1');
+  W.write(l => l.concat([{ id: 'NEW4', name: 'Kitchen again', po: 'Q368', status: 'bidding', createdAt: nowIso }]));
+  const n4 = store.projects.find(p => p.id === 'NEW4');
+  ok('a person types an existing PO → never dropped silently: made, with "PO Q368 is already …" as the question', n4 && n4.dupQuestion && n4.dupQuestion.job === 'J1' && /PO Q368/.test(n4.dupQuestion.why));
+  W.write(l => l.concat([{ id: 'NEW5', name: 'Launch again', leadId: 'LD-1', status: 'bidding', createdAt: nowIso, notes: 'from lead twice' }]));
+  W.write(l => l.concat([{ id: 'NEW6', name: 'Launch again 2', leadId: 'LD-1', status: 'bidding', createdAt: nowIso, notes: 'second launch' }]));
+  ok('Launch Job twice for one lead (same lead id) → folded silently into the first', store.projects.some(p => p.id === 'NEW5') && !store.projects.some(p => p.id === 'NEW6') && W._gcJobRedirect.NEW6 === 'NEW5' && /second launch/.test(store.projects.find(p => p.id === 'NEW5').notes));
   W.write(l => l.concat([{ id: 'QB_77', name: 'Lopez Roof', client: 'Ana Lopez', po: 'R200', status: 'Active', createdAt: nowIso, source: 'quickbooks', qbCustomerId: 'C-55' }]));
   ok('QuickBooks re-import: linked (qbIds) instead of a copy', !store.projects.some(p => p.id === 'QB_77') && (store.projects.find(p => p.id === 'J2').qbIds || []).indexOf('C-55') >= 0);
   W.write(l => l.concat([{ id: 'NEW2', name: 'Barn roof', client: 'Sam Old', address: '12 Barn Rd, Eads, TN', status: 'bidding', createdAt: nowIso }]));
@@ -252,14 +260,14 @@ if (bi > 0) {
   const guarded = await p.evaluate(async () => {
     const now = new Date().toISOString();
     try { window._gcManualNow && window._gcManualNow('save project'); } catch (e) {}   /* a person's save, as the New Project form does */
-    window._setProjects(l => l.concat([{ id: 'PCMDUP', name: 'Demo Lopez Roof', client: 'Sample Lopez', po: 'R200', address: '55 Demo Maple Ave, Bartlett TN', status: 'bidding', createdAt: now }]));
+    window._setProjects(l => l.concat([{ id: 'PCMDUP', name: 'Demo Lopez Roof', client: 'Sample Lopez', po: 'R200', source: 'quickbooks', qbCustomerId: 'QC-1', address: '55 Demo Maple Ave, Bartlett TN', status: 'bidding', createdAt: now }]));
     await new Promise(r => setTimeout(r, 1500));
     return { ok: !(window._crm.projects || []).some(x => x.id === 'PCMDUP') && (window._gcJobRedirect || {}).PCMDUP === 'PCM2',
       direct: (function(){ try { var l = window._gcStripDeletedProjects((window._crm.projects || []).concat([{ id: 'PCMD2', name: 'Demo Lopez Roof', po: 'R200', createdAt: new Date().toISOString() }])); return l.map(function(x){ return x.id; }).join(); } catch (e) { return 'err ' + e.message; } })(),
       hooked: !!(window._gcStripDeletedProjects && window._gcStripDeletedProjects.__ccmatch), tomb: !!(window._setProjects && window._setProjects.__gcTombGuarded), n: (window._crm.projects || []).length,
       g: window._gcJobDupGuard ? JSON.stringify(window._gcJobDupGuard({ id: 'q', name: 'x', po: 'R200' })).slice(0, 120) : '' };
   });
-  ok('browser: a new job that is an existing one (PO) is not added', guarded.ok, JSON.stringify(guarded));
+  ok('browser: a QuickBooks re-import of an existing job (same PO) is not added', guarded.ok, JSON.stringify(guarded));
   await p.evaluate(() => window._gcDupReview && window._gcDupReview());
   const dr = await waitFor(c, () => { const b = document.querySelector('#gc-dupjobs-ov'); return b && /Duplicate jobs/.test(b.textContent) ? 1 : null; }, null, 10000, 250);
   ok('browser: 🧹 Duplicate jobs opens', !!dr);

@@ -307,6 +307,8 @@ function decide(idx, p, no){
     if (l.auto) {
       const m0 = PMC.match(p, raw.filter(r => s(r.id) !== l.id && !PMC.photoMade(r) && !legacyPlaceholder(r) && !CLOSED_JOB.test(low(r.status))), { no: no, now: Date.now() });
       if (m0.outcome === 'sure' && idx.jobs[s(m0.job.id)]) return { kind: 'linked', why: 'its CompanyCam id is on ' + l.kind + ' ' + l.id, attach: idx.jobs[s(m0.job.id)], by: m0.by, mwhy: m0.why };
+      /* …the same place, but that job already has its own photo project: asked first (one question on the list), never added by itself */
+      if (m0.outcome === 'likely' && m0.also && idx.jobs[s(m0.job.id)]) return { kind: 'linked', why: 'its CompanyCam id is on ' + l.kind + ' ' + l.id, ask: [idx.jobs[s(m0.job.id)]], mwhy: m0.why };
     }
     return { kind: 'linked', why: 'its CompanyCam id is on ' + l.kind + ' ' + l.id };
   }
@@ -485,6 +487,7 @@ async function run(opts){
          GrayCo Photos), and a project made before 2026 that clearly is a job with no photo project yet goes on the list for one tap */
       const d0 = dis['id:' + p.id] || dead['PRJcc_' + p.id] ? null : decide(idx, p, linkNo);
       if (d0 && d0.kind === 'attach' && arch && !oldP) { R.linked++; attachTo(d0.job, p, d0.by + ' (archived in CompanyCam)', d0.why); continue; }
+      if (d0 && d0.kind === 'ask' && arch && !oldP) { R.ask.push(p.id); R.review.push(revOf(p, 'link', 'archived in CompanyCam — ' + d0.why, d0.jobs)); continue; }   /* patch CCMATCH: likely → asked, not linked */
       if (d0 && d0.kind === 'attach' && !d0.job.hasCc && !arch) { R.ask.push(p.id); R.review.push(revOf(p, 'link', 'made in CompanyCam before 2026 — ' + d0.why + '. Link it if it is this job.', [d0.job])); continue; }
       if (oldP) R.old++; else R.archived++;
       continue;
@@ -495,12 +498,12 @@ async function run(opts){
     if (dis['id:' + p.id]) { if (d.kind === 'attach') attachTo(d.job, p, d.by, d.why); else R.ignored++; continue; }
     /* patch CCSYNC: a person said "make it a new job" on the review list (never over a project already tied by its id) */
     if (makeIds[p.id] && d.kind !== 'linked') d = { kind: 'new', note: 'made from the CompanyCam review list' };
-    if (d.kind === 'linked') { R.linked++; if (d.attach) attachTo(d.attach, p, d.by || 'address', d.mwhy); continue; }
+    if (d.kind === 'linked') { R.linked++; if (d.attach) attachTo(d.attach, p, d.by || 'address', d.mwhy); else if (d.ask) R.review.push(revOf(p, 'link', d.mwhy, d.ask)); continue; }
     if (d.kind === 'attach') { R.linked++; attachTo(d.job, p, d.by, d.why); continue; }
     if (d.kind === 'ask') { R.ask.push(p.id); R.review.push(revOf(p, 'link', d.why, d.jobs)); continue; }
     /* patch CCMATCH (owner 12/3): no match is never a CRM job by itself — the office / PM To-Do "New CompanyCam project — link to a job"
        (pick its job, or ＋ Create job = "make"). "Make new jobs" in ⚡ Automations no longer makes one without a person. */
-    if (!makeIds[p.id] && !ccHasContact(p.contact) && !ccHasContact(obj(obj(req.contact)[p.id]))) { R.review.push(revOf(p, 'contact', 'New CompanyCam project — link to a job, or type the customer\'s phone or e-mail here to make it a job.')); R.needContact = (R.needContact || 0) + 1; continue; }   /* patch CCMATCH + CCCONTACT2 */
+    if (!makeIds[p.id] && !ccHasContact(p.contact) && !ccHasContact(obj(obj(req.contact)[p.id]))) { R.review.push(revOf(p, 'contact', 'New CompanyCam project — link to a job. It has no customer phone or e-mail: type one here to make it a job.')); R.needContact = (R.needContact || 0) + 1; continue; }   /* patch CCMATCH + CCCONTACT2 */
     if (!makeIds[p.id]) { if (!newJobsOn) heldNew.push(p); R.review.push(revOf(p, 'new', 'New CompanyCam project — link to a job: ' + (d.why || 'no CRM job matches') + '. Pick its job, or ＋ Create job.')); continue; }
     /* patch CCCONTACT2: no customer phone / e-mail → "📷 Needs contact info" (not a job) until one is typed on the list or added in CompanyCam */
     { const addC = obj(obj(req.contact)[p.id]);

@@ -83,7 +83,9 @@ const P = id => KV.projects.find(p => p.id === id);
 ok('run ok, a full re-read for the new rule (linkV ' + X.LINK_V + ')', R.ok && R.full === true && X.LINK_V >= 4, JSON.stringify({ ok: R.ok, full: R.full }));
 ok('the real job at the placeholder\'s address gets the project (photos show on it)', P('J1').ccProjectId === '8001', JSON.stringify(P('J1')));
 ok('…the placeholder is left as it was (nothing removed)', P('PRJmtt0demo1') && P('PRJmtt0demo1').ccProjectId === '8001');
-ok('a person\'s link is never replaced: the project goes beside it', P('J2').ccProjectId === '8100' && JSON.stringify(P('J2').ccMoreIds) === '["8002"]', JSON.stringify(P('J2')));
+/* CCMATCH: a job that already has a photo project is no longer given a second one by itself. The sync asks first: the project
+   goes on the review list as a question ("link" — Yes / Pick another / It's a new job) naming J2; J2 keeps its own link. */
+ok('a person\'s link is never replaced, and a second project is only proposed (asked on the list), not added beside it', P('J2').ccProjectId === '8100' && !(P('J2').ccMoreIds || []).length && (KV.gc_cc_review || []).some(x => x.cc === '8002' && x.kind === 'link' && JSON.stringify(x).includes('J2')), JSON.stringify({ j2: P('J2'), review: KV.gc_cc_review }));
 ok('a placeholder someone worked on keeps its project; the other job is not given it', !P('J3').ccProjectId && !(P('J3').ccMoreIds || []).length);
 ok('a new project at ONE open job\'s address is linked to it', P('J5').ccProjectId === '8005', JSON.stringify(P('J5')));
 ok('…and never made into a second job', !KV.projects.some(p => p.id === 'PRJcc_8005'));
@@ -91,7 +93,9 @@ ok('no new placeholder for a project already in the CRM', !KV.projects.some(p =>
 ok('a brand-new project with "Make new jobs" OFF waits on the list (not a job)', !KV.projects.some(p => p.id === 'PRJcc_8006') && (KV.gc_cc_review || []).some(x => x.cc === '8006' && x.kind === 'new'));
 const H = KV.gc_cc_sync_health || {};
 ok('health: jobsLinked counts the CRM jobs with a project (J1, J2, J4, J5)', H.jobsLinked === 4, JSON.stringify(H));
-ok('health: ccJobs (4 made from CompanyCam) and ccDupes 3 (the Bidding placeholders whose project a real job now has: demo1, demo2, demo4)', H.ccJobs === 4 && H.ccDupes === 3, JSON.stringify({ ccJobs: H.ccJobs, ccDupes: H.ccDupes }));
+/* CCMATCH: ccDupes 2, not 3 — demo2's project (8002) is now a question for J2 (above) instead of being put on J2, so no real job
+   has it yet and demo2 is not a copy until someone says Yes. */
+ok('health: ccJobs (4 made from CompanyCam) and ccDupes 2 (the Bidding placeholders whose project a real job now has: demo1, demo4)', H.ccJobs === 4 && H.ccDupes === 2, JSON.stringify({ ccJobs: H.ccJobs, ccDupes: H.ccDupes }));
 ok('health: 1 new project waiting, Make new jobs OFF', H.waitingNew === 1 && H.newJobsOn === false, JSON.stringify({ w: H.waitingNew, on: H.newJobsOn }));
 ok('the token is never written anywhere', !sent.some(b => b.indexOf(TOKEN) >= 0));
 /* second run: nothing changes twice */

@@ -143,6 +143,11 @@ rep("  var w = function(v){\n    if(!Array.isArray(v)) return raw.apply(this, ar
     "  };\n"
     "  var w2 = function(v){\n    if(!Array.isArray(v)) return raw.apply(this, arguments);")
 
+# 7. the ➕ New project form already asked ("Did you mean …?" with the PO / address / customer, then "Create a NEW project anyway"):
+#    what it makes is a person's answer — never dropped or asked again by the guard
+rep("createdVia: 'invoice-entry', dataEntry: { via: 'invoice-entry'",
+    "_dupOk: true, createdVia: 'invoice-entry', dataEntry: { via: 'invoice-entry'")
+
 # 5. no job by itself from the browser
 rep("    if (!lastNew.length) return 0;\n    if (!(window._gcAutoGate ? window._gcAutoGate('companycam_new_jobs', lastNew.length",
     "    if (!lastNew.length) return 0;\n    if (window.GCPhotoMatch) return 0;   /* patch CCMATCH (owner 12/3): never a job by itself — the To-Do \"New CompanyCam project — link to a job\" */\n"

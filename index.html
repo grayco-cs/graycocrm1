@@ -234814,10 +234814,13 @@ W._gcDrive = { status: status, fn: fn, _reset: function(){ ST = { at: 0, v: null
       estimate → job …): they all go through the projects setter, whose bottom layer (window.__gcSafeSetter) hands every list to
       window.__gcJobGuard. A job that is NEW in that write (an id the list did not have, made in the last 3 minutes, not one a person
       already said "it's a different job" to — _dupOk) is checked with GCPhotoMatch.guardNew against the live jobs:
-        · sure (PO exact; the same house number + street; a recent customer + the job name; …) → it is NOT added: its data goes onto
-          the job it is (blanks, notes, QuickBooks qbIds, photo projects — foldInto); a note says "Already in the CRM: <job>";
-          window._gcJobRedirect[newId] = that job's id;
-        · likely → added, with dupQuestion { job, why }: the office / PM To-Do "Same as <job>? Yes / It's a different job".
+        · sure = the PO exactly the same, or an external id (photo project, QuickBooks, bid-site, lead id) already on a live job →
+          it is NOT added: its data goes onto the job it is (blanks, notes, qbIds, photo projects — foldInto); a note says
+          "Already in the CRM: <job>"; window._gcJobRedirect[newId] = that job's id. A PO alone on a job a person typed (no import,
+          no external id) is never dropped silently — it is the question below (the ➕ New project form asks before saving:
+          "Did you mean …?" with the PO, and "Create a NEW project anyway");
+        · likely (the same address + customer, a close name — the owner runs separate jobs for one customer at one address) →
+          added, with dupQuestion { job, why }: the office / PM To-Do "Same as <job>? Yes, merge / It's a different job".
       The servers (companycam-sync.js) never make a job without a person; the QuickBooks import makes customers, not jobs (33.123).
    2. 🧹 DUPLICATE JOBS (admin / office — the role, never a name): Admin → ⚙ Admin settings → 🧹 Duplicate jobs, the To-Do line, and
       📸 CompanyCam sync status. Groups of jobs that are one job: the same PO; the same address + customer; a job made from a
@@ -234856,6 +234859,7 @@ var SEEN = Object.create(null), SEENn = 0;
 function note(t){ try { if (W._gcToast) return W._gcToast(t); } catch (e) {}
   try { var d = D.createElement('div'); d.setAttribute('role', 'status'); d.textContent = t; d.style.cssText = 'position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:100001;background:#0f172a;color:#fff;padding:10px 16px;border-radius:10px;font-weight:600;max-width:92vw';
     D.body.appendChild(d); setTimeout(function(){ d.remove(); }, 6000); } catch (e) {} }
+function imported(r){ return M().extIds(r).length > 0 || /quickbooks|companycam|grayco_photos|import|bid|website|lead|portal/i.test(s(r.source) + ' ' + s(r.createdVia) + ' ' + s(r.importedFrom)); }
 function guardList(next){
   var Mx = M(); if (!Mx || !Array.isArray(next)) return next;
   /* the ids this guard has already let through (a page may put the new list on window._crm before the write — so not that) */
@@ -234867,6 +234871,8 @@ function guardList(next){
     if (!r || r.id == null || had[r.id] || r._dupOk === true || r.dupQuestion || r._ccServer || r.deleted || r.archived) return;
     var b = born(r); if (b && now - b > 3 * 60e3) return;   /* not made just now (a sync bringing an older job in) */
     var g = Mx.guardNew(r, live, { now: now });
+    /* a PO alone on a record a person typed (no import, no external id) is never dropped silently: it becomes the question */
+    if (g.outcome === 'sure' && g.by === 'PO' && !imported(r)) g = { outcome: 'likely', job: g.job, why: g.why + ' — open that job instead, or keep this as a separate job?' };
     if (g.outcome === 'sure' && g.job) { drop[r.id] = 1; fold[g.job.id] = Mx.foldInto(fold[g.job.id] || g.job, r); W._gcJobRedirect[r.id] = g.job.id;
       if (!said[r.id]) { said[r.id] = 1; setTimeout(function(){ note('Already in the CRM: ' + (g.job.name || g.job.id) + ' (matched by ' + (g.by || 'its details') + ') — added there, not a second job.'); }, 0); } }
     else if (g.outcome === 'likely' && g.job) { r.dupQuestion = { job: s(g.job.id), name: s(g.job.name), why: s(g.why).slice(0, 200), at: new Date(now).toISOString() }; }
@@ -235025,7 +235031,7 @@ function html(){
     + (ST.msg ? '<div role="status" style="color:#166534;font-weight:600;margin:4px 0">' + esc(ST.msg) + '</div>' : '');
   qs.slice(0, 20).forEach(function(j){ var q = j.dupQuestion;
     h += '<div style="border:1px solid #fcd34d;background:#fffbeb;border-radius:10px;padding:8px 10px;margin-top:6px;font-size:13px"><b>' + esc(j.name || j.id) + '</b> — same as <b>' + esc(q.name || q.job) + '</b>? <span style="color:#64748b">' + esc(q.why) + '</span><div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">'
-      + btn('data-ccm-qyes="' + esc(j.id) + '" data-into="' + esc(q.job) + '"', ST.arm === 'q:' + j.id ? 'Tap again to merge' : 'Yes — merge', true, ST.arm === 'q:' + j.id) + btn('data-ccm-qno="' + esc(j.id) + '"', 'It’s a different job', false) + '</div></div>'; });
+      + btn('data-ccm-qyes="' + esc(j.id) + '" data-into="' + esc(q.job) + '"', ST.arm === 'q:' + j.id ? 'Tap again to merge' : 'Yes, merge', true, ST.arm === 'q:' + j.id) + btn('data-ccm-qno="' + esc(j.id) + '"', 'It’s a different job', false) + '</div></div>'; });
   if (gs.length) {
     h += '<div style="display:flex;gap:6px;flex-wrap:wrap;margin:6px 0">' + (ST.open ? '' : btn('data-ccm-show', 'Show the groups', false)) + (sure ? btn('data-ccm-all', ST.arm === 'all' ? 'Tap again: merge ' + sure + ' sure group' + (sure === 1 ? '' : 's') : 'Merge all sure groups (' + sure + ')', true, ST.arm === 'all') : '') + '</div>';
     if (ST.open) gs.slice(0, 30).forEach(function(g){
@@ -247204,7 +247210,7 @@ function make(f, o){
     var at = nowIso(), me = meName();
     var note = '📝 Data-entry: made while entering ' + (KIND_L[o.kind] || 'an invoice').toLowerCase() + (o.invNum ? ' #' + o.invNum : '') + ((o.vendor || o.customer) ? ' (' + (o.vendor || o.customer) + (o.amount ? ', ' + money(o.amount) : '') + ')' : '') + ' — ' + today() + ', ' + me + '.';
     var extra = { status: f.status, statusChangedAt: at, companyId: f.co || 'construction', companyIdBy: me + ' (invoice entry)', autoPO: autoPO(f.po || o.po), contract: f.contract || 0,
-      createdVia: 'invoice-entry', dataEntry: { via: 'invoice-entry', invoiceId: o.id || '', kind: o.kind || '', vendor: o.vendor || '', customer: o.customer || '', amount: o.amount || 0, invNum: o.invNum || '', invDate: o.date || '', at: at, by: me },
+      _dupOk: true, createdVia: 'invoice-entry', dataEntry: { via: 'invoice-entry', invoiceId: o.id || '', kind: o.kind || '', vendor: o.vendor || '', customer: o.customer || '', amount: o.amount || 0, invNum: o.invNum || '', invDate: o.date || '', at: at, by: me },
       graycoOrigin: true, source: 'grayco' };
     if (f.po && extra.autoPO === f.po) extra.po = f.po;
     if (f.pm) { extra.pm = f.pm; extra.needsPm = false; }

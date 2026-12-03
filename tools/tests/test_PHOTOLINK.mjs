@@ -88,7 +88,9 @@ ok('two look-alike jobs: neither linked', !P('J3').ccProjectId && !P('J4').ccPro
 const rev = KV.gc_cc_review || [];
 const r3 = rev.find(x => x.cc === '9003');
 ok('…on the list with both jobs to pick from', r3 && r3.kind === 'link' && r3.jobs.map(j => j.id).sort().join() === 'J3,J4', JSON.stringify(r3));
-ok('existing link never replaced; second project beside it', P('J5').ccProjectId === '9005' && JSON.stringify(P('J5').ccMoreIds) === '["9004"]');
+/* CCMATCH: a job that already has a photo project is not given a second one by itself any more — the sync asks first (a "link"
+   question on the list naming J5: Yes / Pick another / It's a new job). The existing link is still never replaced. */
+ok('existing link never replaced; a second project at its address is asked on the list, not added beside it', P('J5').ccProjectId === '9005' && !(P('J5').ccMoreIds || []).length && rev.some(x => x.cc === '9004' && x.kind === 'link' && x.jobs && x.jobs[0].id === 'J5'), JSON.stringify({ j5: P('J5'), r: rev.find(x => x.cc === '9004') }));
 ok('"Not this job" pair never linked', !P('J6').ccProjectId && !(P('J6').ccMoreIds || []).length);
 ok('same name, different address: not linked, on the list', !P('J7').ccProjectId && rev.some(x => x.cc === '9007' && x.jobs && x.jobs[0].id === 'J7'));
 ok('a project made before 2026 is never linked', !P('J8').ccProjectId);
