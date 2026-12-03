@@ -3195,6 +3195,7 @@ exports.handler = async function (event) {
       if (target.role === 'supplier') return J(200, await supplierWork(target));   /* patch SUPPLIER: their POs + supplier bills */
       return J(200, await myWork(target));
     }
+    if (action === 'paper-notes' || action === 'paper-typed') return J(200, await require('./_lib/denynote.js').bidSite(who, body, action, { getRow: getRow }));   /* patch DENYNOTE: ⚠ a COI / W-9 GrayCo denied + ✍ Enter it by hand (the signed-in sub's own company only) */
     if (action === 'takeoffs') return J(200, await takeoffsAct(who, body));   /* patch MEASURE */
     if (action === 'invite-send') return J(200, await inviteSend(who, body));
     if (action === 'bid-perm' || action === 'bid-parts' || action === 'bid-manual' || action === 'bid-invite' || action === 'bid-acct' || action === 'bid-manual-edit' || action === 'bid-manual-withdraw' || action === 'bid-manual-gone') {   /* patch BIDMANUAL */

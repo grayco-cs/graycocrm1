@@ -163037,7 +163037,7 @@ function readSubFile(file, subId, form){
 }
 var LABELS = { insCarrier: 'GL insurer', insPolicy: 'GL policy #', insEff: 'GL effective', insExp: 'GL expires', glEach: 'GL each occurrence', glAgg: 'GL aggregate', wcCarrier: 'WC insurer', wcPolicy: 'WC policy #', wcExp: 'WC expires', wcEach: 'WC each accident',
   autoInsCarrier: 'Auto insurer', autoInsExp: 'Auto expires', umbCarrier: 'Umbrella insurer', umbExp: 'Umbrella expires', addlInsured: 'GrayCo additional insured', insuredName: 'Insured', certHolder: 'Certificate holder',
-  legalName: 'Legal name', businessName: 'Business name', taxClass: 'Tax classification', address: 'Address', tinType: 'Tax ID type' };
+  legalName: 'Legal name', businessName: 'Business name', taxClass: 'Tax classification', address: 'Address', tinType: 'Tax ID type', producer: 'Agent', autoInsPolicy: 'Auto policy #', autoCsl: 'Auto combined limit', signedName: 'Signed (typed)', signed: 'Signed on' };
 function confirmSubRead(ov, rd, subId, form, meta){
   /* QA gate 11/19: an answer without the read values (the reader failed / sent nothing back) threw here and left "Reading…" up for good */
   if (!rd || typeof rd !== 'object') { try { ov.body.innerHTML = '<div class="gcautai-msg gcautai-bad">⚠ The reader sent nothing back for this file. Try 📄 Read & confirm again in a minute, or open 📄 The file and fill the sub record by hand.</div>'; } catch (e) {} return; }
@@ -163045,7 +163045,7 @@ function confirmSubRead(ov, rd, subId, form, meta){
   var rows = Object.keys(LABELS).filter(function(k){ return f[k] != null && f[k] !== '' && !(k === 'addlInsured' && rd.kind !== 'coi'); }).map(function(k){
     var v = f[k]; if (typeof v === 'number') v = money(v).replace('.00', ''); if (typeof v === 'boolean') v = v ? 'Yes' : 'NO — ask for it';
     return '<tr><td style="color:#475569">' + esc(LABELS[k]) + '</td><td><b>' + esc(v) + '</b></td></tr>'; }).join('') + (rd.tinMasked ? '<tr><td style="color:#475569">' + (f.tinType === 'ssn' ? 'SSN' : 'EIN') + '</td><td><b>' + esc(rd.tinMasked) + '</b> <span style="font-size:11px;color:#64748b">(full number: admins only)</span></td></tr>' : '');
-  ov.body.innerHTML = '<div class="gcautai-card"><div style="font-weight:800;margin-bottom:6px">' + (rd.kind === 'coi' ? '🛡 Certificate of insurance' : rd.kind === 'w9' ? '🧾 W-9' : '❔ Not a COI or W-9') + '</div>' +
+  ov.body.innerHTML = (rd.source === 'typed' ? '<div class="gcautai-msg" data-typed-read="1" style="font-weight:700">✍ Typed in by the sub (no document) — check it before you confirm; it counts only once you do.</div>' : '') + '<div class="gcautai-card"><div style="font-weight:800;margin-bottom:6px">' + (rd.kind === 'coi' ? '🛡 Certificate of insurance' : rd.kind === 'w9' ? '🧾 W-9' : '❔ Not a COI or W-9') + '</div>' +
     (rows ? '<table>' + rows + '</table>' : '<div>Nothing could be read from it.</div>') + '</div>' +
     (rd.kind === 'coi' || rd.kind === 'w9' ? '<div class="gcautai-l">Sub</div><select class="gcautai-sel" id="_gcSdSub"><option value="">— pick the sub —</option>' + subs().slice().sort(function(a, b){ return s(a.name).localeCompare(s(b.name)); }).map(function(x){ return '<option value="' + esc(x.id) + '"' + (String(x.id) === String(guess) ? ' selected' : '') + '>' + esc(x.name) + '</option>'; }).join('') + '</select>' +
       '<div class="gcautai-row"><button class="gcautai-btn go" id="_gcSdOk">✅ Fill the sub record</button><button class="gcautai-btn" id="_gcSdNo">Not now</button></div>' : '<div class="gcautai-row"><button class="gcautai-btn" id="_gcSdNo">Close</button></div>') +
@@ -163064,6 +163064,7 @@ function applySubRead(rd, sid, form, meta){
   if (typeof W._setSubs !== 'function') return { ok: false, error: 'The sub list is not ready on this screen.' };
   if (!rd || typeof rd !== 'object') return { ok: false, error: 'Nothing was read from that file.' };
   var f = rd.fields || {}, at = nowIso(), by = myName(), ch = {}, extra = {};
+  if (rd.source === 'typed') { try { SEENDOC[s(rd.ref)] = 1; SDQ = SDQ.filter(function(z){ return z.ref !== s(rd.ref); }); } catch (e) {} rd = Object.assign({}, rd, { ref: '' }); meta = null; }   /* patch DENYNOTE: typed in by the sub — no file goes on the record */
   var file = { id: uid('F'), cat: rd.kind === 'coi' ? 'COI' : 'W-9', ref: s(rd.ref || (meta && meta.ref)), data: s(rd.ref || (meta && meta.ref)), name: s(rd.name || (meta && meta.name)) || (rd.kind === 'coi' ? 'COI.pdf' : 'W-9.pdf'), by: by, at: at, aiRead: rd.id };
   if (rd.kind === 'coi') {
     ['insCarrier', 'insPolicy', 'insExp', 'wcCarrier', 'wcPolicy', 'wcExp', 'autoInsCarrier', 'autoInsExp'].forEach(function(k){ if (s(f[k])) ch[k] = f[k]; });
@@ -163088,7 +163089,7 @@ function applySubRead(rd, sid, form, meta){
   try { if (file.ref) markDone(file.ref, sid, rd.kind); } catch (e) {}   /* patch COIAGAIN */
   try { if (file.ref) { SEENDOC[file.ref] = 1; SDQ = SDQ.filter(function(z){ return z.ref !== file.ref; }); paintPills(); } } catch (e) {}   /* SUBDOCREAD: off the list at once */
   try { W._gcPushAll && ST(W._gcPushAll, 800); } catch (e) {}
-  try { if (W._gcApprHist) { var _hm = /([0-9a-f]{64})/i.exec(s(file.ref)); W._gcApprHist.log({ key: 'coi:subdoc_' + (_hm ? _hm[1].slice(0, 20) : s(file.ref).replace(/[^A-Za-z0-9]/g, '').slice(-24)), src: 'coi', kind: 'Sub COI / W-9', title: (rd.kind === 'w9' ? '🧾 W-9' : '🛡 COI') + ' confirmed — ' + s(sb.name) + ': ' + s(file.name), decision: 'approved' }); } } catch (e) {}   /* patch APPRHIST */
+  try { if (W._gcApprHist) { var _hm = /([0-9a-f]{64})/i.exec(s(file.ref)); W._gcApprHist.log({ key: 'coi:subdoc_' + (_hm ? _hm[1].slice(0, 20) : s(file.ref || rd.id).replace(/[^A-Za-z0-9]/g, '').slice(-24)), src: 'coi', kind: 'Sub COI / W-9', title: (rd.kind === 'w9' ? '🧾 W-9' : '🛡 COI') + ' confirmed — ' + s(sb.name) + ': ' + s(file.name), decision: 'approved' }); } } catch (e) {}   /* patch APPRHIST */
   log({ what: 'subdoc', kind: rd.kind, sub: sid });
   return { ok: true, msg: (rd.kind === 'coi' ? 'Insurance filled' + (extra.coiExp ? ' — COI expires ' + extra.coiExp + ' (the 30-day alert uses it)' : '') : 'W-9 filled' + (rd.tinMasked ? ' — EIN kept as ' + rd.tinMasked : '')) + ' on ' + sb.name + '.' };
 }
@@ -244292,11 +244293,12 @@ function items(){
     var file = (arr(sb.files).filter(function(z){ return z && z.ref === x.ref; })[0]) || {};
     return { id: idOf(x.ref), ref: s(x.ref), sub: sub, subId: s(x.subId), file: s(x.name) || s(file.name) || 'document', kind: isW9(x) ? 'w9' : 'coi', pending: !!x.pending, again: !!x.again, day: dayOf(x.at || file.at || file.uploadedAt || file.date),   /* patch COIAGAIN */
       readId: /^sd_/.test(s(x.id)) ? s(x.id) : '', fileId: s(file.id),   /* patch SUBDOCDENY */
+      typed: /^typed:/.test(s(x.ref)) || x.source === 'typed',   /* patch DENYNOTE: ✍ typed in by the sub (no file) */
       at: Date.parse(x.at || file.at || file.uploadedAt || 0) || 0, portal: /sub-?portal|portal/i.test(s(x.source) + ' ' + s(file.source) + ' ' + s(file.by)) };
   });
 }
 function title(it){ return (it.kind === 'w9' ? '🧾 W-9' : '🛡 COI') + ' to confirm — ' + it.sub + ': ' + it.file; }
-function note(it){ return (it.again ? 'new upload' + (it.day ? ' ' + it.day : '') + ' · ' : '') + (it.pending ? 'not read yet — tap Read & confirm' : 'read, waiting for you to confirm') + (it.portal ? ' · from the sub portal' : ''); }   /* patch COIAGAIN: + new upload <date> */
+function note(it){ return (it.typed ? '✍ typed in by the sub · ' : '') + (it.again ? 'new upload' + (it.day ? ' ' + it.day : '') + ' · ' : '') + (it.pending ? 'not read yet — tap Read & confirm' : 'read, waiting for you to confirm') + (it.portal ? ' · from the sub portal' : ''); }   /* patch COIAGAIN: + new upload <date> */
 function dayOf(v){ v = s(v); var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v); if (m) return (+m[2]) + '/' + (+m[3]); var t = Date.parse(v); if (!t) return ''; var d = new Date(t); return (d.getMonth() + 1) + '/' + d.getDate(); }   /* patch COIAGAIN */
 function open(ref){
   var a = A(); if (!a) return false;
@@ -244334,18 +244336,19 @@ function rows(sc){
   return items().map(function(it){
     return { key: 'coi:' + it.id, id: it.id, src: 'coi', group: 'coi', kind: 'sub_coi', kindL: 'Sub COI / W-9 to confirm', icon: it.kind === 'w9' ? '🧾' : '🛡', title: title(it),
       pid: '', job: '🔧 ' + it.sub + ' · ' + it.file, pm: '', step: 'admin', waits: 'Admins or the office', since: it.at, clock: '', amount: 0, mine: true, escalated: false, chain: note(it),
-      approve: { l: '📄 Read & confirm', f: function(){ open(it.ref); } }, open: null, doc: { l: '📄 The file', f: function(){ viewFile(it.ref); } }, edit: null, drop: 'td:' + it.id,
+      approve: { l: '📄 Read & confirm', f: function(){ open(it.ref); } }, open: null, doc: it.typed ? null : { l: '📄 The file', f: function(){ viewFile(it.ref); } }, edit: null, drop: 'td:' + it.id,
       coiDeny: { l: '✕ Deny', f: function(){ denySheet(it); } } };   /* patch SUBDOCDENY */
   });
 }
 /* ── patch SUBDOCDENY: ✕ Deny — why, then the file is marked rejected (kept), the item closes, the sub is told (server) ── */
-var DENY_WHY = [['expired', 'Expired'], ['name', 'Wrong company name'], ['addl', 'GrayCo is not listed as additional insured'], ['limits', 'Limits too low'], ['wrong', 'Not a COI / wrong file'], ['other', 'Other']];
+var DENY_WHY = [['unread', 'Can\'t read it'], ['expired', 'Expired'], ['addl', 'GrayCo not listed as certificate holder / additional insured'], ['wrong', 'Wrong document'], ['other', 'Other']];   /* patch DENYNOTE */
+var DENY_TXT = { unread: 'We couldn\'t read it — please enter the details by hand, or upload a clearer picture or the original PDF.' };   /* patch DENYNOTE: the words the sub sees */
 function escH(v){ return s(v).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
 function myName(){ try { var e = myEmail(), u = users().filter(function(x){ return x && low(x.email) === e; })[0]; return s(u && u.name) || e; } catch (x) { return ''; } }
 function dtoast(m){ try { var t = D.createElement('div'); t.textContent = m; t.setAttribute('data-gc-keep', '1'); t.style.cssText = 'position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#fff;color:#1f2937;border:1px solid #d6dbe3;box-shadow:0 8px 24px rgba(15,23,42,.16);padding:10px 18px;border-radius:10px;z-index:100200;font:600 14px Inter,Arial'; D.body.appendChild(t); later(function(){ t.remove(); }, 3500); } catch (e) {} }
 function denySheet(it){
   var old = D.getElementById('gc-coi-deny'); if (old) old.remove();
-  var w9 = it.kind === 'w9', why = DENY_WHY.filter(function(r){ return !(w9 && (r[0] === 'addl' || r[0] === 'limits')); }).map(function(r){ return r[0] === 'wrong' && w9 ? ['wrong', 'Not a W-9 / wrong file'] : r; });
+  var w9 = it.kind === 'w9', why = DENY_WHY.filter(function(r){ return !(w9 && (r[0] === 'addl' || r[0] === 'expired')); });   /* patch DENYNOTE: a W-9 does not expire */
   var ov = D.createElement('div'); ov.id = 'gc-coi-deny'; ov.setAttribute('data-gc-keep', '1'); ov.setAttribute('data-gc-noac', '1'); ov.setAttribute('data-gcnav-ignore', '1');
   ov.style.cssText = 'position:fixed;inset:0;z-index:100050;background:rgba(15,23,42,.45);display:flex;align-items:center;justify-content:center;padding:16px;font-family:Inter,Arial,sans-serif';
   ov.innerHTML = '<div role="dialog" aria-modal="true" aria-label="Deny" style="background:#fff;color:#1f2937;border-radius:12px;max-width:460px;width:100%;padding:16px;box-shadow:0 12px 40px rgba(15,23,42,.25)">'
@@ -244353,7 +244356,7 @@ function denySheet(it){
     + '<div style="font-size:12px;color:#6b7280;margin:4px 0 10px">' + escH(it.file) + '</div><div style="font-size:13px;font-weight:600;margin-bottom:6px">Why?</div>'
     + '<div style="display:flex;flex-wrap:wrap;gap:6px">' + why.map(function(r){ return '<button type="button" data-why="' + r[0] + '" style="padding:6px 10px;border:1px solid #d1d5db;border-radius:999px;background:#fff;cursor:pointer;font:13px Inter,Arial">' + escH(r[1]) + '</button>'; }).join('') + '</div>'
     + '<input type="text" data-dn-txt maxlength="160" placeholder="More detail (needed for Other)" style="width:100%;box-sizing:border-box;margin-top:10px;padding:8px 10px;border:1px solid #d1d5db;border-radius:8px;font:14px Inter,Arial">'
-    + '<div style="font-size:12px;color:#6b7280;margin-top:8px">The sub sees “Rejected: <i>reason</i> — please upload a new one” in their portal, by e-mail and text. The file is kept on their record; their papers stay “needs ' + (w9 ? 'W-9' : 'COI') + '”.</div>'
+    + '<div style="font-size:12px;color:#6b7280;margin-top:8px">The sub sees the reason at the top of their portal (sub portal and bid site) with 📷 Upload a clearer copy and ✍ Enter it by hand, and by e-mail and text. The file is kept on their record; their papers stay “needs ' + (w9 ? 'W-9' : 'COI') + '”.</div>'
     + '<div style="display:flex;gap:8px;margin-top:12px"><button type="button" data-dn="go" style="flex:1;padding:10px;border:0;border-radius:8px;background:#dc2626;color:#fff;font:700 14px Inter,Arial;cursor:pointer">✕ Deny</button><button type="button" data-dn="x" style="padding:10px 14px;border:1px solid #d1d5db;border-radius:8px;background:#fff;cursor:pointer;font:14px Inter,Arial">Cancel</button></div></div>';
   D.body.appendChild(ov);
   var pick = '';
@@ -244363,7 +244366,7 @@ function denySheet(it){
     if (c.hasAttribute('data-why')) { pick = c.getAttribute('data-why'); [].forEach.call(ov.querySelectorAll('[data-why]'), function(b){ var on = b === c; b.style.background = on ? '#fee2e2' : '#fff'; b.style.borderColor = on ? '#dc2626' : '#d1d5db'; b.style.fontWeight = on ? '700' : '400'; }); if (pick === 'other') try { ov.querySelector('[data-dn-txt]').focus(); } catch (x) {} return; }
     if (c.getAttribute('data-dn') === 'x') { ov.remove(); return; }
     var more = s(ov.querySelector('[data-dn-txt]').value), lab = (why.filter(function(r){ return r[0] === pick; })[0] || [])[1];
-    var reason = pick === 'other' ? more : lab ? lab + (more ? ' — ' + more : '') : more;
+    var reason = pick === 'other' ? more : lab ? (DENY_TXT[pick] || lab) + (more ? ' — ' + more : '') : more;   /* patch DENYNOTE: DENY_TXT */
     if (!reason) { dtoast(pick === 'other' ? 'Type what is wrong first.' : 'Pick why first.'); return; }
     ov.remove(); doDeny(it, reason);
   });

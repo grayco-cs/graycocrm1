@@ -258,4 +258,4 @@ exports.handler = async function(event){
     return J(r.ok ? 200 : 502, r, cors);
   } catch (e) { return J(500, { ok: false, error: 'Could not read it: ' + clip(e && e.message || e, 120) }, cors); }
 };
-exports._core = { read: read, fieldsOf: fieldsOf, mask: mask, closedOf: closedOf };
+exports._core = { read: read, fieldsOf: fieldsOf, mask: mask, closedOf: closedOf, keepTin: keepTin };   /* patch DENYNOTE: + keepTin (a W-9 typed in by the sub) */

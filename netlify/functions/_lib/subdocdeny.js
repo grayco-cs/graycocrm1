@@ -19,7 +19,9 @@ function okEmail(v){ return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s(v)); }
 function phone10(v){ const d = s(v).replace(/\D/g, ''); return d.length === 11 && d[0] === '1' ? d.slice(1) : d; }
 function paperWord(kind){ return kind === 'w9' ? 'W-9' : 'insurance certificate (COI)'; }
 /* the words the sub sees (portal, e-mail, text) */
-function words(reason){ return 'Rejected: ' + clip(reason, 200) + ' — please upload a new one'; }
+function words(reason){ const r = clip(reason, 200); return /\b(upload|enter)\b/i.test(r) ? 'Rejected: ' + r.replace(/[.\s]+$/, '') : 'Rejected: ' + r + ' — please upload a new one'; }   /* patch DENYNOTE: "Can't read it" already says what to do */
+/* patch DENYNOTE: the sub can fix it in either portal (a banner there: 📷 Upload a clearer copy / ✍ Enter it by hand) */
+const HOW = 'Sign in to your GrayCo portal to upload a clearer copy or enter it by hand.';
 
 /* deps: { readsUpdate(fn), hub (subportal _hub), crmSubs(), sendMail(to, subj, html), sendSms(to10, text), optout(), portalLink(subId), bidsUrl, now } */
 async function reject(body, who, deps){
@@ -61,7 +63,7 @@ async function reject(body, who, deps){
   if (!sub) { out.why.push('sub not found — not told'); return out; }
   const file = clip(body.fileName, 120), name = s(sub.contact) || s(sub.name) || 'there';
   const where = m ? s(deps.bidsUrl) || 'https://bids.grayco-cs.com' : s(await Promise.resolve(deps.portalLink ? deps.portalLink(subId) : '').catch(function(){ return ''; }));
-  const line = 'GrayCo could not accept your ' + paperWord(kind) + (file ? ' (' + file + ')' : '') + '. ' + words(reason) + '.';
+  const line = 'GrayCo could not accept your ' + paperWord(kind) + (file ? ' (' + file + ')' : '') + '. ' + words(reason) + '. ' + HOW;   /* patch DENYNOTE: + HOW */
   const mail = low(sub.email);
   if (okEmail(mail) && deps.sendMail) {
     try {
@@ -78,4 +80,4 @@ async function reject(body, who, deps){
   } else out.why.push('no mobile on the sub');
   return out;
 }
-module.exports = { reject: reject, words: words };
+module.exports = { reject: reject, words: words, HOW: HOW };

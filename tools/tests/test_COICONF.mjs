@@ -104,7 +104,7 @@ try {
   console.log('5. ✕ Deny on the phone');
   await ph.ev(() => [...document.querySelectorAll('[data-gc-appr-other] button')].find(b => b.textContent.trim() === '✕ Deny').click());
   ok(await H.waitFor(ph, () => !!document.getElementById('gc-coi-deny'), null, 5000), 'the Deny sheet opens');
-  await ph.page().click('#gc-coi-deny [data-why="name"]'); await ph.page().click('#gc-coi-deny [data-dn="go"]'); await H.sleep(2500);
+  await ph.page().click('#gc-coi-deny [data-why="wrong"]'); await ph.page().click('#gc-coi-deny [data-dn="go"]'); await H.sleep(2500);
   const d1 = await ph.ev(() => { const s2 = window._crm.subs.find(x => x.id === 'S2'); return { w9: s2.w9, rej: !!s2.files[0].rejected, up: s2.updatedAt, q: window._gcAUTAI.subDocs().length }; });
   ok(d1.w9 === false && d1.rej && d1.q === 0 && d1.up > ago(1), 'denied: file marked rejected, w9 cleared, the record re-stamped, nothing waiting', d1);
   let cs = null; for (let i = 0; i < 40 && !cs; i++) { const s = cloudSub('vendors', 'S2'); if (s && s.files[0].rejected) cs = s; else await H.sleep(500); }
