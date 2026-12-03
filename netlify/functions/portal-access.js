@@ -216,7 +216,7 @@ function crmSubs(data){
   arr(data.subs).forEach(function(r){ add(r, true); });
   return out;
 }
-function subById(data, id){ return crmSubs(data).find(function(r){ return s(r.id) === s(id); }) || null; }
+function subById(data, id){ const r = crmSubs(data).find(function(r){ return s(r.id) === s(id); }) || null; if (r) subAliasIds(data, r); return r; }   /* patch SUBJOBS: + its alias ids */
 /* BIDONLY (owner 11/11: "only can see in it after we approve … whoever signs in can see plans tomorrow"): a sub approved on the bid site
    who is not in the CRM's Subs list yet gets the portal at once, as a "bid-only" sub whose id is the one the CRM gives them when it adds
    them (index.html patch BIDSUBS: 'SBP' + the e-mail's letters) — so the day the CRM adds them, the same session / link just continues. */
@@ -249,11 +249,11 @@ async function subResolve(data, id){
    again; still not found while a piece of them could not be read → 503 (try again), never "not active" (that signs the sub out). */
 async function subSure(data, id){
   let sub = await subResolve(data, id);
-  if (sub) { subOffCheck(data, id, sub); return { data: data, sub: sub }; }
+  if (sub) { subAliasIds(data, sub); subOffCheck(data, id, sub); return { data: data, sub: sub }; }   /* patch SUBJOBS: + alias ids */
   const again = await crmData(true);
   sub = await subResolve(again, id);
   if (!sub && again._partial) throw Fail(503, 'The portal cannot read GrayCo\'s records just now. Try again in a minute.');
-  if (sub) subOffCheck(again, id, sub);   /* patch SUBACCT */
+  if (sub) { subAliasIds(again, sub); subOffCheck(again, id, sub); }   /* patch SUBACCT; patch SUBJOBS: + alias ids */
   return { data: again, sub: sub };
 }
 /* patch SUBACCT (owner 11/13): an account an owner turned off in Admin → 🔐 Sub portal accounts (sub-accounts.js: gc_kv gc_sub_signin_off,
@@ -261,10 +261,21 @@ async function subSure(data, id){
 const SUB_OFF_MSG = 'This account is turned off. Please call GrayCo ' + OFFICE_PHONE + '.';
 function subOff(data, ids){ const v = data && data.gc_sub_signin_off, m = v && typeof v === 'object' && v.ids && typeof v.ids === 'object' ? v.ids : null; return !!m && ids.some(function(x){ return !!s(x) && !!m[s(x)]; }); }
 function subOffCheck(data, id, sub){ if (subOff(data, [id, sub && sub.id])) throw Fail(403, SUB_OFF_MSG); }
+/* patch SUBJOBS: one person can have two sub records (a CRM record and the 'SBP…' record of their bid-site sign-up, tied by
+   portalAliases). A job row tied to either id is the same sub — subId first, then any alias id, and only a row with no id by exact name. */
+const SUB_IDS = new WeakMap();
+function aliasList(v){ return Array.isArray(v) ? v.map(s).filter(Boolean) : []; }
+function subAliasIds(data, sub){
+  if (!sub) return [];
+  const list = crmSubs(data), set = new Set([s(sub.id)].concat(aliasList(sub.portalAliases)).filter(Boolean));
+  for (let k = 0; k < 2; k++) list.forEach(function(r){ const a = [s(r.id)].concat(aliasList(r.portalAliases)).filter(Boolean); if (a.some(function(x){ return set.has(x); })) a.forEach(function(x){ set.add(x); }); });
+  const out = Array.from(set); try { SUB_IDS.set(sub, out); } catch (e) {} return out;
+}
+function subIdsOf(sub){ return SUB_IDS.get(sub) || [s(sub.id)].concat(aliasList(sub.portalAliases)).filter(Boolean); }
 function rowIsSub(row, sub){
   if (!row || !sub) return false;
   const rid = s(row.subId || row.vendorId);
-  if (rid) return rid === s(sub.id);
+  if (rid) return subIdsOf(sub).indexOf(rid) > -1;
   const n = norm(row.name || row.sub || row.vendor || row.company);
   return !!n && (n === norm(sub.name) || n === norm(sub.company));
 }
@@ -1063,11 +1074,62 @@ async function partnerCtx(sess){
   const scopes = await dbGet('gc_sub_scope', 'select=*&sub_id=' + eq(sub.id) + '&status=in.(published,accepted,question)');
   const scopePids = new Set(scopes.map(function(x){ return s(x.project_id); }));
   const jobs = liveProjects(data).filter(function(p){
-    return arr(p.subs).some(function(r){ return rowIsSub(r, sub) && !/reject|declin/i.test(s(r.status)); }) || scopePids.has(s(p.id)) || staffJob(p, sub);   /* patch SUP1099 */
+    return subOnJob(p, sub, scopePids) || staffJob(p, sub);   /* patch SUP1099 · patch SUBJOBS: subOnJob (a Removed row takes the job off) */
   }).map(SS().job);   /* patch SUBPORTAL3: the job's name / address as a sub sees them — never the carrier or a claim number */
   return { data: data, sub: sub, jobs: jobs, scopes: scopes };
 }
-function rowFor(p, sub){ return arr(p.subs).find(function(r){ return rowIsSub(r, sub); }) || {}; }
+function rowFor(p, sub){ return arr(p.subs).find(function(r){ return rowIsSub(r, sub) && rowLive(r); }) || arr(p.subs).find(function(r){ return rowIsSub(r, sub); }) || {}; }   /* patch SUBJOBS: the live row first */
+/* patch SUBJOBS (owner 12/3: add / remove a sub from a job on the sub's profile): a job's sub row that was taken off ("Remove from
+   job") is archived, never deleted: status 'Removed' + removedAt / removedBy. Such a row (or a rejected / declined bid) does not put
+   the job in the sub's portal; a scope sent on the job does, unless the sub's only rows on the job are Removed (the signed papers
+   stay in records; GrayCo still sees them). */
+function rowLive(r){ return !!r && !/reject|declin|^removed/i.test(s(r.status)) && !s(r.removedAt) && r.deleted !== true; }
+function rowGone(r){ return !!r && (/^removed/i.test(s(r.status)) || !!s(r.removedAt)); }
+function subOnJob(p, sub, scopePids){
+  const mine = arr(p && p.subs).filter(function(r){ return rowIsSub(r, sub); });
+  if (mine.some(rowLive)) return true;
+  if (mine.length && mine.every(rowGone)) return false;
+  return !!(scopePids && scopePids.has(s(p && p.id)));
+}
+/* the read-only previews a staff member opens from the CRM: only these actions run (nothing is signed, sent, uploaded, paid,
+   marked read or logged as the sub / customer) */
+const PREVIEW_READ = ['p-home', 'p-job', 'p-msgs', 'p-photos', 'p-photo-state', 'p-bidjobs', 'p-score', 'p-avail', 'p-sched', 'p-paper-file', 'p-invoice-pdf'];
+const CPREVIEW_READ = ['c-jobs', 'c-msgs'];
+const PREVIEW_MIN = 15;
+function previewAllowed(action, body){
+  if (PREVIEW_READ.indexOf(action) < 0) return false;
+  if (action === 'p-sched' && s(body && body.op) && s(body && body.op) !== 'list') return false;
+  return true;
+}
+function cPreviewAllowed(action){ return CPREVIEW_READ.indexOf(action) > -1; }
+async function previewOf(token, kind){
+  if (!TOKEN_RE.test(s(token))) return null;
+  const row = (await dbGet('gc_portal_session', 'select=*&kind=eq.' + (kind || 'preview') + '&id=' + eq(sha(token))))[0];
+  if (!row || row.revoked === true || Date.parse(row.expires_at) < Date.now()) return null;
+  if ((kind || 'preview') === 'preview') return s(row.sub_id) ? { kind: 'preview', sub_id: s(row.sub_id), id: row.id, preview: true } : null;
+  const pids = (Array.isArray(row.links) ? row.links : []).map(String).filter(okId);
+  return pids.length ? { kind: 'cpreview', pids: pids, id: row.id, preview: true } : null;
+}
+/* who may open them: admins, the office, PMs / APMs (and, for a customer, the job's estimator): by role, never by a name in code */
+function staffUser(data, who){ return arr(data && data.users).find(function(x){ return x && low(x.email) === low(who && who.email); }) || null; }
+function previewRole(data, who){
+  if (!who || who.ok === false) return false;
+  if (SR().isOfficeOrAdmin(who) || officeUser(data, who)) return true;
+  const PE = require('./_lib/people.js');
+  if (PE.isPm({ role: who.role, profile: who.profile }) || PE.isApm({ role: who.role, profile: who.profile })) return true;
+  const u = staffUser(data, who);
+  return !!(u && PE.isActive(u) && (PE.isPm(u) || PE.isApm(u)));
+}
+function custPreviewRole(data, who, p){
+  if (previewRole(data, who)) return true;
+  const u = staffUser(data, who); if (!u || !p) return false;
+  const PE = require('./_lib/people.js'); if (!PE.isActive(u)) return false;
+  const est = /estimat/i.test([u.role, u.profile, u.title].map(s).join(' ')) || /estimat/i.test(s(who.role) + ' ' + s(who.profile));
+  const mine = [p.estimator, p.estimatorName, p.salesRep, p.createdBy].map(low).filter(Boolean);
+  return est && mine.some(function(n){ return n === low(u.name) || n === low(u.email); });
+}
+function weekendCT(now){ const d = new Date(now || Date.now()).toLocaleDateString('en-US', { timeZone: 'America/Chicago', weekday: 'short' }); return d === 'Sat' || d === 'Sun'; }
+
 /* patch SUP1099 (owner 11/18: a 1099 superintendent — a GrayCo Field sign-in AND a sub portal account for his W-9, COI, agreement and
    invoices): the CRM links his staff record to a Subs record (staff1099: true, staffName). His sub portal then also lists the jobs where he
    is the job's superintendent, so he can invoice them; nothing else of the CRM is read for him here (the same sub view of a job). */
@@ -1608,7 +1670,7 @@ async function partnerAction(action, body, ctx){
   }
   if (action === 'p-msgs') {
     const p = jobOf(ctx, body.projectId);
-    return threadOut(p.id, 's:' + sub.id, 'them');
+    return threadOut(p.id, 's:' + sub.id, 'them', ctx.preview === true);   /* patch SUBJOBS: a preview marks nothing read */
   }
   if (action === 'p-send') {
     const p = jobOf(ctx, body.projectId);
@@ -2220,6 +2282,44 @@ async function staffAction(action, body, who){
     const l = await subLinkCreate(sid, sub.name, me);
     return { ok: true, active: true, url: linkFor(l.token) };
   }
+  if (action === 's-sub-preview') {   /* patch SUBJOBS: 👁 View their portal (read-only, 15 minutes, staff roles only) */
+    if (!previewRole(data, who)) throw Fail(403, 'Only an admin, the office or a PM can view a sub\'s portal.');
+    const sid = s(body.subId); if (!okId(sid)) throw Fail(400, 'Pick a sub.');
+    const sub = subById(data, sid); if (!sub) throw Fail(404, 'That sub is not in the CRM.');
+    const token = newToken(), now = Date.now();
+    await dbPost('gc_portal_session', { id: sha(token), kind: 'preview', ident: 'staff preview', sub_id: s(sub.id), links: [], created_at: new Date(now).toISOString(), expires_at: new Date(now + PREVIEW_MIN * 60e3).toISOString(), revoked: false });
+    return { ok: true, url: portalBase() + '/#sp=' + token, minutes: PREVIEW_MIN, sub: s(sub.name) };
+  }
+  if (action === 's-cust-preview') {   /* patch SUBJOBS: 🏠 Customer portal → 👁 View their portal (read-only, 15 minutes) */
+    const pid = s(body.projectId); if (!okId(pid)) throw Fail(400, 'Open a job first.');
+    const p = liveProjects(data).find(function(x){ return s(x.id) === pid; }); if (!p) throw Fail(404, 'That job is not in the CRM.');
+    if (!custPreviewRole(data, who, p)) throw Fail(403, 'Only an admin, the office, a PM or the job\'s estimator can view the customer\'s portal.');
+    const token = newToken(), now = Date.now();
+    await dbPost('gc_portal_session', { id: sha(token), kind: 'cpreview', ident: 'staff preview', sub_id: null, links: [pid], created_at: new Date(now).toISOString(), expires_at: new Date(now + PREVIEW_MIN * 60e3).toISOString(), revoked: false });
+    return { ok: true, url: portalBase() + '/#cp=' + token + '&job=' + encodeURIComponent(pid), minutes: PREVIEW_MIN };
+  }
+  if (action === 's-job-added') {   /* patch SUBJOBS: one short "You've been added to <job>": subs only, never a customer */
+    const sid = s(body.subId), pid = s(body.projectId); if (!okId(sid) || !okId(pid)) throw Fail(400, 'Pick the job and the sub.');
+    const sub = subById(data, sid); if (!sub) throw Fail(404, 'That sub is not in the CRM.');
+    const p = liveProjects(data).find(function(x){ return s(x.id) === pid; });
+    if (!p || !arr(p.subs).some(function(r){ return rowIsSub(r, sub) && rowLive(r); })) return { ok: true, sent: false, skipped: 'not on the job' };
+    const to = low(sub.email);
+    if (!okEmail(to)) return { ok: true, sent: false, skipped: 'no e-mail' };
+    if (weekendCT()) return { ok: true, sent: false, skipped: 'weekend' };
+    const l = await subLinkActive(sid);
+    const sess = (await dbGet('gc_portal_session', 'select=id&kind=eq.partner&revoked=eq.false&sub_id=' + eq(sid) + '&limit=1'))[0];
+    if (!(l && l.last_viewed_at) && !sess) return { ok: true, sent: false, skipped: 'no portal login yet' };
+    const TAG = '👷 You were added to this job';
+    const had = await dbGet('gc_portal_msg', 'select=id,text&project_id=' + eq(pid) + '&party=eq.' + encodeURIComponent('s:' + sid) + '&side=eq.gc&limit=200');
+    if (had.some(function(m){ return s(m.text).indexOf(TAG) === 0; })) return { ok: true, sent: false, skipped: 'already told' };
+    const tag = jobTagOf(data, pid) || s(SS().job(p).name);
+    await msgInsert(pid, 's:' + sid, 'gc', me, TAG + (tag ? ' — ' + clip(tag, 120) : '') + '.', [], { notify: false });
+    const link = await subLinkCreate(sid, sub.name, me);
+    const es = lang(sub.lang) === 'es';
+    const subj = (es ? 'Lo agregaron a ' : 'You\'ve been added to ') + clip(tag || 'a GrayCo job', 90);
+    const res = await require('./_lib/custquiet.js').run('trade', () => sendMail(to, subj, mailHtml(subj, es ? 'GrayCo lo agregó a este trabajo. Ábralo en su portal para ver el alcance, las fechas y los mensajes.' : 'GrayCo added you to this job. Open it in your portal for the scope, dates and messages.', '', { href: linkFor(link.token) + '&job=' + encodeURIComponent(pid), label: es ? 'Abrir el trabajo' : 'Open the job' })));
+    return { ok: true, sent: !!(res && res.ok) };
+  }
   if (action === 's-link-send') {
     /* the person's click IS the approval (owner rule: nothing goes to a sub by itself) */
     const sid = s(body.subId); const sub = subById(data, sid); if (!sub) throw Fail(404, 'That sub is not in the CRM.');
@@ -2265,7 +2365,7 @@ async function staffAction(action, body, who){
     const phone = phone10(p.clientPhone || p.phone || c.phone);
     const first = starterOf(c.firstName || p.clientFirstName || p.client || c.name);
     const keys = [email ? 'e:' + email : '', phone ? 'p:' + phone : ''].filter(Boolean);
-    const linkRow = (await dbGet('gc_portal', 'select=token&revoked=eq.false&project_id=' + eq(p.id) + '&limit=1'))[0];
+    const linkRow = (await dbGet('gc_portal', 'select=token,sent_at,sent_via,last_viewed_at&revoked=eq.false&project_id=' + eq(p.id) + '&limit=1'))[0];   /* patch SUBJOBS: + sent / opened */
     if (body.op === 'reset') {
       if (!isAdmin(who)) throw Fail(403, 'Only an owner resets a customer password.');
       if (keys.length) { await dbPatch('gc_portal_login', 'login=' + inq(keys), { pw_hash: null, changed: false, updated_at: new Date().toISOString() }); await lockClear(keys.map(function(k){ return 'e:' + hmac(k); })); }
@@ -2273,7 +2373,7 @@ async function staffAction(action, body, who){
     const rows = keys.length ? await dbGet('gc_portal_login', 'select=login,changed,updated_at&login=' + inq(keys)) : [];
     const ch = rows.find(function(x){ return x.changed; });
     const out = { ok: true, email: email, phone: phone, hasFirstName: !!first, linkOn: !!linkRow, changed: !!ch, changedAt: ch ? ch.updated_at : null,
-      loginWorks: !!(keys.length && first && linkRow), text: textReady(),
+      loginWorks: !!(keys.length && first && linkRow), text: textReady(), sentAt: linkRow ? linkRow.sent_at || null : null, sentVia: linkRow ? s(linkRow.sent_via) : '', viewedAt: linkRow ? linkRow.last_viewed_at || null : null,   /* patch SUBJOBS: sent / opened */
       why: !keys.length ? 'Add an e-mail or mobile number to give this customer a portal login.' : (!first ? 'No customer first name on the job — only the link works.' : (!linkRow ? 'The portal link is off, so the login is off too.' : '')) };
     if (body.op === 'welcome' && linkRow) {
       /* the welcome note (the PM's click is the approval): by text when Twilio is set up, else from the PM's own phone */
@@ -2525,6 +2625,11 @@ exports.handler = async function (event) {
       return reply(200, r);
     }
     if (/^c-/.test(action)) {
+      { const cpv = TOKEN_RE.test(s(gcHeader(event, 'x-portal-token'))) ? null : await previewOf(gcHeader(event, 'x-portal-session'), 'cpreview');   /* patch SUBJOBS: the customer preview: read only */
+        if (cpv) {
+          if (!cPreviewAllowed(action)) return reply(403, { ok: false, preview: true, error: 'This is a preview — only the customer can do this from their own portal.' });
+          return reply(200, await customerAction(action, Object.assign({}, body, { preview: true }), cpv.pids, null));
+        } }
       const pids = await customerPids(event);
       if (!pids) { noteBad(ip, 'pub'); return notActive(headers, t0); }
       if (/^c-team/.test(action)) return reply(200, await cTeam(event, action, body, pids));   /* patch PORTALTEAM: 👥 Household / My team */
@@ -2539,6 +2644,14 @@ exports.handler = async function (event) {
     if (/^p-/.test(action)) {
       const sess = await sessionOf(gcHeader(event, 'x-portal-session'));
       if (!sess && await pendRow(event)) return reply(403, { ok: false, pending: true, error: 'Your account is waiting for GrayCo to approve it. Call GrayCo ' + OFFICE_PHONE + '.' });   /* patch SUBPEND: a pending session never opens the partner portal */
+      if (!sess) {   /* patch SUBJOBS: a staff preview (👁 View their portal): read only */
+        const pv = await previewOf(gcHeader(event, 'x-portal-session'), 'preview');
+        if (pv) {
+          if (!previewAllowed(action, body)) return reply(403, { ok: false, preview: true, error: 'This is a preview — only the sub can do this from their own portal.' });
+          const ctx = await partnerCtx(pv); ctx.sess = pv; ctx.preview = true; ctx.ip = ipOf(event); ctx.ua = clip(gcHeader(event, 'user-agent'), 200);
+          return reply(200, await partnerAction(action, body, ctx));
+        }
+      }
       if (!sess || sess.kind !== 'partner') { noteBad(ip, 'app'); return notActive(headers, t0); }
       { const ctx = await partnerCtx(sess); ctx.sess = sess; ctx.ip = ipOf(event); ctx.ua = clip(gcHeader(event, 'user-agent'), 200); return reply(200, await partnerAction(action, body, ctx)); }
     }
@@ -2556,7 +2669,8 @@ exports._core = { msgInsert: function(){ return msgInsert.apply(null, arguments)
 /* LEGAL2-patch */
 exports._a2hs = { mailHtml: mailHtml, MAIL: MAIL };   /* patch A2HS: tests (the home-screen tip in the sub link / approval e-mails) */
 exports._portalpol = { CMN: CMN, questionsFor: questionsFor, custMsgNotify: custMsgNotify };   /* patch PORTALPOL: tests */
-exports._docver = { subDocPick: subDocPick };   /* patch PORTALDOCS: tests */
+exports._docver = { subDocPick: subDocPick };
+exports._subjobs = { rowLive: rowLive, subOnJob: subOnJob, rowIsSub: rowIsSub, subAliasIds: subAliasIds, previewAllowed: previewAllowed, cPreviewAllowed: cPreviewAllowed, previewRole: previewRole, custPreviewRole: custPreviewRole, previewOf: function(t, k){ return previewOf(t, k); }, weekendCT: weekendCT, PREVIEW_READ: PREVIEW_READ, CPREVIEW_READ: CPREVIEW_READ };   /* patch SUBJOBS: tests */   /* patch PORTALDOCS: tests */
 exports._sched = { schedFor: schedFor, bidJobsFor: bidJobsFor };   /* patch VOICESCHED: tests · BIDLIST */
 exports._bids = { myBidOut: myBidOut, awardOut: awardOut, bidHasPdf: bidHasPdf, readAfterSave: function(){ return bidReadAfterSave.apply(null, arguments); } };   /* patch BIDSCOPE: tests */
 exports._signup = { onApproved: function(item, now){ return SUL().onApproved(item, now, suDeps()); }, onRejected: function(item, me){ return SUL().onRejected(item, me, suDeps()); } };   /* patch PORTALSIGNUP: portal.js (✅ Approvals) */

@@ -414,7 +414,7 @@ function openJob(p){ return !closed(p) && !/^(completed?|closed|bidding|estimati
 function subOpenJobs(data, sub, now){
   if (!sub || !(s(sub.id) || s(sub.name))) return [];
   const why = {}, since = (now || Date.now()) - 180 * 864e5;
-  arr(data.projects).forEach(function(p){ if (p.id == null || !openJob(p)) return; if (arr(p.subs).some(function(x){ return (s(x.subId) && s(x.subId) === s(sub.id)) || sameSub(x.name || x.company, sub.name); })) why[s(p.id)] = 'on the job\'s sub list'; });
+  arr(data.projects).forEach(function(p){ if (p.id == null || !openJob(p)) return; if (arr(p.subs).some(function(x){ return !/^removed/i.test(s(x.status)) && !s(x.removedAt) && ((s(x.subId) && s(x.subId) === s(sub.id)) || sameSub(x.name || x.company, sub.name)); })) why[s(p.id)] = 'on the job\'s sub list'; });   /* patch SUBJOBS */
   arr(data.invs).concat(arr(data.invoices)).forEach(function(iv){
     if (low(iv.type) !== 'sub' || !s(iv.pid) || /void|rejected|cancel|deleted/.test(low(iv.status))) return;
     if (!((s(sub.id) && s(iv.subId) === s(sub.id)) || sameSub(iv.sub, sub.name))) return;

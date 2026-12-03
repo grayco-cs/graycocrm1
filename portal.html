@@ -2,6 +2,24 @@
 <html lang="en">
 <head>
 <script src="/gc-address.js"></script>
+<script>/* patch SUBJOBS: a staff preview of a sub's / customer's portal (#sp= / #cp=) — read only, this tab only, nothing stored */
+(function(){ try {
+  var h = location.hash || '', m = /(?:^#|&)(sp|cp)=([A-Za-z0-9_-]{20,80})(?:&|$)/.exec(h); if (!m) return;
+  var P = window.__GC_PREVIEW__ = { kind: m[1] === 'sp' ? 'partner' : 'customer', token: m[2] };
+  var keep = { gc_portal_s: 1, gc_portal_t: 1, gc_portal_app: 1, gc_portal_dev: 1, gc_portal_g: 1 };
+  var g = Storage.prototype.getItem, st = Storage.prototype.setItem, rm = Storage.prototype.removeItem;
+  Storage.prototype.getItem = function(k){ if (this === window.localStorage && keep[k]) return k === 'gc_portal_s' ? P.token : null; return g.apply(this, arguments); };
+  Storage.prototype.setItem = function(k){ if (this === window.localStorage && keep[k]) return; return st.apply(this, arguments); };
+  Storage.prototype.removeItem = function(k){ if (this === window.localStorage && keep[k]) return; return rm.apply(this, arguments); };
+  history.replaceState(null, '', location.pathname + location.search + '#' + h.replace(/^#/, '').split('&').filter(function(x){ return !/^(sp|cp)=/.test(x); }).join('&'));
+  document.addEventListener('DOMContentLoaded', function(){
+    var b = document.createElement('div'); b.id = 'gcPreviewBar'; b.setAttribute('data-gc-preview', P.kind);
+    b.style.cssText = 'position:sticky;top:0;z-index:2147483001;background:#FFF4D6;color:#5B3B00;border-bottom:2px solid #D4A017;padding:8px 12px;font:600 14px system-ui,-apple-system,Arial;text-align:center';
+    b.textContent = '👁 Staff preview — exactly what this ' + (P.kind === 'partner' ? 'sub' : 'customer') + ' sees. Read only: nothing can be signed, paid, sent or uploaded from here. Ends in 15 minutes.';
+    document.body.insertBefore(b, document.body.firstChild);
+    var so = document.getElementById('signOut'); if (so) so.style.display = 'none';
+  });
+} catch (e) {} })();</script>
 <script>/* patch PORTALDOCS2: the "Sign in your GrayCo portal" e-mail link (#job=…&sign=<id>) — kept through sign-in, then the paper opens */try{var m=/[#&]sign=([A-Za-z0-9_.:%-]{3,120})/.exec(location.hash||'');if(m)sessionStorage.setItem('gc_sign_go',decodeURIComponent(m[1]));}catch(e){}</script>
 <script src="/portal-signup.js"></script>   <!-- PORTALSIGNUP: "New here? Sign up" (Customer / Subcontractor / Supplier / Other) -->
 <script>
@@ -1319,6 +1337,7 @@ function sessionBoot(){
   }, function(){ reconnect(sessionBoot); });
 }
 function boot(){
+if (window.__GC_PREVIEW__) { session = window.__GC_PREVIEW__.token; token = ''; return route(window.__GC_PREVIEW__.kind); }   /* patch SUBJOBS: a staff preview */
 if (GCG) { window.__GCG_WANT__ = true; if (window.GCGc) window.GCGc.start(); }
 else if (window.GCSignup && window.GCSignup.wants()) window.GCSignup.start();   /* PORTALSIGNUP: ?signup=… (a GrayCo sign-up link) / ?signup-confirm=… (the e-mail's button) */
 else if (token) {
