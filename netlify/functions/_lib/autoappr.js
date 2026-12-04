@@ -4,8 +4,9 @@
    The rules (pure: no network, no clock of its own — every caller passes nowMs):
      * From the start date (default 2027-02-01, Central), an item on ✅ Approvals (gc_kv gc_approval_queue, status 'waiting')
        that nobody approved, rejected or held goes out by itself 24 hours (the admin setting "hours") after it ENTERED the list
-       (createdAt), exactly as if it had been approved. An item that came in before the start date counts from the start date
-       (nothing that waited for weeks goes out the minute the rule begins: everybody gets the full 24 hours, and the reminder).
+       (createdAt), exactly as if it had been approved. patch GOLIVE2 (owner 12/4): ONLY an item CREATED on / after the start
+       date (00:00 Central) — a card that came in before it (a January card still waiting on Feb 1) never goes by itself; it
+       stays for a person to approve or dismiss (the old "counts from the start date → everything Tue Feb 2 8 AM" is gone).
      * Weekends and after hours: the owner's standing rule is no weekend notifications. A due time on Saturday / Sunday, or
        outside 8:00 AM–6:00 PM Central, moves to the next weekday 8:00 AM Central.
      * Never by itself ("needs a person"): the admin setting's exclusion list (defaults all ON) —
@@ -14,6 +15,8 @@
          payments payments and refunds (credits, payouts, charges);
          security items flagged security (and staff access / sign-in / portal sign-ups);
          legal   items flagged legal;
+       and always (GOLIVE2): the job-paid thank-you + Google review request (kind thank_you — a person always approves it) and a
+       lead's first e-mail (lead_first_contact — never a day late);
        and always: an item a person put ⏸ On hold, a rejected one (it is not waiting), owner money / permission kinds
        (office-kinds.js isAdminOnly: payroll, offer letters, referral credits, ad spend …), an item a PM approved as "don't
        send", the sub-contact card (someone must pick what to share), and one whose automatic send already failed once.
@@ -31,7 +34,7 @@ const NOTE = 'Auto-approved after 24 h (no answer)';
 const DEFAULTS = { on: true, start: '2027-02-01', hours: 24, exclude: { price: true, ads: true, payments: true, security: true, legal: true } };
 const OPEN_H = 8, CLOSE_H = 18, REMIND_MS = 4 * 3600e3, REMIND_OPEN_H = 7;
 const EXCL_LABEL = { price: '💲 price change', ads: 'paid ads / spends money', payments: 'payment or refund', security: 'security', legal: 'legal',
-  hold: '⏸ on hold', adminOnly: 'owner money / permission decision', noSend: 'a PM asked not to send it', choice: 'someone must pick what to share', failed: 'the automatic send failed' };
+  hold: '⏸ on hold', review: 'thank-you / review request — a person always approves it', late: 'a lead reply is never sent a day late', january: 'a January card — a person approves or dismisses it', adminOnly: 'owner money / permission decision', noSend: 'a PM asked not to send it', choice: 'someone must pick what to share', failed: 'the automatic send failed' };
 
 function s(v){ return v == null ? '' : String(v).trim(); }
 function low(v){ return s(v).toLowerCase(); }
@@ -98,6 +101,9 @@ function flagsOf(x){ return arr(x && x.flags).map(function(f){ return low(f && t
 function excluded(x, cfg){
   const c = cfgOf(cfg), k = low(x && x.kind), m = (x && x.meta) || {}, fl = flagsOf(x), t = s(x && x.title);
   if (x && x.onHold) return 'hold';
+  if (/thank_?you|review_req/.test(k)) return 'review';   /* patch GOLIVE2 */
+  if (k === 'lead_first_contact') return 'late';           /* patch GOLIVE2 */
+  if (m.january === true) return 'january';                /* patch GOLIVE2 JANUARY: a card made in January — a person approves or dismisses it */
   if (c.exclude.price && (RE.price.test(k) || m.priceChange === true || /^💲/.test(t))) return 'price';
   if (c.exclude.ads && (RE.ads.test(k) || fl.indexOf('ad-spend') >= 0 || m.paidAds === true || m.spends === true || m.adSpend === true)) return 'ads';
   if (c.exclude.payments && (RE.payments.test(k) || m.payment === true || m.refund === true)) return 'payments';
@@ -114,7 +120,8 @@ function dueAt(x, cfg){
   const c = cfgOf(cfg);
   if (!c.on || !x || x.status !== 'waiting' || excluded(x, c)) return 0;
   const made = Date.parse(s(x.createdAt)); if (!isFinite(made)) return 0;
-  return businessShift(Math.max(made, startMs(c)) + c.hours * 3600e3);
+  if (made < startMs(c)) return 0;   /* patch GOLIVE2: made before the start date → never by itself */
+  return businessShift(made + c.hours * 3600e3);
 }
 function isDue(x, cfg, nowMs){ const d = dueAt(x, cfg); return !!d && active(cfg, nowMs) && d <= nowMs; }
 /* the reminder for an item: ~4 h before it goes; weekdays 7 AM–6 PM Central (an 8:00 AM Monday item → 7 AM Monday) */

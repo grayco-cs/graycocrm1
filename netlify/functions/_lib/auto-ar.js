@@ -13,6 +13,7 @@ const A = require('./auto-common.js');
 const { s, low, num, usd, arr, ymd, esc, clip, pidOf, okEmail, daysBetween } = A;
 const STAGES = [7, 15, 30], CALL_DAYS = 45;
 const KIND = 'payment_reminder';
+function GL(){ return require('./golive.js'); }   /* patch GOLIVE2: the go-live cutoff */
 function isFinal(r){ return r.isFinal === true || r.final === true || /^final/i.test(s(r.drawType)) || /^final/i.test(s(r.draw)); }
 function historyJob(p){ return p.importedHistory === true || p.noSend === true || p.historyOnly === true; }
 /* patch OWNERDEC (owner 12/4): an invoice the CRM CREATED by itself from GrayCo's own invoice / pay application paper (DOCUNIFY:
@@ -51,6 +52,7 @@ async function run(opts){
   const today = A.central(now).ymd;
   const rep = { ok: true, day: today, queued: 0, calls: 0, noEmail: 0, skipped: 0, paused: 0, off: 0 };
   if (await A.paused()) return Object.assign(rep, { dataEntryMode: true });
+  try { await GL().loadCutoff(); } catch (e) {}
   const data = await C.crmData(true);
   const cur = await C.kvListRead(C.AQ_KEY);
   if (!cur) return { ok: false, error: 'approvals list unreadable' };
@@ -78,6 +80,9 @@ async function run(opts){
           note: (p.name ? s(p.name) + ' · ' : '') + 'Reminders went out at 7, 15 and 30 days. A call usually settles it.' });
       if (made) rep.calls++;
     }
+    /* patch GOLIVE2: an invoice made (or dated) before the go-live cutoff is never reminded by e-mail — the PM's call To-Do above stays */
+    const srcAt = GL().earliest(r.createdAt, r.created, r.savedAt, r.date || r.invoiceDate || r.invDate);
+    if (GL().isOld(srcAt, now)) { rep.beforeGoLive = (rep.beforeGoLive || 0) + 1; continue; }
     const stage = A.num(stageFor(days)); if (!stage) continue;
     const qid = 'appr_arrem_' + invId + '_' + stage;
     if (ids[qid] || waitingFor[invId]) { rep.skipped++; continue; }
@@ -92,7 +97,7 @@ async function run(opts){
       title: '⏰ Payment reminder (' + days + ' days late) — invoice #' + number + ' ' + usd(bal) + ' to ' + (client || to),
       subject: (stage >= 30 ? 'Past due: ' : stage >= 15 ? 'Second reminder: ' : 'Friendly reminder: ') + 'GrayCo invoice #' + number + ' — ' + usd(bal),
       html: letter(stage, o), attachments: [{ name: 'GrayCo Invoice ' + number + '.pdf', kind: 'pdf', invoiceId: invId }],
-      meta: { invoiceId: invId, invoiceNumber: number, stage: stage, daysLate: days, balance: bal, pmName: pm ? pm.name : '', by: 'auto-ar' } });
+      meta: { invoiceId: invId, invoiceNumber: number, stage: stage, daysLate: days, balance: bal, pmName: pm ? pm.name : '', by: 'auto-ar', sourceAt: isFinite(srcAt) ? new Date(srcAt).toISOString() : '' } });
     if (ok) { rep.queued++; ids[qid] = 1; waitingFor[invId] = 1; }
   }
   return rep;

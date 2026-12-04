@@ -548,10 +548,10 @@ async function sign(event, pid, body){
   if (pm && okEmail(pm.email)) pmMail = await resend({ to: pm.email, from: 'GrayCo CRM <office@grayco-cs.com>', subject: 'Signed: ' + label + ' — ' + jobTag(p, T), area: 'area:Portal',
     html: shell(jobName, '<p>' + esc(name) + ' signed the ' + esc(label.toLowerCase()) + ' <b>' + esc(T(r.title)) + '</b>' + (r.amount != null ? ' (' + esc(usd(r.amount)) + ')' : '') + ' in the customer portal (' + esc(central(at)) + ').</p>' + (pickLine ? '<p><b>' + esc(pickLine.trim()) + '</b></p>' : '') + '<p>The signed copy is in the job\'s documents in the CRM.</p>') });
   const to = custEmail(p);
-  if (okEmail(to)) custMail = await resend({ to: to, replyTo: pm && /@grayco-cs\.com$/i.test(pm.email) ? pm.email : '', subject: 'Your signed ' + label.toLowerCase() + ' — ' + jobTag(p, T),
+  if (okEmail(to)) custMail = await require('./_lib/golive.js').auto('signed_copy', () => resend({ to: to, replyTo: pm && /@grayco-cs\.com$/i.test(pm.email) ? pm.email : '', subject: 'Your signed ' + label.toLowerCase() + ' — ' + jobTag(p, T),
     html: shell(jobName, '<p>Hi ' + esc(GN().hi(p)) + ',</p><p>Thank you! You signed <b>' + esc(T(r.title)) + '</b> in your GrayCo Portal. Your copy is attached and is always in your portal.</p><p>Questions? Call ' + esc(pm ? pm.name : 'us') + (pm && pm.phone ? ' at ' + esc(pm.phone) : '') + ' or the office at ' + OFFICE_PHONE + '.</p>'),
-    attachments: [{ filename: docName.replace(/[^\w .()-]+/g, '-'), content: pdf.toString('base64') }] });
-  return { status: 200, out: { ok: true, ref: sigId, copy: !!docRef, emailed: !!custMail.ok, pmTold: !!pmMail.ok } };
+    attachments: [{ filename: docName.replace(/[^\w .()-]+/g, '-'), content: pdf.toString('base64') }] }), { pid: p.id, jobName: jobName });   /* patch GOLIVE2 JANUARY: in January the signed copy is a ✅ Approvals card */
+  return { status: 200, out: { ok: true, ref: sigId, copy: !!docRef, emailed: !!custMail.ok && !custMail.january, pmTold: !!pmMail.ok } };
 }
 async function decline(event, pid, body){
   const id = s(body.id); if (!ID_RE.test(id)) return { status: 400, out: { ok: false, error: 'Bad request' } };
@@ -644,7 +644,14 @@ async function pausedAnswer(r){
   try { const c = r && typeof r.clone === 'function' ? r.clone() : r; const j = c && typeof c.json === 'function' ? await c.json() : null; return !!(j && j.paused === true); } catch (e) { return false; }
 }
 const HELD_SAY = 'Held — ⏸ Data-entry mode is on, so the e-mail did not go out. Nothing is queued: the papers are in the customer\'s portal; send the e-mail again after data-entry mode is turned off.';
+/* patch GOLIVE2 (owner 12/4): the estimate follow-ups are TEXTS on day 3 and day 7 (_lib/estfollow.js — automatic, no approval, only
+   estimates sent on / after the go-live cutoff). The old day 2 / 5 / 10 e-mails below are disabled (kept for the record: runFollowupsMail). */
 async function runFollowups(opts){
+  opts = opts || {};
+  if (process.env.EST_FOLLOWUPS_OFF === '1') return { ok: true, off: true };
+  return require('./_lib/estfollow.js').run({ now: opts.now ? new Date(opts.now).getTime() : undefined });
+}
+async function runFollowupsMail(opts){   /* disabled (GOLIVE2) — not called */
   opts = opts || {};
   if (process.env.EST_FOLLOWUPS_OFF === '1') return { ok: true, off: true };
   const now = opts.now ? new Date(opts.now) : new Date(), nowIso = now.toISOString();
@@ -769,6 +776,6 @@ exports.handler = async function(event){
 };
 exports._ps = { requestMany: requestMany, request: request, sendFromPm: sendFromPm, pausedAnswer: pausedAnswer, papersHash: papersHash, HELD_SAY: HELD_SAY,   /* patch PORTALFIX */
   toSignCounts: toSignCounts, pushSignNew: pushSignNew, centralWeekday: centralWeekday,   /* patch PORTALFIX2 */
-  runFollowups: runFollowups, visible: visible, signedCopyPdf: signedCopyPdf, KEY: KEY, FU_KEY: FU_KEY, FU_DAYS: FU_DAYS, KINDS: KINDS, _reset: function(){ hits.clear(); writes.clear(); } };
+  runFollowups: runFollowups, runFollowupsMail: runFollowupsMail, visible: visible, signedCopyPdf: signedCopyPdf, KEY: KEY, FU_KEY: FU_KEY, FU_DAYS: FU_DAYS, KINDS: KINDS, _reset: function(){ hits.clear(); writes.clear(); } };
 
 /* LEGAL2-patch */

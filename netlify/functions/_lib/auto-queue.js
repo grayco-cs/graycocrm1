@@ -93,8 +93,19 @@ async function queue(body, who, I){
       if (prior) auto = 'first one approved by ' + s(((prior.approvals || []).filter(function(a){ return !a.auto; }).slice(-1)[0] || {}).by);
     }
   }
+  /* patch GOLIVE2 JANUARY (owner 12/4): in January nothing goes by itself — the appointment message waits on ✅ Approvals like the
+     rest, and carries the appointment time as its deadline (not approved by then → expired, never sent late). Without a time
+     (only the day) the deadline is 12:00 AM that day. */
+  let GLq = null; try { GLq = require('./golive.js'); await GLq.loadCutoff(); } catch (e) { GLq = null; }
+  if (auto && GLq && GLq.inJanuary()) auto = false;
+  let expiresAt;
+  if (K.appt && GLq) {
+    const ap = s(body.apptAt).split(/\s+/), d0 = /^\d{4}-\d{2}-\d{2}$/.test(ap[0]) ? ap[0] : (day ? day.slice(0, 4) + '-' + day.slice(4, 6) + '-' + day.slice(6, 8) : '');
+    const ms = d0 ? GLq.centralAt(d0, ap.slice(1).join(' ')) : NaN;
+    if (isFinite(ms)) expiresAt = new Date(ms).toISOString();
+  }
   const ok = await I.queueApproval({ id: qid, kind: kind, title: title, pid: pid, jobName: p.name, pm: pm, to: to, channel: sms ? 'sms' : 'email',
-    subject: clip(body.subject, 200), html: html, attachments: [], meta: { by: who.email, ref: ref, auto: !!auto, day: day || undefined } });
+    subject: clip(body.subject, 200), html: html, attachments: [], meta: { by: who.email, ref: ref, auto: !!auto, day: day || undefined, sourceAt: clip(body.sourceAt, 40) || undefined, expiresAt: expiresAt, expireWhy: expiresAt ? 'the appointment time passed' : undefined } });   /* patch GOLIVE2: the record's own date (a schedule item made / moved) — portal.js aqSend never sends one dated before the go-live cutoff */
   if (!ok) return { status: 502, out: { ok: false, error: 'Could not add it to the approvals list.' } };
   if (!auto) return { status: 200, out: { ok: true, id: qid, queued: true } };
   /* send it now, recorded on the list like an approval */

@@ -182,8 +182,9 @@ async function run(opts){
     const w = await writeUp(f);
     const cust = arr(d.customers).find(function(c){ return low(c.name || c.company) === low(p.client); }) || {};
     const email = s(p.clientEmail || p.customerEmail || cust.email), phone = s(p.clientPhone || p.customerPhone || cust.phone);
-    const wantMail = sw(p, 'weeklyEmail', defs, true) && sw(p, 'progressPosts', defs, true) && EMAIL_RE.test(email);
-    const wantText = sw(p, 'weeklyText', defs, false) && settings.text === true && /\d{7,}/.test(phone.replace(/\D/g, ''));
+    /* patch GOLIVE2 (owner 12/4): the weekly update is PORTAL ONLY — posted in the customer's portal when approved, never e-mailed
+       or texted. The company default for weekly e-mail is OFF (and aqSend never e-mails a weekly_update, whatever a job says). */
+    const wantMail = false, wantText = false; void email; void phone;
     const pmU = await C.pmByName(p.pm);
     const text = postText(f, w);
     const ok = await C.queueApproval({ id: qid, kind: 'weekly_update', pid: pid, jobName: p.name, pm: pmU, to: wantMail ? email : 'Customer portal — ' + (s(p.client) || 'customer'),

@@ -73,8 +73,10 @@ exports.handler = async function (event) {
     const rep = (await AUTO.gate('final_invoice_reminders')) || await portal._core.runReminders({});
     rep.invoiceMail = invoiceMail;
     try { rep.notices = (await AUTO.gate('portal_docs_notice')) || await portal._core.notifyAll({}); } catch (e) { rep.notices = { error: String(e && e.message || e) }; }
-    /* patch AUTO5: estimate follow-ups — day 2 (approval), day 5 and day 10 (the approved text, by themselves) */
+    /* patch AUTO5 → GOLIVE2: estimate follow-up TEXTS on day 3 and day 7 (no approval; _lib/estfollow.js) — the old e-mails are gone */
     try { rep.estFollowups = (await AUTO.gate('estimate_followups')) || await require('./portal-sign.js')._ps.runFollowups({}); } catch (e) { rep.estFollowups = { error: String(e && e.message || e) }; }
+    /* patch GOLIVE2: a receipt for every recorded customer payment dated on / after the go-live cutoff (weekdays 8 AM–6 PM) */
+    try { rep.receipts = await portal._core.receiptSweep({}); } catch (e) { rep.receipts = { error: String(e && e.message || e) }; }
     /* patch PORTALAPP: app pushes held through the customer quiet hours (7 PM–7 AM Central) go now — one per job */
     try { rep.appPush = (await AUTO.gate('customer_app_push')) || await require('./_lib/capp.js').flushHeld(portal._core); } catch (e) { rep.appPush = { error: String(e && e.message || e) }; }
     try { console.log('[portal-reminders]', JSON.stringify({ sent: rep.sent, reminded: rep.reminded, todos: rep.todos, skipped: rep.skipped, paused: rep.paused })); } catch (e) {}

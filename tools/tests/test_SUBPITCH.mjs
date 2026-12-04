@@ -123,7 +123,7 @@ const nothingSent = () => !SMS.length && !CALLS.length && !MAIL.length && !appro
   console.log('— 4. real customers and bid invitations still flow');
   world();
   r = await web({ type: 'estimate', name: 'Mary Real', phone: '(901) 555-0111', email: 'mary@example.test', message: 'I need a quote for a kitchen remodel', city: 'Bartlett', page: 'https://grayco-cs.com/contact' });
-  ok(inbox().length === 1 && approvals().some(x => x.kind === 'lead_first_contact') && !store().list.length, 'a kitchen remodel quote → a lead with its first-contact approval', { i: inbox().length, a: approvals().map(x => x.kind) });
+  ok(inbox().length === 1 && !approvals().some(x => x.kind === 'lead_first_contact') && !store().list.length, 'a kitchen remodel quote → a lead (no first-contact e-mail card — patch GOLIVE2, owner 12/4: never a day late)', { i: inbox().length, a: approvals().map(x => x.kind) });
   world();
   r = await web({ type: 'commercial', name: 'Pat GC', company: 'ABC Builders', phone: '(901) 555-0112', email: 'pat@abcbuilders.test', message: REAL[2], page: 'https://grayco-cs.com/commercial' });
   ok(inbox().length === 1 && !store().list.length, 'a GC inviting us to bid → still a lead (its own routing)', { i: inbox().map(x => x.title), s: store().list });

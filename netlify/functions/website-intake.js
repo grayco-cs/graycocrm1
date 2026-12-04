@@ -378,7 +378,11 @@ async function autoReply(f, id, extra){
   if (env('WEBSITE_AUTO_REPLY') === '0') return { off: true };
   if (!isEmail(f.email)) return { why: 'no e-mail address' };
   const m = replyFor(f, extra);
-  if (env('PORTAL_AUTO_EMAIL') === '1') {
+  /* patch GOLIVE2 (owner 12/4): a lead's "we received your request" e-mail is never sent a day late — not at all (the lead's first
+     TEXT covers it). LEAD_FIRST_EMAIL=now on Netlify sends it at once instead (never through ✅ Approvals). Job applicants unchanged. */
+  const leadNow = f.type !== 'careers' && env('LEAD_FIRST_EMAIL') === 'now';
+  if (f.type !== 'careers' && !leadNow) return { off: true, why: 'no lead e-mail (owner 12/4: the lead text covers it)' };
+  if (leadNow || env('PORTAL_AUTO_EMAIL') === '1') {
     const key = env('RESEND_API_KEY'); if (!key) return { why: 'RESEND_API_KEY is not set' };
     try {
       const r = await fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
