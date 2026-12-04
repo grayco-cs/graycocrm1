@@ -79,7 +79,7 @@ try {
   ok(k1 && k1.est === 'EV1' && k1.docs.length >= 1 && /Proposal|Contract/i.test(k1.docs[0]), 'the job\'s packet: its newest estimate + the papers from the existing templates', k1);
   const c1 = await A.ev(() => { const h = window._gcEstFlow.card('P1'); return h && { h3: (h.querySelector('h3') || {}).textContent, dl: !!h.querySelector('[data-gcef-a="dlall"]'), pr: !!h.querySelector('[data-gcef-a="prall"]'), each: h.querySelectorAll('[data-gcef-a="dl"]').length, lic: !!h.querySelector('[data-gcef-lic]') }; });
   ok(c1 && /Paperwork/.test(c1.h3) && c1.dl && c1.pr && c1.each >= 1, 'the 📄 Paperwork card: ⬇ Download all, 🖨 Print all, ⬇ / 🖨 each', c1);
-  ok(c1 && c1.lic, 'an admin sees the license-by-state reminder on the card (the list is empty)', c1);
+  ok(c1 && !c1.lic, 'patch ESTFIX: the licenses come from the company setup → no license reminder on the card', c1);
   const all1 = await A.ev(() => window._gcEstFlow.makeAll('P1'));
   ok(/PROPOSAL &amp; CONTRACT|PROPOSAL & CONTRACT/.test(all1) && !/crm\.grayco-cs\.com\/portal/.test(all1), 'the whole packet as one printable page (the proposal in it, no crm link)');
   SIGN.length = 0;
