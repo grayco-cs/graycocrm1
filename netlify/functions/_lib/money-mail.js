@@ -125,6 +125,23 @@ async function fromEmail(mail, kind, deps){
     cameTo: cameTo, vias: [via0], mids: mid0 ? [mid0] : [] };   /* patch INVMAIL */
   /* patch MONEY: receipts and QuickBooks client invoices are read and placed too (receipt → an Expense on the job its PO / address
      names; client invoice → ▥ Invoices) — the same reader, job match and duplicate check as a sub invoice */
+  /* patch ACCTSIMPLE: a supplier's monthly STATEMENT (ABC Supply and the like) is kept as kind 'statement' — never read as a new
+     bill (a statement only groups bills the CRM already has: no cost counted twice). The CRM makes a DRAFT supplier statement
+     from it (Accounting → 🧾 Supplier statements, "📧 from e-mail") and matches each line to its bill / job (_lib/stmt-read.js). */
+  if (kind === 'sub_invoice' && !deps.noStatement) {
+    try {
+      let stx = '';
+      for (const f of keep) { const k = SI().kindOf(f.name, f.type); if (/^(pdf|csv|xlsx|xls|txt)$/.test(k)) { try { stx += '\n' + s(SI().textOf(f.buf, k)); } catch (e) {} } if (stx.length > 80000) break; }
+      let senders = []; try { senders = deps.stmtSenders ? (await deps.stmtSenders()) || [] : []; } catch (e) { senders = []; }
+      const SR = require('./stmt-read.js'), src = stx.trim() ? stx : body;
+      const det = SR.detect(src, { subject: mail.subject, fileName: files.map(function(f){ return f.name; }).join(' '), from: rec.from, senders: senders });
+      if (det.yes) {
+        const sm = SR.summary(src);
+        kind = 'statement'; rec.kind = 'statement';
+        rec.stmt = { text: src.slice(0, 40000), stmtDate: sm.stmtDate, total: sm.total, lines: sm.lines.length, why: det.why.slice(0, 6), vendor: rec.fromName || rec.from, at: rec.at };
+      }
+    } catch (e) {}
+  }
   let data = {};
   if (kind === 'sub_invoice' || kind === 'receipt' || kind === 'client_invoice') {
     try { data = deps.crmData ? (await deps.crmData()) || {} : {}; } catch (e) { data = {}; }
@@ -162,7 +179,7 @@ async function fromEmail(mail, kind, deps){
   if (!w.ok) throw new Error('could not save it (' + (w.error || 'busy') + ')');
   if (twin2) return { ok: true, kind: kind, id: twin2, already: true, sameAs: twin2, cameTo: cameTo };
   if (pgFlag && !w.unchanged) { try { await (deps.poGuard || require('./poguard.js').flagMail)(rec, {}); } catch (e) {} }   /* patch POGUARD: never stops the intake */
-  return { ok: true, kind: kind, id: id, files: files.length, noPo: pgFlag || undefined, already: !!w.unchanged, cameTo: cameTo, route: rec.si ? rec.si.route : undefined, why: rec.si ? rec.si.why : undefined,
+  return { ok: true, kind: kind, id: id, files: files.length, statement: kind === 'statement' || undefined, noPo: pgFlag || undefined, already: !!w.unchanged, cameTo: cameTo, route: rec.si ? rec.si.route : undefined, why: rec.si ? rec.si.why : undefined,
     jobId: rec.si && rec.si.job ? s(rec.si.job.pid) : undefined, job: rec.si && rec.si.job ? s(rec.si.job.name || rec.si.job.address).slice(0, 80) : undefined };
 }
 /* the office@ mailbox (patch SUBINV): which money inbox a mailbox e-mail belongs to ('' = none) */

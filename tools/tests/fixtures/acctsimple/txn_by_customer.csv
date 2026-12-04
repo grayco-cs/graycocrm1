@@ -1,0 +1,13 @@
+Demo Builders LLC (made-up test data)
+Transaction List by Customer
+"October 1 - December 4, 2026"
+
+,Date,Transaction type,Num,Posting,Memo/Description,Account,Amount
+Lee Demo,,,,,,,
+,10/12/2026,Invoice,1043,Yes,Bath draw 1,Accounts Receivable (A/R),"3,000.00"
+,10/30/2026,Payment,,Yes,Payment on invoice 1043,Undeposited Funds,"1,000.00"
+Total for Lee Demo,,,,,,,"4,000.00"
+Pat Demo,,,,,,,
+,10/05/2026,Invoice,1042,Yes,Kitchen draw 1,Accounts Receivable (A/R),"5,000.00"
+,10/20/2026,Payment,4471,Yes,inv 1042,Undeposited Funds,"2,000.00"
+Total for Pat Demo,,,,,,,"7,000.00"
