@@ -2994,6 +2994,7 @@ async function sendLink(pid, event, who){
   if (!jaAllows(data, p, 'portalLink')) return { ok: true, skipped: 'the portal link is turned off for this job', off: 'portalLink' };   /* patch JA */
   if (!jaAllows(data, p, 'portalInvite')) return { ok: true, skipped: 'the portal invite is turned off for this job', off: 'portalInvite' };
   if (!isNewJob(p, now)) return { ok: true, skipped: 'not a new job' };
+  try { if (await require('./_lib/welcome.js').covers(pid)) return { ok: true, skipped: 'the customer welcome carries this job\'s portal link (patch WELCOME)' }; } catch (e) {}   /* patch WELCOME: never a second portal e-mail */
   const token = await createFor(pid, who || 'auto: new job');
   const rr = await fetch(sbUrl() + '/rest/v1/gc_portal?select=sent_at,sent_via,link_todo_at&token=eq.' + encodeURIComponent(token), { headers: H() });
   const row = rr.ok ? ((await rr.json()) || [])[0] || {} : {};

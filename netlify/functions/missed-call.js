@@ -468,6 +468,9 @@ async function inboundSms(p){
   if (S.HELP.test(body) && !menuLine0) { out.help = optedOut ? { skipped: 'opted out' } : await require('./_lib/custquiet.js').run('reply', () => sendSms(ph, S.HELP_TEXT, lnTo ? '+1' + lnTo.number : '')); return out; }   /* patch CUSTQUIET: the HELP answer carriers require goes at once */
   /* patch SUBTXT: an answer to a sub's schedule text — Y → ✓ Confirmed; anything else → the job's PM at once (push, 🔴 To-Do, e-mail) */
   try { const sh = await require('./sub-texts.js')._lib.handleReply(ph, body, at); if (sh && sh.handled) { out.subText = { confirmed: !!sh.confirmed, issue: !!sh.issue, key: sh.key }; return out; } } catch (e) { out.subTextError = s(e && e.message); }
+  /* patch WELCOME: a customer answering an appointment notice — C / confirm / yes / ok / 👍 → ✓ Confirmed (no PM text); anything else →
+     the person coming (else the PM) is texted at once + ⚠ Customer replied on the job's messages. Never an automatic reply to them. */
+  try { const wr = await require('./_lib/welcome.js').handleReply(ph, body, at); if (wr && wr.handled) { out.welcomeReply = { confirmed: !!wr.confirmed, replied: !!wr.replied, apptId: wr.apptId, pmTexted: !!(wr.pmText && wr.pmText.ok) }; return out; } } catch (e) { out.welcomeReplyError = s(e && e.message); }
   let data = {};
   try { data = await core().kvRead(['projects', 'customers', 'subs', 'vendors', 'leads', 'schedule', 'users', 'gc_deleted_projects', 'gc_team_settings', 'invs', 'invoices']); } catch (e) {}
   let who = S.match(data, ph);
