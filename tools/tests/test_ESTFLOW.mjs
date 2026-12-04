@@ -104,7 +104,7 @@ try {
   const roof = await A.ev(() => { const P = window._gcPropTerms, E = (window._gcEstimatesState || window._crm.estimates).find(x => x.id === 'EV1'), on = e => P.state(e).items.filter(x => x.on && x.addon === 'Roofing').map(x => x.id);
     return { roof: on(E), bath: on(Object.assign({}, E, { lines: [{ cat: 'Tile', desc: 'Tile shower walls', qty: 1, unit: 'LS', unitPrice: 4200, charge: 4200 }], totalCharge: 4200 })) }; });
   ok(roof.roof.length >= 3 && roof.roof.includes('rf_x_deck') && !roof.roof.includes('rf_x_drip') && roof.bath.length === 0, 'the Roofing add-on: ticked on a roofing estimate (drip edge priced → its line unticked), not on a bathroom', roof);
-  ok(/TN #85034 BCB · AR #0486990627 · MS #27769/.test(h1) && !/License #TEST/.test(h1), 'licenses by state empty → the license line printed today');
+  ok(/TN License #85034 BCB/.test(h1) && !/License #TEST/.test(h1), 'patch ESTFIX (owner 12/4: "license numbers are already in here"): the TN job prints the TN license from the company setup', (h1.match(/[A-Z]{2} License #[^<]{0,20}/g) || []));
   ok(!/\bcost\b[^.]*\$75/i.test(txt1) && !/data-pr-cost/.test(h1), 'no staff cost on the customer\'s paper');
 
   console.log('3. ONE portal + review strip');
@@ -190,7 +190,7 @@ try {
 
   console.log('6. environmental required forms');
   const n5 = await A.ev(() => { const G = window._gcJobGate, p = window._crm.projects.find(x => x.id === 'P5'); return { g: G.gates(p).map(g => ({ id: g.id, none: g.none, b: g.blocked })), h: G.html(p) }; });
-  ok(n5.g.length === 1 && n5.g[0].none && !n5.g[0].b && /data-jg="none"/.test(n5.h) && /Upload your environmental required forms/.test(n5.h), 'none uploaded → the admin\'s inline "upload your environmental required forms" note (no block)', n5);
+  ok(n5.g.length === 1 && n5.g[0].none && !n5.g[0].b && /data-jg="none"/.test(n5.h) && /Fill in the Lead &amp; asbestos card/.test(n5.h) && !/Upload your environmental/.test(n5.h), 'patch ESTFIX (owner 12/4: "environmental forms should be in here too"): the card not filled in → "fill in the ☣️ Lead & asbestos card" note (no block, no upload nag)', n5);
   const fx = await A.ev(() => { const L = window._gcCompanyLib, st0 = L.state; window.__jgStub = [{ id: 'D1', slot: 'envf_rrp', ref: 'r/rrp.pdf', name: 'renovate-right.pdf', at: '2026-12-01' }, { id: 'D2', slot: 'envf_lbp', ref: 'r/lbp.pdf', name: 'lbp.pdf', at: '2026-12-01' }, { id: 'D3', slot: 'envf_asb', ref: 'r/asb.pdf', name: 'asb.pdf', at: '2026-12-01' }];
     L.state = function(){ const s = st0.apply(this, arguments) || {}; return Object.assign({}, s, { docs: window.__jgStub }); }; return window._gcJobGate.forms().map(f => f.id); });
   ok(fx.length === 3, 'three official forms uploaded (made-up files) in ☣️ Environmental required forms', fx);
@@ -218,10 +218,10 @@ try {
   const up = await A.ev(() => { const P = window._gcPropTerms, U = P.unitPrices(), g = id => U.find(u => u.id === id); return { n: U.length, osb: [g('osbSheet').charge, g('osbSheet').cost], ice: [g('r_iws').charge, g('r_iws').unit, g('r_iws').confirm], labor: g('g_labor').charge, dry: [g('g_dry').charge, g('g_dry_sub').charge], paint: [g('g_paint_sub').charge, g('g_paint_gc').charge, g('g_paint_mat').charge, !!g('g_paint_mat').confirm], gut: [g('r_gut5').charge, g('r_gut6').charge, g('r_down').charge], co: P.coMarkup({}), after: g('g_after').charge, mit: P.mitPricing, costs: U.filter(u => u.cost != null).map(u => u.id), rem: P.licReminder() }; });
   ok(up.osb[0] === 100 && up.osb[1] === 75 && JSON.stringify(up.costs) === '["osbSheet"]', 'decking $100 a sheet (cost $75 — the only known cost)', up);
   ok(up.ice[0] === 200 && up.ice[1] === 'square' && /confirm unit/.test(up.ice[2]) && up.labor === 90 && JSON.stringify(up.dry) === '[100,65]' && JSON.stringify(up.paint) === '[0.5,1,2,true]' && JSON.stringify(up.gut) === '[11,14,150]' && up.co === 20 && up.after === null && /Xactimate/.test(up.mit), 'the owner\'s unit prices (ice & water marked "confirm unit", paint with material "confirm", after-hours per job, mitigation from Xactimate)', up);
-  ok(!!up.rem, 'license numbers not entered → the admin reminder', up.rem);
+  ok(!up.rem, 'patch ESTFIX: the licenses come from the company setup → no "not entered" reminder', up.rem);
   await A.ev(() => window._gcPropTerms.editor()); await sleep(500);
   const ed = await A.ev(() => { const o = document.querySelector('.gcpr-ov'); return o && { osb: !!o.querySelector('[data-pr-price="osbSheet"]:not([disabled])'), cost: !!o.querySelector('[data-pr-cost="osbSheet"]'), lic: !!o.querySelector('[data-pr-lic="TN"]'), rem: !!o.querySelector('[data-pr-lic-remind]'), conf: o.querySelectorAll('[data-pr-confirm]').length, nc: !!o.querySelector('[data-pr-nc-owner]') }; });
-  ok(ed && ed.osb && ed.cost && ed.lic && ed.rem && ed.conf === 2 && ed.nc, 'the admin\'s editor: unit prices with cost, licenses by state + reminder, "confirm" marks, "needs owner\'s percentages"', ed);
+  ok(ed && ed.osb && ed.cost && ed.lic && !ed.rem && ed.conf === 2 && ed.nc, 'the admin\'s editor: unit prices with cost, licenses by state (filled from the company setup, no reminder), "confirm" marks, "needs owner\'s percentages"', ed);
   await A.ev(() => { const o = document.querySelector('.gcpr-ov'), set = (sel, v) => { const i = o.querySelector(sel); i.value = v; i.dispatchEvent(new Event('input', { bubbles: true })); }; set('[data-pr-price="osbSheet"]', '110'); set('[data-pr-lic="TN"]', 'TEST-LIC-1'); o.querySelector('[data-pr-save]').click(); });
   await H.waitFor(A, () => /Saved/.test((document.querySelector('.gcpr-ov [data-pr-msg]') || {}).textContent || ''), null, 8000);
   const kv = H.cget('gc_prop_terms');

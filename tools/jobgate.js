@@ -4,7 +4,7 @@
    Owner 12/4:
    • Environmental (lead / asbestos): "there are certain documents they have to sign to do work." The customer signs the state- and
      federally-required forms before work starts. GrayCo never writes that text: an admin uploads each OFFICIAL form once in
-     Company documents → ☣️ Environmental required forms (slots below, shipped EMPTY — owner to upload the official forms), each
+     Company documents → ☣️ Environmental required forms (optional EXTRAS — the default forms are the ☣️ Lead & asbestos papers, patch ESTFIX), each
      with "must be signed by the customer before work starts". On every environmental job:
        – the 📄 Paperwork packet lists them (⬇ / 🖨 for a wet signature) and the job's portal gets them to sign with the proposal
          (portal-sign, portal only — nothing e-mailed);
@@ -92,15 +92,21 @@ function signed(p, f){
   var w = p.envForms && p.envForms[f.id]; if (w && w.signed) return true;
   return reqs(s(p.id)).some(function(r){ return s(r.refId) === refOf(p.id, f.id) && r.status === 'signed'; });
 }
+/* patch ESTFIX (owner 12/4: "environmental forms should be in here too"): the forms are the CRM's own ☣️ Lead & asbestos papers
+   (patch LEADASB — Lead 01 / 02, Asbestos 01 before work starts), tracked on the job's ☣️ Lead & asbestos card with ✓ Given.
+   Forms uploaded to Company documents → ☣️ Environmental required forms are extras on top (none needed). */
+var LA_FILE = '/company-docs/01667c529f454cf1/', LA_DOCS = { L01: ['Lead 01 — Renovate Right acknowledgment', 'GrayCo_Lead_01_PreRenovation_Pamphlet_Acknowledgment.docx'], L02: ['Lead 02 — Child-occupied facility notice', 'GrayCo_Lead_02_Child_Occupied_Facility_Notice.docx'], A01: ['Asbestos 01 — Disclosure & acknowledgment', 'GrayCo_Asbestos_01_Customer_Disclosure_Acknowledgment.docx'] };
+function laPapers(p){ var N = []; try { N = W._gcLeadAsb && W._gcLeadAsb.need ? W._gcLeadAsb.need(p) || [] : []; } catch (e) {} return N.filter(function(x){ return x && LA_DOCS[x.k]; }).map(function(x){ return { id: 'la_' + x.k, title: LA_DOCS[x.k][0], file: LA_FILE + LA_DOCS[x.k][1], must: true, la: true, signed: !!x.given }; }); }
+function laFilled(p){ var a = p && p.leadAsb; return !!(a && typeof a === 'object' && (a.yearBuilt || a.leadFound || a.asbFound || a.disturbsPaint != null || a.none)) || !!(p && p.yearBuilt); }
 /* ── the gates of a job ── */
 function depositPaid(p){ try { return !!(W._gcPropTerms && W._gcPropTerms.depositPaid && W._gcPropTerms.depositPaid(p)); } catch (e) { return false; } }
 function gates(p){
   if (!p) return [];
   var out = [], ov = p.gateOverride || {}, k = kind(p);
   if (k === 'environmental') {
-    var F = forms().filter(function(f){ return f.must; }), n = F.filter(function(f){ return signed(p, f); }).length;
-    if (!F.length) out.push({ id: 'envforms', blocked: false, none: true, text: 'Upload your environmental required forms', forms: [] });
-    else out.push({ id: 'envforms', blocked: n < F.length && !ov.envforms, over: n < F.length && ov.envforms ? ov.envforms : null, text: '⛔ Required environmental forms not signed (' + (F.length - n) + ' of ' + F.length + ')', field: 'Do not start — forms not signed', forms: F.map(function(f){ return Object.assign({ signed: signed(p, f) }, f); }) });
+    var F = laPapers(p).concat(forms().filter(function(f){ return f.must; }).map(function(f){ return Object.assign({ signed: signed(p, f) }, f); })), n = F.filter(function(f){ return f.signed; }).length;
+    if (!F.length) { if (!laFilled(p)) out.push({ id: 'envforms', blocked: false, none: true, text: 'Fill in the ☣️ Lead & asbestos card', forms: [] }); }
+    else out.push({ id: 'envforms', blocked: n < F.length && !ov.envforms, over: n < F.length && ov.envforms ? ov.envforms : null, text: '⛔ Required environmental forms not signed (' + (F.length - n) + ' of ' + F.length + ')', field: 'Do not start — forms not signed', forms: F });
   }
   if (p.drawPlan && p.drawPlan.key === 'nc') {
     var paid = depositPaid(p);
@@ -139,7 +145,7 @@ function fileUrl(docId){
 /* 📄 Paperwork: the environmental forms of the job (estflow docsFor) */
 function packetDocs(p){
   if (!p || kind(p) !== 'environmental') return [];
-  return forms().map(function(f){ return { id: f.id, name: 'Required form — ' + f.title + (f.must ? ' (sign before work starts)' : ''), env: true, make: function(){ return fileUrl(f.docId).then(function(u){ if (!u) return ''; return '<!doctype html><html><head><meta charset="utf-8"><title>' + esc(f.title) + '</title><style>html,body{margin:0;height:100%}embed{width:100%;height:100%;border:0}</style></head><body data-gc-envform="' + esc(f.id) + '"><embed src="' + esc(u) + '" type="application/pdf"><p style="font:12px Arial;padding:6px"><a href="' + esc(u) + '">' + esc(f.name) + '</a></p></body></html>'; }); } }; });
+  return laPapers(p).map(function(f){ return { id: f.id, name: 'Required form — ' + f.title + ' (sign before work starts)', env: true, href: f.file, make: function(){ return Promise.resolve('<!doctype html><html><head><meta charset="utf-8"><title>' + esc(f.title) + '</title></head><body data-gc-envform="' + esc(f.id) + '" style="font:14px Arial;padding:16px"><p>' + esc(f.title) + '</p><p><a href="' + esc(f.file) + '" download>⬇ Download the form (Word)</a></p></body></html>'); } }; }).concat(forms().map(function(f){ return { id: f.id, name: 'Required form — ' + f.title + (f.must ? ' (sign before work starts)' : ''), env: true, make: function(){ return fileUrl(f.docId).then(function(u){ if (!u) return ''; return '<!doctype html><html><head><meta charset="utf-8"><title>' + esc(f.title) + '</title><style>html,body{margin:0;height:100%}embed{width:100%;height:100%;border:0}</style></head><body data-gc-envform="' + esc(f.id) + '"><embed src="' + esc(u) + '" type="application/pdf"><p style="font:12px Arial;padding:6px"><a href="' + esc(u) + '">' + esc(f.name) + '</a></p></body></html>'; }); } }; }));
 }
 /* the forms to the customer's portal (to sign, with the proposal — portal only, nothing e-mailed) */
 function postForms(pid){
@@ -159,11 +165,11 @@ function html(p){
   var G = gates(p); if (!G.length) return '';
   var r = myRole(), staff = ['admin', 'pm', 'office', 'estimator'].indexOf(r) >= 0, out = [];
   G.forEach(function(g){
-    if (g.none) { if (r === 'admin') out.push('<div class="gcjg note" data-jg="none"><b>☣️ Upload your environmental required forms</b><div class="m">This is an environmental job and no required forms are uploaded yet — Company documents → ☣️ Environmental required forms (owner to upload the official forms).</div><div class="a"><button type="button" data-jg-a="folder">Open the folder</button></div></div>'); return; }
+    if (g.none) { if (staff) out.push('<div class="gcjg note" data-jg="none"><b>☣️ Fill in the Lead &amp; asbestos card</b><div class="m">This is an environmental job — fill in the ☣️ Lead &amp; asbestos card on this job (year built, lead / asbestos found). Its papers (Lead 01, Asbestos 01, …) are the forms the customer signs before work starts.</div></div>'); return; }
     if (!g.blocked && !g.over) return;
     if (!staff) { if (g.blocked) out.push('<div class="gcjg" data-jg="' + g.id + '" data-jg-field="1"><b>⛔ ' + esc(g.field) + '</b></div>'); return; }
     var h = '<div class="gcjg' + (g.over ? ' ok' : '') + '" data-jg="' + g.id + '"><b>' + (g.over ? '✓ ' + esc(g.text.replace(/^⛔ /, '')) + ' — overridden by ' + esc(g.over.by) + ': ' + esc(g.over.why) : esc(g.text)) + '</b>';
-    if (g.id === 'envforms') h += g.forms.map(function(f){ return '<div class="f"><span>' + (f.signed ? '✅ ' : '✍️ ') + esc(f.title) + (f.signed ? ' — signed' : ' — not signed') + '</span>' + (f.signed ? '' : '<label class="up">⬆ Signed copy<input type="file" accept="application/pdf,image/*" data-jg-wet="' + esc(f.id) + '" data-jg-pid="' + esc(p.id) + '" hidden></label>') + '</div>'; }).join('') + '<div class="m">In the customer\'s portal to sign with the proposal; 📄 Paperwork has them to print for a wet signature.</div>';
+    if (g.id === 'envforms') h += g.forms.map(function(f){ return '<div class="f"><span>' + (f.signed ? '✅ ' : '✍️ ') + esc(f.title) + (f.signed ? (f.la ? ' — given' : ' — signed') : (f.la ? ' — not given yet' : ' — not signed')) + '</span>' + (f.la ? (f.signed ? '' : '<a href="' + esc(f.file) + '" download>📄 Form</a>') : f.signed ? '' : '<label class="up">⬆ Signed copy<input type="file" accept="application/pdf,image/*" data-jg-wet="' + esc(f.id) + '" data-jg-pid="' + esc(p.id) + '" hidden></label>') + '</div>'; }).join('') + '<div class="m">Lead / asbestos papers: mark ✓ Given on the ☣️ Lead &amp; asbestos card once signed. Uploaded extra forms go to the customer\'s portal with the proposal; 📄 Paperwork has them all to print.</div>';
     if (g.blocked && r === 'admin') h += '<div class="a"><input type="text" data-jg-why placeholder="Reason to start anyway" aria-label="Reason"><button type="button" data-jg-a="override" data-jg-gate="' + g.id + '" data-jg-pid="' + esc(p.id) + '">Override (admin)</button></div>';
     out.push(h + '</div>');
   });

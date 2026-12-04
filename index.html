@@ -275597,6 +275597,8 @@ var UNIT = [
   { id: 'g_haul', g: 'General', label: 'Haul-off', unit: 'dump-trailer load', charge: 350 },
   { id: 'g_permit', g: 'General', label: 'Permits', unit: 'at cost', charge: null, note: 'at cost, paid directly by the homeowner, no markup (the proposal says so)' },
   { id: 'g_comark', g: 'General', label: 'Change-order markup', unit: '%', charge: 20, note: 'default; editable per job' },
+  { id: 'g_ncres', g: 'General', label: 'New construction — homes (cost plus)', unit: '%', charge: 15, note: 'over cost (owner 12/4)' },
+  { id: 'g_nccom', g: 'General', label: 'New construction — commercial (cost plus, + general conditions)', unit: '%', charge: 10, note: 'over cost, plus a general conditions line (owner 12/4)' },
   { id: 'g_dry', g: 'General', label: 'Drywall', unit: 'sheet', charge: 100 },
   { id: 'g_dry_sub', g: 'General', label: 'Drywall — Commercial, GrayCo as subcontractor', unit: 'sheet', charge: 65 },
   { id: 'g_paint_sub', g: 'General', label: 'Paint labor — GrayCo as subcontractor', unit: 'sf', charge: 0.5 },
@@ -275616,13 +275618,18 @@ function setCoMarkup(pid, pct){ if (!(num(pct) >= 0) || s(pct) === '') return fa
 /* licenses by state (admin list; owner 12/4: the paperwork shows the license for the state the project is in). The list starts EMPTY —
    GrayCo enters its own numbers; until a state has one, the paperwork keeps the license line it prints today. */
 var STATES = { tennessee: 'TN', arkansas: 'AR', mississippi: 'MS', alabama: 'AL', kentucky: 'KY', missouri: 'MO', georgia: 'GA', louisiana: 'LA', texas: 'TX' };
-function licList(){ var sv = S.saved || lsGet(LS) || {}, L = sv.licenses && typeof sv.licenses === 'object' ? sv.licenses : {}, o = {}; Object.keys(L).forEach(function(k){ if (/^[A-Z]{2}$/.test(k) && s(L[k])) o[k] = s(L[k]); }); return o; }
+/* patch ESTFIX (owner 12/4: "license numbers are already in here many times"): the company setup's license line (GC_BRAND.licenses,
+   e.g. "TN License #… · AR License #… · MS License #…") fills every state it names; an admin entry here overrides it. */
+function coLic(){ var o = {}, t = ''; try { t = s((W.GC_BRAND || {}).licenses) || s(W.GC_LICENSE); } catch (e) {} var re = /\b(TN|AR|MS|AL|KY|MO|GA|LA|TX|FL|OK|SC|NC|VA|IL|IN|OH)\s+(?:License\s*)?(?:No\.?|#)\s*([^·|;\n]+)/g, m; while ((m = re.exec(t))) { var v = s(m[2]).replace(/[\s,]+$/, ''); if (v && !o[m[1]]) o[m[1]] = v; } return o; }
+function licList(){ var sv = S.saved || lsGet(LS) || {}, L = sv.licenses && typeof sv.licenses === 'object' ? sv.licenses : {}, o = coLic(); Object.keys(L).forEach(function(k){ if (/^[A-Z]{2}$/.test(k) && s(L[k])) o[k] = s(L[k]); }); return o; }
 function stateOf(p){
   if (!p) return ''; var st = s(p.state || p.jobState).toUpperCase(); if (/^[A-Z]{2}$/.test(st)) return st;
   var a = s(p.address || p.jobAddress || p.siteAddress || p.location), m = /\b([A-Z]{2})\b[\s,.]*\d{5}(?:-\d{4})?\s*$/.exec(a) || /,\s*([A-Z]{2})\s*$/.exec(a) || /\b(TN|AR|MS|AL|KY|MO|GA|LA|TX)\b/.exec(a);
   if (m) return m[1]; var w = low(a); for (var k in STATES) if (w.indexOf(k) >= 0) return STATES[k]; return '';
 }
 function licenseFor(p){ var st = stateOf(p), L = licList(); return st && L[st] ? st + ' License #' + L[st] : ''; }
+/* new construction is cost plus (owner 12/4): homes 15%, commercial 10% + a general conditions line — admin-editable above */
+function ncMarkup(p){ var t = low([p && p.type, p && p.jobType, p && p.category, p && p.custType].join(' ')), com = /commercial|retail|office|warehouse|church|school/.test(t), P = prices(); return { commercial: com, pct: num(com ? P.g_nccom : P.g_ncres), generalConditions: com }; }
 function licReminder(){ return Object.keys(licList()).length ? '' : 'License numbers by state are not entered yet — add them in ⚙ Proposal rules; until then the paperwork prints the license line it prints today.'; }
 /* swap the CRM's license line on a proposal for the one license of the job's state (when the admin list has it) */
 var LIC_RE = /TN(?: License)? #85034 BCB · AR(?: License)? #0486990627 · MS(?: License)? #27769/g;
@@ -276006,7 +276013,7 @@ function editor(){
     (function(){ var g = ''; return '<label>Unit prices — what GrayCo charges (cost = staff only, never on customer paper)</label><div data-pr-prices>' + unitPrices().map(function(u){ var h = (u.g !== g ? '<div style="font-weight:700;margin:6px 0 2px">' + esc(u.g) + '</div>' : ''); g = u.g;
       return h + '<div data-pr-unit="' + esc(u.id) + '" style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:2px 0"><span style="flex:1 1 180px">' + esc(u.label) + ' <span style="color:#57534e">/ ' + esc(u.unit) + '</span>' + (u.confirm ? ' <b style="color:#b45309" data-pr-confirm>' + esc(u.confirm) + '</b>' : '') + (u.note ? '<br><span style="font-size:11px;color:#57534e">' + esc(u.note) + '</span>' : '') + '</span>' +
         (u.charge == null && u.id !== 'g_after' && u.id !== 'g_permit' ? '' : (u.id === 'g_after' || u.id === 'g_permit' ? '<span style="font-size:12px;color:#57534e">' + (u.id === 'g_permit' ? 'at cost' : 'per job') + '</span>' : '<label style="font-size:12px">charge <input type="number" step="0.01" style="width:80px" data-pr-price="' + esc(u.id) + '" value="' + esc(u.charge) + '"' + dis + '></label>')) +
-        (u.id === 'g_after' || u.id === 'g_permit' || u.id === 'g_comark' ? '' : '<label style="font-size:12px">cost <input type="number" step="0.01" style="width:70px" data-pr-cost="' + esc(u.id) + '" value="' + esc(u.cost == null ? '' : u.cost) + '" placeholder="—"' + dis + '></label>') + '</div>'; }).join('') +
+        (u.id === 'g_after' || u.id === 'g_permit' || u.unit === '%' ? '' : '<label style="font-size:12px">cost <input type="number" step="0.01" style="width:70px" data-pr-cost="' + esc(u.id) + '" value="' + esc(u.cost == null ? '' : u.cost) + '" placeholder="—"' + dis + '></label>') + '</div>'; }).join('') +
       '<div style="font-size:12px;color:#57534e;margin-top:4px">Mitigation is priced from the ' + esc(MIT_PRICING) + ' (no GrayCo list yet).</div></div>'; })() +
     (function(){ var L = licList(), rm = licReminder(), sts = ['TN', 'AR', 'MS'].concat(Object.keys(L).filter(function(k){ return ['TN', 'AR', 'MS'].indexOf(k) < 0; })); return '<label>Licenses by state — the paperwork prints the license of the state the job is in</label>' + (rm && ad ? '<div data-pr-lic-remind style="font-size:12px;color:#b45309">⚠ ' + esc(rm) + '</div>' : '') + '<div data-pr-lics>' + sts.map(function(k){ return '<div style="display:flex;gap:6px;align-items:center;margin:2px 0"><span style="width:34px">' + k + '</span><input type="text" data-pr-lic="' + k + '" value="' + esc(L[k] || '') + '" placeholder="license number"' + dis + '></div>'; }).join('') + (ad ? '<div style="display:flex;gap:6px;align-items:center;margin:2px 0"><input type="text" maxlength="2" style="width:34px" data-pr-lic-newst placeholder="ST"><input type="text" data-pr-lic-newnum placeholder="license number"></div>' : '') + '</div>'; })() +
     (function(){ var nd = ncDefault(), ck = ncSplitOk(nd.rows); return '<label>New construction — % of the contract at each passed inspection (20% deposit first; the rows must add to 80%)' + (nd.owner ? '' : ' <b style="color:#b45309" data-pr-nc-owner>needs owner\'s percentages (even split for now)</b>') + '</label><div data-pr-nc>' + nd.rows.map(function(x){ return '<div style="display:flex;gap:6px;align-items:center;margin:2px 0"><span style="flex:1">' + esc(x.label) + '</span><input type="number" step="0.01" style="width:90px" data-pr-nc-row="' + esc(x.type) + '" data-pr-nc-label="' + esc(x.label) + '" value="' + esc(x.pct) + '"' + dis + '>%</div>'; }).join('') + '<div data-pr-nc-msg style="font-size:12px;color:' + (ck.ok ? '#166534' : '#b42318') + '">' + (ck.ok ? 'Total with the deposit: 100%' : 'Total with the deposit: ' + ck.total + '% — must be 100%') + '</div></div>'; })() +
@@ -276063,7 +276070,7 @@ var SI = 0;
 (function(){ var prev = W.__gcCrmBox; W.__gcCrmBox = function(o){ var r = typeof prev === 'function' ? prev(o) : o; try { wrapDraws(); wrapPct(); wrapInsp(); if (!SI) SI = later(function(){ SI = 0; try { stampInvoices(); scanRetainage(); scanStopWork(); } catch (x) { warn(x); } try { placeStop(); } catch (x) {} }, 600); } catch (e) {} return r; }; })();
 later(function(){ ['renderSlotTabs', 'addNewSlot', 'switchSlot', 'loadEst', 'newEst'].forEach(wrapGlobal); wrapDraws(); wrapPct(); soon(); load().then(function(){ soon(); }, function(){}); }, 1300);
 W._gcPropTerms = { rules: rules, load: load, saveRules: saveRules, state: state, apply: apply, frozen: frozen, onSave: onSave, mount: mount, paint: paint, editor: editor, jobHook: jobHook, jobType: jobType,
-  lineItems: lineItems, lineText: lineText, prices: prices, unitPrices: unitPrices, unitPrice: unitPrice, coMarkup: coMarkup, setCoMarkup: setCoMarkup, licenseFor: licenseFor, licList: licList, licReminder: licReminder, stateOf: stateOf, licenseOnto: licenseOnto, mitPricing: MIT_PRICING, mitPriceList: null, ncDefault: ncDefault, ncSplitOk: ncSplitOk, setNcSplit: setNcSplit, inspPassed: inspPassed, depositPaid: depositPaid, drawsOf: drawsOf, approvedOf: approvedOf, setDrawAmount: setDrawAmount, planAuto: planAuto, makeDrawInvoice: makeDrawInvoice, drawsDue: drawsDue, scanRetainage: scanRetainage, drawLine: drawLine, PLANS: PLANS, drawCfg: drawCfg, scanStopWork: scanStopWork, pastDue: pastDue, placeStop: placeStop, stopped: stopped, swAct: swAct, notes: function(){ return NOTE.slice(); }, stampInvoices: stampInvoices, payOf: payOf, custAuto: custAuto, builderEst: builderEst, slotState: slotState, CATALOG: CATALOG, PAY: PAY, TYPES: TYPES, KEY: KEY };
+  lineItems: lineItems, lineText: lineText, prices: prices, unitPrices: unitPrices, unitPrice: unitPrice, coMarkup: coMarkup, setCoMarkup: setCoMarkup, ncMarkup: ncMarkup, coLic: coLic, licenseFor: licenseFor, licList: licList, licReminder: licReminder, stateOf: stateOf, licenseOnto: licenseOnto, mitPricing: MIT_PRICING, mitPriceList: null, ncDefault: ncDefault, ncSplitOk: ncSplitOk, setNcSplit: setNcSplit, inspPassed: inspPassed, depositPaid: depositPaid, drawsOf: drawsOf, approvedOf: approvedOf, setDrawAmount: setDrawAmount, planAuto: planAuto, makeDrawInvoice: makeDrawInvoice, drawsDue: drawsDue, scanRetainage: scanRetainage, drawLine: drawLine, PLANS: PLANS, drawCfg: drawCfg, scanStopWork: scanStopWork, pastDue: pastDue, placeStop: placeStop, stopped: stopped, swAct: swAct, notes: function(){ return NOTE.slice(); }, stampInvoices: stampInvoices, payOf: payOf, custAuto: custAuto, builderEst: builderEst, slotState: slotState, CATALOG: CATALOG, PAY: PAY, TYPES: TYPES, KEY: KEY };
 try { console.log('[GC] 📋 Proposal terms per job — notes / exclusions / clauses / payment terms (patch ESTFLOW) — _gcPropTerms'); } catch (e) {}
 })();
 </script>
@@ -276357,7 +276364,7 @@ try { console.log('[GC] 📄 Paperwork packet + estimate → customer portal (pa
    Owner 12/4:
    • Environmental (lead / asbestos): "there are certain documents they have to sign to do work." The customer signs the state- and
      federally-required forms before work starts. GrayCo never writes that text: an admin uploads each OFFICIAL form once in
-     Company documents → ☣️ Environmental required forms (slots below, shipped EMPTY — owner to upload the official forms), each
+     Company documents → ☣️ Environmental required forms (optional EXTRAS — the default forms are the ☣️ Lead & asbestos papers, patch ESTFIX), each
      with "must be signed by the customer before work starts". On every environmental job:
        – the 📄 Paperwork packet lists them (⬇ / 🖨 for a wet signature) and the job's portal gets them to sign with the proposal
          (portal-sign, portal only — nothing e-mailed);
@@ -276445,15 +276452,21 @@ function signed(p, f){
   var w = p.envForms && p.envForms[f.id]; if (w && w.signed) return true;
   return reqs(s(p.id)).some(function(r){ return s(r.refId) === refOf(p.id, f.id) && r.status === 'signed'; });
 }
+/* patch ESTFIX (owner 12/4: "environmental forms should be in here too"): the forms are the CRM's own ☣️ Lead & asbestos papers
+   (patch LEADASB — Lead 01 / 02, Asbestos 01 before work starts), tracked on the job's ☣️ Lead & asbestos card with ✓ Given.
+   Forms uploaded to Company documents → ☣️ Environmental required forms are extras on top (none needed). */
+var LA_FILE = '/company-docs/01667c529f454cf1/', LA_DOCS = { L01: ['Lead 01 — Renovate Right acknowledgment', 'GrayCo_Lead_01_PreRenovation_Pamphlet_Acknowledgment.docx'], L02: ['Lead 02 — Child-occupied facility notice', 'GrayCo_Lead_02_Child_Occupied_Facility_Notice.docx'], A01: ['Asbestos 01 — Disclosure & acknowledgment', 'GrayCo_Asbestos_01_Customer_Disclosure_Acknowledgment.docx'] };
+function laPapers(p){ var N = []; try { N = W._gcLeadAsb && W._gcLeadAsb.need ? W._gcLeadAsb.need(p) || [] : []; } catch (e) {} return N.filter(function(x){ return x && LA_DOCS[x.k]; }).map(function(x){ return { id: 'la_' + x.k, title: LA_DOCS[x.k][0], file: LA_FILE + LA_DOCS[x.k][1], must: true, la: true, signed: !!x.given }; }); }
+function laFilled(p){ var a = p && p.leadAsb; return !!(a && typeof a === 'object' && (a.yearBuilt || a.leadFound || a.asbFound || a.disturbsPaint != null || a.none)) || !!(p && p.yearBuilt); }
 /* ── the gates of a job ── */
 function depositPaid(p){ try { return !!(W._gcPropTerms && W._gcPropTerms.depositPaid && W._gcPropTerms.depositPaid(p)); } catch (e) { return false; } }
 function gates(p){
   if (!p) return [];
   var out = [], ov = p.gateOverride || {}, k = kind(p);
   if (k === 'environmental') {
-    var F = forms().filter(function(f){ return f.must; }), n = F.filter(function(f){ return signed(p, f); }).length;
-    if (!F.length) out.push({ id: 'envforms', blocked: false, none: true, text: 'Upload your environmental required forms', forms: [] });
-    else out.push({ id: 'envforms', blocked: n < F.length && !ov.envforms, over: n < F.length && ov.envforms ? ov.envforms : null, text: '⛔ Required environmental forms not signed (' + (F.length - n) + ' of ' + F.length + ')', field: 'Do not start — forms not signed', forms: F.map(function(f){ return Object.assign({ signed: signed(p, f) }, f); }) });
+    var F = laPapers(p).concat(forms().filter(function(f){ return f.must; }).map(function(f){ return Object.assign({ signed: signed(p, f) }, f); })), n = F.filter(function(f){ return f.signed; }).length;
+    if (!F.length) { if (!laFilled(p)) out.push({ id: 'envforms', blocked: false, none: true, text: 'Fill in the ☣️ Lead & asbestos card', forms: [] }); }
+    else out.push({ id: 'envforms', blocked: n < F.length && !ov.envforms, over: n < F.length && ov.envforms ? ov.envforms : null, text: '⛔ Required environmental forms not signed (' + (F.length - n) + ' of ' + F.length + ')', field: 'Do not start — forms not signed', forms: F });
   }
   if (p.drawPlan && p.drawPlan.key === 'nc') {
     var paid = depositPaid(p);
@@ -276492,7 +276505,7 @@ function fileUrl(docId){
 /* 📄 Paperwork: the environmental forms of the job (estflow docsFor) */
 function packetDocs(p){
   if (!p || kind(p) !== 'environmental') return [];
-  return forms().map(function(f){ return { id: f.id, name: 'Required form — ' + f.title + (f.must ? ' (sign before work starts)' : ''), env: true, make: function(){ return fileUrl(f.docId).then(function(u){ if (!u) return ''; return '<!doctype html><html><head><meta charset="utf-8"><title>' + esc(f.title) + '</title><style>html,body{margin:0;height:100%}embed{width:100%;height:100%;border:0}</style></head><body data-gc-envform="' + esc(f.id) + '"><embed src="' + esc(u) + '" type="application/pdf"><p style="font:12px Arial;padding:6px"><a href="' + esc(u) + '">' + esc(f.name) + '</a></p></body></html>'; }); } }; });
+  return laPapers(p).map(function(f){ return { id: f.id, name: 'Required form — ' + f.title + ' (sign before work starts)', env: true, href: f.file, make: function(){ return Promise.resolve('<!doctype html><html><head><meta charset="utf-8"><title>' + esc(f.title) + '</title></head><body data-gc-envform="' + esc(f.id) + '" style="font:14px Arial;padding:16px"><p>' + esc(f.title) + '</p><p><a href="' + esc(f.file) + '" download>⬇ Download the form (Word)</a></p></body></html>'); } }; }).concat(forms().map(function(f){ return { id: f.id, name: 'Required form — ' + f.title + (f.must ? ' (sign before work starts)' : ''), env: true, make: function(){ return fileUrl(f.docId).then(function(u){ if (!u) return ''; return '<!doctype html><html><head><meta charset="utf-8"><title>' + esc(f.title) + '</title><style>html,body{margin:0;height:100%}embed{width:100%;height:100%;border:0}</style></head><body data-gc-envform="' + esc(f.id) + '"><embed src="' + esc(u) + '" type="application/pdf"><p style="font:12px Arial;padding:6px"><a href="' + esc(u) + '">' + esc(f.name) + '</a></p></body></html>'; }); } }; }));
 }
 /* the forms to the customer's portal (to sign, with the proposal — portal only, nothing e-mailed) */
 function postForms(pid){
@@ -276512,11 +276525,11 @@ function html(p){
   var G = gates(p); if (!G.length) return '';
   var r = myRole(), staff = ['admin', 'pm', 'office', 'estimator'].indexOf(r) >= 0, out = [];
   G.forEach(function(g){
-    if (g.none) { if (r === 'admin') out.push('<div class="gcjg note" data-jg="none"><b>☣️ Upload your environmental required forms</b><div class="m">This is an environmental job and no required forms are uploaded yet — Company documents → ☣️ Environmental required forms (owner to upload the official forms).</div><div class="a"><button type="button" data-jg-a="folder">Open the folder</button></div></div>'); return; }
+    if (g.none) { if (staff) out.push('<div class="gcjg note" data-jg="none"><b>☣️ Fill in the Lead &amp; asbestos card</b><div class="m">This is an environmental job — fill in the ☣️ Lead &amp; asbestos card on this job (year built, lead / asbestos found). Its papers (Lead 01, Asbestos 01, …) are the forms the customer signs before work starts.</div></div>'); return; }
     if (!g.blocked && !g.over) return;
     if (!staff) { if (g.blocked) out.push('<div class="gcjg" data-jg="' + g.id + '" data-jg-field="1"><b>⛔ ' + esc(g.field) + '</b></div>'); return; }
     var h = '<div class="gcjg' + (g.over ? ' ok' : '') + '" data-jg="' + g.id + '"><b>' + (g.over ? '✓ ' + esc(g.text.replace(/^⛔ /, '')) + ' — overridden by ' + esc(g.over.by) + ': ' + esc(g.over.why) : esc(g.text)) + '</b>';
-    if (g.id === 'envforms') h += g.forms.map(function(f){ return '<div class="f"><span>' + (f.signed ? '✅ ' : '✍️ ') + esc(f.title) + (f.signed ? ' — signed' : ' — not signed') + '</span>' + (f.signed ? '' : '<label class="up">⬆ Signed copy<input type="file" accept="application/pdf,image/*" data-jg-wet="' + esc(f.id) + '" data-jg-pid="' + esc(p.id) + '" hidden></label>') + '</div>'; }).join('') + '<div class="m">In the customer\'s portal to sign with the proposal; 📄 Paperwork has them to print for a wet signature.</div>';
+    if (g.id === 'envforms') h += g.forms.map(function(f){ return '<div class="f"><span>' + (f.signed ? '✅ ' : '✍️ ') + esc(f.title) + (f.signed ? (f.la ? ' — given' : ' — signed') : (f.la ? ' — not given yet' : ' — not signed')) + '</span>' + (f.la ? (f.signed ? '' : '<a href="' + esc(f.file) + '" download>📄 Form</a>') : f.signed ? '' : '<label class="up">⬆ Signed copy<input type="file" accept="application/pdf,image/*" data-jg-wet="' + esc(f.id) + '" data-jg-pid="' + esc(p.id) + '" hidden></label>') + '</div>'; }).join('') + '<div class="m">Lead / asbestos papers: mark ✓ Given on the ☣️ Lead &amp; asbestos card once signed. Uploaded extra forms go to the customer\'s portal with the proposal; 📄 Paperwork has them all to print.</div>';
     if (g.blocked && r === 'admin') h += '<div class="a"><input type="text" data-jg-why placeholder="Reason to start anyway" aria-label="Reason"><button type="button" data-jg-a="override" data-jg-gate="' + g.id + '" data-jg-pid="' + esc(p.id) + '">Override (admin)</button></div>';
     out.push(h + '</div>');
   });
