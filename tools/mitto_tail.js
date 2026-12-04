@@ -1,7 +1,7 @@
 /* __GC_PATCH_MITTO__ ═══════════════════════════════════════════════════
    GrayCo — "⚙ Mitigation emergencies also go to:" in the Lead settings, next to "Lead & bid alert e-mails go to:".   (patch OWNER4)
    A water / flood / leak / burst pipe / sewage / mold / fire / smoke / storm-damage dry-out emergency goes to the office (the alert
-   setting), the on-call PM and THIS list (default Nick + Wesley). Add the mitigation manager here. A general emergency does not go
+   setting), the on-call PM and THIS list (default Owner 1 + Owner 2). Add the mitigation manager here. A general emergency does not go
    to this list. Kept by bid-inbox ?settings=1 → gc_lead_inbox_settings.mitigationTo. Admins change it. */
 (function(){
 'use strict';

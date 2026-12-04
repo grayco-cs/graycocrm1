@@ -83,7 +83,7 @@ function custTicket(t){
 async function notifyPm(t, p, pmU){
   const key = s(process.env.RESEND_API_KEY); if (!key) return false;
   const to = [pmU && pmU.email].filter(function(x){ return /@/.test(s(x)); });
-  const admins = (process.env.OWNER_EMAILS || 'wjohnson@grayco-cs.com,nthomas@grayco-cs.com').split(',').map(low).filter(Boolean);
+  const admins = (await require('./_lib/owners.js').emails()).map(low).filter(Boolean);   /* NONAMES: by role */
   const list = to.length ? to : admins;
   const subj = require('./_lib/mailtag.js').tag(C.withJob('🛠 Warranty: ' + clip(t.text, 70), p), list, 'area:Warranty');
   const site = (process.env.CRM_URL || 'https://crm.grayco-cs.com').replace(/\/$/, '');

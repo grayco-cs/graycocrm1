@@ -301,9 +301,9 @@ function rankView(st, admin){
 }
 
 /* ══════════════ (6) THE OWNER'S MONTHLY MARKETING REPORT ══════════════ */
-async function adminList(){ await loadStaff(); try { return (await require('./agency.js').adminEmails()).filter(staffEmail); } catch (e) { return ['wjohnson@grayco-cs.com']; } }
-function defaultTo(admins){ const first = s((process.env.OWNER_EMAILS || 'wjohnson@grayco-cs.com').split(',')[0]).toLowerCase(); return staffEmail(first) ? [first] : admins.slice(0, 1); }
-async function reportTo(st){ await loadStaff(); st = st || await stateGet(); const t = arr([]).concat(Array.isArray(st.report.to) ? st.report.to : []).map(low).filter(staffEmail); return st.report.to ? t : defaultTo(await adminList()); }
+async function adminList(){ await loadStaff(); try { return (await require('./agency.js').adminEmails()).filter(staffEmail); } catch (e) { return require('./owners.js').emailsNow(); } }   /* NONAMES: by role */
+function defaultTo(admins){ const O = require('./owners.js'), first = s(process.env.OWNER_EMAILS ? O.envEmails()[0] : O.holderNow(1)).toLowerCase(); return staffEmail(first) ? [first] : admins.slice(); }   /* NONAMES: OWNER_EMAILS' first address (a setting), else Owner 1 by role; Owner 1 not set → every admin (no guess) */
+async function reportTo(st){ await loadStaff(); await require('./owners.js').load(); st = st || await stateGet(); const t = arr([]).concat(Array.isArray(st.report.to) ? st.report.to : []).map(low).filter(staffEmail); return st.report.to ? t : defaultTo(await adminList()); }
 /* the numbers: the dashboard's own (agency.js summary / monthTable = the 📊 Dashboard's lead sources, marketing spend + the
    ad platforms' charges), the reviews and posts of the month, the best / worst campaign (mm.js scorecard) */
 async function reportData(month){

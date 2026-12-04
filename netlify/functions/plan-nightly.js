@@ -42,7 +42,7 @@ const D = {
     catch (e) { return { ok: false, why: 'no answer' }; }
   }
 };
-function owners(){ return (process.env.OWNER_EMAILS || 'wjohnson@grayco-cs.com,nthomas@grayco-cs.com').split(',').map(low).filter(Boolean); }
+function owners(users){ return require('./_lib/owners.js').emailsNow(users).map(low).filter(Boolean); }   /* NONAMES: by role */
 
 async function gather(){
   const data = await D.crm();
@@ -65,7 +65,7 @@ async function runPlan(o){
   if (!o.force && !PLAN.isTwoAm(now)) return { notNow: true };
   if (s(process.env.PLAN_OFF) === '1' && !o.force) return { off: true };
   const g = await gather();
-  const built = PLAN.build(g.src, { now: now, owners: owners(), headEstimator: g.head });
+  const built = PLAN.build(g.src, { now: now, owners: owners(g.src && g.src.users), headEstimator: g.head });
   if (o.dry) {
     const one = low(o.email);
     const plans = one ? (built.plans[one] ? { [one]: built.plans[one] } : {}) : built.plans;

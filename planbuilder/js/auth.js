@@ -170,7 +170,7 @@ async function admit(fresh) {
   const t = S && S.access_token;
   if (st === 'not-staff' || st === 'marketing' || st === 'ended') {
     S = null; store(null); if (t) authPost('logout', {}, t);
-    screen(st === 'not-staff' ? 'This account is not on the GrayCo staff list. Ask Wesley or Nick to add you.'
+    screen(st === 'not-staff' ? 'This account is not on the GrayCo staff list. Ask an owner (Owner 1 / Owner 2) to add you.'
       : st === 'marketing' ? 'Marketing sign-ins cannot open PlanBuilder.' : 'Your sign-in has ended. Please sign in again.');
     return false;
   }

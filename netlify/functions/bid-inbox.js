@@ -528,7 +528,7 @@ async function acctForYou(mail, box, links, tid){
   let users = [], staff = [];
   try { users = arr((await require('./portal.js')._core.kvRead(['users'])).users); } catch (e) {}
   try { const r = await sb('gc_staff?select=email,name,role,active'); if (r && r.ok) staff = arr(await r.json()); } catch (e) {}
-  const want = (env('OWNER_EMAILS') || 'wjohnson@grayco-cs.com,nthomas@grayco-cs.com').split(',').map(low).filter(Boolean);
+  const want = require('./_lib/owners.js').emailsNow(users, staff).map(low).filter(Boolean);   /* NONAMES: OWNER_EMAILS, else Owner 1 / Owner 2 by role */
   staff.forEach(x => { const e = low(x && x.email); if (e && x.active !== false && /office/i.test(s(x.role)) && want.indexOf(e) < 0) want.push(e); });
   users.forEach(u => { const e = low(u && u.email); if (e && u.active !== false && /office/i.test(s(u.role)) && /@grayco-cs\.com$/.test(e) && want.indexOf(e) < 0) want.push(e); });
   const ppl = want.map(e => { const u = users.find(x => low(x && x.email) === e) || {}, st = staff.find(x => low(x && x.email) === e) || {}; return { id: s(u.id), e, n: s(u.name) || s(st.name) || e.split('@')[0] }; });
@@ -1099,7 +1099,7 @@ function outcomeOf(r){
 function logLine(evt, r, ms){
   const d = (evt && (evt.data || evt)) || {}, o = outcomeOf(r), b = (r && r.body) || {};
   if (b.inbox === 'leadlog' || (b.inbox === 'history' && b.leadlog)) return '[bid-inbox] ' + JSON.stringify({ inbox: s(b.inbox), status: r ? r.status : 0, stored: o.stored, outcome: o.what, ms: ms });   /* patch LEADLOG: a lead's e-mail — no address or subject in the log */
-  if (b.inbox === 'mailbox-copy' && !b.kept && r && r.status < 500) return '[bid-inbox] ' + JSON.stringify({ inbox: 'mailbox-copy', status: r.status, stored: false, outcome: 'not an invoice (Wesley / Nick / office@ copy — nothing kept)', ms: ms });   /* patch INVMAIL: personal mail leaves no trace */
+  if (b.inbox === 'mailbox-copy' && !b.kept && r && r.status < 500) return '[bid-inbox] ' + JSON.stringify({ inbox: 'mailbox-copy', status: r.status, stored: false, outcome: 'not an invoice (owners / office@ mailbox copy — nothing kept)', ms: ms });   /* patch INVMAIL: personal mail leaves no trace */
   return '[bid-inbox] ' + JSON.stringify({ inbox: recvKind(evt) || s(b.inbox) || 'other', status: r ? r.status : 0, stored: o.stored, outcome: o.what, from: addr(d.from).email, subject: s(d.subject).slice(0, 120), email: s(d.email_id || d.id), ms: ms });
 }
 async function mailRecv(evt, r, opts){
@@ -1138,12 +1138,13 @@ async function processEventCore(evt, opts){
   if (otherInbox(data)) return { status: 200, body: { ok: true, ignored: 'not addressed to the bid inbox' } };
   const mail = await readMail(data);
   opts._w9mail = mail;   /* patch W9AUTO */
-  /* patch INVMAIL: a Google routing-rule copy of mail to Wesley / Nick / office@ (envelope: invoicecopy@in.grayco-cs.com) — only the
+  /* patch INVMAIL: a Google routing-rule copy of mail to the owners (Owner 1 / Owner 2) / office@ (envelope: invoicecopy@in.grayco-cs.com) — only the
      invoice detector reads it (an invoice → the invoices@ intake, a receipt → the receipts flow, unsure → 📥 Possible invoices from
      e-mail); anything else is thrown away unseen, like the e-mail-history copies. Never a lead, a bid, an order or job history. */
   { const IM = require('./_lib/invmail.js');
     if (IM.isCopy(data, [])) {
       if (!dbReady()) return { status: 503, body: { ok: false, error: 'database not configured' } };
+      try { await require('./_lib/owners.js').load(); } catch (e) {}   /* NONAMES: the owners' mailboxes come from the people list (by role) — read it before IM.watchedIn */
       const mk0 = require('./_lib/money-mail.js').kindOf(recipients(mail, data).filter(x => !IM.copyAddrs().includes(x)), {});   /* also sent to invoices@ / receipts@: exactly that inbox's way */
       try { return { status: 200, body: Object.assign({ inbox: 'mailbox-copy' }, await invmailTake(mail, IM.watchedIn(mail, recipients(mail, data)), 'copy', opts, mk0)) }; }
       catch (e) { return { status: 503, body: { ok: false, inbox: 'mailbox-copy', error: 'GrayCo could not read this mailbox copy for invoices yet (' + s(e && e.message).slice(0, 120) + ') — retry.' } }; }
@@ -1188,7 +1189,7 @@ async function processEventCore(evt, opts){
   try { const CM = require('./_lib/comms.js'); if (!mk && (CM.isJournal(mail, data, recipients(mail, data)) || CM.isBccCopy(recipients(mail, data), forBids(mail, data) || forLeads(mail, data)))) { if (!dbReady()) return { status: 503, body: { ok: false, error: 'database not configured' } };
     /* patch BIDSEND: a GC's answer to one of our bids that came by the routing rule is filed on its lead too */
     let br = null; if (!/@(in\.)?grayco-cs\.com$/i.test(mail.from.email) && !ownOrAuto(mail)) br = await repliesApi().handle(mail, { via: 'e-mail history', isSub: await knownSubs() });
-    /* patch INVMAIL: the history copy of mail to Wesley / Nick / office@ is read for invoices too (the job history keeps its copy) */
+    /* patch INVMAIL: the history copy of mail to the owners (Owner 1 / Owner 2) / office@ is read for invoices too (the job history keeps its copy) */
     let im = null; const wb = require('./_lib/invmail.js').watchedIn(mail, recipients(mail, data));
     if (wb.length && !/@(in\.)?grayco-cs\.com$/i.test(mail.from.email)) { try { im = await invmailTake(mail, wb, 'history', opts); } catch (e) { im = { error: s(e && e.message).slice(0, 120) }; } }
     const jr = await CM.fromJournal(mail);
@@ -1829,7 +1830,7 @@ const DEFAULT_SETTINGS = {
   /* patch ALERTTO: Leads ⚙ "Lead & bid alert e-mails go to:" — new-lead / bid-due / assign-reminder e-mails (_lib/bid-alerts.js) */
   alertTo: ['office@grayco-cs.com'],
   /* patch OWNER4: Leads ⚙ "Mitigation emergencies also go to:" — a water / fire emergency also goes to these (the office + the on-call PM too); the admin adds the mitigation manager */
-  mitigationTo: ['nthomas@grayco-cs.com', 'wjohnson@grayco-cs.com'],
+  mitigationTo: [],   /* NONAMES: empty = Owner 1 + Owner 2 by role (_lib/bid-alerts.js), never addresses in code */
   /* patch OWNER4: Leads ⚙ "Emergencies also go to:" — every emergency also goes to these; empty = on-call + office + the CRM lead only */
   emergenciesTo: []
 };
@@ -1882,7 +1883,7 @@ function cleanSettings(b, cur){
 const BW_TODO = 'bw_signups';
 function signupLine(src){ return { id: BW_TODO + '_' + src.id, label: src.name + (src.url ? ' — ' + src.url : '') + (src.how ? ' (' + s(src.how).slice(0, 160) + ')' : ''), done: false }; }
 function signupMerge(l, src, who){
-  const owners = (env('OWNER_EMAILS') || 'wjohnson@grayco-cs.com,nthomas@grayco-cs.com').split(',').map(low).filter(x => /@/.test(x));
+  const owners = require('./_lib/owners.js').emailsNow().map(low).filter(x => /@/.test(x));   /* NONAMES: by role */
   const assignees = Array.from(new Set(owners.concat(['office@grayco-cs.com']))), at = nowIso(), line = signupLine(src);
   /* the existing "Sign up for government bid lists" seed to-do when it is there, else our own — never two */
   let t = l.find(x => x && String(x.id) === 'adm_seed_govbids_v1') || l.find(x => x && String(x.id) === BW_TODO);
@@ -2061,7 +2062,7 @@ exports.handler = async function(event){
     console.log(logLine(evt, r, Date.now() - t0));
     return J(200, { ok: r.status < 500, status: r.status, outcome: outcomeOf(r).what }, C);
   }
-  /* patch INVMAIL: 📥 Possible invoices from e-mail (Wesley / Nick / office@ mail the CRM was not sure about) + whether those mailboxes
+  /* patch INVMAIL: 📥 Possible invoices from e-mail (Owner 1 / Owner 2 / office@ mail the CRM was not sure about) + whether those mailboxes
      are connected (📭) + the invoices lately caught from them. GET → { items, seen, boxes, gmailReading, caught } ·
      POST { op: 'yes' | 'no', id } → ✓ It's an invoice (into the invoices@ intake) / ✕ Not an invoice — remembered for that sender.
      Admins and the office only. */
@@ -2077,6 +2078,7 @@ exports.handler = async function(event){
       try {
         const [items, seen, money] = [await IM.maybeList(), await IM.seen(), await kvReadGcKv(MMK.KEY)];
         const mm = arr(money && money.v), ids = {}; mm.forEach(x => { if (x && x.id) ids[x.id] = x; });
+        try { await require('./_lib/owners.js').load(); } catch (e) {}   /* NONAMES: the owners' mailboxes by role */
         const boxes = IM.boxes();
         const watched = x => arr(x.cameTo).some(e => boxes.includes(low(e))) || arr(x.vias).some(v => boxes.some(b => low(v).indexOf(b) === 0));
         const caught = mm.filter(x => x && x.kind !== 'client_invoice' && watched(x)).slice(-15).reverse().map(x => ({ id: x.id, at: x.at, kind: x.kind, from: x.from, fromName: x.fromName, subject: x.subject,

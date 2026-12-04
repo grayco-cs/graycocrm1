@@ -98,10 +98,10 @@ function core(){ return require('./portal.js')._core; }
 function s(v){ return v == null ? '' : String(v).trim(); }
 
 const FALLBACK_RULES = `GrayCo Construction Services, LLC — licensed GC and specialty contractor in TN, AR and MS (${require('./_lib/brand.js').companyAddress()}; office 901-585-0944).
-Wesley Johnson: business strategy and financials. Nick Thomas: sales and client relationships. The estimator (whoever has the Estimator role): estimating.
+Owner 1 (an owner, Admin role): business strategy and financials. Owner 2 (an owner, Admin role): sales and client relationships. The estimator (whoever has the Estimator role): estimating. Who holds each role is in the CRM's people list.
 Top 3 priorities: cash flow, scheduling, estimating fast and correctly.
-Estimating: 1.5x on materials (1.3x floor, Wesley or Nick approval), 1.5x on labor always.
-Approval authority: Wesley or Nick — either can approve anything. Nothing goes to a customer without approval.
+Estimating: 1.5x on materials (1.3x floor, Owner 1 or Owner 2 approval), 1.5x on labor always.
+Approval authority: Owner 1 or Owner 2 — either can approve anything. Nothing goes to a customer without approval.
 Voice: professional and direct. No fluff.`;
 
 /* the brain_files table (Brain Manager) — optional; its text becomes part of the rules */

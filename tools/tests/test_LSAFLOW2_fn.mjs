@@ -1,6 +1,6 @@
 // test_LSAFLOW2_fn.mjs [worktree] — LSAFLOW2 + OWNERROLE (owner 11/19): the Google LSA lead flow, end to end on the server. Node only;
 // everything is mocked (Supabase REST: an in-memory gc_kv, gc_lead_inbox_kv missing → gc_kv; Twilio: recorded, never sent). Made-up
-// people, numbers and links. No OWNER_EMAILS: Owner 1 / Owner 2 come from the people list by role (the earliest-created admins).
+// people, numbers and links. No OWNER_EMAILS: Owner 1 / Owner 2 come from the people list by role (the Employee titles "Owner 1" / "Owner 2"; NONAMES: never the creation order).
 //   0. OWNERROLE: Owner 1 / Owner 2 by role; Admin → Team roles (?owners) saves them by user id (admins only); the default PM = Owner 2
 //   1. a Google call → the owners' GrayCo text (lead details + code, "GOOD <code> <PM>"); the office is never asked to assign
 //   2. assign by text "GOOD <code> Pat" → Pat's GrayCo text: name, 📞 number, job type, ▶ recording, notes, the CRM link, "Reply BAD …"
@@ -73,8 +73,8 @@ function world(){
   KV.clear(); SMS.length = 0; CALLS.length = 0;
   setKv('users', [
     { id: 'u-pat', name: 'Pat Miller', email: EM.pat, role: 'Project Manager', cell: PAT, active: true, createdAt: '2022-01-01T12:00:00Z' },
-    { id: 'u-ben', name: 'Ben Owner', email: EM.o2, role: 'Admin', cell: O2, active: true, createdAt: '2020-06-01T12:00:00Z' },
-    { id: 'u-ann', name: 'Ann Owner', email: EM.o1, role: 'Admin', cell: O1, active: true, createdAt: '2019-01-01T12:00:00Z' },
+    { id: 'u-ben', name: 'Ben Owner', email: EM.o2, role: 'Admin', title: 'Owner 2', cell: O2, active: true, createdAt: '2020-06-01T12:00:00Z' },
+    { id: 'u-ann', name: 'Ann Owner', email: EM.o1, role: 'Admin', title: 'Owner 1', cell: O1, active: true, createdAt: '2019-01-01T12:00:00Z' },
     { id: 'u-off', name: 'Olive Office', email: EM.off, role: 'Office', cell: OFF, active: true },
     { id: 'u-est', name: 'Eddie Est', email: EM.est, role: 'Estimator', cell: EST, active: true }]);
   setKv('projects', []); setKv('customers', []); setKv('leads', []); setKv('gc_job_messages', []); setKv('gc_office_tasks', []);
@@ -99,7 +99,7 @@ const ALL_CUST = [];
   console.log('0. Owner 1 / Owner 2 by role');
   world(); T = DAY;
   let own = await SA.loadOwners();
-  ok(own.map(o => o.slot + ':' + o.name).join() === '1:Ann Owner,2:Ben Owner', 'no setting → Owner 1 = the earliest-created admin, Owner 2 = the next (not the order of the list)', own);
+  ok(own.map(o => o.slot + ':' + o.name).join() === '1:Ann Owner,2:Ben Owner', 'no setting → Owner 1 / Owner 2 = the Employee titles (NONAMES: never guessed from the order — not the order of the list)', own);
   let g = await api('tok-o1', 'GET', { owners: '1' });
   ok(g.__code === 200 && g.owners.length === 2 && g.admins.length === 2 && !g.saved, 'Admin → Team roles: ?owners lists the admins and the owners now', g);
   ok((await api('tok-off', 'GET', { owners: '1' })).__code === 403 && (await api('tok-pat', 'POST', { owners: '1' }, { owner1: 'u-ben' })).__code === 403, 'only an admin reads / sets them');

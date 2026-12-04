@@ -7,7 +7,7 @@
    "Bid results?" follow-up) is From "<the estimator's own name> <bids@grayco-cs.com>", Reply-To bids@grayco-cs.com, and
    its subject is the PROJECT as the GC knows it (plus the GC's bid / project #) — owner: "our outbound bids have the
    project / name of the job as the subject, not GrayCo bids".
-   bids@ is a Google Group (Glenn, Wesley, Nick, office and bids@in.grayco-cs.com), so a GC's answer reaches the
+   bids@ is a Google Group (Glenn, Owner 1, Owner 2, office and bids@in.grayco-cs.com), so a GC's answer reaches the
    people AND this webhook (bid-inbox.js). A copy that comes by the e-mail-history routing rule (mail@in, X9) is
    matched the same way; the same e-mail twice is one entry (Message-ID).
 

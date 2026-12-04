@@ -3,7 +3,7 @@
    (the final invoice has its own reminders, portal-reminders.js) and is 7, 15 or 30 days past its due date gets ONE
    polite reminder drafted on the approvals list — from billing@, with the invoice PDF (made fresh, so it shows the
    balance still open) and the customer's portal link. EVERY reminder waits there: nothing is ever sent by itself.
-   The office (or Wesley / Nick) approves. At 45 days past due the job's PM gets a to-do to call the customer.
+   The office (or Owner 1 / Owner 2) approves. At 45 days past due the job's PM gets a to-do to call the customer.
    Never for: a paid invoice (a partly paid one is reminded for what is still open), an invoice imported or entered as
    history, a QuickBooks copy, a draft / in-review invoice, a job whose customer e-mails are paused (Customer portal →
    More → Pause automatic e-mails), a history job, a job whose ⏰ Payment reminders switch is off (⚙ Automations), or

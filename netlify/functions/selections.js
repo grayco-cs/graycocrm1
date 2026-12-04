@@ -545,7 +545,7 @@ async function record(event, row, body, J, kind){
   /* patch PMG: the job's PM (and APM) while active; else the Senior PM, the PMs, then the admins — never a fixed person */
   const P = require('./_lib/people.js');
   const rt = (!pmUser && pmName && okEmail(J.p.pmEmail)) ? { to: [{ email: low(J.p.pmEmail) }], why: 'pm' }
-    : P.route({ pm: pmName, job: J.p, users: J.data.users, senior: J.data.gc_senior_pm, admins: (process.env.OWNER_EMAILS || 'wjohnson@grayco-cs.com,nthomas@grayco-cs.com').split(',') });
+    : P.route({ pm: pmName, job: J.p, users: J.data.users, senior: J.data.gc_senior_pm, admins: require('./_lib/owners.js').emailsNow(J.data.users) });   /* NONAMES: Owner 1 / Owner 2 by role */
   const pmTo = rt.to.map(function(x){ return x.email; }).filter(okEmail);
   const pmEmail = rt.why === 'pm' || rt.why === 'senior' ? (pmTo[0] || '') : '';   /* the customer's replies: the PM / Senior PM, else replies@ */
   const what = items.map(function(x){ return x.title + ': ' + x.label; }).join('; ');

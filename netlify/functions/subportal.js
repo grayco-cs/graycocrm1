@@ -136,12 +136,11 @@ const SUB_PROFILE_FIELDS = ['name', 'phone', 'contactTitle', 'company', 'dbaName
 const QUESTION_FIELDS = ['id', 'jobId', 'body', 'attachments', 'at', 'answer', 'answerAttachments', 'answeredAt', 'visibility', 'num'];
 // What a subcontractor sees of a GrayCo person (the PM / estimator on a job).
 const STAFF_PUBLIC_FIELDS = ['id', 'name', 'email', 'phone', 'title', 'role', 'company'];
-// Phone and title for the people already at GrayCo, used the first time they open the portal. Anyone else (a new
-// PM, APM or super) gets theirs from the CRM's people list (knownStaff) — patch PMG: no PM is listed by name here.
+// Phone and title for the shared office mailbox (a role mailbox, the company office line). Every person (owners, PMs,
+// APMs, supers) gets theirs from the CRM's people list (knownStaff) — patch PMG / NONAMES: no person is listed here, so a
+// person who leaves (deactivated in the people list) is never shown to a sub again.
 const KNOWN_STAFF = {
-  'nthomas@grayco-cs.com': { name: 'Nick Thomas', phone: '901-634-4354', title: 'Owner' },
-  'wjohnson@grayco-cs.com': { name: 'Wesley Johnson', phone: '901-692-7255', title: 'Owner' },
-  'office@grayco-cs.com': { name: 'Brittany', phone: '901-585-0944', title: 'Office Manager' }
+  'office@grayco-cs.com': { name: 'GrayCo Office', phone: '901-585-0944', title: 'Office' }
 };
 
 /* ── small helpers ─────────────────────────────────────────────────────────── */
@@ -1585,7 +1584,7 @@ async function staffEmailsFor(job){
      size limits below. Every file goes to the subportal-files bucket and onto the job's plans list (the same
      plans/<jobId> row the bid site and the Lead Inbox (patch LD2, _lib/bid-portal.js) use).
    • A sub on a job with no plans taps "Request plans — I'm interested in bidding": recorded (who, when, note,
-     trade) in planreqs/<jobId>__<userId>; Wesley, Nick and the job's estimator (the Senior Estimator — the Estimator role — when none
+     trade) in planreqs/<jobId>__<userId>; Owner 1, Owner 2 and the job's estimator (the Senior Estimator — the Estimator role — when none
      is set) get an e-mail, a phone push when push is set up, and one CRM to-do per job.
    • As soon as the job has plans (uploaded here, saved in the bid site, or copied by the Lead Inbox), every
      sub who asked gets "Plans are ready for <job>" once, in their language. It is a transactional notice
@@ -1752,9 +1751,9 @@ async function defaultEstimatorEmail(noOwner){
   }
   const sbf = function(path){ return fetch(sbUrl() + '/rest/v1/' + path, { headers: H() }); };
   const r = await require('./_lib/estimator.js').resolve({ sb: sbf, settings: settings || {} });
-  return r.email || (noOwner ? '' : ownerEmails()[0] || '');   /* patch PLANREQ: noOwner — the request falls back to office@ instead */
+  return r.email || (noOwner ? '' : (await ownerEmails())[0] || '');   /* patch PLANREQ: noOwner — the request falls back to office@ instead */
 }
-function ownerEmails(){ return String(process.env.OWNER_EMAILS || 'wjohnson@grayco-cs.com,nthomas@grayco-cs.com').split(',').map(low).filter(okEmail); }
+async function ownerEmails(){ return (await require('./_lib/owners.js').emails()).map(low).filter(okEmail); }   /* NONAMES: OWNER_EMAILS, else Owner 1 / Owner 2 by role, else office@ */
 function loadWebPush(){ try { return require('web-push'); } catch (e) { try { return require('./_lib/staffpush.js').compat(); } catch (x) { return null; } } }   /* AWAY: web-push is not installed — Node's own crypto */
 async function pushTo(emails, title, text){
   const pub = process.env.VAPID_PUBLIC_KEY, priv = process.env.VAPID_PRIVATE_KEY, wp = pub && priv ? loadWebPush() : null;
@@ -2127,7 +2126,7 @@ async function notify(n){
   }
   if (n.kind === 'registered') {
     const u = n.user;
-    const owners = String(process.env.OWNER_EMAILS || 'wjohnson@grayco-cs.com,nthomas@grayco-cs.com').split(',').map(low).filter(okEmail);
+    const owners = await ownerEmails();   /* NONAMES: by role */
     /* patch SIGNUPNOTE (owner 11/13: "make sure we get the approval notification"): a phone notice to the owners too, and the e-mail opens ✅ Approvals in the CRM */
     try { await pushTo(owners, u.role === 'supplier' ? '🧱 New supplier signed up (approved automatically)' : u.approved ? '🔨 New sub signed up (job invite) — please check' : '🔨 New sub waiting for approval', s(u.company) + (u.trades && u.trades.length ? ' — ' + u.trades.slice(0, 3).join(', ') : '') + ' · open ✅ Approvals'); } catch (e) {}   /* SUBSIGNUP: an invited one too */
     return sendMail((u.role === 'supplier' ? [process.env.SUBPORTAL_NOTIFY || OFFICE] : []).concat(owners), (u.role === 'supplier' ?   /* patch OFFICEMAIL: a sub's sign-up is a card in ✅ Approvals for the office — only the owners get the e-mail (a supplier's: no card, so the office keeps it) */ '🧱 New supplier — ' : u.approved ? '🔨 Check new sub (job invite) — ' : '🔨 Approve new sub — ') + u.company,
@@ -2193,7 +2192,7 @@ async function notify(n){
     const q = n.q;
     const sfC = await planReqContacts(n.job).catch(function(){ return []; });   /* patch SUBFLOW: 🔔 + push / text + a To-Do for the PM + estimator */
     try { await sfTell(n.job, { kind: 'question', id: q.id, userId: q.userId, company: q.userCompany, name: q.userName, via: q.via === 'portal' ? 'sub portal' : 'bid site', what: 'asked a question', body: q.body, todo: true, contacts: sfC }); } catch (e) {}
-    return sendMail((await sfEmails(n.job, sfC)).concat(String(process.env.OWNER_EMAILS || 'wjohnson@grayco-cs.com,nthomas@grayco-cs.com').split(',')),
+    return sendMail((await sfEmails(n.job, sfC)).concat(await ownerEmails()),
       'Bid question — ' + s(n.job.title) + ' — ' + q.userCompany,
       mailHtml('New question on ' + s(n.job.title), ['<b>' + esc(q.userCompany) + '</b> (' + esc(q.userName) + ') asked:', esc(q.body.slice(0, 1500)).replace(/\n/g, '<br>'),
         'Answer it in the CRM (Subs tab → Bid questions, or the field view) or in the bid site: privately, or to all bidders.'], { href: portalLink(), label: 'Answer the question' }));

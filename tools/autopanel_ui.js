@@ -90,7 +90,7 @@ function render(box){
   var html = '<div class="gcap">' +
     '<div class="gcap-note"><b>Nothing runs by itself unless it is ON here.</b> An automation that is OFF does nothing and notes what it would have done ("held") — nothing is saved up to go out later. Safety (missed calls, emergencies, on-call), lead intake, sync and backups stay ON. ' + onN + ' of ' + R.LIST.length + ' are ON.</div>' +
     (adm ? '<div class="gcap-bar"><button type="button" class="gcap-b1" data-gcap="before">↺ Turn on everything I had before</button><button type="button" class="gcap-b2" data-gcap="defaults">Back to the safe defaults</button><span class="gcap-gd">Changes are saved at once and logged (who / when).</span></div>'
-         : '<div class="gcap-gd" style="margin:6px 0">You can see the automations; only an admin (Wesley or Nick) can switch them.</div>');
+         : '<div class="gcap-gd" style="margin:6px 0">You can see the automations; only an admin (Owner 1 or Owner 2) can switch them.</div>');
   R.GROUPS.forEach(function(g){
     var list = R.LIST.filter(function(a){ return a.group === g[0]; }); if (!list.length) return;
     html += '<h4>' + esc(g[1]) + ' <span class="gcap-gd">(' + list.filter(function(a){ return st.settings[a.key]; }).length + ' / ' + list.length + ' ON)</span></h4><div class="gcap-gd">' + esc(g[2]) + '</div>' +

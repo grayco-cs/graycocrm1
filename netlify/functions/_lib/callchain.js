@@ -61,7 +61,7 @@ function make(d){
     const c = X.oncallCfg(cfg), oc = c.on ? X.onCallNow(typeof d.now === 'function' ? d.now() : Date.now(), c) : null;
     let users = []; try { users = arr((await require('./mkt.js').crmData(['users'])).users); } catch (e) {}
     let staff = []; try { const r = await d.sb('gc_staff?select=email,name,role,profile,active'); if (r.ok) staff = arr(await r.json()); } catch (e) {}
-    return build({ onCall: oc, users: users, staff: staff, lastList: env('CALL_CHAIN_LAST'), ownerEmails: env('OWNER_EMAILS') || 'wjohnson@grayco-cs.com,nthomas@grayco-cs.com', ownNumber: env('TWILIO_FROM') });
+    return build({ onCall: oc, users: users, staff: staff, lastList: env('CALL_CHAIN_LAST'), ownerEmails: require('./owners.js').csvNow(users, staff),   /* NONAMES: by role */ ownNumber: env('TWILIO_FROM') });
   }
   async function cas(fn){
     return d.kvCas(KEY, v => {

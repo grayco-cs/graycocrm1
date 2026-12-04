@@ -156,7 +156,7 @@ async function mail(to, subject, html, from){
 async function adminEmails(){
   const out = [];
   try { const r = await L().sb('gc_staff?select=email,role,active&role=eq.admin'); if (r.ok) arr(await r.json()).forEach(function(x){ if (x && x.active !== false && x.email) out.push(low(x.email)); }); } catch (e) {}
-  (env('OWNER_EMAILS') || 'wjohnson@grayco-cs.com,nthomas@grayco-cs.com').split(',').forEach(function(e){ out.push(low(e)); });
+  (await require('./owners.js').emails()).forEach(function(e){ out.push(low(e)); });   /* NONAMES: by role */
   return Array.from(new Set(out.filter(okEmail)));
 }
 

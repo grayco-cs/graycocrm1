@@ -525,7 +525,7 @@ var SETUP = [
   { id: 'acct_open', t: 'Enter opening balances (Jan 1, 2026)', how: '💎 → 🏦 Bank Accounts → each account → opening balance on 1/1/2026 from the December 2025 bank statement. 💎 → 💳 Credit cards → each card → the balance owed on 1/1/2026.' },
   { id: 'acct_qb25', t: 'Import 2025 from QuickBooks (history)', how: 'First 💎 → ⏸ Data-entry mode → on. QuickBooks → Reports → Transaction Detail by Account (Jan 1 – Dec 31 2025) → Export → CSV; also Invoice List and Bill List. CRM → 💎 → 📥 Import from QuickBooks (CSV) → tick "Import as history" → choose each file. Then ▶ Resume sending.' },
   { id: 'acct_qbmail', t: 'QuickBooks: send GrayCo a copy of every invoice', how: 'QuickBooks → ⚙ → Account and settings → Sales → Messages → Edit → "Email me a copy" / Bcc new invoices to: invoices@grayco-cs.com → Save. Every invoice e-mailed from QuickBooks then shows up in ▥ Invoices on its job (the same invoice # is never added twice).' },
-  { id: 'acct_mail', t: 'Invoices sent to anyone\'s e-mail reach the CRM', how: 'Turn on 🌐 All GrayCo e-mail (docs/EMAIL-ALL.md) — the CRM then reads office@, billing@, your and Nick\'s and the PMs\' inboxes for invoices. Or the Google routing rule in docs/MONEY-SETUP.md (Admin console → Gmail → Routing → "Also deliver to" invoices@in.grayco-cs.com).' }
+  { id: 'acct_mail', t: 'Invoices sent to anyone\'s e-mail reach the CRM', how: 'Turn on 🌐 All GrayCo e-mail (docs/EMAIL-ALL.md) — the CRM then reads office@, billing@, the owners\' and the PMs\' inboxes for invoices. Or the Google routing rule in docs/MONEY-SETUP.md (Admin console → Gmail → Routing → "Also deliver to" invoices@in.grayco-cs.com).' }
 ];
 function hookSetup(){
   var O = W._gcOwnerSetup; if (!O || !Array.isArray(O.items) || O.__gcMoney) return;

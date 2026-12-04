@@ -5,7 +5,7 @@
     i need"
 
    One door, three ways in, and every record lands in the CRM's review queue
-   for Wesley to accept or deny — nothing writes itself onto a job.
+   for an owner (Owner 1 / Owner 2, by role) to accept or deny — nothing writes itself onto a job.
 
    1. ANY COMPANY YOU HAND A KEY TO
         POST /.netlify/functions/money-intake

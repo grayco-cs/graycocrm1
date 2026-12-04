@@ -45,7 +45,7 @@ function candidate(r){
   return WORDS.test(s(r.subject)) || (r.att && WORDS.test(s(r.snippet)));
 }
 /* mail-all's sync hands over the rows of each mailbox it read → the queue (once per message) */
-/* patch INVMAIL: Wesley's, Nick's and office@'s mailboxes (INVMAIL_BOXES) are WATCHED: a wider look (any invoice / bill / statement /
+/* patch INVMAIL: the owners' and office@'s mailboxes (INVMAIL_BOXES) are WATCHED: a wider look (any invoice / bill / statement /
    receipt word, a file from a sub or supplier on the CRM's lists, a sender someone marked "sends invoices"), and the whole message is
    judged by the invoice detector (_lib/invmail.js) → the invoices@ intake, the receipts flow or 📥 Possible invoices from e-mail. */
 function IM(){ return require('./invmail.js'); }
@@ -156,7 +156,7 @@ async function drain(opts){
       out.read++;
       const fwd = /^\s*(fwd?|fw)\s*:/i.test(mail.subject);
       let inv = null;
-      if (q.inv) {   /* patch INVMAIL: a watched mailbox (Wesley / Nick / office@) — the invoice detector decides */
+      if (q.inv) {   /* patch INVMAIL: a watched mailbox (Owner 1 / Owner 2 / office@) — the invoice detector decides */
         inv = await IM().take(mail, { boxes: [q.box].concat(IM().watchedIn(mail, [])), road: 'gmail', via: q.box + ' mailbox', storeFile: storeFile, gmail: { box: q.box, id: q.id },
           moneyDeps: function(extra){ return moneyDeps(storeFile, extra); } });
         if (inv && inv.invmail === 'ignore' && moneyBoxes().indexOf(q.box) >= 0 && !/GrayCo|CRM|newsletter|automatic|bounce|bid/i.test(s(inv.ignored)) && FA.looksLikeOrder(mail)) inv = Object.assign({ kind: 'order' }, await FA.fromEmail(mail));   /* office@ still takes supplier orders */

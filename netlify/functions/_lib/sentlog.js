@@ -331,7 +331,7 @@ function whoName(f, facts, subs){
   return em;
 }
 function admins(facts){
-  const own = s(process.env.OWNER_EMAILS || 'wjohnson@grayco-cs.com,nthomas@grayco-cs.com').split(',').map(low).filter(Boolean);
+  const own = require('./owners.js').emailsNow(facts && facts.users).map(low).filter(Boolean);   /* NONAMES: by role */
   return Array.from(new Set(arr(facts.users).filter(u => u && u.active !== false && /^admin$/i.test(s(u.role)) && /@/.test(s(u.email))).map(u => low(u.email)).concat(own)));
 }
 

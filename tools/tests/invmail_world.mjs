@@ -25,7 +25,9 @@ const DATA = {
   vendors: [{ id: 'V1', name: 'Tom Eubanks Lumber', email: 'ar@eubankslumber.test', isSub: false, cat: 'Lumber' }],
   ccw_suppliers: [{ id: 'SUP1', n: 'Memphis Brick Yard', e: 'billing@brickyard.test', p: '', t: 'Masonry' }],
   invs: [], invoices: [], expenses: [], gc_deleted_projects: [], customers: [], gc_claims: [],
-  users: [{ name: 'Brittany Demo', email: 'office@grayco-cs.com', role: 'Office Admin', active: true }, { name: 'Pat Mason', email: 'pat@grayco-cs.com', role: 'Project Manager', active: true }]
+  users: [{ name: 'Brittany Demo', email: 'office@grayco-cs.com', role: 'Office Admin', active: true }, { name: 'Pat Mason', email: 'pat@grayco-cs.com', role: 'Project Manager', active: true },
+    /* NONAMES: the owners are people with the Admin role (test data) — their mailboxes are watched by role, not by addresses in code */
+    { name: 'Wesley Demo', email: 'wjohnson@grayco-cs.com', role: 'Admin', title: 'Owner 1', active: true }, { name: 'Nick Demo', email: 'nthomas@grayco-cs.com', role: 'Admin', title: 'Owner 2', active: true }]
 };
 const INV = pdf(['RIDGELINE ROOFING LLC', 'INVOICE', 'Invoice #: RR-4001', 'Invoice Date: 11/10/2026', 'Bill To: GrayCo Construction Services', 'Job Site: 8382 Laurett Cove, Cordova TN', 'Tear off and reroof   $8,400.00', 'Total Due: $8,400.00']);
 const STMT = pdf(['MEMPHIS BRICK YARD', 'STATEMENT OF ACCOUNT', 'Statement Date: 11/01/2026', 'PO A101  Inv 55120  $1,234.00', 'Amount Due: $1,234.00', 'Please remit to PO Box 1, Memphis TN']);

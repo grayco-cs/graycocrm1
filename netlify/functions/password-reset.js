@@ -22,7 +22,7 @@ const crypto = require('crypto');
 
 const GC_SB_DEFAULT_URL = 'https://ieeonhpfahmwwecizdut.supabase.co';
 const GC_DEFAULT_ORIGINS = 'https://graycocrm1.netlify.app,https://crm.grayco-cs.com';
-const NEUTRAL = 'If that e-mail is on the team, a reset link is on its way. It can take a few minutes — check spam too. Nothing came? Ask Wesley or Nick (💎 → 🔐 Team access).';
+const NEUTRAL = 'If that e-mail is on the team, a reset link is on its way. It can take a few minutes — check spam too. Nothing came? Ask Owner 1 or Owner 2 (💎 → 🔐 Team access).';
 const KV_KEY = 'gc_pwreset_limits';
 const HOUR = 3600e3;
 const LIMIT_EMAIL = 3, LIMIT_IP = 10;
@@ -121,7 +121,7 @@ function mailHtml(name, link){
     + '<p>Someone (we hope you) asked to reset your GrayCo CRM password. Click the button to choose a new one. The link works once and only for a short time (about an hour).</p>'
     + '<p><a href="' + esc(link) + '" style="display:inline-block;background:#2563eb;color:#fff;text-decoration:none;font-weight:700;padding:12px 20px;border-radius:8px">Choose a new password</a></p>'
     + '<p style="font-size:12px;color:#475569">Or paste this into your browser: <br><span style="word-break:break-all">' + esc(link) + '</span></p>'
-    + '<p style="font-size:12px;color:#475569">Did not ask for this? Ignore this e-mail — your password stays as it is. Tell Wesley or Nick if it keeps happening.</p>'
+    + '<p style="font-size:12px;color:#475569">Did not ask for this? Ignore this e-mail — your password stays as it is. Tell Owner 1 or Owner 2 if it keeps happening.</p>'
     + '</div>';
 }
 async function sendMail(email, name, link){

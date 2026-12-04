@@ -191,7 +191,7 @@ function firstEmail(lead, contact) {
 /* Owner rule (20 Oct 2026): no automatic e-mail or text goes to a customer without approval. The first
    e-mail to a new lead waits on the shared approvals list (gc_approval_queue, the CRM's "✅ Approvals"):
    the person the lead is assigned to approves it (the lead source's assigned_to / rep field, or
-   LEAD_ASSIGN_TO on Netlify); a lead nobody is assigned to goes to the admins (Wesley, Nick).
+   LEAD_ASSIGN_TO on Netlify); a lead nobody is assigned to goes to the admins (Owner 1, Owner 2).
    PORTAL_AUTO_EMAIL=1 turns automatic sending back on, as for the portal's e-mails. */
 const LEAD_ASSIGN_FIELDS = ['assigned_to', 'assignedto', 'assignee', 'assigned', 'rep', 'sales_rep', 'salesrep', 'salesperson', 'project_manager', 'pm', 'estimator'];
 /* patch PMG: who the first e-mail introduces — the lead's PM, else the Senior PM (Admin → Employees), else nobody by name */

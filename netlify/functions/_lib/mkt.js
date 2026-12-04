@@ -10,7 +10,7 @@
    NOTHING CUSTOMER-FACING GOES OUT WITHOUT AN ADMIN'S APPROVAL:
    * A campaign or a social post is put on THE approvals list (gc_approval_queue, patch APPR) by the portal
      function — kinds "mkt_campaign", "social_post", "mkt_neighbor" — with the e-mail / the picture as the preview.
-     Step: admin (Wesley or Nick); after 24 hours the office may decide too (patch AP4, the owner's rule).
+     Step: admin (Owner 1 or Owner 2); after 24 hours the office may decide too (patch AP4, the owner's rule).
    * Approved, the record is "approved" with its time; the scheduled function (mkt-scheduled.js, every 15 min)
      sends / posts it when its time comes. News e-mail goes ONLY through _lib/news.js sendNews(): unsubscribed
      addresses are skipped, every e-mail has the one-click unsubscribe; if the unsubscribe list cannot be read,
@@ -379,7 +379,7 @@ function sharedPhotos(data, pid){
 function reviewReplyDraft(r){
   const first = s(r.author).split(/\s+/)[0] || 'there';
   if ((+r.rating || 0) >= 4) return 'Thank you, ' + first + '! It was a pleasure working with you. We’re glad you’re happy with the work — and we’re always here if you need anything. — The GrayCo team';
-  return 'Thank you for the feedback, ' + first + '. We’re sorry we fell short. Please call our office at ' + C.BRAND.phone + ' so we can make it right. — Wesley, GrayCo Construction Services';
+  return 'Thank you for the feedback, ' + first + '. We’re sorry we fell short. Please call our office at ' + C.BRAND.phone + ' so we can make it right. — The GrayCo team';   /* NONAMES: no person's name in a reply draft */
 }
 async function autopilot(o){
   o = o || {};

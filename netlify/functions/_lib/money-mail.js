@@ -52,7 +52,7 @@ function seenFile(list, kind, hashes, id, done){
 
 /* bid-inbox.js (and the office@ mailbox reader) hands over the e-mail;
    deps = { storeFile(buf, type, name), kvListUpdate(key, fn), kvListRead?(key), crmData?(), ai?, fetch?, driveExport?, via? } */
-/* ── patch INVMAIL: ONE record per invoice, whichever mailboxes it came to (invoices@, Wesley, Nick, office@ …) ──
+/* ── patch INVMAIL: ONE record per invoice, whichever mailboxes it came to (invoices@, Owner 1, Owner 2, office@ …) ──
    rec.cameTo = the GrayCo addresses it was sent to / reached (To, Cc, the mailbox copies), rec.vias = each way it reached the CRM.
    The same Message-ID, the same attachment (SHA-256), or — when it reached the CRM a DIFFERENT way (another mailbox) — the same
    invoice (vendor + invoice # + amount) is noted on the record already kept instead of making a second one. */
@@ -149,7 +149,7 @@ async function fromEmail(mail, kind, deps){
       } else if (!pf.pid && !sure && !(rec.si && rec.si.route === 'dup')) pgFlag = true;
     } catch (e) {}
   }
-  /* patch INVMAIL: the same invoice already came in another way (invoices@ and Wesley's / Nick's / office@'s mailbox) → noted on that one */
+  /* patch INVMAIL: the same invoice already came in another way (invoices@ and the owners' / office@'s mailbox) → noted on that one */
   if (rec.si && !deps.rerun) { const twin = sameInvoice(list, rec, done); if (twin) { await noteCame(deps, s(twin.id), cameTo, via0, mid0); return { ok: true, kind: kind, id: s(twin.id), already: true, sameInvoiceAs: s(twin.id), cameTo: cameTo }; } }
   const has = function(l){ return l.some(function(x){ return x && s(x.id) === id; }); };
   let twin2 = null;

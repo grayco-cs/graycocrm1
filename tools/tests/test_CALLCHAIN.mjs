@@ -52,8 +52,8 @@ const NICK = '9015551001', WES = '9015551002', SENIOR = '9015551003', PM2 = '901
 function world(chain){
   KV.clear(); SMS.length = 0; MAIL.length = 0;
   setKv('users', [
-    { id: 'u1', name: 'Nick Thomas', email: 'nick@grayco-cs.com', role: 'Admin', phone: '(901) 555-1001', active: true },
-    { id: 'u2', name: 'Wesley Johnson', email: 'wesley@grayco-cs.com', role: 'Admin', cell: '901-555-1002', active: true },
+    { id: 'u1', name: 'Nick Thomas', email: 'nick@grayco-cs.com', role: 'Admin', title: 'Owner 2', phone: '(901) 555-1001', active: true },
+    { id: 'u2', name: 'Wesley Johnson', email: 'wesley@grayco-cs.com', role: 'Admin', title: 'Owner 1', cell: '901-555-1002', active: true },
     { id: 'u3', name: 'Sam Senior', email: 'sam@grayco-cs.com', role: 'Project Manager', mobile: '+1 901 555 1003', active: true },
     { id: 'u4', name: 'Pat Two', email: 'pat@grayco-cs.com', role: 'Project Manager', phone: '9015551004', active: true }]);
   setKv('gc_senior_pm', { email: 'sam@grayco-cs.com', id: 'u3', name: 'Sam Senior' });
@@ -235,7 +235,7 @@ console.log('CALLCHAIN — Lead PM follows the Senior PM; settings; fallbacks');
   const wN = await walk(base(), { said: 'x' });
   ok(wN.rung.indexOf(SENIOR) < 0 && wN.rung.length === 4, 'no Senior PM → Lead PM skipped', wN.rung);
   const d = CC.pinPeople(CC.defaults(), getKv('users'));
-  ok(d.slots.map(x => x.id).join() === 'office,owner1,owner2,gm,leadpm' && d.slots[1].person === 'u1' && d.slots[2].person === 'u2' && d.screen.on && d.screen.askWhat && d.screen.whisper, 'defaults: Office · Owner 1 = Nick · Owner 2 = Wesley · GM empty · Lead PM = Senior PM; screening on', d);
+  ok(d.slots.map(x => x.id).join() === 'office,owner2,owner1,gm,leadpm' && d.slots[1].person === '@owner2' && d.slots[2].person === '@owner1' && d.screen.on && d.screen.askWhat && d.screen.whisper, 'defaults: Office · Owner 2 then Owner 1 by role (owner 11/20: "do owner 2 then 1") (NONAMES: "@owner1" / "@owner2", never a name) · GM empty · Lead PM = Senior PM; screening on', d);
   const pv = CC.preview(CHAIN, { users: getKv('users'), gc_senior_pm: { id: 'u3' } }, ['+19015550000']);
   ok(pv.list.length === 5 && pv.wait === 75 && pv.skipped.some(x => x.id === 'gm' && x.why === 'empty'), 'preview: 5 ring, 75 s wait, GM skipped (empty)', pv);
   /* nothing saved, no TWILIO_RING_TO → the owner's default order (screened) */
@@ -316,9 +316,9 @@ console.log('CALLCHAIN — Admin → 📞 Call order (texts.js ?callchain=1)');
   process.env.TWILIO_RING_SECONDS = '20';
   TX._now = () => DAY;
   const g = await call('GET'); if (!g.ok) console.log(g);
-  ok(g.openNow === true && g.settings.night.slots.map(x => x.label).join() === 'On call (this week),Mitigation manager,Nick,Wesley' && g.settings.night.slots[2].person === 'u1' && g.settings.hours.days.sat.open === false, 'the card gets "open now", the after-hours order (On call → Mitigation manager → Nick → Wesley) and the hours', { o: g.openNow, n: g.settings.night });
+  ok(g.openNow === true && g.settings.night.slots.map(x => x.label).join() === 'On call (this week),Mitigation manager,Owner 2,Owner 1' && g.settings.night.slots[2].person === '@owner2' && g.settings.hours.days.sat.open === false, 'the card gets "open now", the after-hours order (On call → Mitigation manager → Owner 2 → Owner 2, by role) and the hours', { o: g.openNow, n: g.settings.night });
   ok(g.ok && g.saved === false && g.settings.ringSeconds === 20, 'nothing saved: ring seconds start at Netlify TWILIO_RING_SECONDS (20)', g.settings);
-  ok(g.settings.slots[1].person === 'u1' && g.people.length === 4 && g.preview.list.length === 4 && g.preview.wait === 80, 'defaults pinned to people; 4 ring now (GM empty), a caller waits up to 80 s', g.preview);
+  ok(g.settings.slots[1].person === '@owner2' && g.people.length === 4 && g.preview.list.length === 4 && g.preview.wait === 80, 'defaults are roles (@owner2 rings whoever holds Owner 2); 4 ring now (GM empty), a caller waits up to 80 s', g.preview);
   ok(Array.isArray(g.log) && g.log.length === 1 && g.log[0].choice === '3' && /pressed 3/.test(g.log[0].outcome), 'the call log comes back for the card (the sales call)', g.log);
   const v = g.settings; v.ringSeconds = 12; v.slots.push({ id: 'x_pm2', label: 'PM 2', on: true, kind: 'person', person: 'u4' });
   v.screen.blocked = ['901-555-8888', 'junk']; v.screen.greeting = 'Hello, press 1 for work.'; v.screen.askWhat = false;

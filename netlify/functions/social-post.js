@@ -87,7 +87,7 @@ exports.handler = async function(event){
   let body = {}; try { body = JSON.parse(event.body || '{}') || {}; } catch (e) { return reply(400, headers, { ok: false, error: 'Bad request' }); }
   if (body.op === 'status') return reply(200, headers, Object.assign({ ok: true }, S.status()));
   let data = {}; try { data = await L.crmData(['users']); } catch (e) {}
-  if (L.roleOf(who, data) !== 'admin') return reply(403, headers, { ok: false, error: 'Only Wesley or Nick can post for GrayCo.' });
+  if (L.roleOf(who, data) !== 'admin') return reply(403, headers, { ok: false, error: 'Only Owner 1 or Owner 2 can post for GrayCo.' });
   try {
     if (body.op === 'publish') {
       const doc = await L.readDoc(); const p = doc.posts && doc.posts[String(body.postId || '')];

@@ -36,7 +36,7 @@
    emergency claim and put into leads for the morning, if it is an emergency text or call we will get after hours
    mitigation manager, nick wesley, as order"): business hours (default Mon–Fri 7 AM–6 PM Central, weekends closed,
    holidays) — isOpen(now, settings), also for the SMS alerts' quiet hours. After hours the menu is 1 emergency (rings the
-   AFTER-HOURS order: Mitigation manager → Nick → Wesley, editable) · 2 anything else (no ring: a text at once and a lead
+   AFTER-HOURS order: Mitigation manager → Owner 2 → Owner 1 (by role), editable) · 2 anything else (no ring: a text at once and a lead
    for the morning) · 3 sales.
    ========================================================================== */
 'use strict';
@@ -56,14 +56,14 @@ const HOURS = { tz: 'America/Chicago', days: { sun: { open: false, start: '07:00
 const NIGHT = { greeting: NIGHT_GREETING, slots: [
   { id: 'n_oncall', label: 'On call (this week)', on: true, kind: 'oncall', phone: '', person: '' },   /* ONCALLRING (owner 11/11): the on-call foreman / tech rings first */
   { id: 'n_mit', label: 'Mitigation manager', on: true, kind: 'mitigation', phone: '', person: '' },
-  { id: 'n_owner1', label: 'Nick', on: true, kind: 'person', phone: '', person: 'Nick Thomas' },
-  { id: 'n_owner2', label: 'Wesley', on: true, kind: 'person', phone: '', person: 'Wesley Johnson' }] };
+  { id: 'n_owner2', label: 'Owner 2', on: true, kind: 'person', phone: '', person: '@owner2' },   /* NONAMES: by role (_lib/owners.js), never a name; owner 11/20: "do owner 2 then 1" */
+  { id: 'n_owner1', label: 'Owner 1', on: true, kind: 'person', phone: '', person: '@owner1' }] };
 const DEFAULTS = {
   on: true, ringSeconds: 15, screen: SCREEN, hours: HOURS, night: NIGHT,
   slots: [
     { id: 'office', on: true, kind: 'company', phone: '', person: '' },
-    { id: 'owner1', on: true, kind: 'person', phone: '', person: 'Nick Thomas' },
-    { id: 'owner2', on: true, kind: 'person', phone: '', person: 'Wesley Johnson' },
+    { id: 'owner2', on: true, kind: 'person', phone: '', person: '@owner2' },   /* NONAMES: Owner 2 then Owner 1, by role (owner 11/20: "do owner 2 then 1") */
+    { id: 'owner1', on: true, kind: 'person', phone: '', person: '@owner1' },
     { id: 'gm', on: true, kind: 'person', phone: '', person: '' },
     { id: 'leadpm', on: true, kind: 'senior', phone: '', person: '' }
   ]
@@ -158,9 +158,16 @@ function slotNumber(x, data){
   if (x.kind === 'phone') return x.phone ? { number: x.phone, name: tidy(x.phone) } : { why: 'empty' };
   if (x.kind === 'person') {
     if (!x.person) return { why: 'empty' };
+    /* NONAMES: '@owner1' / '@owner2' = whoever holds the role now (saved Team roles / Employee title — never guessed; nobody →
+       "Owner N (not set yet)", skipped). A saved PERSON who is no longer active is skipped with "reassign" on the Admin card (the
+       slot's id is not used to guess which owner they were). */
+    const roleSlot = (/^@owner([12])$/.exec(low(x.person)) || [])[1];
+    const roleHolder = () => { if (!roleSlot) return null; try { const O = require('./owners.js'), h = O.holder(O.resolve(users, data && data.gc_staff, data && data.gc_owner_roles), +roleSlot); return h ? users.find(y => y && low(y.email) === h.email) || null : null; } catch (e) { return null; } };
+    const byRole = (why) => { const h = roleHolder(); if (!h) return null; const ph = userPhone(h); const shown = 'Owner ' + roleSlot + ' (' + s(h.name) + ')'; return ph.length === 10 ? { number: ph, name: shown + (why ? ' — ' + why + ', reassign' : ''), reassign: !!why } : { why: 'no phone on file', name: shown }; };   /* on screen: "Owner 2 (Name)" */
+    if (/^@owner[12]$/.test(low(x.person))) return byRole('') || { why: 'not set yet', name: 'Owner ' + roleSlot + ' (not set yet)' };
     const u = P().findUser(users, x.person);
-    if (!u) return { why: 'person not found' };
-    if (!P().isActive(u)) return { why: 'no longer active', name: s(u.name) };
+    if (!u) return { why: 'person not found', reassign: true };
+    if (!P().isActive(u)) return { why: 'no longer active', name: s(u.name) + ' — no longer active, reassign', reassign: true };
     const ph = userPhone(u); return ph.length === 10 ? { number: ph, name: s(u.name) } : { why: 'no phone on file', name: s(u.name) };
   }
   if (x.kind === 'mitigation') {   /* the mitigation manager: an active person whose role / title says mitigation + manager / lead */

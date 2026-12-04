@@ -20,7 +20,7 @@
       same PDF twice, or typed in by hand) is marked "already in" and is not imported again.
    4. BANK STATEMENTS. Checks, withdrawals and debit-card buys become paid Expenses on their jobs (the check # kept);
       deposits are shown and can be checked against the CRM with the Monthly Bank Check — that part needs the cash records,
-      which the office reaches only after docs/office-full-access.sql has run: until then the screen says "Ask Wesley to
+      which the office reaches only after docs/office-full-access.sql has run: until then the screen says "Ask an owner to
       finish the database setup" instead of failing.
    5. ONE OBVIOUS DOOR. The older doors (Credit Card Entry paste box, 💳 Credit cards, Expenses → 📊 CC Statement → 📁 Upload
       Statement, the Expense Center's PDF drop, 🏦 Bank Accounts, Monthly Bank Check) say what they do and send a PDF / a
@@ -557,7 +557,7 @@ function officeVault(){
   try { var a = JSON.parse(lsGet('gc_sec2_access') || 'null'); var em = low((W.__GC_AUTH__ && W.__GC_AUTH__.email && W.__GC_AUTH__.email()) || me().email); return !!(a && a.office === true && (!em || low(a.email) === em)); } catch (e) { return false; }
 }
 function canBank(){ return isAdminNow() || officeVault(); }
-var SQL_MSG = 'The bank balances and the Monthly Bank Check need the database setup that lets the office see the cash records. Ask Wesley to finish the database setup (docs/office-full-access.sql in Supabase). Until then you can still import a bank statement\'s checks and withdrawals as expenses here.';
+var SQL_MSG = 'The bank balances and the Monthly Bank Check need the database setup that lets the office see the cash records. Ask an owner to finish the database setup (docs/office-full-access.sql in Supabase). Until then you can still import a bank statement\'s checks and withdrawals as expenses here.';
 
 /* ═════════════════════ 5. duplicates ═════════════════════ */
 function vk(v){ try { return W._gcMoney && W._gcMoney.vendorKey ? W._gcMoney.vendorKey(v) : low(v).split(' ').slice(0, 2).join(' '); } catch (e) { return ''; } }

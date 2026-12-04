@@ -2,7 +2,7 @@
    "when it goes unhealthy how am I supposed to know").
    Every 5 minutes (netlify.toml): one tiny read of the database (gc_kv) and the sign-in service (auth health), each with a
    15-second limit; a failure is tried again 20 seconds later. Still down → a text to DB_ALERT_PHONES (Netlify environment
-   variable: the cell numbers, comma separated — e.g. Wesley and Nick) from the alerts number:
+   variable: the cell numbers, comma separated — e.g. Owner 1 and Owner 2) from the alerts number:
      "⚠️ GrayCo CRM database is DOWN — nobody can sign in. Supabase → Project Settings → General → Restart project."
    Then again once an hour while it stays down, and "✅ … back up" when it answers again.
    No state is kept in the database (it is the thing that is down): what was already sent is read back from Twilio's own

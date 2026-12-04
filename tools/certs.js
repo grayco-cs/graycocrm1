@@ -113,7 +113,7 @@ function seedIfEmpty(o){
   if (o && arr(o.list).length) return Promise.resolve(false);
   if (!isAdmin()) return Promise.resolve(false);
   var add = SEED.map(function(t){ return fromTpl(t); });
-  var wes = staff().filter(function(u){ return /wesley/i.test(s(u.name)) || /^wjohnson@/i.test(s(u.email)); })[0];
+  var wes = (W._gcRoleHolders && W._gcRoleHolders.holder('owner1')) || null;   /* NONAMES: Owner 1 by role */
   if (wes) { var w = fromTpl('iicrc_tech', wes); w.name = 'IICRC WRT (Water Restoration Technician)'; add.push(w); }
   return save(function(cur){ return cur.length ? cur : add; }).then(function(){ return true; });
 }

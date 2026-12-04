@@ -133,7 +133,7 @@ function mail(rep){
 async function admins(){
   const out = [];
   try { const r = await B().sb('gc_staff?select=email,role,active&role=eq.admin'); if (r.ok) arr(await r.json()).forEach(function(x){ if (x && x.active !== false && okEmail(x.email)) out.push(low(x.email)); }); } catch (e) {}
-  (env('OWNER_EMAILS') || 'wjohnson@grayco-cs.com,nthomas@grayco-cs.com').split(',').map(low).filter(okEmail).forEach(function(e){ out.push(e); });
+  (await require('./owners.js').emails()).map(low).filter(okEmail).forEach(function(e){ out.push(e); });   /* NONAMES: by role */
   return Array.from(new Set(out));
 }
 async function send(rep){
