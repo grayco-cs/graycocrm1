@@ -198,19 +198,39 @@ const REQUIRED_PAPERS = [['w9', 'W-9'], ['insurance_general', 'general liability
    bid site's own copy — sent from portal.grayco-cs.com, dropped in by the office, or one from here already filed. Read-only here ("On file
    with GrayCo"); never saved back into subdocs. */
 const CRM_PAPER = [['w9', 'w9', 'w9', ''], ['insurance_general', 'coi', 'coi', 'insExp'], ['insurance_workers_comp', 'wc', 'wc', 'wcExp'], ['license', 'license', 'license', 'licenseExp']];
-async function crmPapersOf(profile){
-  let sub = null;
-  try { const PA = require('./portal-access.js')._acct; sub = PA.crmSubOf(await PA.crmData(), profile); } catch (e) { return []; }
+/* patch BIDBLOCK (owner 12/4): for the bid's papers check only (wide), the CRM sub is also found by the bid-site account the CRM merged
+   into it (bidPortalUserId — live: 38 records carry one, none verified, so their papers were never counted), the same e-mail, or the one
+   CRM sub with the same company name. A wide match counts the papers but never shows their files (no link) — My Documents stays on
+   crmSubOf's verified links. */
+function coName(v){ return s(v).toLowerCase().replace(/&/g, ' and ').replace(/\b(llc|inc|co|corp|company|corporation|ltd|l\.l\.c)\b\.?/g, ' ').replace(/[^a-z0-9]+/g, ' ').trim(); }
+function crmSubWide(PA, data, prof){
+  const sub = PA.crmSubOf(data, prof); if (sub) return { sub: sub, by: 'link' };
+  if (!prof || prof.role !== 'sub') return null;
+  let list = []; try { list = arr(PA.crmSubs(data)); } catch (e) { list = []; }
+  const e = s(prof.email).toLowerCase();
+  let r = s(prof.id) ? list.find(function(x){ return s(x.bidPortalUserId) === s(prof.id); }) : null; if (r) return { sub: r, by: 'account link' };
+  r = e && e.indexOf('@') > 0 ? list.find(function(x){ return s(x.email).toLowerCase() === e || arr(x.emails).some(function(y){ return s(y).toLowerCase() === e; }); }) : null; if (r) return { sub: r, by: 'e-mail' };
+  const c = coName(prof.company); if (c.length < 3) return null;
+  const hits = list.filter(function(x){ return x.isSub !== false && (coName(x.company) === c || coName(x.name) === c); });
+  return hits.length === 1 ? { sub: hits[0], by: 'company name' } : null;
+}
+async function crmPapersOf(profile, wide){
+  let sub = null, by = 'link';
+  try { const PA = require('./portal-access.js')._acct, data = await PA.crmData();
+    if (wide) { const w = crmSubWide(PA, data, profile); sub = w && w.sub; by = w ? w.by : ''; } else sub = PA.crmSubOf(data, profile); } catch (e) { return []; }
   if (!sub) return [];
   const out = [], files = arr(sub.files).filter(function(f){ return f && typeof f === 'object' && !f.rejected && /^sb:crm-files\/[0-9a-f]{64}\.[a-z0-9]{1,5}$/.test(s(f.ref)); });
   CRM_PAPER.forEach(function(k){
-    const exp = k[3] ? s(sub[k[3]] || (k[3] === 'insExp' ? sub.coiExp || sub.insuranceExp : '')).slice(0, 10) : '';
-    const on = k[1] === 'license' ? !!s(sub.license) || !!exp : k[1] === 'wc' ? sub.wc === true || sub.wcExempt === true || !!exp : sub[k[1]] === true || !!exp;
+    const exp = k[3] ? s(sub[k[3]] || (k[3] === 'insExp' ? sub.coiExp || sub.insuranceExp || sub.coiExpiration || sub.coiExpiry || sub.glExp : '')).slice(0, 10) : '';
+    const hasFile = files.some(function(x){ return s(x.kind) === k[2] || (k[2] === 'w9' && /^w-?9$/i.test(s(x.cat))); });   /* patch BIDBLOCK: a filed paper with no tick counts */
+    const on = hasFile || (k[1] === 'license' ? !!s(sub.license) || !!exp : k[1] === 'wc' ? sub.wc === true || sub.wcExempt === true || !!exp : sub[k[1]] === true || !!exp || (k[1] === 'coi' && sub.insurance === true));
     if (!on) return;
     const f = files.filter(function(x){ return s(x.kind) === k[2]; }).sort(function(a, b){ return s(b.exp || b.date).localeCompare(s(a.exp || a.date)); })[0];
     out.push({ id: 'crm_' + k[1], type: k[0], label: 'On file with GrayCo', fileName: f ? clip(f.name, 160) : 'On file with GrayCo', fileType: f ? s(f.type) : '', crmRef: f ? s(f.ref).replace(/^sb:crm-files\//, '') : '',
       expirationDate: exp || null, wcExempt: k[1] === 'wc' && sub.wcExempt === true ? true : undefined, uploadedAt: f ? s(f.date || f.at) : '', fromCrm: true });
   });
+  if (wide) out.forEach(function(d){ d.crmMatch = by; if (by !== 'link') delete d.crmRef; });
+  if (wide) out.wcRequired = sub.wcRequired === true;   /* patch BIDBLOCK: the CRM marks WC required for this sub */
   return out;
 }
 function clip(v, n){ return s(v).slice(0, n); }
@@ -235,7 +255,11 @@ async function withCrmPapers(profile, items){
   return list;
 }
 /* patch DENYNOTE: what _lib/paperwait.js needs from here */
-function pwDeps(me, p){ return { items: async function(){ let it = []; try { const r = await getRow('subdocs', me); it = arr(r && r.data && r.data.items); } catch (e) { it = []; } return mergeCrm(it, await crmPapersOf(p).catch(function(){ return []; })); },
+/* patch BIDBLOCK: the check counts the bid site's papers AND every CRM paper (was mergeCrm, which hid a CRM paper with no date behind an
+   expired bid-site copy), the CRM sub found wide; wcRequired from that CRM record */
+function pwDeps(me, p){ let crm = null; const crmOf = async function(){ if (!crm) crm = await crmPapersOf(p, true).catch(function(){ return []; }); return crm; };
+  return { items: async function(){ let it = []; try { const r = await getRow('subdocs', me); it = arr(r && r.data && r.data.items); } catch (e) { it = []; } return it.concat(await crmOf()); },
+  wcRequired: async function(){ return (await crmOf()).wcRequired === true; },
   getRow: getRow, listRows: listRows, eq: eq, upsertRows: upsertRows, sendMail: sendMail, mailHtml: mailHtml, bidsUrl: PORTAL_ORIGIN }; }
 async function papersMissing(userId, profile){
   let items = []; try { const r = await getRow('subdocs', userId); items = arr(r && r.data && r.data.items); } catch (e) { items = []; }
@@ -980,7 +1004,7 @@ async function saveCollection(who, key, upsert, del, ctx){
       del.forEach(function(id){ const old = existing[id]; if (who.isSupplier && old && old.user_id === me && s(old.data.status || 'submitted') === 'submitted') dropKeys.push('mquotes/' + id); });
     } else if (key === 'bids') {
       /* PAPERS (owner 11/11: "have to have valid credentials in the portal before a bid is accepted"): the server checks too, not only the page */
-      if (upsert.length) await require('./_lib/paperwait.js').gate(who, p, upsert, sc, pwDeps(me, p));   /* patch DENYNOTE: a valid W-9 / COI / WC for this job (not expired, not running out before it is due, not denied) — else the words, the draft kept, the sub told once a day, ⏳ on GrayCo's Activity card (was: papersMissing) */
+      const pwNotes = upsert.length ? (await require('./_lib/paperwait.js').gate(who, p, upsert, sc, pwDeps(me, p))) || {} : {};   /* patch DENYNOTE: a valid W-9 / COI / WC for this job (not expired, not running out before it is due, not denied) — else the words, the draft kept, the sub told once a day, ⏳ on GrayCo's Activity card (was: papersMissing) */
       for (const x of upsert) {
         const old = existing[x.id];
         if (old && old.user_id !== me) continue;
@@ -995,6 +1019,8 @@ async function saveCollection(who, key, upsert, del, ctx){
           amount: num(x.amount), scope: s(x.scope).slice(0, 20000), notes: s(x.notes).slice(0, 20000),
           docs: arr(x.docs), submittedAt: x.submittedAt || new Date().toISOString(), updatedAt: new Date().toISOString()
         });
+        if (pwNotes[jobId] && pwNotes[jobId].length) b.papersCheck = pwNotes[jobId].slice(0, 6); else delete b.papersCheck;   /* patch BIDBLOCK: let through — for GrayCo to check */
+        if (x.wcExempt === true) b.wcExempt = true;
         ['trade', 'inclusions', 'exclusions', 'notesOwn'].forEach(function(k){ if (x[k] !== undefined) b[k] = s(x[k]).slice(0, k === 'trade' ? 80 : 4000); });   /* patch BIDMULTI: the sub portal's bid form (the bid site's own page leaves them as they are) */
         if (!s(b.trade)) { const jt = (function(j){ return (Array.isArray(j.tradesSought) ? j.tradesSought.map(function(z){ return s(z && typeof z === 'object' ? z.trade : z); }) : s(j.tradesSought).split(/\s*[,;\n]\s*/)).concat((Array.isArray(j.tradeScopes) ? j.tradeScopes : []).map(function(z){ return s(z && z.trade); })).filter(Boolean); })((sc.jobs[jobId] && sc.jobs[jobId].data) || {});
           const hit = jt.filter(function(z, i){ return jt.indexOf(z) === i && tradeFit({ tradesSought: z }, p); }); if (hit.length === 1) b.trade = hit[0].slice(0, 80); }   /* patch SUBFLOW: a bid-site bid (no trade box) gets the job's trade that is theirs, when there is exactly one — so 🏆 Award marks the other bids of that trade Not selected and 📨 Bids compares it by trade */

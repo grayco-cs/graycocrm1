@@ -181,7 +181,8 @@ async function journey(browser, kind, S){
   /* the bid */
   const BC = bidCard(P);
   await BC.scrollIntoViewIfNeeded();
-  if (!S.papers) ok(L + 'C1 no papers on file: the bid form says so before they type — what is missing, and the My Documents button', /W-9/.test(await text(P, '[data-papers-missing]')) && /workers/i.test(await text(P, '[data-papers-missing]')) && (await BC.locator('[data-papers-missing] button').count()) === 1, await text(P, '[data-papers-missing]'));
+  /* patch BIDBLOCK: workers' comp is a warning (the "I'm exempt" tick), not in the red "missing" box, unless GrayCo requires it */
+  if (!S.papers) ok(L + 'C1 no papers on file: the bid form says so before they type — what is missing (W-9, COI; WC only as the "I\'m exempt" tick), and the My Documents button', /W-9/.test(await text(P, '[data-papers-missing]')) && !/workers/i.test(await text(P, '[data-papers-missing]')) && (await BC.locator('[data-bid-wcexempt]').count()) === 1 && (await BC.locator('[data-papers-missing] button').count()) === 1, await text(P, '[data-papers-missing]'));
   const amt = BC.locator('[data-bid-amount]');
   let typed = true; try { await amt.fill(S.amountTyped); } catch (e) { typed = false; }
   ok(L + 'B17 the amount takes what people type on a phone ("' + S.amountTyped + '")', typed && (await amt.inputValue()) === S.amountTyped, { typed });

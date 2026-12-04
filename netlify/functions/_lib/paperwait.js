@@ -17,24 +17,51 @@ function clip(v, n){ const t = s(v); return t.length > n ? t.slice(0, n - 1) + '
 function num(v){ const n = Number(String(v == null ? '' : v).replace(/[$,\s]/g, '')); return isFinite(n) ? n : 0; }
 function Fail(status, message, extra){ const e = new Error(message); e.status = status; if (extra) e.extra = extra; return e; }
 const REQ = [['w9', 'W-9', 'w9'], ['insurance_general', 'COI', 'coi'], ['insurance_workers_comp', 'workers\' comp', 'wc']];
-function day10(v){ const m = /^(\d{4}-\d{2}-\d{2})/.exec(s(v)); return m ? m[1] : ''; }
+/* patch BIDBLOCK: a date typed or read as 12/31/2026 (or 12-31-26) is read too — it was taken as "no expiry" */
+function day10(v){ const x = s(v), m = /^(\d{4}-\d{2}-\d{2})/.exec(x); if (m) return m[1];
+  const u = /^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2}|\d{4})$/.exec(x); if (!u) return '';
+  const y = u[3].length === 2 ? '20' + u[3] : u[3], mo = +u[1], d = +u[2]; if (mo < 1 || mo > 12 || d < 1 || d > 31) return '';
+  return y + '-' + (mo < 10 ? '0' : '') + mo + '-' + (d < 10 ? '0' : '') + d; }
 function us(d){ const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s(d)); return m ? (+m[2]) + '/' + (+m[3]) + '/' + m[1] : s(d); }
 function central(){ try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date()); } catch (e) { return new Date().toISOString().slice(0, 10); } }
 
-/* the papers a bid needs and what is wrong with each: [{ key: w9|coi|wc, paper, state: missing|expired|expires|denied, exp, reason }] */
-function problems(items, due){
-  const today = central(), out = [];
+/* the papers a bid needs and what is wrong with each: [{ key: w9|coi|wc, paper, state: missing|expired|expires|denied, exp, reason, warn }]
+   patch BIDBLOCK (owner 12/4: "some people said they can't enter bids and just e-mailed them"): workers' comp was required from everyone,
+   and most small subs are exempt or have none. Now an exemption counts (an uploaded exemption, the CRM's "WC Exemption on file", or the
+   sub's own "I'm exempt / sole proprietor, no employees" tick — opts.wcClaim), and WC blocks a bid only where the CRM marks it required
+   for that sub (sub record wcRequired) or the job does (job.wcRequired); otherwise a WC problem comes back with warn: true (said, never
+   blocks). A COI with no readable expiry is on file (flags() tells GrayCo to check it). */
+function isWcExempt(d){ return !!d && (d.wcExempt === true || d.type === 'wc_exempt' || ((d.type === 'insurance_workers_comp' || d.type === 'other') && /exempt|exemption/i.test(s(d.label) + ' ' + s(d.fileName)))); }
+function ofType(d, t){ return !!d && (d.type === t || (t === 'insurance_workers_comp' && isWcExempt(d))); }
+function problems(items, due, opts){
+  const today = central(), out = [], o = opts || {};
   due = day10(due);
   REQ.forEach(function(q){
-    const all = arr(items).filter(function(d){ return d && d.type === q[0]; }), ok = all.filter(function(d){ return !d.rejected; });
+    const warn = q[2] === 'wc' && o.wcRequired !== true;
+    if (q[2] === 'wc' && o.wcClaim === true) return;   /* "I'm exempt / sole proprietor, no employees" */
+    const all = arr(items).filter(function(d){ return ofType(d, q[0]); }), ok = all.filter(function(d){ return !d.rejected; });
+    if (q[2] === 'wc' && ok.some(isWcExempt)) return;
+    const W = function(x){ if (warn) x.warn = true; out.push(x); };
     if (!ok.length) { const rj = all.filter(function(d){ return d.rejected; }).sort(function(a, b){ return s(b.rejected.at).localeCompare(s(a.rejected.at)); })[0];
-      out.push(rj ? { key: q[2], paper: q[1], state: 'denied', reason: clip(rj.rejected.reason, 160) } : { key: q[2], paper: q[1], state: 'missing' }); return; }
+      W(rj ? { key: q[2], paper: q[1], state: 'denied', reason: clip(rj.rejected.reason, 160) } : { key: q[2], paper: q[1], state: 'missing' }); return; }
     const exps = ok.map(function(d){ return day10(d.expirationDate); });
-    if (exps.some(function(e){ return !e; })) return;   /* no expiry (a W-9, a WC exemption) */
+    if (exps.some(function(e){ return !e; })) return;   /* no readable expiry (a W-9, a COI with no date read — flagged for GrayCo) */
     const best = exps.sort().slice(-1)[0];
-    if (best < today) out.push({ key: q[2], paper: q[1], state: 'expired', exp: best });
-    else if (due && q[2] !== 'w9' && best < due) out.push({ key: q[2], paper: q[1], state: 'expires', exp: best, due: due });
+    if (best < today) W({ key: q[2], paper: q[1], state: 'expired', exp: best });
+    else if (due && q[2] !== 'w9' && best < due) W({ key: q[2], paper: q[1], state: 'expires', exp: best, due: due });
   });
+  return out;
+}
+/* only what stops a bid (a WC warning never does) */
+function blockers(P){ return arr(P).filter(function(p){ return !p.warn; }); }
+/* for GrayCo (kept on the bid as papersCheck): what was let through and should be looked at */
+function flags(items, P, opts){
+  const o = opts || {}, out = [];
+  const coi = arr(items).filter(function(d){ return d && d.type === 'insurance_general' && !d.rejected; });
+  if (coi.length && !coi.some(function(d){ return day10(d.expirationDate); })) out.push('COI on file with no readable expiry date — check it');
+  if (o.wcClaim === true) out.push('Sub says they are exempt from workers\' comp (sole proprietor, no employees)' + (arr(items).some(function(d){ return d && !d.rejected && isWcExempt(d); }) ? '' : ' — no exemption uploaded'));
+  arr(P).filter(function(p){ return p.warn; }).forEach(function(p){ out.push('Workers\' comp ' + (p.state === 'expires' ? 'runs out before the due date' : p.state === 'denied' ? 'not accepted' : p.state) + ' (not required — let through)'); });
+  if (arr(items).some(function(d){ return d && d.fromCrm && d.crmMatch && d.crmMatch !== 'link'; })) out.push('Papers counted from the CRM sub matched by ' + arr(items).filter(function(d){ return d && d.fromCrm && d.crmMatch; })[0].crmMatch + ' — confirm it is the same sub');
   return out;
 }
 function what(p){
@@ -57,25 +84,30 @@ function draftOf(x){
   ['trade', 'inclusions', 'exclusions', 'notesOwn'].forEach(function(k){ if (x[k] !== undefined) d[k] = clip(x[k], k === 'trade' ? 80 : 4000); });
   if (Array.isArray(x.lines)) d.lines = x.lines.slice(0, 80);
   if (x.attachTakeoff === true || x.attachTakeoff === false) d.attachTakeoff = x.attachTakeoff;
+  if (x.wcExempt === true) d.wcExempt = true;   /* patch BIDBLOCK */
   return d;
 }
 const rowId = function(me, jobId){ return clip(me, 80) + '--' + clip(jobId, 80); };
 
-/* d = { items(), getRow, upsertRows, sendMail, mailHtml, bidsUrl } — throws the refusal when a paper is not valid (after keeping the draft) */
+/* d = { items(), getRow, upsertRows, sendMail, mailHtml, bidsUrl, wcRequired(jobId)? } — throws the refusal when a paper is not valid (after
+   keeping the draft); else → { jobId: [notes for GrayCo] } (patch BIDBLOCK) */
 async function gate(who, p, upsert, sc, d){
   const items = await d.items();
   const byJob = {};
   upsert.forEach(function(x){ const j = s(x && x.jobId); if (j) byJob[j] = x; });
   const jobs = Object.keys(byJob); if (!jobs.length) jobs.push('');
-  let first = null;
+  let first = null; const notes = {};
   for (const jobId of jobs) {
     const job = (sc && sc.jobs && sc.jobs[jobId] && sc.jobs[jobId].data) || {};
-    const P = problems(items, job.bidDueDate);
+    const opts = { wcRequired: job.wcRequired === true || (d.wcRequired ? (await d.wcRequired().catch(function(){ return false; })) === true : false), wcClaim: !!(byJob[jobId] && byJob[jobId].wcExempt === true) };
+    const all = problems(items, job.bidDueDate, opts), P = blockers(all);
+    if (jobId) notes[jobId] = flags(items, all, opts);
     if (!P.length) continue;
     if (!first) first = P;
     if (jobId && byJob[jobId] && sc && sc.biddable && sc.biddable[jobId]) { try { await keep(who, p, jobId, job, byJob[jobId], P, d); } catch (e) { console.warn('[paperwait] keep', e && e.message); } }
   }
   if (first) throw Fail(403, message(first), { papers: first });
+  return notes;
 }
 async function keep(who, p, jobId, job, x, P, d){
   const me = s(p.id), id = rowId(me, jobId), now = new Date().toISOString(), today = central();
@@ -112,7 +144,8 @@ async function waitingFor(p, items, d){
   for (const r of rows) {
     const w = r.data || {}; if (w.status !== 'waiting') continue;
     let job = null; try { const jr = await d.getRow('jobs', w.jobId); job = jr && jr.data; } catch (e) { job = null; }
-    const P = problems(items, job && job.bidDueDate);
+    let req = false; try { req = (job && job.wcRequired === true) || (d.wcRequired ? (await d.wcRequired()) === true : false); } catch (e) { req = false; }
+    const P = blockers(problems(items, job && job.bidDueDate, { wcRequired: req, wcClaim: !!(w.draft && w.draft.wcExempt === true) }));   /* patch BIDBLOCK: a draft kept under the old rule is ready to send when it passes now */
     out.push({ jobId: s(w.jobId), job: s(w.jobTitle || (job && job.title)), amount: num(w.draft && w.draft.amount), papers: P, canSend: !P.length, at: s(w.at) });
   }
   return out.slice(0, 10);
@@ -128,4 +161,4 @@ async function send(who, p, jobId, d){
     { collection: 'activity', id: 'pw_' + id, user_id: s(p.id), job_id: s(w.jobId), data: { id: 'pw_' + id, jobId: s(w.jobId), userId: s(p.id), userName: s(p.name), userCompany: s(p.company), kind: 'paperwait', done: true, why: s(w.why), at: now } }], who.email || 'bid site');
   return { ok: true, bidId: x.id, jobId: s(w.jobId) };
 }
-module.exports = { problems: problems, message: message, short: short, gate: gate, waitingFor: waitingFor, send: send, notify: notify, what: what };
+module.exports = { problems: problems, blockers: blockers, flags: flags, day10: day10, isWcExempt: isWcExempt, message: message, short: short, gate: gate, waitingFor: waitingFor, send: send, notify: notify, what: what };

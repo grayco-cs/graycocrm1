@@ -168,7 +168,8 @@ async function bidSite(who, body, action, hub){
   /* patch DENYNOTE part 2: a paper missing / expired (bids can't go through) and their bids kept as drafts waiting on papers */
   r.papers = []; r.bidsWaiting = [];
   if (hub.items) { try { const PW = require('./paperwait.js'), it = await hub.items();
-    r.papers = PW.problems(it, null).filter(function(p){ return p.key === 'wc' || !r.notices.some(function(n){ return n.paper === p.key; }); });
+    let req = false; try { req = hub.wcRequired ? (await hub.wcRequired()) === true : false; } catch (e) { req = false; }
+    r.papers = PW.problems(it, null, { wcRequired: req }).filter(function(p){ return p.key === 'wc' || !r.notices.some(function(n){ return n.paper === p.key; }); });
     r.bidsWaiting = await PW.waitingFor(P, it, hub); } catch (e) { r.papers = []; r.bidsWaiting = []; } }
   return Object.assign({ ok: true }, r);
 }

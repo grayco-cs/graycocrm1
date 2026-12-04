@@ -165,7 +165,7 @@ export function sset(key, value) {
     try {
       if (COLLECTIONS.includes(key)) {
         const base = baselines.get(key);
-        if (!base) return true;   // never loaded (signed out, or not this person's list)
+        if (!base) { if (key === 'bids') throw new Error('Your bids did not load, so this bid was NOT sent. Reload the page and tap Submit again.'); return true; }   // never loaded (signed out, or not this person's list) — patch BIDBLOCK: a bid is never "sent" when nothing was saved
         const prepared = await prepare(value || []);
         const now = new Map();
         const upsert = [];

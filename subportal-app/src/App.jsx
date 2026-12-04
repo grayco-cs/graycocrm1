@@ -3192,6 +3192,9 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
     return { amount: '', scope: '', notes: '', inclusions: '', exclusions: '' };
   });
   const [bidErr, setBidErr] = useState('');   /* patch BIDSITEOK: why a bid did not go — said in the form, nothing typed is lost */
+  const [bidErrMail, setBidErrMail] = useState(false);   /* patch BIDBLOCK: a save that failed for any reason but papers → "e-mail your bid instead" */
+  const [wcEx, setWcEx] = useState(!!(myBid && myBid.wcExempt));   /* patch BIDBLOCK: "I'm exempt / sole proprietor, no employees" */
+  const srvPapers = usePaperState();
   const [bidBusy, setBidBusy] = useState(false);
   const [bidDocs, setBidDocs] = useState(myBid?.docs || []);
   const [bidLines, setBidLines] = useState(() => { const m = {}; ((myBid && myBid.lines) || []).forEach(l => { m[l.id] = { amount: l.amount == null ? '' : String(l.amount), note: l.note || '' }; }); return m; });   /* patch PLANREQ-E: the bid form's line items */
@@ -3269,7 +3272,7 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
      (an iPhone number box gave an empty amount for those). */
   async function submitBid() {
     if (bidBusy) return;
-    setBidErr('');
+    setBidErr(''); setBidErrMail(false);
     if (user.role === 'sub') {
       /* patch DENYNOTE: no early stop here — the server decides (a valid W-9 / COI / WC for THIS job), keeps what they typed as a draft
          and says why; the words come back below */
@@ -3286,6 +3289,7 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
       scope: bidForm.scope, notes: bidForm.notes, inclusions: bidForm.inclusions || '', exclusions: bidForm.exclusions || '',
       docs: bidDocs, lines: (job.bidForm || []).map(x => ({ id: x.id, amount: (bidLines[x.id] || {}).amount === '' || (bidLines[x.id] || {}).amount == null ? null : parseMoney((bidLines[x.id] || {}).amount), note: (bidLines[x.id] || {}).note || '' })),
       submittedAt: new Date().toISOString(),
+      ...(wcEx ? { wcExempt: true } : {}),
       ...((attachTk ?? !!(myBid && myBid.takeoff)) ? { attachTakeoff: true } : (myBid && myBid.takeoff ? { attachTakeoff: false } : {})),   // patch MEASURE
     };
     ['_rank', '_total', '_amounts', 'accept', 'partial', 'acceptedAmount'].forEach(k => { delete newBid[k]; });
@@ -3293,7 +3297,7 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
     setBidBusy(true);
     const saved = await sset('bids', next);
     setBidBusy(false);
-    if (!saved) { const m = lastSaveError('bids') || t.bidNotSent; setBidErr(m); try { window.dispatchEvent(new Event('gc-papers-refresh')); } catch (e) { /* ignore */ } return; }   /* patch DENYNOTE: the banner shows the draft waiting */
+    if (!saved) { const m = lastSaveError('bids') || t.bidNotSent; setBidErr(m); setBidErrMail(!/can't go through until GrayCo has a valid/.test(m)); try { window.dispatchEvent(new Event('gc-papers-refresh')); } catch (e) { /* ignore */ } return; }   /* patch DENYNOTE: the banner shows the draft waiting */
     setBids(next);
     setBidForm({ amount: String(amount), scope: bidForm.scope || '', notes: bidForm.notes || '', inclusions: bidForm.inclusions || '', exclusions: bidForm.exclusions || '' });
     showToast(t.bidSubmitted);
@@ -4397,7 +4401,8 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
                 <Send size={18} /> {myBid ? `${t.yourBid}` : t.enterBid}
               </h3>
               {(() => {
-                const miss = missingPapers(user.id, subDocs, t);
+                const miss = Array.isArray(srvPapers) ? srvPapers.filter(p => !p.warn).map(p => (p.key === 'w9' ? t.docW9 : p.key === 'wc' ? t.docInsWC : t.docInsGL) + (p.state === 'expired' ? ' (' + (t === T.es ? 'vencido' : 'expired') + ')' : ''))
+                  : missingPapers(user.id, subDocs, t).filter(x => x.indexOf(t.docInsWC) !== 0);   /* patch BIDBLOCK */
                 if (!miss.length) return null;
                 return (
                   <div data-papers-missing="1" style={{
@@ -4475,7 +4480,19 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
                 </div>)}
               <AttachmentList t={t} label={t.bidAttachments} hint={t.bidAttachmentsHint}
                 docs={bidDocs} setDocs={setBidDocs} showToast={showToast} />
-              {bidErr && <div data-bid-err="1" role="alert" style={{ background: '#FEE2E2', border: '1px solid #FCA5A5', color: '#7F1D1D', padding: '8px 12px', borderRadius: 6, fontSize: 13, marginBottom: 10, lineHeight: 1.45 }}>{bidErr}</div>}
+              {user.role === 'sub' && (wcEx || (Array.isArray(srvPapers) ? srvPapers.some(p => p.key === 'wc') : missingPapers(user.id, subDocs, t).some(x => x.indexOf(t.docInsWC) === 0))) && (
+                <div data-bid-wc="1" style={{ background: '#FFFBEB', border: '1px solid #FCD34D', padding: '8px 12px', borderRadius: 6, fontSize: 13, marginBottom: 10, lineHeight: 1.45 }}>
+                  <label style={{ display: 'flex', gap: 8, alignItems: 'flex-start', cursor: 'pointer', fontWeight: 600 }}>
+                    <input type="checkbox" data-bid-wcexempt="1" checked={wcEx} onChange={e => { setWcEx(e.target.checked); setBidErr(''); }} style={{ marginTop: 3 }} />
+                    {t === T.es ? 'Estoy exento de compensación de trabajadores (dueño único, sin empleados)' : 'I\'m exempt from workers\' comp (sole proprietor, no employees)'}
+                  </label>
+                  <div style={{ marginTop: 6, display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', color: '#92400E', fontSize: 12 }}>
+                    {t === T.es ? 'Si tiene su exención, súbala en Mis Documentos.' : 'If you have an exemption certificate, upload it in My Documents.'}
+                    <Btn size="sm" variant="secondary" data-bid-wcup="1" onClick={() => setView('mySettings')}>{t === T.es ? '📷 Subir exención' : '📷 Upload exemption'}</Btn>
+                  </div>
+                </div>)}
+              {bidErr && <div data-bid-err="1" role="alert" style={{ background: '#FEE2E2', border: '1px solid #FCA5A5', color: '#7F1D1D', padding: '8px 12px', borderRadius: 6, fontSize: 13, marginBottom: 10, lineHeight: 1.45 }}>{bidErr}
+                {bidErrMail && <div data-bid-err-mail="1" style={{ marginTop: 6, fontWeight: 600 }}>{t === T.es ? 'Si sigue sin pasar, envíe su oferta por correo a ' : 'If it still won\'t go, e-mail your bid to '}<a href={'mailto:bids@grayco-cs.com?subject=' + encodeURIComponent('Bid: ' + (job.title || ''))} style={{ color: '#7F1D1D' }}>bids@grayco-cs.com</a>{t === T.es ? ' en su lugar.' : ' instead.'}</div>}</div>}
               <Btn size="lg" icon={Send} style={{ width: '100%', justifyContent: 'center' }} data-bid-submit="1" disabled={bidBusy}
                 onClick={submitBid}>
                 {bidBusy ? t.bidSending : myBid ? (t === T.es ? 'Actualizar Oferta' : 'Update Bid') : t.enterBid}
@@ -6610,14 +6627,16 @@ const DN_W = {
     legalName: 'Legal name (as on your tax return)', businessName: 'Business name / DBA (if different)', taxClass: 'Tax classification', address: 'Address, city, state, ZIP', tinType: 'Tax ID type', tin: 'Tax ID number (9 digits)', tinWhy: 'Kept private — GrayCo shows only the last 4.',
     signName: 'Type your full name to sign', signDate: 'Date', send: 'Send to GrayCo', cancel: 'Cancel', sending: 'Sending…',
     pMissing: '⚠ Your {p} is missing — bids can\'t go through until it\'s updated.', pExpired: '⚠ Your {p} expired {d} — bids can\'t go through until it\'s updated.', pDenied: '⚠ GrayCo couldn\'t accept your {p} — bids can\'t go through until it\'s updated.',
-    wait: '⏳ Your bid for {j} is kept as a draft — it can\'t go through until GrayCo has a valid {p} on file.', ready: '✓ Your papers are on file — your bid for {j} is ready to send.', sendBid: '📨 Send my bid', pUp: '📷 Upload it', sent: '✓ Your bid for {j} was sent to GrayCo.' },
+    wait: '⏳ Your bid for {j} is kept as a draft — it can\'t go through until GrayCo has a valid {p} on file.', ready: '✓ Your papers are on file — your bid for {j} is ready to send.', sendBid: '📨 Send my bid', pUp: '📷 Upload it', sent: '✓ Your bid for {j} was sent to GrayCo.',
+    pWarn: 'ℹ No current workers\' comp on file — your bids still go through. If you have employees, upload your WC certificate; if you\'re exempt (sole proprietor, no employees), upload your exemption or tick "I\'m exempt" on the bid form.' },
   es: { head: '⚠ GrayCo no pudo aceptar su {p} ({f}, {d})', up: '📷 Subir una copia más clara', type: '✍ Escribirlo a mano', ok: '✓ GrayCo recibió el {p} que escribió{m} — lo van a revisar.', note: 'GrayCo revisa lo que escriba antes de que cuente.',
     insurer: 'Compañía de seguros', glPolicy: 'Póliza de responsabilidad general #', glEach: 'Responsabilidad general — por ocurrencia ($)', glAgg: 'Responsabilidad general — agregado ($)', wcPolicy: 'Póliza de compensación # (si tiene)', wcEach: 'Compensación — por accidente ($)',
     autoPolicy: 'Póliza de auto # (si tiene)', autoCsl: 'Auto — límite combinado ($)', eff: 'Fecha de inicio', exp: 'Fecha de vencimiento', agent: 'Nombre del agente', agentPhone: 'Teléfono del agente', holder: '¿GrayCo aparece como titular del certificado / asegurado adicional?', yes: 'Sí', no: 'No', pick: '— escoja —',
     legalName: 'Nombre legal (como en su declaración de impuestos)', businessName: 'Nombre del negocio / DBA (si es diferente)', taxClass: 'Clasificación de impuestos', address: 'Dirección, ciudad, estado, código postal', tinType: 'Tipo de número de impuestos', tin: 'Número de impuestos (9 dígitos)', tinWhy: 'Privado — GrayCo muestra solo los últimos 4.',
     signName: 'Escriba su nombre completo para firmar', signDate: 'Fecha', send: 'Enviar a GrayCo', cancel: 'Cancelar', sending: 'Enviando…',
     pMissing: '⚠ Falta su {p} — sus ofertas no pueden pasar hasta que lo actualice.', pExpired: '⚠ Su {p} venció el {d} — sus ofertas no pueden pasar hasta que lo actualice.', pDenied: '⚠ GrayCo no pudo aceptar su {p} — sus ofertas no pueden pasar hasta que lo actualice.',
-    wait: '⏳ Su oferta para {j} está guardada como borrador — no puede pasar hasta que GrayCo tenga un {p} válido.', ready: '✓ Sus documentos están en archivo — su oferta para {j} está lista.', sendBid: '📨 Enviar mi oferta', pUp: '📷 Subirlo', sent: '✓ Su oferta para {j} se envió a GrayCo.' },
+    wait: '⏳ Su oferta para {j} está guardada como borrador — no puede pasar hasta que GrayCo tenga un {p} válido.', ready: '✓ Sus documentos están en archivo — su oferta para {j} está lista.', sendBid: '📨 Enviar mi oferta', pUp: '📷 Subirlo', sent: '✓ Su oferta para {j} se envió a GrayCo.',
+    pWarn: 'ℹ No tenemos compensación de trabajadores vigente — sus ofertas sí pasan. Si tiene empleados, suba su certificado; si está exento (dueño único, sin empleados), suba su exención o marque "Estoy exento" en la oferta.' },
 };
 function dnDate(v) { if (!v) return ''; const d = new Date(String(v).length === 10 ? v + 'T12:00:00' : v); return isNaN(d) ? '' : d.toLocaleDateString(); }
 function DnForm({ W, paper, onDone, onCancel }) {
@@ -6657,13 +6676,21 @@ function DnForm({ W, paper, onDone, onCancel }) {
     </div>
   );
 }
+/* patch BIDBLOCK: the server's papers check (the CRM's papers counted too; WC a warning unless GrayCo requires it) — the bid form follows it,
+   not its own older list (which said "missing" for papers GrayCo has in the CRM, and required WC from everyone) */
+function pwPublish(papers) { try { window.__gcPapers = papers; window.dispatchEvent(new Event('gc-papers-state')); } catch (e) { /* ignore */ } }
+function usePaperState() {
+  const [p, setP] = useState(() => { try { return window.__gcPapers || null; } catch (e) { return null; } });
+  useEffect(() => { const f = () => { try { setP(window.__gcPapers || null); } catch (e) { /* ignore */ } }; window.addEventListener('gc-papers-state', f); return () => window.removeEventListener('gc-papers-state', f); }, []);
+  return p;
+}
 function DeniedPapers({ t, docsKey, onUpload, showToast, onBidSent }) {
   const W = DN_W[t === T.es ? 'es' : 'en'];
   const [d, setD] = useState({ notices: [], waiting: [], papers: [], bidsWaiting: [] });
   const [open, setOpen] = useState('');
   const [n, setN] = useState(0);
   const [busy, setBusy] = useState('');
-  useEffect(() => { let off = false; api('paper-notes', {}).then(r => { if (!off && r) setD({ notices: r.notices || [], waiting: r.waiting || [], papers: r.papers || [], bidsWaiting: r.bidsWaiting || [] }); }).catch(() => {}); return () => { off = true; }; }, [docsKey, n]);
+  useEffect(() => { let off = false; api('paper-notes', {}).then(r => { if (!off && r) { setD({ notices: r.notices || [], waiting: r.waiting || [], papers: r.papers || [], bidsWaiting: r.bidsWaiting || [] }); pwPublish(r.papers || []); } }).catch(() => {}); return () => { off = true; }; }, [docsKey, n]);
   useEffect(() => { const f = () => setN(x => x + 1); window.addEventListener('gc-papers-refresh', f); return () => window.removeEventListener('gc-papers-refresh', f); }, []);   /* a bid refused for papers: show it now (no timer) */
   if (!d.notices.length && !d.waiting.length && !d.papers.length && !d.bidsWaiting.length) return null;
   const pw = p => p === 'w9' ? 'W-9' : 'COI';
@@ -6692,8 +6719,8 @@ function DeniedPapers({ t, docsKey, onUpload, showToast, onBidSent }) {
           </div>
         ))}
         {d.papers.map(p => (
-          <div key={'p' + p.key} data-paper-need={p.key} data-paper-state={p.state} role="alert" style={{ background: '#fff', border: `1px solid #FCA5A5`, borderRadius: styles.radius, padding: '12px 14px' }}>
-            <div style={{ fontWeight: 700, color: styles.red, fontSize: 15, lineHeight: 1.35 }}>{(p.state === 'missing' ? W.pMissing : p.state === 'denied' ? W.pDenied : W.pExpired).replace('{p}', pname(p.key)).replace('{d}', dnDate(p.exp))}</div>
+          <div key={'p' + p.key} data-paper-need={p.key} data-paper-state={p.state} role={p.warn ? undefined : 'alert'} style={{ background: p.warn ? '#FFFBEB' : '#fff', border: `1px solid ${p.warn ? '#FCD34D' : '#FCA5A5'}`, borderRadius: styles.radius, padding: '12px 14px' }}>
+            <div style={{ fontWeight: 700, color: p.warn ? '#92400E' : styles.red, fontSize: p.warn ? 14 : 15, lineHeight: 1.35 }} data-paper-warn={p.warn ? '1' : undefined}>{p.warn ? W.pWarn : (p.state === 'missing' ? W.pMissing : p.state === 'denied' ? W.pDenied : W.pExpired).replace('{p}', pname(p.key)).replace('{d}', dnDate(p.exp))}</div>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 10 }}>
               <Btn data-dn-up={'need-' + p.key} onClick={() => onUpload(docType(p.key))}>{W.pUp}</Btn>
               <Btn variant="secondary" data-dn-type={'need-' + p.key} onClick={() => setOpen(open === 'need-' + p.key ? '' : 'need-' + p.key)}>{W.type}</Btn>
