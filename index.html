@@ -139275,7 +139275,8 @@ function visJob(jobId, mode){
 /* J rule: the same picture twice on a job is ONE photo — the copy is folded, never deleted */
 function visiblePhotos(jobId){
   var seen = {}, out = [];
-  PH.all().filter(function(r){ return r && r.deleted !== true && r.source !== 'ccflag' && (jobId == null || String(r.jobId) === String(jobId)); })
+  var vIds = null; if (jobId != null) { vIds = {}; vIds[String(jobId)] = 1; try { var vit = itemById(jobId); if (vit && vit.kind === 'job') arr(vit.leadIds).forEach(function(x){ vIds[String(x)] = 1; }); } catch (e) {} }   /* patch VISITPORTAL: + the lead's photos (the first visit) */
+  PH.all().filter(function(r){ return r && r.deleted !== true && r.source !== 'ccflag' && (vIds == null || vIds[String(r.jobId)] === 1); })
     .sort(function(a, b){ return s(a.addedAt || a.at) < s(b.addedAt || b.at) ? -1 : 1; })
     .forEach(function(r){
       var k = r.hash ? r.jobId + '|' + r.hash : (r.srcHash ? r.jobId + '|s' + r.srcHash : '');
@@ -139719,20 +139720,25 @@ function leadsList(){
   if (Date.now() - leadsAt > 30000) { leadsAt = Date.now(); try { if (typeof window.idbGet === 'function') window.idbGet('leads').then(function(v){ if (Array.isArray(v) && v !== leadsCache) { leadsCache = v; itemsMemo = null; emit('any'); } }, function(){}); } catch (e) {} }
   return leadsCache;
 }
+/* patch VISITPORTAL (owner 12/04): a job's leads — the first visit. Their GrayCo Photos (filed under the lead's id) and CompanyCam
+   projects show on the job, the same as on the customer's portal (portal.js / _lib/visitportal.js), so a PM can 🔒 hide one there. */
+function vpIndex(L){ var byId = {}, byP = {}; arr(L).forEach(function(l){ if (!l || !l.id || l.deleted === true) return; byId[String(l.id)] = l; ['projectId', 'pid', 'fromProjectId', 'convertedTo', 'jobId'].forEach(function(k){ var v = s(l[k]); if (v) (byP[v] = byP[v] || []).push(String(l.id)); }); }); return { byId: byId, byP: byP }; }
+function vpLeadIds(p, ix){ var pid = String(p.id), out = []; ['leadId', 'fromLeadId', 'fromLead', 'convertedFrom'].forEach(function(k){ var v = p[k]; if ((typeof v === 'string' || typeof v === 'number') && s(v) && s(v) !== pid && out.indexOf(s(v)) < 0) out.push(s(v)); }); (ix.byP[pid] || []).forEach(function(id){ if (id !== pid && out.indexOf(id) < 0) out.push(id); }); return out.slice(0, 10); }
 var itemsMemo = null, memoKeyP = null, memoKeyL = null, memoSig = '', memoAt = 0;
 function items(){
   var P = crm().projects, Lds = leadsList(), _co = (window._gcCo && window._gcCo.filter()) || 'all';   /* patch MULTICO: GrayCo Photos is the picked company's — its jobs, the jobs shared with it */
   if (_co !== 'all') { P = arr(P).filter(function(p){ return window._gcCo.passJob(p); }); Lds = arr(Lds).filter(function(l){ return window._gcCo.pass(l, 'lead'); }); }
   var sig = arr(P).length + '|' + arr(Lds).length + '|' + ccProjects().length + '|' + Object.keys(ccExtra).length + '|' + _co;
   if (itemsMemo && (_co !== 'all' || (P === memoKeyP && Lds === memoKeyL)) && sig === memoSig && Date.now() - memoAt < 3000) return itemsMemo;
-  var out = [], have = {}, ccHave = {}, fromLead = {};
+  var out = [], have = {}, ccHave = {}, fromLead = {}, vpIx = vpIndex(Lds);   /* patch VISITPORTAL */
   arr(P).forEach(function(p){
     if (p && (p.leadId || p.fromLeadId)) fromLead[String(p.leadId || p.fromLeadId)] = 1;   /* patch PHOTOLINK: one pass, not one per lead */
     if (excluded(p) || !p.id || !s(p.name)) return;
     have[p.id] = 1;
-    var ccs = ccIdsOf(p), cc = ccs[0] || ''; ccs.forEach(function(x){ ccHave[x] = 1; });
+    var vlid = vpLeadIds(p, vpIx), ccs = ccIdsOf(p); vlid.forEach(function(lid){ var vl = vpIx.byId[lid]; if (vl) ccIdsOf(Object.assign({}, vl, { id: '' })).forEach(function(x){ if (ccs.indexOf(x) < 0) ccs.push(x); }); });   /* patch VISITPORTAL: + the lead's CompanyCam projects */
+    var cc = ccs[0] || ''; ccs.forEach(function(x){ ccHave[x] = 1; });
     out.push({ id: String(p.id), kind: 'job', name: s(p.name), address: s(p.address || p.jobAddress), client: s(p.client || p.customer), pm: s(p.pm || p.projectManager),
-      po: s(p.po || p.autoPO), section: sectionOf(p), status: s(p.status), ccId: cc, ccIds: ccs, created: s(p.createdAt || p.created), raw: p });
+      po: s(p.po || p.autoPO), section: sectionOf(p), status: s(p.status), ccId: cc, ccIds: ccs, leadIds: vlid, created: s(p.createdAt || p.created), raw: p });   /* patch VISITPORTAL: leadIds */
   });
   arr(Lds).forEach(function(l){
     if (!l || !l.id || excluded(l)) return;
@@ -180326,6 +180332,7 @@ function review(box, kind, id, text, f, O){
     '<div class="gcx12-row"><b>Access:</b> <input class="gcx12-auto" data-acc style="flex:1" value="' + esc(f.access) + '"></div>' +
     (s(f.customerRequests) ? '<div class="gcx12-row"><b>Customer asked:</b> <input class="gcx12-auto" data-req style="flex:1" value="' + esc(f.customerRequests) + '"></div>' : '') +
     '<div class="gcx12-row"><label><input type="checkbox" data-est ' + (arr(f.scope).length ? 'checked' : '') + '> Start a draft estimate with these scope lines (no prices unless the product library has them)</label></div>' +
+    '<div class="gcx12-row"><label><input type="checkbox" data-staffonly> 🔒 Staff only</label><span class="gcx12-mut">Not ticked: “Damage” (what we found) and the scope lines show in the customer’s portal. Your note, access, materials and prices never do.</span></div>' +   /* patch VISITPORTAL */
     '<div class="gcx12-row"><button class="gcx12-b g" data-save>✓ Save to the ' + (kind === 'lead' ? 'lead' : 'job') + '</button><span class="gcx12-mut">Your original note is kept with it.</span></div>';
   box.innerHTML = h;
   Array.prototype.forEach.call(box.querySelectorAll('input.gcx12-auto'), markAuto);
@@ -180334,7 +180341,7 @@ function review(box, kind, id, text, f, O){
     var m = {}; Array.prototype.forEach.call(box.querySelectorAll('[data-m]'), function(i){ var v = s(i.value); if (v) m[i.getAttribute('data-m')] = /^-?\d+(\.\d+)?$/.test(v) ? +v : v; });
     var scope = Array.prototype.map.call(box.querySelectorAll('[data-sr]'), function(tr){ return { desc: s(tr.querySelector('[data-sd]').value), qty: s(tr.querySelector('[data-sq]').value) === '' ? null : num(tr.querySelector('[data-sq]').value), unit: s(tr.querySelector('[data-su]').value) }; }).filter(function(x){ return x.desc; });
     var val = function(sel){ var el = box.querySelector(sel); return el ? s(el.value) : ''; };
-    var entry = { id: uid('VN'), at: nowIso(), by: myName(), text: text.slice(0, 6000), summary: s(f.summary), measurements: m, scope: scope, materials: val('[data-mat]'), damage: val('[data-dmg]'), access: val('[data-acc]'), customerRequests: val('[data-req]') };
+    var entry = { id: uid('VN'), at: nowIso(), by: myName(), text: text.slice(0, 6000), summary: s(f.summary), measurements: m, scope: scope, materials: val('[data-mat]'), damage: val('[data-dmg]'), access: val('[data-acc]'), customerRequests: val('[data-req]'), staffOnly: !!(box.querySelector('[data-staffonly]') && box.querySelector('[data-staffonly]').checked) };   /* patch VISITPORTAL: 🔒 Staff only */
     var apply = function(q){ q.visitNotes = arr(q.visitNotes).concat([entry]).slice(-40); q.measurements = Object.assign({}, q.measurements || {}, m); if (entry.damage) q.damageNotes = entry.damage; if (entry.access) q.accessNotes = entry.access; if (entry.materials) q.materialNotes = entry.materials; if (scope.length && !s(q.scope)) q.scope = scope.map(function(x){ return '• ' + x.desc + (x.qty != null ? ' — ' + x.qty + ' ' + x.unit : ''); }).join('\n'); };
     var ok = kind === 'lead' ? saveLead(id, apply) : saveProject(id, apply);
     if (!ok) { toast('Could not save here — open the CRM page and try again.', true); return; }

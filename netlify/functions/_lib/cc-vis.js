@@ -70,6 +70,7 @@ const INS_RE = /\b(insurance|insurer|adjust[eo]r|claim\s*(?:doc|docs|document|do
 function insOnly(x){ return !!x && INS_RE.test(s(x.tag) + ' ' + s(x.note)); }
 /* does the customer see this CompanyCam photo? (x: the photo — its tag / note, for insOnly) */
 function customerSees(ccId, up, jobId, ix, since, x){
+  try { if (x && require('./visitportal.js').staffOnly({ tag: x.tag, note: x.note })) return false; } catch (e) {}   /* patch VISITPORTAL: a CompanyCam tag / description that says internal / staff only / private — never, even after a click */
   const c = clicked(ccId, up, jobId, ix);
   if (c !== null) return c;
   return !insOnly(x);
