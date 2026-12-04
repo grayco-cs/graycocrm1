@@ -64,7 +64,8 @@ async function run(opts){
   if (String(process.env.TAXALERTS_OFF || '') === '1') return { ok: true, off: true };
   const L = await load(today, C);
   const data = await C.crmData(true);
-  const people = { admins: C.adminEmails(data).filter(staffEmail), office: C.officeEmails(data).filter(staffEmail) };
+  let owners = []; try { const O = require('./owners.js'); let o = await O.load(); if (!o.length) o = O.resolve(data.users, data.gc_staff, data.gc_owner_roles); owners = [O.holder(o, 1), O.holder(o, 2)].map(x => x ? low(x.email) : ''); } catch (e) {}   /* NONAMES: Owner 1 / Owner 2 by role (saved Team roles, else the people list this run read) */
+  const people = { admins: C.adminEmails(data).filter(staffEmail), office: C.officeEmails(data).filter(staffEmail), owners };
   const list = T.alertsFor(L.company, today, L.company.paid).concat(L.owner ? T.alertsFor(L.owner, today, L.owner.paid) : []);
   const rep = { ok: true, today, alerts: list.length, sent: 0, mailed: 0, pushed: 0, texted: 0, skipped: 0, to: {} };
   const box = {};

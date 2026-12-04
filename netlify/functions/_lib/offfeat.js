@@ -1,7 +1,7 @@
 /* netlify/functions/_lib/offfeat.js — patch OFFFEAT (owner 10/30): four office features, the server side.
    EVERYTHING here goes through ✅ Approvals (gc_approval_queue, portal.js queueApproval): nothing is ever sent to a
    customer, a sub or a GC from this file. The office approves (officeOk — and on the APOFFICE4 build these kinds are
-   the office's own); Wesley / Nick may too. ⏸ Data-entry mode: the daily run does nothing; a person's button still
+   the office's own); Owner 1 / Owner 2 may too. ⏸ Data-entry mode: the daily run does nothing; a person's button still
    puts the item on Approvals (it cannot go out while the mode is on — pause.js stops every send).
 
    (2) COLLECTIONS — remind(): "Send payment reminder" on a row of the Collections board → the existing kind

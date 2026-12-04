@@ -10,12 +10,12 @@
      · the 🌐 All GrayCo e-mail service-account sync (money-box.js) looked at it only when the subject said "invoice …" AND a file
        was attached, and only once GOOGLE_SA_EMAIL / GOOGLE_SA_KEY are set (they are not yet).
 
-   Now every copy of the WATCHED mailboxes (INVMAIL_BOXES, default wjohnson@, nthomas@, office@grayco-cs.com) that reaches the CRM —
+   Now every copy of the WATCHED mailboxes (INVMAIL_BOXES, default the owners' mailboxes by role + office@grayco-cs.com) that reaches the CRM —
      (a) a Google routing-rule copy to invoicecopy@in.grayco-cs.com (INVMAIL_COPY_TO; docs/INVMAIL-SETUP.md),
      (b) the X9 history copy (mail@in) when one of the watched mailboxes is on it,
      (c) the 🌐 All GrayCo e-mail sync of those mailboxes (money-box.js, the full message + attachments, candidates only) —
    goes through ONE detector (detect below) and then into the SAME intake as invoices@ (money-mail.fromEmail: the sub invoice /
-   supplier bill with its file, the job match, ✅ Approvals). One record per invoice however many of invoices@ / Wesley / Nick /
+   supplier bill with its file, the job match, ✅ Approvals). One record per invoice however many of invoices@ / Owner 1 / Owner 2 /
    office@ it came to (Message-ID, the file's SHA-256, or vendor + invoice # + amount); the record notes them (rec.cameTo, rec.vias).
      invoice  → money-mail (sub_invoice);   receipt → money-mail (receipt: 📧 Receipts e-mailed in, the receipts@ flow);
      maybe    → "📥 Possible invoices from e-mail" (gc_invmail_maybe) — ✓ It's an invoice / ✕ Not an invoice (the answer is
@@ -37,10 +37,9 @@ function MM(){ return require('./money-mail.js'); }
 function L(){ return require('../bid-inbox.js')._lib; }
 
 /* ── which mailboxes, which copy address ── */
-function boxes(){ return (env('INVMAIL_BOXES') || 'wjohnson@grayco-cs.com,nthomas@grayco-cs.com,office@grayco-cs.com').split(',').map(low).filter(Boolean); }
+function boxes(){ const v = env('INVMAIL_BOXES'); return Array.from(new Set((v ? v.split(',') : require('./owners.js').emailsNow().concat(['office@grayco-cs.com'])).map(low).filter(Boolean))); }   /* NONAMES: INVMAIL_BOXES, else the owners' mailboxes by role + office@ */
 function copyAddrs(){ return (env('INVMAIL_COPY_TO') || 'invoicecopy@in.grayco-cs.com').split(',').map(low).filter(Boolean); }
-const LABEL = { wjohnson: 'Wesley', nthomas: 'Nick', office: 'office@' };
-function label(box){ const u = low(box).split('@')[0]; return LABEL[u] || low(box); }
+function label(box){ const u = low(box).split('@')[0]; return u ? u + '@' : low(box); }   /* NONAMES: the mailbox itself, never a person's name in code */
 function emailOf(x){ x = low(x && typeof x === 'object' ? (x.email || x.address) : x); const m = /<([^>]+)>/.exec(x); return m ? m[1] : x; }
 /* the routing-rule copy: Resend's envelope recipient (the webhook's to / cc) is the copy address */
 function isCopy(data, recipients){

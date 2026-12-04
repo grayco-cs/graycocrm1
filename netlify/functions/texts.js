@@ -179,7 +179,7 @@ exports.handler = async function(event){
         return out(v, true);
       }
     }
-    /* LSAVET (owner 11/10): the office checked a Google LSA call — ✅ real → Wesley's and Nick's cells with the number */
+    /* LSAVET (owner 11/10): the office checked a Google LSA call — ✅ real → Owner 1's and Owner 2's cells with the number */
     if (qs.lsavet && m === 'POST') {
       if (!who.ok) return J(403, { ok: false, error: 'Sign in first.' }, C);   /* office first; an admin or a PM can too (owner 11/10) — any signed-in staff member */
       let b = {}; try { b = JSON.parse(event.body || '{}') || {}; } catch (e) { return J(400, { ok: false, error: 'Not JSON.' }, C); }

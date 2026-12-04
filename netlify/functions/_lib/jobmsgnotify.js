@@ -14,7 +14,7 @@
        alerts run after 7 AM (text). A message that starts with 🚨 counts as an emergency and goes at once;
      • throttle: at most ONE notification per person per job thread per 5 minutes — a burst of messages is one text; the next
        one after the pause says "(+N more)". A message already notified (same id, e.g. a retry) is never sent twice.
-   The text: "GrayCo: Wesley on Outdoor Entertainment Area (C846): <message, clipped> crm.grayco-cs.com/?jobmsg=<job>"
+   The text: "GrayCo: <sender> on Outdoor Entertainment Area (C846): <message, clipped> crm.grayco-cs.com/?jobmsg=<job>"
    (≤ 300 characters; the link opens that job's 💬 Job Messages).
    Tests: tools/tests/test_JOBMSG_fn.mjs swap _D (people / jobs, push, text, state, clock, away, quiet). */
 'use strict';

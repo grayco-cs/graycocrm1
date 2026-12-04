@@ -46,7 +46,7 @@ function isMitigation(it){
   return MIT_WATER.test(t) || fireOk;
 }
 /* who hears (patch OWNER4): the on-call PM (else the Senior Insurance PM) + the office (the "Lead & bid alert e-mails go to:" setting);
-   a MITIGATION emergency also goes to the "Mitigation emergencies also go to:" setting (default Nick + Wesley) and the mitigation
+   a MITIGATION emergency also goes to the "Mitigation emergencies also go to:" setting (default Owner 1 + Owner 2, by role) and the mitigation
    manager(s). NOT every admin / OWNER_EMAILS. The CRM lead itself is the Lead Inbox record (already created). */
 function people(o){
   o = o || {};
@@ -58,7 +58,7 @@ function people(o){
   const to = Array.from(new Set([lead && lead.email].concat(office.length ? office : ['office@grayco-cs.com'], mit).filter(ok)));
   return { lead, to, mitigation: !!o.mitigation };
 }
-const MIT_DEFAULT = ['nthomas@grayco-cs.com', 'wjohnson@grayco-cs.com'];
+const MIT_DEFAULT = [];   /* NONAMES: no addresses in code — the default is Owner 1 + Owner 2 by role (_lib/owners.js), resolved when sent */
 /* the mitigation manager from the user list: an active person whose role / title / profile says mitigation + manager / lead */
 function mitigationMgrs(users){
   return (Array.isArray(users) ? users : []).filter(u => u && u.email && u.active !== false && !/disabled|inactive|offboard/i.test(s(u.status))

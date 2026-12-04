@@ -16,7 +16,7 @@ var FIX = [
   { id:'PRJmrjnbxgi',      name:'EAN Holdings- 600 W. church St.- remodel',  f:'status', want:'completed', bad:'approved', tick:1 },
   { id:'PRJf5rtc0gzn73',   name:'Roof 2 (was Brad Potts- reroof)',           f:'status', want:'completed', bad:'bidding',  tick:1 },
   { id:'PRJ0sx249j6n8v',   name:'ROTC Cordova',                              f:'status', want:'approved',  bad:'active',   tick:1,
-    note:'set to Active by Wesley Johnson on 11/02 — untick if Active is right' },
+    note:'set to Active by an owner on 11/02 — untick if Active is right' },
   { id:'PRJ_mstd56bh4hcb', name:'Fayette County Fire Station',               f:'status', want:'lost',      bad:'bidding',  tick:1 },
   { id:'PRJejk50lxun18',   name:'ISmash Memphis',                            f:'status', want:'lost',      bad:'bidding',  tick:1 },
   { id:'PRJ3aw4kp1u31r',   name:'EAH - Wash Bay Jonesboro',                  f:'status', want:'lost',      bad:'bidding',  tick:1 },

@@ -86,7 +86,7 @@ function dueSoon(l, until){
 function assignee(l){ return s(l && (l.pm || l.estimator || l.apm)); }
 function isHeld(l){ return !!(l && l.hold && l.hold.state === 'held' && s(l.hold.name) && !assignee(l)); }
 /* patch LSAFLOW (owner 11/10: "once the lead is good send it to admin for approval and who to be PM"): a Google LSA lead never
-   auto-assigns at 5 PM — Wesley / Nick mark it good (text or CRM), then an admin approves or picks the PM */
+   auto-assigns at 5 PM — Owner 1 / Owner 2 mark it good (text or CRM), then an admin approves or picks the PM */
 function lsaWait(l){ if (!l) return false; var ex = l.leadExtra || {}; return /google\s*lsa|local\s*services/i.test([l.source, l.leadSource, ex.leadSource].map(s).join(' ')) || /^(pending|good|bad|pm_good|pm_bad|no_answer)$/.test(s(l.lsaCheck || ex.lsaCheck)); }
 function isDue(l, now){ return isHeld(l) && !lsaWait(l) && Date.parse(l.hold.until) <= (typeof now === 'number' ? now : Date.now()); }
 

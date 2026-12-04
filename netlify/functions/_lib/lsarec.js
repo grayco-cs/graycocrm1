@@ -19,7 +19,7 @@
       the call that came in from 2 minutes before to 4 minutes after Google's time (as website-intake.js lsaCaller does),
       re-checked every run, so a lead filed before the call log row was written still gets it.
    3. WESLEY'S MAILBOX (read-only Gmail, _lib/gmail.js, only when GOOGLE_SA_EMAIL / GOOGLE_SA_KEY are set): Google's call
-      e-mails are read straight from the mailbox (LSA_MAILBOX, default wjohnson@grayco-cs.com) and filed like a forward
+      e-mails are read straight from the mailbox (LSA_MAILBOX, default Owner 1's mailbox by role — _lib/owners.js) and filed like a forward
       to leads@ — no Gmail filter needed.
    4. RECORDINGS (Twilio) — when ⚡ Automations "Record office-line calls" / "Voicemail on missed calls" are ON
       (both OFF by default), missed-call.js asks Twilio to record; Twilio's recording callback lands in onRecording():
@@ -261,11 +261,13 @@ async function matchCalls(days){
   return { matched: n, followUp: f };
 }
 
-/* ── 3. Wesley's mailbox (read-only Gmail) ── */
+/* ── 3. the LSA mailbox (read-only Gmail): LSA_MAILBOX, else Owner 1 by role ── */
 async function mailPoll(state){
   let G = null; try { G = _D.gmail(); } catch (e) { G = null; }
   if (!G || !G.configured()) return { ok: false, why: 'gmail_not_set_up' };
-  const box = low(_D.env('LSA_MAILBOX') || 'wjohnson@grayco-cs.com');
+  let box = low(_D.env('LSA_MAILBOX'));
+  if (!box) { try { const O = require('./owners.js'), o = await O.load(); box = low((O.holder(o, 1) || {}).email); } catch (e) { box = ''; } }   /* NONAMES: Owner 1 by role; not set → no mailbox read (set LSA_MAILBOX or Owner 1) */
+  if (!box) return { ok: false, why: 'no_lsa_mailbox' };
   const seen = obj(state.seen), out = { ok: true, read: 0, filed: 0, box };
   const ids = (await G.listIds(box, { q: 'from:localservices-noreply@google.com subject:"potential customer" newer_than:3d', max: 25 })).ids;
   for (const id of ids) {

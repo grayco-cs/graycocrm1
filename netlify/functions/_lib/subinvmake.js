@@ -4,7 +4,7 @@
    ✍️ Make an invoice, next to 🧾 Send an invoice in the sub portal. It is the SAME pipeline as an uploaded invoice
    (portal-access p-invoice): the same job check (only a job the sub is on), the same photo rule (_lib/subwork.js
    invoiceGate, gc_sub_portal_settings.invPhotoMin), the same gc_sub_event 'invoice' (invId SPI_<event id>, pay date by the
-   sub pay rule) that the CRM files into Sub Invoices → ✅ Approvals (the job's PM) → Wesley / Nick → the job's P&L.
+   sub pay rule) that the CRM files into Sub Invoices → ✅ Approvals (the job's PM) → Owner 1 / Owner 2 → the job's P&L.
    What is new: the lines are checked and added up HERE (the client's total is only compared, never trusted), the invoice
    gets a number when the sub has none (SUB-<code>-<seq>), and a clean PDF is made here and stored like an upload (the
    CRM's crm-files bucket) — it is the invoice's file in the CRM, and the sub can download it from the portal.

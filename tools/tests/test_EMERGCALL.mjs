@@ -56,8 +56,8 @@ const ONCALL = '9015559999', OFFICE = '9015850944', NICK = '9015551001', WES = '
 function world(o = {}){
   KV.clear(); CALLS.length = 0; SMS.length = 0; MAIL.length = 0; PAUSE.reset(); require(path.join(SRC, '_lib/automations.js'))._t.reset(); T0 = o.night ? NIGHTT : DAYT; T = T0;
   setKv('users', [
-    { id: 'u1', name: 'Nick Thomas', email: 'nick@grayco-cs.com', role: 'Admin', phone: NICK, active: true },
-    { id: 'u2', name: 'Wesley Johnson', email: 'wesley@grayco-cs.com', role: 'Admin', phone: WES, active: true },
+    { id: 'u1', name: 'Nick Thomas', email: 'nick@grayco-cs.com', role: 'Admin', title: 'Owner 2', phone: NICK, active: true },
+    { id: 'u2', name: 'Wesley Johnson', email: 'wesley@grayco-cs.com', role: 'Admin', title: 'Owner 1', phone: WES, active: true },
     { id: 'u3', name: 'Sam Senior', email: 'sam@grayco-cs.com', role: 'Project Manager', phone: SENIOR, active: true }].concat(o.mit ? [{ id: 'u5', name: 'Mia Mitigation', email: 'mia@grayco-cs.com', role: 'Mitigation Manager', phone: '9015554444', active: true }] : []));
   setKv('gc_senior_pm', { email: 'sam@grayco-cs.com', id: 'u3' });
   setKv('gc_x10_oncall', { on: true, weekends: true, startDate: '2026-01-05', rotation: [{ email: 'olive@grayco-cs.com', name: 'Olive OnCall', phone: ONCALL }] });

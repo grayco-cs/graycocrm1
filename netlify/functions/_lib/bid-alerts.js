@@ -7,7 +7,7 @@
    a lead/bid is due if possible. Always mark down when the bid is due on these leads."
 
    Who: every ACTIVE admin on gc_staff (role 'admin' — the same list the CRM's sign-in uses, SEC2),
-        plus OWNER_EMAILS (default Wesley and Nick), plus BID_ALERT_TO (optional extra addresses).
+        plus OWNER_EMAILS (default Owner 1 and Owner 2, by role), plus BID_ALERT_TO (optional extra addresses).
    What (an e-mail, and a phone push when patch TD's push piece is set up):
      1. NEW LEAD — one message per new lead, the moment it arrives (notifyNew):
           · the bids@ inbox (bid-inbox.js): one message per e-mail — an e-mail that brings several bids
@@ -45,7 +45,7 @@
    patch ALERTTO (owner 10/26: "I only want notifications and bids going to leads and then office"): the new-lead / new-bid,
    bid-due and 4 h / 24 h assign messages go to Leads ⚙ "Lead & bid alert e-mails go to:" (default office@grayco-cs.com), plus
    the assigned estimator / PM. They no longer go to every admin / OWNER_EMAILS / BID_ALERT_TO. The 🚨 emergency alert is
-   changed by patch OWNER4: general emergency = on-call PM + office setting (+ the CRM lead); mitigation emergency (water / fire) = office + "Mitigation emergencies also go to:" (default Nick + Wesley) + mitigation manager + on-call PM.
+   changed by patch OWNER4: general emergency = on-call PM + office setting (+ the CRM lead); mitigation emergency (water / fire) = office + "Mitigation emergencies also go to:" (default Owner 1 + Owner 2, by role) + mitigation manager + on-call PM.
    ========================================================================== */
 'use strict';
 
@@ -117,11 +117,27 @@ function make(d){
     const l = v && Array.isArray(v.alertTo) ? v.alertTo.map(x => low(x && typeof x === 'object' ? x.email : x)).filter(x => EMAIL_RE.test(x)) : [];
     return Array.from(new Set(l.length ? l : ['office@grayco-cs.com']));
   }
-  /* patch OWNER4: Leads ⚙ "Mitigation emergencies also go to:" (gc_lead_inbox_settings.mitigationTo) — default Nick + Wesley; the admin adds the mitigation manager */
+  /* patch OWNER4: Leads ⚙ "Mitigation emergencies also go to:" (gc_lead_inbox_settings.mitigationTo) — default Owner 1 + Owner 2 (by role); the admin adds the mitigation manager. NONAMES: a saved address of someone no longer active is dropped */
   async function mitigationList(){
     let v = await gcKvVal('gc_lead_inbox_settings'); if (v && !Array.isArray(v) && v.v && typeof v.v === 'object' && !v.mitigationTo && !v.alertTo) v = v.v;
     const l = v && Array.isArray(v.mitigationTo) ? v.mitigationTo.map(x => low(x && typeof x === 'object' ? x.email : x)).filter(x => EMAIL_RE.test(x)) : [];
-    return Array.from(new Set(l.length ? l : require('./emergency.js').MIT_DEFAULT));
+    const R = await roleOwners(), live = R.users.length ? require('./owners.js').activeIn(l, R.users, R.staff) : l;
+    return Array.from(new Set(live.length ? live : R.owners));
+  }
+  /* NONAMES: Owner 1 / Owner 2 — OWNER_EMAILS (a setting), else by role from the people list (gc_kv "users" + gc_staff admins), else
+     every gc_staff admin, else owners.js's own lookup (last known owners / office@). Never a name in code. */
+  async function roleOwners(){
+    const O = require('./owners.js'), em = x => /^[^@\s]+@[^@\s]+\.[a-z]{2,}$/.test(x);
+    let users = [], staff = [];
+    try { const r = await sb('gc_kv?select=value&key=eq.users'); if (r.ok) { let v = (arr(await r.json())[0] || {}).value; if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { v = []; } } if (v && !Array.isArray(v) && Array.isArray(v.v)) v = v.v; users = arr(v); } } catch (e) {}
+    try { const r = await sb('gc_staff?select=email,name,role,active'); if (r.ok) staff = arr(await r.json()); } catch (e) {}
+    const set = s(env('OWNER_EMAILS')).split(',').map(low).filter(em);
+    if (set.length) return { users, staff, owners: set };
+    let saved = null; try { const r = await sb('gc_kv?select=value&key=eq.' + O.KEY); if (r.ok) saved = (arr(await r.json())[0] || {}).value || null; } catch (e) {}
+    let o = O.everyone(users, staff, saved).map(x => x.email);   /* Owner 1 / Owner 2 (saved Team roles / title); a slot not set → every active admin */
+    if (!o.length) o = staff.filter(x => x && x.active !== false && low(x.role) === 'admin' && em(low(x.email))).map(x => low(x.email));   /* every gc_staff admin (no order, no guess) */
+    if (!o.length) o = await O.emails();
+    return { users, staff, owners: o };
   }
   /* patch OWNER4: Leads ⚙ "Emergencies also go to:" (gc_lead_inbox_settings.emergenciesTo) — default EMPTY; every emergency (general and mitigation) also goes to these */
   async function emergencyList(){
@@ -140,7 +156,7 @@ function make(d){
       const r = await sb('gc_staff?select=email,name,role,active&role=eq.admin');
       if (r.ok) arr(await r.json()).forEach(x => { if (x && x.active !== false && low(x.role) === 'admin' && x.email) out.push(low(x.email)); });
     } catch (e) {}
-    (env('OWNER_EMAILS') || 'wjohnson@grayco-cs.com,nthomas@grayco-cs.com').split(',').concat(env('BID_ALERT_TO').split(','))
+    (await roleOwners()).owners.concat(env('BID_ALERT_TO').split(','))   /* NONAMES: OWNER_EMAILS, else Owner 1 / Owner 2 by role */
       .concat(arr(extra)).map(low).filter(x => /^[^@\s]+@[^@\s]+\.[a-z]{2,}$/.test(x)).forEach(x => out.push(x));
     return Array.from(new Set(out));
   }
@@ -244,7 +260,7 @@ function make(d){
     }
     if (list.every(x => x.lsa)) {   /* LSAOFFICE: a Google Local Services lead / call is not "a website form" */
       const call = list.every(x => x.lsaCall), subj = ((call ? '📞 Google LSA call: ' : '🔎 Google LSA lead: ') + (n === 1 ? list[0].title : n + ' leads')).slice(0, 250);
-      const h = frame('GrayCo — Google LSA ' + (call ? 'call to the office' : 'lead'), (call ? 'Someone called the office (585) through Google Local Services. Wesley and Nick already got it by text. <b>Office: fill in the lead</b> — in the CRM: Leads → <b>📞 Google calls</b> → <b>📝 Fill in the lead</b>: 👍 / 👎 / ❓, what they need, then <b>➡ Send to PM</b> (or send it to an admin to assign).' : 'A Google Local Services lead came in. Wesley and Nick got it by text (they answer GOOD / BAD there). It is on the Leads tab.'), list.map(rowHtml).join(''),
+      const h = frame('GrayCo — Google LSA ' + (call ? 'call to the office' : 'lead'), (call ? 'Someone called the office (585) through Google Local Services. The owners (Owner 1 / Owner 2) already got it by text. <b>Office: fill in the lead</b> — in the CRM: Leads → <b>📞 Google calls</b> → <b>📝 Fill in the lead</b>: 👍 / 👎 / ❓, what they need, then <b>➡ Send to PM</b> (or send it to an admin to assign).' : 'A Google Local Services lead came in. Owner 1 and Owner 2 got it by text (they answer GOOD / BAD there). It is on the Leads tab.'), list.map(rowHtml).join(''),
         'Office copy of a Google LSA lead.', n === 1 ? LM().buttons(list[0].call) : '');
       const tx = subj + '\n\n' + (n === 1 ? LM().boxText(list[0].said) + '\n' : '') + list.map(x => { const c = x.contact || {}; return '- ' + x.title + (c.phone ? ' · ' + c.phone : ''); }).join('\n') + '\n\n' + site() + '/#leads';
       return { area: 'area:Leads', leadKey: n === 1 ? list[0].key : '', replyTo: '', subject: subj, html: h, text: tx, push: { title: subj.slice(0, 100), body: list.slice(0, 3).map(x => x.title.slice(0, 80)).join('\n').slice(0, 180), tag: 'lead-new-' + list[0].id } };
@@ -318,7 +334,7 @@ function make(d){
     let ins = null; try { const h = require('./lead-roles.js').holder('insurance', team, users); if (h && (h.email || h.name)) ins = { name: s(h.name), email: low(h.email) || emailOf(h.name) }; } catch (e) {}
     /* patch OWNER4 (owner 10/26): GENERAL emergency → the on-call PM + the office ("Lead & bid alert e-mails go to:", default office@) [+ the CRM lead, already in the Lead Inbox];
        MITIGATION emergency (water / flood / leak / burst pipe / sewage / mold / fire / smoke / storm-damage dry-out — E.isMitigation; a tree alone is general) →
-       the office + the "Mitigation emergencies also go to:" setting (default Nick + Wesley) + the mitigation manager (role / title) + the on-call PM. No longer every admin / OWNER_EMAILS. */
+       the office + the "Mitigation emergencies also go to:" setting (default Owner 1 + Owner 2, by role) + the mitigation manager (role / title) + the on-call PM. No longer every admin / OWNER_EMAILS. */
     const officeTo = (await alertList()).concat(await emergencyList()).concat(await mitigationList()).concat(E.mitigationMgrs(users));   /* LEADROUTE2: every emergency → mitigation + the admins at once */   /* office + the "Emergencies also go to:" list (empty by default) */
     const mitTo = (await mitigationList()).concat(E.mitigationMgrs(users));
     const planFor = x => E.people({ oncall, insurance: ins, office: officeTo, mitigation: E.isMitigation(Object.assign({}, raw[x.id] || {}, x)) ? mitTo : null });
@@ -336,7 +352,7 @@ function make(d){
       const c = x.contact || {}, who = plan.lead ? plan.lead.name || plan.lead.email : 'the office';
       const m = mailNew([x]);
       m.subject = ('🚨 EMERGENCY lead — call now: ' + x.title).slice(0, 250);
-      m.html = frame('🚨 Emergency lead — call them now', 'An emergency came in' + (x.source ? ' (' + esc(x.source) + ')' : '') + '. <b>' + esc(who) + '</b> ' + (plan.lead && plan.lead.why === 'on call' ? 'is on call and has it' : 'has it (' + esc(plan.lead ? plan.lead.why : 'nobody on call') + ')') + '; ' + (px.mitigation ? 'this is a mitigation emergency (water / fire): the office, Nick, Wesley and the mitigation manager are told too.' : 'the office is told too.'), rowHtml(x), px.mitigation ? 'Mitigation emergencies (water, leak, flood, burst pipe, sewage, mold, fire, smoke, storm-damage dry-out) go to the on-call PM, the office, Nick, Wesley and the mitigation manager.' : 'General emergencies go to the on-call PM and the office; the lead is in the Lead Inbox.', LM().buttons(x.call));
+      m.html = frame('🚨 Emergency lead — call them now', 'An emergency came in' + (x.source ? ' (' + esc(x.source) + ')' : '') + '. <b>' + esc(who) + '</b> ' + (plan.lead && plan.lead.why === 'on call' ? 'is on call and has it' : 'has it (' + esc(plan.lead ? plan.lead.why : 'nobody on call') + ')') + '; ' + (px.mitigation ? 'this is a mitigation emergency (water / fire): the office, Owner 1, Owner 2 and the mitigation manager are told too.' : 'the office is told too.'), rowHtml(x), px.mitigation ? 'Mitigation emergencies (water, leak, flood, burst pipe, sewage, mold, fire, smoke, storm-damage dry-out) go to the on-call PM, the office, Owner 1, Owner 2 and the mitigation manager.' : 'General emergencies go to the on-call PM and the office; the lead is in the Lead Inbox.', LM().buttons(x.call));
       if (pri) m.html = '<p style="font-family:Arial,sans-serif;background:#fef3c7;border:1px solid #f59e0b;border-radius:8px;padding:10px 12px"><b>⭐ PRIORITY CUSTOMER</b> — ' + esc(pri.name || pri.job) + ' has a GrayCo maintenance plan (' + esc(pri.plans.join(', ')) + '): priority snow + emergency. Their Emergency Ready file (shutoffs, contacts): <a href="' + site() + '/#maint">' + site() + '/#maint</a></p>' + m.html;
       m.text = m.subject + '\n\n' + LM().boxText(x.said) + '\n' + [c.name, c.phone, c.email].filter(Boolean).join(' · ') + (x.detail ? '\n' + x.detail : '') + '\n\nOn it: ' + who + '\nOpen it: ' + site() + '/#leads' + (pri ? '\n⭐ PRIORITY CUSTOMER (maintenance plan: ' + pri.plans.join(', ') + ') — Emergency Ready file: ' + site() + '/#maint' : '');
       m.push = { title: ('🚨 Emergency: ' + x.title).slice(0, 100), body: ([c.name, c.phone].filter(Boolean).join(' · ') + (x.detail ? ' — ' + x.detail : '')).slice(0, 180) || 'Call them now', tag: 'lead-emerg-' + x.id };
@@ -395,12 +411,12 @@ function make(d){
     const texted = Array.from(new Set([].concat.apply([], arr(out.cell).map(c => Array.isArray(c && c.to) ? c.to : [])).map(low)));
     for (const g of groups) {
       /* patch LSAMAIL (owner 11/10: "LSA e-mails need to go to Nick and Wesley, both admins, so they can state whether it's a good lead or
-         not, also office gets those e-mails"): a Google Local Services lead → the assignee + the admins (OWNER_EMAILS, default Wesley and
-         Nick) + office@ — even while lead e-mails are off for everything else */
+         not, also office gets those e-mails"): a Google Local Services lead → the assignee + the admins (OWNER_EMAILS, default Owner 1 and
+         Owner 2 by role) + office@ — even while lead e-mails are off for everything else */
       const isLsaL = x => { const it = Object.assign({}, raw0[x.id] || {}, x), ex = it.leadExtra || {}; return it.lsaCheck === 'pending' || ex.lsaCheck === 'pending' || /google\s*lsa|local\s*services/i.test([it.source, it.leadSource, ex.leadSource, ex.mkSource === 'Google LSA' ? 'google lsa' : ''].join(' ')); };
       const asg = [].concat.apply([], g.map(x => [x.assigneeEmail].concat(x.coEmails || [])));
       /* LSAOFFICE (owner 11/10: "I don't want the e-mails going to Wesley — I want the leads from LSA all to go through the GrayCo number"):
-         Wesley and Nick get the LSA lead by TEXT only; the e-mail goes to the office (+ an assignee who was not texted) */
+         Owner 1 and Owner 2 (by role) get the LSA lead by TEXT only; the e-mail goes to the office (+ an assignee who was not texted) */
       const lsaTo = g.some(isLsaL) ? Array.from(new Set(asg.concat(['office@grayco-cs.com']).map(low).filter(e => /^[^@\s]+@[^@\s]+\.[a-z]{2,}$/.test(e)))) : null;
       const pk = { kind: mailKind(g, raw0, isLsaL), assigned: g.map(x => x.assigneeEmail).filter(Boolean) };   /* NOTIFYPROF: the second person on a bid (coEmails) is not "assigned" */
       const r = lsaTo ? await deliver(Object.assign({}, mailNew(g), { subject: '🔎 Google LSA lead — good or bad? ' + s(mailNew(g).subject).replace(/^🔎 Google LSA lead — good or bad\? /, '') }), [], lsaTo, texted, pk)

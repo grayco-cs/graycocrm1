@@ -1,13 +1,13 @@
 /* __GC_PATCH_TAXALERTS__ — 🧾 TAX DEADLINES: a tax calendar with alerts to the admins and the office.   (patch TAXALERTS)
    Owner 11/01: "make sure every month and quarterly we have a pay taxes alert to office and admin" … "payroll taxes, and
-   personally Wesley and Nick pay a quarterly number in to taxes."
+   personally Owner 1 and Owner 2 pay a quarterly number in to taxes."
    • ⚙ Admin → 🧾 Tax deadlines: the calendar. Admins switch items on / off and edit them (name, how often and the due-day rule,
      who is reminded, notes, the pay / file link, the weekend-holiday shift, the "Confirm with CPA" mark); the office sees it
      read-only (also from the 🧾 Taxes card → Calendar, and crm…/#taxes). The rules are window._gcTaxCal (the same file the
      server uses: netlify/functions/_lib/taxcal.js, inlined above this script).
    • Company items: gc_kv gc_tax_calendar (+ gc_tax_paid). Payroll taxes are ON by default (941 deposits, Form 941, TN SUTA,
      FUTA, Form 940, W-2 / W-3, 1099-NEC); TN sales & use, F&E and business tax are OFF until the owner / CPA turns them on.
-   • The owners' quarterly estimated tax (Wesley, Nick): gc_admin_kv gc_tax_owner — only an admin computer asks for it, and
+   • The owners' quarterly estimated tax (Owner 1, Owner 2): gc_admin_kv gc_tax_owner — only an admin computer asks for it, and
      the database answers nobody else. The office never sees these items or their amounts. Never posted as a company expense.
    • Alerts: the To-Do (this page computes them: 7 days before, the due day, every day while overdue — each with ✓ Paid) and,
      from the server (auto-wins, 8 AM Central), one staff e-mail + push (+ a text for "Approvals" text alerts, never at night).

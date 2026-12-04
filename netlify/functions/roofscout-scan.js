@@ -97,7 +97,7 @@ async function gcStaffAuth(event){
 }
 /* ── end GrayCo staff check ────────────────────────────────────────────────── */
 
-const USER_AGENT = 'GrayCoRoofScout/1.0 (+https://roofscout.grayco-cs.com; wjohnson@grayco-cs.com)';
+const USER_AGENT = 'GrayCoRoofScout/1.0 (+https://roofscout.grayco-cs.com; office@grayco-cs.com)';
 const OVERPASS_HEDGE_MS = 3000;                // primary not answered by then: race the next instance
 const OVERPASS_BUDGET_MS = 8200;               // all Overpass work in one call (the function has ~10 s)
 const ELEMENTS_MAX_BYTES = 5.5e6;              // browser-posted elements (Netlify's request limit is 6 MB)

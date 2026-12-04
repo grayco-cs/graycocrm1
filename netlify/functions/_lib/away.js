@@ -14,7 +14,7 @@
        alerts (_lib/smsalert.js notify) and the automatic staff e-mails (_lib/auto-common.js staffMail);
      • "any admin" / "PM then admin" approvals are unchanged — the other admin already gets them (routeBox below drops the
        duplicate, adds no note); only what was waiting on THAT person alone (truly theirs — e.g. their own job as its PM, a
-       personal approval) goes to the cover, marked coverFor ("Wesley is away — Nick is covering" on that item only).
+       personal approval) goes to the cover, marked coverFor ("Owner 1 is away — Owner 2 is covering" on that item only; the names shown come from the people list).
    A cover who is away too passes it on to their own cover (at most 3 steps); a chain that comes back to the person, or a
    cover who is not an active admin any more, means nobody is routed to (the person is still silenced).
    Pure helpers (tests): activeMap(list, nowMs), coverOf(map, email), routeBox(box, map), redirect(emails, map), check(rec, ...). */
@@ -84,7 +84,7 @@ function check(r, admins, nowMs){
   if (!r) return 'Nothing to save.';
   const e = low(r.email), c = low(r.cover), t = ymdC(nowMs);
   if (!staffEmail(e)) return 'That person is not GrayCo staff.';
-  if (admins.indexOf(e) < 0) return 'Away mode is for admins (Wesley, Nick).';
+  if (admins.indexOf(e) < 0) return 'Away mode is for admins (Owner 1, Owner 2).';
   if (!okDay(r.from)) return 'Pick the first day you are away.';
   if (s(r.to)) {
     if (!okDay(r.to)) return 'The end date is not a date.';
@@ -114,7 +114,7 @@ async function update(mutate){
   CACHE = null;
   return r;
 }
-/* "Wesley is away until Fri — Nick is covering" */
+/* "<away admin> is away until Fri — <cover> is covering" (names from the people list) */
 function dayName(d){ try { return new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' }); } catch (e) { return d; } }
 function first(n){ return s(n).split(/\s+/)[0] || s(n); }
 function sentence(r){ return first(r.name || r.email) + ' is away' + (s(r.to) ? ' until ' + dayName(r.to) : '') + (s(r.cover) ? ' — ' + first(r.coverName || r.cover) + ' is covering' : ''); }

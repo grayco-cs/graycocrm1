@@ -39,7 +39,7 @@ globalThis.fetch = async (url, o) => {
 };
 const T = require(path.join(FN, '_lib/taxcal.js'));
 const W_ = 'wjohnson@grayco-cs.com', N_ = 'nthomas@grayco-cs.com', OF = 'office@grayco-cs.com', PM = 'sbiffle@grayco-cs.com';
-const USERS = [{ id: 'u1', name: 'Wesley Johnson', email: W_, role: 'Admin', payType: 'owner', active: true }, { id: 'u2', name: 'Nick Thomas', email: N_, role: 'Admin', payType: 'owner', active: true },
+const USERS = [{ id: 'u1', name: 'Wesley Johnson', email: W_, role: 'Admin', payType: 'owner', active: true, title: 'Owner 1' }, { id: 'u2', name: 'Nick Thomas', email: N_, role: 'Admin', payType: 'owner', active: true, title: 'Owner 2' },
   { id: 'u3', name: 'Office Gal', email: OF, role: 'Office Manager', active: true }, { id: 'u4', name: 'Steven Biffle', email: PM, role: 'Project Manager', active: true }];
 const line = (o) => Object.assign({ status: 'ok', gross: 1000, fed: 100, ss: 62, med: 14.5, addlMed: 0, futa: 6, suta: 27, state: 0, net: 800 }, o || {});
 const RUNS = [{ id: 'r1', status: 'paid', payDate: '2026-10-09', lines: [line(), line()] }, { id: 'r2', status: 'approved', payDate: '2026-12-18', lines: [line()] },
@@ -80,7 +80,7 @@ if (!ONLY_BROWSER) {
   ok(nd('fae_est', '2026-11-01', 2).join(' ') === '2026-12-15/Q4 2026 2027-04-15/Q1 2027' && nd('940', '2026-11-01')[0] === '2027-02-01/2026' && nd('tnsales', '2026-11-01')[0] === '2026-11-20/Oct 2026', 'F&E estimates (Dec 15), Form 940 for last year, TN sales tax by the 20th');
   ok(C0.items.filter(x => x.on).map(x => x.id).join(',') === '941dep,941q,suta,futa,940,w2,1099' && C0.items.filter(x => !x.on).map(x => x.id).join(',') === 'tnsales,fae_est,fae,tnbiz', 'defaults: payroll items ON; sales / use, F&E, business tax OFF', C0.items.map(x => x.id + ':' + x.on));
   ok(C0.items.concat(O0.items).every(x => x.cpa === true), 'every default is marked “Confirm with CPA”');
-  ok(O0.items.map(x => x.name).join(' | ') === 'Wesley Johnson — quarterly estimated tax | Nick Thomas — quarterly estimated tax' && O0.items.every(x => x.dates.join(',') === '04-15,06-15,09-15,01-15'), 'one owner item per owner — Apr 15, Jun 15, Sep 15, Jan 15');
+  ok(O0.items.map(x => x.name).join(' | ') === 'Owner 1 — quarterly estimated tax | Owner 2 — quarterly estimated tax' && O0.items.every(x => x.dates.join(',') === '04-15,06-15,09-15,01-15'), 'one owner item per owner — Apr 15, Jun 15, Sep 15, Jan 15');
 
   console.log('2. 7 days before and the due day — the admins only (patch DIAMOND), exactly once');
   KV.gc_tax_calendar = { v: 1, startedAt: '2027-01-18', items: [] }; KV.gc_tax_paid = []; KV.payrollRuns = RUNS;
@@ -137,7 +137,7 @@ ok(/Estimated from Payroll: \$203\.00/.test(subj(to(r.mails, W_))), 'its estimat
   r = await runDay('2027-04-08');
   const own = Object.entries(r.out.to || {}).map(([e, l]) => [e, l.filter(x => /estimated tax/.test(x))]).filter(x => x[1].length);
   ok(own.length === 2 && own.every(([e]) => e === W_ || e === N_), 'Apr 8 (7 days before Apr 15): the estimated tax alerts go to the admins only', own);
-  ok((r.out.to[W_] || []).filter(x => /estimated tax/.test(x)).length === 2 && (r.out.to[N_] || []).filter(x => /Wesley/.test(x)).length === 0 && (r.out.to[N_] || []).filter(x => /Nick/.test(x)).length === 1,
+  ok((r.out.to[W_] || []).filter(x => /estimated tax/.test(x)).length === 2 && (r.out.to[N_] || []).filter(x => /Owner 1 — quarterly/.test(x)).length === 0 && (r.out.to[N_] || []).filter(x => /Owner 2 — quarterly/.test(x)).length === 1,   /* NONAMES: Wesley = Owner 1, Nick = Owner 2 (titles — test data) */
     'Wesley’s goes to Wesley only (“his own”); Nick’s is set to “both admins” → Wesley and Nick', r.out.to);
   ok(!MAILS.slice(b0).some(m => m.to.indexOf(OF) >= 0 && /estimated tax|12,500|9,000/.test(m.html + m.subject)), 'the office is never e-mailed an owner item or its amount');
   ok(/Amount: \$12,500\.00/.test(subj(to(r.mails, W_))), 'the owner’s e-mail shows his fixed quarterly number', subj(to(r.mails, W_)).slice(0, 300));
@@ -145,7 +145,7 @@ ok(/Estimated from Payroll: \$203\.00/.test(subj(to(r.mails, W_))), 'its estimat
   ok(!JSON.stringify(KV).match(/est_wj|est_nt|12500|quarterly estimated/), 'nothing about the owners is written to gc_kv (staff-readable)');
   ADM.gc_tax_owner.paid = [{ key: 'est_wj|2027-04-15', paidOn: '2027-04-14', amount: 12500, confirm: 'DP-77' }];
   r = await runDay('2027-04-16');
-  ok(!(r.out.to[W_] || []).some(x => /Wesley/.test(x)) && (r.out.to[N_] || []).some(x => /OVERDUE 1 day: Nick Thomas/.test(x)), 'Wesley paid his → no more; Nick’s is overdue → Nick (and Wesley) only', r.out.to);
+  ok(!(r.out.to[W_] || []).some(x => /Owner 1 — quarterly/.test(x)) && (r.out.to[N_] || []).some(x => /OVERDUE 1 day: Owner 2 — quarterly/.test(x)), 'Wesley paid his → no more; Nick’s is overdue → Nick (and Wesley) only', r.out.to);
   ok(!(r.out.to[OF] || []).some(x => /estimated/.test(x)), 'still never the office');
 
   console.log('6. never at night; Paid record shape');
@@ -203,11 +203,11 @@ if (!NO_BROWSER) {
   ok(st.owner && st.owner.join(',') === 'est_wj,est_nt' && st.runs === 4, 'admin: the owners-only list read from gc_admin_kv; the Payroll runs read for the estimates', st);
   let td = await ev(() => window._gcTax.todo().map(x => x.title + ' | ' + x.vis + ' | ' + x.sub));
   ok(td.filter(x => /^🧾 Due in 7 days: /.test(x)).length === 5 && td.some(x => x.indexOf('🧾 Due in 7 days: Form 941 Q4 2026 — Feb 1 | company | Form 941') === 0), 'To-Do: the five “Due in 7 days” lines, for the admins', td);
-  ok(td.some(x => /^🧾 OVERDUE 10 days: Wesley Johnson — quarterly estimated tax \(Q4 2026\) — was due Jan 15 \| who \| .*amount \$12,500\.00/.test(x)), 'To-Do: Wesley’s Q4 estimated tax (Jan 15) overdue, admins only, with his amount', td);
+  ok(td.some(x => /^🧾 OVERDUE 10 days: Owner 1 — quarterly estimated tax \(Q4 2026\) — was due Jan 15 \| who \| .*amount \$12,500\.00/.test(x)), 'To-Do: Wesley’s Q4 estimated tax (Jan 15) overdue, admins only, with his amount', td);
   ok(td.some(x => /est\. \$759\.00/.test(x)), 'Form 941 Q4: the Payroll estimate on the To-Do line');
   await waitFor(A, () => window._gcTD2 && window._gcTD2.state().items.some(x => /^🧾 Due in 7 days: Form 941 Q4/.test(x.title)), null, 20000, 500);
   const vis = await ev(() => window._gcTD2.state().items.filter(x => /^🧾/.test(x.title)).map(x => x.title + ' | ' + (x.act && x.act.l)));
-  ok(vis.length === 6 && vis.every(x => /\| ✓ Paid$/.test(x)) && vis.some(x => /Wesley Johnson — quarterly/.test(x)) && !vis.some(x => /Nick Thomas/.test(x)),
+  ok(vis.length === 6 && vis.every(x => /\| ✓ Paid$/.test(x)) && vis.some(x => /Owner 1 — quarterly/.test(x)) && !vis.some(x => /Owner 2 — quarterly/.test(x)),
     'the real To-Do shows Wesley 6 tax lines, each with ✓ Paid: the 5 payroll ones + his own estimated tax (Nick’s goes to Nick)', vis);
   /* owner 11/02 (patch FIELDDESK): no 🧾 Taxes card on top of the admin's Desk home or the dashboard — ⚙ Admin and the To-Do only */
   await ev(() => { if (window._gcRA && window._gcRA.open) window._gcRA.open(); }); await sleep(3500);
@@ -275,7 +275,7 @@ if (!NO_BROWSER) {
   await eo(() => window._gcTax.open()); await sleep(1200);
   const oc = await eo(() => { const c = document.querySelector('#gctx-calov [data-tax-cal]'); return c ? { text: c.innerText, edits: c.querySelectorAll('[data-tax-a="edit"]').length, toggles: c.querySelectorAll('input[data-tax-a="toggle"]').length, rows: c.querySelectorAll('tr[data-tax-item]').length } : null; });
   ok(oc && oc.rows === 11 && oc.edits === 0 && oc.toggles === 0 && /Only an admin changes this list/.test(oc.text), 'office: the calendar read-only (11 company items, no switches, no Edit)', oc && { rows: oc.rows, edits: oc.edits });
-  ok(oc && !/Owners|estimated tax|Wesley Johnson —|12,500|9,000|DP-2027-Q4/.test(oc.text) && /not tax advice/i.test(oc.text), 'office: no owner item, amount or payment anywhere on the calendar; the CPA note is there', oc && oc.text.slice(0, 200));
+  ok(oc && !/Owners|estimated tax|Owner 1 —|12,500|9,000|DP-2027-Q4/.test(oc.text) && /not tax advice/i.test(oc.text), 'office: no owner item, amount or payment anywhere on the calendar; the CPA note is there', oc && oc.text.slice(0, 200));
   await eo(() => { const x = document.getElementById('gctx-calov'); if (x) x.remove(); });
   ok(!/12,500|9,000|quarterly estimated tax/.test(await eo(() => document.body.innerText)), 'office: nothing about the owners anywhere on the page');
   /* the office marks a payroll item paid */

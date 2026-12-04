@@ -78,7 +78,7 @@ async function gcStaffAuth(event){
 // NOTHING is written to the sub here: the CRM shows the values, a person confirms, then the sub is filled and the
 // COI expiry set (it drives the 30-day expiry alert).
 // THE TAX ID: the full EIN / SSN never leaves this function except into gc_kv "gc_tax_ids" — an ADMIN-class key
-// (docs/security-data.sql, the same class as users_private: only Wesley and Nick read it). The answer to the page
+// (docs/security-data.sql, the same class as users_private: only Owner 1 and Owner 2 read it). The answer to the page
 // carries only the masked number (XX-XXX1234 / XXX-XX-1234). It is never logged.
 //
 //   POST { subId?, ref: "sb:crm-files/<sha256>.<pdf|jpg|png>" | file: <base64>, mime, name, kind?: 'coi'|'w9' }

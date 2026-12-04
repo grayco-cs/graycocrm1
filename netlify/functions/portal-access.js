@@ -484,7 +484,7 @@ async function sendText(to, body, from){   /* patch LOCALNUMS: from = the custom
     return held ? { ok: r.ok, status: r.status, held } : { ok: r.ok, status: r.status };
   } catch (e) { return { ok: false }; }
 }
-function ownerEmails(){ const v = s(process.env.OWNER_EMAILS); return (v ? v.split(',') : ['wjohnson@grayco-cs.com', 'nthomas@grayco-cs.com']).map(low).filter(okEmail); }
+async function ownerEmails(){ return (await require('./_lib/owners.js').emails()).map(low).filter(okEmail); }   /* NONAMES: OWNER_EMAILS, else Owner 1 / Owner 2 by role, else office@ */
 function maskEmail(e){ e = low(e); const m = /^(.)(.*)(@.*)$/.exec(e); return m ? m[1] + '•••' + m[3] : ''; }
 
 /* ── links ──────────────────────────────────────────────────────────────────── */
@@ -1977,7 +1977,7 @@ async function bidsAccept(sub, body){
   }
   await dbPost('sp_rows?on_conflict=key', [{ key: 'users/' + profile.id, collection: 'users', id: profile.id, user_id: profile.id, email: email, data: profile, updated_at: now, updated_by: 'portal' }],
     'resolution=merge-duplicates,return=minimal');
-  await sendMail(ownerEmails(), 'Bid site request — ' + s(sub.company || sub.name),
+  await sendMail(await ownerEmails(), 'Bid site request — ' + s(sub.company || sub.name),
     mailHtml('Approve a company for the bid site', s(sub.company || sub.name) + ' (' + s(sub.trade) + ') asked to bid on GrayCo jobs at bids.grayco-cs.com. Approve or deny it in the CRM: Subs tab → Bid site requests, or the 🔨 Sub Portal tab → Pending Subs.', '', { href: 'https://crm.grayco-cs.com/', label: 'Open the CRM' }));
   return { ok: true, state: 'waiting' };
 }

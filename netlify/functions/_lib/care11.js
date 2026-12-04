@@ -94,7 +94,7 @@ async function resend(payload){
   } catch (e) { return { ok: false, error: 'Resend unreachable' }; }
 }
 function admins(data){
-  const own = env('OWNER_EMAILS') || 'wjohnson@grayco-cs.com,nthomas@grayco-cs.com';
+  const own = require('./owners.js').csvNow(data && data.users);   /* NONAMES: by role */
   const a = arr(data && data.users).filter(function(u){ return u.active !== false && /^admin$/i.test(s(u.role)) && okEmail(u.email); }).map(function(u){ return low(u.email); });
   return Array.from(new Set(a.concat(own.split(',').map(low).filter(okEmail))));
 }
@@ -423,7 +423,7 @@ async function codeToVault(pid, label, code){
   return id;
 }
 async function needsNotifyPm(p, item, pmU, remaining){
-  const to = pmU && okEmail(pmU.email) ? [low(pmU.email)] : (env('OWNER_EMAILS') || 'wjohnson@grayco-cs.com,nthomas@grayco-cs.com').split(',').map(low).filter(okEmail);
+  const to = pmU && okEmail(pmU.email) ? [low(pmU.email)] : (await require('./owners.js').emails()).map(low).filter(okEmail);   /* NONAMES: by role */
   if (!to.length) return false;
   let subj = '📎 ' + s(p.client || p.customer || 'The customer') + ' sent: ' + s(item.label);
   try { subj = core().withJob(subj, p); } catch (e) {}

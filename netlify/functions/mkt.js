@@ -113,7 +113,7 @@ exports.handler = async function(event){
       return reply(200, headers, { ok: true, rows: rows });
     }
     if (op === 'review_reply') { const a = await L.approveReply(String(body.id || ''), body.text, Object.assign({}, who, { role: role })); return reply(a.status, headers, a.out); }
-    if (!admin) return reply(403, headers, { ok: false, error: 'Only Wesley or Nick can do that.' });
+    if (!admin) return reply(403, headers, { ok: false, error: 'Only Owner 1 or Owner 2 can do that.' });
     if (op === 'run') return reply(200, headers, Object.assign({ ok: true }, await L.runDue({ budgetMs: 16000 })));
     if (op === 'autopilot') return reply(200, headers, Object.assign({ ok: true }, await L.autopilot({ force: body.force === true, forceWeek: body.forceWeek === true, forceMonth: body.forceMonth === true })));
     if (op === 'insights') return reply(200, headers, { ok: true, updated: await L.refreshInsights() });

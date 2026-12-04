@@ -55,7 +55,7 @@ async function act(body, who){
       defaultText: P ? VAC().defaultText({ to: s(body.to) }, otherFor({ email: low(body.email) || low(who.email), cover: low(body.cover) }, P)) : '' } };
   }
   if (op === 'set' || op === 'off') {
-    if (!admin) return { status: 403, out: { ok: false, error: 'Away is for admins (Wesley, Nick).' } };
+    if (!admin) return { status: 403, out: { ok: false, error: 'Away is for admins (Owner 1, Owner 2).' } };
     const P = await people(), email = low(body.email) || low(who.email);
     if (op === 'off') {
       let ended = null;

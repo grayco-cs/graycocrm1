@@ -2,7 +2,7 @@
    possible with only approvals"). Every morning except Sunday, each person who has approvals waiting gets ONE e-mail and
    one phone push listing them. Each line is a link that opens that exact item in the CRM (#appr=<id>) — the CRM asks for
    the usual sign-in, and the approval is given there, never from the e-mail. Who gets what is the approvals list's
-   own rule (and in its order: 🔴 ASAP, 🟠 Soon, ⚪ Routine, newest first — _lib/appr-order.js): the job's PM for a PM step; Wesley and Nick for an admin step (and the office too when the item lets the
+   own rule (and in its order: 🔴 ASAP, 🟠 Soon, ⚪ Routine, newest first — _lib/appr-order.js): the job's PM for a PM step; Owner 1 and Owner 2 for an admin step (and the office too when the item lets the
    office approve, or it waited 24 hours); PM-step items and job costs not yet hers are one
    "N waiting on PMs — optional" line for the office (patch APOFFICE2); JOB COSTS (sub invoices, job expenses) to the job's PM, then the office after 24 h
    (or at once with no PM) — an admin only as that job's PM (patch SUBINV); payroll runs waiting on an admin.

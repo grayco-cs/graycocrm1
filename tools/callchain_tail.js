@@ -13,7 +13,7 @@
        blocked numbers, and the last 50 calls with what happened (pressed 1 / 2 / 3, no input, answered by, missed).
      • patch AFTERHOURS (owner 10/28: "after hours we do not get rings … unless its an emergency … after hours mitigation
        manager, nick wesley, as order"): 🕘 business hours per day (default Mon–Fri 7 AM–6 PM Central), holidays, "Open now /
-       After hours now", the after-hours greeting and the 🌙 after-hours emergency order (Mitigation manager → Nick → Wesley).
+       After hours now", the after-hours greeting and the 🌙 after-hours emergency order (Mitigation manager → Owner 2 → Owner 1).
      • patch EMERGCALL (owner 10/28: "for emergency water or fire tree damages make sure you make a phone call to who is
        on call / order of call after 15 min of no answering a text"): 🚨 "Emergency escalation calls after [15] min" on / off.
    Phone numbers show to admins only, never to customers. */
@@ -43,7 +43,9 @@ function toast(msg, bad){
     D.body.appendChild(t); later(function(){ try { t.remove(); } catch (e) {} }, 4500); } catch (e) {}
 }
 function waitText(sec){ var m = Math.floor(sec / 60), r = sec % 60; return (m ? m + ' min' + (r ? ' ' : '') : '') + (r || !m ? r + ' s' : ''); }
-function personOf(id){ return ST8.people.filter(function(p){ return p.id === id; })[0] || null; }
+function personOf(id){ var r = /^@(owner[12])$/.exec(String(id || '')); if (r) { var RH = window._gcRoleHolders, h = RH && RH.holder(r[1]); if (!h) return null; var lo = function(v){ return String(v || '').trim().toLowerCase(); };   /* NONAMES: a role, the holder now */
+    return ST8.people.filter(function(p){ return (lo(p.email) && lo(p.email) === lo(h.email)) || p.id === h.id || lo(p.name) === lo(h.name); })[0] || { id: id, name: String(h.name || ''), phone: String(h.cell || h.mobile || h.phone || '') }; }
+  return ST8.people.filter(function(p){ return p.id === id; })[0] || null; }
 /* what one line rings right now (null = skipped) — the server decides at call time; this is the card's own estimate */
 function lineNumber(x){
   if (!x.on) return null;
@@ -58,11 +60,12 @@ function whoText(x){
   if (x.kind === 'mitigation') { var mm = mitMgr(); return mm ? esc(mm.name) + ' · ' + esc(mm.phone) : '<span style="color:#64748b">no mitigation manager yet (a person whose role says Mitigation Manager) — skipped</span>'; }
   if (x.kind === 'company') return ST8.office ? '☎ ' + esc(ST8.office) : '';
   if (x.kind === 'senior') return ST8.senior ? esc(ST8.senior.name) + (ST8.senior.phone ? ' · ' + esc(ST8.senior.phone) : ' · <span style="color:#b45309">no phone on file</span>') : '<span style="color:#b45309">no Senior PM set (👥 Team roles &amp; Senior PM)</span>';
+  if (x.kind === 'person' && /^@owner[12]$/.test(String(x.person || ''))) { var pr = personOf(x.person), rd = window._gcRD ? _gcRD(x.person.slice(1)) : x.person; return pr ? esc(rd) + (pr.phone ? ' · ' + esc(pr.phone) : ' · <span style="color:#b45309">no phone on file</span>') : '<span style="color:#b45309">' + esc(rd) + ' — skipped</span>'; }   /* NONAMES */
   if (x.kind === 'person') { var p = personOf(x.person); return p ? esc(p.phone) : (x.person ? '<span style="color:#b45309">not in the people list / no phone</span>' : '<span style="color:#64748b">nobody yet — skipped</span>'); }
   return '';
 }
 function rowHtml(x, i, n, L){
-  var who = x.kind === 'person' ? '<select data-f="person" style="border:1px solid #cbd5e1;border-radius:6px;padding:5px;max-width:220px"><option value="">— Nobody yet (skipped) —</option>'
+  var who = x.kind === 'person' ? '<select data-f="person" style="border:1px solid #cbd5e1;border-radius:6px;padding:5px;max-width:220px"><option value="">— Nobody yet (skipped) —</option>' + ['owner1', 'owner2'].map(function(r){ return '<option value="@' + r + '"' + (x.person === '@' + r ? ' selected' : '') + '>' + esc(window._gcRD ? _gcRD(r) : r) + ' — by role</option>'; }).join('')
       + ST8.people.map(function(p){ return '<option value="' + esc(p.id) + '"' + (p.id === x.person ? ' selected' : '') + '>' + esc(p.name) + (p.role ? ' · ' + esc(p.role) : '') + '</option>'; }).join('') + '</select>'
     : x.kind === 'phone' ? '<input data-f="phone" placeholder="(901) 555-0100" value="' + esc(x.phone ? tidy(x.phone) : '') + '" style="width:140px;border:1px solid #cbd5e1;border-radius:6px;padding:5px">' : '';
   var rings = !!lineNumber(x);

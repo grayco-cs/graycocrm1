@@ -85,7 +85,7 @@ exports.handler = async function(event){
     return next ? J(200, { ok: true, settings: next }) : J(502, { ok: false, error: 'Not saved — try again.' });
   }
   if (act === 'override') {
-    if (!admin) return J(403, { ok: false, error: 'Only Wesley or Nick can close a job without its lien waivers.' });
+    if (!admin) return J(403, { ok: false, error: 'Only Owner 1 or Owner 2 can close a job without its lien waivers.' });
     return J(200, { ok: await L.override(b.pid, who, b.reason) });
   }
   return J(400, { ok: false, error: 'Bad request.' });
