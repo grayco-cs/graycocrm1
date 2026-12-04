@@ -328,6 +328,7 @@ D.addEventListener('click', function(e){
 /* ══ 📐 New estimate: the builder for this job, the person's template pre-selected (patch PORTALTPL) ══ */
 function newEstimate(pid){
   var p = pid ? proj(pid) : null;
+  if (W._gcPhoneEst && W._gcPhoneEst.want()) { try { D.querySelectorAll('.gcfp-sheet,.gc-ra-sheet').forEach(function(o){ o.remove(); }); } catch (e) {} W._gcPhoneEst.open(p ? { pid: s(p.id), name: s(p.name) } : {}); return true; }   /*PHONEEST*/ /* a PM on a phone: the simple estimate, not the builder */
   try { D.querySelectorAll('.gcfp-sheet,.gc-ra-sheet').forEach(function(o){ o.remove(); }); } catch (e) {}
   var after = function(){ later(function(){ try { if (W._gcEstTpl && W._gcEstTpl.mountBuilder) W._gcEstTpl.mountBuilder(); } catch (e) { warn(e); } }, 1500); };
   if (W._gcEST3 && typeof W._gcEST3.newEst === 'function') {
@@ -339,6 +340,7 @@ function newEstimate(pid){
   toast('The Estimate Builder is not on this phone yet.'); return false;
 }
 var NE_TILE = '<button type="button" class="gc-pmf-t" data-gcne="home"><span class="e">📐</span><span class="l">New estimate</span><small>Builder · your template</small></button>';
+function neTile(){ try { if (W._gcPhoneEst && W._gcPhoneEst.want()) return NE_TILE.replace('Builder · your template', 'Your template → portal'); } catch (e) {} return NE_TILE; }   /*PHONEEST*/
 function wrapHome(){
   var f = W._gcRaFieldTop; if (typeof f !== 'function' || f.__gcFD) return;
   var w = function(a, h0, kit){
@@ -346,8 +348,8 @@ function wrapHome(){
     try {
       if (typeof h === 'string' && h.indexOf('data-gcne') < 0 && canEstimate(null) && !/data-ra-a="quickest"/.test(h)) {
         var i = h.indexOf('<div class="gc-pmf-q">');
-        if (i >= 0) { var j = h.indexOf('</div>', i); if (j > 0) h = h.slice(0, j) + NE_TILE + h.slice(j); }
-        else if ((i = h.indexOf('<div class="gc-ra-q"')) >= 0) { var j2 = h.indexOf('</div>', i); if (j2 > 0) h = h.slice(0, j2) + NE_TILE.replace('gc-pmf-t', 'gc-ra-qb') + h.slice(j2); }
+        if (i >= 0) { var j = h.indexOf('</div>', i); if (j > 0) h = h.slice(0, j) + neTile() + h.slice(j); }
+        else if ((i = h.indexOf('<div class="gc-ra-q"')) >= 0) { var j2 = h.indexOf('</div>', i); if (j2 > 0) h = h.slice(0, j2) + neTile().replace('gc-pmf-t', 'gc-ra-qb') + h.slice(j2); }
       }
     } catch (e) { warn(e); }
     return h;

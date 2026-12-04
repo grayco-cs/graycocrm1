@@ -186,9 +186,15 @@ try {
   console.log('8. 📐 New estimate');
   await M.ev(() => { window.__ne = []; const E = window._gcEST3; if (E) { const f = E.newEst; E.newEst = function(pid){ window.__ne.push(pid); return f.apply(this, arguments); }; } });
   await M.page().locator('#_gcJobDash [data-gcne="job"]').tap(); await sleep(2500);
-  const ne = await M.ev(() => ({ calls: window.__ne, view: !document.getElementById('_gcJobDash'), sel: !!document.getElementById('ej-ptpl') }));
-  ok(ne.calls.length === 1 && ne.calls[0] === 'P1' && ne.view, 'on the job: opens the Estimate Builder for THIS job', ne);
-  ok(ne.sel, 'the builder has 📄 Proposal template', ne);
+  const ne = await M.ev(() => ({ calls: window.__ne, view: !document.getElementById('_gcJobDash'), sel: !!document.getElementById('ej-ptpl'), simple: !!window._gcPhoneEst, sheet: !!document.getElementById('gc-phest'), pid: window._gcPhoneEst && window._gcPhoneEst.state().cur ? window._gcPhoneEst.state().cur.pid : '', tpl: !!document.querySelector('#gc-phest [data-pe-tpl][aria-pressed="true"]') }));
+  if (ne.simple) {   /* patch PHONEEST (owner 12/4): a PM on a phone gets the simple estimate (template → lines → terms → portal), not the builder */
+    ok(ne.sheet && ne.pid === 'P1' && !ne.calls.length && !ne.sel, 'on the job (PM phone): opens the simple estimate for THIS job — not the builder (PHONEEST)', ne);
+    ok(ne.tpl, 'with the job\'s proposal template picked', ne);
+    await M.ev(() => window._gcPhoneEst.close());
+  } else {
+    ok(ne.calls.length === 1 && ne.calls[0] === 'P1' && ne.view, 'on the job: opens the Estimate Builder for THIS job', ne);
+    ok(ne.sel, 'the builder has 📄 Proposal template', ne);
+  }
   await M.ev(() => { if (window._gcField && window._gcField.open) window._gcField.open(); }); await sleep(2500);
   const home = await H.waitFor(M, () => { const b = document.querySelector('[data-gcne="home"]'); return b && b.getClientRects().length ? b.innerText : ''; }, null, 15000);
   ok(/New estimate/.test(home || ''), 'the PM\'s Field home has 📐 New estimate', home);
