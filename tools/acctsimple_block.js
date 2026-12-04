@@ -586,7 +586,7 @@ var CSS = [
 function css(){ if (D.getElementById('gas-css')) return; var st = D.createElement('style'); st.id = 'gas-css'; st.textContent = CSS; D.head.appendChild(st); }
 var UI = { view: '', tab: 'needs', msg: '', msgBad: false };
 function moreKey(){ return 'gc_acct_more_' + userKey(); }
-function moreOpen(){ var v = lsGet(moreKey()); return v === '1'; }
+function moreOpen(){ var v = lsGet(moreKey()); return v !== '0'; }   /*ACCTHOME: the full page shows unless this person closed it */
 function setMore(on){ lsSet(moreKey(), on ? '1' : '0'); paint(); }
 function root(){ return D.getElementById('gck-root'); }
 function progress(t){ UI.view = 'upload'; UI.msg = t; UI.msgBad = false; draw(); }
@@ -619,7 +619,7 @@ function paint(){
     var more = r.querySelector('.gck-more');
     if (more && !D.getElementById('gas-more')) more.parentNode.insertBefore(moreRow(), more);
     var body = r.querySelector('#gck-body'), pn = D.getElementById('gas-panel');
-    if (body && !pn) { pn = D.createElement('div'); pn.id = 'gas-panel'; pn.setAttribute('data-gc-keep', '1'); body.parentNode.insertBefore(pn, body); if (!UI.view) { UI.view = 'needs'; UI.tab = UI.tab || 'needs'; } draw(); }
+    if (body && !pn) { pn = D.createElement('div'); pn.id = 'gas-panel'; pn.setAttribute('data-gc-keep', '1'); body.parentNode.insertBefore(pn, body); /*ACCTHOME: Accounting opens on its home page; Needs a match opens from its button */ draw(); }
     var t = r.querySelector('[data-gas="more"]'); if (t) { var o = moreOpen(); t.textContent = o ? 'More tools ▴' : 'More tools ▾'; t.setAttribute('aria-expanded', o ? 'true' : 'false'); }
     count();
   } catch (e) {}

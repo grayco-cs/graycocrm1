@@ -8344,7 +8344,7 @@ W.__GC_STATUSFIX__ = { isTerm:isTerm, norm:norm, sig:sig, stampChanged:stampChan
   firstYear:firstYear, jobYearOf:jobYearOf, stats:function(){ return Object.assign({}, stats); }, _last:LAST };
 })(window);
 </script>
-<!-- GrayCo CRM Build: 33.447-2026-12-04-r122 -->
+<!-- GrayCo CRM Build: 33.448-2026-12-04-r123 -->
 <script>
 /* ===== PERFORMANCE GOVERNOR (must run first) — tames dozens of timers + observers ===== */
 (function(){
@@ -9316,7 +9316,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   window.GC.isUserActive = function(){ return window.__GC_IS_ACTIVE__; };
 
   console.log("[GC] Conservative perf guards active.");
-  console.log("[GC] Build 33.447-2026-12-04-r122");
+  console.log("[GC] Build 33.448-2026-12-04-r123");
   console.log("[GC] Paid-to-date badges DISABLED — use 💎 → 💰 Project Payments.");
 })();
 
@@ -9364,7 +9364,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   // This used to do parseInt("33.1-2026-07-10-v71") -> 33 and compare it against
   // a unix timestamp, so the test was always false and the update bar NEVER
   // appeared. Anyone leaving the CRM open kept running an old build forever.
-  var BUILD_ID = "33.447-2026-12-04-r122"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
+  var BUILD_ID = "33.448-2026-12-04-r123"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
   window.__GC_BUILD_ID__ = BUILD_ID;
   try{ localStorage.setItem('gc_build_id', BUILD_ID); }catch(e){}
 
@@ -281422,7 +281422,7 @@ var CSS = [
 function css(){ if (D.getElementById('gas-css')) return; var st = D.createElement('style'); st.id = 'gas-css'; st.textContent = CSS; D.head.appendChild(st); }
 var UI = { view: '', tab: 'needs', msg: '', msgBad: false };
 function moreKey(){ return 'gc_acct_more_' + userKey(); }
-function moreOpen(){ var v = lsGet(moreKey()); return v === '1'; }
+function moreOpen(){ var v = lsGet(moreKey()); return v !== '0'; }   /*ACCTHOME: the full page shows unless this person closed it */
 function setMore(on){ lsSet(moreKey(), on ? '1' : '0'); paint(); }
 function root(){ return D.getElementById('gck-root'); }
 function progress(t){ UI.view = 'upload'; UI.msg = t; UI.msgBad = false; draw(); }
@@ -281455,7 +281455,7 @@ function paint(){
     var more = r.querySelector('.gck-more');
     if (more && !D.getElementById('gas-more')) more.parentNode.insertBefore(moreRow(), more);
     var body = r.querySelector('#gck-body'), pn = D.getElementById('gas-panel');
-    if (body && !pn) { pn = D.createElement('div'); pn.id = 'gas-panel'; pn.setAttribute('data-gc-keep', '1'); body.parentNode.insertBefore(pn, body); if (!UI.view) { UI.view = 'needs'; UI.tab = UI.tab || 'needs'; } draw(); }
+    if (body && !pn) { pn = D.createElement('div'); pn.id = 'gas-panel'; pn.setAttribute('data-gc-keep', '1'); body.parentNode.insertBefore(pn, body); /*ACCTHOME: Accounting opens on its home page; Needs a match opens from its button */ draw(); }
     var t = r.querySelector('[data-gas="more"]'); if (t) { var o = moreOpen(); t.textContent = o ? 'More tools ▴' : 'More tools ▾'; t.setAttribute('aria-expanded', o ? 'true' : 'false'); }
     count();
   } catch (e) {}

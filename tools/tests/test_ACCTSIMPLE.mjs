@@ -55,6 +55,12 @@ console.log('L. the simple layout (office)');
 const A = await H.computer('office', { build: BUILD });
 await H.signIn(A, OFFICE, 60000);
 await openAcct(A);
+/* ACCTHOME: clicking Accounting opens its home page (summary cards + tabs), not Needs a match */
+const home = await A.ev(vis => { const v = eval(vis); return { open: document.getElementById('gck-root').classList.contains('gas-open'), tabs: v('#gck-root .gck-tabs .gck-tab').length, needs: !!document.querySelector('#gas-needs'), bar: v('#gas-bar [data-gas]').length }; }, vis.toString());
+ok(home.open && home.tabs > 0 && !home.needs && home.bar === 6, 'H1 Accounting opens on its home page (cards and tabs showing); Needs a match waits behind its button', home);
+/* the rest of this test checks the closed (simple) layout: this person closes More tools, then opens Needs a match */
+await A.page().click('#gas-bar [data-gas="more"]'); await H.sleep(400);
+await A.page().click('#gas-bar [data-gas="needs"]'); await H.sleep(400);
 const lay = await A.ev(vis => {
   const v = eval(vis);
   return { bar: v('#gas-bar [data-gas]'), tabs: v('#gck-root .gck-tabs .gck-tab'), more: v('#gas-more button'), lump: v('#gck-root .gc-lumpbar button'),
@@ -226,7 +232,7 @@ const B = await H.computer('admin', { build: BUILD });
 await H.signIn(B, ADMIN, 60000);
 await openAcct(B);
 const adm = await B.ev(vis => { const v = eval(vis); return { bar: v('#gas-bar [data-gas]'), tabs: v('#gck-root .gck-tabs .gck-tab').length }; }, vis.toString());
-ok(adm.bar.length === 6 && adm.tabs === 0, 'Z2 the admin sees the same simple layout (More tools closed for this person)', adm);
+ok(adm.bar.length === 6 && adm.tabs > 0, 'Z2 the admin sees the same top bar, opening on the Accounting home page (their own More tools choice is separate)', adm);
 await B.ev(() => window._gcAcctSimple.open('senders')); await H.sleep(400);
 const sendUi = await B.ev(() => ({ box: !!document.getElementById('gas-senders'), addr: /invoices@grayco-cs\.com/.test(document.getElementById('gas-panel').innerText) }));
 const adSend = await B.ev(() => window._gcAcctSimple.setSenders([{ email: 'ar@lumber.example.test', vendor: 'Demo Lumber Yard' }]));
