@@ -111,7 +111,19 @@ try {
   /* the script on screen */
   await ad.ev(() => window._gcCallScript.open());
   const scr = await H.waitFor(ad, () => { const b = document.querySelector('#gc-cs-ov [data-cs-body]'); return b && b.querySelector('[data-cs-intake]') ? { t: b.innerText, it: b.querySelectorAll('[data-cs-it]').length, nodo: !!b.querySelector('[data-cs-nodo]'), after: b.querySelectorAll('[data-cs-after] li').length, mit: (b.querySelector('[data-cs-rt="mit"] .who') || {}).textContent, hiring: (b.querySelector('[data-cs-rt="hiring"] .who') || {}).textContent } : null; }, null, 15000);
-  ok(scr && scr.it === 5 && scr.nodo && scr.after === 4 && /2b\. Ask these — by job type/.test(scr.t) && /We do NOT do/.test(scr.t) && /8\. After the call/.test(scr.t) && scr.mit === 'Demo Restoration Mgr' && /office@grayco-cs\.com/.test(scr.hiring), 'on screen: 2b. Ask these — by job type (5), 🚫 We do NOT do, 8. After the call, today\'s names by role', scr && { it: scr.it, nodo: scr.nodo, after: scr.after, mit: scr.mit, hiring: scr.hiring });
+  ok(scr && scr.it === 5 && scr.nodo && scr.after === 4 && /2b\. Extra questions if needed \(optional\)/.test(scr.t) && /We do NOT do/.test(scr.t) && /8\. After the call/.test(scr.t) && scr.mit === 'Demo Restoration Mgr' && /office@grayco-cs\.com/.test(scr.hiring), 'on screen: 2b. Extra questions if needed (optional) (5), 🚫 We do NOT do, 8. After the call, today\'s names by role', scr && { it: scr.it, nodo: scr.nodo, after: scr.after, mit: scr.mit, hiring: scr.hiring });
+  /* CSNEXT / CSBASIC (owner 12/4): Enter / ↓ = next answer box, ↑ = back, a dropdown pick moves on; basic questions for any job */
+  { const pg = ad.page();
+    await pg.click('#gc-cs-ov [data-cs-a="name"]'); await pg.keyboard.type('Pat Demo'); await pg.keyboard.press('Enter');
+    const f1 = await ad.ev(() => document.activeElement && document.activeElement.getAttribute('data-cs-a'));
+    await pg.keyboard.press('ArrowDown'); const f2 = await ad.ev(() => document.activeElement && document.activeElement.getAttribute('data-cs-a'));
+    await pg.keyboard.press('ArrowUp'); const f3 = await ad.ev(() => document.activeElement && document.activeElement.getAttribute('data-cs-a'));
+    await pg.selectOption('#gc-cs-ov select[data-cs-a="emergency"]', 'no'); const f4 = await ad.ev(() => document.activeElement && document.activeElement.getAttribute('data-cs-a'));
+    const q = await ad.ev(() => { const b = document.querySelector('#gc-cs-ov [data-cs-body]'); return { t: b.innerText, hint: document.querySelector('#gc-cs-ov input[data-cs-a="name"]').getAttribute('enterkeyhint'), nm: document.querySelector('#gc-cs-ov [data-cs-a="name"]').value }; });
+    ok(f1 === 'phone' && f2 === 'address' && f3 === 'phone' && f4 === 'insurance' && q.hint === 'next' && q.nm === 'Pat Demo', 'call script: Enter → next box, ↓ next, ↑ back, a dropdown pick moves on, phones show Next', { f1, f2, f3, f4, hint: q.hint });
+    ok(/address of the project/.test(q.t) && /What do you need done\?/.test(q.t) && /emergency, or can it wait/.test(q.t) && /Is insurance involved\?/.test(q.t) && !/water still coming in/.test(q.t) && !/main water valve/.test(q.t), 'call script: basic questions for every kind of job (no water / fire / mold wording, no water-valve closing)', null);
+    await ad.ev(() => { document.querySelectorAll('#gc-cs-ov [data-cs-a]').forEach(i => { i.value = i.tagName === 'SELECT' ? (i.getAttribute('data-cs-a') === 'heard' ? '__pick__' : '') : ''; }); });
+  }
   /* a script saved before (the old standard text, one line edited by an admin) */
   const up = await ad.ev(async () => {
     const S = window._gcCallScript; const cur = S.defaults();

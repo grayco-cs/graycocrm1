@@ -1,4 +1,5 @@
-// test_PORTALTPL.mjs <build-dir> [shot-dir] — patch FIELDDOCS part 2: the estimate / contract template "GrayCo — Residential (Steven)".
+// test_PORTALTPL.mjs <build-dir> [shot-dir] — patch FIELDDOCS part 2 + patch ESTFLOW: the estimate / contract template "GrayCo — Residential"
+// (by role and by the job's type since patch ESTFLOW: every PM / estimator / office / admin gets the same — never by a name).
 // Offline harness, made-up people / jobs / estimates; nothing leaves this computer, nothing is sent to a customer.
 //   1. the template exists (built in); "default for" = the user record named in its title (one match) — not a name in the code
 //   2. the template's HTML: the GrayCo proposal (logo / company header, scope, total, terms, signatures) + PROPOSAL & CONTRACT +
@@ -27,6 +28,7 @@ const sleep = H.sleep;
 const ago = d => new Date(Date.now() - d * 864e5).toISOString();
 const ADM = 'wjohnson@grayco-cs.com', ST = 'sbiffle@grayco-cs.com', OTH = 'pm@grayco-cs.com';
 const T43 = 'A'.repeat(20) + 'b'.repeat(23), URL1 = 'https://crm.grayco-cs.com/portal.html#t=' + T43, URL2 = 'https://crm.grayco-cs.com/portal.html#t=' + 'Z'.repeat(43);
+const STRIP = 'portal.grayco-cs.com — sign in with your job address';
 const TEXT = 'Your GrayCo customer portal: sign in at portal.grayco-cs.com to see all your documents in one place — your contract, change orders, invoices and payments, schedule, photos and warranty.';
 function world(){
   H.resetCloud();
@@ -63,9 +65,9 @@ try {
   world();
   const A = await comp('ADMIN', ADM, false); W.push(A);
   console.log('1. the template');
-  const t1 = await A.ev(() => { const T = window._gcEstTpl, t = T.get('grayco-resi-portal'); return t && { name: t.name, ids: T.defaultIds(t), n: T.list().length }; });
-  ok(t1 && t1.name === 'GrayCo — Residential (Steven)', 'the template "GrayCo — Residential (Steven)" is there', t1);
-  ok(t1 && t1.ids.length === 1 && t1.ids[0] === 'u-st', '"default for" = Steven\'s user record (u-st), linked from the template\'s name', t1);
+  const t1 = await A.ev(() => { const T = window._gcEstTpl, t = T.get('grayco-resi-portal'); return t && { name: t.name, ids: T.defaultIds(t), kind: t.kind, n: T.list().length }; });
+  ok(t1 && t1.name === 'GrayCo — Residential', 'the template "GrayCo — Residential" is there', t1);
+  ok(t1 && t1.ids.length === 0 && t1.kind === 'residential' && t1.n === 7, '"default for" = by role (no person named) on residential jobs; one built-in per job type, commercial as sub or GC (7)', t1);
   const est = id => A.ev(id => (window._gcEstimatesState || window._crm.estimates || []).find(e => e.id === id) || null, id);
   await H.waitFor(A, () => (window._gcEstimatesState || window._crm.estimates || []).length >= 4, null, 20000);
   const E = { E1: await est('E1'), E2: await est('E2'), E3: await est('E3'), E4: await est('E4') };
@@ -74,8 +76,10 @@ try {
   console.log('2. the template\'s paper');
   const h1 = await A.ev(e => window._gcEstTpl.html(e), E.E1);
   const pi = h1.indexOf('data-gc-tpl-portal'), si = h1.indexOf('<div class="sig">');
-  ok(h1.indexOf(TEXT) >= 0 || h1.replace(/<\/?b>/g, '').indexOf(TEXT) >= 0, 'the portal sentence, word for word', h1.slice(pi, pi + 500));
-  ok(h1.indexOf(URL1) >= 0 && /<img data-gc-tpl-qr="1" src="data:image\/gif;base64,/.test(h1), 'the job\'s own portal link + its QR code');
+  ok(h1.replace(/<\/?b>/g, '').indexOf(STRIP) >= 0, 'the portal line, word for word', h1.slice(pi, pi + 500));
+  ok(h1.indexOf(URL1) < 0 && !/crm\.grayco-cs\.com/.test(h1) && !/data-gc-tpl-nolink/.test(h1) && /<img data-gc-tpl-qr="1" src="data:image\/svg\+xml;base64,/.test(h1) && !/#t=/.test(h1.replace(/src="[^"]*"/g, '')), 'the job\'s own portal link in the QR (crisp SVG; the long link not printed, never crm)');
+  ok((h1.match(/data-gc-tpl-portal="1"/g) || []).length === 1 && /data-gc-qr-label="portal"[^>]*>Your GrayCo portal</.test(h1) && /data-gc-qr-label="review"[^>]*>Review us on Google</.test(h1) && (h1.match(/data-gc-review="1"/g) || []).length === 1, 'ONE strip: the portal QR "Your GrayCo portal" + the review QR "Review us on Google"');
+  ok(/data-gc-tpl-clause="1"/.test(h1) && h1.indexOf('data-gc-tpl-clause') < h1.indexOf('data-gc-tpl-portal'), 'the portal / documents clause is with the clauses, not in the strip');
   ok(pi > 0 && si > pi, 'the portal section is in the contract, above the signatures', { pi, si });
   ok(/<div class="ptitle">PROPOSAL &amp; CONTRACT<\/div>/.test(h1) && /data-gc-tpl-team/.test(h1) && /Steven Sample/.test(h1) && /\(901\) 555-0142/.test(h1), 'PROPOSAL & CONTRACT; "Your GrayCo team" (estimator + his phone, office, license, review link)');
   ok(/data-gc-logo/.test(h1) && /Scope of Work and Pricing/.test(h1) && /Customer Signature/.test(h1) && /The total amount of this Proposal is: \$6,000\.00/.test(h1), 'the GrayCo proposal under it: logo header, scope, total, signatures');
@@ -84,20 +88,21 @@ try {
   console.log('3. who gets it by default');
   const dd = await A.ev(E => { const P = window._gcEstPdf, pj = id => window._crm.projects.find(p => p.id === id); return { e1: P.designDefault(pj('P1'), E.E1), e2: P.designDefault(pj('P3'), E.E2), e3: P.designDefault(pj('P1'), E.E3), e4: P.designDefault(pj('P2'), E.E4),
     std: P.designDefault(pj('P1'), Object.assign({}, E.E1, { proposalTemplate: 'std' })), pick: P.designDefault(pj('P3'), Object.assign({}, E.E2, { proposalTemplate: 'grayco-resi-portal' })) }; }, E);
-  ok(dd.e1 === 'tpl:grayco-resi-portal' && dd.e4 === 'tpl:grayco-resi-portal', 'Steven\'s new estimates → his template', dd);
-  ok(dd.e2 !== dd.e1 && !/^tpl:/.test(dd.e2), 'another estimator\'s → the GrayCo standard', dd);
+  ok(dd.e1 === 'tpl:grayco-resi-portal' && dd.e4 === 'tpl:grayco-resi-portal', 'Steven\'s new residential estimates → GrayCo — Residential', dd);
+  ok(dd.e2 === dd.e1, 'another PM\'s residential estimate → the same template (by role, not by name)', dd);
   ok(!/^tpl:/.test(dd.e3), 'Steven\'s estimate from before the template → unchanged', dd);
   ok(!/^tpl:/.test(dd.std) && dd.pick === 'tpl:grayco-resi-portal', 'the estimate\'s own choice wins (standard / the template — available to everyone)', dd);
 
-  console.log('4. the old template is unchanged');
-  const std = await A.ev(E => { const I = window._gcEstin; return { a: I.proposalHtml(E.E2), b: I.proposalHtml(E.E2, { tpl: 'std' }), c: I.proposalHtml(E.E3), s1: I.proposalHtml(E.E1, { tpl: 'std' }) }; }, E);
-  ok(std.a === std.b && !/data-gc-tpl/.test(std.a) && /gc-portal-box/.test(std.a) && /<div class="ptitle">PROPOSAL<\/div>/.test(std.a), 'another estimator\'s proposal = the GrayCo standard, as before');
-  ok(!/data-gc-tpl/.test(std.c) && !/data-gc-tpl/.test(std.s1), 'the old estimate and the "standard" choice: the standard paper');
-  if (process.env.GC_MAIN) {   /* byte-for-byte against main's build (same estimate, same moment's date) */
+  console.log('4. the standard choice; a proposal already sent is unchanged');
+  const std = await A.ev(E => { const I = window._gcEstin; return { a: I.proposalHtml(E.E2), c: I.proposalHtml(E.E3), s1: I.proposalHtml(E.E1, { tpl: 'std' }) }; }, E);
+  ok(/data-gc-tpl="grayco-resi-portal"/.test(std.a), 'another PM\'s residential proposal = GrayCo — Residential (same as Steven\'s)');
+  ok(!/data-gc-tpl=/.test(std.s1) && /portal\.grayco-cs\.com/.test(std.s1) && /<div class="ptitle">PROPOSAL<\/div>/.test(std.s1), 'the "standard" choice: the standard paper, now with the portal section');
+  ok(!/data-gc-tpl=/.test(std.c) && !/data-gc-pt=/.test(std.c), 'the old, already-sent estimate: not re-rendered with the new terms');
+  if (process.env.GC_MAIN) {   /* a sent estimate's paper = main's, byte for byte */
     const M = await comp('MAIN', ADM, false, path.resolve(process.env.GC_MAIN)); W.push(M);
-    const mainH = await M.ev(e => window._gcEstin.proposalHtml(e), E.E2);
-    const brH = await A.ev(e => window._gcEstin.proposalHtml(e), E.E2);
-    ok(mainH === brH, 'the GrayCo standard proposal = main\'s, byte for byte', { main: mainH.length, br: brH.length });
+    const mainH = await M.ev(e => window._gcEstin.proposalHtml(e), E.E3);
+    const brH = await A.ev(e => window._gcEstin.proposalHtml(e), E.E3);
+    ok(mainH === brH, 'the sent estimate\'s proposal = main\'s, byte for byte', { main: mainH.length, br: brH.length });
     await M.close();
   }
   ok(JSON.stringify(H.cget('gc_proposal_template')) === JSON.stringify({ autoSend: false, notes: [], exclusions: [], validDays: 30 }) && H.cget('gc_estimate_templates') === undefined, 'gc_proposal_template untouched; no template written by itself');
@@ -106,10 +111,10 @@ try {
   PORTAL.length = 0;
   const r5 = await A.ev(async e => { const r = await window._gcEstPdf.makePdf(e, 'tpl:grayco-resi-portal'); const p = window._crm.projects.find(x => x.id === 'P2');
     let b64 = ''; if (r && r.blob) { const ab = new Uint8Array(await r.blob.arrayBuffer()); let s = ''; for (let i = 0; i < ab.length; i++) s += String.fromCharCode(ab[i]); b64 = btoa(s); }
-    return { ok: !!(r && r.blob), how: r && r.how, size: r && r.blob && r.blob.size, url: p.portalUrl || '', html: window._gcEstTpl.html(e).indexOf('#t=' + 'Z'.repeat(43)) >= 0, b64 }; }, E.E4);
+    return { ok: !!(r && r.blob), how: r && r.how, size: r && r.blob && r.blob.size, url: p.portalUrl || '', html: !/data-gc-tpl-nolink/.test(window._gcEstTpl.html(e)) && /data-gc-tpl-qr/.test(window._gcEstTpl.html(e)), b64 }; }, E.E4);
   ok(PORTAL.some(b => b.action === 'create' && b.projectId === 'P2') && !PORTAL.some(b => /send/.test(b.action || '')), 'the portal link is made (create) — nothing sent (no send-link)', PORTAL);
   ok(r5.url === URL2 && r5.html, 'the job keeps its new link; the paper has it', { url: r5.url });
-  ok(r5.ok && r5.how === 'GrayCo — Residential (Steven)' && /^JVBERi0/.test(r5.b64), 'the send\'s PDF maker takes the template (design tpl:…) and returns a PDF', { how: r5.how, size: r5.size, h2p: fs.existsSync(H2P) });
+  ok(r5.ok && r5.how === 'GrayCo — Residential' && /^JVBERi0/.test(r5.b64), 'the send\'s PDF maker takes the template (design tpl:…) and returns a PDF', { how: r5.how, size: r5.size, h2p: fs.existsSync(H2P) });
   /* the paper drawn to PDF on a clean page with the same html2pdf settings (inside the offline harness the CRM page's own html2pdf
      draws blank pages for every design — see the report), then shown with pdf.js */
   const tplHtml = await A.ev(e => window._gcEstTpl.html(e), E.E4);
@@ -124,9 +129,9 @@ try {
 
   console.log('6. the editor: "default for" moved to another person');
   await A.ev(() => window._gcEstTpl.editor('grayco-resi-portal')); await sleep(500);
-  const ed = await A.ev(() => { const o = document.querySelector('.gcpt-ov'); return o && { st: o.querySelector('[data-pt-user="u-st"]').checked, oth: o.querySelector('[data-pt-user="u-oth"]').checked, txt: o.querySelector('#gcpt-text').value }; });
-  ok(ed && ed.st && !ed.oth && ed.txt === TEXT, 'the editor shows Steven ticked under "Default for" and the portal sentence', ed);
-  await A.page().locator('.gcpt-ov [data-pt-user="u-st"]').uncheck(); await A.page().locator('.gcpt-ov [data-pt-user="u-oth"]').check();
+  const ed = await A.ev(() => { const o = document.querySelector('.gcpt-ov'); return o && { br: o.querySelector('#gcpt-byrole').checked, st: o.querySelector('[data-pt-user="u-st"]').checked, oth: o.querySelector('[data-pt-user="u-oth"]').checked, txt: o.querySelector('#gcpt-text').value }; });
+  ok(ed && ed.br && !ed.st && !ed.oth && ed.txt === TEXT, 'the editor shows "by role" ticked (no person) and the portal sentence', ed);
+  await A.page().locator('.gcpt-ov [data-pt-user="u-oth"]').check();
   await A.page().locator('.gcpt-ov [data-pt-save]').click();
   await H.waitFor(A, () => /Saved/.test((document.querySelector('.gcpt-ov [data-pt-msg]') || {}).textContent || ''), null, 8000);
   const sv = H.cget('gc_estimate_templates');
@@ -135,9 +140,9 @@ try {
   ok(d6.e2 === 'tpl:grayco-resi-portal' && !/^tpl:/.test(d6.e1), 'now the other person\'s estimates default to it, Steven\'s do not', d6);
   /* put it back */
   await A.ev(() => window._gcEstTpl.editor('grayco-resi-portal')); await sleep(300);
-  await A.page().locator('.gcpt-ov [data-pt-user="u-oth"]').uncheck(); await A.page().locator('.gcpt-ov [data-pt-user="u-st"]').check();
+  await A.page().locator('.gcpt-ov [data-pt-user="u-oth"]').uncheck(); await A.page().locator('.gcpt-ov #gcpt-byrole').check();
   await A.page().locator('.gcpt-ov [data-pt-save]').click(); await H.waitFor(A, () => /Saved/.test((document.querySelector('.gcpt-ov [data-pt-msg]') || {}).textContent || ''), null, 8000);
-  ok(JSON.stringify(H.cget('gc_estimate_templates').list[0].defaultFor) === '["u-st"]', 'and back to Steven');
+  ok(H.cget('gc_estimate_templates').list[0].defaultFor === null, 'and back to by role');
   await A.ev(() => document.querySelectorAll('.gcpt-ov').forEach(o => o.remove()));
   /* the send sheet's PDF design: the template is offered and pre-selected for Steven's estimate */
   const dh = await A.ev(() => { const s = document.createElement('select'); s.innerHTML = window._gcEstTpl.optsHtml(''); return [...s.options].map(o => o.value); });
@@ -174,10 +179,11 @@ try {
   const tile = await H.waitFor(S, () => { const b = document.querySelector('[data-gcne="home"]'); return b && b.getClientRects().length ? 1 : 0; }, null, 20000);
   ok(tile, 'GrayCo Field home: 📐 New estimate');
   if (tile) await S.page().locator('[data-gcne="home"]').tap();
-  const bv = await H.waitFor(S, () => { const s = document.getElementById('ej-ptpl'); return s && s.value ? { v: s.value, txt: s.options[s.selectedIndex].text } : null; }, null, 20000);
-  ok(bv && bv.v === 'grayco-resi-portal' && /GrayCo — Residential \(Steven\)/.test(bv.txt), 'the builder opens with 📄 Proposal template = his template', bv);
+  const bv = await H.waitFor(S, () => { const s = document.getElementById('ej-ptpl'); return s && s.options.length > 1 ? { v: s.value, txt: s.options[s.selectedIndex].text } : null; }, null, 20000);
+  ok(bv && bv.v === '' && /Automatic \(by the job's type\)/.test(bv.txt), 'the builder opens with 📄 Proposal template = Automatic (by the job\'s type)', bv);
+  await S.page().locator('#ej-ptpl').selectOption('grayco-resi-portal');
   const sv7 = await S.ev(() => { const e = {}; window._gcEstTpl.onSave(e); return e; });
-  ok(sv7.proposalTemplate === 'grayco-resi-portal', 'a save stamps estimate.proposalTemplate (his choice stays with the estimate)', sv7);
+  ok(sv7.proposalTemplate === 'grayco-resi-portal', 'a PM\'s switch is saved on the estimate (estimate.proposalTemplate)', sv7);
   ok(await S.ev(() => { const s = document.getElementById('ej-ptpl'); const r = s.getBoundingClientRect(); return r.width > 100 && r.right <= window.innerWidth + 1; }), 'the select fits the phone');
   ok(!S.errs.length && !S.dialogs.length, 'phone: no page errors, no dialogs', [S.errs.slice(0, 3), S.dialogs]);
 } catch (e) { fail++; console.log('  ✗ FAIL threw: ' + (e && e.stack || e)); }

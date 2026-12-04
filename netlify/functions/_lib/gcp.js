@@ -41,7 +41,7 @@ const K_LINKS = 'gc_gcp_links', K_JOBS = 'gc_gcp_jobs', K_DOCS = 'gc_company_doc
 const TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
 const DOC_KINDS = { coi: 'Certificate of insurance (COI)', w9: 'W-9', license: 'License', safety: 'Safety program / records', lien: 'Lien information', hr: 'HR / policies', legal: 'Legal & contracts', marketing: 'Marketing', company: 'Company info', cert: 'Certification / approval', overhead: 'Overhead (bills / contracts)', other: 'Other' };   /* patch CODOCS: cert, overhead */
 /* patch COMPANYDOCS: the one company library — folders, who may see a document (everyone on the staff / admin + office), and what GCs see */
-const DOC_FOLDERS = { insurance: 'Insurance', tax: 'Tax', licenses: 'Licenses', certs: 'Certifications & approvals', safety: 'Safety', hr: 'HR', legal: 'Legal & contracts', marketing: 'Marketing', overhead: 'Overhead', company: 'Company info' };   /* patch CODOCS: certs, overhead */
+const DOC_FOLDERS = { insurance: 'Insurance', tax: 'Tax', licenses: 'Licenses', certs: 'Certifications & approvals', safety: 'Safety', hr: 'HR', legal: 'Legal & contracts', marketing: 'Marketing', overhead: 'Overhead', company: 'Company info', envreq: 'Environmental required forms' };   /* patch CODOCS: certs, overhead · patch ESTFLOW: envreq */
 const KIND_FOLDER = { coi: 'insurance', w9: 'tax', license: 'licenses', safety: 'safety', lien: 'legal', hr: 'hr', legal: 'legal', marketing: 'marketing', company: 'company', cert: 'certs', overhead: 'overhead', other: 'company' };
 const GC_KINDS = { coi: 1, w9: 1, license: 1, safety: 1 };   /* shared with GCs unless someone turned it off */
 function docFolder(d){ return DOC_FOLDERS[s(d && d.folder)] ? s(d.folder) : (KIND_FOLDER[s(d && d.kind)] || 'company'); }

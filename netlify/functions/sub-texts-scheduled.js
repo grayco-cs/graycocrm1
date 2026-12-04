@@ -15,6 +15,7 @@ exports.handler = async function(){
   let report = { schedHistory: hist };
   try { report = Object.assign(await require('./sub-texts.js')._lib.run({}) || {}, { schedHistory: hist }); } catch (e) { report = { error: s(e && e.message || e), schedHistory: hist }; }
   try { report.firstDay = await require('./sub-texts.js')._lib.firstDayRun({}); } catch (e) { report.firstDay = { error: s(e && e.message || e) }; }   /* patch SUBPHOTOS: the first-day portal text */
+  try { report.welcomeReminders = await require('./_lib/welcome.js').reminders(); } catch (e) { report.welcomeReminders = { error: s(e && e.message || e) }; }   /* patch WELCOME: the customer's 1-hour appointment reminder (45–75 minutes out, each once) */
   try { report.schedMissed = await require('./portal-access.js')._schedMissed(); } catch (e) { report.schedMissed = { error: s(e && e.message || e) }; }   /* patch SCHEDSYNC */
   try { console.log('[sub-texts-scheduled]', JSON.stringify(report).slice(0, 400)); } catch (e) {}
   return { statusCode: 200, headers, body: JSON.stringify({ ok: true, report }) };

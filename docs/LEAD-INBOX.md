@@ -8,17 +8,53 @@ The owner's setup steps (exact clicks) are in the scratchpad's `wLD2/SETUP.md`, 
 
 GrayCo never signs in to someone else's site with a robot. Every source is reached one of these ways:
 
-- **E-mail.** Sites behind a login send their notices to **leads@grayco-cs.com** (patch EST4; every bid site, plan room, bid board and GC invitation list signs up with leads@, never with bids@, which is only for our own bids going out and GCs' replies to them): BuildingConnected, PlanHub, A&B Planroom, RKA Planroom, Central Bidding, Ion Wave, OpenGov, MLGW, Edison, ARBuy and MAGIC.
-- **Public pages and RSS.** Public government bid lists are read on a schedule, and robots.txt is obeyed:
-  - Shelby County
-  - City of Memphis
-  - Memphis-Shelby County Schools (MSCS)
-  - Memphis-Shelby County Airport Authority (MSCAA)
-  - DeSoto County (RSS)
-  - TN STREAM
-  - TN CPO
-  - Arkansas OSP
-- **The official API (optional).** BuildingConnected's API, only if Autodesk grants access.
+- **E-mail.** Sites behind a login send their notices to **leads@grayco-cs.com** (patch EST4; every bid site, plan room, bid board and GC invitation list signs up with leads@, never with bids@, which is only for our own bids going out and GCs' replies to them): BuildingConnected, PlanHub, A&B Planroom, RKA Planroom, Central Bidding, Ion Wave, OpenGov, Beacon, MLGW, Edison, Arkansas Ariba (was ARBuy), MAGIC, Collierville BuySpeed and the WT Plan Room.
+- **Public pages and RSS.** Public bid lists and public plan rooms are read on a schedule (`netlify/functions/bid-watch.js`, `SOURCES`). robots.txt is asked first, one page per source, our own user agent, a pause between pages, and "has it changed?" headers (ETag / Last-Modified):
+  - Plan rooms: Barge Design, A2H, Memphis Reprographics (MR / Midsouth Planroom), RKA
+  - Shelby County, City of Memphis, MSCS, Memphis airport (MSCAA), Memphis Housing Authority
+  - Cities and towns: Bartlett, Millington, **Arlington**, **Lakeland**, **Munford**, Olive Branch, Southaven, **Jonesboro AR**
+  - Counties: DeSoto County MS (RSS / Bids page), **Fayette County TN public notices** (the county's and its towns' bids)
+  - Schools: Collierville, Bartlett, Millington, Lakeland and Fayette County schools
+  - Higher ed and public bodies: **University of Memphis bid openings**, **Arkansas State University**, **MATA**
+  - States: TN STREAM (West TN projects), TN CPO, Arkansas OSP, Arkansas Building Authority, Mississippi Bureau of Building
+- **The official APIs (optional).** SAM.gov (federal: USACE Memphis District, VA Memphis, NSA Mid-South and other notices in TN / MS / AR with construction NAICS) is **off until a free api.data.gov key is entered** in the CRM (🔎 Bid boards) or set as `SAM_API_KEY` on Netlify; no key is stored in the code. BuildingConnected's API, only if Autodesk grants access.
+
+### Added 12/4 (patch PLANSCAN2) — "a lot more public and other planrooms … as a prime GC"
+
+Checked from the build on 2026-12-04 (robots.txt, the page itself, the site's terms):
+
+| Source | Page | How it is read |
+|---|---|---|
+| Town of Arlington | townofarlington.org/page/bids-and-rfqs | `apptegy` — each accordion panel is one bid |
+| City of Lakeland | lakelandtn.gov/bids.aspx | `civic` (CivicPlus Bid Postings) |
+| City of Munford | munford.com/current-sealed-submission-solicitations-and-requests-for-quotes/ | `blocks` — document teasers; a post older than 120 days counts as closed |
+| Fayette County TN | fayettetn.us/contact/public-notices/ | `blocks` — notice cards that say "bid" |
+| City of Jonesboro AR | jonesboroar.gov/bids.aspx | `civic` (yearly "Bid Tabulations" posts are skipped) |
+| University of Memphis | umwa.memphis.edu/bid_openings/index.php/main/report | `blocks` — one list per bid opening; the buyer's name and phone are not kept |
+| MATA | matatransit.com/doing-business/ | `links` (old bids left in an HTML comment are skipped) |
+| Arkansas State University | kb.astate.edu/books/current-bids-legal-notice-bid-results/page/bids-rfp-and-results | `links` |
+
+A list that says it is empty ("There are no open bid postings at this time") shows **no open bids posted right now** in the CRM instead of "page changed".
+
+Not read, and why: Germantown and Collierville town sites, Germantown and Arlington schools, Marion AR and Hernando answer robots with "Access Denied" / a browser check; Ole Miss's bid list asks robots not to read it; the Mississippi State plan room's terms forbid systematic collecting; MLGW's bid list, Beacon (City of Memphis), Central Bidding, WT Plan Room and Ion Wave need a sign-in or refuse robots; Mississippi's state procurement search (where Horn Lake, Hernando, DeSoto County Schools, Marshall and Tate counties and Northwest MS CC post) blocks automated readers; Tipton County, West Memphis, Covington and Crittenden County have no bid list on their sites; Southwest TN CC's page only lists goods and services (its building work is on STREAM). The Port of Memphis is a City of Memphis division (its bids are on the City's pages).
+
+### Sign-ups the owner should do (all with **leads@grayco-cs.com**)
+
+1. **Arkansas (state) — SAP Ariba.** Arkansas replaced ARBuy with Ariba in July 2026 and old ARBuy registrations were not carried over. sas.arkansas.gov/procurement/vendor-registration-resources/ → "Arkansas Vendor Registration Portal" (Ariba self-registration, free: https://745308655.sourcing3.ariba.com/ad/selfRegistration); pick building construction / roofing / repair commodity codes.
+2. **City of Memphis.** memphistn.gov/become-a-supplier/ → supplier registration, and "Register for Beacon Bids" on the same page (the City now shares solicitations on Beacon).
+3. **Memphis airport (MSCAA).** flymemphis.com/rfps-rfqs says its listings are moving to OpenGov: procurement.opengov.com/signup (free), follow the Memphis-Shelby County Airport Authority.
+4. **MLGW.** mlgw.com/purchasingcontracting → Current Bid Solicitations → MLGW Bid Notification Service (public.mlgw.org/bidtracker/) → New Users; also the iSupplier Portal (New Suppliers) to bid.
+5. **Mississippi (MAGIC).** dfa.ms.gov/vendors → Vendor Registration / Self Service; covers the Mississippi cities, counties, schools and colleges that post on the state search. Keep Central Bidding for DeSoto County, Southaven, Olive Branch and DeSoto County Schools.
+6. **Town of Collierville.** tocpurchasing.colliervilletn.gov/bso/ → Create a Vendor Account; categories "Public Works, Park Equipment, and Construction Services" and "The Trades …".
+7. **City of Germantown.** germantown-tn.gov → Services → Procurement → Bid/RFP Opportunities → its vendor registration / eNotices sign-up (the site blocks robots, so it could not be checked from the build).
+8. **University of Memphis.** memphis.edu/procurement/oracle/ → New Supplier Registration (sealed bids go to registered vendors; its bid openings are read here).
+9. **City of Munford.** munford.com/bid-and-rfp-vendor-registration/ → the vendor form.
+10. **Ole Miss.** olemiss.edu/procurement/purchasing/ has the current bids list (not read here); its construction bids also come through MAGIC (step 5).
+11. **Germantown and Arlington schools, Tipton County.** Ask each purchasing office to add leads@ to its bidders list (their sites block robots or have no bid page).
+12. **Shelby County.** No online registration page was found: call Shelby County Purchasing, 160 N Main St, Suite 500, to keep the vendor registration current.
+13. **TN Edison** (unchanged): register in Edison with the roofing / building repair codes. (The state's supplier-information page refused the build's check on 12/4.)
+14. **SAM.gov key** (optional): get a free api.data.gov key for SAM.gov and enter it in the CRM (🔎 Bid boards) or as `SAM_API_KEY` on Netlify.
+
 
 ## What happens to every new opportunity
 
@@ -104,6 +140,7 @@ The functions check whether the portal's table (`sp_rows`) is there. Until it is
 | `BID_PORTAL_DRAFTS=0` | Optional: no bid-portal drafts. |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` (+ `web-push` in `netlify/functions/package.json`) | Phone push (patch TD). Optional. |
 | `BC_CLIENT_ID`, `BC_CLIENT_SECRET`, `BC_REFRESH_TOKEN` | BuildingConnected API. Optional. |
+| `SAM_API_KEY` | SAM.gov (federal) opportunities. Optional; the watcher does not call SAM.gov without it (or a key entered in the CRM). |
 
 **Check:** open `https://crm.grayco-cs.com/.netlify/functions/bid-inbox?ping=1`. It should show `signed`, `resendApi`, `ai`, `database`, `bidPortal` and `adminAlerts` all `true`.
 

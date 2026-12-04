@@ -1709,6 +1709,10 @@ async function revokeFor(pid){
 function baseUrl(event){
   const env = s(process.env.PORTAL_BASE_URL).replace(/\/$/, '');
   if (/^https:\/\//.test(env)) return env;
+  /* patch ESTFLOW (12/4): the customer's link and QR always use the portal's own address (the proposal says "sign in at
+     portal.grayco-cs.com"; netlify.toml serves the portal page there and the #t= code stays in the browser). The CRM's address only
+     when the portal address is turned off (PORTAL_HOST_OFF=1). */
+  if (s(process.env.PORTAL_HOST_OFF) !== '1') return GC_PORTAL_ORIGIN;
   const allowed = (process.env.SITE_ORIGIN || GC_DEFAULT_ORIGINS).split(',').map(function(x){ return x.trim().replace(/\/$/, ''); }).filter(Boolean);
   const origin = gcHeader(event || {}, 'origin').replace(/\/$/, '');
   return allowed.indexOf(origin) > -1 ? origin : allowed[0];
@@ -2994,6 +2998,7 @@ async function sendLink(pid, event, who){
   if (!jaAllows(data, p, 'portalLink')) return { ok: true, skipped: 'the portal link is turned off for this job', off: 'portalLink' };   /* patch JA */
   if (!jaAllows(data, p, 'portalInvite')) return { ok: true, skipped: 'the portal invite is turned off for this job', off: 'portalInvite' };
   if (!isNewJob(p, now)) return { ok: true, skipped: 'not a new job' };
+  try { if (await require('./_lib/welcome.js').covers(pid)) return { ok: true, skipped: 'the customer welcome carries this job\'s portal link (patch WELCOME)' }; } catch (e) {}   /* patch WELCOME: never a second portal e-mail */
   const token = await createFor(pid, who || 'auto: new job');
   const rr = await fetch(sbUrl() + '/rest/v1/gc_portal?select=sent_at,sent_via,link_todo_at&token=eq.' + encodeURIComponent(token), { headers: H() });
   const row = rr.ok ? ((await rr.json()) || [])[0] || {} : {};

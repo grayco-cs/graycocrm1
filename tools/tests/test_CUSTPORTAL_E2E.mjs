@@ -47,7 +47,10 @@ await t('1 the e-mailed link opens the customer portal (portal-access open → c
   process.env.PORTAL_BASE_URL = 'https://portal.grayco-cs.com';   /* as on Netlify (33.151): links are the portal's own address */
   assert.strictEqual(C.linkFor(null, 'X'.repeat(43)), 'https://portal.grayco-cs.com/#t=' + 'X'.repeat(43));
   delete process.env.PORTAL_BASE_URL;
-  assert.ok(/^https:\/\/[^/]+\/portal\.html#t=X{43}$/.test(C.linkFor(null, 'X'.repeat(43))), 'without the setting: the CRM address /portal.html#t= (works too)');
+  assert.strictEqual(C.linkFor(null, 'X'.repeat(43)), 'https://portal.grayco-cs.com/#t=' + 'X'.repeat(43), 'without the setting: still the portal address (patch ESTFLOW)');
+  process.env.PORTAL_HOST_OFF = '1';
+  assert.ok(/^https:\/\/[^/]+\/portal\.html#t=X{43}$/.test(C.linkFor(null, 'X'.repeat(43))), 'portal address turned off: the CRM address /portal.html#t= (works too)');
+  delete process.env.PORTAL_HOST_OFF;
   const src = fs.readFileSync(path.join(W.FNDIR, 'portal.js'), 'utf8');
   assert.ok(!/or computer\. No app or password needed/.test(src) && /Open my GrayCo Portal/.test(src) && /Password: <b>your first name<\/b>/.test(src), 'the invite e-mail: the button + the sign-in line, no "no password" contradiction');
 });

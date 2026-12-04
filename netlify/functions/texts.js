@@ -214,6 +214,21 @@ exports.handler = async function(event){
        POST ?sendpm=1&log=1 { leadId, sid, kind, … } → any staff: a call / appointment / note / 👍 / 👎 / made-a-lead on the trail
        GET  ?sendpm=1&trail=<leadId>               → any staff: the lead's trail
        GET  ?sendpm=1&report=1&days=30             → the office / admins: the 🧭 Lead trail report */
+    /* patch WELCOME (owner 12/4): 👋 the customer welcome / 📅 appointment notices (_lib/welcome.js)
+       GET  ?wel=1&cust=<id>&phone=&email=   → any staff: "Welcome sent ✓ <date>", the hint, the log, the appointments
+       GET  ?wel=1&flags=1                   → any staff: ✓ Confirmed / ⚠ Customer replied per schedule item
+       POST ?wel=1 { op: 'send', custId, pid, leadId, kind: 'welcome' | 'newproj' } → admin, office, PM: send / resend by hand (any type)
+       POST ?wel=1 { op: 'setting', newProjText }   → admins: the "new project" text for repeat homeowner / insurance customers
+       POST ?wel=1 { op: 'scan' }                   → any staff: look for new appointments / estimating jobs now */
+    if (qs.wel) {
+      const W = require('./_lib/welcome.js'), me = { name: s(who.name), email: low(who.email), admin: !!who.admin, office: !!who.office, role: s(who.role) };
+      if (m === 'GET' && qs.flags) return J(200, await W.apptFlags(), C);
+      if (m === 'GET') return J(200, Object.assign(await W.status({ custId: qs.cust, phone: qs.phone, email: qs.email }), { canSend: W.canSend(me), canSet: !!who.admin }), C);
+      let b = {}; try { b = JSON.parse(event.body || '{}') || {}; } catch (e) { return J(400, { ok: false, error: 'Not JSON.' }, C); }
+      if (b.op === 'setting') { const r = await W.setting(b, me); return J(r.ok ? 200 : (r.code || 400), r, C); }
+      if (b.op === 'scan') return J(200, await W.tick({ nudge: 'staff' }), C);
+      const r = await W.manual(b, me); return J(r.ok ? 200 : (r.code || 200), r, C);
+    }
     if (qs.sendpm) {
       const SP = require('./_lib/sendpm.js'), boss = !!(who.admin || who.office);
       const me = { name: s(who.name), email: low(who.email), admin: !!who.admin, office: !!who.office };
@@ -222,7 +237,8 @@ exports.handler = async function(event){
       if (m === 'GET' && qs.trail) return J(200, { ok: true, events: await SP.trail(s(qs.trail)) }, C);
       if (m === 'GET' && qs.report) { if (!boss) return J(403, { ok: false, error: 'Only the office or an admin.' }, C); return J(200, Object.assign({ ok: true }, await SP.report(+qs.days || 30)), C); }
       if (m === 'POST' && qs.open) { const r = await SP.opened(b, me); return J(r.ok ? 200 : (r.code || 400), r, C); }
-      if (m === 'POST' && qs.log) { const r = await SP.log(b, me); return J(r.ok ? 200 : (r.code || 400), r, C); }
+      if (m === 'POST' && qs.log) { const r = await SP.log(b, me); if (r.ok && s(b.kind) === 'appt') { try { r.welcome = await require('./_lib/welcome.js').tick({ nudge: 'appt' }); } catch (e) {} }   /* patch WELCOME: an appointment set from the lead window → the welcome / notice goes now (not at the next sweep) */
+        return J(r.ok ? 200 : (r.code || 400), r, C); }
       if (m === 'POST') { const r = await SP.send(b, me); return J(r.ok ? 200 : (r.code || 400), r, C); }
       return J(405, { ok: false, error: 'Method not allowed.' }, C);
     }

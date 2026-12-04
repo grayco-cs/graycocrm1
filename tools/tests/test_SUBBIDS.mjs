@@ -423,8 +423,10 @@ if (chromium) {
       eq(await p.$$eval('#suPapers [data-pp]', x => x.map(e => e.getAttribute('data-pp'))), ['w9', 'gl', 'wc', 'lic']);
       eq(await p.$$eval('#suPapers [data-pp="wc"] input[type=radio]', x => x.map(e => e.value)), ['later', 'upload', 'exempt']);
       yes(/Upload these now for faster approval/.test(await p.textContent('#suPapers')));
-      const terms = await p.$$eval('#signupBox a[target="_blank"]', a => a.map(x => x.getAttribute('href')));
+      /* the terms / privacy links (new tab) — and, apart from them, patch BIDSSAME's one line "the same sign-in opens bids.grayco-cs.com" (r39f) */
+      const terms = await p.$$eval('#signupBox a[target="_blank"]', a => a.filter(x => !x.closest('[data-bids-same]')).map(x => x.getAttribute('href')));
       eq(terms, ['/sub-terms.html', '/sub-privacy.html']);
+      eq(await p.$$eval('#signupBox [data-bids-same] a[target="_blank"]', a => a.map(x => x.getAttribute('href'))), ['https://bids.grayco-cs.com']);
       await shot(p, '02_signup_form', 'Create your subcontractor account (the form)', true);
       const w = await p.evaluate(() => document.documentElement.scrollWidth); yes(w <= (kind === 'phone' ? 390 : 1366), 'no sideways scroll: ' + w);
       await p.close();

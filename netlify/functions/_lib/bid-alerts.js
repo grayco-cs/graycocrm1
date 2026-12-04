@@ -762,7 +762,8 @@ function make(d){
     if (l.softLead || (l.leadExtra && l.leadExtra.softLead)) return false;   /* patch MKT2: a guide download is a soft lead — no reach-out clock */
     /* LEADWATCH (owner 11/19): EVERY customer lead is on the clock — a phone / missed-call / text lead, one the office typed in, a referral,
        Google LSA, the website, a lead source — not only the website and the listed sources; never a bid invite, a permit or a RoofScout prospect */
-    return LW().isCustomer(Object.assign({}, l.leadExtra || {}, l));
+    const x = Object.assign({}, l.leadExtra || {}, l);
+    return LW().isCustomer(x) && LW().needsContact(x);   /* patch NCFIX (owner 12/4): never a commercial bid as a sub under a GC, a bid site / plan room / bids@ invitation */
   }
   function inbound0(l){   /* the rule before LEADWATCH (kept for reference; not used) */
     if (!l) return false;

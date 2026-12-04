@@ -195,6 +195,8 @@ const _D = {
     const w = await core().kvListUpdate('gc_office_tasks', l => l.some(x => x && x.id === id) ? null : { list: l.concat([{ id, kind: 'lsa_vet', leadId: o.leadId, label: '📞 Google LSA call — real lead? ' + o.name, note: (o.said ? o.said + '\n' : '') + 'Look up the number in the office phone\'s recent calls (585). Leads → 📞 Google LSA calls to check → type the number → ✅ Real lead (the owners get a text to call) or 🚫 Junk (no text).', assignees: ['office'], prio: 'high', due: at.slice(0, 10), addedBy: 'Google LSA', addedAt: at, updatedAt: at, done: false }]), check: l2 => l2.some(x => x && x.id === id) });
     return !!(w && w.ok); },
   textAppt: async row => { const w = await core().kvListUpdate('gc_text_appts', l => ({ list: l.concat([row]).slice(-1000), check: l2 => l2.some(x => x && x.id === row.id) })); return !!(w && w.ok); },   /* APPTTEXT */
+  estJobs: () => core().kvRead(['projects', 'gc_deleted_projects']),   /* ESTFLOW */
+  estSave: async est => { const w = await core().kvListUpdate('estimates', l => l.some(x => x && x.id === est.id) ? null : ({ list: l.concat([est]), check: l2 => l2.some(x => x && x.id === est.id) })); return !!(w && w.ok); },   /* ESTFLOW: a union add (the CRM merges by id) */
   textNote: async row => { const w = await core().kvListUpdate('gc_text_notes', l => ({ list: l.concat([row]).slice(-1000), check: l2 => l2.some(x => x && x.id === row.id) })); return !!(w && w.ok); },
   lsaVerified: async leadId => { let ok = false; try { await _D.kvCas('gc_lead_inbox', v => { const l = arr(v); const x = l.find(y => y && s(y.id) === s(leadId)); if (!x) return undefined; x.lsaVerified = new Date(_D.now()).toISOString(); x.leadExtra = Object.assign({}, obj(x.leadExtra), { lsaVerified: x.lsaVerified }); ok = true; return l; }); } catch (e) {} return ok; },   /* LSAFLOW */
   postReply: async m => {
@@ -643,7 +645,7 @@ async function staffInbound0(ph, body, sid){
   if (!byPhone[ph]) {   /*LSASEND: a PM who was sent an LSA lead answers from his cell even when he is not on the alerts list */
     let held0 = []; await _D.kvCas(SKEY, v => { held0 = arr(loadState(v).lsa[ph]).filter(x => x && x.staffEmail); return undefined; }).catch(() => {});
     if (!held0.length) {   /* JOBNOTE: any active staff cell may text "S251 note…" */
-      const sx = (/^\s*#?\s*[A-Za-z]\d{3,5}\b/.test(s(body)) || require('./apptparse.js').KIND.test(s(body))) ? list.find(x => phone10(x.phone) === ph) : null;   /* + APPTTEXT: any staff cell */
+      const sx = (/^\s*#?\s*[A-Za-z]\d{3,5}\b/.test(s(body)) || require('./apptparse.js').KIND.test(s(body)) || require('./esttext.js').looks(s(body))) ? list.find(x => phone10(x.phone) === ph) : null;   /* + APPTTEXT: any staff cell · + ESTFLOW: an estimate by text */
       if (!sx) return null;
       byPhone[ph] = { email: sx.email, name: sx.name || '' };
     } else byPhone[ph] = { email: held0[held0.length - 1].staffEmail, name: held0[held0.length - 1].staffName || '' };
@@ -656,6 +658,7 @@ async function staffInbound0(ph, body, sid){
   if (!fresh) return { handled: true, staff: email, skipped: 'already handled' };
   try { const jn = await jobNote(ph, body, { email, name: p.name }); if (jn) return jn; } catch (e) {}   /* JOBNOTE: "S251 note…" → that job's notes */
   try { const ap = await apptText(ph, body, { email, name: p.name }); if (ap) return ap; } catch (e) {}   /* APPTTEXT: "appt John Smith thu 2pm" → my schedule */
+  try { const et = await estText(ph, body, { email, name: p.name, role: (list.find(x => x.email === email) || {}).role || '' }, sid, !!(rep && rep.to && t - Date.parse(rep.at || 0) <= REPLY_MS)); if (et) return et; } catch (e) {}   /* ESTFLOW: "Sample St re-roof 23 squares at 420 …" → a DRAFT estimate on that job */
   try { const lr = await lsaReply(ph, body, { email, name: p.name, rep: !!(rep && rep.to && t - Date.parse(rep.at || 0) <= REPLY_MS) }); if (lr) return lr; } catch (e) {}   /* LSATEXT: GOOD / BAD for an LSA lead (LEADTXT: rep = a reply window to a customer is open) */
   if (!rep || t - Date.parse(rep.at || 0) > REPLY_MS) {
     /* a short "not sent" note, at most once a day per phone */
@@ -1253,6 +1256,14 @@ function findJob(text, data){
   m = one(jobs.filter(j => nameHit(j.client || j.customer || j.clientName))); if (m) return { job: m, by: 'customer' };
   const many = jobs.filter(j => nameHit(j.client) || nameHit(j.name)).length;
   return many > 1 ? { many } : null;
+}
+/* ESTFLOW (owner 12/4: "all estimates have to go through the CRM … PMs can do things by text … it has to be in here first"): a staff
+   cell's estimate text → a DRAFT estimate on the one job it names (_lib/esttext.js — PM / estimator / office / admin roles only;
+   unpriced lines stay ❓; nothing reaches the customer) + one reply with the CRM link to review it */
+async function estText(ph, body, who, sid, replyOpen){
+  return require('./esttext.js').handle({ body, who, sid, phone: ph, replyOpen }, {
+    jobs: () => _D.estJobs(), save: est => _D.estSave(est), portalLink: pid => _D.portalLink(pid), now: () => now(), site: site(),
+    send: text => sendL(ph, text, fromNum(), 'staff', { kind: 'staff', email: low(who.email) }) });
 }
 async function jobNote(ph, body, who){
   /* JOBFIND: "note <PO / address / customer / job name>: the note" also works */

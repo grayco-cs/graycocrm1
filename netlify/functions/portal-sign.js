@@ -207,6 +207,7 @@ function apprOf(list, r){ return list.find(function(x){ return x && s(x.id) === 
 function visible(r, aq){
   if (!r || r.status === 'void') return false;
   if (r.status !== 'pending') return true;
+  if (r.portalOnly === true || r.portalNow === true) return true;   /* patch ESTFLOW (owner 12/4: "it goes to the portal automatically"): posted to the portal at once; any e-mail still waits on ✅ Approvals */
   if (r.mailed === true) {   /* patch ESTPDF: e-mailed by the estimator from the CRM — in the portal once "Put in the customer portal" is approved */
     const G = aq && aq.__gate, k = s(r.gateKey);
     return !!(G && G.ok && k && ((G.map[k] && G.map[k].st === 'approved') || (G.gf[s(r.pid)] && G.gf[s(r.pid)][k])));
@@ -264,9 +265,15 @@ async function request(body, who){
     const open = mine.find(function(x){ return x.status === 'pending'; });
     if (open) {   /* asked already: the same paper again is the same request (its amount / lines brought up to date) */
       existing = open;
+      if (open.portalOnly === true && body.portalOnly !== true) {   /* patch ESTFLOW: the paper the CRM posted to the portal now goes through the usual Send — it stays in the portal, its e-mail waits on ✅ Approvals */
+        const up0 = Object.assign({}, open, { title: title, amount: isNaN(amount) ? open.amount : money(amount), lines: cleanLines(body.lines).length ? cleanLines(body.lines) : open.lines, docRef: docRef || open.docRef || '', docName: clip(body.docName, 120) || open.docName, url: url || open.url || '',
+          portalOnly: undefined, portalNow: true, auto: body.auto === true, updatedAt: now }, docRef && s(open.docRef) && docRef !== s(open.docRef) ? { supersededRefs: [].concat(open.supersededRefs || [], [open.docRef]).slice(-10) } : {});
+        made = up0; existing = null;
+        return { list: l.map(function(x){ return s(x.id) === s(open.id) ? up0 : x; }), check: function(l2){ return l2.some(function(x){ return s(x.id) === up0.id && x.updatedAt === now && !x.portalOnly; }); } };
+      }
       const same = (isNaN(amount) ? open.amount == null : open.amount === money(amount)) && s(open.title) === title && (!docRef || s(open.docRef) === docRef) && JSON.stringify(open.choices || []) === JSON.stringify(choices);   /* patch ESTPDF: a re-sent PDF replaces the paper's copy · patch SDS: a changed product list too */
-      if (same) return null;
-      const up = Object.assign({}, open, { title: title, amount: isNaN(amount) ? null : money(amount), lines: cleanLines(body.lines), docRef: docRef || open.docRef || '', url: url || open.url || '', updatedAt: now }, choices.length || (open.choices || []).length ? { choices: choices } : {},
+      if (same && !(body.portalOnly === true && !open.portalOnly && !open.portalNow)) return null;
+      const up = Object.assign({}, open, body.portalOnly === true && !open.portalOnly ? { portalNow: true } : {}, { title: title, amount: isNaN(amount) ? null : money(amount), lines: cleanLines(body.lines), docRef: docRef || open.docRef || '', url: url || open.url || '', updatedAt: now }, choices.length || (open.choices || []).length ? { choices: choices } : {},
         docRef && s(open.docRef) && docRef !== s(open.docRef) ? { docName: clip(body.docName, 120) || open.docName, supersededRefs: [].concat(open.supersededRefs || [], [open.docRef]).slice(-10) } : {});   /* patch ESTPDF */
       existing = up;
       return { list: l.map(function(x){ return s(x.id) === s(open.id) ? up : x; }), check: function(l2){ return l2.some(function(x){ return s(x.id) === up.id && x.updatedAt === now; }); } };
@@ -275,7 +282,7 @@ async function request(body, who){
     const id = mine.length ? base + '_v' + (mine.length + 1) : base;
     made = { id: id, pid: pid, kind: kind, refId: refId, title: title, amount: isNaN(amount) ? null : money(amount), lines: cleanLines(body.lines), docRef: docRef, url: url, docName: clip(body.docName, 120),
       choices: choices.length ? choices : undefined,   /* patch SDS */
-      note: clip(body.note, 500), auto: body.auto === true || body.mailed === true, mailed: body.mailed === true ? true : undefined, sentAt: body.mailed === true ? (/^\d{4}-\d{2}-\d{2}T/.test(s(body.sentAt)) ? s(body.sentAt) : now) : undefined, sentVia: body.mailed === true ? clip(body.sentVia, 30) : undefined, gateKey: body.mailed === true && kind === 'estimate' && refId ? 'e:' + refId : undefined, status: 'pending', createdBy: s(who.name) || who.email, createdByEmail: who.email, createdAt: now, updatedAt: now };
+      note: clip(body.note, 500), auto: body.portalOnly === true ? false : (body.auto === true || body.mailed === true), portalOnly: body.portalOnly === true ? true : undefined, postedBy: body.portalOnly === true ? 'estflow' : undefined,   /* patch ESTFLOW */ mailed: body.mailed === true ? true : undefined, sentAt: body.mailed === true ? (/^\d{4}-\d{2}-\d{2}T/.test(s(body.sentAt)) ? s(body.sentAt) : now) : undefined, sentVia: body.mailed === true ? clip(body.sentVia, 30) : undefined, gateKey: body.mailed === true && kind === 'estimate' && refId ? 'e:' + refId : undefined, status: 'pending', createdBy: s(who.name) || who.email, createdByEmail: who.email, createdAt: now, updatedAt: now };
     return { list: l.concat([made]), check: function(l2){ return l2.some(function(x){ return s(x.id) === id; }); } };
   });
   if (!res.ok) return { status: 503, out: { ok: false, error: 'Could not save it just now — try again.' } };
@@ -283,6 +290,7 @@ async function request(body, who){
   if (!r) return { status: 200, out: { ok: true, nothing: true } };
   if (!made) return { status: 200, out: { ok: true, id: r.id, already: true, status: r.status } };
   if (made.mailed) return { status: 200, out: { ok: true, id: r.id, queued: false, mailed: true } };
+  if (made.portalOnly === true) return { status: 200, out: { ok: true, id: r.id, queued: false, portalOnly: true, made: true } };   /* patch ESTFLOW: in the portal; nothing e-mailed or texted (Send / ✅ Approvals does that) */
   if (body.direct === true && kind === 'doc') return { status: 200, out: { ok: true, id: r.id, direct: true, made: true } };   /*DOCAUTO*/   /* patch ESTPDF: the e-mail already went from the estimator; no second "please sign" e-mail */
   /* the e-mail asking the customer to sign → ✅ Approvals (owner rule) */
   let pm = pmFull(data, p); const to = custEmail(p), label = KINDS[kind];
