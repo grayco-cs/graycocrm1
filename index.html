@@ -113090,7 +113090,7 @@ var addChain = Promise.resolve();
    held, because adds are serialised through addChain and the one thing that
    changes the list — an add that actually goes through — is written into the
    held copy on its way past. */
-var regCache = {t:0, rows:null};
+var regCache = {t:0, rows:null}, inflight = [];   /* LAGFIX: rows let through, not written yet */
 var REG_TTL = 4000;
 async function cachedRegister(){
   var now = Date.now();
@@ -113098,12 +113098,14 @@ async function cachedRegister(){
   var rows = await window.idbGet('gcAcctRegister');
   regCache.t = Date.now();
   regCache.rows = Array.isArray(rows) ? rows.slice() : rows;
+  /*LAGFIX*/ try{ if(Array.isArray(regCache.rows)) inflight.forEach(function(e){ var k = e.srcInvId || e._id; if(!regCache.rows.some(function(r){ return r && ((e.srcInvId && r.srcInvId === e.srcInvId) || (e._id && r._id === e._id)); }) && k) regCache.rows.push(e); }); }catch(e){}
   return regCache.rows;
 }
 function registerGained(exp){
   /* a row really was added: the copy we are holding has to know about it, or
      the very next add in the queue would not see it and would add it twice */
   try{ if(Array.isArray(regCache.rows)) regCache.rows.push(exp); }catch(e){}
+  inflight.push(exp);   /* LAGFIX: until it is written */
 }
 /* and the warnings are counted, not recited */
 var refused = {n:0, told:0, at:0};
@@ -113168,13 +113170,17 @@ window._gcRefusedCount = function(){ console.log('[GC] '+refused.n+' duplicate r
         }
       }catch(e){}
       registerGained(exp);
-      return f.apply(self, args);
+      return { __lagfix: Promise.resolve(f.apply(self, args)), e: exp };   /* LAGFIX: the write, not waited for by the next add */
     };
     var w=function(exp){
-      var self=this, args=arguments;
-      var run=function(){ return one(exp, self, args); };
-      addChain = addChain.then(run, run);
-      return addChain;
+      var self=this, args=arguments, done;
+      var fin=new Promise(function(r){ done=r; });
+      var drop=function(e){ var i=inflight.indexOf(e); if(i>=0) inflight.splice(i, 1); };
+      var run=function(){ return Promise.resolve(one(exp, self, args)).then(function(x){
+        if(x && x.__lagfix){ x.__lagfix.then(function(v){ drop(x.e); done(v); }, function(){ drop(x.e); done(undefined); }); } else done(x);
+      }, function(){ done(undefined); }); };
+      addChain = addChain.then(run, run);   /* the next add waits for these checks only */
+      return fin;
     };
     w.__nodupes=true;
     try{ window._gcAddToRegister=w; }catch(e){}
@@ -114568,17 +114574,19 @@ var KEEP = ('projects invs invoices estimates expenses schedule cos changeOrders
 var REPAIRS = [];                     /* what was put back, and why */
 function note(key, kind, howMany, detail){
   var rec={ at:new Date().toISOString(), key:key, kind:kind, count:howMany, detail:detail||'' };
+  /*LAGFIX*/ var _lr = REPAIRS[REPAIRS.length-1];
+  if(_lr && _lr.key===key && _lr.kind===kind && _lr.detail===rec.detail && Date.now() - Date.parse(_lr.first || _lr.at) < 600000){ if(!_lr.first) _lr.first = _lr.at; _lr.at = rec.at; _lr.times = (_lr.times || 1) + 1; return; }
   REPAIRS.push(rec); if(REPAIRS.length>300) REPAIRS.shift();
   try{
     /* patch FIELDGUARD: the log is written at most once every 5 s (a phone's first open wrote this 300-entry log 97 times
        in 2 minutes, 2.6 M characters into a full localStorage); every repair is still in it */
     keptPend.push(rec);
-    if(!keptT) keptT = (window.__GC_NATIVE_SETTIMEOUT__ || setTimeout).call(window, flushKept, 5000);
+    if(!keptT) keptT = (window.__GC_NATIVE_SETTIMEOUT__ || setTimeout).call(window, flushKept, Math.max(5000, 30000 - (Date.now() - keptAt)));   /* LAGFIX: at most every 30 s */
   }catch(e){}
 }
-var keptPend = [], keptT = 0;
+var keptPend = [], keptT = 0, keptAt = 0;
 function flushKept(){
-  keptT = 0; if(!keptPend.length) return;
+  keptT = 0; if(!keptPend.length) return; keptAt = Date.now();
   try{
     var h=JSON.parse(localStorage.getItem('gc_kept_log')||'[]'); if(!Array.isArray(h)) h=[];
     h = h.concat(keptPend); keptPend = []; if(h.length>300) h=h.slice(-300);
@@ -130853,7 +130861,10 @@ function csig(r){ try{ return JSON.stringify(r, function(k, v){ return (k && STA
 var personEdit = {};    /* key -> id -> when a person changed it here */
 try{ personEdit = jparse(lsRead('gc_person_edits'), {}) || {}; }catch(e){}
 var peDirty = false;
-RI.call(window, function(){ if(!peDirty) return; peDirty = false; var cut = Date.now() - 30*86400e3; Object.keys(personEdit).forEach(function(k){ Object.keys(personEdit[k]).forEach(function(id){ if(personEdit[k][id] < cut) delete personEdit[k][id]; }); }); lsWrite('gc_person_edits', JSON.stringify(personEdit)); }, 3000);
+/*LAGFIX*/ var peNew = false, peWroteAt = 0;
+function peFlush(){ if(!peDirty) return; peDirty = false; peNew = false; peWroteAt = Date.now(); var cut = Date.now() - 30*86400e3; Object.keys(personEdit).forEach(function(k){ Object.keys(personEdit[k]).forEach(function(id){ if(personEdit[k][id] < cut) delete personEdit[k][id]; }); }); lsWrite('gc_person_edits', JSON.stringify(personEdit)); }
+RI.call(window, function(){ if(peDirty && (peNew || Date.now() - peWroteAt > 60000)) peFlush(); }, 3000);   /* LAGFIX */
+try{ window.addEventListener('pagehide', peFlush); document.addEventListener('visibilitychange', function(){ if(document.visibilityState === 'hidden') peFlush(); }); }catch(e){}
 var lastStr = {};
 function notePersonEdits(key, list){
   try{
@@ -130876,7 +130887,7 @@ function notePersonEdits(key, list){
     }
     if(!changed.length) return;
     var type = typeOf(key), m = personEdit[type] || (personEdit[type] = {});
-    changed.forEach(function(id){ m[id] = now; }); peDirty = true;
+    changed.forEach(function(id){ if(!(m[id] > now - 120000)) peNew = true; m[id] = now; }); peDirty = true;   /* LAGFIX */
   }catch(e){}
 }
 window._gcxPersonEdits = function(){ return personEdit; };
@@ -130889,7 +130900,7 @@ window._gcxRestored = function(type, ids, mine){
       id = String(id);
       if(ak && ak[id]){ delete ak[id]; ch = true; }
       var h = held[type] || held[type === 'invs' ? 'invoices' : type]; if(h) delete h[id];
-      if(mine){ var m = personEdit[type] || (personEdit[type] = {}); m[id] = now; peDirty = true; }
+      if(mine){ var m = personEdit[type] || (personEdit[type] = {}); m[id] = now; peDirty = true; peNew = true; }
     });
     if(ch) lsWrite('gc_trust_aside', JSON.stringify(ASIDE));
     bump();
@@ -148375,7 +148386,27 @@ function jobAuto(p, key){
 }
 
 /* ── office to-do (once per id) ── */
+/*LAGFIX*/ var OTB = null;   /* a pass in progress (csync1): its new to-dos, written once at the end */
+function otRead(){ var l = jget('gc_office_tasks', []); if (typeof l === 'string') { try { l = JSON.parse(l); } catch (e) { l = []; } } return Array.isArray(l) ? l : []; }
+function otBatch(fn){
+  if (OTB) return fn();
+  var b = OTB = { ids: null, add: [] };
+  try { return fn(); } finally {
+    OTB = null;
+    if (b.add.length) {
+      var cur = otRead(), have = {}; cur.forEach(function(t){ if (t && t.id) have[t.id] = 1; });   /* read again: what another script wrote meanwhile stays */
+      var n = 0; b.add.forEach(function(t){ if (!have[t.id]) { have[t.id] = 1; cur.push(t); n++; } });
+      if (n) { jset('gc_office_tasks', cur); try { if (W._gcOfficeTasksPush) W._gcOfficeTasksPush(); } catch (e) {} }
+    }
+  }
+}
 function officeTodo(id, label, note){
+  if (OTB) {   /* LAGFIX: inside a pass -- the list is read once, nothing is written per to-do */
+    if (!OTB.ids) { OTB.ids = {}; otRead().forEach(function(t){ if (t && t.id) OTB.ids[t.id] = 1; }); }
+    if (OTB.ids[id]) return false;
+    OTB.ids[id] = 1; OTB.add.push({ id: id, label: s(label).slice(0, 200), note: s(note).slice(0, 600), addedBy: 'Automations', addedAt: nowIso(), updatedAt: nowIso(), done: false });
+    return true;
+  }
   var l = jget('gc_office_tasks', []); if (typeof l === 'string') l = jget('gc_office_tasks', []);
   if (!Array.isArray(l)) l = [];
   if (l.some(function(t){ return t && t.id === id; })) return false;
@@ -148632,7 +148663,8 @@ var CS = 'gc_csync_seen';
 function openJob(p){ return p && !DONE.test(low(p.status)) && !/lost|dead|cancel/.test(low(p.status)); }
 var FIELDS = [['phone', 'clientPhone', digits], ['email', 'clientEmail', low]];
 function csync(){ return loadCustomers().then(csync1); }
-function csync1(){
+function csync1(){ return otBatch(csync1p); }   /* LAGFIX: one to-do list write per pass */
+function csync1p(){
   if (D.hidden || typing()) return;
   var cs = customers(), ps = projects(); if (!cs.length || !ps.length) return;
   var seen = jget(CS, null), first = !seen; seen = seen || {};
@@ -271981,7 +272013,15 @@ function cosOf(pid){
 }
 
 /* ── the plan for one job (pure; reads = the job's contractDocReads) ── */
+/*LAGFIX*/ var JD = { a: null, n: -1, at: 0, m: null };
+function jobDocs(docs, pid){
+  if (!Array.isArray(docs)) return docs;
+  var t = Date.now();
+  if (JD.a !== docs || JD.n !== docs.length || t - JD.at > 2000) { var m = {}; docs.forEach(function(d){ var k = docPid(d); (m[k] || (m[k] = [])).push(d); }); JD = { a: docs, n: docs.length, at: t, m: m }; }
+  return JD.m[s(pid)] || [];
+}
 function plan(p, docs){
+  docs = jobDocs(docs, p && p.id);   /* LAGFIX: only this job's papers (every use below keeps only those) */
   var reads = (p && p.contractDocReads) || {};
   var o = { pid: s(p && p.id), act: 'none', notes: [] };
   if (!p) return o;
