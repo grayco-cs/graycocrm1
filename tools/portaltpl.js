@@ -306,10 +306,13 @@ function portalOnto(html, e){
   var sec = clauseHtml(BUILTIN[0]) + portalHtml(BUILTIN[0], e, p, linkOf(p)).replace('data-gc-tpl-portal="1"', 'data-gc-tpl-portal="1" data-gc-std-portal="1"');
   var box = /<div class="gc-portal-box"[^>]*>[\s\S]*?<\/div>/;
   if (box.test(html)) html = html.replace(box, '');
+  sec = '<!--gc-std-portal-->' + sec + '<!--/gc-std-portal-->';   /* patch PROPFIX */
   var at = html.indexOf('<div class="sig">'); if (at < 0) at = html.search(/<\/body>/i);
   return at < 0 ? html + sec : html.slice(0, at) + sec + html.slice(at);
 }
-function wrap(html, e, id){
+/* patch PROPFIX: the party name by job type on every path (a template's notes come back with the GC wording) */
+function wrap(html, e, id){ var h = wrap0(html, e, id); try { if (W._gcPartyWords) h = W._gcPartyWords(h, e || {}); } catch (x) { warn(x); } return h; }
+function wrap0(html, e, id){
   html = String(html || ''); if (!html) return html;
   var PT = W._gcPropTerms; if (PT && PT.frozen(e || {})) return html;   /* patch ESTFLOW: a proposal already sent stays exactly as it was */
   var t0 = s(id) === 'std' ? null : (id ? get(id) : forEst(e));
@@ -323,6 +326,7 @@ function wrap(html, e, id){
   if (!PT && arr(t.notes).length) html = html.replace(/<h2>Notes:<\/h2>\s*<ul class="notes small">[\s\S]*?<\/ul>/, '<h2>Notes:</h2><ul class="notes small">' + liList(t.notes) + '</ul>');
   if (!PT && arr(t.exclusions).length) html = html.replace(/<h2>Exclusions:<\/h2>\s*<ul class="notes small">[\s\S]*?<\/ul>/, '<h2>Exclusions:</h2><ul class="notes small">' + liList(t.exclusions) + '</ul>');
   var add = (t.portal && t.portal.on !== false ? clauseHtml(t) : '') + (t.team !== false ? teamHtml(e, p) : '') + (t.portal && t.portal.on !== false ? portalHtml(t, e, p, url) : '');
+  if (t.portal && t.portal.on !== false) html = html.replace(/<!--gc-std-portal-->[\s\S]*?<!--\/gc-std-portal-->/, '');   /* patch PROPFIX: the base proposal's standard strip → this template's own */
   var box = /<div class="gc-portal-box"[^>]*>[\s\S]*?<\/div>/;
   if (t.portal && t.portal.on !== false && box.test(html)) html = html.replace(box, '');   /* the short portal note becomes the full section */
   var at = html.indexOf('<div class="sig">');

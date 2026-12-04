@@ -181,7 +181,7 @@ try {
   console.log('    PM home: ' + JSON.stringify({ secs: d1 && d1.secs, today: d1 && d1.today, quick: d1 && d1.quick, extra: d1 && d1.extra, nums: d1 && d1.nums }));
   ok(d1 && d1.app === 'pm', 'PM: 🏠 Home is the dashboard', d1);
   ok(d1 && d1.today.includes('SCHa') && !d1.today.includes('SCHb'), 'PM Today: the work on my job today, not another PM\'s job', d1 && d1.today);
-  ok(d1 && d1.quick.join() === 'paste,appt,work,update,photo,receipt,msgs,lead,sched', 'PM quick actions in order: (FIELDPASTE) 📋 Paste a text → new job · New appointment · Schedule work · Update job · Photo · 🧾 Snap a receipt · 💬 Messages (BIDTILE2: where ⏱ Clock was) · New lead · My Schedule', d1 && d1.quick);
+  ok(d1 && d1.quick.join() === 'paste,appt,work,update,photo,receipt,msgs,sched', 'PM quick actions in order (PROPFIX, owner 12/4: no ➕ New lead on the field Home — 📅 New appointment makes the lead): (FIELDPASTE) 📋 Paste a text → new job · New appointment · Schedule work · Update job · Photo · 🧾 Snap a receipt · 💬 Messages (BIDTILE2: where ⏱ Clock was) · New lead · My Schedule', d1 && d1.quick);
   ok(d1 && d1.quickH >= 72, 'PM: the quick actions are big tap targets (≥ 72 px)', d1 && d1.quickH);
   ok(d1 && ['log', 'todo'].every(k => d1.extra.includes(k)) && !d1.extra.includes('punch') && !d1.extra.includes('msgs') && !d1.extra.includes('money'), 'PM: 📒 Daily log · ☑ To-dos on Home; ☐ Punch / 💬 Messages are on the job page, not Home', d1 && d1.extra);
   ok(d1 && /Bids due|bids? due/i.test(d1.need), 'PM Needs you: ⏰ Bids due', d1 && d1.need);
@@ -320,7 +320,7 @@ try {
     r.ok = (r.add.length > 0 || r.view || r.photos || r.home) && !BAD_TOAST.test(r.toast);
     await home(pm); return r;
   };
-  const tiles = ['appt', 'work', 'update', 'photo', 'receipt', 'msgs', 'lead', 'sched'];   /* BIDTILE2 */
+  const tiles = ['appt', 'work', 'update', 'photo', 'receipt', 'msgs', 'sched'];   /* PROPFIX: no ➕ New lead on the field Home */   /* BIDTILE2 */
   const tr = []; for (const k of tiles) tr.push([k, await tryOpen('.gc-pmf [data-pmf-a="' + k + '"]')]);
   ok(tr.every(x => x[1].ok), 'PM: every quick tile opens its screen (' + tiles.join(', ') + ')', tr.filter(x => !x[1].ok));
   const br = []; for (const k of ['appr', 'jobs', 'ra-sched', 'more']) br.push([k, await tryOpen('#gc-fh-tabs [data-t="' + k + '"]')]);
@@ -389,7 +389,7 @@ try {
     if (r.cover !== 'ok') console.log('    ⚠ after ' + sel + ' the bar is covered by: ' + r.cover);
     if (nk.errs.length > e0) { r.err = nk.errs.slice(e0); console.log('    ⚠ page error after ' + sel + ': ' + r.err.join(' | ')); }
     return r; };
-  const nr = []; for (const k of ['appt', 'work', 'update', 'photo', 'receipt', 'bidportal', 'lead', 'sched']) nr.push([k, await tryN('.gc-pmf [data-pmf-a="' + k + '"]')]);
+  const nr = []; for (const k of ['appt', 'work', 'update', 'photo', 'receipt', 'bidportal', 'sched']) nr.push([k, await tryN('.gc-pmf [data-pmf-a="' + k + '"]')]);
   for (const k of (d2 ? d2.extra : [])) nr.push([k, await tryN('.gc-pmf-x [data-ra-a="' + k + '"]')]);
   for (const k of ['appr', 'jobs', 'ra-sched', 'more']) nr.push(['bar:' + k, await tryN('#gc-fh-tabs [data-t="' + k + '"]')]);
   await home(nk); await tap(nk, '#gc-fh-tabs [data-t="more"]');
@@ -430,7 +430,7 @@ try {
   ok(b5.keys.join() === 'ra-claims,jobs,home,ra-sched,more' && b5.homeIdx === 2 && b5.homeE >= 56, 'Mitigation PM bar: 💧 Drying · Jobs · 🏠 Home (big, middle) · 📅 My Schedule · More', b5);
   const d5 = await dash(mp);
   console.log('    Mitigation home: ' + JSON.stringify({ secs: d5 && d5.secs, today: d5 && d5.today, extra: d5 && d5.extra, nums: d5 && d5.nums }));
-  ok(d5 && d5.app === 'mit' && d5.quick.join() === 'paste,appt,work,update,photo,receipt,clock,lead,sched', 'Mitigation PM: the same Home dashboard and quick actions', d5 && { app: d5.app, q: d5.quick });
+  ok(d5 && d5.app === 'mit' && d5.quick.join() === 'paste,appt,work,update,photo,receipt,clock,sched', 'Mitigation PM: the same Home dashboard and quick actions', d5 && { app: d5.app, q: d5.quick });
   ok(d5 && ['emerg', 'drying', 'equip', 'tpa'].every(k => d5.extra.includes(k)) && !d5.extra.some(k => /^mws_/.test(k)), 'Mitigation Home: 🚨 Emergency / new losses · 💧 Readings due · 🌀 Equipment out · 📆 TPA dates (the drying tools are on each job page)', d5 && d5.extra);
   const eqN = await mp.ev(() => { const b = document.querySelector('.gc-pmf-x [data-ra-a="equip"] .gc-ra-n'); return b ? +b.textContent : 0; });
   console.log('    Mitigation Home: 🌀 Equipment count badge = ' + eqN + ' (the claims app\'s equipmentOut)');
