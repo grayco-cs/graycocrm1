@@ -14,6 +14,8 @@
        the first text could go (no cell number until then), only the day-7 text goes — never two at once.
      · Stops for good when the job is signed / lost / deleted, the request is signed / declined / void, or follow-ups are paused
        on the job (estFollowupsPaused / portalRemindersPaused).
+     · January (owner 12/4, golive.inJanuary): the text becomes a ✅ Approvals card instead (a person sends or dismisses it);
+       from Feb 1 they go by themselves.
      · Wording (short, portal link, the PM picked by ROLE — the job's PM, else the Senior PM, else the office — never by name):
        "Hi <first>, just checking in on your GrayCo estimate for <job>. You can review and sign it here: <portal link>.
         Questions? Reply here or call <PM> at <PM work phone>."
@@ -134,11 +136,13 @@ async function run(opts){
     const link = await _D.link(c.pid);
     const pm = W().pmCard(data, { job: p });
     const body = textFor({ first: s(cu.first) || s(p.client || p.customer).split(/\s+/)[0], what: c.what, job: s(p.name || p.address), link: link || W().PORTAL, pm: pm });
-    let r; try { r = await G.withSource(sentMs, function(){ return _D.send(ph, body, { kind: 'customer', pid: c.pid }); }, c.what + ' sent'); } catch (e) { r = { ok: false, why: s(e && e.message) }; }
+    /* patch GOLIVE2 JANUARY: in January the text becomes a ✅ Approvals card (a person sends or dismisses it) */
+    let r; try { r = await G.auto('estimate_followup', function(){ return G.withSource(sentMs, function(){ return _D.send(ph, body, { kind: 'customer', pid: c.pid }); }, c.what + ' sent'); }, { pid: c.pid, jobName: s(p.name || p.address), sourceAt: c.sentAt, key: c.key + '_' + (n + 1) }); } catch (e) { r = { ok: false, why: s(e && e.message) }; }
     await _D.update(function(l){ const x = l.find(function(y){ return s(y.id) === c.key; }); if (!x) return null;
-      x.sent = arr(x.sent).map(function(z){ return z.n === n + 1 && z.how === 'sending' ? { n: n + 1, at: at, how: r && r.ok ? (r.held ? 'held to 7 AM' : 'text') : 'failed', why: r && r.ok ? '' : s(r && (r.why || r.status)) } : z; });
+      x.sent = arr(x.sent).map(function(z){ return z.n === n + 1 && z.how === 'sending' ? { n: n + 1, at: at, how: r && r.ok ? (r.january ? 'approval card (January)' : r.held ? 'held to 7 AM' : 'text') : 'failed', why: r && r.ok ? '' : s(r && (r.why || r.status)) } : z; });
       return { list: l, check: function(){ return true; } }; });
-    if (r && r.ok) { rep.sent++; rep.details.push({ key: c.key, n: n + 1, how: 'text' }); } else rep.details.push({ key: c.key, n: n + 1, why: 'failed' });
+    if (r && r.ok && r.january) { rep.carded = (rep.carded || 0) + 1; rep.details.push({ key: c.key, n: n + 1, how: 'approval card (January)' }); }
+    else if (r && r.ok) { rep.sent++; rep.details.push({ key: c.key, n: n + 1, how: 'text' }); } else rep.details.push({ key: c.key, n: n + 1, why: 'failed' });
   }
   return rep;
 }

@@ -1739,7 +1739,8 @@ function mailOff(){ return process.env.PORTAL_MAIL_OFF === '1' || process.env.PO
 /* Owner rule (19 Oct 2026): no automatic e-mail goes to a customer without a person approving it.
    Until the approval list ships, every automatic send (new-job link, new-paper notice, final invoice and
    its reminders) becomes an Office to-do instead. PORTAL_AUTO_EMAIL=1 on Netlify turns automatic sending back on. */
-function needsApproval(){ return process.env.PORTAL_AUTO_EMAIL !== '1'; }
+function needsApproval(){ if (glJanuary()) return true; return process.env.PORTAL_AUTO_EMAIL !== '1'; }   /* patch GOLIVE2 JANUARY: in January everything waits for a person */
+function glJanuary(){ try { return require('./_lib/golive.js').inJanuary(); } catch (e) { return false; } }
 function esc(v){ return s(v).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
 function usd(n){ return '$' + money(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
 function mailHtml(kind, v, link){
@@ -2107,6 +2108,33 @@ const GL_NOT_CUSTOMER = /^(announcement|portal_publish|portal_signup|preq_|sub_|
 function glCustomerKind(item){ const k = s(item && item.kind); if (!k || GL_NOT_CUSTOMER.test(k) || s(item.channel) === 'crm') return false; try { if (mktLib().isMktKind(k)) return false; } catch (e) {} return true; }
 function glSourceAt(item){ const m = (item && item.meta) || {}; return GL().earliest(item && item.createdAt, m.sourceAt); }
 const GL_SKIP_SAY = 'Skipped: before go-live — it is about something dated before the go-live cutoff, so it is never e-mailed or texted (it stays in the portal and the CRM). Dismiss it.';
+/* patch GOLIVE2 JANUARY: an approved January card → the message exactly as the automation made it (the person's edits to the
+   text / subject / body applied), through the normal send path (pause.js: data-entry mode, 🔕, go-live guard, quiet hours) */
+async function janReplay(item, now){
+  const rp = item.meta.replay || {};
+  if (rp.lk === 'sms') {
+    const sid = s(process.env.TWILIO_ACCOUNT_SID), tok = s(process.env.TWILIO_AUTH_TOKEN);
+    if (!sid || !tok) return { ok: false, error: 'Texting is not set up on Netlify.' };
+    const q = new URLSearchParams(s(rp.body)), ph = phone10(q.get('To'));
+    const SA = require('./_lib/smsalert.js');
+    let opt = {}; try { opt = await SA._D.optouts(); } catch (e) {}
+    if (ph && opt[ph]) return { ok: false, error: 'The customer texted STOP — not sent.' };
+    let no = false; try { no = ph ? await SA._D.consentNo(ph) : false; } catch (e) {}
+    if (no) return { ok: false, error: 'The customer declined texts — not sent.' };
+    if (s(item.editedBy) && s(item.text)) q.set('Body', clip(s(item.text), 1500));
+    const r = await require('./_lib/custquiet.js').run('customer', function(){ return fetch('https://api.twilio.com/2010-04-01/Accounts/' + encodeURIComponent(sid) + '/Messages.json', { method: 'POST',
+      headers: { Authorization: 'Basic ' + Buffer.from(sid + ':' + tok).toString('base64'), 'Content-Type': 'application/x-www-form-urlencoded' }, body: q.toString() }); });
+    if (pzHeld(r)) return { ok: false, paused: true, error: 'Data-entry mode is on — not sent.' };
+    return r && r.ok ? { ok: true, via: 'text' } : { ok: false, error: 'The text did not go out (' + s(r && r.status) + ').' };
+  }
+  const key = s(process.env.RESEND_API_KEY); if (!key || mailOff()) return { ok: false, error: 'E-mail is not set up on Netlify (RESEND_API_KEY).' };
+  let m = {}; try { m = JSON.parse(s(rp.body)); } catch (e) { return { ok: false, error: 'The saved message could not be read.' }; }
+  if (s(item.editedBy)) { if (s(item.subject)) m.subject = s(item.subject); if (s(item.html)) m.html = s(item.html); }
+  const r = await require('./_lib/custquiet.js').run('customer', function(){ return fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' }, body: JSON.stringify(m) }); });
+  if (pzHeld(r)) return { ok: false, paused: true, error: 'Data-entry mode is on — not sent.' };
+  return r && r.ok ? { ok: true, via: 'email' } : { ok: false, error: 'The e-mail did not go out (' + s(r && r.status) + ').' };
+}
+function pzHeld(r){ try { return require('./_lib/pause.js').heldAnswer(r) || !!(r && r.headers && r.headers.get && s(r.headers.get('x-gc-golive')) === 'skipped'); } catch (e) { return false; } }
 /* patch GOLIVE2: an approved customer text through the one Twilio path (smsalert.sendC, tag customer): STOP, declined texts and
    🔕 are checked here; quiet hours hold it to 7 AM (pause.js / custquiet). */
 async function glCustText(item){
@@ -2123,6 +2151,13 @@ async function glCustText(item){
   return r && r.ok ? { ok: true, via: 'text' } : { ok: false, error: 'The text did not go out (' + s((r && (r.why || r.status)) || 'no answer') + ').' };
 }
 async function aqSend(item, now){
+  /* patch GOLIVE2 JANUARY: a time-sensitive card (an appointment notice, the 1-hour reminder) past its deadline is never sent late */
+  const exp = Date.parse(s(item && item.meta && item.meta.expiresAt));
+  if (isFinite(exp) && Date.parse(s(now) || new Date().toISOString()) >= exp) return { ok: false, expired: true, error: 'Expired — ' + (s(item.meta.expireWhy) || 'its time passed') + '. Not sent (never sent late).' };
+  /* a send a person approved (or the Feb auto-approve) is never turned into a January card again */
+  return GL().approvedSend(function(){ return aqSend1(item, now); });
+}
+async function aqSend1(item, now){
   if (!item || !glCustomerKind(item)) return aqSend0(item, now);
   const G = GL(); try { await G.loadCutoff(); } catch (e) {}
   const src = glSourceAt(item);
@@ -2134,6 +2169,7 @@ async function aqSend(item, now){
   return G.withSource(src, function(){ return aqSend0(item, now); }, s(item.kind));
 }
 async function aqSend0(item, now){
+  if (item && item.meta && item.meta.january === true && item.meta.replay) return janReplay(item, now);   /* patch GOLIVE2 JANUARY */
   /* patch OWNERDEC C: the person's e-mail / texts are switched off on the customer (_lib/contactpref.js) → not sent, says why
      patch GOLIVE2: never for a portal-only item — 🔕 stops e-mail / text, never the portal (a portal post is posted; its e-mail
      part, if any, is refused below / by pause.js) */
@@ -2863,6 +2899,9 @@ async function autoApproveDue(opts){
   opts = opts || {};
   const AA = AAP(), nowMs = opts.now ? +new Date(opts.now) : Date.now();
   const cfg = opts.cfg ? AA.cfgOf(opts.cfg) : AA.cfgOf(await autoCfgRead());
+  /* patch GOLIVE2 JANUARY: time-sensitive cards past their deadline expire (every 15 minutes, whatever the auto-send setting) */
+  let expired = 0; try { expired = (await GL().expireCards(nowMs)).expired || 0; } catch (e) {}
+  if (expired) { try { console.log('[portal] ' + expired + ' approval card(s) expired (deadline passed — never sent late)'); } catch (e) {} }
   if (!cfg.on) return { ok: true, off: true, sent: 0 };
   if (!AA.active(cfg, nowMs)) return { ok: true, notYet: true, startL: AA.startL(cfg), sent: 0 };
   if (await autoPaused()) return { ok: true, paused: true, sent: 0 };   /* ⏸ data-entry mode holds everything */
@@ -2945,7 +2984,7 @@ async function runReminders(opts){
           const tpl = await approvedReminder(invId);
           if (tpl) {
             if (!(await claim(invId, pid, prev, nowIso))) { report.skipped++; continue; }
-            const sent = await sendApprovedReminder(tpl, pid);
+            const sent = await GL().auto('final_reminder', function(){ return sendApprovedReminder(tpl, pid); }, { pid: pid, jobName: s(tpl.jobName), sourceAt: tpl.sentAt });   /* patch GOLIVE2 JANUARY: a card in January */
             if (sent.ok) {
               await patchMail(invId, { reminders: num(prev.reminders) + 1, last_result: 'reminded (auto, approved text)' });
               report.reminded++; report.autoReminders = (report.autoReminders || 0) + 1;
@@ -3381,6 +3420,7 @@ async function autaiReceipt0(body, who, invId, amt){
   const rid = rcptId(invId, body, amt);
   const cur = await kvListRead(AQ_KEY);
   if (cur && cur.list.some(function(x){ return s(x.id) === rid && x.status === 'sent'; })) return { status: 200, out: { ok: true, already: true, id: rid } };
+  if (cur && cur.list.some(function(x){ return s(x.id) === rid && x.meta && x.meta.january; })) return { status: 200, out: { ok: true, already: true, card: true, id: rid } };   /* patch GOLIVE2 JANUARY: its card is already there */
   const data = await crmData(true); const ij = invoiceAndJob(data, invId);
   if (!ij) return { status: 404, out: { ok: false, retry: true, error: 'That invoice (or its job) is not in the cloud yet.' } };
   const doc = invoiceDoc(data, ij.p, ij.r);
@@ -3392,8 +3432,21 @@ async function autaiReceipt0(body, who, invId, amt){
   let html = autaiReceiptHtml(doc, amt, ymd(body.date), clip(body.method, 40)).split(LINK_PH).join(token ? esc(linkFor(null, token)) : esc(baseUrl({}) + '/portal.html'));
   try { html = await require('./_lib/brand.js').shellFor(html, { email: billingEmail(), name: 'GrayCo Billing' }); } catch (e) {}
   const subject = withJob('Payment received — ' + clip(doc.job, 80) + ' (invoice #' + doc.number + ')', ij.p);
+  const payload = { from: billingFrom(), reply_to: billingEmail(), to: [to], subject: subject, html: html };   /* patch BILL */
+  /* patch GOLIVE2 JANUARY: in January the receipt waits on ✅ Approvals (same id — one receipt per payment), sent as is when approved */
+  if (glJanuary()) {
+    const nowJ = new Date(GL()._D.now()).toISOString();
+    const card = { id: rid, kind: 'receipt', title: '🗓 January — 🧾 Payment receipt — ' + clip(doc.job, 80), jobId: s(ij.p.id), jobName: s(ij.p.name), pm: '', pmEmail: '', channel: 'email', to: to, subject: subject,
+      html: html, text: htmlText(html), attachments: [], steps: ['admin'], step: 'admin', approvals: [], officeOk: true, status: 'waiting', createdAt: nowJ, updatedAt: nowJ, adminSince: nowJ, priority: 'normal', urgency: 'normal',
+      meta: { january: true, auto: 'receipt', replay: { lk: 'email', body: JSON.stringify(payload) }, invoiceId: invId, amount: amt, sourceAt: ymd(body.date) || undefined,
+        note: 'January (owner 12/4): automatic messages wait for a person this month. Approve & send to send this receipt, or dismiss it.' } };
+    const hasJ = function(l){ return l.some(function(x){ return s(x.id) === rid; }); };
+    const wr = await kvListUpdate(AQ_KEY, function(l){ return hasJ(l) ? null : { list: l.concat([card]), check: hasJ }; });
+    if (wr && wr.ok === false) return { status: 503, out: { ok: false, error: 'The receipt card could not be saved.' } };
+    return { status: 200, out: { ok: true, card: true, january: true, id: rid, to: to } };
+  }
   const r = await fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: 'Bearer ' + s(process.env.RESEND_API_KEY), 'Content-Type': 'application/json' },
-    body: JSON.stringify({ from: billingFrom(), reply_to: billingEmail(), to: [to], subject: subject, html: html }) });   /* patch BILL */
+    body: JSON.stringify(payload) });
   if (!r.ok) return { status: 502, out: { ok: false, error: 'The receipt did not go out (' + r.status + ').' } };
   const now = new Date().toISOString();
   const item = { id: rid, kind: 'receipt', title: '🧾 Payment receipt — ' + clip(doc.job, 80), jobId: s(ij.p.id), jobName: s(ij.p.name), pm: '', pmEmail: '', channel: 'email', to: to, subject: subject,
@@ -3434,7 +3487,7 @@ async function receiptSweep(opts){
   if (!opts.force && (wd === 0 || wd === 6 || pt.h < 8 || pt.h >= 18)) return { ok: true, later: 'weekdays 8 AM–6 PM' };
   const data = await crmData(true), out = { ok: true, sent: 0, already: 0, skipped: 0, failed: 0 };
   const since = t - RCPT_DAYS * DAY, aq = await kvListRead(AQ_KEY), sentIds = {};
-  ((aq && aq.list) || []).forEach(function(x){ if (x && x.kind === 'receipt' && x.status === 'sent') sentIds[s(x.id)] = 1; });
+  ((aq && aq.list) || []).forEach(function(x){ if (x && x.kind === 'receipt' && (x.status === 'sent' || (x.meta && x.meta.january))) sentIds[s(x.id)] = 1; });   /* GOLIVE2 JANUARY: a January card (waiting or dismissed) counts */
   for (const r of listOf(data, ['invs', 'invoices'])) {
     if (!isCustomerInvoice(r) || isHistoryInvoice(r)) continue;
     const p = findProject(data, pidOf(r)); if (!p || p.importedHistory === true || p.noSend === true || p.historyOnly === true) continue;
@@ -3445,7 +3498,7 @@ async function receiptSweep(opts){
       let rc; try { rc = await autaiReceipt({ invoiceId: s(r.id), amount: x.amount, date: x.date, method: x.method, paymentId: x.paymentId || undefined }, { email: 'receipts (scheduled)', name: 'GrayCo CRM' }); }
       catch (e) { rc = { out: { ok: false } }; }
       const o = (rc && rc.out) || {};
-      if (o.already) out.already++; else if (o.ok) out.sent++; else if (o.noEmail || o.beforeGoLive) out.skipped++; else out.failed++;
+      if (o.already) out.already++; else if (o.card) out.carded = (out.carded || 0) + 1; else if (o.ok) out.sent++; else if (o.noEmail || o.beforeGoLive) out.skipped++; else out.failed++;
     }
   }
   return out;
@@ -3724,7 +3777,7 @@ Object.assign(exports._core, { portalSteps: portalSteps, portalStyle: portalStyl
    the real time. */
 const aqSendRaw = aqSend;
 aqSend = async function(item, now){ return require('./_lib/estpdf.js').aroundSend(exports._core, item, now, aqSendRaw); };   /* patch ESTPDF */
-Object.assign(exports._core, { receiptSweep: receiptSweep, jobPaidOffAt: jobPaidOffAt, glCustomerKind: glCustomerKind, aqSend: function(item, now){ return aqSend(item, now); }, buildView: function(data, p, opts){ return buildView(data, p, opts); }, estViewed: estViewed });   /* patch ESTPDF (tests: the portal's copy) */
+Object.assign(exports._core, { receiptSweep: receiptSweep, approvalNeeded: approvalNeeded, janReplay: janReplay, jobPaidOffAt: jobPaidOffAt, glCustomerKind: glCustomerKind, aqSend: function(item, now){ return aqSend(item, now); }, buildView: function(data, p, opts){ return buildView(data, p, opts); }, estViewed: estViewed });   /* patch ESTPDF (tests: the portal's copy) */
 Object.assign(exports._core, { releaseScheduled: releaseScheduled, sendScheduled: sendScheduled, cqHoldsKind: cqHoldsKind, kvListRead: kvListRead });   /* patch CUSTQUIET */
 Object.assign(exports._core, { claimHelpAction: claimHelpAction, chWords: chWords, chAttach: chAttach });   /* patch CLAIMHELP */
 Object.assign(exports._core, { isInsJob: isInsJob, insDocShown: insDocShown, insInternal: insInternal, insGroupOf: insGroupOf, insuranceView: insuranceView, INS_STEPS: INS_STEPS });

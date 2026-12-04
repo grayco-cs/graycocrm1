@@ -282,7 +282,9 @@ console.log('— NODE: portal-sign — the e-mailed paper (mailed) waits for the
   setKv('projects', projects.map(p => p.id === 'P1' ? Object.assign({}, p, { status: 'bidding' }) : p));
   const fu = await PS._ps.runFollowups({ now: NOW });
   const aq = getKv('gc_approval_queue') || [];
-  ok(aq.some(x => x.kind === 'estimate_followup' && x.jobId === 'P1'), 'the estimate follow-ups start from the CRM send (nudge 1 queued for approval)', { fu, kinds: aq.map(x => x.kind) });
+  /* patch GOLIVE2 (owner 12/4): follow-ups are TEXTS on day 3 / 7 (_lib/esttext.js), automatic, no approval card — and never for an
+     estimate sent before the go-live cutoff (this one was sent Nov 2, 2026) */
+  ok(fu && fu.ok && fu.beforeGoLive === 1 && !aq.some(x => /estimate_followup/.test(x.kind)), 'the estimate follow-ups start from the CRM send (it is picked up) — sent before the go-live cutoff, so no text and no approval card', { fu, kinds: aq.map(x => x.kind) });
   NOW = Date.parse('2026-11-03T16:00:00Z');
 }
 

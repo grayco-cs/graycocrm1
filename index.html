@@ -149451,7 +149451,7 @@ function apptTick(force, at){   /* at: a Date to run as (tests) */
     if (firstLook) { conf[r.id] = sig; return; }
     if (conf[r.id] !== sig && s(r.date) <= horizon) {   /* made or moved (or now within 14 days) */
       conf[r.id] = sig;
-      A.queue({ kind: 'appt_confirm', sourceAt: s(r.updatedAt || r.createdAt || ''), projectId: p.id, ref: r.id + '_' + s(r.date).replace(/-/g, '') + s(r.time).replace(/\D/g, ''), title: '📅 Confirm ' + what(r) + ' — ' + s(p.name) + ' (' + niceDate(r.date) + ')',
+      A.queue({ kind: 'appt_confirm', sourceAt: s(r.updatedAt || r.createdAt || ''), apptAt: s(r.date) + ' ' + s(r.time), projectId: p.id, ref: r.id + '_' + s(r.date).replace(/-/g, '') + s(r.time).replace(/\D/g, ''), title: '📅 Confirm ' + what(r) + ' — ' + s(p.name) + ' (' + niceDate(r.date) + ')',
         subject: 'Confirmed: ' + what(r) + ' on ' + niceDate(r.date) + ' — GrayCo', html: apptHtml('appt_confirm', r, p) });
     }
     if (s(r.date) === tomorrow && hour >= 16 && !rem[r.id + '_' + r.date]) {
@@ -188545,7 +188545,10 @@ function goLive(el, adm, box){
       /* patch GOLIVE2: what go-live turns OFF (portal only) and the go-live cutoff */
       ((o.off || []).length ? '<div style="font-weight:700;font-size:13px;margin:6px 0 2px">These switch OFF (portal only — never e-mailed or texted):</div><ul data-gl="off" style="margin:0 0 6px 18px;padding:0;font-size:12.5px">' + o.off.map(function(k){ return '<li data-gl-off="' + esc(k.key) + '"><b>' + esc(k.name) + '</b> <span class="' + (k.on ? 'gcap-on' : 'gcap-off') + '">(' + (k.on ? 'ON now' : 'OFF now') + ')</span></li>'; }).join('') + '</ul>' : '') +
       (o.cutoff ? '<div data-gl="cutoff" data-gl-cutoff="' + esc(o.cutoff.date) + '" style="border-top:1px solid #bfdbfe;margin-top:6px;padding-top:6px;font-size:12.5px"><b>✂ Go-live cutoff: ' + esc(glDate(o.cutoff.date)) + ', 12:00 AM Central.</b> ' + esc(o.cutoff.say || '') + (o.cutoff.by ? ' <span class="gcap-meta">(set by ' + esc(o.cutoff.by) + ', ' + esc(when(o.cutoff.setAt)) + ')</span>' : '') +
-        (a2 ? '<div class="gcap-bar" style="margin-top:4px"><label style="font-size:12px;font-weight:700">Cutoff <input type="date" data-gl="cutoff-date" value="' + esc(o.cutoff.date) + '" style="font:13px Inter,sans-serif;padding:5px;border:1px solid #cbd5e1;border-radius:6px"></label><button type="button" class="gcap-b2" data-gl-act="cutoff">Change cutoff</button></div>' : '<div class="gcap-gd">Only an admin can change the cutoff.</div>') + '</div>' : '');
+        (a2 ? '<div class="gcap-bar" style="margin-top:4px"><label style="font-size:12px;font-weight:700">Cutoff <input type="date" data-gl="cutoff-date" value="' + esc(o.cutoff.date) + '" style="font:13px Inter,sans-serif;padding:5px;border:1px solid #cbd5e1;border-radius:6px"></label><button type="button" class="gcap-b2" data-gl-act="cutoff">Change cutoff</button></div>' : '<div class="gcap-gd">Only an admin can change the cutoff.</div>') + '</div>' : '') +
+      /* patch GOLIVE2 JANUARY: the January window (everything automatic waits on ✅ Approvals) */
+      (o.january ? '<div data-gl="january" data-gl-jan="' + esc(o.january.until) + '" style="border-top:1px solid #bfdbfe;margin-top:6px;padding-top:6px;font-size:12.5px"><b>🗓 January: everything automatic waits for approval until ' + esc(glDate(o.january.until)) + ', 12:00 AM Central.</b> ' + esc(o.january.say || '') +
+        (a2 ? '<div class="gcap-bar" style="margin-top:4px"><label style="font-size:12px;font-weight:700">Ends <input type="date" data-gl="january-date" value="' + esc(o.january.until) + '" style="font:13px Inter,sans-serif;padding:5px;border:1px solid #cbd5e1;border-radius:6px"></label><button type="button" class="gcap-b2" data-gl-act="january">Change end</button></div>' : '') + '</div>' : '');
     if (a2 && !done) h += '<div class="gcap-bar"><label style="font-size:12px;font-weight:700">Date <input type="date" data-gl="date" value="' + esc(pl.date) + '" style="font:13px Inter,sans-serif;padding:5px;border:1px solid #cbd5e1;border-radius:6px"></label>' +
       '<button type="button" class="gcap-b2" data-gl-act="date">Change date</button>' + (pl.cancelled ? '<button type="button" class="gcap-b1" data-gl-act="resume">Plan it again</button>' : '<button type="button" class="gcap-b2" data-gl-act="cancel" style="background:#fee2e2;color:#7f1d1d">Cancel go-live</button>') + '</div>';
     else if (!a2) h += '<div class="gcap-gd">Only an admin can change the date or cancel it.</div>';
@@ -188562,6 +188565,10 @@ function goLive(el, adm, box){
       if (act === 'cutoff') {   /* patch GOLIVE2: tap twice (no popup) */
         extra.date = s((el.querySelector('[data-gl="cutoff-date"]') || {}).value);
         if (b.getAttribute('data-gl-armed') !== extra.date) { b.setAttribute('data-gl-armed', extra.date); b.textContent = 'Tap again: cutoff ' + glDate(extra.date) + ' 12:00 AM'; return; }
+      }
+      if (act === 'january') {   /* patch GOLIVE2 JANUARY: tap twice (no popup) */
+        extra.date = s((el.querySelector('[data-gl="january-date"]') || {}).value);
+        if (b.getAttribute('data-gl-armed') !== extra.date) { b.setAttribute('data-gl-armed', extra.date); b.textContent = 'Tap again: January ends ' + glDate(extra.date) + ' 12:00 AM'; return; }
       }
       if (act === 'date') { extra.date = s((el.querySelector('[data-gl="date"]') || {}).value); if (!confirm('Move the go-live to ' + glDate(extra.date) + ' at 12:00 AM Central?')) return; }
       if (act === 'cancel' && !confirm('Cancel the go-live?\n\nNothing switches on by itself: data-entry mode stays on and the customer automations stay off until someone turns them on here.')) return;
@@ -245382,7 +245389,7 @@ function esc(v){ return String(v == null ? '' : v).replace(/[&<>"']/g, function(
 function warn(e){ try { console.warn('[GC AUTOAPPROVE]', e && e.message || e); } catch (x) {} }
 var TZ = 'America/Chicago', FN = '/.netlify/functions/portal';
 var DEF = { on: true, start: '2027-02-01', hours: 24, exclude: { price: true, ads: true, payments: true, security: true, legal: true } };
-var LBL = { price: '💲 price change', ads: 'paid ads / spends money', payments: 'payment or refund', security: 'security', legal: 'legal', hold: '⏸ on hold', review: 'thank-you / review request — a person always approves it', late: 'a lead reply is never sent a day late',   /* patch GOLIVE2 */
+var LBL = { price: '💲 price change', ads: 'paid ads / spends money', payments: 'payment or refund', security: 'security', legal: 'legal', hold: '⏸ on hold', review: 'thank-you / review request — a person always approves it', late: 'a lead reply is never sent a day late', january: 'a January card — a person approves or dismisses it',   /* patch GOLIVE2 */
   adminOnly: 'owner money / permission decision', noSend: 'a PM asked not to send it', choice: 'someone must pick what to share', failed: 'the automatic send failed' };
 var EXN = [['price', '💲 Price changes (they keep their own 48 h admin → office / estimator rule)'], ['ads', '📣 Paid-ads drafts and anything that spends money'],
   ['payments', '💵 Payments and refunds'], ['security', '🛡 Items flagged security (staff access, sign-ins, portal sign-ups)'], ['legal', '⚖️ Items flagged legal']];
@@ -245429,6 +245436,7 @@ function excluded(x, c){
   if (x && x.onHold) return 'hold';
   if (/thank_?you|review_req/.test(k)) return 'review';   /* patch GOLIVE2 */
   if (k === 'lead_first_contact') return 'late';           /* patch GOLIVE2 */
+  if (m.january === true) return 'january';                /* patch GOLIVE2 JANUARY */
   if (c.exclude.price && (RE.price.test(k) || m.priceChange === true || /^💲/.test(t))) return 'price';
   if (c.exclude.ads && (RE.ads.test(k) || fl.indexOf('ad-spend') >= 0 || m.paidAds === true || m.spends === true || m.adSpend === true)) return 'ads';
   if (c.exclude.payments && (RE.payments.test(k) || m.payment === true || m.refund === true)) return 'payments';

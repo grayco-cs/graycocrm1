@@ -167,7 +167,7 @@ const tedLead = { id: 'LI-40569a6f62ec9c86', type: 'insurance', leadKind: 'Insur
   r = await web({ type: 'storm', name: 'Ann Real', email: 'ann@example.com', phone: '(901) 555-0142', service: 'Insurance restoration / water mitigation', message: 'I need help I have water everywhere !?' });
   let L1 = byPhone('9015550142');
   ok(!!L1, 'a real website emergency → a lead');
-  ok(firstMail().some(x => /Ann Real/.test(x.jobName) && x.to === 'ann@example.com'), 'control: a real website lead still gets its first-e-mail approval', approvals().map(x => [x.kind, x.jobName]));
+  ok(!firstMail().length && !MAIL.some(x => [].concat(x.to || []).indexOf('ann@example.com') >= 0), 'control: a real website lead — no "first e-mail" card and no e-mail (patch GOLIVE2, owner 12/4: never a day late — not at all; the lead text covers it)', approvals().map(x => [x.kind, x.jobName]));
   ok(emergMail().length >= 1, 'real emergency → the 🚨 EMERGENCY e-mail', MAIL.map(x => x.subject));
   ok(tasks().some(t => /^EMERG_/.test(t.id)), 'real emergency → the 🚨 ASAP to-do');
   let st = staffSms(); ok(st.length >= 2 && st.every(x => /^🚨 GrayCo EMERGENCY: Ann Real/.test(x.Body)), 'real emergency → 🚨 text to Nick + Wesley (night)', st.map(x => x.Body));
@@ -177,7 +177,7 @@ const tedLead = { id: 'LI-40569a6f62ec9c86', type: 'insurance', leadKind: 'Insur
   /* a normal daytime estimate → a normal lead (no emergency) */
   world(); T = DAY;
   r = await web({ type: 'estimate', name: 'Bo Est', email: 'bo@example.com', phone: '(901) 555-0150', message: 'need an estimate for a roof' });
-  ok(!!byPhone('9015550150') && !emergMail().length && firstMail().some(x => x.to === 'bo@example.com'), 'an estimate → a normal lead + its first-e-mail approval, no emergency', { m: MAIL.map(x => x.subject), a: approvals().map(x => x.kind) });
+  ok(!!byPhone('9015550150') && !emergMail().length && !firstMail().length, 'an estimate → a normal lead, no emergency, no first-e-mail card (patch GOLIVE2)', { m: MAIL.map(x => x.subject), a: approvals().map(x => x.kind) });
 
   /* ── 4. leads@ e-mail ── */
   console.log('— 4. leads@ e-mail');
@@ -229,7 +229,11 @@ const tedLead = { id: 'LI-40569a6f62ec9c86', type: 'insurance', leadKind: 'Insur
   ok(b.held && !b.stored && !approvals().length && !SMS.length && !MAIL.length, 'lead source: a pitch → no first e-mail / approval / text / alert; held', { b, a: approvals().map(x => x.kind), SMS: SMS.length, M: MAIL.length });
   r = await intake({ name: 'Real Person', phone: '901-555-0190', email: 'real@example.com', notes: 'roof replacement quote please', address: '2 Oak St' });
   b = JSON.parse(r.body);
-  ok(!b.held && (firstMail().length >= 1 || MAIL.length >= 1 || SMS.length >= 1), 'control: a real lead-source lead is still contacted', { b, a: approvals().map(x => x.kind) });
+  ok(!b.held && b.stored && !firstMail().length, 'control: a real lead-source lead is stored (not held); its first e-mail is no longer queued for approval (patch GOLIVE2: never a day late)', { b, a: approvals().map(x => x.kind) });
+  process.env.LEAD_FIRST_EMAIL = 'now'; MAIL.length = 0;
+  r = await intake({ name: 'Real Second', phone: '901-555-0191', email: 'real2@example.com', notes: 'gutter quote please', address: '3 Oak St' });
+  b = JSON.parse(r.body); delete process.env.LEAD_FIRST_EMAIL;
+  ok(!b.held && MAIL.some(x => [].concat(x.to || []).indexOf('real2@example.com') >= 0) && !firstMail().length, 'control: with LEAD_FIRST_EMAIL=now the lead-source lead is e-mailed at once (no card)', { b, m: MAIL.map(x => x.to) });
 
   /* ── 5. texts ── */
   console.log('— 5. texts (the "Text us" number)');
@@ -404,11 +408,12 @@ const tedLead = { id: 'LI-40569a6f62ec9c86', type: 'insurance', leadKind: 'Insur
     && COm.clean({ night: { greeting: 'Custom words, call you in the morning.' } }).night.greeting === 'Custom words, call you in the morning.', 'a saved copy of the OLD night greeting follows the new default; custom text is kept');
   /* end to end: the approval card / auto answers that actually went out */
   world(); T = DAY;
+  process.env.LEAD_FIRST_EMAIL = 'now';   /* patch GOLIVE2: the lead's first e-mail goes at once (never a card) only with this setting */
   await web({ type: 'storm', name: 'Dee Plain', email: 'dee@example.com', phone: '(901) 555-0195', message: 'Can someone look at my gutters' });
-  let fm = firstMail().find(x => x.to === 'dee@example.com');
-  ok(fm && !TIME.test(plain(fm.html)) && !/storm/i.test(plain(fm.html)), 'end to end: the "First e-mail to a new lead" card has no time promise, no assumed topic', fm && plain(fm.html));
+  let fm = MAIL.find(x => [].concat(x.to || []).indexOf('dee@example.com') >= 0);
+  ok(fm && !TIME.test(plain(fm.html)) && !/storm/i.test(plain(fm.html)) && !firstMail().length, 'end to end: the lead\'s first e-mail (LEAD_FIRST_EMAIL=now, sent at once) has no time promise, no assumed topic', fm && plain(fm.html));
   await web({ type: 'storm', name: 'Eve Wet', email: 'eve@example.com', phone: '(901) 555-0196', message: 'water everywhere in the kitchen' });
-  fm = firstMail().find(x => x.to === 'eve@example.com');
+  fm = MAIL.find(x => [].concat(x.to || []).indexOf('eve@example.com') >= 0); delete process.env.LEAD_FIRST_EMAIL;
   ok(fm && /right away/.test(plain(fm.html)), 'end to end: an emergency first e-mail keeps "right away"', fm && plain(fm.html));
   SMS.length = 0;
   await sms('9015550197', 'need an estimate for a roof');

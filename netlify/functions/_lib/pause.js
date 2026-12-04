@@ -148,8 +148,9 @@ function classify(url, opts){
 
 function fakeResponse(c){
   const gl = !!(c.headers && c.headers['x-gc-golive']);   /* patch GOLIVE2: a "before go-live" skip is not data-entry mode */
-  const body = Object.assign({}, c.fake, gl ? { skipped: 'before go-live', beforeGoLive: true } : { paused: true, skipped: 'data-entry mode' });
-  const headers = Object.assign({ 'Content-Type': 'application/json' }, gl ? {} : { 'x-gc-paused': '1' }, c.headers || {});
+  const jan = !!(c.headers && c.headers['x-gc-january']);   /* patch GOLIVE2 JANUARY: a card on ✅ Approvals, not data-entry mode */
+  const body = Object.assign({}, c.fake, jan ? { january: true, queuedForApproval: c.headers['x-gc-january'] === 'card' } : gl ? { skipped: 'before go-live', beforeGoLive: true } : { paused: true, skipped: 'data-entry mode' });
+  const headers = Object.assign({ 'Content-Type': 'application/json' }, gl || jan ? {} : { 'x-gc-paused': '1' }, c.headers || {});
   if (typeof Response === 'function') return new Response(JSON.stringify(body), { status: c.status, headers: headers });
   return { ok: c.status < 300, status: c.status, headers: { get: function(k){ return headers[k] || headers[s(k).toLowerCase()] || null; } }, json: async function(){ return body; }, text: async function(){ return JSON.stringify(body); } };
 }
@@ -231,6 +232,33 @@ async function guardedFetch(raw, url, opts){
       let g = null; try { g = await CP.guard(lk, o); } catch (e) { g = null; }
       if (g && g.fake) { await logSend(lk, o, 'blocked', g.fake); return g.fake; }
       if (g && g.opts) { o = g.opts; opts = g.opts; }
+    }
+  }
+  /* patch GOLIVE2 JANUARY (owner 12/4: "first month january i want everything automatic to go to approvals"): from the cutoff to
+     the January end an AUTOMATIC customer e-mail / text (sent inside golive.auto(): welcome / appointment notices, estimate
+     follow-up texts, signed copies, final-invoice reminders, "we need" reminders, lead texts …) becomes a waiting ✅ Approvals
+     card instead (golive.januaryCard), answered like a success (logged "card: January"). Never: staff-only mail, a send tagged
+     staff / emergency / reply / trade / subdoc, anything not marked automatic, a send a person approved. */
+  if (lk) {
+    let GL = null; try { GL = require('./golive.js'); } catch (e) { GL = null; }
+    const ac = GL && GL.autoOf();
+    if (ac && !PASS_TAGS[safetyTag()] && safetyTag() !== 'trade') {
+      try { await GL.loadCutoff(); } catch (e) {}
+      const staffMailOnly = lk === 'email' ? staffOnly(bodyJson(o)) : lk === 'batch' ? (function(l){ return Array.isArray(l) && l.length > 0 && l.every(staffOnly); })(bodyJson(o)) : false;
+      if (!staffMailOnly && GL.inJanuary()) {
+        let ids = null; try { ids = await GL.januaryCard(lk, bodyText(o), ac); } catch (e) { ids = null; try { console.log('[golive] January card failed: ' + s(e && e.message)); } catch (e2) {} }
+        if (ids) {
+          try { console.log('[golive] January: ' + ac.kind + ' ' + (lk === 'sms' ? 'text' : 'e-mail') + ' → ✅ Approvals card ' + ids.join(', ')); } catch (e) {}
+          const tagJ = 'jan-' + Date.now().toString(36);
+          const fakeJ = fakeResponse({ status: lk === 'sms' ? 201 : 200, fake: lk === 'sms' ? { sid: 'SM' + tagJ, status: 'queued-for-approval' } : lk === 'batch' ? { data: [{ id: tagJ }] } : { id: tagJ }, headers: { 'x-gc-january': 'card' } });
+          await logSend(lk, o, 'card: January (waits for approval)', fakeJ);
+          return fakeJ;
+        }
+        /* the card could not be written: NOT sent (never send in January without a person) */
+        const fakeF = fakeResponse({ status: 503, fake: { error: 'January: the approval card could not be saved — not sent' }, headers: { 'x-gc-january': 'failed' } });
+        await logSend(lk, o, 'failed: January card not saved', fakeF);
+        return fakeF;
+      }
     }
   }
   /* patch CUSTQUIET: 7 PM–7 AM Central a text (or an e-mail marked as a customer notice) is queued for 7 AM, not sent.

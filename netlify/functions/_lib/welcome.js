@@ -545,18 +545,24 @@ async function sendDue(o){
   if (!claimed.length) return [];
   const data = o.data || await _D.data().catch(() => ({})) || {};
   const res = [];
+  let apS = {}; try { apS = (await readState()).st.appts || {}; } catch (e) { apS = {}; }
   for (const it of claimed) {
-    let r; try { r = await require('./golive.js').withSource(it.createdAt, () => deliver(it, data), 'welcome item'); } catch (e) { r = { ok: false, why: s(e && e.message) }; }   /* patch GOLIVE2: an item queued before the go-live cutoff never goes */
-    res.push({ id: it.id, kind: it.kind, ok: !!r.ok, text: r.text, email: r.email });
+    /* patch GOLIVE2 JANUARY: in January the text / e-mail becomes a ✅ Approvals card; an appointment notice and the 1-hour reminder
+       carry the appointment time as their deadline (not approved by then → expired, never sent late) */
+    const ap = it.apptId ? apS[it.apptId] : null, apMs = ap && ap.startMs ? +ap.startMs : NaN;
+    const jinfo = { pid: it.pid, jobName: it.jobName || it.name, sourceAt: it.createdAt, key: it.id,
+      expiresAt: isFinite(apMs) && it.kind !== 'welcome' && it.kind !== 'newproj' ? apMs : undefined, expireWhy: isFinite(apMs) ? 'the appointment time passed' : '' };
+    let r; try { r = await require('./golive.js').auto('welcome_' + it.kind, () => require('./golive.js').withSource(it.createdAt, () => deliver(it, data), 'welcome item'), jinfo); } catch (e) { r = { ok: false, why: s(e && e.message) }; }   /* patch GOLIVE2: an item queued before the go-live cutoff never goes */
+    res.push({ id: it.id, kind: it.kind, ok: !!r.ok, text: r.text, email: r.email, january: r.january || undefined });
     await change(st => {
       const y = st.items.find(z => z.id === it.id); if (!y || y.claim !== claim) return undefined;
-      delete y.claim; y.doneAt = iso(now()); y.result = r; y.status = r.ok ? 'sent' : r.skip ? 'skipped' : 'failed';
+      delete y.claim; y.doneAt = iso(now()); y.result = r; y.status = r.ok ? 'sent' : r.skip ? 'skipped' : 'failed'; if (r.ok && r.january) y.january = true;
       if (r.body) y.sms = r.body; if (r.subject) y.subject = r.subject;
       const e = st.cust[y.custId];
       if (e) {
         e.log = Array.isArray(e.log) ? e.log : [];
         if (y.kind === 'welcome' && e.welcome && e.welcome.itemId === y.id) { e.welcome.status = y.status; e.welcome.sentAt = r.ok ? y.doneAt : e.welcome.sentAt; e.welcome.how = r.how; e.welcome.noLink = r.ok && !r.link; if (r.link) e.welcome.link = true; }
-        logC(e, (r.ok ? SAY[y.kind] + ' ' + (r.text === 'sent' && r.email === 'sent' ? 'text + e-mail sent' : r.text === 'sent' ? 'text sent' : 'e-mail sent') : SAY[y.kind] + ' not sent') + (r.why ? ' (' + r.why + ')' : ''), { by: y.by || (y.auto ? 'automatic' : '') });
+        logC(e, (r.ok ? SAY[y.kind] + ' ' + (r.january ? 'waits on ✅ Approvals (January)' : r.text === 'sent' && r.email === 'sent' ? 'text + e-mail sent' : r.text === 'sent' ? 'text sent' : 'e-mail sent') : SAY[y.kind] + ' not sent') + (r.why ? ' (' + r.why + ')' : ''), { by: y.by || (y.auto ? 'automatic' : '') });
       }
       if (y.apptId && st.appts[y.apptId] && r.ok) { st.appts[y.apptId].notifiedAt = y.doneAt; if (y.kind === 'reminder') st.appts[y.apptId].reminderAt = y.doneAt; }
       return true;

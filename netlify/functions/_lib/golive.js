@@ -64,7 +64,7 @@ const SWITCH_OFF = [
    source predates it and logs "skipped: before go-live". */
 const GOLIVE_AT = '2027-01-01T00:00';   /* America/Chicago */
 const CUTOFF_CACHE_MS = 5 * 60 * 1000;
-let cutCache = { at: 0, ms: 0, date: '' };
+let cutCache = { at: 0, ms: 0, date: '', janMs: 0, janDate: '' };
 function s(v){ return v == null ? '' : String(v).trim(); }
 function low(v){ return s(v).toLowerCase(); }
 function arr(v){ if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { return []; } } return Array.isArray(v) ? v.filter(function(x){ return x && typeof x === 'object'; }) : []; }
@@ -100,12 +100,12 @@ function cutoffDay(){ return cutCache.date || defaultCutoffDate(); }
 /* read the admin's cutoff (gc_kv gc_golive .cutoff), cached 5 min; unreadable → the default (Jan 1) */
 async function loadCutoff(force){
   if (!force && cutCache.ms && Date.now() - cutCache.at < CUTOFF_CACHE_MS) return cutCache.ms;
-  let date = defaultCutoffDate();
-  try { date = cutoffDateOf(await _D.cutoffRead()); } catch (e) {}
-  cutCache = { at: Date.now(), ms: Date.parse(midnightUtc(date)), date: date };
+  let date = defaultCutoffDate(), jan = JANUARY_END;
+  try { const st = await _D.cutoffRead(); date = cutoffDateOf(st); jan = januaryEndOf(st); } catch (e) {}
+  cutCache = { at: Date.now(), ms: Date.parse(midnightUtc(date)), date: date, janMs: Date.parse(midnightUtc(jan)), janDate: jan };
   return cutCache.ms;
 }
-function resetCutoff(){ cutCache = { at: 0, ms: 0, date: '' }; }
+function resetCutoff(){ cutCache = { at: 0, ms: 0, date: '', janMs: 0, janDate: '' }; }
 /* a record date → ms. 'YYYY-MM-DD' = 00:00 Central that day; an ISO time / ms / Date as is; anything else NaN */
 function whenMs(v){
   if (v == null || v === '') return NaN;
@@ -133,6 +133,97 @@ async function refuseSend(){
   try { await loadCutoff(); } catch (e) {}
   if (!live() || !(c.at < cutoffMs())) return '';
   return 'skipped: before go-live (' + (c.label || 'source') + ' dated ' + new Date(c.at).toISOString().slice(0, 10) + ', cutoff ' + cutoffDay() + ')';
+}
+
+/* ── patch GOLIVE2 JANUARY (owner 12/4: "first month january i want everything automatic to go to approvals and then february
+   lets roll"). From the cutoff (Jan 1 2027 00:00 Central) to the January end (Feb 1 2027 00:00 Central — stored with the cutoff,
+   gc_kv gc_golive .cutoff.januaryEnd, admin-viewable / admin-changeable, logged) every AUTOMATIC customer text or e-mail becomes a
+   ✅ Approvals card instead of going out; a person approves (then it is sent exactly as it would have been) or dismisses it.
+   How: the automatic senders run inside auto(kind, fn, info) (welcome / appointment notices, estimate follow-up texts, signed-doc
+   copies, final-invoice reminders #2+, "we need" day-7 reminders, lead qualify / GOOD texts …); pause.js guardedFetch turns such
+   a send into a card (januaryCard) and answers like a success. Not touched (still go at once): anything not marked automatic — a
+   person's own send, STOP / HELP replies, sign-in codes / password resets / sign-up confirmations, emergency texts, the missed-call
+   text-back, text auto-answers to the customer's own text (they are tagged reply / emergency / staff, or are not automatic).
+   A time-sensitive card (an appointment notice, the 1-hour reminder) carries its deadline (meta.expiresAt): not approved by then
+   → it expires and is never sent late. From the January end on everything runs as designed; a card made in January never goes
+   by itself (autoappr.js: meta.january → a person). ── */
+const JANUARY_END = '2027-02-01';
+function januaryEndOf(st){ const c = obj(obj(st).cutoff), d = s(c.januaryEnd); return /^\d{4}-\d{2}-\d{2}$/.test(d) && midnightUtc(d) ? d : JANUARY_END; }
+function januaryEndMs(){ return cutCache.janMs || Date.parse(midnightUtc(cutCache.janDate || JANUARY_END)); }
+function januaryEndDay(){ return cutCache.janDate || JANUARY_END; }
+/* is it "January" (cutoff ≤ now < January end)? */
+function inJanuary(now){ const t = now == null ? nowMs() : now; return t >= cutoffMs() && t < januaryEndMs(); }
+/* a local Central date + time ("2027-01-05", "9:30 AM" / "14:00") → ms; no / bad time → 00:00 that day */
+function centralAt(ymd, hm){
+  const d = s(ymd).slice(0, 10); if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return NaN;
+  const base = Date.parse(midnightUtc(d)); if (!isFinite(base)) return NaN;
+  const m = /^(\d{1,2})(?::(\d{2}))?\s*([ap])?\.?m?\.?/i.exec(s(hm)); if (!m) return base;
+  let h = +m[1]; const mi = +(m[2] || 0), ap = low(m[3]);
+  if (ap === 'p' && h < 12) h += 12; if (ap === 'a' && h === 12) h = 0;
+  if (h > 23 || mi > 59) return base;
+  const t = base + (h * 60 + mi) * 60000;
+  return t + (tzOffsetMin(base) - tzOffsetMin(t)) * 60000;   /* a DST change that day */
+}
+let autoAls = null; try { autoAls = new (require('async_hooks').AsyncLocalStorage)(); } catch (e) { autoAls = null; }
+/* run an AUTOMATIC customer send: info = { expiresAt, expireWhy, title, pid, jobName, sourceAt, key (what makes it one message) }. The result gets .january = n
+   when n of its sends became January cards (so the caller can log "approval card" instead of "sent"). */
+function auto(kind, fn, info){
+  if (!autoAls) return fn();
+  const i = info || {}, st = { kind: s(kind) || 'automatic', expiresAt: whenMs(i.expiresAt), expireWhy: s(i.expireWhy), title: s(i.title), pid: s(i.pid), jobName: s(i.jobName), sourceAt: i.sourceAt, key: s(i.key), carded: 0 };
+  return Promise.resolve(autoAls.run(st, fn)).then(function(r){ if (st.carded && r && typeof r === 'object') { try { r.january = st.carded; } catch (e) {} } return r; });
+}
+/* a send a person approved (✅ Approvals): never turned into a card, whatever runs around it */
+function approvedSend(fn){ return autoAls ? autoAls.run({ approved: true }, fn) : fn(); }
+function autoOf(){ const c = autoAls ? autoAls.getStore() : null; return c && !c.approved ? c : null; }
+const JAN_SAY = { welcome: '👋 Welcome', appt: '📅 Appointment notice', reminder: '⏰ 1-hour appointment reminder', appt_cancel: '📅 Appointment cancelled', newproj: '🆕 New project text',
+  estimate_followup: '📝 Estimate follow-up text', signed_copy: '✍️ Signed copy', final_reminder: '💵 Final-invoice reminder', cneeds_remind: '📎 "We need from you" reminder',
+  lead_qualify_text: '💬 Lead first text', lead_good_text: '💬 Lead "a PM will call" text', receipt: '🧾 Payment receipt' };
+function janLabel(kind){ const k = s(kind).replace(/^welcome_/, ''); return JAN_SAY[k] || JAN_SAY[s(kind)] || ('Automatic message (' + s(kind) + ')'); }
+function escH(v){ return s(v).replace(/[&<>"]/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+function whenSay(ms){ try { return new Date(ms).toLocaleString('en-US', { timeZone: TZ, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); } catch (e) { return new Date(ms).toISOString(); } }
+/* pause.js: an automatic send in January → one waiting card per message (deduped by kind + recipient + content). Returns the ids. */
+async function januaryCard(lk, body, ctx){
+  ctx = ctx || autoOf() || {};
+  const raw = typeof body === 'string' ? body : (body && typeof body.toString === 'function' && !(body && typeof body === 'object' && !(body instanceof URLSearchParams)) ? body.toString() : JSON.stringify(body || {}));
+  const msgs = [];
+  if (lk === 'sms') { const q = new URLSearchParams(raw); msgs.push({ channel: 'sms', to: s(q.get('To')), subject: '', text: s(q.get('Body')), html: '', replay: { lk: 'sms', body: raw } }); }
+  else {
+    let j = null; try { j = JSON.parse(raw); } catch (e) { j = null; }
+    (Array.isArray(j) ? j : [j]).forEach(function(m){ if (!m || typeof m !== 'object') return;
+      let b = JSON.stringify(m), note = '';
+      if (b.length > 1500000) { const m2 = Object.assign({}, m); delete m2.attachments; b = JSON.stringify(m2); note = ' (its attachment was too big to keep — it goes without it)'; }
+      msgs.push({ channel: 'email', to: [].concat(m.to || []).join(', '), subject: s(m.subject), text: '', html: s(m.html) || ('<pre>' + escH(m.text) + '</pre>'), replay: { lk: 'email', body: b }, note: note }); });
+  }
+  const now = new Date(nowMs()).toISOString(), ids = [], exp = isFinite(ctx.expiresAt) ? ctx.expiresAt : NaN;
+  for (const m of msgs) {
+    const id = 'appr_jan_' + require('crypto').createHash('sha1').update([ctx.kind, s(ctx.key), m.channel, m.to, m.subject, m.text, m.html].join('|')).digest('hex').slice(0, 20);
+    const label = janLabel(ctx.kind) + (m.channel === 'sms' ? ' (text)' : ' (e-mail)');
+    const item = { id: id, kind: 'jan_' + s(ctx.kind).replace(/[^a-z0-9_]/gi, '').slice(0, 40), title: '🗓 January — ' + label + (ctx.jobName ? ' — ' + ctx.jobName : '') + (isFinite(exp) ? ' · ⏰ approve before ' + whenSay(exp) : ''),
+      jobId: s(ctx.pid), jobName: s(ctx.jobName), pm: '', pmEmail: '', channel: m.channel, to: m.to, subject: m.subject || (m.channel === 'sms' ? label : ''), html: m.html || ('<p>' + escH(m.text) + '</p>'), text: m.text,
+      attachments: [], steps: ['admin'], step: 'admin', approvals: [], officeOk: true, status: 'waiting', createdAt: now, updatedAt: now, priority: isFinite(exp) ? 'high' : 'normal', urgency: isFinite(exp) ? 'high' : 'normal', adminSince: now,
+      meta: { january: true, auto: s(ctx.kind), replay: m.replay, sourceAt: ctx.sourceAt || undefined, expiresAt: isFinite(exp) ? new Date(exp).toISOString() : undefined, expireWhy: ctx.expireWhy || undefined,
+        note: 'January (owner 12/4): automatic messages wait for a person this month. Approve & send to send it exactly as written, or dismiss it.' + (isFinite(exp) ? ' Not approved before ' + whenSay(exp) + ' → it expires and is never sent late.' : '') + (m.note || '') } };
+    const has = function(l){ return l.some(function(x){ return s(x && x.id) === id; }); };
+    const r = await core().kvListUpdate(core().AQ_KEY, function(l){ return has(l) ? null : { list: l.concat([item]), check: has }; });
+    if (!r || r.ok === false) throw new Error('the approvals list could not be written');
+    ids.push(id);
+  }
+  if (autoAls && autoAls.getStore()) { try { autoAls.getStore().carded = (autoAls.getStore().carded || 0) + ids.length; } catch (e) {} }
+  return ids;
+}
+/* the 15-minute sweep: a waiting card whose deadline passed → dismissed as "Expired" (never sent late) */
+async function expireCards(now){
+  const t = now == null ? nowMs() : +now, at = new Date(t).toISOString(); let n = 0;
+  const due = function(x){ const e = Date.parse(s(x && x.meta && x.meta.expiresAt)); return x && x.status === 'waiting' && isFinite(e) && e <= t; };
+  const r = await core().kvListUpdate(core().AQ_KEY, function(l){
+    if (!l.some(due)) return null;
+    n = 0;
+    l.forEach(function(x){ if (!due(x)) return; n++; x.status = 'rejected'; x.rejectedBy = 'Expired (not approved in time)'; x.rejectedAt = at; x.updatedAt = at;
+      x.reason = 'Expired — ' + (s(x.meta.expireWhy) || 'its time passed') + '. Never sent late.'; x.meta = Object.assign({}, x.meta, { expired: at });
+      x.log = (Array.isArray(x.log) ? x.log : []).concat([{ at: at, by: 'Automatic', what: x.reason }]); });
+    return { list: l, check: function(l2){ return !l2.some(due); } };
+  });
+  return { ok: !r || r.ok !== false, expired: n };
 }
 
 /* ── which jobs ── */
@@ -168,7 +259,7 @@ function logAdd(st, what, by, at){ st.log = arr(st.log); st.log.unshift({ at: at
 function announceText(pl){
   return 'Go-live tomorrow, ' + nice(pl.date) + ' at 12:00 AM (Central). The CRM will: make a customer portal for every open job that has none (nothing is sent by this); turn ⏸ data-entry mode OFF, so e-mails and texts go out again; and turn ON the customer automations: '
     + SWITCH.map(function(k){ const a = AUTO().BY[k]; return a ? a.name : k; }).join(', ') + '; and turn OFF (portal only): ' + SWITCH_OFF.map(function(k){ const a = AUTO().BY[k]; return a ? a.name : k; }).join(', ')
-    + '. Nothing dated before the go-live cutoff (' + cutoffDay() + ', 12:00 AM Central) is ever e-mailed or texted to a customer. Admins can change the date or cancel it in Admin → ⚡ Automations → Go-live.';
+    + '. Nothing dated before the go-live cutoff (' + cutoffDay() + ', 12:00 AM Central) is ever e-mailed or texted to a customer. Until ' + januaryEndDay() + ' every automatic customer text / e-mail waits on ✅ Approvals for a person (STOP / HELP replies, sign-in codes, emergency texts, the missed-call text-back and text auto-answers still go at once). Admins can change the date or cancel it in Admin → ⚡ Automations → Go-live.';
 }
 
 /* ── dependencies (tests swap these) ── */
@@ -304,9 +395,11 @@ async function view(){
   const cd = cutoffDateOf(st), cut = obj(st.cutoff);
   return { ok: true, plan: pl, keys: SWITCH.map(function(k){ const a = A.BY[k] || {}; return { key: k, name: s(a.name) || k, desc: s(a.desc), on: !!settings[k] }; }),
     off: SWITCH_OFF.map(function(k){ const a = A.BY[k] || {}; return { key: k, name: s(a.name) || k, desc: s(a.desc), on: !!settings[k] }; }),
+    january: { from: cd, until: januaryEndOf(st), fromAt: midnightUtc(cd), untilAt: midnightUtc(januaryEndOf(st)), isDefault: !s(cut.januaryEnd),
+      say: 'From ' + nice(cd) + ' to ' + nice(januaryEndOf(st)) + ' (12:00 AM Central) every automatic customer text or e-mail waits on ✅ Approvals for a person. Still at once: STOP / HELP replies, sign-in codes / password resets / sign-up confirmations, emergency texts, the missed-call text-back and text auto-answers. An appointment notice not approved before the appointment expires. From then on they go by themselves; a January card never does.' },
     cutoff: { date: cd, at: midnightUtc(cd), tz: TZ, isDefault: !s(cut.date), by: s(cut.by), setAt: s(cut.setAt),
       say: 'Nothing dated before ' + nice(cd) + ', 12:00 AM Central (an invoice, a payment, an estimate or contract sent, a finished job, a request, a paper, an approval card) is ever e-mailed or texted to a customer. It stays in the portal and in the CRM.' },
-    steps: ['A portal link for every open job that has none (nothing is sent by this)', '⏸ Data-entry mode OFF — e-mails and texts go out again', 'The customer automations listed below ON, and the portal-only ones OFF', 'The day before: one 📣 announcement to every staff member in the CRM'],
+    steps: ['A portal link for every open job that has none (nothing is sent by this)', '⏸ Data-entry mode OFF — e-mails and texts go out again', 'The customer automations listed below ON, and the portal-only ones OFF', 'The day before: one 📣 announcement to every staff member in the CRM', 'January (to ' + januaryEndOf(st) + '): every automatic customer text / e-mail waits on ✅ Approvals for a person; then they go by themselves'],
     replaces: 'Data-entry mode ends with the go-live (the earlier plan said Jan 3, 2027 — the owner now says Jan 1).',
     backfill: { state: s(bf.state) || 'waiting', n: +bf.n || 0, at: s(bf.at), undoneAt: s(bf.undoneAt), undoneBy: s(bf.undoneBy), undone: +bf.undone || 0 },
     golive: { state: s(gl.state) || 'planned', n: +gl.n || 0, doneAt: s(gl.doneAt), switched: Array.isArray(gl.switched) ? gl.switched : [] },
@@ -330,7 +423,15 @@ async function admin(op, body, who){
     const d = s(body && body.date);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || !midnightUtc(d)) return { ok: false, code: 400, error: 'Pick a date (YYYY-MM-DD).' };
     const was = cutoffDateOf(st);
-    st.cutoff = { date: d, by: by, setAt: at }; logAdd(st, 'Go-live cutoff changed from ' + was + ' to ' + d + ' (12:00 AM Central).', by, at);
+    st.cutoff = Object.assign({}, obj(st.cutoff), { date: d, by: by, setAt: at }); logAdd(st, 'Go-live cutoff changed from ' + was + ' to ' + d + ' (12:00 AM Central).', by, at);
+    await writeState(st); resetCutoff(); try { await loadCutoff(true); } catch (e) {}
+    return view();
+  } else if (op === 'january') {   /* patch GOLIVE2 JANUARY: when "everything automatic waits for a person" ends — admin only, logged */
+    const d = s(body && body.date);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || !midnightUtc(d)) return { ok: false, code: 400, error: 'Pick a date (YYYY-MM-DD).' };
+    if (d <= cutoffDateOf(st)) return { ok: false, code: 400, error: 'The end must be after the go-live cutoff (' + cutoffDateOf(st) + ').' };
+    const was = januaryEndOf(st);
+    st.cutoff = Object.assign({}, obj(st.cutoff), { januaryEnd: d, januaryBy: by, januarySetAt: at }); logAdd(st, '"Everything automatic waits for approval" now ends ' + d + ' (was ' + was + '), 12:00 AM Central.', by, at);
     await writeState(st); resetCutoff(); try { await loadCutoff(true); } catch (e) {}
     return view();
   } else if (op === 'undo-backfill') {
@@ -341,4 +442,5 @@ async function admin(op, body, who){
   await writeState(st);
   return view();
 }
-module.exports = { KEY, TZ, DEFAULT_DATE, SWITCH, SWITCH_OFF, GOLIVE_AT, cutoffMs, cutoffDay, loadCutoff, resetCutoff, whenMs, earliest, isOld, live, withSource, sourceOf, refuseSend, cutoffDateOf, BACKFILL_TAG, GOLIVE_TAG, BATCH, _D, midnightUtc, localDay, isActive, isOpen, jobsWanted, planOf, announceText, staffRecipients, tick, view, admin };
+module.exports = { JANUARY_END, januaryEndOf, januaryEndMs, januaryEndDay, inJanuary, centralAt, auto, approvedSend, autoOf, januaryCard, expireCards, janLabel,
+  KEY, TZ, DEFAULT_DATE, SWITCH, SWITCH_OFF, GOLIVE_AT, cutoffMs, cutoffDay, loadCutoff, resetCutoff, whenMs, earliest, isOld, live, withSource, sourceOf, refuseSend, cutoffDateOf, BACKFILL_TAG, GOLIVE_TAG, BATCH, _D, midnightUtc, localDay, isActive, isOpen, jobsWanted, planOf, announceText, staffRecipients, tick, view, admin };

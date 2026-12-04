@@ -2,6 +2,7 @@
    Made-up people, jobs and customers; a mocked clock and a mocked cloud; nothing leaves the machine (Resend is only counted).
    Owner 12/2: "Feb 1 let's start doing automatically after 24 hours with no approval by admin or office".
    · before Feb 1 nothing is sent; after: an item 25 h old on a weekday is sent and logged ("Auto-approved after 24 h (no answer)")
+   · patch GOLIVE2 (owner 12/4): only items made on / after Feb 1 go by themselves; the thank-you + review request never does
    · due on a Saturday → Monday 8:00 AM Central; due after 6 PM → the next weekday 8:00 AM
    · a price change, a paid-ads draft and an item on ⏸ Hold are never sent; data-entry mode holds everything
    · the reminder ~4 h before: once per batch ("3 items go out automatically at 2:00 PM unless you stop them"), never twice
@@ -60,7 +61,8 @@ function seed(){
 const list = () => get('gc_approval_queue') || [];
 const item = id => list().find(x => x.id === id);
 async function q(id, made, o){
-  await C.queueApproval(Object.assign({ id, kind: 'thank_you', pid: 'P1', jobName: 'Sample Reroof', pm: { name: 'Demo PM', email: 'pm.demo' + DOM }, to: 'pat@sample-customer.test', subject: 'Thank you', html: '<p>Thanks!</p>' }, o || {}));
+  /* patch GOLIVE2: a plain customer e-mail (the thank-you is never auto-sent now — checked on its own in 1c) */
+  await C.queueApproval(Object.assign({ id, kind: 'document', pid: 'P1', jobName: 'Sample Reroof', pm: { name: 'Demo PM', email: 'pm.demo' + DOM }, to: 'pat@sample-customer.test', subject: 'Your papers', html: '<p>Here they are.</p>' }, o || {}));
   const l = list(); const x = l.find(y => y.id === id); x.createdAt = iso(made); x.updatedAt = iso(made); set('gc_approval_queue', JSON.stringify(l));
 }
 const run = (ms) => C.autoApproveDue({ now: ms });
@@ -71,7 +73,12 @@ await q('A0', CT(2027, 1, 28, 9));
 let r = await run(CT(2027, 1, 31, 12));
 ok('1. before Feb 1 (Sun Jan 31 noon): nothing is auto-sent, it says "not yet"', r.ok && r.notYet && r.sent === 0 && SENT.length === 0 && item('A0').status === 'waiting', r);
 r = await run(CT(2027, 2, 1, 9));
-ok('1b. a backlog item counts its 24 h from Feb 1: not sent on Mon Feb 1', r.sent === 0 && item('A0').status === 'waiting' && AA.dueAt(item('A0'), AA.cfgOf(null)) === CT(2027, 2, 2, 8), { r, due: iso(AA.dueAt(item('A0'), AA.cfgOf(null))) });
+ok('1b. a backlog item (made Jan 28) is not sent on Mon Feb 1 and has no due time (patch GOLIVE2: only items made on / after Feb 1)', r.sent === 0 && item('A0').status === 'waiting' && AA.dueAt(item('A0'), AA.cfgOf(null)) === 0, { r, due: AA.dueAt(item('A0'), AA.cfgOf(null)) });
+r = await run(CT(2027, 2, 2, 8, 5)); await run(CT(2027, 2, 15, 10));
+ok('1c. …nor Tue Feb 2 8 AM, nor two weeks later — it waits for a person', item('A0').status === 'waiting' && !item('A0').autoApproved && SENT.length === 0, { r, a0: item('A0').status });
+await q('TY', CT(2027, 2, 2, 10), { kind: 'thank_you', subject: 'Thank you', html: '<p>Thanks!</p>' });
+r = await run(CT(2027, 2, 15, 11));
+ok('1d. a thank-you + review request made Feb 2 is never sent by itself', item('TY').status === 'waiting' && !item('TY').autoApproved && SENT.length === 0 && AA.excluded(item('TY'), AA.cfgOf(null)) === 'review', { r, ty: item('TY').status });
 
 /* 2. 25 h old on a weekday */
 seed();

@@ -540,10 +540,10 @@ async function sign(event, pid, body){
   if (pm && okEmail(pm.email)) pmMail = await resend({ to: pm.email, from: 'GrayCo CRM <office@grayco-cs.com>', subject: 'Signed: ' + label + ' — ' + jobTag(p, T), area: 'area:Portal',
     html: shell(jobName, '<p>' + esc(name) + ' signed the ' + esc(label.toLowerCase()) + ' <b>' + esc(T(r.title)) + '</b>' + (r.amount != null ? ' (' + esc(usd(r.amount)) + ')' : '') + ' in the customer portal (' + esc(central(at)) + ').</p>' + (pickLine ? '<p><b>' + esc(pickLine.trim()) + '</b></p>' : '') + '<p>The signed copy is in the job\'s documents in the CRM.</p>') });
   const to = custEmail(p);
-  if (okEmail(to)) custMail = await resend({ to: to, replyTo: pm && /@grayco-cs\.com$/i.test(pm.email) ? pm.email : '', subject: 'Your signed ' + label.toLowerCase() + ' — ' + jobTag(p, T),
+  if (okEmail(to)) custMail = await require('./_lib/golive.js').auto('signed_copy', () => resend({ to: to, replyTo: pm && /@grayco-cs\.com$/i.test(pm.email) ? pm.email : '', subject: 'Your signed ' + label.toLowerCase() + ' — ' + jobTag(p, T),
     html: shell(jobName, '<p>Hi ' + esc(GN().hi(p)) + ',</p><p>Thank you! You signed <b>' + esc(T(r.title)) + '</b> in your GrayCo Portal. Your copy is attached and is always in your portal.</p><p>Questions? Call ' + esc(pm ? pm.name : 'us') + (pm && pm.phone ? ' at ' + esc(pm.phone) : '') + ' or the office at ' + OFFICE_PHONE + '.</p>'),
-    attachments: [{ filename: docName.replace(/[^\w .()-]+/g, '-'), content: pdf.toString('base64') }] });
-  return { status: 200, out: { ok: true, ref: sigId, copy: !!docRef, emailed: !!custMail.ok, pmTold: !!pmMail.ok } };
+    attachments: [{ filename: docName.replace(/[^\w .()-]+/g, '-'), content: pdf.toString('base64') }] }), { pid: p.id, jobName: jobName });   /* patch GOLIVE2 JANUARY: in January the signed copy is a ✅ Approvals card */
+  return { status: 200, out: { ok: true, ref: sigId, copy: !!docRef, emailed: !!custMail.ok && !custMail.january, pmTold: !!pmMail.ok } };
 }
 async function decline(event, pid, body){
   const id = s(body.id); if (!ID_RE.test(id)) return { status: 400, out: { ok: false, error: 'Bad request' } };

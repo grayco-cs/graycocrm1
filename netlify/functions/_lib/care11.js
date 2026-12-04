@@ -469,7 +469,7 @@ async function needsRun(t){
       try { const tok = await C.createFor(pid, 'needs reminder'); html = html.split('{{PORTAL_LINK}}').join(esc(C.linkFor(null, tok))); } catch (e) { html = html.split('{{PORTAL_LINK}}').join(esc(portalBase() + '/')); }
       try { html = await require('./brand.js').shellFor(html, { email: pmU && pmU.email, name: pmU && pmU.name }); } catch (e) {}
       let subj = m.subject; try { subj = C.withJob(subj, p); } catch (e) {}
-      const rr = await GL().withSource(rOldest, () => resend({ from: 'GrayCo Construction Services Portal <portal@grayco-cs.com>', reply_to: C.replyToFor ? C.replyToFor(pmU && pmU.email, 'portal') : replyTo(), to: [email], subject: subj, html: html, headers: { 'X-GrayCo-CRM': 'customer-needs-reminder' } }), 'request');
+      const rr = await GL().auto('cneeds_remind', () => GL().withSource(rOldest, () => resend({ from: 'GrayCo Construction Services Portal <portal@grayco-cs.com>', reply_to: C.replyToFor ? C.replyToFor(pmU && pmU.email, 'portal') : replyTo(), to: [email], subject: subj, html: html, headers: { 'X-GrayCo-CRM': 'customer-needs-reminder' } }), 'request'), { pid: pid, jobName: s(p.name), sourceAt: rOldest });   /* patch GOLIVE2 JANUARY: a card in January */
       if (rr.ok) { r0.s2 = nowIso(); out.sent++; }
     }
     if (ageD >= 7 && !r0.todo) {

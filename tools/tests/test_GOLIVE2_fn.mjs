@@ -174,7 +174,7 @@ const mailTo = e => MAIL.filter(x => [].concat(x.to || []).indexOf(e) >= 0);
     ok(G.isOld(a) && !G.isOld(b), 'paid off Dec 20 → no thank-you; paid off Jan 8 (last payment) → the thank-you text goes on ✅ Approvals', { a: iso(a), b: iso(b) });
   }
 
-  console.log('5. estimate follow-up TEXTS — day 3 and day 7, weekends → Monday 8 AM, quiet hours → 7 AM');
+  console.log('5. estimate follow-up TEXTS (from Feb 1 — they go by themselves) — day 3 and day 7, weekends → Monday 8 AM, quiet hours → 7 AM');
   async function estWorld(sentAt, extra){
     world();
     setKv('projects', [Object.assign({ id: 'P-est', name: 'Newman Kitchen', client: 'Cara Newman', clientPhone: '9015557301', clientEmail: 'cara@example.com', status: 'estimate sent', pm: 'Pat Miller', createdAt: '2027-01-02T15:00:00Z' }, extra || {})]);
@@ -182,48 +182,48 @@ const mailTo = e => MAIL.filter(x => [].concat(x.to || []).indexOf(e) >= 0);
   }
   const tick = async when => { T = CT(when); P.reset(); return ET.run({ now: T }); };
   {
-    await estWorld(CT('2027-01-05 10:00'));   /* Tue */
-    await tick('2027-01-07 10:00'); ok(!SMS.length, 'Jan 7: nothing yet');
-    const r8 = await tick('2027-01-08 10:00');
+    await estWorld(CT('2027-02-02 10:00'));   /* Tue */
+    await tick('2027-02-04 10:00'); ok(!SMS.length, 'Feb 4: nothing yet');
+    const r8 = await tick('2027-02-05 10:00');
     const t1 = (smsTo('9015557301')[0] || {}).Body || '';
-    ok(smsTo('9015557301').length === 1, 'Fri Jan 8 (day 3): one text', r8);
+    ok(smsTo('9015557301').length === 1, 'Fri Feb 5 (day 3): one text', r8);
     ok(/^Hi Cara, just checking in on your GrayCo estimate for Newman Kitchen\. You can review and sign it here: https:\/\/portal\.grayco-cs\.com\/#t=\S+\. Questions\? Reply here or call Pat Miller at \(901\) 555-2003\.$/.test(t1), 'the wording: first name, the job, the portal link, the PM (by role on the job) and the PM\'s WORK phone', t1);
     ok(t1.indexOf('555-9993') < 0 && SMS[0].From === '+19015550000', 'never the PM\'s personal cell; from the GrayCo number', SMS[0].From);
     ok(!queue().length && !MAIL.length, 'no approval card, no e-mail (the old day 2 / 5 / 10 e-mails are gone)', queue());
-    await tick('2027-01-08 15:00'); await tick('2027-01-11 10:00'); ok(smsTo('9015557301').length === 1, 'nothing more until day 7');
-    await tick('2027-01-12 10:00'); ok(smsTo('9015557301').length === 2, 'Tue Jan 12 (day 7): the second text');
-    await tick('2027-01-20 10:00'); await tick('2027-02-02 10:00'); ok(smsTo('9015557301').length === 2, 'never a third');
+    await tick('2027-02-05 15:00'); await tick('2027-02-08 10:00'); ok(smsTo('9015557301').length === 1, 'nothing more until day 7');
+    await tick('2027-02-09 10:00'); ok(smsTo('9015557301').length === 2, 'Tue Feb 9 (day 7): the second text');
+    await tick('2027-02-17 10:00'); await tick('2027-03-02 10:00'); ok(smsTo('9015557301').length === 2, 'never a third');
   }
   {
-    await estWorld(CT('2027-01-06 10:00'));   /* Wed → day 3 = Sat Jan 9 */
-    await tick('2027-01-09 10:00'); await tick('2027-01-10 12:00'); ok(!SMS.length, 'day 3 on a Saturday: held (Sat / Sun nothing)');
-    await tick('2027-01-11 07:59'); ok(!SMS.length, 'Mon 7:59 AM: not yet');
-    await tick('2027-01-11 08:00'); ok(smsTo('9015557301').length === 1, 'Mon Jan 11 8:00 AM: sent');
+    await estWorld(CT('2027-02-03 10:00'));   /* Wed → day 3 = Sat Feb 6 */
+    await tick('2027-02-06 10:00'); await tick('2027-02-07 12:00'); ok(!SMS.length, 'day 3 on a Saturday: held (Sat / Sun nothing)');
+    await tick('2027-02-08 07:59'); ok(!SMS.length, 'Mon 7:59 AM: not yet');
+    await tick('2027-02-08 08:00'); ok(smsTo('9015557301').length === 1, 'Mon Feb 8 8:00 AM: sent');
   }
   {
-    await estWorld(CT('2027-01-04 21:00'));   /* Mon 9 PM → day 3 = Thu 9 PM (quiet) */
-    await tick('2027-01-07 21:30'); await tick('2027-01-08 06:59'); ok(!SMS.length, 'day 3 at 9 PM: held through quiet hours');
-    await tick('2027-01-08 07:00'); ok(smsTo('9015557301').length === 1, 'Fri 7:00 AM: sent');
+    await estWorld(CT('2027-02-01 21:00'));   /* Mon 9 PM → day 3 = Thu 9 PM (quiet) */
+    await tick('2027-02-04 21:30'); await tick('2027-02-05 06:59'); ok(!SMS.length, 'day 3 at 9 PM: held through quiet hours');
+    await tick('2027-02-05 07:00'); ok(smsTo('9015557301').length === 1, 'Fri 7:00 AM: sent');
   }
   {
-    await estWorld(CT('2027-01-05 10:00'), { status: 'approved', contractSignedAt: '2027-01-06T15:00:00Z' });
-    await tick('2027-01-08 10:00'); ok(!SMS.length, 'signed before day 3: no text');
+    await estWorld(CT('2027-02-02 10:00'), { status: 'approved', contractSignedAt: '2027-02-03T15:00:00Z' });
+    await tick('2027-02-05 10:00'); ok(!SMS.length, 'signed before day 3: no text');
   }
   {
     await estWorld(CT('2026-12-29 10:00'));
-    await tick('2027-01-04 10:00'); await tick('2027-01-05 10:00'); await tick('2027-02-02 10:00'); ok(!SMS.length, 'an estimate sent Dec 29 (before the cutoff): never a text');
+    await tick('2027-02-01 10:00'); await tick('2027-02-02 10:00'); await tick('2027-03-02 10:00'); ok(!SMS.length, 'an estimate sent Dec 29 (before the cutoff): never a text');
   }
 
   console.log('6. STOP and 🔕 block the text — the portal still updates');
   {
-    await estWorld(CT('2027-01-05 10:00'));
-    setKv('gc_sms_state', { optout: { '9015557301': { at: '2027-01-06' } } });
-    const r = await tick('2027-01-08 10:00');
+    await estWorld(CT('2027-02-02 10:00'));
+    setKv('gc_sms_state', { optout: { '9015557301': { at: '2027-02-03' } } });
+    const r = await tick('2027-02-05 10:00');
     ok(!SMS.length && r.blocked === 1 && /STOP/.test(JSON.stringify(r.details)), 'texted STOP → no estimate text', r);
-    await estWorld(CT('2027-01-05 10:00'));
+    await estWorld(CT('2027-02-02 10:00'));
     setKv('gc_contact_prefs', { people: { 'customer:C-1': { kind: 'customer', id: 'C-1', name: 'Cara Newman', emails: ['cara@example.com'], phones: ['9015557301'], email: { off: true }, text: { off: true } } } });
     CP.reset();
-    const r2 = await tick('2027-01-08 10:00');
+    const r2 = await tick('2027-02-05 10:00');
     ok(!SMS.length && /🔕/.test(JSON.stringify(r2.details)), '🔕 texts off → no estimate text', r2);
     const sr = (getKv('gc_sign_requests') || [])[0] || {};
     ok(sr.status === 'pending' && C.estViewed !== undefined, 'the estimate is still on their portal (its request stays pending / visible)', sr.status);
@@ -244,13 +244,13 @@ const mailTo = e => MAIL.filter(x => [].concat(x.to || []).indexOf(e) >= 0);
     ok(rw2.ok && rw2.posted && !MAIL.length && (getKv('gc_portal_auto_posts') || []).length === 3, 'the weekly update (no 🔕) is posted on the portal and never e-mailed', rw2);
   }
 
-  console.log('7. a receipt for a hand-typed payment — once, only for payments on / after the cutoff');
+  console.log('7. a receipt for a hand-typed payment (February) — once, only for payments on / after the cutoff');
   {
-    world(); T = CT('2027-01-06 10:00');
+    world(); T = CT('2027-02-03 10:00');
     setKv('projects', [{ id: 'P-pay', name: 'Payne Fence', client: 'Paul Payne', clientEmail: 'paul@example.com', status: 'active', pm: 'Pat Miller', createdAt: '2027-01-02T15:00:00Z' }]);
     setKv('invs', [
       { id: 'INV-1', pid: 'P-pay', projectId: 'P-pay', num: '2001', amount: 1000, amt: 1000, status: 'partial', date: '2027-01-03', createdAt: '2027-01-03T15:00:00Z', client: 'Paul Payne', clientEmail: 'paul@example.com',
-        payments: [{ id: 'PAY-typed', amt: 400, date: '2027-01-06', method: 'check', by: 'Office' }, { id: 'PAY-old', amt: 100, date: '2026-12-28', method: 'cash' }, { id: 'GIFT_x', amount: 25, date: '2027-01-06', method: 'gift code' }] }]);
+        payments: [{ id: 'PAY-typed', amt: 400, date: '2027-02-03', method: 'check', by: 'Office' }, { id: 'PAY-old', amt: 100, date: '2026-12-28', method: 'cash' }, { id: 'GIFT_x', amount: 25, date: '2027-02-03', method: 'gift code' }] }]);
     const r1 = await C.receiptSweep({ now: T });
     const m = mailTo('paul@example.com');
     ok(m.length === 1 && /Payment received/.test(m[0].subject) && /\$400\.00/.test(m[0].html), 'the typed $400 check → one receipt e-mail (the payment-receipt path)', { r1, subj: m.map(x => x.subject) });
@@ -258,7 +258,7 @@ const mailTo = e => MAIL.filter(x => [].concat(x.to || []).indexOf(e) >= 0);
     const r2 = await C.receiptSweep({ now: T + 3600e3 });
     ok(mailTo('paul@example.com').length === 1 && r2.already >= 1, 'the next hour: not again', r2);
     ok(!m.some(x => /\$100\.00 /.test(x.html)) && !m.some(x => /\$25\.00/.test(x.html)), 'no receipt for the Dec 28 payment (before go-live) or the gift code');
-    T = CT('2027-01-09 10:00');   /* Saturday */
+    T = CT('2027-02-06 10:00');   /* Saturday */
     const r3 = await C.receiptSweep({ now: T });
     ok(r3.later, 'Saturday: no receipts (they go Monday)', r3);
   }
@@ -279,6 +279,125 @@ const mailTo = e => MAIL.filter(x => [].concat(x.to || []).indexOf(e) >= 0);
     await C.crmData(true);
     await CARE.needsRun(T);
     ok(!queue().some(x => x.kind === 'cneeds_remind'), 'a photos-only request: no reminder (portal only)', queue().map(x => x.kind));
+  }
+
+  console.log('10. JANUARY (owner 12/4: "first month january i want everything automatic to go to approvals and then february lets roll")');
+  {
+    const jan = () => queue().filter(x => x.meta && x.meta.january === true);
+    T = CT('2027-01-08 10:00');
+    ok(G.inJanuary(CT('2027-01-01 00:00')) && G.inJanuary(CT('2027-01-31 23:59')) && !G.inJanuary(CT('2027-02-01 00:00')) && !G.inJanuary(CT('2026-12-31 23:59')), 'January = Jan 1 12:00 AM to Feb 1 12:00 AM Central');
+    {   /* admin-viewable, stored with the cutoff, admin-changeable, logged */
+      let st = {}; const g0 = G._D.kvGet, p0 = G._D.kvPut; G._D.kvGet = async () => st; G._D.kvPut = async (k, v) => { st = v; return true; };
+      const v = await G.view();
+      ok(v.january && v.january.from === '2027-01-01' && v.january.until === '2027-02-01' && /waits on ✅ Approvals/.test(v.january.say) && /STOP \/ HELP/.test(v.january.say), 'Admin → ⚡ Automations → Go-live shows the January window and the exceptions', v.january);
+      const r = await G.admin('january', { date: '2027-02-08' }, { name: 'Admin Person' });
+      ok(r.ok && r.january.until === '2027-02-08' && st.cutoff.januaryEnd === '2027-02-08' && /ends 2027-02-08 \(was 2027-02-01\)/.test(st.log[0].what), 'an admin moves the end (stored with the cutoff, logged)', { j: r.january, log: st.log && st.log[0] });
+      const bad = await G.admin('january', { date: '2026-12-20' }, { name: 'x' });
+      ok(!bad.ok && bad.code === 400, 'an end before the cutoff is refused', bad);
+      G._D.kvGet = g0; G._D.kvPut = p0; G.resetCutoff(); await G.loadCutoff(true);
+      ok(G.januaryEndDay() === '2027-02-01', 'back to the default (Feb 1)');
+    }
+    /* a. the estimate follow-up texts → cards on Jan 8 and Jan 12, nothing texted */
+    await estWorld(CT('2027-01-05 10:00'));
+    let r = await tick('2027-01-08 10:00');
+    let j = jan();
+    ok(!SMS.length && j.length === 1 && j[0].channel === 'sms' && j[0].kind === 'jan_estimate_followup' && /^Hi Cara, just checking in on your GrayCo estimate for Newman Kitchen\./.test(j[0].text) && j[0].status === 'waiting', 'Jan 8 (day 3): the estimate text is a ✅ Approvals card — nothing texted', { r, j, sms: SMS.length });
+    ok(((getKv('gc_est_texts') || [])[0] || {}).sent[0].how === 'approval card (January)' && r.carded === 1, 'recorded as "approval card (January)"', getKv('gc_est_texts'));
+    await tick('2027-01-08 15:00'); ok(jan().length === 1, 'no second card for the same step');
+    await tick('2027-01-12 10:00'); j = jan();
+    ok(!SMS.length && j.length === 2, 'Jan 12 (day 7): the second card', j.map(x => x.id));
+    /* a person approves one → sent exactly as written */
+    const ap = await C.aqSend(j[0], iso(T));
+    ok(ap.ok && SMS.length === 1 && SMS[0].Body === j[0].text && SMS[0].To === '+19015557301', 'approved → the text goes, word for word', { ap, sms: SMS.map(x => x.Body) });
+    /* b. a payment receipt → a card (same id: one receipt per payment), sent when approved */
+    world(); T = CT('2027-01-06 10:00');
+    setKv('projects', [{ id: 'P-pay', name: 'Payne Fence', client: 'Paul Payne', clientEmail: 'paul@example.com', status: 'active', pm: 'Pat Miller', createdAt: '2027-01-02T15:00:00Z' }]);
+    setKv('invs', [{ id: 'INV-1', pid: 'P-pay', projectId: 'P-pay', num: '2001', amount: 1000, amt: 1000, status: 'partial', date: '2027-01-03', createdAt: '2027-01-03T15:00:00Z', client: 'Paul Payne', clientEmail: 'paul@example.com',
+      payments: [{ id: 'PAY-typed', amt: 400, date: '2027-01-06', method: 'check', by: 'Office' }] }]);
+    let rs = await C.receiptSweep({ now: T });
+    j = jan();
+    ok(!MAIL.length && rs.carded === 1 && j.length === 1 && j[0].kind === 'receipt' && /PAY-typed/.test(j[0].id) && /\$400\.00/.test(j[0].html), 'a hand-typed payment on Jan 6: the receipt is a card, not e-mailed', { rs, j: j.map(x => x.id) });
+    rs = await C.receiptSweep({ now: T + 3600e3 });
+    ok(jan().length === 1 && rs.already === 1 && !MAIL.length, 'the next hour: no second card', rs);
+    const ar = await C.aqSend(jan()[0], iso(T));
+    ok(ar.ok && mailTo('paul@example.com').length === 1 && /Payment received/.test(mailTo('paul@example.com')[0].subject), 'approved → the receipt e-mail goes (as the automation made it)', { ar, m: MAIL.map(x => x.subject) });
+    /* c. a lead's first text (website) → a card */
+    world(); T = CT('2027-01-07 10:00');
+    let wa = null; try { wa = await SA.webAsk('9015557400', { leadId: 'LI-1', name: 'Lena Lead', svc: 'Roof repair' }); } catch (e) { wa = { error: e.message }; }
+    j = jan();
+    ok(!SMS.length && j.length === 1 && j[0].kind === 'jan_lead_qualify_text' && /We got your request from our website/.test(j[0].text), 'a new website lead\'s first text → a card', { wa, j });
+    /* d. the other automatic kinds through the same door (golive.auto) — each a card, nothing sent */
+    world(); T = CT('2027-01-11 10:00');
+    const RS = (to, subject, extra) => fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: 'Bearer re-test', 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ from: 'GrayCo <portal@grayco-cs.com>', to: [to], subject, html: '<p>' + subject + '</p>' }, extra || {})) });
+    const kinds = [
+      ['welcome_welcome', () => SA.sendC('9015557501', 'Hi Wes, welcome to GrayCo …', 'customer')],
+      ['welcome_appt', () => SA.sendC('9015557502', 'Your site visit is Tue 9:00 AM …', 'customer')],
+      ['signed_copy', () => RS('sig@example.com', 'Your signed contract — X', { attachments: [{ filename: 'Signed.pdf', content: Buffer.from('%PDF-1.4 test').toString('base64') }] })],
+      ['final_reminder', () => RS('fin@example.com', 'Reminder: final invoice #7')],
+      ['cneeds_remind', () => RS('need@example.com', 'We still need your adjuster info')],
+      ['lead_good_text', () => SA.sendC('9015557503', 'Hi, a project manager will reach out to you shortly.', 'customer')]];
+    for (const [k, f] of kinds) await G.auto(k, f, { key: k });
+    j = jan();
+    ok(!SMS.length && !MAIL.length && j.length === kinds.length && kinds.every(([k]) => j.some(x => x.kind === 'jan_' + k && x.status === 'waiting')), 'welcome, appointment notice, signed copy, final-invoice reminder, "we need" reminder, lead GOOD text: each a waiting card, nothing sent', j.map(x => x.kind));
+    ok(j.every(x => x.steps[0] === 'admin' && x.officeOk === true && /^🗓 January — /.test(x.title)), 'each says "🗓 January — …"; an admin or the office approves it', j.map(x => x.title));
+    const sc = j.find(x => x.kind === 'jan_signed_copy'); await C.aqSend(sc, iso(T));
+    ok(mailTo('sig@example.com').length === 1 && (mailTo('sig@example.com')[0].attachments || []).length === 1, 'the signed copy, approved, goes WITH its PDF', mailTo('sig@example.com').map(x => (x.attachments || []).length));
+    /* invoice e-mails, past-due reminders and the thank-you are approval cards anyway; in January even the "send without approval" setting can't skip that */
+    process.env.PORTAL_AUTO_EMAIL = '1';
+    ok(C.approvalNeeded('portal_link') === true && C.approvalNeeded('invoice') === true, 'January: "no approval needed" (PORTAL_AUTO_EMAIL) is ignored — everything waits for a person');
+    delete process.env.PORTAL_AUTO_EMAIL;
+    /* e. the exceptions still go at once */
+    SMS.length = 0; MAIL.length = 0; const n0 = jan().length;
+    await G.auto('x', () => CQ.run('reply', () => SA.sendC('9015557601', 'GrayCo: reply STOP to opt out, HELP for help.', 'reply')));
+    await G.auto('x', () => CQ.run('reply', () => RS('code@example.com', 'Your GrayCo sign-in code')));
+    await G.auto('x', () => SA.sendC('9015557602', '🚨 We got your emergency — the on-call team is calling you now.', 'emergency'));
+    await SA.sendC('9015557603', 'Sorry we missed your call — reply here or we will call you back.', 'customer');   /* the missed-call text-back (not automatic-to-approve) */
+    await SA.sendC('9015557604', 'Our hours are 8–5, Mon–Fri.', 'customer');   /* a text auto-answer to the customer's own text */
+    await SA.sendC('9015552003', 'New lead for you', 'staff');
+    ok(SMS.length === 5 && MAIL.length === 1 && jan().length === n0, 'STOP / HELP reply, sign-in code, emergency text, missed-call text-back, text auto-answer, staff alert: all go at once (no card)', { sms: SMS.map(x => x.To), mail: MAIL.length, cards: jan().length - n0 });
+    /* f. the 1-hour reminder card carries its deadline and expires after the appointment */
+    world(); T = CT('2027-01-12 08:55');
+    const appt = CT('2027-01-12 10:00');
+    await G.auto('welcome_reminder', () => SA.sendC('9015557701', 'Reminder: GrayCo is coming at 10:00 AM today.', 'customer'), { expiresAt: appt, expireWhy: 'the appointment time passed', key: 'R1' });
+    await G.auto('welcome_appt', () => SA.sendC('9015557702', 'Your site visit is Tue Jan 12 at 9:30 AM.', 'customer'), { expiresAt: CT('2027-01-12 09:30'), expireWhy: 'the appointment time passed', key: 'A1' });
+    j = jan();
+    const rem = j.find(x => x.kind === 'jan_welcome_reminder');
+    ok(rem && rem.meta.expiresAt === iso(appt) && /approve before Tue, Jan 12, 10:00 AM/.test(rem.title) && rem.priority === 'high', 'the 1-hour reminder card carries its deadline ("approve before Tue, Jan 12, 10:00 AM")', rem && rem.title);
+    let sw = await C.autoApproveDue({ now: CT('2027-01-12 09:45'), cfg: {} });
+    ok(jan().find(x => x.kind === 'jan_welcome_appt').status === 'rejected' && jan().find(x => x.kind === 'jan_welcome_reminder').status === 'waiting', '9:45: the 9:30 appointment notice expired; the 10:00 reminder still waits', jan().map(x => [x.kind, x.status]));
+    sw = await C.autoApproveDue({ now: CT('2027-01-12 10:05'), cfg: {} });
+    const remX = jan().find(x => x.kind === 'jan_welcome_reminder');
+    ok(remX.status === 'rejected' && remX.meta.expired && /Expired — the appointment time passed/.test(remX.reason) && !SMS.length, '10:05: the reminder expired (never sent late)', { st: remX.status, reason: remX.reason });
+    T = CT('2027-01-12 10:10');
+    const late = await C.aqSend(rem, iso(T));
+    ok(late.ok === false && late.expired && !SMS.length, 'a person approving it after the appointment: refused — "Expired … Not sent"', late);
+    /* auto-queue appointment confirmations (the CRM page) in January: never "at once" after the first approved one */
+    {
+      world(); T = CT('2027-01-12 08:00');
+      setKv('projects', [{ id: 'P-ap', name: 'Appt House', client: 'Ann Appt', clientEmail: 'annappt@example.com', clientPhone: '9015557801', status: 'active', pm: 'Pat Miller', type: 'residential', auto: { apptAuto: true }, createdAt: '2027-01-05T15:00:00Z' }]);
+      await C.crmData(true);
+      const AQm = require(path.join(SRC, '_lib/auto-queue.js'));
+      const I = { crmData: C.crmData, findProject: C.findProject, pmOf: C.pmOf, queueApproval: C.queueApproval, kvListRead: C.kvListRead, kvListUpdate: C.kvListUpdate, aqSend: C.aqSend, AQ_KEY: C.AQ_KEY };
+      const qr = await AQm.queue({ kind: 'appt_confirm', projectId: 'P-ap', ref: 'S1_20270112930', apptAt: '2027-01-12 9:30 AM', sourceAt: iso(T), subject: 'Your site visit Tue 9:30 AM', html: '<p>See you Tue 9:30 AM</p>', title: '📅 Confirm' }, { email: 'pat@grayco-cs.com', name: 'Pat Miller' }, I);
+      const it = queue().find(x => x.kind === 'appt_confirm');
+      ok(qr.out && qr.out.queued && !qr.out.sent && it && it.status === 'waiting' && !MAIL.length && !SMS.length, 'January: an appointment confirmation on a job set to "send appointment messages by themselves" waits on ✅ Approvals', { out: qr.out, st: it && it.status });
+      ok(it && it.meta.expiresAt === iso(CT('2027-01-12 09:30')), 'it carries the appointment time as its deadline (Tue 9:30 AM)', it && it.meta);
+      await C.autoApproveDue({ now: CT('2027-01-12 09:31'), cfg: {} });
+      const it2 = queue().find(x => x.kind === 'appt_confirm');
+      ok(it2.status === 'rejected' && /Expired/.test(it2.reason) && !MAIL.length, '9:31: expired — never sent late', { st: it2.status, r: it2.reason });
+    }
+    /* g. February: everything runs as designed */
+    await estWorld(CT('2027-01-30 10:00'));   /* Sat */
+    r = await tick('2027-02-01 10:00'); ok(!SMS.length && !jan().length, 'Mon Feb 1: not yet (day 3 is Tue Feb 2)', r);
+    r = await tick('2027-02-02 10:00');
+    ok(smsTo('9015557301').length === 1 && !jan().length && r.sent === 1, 'Tue Feb 2: the new estimate follow-up text goes by itself (no card)', r);
+    /* h. a January card is still never auto-sent */
+    world(); T = CT('2027-01-20 10:00');
+    await G.auto('final_reminder', () => RS('fin@example.com', 'Reminder: final invoice #9'), { key: 'F9' });
+    const jc = jan()[0];
+    ok(AA.excluded(jc, AA.cfgOf({})) === 'january' && AA.dueAt(jc, AA.cfgOf({})) === 0, 'a January card: "a person approves or dismisses it", no due time');
+    for (const w of ['2027-02-01 10:00', '2027-02-02 10:00', '2027-02-10 10:00']) await C.autoApproveDue({ now: CT(w), cfg: {} });
+    ok(jan()[0].status === 'waiting' && !MAIL.length, 'Feb 1, Feb 2, Feb 10: the January card is still waiting for a person', jan()[0].status);
   }
 
   console.log('9. the go-live SWITCH list');
