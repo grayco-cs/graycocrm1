@@ -1,0 +1,9 @@
+user-agent: Baiduspider
+Disallow: /
+User-agent: *
+Disallow: /activedit
+Disallow: /admin
+Disallow: /search.aspx
+Disallow: /RSS.aspx
+Disallow: /rss.aspx
+Crawl-delay: 10

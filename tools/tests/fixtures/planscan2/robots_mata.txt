@@ -1,0 +1,7 @@
+User-agent: *
+Disallow: /friend/
+Disallow: /500.aspx
+Disallow: /*?*print=
+Disallow: /*?*redir=
+
+sitemap: https://www.matatransit.com/sitemap.xml

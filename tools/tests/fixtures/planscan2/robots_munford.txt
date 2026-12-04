@@ -1,0 +1,6 @@
+User-agent: *
+Crawl-delay: 1
+Disallow: /search-site
+Disallow: /*?pager=
+Disallow: /*?s=
+Disallow: /documents/page/*/

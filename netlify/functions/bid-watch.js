@@ -103,8 +103,29 @@ const SOURCES = [
   { id: 'mha', name: 'Memphis Housing Authority — procurement solicitations', label: 'Memphis Housing Authority', owner: 'Memphis Housing Authority', city: 'Memphis', state: 'TN', auto: true, kind: 'links', docs: true, url: 'https://www.mha-tn.org/Procurement.aspx' },
   { id: 'ms-bob', name: 'Mississippi DFA Bureau of Building — construction solicitations', label: 'State of MS (Bureau of Building)', owner: 'Mississippi DFA, Bureau of Building, Grounds & Real Property Mgmt', city: 'Jackson', state: 'MS', auto: true, kind: 'links', hrefRe: /\/Bids\/[^"]*\.pdf/i, url: 'https://www.dfa.ms.gov/construction-solicitations-bid-tabs' },
   { id: 'ar-dba', name: 'Arkansas Division of Building Authority — bid announcements', label: 'State of AR (Building Authority)', owner: 'Arkansas Division of Building Authority', city: 'Little Rock', state: 'AR', auto: true, kind: 'links', hrefRe: /Advertisement-[^\/]*\.(doc|docx|pdf)/i, url: 'https://sas.arkansas.gov/building-authority/bid-announcements/' },
+  /*PLANSCAN2*/ /* owner 12/4: "i feel like we have a lot more public and other planrooms we can be scanning for new leads — as a prime GC".
+     Each page below was fetched from the build container on 2026-12-04 with our user agent: robots.txt first (all allow the
+     page; Lakeland / Jonesboro ask a Crawl-delay of 10 s — we read one page per run), then the page itself; none needs a login
+     and none has terms against automated reading. 'apptegy' = an Apptegy site whose bids are accordion panels kept as JSON in
+     the page; 'blocks' = one card / list per bid, read with the patterns on the entry (parseBlocks). */
+  { id: 'arlington', name: 'Town of Arlington — bids and RFQs', label: 'Town of Arlington', owner: 'Town of Arlington', city: 'Arlington', state: 'TN', auto: true, kind: 'apptegy', url: 'https://www.townofarlington.org/page/bids-and-rfqs' },
+  { id: 'lakeland', name: 'City of Lakeland — bid postings', label: 'City of Lakeland', owner: 'City of Lakeland', city: 'Lakeland', state: 'TN', auto: true, kind: 'civic', url: 'https://www.lakelandtn.gov/bids.aspx' },
+  { id: 'munford', name: 'City of Munford — current solicitations and requests for quotes', label: 'City of Munford', owner: 'City of Munford', city: 'Munford', state: 'TN', auto: true, kind: 'blocks',
+    url: 'https://www.munford.com/current-sealed-submission-solicitations-and-requests-for-quotes/',
+    blocks: { split: /<div class="teaser\b/i, titleRe: [/entry-title[^>]*>[\s\S]*?<a\b[^>]*>([\s\S]*?)<\/a>/i], postedRe: /Posted on\s+([A-Za-z]{3,9}\.?\s+\d{1,2},?\s+\d{4})/i, maxAgeDays: 120 } },
+  { id: 'fayette-county', name: 'Fayette County TN — public notices (county and its towns\' bids)', label: 'Fayette County TN', owner: 'Fayette County, TN (public notice)', city: 'Somerville', state: 'TN', auto: true, kind: 'blocks',
+    url: 'https://fayettetn.us/contact/public-notices/', blocks: { split: /<div class="item col-md-\d/i, titleRe: [/class="pe-label"[^>]*>([\s\S]*?)<\/div>/i] } },
+  { id: 'jonesboro', name: 'City of Jonesboro AR — bid postings', label: 'City of Jonesboro', owner: 'City of Jonesboro', city: 'Jonesboro', state: 'AR', auto: true, kind: 'civic', url: 'https://www.jonesboroar.gov/bids.aspx' },
+  { id: 'uofm', name: 'University of Memphis — bid openings (Procurement and Contract Services)', label: 'University of Memphis', owner: 'University of Memphis', city: 'Memphis', state: 'TN', auto: true, kind: 'blocks',
+    url: 'https://umwa.memphis.edu/bid_openings/index.php/main/report',
+    blocks: { split: /<ul class="listitem">/i, drop: /<li><strong>Procurement Agent[\s\S]*?<\/li>/gi, numRe: /<strong>Bid Number<\/strong>\s*:\s*([A-Z]{2,}\d{3,})/i, dueRe: /<strong>Date<\/strong>\s*:\s*([^<]+)/i,
+      titleRe: [/<strong>Bid Number<\/strong>\s*:\s*[A-Z]{2,}\d{3,}\s+([^<]{6,})/i, /Project:\s*([^<\n]{6,}?)\s*(?:SBC No|\n|<)/i, /<strong>Description<\/strong>\s*:\s*([^<\n]{6,140})/i], need: /./ } },
+  { id: 'mata', name: 'MATA (Memphis Area Transit Authority) — current solicitations', label: 'MATA', owner: 'Memphis Area Transit Authority', city: 'Memphis', state: 'TN', auto: true, kind: 'links', noComments: true, url: 'https://www.matatransit.com/doing-business/' },
+  { id: 'astate', name: 'Arkansas State University — bids, RFPs and results', label: 'Arkansas State University', owner: 'Arkansas State University', city: 'Jonesboro', state: 'AR', auto: true, kind: 'links',
+    url: 'https://kb.astate.edu/books/current-bids-legal-notice-bid-results/page/bids-rfp-and-results' },
   /* e-mail alerts only */
-  { id: 'mlgw', name: 'MLGW — Bid Notification System / iSupplier', label: 'MLGW', auto: false, how: 'Register in MLGW\'s Bid Notification System (contracted services) and iSupplier Portal (materials); use leads@grayco-cs.com as the contact e-mail.' },
+  { id: 'mlgw', name: 'MLGW — Bid Notification System / iSupplier', label: 'MLGW', auto: false, url: 'https://www.mlgw.com/purchasingcontracting',
+    how: 'MLGW\'s bid list is behind a sign-in (public.mlgw.org/bidtracker is a log-in page), so it is not read here. mlgw.com/purchasingcontracting → Current Bid Solicitations → MLGW Bid Notification Service (https://public.mlgw.org/bidtracker/) → New Users: create an account with leads@grayco-cs.com; to bid, also register on the MLGW iSupplier Portal (New Suppliers) linked on that page.' },
   /*PLANSCAN*/ { id: 'central-bidding', name: 'Central Bidding — Mississippi / Arkansas / Alabama agencies (centralbidding.com)', label: 'Central Bidding', auto: false, url: 'https://www.centralbidding.com/register/',
     how: 'Its bid lists need a sign-in, so they are not read here. centralbidding.com → Register Now: vendor account with leads@grayco-cs.com as the e-mail. E-mail bid notifications come with a paid subscription (its Pricing page, 11/2026: $99–$109 a month, $499–$549 for 6 months or $899 a year). Then pick the Mississippi agencies (City of Southaven, City of Olive Branch, DeSoto County…) and the construction / roofing categories, with notifications to leads@grayco-cs.com.' },
   { id: 'southaven', name: 'City of Southaven — Central Bidding', label: 'Southaven', auto: false, how: 'Central Bidding vendor account (see “Central Bidding”), follow City of Southaven, notification e-mail leads@grayco-cs.com.' },
@@ -112,37 +133,38 @@ const SOURCES = [
   { id: 'desoto-central', name: 'DeSoto County — Central Bidding documents', label: 'DeSoto County', auto: false, how: 'Follow DeSoto County on Central Bidding (see “Central Bidding”) for bid packages; notification e-mail leads@grayco-cs.com.' },
   /*PLANSCAN*/ { id: 'wt-planroom', name: 'West Tennessee Plan Room (wtplanroom.com, Jackson TN)', label: 'WT plan room', auto: false, url: 'https://wtplanroom.com/',
     how: 'Members only (password protected), so it is not read here. wtplanroom.com → New Account, or call the plan room: a subscription is $65 a quarter (its Services/Rates page, 11/2026) and brings the weekly bulletin (published each Tuesday) by e-mail. Ask for the bulletin to go to leads@grayco-cs.com (one subscription may send it to several addresses).' },
-  { id: 'arbuy', name: 'Arkansas — ARBuy / state eProcurement', label: 'State of AR', auto: false, how: 'Register (free) in ARBuy with your NIGP codes for roofing / building construction / repair; notification e-mail leads@grayco-cs.com.' },
-  { id: 'ms-magic', name: 'Mississippi — MAGIC procurement', label: 'State of MS', auto: false, how: 'Register (free) as a MAGIC supplier with the construction / roofing product codes; notification e-mail leads@grayco-cs.com.' },
+  /*PLANSCAN2*/ { id: 'arbuy', name: 'Arkansas — state eProcurement (SAP Ariba; replaced ARBuy)', label: 'State of AR', auto: false, url: 'https://sas.arkansas.gov/procurement/vendor-registration-resources/',
+    how: 'Arkansas moved state purchasing from ARBuy to SAP Ariba (July 2026); ARBuy accounts were not carried over, so register again. sas.arkansas.gov/procurement → Vendor Registration & Resources → "Arkansas Vendor Registration Portal" (Ariba self-registration, free: https://745308655.sourcing3.ariba.com/ad/selfRegistration): company details, leads@grayco-cs.com as the contact e-mail, and the commodity codes for building construction, roofing and repair, so new state bids are e-mailed to leads@.' },
+  { id: 'ms-magic', name: 'Mississippi — MAGIC procurement', label: 'State of MS', auto: false, url: 'https://www.dfa.ms.gov/vendors',
+    how: 'dfa.ms.gov/vendors → Vendor Registration / Self Service (MAGIC eProcurement, free): register with the construction / roofing product codes and leads@grayco-cs.com as the e-mail. Mississippi cities, counties, school districts and colleges (Horn Lake, Hernando, DeSoto County Schools, Marshall and Tate counties, Northwest MS CC, Ole Miss) post their bids on the state\'s procurement search, whose site blocks automated readers — the MAGIC registration and Central Bidding are how they reach leads@.' },
   { id: 'tn-edison', name: 'Tennessee — Edison supplier alerts', label: 'State of TN (CPO)', auto: false, how: 'Register in Edison and choose the UNSPSC codes for roofing / building repair; alerts go to leads@grayco-cs.com.' },
   { id: 'mscs-ionwave', name: 'MSCS — Ion Wave e-bid alerts', label: 'MSCS', auto: false, url: 'https://mscsprocurementservices.ionwave.net/',
     how: 'Ion Wave asks robots not to read it (robots.txt), so it is not read here. mscsprocurementservices.ionwave.net → Supplier Registration (free): company details, leads@grayco-cs.com as the contact e-mail, and the commodity codes for construction, roofing, maintenance and repair; e-mail notifications of new bid events then reach leads@.' },
-  { id: 'memphis-oracle', name: 'City of Memphis — supplier portal alerts', label: 'City of Memphis', auto: false, how: 'Register as a City of Memphis supplier (Become a Supplier) with the construction / roofing commodity codes; e-mail leads@grayco-cs.com.' },
-  { id: 'shelby-notify', name: 'Shelby County — vendor registration', label: 'Shelby County', auto: false, how: 'Keep the county vendor registration (BRN + vendor number) current with the NIGP codes for roofing / building repair; e-mail leads@grayco-cs.com.' },
-  { id: 'mscaa-opengov', name: 'MSCAA — OpenGov procurement portal', label: 'Memphis Airport (MSCAA)', auto: false, how: 'Follow the Memphis-Shelby County Airport Authority on OpenGov Procurement; notification e-mail leads@grayco-cs.com.' },
+  { id: 'memphis-oracle', name: 'City of Memphis — supplier registration and Beacon bid alerts', label: 'City of Memphis', auto: false, url: 'https://www.memphistn.gov/become-a-supplier/',
+    how: 'memphistn.gov/become-a-supplier → register as a City supplier (Purchasing Service Center) with the construction / roofing commodity codes and leads@grayco-cs.com; on the same page, "Register for Beacon Bids" (the City now shares its solicitations on Beacon, free) with leads@grayco-cs.com so new solicitations are e-mailed. The City\'s RFP page is also read here.' },
+  { id: 'shelby-notify', name: 'Shelby County — vendor registration', label: 'Shelby County', auto: false, how: 'No current online registration page was found: call Shelby County Purchasing (160 N Main St, Suite 500, Memphis) to keep the county vendor registration (BRN + vendor number) current with the NIGP codes for roofing / building repair and leads@grayco-cs.com as the e-mail. Its bid list is read here.' },
+  { id: 'mscaa-opengov', name: 'MSCAA — OpenGov procurement portal', label: 'Memphis Airport (MSCAA)', auto: false, url: 'https://flymemphis.com/rfps-rfqs',
+    how: 'flymemphis.com/rfps-rfqs says MEM\'s bid listings are moving to OpenGov Procurement: "Register your account early" (procurement.opengov.com/signup, free) with leads@grayco-cs.com and follow the Memphis-Shelby County Airport Authority, so its bid / RFP / RFQ notices reach leads@. The airport\'s RFP page is also read here.' },
+  /*PLANSCAN2*/ { id: 'munford-register', name: 'City of Munford — bid and RFP vendor registration', label: 'City of Munford', auto: false, url: 'https://www.munford.com/bid-and-rfp-vendor-registration/',
+    how: 'Its current solicitations are read here. To be e-mailed bids too: munford.com → Bid and RFP Vendor Registration form (business name, contact, services: general construction / roofing / renovation) with leads@grayco-cs.com.' },
+  /*PLANSCAN2*/ { id: 'olemiss', name: 'University of Mississippi (Ole Miss) — current bids, RFPs, RFQs', label: 'Ole Miss', auto: false, url: 'https://olemiss.edu/procurement/purchasing/',
+    how: 'Its "Current Bids, RFPs, RFQs, and Sole Source Notices" list (secure24.olemiss.edu) asks robots not to read it (robots.txt: Disallow /), so it is not read here. Ole Miss construction bids are also posted on Mississippi\'s procurement search: register in MAGIC (see "Mississippi — MAGIC procurement") with leads@grayco-cs.com; a person can check the list from olemiss.edu/procurement/purchasing.' },
+  /*PLANSCAN2*/ { id: 'msstate-planroom', name: 'Mississippi State University — plan room (plans.fm.msstate.edu)', label: 'MSU plan room', auto: false, url: 'https://plans.fm.msstate.edu/projects/public',
+    how: 'A public ReproConnect plan room like A2H\'s, but its terms of use forbid "systematically collecting" its content and data mining, so it is not read here. Starkville / Meridian work: a person checks the public list now and then; downloading plans needs a plan-room login.' },
   /* patch BW: more local public buyers. Their listing pages were not verified from here, so they start as
      e-mail-alert sources; an admin adds a verified public page with "＋ Add a bid board". */
-  { id: 'loc-bartlett', name: 'City of Bartlett — bids (find the vendor page)', label: 'City of Bartlett', auto: false, local: true, how: 'Find City of Bartlett\'s bid / purchasing page (search “City of Bartlett bids” or “City of Bartlett purchasing”) and register as a vendor with leads@grayco-cs.com for construction / roofing / repair. If its bid list is a public page, add it with “＋ Add a bid board” so the CRM reads it every few hours.' },
-  { id: 'loc-germantown', name: 'City of Germantown — bids (find the vendor page)', label: 'City of Germantown', auto: false, local: true, how: 'Find City of Germantown\'s bid / purchasing page (search “City of Germantown bids” or “City of Germantown purchasing”) and register as a vendor with leads@grayco-cs.com for construction / roofing / repair. If its bid list is a public page, add it with “＋ Add a bid board” so the CRM reads it every few hours.' },
-  { id: 'loc-collierville', name: 'Town of Collierville — bids (find the vendor page)', label: 'Town of Collierville', auto: false, local: true, how: 'Find Town of Collierville\'s bid / purchasing page (search “Town of Collierville bids” or “Town of Collierville purchasing”) and register as a vendor with leads@grayco-cs.com for construction / roofing / repair. If its bid list is a public page, add it with “＋ Add a bid board” so the CRM reads it every few hours.' },
-  { id: 'loc-arlington', name: 'Town of Arlington — bids (find the vendor page)', label: 'Town of Arlington', auto: false, local: true, how: 'Find Town of Arlington\'s bid / purchasing page (search “Town of Arlington bids” or “Town of Arlington purchasing”) and register as a vendor with leads@grayco-cs.com for construction / roofing / repair. If its bid list is a public page, add it with “＋ Add a bid board” so the CRM reads it every few hours.' },
-  { id: 'loc-lakeland', name: 'City of Lakeland — bids (find the vendor page)', label: 'City of Lakeland', auto: false, local: true, how: 'Find City of Lakeland\'s bid / purchasing page (search “City of Lakeland bids” or “City of Lakeland purchasing”) and register as a vendor with leads@grayco-cs.com for construction / roofing / repair. If its bid list is a public page, add it with “＋ Add a bid board” so the CRM reads it every few hours.' },
-  { id: 'loc-millington', name: 'City of Millington — bids (find the vendor page)', label: 'City of Millington', auto: false, local: true, how: 'Find City of Millington\'s bid / purchasing page (search “City of Millington bids” or “City of Millington purchasing”) and register as a vendor with leads@grayco-cs.com for construction / roofing / repair. If its bid list is a public page, add it with “＋ Add a bid board” so the CRM reads it every few hours.' },
-  { id: 'loc-bartlett-schools', name: 'Bartlett City Schools — bids (find the vendor page)', label: 'Bartlett City Schools', auto: false, local: true, how: 'Find Bartlett City Schools\'s bid / purchasing page (search “Bartlett City Schools bids” or “Bartlett City Schools purchasing”) and register as a vendor with leads@grayco-cs.com for construction / roofing / repair. If its bid list is a public page, add it with “＋ Add a bid board” so the CRM reads it every few hours.' },
-  { id: 'loc-germantown-schools', name: 'Germantown Municipal School District — bids (find the vendor page)', label: 'Germantown Schools', auto: false, local: true, how: 'Find Germantown Municipal School District\'s bid / purchasing page (search “Germantown Municipal School District bids” or “Germantown Municipal School District purchasing”) and register as a vendor with leads@grayco-cs.com for construction / roofing / repair. If its bid list is a public page, add it with “＋ Add a bid board” so the CRM reads it every few hours.' },
-  { id: 'loc-collierville-schools', name: 'Collierville Schools — bids (find the vendor page)', label: 'Collierville Schools', auto: false, local: true, how: 'Find Collierville Schools\'s bid / purchasing page (search “Collierville Schools bids” or “Collierville Schools purchasing”) and register as a vendor with leads@grayco-cs.com for construction / roofing / repair. If its bid list is a public page, add it with “＋ Add a bid board” so the CRM reads it every few hours.' },
-  { id: 'loc-arlington-schools', name: 'Arlington Community Schools — bids (find the vendor page)', label: 'Arlington Schools', auto: false, local: true, how: 'Find Arlington Community Schools\'s bid / purchasing page (search “Arlington Community Schools bids” or “Arlington Community Schools purchasing”) and register as a vendor with leads@grayco-cs.com for construction / roofing / repair. If its bid list is a public page, add it with “＋ Add a bid board” so the CRM reads it every few hours.' },
-  { id: 'loc-lakeland-schools', name: 'Lakeland School System — bids (find the vendor page)', label: 'Lakeland Schools', auto: false, local: true, how: 'Find Lakeland School System\'s bid / purchasing page (search “Lakeland School System bids” or “Lakeland School System purchasing”) and register as a vendor with leads@grayco-cs.com for construction / roofing / repair. If its bid list is a public page, add it with “＋ Add a bid board” so the CRM reads it every few hours.' },
-  { id: 'loc-millington-schools', name: 'Millington Municipal Schools — bids (find the vendor page)', label: 'Millington Schools', auto: false, local: true, how: 'Find Millington Municipal Schools\'s bid / purchasing page (search “Millington Municipal Schools bids” or “Millington Municipal Schools purchasing”) and register as a vendor with leads@grayco-cs.com for construction / roofing / repair. If its bid list is a public page, add it with “＋ Add a bid board” so the CRM reads it every few hours.' },
-  { id: 'loc-uofm', name: 'University of Memphis — bids (find the vendor page)', label: 'University of Memphis', auto: false, local: true, how: 'Find University of Memphis\'s bid / purchasing page (search “University of Memphis bids” or “University of Memphis purchasing”) and register as a vendor with leads@grayco-cs.com for construction / roofing / repair. If its bid list is a public page, add it with “＋ Add a bid board” so the CRM reads it every few hours.' },
-  { id: 'loc-southwest-tn', name: 'Southwest Tennessee Community College — bids (find the vendor page)', label: 'Southwest TN CC', auto: false, local: true, how: 'Find Southwest Tennessee Community College\'s bid / purchasing page (search “Southwest Tennessee Community College bids” or “Southwest Tennessee Community College purchasing”) and register as a vendor with leads@grayco-cs.com for construction / roofing / repair. If its bid list is a public page, add it with “＋ Add a bid board” so the CRM reads it every few hours.' },
+  /*PLANSCAN2*/ { id: 'loc-germantown', name: 'City of Germantown — bid notices (Vendor Registry e-mails)', label: 'City of Germantown', auto: false, local: true, how: 'Germantown\'s website refuses automated readers (it answered "Access Denied" to the bid watcher and to a page check on 12/4), so it is not read here and its pages could not be opened from the build. On germantown-tn.gov → Services → Procurement → Bid/RFP Opportunities, use the vendor registration / e-mail notices (eNotices) sign-up it links to, with leads@grayco-cs.com and the construction / roofing categories.' },
+  /*PLANSCAN2*/ { id: 'loc-collierville', name: 'Town of Collierville — BuySpeed vendor registration (bid notices)', label: 'Town of Collierville', auto: false, local: true, url: 'https://tocpurchasing.colliervilletn.gov/bso/',
+    how: 'Collierville\'s own bid page (colliervilletn.gov) refuses automated readers, and its BuySpeed "Open Bids" list showed none on 12/4, so neither is read here. tocpurchasing.colliervilletn.gov/bso → Create a Vendor Account (EIN, company name, leads@grayco-cs.com) and choose the categories "Public Works, Park Equipment, and Construction Services" and "The Trades: Electrical, Engineering, HVAC, Plumbing, and Welding", so the Town e-mails new bids to leads@.' },
+  /*PLANSCAN2*/ { id: 'loc-germantown-schools', name: 'Germantown Municipal School District — purchasing (bids)', label: 'Germantown Schools', auto: false, local: true, how: 'gmsdk12.org answers robots with a "Just a moment…" browser check, so it is not read here. A person opens gmsdk12.org → Finance → Purchasing to see open bids and asks the purchasing office to add leads@grayco-cs.com to its bidders list for construction / roofing work.' },
+  /*PLANSCAN2*/ { id: 'loc-arlington-schools', name: 'Arlington Community Schools — finance & purchasing (bids)', label: 'Arlington Schools', auto: false, local: true, how: 'acsk-12.org answers robots with a "Just a moment…" browser check, so it is not read here. A person opens acsk-12.org → Our District → Finance & Purchasing for open bids and asks purchasing to add leads@grayco-cs.com to its bidders list.' },
+  /*PLANSCAN2*/ { id: 'loc-uofm', name: 'University of Memphis — Oracle supplier registration', label: 'University of Memphis', auto: false, local: true, url: 'https://www.memphis.edu/procurement/oracle/',
+    how: 'Its bid openings list is read here. To be invited (sealed bids go to registered vendors): memphis.edu/procurement/oracle → New Supplier Registration (free), with leads@grayco-cs.com and the construction / roofing commodity codes.' },
+  /*PLANSCAN2*/ { id: 'loc-southwest-tn', name: 'Southwest Tennessee Community College — bid opportunities', label: 'Southwest TN CC', auto: false, local: true, how: 'Its bid page lists goods and services RFPs only; state-funded building work at Southwest is advertised on the State\'s STREAM construction bid list, which is read here. Nothing more to sign up for.' },
   { id: 'loc-uthsc', name: 'UT Health Science Center — bids (find the vendor page)', label: 'UTHSC', auto: false, local: true, how: 'Find UT Health Science Center\'s bid / purchasing page (search “UT Health Science Center bids” or “UT Health Science Center purchasing”) and register as a vendor with leads@grayco-cs.com for construction / roofing / repair. If its bid list is a public page, add it with “＋ Add a bid board” so the CRM reads it every few hours.' },
   { id: 'loc-tbr', name: 'Tennessee Board of Regents — bids (find the vendor page)', label: 'TN Board of Regents', auto: false, local: true, how: 'Find Tennessee Board of Regents\'s bid / purchasing page (search “Tennessee Board of Regents bids” or “Tennessee Board of Regents purchasing”) and register as a vendor with leads@grayco-cs.com for construction / roofing / repair. If its bid list is a public page, add it with “＋ Add a bid board” so the CRM reads it every few hours.' },
-  { id: 'loc-mha', name: 'Memphis Housing Authority — bids (find the vendor page)', label: 'Memphis Housing Authority', auto: false, local: true, how: 'Find Memphis Housing Authority\'s bid / purchasing page (search “Memphis Housing Authority bids” or “Memphis Housing Authority purchasing”) and register as a vendor with leads@grayco-cs.com for construction / roofing / repair. If its bid list is a public page, add it with “＋ Add a bid board” so the CRM reads it every few hours.' },
-  { id: 'loc-mata', name: 'MATA (Memphis Area Transit Authority) — bids (find the vendor page)', label: 'MATA', auto: false, local: true, how: 'Find MATA (Memphis Area Transit Authority)\'s bid / purchasing page (search “MATA (Memphis Area Transit Authority) bids” or “MATA (Memphis Area Transit Authority) purchasing”) and register as a vendor with leads@grayco-cs.com for construction / roofing / repair. If its bid list is a public page, add it with “＋ Add a bid board” so the CRM reads it every few hours.' },
-  { id: 'loc-desoto-schools', name: 'DeSoto County Schools — bids (find the vendor page)', label: 'DeSoto County Schools', auto: false, local: true, how: 'Find DeSoto County Schools\'s bid / purchasing page (search “DeSoto County Schools bids” or “DeSoto County Schools purchasing”) and register as a vendor with leads@grayco-cs.com for construction / roofing / repair. If its bid list is a public page, add it with “＋ Add a bid board” so the CRM reads it every few hours.' },
-  { id: 'loc-tipton-county', name: 'Tipton County — bids (find the vendor page)', label: 'Tipton County', auto: false, local: true, how: 'Find Tipton County\'s bid / purchasing page (search “Tipton County bids” or “Tipton County purchasing”) and register as a vendor with leads@grayco-cs.com for construction / roofing / repair. If its bid list is a public page, add it with “＋ Add a bid board” so the CRM reads it every few hours.' },
-  { id: 'loc-fayette-county', name: 'Fayette County — bids (find the vendor page)', label: 'Fayette County', auto: false, local: true, how: 'Find Fayette County\'s bid / purchasing page (search “Fayette County bids” or “Fayette County purchasing”) and register as a vendor with leads@grayco-cs.com for construction / roofing / repair. If its bid list is a public page, add it with “＋ Add a bid board” so the CRM reads it every few hours.' }
+  /*PLANSCAN2*/ { id: 'loc-desoto-schools', name: 'DeSoto County Schools — bids (Mississippi procurement search / Central Bidding)', label: 'DeSoto County Schools', auto: false, local: true, how: 'dcsms.org did not answer the bid watcher (connection reset, 12/4) and the district posts its bids on Mississippi\'s procurement search and Central Bidding, so it is not read here. Follow DeSoto County Schools on Central Bidding (see "Central Bidding") and register in MAGIC (see "Mississippi — MAGIC procurement"), both with leads@grayco-cs.com.' },
+  /*PLANSCAN2*/ { id: 'loc-tipton-county', name: 'Tipton County — bids (newspaper / purchasing committee)', label: 'Tipton County', auto: false, local: true, how: 'tiptonco.com has no bid list (its news list holds no bids on 12/4); county bids are advertised in the newspaper. Call the Tipton County Purchasing Committee (Covington) to be put on its bidders list with leads@grayco-cs.com. Munford\'s list is read here; Tipton County Schools\' site has no bid page.' },
 ];
 
 /* ── fetching, politely ─────────────────────────────────────────────────────── */
@@ -218,7 +240,7 @@ function blockAround(html, i, j){
 }
 function parseLinks(html, base, opt){
   opt = opt || {};
-  const out = [], seen = {}, H = String(html || '');
+  const out = [], seen = {}, H = opt.noComments ? String(html || '').replace(/<!--[\s\S]*?-->/g, '') : String(html || '');   /* PLANSCAN2: MATA keeps old bids in an HTML comment */
   const re = /<a\b[^>]*href\s*=\s*["']([^"'#][^"']*)["'][^>]*>([\s\S]*?)<\/a>/gi; let m;
   while ((m = re.exec(H))) {
     const href = absUrl(m[1], base); if (!href || /^(mailto|tel|javascript):/i.test(m[1])) continue;
@@ -302,10 +324,78 @@ function parseCivicBids(html, base){
     const ctx = htmlToText(H.slice(h.end, next ? next.at : h.end + 2000)).replace(/\s+/g, ' ').trim().slice(0, 800);
     const num = (/bid\s*(?:no\.?|number|#)\s*:?\s*([A-Z0-9][A-Z0-9\-\/.]{2,30})/i.exec(ctx) || [])[1] || '';
     out.push({ id: 'bid' + h.id, title: h.text.slice(0, 180), number: num, due: firstDue(ctx), url: absUrl(h.href, base), context: ctx.slice(0, 600),
-      status: /status\s*:?\s*(closed|awarded|cancel+ed)/i.test(ctx) ? 'closed' : '' });
+      status: /status\s*:?\s*(closed|awarded|cancel+ed)/i.test(ctx) || /\btabulations?\b|\bbid results?\b/i.test(h.text) ? 'closed' : '' });   /* PLANSCAN2: Jonesboro's yearly "Bid Tabulations" posts are not bids */
   });
   return out;
 }
+
+/* PLANSCAN2: Apptegy town / school sites (townofarlington.org): the page's content is a JSON string in the page
+   (window.clientWorkStateTemp = JSON.parse("…")); each accordion panel (CONTENT_NODE_PANEL) is one solicitation —
+   its heading is the title ("… (due Sept. 17, 2026 @ 2pm CST)"), the text inside is the advertisement. */
+function parseApptegy(html, base){
+  const H = String(html || ''), out = [], seen = {};
+  const k = H.indexOf('clientWorkStateTemp'); if (k < 0) return out;
+  const i0 = H.indexOf('JSON.parse("', k); if (i0 < 0 || i0 - k > 40) return out;
+  let i = i0 + 12, j = i; while (j < H.length && H[j] !== '"') j += H[j] === '\\' ? 2 : 1;
+  let o; try { o = JSON.parse(JSON.parse('"' + H.slice(i, j) + '"')); } catch (e) { return out; }
+  const page = (o && o.page && o.page.content) || o;
+  const htmlOf = x => { let t = ''; (function w(y){ if (!y || typeof y !== 'object') return; if (Array.isArray(y)) { y.forEach(w); return; } if (y.content && typeof y.content.html === 'string') t += y.content.html + ' '; Object.keys(y).forEach(q => w(y[q])); })(x); return t; };
+  (function walk(x){
+    if (!x || typeof x !== 'object') return;
+    if (Array.isArray(x)) { x.forEach(walk); return; }
+    if (x.type === 'CONTENT_NODE_PANEL') {
+      const head = htmlToText(s(x.properties && x.properties.text)).replace(/\s+/g, ' ').trim(), body = htmlOf(x.nodes);
+      const ctx = htmlToText(body).replace(/\s+/g, ' ').trim();
+      if (head && (SOLICIT_RE.test(head + ' ' + ctx) || /\bbids?\b/i.test(head + ' ' + ctx))) {
+        const title = head.replace(/\s*\((?:bids?\s+)?due\b[^)]*\)\s*$/i, '').trim().slice(0, 180) || head.slice(0, 180);
+        const id = 'ap' + sha256(low(title)).slice(0, 14);
+        if (!seen[id]) { seen[id] = 1;
+          const doc = (/href\s*=\s*["']([^"']+\.(?:pdf|docx?))["']/i.exec(body) || [])[1];
+          out.push({ id, title, number: numberOf(ctx), due: firstDue(head) || firstDue(ctx), url: doc ? absUrl(doc, base) : absUrl('#' + encodeURIComponent(title.slice(0, 60)), base),
+            context: ctx.slice(0, 600), status: CLOSED_RE.test(head) ? 'closed' : '' }); }
+      }
+      return;
+    }
+    Object.keys(x).forEach(q => walk(x[q]));
+  })(page);
+  return out;
+}
+/* PLANSCAN2: one card per solicitation, read with a few patterns kept on the source entry (no code from outside):
+   split = where each card starts; titleRe = the title (group 1; several tried in order); need = the card must say it is
+   a bid (default: a solicitation word or "bid"); numRe / dueRe = where the number / bid date are; drop = parts never kept
+   (a buyer's name and phone); postedRe + maxAgeDays = a card posted long ago counts as closed (its posted date is never
+   taken for the bid date). Used by the UofM bid openings list, Fayette County's notices and Munford's documents. */
+function parseBlocks(html, base, opt){
+  opt = opt || {}; const out = [], seen = {};
+  const H = String(html || '').replace(/<!--[\s\S]*?-->/g, '');
+  if (!opt.split) return out;
+  const parts = H.split(opt.split); parts.shift();
+  parts.forEach(seg0 => {
+    let seg = seg0.slice(seg0.indexOf('>') + 1).split(/<\/main>|<footer\b|<\/article>/i)[0].slice(0, 8000);   /* the card only: not the rest of its opening tag, not the page footer */
+    if (opt.drop) seg = seg.replace(opt.drop, ' ');
+    let title = '';
+    for (const re of [].concat(opt.titleRe || [])) { const m = re.exec(seg); const t = m ? htmlToText(m[1]).replace(/\s+/g, ' ').trim() : ''; if (t.length >= 6 && /[a-z]{3}/i.test(t)) { title = t; break; } }
+    if (!title) return;
+    const pm = opt.postedRe ? opt.postedRe.exec(seg) : null;
+    const ctx = htmlToText(pm ? seg.replace(pm[0], ' ') : seg).replace(/\s+/g, ' ').trim().slice(0, 1200);
+    if (!(opt.need ? opt.need.test(title + ' ' + ctx) : (SOLICIT_RE.test(title + ' ' + ctx) || /\bbids?\b/i.test(title + ' ' + ctx)))) return;
+    const hrefs = []; seg.replace(/href\s*=\s*["']([^"'#][^"']*)["']/gi, (m, h) => { if (!/^(mailto|tel|javascript):|[?&]filter_/i.test(h)) hrefs.push(h); return m; });
+    const doc = hrefs.find(h => /\.(pdf|docx?)(\?|$)/i.test(h)) || hrefs[0];
+    const nm = opt.numRe ? opt.numRe.exec(seg) : null;
+    const number = nm ? s(nm[1]) : (numberOf(title) || numberOf(ctx));
+    const dm = opt.dueRe ? opt.dueRe.exec(seg) : null;
+    const due = opt.dueRe ? (dm ? firstDue(htmlToText(dm[1])) : '') : firstDue(ctx);
+    const id = number ? low(number).replace(/[^a-z0-9]+/g, '') : sha256(low(title)).slice(0, 16);
+    if (seen[id]) return; seen[id] = 1;
+    let old = false;
+    if (pm && opt.maxAgeDays) { const d = Date.parse(isoDay(pm[1]) + 'T12:00:00'); old = isFinite(d) && d < Date.now() - opt.maxAgeDays * 86400000; }
+    out.push({ id, title: title.slice(0, 180), number, due, url: doc ? absUrl(doc, base) : absUrl('#' + encodeURIComponent(number || title.slice(0, 60)), base),
+      context: (pm ? 'Posted ' + s(pm[1]) + '. ' : '') + ctx.slice(0, 560), status: old || CLOSED_RE.test(title) ? 'closed' : '' });
+  });
+  return out;
+}
+/* a list that says it is empty today is read fine, not "changed" */
+const EMPTY_RE = /no open bid postings|there are no (?:open |current |active )?(?:bids|solicitations|opportunities)|no bids returned|sorry,? no content could be found/i;
 
 /* ── the keyword filter ─────────────────────────────────────────────────────── */
 function wordRe(w){ return w.indexOf(' ') >= 0 || /[^a-z0-9]/.test(w) ? new RegExp(w.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+'), 'i') : new RegExp('\\b' + w, 'i'); }
@@ -566,7 +656,7 @@ async function runAll(opts){
       st.http = page.status;
       if (page.status === 304) { st.why = 'no change since the last look'; st.parsed = prev.parsed || 0; st.etag = prev.etag; st.lastModified = prev.lastModified; st.ok = true; }
       else if (page.status === 200) {
-        items = src.kind === 'rss' ? parseRss(page.text) : src.kind === 'civic' ? parseCivicBids(page.text, src.url) : src.kind === 'rka' ? parseRka(page.text, src.url) : src.kind === 'stream' ? parseAccordion(page.text, src.url, { near: src.near }) : parseLinks(page.text, src.url, { hrefRe: src.hrefRe, anyRow: src.anyRow, docs: src.docs });
+        items = src.kind === 'rss' ? parseRss(page.text) : src.kind === 'civic' ? parseCivicBids(page.text, src.url) : src.kind === 'rka' ? parseRka(page.text, src.url) : src.kind === 'stream' ? parseAccordion(page.text, src.url, { near: src.near }) : src.kind === 'apptegy' ? parseApptegy(page.text, src.url) : src.kind === 'blocks' ? parseBlocks(page.text, src.url, src.blocks) : parseLinks(page.text, src.url, { hrefRe: src.hrefRe, anyRow: src.anyRow, docs: src.docs, noComments: src.noComments });
         if (src.kind === 'civic' && !items.length) items = parseLinks(page.text, src.url, {});
         /*RSSPAGES*/ if (src.kind === 'rss' && src.html && items.length && !items.some(i => /bid/i.test(s(i.url) + ' ' + s(i.link)))) items = [];   /* the feed now lists the county's web pages, not bids (DeSoto 11/2026): read the Bids page instead */   /* a CivicPlus page laid out differently */
         if (!items.length && src.kind === 'rss' && src.html) {   /* feed empty or switched off: the listing page */
@@ -575,7 +665,7 @@ async function runAll(opts){
         }
         st.etag = page.etag; st.lastModified = page.lastModified;
         st.parsed = items.length; st.ok = true;
-        if (!items.length) st.why = 'the page was read but no solicitations were found on it — it may have changed (check the link)';
+        if (!items.length) st.why = EMPTY_RE.test(htmlToText(page.text)) ? 'no open bids posted right now' : 'the page was read but no solicitations were found on it — it may have changed (check the link)';   /* PLANSCAN2 */
       } else st.why = page.why || ('the site answered ' + page.status);
       const mine = seen[src.id] = seen[src.id] || {};
       const from0 = records.length;   /* BARGEROOM */
@@ -656,4 +746,4 @@ exports.runAll = runAll;
 exports.SOURCES = SOURCES;
 /* patch BW */
 exports.testRead = testRead; exports.samKey = samKey; exports.samKeySet = samKeySet; exports.samTest = samTest; exports.cleanCustom = cleanCustom; exports.customSources = customSources; exports.samSettings = samSettings; exports.SAM_DEFAULT = SAM_DEFAULT; exports.urlOk = urlOk;
-exports._test = { parseRka, BF, parseAccordion, samRun, samRecord, safeRe, urlOk, testRead, cleanCustom, customSources, chiDay, parseLinks, parseRss, parseCivicBids, robotsAllows, matchWords, toRecord, firstDue, numberOf, bcRecord, bcRun, seal, unseal, expired, UA };
+exports._test = { parseApptegy, parseBlocks, EMPTY_RE, parseRka, BF, parseAccordion, samRun, samRecord, safeRe, urlOk, testRead, cleanCustom, customSources, chiDay, parseLinks, parseRss, parseCivicBids, robotsAllows, matchWords, toRecord, firstDue, numberOf, bcRecord, bcRun, seal, unseal, expired, UA };
