@@ -402,7 +402,7 @@ async function run(opts){
   await CCA.saveWhoami(DIAG.whoami);
   const nowIso = new Date().toISOString();
   const kv = await kvRead(['leads', 'customers', 'users', 'gc_tombstones', 'gc_deleted_projects', 'gc_cc_dismissed', 'gc_cc_creator_map', 'gc_epoch', 'gc_senior_pm', 'gc_lead_inbox', STATE_KEY, 'gc_cc_sync_request', 'gc_cc_review', 'gc_cc_link_no',
-    'schedule', 'bids', 'gc_bid_board', 'gc_call_log', 'gc_mkt_calls', 'gc_text_log', 'gc_leads_archive']);   /* patch PMTRACK: + what "never in the CRM before" reads */
+    'schedule', 'bids', 'gc_bid_board', 'gc_call_log', 'gc_mkt_calls', 'gc_text_log', 'gc_leads_archive', 'gc_leads_deleted']);   /* patch PMTRACK: + what "never in the CRM before" reads */   /* patch LEADSRC2: + deleted leads */
   const seniorU = require('./_lib/people.js').seniorPm(kv.users, kv.gc_senior_pm), senior = seniorU ? s(seniorU.name) : '';   /* patch PMG */
   const st = Object.assign({ cursor: 0, made: {}, creators: {} }, obj(kv[STATE_KEY]));
   st.made = obj(st.made); st.creators = obj(st.creators);
@@ -459,9 +459,9 @@ async function run(opts){
   try { const r = await fetch(e.url + '/rest/v1/gc_lead_inbox_kv?select=value&key=eq.gc_lead_inbox', { headers: { apikey: e.key, Authorization: 'Bearer ' + e.key } }); if (r.ok) { const x = arr(await r.json())[0]; if (x) inboxV = parse(x.value); } } catch (err) {}
   if (inboxV == null) inboxV = kv.gc_lead_inbox;
   const inboxItems = Array.isArray(inboxV) ? inboxV : arr(obj(inboxV).items);
-  const srcRecs = SRC.recordsFrom({ projects: P.list, leads: kv.leads, customers: kv.customers, inbox: inboxItems });
+  const srcRecs = SRC.recordsFrom({ projects: P.list, leads: kv.leads, archivedLeads: SRC.archivedFrom(kv.gc_leads_archive).concat(SRC.archivedFrom(kv.gc_leads_deleted)), customers: kv.customers, inbox: inboxItems });   /* patch LEADSRC2: + archived / deleted leads */
   /* patch PMTRACK: "never in the CRM before" looks at everything: leads (archived too), the Lead Inbox, bids, jobs, customers, appointments, calls, texts */
-  const ptRecords = require('./_lib/pmtrack.js').recordsFrom({ projects: P.list, leads: kv.leads, archivedLeads: kv.gc_leads_archive, inbox: inboxItems, customers: kv.customers,
+  const ptRecords = require('./_lib/pmtrack.js').recordsFrom({ projects: P.list, leads: kv.leads, archivedLeads: [].concat(require('./_lib/pmtrack.js').archived(kv.gc_leads_archive), require('./_lib/pmtrack.js').archived(kv.gc_leads_deleted)), inbox: inboxItems, customers: kv.customers,
     schedule: kv.schedule, bids: [].concat(Array.isArray(kv.bids) ? kv.bids : [], Array.isArray(kv.gc_bid_board) ? kv.gc_bid_board : []),
     calls: [].concat(Array.isArray(kv.gc_call_log) ? kv.gc_call_log : [], Array.isArray(kv.gc_mkt_calls) ? kv.gc_mkt_calls : []), texts: kv.gc_text_log });
   async function srcFix(j){

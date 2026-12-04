@@ -124,31 +124,37 @@ async function readInbox(kv){
 async function readRoofScout(){
   const e = sbEnv(); const rows = [];
   for (let page = 0; page < 40; page++) {
-    const r = await fetch(e.url + '/rest/v1/rs_leads?select=id,created_at,address:data->>address,name:data->>name,demo:data->>demo,dnc:data->>doNotContact&order=created_at.asc&limit=1000&offset=' + (page * 1000), { headers: svcH(e) });
+    const r = await fetch(e.url + '/rest/v1/rs_leads?select=id,created_at,address:data->>address,name:data->>name,demo:data->>demo,dnc:data->>doNotContact,phone:data->>phone,email:data->>email&order=created_at.asc&limit=1000&offset=' + (page * 1000), { headers: svcH(e) });
     if (!r.ok) break;
     const got = arr(await r.json());
-    got.forEach(x => rows.push({ id: x.id, created_at: x.created_at, data: { address: x.address, name: x.name, demo: x.demo === 'true' || x.demo === true, doNotContact: x.dnc === 'true' || x.dnc === true } }));
+    got.forEach(x => rows.push({ id: x.id, created_at: x.created_at, data: { address: x.address, phone: x.phone, email: x.email, name: x.name, demo: x.demo === 'true' || x.demo === true, doNotContact: x.dnc === 'true' || x.dnc === true } }));
     if (got.length < 1000) break;
   }
   return SRC.roofscoutFrom(rows);
 }
-/* RoofScout leads at one address (a single new job) */
-async function rsNear(address){
-  const a = SRC.normAddr(address); if (a.length < 6) return [];
-  const num = (/^\s*(\d+)/.exec(s(address)) || [])[1]; if (!num) return [];
-  const e = sbEnv(); let rows = [];
-  try {
-    const r = await fetch(e.url + '/rest/v1/rs_leads?select=id,data,created_at&order=created_at.asc&limit=200&data->>address=ilike.' + encodeURIComponent(num + ' *'), { headers: svcH(e) });
-    if (r.ok) rows = arr(await r.json());
-  } catch (err) {}
-  return SRC.roofscoutFrom(rows).filter(x => SRC.normAddr(x.address) === a);
+/* RoofScout leads at one address — or, patch LEADSRC2, with the same phone / e-mail (a single new job) */
+async function rsNear(address, job){
+  const a = SRC.normAddr(address), k = SRC.keysOf(job || {}), e = sbEnv(), out = [], seen = {};
+  async function get(q){
+    try {
+      const r = await fetch(e.url + '/rest/v1/rs_leads?select=id,data,created_at&order=created_at.asc&limit=200&' + q, { headers: svcH(e) });
+      if (r.ok) SRC.roofscoutFrom(arr(await r.json())).forEach(x => { if (!seen[x.id]) { seen[x.id] = 1; out.push(x); } });
+    } catch (err) {}
+  }
+  const num = (/^\s*(\d+)/.exec(s(address)) || [])[1];
+  if (a.length >= 6 && num) await get('data->>address=ilike.' + encodeURIComponent(num + ' *'));
+  for (const p of k.phones.slice(0, 2)) await get('data->>phone=ilike.' + encodeURIComponent('*' + p.slice(-4)));
+  for (const m of k.emails.slice(0, 2)) await get('data->>email=ilike.' + encodeURIComponent(m));
+  return out.filter(x => SRC.sharedBy(a, k, x));
 }
 async function lists(){
-  const kv = await kvRead(['leads', 'customers', 'users', 'gc_lead_inbox', 'gc_job_source', 'schedule', 'bids', 'gc_bid_board', 'gc_call_log', 'gc_mkt_calls', 'gc_text_log', 'gc_leads_archive']);
+  const kv = await kvRead(['leads', 'customers', 'users', 'gc_lead_inbox', 'gc_job_source', 'schedule', 'bids', 'gc_bid_board', 'gc_call_log', 'gc_mkt_calls', 'gc_text_log', 'gc_leads_archive', 'gc_leads_deleted']);
   const L = { projects: await readProjects(), leads: arr(kv.leads), customers: arr(kv.customers), inbox: await readInbox(kv), jobSource: obj(kv.gc_job_source), admins: SRC.adminsFrom(kv.users) };
+  /* patch LEADSRC2: "never in the CRM ever" — archived and deleted leads (the deleted-leads archive) count too */
+  L.archivedLeads = SRC.archivedFrom(kv.gc_leads_archive).concat(SRC.archivedFrom(kv.gc_leads_deleted));
   /* patch PMTRACK: "never in the CRM before" reads everything (archived leads, bids, appointments, calls, texts; address variants, phone, e-mail, name) */
   L.users = arr(kv.users);
-  L.pt = PT.recordsFrom({ projects: L.projects, leads: L.leads, archivedLeads: kv.gc_leads_archive, inbox: L.inbox, customers: L.customers, schedule: kv.schedule,
+  L.pt = PT.recordsFrom({ projects: L.projects, leads: L.leads, archivedLeads: L.archivedLeads, inbox: L.inbox, customers: L.customers, schedule: kv.schedule,
     bids: arr(kv.bids).concat(arr(kv.gc_bid_board)), calls: arr(kv.gc_call_log).concat(arr(kv.gc_mkt_calls)), texts: kv.gc_text_log });
   return L;
 }
@@ -186,7 +192,7 @@ async function handle(event){
     if (q.job) {
       const L = await lists(), j = L.projects.find(x => x && s(x.id) === s(q.job));
       if (!j) return J(event, 404, { ok: false, error: 'No such job.' });
-      const c = thorough(j, L, SRC.classify(j, { records: SRC.recordsFrom(L), roofscout: await rsNear(j.address), admins: L.admins }));
+      const c = thorough(j, L, SRC.classify(j, { records: SRC.recordsFrom(L), roofscout: await rsNear(j.address, j), admins: L.admins }));
       return J(event, 200, { ok: true, id: j.id, stored: SRC.storedOf(j, L.jobSource) || '', source: c.source, pm: c.pm, reason: c.reason, evidence: c.evidence });
     }
     return J(event, 400, { ok: false, error: 'Nothing asked.' });
@@ -196,15 +202,15 @@ async function handle(event){
   if (b.action === 'check') {
     const j = obj(b.job); if (!j.id) return J(event, 400, { ok: false, error: 'No job.' });
     const L = await lists();
-    const c = thorough(j, L, SRC.classify(j, { records: SRC.recordsFrom(L), roofscout: await rsNear(j.address), admins: L.admins }));
+    const c = thorough(j, L, SRC.classify(j, { records: SRC.recordsFrom(L), roofscout: await rsNear(j.address, j), admins: L.admins }));
     return J(event, 200, { ok: true, id: j.id, needsConfirm: !!c.needsConfirm, source: c.source, pm: c.pm, reason: c.reason, evidence: c.evidence, fields: SRC.fieldsFor(c) });
   }
   if (b.action === 'log') {
     const en = obj(b.entry);
-    if (s(en.action) !== 'auto' && !isAdmin(who)) return J(event, 403, { ok: false, error: 'Only an admin can change a lead source.' });   /* 'auto' = a new job the CRM set by the rule */
+    if (s(en.action) !== 'auto' && !isAdmin(who) && !(/^(office|merge)$/.test(s(en.action)) && who.office)) return J(event, 403, { ok: false, error: 'Only an admin can change a lead source.' });   /* patch LEADSRC2: the office confirms a lead source / merges a duplicate (role, not a name) */   /* 'auto' = a new job the CRM set by the rule */
     const line = { at: new Date().toISOString(), by: s(who.name) || who.email, email: who.email, job: s(en.job).slice(0, 80), name: s(en.name).slice(0, 160),
       action: s(en.action).slice(0, 20), from: s(en.from).slice(0, 20), to: s(en.to).slice(0, 20), pm: s(en.pm).slice(0, 80), note: s(en.note).slice(0, 500), reason: s(en.reason).slice(0, 300) };
-    if (!line.job || !/^(apply|keep|override|auto)$/.test(line.action)) return J(event, 400, { ok: false, error: 'A log line needs a job and an action.' });
+    if (!line.job || !/^(apply|keep|override|auto|office|merge|unmerge)$/.test(line.action)) return J(event, 400, { ok: false, error: 'A log line needs a job and an action.' });
     const kv = await kvRead([LOG_KEY]);
     await kvWrite(LOG_KEY, arr(kv[LOG_KEY]).concat([line]).slice(-LOG_MAX));
     return J(event, 200, { ok: true, entry: line });
