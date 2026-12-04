@@ -15,6 +15,11 @@ const STAGES = [7, 15, 30], CALL_DAYS = 45;
 const KIND = 'payment_reminder';
 function isFinal(r){ return r.isFinal === true || r.final === true || /^final/i.test(s(r.drawType)) || /^final/i.test(s(r.draw)); }
 function historyJob(p){ return p.importedHistory === true || p.noSend === true || p.historyOnly === true; }
+/* patch OWNERDEC (owner 12/4): an invoice the CRM CREATED by itself from GrayCo's own invoice / pay application paper (DOCUNIFY:
+   source 'document', fromDoc, noSend: true — so it is never e-mailed by itself) still gets the past-due reminders below, the same way
+   as any invoice: on ✅ Approvals only, never on its own, held in data-entry mode (paused() above), weekends held by the approvals'
+   own rules. A real history import (importedHistory / historyOnly / dated before AP2) is still never reminded. */
+function docMade(r){ return !!(r && s(r.source) === 'document' && r.fromDoc && typeof r.fromDoc === 'object' && r.importedHistory !== true && r.historyOnly !== true && !(s(r.date).slice(0, 10) && s(r.date).slice(0, 10) < '2026-10-21')); }
 function qbCopy(r){ return /quickbooks|^qb/i.test(s(r.source)) || !!r.qbId || !!r.qbKey; }
 function custEmail(data, p){
   const e = s(p.clientEmail || p.customerEmail || p.email); if (okEmail(e)) return low(e);
@@ -54,7 +59,7 @@ async function run(opts){
   const invs = C.listOf(data, ['invs', 'invoices']);
   for (const r of invs) {
     const invId = s(r.id); if (!invId) continue;
-    if (!C.isCustomerInvoice(r) || isFinal(r) || C.isHistoryInvoice(r) || r.recordOnly === true || qbCopy(r)) continue;
+    if (!C.isCustomerInvoice(r) || isFinal(r) || (C.isHistoryInvoice(r) && !docMade(r)) || r.recordOnly === true || qbCopy(r)) continue;   /* OWNERDEC: an invoice the CRM made from a paper is reminded too */
     if (r.apprNoSend && typeof r.apprNoSend === 'object') continue;   /* APPRNOSEND: its e-mail was approved without sending — no reminders follow */
     if (/pending|ready_for_review/.test(low(r.status))) continue;
     const bal = C.invBalance(r); if (!(bal > 0)) continue;
@@ -92,4 +97,4 @@ async function run(opts){
   }
   return rep;
 }
-module.exports = { run, stageFor, letter, STAGES, CALL_DAYS, KIND };
+module.exports = { run, stageFor, letter, docMade, STAGES, CALL_DAYS, KIND };

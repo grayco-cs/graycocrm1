@@ -146,6 +146,16 @@ await t('4a. lead-mail: no sign-in → 401; a sub account → 403', async () => 
   r = await lm(W, { ok: true, email: 'sub@example.test', role: 'sub' }, { lead: LEAD.id }); assert.strictEqual(r.status, 403);
   r = await lm(W, { ok: true, email: 'wdemo@grayco-cs.com', role: 'staff' }, {}); assert.strictEqual(r.status, 400);
 });
+await t('4a2. OWNERDEC: every staff role sees the e-mail logged on a lead; customers and subs never do', async () => {
+  for (const role of ['admin', 'office', 'pm', 'estimator', 'field', 'staff']) {
+    const r = await lm(W, { ok: true, email: 'x@grayco-cs.com', role, admin: role === 'admin', office: role === 'office' }, { lead: LEAD.id }, null);   /* null: Gmail not set up, so 4b still looks once */
+    assert.strictEqual(r.status, 200, role + ' ' + JSON.stringify(r.body)); assert.ok(Array.isArray(r.body.entries), role);
+  }
+  for (const role of ['customer', 'client', 'portal', 'sub', 'subcontractor', 'vendor']) {
+    const r = await lm(W, { ok: true, email: 'outside@example.test', role }, { lead: LEAD.id }, null);
+    assert.strictEqual(r.status, 403, role); assert.ok(!r.body.entries, role);
+  }
+});
 await t('4b. lead-mail: staff get the lead\'s e-mail, newest first, plus the Gmail index rows (one per Message-ID)', async () => {
   const rows = [
     { id: 'g1', mid: '<sent-1@mail.gmail.com>', mailbox: 'wdemo@grayco-cs.com', at: '2026-12-03T19:00:07.000Z', from: 'wdemo@grayco-cs.com', to: [LEAD.email], subject: 'Commercial bid inquiry — Demo Ladder LLC', snippet: 'Hi Pat', dir: 'out', lead: LEAD.id },

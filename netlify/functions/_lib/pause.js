@@ -18,7 +18,10 @@
      Not affected: reads, Supabase (incl. sign-in e-mails), our own sites / functions, AI services, CompanyCam,
      Autodesk, geocoding / solar, Turnstile, staff web-push (web-push only ever goes to staff phones).
    FAIL CLOSED: when the flag cannot be read (no service key, Supabase down, bad answer) the CRM counts as PAUSED.
-   The flag is read only when something is about to be sent, and cached 30 s per function instance. */
+   The flag is read only when something is about to be sent, and cached 30 s per function instance.
+   patch OWNERDEC (owner 12/4): data-entry mode ENDS BY ITSELF at 2027-01-01 00:00 America/Chicago — a date rule read here,
+   no timer: a flag turned on before that moment counts as OFF from that moment on (customer automations resume). Staff can
+   turn it on again afterwards (a flag saved on / after the end date is obeyed as usual). */
 'use strict';
 const KEY = 'gc_automation_pause';
 const CACHE_MS = 30 * 1000;
@@ -33,6 +36,15 @@ const ALLOW_WRITE_HOSTS = [
   /^localhost$/i, /^127\.0\.0\.1$/i
 ];
 let state = { at: 0, paused: null, why: '' };
+const ENDS_AT = Date.parse('2027-01-01T06:00:00Z');   /* = 2027-01-01 00:00 America/Chicago (CST, UTC-6) */
+const ENDS_LABEL = 'Jan 1';
+const _clock = { now: function(){ return Date.now(); } };
+/* a flag turned on before the end date, read at / after it → ended (the flag's own `at` is when it was last saved) */
+function autoEnded(v, now){
+  if (!v || !v.on) return false;
+  const t = now == null ? _clock.now() : now; if (!(t >= ENDS_AT)) return false;
+  const set = Date.parse(s(v.at) || s(v.since)); return !isFinite(set) || set < ENDS_AT;
+}
 /* patch AUTOPANEL: the custquiet tags that pass data-entry mode for texts / calls (see guardedFetch) */
 const PASS_TAGS = { staff: 1, emergency: 1, reply: 1, subdoc: 1 };   /* patch SUBDOCDENY: 'subdoc' = a COI / W-9 we denied, told to that sub (texts and e-mails) */
 /* AWAY: the phone push services. Found 11/16: "staff web-push is allowed" (above) was not true — a push host was an unknown
@@ -65,6 +77,7 @@ async function readFlag(){
     const rows = await r.json();
     if (!Array.isArray(rows)) return { paused: true, why: 'the pause flag answer was not a list — failing closed' };
     const v = rows[0] ? parseFlag(rows[0].value) : null;
+    if (autoEnded(v)) return { paused: false, why: '', flag: Object.assign({}, v, { on: false, autoEnded: true, endedAt: new Date(ENDS_AT).toISOString() }) };   /* OWNERDEC */
     return { paused: !!(v && v.on), why: v && v.on ? 'data-entry mode is on' : '' , flag: v };
   } catch (err) { return { paused: true, why: 'the pause flag cannot be read (' + s(err && err.message) + ') — failing closed' }; }
 }
@@ -167,7 +180,7 @@ async function logSend(kind, opts, status, res){
 }
 async function guardedFetch(raw, url, opts){
   const target = url && typeof url === 'object' && url.url ? url.url : url;
-  const o = opts || (url && typeof url === 'object' && url.method ? { method: url.method } : undefined);
+  let o = opts || (url && typeof url === 'object' && url.method ? { method: url.method } : undefined);
   let c = classify(target, o); const lk = sendKind(target, o);
   /* patch OFFICEFIX: an e-mail to staff at a personal address (a gc_staff row) still goes while paused — one cached read */
   if (c && c.mail && await isPaused()) { try { await staffMail().load(); c = classify(target, o); } catch (e) {} }
@@ -191,6 +204,16 @@ async function guardedFetch(raw, url, opts){
     const fake = fakeResponse(c);
     if (lk) await logSend(lk, o, 'paused', fake);
     return fake;
+  }
+  /* patch OWNERDEC C: a person whose e-mail / texts are switched off (_lib/contactpref.js) — their address is taken off the
+     e-mail, or the send is skipped (logged "blocked"); a staff member's "send anyway" runs inside contactpref.allow() */
+  if (lk) {
+    let CP = null; try { CP = require('./contactpref.js'); } catch (e) { CP = null; }
+    if (CP) {
+      let g = null; try { g = await CP.guard(lk, o); } catch (e) { g = null; }
+      if (g && g.fake) { await logSend(lk, o, 'blocked', g.fake); return g.fake; }
+      if (g && g.opts) { o = g.opts; opts = g.opts; }
+    }
   }
   /* patch CUSTQUIET: 7 PM–7 AM Central a text (or an e-mail marked as a customer notice) is queued for 7 AM, not sent.
      After the data-entry check (paused = nothing, not even later). Logged when it really goes (the 7 AM release). */
@@ -218,4 +241,4 @@ async function shouldSkip(url, opts){ const c = classify(url, opts); if (c && c.
 
 /* patch PORTALFIX: did pause.js answer this send itself (skipped — NOT sent, nothing queued)? Callers report "held", never "e-mailed". */
 function heldAnswer(r){ try { return !!(r && r.headers && typeof r.headers.get === 'function' && s(r.headers.get('x-gc-paused')) === '1'); } catch (e) { return false; } }
-module.exports = { install, isPaused, heldAnswer, why, reset, classify, staffOnly, shouldSkip, KEY, PASS_TAGS, _t: { readFlag, addrList, fakeResponse, sendKind, logSend } };
+module.exports = { install, isPaused, heldAnswer, why, reset, classify, staffOnly, shouldSkip, KEY, PASS_TAGS, ENDS_AT, ENDS_LABEL, autoEnded, _clock, _t: { readFlag, addrList, fakeResponse, sendKind, logSend } };

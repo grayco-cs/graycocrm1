@@ -321,3 +321,12 @@ exports.handler = async function(event){
   } catch (e) { return J(503, { ok: false, error: 'Texting is busy — try again (' + s(e && e.message) + ').' }, C); }
 };
 exports._t = { send, number, staffPhone, pickFrom };
+/* patch OWNERDEC C: a text to a person whose texts are switched off → 409 "send anyway?" (inline on the page); "Yes" sends again with
+   contactOffOk: true and goes through (logged) */
+{ const _handler = exports.handler, CP = require('./_lib/contactpref.js');
+  exports.handler = function(event){
+    const qs = (event && event.queryStringParameters) || {};
+    if (!qs.send) return _handler(event);
+    return CP.gate(event, _handler, { auth: function(ev){ return T().staffAuth(ev); }, headers: function(ev){ return cors(ev); },
+      collect: function(b){ return { phones: [b.to] }; } });
+  }; }

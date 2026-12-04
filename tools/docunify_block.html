@@ -338,7 +338,7 @@ function invoice(o){
         po: s(p.autoPO || p.po), client: s(p.client), created: today(), invNum: s(iv.num) || (iv.payApp ? 'PA-' + iv.payApp : ''), payAppNum: s(iv.payApp), periodFrom: s(iv.periodFrom), periodTo: s(iv.periodTo),
         retainage: iv.retainage != null ? num(iv.retainage) : undefined, contractToDate: iv.contractToDate != null ? num(iv.contractToDate) : undefined, isFinal: iv.final === true,
         files: it.ref ? [file1] : [], fileRef: s(it.ref), fileName: file, source: 'document', fromDoc: src, createdBy: by, createdAt: at, updatedAt: at,
-        noSend: true };   /* the paper was issued outside the CRM: never e-mailed / reminded by itself (a person sends from 💰 Invoices) */
+        noSend: true };   /* the paper was issued outside the CRM: never e-mailed by itself (a person sends from 💰 Invoices); past-due reminders still go on ✅ Approvals (patch OWNERDEC, _lib/auto-ar.js docMade) */
       if (setInvs(function(l){ return l.some(function(x){ return x && x.id === id; }) ? l : [inv].concat(l); })) {
         S.made = id;
         L.push(line('', 'data-gcdu-made="' + esc(st) + '"', '✅ Created ' + lab + ' ' + money(amt) + ' in 💰 Invoices' + (st === 'sent' ? ' — sent; the customer portal lists it' : ' as a draft (not in the portal until it is sent)') + (iv.retainage ? ' · retainage ' + money(iv.retainage) : '')));

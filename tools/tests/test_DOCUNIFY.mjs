@@ -140,6 +140,8 @@ try {
     const v = await PT._core.buildView(data, data.projects.find(p => p.id === 'P1'), { noGateQueue: true });
     const L = (v.money && v.money.invoices) || [];
     ok(L.some(x => x.amount === 42000 && /Pay App #1/.test(x.title)), 'the customer portal\'s Invoices lists Pay App #1 $42,000 (no more "No invoices yet")', L);
+    { const AR = require(path.join(FN, '_lib/auto-ar.js')), made = data.invs.find(x => x.pid === 'P1' && x.type === 'client');   /* patch OWNERDEC (owner 12/4) */
+      ok(made && AR.docMade(made) && PT._core.isCustomerInvoice(made), 'OWNERDEC: the invoice the CRM made from the pay application still gets past-due reminders (auto-ar → ✅ Approvals), like any invoice', made && { source: made.source, noSend: made.noSend, date: made.date }); }
     global.fetch = fetch0;
   } catch (e) { ok(false, 'portal view', String(e && e.stack || e).slice(0, 500)); }
 

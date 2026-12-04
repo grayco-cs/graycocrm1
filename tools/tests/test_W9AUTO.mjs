@@ -27,7 +27,8 @@ const DAY = (() => { const p = {}; new Intl.DateTimeFormat('en-US', { timeZone: 
 const NAME = 'GrayCo-W-9-' + DAY + '.pdf', REF = 'sb:crm-files/' + 'd'.repeat(64) + '.pdf';
 const LVL = { ADM: 'admin', OFFICE_PHONE: 'office', PM: 'staff' };
 const W9DOC = { id: 'CDOC1', kind: 'w9', folder: 'tax', slot: 'w9', title: 'GrayCo’s W-9 (signed)', ref: 'sb:crm-files/' + 'a'.repeat(64) + '.pdf', name: 'signed.pdf', type: 'application/pdf', at: '2026-01-05T15:00:00Z', by: 'office@grayco-cs.com', current: true };
-const QUEUED = [], LINKS = [];
+const QUEUED = [], LINKS = [], INFOSET = []; let ENT = '';   /* OWNERDEC: the W-9 details the settings lack (the tax classification) */
+const INFO = () => ({ legalName: 'GrayCo Construction Services, LLC', businessName: 'GrayCo Construction Services', entity: ENT, entityLabel: ENT ? 'LLC taxed as an S corporation' : '', street: '5796 Ferguson Rd', csz: 'Bartlett, TN 38134', tinMasked: '••-•••0077', tinFrom: 'proposals', missing: ENT ? [] : ['entity'] });
 onFn('gc-portal', ({ body, A }) => {
   const lvl = LVL[A.name] || 'staff', b = body || {};
   if (b.action === 'docs-list') return { ok: true, level: lvl, docs: G.docsForStaff([W9DOC], lvl), kinds: G.DOC_KINDS, folders: G.DOC_FOLDERS, cfg: G.cfgClean({}) };
@@ -35,7 +36,9 @@ onFn('gc-portal', ({ body, A }) => {
 });
 onFn('w9-dated', ({ body, A }) => {
   const lvl = LVL[A.name] || 'staff', b = body || {};
-  if (b.op === 'status') return { ok: true, ready: true, day: DAY, name: NAME, canOpen: lvl !== 'staff', level: lvl };
+  if (b.op === 'status') return { ok: true, ready: !!ENT, missing: ENT ? [] : ['entity'], day: DAY, name: NAME, canOpen: lvl !== 'staff', canEdit: lvl !== 'staff', level: lvl, signed: false, unsigned: 'unsigned — sign before sending',
+    info: lvl !== 'staff' ? INFO() : { missing: ENT ? [] : ['entity'] }, entities: { llc_s: 'LLC taxed as an S corporation', c: 'C corporation' } };
+  if (b.op === 'info') { if (lvl === 'staff') return { status: 403, body: { ok: false, error: 'Only an admin or the office can change GrayCo’s W-9 details.' } }; if (b.set) { INFOSET.push(Object.assign({ who: A.name }, b.set)); ENT = b.set.entity || ENT; } return { ok: true, info: INFO() }; }
   if (b.op === 'link' || b.op === 'file') {
     if (lvl === 'staff') return { status: 403, body: { ok: false, error: 'GrayCo’s W-9 carries the tax ID — only an admin or the office can open it.' } };
     LINKS.push({ who: A.name, op: b.op });
@@ -76,7 +79,9 @@ const A = await open('ADM', 'wjohnson@grayco-cs.com', false);
 ok('1a. the page module is there (window._gcW9) and ✅ Approvals counts w9_reply as an office kind', await A.ev(() => !!window._gcW9 && typeof window._gcW9.open === 'function') && await A.ev(() => { const s = [...document.scripts].map(x => x.textContent).join(''); return /"portal_signup","w9_reply"\]/.test(s); }));
 await A.ev(() => window._gcCompanyLib.open('tax')); await sleep(1500);
 const row = await A.ev(() => { const r = document.querySelector('#gc-cl [data-entry="w9"]'); return r ? [...r.querySelectorAll('[data-gcw9]')].map(b => b.getAttribute('data-gcw9') + ':' + b.textContent.trim()) : null; });
-ok('1b. 📁 Company documents → 🧾 Tax → GrayCo’s W-9: 📄 GrayCo W-9 dated today · ⬇ Download · ✉ Send GrayCo W-9 (dated today)', row && row.join('|') === 'open:📄 GrayCo W-9 dated today|dl:⬇ Download|send:✉ Send GrayCo W-9 (dated today)', row);
+ok('1b. 📁 Company documents → 🧾 Tax → GrayCo’s W-9: 📄 GrayCo W-9 dated today · ⬇ Download · ✉ Send GrayCo W-9 (dated today) · 📝 W-9 details', row && row.join('|') === 'open:📄 GrayCo W-9 dated today|dl:⬇ Download|send:✉ Send GrayCo W-9 (dated today)|details:📝 W-9 details', row);
+const up = await A.ev(() => { const r = document.querySelector('#gc-cl [data-entry="w9"]'); return r ? { up: r.querySelectorAll('[data-cl="form"]').length, t: r.textContent } : null; });
+ok('1b2. OWNERDEC: no "⬆ Upload" for GrayCo’s W-9 and no "signed W-9" wording — the CRM fills in the blank form', up && up.up === 0 && /filled in by the CRM/.test(up.t) && !/signed W-9|\(signed\)/.test(up.t), up);
 const bg = await A.ev(() => { const b = document.querySelector('#gc-cl [data-entry="w9"] [data-gcw9="open"]'); return b ? getComputedStyle(b).backgroundColor : ''; });
 ok('1c. …green, not navy', bg === 'rgb(22, 101, 52)', bg);
 await click(A, '#gc-cl [data-entry="w9"] [data-gcw9="open"]'); await sleep(800);
@@ -94,7 +99,13 @@ ok('1f. ➕ Make a document lists "GrayCo’s W-9 (dated today)" and, separately
 ok('1g. …GrayCo’s W-9 is picked when asked for', await A.ev(() => document.querySelector('[data-gcpd-tpl]').value) === 'gcb_grayco_w9');
 await click(A, '[data-gcpd-fill]'); await sleep(600);
 const card = await A.ev(() => { const c = document.querySelector('[data-gcpd-make-card] [data-gcw9-card]'); return c ? { t: c.textContent, b: [...c.querySelectorAll('[data-gcw9]')].map(b => b.getAttribute('data-gcw9')) } : null; });
-ok('1h. "Fill the form" → GrayCo’s W-9 ready at once: signed, dated today, ' + NAME + ' — open · download · 💾 save to this job · ✉ send', card && /signed, dated/.test(card.t) && card.t.indexOf(NAME) > 0 && card.b.join() === 'open,dl,job,send', card);
+ok('1h. "Fill the form" (Create W-9) → GrayCo’s W-9 filled in, dated today, ' + NAME + ', marked "unsigned — sign before sending" — open · download · 💾 save to this job · ✉ send', card && /filled in, dated/.test(card.t) && /unsigned — sign before sending/.test(card.t) && card.t.indexOf(NAME) > 0 && card.b.join().indexOf('open,dl,job,send') === 0, card);
+await waitFor(A, () => !!document.querySelector('[data-gcw9-card] [data-gcw9-det] [data-gcw9-ent]'), null, 8000);
+const det = await A.ev(() => { const d = document.querySelector('[data-gcw9-card] [data-gcw9-det]'); return d ? { t: d.textContent, tin: !!d.querySelector('[data-gcw9-tin]'), ent: !!d.querySelector('[data-gcw9-ent]') } : null; });
+ok('1h2. OWNERDEC: the one missing detail (the tax classification) is asked inline in the card (admin) — the tax ID shows only as ••-•••0077, nothing asked for it', det && det.ent && !det.tin && /••-•••0077/.test(det.t) && /missing/.test(det.t), det);
+await A.ev(() => { const sel = document.querySelector('[data-gcw9-card] [data-gcw9-ent]'); sel.value = 'llc_s'; document.querySelector('[data-gcw9-card] [data-gcw9-save]').click(); });
+await waitFor(A, () => !document.querySelector('[data-gcw9-card] [data-gcw9-ent]') && /S corporation/.test((document.querySelector('[data-gcw9-card] [data-gcw9-det]') || {}).textContent || ''), null, 8000);
+ok('1h3. …"Save once" → saved on the server (op info), the box shows it filled in; no popup', INFOSET.length === 1 && INFOSET[0].entity === 'llc_s' && INFOSET[0].tin === undefined && A.dialogs.length === 0, INFOSET);
 await click(A, '[data-gcw9-card] [data-gcw9="job"]');
 const pd = await waitFor(A, () => { const l = (window._crm && window._crm.projectDocs) || []; return l.find(d => d.fromTemplate === 'gcb_grayco_w9') || null; }, null, 15000);
 await sleep(1500);
@@ -157,7 +168,7 @@ await P.close();
 const O = await open('OFFICE_PHONE', 'office@grayco-cs.com', true);
 await O.ev(() => window._gcCompanyLib.open('tax')); await sleep(1500);
 const orow = await O.ev(() => { const r = document.querySelector('#gc-cl [data-entry="w9"]'); if (!r) return null; return [...r.querySelectorAll('[data-gcw9]')].map(b => { const x = b.getBoundingClientRect(); return { a: b.getAttribute('data-gcw9'), r: x.right, h: x.height }; }); });
-ok('3a. phone: the office sees the three buttons on the Tax row, inside the screen, tall enough to tap', orow && orow.length === 3 && orow.every(b => b.r <= 390 + 1 && b.h >= 30), orow);
+ok('3a. phone: the office sees the four buttons on the Tax row, inside the screen, tall enough to tap', orow && orow.length === 4 && orow.every(b => b.r <= 390 + 1 && b.h >= 30), orow);
 await click(O, '#gc-cl [data-entry="w9"] [data-gcw9="dl"]'); await sleep(800);
 sw = await seen(O);
 ok('3b. phone: ⬇ Download → ' + NAME, sw.length === 1 && sw[0].how === 'dl' && sw[0].name === NAME, sw);

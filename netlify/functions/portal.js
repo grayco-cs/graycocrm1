@@ -2079,6 +2079,8 @@ async function aqOpenFor(test){
   return !!(cur && cur.list.some(function(x){ return (x.status === 'waiting' || x.status === 'sending') && test(x); }));
 }
 async function aqSend(item, now){
+  /* patch OWNERDEC C: the person's e-mail / texts are switched off on the customer (_lib/contactpref.js) → not sent, says why */
+  if (item && s(item.channel) !== 'portal') { let co = null; try { co = await require('./_lib/contactpref.js').checkItem(item); } catch (e) { co = null; } if (co) return { ok: false, contactOff: co.contactOff, error: co.error }; }
   if (item && item.jobId && JA.KIND_KEY[s(item.kind)]) {   /* patch JA: approved after the job turned it off: it does not go out */
     let d = null; try { d = await crmData(false); } catch (e) {}
     const jp = d && findProject(d, item.jobId), k = jp ? JA.blockedKind(jp, item.kind, jaAdmin(d)) : '';
