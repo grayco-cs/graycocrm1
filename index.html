@@ -3092,9 +3092,9 @@ var ROWS = [
   ['invoice_email_queue', 'cust', 'C', 0, 0, 'server', 'Invoice e-mail queueing', 'Every new client invoice gets an "Invoice … to customer" item on ✅ Approvals.'],
   ['final_invoice_reminders', 'cust', 'A', 0, 0, 'server', 'Final-invoice e-mail + 15-day reminders', 'Final invoice e-mail, then a reminder every 15 days while unpaid (later ones go by themselves).'],
   ['portal_docs_notice', 'cust', 'A', 0, 0, 'server', '"Something new in your portal" e-mails', 'Tells the customer new papers are in the portal.'],
-  ['estimate_followups', 'cust', 'A', 0, 0, 'server', 'Estimate follow-ups', 'Estimate nudges on day 2, 5 and 10 (only the first needs approval).'],
+  ['estimate_followups', 'cust', 'A', 0, 0, 'server', 'Estimate follow-up texts', 'Owner 12/4 (GOLIVE2): a short TEXT from the GrayCo / local number 3 and 7 days after an estimate or contract was sent while it is still unsigned, with the portal link and the PM’s work phone (no approval). Only estimates sent on / after the go-live cutoff; STOP, 🔕, consent, quiet hours (7 AM) and weekends (Monday 8 AM) apply. The old day 2 / 5 / 10 e-mails are gone.'],
   ['customer_app_push', 'cust', 'A', 0, 0, 'server', 'Customer app pushes (held overnight)', 'Portal-app push notifications held overnight go out.'],
-  ['weekly_update', 'cust', 'C', 0, 0, 'server', 'Weekly customer update queueing', 'Friday: an AI-drafted weekly update per active portal job goes on ✅ Approvals.'],
+  ['weekly_update', 'cust', 'C', 0, 0, 'server', 'Weekly customer update queueing', 'Friday: a drafted weekly update per active portal job goes on ✅ Approvals; approved, it is posted in the customer portal only (GOLIVE2: never e-mailed).'],
   ['bid_result_emails', 'cust', 'A', 0, 0, 'server', 'Bid-result e-mails to GCs', '7 days after a bid is due, e-mails the GC asking for the result.'],
   ['winback', 'cust', 'C', 0, 0, 'server', 'Lost-lead win-back', 'Leads lost 6 / 12 months ago get an approval item; 30–90 days get a draft.'],
   ['inspection_offer', 'cust', 'C', 0, 0, 'server', 'Free roof inspection offer', 'From 15 Mar and 15 Sep: one approval item listing past customers.'],
@@ -3107,7 +3107,7 @@ var ROWS = [
   ['event_reminders', 'cust', 'A', 0, 0, 'server', 'Free roof check event reminders', 'Reminder the day before an event.'],
   ['monthly_statements', 'cust', 'C', 0, 0, 'server', 'Monthly statement queueing', 'On the 1st every customer with a balance gets a statement on ✅ Approvals.'],
   ['warranty_checkup_offer', 'cust', 'C', 0, 0, 'server', 'Warranty check-up offer', 'One approval item per day offering a check-up.'],
-  ['we_need_reminders', 'cust', 'A', 0, 0, 'server', '"We need from you" reminders', 'Day 3 reminder on Approvals; day 7 sent by itself.'],
+  ['we_need_reminders', 'cust', 'A', 0, 0, 'server', '"We need from you" reminders', 'Insurance / adjuster paperwork only (claim papers, adjuster info, insurance papers, codes) — day 3 reminder on Approvals; day 7 sent by itself. Colors / photos / selections stay in the portal only. Only requests opened on / after the go-live cutoff.'],
   ['mkt_report_external', 'cust', 'A', 0, 0, 'server', 'Marketing report to the agency', 'Monthly marketing report to the outside agency and the report list.'],
   ['referral_credits', 'cust', 'C', 0, 0, 'server', 'Referral credit queueing', 'A referred job’s first payment puts a credit proposal on ✅ Approvals.'],
   ['ar_reminders', 'cust', 'C', 0, 0, 'server', 'Past-due reminders (AUTO-AR)', 'Past-due reminders put on ✅ Approvals.'],
@@ -3116,7 +3116,7 @@ var ROWS = [
   ['portal_invite_email', 'cust', 'C', 0, 0, 'both', 'New-job portal link e-mail', 'Every new job’s portal link e-mail is queued.'],
   ['customer_welcome', 'cust', 'A', 0, 1, 'server', '👋 Customer welcome + appointment notices', 'Owner 12/4 (approved): ONE welcome text + e-mail to a NEW customer (first appointment, a job in Estimating, or a signed job with no welcome) with the portal link and their PM; appointment notices, updated time / cancelled, the 1-hour reminder; the short "new project" text for repeat homeowner / insurance customers. Quiet hours, weekends, STOP and data-entry mode apply. OFF: nothing goes (staff can still send it by hand on the customer).'],   /* patch WELCOME */
   ['appt_confirmations', 'cust', 'A', 0, 0, 'page', 'Appointment confirmations', 'Confirmation on a schedule change, reminder at 4 PM the day before.'],
-  ['thank_you_queue', 'cust', 'C', 0, 0, 'page', 'Job-complete thank-you', 'Fully paid → thank-you on ✅ Approvals; commission unlocked flag.'],
+  ['thank_you_queue', 'cust', 'C', 0, 0, 'page', 'Job-complete thank-you', 'Fully paid → thank-you + Google review link on ✅ Approvals (a TEXT; e-mail only when there is no cell); a person always approves it — never sent automatically. Only jobs paid off on / after the go-live cutoff. Commission unlocked flag.'],
   ['proposal_maker', 'cust', 'C', 0, 0, 'page', 'Proposal maker', 'In the background (after load, every 5 minutes, after an estimate is saved) makes the GrayCo proposal PDF for each finished estimate, stores it on the job (a bidding job if it has none) and puts ONE "Put proposal in customer portal + send" item on ✅ Approvals. Sends nothing by itself. OFF: nothing runs in the background; "📨 Send for approval now", uploads and 📤 Send estimate still make it.'],
   ['expense_job_autofill', 'rec', 'C', 0, 0, 'page', 'Put card charges on a job by PO in the memo', 'Every minute (every 5 s while the CRM loads) an expense on no job whose memo carries exactly one job\'s PO is put on that job. OFF: nothing moves; the job\'s Expenses tab lists it under "🔗 Unmatched expenses" to link with one tap.'],
   ['supplier_po_drafts', 'rec', 'C', 0, 0, 'page', 'Supplier order drafts', 'After an estimate or its job is signed, drafts one purchase order per supplier from its material lines and puts each PO e-mail on ✅ Approvals. OFF: nothing in the background; "🚚 Draft supplier orders" still makes them.'],
@@ -77336,7 +77336,7 @@ window._gcApproveInvoice = function(invId, who, isAdmin){
       // 1. Thank-you email — DRAFT ONLY, never auto-send. Queue for owner approval.
       // (Company rule: nothing goes to a customer without an owner approving the send.)
       var gets = window._gcGetsThankYou ? window._gcGetsThankYou(job) : true; // residential/insurance
-      var _ty = gets && (job.clientEmail||job.customerEmail);
+      var _ty = gets && (job.clientEmail||job.customerEmail||job.clientPhone||job.customerPhone||job.phone);   /* patch GOLIVE2: a TEXT now (e-mail only with no cell) */
       if(_ty){
         try{
           /* APPR2: it waits on ✅ Approvals (gc_approval_queue): the job's PM, then an admin */
@@ -149451,7 +149451,7 @@ function apptTick(force, at){   /* at: a Date to run as (tests) */
     if (firstLook) { conf[r.id] = sig; return; }
     if (conf[r.id] !== sig && s(r.date) <= horizon) {   /* made or moved (or now within 14 days) */
       conf[r.id] = sig;
-      A.queue({ kind: 'appt_confirm', projectId: p.id, ref: r.id + '_' + s(r.date).replace(/-/g, '') + s(r.time).replace(/\D/g, ''), title: '📅 Confirm ' + what(r) + ' — ' + s(p.name) + ' (' + niceDate(r.date) + ')',
+      A.queue({ kind: 'appt_confirm', sourceAt: s(r.updatedAt || r.createdAt || ''), projectId: p.id, ref: r.id + '_' + s(r.date).replace(/-/g, '') + s(r.time).replace(/\D/g, ''), title: '📅 Confirm ' + what(r) + ' — ' + s(p.name) + ' (' + niceDate(r.date) + ')',
         subject: 'Confirmed: ' + what(r) + ' on ' + niceDate(r.date) + ' — GrayCo', html: apptHtml('appt_confirm', r, p) });
     }
     if (s(r.date) === tomorrow && hour >= 16 && !rem[r.id + '_' + r.date]) {
@@ -188541,7 +188541,11 @@ function goLive(el, adm, box){
       (o.steps || []).map(function(x){ return '<li>' + esc(x) + '</li>'; }).join('') + '</ol>' +
       '<div class="gcap-gd" style="margin:0 0 4px">' + esc(o.replaces || '') + '</div>' +
       '<div style="font-weight:700;font-size:13px;margin:6px 0 2px">These switch on:</div><ul data-gl="keys" style="margin:0 0 6px 18px;padding:0;font-size:12.5px">' +
-      (o.keys || []).map(function(k){ return '<li data-gl-key="' + esc(k.key) + '"><b>' + esc(k.name) + '</b> — ' + esc(k.desc) + ' <span class="' + (k.on ? 'gcap-on' : 'gcap-off') + '">(' + (k.on ? 'ON now' : 'OFF now') + ')</span></li>'; }).join('') + '</ul>';
+      (o.keys || []).map(function(k){ return '<li data-gl-key="' + esc(k.key) + '"><b>' + esc(k.name) + '</b> — ' + esc(k.desc) + ' <span class="' + (k.on ? 'gcap-on' : 'gcap-off') + '">(' + (k.on ? 'ON now' : 'OFF now') + ')</span></li>'; }).join('') + '</ul>' +
+      /* patch GOLIVE2: what go-live turns OFF (portal only) and the go-live cutoff */
+      ((o.off || []).length ? '<div style="font-weight:700;font-size:13px;margin:6px 0 2px">These switch OFF (portal only — never e-mailed or texted):</div><ul data-gl="off" style="margin:0 0 6px 18px;padding:0;font-size:12.5px">' + o.off.map(function(k){ return '<li data-gl-off="' + esc(k.key) + '"><b>' + esc(k.name) + '</b> <span class="' + (k.on ? 'gcap-on' : 'gcap-off') + '">(' + (k.on ? 'ON now' : 'OFF now') + ')</span></li>'; }).join('') + '</ul>' : '') +
+      (o.cutoff ? '<div data-gl="cutoff" data-gl-cutoff="' + esc(o.cutoff.date) + '" style="border-top:1px solid #bfdbfe;margin-top:6px;padding-top:6px;font-size:12.5px"><b>✂ Go-live cutoff: ' + esc(glDate(o.cutoff.date)) + ', 12:00 AM Central.</b> ' + esc(o.cutoff.say || '') + (o.cutoff.by ? ' <span class="gcap-meta">(set by ' + esc(o.cutoff.by) + ', ' + esc(when(o.cutoff.setAt)) + ')</span>' : '') +
+        (a2 ? '<div class="gcap-bar" style="margin-top:4px"><label style="font-size:12px;font-weight:700">Cutoff <input type="date" data-gl="cutoff-date" value="' + esc(o.cutoff.date) + '" style="font:13px Inter,sans-serif;padding:5px;border:1px solid #cbd5e1;border-radius:6px"></label><button type="button" class="gcap-b2" data-gl-act="cutoff">Change cutoff</button></div>' : '<div class="gcap-gd">Only an admin can change the cutoff.</div>') + '</div>' : '');
     if (a2 && !done) h += '<div class="gcap-bar"><label style="font-size:12px;font-weight:700">Date <input type="date" data-gl="date" value="' + esc(pl.date) + '" style="font:13px Inter,sans-serif;padding:5px;border:1px solid #cbd5e1;border-radius:6px"></label>' +
       '<button type="button" class="gcap-b2" data-gl-act="date">Change date</button>' + (pl.cancelled ? '<button type="button" class="gcap-b1" data-gl-act="resume">Plan it again</button>' : '<button type="button" class="gcap-b2" data-gl-act="cancel" style="background:#fee2e2;color:#7f1d1d">Cancel go-live</button>') + '</div>';
     else if (!a2) h += '<div class="gcap-gd">Only an admin can change the date or cancel it.</div>';
@@ -188555,6 +188559,10 @@ function goLive(el, adm, box){
       var b = ev.target && ev.target.closest && ev.target.closest('[data-gl-act]'); if (!b || !a2) return;
       ev.stopPropagation();
       var act = b.getAttribute('data-gl-act'), extra = {};
+      if (act === 'cutoff') {   /* patch GOLIVE2: tap twice (no popup) */
+        extra.date = s((el.querySelector('[data-gl="cutoff-date"]') || {}).value);
+        if (b.getAttribute('data-gl-armed') !== extra.date) { b.setAttribute('data-gl-armed', extra.date); b.textContent = 'Tap again: cutoff ' + glDate(extra.date) + ' 12:00 AM'; return; }
+      }
       if (act === 'date') { extra.date = s((el.querySelector('[data-gl="date"]') || {}).value); if (!confirm('Move the go-live to ' + glDate(extra.date) + ' at 12:00 AM Central?')) return; }
       if (act === 'cancel' && !confirm('Cancel the go-live?\n\nNothing switches on by itself: data-entry mode stays on and the customer automations stay off until someone turns them on here.')) return;
       if (act === 'resume' && !confirm('Plan the go-live again for ' + glDate(pl.date) + '?')) return;
@@ -245374,7 +245382,7 @@ function esc(v){ return String(v == null ? '' : v).replace(/[&<>"']/g, function(
 function warn(e){ try { console.warn('[GC AUTOAPPROVE]', e && e.message || e); } catch (x) {} }
 var TZ = 'America/Chicago', FN = '/.netlify/functions/portal';
 var DEF = { on: true, start: '2027-02-01', hours: 24, exclude: { price: true, ads: true, payments: true, security: true, legal: true } };
-var LBL = { price: '💲 price change', ads: 'paid ads / spends money', payments: 'payment or refund', security: 'security', legal: 'legal', hold: '⏸ on hold',
+var LBL = { price: '💲 price change', ads: 'paid ads / spends money', payments: 'payment or refund', security: 'security', legal: 'legal', hold: '⏸ on hold', review: 'thank-you / review request — a person always approves it', late: 'a lead reply is never sent a day late',   /* patch GOLIVE2 */
   adminOnly: 'owner money / permission decision', noSend: 'a PM asked not to send it', choice: 'someone must pick what to share', failed: 'the automatic send failed' };
 var EXN = [['price', '💲 Price changes (they keep their own 48 h admin → office / estimator rule)'], ['ads', '📣 Paid-ads drafts and anything that spends money'],
   ['payments', '💵 Payments and refunds'], ['security', '🛡 Items flagged security (staff access, sign-ins, portal sign-ups)'], ['legal', '⚖️ Items flagged legal']];
@@ -245419,6 +245427,8 @@ function adminOnly(x){ try { return !!(W._gcApAdminOnlyKind && W._gcApAdminOnlyK
 function excluded(x, c){
   c = c || cfg(); var k = low(x && x.kind), m = (x && x.meta) || {}, fl = flagsOf(x), t = s(x && x.title);
   if (x && x.onHold) return 'hold';
+  if (/thank_?you|review_req/.test(k)) return 'review';   /* patch GOLIVE2 */
+  if (k === 'lead_first_contact') return 'late';           /* patch GOLIVE2 */
   if (c.exclude.price && (RE.price.test(k) || m.priceChange === true || /^💲/.test(t))) return 'price';
   if (c.exclude.ads && (RE.ads.test(k) || fl.indexOf('ad-spend') >= 0 || m.paidAds === true || m.spends === true || m.adSpend === true)) return 'ads';
   if (c.exclude.payments && (RE.payments.test(k) || m.payment === true || m.refund === true)) return 'payments';
@@ -245434,7 +245444,8 @@ function dueAt(x, c){
   c = c || cfg();
   if (!c.on || !x || x.status !== 'waiting' || excluded(x, c)) return 0;
   var made = Date.parse(s(x.createdAt)); if (!isFinite(made)) return 0;
-  return businessShift(Math.max(made, startMs(c)) + c.hours * 3600e3);
+  if (made < startMs(c)) return 0;   /* patch GOLIVE2: made before the start date → never by itself (a person approves or dismisses it) */
+  return businessShift(made + c.hours * 3600e3);
 }
 function fmt(ms, o){ try { return new Date(ms).toLocaleString('en-US', Object.assign({ timeZone: TZ }, o)); } catch (e) { return new Date(ms).toISOString(); } }
 function whenL(ms, nowMs){ var far = nowMs != null && ms - nowMs > 6 * 864e5; return fmt(ms, { weekday: 'short' }) + ' ' + (far ? fmt(ms, { month: 'short', day: 'numeric' }) + ', ' : '') + fmt(ms, { hour: 'numeric', minute: '2-digit' }); }
@@ -245482,7 +245493,7 @@ function rowHtml(r){
 function banner(){
   try {
     var c = cfg(); if (!c.on || active(Date.now())) return '';
-    return '<div class="gc-autoap-banner" data-autoap-banner="1">⏰ From ' + esc(startL(c)) + ', items go out after ' + c.hours + ' h without an answer.</div>';
+    return '<div class="gc-autoap-banner" data-autoap-banner="1">⏰ From ' + esc(startL(c)) + ', items go out after ' + c.hours + ' h without an answer (only items that come in from then on).</div>';
   } catch (e) { warn(e); return ''; }
 }
 function toast(t, bad){
@@ -245518,7 +245529,7 @@ function paintAdmin(box){
     + '<div class="gc-autoap-h">Never by itself (they keep waiting, "needs a person"):</div>'
     + EXN.map(function(e){ return '<label class="gc-autoap-row"><input type="checkbox" data-autoap-x="' + e[0] + '"' + (c.exclude[e[0]] ? ' checked' : '') + '> ' + esc(e[1]) + '</label>'; }).join('')
     + '<div class="gc-autoap-note">Always waiting for a person: an item someone put ⏸ On hold or rejected, owner money / permission decisions (payroll, offer letters, referral credits …), an item a PM approved as “don’t send”, and one whose automatic send failed. '
-    + 'Timing: weekdays 8 AM–6 PM Central only — a send due on a weekend or after hours goes the next weekday at 8:00 AM. About 4 hours before, the admins and the office get one notice per batch. ⏸ Data-entry mode holds everything. An item that came in before the start date counts from the start date.</div>'
+    + 'Timing: weekdays 8 AM–6 PM Central only — a send due on a weekend or after hours goes the next weekday at 8:00 AM. About 4 hours before, the admins and the office get one notice per batch. ⏸ Data-entry mode holds everything. Only items that come in on or after the start date go by themselves — one that came in before it waits for a person. The thank-you + review request always waits for a person.</div>'
     + '<div class="gc-autoap-ft"><button type="button" class="gc-adm-btn" data-autoap-save="1">Save</button> <span class="gc-autoap-msg" data-autoap-msg="1">' + (c.updatedBy ? 'Last changed by ' + esc(c.updatedBy) + (c.updatedAt ? ', ' + esc(fmt(Date.parse(c.updatedAt), { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })) : '') : '') + '</span></div></div>';
   var root = box.querySelector('#gc-autoap-adm');
   root.addEventListener('change', function(){ root.__dirty = true; });

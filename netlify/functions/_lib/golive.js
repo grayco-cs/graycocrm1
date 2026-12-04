@@ -28,25 +28,43 @@ const BATCH = 100;
    them himself): marketing (social / newsletter / autopilot / agency report / event reminders / win-back / roof offer / referral
    credits), bid-result e-mails to GCs, adjuster follow-ups, maintenance-plan queueing, the proposal maker, the portal gate queue,
    call recording / voicemail (opt-in only). */
+/* patch GOLIVE2 (owner 12/4): the list matches the owner's customer-message decisions — what goes by text / e-mail after go-live.
+   Taken OUT (portal only, never e-mailed / texted): portal_docs_notice, monthly_statements, one_year_note, warranty_checkup_offer.
+   lead_good_text stays: the welcome (_lib/welcome.js) never sends on a lead marked GOOD / given to a PM (only on an appointment,
+   Estimating or a signed job), so the GOOD text is still the only message at that moment. */
 const SWITCH = [
-  'lead_qualify_text',        /* the new lead's qualify ask (CUSTTEXT2; replaced NOCUSTTEXT's lead_customer_autotext) */
-  'lead_good_text',           /* "a PM will reach out shortly" on GOOD (CUSTTEXT2) — lead_good_text_pm (name the PM) stays the owner's call */
+  'lead_qualify_text',        /* the new lead's first text (CUSTTEXT2) */
+  'lead_good_text',           /* "a PM will reach out shortly" on GOOD — welcome.js does not cover GOOD / assignment, so it stays */
   'text_auto_answers',        /* automatic replies to customers' texts */
   'appt_confirmations',       /* appointment confirmations + day-before reminders */
-  'estimate_followups',       /* estimate nudges day 2 / 5 / 10 */
+  'estimate_followups',       /* GOLIVE2: estimate TEXTS on day 3 and day 7 (no approval; replaces the day 2 / 5 / 10 e-mails) */
   'invoice_email_queue',      /* new client invoice → e-mail on ✅ Approvals */
   'final_invoice_reminders',  /* final invoice e-mail + 15-day reminders */
-  'ar_reminders',             /* past-due reminders on ✅ Approvals */
-  'monthly_statements',       /* statements on the 1st, on ✅ Approvals */
+  'ar_reminders',             /* past-due reminders 7 / 15 / 30 days on ✅ Approvals */
   'portal_invite_email',      /* new job's portal link e-mail (queued) */
-  'portal_docs_notice',       /* "something new in your portal" e-mails */
   'customer_app_push',        /* portal-app pushes held overnight */
-  'we_need_reminders',        /* "We need from you" reminders */
-  'weekly_update',            /* Friday weekly update (portal + e-mail, PM approves) */
-  'thank_you_queue',          /* job-complete thank-you on ✅ Approvals */
-  'one_year_note',            /* one-year note after completion */
-  'warranty_checkup_offer'    /* warranty check-up offer */
+  'we_need_reminders',        /* "We need from you" reminders — GOLIVE2: insurance / adjuster paperwork only */
+  'weekly_update',            /* Friday weekly update — GOLIVE2: portal post only, never e-mailed */
+  'thank_you_queue'           /* job fully paid → thank-you + Google review TEXT on ✅ Approvals (never auto-approved) */
 ];
+/* patch GOLIVE2: what go-live turns OFF (whatever it was before) — portal only from Jan 1 */
+const SWITCH_OFF = [
+  'portal_docs_notice',       /* "new in your portal" e-mails — the portal shows the papers */
+  'monthly_statements',       /* the balance is on the portal's Payments tab */
+  'one_year_note',            /* marketing */
+  'warranty_checkup_offer'    /* an offer — portal only */
+];
+
+/* ── patch GOLIVE2: THE go-live cutoff (owner 12/4: "i dont want anything from past going out ever … only from then on") ──
+   GOLIVE_AT = 2027-01-01 00:00 America/Chicago. An admin may move it (Admin → ⚡ Automations → Go-live, op 'cutoff', logged in
+   gc_kv gc_golive .cutoff + .log). Once the clock reaches the cutoff, nothing whose triggering record (an invoice, an estimate, a
+   completed job, a request, a paper, a payment, an approval card or a held send) is dated before it ever goes to a customer by
+   e-mail or text. Before the cutoff ⏸ data-entry mode is the gate (pause.js), so these checks only bite from the cutoff on.
+   One helper for everything: isOld(recordDate[, nowMs]); the last guard (withSource + pause.js guardedFetch) refuses a send whose
+   source predates it and logs "skipped: before go-live". */
+const GOLIVE_AT = '2027-01-01T00:00';   /* America/Chicago */
+const CUTOFF_CACHE_MS = 5 * 60 * 1000;
+let cutCache = { at: 0, ms: 0, date: '' };
 function s(v){ return v == null ? '' : String(v).trim(); }
 function low(v){ return s(v).toLowerCase(); }
 function arr(v){ if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { return []; } } return Array.isArray(v) ? v.filter(function(x){ return x && typeof x === 'object'; }) : []; }
@@ -72,6 +90,50 @@ function midnightUtc(ymd){
 }
 function localDay(ms){ return new Date(ms).toLocaleDateString('en-CA', { timeZone: TZ }); }
 function nice(ymd){ try { return new Date(ymd + 'T12:00:00Z').toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }); } catch (e) { return ymd; } }
+
+/* ── patch GOLIVE2: the cutoff ── */
+function defaultCutoffDate(){ return GOLIVE_AT.slice(0, 10); }
+function cutoffDateOf(st){ const c = obj(obj(st).cutoff); return /^\d{4}-\d{2}-\d{2}$/.test(s(c.date)) && midnightUtc(s(c.date)) ? s(c.date) : defaultCutoffDate(); }
+/* the cutoff in ms, right now (cached value, else the default) — for code that cannot wait */
+function cutoffMs(){ return cutCache.ms || Date.parse(midnightUtc(cutCache.date || defaultCutoffDate())); }
+function cutoffDay(){ return cutCache.date || defaultCutoffDate(); }
+/* read the admin's cutoff (gc_kv gc_golive .cutoff), cached 5 min; unreadable → the default (Jan 1) */
+async function loadCutoff(force){
+  if (!force && cutCache.ms && Date.now() - cutCache.at < CUTOFF_CACHE_MS) return cutCache.ms;
+  let date = defaultCutoffDate();
+  try { date = cutoffDateOf(await _D.cutoffRead()); } catch (e) {}
+  cutCache = { at: Date.now(), ms: Date.parse(midnightUtc(date)), date: date };
+  return cutCache.ms;
+}
+function resetCutoff(){ cutCache = { at: 0, ms: 0, date: '' }; }
+/* a record date → ms. 'YYYY-MM-DD' = 00:00 Central that day; an ISO time / ms / Date as is; anything else NaN */
+function whenMs(v){
+  if (v == null || v === '') return NaN;
+  if (typeof v === 'number') return isFinite(v) ? v : NaN;
+  if (v instanceof Date) return v.getTime();
+  const t = s(v);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(t)) { const m = midnightUtc(t); return m ? Date.parse(m) : NaN; }
+  const ms = Date.parse(t); return isFinite(ms) ? ms : NaN;
+}
+/* the EARLIEST usable date of several (a record's created / sent / dated fields) */
+function earliest(){ let best = NaN; for (let i = 0; i < arguments.length; i++) { const m = whenMs(arguments[i]); if (isFinite(m) && !(m >= best)) best = m; } return best; }
+function nowMs(){ return _D.now(); }
+/* has the cutoff come? */
+function live(now){ return (now == null ? nowMs() : now) >= cutoffMs(); }
+/* THE rule: from the cutoff on, a record dated before it is "old" — never e-mailed / texted. Unknown date → not old. */
+function isOld(v, now){ const m = whenMs(v); return live(now) && isFinite(m) && m < cutoffMs(); }
+
+/* ── the last guard: the source date of what is being sent travels with the send (AsyncLocalStorage) ── */
+let srcAls = null; try { srcAls = new (require('async_hooks').AsyncLocalStorage)(); } catch (e) { srcAls = null; }
+function withSource(when, fn, label){ const m = whenMs(when); if (!srcAls || !isFinite(m)) return fn(); return srcAls.run({ at: m, label: s(label) }, fn); }
+function sourceOf(){ return srcAls ? srcAls.getStore() || null : null; }
+/* pause.js asks: refuse this customer send? → '' or the reason */
+async function refuseSend(){
+  const c = sourceOf(); if (!c) return '';
+  try { await loadCutoff(); } catch (e) {}
+  if (!live() || !(c.at < cutoffMs())) return '';
+  return 'skipped: before go-live (' + (c.label || 'source') + ' dated ' + new Date(c.at).toISOString().slice(0, 10) + ', cutoff ' + cutoffDay() + ')';
+}
 
 /* ── which jobs ── */
 function historyJob(p){ return p.importedHistory === true || p.noSend === true || p.historyOnly === true; }
@@ -105,7 +167,8 @@ function planOf(st){
 function logAdd(st, what, by, at){ st.log = arr(st.log); st.log.unshift({ at: at, what: s(what).slice(0, 300), by: s(by) || 'CRM (scheduled)' }); st.log = st.log.slice(0, 100); }
 function announceText(pl){
   return 'Go-live tomorrow, ' + nice(pl.date) + ' at 12:00 AM (Central). The CRM will: make a customer portal for every open job that has none (nothing is sent by this); turn ⏸ data-entry mode OFF, so e-mails and texts go out again; and turn ON the customer automations: '
-    + SWITCH.map(function(k){ const a = AUTO().BY[k]; return a ? a.name : k; }).join(', ') + '. Admins can change the date or cancel it in Admin → ⚡ Automations → Go-live.';
+    + SWITCH.map(function(k){ const a = AUTO().BY[k]; return a ? a.name : k; }).join(', ') + '; and turn OFF (portal only): ' + SWITCH_OFF.map(function(k){ const a = AUTO().BY[k]; return a ? a.name : k; }).join(', ')
+    + '. Nothing dated before the go-live cutoff (' + cutoffDay() + ', 12:00 AM Central) is ever e-mailed or texted to a customer. Admins can change the date or cancel it in Admin → ⚡ Automations → Go-live.';
 }
 
 /* ── dependencies (tests swap these) ── */
@@ -115,6 +178,14 @@ async function sbFetch(path, opt){
 }
 const _D = {
   now: function(){ return Date.now(); },
+  /* patch GOLIVE2: the cutoff — a plain GET with the service key (never a "send"; works in every function bundle) */
+  cutoffRead: async function(){
+    const url = s(process.env.SUPABASE_URL || 'https://ieeonhpfahmwwecizdut.supabase.co').replace(/\/$/, ''), key = s(process.env.SUPABASE_SERVICE_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY);
+    if (!key) throw new Error('no service key');
+    const f = globalThis.fetch && globalThis.fetch.__gcRaw ? globalThis.fetch.__gcRaw : globalThis.fetch;
+    const r = await f(url + '/rest/v1/gc_kv?select=value&key=eq.' + encodeURIComponent(KEY), { headers: { apikey: key, Authorization: 'Bearer ' + key } });
+    if (!r || !r.ok) throw new Error('gc_kv read ' + (r && r.status)); const rows = await r.json(); return rows && rows[0] ? obj(rows[0].value) : {};
+  },
   kvGet: async function(key){ const r = await sbFetch('gc_kv?select=value&key=eq.' + encodeURIComponent(key)); if (!r || !r.ok) throw new Error('gc_kv read ' + (r && r.status)); const rows = await r.json(); return rows && rows[0] ? rows[0].value : null; },
   kvPut: async function(key, value){ const r = await sbFetch('gc_kv?on_conflict=key', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify({ key: key, value: value, updated_at: new Date().toISOString() }) }); if (!r || !r.ok) throw new Error('gc_kv write ' + (r && r.status)); return true; },
   crmData: async function(){ return core().crmData(true); },
@@ -144,9 +215,11 @@ const _D = {
     try { P.reset(); } catch (e) {}
     return { was: !!(prev && prev.on) };
   },
-  autoOn: async function(keys, at){
+  autoOn: async function(keys, at, offKeys){
     const A = AUTO(), row = A.parse(await _D.kvGet(A.KEY)), log = Array.isArray(row._log) ? row._log : [], changed = [];
     keys.forEach(function(k){ if (!A.BY[k]) return; const was = A.valueOf(row, k); row[k] = true; if (!was) { changed.push(k); log.unshift({ key: k, on: true, by: 'go-live', byName: 'Go-live (scheduled)', at: at, op: 'golive' }); } });
+    /* patch GOLIVE2: the portal-only ones OFF, whatever they were */
+    (offKeys || []).forEach(function(k){ if (!A.BY[k]) return; const was = A.valueOf(row, k); row[k] = false; if (was) { changed.push('-' + k); log.unshift({ key: k, on: false, by: 'go-live', byName: 'Go-live (scheduled)', at: at, op: 'golive' }); } });
     row._log = log.slice(0, 200); await _D.kvPut(A.KEY, row); try { A._t.reset(); } catch (e) {}
     return changed;
   },
@@ -213,7 +286,7 @@ async function tick(opts){
           out.golivePortals = { made: r.made.length, left: r.left };
         }
         if (g.steps.portals && !g.steps.pause) { const pr = await _D.pauseOff(at, 'Go-live ' + pl.date + ' (scheduled) — sending is back on'); g.steps.pause = at; logAdd(st, 'Go-live: ⏸ data-entry mode turned OFF' + (pr.was ? '' : ' (it was already off)') + '.', '', at); }
-        if (g.steps.pause && !g.steps.auto) { const ch = await _D.autoOn(SWITCH, at); g.steps.auto = at; g.switched = ch; logAdd(st, 'Go-live: automations turned ON — ' + (ch.length ? ch.join(', ') : 'all were already on') + '.', '', at); }
+        if (g.steps.pause && !g.steps.auto) { const ch = await _D.autoOn(SWITCH, at, SWITCH_OFF); g.steps.auto = at; g.switched = ch; logAdd(st, 'Go-live: automations turned ON — ' + (ch.filter(function(k){ return k[0] !== '-'; }).join(', ') || 'all were already on') + '; turned OFF (portal only) — ' + (ch.filter(function(k){ return k[0] === '-'; }).map(function(k){ return k.slice(1); }).join(', ') || 'all were already off') + '.', '', at); }
         if (g.steps.auto) { g.state = 'done'; g.doneAt = at; }
       } catch (e) { out.golive = { error: s(e && e.message).slice(0, 160) }; }
       st.golive = g; out.goliveState = g.state; dirty = true;
@@ -228,8 +301,12 @@ async function view(){
   const st = await readState(), pl = planOf(st), A = AUTO();
   let settings = {}; try { settings = A.all(await _D.kvGet(A.KEY)); } catch (e) {}
   const bf = obj(st.backfill), gl = obj(st.golive);
+  const cd = cutoffDateOf(st), cut = obj(st.cutoff);
   return { ok: true, plan: pl, keys: SWITCH.map(function(k){ const a = A.BY[k] || {}; return { key: k, name: s(a.name) || k, desc: s(a.desc), on: !!settings[k] }; }),
-    steps: ['A portal link for every open job that has none (nothing is sent by this)', '⏸ Data-entry mode OFF — e-mails and texts go out again', 'The customer automations listed below ON', 'The day before: one 📣 announcement to every staff member in the CRM'],
+    off: SWITCH_OFF.map(function(k){ const a = A.BY[k] || {}; return { key: k, name: s(a.name) || k, desc: s(a.desc), on: !!settings[k] }; }),
+    cutoff: { date: cd, at: midnightUtc(cd), tz: TZ, isDefault: !s(cut.date), by: s(cut.by), setAt: s(cut.setAt),
+      say: 'Nothing dated before ' + nice(cd) + ', 12:00 AM Central (an invoice, a payment, an estimate or contract sent, a finished job, a request, a paper, an approval card) is ever e-mailed or texted to a customer. It stays in the portal and in the CRM.' },
+    steps: ['A portal link for every open job that has none (nothing is sent by this)', '⏸ Data-entry mode OFF — e-mails and texts go out again', 'The customer automations listed below ON, and the portal-only ones OFF', 'The day before: one 📣 announcement to every staff member in the CRM'],
     replaces: 'Data-entry mode ends with the go-live (the earlier plan said Jan 3, 2027 — the owner now says Jan 1).',
     backfill: { state: s(bf.state) || 'waiting', n: +bf.n || 0, at: s(bf.at), undoneAt: s(bf.undoneAt), undoneBy: s(bf.undoneBy), undone: +bf.undone || 0 },
     golive: { state: s(gl.state) || 'planned', n: +gl.n || 0, doneAt: s(gl.doneAt), switched: Array.isArray(gl.switched) ? gl.switched : [] },
@@ -249,6 +326,13 @@ async function admin(op, body, who){
     st.plan = Object.assign({}, obj(st.plan), { cancelled: true, by: by, setAt: at }); logAdd(st, 'Go-live cancelled — nothing switches on by itself.', by, at);
   } else if (op === 'resume') {
     st.plan = Object.assign({}, obj(st.plan), { cancelled: false, by: by, setAt: at }); logAdd(st, 'Go-live planned again for ' + planOf(st).date + '.', by, at);
+  } else if (op === 'cutoff') {   /* patch GOLIVE2: the go-live cutoff — admin only (automations.js checks the role), logged */
+    const d = s(body && body.date);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || !midnightUtc(d)) return { ok: false, code: 400, error: 'Pick a date (YYYY-MM-DD).' };
+    const was = cutoffDateOf(st);
+    st.cutoff = { date: d, by: by, setAt: at }; logAdd(st, 'Go-live cutoff changed from ' + was + ' to ' + d + ' (12:00 AM Central).', by, at);
+    await writeState(st); resetCutoff(); try { await loadCutoff(true); } catch (e) {}
+    return view();
   } else if (op === 'undo-backfill') {
     const bf = obj(st.backfill); if (bf.state !== 'done' && bf.state !== 'running') return { ok: false, code: 409, error: 'Nothing to undo.' };
     const n = await _D.revokeTag(BACKFILL_TAG);
@@ -257,4 +341,4 @@ async function admin(op, body, who){
   await writeState(st);
   return view();
 }
-module.exports = { KEY, TZ, DEFAULT_DATE, SWITCH, BACKFILL_TAG, GOLIVE_TAG, BATCH, _D, midnightUtc, localDay, isActive, isOpen, jobsWanted, planOf, announceText, staffRecipients, tick, view, admin };
+module.exports = { KEY, TZ, DEFAULT_DATE, SWITCH, SWITCH_OFF, GOLIVE_AT, cutoffMs, cutoffDay, loadCutoff, resetCutoff, whenMs, earliest, isOld, live, withSource, sourceOf, refuseSend, cutoffDateOf, BACKFILL_TAG, GOLIVE_TAG, BATCH, _D, midnightUtc, localDay, isActive, isOpen, jobsWanted, planOf, announceText, staffRecipients, tick, view, admin };

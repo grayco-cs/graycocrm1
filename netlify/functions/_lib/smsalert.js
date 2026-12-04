@@ -1374,6 +1374,8 @@ async function lsaPmText(lead, x){
   const named = await require('./automations.js').isOn('lead_good_text_pm').catch(() => false);
   const ex = obj(lead.leadExtra), chk = s(lead.lsaCheck || ex.lsaCheck);
   if (/bad/.test(chk) || /lost|dismiss/i.test(s(lead.status))) return { skipped: 'marked bad' };
+  /* patch GOLIVE2: a lead that came in before the go-live cutoff never gets the GOOD text (nothing from before go-live goes out) */
+  { const GL = require('./golive.js'); try { await GL.loadCutoff(); } catch (e) {} if (GL.isOld(GL.earliest(lead.createdAt, lead.receivedAt, lead.at, lead.created, ex.receivedAt))) return { skipped: 'before go-live' }; }
   const c = obj(lead.contact), ph = phone10(c.phone || lead.phone || ex.smsFrom); if (ph.length !== 10) return { skipped: 'no cell' };
   const email = low(x && x.assigneeEmail), pmName = s(x && x.assignee) || (named ? '' : 'pm'); if (!pmName) return { skipped: 'no PM' };
   let pp = {}; try { pp = await _D.people(); } catch (e) {}

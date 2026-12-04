@@ -235,7 +235,7 @@ async function sendItem(x){
   const r = await f('https://api.resend.com/emails' + (x.kind === 'email_batch' ? '/batch' : ''), { method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' }, body: JSON.stringify(x.payload) });
   return { ok: !!r.ok, retry: !r.ok && r.status >= 500, status: r.status, paused: pausedOf(r) };
 }
-function pausedOf(r){ try { return !!(r && r.headers && r.headers.get && s(r.headers.get('x-gc-paused')) === '1'); } catch (e) { return false; } }   /* _lib/pause.js skipped it (data-entry mode) */
+function pausedOf(r){ try { return !!(r && r.headers && r.headers.get && (s(r.headers.get('x-gc-paused')) === '1' || s(r.headers.get('x-gc-golive')) === 'skipped')); } catch (e) { return false; } }   /* GOLIVE2: or refused as "before go-live" */   /* _lib/pause.js skipped it (data-entry mode) */
 let sender = sendItem;
 let afterSend = null;   /* hook (cust-release.js): a released text's Job Messages line loses its "Scheduled" label */
 
@@ -243,11 +243,13 @@ let afterSend = null;   /* hook (cust-release.js): a released text's Job Message
 async function sendClaimed(claimed, how){
   const out = [];
   for (const x of claimed.sort((a, b) => s(a.heldAt).localeCompare(s(b.heldAt)) || s(a.id).localeCompare(s(b.id)))) {
-    let r; try { r = await run(how, () => sender(x)); } catch (e) { r = { ok: false, retry: false, error: s(e && e.message) }; }
+    /* patch GOLIVE2: a send held before the go-live cutoff is never released after it (pause.js refuses it: "skipped: before go-live") */
+    let GLs = null; try { GLs = require('./golive.js'); } catch (e) { GLs = null; }
+    let r; try { r = await run(how, () => GLs ? GLs.withSource(x.heldAt, () => sender(x), 'held send') : sender(x)); } catch (e) { r = { ok: false, retry: false, error: s(e && e.message) }; }
     await cas(st => {
       const y = st.items.find(z => z.id === x.id); if (!y || y.claim !== x.claim) return false;
       y.tries = (y.tries || 0) + 1;
-      if (r.ok) { y.status = r.paused ? 'skipped' : 'sent'; y.doneAt = iso(now()); y.how = how; if (r.paused) y.error = 'data-entry mode'; }
+      if (r.ok) { y.status = r.paused ? 'skipped' : 'sent'; y.doneAt = iso(now()); y.how = how; if (r.paused) y.error = 'not sent (data-entry mode / before go-live)'; }
       else if (r.retry && y.tries < MAX_TRIES) { y.status = 'held'; y.error = s(r.error || r.status); }
       else { y.status = 'failed'; y.doneAt = iso(now()); y.error = s(r.error || r.status || 'not sent'); }
       delete y.claim; return true;

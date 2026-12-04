@@ -147,8 +147,9 @@ function classify(url, opts){
 }
 
 function fakeResponse(c){
-  const body = Object.assign({}, c.fake, { paused: true, skipped: 'data-entry mode' });
-  const headers = Object.assign({ 'Content-Type': 'application/json', 'x-gc-paused': '1' }, c.headers || {});
+  const gl = !!(c.headers && c.headers['x-gc-golive']);   /* patch GOLIVE2: a "before go-live" skip is not data-entry mode */
+  const body = Object.assign({}, c.fake, gl ? { skipped: 'before go-live', beforeGoLive: true } : { paused: true, skipped: 'data-entry mode' });
+  const headers = Object.assign({ 'Content-Type': 'application/json' }, gl ? {} : { 'x-gc-paused': '1' }, c.headers || {});
   if (typeof Response === 'function') return new Response(JSON.stringify(body), { status: c.status, headers: headers });
   return { ok: c.status < 300, status: c.status, headers: { get: function(k){ return headers[k] || headers[s(k).toLowerCase()] || null; } }, json: async function(){ return body; }, text: async function(){ return JSON.stringify(body); } };
 }
@@ -204,6 +205,23 @@ async function guardedFetch(raw, url, opts){
     const fake = fakeResponse(c);
     if (lk) await logSend(lk, o, 'paused', fake);
     return fake;
+  }
+  /* patch GOLIVE2 (owner 12/4: "nothing from past going out ever"): the last guard — an automatic customer e-mail / text whose
+     source record (marked by golive.withSource) is dated before the go-live cutoff is refused here, answered like a success
+     (nothing retries it) and logged "skipped: before go-live". Staff sends are never touched. */
+  if (lk) {
+    let GL = null; try { GL = require('./golive.js'); } catch (e) { GL = null; }
+    if (GL && GL.sourceOf() && safetyTag() !== 'staff') {
+      const staffMailOnly = lk === 'email' ? staffOnly(bodyJson(o)) : lk === 'batch' ? (function(l){ return Array.isArray(l) && l.length > 0 && l.every(staffOnly); })(bodyJson(o)) : false;
+      let why = ''; if (!staffMailOnly) { try { why = await GL.refuseSend(); } catch (e) { why = ''; } }
+      if (why) {
+        try { console.log('[golive] ' + why + ' — ' + (lk === 'sms' ? 'text' : 'e-mail') + ' not sent'); } catch (e) {}
+        const tagG = 'golive-' + Date.now().toString(36);
+        const fakeG = fakeResponse({ status: lk === 'sms' ? 201 : 200, fake: lk === 'sms' ? { sid: 'SM' + tagG, status: 'skipped' } : lk === 'batch' ? { data: [{ id: tagG }] } : { id: tagG }, headers: { 'x-gc-golive': 'skipped' } });
+        await logSend(lk, o, 'skipped: before go-live', fakeG);
+        return fakeG;
+      }
+    }
   }
   /* patch OWNERDEC C: a person whose e-mail / texts are switched off (_lib/contactpref.js) — their address is taken off the
      e-mail, or the send is skipped (logged "blocked"); a staff member's "send anyway" runs inside contactpref.allow() */

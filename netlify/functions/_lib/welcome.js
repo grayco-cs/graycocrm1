@@ -546,7 +546,7 @@ async function sendDue(o){
   const data = o.data || await _D.data().catch(() => ({})) || {};
   const res = [];
   for (const it of claimed) {
-    let r; try { r = await deliver(it, data); } catch (e) { r = { ok: false, why: s(e && e.message) }; }
+    let r; try { r = await require('./golive.js').withSource(it.createdAt, () => deliver(it, data), 'welcome item'); } catch (e) { r = { ok: false, why: s(e && e.message) }; }   /* patch GOLIVE2: an item queued before the go-live cutoff never goes */
     res.push({ id: it.id, kind: it.kind, ok: !!r.ok, text: r.text, email: r.email });
     await change(st => {
       const y = st.items.find(z => z.id === it.id); if (!y || y.claim !== claim) return undefined;

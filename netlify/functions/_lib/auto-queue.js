@@ -94,7 +94,7 @@ async function queue(body, who, I){
     }
   }
   const ok = await I.queueApproval({ id: qid, kind: kind, title: title, pid: pid, jobName: p.name, pm: pm, to: to, channel: sms ? 'sms' : 'email',
-    subject: clip(body.subject, 200), html: html, attachments: [], meta: { by: who.email, ref: ref, auto: !!auto, day: day || undefined } });
+    subject: clip(body.subject, 200), html: html, attachments: [], meta: { by: who.email, ref: ref, auto: !!auto, day: day || undefined, sourceAt: clip(body.sourceAt, 40) || undefined } });   /* patch GOLIVE2: the record's own date (a schedule item made / moved) — portal.js aqSend never sends one dated before the go-live cutoff */
   if (!ok) return { status: 502, out: { ok: false, error: 'Could not add it to the approvals list.' } };
   if (!auto) return { status: 200, out: { ok: true, id: qid, queued: true } };
   /* send it now, recorded on the list like an approval */

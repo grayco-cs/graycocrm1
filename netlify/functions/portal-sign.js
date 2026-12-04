@@ -636,7 +636,14 @@ async function pausedAnswer(r){
   try { const c = r && typeof r.clone === 'function' ? r.clone() : r; const j = c && typeof c.json === 'function' ? await c.json() : null; return !!(j && j.paused === true); } catch (e) { return false; }
 }
 const HELD_SAY = 'Held — ⏸ Data-entry mode is on, so the e-mail did not go out. Nothing is queued: the papers are in the customer\'s portal; send the e-mail again after data-entry mode is turned off.';
+/* patch GOLIVE2 (owner 12/4): the estimate follow-ups are TEXTS on day 3 and day 7 (_lib/esttext.js — automatic, no approval, only
+   estimates sent on / after the go-live cutoff). The old day 2 / 5 / 10 e-mails below are disabled (kept for the record: runFollowupsMail). */
 async function runFollowups(opts){
+  opts = opts || {};
+  if (process.env.EST_FOLLOWUPS_OFF === '1') return { ok: true, off: true };
+  return require('./_lib/esttext.js').run({ now: opts.now ? new Date(opts.now).getTime() : undefined });
+}
+async function runFollowupsMail(opts){   /* disabled (GOLIVE2) — not called */
   opts = opts || {};
   if (process.env.EST_FOLLOWUPS_OFF === '1') return { ok: true, off: true };
   const now = opts.now ? new Date(opts.now) : new Date(), nowIso = now.toISOString();
@@ -761,6 +768,6 @@ exports.handler = async function(event){
 };
 exports._ps = { requestMany: requestMany, request: request, sendFromPm: sendFromPm, pausedAnswer: pausedAnswer, papersHash: papersHash, HELD_SAY: HELD_SAY,   /* patch PORTALFIX */
   toSignCounts: toSignCounts, pushSignNew: pushSignNew, centralWeekday: centralWeekday,   /* patch PORTALFIX2 */
-  runFollowups: runFollowups, visible: visible, signedCopyPdf: signedCopyPdf, KEY: KEY, FU_KEY: FU_KEY, FU_DAYS: FU_DAYS, KINDS: KINDS, _reset: function(){ hits.clear(); writes.clear(); } };
+  runFollowups: runFollowups, runFollowupsMail: runFollowupsMail, visible: visible, signedCopyPdf: signedCopyPdf, KEY: KEY, FU_KEY: FU_KEY, FU_DAYS: FU_DAYS, KINDS: KINDS, _reset: function(){ hits.clear(); writes.clear(); } };
 
 /* LEGAL2-patch */

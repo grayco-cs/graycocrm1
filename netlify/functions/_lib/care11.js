@@ -44,6 +44,18 @@ const NEED_KINDS = {
   other: 'Other'
 };
 const TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
+/* patch GOLIVE2 (owner 12/4): "We need from you" reminders by e-mail ONLY for insurance / adjuster paperwork — claim papers, adjuster
+   info, insurance papers, codes. Colors, photos, selections, HOA letters stay in the portal only. Only requests opened on / after
+   the go-live cutoff. (The PM's To-Do for anything still open stays as it was — that is staff.) */
+const REMIND_KINDS = { policy: 1, adjuster: 1, codes: 1 };
+const NO_REMIND_KINDS = { colors: 1, photos: 1, hoa: 1 };
+function remindable(x){
+  const k = s(x && x.kind); if (REMIND_KINDS[k]) return true; if (NO_REMIND_KINDS[k]) return false;
+  const t = s(x && x.label) + ' ' + s(x && x.note);
+  if (/colou?r|photo|picture|selection|finish|style|shingle color|paint/i.test(t)) return false;
+  return /claim|insur|adjust|declaration|dec page|policy|carrier|proof of loss|mortgage|code/i.test(t);
+}
+function GL(){ return require('./golive.js'); }
 
 function s(v){ return v == null ? '' : String(v).trim(); }
 function low(v){ return s(v).toLowerCase(); }
@@ -240,6 +252,9 @@ function warrDue(data, state, t){
     const w = warrantyEnd(p); if (!w) return;
     const left = daysUntil(w.end, t); if (left < 0 || left > WARR_DAYS) return;
     if (done[s(p.id) + '|' + w.end]) return;
+    /* patch GOLIVE2: a job completed before the go-live cutoff never gets the offer (warranty_checkup_offer is OFF from go-live too) */
+    const wStart = /^\d{4}-\d{2}-\d{2}/.test(s(w.end)) && +w.years > 0 ? (+s(w.end).slice(0, 4) - Math.round(+w.years)) + s(w.end).slice(4, 10) : '';
+    if (GL().isOld(GL().earliest(p.completedAt, p.completionDate, p.completedDate, wStart), t)) return;
     seen[email] = 1;
     out.push({ pid: s(p.id), email: email, name: s(p.client || p.customer), first: GN().hi(p, null, { fallback: '' }), pm: s(p.pm), end: w.end, years: w.years, title: s(p.name), address: s(p.address) });
   });
@@ -422,6 +437,7 @@ async function needsRun(t){
   if (env('CUST_NEEDS_REMIND_OFF') === '1') return { off: true };
   const C = core();
   const items = (await needsAll()).filter(function(x){ return x.status === 'open'; });
+  try { await GL().loadCutoff(); } catch (e) {}
   const byPid = {}; items.forEach(function(x){ (byPid[s(x.pid)] = byPid[s(x.pid)] || []).push(x); });
   const st = obj(await get(K.NST, {})), rem = obj(st.remind);
   const out = { jobs: Object.keys(byPid).length, queued: 0, sent: 0, todos: 0, closed: 0 };
@@ -434,22 +450,26 @@ async function needsRun(t){
     const p = C.findProject(data, pid); if (!p || p.deleted === true) continue;
     const open = byPid[pid], oldest = open.map(function(x){ return s(x.createdAt); }).sort()[0];
     const ageD = (t - Date.parse(oldest)) / 864e5;
+    /* patch GOLIVE2: what may be e-mailed — insurance / adjuster paperwork, asked on / after the go-live cutoff */
+    const rOpen = open.filter(function(x){ return remindable(x) && !GL().isOld(x.createdAt, t); });
+    const rOldest = rOpen.map(function(x){ return s(x.createdAt); }).sort()[0] || '';
+    const rAgeD = rOldest ? (t - Date.parse(rOldest)) / 864e5 : -1;
     const email = low(p.clientEmail || p.customerEmail || p.email);
     const pmU = C.pmOf(data, p);
-    const r0 = Object.assign({}, obj(rem[pid])), batch = oldest;
+    const r0 = Object.assign({}, obj(rem[pid])), batch = rOldest || oldest;
     if (r0.batch !== batch) { r0.batch = batch; delete r0.s1; delete r0.s2; delete r0.approved; delete r0.todo; }
-    const m = needsMail(p, open.map(function(x){ return { label: s(x.label) || NEED_KINDS[x.kind], note: s(x.note) }; }));
-    if (ageD >= 3 && !r0.s1 && okEmail(email)) {
-      const ok = await C.queueApproval({ id: 'appr_cneeds_' + pid + '_' + batch.slice(0, 10), kind: 'cneeds_remind', title: '📎 Reminder to ' + (s(p.client) || email) + ': ' + open.length + ' item' + (open.length === 1 ? '' : 's') + ' we still need',
-        pid: pid, jobName: s(p.name), pm: pmU, to: email, channel: 'email', subject: m.subject, html: m.html, meta: { cneeds: true, pid: pid, batch: batch, note: 'The first reminder for the “We need from you” items. Approve it once: the day-7 reminder then goes by itself (same text, the items still open).' } });
+    const m = needsMail(p, rOpen.map(function(x){ return { label: s(x.label) || NEED_KINDS[x.kind], note: s(x.note) }; }));
+    if (rOpen.length && rAgeD >= 3 && !r0.s1 && okEmail(email)) {
+      const ok = await C.queueApproval({ id: 'appr_cneeds_' + pid + '_' + batch.slice(0, 10), kind: 'cneeds_remind', title: '📎 Reminder to ' + (s(p.client) || email) + ': ' + rOpen.length + ' insurance item' + (rOpen.length === 1 ? '' : 's') + ' we still need',
+        pid: pid, jobName: s(p.name), pm: pmU, to: email, channel: 'email', subject: m.subject, html: m.html, meta: { cneeds: true, pid: pid, batch: batch, sourceAt: rOldest, note: 'The first reminder for the “We need from you” items. Approve it once: the day-7 reminder then goes by itself (same text, the items still open).' } });
       if (ok) { r0.s1 = nowIso(); out.queued++; }
     }
-    if (ageD >= 7 && r0.approved && !r0.s2 && okEmail(email)) {
+    if (rOpen.length && rAgeD >= 7 && r0.approved && !r0.s2 && okEmail(email)) {
       let html = m.html;
       try { const tok = await C.createFor(pid, 'needs reminder'); html = html.split('{{PORTAL_LINK}}').join(esc(C.linkFor(null, tok))); } catch (e) { html = html.split('{{PORTAL_LINK}}').join(esc(portalBase() + '/')); }
       try { html = await require('./brand.js').shellFor(html, { email: pmU && pmU.email, name: pmU && pmU.name }); } catch (e) {}
       let subj = m.subject; try { subj = C.withJob(subj, p); } catch (e) {}
-      const rr = await resend({ from: 'GrayCo Construction Services Portal <portal@grayco-cs.com>', reply_to: C.replyToFor ? C.replyToFor(pmU && pmU.email, 'portal') : replyTo(), to: [email], subject: subj, html: html, headers: { 'X-GrayCo-CRM': 'customer-needs-reminder' } });
+      const rr = await GL().withSource(rOldest, () => resend({ from: 'GrayCo Construction Services Portal <portal@grayco-cs.com>', reply_to: C.replyToFor ? C.replyToFor(pmU && pmU.email, 'portal') : replyTo(), to: [email], subject: subj, html: html, headers: { 'X-GrayCo-CRM': 'customer-needs-reminder' } }), 'request');
       if (rr.ok) { r0.s2 = nowIso(); out.sent++; }
     }
     if (ageD >= 7 && !r0.todo) {
