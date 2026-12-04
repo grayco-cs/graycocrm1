@@ -1,0 +1,5 @@
+User-agent: *
+Disallow: /new_giving/index.php/admin*
+Disallow: /campusmap/noresults.php
+Disallow: /policyeditor
+Allow: /
