@@ -171,30 +171,29 @@ function s(v){ return v == null ? '' : String(v).trim(); }
 function pdfStr(t){ return '(' + String(t).replace(/[^\x20-\x7e]/g, '').replace(/[\\()]/g, '\\$&') + ')'; }
 function f2(n){ return (Math.round(n * 100) / 100).toString(); }
 
-/* the new PDF */
-function stamp(buf, o){
-  o = o || {};
-  const text = s(o.text); if (!/^[0-9A-Za-z ,./-]{4,24}$/.test(text)) throw fail('bad date text');
-  const P = open(buf), pg = firstPage(P), L = pickLayout(buf, o);
+/* the new PDF: page 1 as it was (wrapped in q … Q), then `draw` (a content stream using the font /GcW9Date) on top */
+function overlay(buf, drawFn){
+  const P = open(buf), pg = firstPage(P);
   const mb = items(P.resolve(pg.inh('/MediaBox') || '[0 0 612 792]')).map(num);
   const sx = (mb[2] - mb[0]) / 612 || 1, sy = (mb[3] - mb[1]) / 792 || 1, X = v => f2(mb[0] + v * sx), Y = v => f2(mb[1] + v * sy);
+  const draw = drawFn({ X, Y, sx, sy, k: Math.min(sx, sy) });
   let size = +get(P.trailer, '/Size'); if (!isFinite(size) || size < 1) throw fail('no size');
   const nF = size, nPre = size + 1, nPost = size + 2; size += 3;
-  /* contents: q, the page as it was, Q, the white box and the date */
+  /* contents: q, the page as it was, Q, then the overlay */
   let cont = pg.d.find(x => x[0] === '/Contents'); let old = [];
   if (cont) { const r = refOf(cont[1]); if (r) { const t = P.obj(r.n); old = t && t.trim()[0] === '[' ? items(t) : [cont[1]]; } else old = items(cont[1]); }
-  /* resources: the page's own or inherited, inline, with the date font added */
+  /* resources: the page's own or inherited, inline, with the font added */
   const resRaw = pg.inh('/Resources'), res = resRaw ? dict(P.resolve(resRaw) || '<< >>') : [];
   const fontRaw = get(res, '/Font'), fd = fontRaw ? dict(P.resolve(fontRaw) || '<< >>') : [];
   put(fd, '/' + FONT, nF + ' 0 R'); put(res, '/Font', ser(fd));
   const pd = pg.d.map(x => [x[0], x[1]]);
   put(pd, '/Contents', '[' + [nPre + ' 0 R'].concat(old, [nPost + ' 0 R']).join(' ') + ']');
   put(pd, '/Resources', ser(res));
-  const draw = 'Q\nq\n1 1 1 rg\n' + X(L.x) + ' ' + Y(L.y) + ' ' + f2(L.w * sx) + ' ' + f2(L.h * sy) + ' re\nf\nQ\nq\nBT\n0 0 0 rg\n/' + FONT + ' ' + f2((L.size || 10) * Math.min(sx, sy)) + ' Tf\n1 0 0 1 ' + X(L.tx) + ' ' + Y(L.ty) + ' Tm\n' + pdfStr(text) + ' Tj\nET\nQ\n';
+  const body = 'Q\n' + draw;
   const objs = [
     [nF, 0, '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>'],
     [nPre, 0, '<< /Length 2 >>\nstream\nq\n\nendstream'],
-    [nPost, 0, '<< /Length ' + Buffer.byteLength(draw, 'latin1') + ' >>\nstream\n' + draw + '\nendstream'],
+    [nPost, 0, '<< /Length ' + Buffer.byteLength(body, 'latin1') + ' >>\nstream\n' + body + '\nendstream'],
     [pg.n, P.where[pg.n] && P.where[pg.n].off != null ? pg.g : 0, ser(pd)]
   ];
   let out = lat(buf); if (!/[\r\n]$/.test(out)) out += '\n';
@@ -217,5 +216,23 @@ function stamp(buf, o){
   }
   return Buffer.concat([Buffer.from(out, 'latin1'), Buffer.from(add, 'latin1')]);
 }
+function textOp(t, X, Y, k){ return 'BT\n0 0 0 rg\n/' + FONT + ' ' + f2((t.size || 10) * k) + ' Tf\n1 0 0 1 ' + X(t.x) + ' ' + Y(t.y) + ' Tm\n' + pdfStr(t.text) + ' Tj\nET\n'; }
+/* the signed W-9 + today's date (the old date spot whited out first) */
+function stamp(buf, o){
+  o = o || {};
+  const text = s(o.text); if (!/^[0-9A-Za-z ,./-]{4,24}$/.test(text)) throw fail('bad date text');
+  const L = pickLayout(buf, o);
+  return overlay(buf, function(g){
+    return 'q\n1 1 1 rg\n' + g.X(L.x) + ' ' + g.Y(L.y) + ' ' + f2(L.w * g.sx) + ' ' + f2(L.h * g.sy) + ' re\nf\nQ\nq\n' + textOp({ x: L.tx, y: L.ty, text: text, size: L.size }, g.X, g.Y, g.k) + 'Q\n';
+  });
+}
+/* patch OWNERDEC: the BLANK IRS form filled in — o.texts [{ x, y, text, size }] in PDF points on page 1 (nothing is whited
+   out: the blank form has nothing to cover). Text is plain ASCII (anything else is dropped). */
+function fill(buf, o){
+  o = o || {};
+  const t = (Array.isArray(o.texts) ? o.texts : []).filter(x => x && isFinite(x.x) && isFinite(x.y) && s(x.text));
+  if (!t.length) throw fail('nothing to fill');
+  return overlay(buf, function(g){ return 'q\n' + t.map(x => textOp(x, g.X, g.Y, g.k)).join('') + 'Q\n'; });
+}
 
-module.exports = { stamp, open, firstPage, LAYOUTS, FONT, _t: { value, dict, items, unpredict } };
+module.exports = { stamp, fill, overlay, open, firstPage, LAYOUTS, FONT, _t: { value, dict, items, unpredict } };

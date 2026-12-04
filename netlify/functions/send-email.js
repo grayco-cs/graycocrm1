@@ -497,3 +497,11 @@ exports.handler = async function (event) {
     return { statusCode: 500, headers, body: JSON.stringify({ error: e.message }) };
   }
 };
+/* patch OWNERDEC C: a person whose e-mail is switched off on the customer → 409 "send anyway?" (the page asks inline, never a
+   popup); "Yes" sends again with contactOffOk: true and goes through (logged). Bids go to GCs, estimates and personal mail
+   the same way: every address in to / cc / bcc is checked. */
+{ const _handler = exports.handler, CP = require('./_lib/contactpref.js');
+  exports.handler = function(event){
+    return CP.gate(event, _handler, { auth: gcStaffAuth, headers: function(ev){ return gcCors(ev, 'POST, OPTIONS'); },
+      collect: function(b){ return { emails: [].concat(b.to || [], b.cc || [], b.bcc || []) }; } });
+  }; }

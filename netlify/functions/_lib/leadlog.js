@@ -19,6 +19,16 @@
    STORE: the lead inbox's private table (gc_lead_inbox_kv, service key only — never synced to a browser):
      "gc_leadlog__<lead token>" → newest 200 entries. Read by signed-in staff through lead-mail.js only.
    Nothing here sends anything.
+
+   patch OWNERDEC B (owner 12/4): the lead's REPLIES come back without a Gmail sync. The lead window's ✉️ "E-mail from the CRM"
+   (lead-mail.js op send) sends with Reply-To: lead+<token>@in.grayco-cs.com (this lead's address — the same receiving route
+   as the Bcc copy) and office@ (so the office inbox keeps a copy — nothing is lost); the office gets a Bcc of what was sent.
+   A reply that lands on lead+<token>@ (fromReply):
+     · from that lead's OWN contact address → on the lead (Notes & activity, the quoted history cut off) and the lead's PM /
+       estimator (else the office) get a phone push, the same way an incoming text does. Never an automatic answer.
+     · from anyone else (or a token with no lead) → filed for staff ("gc_leadlog_unfiled", newest 300, + one office To-Do),
+       never put on a lead by itself.
+   All GrayCo staff roles read a lead's e-mail (lead-mail.js); customers, subs and vendors never.
    ========================================================================== */
 'use strict';
 const crypto = require('crypto');
@@ -57,7 +67,11 @@ const _D = {
   kvGet: k => L().kvGet(k),
   kvCas: (k, f) => L().kvCas(k, f),
   leads: async () => arr((await require('./mailidx.js').crmData(['leads'])).leads).filter(l => l && l.id && l.deleted !== true),
-  now: () => Date.now()
+  now: () => Date.now(),
+  /* patch OWNERDEC B */
+  people: async () => { const P = require('../portal.js')._core; const d = await P.crmData(false); let office = []; try { office = P.officeEmails(d); } catch (e) {} return { users: arr(d.users), office: arr(office).map(low).filter(Boolean) }; },
+  push: (to, p) => require('../portal.js')._core.pushTo(to, p),
+  todo: (id, label, note) => require('../portal.js')._core.officeTodo(id, label, note)
 };
 function CM(){ return require('./comms.js'); }
 
@@ -89,9 +103,10 @@ async function add(t, entry){
 }
 async function read(t){ t = tok(t); if (!t) return []; try { return arr(await _D.kvGet(PREFIX + t)); } catch (e) { return []; } }
 
-/* ── 1. the ✉️ E-mail button's Bcc copy: lead+<token>@in.grayco-cs.com ── */
+/* ── 1. the ✉️ E-mail button's Bcc copy: lead+<token>@in.grayco-cs.com (and, OWNERDEC, the lead's replies to that address) ── */
 async function fromBcc(mail, t){
   t = tok(t);
+  if (mail && mail.from && !OURS.test(low(mail.from.email))) return fromReply(mail, t);   /* patch OWNERDEC B */
   if (!OURS.test(low(mail && mail.from && mail.from.email)) || /@in\./i.test(low(mail.from.email))) return { ok: true, stored: false, why: 'only e-mail a GrayCo person sends is logged on a lead' };
   const sk = CM().skip(Object.assign({}, mail, { from: { email: 'someone@outside.invalid' } }));   /* automatic / bulk mail; our own CRM sends carry X-GrayCo-CRM */
   if (sk) return { ok: true, stored: false, why: sk };
@@ -100,6 +115,39 @@ async function fromBcc(mail, t){
   const r = await add(t, entryOf(mail, 'bcc'));
   return { ok: true, stored: true, added: r.added, lead: s(lead.id) };
 }
+
+/* ── 1b. patch OWNERDEC B: a reply to the lead's own Reply-To address ── */
+const UNFILED = 'gc_leadlog_unfiled';
+async function fromReply(mail, t){
+  if (!mail || !mail.from) return { ok: true, stored: false };
+  if (CM().skip(mail)) return { ok: true, stored: false, why: 'automatic' };   /* auto-replies, bounces, newsletters — never filed */
+  let lead = null; try { lead = (await _D.leads()).find(l => tok(l.id) === t) || null; } catch (e) { lead = null; }
+  const from = low(mail.from.email);
+  if (!lead || leadEmails(lead).indexOf(from) < 0) {
+    const e = Object.assign(entryOf(mail, 'reply'), { token: t, why: lead ? 'not the lead\'s own address' : 'no lead for that address', leadId: lead ? s(lead.id) : '' });
+    let added = false;
+    await _D.kvCas(UNFILED, v => { const l = arr(v); if (l.some(x => x && (x.id === e.id || (e.mid && x.mid === e.mid)))) return undefined; added = true; return l.concat([e]).slice(-300); });
+    if (added) { try { await _D.todo('leadmail_unfiled_' + e.id, '📧 A reply to a lead e-mail came from someone who is not that lead — check it before it goes on a lead', (lead ? 'Lead: ' + s(lead.name || lead.title || lead.client).slice(0, 80) + ' · ' : '') + 'Kept under Leads → e-mail to file (not put on a lead by itself).'); } catch (e2) {} }
+    return { ok: true, stored: false, filed: true, why: e.why };
+  }
+  const e = entryOf(mail, 'reply'); e.dir = 'in';
+  const r = await add(t, e);
+  if (r.added) { try { await notify(lead, e); } catch (e2) {} }
+  return { ok: true, stored: true, added: r.added, lead: s(lead.id), reply: true };
+}
+/* the lead's PM / estimator / owner hear it at once (a phone push) — the same as an incoming text; else the office */
+async function notify(lead, e){
+  const data = await _D.people();
+  const users = arr(data.users).filter(u => u && u.active !== false && s(u.email));
+  const byName = n => { const k = low(n); if (!k) return ''; const u = users.find(x => low(x.name) === k || low(x.email) === k); return u ? low(u.email) : (/@/.test(k) ? k : ''); };
+  let to = [lead.pm, lead.estimator, lead.assignedTo, lead.owner, lead.createdBy].map(byName).filter(Boolean);
+  if (!to.length) to = arr(data.office);
+  to = Array.from(new Set(to)).slice(0, 6);
+  if (!to.length) return { ok: false };
+  const nm = s(lead.client || lead.contactName || lead.name || lead.title || 'the lead').slice(0, 60);
+  return _D.push(to, { title: '✉️ Reply from ' + nm, body: (s(e.subject) ? s(e.subject).slice(0, 80) + ' — ' : '') + s(e.text).replace(/\s+/g, ' ').slice(0, 120), tag: 'leadmail-' + tok(lead.id), url: '/?lead=' + encodeURIComponent(s(lead.id)) });
+}
+async function unfiled(){ try { return arr(await _D.kvGet(UNFILED)).slice(-100).reverse(); } catch (e) { return []; } }
 
 /* ── 2. an e-mail-history copy (mail@in) — the lead's replies and later mail to / from the lead's address ── */
 async function fromHistory(mail, opts){
@@ -147,4 +195,4 @@ function merge(own, rows){
   return out.sort((a, b) => s(b.at).localeCompare(s(a.at))).slice(0, 60);
 }
 
-module.exports = { PREFIX, MAX, DOMAIN, tok, address, tokIn, leadEmails, idOf, entryOf, add, read, fromBcc, fromHistory, rowEntry, rowsFor, fromRows, scanned, markScanned, SCAN_KEY, merge, _D };
+module.exports = { PREFIX, MAX, DOMAIN, UNFILED, tok, address, tokIn, leadEmails, idOf, entryOf, add, read, fromBcc, fromReply, notify, unfiled, fromHistory, rowEntry, rowsFor, fromRows, scanned, markScanned, SCAN_KEY, merge, _D };

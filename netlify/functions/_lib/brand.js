@@ -67,6 +67,10 @@ function refreshAddress(){
 }
 Object.defineProperty(BRAND, 'address', { enumerable: true, get: function(){ return companyAddress(); } });
 Object.defineProperty(BRAND, 'street', { enumerable: true, get: function(){ return companyStreet(); } });
+/* patch OWNERDEC (owner 12/4: "our tax ID is already all over the proposals"): GrayCo's TIN as every proposal / estimate header
+   prints it (index.html window._gcDocHeader({ tin: true }), ESTSKIN; cobrand.js takes it off co-branded copies). ONE server copy
+   for GrayCo's own W-9 (_lib/w9auto.js). Not enumerable: never spread into a page, an e-mail or a log by accident. */
+Object.defineProperty(BRAND, 'tin', { enumerable: false, value: '33-2106808' });
 function low(v){ return s(v).toLowerCase(); }
 function esc(v){ return s(v).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
 function siteBase(){

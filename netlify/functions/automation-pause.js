@@ -109,7 +109,8 @@ exports.handler = async function(event){
     const paused = await pause.isPaused({ fresh: true });
     let flag = null, readError = '';
     try { flag = await kvGet(pause.KEY); } catch (e) { readError = String(e && e.message || e); }
-    return J(200, { paused: paused, why: pause.why(), flag: flag || { on: false }, readError: readError || undefined });
+    const ended = pause.autoEnded(flag);   /* patch OWNERDEC: on before Jan 1 2027 → off from then on */
+    return J(200, { paused: paused, why: pause.why(), flag: ended ? Object.assign({}, flag, { on: false, autoEnded: true }) : (flag || { on: false }), endsAt: new Date(pause.ENDS_AT).toISOString(), endsLabel: pause.ENDS_LABEL, ended: pause._clock.now() >= pause.ENDS_AT, readError: readError || undefined });
   }
   if (event.httpMethod !== 'POST') return J(405, { error: 'Method not allowed' });
   if (!require('./_lib/staff-role.js').isAdmin(who)) return J(403, { error: 'Only an admin can turn data-entry mode on or off.' });
@@ -120,8 +121,11 @@ exports.handler = async function(event){
   const flag = { on: body.on, by: who.email, byName: who.name || '', at: now, note: String(body.note || '').slice(0, 300) };
   try {
     let prev = null; try { prev = await kvGet(pause.KEY); } catch (e) {}
-    if (body.on) flag.since = prev && prev.on && prev.since ? prev.since : now;
-    else if (prev && prev.on) { flag.lastPause = { from: prev.since || prev.at, to: now }; }
+    const prevOn = !!(prev && prev.on && !pause.autoEnded(prev));   /* patch OWNERDEC: a flag that ended by itself on Jan 1 counts as off */
+    if (body.on) flag.since = prevOn && prev.since ? prev.since : now;
+    else if (prevOn) { flag.lastPause = { from: prev.since || prev.at, to: now }; }
+    else if (prev && prev.on) { flag.lastPause = { from: prev.since || prev.at, to: new Date(pause.ENDS_AT).toISOString(), autoEnded: true }; }
+    flag.at = new Date(pause._clock.now()).toISOString();   /* patch OWNERDEC: the save time the end-date rule reads (the test clock in tests) */
     await kvPut(pause.KEY, flag);
     let log = []; try { log = (await kvGet('gc_automation_pause_log')) || []; } catch (e) {}
     if (!Array.isArray(log)) log = [];

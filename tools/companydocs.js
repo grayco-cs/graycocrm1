@@ -105,7 +105,7 @@ function entries(){
   function slot(o){ o.type = 'slot'; E.push(o); }
   function gen(o){ o.type = 'gen'; E.push(o); }
   slot({ id: 'coi', folder: 'insurance', title: 'Certificate of insurance (COI)', desc: 'General liability, auto and workers\' compensation. GCs download it from their project page; a renewed one is e-mailed to every active GC contact (after ✅ approval).', kind: 'coi', expiry: true, access: 'all', shareGc: true, required: true });
-  slot({ id: 'w9', folder: 'tax', title: 'GrayCo\'s W-9 (signed)', desc: 'GrayCo\'s own signed IRS Form W-9 for GCs and customers who pay us. Carries the tax ID — admins and the office only unless the owner opens it.', kind: 'w9', expiry: false, access: 'office', shareGc: true, required: true });
+  slot({ id: 'w9', folder: 'tax', title: 'GrayCo\'s W-9 (filled in by the CRM)', desc: 'GrayCo\'s own W-9 for GCs and customers who pay us: the CRM fills in the blank IRS form from the company settings and dates it the day it goes out — nothing to upload. Carries the tax ID — admins and the office open it.', kind: 'w9', expiry: false, access: 'office', shareGc: true, required: false });   /* patch OWNERDEC */
   E.push({ id: 'w9_blank', type: 'link', folder: 'tax', title: 'Blank IRS Form W-9 (to send to subs)', desc: 'The official form (Rev. March 2024) every sub completes before their first payment. irs.gov always has the newest revision.', url: '/w9/GrayCo-W-9-4ad8a7807c2d45df.pdf', more: [['Check irs.gov ↗', 'https://www.irs.gov/pub/irs-pdf/fw9.pdf']], sendW9: true, access: 'all' });
   LICS.forEach(function(l){ slot({ id: l[0], folder: 'licenses', title: l[1], desc: l[2] + '. Upload the current license card / certificate with its expiry date.', kind: 'license', expiry: true, access: 'all', shareGc: true, required: true }); });
   /* LEADCERT90 (owner 11/15): the EPA lead-safe firm certificate and the certified renovators — reminders from 90 days out */
@@ -297,11 +297,11 @@ function folderAlerts(f){ if (!canEdit()) return 0; return entries().filter(func
 /* uploads that are not in a slot and not a generated document's PDF */
 function extras(f){ return live().filter(function(d){ return !s(d.slot) && !s(d.gen) && !legacySlot(d) && (d.folder || 'company') === f; }); }
 function rowSlot(e){
-  var d = bySlot(e.id), st = status(e), ed = canEdit();
+  var d = bySlot(e.id), st = e.id === 'w9' ? null : status(e), ed = canEdit() && e.id !== 'w9';   /* patch OWNERDEC: GrayCo's W-9 is made by the CRM — no upload */
   var h = '<div class="row" data-entry="' + esc(e.id) + '"><div class="t">' + esc(e.title) + (st ? bd(st.k, st.t) : '') + (accessOf(e) === 'office' ? bd('off', 'Admin + office only') : '') + (sharedOf(e) ? bd('gc', 'Shared with GCs') : '') + '</div>'
     + '<div class="w">' + esc(e.desc) + (d ? '<br>On file: <b>' + esc(d.name || d.title) + '</b> · added ' + day(d.at) : '') + '</div><div class="acts">'
-    + (d ? btn('open-up', d.id, '👁 View / download') : (ed ? '' : '<span class="w">Not uploaded yet — ask the office.</span>'))
-    + (e.id === 'w9' && W._gcW9 ? W._gcW9.rowButtons(!!d) : '')   /* patch W9AUTO: GrayCo's W-9 dated today */
+    + (e.id === 'w9' ? '' : d ? btn('open-up', d.id, '👁 View / download') : (ed ? '' : '<span class="w">Not uploaded yet — ask the office.</span>'))
+    + (e.id === 'w9' && W._gcW9 ? W._gcW9.rowButtons() : '')   /* patch W9AUTO + OWNERDEC: GrayCo's W-9, filled in and dated today */
     + (ed ? btn('form', e.id, d ? '⬆ Replace' : '⬆ Upload', d ? 'g' : 'y') : '')
     + (ed && d ? btn('gear', e.id, '⚙ Settings', 'g') : '')
     + arr(e.more).map(function(m){ return '<a class="g" href="' + esc(m[1]) + '" target="_blank" rel="noreferrer">' + esc(m[0]) + '</a>'; }).join('') + '</div>';

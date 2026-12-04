@@ -645,3 +645,10 @@
 # patch TRAIN2: the built-in training videos ship with this function (staff only, signed links, Range)
 [functions."training-video"]
   included_files = ["netlify/functions/_assets/training/*.mp4"]
+
+# patch OWNERDEC: the BLANK IRS Form W-9 ships with the functions that fill it in (GrayCo's W-9, _lib/w9auto.js); when a bundle
+# lacks it, the function reads the same public file from the site.
+[functions."w9-dated"]
+  included_files = ["w9/GrayCo-W-9-4ad8a7807c2d45df.pdf"]
+[functions."portal"]
+  included_files = ["w9/GrayCo-W-9-4ad8a7807c2d45df.pdf"]
