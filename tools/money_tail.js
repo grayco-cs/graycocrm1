@@ -271,6 +271,7 @@ function bookExpense(rec, o){
     po: p ? poOf(p) : s(r.po), invNum: s(r.invoiceNumber), dueDate: s(r.dueDate), overhead: !o.pid && !!o.overhead,
     payMethod: rec.kind === 'receipt' ? '' : 'Bill (to pay)', receipt: f.ref || null, receiptName: f.name || '', files: arr(rec.files).map(function(z){ return { name: z.name, ref: z.ref, type: z.type }; }),
     source: 'email:' + (s(rec.via) || (rec.kind === 'receipt' ? 'receipts@' : 'invoices@')), by: (s(rec.via) || 'e-mail') + ' (automatic)', matchWhy: s(o.why || (si.job && si.job.why)), enteredAt: nowIso() };
+  try { if (W._gcAcctJob) e = W._gcAcctJob.tagRecord(e, rec, o.pid); } catch (er) {}   /*ACCTJOB*/ /* a cost on an account job: its work order, when the paper names one */
   if (!(e.amt > 0)) return null;
   W._setExpenses(function(prev){ var l = Array.isArray(prev) ? prev : []; return l.some(function(x){ return s(x.id) === id; }) ? l : [e].concat(l); });
   try { if (W._gcPushAll) later(function(){ W._gcPushAll(); }, 900); } catch (er) {}
@@ -285,6 +286,7 @@ function bookClientInvoice(rec, o){
     date: s(r.invoiceDate) || s(rec.at).slice(0, 10), dueDate: s(r.dueDate), terms: s(r.terms), lines: arr(r.lines), status: 'sent', sentDate: s(rec.at).slice(0, 10),
     desc: 'QuickBooks invoice' + (r.invoiceNumber ? ' #' + r.invoiceNumber : '') + ' — ' + s(p && p.name), source: 'quickbooks-email', fileName: f.name || '', fileData: f.ref || '',
     files: arr(rec.files).map(function(z){ return { name: z.name, ref: z.ref, type: z.type }; }), by: 'QuickBooks e-mail (automatic)', savedAt: nowIso(), updatedAt: nowIso() };
+  try { if (W._gcAcctJob) inv = W._gcAcctJob.tagRecord(inv, rec, o.pid); } catch (e) {}   /*ACCTJOB*/ /* an account job: the work order the paper names */
   W._setInvoices(function(list){ var l = Array.isArray(list) ? list : []; return l.some(function(i){ return s(i.id) === id || (inv.invNum && s(i.invNum) === inv.invNum && !/^(sub|supplier)$/i.test(s(i.type))); }) ? l : l.concat([inv]); });
   try { if (W._gcPushAll) later(function(){ W._gcPushAll(); }, 900); } catch (er) {}
   markDone(rec.id, { done: true, invId: id, at: nowIso(), by: o.by || 'automatic' });

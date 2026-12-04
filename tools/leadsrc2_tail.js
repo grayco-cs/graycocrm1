@@ -102,7 +102,7 @@ var LINKF = ['leadId', 'fromLeadId', 'fromLead', 'convertedFrom', 'pid', 'jobId'
 function linked(a, b){ var ia = s(a.id), ib = s(b.id); return LINKF.some(function(f){ return s(a[f]) === ib; }) || LINKF.some(function(f){ return s(b[f]) === ia; }); }
 function gone(r){ return !r || r.deleted === true || r.archived === true || !!s(r.mergedInto) || /^(lost|dead|cancell?ed|declined|archived|merged|junk)$/i.test(s(r.status) || s(r.stage)); }
 function pool(){
-  return projects().filter(function(j){ return j && j.id && !gone(j); }).map(function(j){ return { kind: 'job', rec: j }; })
+  return projects().filter(function(j){ return j && j.id && !gone(j) && !(j.acctJob === true); }).map(function(j){ return { kind: 'job', rec: j }; })   /* ACCTJOB: an account job is offered as "Add as a work order", never merged into */
     .concat(leadsNow().filter(function(l){ return l && l.id && !gone(l) && !(l.converted && s(l.pid)) && !s(l.pid); }).map(function(l){ return { kind: 'lead', rec: l }; }));
 }
 function who(r){ return s(r.createdBy || r.addedBy || r.enteredBy || r.ccCreator || (/^PRJcc_/.test(s(r.id)) ? 'GrayCo Photos' : '')); }
@@ -197,6 +197,7 @@ function onNew(kind, list){
       var id = s(r0 && r0.id); if (!id || DONE[kind + id]) return; DONE[kind + id] = 1;
       var r = find(kind, id) || r0; if (gone(r)) return;
       var t = ms(r.createdAt) || ms(r.receivedAt) || ms(r.importedAt); if (!t || Date.now() - t > FRESH) return;
+      try { if (W._gcAcctJob && W._gcAcctJob.noticeNew(kind, r)) return; } catch (e) {}   /* ACCTJOB: at an account → "🏢 Add as a work order" (the lead / job page), not merged */
       var hit = matchesFor(r).filter(function(x){ return x.how === 'same' && x.at && x.at < (PT.bornAt(r) || t) - 60e3 && !arr(x.rec.mergedFrom).some(function(y){ return y === id; }); })[0];
       if (!hit) return;
       var res = merge(r, kind, hit.rec, hit.kind, { auto: true, how: 'same address and ' + (PT.lastName(r) && PT.lastName(r) === PT.lastName(hit.rec) ? 'name' : 'contact') });

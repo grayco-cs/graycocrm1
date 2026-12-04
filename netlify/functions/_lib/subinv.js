@@ -613,6 +613,8 @@ async function analyze(mail, files, deps){
   }
   const pay = payDateFor(recvDate, read);
   const proj = job ? arr(data.projects).find(function(p){ return s(p.id) === job.pid; }) : null;
+  /* patch ACCTJOB: an account job (a running list of small jobs) — the work order the invoice / bill names ("WO-3", the unit, its title); none named → it stays on the account */
+  if (proj && job && AJ().isAcct(proj)) { const wo = AJ().woFor(proj, [hay, s(read.customer), s(read.jobAddress), s(read.memo), s(read.description), arr(read.lines).map(function(l){ return s(l && (l.desc || l.description)); }).join(' '), s(subject)].join(' ')); job = Object.assign({}, job, { wo: wo || null, acct: true }); }
   const subRec = sub ? payees.find(function(x){ return s(x.id) === sub.id; }) : null;
   const retPct = proj ? retainageFor(proj, subRec || (sub ? { id: sub.id, name: sub.name, retainagePct: sub.retainagePct } : null)) : 0;
   const retainage = read.retainage > 0 ? read.retainage : (retPct ? r2(read.total * retPct / 100) : 0);
@@ -639,6 +641,7 @@ async function analyze(mail, files, deps){
 /* patch PMINV: the job a GrayCo person's own invoice is for — words of 5+ letters from the paper's customer / job address
    (close spellings: one letter off, two for long words) against each open job's name / customer, the sender's jobs first.
    One clear job → it; a tie → none (a person picks). */
+function AJ(){ return require('./acctjob.js'); }   /* patch ACCTJOB */
 function pmJob(data, read, who, hay){
   const words = function(t){ return normName(t).split(' ').filter(function(w){ return w.length >= 5 && !/^(apartments?|building|gardens?|street|avenue|suite|memphis|invoice|construction|services|grayco)$/.test(w); }); };
   const want = words(s(read.customer) + ' ' + s(read.jobAddress));
@@ -653,7 +656,13 @@ function pmJob(data, read, who, hay){
   }).filter(function(r){ return r.hits > 0; });
   if (!rows.length) return null;
   rows.sort(function(a, b){ return (b.hits - a.hits) || ((b.mine ? 1 : 0) - (a.mine ? 1 : 0)); });
-  const best = rows[0], tie = rows.filter(function(r){ return r.hits === best.hits && r.mine === best.mine; }).length > 1;
+  let best = rows[0];
+  const tied = rows.filter(function(r){ return r.hits === best.hits && r.mine === best.mine; });
+  /* patch ACCTJOB: the same customer's account job (a running list of small jobs) and a job split from it — the account, unless the
+     paper names the split job's own words (then it has more hits) */
+  const tiedAcct = tied.filter(function(r){ return r.p.acctJob === true; });
+  if (tied.length > 1 && tiedAcct.length === 1) best = tiedAcct[0];
+  const tie = tied.length > 1 && best !== tiedAcct[0];
   if (tie) return null;
   if (!best.mine && rows.some(function(r){ return r.mine; })) return null;
   const p = best.p;
