@@ -8344,7 +8344,7 @@ W.__GC_STATUSFIX__ = { isTerm:isTerm, norm:norm, sig:sig, stampChanged:stampChan
   firstYear:firstYear, jobYearOf:jobYearOf, stats:function(){ return Object.assign({}, stats); }, _last:LAST };
 })(window);
 </script>
-<!-- GrayCo CRM Build: 33.439-2026-12-04-r114 -->
+<!-- GrayCo CRM Build: 33.440-2026-12-04-r115 -->
 <script>
 /* ===== PERFORMANCE GOVERNOR (must run first) — tames dozens of timers + observers ===== */
 (function(){
@@ -9316,7 +9316,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   window.GC.isUserActive = function(){ return window.__GC_IS_ACTIVE__; };
 
   console.log("[GC] Conservative perf guards active.");
-  console.log("[GC] Build 33.439-2026-12-04-r114");
+  console.log("[GC] Build 33.440-2026-12-04-r115");
   console.log("[GC] Paid-to-date badges DISABLED — use 💎 → 💰 Project Payments.");
 })();
 
@@ -9364,7 +9364,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   // This used to do parseInt("33.1-2026-07-10-v71") -> 33 and compare it against
   // a unix timestamp, so the test was always false and the update bar NEVER
   // appeared. Anyone leaving the CRM open kept running an old build forever.
-  var BUILD_ID = "33.439-2026-12-04-r114"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
+  var BUILD_ID = "33.440-2026-12-04-r115"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
   window.__GC_BUILD_ID__ = BUILD_ID;
   try{ localStorage.setItem('gc_build_id', BUILD_ID); }catch(e){}
 
@@ -92977,14 +92977,14 @@ window._gcPickZ = window._gcPickZ || function(sel, base){   /* patch PICKZ: abov
 };
   pop = document.createElement('div');
   pop.id = '_gcOnePicker';
-  pop.style.cssText = 'position:fixed;z-index:2147483001;background:#0f2440;border:1px solid #2563eb;'
-    + 'border-radius:10px;box-shadow:0 14px 44px rgba(0,0,0,.5);overflow:hidden;width:'+w+'px;'
+  pop.style.cssText = 'position:fixed;z-index:2147483001;background:#fff;color:#111827;border:1px solid #d1d5db;'/*PICKLIGHT*/
+    + 'border-radius:10px;box-shadow:0 14px 44px rgba(0,0,0,.18);overflow:hidden;width:'+w+'px;'
     + 'font-family:inherit;';
 
   var search = document.createElement('input');
   search.type='text'; search.placeholder='Type to search…'; search.autocomplete='off';
   search.style.cssText='width:100%;box-sizing:border-box;padding:11px 12px;border:none;'
-    + 'border-bottom:1px solid #1e3a5f;background:#0a1628;color:#fff;font-size:14px;outline:none;';
+    + 'border-bottom:1px solid #e5e7eb;background:#fff;color:#111827;font-size:16px;outline:none;';
   var list = document.createElement('div');
   list.style.cssText='max-height:300px;overflow-y:auto;-webkit-overflow-scrolling:touch;';
   pop.appendChild(search); pop.appendChild(list);
@@ -93009,12 +93009,12 @@ window._gcPickZ = window._gcPickZ || function(sel, base){   /* patch PICKZ: abov
       var isSel = (o.value===cur);
       var row=document.createElement('div');
       row.textContent = o.label || '(blank)';
-      row.style.cssText='padding:11px 12px;cursor:pointer;font-size:14px;border-bottom:1px solid #16233b;'
-        + 'color:'+(o.disabled?'#64748b':'#e2e8f0')+';'+(isSel?'background:#1e3a5f;font-weight:700;':'');
+      row.style.cssText='padding:11px 12px;cursor:pointer;font-size:15px;border-bottom:1px solid #eef0f3;background:#fff;'
+        + 'color:'+(o.disabled?'#6b7280':'#111827')+' !important;'+(isSel?'background:#dbeafe;font-weight:700;':'');
       if(!o.disabled){
         row._pick = o;
-        row.onmouseenter=function(){ row.style.background='#1e40af'; };
-        row.onmouseleave=function(){ row.style.background=isSel?'#1e3a5f':'transparent'; };
+        row.onmouseenter=function(){ row.style.background='#eff6ff'; };
+        row.onmouseleave=function(){ row.style.background=isSel?'#dbeafe':'#fff'; };
         // PICK ON MOUSEDOWN. A click event needs mousedown and mouseup on the same
         // element; anything that moves or removes the row in between eats the click.
         row.addEventListener('mousedown', function(ev){
@@ -93028,15 +93028,15 @@ window._gcPickZ = window._gcPickZ || function(sel, base){   /* patch PICKZ: abov
     if(!visible.length){
       var none=document.createElement('div');
       none.textContent = filter ? 'No matches for “'+filter+'”' : 'Nothing to choose from';
-      none.style.cssText='padding:14px 12px;color:#64748b;font-size:13px;text-align:center;';
+      none.style.cssText='padding:14px 12px;color:#4b5563;font-size:14px;text-align:center;';
       list.appendChild(none);
     }
   }
   function highlight(i){
     if(!visible.length) return;
-    if(active>=0 && visible[active]) visible[active].style.background='transparent';
+    if(active>=0 && visible[active]) visible[active].style.background='#fff';
     active = (i+visible.length)%visible.length;
-    visible[active].style.background='#1e40af';
+    visible[active].style.background='#eff6ff';
     try{ visible[active].scrollIntoView({block:'nearest'}); }catch(e){}
   }
   function choose(o){
