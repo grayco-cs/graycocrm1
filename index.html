@@ -8344,7 +8344,7 @@ W.__GC_STATUSFIX__ = { isTerm:isTerm, norm:norm, sig:sig, stampChanged:stampChan
   firstYear:firstYear, jobYearOf:jobYearOf, stats:function(){ return Object.assign({}, stats); }, _last:LAST };
 })(window);
 </script>
-<!-- GrayCo CRM Build: 33.444-2026-12-04-r119 -->
+<!-- GrayCo CRM Build: 33.445-2026-12-04-r120 -->
 <script>
 /* ===== PERFORMANCE GOVERNOR (must run first) — tames dozens of timers + observers ===== */
 (function(){
@@ -9316,7 +9316,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   window.GC.isUserActive = function(){ return window.__GC_IS_ACTIVE__; };
 
   console.log("[GC] Conservative perf guards active.");
-  console.log("[GC] Build 33.444-2026-12-04-r119");
+  console.log("[GC] Build 33.445-2026-12-04-r120");
   console.log("[GC] Paid-to-date badges DISABLED — use 💎 → 💰 Project Payments.");
 })();
 
@@ -9364,7 +9364,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   // This used to do parseInt("33.1-2026-07-10-v71") -> 33 and compare it against
   // a unix timestamp, so the test was always false and the update bar NEVER
   // appeared. Anyone leaving the CRM open kept running an old build forever.
-  var BUILD_ID = "33.444-2026-12-04-r119"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
+  var BUILD_ID = "33.445-2026-12-04-r120"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
   window.__GC_BUILD_ID__ = BUILD_ID;
   try{ localStorage.setItem('gc_build_id', BUILD_ID); }catch(e){}
 
@@ -279803,11 +279803,15 @@ function flash(h, t){ var m = h.querySelector('[data-gcef-st]'); if (m) { m.clas
 
 /* ── where the card goes: the desk job page (under its header) and the Field job page ── */
 function openPid(){ try { var op = W._gcOpenProject; return op && op.id ? s(op.id) : ''; } catch (e) { return ''; } }
+function gone(pid){ var p = pid && proj(pid); return !p || p.deleted === true || p._deleted === true || p.archived === true || p.tombstoned === true; }
+function sweepCards(keep){ /*PAPERGONE*/ try { Array.prototype.forEach.call(D.querySelectorAll('section.gcef[data-gcef]'), function(el){ if (el.getAttribute('data-gcef') !== keep) { if (el.parentNode) el.parentNode.removeChild(el); } }); } catch (x) {} }
 function place(){
   try {
     var pid = openPid(), dash = D.getElementById('_gcJobDash');
     if (dash && dash.getAttribute('data-gcef-pid')) pid = dash.getAttribute('data-gcef-pid');
-    if (!pid) return;
+    var onJob = (dash && D.body.contains(dash)) || !!(D.querySelector('main .gc-jobhead') || D.querySelector('.gc-jobhead'));
+    if (!pid || !onJob || gone(pid)) { if (pid && gone(pid)) delete HOST[pid]; sweepCards(''); return; }   /* PAPERGONE: no job page / a deleted job → no card */
+    sweepCards(pid);
     var h = card(pid); if (!h) return;
     if (dash && D.body.contains(dash)) { var top = dash.querySelector('.gcfd-row') || dash.querySelector('.gcfp-top'), body = dash.querySelector('.gcfp-body') || dash.children[1];
       if (h.parentNode !== dash && !(body && h.parentNode === body) && !(top && h.parentNode === top.parentNode)) { if (top && top.parentNode) top.parentNode.insertBefore(h, top.nextSibling); else if (body) body.insertBefore(h, body.firstChild); else dash.appendChild(h); }

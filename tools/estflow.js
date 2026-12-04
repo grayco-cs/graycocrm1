@@ -287,11 +287,15 @@ function flash(h, t){ var m = h.querySelector('[data-gcef-st]'); if (m) { m.clas
 
 /* ── where the card goes: the desk job page (under its header) and the Field job page ── */
 function openPid(){ try { var op = W._gcOpenProject; return op && op.id ? s(op.id) : ''; } catch (e) { return ''; } }
+function gone(pid){ var p = pid && proj(pid); return !p || p.deleted === true || p._deleted === true || p.archived === true || p.tombstoned === true; }
+function sweepCards(keep){ /*PAPERGONE*/ try { Array.prototype.forEach.call(D.querySelectorAll('section.gcef[data-gcef]'), function(el){ if (el.getAttribute('data-gcef') !== keep) { if (el.parentNode) el.parentNode.removeChild(el); } }); } catch (x) {} }
 function place(){
   try {
     var pid = openPid(), dash = D.getElementById('_gcJobDash');
     if (dash && dash.getAttribute('data-gcef-pid')) pid = dash.getAttribute('data-gcef-pid');
-    if (!pid) return;
+    var onJob = (dash && D.body.contains(dash)) || !!(D.querySelector('main .gc-jobhead') || D.querySelector('.gc-jobhead'));
+    if (!pid || !onJob || gone(pid)) { if (pid && gone(pid)) delete HOST[pid]; sweepCards(''); return; }   /* PAPERGONE: no job page / a deleted job → no card */
+    sweepCards(pid);
     var h = card(pid); if (!h) return;
     if (dash && D.body.contains(dash)) { var top = dash.querySelector('.gcfd-row') || dash.querySelector('.gcfp-top'), body = dash.querySelector('.gcfp-body') || dash.children[1];
       if (h.parentNode !== dash && !(body && h.parentNode === body) && !(top && h.parentNode === top.parentNode)) { if (top && top.parentNode) top.parentNode.insertBefore(h, top.nextSibling); else if (body) body.insertBefore(h, body.firstChild); else dash.appendChild(h); }
