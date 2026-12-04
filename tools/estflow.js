@@ -81,10 +81,11 @@ function stateOf(p){ try { return W.GCLegal ? W.GCLegal.stateOf(p) : 'TN'; } cat
 /* the document library's own lien notice (its generate() opens a page — caught here, nothing opens) */
 function lienDoc(e, p){
   var G = W.gcDocLib; if (!G || typeof G.generate !== 'function') return Promise.resolve('');
-  var id = stateOf(p) === 'AR' ? 'ar_prenotice' : 'notice_to_owner', got = null, o0 = W.open, ovl = W._gcDocOverlay;
+  var id = stateOf(p) === 'AR' ? 'ar_prenotice' : 'notice_to_owner', got = null, o0 = W.open, ovl = W._gcDocOverlay, odh = W._gcOpenDocHTML;
   W.open = function(u){ got = { url: u }; return { document: { write: function(x){ got.html = (got.html || '') + x; }, close: function(){} }, focus: function(){}, print: function(){} }; };
   W._gcDocOverlay = function(html){ got = { html: html }; };
-  var done = function(){ W.open = o0; W._gcDocOverlay = ovl; };
+  W._gcOpenDocHTML = function(h){ got = { html: (got && got.html || '') + (Array.isArray(h) ? h.join('') : String(h || '')) }; return true; };   /* patch FIELDPASTE: the library opens its papers here now */
+  var done = function(){ W.open = o0; W._gcDocOverlay = ovl; W._gcOpenDocHTML = odh; };
   var pr; try { pr = Promise.resolve(G.generate(id, p, true)); } catch (x) { pr = Promise.resolve(); }
   return pr.then(function(){ done(); }, function(){ done(); }).then(function(){
     if (!got) return '';
@@ -98,7 +99,7 @@ function docsFor(p, e){
   var L = [
     { id: 'proposal', name: (W._gcEstTpl && W._gcEstTpl.forEst(e) ? 'Proposal & Contract' : 'Proposal') + ' — ' + tplName(e), make: function(){ return proposal(e, p); }, sign: true },
     { id: 'sigpage', name: 'Signature page', make: function(){ return sigPage(e, p); }, sign: true },
-    { id: 'co', name: 'Change Order form', make: libDoc('gcb_change_order') },
+    { id: 'co', name: 'Change Order form', make: function(){ return libDoc('gcb_change_order')(e, p); } },   /* patch FIELDPASTE: with its job (it was made without one → always empty) */
     { id: 'warranty', name: 'Warranty Certificate', make: function(){ return libDoc('gcb_warranty')(e, p).then(function(h){ var r = ''; try { r = W._gcEstTpl && W._gcEstTpl.reviewHtml ? W._gcEstTpl.reviewHtml(p) : ''; } catch (x) {} return h && r && h.indexOf('data-gc-review=') < 0 ? (/<\/body>/i.test(h) ? h.replace(/<\/body>/i, r + '</body>') : h + r) : h; }); } }   /* ⭐ the company's Google review link + QR */
   ];
   if (resi && W.GCLegal && W.GCLegal.pages) L.push({ id: 'cancel', name: 'Notice of Cancellation (' + stateOf(p) + ')', make: function(){ return cancelPage(e, p); } });
@@ -218,6 +219,7 @@ function status(pid, h){
     var r = (items || []).filter(function(x){ return x.kind === 'estimate' && s(x.refId) === s(k.est.id) && x.status !== 'void'; }).slice(-1)[0];
     var html, cls = '';
     if (r && r.status === 'signed') { html = '✅ Signed by the customer in their portal.'; cls = 'ok'; }
+    else if (/signed/i.test(s(k.est.status)) && s(k.est.signedVia) === 'upload') { html = '✅ Signed contract uploaded (' + esc(s(k.est.sourceName) || 'Files & Docs') + ') — it is the job\'s contract.'; cls = 'ok'; }   /* patch FIELDPASTE */
     else if (r && r.inPortal) { html = '✓ In the customer\'s portal to review and sign (portal.grayco-cs.com — they sign in with the job address). Nothing was e-mailed or texted; 📤 Send estimate sends the notice through ✅ Approvals.'; cls = 'ok'; }
     else if (why) { html = 'Not in the customer\'s portal yet — ' + esc(why) + '.'; cls = 'warn'; }
     else { html = 'Not in the customer\'s portal yet. <button type="button" class="gcef-b pri" data-gcef-a="post">📤 Put in portal</button> <span class="m">Posts the proposal to their portal only — nothing is e-mailed or texted.</span>'; cls = 'warn'; }
@@ -231,7 +233,7 @@ D.addEventListener('click', function(ev){
   ev.preventDefault(); ev.stopPropagation();
   var a = b.getAttribute('data-gcef-a'), id = b.getAttribute('data-gcef-id'), k = packet(pid); if (!k) return;
   var d = k.docs.filter(function(x){ return x.id === id; })[0];
-  if (a === 'dl' || a === 'pr') { b.disabled = true; make(pid, id).then(function(html){ b.disabled = false; if (!html) { flash(h, 'That paper could not be made on this computer.'); return; } if (a === 'dl') download(html, fileName(k, d ? d.name : id)); else print(html, d ? d.name : id); }); return; }
+  if (a === 'dl' || a === 'pr') { b.disabled = true; make(pid, id).then(function(html){ b.disabled = false; if (!html) { flash(h, (d ? d.name : 'That paper') + ' could not be made here (its template did not load on this screen) — open it from 📄 Forms & Documents, or reload and try again.'); return; }   /* patch FIELDPASTE: say what to do */ if (a === 'dl') download(html, fileName(k, d ? d.name : id)); else print(html, d ? d.name : id); }); return; }
   if (a === 'dlall' || a === 'prall') { b.disabled = true; makeAll(pid).then(function(html){ b.disabled = false; if (a === 'dlall') download(html, fileName(k, 'Paperwork')); else print(html, 'Paperwork'); }); return; }
   if (a === 'post') { b.disabled = true; post(pid, k.est.id, { force: true }).then(function(r){ if (!r.ok) flash(h, r.why || r.error || 'Could not post it — try again.'); }); }
 }, true);
