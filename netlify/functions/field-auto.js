@@ -246,6 +246,10 @@ async function runAnniversary(o){
     const cust = arr(data.customers).find(function(x){ return low(x.name || x.company) === low(p.client); }) || {};
     const email = low(p.clientEmail || p.customerEmail || cust.email);
     if (!okEmail(email)) { rep.skipped.push({ pid: d.pid, why: 'no customer e-mail' }); continue; }
+    /* patch GOLIVE2: a job completed before the go-live cutoff never gets the one-year note (one_year_note is OFF from go-live too) */
+    const GL = require('./_lib/golive.js'); try { await GL.loadCutoff(); } catch (e) {}
+    const doneAt = GL.earliest(p.completedAt, p.completionDate, p.completedDate, /^\d{4}-\d{2}-\d{2}/.test(s(d.due)) ? (+s(d.due).slice(0, 4) - 1) + s(d.due).slice(4, 10) : '');
+    if (GL.isOld(doneAt, now)) { rep.skipped.push({ pid: d.pid, why: 'completed before go-live' }); continue; }
     const k = 'anniv|' + d.pid + '|' + d.due;
     const qid = 'appr_anniv_' + s(d.pid).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 60) + '_' + d.due.slice(0, 4);
     if (arr(q && q.list).some(function(x){ return s(x.id) === qid; })) continue;
@@ -257,12 +261,12 @@ async function runAnniversary(o){
     const subject = 'One year with your GrayCo project — ' + clip(p.name, 80);
     if (!approvedOnce) {
       const ok = await C.queueApproval({ id: qid, kind: 'anniversary', pid: s(p.id), jobName: p.name, pm: pmU && okEmail(pmU.email) ? { name: pmU.name, email: pmU.email } : null, to: email, channel: 'email',
-        title: '🎉 One-year note — ' + s(p.name), subject: subject, html: html, meta: { due: d.due, first: true, note: 'The first one-year notes wait for approval; once one is approved, the next ones go out by themselves.' } });
+        title: '🎉 One-year note — ' + s(p.name), subject: subject, html: html, meta: { due: d.due, first: true, sourceAt: isFinite(doneAt) ? new Date(doneAt).toISOString() : '', note: 'The first one-year notes wait for approval; once one is approved, the next ones go out by themselves.' } });
       if (ok) rep.queued++; else await unclaim(k);
       continue;
     }
     let h = html; try { h = await require('./_lib/brand.js').shellFor(html, { email: pmU && pmU.email, name: pmU && pmU.name }); } catch (e) {}
-    const r = await D.news({ to: email, subject: subject, html: h });
+    const r = await GL.withSource(doneAt, function(){ return D.news({ to: email, subject: subject, html: h }); }, 'completed job');
     if (!r.ok) { await unclaim(k); continue; }
     if (r.skipped) rep.skipped.push({ pid: d.pid, why: r.skipped }); else rep.sent++;
   }

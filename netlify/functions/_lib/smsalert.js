@@ -1328,8 +1328,9 @@ async function webAsk(ph, o){
   if (night) { const wd = new Date(now() + 6 * 3600e3).toLocaleDateString('en-US', { timeZone: 'America/Chicago', weekday: 'short' });
     body = 'Hi' + (f ? ' ' + f : '') + ', this is GrayCo Construction Services. We got your request from our website' + about + '. Our office is closed now — we\'ll call you ' + (/^(Sat|Sun)/.test(wd) ? 'on Monday morning' : 'in the morning') + '. To help us get ready, reply with what you need help with (roof, water damage, remodel…) and the property address. If water is coming in or it\'s an emergency, reply EMERGENCY. Reply STOP to opt out.'; }
   else body = 'Hi' + (f ? ' ' + f : '') + ', this is GrayCo Construction Services. We got your request from our website' + about + ' — someone from our team will call you shortly. Reply here with any details or photos that help. Reply STOP to opt out.';
-  const r = await sendC(ph, body.slice(0, 480), o.em ? 'emergency' : 'customer', { kind: 'customer', leadId: s(o.leadId) });   /* CUSTTEXT2: the customer quiet hours hold it */
-  return { sent: !!(r && r.ok), night };
+  /* patch GOLIVE2 JANUARY: in January the lead's first text is a ✅ Approvals card (an emergency still goes — tagged emergency) */
+  const r = await require('./golive.js').auto('lead_qualify_text', () => sendC(ph, body.slice(0, 480), o.em ? 'emergency' : 'customer', { kind: 'customer', leadId: s(o.leadId) }), { jobName: clip(o.name, 60), key: s(o.leadId) });   /* CUSTTEXT2: the customer quiet hours hold it */
+  return { sent: !!(r && r.ok), night, january: r && r.january || undefined };
 }
 async function lsaAsk(ph, o){
   if (env('LSA_QUALIFY_OFF') === '1' || phone10(ph).length !== 10) return { skipped: 'no cell / off' };
@@ -1350,13 +1351,13 @@ async function lsaAsk(ph, o){
     const wd = new Date(now() + 6 * 3600e3).toLocaleDateString('en-US', { timeZone: 'America/Chicago', weekday: 'short' });   /* the day after the night's 6 AM side */
     const when = /^(Sat|Sun)/.test(wd) ? 'on Monday morning' : 'in the morning';
     const nb = 'Hi' + (f ? ' ' + f : '') + ', this is GrayCo Construction Services. We got your request through Google' + (svc ? ' about ' + svc.toLowerCase() : '') + '. Our office is closed now — we\'ll call you ' + when + '. To help us get ready, reply with what you need help with (roof, water damage, remodel…) and the property address. If water is coming in or it\'s an emergency, reply EMERGENCY. Reply STOP to opt out.';
-    const rn = await sendC(ph, nb.slice(0, 480), 'customer', { kind: 'customer', leadId: s(o.leadId) });   /* CUSTTEXT2: the customer quiet hours hold it (was 'reply') */
+    const rn = await require('./golive.js').auto('lead_qualify_text', () => sendC(ph, nb.slice(0, 480), 'customer', { kind: 'customer', leadId: s(o.leadId) }), { jobName: clip(o.name, 60), key: s(o.leadId) });   /* patch GOLIVE2 JANUARY */   /* CUSTTEXT2: the customer quiet hours hold it (was 'reply') */
     await _D.kvCas(SKEY, v => { const st = loadState(v); if (st.lsaCust[ph]) st.lsaCust[ph].stage = 'night'; return st; }).catch(() => {});
     return { sent: !!(rn && rn.ok), night: true };
   }
   const body = 'Hi' + (f ? ' ' + f : '') + ', this is GrayCo Construction Services. We received your request through Google' + (svc ? ' about ' + svc.toLowerCase() : '') + '. Reply YES to confirm you\'d like a call and a GrayCo project manager will reach out to you shortly. Reply STOP to opt out.';   /* CUSTTEXT2: no PM name / number promised */
-  const r = await sendC(ph, body.slice(0, 320), o.em ? 'emergency' : 'customer');
-  return { sent: !!(r && r.ok), held: !!(r && r.held) };
+  const r = await require('./golive.js').auto('lead_qualify_text', () => sendC(ph, body.slice(0, 320), o.em ? 'emergency' : 'customer'), { jobName: clip(o.name, 60), key: s(o.leadId) });   /* patch GOLIVE2 JANUARY: a card in January (an emergency still goes) */
+  return { sent: !!(r && r.ok), held: !!(r && r.held), january: r && r.january || undefined };
 }
 /* a text from a customer (missed-call.js, before the normal path): their YES to the qualify text. Never stops the normal path. */
 async function lsaCustomer(ph, body){
@@ -1385,6 +1386,8 @@ async function lsaPmText(lead, x){
   const named = await require('./automations.js').isOn('lead_good_text_pm').catch(() => false);
   const ex = obj(lead.leadExtra), chk = s(lead.lsaCheck || ex.lsaCheck);
   if (/bad/.test(chk) || /lost|dismiss/i.test(s(lead.status))) return { skipped: 'marked bad' };
+  /* patch GOLIVE2: a lead that came in before the go-live cutoff never gets the GOOD text (nothing from before go-live goes out) */
+  { const GL = require('./golive.js'); try { await GL.loadCutoff(); } catch (e) {} if (GL.isOld(GL.earliest(lead.createdAt, lead.receivedAt, lead.at, lead.created, ex.receivedAt))) return { skipped: 'before go-live' }; }
   const c = obj(lead.contact), ph = phone10(c.phone || lead.phone || ex.smsFrom); if (ph.length !== 10) return { skipped: 'no cell' };
   const email = low(x && x.assigneeEmail), pmName = s(x && x.assignee) || (named ? '' : 'pm'); if (!pmName) return { skipped: 'no PM' };
   let pp = {}; try { pp = await _D.people(); } catch (e) {}
@@ -1403,8 +1406,8 @@ async function lsaPmText(lead, x){
   const f = firstOf(c.name || lead.name);
   const body = named && s(x && x.assignee) ? 'Hi' + (f ? ' ' + f : '') + ', your GrayCo project manager is ' + (again ? 'now ' : '') + pmName + (pmPh.length === 10 ? ' — ' + tidy(pmPh) : '') + '. They will be calling you shortly. — GrayCo Construction Services'
     : 'Hi' + (f ? ' ' + f : '') + ', thanks for reaching out to GrayCo Construction Services. A project manager will reach out to you shortly.';   /* CUSTTEXT2: no name / number by default */
-  const r = await sendC(ph, body.slice(0, 320), 'customer');
-  return { sent: !!(r && r.ok), to: ph, pm: pmName };
+  const r = await require('./golive.js').auto('lead_good_text', () => sendC(ph, body.slice(0, 320), 'customer'), { jobName: clip(c.name || lead.name, 60), key: id + '_' + (email || low(pmName)) });   /* patch GOLIVE2 JANUARY: a card in January */
+  return { sent: !!(r && r.ok), to: ph, pm: pmName, january: r && r.january || undefined };
 }
 /* "<head>: <who> — "<message…>" <link>" in ≤ 300 characters; the message is what gets trimmed */
 function leadText(head, more, who, msg, link){

@@ -12,7 +12,10 @@
         customer carries its CompanyCam id, it was not ignored ("gc_cc_dismissed"), its job was not deleted
         (gc_tombstones "projects:PRJcc_<id>", gc_deleted_projects) — becomes a Bidding job (Pipeline), id
         PRJcc_<CompanyCam id>, the same record the CRM itself makes, so it is never made twice;
-     3. the PM is the CompanyCam creator: gc_cc_creator_map, a person's "GrayCo Photos name / e-mail" (ccName, set in
+     3. (patch PMTRACK, owner 12/4: making a photo project never makes anyone PM or gives lead credit by itself) the creator below
+        is information (ccCreator). Only a PM-role creator whose customer / place was never in the CRM before (_lib/pmtrack.js) is
+        the PM, as "own lead — confirm"; everything else is a GrayCo lead with no PM ("Needs a PM"). Before PMTRACK:
+        the PM was the CompanyCam creator: gc_cc_creator_map, a person's "GrayCo Photos name / e-mail" (ccName, set in
         Admin → Employees), a user's ccUserId, the user's name, or the CompanyCam user's e-mail (a PM's own projects
         → that PM). A creator nobody is mapped to → the Senior PM (gc_senior_pm, Admin → Employees), not as their
         own lead (patch PMG). A creator who has left (turned off / offboarded) is never made PM;
@@ -23,7 +26,7 @@
         goes on the "Link these photo projects" list (gc_kv gc_cc_review, shown on GrayCo Photos) for one tap.
         The same address as a FINISHED job is a new job when the project was made after that job ended (a repeat
         customer). A person's "Not this job" (gc_kv gc_cc_link_no) is never suggested or linked again;
-     5. an earlier CompanyCam job that came in without a PM gets its creator's PM (never over a person's edit).
+     5. (off since patch PMTRACK) an earlier CompanyCam job that came in without a PM got its creator's PM.
    The jobs are written with the service key and the current fresh-start epoch, so a fresh start does not stop
    it; every computer picks them up through the normal sync (lists are unions there, deletes are tombstones).
    Needs COMPANYCAM_TOKEN and SUPABASE_SERVICE_KEY (SUPABASE_URL optional). Answers only its schedule. */
@@ -369,7 +372,16 @@ function jobFor(p, pm, note, nowIso, senior){
     address: p.address || '', type: '', status: 'bidding', contract: 0, source: 'companycam',   /* patch DUPJOB: no default type */
     ccamId: p.id, ccProjectId: p.id, ccamUrl: p.url, companyCamUrl: p.url, ccCreator: p.creator || '', ccCreatorId: p.creatorId || '',
     created: ymd(p.created_at), createdAt: iso, keepAsJob: true, _ccAuto: true, _ccServer: true, savedAt: nowIso, updatedAt: nowIso };
-  if (pm) Object.assign(j, selfFields(pm)); else { j.createdBy = 'CompanyCam' + (p.creator ? ' (' + p.creator + ')' : ''); if (senior) { j.pm = senior; j.pmBy = 'senior-pm'; } }   /* patch PMG: nobody mapped → the Senior PM runs it (not their own lead) */
+  /* patch PMTRACK (owner 12/4): making a GrayCo Photos project never makes anyone the PM or gives lead credit by itself. The CompanyCam
+     creator is kept as information (ccCreator). Only a PM-role creator whose customer / address was NEVER in the CRM before gets it, as
+     "own lead — confirm" (the pay reads GrayCo until an Admin / Owner confirms); everything else is a GrayCo lead with no PM ("Needs a PM"). */
+  j.createdBy = 'CompanyCam' + (p.creator ? ' (' + p.creator + ')' : '');
+  const PT = require('./_lib/pmtrack.js'), ctx = (jobFor.ctx || {});
+  const cr = PT.creditRule(j, { users: ctx.users, ccPm: pm, records: ctx.records || [] });
+  if (cr.source === 'self' && pm) Object.assign(j, { pm: pm, pmBy: 'own-lead', createdByPm: pm }, PT.pendingFields(pm, cr.why, cr.rule, nowIso));
+  else Object.assign(j, { pm: '', needsPm: true }, PT.companyFields(cr.why, nowIso), { owner: 'GrayCo' });
+  j.assignLog = PT.diffEntries({}, j, { auto: 'GrayCo Photos import', why: cr.why }, nowIso);
+  void senior; void selfFields;
   if (note) j.notes = 'Made in CompanyCam' + (p.creator ? ' by ' + p.creator : '') + ' — ' + note + '.';
   return j;
 }
@@ -389,7 +401,8 @@ async function run(opts){
   DIAG.whoami = await CCA.whoami(token);   /* is the token accepted at all (separate from the projects list)? */
   await CCA.saveWhoami(DIAG.whoami);
   const nowIso = new Date().toISOString();
-  const kv = await kvRead(['leads', 'customers', 'users', 'gc_tombstones', 'gc_deleted_projects', 'gc_cc_dismissed', 'gc_cc_creator_map', 'gc_epoch', 'gc_senior_pm', 'gc_lead_inbox', STATE_KEY, 'gc_cc_sync_request', 'gc_cc_review', 'gc_cc_link_no']);
+  const kv = await kvRead(['leads', 'customers', 'users', 'gc_tombstones', 'gc_deleted_projects', 'gc_cc_dismissed', 'gc_cc_creator_map', 'gc_epoch', 'gc_senior_pm', 'gc_lead_inbox', STATE_KEY, 'gc_cc_sync_request', 'gc_cc_review', 'gc_cc_link_no',
+    'schedule', 'bids', 'gc_bid_board', 'gc_call_log', 'gc_mkt_calls', 'gc_text_log', 'gc_leads_archive']);   /* patch PMTRACK: + what "never in the CRM before" reads */
   const seniorU = require('./_lib/people.js').seniorPm(kv.users, kv.gc_senior_pm), senior = seniorU ? s(seniorU.name) : '';   /* patch PMG */
   const st = Object.assign({ cursor: 0, made: {}, creators: {} }, obj(kv[STATE_KEY]));
   st.made = obj(st.made); st.creators = obj(st.creators);
@@ -447,6 +460,10 @@ async function run(opts){
   if (inboxV == null) inboxV = kv.gc_lead_inbox;
   const inboxItems = Array.isArray(inboxV) ? inboxV : arr(obj(inboxV).items);
   const srcRecs = SRC.recordsFrom({ projects: P.list, leads: kv.leads, customers: kv.customers, inbox: inboxItems });
+  /* patch PMTRACK: "never in the CRM before" looks at everything: leads (archived too), the Lead Inbox, bids, jobs, customers, appointments, calls, texts */
+  const ptRecords = require('./_lib/pmtrack.js').recordsFrom({ projects: P.list, leads: kv.leads, archivedLeads: kv.gc_leads_archive, inbox: inboxItems, customers: kv.customers,
+    schedule: kv.schedule, bids: [].concat(Array.isArray(kv.bids) ? kv.bids : [], Array.isArray(kv.gc_bid_board) ? kv.gc_bid_board : []),
+    calls: [].concat(Array.isArray(kv.gc_call_log) ? kv.gc_call_log : [], Array.isArray(kv.gc_mkt_calls) ? kv.gc_mkt_calls : []), texts: kv.gc_text_log });
   async function srcFix(j){
     if (!j || SRC.storedOf(j) !== 'self') return j;
     const c = SRC.classify(j, { records: srcRecs, roofscout: await rsNear(j.address) });
@@ -509,8 +526,11 @@ async function run(opts){
     { const addC = obj(obj(req.contact)[p.id]);
       if (!ccHasContact(p.contact) && !ccHasContact(addC)) { R.review.push(revOf(p, 'contact', 'no customer phone or e-mail in CompanyCam. Type one here (or add it in CompanyCam) and it becomes a job on the next sync.')); R.needContact = (R.needContact || 0) + 1; continue; }
       if (!ccHasContact(p.contact)) p.contact = Object.assign({}, obj(p.contact), { phone: s(addC.phone), email: s(addC.email) }); }
-    const j = await srcFix(creatorRule(jobFor(p, await pmOf(p), d.note, nowIso, senior), kv.users));   /* patch DUPJOB */
-    if ((!s(j.pm) && !j.ccOwnerMade && !s(j.estimator)) || j.pmBy === 'senior-pm') { R.senior.push(p.id);   /* patch DUPJOB: an owner's / estimator's project is not "nobody mapped" */ R.review.push(revOf(p, 'pm', 'nobody at GrayCo is set up as CompanyCam user "' + (p.creator || p.creatorId || '?') + '"' + (s(j.pm) ? ' — ' + j.pm + ' (Senior PM) has the job' : ' and no Senior PM is set') + '. Set that person\'s GrayCo Photos name in Admin → Employees.')); }
+    const pmName = await pmOf(p), ccPm = pmName && creatorKind(kv.users, pmName) === 'pm' ? pmName : '';   /* patch PMTRACK: only a PM-role creator can have an own lead */
+    jobFor.ctx = { users: kv.users, records: ptRecords };
+    const j = await srcFix(creatorRule(jobFor(p, ccPm, d.note, nowIso, senior), kv.users));   /* patch DUPJOB */
+    j.ccCreatorKind = pmName ? creatorKind(kv.users, pmName) : 'unmapped';
+    if (!pmName) { R.senior.push(p.id);   /* patch PMTRACK: only an unmapped creator is "nobody mapped" — a GrayCo lead with no PM is the normal "Needs a PM" */   /* patch DUPJOB: an owner's / estimator's project is not "nobody mapped" */ R.review.push(revOf(p, 'pm', 'nobody at GrayCo is set up as CompanyCam user "' + (p.creator || p.creatorId || '?') + '"' + (s(j.pm) ? ' — ' + j.pm + ' (Senior PM) has the job' : ' — the job waits for Admin / Owner / Office to assign a PM') + '. Set that person\'s GrayCo Photos name in Admin → Employees (it is information only: it never makes them PM).')); }
     jobs.push(j); idx.id[p.id] = { kind: 'job', id: j.id };
     st.made[p.id] = { id: j.id, at: nowIso };
     R.made.push({ cc: p.id, job: j.id, pm: j.pm || '', name: j.name });
@@ -521,7 +541,8 @@ async function run(opts){
   /* earlier CompanyCam jobs without a PM get their creator's (not over a person's own edit of the PM) */
   const fixes = {};
   for (const r of P.list) {
-    if (!r || !/^PRJcc_\d+$/.test(s(r.id)) || (s(r.pm) && r.pmBy !== 'senior-pm') || dead[r.id] || r.deleted === true) continue;   /* patch PMG: a Senior PM stand-in gives way to the creator once mapped */
+    if (!r || !/^PRJcc_\d+$/.test(s(r.id)) || (s(r.pm) && r.pmBy !== 'senior-pm') || dead[r.id] || r.deleted === true) continue;
+    if (!opts.legacyPmFix) continue;   /* patch PMTRACK (owner 12/4): an earlier GrayCo Photos job never gets its photo-taker as PM afterwards — Admin / Owner / Office assign it */   /* patch PMG: a Senior PM stand-in gives way to the creator once mapped */
     if (r._fe && r._fe.pm) continue;
     const ccId = ccIdFromAny(r.id), p = ccById[ccId] || { id: ccId, creator: s(r.ccCreator), creatorId: s(r.ccCreatorId) };
     if (!p.creator && !p.creatorId) continue;
@@ -536,14 +557,14 @@ async function run(opts){
   const back = Object.keys(st.made).filter(cid => { const id = st.made[cid].id; return !have[id] && !dead[id] && !jobs.some(j => j.id === id) && ccById[cid]; });
   if (!newJobsOn) back.length = 0;   /* patch AUTOPANEL: no job is put back by itself while "make new jobs" is OFF */
   if (heldNew.length) R.held = await AUTO.held('companycam_new_jobs', heldNew.length, heldNew.map(p => s(p.name) || s(p.address) || s(p.id)).slice(0, 3));
-  back.forEach(cid => { const p = ccById[cid]; if (p.created_at >= CUT && (!p.status || p.status === 'active') && !dis['id:' + cid] && !(idx.id[cid] && idx.id[cid].id !== st.made[cid].id)) jobs.push(jobFor(p, '', '', nowIso)); });
+  back.forEach(cid => { const p = ccById[cid]; if (p.created_at >= CUT && (!p.status || p.status === 'active') && !dis['id:' + cid] && !(idx.id[cid] && idx.id[cid].id !== st.made[cid].id)) { jobFor.ctx = { users: kv.users, records: ptRecords }; jobs.push(jobFor(p, '', '', nowIso)); } });
 
   if (jobs.length || Object.keys(fixes).length || Object.keys(attach).length || unlinkAny) {
     /* read the list again right before writing (the CRM may have pushed meanwhile) and add to THAT */
     const P2 = await readProjects();
     const has2 = {}; P2.list.forEach(r => { if (r && r.id) has2[r.id] = 1; });
     const add = jobs.filter(j => !has2[j.id]);
-    for (const j of add) if (!j.pm) { const pm = await pmOf(ccById[j.ccProjectId] || { creator: j.ccCreator, creatorId: j.ccCreatorId }); if (pm) { Object.assign(j, selfFields(pm)); await srcFix(j); } }
+    /* patch PMTRACK: no PM from the photo-taker at write time either (the rule above already decided) */
     const fix00 = r => (r && fixes[r.id] && (!s(r.pm) || r.pmBy === 'senior-pm')) ? Object.assign({}, r, fixes[r.id], { pmBy: '' }) : r;
     const fix0 = r => fix00(unlinkRec(r));   /* patch CCMATCH: an Undo first */
     /* patch PHOTOLINK: the CompanyCam ids onto their job — the first one as its link when it has none, any other beside it

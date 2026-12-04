@@ -408,7 +408,7 @@ async function bidPapersToCrm(profile, ids){
   }
   return { sent: n, subId: s(sub.id) };
 }
-exports._papers = { bidPapersToCrm: function(){ return bidPapersToCrm.apply(null, arguments); }, papersOf: spPapersOf, withPapers, papersToCrm, spSign, subPapersOf: function(){ return papersOf.apply(null, arguments); }, rejectedPaper: function(){ return rejectedPaper.apply(null, arguments); } };   /* patch SUBDOCDENY: + the sub portal's Papers (tests) */
+exports._papers = { bidPapersToCrm: function(){ return bidPapersToCrm.apply(null, arguments); }, papersOf: spPapersOf, withPapers, papersToCrm, spSign, subPapersOf: function(){ return papersOf.apply(null, arguments); }, rejectedPaper: function(){ return rejectedPaper.apply(null, arguments); }, paperNeeds: function(){ return paperNeeds.apply(null, arguments); } };   /* patch AUTOIDEAS B */   /* patch SUBDOCDENY: + the sub portal's Papers (tests) */
 
 /* ── rate limits (per warm instance) ───────────────────────────────────────── */
 const hits = new Map();
@@ -1314,13 +1314,23 @@ function rejectedPaper(sub, k, events){
   if (arr(events).some(function(e){ return e.kind === 'paper' && (e.data || {}).paper === k && later(e.created_at); })) return null;
   return { reason: clip(r.rejected.reason, 200), at: at.slice(0, 10) };
 }
-function dated(on, e, sent, exempt){ const x = ymd(e); return { onFile: !!on || !!x, exp: x, days: x ? Math.ceil((Date.parse(x + 'T12:00:00Z') - Date.now()) / 864e5) : null, sent: sent, exempt: !!exempt }; }
+/* patch AUTOIDEAS fix: days to a paper's expiry are Central calendar days (was noon-UTC based → one day high before 6 AM CT) */
+function ctDaysTo(x){ const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Chicago' }); return Math.round((Date.parse(x + 'T00:00:00Z') - Date.parse(today + 'T00:00:00Z')) / 864e5); }
+function dated(on, e, sent, exempt){ const x = ymd(e); return { onFile: !!on || !!x, exp: x, days: x ? ctDaysTo(x) : null, sent: sent, exempt: !!exempt }; }
+/* patch AUTOIDEAS B: the portal notices for papers running out (≤ 30 days; gone once a new one is uploaded or a newer date is on file) */
+function paperNeeds(papers){
+  const out = [];
+  ['coi', 'wc', 'license', 'w9'].forEach(function(k){ const x = papers && papers[k]; if (!x || x.exempt || x.days == null || x.days > 30 || x.sent) return;
+    out.push({ kind: x.days < 0 ? 'paper-expired' : 'paper-expiring', paper: k, days: x.days, exp: x.exp, stage: x.days < 0 ? 'expired' : x.days >= 16 ? 'p30' : x.days >= 8 ? 'p15' : 'd7' }); });
+  return out;
+}
 function papersOf(sub, events){
   const exp = ymd(sub.insExp || sub.insuranceExp || sub.coiExpiration);
-  const days = exp ? Math.ceil((Date.parse(exp + 'T12:00:00Z') - Date.now()) / 864e5) : null;
+  const days = exp ? ctDaysTo(exp) : null;
   const pend = function(k){ return events.some(function(e){ return e.kind === 'paper' && !e.applied_at && (e.data || {}).paper === k; }); };
   const rj = function(k){ return rejectedPaper(sub, k, events); };   /* patch SUBDOCDENY */
-  return { w9: { onFile: sub.w9 === true, sent: pend('w9'), rejected: rj('w9') }, coi: { onFile: sub.coi === true || !!exp, exp: exp, days: days, sent: pend('coi'), rejected: rj('coi') },
+  const w9x = dated(sub.w9 === true, sub.w9Exp || sub.w9Expires || sub.w9ExpDate || sub.w9Expiration, pend('w9'));   /* patch AUTOIDEAS B: a W-9 with an expiry date */
+  return { w9: { onFile: sub.w9 === true, sent: pend('w9'), rejected: rj('w9'), exp: w9x.exp, days: w9x.days }, coi: { onFile: sub.coi === true || !!exp, exp: exp, days: days, sent: pend('coi'), rejected: rj('coi') },
     agreement: { onFile: !!sub.subAgreement, sent: pend('agreement') }, lien: { required: sub.lien === true, sent: pend('lien') },
     wc: dated(sub.wc === true || sub.wcExempt === true, sub.wcExp, pend('wc'), sub.wcExempt === true), license: dated(!!s(sub.license), sub.licenseExp, pend('license')) };   /* patch PAPERS1 */
 }
@@ -1388,7 +1398,9 @@ async function pHome(ctx){
   scopes.filter(function(x){ return x.status === 'new'; }).forEach(function(x){ const p = ctx.jobs.find(function(j){ return s(j.id) === s(ctx.scopes.find(function(y){ return s(y.id) === x.id; }).project_id); }) || {}; needs.push({ kind: x.kind === 'co' ? 'co' : 'scope', pid: s(p.id), job: s(p.name), title: x.title }); });
   punch.forEach(function(x){ const p = ctx.jobs.find(function(j){ return s(j.id) === s(x.pid); }) || {}; needs.push({ kind: 'punch', pid: s(p.id), job: s(p.name), title: clip(SS().clean(x.item), 160) }); });   /* patch SUBPORTAL3: SS().clean */
   Object.keys(unread).forEach(function(pid){ const p = ctx.jobs.find(function(j){ return s(j.id) === pid; }) || {}; needs.push({ kind: 'message', pid: pid, job: s(p.name), count: unread[pid] }); });
-  if (papers.coi.days != null && papers.coi.days <= 30 && !papers.coi.sent) needs.push({ kind: papers.coi.days < 0 ? 'coi-expired' : 'coi-expiring', days: papers.coi.days, exp: papers.coi.exp });
+  /* patch AUTOIDEAS B (owner 12/4): 30 and 15 days before a dated paper runs out the sub sees it HERE ("Your COI expires on <date> — upload the
+     new one"); no e-mail. The 7-day text is care11.js coiRun. A new paper uploaded (sent) or a newer date on file → the notice is gone. */
+  paperNeeds(papers).forEach(function(n){ needs.push(n); });
   ['coi', 'w9'].forEach(function(k){ const x = papers[k]; if (x.rejected && !x.sent) needs.push({ kind: 'paper-rejected', paper: k, reason: x.rejected.reason }); });   /* patch SUBDOCDENY */
   if (!papers.w9.onFile && !papers.w9.sent && !sub.bidOnly) needs.push({ kind: 'w9' });   /* BIDONLY: their papers are on the bid site (📋 Jobs to bid shows them) */
   return {

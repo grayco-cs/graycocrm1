@@ -216,7 +216,9 @@ async function queueFirstEmail(lead) {
   } catch (e) { return { sent: false, why: 'could not put it on the approvals list' }; }
 }
 async function sendEmail(lead) {
-  if (process.env.PORTAL_AUTO_EMAIL !== '1') return queueFirstEmail(lead);
+  /* patch GOLIVE2 (owner 12/4): the partner lead's first e-mail is never sent a day late — not at all (the lead's first TEXT covers
+     it); LEAD_FIRST_EMAIL=now on Netlify sends it at once instead. Never queued on ✅ Approvals any more. */
+  if (s(process.env.LEAD_FIRST_EMAIL) !== 'now') return { sent: false, off: true, why: 'no lead e-mail (owner 12/4: the lead text covers it)' };
   const key = process.env.RESEND_API_KEY;
   if (!key) return { sent: false, why: 'RESEND_API_KEY is not set on Netlify' };
   if (!looksLikeEmail(lead.email)) return { sent: false, why: 'no usable email address on the lead' };

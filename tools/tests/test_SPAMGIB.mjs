@@ -157,7 +157,7 @@ const firstMail = () => listOf('gc_approval_queue').filter(x => x && x.kind === 
   ok(!inbox().length && !SMS.length && !MAIL.length && held().length === 2 && held()[1].why === BOT, 'the 7:28 AM one too (same day, company "Zlwghr LLC")', held().map(x => x.name));
   r = await web({ type: 'commercial', service: 'A project (general contractor)', name: 'Dana Whitfield', company: 'Whitfield Dental', email: 'dana@whitfielddental.com', phone: '(901) 555-0177', city: 'Germantown', state: 'TN',
     message: 'Tenant build-out for a dental office, about 2,400 sq ft. Bid due Nov 14.\n\nProject location: Germantown, TN' });
-  ok(inbox().length === 1 && firstMail().length === 1 && held().length === 2, 'control: a real commercial inquiry is still a lead with its first-e-mail approval', { i: inbox().map(x => x.title), a: firstMail().length });
+  ok(inbox().length === 1 && firstMail().length === 0 && held().length === 2, 'control: a real commercial inquiry is still a lead (its first e-mail is no longer queued — patch GOLIVE2, owner 12/4: never a day late)', { i: inbox().map(x => x.title), a: firstMail().length });
 
   console.log('— 4. leads@ e-mail, lead sources, texts, any new lead');
   world();

@@ -3,11 +3,12 @@
 // (approvalAction, autoApproveDue) runs in node on the harness's in-memory cloud with a mocked clock, Resend is only counted, and the
 // browser part (offline harness, Chromium) talks to that same function. The sending rules in detail: test_AUTOAPPROVE_fn.mjs.
 //  node (mocked clock):
-//   1. before Feb 1 nothing is auto-sent; 2. after Feb 1 an item 25 h old on a weekday is sent and logged;
+//   1. before Feb 1 nothing is auto-sent; 2. after Feb 1 an item 25 h old on a weekday is sent and logged — an item made BEFORE
+//      Feb 1 never goes by itself, the thank-you + review request never (patch GOLIVE2, owner 12/4);
 //   3. due on a Saturday → Monday 8:00; 4. after hours → the next weekday 8:00; 5. price change, paid ads, Hold never;
 //   6. data-entry mode holds; 7. the reminder fires once per batch.
 //  browser:
-//   8. before the start date: the banner "From Feb 1, items go out after 24 h without an answer.", no per-item line;
+//   8. before the start date: the banner "From Feb 1, items go out after 24 h without an answer (only items that come in from then on).", no per-item line;
 //   9. the page's time rules = the server's (Saturday → Mon 8:00 AM, after hours, before 8, the labels, the exclusions);
 //  10. Admin settings → ✅ Approvals: defaults (Feb 1 2027, 24 h, every exclusion on); Save → the server has it (admin);
 //  11. from the start date: "⏰ Goes out automatically <day time>" + ⏸ Hold on an e-mail row; "✋ Needs a person" on a price change /
@@ -67,7 +68,8 @@ const list = () => { const v = cget('gc_approval_queue'); return typeof v === 's
 const item = id => list().find(x => x.id === id);
 const CT = (y, mo, d, h, mi) => AA.atCentral(y, mo, d, h, mi || 0);
 async function q(id, made, o){
-  await C.queueApproval(Object.assign({ id, kind: 'thank_you', pid: 'P1', jobName: 'Sample Reroof', pm: null, to: 'pat@sample-customer.test', subject: 'Thank you from GrayCo', html: '<p>Thanks!</p>' }, o || {}));
+  /* patch GOLIVE2: a plain customer e-mail (the thank-you is never auto-sent now — checked on its own below) */
+  await C.queueApproval(Object.assign({ id, kind: 'document', pid: 'P1', jobName: 'Sample Reroof', pm: null, to: 'pat@sample-customer.test', subject: 'Your papers from GrayCo', html: '<p>Here they are.</p>' }, o || {}));
   const l = list(); const x = l.find(y => y.id === id); x.createdAt = new Date(made).toISOString(); x.updatedAt = x.createdAt; cset('gc_approval_queue', JSON.stringify(l));
 }
 const run = ms => C.autoApproveDue({ now: ms });
@@ -77,9 +79,13 @@ seed();
 await q('N1', CT(2027, 1, 30, 10)); await q('N2', CT(2027, 2, 2, 10));
 let r = await run(CT(2027, 1, 31, 15));
 ok('1. before Feb 1: nothing is auto-sent', r.notYet && SENT.length === 0 && item('N1').status === 'waiting', r);
-r = await run(CT(2027, 2, 3, 11));   /* Wed 11 AM: N2 is 25 h old; N1 (Jan 30) counts from Feb 1 → Tue 8 AM, also due */
+r = await run(CT(2027, 2, 3, 11));   /* Wed 11 AM: N2 is 25 h old; N1 (Jan 30) was made before Feb 1 → never by itself (patch GOLIVE2) */
 const n2 = item('N2');
-ok('2. after Feb 1: an item 25 h old on a weekday is sent and logged', n2.status === 'sent' && n2.autoApproved && n2.approvals.slice(-1)[0].by === 'Auto-approved after 24 h (no answer)' && (n2.log || []).some(l => /Auto-approved after 24 h \(no answer\)/.test(l.what)) && SENT.length === 2, { r, n2 });
+ok('2. after Feb 1: an item 25 h old on a weekday is sent and logged', n2.status === 'sent' && n2.autoApproved && n2.approvals.slice(-1)[0].by === 'Auto-approved after 24 h (no answer)' && (n2.log || []).some(l => /Auto-approved after 24 h \(no answer\)/.test(l.what)) && SENT.length === 1, { r, n2 });
+ok('2b. an item made before Feb 1 (Jan 30) is not sent by itself — it waits for a person (patch GOLIVE2)', item('N1').status === 'waiting' && !item('N1').autoApproved && AA.dueAt(item('N1'), AA.cfgOf(null)) === 0, item('N1'));
+await q('TY', CT(2027, 2, 2, 10), { kind: 'thank_you', title: '🎉 Thank-you — Sample Reroof', subject: 'Thank you from GrayCo' });
+r = await run(CT(2027, 2, 12, 11));
+ok('2c. the thank-you + review request made Feb 2 is never sent by itself (patch GOLIVE2)', item('TY').status === 'waiting' && !item('TY').autoApproved && SENT.length === 1 && AA.excluded(item('TY'), AA.cfgOf(null)) === 'review', { r, ty: item('TY') && item('TY').status });
 seed();
 await q('SA', CT(2027, 2, 5, 11));   /* Fri 11 AM → Sat 11 AM → Mon 8 AM */
 await run(CT(2027, 2, 6, 11, 15)); await run(CT(2027, 2, 8, 7, 50));
@@ -116,7 +122,7 @@ if (NODE_ONLY) { const n = R.filter(Boolean).length; console.log('AUTOAPPROVE ' 
 /* ═════ the browser ═════ */
 seed();
 const NOW = Date.now();
-await q('BT1', NOW - 2 * 3600e3, { title: '🎉 Thank-you — Sample Reroof' });
+await q('BT1', NOW - 2 * 3600e3, { title: '📄 Papers — Sample Reroof' });
 await q('BT2', NOW - 3 * 3600e3, { kind: 'portal_link', title: '🔗 Portal link — Sample Reroof' });
 await q('BPC', NOW - 3 * 3600e3, { kind: 'price_change', title: '💲 Price change — shingles' });
 await q('BAD', NOW - 3 * 3600e3, { kind: 'mkt_addraft', title: '📣 Paid ads draft', flags: ['ad-spend'] });
@@ -132,7 +138,7 @@ await H.signIn(A, 'wjohnson@grayco-cs.com', 20000); await sleep(5000);
 await A.ev(() => window._gcAutoAp.load(true));
 await A.ev(() => { try { window._gcApprovalsRefresh(); } catch (e) {} window._setView('approvals'); });
 const ban = await H.waitFor(A, () => { const b = document.querySelector('[data-autoap-banner]'); return b ? b.textContent.trim() : null; }, null, 40000);
-ok('8a. before the start date: the banner "From Feb 1, items go out after 24 h without an answer."', /From Feb 1, items go out after 24 h without an answer\./.test(ban || ''), ban);
+ok('8a. before the start date: the banner "From Feb 1, items go out after 24 h without an answer (only items that come in from then on)."', /From Feb 1, items go out after 24 h without an answer \(only items that come in from then on\)\./.test(ban || ''), ban);
 const rowsB = await H.waitFor(A, () => document.querySelector('.apx-row[data-k="ap2:BT1"]') ? { line: document.querySelectorAll('.gc-autoap').length } : null, null, 30000);
 ok('8b. no per-item auto-send line before the start date', rowsB && rowsB.line === 0, rowsB);
 
@@ -140,12 +146,14 @@ ok('8b. no per-item auto-send line before the start date', rowsB && rowsB.line =
 const cases = [CT(2027, 2, 2, 10), CT(2027, 2, 5, 10), CT(2027, 2, 5, 17, 30), CT(2027, 2, 2, 19, 30), CT(2027, 2, 3, 6), CT(2027, 1, 12, 9), CT(2027, 3, 13, 12), CT(2027, 11, 6, 9)];
 const kinds = ['thank_you', 'price_change', 'mkt_addraft', 'refund', 'payment_reminder', 'portal_signup', 'sign_insurance_auth', 'offer_letter', 'staff_access', 'invoice', 'lien_waiver', 'sub_lien_request', 'contract'];
 const NOWS = CT(2027, 2, 5, 12);
-const page9 = await A.ev(([cases, kinds, nowS]) => { const G = window._gcAutoAp, c = G.cfgOf({}); return { due: cases.map(t => G.dueAt({ status: 'waiting', kind: 'thank_you', createdAt: new Date(t).toISOString() }, c)), lab: cases.map(t => { const d = G.dueAt({ status: 'waiting', kind: 'thank_you', createdAt: new Date(t).toISOString() }, c); return G.whenL(d, nowS); }), ex: kinds.map(k => G.excluded({ status: 'waiting', kind: k }, c)) }; }, [cases, kinds, NOWS]);
-const srv9 = { due: cases.map(t => AA.dueAt({ status: 'waiting', kind: 'thank_you', createdAt: new Date(t).toISOString() }, AA.cfgOf({}))), ex: kinds.map(k => AA.excluded({ status: 'waiting', kind: k }, AA.cfgOf({}))) };
+const page9 = await A.ev(([cases, kinds, nowS]) => { const G = window._gcAutoAp, c = G.cfgOf({}); return { due: cases.map(t => G.dueAt({ status: 'waiting', kind: 'document', createdAt: new Date(t).toISOString() }, c)), lab: cases.map(t => { const d = G.dueAt({ status: 'waiting', kind: 'document', createdAt: new Date(t).toISOString() }, c); return G.whenL(d, nowS); }), ex: kinds.map(k => G.excluded({ status: 'waiting', kind: k }, c)) }; }, [cases, kinds, NOWS]);
+const srv9 = { due: cases.map(t => AA.dueAt({ status: 'waiting', kind: 'document', createdAt: new Date(t).toISOString() }, AA.cfgOf({}))), ex: kinds.map(k => AA.excluded({ status: 'waiting', kind: k }, AA.cfgOf({}))) };
 srv9.lab = srv9.due.map(d => AA.whenL(d, NOWS));
 ok('9a. the page and the server agree on every due time and label', JSON.stringify(page9.due) === JSON.stringify(srv9.due) && JSON.stringify(page9.lab) === JSON.stringify(srv9.lab), { page9, srv9 });
 ok('9b. Fri 10 AM → due Sat → "Mon 8:00 AM"; Tue 7:30 PM → Thu 8:00 AM; Wed 6 AM → Thu 8:00 AM', page9.due[1] === CT(2027, 2, 8, 8) && page9.lab[1] === 'Mon 8:00 AM' && page9.due[3] === CT(2027, 2, 4, 8) && page9.due[4] === CT(2027, 2, 4, 8), page9.lab);
-ok('9c. the page and the server agree on what never goes by itself', JSON.stringify(page9.ex) === JSON.stringify(srv9.ex) && page9.ex[0] === '' && page9.ex[1] === 'price' && page9.ex[2] === 'ads' && page9.ex[3] === 'payments' && page9.ex[4] === '' && page9.ex[5] === 'security', { page: page9.ex, srv: srv9.ex });
+const tyPage = await A.ev(([cases]) => { const G = window._gcAutoAp, c = G.cfgOf({}); return cases.map(t => G.dueAt({ status: 'waiting', kind: 'thank_you', createdAt: new Date(t).toISOString() }, c)).concat([G.excluded({ status: 'waiting', kind: 'lead_first_contact' }, c)]); }, [cases]);
+ok('9d. page = server: the thank-you never has a due time; an item made before Feb 1 (Jan 12) has none; a lead\'s first e-mail is never late (patch GOLIVE2)', tyPage.slice(0, -1).every(d => d === 0) && tyPage[tyPage.length - 1] === 'late' && page9.due[5] === 0 && srv9.due[5] === 0 && cases.every(t => AA.dueAt({ status: 'waiting', kind: 'thank_you', createdAt: new Date(t).toISOString() }, AA.cfgOf({})) === 0), { tyPage, due5: [page9.due[5], srv9.due[5]] });
+ok('9c. the page and the server agree on what never goes by itself', JSON.stringify(page9.ex) === JSON.stringify(srv9.ex) && page9.ex[0] === 'review' && page9.ex[1] === 'price' && page9.ex[2] === 'ads' && page9.ex[3] === 'payments' && page9.ex[4] === '' && page9.ex[5] === 'security', { page: page9.ex, srv: srv9.ex });
 
 /* 10. Admin settings → ✅ Approvals */
 await A.ev(() => { window._setView('admin'); }); await sleep(2500);

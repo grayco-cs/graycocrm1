@@ -557,10 +557,10 @@ async function record(event, row, body, J, kind){
     html: mailShell(jobName, '<p>' + esc(name) + (kind === 'sign' ? ' signed the selections you picked for them' : ' picked their selections') + ' in the customer portal (' + esc(central(at)) + '):</p><ul>' + items.map(function(x){ return '<li>' + esc(x.title) + ': <b>' + esc(x.label) + '</b></li>'; }).join('') + '</ul><p>It is on the job in the CRM (Customer portal → 🎨 Customer choices).</p>') }); if (r1 && r1.ok) pmMail = r1; }   /* patch PMG: the PM, or the Senior PM / PMs / admins */
   const to = s(J.p.clientEmail || J.p.customerEmail || J.p.email);
   const jobTagSel = [s(J.p.autoPO || J.p.po) ? 'PO ' + s(J.p.autoPO || J.p.po) : '', jobName, s(J.p.address || J.p.jobAddress)].filter(Boolean).join(' \u00b7 ');   /* owner 10/21: the job in every subject; replies go to the PM */
-  if (okEmail(to)) custMail = await resend({ to: to, replyTo: /@grayco-cs\.com$/i.test(pmEmail || '') ? pmEmail : '', subject: 'Your ' + (kind === 'sign' ? 'signed ' : '') + 'selections — ' + jobTagSel,
+  if (okEmail(to)) custMail = await require('./_lib/golive.js').auto('signed_copy', () => resend({ to: to, replyTo: /@grayco-cs\.com$/i.test(pmEmail || '') ? pmEmail : '', subject: 'Your ' + (kind === 'sign' ? 'signed ' : '') + 'selections — ' + jobTagSel,
     html: mailShell(jobName, '<p>Hi ' + esc(GN().hi(J.p)) + ',</p><p>Thank you! ' + (kind === 'sign' ? 'You signed these selections' : 'You chose these selections') + ' in your GrayCo Portal:</p><ul>' + items.map(function(x){ return '<li>' + esc(x.title) + ': <b>' + esc(x.label) + '</b></li>'; }).join('') + '</ul><p>Your copy is attached and is always in your portal. Questions? Call ' + esc(pmName || 'us') + ' or the office at ' + OFFICE_PHONE + '.</p>'),
-    attachments: [{ filename: docName.replace(/[^\w .()-]+/g, '-'), content: pdf.toString('base64') }] });
-  return { status: 200, out: { ok: true, ref: sigId, saved: recs.length, copy: !!docRef, emailed: !!custMail.ok, pmTold: !!pmMail.ok } };
+    attachments: [{ filename: docName.replace(/[^\w .()-]+/g, '-'), content: pdf.toString('base64') }] }), { pid: J.p.id, jobName: jobName });   /* patch GOLIVE2 JANUARY: in January the signed copy is a ✅ Approvals card */
+  return { status: 200, out: { ok: true, ref: sigId, saved: recs.length, copy: !!docRef, emailed: !!custMail.ok && !custMail.january, pmTold: !!pmMail.ok } };
 }
 
 /* ── STAFF: ask the customer to sign (the e-mail waits on ✅ Approvals for the PM) ── */

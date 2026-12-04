@@ -11,6 +11,8 @@
       already flagged by the sub pay check (patch AUTO6). Nothing here ever goes to a customer.
       Patch PAPERS1 (owner 11/20): replaced — the SUB is reminded directly (e-mail + text, one-tap Papers link) for COI / WC / license
       at 30 / 14 / 7 / 0 days and weekly after; tagged 'trade' (goes in data-entry mode); see coiDue / coiRun below.
+      Patch AUTOIDEAS B (owner 12/4): 30 / 15 days → a notice in the sub's portal only; 7 days → ONE text (no cell / STOP → one
+      e-mail) when no new paper was uploaded; weekdays; archived / merged subs skipped; W-9 too when it carries a date.
    2. WARRANTY-ENDING CHECK-UPS. A finished job's workmanship warranty (portal.js warrantyOf: 5 years on all roofing
       and insurance work, 1 year on everything else) ends in 60 days or less → the customer is offered a FREE
       check-up before it ends, from news@ with the unsubscribe footer. Each daily run puts at most ONE approval item
@@ -44,6 +46,18 @@ const NEED_KINDS = {
   other: 'Other'
 };
 const TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
+/* patch GOLIVE2 (owner 12/4): "We need from you" reminders by e-mail ONLY for insurance / adjuster paperwork — claim papers, adjuster
+   info, insurance papers, codes. Colors, photos, selections, HOA letters stay in the portal only. Only requests opened on / after
+   the go-live cutoff. (The PM's To-Do for anything still open stays as it was — that is staff.) */
+const REMIND_KINDS = { policy: 1, adjuster: 1, codes: 1 };
+const NO_REMIND_KINDS = { colors: 1, photos: 1, hoa: 1 };
+function remindable(x){
+  const k = s(x && x.kind); if (REMIND_KINDS[k]) return true; if (NO_REMIND_KINDS[k]) return false;
+  const t = s(x && x.label) + ' ' + s(x && x.note);
+  if (/colou?r|photo|picture|selection|finish|style|shingle color|paint/i.test(t)) return false;
+  return /claim|insur|adjust|declaration|dec page|policy|carrier|proof of loss|mortgage|code/i.test(t);
+}
+function GL(){ return require('./golive.js'); }
 
 function s(v){ return v == null ? '' : String(v).trim(); }
 function low(v){ return s(v).toLowerCase(); }
@@ -116,27 +130,35 @@ function subName(v){ return s(v.company || v.name || v.contact) || 'your company
 const PAPERS = [
   { k: 'coi', exp: function(v){ return coiExpOf(v); }, en: 'insurance certificate (COI)', es: 'certificado de seguro (COI)', tag: 'COI' },
   { k: 'wc', exp: function(v){ return v.wcExempt === true ? '' : ymd(v.wcExp || v.wcExpiration); }, en: 'workers’ comp certificate', es: 'certificado de compensación al trabajador', tag: 'WC' },
-  { k: 'license', exp: function(v){ return ymd(v.licenseExp || v.licExpiration); }, en: 'contractor license', es: 'licencia de contratista', tag: 'License' }
+  { k: 'license', exp: function(v){ return ymd(v.licenseExp || v.licExpiration); }, en: 'contractor license', es: 'licencia de contratista', tag: 'License' },
+  { k: 'w9', exp: function(v){ return ymd(v.w9Exp || v.w9Expires || v.w9ExpDate || v.w9Expiration); }, en: 'W-9', es: 'W-9', tag: 'W-9' }   /* patch AUTOIDEAS B: a W-9 with an expiry date on the sub record */
 ];
+/* patch AUTOIDEAS B (owner 12/4): 30 and 15 days before → a notice in the sub's portal only (portal-access.js pHome, no e-mail, nothing
+   sent from here); 7 days before → ONE text (no cell / STOP → one e-mail), only when no new paper was uploaded; nothing after that
+   (the portal keeps saying it ran out). The old 30 / 14 / 0 / weekly e-mails are gone. */
 function stageOf(days){
   if (days > 30) return null;
-  if (days >= 15) return 'd30';
-  if (days >= 8) return 'd14';
+  if (days >= 16) return 'p30';
+  if (days >= 8) return 'p15';
   if (days >= 1) return 'd7';
-  if (days >= -6) return 'd0';
-  const w = Math.floor(-days / 7); return w <= 12 ? 'w' + w : null;
+  return null;
 }
+const SEND_STAGES = { d7: 1 };
+function portalStage(days){ return days == null ? null : days > 30 ? null : days >= 16 ? 'p30' : days >= 8 ? 'p15' : days >= 1 ? 'd7' : 'expired'; }
+function weekdayCentral(t){ const w = new Date(t || Date.now()).toLocaleDateString('en-US', { timeZone: 'America/Chicago', weekday: 'short' }); return w !== 'Sat' && w !== 'Sun'; }
+function mergedSub(v, merges){ return !!(v && (s(v.mergedInto) || v.merged === true || (merges && merges[s(v.id)]))); }
 /* the subs due a reminder today: [{ subId, name, email, phone, lang, items: [{ paper, label, exp, days, stage, key }] }] */
-function coiDue(data, state, t){
+function coiDue(data, state, t, merges){
   state = obj(state); const done = obj(state.done), out = [];
   arr(data.vendors).forEach(function(v){
     if (!isSub(v) || v.deleted === true || v.archived === true || v.active === false || v.inactive === true) return;
+    if (mergedSub(v, merges)) return;   /* patch AUTOIDEAS B: a sub merged into another record is never chased (the main record is) */
     const email = low(v.email), phone = s(v.phone || v.cell || v.mobile).replace(/\D/g, '').slice(-10);
     if (!okEmail(email) && phone.length !== 10) return;
     const es = v.lang === 'es', items = [];
     PAPERS.forEach(function(P){
       const exp = P.exp(v); if (!exp) return;
-      const days = daysUntil(exp, t), st = stageOf(days); if (!st) return;
+      const days = daysUntil(exp, t), st = stageOf(days); if (!st || !SEND_STAGES[st]) return;   /* patch AUTOIDEAS B: p30 / p15 are portal notices only */
       const key = s(v.id) + '|' + (P.k === 'coi' ? '' : P.k + '|') + exp + '|' + st;   /* a COI key is the same as before this patch: no second e-mail for a milestone already sent */
       if (done[key]) return;
       items.push({ paper: P.k, label: es ? P.es : P.en, tag: P.tag, exp: exp, days: days, stage: st, key: key });
@@ -188,13 +210,16 @@ async function oneTapLink(x){
 }
 async function coiRun(t){
   if (env('COI_REQUESTS_OFF') === '1') return { off: true };
+  if (!(DEPS && DEPS.weekday ? DEPS.weekday(t) : weekdayCentral(t))) return { weekend: true };   /* patch AUTOIDEAS B: weekdays only (the 7-day step spans a week, so Monday still catches it) */
   const C = core();
   const data = await C.kvRead(['vendors', 'users']);
   const st = obj(await get(K.COI, {}));
   /* to-dos for a sub whose paper on file is newer than the one the to-do was about → ticked off */
   const cur = {}; arr(data.vendors).forEach(function(v){ if (isSub(v)) PAPERS.forEach(function(P){ cur[s(v.id) + '|' + P.k] = P.exp(v); }); });
-  const closed = await todoDone(function(id){ const m = /^(COI|WC|LIC)_REQ_(.+)_(\d{4}-\d{2}-\d{2})$/.exec(id); if (!m) return false; const c = cur[m[2] + '|' + (m[1] === 'COI' ? 'coi' : m[1] === 'WC' ? 'wc' : 'license')]; return !!(c && c > m[3] && daysUntil(c, t) > 30); }, 'A newer paper is on file.');
-  const due = coiDue(data, st, t);
+  const closed = await todoDone(function(id){ const m = /^(COI|WC|LIC|W9)_REQ_(.+)_(\d{4}-\d{2}-\d{2})$/.exec(id); if (!m) return false; const c = cur[m[2] + '|' + (m[1] === 'COI' ? 'coi' : m[1] === 'WC' ? 'wc' : m[1] === 'W9' ? 'w9' : 'license')]; return !!(c && c > m[3] && daysUntil(c, t) > 30); }, 'A newer paper is on file.');
+  let merges = {}; try { const m = obj(DEPS && DEPS.merges ? await DEPS.merges() : await C.kvRead(['gc_sub_merges']).then(function(x){ return obj(x).gc_sub_merges; })); const mm = obj(m.merges); Object.keys(mm).forEach(function(k){ if (mm[k] && !mm[k].undone) merges[k] = 1; }); } catch (e) {}   /* gc_sub_merges = { merges: { dupId: { mainId, undone? } } } */
+  const due = coiDue(data, st, t, merges);
+  let optouts = {}; try { optouts = obj(DEPS && DEPS.optouts ? await DEPS.optouts() : await require('./smsalert.js')._D.optouts()); } catch (e) {}
   const pend = await pendingCoi(due.map(function(x){ return x.subId; }));
   const out = { due: due.length, sent: 0, mailed: 0, texted: 0, failed: 0, waitingFiling: 0, todos: 0, closed: closed };
   const doneKeys = {};
@@ -205,14 +230,16 @@ async function coiRun(t){
     const x = Object.assign({}, x0, { items: items });
     const link = await oneTapLink(x), m = coiMail(x, link);
     let mailed = false, texted = false;
-    if (x.email) { const r = await trade(function(){ return DEPS && DEPS.mail ? DEPS.mail(x.email, m.subject, m.html) : resend({ from: 'GrayCo Construction Services Portal <portal@grayco-cs.com>', to: [x.email], reply_to: replyTo(), subject: m.subject, html: m.html }); }); mailed = !!(r && r.ok); }
-    if (x.phone) { try { const r = await trade(function(){ return DEPS && DEPS.text ? DEPS.text(x.phone, m.text) : require('./smsalert.js').sendC(x.phone, m.text, 'trade', { who: x.name, kind: 'paper-reminder' }); }); texted = !!(r && r.ok); } catch (e) {} }
+    /* patch AUTOIDEAS B: ONE message — a text to the cell; an e-mail only when there is no cell (or it texted STOP) or the text did not go */
+    const canText = !!x.phone && !optouts[x.phone] && !optouts['+1' + x.phone] && !optouts['1' + x.phone];
+    if (canText) { try { const r = await trade(function(){ return DEPS && DEPS.text ? DEPS.text(x.phone, m.text) : require('./smsalert.js').sendC(x.phone, m.text, 'trade', { who: x.name, kind: 'paper-reminder' }); }); texted = !!(r && r.ok); } catch (e) {} }
+    if (!texted && x.email) { const r = await trade(function(){ return DEPS && DEPS.mail ? DEPS.mail(x.email, m.subject, m.html) : resend({ from: 'GrayCo Construction Services Portal <portal@grayco-cs.com>', to: [x.email], reply_to: replyTo(), subject: m.subject, html: m.html }); }); mailed = !!(r && r.ok); }
     if (!mailed && !texted) { out.failed++; continue; }
     out.sent++; if (mailed) out.mailed++; if (texted) out.texted++;
     const at = nowIso();
     items.forEach(function(i){ doneKeys[i.key] = { at: at, paper: i.paper, exp: i.exp, stage: i.stage, to: x.email, phone: x.phone ? '…' + x.phone.slice(-4) : '', mailed: mailed, texted: texted }; });
     for (const i of items) {
-      const pre = i.paper === 'coi' ? 'COI' : i.paper === 'wc' ? 'WC' : 'LIC';
+      const pre = i.paper === 'coi' ? 'COI' : i.paper === 'wc' ? 'WC' : i.paper === 'w9' ? 'W9' : 'LIC';
       const label = '🛡 ' + i.tag + ' ' + (i.days < 0 ? 'expired' : 'expiring') + ': ' + x.name + ' — ' + i.exp;
       if (await todoAdd({ id: pre + '_REQ_' + x.subId + '_' + i.exp, kind: 'coi_request', label: label, prio: i.days <= 7 ? 'high' : 'normal',
         note: x.name + ' was reminded (' + [mailed ? 'e-mail' : '', texted ? 'text' : ''].filter(Boolean).join(' + ') + ') to upload the renewed ' + i.label + ' (' + (i.days < 0 ? 'expired ' + niceDay(i.exp) : 'runs out ' + niceDay(i.exp)) + '). They upload it in the portal; confirm it in ✅ Approvals (📄 COI / W-9 to confirm). This ticks itself off when a newer date is on file.',
@@ -240,6 +267,9 @@ function warrDue(data, state, t){
     const w = warrantyEnd(p); if (!w) return;
     const left = daysUntil(w.end, t); if (left < 0 || left > WARR_DAYS) return;
     if (done[s(p.id) + '|' + w.end]) return;
+    /* patch GOLIVE2: a job completed before the go-live cutoff never gets the offer (warranty_checkup_offer is OFF from go-live too) */
+    const wStart = /^\d{4}-\d{2}-\d{2}/.test(s(w.end)) && +w.years > 0 ? (+s(w.end).slice(0, 4) - Math.round(+w.years)) + s(w.end).slice(4, 10) : '';
+    if (GL().isOld(GL().earliest(p.completedAt, p.completionDate, p.completedDate, wStart), t)) return;
     seen[email] = 1;
     out.push({ pid: s(p.id), email: email, name: s(p.client || p.customer), first: GN().hi(p, null, { fallback: '' }), pm: s(p.pm), end: w.end, years: w.years, title: s(p.name), address: s(p.address) });
   });
@@ -422,6 +452,7 @@ async function needsRun(t){
   if (env('CUST_NEEDS_REMIND_OFF') === '1') return { off: true };
   const C = core();
   const items = (await needsAll()).filter(function(x){ return x.status === 'open'; });
+  try { await GL().loadCutoff(); } catch (e) {}
   const byPid = {}; items.forEach(function(x){ (byPid[s(x.pid)] = byPid[s(x.pid)] || []).push(x); });
   const st = obj(await get(K.NST, {})), rem = obj(st.remind);
   const out = { jobs: Object.keys(byPid).length, queued: 0, sent: 0, todos: 0, closed: 0 };
@@ -434,22 +465,26 @@ async function needsRun(t){
     const p = C.findProject(data, pid); if (!p || p.deleted === true) continue;
     const open = byPid[pid], oldest = open.map(function(x){ return s(x.createdAt); }).sort()[0];
     const ageD = (t - Date.parse(oldest)) / 864e5;
+    /* patch GOLIVE2: what may be e-mailed — insurance / adjuster paperwork, asked on / after the go-live cutoff */
+    const rOpen = open.filter(function(x){ return remindable(x) && !GL().isOld(x.createdAt, t); });
+    const rOldest = rOpen.map(function(x){ return s(x.createdAt); }).sort()[0] || '';
+    const rAgeD = rOldest ? (t - Date.parse(rOldest)) / 864e5 : -1;
     const email = low(p.clientEmail || p.customerEmail || p.email);
     const pmU = C.pmOf(data, p);
-    const r0 = Object.assign({}, obj(rem[pid])), batch = oldest;
+    const r0 = Object.assign({}, obj(rem[pid])), batch = rOldest || oldest;
     if (r0.batch !== batch) { r0.batch = batch; delete r0.s1; delete r0.s2; delete r0.approved; delete r0.todo; }
-    const m = needsMail(p, open.map(function(x){ return { label: s(x.label) || NEED_KINDS[x.kind], note: s(x.note) }; }));
-    if (ageD >= 3 && !r0.s1 && okEmail(email)) {
-      const ok = await C.queueApproval({ id: 'appr_cneeds_' + pid + '_' + batch.slice(0, 10), kind: 'cneeds_remind', title: '📎 Reminder to ' + (s(p.client) || email) + ': ' + open.length + ' item' + (open.length === 1 ? '' : 's') + ' we still need',
-        pid: pid, jobName: s(p.name), pm: pmU, to: email, channel: 'email', subject: m.subject, html: m.html, meta: { cneeds: true, pid: pid, batch: batch, note: 'The first reminder for the “We need from you” items. Approve it once: the day-7 reminder then goes by itself (same text, the items still open).' } });
+    const m = needsMail(p, rOpen.map(function(x){ return { label: s(x.label) || NEED_KINDS[x.kind], note: s(x.note) }; }));
+    if (rOpen.length && rAgeD >= 3 && !r0.s1 && okEmail(email)) {
+      const ok = await C.queueApproval({ id: 'appr_cneeds_' + pid + '_' + batch.slice(0, 10), kind: 'cneeds_remind', title: '📎 Reminder to ' + (s(p.client) || email) + ': ' + rOpen.length + ' insurance item' + (rOpen.length === 1 ? '' : 's') + ' we still need',
+        pid: pid, jobName: s(p.name), pm: pmU, to: email, channel: 'email', subject: m.subject, html: m.html, meta: { cneeds: true, pid: pid, batch: batch, sourceAt: rOldest, note: 'The first reminder for the “We need from you” items. Approve it once: the day-7 reminder then goes by itself (same text, the items still open).' } });
       if (ok) { r0.s1 = nowIso(); out.queued++; }
     }
-    if (ageD >= 7 && r0.approved && !r0.s2 && okEmail(email)) {
+    if (rOpen.length && rAgeD >= 7 && r0.approved && !r0.s2 && okEmail(email)) {
       let html = m.html;
       try { const tok = await C.createFor(pid, 'needs reminder'); html = html.split('{{PORTAL_LINK}}').join(esc(C.linkFor(null, tok))); } catch (e) { html = html.split('{{PORTAL_LINK}}').join(esc(portalBase() + '/')); }
       try { html = await require('./brand.js').shellFor(html, { email: pmU && pmU.email, name: pmU && pmU.name }); } catch (e) {}
       let subj = m.subject; try { subj = C.withJob(subj, p); } catch (e) {}
-      const rr = await resend({ from: 'GrayCo Construction Services Portal <portal@grayco-cs.com>', reply_to: C.replyToFor ? C.replyToFor(pmU && pmU.email, 'portal') : replyTo(), to: [email], subject: subj, html: html, headers: { 'X-GrayCo-CRM': 'customer-needs-reminder' } });
+      const rr = await GL().auto('cneeds_remind', () => GL().withSource(rOldest, () => resend({ from: 'GrayCo Construction Services Portal <portal@grayco-cs.com>', reply_to: C.replyToFor ? C.replyToFor(pmU && pmU.email, 'portal') : replyTo(), to: [email], subject: subj, html: html, headers: { 'X-GrayCo-CRM': 'customer-needs-reminder' } }), 'request'), { pid: pid, jobName: s(p.name), sourceAt: rOldest });   /* patch GOLIVE2 JANUARY: a card in January */
       if (rr.ok) { r0.s2 = nowIso(); out.sent++; }
     }
     if (ageD >= 7 && !r0.todo) {
@@ -475,7 +510,7 @@ async function onApproved(item){
   return { ok: false, error: 'Unknown item.' };
 }
 
-module.exports = { PAPERS, stageOf, setDeps, K, NEED_KINDS, COI_STAGES, WARR_DAYS, TOKEN_RE, setCore, coiDue, coiMail, coiRun, coiExpOf, warrDue, warrMessage, fillWarr, warrRun, warrSend, warrOffer, warrAccept, warrStats,
+module.exports = { PAPERS, stageOf, portalStage, weekdayCentral, mergedSub, setDeps, K, NEED_KINDS, COI_STAGES, WARR_DAYS, TOKEN_RE, setCore, coiDue, coiMail, coiRun, coiExpOf, warrDue, warrMessage, fillWarr, warrRun, warrSend, warrOffer, warrAccept, warrStats,
   needsAll, needsFor, needsRequest, needsUpdate, needsAnswer, codeToVault, needsNotifyPm, needsMail, needsRun, needsApproved, needOut, onApproved, daysUntil, todayCentral };
 /* patch LOGOALL (owner 10/23: "should have our logo on it"): every customer / sub / GC e-mail this file sends
    straight to Resend gets the GrayCo shell (centered logo, office line, licenses). Internal @grayco-cs.com mail is untouched. */
