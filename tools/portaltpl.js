@@ -20,7 +20,13 @@
        the template's company.
    • Selectable by everyone: the builder's select, 📤 Send estimate → PDF design. Admins edit them: Estimates (patch ESTIN
      panel) → 📄 Estimate templates, or the "⚙ Templates" button next to PDF design.
-   API: window._gcEstTpl = { list, get, forEst, designFor, wrap, html, linkFirst, onSave, chosen, editor, users, mountBuilder } */
+   • patch ESTFLOW (owner 12/4: "all PMs should have the same stuff" + "Initial proposals now need to talk about portal.grayco-cs.com, and
+     customers can sign in with their address"): the built-in template is "GrayCo — Residential" and is the default BY ROLE — every
+     estimate made by a PM, estimator, office or admin user on a residential (not commercial) job of the template's company — never by a
+     person's name. A saved record with its own "default for" users keeps working as before (a person's edit is permanent). The portal
+     section also says "Sign in at portal.grayco-cs.com with your job address — your project is already there." (ADDR_TEXT), and the
+     GrayCo standard proposal (and the 5-page proposal) get the same portal section with the job's link and QR (portalOnto).
+   API: window._gcEstTpl = { list, get, forEst, designFor, wrap, html, linkFirst, onSave, chosen, editor, users, mountBuilder, portalOnto, roleOf } */
 (function(){
 'use strict';
 if (window.__GC_PATCH_PORTALTPL__) return; window.__GC_PATCH_PORTALTPL__ = true;
@@ -36,10 +42,54 @@ function C(){ return W._crm || {}; }
 function nowIso(){ return new Date().toISOString(); }
 var SB = 'https://ieeonhpfahmwwecizdut.supabase.co', KEY = 'gc_estimate_templates';
 var PORTAL_TEXT = 'Your GrayCo customer portal: sign in at portal.grayco-cs.com to see all your documents in one place — your contract, change orders, invoices and payments, schedule, photos and warranty.';
+var ADDR_TEXT = 'Sign in at portal.grayco-cs.com with your job address — your project is already there.';   /* patch ESTFLOW */
+var ROLES = ['pm', 'estimator', 'office', 'admin', 'owner'];   /* patch ESTFLOW: who the built-in default is for — by role */
 var CLAUSE = 'Portal and documents: GrayCo will post this signed contract, every change order, invoices and receipts, the schedule, job photos and the warranty papers to your portal as the job goes. Paper copies are available from your project manager on request.';
-var BUILTIN = [{ id: 'grayco-resi-portal', name: 'GrayCo — Residential (Steven)', base: 'grayco', title: 'PROPOSAL & CONTRACT', companyId: 'construction', resi: true,
-  portal: { on: true, link: true, host: 'portal.grayco-cs.com', text: PORTAL_TEXT, clause: CLAUSE }, team: true, notes: [], exclusions: [], defaultFor: null,
-  since: '2026-12-01T06:00:00.000Z', builtin: true }];
+/* patch ESTFLOW (owner 12/4: "commercial, mitigation, insurance — all the jobs are different"): one built-in template per job kind; an estimate
+   picks the one of its job's type (kindOf), by role (every PM / estimator / office / admin the same). Their notes, exclusions, contract
+   clauses and payment terms come from patch ESTFLOW's rules (tools/propterms.js — admin-editable data). */
+function builtin(id, kind, name, title, resi){
+  return { id: id, kind: kind, name: name, base: 'grayco', title: title, companyId: '', resi: resi,
+    portal: { on: true, link: true, host: 'portal.grayco-cs.com', text: PORTAL_TEXT, clause: CLAUSE }, team: true, notes: [], exclusions: [], defaultFor: null, defaultRoles: ROLES.slice(), residential: kind === 'residential',
+    since: '2026-12-01T06:00:00.000Z', builtin: true };
+}
+var BUILTIN = [builtin('grayco-resi-portal', 'residential', 'GrayCo — Residential', 'PROPOSAL & CONTRACT', true),
+  Object.assign(builtin('grayco-commercial', 'commercial', 'Commercial — GrayCo as subcontractor', 'PROPOSAL', false), { role: 'sub' }),   /* owner 12/4: GrayCo works for another GC */
+  Object.assign(builtin('grayco-commercial-gc', 'commercial', 'Commercial — GrayCo as GC', 'PROPOSAL', false), { role: 'gc' }),   /* owner 12/4: GrayCo is the GC, contracted with the owner / client */
+  builtin('grayco-mitigation', 'mitigation', 'GrayCo — Mitigation (water / fire / mold)', 'PROPOSAL & CONTRACT', true),
+  builtin('grayco-insurance', 'insurance', 'GrayCo — Insurance restoration', 'PROPOSAL & CONTRACT', true),
+  builtin('grayco-environmental', 'environmental', 'GrayCo — Environmental (lead / asbestos)', 'PROPOSAL & CONTRACT', true),
+  builtin('grayco-newcon', 'newcon', 'GrayCo — New construction', 'PROPOSAL & CONTRACT', false)];
+/* patch ESTFLOW (owner 12/4): on a commercial job, is GrayCo a SUB to another GC or the GC itself (direct to the owner)? From the job's own
+   fields: its bid role (bidRole sub / prime, as the bid board sets it), its GC company (gc / gcName / generalContractor / gcCompany / the bid's
+   dueToCompany) when that is not GrayCo, the customer record's type. Unclear → 'sub' (sure: false — the builder shows the PM a switch). */
+function comRole(p, e){
+  p = p || {}; e = e || {};
+  var br = low(p.bidRole || e.bidRole); if (br === 'sub') return { role: 'sub', sure: true, why: 'bid role' }; if (br === 'prime' || br === 'gc') return { role: 'gc', sure: true, why: 'bid role' };
+  var gc = [p.gc, p.gcName, p.generalContractor, p.gcCompany, p.dueToCompany].map(s).filter(function(x){ return x && !/^gray\s*co\b/i.test(x); })[0];
+  if (gc) return { role: 'sub', sure: true, why: 'GC: ' + gc };
+  var name = s(e.client || e.gc || p.client), c = arr(C().customers).filter(function(x){ return x && name && (low(x.name) === low(name) || low(x.company) === low(name)); })[0], ty = low(c && (c.type || c.customerType || c.category)) + ' ' + low(p.customerType || p.clientType);
+  if (/\bgc\b|general contractor|contractor|builder/.test(ty)) return { role: 'sub', sure: true, why: 'customer is a GC' };
+  if (/owner|property|commercial|client|homeowner|manag/.test(ty)) return { role: 'gc', sure: true, why: 'customer is the owner' };
+  if (/construct|builders?\b|contracting|general contractor/i.test(name)) return { role: 'sub', sure: false, why: 'customer name' };
+  return { role: 'sub', sure: false, why: 'unclear' };
+}
+/* the job's kind, from the CRM's own job types (the job's type first, then the estimate's 📐 Job type) */
+function kindOf(p, e){
+  var t = [p && p.type, p && p.jobType, p && p.jobTypeLabel, p && p.category, p && p.division].map(s).join(' ');
+  var k = kindText(t, p);
+  if (k) return k;
+  return kindText(s(e && e.jobType), null) || 'residential';
+}
+function kindText(t, p){
+  if (/environ|asbestos|lead|abatement/i.test(t)) return 'environmental';
+  if (/mitigation|water damage|fire damage|mold|dry-?out/i.test(t)) return 'mitigation';
+  if ((p && p.isInsurance === true) || /insurance|claim|restoration|storm/i.test(t)) return 'insurance';
+  if (/new construction/i.test(t)) return 'newcon';
+  if ((p && (p.isCommercial === true || p.commercial === true)) || /commercial|industrial|tenant|ti|government|municipal|church|school|retail|warehouse|office build/i.test(t)) return 'commercial';
+  if (/resid|home|remodel|reno|kitchen|bath|roof|addition/i.test(t)) return 'residential';
+  return '';
+}
 var S = { saved: null, loaded: false, made: {} };
 
 /* ── gc_kv (the same way the other patches read / write it) ── */
@@ -73,14 +123,29 @@ function list(){
 function get(id){ return list().filter(function(t){ return t.id === s(id); })[0] || null; }
 function users(){ return arr(C().users).filter(function(u){ return u && u.id && u.active !== false && !/^(inactive|deactivated|disabled)$/i.test(s(u.status)); }); }
 function userById(id){ return arr(C().users).filter(function(u){ return u && s(u.id) === s(id); })[0] || null; }
-/* "default for": the user ids on the template; never set → the one active user whose first name is in the template's name "(…)" */
-function defaultIds(t){
-  if (Array.isArray(t.defaultFor)) return t.defaultFor.map(s).filter(Boolean);
-  var m = /\(([^)]+)\)\s*$/.exec(s(t.name)); if (!m) return [];
-  var hint = low(m[1]), hit = users().filter(function(u){ return low(s(u.name).split(/\s+/)[0]) === hint; });
-  return hit.length === 1 ? [s(hit[0].id)] : [];
+/* "default for": the user ids a saved template names (a person's edit — kept as it is); never set → BY ROLE (patch ESTFLOW: every PM,
+   estimator, office and admin user — no names) */
+function byRole(t){ return !Array.isArray(t.defaultFor); }
+function rolesOf(t){ var r = arr(t.defaultRoles).map(low).filter(Boolean); return r.length ? r : ROLES; }
+function defaultIds(t){ return byRole(t) ? [] : t.defaultFor.map(s).filter(Boolean); }
+var ROLE_LABEL = { pm: 'project managers', estimator: 'estimators', office: 'the office', admin: 'admins', owner: 'owners' };
+function defaultNames(t){ if (byRole(t)) return ['every ' + rolesOf(t).filter(function(r){ return r !== 'owner'; }).map(function(r){ return ROLE_LABEL[r] || r; }).join(', ').replace(/^(.*), /, '$1 and ') + ' (by role)'];
+  return defaultIds(t).map(function(id){ var u = userById(id); return u ? s(u.name) : ''; }).filter(Boolean); }
+/* a user's role key (the same words the server's notify profiles use: _lib/notifyprefs.js roleOf) */
+function roleOf(u){
+  u = u || {}; var t = [u.role, u.title, u.profile].map(s).join(' ');
+  if (low(u.payType) === 'owner' || /^owner/i.test(s(u.role))) return 'owner';
+  if (/^admin/i.test(s(u.role))) return 'admin';
+  if (/estimat/i.test(t)) return 'estimator';
+  if (/office|admin\s*assist|reception/i.test(t)) return 'office';
+  if (/project\s*manager|\bpm\b|\bapm\b|superintendent/i.test(t)) return 'pm';
+  return 'other';
 }
-function defaultNames(t){ return defaultIds(t).map(function(id){ var u = userById(id); return u ? s(u.name) : ''; }).filter(Boolean); }
+function isResi(p, e){
+  var g = ''; try { g = W.GCLegal && W.GCLegal.groupOf ? W.GCLegal.groupOf(p || e || {}) : ''; } catch (x) { g = ''; }
+  if (g) return g !== 'commercial';
+  return !/commercial|tenant|build-?out|government|bid/i.test(s((p && (p.type || p.jobType)) || (e && e.jobType)));
+}
 function proj(pid){ pid = s(pid); if (!pid) return null; return arr(C().projects).filter(function(p){ return p && s(p.id) === pid; })[0] || null; }
 function jobOfEst(e){ if (!e) return null; return proj(e.pid || e.projectId || e.jobId) || arr(C().projects).filter(function(p){ return p && (s(p.estimateId) === s(e.id) || s(p._lastEstId) === s(e.id)); })[0] || null; }
 function coOf(p){ try { return W._gcCo && p ? W._gcCo.ofJob(p) : 'construction'; } catch (e) { return 'construction'; } }
@@ -89,7 +154,14 @@ function peopleOf(e, p){
   return [e.estimator, e.estimatorName, e.estimatorEmail, e.by, e.createdBy, e.pm, e.pmName, e.pmEmail, p && p.pm, p && p.pmName, p && p.pmEmail, p && p.estimator].map(low).filter(Boolean);
 }
 function isFor(t, e, p){
-  var who = peopleOf(e, p); if (!who.length) return false;
+  var who = peopleOf(e, p);
+  if (byRole(t)) {   /* patch ESTFLOW: by role — the estimate's people (estimator / PM / the job's PM) that are users; nobody on file → a staff estimate all the same */
+    if (t.kind) { if (t.kind !== kindOf(p, e)) return false; if (t.role && t.role !== comRole(p, e).role) return false; }   /* patch ESTFLOW: the job's kind */
+    else if (t.residential !== false && !isResi(p, e)) return false;
+    var R = rolesOf(t), us = arr(C().users).filter(function(u){ return u && (who.indexOf(low(u.name)) >= 0 || (u.email && who.indexOf(low(u.email)) >= 0)); });
+    return !us.length || us.some(function(u){ return R.indexOf(roleOf(u)) >= 0; });
+  }
+  if (!who.length) return false;
   return defaultIds(t).some(function(id){ var u = userById(id); return u && (who.indexOf(low(u.name)) >= 0 || (u.email && who.indexOf(low(u.email)) >= 0)); });
 }
 /* the template an estimate uses (null = the GrayCo standard) */
@@ -104,7 +176,7 @@ function forEst(e, explicitId){
   for (var i = 0; i < L.length; i++) {
     var t = L[i];
     if (!(at >= s(t.since || t.createdAt))) continue;   /* estimates made before the template began are never changed */
-    if (t.companyId && coOf(p) !== t.companyId) continue;
+    if (t.companyId && !t.kind && coOf(p) !== t.companyId) continue;   /* patch ESTFLOW: the kind templates are for every company */
     if (isFor(t, e, p)) return t;
   }
   return null;
@@ -120,11 +192,13 @@ function designFor(p, e){
 
 /* ── the portal link: the job's own (patch Q's link format); made when missing (link only — nothing is sent) ── */
 var LINK = /^https:\/\/[^\s]+\/(?:portal\.html)?#t=[A-Za-z0-9_-]{43}$/;
-function linkOf(p){ if (!p || p.portalOff) return ''; var u = s(p.portalUrl); if (!LINK.test(u)) u = s(S.made[p.id]); return LINK.test(u) ? u : ''; }
+function linkOf(p){ if (!p || p.portalOff) return ''; var u = s(p.portalUrl); if (!LINK.test(u)) u = s(S.made[p.id]); return LINK.test(u) ? custLink(u) : ''; }
+/* patch ESTFLOW: what the customer sees is always the portal's own address (a stored crm…/portal.html#t= link is printed as portal.grayco-cs.com/#t=) */
+function custLink(u){ return W._gcCustLink ? W._gcCustLink(u) : String(u || '').replace(/^https:\/\/[^\/\s]+\/(?:portal\.html)?(#[tg]=)/, 'https://portal.grayco-cs.com/$1'); }
 function linkFirst(e, pid){
   try {
     var p = proj(pid) || jobOfEst(e); if (!p) return null;
-    var t = forEst(e); if (!t || !(t.portal && t.portal.on !== false && t.portal.link !== false)) return null;
+    var t = forEst(e) || BUILTIN[0]; if (!(t.portal && t.portal.on !== false && t.portal.link !== false)) return null;   /* patch ESTFLOW: the standard proposal has the link + QR too */
     if (linkOf(p) || p.portalOff) return null;
     if (W._gcJA && typeof W._gcJA.allows === 'function' && !W._gcJA.allows(p, 'portalLink')) return null;
     if (!W._gcPortal || typeof W._gcPortal.link !== 'function') return null;
@@ -144,7 +218,8 @@ function coInfo(p){
   var B = W.GC_BRAND || {}, c = {}; try { c = W._gcCo ? W._gcCo.get(coOf(p)) || {} : {}; } catch (e) {}
   var addr = s(c.address); if (!addr) { try { addr = s(W._gcCompanyAddress ? W._gcCompanyAddress() : B.address); } catch (e) {} }
   return { name: s(c.legal) || s(B.legalName) || 'GrayCo Construction Services, LLC', phone: s(c.phone) || s(B.phone) || '(901) 585-0944', email: s(c.email) || s(B.email) || 'office@grayco-cs.com',
-    address: addr, license: s(c.license) || s(B.licenses), review: s(B.reviewUrl), web: s(B.web) || 'https://grayco-cs.com' };
+    address: addr, license: s(c.license) || (W._gcPropTerms && W._gcPropTerms.licenseFor ? W._gcPropTerms.licenseFor(p) : '') || s(B.licenses),   /* patch ESTFLOW: the license of the job's state when the admin list has it */
+    review: s(B.reviewUrl), web: s(B.web) || 'https://grayco-cs.com' };
 }
 function person(name){ var n = low(name); if (!n) return null; return arr(C().users).filter(function(u){ return u && (low(u.name) === n || low(u.email) === n); })[0] || null; }
 function teamHtml(e, p){
@@ -153,33 +228,101 @@ function teamHtml(e, p){
   if (est) rows.push(who('Your estimator', est)); if (pm && low(pm) !== low(est)) rows.push(who('Your project manager', pm));
   rows.push('<div><b>Office:</b> ' + esc(co.phone) + ' · ' + esc(co.email) + (co.address ? ' · ' + esc(co.address) : '') + '</div>');
   if (co.license) rows.push('<div><b>Licensed:</b> ' + esc(co.license) + '</div>');
-  if (co.review) rows.push('<div><b>Happy with our work?</b> A Google review helps a local business: ' + esc(co.review) + '</div>');
+  /* patch ESTFLOW: the Google review link has its own block with its QR (reviewHtml) — not repeated here */
   return '<div class="gc-tplteam" data-gc-tpl-team="1" style="margin:14px 0 6px;padding:8px 12px;border:1px solid #d6d3d1;border-radius:6px;font-size:9.5pt;line-height:1.5;page-break-inside:avoid;break-inside:avoid">' +
     '<div style="font-weight:700;text-transform:uppercase;letter-spacing:.03em;font-size:10pt;margin-bottom:3px">Your GrayCo team</div>' + rows.join('') + '</div>';
 }
-function portalHtml(t, e, p, url){
-  var P = t.portal || {}, text = s(P.text) || PORTAL_TEXT, host = s(P.host) || 'portal.grayco-cs.com';
-  var body = esc(text).replace(esc(host), '<b>' + esc(host) + '</b>').replace(/^Your GrayCo customer portal:/, '<b>Your GrayCo customer portal:</b>');
-  var qr = url && P.link !== false ? qrData(url) : '';
-  var linkRow = url && P.link !== false ? '<table style="border-collapse:collapse;margin:8px 0 2px"><tr>' + (qr ? '<td style="padding:0 12px 0 0;vertical-align:middle"><img data-gc-tpl-qr="1" src="' + qr + '" alt="QR code for your portal" style="width:1.15in;height:1.15in;display:block"></td>' : '') +
-      '<td style="vertical-align:middle;font-size:9.5pt;line-height:1.45"><b>Your own link for this job</b> (no password to remember — it opens your portal):<br><span data-gc-tpl-link="1" style="word-break:break-all">' + esc(url) + '</span><br>' + (qr ? 'Or point your phone\'s camera at the code.' : '') + '</td></tr></table>'
-    : '<div style="font-size:9.5pt;margin-top:4px">Your own portal link comes by e-mail or text from GrayCo once the job is set up.</div>';
-  return '<div class="gc-tplportal" data-gc-tpl-portal="1" style="box-sizing:border-box;margin:16px 0 10px;padding:10px 14px;border:1.5px solid #d4a017;border-left:5px solid #d4a017;border-radius:6px;background:#fffbeb;color:#1a1a1a;font-size:10.5pt;line-height:1.5;page-break-inside:avoid;break-inside:avoid;-webkit-print-color-adjust:exact;print-color-adjust:exact">' +
-    '<div style="font-weight:700;text-transform:uppercase;letter-spacing:.03em;font-size:11pt;margin-bottom:4px">Your GrayCo customer portal</div>' +
-    '<div data-gc-tpl-text="1">' + body + '</div>' + linkRow +
-    (s(P.clause) ? '<div style="font-size:9.5pt;margin-top:6px">' + esc(P.clause) + '</div>' : '') + '</div>';
+/* patch ESTFLOW (owner 12/4, v4.1): two small cards side by side near the signatures, left-aligned, about 2.4 in wide each (thin light
+   border, rounded corners): a QR (both exactly the same size, crisp SVG with a quiet zone) and two short lines to its right —
+   "Your GrayCo portal" / "portal.grayco-cs.com — sign in with your job address" and "Review us on Google" / "Scan to leave a review".
+   The QR carries the job's own link; the long link is not printed. No review link for the company → the portal card only, the same
+   size. The portal / documents clause is with the other clauses (clauseHtml). */
+var STRIP_TEXT = 'portal.grayco-cs.com — sign in with your job address';
+var REVIEW_TEXT = 'Scan to leave a review';
+var PORTAL_HOME = 'https://portal.grayco-cs.com/';
+/* one QR as a crisp SVG (data URI): one path of square modules, a 4-module quiet zone, crispEdges */
+function qrSvgUri(q){
+  var n = q.getModuleCount(), m = 4, d = '';
+  for (var r = 0; r < n; r++) for (var c = 0; c < n; c++) if (q.isDark(r, c)) d += 'M' + (c + m) + ' ' + (r + m) + 'h1v1h-1z';
+  var w = n + m * 2, svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + w + ' ' + w + '" width="' + (w * 8) + '" height="' + (w * 8) + '" shape-rendering="crispEdges"><rect width="' + w + '" height="' + w + '" fill="#fff"/><path fill="#000" d="' + d + '"/></svg>';
+  return 'data:image/svg+xml;base64,' + W.btoa(svg);
 }
+/* the QR codes of one strip: the same rendering call, the same QR version (module count) and the same size for all */
+function qrSet(urls){
+  var out = urls.map(function(){ return ''; });
+  try {
+    if (typeof W.__gcQr !== 'function') return out;
+    var ty = 1;
+    urls.forEach(function(u){ if (!u) return; var q = W.__gcQr(0, 'M'); q.addData(u); q.make(); ty = Math.max(ty, Math.round((q.getModuleCount() - 17) / 4)); });
+    out = urls.map(function(u){ if (!u) return ''; var q = W.__gcQr(ty, 'M'); q.addData(u); q.make(); return qrSvgUri(q); });
+  } catch (e) { warn(e); }
+  return out;
+}
+var QR_CARD = 'box-sizing:border-box;display:flex;align-items:center;gap:8px;width:2.4in;max-width:100%;padding:5px 8px 5px 5px;border:1px solid #e5e7eb;border-radius:8px;background:#fff;page-break-inside:avoid;break-inside:avoid';
+var QR_IMG = 'width:0.78in;height:0.78in;flex:0 0 0.78in;display:block';
+var QR_TXT = 'font-size:8pt;line-height:1.3;color:#374151;min-width:0';
+function qrCell(src, kind, alt, label, line){
+  if (!src) return '';
+  return '<div data-gc-qr-cell="' + kind + '" style="' + QR_CARD + '"><img ' + (kind === 'portal' ? 'data-gc-tpl-qr="1"' : 'data-gc-review-qr="1"') + ' src="' + src + '" alt="' + esc(alt) + '" width="75" height="75" style="' + QR_IMG + '">' +
+    '<div style="' + QR_TXT + '"><div data-gc-qr-label="' + kind + '" style="font-weight:700;font-size:9pt;color:#111827">' + esc(label) + '</div><div' + (kind === 'portal' ? ' data-gc-tpl-addr="1"' : '') + '>' + esc(line) + '</div></div></div>';
+}
+function stripHtml(url, rev, text){
+  var q = qrSet([url || PORTAL_HOME, rev]);
+  return '<div class="gc-tplstrip" data-gc-tpl-portal="1"' + (rev ? ' data-gc-review="1"' : '') + (url ? '' : ' data-gc-tpl-nolink="1"') + ' style="box-sizing:border-box;display:flex;flex-wrap:wrap;justify-content:flex-start;gap:8px;margin:10px 0 6px;page-break-inside:avoid;break-inside:avoid">' +
+    qrCell(q[0], 'portal', 'QR code for your GrayCo portal', 'Your GrayCo portal', text || STRIP_TEXT) + qrCell(q[1], 'review', 'QR code to review GrayCo on Google', 'Review us on Google', REVIEW_TEXT) + '</div>';
+}
+function clauseHtml(t){ var P = (t && t.portal) || {}; return s(P.clause) ? '<div class="small" style="margin-top:8px" data-gc-tpl-clause="1">' + esc(P.clause) + '</div>' : ''; }
+function portalHtml(t, e, p, url){
+  var P = t.portal || {}, text = s(P.text) && s(P.text) !== PORTAL_TEXT && s(P.text).length <= 70 ? s(P.text) : STRIP_TEXT;   /* an admin's own SHORT line wins (the card has room for one) */
+  return stripHtml(P.link !== false ? url : '', reviewFor(p), text);
+}
+/* patch ESTFLOW (owner 12/4): "⭐ Review us on Google" — the job's company's own Google review link + its QR, next to (never inside) the portal
+   section, each QR labelled. No link for the company → no block (the builder tells staff to add one). */
+function reviewFor(p){
+  var co = coOf(p), u = '';
+  try {
+    if (co && co !== 'construction') { var c = W._gcCo && W._gcCo.get ? W._gcCo.get(co) || {} : {}, m = c.marketing && typeof c.marketing === 'object' ? c.marketing : {}; u = s((m.accounts || {}).reviewLink) || s(c.reviewLink); }
+    else {
+      var X = W._gcMktExt, cf = {}; try { cf = X && X.MK && X.MK.get ? X.MK.get('cfg', 'main') || {} : {}; } catch (e) {}
+      var ls = ''; try { ls = localStorage.getItem('gc_google_review_url') || ''; } catch (e) {}
+      var B = W.GC_BRAND || {}; u = s(cf.reviewLink) || s(W._GOOGLE_REVIEW_LINK) || s(ls) || s(B.reviewUrl) || s(B.reviewLink);
+    }
+  } catch (x) { u = ''; }
+  if (!/^https:\/\/[^\s"'<>]+$/.test(u)) return '';
+  if (/^https:\/\/([a-z0-9-]+\.)*grayco-cs\.com\//i.test(u) && !/utm_source=/.test(u)) u += (u.indexOf('?') >= 0 ? '&' : '?') + 'utm_source=paperwork&utm_medium=qr&utm_campaign=review';   /* our own site: counted like the marketing links */
+  return u;
+}
+function reviewHtml(p){
+  var u = reviewFor(p); if (!u) return '';
+  var q = qrSet([u]);
+  return '<div class="gc-tplstrip" data-gc-review="1" style="box-sizing:border-box;display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 6px;page-break-inside:avoid;break-inside:avoid">' + qrCell(q[0], 'review', 'QR code to review GrayCo on Google', 'Review us on Google', REVIEW_TEXT) + '</div>';
+}
+
 function liList(a){ return arr(a).map(s).filter(Boolean).map(function(x){ return '<li>' + esc(x) + '</li>'; }).join(''); }
+/* patch ESTFLOW: the GrayCo standard proposal (and the 5-page one) — the same portal section, the job's link and QR, above the signatures */
+function portalOnto(html, e){
+  html = String(html || ''); if (!html || html.indexOf('data-gc-tpl-portal') >= 0) return html;
+  e = e || {}; var p = jobOfEst(e); if (p && p.portalOff) return html;
+  var sec = clauseHtml(BUILTIN[0]) + portalHtml(BUILTIN[0], e, p, linkOf(p)).replace('data-gc-tpl-portal="1"', 'data-gc-tpl-portal="1" data-gc-std-portal="1"');
+  var box = /<div class="gc-portal-box"[^>]*>[\s\S]*?<\/div>/;
+  if (box.test(html)) html = html.replace(box, '');
+  var at = html.indexOf('<div class="sig">'); if (at < 0) at = html.search(/<\/body>/i);
+  return at < 0 ? html + sec : html.slice(0, at) + sec + html.slice(at);
+}
 function wrap(html, e, id){
-  html = String(html || ''); if (!html || s(id) === 'std') return html;
-  var t = id ? get(id) : forEst(e); if (!t) return html;
+  html = String(html || ''); if (!html) return html;
+  var PT = W._gcPropTerms; if (PT && PT.frozen(e || {})) return html;   /* patch ESTFLOW: a proposal already sent stays exactly as it was */
+  var t0 = s(id) === 'std' ? null : (id ? get(id) : forEst(e));
+  try { if (PT) html = PT.apply(html, e || {}, t0 ? t0.id : 'std'); } catch (x) { warn(x); }   /* patch ESTFLOW: the job's notes / exclusions / terms / lines */
+  if (s(id) === 'std') return portalOnto(html, e);
+  var t = t0; if (!t) return portalOnto(html, e);
   e = e || {};
   var p = jobOfEst(e), url = linkOf(p);
   if (s(t.title)) html = html.replace('<div class="ptitle">PROPOSAL</div>', '<div class="ptitle">' + esc(t.title) + '</div>').replace(/<title>GrayCo Proposal/, '<title>GrayCo ' + esc(t.title));
   if (t.resi !== false) html = html.replace(/\(GrayCo Construction Services, LLC &(amp;)? GC\/Ownership\)/g, '(GrayCo Construction Services, LLC &amp; the Owner)').replace(/a representative of GC\/Ownership/g, 'the Owner').replace(/GC\/Ownership/g, 'the Owner').replace(/the GC\/owner/g, 'the Owner').replace(/GC\/owner/g, 'the Owner');
-  if (arr(t.notes).length) html = html.replace(/<h2>Notes:<\/h2>\s*<ul class="notes small">[\s\S]*?<\/ul>/, '<h2>Notes:</h2><ul class="notes small">' + liList(t.notes) + '</ul>');
-  if (arr(t.exclusions).length) html = html.replace(/<h2>Exclusions:<\/h2>\s*<ul class="notes small">[\s\S]*?<\/ul>/, '<h2>Exclusions:</h2><ul class="notes small">' + liList(t.exclusions) + '</ul>');
-  var add = (t.team !== false ? teamHtml(e, p) : '') + (t.portal && t.portal.on !== false ? portalHtml(t, e, p, url) : '');
+  if (!PT && arr(t.notes).length) html = html.replace(/<h2>Notes:<\/h2>\s*<ul class="notes small">[\s\S]*?<\/ul>/, '<h2>Notes:</h2><ul class="notes small">' + liList(t.notes) + '</ul>');
+  if (!PT && arr(t.exclusions).length) html = html.replace(/<h2>Exclusions:<\/h2>\s*<ul class="notes small">[\s\S]*?<\/ul>/, '<h2>Exclusions:</h2><ul class="notes small">' + liList(t.exclusions) + '</ul>');
+  var add = (t.portal && t.portal.on !== false ? clauseHtml(t) : '') + (t.team !== false ? teamHtml(e, p) : '') + (t.portal && t.portal.on !== false ? portalHtml(t, e, p, url) : '');
   var box = /<div class="gc-portal-box"[^>]*>[\s\S]*?<\/div>/;
   if (t.portal && t.portal.on !== false && box.test(html)) html = html.replace(box, '');   /* the short portal note becomes the full section */
   var at = html.indexOf('<div class="sig">');
@@ -190,8 +333,11 @@ function wrap(html, e, id){
 }
 /* the whole template for an estimate (the GrayCo proposal from patch ESTIN, wrapped) — previews and tests */
 function html(e, id){
-  var base = ''; try { base = W._gcEstin && W._gcEstin.proposalHtml ? W._gcEstin.proposalHtml(e, { tpl: 'std' }) : (W._gcBuildGrayCoProposal ? W._gcBuildGrayCoProposal(e) : ''); } catch (x) { warn(x); }
-  return wrap(base, e, id || (forEst(e) || {}).id || BUILTIN[0].id);
+  var tid = id || (forEst(e) || {}).id || BUILTIN[0].id;
+  /* patch ESTFLOW: the CRM's proposal wrapped ONCE with this template (the 'std' choice already carries the standard portal strip) */
+  try { if (W._gcEstin && W._gcEstin.proposalHtml) return W._gcEstin.proposalHtml(e, { tpl: tid }); } catch (x) { warn(x); }
+  var base = ''; try { base = W._gcBuildGrayCoProposal ? W._gcBuildGrayCoProposal(e) : ''; } catch (x) { warn(x); }
+  return wrap(base, e, tid);
 }
 
 /* ── the estimate's own choice ── */
@@ -214,12 +360,13 @@ function myUser(){ var m = ''; try { m = low(W.__GC_AUTH__ && W.__GC_AUTH__.emai
 function defaultForPerson(name){
   var u = person(name) || myUser(); if (!u) return null;
   var L = list(); for (var i = 0; i < L.length; i++) if (defaultIds(L[i]).indexOf(s(u.id)) >= 0) return L[i];
+  for (var j = 0; j < L.length; j++) if (byRole(L[j]) && !L[j].kind && rolesOf(L[j]).indexOf(roleOf(u)) >= 0) return L[j];   /* patch ESTFLOW: by role (the job-kind templates are picked automatically by the job's type) */
   return null;
 }
 
 /* ── 📐 Estimate Builder: "📄 Proposal template" ── */
 function optsHtml(cur, autoLabel){
-  var o = '<option value=""' + (!cur ? ' selected' : '') + '>' + esc(autoLabel || 'Automatic (by who the estimate is for)') + '</option><option value="std"' + (cur === 'std' ? ' selected' : '') + '>GrayCo standard proposal</option>';
+  var o = '<option value=""' + (!cur ? ' selected' : '') + '>' + esc(autoLabel || 'Automatic (by the job\'s type)') + '</option><option value="std"' + (cur === 'std' ? ' selected' : '') + '>GrayCo standard proposal</option>';
   list().forEach(function(t){ var n = defaultNames(t); o += '<option value="' + esc(t.id) + '"' + (cur === t.id ? ' selected' : '') + '>' + esc(t.name) + (n.length ? ' — default for ' + esc(n.join(', ')) : '') + '</option>'; });
   return o;
 }
@@ -284,7 +431,7 @@ function editor(id){
   if (!id) {
     return overlay('<h3>📄 Estimate templates</h3><div class="gcpt-note">Every estimate can use any of these (📐 Estimate Builder → 📄 Proposal template, or 📤 Send → PDF design). "Default for" picks it by itself for that person\'s new estimates.</div>' +
       '<div class="gcpt-card"><b>GrayCo standard proposal</b><span class="gcpt-note">Every estimate with no template — its wording: Estimates → ⚙ Proposal template.</span></div>' +
-      L.map(function(t){ var n = defaultNames(t); return '<div class="gcpt-card" data-pt-card="' + esc(t.id) + '"><b>' + esc(t.name) + '</b><span class="gcpt-note">' + (n.length ? 'Default for ' + esc(n.join(', ')) + (Array.isArray(t.defaultFor) ? '' : ' (linked from the template name)') : 'No default person — anyone can pick it') + ' · ' + (t.portal && t.portal.on !== false ? 'portal sign-in section + the job\'s link / QR' : 'no portal section') + '</span>' +
+      L.map(function(t){ var n = defaultNames(t); return '<div class="gcpt-card" data-pt-card="' + esc(t.id) + '"><b>' + esc(t.name) + '</b><span class="gcpt-note">' + (n.length ? 'Default for ' + esc(n.join(', ')) + '' : 'No default person — anyone can pick it') + ' · ' + (t.portal && t.portal.on !== false ? 'portal sign-in section + the job\'s link / QR' : 'no portal section') + '</span>' +
         '<div class="gcpt-row">' + (isAdmin() ? '<button type="button" class="gcpt-b" data-pt-edit="' + esc(t.id) + '">✏ Edit</button>' : '') + '<button type="button" class="gcpt-b" data-pt-prev="' + esc(t.id) + '">👁 Preview</button></div></div>'; }).join('') +
       '<div class="gcpt-row"><button type="button" class="gcpt-b" data-pt-x>Close</button></div>');
   }
@@ -295,7 +442,8 @@ function editor(id){
   var o = overlay('<h3>✏ ' + esc(t.name) + '</h3><div class="gcpt-note">The GrayCo proposal (logo, company, licenses, scope, terms, signatures) with what you set here. Changes apply to new PDFs; PDFs already made or sent stay as they are.</div>' +
     '<label for="gcpt-name">Name</label><input type="text" id="gcpt-name" value="' + esc(t.name) + '">' +
     '<label for="gcpt-title">Title on the paper</label><input type="text" id="gcpt-title" value="' + esc(t.title || 'PROPOSAL') + '">' +
-    '<label>Default for (their new estimates use this template)' + (Array.isArray(t.defaultFor) ? '' : ' — linked from the template name until you save') + '</label><div class="gcpt-users">' +
+    '<label class="gcpt-ck"><input type="checkbox" id="gcpt-byrole"' + (byRole(t) ? ' checked' : '') + '> Default for every project manager, estimator, office and admin user on residential jobs (by role — nobody needs to be ticked below)</label>' +
+    '<label>Or only for these people (ticking someone turns "by role" off)</label><div class="gcpt-users">' +
       users().map(function(u){ return '<label><input type="checkbox" data-pt-user="' + esc(u.id) + '"' + (ids.indexOf(s(u.id)) >= 0 ? ' checked' : '') + '> ' + esc(u.name) + (u.role ? ' <span class="gcpt-note">' + esc(u.role) + '</span>' : '') + '</label>'; }).join('') + '</div>' +
     '<label for="gcpt-co">Company (the default only applies to its jobs)</label><select id="gcpt-co">' + co.map(function(c){ return '<option value="' + esc(c.id) + '"' + (c.id === (t.companyId || 'construction') ? ' selected' : '') + '>' + esc(c.legal) + '</option>'; }).join('') + '</select>' +
     '<label class="gcpt-ck"><input type="checkbox" id="gcpt-portal"' + (P.on !== false ? ' checked' : '') + '> The "Your GrayCo customer portal" section in the contract</label>' +
@@ -316,7 +464,8 @@ function save(id, o){
   var rec = { id: t.id, name: s(v('#gcpt-name')) || t.name, title: s(v('#gcpt-title')) || 'PROPOSAL', companyId: s(v('#gcpt-co')) || 'construction', resi: !!v('#gcpt-resi'), team: !!v('#gcpt-team'),
     portal: { on: !!v('#gcpt-portal'), link: !!v('#gcpt-link'), host: s((t.portal || {}).host) || 'portal.grayco-cs.com', text: s(v('#gcpt-text')) || PORTAL_TEXT, clause: s(v('#gcpt-clause')) },
     notes: lines(v('#gcpt-notes')), exclusions: lines(v('#gcpt-excl')),
-    defaultFor: Array.prototype.filter.call(o.querySelectorAll('[data-pt-user]'), function(c){ return c.checked; }).map(function(c){ return c.getAttribute('data-pt-user'); }),
+    defaultFor: (function(){ var ids = Array.prototype.filter.call(o.querySelectorAll('[data-pt-user]'), function(c){ return c.checked; }).map(function(c){ return c.getAttribute('data-pt-user'); }); return ids.length || !v('#gcpt-byrole') ? ids : null; })(),   /* patch ESTFLOW: none ticked + "by role" → by role */
+    defaultRoles: rolesOf(t), residential: t.residential !== false,
     since: t.since || nowIso(), base: 'grayco', editedBy: meName(), editedAt: nowIso(), _fe: nowIso() };
   return kvRead(KEY).then(function(cur){
     var l = arr(cur && cur.list).filter(function(x){ return x && x.id !== rec.id; }); l.push(rec);
@@ -352,6 +501,7 @@ function start(){
 }
 later(start, 1200);
 W._gcEstTpl = { list: list, get: get, forEst: forEst, designFor: designFor, wrap: wrap, html: html, linkFirst: linkFirst, onSave: onSave, chosen: chosen, editor: editor, preview: preview, users: users, defaultIds: defaultIds,
-  defaultForPerson: defaultForPerson, mountBuilder: mountBuilder, paintBuilder: paintBuilder, optsHtml: optsHtml, load: load, isAdmin: isAdmin, PORTAL_TEXT: PORTAL_TEXT, BUILTIN: BUILTIN, linkOf: linkOf };
+  defaultForPerson: defaultForPerson, mountBuilder: mountBuilder, paintBuilder: paintBuilder, optsHtml: optsHtml, load: load, isAdmin: isAdmin, PORTAL_TEXT: PORTAL_TEXT, BUILTIN: BUILTIN, linkOf: linkOf,
+  portalOnto: portalOnto, roleOf: roleOf, byRole: byRole, ADDR_TEXT: ADDR_TEXT, qrData: qrData, comRole: comRole, qrSet: qrSet, STRIP_TEXT: STRIP_TEXT, kindOf: kindOf, reviewFor: reviewFor, reviewHtml: reviewHtml, jobOfEst: jobOfEst, coOf: coOf };   /* patch ESTFLOW */
 try { console.log('[GC] 📄 Estimate templates: GrayCo — Residential with the customer portal section (patch PORTALTPL) — _gcEstTpl'); } catch (e) {}
 })();

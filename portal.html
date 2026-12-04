@@ -473,6 +473,7 @@ function signin(step, who){
     box.appendChild(h('p', { class: 'muted', text: tr('pwHint') }));
     box.appendChild(enter); box.appendChild(err);
     box.appendChild(h('button', { type: 'button', class: 'btn', id: 'siForgot', text: tr('forgot'), on: { click: function(){ signin('who', em.value.trim()); } } }));
+    box.appendChild(h('button', { type: 'button', class: 'btn gold', id: 'siAddr', text: LANG === 'es' ? '🏠 Entrar con la dirección de su obra' : '🏠 Sign in with your job address', on: { click: function(){ signin('addr'); } } }));   /* patch ESTFLOW */
     box.appendChild(h('button', { type: 'button', class: 'btn navy', id: 'siSignup', text: tr('signupBtn'), on: { click: function(){ signup(); } } }));   /* patch SUBSIGNUP */
     function login(){
       if (!em.value.trim() || !pw.value) { err.textContent = tr('needWho'); return; }
@@ -506,6 +507,56 @@ function signin(step, who){
     }
     enter.addEventListener('click', login);
     pw.addEventListener('keydown', function(e){ if (e.key === 'Enter') login(); });
+    return;
+  }
+  if (step === 'addr' || step === 'addrcode') {   /* patch ESTFLOW: the job address + the last 4 of the phone on file (or a code to the contact on file) */
+    var es = LANG === 'es';
+    var ad = h('input', { class: 'inp', id: 'siAddrIn', type: 'text', autocomplete: 'street-address', placeholder: es ? 'Ej.: 12 Sample St' : 'e.g. 12 Sample St', value: who || '' });
+    box.appendChild(h('p', { class: 'muted', text: es ? 'Su proyecto ya está aquí. Escriba la dirección de la obra (número y calle).' : 'Your project is already here. Type the job address (number and street).' }));
+    box.appendChild(h('label', { class: 'fld' }, [h('span', { text: es ? 'Dirección de la obra' : 'Job address' }), ad]));
+    if (step === 'addr') {
+      var l4 = h('input', { class: 'inp code', id: 'siLast4', inputmode: 'numeric', autocomplete: 'off', maxlength: '4' });
+      var go4 = h('button', { type: 'button', class: 'btn gold', id: 'siAddrGo', text: tr('signIn') });
+      box.appendChild(h('label', { class: 'fld' }, [h('span', { text: es ? 'Los últimos 4 dígitos del teléfono que tenemos de usted' : 'Last 4 digits of the phone number we have for you' }), l4]));
+      box.appendChild(go4); box.appendChild(err);
+      box.appendChild(h('button', { type: 'button', class: 'btn', id: 'siAddrCode', text: es ? 'Mejor envíenme un código' : 'Send me a code instead', on: { click: function(){
+        var a0 = ad.value.trim(); if (!a0) { err.textContent = es ? 'Escriba la dirección.' : 'Type the address first.'; return; }
+        post(ACC, { action: 'addr-code-start', address: a0 }).then(function(r){ if (r.status === 429) { err.textContent = tr('wait'); return; } if (r.status >= 400) { err.textContent = r.data.error || tr('loadFail'); return; } signin('addrcode', a0); }, function(){ err.textContent = tr('loadFail'); });
+      } } }));
+      var go = function(){
+        var a0 = ad.value.trim(), d4 = l4.value.replace(/\D/g, '');
+        if (!a0 || d4.length !== 4) { err.textContent = es ? 'Escriba la dirección y 4 dígitos.' : 'Type the address and 4 digits.'; return; }
+        go4.disabled = true;
+        post(ACC, { action: 'addr-signin', address: a0, last4: d4, app: APPMODE || undefined }).then(function(r){
+          go4.disabled = false;
+          if (r.status === 429) { err.textContent = r.data.error || tr('wait'); return; }
+          if (!r.data.ok || !r.data.session) { err.textContent = r.data.error || tr('badCode'); return; }
+          session = r.data.session; store('gc_portal_s', session); store('gc_portal_t', ''); token = '';
+          if (APPMODE && r.data.kind === 'customer') store('gc_portal_app', session);
+          route(r.data.kind);
+        }, function(){ go4.disabled = false; err.textContent = tr('loadFail'); });
+      };
+      go4.addEventListener('click', go);
+      l4.addEventListener('keydown', function(e){ if (e.key === 'Enter') go(); });
+    } else {
+      var cd = h('input', { class: 'inp code', id: 'siAddrCodeIn', inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: '6' });
+      var gc = h('button', { type: 'button', class: 'btn gold', id: 'siAddrCodeGo', text: tr('signIn') });
+      box.appendChild(h('p', { class: 'muted', id: 'siAddrSent', text: es ? 'Si la dirección está en nuestros registros, enviamos un código al teléfono o correo que tenemos.' : 'If that address is on file, we sent a code to the phone or e-mail we have for that job.' }));
+      box.appendChild(h('label', { class: 'fld' }, [h('span', { text: tr('code') }), cd]));
+      box.appendChild(gc); box.appendChild(err);
+      gc.addEventListener('click', function(){
+        gc.disabled = true;
+        post(ACC, { action: 'addr-code-verify', address: ad.value.trim(), code: cd.value.trim(), app: APPMODE || undefined }).then(function(r){
+          gc.disabled = false;
+          if (r.status === 429) { err.textContent = tr('wait'); return; }
+          if (!r.data.ok || !r.data.session) { err.textContent = tr('badCode'); return; }
+          session = r.data.session; store('gc_portal_s', session); store('gc_portal_t', ''); token = '';
+          if (APPMODE && r.data.kind === 'customer') store('gc_portal_app', session);
+          route(r.data.kind);
+        }, function(){ gc.disabled = false; err.textContent = tr('loadFail'); });
+      });
+    }
+    box.appendChild(h('button', { type: 'button', class: 'btn', id: 'siAddrBack', text: tr('back2'), on: { click: function(){ signin('pw'); } } }));
     return;
   }
   if (step !== 'code') {
