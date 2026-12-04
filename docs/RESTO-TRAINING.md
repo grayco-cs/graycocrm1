@@ -15,3 +15,7 @@ Change the words in `tools/restotrain_content.py`, then:
 
     python3 tools/patch_RESTOTRAIN.py           # updates index.html
     python3 tools/build_restotrain_pdfs.py <dir> # rebuilds /training/*.pdf; answer keys go to <dir> (not the site)
+
+## Study guides in Company documents (12/4)
+📁 Company documents → 🎓 **Training & study guides** lists every study guide and manual in `tools/studyguides.json` — every employee can open them.
+New class: put the PDF in `training/`, add a row `[url, title, description]` to `tools/studyguides.json`, run `python3 tools/patch_STUDYDOCS.py`.
