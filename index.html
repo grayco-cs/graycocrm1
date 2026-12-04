@@ -25568,6 +25568,18 @@ if (!localStorage.getItem("_helpShown")) {
           }
           return !it.payroll || _canPay;
         });
+        /* FIELDALL: the same rule the screens use (fitScreens → wrapAdminOnly): a button that would only say "this is for …" is
+           left out. 📊 Financials: a PM (his own), an admin, payroll or the office's database grant. 💰 Pay Structures: admins.
+           📄 Sync my Google Docs: admins and the office (netlify/functions/gdocs-sync.js). */
+        try {
+          var _fa = window.__GC_SEC2 && window.__GC_SEC2.access && window.__GC_SEC2.access(), _faPM = !!(window._gcIsPM && window._gcIsPM());
+          if (_fa && _fa.known && !_fa.admin && !_vas) items = items.filter(function(it){
+            if (it.label === 'Financials') return _faPM || !!_fa.payroll || !!_fa.officeDb;
+            if (it.label === 'Pay Structures') return false;
+            if (it.label === 'Sync my Google Docs') return !!_fa.office || !!_fa.officeDb;   /* gdocs-sync answers 403 to anyone but the office / an admin */
+            return true;
+          });
+        } catch (e) {}
       })();
       /* patch DIAMOND (owner 11/28): the one-time fixes, the red recovery tools and the duplicates are off the 💎 */
       var _hubGroups = {"Business Brain": "Daily Work", "Print pack": "Help & Tools", "Job Profile": "Daily Work", "Upload Documents": "Daily Work", "Search Everything": "Daily Work", "Find a Sub": "Daily Work", "Sub Sign-Up": "Daily Work", "Sub Details": "Daily Work", "Approvals": "Daily Work", "Review Queue": "Daily Work", "Alerts": "Daily Work", "Notifications": "Daily Work", "Owner Inbox": "Daily Work", "My Daily Digest": "Daily Work", "Project Payments": "Money & Invoices", "All Company Invoices": "Money & Invoices", "Financials": "Money & Invoices", "Cash Position": "Money & Invoices", "Cash Flow": "Money & Invoices", "P&L (auto)": "Money & Invoices", "Overdue Reminders": "Money & Invoices", "Merge Draw Invoices": "Money & Invoices", "Statement Reconcile": "Money & Invoices", "Credit Cards": "Money & Invoices", "Match to Jobs": "Money & Invoices", "Import card statement": "Money & Invoices", "Import bank statement": "Money & Invoices", "Import from QuickBooks (CSV)": "Money & Invoices", "QuickBooks ↔ CRM": "Money & Invoices", "Card holders": "Money & Invoices", "Needs a job": "Money & Invoices", "Bank Accounts": "Money & Invoices", "Monthly Bank Check": "Money & Invoices", "Bank / ACH details": "Money & Invoices", "Employee Pay": "Pay & Commissions", "1099 Reports": "Pay & Commissions", "PM Commission Setup": "Pay & Commissions", "Set Flat Commission": "Pay & Commissions", "Job Source (commission)": "Pay & Commissions", "Pay Structures": "Pay & Commissions", "Move Job Schedule": "Schedule", "Print Schedule": "Schedule", "Add to iPhone Calendar": "Schedule", "Edit Schedule": "Schedule", "Fix Schedule Items (no job)": "Schedule", "Run the Office (Automation)": "Automation", "Automation Inbox": "Automation", "Rate Category Check": "Automation", "Team Status": "Data & Setup", "Sync my Google Docs": "Data & Setup", "Import Google Docs": "Data & Setup", "Merge Records": "Data & Setup", "Merge Projects": "Data & Setup", "Merge Customers": "Data & Setup", "Contract Overrides": "Data & Setup", "Project CRMs": "Data & Setup", "Cloud Backups": "Data & Setup", "Import / Export Data": "Data & Setup", "Explain Mode (help)": "Help & Tools", "Guided Tour": "Help & Tools", "Help Center": "Help & Tools", "Training": "Help & Tools", "Reset Button Positions": "Help & Tools"};
@@ -54650,6 +54662,8 @@ function showSyncBrokenBar(reason){
 
 window._gcSyncSelfTest = async function(_attempt){
   _attempt = _attempt || 1;
+  /* FIELDALL: the Marketing Manager profile never writes gc_kv (docs/marketing-role.sql) — no probe, no red bar */
+  try { if (typeof window._gcIsMM === 'function' && window._gcIsMM()) return true; } catch (e) {}
   var probe = '_probe_' + Math.random().toString(36).slice(2, 8);
   var stamp = new Date().toISOString();
   var wrote = await sbWrite(probe, { stamp: stamp });
@@ -74745,7 +74759,7 @@ console.log('[GC] Register writes land once per burst; reads see the newest valu
     var projs = ((window._crm && window._crm.projects) || []).slice();
     var dead = (window._gcIsProjectDeleted ? projs.filter(function(p){return !window._gcIsProjectDeleted(p.id);}) : projs);
     projs = dead;
-    if(projs.length < 2){ alert('Need at least 2 projects to merge.'); return; }
+    if(projs.length < 2){ /* FIELDALL: a toast, not a blocking alert */ try { if (typeof window._gcToast === 'function') window._gcToast('Need at least 2 projects to merge.'); else if (window.GC && GC.toast) GC.toast('Need at least 2 projects to merge.', 'warn'); } catch (e) {} return; }
 
     // Suggest likely duplicates (same/similar name or address)
     function norm(s){ return (s||'').toLowerCase().replace(/[^a-z0-9]/g,''); }
@@ -85453,6 +85467,7 @@ window._gcPickZ = window._gcPickZ || function(sel, base){   /* patch PICKZ: abov
 
     // Default: open the job itself (Job Profile command center).
     try{
+      if(document.documentElement.classList.contains('_fieldmode') && typeof window._gcJobDashboard === 'function'){ window._gcJobDashboard(pid); return; }   /* FIELDALL: in the Field, the Field job page */
       if(window._navToJob){ window._navToJob(pid); return; }
       if(window._openJobDetail){ window._openJobDetail(pid); return; }
       if(window._gcOpenJobProfile){ window._gcOpenJobProfile(pid); return; }
@@ -139212,7 +139227,7 @@ var CSS = [
 '@media(min-width:900px){#gcuOv .gcu-comp{left:50%;transform:translateX(-50%);max-width:980px}#gcuOv .gcu-hd,#gcuOv .gcu-nav{padding-left:max(12px,calc(50% - 490px));padding-right:max(12px,calc(50% - 490px))}}',
 /* while Photos is open the CRM, its banners and pop-ups underneath are hidden (not removed); the sign-in
    gate, the fresh-start screens and the screen-hold notice stay on top as always */
-'html.gcu-open body>:not(#gcuOv):not([id^="gc-auth"]):not([id^="gc-fresh"]):not([id^="gc-epoch"]):not([id^="_gcHold"]):not([id^="gc-hold"]):not(script):not(style):not(link){visibility:hidden!important}'
+'html.gcu-open body>:not(#gcuOv):not(#gc-cc2-new)/* FIELDALL: the ＋ New project form opened from Photos */:not([id^="gc-auth"]):not([id^="gc-fresh"]):not([id^="gc-epoch"]):not([id^="_gcHold"]):not([id^="gc-hold"]):not(script):not(style):not(link){visibility:hidden!important}'
 ].join('\n') + pvCss() + dlCss() + pmCss();
 
 var S = { open: false, tab: false, screen: 'projects', from: 'projects', section: 'Active', q: '', jobId: '', jobTab: 'photos', filter: 'All', photoId: '', tag: 'During', shots: [], dm: '', sel: null, more: 30, pm: 24, fm: 40, feedAll: false, psort: 'recent', mapPick: '', reportId: '' };
@@ -139298,7 +139313,7 @@ function headHtmlOld(){
     if (S.screen === 'projects') {
       var cnt = { All: 0, Leads: 0, Bidding: 0, Active: 0, Completed: 0 };
       items().forEach(function(it){ cnt.All++; cnt[it.section]++; });
-      h += '<button type="button" data-a="newproj" style="width:100%;height:40px;margin:0 0 8px;border:0;border-radius:10px;background:#16a34a;color:#fff;font-weight:800;font-size:15px;cursor:pointer">＋ New project</button>' + '<input id="gcu-q" class="gcu-search" type="text" inputmode="search" placeholder="Find a project, address or person" aria-label="Find a project, address or person" value="' + esc(S.q) + '" autocomplete="off">' +
+      h += ((window._gcIsMM && window._gcIsMM()) ? '' /* FIELDALL: not for the Marketing Manager */ : '<button type="button" data-a="newproj" style="width:100%;height:40px;margin:0 0 8px;border:0;border-radius:10px;background:#16a34a;color:#fff;font-weight:800;font-size:15px;cursor:pointer">＋ New project</button>') + '<input id="gcu-q" class="gcu-search" type="text" inputmode="search" placeholder="Find a project, address or person" aria-label="Find a project, address or person" value="' + esc(S.q) + '" autocomplete="off">' +
         '<div class="gcu-sx" role="tablist">' + SECTIONS.map(function(x){ return '<button class="gcu-sec' + (S.section === x ? ' on' : '') + '" data-a="sec" data-v="' + x + '" role="tab" aria-selected="' + (S.section === x) + '"><i style="background:' + (SEC_COLOR[x] || '#fff') + '"></i>' + x + ' <em>' + cnt[x] + '</em></button>'; }).join('') + '</div>';
     }
     return h;
@@ -139717,7 +139732,7 @@ function vProjects(){
     h += '<h1 class="pv-hi">' + esc(pvGreeting()) + '<small>' + esc(pmSub(d)) + '</small></h1>' + pmBar(d);
     h += '<div class="pv-sec"><div class="pv-h"><h2>Jump Back In</h2><span class="pv-tools">' + (jump.length > 1 ? pvArrows('pv-jb') : '') + '</span></div>' +
       (jump.length ? '<div class="pv-rail" id="pv-jb">' + jump.map(function(it){ return pvCard(it, d, true); }).join('') + '</div>'
-        : pvEmpty('Nothing here yet', 'Open a project or add a photo and it will be waiting for you here.', '<button class="pv-cta" data-a="newproj">New project</button>')) + '</div>';
+        : pvEmpty('Nothing here yet', 'Open a project or add a photo and it will be waiting for you here.', ((window._gcIsMM && window._gcIsMM()) ? '' : '<button class="pv-cta" data-a="newproj">New project</button>') /* FIELDALL: not for the Marketing Manager */)) + '</div>';
     var rail = d.feed.slice(0, 24);
     h += '<div class="pv-panel"><div class="pv-h"><h2>Live Photo Feed</h2><span class="pv-tools">' + (d.feed.length ? '<button class="pv-link" data-a="feedall">View All</button>' : '') + (rail.length > 3 ? pvArrows('pv-fd') : '') + '</span></div>' +
       (rail.length ? '<div class="pv-rail pv-feed" id="pv-fd">' + rail.map(function(r){ return pvTile(r, 'feed'); }).join('') + '</div>'
@@ -139739,7 +139754,7 @@ function headHtml(){
   if (inner()) return headHtmlOld();
   var right = syncPill(false) + meBtn() + '<button class="gcu-ib" data-a="settings" aria-label="GrayCo Photos settings">⚙</button>' + (S.tab ? '' : '<button class="gcu-ib" data-a="close" aria-label="Close GrayCo Photos">✕</button>');
   var h = '<div class="gcu-row">' + (S.tab && tabCanBack() ? '<button class="gcu-ib" data-a="tabback" aria-label="Back">' + BACK_SVG + '</button>' : '') + '<span class="gcu-wm"><img src="' + LOGO_NAVY + '" alt="GrayCo Construction Services"><b>Photos</b></span>' + right + '</div>';
-  if (S.screen === 'projects') h += '<div class="gcu-row pv-sr"><input id="gcu-q" class="gcu-search" type="text" inputmode="search" placeholder="Search projects" aria-label="Find a project, address or person" value="' + esc(S.q) + '" autocomplete="off"><button type="button" class="pv-new" data-a="newproj">＋ New<span class="pv-nl"> project</span></button>';
+  if (S.screen === 'projects') h += '<div class="gcu-row pv-sr"><input id="gcu-q" class="gcu-search" type="text" inputmode="search" placeholder="Search projects" aria-label="Find a project, address or person" value="' + esc(S.q) + '" autocomplete="off">' + ((window._gcIsMM && window._gcIsMM()) ? '' : '<button type="button" class="pv-new" data-a="newproj">＋ New<span class="pv-nl"> project</span></button>');   /* FIELDALL: not for the Marketing Manager */
   return h;
 }
 /* ══ PHOTODL (__GC_PATCH_PHOTODL__): download photos — one (viewer), a selection, or the whole project — like CompanyCam ══
@@ -144558,7 +144573,7 @@ function projectByEmail(email){ var e = low(email); return (((window._crm || {})
 window._gcCompose = function(o){
   o = o || {};
   var me = meNow();
-  if(!/@grayco-cs\.com$/.test(me.email)){ alert('Sign in with your @grayco-cs.com account to send e-mail from your own address.'); return null; }
+  if(!/@grayco-cs\.com$/.test(me.email)){ /* FIELDALL: a toast, not a blocking alert */ try { if (window.GC && GC.toast) GC.toast('Sign in with your @grayco-cs.com account to send e-mail from your own address.', 'warn'); } catch (e) {} return null; }
   var old = document.getElementById(CMP); if(old) old.remove();
   var job = o.pid ? ((((window._crm || {}).projects) || []).filter(function(p){ return p && String(p.id) === String(o.pid); })[0] || null) : projectByEmail(o.to);
   var files = job ? jobFiles(job.id) : [];
@@ -145969,6 +145984,7 @@ W._gcSelfAddJob = function(o, via){ o = o || {}; var m = me(); if (!m.name) retu
 
 /* ── "＋ New project" (field view, GrayCo Photos) ── */
 W._gcSelfNewJob = function(opts){
+  try { if ((window._gcIsMM && window._gcIsMM())) { if (W.GC && GC.toast) GC.toast('The Marketing Manager sign-in does not make jobs — ask the office.', 'warn'); return null; } } catch (e) {}   /* FIELDALL */
   opts = opts || {};
   var m = me(); if (!m.name) { alert('Sign in first.'); return; }
   var old = document.getElementById('gc-cc2-new'); if (old) old.remove();
@@ -146007,6 +146023,7 @@ W._gcSelfNewJob = function(opts){
 /* field view: "＋ New project" in the job picker header */
 function fieldButton(){
   var pick = document.getElementById('_gcJobPick'); if (!pick || document.getElementById('gc-cc2-fieldnew')) return;
+  try { if ((window._gcIsMM && window._gcIsMM())) return; } catch (e) {}   /* FIELDALL: not for the Marketing Manager (no CRM writes for him) */
   var srch = document.getElementById('_jpSearch'); if (!srch || !srch.parentNode) return;
   var b = document.createElement('button'); b.id = 'gc-cc2-fieldnew'; b.type = 'button'; b.textContent = '＋ New project';
   b.style.cssText = 'width:100%;margin-top:10px;padding:13px;border:none;border-radius:14px;background:#16a34a;color:#fff;font-weight:800;font-size:15px;cursor:pointer';
@@ -159019,7 +159036,7 @@ function envLead(){ var u = byRole(/environment/i)[0]; return u ? { name: nm(u),
 function irm(){ var u = byRole(/insurance\s+restoration\s+manager/i)[0]; return u ? { name: nm(u), email: low(u.email) } : null; }
 var OWNC = { list: null, at: 0 };
 function owner(n){
-  if (!OWNC.at || Date.now() - OWNC.at > 60000) { OWNC.at = Date.now(); try { if (W._gcLsaPm && W._gcLsaPm.owners) W._gcLsaPm.owners().then(function(o){ if (o && arr(o.owners).length) OWNC.list = arr(o.owners); }, function(){}); } catch (e) {} }
+  if (!OWNC.at || Date.now() - OWNC.at > 60000) { OWNC.at = Date.now(); try { if (W._gcLsaPm && W._gcLsaPm.owners && W.__GC_AUTH__ && W.__GC_AUTH__.isAdmin && W.__GC_AUTH__.isAdmin())   /* FIELDALL: the server answers admins only */ W._gcLsaPm.owners().then(function(o){ if (o && arr(o.owners).length) OWNC.list = arr(o.owners); }, function(){}); } catch (e) {} }
   var o = arr(OWNC.list).filter(function(x){ return x && x.slot === n; })[0]; if (o) return { name: s(o.name) || s(o.email), email: low(o.email) };
   var born = function(u){ var k = ['createdAt', 'created', 'addedAt', 'startDate', 'hireDate']; for (var i = 0; i < k.length; i++) { var t = Date.parse(s(u[k[i]])); if (isFinite(t)) return t; } return Infinity; };
   var ad = users().map(function(u, i){ return { u: u, i: i, t: born(u) }; }).filter(function(x){ return /@(in\.)?grayco-cs\.com$/.test(low(x.u.email)) && (/^admin$/i.test(s(x.u.role)) || low(x.u.payType) === 'owner'); })
@@ -175706,9 +175723,19 @@ function openInsp(pid){
   O.body.innerHTML = '<p class="gcx10-mut">Loading…</p>';
   fn({ action: 'insp-get', pid: pid }).then(function(r){ if (!r.ok) { O.body.innerHTML = '<p>' + esc(r.error || 'Could not load.') + '</p>'; return; } R = r; cities = arr(r.cities); paint(); });
 }
+/* FIELDALL: the server's rule for the codes (x10.js codes-get: an admin, or the job's PM / APM / superintendent — _lib onJobTeam) */
+function faCodesOk(p){
+  try {
+    if (W.__GC_AUTH__ && W.__GC_AUTH__.isAdmin && W.__GC_AUTH__.isAdmin()) return true;
+    var L = function(v){ return String(v == null ? '' : v).trim().toLowerCase(); };
+    var em = L(W.__GC_AUTH__ && W.__GC_AUTH__.email && W.__GC_AUTH__.email()), u = (typeof W._gcMeUser === 'function' && W._gcMeUser()) || {}, nm = L(u.name);
+    var names = [p.pm, p.apm, p.assistantPm, p.superintendent, p.super, p.fieldSuper].map(L).filter(Boolean), ems = [p.pmEmail, p.apmEmail, p.superEmail, p.superintendentEmail].map(L).filter(Boolean);
+    return (!!nm && names.indexOf(nm) >= 0) || (!!em && ems.indexOf(em) >= 0);
+  } catch (e) { return true; }
+}
 function makeBar(p, field){
   css(); var b = D.createElement('div'); b.className = 'gcx10-bar gcx10-jobbar'; b.setAttribute('data-pid', String(p.id)); if (field) b.setAttribute('data-field', '1');
-  b.innerHTML = '<span><b>🏠 Home · 🔐 Codes · 📋 Inspections</b></span><span style="display:flex;gap:6px;flex-wrap:wrap"><button type="button" data-x10="home">🏠 Home profile</button><button type="button" data-x10="codes">🔐 Access codes</button><button type="button" data-x10="insp">📋 Inspections</button></span>';
+  b.innerHTML = '<span><b>🏠 Home · 🔐 Codes · 📋 Inspections</b></span><span style="display:flex;gap:6px;flex-wrap:wrap"><button type="button" data-x10="home">🏠 Home profile</button>' + (faCodesOk(p) ? '<button type="button" data-x10="codes">🔐 Access codes</button>' : '') + '<button type="button" data-x10="insp">📋 Inspections</button></span>';
   b.addEventListener('click', function(e){ var t = e.target && e.target.closest ? e.target.closest('[data-x10]') : null; if (!t) return; var k = t.getAttribute('data-x10'); if (k === 'home') openHome(p.id); if (k === 'codes') openCodes(p.id); if (k === 'insp') { if (W._gcInsp2 && W._gcInsp2.open) W._gcInsp2.open(p.id); else openInsp(p.id); } });   /* patch INSPECT2: the job's 📋 Inspections (the city checklist is a button inside) */
   return b;
 }
@@ -207281,9 +207308,16 @@ var fsetPulled = false;
 function pullFset(){ if (fsetPulled || typeof W._gcCloudGet !== 'function') return; fsetPulled = true; Promise.resolve(W._gcCloudGet(FSK)).then(function(v){ if (v && typeof v === 'object') lsSet(FSK, JSON.stringify(Object.assign({}, fset(), v))); }).catch(function(){}); }
 
 /* ── which jobs ── */
+/* FIELDALL: the people named on a job's crew list / a schedule item (an array of names or { name, email }, or "A, B") */
+function faNames(v){ var out = []; (Array.isArray(v) ? v : [v]).forEach(function(x){ if (!x) return; if (Array.isArray(x)) { out = out.concat(faNames(x)); return; } if (typeof x === 'object') { if (x.name) out.push(low(x.name)); if (x.email) out.push(low(x.email)); return; } String(x).split(/[,;\n]/).forEach(function(y){ y = low(y); if (y) out.push(y); }); }); return out; }
+function faOnCrew(p, n){
+  var e = low((meU() || {}).email), hit = function(l){ return l.indexOf(n) >= 0 || (!!e && l.indexOf(e) >= 0); };
+  if (hit(faNames([p.crew, p.crewMembers, p.crewNames, p.laborers]))) return true;
+  try { return schedToday(p).some(function(x){ return hit(faNames([x.assignee, x.who, x.crew, x.people, x.schedFor, x.assignees])); }); } catch (e) { return false; }
+}
 function mine(p){
   var n = low(myName()), k = rk(); if (!n) return false;
-  if (k === 'super') return [p.superintendent, p.superName, p.super, p.pm, p.apm, p.assistantPm].some(function(x){ return low(x) === n; });   /* patch SUPERPORTAL: + the jobs he runs as PM / APM */
+  if (k === 'super') return [p.superintendent, p.superName, p.super, p.pm, p.apm, p.assistantPm].some(function(x){ return low(x) === n; }) || faOnCrew(p, n);   /* patch SUPERPORTAL: + the jobs he runs as PM / APM · FIELDALL: + crew / day-rate on the job's crew or today's schedule */
   if (k === 'est') return [p.estimator, p.soldBy].some(function(x){ return low(x) === n; });
   if (k === 'mit') return [p.mitTech, p.tech, p.superintendent, p.pm].some(function(x){ return low(x) === n; });
   if (k === 'env') return [p.envTech, p.abatementSupervisor, p.tech, p.superintendent, p.pm].some(function(x){ return low(x) === n; });   /* patch MITWS */
@@ -235953,6 +235987,7 @@ function open(o){
   var dz = sh.body.querySelector('[data-gcpd-drop]'), fi = sh.body.querySelector('[data-gcpd-file]'), cam = sh.body.querySelector('[data-gcpd-cam]');
   fi.onchange = function(){ var fl = Array.prototype.slice.call(fi.files || []); fi.value = ''; files(fl); };
   cam.onchange = function(){ var fl = Array.prototype.slice.call(cam.files || []); cam.value = ''; scanned(fl); };   /* 📷 one paper, one or more pages → one PDF */
+  dz.addEventListener('click', function(){ try { fi.click(); } catch (e) {} });   /* FIELDALL: a finger on the drop box = 📁 Pick files */
   ['dragenter', 'dragover'].forEach(function(n){ dz.addEventListener(n, function(e){ e.preventDefault(); dz.classList.add('on'); }); });
   ['dragleave', 'drop'].forEach(function(n){ dz.addEventListener(n, function(e){ e.preventDefault(); dz.classList.remove('on'); if (n === 'drop' && e.dataTransfer) files(Array.prototype.slice.call(e.dataTransfer.files || [])); }); });
   sh.body.querySelector('[data-gcpd-make]').onclick = function(){ make({ pid: CTX.pid, subId: CTX.subId }); };
@@ -244607,6 +244642,20 @@ function markInvoice(invId, note, at, by){
   } catch (e) { warn(e); }
 }
 var BUSY = {};
+/* FIELDALL: a yes / no sheet on the page (window.confirm() is a blocking pop-up) → Promise<boolean> */
+function askSheet(msg, yes){
+  return new Promise(function(res){
+    var o = D.createElement('div'); o.id = 'gc-fa-ask'; o.setAttribute('data-gc-keep', '1'); o.setAttribute('role', 'dialog'); o.setAttribute('aria-modal', 'true');
+    o.style.cssText = 'position:fixed;inset:0;z-index:2147483100;background:rgba(0,0,0,.4);display:flex;align-items:flex-end;justify-content:center;font-family:Inter,-apple-system,Arial,sans-serif';
+    var bx = D.createElement('div'); bx.style.cssText = 'background:#fff;color:#111827;width:100%;max-width:480px;box-sizing:border-box;border-radius:16px 16px 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom,0px));max-height:85vh;overflow:auto';
+    var tx = D.createElement('div'); tx.style.cssText = 'white-space:pre-line;font-size:15px;line-height:1.4;margin:0 0 14px'; tx.textContent = msg; bx.appendChild(tx);
+    [[true, yes, 'border:0;background:#16a34a;color:#fff'], [false, 'Cancel', 'border:1px solid #e5e7eb;background:#f9fafb;color:#374151']].forEach(function(x){
+      var b = D.createElement('button'); b.type = 'button'; b.textContent = x[1]; b.style.cssText = 'display:block;width:100%;margin:0 0 8px;padding:13px;border-radius:12px;font:800 15px Inter,Arial,sans-serif;cursor:pointer;' + x[2];
+      b.addEventListener('click', function(e){ e.stopPropagation(); o.remove(); res(x[0]); }); bx.appendChild(b); });
+    o.appendChild(bx); o.addEventListener('click', function(e){ if (e.target === o) { o.remove(); res(false); } });
+    D.body.appendChild(o);
+  });
+}
 function go(id, el){
   var x = itemOf(id);
   if (!ok(x)) { toast('This one is not waiting any more — look again.', true); return Promise.resolve(null); }
@@ -244615,7 +244664,8 @@ function go(id, el){
   var msg = 'Approve WITHOUT sending?\n\n' + (s(x.title) || s(x.subject) || s(x.kind)) + '\nTo: ' + who(x) + '\n\n' +
     (fin ? 'It is marked approved (by you, now) and NOTHING is sent to ' + who(x) + ' — not now, and not later (also not when data-entry mode ends).' + (/invoice|final/.test(s(x.kind)) ? ' The invoice counts as issued; no reminders follow.' : '')
          : 'Your approval is recorded with "don’t send", and it goes on to Wesley / Nick for the last approval.');
-  if (!W.confirm(msg)) return Promise.resolve(null);
+  return askSheet(msg, '✅ Approve — don’t send').then(function(yes){ return yes ? go2() : null; });   /* FIELDALL: was window.confirm() */
+  function go2(){
   BUSY[id] = 1; if (el) { el.disabled = true; el.textContent = 'Working…'; }
   try { var A7 = W._gcApprovalAct.ok; if (A7 && typeof A7 === 'object') A7[id] = true; } catch (e) {}   /* nothing goes to the customer: no "final photos?" stop (patch A7) */
   return Promise.resolve(W._gcApprovalAct(id, 'approve', { noSend: true, device: device() })).then(function(j){
@@ -244630,6 +244680,7 @@ function go(id, el){
     try { if (W._gcAp2Refresh) W._gcAp2Refresh(); else if (W._gcApprovalsRefresh) W._gcApprovalsRefresh(); } catch (e) {}
     return j;
   }, function(e){ delete BUSY[id]; if (el) { el.disabled = false; el.textContent = LABEL; } toast('⚠ Not saved — check the connection.', true); return null; });
+  }
 }
 /* the button, next to each approve button whose item it can find */
 var CSS = '.gc-nosend{border:2px solid #16a34a;background:#f0fdf4;color:#166534;font-weight:800;border-radius:10px;padding:8px 12px;cursor:pointer;font-size:14px;min-height:40px}.gc-nosend:disabled{opacity:.6}.gc-nosend-ask{display:block;width:100%;font-size:12px;color:#92400e;margin:4px 0}';
@@ -251316,6 +251367,22 @@ function syncSigned(p){
   [['L01', 'gcb_lead_01'], ['L02', 'gcb_lead_02'], ['L03', 'gcb_lead_03'], ['L05', 'gcb_lead_05'], ['A01', 'gcb_asb_01'], ['A02', 'gcb_asb_02']].forEach(function(z){ if (!g[z[0]] && portalSigned(p.id, z[1]) && !SYNCED[p.id + z[0]]) { add[z[0]] = { on: today(), how: 'e-signed in the portal', by: 'CRM', at: new Date().toISOString() }; SYNCED[p.id + z[0]] = 1; } });
   if (Object.keys(add).length) patchLA(p.id, function(x){ x.given = Object.assign({}, x.given || {}, add); return x; });
 }
+/* FIELDALL: "how was it done?" is a chooser on the page (it was window.prompt(), a blocking pop-up, from the Field job page's
+   📑 Paperwork ✓ Done). W._gcFaHow(title, [[value, label]…], default, done(value)) — Cancel / a tap outside does nothing. */
+W._gcFaHow = function(title, opts, def, cb){
+  var old = D.getElementById('gc-fa-how'); if (old) old.remove();
+  var o = D.createElement('div'); o.id = 'gc-fa-how'; o.setAttribute('data-gc-keep', '1'); o.setAttribute('role', 'dialog'); o.setAttribute('aria-label', s(title));
+  o.style.cssText = 'position:fixed;inset:0;z-index:2147483100;background:rgba(0,0,0,.4);display:flex;align-items:flex-end;justify-content:center;font-family:Inter,-apple-system,Arial,sans-serif';
+  var h = '<div style="background:#fff;color:#111827;width:100%;max-width:480px;box-sizing:border-box;border-radius:16px 16px 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom,0px));max-height:85vh;overflow:auto">'
+    + '<div style="font-weight:800;font-size:16px;margin:0 0 12px">' + esc(title) + '</div>';
+  (opts || []).forEach(function(x){ var on = x[0] === def; h += '<button type="button" data-fa-how="' + esc(x[0]) + '" style="display:block;width:100%;text-align:left;margin:0 0 8px;padding:13px 14px;border-radius:12px;border:1px solid ' + (on ? '#2563eb' : '#e5e7eb') + ';background:' + (on ? '#eff6ff' : '#fff') + ';color:#111827;font:700 15px Inter,Arial,sans-serif;cursor:pointer">' + esc(x[1]) + '</button>'; });
+  h += '<button type="button" data-fa-how="" style="display:block;width:100%;padding:12px;border-radius:12px;border:1px solid #e5e7eb;background:#f9fafb;color:#374151;font:700 15px Inter,Arial,sans-serif;cursor:pointer">Cancel</button></div>';
+  o.innerHTML = h;
+  o.addEventListener('click', function(e){ var b = e.target.closest && e.target.closest('[data-fa-how]'); if (!b && e.target !== o) return; e.preventDefault(); e.stopPropagation(); o.remove(); var v = b ? b.getAttribute('data-fa-how') : ''; if (v) { try { cb(v); } catch (x) { try { console.warn('[GC FIELDALL]', x); } catch (y) {} } } });
+  D.body.appendChild(o);
+  return o;
+};
+W._gcFaHandled = function(label, def, cb){ return W._gcFaHow('How was "' + s(label) + '" handled?', [['signed', '✍️ Signed by the customer'], ['mailed', '📮 Mailed (keep the receipt)'], ['e-mailed', '✉️ E-mailed'], ['portal', '🌐 Customer portal'], ['handed over', '🤝 Handed over'], ['in the job file', '📁 Filled in / in the job file']], def, cb); };
 D.addEventListener('click', function(e){
   var b = e.target && e.target.closest ? e.target.closest('#gc-jd [data-jd], #gc-jd-f [data-jd]') : null; if (!b) return;
   e.preventDefault(); e.stopPropagation();
@@ -251334,8 +251401,7 @@ D.addEventListener('click', function(e){
   if (a === 'undo') { undo(pid, k); return; }
   if (a === 'done') {
     var x = findItem(proj(pid), k), file = x && x.who === 'file';
-    var how = W.prompt('How was "' + (x ? x.label : k) + '" handled?\n1 = signed by the customer\n2 = mailed (keep the receipt)\n3 = e-mailed\n4 = customer portal\n5 = handed over\n6 = filled in / in the job file', file ? '6' : '1'); if (how == null) return;
-    markDone(pid, k, { 1: 'signed', 2: 'mailed', 3: 'e-mailed', 4: 'portal', 5: 'handed over', 6: 'in the job file' }[s(how)] || s(how));
+    W._gcFaHandled(x ? x.label : k, file ? 'in the job file' : 'signed', function(how){ markDone(pid, k, how); });   /* FIELDALL: was window.prompt() */
   }
 }, true);
 
@@ -256584,7 +256650,8 @@ function menu(pid, k){
     var b = e.target.closest && e.target.closest('[data-ep-ch]'); if (!b) return; var ch = b.getAttribute('data-ep-ch');
     if (ch === 'open') { try { JD().open ? JD().open(pid, k) : W._gcDocLib.open(x.doc, pid); } catch (er) { try { W._gcDocLib.open(x.doc, pid); } catch (er2) {} } log(pid, k, { act: 'viewed', via: 'opened by staff' }); return; }
     if (ch === 'filed') { o.remove(); filed(pid, k); return; }
-    if (ch === 'done') { var how = W.prompt('How was "' + x.label + '" done? (signed, filled out, in the job file …)', T.internal ? 'filled out' : 'signed'); if (how == null) return; o.remove(); log(pid, k, { act: 'done', via: s(how) || 'done', doneHow: s(how) || 'done' }); toast('✓ Done — logged on the paper.'); return; }   /* JOBREQ */
+    if (ch === 'done') { var fin = function(how){ o.remove(); log(pid, k, { act: 'done', via: s(how) || 'done', doneHow: s(how) || 'done' }); toast('✓ Done — logged on the paper.'); };   /* FIELDALL: a chooser, was window.prompt() */
+      if (W._gcFaHow) W._gcFaHow('How was "' + x.label + '" done?', [['signed', '✍️ Signed'], ['filled out', '📝 Filled out'], ['in the job file', '📁 In the job file']], T.internal ? 'filled out' : 'signed', fin); else fin(T.internal ? 'filled out' : 'signed'); return; }   /* JOBREQ */
     b.disabled = true; sendVia(pid, k, ch).then(function(r){ b.disabled = false; if (r && (r.ok || r.held)) o.remove(); });
   });
   return o;
@@ -259803,8 +259870,8 @@ function jdBind(box, pidOf){
     if (a === 'undo') { J.undo(pid, k); rf(); return; }
     if (a === 'done') {
       var x = J.findItem ? J.findItem(proj(pid), k) : null, file = x && x.who === 'file';
-      var how = W.prompt('How was "' + (x ? x.label : k) + '" handled?\n1 = signed by the customer\n2 = mailed (keep the receipt)\n3 = e-mailed\n4 = customer portal\n5 = handed over\n6 = filled in / in the job file', file ? '6' : '1'); if (how == null) return;
-      J.markDone(pid, k, { 1: 'signed', 2: 'mailed', 3: 'e-mailed', 4: 'portal', 5: 'handed over', 6: 'in the job file' }[s(how)] || s(how)); rf();
+      var fin = function(how){ J.markDone(pid, k, how); rf(); };   /* FIELDALL: was window.prompt() */
+      if (W._gcFaHandled) W._gcFaHandled(x ? x.label : k, file ? 'in the job file' : 'signed', fin); else fin(file ? 'in the job file' : 'signed');
     }
   });
 }
@@ -272881,6 +272948,7 @@ function me(){ var u = meU(); return s(u && u.name) || myEmail() || 'GrayCo'; }
 function toast(msg, bad){ try { if (W._gcSubHub && W._gcSubHub.toast) return W._gcSubHub.toast(msg, bad); } catch (e) {} try { console.log('[GC PORTALJOB]', msg); } catch (e) {} }
 /* who sees the panel (by role, from the data): the editor's own rule, else admins / the office / PMs */
 function canSee(pid){
+  try { var fa0 = arr(crm().projects).filter(function(x){ return x && String(x.id) === String(pid); })[0]; if (fa0 && W._gcSuperPortal && typeof W._gcSuperPortal.can === 'function' && W._gcSuperPortal.can(fa0)) return false; } catch (e) {}   /* FIELDALL: portal-cfg is admin / office / the job's PM only */
   try { if (W._gcPortalEd && typeof W._gcPortalEd.can === 'function' && W._gcPortalEd.can(pid)) return true; } catch (e) {}
   try { if (W._gcSubJobs && typeof W._gcSubJobs.canStaff === 'function') return !!W._gcSubJobs.canStaff(); } catch (e) {}
   return false;
