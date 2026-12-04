@@ -1,0 +1,278 @@
+<script id="gc-patch-submerge">
+/* patch SUBMERGE (owner 12/4: "subs files on crm and on portal should be the same, and there's duplicates — same names already on crm that
+   made a portal login and they should be merged, Americas Best, Central Roofing etc. Duplicates shouldn't happen, just merge those" ·
+   "the main problem is old data … transferring old data into new rules"). The rules are in /sub-match.js (dupPlan / mergeSubs / undoMerge
+   / papersOf — the server uses the same file). This block brings what is already stored into line, on its own, on an admin / office load:
+     • duplicate subs (the same company — see sub-match.js dupPlan; only when it is CERTAIN) are merged into ONE record: the CRM's own,
+       older record stays the main one and takes everything the other had (contacts, trades, notes, every file — the same file once —,
+       bids / portal account(s), ratings, history; a value a person typed is never lost); the duplicate is ARCHIVED, never purged: kept
+       whole in gc_kv "gc_sub_merges" (+ mergedInto, who, when) and taken off the list (a CRM tombstone, so no older copy brings it back);
+       its id, name and sign-in become aliases of the main record, so old jobs / bids / approvals / portal sessions find the main record;
+     • the main record says "🔗 Merged from <name> on <date>" on its page, with what differed, and (admins) "↩ Undo merge" — the
+       duplicate comes back as it was, the main record loses only what the merge added, and the pair is never merged again;
+     • not certain (the same name but nothing else in common, a similar name with the same phone …): a "Possible duplicate — Merge /
+       Not the same" card on the Subs tab (admin / office), never a popup;
+     • 📂 Papers on the sub's page = the SAME list the sub sees in their portal's My Documents (sub-match.js papersOf, used by the server
+       too): the CRM's files + what they uploaded in the portal, once; a CRM file can be marked 🔒 Staff only (the sub never sees it).
+   When: on the CRM's start (once the Subs list is on this computer — nothing is read from the cloud while it waits) and inside every Subs
+   sync (window._gcBidSubs.apply, before the portal accounts are matched — so a portal account finds the one record). Twice = nothing
+   changes. Never while a form is open. A PM / crew computer does nothing.
+   window._gcSubMerge = { run(), fold(list, why), mergePair(mainId, dupId), notSame(aId, bId), undo(mainId, dupId), isMerged(id),
+     resolve(idOrName), detailHtml(rec), cardsHtml(), review(), store(), staffOnly(recId, fileSig) } */
+(function(W){
+'use strict';
+if (W._gcSubMerge) return;
+var D = W.document, ST = W.__GC_NATIVE_SETTIMEOUT__ || W.__GC_RAW_SETTIMEOUT__ || W.setTimeout;
+function later(f, ms){ return ST.call(W, f, ms || 0); }
+function s(v){ return v == null ? '' : String(v).trim(); }
+function low(v){ return s(v).toLowerCase(); }
+function arr(v){ return Array.isArray(v) ? v : []; }
+function esc(v){ return s(v).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function nowIso(){ return new Date().toISOString(); }
+function warn(e){ try { console.warn('[GC SUBMERGE]', e && e.message || e); } catch (x) {} }
+function admin(){ try { return !!(W.__GC_AUTH__ && W.__GC_AUTH__.isAdmin && W.__GC_AUTH__.isAdmin()); } catch (e) { return false; } }
+function staff(){ try { if (W._gcIsOfficeFull && W._gcIsOfficeFull()) return true; } catch (e) {} return admin(); }
+function me(){ try { return s(W.__GC_AUTH__ && W.__GC_AUTH__.email && W.__GC_AUTH__.email()); } catch (e) { return ''; } }
+function toast(m, bad){ try { if (W._gcToast) return W._gcToast(m, bad); } catch (e) {} try { console.log('[GC SUBMERGE] ' + m); } catch (e) {} }
+function SM(){ var M = W._gcSubMatch; return M && M.dupPlan ? M : null; }
+function ready(){ return typeof W._setVendors === 'function' && !!W._crm && Array.isArray(W._crm.vendors); }
+function busy(){ try { return !!(W.__GC_FORM_OPEN__ || W.__GC_IS_TYPING__ === true); } catch (e) { return false; } }
+function tomb(id){ id = s(id); if (!id) return false; try { return typeof W._gcIsTombstoned === 'function' && !!(W._gcIsTombstoned('vendors', id) || W._gcIsTombstoned('subs', id)); } catch (e) { return false; } }
+function crmList(){ var a = arr(W._crm && W._crm.vendors), b = arr(W._crm && W._crm.subs), seen = {}; return (b === a ? a : a.concat(b)).filter(function(r){ var k = r && r.id != null ? s(r.id) : ''; if (!r || !k || seen[k] || tomb(k)) return false; seen[k] = 1; return true; }); }
+function byId(list, id){ return arr(list).filter(function(r){ return r && s(r.id) === s(id); })[0] || null; }
+function day(v){ var d = s(v).slice(0, 10); if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return ''; try { return new Date(d + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }); } catch (e) { return d; } }
+function nameOf(r){ return s(r && (r.name || r.company)) || s(r && r.id); }
+
+/* ── the archive (gc_kv gc_sub_merges): { merges: { dupId: { dup, mainId, mainName, at, by, why, undone? } }, notSame: { 'a|b': { at, by } } } ── */
+var KEY = 'gc_sub_merges', STORE = { v: 1, merges: {}, notSame: {} }, TRIED = false, LOADING = null;
+function absorb(v){
+  if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { return; } }
+  if (!v || typeof v !== 'object') return;
+  Object.keys(v.merges || {}).forEach(function(id){ var x = v.merges[id], y = STORE.merges[id]; if (!x) return;
+    if (!y || (x.undone && !y.undone) || (!y.dup && x.dup) || (!!x.undone === !!y.undone && s(x.at) > s(y.at))) STORE.merges[id] = x; });
+  Object.keys(v.notSame || {}).forEach(function(k){ if (!STORE.notSame[k]) STORE.notSame[k] = v.notSame[k]; });
+}
+try { absorb(localStorage.getItem(KEY)); } catch (e) {}
+function keepLocal(){ try { localStorage.setItem(KEY, JSON.stringify(STORE)); } catch (e) { warn(e); } }
+function loadStore(){
+  if (LOADING) return LOADING;
+  LOADING = Promise.resolve().then(function(){ return typeof W._gcCloudGet === 'function' ? W._gcCloudGet(KEY) : null; })
+    .then(function(v){ absorb(v); TRIED = true; keepLocal(); }, function(){ TRIED = true; });
+  return LOADING;
+}
+function saveStore(){
+  keepLocal();
+  return Promise.resolve().then(function(){ return typeof W._gcCloudGet === 'function' ? W._gcCloudGet(KEY) : null; }).then(function(v){ absorb(v); }, function(){})
+    .then(function(){ keepLocal(); try { W.__GC_MANUAL_SAVE__ = true; if (W._supaUpsertNow) W._supaUpsertNow(KEY, STORE); else if (W._supaUpsert) W._supaUpsert(KEY, STORE); } catch (e) { warn(e); }
+      later(function(){ try { W.__GC_MANUAL_SAVE__ = false; } catch (e) {} }, 2500); });
+}
+/* every change goes through the Subs list's own setter; the list the next writer reads (window._crm.subs / vendors) is set at once —
+   the setter's own copy lands only after a redraw / a save, and a second write in the same moment read the OLD list and put it back */
+function setList(fn){
+  var out = null;
+  W._setVendors(function(prev){ out = fn(prev); return out; });
+  try { if (Array.isArray(out) && W._crm) { var keep = out.filter(function(r){ return !(r && r.id != null && tomb(r.id)); }); W._crm.vendors = keep; W._crm.subs = keep; } } catch (e) { warn(e); }
+}
+/* the list goes up at once — under BOTH names (the CRM keeps "vendors" and an only-added-to "subs"): an old copy of a merged record
+   left under "subs" (here or in the cloud) was what a later sync put back over the merge */
+function pushList(){
+  later(function(){
+    try { var l = arr(W._crm && W._crm.vendors); if (!l.length) return; W.__GC_MANUAL_SAVE__ = true; if (W._supaUpsertNow) W._supaUpsertNow('vendors', l); else if (W._supaUpsert) W._supaUpsert('vendors', l); if (W.idbSet) W.idbSet('vendors', l);
+      var by = {}; l.forEach(function(r){ if (r && r.id != null) by[s(r.id)] = r; });
+      Promise.resolve(W.idbGet ? W.idbGet('subs') : null).then(function(S){
+        if (!Array.isArray(S)) return; var ch = false;
+        var next = S.filter(function(r){ var g = r && r.id != null && tomb(r.id); if (g) ch = true; return !g; }).map(function(r){ var n = r && by[s(r.id)]; if (n && n !== r && s(n.updatedAt) >= s(r.updatedAt) && JSON.stringify(n) !== JSON.stringify(r)) { ch = true; return n; } return r; });
+        if (!ch) return; if (W.idbSet) W.idbSet('subs', next); if (W._supaUpsertNow) W._supaUpsertNow('subs', next); else if (W._supaUpsert) W._supaUpsert('subs', next);
+      }).catch(warn);
+    } catch (e) { warn(e); }
+    later(function(){ try { W.__GC_MANUAL_SAVE__ = false; } catch (e) {} }, 2500); }, 900);
+}
+function notSameMap(){ var o = {}; Object.keys(STORE.notSame).forEach(function(k){ o[k] = 1; }); Object.keys(STORE.merges).forEach(function(id){ var e = STORE.merges[id]; if (e && e.undone && e.mainId) o[[s(id), s(e.mainId)].sort().join('|')] = 1; }); return o; }
+function isMerged(id){ id = s(id); if (!id) return false; var e = STORE.merges[id]; if (e && !e.undone) return true; var M = SM(); return !!M && crmList().some(function(r){ return M.mergedIdsOf(r).indexOf(id) > -1; }); }
+
+/* old references by id (a job's / a schedule item's / an expense's sub) → the main record; the same values twice = no change */
+var REFK = { subId: 1, vendorId: 1, crmSubId: 1, subcontractorId: 1, awardedSubId: 1, awardSubId: 1 };
+function refsFix(map){
+  if (!Object.keys(map).length) return 0; var total = 0;
+  [['projects', '_setProjects'], ['schedule', '_setSchedule'], ['expenses', '_setExpenses']].forEach(function(L){
+    var list = arr(W._crm && W._crm[L[0]]), hit = false;
+    var walk = function(o, depth, fix){ if (!o || typeof o !== 'object' || depth > 3) return o; var c = null;
+      Object.keys(o).forEach(function(k){ var v = o[k];
+        if (REFK[k] && typeof v === 'string' && map[v]) { hit = true; if (fix) { c = c || Object.assign(Array.isArray(o) ? [] : {}, o); c[k] = map[v]; } }
+        else if (v && typeof v === 'object') { var w = walk(v, depth + 1, fix); if (fix && w !== v) { c = c || Object.assign(Array.isArray(o) ? [] : {}, o); c[k] = w; } } });
+      return c || o; };
+    list.forEach(function(r){ walk(r, 0, false); });
+    if (!hit || typeof W[L[1]] !== 'function') return;
+    try { W[L[1]](function(prev){ return arr(prev).map(function(r){ var w = walk(r, 0, true); if (w !== r) { total++; w.updatedAt = nowIso(); } return w; }); }); } catch (e) { warn(e); }
+  });
+  return total;
+}
+function refMap(){ var m = {}; crmList().forEach(function(r){ (SM() ? SM().mergedIdsOf(r) : []).forEach(function(id){ m[id] = s(r.id); }); }); return m; }
+
+/* ── merge: pairs [{ main, dup, why, live }] → one save ── */
+var LASTRUN = { at: 0, merged: [], why: '' };
+function doMerge(cur, pairs, why, manual){
+  var M = SM(); if (!M || !pairs.length) return cur;
+  var at = nowIso(), by = me() || 'auto', upd = {}, gone = {}, names = [], heals = 0;
+  pairs.forEach(function(p){
+    var main = upd[s(p.main.id)] || p.main, dup = p.dup; if (!main || !dup || gone[s(main.id)] || s(main.id) === s(dup.id)) return;
+    if (M.mergedIdsOf(main).indexOf(s(dup.id)) > -1) { if (p.live) gone[s(dup.id)] = 1; return; }   /* already in (an older copy of the duplicate came back): off the list again */
+    var e0 = p.heal ? STORE.merges[s(dup.id)] : null;   /* put back: the same note (date, who, why) as the first time */
+    var r = M.mergeSubs(main, dup, e0 ? { at: e0.at, by: e0.by, why: e0.why, auto: e0.auto !== false, stamp: at } : { at: at, by: by, why: s(p.why || why), auto: !manual });
+    upd[s(main.id)] = r.rec; gone[s(dup.id)] = 1; delete upd[s(dup.id)];
+    if (e0) { STORE.merges[s(dup.id)] = Object.assign({}, e0, { putBackAt: at }); heals++; return; }
+    STORE.merges[s(dup.id)] = { dup: r.archived, mainId: s(main.id), mainName: nameOf(main), at: at, by: by, why: s(p.why || why), auto: !manual };
+    names.push(nameOf(main) + ' ← ' + nameOf(dup));
+  });
+  var gk = Object.keys(gone), uk = Object.keys(upd); if (!gk.length && !uk.length) return cur;
+  gk.forEach(function(id){ try { W._gcTombstone('vendors', id); W._gcTombstone('subs', id); } catch (e) { warn(e); } });
+  try { setList(function(prev){ return arr(prev).filter(function(p){ return !(p && gone[s(p.id)]); }).map(function(p){ return p && upd[s(p.id)] ? upd[s(p.id)] : p; }); }); } catch (e) { warn(e); }
+  pushList(); if (names.length || heals) saveStore();
+  if (!manual && why !== 'check') [4000, 8000, 15000, 40000].forEach(function(ms){ later(function(){ run('check'); }, ms); });   /* another save from an older copy of the list in between: put the merge back (local check; writes only if something was lost) */
+  try { refsFix(refMap()); } catch (e) { warn(e); }
+  LASTRUN = { at: Date.now(), merged: names, why: why || '' };
+  if (names.length) toast('🔗 Merged ' + names.length + ' duplicate sub' + (names.length === 1 ? '' : 's') + ' (nothing lost — Undo on the sub): ' + names.slice(0, 3).join(' · ') + (names.length > 3 ? '…' : ''));
+  return arr(cur).filter(function(p){ return !(p && gone[s(p.id)]); }).map(function(p){ return p && upd[s(p.id)] ? upd[s(p.id)] : p; });
+}
+function lostFrom(main, dup){ var M = SM(), have = {}; arr(main.files).forEach(function(f){ have[M.fileSig(f)] = 1; }); return arr(dup.files).some(function(f){ return f && typeof f === 'object' && !have[M.fileSig(f)]; }) || arr(main.portalAliases).indexOf(s(dup.id)) < 0; }
+/* what is already stored → the new rules (run on load and inside every Subs sync) */
+function fold(cur, why){
+  var M = SM(); cur = arr(cur);
+  if (!M || !staff() || !ready() || busy()) return cur;
+  if (!TRIED) { loadStore().then(function(){ run('archive read'); }); return cur; }
+  cur = cur.filter(function(r){ return r && !tomb(r.id); });
+  var pairs = pairsOf(cur);
+  return pairs.length ? doMerge(cur, pairs, why || 'load') : (function(){ try { refsFix(refMap()); } catch (e) { warn(e); } return cur; })();   /* a job / schedule item loaded after the merge: its old sub id → the main record */
+}
+function pairsOf(cur){
+  var M = SM(), pairs = [];
+  /* 1. merges this archive knows about that an older copy of the list undid: put them back */
+  Object.keys(STORE.merges).forEach(function(id){
+    var e = STORE.merges[id]; if (!e || e.undone || !e.mainId) return;
+    var main = M.resolve(e.mainId, cur); if (!main || s(main.id) === s(id) || arr(main.subNotSame).indexOf(s(id)) > -1) return;
+    var live = byId(cur, id);
+    if (live && arr(live.subNotSame).indexOf(s(main.id)) > -1) return;
+    if (live) pairs.push({ main: main, dup: live, why: 'merged before — an older copy came back', live: true, heal: !!e.dup });
+    else if (M.mergedIdsOf(main).indexOf(s(id)) < 0 && e.dup) pairs.push({ main: main, dup: e.dup, why: 'merged before — put back on the main record', heal: true });
+    else if (e.dup && lostFrom(main, e.dup)) pairs.push({ main: Object.assign({}, main, { subMerges: arr(main.subMerges).filter(function(x){ return x && s(x.id) !== s(id); }) }), dup: e.dup, why: 'merged before — put back on the main record', heal: true });   /* half put back: its files / aliases are missing */
+  });
+  /* 2. duplicates (certain) */
+  var plan = M.dupPlan(cur, { notSame: notSameMap() });
+  plan.groups.forEach(function(g){ g.dups.forEach(function(d){ pairs.push({ main: g.main, dup: d, why: g.why, live: true }); }); });
+  REV = { at: Date.now(), list: plan.review, n: cur.length };
+  return pairs;
+}
+/* what a run would do now, without doing it (tests / a look from the console) */
+function plan(){ if (!SM() || !ready()) return null; var cur = crmList(); return pairsOf(cur).map(function(p){ return { main: s(p.main.id), dup: s(p.dup.id), why: p.why, heal: !!p.heal }; }); }
+function run(why){ try { if (!ready() || !staff()) return null; return fold(crmList(), why || 'load'); } catch (e) { warn(e); return null; } }
+function mergePair(mainId, dupId, why){
+  var M = SM(), cur = crmList(), a = byId(cur, mainId), b = byId(cur, dupId); if (!M || !a || !b) return { error: 'That sub is not on this computer.' };
+  if (!staff()) return { error: 'Only the office or an owner merges subs.' };
+  var main = a, dup = b; if (s(why) !== 'Same sub? → Merge') { var o = [a, b].sort(function(x, y){ return ((/^SBP/.test(s(x.id)) || /^(bid )?portal$/i.test(s(x.source))) ? 1 : 0) - ((/^SBP/.test(s(y.id)) || /^(bid )?portal$/i.test(s(y.source))) ? 1 : 0); }); main = o[0]; dup = o[1]; }
+  doMerge(cur, [{ main: main, dup: dup, why: why || 'staff: Possible duplicate → Merge', live: true }], why, true);
+  repaint(); return { merged: nameOf(main), into: s(main.id) };
+}
+function notSame(aId, bId){
+  if (!staff()) return { error: 'Only the office or an owner decides this.' };
+  var k = [s(aId), s(bId)].sort().join('|'), at = nowIso(); STORE.notSame[k] = { at: at, by: me() }; saveStore();
+  try { setList(function(prev){ return arr(prev).map(function(r){ if (!r) return r; var o = s(r.id) === s(aId) ? s(bId) : s(r.id) === s(bId) ? s(aId) : ''; if (!o || arr(r.subNotSame).indexOf(o) > -1) return r; return Object.assign({}, r, { subNotSame: arr(r.subNotSame).concat([o]), updatedAt: at, savedAt: at }); }); }); pushList(); } catch (e) { warn(e); }
+  REV = null; repaint(); return { ok: true };
+}
+function undo(mainId, dupId){
+  if (!admin()) return Promise.resolve({ error: 'Only an owner / admin can undo a merge.' });
+  return loadStore().then(function(){
+    var M = SM(), cur = crmList(), main = byId(cur, mainId), e = STORE.merges[s(dupId)];
+    if (!M || !main) return { error: 'That sub is not on this computer.' };
+    var entry = arr(main.subMerges).filter(function(x){ return x && s(x.id) === s(dupId); })[0];
+    if (!entry || !e || !e.dup) { toast('Could not undo: the archived copy of that record is not here yet — try again in a minute.', true); return { error: 'no archived copy' }; }
+    var at = nowIso(), r = M.undoMerge(main, entry, e.dup, { at: at });
+    STORE.merges[s(dupId)] = Object.assign({}, e, { undone: { at: at, by: me() } }); STORE.notSame[[s(mainId), s(dupId)].sort().join('|')] = { at: at, by: me(), why: 'undo' };
+    try { W._gcClearTombstone('vendors', s(dupId)); W._gcClearTombstone('subs', s(dupId)); } catch (x) { warn(x); }
+    setList(function(prev){ prev = arr(prev); var had = prev.some(function(p){ return p && s(p.id) === s(dupId); }); var out = prev.map(function(p){ return p && s(p.id) === s(mainId) ? r.rec : p && s(p.id) === s(dupId) ? r.dup : p; }); return had ? out : out.concat([r.dup]); });
+    pushList(); saveStore(); toast('↩ Merge undone — ' + nameOf(r.dup) + ' is its own sub again (it will not be merged with ' + nameOf(r.rec) + ' again).');
+    later(repaint, 50); return { ok: true, dup: r.dup, rec: r.rec };
+  });
+}
+function staffOnly(recId, sig){
+  if (!staff()) return { error: 'staff only' };
+  var M = SM(), at = nowIso(); if (!M) return { error: 'not loaded' };
+  setList(function(prev){ return arr(prev).map(function(r){ if (!r || s(r.id) !== s(recId)) return r; return Object.assign({}, r, { files: arr(r.files).map(function(f){ return M.fileSig(f) === sig ? Object.assign({}, f, { staffOnly: !M.staffOnly(f), internal: false }) : f; }), updatedAt: at, savedAt: at }); }); });
+  pushList(); later(repaint, 50); return { ok: true };
+}
+function resolve(x){ var M = SM(), L = crmList(); if (!M) return null; return M.resolve(x, L) || M.resolveName(x, L); }
+
+/* ── what staff see ── */
+var CSS = '.gcsm-box{border:1px solid #cbd5e1;border-left:4px solid #0d9488;border-radius:8px;padding:10px 12px;margin-top:12px;background:#f8fafc;color:#1f2937;font:12.5px/1.45 Inter,Arial,sans-serif}'
+  + '.gcsm-box h4{margin:0 0 6px;font-size:13px}.gcsm-m{color:#64748b;font-size:11.5px}.gcsm-box table{width:100%;border-collapse:collapse;margin-top:6px;table-layout:fixed}'
+  + '.gcsm-box td,.gcsm-box th{padding:5px 6px;border-bottom:1px solid #e2e8f0;text-align:left;vertical-align:top;overflow-wrap:anywhere;font-size:12px}.gcsm-box th{font-size:10px;text-transform:uppercase;color:#64748b}'
+  + '.gcsm-b{padding:5px 10px;border:1px solid #0d9488;border-radius:7px;background:#f0fdfa;color:#115e59;font:700 12px Inter,Arial,sans-serif;cursor:pointer;min-height:30px;margin:2px 4px 2px 0}'
+  + '.gcsm-b.n{border-color:#94a3b8;background:#fff;color:#334155}.gcsm-c{display:inline-block;border-radius:999px;padding:1px 7px;font:700 10px/1.5 Inter,Arial,sans-serif;background:#eef2f7;color:#334155;white-space:nowrap}'
+  + '.gcsm-c.s{background:#fee2e2;color:#991b1b}.gcsm-c.v{background:#dcfce7;color:#166534}.gcsm-mg{background:#f0fdfa;border:1px solid #99f6e4;border-radius:7px;padding:7px 9px;margin:6px 0}'
+  + '.gcsm-card{border:1px solid #fde68a;border-left:4px solid #d97706;background:#fffbeb;border-radius:8px;padding:8px 10px;margin:8px 0;font:12.5px/1.45 Inter,Arial,sans-serif;color:#1f2937;max-width:760px}';
+function css(){ if (D.getElementById('gc-submerge-css')) return; var st = D.createElement('style'); st.id = 'gc-submerge-css'; st.textContent = CSS; (D.head || D.documentElement).appendChild(st); }
+css();
+var KN = { w9: 'W-9', coi: 'General liability COI', gl: 'General liability COI', wc: 'Workers\' comp', license: 'License', other: 'Paper' };
+function papersHtml(w){
+  var M = SM(); if (!M) return '';
+  var L = M.papersOf(w); if (!L.length) return '<div style="margin-top:8px"><b>📂 Papers</b> <span class="gcsm-m">— the same list the sub sees in My Documents on their portal.</span><div class="gcsm-m">None yet.</div></div>';
+  var st = staff();
+  return '<div style="margin-top:8px" data-gcsm-papers="' + esc(w.id) + '"><b>📂 Papers</b> <span class="gcsm-m">— the same list the sub sees in My Documents on their portal (one list: what they upload there shows here, what you add here shows there; 🔒 staff only never shows to them).</span>'
+    + '<table><thead><tr><th style="width:30%">Paper</th><th style="width:30%">File</th><th style="width:16%">Expires</th><th style="width:24%">Who sees it</th></tr></thead><tbody>'
+    + L.map(function(p){
+      var from = p.src === 'portal' ? 'uploaded in their portal' : p.src === 'both' ? 'from their portal · on file here' : 'added in the CRM';
+      var vis = p.staffOnly ? '<span class="gcsm-c s">🔒 staff only</span>' : '<span class="gcsm-c v">👁 sub sees it</span>';
+      var tog = st && p.src === 'crm' ? ' <button type="button" class="gcsm-b n" data-gcsm-vis="' + esc(p.key.slice(2)) + '" data-gcsm-rec="' + esc(w.id) + '">' + (p.staffOnly ? 'Show to sub' : 'Staff only') + '</button>' : '';
+      return '<tr data-gcsm-paper="' + esc(p.key) + '"><td>' + esc(p.label || KN[p.kind] || p.kind) + (p.rejected ? ' <span class="gcsm-c s">denied</span>' : '') + '<div class="gcsm-m">' + esc(from) + (p.at ? ' · ' + esc(day(p.at)) : '') + '</div></td><td>' + esc(p.name || '—') + '</td><td>' + (p.exp ? esc(day(p.exp)) : '<span class="gcsm-m">—</span>') + '</td><td>' + vis + tog + '</td></tr>';
+    }).join('') + '</tbody></table></div>';
+}
+function fval(v){ v = s(v); return v ? esc(v.length > 80 ? v.slice(0, 80) + '…' : v) : '<i>blank</i>'; }
+function mergesHtml(w){
+  var ms = arr(w.subMerges).filter(function(m){ return m && m.id; }); if (!ms.length) return '';
+  var ad = admin();
+  return ms.map(function(m){
+    var c = arr(m.conflicts);
+    return '<div class="gcsm-mg" data-gcsm-merged="' + esc(m.id) + '"><b>🔗 Merged from ' + esc(m.name || m.id) + ' on ' + esc(day(m.at) || s(m.at).slice(0, 10)) + '</b>'
+      + '<div class="gcsm-m">' + (m.auto ? 'Done on its own (the same company: ' + esc(m.why || 'same name') + ')' : 'Merged by staff') + (m.by && m.by !== 'auto' ? ' · on ' + esc(m.by) + '\'s computer' : '') + (m.via ? ' · came along with ' + esc(m.via) : '') + '. Its contacts, papers, bids and portal sign-in are on this record; the old record is archived.</div>'
+      + (c.length ? '<div class="gcsm-m" style="margin-top:3px"><b>Different on the two records</b> (this record\'s value kept):' + c.slice(0, 12).map(function(x){ return '<div>' + esc(x.field) + ': kept ' + fval(x.kept) + ' — the other had ' + fval(x.other) + '</div>'; }).join('') + '</div>' : '')
+      + (ad && !m.via ? '<div><button type="button" class="gcsm-b n" data-gcsm-undo="' + esc(m.id) + '" data-gcsm-rec="' + esc(w.id) + '">↩ Undo merge</button></div>' : '') + '</div>';
+  }).join('');
+}
+function cardHtml(v){
+  return '<div class="gcsm-card" data-gcsm-card="' + esc(v.key) + '"><b>Possible duplicate</b> — <b>' + esc(nameOf(v.a)) + '</b> and <b>' + esc(nameOf(v.b)) + '</b> <span class="gcsm-m">(' + esc(v.why) + ')</span>'
+    + '<div class="gcsm-m">Not merged on its own — it is not certain they are one company.</div>'
+    + '<button type="button" class="gcsm-b" data-gcsm-merge="' + esc(s(v.a.id)) + '" data-gcsm-dup="' + esc(s(v.b.id)) + '">🔗 Merge</button><button type="button" class="gcsm-b n" data-gcsm-notsame="' + esc(s(v.a.id)) + '" data-gcsm-dup="' + esc(s(v.b.id)) + '">Not the same</button></div>';
+}
+var REV = null;
+function review(){
+  var M = SM(); if (!M || !ready()) return [];
+  var cur = crmList(), ns = notSameMap();
+  if (!REV || REV.n !== cur.length || Date.now() - REV.at > 15000) { try { REV = { at: Date.now(), list: M.dupPlan(cur, { notSame: ns }).review, n: cur.length }; } catch (e) { warn(e); REV = { at: Date.now(), list: [], n: cur.length }; } }
+  return REV.list.filter(function(v){ return !ns[v.key] && byId(cur, v.a.id) && byId(cur, v.b.id); });
+}
+function cardsHtml(){ try { if (!staff()) return ''; var L = review(); if (!L.length) return ''; return '<div data-gcsm-cards>' + L.slice(0, 8).map(cardHtml).join('') + (L.length > 8 ? '<div class="gcsm-m">… and ' + (L.length - 8) + ' more</div>' : '') + '</div>'; } catch (e) { warn(e); return ''; } }
+function detailHtml(w){
+  try {
+    if (!w || !staff()) return '';
+    var mh = mergesHtml(w), cards = review().filter(function(v){ return s(v.a.id) === s(w.id) || s(v.b.id) === s(w.id); }).map(cardHtml).join('');
+    return '<div class="gcsm-box" data-gcsm-detail="' + esc(w.id) + '">' + (mh || cards ? '<h4>🔗 Duplicates</h4>' + mh + cards : '') + papersHtml(w) + '</div>';
+  } catch (e) { warn(e); return ''; }
+}
+function repaint(){
+  var L = crmList();
+  [].forEach.call(D.querySelectorAll('[data-gcsm-host]'), function(h){ var id = h.getAttribute('data-gcsm-host'); if (id === 'cards') { h.innerHTML = cardsHtml(); return; } var r = byId(L, id); if (r) h.innerHTML = detailHtml(r); });
+}
+D.addEventListener('click', function(ev){
+  var t = ev.target; if (!t || !t.closest) return;
+  var b = t.closest('[data-gcsm-undo]'); if (b) { ev.preventDefault(); b.disabled = true; undo(b.getAttribute('data-gcsm-rec'), b.getAttribute('data-gcsm-undo')).then(function(){ repaint(); }); return; }
+  b = t.closest('[data-gcsm-merge]'); if (b) { ev.preventDefault(); mergePair(b.getAttribute('data-gcsm-merge'), b.getAttribute('data-gcsm-dup')); later(repaint, 50); return; }
+  b = t.closest('[data-gcsm-notsame]'); if (b) { ev.preventDefault(); notSame(b.getAttribute('data-gcsm-notsame'), b.getAttribute('data-gcsm-dup')); later(repaint, 50); return; }
+  b = t.closest('[data-gcsm-vis]'); if (b) { ev.preventDefault(); staffOnly(b.getAttribute('data-gcsm-rec'), b.getAttribute('data-gcsm-vis')); return; }
+}, false);
+
+/* on the CRM's start: once the Subs list is here (a local check, nothing read from the cloud while it waits) */
+(function start(n){ if (ready() && SM() && staff()) { loadStore().then(function(){ run('load'); }); return; } if (n < 60) later(function(){ start(n + 1); }, 2000); })(0);
+W._gcSubMerge = { run: run, fold: fold, plan: plan, mergePair: mergePair, notSame: notSame, undo: undo, isMerged: isMerged, resolve: resolve, detailHtml: detailHtml, cardsHtml: cardsHtml,
+  review: review, staffOnly: staffOnly, store: function(){ return JSON.parse(JSON.stringify(STORE)); }, last: function(){ return Object.assign({}, LASTRUN); }, loadStore: loadStore };
+W._gcSubResolve = resolve;
+})(window);
+</script>

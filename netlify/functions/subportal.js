@@ -223,9 +223,26 @@ function mergeCrm(items, crm){
   });
   return add.concat(items);
 }
+/* patch SUBMERGE (owner 12/4: "subs files on crm and on portal should be the same"): My Documents and the CRM sub record show ONE list
+   (sub-match.js papersOf — the same rule the CRM page uses): besides the W-9 / COI / WC / license above, every other paper GrayCo has
+   on the sub's record (added in the CRM, sent from portal.grayco-cs.com, from a merged duplicate) shows here read-only — except ones
+   marked staff only / internal and denied ones; the CRM's copy of a paper the sub uploaded here is not shown twice. Only the sub's own
+   record (crmSubOf: the link GrayCo made / confirmed, or the same e-mail). Listed after their own papers (the bid check reads the first). */
+async function crmSharedOf(profile, items, shown){
+  let sub = null;
+  try { const PA = require('./portal-access.js')._acct; sub = PA.crmSubOf(await PA.crmData(), profile); } catch (e) { return []; }
+  if (!sub) return [];
+  const have = new Set(shown.filter(function(d){ return d && d.fromCrm && d.crmRef; }).map(function(d){ return 'sb:crm-files/' + d.crmRef; }));
+  let L = []; try { L = require('../../sub-match.js').papersOf(sub, items, { forSub: true }); } catch (e) { return []; }
+  return L.filter(function(p){ return p.src === 'crm' && !(p.crmRef && have.has(p.crmRef)); }).slice(0, 60).map(function(p, i){
+    const ok = /^sb:crm-files\/[0-9a-f]{64}\.[a-z0-9]{1,5}$/.test(s(p.crmRef));
+    return { id: 'crmf_' + (s(p.crmFileId).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 60) || String(i)), type: p.type || 'other', label: clip(p.label || p.name || 'Paper on file with GrayCo', 160), fileName: clip(p.name || 'File', 160), fileType: '',
+      crmRef: ok ? s(p.crmRef).replace(/^sb:crm-files\//, '') : '', expirationDate: p.exp || null, uploadedAt: s(p.at), fromCrm: true, shared: true };
+  });
+}
 async function withCrmPapers(profile, items){
   const crm = await crmPapersOf(profile).catch(function(){ return []; });
-  const list = mergeCrm(items, crm), refs = list.filter(function(d){ return d.fromCrm && d.crmRef; }).map(function(d){ return d.crmRef; });
+  const list0 = mergeCrm(items, crm), list = list0.concat(await crmSharedOf(profile, items, list0).catch(function(){ return []; })), refs = list.filter(function(d){ return d.fromCrm && d.crmRef; }).map(function(d){ return d.crmRef; });
   if (refs.length) {
     try { const r = await fetch(sbUrl() + '/storage/v1/object/sign/crm-files', { method: 'POST', headers: H(), body: JSON.stringify({ expiresIn: SIGN_SECS, paths: refs }) });
       const m = {}; (r.ok ? await r.json() : []).forEach(function(x){ if (x && x.path && x.signedURL && !x.error) m[x.path] = sbUrl() + '/storage/v1' + x.signedURL; });
