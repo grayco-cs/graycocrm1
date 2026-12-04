@@ -117,7 +117,15 @@ function open(o){
       }, function(){ body.innerHTML = '<iframe class="gv-page" title="' + esc(name) + '" src="' + cur.url + '"></iframe>'; });
     });
     if (k === 'docx') return mammoth().then(function(m){
-      if (!m) { msg('A Word file — the preview could not load here.<br><br>Use ⬇️ Download or 📤 Share to open it.'); return; }
+      if (!m) {   /* patch PROPFIX: the CRM's own Word reader — the words, a paragraph a line */
+        if (typeof W._gcDocxText !== 'function') { msg('A Word file — the preview could not load here.<br><br>Use ⬇️ Download or 📤 Share to open it.'); return; }
+        return blob.arrayBuffer().then(function(ab){ return W._gcDocxText(new Uint8Array(ab)); }).then(function(t){
+          t = s(t); if (!t) { msg('A Word file — the preview could not load here.<br><br>Use ⬇️ Download or 📤 Share to open it.'); return; }
+          var fr = D.createElement('iframe'); fr.className = 'gv-page'; fr.title = name; fr.setAttribute('sandbox', 'allow-same-origin'); fr.setAttribute('data-gv-docx-text', '1');
+          body.innerHTML = ''; body.appendChild(fr);
+          fr.srcdoc = '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{font:15px/1.55 Georgia,serif;color:#14202e;background:#fff;padding:18px;margin:0;overflow-wrap:anywhere}p{margin:0 0 8px}</style>' + t.split(/\n/).map(function(x){ return x.trim() ? '<p>' + esc(x) + '</p>' : ''; }).join('');
+        }, function(){ msg('A Word file — this one cannot be previewed.<br><br>Use ⬇️ Download or 📤 Share to open it.'); });
+      }
       return blob.arrayBuffer().then(function(ab){ return m.convertToHtml({ arrayBuffer: ab }); }).then(function(r){
         var fr = D.createElement('iframe'); fr.className = 'gv-page'; fr.title = name; fr.setAttribute('sandbox', 'allow-same-origin');
         body.innerHTML = ''; body.appendChild(fr);

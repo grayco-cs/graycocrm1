@@ -190,9 +190,25 @@ function rules(){
   CATALOG.forEach(function(c){ var x = by[c.id] ? Object.assign({}, c, by[c.id]) : Object.assign({}, c); delete by[c.id]; items.push(x); });
   Object.keys(by).forEach(function(k){ items.push(Object.assign({ sect: 'note', tpls: [], cust: [] }, by[k])); });
   var payTpl = Object.assign({}, PAY_TPL, sv.payTpl && typeof sv.payTpl === 'object' ? sv.payTpl : {});
-  return { items: items.filter(function(x){ return !x.deleted && s(x.text); }), all: items, payDefault: payKey(sv.payDefault) ? s(sv.payDefault) : 'net15', payTpl: payTpl, updatedAt: s(sv.updatedAt), by: s(sv.by) };
+  return { items: items.filter(function(x){ return !x.deleted && s(x.text); }), all: items, payDefault: payKey(sv.payDefault) ? s(sv.payDefault) : 'net30', payTpl: payTpl,   /* patch PROPFIX (owner 12/4): the GrayCo default starts at Net 30 — an admin sets it (⚙ Rules) */ updatedAt: s(sv.updatedAt), by: s(sv.by) };
 }
 function payKey(k){ return PAY.filter(function(p){ return p[0] === s(k) && p[0] !== 'custom'; })[0] || null; }
+/* patch PROPFIX (owner 12/4): each person who writes proposals keeps their OWN payment terms default (e.g. draws Net 15, the final payment
+   due on completion) — one record per person, by their sign-in e-mail; by role, never by name. Their new proposals start with it. */
+var PREF = 'gc_pay_pref:', SP = { who: '', v: null, loaded: false };
+function meEmail(){ try { return low(W.__GC_AUTH__ && W.__GC_AUTH__.email && W.__GC_AUTH__.email()); } catch (e) { return ''; } }
+function meUser(){ var m = meEmail(); return m ? arr(C().users).filter(function(x){ return x && low(x.email) === m; })[0] || null : null; }
+function canPref(){ if (!meEmail()) return false; if (isAdmin()) return true; var r = ''; try { r = T() && T().roleOf ? T().roleOf(meUser() || {}) : ''; } catch (x) {} return ['owner', 'admin', 'estimator', 'office', 'pm'].indexOf(r) >= 0; }
+function prefOk(v){ if (!v || typeof v !== 'object') return null; var k = s(v.pay); if (!(payKey(k) || (k === 'custom' && num(v.days) >= 0))) return null; return { pay: k, days: k === 'custom' ? Math.max(0, Math.round(num(v.days))) : payKey(k)[2], final: v.final === 'completion' ? 'completion' : '', at: s(v.at) }; }
+function myPref(){ var m = meEmail(); if (!m) return null; if (SP.who !== m) { SP.who = m; SP.loaded = false; var c = lsGet('gc_pay_pref_me'); SP.v = c && c.who === m ? prefOk(c.v) : null; loadPref(); } return SP.v; }
+function loadPref(){ var m = meEmail(); if (!m) return Promise.resolve(null); return kvRead(PREF + m).then(function(v){ if (v !== undefined && meEmail() === m) { SP.v = prefOk(v); SP.loaded = true; lsSet('gc_pay_pref_me', { who: m, v: SP.v }); try { paint(); } catch (x) {} } return SP.v; }, function(){ return SP.v; }); }
+function savePref(v){
+  var m = meEmail(), p = prefOk(v); if (!m || !p || !canPref()) return Promise.resolve(false);
+  p.at = nowIso(); p.by = m; SP.who = m; SP.v = p; lsSet('gc_pay_pref_me', { who: m, v: p });
+  return kvWrite(PREF + m, p);
+}
+function prefLabel(p){ return p ? payLabel(p.pay, p.days) + (p.final === 'completion' ? ' · final payment on completion' : '') : ''; }
+function prefPay(p){ return p ? { key: p.pay, days: p.days, final: p.final, _fe: true, by: 'mine', at: nowIso() } : null; }
 function isAdmin(){ try { return !!(W.__GC_AUTH__ && W.__GC_AUTH__.isAdmin && W.__GC_AUTH__.isAdmin()); } catch (e) { return false; } }
 
 /* ── the job, the customer, the lines ── */
@@ -253,13 +269,14 @@ function priced(e){ return lineItems(e).filter(function(x){ return !x.unpriced &
 /* ── what this estimate prints ── */
 function payOf(e, key){
   var pt = e && e.payTerms && typeof e.payTerms === 'object' ? e.payTerms : null, R = rules();
-  if (pt && (pt._fe || pt.by === 'person')) { var d = pt.key === 'custom' ? Math.max(0, Math.round(num(pt.days))) : (payKey(pt.key) || [0, 0, 15])[2]; return { key: pt.key, days: d, label: payLabel(pt.key, d), person: true }; }
-  var k = R.payTpl[key] || R.payDefault, P = payKey(k) || payKey('net15');
-  return { key: P[0], days: P[2], label: P[1], person: false };
+  if (pt && (pt._fe || pt.by === 'person')) { var d = pt.key === 'custom' ? Math.max(0, Math.round(num(pt.days))) : (payKey(pt.key) || [0, 0, 15])[2]; return { key: pt.key, days: d, label: payLabel(pt.key, d), person: true, final: pt.final === 'completion' ? 'completion' : '', by: s(pt.by) }; }
+  var k = R.payTpl[key] || R.payDefault, P = payKey(k) || payKey('net30');
+  return { key: P[0], days: P[2], label: P[1], person: false, final: '' };
 }
 function payLabel(k, d){ if (k === 'receipt' || (k === 'custom' && !d)) return 'Due on receipt'; var P = payKey(k); return P ? P[1] : 'Net ' + d; }
 function frozen(e){
   if (!e || e.propTerms || (e.payTerms && e.payTerms._fe)) return false;
+  if (/upload|email/i.test(s(e.source)) && /^sent/i.test(s(e.status)) && !(s(e.sentAt) || s(e._sentAt) || s(e.pdfAt) || s(e.pdfDocId))) return false;   /* patch PROPFIX: the reader's "sent" is the paper's, not a CRM proposal */
   return !!(s(e.sentAt) || s(e._sentAt) || s(e.pdfAt) || s(e.pdfDocId) || /^(sent|won|signed|accepted|contract)/i.test(s(e.status)));
 }
 function state(e, id){
@@ -313,6 +330,7 @@ function apply(html, e, id){
   /* payment terms */
   var P = st.pay, d = P.days;
   var sentence = d ? 'If Project is accepted our payment terms are a ' + P.label + ' Payment schedule.' : 'If Project is accepted our payment terms are: due on receipt.';
+  if (P.final === 'completion') sentence += ' Final payment is due on completion.';   /* patch PROPFIX: a person's terms — the words only */
   var lateDiv = /<div class="small" style="margin-top:8px"><b>LATE PAYMENT:<\/b>[\s\S]*?<\/div>/;
   var lateHtml = late ? '<div class="small" style="margin-top:8px" data-pt-item="c_late"><b>LATE PAYMENT:</b> ' + esc(late.text.replace('within the specified 30-day period', d ? 'within the specified ' + d + '-day period' : 'by the due date')) + '</div>' : '';
   html = lateDiv.test(html) ? html.replace(lateDiv, lateHtml) : html;
@@ -350,7 +368,7 @@ function jobHook(p, est, isNew){
     }
     if (s(est.clientPhone) && !s(p.clientPhone)) p.clientPhone = s(est.clientPhone);
     var key = tplKey(Object.assign({}, est, { pid: p.id })), P = payOf(est, key);
-    if (isNew || !p.payTerms || p.payTermsFrom) { p.payTerms = P.key === 'custom' ? 'net' + P.days : P.key; p.payTermsDays = P.days; p.payTermsLabel = P.label; p.payTermsFrom = s(est.id); p.payTermsAt = p.payTermsAt && p.payTermsFrom === s(est.id) ? p.payTermsAt : now; }
+    if (isNew || !p.payTerms || p.payTermsFrom) { p.payTerms = P.key === 'custom' ? 'net' + P.days : P.key; p.payTermsDays = P.days; p.payTermsLabel = P.label; p.payTermsFrom = s(est.id); p.payTermsAt = p.payTermsAt && p.payTermsFrom === s(est.id) ? p.payTermsAt : now; p.payTermsFinal = P.final || ''; }   /* patch PROPFIX */
     if (isNew) { var stJ = state(Object.assign({}, est, { pid: p.id })), pl = stJ.plan;
       p.drawPlan = { key: pl.key, label: pl.label, total: pl.total, draws: pl.draws, _fe: pl.person, from: s(est.id), at: now }; p.drawMode = pl.key === 'ins' ? 'insurance' : 'plan';
       p.drawSchedule = pl.key === 'nc' ? 'inspections' : pl.key === 'c1040' ? '10/40/40/10' : pl.key === 'g25254010' ? '25/25/40/10' : pl.key === 'r203050' ? '20/30/50' : ''; }
@@ -538,7 +556,9 @@ function makeDrawInvoice(p, pct, why){
   var inv = { id: 'INV' + Date.now() + Math.random().toString(36).slice(2, 5), pid: p.id, type: 'client', drawType: 'Draw plan', drawIds: due.map(function(d){ return d.id; }), drawLines: due.map(function(d){ return { id: d.id, desc: drawLine(d), amt: d.amount }; }),
     client: p.client || '', customer: p.client || '', po: p.autoPO || p.po || '', autoPO: p.autoPO || p.po || '', project: p.name || '',
     desc: 'Draw ready — job at ' + Math.round(pct) + '%: ' + money(amt) + ' (' + parts.join(' + ') + ')', amt: amt, date: today,
-    due: ret ? plus(s(p._punchClearedAt || today).slice(0, 10), 30) : plus(today, n), payTerms: ret ? 'net30' : s(p.payTerms), termsStamp: 'draw-plan', status: 'draft', createdBy: 'draw-plan', why: why || 'pct' };
+    due: (function(){ var ds = drawsOf(p.drawPlan.key, baseOf(p), p), last = ds[ds.length - 1], fin = p.payTermsFinal === 'completion' && last && due.some(function(d){ return d.id === last.id; });   /* patch PROPFIX: final payment due on completion */
+      if (fin) return ret ? s(p._punchClearedAt || today).slice(0, 10) : today;
+      return ret ? plus(s(p._punchClearedAt || today).slice(0, 10), 30) : plus(today, n); })(), payTerms: ret ? 'net30' : s(p.payTerms), termsStamp: 'draw-plan', status: 'draft', createdBy: 'draw-plan', why: why || 'pct' };
   if (typeof W._setInvoices === 'function') W._setInvoices(function(l){ return (Array.isArray(l) ? l : []).concat([inv]); });
   else if (W._gcApplySync) W._gcApplySync('invoices', arr(C().invoices).concat([inv]));
   try { if (W._crm && Array.isArray(W._crm.invoices) && W._crm.invoices.indexOf(inv) < 0) W._crm.invoices = W._crm.invoices.concat([inv]); } catch (x) {}
@@ -698,7 +718,7 @@ function slotState(){
   if (!sl.__pt || sl.__pt.estId !== sid) {
     var pt = se && se.propTerms && typeof se.propTerms === 'object' ? se.propTerms : {};
     sl.__pt = { estId: sid, cust: s(pt.cust), custBy: pt.custBy === 'person' ? 'person' : '', _fe: Object.assign({}, pt._fe || {}), add: arr(pt.add).map(function(a){ return Object.assign({}, a); }),
-      pay: se && se.payTerms && se.payTerms._fe ? Object.assign({}, se.payTerms) : null, draw: se && se.drawPlan && se.drawPlan._fe ? Object.assign({}, se.drawPlan) : null, phone: s(se && se.clientPhone), pid: s(se && (se.pid || se.projectId)) };
+      fresh: !(se && se.payTerms), pay: se && se.payTerms && se.payTerms._fe ? Object.assign({}, se.payTerms) : null, draw: se && se.drawPlan && se.drawPlan._fe ? Object.assign({}, se.drawPlan) : null, phone: s(se && se.clientPhone), pid: s(se && (se.pid || se.projectId)) };
   }
   return sl.__pt;
 }
@@ -723,7 +743,9 @@ function css(){
 function paint(){
   var box = D.getElementById('ej-pt'); if (!box) return;
   var st = slotState(); if (!st) return;
+  var mp = myPref(); if (st.fresh && !st.pay && !st.payPicked && mp) st.pay = prefPay(mp);   /* patch PROPFIX: their own default on a new proposal */
   var e = builderEst(), S2 = state(e), P = S2.pay, k = st.pay ? st.pay.key : P.key;
+  var coP = payOf(Object.assign({}, e, { payTerms: null }), S2.key), src = !st.pay ? 'co' : (st.pay.by === 'mine' ? 'mine' : 'custom'), fin = !!(st.pay && st.pay.final === 'completion');
   var rev = ''; try { rev = T() && T().reviewFor ? T().reviewFor(S2.job || { companyId: '' }) : 'x'; } catch (x) { rev = 'x'; }
   var sec = function(sc, title){ var L = S2.items.filter(function(x){ return x.sect === sc; });
     return '<div class="sec">' + title + '</div>' + L.map(function(x){ return '<label class="it"><input type="checkbox" data-pt-ck="' + esc(x.id) + '"' + (x.on ? ' checked' : '') + '><span>' + (x.head ? '<b>' + esc(x.head) + '</b> ' : '') + esc(x.text.length > 220 ? x.text.slice(0, 217) + '…' : x.text) + (x.why ? '<span class="why">' + esc(x.why) + '</span>' : '') + '</span></label>'; }).join('') +
@@ -732,7 +754,11 @@ function paint(){
   var h = '<h4>📋 Terms on this proposal</h4>' +
     (cr ? '<label class="l" for="ej-pt-crole">Commercial — GrayCo is</label><select id="ej-pt-crole"><option value="sub"' + (crk === 'sub' ? ' selected' : '') + '>the subcontractor (to another GC)</option><option value="gc"' + (crk === 'gc' ? ' selected' : '') + '>the GC (direct to the owner / client)</option></select>' + (!cr.sure && !val('ej-ptpl') ? '<div class="note" data-pt-crole-guess>Not sure from the job — picked "subcontractor". Switch it here if GrayCo is the GC.</div>' : '') : '') +
     '<label class="l" for="ej-pt-cust">Customer type</label><select id="ej-pt-cust">' + TYPES.map(function(t){ return '<option value="' + t[0] + '"' + (t[0] === S2.cust ? ' selected' : '') + '>' + esc(t[1]) + '</option>'; }).join('') + '</select>' +
-    '<label class="l" for="ej-pt-pay">Payment terms</label><select id="ej-pt-pay">' + PAY.map(function(p){ return '<option value="' + p[0] + '"' + (p[0] === k ? ' selected' : '') + '>' + esc(p[1]) + (p[0] === P.key && !st.pay ? ' (default)' : '') + '</option>'; }).join('') + '</select>' +
+    '<label class="l" for="ej-pt-psrc">Payment terms</label><select id="ej-pt-psrc"><option value="co"' + (src === 'co' ? ' selected' : '') + '>GrayCo default (' + esc(coP.label) + ')</option>' +
+      '<option value="mine"' + (src === 'mine' ? ' selected' : '') + (mp ? '' : ' disabled') + '>My default' + (mp ? ' (' + esc(prefLabel(mp)) + ')' : ' (not saved yet)') + '</option><option value="custom"' + (src === 'custom' ? ' selected' : '') + '>Custom (this document only)</option></select>' +
+    '<label class="l" for="ej-pt-pay">Terms on this document</label><select id="ej-pt-pay">' + PAY.map(function(p){ return '<option value="' + p[0] + '"' + (p[0] === k ? ' selected' : '') + '>' + esc(p[1]) + (p[0] === P.key && !st.pay ? ' (default)' : '') + '</option>'; }).join('') + '</select>' +
+    '<label class="it" style="border:0"><input type="checkbox" id="ej-pt-final"' + (fin ? ' checked' : '') + '><span>Final payment due on completion</span></label>' +
+    (canPref() ? '<div class="add"><button type="button" class="b" data-pt-mydef>⭐ Save as my default</button><span data-pt-mydef-msg style="font-size:12px;color:#166534;align-self:center">' + esc(st.prefMsg || '') + '</span></div>' : '') +
     (k === 'custom' ? ' <input type="number" id="ej-pt-days" min="0" max="365" style="width:90px" aria-label="Days" value="' + esc(st.pay ? st.pay.days : '') + '"> days' : '') +
     '<label class="l" for="ej-pt-draw">Draw schedule</label><select id="ej-pt-draw">' + Object.keys(PLANS).map(function(k2){ return '<option value="' + k2 + '"' + (k2 === S2.plan.key ? ' selected' : '') + '>' + esc(PLANS[k2]) + (k2 === S2.plan.key && !S2.plan.person ? ' (default)' : '') + '</option>'; }).join('') + '</select>' +
     '<div class="sec" style="font-weight:500">' + S2.plan.draws.map(function(d){ return esc(drawLine(d)); }).join('<br>') + '</div>' +
@@ -762,7 +788,10 @@ D.addEventListener('change', function(ev){
   var t = ev.target; if (!t) return; var st = slotState();
   if (t.id === 'ej-pt-crole') { var tp = D.getElementById('ej-ptpl'); if (tp) { tp.value = t.value === 'gc' ? COMGC : COM; tp.dispatchEvent(new Event('change', { bubbles: true })); } paint(); return; }
   if (st && t.id === 'ej-pt-cust') { st.cust = s(t.value); st.custBy = 'person'; paint(); return; }
-  if (st && t.id === 'ej-pt-pay') { st.pay = { key: s(t.value), days: s(t.value) === 'custom' ? num((st.pay || {}).days) : (payKey(t.value) || [0, 0, 0])[2], _fe: true, by: 'person', at: nowIso() }; paint(); return; }
+  if (st && t.id === 'ej-pt-pay') { st.pay = { key: s(t.value), days: s(t.value) === 'custom' ? num((st.pay || {}).days) : (payKey(t.value) || [0, 0, 0])[2], final: (st.pay || {}).final || '', _fe: true, by: 'person', at: nowIso() }; st.payPicked = true; st.prefMsg = ''; paint(); return; }
+  if (st && t.id === 'ej-pt-psrc') { var sv0 = s(t.value), cur = state(builderEst()).pay; st.payPicked = true; st.prefMsg = '';   /* patch PROPFIX */
+    st.pay = sv0 === 'co' ? null : sv0 === 'mine' ? prefPay(myPref()) : { key: cur.key, days: cur.days, final: cur.final || '', _fe: true, by: 'person', at: nowIso() }; paint(); return; }
+  if (st && t.id === 'ej-pt-final') { var cu = state(builderEst()).pay; st.pay = { key: cu.key, days: cu.days, final: t.checked ? 'completion' : '', _fe: true, by: 'person', at: nowIso() }; st.payPicked = true; st.prefMsg = ''; paint(); return; }
   if (st && t.id === 'ej-pt-draw') { st.draw = { key: s(t.value), _fe: true, by: 'person', at: nowIso() }; paint(); return; }
   if (st && t.id === 'ej-pt-days') { st.pay = { key: 'custom', days: Math.max(0, Math.round(num(t.value))), _fe: true, by: 'person', at: nowIso() }; paint(); return; }
   if (st && t.hasAttribute && t.hasAttribute('data-pt-ck')) { st._fe[t.getAttribute('data-pt-ck')] = !!t.checked; paint(); return; }
@@ -771,12 +800,15 @@ D.addEventListener('change', function(ev){
 }, true);
 D.addEventListener('input', function(ev){ var t = ev.target; if (t && t.id === 'ej-cphone') { var st = slotState(); if (st) st.phone = s(t.value); } }, true);
 D.addEventListener('click', function(ev){
-  var b = ev.target && ev.target.closest ? ev.target.closest('[data-pt-add],[data-pt-rules]') : null; if (!b) return;
+  var b = ev.target && ev.target.closest ? ev.target.closest('[data-pt-add],[data-pt-rules],[data-pt-mydef]') : null; if (!b) return;
   if (b.hasAttribute('data-pt-rules')) { ev.preventDefault(); editor(); return; }
+  if (b.hasAttribute('data-pt-mydef')) { ev.preventDefault(); var sm = slotState(); if (!sm) return; var cp = state(builderEst()).pay;   /* patch PROPFIX: ⭐ Save as my default */
+    b.disabled = true; savePref({ pay: cp.key, days: cp.days, final: cp.final }).then(function(ok){ b.disabled = false; sm.prefMsg = ok ? '✓ Saved — your new proposals start with ' + prefLabel(myPref()) + '.' : 'Not saved — check the connection and tap again.'; if (ok && sm.pay) sm.pay.by = 'mine'; box0(); }); return; }
   var sc = b.getAttribute('data-pt-add'), inp = D.querySelector('[data-pt-addtext="' + sc + '"]'), st = slotState(); if (!inp || !st || !s(inp.value)) return;
   var id = 'a_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
   st.add.push({ id: id, sect: sc, text: s(inp.value).slice(0, 600), by: myName(), at: nowIso() }); st._fe[id] = true; inp.value = ''; paint();
 }, true);
+function box0(){ var x = D.getElementById('ej-pt'); if (x) x.__h = ''; paint(); }
 function myName(){ var m = ''; try { m = low(W.__GC_AUTH__ && W.__GC_AUTH__.email && W.__GC_AUTH__.email()); } catch (e) {} var u = arr(C().users).filter(function(x){ return x && low(x.email) === m; })[0]; return u ? s(u.name) : m; }
 /* the builder's Save (patch ESTFLOW hook in doSave, right after the template hook) */
 function onSave(est){
@@ -880,7 +912,7 @@ function wrapGlobal(name){
 var SI = 0;
 (function(){ var prev = W.__gcCrmBox; W.__gcCrmBox = function(o){ var r = typeof prev === 'function' ? prev(o) : o; try { wrapDraws(); wrapPct(); wrapInsp(); if (!SI) SI = later(function(){ SI = 0; try { stampInvoices(); scanRetainage(); scanStopWork(); } catch (x) { warn(x); } try { placeStop(); } catch (x) {} }, 600); } catch (e) {} return r; }; })();
 later(function(){ ['renderSlotTabs', 'addNewSlot', 'switchSlot', 'loadEst', 'newEst'].forEach(wrapGlobal); wrapDraws(); wrapPct(); soon(); load().then(function(){ soon(); }, function(){}); }, 1300);
-W._gcPropTerms = { rules: rules, load: load, saveRules: saveRules, state: state, apply: apply, frozen: frozen, onSave: onSave, mount: mount, paint: paint, editor: editor, jobHook: jobHook, jobType: jobType,
+W._gcPropTerms = { myPref: myPref, loadPref: loadPref, savePref: savePref, canPref: canPref, payOf: payOf, rules: rules, load: load, saveRules: saveRules, state: state,   /* patch PROPFIX: payment terms defaults */ apply: apply, frozen: frozen, onSave: onSave, mount: mount, paint: paint, editor: editor, jobHook: jobHook, jobType: jobType,
   lineItems: lineItems, lineText: lineText, prices: prices, unitPrices: unitPrices, unitPrice: unitPrice, coMarkup: coMarkup, setCoMarkup: setCoMarkup, ncMarkup: ncMarkup, coLic: coLic, licenseFor: licenseFor, licList: licList, licReminder: licReminder, stateOf: stateOf, licenseOnto: licenseOnto, mitPricing: MIT_PRICING, mitPriceList: null, ncDefault: ncDefault, ncSplitOk: ncSplitOk, setNcSplit: setNcSplit, inspPassed: inspPassed, depositPaid: depositPaid, drawsOf: drawsOf, approvedOf: approvedOf, setDrawAmount: setDrawAmount, planAuto: planAuto, makeDrawInvoice: makeDrawInvoice, drawsDue: drawsDue, scanRetainage: scanRetainage, drawLine: drawLine, PLANS: PLANS, drawCfg: drawCfg, scanStopWork: scanStopWork, pastDue: pastDue, placeStop: placeStop, stopped: stopped, swAct: swAct, notes: function(){ return NOTE.slice(); }, stampInvoices: stampInvoices, payOf: payOf, custAuto: custAuto, builderEst: builderEst, slotState: slotState, CATALOG: CATALOG, PAY: PAY, TYPES: TYPES, KEY: KEY };
 try { console.log('[GC] 📋 Proposal terms per job — notes / exclusions / clauses / payment terms (patch ESTFLOW) — _gcPropTerms'); } catch (e) {}
 })();

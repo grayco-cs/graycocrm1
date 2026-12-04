@@ -75,6 +75,16 @@ function sigPage(e, p){
   var ref = '<div style="font-size:10pt;margin:0 0 10px;line-height:1.5"><b>' + esc(e.name || 'Estimate') + '</b> · ' + esc(p.autoPO || p.po || '') + '<br>' + esc(p.client || e.client || '') + ' · ' + esc(p.address || e.address || '') + '<br>' + esc(money(totalOf(e))) + '</div>';
   return '<!doctype html><html><head><meta charset="utf-8"><title>Signature page — ' + esc(e.name || '') + '</title>' + headOf(h) + '</head><body><div class="ptitle">SIGNATURE PAGE</div>' + ref + h.slice(at, end) + '</body></html>';
 }
+/* patch PROPFIX (owner 12/4: "why are these separate — signature page needs to be on the contract"): the Proposal & Contract with its
+   signature page as its own LAST page — the same acceptance + signature block (moved, not copied; no new words) under "SIGNATURE PAGE" */
+function withSigPage(e, p){
+  var h = proposal(e, p); if (!h) return '';
+  var at = h.indexOf('<div class="sig">'); if (at < 0) return h;
+  var acc = h.lastIndexOf('<div data-gc-cancel-accept', at); if (acc >= 0 && at - acc < 4000) at = acc;
+  var end = h.search(/<div[^>]+data-gc-cancel-notice|<div class="pfoot"|<\/body>/i); if (end <= at) end = h.search(/<\/body>/i); if (end <= at) end = h.length;
+  var ref = '<div style="font-size:10pt;margin:0 0 10px;line-height:1.5"><b>' + esc(e.name || 'Estimate') + '</b> · ' + esc(p.autoPO || p.po || '') + '<br>' + esc(p.client || e.client || '') + ' · ' + esc(p.address || e.address || '') + '<br>' + esc(money(totalOf(e))) + '</div>';
+  return h.slice(0, at) + '<div data-gcef-sigpage="1" style="page-break-before:always;break-before:page"><div class="ptitle">SIGNATURE PAGE</div>' + ref + h.slice(at, end) + '</div>' + h.slice(end);
+}
 function libDoc(id){ return function(e, p){ if (!W._gcDocLib || !W._gcDocLib.render) return Promise.resolve(''); return Promise.resolve(W._gcDocLib.render(id, p.id)).then(function(r){ return r && r.page ? r.page : ''; }, function(){ return ''; }); }; }
 function cancelPage(e, p){ try { if (!W.GCLegal || !W.GCLegal.pages) return ''; var b = W.GCLegal.pages(p); return b ? page('Notice of Cancellation — ' + s(p.name), b, '<style>body{margin:0;background:#fff}</style>') : ''; } catch (x) { warn(x); return ''; } }
 function stateOf(p){ try { return W.GCLegal ? W.GCLegal.stateOf(p) : 'TN'; } catch (x) { return 'TN'; } }
@@ -94,16 +104,29 @@ function lienDoc(e, p){
     return '';
   });
 }
+/* patch PROPFIX: a state's paper from the document library — or, when the CRM has no wording for it, a "wording needed" row (staff see it; nothing is made up) */
+function hasTpl(id){ try { if (/^gen:/.test(id)) return !!(W.gcDocLib && typeof W.gcDocLib.generate === 'function'); var b = W._gcDocLib && W._gcDocLib.builtins ? W._gcDocLib.builtins() : null; return arr(b).some(function(x){ return x && x.id === id; }) || !!(b && !Array.isArray(b) && b[id]); } catch (x) { return false; } }
+function stDoc(id, tpl, name, stateName, e, p){
+  if (hasTpl(tpl)) return { id: id, name: name, state: true, make: function(){ return /^gen:/.test(tpl) ? lienDoc(e, p) : libDoc(tpl)(e, p); } };
+  return { id: id, name: stateName + ' form — wording needed (' + name + ')', need: true, make: function(){ return page(stateName + ' form — wording needed', '<div data-gcef-need="1" style="font:16px Arial,sans-serif;padding:24px;color:#111"><h2 style="margin:0 0 8px">' + esc(stateName) + ' form — wording needed</h2><p>' + esc(name) + ': the CRM has no approved wording for this ' + esc(stateName) + ' paper yet. The office will add it — nothing is printed in its place.</p></div>', ''); } };
+}
 function docsFor(p, e){
   var resi = true; try { resi = !(W.GCLegal && W.GCLegal.groupOf(p) === 'commercial'); } catch (x) {}
   var L = [
-    { id: 'proposal', name: (W._gcEstTpl && W._gcEstTpl.forEst(e) ? 'Proposal & Contract' : 'Proposal') + ' — ' + tplName(e), make: function(){ return proposal(e, p); }, sign: true },
-    { id: 'sigpage', name: 'Signature page', make: function(){ return sigPage(e, p); }, sign: true },
-    { id: 'co', name: 'Change Order form', make: function(){ return libDoc('gcb_change_order')(e, p); } },   /* patch FIELDPASTE: with its job (it was made without one → always empty) */
+    { id: 'proposal', name: (W._gcEstTpl && W._gcEstTpl.forEst(e) ? 'Proposal & Contract' : 'Proposal') + ' — ' + tplName(e), make: function(){ return withSigPage(e, p); }, sign: true },   /* patch PROPFIX: the signature page is its last page */
+    { id: 'co', name: 'Change Order form', make: function(){ return libDoc('gcb_change_order')(e, p); } },   /* patch FIELDPASTE: with its job (it was made without one → always empty) */   /* patch PROPFIX: no separate signature page — it is the contract's last page */
     { id: 'warranty', name: 'Warranty Certificate', make: function(){ return libDoc('gcb_warranty')(e, p).then(function(h){ var r = ''; try { r = W._gcEstTpl && W._gcEstTpl.reviewHtml ? W._gcEstTpl.reviewHtml(p) : ''; } catch (x) {} return h && r && h.indexOf('data-gc-review=') < 0 ? (/<\/body>/i.test(h) ? h.replace(/<\/body>/i, r + '</body>') : h + r) : h; }); } }   /* ⭐ the company's Google review link + QR */
   ];
   if (resi && W.GCLegal && W.GCLegal.pages) L.push({ id: 'cancel', name: 'Notice of Cancellation (' + stateOf(p) + ')', make: function(){ return cancelPage(e, p); } });
-  if (W.gcDocLib && typeof W.gcDocLib.generate === 'function' && (resi || stateOf(p) !== 'AR')) L.push({ id: 'lien', name: stateOf(p) === 'AR' ? 'Pre-construction Notice to Owner (AR)' : 'Notice to Owner / Pre-lien notice', make: function(){ return lienDoc(e, p); } });
+  /* patch PROPFIX (owner 12/4: "Mississippi and Arkansas paperwork needs to be created if jobs are in those states"): the job's state (from its
+     address) picks the papers — AR: the Arkansas pre-construction notice (residential) + the Arkansas rider (its tax words); MS: the Mississippi
+     notice to owner (not the Tennessee one) + the Mississippi rider (its sales-use / contractor tax words); TN as before. Only forms the CRM
+     already has; a paper with no wording in the CRM shows "… form — wording needed" (never made-up text, never in Download all). */
+  var st = stateOf(p), SN = { AR: 'Arkansas', MS: 'Mississippi', TN: 'Tennessee' }[st] || st;
+  if (st === 'MS') L.push(stDoc('lien', 'gcb_lien_notice_ms', 'Notice to Owner / Pre-Lien Notice (Mississippi)', SN, e, p));
+  else if (W.gcDocLib && typeof W.gcDocLib.generate === 'function' && (resi || st !== 'AR')) L.push({ id: 'lien', name: st === 'AR' ? 'Pre-construction Notice to Owner (AR)' : 'Notice to Owner / Pre-lien notice', make: function(){ return lienDoc(e, p); } });
+  else if (st === 'AR' && resi) L.push(stDoc('lien', 'gen:ar_prenotice', 'Pre-construction Notice to Owner (AR)', SN, e, p));
+  if (resi && (st === 'AR' || st === 'MS')) L.push(stDoc('rider', 'gcb_rider_' + st.toLowerCase(), SN + ' Home Improvement Disclosure Rider', SN, e, p));
   try { if (W._gcJobGate && W._gcJobGate.packetDocs) L = L.concat(W._gcJobGate.packetDocs(p)); } catch (x) { warn(x); }   /* patch ESTFLOW: an environmental job's required forms (the official ones the owner uploaded) */
   return L;
 }
@@ -116,7 +139,7 @@ function make(pid, docId){
 function makeAll(pid){
   var k = packet(pid); if (!k) return Promise.resolve('');
   return Promise.all(k.docs.map(function(d){ return Promise.resolve().then(function(){ return d.make(); }).then(function(h){ return { d: d, h: s(h) }; }, function(){ return { d: d, h: '' }; }); })).then(function(all){
-    var parts = all.filter(function(x){ return x.h; }), heads = parts.map(function(x){ return headOf(x.h).replace(/<meta[^>]*>/gi, ''); }).join('\n');
+    var parts = all.filter(function(x){ return x.h && !x.d.need; }), heads = parts.map(function(x){ return headOf(x.h).replace(/<meta[^>]*>/gi, ''); }).join('\n');
     return '<!doctype html><html><head><meta charset="utf-8"><title>Paperwork — ' + esc(k.job.name) + '</title>' + heads + '<style>.gcef-pp{page-break-after:always;break-after:page}.gcef-pp:last-child{page-break-after:auto;break-after:auto}</style></head><body>' +
       parts.map(function(x){ return '<section class="gcef-pp" data-gcef-doc="' + esc(x.d.id) + '">' + bodyOf(x.h) + '</section>'; }).join('') + '</body></html>';
   });
@@ -204,7 +227,7 @@ function card(pid){
     h.__sig = sig;
     h.innerHTML = '<h3>📄 Paperwork</h3><div class="m">' + esc(e.name || 'Estimate') + ' · ' + esc(money(totalOf(e))) + (q ? ' · <span class="gcef-q">❓ ' + q + ' line' + (q === 1 ? '' : 's') + ' with no price</span>' : '') + (s(e.source) === 'text-in' ? ' · from a text by ' + esc(e.estimator || e.by) : '') + '</div>' +
       '<div class="gcef-acts"><button type="button" class="gcef-b pri" data-gcef-a="dlall">⬇ Download all</button><button type="button" class="gcef-b" data-gcef-a="prall">🖨 Print all</button></div>' +
-      k.docs.map(function(d){ return '<div class="gcef-row" data-gcef-doc="' + esc(d.id) + '"><b>' + esc(d.name) + '</b><button type="button" class="gcef-b" data-gcef-a="dl" data-gcef-id="' + esc(d.id) + '" aria-label="Download ' + esc(d.name) + '">⬇ Download</button><button type="button" class="gcef-b" data-gcef-a="pr" data-gcef-id="' + esc(d.id) + '" aria-label="Print ' + esc(d.name) + '">🖨 Print</button></div>'; }).join('') +
+      k.docs.map(function(d){ return '<div class="gcef-row" data-gcef-doc="' + esc(d.id) + '"><b>' + esc(d.name) + '</b><button type="button" class="gcef-b pri" data-gcef-a="open" data-gcef-id="' + esc(d.id) + '" aria-label="Open ' + esc(d.name) + '">👁 Open</button><button type="button" class="gcef-b" data-gcef-a="dl" data-gcef-id="' + esc(d.id) + '" aria-label="Download ' + esc(d.name) + '">⬇ Download</button><button type="button" class="gcef-b" data-gcef-a="pr" data-gcef-id="' + esc(d.id) + '" aria-label="Print ' + esc(d.name) + '">🖨 Print</button></div>'; }).join('') +
       '<div class="gcef-st" data-gcef-st>…</div>' +
       (function(){ try { var rm = myRole() === 'admin' && W._gcPropTerms && W._gcPropTerms.licReminder ? W._gcPropTerms.licReminder() : ''; return rm ? '<div class="m" data-gcef-lic style="color:#b45309">⚠ ' + esc(rm) + '</div>' : ''; } catch (x) { return ''; } })();   /* admin only: the license-by-state reminder */
     status(pid, h);
@@ -233,10 +256,33 @@ D.addEventListener('click', function(ev){
   ev.preventDefault(); ev.stopPropagation();
   var a = b.getAttribute('data-gcef-a'), id = b.getAttribute('data-gcef-id'), k = packet(pid); if (!k) return;
   var d = k.docs.filter(function(x){ return x.id === id; })[0];
+  /* patch PROPFIX (owner 12/4: "I also need to just open these forms here, not only download" · "Change order form didn't download"):
+     👁 Open — the paper in the CRM's own viewer (a full-screen page with ‹ Back, ⬇ Download, 📤 Share, 🖨 Print — no pop-up; on an iPhone
+     the way to see it); a form that is a file (the environmental Word forms) opens and downloads as that file */
+  if (a === 'open') { b.disabled = true; openDoc(pid, k, d).then(function(ok){ b.disabled = false; if (!ok) flash(h, 'That paper could not be opened on this computer.'); }); return; }
+  if (a === 'dl' && d && d.href) { b.disabled = true; fileDl(d).then(function(ok){ b.disabled = false; if (!ok) flash(h, 'That form could not be downloaded — use 👁 Open.'); }); return; }
   if (a === 'dl' || a === 'pr') { b.disabled = true; make(pid, id).then(function(html){ b.disabled = false; if (!html) { flash(h, (d ? d.name : 'That paper') + ' could not be made here (its template did not load on this screen) — open it from 📄 Forms & Documents, or reload and try again.'); return; }   /* patch FIELDPASTE: say what to do */ if (a === 'dl') download(html, fileName(k, d ? d.name : id)); else print(html, d ? d.name : id); }); return; }
   if (a === 'dlall' || a === 'prall') { b.disabled = true; makeAll(pid).then(function(html){ b.disabled = false; if (a === 'dlall') download(html, fileName(k, 'Paperwork')); else print(html, 'Paperwork'); }); return; }
   if (a === 'post') { b.disabled = true; post(pid, k.est.id, { force: true }).then(function(r){ if (!r.ok) flash(h, r.why || r.error || 'Could not post it — try again.'); }); }
 }, true);
+function hrefAbs(u){ try { return new URL(u, location.href).href; } catch (x) { return s(u); } }
+function baseName(u){ return decodeURIComponent(s(u).split('?')[0].split('/').pop() || 'Form'); }
+function openDoc(pid, k, d){
+  if (!d) return Promise.resolve(false);
+  var V = W._gcViewer;
+  if (d.href) { if (!V) return Promise.resolve(false); V.open({ data: hrefAbs(d.href), name: baseName(d.href) }); S.last = 'open ' + d.id; return Promise.resolve(true); }
+  return make(pid, d.id).then(function(html){
+    if (!html) return false;
+    if (V) V.open({ html: html, name: fileName(k, d.name) }); else print(html, d.name);
+    S.last = 'open ' + d.id; return true;
+  });
+}
+function fileDl(d){
+  return W.fetch(hrefAbs(d.href), { cache: 'no-store' }).then(function(r){ if (!r.ok) throw new Error('HTTP ' + r.status); return r.blob(); }).then(function(bl){
+    var u = URL.createObjectURL(bl), a = D.createElement('a'); a.href = u; a.download = baseName(d.href); a.setAttribute('data-gcef-dl', a.download); D.body.appendChild(a); a.click();
+    later(function(){ try { URL.revokeObjectURL(u); a.remove(); } catch (x) {} }, 4000); S.last = 'download ' + a.download; return true;
+  }).then(null, function(x){ warn(x); return false; });
+}
 function flash(h, t){ var m = h.querySelector('[data-gcef-st]'); if (m) { m.className = 'gcef-st warn'; m.textContent = t; } }
 
 /* ── where the card goes: the desk job page (under its header) and the Field job page ── */
@@ -277,7 +323,7 @@ function review(){
 /* rides the CRM's own render (no timer of its own) */
 (function(){ var prev = W.__gcCrmBox; W.__gcCrmBox = function(o){ var r = typeof prev === 'function' ? prev(o) : o; try { wrapDash(); later(function(){ place(); review(); }, 0); } catch (e) {} return r; }; })();
 wrapDash();
-W._gcEstFlow = { packet: packet, make: make, makeAll: makeAll, card: card, place: place, post: post, onSave: onSave, estOf: estOf, download: download, print: print, readyWhy: readyWhy, allowed: allowed, myRole: myRole,
+W._gcEstFlow = { packet: packet, make: make, makeAll: makeAll, open: function(pid, id){ var k = packet(pid); return k ? openDoc(pid, k, k.docs.filter(function(x){ return x.id === id; })[0]) : Promise.resolve(false); },   /* patch PROPFIX */ card: card, place: place, post: post, onSave: onSave, estOf: estOf, download: download, print: print, readyWhy: readyWhy, allowed: allowed, myRole: myRole,
   state: function(){ return { posted: Object.keys(S.posted), log: S.log.slice(-20), last: S.last, review: REVIEW }; } };
 try { console.log('[GC] 📄 Paperwork packet + estimate → customer portal (patch ESTFLOW) — _gcEstFlow'); } catch (e) {}
 })();
