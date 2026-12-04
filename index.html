@@ -106512,7 +106512,7 @@ window._gcPayrollCheck = async function(){
 
   listOf('projects').forEach(function(p){
     if(!p) return;
-    var contract=n2(p.contract||p.contractAmount||p.amount);
+    var contract=window._gcAcctTotal?n2(window._gcAcctTotal(p)):n2(p.contract||p.contractAmount||p.amount);   /* patch CONTRACTAMT: signed contract + signed COs */
     if(contract<=0) return;
     var got=collectedFor(p.id);
     var st=low(p.status);
@@ -106529,7 +106529,7 @@ window._gcPayrollCheck = async function(){
     if(!p) return;
     var st=low(p.status);
     if(st!=='completed' && st!=='complete') return;
-    var contract=n2(p.contract||p.contractAmount||p.amount);
+    var contract=window._gcAcctTotal?n2(window._gcAcctTotal(p)):n2(p.contract||p.contractAmount||p.amount);   /* patch CONTRACTAMT */
     if(contract<=0) return;
     if(collectedFor(p.id) < contract-1) return;
     var has=queue.some(function(q){ return q && String(q.pid)===String(p.id) && /commission/i.test(q.kind||q.type||''); });
@@ -269980,6 +269980,13 @@ var RELEASE_AT = '2026-12-04T04:30:00Z';   /* this release: papers, signatures a
 var SINCE = +W.__GC_CAMT_SINCE__ || Date.parse(RELEASE_AT);
 function ts(v){ var t = Date.parse(s(v)); return isFinite(t) ? t : 0; }
 function isNewEvent(at){ return ts(at) >= SINCE; }
+/* BACKFILL (owner 12/4 later: "shouldn't contracts and signed estimates be updating the contract prices — especially for the Head
+   Start ones — make that live asap"): a job that is real work (active / approved / on hold / completed — never bidding, estimating,
+   lost, cancelled or archived) takes its SIGNED papers whenever they were signed. An admin's computer reads the older ones, in
+   small batches; a typed amount and an admin's override are never overwritten. */
+var BFST = /^(active|approved|on[ _-]?hold|completed?|closed|done|in[ _-]?progress)$/i;
+function wide(p){ return !!p && !isDead(p) && BFST.test(stOf(p)); }
+function fresh(p, at){ return wide(p) || isNewEvent(at); }
 function isNewJob(p){
   if (!p) return false;
   if (p.contractOverride) return true;
@@ -270048,29 +270055,39 @@ function docAt(d){ return s(d && (d.signedAt || d.uploadedAt || d.savedAt || d.c
    contract sum next to them was thrown away. Here: whole words only, a ranked list of labels, and two different amounts for the same
    label rank → not sure (❓), never a guess. */
 var LABELS = [
-  /\b(?:original\s+)?contract\s+(?:sum|price|amount|total|value)\b|\btotal\s+contract(?:\s+(?:sum|price|amount|value))?\b|\blump\s+sum(?:\s+(?:price|amount|of))?\b|\b(?:the\s+)?sum\s+of\b/i,
-  /\b(?:proposal|estimate|bid|quote|project|job)\s+(?:total|amount|price)\b|\btotal\s+(?:proposal|estimate|bid|price|project(?:\s+(?:cost|price))?|investment|amount|cost|due\s+at\s+signing)\b|\bgrand\s+total\b|\bpurchase\s+order\s+(?:total|amount|value)\b|\bpo\s+(?:total|amount)\b/i,
+  /\b(?:original\s+|adjusted\s+|revised\s+)?contract\s+(?:sum|price|amount|total|value)\b|\btotal\s+(?:contract|agreement)(?:\s+(?:sum|price|amount|value))?\b|\bamount\s+of\s+(?:the\s+|this\s+)?(?:contract|agreement)\b|\bguaranteed\s+maximum\s+price\b|\bGMP\b|\blump\s+sum(?:\s+(?:price|amount|of))?\b|\b(?:the\s+)?sum\s+of\b/i,
+  /\b(?:proposal|estimate|bid|quote|project|job|award)\s+(?:total|amount|price)\b|\bamount\s+of\s+(?:the\s+)?award\b|\btotal\s+(?:proposal|estimate|bid|price|project(?:\s+(?:cost|price))?|investment|amount|cost|due\s+at\s+signing|po|purchase\s+order)(?:\s+(?:amount|value|total))?\b|\bgrand\s+total\b|\bpurchase\s+order\s+(?:total|amount|value)\b|\bpo\s+(?:total|amount|value)\b|\bnot\s+to\s+exceed\b/i,
   /^\s*total\b|\btotal\s*:/i
 ];
-var BAD = /\b(?:insurance|limits?|occurrence|aggregate|liquidated|per\s+day|per\s+diem|retainage|deductible|bond|penalty|unit\s+price|allowances?|deposit|down\s*payment|sub-?\s*total|tax|balance|paid|change\s+order|hourly|rate|per\s+(?:sf|sq|lf|ea|hour|hr|unit|each)|optional|alternate|credit)\b/i;
+/* "not this number": whole words only (the old reader matched "rate" inside separate / corporate, "limit" inside limited) */
+var BAD = /\b(?:insurance|limits?|occurrences?|aggregate|liquidated|per\s+day|per\s+diem|retainage|deductibles?|bonds?|penalty|unit\s+prices?|allowances?|deposits?|down\s*payment|sub-?\s*totals?|tax(?:es)?|balance|paid|change\s+orders?|hourly|rates?|per\s+(?:sf|sq|lf|ea|hour|hr|unit|each)|optional|alternates?|credits?|contractor'?s\s+fee|fee)\b/i;
 var MONEY = /\$\s?\d[\d,]*(?:\.\d{1,2})?|\b\d{1,3}(?:,\d{3})+(?:\.\d{2})?\b/g;
 function moneyIn(t){ var m, out = []; MONEY.lastIndex = 0; while ((m = MONEY.exec(t))) { var after = t.slice(m.index + m[0].length, m.index + m[0].length + 12); if (/^\s*(\/|per\b|each\b|ea\b|sf\b|lf\b|hr\b|%)/i.test(after)) continue; var v = num(m[0]); if (v >= 100 && v < 1e9) out.push(r2(v)); } return out; }
 var SIG_RX = /\/s\/\s*\S|\b(?:[Ss]igned|[Aa]ccepted|[Aa]pproved)\s+(?:[Aa]nd\s+[Aa]greed\s+)?[Bb]y\s*:?\s*(?:\/s\/\s*)?[A-Z][a-z]|\b(?:digitally|electronically)\s+signed\b|\bsigned\s+in\s+the\s+customer\s+portal\b/;
 function readText(text){
   var t = String(text || ''), sig = SIG_RX.test(t);
   var lines = t.split(/\n+/).map(function(l){ return l.replace(/\s+/g, ' ').trim(); }).filter(Boolean);
-  if (!lines.length) return { unsure: true, why: 'no text in the file (a scan?)', sig: false };
+  if (!lines.length || !/[a-z]{3}/i.test(t)) return { unsure: true, why: 'no text in the file (a scan?)', sig: false };
   var tiers = [[], [], []];
   lines.forEach(function(l, i){
     for (var k = 0; k < LABELS.length; k++) {
-      var m = LABELS[k].exec(l); if (!m) continue;
-      var head = l.slice(Math.max(0, m.index - 30), m.index + m[0].length);
-      if (BAD.test(head)) return;
-      var tail = l.slice(m.index + m[0].length, m.index + m[0].length + 180), vs = moneyIn(tail);
-      if (!vs.length && i + 1 < lines.length && lines[i + 1].length < 120 && !LABELS[0].test(lines[i + 1]) && !BAD.test(lines[i + 1])) vs = moneyIn(lines[i + 1]);
-      if (!vs.length) return;
-      tiers[k].push({ v: vs[0], label: m[0].replace(/\s+/g, ' ').trim() });
-      return;
+      var rx = new RegExp(LABELS[k].source, 'gi'), m, got = false, guard = 0;
+      while ((m = rx.exec(l)) && guard++ < 50) {   /* every label on the line (a PDF can come out as one long line) */
+        if (!m[0]) { rx.lastIndex++; continue; }
+        var pre = l.slice(0, m.index), cut = Math.max(pre.lastIndexOf('§'), pre.lastIndexOf('. '), pre.lastIndexOf('; '), m.index - 80, 0);   /* the clause the label is in: "Alternates, if any, included in the Contract Sum: …" */
+        var head = l.slice(cut, m.index + m[0].length);
+        if (BAD.test(head)) continue;
+        /* the words after the label: the rest of the line and, when a PDF wrapped the sentence, the next lines — up to the next "§",
+           never into a line about insurance / alternates / allowances … (a table: the amount in the next cell / line) */
+        var flow = l.slice(m.index + m[0].length);
+        for (var j = i + 1; j < lines.length && flow.length < 200; j++) { if (BAD.test(lines[j]) || LABELS[0].test(lines[j]) && j > i + 1) break; flow += ' ' + lines[j]; }
+        var sec = flow.indexOf('§'); if (sec >= 0) flow = flow.slice(0, sec);
+        var t1 = 180; while (t1 < flow.length && /[\d,.$ ]/.test(flow.charAt(t1))) t1++;   /* never cut an amount in two */
+        var tail = flow.slice(0, t1), vs = moneyIn(tail);
+        if (!vs.length) continue;
+        tiers[k].push({ v: vs[0], label: m[0].replace(/\s+/g, ' ').trim() }); got = true;
+      }
+      if (got) return;
     }
   });
   for (var k = 0; k < tiers.length; k++) {
@@ -270079,6 +270096,13 @@ function readText(text){
     var keys = Object.keys(dist);
     if (keys.length === 1) return { amount: dist[keys[0]].v, label: dist[keys[0]].label, conf: 3 - k, sig: sig };
     return { unsure: true, why: keys.length + ' different amounts for "' + tiers[k][0].label + '"', sig: sig };
+  }
+  /* no label: the largest amount in the paper when it stands on one of its last lines (a total at the foot of a table / the page) */
+  var all = [], foot = [];
+  lines.forEach(function(l, i){ if (BAD.test(l)) return; var v = moneyIn(l); all = all.concat(v); if (i >= lines.length - 5) foot = foot.concat(v); });
+  if (foot.length) {
+    var mx = Math.max.apply(null, all), fm = Math.max.apply(null, foot);
+    if (fm === mx && all.filter(function(v){ return v === mx; }).length >= 1) return { amount: mx, label: 'the amount on the last lines', conf: 1, sig: sig };
   }
   return { unsure: true, why: 'no labelled total in the file', sig: sig };
 }
@@ -270117,17 +270141,17 @@ function skipped(p, x){ return arr(p.contractSkip).indexOf(srcKey(x)) >= 0; }
 /* the signed base papers of a job, newest first: { kind, file, docId|estId|rid, amount|null, at, by, why } */
 function signedSources(p, docs, reads){
   var out = [], pid = s(p.id);
-  if (p.contractSigned && num(p.contractSigned.amount) > 0 && isNewEvent(p.contractSigned.at)) out.push({ kind: 'portal', rid: s(p.contractSigned.rid), file: s(p.contractSigned.file || p.contractSigned.title) || 'signed in the customer portal', amount: r2(p.contractSigned.amount), at: s(p.contractSigned.at), by: s(p.contractSigned.by) });
-  else if (low(p.contractStatus) === 'signed' && p.contractSetFrom && num(p.contractSetFrom.amount) > 0 && isNewEvent(p.contractSignedAt || p.contractSetFrom.at)) out.push({ kind: 'portal', rid: s(p.contractSetFrom.estId), file: 'signed in the customer portal', amount: r2(p.contractSetFrom.amount), at: s(p.contractSignedAt || p.contractSetFrom.at), by: s(p.contractSignedBy) });
+  if (p.contractSigned && num(p.contractSigned.amount) > 0 && fresh(p, p.contractSigned.at)) out.push({ kind: 'portal', rid: s(p.contractSigned.rid), file: s(p.contractSigned.file || p.contractSigned.title) || 'signed in the customer portal', amount: r2(p.contractSigned.amount), at: s(p.contractSigned.at), by: s(p.contractSigned.by) });
+  else if (low(p.contractStatus) === 'signed' && p.contractSetFrom && num(p.contractSetFrom.amount) > 0 && fresh(p, p.contractSignedAt || p.contractSetFrom.at)) out.push({ kind: 'portal', rid: s(p.contractSetFrom.estId), file: 'signed in the customer portal', amount: r2(p.contractSetFrom.amount), at: s(p.contractSignedAt || p.contractSetFrom.at), by: s(p.contractSignedBy) });
   if (p.estSigned && num(p.estSigned.amount) > 0) out.push({ kind: 'marked', estId: s(p.estSigned.estId), file: s(p.estSigned.file) || 'estimate marked signed', amount: r2(p.estSigned.amount), at: s(p.estSigned.at), by: s(p.estSigned.by) });
-  estList().forEach(function(e){ if (e && s(e.pid) === pid && e._isDraft !== true && estSigned(e) && estTotal(e) > 0 && isNewEvent(e.contractSignedAt || e.signedAt)) out.push({ kind: 'estimate', estId: s(e.id), file: 'estimate ' + (s(e.num || e.po) ? '#' + s(e.num || e.po) : s(e.name)), amount: estTotal(e), at: s(e.contractSignedAt || e.signedAt || e.savedAt), by: s(e.signedBy || e.contractSignedBy) }); });
+  estList().forEach(function(e){ if (e && s(e.pid) === pid && e._isDraft !== true && estSigned(e) && estTotal(e) > 0 && fresh(p, e.contractSignedAt || e.signedAt)) out.push({ kind: 'estimate', estId: s(e.id), file: 'estimate ' + (s(e.num || e.po) ? '#' + s(e.num || e.po) : s(e.name)), amount: estTotal(e), at: s(e.contractSignedAt || e.signedAt || e.savedAt), by: s(e.signedBy || e.contractSignedBy) }); });
   arr(docs).forEach(function(d){
     var r0 = reads[s(d.id)];   /* a paper a person posted or applied (📄 Post job files / ↻ Read job documents → Apply) after the release is a new event, whatever its upload date */
-    if (docPid(d) !== pid || docKind(d) !== 'base' || !(isNewEvent(docAt(d)) || (r0 && r0.via === 'post' && isNewEvent(r0.at)))) return;
+    if (docPid(d) !== pid || docKind(d) !== 'base' || !(fresh(p, docAt(d)) || (r0 && r0.via === 'post' && isNewEvent(r0.at)))) return;
     if (s(d.source) === 'portal-signature' || s(d.signRequestId)) return;   /* the portal's own signed copy: the signature above already counts it */
     var rd = reads[s(d.id)] || null;
     if (!(docSignedMark(d) || (rd && rd.sig))) return;
-    out.push({ kind: 'doc', docId: s(d.id), file: docName(d), amount: rd && !rd.u && rd.a > 0 ? rd.a : null, unsure: !!(rd && rd.u), why: rd && rd.w, unread: !rd, at: docAt(d), by: s(d.signedBy || d.by || d.uploadedBy) });
+    out.push({ kind: 'doc', docId: s(d.id), file: docName(d), amount: rd && !rd.u && rd.a > 0 ? rd.a : null, unsure: !!(rd && rd.u), why: rd && rd.w, unread: !rd, at: docAt(d), by: s(d.signedBy || d.by || d.uploadedBy), via: rd && rd.via === 'post' ? 'post' : '' });
   });
   out = out.filter(function(x){ return !skipped(p, x); });
   /* the same paper twice (the portal's signed copy + the request): one */
@@ -270162,7 +270186,7 @@ function plan(p, docs){
   var sig = signedSources(p, docs, reads), cur = curContract(p), typed = isTyped(p);
   o.signed = sig; o.typed = typed; o.cur = cur;
   var withAmt = sig.filter(function(x){ return x.amount != null; });
-  o.unread = arr(docs).filter(function(d){ return docPid(d) === o.pid && docKind(d) === 'base' && readable(d) && !reads[s(d.id)] && isNewEvent(docAt(d)); });
+  o.unread = arr(docs).filter(function(d){ return docPid(d) === o.pid && docKind(d) === 'base' && readable(d) && !reads[s(d.id)] && fresh(p, docAt(d)); });
   var top = withAmt[0] || null;
   if (top) {
     o.top = top; o.others = sig.filter(function(x){ return x !== top; });
@@ -270175,8 +270199,8 @@ function plan(p, docs){
     var est = estimateOf(p, docs, reads);
     if (est && est.isNew && Math.abs(num(p.estValue) - est.amount) >= 0.01 && !(p._fe && p._fe.estValue && !p.estimateFrom)) { o.act = 'estimate'; o.est = est; }
     else if (est) o.est = est;
-    if (counts(p) && !(cur > 0) && !ovr(p)) o.hint = 'add';
   }
+  if (counts(p) && !(cur > 0) && !ovr(p) && !withAmt.length && !sig.some(function(x){ return x.unsure; })) o.hint = 'add';   /* nothing signed read yet (a paper waiting to be read keeps the hint) */
   return o;
 }
 
@@ -270194,7 +270218,8 @@ async function apply(p, o, by){
   var pid = s(p.id);
   if (o.act === 'fill') {
     var t = o.top, st = isPipe(p) ? 'active' : s(p.status), now = { contract: t.amount, status: st };
-    var e = entry(p, 'signed', t, now, by);
+    var old = wide(p) && !isNewEvent(t.at) && t.via !== 'post';   /* BACKFILL: a paper signed before the release, on a real-work job */
+    var e = entry(p, old ? 'backfill' : 'signed', t, now, by); if (old) e.why = 'auto: past signed paper';
     if (t.kind === 'portal' && !p.contractFrom && p.contractSigned && p.contractSigned.was) e.was = Object.assign({}, e.was, p.contractSigned.was);   /* the portal turned it green a moment ago: undo goes back to before the signature */
     var patch = { contract: t.amount, contractFrom: { kind: t.kind, file: t.file, docId: s(t.docId), estId: s(t.estId), rid: s(t.rid), amount: t.amount, at: e.at, by: e.by, signedAt: s(t.at), signedBy: s(t.by), via: 'contractamt', others: arr(o.others).map(function(x){ return { file: x.file, amount: x.amount }; }).slice(0, 6) }, contractLog: logOf(p).concat([e]) };
     if (st !== s(p.status)) { patch.status = st; patch.statusChangedAt = e.at; patch.statusLog = stLog(p, st, 'signed: ' + t.file); if (!s(p.soldAt)) patch.soldAt = s(t.at) || e.at; }
@@ -270214,6 +270239,7 @@ async function apply(p, o, by){
 /* read the job's unread base papers (once each; kept on the job) */
 async function readJob(p, docs, budget){
   var o = plan(p, docs), L = o.unread || [], got = {}, n = 0;
+  if (!budget.bf) L = L.filter(function(d){ return isNewEvent(docAt(d)); });   /* papers from before the release: only in a backfill batch (an admin's computer) */
   if (!L.length || o.act === 'dead') return 0;
   for (var i = 0; i < L.length && budget.left > 0; i++) {
     var d = L[i]; budget.left--;
@@ -270241,7 +270267,7 @@ async function run(o){
   S.busy = true; S.runs++; var out = [];
   try {
     var docs = arr(await docsList()).filter(function(d){ return d && d.deleted !== true && d._deleted !== true; });
-    var budget = { left: o.reads || 30 }, by = o.by || myName();
+    var budget = { left: o.reads != null ? o.reads : 30 }, by = o.by || myName();
     var jobs = arr(crm().projects).filter(function(p){ return p && p.id != null && !isDead(p); });
     for (var i = 0; i < jobs.length; i++) {
       var p = projById(jobs[i].id); if (!p) continue;
@@ -270259,6 +270285,100 @@ async function run(o){
 }
 /* again when the jobs or their papers changed (called from the Projects list / the job page as they are drawn) */
 var kickT = null;
+/* ── BACKFILL: the signed papers already on real-work jobs (an admin's computer: by itself once per load, or 💎 → 📄 Fill contracts
+   from signed papers). Small batches with a pause between them — reads only, and only until every paper was read once (the answer
+   is kept on the job); no timer keeps asking the cloud. The Head Start (CDI) jobs go first. ── */
+var BF = { running: false, started: false, batches: 0, read: 0, left: 0, line: '', sum: '', counts: null, at: '' };
+var BATCH = 8, PAUSE = 4000, PRIO = ['C890', 'Y744', 'P714', 'D166', 'O875'];
+function wait(ms){ return new Promise(function(r){ ST.call(W, r, ms); }); }
+function esc(v){ return s(v).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function prio(p){ var po = s(p.autoPO || p.po).toUpperCase(), i = PRIO.indexOf(po); if (i >= 0) return i; return /head\s*start|\bcdi\b/i.test(s(p.name) + ' ' + s(p.client) + ' ' + s(p.company)) ? 10 : 100; }
+function liveDocs(docs){ return arr(docs).filter(function(d){ return d && d.deleted !== true && d._deleted !== true; }); }
+function bfPending(docs){
+  return arr(crm().projects).filter(function(p){ return wide(p) && plan(p, docs).unread.length; })
+    .sort(function(a, b){ return (prio(a) - prio(b)) || s(a.name).localeCompare(s(b.name)); });
+}
+function bfCounts(docs){
+  var c = { filled: 0, unsure: 0, typed: 0 };
+  arr(crm().projects).forEach(function(p){
+    if (!wide(p) || ovr(p)) return;
+    var o = plan(p, docs);
+    if (logOf(p).some(function(x){ return x.how === 'backfill' && !x.undone; })) c.filled++;
+    if (o.act === 'ask') c.typed++;
+    else if (o.unsure && !o.top && !(curContract(p) > 0)) c.unsure++;
+  });
+  return c;
+}
+function sumLine(c){ return c.filled + ' filled · ' + c.unsure + ' ❓ unreadable · ' + c.typed + ' typed kept'; }
+async function backfill(opt){
+  opt = opt || {};
+  if (!isAdmin() || typeof W._gcxPatchJob !== 'function') return null;
+  if (BF.running) return BF;
+  BF.running = true; BF.started = true; BF.line = 'Looking at the jobs…'; paintBF();
+  try {
+    for (var b = 0; b < 500; b++) {
+      while (S.busy) await wait(300);
+      var docs = liveDocs(await docsList()), L = bfPending(docs);
+      BF.left = L.length;
+      if (!L.length) break;
+      var budget = { left: opt.batch || BATCH, bf: true }, n = 0;
+      S.busy = true;
+      try {
+        for (var i = 0; i < L.length && budget.left > 0; i++) {
+          var p = projById(L[i].id); if (!p) continue;
+          BF.line = 'Reading ' + s(p.name) + (s(p.autoPO || p.po) ? ' (' + s(p.autoPO || p.po) + ')' : '') + '… ' + L.length + ' job' + (L.length === 1 ? '' : 's') + ' to go'; paintBF();
+          try { n += await readJob(p, docs, budget); } catch (e) { S.errs++; warn(e); }
+        }
+      } finally { S.busy = false; }
+      BF.read += n; BF.batches++;
+      await run({ reads: 0, by: myName() });
+      BF.counts = bfCounts(liveDocs(await docsList())); BF.sum = sumLine(BF.counts); paintBF();
+      if (!n) break;   /* nothing could be read: stop (never loop) */
+      await wait(opt.pause != null ? opt.pause : PAUSE);
+    }
+    await run({ reads: 0, by: myName() });
+  } catch (e) { S.errs++; warn(e); }
+  finally {
+    BF.running = false; BF.at = nowIso();
+    BF.counts = bfCounts(liveDocs(await docsList())); BF.sum = sumLine(BF.counts);
+    BF.line = '✓ Done — ' + BF.read + ' paper' + (BF.read === 1 ? '' : 's') + ' read.'; paintBF();
+  }
+  return BF;
+}
+/* the small panel (no pop-up, no overlay): a progress line and the summary */
+function paintBF(open){
+  var el = D.getElementById('gc-ca-bf');
+  if (!el) {
+    if (!open || !D.body) return;
+    el = D.createElement('div'); el.id = 'gc-ca-bf'; el.setAttribute('data-gc-keep', '1');
+    el.style.cssText = 'position:fixed;left:12px;bottom:calc(12px + env(safe-area-inset-bottom,0px));z-index:2147482000;width:min(320px,calc(100vw - 24px));background:#fff;color:#1f2937;border:1px solid #cbd5e1;border-radius:10px;padding:8px 10px;font:12.5px Inter,-apple-system,Segoe UI,Arial,sans-serif;box-shadow:0 6px 18px rgba(15,23,42,.18)';
+    el.addEventListener('click', function(ev){
+      var t = ev.target.closest && ev.target.closest('[data-bf]'); if (!t) return;
+      var k = t.getAttribute('data-bf'); if (k === 'x') el.remove(); else if (k === 'go') backfill();
+    });
+    D.body.appendChild(el);
+  }
+  var b = 'style="border:1px solid #cbd5e1;background:#f8fafc;border-radius:6px;padding:3px 8px;font:600 12px inherit;cursor:pointer;color:#1f2937"';
+  el.innerHTML = '<div style="display:flex;justify-content:space-between;gap:8px;align-items:center"><b>📄 Fill contracts from signed papers</b><button type="button" data-bf="x" ' + b + '>✕</button></div>' +
+    '<div data-bf-line style="color:#475569;margin-top:4px">' + esc(BF.line || 'Reads the signed papers on active / approved / on-hold / completed jobs (Head Start first). A typed contract or an admin\'s override is never changed.') + '</div>' +
+    (BF.sum ? '<div data-bf-sum style="margin-top:4px;font-weight:600">' + esc(BF.sum) + '</div>' : '') +
+    '<div style="margin-top:6px"><button type="button" data-bf="go" ' + b + (BF.running ? ' disabled' : '') + '>' + (BF.running ? 'Working…' : '▶ Fill now') + '</button></div>';
+}
+/* 💎 menu item (admins, by role) */
+function hubItem(panel){
+  try {
+    if (!panel) { var all = D.querySelectorAll('.gc-hub-panel'); for (var i = 0; i < all.length; i++) if (all[i].getClientRects().length) { panel = all[i]; break; } }
+    if (!panel || !isAdmin() || panel.querySelector('#gc-ca-bf-hub')) return;
+    var it = D.createElement('div'); it.id = 'gc-ca-bf-hub'; it.className = 'gc-hub-item'; it.setAttribute('data-label', 'Fill contracts from signed papers');
+    it.style.cssText = 'display:flex;align-items:center;gap:10px;padding:10px;border-radius:6px;cursor:pointer;font-size:13px;font-weight:600;color:#0f172a;border-bottom:1px solid #f1f5f9;';
+    it.innerHTML = '<span class="gc-hub-icon" style="font-size:18px">📄</span><span>Fill contracts from signed papers</span>';
+    it.onclick = function(){ paintBF(true); backfill(); };
+    var z = panel.querySelector('#gc-zipimp-hub');
+    if (z && z.parentNode === panel) panel.insertBefore(it, z.nextSibling); else panel.appendChild(it);
+  } catch (e) { warn(e); }
+}
+if (D && typeof D.addEventListener === 'function') D.addEventListener('gc-hub-open', function(e){ var p = e && e.detail && e.detail.panel; hubItem(p); ST.call(W, function(){ hubItem(p); }, 300); });
+
 /* a paper saved on any job (Files & Docs, 📄 Post job files, the field app, the portal's signed copy) is saved through idbSet('projectDocs') */
 function hookDocs(){
   var f = W.idbSet; if (typeof f !== 'function' || f.__gcCA) return;
@@ -270278,7 +270398,7 @@ function kick(){
 }
 /* once at load: when the jobs are on the page */
 (function first(n){
-  if (arr(crm().projects).length && typeof W._gcxPatchJob === 'function' && myEmail()) { kick(); return; }
+  if (arr(crm().projects).length && typeof W._gcxPatchJob === 'function' && myEmail()) { kick(); ST.call(W, function(){ if (isAdmin() && !BF.started) backfill({ auto: true }); }, W.__GC_CAMT_BF_DELAY__ != null ? +W.__GC_CAMT_BF_DELAY__ : 20000); return; }   /* BACKFILL: once, on an admin's first load */
   if (n < 120) ST.call(W, function(){ first(n + 1); }, 1000);   /* looks at this page only (no cloud request) and stops */
 })(0);
 
@@ -270307,7 +270427,7 @@ async function markSigned(pid){
 }
 async function undo(pid){
   var p = projById(pid); if (!p || !isAdmin()) return false;
-  var L = logOf(p), i = L.length - 1; while (i >= 0 && (L[i].undone || !/^(signed|signed-no-amount|used|estimate)$/.test(L[i].how))) i--;
+  var L = logOf(p), i = L.length - 1; while (i >= 0 && (L[i].undone || !/^(signed|signed-no-amount|used|estimate|backfill)$/.test(L[i].how))) i--;
   if (i < 0) return false;
   var x = L[i], at = nowIso(), by = myName(), patch = {};
   L = L.slice(); L[i] = Object.assign({}, x, { undone: { at: at, by: by } });
@@ -270371,7 +270491,7 @@ function ovPanel(pid, anchor){
 }
 
 /* ── what the Projects list shows (React: e = the jsx runtime, u = the theme) ── */
-function lastFill(p){ var L = logOf(p); for (var i = L.length - 1; i >= 0; i--) { if (L[i].how === 'undo') return null; if (!L[i].undone && /^(signed|signed-no-amount|used|estimate)$/.test(L[i].how)) return L[i]; } return null; }
+function lastFill(p){ var L = logOf(p); for (var i = L.length - 1; i >= 0; i--) { if (L[i].how === 'undo') return null; if (!L[i].undone && /^(signed|signed-no-amount|used|estimate|backfill)$/.test(L[i].how)) return L[i]; } return null; }
 function btn(e, label, title, fn, attr){
   var pr = { type: 'button', title: title, style: { background: 'none', border: '1px solid #cbd5e1', borderRadius: 4, padding: '0 5px', margin: '2px 3px 0 0', fontSize: 10, cursor: 'pointer', color: '#334155', lineHeight: '16px' },
     onClick: function(ev){ try { ev.stopPropagation(); ev.preventDefault(); } catch (x) {} fn(); } };
@@ -270440,7 +270560,7 @@ function autoMoved(p, to){
   return !!(a || b || c);
 }
 W._gcCAmt = { run: run, override: override, since: function(){ return SINCE; }, isNewJob: isNewJob, plan: function(p, docs){ return plan(p, docs || docsNow()); }, read: readText, cell: cell, breakdown: breakdown, use: use, keep: keep, undo: undo, markSigned: markSigned,
-  typed: isTyped, counts: counts, kind: docKind, signedMark: docSignedMark, kick: kick, autoMoved: autoMoved, posted: posted, state: function(){ return { busy: S.busy, runs: S.runs, last: S.last, errs: S.errs, lastRun: S.lastRun, docs: S.docs }; } };
+  typed: isTyped, counts: counts, kind: docKind, signedMark: docSignedMark, kick: kick, autoMoved: autoMoved, posted: posted, backfill: backfill, bf: function(){ return Object.assign({}, BF); }, panel: function(){ paintBF(true); }, wide: wide, state: function(){ return { busy: S.busy, runs: S.runs, last: S.last, errs: S.errs, lastRun: S.lastRun, docs: S.docs }; } };
 })();
 </script>
 <script>

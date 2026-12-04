@@ -62,7 +62,7 @@ cset('users', [{ id: 'u1', name: 'Nick Gray', email: NICK, role: 'Admin', payTyp
 const NOW = new Date().toISOString(), T0 = Date.now() - 60000;   /* the release moment for this run (window.__GC_CAMT_SINCE__) */
 const J = (id, name, status, extra) => Object.assign({ id, name, client: 'Sample Client ' + id, address: id + ' Sample Rd, Memphis, TN 38103', autoPO: 'Q' + id, po: 'Q' + id, type: 'Residential Reno', pm: 'Demo PM', status, contract: '', created: NOW.slice(0, 10), createdAt: NOW, updatedAt: NOW, savedAt: NOW }, extra || {});
 const PAST = { created: '2026-11-01', createdAt: '2026-11-01T15:00:00.000Z', updatedAt: ago(3), savedAt: ago(3) };   /* jobs made before the release */
-const PAST_IDS = ['O8', 'O9', 'O5', 'J10', 'J11', 'J12'];
+const PAST_IDS = ['O8', 'O9', 'O5', 'J10', 'J11', 'J12', 'B1', 'B2', 'B3', 'B4'];   /* B5's signed estimate needs no reading: it is filled on load (checked in 12) */
 cset('projects', [
   J('J1', 'Sample Estimate Job', 'estimating'),
   J('PSAMPLE1', 'Sample Portal Job', 'estimating'),
@@ -81,14 +81,22 @@ cset('projects', [
   J('O5', 'Sample Old Typed Bid Job', 'bidding', Object.assign({ contract: 25000 }, PAST)),
   J('J10', 'Sample Lost Job', 'lost', PAST),
   J('J11', 'Sample Archived Job', 'active', Object.assign({ archived: true, archivedAt: ago(5) }, PAST)),
-  J('J12', 'Sample Cancelled Job', 'cancelled', PAST)]);
+  J('J12', 'Sample Cancelled Job', 'cancelled', PAST),
+  /* BACKFILL: past real-work jobs and their papers */
+  J('B1', 'Sample Old Typed Job', 'completed', Object.assign({ contract: 50000 }, PAST)),
+  J('B2', 'Sample Old Unsigned Job', 'on_hold', PAST),
+  J('B3', 'Sample Old Scan Job', 'active', PAST),
+  J('B4', 'Head Start - Sample Center', 'approved', Object.assign({ client: 'Sample CDI Head Start', autoPO: 'QB4', po: 'QB4' }, PAST)),
+  J('B5', 'Sample Old Estimate Job', 'active', PAST)]);
 const ESTS = [
   { id: 'EST1', pid: 'J1', name: 'Sample kitchen', num: '1001', status: 'bidding', totalCharge: 48250, savedAt: NOW, date: NOW.slice(0, 10), lines: [] },
   { id: 'EST_PS', pid: 'PSAMPLE1', name: 'Sample portal kitchen', num: '1002', status: 'bidding', totalCharge: 61000, savedAt: NOW, date: NOW.slice(0, 10), lines: [] },
   { id: 'EST16', pid: 'J16', name: 'Sample override', num: '1016', status: 'bidding', totalCharge: 70000, savedAt: NOW, date: NOW.slice(0, 10), lines: [] },
+  { id: 'ESTB5', pid: 'B5', name: 'Sample old signed', num: '0505', status: 'signed', signedAt: '2026-10-20T15:00:00.000Z', totalCharge: 33000, savedAt: '2026-10-20T15:00:00.000Z', date: '2026-10-20', lines: [] },
   { id: 'ESTO9', pid: 'O9', name: 'Sample old bid', num: '0909', status: 'bidding', totalCharge: 15000, savedAt: '2026-11-02T15:00:00.000Z', date: '2026-11-02', lines: [] }];
 cset('estimates', ESTS);
 cset('cos', [
+  { id: 'COB5', pid: 'B5', num: 'CO-1', desc: 'Sample old extra', amt: 2000, status: 'approved', customerSigned: true, date: '2026-10-25' },
   { id: 'CO4A', pid: 'J4', num: 'CO-1', desc: 'Extra outlets', amt: 5000, status: 'approved', customerSigned: true, date: '2026-11-20' },
   { id: 'CO4B', pid: 'J4', num: 'CO-2', desc: 'Upgrade tile', amt: 2000, status: 'pending', date: '2026-11-21' },
   { id: 'CO_PS1', pid: 'PSAMPLE1', num: 'CO-1', desc: 'Sample pantry shelves', amt: 3500, status: 'pending', date: '2026-11-25', createdAt: '2026-11-25T15:00:00.000Z' },
@@ -104,8 +112,17 @@ cset('projectDocs', [
   doc('D9', 'O9', 'Contracts', 'Sample Bid Contract SIGNED.pdf', pdfOf('Construction Contract', ['Contract price: $66,000.00'])),
   doc('D10', 'J10', 'Contracts', 'Sample Lost Contract SIGNED.pdf', pdfOf('Construction Contract', ['Contract Sum: $11,000.00'])),
   doc('D11', 'J11', 'Contracts', 'Sample Archived Contract SIGNED.pdf', pdfOf('Construction Contract', ['Contract Sum: $12,000.00'])),
-  doc('D12', 'J12', 'Contracts', 'Sample Cancelled Contract SIGNED.pdf', pdfOf('Construction Contract', ['Contract Sum: $13,000.00']))]);
-const PAST_F = ['id', 'status', 'contract', 'contractAmount', 'estValue', 'contractFrom', 'estimateFrom', 'contractLog', 'contractDocReads', 'contractSigned', 'statusLog', 'statusChangedAt', 'archived', 'contractOverride', 'soldAt'];
+  doc('D12', 'J12', 'Contracts', 'Sample Cancelled Contract SIGNED.pdf', pdfOf('Construction Contract', ['Contract Sum: $13,000.00'])),
+  doc('DB1', 'B1', 'Contracts', 'Signed Contract - Sample B1.pdf', pdfOf('Construction Contract', ['Contract Sum: $52,000.00'])),
+  doc('DB2', 'B2', 'Contracts', 'Proposal - Sample B2.pdf', pdfOf('Proposal', ['Proposal total: $30,000.00'])),
+  doc('DB3', 'B3', 'Contracts', 'Agreement - Sample B3 - signed.pdf', BLANK),
+  doc('DB4', 'B4', 'Contracts', 'CDI Contract - Sample Center - SIGNED BY GRAYCO.pdf', pdfOf('AIA Document A101 - Standard Form of Agreement Between Owner and Contractor', ['ARTICLE 4 CONTRACT SUM',
+    '§ 4.1 The Owner shall pay the Contractor the Contract Sum in current funds for the Contractor\'s performance of the Contract. The Contract Sum shall be Two Hundred Ten Thousand Dollars and Zero Cents ($ 210,000.00 ), subject to additions and deductions as provided in the Contract Documents.',
+    '§ 4.2.1 Alternates, if any, included in the Contract Sum: Alt 1 Playground fence $4,500.00', '§ 4.3 Allowances, if any, included in the Contract Sum: Electrical $5,000.00',
+    'Insurance: general liability limit $1,000,000 per occurrence, $2,000,000 aggregate']))]);
+const PAST_F = ['id', 'contract', 'contractAmount', 'estValue', 'contractFrom', 'estimateFrom', 'contractLog', 'contractDocReads', 'contractSigned', 'contractSignedAt', 'contractOverride', 'soldAt'];   /* what CONTRACTAMT writes (other modules may move a stage or archive a lost job) */
+const GREEN_RX = /^(approved|active|on_hold)$/;
+const notGreened = L => L.filter(p => ['O9', 'O5'].includes(p.id)).every(p => !GREEN_RX.test(p.status)) && L.filter(p => PAST_IDS.includes(p.id)).every(p => !(p.statusLog || []).some(x => /^signed|admin override/.test(x.why || '')));
 const pastOf = L => JSON.stringify(L.filter(p => PAST_IDS.includes(p.id)).map(p => PAST_F.map(f => [f, p[f] === undefined ? null : p[f]])));
 const PAST_SEED = pastOf(cget('projects'));
 cset('schedule', []); cset('leads', []); cset('invs', []); cset('invoices', []); cset('expenses', []); cset('gc_sign_requests', []);
@@ -123,8 +140,8 @@ onFn('doc-post', async ({ body, A }) => {
   return { ok: true, items: [] };
 });
 
-async function boot(name, email, mobile){
-  const A = await computer(name, { build, mobile, init: ['window.__GC_CAMT_SINCE__ = ' + T0 + ';'] });
+async function boot(name, email, mobile, bfDelay){
+  const A = await computer(name, { build, mobile, init: ['window.__GC_CAMT_SINCE__ = ' + T0 + '; window.__GC_CAMT_BF_DELAY__ = ' + (bfDelay || 1e9) + ';'] });
   await A.ctx.route(/\/storage\/v1\/object\/(authenticated\/)?crm-files\/([0-9a-f]{64})\.[a-z]+/, r => {
     const h = /crm-files\/([0-9a-f]{64})/.exec(r.request().url())[1]; GETS[h] = (GETS[h] || 0) + 1;
     const b = FILES.get(h); if (!b) return r.fulfill({ status: 404, body: '{}', headers: { 'access-control-allow-origin': '*' } });
@@ -149,7 +166,7 @@ async function projectsList(A){
 const until = async (A, fn, arg, ms) => (await waitFor(A, fn, arg, ms || 40000));
 const dollars = v => '$' + Number(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-let A = null, P = null;
+let A = null, P = null, BFH = [];   /* the papers the backfill downloaded */
 try {
   /* ── the admin's CRM on a desktop: the old-data fill on load ── */
   A = await boot('Nick', NICK, false);
@@ -163,9 +180,9 @@ try {
   await A.ev(() => window._gcCAmt.run()); await sleep(4000);
   const pastNow = pastOf(cget('projects'));
   if (pastNow !== PAST_SEED) { const a = JSON.parse(pastNow), b = JSON.parse(PAST_SEED); a.forEach((j, i) => j.forEach((f, k) => { if (JSON.stringify(f) !== JSON.stringify(b[i][k])) console.log('DBGpast', JSON.stringify(f).slice(0, 300), '<-', JSON.stringify(b[i][k]).slice(0, 300)); })); }
-  ok(pastNow === PAST_SEED, '8 past jobs (made before the release: an active $0 job with an executed agreement, a bidding job with a SIGNED contract, a bidding job with a typed number, lost, archived, cancelled): exactly as they were — no stage, Contract or Est. change', [pastNow.length, PAST_SEED.length]);
+  ok(pastNow === PAST_SEED && notGreened(cget('projects')), '8 past jobs (made before the release: an active $0 job with an executed agreement, a bidding job with a SIGNED contract, a bidding job with a typed number, lost, archived, cancelled): exactly as they were — no stage, Contract or Est. change', [pastNow.length, PAST_SEED.length]);
   const pastLocal = await A.ev(ids => window._crm.projects.filter(p => ids.includes(p.id)).map(p => ({ id: p.id, st: p.status, c: p.contract, est: p.estValue, log: (p.contractLog || []).length, reads: !!p.contractDocReads })), PAST_IDS);
-  ok(pastLocal.every(x => !x.log && !x.reads && x.est === undefined) && pastLocal.find(x => x.id === 'O9').st === 'bidding' && pastLocal.find(x => x.id === 'O8').st === 'active', '8 and on the page: nothing logged, no paper of a past job read', pastLocal);
+  ok(pastLocal.every(x => !x.log && !x.reads && x.est === undefined) && !GREEN_RX.test(pastLocal.find(x => x.id === 'O9').st) && pastLocal.find(x => x.id === 'O8').st === 'active', '8 and on the page: nothing logged, no paper of a past job read', pastLocal);
   ok(!GETS[crypto.createHash('sha256').update(pdfOf('Agreement', ['Contract Sum: $88,000.00'])).digest('hex')], '8 a past job\'s paper is not even downloaded');
   const projBefore = JSON.stringify(cget('projects')), again = await A.ev(() => window._gcCAmt.run());
   await sleep(2500);
@@ -223,7 +240,7 @@ try {
   ok(L.jobPnl === 0, 'leak 7 (job P&L): the bidding job\'s typed $30,000 is not revenue', L);
   ok(L.cc && L.cc.estValue === 7777 && !('contract' in L.cc), 'leak 6 (CompanyCam info): an estimate total goes to the estimate, never the contract', L.cc);
   const healthWant = await A.ev(() => window._crm.projects.reduce((a, p) => a + window._gcAcctContract(p), 0));
-  ok(L.health != null && Number(L.health.replace(/,/g, '')) === healthWant && healthWant === 50000 + 123456 + 25000, 'leak 1 (data health revenue): the new bidding job\'s $30,000 and the cancelled $40,000 are out (the past job\'s $25,000 stays as before)', [L.health, healthWant]);
+  ok(L.health != null && Number(L.health.replace(/,/g, '')) === healthWant && healthWant === 50000 + 123456 + 25000 + 50000 + 33000, 'leak 1 (data health revenue): the new bidding job\'s $30,000 and the cancelled $40,000 are out (the past job\'s $25,000 stays as before)', [L.health, healthWant]);
   const SITES = [
     ['leak 2 (a person\'s contract total, PM cards)', 'patch CONTRACTAMT leak 2'], ['leak 3 (campaign revenue)', 'patch CONTRACTAMT leak 3'],
     ['leak 4 (lead platform revenue)', 'patch CONTRACTAMT leak 4'], ['leak 5 (payments page contract total)', 'patch CONTRACTAMT leak 5'],
@@ -232,6 +249,48 @@ try {
   for (const [m, k] of SITES) { const i = INDEX.indexOf(k); ok(i > 0 && /_gcAcct(Contract|Counts)/.test(INDEX.slice(Math.max(0, i - 400), i)), m + ': summed through window._gcAcctContract (bidding / estimating / lost / cancelled → 0)'); }
 
   /* ── the admin's override (by role) ── */
+  /* ── BACKFILL (owner 12/4 later): the signed papers already on past real-work jobs ── */
+  console.log('12. backfill: signed papers on past active / approved / on-hold / completed jobs');
+  ok(await A.ev(() => !window._gcCAmt.bf().started), '12 not run before the admin asks (or the first-load delay)');
+  await A.ev(() => { const p = document.createElement('div'); p.className = 'gc-hub-panel'; document.body.appendChild(p); document.dispatchEvent(new CustomEvent('gc-hub-open', { detail: { panel: p } })); });
+  const hub = await until(A, () => { const h = document.querySelector('#gc-ca-bf-hub'); return h ? h.innerText : null; }, null, 5000);
+  ok(hub && /Fill contracts from signed papers/.test(hub), '12 💎 menu (admin): "📄 Fill contracts from signed papers"', hub);
+  const gBefore = JSON.stringify(GETS);
+  await A.ev(() => { document.querySelector('#gc-ca-bf-hub').click(); document.querySelectorAll('.gc-hub-panel').forEach(x => x.remove()); });
+  const prog = await until(A, () => { const e = document.querySelector('#gc-ca-bf [data-bf-line]'); return e && /Reading|Done/.test(e.innerText) ? e.innerText : null; }, null, 20000);
+  ok(!!prog, '12 the panel shows a progress line (no pop-up)', prog);
+  const bfd = await until(A, () => { const b = window._gcCAmt.bf(); return b.started && !b.running && b.at ? b : null; }, null, 180000);
+  await sleep(1500);
+  const ptxt = await A.ev(() => (document.getElementById('gc-ca-bf') || {}).innerText || '');
+  const cnt = bfd && bfd.counts;
+  ok(bfd && /✓ Done/.test(ptxt) && cnt && ptxt.includes(cnt.filled + ' filled · ' + cnt.unsure + ' ❓ unreadable · ' + cnt.typed + ' typed kept') && cnt.filled >= 3 && cnt.unsure >= 1 && cnt.typed >= 1, '12 the summary: "N filled · N ❓ unreadable · N typed kept"', [ptxt, cnt]);
+  const o8 = await job(A, 'O8'), b4 = await job(A, 'B4'), b5 = await job(A, 'B5'), b1 = await job(A, 'B1'), b2 = await job(A, 'B2'), b3 = await job(A, 'B3');
+  const why8 = await A.ev(() => (window._crm.projects.find(x => x.id === 'O8').contractLog || []).map(x => [x.how, x.why, x.by, !!x.at]));
+  ok(+o8.contract === 88000 && o8.status === 'active' && /Executed Agreement/.test(o8.from) && why8.some(x => x[0] === 'backfill' && x[1] === 'auto: past signed paper' && x[2] && x[3]), '12 a past active job: Contract $88,000.00 from its executed agreement, logged "auto: past signed paper" (who, when); the stage stays', [o8, why8]);
+  ok(+b4.contract === 210000 && b4.status === 'approved', '12 Head Start (AIA A101 "Contract Sum … ($ 210,000.00)", next to alternates / allowances / insurance limits): $210,000.00', b4);
+  ok(+b5.contract === 33000, '12 a signed estimate on a past job: Contract $33,000.00', b5);
+  PL = await pnl(A);
+  ok(PL.by.B5 === 35000 && PL.by.B4 === 210000 && PL.by.O8 === 88000, '12 in the P&L: B5 $33,000 + its signed CO $2,000 = $35,000; B4 $210,000; O8 $88,000', PL.by);
+  const cb1 = await cellOf(A, 'B1');
+  ok(+b1.contract === 50000 && cb1 && /Signed total \$52,000\.00 — use it\?/.test(cb1.t), '12 a typed $50,000 is kept; the signed $52,000 paper asks "Signed total $52,000.00 — use it?"', [b1, cb1]);
+  ok(!+b2.contract && !b2.from, '12 an unsigned proposal on a past job is never the contract', b2);
+  const cb3 = await cellOf(A, 'B3');
+  ok(!+b3.contract && cb3 && /❓ check contract amount/.test(cb3.t), '12 a signed scan with no text: "❓ check contract amount"', [b3, cb3]);
+  const pastLeft = JSON.stringify(cget('projects').filter(p => ['O9', 'O5', 'J10', 'J11', 'J12'].includes(p.id)).map(p => [p.id, p.contract, p.estValue, (p.contractLog || []).length]));
+  ok(pastLeft === JSON.stringify(JSON.parse(PAST_SEED).filter(j => ['O9', 'O5', 'J10', 'J11', 'J12'].includes(j[0][1])).map(j => { const o = Object.fromEntries(j); return [o.id, o.contract === null ? undefined : o.contract, o.estValue === null ? undefined : o.estValue, (o.contractLog || []).length]; })), '12 bids (bidding), lost, archived and cancelled jobs are untouched', pastLeft);
+  ok(notGreened(cget('projects')), '12 and no bid was turned green');
+  ok(!GETS[crypto.createHash('sha256').update(pdfOf('Construction Contract', ['Contract price: $66,000.00'])).digest('hex')], '12 a bidding job\'s signed paper is not even downloaded');
+  const g1 = JSON.stringify(GETS); BFH = Object.keys(GETS).filter(h => GETS[h] !== (JSON.parse(gBefore)[h])); await A.ev(() => window._gcCAmt.backfill()); await sleep(1500);
+  ok(JSON.stringify(GETS) === g1 && gBefore !== g1, '12 ▶ Fill now again: each paper was read once (nothing downloaded again)');
+  await A.ev(() => window._gcCAmt.undo('O8'));
+  await until(A, () => { const p = window._crm.projects.find(x => x.id === 'O8'); return p && !+p.contract ? 1 : 0; }, null, 15000);
+  await A.ev(() => window._gcCAmt.backfill()); await sleep(2000);
+  const o8u = await job(A, 'O8');
+  ok(!+o8u.contract && o8u.status === 'active', '12 admin ↩ Undo: O8 back to $0 (still active) and the paper is not used again by itself', o8u);
+  await A.ev(() => window._gcCAmt.undo('B1'));   /* nothing of the backfill to undo on a typed job */
+  ok(+(await job(A, 'B1')).contract === 50000, '12 the typed job keeps $50,000');
+  await A.ev(() => document.getElementById('gc-ca-bf') && document.getElementById('gc-ca-bf').remove());
+
   console.log('10. admin override');
   await projectsList(A);
   await A.ev(() => document.querySelector('[data-gc-ca="J16"] [data-gc-ca-ov]').click());
@@ -271,6 +330,7 @@ try {
   /* ── the PM on an iPhone width: posts a signed contract on a job still estimating ── */
   console.log('3. a PM posts a signed contract (iPhone width)');
   P = await boot('PM', PM, true);
+  ok(await P.ev(async () => (await window._gcCAmt.backfill()) === null && !window._gcCAmt.bf().started), '12 a PM\'s computer never runs the backfill (admin only, by role)');
   ok(await P.ev(async () => (await window._gcCAmt.override('J1', { state: 'signed' })) === false && window._crm.projects.find(x => x.id === 'J1').status === 'estimating'), '10 a PM is refused: override() does nothing for a non-admin');
   await P.ev(() => window._gcPostDoc.open({ pid: 'J3' }));
   await P.page().mouse.click(5, 300); await P.page().keyboard.press('Shift');   /* the person's own tap (the field guard sends what a person changed) */
@@ -366,10 +426,22 @@ try {
   }
 } catch (e) { fail++; console.log('  ✗ FAIL threw ' + (e && e.stack || e)); }
 
-for (const X of [A, P]) if (X) {
+/* the first admin load: the backfill runs by itself (here after 2 s) and has nothing left to read */
+let N2 = null;
+try {
+  console.log('12b. a second admin computer, first load');
+  const g2 = JSON.stringify(BFH.map(h => GETS[h])), before = JSON.stringify(cget('projects').map(p => [p.id, p.contract, p.status]));
+  N2 = await boot('Nick2', NICK, false, 2000);
+  const b2r = await until(N2, () => { const b = window._gcCAmt.bf(); return b.started && !b.running && b.at ? b : null; }, null, 60000);
+  ok(b2r && b2r.read === 0 && BFH.length >= 4 && JSON.stringify(BFH.map(h => GETS[h])) === g2, '12b the admin\'s first load runs the backfill by itself — every paper already read, nothing downloaded again', b2r);
+  await sleep(2000);
+  ok(JSON.stringify(cget('projects').map(p => [p.id, p.contract, p.status])) === before, '12b and no job changed');
+} catch (e) { fail++; console.log('  ✗ FAIL threw ' + (e && e.stack || e)); }
+
+for (const X of [A, P, N2]) if (X) {
   ok(X.errs.length === 0, X.name + ': no page errors', X.errs);
   ok(X.dialogs.length === 0, X.name + ': no blocking dialogs', X.dialogs);
 }
-try { if (A) await A.close(); if (P) await P.close(); } catch (e) {}
+try { if (A) await A.close(); if (P) await P.close(); if (N2) await N2.close(); } catch (e) {}
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

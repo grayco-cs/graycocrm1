@@ -12,30 +12,37 @@ an estimate marked signed) and turns the job green by itself; an unsigned estima
     CONTRACTREAD, 📄 Post job files (DOCFILL) — CONTRACTAMT decides. The customer portal's signature keeps the signed amount
     (contractSigned, with the stage and value before it, for undo) and sets the contract unless a person typed one.
   · Leaks where a bidding / estimating job's number fed money totals (each one gated by window._gcAcctContract).
-Every anchor must occur exactly once. A re-run prints "already patched".
+Every anchor must occur exactly once; a change already in the file is left as it is. An index with an older CONTRACTAMT
+script gets this one in its place. A re-run prints "already patched".
 """
 import os, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 path = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, '..', 'index.html')
 src = open(path, encoding='utf-8').read()
 MARK = '<script id="gc-patch-contractamt">'
-if MARK in src:
-    print('already patched'); sys.exit(0)
-
 tail = open(os.path.join(HERE, 'contractamt_tail.js'), encoding='utf-8').read().rstrip('\n')
 assert '</script' not in tail.lower(), 'no </script> inside the patch'
+before = src
 
 def rep(old, new):
+    """each change once: already there → left as it is (a re-run, or an index that has an older CONTRACTAMT); else the anchor must occur exactly once"""
     global src
+    if new in src:
+        return
     n = src.count(old)
     assert n == 1, (n, old[:120])
     src = src.replace(old, new)
 
-# ── the script, after the ZIPIMPORT script ──
-open_tag = '<script id="gc-patch-zipimp">\n'
-assert src.count(open_tag) == 1, ('ZIPIMPORT script', src.count(open_tag))
-a = src.index(open_tag); b = src.index('\n</script>', a) + len('\n</script>')
-src = src[:b] + '\n' + MARK + '\n' + tail + '\n</script>' + src[b:]
+# ── the script, after the ZIPIMPORT script (an older copy of it is replaced by this one) ──
+assert src.count(MARK) <= 1, 'CONTRACTAMT script twice'
+if MARK in src:
+    a = src.index(MARK) + len(MARK) + 1; b = src.index('\n</script>', a)
+    src = src[:a] + tail + src[b:]
+else:
+    open_tag = '<script id="gc-patch-zipimp">\n'
+    assert src.count(open_tag) == 1, ('ZIPIMPORT script', src.count(open_tag))
+    a = src.index(open_tag); b = src.index('\n</script>', a) + len('\n</script>')
+    src = src[:b] + '\n' + MARK + '\n' + tail + '\n</script>' + src[b:]
 
 G = 'window._gcAcctContract'
 # ── the Projects list ──
@@ -75,6 +82,13 @@ rep("if (!(num(q.contract) > 0) && num(r.amount) > 0) { q.contract = Math.round(
 rep("if (PIPE.test(s(q.status)) && !/lost|dead|cancel/i.test(s(q.status))) { q.status = 'active'; q.statusChangedAt = nowIso();",
     "if (PIPE.test(s(q.status)) && !/lost|dead|cancel/i.test(s(q.status)) && !q.contractOverride) { q.statusLog = (Array.isArray(q.statusLog) ? q.statusLog : []).concat([{ from: s(q.status), to: 'active', at: nowIso(), why: 'signed in the customer portal', by: 'auto' }]).slice(-30); /* patch CONTRACTAMT: STATUSAUTO, no pop-up */ q.status = 'active'; q.statusChangedAt = nowIso();")
 
+# ── the payroll check (💵 Payroll → check): "fully collected" and "completed, no commission" compare the money in with the
+#    signed contract + signed change orders (it skipped every $0 job before) ──
+_pc = "  listOf('projects').forEach(function(p){\n    if(!p) return;\n    var contract=n2(p.contract||p.contractAmount||p.amount);\n    if(contract<=0) return;\n    var got=collectedFor(p.id);"
+rep(_pc, _pc.replace("var contract=n2(p.contract||p.contractAmount||p.amount);", "var contract=window._gcAcctTotal?n2(window._gcAcctTotal(p)):n2(p.contract||p.contractAmount||p.amount);   /* patch CONTRACTAMT: signed contract + signed COs */"))
+_pc2 = "    if(st!=='completed' && st!=='complete') return;\n    var contract=n2(p.contract||p.contractAmount||p.amount);"
+rep(_pc2, _pc2.replace("var contract=n2(p.contract||p.contractAmount||p.amount);", "var contract=window._gcAcctTotal?n2(window._gcAcctTotal(p)):n2(p.contract||p.contractAmount||p.amount);   /* patch CONTRACTAMT */"))
+
 # ── the "marked as ACTIVE … Open project?" confirm: never for a move the CRM made by itself (the stage can arrive by sync before its log line) ──
 rep("p.statusLog[p.statusLog.length-1].to === curr;   /* STATUSAUTO: no pop-up for a move the CRM made by itself */",
     "p.statusLog[p.statusLog.length-1].to === curr;   /* STATUSAUTO: no pop-up for a move the CRM made by itself */\n    if(!_auto && window._gcCAmt && window._gcCAmt.autoMoved(p, curr)) _auto = true;   /* patch CONTRACTAMT */")
@@ -111,5 +125,7 @@ rep('#gcji-toast{display:none;position:fixed;left:16px;right:16px;bottom:calc(16
     '#gcji-toast button{min-height:28px!important;padding:0 8px!important;font:700 12px Inter,sans-serif!important}'
     '@media (max-width:640px){#gcji-toast{left:8px;right:8px;bottom:auto;top:calc(6px + env(safe-area-inset-top,0px));max-width:none}}/* patch CONTRACTAMT: never over the middle of the Projects list */')
 
+if src == before:
+    print('already patched'); sys.exit(0)
 open(path, 'w', encoding='utf-8').write(src)
 print('CONTRACTAMT ok')
