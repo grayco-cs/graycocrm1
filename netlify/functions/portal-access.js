@@ -1314,7 +1314,9 @@ function rejectedPaper(sub, k, events){
   if (arr(events).some(function(e){ return e.kind === 'paper' && (e.data || {}).paper === k && later(e.created_at); })) return null;
   return { reason: clip(r.rejected.reason, 200), at: at.slice(0, 10) };
 }
-function dated(on, e, sent, exempt){ const x = ymd(e); return { onFile: !!on || !!x, exp: x, days: x ? Math.ceil((Date.parse(x + 'T12:00:00Z') - Date.now()) / 864e5) : null, sent: sent, exempt: !!exempt }; }
+/* patch AUTOIDEAS fix: days to a paper's expiry are Central calendar days (was noon-UTC based → one day high before 6 AM CT) */
+function ctDaysTo(x){ const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Chicago' }); return Math.round((Date.parse(x + 'T00:00:00Z') - Date.parse(today + 'T00:00:00Z')) / 864e5); }
+function dated(on, e, sent, exempt){ const x = ymd(e); return { onFile: !!on || !!x, exp: x, days: x ? ctDaysTo(x) : null, sent: sent, exempt: !!exempt }; }
 /* patch AUTOIDEAS B: the portal notices for papers running out (≤ 30 days; gone once a new one is uploaded or a newer date is on file) */
 function paperNeeds(papers){
   const out = [];
@@ -1324,7 +1326,7 @@ function paperNeeds(papers){
 }
 function papersOf(sub, events){
   const exp = ymd(sub.insExp || sub.insuranceExp || sub.coiExpiration);
-  const days = exp ? Math.ceil((Date.parse(exp + 'T12:00:00Z') - Date.now()) / 864e5) : null;
+  const days = exp ? ctDaysTo(exp) : null;
   const pend = function(k){ return events.some(function(e){ return e.kind === 'paper' && !e.applied_at && (e.data || {}).paper === k; }); };
   const rj = function(k){ return rejectedPaper(sub, k, events); };   /* patch SUBDOCDENY */
   const w9x = dated(sub.w9 === true, sub.w9Exp || sub.w9Expires || sub.w9ExpDate || sub.w9Expiration, pend('w9'));   /* patch AUTOIDEAS B: a W-9 with an expiry date */
