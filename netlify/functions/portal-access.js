@@ -216,7 +216,8 @@ function crmSubs(data){
   arr(data.subs).forEach(function(r){ add(r, true); });
   return out;
 }
-function subById(data, id){ const r = crmSubs(data).find(function(r){ return s(r.id) === s(id); }) || null; if (r) subAliasIds(data, r); return r; }   /* patch SUBJOBS: + its alias ids */
+function subById(data, id){ const L = crmSubs(data); const r = L.find(function(r){ return s(r.id) === s(id); })
+  || (s(id) ? L.find(function(r){ return arr(r.subMerges).some(function(m){ return m && s(m.id) === s(id); }); }) : null) || null; if (r) subAliasIds(data, r); return r; }   /* patch SUBJOBS: + its alias ids · patch SUBMERGE: an id merged into another record → that record */
 /* BIDONLY (owner 11/11: "only can see in it after we approve … whoever signs in can see plans tomorrow"): a sub approved on the bid site
    who is not in the CRM's Subs list yet gets the portal at once, as a "bid-only" sub whose id is the one the CRM gives them when it adds
    them (index.html patch BIDSUBS: 'SBP' + the e-mail's letters) — so the day the CRM adds them, the same session / link just continues. */
@@ -237,7 +238,9 @@ function crmSubOf(data, prof){
   const list = crmSubs(data), e = low(prof.email), alias = okEmail(e) ? bidSubId(e) : '';
   return (s(prof.crmSubId) && subById(data, prof.crmSubId))
     || list.find(function(r){ return r.bidPortalLinkVerified === true && ((s(prof.id) && s(r.bidPortalUserId) === s(prof.id)) || (alias && arr(r.portalAliases).indexOf(alias) > -1)); })
-    || (okEmail(e) ? list.find(function(r){ return low(r.email) === e && r.portalHold !== true; }) : null) || null;   /* patch PORTALSUBS: a record made from a sign-up GrayCo has not approved yet opens nothing */
+    || (okEmail(e) ? list.find(function(r){ return low(r.email) === e && r.portalHold !== true; }) : null)   /* patch PORTALSUBS: a record made from a sign-up GrayCo has not approved yet opens nothing */
+    /* patch SUBMERGE: the record a duplicate was merged into opens for whoever the duplicate opened for (its e-mail, or its confirmed sign-in) */
+    || list.find(function(r){ return r.portalHold !== true && arr(r.subMerges).some(function(m){ return m && m.hold !== true && ((okEmail(e) && low(m.email) === e) || (m.verified === true && s(prof.id) && s(m.portalUserId) === s(prof.id))); }); }) || null;
 }
 /* subById, or (for an 'SBP…' id) the CRM sub that account was merged into, else the approved bid-site profile behind it */
 async function subResolve(data, id){
@@ -277,7 +280,7 @@ function rowIsSub(row, sub){
   const rid = s(row.subId || row.vendorId);
   if (rid) return subIdsOf(sub).indexOf(rid) > -1;
   const n = norm(row.name || row.sub || row.vendor || row.company);
-  return !!n && (n === norm(sub.name) || n === norm(sub.company));
+  return !!n && (n === norm(sub.name) || n === norm(sub.company) || (Array.isArray(sub.aliasNames) ? sub.aliasNames : []).some(function(a){ return norm(a) === n; }));   /* patch SUBMERGE: + a merged duplicate's name */
 }
 function liveProjects(data){
   const gone = deletedTest(data);
