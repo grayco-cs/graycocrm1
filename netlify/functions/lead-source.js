@@ -144,8 +144,22 @@ async function rsNear(address){
   return SRC.roofscoutFrom(rows).filter(x => SRC.normAddr(x.address) === a);
 }
 async function lists(){
-  const kv = await kvRead(['leads', 'customers', 'users', 'gc_lead_inbox', 'gc_job_source']);
-  return { projects: await readProjects(), leads: arr(kv.leads), customers: arr(kv.customers), inbox: await readInbox(kv), jobSource: obj(kv.gc_job_source), admins: SRC.adminsFrom(kv.users) };
+  const kv = await kvRead(['leads', 'customers', 'users', 'gc_lead_inbox', 'gc_job_source', 'schedule', 'bids', 'gc_bid_board', 'gc_call_log', 'gc_mkt_calls', 'gc_text_log', 'gc_leads_archive']);
+  const L = { projects: await readProjects(), leads: arr(kv.leads), customers: arr(kv.customers), inbox: await readInbox(kv), jobSource: obj(kv.gc_job_source), admins: SRC.adminsFrom(kv.users) };
+  /* patch PMTRACK: "never in the CRM before" reads everything (archived leads, bids, appointments, calls, texts; address variants, phone, e-mail, name) */
+  L.users = arr(kv.users);
+  L.pt = PT.recordsFrom({ projects: L.projects, leads: L.leads, archivedLeads: kv.gc_leads_archive, inbox: L.inbox, customers: L.customers, schedule: kv.schedule,
+    bids: arr(kv.bids).concat(arr(kv.gc_bid_board)), calls: arr(kv.gc_call_log).concat(arr(kv.gc_mkt_calls)), texts: kv.gc_text_log });
+  return L;
+}
+const PT = require('./_lib/pmtrack.js');
+/* patch PMTRACK (owner 12/4): a "PM's own" answer is checked again with the owner's rule — a PM-role user made it, and the customer / place
+   was never in the CRM before; otherwise it is a GrayCo lead. An own lead is only ever "own lead — confirm" (needsConfirm). */
+function thorough(j, L, c){
+  if (!c || c.source !== 'self' || c.origin === 'override') return c;
+  const cr = PT.creditRule(j, { users: L.users, records: L.pt, ccPm: PT.isCcJob(j) ? s(j.createdByPm || j.leadOwner || j.broughtInBy || j.pm) : '' });
+  if (cr.source === 'company') return Object.assign({}, c, { source: 'company', pm: '', reason: cr.why, evidence: cr.prior || null, rule: cr.rule });
+  return Object.assign({}, c, { needsConfirm: !cr.decided, decided: !!cr.decided, rule: cr.rule });
 }
 function isAdmin(who){ return require('./_lib/staff-role.js').isAdmin(who); }   /* patch AUTHFIX: the one admin rule */   /* patch OFFICEFIX: owner 11/01 — lead-source admin is for the admins only (the CRM page shows the review / Change to admins only; the office's own 'auto' log line still goes) */
 
@@ -158,7 +172,10 @@ async function handle(event){
     if (q.review) {
       if (!isAdmin(who)) return J(event, 403, { ok: false, error: 'Only an admin can review lead sources.' });
       const L = await lists(), rs = await readRoofScout();
-      const items = SRC.reviewList(L, rs, { jobSource: L.jobSource, admins: L.admins });
+      const items = SRC.reviewList(L, rs, { jobSource: L.jobSource, admins: L.admins }).map(x => {   /* patch PMTRACK */
+        if (x.computed !== 'self') return x; const j = L.projects.find(p => p && s(p.id) === x.id); const c = thorough(j, L, { source: 'self', pm: x.computedPm, reason: x.reason });
+        return c.source === 'self' ? x : Object.assign({}, x, { computed: 'company', computedPm: '', reason: c.reason, evidence: c.evidence });
+      }).filter(x => x.stored !== x.computed && !(x.stored === '(none)' && x.computed === 'company'));
       return J(event, 200, { ok: true, items: items, checked: L.projects.length, roofscout: rs.length, at: new Date().toISOString() });
     }
     if (q.log) {
@@ -169,7 +186,7 @@ async function handle(event){
     if (q.job) {
       const L = await lists(), j = L.projects.find(x => x && s(x.id) === s(q.job));
       if (!j) return J(event, 404, { ok: false, error: 'No such job.' });
-      const c = SRC.classify(j, { records: SRC.recordsFrom(L), roofscout: await rsNear(j.address), admins: L.admins });
+      const c = thorough(j, L, SRC.classify(j, { records: SRC.recordsFrom(L), roofscout: await rsNear(j.address), admins: L.admins }));
       return J(event, 200, { ok: true, id: j.id, stored: SRC.storedOf(j, L.jobSource) || '', source: c.source, pm: c.pm, reason: c.reason, evidence: c.evidence });
     }
     return J(event, 400, { ok: false, error: 'Nothing asked.' });
@@ -179,8 +196,8 @@ async function handle(event){
   if (b.action === 'check') {
     const j = obj(b.job); if (!j.id) return J(event, 400, { ok: false, error: 'No job.' });
     const L = await lists();
-    const c = SRC.classify(j, { records: SRC.recordsFrom(L), roofscout: await rsNear(j.address), admins: L.admins });
-    return J(event, 200, { ok: true, id: j.id, source: c.source, pm: c.pm, reason: c.reason, evidence: c.evidence, fields: SRC.fieldsFor(c) });
+    const c = thorough(j, L, SRC.classify(j, { records: SRC.recordsFrom(L), roofscout: await rsNear(j.address), admins: L.admins }));
+    return J(event, 200, { ok: true, id: j.id, needsConfirm: !!c.needsConfirm, source: c.source, pm: c.pm, reason: c.reason, evidence: c.evidence, fields: SRC.fieldsFor(c) });
   }
   if (b.action === 'log') {
     const en = obj(b.entry);

@@ -89,6 +89,10 @@ function classify(job, ctx){
     const o = j.leadSourceOverride;
     return { source: o.source, pm: o.source === 'self' ? (s(o.pm) || pmOf(j)) : '', origin: 'override', reason: 'Set by ' + (s(o.by) || 'an admin') + (o.at ? ' ' + ymd(ms(o.at)) : '') + (o.note ? ': ' + s(o.note) : ''), evidence: null };
   }
+  /* patch PMTRACK: an Admin / Owner's Confirm / Not theirs on an own lead stands */
+  const cl = j.ownLeadClaim;
+  if (cl && cl.state === 'confirmed' && s(cl.pm)) return { source: 'self', pm: s(cl.pm), origin: 'override', decided: true, reason: 'Own lead — confirmed by ' + (s(cl.decidedBy) || 'an admin'), evidence: null };
+  if (cl && cl.state === 'rejected') return { source: 'company', pm: '', origin: 'override', decided: true, reason: 'GrayCo lead — not their own lead (' + (s(cl.decidedBy) || 'an admin') + ')', evidence: null };
   const origin = originOf(j);
   if (origin === 'company') {
     const via = s(j.leadSource || j.source || j.origin);
@@ -123,6 +127,9 @@ function classify(job, ctx){
    reports, graycoOrigin / leadIsMine for the pay-structure resolver) */
 function fieldsFor(c, at){
   const stamp = at || new Date().toISOString();
+  /* patch PMTRACK (owner 12/4): a rule-made own lead is only "own lead — confirm" — the pay reads it as a GrayCo lead until an Admin / Owner confirms */
+  if (c.source === 'self' && !c.decided && c.origin !== 'override') return { commissionSource: 'company', pmSourced: false, selfGenerated: false, broughtInBy: '', leadSource: 'GrayCo', graycoOrigin: true, leadIsMine: false, ownLead: false, leadOwner: '',
+    leadSourceTag: 'Own lead — confirm', leadSourceWhy: c.reason, leadSourceAt: stamp, leadSourceV: 2, ownLeadClaim: { pm: s(c.pm), state: 'pending', why: s(c.reason), rule: 'new from a PM', at: stamp } };
   if (c.source === 'self') return { commissionSource: 'self', pmSourced: true, selfGenerated: true, broughtInBy: c.pm, leadSource: 'Self-generated (' + c.pm + ')', graycoOrigin: false, leadIsMine: true, ownLead: true, leadOwner: c.pm, leadSourceWhy: c.reason, leadSourceAt: stamp, leadSourceV: 1 };
   return { commissionSource: 'company', pmSourced: false, selfGenerated: false, broughtInBy: '', leadSource: 'GrayCo', graycoOrigin: true, leadIsMine: false, ownLead: false, leadOwner: '', leadSourceWhy: c.reason, leadSourceAt: stamp, leadSourceV: 1 };   /* patch LEADHOLD: + ownLead / leadOwner */
 }

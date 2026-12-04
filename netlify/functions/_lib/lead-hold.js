@@ -161,8 +161,13 @@ function decideSource(r, ctx){
   if (e) return { source: 'company', why: 'GrayCo lead — "' + (e.name || e.id) + '" was already in the CRM at that address (first in wins)', evidence: e };
   return { source: 'self', pm: pm, why: pm + '’s own lead — ' + why };
 }
-function ownFields(pm, why, at){
+function ownFields(pm, why, at, opt){
   var label = 'Self-generated (' + pm + ')';
+  /* patch PMTRACK (owner 12/4): a rule-made own lead is only "own lead — confirm" (paid as a GrayCo lead) until an Admin / Owner confirms;
+     opt.confirmed (the confirmed claim of the lead it came from) keeps the credit */
+  if (!(opt && opt.confirmed)) { var t0 = at || new Date().toISOString();
+    return { commissionSource: 'company', pmSourced: false, selfGenerated: false, leadIsMine: false, ownLead: false, graycoOrigin: true, broughtInBy: '', leadOwner: '',
+      leadSource: 'GrayCo', leadSourceTag: 'Own lead — confirm', leadSourceWhy: s(why), leadSourceAt: t0, leadSourceV: 2, ownLeadClaim: { pm: s(pm), state: 'pending', why: s(why), rule: 'new from a PM', at: t0 } }; }
   return { commissionSource: 'self', pmSourced: true, selfGenerated: true, leadIsMine: true, ownLead: true, graycoOrigin: false, broughtInBy: pm, leadOwner: pm,
     leadSource: label, leadSourceTag: 'PM’s own lead', leadSourceWhy: s(why), leadSourceAt: at || new Date().toISOString(), leadSourceV: 1 };
 }
