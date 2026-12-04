@@ -12,8 +12,8 @@ an estimate marked signed) and turns the job green by itself; an unsigned estima
     CONTRACTREAD, 📄 Post job files (DOCFILL) — CONTRACTAMT decides. The customer portal's signature keeps the signed amount
     (contractSigned, with the stage and value before it, for undo) and sets the contract unless a person typed one.
   · Leaks where a bidding / estimating job's number fed money totals (each one gated by window._gcAcctContract).
-Every anchor must occur exactly once; a change already in the file is left as it is. An index with an older CONTRACTAMT
-script gets this one in its place. A re-run prints "already patched".
+Every anchor must occur exactly once; a change already in the file is left as it is. The script is only added when it is not in
+the page yet (it is never copied over again: LAGFIX and CAREADER change it in place). A re-run prints "already patched".
 """
 import os, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -36,8 +36,7 @@ def rep(old, new):
 # ── the script, after the ZIPIMPORT script (an older copy of it is replaced by this one) ──
 assert src.count(MARK) <= 1, 'CONTRACTAMT script twice'
 if MARK in src:
-    a = src.index(MARK) + len(MARK) + 1; b = src.index('\n</script>', a)
-    src = src[:a] + tail + src[b:]
+    pass   # the script is there: left as it is — later patches change it in place (LAGFIX, CAREADER); copying the tail over would undo them
 else:
     open_tag = '<script id="gc-patch-zipimp">\n'
     assert src.count(open_tag) == 1, ('ZIPIMPORT script', src.count(open_tag))
