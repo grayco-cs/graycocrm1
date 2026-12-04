@@ -8,6 +8,7 @@
 //        the CRM fills the job's empty fields with it and asks (Use / Keep) about one that already holds a different value.
 //   POST { action:'sign-post', pid, subId, kind, title, docRef, docName, amount, invId, through, holdMs } → the sub's ✍️ paper to sign
 //        (_lib/subsign.js: the version rule, the portal card, the e-mail with the portal link through the existing gate)
+//   POST { action:'text', items:[{ ref, name, mime }] } → (patch CAREADER) each paper's words { ref, ok, text, via: 'pdf' | 'ai' | '' } — nothing written
 //   POST { action:'undo', id } · { action:'release', id } · { action:'signed' } (the signed copies the CRM files on the job)
 'use strict';
 require('./_lib/pause').install();
@@ -74,6 +75,17 @@ exports.handler = async function(event){
       try { const ex = await C.kvRead(['subs', 'vendors']); data.subs = ex.subs; data.vendors = ex.vendors; } catch (e) {}
       const out = [];
       for (const it of arr(b.items).slice(0, 12)) out.push(await readOne(it, b, data, fileBuf));
+      return J(200, { ok: true, items: out });
+    }
+    if (act === 'text') {   /* patch CAREADER: the words of one paper on a job (the PDF's own words — fonts decoded — or, for a scan / photo, the
+                               existing reader above when it is set up), for the Projects list's contract reader (it decides; nothing is written) */
+      const out = [];
+      for (const it of arr(b.items).slice(0, 3)) {
+        const f = await fileBuf(it && it.ref);
+        if (!f) { out.push({ ref: s(it && it.ref), ok: false, error: 'The file could not be read.' }); continue; }
+        const tx = await textOf(f.buf, f.ext, it.mime);
+        out.push({ ref: s(it.ref), ok: true, text: s(tx.text).slice(0, 20000), via: tx.via });
+      }
       return J(200, { ok: true, items: out });
     }
     if (act === 'sign-post') {
