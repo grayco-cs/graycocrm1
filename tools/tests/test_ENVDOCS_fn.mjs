@@ -57,7 +57,7 @@ console.log('3 · the per-job Employee Protection Plan');
 let EL = C.evaluate(lead, ctx), pl = EL.items.find(x => x.id === 'epp');
 ok(pl && pl.st === 'due' && EL.plan.st === 'none', 'no plan → ⚠ on the job');
 ok(C.evaluate(lead, Object.assign({}, ctx, { rules: C.rules({ settings: { planBlock: true } }) })).items.find(x => x.id === 'epp').st === 'block', 'configurable to ⛔');
-const P = C.buildPlan(lead, Object.assign({}, ctx, { E: EL }), { v: 1, by: 'Demo Office', company: { name: 'GrayCo Environmental, LLC', address: '5796 Ferguson Rd, Bartlett, TN 38134', phone: '(901) 555-0100' } });
+const P = C.buildPlan(lead, Object.assign({}, ctx, { E: EL }), { v: 1, by: 'Demo Office', company: { name: 'GrayCo Environmental, LLC', address: '5792 Ferguson Rd, Bartlett, TN 38134', phone: '(901) 555-0100' } });
 const heads = P.sections.map(s => s.h).join(' | '), txt = JSON.stringify(P);
 ['Job', 'Scope of work and tasks', 'Expected exposure and basis', 'Engineering controls', 'Work-practice controls', 'Respiratory protection', 'Protective clothing and equipment', 'Hygiene facilities and decon unit', 'Housekeeping', 'Exposure monitoring schedule', 'Medical surveillance and medical removal', 'Training and certifications', 'Signs and labels', 'Competent person / supervisor on site', 'Inspection schedule', 'Record keeping', 'Emergency contacts', 'Written programs']
   .forEach(h => ok(heads.indexOf(h) >= 0, 'plan part: ' + h));

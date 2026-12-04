@@ -1,7 +1,7 @@
 /* ============================================================================
    GrayCo — maintenance PAMPHLETS and roof LETTERS (patch MAINTPLUS, owner round 3).   netlify/functions/_lib/maint-docs.js
 
-   · pamphlet(audience, settings) → a one-page printable PDF (the CRM's letterhead: logo, 5796 Ferguson Rd, Bartlett, TN 38134 ·
+   · pamphlet(audience, settings) → a one-page printable PDF (the CRM's letterhead: logo, 5792 Ferguson Rd, Bartlett, TN 38134 ·
      901-585-0944) for 'multifamily' (property managers), 'commercial', 'residential' and 'insurance' (a residential version
      for restoration customers: prevention plans and priority emergency service). Each lists that audience's plans, the
      Bronze / Silver / Gold tiers, the Free Roof Inspection, the priority snow + emergency perk (commercial / multi-family)

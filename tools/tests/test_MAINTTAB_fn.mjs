@@ -172,7 +172,7 @@ r = await act({ action: 'tier', pid: 'C1', tier: 'gold' }, OFFICE);
 r = await act({ action: 'tab' });
 ok('Gold: on the drawing entry list', r.out.goldEntries.some(g => g.pid === 'C1'));
 for (const a of ['multifamily', 'commercial', 'residential', 'insurance']) { const pr = await act({ action: 'pamphlet', audience: a }); const b = Buffer.from(pr.out.pdf || '', 'base64').toString('latin1');
-  ok('pamphlet ' + a + ': a one-page PDF with the address, no carrier name', /^%PDF/.test(b) && (b.match(/\/Type \/Page /g) || []).length === 1 && /5796 Ferguson Rd/.test(b) && !/state farm|allstate/i.test(b)); }
+  ok('pamphlet ' + a + ': a one-page PDF with the address, no carrier name', /^%PDF/.test(b) && (b.match(/\/Type \/Page /g) || []).length === 1 && /5792 Ferguson Rd/.test(b) && !/state farm|allstate/i.test(b)); }
 r = await act({ action: 'pamphlet-mail', audience: 'commercial', to: 'fm@oakplaza.test' });
 ok('pamphlet → an e-mail draft on ✅ Approvals', r.status === 200 && AQ().some(a => a.kind === 'maint_outreach' && a.meta.pamphlet === 'commercial'));
 r = await act({ action: 'letter', pid: 'C1', kind: 'cert_sale', fields: { years: '7' } });

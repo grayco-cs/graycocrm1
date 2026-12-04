@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """ENVDOCS: GrayCo's written employee protection programs — new versions, built from the originals (same letterhead, styles, footer).
 
-    python3 tools/build_envdocs.py [--address "5796 Ferguson Rd, Bartlett, TN 38134"]
+    python3 tools/build_envdocs.py [--address "5792 Ferguson Rd, Bartlett, TN 38134"]
 
 Reads the originals in company-docs/01667c529f454cf1/ and WRITES NEW FILES next to them (the originals are never changed or deleted):
   GrayCo_Lead_Safety_Program_v2.docx                 + engineering controls, housekeeping, protective clothing & equipment,

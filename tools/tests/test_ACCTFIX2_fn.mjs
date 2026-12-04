@@ -34,7 +34,7 @@ ok(st.rows.map(r => r.kind + ' ' + r.ref.split(' ').pop() + ' ' + r.balance).joi
 ok(st.invoiced === 6000 && st.paid === 1500 && st.credits === 200, 'invoiced $6,000 · paid $1,500 · credits $200 in the period', st);
 ok(st.balanceDue === 4300 && st.closing === 4300, 'balance due $4,300.00 = the closing balance', [st.balanceDue, st.closing]);
 ok(JSON.stringify(st.aging) === JSON.stringify({ current: 800, d30: 1200, d60: 0, d90: 2500, d90p: 0 }), 'aging on Nov 1: current $800 · 1–30 $1,200 · 61–90 $2,500 (#1002 due Aug 25 → 68 days)', st.aging);
-const html = ST.html(st, { BRAND: req('./_lib/brand.js').BRAND, logo: 'https://crm.grayco-cs.com/grayco-logo-wide.jpg', address: '5796 Ferguson Rd, Bartlett, TN 38134', email: 'billing@grayco-cs.com' });
+const html = ST.html(st, { BRAND: req('./_lib/brand.js').BRAND, logo: 'https://crm.grayco-cs.com/grayco-logo-wide.jpg', address: '5792 Ferguson Rd, Bartlett, TN 38134', email: 'billing@grayco-cs.com' });
 ok(/STATEMENT/.test(html) && /grayco-logo-wide\.jpg/.test(html) && /\$4,300\.00/.test(html) && /GrayCo Construction Services, LLC/.test(html), 'letterhead page: logo, legal name, STATEMENT, balance due');
 ok(!/INTERNAL|margin 31|do not show|Demo Sub|S-9/.test(html.replace(/<[^>]*>/g, ' ')), 'no internal notes, costs or sub bills on the page');
 const job = ST.build(data, { pid: 'P2', to: '2026-11-01', today: '2026-11-01' });

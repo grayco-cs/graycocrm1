@@ -32,7 +32,7 @@ const ZIP = /\b([A-Za-z][A-Za-z .'-]{1,30}?),?\s+(TN|MS|AR|AL|GA|KY|MO|LA|TX|FL|
 /* GrayCo's own addresses (never the job): the company address (brand.js defaults / GC_OWN_ADDRESSES) */
 function ours(){
   let def = []; try { const B = require('./brand.js'); const c = B.BRAND && B.BRAND.address; if (c) def.push(c); } catch (e) {}
-  def = def.concat(['5796 Ferguson Rd, Bartlett, TN 38134', '4007 Broadway Rd'], s(process.env.GC_OWN_ADDRESSES).split(';').filter(Boolean));
+  def = def.concat(['5792 Ferguson Rd, Bartlett, TN 38134', '5796 Ferguson Rd, Bartlett, TN 38134', '4007 Broadway Rd'], s(process.env.GC_OWN_ADDRESSES).split(';').filter(Boolean));
   const keys = {}; def.forEach(function(a){ const p = SI().addrParts(a); if (p) keys[p.key] = 1; }); return keys;
 }
 function zipOf(t){ const m = ZIP.exec(s(t)); return m ? { zip: m[3], city: low(m[1]).replace(/^.*\b(?:suite|ste|unit|apt)\b.*?\s/, '').trim() } : null; }

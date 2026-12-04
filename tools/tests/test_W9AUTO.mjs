@@ -28,7 +28,7 @@ const NAME = 'GrayCo-W-9-' + DAY + '.pdf', REF = 'sb:crm-files/' + 'd'.repeat(64
 const LVL = { ADM: 'admin', OFFICE_PHONE: 'office', PM: 'staff' };
 const W9DOC = { id: 'CDOC1', kind: 'w9', folder: 'tax', slot: 'w9', title: 'GrayCo’s W-9 (signed)', ref: 'sb:crm-files/' + 'a'.repeat(64) + '.pdf', name: 'signed.pdf', type: 'application/pdf', at: '2026-01-05T15:00:00Z', by: 'office@grayco-cs.com', current: true };
 const QUEUED = [], LINKS = [], INFOSET = []; let ENT = '';   /* OWNERDEC: the W-9 details the settings lack (the tax classification) */
-const INFO = () => ({ legalName: 'GrayCo Construction Services, LLC', businessName: 'GrayCo Construction Services', entity: ENT, entityLabel: ENT ? 'LLC taxed as an S corporation' : '', street: '5796 Ferguson Rd', csz: 'Bartlett, TN 38134', tinMasked: '••-•••0077', tinFrom: 'proposals', missing: ENT ? [] : ['entity'] });
+const INFO = () => ({ legalName: 'GrayCo Construction Services, LLC', businessName: 'GrayCo Construction Services', entity: ENT, entityLabel: ENT ? 'LLC taxed as an S corporation' : '', street: '5792 Ferguson Rd', csz: 'Bartlett, TN 38134', tinMasked: '••-•••0077', tinFrom: 'proposals', missing: ENT ? [] : ['entity'] });
 onFn('gc-portal', ({ body, A }) => {
   const lvl = LVL[A.name] || 'staff', b = body || {};
   if (b.action === 'docs-list') return { ok: true, level: lvl, docs: G.docsForStaff([W9DOC], lvl), kinds: G.DOC_KINDS, folders: G.DOC_FOLDERS, cfg: G.cfgClean({}) };

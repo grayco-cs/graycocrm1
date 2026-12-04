@@ -421,7 +421,7 @@ function fromCollierville(a){
      permit type  0–15  damage repair / abatement 15 · storm roof 13 · commercial new / multifamily 13 · build-out / TI 12 ·
                         commercial remodel 11 · addition 9 · demolition 9 · planning 9 · residential remodel 7 · new house 6 · roof 6 · other 3
      who pulled   0–10  residential: owner-pulled 10 · contractor 4 · unknown 6; commercial: owner 8 · contractor 5 · unknown 6
-     distance     0–15  from GrayCo (5796 Ferguson Rd, Bartlett — Census geocoder 35.20116, -89.87164): ≤5 mi 10 · ≤15 9 · ≤30 7 ·
+     distance     0–15  from GrayCo (5792 Ferguson Rd, Bartlett — Census geocoder 35.20116, -89.87164): ≤5 mi 10 · ≤15 9 · ≤30 7 ·
                         ≤60 4 · ≤150 2 · farther 1 (no map point: the ZIP's area, marked "~"); plus the nearest active job:
                         ≤1 mi 5 · ≤3 mi 4 · ≤10 mi 2
      recency      0–15  ≤2 days 15 · ≤7 13 · ≤14 10 · ≤30 6 · ≤60 3 · older 1 (no date 5)

@@ -174,14 +174,14 @@ await t('Message-ID however it is written → one id (and the old "<x@y>" ids st
 /* ── patch SHIPTO (owner 11/13: "match invoices from companies for job address like on ABC") ── */
 const SH = require(FN + '/_lib/shipto.js');
 const SIx = require(FN + '/_lib/subinv.js');
-const ABC = pdf(['ABC SUPPLY CO., INC.', '1234 Industrial Dr', 'Memphis TN 38118', 'INVOICE', 'Invoice #: 7781234', 'Invoice Date: 11/10/2026', 'BILL TO', 'SHIP TO', 'GRAYCO CONSTRUCTION SERVICES', '5796 Ferguson Rd', 'Bartlett TN 38134',
+const ABC = pdf(['ABC SUPPLY CO., INC.', '1234 Industrial Dr', 'Memphis TN 38118', 'INVOICE', 'Invoice #: 7781234', 'Invoice Date: 11/10/2026', 'BILL TO', 'SHIP TO', 'GRAYCO CONSTRUCTION SERVICES', '5792 Ferguson Rd', 'Bartlett TN 38134',
   'HOLLIS RESIDENCE', '8382 Laurett Cove', 'Cordova TN 38016', 'Customer PO: HOLLIS', 'Shingles 30 sq   $3,450.00', 'Total Due: $3,450.00', 'REMIT TO: PO Box 642, Beloit WI 53512']);
 await t('SHIPTO: every address with its label — GrayCo\'s own is never the job, the vendor\'s letterhead / remit-to rank last', () => {
   const c = SH.candidates(SIx.pdfText(ABC));
   const by = k => c.list.find(x => x.key === k) || {};
   assert.strictEqual(by('8382 laurett cv').label, 'ship to', JSON.stringify(c.list)); assert.strictEqual(by('8382 laurett cv').zip, '38016');
-  assert.strictEqual(by('5796 ferguson rd').kind, 'ours'); assert.strictEqual(by('1234 industrial dr').kind, 'letterhead');
-  const c2 = SH.candidates('Farrell-Calhoun Paint\nJob Name: Brent Kitchen\nDeliver To: 123 Senatobia Dr, Hernando MS 38632\nBill To: GrayCo, 5796 Ferguson Rd');
+  assert.strictEqual(by('5792 ferguson rd').kind, 'ours'); assert.strictEqual(by('1234 industrial dr').kind, 'letterhead');
+  const c2 = SH.candidates('Farrell-Calhoun Paint\nJob Name: Brent Kitchen\nDeliver To: 123 Senatobia Dr, Hernando MS 38632\nBill To: GrayCo, 5792 Ferguson Rd');
   assert.strictEqual(c2.list[0].label, 'deliver to'); assert.strictEqual(c2.jobName, 'Brent Kitchen');
   /* before: the reader took the FIRST address (the vendor's) */
   assert.strictEqual(SIx.parseText(SIx.pdfText(ABC), {}).jobAddress, '1234 Industrial Dr');
