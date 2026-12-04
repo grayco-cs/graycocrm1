@@ -61,6 +61,14 @@ const uncover = async c => { let cv = []; for (let i = 0; i < 40; i++) { cv = aw
   console.log('    (a page stayed on top: ' + JSON.stringify(cv) + ' — set aside)'); await c.ev(() => document.querySelectorAll('.gc-pu-page').forEach(x => { if (x.offsetParent !== null && !x.closest('.gc-pmf-sheet') && !x.querySelector('.gc-pmf-sheet')) x.style.display = 'none'; })); };
 const until = async (fn, ms) => { const t0 = Date.now(); let v; while (Date.now() - t0 < (ms || 25000)) { try { v = fn(); } catch (e) { v = null; } if (v) return v; await sleep(500); } return v; };
 const scanAll = sel => [...document.querySelectorAll(sel)].map(i => { const c = document.createElement('canvas'), n = i.naturalWidth * 2; c.width = n; c.height = n; const x = c.getContext('2d'); x.imageSmoothingEnabled = false; x.fillStyle = '#fff'; x.fillRect(0, 0, n, n); x.drawImage(i, 0, 0, n, n); const r = window.jsQR(x.getImageData(0, 0, n, n).data, n, n); return r ? r.data : null; });
+/* patch PHONEEST (owner 12/4): on a PM's phone 📐 New estimate opens the SIMPLE estimate (template → lines → terms → portal), not the
+   builder. Its payment terms are read here; the builder's own terms box is then tested by opening the builder directly (the desk's way). */
+async function phoneSheetThenBuilder(A, want){
+  let sh = await H.waitFor(A, () => { const o = document.getElementById('gc-phest'); if (!o) return null; const s = o.querySelector('[data-pe-f="pay"]'); return { v: s.value, t: s.options[s.selectedIndex].text }; }, null, 6000);
+  if (sh && want && sh.v !== want) sh = await H.waitFor(A, w => { const s = document.querySelector('#gc-phest [data-pe-f="pay"]'); return s && s.value === w ? { v: s.value, t: s.options[s.selectedIndex].text } : null; }, want, 6000) || sh;
+  if (sh) await A.ev(() => { window._gcPhoneEst.close(); const d = document.getElementById('_gcJobDash'); if (d) d.remove(); try { if (window._gcField && window._gcField.close) window._gcField.close(); } catch (e) {} window._gcEST3.newEst(''); setTimeout(() => { try { window._gcEstTpl.mountBuilder(); } catch (e) {} }, 1500); });
+  return sh;
+}
 try {
   world();
   const A = await H.computer('ADMIN', { build, viewport: { width: 1280, height: 900 } }); OPEN.push(A);
@@ -238,6 +246,8 @@ try {
   await H.waitFor(F, () => { const b = document.querySelector('[data-gcne="home"]'); return b && b.getClientRects().length ? 1 : 0; }, null, 20000);
   await uncover(F);
   await F.page().locator('[data-gcne="home"]').tap();
+  const ps1 = await phoneSheetThenBuilder(F);
+  ok(!ps1 || (ps1.v === 'net30' && /GrayCo default/.test(ps1.t)), 'PHONEEST: the PM\'s phone estimate starts on the GrayCo default (Net 30) — no default of his own yet', ps1);
   const pb = await H.waitFor(F, () => { const s = document.getElementById('ej-pt-psrc'); return s ? { v: s.value, opts: [...s.options].map(o => [o.value, o.text, o.disabled]), pay: document.getElementById('ej-pt-pay').value, btn: !!document.querySelector('#ej-pt [data-pt-mydef]') } : null; }, null, 30000);
   ok(pb && pb.v === 'co' && /^GrayCo default \(Net 30\)$/.test(pb.opts[0][1]) && pb.opts[1][2] === true && /not saved yet/.test(pb.opts[1][1]) && /^Custom/.test(pb.opts[2][1]) && pb.pay === 'net30' && pb.btn,
     'the PM\'s builder: "Payment terms: GrayCo default (Net 30) / My default / Custom" + ⭐ Save as my default', pb);
@@ -263,6 +273,8 @@ try {
   await H.waitFor(F2, () => { const b = document.querySelector('[data-gcne="home"]'); return b && b.getClientRects().length ? 1 : 0; }, null, 20000);
   await uncover(F2);
   await F2.page().locator('[data-gcne="home"]').tap();
+  const ps2 = await phoneSheetThenBuilder(F2, 'mine');
+  ok(!ps2 || (ps2.v === 'mine' && /Your default — Net 15 · final payment on completion/.test(ps2.t)), 'PHONEEST: his next phone estimate starts on "Your default — Net 15 · final payment on completion"', ps2);
   const nb = await H.waitFor(F2, () => { const s = document.getElementById('ej-pt-psrc'); return s && s.value === 'mine' ? { v: s.value, pay: document.getElementById('ej-pt-pay').value, fin: document.getElementById('ej-pt-final').checked } : null; }, null, 30000);
   ok(nb && nb.pay === 'net15' && nb.fin === true, 'the PM\'s next new proposal starts with "My default" (Net 15 · final payment on completion)', nb);
   await F2.page().locator('#ej-pt-psrc').selectOption('custom'); await sleep(200);
