@@ -189401,7 +189401,7 @@ var SF = [["coordinator", "Safety Coordinator (name and title)"], ["coordinator_
 var SAFETY_REV = "Safety Program — DRAFT rev. 10/27/2026", DRAFT_TXT = "DRAFT — review with your attorney and insurance carrier before adoption";
 var GCO = 'GrayCo Construction Services, LLC', PHONE = '(901) 585-0944';
 var LICS = [['lic_tn', 'Tennessee contractor license', 'TN #85034 (BCB) — Tennessee Board for Licensing Contractors'], ['lic_ar', 'Arkansas contractor license', 'AR #0486990627 — Arkansas Contractors Licensing Board'], ['lic_ms', 'Mississippi contractor license', 'MS #27769 — Mississippi State Board of Contractors']];
-var FOLDERS = [['insurance', '🛡', 'Insurance'], ['tax', '🧾', 'Tax'], ['licenses', '🪪', 'Licenses'], ['safety', '🦺', 'Safety'], ['hr', '👥', 'HR'], ['legal', '⚖️', 'Legal & contracts'], ['marketing', '📣', 'Marketing'], ['company', '🏢', 'Company info'], ['leadasb', '☣️', 'Lead & asbestos']];/*COMPDOCS2*/
+var FOLDERS = [['insurance', '🛡', 'Insurance'], ['tax', '🧾', 'Tax'], ['licenses', '🪪', 'Licenses'], ['certs', '🏅', 'Certifications & approvals'], ['safety', '🦺', 'Safety'], ['hr', '👥', 'HR'], ['legal', '⚖️', 'Legal & contracts'], ['marketing', '📣', 'Marketing'], ['overhead', '📑', 'Overhead'], ['company', '🏢', 'Company info'], ['leadasb', '☣️', 'Lead & asbestos']];/*COMPDOCS2*/
 function later(f, ms){ return ST.call(W, f, ms || 0); }
 function s(v){ return v == null ? '' : String(v).trim(); }
 function low(v){ return s(v).toLowerCase(); }
@@ -189853,6 +189853,50 @@ W._gcCompanyLib = { open: open, close: close, entries: entries, render: render, 
   state: function(){ return { level: level(), docs: CL.docs, cfg: CL.cfg, folder: CL.folder, err: CL.err, missing: entries().filter(function(e){ var st = status(e); return st && st.k === 'missing' && visible(e); }).map(function(e){ return e.id; }) }; },
   visible: function(id){ var e = entry(id); return !!e && visible(e); }, status: function(id){ var e = entry(id); return e ? status(e) : null; }, genRev: genRev, talks: TALKS, fields: SF };
 W._gcCompanyDocsForGC = forGC;
+/* patch CODOCS: company library API — filing a company paper from the 📦 ZIP import / 📂 Unsorted (owner 12/3) */
+var CO_CATS = [
+  { key: 'certs', label: 'Certifications & approvals', folder: 'certs', kind: 'cert', access: 'all' },
+  { key: 'licenses', label: 'Licenses', folder: 'licenses', kind: 'license', access: 'all' },
+  { key: 'insurance', label: 'Insurance & bonding', folder: 'insurance', kind: 'other', access: 'all' },
+  { key: 'tax', label: 'Tax & W-9', folder: 'tax', kind: 'other', access: 'office' },
+  { key: 'brand', label: 'Brand & marketing', folder: 'marketing', kind: 'marketing', access: 'all' },
+  { key: 'overhead', label: 'Overhead (bills, contracts, leases, subscriptions)', folder: 'overhead', kind: 'overhead', access: 'office' },
+  { key: 'policies', label: 'Policies & safety', folder: 'safety', kind: 'safety', access: 'all' },
+  { key: 'other', label: 'Other', folder: 'company', kind: 'other', access: 'all' }];
+function coCat(k){ return CO_CATS.filter(function(c){ return c.key === k; })[0] || CO_CATS[CO_CATS.length - 1]; }
+function coNorm(t){ return ' ' + String(t == null ? '' : t).replace(/([a-z])([A-Z])/g, '$1 $2').replace(/\.[a-z0-9]{1,5}$/i, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim() + ' '; }
+var CO_GC = /\bgray ?co\b/;
+var CO_CERT = /\bcertificat(?:e|es|ion|ions)\b|\bcertified\b|\baccredit\w*|\bapproval (?:letter|certificate)\b|\bletter (?:of )?approval\b|\bapproved (?:installer|applicator|contractor|vendor|supplier)\b|\bpre ?qualif\w*/;
+var CO_CERT_NOT = /\boccupancy\b|\bcompletion\b|\bsubstantial\b|\bpayment\b|\bpayroll\b|\bmail\w*|\bdelivery\b|\bwarrant\w*|\blien\b|\binsurance\b|\binsured\b|\bclearance\b|\btest\w*|\banalysis\b|\bdisposal\b|\bdestruction\b|\brecycl\w*|\binspection\b|\bpay app\b/;
+var CO_SUBISH = /\bsubs?\b|subcontract\w*|\bfor gray ?co\b|\bto gray ?co\b|\bholder\b/;
+/* {cat, why} when a file reads as GrayCo's own paper (certification, license, brand, W-9, insurance, policy, overhead); null otherwise */
+function coGuess(p, text){
+  var n = coNorm(p), gc = CO_GC.test(n), R = [
+    ['brand', /\blogos?\b|\bbrand(?:ing)?\b|\bstyle guide|\bvisual identity\b|\bletterhead\b|\bbusiness cards?\b/.test(n), 'logo / brand guidelines'],
+    ['tax', gc && /\bw ?9\b|\btaxpayer\b|\bein letter\b/.test(n) && !CO_SUBISH.test(n), 'GrayCo’s W-9 / tax paper'],
+    ['insurance', (gc && /\bcoi\b|\binsurance\b|\bpolicy declarations?\b|\bdec page\b|\bumbrella\b|\bworkers comp\w*/.test(n) && !CO_SUBISH.test(n)) || /\bbonding\b|\bsurety\b|\bbond (?:capacity|letter)\b/.test(n), 'GrayCo’s insurance / bonding'],
+    ['overhead', /\boverhead\b|\bsubscriptions?\b|\butilit(?:y|ies)\b|\b(?:electric|water|gas|phone|internet|cell|cellular) bill\b|\binternet\b|\boffice (?:lease|rent)\b|\blease agreement\b|\bsoftware\b|\bsaas\b|\bfleet\b|\bvehicle (?:lease|registration|payment)\b|\boffice supplies\b|\bjanitorial\b/.test(n), 'an overhead bill / contract'],
+    ['licenses', /\blicen[cs]es?\b|\blicensed\b/.test(n) && !/\bdriver\w*/.test(n), 'a license'],
+    ['certs', CO_CERT.test(n) && !CO_CERT_NOT.test(n), 'a certification / approval'],
+    ['policies', /\bhandbook\b|\bpolicies\b|\bpolicy manual\b|\bcompany policy\b|\bcode of conduct\b|\bsafety (?:program|manual)\b|\bhazard communication\b|\brespiratory protection\b|\bdrug (?:free|testing)\b|\bemployee manual\b|\bstandard operating\b/.test(n), 'a company policy / safety program']];
+  for (var i = 0; i < R.length; i++) if (R[i][1]) return { cat: R[i][0], why: R[i][2] + ' (file name)' };
+  var t = text ? coNorm(String(text).slice(0, 20000)) : '';
+  if (t && CO_GC.test(t) && !/\binsurance\b|\binsured\b|\bsubcontract\w*/.test(t) && /\bcertificate of (?:approval|accreditation|registration|achievement|qualification)\b|\bthis (?:is to )?certif(?:y|ies) that\b|\bhas been (?:approved|accredited|certified)\b/.test(t)) return { cat: 'certs', why: 'a certification / approval (text inside the PDF)' };
+  return null;
+}
+function coAdd(o){
+  if (!canEdit()) return Promise.reject(new Error('Only an admin or the office can file company documents.'));
+  var c = coCat(o.cat), title = s(o.title) || s(o.name).replace(/\.[a-z0-9]{1,5}$/i, '') || c.label;
+  return api({ action: 'docs-add', kind: c.kind, folder: c.folder, title: title.slice(0, 120), ref: o.ref, name: o.name, type: o.type || '', access: c.access, shareGc: false, sendToGcs: false, from: s(o.from) })
+    .then(function(j){ if (CL.docs) CL.docs.push(Object.assign({ folder: c.folder, access: c.access, shareGc: false, current: true, name: o.name }, j.doc || {})); if (CL.ov || CL.box) refresh(); return { doc: j.doc || {}, folder: c.folder, cat: c.key, label: c.label }; });
+}
+W._gcCompanyLib.cats = function(){ return CO_CATS.map(function(c){ return { key: c.key, label: c.label, folder: c.folder, access: c.access }; }); };
+W._gcCompanyLib.guess = coGuess;
+W._gcCompanyLib.canFile = function(){ return signedIn() && canEdit(); };
+W._gcCompanyLib.addRef = coAdd;   /* { ref, name, type, cat, title, from } → Promise<{ doc, folder, cat, label }> */
+W._gcCompanyLib.addFile = function(file, o){ return storeFile(file).then(function(m){ return coAdd(Object.assign({}, o || {}, { ref: m.ref, name: m.name, type: m.type })); }); };
+W._gcCompanyLib.names = function(){ return (CL.docs ? Promise.resolve(CL.docs) : refresh()).then(function(){ var h = {}; live().forEach(function(d){ if (d.name) h[low(d.name)] = 1; }); return h; }); };
+W._gcCompanyLib.toast = toast;
 try { console.log('[GC] 📁 Company documents library (patch COMPANYDOCS): ' + entries().length + ' entries in ' + FOLDERS.length + ' folders — _gcCompanyLib.open()'); } catch (e) {}
 })();
 </script>
@@ -236943,7 +236987,7 @@ function paintUnsorted(pid, force){
   return cats().then(function(C){
     var sig = L.map(function(d){ return d.id; }).join(',') + '|' + C.length; if (!force && box.__sig === sig) return; box.__sig = sig;
     if (!L.length) { box.innerHTML = ''; return; }
-    var opts = '<option value="">Put in →</option>' + PUT.map(function(k){ return '<option value="k:' + k + '">' + esc(LABEL[k]) + '</option>'; }).join('') + '<option value="internal">Job documents (internal)</option>' +
+    var opts = '<option value="">Put in →</option>' + PUT.map(function(k){ return '<option value="k:' + k + '">' + esc(LABEL[k]) + '</option>'; }).join('') + '<option value="internal">Job documents (internal)</option>' + (W._gcCompanyLib && W._gcCompanyLib.canFile && W._gcCompanyLib.canFile() ? '<option value="co">🏢 Company documents (not a job)</option>' : '') +   /* patch CODOCS */
       C.map(function(c){ return '<option value="c:' + esc(c.id) + '">' + esc(c.name) + (c.customerVisible ? ' (customer sees it)' : '') + '</option>'; }).join('');
     box.innerHTML = '<div style="font-weight:800;font-size:12px;color:#8A5A00;margin:6px 0 2px">📂 Unsorted (' + L.length + ')</div>' + L.map(function(d){
       return '<div class="gcdu-u" data-gcdu-u="' + esc(d.id) + '"><span>' + esc(docName(d)) + '</span><select data-gcdu-put aria-label="Put in">' + opts + '</select><button type="button" class="gcdu-btn" data-gcdu-newcat>➕ New category</button>' +
@@ -236957,7 +237001,22 @@ function paintUnsorted(pid, force){
   });
 }
 /* "Put in →": one tap runs the normal placement (and is remembered for the next similar paper) */
+/* patch CODOCS: 📂 Unsorted → 🏢 Company documents (not a job): filed in the company library, the job's copy archived (kept, never purged) */
+function toCompany(d){
+  var pid = s(d.pid), L = W._gcCompanyLib, say = function(t){ try { (L && L.toast ? L.toast : function(){})(t); } catch (e) {} };
+  if (!L || !L.addRef) return Promise.resolve(null);
+  var g = null; try { g = L.guess(docName(d)); } catch (e) {}
+  return ensureRef(d).then(function(ref){
+    if (!ref) { say('This file is not stored yet — open it on the computer that added it, then try again.'); paintUnsorted(pid, true); return null; }
+    return L.addRef({ ref: ref, name: docName(d), type: s(d.type), cat: g ? g.cat : 'other', from: 'unsorted' }).then(function(j){
+      var at = nowIso(), by = me();
+      return setDoc(d.id, function(q){ q.unsorted = false; q.archived = true; q.archivedAt = at; q.archivedBy = by; q.archivedWhy = 'moved to Company documents'; q.portalShare = false; q.portalLive = false; q.shareSubs = false;
+        q.movedToCompany = { id: s(j.doc && j.doc.id), folder: j.folder, cat: j.cat, at: at, by: by }; }).then(function(){ say('🏢 ' + docName(d) + ' → Company documents › ' + j.label); paintUnsorted(pid, true); place(); return { company: j.folder }; });
+    });
+  }).catch(function(e){ say(e && e.message || 'Could not file it in Company documents.'); paintUnsorted(pid, true); return null; });
+}
 function putIn(d, v, auto){
+  if (v === 'co') return toCompany(d);   /* patch CODOCS */
   var pid = s(d.pid), at = nowIso(), by = me();
   var clear = function(q){ q.unsorted = false; q.sortedBy = by; q.sortedAt = at; if (q.cat === '📂 Unsorted') q.cat = s(q.unsortedFrom && q.unsortedFrom.cat) || 'Documents'; };
   if (!auto) learn(d, /^k:/.test(v) ? { kind: v.slice(2) } : /^c:/.test(v) ? { catId: v.slice(2) } : { internal: true });
@@ -268776,7 +268835,7 @@ function jobOpts(sel, extra){
   return (extra || '') + jobsSorted().map(function(p){ return '<option value="' + esc(p.id) + '"' + (String(sel) === String(p.id) ? ' selected' : '') + '>' + esc(jobLabel(p)) + '</option>'; }).join('');
 }
 function rowOpts(sel){
-  return jobOpts(sel, '<option value=""' + (!sel ? ' selected' : '') + '>❓ Needs a job — the office picks it</option><option value="__skip"' + (sel === '__skip' ? ' selected' : '') + '>🚫 Leave this file out</option>');
+  return jobOpts(sel, '<option value=""' + (!sel ? ' selected' : '') + '>❓ Needs a job — the office picks it</option><option value="__skip"' + (sel === '__skip' ? ' selected' : '') + '>🚫 Leave this file out</option>' + coOpt(sel));   /* patch CODOCS */
 }
 function open(){
   if (!canImport()) { toast('Importing ZIPs is for admins, the office and PMs.'); return; }
@@ -268786,7 +268845,7 @@ function open(){
     '<div class="pick"><label class="btn">📦 Choose ZIP or files<input type="file" multiple data-zi-in="files" style="display:none"></label>' +
     '<label class="btn">📁 Choose a folder<input type="file" multiple webkitdirectory directory data-zi-in="dir" style="display:none"></label></div>' +
     '<label style="display:block;font-weight:700;font-size:13px;margin:6px 0 4px">Where do the files go?</label>' +
-    '<select class="jobsel" data-zi="mode">' + jobOpts('', '<option value="auto" selected>🔎 Read each file and place it (automatic)</option>') + '</select>' +
+    '<select class="jobsel" data-zi="mode">' + jobOpts('', '<option value="auto" selected>🔎 Read each file and place it (automatic)</option>' + coOpt('', true)) + '</select>' +
     '<div data-zi="msg" class="mut" style="margin-top:8px"></div><div data-zi="list"></div><div data-zi="foot"></div>';
   body.querySelector('[data-zi="mode"]').onchange = function(){ S.mode = this.value; applyMode(); paint(); };
   Array.prototype.forEach.call(body.querySelectorAll('[data-zi-in]'), function(inp){
@@ -268847,12 +268906,13 @@ async function autoPlace(){
         msg('Reading the first pages of ' + r.name + '…');
         var b = await r.get(); if (!r.size) r.size = b.size;
         var by = new Uint8Array(await b.slice(0, 3 * 1048576).arrayBuffer());
-        var tx = await W._gcPdfText(by);
+        var tx = await W._gcPdfText(by); r._tx = s(tx).slice(0, 20000);   /* patch CODOCS: the company reader looks too */
         var m = match(s(tx).slice(0, 20000), 8);   /* only a PO or a street address inside a PDF counts */
         if (m.pid) { r.auto = { pid: m.pid, how: 'text inside the PDF (' + m.why + ')' }; n++; }
       } catch (e) { warn(e); }
     }
   }
+  coSuggest();   /* patch CODOCS */
   msg('');
 }
 function applyMode(){
@@ -268861,7 +268921,75 @@ function applyMode(){
     r.pid = S.mode === 'auto' ? ((r.auto && r.auto.pid) || '') : S.mode;
   });
 }
+/* ── patch CODOCS (owner 12/3: "some of these are company documents overhead etc certifications"): 🏢 Company documents (not a job)
+   — admins + the office (the server checks the role). A company row: the company categories, no portal box; Import files it in
+   📁 Company documents (window._gcCompanyLib), never on a job, never in ✅ Approvals' needs-a-job card. ── */
+function coLib(){ var L = W._gcCompanyLib; return L && typeof L.addFile === 'function' && typeof L.guess === 'function' ? L : null; }
+function coOK(){ return !!coLib() && officeOrAdmin(); }
+function coOpt(sel, all){ return coOK() ? '<option value="__co"' + (sel === '__co' ? ' selected' : '') + '>' + (all ? '🏢 All to company documents (not a job)' : '🏢 Company documents (not a job)') + '</option>' : ''; }
+function coSuggest(){
+  var L = coLib(); if (!L || !S) return;
+  S.rows.forEach(function(r){
+    if (r.coSeen) return; r.coSeen = true;
+    var g = null; try { g = L.guess(r.path, r._tx); } catch (e) { warn(e); } r._tx = '';
+    r.coCat = g ? g.cat : 'other'; r.coWhy = g ? g.why : '';
+    /* only when no job PO / address / name matched (a tie between jobs is still a job question) */
+    if (g && coOK() && r.auto && !r.auto.pid && !r.auto.amb && r.status !== 'big') r.auto = { pid: '__co', how: 'company document — ' + g.why, coCat: g.cat };
+  });
+}
+function coCss(){
+  if (D.getElementById('gczi-co-css')) return;
+  var st = D.createElement('style'); st.id = 'gczi-co-css';
+  st.textContent = '.gczi .tag.co{background:#ecfdf5;color:#065f46;border:1px solid #a7f3d0}.gczi .co-note{flex:1 1 100%;color:#065f46;font-size:12px}';
+  D.head.appendChild(st);
+}
+function coDecorate(L){
+  if (!S) return; coCss();
+  var cats = coLib() ? coLib().cats() : [];
+  S.rows.forEach(function(r){
+    if (r.pid !== '__co') return;
+    var row = L.querySelector('[data-zi-row="' + r.id + '"]'); if (!row) return;
+    if (!r.coCat) { var g = null; try { g = coLib() && coLib().guess(r.path); } catch (e) {} r.coCat = g ? g.cat : 'other'; }
+    var pt = row.querySelector('[data-zi-portal]'), lb = pt && pt.closest('label'); if (lb) lb.remove();
+    var cs = row.querySelector('[data-zi-cat]');
+    if (cs) {
+      cs.removeAttribute('data-zi-cat'); cs.setAttribute('data-zi-cocat', r.id); cs.setAttribute('aria-label', 'Company documents category');
+      cs.innerHTML = cats.map(function(c){ return '<option value="' + esc(c.key) + '"' + (c.key === r.coCat ? ' selected' : '') + '>' + esc(c.label) + '</option>'; }).join('');
+      cs.onchange = function(){ r.coCat = cs.value; };
+    }
+    if (!row.querySelector('.co-note')) { var nt = D.createElement('span'); nt.className = 'co-note'; nt.textContent = '🏢 Company documents — staff only, not on a job, never in a customer or sub portal'; row.appendChild(nt); }
+  });
+}
+async function coFile(r, blob, i, have){
+  var L = coLib(); if (!L) throw new Error('Company documents are not ready — reload the page');
+  var cat = r.coCat || 'other', key = low(r.name);
+  if (have[key]) return { id: 'f' + i, name: r.name, path: r.path, size: r.size, company: cat, skipped: 'already in company documents', updatedAt: nowIso() };
+  if (blob.size > MAX_FILE) throw new Error('over 50 MB');
+  var file = blob instanceof File && blob.name === r.name ? blob : new File([blob], r.name, { type: r.type || blob.type || '' });
+  var j = await L.addFile(file, { cat: cat, from: 'zip-import' });
+  have[key] = 1; if (S && !S.coFolder) S.coFolder = j.folder;   /* 🏢 Open Company documents → the first file's folder */
+  return { id: 'f' + i, name: r.name, path: r.path, size: r.size, type: file.type || '', company: cat, companyFolder: j.folder, companyDocId: s(j.doc && j.doc.id),
+    how: r.auto && r.auto.pid === '__co' ? r.auto.how : 'picked in the preview', updatedAt: nowIso() };
+}
+/* ✅ Approvals → 📥 Place: a file that is GrayCo's own paper → Company documents */
+function placeCo(b, fid){
+  var f = arr(b.files).filter(function(x){ return x.id === fid; })[0], L = coLib();
+  if (!f || f.pid || f.company || !L) return Promise.resolve(false);
+  var g = null; try { g = L.guess(f.path || f.name); } catch (e) {}
+  var cat = g ? g.cat : 'other';
+  return L.addRef({ ref: f.ref, name: f.name, type: f.type, cat: cat, from: 'zip-import' }).then(function(j){
+    f.company = cat; f.companyFolder = j.folder; f.companyDocId = s(j.doc && j.doc.id); f.placedAt = nowIso(); f.placedBy = myName(); f.placedFrom = 'approvals'; f.updatedAt = nowIso();
+    toast('🏢 ' + f.name + ' → Company documents › ' + j.label);
+    return saveBatch(b);
+  }, function(e){ toast(e && e.message || 'Could not file it in Company documents.'); return false; });
+}
+D.addEventListener('click', function(e){
+  var b = e.target && e.target.closest ? e.target.closest('#gczi-ov [data-zi="codocs"]') : null; if (!b) return;
+  var L = W._gcCompanyLib; if (!L || !L.open) return;
+  var f = (S && S.coFolder) || 'certs'; var o = D.getElementById('gczi-ov'); if (o && !(S && S.busy)) o.remove(); L.open(f);
+});
 function rowHow(r){
+  if (r.pid === '__co') return '<span class="tag co">🏢 ' + (S.mode === 'auto' && r.auto && r.auto.pid === '__co' ? esc(r.auto.how) : 'company document — not a job') + '</span>';   /* patch CODOCS */
   if (r.status === 'big') return '<span class="tag skip">over 50 MB — use 🔗 Add a link</span>';
   if (r.pid === '__skip') return '<span class="tag skip">left out</span>';
   if (r.pid && S.dups && S.dups[dupKey(r.pid, r.name, r.size)]) return '<span class="tag dup">already on this job — skipped</span>';
@@ -268871,8 +268999,8 @@ function rowHow(r){
   return '<span class="tag ok">changed by you</span>';
 }
 function counts(){
-  var c = { go: 0, q: 0, skip: 0, dup: 0 };
-  S.rows.forEach(function(r){ if (r.pid === '__skip') c.skip++; else if (!r.pid) c.q++; else if (S.dups && S.dups[dupKey(r.pid, r.name, r.size)]) c.dup++; else c.go++; });
+  var c = { go: 0, q: 0, skip: 0, dup: 0, co: 0 };
+  S.rows.forEach(function(r){ if (r.pid === '__skip') c.skip++; else if (r.pid === '__co') c.co++; else if (!r.pid) c.q++; else if (S.dups && S.dups[dupKey(r.pid, r.name, r.size)]) c.dup++; else c.go++; });
   return c;
 }
 function paint(){
@@ -268897,9 +269025,10 @@ function paint(){
     h += '</div>';
   });
   L.innerHTML = h;
+  coDecorate(L);   /* patch CODOCS */
   var c = counts();
-  F.innerHTML = '<div class="foot"><button type="button" class="btn go" data-zi="go"' + (c.go + c.q ? '' : ' disabled') + '>⬆ Import ' + (c.go + c.q) + ' file' + (c.go + c.q === 1 ? '' : 's') + '</button>' +
-    '<span class="mut">' + c.go + ' to jobs · ' + c.q + ' need a job (they go to the office / admins on ✅ Approvals)' + (c.dup ? ' · ' + c.dup + ' already imported' : '') + (c.skip ? ' · ' + c.skip + ' left out' : '') + '</span>' +
+  F.innerHTML = '<div class="foot"><button type="button" class="btn go" data-zi="go"' + (c.go + c.q + c.co ? '' : ' disabled') + '>⬆ Import ' + (c.go + c.q + c.co) + ' file' + (c.go + c.q + c.co === 1 ? '' : 's') + '</button>' +
+    '<span class="mut">' + c.go + ' to jobs · ' + (c.co ? c.co + ' to company documents · ' : '') + c.q + ' need a job (they go to the office / admins on ✅ Approvals)' + (c.dup ? ' · ' + c.dup + ' already imported' : '') + (c.skip ? ' · ' + c.skip + ' left out' : '') + '</span>' +
     '<div class="bar" data-zi="bar" style="flex:1 1 100%;display:none"><i></i></div><div class="mut" data-zi="prog" style="flex:1 1 100%"></div></div>';
   L.querySelectorAll('[data-zi-job]').forEach(function(sel){ sel.onchange = function(){ var r = rowById(sel.getAttribute('data-zi-job')); if (r) { r.pid = sel.value; paint(); } }; });
   L.querySelectorAll('[data-zi-cat]').forEach(function(sel){ sel.onchange = function(){ var r = rowById(sel.getAttribute('data-zi-cat')); if (r) r.cat = sel.value; }; });
@@ -268910,7 +269039,7 @@ function paint(){
 }
 /* patch ZIPSCHED: under a schedule file — the rows found, the job's Schedule, Tentative */
 function schedHtml(r){
-  if (!r.sched || r.pid === '__skip') return '';
+  if (!r.sched || r.pid === '__skip' || r.pid === '__co') return '';
   var x = r.sched, p = r.pid ? proj(r.pid) : null, n = x.items.length, on = schedPicked(r).length;
   var where = p ? esc(s(p.name)) + '’s Schedule' : 'the Schedule of the job the office picks';
   return '<div class="sch" data-zs="' + r.id + '"><label class="pt"><input type="checkbox" data-zs-on="' + r.id + '"' + (x.on ? ' checked' : '') + '><span>📅 <b>' + n + ' schedule item' + (n === 1 ? '' : 's') + ' found</b> → add ' + (on < n && x.on ? on + ' ' : '') + 'to ' + where + '</span></label>' +
@@ -268938,6 +269067,8 @@ async function run(){
   var by = myName(), bid = uid('zi_'), at = nowIso();
   var batch = { id: bid, at: at, by: by, byEmail: myEmail(), zips: S.zips.slice(), mode: S.mode === 'auto' ? 'automatic' : 'one job', files: [] };
   var dups = docIndex(await docsNow()), waiting = waitingIndex();
+  var coN = 0, coHave = {};   /* patch CODOCS */
+  if (S.rows.some(function(r){ return r.pid === '__co'; }) && coLib()) { try { coHave = await coLib().names(); } catch (e) { warn(e); } }
   var todo = S.rows.filter(function(r){ return r.pid !== '__skip'; }), done = 0, placed = 0, queued = 0, skipped = 0, failed = 0, recs = [], perJob = {};
   var sRecs = [], sFound = 0, sJobs = {};   /* patch ZIPSCHED */
   var ctCand = [];   /* patch CONTRACTREAD: contract-type files placed / skipped as already there / sent to the office */
@@ -268949,6 +269080,7 @@ async function run(){
     try {
       var blob = null;
       if (!r.size) { blob = await r.get(); r.size = blob.size; }
+      if (r.pid === '__co') { if (!blob) blob = await r.get(); var coE = await coFile(r, blob, i, coHave); batch.files.push(coE); if (coE.skipped) skipped++; else coN++; continue; }   /* patch CODOCS */
       var key = r.pid ? dupKey(r.pid, r.name, r.size) : dupKey('?', r.name, r.size);
       if ((r.pid ? dups : waiting)[key]) { skipped++; var sk = { id: 'f' + i, name: r.name, path: r.path, size: r.size, pid: r.pid || '', skipped: 'already imported', schedItems: r.pid ? schedFor(r) : 0, updatedAt: nowIso() }; batch.files.push(sk); if (r.pid && isContractFile(r)) ctCand.push({ r: r, ent: sk }); continue; }   /* a re-run adds no schedule row twice (same job + title + start) */
       if (!blob) blob = await r.get();
@@ -268987,23 +269119,24 @@ async function run(){
   }
   for (var cp in ctBest) { try { await applyContract(cp, ctBest[cp].rd, ctBest[cp].file, batch, by); } catch (e) { warn(e); } }
   bar.firstChild.style.width = '100%';
-  batch.counts = { placed: placed, waiting: queued, skipped: skipped, failed: failed, schedFound: sFound, schedAdded: sAdded, schedJobs: Object.keys(sJobs).length, contractsSet: arr(batch.contractReads).filter(function(x){ return x.state === 'set'; }).length, contractsToCheck: arr(batch.contractReads).filter(function(x){ return x.state === 'open'; }).length };
+  batch.counts = { company: coN, placed: placed, waiting: queued, skipped: skipped, failed: failed, schedFound: sFound, schedAdded: sAdded, schedJobs: Object.keys(sJobs).length, contractsSet: arr(batch.contractReads).filter(function(x){ return x.state === 'set'; }).length, contractsToCheck: arr(batch.contractReads).filter(function(x){ return x.state === 'open'; }).length };
   batch.jobs = Object.keys(perJob).map(function(pid){ var p = proj(pid); return { pid: pid, name: p ? s(p.name) : pid, n: perJob[pid] }; });
   prog.textContent = 'Saving the import log…';
   await saveBatch(batch);
   S.busy = false;
   var h = '<div class="sum"><b>✓ Import finished.</b><br>' + placed + ' file' + (placed === 1 ? '' : 's') + ' put on ' + batch.jobs.length + ' job' + (batch.jobs.length === 1 ? '' : 's') +
+    (coN ? '<br>🏢 ' + coN + ' file' + (coN === 1 ? '' : 's') + ' filed in <b>Company documents</b> — staff only, not on any job, never in a portal. <button type="button" class="btn" data-zi="codocs">🏢 Open Company documents</button>' : '') +
     (queued ? '<br>❓ ' + queued + ' file' + (queued === 1 ? '' : 's') + ' need a job — sent to the office and admins (✅ Approvals → “📦 Files from a ZIP need a job”).' : '') +
     (sFound ? '<br>📅 ' + sAdded + ' schedule item' + (sAdded === 1 ? '' : 's') + ' added to ' + Object.keys(sJobs).length + ' job schedule' + (Object.keys(sJobs).length === 1 ? '' : 's') + (sRecs.length > sAdded ? ' (' + (sRecs.length - sAdded) + ' already there)' : '') + '.' : '') +
     arr(batch.contractReads).map(function(x){ var t = ctLine(x); return t ? '<br>' + t : ''; }).join('') +
     (skipped ? '<br>' + skipped + ' already imported before — skipped.' : '') + (failed ? '<br><span style="color:#b91c1c">' + failed + ' could not be saved (see the log).</span>' : '') + '</div>';
   h += batch.jobs.map(function(j){ return '<div class="row"><div class="fn">📁 ' + esc(j.name) + '</div><span class="mut">' + j.n + ' file' + (j.n === 1 ? '' : 's') + '</span></div>'; }).join('');
   S.done = h; paint();
-  toast('📦 ' + placed + ' file' + (placed === 1 ? '' : 's') + ' imported' + (queued ? ' · ' + queued + ' sent to the office' : ''));
+  toast('📦 ' + placed + ' file' + (placed === 1 ? '' : 's') + ' imported' + (queued ? ' · ' + queued + ' sent to the office' : '') + (coN ? ' · ' + coN + ' to company documents' : ''));
 }
 
 /* ── ✅ Approvals: one card per import with files that need a job (admins + the office) ── */
-function waitingFiles(b){ return arr(b.files).filter(function(f){ return f && f.ref && !f.pid && !f.dropped && !f.failed && !f.skipped; }); }
+function waitingFiles(b){ return arr(b.files).filter(function(f){ return f && f.ref && !f.pid && !f.company && !f.dropped && !f.failed && !f.skipped;   /* patch CODOCS: filed as a company document */ }); }
 function pendingBatches(){ return cache().filter(function(b){ return waitingFiles(b).length; }); }
 function cardTitle(b){ var n = waitingFiles(b).length; return '📦 ' + n + ' file' + (n === 1 ? '' : 's') + ' from a ZIP need' + (n === 1 ? 's' : '') + ' a job'; }
 function cardSub(b){ var w = waitingFiles(b); return 'Imported by ' + s(b.by) + ' · ' + s(b.at).slice(0, 10) + ' · ' + w.slice(0, 3).map(function(f){ return f.name; }).join(', ') + (w.length > 3 ? ' …' : ''); }
@@ -269252,7 +269385,7 @@ function openPlace(bid){
     if (!w.length) h += '<div class="sum">✓ Every file of this import has a job now.</div>';
     h += '<div class="grp">' + w.map(function(f){
       return '<div class="row" data-zp="' + esc(f.id) + '"><div class="fn">' + esc(f.name) + '<small>' + esc(f.path) + ' · ' + kb(f.size) + ' · ' + esc(f.cat || 'Other') + (f.sched && arr(f.sched.items).length ? ' · 📅 ' + f.sched.items.length + ' schedule item' + (f.sched.items.length === 1 ? '' : 's') + (f.sched.tent ? ' (tentative)' : '') + ' go on the job’s Schedule' : '') + ' · ' + (f.portal ? 'goes in the customer portal' : 'staff only' + (f.portalWhy ? ' (' + esc(f.portalWhy) + ')' : '')) + '</small></div>' +
-        '<select class="rj" data-zp-job="' + esc(f.id) + '" aria-label="Job">' + jobOpts('', '<option value="">— pick the job —</option>') + '</select>' +
+        '<select class="rj" data-zp-job="' + esc(f.id) + '" aria-label="Job">' + jobOpts('', '<option value="">— pick the job —</option>' + coOpt('')) + '</select>' +
         '<button type="button" class="btn go" data-zp-go="' + esc(f.id) + '">📥 Place</button><button type="button" class="btn" data-zp-drop="' + esc(f.id) + '">🚫 Leave out</button></div>';
     }).join('') + '</div>';
     if (placed.length) h += '<div class="mut" style="margin-top:8px">Placed: ' + placed.map(function(f){ var p = proj(f.pid); return esc(f.name) + ' → ' + esc(p ? p.name : f.pid); }).join(' · ') + '</div>';
@@ -269270,6 +269403,7 @@ function openPlace(bid){
   paintP();
 }
 function placeOne(b, fid, pid){
+  if (pid === '__co') return placeCo(b, fid);   /* patch CODOCS */
   var f = arr(b.files).filter(function(x){ return x.id === fid; })[0]; if (!f || f.pid) return Promise.resolve(false);
   var by = myName();
   return docsNow().then(function(all){
@@ -269325,8 +269459,9 @@ W._gcZipImport = { open: open, openPlace: openPlace, match: match, placeByPath: 
   contractFromText: contractFromText, contractFromRows: contractFromRows, ctPaint: ctPaint,
   schedFromText: schedFromText, rowsToItems: rowsToItems, ymd: ymd,
   refresh: function(){ return refresh(true); }, list: cache, items: items, canImport: canImport,
-  state: function(){ return S ? { rows: S.rows.map(function(r){ return { path: r.path, name: r.name, size: r.size, pid: r.pid, auto: r.auto, cat: r.cat, portal: r.portal, portalWhy: r.portalWhy, portalRule: r.portalRule || '', subs: !!r.subs, sched: r.sched ? { on: r.sched.on, tent: r.sched.tent, n: r.sched.items.length, items: r.sched.items } : null }; }), mode: S.mode, busy: S.busy, done: !!S.done } : null; } };
+  state: function(){ return S ? { rows: S.rows.map(function(r){ return { path: r.path, name: r.name, size: r.size, pid: r.pid, auto: r.auto, cat: r.cat, coCat: r.coCat || '', portal: r.portal, portalWhy: r.portalWhy, portalRule: r.portalRule || '', subs: !!r.subs, sched: r.sched ? { on: r.sched.on, tent: r.sched.tent, n: r.sched.items.length, items: r.sched.items } : null }; }), mode: S.mode, busy: S.busy, done: !!S.done } : null; } };
 try { console.log('[GC] 📦 Import ZIP of job files (💎 menu) — _gcZipImport'); } catch (e) {}
+/* patch CODOCS: company library API */
 })();
 </script>
 <script>
