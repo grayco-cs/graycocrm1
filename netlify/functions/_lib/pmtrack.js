@@ -98,6 +98,37 @@ function sameName(a, b){
   return jx.length >= 8 && lev(jx, jy) <= 1;
 }
 
+/* ── patch LEADSRC2 (owner 12/4): the SAME job typed twice — "4821 Tailsman Pass" (the office's lead) and "4821 Talisman Pass, Demo City,
+   MS 38600" (the PM's GrayCo Photos job): same house number, the street name a letter or two off, suffix / city / ZIP ignored ── */
+function streetOf(a){ var k = addrKey(a); if (!k) return null; var m = /^(\d+)(.*)$/.exec(k.loose); return m && m[2] ? { num: m[1], name: m[2] } : null; }
+function nearAddr(a, b){
+  if (sameAddr(a, b)) return true;
+  var x = streetOf(a), y = streetOf(b); if (!x || !y || x.num !== y.num) return false;
+  var n = Math.min(x.name.length, y.name.length);
+  return n >= 4 && lev(x.name, y.name) <= (n >= 7 ? 2 : 1);
+}
+/* the customer's last name ("Demo Johnson", "Johnson – Roofing" → "johnson") */
+function lastName(r){
+  if (!r) return '';
+  var v = [r.client, r.clientName, r.contactName, r.customer && typeof r.customer !== 'object' ? r.customer : '', r.customerName, r.homeowner, r.contact && typeof r.contact !== 'object' ? r.contact : '', r.name]
+    .map(s).filter(Boolean)[0] || '';
+  v = v.split(/\s+[–—-]\s+|\(|,/)[0];
+  var w = nameKey(v); return w.length ? w[w.length - 1] : '';
+}
+function sameLast(a, b){ return !!a && !!b && a.length >= 3 && (a === b || (Math.min(a.length, b.length) >= 5 && lev(a, b) <= 1)); }
+/* how two records are the same: 'same' (near address AND the same last name, phone or e-mail — the same job), 'address' (only the
+   address: an apartment / another unit may be someone else), 'phone' / 'e-mail' (only that), or '' */
+function dupKind(a, b){
+  if (!a || !b) return '';
+  var x = identity(a, 'job'), y = identity(b, 'job');
+  var adr = x.addrs.some(function(p){ return y.addrs.some(function(q){ return sameAddr(p, q); }); });
+  if (!adr) { var ax = [a.address, a.jobAddress, a.siteAddress, a.propertyAddress].map(s).filter(Boolean), ay = [b.address, b.jobAddress, b.siteAddress, b.propertyAddress].map(s).filter(Boolean);
+    adr = ax.some(function(p){ return ay.some(function(q){ return nearAddr(p, q); }); }); }
+  var ph = x.phones.some(function(p){ return y.phones.indexOf(p) >= 0; }), em = x.emails.some(function(e){ return y.emails.indexOf(e) >= 0; });
+  if (adr && (sameLast(lastName(a), lastName(b)) || ph || em)) return 'same';
+  if (adr) return 'address';
+  return ph ? 'phone' : em ? 'e-mail' : '';
+}
 /* ── every record the CRM has, reduced to what identifies the customer ── */
 var ADDR_F = ['address', 'jobAddress', 'siteAddress', 'street', 'propertyAddress', 'serviceAddress', 'location', 'customerAddress', 'billingAddress', 'addr'];
 var PHONE_F = ['phone', 'clientPhone', 'customerPhone', 'contactPhone', 'mobile', 'cell', 'phone2', 'altPhone', 'callerNumber', 'caller', 'from', 'to', 'number', 'customerNumber'];
@@ -131,36 +162,51 @@ function listOf(v){
   return [];
 }
 /* lists: { leads, archivedLeads, inbox, bids, projects, customers, schedule, calls, texts } (any may be missing; objects holding a list are read) */
-var KINDS = { leads: 'lead', archivedLeads: 'lead', inbox: 'Lead Inbox item', bids: 'bid', projects: 'job', customers: 'customer', schedule: 'appointment', calls: 'call', texts: 'text' };
+var KINDS = { leads: 'lead', archivedLeads: 'lead', deletedProjects: 'job', inbox: 'Lead Inbox item', bids: 'bid', projects: 'job', customers: 'customer', schedule: 'appointment', calls: 'call', texts: 'text' };
+/* patch LEADSRC2: the deleted-leads archive (gc_leads_deleted { leads: { id: { rec } } }) → its records, marked deleted */
+function archived(v){
+  if (Array.isArray(v)) return v.map(function(x){ return x && x.rec && typeof x.rec === 'object' ? Object.assign({ deleted: true }, x.rec) : x; });
+  var m = v && typeof v === 'object' && v.leads && typeof v.leads === 'object' && !Array.isArray(v.leads) ? v.leads : null;
+  if (!m) return listOf(v);
+  return Object.keys(m).map(function(k){ var e = m[k]; return e && e.rec && typeof e.rec === 'object' ? Object.assign({ deleted: true }, e.rec, { id: s(e.rec.id) || k }) : null; }).filter(Boolean);
+}
+/* patch LEADSRC2: whose own lead a record is (a PM's own / own-lead claim not rejected) — his earlier record of the same person is not a company record */
+function ownerOfRec(r){
+  var c = r.ownLeadClaim;
+  if (c && c.state === 'rejected') return '';
+  if (c && s(c.pm)) return s(c.pm);
+  return storedOf(r) === 'self' ? s(r.leadOwner || r.broughtInBy || r.pm) : '';
+}
 function recordsFrom(lists){
   lists = lists || {}; var out = [];
   Object.keys(KINDS).forEach(function(key){
-    listOf(lists[key]).forEach(function(r){
+    (key === 'archivedLeads' ? archived(lists[key]) : listOf(lists[key])).forEach(function(r){
       if (!r || typeof r !== 'object' || r.stub || r.demo === true) return;
       var kind = KINDS[key]; if (key === 'leads' && (r.archived || r.deleted)) kind = 'lead';   /* archived / deleted-to-archive leads still count */
       var idn = identity(r, kind);
       if (!idn.addrs.length && !idn.phones.length && !idn.emails.length && !idn.names.length) return;
       out.push({ kind: kind, id: s(r.id || r.key || r.sid || r.callSid), at: bornAt(r), src: s(r.leadSource || r.source || r.origin || r.channel || ''), link: [s(r.pid), s(r.jobId), s(r.projectId), s(r.convertedTo), s(r.jobPid)].filter(Boolean),
-        cc: [s(r.ccProjectId), s(r.ccamId)].filter(Boolean), idn: idn, by: s(r.createdBy || r.addedBy || r.enteredBy), deleted: r.deleted === true });
+        cc: [s(r.ccProjectId), s(r.ccamId)].filter(Boolean), idn: idn, name: s(r.name || r.title || r.client || r.company).slice(0, 80), by: s(r.createdBy || r.addedBy || r.enteredBy), deleted: r.deleted === true, own: companyWhy(r) ? '' : ownerOfRec(r) });   /* patch LEADSRC2: + own */
     });
   });
   return out;
 }
 /* the earliest record of this customer / place made before the job (not the job itself, nor what it was made from) */
-function priorRecord(job, records){
-  var j = job || {}, at = bornAt(j) || Date.now(), me = identity(j, 'job'), SLACK = 60 * 1000, best = null;
+function priorRecord(job, records, creator){
+  var j = job || {}, mine = low(creator), at = bornAt(j) || Date.now(), me = identity(j, 'job'), SLACK = 60 * 1000, best = null;
   var own = [s(j.id), s(j.fromLeadId), s(j.leadId), s(j.convertedFrom)].filter(Boolean), myCc = [s(j.ccProjectId), s(j.ccamId)].filter(Boolean);
   arr(records).forEach(function(r){
     if (!r || own.indexOf(r.id) >= 0 || r.link.indexOf(s(j.id)) >= 0) return;
     if (myCc.length && r.cc.some(function(c){ return myCc.indexOf(c) >= 0; }) && r.kind === 'job' && r.at >= at - SLACK) return;
     if (!r.at || r.at >= at - SLACK) return;   /* undated or same moment: not "before" */
+    if (mine && low(r.own) === mine) return;   /* patch LEADSRC2: the PM's own earlier record of the same person */
     var via = '';
     if (me.addrs.some(function(a){ return r.idn.addrs.some(function(b){ return sameAddr(a, b); }); })) via = 'address';
     else if (me.phones.some(function(p){ return r.idn.phones.indexOf(p) >= 0; })) via = 'phone';
     else if (me.emails.some(function(e){ return r.idn.emails.indexOf(e) >= 0; })) via = 'e-mail';
     else if (me.names.some(function(n){ return r.idn.names.some(function(m){ return sameName(n, m); }); })) via = 'customer name';
     if (!via) return;
-    if (!best || r.at < best.at) best = { kind: r.kind, id: r.id, at: r.at, via: via, src: r.src, label: 'a ' + r.kind + (r.src ? ' from ' + r.src : '') + ' on ' + ymd(r.at) + ' (same ' + via + ')' };
+    if (!best || r.at < best.at) best = { kind: r.kind, id: r.id, at: r.at, via: via, src: r.src, label: 'same ' + via + ' as ' + (r.kind === 'Lead Inbox item' ? 'a ' : 'the ') + r.kind + (r.name ? ' "' + r.name + '"' : '') + (r.deleted ? ' (deleted)' : '') + (r.src ? ' from ' + r.src : '') + ' on ' + ymd(r.at) };   /* patch LEADSRC2: what matched, never the phone / e-mail itself */
   });
   return best;
 }
@@ -222,7 +268,7 @@ function creditRule(job, ctx){
   var who = creatorOf(j, ctx), where = isCcJob(j) ? 'a GrayCo Photos project' : ctx.via === 'appointment' ? 'an appointment' : 'a new project';
   if (who.kind === 'office') return { source: 'company', pm: '', why: 'GrayCo lead — entered by Admin / Owner / Office (they assign the PM)', rule: 'entered by the office' };
   if (who.kind !== 'pm') return { source: 'company', pm: '', why: 'GrayCo lead — ' + (isCcJob(j) ? 'the GrayCo Photos project was not made by a PM set up in the CRM' : 'not made by a PM'), rule: 'not a PM' };
-  var prior = priorRecord(j, ctx.records);
+  var prior = priorRecord(j, ctx.records, who.name);   /* patch LEADSRC2: his own earlier record does not count */
   if (prior) return { source: 'company', pm: '', why: 'GrayCo lead — already in the CRM before: ' + prior.label, rule: 'already in the CRM', prior: prior };
   return { source: 'self', pm: who.name, needsConfirm: true, why: who.name + ' made it as ' + where + ' on ' + ymd(bornAt(j) || Date.now()) + ' and it was never in the CRM before (address, phone, e-mail and name checked against ' + arr(ctx.records).length + ' records) — own lead, waiting for an Admin / Owner to confirm', rule: 'new from a PM' };
 }
@@ -323,7 +369,7 @@ var API = { addrKey: addrKey, sameAddr: sameAddr, phoneKey: phoneKey, emailKey: 
   priorRecord: priorRecord, bornAt: bornAt, isPrivileged: isPrivileged, isAdminOwner: isAdminOwner, isPmRole: isPmRole, userNamed: userNamed, companyWhy: companyWhy, isCcJob: isCcJob,
   storedOf: storedOf, creatorOf: creatorOf, creditRule: creditRule, companyFields: companyFields, pendingFields: pendingFields, confirmFields: confirmFields, rejectFields: rejectFields,
   fieldsFor: fieldsFor, TRACK: TRACK, LABEL: LABEL, entry: entry, diffEntries: diffEntries, withHistory: withHistory, historyText: historyText, personSet: personSet, decided: decided,
-  ccOnly: ccOnly, reviewItems: reviewItems, disagreeItems: disagreeItems, pendingItems: pendingItems, canSetPm: canSetPm, ymd: ymd };
+  archived: archived, nearAddr: nearAddr, lastName: lastName, dupKind: dupKind, ccOnly: ccOnly, reviewItems: reviewItems, disagreeItems: disagreeItems, pendingItems: pendingItems, canSetPm: canSetPm, ymd: ymd };
 if (typeof module !== 'undefined' && module.exports) module.exports = API;
 if (root) root.GCPmTrackCore = API;
 })(typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : null));

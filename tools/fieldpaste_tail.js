@@ -200,6 +200,7 @@ function createIt(f, text, kind){
       notes: stamp() + firstNote(text), date: today(), created: today(), createdAt: at, updatedAt: at, receivedAt: at, origin: 'paste', pastedText: s(text).slice(0, 4000), createdBy: myName(), addedBy: myName() };
     if (resi && jobAd && !ad) L.addressAuto = 'customer';
     if (custAd && custAd !== jobAd) L.customerAddress = custAd;
+    try { if (W._gcLeadSrc2 && typeof W._gcLeadSrc2.atCreate === 'function') L = W._gcLeadSrc2.atCreate(L, 'lead', 'paste'); } catch (e) { warn(e); }   /* patch LEADSRC2: GrayCo lead or the PM's own, decided when it is made */
     manual('lead from a pasted text');
     try { W._setLeads(function(prev){ prev = Array.isArray(prev) ? prev : []; return prev.some(function(x){ return x && x.id === L.id; }) ? prev : [L].concat(prev); }); } catch (e) { return Promise.resolve({ ok: false, error: e.message }); }
     try { if (W._crm && Array.isArray(W._crm.leads) && !W._crm.leads.some(function(x){ return x && x.id === L.id; })) W._crm.leads = [L].concat(W._crm.leads); } catch (e) {}
