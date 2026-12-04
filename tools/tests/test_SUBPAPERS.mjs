@@ -3,8 +3,9 @@
 //   A. the bid site ↔ the CRM sub record (the single source of truth), on the real subportal.js / portal-access.js (in-memory Supabase):
 //      a paper added in My Documents → copied into crm-files + ONE 'paper' event for the CRM sub (→ filed on the sub, ✅ Approvals Read &
 //      confirm); My Documents shows the CRM's newer COI / WC / W-9 ("On file with GrayCo", read-only, never saved back); a bid counts them
-//   B. reminders (_lib/care11.js coiRun, automation coi_requests): COI / WC / license at 30 / 14 / 7 / 0 days and weekly after, e-mail +
-//      text with the one-tap Papers link, tagged 'trade' (goes in ⏸ data-entry mode), each milestone once (logged), a staff To-Do
+//   B. reminders (_lib/care11.js coiRun, automation coi_requests) — patch AUTOIDEAS B (owner 12/4): 30 / 15 days → portal notice only
+//      (nothing sent); 7 days → ONE text with the one-tap Papers link (no cell → one e-mail), tagged 'trade' (goes in ⏸ data-entry
+//      mode), once (logged), a staff To-Do; nothing after it ran out
 //   C. the portal's Papers: workers' comp + license rows; p-paper takes 'wc' / 'license'
 //   D. the CRM page: a 'wc' / 'license' paper is filed on the sub; ⚠ Expired on the sub card and the job's sub list
 //   E. the bid site on a phone: My Documents shows "✓ On file with GrayCo"
@@ -66,14 +67,16 @@ const CARE = require(path.join(BUILD, 'netlify/functions/_lib/care11.js'));
     S('SOK', { insExp: DAY(31) }), S('SOLD', { insExp: DAY(-120) }), S('SEX', { wcExempt: true, wcExp: DAY(-3) }), S('SBOTH', { insExp: DAY(5), wcExp: DAY(-1) }), { id: 'V1', name: 'A supplier', email: 'v@x.test', insExp: DAY(1) }];
   const due = CARE.coiDue({ vendors }, {}, Date.now());
   const st = id => (due.find(x => x.subId === id) || { items: [] }).items.map(i => i.paper + ':' + i.stage).join(',');
-  ok('B1 milestones: 30 → d30 · 14 → d14 · 7 → d7 · 0 → d0 · 8 days late → w1 · 22 late → w3 · 31 out, 120 late, a WC exemption, a supplier → nothing; COI + WC in one reminder',
-    st('S30') === 'coi:d30' && st('S14') === 'wc:d14' && st('S7') === 'license:d7' && st('S0') === 'coi:d0' && st('SW1') === 'coi:w1' && st('SW3') === 'coi:w3' && !st('SOK') && !st('SOLD') && !st('SEX') && st('SBOTH') === 'coi:d7,wc:d0' && !st('V1'), due.map(x => [x.subId, st(x.subId)]));
+  ok('B1 AUTOIDEAS: only the 7-day step sends (7 → d7, 5 → d7); 30 / 14 days = portal notice only; 0 days / late / 31 out / a WC exemption / a supplier → nothing',
+    !st('S30') && !st('S14') && st('S7') === 'license:d7' && !st('S0') && !st('SW1') && !st('SW3') && !st('SOK') && !st('SOLD') && !st('SEX') && st('SBOTH') === 'coi:d7' && !st('V1')
+    && CARE.portalStage(30) === 'p30' && CARE.portalStage(15) === 'p15' && CARE.portalStage(14) === 'p15' && CARE.portalStage(7) === 'd7' && CARE.portalStage(-1) === 'expired', due.map(x => [x.subId, st(x.subId)]));
   /* coiRun with the real e-mail road in ⏸ data-entry mode (pause.js installed), a fake text and link */
   const KV = { gc_coi_req_state: {} }, TODOS = [], MAIL = [], TEXTS = [];
   const biPath = require.resolve(path.join(BUILD, 'netlify/functions/bid-inbox.js'));
   require.cache[biPath] = { id: biPath, filename: biPath, loaded: true, exports: { _lib: { kvGet: async k => KV[k], kvCas: async (k, fn) => { KV[k] = fn(KV[k]); return { ok: true }; }, sb: async () => ({ ok: true, json: async () => [] }) } } };
-  CARE.setCore({ kvRead: async () => ({ vendors, users: [] }), kvListUpdate: async (k, fn) => { const r = fn(TODOS.slice()); if (r && r.list) { TODOS.length = 0; TODOS.push(...r.list); } return { ok: true }; } });
-  CARE.setDeps({ link: async (id) => 'https://portal.grayco-cs.com/#t=' + 'T'.repeat(43) + '&go=papers', text: async (ph, body) => { TEXTS.push({ ph, body, tag: require(path.join(BUILD, 'netlify/functions/_lib/custquiet.js')).tag() }); return { ok: true }; } });
+  const vend2 = vendors.concat([Object.assign(S('SNOCELL', { insExp: DAY(6) }), { phone: '' })]);
+  CARE.setCore({ kvRead: async () => ({ vendors: vend2, users: [] }), kvListUpdate: async (k, fn) => { const r = fn(TODOS.slice()); if (r && r.list) { TODOS.length = 0; TODOS.push(...r.list); } return { ok: true }; } });
+  CARE.setDeps({ link: async (id) => 'https://portal.grayco-cs.com/#t=' + 'T'.repeat(43) + '&go=papers', optouts: async () => ({}), merges: async () => ({}), weekday: () => true, text: async (ph, body) => { TEXTS.push({ ph, body, tag: require(path.join(BUILD, 'netlify/functions/_lib/custquiet.js')).tag() }); return { ok: true }; } });
   process.env.RESEND_API_KEY = 'test-key'; delete process.env.PORTAL_MAIL_OFF;
   const g1 = globalThis.fetch;
   globalThis.fetch = async (url, init) => { const u = String(url);
@@ -82,21 +85,20 @@ const CARE = require(path.join(BUILD, 'netlify/functions/_lib/care11.js'));
     return g1(url, init); };
   const PAUSE = require(path.join(BUILD, 'netlify/functions/_lib/pause.js')); PAUSE.reset(); PAUSE.install();
   const paused = await PAUSE.isPaused({ fresh: true });
-  const r1 = await CARE.coiRun(Date.now());
-  const toS30 = MAIL.find(m => m.to.includes('s30@sub.test'));
-  ok('B2 ⏸ data-entry mode is ON and the reminders still go: one e-mail per due sub (7), tagged "trade" — e-mail with the one-tap Papers link', paused === true && r1.sent === 7 && MAIL.length === 7 && toS30 && /href="https:\/\/portal\.grayco-cs\.com\/#t=T{43}&amp;go=papers"/.test(toS30.html) && /insurance certificate \(COI\) runs out in 30 days/.test(toS30.subject), [paused, r1, MAIL.map(m => m.to[0] + ' | ' + m.subject)]);
-  ok('B3 … and a text to each, with the link (tagged "trade")', TEXTS.length === 7 && TEXTS.every(t => t.tag === 'trade' && /go=papers/.test(t.body)) && TEXTS.some(t => /^GrayCo: your COI runs out /.test(t.body)), TEXTS.slice(0, 3));
-  const both = MAIL.find(m => m.to.includes('sboth@sub.test')) || {};
-  ok('B4 one reminder covers every due paper of a sub (COI in 5 days + WC ran out) — "(+1 more)"', /\(\+1 more\)/.test(both.subject || '') && /workers’ comp certificate ran out/.test(both.html || ''), both.subject);
+  const r1 = await CARE.coiRun(Date.now());   /* the weekday rule is forced open (setDeps weekday) — test_AUTOIDEAS_fn checks weekends */
+  ok('B2 ⏸ data-entry mode is ON and the 7-day reminders still go: a TEXT to each sub with a cell (2), tagged "trade", with the one-tap Papers link; no e-mail to them', paused === true && r1.sent === 3 && TEXTS.length === 2 && TEXTS.every(t => t.tag === 'trade' && /go=papers/.test(t.body)) && TEXTS.some(t => /^GrayCo: your COI runs out /.test(t.body)) && !MAIL.some(m => m.to.includes('sboth@sub.test') || m.to.includes('s7@sub.test')), [paused, r1, TEXTS.slice(0, 3)]);
+  const nc = MAIL.find(m => m.to.includes('snocell@sub.test'));
+  ok('B3 … a sub with no cell gets ONE e-mail instead (the one-tap Papers link)', MAIL.length === 1 && nc && /href="https:\/\/portal\.grayco-cs\.com\/#t=T{43}&amp;go=papers"/.test(nc.html) && /insurance certificate \(COI\) runs out in 6 days/.test(nc.subject), MAIL.map(m => m.to[0] + ' | ' + m.subject));
+  ok('B4 nothing for the 30 / 14-day subs (portal notice only) or the late ones', !TEXTS.some(t => /0000|S30|S14/.test(t.ph)) && r1.due === 3, r1);
   const log = KV.gc_coi_req_state.done || {};
-  ok('B5 each milestone is logged (sub | paper | date | milestone) with e-mail / text', Object.keys(log).length === 8 && log['S14|wc|' + DAY(14) + '|d14'] && log['S14|wc|' + DAY(14) + '|d14'].mailed === true && log['S14|wc|' + DAY(14) + '|d14'].texted === true && log['S30|' + DAY(30) + '|d30'], Object.keys(log));
-  ok('B6 staff: a To-Do per paper ("🛡 WC expiring: Sub S14 — date")', TODOS.length === 8 && TODOS.some(t => t.id === 'WC_REQ_S14_' + DAY(14) && /🛡 WC expiring: Sub S14/.test(t.label)) && TODOS.some(t => t.id === 'COI_REQ_SW1_' + DAY(-8) && /expired/.test(t.label)), TODOS.map(t => t.id));
+  ok('B5 each 7-day step is logged (sub | paper | date | d7) with the channel', Object.keys(log).length === 3 && log['S7|license|' + DAY(7) + '|d7'] && log['S7|license|' + DAY(7) + '|d7'].texted === true && log['SNOCELL|' + DAY(6) + '|d7'].mailed === true, Object.keys(log));
+  ok('B6 staff: a To-Do per paper ("🛡 License expiring: Sub S7 — date")', TODOS.length === 3 && TODOS.some(t => t.id === 'LIC_REQ_S7_' + DAY(7) && /🛡 License expiring: Sub S7/.test(t.label)), TODOS.map(t => t.id));
   const r2 = await CARE.coiRun(Date.now());
-  ok('B7 the same day again → nothing (each milestone once)', r2.due === 0 && MAIL.length === 7 && TEXTS.length === 7, r2);
+  ok('B7 the same day again → nothing (each step once)', r2.due === 0 && MAIL.length === 1 && TEXTS.length === 2, r2);
   const AU = require(path.join(BUILD, 'netlify/functions/_lib/automations.js'));
   const row = (AU.ROWS || AU.LIST || []).find ? (AU.ROWS || AU.LIST).find(x => x[0] === 'coi_requests') : null;
   const html = fs.readFileSync(path.join(BUILD, 'index.html'), 'utf8');
-  ok('B8 automation coi_requests = a sub send, ON (owner asked), the same row in the CRM page', (!row || (row[2] === 'A' && row[4] === 1)) && html.includes("['coi_requests', 'sub', 'A', 0, 1, 'server', 'Paper expiry reminders to subs (COI / WC / license)'"), row);
+  ok('B8 automation coi_requests = a sub send, ON (owner asked), the same row in the CRM page', (!row || (row[2] === 'A' && row[4] === 1)) && html.includes("['coi_requests', 'sub', 'A', 0, 1, 'server', 'Paper expiry reminders to subs (COI / WC / license / W-9)'"), row);
   globalThis.fetch = g1;
 }
 
