@@ -1965,7 +1965,11 @@ exports.handler = async function(event){
     const MMK = require('./_lib/money-mail.js');
     if (event.httpMethod === 'GET') {
       try { const a = await kvReadGcKv(MMK.KEY), d = await kvReadGcKv(MMK.DONE_KEY); if (!a.ok || !d.ok) throw new Error('read');
-        return J(200, { ok: true, list: arr(a.v), done: d.v && typeof d.v === 'object' && !Array.isArray(d.v) ? d.v : {}, at: nowIso() }, C); }
+        const dn = d.v && typeof d.v === 'object' && !Array.isArray(d.v) ? d.v : {};
+        /* patch GCINVFIX: a PM's own GrayCo invoice kept before patch PMINV → looked at again (the stored record, never the mail again) */
+        let list = arr(a.v), pmFixed = 0;
+        try { const r = await MMK.pmRecheck(list, dn, { crmData: function(){ return core.kvRead(['projects', 'invs', 'invoices', 'gc_deleted_projects']); }, kvListUpdate: function(k, f){ return core.kvListUpdate(k, f); } }); list = arr(r.list); pmFixed = r.fixed.length; } catch (e) {}
+        return J(200, { ok: true, list: list, done: dn, at: nowIso(), pmFixed: pmFixed || undefined }, C); }
       catch (e) { return J(502, { error: 'Could not read the e-mailed invoices.' }, C); }
     }
     let b = {}; try { b = JSON.parse(rawBody(event) || '{}'); } catch (e) { return J(400, { error: 'Not JSON.' }, C); }

@@ -200998,6 +200998,17 @@ function markDone(id, val){
 var S = { list: [], done: {}, held: {} };
 function load(list, done){ S.list = arr(list); S.done = obj(done); return S; }
 function invIdOf(rec){ return 'INVM-' + s(rec.id).replace(/^MM-/, ''); }
+/*GCINVFIX*/ /* GrayCo's OWN invoice to a customer (a GrayCo person sent it, GrayCo is the vendor on the paper, or the server's
+   PMINV read says so) — never a sub invoice or a bill: GrayCo never owes itself */
+function ownPaper(x){
+  var si = x && x.si; if (!si || x.kind === 'receipt' || x.kind === 'statement') return false;
+  if (si.pmSent) return true;
+  var r = si.read || {}, sb = si.sub || {}, st = function(e){ return /@grayco-cs\.com$/i.test(s(e)); }, fw = s(x.forwardedBy || si.forwardedBy);
+  if (!st(si.fromEmail || x.from) || (fw && !st(fw))) return false;
+  return /gray\s*co\b/i.test(s(r.vendor)) && !(num(sb.conf) >= 80 && s(sb.name) && !/gray\s*co/i.test(s(sb.name)));
+}
+W._gcOwnPaper = ownPaper;
+
 function invNo(v){ return low(v).replace(/[^a-z0-9]/g, '').replace(/^0+/, ''); }
 
 /* the received sub invoice for one e-mail (the same record shape as 📎 Upload Invoice / the sub portal) */
@@ -201034,6 +201045,7 @@ function crmDup(inv, invoices){
 /* OWNERTODO's makeInvoices asks for each invoices@ e-mail: { inv } to add · { hold } for ✅ Approvals · { skip } · null (old way) */
 function take(rec, ctx){
   if (!rec || rec.kind !== 'sub_invoice' || !rec.si) return null;
+  if (ownPaper(rec)) return { skip: 'money' };   /*GCINVFIX: GrayCo's own invoice to a customer — patch MONEY files it */
   var si = rec.si, inv;
   ctx = ctx || {};
   if (S.done[rec.id] && S.done[rec.id].done) return { skip: 'done' };
@@ -201077,6 +201089,7 @@ function addInvoice(inv){
 /* the office picks the job (and the sub) → booked like a certain one */
 function place(id, o){
   var rec = S.list.filter(function(x){ return s(x.id) === s(id); })[0]; if (!rec || !rec.si || !o || !o.pid || !proj(o.pid)) return null;
+  if (ownPaper(rec)) return null;   /*GCINVFIX: never a sub invoice */
   var subRec = arr(crm().subs).filter(function(x){ return s(x.id) === s(o.subId) || (o.sub && low(x.name) === low(o.sub)); })[0];
   var inv = makeInv(rec, { pid: o.pid, sub: subRec ? subRec.name : o.sub, subId: subRec ? subRec.id : '', amt: o.amt });
   if (!(inv.amt > 0)) return null;
@@ -201092,7 +201105,7 @@ function dismiss(id, why){ delete S.held[id]; return markDone(id, { done: true, 
 var TITLES = { match: '🧾 Match this invoice', review: '🧾 Match this invoice (does it say we owe it?)', dup: '⚠️ Possible duplicate invoice', link: '🔗 Open this invoice link' };
 function items(){
   if (!(isOffice() || (isAdminOnly() && noOfficeUser()))) return [];
-  return S.list.filter(function(x){ return x && x.kind === 'sub_invoice' && x.si && !(S.done[x.id] && S.done[x.id].done) && (x.si.route !== 'book' || S.held[x.id]) && !inCrm(x, crm().invoices); }).map(function(x){
+  return S.list.filter(function(x){ return x && x.kind === 'sub_invoice' && x.si && !ownPaper(x) /*GCINVFIX*/ && !(S.done[x.id] && S.done[x.id].done) && (x.si.route !== 'book' || S.held[x.id]) && !inCrm(x, crm().invoices); }).map(function(x){
     var si = x.si, r = si.read || {}, k = S.held[x.id] || si.route;
     return { id: 'subinv:' + x.id, title: (TITLES[k] || TITLES.match) + ': ' + (s(si.sub && si.sub.name) || x.fromName || x.from) + (r.total ? ' ' + money(r.total) : ''),
       sub: s(si.why) || (k === 'dup' ? 'already in ▥ Invoices' : ''), at: s(x.at), urgency: 'soon', act: { l: k === 'link' ? '🔗 Open' : '🧾 Match', f: function(){ open(x.id); } } };
@@ -201189,7 +201202,7 @@ function route(){
 
 function tick(){ try { hookItems(); route(); } catch (e) {} }
 tick(); RI.call(W, tick, 2000);
-W._gcSubInv = { take: take, post: post, add: addInvoice,   /* patch BULKDROP2: a person's drop books its own invoice */ load: load, items: items, place: place, dismiss: dismiss, open: open, route: route, routeGroups: routeGroups, state: function(){ return S; } };
+W._gcSubInv = { ownPaper: ownPaper, /*GCINVFIX*/ take: take, post: post, add: addInvoice,   /* patch BULKDROP2: a person's drop books its own invoice */ load: load, items: items, place: place, dismiss: dismiss, open: open, route: route, routeGroups: routeGroups, state: function(){ return S; } };
 try { console.log('[GC] 🧾 Sub invoices e-mailed in are booked by themselves; job-cost approvals: PM → office after 24 h; sooner from 👷 PM approvals (patch SUBINV, APOFFICE2)'); } catch (e) {}
 })();
 </script>
@@ -202072,6 +202085,7 @@ function hasInv(id){ return arr(crm().invoices).some(function(i){ return s(i.id)
 function bookExpense(rec, o){
   var si = rec.si || {}, r = si.read || {}, f = arr(rec.files)[0] || {}, p = proj(o.pid), id = expIdOf(rec);
   if (hasExp(id) || typeof W._setExpenses !== 'function') return null;
+  if (ownOf(rec)) return null;   /*GCINVFIX: GrayCo's own invoice is never a bill to pay */
   var vendor = s(o.vendor) || s(si.sub && si.sub.conf >= 80 && si.sub.name) || s(r.vendor) || rec.fromName || rec.from;
   var c = o.category || catFor(vendor, r.lines && r.lines.map(function(l){ return l.desc; }).join(' ')).category;
   if (c === 'Misc' && rec.kind !== 'receipt') c = 'Materials';
@@ -202101,6 +202115,8 @@ function bookClientInvoice(rec, o){
   return inv;
 }
 function isDone(rec, done){ var d = (done || {})[rec.id] || DONE[rec.id]; return !!(d && d.done); }
+/*GCINVFIX*/ function ownOf(x){ try { return W._gcOwnPaper ? !!W._gcOwnPaper(x) : !!(x && x.si && x.si.pmSent); } catch (e) { return false; } }
+var OWN_WHY = 'GrayCo\'s own invoice to a customer (a GrayCo person sent it) — pick its job; it is filed as a client invoice';
 var P = { list: [], done: {}, at: 0, booked: 0 };
 /* every record the server read: book the certain ones (supplier / receipt → expense, client → invoice); sub invoices stay with SUBINV */
 function process(list, done){
@@ -202134,7 +202150,7 @@ function hookSubInv(){
   var S = W._gcSubInv; if (!S || S.__gcMoney) return;
   var take = S.take, load = S.load;
   S.take = function(rec, ctx){ if (rec && rec.si && (rec.si.payee === 'supplier' || rec.si.payee === 'client')) return { skip: 'money' }; return take.apply(this, arguments); };
-  S.load = function(list, done){ var r = load.call(this, arr(list).filter(function(x){ return !(x.si && (x.si.payee === 'supplier' || x.si.payee === 'client')); }), done); try { process(list, done); } catch (e) {} return r; };
+  S.load = function(list, done){ var r = load.call(this, arr(list).filter(function(x){ return !(x.si && (x.si.payee === 'supplier' || x.si.payee === 'client')) && !ownOf(x) /*GCINVFIX*/; }), done); try { process(list, done); } catch (e) {} return r; };
   S.__gcMoney = true;
 }
 
@@ -202143,17 +202159,19 @@ function cardCharge(e){ return /credit card|card/i.test(s(e.payMethod)) || /cc i
 function needs(){
   var out = [], SI = W._gcSubInv && W._gcSubInv.state ? W._gcSubInv.state() : null;
   /* e-mailed sub invoices that wait (patch SUBINV's held list) */
-  if (SI) arr(SI.list).forEach(function(x){ if (!x.si || x.kind !== 'sub_invoice' || (x.si.payee && x.si.payee !== 'sub') || isDone(x, SI.done) || isDone(x, P.done)) return; if (x.si.route === 'book' && !SI.held[x.id] && W._gcAutoOn && W._gcAutoOn('mailed_invoice_booking')) return;   /* patch AUTOPANEL: OFF → listed here */
+  if (SI) arr(SI.list).forEach(function(x){ if (!x.si || x.kind !== 'sub_invoice' || (x.si.payee && x.si.payee !== 'sub') || ownOf(x) /*GCINVFIX*/ || isDone(x, SI.done) || isDone(x, P.done)) return; if (x.si.route === 'book' && !SI.held[x.id] && W._gcAutoOn && W._gcAutoOn('mailed_invoice_booking')) return;   /* patch AUTOPANEL: OFF → listed here */
     if (arr(crm().invoices).some(function(i){ return i.mailId && s(i.mailId) === s(x.id); })) return;
     out.push({ k: 'subinv', rec: x, id: x.id, at: x.at,   /* patch BULKDROP: rec (the file) */ who: s(x.si.sub && x.si.sub.name) || x.fromName || x.from, amt: num(x.si.read && x.si.read.total), what: 'Sub invoice', why: s(x.si.why) || 'the job is not certain', top: arr(x.si.top) }); });
   /* supplier bills, receipts, client invoices */
   P.list.forEach(function(x){ var si = x.si; if (isDone(x, P.done)) return;
-    var kind = x.kind === 'receipt' ? 'receipt' : si && si.payee === 'supplier' ? 'supplier' : (x.kind === 'client_invoice' || (si && si.payee === 'client')) ? 'client' : '';
+    var own = ownOf(x);   /*GCINVFIX: GrayCo's own invoice to a customer (a PM sent it) */
+    if (own && arr(crm().invoices).some(function(i){ return i && i.mailId && s(i.mailId) === s(x.id); })) return;   /* already filed from this e-mail */
+    var kind = own ? 'client' : x.kind === 'receipt' ? 'receipt' : si && si.payee === 'supplier' ? 'supplier' : (x.kind === 'client_invoice' || (si && si.payee === 'client')) ? 'client' : '';
     if (!kind) return;
     if (si && si.route === 'book' && si.job && proj(si.job.pid) && W._gcAutoOn && W._gcAutoOn('mailed_invoice_booking')) return;   /* booked by process() (patch AUTOPANEL: OFF → listed here) */
     if (si && si.route === 'dup' && kind === 'client' && si.dup && si.dup.same) return;   /* QuickBooks copy of an invoice the CRM has */
-    out.push({ k: kind, id: x.id, at: x.at, who: s(si && si.read && si.read.vendor) || x.fromName || x.from, amt: num(si && si.read && si.read.total), what: kind === 'receipt' ? 'Receipt' : kind === 'supplier' ? 'Supplier bill' : 'Client invoice (QuickBooks)',
-      why: si ? s(si.why) || 'no job matched' : 'not read yet — open it', top: arr(si && si.top), rec: x }); });
+    out.push({ k: kind, id: x.id, at: x.at, who: (own && (s(si.read && (si.read.customer || si.read.jobAddress)) || 'sent by ' + (s(si.fromName || x.fromName) || s(si.fromEmail || x.from)))) /*GCINVFIX*/ || s(si && si.read && si.read.vendor) || x.fromName || x.from, amt: num(si && si.read && si.read.total), what: own ? 'GrayCo invoice to a customer' : kind === 'receipt' ? 'Receipt' : kind === 'supplier' ? 'Supplier bill' : 'Client invoice (QuickBooks)', own: own,
+      why: own && !si.pmSent ? OWN_WHY /*GCINVFIX*/ : si ? s(si.why) || 'no job matched' : 'not read yet — open it', top: arr(si && si.top), rec: x }); });
   /* card charges with no job and not overhead */
   arr(crm().expenses).forEach(function(e){ if (e.deleted || e.pid || e.overhead === true || /reject|void/i.test(s(e.status)) || !cardCharge(e)) return;
     var sg = suggest({ vendor: e.vendor || e.payee, memo: s(e.desc) + ' ' + s(e.memo), desc: e.desc });
@@ -281703,6 +281721,14 @@ function top(){
 var LC = { at: 0, v: [] };
 function list(fresh){ if (!fresh && LC.at && Date.now() - LC.at < 2000) return LC.v; var v = []; try { v = W._gcMoney && W._gcMoney.needs ? arr(W._gcMoney.needs()) : []; } catch (e) { v = []; } LC.at = Date.now(); LC.v = v; return v; }
 function key(it){ return s(it.k) + ':' + s(it.id); }
+/*GCINVFIX*/ /* GrayCo's own invoice to a customer (vendor GrayCo, sent by a GrayCo person): never labelled or filed as a sub invoice / bill */
+function isOwn(it){ try { return !!(it && (it.own || (it.rec && W._gcOwnPaper && W._gcOwnPaper(it.rec)))); } catch (e) { return false; } }
+function ownView(it){
+  if (!isOwn(it) || it.what === 'GrayCo invoice to a customer') return it;
+  var r = (it.rec && it.rec.si && it.rec.si.read) || {};
+  return Object.assign({}, it, { what: 'GrayCo invoice to a customer', who: s(r.customer || r.jobAddress) || 'sent by ' + (s(it.rec.si.fromName || it.rec.fromName) || s(it.rec.si.fromEmail || it.rec.from)), own: true,
+    why: 'GrayCo\'s own invoice to a customer (a GrayCo person sent it) — pick its job; it is filed as a client invoice' });
+}
 function sugOf(it){
   var out = [], seen = {}, add = function(pid, why, conf){ pid = s(pid); var p = proj(pid); if (!p || seen[pid] || !openJob(p) && !it.rec) return; seen[pid] = 1; out.push({ pid: pid, name: s(p.name), why: s(why), conf: num(conf) }); };
   var si = it.rec && it.rec.si;
@@ -281722,7 +281748,8 @@ var MAXROWS = 80;
 function rows(){
   var L = list(); if (!L.length) return '';
   var html = L.slice(0, MAXROWS).map(function(it){
-    var k = key(it), sg = sugOf(it), f = it.rec && arr(it.rec.files)[0], sub = it.k === 'subinv';
+    var k = key(it); it = ownView(it);   /*GCINVFIX*/
+    var sg = sugOf(it), f = it.rec && arr(it.rec.files)[0], sub = it.k === 'subinv' || it.k === 'client' || !!it.own;   /* a job is needed (no Overhead) */
     var title = s(it.what) + ': ' + s(it.who) + (it.amt ? ' · ' + money(it.amt) : '') + (s(it.at) ? ' · ' + s(it.at).slice(0, 10) : '') + (it.rec && it.rec.via === 'bulk drop' ? ' · dropped in' : it.rec ? ' · e-mailed' : '');
     var why = sg[0] ? s(it.why).replace(/\s+—\s+suggested: .*$/, '') : s(it.why);   /* the suggestion has its own line */
     var h = '<div class="gas-it gam-it" data-gam="' + esc(k) + '"><div class="t"><b>' + esc(title) + '</b><div class="gas-sub">' + esc(why) + (f && f.name ? ' <span class="gas-tag">' + esc(f.name) + '</span>' : '') + '</div>' +
@@ -281745,15 +281772,17 @@ function put(k, pid){
   var it = find(k); if (!it) return { ok: false, error: 'That one is not waiting any more.' };
   var oh = pid === '__oh'; if (!oh && !proj(pid)) return { ok: false, error: 'Pick the job.' };
   if (M.busy[k]) return { ok: false, error: 'Already saving.' };
-  var r = '', name = oh ? 'Overhead' : s(proj(pid).name);
+  var r = '', name = oh ? 'Overhead' : s(proj(pid).name), own = isOwn(it);   /*GCINVFIX*/
+  if (own) it = ownView(it);
   try {
-    if (it.k === 'subinv') { if (oh) return { ok: false, error: 'A sub invoice needs its job.' }; r = W._gcSubInv && W._gcSubInv.place && W._gcSubInv.place(it.id, { pid: pid }) ? 'ok' : ''; }
+    if (own) { if (oh) return { ok: false, error: 'A GrayCo invoice to a customer needs its job.' }; r = W._gcMoney && W._gcMoney.place ? W._gcMoney.place(Object.assign({}, it, { k: 'client' }), pid, false) : ''; }   /*GCINVFIX: a client invoice, never a sub invoice */
+    else if (it.k === 'subinv') { if (oh) return { ok: false, error: 'A sub invoice needs its job.' }; r = W._gcSubInv && W._gcSubInv.place && W._gcSubInv.place(it.id, { pid: pid }) ? 'ok' : ''; }
     else if (W._gcMoney && W._gcMoney.place) r = W._gcMoney.place(it, oh ? '' : pid, oh);
   } catch (e) { r = ''; }
   if (r === 'ok') {
     try { var po = it.rec && it.rec.si && it.rec.si.read && s(it.rec.si.read.po); if (po && !oh && W._gcMoney.learnPO) W._gcMoney.learnPO(po, pid); } catch (e) {}
     delete M.notes[k];
-    say('✓ ' + s(it.what) + ' from ' + s(it.who) + (it.amt ? ' (' + money(it.amt) + ')' : '') + ' put on ' + name + (it.k === 'subinv' ? ' — waiting in ✅ Approvals.' : it.k === 'card' ? '.' : ' — a pending expense on the job.'), false);
+    say('✓ ' + s(it.what) + (own ? ' (' + s(it.who) + ')' : ' from ' + s(it.who)) /*GCINVFIX*/ + (it.amt ? ' (' + money(it.amt) + ')' : '') + ' put on ' + name + (own || it.k === 'client' ? ' — a client invoice on the job (▥ Invoices).' /*GCINVFIX*/ : it.k === 'subinv' ? ' — waiting in ✅ Approvals.' : it.k === 'card' ? '.' : ' — a pending expense on the job.'), false);
     return { ok: true };
   }
   return { ok: false, error: r === 'open' ? 'Opened it — finish there.' : 'The CRM is still loading — try again in a moment.' };
