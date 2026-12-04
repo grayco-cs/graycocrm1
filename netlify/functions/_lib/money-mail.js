@@ -298,4 +298,77 @@ async function fromDrop(items, deps){
   }
   return { ok: true, results: out };
 }
-module.exports = { fromEmail, seenFile, kindOf, mailId, midKey, cameToOf, sameInvoice, noteCame, receiptAddrs, invoiceAddrs, kindFromWords, fromDrop, dropId, dropRead, nameMatch, sameFile, KEY, DONE_KEY: 'gc_mail_money_done' };
+/* ════ patch GCINVFIX (owner 12/4: Accounting → Needs a match listed "Sub invoice: GrayCo Construction Services · e-mailed — it does
+   not say GrayCo owes it"): GrayCo's OWN customer invoices that a PM made and e-mailed to invoices@ from his @grayco-cs.com address,
+   kept BEFORE patch PMINV was live — their stored read (si) is still a sub invoice (payee sub, route review, no pmSent key).
+   Nothing is fetched from Resend / Gmail again (that would make duplicates): the stored record is looked at again with the
+   PMINV rule — a GrayCo person sent it (not forwarding someone else's bill) and GrayCo is the vendor on the paper → kind
+   client_invoice, payee client, pmSent, and the same job match (subinv.pmJob: the customer / job name on the paper, close spellings,
+   the sender's own jobs first; then the subject / file name). A certain job → route book (the CRM files it as a client invoice on
+   that job, exactly as a new PM invoice); not certain → route match (Needs a match, as "GrayCo invoice to a customer"); an invoice #
+   the CRM already has → route dup. Only records not done (not filed, not set aside) and only once (pmSent is then set).
+   The office's / an admin's GET ?moneymail=1 (what Needs a match already reads) runs it; no timer. ════ */
+function pmStaff(e){ return OURS_RE.test(low(e)); }
+function pmOld(rec, done){
+  const si = rec && rec.si;
+  return !!(si && typeof si === 'object' && !Object.prototype.hasOwnProperty.call(si, 'pmSent') && rec.kind === 'sub_invoice' && !(done && done[rec.id] && done[rec.id].done));
+}
+/* the stored record is a GrayCo person's own GrayCo invoice (the PMINV rule on what was kept) */
+function pmOwn(rec){
+  const si = (rec && rec.si) || {}, read = si.read || {}, sub = si.sub || {};
+  const fwBy = low(rec.forwardedBy || si.forwardedBy), sender = low(si.fromEmail || rec.from);
+  if (!pmStaff(sender) || (fwBy && !pmStaff(fwBy))) return false;
+  return /gray\s*co\b/i.test(s(read.vendor)) && !(num(sub.conf) >= 80 && s(sub.name) && !/gray\s*co/i.test(s(sub.name)));
+}
+function pmFix(rec, data){
+  const si = rec.si, read = si.read || {}, A = function(v){ return Array.isArray(v) ? v : []; };
+  const who = { email: low(si.fromEmail || rec.from), name: s(si.fromName || rec.fromName) };
+  const projects = A(data.projects), dead = {};
+  A(data.gc_deleted_projects).forEach(function(x){ dead[s(x && typeof x === 'object' ? x.id : x)] = 1; });
+  const live = function(pid){ const p = projects.find(function(x){ return x && s(x.id) === s(pid); }); return !!p && !dead[s(pid)] && p.deleted !== true ? p : null; };
+  /* a job the first read was certain of by its PO / address / name (never "the sub's only open job": GrayCo is no sub) */
+  let job = si.certain && si.job && s(si.jobBy) && si.jobBy !== 'sub' && live(si.job.pid) ? si.job : null, by = job ? s(si.jobBy) : '';
+  if (!job) {
+    job = SI().pmJob(data, read, who, '');
+    if (!job) {   /* the paper named no customer the CRM knows: the subject and the file's name ("Gryaco building 29-12.docx") */
+      const names = [s(si.subject || rec.subject)].concat(A(rec.files).map(function(f){ return s(f && f.name).replace(/\.[a-z0-9]{1,5}$/i, ''); })).join(' ');
+      job = SI().pmJob(data, { customer: names, jobAddress: '' }, who, '');
+    }
+    if (job && !live(job.pid)) job = null;
+    by = job ? 'pm' : '';
+  }
+  const top = job ? [job].concat(A(si.top).filter(function(x){ return x && s(x.pid) !== s(job.pid); })).slice(0, 3) : A(si.top);
+  const dup = read.total > 0 ? SI().clientDup(read, A(data.invs).concat(A(data.invoices))) : null;
+  let route = 'book', why = '';
+  if (dup) { route = 'dup'; why = dup.why; }
+  else if (!(num(read.total) > 0)) { route = 'match'; why = 'GrayCo\'s own invoice to a customer — the amount could not be read'; }
+  else if (!job) { route = 'match'; why = 'GrayCo\'s own invoice to a customer (sent by a GrayCo person) — pick its job' + (si.job && si.job.name ? ' (best guess: ' + s(si.job.name) + ')' : ''); }
+  rec.kind = 'client_invoice';
+  rec.si = Object.assign({}, si, { kind: 'client_invoice', payee: 'client', pmSent: who.email, route: route, why: why, job: job || si.job || null, top: top, certain: !!job, jobBy: by, dup: dup,
+    pmFix: { at: new Date().toISOString(), was: { kind: 'sub_invoice', payee: s(si.payee), route: s(si.route) } } });
+  return rec;
+}
+/* list + done as stored; deps = { crmData(), kvListUpdate(key, fn) } → { list (as it now is), fixed: [ids] }. Never adds or removes a record. */
+async function pmRecheck(list, done, deps){
+  list = Array.isArray(list) ? list : []; done = done && typeof done === 'object' ? done : {};
+  const want = list.filter(function(x){ return pmOld(x, done) && pmOwn(x); }).map(function(x){ return s(x.id); });
+  if (!want.length || !deps || !deps.crmData) return { list: list, fixed: [] };
+  let data = {}; try { data = (await deps.crmData()) || {}; } catch (e) { return { list: list, fixed: [] }; }
+  /* already filed in the CRM by hand (an invoice that names this e-mail) → left as it is */
+  const filed = {}; (Array.isArray(data.invs) ? data.invs : []).concat(Array.isArray(data.invoices) ? data.invoices : []).forEach(function(i){ if (i && i.mailId) filed[s(i.mailId)] = 1; });
+  const ids = want.filter(function(id){ return !filed[id]; });
+  if (!ids.length) return { list: list, fixed: [] };
+  const fix = function(l){ const out = []; l.forEach(function(x){ if (x && ids.indexOf(s(x.id)) >= 0 && pmOld(x, done) && pmOwn(x)) { pmFix(x, data); out.push(s(x.id)); } }); return out; };
+  let fixed = [], view = null;
+  if (deps.kvListUpdate) {
+    try {
+      const w = await deps.kvListUpdate(KEY, function(l){ fixed = fix(l); view = l; return fixed.length ? { list: l, check: function(l2){ return fixed.every(function(id){ const z = l2.find(function(y){ return y && s(y.id) === id; }); return !!z && z.si && z.si.pmSent; }); } } : null; });
+      if (w && w.ok && view) return { list: w.unchanged ? (w.list || list) : view, fixed: w.unchanged ? [] : fixed };
+    } catch (e) {}
+  }
+  /* not saved (busy): the answer still shows them right; the next read saves them */
+  const copy = JSON.parse(JSON.stringify(list)); fixed = fix(copy);
+  return { list: copy, fixed: fixed, unsaved: true };
+}
+module.exports = { fromEmail, seenFile, kindOf, mailId, midKey, cameToOf, sameInvoice, noteCame, receiptAddrs, invoiceAddrs, kindFromWords, fromDrop, dropId, dropRead, nameMatch, sameFile, KEY, DONE_KEY: 'gc_mail_money_done',
+  pmOld, pmOwn, pmFix, pmRecheck };   /* patch GCINVFIX */
