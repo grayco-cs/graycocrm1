@@ -944,12 +944,39 @@ function edCards(){
   });
   return out;
 }
+/* patch VISITPORTAL (owner 12/04: "all photos, info etc. from the initial visit auto into customer portals"): 🏠 Your first visit —
+   the visit date(s), who came (first name + role, as the portal shows staff), what we found and the recommended work. Read only;
+   the server sends only that (portal.js view.visit — never the raw note, access notes, prices, a sub, an e-mail or a phone). */
+function visitCard(){
+  var X = V && V.visit; if (!X || (!(X.visits || []).length && !(X.notes || []).length)) return null;
+  var es = LANG === 'es';
+  var KES = { 'Estimate visit': 'Visita para el presupuesto', 'Site visit': 'Visita al sitio', 'Inspection': 'Inspección', 'Walkthrough': 'Recorrido' };
+  var RES = { 'Project Manager': 'Gerente de Proyecto', 'Superintendent': 'Superintendente', 'Estimator': 'Estimador', 'Inspector': 'Inspector', 'Sales': 'Ventas', 'Field team': 'Equipo de campo', 'GrayCo team': 'Equipo de GrayCo' };
+  var who = function(l){ return (l || []).filter(function(p){ return p && p.name; }).map(function(p){ return p.name + (p.role ? ' (' + (es ? RES[p.role] || p.role : p.role) + ')' : ''); }).join(', '); };
+  var kids = [h('h2', { text: es ? '🏠 Su primera visita' : '🏠 Your first visit' })];
+  (X.visits || []).forEach(function(v){
+    var w = who(v.who);
+    kids.push(h('div', { class: 'line gc-visit', 'data-visit': v.date }, [h('span', null, [h('b', { text: es ? KES[v.kind] || v.kind : v.kind }), w ? h('div', { class: 'muted', text: (es ? 'Vino: ' : 'Who came: ') + w }) : null]),
+      h('span', { class: 'muted', style: 'white-space:nowrap', text: dt(v.date) })]));
+  });
+  (X.notes || []).forEach(function(n){
+    var by = n.by && n.by.name ? ' · ' + n.by.name : '';
+    if (n.found) { kids.push(h('h3', { style: 'margin:12px 0 4px;font-size:14px', text: (es ? 'Lo que encontramos' : 'What we found') + ' — ' + dt(n.date) + by })); kids.push(h('p', { class: 'gc-visit-found', style: 'white-space:pre-wrap;margin:0 0 6px;line-height:1.5', text: n.found })); }
+    if ((n.scope || []).length) {
+      kids.push(h('h3', { style: 'margin:12px 0 4px;font-size:14px', text: (es ? 'Trabajo recomendado' : 'Recommended work') + (n.found ? '' : ' — ' + dt(n.date) + by) }));
+      n.scope.forEach(function(l){ kids.push(h('div', { class: 'line gc-visit-scope' }, [h('span', { text: l.work }), h('span', { class: 'muted', style: 'white-space:nowrap', text: l.qty !== '' && l.qty != null ? String(l.qty) + (l.unit ? ' ' + l.unit : '') : '' })])); });
+    }
+  });
+  if (!(V.show && V.show.photos === false)) kids.push(h('button', { type: 'button', class: 'btn', style: 'margin-top:10px', on: { click: function(){ go('photos'); } }, text: es ? '📷 Ver las fotos de la visita' : '📷 See the photos from the visit' }));
+  return h('section', { class: 'card', id: 'gcVisit' }, kids);
+}
 function home(){
   var ch = chCard();
   var tr0 = V.insurance ? (ch ? [ch] : insHome()) : [tracker()].concat(ch ? [ch] : []);   /* patch INSP: an insurance job shows its claim instead of the job steps */
   var icd = inspCard(); if (icd) tr0 = tr0.concat([icd]);   /* patch INSPECT2 */
   var ec = estCards().filter(function(c){ return !/Accepted|Declined/.test(c.textContent || ''); });   /* patch ESTPDF: an open estimate is on the Home page too */
   var ed = edCards();   /* patch PORTALED */
+  var vcd = visitCard(); if (vcd) ed = [vcd].concat(ed);   /* patch VISITPORTAL: 🏠 Your first visit */
   var nq = newQCard();   /* patch PORTALPOL: "💬 1 new question from GrayCo" first */
   if (nq) ec = [nq].concat(ec);
   var sc = V.insurance ? null : schedCard();   /* patch PORTALSEE: 📅 Your schedule at the top */

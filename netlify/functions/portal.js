@@ -109,7 +109,8 @@ async function gcStaffAuth(event){
 const crypto = require('crypto');
 const JA = require('./_lib/job-auto.js');   /* patch JA: the job's automations (project.auto) */
 function AM(){ return require('./_lib/apmail.js'); }   /* patch APEMAILS: money mail TO accounts payable, the client in CC */
-function CQ(){ return require('./_lib/custquiet.js'); }   /* patch CUSTQUIET: customer quiet hours 7 PM–7 AM Central */
+function CQ(){ return require('./_lib/custquiet.js'); }
+function VP(){ return require('./_lib/visitportal.js'); }   /* patch VISITPORTAL: the first visit (the job's lead, every CompanyCam project, 🔒 staff only) */   /* patch CUSTQUIET: customer quiet hours 7 PM–7 AM Central */
 /* patch CUSTQUIET: an approved item that goes to a customer / sub / GC waits for 7 AM in the window; a staff-only one does not */
 const CQ_STAFF_KINDS = { announcement: 1, preq_change: 1, preq_project: 1 };   /* patch PORTALREQ: a portal request's own card is staff-only (its reply / decline note is held) */
 function cqHoldsKind(kind){ return !CQ_STAFF_KINDS[s(kind)]; }
@@ -307,12 +308,13 @@ async function signRefs(refs){
    is shown when there is one. Notes and who took it are NOT sent — only the picture, its tag and its date. */
 function gcSharedOf(r, f){ if (f && f.deleted !== true && f.shared != null) return f.shared === true; return r.shared === true || (r.shared == null && s(r.tag) !== 'Damage'); }
 async function grayCoRecords(){ try { return arr((await kvRead(['gc_photos'])).gc_photos); } catch (e) { return null; } }
-async function grayCoPhotos(pid, recs){
+async function grayCoPhotos(pid, recs, also){
   const list = recs || await grayCoRecords() || [];
-  const seen = {}, pick = [];
+  const seen = {}, pick = [], ids = {}; ids[String(pid)] = 1; (Array.isArray(also) ? also : []).forEach(function(x){ if (s(x)) ids[s(x)] = 1; });   /* patch VISITPORTAL: + the job's lead (the first visit's photos) */
   list.forEach(function(r){
-    if (r.deleted === true || r.source === 'ccflag' || s(r.jobId) !== String(pid)) return;
+    if (r.deleted === true || r.source === 'ccflag' || !ids[s(r.jobId)]) return;
     if (!gcSharedOf(r)) return;
+    if (VP().staffOnly(r)) return;   /* patch VISITPORTAL: 🔒 internal / staff only / private — never, whatever else says */
     if (r.source === 'sub' && !(r.shared === true && s(r.custOkBy))) return;   /* patch SUBPHOTOS: a sub's photo only after an admin / the office turned it on */
     if (r.source !== 'customer' && [r.at, r.visAt, r.custOkAt, r.sharedAt].some(function(t){ return CQ().heldNow(t); })) return;   /* patch CUSTQUIET: added / shown 7 PM–7 AM → on the portal from 7 AM (patch CUSTPORTAL: not the customer's own photo — it shows at once) */
     const full = refPath(r.annotatedRef) ? r.annotatedRef : r.ref;
@@ -398,8 +400,8 @@ async function custPhotoAdd(p, body){
    first (they outlive CompanyCam), CompanyCam itself for a project not indexed yet; a photo put in after this release only
    once someone clicked "Customer can see" (on it, or "Show all" on its job) — _lib/cc-vis.js */
 function CCV(){ return require('./_lib/cc-vis.js'); }
-async function ccCustomerPhotos(p, recs, audience){
-  const ccId = ccIdOf(p); if (!ccId) return [];
+async function ccCustomerPhotos(p, recs, audience, onlyCc){
+  const ccId = s(onlyCc) || ccIdOf(p);   /* patch VISITPORTAL: one of the job's other CompanyCam projects (ccMoreIds, its lead's) */ if (!ccId) return [];
   return CCV().photosFor(p, recs || [], audience || 'customer', { kvRead: kvRead, signRefs: signRefs, live: ccPhotos }, { ccId: ccId });
 }
 function ccHidden(recs){ const out = {}; arr(recs).forEach(function(r){ if (r.source === 'ccflag' && s(r.ccId) && !gcSharedOf({ shared: true }, r)) out[s(r.ccId)] = 1; }); return out; }
@@ -728,6 +730,7 @@ function docShown(d, pid, shownEst){
   if (d.portalShare === false) return false;
   if (/companycam/i.test(s(d.cat) + s(d.source))) return false;
   if (d.estimateId && shownEst[s(d.estimateId)]) return true;
+  if (VP().visitReport(d)) return true;   /* patch VISITPORTAL: the visit's inspection / moisture / damage / photo report */
   return customerFacing(d);
 }
 /* the papers a customer gets (owner list + the PM Operations Manual forms); never the internal ones */
@@ -809,6 +812,10 @@ async function gateGet(data, force){
    made (patch PM3 posts it) — never gated. Tagged kind / docType / tmpl / template 'work_auth', or named "Work Authorization". */
 function gateExempt(p, key, rec){
   if (!rec || key.slice(0, 2) !== 'd:') return false;
+  /* patch VISITPORTAL (owner 12/04: "everything in there as soon as they open it up"): the first visit's report (inspection / moisture /
+     damage / photo report — never an internal, sub, supplier, cost or insurance-company paper) goes in without waiting on ✅ Approvals;
+     "Hidden" on the paper (portalShare false) keeps it out. It is never announced by e-mail (noticeItems). */
+  try { if (VP().visitReport(rec)) { const g0 = GATE_LAST, e0 = g0 && g0.ok ? g0.map[key] : null; if (!(e0 && /rejected|recorded/.test(s(e0.st)))) return true; } } catch (e) {}   /* a person's ✕ on ✅ Approvals still wins */
   /* patch CUSTPORTAL: the copy of a paper the customer signed in the portal (portal-sign.js; the CRM files it on the job as
      source 'portal-signature') is theirs already — never gated (the gate's rule: "Not gated: … the papers the customer signs").
      Before, it waited on ✅ Approvals as "Put in the customer portal" and was missing from the customer's Documents. */
@@ -990,7 +997,8 @@ async function buildView(data, p, opts){
   const shownEst = {}; ests.forEach(function(e){ shownEst[s(e.id)] = 1; });
   const ins = isInsJob(p) || (p.isInsurance !== false && !!insClaim(data, pid));   /* patch INSP; patch BB2: a job with a claim (gc_claims) is an insurance job */
   const estPick = {}; rawEsts.forEach(function(e){ const c = chooseEstPdf(e, estPdfsOf(data, e, pid)); if (c) estPick[s(e.id)] = s(c.id); });   /* patch CUSTPORTAL */
-  const pdocs0 = arr(data.projectDocs).filter(function(d){ return ins ? insDocShown(d, pid, rawEst) : docShown(d, pid, rawEst); })
+  let vLeadIds = []; try { vLeadIds = VP().leadIdsOf(data, p); } catch (e) { vLeadIds = []; }   /* patch VISITPORTAL */
+  const pdocs0 = arr(data.projectDocs).filter(function(d){ return ins ? insDocShown(d, pid, rawEst) : docShown(d, pid, rawEst) || (vLeadIds.length && VP().leadReport(d, vLeadIds)); })   /* patch VISITPORTAL: + the first visit's reports filed on the lead */
     .filter(function(d){ const ek = s(d.estimateId); return !(ek && rawEst[ek] && estPick[ek] && d.source !== 'portal-signature' && d.sentPdf !== true && /\.pdf$/i.test(s(d.ref)) && s(d.id) !== estPick[ek]); })   /* never both: only the chosen estimate PDF */
     .filter(function(d){ const ek = s(d.estimateId); if (ek && rawEst[ek]) return !!shownEst[ek] || gateAllows(G, p, gateKeyOf('d', d), d, null, null);   /* an estimate's own PDF follows the estimate's approval */
       return gateAllows(G, p, gateKeyOf('d', d), d, gatePend, { type: 'd', title: s(d.name) || 'Document', refId: s(d.id) }); });
@@ -1124,6 +1132,7 @@ async function buildView(data, p, opts){
     if (ist === undefined) { try { ist = (await kvRead([IN2.KEY]))[IN2.KEY]; } catch (e) { ist = null; } }
     view.inspections = IN2.custView(ist, p, new Date(Date.now()).toLocaleDateString('en-CA', { timeZone: 'America/Chicago' }));
   } catch (e) { view.inspections = null; }
+  try { const vv = VP().visitView(data, p, schedNow, users); if (vv) view.visit = vv; } catch (e) {}   /* patch VISITPORTAL: 🏠 Your first visit — the date, who came (first name + role), what we found */
   try { require('./_lib/portaled.js').attach(view, p); } catch (e) {}   /* patch PORTALED: the portal editor's summary, checklist, scopes, milestones (PORTALPOL: no carrier rewrite — the customer's own insurance company is shown) */
   view.job.insurance = portalInsDetails(data, p);   /* patch PORTALPOL: "Your insurance" in the project details (carrier, claim number, adjuster — when stored) */
   if (ins) {   /* patch INSP: the insurance-claim view */
@@ -1419,7 +1428,7 @@ function insDocShown(d, pid, shownEst){
   if (d.portalShare === true) return true;
   if (d.portalShare === false) return false;
   if (/companycam/i.test(s(d.cat) + s(d.source))) return false;
-  if (insGroupOf(d)) return true;
+  if (insGroupOf(d) || VP().visitReport(d)) return true;   /* patch VISITPORTAL */
   return docShown(d, pid, shownEst);
 }
 /* each paper in view.docs gets its group (the customer page shows them under these headings) */
@@ -3065,6 +3074,7 @@ function noticeItems(data, p){
   arr(data.projectDocs).filter(function(d){ return (insJ ? insDocShown(d, pid, shownEst) : docShown(d, pid, shownEst)) && gateAllows(null, p, gateKeyOf('d', d), d); }).forEach(function(d){   /* patch PORTALGATE */
     if (d.estimateId && shownEst[s(d.estimateId)]) return;               /* the estimate already counts */
     if (d.noNotice === true) return;                                       /* patch GDOCS */
+    if (VP().visitReport(d)) return;                                       /* patch VISITPORTAL: portal content only — no "new in your portal" e-mail */
     if (/final invoice|\binvoice/i.test(s(d.name) + ' ' + s(d.cat)) && !/proposal/i.test(s(d.cat))) return;
     if (!(d.portalShare === true && /customer portal/i.test(s(d.cat))) && !NOTIFY_DOC.test(s(d.cat) + ' ' + s(d.name)) && !(insJ && insGroupOf(d))) return;
     out.push({ key: 'doc:' + s(d.id), title: (function(){ try { return PSEC().cleanTitle(d.portalTitleText || d.name); } catch (e) { return s(d.name); } })() || 'Document', kind: 'doc', at: ymd(d.uploadedAt || d.uploaded || d.savedAt) });   /* patch PORTALFIX3: the clean title */
@@ -3516,10 +3526,17 @@ exports.handler = async function (event) {
   }
   if (action === 'photos') {
     try { if ((await portalShowFor(data, p)).photos === false) return reply(200, headers, { ok: true, photos: [], expiresIn: SIGN_SECS }); } catch (e) {}   /* patch PORTALSEE: the Photos tab is hidden on this job */
-    const ccId = ccIdOf(p);
     const recs = await grayCoRecords();
-    const cc = ccId ? await ccCustomerPhotos(p, recs, 'customer') : [];   /* patch CCPHOTOS2: a click decides, on the server */
-    const gc = await grayCoPhotos(p.id, recs || []);
+    /* patch VISITPORTAL (owner 12/04): every CompanyCam project of the job — its link, ccMoreIds, and the projects of the lead it
+       came from (the first visit) — and the lead's GrayCo Photos, as soon as the portal is opened; 🔒 staff only never */
+    let ccList = []; try { ccList = VP().ccIdsFor(data, p); } catch (e) { ccList = ccIdOf(p) ? [{ ccId: ccIdOf(p) }] : []; }
+    let cc = []; const ccSeen = {};
+    for (const x of ccList) {
+      let part = []; try { part = await ccCustomerPhotos(p, recs, 'customer', x.ccId); } catch (e) { part = []; }   /* patch CCPHOTOS2: a click decides, on the server */
+      part.forEach(function(ph){ if (!ccSeen[ph.id]) { ccSeen[ph.id] = 1; cc.push(ph); } });
+    }
+    let leadIds = []; try { leadIds = VP().leadIdsOf(data, p); } catch (e) { leadIds = []; }
+    const gc = await grayCoPhotos(p.id, recs || [], leadIds);
     const list = gc.concat(cc).sort(function(a, b){ return a.at < b.at ? 1 : a.at > b.at ? -1 : 0; });
     /* patch X12: the AI photo tag's STAGE label only ("Tear-off", "Finished") — never a damage word */
     try { const ai = (await kvRead(['gc_photo_ai'])).gc_photo_ai; const map = (ai && ai.map) || {}; const X12 = require('./_lib/x12.js');
