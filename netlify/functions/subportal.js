@@ -325,7 +325,10 @@ function rowFor(collection, rec){
   else if (collection === 'bids' || collection === 'activity') { r.job_id = s(rec.jobId); r.user_id = s(rec.userId); }
   else if (collection === 'estimates') r.job_id = s(rec.jobId);
   else if (collection === 'messages') { r.job_id = s(rec.jobId); r.user_id = threadOf(rec); }
-  else if (collection === 'invites') { r.job_id = s(rec.jobId); r.email = low(rec.email); }
+  else if (collection === 'invites') { r.job_id = s(rec.jobId); r.email = low(rec.email);
+    /* patch BIDINVITE2: a removed (archived) invite keeps its record but leaves the job's / the e-mail's columns — every read by job or by
+       e-mail (the sub's job list, the sign-up link, the reminders, "already invited") stops seeing it; never purged */
+    if (rec.archivedAt) { r.job_id = 'archived:' + s(rec.jobId); r.email = 'archived:' + low(rec.email); } }
   else if (collection === 'questions') { r.job_id = s(rec.jobId); r.user_id = s(rec.userId); }
   else if (collection === 'acks' || collection === 'mquotes') { r.job_id = s(rec.jobId); r.user_id = s(rec.userId); }   /* patch SUPPLIER: + mquotes */
   else if (collection === 'planreqs') { r.job_id = s(rec.jobId); r.user_id = s(rec.userId); r.email = low(rec.email); }   /* patch PLANREQ */
@@ -970,6 +973,8 @@ async function saveCollection(who, key, upsert, del, ctx){
             notes.push({ kind: 'due-changed', jobId: rec.id, from: s(old.bidDueDate).slice(0, 10) ? s(old.bidDueDate).slice(0, 10) + (s(old.bidDueTime) ? ' ' + s(old.bidDueTime) : '') : 'no due date', who: { email: who.email, name: s(who.profile && who.profile.name) || who.email } });   /* patch PLANREQ: a 🔗 plan link added on the bid site → whoever asked hears */
         }
         if (key === 'messages' && !existing[rec.id] && rec.senderRole !== 'sub' && rec.recipientSubId) notes.push({ kind: 'message-to-sub', msg: rec });
+        if (key === 'invites') { const old = existing[rec.id] && existing[rec.id].data;   /* patch BIDINVITE2: a stale page never un-archives a removed invite */
+          if (old && old.archivedAt) ['archivedAt', 'archivedBy', 'archivedWhy', 'token'].forEach(function(k){ rec[k] = old[k]; }); }
         if (key === 'bids') {   /* patch BIDSITE3 C: an admin accepts a sub's bid on the bid site → "Your bid was accepted" (once; the CRM's 🏆 Award stamps the same) */
           const old = existing[rec.id] && existing[rec.id].data;
           if (old && old.awardMailedAt && !rec.awardMailedAt) rec.awardMailedAt = old.awardMailedAt;
@@ -983,6 +988,10 @@ async function saveCollection(who, key, upsert, del, ctx){
         rows.push(rowFor(key, rec));
       });
       dropKeys = del.filter(function(id){ return existing[id] && !((key === 'bids' || key === 'mquotes') && existing[id].data && existing[id].data.manual); }).map(function(id){ return key + '/' + id; });   /* patch MANUALBID: a manual bid is withdrawn (archived), never deleted */
+      if (key === 'invites') {   /* patch BIDINVITE2: an invite is archived, never purged */
+        dropKeys.forEach(function(k){ const d = existing[k.slice('invites/'.length)] && existing[k.slice('invites/'.length)].data; if (d && !d.archivedAt) rows.push(rowFor('invites', Object.assign({}, d, { archivedAt: new Date().toISOString(), archivedBy: who.email, archivedWhy: 'removed on the bid site' }))); });
+        dropKeys = [];
+      }
     }
   } else {
     needSub(who, key !== 'users');
@@ -1376,7 +1385,7 @@ async function svConfirmRow(u, via){   /* patch LATECODE: the confirm itself —
   await upsertRows([rowFor('users', prof)], low(prof.email));
   await PSUBS().mark('confirm');   /* patch PORTALSUBS */
   let bmInv = null;
-  if (oc.inviteId) { try { const ir = await getRow('invites', oc.inviteId); bmInv = ir && ir.data; if (ir && ir.data && !ir.data.usedAt) await upsertRows([rowFor('invites', Object.assign({}, ir.data, { usedAt: now, usedBy: prof.id }))], low(prof.email)); } catch (e) {} }
+  if (oc.inviteId) { try { const ir0 = await getRow('invites', oc.inviteId), ir = ir0 && ir0.data && ir0.data.archivedAt ? null : ir0; bmInv = ir && ir.data;   /* patch BIDINVITE2: a removed invite is no link */ if (ir && ir.data && !ir.data.usedAt) await upsertRows([rowFor('invites', Object.assign({}, ir.data, { usedAt: now, usedBy: prof.id }))], low(prof.email)); } catch (e) {} }
   try { await bmLinkSignup(prof, bmInv); } catch (e) {}   /* patch BIDMANUAL: the confirmed e-mail → the bids GrayCo entered for it */
   if (prof.wantsJoin && prof.wantsJoin.companyId) { try { const c = await getRow('users', prof.wantsJoin.companyId); if (c && c.data) await TEAM().add(TEAM().keySub(c.data.id), { name: prof.name, email: prof.email, phone: prof.phone }, { email: prof.email, name: s(prof.name), role: 'signup' }, { kind: 'sub', companyName: c.data.company, status: 'requested', via: 'request', primary: { email: c.data.email, phone: c.data.phone } }); } catch (e) {} }
   try { await notify({ kind: 'registered', user: prof }); } catch (e) { console.warn('[subportal] mail', e.message); }   /* the office's card / e-mail only now */
@@ -2592,11 +2601,13 @@ async function inviteSend(who, body){
   if (!jr || isGone(jr.data)) throw Fail(404, 'No such bid job.');
   const emails = Array.from(new Set(arr([]).concat(Array.isArray(body.emails) ? body.emails : [body.email]).map(low).filter(okEmail))).slice(0, 100);
   if (!emails.length) throw Fail(400, 'Enter an e-mail address.');
-  let skippedDnu = 0;
+  let skippedDnu = 0, skippedBlocked = 0;
   if (body.skipDnu) {   /* patch INVGROUPS: a bulk invite never reaches a ⛔ Do-not-use sub (a saved group could still hold one) */
     let dnu = {}; try { (await crmSubs()).forEach(function(c){ if (c.flag === 'dnu' && c.email) dnu[c.email] = 1; }); } catch (e) { dnu = {}; }
     const keep = emails.filter(function(e){ return !dnu[e]; }); skippedDnu = emails.length - keep.length; emails.length = 0; keep.forEach(function(e){ emails.push(e); });
-    if (!emails.length) return { ok: true, invites: [], mailed: 0, skippedDnu: skippedDnu, mailOff: false };
+    /* patch BIDINVITE2: a bulk / saved-group invite never reaches a permit office or a rental / service vendor (_lib/invitable.js) */
+    const bl = await ivBlockedMap(); const keep2 = emails.filter(function(e){ return !bl(e); }); skippedBlocked = emails.length - keep2.length; emails.length = 0; keep2.forEach(function(e){ emails.push(e); });
+    if (!emails.length) return { ok: true, invites: [], mailed: 0, skippedDnu: skippedDnu, skippedBlocked: skippedBlocked, mailOff: false };
   }
   const asSup = s(body.as) === 'supplier';
   const coName = emails.length === 1 ? s(body.company).slice(0, 120) : '';   /* patch INVCO: the company name typed / picked on Invite subs */
@@ -2620,7 +2631,62 @@ async function inviteSend(who, body){
     await upsertRows([rowFor('jobs', Object.assign({}, jr.data, { draft: false, visibility: 'private', status: isDraft(jr.data) ? 'open' : jr.data.status, openedPrivateAt: jr.data.openedPrivateAt || at, openedBy: who.email, autoPrivate: false, personOpenedAt: jr.data.personOpenedAt || at, personOpenedBy: who.email, updatedAt: at }))], who.email);
   }
   await upsertRows(rows, who.email);
-  return { ok: true, invites: out, mailed: mailed, mailOff: !sw.invite, skippedDnu: skippedDnu };
+  return { ok: true, invites: out, mailed: mailed, mailOff: !sw.invite, skippedDnu: skippedDnu, skippedBlocked: skippedBlocked };
+}
+/* ═══ patch BIDINVITE2 (owner 12/4: a town permit office, two dumpster-rental companies and a drywall sub were invited to an HVAC / plumbing
+   job — "none of these should be here"):
+   · ivBlockedMap() → e-mail → '' | 'gov' | 'rental' from the CRM record (its type / category first), the bid-site account, else the e-mail
+   · invite-archive {id}: ✕ on the job's invite list — the invite is ARCHIVED (archivedAt / archivedBy / archivedWhy; rowFor moves it off the
+     job's and the e-mail's columns, so the link, the sub's view of a private job and the reminders stop) — the record is kept, never purged
+   · invite-clean {jobId, dry}: 🧹 "Remove invites that don't match this job's trades" — a permit office / rental vendor, a ⛔ Do-not-use sub,
+     or a sub whose trades on file are none of the job's trades (whole trades, _lib/invitable.js). Kept: anyone who bid / quoted on the job,
+     anyone with no trade on file (it says how many). dry → the list only; otherwise each is archived and the job's log says so. */
+function IV(){ return require('./_lib/invitable.js'); }
+async function ivPeople(){
+  const data = await crmData(), raw = {}; crmSubList(data).forEach(function(r){ if (s(r.id)) raw[s(r.id)] = r; });
+  const by = {};
+  (await crmSubs()).forEach(function(c){ if (!okEmail(c.email)) return; const r = raw[c.id] || {}; const o = by[c.email] || (by[c.email] = { email: c.email, recs: [], trades: [], flag: '', name: '' });
+    o.recs.push(Object.assign({}, r, { email: c.email, name: c.name, company: c.company, trade: c.trade })); o.name = o.name || c.company || c.name; if (c.flag === 'dnu' || (c.flag && !o.flag)) o.flag = c.flag;
+    (Array.isArray(r.trades) ? r.trades : []).concat(s(c.trade).split(/\s*[,;\/]\s*/)).map(s).filter(Boolean).forEach(function(t){ o.trades.push(t); }); });
+  (await listRows([eq('collection', 'users')])).forEach(function(x){ const d = x.data || {}; const e = low(d.email); if (!okEmail(e) || !(d.role === 'sub' || d.role === 'supplier')) return;
+    const o = by[e] || (by[e] = { email: e, recs: [], trades: [], flag: '', name: '' }); o.recs.push({ email: e, name: d.name, company: d.company, dbaName: d.dbaName, trades: arr(d.trades) }); o.name = o.name || s(d.company || d.name);
+    arr(d.trades).map(s).filter(Boolean).forEach(function(t){ o.trades.push(t); }); });
+  return by;
+}
+async function ivBlockedMap(){
+  let by = {}; try { by = await ivPeople(); } catch (e) { by = {}; }
+  return function(e){ e = low(e); const o = by[e]; let why = ''; (o ? o.recs : []).some(function(r){ why = IV().blocked(r); return !!why; }); return why || IV().blocked({ email: e }); };
+}
+async function inviteArchive(who, body){
+  if (!who.isAdmin) throw Fail(403, 'GrayCo staff only.');
+  const id = s(body.id), r = okId(id) ? await getRow('invites', id) : null;
+  if (!r || !r.data) throw Fail(404, 'No such invite.');
+  const inv = Object.assign({}, r.data);
+  if (!inv.archivedAt) { Object.assign(inv, { archivedAt: new Date().toISOString(), archivedBy: who.email, archivedWhy: s(body.why).slice(0, 120) || 'removed' }); await upsertRows([rowFor('invites', inv)], who.email); }
+  return { ok: true, invite: pick(inv, ['id', 'jobId', 'email', 'company', 'createdAt', 'as', 'mailedAt', 'usedAt', 'archivedAt', 'archivedBy', 'archivedWhy']) };
+}
+async function inviteClean(who, body){
+  if (!who.isAdmin) throw Fail(403, 'GrayCo staff only.');
+  const jr = okId(s(body.jobId)) ? await getRow('jobs', s(body.jobId)) : null;
+  if (!jr || !jr.data) throw Fail(404, 'No such bid job.');
+  const job = Object.assign({}, jr.data), want = jobTrades(job);
+  const [invs, bids, mqs, by] = await Promise.all([listRows([eq('collection', 'invites'), eq('job_id', s(job.id))]), listRows([eq('collection', 'bids'), eq('job_id', s(job.id))]).catch(function(){ return []; }),
+    listRows([eq('collection', 'mquotes'), eq('job_id', s(job.id))]).catch(function(){ return []; }), ivPeople()]);
+  const bidBy = {}; bids.concat(mqs).forEach(function(x){ const d = x.data || {}; [d.userEmail, d.contactEmail, d.email].forEach(function(e){ if (okEmail(low(e))) bidBy[low(e)] = 1; }); });
+  const drop = [], noTrade = [];
+  invs.forEach(function(x){ const d = x.data || {}, e = low(d.email); if (!e || d.archivedAt || bidBy[e]) return;
+    const o = by[e]; let why = ''; (o ? o.recs : []).some(function(r){ why = IV().blocked(r); return !!why; }); why = why || IV().blocked({ email: e, company: d.company });
+    if (!why && o && o.flag === 'dnu') why = 'dnu';
+    if (!why && want.length) { if (!o || !o.trades.length) { noTrade.push(e); return; } if (!IV().tradeHit(o.trades, want)) why = 'trade'; }
+    if (why) drop.push({ id: s(d.id), email: e, company: s(d.company) || s(o && o.name), why: why, trades: o ? Array.from(new Set(o.trades)).slice(0, 6) : [] }); });
+  const say = { gov: 'permit / government office', rental: 'rental / service vendor', dnu: '⛔ Do not use', trade: 'not this job\'s trades' };
+  if (body.dry || !drop.length) return { ok: true, dry: !!body.dry, jobTrades: want, remove: drop.map(function(x){ return Object.assign({}, x, { whyText: say[x.why] }); }), removed: 0, keptNoTrade: noTrade.length };
+  const at = new Date().toISOString(), byId = {}; invs.forEach(function(x){ byId[s(x.data && x.data.id)] = x.data; });
+  const rows = drop.map(function(x){ return rowFor('invites', Object.assign({}, byId[x.id], { archivedAt: at, archivedBy: who.email, archivedWhy: 'cleanup: ' + say[x.why] })); });
+  job.log = arr(job.log).concat([{ at: at, by: s(who.profile && who.profile.name) || who.email, what: ('🧹 Removed ' + drop.length + ' invite' + (drop.length === 1 ? '' : 's') + ' that did not match this job\'s trades (' + (want.join(', ') || 'none set') + '): ' + drop.map(function(x){ return (x.company || x.email) + ' — ' + say[x.why]; }).join('; ')).slice(0, 300) }]).slice(-300);
+  job.updatedAt = at; rows.push(rowFor('jobs', job));
+  await upsertRows(rows, who.email);
+  return { ok: true, dry: false, jobTrades: want, remove: drop.map(function(x){ return Object.assign({}, x, { whyText: say[x.why] }); }), removed: drop.length, keptNoTrade: noTrade.length };
 }
 /* ═══ patch INVITEPICK (owner 12/3 "invite subs i should be able to type companies here or names of companies pms sub names etc"): the bid
    site's ✉ Invite subs search — the same CRM Subs list as MANUALBID's "sub not listed" picker (crmSubs: ⭐ first, ⛔ Do-not-use dropped here),
@@ -2643,7 +2709,7 @@ async function invitePickDir(who, body){
   const job = await bmJob(body.jobId), pr = await bmRole(who, job);
   if (!pr.can) throw Fail(403, 'Only an admin, an estimator, the office or this job\'s PM can search the sub list — type the e-mail instead.');
   const data = await crmData(), raw = {}; crmSubList(data).forEach(function(r){ if (s(r.id)) raw[s(r.id)] = r; });
-  const subs = (await crmSubs()).filter(function(c){ return c.flag !== 'dnu'; }).map(function(c){
+  const subs = (await crmSubs()).filter(function(c){ return c.flag !== 'dnu' && !IV().blocked(Object.assign({}, raw[c.id] || {}, { email: c.email, name: c.name, company: c.company, trade: c.trade })); }).map(function(c){   /* patch BIDINVITE2: no permit office / rental vendor */
     const r = raw[c.id] || {}, tr = (Array.isArray(r.trades) ? r.trades : []).map(s).filter(Boolean);
     return { id: c.id, name: c.name, company: c.company, trade: c.trade, trades: tr.length ? tr.slice(0, 12) : c.trade ? [c.trade] : [], flag: c.flag, email: c.email, contacts: ipPeople(r) };
   });
@@ -3467,6 +3533,8 @@ exports.handler = async function (event) {
     if (action === 'paper-notes' || action === 'paper-typed') return J(200, await require('./_lib/denynote.js').bidSite(who, body, action, Object.assign({ getRow: getRow }, who.profile && !who.isAdmin ? pwDeps(who.profile.id, who.profile) : {})));   /* patch DENYNOTE: ⚠ a COI / W-9 GrayCo denied + ✍ Enter it by hand (the signed-in sub's own company only) */
     if (action === 'takeoffs') return J(200, await takeoffsAct(who, body));   /* patch MEASURE */
     if (action === 'invite-send') return J(200, await inviteSend(who, body));
+    if (action === 'invite-archive') return J(200, await inviteArchive(who, body));   /* patch BIDINVITE2: ✕ on an invite row — archived, the link stops working */
+    if (action === 'invite-clean') return J(200, await inviteClean(who, body));       /* patch BIDINVITE2: 🧹 remove the invites that don't fit the job's trades */
     if (action === 'bid-perm' || action === 'bid-parts' || action === 'bid-manual' || action === 'bid-invite' || action === 'bid-acct' || action === 'bid-manual-edit' || action === 'bid-manual-withdraw' || action === 'bid-manual-gone' || action === 'email-bid-quote') {   /* patch BIDMANUAL */   /* patch MAILQUOTE: + email-bid-quote */
       if (!who.isAdmin) return J(403, { error: 'GrayCo staff only.' });
       if (action === 'bid-perm') { const pr = await bmRole(who, await bmJob(body.jobId)); return J(200, { ok: true, can: pr.can, role: pr.role, why: pr.why || '', trades: BPT().TRADES, via: BPT().VIA }); }
@@ -3491,7 +3559,8 @@ exports.handler = async function (event) {
     if (action === 'crm-subs') {
       if (!who.isAdmin) return J(403, { error: 'GrayCo staff only.' });
       if (body.contacts) return J(200, await invitePickDir(who, body));   /* patch INVITEPICK: + each sub's contacts, for one job's ✉ Invite subs */
-      return J(200, { subs: await crmSubs() });
+      const raw0 = {}; crmSubList(await crmData()).forEach(function(r){ if (s(r.id)) raw0[s(r.id)] = r; });   /* patch BIDINVITE2: noInvite — the invite pickers leave them out */
+      return J(200, { subs: (await crmSubs()).map(function(c){ const why = IV().blocked(Object.assign({}, raw0[c.id] || {}, { email: c.email, name: c.name, company: c.company, trade: c.trade })); return why ? Object.assign({}, c, { noInvite: why }) : c; }) });
     }
     if (action === 'ai-plans') {
       if (!who.isAdmin) return J(403, { error: 'GrayCo staff only.' });

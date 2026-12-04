@@ -27,7 +27,8 @@ const BI = require('./bid-inbox.js');
 const BPX = require('./_lib/bid-portal.js');   /* patch BIDAUTO: personOpened / autoOpened / autoDraft */
 const L = BI._lib, T = BI._test;
 const SP = require('./subportal.js')._hub;
-const SM = require('../../sub-match.js');   /* patch SUBSYNC: the one sub matcher (the CRM page loads the same file) */
+const SM = require('../../sub-match.js');
+const IV = require('./_lib/invitable.js');   /* patch BIDINVITE2: who may be offered as a bid invitee (no permit office / dumpster vendor), whole-trade matching */   /* patch SUBSYNC: the one sub matcher (the CRM page loads the same file) */
 const { s, low, arr, nowIso } = L;
 
 const GONE = /^(deleted|archived)$/i;
@@ -424,7 +425,8 @@ async function subsList(jobId){
     if (!SP.okEmail(c.email) || seen[c.email]) return; seen[c.email] = 1;
     if (c.flag === 'dnu') return;   /* ⛔ Do not use: never offered */
     const u = us.find(x => low(x.email) === c.email) || linkOf[s(c.id)], rr = rawById[c.id] || {};
-    out.push({ email: c.email, name: c.name, company: c.company || (u && u.company) || '', trade: c.trade || (u && arr(u.trades)[0]) || '', trades: uniqTrades(arr(u && u.trades).concat(s(c.trade).split(/\s*[,;\/]\s*/))),
+    const noInvite = IV.blocked(Object.assign({}, rr, { email: c.email, name: c.name, company: c.company || s(rr.company), trade: c.trade }));   /* patch BIDINVITE2: stays in the lists, never offered / bulk-invited */
+    out.push({ noInvite: noInvite || undefined, email: c.email, name: c.name, company: c.company || (u && u.company) || '', trade: c.trade || (u && arr(u.trades)[0]) || '', trades: uniqTrades(arr(u && u.trades).concat(s(c.trade).split(/\s*[,;\/]\s*/))),
       flag: c.flag, grade: c.grade, score: c.score, lang: langOf(u, rr), onBidSite: !!(u && u.approved), invited: !!invited[c.email], invitedCount: invN[c.email] || 0, crmId: s(c.id), portalUserId: s(u && u.id), papers: arr(u && u.papersCrm).slice(0, 20),   /* patch SIGNUPPAPERS */
       contact: s(rr.contact) || s(u && u.name), phone: s(c.phone || rr.phone), license: s(rr.license || rr.licenseNumbers), pp: papersSum(rr, u && u.papersCrm) });
   });
@@ -433,7 +435,8 @@ async function subsList(jobId){
     const c = (u.crmSubId && rawById[s(u.crmSubId)]) || (m.kind === 'strong' ? m.rec : null);
     if (c && low(c.subFlag) === 'dnu') return;
     const dupOf = c && out.some(x => x.crmId === s(c.id)) ? s(c.id) : '';   /* the CRM row above already stands for them (lists show one) */
-    out.push({ email: e, name: s(u.name), company: s(u.company), trade: arr(u.trades)[0] || '', trades: arr(u.trades), flag: '', grade: '', score: null, lang: langOf(u, c), onBidSite: true, invited: !!invited[e], invitedCount: invN[e] || 0,
+    const noInvite = IV.blocked(Object.assign({}, c || {}, { email: e, name: s(u.name), company: s(u.company), dbaName: s(u.dbaName), trades: arr(u.trades) }));   /* patch BIDINVITE2 */
+    out.push({ noInvite: noInvite || undefined, email: e, name: s(u.name), company: s(u.company), trade: arr(u.trades)[0] || '', trades: arr(u.trades), flag: '', grade: '', score: null, lang: langOf(u, c), onBidSite: true, invited: !!invited[e], invitedCount: invN[e] || 0,
       notInCrm: !c, crmDeleted: !c && deleted(u.crmSubId), phone: s(u.phone), portalUserId: s(u.id), papers: arr(u.papersCrm).slice(0, 20), crmId: s(c && c.id), city: s(u.businessCity), state: s(u.businessState), address: s(u.businessAddress), zip: s(u.businessZip), licenses: s(u.licenseNumbers),
       contact: s(u.name), license: s(u.licenseNumbers), dba: s(u.dbaName), website: s(u.website), approvedAt: s(u.bidsApprovedAt), pp: papersSum(c, u.papersCrm),   /* BIDSUBS: what the CRM needs to add them */
       matchedBy: c ? (m.kind === 'strong' ? m.why : 'linked') : '', dupOf, sameSub: !c && m.kind === 'weak' ? m.cands.map(x => ({ id: s(x.rec.id), name: s(x.rec.name || x.rec.company), why: x.why })) : undefined });
@@ -441,10 +444,11 @@ async function subsList(jobId){
   return out;
 }
 
+/* patch BIDINVITE2 (owner 12/4: an HVAC / plumbing job's "invite all" reached every sub, a permit office and dumpster vendors): no trades
+   picked → NOBODY (was: everybody); a sub fits when one of its trades IS one of the job's — whole words, the CRM's canonical trades (_lib/invitable.js) */
 function tradeHit(sub, trades){
-  if (!trades.length) return true;
-  const mine = arr(sub.trades).concat([sub.trade]).map(low).filter(Boolean);
-  return trades.some(t => mine.some(m => m.indexOf(t) > -1 || t.indexOf(m) > -1));
+  if (!trades.length) return false;
+  return IV.tradeHit(arr(sub.trades).concat([sub.trade]), trades);
 }
 function inviteMail(job, link, es){
   const title = s(job.title) || 'GrayCo job', due = s(job.bidDueDate) ? (s(job.bidDueDate) + (s(job.bidDueTime) ? ' ' + s(job.bidDueTime) : '')) : '';
@@ -467,9 +471,10 @@ async function invite(who, b){
   if (!row || GONE.test(s(row.data.status))) return { code: 404, error: 'No such bid job.' };
   const job = Object.assign({}, row.data);
   const trades = arr(b.trades).map(low).map(x => x.trim()).filter(Boolean).slice(0, 20);
+  if (b.all && !trades.length) return { code: 400, error: 'Pick the trades first — "Invite all" invites only the subs in the trades you pick.', needTrades: true };   /* patch BIDINVITE2 */
   const pool = await subsList(jobId);
   let targets;
-  if (b.all) targets = pool.filter(x => !x.dupOf && tradeHit(x, trades));   /* patch SUBSYNC: a bid-site account linked to a CRM sub is that sub (one e-mail) */
+  if (b.all) targets = pool.filter(x => !x.dupOf && !x.noInvite && tradeHit(x, trades));   /* patch BIDINVITE2: never a permit office / rental vendor */   /* patch SUBSYNC: a bid-site account linked to a CRM sub is that sub (one e-mail) */
   else {
     const want = Array.from(new Set(arr(b.emails).map(low).filter(SP.okEmail)));
     const dnu = {}; (await crmRanked()).forEach(c => { if (c.flag === 'dnu' && c.email) dnu[c.email] = 1; });

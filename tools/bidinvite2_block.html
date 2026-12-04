@@ -1,0 +1,142 @@
+<script id="gc-patch-bidinvite2">
+/* BIDINVITE2 (owner 12/4: "when i click private here i want to be able to invite who i want, also on public jobs when i create i want to
+   invite who i want too — my starred group and others"). An INLINE "✉️ Invite subs" section in 📢 Put on bid portal (the sheet's
+   Job title / Trades we need priced / Sub bid due date / Site address / Scope of work / Specs), for 🔒 Private AND 🌐 Public:
+   - ⭐ Add my Preferred group: one tap → every ⭐ Preferred sub (the CRM sub's own ⭐ flag, Subs → ⭐), shown as a chip group, each ticked;
+     untick any.
+   - 🔎 any other sub: the CRM's Subs + the bid-site accounts (bid-hub GET ?subs=1&job=… — the same list as ✉️ Invite subs on the 🏗 Bid
+     portal tab); tap one → ticked on the list.
+   - 💡 In these trades: the subs whose trade is one of "Trades we need priced" (whole trades, /invite-fit.js) — offered, never ticked by
+     themselves, except a ⭐ Preferred one on a NEW post (ticked; untick it if not).
+   - never offered: ⛔ Do not use (the server leaves them out), a permit / government office or a rental / service vendor (noInvite).
+   - Private: only the invited subs see the job. Public: every approved sub sees it, the ticked subs also get the invite e-mail.
+   - The invites go when the job is posted / saved — the EXISTING path (bid-hub op invite: one e-mail per sub, the go-live switch and the
+     ⏸ pause rules, "already invited" never sent twice). Editing a posted job shows who is invited (✓) and adds more.
+   - Who: the people who invite today (an admin, an estimator, the office — the server answers 403 to anyone else; the section says so).
+   window._gcBidInvite.create({ jobId, fresh, trades: fn, vis: fn }) → { mount(el), refresh(), picked(), count(), state() } */
+(function(W, D){
+'use strict';
+if (W.__gcBidInvite2On) return; W.__gcBidInvite2On = true;
+function s(v){ return v == null ? '' : String(v).trim(); }
+function low(v){ return s(v).toLowerCase(); }
+function arr(v){ return Array.isArray(v) ? v : []; }
+function esc(v){ return s(v).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function fn(path){
+  if (W._gcSys && W._gcSys.fn) return W._gcSys.fn(path);
+  return W.fetch('/.netlify/functions/' + path, { cache: 'no-store' }).then(function(r){ return r.json().catch(function(){ return {}; }).then(function(j){ if (!r.ok) { var e = new Error(j.error || ('The server answered ' + r.status)); e.status = r.status; throw e; } return j; }); });
+}
+function fit(){ return W._gcInviteFit || null; }
+function tradesOf(x){ var seen = {}; return arr(x.trades).concat(s(x.trade).split(/\s*[,;\/]\s*/)).map(s).filter(function(t){ return t && !seen[low(t)] && (seen[low(t)] = 1); }); }
+function css(){
+  if (D.getElementById('gciv-css')) return;
+  var st = D.createElement('style'); st.id = 'gciv-css'; st.setAttribute('data-gc-keep', '1');
+  st.textContent = '.gciv{border:1px solid #e7e3f2;border-radius:10px;padding:10px;margin-top:8px;background:#fffdf7}.gciv .hd{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.gciv .ttl{font-weight:800;font-size:13px}'
+    + '.gciv .cnt{margin-left:auto;font-weight:800;font-size:13px;color:#065f46;background:#ecfdf5;border:1px solid #a7f3d0;border-radius:999px;padding:2px 10px}'
+    + '.gciv .row{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:8px}.gciv input[type=search]{flex:1;min-width:160px;box-sizing:border-box;border:1px solid #d6d1e6;border-radius:8px;padding:7px 10px;font:inherit;min-height:38px}'
+    + '.gciv button.ivb{border:1px solid #d4a017;background:#fffbeb;color:#1f2937;border-radius:999px;padding:6px 12px;font:700 12.5px system-ui;cursor:pointer;min-height:34px}.gciv button.ivb[disabled]{opacity:.5;cursor:default}'
+    + '.gciv .grp{margin-top:8px}.gciv .gh{font:800 11px system-ui;text-transform:uppercase;letter-spacing:.04em;color:#6b6787;margin:2px 0 4px}.gciv .chips{display:flex;flex-wrap:wrap;gap:6px}'
+    + '.gciv label.ivc{display:inline-flex;gap:6px;align-items:center;border:1px solid #d6d1e6;background:#fff;border-radius:999px;padding:4px 10px 4px 6px;font:600 12.5px system-ui;cursor:pointer;max-width:100%}'
+    + '.gciv label.ivc.on{background:#ecfdf5;border-color:#059669;color:#065f46}.gciv label.ivc.done{background:#f4f4f5;border-color:#d4d4d8;color:#52525b;cursor:default}.gciv label.ivc span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}'
+    + '.gciv button.ivs{border:1px dashed #d4a017;background:#fff;border-radius:999px;padding:4px 10px;font:600 12.5px system-ui;cursor:pointer;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}'
+    + '.gciv .hits{border:1px solid #eeeaf6;border-radius:10px;background:#fff;margin-top:4px;max-height:240px;overflow:auto}.gciv .hits button{display:block;width:100%;text-align:left;border:0;border-bottom:1px solid #f4f2fa;background:#fff;padding:8px 10px;cursor:pointer;font:inherit}'
+    + '.gciv .hits button:hover{background:#fffbeb}.gciv .mut{color:#6b6787;font-size:12px}';
+  D.head.appendChild(st);
+}
+function create(o){
+  o = o || {};
+  var I = { jobId: s(o.jobId), fresh: !!o.fresh, subs: null, err: '', denied: false, pick: {}, on: {}, auto: {}, touched: {}, star: false, q: '', el: null };
+  function trades(){ try { return arr(o.trades && o.trades()); } catch (e) { return []; } }
+  function vis(){ try { return s(o.vis && o.vis()) || 'private'; } catch (e) { return 'private'; } }
+  function list(){ return arr(I.subs).filter(function(x){ return x && x.email && !x.dupOf && !x.noInvite && x.flag !== 'dnu'; }); }
+  function byMail(e){ return list().filter(function(x){ return x.email === e; })[0] || null; }
+  function hitTrade(x){ var F = fit(), t = trades(); if (!t.length) return false; return F ? F.tradeHit(tradesOf(x), t) : false; }
+  function label(x){ return s(x.company || x.name || x.email); }
+  function add(e, why){ if (!e || I.on[e]) return; var x = byMail(e); if (!x || x.invited) return; I.on[e] = why || 'pick'; I.pick[e] = true; }
+  function autoStars(){   /* a NEW post: the ⭐ subs in the picked trades come ticked (untick any); never one the person unticked */
+    if (!I.fresh) return;
+    Object.keys(I.auto).forEach(function(e){ var x = byMail(e); if (!I.touched[e] && (!x || !hitTrade(x))) { delete I.on[e]; delete I.pick[e]; delete I.auto[e]; } });
+    list().forEach(function(x){ if (x.flag === 'preferred' && !x.invited && !I.on[x.email] && !I.touched[x.email] && hitTrade(x)) { I.on[x.email] = 'auto'; I.pick[x.email] = true; I.auto[x.email] = 1; } });
+  }
+  function picked(){ return Object.keys(I.pick).filter(function(e){ var x = byMail(e); return I.pick[e] && I.on[e] && x && !x.invited; }); }
+  function chip(x){
+    var done = !!x.invited, on = done || !!I.pick[x.email];
+    return '<label class="ivc' + (done ? ' done' : on ? ' on' : '') + '" data-iv-chip="' + esc(x.email) + '" title="' + esc([label(x), x.email, tradesOf(x).join(', ')].filter(Boolean).join(' · ')) + '"><input type="checkbox" data-iv-tick="' + esc(x.email) + '"' + (on ? ' checked' : '') + (done ? ' disabled' : '') + '>'
+      + '<span>' + (x.flag === 'preferred' ? '⭐ ' : '') + esc(label(x)) + (tradesOf(x).length ? ' <span class="mut">· ' + esc(tradesOf(x).slice(0, 2).join(', ')) + '</span>' : '') + (done ? ' ✓ <span class="mut">invited</span>' : '') + '</span></label>';
+  }
+  function draw(){
+    var el = I.el; if (!el || !el.isConnected) return;
+    var v = vis(), hint = v === 'public' ? 'Everyone approved on bids.grayco-cs.com can see a 🌐 public job — the subs ticked here also get an invite e-mail.' : 'Only the subs you invite see a 🔒 private job.';
+    var head = '<div class="hd"><span class="ttl">✉️ Invite subs</span><span class="mut" data-iv-hint>' + esc(hint) + '</span>';
+    if (I.denied) { el.innerHTML = head + '</div><div class="mut" data-iv-denied style="margin-top:6px">' + esc(I.err || 'Only an admin, an estimator or the office invites subs.') + ' Post it — they can invite from the 🏗 Bid portal tab.</div>'; return; }
+    if (!I.subs) { el.innerHTML = head + '</div><div class="mut" style="margin-top:6px">' + (I.err ? esc(I.err) + ' <button type="button" class="ivb" data-iv="retry">↻ Try again</button>' : 'Loading the subs…') + '</div>'; return; }
+    autoStars();
+    var L = list(), n = picked().length, already = L.filter(function(x){ return x.invited; });
+    var stars = L.filter(function(x){ return x.flag === 'preferred' && !x.invited; });
+    var starOn = L.filter(function(x){ return I.on[x.email] && x.flag === 'preferred'; }), others = L.filter(function(x){ return I.on[x.email] && x.flag !== 'preferred'; });
+    var sugg = L.filter(function(x){ return !x.invited && !I.on[x.email] && hitTrade(x); }).sort(function(a, b){ return (a.flag === 'preferred' ? 0 : 1) - (b.flag === 'preferred' ? 0 : 1) || label(a).localeCompare(label(b)); });
+    var starLeft = stars.filter(function(x){ return !I.on[x.email]; }).length;
+    el.innerHTML = head + '<span class="cnt" data-iv-count="' + n + '">' + n + ' invited' + (already.length ? ' · ' + already.length + ' already' : '') + '</span></div>'
+      + '<div class="row"><button type="button" class="ivb" data-iv="star"' + (stars.length && starLeft ? '' : ' disabled') + '>⭐ Add my Preferred group (' + stars.length + ')</button>'
+      + '<input type="search" data-iv-q placeholder="Search any sub — company, name, trade, e-mail" aria-label="Search subs to invite" value="' + esc(I.q) + '"></div>'
+      + '<div class="hits" data-iv-hits style="display:none"></div>'
+      + (starOn.length ? '<div class="grp" data-iv-group="preferred"><div class="gh">⭐ Preferred (' + starOn.filter(function(x){ return I.pick[x.email]; }).length + ' of ' + starOn.length + ' ticked)</div><div class="chips">' + starOn.map(chip).join('') + '</div></div>' : '')
+      + (others.length ? '<div class="grp" data-iv-group="others"><div class="gh">Others</div><div class="chips">' + others.map(chip).join('') + '</div></div>' : '')
+      + (sugg.length ? '<div class="grp" data-iv-sugg><div class="gh">💡 In these trades — tap to add</div><div class="chips">' + sugg.slice(0, 24).map(function(x){ return '<button type="button" class="ivs" data-iv="add" data-e="' + esc(x.email) + '" title="' + esc(x.email) + '">＋ ' + (x.flag === 'preferred' ? '⭐ ' : '') + esc(label(x)) + ' <span class="mut">· ' + esc(tradesOf(x).slice(0, 2).join(', ')) + '</span></button>'; }).join('') + (sugg.length > 24 ? '<span class="mut">+' + (sugg.length - 24) + ' more — search</span>' : '') + '</div></div>'
+        : trades().length ? '' : '<div class="mut" style="margin-top:6px">Pick the trades we need priced to see subs in those trades.</div>')
+      + (already.length ? '<div class="grp" data-iv-group="invited"><div class="gh">Already invited (' + already.length + ') — never sent twice</div><div class="chips">' + already.slice(0, 40).map(chip).join('') + '</div></div>' : '')
+      + '<div class="mut" style="margin-top:6px">' + (n ? 'The ' + n + ' ticked sub' + (n === 1 ? ' gets' : 's each get') + ' their own invite e-mail when you ' + (I.jobId ? 'save' : 'post') + ' (nobody sees who else was invited).' : 'Nobody new is invited yet.') + '</div>';
+    showHits();
+  }
+  function showHits(){
+    var el = I.el, hb = el && el.querySelector('[data-iv-hits]'); if (!hb) return;
+    var q = low(I.q); if (q.length < 2) { hb.style.display = 'none'; hb.innerHTML = ''; return; }
+    var words = q.split(/\s+/).filter(Boolean);
+    var l = list().filter(function(x){ var t = low([x.company, x.name, x.email, tradesOf(x).join(' ')].join(' ')); return words.every(function(w){ return t.indexOf(w) > -1; }); })
+      .sort(function(a, b){ return (a.flag === 'preferred' ? 0 : 1) - (b.flag === 'preferred' ? 0 : 1) || label(a).localeCompare(label(b)); }).slice(0, 8);
+    hb.style.display = '';
+    hb.innerHTML = l.length ? l.map(function(x){ var st = x.invited ? ' — ✓ already invited' : I.on[x.email] ? ' — on the list' : '';
+      return '<button type="button" data-iv="add" data-e="' + esc(x.email) + '"' + (x.invited || I.on[x.email] ? ' disabled' : '') + '>' + (x.flag === 'preferred' ? '⭐ ' : '') + '<b>' + esc(label(x)) + '</b> <span class="mut">' + esc([x.name !== x.company ? x.name : '', x.email, tradesOf(x).join(', ')].filter(Boolean).join(' · ') + st) + '</span></button>'; }).join('')
+      : '<div class="mut" style="padding:8px 10px">No sub matches. (⛔ Do-not-use subs, permit offices and rental vendors are never offered.)</div>';
+  }
+  function onClick(ev){
+    var t = ev.target; if (!t || !t.closest) return;
+    var tick = t.closest('[data-iv-tick]');
+    if (tick && t.tagName === 'INPUT') { var e = tick.getAttribute('data-iv-tick'); I.pick[e] = !!tick.checked; I.touched[e] = 1; draw(); return; }
+    var b = t.closest('[data-iv]'); if (!b) return;
+    var a = b.getAttribute('data-iv'); ev.preventDefault();
+    if (a === 'star') { I.star = true; list().forEach(function(x){ if (x.flag === 'preferred') add(x.email, 'star'); }); return draw(); }
+    if (a === 'add') { var em = b.getAttribute('data-e'); add(em, 'pick'); I.touched[em] = 1; I.q = ''; return draw(); }
+    if (a === 'retry') { I.err = ''; return load(); }
+  }
+  function onInput(ev){ var t = ev.target; if (t && t.hasAttribute && t.hasAttribute('data-iv-q')) { I.q = s(t.value); showHits(); } }
+  function load(){
+    draw();
+    I.busy = true;
+    return fn('bid-hub?subs=1' + (I.jobId ? '&job=' + encodeURIComponent(I.jobId) : '')).then(function(r){ I.busy = false; I.subs = arr(r && r.subs); draw(); },
+      function(e){ I.busy = false; if (e && (e.status === 403 || /only an admin/i.test(s(e.message)))) { I.denied = true; I.err = s(e.message); } else I.err = 'Could not load the subs (' + s(e && e.message) + ').'; draw(); });
+  }
+  var api = {
+    mount: function(el){   /* a redrawn form mounts it again in its new box: the picks and the loaded list are kept */
+      if (!el) return api; css(); I.el = el; el.className = 'gciv'; el.setAttribute('data-iv-root', '1');
+      if (!el.__gciv) { el.__gciv = 1; el.addEventListener('click', onClick); el.addEventListener('input', onInput); }
+      if (I.subs || I.denied || I.busy) draw(); else load(); return api; },
+    refresh: function(){ draw(); return api; },
+    picked: picked, count: function(){ return picked().length; },
+    state: function(){ return { jobId: I.jobId, fresh: I.fresh, loaded: !!I.subs, denied: I.denied, picked: picked(), on: JSON.parse(JSON.stringify(I.on)), offered: list().map(function(x){ return x.email; }), invited: list().filter(function(x){ return x.invited; }).map(function(x){ return x.email; }) }; }
+  };
+  return api;
+}
+/* after the job is posted / saved (r = op postjob's answer): the ticked subs → op invite (the existing path) → r.inv, or r.invErr */
+function send(r, emails){
+  emails = arr(emails).map(low).filter(Boolean);
+  if (!r || !r.jobId || !emails.length) return Promise.resolve(r);
+  var P = W._gcSys && W._gcSys.fn ? W._gcSys.fn('bid-hub', { op: 'invite', jobId: r.jobId, emails: emails }) : W.fetch('/.netlify/functions/bid-hub', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ op: 'invite', jobId: r.jobId, emails: emails }), cache: 'no-store' })
+    .then(function(x){ return x.json().catch(function(){ return {}; }).then(function(j){ if (!x.ok) throw new Error(j.error || ('The server answered ' + x.status)); return j; }); });
+  return P.then(function(x){ r.inv = x; return r; }, function(e){ r.invErr = s(e && e.message) || 'not sent'; return r; });
+}
+/* the sent count for a toast — the server's answer to op invite */
+function said(r){ if (!r) return ''; if (r.invErr) return ' · ✉️ invites NOT sent: ' + r.invErr; var x = r.inv; if (!x) return ''; return ' · ✉️ ' + (+x.invited || 0) + ' invited' + (x.mailOff ? ' (invite e-mails are switched off — Admin → 📧 Bid site e-mails)' : x.mailed != null && +x.mailed < +x.invited ? ' (' + (+x.mailed || 0) + ' e-mailed)' : ''); }
+W._gcBidInvite = { create: create, said: said, send: send };
+try { console.log('[GC] ✉️ Invite subs in 📢 Put on bid portal (patch BIDINVITE2) — _gcBidInvite'); } catch (e) {}
+})(window, document);
+</script>
