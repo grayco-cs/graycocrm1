@@ -47,6 +47,9 @@ var SG_STRONG = [
   ['book a call / demo', /\b(book|schedule|set\s+up|hop\s+on|jump\s+on|grab)\s+(a\s+|an\s+)?(quick\s+|short\s+|brief\s+|free\s+)?(\d+[\s-]*min(ute)?s?\s+)?(call|demo|meeting|chat|zoom)\b|\b\d{1,2}[\s-]*min(ute)?s?\s+(call|chat|meeting|demo|zoom|of\s+your\s+time)\b|\bfree\s+(demo|trial|audit|analysis)\b/i, 1],
   ['unsubscribe / reply STOP', /\bunsubscribe\b|\breply\s+["'“]?stop\b|\btext\s+["'“]?stop\b|\bstop\s+to\s+(opt|unsub|end|cancel)/i, 1],
   ['reviews / listing', /\breview\s+(management|generation)\b|\b(google|business)\s+(listing|profile)\b[^.]{0,60}\b(suspend|verif|update|optimi|claim)/i],
+  /* patch PITCH3 (owner 12/4: "these should never reach us, anyone trying to sell us stuff") — the website / marketing audit pitch */
+  ['pitch: "more traffic / conversions"', /\b(more|increase|boost|drive|grow|double|triple)\s+(your\s+)?(website\s+|online\s+|web\s+)?(traffic|conversions?|visibility|engagement|online\s+presence|sales|revenue)\b|\bconversion\s+rates?\b/i],
+  ['pitch: "I reviewed your website"', /\b(reviewed|looked\s+(at|over|through)|came\s+across|visited|checked\s+out|audited|analy[sz]ed|went\s+through)\s+your\s+(website|web\s*site|site|online\s+presence|google\s+(listing|profile)|social\s+media|facebook|instagram|brand)\b/i],
   /* patch SUBPITCH (owner 11/19: "We shouldn't be getting texts like these") — the follow-up pitch ("interested in the offer? I could set it up for free, then you can test it out") */
   ['"interested in the offer"', /\binterested\s+in\s+(the|my|our|this)\s+(offer|deal|program|proposal)\b|\b(the|my|our)\s+offer\s+(i|we)\s+(sent|mentioned|made)\b/i],
   ['"set it up for free / test it out"', /\bset\s+(it|this|that|everything|you|it\s+all)\s+up\s+(for\s+)?(free|at\s+no\s+(cost|charge))\b|\b(test|try)\s+it\s+out\b|\bfree\s+(setup|set[\s-]up|onboarding|trial)\b/i],
@@ -63,6 +66,8 @@ var SG_WEAK = [
   ['"send details / interested?"', /\bwant\s+me\s+to\s+send\b|\bcan\s+i\s+send\b|\bwould\s+you\s+be\s+(open|interested)\b|\binterested\s*\?|\bworth\s+a\s+(chat|call|look)\b|\bopen\s+to\s+(a|learning)\b/i],
   ['software / automation', /\b(software|platform|automat(e|ion|ed)|saas)\b/i],
   ['uses the business name', /\bgrayco\s+construction(\s+services)?\b/i],
+  /* patch PITCH3 */
+  ['"share my findings / show you how I can help"', /\bshare\s+(my|our|the)\s+(findings|ideas|thoughts|audit|report|analysis)\b|\bshow\s+you\s+how\s+(i|we)\s+(can|could)\s+help\b|\bget\s+you\s+(results|more)\b|\bturn\s+things\s+around\b|\bpresent\s+your\s+brand\b/i],
   /* patch SUBPITCH */
   ['chaser: "checking in one more time"', /\bjust\s+(checking|following)\s+(in|up)\s+(one\s+(more|last|final)\s+time|again\s+to\s+see\s+if\s+you)\b|\bone\s+(more|last|final)\s+(time|follow[\s-]?up)\b[^.]{0,40}\b(interested|offer)\b/i],
   ['"close more projects / decide if you…"', /\bclose\s+(a\s+few|more|some)\s+(projects|deals|jobs|sales)\b|\bdecide\s+if\s+(you|it)\b/i]
