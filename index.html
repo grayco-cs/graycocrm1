@@ -128353,23 +128353,32 @@ function api(body){
 
 /* ── saving a job / its documents (the same way every other part of the CRM does) ── */
 var saving = Promise.resolve();
-function saveProject(pid, change){
-  saving = saving.then(function(){ return doSave(pid, change); }, function(){ return doSave(pid, change); });
+function saveProject(pid, change, opt){   /* __GC_PATCH_FOLLOWFIX__ (FOLLOWFIX): opt.fresh — the cloud's copy of the job counts too */
+  saving = saving.then(function(){ return doSave(pid, change, opt); }, function(){ return doSave(pid, change, opt); });
   return saving;
 }
-async function doSave(pid, change){
+/* patch FOLLOWFIX: the job as the cloud has it now — read once, for a person's tap (📣 Post), never on a timer; 8 s at most */
+function cloudJob(pid){
+  if (typeof window._gcCloudGet !== 'function') return Promise.resolve(null);
+  var t = new Promise(function(res){ nST(function(){ res(null); }, 8000); });
+  var g = Promise.resolve().then(function(){ return window._gcCloudGet('projects'); }).then(function(l){
+    return Array.isArray(l) ? l.filter(function(x){ return x && String(x.id) === String(pid) && x.deleted !== true; })[0] || null : null; }, function(){ return null; });
+  return Promise.race([g, t]);
+}
+async function doSave(pid, change, opt){
   var now = new Date().toISOString();
   function put(p){ var q = Object.assign({}, p); change(q); q.updatedAt = now; q.savedAt = now; return q; }
   var all = null; try { all = window._gcProjectsRaw ? await window._gcProjectsRaw() : await window.idbGet('projects'); } catch (e) {}
+  var fresh = null; if (opt && opt.fresh) { try { fresh = await cloudJob(pid); } catch (e) {} }   /* patch FOLLOWFIX */
   try { window.__GC_MANUAL_SAVE__ = true; if (window._gcManualNow) window._gcManualNow('customer portal'); } catch (e) {}
   var hit = false, next = null, saved = null;
   /* patch SYNCSAFE: the newest copy of this job this computer has (screen, disk, its own last save) — never an older one */
-  function newest(p){ var c = [p, recent[pid]]; try { var sc = (window._crm && window._crm.projects || []).filter(function(x){ return x && String(x.id) === String(pid); })[0]; if (sc) c.push(sc); } catch (e) {}
+  function newest(p){ var c = [p, recent[pid], fresh];   /* patch FOLLOWFIX: + the cloud's copy (opt.fresh) */ try { var sc = (window._crm && window._crm.projects || []).filter(function(x){ return x && String(x.id) === String(pid); })[0]; if (sc) c.push(sc); } catch (e) {}
     c = c.filter(Boolean); c.sort(function(a, b){ var ta = Date.parse(a.updatedAt || a.savedAt || 0) || 0, tb = Date.parse(b.updatedAt || b.savedAt || 0) || 0; return tb - ta; }); return c[0] || p; }
   if (Array.isArray(all)) next = all.map(function(p){ if (p && String(p.id) === String(pid)) { hit = true; saved = put(newest(p)); return saved; } return p; });
   if (hit) { try { await window.idbSet('projects', next); } catch (e) {} }
-  try { if (window._setProjects) window._setProjects(function(prev){ return Array.isArray(prev) ? prev.map(function(p){ if (p && String(p.id) === String(pid)) { var q = put(p); if (!saved) saved = q; return q; } return p; }) : prev; }); } catch (e) {}
-  if (!hit) { var cur = proj(pid); if (cur && !saved) saved = put(cur); }
+  try { if (window._setProjects) window._setProjects(function(prev){ return Array.isArray(prev) ? prev.map(function(p){ if (p && String(p.id) === String(pid)) { var q = put(fresh ? newest(p) : p); if (!saved) saved = q; return q; } return p; }) : prev; }); } catch (e) {}
+  if (!hit) { var cur = proj(pid); if (cur && !saved) saved = put(fresh ? newest(cur) : cur); }
   if (saved) recent[pid] = saved;
   if (hit) { try { if (window._supaUpsert) window._supaUpsert('projects', next); } catch (e) {} }
   else if (saved) {
@@ -128625,11 +128634,12 @@ function openPost(pid){
       } catch (e) { msg.textContent = 'A photo could not be saved (' + (e && e.message || e) + ').'; }
     }
     var post = { id: 'pp_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7), at: new Date().toISOString(), by: me(), text: text.slice(0, 2000), files: out };
+    btn.textContent = 'Posting…';
     await saveProject(pid, function(q){
       var l = Array.isArray(q.portalPosts) ? q.portalPosts.slice() : [];
       if (!l.some(function(x){ return x && x.id === post.id; })) l.push(post);
       q.portalPosts = l;
-    });
+    }, { fresh: true });   /* patch FOLLOWFIX: what another computer saved while this sheet was open is kept */
     sh.ov.remove();
     toast('Posted ✓ — ' + (window.gcGreetName.who(p) || 'the customer') + ' sees it on their page.');
     repaint(pid);
@@ -208745,8 +208755,18 @@ function write(items, onlyNew){
     var by = {}, order = [];
     (remote || []).concat(arr(lsGet(KEY))).forEach(function(m){ if (!m || !m.id || by[m.id]) return; by[m.id] = m; order.push(m.id); });
     var added = 0; items.forEach(function(m){ if (by[m.id]) return; by[m.id] = clean(m); order.push(m.id); added++; });
-    var merged = order.map(function(k){ return by[k]; }).sort(function(a, b){ return s(a.at) < s(b.at) ? -1 : 1; }).slice(-MAXN);
-    H.list = merged; lsSet(KEY, JSON.stringify(merged)); H.pulled = Date.now();
+    /* patch FOLLOWFIX: archive, never purge — nothing is dropped here (it kept the newest MAXN and lost the rest). The
+       server (_lib/schedsync.js histArchive) moves old entries to gc_sched_history_archive_YYYY. An old entry this
+       computer still has but the cloud's live list does not (archived) goes up once more (the archive keeps one copy
+       per id) and is then not kept here. */
+    var merged = order.map(function(k){ return by[k]; }).sort(function(a, b){ return s(a.at) < s(b.at) ? -1 : 1; });
+    var keepHere = merged;
+    if (remote !== null && remote.length) {
+      var inCloud = {}, oldest = ''; remote.forEach(function(m){ if (m && m.id) { inCloud[m.id] = 1; if (!oldest || s(m.at) < oldest) oldest = s(m.at); } });
+      var cut = new Date(Date.now() - 365 * 864e5).toISOString();
+      keepHere = merged.filter(function(m){ return inCloud[m.id] || (s(m.at) >= cut && s(m.at) >= oldest); });
+    }
+    H.list = keepHere; lsSet(KEY, JSON.stringify(keepHere)); H.pulled = Date.now();
     if (remote === null || (!added && remote.length === merged.length)) return;
     var c = creds();
     return W.fetch(c.u + '/rest/v1/gc_kv?on_conflict=key', { method: 'POST', headers: sbHeaders({ Prefer: 'resolution=merge-duplicates,return=minimal' }), body: JSON.stringify({ key: KEY, value: JSON.stringify(merged), updated_at: nowIso() }) })

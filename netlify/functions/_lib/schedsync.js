@@ -334,8 +334,9 @@ async function staff(body, who, me, deps){
       const changes = [{ f: 'date', from: startOf(old), to: startOf(moved) }]; if (endOf(old) !== endOf(moved)) changes.push({ f: 'endDate', from: endOf(old), to: endOf(moved) });
       const h = { id: 'SH' + hash(cur.id + '|' + op), pid: s(cur.pid), at: at, kind: 'changed', how: 'approval', by: me, byEmail: low(who && who.email), title: s(old.title), rowIds: [s(old.id)], changes: changes, why: why,
         text: s(old.title) + ': ' + md(startOf(old)) + ' → ' + md(startOf(moved)) + ' (' + why + ')', reqId: cur.id };
-      await core.kvListUpdate('gc_sched_history', function(l){ if (l.some(function(x){ return x && x.id === h.id; })) return null; return { list: l.concat([h]) }; });
+      await core.kvListUpdate(HIST, function(l){ if (l.some(function(x){ return x && x.id === h.id; })) return null; return { list: l.concat([h]) }; });
     } catch (e) {}
+    try { await histArchive(core); } catch (e) {}   /* patch FOLLOWFIX: the live history stays small — old entries move to the archive */
   }
   let done = null;
   await deps.kv.kvCas(KEY, function(v){ const q = listOf(v)[id]; if (!q || q.status !== 'pending') { done = null; return undefined; }
@@ -351,6 +352,44 @@ async function staff(body, who, me, deps){
   let names = []; try { const dp = deps.data || {}, pj = arr(dp.projects).find(function(j){ return s(j.id) === s(cur.pid); }) || {}; names = otherNames(pj, dp, {}); } catch (e) {}
   const custDraft = op !== 'decline' && cur.by !== 'customer' && moved && custVisible(moved) ? 'Schedule update: ' + neutral(moved.title, names) + ' is now ' + dd + '.' : '';   /* never a sub's name */
   return { ok: true, req: done, row: moved ? { id: moved.id, date: moved.date, endDateSch: moved.endDateSch || '', title: moved.title } : null, custDraft: custDraft };
+}
+
+/* ── patch FOLLOWFIX: the schedule change history is archived, never purged ──────────────────────────────────────────
+   gc_sched_history (every schedule change: who, when, old → new, why — written here and by the CRM page, patch VOICESCHED)
+   grew without bound. It keeps the entries of the last HIST_LIVE_DAYS days (the newest HIST_LIVE_MAX at most) live; older
+   ones MOVE to gc_sched_history_archive_<year of the entry> (one copy per id). The archive is written and read back first;
+   only the entries confirmed there leave the live list, so a failed or busy write moves nothing and loses nothing. */
+const HIST = 'gc_sched_history', HIST_ARCH = 'gc_sched_history_archive_', HIST_LIVE_DAYS = 365, HIST_LIVE_MAX = 3000;
+function histYear(h){ const y = s(h && h.at).slice(0, 4); return /^\d{4}$/.test(y) ? y : 'undated'; }
+function histOld(list, nowMs){
+  const cut = new Date((nowMs || Date.now()) - HIST_LIVE_DAYS * 864e5).toISOString();
+  const ok = list.filter(function(h){ return h && typeof h === 'object' && s(h.id); });
+  const byNew = ok.slice().sort(function(a, b){ return s(b.at).localeCompare(s(a.at)); });
+  const keep = {}; byNew.slice(0, HIST_LIVE_MAX).forEach(function(h){ if (s(h.at) >= cut) keep[s(h.id)] = 1; });
+  return ok.filter(function(h){ return !keep[s(h.id)]; });
+}
+async function histArchive(core, nowMs){
+  const cur = await core.kvListRead(HIST); if (!cur) return { ok: false, error: 'unreadable' };
+  const old = histOld(cur.list, nowMs); if (!old.length) return { ok: true, moved: 0, live: cur.list.length };
+  const byYear = {}; old.forEach(function(h){ (byYear[histYear(h)] = byYear[histYear(h)] || []).push(h); });
+  const safe = {};
+  for (const y of Object.keys(byYear).sort()) {
+    const items = byYear[y], key = HIST_ARCH + y;
+    const has = function(l){ const ids = {}; l.forEach(function(x){ if (x && x.id) ids[s(x.id)] = 1; }); return items.every(function(h){ return ids[s(h.id)]; }); };
+    const w = await core.kvListUpdate(key, function(l){
+      const ids = {}; l.forEach(function(x){ if (x && x.id) ids[s(x.id)] = 1; });
+      const add = items.filter(function(h){ return !ids[s(h.id)]; });
+      return add.length ? { list: l.concat(add).sort(function(a, b){ return s(a.at).localeCompare(s(b.at)); }), check: has } : null;
+    });
+    if (!w || !w.ok || !has(w.list || [])) continue;   /* not confirmed in the archive: these stay live */
+    items.forEach(function(h){ safe[s(h.id)] = 1; });
+  }
+  if (!Object.keys(safe).length) return { ok: false, moved: 0, error: 'archive busy' };
+  const r = await core.kvListUpdate(HIST, function(l){
+    const next = l.filter(function(h){ return !(h && safe[s(h.id)]); });
+    return next.length === l.length ? null : { list: next, check: function(l2){ return !l2.some(function(h){ return h && safe[s(h.id)]; }); } };
+  });
+  return { ok: !!(r && r.ok), moved: r && r.ok && !r.unchanged ? Object.keys(safe).length : 0, live: r && r.list ? r.list.length : cur.list.length };
 }
 
 /* ── the 15-minute clock (sub-texts-scheduled.js): a CONFIRMED day with no check-in / daily log by noon (Central) → once ── */
@@ -369,4 +408,4 @@ async function missedRun(deps){
 }
 
 module.exports = { KEY, PALETTE, jobColor, isKey, fromSub, subAssigned, custVisible, defaultCustVisible, modeOf, jobActive, isTent, live, custWindow, isCompletion, subView, flagText, issuesOf, noticeIssues,
-  partner, customer, staff, missedRun, moveRow, neutral, md, addDays, todoFor };
+  partner, customer, staff, missedRun, moveRow, neutral, md, addDays, todoFor, histArchive, histOld, HIST, HIST_ARCH, HIST_LIVE_DAYS, HIST_LIVE_MAX };
