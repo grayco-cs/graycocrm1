@@ -86,6 +86,13 @@ if (process.env.NOBROWSER !== '1') {
     await c.ev(() => { try { window._setView('approvals'); } catch (e) {} });
     const btns = await H.waitFor(c, () => { const b = [...document.querySelectorAll('[data-apx-act*="coi:subdoc_"]')].map(x => x.textContent.trim()); return b.filter(t => t === '✕ Deny').length === 2 ? b : null; }, null, 20000);
     ok(btns && btns.some(t => /Read & confirm/.test(t)) && btns.some(t => /Note/.test(t)) && btns.some(t => /The file/.test(t)), 'each card: 📄 Read & confirm, 📝 Note, 📄 The file and ✕ Deny', btns);
+    /* the window below must not overlap the page's own start-up reads. They are timers, not caused by the Deny: the list reads
+       right after sign-in (texts, bid-hub, staff-admin …), then at ~20–26 s the GC-portal sweep (gc-portal gcp-signed), the
+       auto-approve settings read (portal approval auto_cfg) and the sub hub's minute check (portal-access s-sync) — all read-only,
+       each next due a minute later. The Deny ran in the middle of them (the 'portal' / 'texts' names then matched the check
+       below). Wait for that first round (and 3 s with no call; 60 s at most); their later minute runs are named below. */
+    const firstRound = () => ['gcp-signed', 's-sync'].every(a => c.fn.some(x => x.body && x.body.action === a)) && c.fn.some(x => x.name === 'portal' && x.body && x.body.op === 'auto_cfg');
+    for (let i = 0, n = -1, quiet = 0; i < 120 && !(quiet >= 6 && firstRound()); i++) { if (c.fn.length === n) quiet++; else { quiet = 0; n = c.fn.length; } await H.sleep(500); }
     const fnBefore = c.fn.length;
     const keyA = await c.ev(() => window._gcAPX.rows().find(r => r.src === 'coi' && /Drywall/.test(r.title)).key);
     await c.ev(k => [...document.querySelectorAll('[data-apx-act]')].find(b => b.getAttribute('data-apx-act').indexOf(k + '|coideny') >= 0).click(), keyA);
@@ -105,8 +112,15 @@ if (process.env.NOBROWSER !== '1') {
     ok(after.coi === false && !after.insExp, 'compliance back to "needs COI": the coi flag / expiry that this unconfirmed upload had set are cleared', { coi: after.coi, insExp: after.insExp });
     const post = SRV.posts.find(p => p.act === 'reject');
     ok(post && post.reason === 'Expired' && post.id === 'sd_aaa' && post.ref === REF_A && post.subId === 'S1' && post.kind === 'coi' && post.fileId === 'SPF_E1', 'the server is told: act reject, the reason, the read id, the file', post);
-    const other = c.fn.slice(fnBefore).map(x => x.name).filter(n => n !== 'sub-doc-read');
-    ok(!other.some(n => /portal|sms|mail|text|send|cust|notify/i.test(n)), 'no customer send (no other send function called)', other);
+    /* the page's own minute-timer READS, which run whatever was clicked, are told apart by exactly what they ask (each checked
+       read-only on the server: gc-portal.js gcp-signed lists signed GC change orders; portal.js approval op auto_cfg returns the
+       auto-approve settings; portal-access.js s-sync returns unread counts / links / waiting items) — nothing else is excused */
+    const RO = x => { const b = x.body && typeof x.body === 'object' ? x.body : null, k = b ? Object.keys(b).sort().join() : '';
+      return !!b && ((x.name === 'gc-portal' && k === 'action' && b.action === 'gcp-signed') || (x.name === 'portal-access' && k === 'action' && b.action === 's-sync')
+        || (x.name === 'portal' && k === 'action,op' && b.action === 'approval' && b.op === 'auto_cfg')); };
+    const win = c.fn.slice(fnBefore).filter(x => x.name !== 'sub-doc-read');
+    const other = win.filter(x => !RO(x)).map(x => x.name);
+    ok(!other.some(n => /portal|sms|mail|text|send|cust|notify/i.test(n)), 'no customer send (no other send function called)', win.map(x => x.method + ' ' + x.name + ' ' + (typeof x.body === 'string' ? x.body : JSON.stringify(x.body)).slice(0, 90)));
     let cloud = null; for (let i = 0; i < 60 && !cloud; i++) { const v = H.cget('vendors');   /* the CRM saves subs in the vendors list */ const l = typeof v === 'string' ? JSON.parse(v) : v; const s1 = (l || []).find(x => x.id === 'S1'); if (s1 && s1.files && s1.files[0] && s1.files[0].rejected) cloud = s1; else await H.sleep(500); }
     ok(!!cloud, 'the rejected mark is saved to the cloud (vendors)');
     await c.ev(() => window._gcAUTAI.scanSubDocs()); await H.sleep(1500);

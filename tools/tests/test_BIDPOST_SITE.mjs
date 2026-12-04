@@ -18,6 +18,7 @@ const R = []; const ok = (n, c, i) => { R.push(!!c); console.log((c ? 'PASS ' : 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 Object.assign(process.env, { SUPABASE_URL: 'https://sb.test', SUPABASE_SERVICE_KEY: 'svc-test', SUPABASE_ANON_KEY: 'anon-test', PORTAL_MAIL_OFF: '1' });
 delete process.env.RESEND_API_KEY;
+process.env.CUST_QUIET_OFF = '1';   /* the sign-up confirm e-mail (step 4) goes out at any hour in this offline run */
 const day = n => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10), now = new Date().toISOString();
 
 /* ── the in-memory Supabase ── */
@@ -60,7 +61,8 @@ async function sbFetch(url, init){
   }
   return res(404, {});
 }
-global.fetch = async (url, init) => { const u = new URL(url); if (u.host === 'sb.test') return sbFetch(url, init); return res(404, {}); };
+const MAILS = [];   /* e-mails the server sends (Resend), kept here — nothing leaves this computer */
+global.fetch = async (url, init) => { const u = new URL(url); if (u.host === 'sb.test') return sbFetch(url, init); if (u.host === 'api.resend.com') { MAILS.push(JSON.parse((init || {}).body || '{}')); return res(200, { id: 'em_' + MAILS.length }); } return res(404, {}); };
 const SPF = require(path.join(BUILD, 'netlify/functions/subportal.js'));
 
 /* ── made-up data: the admin, an approved sub with papers, the old auto-added jobs (archived by the clean-up), one real job ── */
@@ -188,7 +190,19 @@ for (const kind of ['phone', 'desktop']) {
   await P.setInputFiles('[data-pp="gl"]', { name: 'gl-certificate.pdf', mimeType: 'application/pdf', buffer: PDF('GL') });
   await P.fill('[data-pp="gle"]', day(320));
   await shot(P, '10_bidsite_signup_desktop', true);
+  /* SIGNUPVERIFY (owner 11/23): a sign-up confirms its e-mail first. This run turns e-mail on for this one sign-up (to the Resend stand-in
+     above), takes the confirm link from that e-mail, uses it, and the sub then signs in on the same page ("Log In" on the confirm screen) */
+  const mailWas = process.env.PORTAL_MAIL_OFF; delete process.env.PORTAL_MAIL_OFF; process.env.RESEND_API_KEY = 're_test_only';
   await P.click('button:has-text("Request Access") >> nth=-1').catch(() => {});
+  await P.waitForSelector('#sv-wait', { timeout: 20000 }).catch(() => {});
+  await sleep(1500);
+  process.env.PORTAL_MAIL_OFF = mailWas; delete process.env.RESEND_API_KEY;
+  const cm = MAILS.find(x => [].concat(x.to || []).includes('tia@sampletile.test') && /signup-confirm=/.test(x.html || ''));
+  const svTok = cm ? decodeURIComponent((/signup-confirm=([^"&'<\s]+)/.exec(cm.html) || [])[1] || '') : '';
+  const cf = svTok ? await SPF.handler({ httpMethod: 'POST', headers: { origin: 'https://bids.test', 'x-nf-client-connection-ip': '10.0.1.9', 'content-type': 'application/json' }, body: JSON.stringify({ action: 'signup-confirm', token: svTok }) }) : null;
+  ok('4 sign-up: the confirm screen, the confirm e-mail to the sub, and its link works', !!cm && !!cf && cf.statusCode === 200 && JSON.parse(cf.body).ok === true, { mails: MAILS.map(x => x.subject), cf: cf && cf.body });
+  await P.click('#sv-wait button:has-text("Log In")').catch(() => {});
+  await login(P, 'tia@sampletile.test', 'Tile-Pass-123');
   await sleep(4000);
   const prof = (DB.sp_rows.find(r => r.collection === 'users' && r.data.email === 'tia@sampletile.test') || {}).data;
   const docs = prof ? ((DB.sp_rows.find(r => r.key === 'subdocs/' + prof.id) || { data: { items: [] } }).data.items) : [];

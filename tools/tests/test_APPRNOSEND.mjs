@@ -64,11 +64,13 @@ const USERS = [
   { id: 'u3', name: 'Demo PM', email: 'pm@grayco-cs.com', role: 'Project Manager', active: true },
   { id: 'u4', name: 'Demo Estimator', email: 'sbiffle@grayco-cs.com', role: 'Estimator', active: true }];
 const old = new Date(Date.now() - 50 * 864e5).toISOString(), d20 = new Date(Date.now() - 20 * 864e5).toISOString().slice(0, 10);
+/* current jobs (made after INVLINK's OLDER_BEFORE, 2026-11-19): on a past job a CRM-made invoice is not money owed and is never reminded (owner 11/19) */
+const jobAt = new Date(Date.now() - 10 * 864e5).toISOString();
 function seed(){
   resetCloud(); for (const k of Object.keys(MAIL)) delete MAIL[k]; SENT.length = 0;
   cset('users', USERS);
-  cset('projects', [{ id: 'P1', name: 'Sample Reroof', client: 'Pat Sample', clientEmail: 'pat@sample-customer.test', address: '1 Sample Ln', pm: 'Demo PM', status: 'Active', autoPO: 'T101', createdAt: old, updatedAt: old },
-    { id: 'P2', name: 'Sample Kitchen', client: 'Kim Sample', clientEmail: 'kim@sample-customer.test', address: '2 Sample Ln', pm: 'Demo PM', status: 'Active', autoPO: 'T102', createdAt: old, updatedAt: old }]);
+  cset('projects', [{ id: 'P1', name: 'Sample Reroof', client: 'Pat Sample', clientEmail: 'pat@sample-customer.test', address: '1 Sample Ln', pm: 'Demo PM', status: 'Active', autoPO: 'T101', createdAt: jobAt, updatedAt: jobAt },
+    { id: 'P2', name: 'Sample Kitchen', client: 'Kim Sample', clientEmail: 'kim@sample-customer.test', address: '2 Sample Ln', pm: 'Demo PM', status: 'Active', autoPO: 'T102', createdAt: jobAt, updatedAt: jobAt }]);
   cset('invs', [{ id: 'INV1', pid: 'P1', type: 'client', drawType: 'Final', isFinal: true, amt: 5000, status: 'sent', invNum: 'T101-3', date: old.slice(0, 10), createdAt: old },
     { id: 'INV2', pid: 'P2', type: 'client', drawType: 'Final', isFinal: true, amt: 4000, status: 'sent', invNum: 'T102-3', date: old.slice(0, 10), createdAt: old },
     { id: 'INVA', pid: 'P1', type: 'client', drawType: 'Deposit', amt: 1000, status: 'sent', invNum: 'T101-1', date: d20, dueDate: d20, createdAt: old, apprNoSend: { by: 'Wesley Johnson', at: old, note: 'approved without sending — test' } },

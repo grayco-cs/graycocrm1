@@ -1943,6 +1943,19 @@ function AuthScreen({ t, lang, setLang, mode, setMode, onLogin, showToast }) {
   const [svCode, setSvCode] = useState('');
   const [svMsg, setSvMsg] = useState('');
   const [svBusy, setSvBusy] = useState(false);
+  /* patch REDFIX: the papers picked at sign-up stay here until this person is signed in — confirmed by the texted code OR by the
+     e-mail link and then "Sign in" (that path used to drop them: the GL certificate they uploaded was never saved) */
+  const heldPapers = useRef(null);   // { email, docs }
+  async function saveHeldPapers(user, email) {
+    const h = heldPapers.current;
+    if (!user || !h || !(h.docs || []).length || String(email || '').trim().toLowerCase() !== h.email) return;
+    try {
+      let have = []; try { have = await loadSubDocs(user.id); } catch (e) { have = []; }
+      const ids = {}; (have || []).forEach(d => { if (d && d.id) ids[d.id] = 1; });
+      await saveSubDocs(user.id, (have || []).concat(h.docs.filter(d => !ids[d.id])));
+      heldPapers.current = null; showToast(t.ppSaved);
+    } catch (e) { /* kept for the next sign-in here; they can also add them in My Documents */ }
+  }
   const inviteParams = (() => {
     try {
       const p = new URLSearchParams(window.location.search);
@@ -1998,6 +2011,7 @@ function AuthScreen({ t, lang, setLang, mode, setMode, onLogin, showToast }) {
     setBusy(false);
     if (result.error === 'invalid') { setError(t.invalidLogin); setBadPw(true); return; }
     if (result.error) { setError(result.message || ('Sign in failed: ' + result.error)); return; }
+    await saveHeldPapers(result.user, form.username);   /* patch REDFIX */
     onLogin(result.user);
   }
 
@@ -2054,7 +2068,8 @@ function AuthScreen({ t, lang, setLang, mode, setMode, onLogin, showToast }) {
     setDuplicateWarning(null);
     /* patch PORTALTAPS (SIGNUPVERIFY on the bid site): no more "Account created!" — LATECODE's confirm screen (link or texted code) */
     if (result.verify) {   /* SIGNUPVERIFY · patch LATECODE: confirm first — the e-mail link or the code texted to their cell */
-      setSvWait({ email: String(form.email || '').trim().toLowerCase(), cell: String(form.phone || '').replace(/\D/g, '').length >= 10, docs: papersDocs.docs });   /* patch BIDSITEOK: the papers they picked are saved once confirmed (were dropped) */
+      setSvWait({ email: String(form.email || '').trim().toLowerCase(), cell: String(form.phone || '').replace(/\D/g, '').length >= 10, docs: papersDocs.docs });
+      heldPapers.current = { email: String(form.email || '').trim().toLowerCase(), docs: papersDocs.docs };   /* patch REDFIX */   /* patch BIDSITEOK: the papers they picked are saved once confirmed (were dropped) */
       setSvCode(''); setSvMsg('');
       return;
     }
@@ -2082,9 +2097,7 @@ function AuthScreen({ t, lang, setLang, mode, setMode, onLogin, showToast }) {
       setSvBusy(false);
       if (!r || !r.ok) { setSvMsg(t.svCodeBad); return; }
       const login = await authSignIn(form.email, form.password);
-      if (login.user && (svWait.docs || []).length) {   /* patch BIDSITEOK: the papers picked at sign-up → My Documents (before: lost on this path) */
-        try { await saveSubDocs(login.user.id, svWait.docs); showToast(t.ppSaved); } catch (e) { /* they can add them in My Documents */ }
-      }
+      if (login.user) await saveHeldPapers(login.user, svWait.email);   /* patch BIDSITEOK → REDFIX: the papers picked at sign-up → My Documents */
       if (login.user) { showToast(r.approved ? t.signupComplete : t.accountPending); onLogin(login.user); return; }
       setSvWait(null); showToast(t.svDone); setMode('login'); setForm({ ...form, username: form.email, password: '' });
     } catch (e) { setSvBusy(false); setSvMsg((e && e.message) || t.svCodeBad); }
@@ -2247,7 +2260,7 @@ function AuthScreen({ t, lang, setLang, mode, setMode, onLogin, showToast }) {
                 <div style={{ position: 'relative' }}>
                   <input style={{ ...inputStyle, paddingRight: 40 }} type={showPw ? 'text' : 'password'} data-su="pw" autoComplete="new-password" autoCapitalize="none" autoCorrect="off" spellCheck={false}
                     value={form.password} onChange={e => setForm({ ...form, password: e.target.value })} />
-                  <button type="button" data-su="pweye" aria-label="Show password" onClick={() => setShowPw(!showPw)} style={{
+                  <button type="button" data-su-eye="pw" aria-label="Show password" onClick={() => setShowPw(!showPw)} style={{
                     position: 'absolute', right: 8, top: '50%', transform: 'translateY(-50%)',
                     background: 'transparent', border: 'none', cursor: 'pointer', padding: 6,
                     color: styles.text2,
