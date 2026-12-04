@@ -8344,7 +8344,7 @@ W.__GC_STATUSFIX__ = { isTerm:isTerm, norm:norm, sig:sig, stampChanged:stampChan
   firstYear:firstYear, jobYearOf:jobYearOf, stats:function(){ return Object.assign({}, stats); }, _last:LAST };
 })(window);
 </script>
-<!-- GrayCo CRM Build: 33.443-2026-12-04-r118 -->
+<!-- GrayCo CRM Build: 33.444-2026-12-04-r119 -->
 <script>
 /* ===== PERFORMANCE GOVERNOR (must run first) — tames dozens of timers + observers ===== */
 (function(){
@@ -9316,7 +9316,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   window.GC.isUserActive = function(){ return window.__GC_IS_ACTIVE__; };
 
   console.log("[GC] Conservative perf guards active.");
-  console.log("[GC] Build 33.443-2026-12-04-r118");
+  console.log("[GC] Build 33.444-2026-12-04-r119");
   console.log("[GC] Paid-to-date badges DISABLED — use 💎 → 💰 Project Payments.");
 })();
 
@@ -9364,7 +9364,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   // This used to do parseInt("33.1-2026-07-10-v71") -> 33 and compare it against
   // a unix timestamp, so the test was always false and the update bar NEVER
   // appeared. Anyone leaving the CRM open kept running an old build forever.
-  var BUILD_ID = "33.443-2026-12-04-r118"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
+  var BUILD_ID = "33.444-2026-12-04-r119"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
   window.__GC_BUILD_ID__ = BUILD_ID;
   try{ localStorage.setItem('gc_build_id', BUILD_ID); }catch(e){}
 
@@ -47218,14 +47218,15 @@ function generateHTML(docId, filled){
         var _jt=String(j.type||'').toLowerCase();
         var _isResidential=/residential|home|house/.test(_jt);
         if(_isMS){
-          if(!_isResidential && _amt>10000){
+          var _msLine=false; /*MSLINE*/ try{ var _es=(Array.isArray(window._gcEstimatesState)&&window._gcEstimatesState.length)?window._gcEstimatesState:((window._crm&&window._crm.estimates)||[]); _msLine=_es.some(function(e){ return e&&!e.deleted&&String(e.pid||e.projectId||e.jobId||'')===String(j.id)&&typeof window._gcProposalMs==='function'&&window._gcProposalMs(e,1).ms===true; }); }catch(_e){}
+          if(_msLine || (!_isResidential && _amt>10000)){
             var _tax=_amt*0.035/1.035; var _tot=_amt;   /* patch ESTMATH4 */ // included in the price (it was added on top: x1.035)
             return '<div class="hdr">CONTRACTOR\'S TAX (MISSISSIPPI)</div>'
               +'<table>'
               +'<tr><td style="width:55%">Mississippi Contractor\'s Tax (3.5%), included in the contract price</td><td style="text-align:right;font-weight:700">'+fmt$(_tax)+'</td></tr>'
               +'<tr><td><b>Total Contract Price (contractor\'s tax included)</b></td><td style="text-align:right;font-weight:800;color:#1a3a5f">'+fmt$(_tot)+'</td></tr>'
               +'</table>'
-              +'<p style="font-size:9px;color:#666">Mississippi imposes a 3.5% contractor\'s tax on non-residential construction where the total contract price exceeds $10,000 (Miss. Code Title 27, Ch. 65). This tax is included above and remitted by GrayCo as prime contractor.</p>';
+              +'<p style="font-size:9px;color:#666">Mississippi imposes a 3.5% contractor\'s tax on non-residential construction where the total contract price exceeds $10,000 (Miss. Code Title 27, Ch. 65). This tax is included above and remitted by GrayCo as prime contractor.'+(_msLine&&(_isResidential||_amt<=10000)?' It is shown as its own line on the proposal and is part of the contract price.':'')+'</p>';
           }
           return '<div class="hdr">SALES TAX (MISSISSIPPI)</div><p style="font-size:10px">This is a residential or sub-$10,000 Mississippi project. Mississippi sales/use tax (7%) on component materials is included in the contract price above; the 3.5% contractor\'s tax does not apply.</p>';
         }
