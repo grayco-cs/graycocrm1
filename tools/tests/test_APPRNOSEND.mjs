@@ -157,6 +157,10 @@ H.onFn('portal', async ({ body, A }) => {
 });
 const AUDIT = 'window.__aud = []; window._gcApprAudit = function(r){ window.__aud.push(r); };';
 const errsOf = A => A.errs.filter(e => !/ResizeObserver|Script error/.test(e));
+/* the "Approve WITHOUT sending?" question is a sheet on the page since FIELDALL (no window.confirm()): wait for it, keep its words, tap ✅ Approve — don't send */
+const ASKS = [];
+const answerAsk = async C2 => { const t = await H.waitFor(C2, () => { const o = document.getElementById('gc-fa-ask'); return o ? o.innerText : null; }, null, 15000); ASKS.push(t || '');
+  if (t) await C2.ev(() => { const b = [...document.querySelectorAll('#gc-fa-ask button')].find(x => /Approve — don.t send/.test(x.textContent)); if (b) b.click(); }); return t; };
 const A = await H.computer('wjohnson@grayco-cs.com', { build: BUILD, init: AUDIT });
 await H.signIn(A, 'wjohnson@grayco-cs.com', 20000); await sleep(6000);
 await A.ev(() => { try { window._gcApprovalsRefresh(); } catch (e) {} window._setView('approvals'); });
@@ -166,10 +170,11 @@ const pubBtns = await A.ev(() => ({ row: !!document.querySelector('.apx-row[data
 ok('8b. "put in portal" has no don\'t-send button', !pubBtns.ns && pubBtns.btn === false, pubBtns);
 if (process.env.GC_SHOTS) await A.page().screenshot({ path: path.join(process.env.GC_SHOTS, 'apprnosend_tab.png') }).catch(() => {});
 await A.ev(() => { const b = document.querySelector('.apx-row[data-k="ap2:BF1"] .gc-nosend'); if (b) b.click(); });
+await answerAsk(A);
 await H.waitFor(A, () => !document.querySelector('.apx-row[data-k="ap2:BF1"]'), null, 20000);
 const bf = item('BF1');
 ok('8c. the click → the server: one approve with noSend (+ device), recorded by Wesley Johnson, nothing sent', CALLS.some(c => c.id === 'BF1' && c.op === 'approve' && c.noSend === true && /desk|field/.test(c.device || '')) && bf.status === 'recorded' && bf.noSendBy === 'Wesley Johnson' && SENT.length === 0, { calls: CALLS, bf });
-ok('8d. the confirm said nothing is sent, not now and not later', A.dialogs.some(d => /Approve WITHOUT sending/.test(d.message) && /not now, and not later/.test(d.message)), A.dialogs.map(d => d.message.slice(0, 120)));
+ok('8d. the question (on the page, no pop-up) said nothing is sent, not now and not later', ASKS.some(t => /Approve WITHOUT sending/.test(t) && /not now, and not later/.test(t)) && !A.dialogs.length, { asks: ASKS.map(t => t.slice(0, 160)), dialogs: A.dialogs.map(d => d.message.slice(0, 120)) });
 const inv = await H.waitFor(A, () => { const i = (window._crm.invoices || []).find(x => x.id === 'INV1'); return i && i.apprNoSend ? { st: i.status, how: i.sentHow, note: i.sentNote, by: i.apprNoSend.by } : null; }, null, 10000);
 ok('8e. the invoice counts as issued: status sent, "approved without sending — Wesley Johnson, …"', inv && inv.st === 'sent' && inv.how === 'approved without sending' && /approved without sending — Wesley Johnson/.test(inv.note), inv);
 const aud = await A.ev(() => window.__aud);
@@ -183,6 +188,7 @@ await A.ev(() => { const o = document.getElementById('_gcApprOv'); if (o) o.remo
 const pvHas = await H.waitFor(A, () => { const p = document.getElementById('_gcAp2Prev'); return p && p.querySelector('.gc-nosend') ? true : null; }, null, 10000);
 ok('9b. the e-mail preview ("Edit before sending") has it too', !!pvHas);
 await A.ev(() => { const b = document.querySelector('#_gcAp2Prev .gc-nosend'); if (b) b.click(); });
+await answerAsk(A);
 await H.waitFor(A, () => !document.getElementById('_gcAp2Prev'), null, 10000);
 ok('9c. from the preview: recorded, the preview closes, nothing sent', item('BF2').status === 'recorded' && SENT.length === 0, item('BF2'));
 /* the office */
@@ -191,13 +197,13 @@ await H.signIn(O, 'office@grayco-cs.com', 20000); await sleep(6000);
 await O.ev(() => { try { window._gcApprovalsRefresh(); } catch (e) {} window._setView('approvals'); });
 const ob = await H.waitFor(O, () => { const r = document.querySelector('.apx-row[data-k="ap2:BL1"] .gc-nosend'); return r ? true : null; }, null, 40000);
 ok('9d. the office sees the button on her item (portal link)', !!ob);
-if (ob) { await O.ev(() => document.querySelector('.apx-row[data-k="ap2:BL1"] .gc-nosend').click()); await H.waitFor(O, () => !document.querySelector('.apx-row[data-k="ap2:BL1"]'), null, 20000); }
+if (ob) { await O.ev(() => document.querySelector('.apx-row[data-k="ap2:BL1"] .gc-nosend').click()); await answerAsk(O); await H.waitFor(O, () => !document.querySelector('.apx-row[data-k="ap2:BL1"]'), null, 20000); }
 ok('9e. the office\'s click: recorded with role office, nothing sent', item('BL1').status === 'recorded' && item('BL1').approvals.slice(-1)[0].role === 'office' && SENT.length === 0, item('BL1'));
 /* 10. recently approved */
 await A.ev(() => { try { window._gcApprovalsRefresh(); } catch (e) {} });
 await sleep(2500);
 const rec = await A.ev(() => document.body.innerText.indexOf('approved without sending') >= 0 || document.body.innerHTML.indexOf('🔕') >= 0);
 ok('10a. the record shows 🔕 approved without sending', rec);
-ok('10b. no page errors', !errsOf(A).length && !errsOf(O).length, errsOf(A).concat(errsOf(O)));
+ok('10b. no page errors, no pop-ups', !errsOf(A).length && !errsOf(O).length && !A.dialogs.length && !O.dialogs.length, { e: errsOf(A).concat(errsOf(O)), d: A.dialogs.concat(O.dialogs).map(d => d.message.slice(0, 80)) });
 await A.close(); await O.close();
 const n = R.filter(Boolean).length; console.log('APPRNOSEND ' + n + '/' + R.length); process.exit(n === R.length ? 0 : 1);

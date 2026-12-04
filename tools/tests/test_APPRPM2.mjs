@@ -221,10 +221,13 @@ ok('4h. the lead is Demo PM\'s (Notes & activity: "📤 Sent to Demo PM")', !!ld
 const b2 = await box('ap2:LF2');
 ok('5a. the lead\'s own PM is preselected (Other PM — the lead\'s PM)', b2 && b2.pre === 'pm2@grayco-cs.com' && /the lead’s PM/.test(b2.text), b2);
 MAILS.length = 0; SMS.length = 0; CALLS.length = 0;
-await O.ev(() => { window.confirm = function(){ return true; }; });   /* APPRNOSEND's own question */
 await O.ev(() => { const b = [...document.querySelectorAll('.apx-row[data-k="ap2:LF2"] button')].find(x => /Approve & send/.test(x.textContent)); if (b) b.click(); });
 await H.waitFor(O, () => document.querySelector('.apx-row[data-k="ap2:LF2"] .gc-nosend') ? true : null, null, 15000);
 await O.ev(() => document.querySelector('.apx-row[data-k="ap2:LF2"] .gc-nosend').click());
+/* APPRNOSEND's own question — a sheet on the page since FIELDALL (no window.confirm()): it must say nothing is sent; answer ✅ Approve — don't send */
+const ask2 = await H.waitFor(O, () => { const o = document.getElementById('gc-fa-ask'); return o ? o.innerText : null; }, null, 15000);
+ok('5a2. "Approve — don\'t send" asks on the page (no pop-up): "Approve WITHOUT sending?" with the customer\'s address', !!ask2 && /Approve WITHOUT sending\?/.test(ask2) && ask2.indexOf('gia@lead-customer.test') >= 0, ask2);
+await O.ev(() => { const b = [...document.querySelectorAll('#gc-fa-ask button')].find(x => /Approve — don.t send/.test(x.textContent)); if (b) b.click(); });
 for (let i = 0; i < 80 && !(item('LF2').status === 'recorded' && CALLS.some(c => c.fn === 'texts' && c.method === 'POST')); i++) await sleep(250);
 const sp2 = CALLS.find(c => c.fn === 'texts' && c.method === 'POST' && !c.query.open), ev2 = (await SPM.trail('LEADIN-e2')).filter(e => e.kind === 'sent').slice(-1)[0] || {};
 ok('5b. ✅ Approve — don\'t send → recorded, NO customer e-mail; Other PM put on it; the lead goes to Other PM (📤 Send to PM, deep: the CRM link)',
