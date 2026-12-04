@@ -124,17 +124,197 @@ function match(text, min){
   if (tops.length > 1) return { cands: tops, score: best };
   return {};
 }
+/*ZIPMATCH*/ /* patch ZIPMATCH (owner 12/4: "if names are in the document it should definitely match but read the pdfs and match them correctly
+   by address customer name po project etc") — files like "GrayCo_RRP_PreRenovation_Acknowledgment_Des_Arc (1).pdf" find the job.
+   · Word runs: a name (folder, file name, PDF text) is split on _ - . spaces and CamelCase; paper words (GrayCo, CDI, RRP, Schedule of
+     Values, Lead Left in Place, SIGN, copies "(1)", dates, numbers, state names …) break it into runs ("Des Arc"). Each job gives runs
+     the same way from its name, its city / address, its customer. A run matches when the job's whole run is in the file's words
+     ("Des_Arc" = "Des Arc", "De_Valls_Bluff" = "De Valls bluff"), or when a whole run of the file is part of the job's run
+     ("Phillips" = customer "Mary Phillips"). Glued words match too ("DesArc"). In a file / folder name a one-letter slip is
+     forgiven (two in long names); PDF text matches exactly. A word run that fits more than 3 jobs says nothing and is ignored.
+   · Certain only when one job is clearly best: the most letters matched, and no other job matched another part of the name.
+     A tie (or two places named) → still "❓ needs a job", with the jobs that match as one-tap picks. Open jobs beat
+     closed / archived ones; never a guess between two open jobs.
+   · The PDF is read (window._gcPdfText — the reader the page already has) when the folders / file name do not settle it:
+     PO, street address, job name, customer, then word runs (city / job name). A file name tie + the PDF picking one of those
+     jobs → that job. A blank form (no job named anywhere) stays "needs a job".
+   · Each placed file says why: "file name (“Des Arc” = the job’s town)", "text inside the PDF (PO + address)". */
+var ZM_NOISE = {};
+('grayco gray co cdi rrp pre prerenovation renovation renovations renovate acknowledgment acknowledgement acknowledgments ack schedule sched ' +
+ 'of values value sov approval approvals approved approve sign signed signature signatures sig lead lbp left in place pdf doc docx xls xlsx ' +
+ 'csv txt jpg jpeg png heic tif tiff copy copies final draft rev revised revision version ver the and for to at on by with an or from ' +
+ 'form forms document documents doc scan scanned page pages notice letter contract contracts invoice inv change order orders permit permits ' +
+ 'job jobs project projects site photo photos pic pics img image report reports pay app apps application w9 coi certificate cert certs ' +
+ 'insurance receipt agreement proposal bid bids estimate est quote plans plan drawing drawings sub subs subcontract subcontractor owner ' +
+ 'owners customer homeowner client pamphlet epa hud disclosure inspection test testing abatement asbestos mold safe work practices ' +
+ 'checklist record records log new old updated update misc other info address residence res house home property no number name date ' +
+ 'kitchen bath bathroom roof roofing remodel repair repairs addition flooring floor paint painting hvac plumbing electrical window windows ' +
+ 'door doors siding gutter gutters deck fence concrete drywall demo demolition interior exterior water fire damage restoration mitigation ' +
+ 'construction office school church gym county city town phase main total amount due balance signed please page ' +
+ 'jan feb mar apr may jun jul aug sep sept oct nov dec january february march april june july august september october november december ' +
+ 'arkansas ar tennessee tn mississippi ms missouri mo alabama al louisiana la texas tx oklahoma ok kentucky ky georgia ga usa us ' +
+ 'st street rd road ave avenue dr drive ln lane ct court blvd hwy highway pkwy way pl cir suite ste apt unit bldg building ' +
+ 'north south east west ne nw se sw show portal portals internal only past versions superseded read first index readme').split(' ').forEach(function(w){ if (w) ZM_NOISE[w] = 1; });
+/* the word runs of a text: [[{w, o}…]…] (w lower case, o as written) */
+function zmRuns(t){
+  var parts = s(t).replace(/([a-z])([A-Z])/g, '$1 $2').split(/[^A-Za-z0-9]+/), runs = [], cur = [];
+  parts.forEach(function(o){
+    var w = o.toLowerCase();
+    if (!w) return;
+    if (/\d/.test(w) || w.length < 2 || ZM_NOISE[w]) { if (cur.length) runs.push(cur); cur = []; return; }
+    cur.push({ w: w, o: o });
+  });
+  if (cur.length) runs.push(cur);
+  return runs;
+}
+function zmCat(run, a, b){ var x = ''; for (var i = a; i < b; i++) x += run[i].w; return x; }
+function zmOpen(p){ return !!p && p.archived !== true && p.closed !== true && !/complete|closed|cancel|lost|archiv|finished|dead/i.test(s(p.status)); }
+function zmCity(p){
+  var c = s(p.city || p.siteCity), a = s(p.address || p.siteAddress), parts = a.split(',');
+  return [c, parts.length > 1 ? parts.slice(1).join(' ') : a].filter(Boolean).join(' , ');
+}
+var ZM = null, ZMSIG = '';
+function zmIndex(){
+  var ps = projects(), sig = ps.length + ':' + ps.map(function(p){ return [p.id, s(p.name), s(p.address), s(p.city), s(p.client || p.customer), s(p.status), p.archived ? 1 : 0].join('|'); }).join('~');
+  if (ZM && sig === ZMSIG) return ZM;
+  var full = {}, part = {}, list = [];
+  ps.forEach(function(p){
+    var pid = String(p.id), seen = {};
+    [['job name', [p.name, p.jobName, p.projectName]], ['city', [zmCity(p)]], ['customer', [p.client, p.customer, p.clientName, p.customerName]]].forEach(function(F){
+      F[1].forEach(function(v){
+        zmRuns(v).forEach(function(run){
+          var whole = zmCat(run, 0, run.length);
+          if (whole.length >= 4 && !seen['f' + whole]) { seen['f' + whole] = 1; var e = { pid: pid, f: F[0], str: whole }; (full[whole] = full[whole] || []).push(e); list.push(e); }
+          for (var a = 0; a < run.length; a++) for (var b = a + 1; b <= run.length; b++) {
+            var x = zmCat(run, a, b); if (x.length < 4 || seen['p' + x]) continue; seen['p' + x] = 1;
+            (part[x] = part[x] || []).push({ pid: pid, f: F[0], str: x });
+          }
+        });
+      });
+    });
+  });
+  ZM = { full: full, part: part, list: list, partKeys: Object.keys(part) }; ZMSIG = sig;
+  return ZM;
+}
+function zmLev(a, b, max){
+  if (a === b) return 0; var m = a.length, n = b.length; if (Math.abs(m - n) > max) return max + 1;
+  var prev = [], cur, i, j; for (j = 0; j <= n; j++) prev[j] = j;
+  for (i = 1; i <= m; i++) { cur = [i]; var lo = i; for (j = 1; j <= n; j++) { cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); if (cur[j] < lo) lo = cur[j]; } if (lo > max) return max + 1; prev = cur; }
+  return prev[n];
+}
+function zmSlip(x){ return x.length >= 9 ? 2 : x.length >= 5 ? 1 : 0; }
+/* the jobs a text names by word runs: {pid, why, said} when one is clearly best, {cands} when several, {} when none.
+   fuzzy: forgive a small slip (file / folder names, not PDF text). only: limit to these job ids. */
+function zmWords(text, fuzzy, only){
+  var X = zmIndex(), runs = zmRuns(text), hits = {};   /* hits[span] = [{pid, f, sc, said}] */
+  if (runs.length > 4000) runs = runs.slice(0, 4000);
+  function add(key, list, sc, said){ (list || []).forEach(function(e){ if (only && only.indexOf(e.pid) < 0) return; (hits[key] = hits[key] || []).push({ pid: e.pid, f: e.f, sc: sc, said: said }); }); }
+  runs.forEach(function(run, r){
+    var n = run.length;
+    for (var a = 0; a < n; a++) for (var b = a + 1; b <= n && b - a <= 5; b++) {
+      var x = zmCat(run, a, b); if (x.length < 4) continue;
+      var key = r + ':' + a + ':' + b, said = run.slice(a, b).map(function(t){ return t.o; }).join(' ');
+      if (X.full[x]) add(key, X.full[x], x.length, said);                                 /* the job's whole run is in the text */
+      if (a === 0 && b === n && X.part[x]) add(key, X.part[x].filter(function(e){ return !X.full[x] || !X.full[x].some(function(g){ return g.pid === e.pid; }); }), x.length, said);   /* the text's whole run is part of the job's */
+      if (fuzzy && zmSlip(x)) {
+        var mx = zmSlip(x);
+        X.list.forEach(function(e){ if (e.str !== x && e.str.length >= 5 && zmLev(x, e.str, mx) <= Math.min(mx, zmSlip(e.str))) add(key, [e], x.length - 1, said); });
+        if (a === 0 && b === n) X.partKeys.forEach(function(k){ if (k !== x && k.length >= 5 && zmLev(x, k, mx) <= Math.min(mx, zmSlip(k))) add(key, X.part[k], x.length - 1, said); });
+      }
+    }
+  });
+  /* per job: the best span, every span; a span that fits more than 3 jobs is ignored */
+  var job = {};
+  Object.keys(hits).forEach(function(key){
+    var L = hits[key], ids = {};
+    L.forEach(function(h){ ids[h.pid] = 1; });
+    if (Object.keys(ids).length > 3) return;
+    var sp = key.split(':').map(Number);
+    L.forEach(function(h){
+      var j = job[h.pid] = job[h.pid] || { pid: h.pid, sc: 0, spans: [], why: '', said: '' };
+      j.spans.push(sp);
+      if (h.sc > j.sc) { j.sc = h.sc; j.why = h.f; j.said = h.said; }
+    });
+  });
+  var ids = Object.keys(job); if (!ids.length) return {};
+  ids.sort(function(a, b){ return job[b].sc - job[a].sc; });
+  var top = job[ids[0]];
+  function inside(sp){ return top.spans.some(function(t){ return t[0] === sp[0] && sp[1] >= t[1] && sp[2] <= t[2]; }); }
+  var group = [ids[0]].concat(ids.slice(1).filter(function(id){ var j = job[id]; return !(j.sc < top.sc && j.spans.every(inside)); }));
+  var res = zmPrefer(group);
+  if (res.pid) { var w = job[res.pid]; return { pid: res.pid, why: '“' + w.said + '” = ' + (w.why === 'city' ? 'the job’s town' : w.why === 'customer' ? 'the customer' : 'the job name') + (res.note || ''), score: w.sc }; }
+  return { cands: res.cands, score: top.sc };
+}
+/* among several jobs: the one open job when the others are closed / archived */
+function zmPrefer(ids){
+  ids = arr(ids).map(String).filter(function(x, i, a){ return a.indexOf(x) === i; });
+  if (ids.length === 1) return { pid: ids[0] };
+  var op = ids.filter(function(id){ return zmOpen(proj(id)); });
+  if (op.length === 1) return { pid: op[0], note: ' — the other match' + (ids.length > 2 ? 'es are' : ' is') + ' a closed job' };
+  return { cands: op.length ? op : ids };
+}
+/* one piece of text (a folder, a file name): PO / address / job name / client first, then word runs */
+function zmPlace(text){
+  var r = match(text), w = null;
+  if (r.cands) { var pr = zmPrefer(r.cands); if (pr.pid) return { pid: pr.pid, why: (whyOf(text, pr.pid) || 'match') + pr.note }; }
+  if (r.pid) return r;
+  w = zmWords(text, true);
+  if (r.cands) {
+    if (w.pid && r.cands.indexOf(w.pid) >= 0) return w;
+    var both = w.cands ? w.cands.filter(function(id){ return r.cands.indexOf(id) >= 0; }) : [];
+    if (both.length === 1) return { pid: both[0], why: whyOf(text, both[0]) || 'match' };
+    return { cands: both.length ? both : r.cands };
+  }
+  return w;
+}
+function whyOf(text, pid){ var k = allKeys().filter(function(x){ return x.pid === String(pid); })[0], t = norm(text), why = []; if (!k) return ''; if (k.po.some(function(x){ return x.rx.test(t); })) why.push('PO'); if (k.addr && k.addr.test(t)) why.push('address'); if (k.name && t.indexOf(k.name) >= 0) why.push('job name'); if (k.client && t.indexOf(k.client) >= 0) why.push('client'); return why.join(' + '); }
+/* the text inside a PDF; cands = the jobs the folders / file name tie between (or null) */
+function zmText(tx, cands){
+  var t = s(tx).slice(0, 20000); if (!t) return {};
+  var m = match(t), out = null;
+  if (m.cands) { var pr = zmPrefer(m.cands); if (pr.pid) m = { pid: pr.pid, why: (whyOf(t, pr.pid) || 'match') + pr.note }; }
+  if (m.pid) out = m;
+  else if (m.cands) {
+    var w = zmWords(t, false, m.cands);
+    out = w.pid ? { pid: w.pid, why: whyOf(t, w.pid) + ' + ' + w.why } : { cands: m.cands };
+  } else out = zmWords(t, false);
+  if (cands && cands.length) {
+    if (out.pid) return out;
+    var both = (out.cands || []).filter(function(id){ return cands.indexOf(id) >= 0; });
+    if (both.length === 1) return { pid: both[0], why: 'file name + PDF text' };
+    var w2 = zmWords(t, false, cands); if (w2.pid) return { pid: w2.pid, why: 'file name + PDF text (' + w2.why + ')' };
+    return { cands: both.length ? both : cands, keep: true };
+  }
+  return out;
+}
 /* folders (deepest first, then the ZIP's name), then the file name, then the whole path */
 function placeByPath(path, zipName){
   var seg = s(path).split('/').filter(Boolean), file = seg.pop() || '', base = file.replace(/\.[a-z0-9]{1,5}$/i, '');
   var dirs = seg.slice().reverse(); if (zipName) dirs.push(s(zipName).replace(/\.zip$/i, ''));
   var amb = null;
-  for (var i = 0; i < dirs.length; i++) { var r = match(dirs[i]); if (r.pid) return { pid: r.pid, how: 'folder “' + dirs[i] + '” (' + r.why + ')' }; if (r.cands && !amb) amb = { cands: r.cands, at: 'folder “' + dirs[i] + '”' }; }
-  var f = match(base); if (f.pid) return { pid: f.pid, how: 'file name (' + f.why + ')' };
+  for (var i = 0; i < dirs.length; i++) { var r = zmPlace(dirs[i]); if (r.pid) return { pid: r.pid, how: 'folder “' + dirs[i] + '” (' + r.why + ')' }; if (r.cands && !amb) amb = { cands: r.cands, at: 'folder “' + dirs[i] + '”' }; }
+  var f = zmPlace(base); if (f.pid) return { pid: f.pid, how: 'file name (' + f.why + ')' };
   if (f.cands && !amb) amb = { cands: f.cands, at: 'file name' };
   var all = match(dirs.concat([base]).join(' / ')); if (all.pid) return { pid: all.pid, how: 'folder + file name (' + all.why + ')' };
   return amb ? { amb: amb } : {};
 }
+/* the jobs that tie, as one-tap picks under the file */
+function zmPicks(r){
+  var c = r.auto && r.auto.amb ? arr(r.auto.amb.cands) : []; if (!c.length) return '';
+  return '<span class="zm-picks">' + c.slice(0, 6).map(function(id){ var p = proj(id); return p ? '<button type="button" class="zm-pick" data-zm-pick="' + esc(r.id) + '|' + esc(id) + '" title="Put this file on ' + esc(jobLabel(p)) + '">' + esc(s(p.name) || jobLabel(p)) + (zmOpen(p) ? '' : ' (closed)') + '</button>' : ''; }).join('') + '</span>';
+}
+(function(){
+  try {
+    var st = D.createElement('style'); st.id = 'gczi-zm-css';
+    st.textContent = '.gczi .zm-picks{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}.gczi .zm-pick{border:1px solid #c7d2fe;background:#eef2ff;color:#3730a3;border-radius:999px;padding:2px 10px;font:600 12px Inter,Arial,sans-serif;cursor:pointer;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.gczi .zm-pick:hover{background:#e0e7ff}';
+    (D.head || D.documentElement).appendChild(st);
+  } catch (e) {}
+  D.addEventListener('click', function(e){
+    var b = e.target && e.target.closest ? e.target.closest('#gczi-ov [data-zm-pick]') : null; if (!b || !S || S.busy) return;
+    var a = b.getAttribute('data-zm-pick').split('|'), r = rowById(a[0]); if (!r || !proj(a[1])) return;
+    e.preventDefault(); r.pid = a[1]; r.zmPicked = true; paint();
+  });
+})();
 
 /* ── category (the job Docs tab's categories) and the portal rule ── */
 function pick(cat){ return CATS.indexOf(cat) >= 0 ? cat : 'Other'; }
@@ -171,6 +351,61 @@ var INTERNAL_RULES = [
 /* PORTALSTRICT: the portal box starts ticked ONLY for customer paperwork about the work */
 var CUST_OK = /owner portal|for signature|signature|authorization|acknowledg|compliance (plan|package)|contract|agreement|schedule|look ?ahead|timeline|notice|notification|letter|memo|permit|plans?\b|drawings?|blueprint|specs?\b|specification|submittal|warranty|completion|closeout|close-out|inspection|report|minutes|meeting|safety plan|site plan|photo|certificate of occupancy|\bco\b cert|approval/;
 function custOk(path){ return CUST_OK.test(low(path).replace(/[_]+/g, ' ')); }
+/* patch PORTALFIX (owner's Head Start ZIPs): what a FOLDER (or the file name) says beats the file-name rules.
+   never  — "do NOT show in any portal", "not for portal", "no portal", "past / old versions", "superseded", "internal only"
+   subs   — "Show in Sub Portal": the job's subs see it (shareSubs), never the customer
+   owner  — "Show in Owner Portal" / "Owner Portal": the customer sees it (change orders and pay apps in it too) — but never sub /
+            W-9 / COI / payroll / vendor papers (standing rule: never sub data to customers)
+   readme — a README / index / read-first note (.txt / .md / .rtf): never in any portal
+   The deepest folder that says something wins; "never" anywhere in the path wins over everything. */
+var FR_NEVER = /\b(?:do\s*n[o']?t|don'?t|never)\s+(?:show|share|post|put)\b[^\/]*\bportals?\b|\bnot\s+(?:for|in|on)\s+(?:any\s+|the\s+)?(?:\w+\s+)?portals?\b|\bno\s+portals?\b|\bpast\s+versions?\b|\bold\s+versions?\b|\bsuperseded\b|\binternal\s+only\b/;
+var FR_SUB = /\b(?:show|share|post|put)\s+(?:in|on|to)\s+(?:the\s+)?sub(?:contractor)?s?['\u2019]?\s*portal|\bsub(?:contractor)?s?['\u2019]?\s*portal\b/;
+var FR_OWNER = /\b(?:show|share|post|put)\s+(?:in|on|to)\s+(?:the\s+)?(?:owner|customer|client)s?['\u2019]?\s*portal|\b(?:owner|customer|client)s?['\u2019]?\s*portal\b/;
+var FR_HARD = /\bw-?9\b|\bcoi\b|certificate of insurance|insurance cert|\bsubs?\b|subcontract|sub-?contractor|sub.?agreement|payroll|timesheet|pay ?stub|commission|\b1099\b|tax return|vendor|supplier|purchase order/;
+function frNorm(t){ return low(t).replace(/[_]+/g, ' ').replace(/\s+/g, ' '); }
+function isReadme(name){ var n = low(name); return /\.(txt|md|rtf)$/.test(n) && /read\s*-?\s*me|^index\b|read first|^instructions?\b/.test(n.replace(/[_]+/g, ' ')); }
+function folderRule(path, name){
+  var segs = s(path).split('/').filter(Boolean), nm = s(name) || segs[segs.length - 1] || '';
+  if (segs.some(function(x){ return FR_NEVER.test(frNorm(x)); })) return { rule: 'never', why: 'the folder says it is not for any portal' };
+  if (isReadme(nm) || (W.GCPortalSec && W.GCPortalSec.isIndex(nm))) return { rule: 'readme', why: 'a README / index note' };   /* patch PORTALFIX3: "00 Index - Read First.pdf" too */
+  for (var i = segs.length - 1; i >= 0; i--) {
+    var t = frNorm(segs[i]);
+    if (FR_SUB.test(t)) return { rule: 'subs', why: 'the folder says Show in Sub Portal' };
+    if (FR_OWNER.test(t)) {
+      var rest = frNorm(segs.join(' / ')).replace(FR_OWNER, ' ').replace(/\b(?:show|share|post|put)\s+(?:in|on|to)\b/g, ' ');
+      if (FR_HARD.test(rest)) return { rule: '', why: '' };   /* sub / tax / payroll / vendor paper: the file-name rule keeps it out */
+      return { rule: 'owner', why: 'the folder says Show in Owner Portal' };
+    }
+  }
+  return { rule: '', why: '' };
+}
+/* the portal fields a folder rule sets on a doc (null = not set) */
+var FR_KEYS = ['portalShare', 'portalLive', 'shareSubs', 'hideFromCustomer', 'hideFromSubs', 'internal', 'portalNever', 'portalOffWhy', 'portalRule'];
+function frTarget(fr){
+  if (fr.rule === 'never' || fr.rule === 'readme') return { portalShare: false, portalLive: false, shareSubs: false, hideFromCustomer: true, hideFromSubs: true, internal: true, portalNever: true, portalOffWhy: fr.why, portalRule: fr.rule };
+  if (fr.rule === 'subs') return { portalShare: false, portalLive: false, shareSubs: true, hideFromCustomer: true, hideFromSubs: null, internal: null, portalNever: null, portalOffWhy: fr.why + ' (the job\u2019s subs see it, never the customer)', portalRule: 'subs' };
+  if (fr.rule === 'owner') return { portalShare: true, portalLive: true, shareSubs: null, hideFromCustomer: null, internal: null, portalNever: null, portalOffWhy: null, portalRule: 'owner' };
+  return null;
+}
+function frBlank(k){ return k === 'portalOffWhy' || k === 'portalRule' ? '' : false; }
+function frSnap(d){ var o = {}; FR_KEYS.forEach(function(k){ o[k] = d && d[k] != null && d[k] !== '' ? d[k] : null; }); return o; }
+function frSame(a, b, keys){ return (keys || FR_KEYS).every(function(k){ var x = a[k], y = b[k]; if (typeof x === 'boolean' || typeof y === 'boolean' || x == null || y == null) return !!x === !!y; return String(x) === String(y); }); }
+var FR_FLAGS = ['portalShare', 'shareSubs', 'hideFromCustomer', 'hideFromSubs', 'internal', 'portalNever'];
+/* changed by a person after the import (or after the last re-check)? then a re-check never touches it */
+function frHand(d){
+  if (d.zipPortal && typeof d.zipPortal === 'object') return !frSame(frSnap(d), d.zipPortal, FR_FLAGS);
+  if (d.portalHand === true || s(d.subOnly) || d.shareSubs === true || d.hideFromCustomer === true || d.hideFromSubs === true) return true;
+  if (d.portalShare === true && d.internal === true) return true;
+  if (d.portalShare === true && s(d.portalLiveAt) && s(d.uploadedAt) && s(d.portalLiveAt) !== s(d.uploadedAt)) return true;   /* ticked again later */
+  if (d.portalShare !== true && s(d.portalLiveAt)) return true;   /* it was in the portal, someone took it out */
+  return false;
+}
+function applyFolder(r){
+  var fr = folderRule(r.path, r.name); r.portalRule = fr.rule;
+  if (fr.rule === 'never' || fr.rule === 'readme') { r.portal = false; r.portalWhy = fr.why; r.portalNote = ''; }
+  else if (fr.rule === 'subs') { r.portal = false; r.portalWhy = ''; r.subs = true; r.portalNote = fr.why + ' — the job’s subs see it, never the customer'; }
+  else if (fr.rule === 'owner') { r.portal = true; r.portalWhy = ''; r.portalNote = ''; }
+}
 function internalWhy(path){
   var t = low(path).replace(/[_]+/g, ' ');
   for (var i = 0; i < INTERNAL_RULES.length; i++) if (INTERNAL_RULES[i][0].test(t)) return INTERNAL_RULES[i][1];
@@ -276,6 +511,13 @@ function docRec(pid, f, meta, batchId, by){
     portalShare: on };
   if (on) { r.portalLive = true; r.portalLiveAt = at; r.portalLiveBy = by; }   /* patch PORTALPOL: staff put it in the portal — live at once */
   else if (f.portalWhy) { r.internal = true; r.portalNever = true; r.portalOffWhy = f.portalWhy; }
+  /* patch PORTALFIX: the folder's instruction (from the stored path) — "never" / README always win; "subs" unless a person ticked the customer box */
+  var fr = folderRule(f.path, f.name), tg = frTarget(fr);
+  if (tg && (fr.rule === 'never' || fr.rule === 'readme' || (fr.rule === 'subs' && !on))) {
+    Object.keys(tg).forEach(function(k){ if (tg[k] == null) delete r[k]; else r[k] = tg[k]; });
+    delete r.portalLiveAt; delete r.portalLiveBy;
+  } else if (fr.rule) r.portalRule = fr.rule;
+  r.zipPortal = frSnap(r);
   return r;
 }
 
@@ -522,6 +764,7 @@ function money2(n){ return '$' + (Math.round((+n || 0) * 100) / 100).toLocaleStr
 function curContract(p){ return parseFloat(String(p && (p.contract != null && p.contract !== '' ? p.contract : p.contractAmount) || '').replace(/[$,\s]/g, '')) || 0; }
 /* one read → the job: set it when the job has none, else an open "Use / Keep" note */
 async function applyContract(pid, rd, file, batch, by){
+  if (W._gcCAmt) return null;   /* patch CONTRACTAMT: the contract comes from signed papers only (it reads the job's papers itself) */
   var p = proj(pid); if (!p || !rd) return null;
   var cur = curContract(p), at = nowIso();
   if (!cur && +rd.cloudCur > 0) cur = +rd.cloudCur;   /* patch CONTRACTREAD2: the cloud's copy of the job already has one (typed on another computer) */
@@ -627,6 +870,7 @@ var CT2_NOT = /\bsub ?contract|\bsub(contractor)? ?agreement|\bsubs?\b|change ?o
 /* the contract file's rank: 1 signed contract · 2 contract / agreement · 3 exhibit / award · 4 proposal / estimate (the note only) · 0 not one */
 function ctTier(d){
   if (!d || !/^(pdf|docx|xlsx|xls)$/.test(docExt(d))) return 0;
+  if (d.docFilled === true) return 0;   /* patch DOCFILL: read when it was posted (📄 Post job files) */
   var n = nmz(docName(d)), cat = low(d.cat);
   if (/\bsub/.test(cat) || CT2_NOT.test(n)) return 0;
   if (!(cat === 'contracts' || /contract|agreement|award|exhibit|proposal|estimate|quote/.test(n))) return 0;
@@ -660,7 +904,7 @@ function workOf(pid, docs, rec){
   var h = readsOf(rec), ct = [], sc = [];
   docs.forEach(function(d){
     if (docPid(d) !== pid) return;
-    var t = ctTier(d); if (t && !zipHandled(d, 'contract') && needRead(h, 'ct|' + d.id)) ct.push({ d: d, t: t });
+    var t = W._gcCAmt ? 0 : ctTier(d); /* patch CONTRACTAMT decides the contract */ if (t && !zipHandled(d, 'contract') && needRead(h, 'ct|' + d.id)) ct.push({ d: d, t: t });
     if (isSchedDoc(d) && !zipHandled(d, 'sched') && needRead(h, 'sc|' + d.id)) sc.push(d);
   });
   return { ct: ct, sc: sc };
@@ -885,7 +1129,7 @@ function jobOpts(sel, extra){
   return (extra || '') + jobsSorted().map(function(p){ return '<option value="' + esc(p.id) + '"' + (String(sel) === String(p.id) ? ' selected' : '') + '>' + esc(jobLabel(p)) + '</option>'; }).join('');
 }
 function rowOpts(sel){
-  return jobOpts(sel, '<option value=""' + (!sel ? ' selected' : '') + '>❓ Needs a job — the office picks it</option><option value="__skip"' + (sel === '__skip' ? ' selected' : '') + '>🚫 Leave this file out</option>');
+  return jobOpts(sel, '<option value=""' + (!sel ? ' selected' : '') + '>❓ Needs a job — the office picks it</option><option value="__skip"' + (sel === '__skip' ? ' selected' : '') + '>🚫 Leave this file out</option>' + coOpt(sel));   /* patch CODOCS */
 }
 function open(){
   if (!canImport()) { toast('Importing ZIPs is for admins, the office and PMs.'); return; }
@@ -895,7 +1139,7 @@ function open(){
     '<div class="pick"><label class="btn">📦 Choose ZIP or files<input type="file" multiple data-zi-in="files" style="display:none"></label>' +
     '<label class="btn">📁 Choose a folder<input type="file" multiple webkitdirectory directory data-zi-in="dir" style="display:none"></label></div>' +
     '<label style="display:block;font-weight:700;font-size:13px;margin:6px 0 4px">Where do the files go?</label>' +
-    '<select class="jobsel" data-zi="mode">' + jobOpts('', '<option value="auto" selected>🔎 Read each file and place it (automatic)</option>') + '</select>' +
+    '<select class="jobsel" data-zi="mode">' + jobOpts('', '<option value="auto" selected>🔎 Read each file and place it (automatic)</option>' + coOpt('', true)) + '</select>' +
     '<div data-zi="msg" class="mut" style="margin-top:8px"></div><div data-zi="list"></div><div data-zi="foot"></div>';
   body.querySelector('[data-zi="mode"]').onchange = function(){ S.mode = this.value; applyMode(); paint(); };
   Array.prototype.forEach.call(body.querySelectorAll('[data-zi-in]'), function(inp){
@@ -910,6 +1154,7 @@ function addRow(o){
   var why = internalWhy(o.path);
   var r = { id: 'r' + S.rows.length, path: o.path, folder: o.path.split('/').slice(0, -1).join('/') || '(top level)', name: o.name, size: o.size, type: o.type || '', get: o.get, zipName: o.zipName || '',
     cat: isPhoto(o.name, o.type) ? 'Other' : guessCat(o.path, o.type), portal: !why && custOk(o.path), portalWhy: why, portalNote: (!why && !custOk(o.path)) ? 'not clearly customer paperwork — tick to share it' : '', auto: null, pid: '', status: '' };   /* PORTALSTRICT */
+  applyFolder(r);   /* patch PORTALFIX: the folder's instruction */
   if (r.size > MAX_FILE) r.status = 'big';
   S.rows.push(r);
 }
@@ -955,12 +1200,14 @@ async function autoPlace(){
         msg('Reading the first pages of ' + r.name + '…');
         var b = await r.get(); if (!r.size) r.size = b.size;
         var by = new Uint8Array(await b.slice(0, 3 * 1048576).arrayBuffer());
-        var tx = await W._gcPdfText(by);
-        var m = match(s(tx).slice(0, 20000), 8);   /* only a PO or a street address inside a PDF counts */
+        var tx = await W._gcPdfText(by); r._tx = s(tx).slice(0, 20000);   /* patch CODOCS: the company reader looks too */
+        var m = zmText(tx, r.auto && r.auto.amb ? r.auto.amb.cands : null);   /* patch ZIPMATCH: PO, address, job name, customer, city */
         if (m.pid) { r.auto = { pid: m.pid, how: 'text inside the PDF (' + m.why + ')' }; n++; }
+        else if (m.cands && m.cands.length) r.auto = m.keep && r.auto && r.auto.amb ? { amb: { cands: m.cands, at: r.auto.amb.at } } : { amb: { cands: m.cands, at: 'text inside the PDF' } };
       } catch (e) { warn(e); }
     }
   }
+  coSuggest();   /* patch CODOCS */
   msg('');
 }
 function applyMode(){
@@ -969,18 +1216,87 @@ function applyMode(){
     r.pid = S.mode === 'auto' ? ((r.auto && r.auto.pid) || '') : S.mode;
   });
 }
+/* ── patch CODOCS (owner 12/3: "some of these are company documents overhead etc certifications"): 🏢 Company documents (not a job)
+   — admins + the office (the server checks the role). A company row: the company categories, no portal box; Import files it in
+   📁 Company documents (window._gcCompanyLib), never on a job, never in ✅ Approvals' needs-a-job card. ── */
+function coLib(){ var L = W._gcCompanyLib; return L && typeof L.addFile === 'function' && typeof L.guess === 'function' ? L : null; }
+function coOK(){ return !!coLib() && officeOrAdmin(); }
+function coOpt(sel, all){ return coOK() ? '<option value="__co"' + (sel === '__co' ? ' selected' : '') + '>' + (all ? '🏢 All to company documents (not a job)' : '🏢 Company documents (not a job)') + '</option>' : ''; }
+function coSuggest(){
+  var L = coLib(); if (!L || !S) return;
+  S.rows.forEach(function(r){
+    if (r.coSeen) return; r.coSeen = true;
+    var g = null; try { g = L.guess(r.path, r._tx); } catch (e) { warn(e); } r._tx = '';
+    r.coCat = g ? g.cat : 'other'; r.coWhy = g ? g.why : '';
+    /* only when no job PO / address / name matched (a tie between jobs is still a job question) */
+    if (g && coOK() && r.auto && !r.auto.pid && !r.auto.amb && r.status !== 'big') r.auto = { pid: '__co', how: 'company document — ' + g.why, coCat: g.cat };
+  });
+}
+function coCss(){
+  if (D.getElementById('gczi-co-css')) return;
+  var st = D.createElement('style'); st.id = 'gczi-co-css';
+  st.textContent = '.gczi .tag.co{background:#ecfdf5;color:#065f46;border:1px solid #a7f3d0}.gczi .co-note{flex:1 1 100%;color:#065f46;font-size:12px}';
+  D.head.appendChild(st);
+}
+function coDecorate(L){
+  if (!S) return; coCss();
+  var cats = coLib() ? coLib().cats() : [];
+  S.rows.forEach(function(r){
+    if (r.pid !== '__co') return;
+    var row = L.querySelector('[data-zi-row="' + r.id + '"]'); if (!row) return;
+    if (!r.coCat) { var g = null; try { g = coLib() && coLib().guess(r.path); } catch (e) {} r.coCat = g ? g.cat : 'other'; }
+    var pt = row.querySelector('[data-zi-portal]'), lb = pt && pt.closest('label'); if (lb) lb.remove();
+    var cs = row.querySelector('[data-zi-cat]');
+    if (cs) {
+      cs.removeAttribute('data-zi-cat'); cs.setAttribute('data-zi-cocat', r.id); cs.setAttribute('aria-label', 'Company documents category');
+      cs.innerHTML = cats.map(function(c){ return '<option value="' + esc(c.key) + '"' + (c.key === r.coCat ? ' selected' : '') + '>' + esc(c.label) + '</option>'; }).join('');
+      cs.onchange = function(){ r.coCat = cs.value; };
+    }
+    if (!row.querySelector('.co-note')) { var nt = D.createElement('span'); nt.className = 'co-note'; nt.textContent = '🏢 Company documents — staff only, not on a job, never in a customer or sub portal'; row.appendChild(nt); }
+  });
+}
+async function coFile(r, blob, i, have){
+  var L = coLib(); if (!L) throw new Error('Company documents are not ready — reload the page');
+  var cat = r.coCat || 'other', key = low(r.name);
+  if (have[key]) return { id: 'f' + i, name: r.name, path: r.path, size: r.size, company: cat, skipped: 'already in company documents', updatedAt: nowIso() };
+  if (blob.size > MAX_FILE) throw new Error('over 50 MB');
+  var file = blob instanceof File && blob.name === r.name ? blob : new File([blob], r.name, { type: r.type || blob.type || '' });
+  var j = await L.addFile(file, { cat: cat, from: 'zip-import' });
+  have[key] = 1; if (S && !S.coFolder) S.coFolder = j.folder;   /* 🏢 Open Company documents → the first file's folder */
+  return { id: 'f' + i, name: r.name, path: r.path, size: r.size, type: file.type || '', company: cat, companyFolder: j.folder, companyDocId: s(j.doc && j.doc.id),
+    how: r.auto && r.auto.pid === '__co' ? r.auto.how : 'picked in the preview', updatedAt: nowIso() };
+}
+/* ✅ Approvals → 📥 Place: a file that is GrayCo's own paper → Company documents */
+function placeCo(b, fid){
+  var f = arr(b.files).filter(function(x){ return x.id === fid; })[0], L = coLib();
+  if (!f || f.pid || f.company || !L) return Promise.resolve(false);
+  var g = null; try { g = L.guess(f.path || f.name); } catch (e) {}
+  var cat = g ? g.cat : 'other';
+  return L.addRef({ ref: f.ref, name: f.name, type: f.type, cat: cat, from: 'zip-import' }).then(function(j){
+    f.company = cat; f.companyFolder = j.folder; f.companyDocId = s(j.doc && j.doc.id); f.placedAt = nowIso(); f.placedBy = myName(); f.placedFrom = 'approvals'; f.updatedAt = nowIso();
+    toast('🏢 ' + f.name + ' → Company documents › ' + j.label);
+    return saveBatch(b);
+  }, function(e){ toast(e && e.message || 'Could not file it in Company documents.'); return false; });
+}
+D.addEventListener('click', function(e){
+  var b = e.target && e.target.closest ? e.target.closest('#gczi-ov [data-zi="codocs"]') : null; if (!b) return;
+  var L = W._gcCompanyLib; if (!L || !L.open) return;
+  var f = (S && S.coFolder) || 'certs'; var o = D.getElementById('gczi-ov'); if (o && !(S && S.busy)) o.remove(); L.open(f);
+});
 function rowHow(r){
+  if (r.pid === '__co') return '<span class="tag co">🏢 ' + (S.mode === 'auto' && r.auto && r.auto.pid === '__co' ? esc(r.auto.how) : 'company document — not a job') + '</span>';   /* patch CODOCS */
   if (r.status === 'big') return '<span class="tag skip">over 50 MB — use 🔗 Add a link</span>';
   if (r.pid === '__skip') return '<span class="tag skip">left out</span>';
   if (r.pid && S.dups && S.dups[dupKey(r.pid, r.name, r.size)]) return '<span class="tag dup">already on this job — skipped</span>';
-  if (!r.pid) return '<span class="tag q">❓ needs a job' + (r.auto && r.auto.amb ? ' — ' + r.auto.amb.cands.length + ' jobs match the ' + esc(r.auto.amb.at) : ' — no PO / address / job name found') + '</span>';
+  if (!r.pid) return '<span class="tag q">❓ needs a job' + (r.auto && r.auto.amb ? ' — ' + r.auto.amb.cands.length + ' jobs match the ' + esc(r.auto.amb.at) + ' — pick one' : ' — no PO / address / job name found') + '</span>' + zmPicks(r);   /* patch ZIPMATCH */
+  if (r.zmPicked && S.mode === 'auto' && r.auto && r.auto.amb && r.auto.amb.cands.indexOf(r.pid) >= 0) return '<span class="tag ok">picked from the jobs that match</span>';
   if (S.mode !== 'auto') return '<span class="tag ok">picked</span>';
   if (r.auto && r.auto.pid === r.pid) return '<span class="tag ok">🔎 ' + esc(r.auto.how) + '</span>';
   return '<span class="tag ok">changed by you</span>';
 }
 function counts(){
-  var c = { go: 0, q: 0, skip: 0, dup: 0 };
-  S.rows.forEach(function(r){ if (r.pid === '__skip') c.skip++; else if (!r.pid) c.q++; else if (S.dups && S.dups[dupKey(r.pid, r.name, r.size)]) c.dup++; else c.go++; });
+  var c = { go: 0, q: 0, skip: 0, dup: 0, co: 0 };
+  S.rows.forEach(function(r){ if (r.pid === '__skip') c.skip++; else if (r.pid === '__co') c.co++; else if (!r.pid) c.q++; else if (S.dups && S.dups[dupKey(r.pid, r.name, r.size)]) c.dup++; else c.go++; });
   return c;
 }
 function paint(){
@@ -1000,14 +1316,15 @@ function paint(){
       h += '<div class="row" data-zi-row="' + r.id + '"><div class="fn">' + esc(r.name) + '<small>' + (r.size ? kb(r.size) + ' · ' : '') + rowHow(r) + '</small></div>' +
         '<select class="rj" data-zi-job="' + r.id + '" aria-label="Job">' + rowOpts(r.pid) + '</select>' +
         '<select class="rc" data-zi-cat="' + r.id + '" aria-label="Category">' + CATS.map(function(c){ return '<option' + (c === r.cat ? ' selected' : '') + '>' + esc(c) + '</option>'; }).join('') + '</select>' +
-        '<label class="pt"><input type="checkbox" data-zi-portal="' + r.id + '"' + (r.portal ? ' checked' : '') + '><span>Show in the customer’s portal' + (!r.portalWhy && r.portalNote && !r.portal ? '<br><span class="why">Off: ' + esc(r.portalNote) + '</span>' : '') + (r.portalWhy ? '<br><span class="why">' + (r.portal ? '⚠ looks like ' : 'Off: looks like ') + esc(r.portalWhy) + ' — never shown to customers' + (r.portal ? ' (you turned it on)' : '') + '</span>' : '') + '</span></label></div>' + schedHtml(r);
+        '<label class="pt"><input type="checkbox" data-zi-portal="' + r.id + '"' + (r.portal ? ' checked' : '') + (r.portalRule === 'never' || r.portalRule === 'readme' ? ' disabled' : '') + '><span>Show in the customer’s portal' + (!r.portalWhy && r.portalNote && !r.portal ? '<br><span class="why">Off: ' + esc(r.portalNote) + '</span>' : '') + (r.portalWhy ? '<br><span class="why">' + (r.portal ? '⚠ looks like ' : 'Off: looks like ') + esc(r.portalWhy) + ' — never shown to customers' + (r.portal ? ' (you turned it on)' : '') + '</span>' : '') + '</span></label></div>' + schedHtml(r);
     });
     h += '</div>';
   });
   L.innerHTML = h;
+  coDecorate(L);   /* patch CODOCS */
   var c = counts();
-  F.innerHTML = '<div class="foot"><button type="button" class="btn go" data-zi="go"' + (c.go + c.q ? '' : ' disabled') + '>⬆ Import ' + (c.go + c.q) + ' file' + (c.go + c.q === 1 ? '' : 's') + '</button>' +
-    '<span class="mut">' + c.go + ' to jobs · ' + c.q + ' need a job (they go to the office / admins on ✅ Approvals)' + (c.dup ? ' · ' + c.dup + ' already imported' : '') + (c.skip ? ' · ' + c.skip + ' left out' : '') + '</span>' +
+  F.innerHTML = '<div class="foot"><button type="button" class="btn go" data-zi="go"' + (c.go + c.q + c.co ? '' : ' disabled') + '>⬆ Import ' + (c.go + c.q + c.co) + ' file' + (c.go + c.q + c.co === 1 ? '' : 's') + '</button>' +
+    '<span class="mut">' + c.go + ' to jobs · ' + (c.co ? c.co + ' to company documents · ' : '') + c.q + ' need a job (they go to the office / admins on ✅ Approvals)' + (c.dup ? ' · ' + c.dup + ' already imported' : '') + (c.skip ? ' · ' + c.skip + ' left out' : '') + '</span>' +
     '<div class="bar" data-zi="bar" style="flex:1 1 100%;display:none"><i></i></div><div class="mut" data-zi="prog" style="flex:1 1 100%"></div></div>';
   L.querySelectorAll('[data-zi-job]').forEach(function(sel){ sel.onchange = function(){ var r = rowById(sel.getAttribute('data-zi-job')); if (r) { r.pid = sel.value; paint(); } }; });
   L.querySelectorAll('[data-zi-cat]').forEach(function(sel){ sel.onchange = function(){ var r = rowById(sel.getAttribute('data-zi-cat')); if (r) r.cat = sel.value; }; });
@@ -1018,7 +1335,7 @@ function paint(){
 }
 /* patch ZIPSCHED: under a schedule file — the rows found, the job's Schedule, Tentative */
 function schedHtml(r){
-  if (!r.sched || r.pid === '__skip') return '';
+  if (!r.sched || r.pid === '__skip' || r.pid === '__co') return '';
   var x = r.sched, p = r.pid ? proj(r.pid) : null, n = x.items.length, on = schedPicked(r).length;
   var where = p ? esc(s(p.name)) + '’s Schedule' : 'the Schedule of the job the office picks';
   return '<div class="sch" data-zs="' + r.id + '"><label class="pt"><input type="checkbox" data-zs-on="' + r.id + '"' + (x.on ? ' checked' : '') + '><span>📅 <b>' + n + ' schedule item' + (n === 1 ? '' : 's') + ' found</b> → add ' + (on < n && x.on ? on + ' ' : '') + 'to ' + where + '</span></label>' +
@@ -1046,6 +1363,8 @@ async function run(){
   var by = myName(), bid = uid('zi_'), at = nowIso();
   var batch = { id: bid, at: at, by: by, byEmail: myEmail(), zips: S.zips.slice(), mode: S.mode === 'auto' ? 'automatic' : 'one job', files: [] };
   var dups = docIndex(await docsNow()), waiting = waitingIndex();
+  var coN = 0, coHave = {};   /* patch CODOCS */
+  if (S.rows.some(function(r){ return r.pid === '__co'; }) && coLib()) { try { coHave = await coLib().names(); } catch (e) { warn(e); } }
   var todo = S.rows.filter(function(r){ return r.pid !== '__skip'; }), done = 0, placed = 0, queued = 0, skipped = 0, failed = 0, recs = [], perJob = {};
   var sRecs = [], sFound = 0, sJobs = {};   /* patch ZIPSCHED */
   var ctCand = [];   /* patch CONTRACTREAD: contract-type files placed / skipped as already there / sent to the office */
@@ -1057,6 +1376,7 @@ async function run(){
     try {
       var blob = null;
       if (!r.size) { blob = await r.get(); r.size = blob.size; }
+      if (r.pid === '__co') { if (!blob) blob = await r.get(); var coE = await coFile(r, blob, i, coHave); batch.files.push(coE); if (coE.skipped) skipped++; else coN++; continue; }   /* patch CODOCS */
       var key = r.pid ? dupKey(r.pid, r.name, r.size) : dupKey('?', r.name, r.size);
       if ((r.pid ? dups : waiting)[key]) { skipped++; var sk = { id: 'f' + i, name: r.name, path: r.path, size: r.size, pid: r.pid || '', skipped: 'already imported', schedItems: r.pid ? schedFor(r) : 0, updatedAt: nowIso() }; batch.files.push(sk); if (r.pid && isContractFile(r)) ctCand.push({ r: r, ent: sk }); continue; }   /* a re-run adds no schedule row twice (same job + title + start) */
       if (!blob) blob = await r.get();
@@ -1095,23 +1415,24 @@ async function run(){
   }
   for (var cp in ctBest) { try { await applyContract(cp, ctBest[cp].rd, ctBest[cp].file, batch, by); } catch (e) { warn(e); } }
   bar.firstChild.style.width = '100%';
-  batch.counts = { placed: placed, waiting: queued, skipped: skipped, failed: failed, schedFound: sFound, schedAdded: sAdded, schedJobs: Object.keys(sJobs).length, contractsSet: arr(batch.contractReads).filter(function(x){ return x.state === 'set'; }).length, contractsToCheck: arr(batch.contractReads).filter(function(x){ return x.state === 'open'; }).length };
+  batch.counts = { company: coN, placed: placed, waiting: queued, skipped: skipped, failed: failed, schedFound: sFound, schedAdded: sAdded, schedJobs: Object.keys(sJobs).length, contractsSet: arr(batch.contractReads).filter(function(x){ return x.state === 'set'; }).length, contractsToCheck: arr(batch.contractReads).filter(function(x){ return x.state === 'open'; }).length };
   batch.jobs = Object.keys(perJob).map(function(pid){ var p = proj(pid); return { pid: pid, name: p ? s(p.name) : pid, n: perJob[pid] }; });
   prog.textContent = 'Saving the import log…';
   await saveBatch(batch);
   S.busy = false;
   var h = '<div class="sum"><b>✓ Import finished.</b><br>' + placed + ' file' + (placed === 1 ? '' : 's') + ' put on ' + batch.jobs.length + ' job' + (batch.jobs.length === 1 ? '' : 's') +
+    (coN ? '<br>🏢 ' + coN + ' file' + (coN === 1 ? '' : 's') + ' filed in <b>Company documents</b> — staff only, not on any job, never in a portal. <button type="button" class="btn" data-zi="codocs">🏢 Open Company documents</button>' : '') +
     (queued ? '<br>❓ ' + queued + ' file' + (queued === 1 ? '' : 's') + ' need a job — sent to the office and admins (✅ Approvals → “📦 Files from a ZIP need a job”).' : '') +
     (sFound ? '<br>📅 ' + sAdded + ' schedule item' + (sAdded === 1 ? '' : 's') + ' added to ' + Object.keys(sJobs).length + ' job schedule' + (Object.keys(sJobs).length === 1 ? '' : 's') + (sRecs.length > sAdded ? ' (' + (sRecs.length - sAdded) + ' already there)' : '') + '.' : '') +
     arr(batch.contractReads).map(function(x){ var t = ctLine(x); return t ? '<br>' + t : ''; }).join('') +
     (skipped ? '<br>' + skipped + ' already imported before — skipped.' : '') + (failed ? '<br><span style="color:#b91c1c">' + failed + ' could not be saved (see the log).</span>' : '') + '</div>';
   h += batch.jobs.map(function(j){ return '<div class="row"><div class="fn">📁 ' + esc(j.name) + '</div><span class="mut">' + j.n + ' file' + (j.n === 1 ? '' : 's') + '</span></div>'; }).join('');
   S.done = h; paint();
-  toast('📦 ' + placed + ' file' + (placed === 1 ? '' : 's') + ' imported' + (queued ? ' · ' + queued + ' sent to the office' : ''));
+  toast('📦 ' + placed + ' file' + (placed === 1 ? '' : 's') + ' imported' + (queued ? ' · ' + queued + ' sent to the office' : '') + (coN ? ' · ' + coN + ' to company documents' : ''));
 }
 
 /* ── ✅ Approvals: one card per import with files that need a job (admins + the office) ── */
-function waitingFiles(b){ return arr(b.files).filter(function(f){ return f && f.ref && !f.pid && !f.dropped && !f.failed && !f.skipped; }); }
+function waitingFiles(b){ return arr(b.files).filter(function(f){ return f && f.ref && !f.pid && !f.company && !f.dropped && !f.failed && !f.skipped;   /* patch CODOCS: filed as a company document */ }); }
 function pendingBatches(){ return cache().filter(function(b){ return waitingFiles(b).length; }); }
 function cardTitle(b){ var n = waitingFiles(b).length; return '📦 ' + n + ' file' + (n === 1 ? '' : 's') + ' from a ZIP need' + (n === 1 ? 's' : '') + ' a job'; }
 function cardSub(b){ var w = waitingFiles(b); return 'Imported by ' + s(b.by) + ' · ' + s(b.at).slice(0, 10) + ' · ' + w.slice(0, 3).map(function(f){ return f.name; }).join(', ') + (w.length > 3 ? ' …' : ''); }
@@ -1148,7 +1469,205 @@ function fresh(){
   try { if (typeof W._gcApprovalSetFresh === 'function') W._gcApprovalSetFresh(); } catch (e) {}
   try { if (W._gcAPX && W._gcAPX.draw) W._gcAPX.draw(); } catch (e) {}
 }
+/* patch PORTALFIX: ↻ Re-check portal folders — the folder rules again, by each imported doc's stored ZIP path (zipPath) */
+function rcPlan(all, pid){
+  var out = { changes: [], hand: [], same: 0 };
+  arr(all).forEach(function(d){
+    if (!d || String(d.pid) !== String(pid) || !s(d.zipPath) || d.deleted === true || d.archived === true) return;
+    var fr = folderRule(d.zipPath, d.name), tg = frTarget(fr); if (!tg) return;
+    var before = frSnap(d), after = Object.assign({}, before, tg);
+    if (frSame(before, after, FR_FLAGS)) { out.same++; return; }
+    if (frHand(d)) { out.hand.push({ id: d.id, name: s(d.name), path: s(d.zipPath) }); return; }
+    out.changes.push({ id: d.id, name: s(d.name), path: s(d.zipPath), rule: fr.rule, why: fr.why, before: before, after: after });
+  });
+  return out;
+}
+function rcSay(x){ return x.portalNever || x.internal && !x.shareSubs && !x.portalShare ? 'no portal' : x.portalShare ? 'customer portal' : x.shareSubs ? 'sub portal only' : 'not shared'; }
+function rcSave(next, ids){
+  return Promise.resolve(typeof W.idbSet === 'function' ? W.idbSet('projectDocs', next) : null).catch(function(){}).then(function(){
+    var by = {}; next.forEach(function(d){ if (d && ids[d.id]) by[d.id] = d; });
+    try { if (W._setProjectDocs) W._setProjectDocs(function(prev){ return Array.isArray(prev) ? prev.map(function(d){ return d && by[d.id] ? by[d.id] : d; }) : next; }); } catch (e) {}
+    try { if (W._crm) W._crm.projectDocs = next; } catch (e) {}
+    personWrote(['projectDocs']);
+    try { if (W._supaUpsert) W._supaUpsert('projectDocs', next); } catch (e) {}
+    return Object.keys(by).length;
+  });
+}
+function rcApply(pid, plan){
+  var run = uid('rc_'), at = nowIso(), by = myName(), want = {}; plan.changes.forEach(function(c){ want[c.id] = c; });
+  return docsNow().then(function(all){
+    var ids = {}, next = all.map(function(d){
+      var c = d && want[d.id]; if (!c || !frSame(frSnap(d), c.before, FR_KEYS)) return d;   /* changed since the preview: left alone */
+      var n = Object.assign({}, d);
+      FR_KEYS.forEach(function(k){ n[k] = c.after[k] == null ? frBlank(k) : c.after[k]; });   /* explicit values (a dropped key can come back from a merge) */
+      if (n.portalShare === true && d.portalShare !== true) { n.portalLiveAt = at; n.portalLiveBy = by; }
+      n.portalRecheck = { run: run, at: at, by: by, before: c.before, beforeLiveAt: s(d.portalLiveAt), beforeLiveBy: s(d.portalLiveBy) }; n.zipPortal = frSnap(n); n.updatedAt = at; ids[d.id] = 1; return n;
+    });
+    return rcSave(next, ids).then(function(n){ RC.last = { run: run, pid: String(pid), n: n, at: at }; return { run: run, applied: n }; });
+  });
+}
+function rcUndo(run){
+  return docsNow().then(function(all){
+    var ids = {}, kept = 0, at = nowIso(), next = all.map(function(d){
+      var r = d && d.portalRecheck; if (!r || r.run !== run || r.undone) return d;
+      if (d.zipPortal && !frSame(frSnap(d), d.zipPortal, FR_FLAGS)) { kept++; return d; }   /* changed by hand since: kept */
+      var n = Object.assign({}, d);
+      FR_KEYS.forEach(function(k){ n[k] = r.before[k] == null ? frBlank(k) : r.before[k]; });
+      if (!r.before.portalShare && d.portalShare) { n.portalLiveAt = s(r.beforeLiveAt); n.portalLiveBy = s(r.beforeLiveBy); }
+      n.portalRecheck = Object.assign({}, r, { undone: at }); n.zipPortal = frSnap(n); n.updatedAt = at; ids[d.id] = 1; return n;
+    });
+    return rcSave(next, ids).then(function(n){ return { undone: n, kept: kept }; });
+  });
+}
+var RC = { last: null };
+function rcOpen(pid){
+  if (!canImport()) { toast('Re-checking portal folders is for admins, the office and PMs.'); return; }
+  var p = proj(pid), body = shell('gczi-rc', '↻ Re-check portal folders' + (p ? ' — ' + (s(p.name) || 'job') : ''));
+  body.innerHTML = '<div class="mut">Reading this job’s imported files…</div>';
+  docsNow().then(function(all){
+    var plan = rcPlan(all, pid);
+    var h = '<div class="mut">The ZIP folder instructions, applied again to the files already imported (by the folder each one came from): “do NOT show in any portal” / “past versions” → no portal · “Show in Sub Portal” → the job’s subs only · “Show in Owner Portal” → the customer · README notes → no portal. Nothing changes until you press Apply.</div>';
+    if (!plan.changes.length) h += '<div class="sum">✓ Nothing to change' + (plan.same ? ' — ' + plan.same + ' file' + (plan.same === 1 ? ' is' : 's are') + ' already right' : '') + '.</div>';
+    else h += '<div class="grp">' + plan.changes.map(function(c){ return '<div class="row" data-rc="' + esc(c.id) + '"><div class="fn">' + esc(c.name) + '<small>' + esc(c.path) + ' · ' + esc(c.why) + '</small></div><div class="mut">' + esc(rcSay(c.before)) + ' → <b>' + esc(rcSay(c.after)) + '</b></div></div>'; }).join('') + '</div>';
+    if (plan.hand.length) h += '<div class="mut" style="margin-top:8px">Left alone — changed by a person after the import: ' + plan.hand.map(function(x){ return esc(x.name); }).join(' · ') + '</div>';
+    h += '<div class="foot">' + (plan.changes.length ? '<button type="button" class="btn go" data-rc-go>✓ Apply ' + plan.changes.length + ' change' + (plan.changes.length === 1 ? '' : 's') + '</button>' : '') + '<button type="button" class="btn" data-zi="close">Close</button></div><div data-rc-msg class="mut"></div>';
+    body.innerHTML = h;
+    var go = body.querySelector('[data-rc-go]');
+    if (go) go.onclick = function(){ go.disabled = true; rcApply(pid, plan).then(function(r){
+      var m = body.querySelector('[data-rc-msg]'); m.innerHTML = '✓ ' + r.applied + ' file' + (r.applied === 1 ? '' : 's') + ' changed. <button type="button" class="btn" data-rc-undo>↩ Undo</button>';
+      toast('↻ ' + r.applied + ' file' + (r.applied === 1 ? '' : 's') + ' re-checked — ↩ Undo is in the sheet.');
+      m.querySelector('[data-rc-undo]').onclick = function(){ this.disabled = true; rcUndo(r.run).then(function(u){ m.textContent = '↩ Undone — ' + u.undone + ' file' + (u.undone === 1 ? '' : 's') + ' back as before' + (u.kept ? ' (' + u.kept + ' changed by hand since: kept)' : '') + '.'; toast('↩ Re-check undone.'); }); };
+    }, function(e){ go.disabled = false; toast('Not saved: ' + s(e && e.message || e)); }); };
+  });
+}
+/* the button: the open job's Files & Docs tab, when it has imported files (staff who may import) — painted from the 3 s watch below */
+function rcPaint(){
+  try {
+    var host = D.getElementById('gczi-rcbar'), j = W._gcOpenProject && W._gcOpenProject.id ? proj(W._gcOpenProject.id) : null, tab = '';
+    try { tab = sessionStorage.getItem('grayco_subtab') || ''; } catch (e) {}
+    var b = [].slice.call(D.querySelectorAll('main button')).filter(function(x){ return /^Files & Docs \(/.test(s(x.textContent)); })[0], st = b ? b.parentElement : null;
+    var has = j && arr(W._gcProjectDocs || crm().projectDocs).some(function(d){ return d && String(d.pid) === String(j.id) && s(d.zipPath) && d.deleted !== true; });
+    if (!st || !j || tab !== 'projfiles' || !has || !canImport() || D.hidden) { if (host) host.remove(); return; }
+    if (!host) { host = D.createElement('div'); host.id = 'gczi-rcbar'; host.setAttribute('data-gc-keep', '1'); host.style.cssText = 'margin:0 0 10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;font:13px Inter,Arial,sans-serif';
+      host.innerHTML = '<button type="button" data-rc-open style="border:1px solid #cbd5e1;background:#fff;border-radius:8px;padding:7px 12px;font:700 13px Inter,Arial,sans-serif;min-height:38px;cursor:pointer">↻ Re-check portal folders</button><span style="color:#64748b">ZIP folder instructions (no portal · sub portal · owner portal) applied again — preview first</span>';
+      host.addEventListener('click', function(e){ if (e.target.closest && e.target.closest('[data-rc-open]')) { var jj = W._gcOpenProject; if (jj && jj.id) rcOpen(jj.id); } }); }
+    host.setAttribute('data-pid', j.id);
+    var n = st.nextElementSibling, after = st; while (n && n !== host && n.getAttribute && n.getAttribute('data-gc-keep') === '1') { after = n; n = n.nextElementSibling; }
+    if (n !== host) after.parentElement.insertBefore(host, after.nextSibling);
+  } catch (e) { warn(e); }
+}
+/* patch PORTALFIX3: "📄 Portal documents" — the job's portal list exactly as the customer sees it (portal.js portal-docs: the same
+   numbers, sections, titles and job line), opened on a tap (no polling); "⋯" on a row → Portal section; "More ▸" → 🎨 Add material choices.
+   Display only: a stored file is never renamed. */
+var PD = { pid: '', open: false, busy: false, list: null, err: '', more: false };
+function pdCats(){ return arr(crm().gc_doc_categories || W.gc_doc_categories); }
+function pdSecs(){ var P = W.GCPortalSec; return P ? P.sections(pdCats()) : []; }
+function pdFetch(pid){
+  PD.busy = true; PD.err = ''; pdDraw();
+  return W.fetch('/.netlify/functions/portal', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'portal-docs', projectId: String(pid) }) })
+    .then(function(r){ return r.json().catch(function(){ return {}; }); }).then(function(j){
+      PD.busy = false; if (PD.pid !== String(pid)) return;
+      if (!j || !j.ok) { PD.list = null; PD.err = (j && j.error) || 'Could not read the portal list just now.'; } else { PD.list = j; }
+      pdDraw();
+    }, function(){ PD.busy = false; PD.err = 'Offline — try again.'; pdDraw(); });
+}
+function pdBadge(g){ if (!g) return ''; if (g.state === 'needs') return '<span class="pdb need">✍️ Needs signature</span>'; if (g.state === 'signed') return '<span class="pdb ok">✅ Signed' + (g.at ? ' ' + esc(g.at) : '') + (g.by && g.by.length ? ' · ' + esc(g.by.join(' & ')) : '') + '</span>'; return ''; }
+function pdDraw(){
+  var host = D.getElementById('gcpd3'); if (!host) return;
+  var L = PD.list && PD.list.docs || [], secL = {}; pdSecs().forEach(function(x){ secL[x.k] = x; });
+  var h = '<div class="pdh"><button type="button" data-pd-toggle class="pdbtn">' + (PD.open ? '▾' : '▸') + ' 📄 Portal documents' + (PD.list ? ' (' + L.length + ')' : '') + '</button><span class="mut">as the customer sees them</span>'
+    + (PD.open ? '<button type="button" data-pd-more class="pdlink">More ▸</button>' : '') + '</div>';
+  if (PD.open) {
+    if (PD.more) h += '<div class="pdmore"><button type="button" class="pdbtn" data-pd-mat>🎨 Add material choices</button><span class="mut">colors, brochures, spec sheets, links — customer-visible, never needs a signature, no notice sent</span></div>';
+    if (PD.busy) h += '<div class="mut">Reading…</div>';
+    else if (PD.err) h += '<div class="mut">' + esc(PD.err) + '</div>';
+    else if (PD.list && !L.length) h += '<div class="mut">Nothing in this job’s customer portal yet.</div>';
+    var last = '';
+    L.forEach(function(d){
+      if (d.section !== last) { last = d.section; var sx = secL[d.section] || { label: d.section, icon: '' }; h += '<div class="pdsec">' + esc((sx.icon ? sx.icon + ' ' : '') + sx.label) + '</div>'; }
+      h += '<div class="pdrow" data-pd-n="' + d.n + '"><div class="pdt"><b>' + d.n + ' · ' + esc(d.title) + '</b>' + pdBadge(d.sign) + '<small>' + esc([d.sub, d.date].filter(Boolean).join(' · ')) + (d.file ? ' · <span title="the stored file">' + esc(d.file) + '</span>' : '') + '</small></div>'
+        + (d.id && !d.link ? '<button type="button" class="pdlink" data-pd-sec="' + esc(d.id) + '" title="Portal section">⋯</button>' : '') + '</div>';
+    });
+  }
+  host.innerHTML = h;
+}
+function pdSetSection(id, key){
+  return docsNow().then(function(all){
+    var ids = {}, at = nowIso(), next = all.map(function(d){ if (!d || d.id !== id) return d; ids[d.id] = 1; return Object.assign({}, d, { portalSection: key || '', portalSectionBy: myName(), portalSectionAt: at, updatedAt: at }); });
+    return rcSave(next, ids);
+  }).then(function(){ toast('Portal section saved.'); return pdFetch(PD.pid); });
+}
+function pdSecMenu(id, btn){
+  var old = D.getElementById('gcpd3-menu'); if (old) old.remove();
+  var cur = (PD.list && PD.list.docs || []).find(function(x){ return x.id === id; }) || {};
+  var m = D.createElement('div'); m.id = 'gcpd3-menu'; m.className = 'pdmenu';
+  m.innerHTML = '<div class="mut">Portal section</div><select data-pd-pick>' + '<option value="">Automatic (from the kind)</option>' + pdSecs().map(function(x){ return '<option value="' + esc(x.k) + '"' + (cur.override === x.k ? ' selected' : '') + '>' + esc((x.icon ? x.icon + ' ' : '') + x.label) + '</option>'; }).join('') + '</select>'
+    + '<button type="button" class="pdbtn" data-pd-save>Save</button><button type="button" class="pdlink" data-pd-close>Cancel</button>';
+  btn.parentNode.parentNode.insertBefore(m, btn.parentNode.nextSibling);
+  m.addEventListener('click', function(e){
+    if (e.target.closest('[data-pd-close]')) m.remove();
+    if (e.target.closest('[data-pd-save]')) { var v = m.querySelector('[data-pd-pick]').value; m.remove(); pdSetSection(id, v); }
+  });
+}
+/* 🎨 Add material choices: PDFs / pictures (stored like every job file) or a link — each with a title and an optional note */
+function pdMat(pid){
+  var p = proj(pid), body = shell('gczi-mat', '🎨 Add material choices' + (p ? ' — ' + (s(p.name) || 'job') : ''));
+  body.innerHTML = '<div class="mut">Color charts, brochures, spec sheets or a link. They show in the customer’s portal under 🎨 Material choices & selections. Never a signature, no e-mail or text is sent.</div>'
+    + '<label class="pdf">Title<input type="text" data-m-title maxlength="90" placeholder="Shingle colors — GAF Timberline HDZ"></label>'
+    + '<label class="pdf">Note (optional)<input type="text" data-m-note maxlength="200" placeholder="Pick a shingle color by Dec 15"></label>'
+    + '<label class="pdf">File (PDF or picture)<input type="file" data-m-file accept="application/pdf,image/*"></label>'
+    + '<label class="pdf">…or a link<input type="url" data-m-url placeholder="https://"></label>'
+    + '<div class="foot"><button type="button" class="btn go" data-m-go>Add to the portal</button><span class="mut" data-m-msg></span></div>';
+  body.querySelector('[data-m-go]').addEventListener('click', function(){
+    var t = s(body.querySelector('[data-m-title]').value), note = s(body.querySelector('[data-m-note]').value), f = body.querySelector('[data-m-file]').files[0], u = s(body.querySelector('[data-m-url]').value), msg = body.querySelector('[data-m-msg]');
+    if (!f && !/^https:\/\/\S{4,}$/.test(u)) { msg.textContent = 'Add a file, or a link that starts with https://'; return; }
+    msg.textContent = 'Adding…';
+    pdMatAdd(pid, { title: t, note: note, file: f, url: u }).then(function(){ msg.textContent = '✓ Added'; toast('🎨 Added to the customer portal.'); if (PD.open && PD.pid === String(pid)) pdFetch(pid); }, function(e){ msg.textContent = 'Could not add it: ' + (e && e.message || e); });
+  });
+}
+function pdMatAdd(pid, o){
+  var at = nowIso(), by = myName(), title = s(o.title) || (o.file ? s(o.file.name) : 'Material choices');
+  if (o.file) {
+    if (typeof W._gcStoreFile !== 'function') return Promise.reject(new Error('file storage is not ready'));
+    return Promise.resolve(W._gcStoreFile(o.file, { kind: 'doc' })).then(function(ref){
+      ref = s(ref && ref.ref || ref); if (!ref) throw new Error('the file was not stored');
+      var rec = { id: uid('mat_'), pid: String(pid), name: s(o.file.name) || 'Material choices.pdf', ref: ref, type: s(o.file.type), size: o.file.size || 0, uploadedAt: at, uploaded: at.slice(0, 10), savedAt: at, updatedAt: at,
+        source: 'material-choices', docKind: 'selection', portalSection: 'selection', portalTitleText: title, portalNote: s(o.note).slice(0, 200), portalShare: true, portalLive: true, portalLiveAt: at, portalLiveBy: by, cat: 'Selections' };
+      return docsNow().then(function(all){ var ids = {}; ids[rec.id] = 1; return rcSave(all.concat([rec]), ids); });
+    });
+  }
+  var lk = { id: uid('ml_'), title: title.slice(0, 90), url: s(o.url), at: at, by: by, note: s(o.note).slice(0, 200), docKind: 'selection', portalSection: 'selection', portalLive: true, portalLiveAt: at, portalLiveBy: by };
+  try { if (W._setProjects) W._setProjects(function(prev){ return (Array.isArray(prev) ? prev : []).map(function(x){ return x && String(x.id) === String(pid) ? Object.assign({}, x, { portalLinks: arr(x.portalLinks).concat([lk]), updatedAt: at }) : x; }); }); } catch (e) { return Promise.reject(e); }
+  personWrote(['projects']);
+  return Promise.resolve(lk);
+}
+function pdPaint(){
+  try {
+    var host = D.getElementById('gcpd3'), j = W._gcOpenProject && W._gcOpenProject.id ? proj(W._gcOpenProject.id) : null, tab = '';
+    try { tab = sessionStorage.getItem('grayco_subtab') || ''; } catch (e) {}
+    var b = [].slice.call(D.querySelectorAll('main button')).filter(function(x){ return /^Files & Docs \(/.test(s(x.textContent)); })[0], st = b ? b.parentElement : null;
+    if (!st || !j || tab !== 'projfiles' || D.hidden) { if (host) host.remove(); return; }
+    if (PD.pid !== String(j.id)) { PD = { pid: String(j.id), open: false, busy: false, list: null, err: '', more: false }; if (host) { host.remove(); host = null; } }
+    if (!host) {
+      if (!D.getElementById('gcpd3-css')) { var cs = D.createElement('style'); cs.id = 'gcpd3-css'; cs.textContent = '#gcpd3{margin:0 0 10px;font:13px Inter,Arial,sans-serif}#gcpd3 .pdh{display:flex;gap:8px;align-items:center;flex-wrap:wrap}#gcpd3 .mut{color:#64748b}#gcpd3 .pdbtn{border:1px solid #cbd5e1;background:#fff;border-radius:8px;padding:6px 10px;font:700 13px Inter,Arial,sans-serif;min-height:36px;cursor:pointer}#gcpd3 .pdlink{border:0;background:none;color:#1d4ed8;font:600 13px Inter,Arial,sans-serif;cursor:pointer;min-height:32px;padding:4px 8px}#gcpd3 .pdsec{margin:10px 0 2px;font-weight:800;color:#0f172a}#gcpd3 .pdrow{display:flex;gap:8px;align-items:flex-start;border-top:1px solid #e2e8f0;padding:6px 0}#gcpd3 .pdt{flex:1 1 auto;min-width:0;overflow-wrap:anywhere}#gcpd3 .pdt small{display:block;color:#64748b}#gcpd3 .pdb{display:inline-block;margin-left:6px;border-radius:999px;padding:1px 8px;font-size:12px}#gcpd3 .pdb.need{background:#fef3c7;color:#92400e}#gcpd3 .pdb.ok{background:#dcfce7;color:#166534}#gcpd3 .pdmore,#gcpd3 .pdmenu{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:6px 0}#gcpd3 select{min-height:36px;max-width:100%}'; D.head.appendChild(cs); }
+      host = D.createElement('div'); host.id = 'gcpd3'; host.setAttribute('data-gc-keep', '1');
+      host.addEventListener('click', function(e){
+        var t = e.target.closest ? e.target : null; if (!t) return;
+        if (t.closest('[data-pd-toggle]')) { PD.open = !PD.open; if (PD.open && !PD.list && !PD.busy) pdFetch(PD.pid); else pdDraw(); }
+        else if (t.closest('[data-pd-more]')) { PD.more = !PD.more; pdDraw(); }
+        else if (t.closest('[data-pd-mat]')) pdMat(PD.pid);
+        else if (t.closest('[data-pd-sec]')) pdSecMenu(t.closest('[data-pd-sec]').getAttribute('data-pd-sec'), t.closest('[data-pd-sec]'));
+      });
+    }
+    host.setAttribute('data-pid', j.id);
+    var n = st.nextElementSibling, after = st; while (n && n !== host && n.getAttribute && n.getAttribute('data-gc-keep') === '1') { after = n; n = n.nextElementSibling; }
+    if (n !== host) after.parentElement.insertBefore(host, after.nextSibling);
+    if (!host.firstChild) pdDraw();
+  } catch (e) { warn(e); }
+}
 function watch(){
+  pdPaint();   /* patch PORTALFIX3 */
+  rcPaint();   /* patch PORTALFIX */
   wrapSet();
   try { var n = items().map(function(x){ return x.id + ':' + waitingFiles(x.b).length; }).join('|'); if (n !== sig) { sig = n; fresh(); } } catch (e) { warn(e); }
 }
@@ -1162,7 +1681,7 @@ function openPlace(bid){
     if (!w.length) h += '<div class="sum">✓ Every file of this import has a job now.</div>';
     h += '<div class="grp">' + w.map(function(f){
       return '<div class="row" data-zp="' + esc(f.id) + '"><div class="fn">' + esc(f.name) + '<small>' + esc(f.path) + ' · ' + kb(f.size) + ' · ' + esc(f.cat || 'Other') + (f.sched && arr(f.sched.items).length ? ' · 📅 ' + f.sched.items.length + ' schedule item' + (f.sched.items.length === 1 ? '' : 's') + (f.sched.tent ? ' (tentative)' : '') + ' go on the job’s Schedule' : '') + ' · ' + (f.portal ? 'goes in the customer portal' : 'staff only' + (f.portalWhy ? ' (' + esc(f.portalWhy) + ')' : '')) + '</small></div>' +
-        '<select class="rj" data-zp-job="' + esc(f.id) + '" aria-label="Job">' + jobOpts('', '<option value="">— pick the job —</option>') + '</select>' +
+        '<select class="rj" data-zp-job="' + esc(f.id) + '" aria-label="Job">' + jobOpts('', '<option value="">— pick the job —</option>' + coOpt('')) + '</select>' +
         '<button type="button" class="btn go" data-zp-go="' + esc(f.id) + '">📥 Place</button><button type="button" class="btn" data-zp-drop="' + esc(f.id) + '">🚫 Leave out</button></div>';
     }).join('') + '</div>';
     if (placed.length) h += '<div class="mut" style="margin-top:8px">Placed: ' + placed.map(function(f){ var p = proj(f.pid); return esc(f.name) + ' → ' + esc(p ? p.name : f.pid); }).join(' · ') + '</div>';
@@ -1180,6 +1699,7 @@ function openPlace(bid){
   paintP();
 }
 function placeOne(b, fid, pid){
+  if (pid === '__co') return placeCo(b, fid);   /* patch CODOCS */
   var f = arr(b.files).filter(function(x){ return x.id === fid; })[0]; if (!f || f.pid) return Promise.resolve(false);
   var by = myName();
   return docsNow().then(function(all){
@@ -1229,10 +1749,13 @@ W._gcApxExtra = arr(W._gcApxExtra); W._gcApxExtra.push(rows);
 
 W._gcDocRead = { run: drRun, open: drOpen, tier: ctTier, isSched: isSchedDoc, record: drRec, paint: drPaint,
   state: function(){ return { busy: DR.busy, runs: DR.runs, lastRun: DR.lastRun, errs: DR.errs, last: DR.last.slice() }; } };   /* patch CONTRACTREAD2 */
-W._gcZipImport = { open: open, openPlace: openPlace, match: match, placeByPath: placeByPath, internalWhy: internalWhy, guessCat: guessCat,
+W._gcZipImport = { open: open, openPlace: openPlace, match: match, placeByPath: placeByPath, words: function(t){ return zmWords(t, true); }, pdfMatch: function(t, c){ return zmText(t, c || null); }, internalWhy: internalWhy, guessCat: guessCat,
+  folderRule: folderRule, docRec: docRec, recheck: { plan: rcPlan, apply: rcApply, undo: rcUndo, open: rcOpen, paint: rcPaint, last: function(){ return RC.last; } },   /* patch PORTALFIX */
+  portalDocs: { paint: pdPaint, fetch: pdFetch, state: function(){ return PD; }, setSection: pdSetSection, material: pdMat, addMaterial: pdMatAdd },   /* patch PORTALFIX3 */
   contractFromText: contractFromText, contractFromRows: contractFromRows, ctPaint: ctPaint,
   schedFromText: schedFromText, rowsToItems: rowsToItems, ymd: ymd,
   refresh: function(){ return refresh(true); }, list: cache, items: items, canImport: canImport,
-  state: function(){ return S ? { rows: S.rows.map(function(r){ return { path: r.path, name: r.name, size: r.size, pid: r.pid, auto: r.auto, cat: r.cat, portal: r.portal, portalWhy: r.portalWhy, sched: r.sched ? { on: r.sched.on, tent: r.sched.tent, n: r.sched.items.length, items: r.sched.items } : null }; }), mode: S.mode, busy: S.busy, done: !!S.done } : null; } };
+  state: function(){ return S ? { rows: S.rows.map(function(r){ return { path: r.path, name: r.name, size: r.size, pid: r.pid, auto: r.auto, cat: r.cat, coCat: r.coCat || '', portal: r.portal, portalWhy: r.portalWhy, portalRule: r.portalRule || '', subs: !!r.subs, sched: r.sched ? { on: r.sched.on, tent: r.sched.tent, n: r.sched.items.length, items: r.sched.items } : null }; }), mode: S.mode, busy: S.busy, done: !!S.done } : null; } };
 try { console.log('[GC] 📦 Import ZIP of job files (💎 menu) — _gcZipImport'); } catch (e) {}
+/* patch CODOCS: company library API */
 })();
