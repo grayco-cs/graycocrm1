@@ -150,7 +150,7 @@ function contacted(l){
 /* the lead's place on the clock at `now`: null (fine / not a customer lead / closed) or { k, h, since, label } */
 function risk(l, now, o){
   o = o || {};
-  if (!l || closed(l) || !isCustomer(l)) return null;
+  if (!l || closed(l) || !isCustomer(l) || !needsContact(l)) return null;   /* patch NCFIX: never a commercial bid as a sub / from a bid site */
   if (!o.withCleared && cleared(l)) return null;   /* patch LEADRISK */
   var t = typeof now === 'number' ? now : Date.now(), born = bornAt(l);
   if (!isFinite(born)) return null;
@@ -246,10 +246,74 @@ function notLeadFields(l, why, who, now){
     activity: arr(l && l.activity).concat([{ id: 'LEADNOT_' + at, at: at, by: by, type: 'note', text: '✕ Not a lead (' + by + '): ' + why.slice(0, 200) + ' — archived, not deleted' }]).slice(-200) };
 }
 
+/* ── patch NCFIX (owner 12/4: "NOT CONTACTED doesnt mean a notification … commercial leads i definitely dont want counted there only lsa
+   website entered leads phone calls etc … we dont contact any commercial leads working under gcs, only when we are the gc and those come
+   from manual entry lsa website google ads etc") ── needsContact(lead): ONE rule for "a lead GrayCo should call" — the Leads page's
+   "Not contacted" box and its filter, the Leads menu badge, the ⏱ / "Not contacted > 4h" chips, the Office tab's boards, the 🚨 Leads at
+   risk card and the server's speed-to-lead e-mails / texts (bid-alerts.js). Contacted or not is contacted() / the page's own test.
+     residential / insurance (not commercial)  → a customer lead (kindOf: LSA, website, phone, referral, a lead source, any other) — never a
+                                                 permit, a RoofScout prospect, a job copy, a soft lead or a sub / supplier's pitch
+     commercial (a bid, or a commercial / industrial / government type)
+       🔧 SUB (the Prime / Sub column: a person's mark, the role stamped when it came in, else bid-role.js)  → never
+       a bid site, plan room, bid board, the public bid watcher, BuildingConnected, the old Bid Board, a bids@ / e-mailed invitation → never
+       else only from a contact source: Google LSA, the website / web form, a phone call / text / CallRail, a referral, Google Ads or other
+       ads / lead services, typed in by a person (manual entry, walk-in, yard sign …). Prime or not marked: the same test. */
+var NC_COMM = /commerc|industr|gov|public|municipal|federal/, NC_INS = /insur|claim|mitig|restor|storm|water|fire|mold/;
+var NC_BIDFROM = /buildingconnected|building\s*connected|plan\s*hub|a\s*&\s*b\s*plan|\brka\b|plan\s*-?rooms?|planroom|isqft|construct\s*connect|\bdodge\b|bidclerk|smart\s*bid|pipeline\s*suite|procore|pantera|bluebook|bid\s*boards?|bid\s*postings?|bidnet|demandstar|sam\.gov|bids@|bid\s*invit|invitation\s*to\s*bid|gc\s*direct|public\s*bids?|bid\s*watch/i;
+var NC_ADS = /google\s*ads|adwords|\bppc\b|paid\s*(search|social)|\bads?\b|facebook|instagram|nextdoor|yelp|\bangi\b|homeadvisor|thumbtack|tiktok|linkedin|\bbing\b|porch|networx|modernize|\bbark\b|roof\s*ignite|contractor\s*connection|alacrity|sedgwick/i;
+var NC_TYPED = /manual|typed|entered|walk-?\s*in|yard\s*sign|door\s*hanger|repeat|past\s*customer|existing\s*customer|word\s*of\s*mouth|business\s*brain|drive-?\s*by|\bevent\b|trade\s*show|in\s*person|google\s*(business|organic|maps|search|my\s*business)|^google$|\bgbp\b/i;
+function psApi(){ return typeof module !== 'undefined' && module.exports ? null : obj(root && root._gcPrimeSub); }
+function brApi(){
+  if (typeof module !== 'undefined' && module.exports && typeof require === 'function') { try { return require('./bid-role.js'); } catch (e) { return {}; } }
+  return obj(root && root._gcBidRoleCore);
+}
+/* the Prime / Sub column's answer: 'prime' | 'sub' | '' (window._gcPrimeSub.of on the page; the same steps on the server) */
+function primeSub(l){
+  var P = psApi(); if (P && typeof P.of === 'function') { try { return s(P.of(l)); } catch (e) {} }
+  var BR = brApi(), c = {}, st = low(l.bidRole);
+  try { c = typeof BR.roleOf === 'function' ? obj(BR.roleOf(l)) : {}; } catch (e) { c = {}; }
+  if (!l.bidRoleManual && (st === 'prime' || st === 'sub')) return /not a bid/.test(s(c.why)) ? '' : st;
+  return s(c.role);
+}
+function commercial(x, k){
+  var ty = low(x.leadKind) + ' ' + low(x.type);
+  if (x.isInsurance || x.claimId || x.claimNumber || (NC_INS.test(ty) && !NC_COMM.test(ty))) return false;
+  return k === 'bid' || NC_COMM.test(ty) || /^(prime|sub)$/.test(low(x.bidRole));
+}
+/* how a commercial lead came in, when it is a contact source: 'lsa' | 'website' | 'phone' | 'referral' | 'ads' | 'manual' | '' (not one) */
+function contactSource(x, k){
+  var st = srcText(x) + ' ' + arr(x.sources).map(function(y){ return s(y && y.name || y); }).join(' '), org = low(x.origin), sk = low(x.sourceKind);
+  if (x.fromBidBoard || /^LBB_/.test(s(x.id)) || /^(watch|api|partner-bid)$/.test(org) || sk === 'public_bid' || sk === 'planroom_notice' || NC_BIDFROM.test(st)) return '';
+  if (k === 'lsa' || k === 'website' || k === 'phone' || k === 'referral') return k;
+  if (org === 'email') return '';   /* an e-mailed invitation (bids@ / leads@ bid mail) */
+  if (NC_ADS.test(st)) return 'ads';
+  if (NC_TYPED.test(st)) return 'manual';
+  if (!s(x.inboxId) && !/^LEADIN-/.test(s(x.id)) && s(x.addedBy || x.createdBy || x.enteredBy) && /^(|other|unknown|crm|manual entry)$/i.test(s(x.source || x.leadSource))) return 'manual';
+  return '';
+}
+function needsContact(l){
+  if (!l || typeof l !== 'object') return false;
+  var x = Object.assign({}, obj(l.leadExtra), l), k = kindOf(x);
+  if (k !== 'bid' && !CUSTOMER[k]) return false;
+  if (!commercial(x, k)) return !!CUSTOMER[k];
+  if (primeSub(x) === 'sub') return false;
+  return !!contactSource(x, k);
+}
+/* why (for a tooltip / a test): '' when it needs contacting */
+function ncWhy(l){
+  if (!l || typeof l !== 'object') return 'nothing to read';
+  var x = Object.assign({}, obj(l.leadExtra), l), k = kindOf(x);
+  if (k !== 'bid' && !CUSTOMER[k]) return 'not a customer lead (' + LABEL[k] + ')';
+  if (!commercial(x, k)) return '';
+  if (primeSub(x) === 'sub') return 'a commercial bid as a sub under a GC';
+  return contactSource(x, k) ? '' : 'a commercial bid from a bid site / plan room / bid invitation';
+}
+
 var API = { V: 1, NOPM_H: NOPM_H, NOPM2_H: NOPM2_H, PM_H: PM_H, OWNER_H: OWNER_H, CARD_DAYS: CARD_DAYS, LABEL: LABEL,
   kindOf: kindOf, subWhy: subWhy, isCustomer: isCustomer, isBid: isBid, isLsa: isLsa, closed: closed, assignee: assignee, bornAt: bornAt, asgAt: asgAt,
   contacted: contacted, risk: risk, clearSig: clearSig, cleared: cleared, atRisk: atRisk, defaultDue: defaultDue, ago: ago,
-  lsaUnmarked: lsaUnmarked, remindDay: remindDay, autoSent: autoSent, waitState: waitState, makeFields: makeFields, notLeadFields: notLeadFields };   /* patch LEADMAKE */
+  lsaUnmarked: lsaUnmarked, remindDay: remindDay, autoSent: autoSent, waitState: waitState, makeFields: makeFields, notLeadFields: notLeadFields,   /* patch LEADMAKE */
+  needsContact: needsContact, ncWhy: ncWhy, primeSub: primeSub, contactSource: contactSource };   /* patch NCFIX */
 if (typeof module !== 'undefined' && module.exports) module.exports = API;
 else root._gcLeadWatchCore = API;
 })(typeof window !== 'undefined' ? window : this);
