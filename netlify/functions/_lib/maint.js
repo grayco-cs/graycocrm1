@@ -36,6 +36,9 @@ const DEFAULT_PLANS = [   /* refCredit: the plan-member referral credit (patch M
     includes: 'A yearly roof inspection: shingles, flashing, vents and pipe boots, sealant at every opening; small repairs on the spot (a few shingles, a dab of sealant, a loose boot); a photo report of what we found.' },
   { id: 'gutter', name: 'Gutter Clean & Check', freq: 'twice', visits: 2, price: 240, on: true, kinds: ['roof', 'gutter', 'siding'],
     includes: 'Gutters and downspouts cleaned and flushed twice a year (spring and fall), loose hangers re-set, leaks at the seams sealed, splash blocks checked.' },
+  /* patch ROOFCLEAN (owner 12/4: "maintenance plans we can add a roof blowing off leaves sticks etc"); the price is a starting suggestion, editable in ⚙ Admin → 🛠 Maintenance plans */
+  { id: 'roofclean', name: 'Roof Debris Blow-off', freq: 'twice', visits: 2, price: 175, on: true, kinds: ['roof', 'gutter'],
+    includes: 'Twice a year (late fall after the leaves drop, and spring): leaves, sticks and pine needles blown off the roof, out of the valleys and from behind chimneys and skylights, gutters cleared of what comes down, and a quick look for damaged shingles with photos.' },
   { id: 'storm', name: 'Storm Check', freq: 'yearly', visits: 1, price: 150, on: true, kinds: ['any'],
     includes: 'After a major storm (hail or high wind) we come out on request: a roof and exterior inspection with a dated photo report you can give your insurance company. A once-a-year check is included even with no storm.' },
   { id: 'deck', name: 'Deck & Fence Care', freq: 'yearly', visits: 1, price: 450, on: true, kinds: ['deck'],
