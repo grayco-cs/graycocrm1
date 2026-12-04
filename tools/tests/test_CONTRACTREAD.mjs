@@ -82,39 +82,16 @@ try {
   await a.ev(() => document.querySelector('#gczi-ov [data-zi="go"]').click());
   const sum = await H.waitFor(a, () => window._gcZipImport.state().done ? document.querySelector('#gczi-ov .sum').innerText : null, null, 60000);
   console.log('    ' + String(sum).replace(/\n/g, ' | '));
-  ok(/💲 Contract price read: Clarendon - CSI \$123,456\.00 \(from Prime Contract\.pdf\)/.test(sum), 'result: "💲 Contract price read: Clarendon - CSI $123,456.00 (from Prime Contract.pdf)"', sum);
-  const j1 = await job('P1');
-  ok(+j1.contract === 123456 && j1.from && j1.from.file === 'Prime Contract.pdf' && j1.fe && +j1.fe.v === 123456, 'P1 (empty): contract 123,456 — a person edit (SYNC-A _fe.contract), contractFrom = the file (not the sub agreement, not a line item)', j1);
-  const j3 = await job('P3');
-  ok(+j3.contract === 60500 && j3.from && j3.from.file === 'Schedule of Values.xlsx', 'P3 ($0): the schedule of values Total, 60,500', j3);
-  const j2 = await job('P2'), j4 = await job('P4'), j5 = await job('P5');
+  /* patch CONTRACTAMT (owner 12/4): an UNSIGNED paper is never the contract — the ZIP import no longer sets one from it */
+  ok(!/💲 Contract price read/.test(sum), 'result: no "Contract price read" line — none of these papers is signed', sum);
+  const j1 = await job('P1'), j2 = await job('P2'), j3 = await job('P3'), j4 = await job('P4'), j5 = await job('P5');
+  ok(j1.contract === '' && !(j1.from && j1.from.file), 'P1 (empty): the unsigned Prime Contract.pdf does not set the contract', j1);
+  ok(+j3.contract === 0 && !(j3.from && j3.from.file), 'P3 ($0): an unsigned schedule of values is not the contract', j3);
   ok(+j2.contract === 100000 && +j4.contract === 50000, 'P2 ($100,000) and P4 ($50,000): never overwritten', { j2, j4 });
-  ok(/Roof - Sample: Agreement\.pdf says \$112,500\.00 — the job shows \$100,000\.00/.test(sum), 'result: the job that already has a contract → "says $112,500.00 — the job shows $100,000.00"', sum);
   ok(j5.contract === '' && !j5.from, 'P5: a file with no labelled amount → nothing', j5);
   await sleep(3000);
   const LOG = (H.cget('gc_zip_import') || [])[0] || {};
-  ok(LOG.counts && LOG.counts.contractsSet === 2 && LOG.counts.contractsToCheck === 2 && (LOG.contractReads || []).length === 4, 'the log: 2 set, 2 to check', { c: LOG.counts, r: (LOG.contractReads || []).map(x => [x.job, x.amount, x.state]) });
-  ok(await (async () => { const t0 = Date.now(); while (Date.now() - t0 < 40000) { const p = (H.cget('projects') || []).find(x => x.id === 'P1'); if (p && +p.contract === 123456) return true; await sleep(500); } return false; })(), 'the contract reached the cloud job list');
-
-  /* the job page of P2: the inline note → Keep */
-  await a.ev(() => { document.getElementById('gczi-ov').remove(); });
-  const go = async id => { for (let k = 0; k < 5; k++) { await a.ev(id => { window._gcOpenProject = { id }; window._setView('projects'); window._navToJob(id); }, id); if (await H.waitFor(a, id => window._gcOpenProject && window._gcOpenProject.id === id && localStorage.getItem('grayco_view') === 'projects' && /← All Projects/.test((document.querySelector('main') || {}).innerText || ''), id, 4000)) return; } };
-  await go('P2');
-  const note = await H.waitFor(a, () => { const el = document.getElementById('gc-zipct'); return el && el.getClientRects().length ? { t: el.innerText, prev: (el.previousElementSibling && el.previousElementSibling.innerText || '').slice(0, 200) } : null; }, null, 15000);
-  console.log('    note: ' + JSON.stringify(note));
-  ok(note && /Agreement\.pdf says \$112,500\.00 — the job shows \$100,000\.00/.test(note.t) && /✅ Use \$112,500\.00/.test(note.t) && /Keep/.test(note.t), 'P2 page: "📄 Agreement.pdf says $112,500.00 — the job shows $100,000.00 · ✅ Use · Keep"', note);
-  await a.ev(() => document.querySelector('#gc-zipct [data-ct-keep]').click());
-  await H.waitFor(a, () => !document.querySelector('#gc-zipct [data-ct-keep]'), null, 8000);
-  ok(+(await job('P2')).contract === 100000 && !(await a.ev(() => !!document.querySelector('#gc-zipct [data-ct-use]'))), 'Keep: the note goes, the contract stays $100,000');
-  /* P4: ✅ Use */
-  await go('P4');
-  await H.waitFor(a, () => !!document.querySelector('#gc-zipct [data-ct-use]') && /Award Letter/.test(document.getElementById('gc-zipct').innerText), null, 15000);
-  await a.ev(() => document.querySelector('#gc-zipct [data-ct-use]').click());
-  await H.waitFor(a, () => !document.querySelector('#gc-zipct [data-ct-use]'), null, 8000);
-  const j4b = await job('P4');
-  ok(+j4b.contract === 75000 && j4b.fe && +j4b.fe.v === 75000, 'P4: ✅ Use sets $75,000 (a person edit)', j4b);
-  const after = await a.ev(() => (document.getElementById('gc-zipct') || {}).innerText || '');
-  ok(/Contract \$75,000\.00 read from Award Letter/.test(after), 'the job keeps a line saying where its contract came from', after);
+  ok(LOG.counts && !LOG.counts.contractsSet && !LOG.counts.contractsToCheck, 'the log: no contract set or to check from unsigned papers', { c: LOG.counts });
 
   /* the needs-a-job contract → placed on P6 → P6 is set */
   await a.ev(() => window._gcZipImport.openPlace(window._gcZipImport.items()[0].b.id));
@@ -122,9 +99,9 @@ try {
   await a.page().selectOption('#gczi-place [data-zp-job="' + pr + '"]', 'P6');
   await a.ev(id => document.querySelector('#gczi-place [data-zp-go="' + id + '"]').click(), pr);
   await H.waitFor(a, () => !document.querySelector('#gczi-place [data-zp]'), null, 8000);
-  await sleep(500);
+  await H.waitFor(a, () => { const p = window._crm.projects.find(x => x.id === 'P6'); return p && +p.contract === 45000 ? 1 : 0; }, null, 60000);   /* CONTRACTAMT reads the signed paper */
   const j6 = await job('P6');
-  ok(+j6.contract === 45000 && j6.from && j6.from.file === 'Contract - signed.pdf', 'needs-a-job contract placed on P6 → P6 set to $45,000', j6);
+  ok(+j6.contract === 45000 && j6.from && j6.from.file === 'Contract - signed.pdf', 'needs-a-job SIGNED contract placed on P6 → P6 set to $45,000 (CONTRACTAMT)', j6);
   ok(a.errs.length === e0 && a.errs.length === 0, 'no page errors', a.errs.slice(0, 3));
   ok(a.dialogs.length === 0, 'no alert / confirm / prompt', a.dialogs);
 } catch (e) { fail++; console.log('  ✗ FAIL threw: ' + (e && e.stack || e)); }

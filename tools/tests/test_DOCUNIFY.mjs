@@ -116,7 +116,8 @@ try {
   await waitFor(A, () => { const p = (window._crm.projects || []).find(x => x.id === 'P1'); return p && +p.contract === 48500; }, null, 40000);
   const p1 = await job('P1'), fd1 = await doc('FD1');
   ok(p1 && +p1.contract === 48500 && p1.startDate === '2027-01-05', 'the contract value $48,500 and the start date are on the job', p1 && { c: p1.contract, s: p1.startDate });
-  ok(p1 && (p1.docFill || []).some(e => e.field === 'contract' && e.file === 'Contract.pdf' && e.how === 'filled'), 'the job keeps where the value came from (DOCFILL record)');
+  const cf1 = await A.ev(() => { const p = window._crm.projects.find(x => x.id === 'P1'); return p && p.contractFrom && p.contractFrom.file; });   /* patch CONTRACTAMT: a signed paper → the contract, recorded by CONTRACTAMT */
+  ok(cf1 === 'Contract.pdf', 'the job keeps where the value came from (CONTRACTAMT record: the signed Contract.pdf)', cf1);
   ok(fd1 && fd1.docRead && /^sb:crm-files\//.test(fd1.ref || ''), 'the paper is marked read and has its stored copy', fd1 && { r: fd1.docRead, ref: fd1.ref });
   ok(/Contract value \$48,500 added from Contract\.pdf/.test(await hostText('P1')) && !(await A.ev(() => !!document.getElementById('gcpd-sheet'))), 'quiet: the card is on the job (no sheet opened)', await hostText('P1'));
 
@@ -205,11 +206,11 @@ try {
   console.log('10b. ↻ Read job documents: preview, then Apply');
   await A.ev(() => window._gcDocUnify.preview('P6'));
   const pv = await A.ev(() => window._gcDocUnify.host('P6').innerText);
-  ok(/Create invoice Pay App #3 \$15,000/.test(pv) && /Fill Contract value \$30,000/.test(pv) && /Apply \(2\)/.test(pv), 'the preview: "Create invoice Pay App #3 $15,000" and "Fill Contract value $30,000"', pv);
+  ok(/Create invoice Pay App #3 \$15,000/.test(pv) && /Contract value \$30,000 — not signed: the estimate, not the contract/.test(pv) && /Apply \(2\)/.test(pv), 'the preview: "Create invoice Pay App #3 $15,000" and "Contract value $30,000 — not signed" (CONTRACTAMT: an unsigned paper is never the contract)', pv);
   ok(!(await invs('P6')).length && !(+((await job('P6')) || {}).contract), 'nothing changed before Apply');
   await A.ev(() => window._gcDocUnify.host('P6').querySelector('[data-gcdu-apply]').click());
-  await waitFor(A, () => (window._crm.invoices || []).some(x => x.pid === 'P6') && +((window._crm.projects || []).find(p => p.id === 'P6') || {}).contract === 30000, null, 40000);
-  ok((await invs('P6')).some(x => +x.amt === 15000 && x.payAppNum === '3') && +(await job('P6')).contract === 30000 && (await doc('OLD1')).docRead && (await doc('OLD2')).docRead, 'Apply → the invoice is made, the contract filled, both papers marked read');
+  await waitFor(A, () => (window._crm.invoices || []).some(x => x.pid === 'P6'), null, 40000); await sleep(4000);
+  ok((await invs('P6')).some(x => +x.amt === 15000 && x.payAppNum === '3') && !(+(await job('P6')).contract) && (await doc('OLD1')).docRead && (await doc('OLD2')).docRead, 'Apply → the invoice is made, both papers marked read; the UNSIGNED contract is not made the contract (CONTRACTAMT)');
   ok(READS.filter(r => r === R.oldcon || r === R.oldpay).length === 2, 'Apply used the preview\'s reading (each read once)', READS.filter(r => r === R.oldcon || r === R.oldpay));
 
   console.log('11. 📂 Unsorted, the PM told once, Put in → a new category, learned');
