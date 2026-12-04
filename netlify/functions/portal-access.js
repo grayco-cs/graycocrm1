@@ -1076,8 +1076,9 @@ async function partnerCtx(sess){
   if (!sub) throw Fail(404, NOT_ACTIVE);
   const scopes = await dbGet('gc_sub_scope', 'select=*&sub_id=' + eq(sub.id) + '&status=in.(published,accepted,question)');
   const scopePids = new Set(scopes.map(function(x){ return s(x.project_id); }));
+  const schedPids = schedSubPids(data, sub);   /* patch SCHEDSUB (owner 12/4): a sub scheduled on a job sees it in their portal */
   const jobs = liveProjects(data).filter(function(p){
-    return subOnJob(p, sub, scopePids) || staffJob(p, sub);   /* patch SUP1099 · patch SUBJOBS: subOnJob (a Removed row takes the job off) */
+    return subOnJob(p, sub, scopePids) || staffJob(p, sub) || schedOnJob(p, sub, schedPids);   /* patch SUP1099 · patch SUBJOBS: subOnJob (a Removed row takes the job off) */
   }).map(SS().job);   /* patch SUBPORTAL3: the job's name / address as a sub sees them — never the carrier or a claim number */
   return { data: data, sub: sub, jobs: jobs, scopes: scopes };
 }
@@ -1088,6 +1089,21 @@ function rowFor(p, sub){ return arr(p.subs).find(function(r){ return rowIsSub(r,
    stay in records; GrayCo still sees them). */
 function rowLive(r){ return !!r && !/reject|declin|^removed/i.test(s(r.status)) && !s(r.removedAt) && r.deleted !== true; }
 function rowGone(r){ return !!r && (/^removed/i.test(s(r.status)) || !!s(r.removedAt)); }
+/* patch SCHEDSUB (owner 12/4: "when a sub is scheduled on a job that goes to his sub portal"): a live, posted schedule row that names
+   this sub (by id or the same sub-matching as the job's sub list) puts that job in their portal — unless they were Removed from the job. */
+function schedSubPids(data, sub){
+  const out = new Set();
+  arr(data && data.schedule).forEach(function(x){
+    if (!x || x.deleted === true || x.private === true || x.scope === 'personal' || x.tentative === true || x.scope === 'tentative' || !s(x.pid)) return;
+    if (s(x.subId) === s(sub.id) || rowIsSub({ name: x.vendor || x.sub || x.assignee }, sub)) out.add(s(x.pid));
+  });
+  return out;
+}
+function schedOnJob(p, sub, schedPids){
+  if (!schedPids || !schedPids.has(s(p && p.id))) return false;
+  const mine = arr(p && p.subs).filter(function(r){ return rowIsSub(r, sub); });
+  return !(mine.length && mine.every(rowGone));
+}
 function subOnJob(p, sub, scopePids){
   const mine = arr(p && p.subs).filter(function(r){ return rowIsSub(r, sub); });
   if (mine.some(rowLive)) return true;
@@ -2716,7 +2732,7 @@ exports._core = { msgInsert: function(){ return msgInsert.apply(null, arguments)
 exports._a2hs = { mailHtml: mailHtml, MAIL: MAIL };   /* patch A2HS: tests (the home-screen tip in the sub link / approval e-mails) */
 exports._portalpol = { CMN: CMN, questionsFor: questionsFor, custMsgNotify: custMsgNotify };   /* patch PORTALPOL: tests */
 exports._docver = { subDocPick: subDocPick };
-exports._subjobs = { rowLive: rowLive, subOnJob: subOnJob, rowIsSub: rowIsSub, subAliasIds: subAliasIds, previewAllowed: previewAllowed, cPreviewAllowed: cPreviewAllowed, previewRole: previewRole, custPreviewRole: custPreviewRole, previewOf: function(t, k){ return previewOf(t, k); }, weekendCT: weekendCT, PREVIEW_READ: PREVIEW_READ, CPREVIEW_READ: CPREVIEW_READ };   /* patch SUBJOBS: tests */   /* patch PORTALDOCS: tests */
+exports._subjobs = { rowLive: rowLive, subOnJob: subOnJob, schedSubPids: schedSubPids, schedOnJob: schedOnJob, rowIsSub: rowIsSub, subAliasIds: subAliasIds, previewAllowed: previewAllowed, cPreviewAllowed: cPreviewAllowed, previewRole: previewRole, custPreviewRole: custPreviewRole, previewOf: function(t, k){ return previewOf(t, k); }, weekendCT: weekendCT, PREVIEW_READ: PREVIEW_READ, CPREVIEW_READ: CPREVIEW_READ };   /* patch SUBJOBS: tests */   /* patch PORTALDOCS: tests */
 exports._sched = { schedFor: schedFor, bidJobsFor: bidJobsFor };
 exports._schedMissed = async function(){ const data = await crmData(true); return SY().missedRun(syDeps(data)); };   /* patch SCHEDSYNC: the 15-minute clock's "no check-in by noon on a confirmed day" */   /* patch VOICESCHED: tests · BIDLIST */
 exports._bids = { myBidOut: myBidOut, awardOut: awardOut, bidHasPdf: bidHasPdf, readAfterSave: function(){ return bidReadAfterSave.apply(null, arguments); } };   /* patch BIDSCOPE: tests */
