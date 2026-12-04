@@ -425,7 +425,11 @@ function subOpenJobs(data, sub, now){
 }
 /* a supplier (materials, rentals: an Expense on the job) or a sub (a Sub invoice to approve and pay) */
 const SUPPLIER_RE = /\b(home\s*depot|lowe'?s|84\s*lumber|abc\s+supply|beacon|srs\s+distribution|ferguson|sherwin|floor\s*(?:&|and)\s*decor|sunbelt|united\s+rentals|fastenal|white\s*cap|l\s*&\s*w\s+supply|johnstone|winsupply|grainger|menards|builders\s+firstsource|mccoy'?s|carrier\s+enterprise|graybar|hd\s+supply|rexel|daltile|ace\s+hardware|ppg|benjamin\s+moore|lumber|supply|supplies|rentals?|materials|wholesale|distribut\w*|hardware)\b/i;
+/* patch ACCTMATCH (owner 12/4: Home Depot receipts): a store (Home Depot, Lowe's …) sells materials — always a supplier, never a sub bill,
+   even when someone put the store on the sub list */
+const STORE_RE = /\b(the\s+)?(home\s*depot|lowe'?s(\s+home\s+improvement)?|menards|ace\s+hardware|harbor\s+freight|tractor\s+supply|floor\s*(?:&|and)\s*decor|sherwin[\s-]*williams|84\s*lumber|walmart|costco|sam'?s\s+club|true\s+value|do\s+it\s+best)\b/i;
 function payeeKind(rec, vendor){
+  if (STORE_RE.test(s(vendor)) || STORE_RE.test(s(rec && rec.name))) return 'supplier';
   if (rec && (rec._supplier || rec.isSub === false || /supplier|vendor|material/i.test(s(rec.type || rec.kind || rec.vendorType)))) return 'supplier';   /* patch SUPPLIERPAY's rule (patch BULKDROP) */
   if (rec && rec.isSub === true) return 'sub';
   return SUPPLIER_RE.test(s(vendor)) ? 'supplier' : 'sub';
@@ -663,6 +667,6 @@ function clientDup(read, invoices){
   return hit ? { invId: s(hit.id), why: 'invoice # ' + s(read.invoiceNumber) + ' is already in ▥ Invoices', same: true } : null;
 }
 function fileHash(buf){ return crypto.createHash('sha256').update(buf).digest('hex'); }
-module.exports = { addrVs, analyze, parseText, docxText, xlsxText, docText, pdfText, csvText, textOf, kindOf, typeFor, unzipEntries, addrParts, findAddress, matchJob, matchSub, scoreJob,
+module.exports = { STORE_RE, openJob, addrVs, analyze, parseText, docxText, xlsxText, docText, pdfText, csvText, textOf, kindOf, typeFor, unzipEntries, addrParts, findAddress, matchJob, matchSub, scoreJob,
   payRule, payDateFor, centralYmd, findDup, invKey, forwarded, googleLinks, fetchGoogle, retainageFor, aiRead, AI_TOOL, fileHash,
   poJob, poTokens, subOpenJobs, payeeKind, supplierRows, findExpDup, ownInvoice, clientDup, sameSub, normName, pmJob };   /* patch INVMAIL: + sameSub, normName */
