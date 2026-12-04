@@ -61,7 +61,9 @@ H.onFn('sub-doc-read', ({ method, query, body }) => {
 });
 const list = v => typeof v === 'string' ? JSON.parse(v) : v;
 const refsOn = c => c.ev(() => window._gcAUTAI.subDocs().map(x => x.ref.slice(13, 14)).sort().join(''));
-async function ready(c, nm){ ok(await H.signIn(c, ADMIN, 25000), nm + ': admin signs in'); await H.waitFor(c, () => !!window._gcAUTAI && !!window._gcCoiAppr && !!window._gcPullNow && (window._crm && window._crm.subs || []).length >= 3, null, 30000); await H.sleep(1000); }
+async function ready(c, nm){ ok(await H.signIn(c, ADMIN, 25000), nm + ': admin signs in'); /* the made-up subs themselves must be on this computer: "3 or more subs" was already true of the CRM's built-in starter list of
+     suppliers (Home Depot Pro, Lowe's Pro, … ids V1–V45) before the cloud's copy arrived — the scan then saw no papers (flaky) */
+  await H.waitFor(c, () => !!window._gcAUTAI && !!window._gcCoiAppr && !!window._gcPullNow && ['S1', 'S2', 'S3'].every(id => (window._crm && window._crm.subs || []).some(x => x && x.id === id)), null, 30000); await H.sleep(1000); }
 async function scan(c){ await c.ev(() => window._gcAUTAI.scanSubDocs()); await H.sleep(1500); return refsOn(c); }
 /* the real-world churn: an older copy of the sub (without the file) wins the cloud, then the paper is filed onto it again (no read mark) */
 function churn(id, f){
@@ -103,6 +105,19 @@ try {
   ok(/e/.test(rn) && !/a/.test(rn), 'the new COI is listed, the confirmed one is not', rn);
   const it = await B.ev(() => { const r = window._gcCoiAppr.rows().find(x => /27-28/.test(x.title)); return r ? r.chain : null; });
   ok(it && /^new upload \d{1,2}\/\d{1,2} · not read yet/.test(it), 'its card says "new upload <date>"', it);
+  console.log('4b. the file list does not churn (patch REDFIX)');
+  const mg = await B.ev(([ra, re]) => {
+    const f = (ref, n) => ({ id: 'SPF_' + n, ref, name: n + '.pdf', kind: 'coi', date: '2026-12-01', source: 'sub-portal' });
+    const stale = { id: 'SX', name: 'Demo Merge Co', isSub: true, files: [f(ra, 'old')], updatedAt: '2026-12-04T10:00:05.000Z' };   /* a desk's copy, re-saved later */
+    const cloud = { id: 'SX', name: 'Demo Merge Co', isSub: true, files: [f(ra, 'old'), f(re, 'new')], updatedAt: '2026-12-04T10:00:00.000Z' };   /* the sub portal filed a new paper */
+    const one = window._gcUnionMerge('vendors', [stale], [cloud])[0];
+    const gone = Object.assign({}, stale, { filesGone: window._gcSubFileGone([], f(re, 'new')) });   /* removed on purpose with the ✕ */
+    const two = window._gcUnionMerge('vendors', [gone], [cloud])[0];
+    const back = window._gcUnionMerge('vendors', [cloud], [gone])[0];
+    return { one: one.files.map(x => x.name), two: two.files.map(x => x.name), back: back.files.map(x => x.name), gone: (back.filesGone || []).length };
+  }, [REF_A, REF_C]);
+  ok(mg && mg.one.join() === 'old.pdf,new.pdf', 'a newer-stamped older copy of a sub does not drop the file the sub portal just filed', mg);
+  ok(mg && mg.two.join() === 'old.pdf' && mg.back.join() === 'old.pdf' && mg.gone === 1, 'a file removed on purpose (the ✕, noted in filesGone) is not brought back, whichever copy is newer', mg);
   console.log('5. ✕ Deny a file nobody read');
   ok(/d/.test(rn), 'the paint W-9 is waiting', rn);
   const itD = await B.ev(() => window._gcCoiAppr.items().find(x => x.ref.indexOf('dddd') > 0));

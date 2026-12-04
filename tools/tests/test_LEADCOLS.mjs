@@ -5,19 +5,33 @@
 //   🗑 (admin / office / estimator only) → "Delete this lead?" → gone, tombstoned, still gone after a reload and on a
 //   second computer; Undo; phone layout (cards); 600+ leads render in pages of 60; no page errors.
 // Offline harness (GC_HARNESS, default the session scratchpad's wN/harness_N.mjs) with made-up demo data only
-// (GC_DEMO_SEED, default wDEMO/seed.mjs). Every computer runs in ONE headless browser.
+// (seeded below; GC_DEMO_SEED=<module exporting seedDemo()> still overrides it). Every computer runs in ONE headless browser.
 import { pathToFileURL } from 'url';
 import { createRequire } from 'module';
 const SPD = '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad';
 const HARNESS = process.env.GC_HARNESS || SPD + '/wN/harness_N.mjs';
-const { computer, sleep, waitFor, cset, cget, signIn, mclick, ACCOUNTS } = await import(pathToFileURL(HARNESS).href);
-const { seedDemo } = await import(pathToFileURL(process.env.GC_DEMO_SEED || SPD + '/wDEMO/seed.mjs').href);
+const HM = await import(pathToFileURL(HARNESS).href);
+const { computer, sleep, waitFor, cset, cget, signIn, ACCOUNTS, resetCloud } = HM;
+/* a real mouse click on the first match (true when it was there); the harness's own when it has one */
+const mclick = HM.mclick || (async (p, sel) => { const el = p.locator(sel).first(); if (!(await el.count())) return false; await el.scrollIntoViewIfNeeded().catch(() => {}); await el.click({ timeout: 5000 }); return true; });
+/* the made-up office (was an outside wDEMO/seed.mjs that is no longer there — the test now carries its own): the admin, the office,
+   a PM (no 🗑) and an estimator; every other list empty */
+function seedOwn(){
+  resetCloud();
+  cset('users', [
+    { id: 'u1', name: 'Wesley Johnson', email: 'wjohnson@grayco-cs.com', role: 'Admin', payType: 'owner', active: true },
+    { id: 'u2', name: 'Office Demo', email: 'office@grayco-cs.com', role: 'Office Admin', active: true },
+    { id: 'u3', name: 'Demo PM', email: 'sbiffle@grayco-cs.com', role: 'Project Manager', active: true },
+    { id: 'u4', name: 'Glenn Miller', email: 'gmiller@grayco-cs.com', role: 'Estimator', active: true }]);
+  ['projects', 'customers', 'invs', 'vendors', 'subs', 'punch', 'expenses', 'projectDocs'].forEach(k => cset(k, []));
+}
+const { seedDemo } = process.env.GC_DEMO_SEED ? await import(pathToFileURL(process.env.GC_DEMO_SEED).href) : { seedDemo: seedOwn };
 const { chromium } = createRequire(HARNESS)('playwright');
 const build = process.argv[2];
 if (!build) { console.error('usage: node test_LEADCOLS.mjs <dir with index.html>'); process.exit(2); }
 const SHOTS = process.env.GC_SHOTS || '';
 const shared = await chromium.launch({ args: ['--proxy-server=http://127.0.0.1:9'] });
-chromium.launch = async () => ({ newContext: o => shared.newContext(o), close: async () => {} });
+chromium.launch = async () => ({ newContext: o => shared.newContext(o), isConnected: () => shared.isConnected(), close: async () => {} });   /* the harness asks isConnected() before it reuses its browser */
 let pass = 0, fail = 0; const ok = (c, m, info) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ FAIL ' + m + (info !== undefined ? '  ' + JSON.stringify(info).slice(0, 500) : '')); } };
 
 /* ── made-up leads ── */
