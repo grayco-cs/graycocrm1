@@ -1120,11 +1120,13 @@ async function mailRecv(evt, r, opts){
    address, the subject, what the CRM did — never the body). The note never holds up or changes the result. */
 async function processEvent(evt, opts){
   let r;
+  opts = opts || {}; opts._w9mail = null;   /* patch W9AUTO: the e-mail as read, for the W-9 request check below */
   try { r = await processEventCore(evt, opts); }
   catch (e) { r = { status: 503, body: { ok: false, error: 'could not handle this e-mail yet (' + s(e && e.message).slice(0, 160) + ') — retry' } }; }   /* patch MAILFIX: a throw is an outcome too */
   try { await mailRecv(evt, r, opts); } catch (e) {}   /* patch MAILFIX: 📬 Mail received */
   try { await require('./_lib/mailcenter.js').log(evt, r, { kvCas }); } catch (e) {}
   try { await require('./_lib/sentlog.js').onInboundEvent(evt); } catch (e) {}   /* patch SENTLOG: a reply answers a waiting request */
+  try { const m9 = opts._w9mail; opts._w9mail = null; if (m9 && r && r.status < 500) await require('./_lib/w9auto.js').onInbound(m9, r); } catch (e) {}   /* patch W9AUTO: a company asking for GrayCo's W-9 → a reply on ✅ Approvals (never sent by itself) */
   return r;
 }
 async function processEventCore(evt, opts){
@@ -1135,6 +1137,7 @@ async function processEventCore(evt, opts){
   /* mail plainly for the bill or claim inbox (same webhook) is not even downloaded */
   if (otherInbox(data)) return { status: 200, body: { ok: true, ignored: 'not addressed to the bid inbox' } };
   const mail = await readMail(data);
+  opts._w9mail = mail;   /* patch W9AUTO */
   /* patch INVMAIL: a Google routing-rule copy of mail to Wesley / Nick / office@ (envelope: invoicecopy@in.grayco-cs.com) — only the
      invoice detector reads it (an invoice → the invoices@ intake, a receipt → the receipts flow, unsure → 📥 Possible invoices from
      e-mail); anything else is thrown away unseen, like the e-mail-history copies. Never a lead, a bid, an order or job history. */

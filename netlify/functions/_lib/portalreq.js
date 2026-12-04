@@ -360,6 +360,7 @@ async function requestChange(who, body){
     } catch (e) {}
   }
   await queueCard(req, p, ctx.data);
+  try { await require('./w9auto.js').onPortal({ text: req.text, to: (who.portal === 'gc' ? (G().contactsOf(ctx.data, p)[0] || {}).email : '') || jobEmails(ctx.data, p)[0], company: s(p.gc || p.client), contact: by, pid: s(p.id), jobName: s(p.name), reqId: req.id }); } catch (e) {}   /* patch W9AUTO: "please send your W-9" → a reply with GrayCo's W-9 on ✅ Approvals */
   const clean = cleaner(ctx, [p]);
   return out(200, { ok: true, request: custOut(req, { sign: [], aq: [], gcp: {}, cos: [] }, clean, who.portal === 'gc'), say: 'Thank you — we have your request. ' + SHORTLY });
 }

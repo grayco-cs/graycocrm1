@@ -162,7 +162,8 @@ exports.handler = async function(event){
       if (action === 'gc-doc') {
         const d = (await G.companyDocs()).find(function(x){ return x.id === s(b.id); });
         if (!d || !G.docShared(d)) return reply(404, headers, { ok: false, error: 'That document is not available.' });   /* patch COMPANYDOCS: only "share with GCs" */
-        return reply(200, headers, { ok: true, url: await G.docSigned(d.ref), name: d.name || d.title });
+        const w9 = await require('./_lib/w9auto.js').portalRef(d);   /* patch W9AUTO: GrayCo's W-9 is the copy dated today */
+        return reply(200, headers, { ok: true, url: await G.docSigned(w9.ref || d.ref), name: w9.name || d.name || d.title });
       }
       if (action === 'gc-payapp-file') {
         const st = await G.jobState(p.id), pa = st.payapps.find(function(x){ return x.id === s(b.id) && x.ref && !/void|draft|waiting/.test(x.status); });

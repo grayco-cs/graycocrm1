@@ -121,7 +121,7 @@ function entries(){
   slot({ id: 'sds', folder: 'safety', title: 'Safety Data Sheets (SDS) binder', desc: 'One PDF with the SDS for every hazardous product we use (Safety Program §5).', kind: 'safety', expiry: false, access: 'all', shareGc: false });
   /* every document in the CRM's library: HR → HR, marketing → Marketing, everything else → Legal & contracts */
   lib().forEach(function(t){
-    if (!t || !t.id || t.id === 'gcb_toolbox') return;
+    if (!t || !t.id || t.id === 'gcb_toolbox' || t.id === 'gcb_grayco_w9') return;   /* patch W9AUTO: GrayCo's W-9 lives in 🧾 Tax */
     gen({ id: t.id, folder: folderOfCat(t.category), title: s(t.name), desc: s(t.category), cat: s(t.category), access: 'all', shareGc: false, kind: folderOfCat(t.category) === 'hr' ? 'hr' : 'legal', builtin: true });
   });
   gen({ id: 'company_info', folder: 'company', title: 'Company information sheet', desc: 'Legal name, address, phone, licenses — for vendor set-up forms, bids and GCs.', access: 'all', shareGc: false, kind: 'company' });
@@ -301,6 +301,7 @@ function rowSlot(e){
   var h = '<div class="row" data-entry="' + esc(e.id) + '"><div class="t">' + esc(e.title) + (st ? bd(st.k, st.t) : '') + (accessOf(e) === 'office' ? bd('off', 'Admin + office only') : '') + (sharedOf(e) ? bd('gc', 'Shared with GCs') : '') + '</div>'
     + '<div class="w">' + esc(e.desc) + (d ? '<br>On file: <b>' + esc(d.name || d.title) + '</b> · added ' + day(d.at) : '') + '</div><div class="acts">'
     + (d ? btn('open-up', d.id, '👁 View / download') : (ed ? '' : '<span class="w">Not uploaded yet — ask the office.</span>'))
+    + (e.id === 'w9' && W._gcW9 ? W._gcW9.rowButtons(!!d) : '')   /* patch W9AUTO: GrayCo's W-9 dated today */
     + (ed ? btn('form', e.id, d ? '⬆ Replace' : '⬆ Upload', d ? 'g' : 'y') : '')
     + (ed && d ? btn('gear', e.id, '⚙ Settings', 'g') : '')
     + arr(e.more).map(function(m){ return '<a class="g" href="' + esc(m[1]) + '" target="_blank" rel="noreferrer">' + esc(m[0]) + '</a>'; }).join('') + '</div>';

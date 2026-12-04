@@ -1145,6 +1145,8 @@ async function buildView(data, p, opts){
       const GCP = require('./_lib/gcp.js'), cd = GCP.docsForGc(await GCP.companyDocs()), full = arr(await GCP.companyDocs());
       const refs = cd.map(function(d){ const r = full.find(function(x){ return s(x.id) === d.id; }); return r && refPath(r.ref) ? r.ref : ''; }).filter(Boolean);
       const sg = refs.length ? await signRefs(refs) : {};
+      try { const W9A = require('./_lib/w9auto.js'), w9 = full.find(function(x){ return W9A.isGrayCoW9(x) && cd.some(function(d){ return d.id === s(x.id); }); });   /* patch W9AUTO: GrayCo's W-9 dated today */
+        if (w9) { const pr = await W9A.portalRef(w9); if (pr.dated) { const sg2 = await signRefs([pr.ref]); if (sg2[pr.ref]) sg[w9.ref] = sg2[pr.ref]; } } } catch (e) {}
       cd.forEach(function(d){ const r = full.find(function(x){ return s(x.id) === d.id; }); const u = r && sg[r.ref]; if (u) view.docs.push({ kind: 'company', title: clip('GrayCo — ' + d.title, 90), date: ymd(r.at), type: 'pdf', url: u, expires: d.expires }); });
     } catch (e) {}
   }
@@ -2141,6 +2143,11 @@ async function aqSend(item, now){
         return { filename: att.filename, content: att.content };
       });
     } catch (e) { return { ok: false, error: 'Could not make the invoice PDF (' + clip(e && e.message || e, 80) + ').' }; }
+  }
+  /* patch W9AUTO: GrayCo's signed W-9, dated the day it goes out (_lib/w9auto.js) */
+  if ((item.attachments || []).some(function(a){ return a && a.kind === 'w9dated'; })) {
+    try { payload.attachments = (payload.attachments || []).concat([await require('./_lib/w9auto.js').attachment()]); }
+    catch (e) { return { ok: false, error: 'Could not attach GrayCo\u2019s W-9 (' + clip(e && e.message || e, 120) + ').' }; }
   }
   /* patch AUTO8: a stored PDF (a pay application, an offer letter) goes with the e-mail, read from the private file storage */
   const stored = (item.attachments || []).filter(function(a){ return a && a.kind === 'file' && refPath(a.ref); }).slice(0, 3);
