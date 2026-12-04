@@ -61,6 +61,7 @@ exports.handler = async function (event) {
     /* patch AP2: every new client invoice gets its PDF e-mail on the approvals list first (a final one then
        counts as the final-invoice e-mail, and the 15-day reminders follow it) */
     let invoiceMail = null;
+    let signedTexts = null; try { signedTexts = await require('./_lib/signtext.js').flushDue(); } catch (e) { signedTexts = { error: String(e && e.message || e) }; }   /* patch BULKSIGN: held "customer signed" PM texts (also the 10-minute alerts run) */
     const AUTO = require('./_lib/automations.js');   /* patch AUTOPANEL: each part runs only while its ⚡ Automations switch is ON */
     try { invoiceMail = (await AUTO.gate('invoice_email_queue')) || await portal._core.queueNewInvoices({}); } catch (e) { invoiceMail = { error: String(e && e.message || e) }; }
     /* patch CUSTQUIET: 7 PM–7 AM Central nothing goes to customers — the reminders, the new-papers notices and the estimate
@@ -72,6 +73,7 @@ exports.handler = async function (event) {
     }
     const rep = (await AUTO.gate('final_invoice_reminders')) || await portal._core.runReminders({});
     rep.invoiceMail = invoiceMail;
+    rep.signedTexts = signedTexts;   /* patch BULKSIGN */
     try { rep.notices = (await AUTO.gate('portal_docs_notice')) || await portal._core.notifyAll({}); } catch (e) { rep.notices = { error: String(e && e.message || e) }; }
     /* patch AUTO5 → GOLIVE2: estimate follow-up TEXTS on day 3 and day 7 (no approval; _lib/estfollow.js) — the old e-mails are gone */
     try { rep.estFollowups = (await AUTO.gate('estimate_followups')) || await require('./portal-sign.js')._ps.runFollowups({}); } catch (e) { rep.estFollowups = { error: String(e && e.message || e) }; }

@@ -567,6 +567,7 @@ function make(d){
     try { out.nag = await nag(src, t); } catch (e) { out.nag = { error: s(e && e.message) }; }
     try { out.assigned = await sweepAssigned(src, t); } catch (e) { out.assigned = { error: s(e && e.message) }; }
     try { out.overnight = await require('./smsalert.js').flushHeld(); } catch (e) { out.overnight = { error: s(e && e.message) }; }
+    try { out.signedTexts = await require('./signtext.js').flushDue(); } catch (e) { out.signedTexts = { error: s(e && e.message) }; }   /* patch BULKSIGN: "customer signed" PM texts held over a weekend / night */
     try { out.lsa25 = await require('./smsalert.js').lsaAgeCheck(); } catch (e) { out.lsa25 = { error: s(e && e.message) }; }
     try { out.lsaEsc = await require('./smsalert.js').lsaEscTick(); } catch (e) { out.lsaEsc = { error: s(e && e.message) }; }   /* LEADWATCH: the BAD-lead dispute ladder, 1 hour a step */   /* LSAFLOW2: a Google LSA lead 25 days old and not qualified → the owners + the office, once */
     try { out.emq = await require('./smsalert.js').emqDue(); } catch (e) { out.emq = { error: s(e && e.message) }; }   /* EMQ: emergency questions 15 min after we answered */   /* OVERNIGHT: overnight lead texts go out when the office opens (this run is every 10 minutes) */
