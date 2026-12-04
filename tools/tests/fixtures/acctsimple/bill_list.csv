@@ -1,0 +1,8 @@
+Demo Builders LLC (made-up test data)
+Bill List
+All Dates
+
+Date,Num,Vendor,Customer,Memo,Due Date,Amount,Open Balance
+11/02/2026,2345678,ABC Supply Co,Pat Demo:Demo Kitchen Remodel,PO T601 shingles,12/02/2026,412.50,412.50
+11/20/2026,2345720,ABC Supply Co,,5 Shore Rd deck boards,12/20/2026,318.40,318.40
+11/21/2026,DP-77,Demo Plumbing LLC,,service call,12/21/2026,150.00,150.00

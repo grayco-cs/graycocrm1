@@ -1,0 +1,8 @@
+Demo Builders LLC (made-up test data)
+Customer Payments
+"November 1 - December 4, 2026"
+
+Date,Transaction type,Num,Customer,Memo/Description,Payment method,Amount
+11/10/2026,Payment,5521,Lee Demo,Invoice #1043 second payment,Check,"1,200.00"
+11/12/2026,Payment,880,Pat Demo,Invoice 1042,Check,"9,999.00"
+11/15/2026,Payment,,Nobody Known,deposit,Cash,250.00

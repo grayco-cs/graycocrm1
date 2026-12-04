@@ -512,6 +512,7 @@ function mergeRec(a, b){
   var G = {}; arr(a.log).concat(arr(b.log)).forEach(function(g){ G[g.id] = G[g.id] || g; }); base.log = Object.keys(G).map(function(k){ return G[k]; }).sort(function(x, y){ return s(x.at).localeCompare(s(y.at)); }).slice(-200);
   if (a.supplierH || b.supplierH) { var sh = newer(a.supplierH || { at: '' }, b.supplierH || { at: '' }); base.supplierH = sh; base.supplier = s(sh.v) || base.supplier; }
   if (a.arch || b.arch) { var ah = newer(a.arch || { at: '' }, b.arch || { at: '' }); base.arch = ah; }
+  if (!base.origin) base.origin = a.origin || b.origin;   /* patch ACCTSIMPLE */
   return base;
 }
 function mergeAll(){ var by = {}, order = []; [].slice.call(arguments).forEach(function(l){ arr(l).forEach(function(r){ if (!r.id) return; if (!(r.id in by)) order.push(r.id); by[r.id] = by[r.id] ? mergeRec(by[r.id], r) : r; }); }); return order.map(function(k){ return by[k]; }); }
@@ -705,7 +706,7 @@ function read(input){
     var supplier = s(input.supplier) || (g && g.name) || '';
     if (!supplier) return { error: 'Pick the supplier first (the statement does not name one the CRM knows).', parsed: P };
     var by = myName(), at = nowIso();
-    var rec = { id: uid('SS'), supplier: supplier, supplierId: s((g || supplierRec(supplier) || {}).id), supplierH: s(input.supplier) ? { v: supplier, by: by, at: at } : null,
+    var rec = { id: uid('SS'), origin: input.origin && typeof input.origin === 'object' ? input.origin : { how: file ? 'upload' : 'typed', at: nowIso(), by: myName() },   /* patch ACCTSIMPLE */ supplier: supplier, supplierId: s((g || supplierRec(supplier) || {}).id), supplierH: s(input.supplier) ? { v: supplier, by: by, at: at } : null,
       stmtNo: s(input.stmtNo) || s(head.stmtNo), stmtDate: s(input.stmtDate) || s(head.stmtDate) || today(), accountNo: s(input.accountNo) || s(head.accountNo), total: head.total != null ? head.total : null,
       file: null, via: via.join('+'), warn: warn.join(' '), createdBy: by, createdAt: at, updatedAt: at, payments: [], log: [],
       lines: lines.map(function(l, i){ return { id: 'L' + (i + 1), at: at, f: { date: l.date, invNo: l.invNo, type: l.type, kind: l.kind, po: l.po, shipTo: l.shipTo, memo: l.memo, amount: l.amount }, raw: l.raw, a: {}, h: {} }; }) };
@@ -965,7 +966,7 @@ function drawList(){
     g.list.sort(function(a, b){ return s(b.r.stmtDate).localeCompare(s(a.r.stmtDate)); });
     h += '<div class="grp" data-ss-sup="' + esc(k) + '"><div class="hd"><b style="flex:1">' + esc(g.name) + '</b><span class="chip">' + g.list.length + ' statement' + (g.list.length === 1 ? '' : 's') + '</span><span class="chip">total ' + money(tot) + '</span><span class="chip c-paid">paid ' + money(paid) + '</span>' + (open ? '<span class="chip c-open">open ' + money(open) + '</span>' : '') + '</div>' +
       '<table><thead><tr><th>Date</th><th>Statement #</th><th class="n">Total</th><th class="n">Paid</th><th class="n">Open</th><th>Status</th><th></th></tr></thead><tbody>' +
-      g.list.map(function(x){ var r = x.r, S = x.S; return '<tr data-ss-row="' + esc(r.id) + '"><td>' + esc(r.stmtDate) + '</td><td>' + esc(r.stmtNo || '—') + '</td><td class="n">' + money(S.total) + '</td><td class="n">' + money(S.paid) + '</td><td class="n">' + money(S.open) + '</td><td>' + stChip(S) + (S.archived ? ' <span class="chip">archived</span>' : '') + '</td><td><button type="button" class="s" data-ss="show" data-id="' + esc(r.id) + '">Open</button></td></tr>'; }).join('') + '</tbody></table></div>';
+      g.list.map(function(x){ var r = x.r, S = x.S; return '<tr data-ss-row="' + esc(r.id) + '"><td>' + esc(r.stmtDate) + '</td><td>' + esc(r.stmtNo || '—') + (r.origin && r.origin.how === 'email' ? ' <span class="chip" data-ss-origin="email">📧 from e-mail ' + esc(String(r.origin.at || '').slice(0, 10)) + '</span>' : r.origin && r.origin.how === 'upload' ? ' <span class="chip" data-ss-origin="upload">⬆ upload</span>' : '') + '</td><td class="n">' + money(S.total) + '</td><td class="n">' + money(S.paid) + '</td><td class="n">' + money(S.open) + '</td><td>' + stChip(S) + (S.archived ? ' <span class="chip">archived</span>' : '') + '</td><td><button type="button" class="s" data-ss="show" data-id="' + esc(r.id) + '">Open</button></td></tr>'; }).join('') + '</tbody></table></div>';
   });
   UI.el.innerHTML = h;
 }

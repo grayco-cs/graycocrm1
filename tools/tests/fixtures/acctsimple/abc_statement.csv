@@ -1,0 +1,11 @@
+ABC Supply Co
+Statement
+Statement Date: 11/30/2026
+Account: 445566
+
+Date,Invoice #,PO,Ship To,Amount
+11/02/2026,2345678-00,T601,100 Demo St,412.50
+11/09/2026,2345690-00,B202,200 Demo Ave,220.10
+11/16/2026,2345701-00,D404,5 Shore Rd,135.00
+11/23/2026,2345777-00,ZZ999,77 Nowhere Ln,99.99
+Amount Due,,,,867.59
