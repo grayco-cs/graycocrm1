@@ -372,6 +372,7 @@ function needRow(n, short){   /* patch SUBHOME2: short = a line under today's jo
   else if (n.kind === 'message') label = (short ? '💬 ' : '') + t('nMsg') + ' (' + n.count + ')' + jn;
   else if (n.kind === 'coi-expired') label = t('nCoiExp');
   else if (n.kind === 'coi-expiring') label = t('nCoiSoon', { d: n.days });
+  else if (n.kind === 'paper-expiring' || n.kind === 'paper-expired') label = t(n.kind === 'paper-expired' ? 'nPaperRanOut' : 'nPaperSoon', { p: t('pp_' + n.paper), date: dt(n.exp) });   /* patch AUTOIDEAS B */
   else if (n.kind === 'w9') label = t('nW9');
   else if (n.kind === 'paper-rejected') label = (n.paper === 'w9' ? t('w9') : t('coi')) + ' — ' + dnRej(n.reason);   /* patch DENYNOTE: dnRej */   /* patch SUBDOCDENY */
   if (n.pid) go = function(){ openJob(n.pid, n.kind === 'scope' ? 'scope' : n.kind === 'co' ? 'cos' : n.kind === 'punch' ? 'punch' : n.kind === 'message' ? 'messages' : 'overview'); };
@@ -386,6 +387,9 @@ function jobRow(j){
   var sub = [j.address, j.start ? t('starts') + ' ' + dt(j.start) : '', j.pct ? j.pct + '% ' + t('done') : ''].filter(Boolean).join(' · ');
   return h('button', { type: 'button', class: 'jobrow', 'data-job': j.id, on: { click: function(){ openJob(j.id, 'overview'); } } }, [h('span', { class: 'grow' }, [h('b', { text: j.name }), h('span', { class: 'muted', text: sub })]), h('span', { class: 'tags' }, tags)]);
 }
+/* patch AUTOIDEAS B (owner 12/4): the paper-expiry notice on Home (30 / 15 days before; no e-mail) */
+Object.assign(L.en, { nPaperSoon: 'Your {p} expires on {date} — upload the new one', nPaperRanOut: 'Your {p} ran out on {date} — upload the new one', pp_coi: 'COI (insurance certificate)', pp_wc: 'workers’ comp certificate', pp_license: 'contractor license', pp_w9: 'W-9' });
+Object.assign(L.es, { nPaperSoon: 'Su {p} vence el {date} — suba el nuevo', nPaperRanOut: 'Su {p} venció el {date} — suba el nuevo', pp_coi: 'COI (certificado de seguro)', pp_wc: 'certificado de compensación al trabajador', pp_license: 'licencia de contratista', pp_w9: 'W-9' });
 /* patch SUBBIDS (owner 11/11): 📋 Jobs to bid — GrayCo's open bid jobs and the sub's own bid, right here (p-bidjobs / p-bid-save).
    Not joined yet → "Join GrayCo bids" (p-bids: a password, then GrayCo approves the company). Papers first: W-9, GL, WC. */
 Object.assign(L.en, { jobsToBid: '📋 Jobs to bid', bidsJoin: 'Join GrayCo bids', bidsJoinWhy: 'See GrayCo’s open jobs to bid and send your bids right here in your portal. Join once — GrayCo approves your company, then the jobs show up here.',
