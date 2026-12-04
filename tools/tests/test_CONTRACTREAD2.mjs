@@ -85,24 +85,25 @@ try {
   ok(u.sched && !u.sov && u.look, 'a schedule document (not a schedule of values)', u);
 
   /* the idle reader, by itself */
-  const j1 = await H.waitFor(a, () => { const p = (window._crm.projects || []).find(x => x.id === 'P1'); return p && +p.contract === 123456 ? { contract: p.contract, from: p.contractFrom, fe: p._fe && p._fe.contract } : null; }, null, 90000);
-  ok(j1 && j1.from && /SIGNED BY GRAYCO/.test(j1.from.file) && j1.fe && +j1.fe.v === 123456, 'P1 (empty): read by itself in idle time — $123,456 from the SIGNED contract (a person edit, contractFrom = the file)', j1);
-  await H.waitFor(a, () => { const r = (window._gcDocRead.record().docReads || []); return r.some(x => x.pid === 'P2') && r.some(x => x.pid === 'P3') && r.some(x => x.id === 'sc|d6') && r.some(x => x.id === 'sc|d9') ? 1 : 0; }, null, 60000);
-  await sleep(2500);
+  /* patch CONTRACTAMT (owner 12/4: no automatic backfill): papers that were on a job before the release never set its contract */
+  await H.waitFor(a, () => { const r = (window._gcDocRead.record().docReads || []); return r.some(x => x.id === 'sc|d6') && r.some(x => x.id === 'sc|d9') ? 1 : 0; }, null, 90000);
+  await sleep(4000);
+  const j1 = await job('P1');
+  ok(j1 && !+j1.contract && !(j1.from && j1.from.file), 'P1 (empty, past job): the older signed contract is NOT read into it on load (no backfill)', j1);
   const j2 = await job('P2'), j3 = await job('P3');
   ok(+j2.contract === 100000 && !j2.from, 'P2 ($100,000): never overwritten', j2);
   ok(+j3.contract === 0 && !j3.from, 'P3 (only a proposal): the price is not set', j3);
   const R = await a.ev(() => window._gcDocRead.record());
   const st = id => ((R.docReads || []).find(x => x.id === id) || {}).state || '';
   ok(!st('ct|d2') && !st('ct|d2b') && !st('ct|d5'), 'the subcontract agreements (Sub Docs or under Contracts) and the README are never read', R.docReads.map(x => [x.id, x.state]));
-  ok(st('ct|d1') === 'applied' && st('ct|d3') === 'skipped' && st('ct|d4') === 'skipped', 'the signed contract applied; the proposal and the exhibit skipped (a better file was read)', R.docReads.map(x => [x.id, x.state]));
-  ok(!GETS[shaOf('d2')] && !GETS[shaOf('d2b')] && !GETS[shaOf('d3')] && !GETS[shaOf('d4')], 'files that are not read are not even downloaded', GETS);
+  ok(!st('ct|d1') && !st('ct|d3') && !st('ct|d4') && !st('ct|d7') && !st('ct|d8'), 'the idle reader no longer reads papers for the contract (CONTRACTAMT decides, new papers only)', R.docReads.map(x => [x.id, x.state]));
+  ok(!GETS[shaOf('d1')] && !GETS[shaOf('d7')] && !GETS[shaOf('d8')] && !GETS[shaOf('d2')] && !GETS[shaOf('d2b')] && !GETS[shaOf('d3')] && !GETS[shaOf('d4')], 'files that are not read are not even downloaded', GETS);
   const g0 = JSON.stringify(GETS);
-  ok(GETS[shaOf('d1')] === 1 && GETS[shaOf('d6')] === 1 && GETS[shaOf('d7')] === 1 && GETS[shaOf('d8')] === 1 && GETS[shaOf('d9')] === 1, 'each read file was downloaded once', GETS);
+  ok(GETS[shaOf('d6')] === 1 && GETS[shaOf('d9')] === 1, 'each read file (the schedules) was downloaded once', GETS);
   const again = await a.ev(() => window._gcDocRead.run({ all: true }));
   ok(Array.isArray(again) && again.length === 0 && JSON.stringify(GETS) === g0, 'a second run reads nothing again', { again, GETS });
-  ok(await (async () => { const t0 = Date.now(); while (Date.now() - t0 < 30000) { const l = H.cget('gc_zip_import') || []; const r = l.find(x => x.id === 'zi_docread'); if (r && (r.docReads || []).length >= 6) return true; await sleep(500); } return false; })(), 'the record reached the cloud (gc_zip_import zi_docread)');
-  ok(await (async () => { const t0 = Date.now(); while (Date.now() - t0 < 40000) { const p = (H.cget('projects') || []).find(x => x.id === 'P1'); if (p && +p.contract === 123456) return true; await sleep(500); } return false; })(), 'the contract reached the cloud job list');
+  ok(await (async () => { const t0 = Date.now(); while (Date.now() - t0 < 30000) { const l = H.cget('gc_zip_import') || []; const r = l.find(x => x.id === 'zi_docread'); if (r && (r.docReads || []).length >= 2) return true; await sleep(500); } return false; })(), 'the record reached the cloud (gc_zip_import zi_docread)');
+  ok(await (async () => { const t0 = Date.now(); while (Date.now() - t0 < 40000) { const p = (H.cget('projects') || []).find(x => x.id === 'P1'); if (p && +p.contract === 123456) return false; await sleep(500); } return true; })(), 'the cloud job list keeps P1 as it was (no contract written)');
 
   /* the tentative schedule */
   const sc = await H.waitFor(a, () => { const l = (window._crm.schedule || []).filter(x => x && x.pid === 'P1').map(x => ({ t: x.title, d: x.date, tent: x.tentative === true || x.scope === 'tentative', f: x.fromFile || '' })); return l.length >= 4 ? l : null; }, null, 15000) || [];
@@ -114,7 +115,7 @@ try {
   const line = await H.waitFor(a, () => { const e = document.getElementById('gc-docsched'); return e ? e.innerText : null; }, null, 8000);
   ok(line && /3 schedule items read from GrayCo_Tentative_Schedule_Brinkley\.pdf/.test(line), 'the job page says where its schedule came from', line);
   const ct1 = await a.ev(() => (document.getElementById('gc-zipct') || {}).innerText || '');
-  ok(/Contract \$123,456\.00 read from CDI Contract - Brinkley/.test(ct1) && /read from the job's documents/.test(ct1), 'P1 page: "📄 Contract $123,456.00 read from CDI Contract … (read from the job\'s documents)"', ct1);
+  ok(!/Contract \$123,456\.00 read from/.test(ct1), 'P1 page: no "Contract … read from" line (nothing was set)', ct1);
   await a.ev(() => document.querySelector('.gc-tp-card [data-tp="post"]').click());
   const posted = await H.waitFor(a, () => { const l = (window._crm.schedule || []).filter(x => x && x.pid === 'P1' && /Tentative_Schedule/.test(x.fromFile || '')); return l.length === 3 && l.every(x => x.tentative === false && x.scope === 'company') ? l.length : 0; }, null, 10000);
   ok(posted === 3, '✅ Post: the 3 items are on the schedule (not tentative)', posted);
@@ -133,30 +134,24 @@ try {
   await H.waitFor(a, () => (window._gcDocRead.record().docReads || []).some(x => x.id === 'sc|d9' && x.state === 'tent-later'), null, 8000);
   ok(await a.ev(() => (window._crm.schedule || []).filter(x => x && x.pid === 'P6' && x.tentative === true).length === 2 && (window._gcDocRead.record().docReads || []).some(x => x.id === 'sc|d9' && x.state === 'tent-later')), 'Later: still tentative (never posted silently), the answer kept');
 
-  /* the notes */
-  await go('P2');
-  const n2 = await H.waitFor(a, () => { const e = document.getElementById('gc-zipct'); return e && e.querySelector('[data-ct-use]') ? e.innerText : null; }, null, 15000);
-  ok(n2 && /CDI Contract - Phillips - SIGNED BY GRAYCO - Nov 25\.pdf says \$123,456\.00 — the job shows \$100,000\.00/.test(n2) && /✅ Use \$123,456\.00/.test(n2) && /Keep/.test(n2), 'P2 page: "📄 … says $123,456.00 — the job shows $100,000.00 · ✅ Use · Keep"', n2);
-  await go('P3');
-  const n3 = await H.waitFor(a, () => { const e = document.getElementById('gc-zipct'); return e && e.querySelector('[data-ct-use]') && /Revised_Proposal/.test(e.innerText) ? e.innerText : null; }, null, 15000);
-  ok(n3 && /Revised_Proposal.*says \$88,000\.00 — the job shows \$0\.00/.test(n3), 'P3 page: the proposal only as a note ("says $88,000.00 — the job shows $0.00")', n3);
-  await a.ev(() => document.querySelector('#gc-zipct [data-ct-keep]').click());
-  await H.waitFor(a, () => !document.querySelector('#gc-zipct [data-ct-keep]'), null, 8000);
-  ok(+(await job('P3')).contract === 0, 'Keep: P3 stays $0');
+  /* the notes: the old reader's "says $X — Use / Keep" notes are gone with its contract part */
+  await go('P2'); await sleep(2000);
+  ok(!(await a.ev(() => !!document.querySelector('#gc-zipct [data-ct-use]'))) && +(await job('P2')).contract === 100000, 'P2 page: no "Use" note; the contract stays $100,000');
+  ok(+(await job('P3')).contract === 0, 'P3 (only a proposal): stays $0');
 
   /* change orders */
   await a.ev(() => { const bt = [...document.querySelectorAll('main button, #root button')].find(x => /← All Projects/.test(x.textContent || '')); if (bt) bt.click(); });
   const row = await H.waitFor(a, () => { const tr = [...document.querySelectorAll('#root table tbody tr')].find(r => /CO Job - Sample/.test(r.innerText)); return tr ? tr.innerText.replace(/\s+/g, ' ') : null; }, null, 15000);
   ok(row && /\$55,000\.00/.test(row) && /incl\. \$5,000\.00 in change orders/.test(row), 'Projects list: CO Job $55,000.00 "incl. $5,000.00 in change orders" (pending / declined / deleted not counted)', row);
   const row1 = await a.ev(() => { const tr = [...document.querySelectorAll('#root table tbody tr')].find(r => /Brinkley - Sample/.test(r.innerText)); return tr ? tr.innerText.replace(/\s+/g, ' ') : ''; });
-  ok(/\$123,456\.00/.test(row1) && !/in change orders/.test(row1), 'Projects list: Brinkley $123,456.00 (no change orders, no hint)', row1);
+  ok(/❓ add contract amount/.test(row1) && !/in change orders/.test(row1), 'Projects list: Brinkley (green, $0, past job) shows only the hint "❓ add contract amount"', row1);
   await go('P4');
   const tile = await H.waitFor(a, () => { const h = document.querySelector('[data-gc-tile-hint]'); return h ? h.parentElement.innerText.replace(/\s+/g, ' ') : null; }, null, 10000);
-  ok(tile && /\$55,000\.00/.test(tile) && /incl\. \$5,000\.00 in change orders/.test(tile), 'P4 job tile: $55,000.00 "incl. $5,000.00 in change orders"', tile);
+  ok(tile && /\$55,000\.00/.test(tile) && /Contract \$50,000\.00 \+ CO#1 \$5,000\.00 = \$55,000\.00/.test(tile), 'P4 job tile: $55,000.00 "Contract $50,000.00 + CO#1 $5,000.00 = $55,000.00" (CONTRACTAMT breakdown)', tile);
   await a.ev(() => window._gcSetCOs(l => l.map(c => c.id === 'CO2' ? Object.assign({}, c, { status: 'approved' }) : c)));
-  const tile2 = await H.waitFor(a, () => { const h = document.querySelector('[data-gc-tile-hint]'); const t = h ? h.parentElement.innerText.replace(/\s+/g, ' ') : ''; return /\$57,000\.00/.test(t) && /incl\. \$7,000\.00/.test(t) ? t : null; }, null, 10000);
+  const tile2 = await H.waitFor(a, () => { const h = document.querySelector('[data-gc-tile-hint]'); const t = h ? h.parentElement.innerText.replace(/\s+/g, ' ') : ''; return /\$57,000\.00/.test(t) && /\+ CO#2 \$2,000\.00 = \$57,000\.00/.test(t) ? t : null; }, null, 10000);
   const base = await a.ev(() => ({ c: ((window._crm.projects || []).find(x => x.id === 'P4') || {}).contract, w: window._gcContractWithCOs('P4'), a: window._gcApprovedCOs('P4') }));
-  ok(tile2 && +base.c === 50000 && base.w === 57000 && base.a === 7000, 'approving CO2: $57,000.00 incl. $7,000.00 — the job\'s own contract stays $50,000', { tile2, base });
+  ok(tile2 && +base.c === 50000 && base.w === 57000 && base.a === 7000, 'approving CO2: $57,000.00 (… + CO#2 $2,000.00 = $57,000.00) — the job\'s own contract stays $50,000', { tile2, base });
   const fs = await a.ev(() => { const m = window._gcFpMoney && window._gcFpMoney.of((window._crm.projects || []).find(x => x.id === 'P4')); return m ? { contract: m.contract, co: m.co } : null; });
   ok(fs && fs.contract === 50000 && fs.co === 7000, 'the field strip counts the same change orders (base 50,000 + 7,000)', fs);
 

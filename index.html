@@ -270009,7 +270009,7 @@ function cell(jt, at, e, u, ue){
 function breakdown(p){
   if (!p) return '';
   var base = curContract(p), f = p.contractFrom, parts = ['Contract ' + money(base) + (f && f.file ? ' (📄 ' + s(f.file) + ')' : '')], t = base;
-  cosOf(p.id).forEach(function(c, i){ var a = num(c.amt != null ? c.amt : c.amount); t += a; parts.push(s(c.num || c.coNum || ('CO#' + (i + 1))).replace(/^CO-?/i, 'CO#') + ' ' + money(a)); });
+  cosOf(p.id).forEach(function(c, i){ var a = num(c.amt != null ? c.amt : c.amount); t += a; parts.push(s(c.num || c.coNum || ('CO#' + (i + 1))).replace(/^CO[-#\s]*/i, 'CO#') + ' ' + money(a)); });
   var others = f && arr(f.others).length ? ' · also signed: ' + arr(f.others).map(function(x){ return s(x.file) + (x.amount != null ? ' ' + money(x.amount) : ''); }).join(', ') + ' (not added)' : '';
   return parts.join(' + ') + (parts.length > 1 ? ' = ' + money(t) : '') + others;
 }

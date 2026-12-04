@@ -96,29 +96,25 @@ try {
   ok(c1 && /Contract value \$48,500 added from Contract\.pdf/.test(c1.text) && /Start date Jan 5, 2027 added/.test(c1.text) && /↩ Undo \(3 min\)/.test(c1.text), 'the done card: "Contract value $48,500 added from Contract.pdf" (+ dates, scope) and the same ↩ Undo (3 min)', c1 && c1.text);
   ok(c1 && new RegExp('Contract says PO # S1001 — job has ' + autoPO1 + '\\. Use S1001\\?').test(c1.text), 'the different PO is one Use / Keep question on the same card', c1 && c1.text);
   const log1 = (p1 && p1.docFill) || [];
-  ok(log1.length >= 5 && log1.every(e => e.file === 'Contract.pdf' && e.version >= 1 && e.postedBy === 'Nick Gray' && e.docId) && log1.some(e => e.field === 'contract' && e.value === 48500 && e.how === 'filled') && log1.some(e => e.field === 'autoPO' && e.how === 'asked'), 'the job keeps where each value came from (file, version, who posted it, filled or asked)', log1);
+  ok(log1.length >= 4 && log1.every(e => e.file === 'Contract.pdf' && e.version >= 1 && e.postedBy === 'Nick Gray' && e.docId) && log1.some(e => e.field === 'autoPO' && e.how === 'asked'), 'the job keeps where each value came from (file, version, who posted it, filled or asked)', log1);
   /* Use on the PO question (scoped to this paper's card) */
   await A.ev(() => { const c = [...document.querySelectorAll('[data-gcpd-card]')].find(x => (x.textContent || '').includes('Contract.pdf') && !(x.textContent || '').includes('Porch')); c.querySelector('[data-gcdf-use]').click(); });
   await waitFor(A, () => { const p = (window._crm.projects || []).find(x => x.id === 'P1'); return p && p.autoPO === 'S1001'; }, null, 30000);
   ok((await job('P1')).autoPO === 'S1001', 'Use → the job\'s PO is S1001');
-  ok(p1 && p1.contractFrom && p1.contractFrom.file === 'Contract.pdf' && p1.contractFrom.via === 'post-job-files', 'the contract carries contractFrom (the CRM\'s own "where the contract came from")', p1 && p1.contractFrom);
+  ok(p1 && p1.contractFrom && p1.contractFrom.file === 'Contract.pdf' && p1.contractFrom.via === 'contractamt', 'the contract carries contractFrom (CONTRACTAMT: the signed paper) (the CRM\'s own "where the contract came from")', p1 && p1.contractFrom);
   ok(p1 && p1._fe && p1._fe.contract && +p1._fe.contract.v === 48500, 'written through the job\'s person-edit save (stamped like an ✏️ Edit Project edit — an older copy never takes it back)', p1 && p1._fe);
   ok(!!(await waitFor(A, () => true, null, 100)) && await (async () => { for (let i = 0; i < 40; i++) { const c = (cget('projects') || []).find(x => x.id === 'P1'); if (c && +c.contract === 48500) return true; await sleep(500); } return false; })(), 'the filled job reaches the cloud');
 
   console.log('2. a job that already has a different value → asks, does not overwrite; Use applies it');
   await drop([[P2C, 'Porch contract.pdf']]);
-  await waitCard('Porch contract.pdf', /Use \$48,500\?/);
+  /* patch CONTRACTAMT (owner 12/4): this paper is NOT signed → never the contract, no Use question; it is the estimate */
+  await waitCard('Porch contract.pdf', /is not signed/);
+  await sleep(3000);
   const p2a = await job('P2'), c2 = await card('Porch contract.pdf');
   ok(p2a && +p2a.contract === 45000, 'the job\'s $45,000 is not changed by itself', p2a && p2a.contract);
-  ok(c2 && /Contract says \$48,500 — job has \$45,000\. Use \$48,500\?/.test(c2.text) && /data-gcdf-use/.test(c2.html) && /data-gcdf-keep/.test(c2.html), 'one small question on the result: "Contract says $48,500 — job has $45,000. Use $48,500?" with Use / Keep', c2 && c2.text);
+  ok(c2 && /Porch contract\.pdf is not signed — \$48,500 is kept as the estimate, not the contract/.test(c2.text) && !/Use \$48,500/.test(c2.text), 'the card says the paper is not signed — $48,500 is the estimate, not the contract (no Use question)', c2 && c2.text);
   ok(!/added from Porch/.test(c2 && c2.text || '') && p2a.startDate === '2027-01-11', 'the same start date is left alone (nothing to ask)');
   ok(A.dialogs.length === 0 && !(await A.ev(() => !!document.querySelector('.gcx12-ov,[role=alertdialog]'))), 'no popup');
-  await A.ev(() => { const c = [...document.querySelectorAll('[data-gcpd-card]')].find(x => (x.textContent || '').includes('Porch contract.pdf')); c.querySelector('[data-gcdf-use]').click(); });
-  await waitFor(A, () => { const p = (window._crm.projects || []).find(x => x.id === 'P2'); return p && +p.contract === 48500; }, null, 30000);
-  const p2b = await job('P2'), c2b = await card('Porch contract.pdf');
-  const used = ((p2b && p2b.docFill) || []).find(e => e.field === 'contract');
-  ok(p2b && +p2b.contract === 48500 && /Contract value set to \$48,500/.test(c2b.text), 'Use → the contract is $48,500', c2b && c2b.text);
-  ok(used && used.how === 'used' && used.acceptedBy === 'Nick Gray' && used.was === 45000 && used.file === 'Porch contract.pdf', 'the record says who accepted it and what it was', used);
 
   console.log('3. change orders: signed → added and counted; unsigned → pending, not counted');
   await drop([[CO1, 'CO1.pdf'], [CO2, 'CO2.pdf']]);
@@ -137,15 +133,15 @@ try {
   const po4 = (await job('P4')).autoPO;
   await drop([[P4C, 'Deck contract.pdf']]);
   await waitCard('Deck contract.pdf', /added from Deck contract\.pdf/);
-  await waitFor(A, () => { const p = (window._crm.projects || []).find(x => x.id === 'P4'); return p && +p.contract === 12750; }, null, 30000);
+  await waitFor(A, () => { const p = (window._crm.projects || []).find(x => x.id === 'P4'); return p && p.startDate === '2027-02-01'; }, null, 30000); await sleep(3000);
   const p4a = await job('P4');
-  ok(+p4a.contract === 12750 && p4a.startDate === '2027-02-01' && p4a.endDate === '2027-02-20' && p4a.autoPO === po4, 'filled first ($12,750, Feb 1 – Feb 20)', p4a && { c: p4a.contract, s: p4a.startDate, e: p4a.endDate });
+  ok(!(+p4a.contract > 0) && p4a.startDate === '2027-02-01' && p4a.endDate === '2027-02-20' && p4a.autoPO === po4, 'filled first (Feb 1 – Feb 20; the unsigned $12,750 is not the contract — CONTRACTAMT)', p4a && { c: p4a.contract, s: p4a.startDate, e: p4a.endDate });
   await A.ev(() => { const c = [...document.querySelectorAll('[data-gcpd-card]')].find(x => (x.textContent || '').includes('Deck contract.pdf')); c.querySelector('[data-gcpd-undo]').click(); });
   await waitFor(A, () => !!document.querySelector('[data-gcdf-undone]'), null, 30000);
-  await waitFor(A, () => { const p = (window._crm.projects || []).find(x => x.id === 'P4'); return p && !(+p.contract > 0); }, null, 30000);
+  await waitFor(A, () => { const p = (window._crm.projects || []).find(x => x.id === 'P4'); return p && !p.startDate; }, null, 30000);
   const p4b = await job('P4');
   ok(!(+p4b.contract > 0) && !p4b.startDate && !p4b.endDate && p4b.autoPO === po4, 'Undo → the contract, start and completion are back as they were (empty); the PO it already had stays', p4b && { c: p4b.contract, s: p4b.startDate, e: p4b.endDate, po: p4b.autoPO });
-  ok((p4b.docFill || []).length >= 3 && (p4b.docFill || []).every(e => e.undoneAt && e.undoneBy === 'Nick Gray'), 'the record is kept (archived as undone — never removed)', p4b.docFill);
+  ok((p4b.docFill || []).length >= 2 && (p4b.docFill || []).every(e => e.undoneAt && e.undoneBy === 'Nick Gray'), 'the record is kept (archived as undone — never removed)', p4b.docFill);
   ok(/back as they were/.test((await card('Deck contract.pdf')).text), 'the card says the job\'s values are back');
   /* Undo of a signed change order: archived (void), no longer counted */
   await A.ev(() => { const c = [...document.querySelectorAll('[data-gcpd-card]')].find(x => (x.textContent || '').includes('CO1.pdf')); c.querySelector('[data-gcpd-undo]').click(); });
@@ -184,7 +180,7 @@ try {
   ok(await clickBtn(/^(💾 )?Save( Changes)?$/), 'the form is saved (the client typed)');
   await sleep(2500);
   const p4c = await job('P4');
-  ok(p4c.client === 'Test Client Four B' && +p4c.contract === 12750 && p4c.startDate === '2027-02-01' && p4c.endDate === '2027-02-20', 'the typed client is saved and the paper\'s contract / dates written while the form was open are kept', p4c && { cl: p4c.client, c: p4c.contract, s: p4c.startDate, e: p4c.endDate });
+  ok(p4c.client === 'Test Client Four B' && !(+p4c.contract > 0) && p4c.startDate === '2027-02-01' && p4c.endDate === '2027-02-20', 'the typed client is saved and the paper\'s contract / dates written while the form was open are kept', p4c && { cl: p4c.client, c: p4c.contract, s: p4c.startDate, e: p4c.endDate });
   ok(A.errs.length === 0, 'no page errors', A.errs);
   await A.close();
 } catch (e) { ok(false, 'the test ran', String(e && e.stack || e).slice(0, 600)); }
