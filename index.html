@@ -202303,7 +202303,7 @@ function tick(){
 }
 tick(); RI.call(W, tick, 2500); later(function(){ loadRules(); }, 4000);
 W._gcMoneyRepaint = function(){ try { paint(true); } catch (e) {} };   /* patch STMTPDF */
-W._gcMoney = { poRule: poRulePid, learnPO: learnPO, parseStatement: parseStatement, suggest: suggest, vendorKey: vendorKey, catFor: catFor, rules: function(){ return R.rules; }, loadRules: loadRules, learn: learn, needs: needs, openNeeds: openNeeds, openImport: openImport, process: process, bookOne: bookOne,   /* patch BULKDROP2 */ mkSpend: mkSpend, state: function(){ return P; }, SETUP: SETUP };
+W._gcMoney = { place: place, /*ACCTMATCH*/ poRule: poRulePid, learnPO: learnPO, parseStatement: parseStatement, suggest: suggest, vendorKey: vendorKey, catFor: catFor, rules: function(){ return R.rules; }, loadRules: loadRules, learn: learn, needs: needs, openNeeds: openNeeds, openImport: openImport, process: process, bookOne: bookOne,   /* patch BULKDROP2 */ mkSpend: mkSpend, state: function(){ return P; }, SETUP: SETUP };
 try { console.log('[GC] 📥 Needs a job · 💳 card statement import with vendor rules · e-mailed supplier bills / receipts / QuickBooks invoices booked · marketing spend from the books (patch MONEY)'); } catch (e) {}
 })();
 </script>
@@ -203348,7 +203348,7 @@ function hex(buf){ var a = new Uint8Array(buf), out = ''; for (var i = 0; i < a.
 function sha256(blob){
   return blob.arrayBuffer().then(function(ab){
     if (W.crypto && W.crypto.subtle) return W.crypto.subtle.digest('SHA-256', ab).then(hex);
-    return 'nosubtle-' + blob.size + '-' + s(blob.lastModified);
+    return 'nosubtle-' + blob.size + '-' + s(blob.lastModified) + '-' + low(blob.name);   /*ACCTMATCH: two different files of one size are not "the same file" (the server still compares the stored copies) */
   });
 }
 function b64(blob){ return new Promise(function(res, rej){ var fr = new FileReader(); fr.onload = function(){ res(String(fr.result).split(',')[1] || ''); }; fr.onerror = rej; fr.readAsDataURL(blob); }); }
@@ -203468,7 +203468,7 @@ var PROMPT = 'Read this document. It was sent to GrayCo Construction Services (a
   'Return ONLY valid JSON, no markdown: {"kind":"sub_invoice|supplier_invoice|receipt|statement|other","vendor":"the company that billed / sold (the payee)",' +
   '"invoiceNumber":"","date":"YYYY-MM-DD","dueDate":"YYYY-MM-DD","total":number,"subtotal":number,"tax":number,"paid":true|false,' +
   '"jobAddress":"the job site / property address the work or material was for (not the vendor\'s or GrayCo\'s address)","po":"a GrayCo PO / job number if printed",' +
-  '"jobName":"the customer / homeowner / job name if printed","lines":[{"desc":"","amount":number}]}. ' +
+  '"jobName":"the customer / homeowner / job name if printed (a store receipt such as Home Depot prints PO/JOB NAME: a number like T601 goes in po, a name goes in jobName)",'   /*ACCTMATCH*/ + '"lines":[{"desc":"","amount":number}]}. ' +
   'kind: sub_invoice = a subcontractor billing for work / labor; supplier_invoice = a supplier\'s or rental company\'s bill for materials / equipment; ' +
   'receipt = a store / card receipt already paid; statement = an account or card statement listing many charges; other = anything else. ' +
   'total = the amount due (an invoice) or paid (a receipt). At most 10 lines. Use null for anything not printed; never guess.';
@@ -203657,7 +203657,7 @@ function stepPlace(it){
     var res = arr(j.results)[0] || {}, rec = res.rec;
     if (!rec) { it.placeTries = (it.placeTries || 0) + 1; it.wait = Date.now() + 30000; it.note = 'the server did not answer for it'; return save(it); }
     it.mmId = rec.id;
-    if (res.already && rec.dropId && rec.dropId !== it.id) return finish(it, { k: 'dup', why: 'the same file was dropped on ' + s(rec.at).slice(0, 10), link: linkFor('mm', rec) });
+    if (res.already && s(rec.dropId) !== s(it.id)) return finish(it, { k: 'dup', why: 'the same file ' + (rec.via === 'bulk drop' ? 'was dropped' : 'came in by e-mail') + ' on ' + s(rec.at).slice(0, 10), link: linkFor('mm', rec) });   /*ACCTMATCH*/
     inject(rec);
     var out = outcomeOf(rec, it);
     if (!it.read && out.k === 'needs') out.why = (it.readErr ? it.readErr + ' — ' : 'not read — ') + 'open it and pick the job';
@@ -280774,6 +280774,7 @@ function newer(a, b){ return s(a && (a.upd || a.at)) >= s(b && (b.upd || b.at)) 
 function mergeMap(mine, theirs){ var o = Object.assign({}, obj(theirs)); Object.keys(obj(mine)).forEach(function(k){ o[k] = o[k] ? newer(mine[k], o[k]) : mine[k]; }); return o; }
 var KEYS = { needs: 'gc_acct_needs', auto: 'gc_acct_auto', rules: 'gc_acct_rules', notstmt: 'gc_acct_notstmt' };
 function pull(force){
+  try { if (W._gcAcctMatch) W._gcAcctMatch.pull(force); } catch (e) {}   /*ACCTMATCH: the money mailbox (dropped / e-mailed receipts) is read with it */
   if (S.loading) return S.loading;
   if (!force && S.at && Date.now() - S.at < 60000) return Promise.resolve(S);
   if (!force && S.tried && Date.now() - S.tried < 60000) return Promise.resolve(S);   /* a failed read is not retried by the screen more than once a minute */
@@ -280830,6 +280831,7 @@ function upload(file){
       var k = C.detect(text, { pdf: true });
       if (k === 'statement') return statementUpload(file, null, text).then(function(r){ return r && r.error && s(text) ? statementUpload(file, text) : r; }).then(done);   /* the PDF reader failed → the text this page read */
       if (k === 'invoicepdf') { var rec = C.invoicePdf(text); if (rec) { rec.key = 'QB:invoice:' + rec.num + ':' + C.nk(rec.name).split(' ')[0]; rec.baseKey = rec.key; return runRecs({ recs: [rec], kind: 'invoicepdf', label: 'QuickBooks invoice (PDF)' }, name).then(done); } }
+      if (W._gcAcctMatch) { W._gcAcctMatch.drop([file]); return done({ kind: 'other', note: 'This PDF is a bill or a receipt, not a QuickBooks report — it is kept, read and put on its job (progress above); if the CRM is not sure, it waits in Needs a match.' }); }   /*ACCTMATCH: no window over the screen */
       if (W._gcBulkDrop && W._gcBulkDrop.add) { try { W._gcBulkDrop.open(); W._gcBulkDrop.add([file]); } catch (e) {} return done({ kind: 'other', note: 'This PDF is not a QuickBooks report or invoice — it went to 📥 Drop invoices & receipts, which reads bills and receipts and puts them on their jobs.' }); }
       return done({ kind: 'other', error: 'This PDF could not be read as a QuickBooks report, invoice or statement.' });
     }, function(e){ return done({ error: 'The PDF could not be read (' + s(e && e.message) + ').' }); });
@@ -280998,20 +281000,21 @@ function elsewhere(){
   var o = [];
   try { var b = D.getElementById('gck-navbadge'); var n = b ? parseInt(b.getAttribute('data-n'), 10) || 0 : 0; if (n) o.push({ k: 'match', n: n, t: 'To match (QuickBooks to confirm, card charges, duplicates, expenses)' }); } catch (e) {}
   try { var st = W._gcAcctFix && W._gcAcctFix.state && W._gcAcctFix.state(), lk = st && st.look; if (lk) { var n2 = arr(lk.list).filter(function(x){ var d = (lk.done || {})[x.id]; return !(d && !d.undone); }).length; if (n2) o.push({ k: 'look', n: n2, t: '⚠ Needs a look (automatic accounting checks)' }); } } catch (e) {}
-  try { var n3 = W._gcMoney && W._gcMoney.needs ? arr(W._gcMoney.needs()).length : 0; if (n3) o.push({ k: 'job', n: n3, t: '📥 Needs a job (e-mailed bills, receipts, card charges)' }); } catch (e) {}
+  try { var n3 = W._gcMoney && W._gcMoney.needs && !W._gcAcctMatch /*ACCTMATCH: inline now*/ ? arr(W._gcMoney.needs()).length : 0; if (n3) o.push({ k: 'job', n: n3, t: '📥 Needs a job (e-mailed bills, receipts, card charges)' }); } catch (e) {}
   return o;
 }
 function needs(){
   var mine = Object.keys(S.needs).map(function(k){ return S.needs[k]; }).filter(function(x){ return x.state === 'open'; });
   return mine.concat(stmtFlags(), stmtLines()).sort(function(a, b){ return s(b.at || b.date) < s(a.at || a.date) ? -1 : 1; });
 }
-function needCount(){ return needs().length + elsewhere().reduce(function(a, x){ return a + x.n; }, 0); }
+function needCount(){ return needs().length + elsewhere().reduce(function(a, x){ return a + x.n; }, 0) + (W._gcAcctMatch ? W._gcAcctMatch.n() : 0); }   /*ACCTMATCH*/
 function autos(){ return Object.keys(S.auto).map(function(k){ return S.auto[k]; }).filter(function(x){ return x.state === 'new'; }).sort(function(a, b){ return s(b.at) < s(a.at) ? -1 : 1; }); }
 
 /* ✓ Confirm (pick: { pid } | { inv }) — the row is saved by the importer's own save (one batch, ↩ Undo) */
 function confirm(id, pick){
   if (!canUse()) return Promise.resolve({ ok: false, error: 'This is for admins, the office and accounting.' });
   var it = S.needs[id] || needs().filter(function(x){ return x.id === id; })[0]; if (!it) return Promise.resolve({ ok: false, error: 'That item is not on the list any more.' });
+  if (it.state && it.state !== 'open') return Promise.resolve({ ok: true, note: 'Already done.' });   /*ACCTMATCH: a pick that comes twice changes nothing */
   pick = pick || (it.sug ? { pid: it.sug.pid, inv: it.sug.inv } : {});
   var by = myName(), at = nowIso();
   if (it.src === 'stmtflag') return Promise.resolve(W._gcLumpSum.openStatement(it.invId)).then(function(){ return { ok: true, opened: true }; });
@@ -281121,13 +281124,13 @@ function root(){ return D.getElementById('gck-root'); }
 function progress(t){ UI.view = 'upload'; UI.msg = t; UI.msgBad = false; draw(); }
 function bar(){
   var b = D.createElement('div'); b.id = 'gas-bar'; b.className = 'gas-bar'; b.setAttribute('data-gc-keep', '1');
-  b.innerHTML = '<button type="button" class="gas-b main" data-gas="upload">⬆ Upload from QuickBooks</button>' +
+  b.innerHTML = '<button type="button" class="gas-b main" data-gas="upload">⬆ Upload from QuickBooks · receipts</button>' /*ACCTMATCH*/ +
     '<button type="button" class="gas-b" data-gas="needs">Needs a match <span class="gas-n" data-gas-n>0</span></button>' +
     '<button type="button" class="gas-b" data-gas="money">Money in / Payments</button>' +
     '<button type="button" class="gas-b" data-gas="invoices">Invoices</button>' +
     '<button type="button" class="gas-b" data-gas="bills">Bills</button>' +
     '<button type="button" class="gas-b gas-more-t" data-gas="more" aria-expanded="false">More tools ▾</button>' +
-    '<input type="file" id="gas-file" accept=".pdf,.csv,.tsv,.xlsx,.xls,application/pdf,text/csv" style="display:none">';
+    '<input type="file" id="gas-file" multiple accept=".pdf,.csv,.tsv,.xlsx,.xls,application/pdf,text/csv,image/*,.heic,.heif" style="display:none">';   /*ACCTMATCH: many files, photos too */
   return b;
 }
 function moreRow(){
@@ -281156,7 +281159,7 @@ function paint(){
 var CNT = { sig: '', n: 0 };
 function count(){
   var el = D.querySelector('[data-gas-n]'); if (!el) return;
-  var sig = invoices().length + '|' + Object.keys(S.needs).length + '|' + S.at + '|' + Object.keys(S.notstmt).length + '|' + (W._gcSupStmt ? arr(W._gcSupStmt.list()).length : 0) + '|' + ((D.getElementById('gck-navbadge') || { getAttribute: function(){ return ''; } }).getAttribute('data-n'));
+  var sig = (W._gcAcctMatch ? W._gcAcctMatch.sig() : '') /*ACCTMATCH*/ + '|' + invoices().length + '|' + Object.keys(S.needs).length + '|' + S.at + '|' + Object.keys(S.notstmt).length + '|' + (W._gcSupStmt ? arr(W._gcSupStmt.list()).length : 0) + '|' + ((D.getElementById('gck-navbadge') || { getAttribute: function(){ return ''; } }).getAttribute('data-n'));
   if (sig !== CNT.sig) { CNT.sig = sig; CNT.n = needCount(); }
   if (el.textContent !== String(CNT.n)) el.textContent = String(CNT.n);
   el.classList.toggle('hot', CNT.n > 0);
@@ -281187,12 +281190,13 @@ function needHtml(it){
     (it.sug ? '<div class="gas-sub">Suggested: <b>' + esc(it.sug.label) + '</b>' + (it.sug.why ? ' — ' + esc(it.sug.why) : '') + (it.sug.over ? ' <b style="color:#b91c1c">(more than it owes)</b>' : '') + '</div>' : '') + '</div>';
   if (it.src === 'stmtflag') return h + '<button type="button" class="gas-a go" data-gas-do="confirm">This is a statement for several jobs</button><button type="button" class="gas-a" data-gas-do="notstmt">It is a real separate bill</button></div>';
   if (it.kind === 'check') return h + '<button type="button" class="gas-a go" data-gas-do="confirm">✓ Checked</button></div>';
-  var pick = it.kind === 'pay' ? '<select class="gas-pick" data-gas-pick="inv">' + invOptions(it) + '</select>' : '<select class="gas-pick" data-gas-pick="pid">' + jobOptions('') + '</select>';
+  var own = function(h){ return h.replace('<option value="">', '<option value="~' + esc(it.id) + '">'); };   /*ACCTMATCH: each row's list is its own — a pick never lands on another row */
+  var pick = it.kind === 'pay' ? '<select class="gas-pick" data-gas-pick="inv">' + own(invOptions(it)) + '</select>' : '<select class="gas-pick" data-gas-pick="pid">' + own(jobOptions('')) + '</select>';
   return h + (it.sug && !it.sug.over ? '<button type="button" class="gas-a go" data-gas-do="confirm">✓ Confirm</button>' : '') + '<label class="gas-sub" style="margin:0">Pick another: ' + pick + '</label>' + (it.src === 'qb' || it.src === 'aging' ? '<button type="button" class="gas-a" data-gas-do="dismiss" title="Set it aside (kept, not deleted)">Not needed</button>' : '') + '</div>';
 }
 function autoHtml(e){
   return '<div class="gas-it" data-auto="' + esc(e.id) + '"><div class="t"><b>' + esc(e.title) + '</b><div class="gas-sub">' + esc(e.why) + (e.pid ? ' · job: <b>' + esc(jobName(e.pid)) + '</b>' : '') + ' <span class="gas-tag">' + esc(s(e.at).slice(0, 10)) + '</span></div></div>' +
-    '<button type="button" class="gas-a go" data-gas-do="ok">✓ Looks right</button><label class="gas-sub" style="margin:0">✎ Fix: <select class="gas-pick" data-gas-pick="fix">' + jobOptions('') + '</select></label><button type="button" class="gas-a" data-gas-do="undo">↩ Undo</button></div>';
+    '<button type="button" class="gas-a go" data-gas-do="ok">✓ Looks right</button><label class="gas-sub" style="margin:0">✎ Fix: <select class="gas-pick" data-gas-pick="fix">' + jobOptions('').replace('<option value="">', '<option value="~' + esc(e.id) + '">') /*ACCTMATCH*/ + '</select></label><button type="button" class="gas-a" data-gas-do="undo">↩ Undo</button></div>';
 }
 function lastHtml(){
   if (!LAST) return '';
@@ -281217,16 +281221,18 @@ function draw(){
   if (UI.view === 'upload' && LAST && !LAST.error) UI.tab = 'needs';
   if (UI.view === 'needs' || (UI.view === 'upload' && LAST)) {
     var N = needs(), A = autos(), E = elsewhere();
-    h += '<div class="gas-card" id="gas-needs"><div class="gas-tabs"><button type="button" data-gas-tab="needs" class="' + (UI.tab === 'needs' ? 'on' : '') + '">Needs a match (' + (N.length + E.reduce(function(a, x){ return a + x.n; }, 0)) + ')</button><button type="button" data-gas-tab="auto" class="' + (UI.tab === 'auto' ? 'on' : '') + '">✓ Auto-matched (review) (' + A.length + ')</button>' + (isAdmin() ? '<button type="button" data-gas-tab="senders" class="' + (UI.tab === 'senders' ? 'on' : '') + '">📧 Statement e-mails</button>' : '') + '</div>';
+    h += '<div class="gas-card" id="gas-needs"><div class="gas-tabs"><button type="button" data-gas-tab="needs" class="' + (UI.tab === 'needs' ? 'on' : '') + '">Needs a match (' + (N.length + E.reduce(function(a, x){ return a + x.n; }, 0) + (W._gcAcctMatch ? W._gcAcctMatch.n() : 0) /*ACCTMATCH*/) + ')</button><button type="button" data-gas-tab="auto" class="' + (UI.tab === 'auto' ? 'on' : '') + '">✓ Auto-matched (review) (' + A.length + ')</button>' + (isAdmin() ? '<button type="button" data-gas-tab="senders" class="' + (UI.tab === 'senders' ? 'on' : '') + '">📧 Statement e-mails</button>' : '') + '</div>';
     if (UI.tab === 'auto') h += A.length ? A.slice(0, 200).map(autoHtml).join('') : '<div class="gas-msg">Nothing to review — every automatic match has been checked.</div>';
     else if (UI.tab === 'senders') h += sendersHtml();
     else {
-      h += N.length ? N.slice(0, 300).map(needHtml).join('') : '<div class="gas-msg good">Nothing here needs a match.</div>';
+      var MN = W._gcAcctMatch ? W._gcAcctMatch.rows() : '';   /*ACCTMATCH: the dropped / e-mailed receipts and bills, inline */
+      h += N.length || MN ? MN + N.slice(0, 300).map(needHtml).join('') : '<div class="gas-msg good">Nothing here needs a match.</div>';
       if (E.length) h += '<div class="gas-msg"><b>Also waiting in the other review lists:</b>' + E.map(function(x){ return '<div style="margin-top:6px"><button type="button" class="gas-a" data-gas-else="' + x.k + '">' + esc(x.t) + ' — ' + x.n + '</button></div>'; }).join('') + '</div>';
     }
     if (UI.msg && UI.view === 'needs') h += '<div class="gas-msg' + (UI.msgBad ? ' bad' : ' good') + '" data-gas-msg>' + esc(UI.msg) + '</div>';
     h += '</div>';
   }
+  if (W._gcAcctMatch && (UI.view === 'needs' || UI.view === 'upload')) h = W._gcAcctMatch.top() + h;   /*ACCTMATCH: the drop zone + the progress */
   pn.innerHTML = h; count();
 }
 function sendersHtml(){
@@ -281236,8 +281242,8 @@ function sendersHtml(){
 }
 D.addEventListener('change', function(e){
   var t = e.target; if (!t || !t.closest) return;
-  if (t.id === 'gas-file') { var f = t.files && t.files[0]; t.value = ''; if (f) upload(f); return; }
-  var pk = t.getAttribute && t.getAttribute('data-gas-pick'); if (!pk || !t.value) return;
+  if (t.id === 'gas-file') { var fl = Array.prototype.slice.call(t.files || []), f = fl[0]; t.value = ''; if (W._gcAcctMatch && (fl.length > 1 || (f && W._gcAcctMatch.isPic(f)))) W._gcAcctMatch.many(fl); /*ACCTMATCH*/ else if (f) upload(f); return; }
+  var pk = t.getAttribute && t.getAttribute('data-gas-pick'); if (!pk || !t.value || t.value.charAt(0) === '~') return;   /*ACCTMATCH: the row's own "Pick…" */
   var row = t.closest('[data-need],[data-auto]'); if (!row) return;
   var v = t.value;
   if (pk === 'fix') { var aid = row.getAttribute('data-auto'); fix(aid, v).then(say); return; }
@@ -281265,9 +281271,258 @@ D.addEventListener('click', function(e){
   else if (d === 'ok' && aid) ok(aid).then(say);
   else if (d === 'undo' && aid) undo(aid).then(function(r){ say(r.ok ? { ok: true, note: 'Undone — it is back in Needs a match.' } : r); });
 }, true);
-SI(function(){ if (!D.hidden && root()) paint(); }, 1500);   /* the page only — nothing here reaches the cloud */
+SI(function(){ if (!D.hidden && root()) { paint(); try { if (W._gcAcctMatch) W._gcAcctMatch.tick(); } catch (e) {} } }, 1500);   /* the page only — nothing here reaches the cloud (ACCTMATCH: its progress too) */
 W._gcAcctSimple = { open: open, upload: upload, needs: needs, auto: autos, confirm: confirm, dismiss: dismiss, undo: undo, ok: ok, fix: fix, notStatement: notStatement, pull: pull, paint: paint, draw: draw,
   mailed: mailedStatements, setSenders: setSenders, last: function(){ return LAST; }, state: function(){ return S; }, canUse: canUse, core: CORE, count: function(){ CNT.sig = ''; count(); return CNT.n; } };
 try { console.log('[GC] Accounting, simple: ⬆ Upload from QuickBooks · Needs a match · Auto-matched (review) — _gcAcctSimple (patch ACCTSIMPLE)'); } catch (e) {}
 })(typeof window !== 'undefined' ? window : globalThis, typeof document !== 'undefined' ? document : null);
+</script>
+<script id="gc-patch-acctmatch">
+/*ACCTMATCH*/ /* __GC_PATCH_ACCTMATCH__ — ACCOUNTING: MANY RECEIPTS AT ONCE, EACH ONE ON ITS JOB, THE REST IN NEEDS A MATCH (owner 12/4:
+   "needs a match doesn't work on accounting; when we enter a bunch of files into the CRM they should be uploaded into the CRM,
+   matched if possible; we are sending in receipts etc for Home Depot right now").
+   WHAT WAS WRONG
+     · ⬆ Upload (the one button the office sees) took ONE file (no `multiple`, no photos); a drag-and-drop onto Accounting was not
+       caught (the browser opened the file and left the CRM); 📥 Drop invoices & receipts was folded under More tools.
+     · Needs a match never showed the dropped / e-mailed receipts and bills that need a job: they live in the money mailbox
+       (patch MONEY's 📥 Needs a job), which was only read while the To-Do was on screen — on Accounting the list was always empty.
+     · a pick from the one-tap job list could land on ANOTHER row with the same list (patch PICKLIGHT re-applies the value on a
+       look-alike <select> after the panel redraws).
+   NOW
+     1. ⬆ Upload / drop anywhere on Accounting: many files at once (PDFs, photos, CSV / Excel). QuickBooks reports (CSV / Excel, a
+        QuickBooks invoice PDF, a statement PDF) go through the QuickBooks upload as before, one after the other; every receipt /
+        bill / invoice goes through patch BULKDROP's queue (kept first in the CRM's file store, read, placed — 3 at a time, no
+        pop-up): on its job as a pending Expense (a supplier such as Home Depot — never a sub bill), attached to the QuickBooks /
+        card line it pays, a sub's invoice to ✅ Approvals, or Needs a match. The same file twice (or one that came by e-mail)
+        is skipped. Progress shows on the panel (n of N, what each became).
+     2. NEEDS A MATCH lists them inline: each with the CRM's best job as ONE TAP (✓ Put on <job>), the other likely jobs, a pick
+        list of every open job (and Overhead), 📄 the file, Not ours (set aside, kept). Opening the list reads the money mailbox
+        (at most once a minute; no timer reaches the cloud).
+   API: window._gcAcctMatch = { many(files), drop(files), rows(), n(), sig(), put(id, pid), pull(force), tick(), top(), isPic(f), state() } */
+(function(W, D){
+'use strict';
+if (!D || W.__GC_PATCH_ACCTMATCH__) return; W.__GC_PATCH_ACCTMATCH__ = true;
+var ST = function(f, ms){ return (W.__GC_NATIVE_SETTIMEOUT__ || W.setTimeout).call(W, f, ms || 0); };
+function s(v){ return v == null ? '' : String(v).trim(); }
+function low(v){ return s(v).toLowerCase(); }
+function arr(v){ return Array.isArray(v) ? v.filter(function(x){ return x && typeof x === 'object'; }) : []; }
+function num(v){ var n = parseFloat(s(v).replace(/[$,\s]/g, '')); return isFinite(n) ? n : 0; }
+function esc(v){ return s(v).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function money(v){ return '$' + (Math.round(num(v) * 100) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+function crm(){ return W._crm || {}; }
+function projects(){ return arr(crm().projects).filter(function(p){ return !p.deleted; }); }
+function proj(pid){ return pid ? projects().filter(function(p){ return s(p.id) === s(pid); })[0] || null : null; }
+function poOf(p){ return s(p && (p.autoPO || p.po)); }
+function openJob(p){ return p && !p.archived && !/^(completed?|closed|lost|cancel+ed|dead|archived|void)$/i.test(s(p.status)); }
+function me(){ try { if (typeof W._gcMeUser === 'function') { var u = W._gcMeUser(); if (u) return u; } } catch (e) {} return {}; }
+function myName(){ var u = me(); return s(u.name) || s(u.email).split('@')[0] || 'office'; }
+function viewingAs(){ try { return !!(W._gcVAS && W._gcVAS.active && W._gcVAS.active()); } catch (e) { return false; } }
+/* who may drop and place: the money people (patch BULKDROP / MONEY's rule, by role) */
+function moneyPerson(){ var u = me(); if (viewingAs()) return false; return /^(admin|office)/i.test(s(u.role)) || /office/i.test(s(u.profile)) || low(u.payType) === 'owner'; }
+function AS(){ return W._gcAcctSimple || null; }
+function onAcct(){ return !!D.getElementById('gck-root') && !!(AS() && AS().canUse && AS().canUse()); }
+
+var M = { cur: [], msg: '', bad: false, sorting: 0, qbLeft: 0, lastSig: '', notes: {}, busy: {} };
+
+/* ── the money mailbox (patch MONEY's 📥 Needs a job reads it): read when Accounting / Needs a match opens ── */
+var pulledAt = 0;
+function pull(force){
+  var X = W._gcMoneyMail; if (!X || !X.pull || !X.state || !moneyPerson()) return;
+  var st = X.state() || {}; if (st.loading) return;
+  var last = Math.max(pulledAt, num(st.at));
+  if (last && Date.now() - last < (force ? 10000 : 60000)) return;
+  pulledAt = Date.now();
+  try { Promise.resolve(X.pull()).then(function(){ LC.at = 0; redraw(); }, function(){}); } catch (e) {}
+}
+
+/* ── the files ── */
+function isPic(f){ return /^image\//i.test(s(f && f.type)) || /\.(jpe?g|png|gif|webp|heic|heif|tiff?|bmp)$/i.test(s(f && f.name)); }
+function isPdf(f){ return /pdf/i.test(s(f && f.type)) || /\.pdf$/i.test(s(f && f.name)); }
+function isSheet(f){ return /\.(csv|tsv|xlsx?|txt)$/i.test(s(f && f.name)) || /csv|spreadsheet|excel/i.test(s(f && f.type)); }
+function yieldNow(){ return new Promise(function(r){ ST(r, 0); }); }
+/* a PDF QuickBooks / a supplier statement made (it has text) → the QuickBooks upload; a receipt / bill / scan → the drop queue */
+function pdfKind(f){
+  if (!(f.size < 6e6) || typeof W._gcPdfText !== 'function' || typeof f.arrayBuffer !== 'function') return Promise.resolve('drop');
+  return f.arrayBuffer().then(function(b){ return W._gcPdfText(new Uint8Array(b)); }).then(function(t){
+    var C = W._gcAcctSimpleCore; if (!C || !s(t)) return 'drop';
+    var k = C.detect(t, { pdf: true }); return k === 'statement' || k === 'invoicepdf' ? 'qb' : 'drop';
+  }, function(){ return 'drop'; });
+}
+function drop(files){
+  files = Array.prototype.slice.call(files || []); if (!files.length) return Promise.resolve([]);
+  var B = W._gcBulkDrop;
+  if (!B || !B.add) { say('The receipt reader is not loaded on this screen yet — try again in a moment.', true); return Promise.resolve([]); }
+  if (!moneyPerson()) { say('Dropping receipts and invoices is for admins and the office.', true); return Promise.resolve([]); }
+  return Promise.resolve(B.add(files)).then(function(made){
+    var b = s(arr(made)[0] && arr(made)[0].batch); if (b && M.cur.indexOf(b) < 0) M.cur.push(b);
+    redraw(); return made;
+  });
+}
+/* many files at once (the ⬆ Upload button with several files, a photo, or a drop on Accounting) */
+function many(files){
+  files = Array.prototype.slice.call(files || []).filter(Boolean); if (!files.length) return Promise.resolve();
+  var qb = [], later = [], pics = [], pdfs = [];
+  files.forEach(function(f){ if (isSheet(f)) qb.push(f); else if (isPdf(f)) pdfs.push(f); else pics.push(f); });
+  if (!M.cur.length || !busyNow()) M.cur = [];
+  M.msg = ''; M.sorting = pdfs.length; redraw();
+  var go = pics.length ? drop(pics) : Promise.resolve();
+  /* PDFs: one at a time (a short look at each one's text), the drop queue gets them in small groups so reading starts right away */
+  return go.then(function(){
+    return pdfs.reduce(function(p, f, i){ return p.then(function(){
+      return pdfKind(f).then(function(k){ if (k === 'qb') qb.push(f); else later.push(f); M.sorting = pdfs.length - i - 1;
+        if (later.length >= 5 || (i === pdfs.length - 1 && later.length)) { var g = later.splice(0); return drop(g).then(yieldNow); }
+        return yieldNow(); });
+    }); }, Promise.resolve());
+  }).then(function(){
+    M.sorting = 0; M.qbLeft = qb.length; redraw();
+    var A = AS(); if (!qb.length || !A || !A.upload) return;
+    /* QuickBooks reports: the QuickBooks upload, one after the other */
+    return qb.reduce(function(p, f){ return p.then(function(){ return Promise.resolve(A.upload(f)).then(function(){ M.qbLeft--; }, function(){ M.qbLeft--; }); }); }, Promise.resolve());
+  }).then(function(){ M.qbLeft = 0; redraw(); }, function(e){ M.sorting = 0; M.qbLeft = 0; say('Something went wrong while sorting the files (' + s(e && e.message) + ') — nothing was lost; try the rest again.', true); });
+}
+
+/* ── the progress of what was dropped here ── */
+function myItems(){ var B = W._gcBulkDrop; if (!B || !B.items || !M.cur.length) return []; return B.items().filter(function(x){ return M.cur.indexOf(s(x.batch)) >= 0; }); }
+function busyNow(){ return M.sorting > 0 || M.qbLeft > 0 || myItems().some(function(x){ return x.st !== 'placed'; }); }
+var WORD = { attached: 'attached to the line it pays', subinv: 'sub invoice → ✅ Approvals', expense: 'on its job (expense)', needs: 'needs a match (below)', dup: 'already in the CRM — skipped', error: 'not taken' };
+function top(){
+  var L = myItems(), zone = '<div class="gam-zone" data-gam-do="pick" role="button" tabindex="0">📥 <b>Drop receipts &amp; invoices here</b> — PDFs and photos, as many as you like (or tap to pick). Each one is kept, read and put on its job; anything not certain waits below.</div>';
+  if (!L.length && !M.sorting && !M.qbLeft && !M.msg) return '<div class="gas-card gam-card">' + zone + '</div>';
+  var c = { attached: 0, subinv: 0, expense: 0, needs: 0, dup: 0, error: 0 }, left = 0;
+  L.forEach(function(x){ if (x.st !== 'placed') { left++; return; } var k = x.out ? x.out.k : 'error'; c[k] = (c[k] || 0) + 1; });
+  var done = L.length - left, parts = [];
+  if (c.expense) parts.push(c.expense + ' put on their job' + (c.expense === 1 ? '' : 's') + ' (expense' + (c.expense === 1 ? '' : 's') + ')');
+  if (c.attached) parts.push(c.attached + ' attached to the line' + (c.attached === 1 ? '' : 's') + ' they pay');
+  if (c.subinv) parts.push(c.subinv + ' sub invoice' + (c.subinv === 1 ? '' : 's') + ' → ✅ Approvals');
+  if (c.needs) parts.push(c.needs + (c.needs === 1 ? ' needs' : ' need') + ' a match (below)');
+  if (c.dup) parts.push(c.dup + ' already in the CRM (skipped)');
+  if (c.error) parts.push(c.error + ' not taken');
+  var head = (L.length ? done + ' of ' + L.length + ' file' + (L.length === 1 ? '' : 's') + ' done' : 'Sorting the files') + (M.sorting ? ' · sorting ' + M.sorting + ' more…' : '') + (M.qbLeft ? ' · ' + M.qbLeft + ' QuickBooks file' + (M.qbLeft === 1 ? '' : 's') + ' to read…' : '') + (left ? ' · reading ' + left + '…' : '');
+  var pct = L.length ? Math.round(done * 100 / L.length) : 0;
+  var rows = L.map(function(x){
+    var k = x.st === 'placed' ? (x.out ? x.out.k : 'error') : '', r = x.read || {};
+    var what = r.vendor ? s(r.vendor) + (r.total ? ' · ' + money(r.total) : '') : '';
+    var w = k ? (WORD[k] || k) + (x.out && x.out.why ? ' — ' + s(x.out.why) : '') : (s(x.note) || 'working…');
+    return '<div class="gam-f k-' + esc(k || 'wip') + '"><b>' + esc(x.name) + '</b>' + (what ? ' · ' + esc(what) : '') + '<div class="gas-sub">' + esc(w) + '</div></div>';
+  }).join('');
+  return '<div class="gas-card gam-card" data-gam-top><div class="gas-h"><h2>📥 ' + esc(head) + '</h2>' + (!busyNow() ? '<button type="button" class="gas-a" data-gam-do="hide">Done</button>' : '') + '</div>' +
+    (L.length ? '<div class="gam-bar"><i style="width:' + pct + '%"></i></div>' : '') +
+    (parts.length ? '<div class="gas-msg good" data-gam-sum>' + esc(parts.join(' · ')) + '</div>' : '') +
+    (M.msg ? '<div class="gas-msg' + (M.bad ? ' bad' : ' good') + '" data-gam-msg>' + esc(M.msg) + '</div>' : '') +
+    (L.length ? '<details class="gas-msg" data-gam-each' + (M.each ? ' open' : '') + '><summary>Each file (' + L.length + ')</summary>' + rows + '</details>' : '') + zone + '</div>';
+}
+
+/* ── Needs a match: patch MONEY's 📥 Needs a job, inline ── */
+/* read at most every 2 s (the screen asks often; a place / set-aside reads it again at once) */
+var LC = { at: 0, v: [] };
+function list(fresh){ if (!fresh && LC.at && Date.now() - LC.at < 2000) return LC.v; var v = []; try { v = W._gcMoney && W._gcMoney.needs ? arr(W._gcMoney.needs()) : []; } catch (e) { v = []; } LC.at = Date.now(); LC.v = v; return v; }
+function key(it){ return s(it.k) + ':' + s(it.id); }
+function sugOf(it){
+  var out = [], seen = {}, add = function(pid, why, conf){ pid = s(pid); var p = proj(pid); if (!p || seen[pid] || !openJob(p) && !it.rec) return; seen[pid] = 1; out.push({ pid: pid, name: s(p.name), why: s(why), conf: num(conf) }); };
+  var si = it.rec && it.rec.si;
+  try { var pr = si && W._gcMoney.poRule ? W._gcMoney.poRule(si) : ''; if (pr) add(pr, 'PO ' + s(si.read && si.read.po), 95); } catch (e) {}
+  if (si && si.job && si.job.pid) add(si.job.pid, si.job.why, si.job.conf);
+  if (it.sg && it.sg.pid) add(it.sg.pid, it.sg.why, it.sg.conf);
+  arr(it.top).forEach(function(j){ if (num(j.conf) >= 30) add(j.pid, j.why, j.conf); });
+  return out.slice(0, 3);
+}
+var OPT = { sig: '', html: '' };
+function jobOpts(){
+  var P = projects().filter(openJob), sig = P.length + '|' + (P[0] && P[0].id) + '|' + (P[P.length - 1] && P[P.length - 1].id);
+  if (sig !== OPT.sig) { OPT.sig = sig; OPT.html = P.slice().sort(function(a, b){ return s(a.name).localeCompare(s(b.name)); }).map(function(p){ return '<option value="' + esc(p.id) + '">' + esc((poOf(p) ? 'PO ' + poOf(p) + ' · ' : '') + s(p.name) + (s(p.address) ? ' · ' + s(p.address).split(',')[0] : '')) + '</option>'; }).join(''); }
+  return OPT.html;
+}
+var MAXROWS = 80;
+function rows(){
+  var L = list(); if (!L.length) return '';
+  var html = L.slice(0, MAXROWS).map(function(it){
+    var k = key(it), sg = sugOf(it), f = it.rec && arr(it.rec.files)[0], sub = it.k === 'subinv';
+    var title = s(it.what) + ': ' + s(it.who) + (it.amt ? ' · ' + money(it.amt) : '') + (s(it.at) ? ' · ' + s(it.at).slice(0, 10) : '') + (it.rec && it.rec.via === 'bulk drop' ? ' · dropped in' : it.rec ? ' · e-mailed' : '');
+    var why = sg[0] ? s(it.why).replace(/\s+—\s+suggested: .*$/, '') : s(it.why);   /* the suggestion has its own line */
+    var h = '<div class="gas-it gam-it" data-gam="' + esc(k) + '"><div class="t"><b>' + esc(title) + '</b><div class="gas-sub">' + esc(why) + (f && f.name ? ' <span class="gas-tag">' + esc(f.name) + '</span>' : '') + '</div>' +
+      (sg[0] ? '<div class="gas-sub">Suggested: <b>' + esc(sg[0].name) + '</b>' + (sg[0].why ? ' — ' + esc(sg[0].why) : '') + '</div>' : '') + (M.notes[k] ? '<div class="gas-msg bad" style="padding:4px 0">' + esc(M.notes[k]) + '</div>' : '') + '</div>';
+    if (M.busy[k]) return h + '<span class="gas-sub">Saving…</span></div>';
+    h += sg.map(function(j, i){ return '<button type="button" class="gas-a' + (i === 0 ? ' go' : '') + '" data-gam-do="put" data-pid="' + esc(j.pid) + '">' + (i === 0 ? '✓ Put on ' : '') + esc(j.name) + '</button>'; }).join('');
+    h += '<label class="gas-sub" style="margin:0">' + (sg.length ? 'Another job: ' : 'Pick the job: ') + '<select class="gas-pick" data-gam-pick="1"><option value="~' + esc(k) + '">Pick a job…</option>' + (sub ? '' : '<option value="__oh">Overhead — no job</option>') + jobOpts() + '</select></label>';
+    if (f && f.ref) h += '<button type="button" class="gas-a" data-gam-do="file">📄 File</button>';
+    if (it.k !== 'card') h += '<button type="button" class="gas-a" data-gam-do="skip" title="Set it aside — it is kept, not deleted">Not ours</button>';
+    return h + '</div>';
+  }).join('');
+  if (L.length > MAXROWS) html += '<div class="gas-msg">' + (L.length - MAXROWS) + ' more — they show here as these are placed.</div>';
+  return html;
+}
+function n(){ return list().length; }
+function sig(){ var L = list(); return L.length + ':' + L.slice(0, 5).map(key).join(',') + '|' + JSON.stringify(myItems().map(function(x){ return [x.st, x.out && x.out.k]; })) + '|' + M.sorting + '|' + M.qbLeft + '|' + M.msg; }
+function find(k){ return list(true).filter(function(it){ return key(it) === k; })[0] || null; }
+/* one tap: put it on that job (a receipt / supplier bill → a pending Expense; a sub invoice → ▥ Invoices + ✅ Approvals; a card charge → its job) */
+function put(k, pid){
+  var it = find(k); if (!it) return { ok: false, error: 'That one is not waiting any more.' };
+  var oh = pid === '__oh'; if (!oh && !proj(pid)) return { ok: false, error: 'Pick the job.' };
+  if (M.busy[k]) return { ok: false, error: 'Already saving.' };
+  var r = '', name = oh ? 'Overhead' : s(proj(pid).name);
+  try {
+    if (it.k === 'subinv') { if (oh) return { ok: false, error: 'A sub invoice needs its job.' }; r = W._gcSubInv && W._gcSubInv.place && W._gcSubInv.place(it.id, { pid: pid }) ? 'ok' : ''; }
+    else if (W._gcMoney && W._gcMoney.place) r = W._gcMoney.place(it, oh ? '' : pid, oh);
+  } catch (e) { r = ''; }
+  if (r === 'ok') {
+    try { var po = it.rec && it.rec.si && it.rec.si.read && s(it.rec.si.read.po); if (po && !oh && W._gcMoney.learnPO) W._gcMoney.learnPO(po, pid); } catch (e) {}
+    delete M.notes[k];
+    say('✓ ' + s(it.what) + ' from ' + s(it.who) + (it.amt ? ' (' + money(it.amt) + ')' : '') + ' put on ' + name + (it.k === 'subinv' ? ' — waiting in ✅ Approvals.' : it.k === 'card' ? '.' : ' — a pending expense on the job.'), false);
+    return { ok: true };
+  }
+  return { ok: false, error: r === 'open' ? 'Opened it — finish there.' : 'The CRM is still loading — try again in a moment.' };
+}
+function skip(k){
+  var it = find(k); if (!it) return;
+  try {
+    if (it.k === 'subinv' && W._gcSubInv && W._gcSubInv.dismiss) W._gcSubInv.dismiss(it.id, 'not ours (Needs a match)');
+    else if (W._gcMoneyDone) { W._gcMoneyDone(it.id, { done: true, skip: true, why: 'not ours', at: new Date().toISOString(), by: myName() }); }
+    try { var st = W._gcMoney.state && W._gcMoney.state(); if (st && st.done) st.done[it.id] = { done: true, skip: true }; } catch (e) {}
+  } catch (e) {}
+  say('Set aside (kept, not deleted): ' + s(it.what) + ' from ' + s(it.who) + '.', false);
+}
+function say(t, bad){ M.msg = s(t); M.bad = !!bad; LC.at = 0; redraw(true); }
+/* the panel is drawn by patch ACCTSIMPLE (draw); never while a pick list is open or a job list has the focus */
+function interacting(){ var a = D.activeElement; return !!(D.getElementById('_gcOnePicker') || (a && a.closest && a.closest('#gas-panel') && /^(SELECT|INPUT|TEXTAREA)$/.test(a.tagName))); }
+function redraw(force){ if (!force && interacting()) return; var A = AS(); if (A && A.draw) { M.lastSig = sig(); try { A.draw(); } catch (e) {} } }
+function tick(){ if (!onAcct()) return; var g = sig(); if (g !== M.lastSig && !interacting()) redraw(); }
+
+/* ── events ── */
+D.addEventListener('click', function(e){
+  var t = e.target && e.target.closest ? e.target.closest('[data-gam-do]') : null; if (!t) return;
+  var d = t.getAttribute('data-gam-do');
+  if (d === 'pick') { e.preventDefault(); var fi = D.getElementById('gas-file'); if (fi) fi.click(); return; }
+  if (d === 'hide') { M.cur = []; M.msg = ''; redraw(true); return; }
+  var row = t.closest('[data-gam]'); if (!row) return; var k = row.getAttribute('data-gam');
+  if (d === 'put') { e.preventDefault(); var r = put(k, t.getAttribute('data-pid')); if (!r.ok) { M.notes[k] = r.error; redraw(true); } return; }
+  if (d === 'skip') { skip(k); return; }
+  if (d === 'file') { var it = find(k), f = it && it.rec && arr(it.rec.files)[0]; try { if (f && W._gcOpenRef) W._gcOpenRef(f.ref, f.name); } catch (x) {} }
+}, true);
+D.addEventListener('toggle', function(e){ var t = e.target; if (t && t.getAttribute && t.getAttribute('data-gam-each') != null) M.each = !!t.open; }, true);   /* "Each file" stays open while the files run */
+D.addEventListener('keydown', function(e){ var t = e.target; if ((e.key === 'Enter' || e.key === ' ') && t && t.getAttribute && t.getAttribute('data-gam-do') === 'pick') { e.preventDefault(); t.click(); } }, true);
+D.addEventListener('change', function(e){
+  var t = e.target; if (!t || !t.getAttribute || !t.getAttribute('data-gam-pick')) return;
+  var v = s(t.value); if (!v || v.charAt(0) === '~') return;   /* the row's own "Pick a job…" (each list is its own: a pick never lands on another row) */
+  var row = t.closest('[data-gam]'); if (!row) return; var k = row.getAttribute('data-gam');
+  var r = put(k, v); if (!r.ok) { M.notes[k] = r.error; t.value = '~' + k; redraw(true); }
+}, true);
+/* a drop anywhere on Accounting (not inside another window): the files are taken here — the browser never opens them */
+function dropSpot(e){ return onAcct() && moneyPerson() && !(e.target && e.target.closest && e.target.closest('.gc-bd-ov,.gc-money-ov,.gc-mm-ov,[role="dialog"]')) && e.dataTransfer && Array.prototype.indexOf.call(e.dataTransfer.types || [], 'Files') >= 0; }
+['dragenter', 'dragover'].forEach(function(nm){ D.addEventListener(nm, function(e){ if (!dropSpot(e)) return; e.preventDefault(); try { e.dataTransfer.dropEffect = 'copy'; } catch (x) {} var pn = D.getElementById('gas-panel'); if (pn) pn.classList.add('gam-over'); }, true); });
+D.addEventListener('dragleave', function(e){ if (e.target === D.documentElement || !e.relatedTarget) { var pn = D.getElementById('gas-panel'); if (pn) pn.classList.remove('gam-over'); } }, true);
+D.addEventListener('drop', function(e){
+  if (!dropSpot(e)) return; e.preventDefault(); e.stopPropagation();
+  var pn = D.getElementById('gas-panel'); if (pn) pn.classList.remove('gam-over');
+  var f = e.dataTransfer.files; if (f && f.length) { var A = AS(); if (A && A.open) try { A.open('needs'); } catch (x) {} many(f); }
+}, true);
+
+var css = D.createElement('style'); css.id = 'gam-css';
+css.textContent = '.gam-zone{border:2px dashed #94a3b8;border-radius:10px;background:#f8fafc;padding:14px 12px;margin:10px 12px;font-size:13.5px;color:#334155;cursor:pointer;text-align:center;line-height:1.45}' +
+  '.gam-zone:hover,#gas-panel.gam-over .gam-zone{background:#ecfdf5;border-color:#15803d}#gas-panel.gam-over{outline:3px dashed #15803d;outline-offset:2px}' +
+  '.gam-bar{height:8px;background:#e2e8f0;border-radius:99px;overflow:hidden;margin:8px 12px}.gam-bar i{display:block;height:100%;background:#15803d;transition:width .3s}' +
+  '.gam-f{padding:6px 0;border-top:1px solid #f1f5f9;font-size:12.5px}.gam-f.k-needs .gas-sub{color:#92400e}.gam-f.k-error .gas-sub{color:#b91c1c}.gam-card summary{cursor:pointer;font-weight:700}';
+(D.head || D.documentElement).appendChild(css);
+W._gcAcctMatch = { many: many, drop: drop, rows: rows, n: n, sig: sig, put: put, skip: skip, pull: pull, tick: tick, top: top, isPic: isPic, list: list, state: function(){ return M; } };
+try { console.log('[GC] Accounting: many receipts at once → kept, read, on their jobs; the rest in Needs a match, one tap (patch ACCTMATCH)'); } catch (e) {}
+})(window, typeof document !== 'undefined' ? document : null);
 </script>

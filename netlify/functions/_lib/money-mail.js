@@ -204,14 +204,58 @@ const DROP_KINDS = { sub_invoice: 1, supplier_invoice: 1, receipt: 1, other: 1 }
 function dropId(it){ return 'MM-' + crypto.createHash('sha256').update('bulkdrop|' + (s(it.srcSha) || s(it.sha) || s(it.ref))).digest('hex').slice(0, 16); }
 function num(v){ const n = parseFloat(s(v).replace(/[$,\s]/g, '')); return isFinite(n) ? n : 0; }
 function ymd(v){ const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s(v)); return m ? m[0] : ''; }
+/* patch ACCTMATCH: a store receipt's "PO/JOB NAME:" holds a PO (T601) or a name (RIDGEWAY) — whichever field the reader put it in */
+const PO_LIKE = /^[A-Z]{0,3}-?\d{3,8}[A-Z]?$/;
+function poAndName(r){
+  let po = s(r.po).toUpperCase().replace(/^(P\.?\s?O\.?|JOB)\s*(#|NO\.?|NAME)?\s*[:#/-]?\s*/i, '').trim(), name = s(r.jobName || r.customer);
+  const nameUp = name.toUpperCase().replace(/^(P\.?\s?O\.?|JOB)\s*(#|NO\.?|NAME)?\s*[:#/-]?\s*/i, '').trim();
+  if (!po && PO_LIKE.test(nameUp.replace(/\s+/g, ''))) { po = nameUp.replace(/\s+/g, ''); name = ''; }
+  else if (po && !PO_LIKE.test(po.replace(/\s+/g, '')) && /[A-Z]{3,}/.test(po)) { if (!name) name = s(r.po).replace(/^(p\.?\s?o\.?|job)\s*(#|no\.?|name)?\s*[:#/-]?\s*/i, '').trim(); po = ''; }
+  return { po: po.replace(/\s+/g, '').slice(0, 40), name: name.slice(0, 120) };
+}
 function dropRead(it){
   const r = it.read && typeof it.read === 'object' ? it.read : {}, k = DROP_KINDS[s(it.kind)] ? s(it.kind) : 'other';
-  const total = Math.round(Math.abs(num(r.total)) * 100) / 100;
+  const total = Math.round(Math.abs(num(r.total)) * 100) / 100, pn = poAndName(r);
   return { vendor: s(r.vendor).slice(0, 120), vendorEmail: low(r.vendorEmail).slice(0, 120), invoiceNumber: s(r.invoiceNumber).slice(0, 60), invoiceDate: ymd(r.date || r.invoiceDate), dueDate: ymd(r.dueDate),
-    terms: s(r.terms).slice(0, 60), jobAddress: s(r.jobAddress).slice(0, 200), po: s(r.po).toUpperCase().slice(0, 40), customer: s(r.jobName || r.customer).slice(0, 120),
+    terms: s(r.terms).slice(0, 60), jobAddress: s(r.jobAddress).slice(0, 200), po: pn.po, customer: pn.name,
     lines: (Array.isArray(r.lines) ? r.lines : []).slice(0, 10).map(function(l){ return { desc: s(l && l.desc).slice(0, 120), amount: Math.round(num(l && l.amount) * 100) / 100 }; }),
     subtotal: Math.round(num(r.subtotal) * 100) / 100, tax: Math.round(num(r.tax) * 100) / 100, retainage: 0, total: total,
     isInvoice: k !== 'other', weOwe: k === 'receipt' ? true : r.paid !== true };
+}
+/* patch ACCTMATCH: a dropped file whose bytes are already in the money mailbox (e-mailed to receipts@ / invoices@, or dropped before) */
+function sameFile(list, done, it){
+  const want = [s(it.srcSha), s(it.sha), s(it.ref).replace(/^.*\/|\..*$/g, '')].filter(function(h){ return /^[0-9a-f]{64}$/.test(h); });
+  if (!want.length) return null;
+  return list.find(function(x){ return x && !(done[x.id] && done[x.id].skip) && (Array.isArray(x.files) ? x.files : []).some(function(f){ return f && (want.indexOf(s(f.sha)) >= 0 || want.indexOf(s(f.srcSha)) >= 0 || want.indexOf(s(f.ref).replace(/^.*\/|\..*$/g, '')) >= 0); }); }) || null;
+}
+/* patch ACCTMATCH: the name a store receipt carries (PO/JOB NAME: "Carla Ridgeway", "Ridgeway", "Ann Lake Deck") against the open jobs.
+   The job's WHOLE customer name, one open job, no other street on the receipt → that job (patch BILLMATCH: a customer name is enough).
+   A last name or the job's name, one open job → the first suggestion (a person taps it in Needs a match). */
+const NAME_SKIP = /^(job|name|po|the|and|home|depot|lowes|roof|roofing|house|new|old|demo|reno|remodel|repair|kitchen|bath|deck|job\d*)$/;
+function words(t){ return SI().normName(t).split(' ').filter(function(w){ return w.length >= 3 && !/^\d+$/.test(w); }); }
+function nameMatch(si, read, data){
+  const said = words(read.customer + ' ' + (PO_LIKE.test(s(read.po)) ? '' : s(read.po))); if (!said.length) return;
+  const has = {}; said.forEach(function(w){ has[w] = 1; });
+  const dead = {}; (Array.isArray(data.gc_deleted_projects) ? data.gc_deleted_projects : []).forEach(function(x){ dead[s(x && typeof x === 'object' ? x.id : x)] = 1; });
+  const open = (Array.isArray(data.projects) ? data.projects : []).filter(function(p){ return p && p.id != null && !dead[s(p.id)] && p.deleted !== true && SI().openJob(p); });
+  const custW = function(p){ return words(p.client || p.customer || p.clientName); };
+  const full = open.filter(function(p){ const w = custW(p); return w.length >= 2 && w.every(function(x){ return has[x]; }); });
+  const jobFull = open.filter(function(p){ const w = words(p.name).filter(function(x){ return !NAME_SKIP.test(x); }); return w.length >= 1 && w.every(function(x){ return has[x]; }) && words(p.name).length >= 2; });
+  const last = open.filter(function(p){ const w = custW(p), l = w[w.length - 1]; return !!l && l.length >= 4 && !NAME_SKIP.test(l) && has[l]; });
+  const job = function(p, conf, why, basis){ return { pid: s(p.id), name: s(p.name), address: s(p.address || p.jobAddress), po: s(p.autoPO || p.po), pm: s(p.pm || p.projectManager), conf: conf, why: why, basis: basis || [] }; };
+  const otherStreet = function(p){ return SI().addrVs(read.jobAddress, p) === 'other'; };
+  let pick = null, certain = false;
+  if (full.length === 1 && !otherStreet(full[0])) { pick = job(full[0], 90, 'customer ' + s(full[0].client || full[0].customer) + ' on the receipt', ['customer']); certain = true; }
+  else if (jobFull.length === 1) pick = job(jobFull[0], 75, 'the job\'s name on the receipt ("' + s(read.customer || read.po) + '")');
+  else if (last.length === 1) pick = job(last[0], 70, '"' + s(read.customer || read.po) + '" on the receipt is this job\'s customer (' + s(last[0].client || last[0].customer) + ')');
+  if (!pick) {
+    const many = full.concat(jobFull, last).filter(function(p, i, a){ return a.indexOf(p) === i; }).slice(0, 3);
+    if (many.length) { si.top = many.map(function(p){ return job(p, 55, 'one of the jobs named "' + s(read.customer || read.po) + '"'); }).concat((si.top || []).filter(function(x){ return !many.some(function(p){ return s(p.id) === s(x.pid); }); })).slice(0, 3); }
+    return;
+  }
+  si.top = [pick].concat((si.top || []).filter(function(x){ return s(x.pid) !== pick.pid; })).slice(0, 3);
+  if (certain) { si.job = pick; si.certain = true; si.jobBy = 'customer'; si.route = 'book'; si.why = ''; }
+  else { if (!si.job || !(si.job.conf >= pick.conf)) si.job = pick; si.why = (s(si.why) || 'the job is not certain') + ' — suggested: ' + pick.name + ' (' + pick.why + ')'; }
 }
 async function fromDrop(items, deps){
   deps = deps || {};
@@ -224,7 +268,7 @@ async function fromDrop(items, deps){
   const mailList = list.filter(function(x){ return !(x && done[x.id] && done[x.id].skip); });
   const now = deps.now || Date.now(), at = new Date(now).toISOString(), out = [], add = [];
   for (const it of items) {
-    const id = dropId(it), have = list.find(function(x){ return x && s(x.id) === id; });
+    const id = dropId(it), have = list.find(function(x){ return x && s(x.id) === id; }) || sameFile(list, done, it);   /* patch ACCTMATCH: the same file by e-mail too */
     if (have) { out.push({ id: s(it.id), mmId: id, rec: have, already: true }); continue; }
     const k = DROP_KINDS[s(it.kind)] ? s(it.kind) : 'other', read = dropRead(it), name = s(it.name).slice(0, 160) || 'file';
     const kind = k === 'receipt' || k === 'other' ? 'receipt' : 'sub_invoice';   /* "other" waits in 📥 Needs a job like a receipt (Save on a job / Not ours) */
@@ -238,6 +282,7 @@ async function fromDrop(items, deps){
     let si;
     try { si = await SI().analyze(mail, [{ name: name, type: type, ref: file.ref, hash: file.sha }], { data: data, mailList: mailList.concat(add), selfId: id, kind: kind, payee: k === 'supplier_invoice' ? 'supplier' : '', read: read, now: now, shipText: shipText }); }
     catch (e) { si = { v: 1, route: 'match', why: 'it could not be placed (' + s(e && e.message).slice(0, 80) + ')', read: read, top: [], at: at }; }
+    if (k !== 'other' && si.route === 'match' && read.total > 0 && si.payee !== 'sub') { try { nameMatch(si, read, data); } catch (e) {} }   /* patch ACCTMATCH */
     if (k === 'other') { si.route = 'review'; si.why = 'the CRM could not tell it is an invoice or a receipt'; }
     else if (!(read.total > 0) && si.route !== 'dup') { si.route = 'match'; si.why = 'the amount could not be read'; }
     if (si.read) si.read.lines = (si.read.lines || []).slice(0, 10);
@@ -253,4 +298,4 @@ async function fromDrop(items, deps){
   }
   return { ok: true, results: out };
 }
-module.exports = { fromEmail, seenFile, kindOf, mailId, midKey, cameToOf, sameInvoice, noteCame, receiptAddrs, invoiceAddrs, kindFromWords, fromDrop, dropId, KEY, DONE_KEY: 'gc_mail_money_done' };
+module.exports = { fromEmail, seenFile, kindOf, mailId, midKey, cameToOf, sameInvoice, noteCame, receiptAddrs, invoiceAddrs, kindFromWords, fromDrop, dropId, dropRead, nameMatch, sameFile, KEY, DONE_KEY: 'gc_mail_money_done' };
