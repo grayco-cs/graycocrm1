@@ -174969,7 +174969,7 @@ function apmPaused(x){ var p = false; try { p = !!(W._gcPause && W._gcPause.stat
 function apmConf(r){
   var x = apmItem(r), sends = !!x && /^This sends it to/.test(s(r.approve.what)), sms = !!x && x.channel === 'sms', paused = sends && apmPaused(x), addr = s(x && x.to) || 'the customer';
   var PZ = '⏸ won’t actually be sent — data-entry mode';
-  var h = '<div class="apx-conf"><span>' + esc(r.approve.what || 'Approve this?') + '</span><button type="button" class="apx-b go" data-apx-conf="yes" data-k="' + esc(r.key) + '">✅ Yes, approve</button>'
+  var h = '<div class="apx-conf"><span data-apx-what="' + esc(r.key) + '">' + esc(apm2What(r)) + '</span><button type="button" class="apx-b go" data-apx-conf="yes" data-k="' + esc(r.key) + '">✅ Yes, approve</button>'
     + (paused ? '<span class="apx-paused" data-apx-paused="1">' + PZ + '</span>' : '')
     + '<button type="button" class="apx-b op" data-apx-conf="no" data-k="' + esc(r.key) + '">Cancel</button></div>';
   if (!sends) return h;
@@ -174987,12 +174987,115 @@ try { var apmCss = D.createElement('style'); apmCss.id = 'apx-apprpm-css';
     + '.apx-legend{margin:4px 0 0;padding:0 0 0 18px;font-size:12.5px;color:#374151;line-height:1.45;overflow-wrap:anywhere}'
     + '.apx-paused{display:inline-block;font-size:12px;font-weight:700;color:#92400e;background:#fef3c7;border-radius:6px;padding:3px 6px}';
   (D.head || D.documentElement).appendChild(apmCss); } catch (e) {}
+/* patch APPRPM2 (owner 12/3): the PM for the first e-mail to a new lead ── */
+var A2 = { open: {}, busy: {}, msg: {}, dflt: null, dfltBusy: false, sent: {}, shown: {} };
+function apm2ById(id){ id = s(id); return queue().filter(function(y){ return y && s(y.id) === id; })[0] || null; }
+function apm2Kind(x){ return !!x && s(x.kind) === 'lead_first_contact' && x.channel !== 'sms'; }
+function apm2Ok(r){ if (!r || r.src !== 'queue' || PEND[r.key] || DONE[r.key]) return false; var x = apmItem(r); return !!(x && x.status === 'waiting' && apm2Kind(x) && apmCan()); }
+function apm2Cur(x){ var p = x && x.meta && x.meta.pm; return p && s(p.email) && s(p.name) ? p : null; }
+function apm2Ppl(){ return arr(APM.ppl).filter(function(p){ return p && p.role === 'pm' && s(p.email); }); }   /* by ROLE (pm), never by name */
+function apm2Dflt(x){   /* the CRM's lead-routing default (⚙ Lead settings → Default PM), read once */
+  if (A2.dflt || A2.dfltBusy || !x) return;
+  A2.dfltBusy = true;
+  Promise.resolve(W.fetch('/.netlify/functions/portal', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'approval', op: 'pmdefault', id: s(x.id) }) }))
+    .then(function(r){ return r && r.json ? r.json() : {}; }).then(function(j){ A2.dflt = { pm: j && j.ok && j.pm && s(j.pm.email) ? j.pm : null }; paintBox(); }, function(){ A2.dflt = { pm: null }; })
+    .then(function(){ A2.dfltBusy = false; }, function(){ A2.dfltBusy = false; });
+}
+function apm2Pre(x){   /* not saved yet: the lead's own PM (a PM by role), else the default */
+  var l = apmLead(x), P = apm2Ppl();
+  if (l) { var e = low(l.pmEmail), n = low(l.pm), hit = P.filter(function(p){ return (e && low(p.email) === e) || (!e && n && low(p.name) === n); })[0];
+    if (hit) return { name: s(hit.name), email: low(hit.email), why: 'the lead’s PM' };
+    if (!P.length && s(l.pm) && /@/.test(e)) return { name: s(l.pm), email: e, why: 'the lead’s PM' }; }
+  var d = A2.dflt && A2.dflt.pm; if (d && (!P.length || P.some(function(p){ return low(p.email) === low(d.email); }))) return { name: s(d.name), email: low(d.email), why: 'the default PM for leads' };
+  return null;
+}
+function apm2Pick(x){ var c = apm2Cur(x); return c ? { name: s(c.name), email: low(c.email), saved: true } : apm2Pre(x); }
+function apm2What(r){
+  var w = s(r && r.approve && r.approve.what) || 'Approve this?', x = r && r.src === 'queue' ? apmItem(r) : null;
+  if (!x || !apm2Kind(x) || !/^This sends it to/.test(w) || !apmCan()) return w;
+  var p = apm2Pick(x); return p ? w.replace(/\.\s*$/, '') + ' — ' + p.name + ' will call them.' : w;
+}
+/* ── the one approval door: a PM picked on the card goes on the e-mail before it is approved, and gets the lead after ── */
+function apm2Wrap(){
+  var f = W._gcApprovalAct; if (typeof f !== 'function' || f.__apm2) return;
+  var w = function(id, op, extra){
+    var x = null; try { x = op === 'approve' ? apm2ById(id) : null; } catch (e) {}
+    if (!x || !apm2Kind(x) || x.status !== 'waiting' || !apmCan()) return f.apply(W, arguments);
+    var pk = apm2Pick(x); if (!pk || (!pk.saved && A2.shown[s(id)] !== pk.email)) return f.apply(W, arguments);   /* a preselected PM only when the card showed it */
+    var noSend = !!(extra && extra.noSend);
+    var first = pk.saved ? Promise.resolve({ ok: true }) : Promise.resolve(f.call(W, id, 'setpm', { to: pk.email }));
+    return first.then(function(a){
+      if (!a || !a.ok) return { ok: false, error: 'Could not put ' + pk.name + ' on the e-mail — ' + (s(a && a.error) || 'try again') + '.' };
+      return Promise.resolve(f.call(W, id, op, extra)).then(function(j){ if (j && j.ok) apm2Assign(apm2ById(id) || x, pk, noSend); return j; });
+    });
+  };
+  Object.keys(f).forEach(function(k){ try { w[k] = f[k]; } catch (e) {} });   /* other wrappers' marks stay (they do not wrap twice) */
+  w.__apm2 = true; W._gcApprovalAct = w;
+}
+function apm2Assign(x, pk, noSend){
+  var l = apmLead(x), id = s(x && x.id);
+  if (!l) { toast('👷 ' + pk.name + ' is on the e-mail — the lead is not on Leads yet: send it to them from the lead (📤 Send to PM).'); return; }
+  if (A2.sent[id] || (x.sentToPm && low(x.sentToPm.email) === low(pk.email))) return;   /* sent to them from here already (👷 Send to a PM) */
+  if (!W._gcSendPm || typeof W._gcSendPm.send !== 'function') return;
+  A2.sent[id] = 1;
+  var note = noSend ? 'Approved in ✅ Approvals without the e-mail — please call them.' : 'Their first e-mail is approved: it says you will call them. Please call them.';
+  Promise.resolve(W._gcSendPm.send(l.id, pk.email, note, { deep: true })).then(function(res){
+    res = res || {}; var j = res.j || {};
+    if (!res.sent) { delete A2.sent[id]; toast('⚠ ' + pk.name + ' did not get the lead — ' + (s(res.error) || 'try 📤 Send to PM on the lead') + '.'); return; }
+    toast('👷 ' + (s(j.to) || pk.name) + ' has the lead (' + (j.noCell ? '📵 no cell — they see it in the CRM' : (s(j.say) || 'told')) + ') with the link to it in the CRM.');
+  }, function(e){ warn(e); delete A2.sent[id]; toast('⚠ No signal — send the lead to ' + pk.name + ' from the lead (📤 Send to PM).'); });
+}
+function apm2Set(r, p){
+  var x = apmItem(r), k = r.key; if (!x || A2.busy[k]) return;
+  A2.busy[k] = 1; A2.msg[k] = { t: p ? 'Putting ' + s(p.name) + ' on the e-mail…' : 'Taking the PM off the e-mail…' }; paintBox();
+  Promise.resolve(typeof W._gcApprovalAct === 'function' ? W._gcApprovalAct(s(x.id), 'setpm', { to: p ? low(p.email) : '' }) : null).then(function(a){
+    a = a || {}; delete A2.busy[k];
+    if (a.ok) { delete A2.open[k]; A2.msg[k] = { t: p ? '✓ ' + s(p.name) + ' is on the e-mail — ✉️ The e-mail shows the line.' : '✓ No PM on the e-mail.' }; }
+    else A2.msg[k] = { t: '⚠ ' + (s(a.error) || 'Not saved — try again.'), bad: 1 };
+    fresh(); paintBox(); paintSoon();
+  }, function(e){ warn(e); delete A2.busy[k]; A2.msg[k] = { t: '⚠ No signal — try again.', bad: 1 }; paintBox(); });
+}
+function apm2Box(r, where){
+  if (!apm2Ok(r)) return '';
+  apm2Wrap();
+  var x = apmItem(r), k = r.key, cur = apm2Cur(x), pk = apm2Pick(x), conf = !!CONF[k], open = !!A2.open[k] || (conf && !pk), m = A2.msg[k];
+  if (!APM.ppl && !APM.loading && !APM.err) apmPeople();
+  if (!cur) apm2Dflt(x);
+  if (pk && !cur) A2.shown[s(x.id)] = pk.email; else delete A2.shown[s(x.id)];
+  var h = '<div class="apx-pm2" data-apx-pm2="' + esc(k) + '"><span class="apx-pm2h">👷 PM for this lead:</span> '
+    + (cur ? '<b data-apx-pm2-cur="' + esc(low(cur.email)) + '">' + esc(cur.name) + '</b>'
+      : pk ? '<b data-apx-pm2-pre="' + esc(pk.email) + '">' + esc(pk.name) + '</b> <span class="apx-pm2n">(' + esc(pk.why) + ' — approving puts them on the e-mail)</span>'
+      : '<span class="apx-pm2n">none picked — pick who will call them</span>')
+    + ' ' + apmB(where, r, 'pm2tog', open ? 'close ▴' : (pk ? 'change ▾' : 'pick ▾'), 'op apx-pm2t', function(){ if (A2.open[k]) delete A2.open[k]; else { A2.open[k] = 1; delete A2.msg[k]; } paintBox(); });
+  if (cur && s(cur.line)) h += '<div class="apx-pm2line" data-apx-pm2line="' + esc(k) + '">✉️ The e-mail says: “' + esc(cur.line) + '”</div>';
+  if (open) {
+    h += '<div class="apx-pm2l">';
+    if (A2.busy[k]) h += '<span class="apx-pm2n">Working…</span>';
+    else if (APM.loading) h += '<span class="apx-pm2n">Loading the PMs…</span>';
+    else if (APM.err) h += '<span class="apx-pm2n">' + esc(APM.err) + '</span>' + apmB(where, r, 'pm2retry', '↻ Try again', 'op', function(){ APM.err = ''; apmPeople(); paintBox(); });
+    else if (!apm2Ppl().length) h += '<span class="apx-pm2n">No one on staff has the Project Manager role.</span>';
+    else apm2Ppl().forEach(function(p, i){ var on = pk && low(pk.email) === low(p.email);
+      h += apmB(where, r, 'pm2_' + i, s(p.name) + (on ? ' ✓' : '') + (p.hasCell ? '' : ' 📵'), (on ? 'go' : 'op') + ' apx-pm2p', function(){ apm2Set(r, p); }, ' data-apx-pm2p="' + esc(low(p.email)) + '" title="' + esc(p.hasCell ? 'Gets the GrayCo text when this is approved' : 'No cell on file — they get the e-mail and see it in the CRM') + '"'); });
+    if (cur && !A2.busy[k]) h += apmB(where, r, 'pm2none', 'No PM on the e-mail', 'op', function(){ apm2Set(r, null); });
+    h += '<span class="apx-pm2n apx-pm2w">When it is approved (sent or not) the lead goes to that PM: their GrayCo text / e-mail with the link to the lead in the CRM. Nothing else goes to the customer.</span></div>';
+  }
+  if (m) h += '<div class="apx-pm2msg' + (m.bad ? ' bad' : '') + '" data-apx-pm2msg="' + esc(k) + '">' + esc(m.t) + '</div>';
+  return h + '</div>';
+}
+try { var apm2Css = D.createElement('style'); apm2Css.id = 'apx-apprpm2-css';
+  apm2Css.textContent = '.apx-pm2{margin-top:6px;padding:7px 8px;border:1px solid #d9f99d;border-radius:9px;background:#f7fee7;font-size:13px;color:#1f2937;box-sizing:border-box;max-width:100%;overflow-wrap:anywhere}'
+    + '.apx-pm2h{font-weight:700;color:#3f6212}.apx-pm2n{font-size:12px;color:#4b5563}.apx-pm2t{min-height:32px;padding:4px 10px}'
+    + '.apx-pm2l{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:6px}.apx-pm2l .apx-b{min-height:40px}.apx-pm2w{display:block;width:100%}'
+    + '.apx-pm2line{margin-top:5px;font-size:12.5px;color:#14532d;background:#fff;border:1px dashed #bbf7d0;border-radius:7px;padding:4px 7px}'
+    + '.apx-pm2msg{margin-top:5px;font-size:13px;color:#166534}.apx-pm2msg.bad{color:#b45309}';
+  (D.head || D.documentElement).appendChild(apm2Css); } catch (e) {}
+try { apm2Wrap(); } catch (e) {}
 function btns(r, where){
   r = adRow(r);   /* patch APPRDOC: Open … = the file */
   var h = '';
   if (r.approve && PEND[r.key]) return '<div class="apx-bs"><span class="apx-okmsg">✓ Approved</span><button type="button" class="apx-b op" data-apx-undo="' + esc(r.key) + '">↩ Undo</button></div>';
   if (DONE[r.key]) return '<div class="apx-bs"><span class="apx-okmsg' + (DONE[r.key].ok ? '' : ' bad') + '">' + (DONE[r.key].ok ? '✓ Approved' : '⚠ That did not go through — try again') + '</span></div>';
-  if (r.approve && CONF[r.key]) return apmConf(r) /* patch APPRPM */ + (r.doc ? '<div class="apx-bs">' + (function(){ var k = where + '|' + r.key + '|doc'; ACTS[k] = r.doc.f; return '<button type="button" class="apx-b dc" data-apx-act="' + esc(k) + '">' + esc(r.doc.l) + '</button>'; })() + '</div>' : '');
+  if (r.approve && CONF[r.key]) return apmConf(r) /* patch APPRPM */ + apm2Box(r, where) /* patch APPRPM2 */ + (r.doc ? '<div class="apx-bs">' + (function(){ var k = where + '|' + r.key + '|doc'; ACTS[k] = r.doc.f; return '<button type="button" class="apx-b dc" data-apx-act="' + esc(k) + '">' + esc(r.doc.l) + '</button>'; })() + '</div>' : '');
   function b(kind, o, cls){ if (!o) return ''; var k = where + '|' + r.key + '|' + kind; ACTS[k] = o.f; return '<button type="button" class="apx-b ' + cls + '" data-apx-act="' + esc(k) + '">' + esc(o.l) + '</button>'; }
   /* patch DENY: the "why?" box in place of the buttons, and ✕ Deny next to Approve */
   if (NOTEBOX[r.key]) {   /* patch APXNOTE: the note box */
@@ -175025,7 +175128,7 @@ function btns(r, where){
   h += b('view', r.view, 'dc');   /* patch APPRDOC */
   h += b('doc', r.doc, 'dc');
   h += apmBtn(r, b);   /* patch APPRPM */
-  return '<div class="apx-bs">' + h + '</div>' + apmBox(r, where);
+  return '<div class="apx-bs">' + h + '</div>' + apmBox(r, where) + apm2Box(r, where);   /* patch APPRPM2 */
 }
 /* patch APPRDOC — the document on the card: find it, show it beside the card, attach one where none is there */
 var AD = { pdfs: {}, pdfAt: 0, docs: [], docAt: 0, local: {}, lineLocal: {}, set: null, setAt: 0 };
@@ -181564,7 +181667,7 @@ function speedChip(l){
 }
 function plansOf(l){
   var it = inboxOf(l) || {}, files = [], links = [], seen = {};
-  arr(l.files).concat(arr(it.files)).forEach(function(f){ if (f && s(f.ref) && f.kind !== 'email' && !seen[f.ref]) { seen[f.ref] = 1; files.push(f); } });
+  arr(l.files).concat(arr(it.files)).concat(arr(l.docs)).forEach(function(f){ if (f && s(f.ref) && f.kind !== 'email' && !seen[f.ref])   /* patch APPRPM2: + the lead's own documents */ { seen[f.ref] = 1; files.push(f); } });
   var byUrl = {};
   arr(it.plansLinks).concat(arr(l.plansLinks)).concat(s(l.plansLink) ? [{ url: l.plansLink, label: 'Plans' }] : []).forEach(function(x){ var u = s(x && x.url); if (!/^https?:\/\//.test(u)) return; if (!byUrl[u]) { byUrl[u] = Object.assign({}, x); links.push(byUrl[u]); } else { var y = byUrl[u]; if (!y.why && x.why) y.why = x.why; if (!y.stored && x.stored) y.stored = x.stored; if (!y.label && x.label) y.label = x.label; } });
   return { files: files, links: links };
@@ -260390,11 +260493,11 @@ function roleTxt(r){ return { pm: 'PM', estimator: 'Estimator', owner: 'Owner', 
 
 /* ── 1. 📤 send ── */
 var S = { pick: '', sel: '', note: '', busy: false, msg: '', res: {}, trail: {}, trailAt: {}, trailBusy: {}, open: '' };
-function send(id, email, note){
+function send(id, email, note, opt){   /* patch APPRPM2: opt.deep — the CRM link to the lead in their text / e-mail */
   var l = byId(id); if (!l) return Promise.resolve(note0({ id: id, error: 'no lead' }));
   if (!canSend()) return Promise.resolve(note0({ id: id, error: 'Only the office or an admin sends leads to a PM.' }));
   var snap = { id: l.id, inboxId: l.inboxId, name: l.name, title: l.title, contactName: l.contactName, contact: l.contact, phone: l.phone, address: l.address, city: l.city, source: l.source, leadSource: l.leadSource, lsaCheck: l.lsaCheck, leadExtra: l.leadExtra, stage: l.stage, websiteLead: l.websiteLead, origin: l.origin, leadKind: l.leadKind, type: l.type };
-  return api('POST', 'sendpm=1', { leadId: l.id, to: email, note: s(note).slice(0, 300), lead: JSON.parse(JSON.stringify(snap)) }).then(function(j){
+  return api('POST', 'sendpm=1', { leadId: l.id, to: email, note: s(note).slice(0, 300), lead: JSON.parse(JSON.stringify(snap)), deep: !!(opt && opt.deep) }).then(function(j){
     if (!j || !j.ok) return note0({ id: id, error: s(j && j.error) || 'Could not send — try again.' });
     var at = s(j.at) || nowIso(), field = j.role === 'estimator' ? 'estimator' : 'pm', was = s(l[field]) || s(l.pm || l.estimator);
     return save(l.id, function(x){
