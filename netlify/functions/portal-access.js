@@ -412,7 +412,7 @@ exports._papers = { bidPapersToCrm: function(){ return bidPapersToCrm.apply(null
 
 /* ── rate limits (per warm instance) ───────────────────────────────────────── */
 const hits = new Map();
-const LIMITS = { pub: { req: 120, bad: 10 }, signin: { req: 12, bad: 10 }, verify: { req: 25, bad: 10 }, app: { req: 600, bad: 20 }, bid: { req: 40, bad: 20 }, sched: { req: 60, bad: 20 }, pw: { req: 300, bad: 300 }, invmk: { req: 20, bad: 20 }, signup: { req: 6, bad: 10 }, suconf: { req: 20, bad: 10 } };   /* signup / suconf: the public sign-up and its confirm (patch PORTALSIGNUP) */   /* invmk: p-invoice-make send (patch SUBINVMAKE) */   /* pw: password sign-in, no lock-out for people (patch PWNOLOCK) */   /* sched: p-sched save / cancel (patch SUBSCHED) */   /* bid: p-bid-save (patch SUBBIDS) */
+const LIMITS = { addr: { req: 20, bad: 5 }, addrcode: { req: 6, bad: 10 }, pub: { req: 120, bad: 10 }, signin: { req: 12, bad: 10 }, verify: { req: 25, bad: 10 }, app: { req: 600, bad: 20 }, bid: { req: 40, bad: 20 }, sched: { req: 60, bad: 20 }, pw: { req: 300, bad: 300 }, invmk: { req: 20, bad: 20 }, signup: { req: 6, bad: 10 }, suconf: { req: 20, bad: 10 } };   /* signup / suconf: the public sign-up and its confirm (patch PORTALSIGNUP) */   /* invmk: p-invoice-make send (patch SUBINVMAKE) */   /* pw: password sign-in, no lock-out for people (patch PWNOLOCK) */   /* sched: p-sched save / cancel (patch SUBSCHED) */   /* bid: p-bid-save (patch SUBBIDS) */
 function ipOf(event){ return s(gcHeader(event, 'x-nf-client-connection-ip') || gcHeader(event, 'x-forwarded-for').split(',')[0] || gcHeader(event, 'client-ip') || 'unknown'); }
 function limited(ip, kind){
   const L = LIMITS[kind] || LIMITS.pub, key = kind + '|' + ip, now = Date.now();
@@ -736,6 +736,85 @@ async function subResetMail(email){
       es ? 'Toque el botón para elegir una contraseña nueva (sirve una vez). Luego entre en portal.grayco-cs.com con su correo y la contraseña nueva.'
          : 'Tap the button to choose a new password (the link works once). Then sign in at portal.grayco-cs.com with your e-mail and the new password.',
       '', { href: link, label: es ? 'Elegir una contraseña nueva' : 'Choose a new password' })); });
+}
+/* ── patch ESTFLOW: sign in with the JOB ADDRESS + one proof (owner 12/4: "customers can sign in with their address and their job will
+   already be in there, no approval needed"). _lib/addrsign.js has the rules: the address (number + street, loosely) AND the last 4 of
+   the phone on file, or a code sent to the contact on file; the link / QR is the third proof (action 'open'). Same answer whether or not
+   the address is on file; per internet address (LIMITS.addr / addrcode) and per typed address (5 wrong in 30 min → wait) limits; every
+   try logged (service-only gc_lead_inbox_kv "gc_portal_addr_log"). On success: the job's portal link is made if it never had one
+   (link only — nothing is sent; never when staff turned it off) and the person sees only their own jobs. ── */
+function AS(){ return require('./_lib/addrsign.js'); }
+const ADDR_BAD = new Map();
+function addrBlocked(k){ const h = ADDR_BAD.get(k ? k.id : '-'); return !!(h && Date.now() - h.start < 30 * 60e3 && h.n >= 5); }
+function addrBad(k){ const id = k ? k.id : '-', now = Date.now(); let h = ADDR_BAD.get(id); if (!h || now - h.start > 30 * 60e3) { h = { start: now, n: 0 }; ADDR_BAD.set(id, h); } h.n++; if (ADDR_BAD.size > 5000) ADDR_BAD.delete(ADDR_BAD.keys().next().value); }
+async function addrLog(row){
+  row = Object.assign({ at: new Date().toISOString() }, row);
+  try { console.log('[portal-access] address sign-in', JSON.stringify(row)); } catch (e) {}
+  try {
+    const K = 'gc_portal_addr_log';
+    const cur = await dbGet('gc_lead_inbox_kv', 'select=value&key=' + eq(K));
+    let l = cur[0] ? cur[0].value : []; if (typeof l === 'string') { try { l = JSON.parse(l); } catch (e) { l = []; } }
+    l = (Array.isArray(l) ? l : []).concat([row]).slice(-500);
+    await dbPost('gc_lead_inbox_kv?on_conflict=key', { key: K, value: l, updated_at: row.at }, 'resolution=merge-duplicates,return=minimal');
+  } catch (e) {}
+}
+/* the job(s) at the address get their portal link if they never had one (a link staff turned off stays off) */
+async function addrLinks(data, jobs){
+  const C = require('./portal.js')._core, out = [];
+  for (const p of jobs) {
+    try { if (C.jaAllows && !C.jaAllows(data, p, 'portalLink')) continue; } catch (e) {}
+    const rows = await dbGet('gc_portal', 'select=token,revoked&project_id=' + eq(p.id));
+    if (rows.some(function(r){ return r.revoked === false; })) { out.push(s(p.id)); continue; }
+    if (rows.length) continue;
+    try { if (await C.createFor(s(p.id), 'portal sign-in by address (ESTFLOW)')) out.push(s(p.id)); } catch (e) {}
+  }
+  return out;
+}
+async function addrSession(data, jobs, ident, app){
+  const ok = await addrLinks(data, jobs); if (!ok.length) return null;
+  const m = await customerMatch(data, ident, true); if (!m || !m.links.length) return null;
+  return { ok: true, kind: 'customer', session: await sessionCreate('customer', hmac(ident.key), null, m.links, app === true ? APP_DAYS : 0) };
+}
+async function addrSignin(body, ip){
+  const t0 = Date.now(), A = AS(), k = A.key(body.address), bad = Fail(401, A.SAY);
+  if (addrBlocked(k)) { await addrLog({ ok: false, how: 'last4', addr: A.masked(k), ip: hmac(ip).slice(0, 12), why: 'too many tries for this address' }); await padTo(t0); throw Fail(429, 'Too many tries for that address. Wait a little, or ask for a code.'); }
+  const data = await crmData(true), jobs = A.jobsAt(liveProjects(data), k);
+  const phone = jobs.length ? A.phoneByLast4(jobs, data.customers, body.last4) : '';
+  const r = phone ? await addrSession(data, jobs.filter(function(p){ return A.phonesOf(p, data.customers).indexOf(phone) > -1; }), { kind: 'phone', value: phone, key: 'p:' + phone }, body.app) : null;
+  await addrLog({ ok: !!r, how: 'last4', addr: A.masked(k), ip: hmac(ip).slice(0, 12), why: r ? 'signed in' : !k ? 'not an address' : !jobs.length ? 'no job at that address' : !phone ? 'last 4 did not match' : 'no portal link (turned off)' });
+  if (!r) { addrBad(k); await padTo(t0); throw bad; }
+  await padTo(t0);
+  return r;
+}
+async function addrCodeStart(body, ip){
+  const t0 = Date.now(), A = AS(), k = A.key(body.address);
+  if (!k) throw Fail(400, 'Type the street number and street name, e.g. 12 Sample St.');
+  const ident = hmac('a:' + k.id);
+  const recent = await dbGet('gc_portal_code', 'select=id&ident=' + eq(ident) + '&created_at=gt.' + encodeURIComponent(new Date(Date.now() - 3600e3).toISOString()));
+  if (recent.length >= 5) { await addrLog({ ok: false, how: 'code-start', addr: A.masked(k), ip: hmac(ip).slice(0, 12), why: 'five codes this hour' }); await padTo(t0); return SAME; }
+  const data = await crmData(true), jobs = A.jobsAt(liveProjects(data), k), c = A.contactOf(jobs, data.customers);
+  let sent = '';
+  if (jobs.length && (c.phone || c.email)) {
+    const code = String(crypto.randomInt(0, 1e6)).padStart(6, '0'), rid = newId('C');
+    await dbPost('gc_portal_code', { id: rid, purpose: 'signin', ident: ident, code_hash: hmac(rid + ':' + code), link_token: null, sub_id: null, expires_at: new Date(Date.now() + CODE_MIN * 60e3).toISOString(), tries: 0, ip: clip(ip, 60) });
+    const L = MAIL.en;   /* a code the customer asked for this moment (custquiet 'reply' — like every sign-in code) */
+    if (c.phone && textReady()) { await require('./_lib/custquiet.js').run('reply', () => sendText(c.phone, 'GrayCo Portal code: ' + code + ' (10 min)')); sent = 'text'; }
+    else if (c.email) { await require('./_lib/custquiet.js').run('reply', () => sendMail(c.email, L.codeSubj, mailHtml(L.codeHead, L.codeBody, code))); sent = 'e-mail'; }
+  }
+  await addrLog({ ok: !!sent, how: 'code-start', addr: A.masked(k), ip: hmac(ip).slice(0, 12), why: sent ? 'code sent by ' + sent : !jobs.length ? 'no job at that address' : 'no contact on file' });
+  await padTo(t0);
+  return SAME;
+}
+async function addrCodeVerify(body, ip){
+  const t0 = Date.now(), A = AS(), k = A.key(body.address), bad = Fail(401, 'That code is not right or has run out. Ask for a new one.');
+  if (!k) { await padTo(t0); throw bad; }
+  const row = await codeCheck('a:' + k.id, body.code, 'signin');
+  const data = row ? await crmData(true) : null, jobs = row ? A.jobsAt(liveProjects(data), k) : [], c = row ? A.contactOf(jobs, data.customers) : {};
+  const ident = c.phone ? { kind: 'phone', value: c.phone, key: 'p:' + c.phone } : c.email ? { kind: 'email', value: c.email, key: 'e:' + c.email } : null;
+  const r = ident ? await addrSession(data, jobs, ident, body.app) : null;
+  await addrLog({ ok: !!r, how: 'code', addr: A.masked(k), ip: hmac(ip).slice(0, 12), why: r ? 'signed in' : row ? 'no portal link (turned off)' : 'wrong or old code' });
+  if (!r) { await padTo(t0); throw bad; }
+  return r;
 }
 async function padTo(t0, extra){ const w = 700 + (extra || 0) + Math.floor(Math.random() * 120) - (Date.now() - t0); if (w > 0) await sleep(w); }   /* extra: patch PWNOLOCK's short pause after many wrong passwords */
 async function codeCheck(identKey, code, purpose, extraQs){
@@ -2649,6 +2728,18 @@ exports.handler = async function (event) {
       if (limited(ip, 'suconf')) return reply(429, { ok: false, error: 'Too many tries. Wait a few minutes.' });
       try { return reply(200, await SUL().confirm(body, ip, suDeps())); } catch (e) { noteBad(ip, 'suconf'); throw e; }
     }
+    if (action === 'addr-signin') {   /* patch ESTFLOW: job address + the last 4 of the phone on file */
+      if (limited(ip, 'addr')) { await sleep(MIN_FAIL_MS); return reply(429, { ok: false, error: 'Too many tries. Wait a few minutes, or ask for a code.' }); }
+      try { return reply(200, await addrSignin(body, ip)); } catch (e) { noteBad(ip, 'addr'); throw e; }
+    }
+    if (action === 'addr-code-start') {   /* patch ESTFLOW: a code to the phone / e-mail on file for the job at that address (always the same answer) */
+      if (limited(ip, 'addrcode')) return reply(429, { ok: false, error: 'Too many tries. Wait a few minutes.' });
+      return reply(200, await addrCodeStart(body, ip));
+    }
+    if (action === 'addr-code-verify') {
+      if (limited(ip, 'verify')) return reply(429, { ok: false, error: 'Too many tries. Wait a few minutes.' });
+      try { return reply(200, await addrCodeVerify(body, ip)); } catch (e) { noteBad(ip, 'verify'); throw e; }
+    }
     if (action === 'signin-start') {
       if (limited(ip, 'signin')) return reply(429, { ok: false, error: 'Too many tries. Wait a few minutes.' });
       return reply(200, await signinStart(body, ip));
@@ -2732,6 +2823,7 @@ exports._core = { msgInsert: function(){ return msgInsert.apply(null, arguments)
 exports._a2hs = { mailHtml: mailHtml, MAIL: MAIL };   /* patch A2HS: tests (the home-screen tip in the sub link / approval e-mails) */
 exports._portalpol = { CMN: CMN, questionsFor: questionsFor, custMsgNotify: custMsgNotify };   /* patch PORTALPOL: tests */
 exports._docver = { subDocPick: subDocPick };
+exports._addr = { reset: function(){ ADDR_BAD.clear(); hits.clear(); kvCache = null; }, signin: function(b, ip){ return addrSignin(b, ip || 'test'); } };   /* patch ESTFLOW: tests */
 exports._subjobs = { rowLive: rowLive, subOnJob: subOnJob, schedSubPids: schedSubPids, schedOnJob: schedOnJob, rowIsSub: rowIsSub, subAliasIds: subAliasIds, previewAllowed: previewAllowed, cPreviewAllowed: cPreviewAllowed, previewRole: previewRole, custPreviewRole: custPreviewRole, previewOf: function(t, k){ return previewOf(t, k); }, weekendCT: weekendCT, PREVIEW_READ: PREVIEW_READ, CPREVIEW_READ: CPREVIEW_READ };   /* patch SUBJOBS: tests */   /* patch PORTALDOCS: tests */
 exports._sched = { schedFor: schedFor, bidJobsFor: bidJobsFor };
 exports._schedMissed = async function(){ const data = await crmData(true); return SY().missedRun(syDeps(data)); };   /* patch SCHEDSYNC: the 15-minute clock's "no check-in by noon on a confirmed day" */   /* patch VOICESCHED: tests · BIDLIST */

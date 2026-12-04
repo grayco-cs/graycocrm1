@@ -1709,6 +1709,10 @@ async function revokeFor(pid){
 function baseUrl(event){
   const env = s(process.env.PORTAL_BASE_URL).replace(/\/$/, '');
   if (/^https:\/\//.test(env)) return env;
+  /* patch ESTFLOW (12/4): the customer's link and QR always use the portal's own address (the proposal says "sign in at
+     portal.grayco-cs.com"; netlify.toml serves the portal page there and the #t= code stays in the browser). The CRM's address only
+     when the portal address is turned off (PORTAL_HOST_OFF=1). */
+  if (s(process.env.PORTAL_HOST_OFF) !== '1') return GC_PORTAL_ORIGIN;
   const allowed = (process.env.SITE_ORIGIN || GC_DEFAULT_ORIGINS).split(',').map(function(x){ return x.trim().replace(/\/$/, ''); }).filter(Boolean);
   const origin = gcHeader(event || {}, 'origin').replace(/\/$/, '');
   return allowed.indexOf(origin) > -1 ? origin : allowed[0];
