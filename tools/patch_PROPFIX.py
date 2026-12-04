@@ -454,6 +454,9 @@ def apply(t, edits, label):
     for src, old, new in edits:
         if new in t:
             continue
+        mark = [ln for ln in new.split('\n') if 'patch PROPFIX' in ln and ln not in old and len(ln) > 60]
+        if mark and mark[0] in t:   # its own marker line is there: done, even if a later patch edited lines inside the block (e.g. LEADSRC2)
+            continue
         n = t.count(old)
         assert n == 1, 'PROPFIX anchor found %d times in %s: %r' % (n, label, old[:90])
         t = t.replace(old, new); done += 1
