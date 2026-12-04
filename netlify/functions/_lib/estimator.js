@@ -49,6 +49,7 @@ function decide(people, setting){
   if (!setPerson && EMAIL.test(setEmail) && !by[setEmail]) setPerson = { email: setEmail, name: s(setting.name), role: '', profile: '', active: true, unlisted: true };
   const pick = (p, source) => ({ name: p.name || (setting && s(setting.name)) || p.email, email: p.email, found: true, source, ambiguous: false, none: false,
     candidates: ests.map(x => ({ name: x.name, email: x.email })), admins, warning: '' });
+  if (setPerson && !setPerson.unlisted) return pick(setPerson, 'setting');   /* patch ESTPICK (owner 12/4): an admin's pick wins over the role */
   if (ests.length === 1) return pick(ests[0], 'role');
   if (ests.length > 1) {
     if (setPerson && isEst(setPerson)) return pick(setPerson, 'setting');

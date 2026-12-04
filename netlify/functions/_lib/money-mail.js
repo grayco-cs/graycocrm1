@@ -147,6 +147,7 @@ async function fromEmail(mail, kind, deps){
     try { data = deps.crmData ? (await deps.crmData()) || {} : {}; } catch (e) { data = {}; }
     try { rec.si = await SI().analyze(mail, keep, { data: data, mailList: list.filter(function(x){ return !(x && done[x.id] && done[x.id].skip); }), selfId: id, ai: deps.ai, fetch: deps.fetch, driveExport: deps.driveExport, now: deps.now, kind: kind }); }
     catch (e) { rec.si = { v: 1, route: 'match', why: 'it could not be read (' + s(e && e.message).slice(0, 80) + ')', read: {}, top: [], at: rec.at }; }
+    if (rec.si && rec.si.kind === 'client_invoice' && kind === 'sub_invoice') { kind = 'client_invoice'; rec.kind = kind; }   /* patch PMINV: a PM's own GrayCo invoice */
     if (rec.si && rec.si.forwardedBy) { rec.forwardedBy = rec.si.forwardedBy; rec.from = rec.si.fromEmail || rec.from; rec.fromName = rec.si.fromName || rec.fromName; }
   }
   /* patch POGUARD: a receipt's PO — in the subject, the e-mail or on the receipt, in ANY job PO format ("PO-2026-0012", "K729",

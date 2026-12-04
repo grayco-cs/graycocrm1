@@ -582,7 +582,18 @@ async function analyze(mail, files, deps){
     job = Object.assign(sc, { conf: Math.max(97, sc.conf), why: 'PO ' + s(pj.autoPO || pj.po) + ' on the invoice' + (sc.why && !/^PO /.test(sc.why) ? ' · ' + sc.why : '') });
     jm.top = [job].concat(arr(jm.top).filter(function(x){ return x.pid !== job.pid; })).slice(0, 3); jm.certain = true; how = 'po';
   }
-  let payKind = deps.kind === 'receipt' ? 'supplier' : deps.kind === 'client_invoice' ? 'client' : payeeKind(sub ? payees.find(function(x){ return s(x.id) === sub.id; }) : null, read.vendor || who.name);
+  /* patch PMINV (owner 12/4: "PMs send invoices they made on their phone to invoices@ — match the correct job for him"): a GrayCo
+     person (an @grayco-cs.com sender, not forwarding someone else's bill) sending an invoice GrayCo issued (GrayCo is the vendor
+     on the paper) is a CLIENT invoice, never a bill to pay. Its job: the customer / job name on the paper, close spellings too
+     ("Annadale" = "Annandale"), the sender's own jobs first. */
+  const staffSent = /@grayco-cs\.com$/.test(low(mail.from && mail.from.email)) && (!fw || /@grayco-cs\.com$/.test(low(fw.email)));
+  const ourPaper = /gray\s*co\b/i.test(s(read.vendor)) && !(sub && sub.conf >= 80 && !/gray\s*co/i.test(s(sub.name)));
+  const pmClient = deps.kind !== 'receipt' && staffSent && ourPaper;
+  if (pmClient && !jm.certain) {
+    const pj2 = pmJob(data, read, who, hay);
+    if (pj2) { job = pj2; jm.top = [job].concat(arr(jm.top).filter(function(x){ return x.pid !== job.pid; })).slice(0, 3); jm.certain = true; how = 'pm'; }
+  }
+  let payKind = pmClient ? 'client' : deps.kind === 'receipt' ? 'supplier' : deps.kind === 'client_invoice' ? 'client' : payeeKind(sub ? payees.find(function(x){ return s(x.id) === sub.id; }) : null, read.vendor || who.name);
   /* patch BULKDROP: the reader said "a supplier's bill" — a supplier unless the payee is a sub on the CRM's list (isSub true) */
   if (deps.payee === 'supplier' && payKind === 'sub' && !(sub && sub.conf >= 80 && (payees.find(function(x){ return s(x.id) === sub.id; }) || {}).isSub === true)) payKind = 'supplier';
   if (!jm.certain && payKind === 'sub' && sub && sub.conf >= 80) {
@@ -613,7 +624,7 @@ async function analyze(mail, files, deps){
   else if (!jm.certain && jm.twoJobs) { route = 'match'; why = 'the invoice names two job addresses (' + arr(jm.top).map(function(x){ return s(x.name); }).join(' / ') + ') — pick the job once; the CRM learns where this vendor prints it'; }   /* patch SHIPTO */
   else if (!jm.certain) { route = 'match'; why = job ? 'the job is not certain (best ' + job.conf + '%: ' + job.why + ')' : 'no job matched' + (read.po ? ' (PO "' + read.po + '" is not a CRM job)' : '') + (read.jobAddress ? ' "' + read.jobAddress + '"' : ''); }
   else if (payKind === 'sub' && (!sub || sub.conf < 80)) { route = 'match'; why = 'the sub is not on the CRM\'s sub list' + (read.vendor ? ' ("' + read.vendor + '")' : ''); }
-  return { v: 1, route: route, why: why, src: src, payee: payKind, kind: deps.kind || 'sub_invoice', jobBy: jm.certain ? how || 'match' : '', file: used ? { name: s(used.name), kind: used.kind, ref: s(used.ref), link: s(used.link) } : null,
+  return { v: 1, route: route, why: why, src: src, payee: payKind, kind: pmClient ? 'client_invoice' : deps.kind || 'sub_invoice', pmSent: pmClient ? who.email : '', jobBy: jm.certain ? how || 'match' : '', file: used ? { name: s(used.name), kind: used.kind, ref: s(used.ref), link: s(used.link) } : null,
     read: read, sub: sub ? { id: sub.id, name: sub.name, conf: sub.conf, why: sub.why } : { id: '', name: read.vendor || who.name, conf: 0, why: 'not on the sub list' },
     job: job, top: jm.top, certain: !!jm.certain, dup: dup, recvDate: recvDate, payDate: pay.payDate, ruleDate: pay.ruleDate, payRule: pay.rule, byTerms: pay.byTerms,
     retainagePct: retPct, retainage: retainage, net: r2(read.total - retainage), fromEmail: who.email, fromName: who.name, subject: subject,
@@ -621,6 +632,30 @@ async function analyze(mail, files, deps){
     forwardedBy: fw ? fw.by : '', links: linkInfo.length ? linkInfo : links.map(function(l){ return { url: l.url, kind: l.kind, ok: false }; }), at: new Date(now).toISOString() };
 }
 
+/* patch PMINV: the job a GrayCo person's own invoice is for — words of 5+ letters from the paper's customer / job address
+   (close spellings: one letter off, two for long words) against each open job's name / customer, the sender's jobs first.
+   One clear job → it; a tie → none (a person picks). */
+function pmJob(data, read, who, hay){
+  const words = function(t){ return normName(t).split(' ').filter(function(w){ return w.length >= 5 && !/^(apartments?|building|gardens?|street|avenue|suite|memphis|invoice|construction|services|grayco)$/.test(w); }); };
+  const want = words(s(read.customer) + ' ' + s(read.jobAddress));
+  if (!want.length) return null;
+  const near = function(a, b){ return a === b || (Math.min(a.length, b.length) >= 5 && lev(a, b) <= (Math.min(a.length, b.length) >= 8 ? 2 : 1)); };
+  const nm = low(who && who.name), last = nm.split(/\s+/).filter(Boolean).pop() || '', local = low(who && who.email).split('@')[0];
+  const mine = function(p){ const pm = low(p.pm || p.projectManager); return !!pm && ((nm && pm === nm) || (last.length >= 3 && pm.indexOf(last) >= 0) || (local.length >= 4 && pm.replace(/[^a-z]/g, '').indexOf(local.slice(1)) >= 0)); };
+  const rows = arr(data.projects).filter(function(p){ return p && p.id != null && !closed(p) && !/^(complete|completed|closed|paid)$/i.test(s(p.status)); }).map(function(p){
+    const have = words(s(p.name) + ' ' + s(p.client || p.customer || p.clientName));
+    const hits = want.filter(function(w){ return have.some(function(h){ return near(w, h); }); }).length;
+    return { p: p, hits: hits, mine: mine(p) };
+  }).filter(function(r){ return r.hits > 0; });
+  if (!rows.length) return null;
+  rows.sort(function(a, b){ return (b.hits - a.hits) || ((b.mine ? 1 : 0) - (a.mine ? 1 : 0)); });
+  const best = rows[0], tie = rows.filter(function(r){ return r.hits === best.hits && r.mine === best.mine; }).length > 1;
+  if (tie) return null;
+  if (!best.mine && rows.some(function(r){ return r.mine; })) return null;
+  const p = best.p;
+  return { pid: s(p.id), name: s(p.name), address: jobAddr(p), po: s(p.autoPO || p.po), pm: s(p.pm || p.projectManager), conf: best.mine ? 92 : 86,
+    why: 'the job name on the invoice (' + s(read.customer || read.jobAddress).slice(0, 60) + ')' + (best.mine ? ' · sent by its PM' : ''), basis: ['customer'] };
+}
 /* a QuickBooks copy of an invoice the CRM already has (same invoice #) — nothing to add */
 function clientDup(read, invoices){
   const k = invKey(read.invoiceNumber); if (!k) return null;
@@ -630,4 +665,4 @@ function clientDup(read, invoices){
 function fileHash(buf){ return crypto.createHash('sha256').update(buf).digest('hex'); }
 module.exports = { addrVs, analyze, parseText, docxText, xlsxText, docText, pdfText, csvText, textOf, kindOf, typeFor, unzipEntries, addrParts, findAddress, matchJob, matchSub, scoreJob,
   payRule, payDateFor, centralYmd, findDup, invKey, forwarded, googleLinks, fetchGoogle, retainageFor, aiRead, AI_TOOL, fileHash,
-  poJob, poTokens, subOpenJobs, payeeKind, supplierRows, findExpDup, ownInvoice, clientDup, sameSub, normName };   /* patch INVMAIL: + sameSub, normName */
+  poJob, poTokens, subOpenJobs, payeeKind, supplierRows, findExpDup, ownInvoice, clientDup, sameSub, normName, pmJob };   /* patch INVMAIL: + sameSub, normName */

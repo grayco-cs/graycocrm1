@@ -178495,6 +178495,9 @@ function active(list){ return list.filter(isActive); }
 function pms(){ return active(allUsers()).filter(isPm); }
 function apms(){ return active(allUsers()).filter(isApm); }
 function supers(){ return active(allUsers()).filter(isSuper); }
+/*JOBTEAM*/ function jobPms(){ return active(allUsers()).filter(function(u){ return isPm(u) || isAdminUser(u); }); }
+function jobApms(){ return active(allUsers()).filter(function(u){ return u && s(u.name); }); }
+function jobSupers(){ return active(allUsers()).filter(function(u){ return isSuper(u) || isApm(u); }); }
 function namesOf(v){ return (Array.isArray(v) ? v : s(v).split(/\s*[,;&]\s*/)).map(s).filter(Boolean); }
 function samePerson(a, u){ if (!u) return false; var n = norm(a), e = low(a); return !!n && (n === norm(u.name) || e === low(u.email) || arr(u.aka).some(function(x){ return norm(x) === n; })); }
 
@@ -178628,7 +178631,8 @@ function leadRolesHtml(){
   var st = lrState(), est = lrHolder('bid'), act = active(allUsers()).slice().sort(function(a, b){ return s(a.name).localeCompare(s(b.name)); });
   return '<h4 style="margin:16px 0 6px">🎯 Lead roles</h4>'
     + '<div style="color:#475569;margin-bottom:6px">A new lead goes, by its type, to the person in that role the moment it comes in (any source). A role nobody holds sends nothing: those leads wait for an admin ("👤 Assign this lead"). Remodel and other leads always wait for an admin.</div>'
-    + '<div style="margin:4px 0"><b>📐 Senior Estimator</b> — commercial / government bids: ' + (est ? esc(est.name) : '<span style="color:#475569">ℹ nobody yet — pick in Leads → 📥 Lead Inbox → ⚙</span>') + '</div>'
+    + '<div style="margin:8px 0 4px"><b>📐 Senior Estimator</b> — commercial / government bids</div><div data-lr-est="1">' + (est ? esc(est.name) : '') + '</div>'/*ESTPICK*/
+    + (setTimeout(function(){ try { Array.prototype.forEach.call(document.querySelectorAll('[data-lr-est]'), function(b){ if (!b.getAttribute('data-done') && typeof W._gcRenderDefaultEstimator === 'function') { b.setAttribute('data-done', '1'); W._gcRenderDefaultEstimator(b); } }); } catch (e) {} }, 0), '')
     + Object.keys(LR_ROLES).map(function(k){
         var r = LR_ROLES[k], x = st[k], cur = lrSetting(k);
         return '<div style="margin:8px 0 4px"><b>' + (k === 'insurance' ? '🛡 ' : '🏠 ') + esc(r.label) + '</b> — ' + esc(r.what) + '</div>'
@@ -178724,6 +178728,7 @@ function reassign(fromKey, toKey, o){
     var upd = function(list){
       return arr(list).map(function(p){
         if (!p || p.deleted || CLOSED.test(s(p.status))) return p;
+        if (o.only && o.only.indexOf(s(p.id)) < 0) return p;   /* JOBTEAM: only the jobs picked */
         var ch = {};
         if (hitP(p.pm || p.projectManager)) { ch.pm = toName; ch.pmWas = s(p.pm || p.projectManager); if (p.projectManager) ch.projectManager = toName; }
         if (o.apm !== false && namesOf(p.apm).some(hitP)) ch.apm = namesOf(p.apm).map(function(n){ return hitP(n) ? toName : n; }).join(', ');
@@ -178883,14 +178888,15 @@ function paint(){
     + '<label style="display:block;margin-top:8px"><input type="checkbox" data-pmg="apmApprove"' + (ts.apmCanApprove === true ? ' checked' : '') + '> APMs may approve their PM\'s approvals (off: an APM prepares, the PM approves)</label>'
     + '<h4 style="margin:16px 0 6px">🏗️ Job team</h4>'
     + '<select data-pmg="job" style="padding:6px;max-width:320px">' + opt('', '— pick a job —', true) + jobs.map(function(p){ return opt(p.id, (p.autoPO ? p.autoPO + ' · ' : '') + s(p.name), false); }).join('') + '</select> '
-    + 'PM <select data-pmg="jpm" style="padding:6px">' + peopleOpts(pms(), '', '—') + '</select> '
-    + 'APM <select data-pmg="japm" style="padding:6px">' + peopleOpts(apms(), '', '—') + '</select> '
-    + 'Super <select data-pmg="jsup" style="padding:6px">' + peopleOpts(supers(), '', '—') + '</select> '
+    + 'PM <select data-pmg="jpm" style="padding:6px">' + peopleOpts(jobPms(), '', '—') + '</select> '
+    + 'APM <select data-pmg="japm" style="padding:6px">' + peopleOpts(jobApms(), '', '—') + '</select> '
+    + 'Super <select data-pmg="jsup" style="padding:6px">' + peopleOpts(jobSupers(), '', '—') + '</select> '
     + '<button type="button" class="gc-adm-btn" data-pmg-act="jobTeam">Save job team</button>'
     + '<h4 style="margin:16px 0 6px">🔁 Reassign open work</h4>'
-    + '<div style="color:#475569;margin-bottom:6px">Moves every open job (PM, APM, super) and open lead from one person to another — for someone leaving or changing roles. Closed jobs keep their name.</div>'
+    + '<div style="color:#475569;margin-bottom:6px">Moves open jobs (PM, APM, super) and open leads from one person to another — for someone leaving or changing roles. Pick the person, then untick any job that should stay. Closed jobs keep their name.</div>'
     + 'From <select data-pmg="rfrom" style="padding:6px">' + peopleOpts(people, '', '— person —') + '</select> to <select data-pmg="rto" style="padding:6px">' + peopleOpts(active(people), '', '— active person —') + '</select> '
     + '<button type="button" class="gc-adm-btn" data-pmg-act="reassign">Reassign…</button>'
+    + '<div data-pmg-rjobs style="margin-top:6px"></div>'
     + '<h4 style="margin:16px 0 6px">💰 Pay structure templates</h4>'
     + '<div>' + (TPL.list.length ? TPL.list.map(function(t){ return '<div style="padding:3px 0">• <b>' + esc(t.name) + '</b> <span style="color:#64748b">(' + esc(t.pay && t.pay.payType || '') + (t.from ? ', from ' + esc(t.from) : '') + ')</span></div>'; }).join('') : '<div style="color:#64748b">No templates yet.</div>') + '</div>'
     + '<div style="margin-top:6px">Save <select data-pmg="tfrom" style="padding:6px">' + peopleOpts(people, '', '— person —') + '</select>\'s pay as <input data-pmg="tname" placeholder="template name" style="padding:6px"> <button type="button" class="gc-adm-btn ghost" data-pmg-act="tsave">Save template</button></div>'
@@ -178903,6 +178909,21 @@ function val(sel){ var el = UI.box && UI.box.querySelector('[data-pmg="' + sel +
 D.addEventListener('change', function(ev){
   var t = ev.target; if (!t || !t.closest || !t.closest('#gc-pmg')) return;
   if (t.getAttribute('data-pmg') === 'apmApprove') setTeam({ apmCanApprove: !!t.checked }).then(function(ok){ toast(ok ? (t.checked ? 'APMs may now approve their PM\'s approvals' : 'Only the PM approves (APMs prepare)') : 'The cloud did not answer — try again', !ok); });
+  if (t.getAttribute('data-pmg') === 'rfrom') {   /* JOBTEAM */
+    var rb = UI.box.querySelector('[data-pmg-rjobs]'), fu = findUser(t.value);
+    if (rb) {
+      if (!fu) rb.innerHTML = '';
+      else {
+        var mine = liveJobs().filter(function(p){ return samePerson(p.pm || p.projectManager, fu) || namesOf(p.apm).some(function(n){ return samePerson(n, fu); }) || samePerson(p.superintendent, fu); });
+        rb.innerHTML = mine.length ? '<div style="font-weight:600;margin:4px 0">' + esc(fu.name) + '\'s open jobs (' + mine.length + ') — untick any that stay</div>'
+          + '<label style="margin-right:12px"><input type="checkbox" data-pmg-rall checked> All</label>'
+          + mine.map(function(p){ return '<label style="display:block;padding:2px 0"><input type="checkbox" data-pmg-rjob="' + esc(s(p.id)) + '" checked> ' + esc((p.autoPO ? p.autoPO + ' · ' : '') + s(p.name)) + '</label>'; }).join('')
+          + '<label style="display:block;margin-top:4px"><input type="checkbox" data-pmg-rleads checked> Their open leads too</label>'
+          : '<div style="color:#475569">' + esc(fu.name) + ' has no open jobs. Leads still move.</div><label style="display:block"><input type="checkbox" data-pmg-rleads checked> Their open leads too</label>';
+      }
+    }
+  }
+  if (t.hasAttribute && t.hasAttribute('data-pmg-rall')) Array.prototype.forEach.call(UI.box.querySelectorAll('[data-pmg-rjob]'), function(x){ x.checked = t.checked; });
   if (t.getAttribute('data-pmg') === 'job') {
     var p = arr(W._crm && W._crm.projects).filter(function(x){ return x && s(x.id) === s(t.value); })[0]; if (!p) return;
     var set = function(sel, v){ var el = UI.box.querySelector('[data-pmg="' + sel + '"]'); if (!el) return; var u = findUser(namesOf(v)[0]); el.value = u ? (u.email || u.id || u.name) : ''; };
@@ -178935,8 +178956,12 @@ D.addEventListener('click', function(ev){
     var f = findUser(val('rfrom')), to = findUser(val('rto'));
     if (!f || !to) { toast('Pick both people.', true); return; }
     var nJ = liveJobs().filter(function(p){ return samePerson(p.pm || p.projectManager, f) || namesOf(p.apm).some(function(n){ return samePerson(n, f); }) || samePerson(p.superintendent, f); }).length;
-    if (!W.confirm('Move ' + nJ + ' open job' + (nJ === 1 ? '' : 's') + ' and every open lead from ' + f.name + ' to ' + to.name + '? Closed jobs keep ' + f.name + '. This is logged.')) return;
-    reassign(f.email || f.id, to.email || to.id).then(function(r){
+    var boxes = UI.box.querySelectorAll('[data-pmg-rjob]'), ro = {};   /* JOBTEAM: only the ticked jobs */
+    if (boxes.length) { ro.only = Array.prototype.filter.call(boxes, function(x){ return x.checked; }).map(function(x){ return x.getAttribute('data-pmg-rjob'); }); nJ = ro.only.length; }
+    var lb = UI.box.querySelector('[data-pmg-rleads]'); if (lb && !lb.checked) ro.leads = false;
+    if (!nJ && ro.leads === false) { toast('Tick at least one job, or their leads.', true); return; }
+    if (!W.confirm('Move ' + nJ + ' open job' + (nJ === 1 ? '' : 's') + (ro.leads === false ? '' : ' and every open lead') + ' from ' + f.name + ' to ' + to.name + '? Closed jobs keep ' + f.name + '. This is logged.')) return;
+    reassign(f.email || f.id, to.email || to.id, ro).then(function(r){
       UI.msg = r.ok ? 'Moved ' + r.moved.jobs.length + ' jobs and ' + r.moved.leads.length + ' leads from ' + f.name + ' to ' + to.name + '.' : r.error;
       UI.log = arr(lsJ(K_LOG, [])); paint(); toast(UI.msg, !r.ok);
     });
@@ -178948,6 +178973,7 @@ D.addEventListener('click', function(ev){
     var r2 = applyTemplate(tp.id, who.email || who.id); UI.msg = r2.ok ? who.name + ' now has "' + tp.name + '".' : r2.error; paint();
   }
 }, true);
+W._gcPmgRender = function(b){ return render(b); };   /* JOBTEAM: tests open this card directly */
 function render(box){ UI.box = box; UI.log = arr(lsJ(K_LOG, [])); paint(); loadTpl().then(paint); kvGet(K_LOG).then(function(v){ UI.log = arr(v); paint(); }, function(){}); }
 function addSection(){
   if (typeof W._gcAdmAddSection !== 'function') return false;
@@ -179380,6 +179406,7 @@ W._gcDefEst = function(){
   var live = Object.keys(by).map(function(k){ return by[k]; }).filter(function(p){ return p.active; });
   var ests = live.filter(isEst), st = setting(), sp = st ? live.filter(function(p){ return p.email === low(st.email); })[0] : null;
   if (!sp && st && !by[low(st.email)]) sp = { email: low(st.email), name: s(st.name), unlisted: true };   /* an admin's choice, not on the list yet */
+  if (sp && !sp.unlisted) return { name: sp.name || st.name, email: sp.email, source: 'setting' };   /* ESTPICK: an admin's pick wins over the role */
   if (ests.length === 1) return { name: ests[0].name || ests[0].email, email: ests[0].email, source: 'role' };
   if (ests.length > 1) return sp && isEst(sp) ? { name: sp.name || st.name, email: sp.email, source: 'setting' }
     : { name: '', email: '', source: 'admins', ambiguous: true, warning: ests.length + ' people have the Estimator role, and none is picked as the Senior Estimator.' };
