@@ -4,7 +4,7 @@
 //     AUTO-PAY     payroll draft check: is Friday's draft there? (the CRM makes it from 6 AM)   Thursday 10 AM
 //     AUTO-LIEN    sub lien waivers, only for subs / jobs turned ON (default off)              every run
 //     AUTO-DIGEST  each approver's e-mail + phone push: what waits on them (links open the CRM)  Mon–Sat, first run after 7 AM
-//     AUTO-SCORE   the owner scorecard e-mail to Wesley and Nick (last week)                  Monday, first run after 7 AM
+//     AUTO-SCORE   the owner scorecard e-mail to Owner 1 and Owner 2 (last week)                  Monday, first run after 7 AM
 //     APPR-NOON    approvals still waiting + 📋 Approvals not opened today → push, e-mail, ASAP To-Do  Mon–Fri, first run after 12 PM
 //     TAXALERTS    tax deadlines: 7 days before, the due day, daily while overdue → e-mail + push (+ text)   every day, first run after 8 AM
 //   (more parts are added below as they are built). Nothing here sends to a customer, sub or GC by itself.

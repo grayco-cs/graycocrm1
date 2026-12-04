@@ -39,7 +39,7 @@ function central(d){
 }
 function site(){ return (process.env.CRM_URL || 'https://crm.grayco-cs.com').replace(/\/$/, ''); }
 function okEmail(e){ return /^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(s(e)); }
-function owners(data){ return Array.from(new Set((process.env.OWNER_EMAILS || 'wjohnson@grayco-cs.com,nthomas@grayco-cs.com').split(',').map(low).filter(okEmail).concat(C.adminEmails(data || {})))); }
+function owners(data){ return Array.from(new Set(require('./_lib/owners.js').emailsNow(data && data.users).map(low).filter(okEmail).concat(C.adminEmails(data || {})))); }   /* NONAMES: by role */
 
 /* the deps a test can swap */
 const D = {

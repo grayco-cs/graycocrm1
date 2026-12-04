@@ -5,7 +5,7 @@
 // Every bid-site / sub-portal account of a subcontractor = a Supabase sign-in (auth.users, made by subportal.js register)
 // + its profile row in sp_rows (collection users, role 'sub'). This function lets the CRM's Admin → 🔐 Sub portal accounts
 // list them all and act on one. Nothing here answers anyone but GrayCo staff:
-//   · an admin (Wesley / Nick — _lib/staff-role.js isAdmin, the one admin rule) may do everything;
+//   · an admin (Owner 1 / Owner 2 — _lib/staff-role.js isAdmin, the one admin rule) may do everything;
 //   · the office (_lib/office-access.js) may only LOOK (list / get / log) — passwords and accounts stay with the owners;
 //   · anyone else on the staff list gets 403.
 //
@@ -96,7 +96,7 @@ async function staffAuth(event){
   if (!who.admin) { try { who.office = await require('./_lib/office-access.js').officeOrAdmin(who, { row: row || null }); } catch (e) { who.office = false; } }
   return who;
 }
-function needAdmin(who){ if (!who.admin) throw Fail(403, 'Only an owner (Wesley or Nick) changes sub portal accounts. The office can look them up.'); }
+function needAdmin(who){ if (!who.admin) throw Fail(403, 'Only an owner (Owner 1 or Owner 2) changes sub portal accounts. The office can look them up.'); }
 
 /* ── the data ── */
 async function kvGet(key){
@@ -521,7 +521,7 @@ exports.handler = async function(event){
   try {
     const who = await staffAuth(event);
     if (!who.ok) return reply(who.statusCode, { ok: false, error: who.error });
-    if (!who.admin && !who.office) return reply(403, { ok: false, error: 'Only an owner (Wesley or Nick) — or the office, to look — opens sub portal accounts.' });
+    if (!who.admin && !who.office) return reply(403, { ok: false, error: 'Only an owner (Owner 1 or Owner 2) — or the office, to look — opens sub portal accounts.' });
     const out = await act(action, body, who, event);
     if (['list', 'log', 'crm-subs', 'get', 'crm-feed', 'doc-link'].indexOf(action) < 0) { try { await PS().mark('account'); } catch (e) {} }   /* patch PORTALSUBS: the CRM's Subs list catches the change */
     return reply(200, out);

@@ -413,7 +413,7 @@ var TCSS = B + '{background:#050B14;color:#fff}' +
   '#gc-otv .gc-tvs-menu button{all:unset;cursor:pointer;padding:.55em 1.1em;border-radius:.6em;font-weight:700;color:#0F1D2F;white-space:nowrap}#gc-otv .gc-tvs-menu button:hover,#gc-otv .gc-tvs-menu button.on{background:#FFF1C9}';
 
 /* ── 6. PERSONAL TV SCREENS (owner 11/02: "so we can each have our own office TV screen if we want with our families etc").
-   ⚙ Admin → 📺 TVs → ＋ New TV screen: a name ("Wesley's office"); it belongs to whoever made it. Its own link
+   ⚙ Admin → 📺 TVs → ＋ New TV screen: a name ("Owner's office"); it belongs to whoever made it. Its own link
    (crm.grayco-cs.com/#tv=<id>: open it on that TV, signed in as that person), Open / Copy link, and its own settings:
    📷 its photo album (＋ Add photos, ✕, ↑ ↓), its look (the list above, its album first), what it shows (📷 photos + clock
    and date — the default — or the back office slides), the ticker on / off. Delete asks first and takes its album with it.

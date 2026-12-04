@@ -1,5 +1,5 @@
 /* netlify/functions/_lib/auto-score.js — patch AUTO-SCORE: the Monday owner scorecard. Monday after 7 AM Central, one
-   e-mail to the admins (Wesley and Nick) with last week (Monday → Sunday): new leads by source, bids submitted, wins,
+   e-mail to the admins (Owner 1 and Owner 2) with last week (Monday → Sunday): new leads by source, bids submitted, wins,
    money collected, A/R by age, jobs at risk, approvals waiting, and the payroll drafts waiting. Staff only — no customer
    gets anything; data-entry mode lets it through. Read only: it changes nothing in the CRM. */
 'use strict';

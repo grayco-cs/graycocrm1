@@ -68,7 +68,7 @@ async function gcStaffAuth(event){
 /* ── end GrayCo staff check ────────────────────────────────────────────────── */
 
 // Netlify Scheduled Function — runs every Monday at 7am CST
-// Sends weekly owner report to Wesley and Nick
+// Sends weekly owner report to the owners (Owner 1 / Owner 2 by role — _lib/owners.js)
 // Required env vars: RESEND_API_KEY, OWNER_EMAILS (comma-separated)
 // Schedule set in netlify.toml
 
@@ -77,8 +77,6 @@ const GC = {
   name: 'GrayCo Construction Services',
   email: 'office@grayco-cs.com',
   phone: '(901) 585-0944',
-  w_email: 'wjohnson@grayco-cs.com',
-  n_email: 'nthomas@grayco-cs.com',
 };
 
 async function sendEmail(to, subject, html){
@@ -130,9 +128,8 @@ exports.handler = async function(event) {
   if (!who.ok) return { statusCode: who.statusCode, headers, body: JSON.stringify({ error: who.error }) };
   const now = new Date();
   const today = now.toISOString().slice(0,10);
-  const owners = (process.env.OWNER_EMAILS || GC.w_email+','+GC.n_email).split(',').map(function(e){return e.trim();});
-
   const data = await getCRMSnapshot();
+  const owners = require('./_lib/owners.js').emailsNow(data && data.users);   /* NONAMES: OWNER_EMAILS, else Owner 1 / Owner 2 by role, else office@ */
   const projects = (data && data.projects) || [];
   const invoices = (data && data.invs) || [];
   const expenses = (data && data.gcAcctRegister) || [];
@@ -184,7 +181,7 @@ exports.handler = async function(event) {
   var toWrite = checkQueue.filter(function(c){return c && c.status==='entered';});
   var toSign  = checkQueue.filter(function(c){return c && c.status==='written';});
   if(toWrite.length) actionItems.push({t:'Checks to write', d:toWrite.length+' check(s) entered, waiting to be cut — $'+toWrite.reduce(function(s,c){return s+(parseFloat(c.amount)||0);},0).toLocaleString()});
-  if(toSign.length) actionItems.push({t:'Checks to sign (Wesley/Nick)', d:toSign.length+' written check(s) awaiting signature — $'+toSign.reduce(function(s,c){return s+(parseFloat(c.amount)||0);},0).toLocaleString()});
+  if(toSign.length) actionItems.push({t:'Checks to sign (Owner 1 / Owner 2)', d:toSign.length+' written check(s) awaiting signature — $'+toSign.reduce(function(s,c){return s+(parseFloat(c.amount)||0);},0).toLocaleString()});
   // sub invoices needing office match or PM approval
   var subMatch = subApprovals.filter(function(a){return a && a.status==='needs_office_match';});
   var subPM = subApprovals.filter(function(a){return a && a.status==='pending_pm';});

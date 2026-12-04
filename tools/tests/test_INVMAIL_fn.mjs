@@ -49,7 +49,7 @@ await t('an invoice e-mailed to wjohnson@ ONLY (Google\'s copy to invoicecopy@in
   const rec = l[0];
   assert.strictEqual(rec.kind, 'sub_invoice'); assert.strictEqual(rec.via, 'wjohnson@grayco-cs.com (mailbox copy)'); assert.deepStrictEqual(rec.cameTo, ['wjohnson@grayco-cs.com']);
   assert.strictEqual(rec.files.length, 1); assert.ok(rec.files[0].ref); assert.strictEqual(rec.si.route, 'book', rec.si.why); assert.strictEqual(rec.si.job.pid, 'P1'); assert.strictEqual(rec.si.sub.id, 'S1'); assert.strictEqual(rec.si.read.total, 8400);
-  assert.ok(mailLog().some(x => /invoice \(Wesley/.test(x.what)), 'the Email Center notes it');
+  assert.ok(mailLog().some(x => /invoice \(Owner 1/.test(x.what)), 'the Email Center notes it ' + JSON.stringify(mailLog().map(x => x.what)));   /* NONAMES: the role, not a name */
   const s1 = kv(IM.KV_SEEN, 'gc_lead_inbox_kv'); assert.ok(s1['wjohnson@grayco-cs.com'] && s1['wjohnson@grayco-cs.com'].copy, JSON.stringify(s1));
 });
 
@@ -125,7 +125,7 @@ await t('uncertain → 📥 Possible invoices; ✓ It\'s an invoice → the inta
   assert.strictEqual(g.status, 200, JSON.stringify(g.body));
   const jo = g.body.items.find(x => x.from === 'jo@newcrew.test'), sam = g.body.items.find(x => x.from === 'sam@othercrew.test');
   assert.ok(jo && sam && jo.status === 'open' && jo.files.length === 1 && jo.cameTo.length === 2, JSON.stringify(g.body.items));
-  assert.ok(g.body.boxes.map(b => b.label).join() === 'Wesley,Nick,office@'); assert.strictEqual(g.body.gmailReading, false);
+  assert.ok(g.body.boxes.map(b => b.label).join() === 'wjohnson@,nthomas@,office@', g.body.boxes.map(b => b.label).join())   /* NONAMES: the mailbox itself, never a person's name */; assert.strictEqual(g.body.gmailReading, false);
   assert.ok(g.body.caught.some(x => /RR-4002/.test(x.subject) && x.cameTo.includes('nthomas@grayco-cs.com')), 'the invoices caught from those mailboxes are listed');
   /* ✓ It's an invoice */
   let p = await call('tok-office', 'POST', { op: 'yes', id: jo.id });

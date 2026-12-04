@@ -481,9 +481,10 @@ function addTemplates(){ try { var T = W._gcCerts && W._gcCerts.templates; if (!
 var SEEDING = null;
 function seedDrafts(){
   if (SEEDING) return SEEDING; if (!admin() || !signedIn()) return Promise.resolve({ ok: false, why: 'admin' });
+  if (EP.drafts.some(function(d){ return /^@/.test(s(d.holder)) && !(W._gcRoleHolders && W._gcRoleHolders.holder(d.holder)); })) return Promise.resolve({ ok: false, why: 'no role holder yet' });   /* patch NONAMES: next load tries again */
   SEEDING = Promise.all([sb('gc_certs'), sb(KSEED)]).then(function(a){
     var o = obj(a[0]), flag = obj(a[1]); if (flag.at) return { ok: true, skipped: true };
-    var L = arr(o.list), add = EP.drafts.filter(function(d){ return !L.some(function(c){ return c && (c.draftId === d.draftId || (low(c.holder) === low(d.holder) && low(c.ckind || c.tpl) === low(d.ckind) && s(c.issued) === s(d.issued))); }); })
+    var L = arr(o.list), add = EP.drafts.map(function(d){ if (!/^@/.test(s(d.holder))) return d; var h = W._gcRoleHolders && W._gcRoleHolders.holder(d.holder); if (!h || !s(h.email)) return null; return Object.assign({}, d, { holder: low(h.email), holderName: s(h.name) }); }).filter(Boolean).filter(function(d){ return !L.some(function(c){ return c && (c.draftId === d.draftId || (low(c.holder) === low(d.holder) && low(c.ckind || c.tpl) === low(d.ckind) && s(c.issued) === s(d.issued))); }); })
       .map(function(d){ return Object.assign({ id: 'CERT' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7), draft: true, number: '', expires: '', fee: 0, feeNote: '', requirements: 'Confirm from the card (EPAHUD draft).', renewUrl: '', fileRef: '', fileName: '', payments: [], archived: false, updatedAt: nowIso(), by: 'CRM (draft — confirm)' }, JSON.parse(JSON.stringify(d))); });
     var w = add.length ? put('gc_certs', { list: L.concat(add), updatedAt: nowIso() }) : Promise.resolve();
     return w.then(function(){ return put(KSEED, { at: nowIso(), by: me(), added: add.length }); }).then(function(){ try { if (W._gcCerts && W._gcCerts.load) W._gcCerts.load(); } catch (e) {} return { ok: true, added: add.length }; });

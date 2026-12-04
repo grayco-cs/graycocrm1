@@ -28,7 +28,7 @@ exports.handler = async function(event){
     }
     if (m === 'POST') {
       let b = {}; try { b = JSON.parse(event.body || '{}') || {}; } catch (e) { return J(400, { ok: false, error: 'Not JSON.' }, C); }
-      if (!who.admin) return J(403, { ok: false, adminOnly: true, error: 'Only Wesley or Nick (an admin) can send before 7 AM.' }, C);
+      if (!who.admin) return J(403, { ok: false, adminOnly: true, error: 'Only Owner 1 or Owner 2 (an admin) can send before 7 AM.' }, C);
       if (b.op === 'sendnow') { CQ.setAfterSend(require('./cust-release.js')._t.jobMsgReleased); const r = await CQ.sendNow(s(b.id)); return J(r.ok ? 200 : 409, r, C); }
       if (b.op === 'release') return J(200, await require('./cust-release.js')._t.runRelease({}), C);
     }

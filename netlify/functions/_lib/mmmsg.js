@@ -28,7 +28,7 @@ function staffEmail(e){ return /^[a-z0-9._%+-]+@(in\.)?grayco-cs\.com$/.test(low
 function site(){ return (s(process.env.CRM_URL) || 'https://crm.grayco-cs.com').replace(/\/$/, ''); }
 function first(n){ return s(n).split(/\s+/)[0] || s(n); }
 function inactive(u){ return !u || u.active === false || u.disabled === true || !!u.terminated || !!u.departed || /^(inactive|terminated|disabled|former|let go)$/i.test(s(u.status)); }
-function ownerEmails(){ return (s(process.env.OWNER_EMAILS) || 'wjohnson@grayco-cs.com,nthomas@grayco-cs.com').split(',').map(low).filter(Boolean); }
+function ownerEmails(users){ return require('./owners.js').emailsNow(users).map(low).filter(Boolean); }   /* NONAMES: by role */
 
 /* ── dependencies (tests swap these) ── */
 function L(){ return require('../bid-inbox.js')._lib; }
@@ -65,7 +65,7 @@ function managers(pp){
   return out.map(function(m){ if (m.cell.length !== 10) m.cell = ''; return m; });
 }
 function admins(pp){
-  pp = pp || {}; const by = {}, owners = ownerEmails();
+  pp = pp || {}; const by = {}, owners = ownerEmails(pp.users);
   arr(pp.users).forEach(function(u){ const e = low(u.email); if (!staffEmail(e) || inactive(u)) return; if (/^admin$/i.test(s(u.role)) || low(u.payType) === 'owner' || owners.indexOf(e) >= 0) by[e] = { email: e, name: s(u.name) || e }; });
   arr(pp.staff).forEach(function(r){ const e = low(r.email); if (!staffEmail(e)) return; if (r.active === false) { delete by[e]; return; } if (low(r.role) === 'admin' && !by[e]) by[e] = { email: e, name: s(r.name) || e }; });
   return Object.keys(by).map(function(e){ return by[e]; });

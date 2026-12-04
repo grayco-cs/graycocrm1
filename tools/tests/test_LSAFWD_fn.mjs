@@ -77,8 +77,8 @@ function world(o){
   o = o || {};
   KV.clear(); SMS.length = 0; CALLS.length = 0; MAIL.length = 0;
   setKv('users', [
-    { id: 'u-nick', name: 'Nick Thomas', email: 'nthomas@grayco-cs.com', role: 'Admin', phone: '(901) 555-1001', active: o.nickInactive ? false : true, createdAt: '2020-03-01T12:00:00Z' },   /* OWNERROLE: the second admin created = Owner 2 */
-    { id: 'u-wes', name: 'Wesley Johnson', email: 'wjohnson@grayco-cs.com', role: 'Admin', cell: o.wesCell || '901-555-1002', active: true, createdAt: '2019-03-01T12:00:00Z' },   /* Owner 1 */
+    { id: 'u-nick', name: 'Nick Thomas', email: 'nthomas@grayco-cs.com', role: 'Admin', title: 'Owner 2', phone: '(901) 555-1001', active: o.nickInactive ? false : true, createdAt: '2020-03-01T12:00:00Z' },   /* OWNERROLE: the second admin created = Owner 2 */
+    { id: 'u-wes', name: 'Wesley Johnson', email: 'wjohnson@grayco-cs.com', role: 'Admin', title: 'Owner 1', cell: o.wesCell || '901-555-1002', active: true, createdAt: '2019-03-01T12:00:00Z' },   /* Owner 1 */
     { id: 'u-pat', name: 'Pat Miller', email: 'pat@grayco-cs.com', role: 'Project Manager', phone: '(901) 555-1003', active: true },
     { id: 'u-off', name: 'Office Olivia', email: 'office@grayco-cs.com', role: 'Office', active: true }]);
   setKv('projects', []); setKv('customers', []); setKv('leads', []); setKv('gc_job_messages', []); setKv('gc_office_tasks', []);
@@ -202,7 +202,7 @@ const api = (tok, method, qs, body) => TX.handler({ httpMethod: method, headers:
   setKv('gc_lead_inbox', [L7()]); await SA.leads([L7()], { 'LI-in1': L7() }, () => false); SMS.length = 0;
   let g = await api('tok-office', 'GET', { lsaleads: '1' });
   ok(g.__code === 200 && g.items.length === 1 && g.items[0].code === SA._lsaCode('LI-in1') && g.items[0].check === 'pending' && g.items[0].phone === '9015550777', 'texts.js ?lsaleads: the office sees the Google call with its code and state', g);
-  ok(g.defaultPm === 'u-nick' && (getKv('gc_lead_inbox_settings') || {}).lsaDefaultPm == null && (g.owners || []).map(o => o.slot + ':' + o.name).join() === '1:Wesley Johnson,2:Nick Thomas', 'OWNERROLE: ⚙ Default PM for Google LSA leads = Owner 2 (the second admin created), resolved by role at run time, not stored', { d: g.defaultPm, set: getKv('gc_lead_inbox_settings'), owners: g.owners });
+  ok(g.defaultPm === 'u-nick' && (getKv('gc_lead_inbox_settings') || {}).lsaDefaultPm == null && (g.owners || []).map(o => o.slot + ':' + o.name).join() === '1:Wesley Johnson,2:Nick Thomas', 'OWNERROLE: ⚙ Default PM for Google LSA leads = Owner 2 (by title — NONAMES: never the creation order), resolved by role at run time, not stored', { d: g.defaultPm, set: getKv('gc_lead_inbox_settings'), owners: g.owners });
   ok(g.pms.some(p => p.email === 'nthomas@grayco-cs.com') && g.pms.some(p => p.email === 'pat@grayco-cs.com') && !g.pms.some(p => p.email === 'office@grayco-cs.com'), 'the PM list: active PMs + admins (Nick), not the office', g.pms);
   g = await api('tok-pm', 'GET', { lsaleads: '1' }); ok(g.__code === 403, 'a PM cannot read it (role gate)');
   /* LSAFLOW2's office form is optional notes; LEADWATCH (owner 11/19): "the office may assign leads" — the office's Send to PM assigns */

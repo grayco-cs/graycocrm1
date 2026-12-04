@@ -250,7 +250,7 @@ let OWN = [];
 function ownerEmails(){ return OWN.map(x => x.email); }
 async function loadOwners(pp){
   try { if (!pp) pp = await _D.people(); let saved = null; try { saved = await _D.kvGet(require('./owners.js').KEY); } catch (e) { saved = null; }
-    OWN = require('./owners.js').resolve(arr(pp && pp.users), arr(pp && pp.staff), saved); } catch (e) {}
+    OWN = require('./owners.js').everyone(arr(pp && pp.users), arr(pp && pp.staff), saved); } catch (e) {}   /* NONAMES: a slot not set → every active admin (slot 0), never a guess */
   return OWN.slice();
 }
 function staffList(pp){

@@ -61,8 +61,8 @@ DEFAULTS.forEach(function(x){ x.cpa = true; x.shift = 'bizday'; x.lead = LEAD; }
 
 /* the owners' quarterly estimated tax — admins only, never the office */
 var OWNER_DEFAULTS = [
-  { id: 'est_wj', name: 'Wesley Johnson — quarterly estimated tax', short: 'Wesley Johnson — quarterly estimated tax', owner: 'wjohnson@grayco-cs.com' },
-  { id: 'est_nt', name: 'Nick Thomas — quarterly estimated tax', short: 'Nick Thomas — quarterly estimated tax', owner: 'nthomas@grayco-cs.com' }
+  { id: 'est_wj', name: 'Owner 1 — quarterly estimated tax', short: 'Owner 1 — quarterly estimated tax', owner: '@owner1' },   /* NONAMES: by role (ids kept: saved data uses them) */
+  { id: 'est_nt', name: 'Owner 2 — quarterly estimated tax', short: 'Owner 2 — quarterly estimated tax', owner: '@owner2' }
 ];
 OWNER_DEFAULTS.forEach(function(x){
   x.on = true; x.freq = 'quarterly'; x.dates = EST.slice(); x.who = 'own'; x.amount = 0; x.cpa = true; x.shift = 'bizday'; x.lead = LEAD; x.personal = true;
@@ -240,7 +240,9 @@ function upcoming(cal, today, paid, n){
 function recipients(item, people){
   var A = arr0(people && people.admins).map(low).filter(Boolean), O = arr0(people && people.office).map(low).filter(Boolean), out;
   if (item.personal || item.owner) {
-    out = item.who === 'admins' || !item.owner || A.indexOf(low(item.owner)) < 0 ? A : [low(item.owner)];
+    var own = low(item.owner), slot = /^@owner([12])$/.exec(own);   /* NONAMES: '@owner1' / '@owner2' = Owner 1 / Owner 2 by role (people.owners, in slot order) */
+    if (slot) own = low(arr0(people && people.owners)[+slot[1] - 1]);
+    out = item.who === 'admins' || !own || A.indexOf(own) < 0 ? A : [own];
     return uniq(out.filter(function(e){ return A.indexOf(e) >= 0; }));
   }
   out = A; void O;   /* patch DIAMOND: company items remind the admins only (role) */

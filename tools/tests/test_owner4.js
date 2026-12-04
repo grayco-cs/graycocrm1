@@ -49,7 +49,7 @@ const has = (to, e) => to.includes(e);
   assert.deepStrictEqual((await r.A.mitigationList()).sort(), ['nthomas@grayco-cs.com', 'wjohnson@grayco-cs.com']);   /* the setting is prefilled */
 
   /* 3. mitigation manager added in the setting (+ a Mitigation Manager user) */
-  r = rig({ settings: { mitigationTo: ['nthomas@grayco-cs.com', 'wjohnson@grayco-cs.com', 'mia.mit@grayco-cs.com'] }, users: [{ name: 'Gus', email: 'gus@grayco-cs.com', role: 'Mitigation Manager', active: true }, { name: 'Tech', email: 'tech@grayco-cs.com', role: 'Mitigation', active: true }] });
+  r = rig({ settings: { mitigationTo: ['nthomas@grayco-cs.com', 'wjohnson@grayco-cs.com', 'mia.mit@grayco-cs.com'] }, users: [{ name: 'Gus', email: 'gus@grayco-cs.com', role: 'Mitigation Manager', active: true }, { name: 'Tech', email: 'tech@grayco-cs.com', role: 'Mitigation', active: true }, { name: 'Mia', email: 'mia.mit@grayco-cs.com', role: 'Mitigation', active: true }] });   /* NONAMES: a saved address must belong to someone on the people list / gc_staff */
   await r.A.notifyNew([lead('m2', 'House fire, smoke everywhere', 'fire last night')]);
   to = em(r)[0].to;
   ['mia.mit@grayco-cs.com', 'gus@grayco-cs.com', 'nthomas@grayco-cs.com', 'wjohnson@grayco-cs.com', 'office@grayco-cs.com', 'pat@grayco-cs.com'].forEach(e => assert.ok(has(to, e), e));

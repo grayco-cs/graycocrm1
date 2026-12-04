@@ -1224,7 +1224,7 @@ async function claimHelpAction(body, who){
     const clean = L.scrubWords({ t: text }, chWords(data, p)).t;
     return autaiQueue({ kind: 'portal_post', projectId: pid, text: clean, by: by, source: 'claimhelp' }, who);
   }
-  if (!admin) return { status: 403, out: { ok: false, viewOnly: true, error: 'Only an admin (Wesley or Nick) can change the insurance claim help. The office can view it.' } };
+  if (!admin) return { status: 403, out: { ok: false, viewOnly: true, error: 'Only an admin (Owner 1 or Owner 2) can change the insurance claim help. The office can view it.' } };
   const cur = await chStoreRead();
   if (body.base != null && s(body.base) !== s(cur.savedAt)) return { status: 409, out: Object.assign({ ok: false, conflict: true, error: 'Someone else changed it a moment ago — it was reloaded. Make your change again.' }, L.forEditor(cur)) };
   const next = Object.assign({}, cur);
@@ -1971,7 +1971,7 @@ function thankYouNewsBlock(){
    Every automatic e-mail or text to a customer waits in ONE shared list, gc_kv "gc_approval_queue" (JSON
    text, changed only through kvListUpdate here; the CRM reads it and merges by id). The job's PM approves;
    money / legal papers (final invoice and its reminders, lien waivers, contracts) then also need an admin
-   (Wesley or Nick). An admin may approve anything at any step. No PM on the job: the admins approve.
+   (Owner 1 or Owner 2). An admin may approve anything at any step. No PM on the job: the admins approve.
    Still automatic (never queued): the customer's copy of a paper they just signed, and payment receipts.
    "Approve & send" sends it here (Resend), records "sent", and the CRM marks the invoice Sent.
    An item: { id, kind, jobId, jobName, pm, pmEmail, channel, to, subject, html, text, attachments, steps,
@@ -2469,7 +2469,7 @@ async function approvalAction(body, who){
   const stale = it0.status === 'sending' && Date.now() - Date.parse(it0.updatedAt || 0) > 10 * 60e3;
   /* patch CUSTQUIET: "Send now (emergency)" — an admin sends ONE scheduled item before 7 AM; nobody else can */
   if (op === 'sendnow') {
-    if (!admin) return { status: 403, out: { ok: false, adminOnly: true, error: 'Only Wesley or Nick (an admin) can send before 7 AM.' } };
+    if (!admin) return { status: 403, out: { ok: false, adminOnly: true, error: 'Only Owner 1 or Owner 2 (an admin) can send before 7 AM.' } };
     if (it0.status !== 'scheduled') return { status: 409, out: { ok: false, error: it0.status === 'sent' ? 'Already sent.' : 'It is not scheduled (' + it0.status + ').', item: it0 } };
     const sn = await sendScheduled(id, 'override', { by: myName || who.email, email: low(who.email), role: 'admin', at: new Date().toISOString() });
     if (sn.skipped) return { status: 409, out: { ok: false, error: 'Someone else is on this one — look again.', item: sn.item } };
@@ -2483,17 +2483,17 @@ async function approvalAction(body, who){
   const office0 = mmOk || (!admin && it0.step === 'admin' && (it0.officeOk === true || escalatedOrDue(it0, Date.now())) && await isOffice(who));   /* patch SOC: officeOk (approval stage 2 / 3) */
   /* patch APOFFICE (owner 10/28): "anything a PM can approve, the office can approve too" — an item waiting at the PM step is
      the office's at once as well (approve / don't approve / edit). The office takes the PM's step only: a money / legal paper
-     still goes on to Wesley or Nick afterwards, exactly as after the PM. Whoever acts first wins (the claim below). */
+     still goes on to Owner 1 or Owner 2 afterwards, exactly as after the PM. Whoever acts first wins (the claim below). */
   const OK4 = require('./_lib/office-kinds.js'), adminOnly = OK4.isAdminOnly(it0);
   /* patch APOFFICE4 (owner 10/30): "all auto text emails invoices whatever we need approved i want office to approve" — a
      customer / outside-facing kind is the office's at ANY step from the moment it is made, and her approval is final (no
      admin after her); an admin still may, whoever acts first wins (the claim below). Owner money / permission kinds
      (payroll, pay, offer letters, credits, ad spend, overrides, lead assignments …) are never the office's. */
-  if (adminOnly && !admin && !isPm && !mmOk && await isOffice(who)) return { status: 403, out: { ok: false, adminOnly: true, error: 'This one is for Wesley or Nick only (money / permission decision).' } };
+  if (adminOnly && !admin && !isPm && !mmOk && await isOffice(who)) return { status: 403, out: { ok: false, adminOnly: true, error: 'This one is for Owner 1 or Owner 2 only (money / permission decision).' } };
   const officeAll = !admin && !mmOk && !adminOnly && OK4.isOfficeKind(it0) && await isOffice(who);
   const office = officeAll || mmOk || (!adminOnly && office0);
   const officePm = !admin && !office && !isPm && it0.step === 'pm' && await isOffice(who);
-  if (!admin && !office && !(it0.step === 'pm' && (isPm || officePm))) return { status: 403, out: { ok: false, error: it0.step === 'admin' ? 'This one needs Wesley or Nick now (the office can take it after 24 hours).' : 'Only the job\'s PM (' + (it0.pm || 'none') + '), the office or an admin can approve this.' } };
+  if (!admin && !office && !(it0.step === 'pm' && (isPm || officePm))) return { status: 403, out: { ok: false, error: it0.step === 'admin' ? 'This one needs Owner 1 or Owner 2 now (the office can take it after 24 hours).' : 'Only the job\'s PM (' + (it0.pm || 'none') + '), the office or an admin can approve this.' } };
   const now = new Date().toISOString(), me = { by: myName || who.email, email: low(who.email), role: admin ? 'admin' : mmOk ? 'marketing' : ((office || officePm) ? 'office' : (isApmStep ? 'apm' : 'pm')), at: now };
   if (/^(phone|tablet|computer)$/.test(low(body.device))) me.device = low(body.device);   /* AWAY: which device approved (the approval audit) */
   const auditIt = async function(decision, item){ if (op !== 'approve' && op !== 'reject' && op !== 'record') return; try { await require('./_lib/apprping.js').audit({ key: 'ap2:' + id, src: 'queue', kind: s(it0.kind), title: s(it0.title) || s(it0.subject) || s(it0.kind), job: s(it0.jobName), decision: decision, by: me.by, email: me.email, role: me.role, device: me.device || '', since: s(it0.adminSince || it0.createdAt) }); } catch (e) {} };   /* AWAY */
@@ -2674,11 +2674,11 @@ async function escalateDue(opts){
     fresh = [];
     l.forEach(function(x){
       if (!x || x.escalated || (opts.only && s(x.id) !== s(opts.only))) return;
-      if (require('./_lib/office-kinds.js').isAdminOnly(x)) return;   /* patch APOFFICE4: owner money / permission kinds stay with Wesley and Nick */
+      if (require('./_lib/office-kinds.js').isAdminOnly(x)) return;   /* patch APOFFICE4: owner money / permission kinds stay with Owner 1 and Owner 2 */
       const pmDue = x.pmEsc === true && x.status === 'waiting' && x.step === 'pm' && nowMs - Date.parse(x.createdAt || 0) >= ESC_MS;   /* patch SUBCONTACT: the PM did not answer → the office */
       if (!pmDue && !escalatedOrDue(x, nowMs)) return;
       if (pmDue) { x.step = 'admin'; x.adminSince = at; }
-      x.escalated = { at: at, why: pmDue ? 'The PM did not answer in 24 hours' : portalSide(x) ? 'Waited 48 h for an admin' : 'Wesley and Nick did not answer in 24 hours' };   /* PORTAL48 */ x.updatedAt = at; fresh.push(x);
+      x.escalated = { at: at, why: pmDue ? 'The PM did not answer in 24 hours' : portalSide(x) ? 'Waited 48 h for an admin' : 'Owner 1 and Owner 2 did not answer in 24 hours' };   /* PORTAL48 */ x.updatedAt = at; fresh.push(x);
     });
     if (!fresh.length) return null;
     const ids = fresh.map(function(x){ return s(x.id); });
@@ -2691,7 +2691,7 @@ async function escalateDue(opts){
   const office = officeEmails(data), admins = adminEmails(data), notices = [];
   for (const x of fresh) {
     const title = s(x.title) || ((x.kind || '').replace(/_/g, ' ') + ' — ' + s(x.jobName));
-    const why = s(x.escalated && x.escalated.why) || 'Wesley and Nick did not answer in 24 hours';   /* patch SUBCONTACT */
+    const why = s(x.escalated && x.escalated.why) || 'Owner 1 and Owner 2 did not answer in 24 hours';   /* patch SUBCONTACT */
     await officeTodo('appr_esc_' + s(x.id), '⏫ Approve: ' + clip(title, 120), why + '. You can approve, edit or not approve it now: ✅ Approvals in To-Do, or the green APPROVE button.');
     notices.push({ id: 'esc_office_' + s(x.id), to: 'office', itemId: s(x.id), at: at, text: '⏫ For you to approve: ' + clip(title, 120) + ' — ' + why + '.' });
     const hrs = /48 h/.test(why) ? '48h' : '24h';   /* PORTAL48 */
@@ -3442,7 +3442,7 @@ exports.handler = async function (event) {
       const N = newsLib(), op = s(body.op), admin = require('./_lib/staff-role.js').isAdmin(who);   /* patch AUTHFIX */
       try {
         if (op === 'status') return reply(200, headers, { ok: true, status: await N.status((Array.isArray(body.emails) ? body.emails : []).filter(function(e){ return typeof e === 'string'; }).slice(0, 500)) });
-        if (!admin) return reply(403, headers, { ok: false, error: 'Only Wesley or Nick can change who gets GrayCo News.' });
+        if (!admin) return reply(403, headers, { ok: false, error: 'Only Owner 1 or Owner 2 can change who gets GrayCo News.' });
         if (op === 'resubscribe') {
           if (body.customerAsked !== true) return reply(400, headers, { ok: false, error: 'Re-subscribe only when the customer asked for it.' });
           const okR = await N.resubscribe(s(body.email), 'admin ' + who.email + ' (customer asked)');
