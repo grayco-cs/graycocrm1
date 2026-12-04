@@ -223,7 +223,7 @@ function signedSources(p, docs, reads){
   arr(docs).forEach(function(d){
     var r0 = reads[s(d.id)];   /* a paper a person posted or applied (📄 Post job files / ↻ Read job documents → Apply) after the release is a new event, whatever its upload date */
     if (docPid(d) !== pid || docKind(d) !== 'base' || !(fresh(p, docAt(d)) || (r0 && r0.via === 'post' && isNewEvent(r0.at)))) return;
-    if (s(d.source) === 'portal-signature' || s(d.signRequestId)) return;   /* the portal's own signed copy: the signature above already counts it */
+    if (s(d.source) === 'portal-signature' || s(d.signRequestId) || s(d.source) === 'estin-signed') return;   /* the portal's own signed copy: the signature above already counts it · FIELDPASTE: a signed upload counts as its estimate */
     var rd = reads[s(d.id)] || null;
     if (!(docSignedMark(d) || (rd && rd.sig))) return;
     out.push({ kind: 'doc', docId: s(d.id), file: docName(d), amount: rd && !rd.u && rd.a > 0 ? rd.a : null, unsure: !!(rd && rd.u), why: rd && rd.w, unread: !rd, at: docAt(d), by: s(d.signedBy || d.by || d.uploadedBy), via: rd && rd.via === 'post' ? 'post' : '' });
@@ -393,6 +393,7 @@ async function backfill(opt){
   try {
     for (var b = 0; b < 500; b++) {
       while (S.busy) await wait(300);
+      if (b === 0 && W._gcEstin && typeof W._gcEstin.signBackfill === 'function') { try { await W._gcEstin.signBackfill(); } catch (e) { warn(e); } }   /* patch FIELDPASTE: today's uploads read again for a signature */
       var docs = liveDocs(await docsList()), L = bfPending(docs);
       BF.left = L.length;
       if (!L.length) break;
