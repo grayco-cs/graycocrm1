@@ -187116,7 +187116,7 @@ function openInvite(jobId, pre){
   modal('<button type="button" class="b x" data-sys="close">✕</button><h3>✉️ Invite subs — ' + esc(j.title) + '</h3>'
     + '<p class="mut">Each sub gets their own e-mail (in Spanish when that is their language) with a private link to this job on bids.grayco-cs.com. Nobody sees who else was invited. ⭐ Preferred subs are first; ⛔ Do not use subs are never offered.'
     + (j.visibility === 'draft' ? ' <b>Inviting opens this draft as 🔒 private.</b>' : '') + '</p><div data-sys-inv class="mut">Loading the subs…</div>');
-  fn('bid-hub?subs=1&job=' + encodeURIComponent(jobId)).then(function(r){ INV.all = arr(r.subs); INV.subs = INV.all.filter(function(x){ return !x.dupOf; }); INV.pre.forEach(function(e){ var x = INV.subs.filter(function(y){ return y.email === e; })[0]; if (x && x.invited) delete INV.pick[e]; }); drawInvite(); try { if (W._gcBidSubs && W._gcBidSubs.apply) W._gcBidSubs.apply(INV.all, 'picker'); } catch (e) { warn(e); } }, function(e){ var b = D.querySelector('#gcsys-modal [data-sys-inv]'); if (b) b.textContent = e.message; });
+  fn('bid-hub?subs=1&job=' + encodeURIComponent(jobId)).then(function(r){ INV.all = arr(r.subs); INV.subs = INV.all.filter(function(x){ return !x.dupOf && !x.noInvite; });   /* patch BIDINVITE2 */ INV.pre.forEach(function(e){ var x = INV.subs.filter(function(y){ return y.email === e; })[0]; if (x && x.invited) delete INV.pick[e]; }); drawInvite(); try { if (W._gcBidSubs && W._gcBidSubs.apply) W._gcBidSubs.apply(INV.all, 'picker'); } catch (e) { warn(e); } }, function(e){ var b = D.querySelector('#gcsys-modal [data-sys-inv]'); if (b) b.textContent = e.message; });
 }
 function invShown(){
   var ts = Object.keys(INV.trades);
@@ -187141,7 +187141,7 @@ function drawInvite(){
     + '<textarea data-sys-paste rows="3" style="width:100%;box-sizing:border-box;margin-top:4px;font:inherit;padding:6px;border:1px solid #cbd5e1;border-radius:8px" placeholder="sub1@company.com, sub2@gmail.com">' + esc(INV.paste || '') + '</textarea></div>'
     + '<div class="bar"><button type="button" class="b pri" data-sys="send">✉️ Invite ' + n + ' picked + pasted</button>'
     + (Object.keys(INV.trades).length ? '<button type="button" class="b" data-sys="sendtrades">Invite all subs in these trades (' + list.filter(function(x){ return !x.invited; }).length + ')</button>' : '')
-    + '<button type="button" class="b" data-sys="sendall">Invite all subs (' + INV.subs.filter(function(x){ return !x.invited; }).length + ')</button></div>';
+    + (Object.keys(INV.trades).length ? '' : '<span class="mut" data-sys-needtrades>Pick the trades first — "Invite all" only invites the subs in the trades you pick.</span>') + '</div>';   /* patch BIDINVITE2: never everybody */
 }
 function sendInvite(body){
   var bt = D.querySelectorAll('#gcsys-modal [data-sys^=send]'); Array.prototype.forEach.call(bt, function(x){ x.disabled = true; });
@@ -238823,7 +238823,8 @@ W.addEventListener('visibilitychange', function(){ if (!D.hidden && S.pid) { S.a
 W._gcBigPlans = { paint: paint, load: load, state: S, upload: upload, archive: archive, checkSaved: checkSaved, move: move, _test: { inventory: inventory, store: store, render: render } };
 })(window);
 </script>
-<script src="sub-match.js"></script>   <!-- patch SUBSYNC: the one sub matcher (the server requires the same file) -->
+<script src="sub-match.js"></script>
+<script src="invite-fit.js"></script>   <!-- patch BIDINVITE2: who may be offered as a bid invitee, whole-trade matching (the server and the bid site use the same file) -->   <!-- patch SUBSYNC: the one sub matcher (the server requires the same file) -->
 <script id="gc-patch-bidsubs">
 /* patch BIDSUBS (owner 11/11: "if the sub isn't in the CRM and they get into the portal … make them enter information so that info can go
    directly into our CRM … have to have valid credentials in the portal before a bid is accepted and those transfer to the CRM"):
@@ -241954,12 +241955,29 @@ function filesOf(c){
   arr(c.l && c.l.plansLinks).concat(c.l && s(c.l.plansLink) ? [{ url: c.l.plansLink, label: 'Plans' }] : []).forEach(function(x){ var u = s(x && x.url); if (!/^https?:\/\//.test(u) || seen[u]) return; seen[u] = 1; out.push({ link: u, name: s(x.label || x.board) || 'Plans', pick: true }); });
   return out;
 }
+/* patch BIDINVITE2 (owner 12/4: a public bid lead filled the Site address "England, AR, England, AR" and the scope "… — England, AR"):
+   the address takes the city / state only when they are not in it already; a scope copied from a bid listing loses its trailing
+   " — City, ST" (the location lives in the Site address). window._gcAddrJoin(rec) / window._gcScopeTidy(text, rec) — ＋ New bid job too */
+function addrJoin(o){
+  o = o || {}; var a = s(o.address), out = a ? [a] : [];
+  var has = function(v){ var t = low(out.join(', ')), w = low(v).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); return !!w && new RegExp('(^|[^a-z0-9])' + w + '([^a-z0-9]|$)').test(t); };
+  [s(o.city), s(o.state)].forEach(function(v){ if (v && !has(v)) out.push(v); });
+  return out.join(', ');
+}
+function scopeTidy(t, o){
+  t = s(t); o = o || {}; var m = /\s*[\u2014\u2013]\s*([^\u2014\u2013\n]{2,80})$/.exec(t); if (!m) return t;
+  var n = function(v){ return low(v).replace(/[^a-z0-9]+/g, ' ').trim(); }, tail = n(m[1]);
+  var locs = [addrJoin(o), [s(o.city), s(o.state)].filter(Boolean).join(', '), s(o.city), s(o.address)].map(n).filter(Boolean);
+  if (locs.indexOf(tail) > -1 || /^[A-Za-z .'-]{2,40},\s*[A-Z]{2}\s*$/.test(s(m[1]))) return t.slice(0, m.index).trim();
+  return t;
+}
+W._gcAddrJoin = addrJoin; W._gcScopeTidy = scopeTidy;
 function scopeText(c){
   var e = c.e, l = c.l, p = c.p, sc = e && e.scope || {};
   var parts = [];
   if (e) { if (s(sc.text)) parts.push(s(sc.text)); if (s(sc.inc)) parts.push('Includes:\n' + s(sc.inc)); if (s(sc.exc)) parts.push('Excludes:\n' + s(sc.exc)); }
-  if (!parts.length && l) parts.push(s(l.scope || l.desc || l.description || l.notes || l.message));
-  if (!parts.length && p) parts.push(s(p.scope || p.description || p.desc || p.notes));
+  if (!parts.length && l) parts.push(scopeTidy(s(l.scope || l.desc || l.description || l.notes || l.message), l));   /* patch BIDINVITE2 */
+  if (!parts.length && p) parts.push(scopeTidy(s(p.scope || p.description || p.desc || p.notes), p));
   return parts.filter(Boolean).join('\n\n').slice(0, 8000);
 }
 
@@ -242102,7 +242120,7 @@ function draw(pj, jl){
   UI.vis = J && J.visibility === 'public' ? 'public' : 'private';
   UI.trades = {}; arr(J && J.trades).forEach(function(t){ UI.trades[t] = 1; });
   var title = (J && J.title) || s(e && e.name) || s(p && p.name) || s(l && (l.name || l.title)) || '';
-  var addr = (J && J.address) || [s((p || l || {}).address), s((p || l || {}).city), s((p || l || {}).state)].filter(Boolean).join(', ') || s(e && e.address);
+  var addr = (J && J.address) || addrJoin(p || l || {}) || s(e && e.address);   /* patch BIDINVITE2: never "England, AR, England, AR" */
   var our = (J && J.ourDue) ? { date: J.ourDue, time: s(J.ourDueTime) } : ourDueOf(l || (e && e.leadId ? lead(e.leadId) : null) || p);   /* patch PLANREQ-F */
   var due = (J && J.due) || subDue(our.date), dueT = (J && J.due) ? s(J.dueTime) : our.time;
   UI.our = our;
@@ -242114,8 +242132,9 @@ function draw(pj, jl){
   box.innerHTML = '<div style="display:flex;justify-content:space-between;gap:8px"><h3>📢 ' + (on ? 'On the bid portal' : 'Put on bid portal') + '</h3><button type="button" class="b" data-bp="close" aria-label="Close">✕</button></div>'
     + '<div class="mut">For the ' + what + '. Subs see the job, the scope and what you share — never prices, never the customer\'s details. Subs can bid or ask a question.' + (on ? ' <b>Posted' + (J.postedBy ? ' by ' + esc(J.postedBy) : '') + '.</b>' : J && J.archived ? ' <b>It was taken off — posting puts it back.</b>' : '') + '</div>'
     + '<label class="f">Who sees it</label><div class="vis" data-bp-vis>'
-    + '<label class="' + (UI.vis === 'private' ? 'on' : '') + '"><input type="radio" name="gcbp-vis" value="private"' + (UI.vis === 'private' ? ' checked' : '') + '> <b>🔒 Private</b><div class="mut">Only subs you invite (✉️ Invite subs on the 🏗 Bid portal tab).</div></label>'
+    + '<label class="' + (UI.vis === 'private' ? 'on' : '') + '"><input type="radio" name="gcbp-vis" value="private"' + (UI.vis === 'private' ? ' checked' : '') + '> <b>🔒 Private</b><div class="mut">Only the subs you invite below.</div></label>'
     + '<label class="' + (UI.vis === 'public' ? 'on' : '') + '"><input type="radio" name="gcbp-vis" value="public"' + (UI.vis === 'public' ? ' checked' : '') + '> <b>🌐 Public</b><div class="mut">Every approved sub on bids.grayco-cs.com can see it and bid. Needs a due date.</div></label></div>'
+    + '<div data-bp-inv></div>'   /* patch BIDINVITE2: ✉️ Invite subs — private AND public */
     + '<label class="f" for="gcbp-title">Job title</label><input type="text" id="gcbp-title" maxlength="200" value="' + esc(title) + '">'
     + '<label class="f">Trades we need priced</label>' + (sugg.length ? '<div class="mut" data-bp-suggested>💡 Suggested from the invite (tap to add): </div><div class="chips" data-bp-sugg>' + sugg.map(function(t){ return '<button type="button" class="chip" data-bp="trade" data-t="' + esc(t) + '" style="border-style:dashed">💡 ' + esc(t) + '</button>'; }).join('') + '</div>' : '')
     + '<div class="chips" data-bp-trades>' + tl.map(function(t){ return '<button type="button" class="chip' + (UI.trades[t] ? ' on' : '') + '" data-bp="trade" data-t="' + esc(t) + '">' + esc(t) + '</button>'; }).join('') + '</div>'
@@ -242131,12 +242150,15 @@ function draw(pj, jl){
     + '<label class="f" for="gcbp-link">Plan room / Drive link (optional)</label><input type="text" id="gcbp-link" placeholder="https://drive.google.com/…">'
     + '<div class="err" data-bp-err></div>'
     + '<div class="bar"><button type="button" class="b pri" data-bp="post">' + (on ? '💾 Save changes' : '📢 Put on bid portal') + '</button>' + (on ? '<button type="button" class="b red" data-bp="unpost">Take off bid portal</button>' : '') + '<button type="button" class="b" data-bp="close">Cancel</button></div>';
-  box.querySelectorAll('input[name="gcbp-vis"]').forEach(function(r){ r.addEventListener('change', function(){ UI.vis = r.value; box.querySelectorAll('[data-bp-vis] label').forEach(function(x){ x.classList.toggle('on', x.contains(r) ? r.checked : false); }); }); });
+  box.querySelectorAll('input[name="gcbp-vis"]').forEach(function(r){ r.addEventListener('change', function(){ UI.vis = r.value; if (UI.inv) UI.inv.refresh(); box.querySelectorAll('[data-bp-vis] label').forEach(function(x){ x.classList.toggle('on', x.contains(r) ? r.checked : false); }); }); });
   /* patch BIDSITE3 J: the picker and drag-and-drop */
   var fi = box.querySelector('[data-bp-upfile]'); if (fi) fi.addEventListener('change', function(){ var l = fi.files; upload(l).then(function(){ try { fi.value = ''; } catch (e) {} }); });
   var dz = box.querySelector('[data-bp-drop]'); if (dz) { dz.addEventListener('dragover', function(ev){ ev.preventDefault(); dz.style.background = '#fffbeb'; }); dz.addEventListener('dragleave', function(){ dz.style.background = ''; });
     dz.addEventListener('drop', function(ev){ ev.preventDefault(); dz.style.background = ''; upload(ev.dataTransfer && ev.dataTransfer.files); }); }
   try { UI.base = JSON.stringify(snap()); restore(box); } catch (e2) { warn(e2); }   /* patch UPDSAFE */
+  /* patch BIDINVITE2: ✉️ Invite subs (a posted job: who is invited already, and more; a new post: ⭐ Preferred in the picked trades come ticked) */
+  try { UI.inv = W._gcBidInvite ? W._gcBidInvite.create({ jobId: J && J.id ? J.id : '', fresh: !on, trades: function(){ return Object.keys(UI.trades).filter(function(t){ return UI.trades[t]; }); }, vis: function(){ return UI.vis; } }) : null;
+    if (UI.inv) UI.inv.mount(box.querySelector('[data-bp-inv]')); } catch (e3) { warn(e3); }
 }
 function val(id){ var e = D.getElementById(id); return e ? s(e.value) : ''; }
 function post(){
@@ -242154,9 +242176,10 @@ function post(){
   if (!trades.length) { err.textContent = 'Pick at least one trade we need priced.'; return; }
   if (UI.vis === 'public' && !body.due) { err.textContent = 'A public job needs a bid due date (or post it 🔒 private).'; return; }
   err.textContent = ''; go.disabled = true; go.textContent = 'Posting…';
-  return fn('bid-hub', body).then(function(r){
+  var ivEm = UI.inv ? UI.inv.picked() : [];   /* patch BIDINVITE2: the ticked subs — invited (op invite) once the job is saved */
+  return fn('bid-hub', body).then(function(r){ return W._gcBidInvite ? W._gcBidInvite.send(r, ivEm) : r; }).then(function(r){
     close(); W._gcSheetDraft(dkey(c)).clear();   /* patch UPDSAFE: posted — the draft is done */
-    toast((r.created ? '📢 On the bid portal — ' : '💾 Bid portal job saved — ') + (r.visibility === 'public' ? '🌐 public' : '🔒 private (invite subs on the 🏗 Bid portal tab)') + (r.files ? ' · ' + r.files + ' file(s) shared' : '') + (arr(r.notCopied).length ? ' · not copied: ' + r.notCopied.map(function(x){ return x.name; }).join(', ') : ''));
+    toast((r.created ? '📢 On the bid portal — ' : '💾 Bid portal job saved — ') + (r.visibility === 'public' ? '🌐 public' : '🔒 private') + (W._gcBidInvite ? W._gcBidInvite.said(r) : '') + (r.files ? ' · ' + r.files + ' file(s) shared' : '') + (arr(r.notCopied).length ? ' · not copied: ' + r.notCopied.map(function(x){ return x.name; }).join(', ') : ''));
     remember(c, r);
     JOBS.at = 0; jobs(true).then(paint);
     try { if (W._gcSys && W._gcSys.bp) { W._gcSys.bp.load(true); if (W._gcSys.bp.freshFrame) W._gcSys.bp.freshFrame(); } } catch (e) {}
@@ -242190,8 +242213,8 @@ function onClick(ev){
   if (a === 'discard') { W._gcSheetDraft(dkey()).clear(); var c1 = UI.c0, m1 = D.getElementById('gcbp-modal'); if (m1) m1.remove(); return open(c1); }   /* patch UPDSAFE */
   if (a === 'upload') { var fi = D.querySelector('#gcbp-modal [data-bp-upfile]'); if (fi) fi.click(); return; }   /* patch BIDSITE3 J */
   if (a === 'addlink') return addLink();
-  if (a === 'trade') { var k = t.getAttribute('data-t'); UI.trades[k] = !UI.trades[k]; t.classList.toggle('on', !!UI.trades[k]); return; }
-  if (a === 'addtrade') { var inp = D.getElementById('gcbp-trade'), v = s(inp && inp.value); if (!v) return; UI.trades[v] = 1; var b = D.createElement('button'); b.type = 'button'; b.className = 'chip on'; b.setAttribute('data-bp', 'trade'); b.setAttribute('data-t', v); b.textContent = v; D.querySelector('#gcbp-modal [data-bp-trades]').appendChild(b); inp.value = ''; return; }
+  if (a === 'trade') { var k = t.getAttribute('data-t'); UI.trades[k] = !UI.trades[k]; t.classList.toggle('on', !!UI.trades[k]); if (UI.inv) UI.inv.refresh(); return; }
+  if (a === 'addtrade') { var inp = D.getElementById('gcbp-trade'), v = s(inp && inp.value); if (!v) return; UI.trades[v] = 1; var b = D.createElement('button'); b.type = 'button'; b.className = 'chip on'; b.setAttribute('data-bp', 'trade'); b.setAttribute('data-t', v); b.textContent = v; D.querySelector('#gcbp-modal [data-bp-trades]').appendChild(b); inp.value = ''; if (UI.inv) UI.inv.refresh(); return; }
   if (a === 'post') return post();
   if (a === 'unpost') return unpost();
 }
@@ -269160,7 +269183,7 @@ function barOf(){ var h = host(); if (!h) return null; var o = h.querySelector('
 function box(){ return D.getElementById('gcnb'); }
 function val(k){ var b = box(), e = b && b.querySelector('[data-nb="' + k + '"]'); return e ? s(e.value) : ''; }
 function setErr(t){ var b = box(), e = b && b.querySelector('[data-nb-err]'); if (e) e.textContent = t || ''; }
-function addrOf(x){ return [s(x.address), s(x.city), s(x.state)].filter(Boolean).join(', '); }
+function addrOf(x){ return W._gcAddrJoin ? W._gcAddrJoin(x) : [s(x.address), s(x.city), s(x.state)].filter(Boolean).join(', '); }   /* patch BIDINVITE2 */
 function labelOf(k){ if (!k) return ''; if (k.kind === 'pid') { var p = projAll().filter(function(x){ return s(x.id) === k.id; })[0]; return p ? '🏗 Job ' + [s(p.autoPO), s(p.name)].filter(Boolean).join(' · ') + (addrOf(p) ? ' — ' + addrOf(p) : '') : '🏗 Job ' + k.id; }
   var l = leadsAll().filter(function(x){ return s(x.id) === k.id; })[0]; return l ? '◈ Lead ' + s(l.name || l.title) + (addrOf(l) ? ' — ' + addrOf(l) : '') : '◈ Lead ' + k.id; }
 function hits(q){
@@ -269185,6 +269208,7 @@ function draw(){
     + '<label class="f">Who sees it</label><div class="vis">'
     + '<label class="' + (F.vis === 'private' ? 'on' : '') + '"><input type="radio" name="gcnb-vis" value="private"' + (F.vis === 'private' ? ' checked' : '') + '> <b>🔒 Private</b><div class="mut">Only subs you invite.</div></label>'
     + '<label class="' + (F.vis === 'public' ? 'on' : '') + '"><input type="radio" name="gcnb-vis" value="public"' + (F.vis === 'public' ? ' checked' : '') + '> <b>🌐 Public</b><div class="mut">Every approved sub can see it and bid. Needs a due date.</div></label></div>'
+    + '<div data-nb-inv></div>'   /* patch BIDINVITE2 */
     + '<label class="f" for="gcnb-title">Job title</label><input type="text" id="gcnb-title" data-nb="title" maxlength="200" placeholder="e.g. Sample Clinic — exterior paint">'
     + '<div class="g2"><div><label class="f" for="gcnb-addr">Site address</label><input type="text" id="gcnb-addr" data-nb="address" maxlength="240" placeholder="Street, city, state"></div>'
     + '<div><label class="f" for="gcnb-due">Bid due <span class="mut">(subs)</span></label><input type="date" id="gcnb-due" data-nb="due"></div>'
@@ -269202,6 +269226,7 @@ function draw(){
       + F.links.map(function(x, i){ return '<li>🔗 ' + esc(x.label) + ' <span class="mut">' + esc(x.url) + '</span> <button type="button" class="b" data-nb-a="rmlink" data-i="' + i + '" aria-label="Remove">✕</button></li>'; }).join('') + '</ul>'
     + '<div class="err" data-nb-err role="alert"></div>'
     + '<div class="bar2"><button type="button" class="b pri" data-nb-a="save"' + (ex || F.busy ? ' disabled' : '') + '>📢 Put on bid portal</button><button type="button" class="b" data-nb-a="cancel">Cancel</button></div>';
+  try { if (F.inv) F.inv.mount(b.querySelector('[data-nb-inv]')); } catch (e) { warn(e); }   /* patch BIDINVITE2 */
 }
 function keepVals(){ var b = box(); if (!b) return null; var o = {}; ['title', 'address', 'due', 'dueTime', 'scope', 'link', 'trade'].forEach(function(k){ o[k] = val(k); }); return o; }
 function putVals(o){ var b = box(); if (!b || !o) return; Object.keys(o).forEach(function(k){ var e = b.querySelector('[data-nb="' + k + '"]'); if (e) e.value = o[k]; }); }
@@ -269210,7 +269235,8 @@ function open(){
   if (!may()) { toast('Only an admin, an estimator, or a job\'s PM puts jobs on the bid portal.', true); return false; }
   var h = host(), bar = barOf(); if (!h || !bar) return false;
   css();
-  var b = box(); if (!b) { fresh(); b = D.createElement('div'); b.id = 'gcnb'; b.setAttribute('data-gc-keep', '1'); b.setAttribute('data-gc-noac', '1'); b.setAttribute('role', 'region'); b.setAttribute('aria-label', 'New bid job');
+  var b = box(); if (!b) { fresh(); F.inv = W._gcBidInvite ? W._gcBidInvite.create({ jobId: '', fresh: true, trades: function(){ return Object.keys(F.trades).filter(function(t){ return F.trades[t]; }); }, vis: function(){ return F.vis; } }) : null;   /* patch BIDINVITE2 */
+    b = D.createElement('div'); b.id = 'gcnb'; b.setAttribute('data-gc-keep', '1'); b.setAttribute('data-gc-noac', '1'); b.setAttribute('role', 'region'); b.setAttribute('aria-label', 'New bid job');
     b.addEventListener('click', onClick); b.addEventListener('input', onInput); b.addEventListener('change', onChange); bar.parentNode.insertBefore(b, bar.nextSibling); draw(); }
   F.open = true;
   try { b.scrollIntoView({ block: 'start', behavior: 'smooth' }); } catch (e) {}
@@ -269228,7 +269254,7 @@ function pickLink(k){
   var x = k.kind === 'pid' ? projAll().filter(function(p){ return s(p.id) === k.id; })[0] : leadsAll().filter(function(l){ return s(l.id) === k.id; })[0];
   /* a box is filled from the lead / job only when it is empty or still holds what an earlier link filled in — never over what a person typed */
   var A0 = F.auto || {}, A1 = {}, fill = function(k, nv){ if (!v || !nv) return; if (!v[k] || (A0[k] && v[k] === A0[k])) { v[k] = nv; A1[k] = nv; } };
-  if (x) { fill('title', s(x.name || x.title)); fill('address', addrOf(x)); fill('scope', s(x.scope || x.desc || x.description).slice(0, 8000)); }
+  if (x) { fill('title', s(x.name || x.title)); fill('address', addrOf(x)); fill('scope', (W._gcScopeTidy ? W._gcScopeTidy(s(x.scope || x.desc || x.description), x) : s(x.scope || x.desc || x.description)).slice(0, 8000)); }
   F.auto = A1;
   draw(); putVals(v);
   existingFor(k).then(function(j){ if (F.link !== k) return; F.existing = j; if (j) redraw(); });
@@ -269272,12 +269298,13 @@ function save(){
     scope: val('scope'), specs: '', projectName: p ? [s(p.autoPO), s(p.name)].filter(Boolean).join(' · ') : '', po: s(p && p.autoPO), pmName: pmN, pmEmail: low(pmU && pmU.email) || low(p && p.pmEmail),
     files: F.files.map(function(f){ return { ref: f.ref, name: f.name, type: f.type, size: f.size, category: f.category }; }), links: F.links.slice(), source: 'new bid job' };
   var go = b.querySelector('[data-nb-a="save"]'); F.busy = true; setErr(''); if (go) { go.disabled = true; go.textContent = 'Posting…'; }
-  return fn('bid-hub', body).then(function(r){
+  var ivEm = F.inv ? F.inv.picked() : [];   /* patch BIDINVITE2 */
+  return fn('bid-hub', body).then(function(r){ return W._gcBidInvite && r && r.jobId ? W._gcBidInvite.send(r, ivEm) : r; }).then(function(r){
     F.busy = false;
     if (!r || !r.jobId) throw new Error((r && r.error) || 'The bid portal did not answer with the new job.');
     try { if (p && W._gcBidEst && W._gcBidEst.link) W._gcBidEst.link(r.jobId, s(p.id)); } catch (e) { warn(e); }
     close();
-    toast('📢 On the bid portal — ' + (r.visibility === 'public' ? '🌐 public' : '🔒 private') + (r.files ? ' · ' + r.files + ' file(s) shared' : '') + (arr(r.notCopied).length ? ' · not copied: ' + r.notCopied.map(function(x){ return x.name; }).join(', ') : '') + ' — invite subs in 📂 Manage');
+    toast('📢 On the bid portal — ' + (r.visibility === 'public' ? '🌐 public' : '🔒 private') + (r.files ? ' · ' + r.files + ' file(s) shared' : '') + (arr(r.notCopied).length ? ' · not copied: ' + r.notCopied.map(function(x){ return x.name; }).join(', ') : '') + (W._gcBidInvite ? W._gcBidInvite.said(r) : '') + (r.inv ? '' : ' — invite subs in 📂 Manage'));
     try { var B = BPo(); if (B && B.jobs) B.jobs(true); } catch (e) {}
     try { if (W._gcSys && W._gcSys.bp) { W._gcSys.bp.load(true); if (W._gcSys.bp.freshFrame) W._gcSys.bp.freshFrame(); } } catch (e) {}
     try { if (W._gcSys2 && W._gcSys2.open) W._gcSys2.open(r.jobId, 'details'); } catch (e) { warn(e); }
@@ -269288,14 +269315,14 @@ function save(){
 function onInput(ev){ var t = ev.target; if (t && t.getAttribute('data-nb') === 'q') { F.q = s(t.value); showHits(); } }
 function onChange(ev){
   var t = ev.target; if (!t) return;
-  if (t.name === 'gcnb-vis') { F.vis = t.value === 'public' ? 'public' : 'private'; var b = box(); if (b) b.querySelectorAll('.vis label').forEach(function(x){ var r = x.querySelector('input'); x.classList.toggle('on', !!(r && r.checked)); }); }
+  if (t.name === 'gcnb-vis') { F.vis = t.value === 'public' ? 'public' : 'private'; if (F.inv) F.inv.refresh(); var b = box(); if (b) b.querySelectorAll('.vis label').forEach(function(x){ var r = x.querySelector('input'); x.classList.toggle('on', !!(r && r.checked)); }); }
   if (t.hasAttribute('data-nb-file')) { var l = t.files; upload(l).then(function(){ try { t.value = ''; } catch (e) {} }); }
 }
 function onClick(ev){
   var t = ev.target && ev.target.closest ? ev.target.closest('[data-nb-a]') : null; if (!t) return;
   var a = t.getAttribute('data-nb-a'); ev.preventDefault(); ev.stopPropagation();
   if (a === 'cancel') return close();
-  if (a === 'trade') { var k = t.getAttribute('data-t'); F.trades[k] = !F.trades[k]; t.classList.toggle('on', !!F.trades[k]); return; }
+  if (a === 'trade') { var k = t.getAttribute('data-t'); F.trades[k] = !F.trades[k]; t.classList.toggle('on', !!F.trades[k]); if (F.inv) F.inv.refresh(); return; }
   if (a === 'addtrade') { var v = val('trade'); if (!v) return; F.trades[v] = 1; var o = keepVals(); o.trade = ''; draw(); putVals(o); return; }
   if (a === 'link') return pickLink({ kind: t.getAttribute('data-k') === 'pid' ? 'pid' : 'leadId', id: t.getAttribute('data-id') });
   if (a === 'unlink') { var u0 = keepVals(), A2 = F.auto || {}; Object.keys(A2).forEach(function(k){ if (u0 && u0[k] === A2[k]) u0[k] = ''; }); F.link = null; F.existing = null; F.auto = {}; draw(); putVals(u0); return; }
@@ -269323,6 +269350,148 @@ RI.call(W, function(){ if (!D.hidden) paint(); }, 1200); later(paint, 600);
 W._gcNewBidJob = { open: open, close: close, paint: paint, may: function(){ MAY.at = 0; return may(); }, hits: hits, save: save, upload: upload,
   state: function(){ return { open: !!box(), vis: F.vis, trades: Object.keys(F.trades).filter(function(t){ return F.trades[t]; }), link: F.link, existing: F.existing ? F.existing.id : null, files: F.files.length, links: F.links.slice(), busy: F.busy }; } };
 try { console.log('[GC] ＋ New bid job on the 🏗 Bid portal screen — _gcNewBidJob.state()'); } catch (e) {}
+})(window, document);
+</script>
+<script id="gc-patch-bidinvite2">
+/* BIDINVITE2 (owner 12/4: "when i click private here i want to be able to invite who i want, also on public jobs when i create i want to
+   invite who i want too — my starred group and others"). An INLINE "✉️ Invite subs" section in 📢 Put on bid portal (the sheet's
+   Job title / Trades we need priced / Sub bid due date / Site address / Scope of work / Specs), for 🔒 Private AND 🌐 Public:
+   - ⭐ Add my Preferred group: one tap → every ⭐ Preferred sub (the CRM sub's own ⭐ flag, Subs → ⭐), shown as a chip group, each ticked;
+     untick any.
+   - 🔎 any other sub: the CRM's Subs + the bid-site accounts (bid-hub GET ?subs=1&job=… — the same list as ✉️ Invite subs on the 🏗 Bid
+     portal tab); tap one → ticked on the list.
+   - 💡 In these trades: the subs whose trade is one of "Trades we need priced" (whole trades, /invite-fit.js) — offered, never ticked by
+     themselves, except a ⭐ Preferred one on a NEW post (ticked; untick it if not).
+   - never offered: ⛔ Do not use (the server leaves them out), a permit / government office or a rental / service vendor (noInvite).
+   - Private: only the invited subs see the job. Public: every approved sub sees it, the ticked subs also get the invite e-mail.
+   - The invites go when the job is posted / saved — the EXISTING path (bid-hub op invite: one e-mail per sub, the go-live switch and the
+     ⏸ pause rules, "already invited" never sent twice). Editing a posted job shows who is invited (✓) and adds more.
+   - Who: the people who invite today (an admin, an estimator, the office — the server answers 403 to anyone else; the section says so).
+   window._gcBidInvite.create({ jobId, fresh, trades: fn, vis: fn }) → { mount(el), refresh(), picked(), count(), state() } */
+(function(W, D){
+'use strict';
+if (W.__gcBidInvite2On) return; W.__gcBidInvite2On = true;
+function s(v){ return v == null ? '' : String(v).trim(); }
+function low(v){ return s(v).toLowerCase(); }
+function arr(v){ return Array.isArray(v) ? v : []; }
+function esc(v){ return s(v).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function fn(path){
+  if (W._gcSys && W._gcSys.fn) return W._gcSys.fn(path);
+  return W.fetch('/.netlify/functions/' + path, { cache: 'no-store' }).then(function(r){ return r.json().catch(function(){ return {}; }).then(function(j){ if (!r.ok) { var e = new Error(j.error || ('The server answered ' + r.status)); e.status = r.status; throw e; } return j; }); });
+}
+function fit(){ return W._gcInviteFit || null; }
+function tradesOf(x){ var seen = {}; return arr(x.trades).concat(s(x.trade).split(/\s*[,;\/]\s*/)).map(s).filter(function(t){ return t && !seen[low(t)] && (seen[low(t)] = 1); }); }
+function css(){
+  if (D.getElementById('gciv-css')) return;
+  var st = D.createElement('style'); st.id = 'gciv-css'; st.setAttribute('data-gc-keep', '1');
+  st.textContent = '.gciv{border:1px solid #e7e3f2;border-radius:10px;padding:10px;margin-top:8px;background:#fffdf7}.gciv .hd{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.gciv .ttl{font-weight:800;font-size:13px}'
+    + '.gciv .cnt{margin-left:auto;font-weight:800;font-size:13px;color:#065f46;background:#ecfdf5;border:1px solid #a7f3d0;border-radius:999px;padding:2px 10px}'
+    + '.gciv .row{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:8px}.gciv input[type=search]{flex:1;min-width:160px;box-sizing:border-box;border:1px solid #d6d1e6;border-radius:8px;padding:7px 10px;font:inherit;min-height:38px}'
+    + '.gciv button.ivb{border:1px solid #d4a017;background:#fffbeb;color:#1f2937;border-radius:999px;padding:6px 12px;font:700 12.5px system-ui;cursor:pointer;min-height:34px}.gciv button.ivb[disabled]{opacity:.5;cursor:default}'
+    + '.gciv .grp{margin-top:8px}.gciv .gh{font:800 11px system-ui;text-transform:uppercase;letter-spacing:.04em;color:#6b6787;margin:2px 0 4px}.gciv .chips{display:flex;flex-wrap:wrap;gap:6px}'
+    + '.gciv label.ivc{display:inline-flex;gap:6px;align-items:center;border:1px solid #d6d1e6;background:#fff;border-radius:999px;padding:4px 10px 4px 6px;font:600 12.5px system-ui;cursor:pointer;max-width:100%}'
+    + '.gciv label.ivc.on{background:#ecfdf5;border-color:#059669;color:#065f46}.gciv label.ivc.done{background:#f4f4f5;border-color:#d4d4d8;color:#52525b;cursor:default}.gciv label.ivc span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}'
+    + '.gciv button.ivs{border:1px dashed #d4a017;background:#fff;border-radius:999px;padding:4px 10px;font:600 12.5px system-ui;cursor:pointer;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}'
+    + '.gciv .hits{border:1px solid #eeeaf6;border-radius:10px;background:#fff;margin-top:4px;max-height:240px;overflow:auto}.gciv .hits button{display:block;width:100%;text-align:left;border:0;border-bottom:1px solid #f4f2fa;background:#fff;padding:8px 10px;cursor:pointer;font:inherit}'
+    + '.gciv .hits button:hover{background:#fffbeb}.gciv .mut{color:#6b6787;font-size:12px}';
+  D.head.appendChild(st);
+}
+function create(o){
+  o = o || {};
+  var I = { jobId: s(o.jobId), fresh: !!o.fresh, subs: null, err: '', denied: false, pick: {}, on: {}, auto: {}, touched: {}, star: false, q: '', el: null };
+  function trades(){ try { return arr(o.trades && o.trades()); } catch (e) { return []; } }
+  function vis(){ try { return s(o.vis && o.vis()) || 'private'; } catch (e) { return 'private'; } }
+  function list(){ return arr(I.subs).filter(function(x){ return x && x.email && !x.dupOf && !x.noInvite && x.flag !== 'dnu'; }); }
+  function byMail(e){ return list().filter(function(x){ return x.email === e; })[0] || null; }
+  function hitTrade(x){ var F = fit(), t = trades(); if (!t.length) return false; return F ? F.tradeHit(tradesOf(x), t) : false; }
+  function label(x){ return s(x.company || x.name || x.email); }
+  function add(e, why){ if (!e || I.on[e]) return; var x = byMail(e); if (!x || x.invited) return; I.on[e] = why || 'pick'; I.pick[e] = true; }
+  function autoStars(){   /* a NEW post: the ⭐ subs in the picked trades come ticked (untick any); never one the person unticked */
+    if (!I.fresh) return;
+    Object.keys(I.auto).forEach(function(e){ var x = byMail(e); if (!I.touched[e] && (!x || !hitTrade(x))) { delete I.on[e]; delete I.pick[e]; delete I.auto[e]; } });
+    list().forEach(function(x){ if (x.flag === 'preferred' && !x.invited && !I.on[x.email] && !I.touched[x.email] && hitTrade(x)) { I.on[x.email] = 'auto'; I.pick[x.email] = true; I.auto[x.email] = 1; } });
+  }
+  function picked(){ return Object.keys(I.pick).filter(function(e){ var x = byMail(e); return I.pick[e] && I.on[e] && x && !x.invited; }); }
+  function chip(x){
+    var done = !!x.invited, on = done || !!I.pick[x.email];
+    return '<label class="ivc' + (done ? ' done' : on ? ' on' : '') + '" data-iv-chip="' + esc(x.email) + '" title="' + esc([label(x), x.email, tradesOf(x).join(', ')].filter(Boolean).join(' · ')) + '"><input type="checkbox" data-iv-tick="' + esc(x.email) + '"' + (on ? ' checked' : '') + (done ? ' disabled' : '') + '>'
+      + '<span>' + (x.flag === 'preferred' ? '⭐ ' : '') + esc(label(x)) + (tradesOf(x).length ? ' <span class="mut">· ' + esc(tradesOf(x).slice(0, 2).join(', ')) + '</span>' : '') + (done ? ' ✓ <span class="mut">invited</span>' : '') + '</span></label>';
+  }
+  function draw(){
+    var el = I.el; if (!el || !el.isConnected) return;
+    var v = vis(), hint = v === 'public' ? 'Everyone approved on bids.grayco-cs.com can see a 🌐 public job — the subs ticked here also get an invite e-mail.' : 'Only the subs you invite see a 🔒 private job.';
+    var head = '<div class="hd"><span class="ttl">✉️ Invite subs</span><span class="mut" data-iv-hint>' + esc(hint) + '</span>';
+    if (I.denied) { el.innerHTML = head + '</div><div class="mut" data-iv-denied style="margin-top:6px">' + esc(I.err || 'Only an admin, an estimator or the office invites subs.') + ' Post it — they can invite from the 🏗 Bid portal tab.</div>'; return; }
+    if (!I.subs) { el.innerHTML = head + '</div><div class="mut" style="margin-top:6px">' + (I.err ? esc(I.err) + ' <button type="button" class="ivb" data-iv="retry">↻ Try again</button>' : 'Loading the subs…') + '</div>'; return; }
+    autoStars();
+    var L = list(), n = picked().length, already = L.filter(function(x){ return x.invited; });
+    var stars = L.filter(function(x){ return x.flag === 'preferred' && !x.invited; });
+    var starOn = L.filter(function(x){ return I.on[x.email] && x.flag === 'preferred'; }), others = L.filter(function(x){ return I.on[x.email] && x.flag !== 'preferred'; });
+    var sugg = L.filter(function(x){ return !x.invited && !I.on[x.email] && hitTrade(x); }).sort(function(a, b){ return (a.flag === 'preferred' ? 0 : 1) - (b.flag === 'preferred' ? 0 : 1) || label(a).localeCompare(label(b)); });
+    var starLeft = stars.filter(function(x){ return !I.on[x.email]; }).length;
+    el.innerHTML = head + '<span class="cnt" data-iv-count="' + n + '">' + n + ' invited' + (already.length ? ' · ' + already.length + ' already' : '') + '</span></div>'
+      + '<div class="row"><button type="button" class="ivb" data-iv="star"' + (stars.length && starLeft ? '' : ' disabled') + '>⭐ Add my Preferred group (' + stars.length + ')</button>'
+      + '<input type="search" data-iv-q placeholder="Search any sub — company, name, trade, e-mail" aria-label="Search subs to invite" value="' + esc(I.q) + '"></div>'
+      + '<div class="hits" data-iv-hits style="display:none"></div>'
+      + (starOn.length ? '<div class="grp" data-iv-group="preferred"><div class="gh">⭐ Preferred (' + starOn.filter(function(x){ return I.pick[x.email]; }).length + ' of ' + starOn.length + ' ticked)</div><div class="chips">' + starOn.map(chip).join('') + '</div></div>' : '')
+      + (others.length ? '<div class="grp" data-iv-group="others"><div class="gh">Others</div><div class="chips">' + others.map(chip).join('') + '</div></div>' : '')
+      + (sugg.length ? '<div class="grp" data-iv-sugg><div class="gh">💡 In these trades — tap to add</div><div class="chips">' + sugg.slice(0, 24).map(function(x){ return '<button type="button" class="ivs" data-iv="add" data-e="' + esc(x.email) + '" title="' + esc(x.email) + '">＋ ' + (x.flag === 'preferred' ? '⭐ ' : '') + esc(label(x)) + ' <span class="mut">· ' + esc(tradesOf(x).slice(0, 2).join(', ')) + '</span></button>'; }).join('') + (sugg.length > 24 ? '<span class="mut">+' + (sugg.length - 24) + ' more — search</span>' : '') + '</div></div>'
+        : trades().length ? '' : '<div class="mut" style="margin-top:6px">Pick the trades we need priced to see subs in those trades.</div>')
+      + (already.length ? '<div class="grp" data-iv-group="invited"><div class="gh">Already invited (' + already.length + ') — never sent twice</div><div class="chips">' + already.slice(0, 40).map(chip).join('') + '</div></div>' : '')
+      + '<div class="mut" style="margin-top:6px">' + (n ? 'The ' + n + ' ticked sub' + (n === 1 ? ' gets' : 's each get') + ' their own invite e-mail when you ' + (I.jobId ? 'save' : 'post') + ' (nobody sees who else was invited).' : 'Nobody new is invited yet.') + '</div>';
+    showHits();
+  }
+  function showHits(){
+    var el = I.el, hb = el && el.querySelector('[data-iv-hits]'); if (!hb) return;
+    var q = low(I.q); if (q.length < 2) { hb.style.display = 'none'; hb.innerHTML = ''; return; }
+    var words = q.split(/\s+/).filter(Boolean);
+    var l = list().filter(function(x){ var t = low([x.company, x.name, x.email, tradesOf(x).join(' ')].join(' ')); return words.every(function(w){ return t.indexOf(w) > -1; }); })
+      .sort(function(a, b){ return (a.flag === 'preferred' ? 0 : 1) - (b.flag === 'preferred' ? 0 : 1) || label(a).localeCompare(label(b)); }).slice(0, 8);
+    hb.style.display = '';
+    hb.innerHTML = l.length ? l.map(function(x){ var st = x.invited ? ' — ✓ already invited' : I.on[x.email] ? ' — on the list' : '';
+      return '<button type="button" data-iv="add" data-e="' + esc(x.email) + '"' + (x.invited || I.on[x.email] ? ' disabled' : '') + '>' + (x.flag === 'preferred' ? '⭐ ' : '') + '<b>' + esc(label(x)) + '</b> <span class="mut">' + esc([x.name !== x.company ? x.name : '', x.email, tradesOf(x).join(', ')].filter(Boolean).join(' · ') + st) + '</span></button>'; }).join('')
+      : '<div class="mut" style="padding:8px 10px">No sub matches. (⛔ Do-not-use subs, permit offices and rental vendors are never offered.)</div>';
+  }
+  function onClick(ev){
+    var t = ev.target; if (!t || !t.closest) return;
+    var tick = t.closest('[data-iv-tick]');
+    if (tick && t.tagName === 'INPUT') { var e = tick.getAttribute('data-iv-tick'); I.pick[e] = !!tick.checked; I.touched[e] = 1; draw(); return; }
+    var b = t.closest('[data-iv]'); if (!b) return;
+    var a = b.getAttribute('data-iv'); ev.preventDefault();
+    if (a === 'star') { I.star = true; list().forEach(function(x){ if (x.flag === 'preferred') add(x.email, 'star'); }); return draw(); }
+    if (a === 'add') { var em = b.getAttribute('data-e'); add(em, 'pick'); I.touched[em] = 1; I.q = ''; return draw(); }
+    if (a === 'retry') { I.err = ''; return load(); }
+  }
+  function onInput(ev){ var t = ev.target; if (t && t.hasAttribute && t.hasAttribute('data-iv-q')) { I.q = s(t.value); showHits(); } }
+  function load(){
+    draw();
+    I.busy = true;
+    return fn('bid-hub?subs=1' + (I.jobId ? '&job=' + encodeURIComponent(I.jobId) : '')).then(function(r){ I.busy = false; I.subs = arr(r && r.subs); draw(); },
+      function(e){ I.busy = false; if (e && (e.status === 403 || /only an admin/i.test(s(e.message)))) { I.denied = true; I.err = s(e.message); } else I.err = 'Could not load the subs (' + s(e && e.message) + ').'; draw(); });
+  }
+  var api = {
+    mount: function(el){   /* a redrawn form mounts it again in its new box: the picks and the loaded list are kept */
+      if (!el) return api; css(); I.el = el; el.className = 'gciv'; el.setAttribute('data-iv-root', '1');
+      if (!el.__gciv) { el.__gciv = 1; el.addEventListener('click', onClick); el.addEventListener('input', onInput); }
+      if (I.subs || I.denied || I.busy) draw(); else load(); return api; },
+    refresh: function(){ draw(); return api; },
+    picked: picked, count: function(){ return picked().length; },
+    state: function(){ return { jobId: I.jobId, fresh: I.fresh, loaded: !!I.subs, denied: I.denied, picked: picked(), on: JSON.parse(JSON.stringify(I.on)), offered: list().map(function(x){ return x.email; }), invited: list().filter(function(x){ return x.invited; }).map(function(x){ return x.email; }) }; }
+  };
+  return api;
+}
+/* after the job is posted / saved (r = op postjob's answer): the ticked subs → op invite (the existing path) → r.inv, or r.invErr */
+function send(r, emails){
+  emails = arr(emails).map(low).filter(Boolean);
+  if (!r || !r.jobId || !emails.length) return Promise.resolve(r);
+  var P = W._gcSys && W._gcSys.fn ? W._gcSys.fn('bid-hub', { op: 'invite', jobId: r.jobId, emails: emails }) : W.fetch('/.netlify/functions/bid-hub', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ op: 'invite', jobId: r.jobId, emails: emails }), cache: 'no-store' })
+    .then(function(x){ return x.json().catch(function(){ return {}; }).then(function(j){ if (!x.ok) throw new Error(j.error || ('The server answered ' + x.status)); return j; }); });
+  return P.then(function(x){ r.inv = x; return r; }, function(e){ r.invErr = s(e && e.message) || 'not sent'; return r; });
+}
+/* the sent count for a toast — the server's answer to op invite */
+function said(r){ if (!r) return ''; if (r.invErr) return ' · ✉️ invites NOT sent: ' + r.invErr; var x = r.inv; if (!x) return ''; return ' · ✉️ ' + (+x.invited || 0) + ' invited' + (x.mailOff ? ' (invite e-mails are switched off — Admin → 📧 Bid site e-mails)' : x.mailed != null && +x.mailed < +x.invited ? ' (' + (+x.mailed || 0) + ' e-mailed)' : ''); }
+W._gcBidInvite = { create: create, said: said, send: send };
+try { console.log('[GC] ✉️ Invite subs in 📢 Put on bid portal (patch BIDINVITE2) — _gcBidInvite'); } catch (e) {}
 })(window, document);
 </script>
 <script id="gc-patch-portalsignup">

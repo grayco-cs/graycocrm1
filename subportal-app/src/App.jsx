@@ -17,6 +17,7 @@ import { EMBEDDED, COMPANY as CFG_COMPANY, PORTAL_URL } from './config.js';
 import logoUrl from './grayco-logo.png';
 import MeasureTool, { MeasureFromPortal, canMeasure } from './Measure.jsx';   // patch MEASURE
 import { BnStaff, BnBadge, BnSubBanner, BnBell } from './BidNotes.jsx';   // patch BIDNOTE
+import '../../invite-fit.js';   // patch BIDINVITE2: window._gcInviteFit — the same invitee / trade rules as the server and the CRM
 
 /* ============================================================
    TRANSLATIONS — every visible string is keyed
@@ -719,7 +720,7 @@ function canSeeJob(job, user, invites) {
   if (visibility === 'public') return true;
   // Private: only invited users (by email match, case-insensitive) can see it
   const email = (user.email || '').toLowerCase();
-  return invites.some(inv => inv.jobId === job.id && (inv.email || '').toLowerCase() === email);
+  return invites.some(inv => !inv.archivedAt && inv.jobId === job.id && (inv.email || '').toLowerCase() === email);   /* patch BIDINVITE2: a removed invite shows nothing */
 }
 
 // patch BIDPO: no longer used — the PO is the CRM's (the server matches / assigns it the CRM's way). Kept for reference.
@@ -3499,7 +3500,7 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
     const clean = (email || '').trim().toLowerCase();
     if (!clean || !clean.includes('@')) return null;
     // Don't create duplicates for the same email+job
-    const existing = invites.find(i => i.jobId === job.id && (i.email || '').toLowerCase() === clean);
+    const existing = invites.find(i => !i.archivedAt && i.jobId === job.id && (i.email || '').toLowerCase() === clean);
     if (existing) return existing;
     const inv = {
       id: newId('i'),
@@ -7130,7 +7131,12 @@ function TeamPage({ t, users, setUsers, showToast }) {
 const IG_CHUNK = 100, IG_RECENT_DAYS = 90;
 const igOkMail = e => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e);
 function igTrades(v) { return (Array.isArray(v) ? v : String(v || '').split(/\s*[,;\/]\s*/)).map(x => String(x || '').trim()).filter(Boolean); }
-function igTradeHit(trades, wanted) { return trades.some(tr => tradeMine(tr, wanted)); }
+/* patch BIDINVITE2 (owner 12/4): whole trades (the CRM's canonical list, /invite-fit.js) — never a loose substring either way; and nobody who is
+   a permit / government office or a rental / service vendor (dumpster, porta-john, equipment) is offered or bulk-invited */
+const IVF = () => (typeof window !== 'undefined' && window._gcInviteFit) || null;
+function igTradeHit(trades, wanted) { const F = IVF(); return F ? F.tradeHit(trades, wanted) : trades.some(tr => tradeMine(tr, wanted)); }
+function ivBlocked(x) { const F = IVF(); return (x && x.noInvite) || (F ? F.blocked(x) : ''); }
+const invLive = i => !!i && !i.archivedAt;   /* a removed (archived) invite is no invite */
 function igNextName(groups) { let n = 1; const used = new Set(groups.map(g => String(g.name).toLowerCase())); while (used.has('group ' + n)) n++; return 'Group ' + n; }
 function InviteBulk({ t, job, invites, setInvites, users, showToast, crmDir, loadDir }) {
   const [open, setOpen] = useState(false);
@@ -7147,10 +7153,10 @@ function InviteBulk({ t, job, invites, setInvites, users, showToast, crmDir, loa
   const [note, setNote] = useState('');
   function loadGroups() { api('invite-groups', { op: 'get' }).then(r => setGroups(r.groups || [])).catch(e => { setGroups([]); showToast(e.message || 'Could not load the groups.', 'error'); }); }
   function toggleOpen() { if (!open) { loadDir(); if (groups === null) loadGroups(); } setOpen(!open); }
-  const invitedHere = React.useMemo(() => { const m = {}; invites.forEach(i => { if (i.jobId === job.id && i.email) m[String(i.email).toLowerCase()] = i; }); return m; }, [invites, job.id]);
+  const invitedHere = React.useMemo(() => { const m = {}; invites.forEach(i => { if (invLive(i) && i.jobId === job.id && i.email) m[String(i.email).toLowerCase()] = i; }); return m; }, [invites, job.id]);
   const recent = React.useMemo(() => {   /* invited to OTHER bid jobs in the last 90 days, newest first */
     const cut = Date.now() - IG_RECENT_DAYS * 864e5, m = {};
-    invites.forEach(i => { const e = String(i.email || '').toLowerCase(), at = Date.parse(i.createdAt || i.mailedAt || '') || 0;
+    invites.filter(invLive).forEach(i => { const e = String(i.email || '').toLowerCase(), at = Date.parse(i.createdAt || i.mailedAt || '') || 0;
       if (!igOkMail(e) || i.jobId === job.id || at < cut) return; if (!m[e] || m[e].at < at) m[e] = { at, inv: i }; });
     return m;
   }, [invites, job.id]);
@@ -7160,16 +7166,17 @@ function InviteBulk({ t, job, invites, setInvites, users, showToast, crmDir, loa
     const put = (e, x) => { e = String(e || '').toLowerCase().trim(); if (!igOkMail(e)) return; const o = m[e] || (m[e] = { email: e, name: '', company: '', trades: [], kind: 'sub', flag: '' });
       if (!o.company && x.company) o.company = x.company; if (!o.name && x.name) o.name = x.name;
       igTrades(x.trades).forEach(tr => { if (!o.trades.some(y => y.toLowerCase() === tr.toLowerCase())) o.trades.push(tr); });
-      if (x.kind === 'supplier') o.kind = 'supplier'; if (x.flag === 'dnu' || (x.flag === 'preferred' && o.flag !== 'dnu')) o.flag = x.flag; };
+      if (x.kind === 'supplier') o.kind = 'supplier'; if (x.flag === 'dnu' || (x.flag === 'preferred' && o.flag !== 'dnu')) o.flag = x.flag;
+      if (!o.blocked) o.blocked = ivBlocked({ email: e, name: x.name, company: x.company, trades: igTrades(x.trades), noInvite: x.noInvite }); };   /* patch BIDINVITE2 */
     (users || []).forEach(u => { if (u && (u.role === 'sub' || u.role === 'supplier')) put(u.email, { name: u.name, company: u.company, trades: Array.isArray(u.trades) ? u.trades : u.trade, kind: u.role }); });
-    (crmDir || []).forEach(c => put(c.email, { name: c.name, company: c.company || c.name, trades: c.trade, flag: c.flag }));
+    (crmDir || []).forEach(c => put(c.email, { name: c.name, company: c.company || c.name, trades: c.trade, flag: c.flag, noInvite: c.noInvite }));
     Object.keys(recent).forEach(e => { const i = recent[e].inv; put(e, { company: i.company, kind: i.as === 'supplier' ? 'supplier' : 'sub' }); });
     (groups || []).forEach(g => (g.members || []).forEach(x => put(x.email, { name: x.name, company: x.company })));
     return m;
   }, [users, crmDir, recent, groups]);
   const label = x => x.company || x.name || x.email;
-  const usable = x => x.flag !== 'dnu' && !invitedHere[x.email];
-  const ofKind = React.useMemo(() => Object.values(pool).filter(x => x.flag !== 'dnu' && x.kind === kind), [pool, kind]);
+  const usable = x => x.flag !== 'dnu' && !x.blocked && !invitedHere[x.email];
+  const ofKind = React.useMemo(() => Object.values(pool).filter(x => x.flag !== 'dnu' && !x.blocked && x.kind === kind), [pool, kind]);   /* patch BIDINVITE2: no permit office / rental vendor */
   const allTrades = React.useMemo(() => { const m = {}; ofKind.forEach(x => x.trades.forEach(tr => { m[tr.toLowerCase()] = m[tr.toLowerCase()] || tr; })); return Object.values(m).sort((a, b) => a.localeCompare(b)); }, [ofKind]);
   const jobTrades = tradeList(job.tradesSought || job.trades);
   const shown = React.useMemo(() => {
@@ -7198,8 +7205,8 @@ function InviteBulk({ t, job, invites, setInvites, users, showToast, crmDir, loa
   function toggle(x) { if (!usable(x)) return; setConfirmN(false); setSel(p => { const n = { ...p }; if (n[x.email]) delete n[x.email]; else n[x.email] = x; return n; }); }
   function memberNote(g) {
     const ms = (g.members || []).map(x => pool[String(x.email).toLowerCase()]).filter(Boolean);
-    const dnu = ms.filter(x => x.flag === 'dnu').length, done = ms.filter(x => x.flag !== 'dnu' && invitedHere[x.email]).length;
-    return [dnu ? '⛔ ' + dnu + ' ' + (t.igDnuNote || 'in this group marked Do not use — not invited') : '', done ? done + ' ' + (t.igAlready || 'already invited to this job') : ''].filter(Boolean).join(' · ');
+    const dnu = ms.filter(x => x.flag === 'dnu').length, done = ms.filter(x => x.flag !== 'dnu' && invitedHere[x.email]).length, bl = ms.filter(x => x.flag !== 'dnu' && x.blocked).length;
+    return [dnu ? '⛔ ' + dnu + ' ' + (t.igDnuNote || 'in this group marked Do not use — not invited') : '', bl ? '🚫 ' + bl + ' ' + (t.igBlockedNote || 'in this group are not subs (permit office / rental vendor) — not invited') : '', done ? done + ' ' + (t.igAlready || 'already invited to this job') : ''].filter(Boolean).join(' · ');
   }
   function chip(g) {
     setView(''); setQ(''); setTrade(''); setEdit(null);
@@ -7210,7 +7217,7 @@ function InviteBulk({ t, job, invites, setInvites, users, showToast, crmDir, loa
   function editGroup(g) { chip(g); setEdit({ id: g.id, name: g.name }); setNaming(null); }
   async function saveGroup(id, name) {
     const nm = String(name || '').trim(); if (!nm) { showToast(t.igNeedName || 'Give the group a name.', 'error'); return; }
-    const members = Object.values(sel).filter(x => x.flag !== 'dnu').map(x => ({ email: x.email, name: x.name, company: x.company }));
+    const members = Object.values(sel).filter(x => x.flag !== 'dnu' && !x.blocked).map(x => ({ email: x.email, name: x.name, company: x.company }));
     if (!members.length) { showToast(t.igNoneSel || 'Pick someone first.', 'error'); return; }
     try { const r = await api('invite-groups', { op: 'save', group: { id: id || '', name: nm, members } }); setGroups(r.groups || []); setNaming(null); setEdit(null); showToast('💾 ' + nm + ' — ' + members.length); }
     catch (e) { showToast(e.message || 'Could not save the group.', 'error'); }
@@ -7229,7 +7236,7 @@ function InviteBulk({ t, job, invites, setInvites, users, showToast, crmDir, loa
     for (const [k, part] of parts) {
       try {
         const r = await api('invite-send', { jobId: job.id, emails: part.map(x => x.email), as: k, skipDnu: true });
-        (r.invites || []).forEach(g => got.push(g)); st.mailed += r.mailed || 0; st.skipped += r.skippedDnu || 0;
+        (r.invites || []).forEach(g => got.push(g)); st.mailed += r.mailed || 0; st.skipped += (r.skippedDnu || 0) + (r.skippedBlocked || 0);
       } catch (e) { st.failed += part.length; showToast(e.message || 'Could not send some invites.', 'error'); }
       st.done += part.length; setProg({ ...st });
     }
@@ -7351,17 +7358,21 @@ function InvitePanel({ t, job, invites, addInvite, setInvites, showToast, users 
     (users || []).forEach(u => { if (!u || !(u.role === 'sub' || u.role === 'supplier')) return; const e = String(u.email || '').toLowerCase(); const n = String(u.company || u.name || '').trim(); if (!n && !e) return;
       const k = n.toLowerCase() + '|' + e; if (seen.has(k)) return; seen.add(k); out.push({ name: n || e, email: e, trade: Array.isArray(u.trades) ? u.trades.join(', ') : String(u.trade || ''), as: u.role === 'supplier' ? 'supplier' : 'sub' }); });
     (crmDir || []).forEach(c => { const e = String(c.email || '').toLowerCase(); const n = String(c.company || c.name || '').trim(); if (!n) return;
-      const k = n.toLowerCase() + '|' + e; if (seen.has(k)) return; seen.add(k); out.push({ name: n, email: e, trade: c.trade || '', flag: c.flag || '' }); });
+      const k = n.toLowerCase() + '|' + e; if (seen.has(k)) return; seen.add(k); out.push({ name: n, email: e, trade: c.trade || '', flag: c.flag || '', noInvite: c.noInvite || '' }); });
     return out;
   }, [users, crmDir]);
   const coHits = React.useMemo(() => {
     const q = company.trim().toLowerCase(); if (q.length < 2) return [];
-    return dir.filter(d => d.flag !== 'dnu' && (d.name.toLowerCase().includes(q) || d.email.includes(q))).sort((a, b) => (a.name.toLowerCase().startsWith(q) ? 0 : 1) - (b.name.toLowerCase().startsWith(q) ? 0 : 1) || a.name.localeCompare(b.name)).slice(0, 8);
+    return dir.filter(d => d.flag !== 'dnu' && !ivBlocked({ email: d.email, name: d.name, company: d.name, trade: d.trade, noInvite: d.noInvite }) && (d.name.toLowerCase().includes(q) || d.email.includes(q))).sort((a, b) => (a.name.toLowerCase().startsWith(q) ? 0 : 1) - (b.name.toLowerCase().startsWith(q) ? 0 : 1) || a.name.localeCompare(b.name)).slice(0, 8);
   }, [company, dir]);
   function pickCo(d) { setCompany(d.name); if (d.email) setEmail(d.email); if (d.as) setAsWho(d.as); setCoOpen(false); }
   const [asWho, setAsWho] = useState('sub');   /* patch BIDSITE3: a sub or a supplier */
   const [busy, setBusy] = useState(false);
-  const jobInvites = invites.filter(i => i.jobId === job.id);
+  const jobInvites = invites.filter(i => i.jobId === job.id && invLive(i));   /* patch BIDINVITE2: a removed invite is archived — off this list */
+  const jobArchived = invites.filter(i => i.jobId === job.id && !invLive(i)).length;
+  const [rmAsk, setRmAsk] = useState('');        /* patch BIDINVITE2: the inline "Remove? Yes / No" (was a blocking confirm) */
+  const [rmBusy, setRmBusy] = useState('');
+  const [clean, setClean] = useState(null);      /* patch BIDINVITE2: 🧹 { busy, list, kept, done, err } */
 
   /* patch BIDSITE3 (owner 11/20): Invite → the server makes the invite and e-mails it at once ("GrayCo invited you to bid: <project>") */
   async function addOne() {
@@ -7391,9 +7402,26 @@ function InvitePanel({ t, job, invites, addInvite, setInvites, showToast, users 
     }
   }
 
-  function removeInvite(id) {
-    if (!confirm('Remove this invite? The link will stop working.')) return;
-    setInvites(prev => prev.filter(i => i.id !== id));
+  /* patch BIDINVITE2 (owner 12/4): ✕ asks inline; Yes ARCHIVES the invite on the server (the link and the sub's view of the job stop; the
+     record is kept, never purged) */
+  function archivedHere(list) { const m = {}; (list || []).forEach(x => { if (x && x.id) m[x.id] = x; }); setInvites(prev => { const next = prev.map(i => m[i.id] ? { ...i, ...m[i.id] } : i); try { rememberLoaded(['invites'], { invites: next }); } catch (e) {} return next; }); }
+  async function removeInvite(id) {
+    setRmBusy(id);
+    try { const r = await api('invite-archive', { id, why: 'removed on the bid site' }); archivedHere([r.invite]); setRmAsk(''); showToast(t.invRemoved || 'Invite removed — the link no longer works.'); }
+    catch (e) { showToast(e.message || 'Could not remove the invite.', 'error'); }
+    setRmBusy('');
+  }
+  async function cleanAsk() {
+    setClean({ busy: true });
+    try { const r = await api('invite-clean', { jobId: job.id, dry: true }); setClean({ list: r.remove || [], kept: r.keptNoTrade || 0, trades: r.jobTrades || [] }); }
+    catch (e) { setClean({ err: e.message || 'Could not check the invites.' }); }
+  }
+  async function cleanGo() {
+    setClean(c => ({ ...c, busy: true }));
+    try { const r = await api('invite-clean', { jobId: job.id });
+      archivedHere((r.remove || []).map(x => ({ id: x.id, archivedAt: new Date().toISOString(), archivedWhy: 'cleanup: ' + x.whyText })));
+      setClean({ done: r.removed || 0, kept: r.keptNoTrade || 0 }); showToast('🧹 ' + (r.removed || 0) + ' ' + (t.invCleaned || 'invites removed'));
+    } catch (e) { setClean(c => ({ ...c, busy: false, err: e.message || 'Could not remove them.' })); }
   }
 
   return (
@@ -7408,9 +7436,32 @@ function InvitePanel({ t, job, invites, addInvite, setInvites, showToast, users 
       {/* patch INVGROUPS: 👥 Pick several — bulk invite + saved groups */}
       <InviteBulk t={t} job={job} invites={invites} setInvites={setInvites} users={users} showToast={showToast} crmDir={crmDir} loadDir={loadDir} />
 
+      {/* patch BIDINVITE2: 🧹 Remove invites that don't match this job's trades — a list first, inline Yes / No, archived with a log line */}
+      {jobInvites.length > 0 && (
+        <div data-inv-clean="1" style={{ marginBottom: 8, fontSize: 12 }}>
+          {!clean || clean.done != null ? (
+            <button type="button" data-inv-clean-ask="1" onClick={cleanAsk} style={{ background: '#fff', border: `1px solid ${styles.border}`, borderRadius: 999, padding: '5px 10px', cursor: 'pointer', fontWeight: 700, fontSize: 12 }}>🧹 {t.invCleanBtn || 'Remove invites that don’t match this job’s trades'}</button>
+          ) : null}
+          {clean && clean.done != null && <span data-inv-clean-done={clean.done} style={{ marginLeft: 8, color: styles.green, fontWeight: 700 }}>✓ {clean.done} {t.invCleaned || 'invites removed'}{clean.kept ? ' · ' + clean.kept + ' ' + (t.invKeptNoTrade || 'kept (no trade on file)') : ''}</span>}
+          {clean && clean.busy && <span style={{ marginLeft: 8, color: styles.text2 }}>⏳</span>}
+          {clean && clean.err && <div style={{ color: styles.red, marginTop: 4 }}>{clean.err}</div>}
+          {clean && clean.list && !clean.busy && clean.done == null && (
+            <div data-inv-clean-list={clean.list.length} style={{ marginTop: 6, padding: 10, background: '#FFFBEB', border: `1px solid ${styles.accent}`, borderRadius: 6 }}>
+              {clean.list.length === 0 ? <span>{t.invCleanNone || 'Every invite fits this job’s trades.'}{clean.kept ? ' ' + clean.kept + ' ' + (t.invKeptNoTrade || 'kept (no trade on file)') : ''} <button type="button" onClick={() => setClean(null)} style={{ marginLeft: 6, background: 'transparent', border: 'none', cursor: 'pointer', fontWeight: 700 }}>OK</button></span> : (<>
+                <div style={{ fontWeight: 800, marginBottom: 4 }}>{(t.invCleanQ || 'Remove {n} invites?').replace('{n}', clean.list.length)} <span style={{ fontWeight: 500, color: styles.text2 }}>{t.invCleanHint || 'Their links stop working; the records are kept.'}</span></div>
+                {clean.list.map(x => <div key={x.id} data-inv-clean-row={x.email}>• <strong>{x.company || x.email}</strong> <span style={{ color: styles.text2 }}>{x.email} — {x.whyText}{x.trades && x.trades.length ? ' (' + x.trades.join(', ') + ')' : ''}</span></div>)}
+                {clean.kept ? <div style={{ color: styles.text2, marginTop: 4 }}>{clean.kept} {t.invKeptNoTrade || 'kept (no trade on file)'}</div> : null}
+                <div style={{ display: 'flex', gap: 6, marginTop: 6 }}>
+                  <button type="button" data-inv-clean-yes="1" onClick={cleanGo} style={{ background: styles.red, color: '#fff', border: 'none', borderRadius: 999, padding: '6px 12px', fontWeight: 800, cursor: 'pointer' }}>{t.yes || 'Yes'}, {t.invRemove || 'remove'} {clean.list.length}</button>
+                  <button type="button" data-inv-clean-no="1" onClick={() => setClean(null)} style={{ background: '#fff', border: `1px solid ${styles.border}`, borderRadius: 999, padding: '6px 12px', fontWeight: 700, cursor: 'pointer' }}>{t.no || 'No'}</button>
+                </div></>)}
+            </div>
+          )}
+        </div>
+      )}
       {jobInvites.length === 0 ? (
         <div style={{ fontSize: 12, color: styles.text2, fontStyle: 'italic' }}>
-          No invites yet.
+          No invites yet.{jobArchived ? ' (' + jobArchived + ' ' + (t.invArchivedN || 'removed') + ')' : ''}
         </div>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
@@ -7427,9 +7478,16 @@ function InvitePanel({ t, job, invites, addInvite, setInvites, showToast, users 
                 background: styles.navy, color: '#fff', border: 'none', cursor: 'pointer',
                 padding: '5px 10px', borderRadius: 4, fontSize: 11, fontWeight: 600,
               }}>Copy Link</button>
-              <button onClick={() => removeInvite(inv.id)} style={{
-                background: 'transparent', border: 'none', cursor: 'pointer', color: styles.red, padding: 2,
-              }}><X size={14} /></button>
+              {rmAsk === inv.id ? (
+                <span data-invite-rm-ask={inv.email} style={{ display: 'inline-flex', gap: 4, alignItems: 'center', fontWeight: 700 }}>{t.invRemoveQ || 'Remove?'}
+                  <button type="button" data-invite-rm-yes={inv.email} disabled={rmBusy === inv.id} onClick={() => removeInvite(inv.id)} style={{ background: styles.red, color: '#fff', border: 'none', borderRadius: 4, padding: '4px 8px', fontSize: 11, fontWeight: 700, cursor: 'pointer' }}>{t.yes || 'Yes'}</button>
+                  <button type="button" data-invite-rm-no={inv.email} onClick={() => setRmAsk('')} style={{ background: '#fff', border: `1px solid ${styles.border}`, borderRadius: 4, padding: '4px 8px', fontSize: 11, fontWeight: 700, cursor: 'pointer' }}>{t.no || 'No'}</button>
+                </span>
+              ) : (
+                <button data-invite-rm={inv.email} title={t.invRemoveT || 'Remove this invite (the link stops working)'} onClick={() => setRmAsk(inv.id)} style={{
+                  background: 'transparent', border: 'none', cursor: 'pointer', color: styles.red, padding: 2,
+                }}><X size={14} /></button>
+              )}
             </div>
           ))}
         </div>
@@ -7467,7 +7525,7 @@ function InvitePick({ t, job, invites, setInvites, users, showToast }) {
     api('crm-subs', { contacts: true, jobId: job.id }).then(r => setDir({ subs: r.subs || [], onJob: (r.onJob || []).map(ipLow) }))
       .catch(e => setDenied(e.message || 'Could not load the sub list — type the e-mail instead.'));
   }
-  const invitedHere = React.useMemo(() => { const m = {}; invites.forEach(i => { if (i.jobId === job.id && i.email) m[ipLow(i.email)] = i; }); return m; }, [invites, job.id]);
+  const invitedHere = React.useMemo(() => { const m = {}; invites.forEach(i => { if (invLive(i) && i.jobId === job.id && i.email) m[ipLow(i.email)] = i; }); return m; }, [invites, job.id]);
   const onJob = React.useMemo(() => new Set(dir ? dir.onJob : []), [dir]);
   /* companies → people (CRM Subs first, then bid-site accounts not already among them) */
   const { cos, byMail } = React.useMemo(() => {
@@ -7484,6 +7542,7 @@ function InvitePick({ t, job, invites, setInvites, users, showToast }) {
     (users || []).forEach(u => {
       if (!u || !(u.role === 'sub' || u.role === 'supplier')) return; const e = ipLow(u.email); if (!ipMail(e)) return;
       if (by[e]) { by[e].onSite = true; return; }
+      if (ivBlocked({ email: e, name: u.name, company: u.company, dbaName: u.dbaName, trades: Array.isArray(u.trades) ? u.trades : igTrades(u.trade) })) return;   /* patch BIDINVITE2 */
       const co = { key: 'u:' + u.id, company: u.company || u.name || e, trades: igTrades(Array.isArray(u.trades) ? u.trades : u.trade), flag: '', src: 'site', kind: u.role, people: [] };
       const pp = { key: co.key + ':0', name: u.name && u.name !== co.company ? u.name : '', role: '', email: e, co, onSite: true }; co.people.push(pp); by[e] = pp; out.push(co);
     });
