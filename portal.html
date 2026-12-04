@@ -853,6 +853,31 @@ function inspCard(){
   kids.push(h('div', { class: 'muted', style: 'margin-top:8px', text: es ? 'La ciudad o el condado inspecciona el trabajo. Su Gerente de Proyecto le avisa si algo cambia.' : 'The city or county inspects the work. Your Project Manager will let you know if anything changes.' }));
   return h('section', { class: 'card', id: 'gcInsp' }, kids);
 }
+/* patch PERMIT (owner 12/4: "once we enter it will go into portal"): 🏛 Permits — each permit saved with its number or its cost:
+   the type, number, issuing office, status, cost (at cost) and who pays, the permit card when one is attached, and the inspections
+   tied to it. The server sends nothing internal (no notes, who saved it, the invoice). Nothing is e-mailed or texted about it. */
+function permitCard(){
+  var L = V && V.permits; if (!L || !L.length) return null;
+  var es = LANG === 'es';
+  var stW = function(t){ return !es ? t : ({ Needed: 'Pendiente', Applied: 'Solicitado', Issued: 'Emitido', Expired: 'Vencido', Closed: 'Cerrado' }[t] || t); };
+  var payW = function(x){ return !es ? x.payerText : ({ owner: 'Usted lo paga directamente a la oficina de permisos — al costo, sin recargo', claim: 'Se cobra a su reclamo de seguro al costo', gc: 'GrayCo lo paga y se le cobra al costo — sin recargo', contract: 'Incluido en su contrato' }[x.payer] || x.payerText); };
+  var kids = [h('h2', { text: es ? '🏛 Permisos' : '🏛 Permits' })];
+  L.forEach(function(x){
+    var rows = [];
+    var row = function(k, v){ if (v) { rows.push(h('dt', { text: k })); rows.push(h('dd', { text: v })); } };
+    row(es ? 'Número de permiso' : 'Permit number', x.number);
+    row(es ? 'Oficina' : 'Issuing office', x.office);
+    row(es ? 'Costo' : 'Cost', x.cost ? usd(x.cost) + (es ? ' (al costo)' : ' (at cost)') : '');
+    row(es ? '¿Quién paga?' : 'Who pays', payW(x));
+    row(es ? 'Solicitado' : 'Applied', dt(x.applied)); row(es ? 'Emitido' : 'Issued', dt(x.issued)); row(es ? 'Vence' : 'Expires', dt(x.expires));
+    var box = [h('div', { style: 'display:flex;justify-content:space-between;gap:10px;align-items:center' }, [h('b', { text: x.type }), h('span', { class: 'pill ' + (x.status === 'Issued' || x.status === 'Closed' ? 'ok' : x.status === 'Expired' ? 'skip' : 'now'), text: stW(x.status) })]),
+      h('dl', { class: 'info' }, rows)];
+    if (x.card && x.card.url) box.push(h('a', { class: 'btn', href: x.card.url, target: '_blank', rel: 'noopener', 'data-permit-card': '1', text: (x.card.kind === 'image' ? '📷 ' : '📄 ') + (es ? 'Ver la tarjeta del permiso' : 'See the permit card') }));
+    (x.inspections || []).forEach(function(i){ box.push(h('div', { class: 'muted', style: 'padding:4px 0', text: '📋 ' + i.type + ' · ' + dt(i.date) + ' · ' + (!es ? i.result : ({ Scheduled: 'Programada', Passed: 'Aprobada', Rescheduled: 'Reprogramada' }[i.result] || i.result)) })); });
+    kids.push(h('div', { class: 'gc-permit', 'data-permit': x.id, style: 'border-top:1px solid var(--rule,#e5e7eb);padding:10px 0' }, box));
+  });
+  return h('section', { class: 'card', id: 'gcPermits' }, kids);
+}
 /* patch PORTALED: what the PM / office put in the portal with the CRM's portal editor — "About your project", "Your project
    checklist" and the scope of work (portal.js view.job.summary / view.checklist / view.scopes; the server cleans them: no
    price, no note, no sub, no portal link — PORTALPOL: the customer's own insurance company may be named). The milestones are in "Your schedule" with the job's own steps. */
@@ -897,12 +922,13 @@ function home(){
   var ch = chCard();
   var tr0 = V.insurance ? (ch ? [ch] : insHome()) : [tracker()].concat(ch ? [ch] : []);   /* patch INSP: an insurance job shows its claim instead of the job steps */
   var icd = inspCard(); if (icd) tr0 = tr0.concat([icd]);   /* patch INSPECT2 */
+  var pmc = permitCard(); if (pmc) tr0 = tr0.concat([pmc]);   /* patch PERMIT: 🏛 Permits next to the inspections */
   var ec = estCards().filter(function(c){ return !/Accepted|Declined/.test(c.textContent || ''); });   /* patch ESTPDF: an open estimate is on the Home page too */
   var ed = edCards();   /* patch PORTALED */
   var nq = newQCard();   /* patch PORTALPOL: "💬 1 new question from GrayCo" first */
   if (nq) ec = [nq].concat(ec);
   var sc = V.insurance ? null : schedCard();   /* patch PORTALSEE: 📅 Your schedule at the top */
-  if (wide()) return [sc, ownPwCard()].concat(ec, V.insurance ? tr0 : (ch ? [ch] : []).concat(icd ? [icd] : []), ed, [updates(), photosButton(), reviewCard()]);   /* patch INSPECT2: + icd */
+  if (wide()) return [sc, ownPwCard()].concat(ec, V.insurance ? tr0 : (ch ? [ch] : []).concat(icd ? [icd] : [], pmc ? [pmc] : []), ed, [updates(), photosButton(), reviewCard()]);   /* patch INSPECT2: + icd */
   return [sc, ownPwCard()].concat(ec, tr0, ed, [updates(), pmCard(), superCard(), photosButton(), reviewCard(), infoCard()]);   /* PORTALSEE: + 👷 Superintendent */
 }
 

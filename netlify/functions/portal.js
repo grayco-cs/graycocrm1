@@ -1124,6 +1124,12 @@ async function buildView(data, p, opts){
     if (ist === undefined) { try { ist = (await kvRead([IN2.KEY]))[IN2.KEY]; } catch (e) { ist = null; } }
     view.inspections = IN2.custView(ist, p, new Date(Date.now()).toLocaleDateString('en-CA', { timeZone: 'America/Chicago' }));
   } catch (e) { view.inspections = null; }
+  try {   /* patch PERMIT (owner 12/4): the job's permits saved with a number or a cost — type, number, office, status, cost, who pays, the card; never a note */
+    const JP = require('./_lib/jobpermits.js'), IN2k = require('./_lib/inspect2.js').KEY; let pst = data[IN2k];
+    if (pst === undefined) { try { pst = (await kvRead([IN2k]))[IN2k]; } catch (e) { pst = null; } }
+    const prefs = JP.refsOf(p), psg = prefs.length ? await signRefs(prefs) : {};
+    view.permits = JP.custView(p, pst, psg, new Date(Date.now()).toLocaleDateString('en-CA', { timeZone: 'America/Chicago' }));
+  } catch (e) { view.permits = null; }
   try { require('./_lib/portaled.js').attach(view, p); } catch (e) {}   /* patch PORTALED: the portal editor's summary, checklist, scopes, milestones (PORTALPOL: no carrier rewrite — the customer's own insurance company is shown) */
   view.job.insurance = portalInsDetails(data, p);   /* patch PORTALPOL: "Your insurance" in the project details (carrier, claim number, adjuster — when stored) */
   if (ins) {   /* patch INSP: the insurance-claim view */
