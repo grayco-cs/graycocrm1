@@ -384,6 +384,10 @@ ok(jm.b >= 1 && jm.m.length === 1 && /^@/.test(jm.m[0].text) && (jm.m[0].tags ||
 let jmc = false; for (let k = 0; k < 40; k++) { jmc = /cabinets arrive at 9/.test(JSON.stringify(H.cget('gc_job_messages') || null)); if (jmc) break; await sleep(250); }
 ok(jmc, 'the message reached the cloud');
 await p.screenshot({ path: SHOTS + 'pm_messages.png' });
+await clean();
+await c.ev(() => { const L = JSON.parse(localStorage.getItem('gc_job_messages') || '[]'); L.push({ id: 'jm_sf_demo', pid: 'P2', text: 'Is the ceiling in scope?', authorName: 'Sample Sub Co (bid site)', at: new Date().toISOString(), sf: { kind: 'question', id: 'q_demo', company: 'Sample Sub Co' } }); localStorage.setItem('gc_job_messages', JSON.stringify(L)); window._gcOpenJobMessages('P2'); }); await sleep(1500);
+ok(await c.ev(() => !!document.getElementById('_gcJobMsgOv') && !document.querySelector('#gc-fs-sh[data-fs-msg]') && !!document.querySelector('#_gcJobMsgOv [data-sfr]')), 'a job with a sub\'s post (a bid-site question) opens the full thread — its ↩ Reply to the sub is there');
+await c.ev(() => { const L = JSON.parse(localStorage.getItem('gc_job_messages') || '[]').filter(m => m.id !== 'jm_sf_demo'); localStorage.setItem('gc_job_messages', JSON.stringify(L)); });
 await openJob('P1');
 await c.ev(() => document.querySelector('#_gcJobDash [data-fs-j="co"]').click()); await sleep(800);
 ok(await c.ev(() => !!document.querySelector('#gc-fs-sh[data-fs-co-pid="P1"] [data-fs-co="amt"]') && !(document.getElementById('gc-addco-overlay') || { getClientRects: () => [] }).getClientRects().length), '🔁 Change order opens the phone form (one column), not the desk form');
