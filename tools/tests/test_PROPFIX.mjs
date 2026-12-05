@@ -61,6 +61,14 @@ const uncover = async c => { let cv = []; for (let i = 0; i < 40; i++) { cv = aw
   console.log('    (a page stayed on top: ' + JSON.stringify(cv) + ' — set aside)'); await c.ev(() => document.querySelectorAll('.gc-pu-page').forEach(x => { if (x.offsetParent !== null && !x.closest('.gc-pmf-sheet') && !x.querySelector('.gc-pmf-sheet')) x.style.display = 'none'; })); };
 const until = async (fn, ms) => { const t0 = Date.now(); let v; while (Date.now() - t0 < (ms || 25000)) { try { v = fn(); } catch (e) { v = null; } if (v) return v; await sleep(500); } return v; };
 const scanAll = sel => [...document.querySelectorAll(sel)].map(i => { const c = document.createElement('canvas'), n = i.naturalWidth * 2; c.width = n; c.height = n; const x = c.getContext('2d'); x.imageSmoothingEnabled = false; x.fillStyle = '#fff'; x.fillRect(0, 0, n, n); x.drawImage(i, 0, 0, n, n); const r = window.jsQR(x.getImageData(0, 0, n, n).data, n, n); return r ? r.data : null; });
+/* patch PHONEEST (owner 12/4): on a PM's phone 📐 New estimate opens the SIMPLE estimate (template → lines → terms → portal), not the
+   builder. Its payment terms are read here; the builder's own terms box is then tested by opening the builder directly (the desk's way). */
+async function phoneSheetThenBuilder(A, want){
+  let sh = await H.waitFor(A, () => { const o = document.getElementById('gc-phest'); if (!o) return null; const s = o.querySelector('[data-pe-f="pay"]'); return { v: s.value, t: s.options[s.selectedIndex].text }; }, null, 6000);
+  if (sh && want && sh.v !== want) sh = await H.waitFor(A, w => { const s = document.querySelector('#gc-phest [data-pe-f="pay"]'); return s && s.value === w ? { v: s.value, t: s.options[s.selectedIndex].text } : null; }, want, 6000) || sh;
+  if (sh) await A.ev(() => { window._gcPhoneEst.close(); const d = document.getElementById('_gcJobDash'); if (d) d.remove(); try { if (window._gcField && window._gcField.close) window._gcField.close(); } catch (e) {} window._gcEST3.newEst(''); setTimeout(() => { try { window._gcEstTpl.mountBuilder(); } catch (e) {} }, 1500); });
+  return sh;
+}
 try {
   world();
   const A = await H.computer('ADMIN', { build, viewport: { width: 1280, height: 900 } }); OPEN.push(A);
@@ -179,7 +187,7 @@ try {
   ok(fs1 && fs1.fields.length === 6 && ['Estimate', 'Site visit', 'Inspection', 'Walkthrough'].every(k => fs1.kinds.includes(k)), '📅 New appointment → ＋ A new customer: name, phone, e-mail, address + the visit (Estimate / Site visit / Inspection / Walkthrough, day, time)', fs1);
   ok(fs1 && fs1.fs.every(x => x === '16px') && fs1.btnH >= 44 && fs1.wide, 'phone-friendly: 16px inputs, a big Save button, no sideways scroll', fs1);
   const nJobs = (H.cget('projects') || []).length;
-  const nCust = (H.cget('customers') || []).length;
+  const nCust = (H.cget('customers') || []).length, ids0 = (H.cget('customers') || []).map(c => c && c.id);
   await page.fill(SH + '[data-f="cname"]', 'New Sample Customer');
   await page.fill(SH + '[data-f="cphone"]', '(901) 555-0122');
   await page.fill(SH + '[data-f="cemail"]', 'new.sample@example.com');
@@ -191,7 +199,10 @@ try {
   const nl = await until(() => (H.cget('leads') || []).find(l => l && l.phone === '(901) 555-0122'));
   ok(!!nl && nl.client === 'New Sample Customer' && nl.email === 'new.sample@example.com' && nl.address === '77 Sample Way, Memphis TN' && nl.pm === 'Demo PM' && nl.apptDate === ymd(2), 'saved in one step: a lead in the database (name, phone, e-mail, address, assigned to the PM, the visit day)', nl);
   const nc = await until(() => (H.cget('customers') || []).find(c => c && c.phone === '(901) 555-0122'));
-  ok(!!nc && nc.name === 'New Sample Customer' && nc.email === 'new.sample@example.com' && nl && nl.customerId === nc.id && (H.cget('customers') || []).length === nCust + 1 && nCust >= 2, '…the customer in the CRM (tied to the lead; the other customers kept)', { nc, n: (H.cget('customers') || []).length, nCust });
+  /* patch CUSTRACE: the desk adds a customer for the seeded lead L1 by itself (the every-customer rule, patch CUSTALL — L1 is made
+     today) at a moment of its own, before or after nCust is read: that one is not "another customer" made by this save */
+  const cl6 = H.cget('customers') || [], add6 = cl6.filter(c => c && !ids0.includes(c.id) && !(nc && c.id === nc.id));
+  ok(!!nc && nc.name === 'New Sample Customer' && nc.email === 'new.sample@example.com' && nl && nl.customerId === nc.id && nCust >= 2 && ids0.every(id => cl6.some(c => c && c.id === id)) && add6.every(c => c.autoFrom === 'lead:L1') && add6.length <= 1 && cl6.filter(c => c && String(c.phone || '').replace(/\D/g, '').slice(-10) === '9015550122').length === 1 && new Set(cl6.map(c => c && c.id)).size === cl6.length, '…the customer in the CRM (tied to the lead; the other customers kept; nobody twice)', { nc, ids: cl6.map(c => c && [c.id, c.autoFrom]), ids0 });
   const ap = await until(() => (H.cget('schedule') || []).find(x => x && nl && x.leadId === nl.id && x.type === 'appointment'));
   ok(!!ap && ap.date === ymd(2) && ap.time === '10:30 AM' && /^Site visit — New Sample Customer/.test(ap.title) && ap.assignee === 'Demo PM' && !ap.pid, '…and the appointment on the schedule (Site visit — New Sample Customer, 10:30 AM), tied to the lead', ap);
   await sleep(2500);
@@ -238,6 +249,8 @@ try {
   await H.waitFor(F, () => { const b = document.querySelector('[data-gcne="home"]'); return b && b.getClientRects().length ? 1 : 0; }, null, 20000);
   await uncover(F);
   await F.page().locator('[data-gcne="home"]').tap();
+  const ps1 = await phoneSheetThenBuilder(F);
+  ok(!ps1 || (ps1.v === 'net30' && /GrayCo default/.test(ps1.t)), 'PHONEEST: the PM\'s phone estimate starts on the GrayCo default (Net 30) — no default of his own yet', ps1);
   const pb = await H.waitFor(F, () => { const s = document.getElementById('ej-pt-psrc'); return s ? { v: s.value, opts: [...s.options].map(o => [o.value, o.text, o.disabled]), pay: document.getElementById('ej-pt-pay').value, btn: !!document.querySelector('#ej-pt [data-pt-mydef]') } : null; }, null, 30000);
   ok(pb && pb.v === 'co' && /^GrayCo default \(Net 30\)$/.test(pb.opts[0][1]) && pb.opts[1][2] === true && /not saved yet/.test(pb.opts[1][1]) && /^Custom/.test(pb.opts[2][1]) && pb.pay === 'net30' && pb.btn,
     'the PM\'s builder: "Payment terms: GrayCo default (Net 30) / My default / Custom" + ⭐ Save as my default', pb);
@@ -263,6 +276,8 @@ try {
   await H.waitFor(F2, () => { const b = document.querySelector('[data-gcne="home"]'); return b && b.getClientRects().length ? 1 : 0; }, null, 20000);
   await uncover(F2);
   await F2.page().locator('[data-gcne="home"]').tap();
+  const ps2 = await phoneSheetThenBuilder(F2, 'mine');
+  ok(!ps2 || (ps2.v === 'mine' && /Your default — Net 15 · final payment on completion/.test(ps2.t)), 'PHONEEST: his next phone estimate starts on "Your default — Net 15 · final payment on completion"', ps2);
   const nb = await H.waitFor(F2, () => { const s = document.getElementById('ej-pt-psrc'); return s && s.value === 'mine' ? { v: s.value, pay: document.getElementById('ej-pt-pay').value, fin: document.getElementById('ej-pt-final').checked } : null; }, null, 30000);
   ok(nb && nb.pay === 'net15' && nb.fin === true, 'the PM\'s next new proposal starts with "My default" (Net 15 · final payment on completion)', nb);
   await F2.page().locator('#ej-pt-psrc').selectOption('custom'); await sleep(200);

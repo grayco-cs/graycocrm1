@@ -179,6 +179,10 @@ try {
   const tile = await H.waitFor(S, () => { const b = document.querySelector('[data-gcne="home"]'); return b && b.getClientRects().length ? 1 : 0; }, null, 20000);
   ok(tile, 'GrayCo Field home: 📐 New estimate');
   if (tile) await S.page().locator('[data-gcne="home"]').tap();
+  /* patch PHONEEST (owner 12/4): a PM's phone opens the SIMPLE estimate with the templates; the builder's select is tested by opening it directly */
+  const ph7 = await H.waitFor(S, () => { const o = document.getElementById('gc-phest'); return o ? [...o.querySelectorAll('[data-pe-tpl]')].map(b => b.getAttribute('data-pe-tpl')) : null; }, null, 6000);
+  if (ph7) { ok(ph7.includes('grayco-resi-portal') && ph7.includes('std'), 'PHONEEST: the PM\'s phone estimate lists the templates (GrayCo — Residential, the standard)', ph7);
+    await S.ev(() => { window._gcPhoneEst.close(); try { if (window._gcField && window._gcField.close) window._gcField.close(); } catch (e) {} window._gcEST3.newEst(''); setTimeout(() => { try { window._gcEstTpl.mountBuilder(); } catch (e) {} }, 1500); }); }
   const bv = await H.waitFor(S, () => { const s = document.getElementById('ej-ptpl'); return s && s.options.length > 1 ? { v: s.value, txt: s.options[s.selectedIndex].text } : null; }, null, 20000);
   ok(bv && bv.v === '' && /Automatic \(by the job's type\)/.test(bv.txt), 'the builder opens with 📄 Proposal template = Automatic (by the job\'s type)', bv);
   await S.page().locator('#ej-ptpl').selectOption('grayco-resi-portal');
