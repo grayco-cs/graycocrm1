@@ -151,7 +151,7 @@ function css(){
     '.gc-fs-sheet .doc .t small{display:block;font-weight:500;color:#4b5563;font-size:12.5px}.gc-fs-sheet .doc .b{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:4px}',
     '.gc-fs-sheet .doc .b button,.gc-fs-sheet .doc .b a{display:flex;align-items:center;justify-content:center;min-height:44px;border:1px solid #d1d5db;border-radius:10px;background:#fff;color:#111827;font:700 14px Inter,Arial,sans-serif;text-decoration:none;cursor:pointer}',
     '#gc-phest .fs2{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}#gc-phest label.fsup{display:flex;align-items:center;justify-content:center;margin:0;text-align:center;padding:0 6px}',
-    P + '.gcu-sx{flex-wrap:wrap!important;overflow-x:visible!important}' + P + '#_todoMount .td2-row{flex-wrap:wrap;row-gap:6px}' + P + '#_todoMount .td2-strip{flex-wrap:wrap}' + P + '#_gcJobMsgOv textarea{font-size:16px}',
+    P + '#_todoMount .td2-row{flex-wrap:wrap;row-gap:6px}' + P + '#_todoMount .td2-strip{flex-wrap:wrap}' + P + '#_gcJobMsgOv textarea{font-size:16px}',
     '.gc-fs-sheet .lmp{display:grid;grid-template-columns:minmax(0,1fr) 72px auto;gap:6px;align-items:center;margin:0 0 6px}.gc-fs-sheet .lmp span{font-size:13px;color:#4b5563}',
     '.gc-fs-sheet .doc .b button:disabled{opacity:.45;cursor:default}.gc-fs-sheet .doc .vis{font-size:12px;font-weight:800;color:#166534}',
     '.gc-fs-sheet .doc .dt{display:flex;align-items:flex-start;gap:6px}.gc-fs-sheet .doc .dt .t{flex:1;min-width:0}.gc-fs-sheet label.ck{flex:0 0 44px;display:flex;align-items:center;justify-content:center;min-height:44px;margin:0}.gc-fs-sheet label.ck input{width:24px;height:24px;min-height:0;margin:0}',
@@ -232,11 +232,15 @@ function homeHtml(a, h){
   HS.inH = h; HS.k = k; HS.outH = t.innerHTML; S.homes++;
   return HS.outH;
 }
+/* FIELDSIMPLE2: this script now runs right after PMFIELD (the simple Home ~7 s sooner on a phone), so patches later on the page
+   (✍️ BULKSIGN, 📄 FIELDDOCS …) wrap the Home over ours. We stay the OUTERMOST: a wrapper that is no longer on top passes through,
+   and the new top is wrapped again (by identity — the others copy our marks onto their wrappers). */
+var HOMEW = null;
 function wrapHome(){
-  var f = W._gcRaFieldTop; if (typeof f !== 'function' || f.__gcFS) return;
-  var w = function(a, h0, kit){ if (kit) KIT = kit; var r = f.apply(this, arguments); try { return homeHtml(a, r); } catch (e) { warn(e); return r; } };
+  var f = W._gcRaFieldTop; if (typeof f !== 'function' || f === HOMEW) return;
+  var w = function(a, h0, kit){ if (kit) KIT = kit; var r = f.apply(this, arguments); if (W._gcRaFieldTop !== w) return r; try { return homeHtml(a, r); } catch (e) { warn(e); return r; } };
   try { Object.keys(f).forEach(function(k){ w[k] = f[k]; }); } catch (e) {}
-  w.__gcFS = true; W._gcRaFieldTop = w;
+  w.__gcFS = true; HOMEW = w; W._gcRaFieldTop = w;
 }
 /* the job cards on Home: 🧭 Navigate · 📞 Call · Open job */
 function homeCards(){
@@ -355,7 +359,8 @@ function jobTap(a, b){
   if (a === 'sched') { if (hit('.gcfp-grid>[data-fp="sched"]')) return; return T('sched'); }
   if (a === 'msg') { if (hit('.gcfp-grid>[data-fp="msg"]')) return; return T('msg'); }
   if (a === 'est') { if (W._gcFieldDocs && W._gcFieldDocs.newEstimate) { W._gcFieldDocs.newEstimate(pid); return; } return hit('.gcfp-grid>[data-fm="est"]') || T('est'); }
-  if (a === 'co') { if (hit('.gcfp-grid>[data-fm="co"]')) return; return T('co'); }
+  if (a === 'co') { if (on()) return coSheet(p);   /* FIELDSIMPLE2: the phone change order */
+    if (hit('.gcfp-grid>[data-fm="co"]')) return; return T('co'); }
   if (a === 'punch') { if (hit('.gcfp-grid>[data-fm="punch"]')) return; return T('punch'); }
   if (a === 'docs') return filesSheet(pid, 'docs');
   if (a === 'wo') { var box = q('.gcacct[data-field]'); if (!box) { toast('The work orders are loading — tap again.'); return; } box.classList.add('gc-fs-show'); try { box.scrollIntoView({ block: 'start', behavior: 'smooth' }); } catch (e) {} return; }
@@ -967,6 +972,375 @@ function fit(){
   roots.forEach(function(root){ if (root.id === 'gc-addco-overlay') { fitCo(root); FITW.set(root, 1); } S.fits = (S.fits || 0) + 1; });
 }
 
+/* ═════ FIELDSIMPLE2 (phase B, owner 12/5): real phone screens — ☑ To-dos · 💬 Job messages · 🔁 Change order — and the admin's
+   phone (☰ More in groups, 🚗 Drive mode, ☑ To-dos / 🧲 Leads lists, ‹ Back at the thumb). Every screen reads and saves through the
+   CRM's own paths (patch TD2's To-do, the job messages' own add, gcAddCO's own save); nothing new reaches the cloud on a timer. ═════ */
+function adminPh(){ return !off() && phone() && realAdmin() && !on() && !!D.getElementById('gc-fh-tabs'); }
+function C2(){ return W._crm || {}; }
+var B2 = { css: false, msgT: 0, coSaved: 0, tdDone: 0, tdAdds: 0, msgSent: 0, grouped: 0, drive: 0, tback: 0 };
+function css2(){
+  if (B2.css && D.getElementById('gc-fs2-css')) return; B2.css = true;
+  var st = D.createElement('style'); st.id = 'gc-fs2-css';
+  st.textContent = [
+    /* the camera's strips (sections · photo tags): one row of equal buttons — no wrap, no sideways scroll */
+    'html.gc-fs-ph .gcu-sx{display:grid!important;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:4px!important;overflow:hidden!important;flex-wrap:nowrap!important}',
+    'html.gc-fs-ph .gcu-sx>button{min-width:0!important;min-height:44px;padding:0 4px!important;font-size:13px!important;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;justify-content:center}',
+    /* ☑ To-dos */
+    '.gc-fs-sheet .tdadd{display:flex;gap:8px;margin:0 0 10px}.gc-fs-sheet .tdadd input{flex:1}.gc-fs-sheet .tdadd button{flex:0 0 auto;min-width:88px;min-height:48px;border-radius:12px;border:1px solid #15803d;background:#15803d;color:#fff;font:800 16px Inter,Arial,sans-serif}',
+    '.gc-fs-sheet .chips{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:6px;margin:0 0 10px}.gc-fs-sheet .chips button{min-height:44px;border-radius:999px;border:1px solid #d1d5db;background:#fff;color:#111827;font:700 14px Inter,Arial,sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 6px}.gc-fs-sheet .chips button[aria-pressed=true]{background:#111827;border-color:#111827;color:#fff}',
+    '.gc-fs-sheet .td{display:flex;align-items:stretch;gap:8px;margin:0 0 8px;border:1px solid #e5e7eb;border-radius:14px;background:#fff}.gc-fs-sheet .td.done{opacity:.55}.gc-fs-sheet .td.done .tx b{text-decoration:line-through}',
+    '.gc-fs-sheet .td .ck{flex:0 0 56px;min-height:60px;border:0;border-right:1px solid #e5e7eb;border-radius:14px 0 0 14px;background:#f9fafb;font-size:24px;color:#15803d;cursor:pointer}',
+    '.gc-fs-sheet .td .tx{flex:1;min-width:0;min-height:60px;border:0;background:none;text-align:left;padding:8px 10px 8px 2px;font:700 15px Inter,Arial,sans-serif;color:#111827;cursor:pointer;overflow-wrap:anywhere}.gc-fs-sheet .td .tx small{display:block;font-weight:500;font-size:13px;color:#4b5563;margin-top:2px}',
+    '.gc-fs-sheet .td .due{display:inline-block;font-size:12px;font-weight:800;border-radius:999px;padding:1px 8px;margin-right:4px;background:#f3f4f6;color:#374151}.gc-fs-sheet .td .due.over{background:#fee2e2;color:#991b1b}.gc-fs-sheet .td .due.today{background:#fef3c7;color:#92400e}',
+    '.gc-fs-sheet .empty{padding:28px 10px;text-align:center;color:#4b5563;font-size:15px}',
+    /* 💬 Job messages */
+    '.gc-fs-sheet .msgs{display:flex;flex-direction:column;gap:8px}.gc-fs-sheet .bub{max-width:86%;padding:8px 12px;border-radius:16px;background:#f3f4f6;color:#111827;font-size:15px;line-height:1.35;overflow-wrap:anywhere;white-space:pre-wrap}',
+    '.gc-fs-sheet .bub.me{align-self:flex-end;background:#dcfce7}.gc-fs-sheet .bub small{display:block;font-size:12px;color:#4b5563;margin-bottom:2px;white-space:normal}',
+    '.gc-fs-sheet .ft.msg{flex-direction:column;gap:6px}.gc-fs-sheet .ft.msg .tags{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding-bottom:2px}.gc-fs-sheet .ft.msg .tags::-webkit-scrollbar{display:none}',
+    '.gc-fs-sheet .ft.msg .tags button{flex:0 0 auto;min-height:44px;min-width:44px;padding:0 12px;border-radius:999px;font:700 14px Inter,Arial,sans-serif;background:#fff;border:1px solid #d1d5db;color:#111827}',
+    '.gc-fs-sheet .ft.msg .cmp{display:flex;gap:8px;align-items:flex-end}.gc-fs-sheet .ft.msg textarea{flex:1;min-height:52px;max-height:30vh;font-size:16px}.gc-fs-sheet .ft.msg .cmp button{flex:0 0 auto;min-width:92px;min-height:52px}',
+    '.gc-fs-sheet .ft.msg .row2{display:flex;gap:8px}.gc-fs-sheet .ft.msg .row2 button{flex:1;min-height:48px}',
+    /* 🔁 Change order */
+    '.gc-fs-sheet .seg{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:6px}.gc-fs-sheet .seg button{min-height:48px;border-radius:12px;border:1px solid #d1d5db;background:#fff;color:#111827;font:800 15px Inter,Arial,sans-serif}.gc-fs-sheet .seg button[aria-pressed=true]{background:#111827;border-color:#111827;color:#fff}',
+    '.gc-fs-sheet .amt{font-size:22px!important;font-weight:800}.gc-fs-sheet .sig{border:1px solid #fde68a;background:#fffbeb;border-radius:12px;padding:4px 10px 10px;margin-top:10px}',
+    /* 🧲 Leads */
+    '.gc-fs-sheet .ld{border:1px solid #e5e7eb;border-radius:14px;padding:8px 10px;margin:0 0 8px;background:#fff}.gc-fs-sheet .ld b{display:block;font-size:16px;overflow-wrap:anywhere}.gc-fs-sheet .ld small{display:block;color:#4b5563;font-size:13px;margin:2px 0 6px;overflow-wrap:anywhere}',
+    '.gc-fs-sheet .ld .b{display:grid;grid-template-columns:1fr 1fr;gap:6px}.gc-fs-sheet .ld .b a,.gc-fs-sheet .ld .b button{display:flex;align-items:center;justify-content:center;min-height:48px;border-radius:12px;border:1px solid #d1d5db;background:#fff;color:#111827;font:800 15px Inter,Arial,sans-serif;text-decoration:none}',
+    '.gc-fs-sheet .ld .b .pri{background:#15803d;border-color:#15803d;color:#fff}.gc-fs-sheet .ld .b .dis{opacity:.45;pointer-events:none}',
+    /* the admin's phone: 🚗 Drive mode · ☑ To-dos / 🧲 Leads */
+    '.gc-fs-drive{margin:0 0 12px;font-family:Inter,-apple-system,Arial,sans-serif}.gc-fs-drive .h{font-size:12px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;color:#374151;margin:2px 2px 6px}',
+    '.gc-fs-drive .g{display:grid;grid-template-columns:1fr 1fr;gap:8px}.gc-fs-drive .g>*{display:flex;flex-direction:column;align-items:flex-start;justify-content:center;min-height:72px;padding:8px 12px;border-radius:16px;border:1px solid #d1d5db;background:#fff;color:#111827;text-decoration:none;font:800 17px Inter,Arial,sans-serif;text-align:left;cursor:pointer;box-sizing:border-box;min-width:0}',
+    '.gc-fs-drive .g>* small{display:block;font:500 13px Inter,Arial,sans-serif;color:#4b5563;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.gc-fs-drive .g>.go{background:#15803d;border-color:#15803d;color:#fff}.gc-fs-drive .g>.go small{color:#dcfce7}.gc-fs-drive .g>.dis{opacity:.5}',
+    '.gc-fs-drive .g2{margin-top:8px}',
+    /* ☰ More in groups */
+    '.gc-fh-sheet[data-fs-grouped] .gc-fs-grp{margin:4px 0 10px}.gc-fh-sheet[data-fs-grouped] .gc-fs-grp>.gc-fs-gh{font:800 12px Inter,Arial,sans-serif;letter-spacing:.06em;text-transform:uppercase;color:#374151;margin:12px 4px 6px}',
+    '.gc-fh-sheet[data-fs-grouped] .gc-fs-grp{display:flex;flex-direction:column;gap:6px}.gc-fh-sheet[data-fs-grouped] .gc-fs-grp>button{min-height:56px;width:100%;box-sizing:border-box;text-align:left;margin:0}',
+    '.gc-fh-sheet[data-fs-grouped] .pick{padding-bottom:96px}',
+    /* ‹ Back at the thumb */
+    '#gc-fs-tback{position:fixed;left:12px;bottom:calc(var(--gc-fs-bar,72px) + 12px);z-index:2147483300;min-height:52px;min-width:104px;padding:0 18px;border-radius:999px;border:1px solid #d1d5db;background:#fff;color:#111827;font:800 17px Inter,-apple-system,Arial,sans-serif;box-shadow:0 6px 18px rgba(17,24,39,.18);cursor:pointer;display:none}',
+    '#gc-fs-tback.on{display:block}',
+    'html.gc-fs-cohide #gc-addco-overlay{display:none!important}'
+  ].join('\n');
+  (D.head || D.documentElement).appendChild(st);
+}
+function dayOf(v){ return s(v).slice(0, 10); }
+function niceDue(d){ d = dayOf(d); if (!d) return ''; var t = ymdLocal(); if (d < t) return 'over'; if (d === t) return 'today'; return 'later'; }
+function shortDay(d){ try { return new Date(dayOf(d) + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }); } catch (e) { return dayOf(d); } }
+
+/* ── ☑ To-dos: one big row each — ☐ tap = done (tap again = not done), the words = open its job / the full list ── */
+var TDV = { f: 'now' };
+function tdState(){ var T = W._gcTD2; if (!T || typeof T.state !== 'function') return null; try { return T.state(); } catch (e) { warn(e); return null; } }
+function tdList(st){
+  var L = arr(st && st.items), done = {};
+  arr(st && st.doneToday).forEach(function(x){ if (x && x.key) done[x.key] = 1; });
+  L = L.filter(function(x){ return x && x.key && s(x.title); });
+  var rank = function(x){ var d = niceDue(x.due); return d === 'over' ? 0 : d === 'today' ? 1 : x.mine ? 2 : x.prio === 'high' ? 3 : d === 'later' ? 4 : 5; };
+  L.sort(function(a, b){ return rank(a) - rank(b) || s(a.due).localeCompare(s(b.due)) || s(a.title).localeCompare(s(b.title)); });
+  if (TDV.f === 'now') L = L.filter(function(x){ var d = niceDue(x.due); return d === 'over' || d === 'today' || x.mine; });
+  else if (TDV.f === 'mine') L = L.filter(function(x){ return x.mine; });
+  return L;
+}
+function tdRow(x){
+  var d = niceDue(x.due), p = x.pid ? proj(x.pid) : null, bits = [];
+  if (s(x.sub)) bits.push(esc(x.sub));
+  if (p) bits.push('🏠 ' + esc(p.name || p.client || p.id));
+  return '<div class="td' + (x.__done ? ' done' : '') + '" data-fs-td="' + esc(x.key) + '"><button type="button" class="ck" data-fs-tdck aria-label="' + (x.__done ? 'Not done' : 'Done') + '">' + (x.__done ? '✓' : '☐') + '</button>' +
+    '<button type="button" class="tx" data-fs-tdgo>' + (d === 'over' || d === 'today' ? '<span class="due ' + d + '">' + (d === 'over' ? 'Overdue' : 'Today') + '</span>' : (d ? '<span class="due">' + esc(shortDay(x.due)) + '</span>' : '')) +
+    '<b>' + esc(x.title) + '</b>' + (bits.length ? '<small>' + bits.join(' · ') + '</small>' : '') + '</button></div>';
+}
+var TDDONE = {};
+function todoPaint(o){
+  var st = tdState(), box = o.querySelector('[data-fs-tdl]'); if (!box) return;
+  if (!st) { box.innerHTML = '<div class="empty">⏳ The to-do list is loading…</div>'; return; }
+  var L = tdList(st), extra = Object.keys(TDDONE).map(function(k){ var x = Object.assign({}, TDDONE[k]); x.__done = true; return x; }).filter(function(x){ return !L.some(function(y){ return y.key === x.key; }); });
+  L = L.map(function(x){ if (TDDONE[x.key]) x.__done = true; return x; }).concat(extra);
+  var c = st.counts || {};
+  Array.prototype.forEach.call(o.querySelectorAll('[data-fs-tdf]'), function(b){ b.setAttribute('aria-pressed', String(b.getAttribute('data-fs-tdf') === TDV.f)); });
+  var n = o.querySelector('[data-fs-tdn]'); if (n) n.textContent = (c.over ? c.over + ' overdue · ' : '') + (c.today ? c.today + ' due today · ' : '') + arr(st.items).length + ' open';
+  box.innerHTML = L.length ? L.map(tdRow).join('') : '<div class="empty">' + (TDV.f === 'now' ? '🎉 Nothing due now. Tap <b>All</b> to see the rest.' : '🎉 Nothing here.') + '</div>';
+}
+function todoSheet(){
+  css2(); TDDONE = {};
+  var o = sheet('☑ To-dos',
+    '<div class="tdadd"><input data-fs-tdin placeholder="Add a to-do — e.g. call the tile sub tomorrow" enterkeyhint="done"><button type="button" data-fs-tdadd>＋ Add</button></div>' +
+    '<div class="chips"><button type="button" data-fs-tdf="now">Due now</button><button type="button" data-fs-tdf="mine">Mine</button><button type="button" data-fs-tdf="all">All</button></div>' +
+    '<div class="m" data-fs-tdn></div><div class="st" data-fs-st></div><div data-fs-tdl></div>',
+    '<button type="button" data-fs-tdfull>📋 Full list</button>', 'gc-fs-sh');
+  o.setAttribute('data-fs-todo', '1');
+  todoPaint(o);
+  o.addEventListener('click', function(e){
+    var t = e.target; if (!t || !t.closest) return;
+    var f = t.closest('[data-fs-tdf]'); if (f) { TDV.f = f.getAttribute('data-fs-tdf'); todoPaint(o); return; }
+    if (t.closest('[data-fs-tdadd]')) { tdAdd(o); return; }
+    if (t.closest('[data-fs-tdfull]')) { o.remove(); try { if (W._gcTD2 && W._gcTD2.openField) W._gcTD2.openField(); } catch (x) { warn(x); } return; }
+    var row = t.closest('[data-fs-td]'); if (!row) return;
+    var key = row.getAttribute('data-fs-td'), T = W._gcTD2;
+    if (t.closest('[data-fs-tdck]')) {
+      var was = !!TDDONE[key], it = tdList(tdState()).filter(function(x){ return x.key === key; })[0] || TDDONE[key];
+      try { T.complete(key, !was); } catch (x) { warn(x); }
+      if (was) delete TDDONE[key]; else if (it) { TDDONE[key] = it; B2.tdDone++; }
+      todoPaint(o); return;
+    }
+    if (t.closest('[data-fs-tdgo]')) {
+      var x2 = tdList(tdState()).filter(function(x){ return x.key === key; })[0] || TDDONE[key];
+      if (x2 && x2.pid && proj(x2.pid) && typeof W._gcJobDashboard === 'function') { o.remove(); W._gcJobDashboard(x2.pid); return; }
+      o.remove(); try { if (T && T.openField) T.openField(); } catch (x) { warn(x); }
+    }
+  });
+  var inp = o.querySelector('[data-fs-tdin]'); if (inp) inp.addEventListener('keydown', function(e){ if (e.key === 'Enter') { e.preventDefault(); tdAdd(o); } });
+  return o;
+}
+function tdAdd(o){
+  var inp = o.querySelector('[data-fs-tdin]'), v = s(inp && inp.value); if (!v) { if (inp) inp.focus(); return; }
+  var T = W._gcTD2, r = null; try { r = T && T.add ? T.add(v) : null; } catch (e) { warn(e); }
+  if (r) { inp.value = ''; B2.tdAdds++; stat(o, '✅ Added: ' + esc(s(r.label || v).slice(0, 80)), 'ok'); TDV.f = 'all'; later(function(){ todoPaint(o); }, 50); }
+  else stat(o, 'Could not add that one — try the 📋 Full list.', 'warn');
+}
+
+/* ── 💬 Job messages: the conversation as bubbles, the box and 📤 Send at the thumb, @ the team in one tap ── */
+var MSGW = null, MSGFULL = false;
+function jmAll(){ try { var a = JSON.parse(W.localStorage.getItem('gc_job_messages') || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; } }
+function jmOf(pid){ return jmAll().filter(function(m){ return m && m.pid === pid; }).sort(function(a, b){ return s(a.at).localeCompare(s(b.at)); }); }
+function jmMe(){ var u = {}; try { if (typeof W._gcMeUser === 'function') u = W._gcMeUser() || {}; } catch (e) {} if (!(u.name || u.email)) { try { u = (W.meUser && W.meUser()) || {}; } catch (e) {} } return u; }
+function jmSeen(pid){ try { var o = JSON.parse(W.localStorage.getItem('gc_job_msg_seen') || '{}'); o[pid] = new Date().toISOString(); W.localStorage.setItem('gc_job_msg_seen', JSON.stringify(o)); try { if (W._gcApprShared) W._gcApprShared.seen(o); } catch (x) {} } catch (e) {} try { if (W._gcJM && W._gcJM.opened) W._gcJM.opened(pid); } catch (e) {} try { if (W._gcRefreshAlerts) W._gcRefreshAlerts(); } catch (e) {} }
+function jmWhen(at){ try { var d = new Date(at); return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) + ' ' + d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }); } catch (e) { return s(at); } }
+function msgPaint(o, pid){
+  var box = o.querySelector('[data-fs-msgs]'); if (!box) return;
+  var me = jmMe(), mid = s(me.id || me.email || me.name), L = jmOf(pid);
+  o.__n = L.length;
+  box.innerHTML = L.length ? L.map(function(m){ var mine = s(m.authorId) === mid; return '<div class="bub' + (mine ? ' me' : '') + '"><small>' + esc(mine ? 'You' : (m.authorName || 'Someone')) + ' · ' + esc(jmWhen(m.at)) + '</small>' + esc(m.text) + '</div>'; }).join('') :
+    '<div class="empty">No messages on this job yet. Write the first one below — the team sees it on the job.</div>';
+  var bd = o.querySelector('.bd'); if (bd) later(function(){ bd.scrollTop = bd.scrollHeight; }, 0);
+}
+function msgSheet(pid){
+  css2(); var p = proj(pid) || { id: pid };
+  var team = arr(C2().users).filter(function(u){ return u.active !== false && s(u.name) && !/^(grayco )?office$/i.test(s(u.name)); }).slice(0, 30);
+  var o = sheet('💬 ' + s(p.name || p.client || 'Job messages'), '<div class="m">The team on this job sees these messages. Type @ and a name, or tap a name, to tell someone.</div><div class="msgs" data-fs-msgs></div><div class="st" data-fs-st></div>', '', 'gc-fs-sh');
+  o.setAttribute('data-fs-msg', pid);
+  var ft = o.querySelector('.ft'); ft.className = 'ft msg';
+  ft.innerHTML = (team.length ? '<div class="tags">' + team.map(function(u){ return '<button type="button" data-fs-tag="' + esc(u.name) + '">@' + esc(s(u.name).split(' ')[0]) + '</button>'; }).join('') + '</div>' : '') +
+    '<div class="cmp"><textarea data-fs-msgin rows="2" placeholder="Message the team about this job…"></textarea><button type="button" class="pri" data-fs-msgsend>📤 Send</button></div>' +
+    '<div class="row2"><button type="button" data-fs-x>‹ Back</button><button type="button" data-fs-msgfull>📱 Text the customer…</button></div>';
+  msgPaint(o, pid); jmSeen(pid);
+  o.addEventListener('click', function(e){
+    var t = e.target; if (!t || !t.closest) return;
+    var tg = t.closest('[data-fs-tag]'), inp = o.querySelector('[data-fs-msgin]');
+    if (tg && inp) { var nm = '@' + tg.getAttribute('data-fs-tag') + ' '; if (inp.value.indexOf(nm.trim()) < 0) inp.value = (inp.value && !/\s$/.test(inp.value) ? inp.value + ' ' : inp.value) + nm; inp.focus(); return; }
+    if (t.closest('[data-fs-msgsend]')) { msgSend(o, pid); return; }
+    if (t.closest('[data-fs-msgfull]')) { o.remove(); MSGFULL = true; try { W._gcOpenJobMessages(pid); } catch (x) { warn(x); } finally { MSGFULL = false; } }
+  });
+  /* new messages the CRM's own pull brought in (it reads the cloud every 45 s): looked at here, on this phone only, while open */
+  if (B2.msgT) clearInterval(B2.msgT);
+  B2.msgT = (W.__GC_NATIVE_SETINTERVAL__ || W.setInterval).call(W, function(){ if (!o.isConnected) { clearInterval(B2.msgT); B2.msgT = 0; return; } if (jmOf(pid).length !== o.__n) { msgPaint(o, pid); jmSeen(pid); } }, 4000);
+  return o;
+}
+function msgSend(o, pid){
+  var inp = o.querySelector('[data-fs-msgin]'), v = s(inp && inp.value); if (!v) { if (inp) inp.focus(); return; }
+  if (typeof W._gcJobMsgAdd !== 'function') { stat(o, 'Messages are not ready on this phone yet — try again in a moment.', 'warn'); return; }
+  var tags = []; try { if (W._gcJM && W._gcJM.tagsFor) tags = W._gcJM.tagsFor(v) || []; } catch (e) {}
+  var nm = null; try { nm = W._gcJobMsgAdd(pid, v, tags); } catch (e) { warn(e); }
+  if (!nm) { stat(o, 'Not sent — try again.', 'warn'); return; }
+  try { if (W._gcJM && W._gcJM.sent) W._gcJM.sent(nm, o); } catch (e) {}
+  inp.value = ''; B2.msgSent++; msgPaint(o, pid); jmSeen(pid);
+}
+function wrapMsgs(){
+  var f = W._gcOpenJobMessages; if (typeof f !== 'function' || f === MSGW) return;
+  var w = function(pid){ if (!MSGFULL && W._gcOpenJobMessages === w && on() && pid && proj(pid)) { try { return msgSheet(s(pid)); } catch (e) { warn(e); } } return f.apply(this, arguments); };
+  try { Object.keys(f).forEach(function(k){ w[k] = f[k]; }); } catch (e) {}
+  MSGW = w; W._gcOpenJobMessages = w;
+}
+
+/* ── 🔁 Change order: one column, big boxes, 💾 Save at the thumb — saved by the CRM's own change-order save (gcAddCO) ── */
+var COR = ['Owner request', 'Unforeseen', 'Code / inspection', 'Design change'];
+function coSheet(p){
+  css2(); var pid = s(p.id);
+  var o = sheet('🔁 Change order — ' + s(p.name || p.client || ''),
+    '<div class="m">' + esc([p.po || p.autoPO, p.client].filter(Boolean).join(' · ')) + '</div>' +
+    '<label>Amount ($) — use − for a credit</label><input class="amt" data-fs-co="amt" type="text" inputmode="decimal" placeholder="0.00" autocomplete="off">' +
+    '<label>What changed</label><textarea data-fs-co="desc" rows="3" placeholder="Describe the change in scope…"></textarea>' +
+    '<label>Why</label><div class="seg" data-fs-coseg="reason">' + COR.map(function(r){ return '<button type="button" data-v="' + esc(r) + '" aria-pressed="false">' + esc(r.split(' /')[0]) + '</button>'; }).join('') + '</div>' +
+    '<input data-fs-co="reason" placeholder="Or type the reason" style="margin-top:6px">' +
+    '<label>Status</label><div class="seg" data-fs-coseg="status"><button type="button" data-v="pending" aria-pressed="true">Pending</button><button type="button" data-v="approved" aria-pressed="false">Approved</button><button type="button" data-v="denied" aria-pressed="false">Denied</button></div>' +
+    '<label>Date</label><input data-fs-co="date" type="date" value="' + ymdLocal() + '">' +
+    '<div class="sig" data-fs-cosig hidden><div class="k">Over $2,500 — two signatures</div><label>PM signature (type your full name)</label><input data-fs-co="sigpm" autocomplete="off"><label>Customer signature (type their full name)</label><input data-fs-co="sigcust" autocomplete="off"></div>' +
+    '<label>Notes (optional)</label><textarea data-fs-co="notes" rows="2"></textarea>' +
+    '<div class="st" data-fs-st></div>',
+    '<button type="button" class="pri" data-fs-cosave>💾 Save</button>', 'gc-fs-sh');
+  o.setAttribute('data-fs-co-pid', pid);
+  var V = function(k){ var e = o.querySelector('[data-fs-co="' + k + '"]'); return e ? s(e.value) : ''; };
+  var num = function(){ var v = V('amt').replace(/[$,\s]/g, '').replace(/^\((.*)\)$/, '-$1').replace(/^−/, '-'); return parseFloat(v) || 0; };
+  var sigPaint = function(){ var sg = o.querySelector('[data-fs-cosig]'); if (sg) sg.hidden = Math.abs(num()) <= 2500; };
+  o.querySelector('[data-fs-co="amt"]').addEventListener('input', sigPaint);
+  o.addEventListener('click', function(e){
+    var t = e.target; if (!t || !t.closest) return;
+    var sb = t.closest('[data-fs-coseg] button');
+    if (sb) { var seg = sb.parentNode; Array.prototype.forEach.call(seg.children, function(b){ b.setAttribute('aria-pressed', String(b === sb)); }); if (seg.getAttribute('data-fs-coseg') === 'reason') { var ri = o.querySelector('[data-fs-co="reason"]'); if (ri) ri.value = sb.getAttribute('data-v'); } return; }
+    if (t.closest('[data-fs-cosave]')) coSave(o, p, num(), V);
+    if (t.closest('[data-fs-codoc]')) coDoc(o.__co);
+  });
+  return o;
+}
+function coSave(o, p, amt, V){
+  var desc = V('desc'), status = (o.querySelector('[data-fs-coseg="status"] [aria-pressed="true"]') || {}).getAttribute ? o.querySelector('[data-fs-coseg="status"] [aria-pressed="true"]').getAttribute('data-v') : 'pending';
+  if (!amt) return stat(o, 'Enter the amount (use − for a credit).', 'warn');
+  if (!desc) return stat(o, 'Say what changed.', 'warn');
+  if (Math.abs(amt) > 2500 && (!V('sigpm') || !V('sigcust'))) return stat(o, 'Over $2,500: type both names — yours and the customer\'s.', 'warn');
+  var A = W.gcAddCO; if (!A || typeof A.open !== 'function' || typeof A.save !== 'function') return stat(o, 'Change orders are not ready on this phone yet — reload and try again.', 'warn');
+  var ov = D.getElementById('gc-addco-overlay'), oc = W.confirm;
+  try {
+    D.documentElement.classList.add('gc-fs-cohide');
+    A.open(p.id, p.name || '', p.po || p.autoPO || '', p.client || '', p.pm || '');
+    ov = D.getElementById('gc-addco-overlay');
+    var set = function(id, v){ var e = D.getElementById(id); if (e) e.value = v; };
+    set('gc-co-date', V('date') || ymdLocal()); set('gc-co-amt', String(amt)); set('gc-co-desc', desc); set('gc-co-status', status); set('gc-co-reason', V('reason')); set('gc-co-notes', V('notes'));
+    if (!D.getElementById('gc-co-notes') && V('notes')) set('gc-co-reason', [V('reason'), V('notes')].filter(Boolean).join(' — '));
+    set('gc-co-sigpm', V('sigpm')); set('gc-co-sigcust', V('sigcust'));
+    try { if (A.updateThreshold) A.updateThreshold(); } catch (e) {}
+    var noBox = function(){ return false; }; W.confirm = noBox;   /* the CRM's "make the document now?" box — a button on this screen instead (no pop-ups on the phone) */
+    var pr = A.save();
+    var fin = function(){
+      later(function(){ if (W.confirm === noBox) W.confirm = oc; D.documentElement.classList.remove('gc-fs-cohide'); }, 900);
+      var err = s((D.getElementById('gc-co-err') || {}).textContent);
+      if (err && ov && ov.classList.contains('visible')) { try { A.close(); } catch (x) {} return stat(o, esc(err), 'warn'); }
+      B2.coSaved++; o.__co = { pid: p.id, projName: p.name || '', po: p.po || p.autoPO || '', client: p.client || '', pm: p.pm || '', date: V('date') || ymdLocal(), amt: amt, desc: desc, reason: V('reason'), notes: V('notes'), status: status };
+      var ft = o.querySelector('.ft'); if (ft) ft.innerHTML = '<button type="button" data-fs-x>‹ Back to the job</button><button type="button" class="pri" data-fs-codoc>📄 Make the document</button>';
+      Array.prototype.forEach.call(o.querySelectorAll('.bd input,.bd textarea,.bd .seg button'), function(e){ e.disabled = true; });
+      stat(o, '✅ Change order saved — ' + esc(money(amt)) + (status === 'approved' ? ' (the job\'s contract value now includes it)' : '') + '. Tap 📄 Make the document for the paper to print or send.', 'ok');
+    };
+    if (pr && typeof pr.then === 'function') pr.then(fin, function(e){ if (W.confirm === noBox) W.confirm = oc; D.documentElement.classList.remove('gc-fs-cohide'); warn(e); stat(o, 'Not saved — try again.', 'warn'); }); else fin();
+  } catch (e) { if (W.confirm === noBox) W.confirm = oc; D.documentElement.classList.remove('gc-fs-cohide'); warn(e); stat(o, 'Not saved — try again.', 'warn'); }
+}
+function money(n){ var v = Math.abs(+n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); return (n < 0 ? '−$' : '$') + v; }
+function coDoc(c){
+  if (!c || !W.gcDocLib) { toast('The document maker is not on this phone yet.'); return; }
+  W._pendingCO = Object.assign({}, c);
+  try { W.gcDocLib.open(c.pid); } catch (e) { warn(e); return; }
+  later(function(){ try { W.gcDocLib.tab('client'); } catch (e) {} }, 300);
+  later(function(){
+    var b = Array.prototype.filter.call(D.querySelectorAll('button'), function(x){ return s(x.textContent) === '✨ Generate Filled' && x.closest && x.closest('.gc-dl-card') && /Change Order/.test(x.closest('.gc-dl-card').textContent); })[0];
+    if (b) b.click(); later(function(){ W._pendingCO = null; }, 4000);
+  }, 800);
+  closeSheet('gc-fs-sh');
+}
+
+/* ── 🧲 Leads (the admin's phone): one big row each — 📞 Call · Open › ── */
+var LDV = { f: 'open' };
+function leadsOf(){
+  var L = []; try { L = arr(C2().leads); } catch (e) {}
+  L = L.filter(function(l){ return !l.archived && !l.mergedInto && !l.deleted && !/^(won|lost|dead|converted|closed)/i.test(s(l.stage || l.status)); });
+  if (LDV.f === 'new') L = L.filter(function(l){ return /new/i.test(s(l.stage || l.status)) || !s(l.pm); });
+  return L.sort(function(a, b){ return s(b.createdAt || b.created || b.date).localeCompare(s(a.createdAt || a.created || a.date)); });
+}
+function ago(v){ var t = Date.parse(v); if (!t) return ''; var h = Math.round((Date.now() - t) / 36e5); return h < 1 ? 'just now' : h < 24 ? h + ' h ago' : Math.round(h / 24) + ' d ago'; }
+function leadsPaint(o){
+  var L = leadsOf(), box = o.querySelector('[data-fs-ldl]'); if (!box) return;
+  Array.prototype.forEach.call(o.querySelectorAll('[data-fs-ldf]'), function(b){ b.setAttribute('aria-pressed', String(b.getAttribute('data-fs-ldf') === LDV.f)); });
+  var n = o.querySelector('[data-fs-ldn]'); if (n) n.textContent = L.length + ' lead' + (L.length === 1 ? '' : 's');
+  box.innerHTML = L.length ? L.slice(0, 80).map(function(l){
+    var nm = s(l.client || l.name || l.contact || 'A lead'), ph = telOf(l.phone || l.clientPhone), bits = [s(l.stage || l.status), s(l.pm) ? 'PM ' + s(l.pm) : 'no PM yet', ago(l.createdAt || l.created)].filter(Boolean);
+    return '<div class="ld" data-fs-ld="' + esc(l.id) + '"><b>' + esc(nm) + '</b><small>' + esc(bits.join(' · ')) + (s(l.address) ? '<br>📍 ' + esc(l.address) : '') + '</small>' +
+      '<div class="b">' + (ph ? '<a href="tel:' + ph + '">📞 Call</a>' : '<a class="dis" aria-disabled="true">📞 No phone</a>') + '<button type="button" class="pri" data-fs-ldo>Open ›</button></div></div>';
+  }).join('') + (L.length > 80 ? '<div class="m">' + (L.length - 80) + ' more in the full Leads list.</div>' : '') : '<div class="empty">🎉 No open leads here.</div>';
+}
+function leadsSheet(){
+  css2();
+  var o = sheet('🧲 Leads', '<div class="chips"><button type="button" data-fs-ldf="open">All open</button><button type="button" data-fs-ldf="new">New / no PM</button></div><div class="m" data-fs-ldn></div><div data-fs-ldl></div>',
+    '<button type="button" data-fs-ldfull>📋 Full Leads</button>', 'gc-fs-sh');
+  o.setAttribute('data-fs-leads', '1'); leadsPaint(o);
+  o.addEventListener('click', function(e){
+    var t = e.target; if (!t || !t.closest) return;
+    var f = t.closest('[data-fs-ldf]'); if (f) { LDV.f = f.getAttribute('data-fs-ldf'); leadsPaint(o); return; }
+    if (t.closest('[data-fs-ldfull]')) { o.remove(); try { W._gcOpenLead && W._gcOpenLead(''); } catch (x) { warn(x); } return; }
+    var r = t.closest('[data-fs-ld]'); if (r && t.closest('[data-fs-ldo]')) { o.remove(); try { if (W._gcOpenLead) W._gcOpenLead(r.getAttribute('data-fs-ld')); } catch (x) { warn(x); } }
+  });
+  return o;
+}
+
+/* ── the admin's phone: 🚗 Drive mode (Next stop · Call · Voice note · Approvals) + ☑ To-dos / 🧲 Leads on Home ── */
+function tmin(t){ var m = /(\d{1,2})(?::(\d\d))?\s*([ap])?/i.exec(s(t)); if (!m) return 24 * 60; var h = +m[1] % 12, mi = +(m[2] || 0); if (m[3] && /p/i.test(m[3])) h += 12; else if (!m[3] && +m[1] === 12) h = 12; return h * 60 + mi; }
+function nextStop(){
+  var t = ymdLocal(), now = new Date(), nm = now.getHours() * 60 + now.getMinutes();
+  var L = arr(C2().schedule).filter(function(x){ return dayOf(x.date || x.start) === t && !x.done && !x.deleted && !/cancel/i.test(s(x.status)); })
+    .map(function(x){ return { x: x, m: tmin(x.time || x.startTime), p: proj(x.pid) }; }).sort(function(a, b){ return a.m - b.m; });
+  var up = L.filter(function(r){ return r.m >= nm - 60; }); return (up.length ? up : L)[0] || null;
+}
+function driveHtml(){
+  var ns = nextStop(), p = ns && ns.p, ad = s(p && (p.address || p.jobAddress)) || s(ns && ns.x.address), c = p ? custOf(p) : null, tel = p ? telOf(custPhone(p, c)) : '';
+  var lab = ns ? s(ns.x.time || ns.x.startTime) + ' · ' + s((p && (p.name || p.client)) || ns.x.title) : 'No more stops today';
+  var st = tdState(), tdn = st && st.counts ? (st.counts.over || 0) + (st.counts.today || 0) : 0, ldn = leadsOf().length;
+  var appr = 0; try { var bdg = D.getElementById('gc-fh-badge'); appr = bdg ? parseInt(bdg.textContent, 10) || 0 : 0; } catch (e) {}
+  return '<div class="h">🚗 Drive mode</div><div class="g">' +
+    (ad ? '<a class="go" href="' + esc(mapUrl(ad)) + '" target="_blank" rel="noopener" data-fs-dr="next">🧭 Next stop<small>' + esc(lab) + '</small></a>' : '<button type="button" class="dis" data-fs-dr="next">🧭 Next stop<small>' + esc(lab) + '</small></button>') +
+    (tel ? '<a href="tel:' + tel + '" data-fs-dr="call">📞 Call<small>' + esc(s(p.client) || fmtPhone(tel)) + '</small></a>' : '<button type="button" class="dis" data-fs-dr="call">📞 Call<small>' + (ns ? 'No phone on the job' : 'No stop to call') + '</small></button>') +
+    '<button type="button" data-ra-a="speak" data-fs-dr="voice">🎤 Voice note<small>Say it — it goes in the CRM</small></button>' +
+    '<button type="button" data-fs-dr="appr">✅ Approvals<small>' + (appr ? appr + ' waiting' : 'Nothing waiting') + '</small></button></div>' +
+    '<div class="g g2"><button type="button" data-fs-dr="todo">☑ To-dos<small>' + (tdn ? tdn + ' due now' : 'Big list') + '</small></button><button type="button" data-fs-dr="leads">🧲 Leads<small>' + ldn + ' open</small></button></div>';
+}
+function adminHome(){
+  var wrap = D.querySelector('#_gcJobPick.gc-fh .fh-wrap'); if (!wrap) return;
+  var box = wrap.querySelector(':scope > .gc-fs-drive'), h = driveHtml();
+  if (!box) { box = D.createElement('div'); box.className = 'gc-fs-drive'; box.setAttribute('data-fs-drive', '1'); wrap.insertBefore(box, wrap.firstChild); B2.drive++; }
+  else if (box !== wrap.firstElementChild) wrap.insertBefore(box, wrap.firstChild);
+  if (box.__h !== h) { box.innerHTML = h; box.__h = h; }
+}
+/* ☰ More in groups: People · Money · Tools · Settings — the same buttons (moved, so every tool and its tap stay), nothing removed */
+var GRP = [['people', '👥 People', /^(m-team|m-train|oncall|calllead|callscript|mmmsg|gql)$/], ['money', '💵 Money', /^(m-money|m-reports|match|quickest|claims)$/],
+  ['tools', '🧰 Tools', /^(search|m-forms|maint|gcrp|gcrp-list|m-help|tools)$/], ['settings', '⚙ Settings', /^(m-pause|m-jl|m-tk|settings|desk)$/]];
+function moreGroup(){
+  Array.prototype.forEach.call(D.querySelectorAll('.gc-fh-sheet[data-ra-more]:not([data-fs-grouped])'), function(o){
+    var pick = o.querySelector('.pick'); if (!pick) return;
+    var btns = Array.prototype.filter.call(pick.querySelectorAll('button'), function(b){ return !b.closest('.acts') && !b.hasAttribute('data-x'); });
+    if (btns.length < 6) return;
+    var box = {}; GRP.forEach(function(g){ var d = D.createElement('div'); d.className = 'gc-fs-grp'; d.setAttribute('data-fs-grp', g[0]); d.innerHTML = '<div class="gc-fs-gh">' + g[1] + '</div>'; box[g[0]] = d; });
+    btns.forEach(function(b){
+      var k = b.getAttribute('data-pmf-a') || b.getAttribute('data-ra-a') || b.getAttribute('data-m') || (b.getAttribute('data-gc-view') === 'desk' ? 'desk' : '');
+      var g = GRP.filter(function(x){ return x[2].test(k); })[0]; (g ? box[g[0]] : box.tools).appendChild(b);
+    });
+    Array.prototype.forEach.call(pick.querySelectorAll('.gc-fm-k,.gc-pmf-less'), function(e){ if (!e.querySelector('button')) e.remove(); });
+    GRP.forEach(function(g){ if (box[g[0]].children.length > 1) pick.appendChild(box[g[0]]); });
+    o.setAttribute('data-fs-grouped', '1'); B2.grouped++;
+  });
+}
+/* ‹ Back at the thumb (a phone): the top sheet's own Back, bottom-left above the bar — our own sheets have theirs at the bottom already */
+function topSheet(){
+  var L = Array.prototype.filter.call(D.querySelectorAll('.gc-fh-sheet,.gc-ra-sheet,.gc-pmf-sheet,.gcji-page,#_gcJobMsgOv,#gcja-job,#gc-df-ov,#gcpe'), function(o){ return o.getClientRects().length && !o.closest('.gc-fs-sheet'); });
+  if (!L.length || D.querySelector('.gc-fs-sheet')) return null;
+  L.sort(function(a, b){ return (+getComputedStyle(b).zIndex || 0) - (+getComputedStyle(a).zIndex || 0); });
+  var o = L[0], bk = o.querySelector('.gc-pu-back,[data-x],[data-ji-back],.gcji-back,[aria-label="Back"],[aria-label="Close"]');
+  if (!bk) bk = Array.prototype.filter.call(o.querySelectorAll('button'), function(b){ return /^(‹\s*)?(back|close|done)$|^✕$/i.test(s(b.textContent)); })[0] || null;
+  return bk && bk.getClientRects().length ? { o: o, b: bk } : null;
+}
+function thumbBack(){
+  var tb = D.getElementById('gc-fs-tback');
+  var ts = phone() && !off() && (on() || adminPh()) ? topSheet() : null;
+  if (!ts) { if (tb) tb.classList.remove('on'); return; }
+  if (!tb) { tb = D.createElement('button'); tb.type = 'button'; tb.id = 'gc-fs-tback'; tb.textContent = '‹ Back'; tb.setAttribute('aria-label', 'Back'); tb.setAttribute('data-gc-keep', '1');
+    tb.addEventListener('click', function(e){ e.preventDefault(); e.stopPropagation(); var t2 = topSheet(); if (t2) { B2.tback++; t2.b.click(); } later(thumbBack, 120); }); D.body.appendChild(tb); }
+  tb.classList.add('on');
+}
+function paintB(){
+  css2(); wrapMsgs();
+  if (adminPh()) { try { adminHome(); } catch (e) { warn(e); } try { moreGroup(); } catch (e) { warn(e); } }
+  try { thumbBack(); } catch (e) { warn(e); }
+}
+/* the taps: the admin's 🚗 row; ☑ To-dos (Home ➕ More, PM and admin) → the phone list. On the WINDOW, capturing: before the CRM's
+   own button handler (patch RA's data-ra-a) */
+W.addEventListener('click', function(e){
+  var t = e.target; if (!t || !t.closest || off() || !phone()) return;
+  var stop = function(){ e.preventDefault(); e.stopPropagation(); if (e.stopImmediatePropagation) e.stopImmediatePropagation(); };
+  var dr = t.closest('.gc-fs-drive [data-fs-dr]');
+  if (dr && adminPh()) {
+    var k = dr.getAttribute('data-fs-dr');
+    if (k === 'todo') { stop(); todoSheet(); return; }
+    if (k === 'leads') { stop(); leadsSheet(); return; }
+    if (k === 'appr') { stop(); var ab = D.querySelector('#gc-fh-tabs [data-t="appr"]'); if (ab) ab.click(); return; }
+    if (dr.classList.contains('dis')) { stop(); toast(k === 'next' ? 'No more stops on today\'s schedule.' : 'No phone number for that stop.'); return; }
+    return;   /* 🧭 / 📞 are links; 🎤 is the CRM's own Speak (data-ra-a="speak") */
+  }
+  var td = t.closest('#_gcJobPick [data-ra-a="todo"]');
+  if (td && (on() || adminPh())) { stop(); todoSheet(); return; }
+}, true);
+
 /* ═════ keep it right: one look after the page changes (no timers) ═════ */
 var queued = false;
 function paint(){
@@ -977,6 +1351,7 @@ function paint(){
     html.classList.toggle('gc-fs-pm', pm); html.classList.toggle('gc-fs-ph', phone());
     var tb = D.getElementById('gc-fh-tabs'); if (tb && phone()) { var hgt = tb.getBoundingClientRect().height; if (hgt > 20) { var v = Math.round(hgt) + 'px'; if (html.style.getPropertyValue('--gc-fs-bar') !== v) html.style.setProperty('--gc-fs-bar', v); } }
     noViewAs();
+    try { paintB(); } catch (e) { warn(e); }   /* FIELDSIMPLE2 */
     if (!pm) return;
     try { homeCards(); } catch (e) { warn(e); }
     try { jobPaint(); } catch (e) { warn(e); }
@@ -988,7 +1363,7 @@ function paint(){
   } catch (e) { warn(e); }
 }
 var qAt = 0;
-function kick(){ if (queued && Date.now() - qAt < 500) return; queued = true; qAt = Date.now(); later(paint, 30); }   /* a plain timer (an animation frame can be held back by the page) — local work only */
+function kick(){ if (queued && Date.now() - qAt < 500) return; queued = true; qAt = Date.now(); later(paint, D.readyState === 'loading' ? 250 : 30); }   /* FIELDSIMPLE2: while the page is still being read, every new node would ask — one look per 0.25 s */   /* a plain timer (an animation frame can be held back by the page) — local work only */
 /* the browser's own page watcher: the page's watcher governors hold callbacks back while someone is "busy" (typing holds them
    45 s), and the PM's job page must be drawn the moment it opens. The callback only queues one paint (coalesced, 30 ms). */
 var MO = (function(){ try { var g = new W.MutationObserver(function(){}), n = g._n || g, K = n.constructor; while (K && Object.getPrototypeOf(K) && Object.getPrototypeOf(K) !== Function.prototype) K = Object.getPrototypeOf(K); try { if (g.disconnect) g.disconnect(); } catch (e) {} return typeof K === 'function' && K.prototype && K.prototype.observe ? K : W.MutationObserver; } catch (e) { return W.MutationObserver; } })();
@@ -1000,6 +1375,7 @@ S.mo = MO === W.MutationObserver ? 'page' : 'native';
 kick();
 
 W._gcFieldSimple = { on: on, log: logSheet, fit: fit, pmRole: pmRole, noProfit: function(){ return on(); }, home: homeHtml, paint: paint, docs: function(pid){ return filesSheet(pid, 'docs'); }, photos: function(pid){ return filesSheet(pid, 'photos'); }, rules: { blockFor: blockFor, photoIsDoc: photoIsDoc }, edit: function(pid){ var p = proj(pid); return p ? editSheet(p) : null; },
-  more: W._gcJobPapersMore, state: function(){ return { on: on(), role: role(), phone: phone(), admin: realAdmin(), homes: S.homes, jobs: S.jobs, paints: S.paints, saves: S.saves.slice(-10), docs: S.docs.slice(-10), prints: S.prints, zips: S.zips, lastZip: S.lastZip, shares: (S.shares || []).slice(-10), va: S.va, more: HS.more, fits: S.fits || 0, mo: S.mo, logs: S.logs || 0, estReads: S.estReads || 0, estJobs: (S.estJobs || []).slice(-5) }; } };
+  todos: todoSheet, messages: function(pid){ return msgSheet(s(pid)); }, co: function(pid){ var p = proj(pid); return p ? coSheet(p) : null; }, leads: leadsSheet, nextStop: nextStop,   /* FIELDSIMPLE2 */
+  more: W._gcJobPapersMore, state: function(){ return { b2: B2, on: on(), role: role(), phone: phone(), admin: realAdmin(), homes: S.homes, jobs: S.jobs, paints: S.paints, saves: S.saves.slice(-10), docs: S.docs.slice(-10), prints: S.prints, zips: S.zips, lastZip: S.lastZip, shares: (S.shares || []).slice(-10), va: S.va, more: HS.more, fits: S.fits || 0, mo: S.mo, logs: S.logs || 0, estReads: S.estReads || 0, estJobs: (S.estJobs || []).slice(-5) }; } };
 try { console.log('[GC] 📱 GrayCo Field, simple for PMs on a phone: Home · job page · Documents (patch FIELDSIMPLE) — _gcFieldSimple.state()'); } catch (e) {}
 })();

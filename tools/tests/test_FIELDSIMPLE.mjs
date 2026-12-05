@@ -36,7 +36,10 @@ const blk = id => { const m = T.match(new RegExp('<script id="' + id + '">\\n([\
 const SRC = { 'gc-patch-fieldsimple': 'tools/fieldsimple.js', 'gc-patch-fieldsimple-net': 'tools/fieldsimple_net.js', 'gc-patch-fielddocs': 'tools/fielddocs.js', 'gc-patch-fieldpaste': 'tools/fieldpaste_tail.js' };
 for (const [id, f] of Object.entries(SRC)) ok(blk(id) === fs.readFileSync(path.join(ROOT, f), 'utf8'), id + ' = ' + f + ' word for word');
 ok(T.indexOf('<script id="gc-patch-fieldfast-net">') < T.indexOf('<script id="gc-patch-fieldsimple-net">') && T.indexOf('<script id="gc-patch-fieldsimple-net">') < T.indexOf('<script id="gc-patch-supply">'), 'the network layer sits right after FIELDFAST\'s');
-ok(T.lastIndexOf('<script id="gc-patch-fieldsimple">') > T.lastIndexOf('<script id="gc-patch-acctjob">'), 'the page code is at the end (after ACCTJOB)');
+/* FIELDSIMPLE2 moved it up: drawn with the first Home instead of ~10 s later, once the browser had read the whole 28 MB page */
+ok(T.indexOf('<script id="gc-patch-fieldsimple">') > T.indexOf('<script id="gc-patch-pmfield">') && /<\/script>\n<script id="gc-patch-fieldsimple">/.test(T.slice(T.indexOf('<script id="gc-patch-pmfield">'), T.indexOf('<script id="gc-patch-fieldsimple">') + 40)) && T.slice(T.indexOf('<script id="gc-patch-pmfield">'), T.indexOf('<script id="gc-patch-fieldsimple">')).split('<script').length === 2, 'the page code sits right after PMFIELD\'s (drawn with the first Home)');
+ok(/FIELDSIMPLE2: at once when this page's lists are saved/.test(T) && /Date\.now\(\) - t0 >= 1200 \|\| \(pulled &&/.test(T) && !/nST\(reloadNow, 1200\);/.test(T), 'sign-in: the reload goes once the first pull is done, at most 1.2 s (was always 1.2 s)');
+ok(/FIELDSIMPLE2: nothing changed/.test(T), 'the Field Home is not built again when nothing changed');
 ok(/W\._gcFieldSimple\.noProfit\(\)\) return false; \} catch \(e\) \{\} \/\*FIELDSIMPLE\*\//.test(T) && /W\._gcFieldSimple\.noProfit\(\)\) return false;/.test(fs.readFileSync(path.join(ROOT, 'tools/fieldportal.js'), 'utf8')), 'patch FIELDPORTAL\'s canProfit asks FIELDSIMPLE first (index + tools/fieldportal.js)');
 ok(/logStart: function\(pid, d\)/.test(T), 'the Site Book\'s daily log API is in (logGet / logStart / logSet)');
 {
@@ -355,6 +358,64 @@ ok(pe && !tplNames.some(t => /change order|warranty|lien|notice/i.test(t)), '�
 await p.screenshot({ path: SHOTS + 'pm_new_estimate.png' });
 await c.ev(() => window._gcPhoneEst.close());
 
+console.log('B8. phase B: ☑ To-dos · 💬 Job messages · 🔁 Change order on the phone');
+const sent8 = MAIL.length + SMS.length, fn8 = c.fn.length;
+await goHome();
+await c.ev(() => { const t = document.querySelector('#_gcJobPick [data-fs-a="more"]'); if (t.getAttribute('aria-expanded') !== 'true') t.click(); }); await sleep(300);
+await c.ev(() => document.querySelector('#_gcJobPick .gc-fs-more [data-ra-a="todo"]').click()); await sleep(800);
+ok(await c.ev(() => !!document.querySelector('#gc-fs-sh[data-fs-todo] [data-fs-tdin]')), '☑ To-dos opens the phone list (add box, Due now / Mine / All)');
+await c.ev(() => document.querySelector('#gc-fs-sh [data-fs-tdf="all"]').click()); await sleep(300);
+const td0 = await c.ev(() => document.querySelectorAll('#gc-fs-sh [data-fs-td]').length);
+await p.fill('#gc-fs-sh [data-fs-tdin]', 'Call the tile sub tomorrow');
+await c.ev(() => document.querySelector('#gc-fs-sh [data-fs-tdadd]').click()); await sleep(900);
+const td1 = await c.ev(() => ({ n: document.querySelectorAll('#gc-fs-sh [data-fs-td]').length, st: (document.querySelector('#gc-fs-sh [data-fs-st]') || {}).innerText || '', h: Math.min(...[...document.querySelectorAll('#gc-fs-sh [data-fs-td]')].map(r => r.getBoundingClientRect().height)) }));
+ok(td1.n === td0 + 1 && /Added/.test(td1.st) && td1.h >= 52, 'a typed to-do is added; every row is a big row (≥ 52 px)', [td0, td1]);
+await c.ev(() => document.querySelector('#gc-fs-sh [data-fs-td] [data-fs-tdck]').click()); await sleep(600);
+ok(await c.ev(() => document.querySelectorAll('#gc-fs-sh [data-fs-td].done').length === 1), 'one tap ticks a to-do off (it stays on the list, ticked, so it can be undone)');
+await p.screenshot({ path: SHOTS + 'pm_todos.png' });
+await openJob('P1');
+await c.ev(() => document.querySelector('#_gcJobDash [data-fs-j="msg"]').click()); await sleep(900);
+ok(await c.ev(() => !!document.querySelector('#gc-fs-sh[data-fs-msg="P1"] [data-fs-msgin]') && !document.getElementById('_gcJobMsgOv')), '💬 Message opens the phone thread (not the desk screen)');
+await c.ev(() => document.querySelector('#gc-fs-sh [data-fs-tag]').click()); await sleep(200);
+await p.locator('#gc-fs-sh [data-fs-msgin]').pressSequentially('cabinets arrive at 9', { delay: 5 });
+await c.ev(() => document.querySelector('#gc-fs-sh [data-fs-msgsend]').click()); await sleep(1500);
+const jm = await c.ev(() => ({ b: document.querySelectorAll('#gc-fs-sh [data-fs-msgs] .bub').length, m: JSON.parse(localStorage.getItem('gc_job_messages') || '[]').filter(x => x.pid === 'P1' && /cabinets arrive at 9/.test(x.text)) }));
+ok(jm.b >= 1 && jm.m.length === 1 && /^@/.test(jm.m[0].text) && (jm.m[0].tags || []).length === 1, 'a message with a tapped @name is saved on the job (with its tag) and shown as a bubble', jm);
+let jmc = false; for (let k = 0; k < 40; k++) { jmc = /cabinets arrive at 9/.test(JSON.stringify(H.cget('gc_job_messages') || null)); if (jmc) break; await sleep(250); }
+ok(jmc, 'the message reached the cloud');
+await p.screenshot({ path: SHOTS + 'pm_messages.png' });
+await openJob('P1');
+await c.ev(() => document.querySelector('#_gcJobDash [data-fs-j="co"]').click()); await sleep(800);
+ok(await c.ev(() => !!document.querySelector('#gc-fs-sh[data-fs-co-pid="P1"] [data-fs-co="amt"]') && !(document.getElementById('gc-addco-overlay') || { getClientRects: () => [] }).getClientRects().length), '🔁 Change order opens the phone form (one column), not the desk form');
+const coFit = await c.ev(() => { const o = document.getElementById('gc-fs-sh'), b = o.querySelector('.bd') || o, last = o.querySelector('[data-fs-co="notes"]'); b.scrollTop = b.scrollHeight; const f = o.querySelector('.ft') || o.querySelector('[data-fs-cosave]').parentElement; return { last: Math.round(last.getBoundingClientRect().bottom), bar: Math.round(f.getBoundingClientRect().top) }; });
+ok(coFit.last <= coFit.bar, 'scrolled to the end, the last field (Notes) sits above the Save bar — the bar no longer covers it', coFit);
+await p.fill('#gc-fs-sh [data-fs-co="amt"]', '3200'); await p.fill('#gc-fs-sh [data-fs-co="desc"]', 'Add pantry cabinet run');
+await c.ev(() => document.querySelector('#gc-fs-sh [data-fs-coseg="reason"] button').click()); await sleep(200);
+await c.ev(() => document.querySelector('#gc-fs-sh [data-fs-cosave]').click()); await sleep(800);
+ok(/two|both|names/i.test(await c.ev(() => (document.querySelector('#gc-fs-sh [data-fs-st]') || {}).innerText || '')) && !(H.cget('cos') || []).some(x => x.pid === 'P1' && x.amt === 3200), 'over $2,500 without both names: says so, nothing is saved');
+await p.fill('#gc-fs-sh [data-fs-co="sigpm"]', 'Demo PM'); await p.fill('#gc-fs-sh [data-fs-co="sigcust"]', 'Sample Homeowner A');
+await c.ev(() => document.querySelector('#gc-fs-sh [data-fs-cosave]').click());
+await H.waitFor(c, () => /saved/i.test((document.querySelector('#gc-fs-sh [data-fs-st]') || {}).innerText || ''), null, 15000);
+await sleep(1500);   /* the desk form's confirm() is held for 0.9 s after the save */
+let co = []; for (let k = 0; k < 160; k++) {   /* the CRM's own push queue sends it (it waits for a burst to end) */ co = (H.cget('cos') || []).filter(x => x.pid === 'P1' && x.amt === 3200); if (co.length) break; await sleep(250); }
+const coSt = await c.ev(() => ({ st: (document.querySelector('#gc-fs-sh [data-fs-st]') || {}).innerText || '', doc: !!document.querySelector('#gc-fs-sh [data-fs-codoc]'), hid: !document.documentElement.classList.contains('gc-fs-cohide'), cf: String(window.confirm).length > 0 && !/noBox/.test(String(window.confirm)) }));
+ok(co.length === 1 && co[0].desc === 'Add pantry cabinet run' && /saved/i.test(coSt.st) && coSt.doc && coSt.hid && coSt.cf, 'with both names it is saved (the same change-order record the desk makes), with 📄 Make the document next', [co, coSt]);
+await p.screenshot({ path: SHOTS + 'pm_change_order.png' });
+await openJob('P1');
+const rows = () => c.ev(() => [...document.querySelectorAll('#gcuOv .gcu-sx')].filter(x => x.getClientRects().length).map(x => new Set([...x.children].map(b => Math.round(b.getBoundingClientRect().top))).size));
+await c.ev(() => window._gcPhotos.open()); await sleep(2500);
+const strips = await rows();   /* the jobs list: All · Leads · Bidding · Active · Completed */
+await c.ev(() => window._gcPhotos.close()); await sleep(500);
+await c.ev(() => window._gcPhotos.open('P1', { camera: true })); await sleep(2500);
+strips.push(...await rows());   /* the camera: the 5 tags */
+await p.screenshot({ path: SHOTS + 'pm_camera_strip.png' });
+await c.ev(() => window._gcPhotos.close()); await sleep(500);
+ok(strips.length >= 1 && strips.every(n => n === 1), '📸 the camera\'s section / tag strips stay on one row', strips);
+const hb = await c.ev(() => window.__gcFieldHomeBuilds ? window.__gcFieldHomeBuilds() : null);
+ok(hb && hb.skipped > 0, 'the Field Home skipped rebuilds when nothing changed', hb);
+ok(MAIL.length + SMS.length === sent8 && !c.fn.slice(fn8).some(x => (x.name === 'send-email' || x.name === 'texts') && x.method === 'POST' && !(x.query && x.query.status)), 'none of this sent the customer anything');
+await clean();
+
 console.log('B7. every screen behind the PM\'s buttons at 390 px');
 await c.ev(() => {
   window.__fsAudit = function(){
@@ -427,6 +488,24 @@ const bars = await a.ev(() => {
 ok(bars.every(b => b.bottom <= b.tabsTop + 1), 'the 🏷 / 💎 floats sit above the bottom bar (they no longer cover it)', bars);
 await a.ev(() => { window._gcJobDashboard('P1'); }); await sleep(3000);
 ok(await a.ev(() => { const d = document.getElementById('_gcJobDash'); return !!d && !d.querySelector('.gc-fs-job') && !!d.querySelector('.gcfp-grid'); }), 'the admin\'s job page keeps every tile');
+/* FIELDSIMPLE2: the admin's phone */
+await a.ev(() => { document.querySelectorAll('.gc-fs-sheet,#_gcJobDash').forEach(o => o.remove()); const h = document.querySelector('#gc-fh-tabs [data-t="home"],#gc-fh-tabs [data-ra-tab="home"]'); if (h) h.click(); }); await sleep(2000);
+const dr = await a.ev(() => { const d = document.querySelector('#_gcJobPick .gc-fs-drive'); return d ? { first: d === d.parentNode.firstElementChild, k: [...d.querySelectorAll('[data-fs-dr]')].map(b => b.getAttribute('data-fs-dr')), h: Math.min(...[...d.querySelectorAll('[data-fs-dr]')].map(b => b.getBoundingClientRect().height)) } : null; });
+ok(dr && dr.first && ['next', 'call', 'voice', 'appr'].every(k => dr.k.includes(k)) && dr.h >= 56, '🚗 Drive mode on top of the admin Home: Next stop · Call · Voice note · Approvals (big buttons)', dr);
+await a.ev(() => document.querySelector('#gc-fh-tabs [data-t="more"],#gc-fh-tabs [data-ra-tab="more"]').click()); await sleep(900);
+const mg = await a.ev(() => { const o = document.querySelector('.gc-fh-sheet[data-fs-grouped]'); if (!o) return null; const all = o.querySelectorAll('.pick button').length, inG = o.querySelectorAll('.gc-fs-grp>button').length; return { g: [...o.querySelectorAll('[data-fs-grp]')].map(x => x.getAttribute('data-fs-grp')), all, inG, tb: document.getElementById('gc-fs-tback').classList.contains('on'), tbB: Math.round(document.getElementById('gc-fs-tback').getBoundingClientRect().bottom), H: innerHeight }; });
+ok(mg && mg.g.join() === 'people,money,tools,settings' && mg.all === mg.inG && mg.all >= 15, '☰ More: grouped into People / Money / Tools / Settings — every tool still there', mg);
+ok(mg && mg.tb && mg.tbB > mg.H * 0.7, '‹ Back within thumb reach (bottom of the screen)', mg);
+await a.page().screenshot({ path: SHOTS + 'admin_more.png' });
+await a.ev(() => document.getElementById('gc-fs-tback').click()); await sleep(700);
+ok(await a.ev(() => !document.querySelector('.gc-fh-sheet[data-fs-grouped]') || !document.querySelector('.gc-fh-sheet[data-fs-grouped]').getClientRects().length), '‹ Back closes it');
+await a.ev(() => document.querySelector('#_gcJobPick .gc-fs-drive [data-fs-dr="leads"]').click()); await sleep(800);
+ok(await a.ev(() => document.querySelectorAll('#gc-fs-sh[data-fs-leads] [data-fs-ld]').length >= 1), '🧲 Leads: a phone list of big rows');
+await a.ev(() => document.querySelectorAll('.gc-fs-sheet').forEach(o => o.remove()));
+await a.ev(() => document.querySelector('#_gcJobPick .gc-fs-drive [data-fs-dr="todo"]').click()); await sleep(800);
+ok(await a.ev(() => !!document.querySelector('#gc-fs-sh[data-fs-todo]')), '☑ To-dos: the same phone list');
+await a.page().screenshot({ path: SHOTS + 'admin_home_todos.png' });
+ok(!a.dialogs.length && !a.errs.length, 'admin: no pop-ups, no page errors', [a.dialogs, a.errs.slice(0, 3)]);
 await a.close();
 
 console.log('\nFIELDSIMPLE ' + pass + '/' + (pass + fail));
