@@ -22,6 +22,7 @@ import { execFileSync } from 'child_process';
 import { createRequire } from 'module';
 import * as W from './custportal_world.mjs';
 const require = createRequire(import.meta.url);
+W.fullClock();   /* patch PORTALQA: new Date() says the simulated Monday too (the checks below were written for it) */
 const SHOTS = process.env.CUSTPORTAL_SHOTS || '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/custportal_e2e';
 const MIRROR = process.env.GC_MIRROR || '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/loop/mirror.json';
 fs.mkdirSync(SHOTS, { recursive: true });
@@ -431,7 +432,8 @@ if (!process.argv.includes('--no-browser')) {
       await ctx.close();
     });
     await t(kind + ': 2 the e-mailed link → home: name, address, stage + next step, PM card (call / text), updates; 3 photos (thumbnails, lazy) + one big', async () => {
-      const ctx = await W.context(browser, kind), pg = await ctx.newPage(); watch(pg, kind);
+      /* the page's day = the simulated Monday (the schedule's next step is still ahead, whatever day the test runs) */
+      const ctx = await W.context(browser, kind, { clock: true }), pg = await ctx.newPage(); watch(pg, kind);
       await pg.goto(srv.ORIGIN + '/#t=' + S.link); await pg.waitForSelector('#track', { timeout: 20000 }); await sleep(2500);
       const txt = await pg.textContent('body');
       for (const w of ['Sample Customer — Roof & Kitchen', '123 Sample St', 'Roof tear-off and new roof', 'Dana Rivers', '901-555-0142', 'Materials are on site']) assert.ok(txt.includes(w), w);

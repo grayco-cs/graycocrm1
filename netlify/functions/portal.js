@@ -442,6 +442,7 @@ function invCustStatus(r, bal, today){
   if (bal <= 0 && (invPaid(r) || invAmount(r) > 0)) return 'Paid';
   const due = ymd(r.dueDate || r.due);
   if (/overdue|late|past/.test(st) || (due && due < (today || new Date().toISOString().slice(0, 10)))) return 'Overdue';
+  if (bal > 0 && bal < invAmount(r) - 0.004) return 'Partly paid';   /* patch PORTALQA: the CRM's "partial" — was shown as Sent with the full amount */
   if (/sent|emailed|mailed/.test(st) || r.emailedAt || r.firstSentDate) return 'Sent';
   if (/approv/.test(st) || r.approved === true || r._approvedAt) return 'Approved';
   return 'Due';
@@ -458,7 +459,7 @@ function invBalance(r){
   const amt = num(r.amt != null ? r.amt : (r.amount != null ? r.amount : r.total));
   if (r.openBalance != null && r.openBalance !== '' && isFinite(num(r.openBalance))) return money(num(r.openBalance));
   if (r.balance != null && r.balance !== '') return money(num(r.balance));
-  const paid = typeof r.paid === 'number' ? r.paid : num(r.amountPaid || r.paidAmount);
+  const paid = typeof r.paid === 'number' ? r.paid : num(r.amountPaid || r.paidAmount || r.partialPaid || r.paidAmt);   /* patch PORTALQA: the CRM's payment ledger writes partialPaid */
   return money(Math.max(0, amt - paid));
 }
 function invFinal(r){ return r.isFinal === true || r.final === true || /^final/i.test(s(r.drawType)) || /^final/i.test(s(r.draw)); }
@@ -1100,7 +1101,8 @@ async function buildView(data, p, opts){
   arr(data.projectPayments).filter(function(x){ return pidOf(x) === pid && x.deleted !== true; }).forEach(function(x){
     const a = money(num(x.amt != null ? x.amt : x.amount)); if (a > 0) payments.push({ date: ymd(x.date || x.at), amount: a, method: methodOf(x) });
   });
-  if (!payments.length) invoices.forEach(function(r){ if (invPaid(r)) payments.push({ date: ymd(r.paidDate || r.payDate || r.date), amount: money(num(r.amt != null ? r.amt : r.amount)), method: methodOf(r) }); });
+  if (!payments.length) invoices.forEach(function(r){ if (invPaid(r)) payments.push({ date: ymd(r.paidDate || r.payDate || r.date), amount: money(num(r.amt != null ? r.amt : r.amount)), method: methodOf(r) });
+    else { const part = money(invAmount(r) - invBalance(r)); if (part > 0) payments.push({ date: ymd(r.lastPaidDate || r.paidDate || r.payDate || r.date), amount: part, method: methodOf(r) }); } });   /* patch PORTALQA: a part payment counts in "Paid so far" */
   const dedupe = {}; payments = payments.filter(function(x){ const k = x.date + '|' + x.amount; if (dedupe[k]) return false; dedupe[k] = 1; return true; })
     .sort(function(a, b){ return a.date < b.date ? -1 : 1; });
   const paid = money(payments.reduce(function(t, x){ return t + x.amount; }, 0));
@@ -1144,7 +1146,7 @@ async function buildView(data, p, opts){
   try { const vv = VP().visitView(data, p, schedNow, users); if (vv) view.visit = vv; } catch (e) {}
   try {   /* patch ACCTJOB: an account (a running list of small jobs) — its work orders, each with its own status and invoice; customer-safe fields only */
     const AJ = require('./_lib/acctjob.js');
-    if (AJ.isAcct(p)) { const byId = {}; invOut.forEach(function(x){ byId[s(x.id)] = x; }); view.workOrders = AJ.custView(p, listOf(data, ['invs', 'invoices']), byId); view.job.account = true; }
+    if (AJ.isAcct(p)) { const byId = {}; invOut.forEach(function(x){ byId[s(x.id)] = x; }); view.workOrders = AJ.custView(p, listOf(data, ['invs', 'invoices']).filter(function(i){ return !!byId[s(i && i.id)]; }), byId);   /* patch PORTALQA: a work order's state from the invoices the customer sees (a draft never makes it "Invoiced") */ view.job.account = true; }
   } catch (e) {}   /* patch VISITPORTAL: 🏠 Your first visit — the date, who came (first name + role), what we found */
   try { require('./_lib/portaled.js').attach(view, p); } catch (e) {}   /* patch PORTALED: the portal editor's summary, checklist, scopes, milestones (PORTALPOL: no carrier rewrite — the customer's own insurance company is shown) */
   view.job.insurance = portalInsDetails(data, p);   /* patch PORTALPOL: "Your insurance" in the project details (carrier, claim number, adjuster — when stored) */

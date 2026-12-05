@@ -2040,12 +2040,12 @@ function signup(opts){
 Object.assign(L.en, { msT: '📅 My schedule for this job', msHow: 'Pick the days you will work this job. GrayCo\'s company schedule updates by itself, and your PM is told.', msAdd: '➕ Add my days', msNone: 'No days entered yet.',
   msStart: 'First day', msEnd: 'Last day', msOr: 'or number of work days', msWknd: 'Include Saturday / Sunday', msTime: 'Start time (optional)', msTask: 'Task — what you will do', msCrew: 'Crew size (optional)', msNotes: 'Notes (optional)',
   msSave: 'Save to GrayCo\'s schedule', msSaved: 'Saved — it is on GrayCo\'s schedule', msUpd: 'Updated — GrayCo\'s schedule moved with it', msCanc: 'Cancelled — those days came off GrayCo\'s schedule', msEdit: '✏️ Change', msCancel: '✕ Cancel these days',
-  msCancelQ: 'Take these days off GrayCo\'s schedule?', msLocked: '🔒 Started — message your PM to change it', msConf: '✅ Confirmed by GrayCo', msWait: '⏳ On GrayCo\'s schedule — waiting for your PM to confirm', msMove: '📨 GrayCo asks you to move this:',
+  msCancelQ: 'Take these days off GrayCo\'s schedule?', msCancelSure: 'Yes — take these days off', msLocked: '🔒 Started — message your PM to change it', msConf: '✅ Confirmed by GrayCo', msWait: '⏳ On GrayCo\'s schedule — waiting for your PM to confirm', msMove: '📨 GrayCo asks you to move this:',
   msDays: '{n} days', msDay: '1 day', msCrewN: 'Crew of {n}', msAddrPo: 'Goes with it (from the job):', msEditT: 'Change my days', msNewT: 'Add my days', msFrom: 'from', msPick: 'Pick the first day.' });
 Object.assign(L.es, { msT: '📅 Mi horario para este trabajo', msHow: 'Escoja los días que va a trabajar en este trabajo. El calendario de GrayCo se actualiza solo y su PM recibe el aviso.', msAdd: '➕ Agregar mis días', msNone: 'Todavía no ha puesto días.',
   msStart: 'Primer día', msEnd: 'Último día', msOr: 'o número de días de trabajo', msWknd: 'Incluir sábado / domingo', msTime: 'Hora de inicio (opcional)', msTask: 'Tarea — lo que va a hacer', msCrew: 'Tamaño del equipo (opcional)', msNotes: 'Notas (opcional)',
   msSave: 'Guardar en el calendario de GrayCo', msSaved: 'Guardado — está en el calendario de GrayCo', msUpd: 'Cambiado — el calendario de GrayCo se movió también', msCanc: 'Cancelado — esos días salieron del calendario de GrayCo', msEdit: '✏️ Cambiar', msCancel: '✕ Cancelar estos días',
-  msCancelQ: '¿Quitar estos días del calendario de GrayCo?', msLocked: '🔒 Ya empezó — mándele un mensaje a su PM para cambiarlo', msConf: '✅ Confirmado por GrayCo', msWait: '⏳ En el calendario de GrayCo — esperando que su PM confirme', msMove: '📨 GrayCo le pide mover esto:',
+  msCancelQ: '¿Quitar estos días del calendario de GrayCo?', msCancelSure: 'Sí — quitar estos días', msLocked: '🔒 Ya empezó — mándele un mensaje a su PM para cambiarlo', msConf: '✅ Confirmado por GrayCo', msWait: '⏳ En el calendario de GrayCo — esperando que su PM confirme', msMove: '📨 GrayCo le pide mover esto:',
   msDays: '{n} días', msDay: '1 día', msCrewN: 'Equipo de {n}', msAddrPo: 'Va con esto (del trabajo):', msEditT: 'Cambiar mis días', msNewT: 'Agregar mis días', msFrom: 'desde', msPick: 'Escoja el primer día.' });
 function msTime(v){ var m = /^(\d{2}):(\d{2})$/.exec(String(v || '')); if (!m) return ''; var hr = +m[1], ap = hr >= 12 ? 'PM' : 'AM'; hr = hr % 12 || 12; return hr + ':' + m[2] + ' ' + ap; }
 function msLine(e){ var n = (e.days || []).length; return dts(e.start) + (e.end && e.end !== e.start ? ' – ' + dts(e.end) : '') + ' · ' + (n === 1 ? t('msDay') : t('msDays', { n: n })) + (e.time ? ' · ' + t('msFrom') + ' ' + msTime(e.time) : ''); }
@@ -2067,7 +2067,7 @@ function mySchedCard(){
 }
 function msApply(r, word){ if (JOB && r) JOB.mySched = { today: r.today, job: r.job, entries: r.entries || [] }; toast(t(word)); drawJob(); var c = document.getElementById('mySched'); if (c && c.scrollIntoView) try { c.scrollIntoView({ block: 'nearest' }); } catch (x) {} }
 function msCancel(e, btn){
-  if (!window.confirm(t('msCancelQ'))) return;
+  if (btn && !btn.hasAttribute('data-ms-sure')) { btn.setAttribute('data-ms-sure', '1'); btn.textContent = t('msCancelSure'); btn.title = t('msCancelQ'); return; }   /* patch PORTALQA: a second tap confirms, in the page (was a blocking confirm) */
   busy(btn, true);
   api('p-sched', { projectId: JOB.job.id, op: 'cancel', id: e.id, lang: LANG }).then(function(r){ msApply(r, 'msCanc'); }, function(x){ busy(btn, false); toast(x.message, true); });
 }

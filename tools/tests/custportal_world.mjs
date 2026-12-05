@@ -27,6 +27,13 @@ const OFF = realNow() - Date.parse('2026-11-02T18:00:00Z');
 export function setDay(){ Date.now = () => realNow() - OFF; }
 export function setAt(iso){ const o = realNow() - Date.parse(iso); Date.now = () => realNow() - o; }
 setDay();
+/* patch PORTALQA: setDay / setAt move Date.now() only — code that reads new Date() kept the real day (a test written in November failed in
+   December: the schedule's "next step" and an invoice's due date were already past). fullClock() makes new Date() and Date() follow too. */
+export function fullClock(){
+  const RD = globalThis.Date; if (RD.__gcFull) return;
+  function SD(...a){ if (!new.target) return new RD(SD.now()).toString(); return a.length ? new RD(...a) : new RD(SD.now()); }
+  SD.prototype = RD.prototype; SD.now = RD.now; SD.parse = RD.parse; SD.UTC = RD.UTC; SD.__gcFull = true; globalThis.Date = SD;
+}
 
 /* ═════════ the fake cloud ═════════ */
 export const KV = {}, TABLES = {}, FILES = {}, RESEND = [], CALLS = [];
@@ -307,7 +314,17 @@ export async function context(browser, kind, opts){
   await ctx.route(CC_IMG + '/**', r => { const u = new URL(r.request().url()); const f = FILES[u.pathname.slice(1)]; return f ? r.fulfill({ status: 200, contentType: 'image/jpeg', body: f.bytes }) : r.fulfill({ status: 404, body: '' }); });
   await ctx.route(/fonts\.(googleapis|gstatic)\.com/, r => r.fulfill({ status: 200, contentType: 'text/css', body: '' }));
   if (opts.noPwaCard !== false) await ctx.addInitScript(() => { try { localStorage.setItem('gc_pwa_dismiss', String(Date.now())); } catch (e) {} });
+  if (opts.clock) await ctx.addInitScript(clockShim, realNow() - Date.now());   /* patch PORTALQA: the page's clock = this world's clock (setDay / setAt) */
   return ctx;
+}
+/* patch PORTALQA: a browser init script — Date (new Date(), Date.now(), Date()) runs `off` ms behind the real clock, so a page agrees
+   with the world's simulated day (the node side's setDay / setAt); timers are untouched */
+export function clockShim(off){
+  const RD = Date, rn = RD.now.bind(RD);
+  function SD(...a){ if (!new.target) return new RD(rn() - off).toString(); return a.length ? new RD(...a) : new RD(rn() - off); }
+  SD.prototype = RD.prototype; SD.now = () => rn() - off; SD.parse = RD.parse; SD.UTC = RD.UTC;
+  Object.defineProperty(RD.prototype, 'constructor', { value: SD, configurable: true, writable: true });
+  globalThis.Date = SD;
 }
 
 /* ═════════ calling a function directly (node part of the tests) ═════════ */

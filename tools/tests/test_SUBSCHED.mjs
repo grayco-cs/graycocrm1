@@ -231,6 +231,8 @@ async function portalCtx(mobile){
   await sleep(600);
   /* cancel it */
   await P.click('[data-ms-cancel="' + E4.id + '"]');
+  ok('B6 the first tap asks in the button (no pop-up): "Yes — take these days off"', await P.evaluate(id => { const b = document.querySelector('[data-ms-cancel="' + id + '"]'); return !!b && b.hasAttribute('data-ms-sure') && /Yes — take these days off/.test(b.textContent); }, E4.id));
+  await P.click('[data-ms-cancel="' + E4.id + '"]');
   const gone = await waitFor(async () => store()[E4.id].status === 'cancelled' && await P.evaluate(id => !document.querySelector('[data-ms-entry="' + id + '"]'), E4.id));
   ok('B6 ✕ Cancel these days → cancelled on the server and off the card', !!gone, store()[E4.id]);
   /* desktop: the card is in the left column next to the tabs */
