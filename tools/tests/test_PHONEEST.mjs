@@ -54,8 +54,8 @@ try {
 
   console.log('1. a job → 📐 Estimate → the simple sheet');
   await M.ev(() => { document.querySelectorAll('#_gcJobPick,._gcSheetOv,.gc-fh-sheet').forEach(o => o.remove()); window._gcJobDashboard('P1'); }); await sleep(1500);
-  const door = await M.ev(() => { const d = document.getElementById('_gcJobDash'); if (!d) return ''; const b = d.querySelector('[data-fm="est"]') || d.querySelector('[data-fa="est"]'); return b ? (b.getAttribute('data-fm') ? 'fm' : 'fa') : ''; });
-  if (door) await pg.locator('#_gcJobDash ' + (door === 'fm' ? '[data-fm="est"]' : '[data-fa="est"]')).first().tap();
+  const door = await M.ev(() => { const d = document.getElementById('_gcJobDash'); if (!d) return ''; /* FIELDSIMPLE: a PM phone's job page has its own 📐 Estimate button (the old tile is hidden) */ const fs = d.querySelector('[data-fs-j="est"]'); if (fs && fs.offsetParent) return 'fs'; const b = d.querySelector('[data-fm="est"]') || d.querySelector('[data-fa="est"]'); return b ? (b.getAttribute('data-fm') ? 'fm' : 'fa') : ''; });
+  if (door) await pg.locator('#_gcJobDash ' + (door === 'fs' ? '[data-fs-j="est"]' : door === 'fm' ? '[data-fm="est"]' : '[data-fa="est"]')).first().tap();
   else await M.ev(() => window._gcFieldTools.run('est', 'P1'));
   await H.waitFor(M, () => !!document.getElementById('gc-phest'), null, 8000);
   const sh = await M.ev(() => { const o = document.getElementById('gc-phest'); if (!o) return null; const r = o.getBoundingClientRect(), cs = getComputedStyle(o.querySelector('.in'));
@@ -152,8 +152,9 @@ try {
 
   console.log('7. the other phone doors');
   await M.ev(() => { window._gcPhoneEst.close(); document.querySelectorAll('._gcSheetOv,.gc-fh-sheet').forEach(o => o.remove()); window._gcJobDashboard('P1'); }); await sleep(1500);
-  const ne = await M.ev(() => !!document.querySelector('#_gcJobDash [data-gcne="job"]'));
-  if (ne) await pg.locator('#_gcJobDash [data-gcne="job"]').first().tap(); else await M.ev(() => window._gcFieldDocs.newEstimate('P1'));
+  const ne = await M.ev(() => { const f = document.querySelector('#_gcJobDash [data-fs-j="est"]'); if (f && f.offsetParent) return 'fs'; const m = document.querySelector('#_gcJobDash [data-fs-j="more"]'); if (m && m.getAttribute('aria-expanded') !== 'true') m.click(); return document.querySelector('#_gcJobDash [data-gcne="job"]') ? 'ne' : ''; });   /* FIELDSIMPLE: the simple job page's 📐 Estimate (an active job: under ➕ More) */
+  await sleep(400);
+  if (ne) await pg.locator('#_gcJobDash ' + (ne === 'fs' ? '[data-fs-j="est"]' : '[data-gcne="job"]')).first().tap(); else await M.ev(() => window._gcFieldDocs.newEstimate('P1'));
   await sleep(600);
   const ne2 = await M.ev(() => ({ sheet: !!document.getElementById('gc-phest'), pid: window._gcPhoneEst.state().cur && window._gcPhoneEst.state().cur.pid, builder: !!document.getElementById('ej-ptpl') }));
   ok(ne2.sheet && ne2.pid === 'P1' && !ne2.builder, 'FIELDDOCS 📐 New estimate on the phone → the simple sheet for that job (' + (ne ? 'tapped' : 'called') + ')', ne2);

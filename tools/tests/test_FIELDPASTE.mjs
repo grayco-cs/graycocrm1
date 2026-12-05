@@ -1,7 +1,7 @@
 // test_FIELDPASTE.mjs <dir with index.html> — patch FIELDPASTE (owner 12/4). Offline harness, made-up people / numbers / addresses.
 //   A. node: the phone reader (name / phone / e-mail / address / type / scope from a pasted text); the signed-paper reader (signed vs a
 //      blank template); the anchors are in index.html.
-//   B. a PM on an iPhone: GrayCo Field home → 📋 Paste a text → new job → paste → 🔎 Read it → the boxes filled → ＋ Create → a bidding job
+//   B. a PM on an iPhone: GrayCo Field home → 📐 New estimate → 📋 Paste their text → 🔎 Read it → the boxes filled → 💾 Save → a bidding job + the estimate (patch FIELDSIMPLE)
 //      with the text as its first note, the scope in the job and in the estimate's notes; a second text with the same phone → "➕ Add to
 //      <job>" is offered → the text goes on that job (no second job).
 //   C. long-press Copy / Paste: boxes and note text are selectable; a page handler cannot cancel the long-press menu on a box.
@@ -83,24 +83,35 @@ await sleep(2500);
 const p = c.page();
 const job = id => c.ev(i => (window._crm.projects || []).find(x => String(x.id) === i) || null, id);
 
-console.log('B. 📋 Paste a text → new job (a PM on an iPhone)');
+console.log('B. 📐 New estimate → 📋 Paste their text → a new job (a PM on an iPhone; patch FIELDSIMPLE moved the paste box here)');
 await c.ev(() => { document.querySelectorAll('.gc-ra-sheet,.gc-fh-sheet,._gcSheetOv,#_gcJobDash').forEach(o => o.remove()); });
-const tile = await H.waitFor(c, () => { const b = document.querySelector('#_gcJobPick .gc-pmf-t[data-pmf-a="paste"]'); return b && b.getClientRects().length ? b.textContent : null; }, null, 15000);
-ok(/Paste a text/.test(tile || ''), 'the 📋 Paste a text → new job tile is on the PM\'s Field home', tile);
-await p.locator('#_gcJobPick .gc-pmf-t[data-pmf-a="paste"]').first().evaluate(e => e.click()); await sleep(600);
-ok(await c.ev(() => !!document.querySelector('#gcfpaste textarea[data-fp=text]')), 'it opens the sheet with one big box');
+const tile = await H.waitFor(c, () => { const b = document.querySelector('#_gcJobPick [data-fs-main] [data-gcne]'); return b && b.getClientRects().length ? b.textContent : null; }, null, 15000);
+ok(/New estimate/.test(tile || ''), 'the 📐 New estimate button is on the PM\'s Field home', tile);
+ok(await c.ev(() => !document.querySelector('#_gcJobPick [data-pmf-a="paste"]') && ![...document.querySelectorAll('#_gcJobPick button')].some(b => b.offsetParent && /Paste a text/.test(b.textContent))), 'no 📋 Paste a text button anywhere on the PM\'s Home');
+let box = null, why = null;
+for (let k = 0; k < 3 && !box; k++) {   /* the Home can redraw under the tap while the app is still opening */
+  await p.locator('#_gcJobPick [data-fs-main] [data-gcne]').first().evaluate(e => e.click());
+  box = await H.waitFor(c, () => !!document.querySelector('#gc-phest [data-fs-n="text"]'), null, 5000);
+  if (!box) why = await c.ev(() => ({ phest: !!document.getElementById('gc-phest'), job: !!document.querySelector('#gc-phest [data-pe-f="job"]'), sheets: [...document.querySelectorAll('.gc-ra-sheet,.gc-fs-sheet,.gcfd-ov,[role=dialog]')].map(x => x.id || x.className).slice(0, 5), want: window._gcPhoneEst && window._gcPhoneEst.state().want }));
+}
+if (why) console.log('    (retried the tap: ' + JSON.stringify(why) + ')');
+ok(!!box, 'it opens the phone estimate with 📋 Paste their text and 🖼 Add a screenshot', await c.ev(() => !!document.querySelector('#gc-phest [data-fs-n="shot"]')));
 const TXT = 'Hi this is Sample Paster. Want a quote to redo our hall bathroom — new tub, tile and vanity. 88 Demo Elm Rd, Germantown, TN 38138. Text me 901-555-0123, sample.paster@example.com';
-await p.fill('#gcfpaste textarea[data-fp=text]', TXT);
-await p.locator('#gcfpaste [data-fp-a="read"]').click(); await sleep(1500);
-const F = await c.ev(() => { const g = k => { const e = document.querySelector('#gcfpaste [data-fp-f="' + k + '"]'); return e ? e.value : null; }; return { name: g('name'), phone: g('phone'), email: g('email'), address: g('address'), type: g('type'), scope: g('scope') }; });
-ok(F.name === 'Sample Paster' && F.phone === '(901) 555-0123' && F.email === 'sample.paster@example.com' && /^88 Demo Elm Rd/.test(F.address) && F.type === 'Residential Reno' && /bathroom/.test(F.scope), 'Read it fills the boxes', F);
-await p.locator('#gcfpaste [data-fp-a="create"]').click();
-const made = await H.waitFor(c, () => { const st = document.querySelector('#gcfpaste [data-fp-st]'); return st && /✓/.test(st.textContent) ? st.textContent : null; }, null, 10000);
-ok(!!made, 'Create → done', made);
+await p.fill('#gc-phest textarea[data-fs-n="text"]', TXT);
+await p.locator('#gc-phest [data-fs-n="read"]').click(); await sleep(1500);
+const F = await c.ev(() => { const g = k => { const e = document.querySelector('#gc-phest [data-fs-n="' + k + '"]'); return e ? e.value : null; }; return { name: g('name'), phone: g('phone'), email: g('email'), address: g('address'), scope: (document.querySelector('#gc-phest [data-pe-f="scope"]') || {}).value }; });
+ok(F.name === 'Sample Paster' && F.phone === '(901) 555-0123' && F.email === 'sample.paster@example.com' && /^88 Demo Elm Rd/.test(F.address) && /bathroom/.test(F.scope), 'Read it fills the customer\'s boxes and the scope', F);
+await c.ev(() => { const r = document.querySelector('#gc-phest [data-pe-r="desc"]'); r.value = 'Hall bath remodel'; const a = document.querySelector('#gc-phest [data-pe-r="amt"]'); a.value = '9500'; a.dispatchEvent(new Event('input', { bubbles: true })); });
+await p.locator('#gc-phest [data-pe="save"]').click();
+const made = await H.waitFor(c, () => { const st = document.querySelector('#gc-phest [data-fs-nst]'); return st && /✓/.test(st.textContent) ? st.textContent : null; }, null, 12000);
+ok(!!made, '💾 Save draft → the job is made first', made);
 await sleep(1500);
 const NJ = await c.ev(() => (window._crm.projects || []).find(x => x.pastedText && /Sample Paster/.test(x.client || '')) || null);
 ok(!!NJ && /bidding/i.test(NJ.status) && /^88 Demo Elm Rd/.test(NJ.address) && NJ.clientPhone === '(901) 555-0123', 'a bidding job with the customer\'s details', NJ && { status: NJ.status, address: NJ.address });
 ok(!!NJ && NJ.notes.indexOf(TXT) >= 0 && /📋 From a text/.test(NJ.notes), 'the pasted text is its first note', NJ && NJ.notes.slice(0, 80));
+const EST = await c.ev(id => (window._gcEstimatesState || window._crm.estimates || []).find(e => e.pid === id) || null, NJ ? NJ.id : '');
+ok(!!EST && EST.totalCharge === 9500 && EST.estinHold === true, 'the estimate draft is saved on that job', EST && { t: EST.totalCharge, h: EST.estinHold });
+await c.ev(() => window._gcPhoneEst && window._gcPhoneEst.close());
 ok(!!NJ && /bathroom/.test(NJ.scope || ''), 'the scope words are the job\'s scope', NJ && NJ.scope);
 const meas = await c.ev(id => { try { return window._gcMeasure.get({ jobId: id }).notes; } catch (e) { return 'ERR ' + e.message; } }, NJ ? NJ.id : '');
 ok(/bathroom/.test(meas || ''), 'and the estimate\'s 📏 notes (✨ Draft estimate starts with them)', meas);
@@ -142,7 +153,9 @@ const cmJs = (T.match(/addEventListener\(['"]contextmenu['"]/g) || []).length;
 ok(cmJs === 0, 'no page-wide contextmenu handler in the CRM', cmJs);
 
 console.log('D. residential: the customer address and the job address the same');
-await c.ev(() => window._gcAddrSame.run()); await sleep(2500);
+await c.ev(() => window._gcAddrSame.run());
+/* the customer list can load after the first fill (patch FIELDPASTE fills it again 4 s later): wait for it, up to 9 s */
+await H.waitFor(c, () => { const x = (window._crm.customers || []).find(y => y.id === 'CUS2'); return !!(x && x.address); }, null, 9000); await sleep(500);
 const A1 = await job('PA1'), A3 = await job('PA3'), A4 = await job('PA4');
 const cus = await c.ev(() => (window._crm.customers || []).map(x => ({ id: x.id, address: x.address, auto: x.addressAuto })));
 ok(A1 && A1.address === '300 Demo Ln, Memphis, TN 38104' && A1.addressAuto === 'customer', 'an empty job address takes the customer\'s address (marked auto)', A1 && { a: A1.address, auto: A1.addressAuto });
@@ -154,7 +167,7 @@ ok((await job('PA1')).address === '301 Other Rd, Memphis, TN', 'a typed change o
 
 console.log('E. the owner\'s screen: a SIGNED contract photo uploaded on a job with BID $15,800 and no contract');
 const pre = await job('PROTH');
-ok(pre && !(pre.contract > 0) && /bidding/i.test(pre.status), 'before: no contract, bidding', pre && { c: pre.contract, s: pre.status });
+ok(pre && !(pre.contract > 0) && /bidding|estimating/i.test(pre.status), 'before: no contract, bidding / estimating', pre && { c: pre.contract, s: pre.status });
 const up = await c.ev(async () => {
   const bytes = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 16, 74, 70, 73, 70, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0, 0xff, 0xd9]);
   const f = new File([bytes], 'image.jpg', { type: 'image/jpeg' });

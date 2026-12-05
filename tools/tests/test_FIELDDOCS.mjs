@@ -179,6 +179,8 @@ try {
   console.log('1b. the PM: his job yes, another job no · a crew member: never');
   const M = await phone('PM', PM, NOSHARE); W.push(M);
   await openJob(M, 'P1');
+  /* FIELDSIMPLE: a PM phone's job page is simple — on an active job 📐 New estimate sits under ➕ More for this job */
+  if (await M.ev(() => !!document.querySelector('#_gcJobDash [data-fs-j="more"]'))) { await M.page().locator('#_gcJobDash [data-fs-j="more"]').tap(); await sleep(600); }
   const pm1 = await M.ev(() => ({ docs: !!document.querySelector('#_gcJobDash [data-gcfd="open"]'), est: !!document.querySelector('#_gcJobDash [data-gcne="job"]') }));
   ok(pm1.docs && pm1.est, 'PM on his own job: ⬇ Job documents + 📐 New estimate', pm1);
   if (SHOTS) { await M.ev(() => { const b = document.querySelector('#_gcJobDash .gcfd-row'); if (b) b.scrollIntoView({ block: 'center' }); }); await sleep(300); await M.page().screenshot({ path: path.join(SHOTS, 'field_job_tiles.png') }); }

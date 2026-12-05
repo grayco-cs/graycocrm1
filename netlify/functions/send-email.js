@@ -419,6 +419,52 @@ async function recordEstimate(body, who, headers){
   return J(200, { ok: true, sent: rec, sha256: got.sha256 });
 }
 
+/* patch FIELDSIMPLE — 📄 Documents / 📸 Photos on a job → ✉️ E-mail, from the sender's own address (sendPersonal: the same
+   from-address, BCC to the sender, the sent-mail log with the job). A person tapped Send; the files must be this job's own, and
+   _lib/jobshare.js decides who may get each one: no sub-cost paper / kept-back photo to a customer, no customer price to a sub
+   unless the paper is sub-facing. PDF / PNG / JPG go attached; anything else goes as a link that runs out (a sub) — never to a
+   customer as a loose link. Logged on the job (gc_kv gc_job_shares). */
+function escH(v){ return String(v == null ? '' : v).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+async function sendJobShare(body, who, key, headers, deps){
+  const JS = require('./_lib/jobshare.js'), core = (deps && deps.core) || require('./portal.js')._core;
+  const out = function(code, o){ return { statusCode: code, headers, body: JSON.stringify(o) }; };
+  const pid = String(body.pid || '').trim(); if (!/^[A-Za-z0-9_.:-]{1,80}$/.test(pid)) return out(400, { ok: false, error: 'Which job?' });
+  const to = emails(body.to);
+  if (to.length !== 1 || !EMAIL_RE.test(to[0])) return out(400, { ok: false, error: 'Check the "To" address (one person at a time).' });
+  let data; try { data = await core.kvRead(JS.KEYS); } catch (e) { return out(503, { ok: false, error: 'The CRM could not be read — try again in a moment.' }); }
+  const p = (Array.isArray(data.projects) ? data.projects : []).find(function(x){ return x && String(x.id) === pid; });
+  if (!p) return out(404, { ok: false, error: 'That job is not in the CRM.' });
+  const aud = JS.audienceOf(data, p, to[0], String(body.audience || ''));
+  const chk = JS.check(data, pid, body.items, aud);
+  if (!chk.ok) return out(403, { ok: false, audience: aud, blocked: chk.blocked, error: chk.blocked.length ? 'Not sent — ' + chk.blocked.map(function(b){ return b.name + ': ' + b.why; }).join('; ') + '.' : 'Pick the files first.' });
+  const att = [], links = [], noFile = [];
+  chk.docs.forEach(function(f){
+    const n = JS.fileName(f), ext = (/\.([a-z0-9]+)$/i.exec(n) || [])[1] || '';
+    if (/^sb:crm-files\/[0-9a-f]{64}\.(pdf|png|jpe?g)$/i.test(f.ref)) att.push({ filename: n, ref: f.ref, _f: f });
+    else if (f.data && /^(pdf|png|jpe?g)$/i.test(ext)) att.push({ filename: n, content: f.data, _f: f });
+    else if (f.ref) links.push(f); else noFile.push(n);
+  });
+  if (noFile.length) return out(409, { ok: false, error: 'No stored file to send for: ' + noFile.join(', ') + '.' });
+  if (links.length && aud !== 'sub') return out(409, { ok: false, error: 'These are not PDF / photo files, so they cannot be attached: ' + links.map(JS.fileName).join(', ') + '. Put them in the customer\'s portal (👁 Show to customer) or download and send them yourself.' });
+  if (att.length > 5) return out(400, { ok: false, error: 'At most 5 files in one e-mail — send the rest in a second one.' });
+  let lk = {}; if (links.length) lk = await JS.signLinks(links.map(function(f){ return f.ref; }), 72 * 3600);
+  const msg = String(body.message || '').slice(0, 4000);
+  const subject = String(body.subject || '').trim().slice(0, 250) || ('Documents — ' + String(p.name || 'your job'));
+  const list = chk.docs.map(function(f){ const n = JS.fileName(f), u = lk[f.ref]; return '<li>' + escH(n) + (u ? ' — <a href="' + escH(u) + '">open (link works for 3 days)</a>' : '') + '</li>'; }).join('');
+  const html = '<div>' + escH(msg).replace(/\n/g, '<br>') + '</div>' + (list ? '<p><b>' + (att.length ? 'Attached' : 'Files') + ':</b></p><ul>' + list + '</ul>' : '');
+  const send = (deps && deps.sendPersonal) || sendPersonal;
+  const res = await send({ to: to, subject: subject, html: html, attachments: att.map(function(a){ return a.ref ? { filename: a.filename, ref: a.ref } : { filename: a.filename, content: a.content }; }), pid: pid, customer: String(p.client || '').slice(0, 120), about: 'documents' }, who, key, headers);
+  let j = {}; try { j = JSON.parse(res.body || '{}'); } catch (e) {}
+  if (res.statusCode === 200 && j.ok) {
+    const entry = { id: 'sh_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7), at: new Date().toISOString(), via: 'email', pid: pid, by: String(who.name || who.email || ''), byEmail: String(who.email || '').toLowerCase(),
+      to: to[0], audience: aud, docs: chk.docs.map(function(f){ return { k: f.k, id: f.id, name: JS.fileName(f) }; }), subject: subject, emailId: j.entry && j.entry.id || '' };
+    await JS.log(core, entry);
+    j.share = entry; j.audience = aud;
+    return out(200, j);
+  }
+  return res;
+}
+
 exports.handler = async function (event) {
   const headers = Object.assign(gcCors(event, 'POST, OPTIONS'), { 'Content-Type': 'application/json' });
   if (event.httpMethod === 'OPTIONS') return { statusCode: 200, headers, body: '' };
@@ -439,6 +485,7 @@ exports.handler = async function (event) {
   if (body.mode === 'bid') return sendBid(body, who, key, headers);             /* patch BIDSEND */
   if (body.mode === 'estimate') return sendEstimate(body, who, key, headers);   /* patch ESTPDF */
   if (body.mode === 'estimate-record') return recordEstimate(body, who, headers);   /* patch ESTPDF */
+  if (body.mode === 'jobshare') return sendJobShare(body, who, key, headers);   /* patch FIELDSIMPLE: 📄 Documents → ✉️ E-mail (the job's rules, _lib/jobshare.js) */
 
   const to = body.to;
   const subject = body.subject;
@@ -505,3 +552,4 @@ exports.handler = async function (event) {
     return CP.gate(event, _handler, { auth: gcStaffAuth, headers: function(ev){ return gcCors(ev, 'POST, OPTIONS'); },
       collect: function(b){ return { emails: [].concat(b.to || [], b.cc || [], b.bcc || []) }; } });
   }; }
+exports._jobshare = { sendJobShare: sendJobShare };   /* patch FIELDSIMPLE (tests) */
