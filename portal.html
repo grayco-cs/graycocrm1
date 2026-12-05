@@ -1006,6 +1006,7 @@ function home(){
   var nq = newQCard();   /* patch PORTALPOL: "💬 1 new question from GrayCo" first */
   if (nq) ec = [nq].concat(ec);
   var sc = V.insurance ? null : schedCard();   /* patch PORTALSEE: 📅 Your schedule at the top */
+  var woc = woCard(); if (woc) ed = [woc].concat(ed);   /* patch ACCTJOB: 🧰 Work orders (an account's running list) */
   if (wide()) return [sc, ownPwCard()].concat(ec, V.insurance ? tr0 : (ch ? [ch] : []).concat(icd ? [icd] : [], pmc ? [pmc] : []), ed, [updates(), photosButton(), reviewCard()]);   /* patch INSPECT2: + icd */
   return [sc, ownPwCard()].concat(ec, tr0, ed, [updates(), pmCard(), superCard(), photosButton(), reviewCard(), infoCard()]);   /* PORTALSEE: + 👷 Superintendent */
 }
@@ -1182,11 +1183,25 @@ function invPdf(id){
     });
 }
 var INV_PILL = { Paid: 'ok', Overdue: 'due', Sent: 'now', Approved: 'now', Due: 'now' };
+/* patch ACCTJOB: an account (a property / client with many small repairs) — its work orders, each with its own status and invoice */
+var WO_PILL = { 'new': 'now', scheduled: 'now', in_progress: 'now', done: 'ok', invoiced: 'due', paid: 'ok', moved: 'skip' };
+function woCard(){
+  var L = (V && V.workOrders) || []; if (!L.length) return null;
+  var es = LANG === 'es', open = L.filter(function(w){ return /^(new|scheduled|in_progress)$/.test(w.state); }).length;
+  return h('section', { class: 'card', id: 'gcWorkOrders' }, [h('div', { class: 'row' }, [h('h2', { text: es ? '🧰 Órdenes de trabajo' : '🧰 Work orders' }), h('span', { class: 'pill now', text: open + (es ? ' abiertas' : ' open') })]),
+    h('div', { class: 'muted', style: 'margin-bottom:6px', text: es ? 'Cada reparación pequeña con su propio estado y su propia factura.' : 'Each small repair with its own status and its own invoice.' })]
+    .concat(L.map(function(w){
+      var sub = [w.unit, w.requested ? (es ? 'pedido ' : 'requested ') + dt(w.requested) : '', w.scheduled && !w.done ? (es ? 'programado ' : 'scheduled ') + dt(w.scheduled) : '', w.done ? (es ? 'terminado ' : 'done ') + dt(w.done) : '', w.movedTo ? (es ? 'ahora su propio proyecto: ' : 'now its own project: ') + w.movedTo : ''].filter(Boolean).join(' · ');
+      return h('div', { class: 'line', 'data-wo': w.id, style: 'align-items:flex-start' }, [h('span', null, [h('b', { text: w.id + ' · ' + w.title }), sub ? h('br') : null, sub ? h('span', { class: 'muted', text: sub }) : null,
+        w.what ? h('div', { class: 'muted', style: 'font-size:13px', text: w.what }) : null].concat((w.invoices || []).map(function(i){ return h('div', { class: 'muted', 'data-wo-inv': i.id, text: (es ? 'Factura ' : 'Invoice ') + (i.number ? '#' + i.number + ' · ' : '') + usd(i.amount) + ' · ' + (i.status === 'Paid' ? (es ? 'pagada' : 'paid') : i.status + (i.balance > 0 ? ' ' + usd(i.balance) : '')) }); }))),
+        h('span', { class: 'pill ' + (WO_PILL[w.state] || 'now'), text: w.status })]);
+    })));
+}
 function invRow(x){
   var st = x.status || (x.balance > 0 ? 'Due' : 'Paid');
   var label = st === 'Paid' ? 'Paid' : st + (x.balance > 0 ? ' ' + usd(x.balance) : '');
   var box = h('div', { class: 'inv' });
-  var head = h('div', { class: 'line', style: 'align-items:center;border:none;padding:0' }, [h('span', null, [h('b', { text: (x.isFinal ? 'Final invoice' : 'Invoice') + (x.number ? ' #' + x.number : '') }), h('br'), h('span', { class: 'muted', text: dt(x.date) + ' · ' + usd(x.amount) + (x.due && st !== 'Paid' ? ' · due ' + dt(x.due) : '') })]),
+  var head = h('div', { class: 'line', style: 'align-items:center;border:none;padding:0' }, [h('span', null, [h('b', { text: (x.isFinal ? 'Final invoice' : 'Invoice') + (x.number ? ' #' + x.number : '') }), x.woId ? h('br') : null, x.woId ? h('span', { 'data-inv-wo': x.woId, text: '🧰 ' + x.woId + ' · ' + (x.woTitle || '') }) : null /* patch ACCTJOB */, h('br'), h('span', { class: 'muted', text: dt(x.date) + ' · ' + usd(x.amount) + (x.due && st !== 'Paid' ? ' · due ' + dt(x.due) : '') })]),
     h('span', { class: 'pill ' + (INV_PILL[st] || 'now'), text: label })]);
   box.appendChild(head);
   if (x.id) {
@@ -1242,6 +1257,7 @@ function pay(){
     h('div', { class: 'muted' }, ['Questions about this invoice? ', h('a', { href: 'mailto:billing@grayco-cs.com', text: 'billing@grayco-cs.com' }), ' · ', h('a', { href: 'tel:9015850944', text: '(901) 585-0944' })])]));   /* patch BILL */
   var cos = m.changeOrders || [];
   if (cos.length) out.push(card('Approved change orders', cos.map(function(c){ return h('div', { class: 'line' }, [h('span', { text: c.title + (c.date ? ' · ' + dt(c.date) : '') }), h('span', { text: usd(c.amount) })]); })));
+  var woc = woCard(); if (woc) out.push(woc);   /* patch ACCTJOB: each work order with its invoice */
   var inv = m.invoices || [];
   out.push(card('Invoices', inv.length ? inv.map(invRow) : [h('div', { class: 'empty', text: 'No invoices yet.' })]));
   var ps = m.payments || [];

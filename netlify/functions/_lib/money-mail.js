@@ -337,6 +337,10 @@ function pmFix(rec, data){
     if (job && !live(job.pid)) job = null;
     by = job ? 'pm' : '';
   }
+  if (job && live(job.pid) && require('./acctjob.js').isAcct(live(job.pid))) {   /* patch ACCTJOB: an account job — the work order the paper names, else the account */
+    const AJ = require('./acctjob.js'), lt = A(read.lines).map(function(l){ return s(l && (l.desc || l.description)); }).join(' ');
+    job = Object.assign({}, job, { acct: true, wo: AJ.woFor(live(job.pid), [s(read.customer), s(read.jobAddress), s(read.memo), lt, s(si.subject || rec.subject)].concat(A(rec.files).map(function(f){ return s(f && f.name); })).join(' ')) || null });
+  }
   const top = job ? [job].concat(A(si.top).filter(function(x){ return x && s(x.pid) !== s(job.pid); })).slice(0, 3) : A(si.top);
   const dup = read.total > 0 ? SI().clientDup(read, A(data.invs).concat(A(data.invoices))) : null;
   let route = 'book', why = '';

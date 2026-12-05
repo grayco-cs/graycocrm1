@@ -601,6 +601,7 @@ function showApply(view, sh){
   if (view.variant !== 'gc') custStages(view, sh.commercial);
   if (sh.review === false) { view.showReview = false; view.review = null; }
   if (sh.pay === false) { view.money = { contract: 0, changeOrders: [], invoices: [], payments: [], paid: 0, due: 0, finalInvoice: null }; view.payCard = null; }
+  if (sh.pay === false && Array.isArray(view.workOrders)) view.workOrders = view.workOrders.map(function(w){ return Object.assign({}, w, { invoices: [] }); });   /* patch ACCTJOB: no invoice on a work order either */
   if (sh.docs === false) view.docs = [];
   return view;
 }
@@ -1091,7 +1092,8 @@ async function buildView(data, p, opts){
     const bal = invBalance(r);
     return { id: clip(r.id, 80), number: invNumber(r), date: ymd(r.date || r.sentDate || r.created || r.savedAt),
       due: ymd(r.dueDate || r.due), amount: amount, balance: bal, status: invCustStatus(r, bal),
-      isFinal: invFinal(r), title: clip(r.drawType || r.desc || '', 90) };   /* the PDF: action 'invoice' with this id */
+      isFinal: invFinal(r), title: clip(r.drawType || r.desc || '', 90),
+      woId: s(r.woId) ? clip(r.woId, 20) : undefined, woTitle: s(r.woId) ? clip((s(r.woUnit) ? s(r.woUnit) + ' — ' : '') + s(r.woTitle), 120) : undefined };   /* the PDF: action 'invoice' with this id */   /* patch ACCTJOB: the work order it is for */
   }).sort(function(a, b){ return a.date < b.date ? -1 : 1; });
   let payments = [];
   arr(p.drawPayments).concat(arr(p.payments)).forEach(function(x){ const a = money(num(x.amt != null ? x.amt : x.amount)); if (a > 0) payments.push({ date: ymd(x.date || x.at), amount: a, method: methodOf(x) }); });
@@ -1139,7 +1141,11 @@ async function buildView(data, p, opts){
     const prefs = JP.refsOf(p), psg = prefs.length ? await signRefs(prefs) : {};
     view.permits = JP.custView(p, pst, psg, new Date(Date.now()).toLocaleDateString('en-CA', { timeZone: 'America/Chicago' }));
   } catch (e) { view.permits = null; }
-  try { const vv = VP().visitView(data, p, schedNow, users); if (vv) view.visit = vv; } catch (e) {}   /* patch VISITPORTAL: 🏠 Your first visit — the date, who came (first name + role), what we found */
+  try { const vv = VP().visitView(data, p, schedNow, users); if (vv) view.visit = vv; } catch (e) {}
+  try {   /* patch ACCTJOB: an account (a running list of small jobs) — its work orders, each with its own status and invoice; customer-safe fields only */
+    const AJ = require('./_lib/acctjob.js');
+    if (AJ.isAcct(p)) { const byId = {}; invOut.forEach(function(x){ byId[s(x.id)] = x; }); view.workOrders = AJ.custView(p, listOf(data, ['invs', 'invoices']), byId); view.job.account = true; }
+  } catch (e) {}   /* patch VISITPORTAL: 🏠 Your first visit — the date, who came (first name + role), what we found */
   try { require('./_lib/portaled.js').attach(view, p); } catch (e) {}   /* patch PORTALED: the portal editor's summary, checklist, scopes, milestones (PORTALPOL: no carrier rewrite — the customer's own insurance company is shown) */
   view.job.insurance = portalInsDetails(data, p);   /* patch PORTALPOL: "Your insurance" in the project details (carrier, claim number, adjuster — when stored) */
   if (ins) {   /* patch INSP: the insurance-claim view */
