@@ -100484,7 +100484,7 @@ window._gcNormalizeInvoice = function(inv){
   }
   var late = String(inv.due) < today();
   // It carries a real sent date, so "draft" is a stale label — call it sent.
-  if(late){ if(st!=='overdue') inv.status='overdue'; }
+  if(late){ if(st!=='overdue' && st!=='partial') inv.status='overdue'; }   /* patch ASFIX: part paid stays "partial" (late is read from the due date) */
   else    { if(st==='overdue' || st==='draft' || !st) inv.status='sent'; }
 
   return (inv.status+'|'+inv.due+'|'+inv.dueDate+'|'+inv.sentDate)!==before;
@@ -126479,14 +126479,15 @@ function collapse(key, list){
   if(!IDK[key] || !Array.isArray(list) || list.length<2) return { out:list, dropped:[] };
   var out=[], dropped=[], kl=key==='invoices'?'invs':key;
   collapse._nfDead=new Map();   /* patch NICKFREEZE: a fresh answer per pass */
+  var deadAS=function(x){ var m=collapse._nfDead, v=m.get(x); if(v===undefined){ v=rowDead(kl, x); m.set(x, v); } return v; };   /* patch ASFIX: an archived (deleted) row is never a twin — it is kept as it is */
   var rows=list.filter(function(r){ return r && typeof r==='object'; });
   rows.forEach(function(r){
     if(r.id && folded(kl, String(kl==='gcAcctRegister'?(r._id||r.id):r.id))){ dropped.push({r:r, keep:null, why:'folded'}); return; }
     var twin=null;
     if(kl==='invs'){
-      if(isClientLike(r)||isSubInv(r)) twin=out.find(function(x){ return x.id!==r.id && (isClientLike(x)||isSubInv(x)) && sameInvoice(x, r) && (invNo(x)&&invNo(r) ? true : (s(x.desc)===s(r.desc))); });
+      if((isClientLike(r)||isSubInv(r)) && !deadAS(r)) twin=out.find(function(x){ return x.id!==r.id && !deadAS(x) && (isClientLike(x)||isSubInv(x)) && sameInvoice(x, r) && (invNo(x)&&invNo(r) ? true : (s(x.desc)===s(r.desc))); });
     } else if(kl==='expenses'){
-      twin=out.find(function(x){ return x.id!==r.id && ((x.subInvId && x.subInvId===r.subInvId && isCostRow(x) && isCostRow(r) && cents(amtOf(x))===cents(amtOf(r))) || (!handEntered(x) && !handEntered(r) && isCostRow(x) && isCostRow(r) && x.pid===r.pid && cents(amtOf(x))===cents(amtOf(r)) && ymd(x.date)===ymd(r.date) && nk(x.desc)===nk(r.desc) && nk(party(x))===nk(party(r)) && s(x.type)===s(r.type))); });
+      twin=deadAS(r) ? null : out.find(function(x){ return x.id!==r.id && !deadAS(x) && ((x.subInvId && x.subInvId===r.subInvId && isCostRow(x) && isCostRow(r) && cents(amtOf(x))===cents(amtOf(r))) || (!handEntered(x) && !handEntered(r) && isCostRow(x) && isCostRow(r) && x.pid===r.pid && cents(amtOf(x))===cents(amtOf(r)) && ymd(x.date)===ymd(r.date) && nk(x.desc)===nk(r.desc) && nk(party(x))===nk(party(r)) && s(x.type)===s(r.type))); });
     } else if(kl==='gcAcctRegister'){
       if(!collapse._nfDead) collapse._nfDead=new Map();   /* patch NICKFREEZE: once per row per pass (was once per pair) */
       var _nfD=function(x){ var m=collapse._nfDead, v=m.get(x); if(v===undefined){ v=rowDead(kl, x); m.set(x, v); } return v; };
