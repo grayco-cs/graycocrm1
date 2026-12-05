@@ -177,7 +177,8 @@ try {
   await H.waitFor(F, () => !!document.querySelector('#_gcJobPick .gc-pmf') && (window._crm && window._crm.leads || []).length >= 1, null, 60000);
   await sleep(2000);
   const tiles = await F.ev(() => [...document.querySelectorAll('#_gcJobPick .gc-pmf-q [data-pmf-a]')].map(b => b.getAttribute('data-pmf-a')));
-  ok(tiles.includes('appt') && !tiles.includes('lead') && tiles[0] === 'paste' && tiles.includes('work'), 'Home: 📅 New appointment stays, no ➕ New lead tile (📋 Paste a text first)', tiles);
+  const fsHome = await F.ev(() => !!document.querySelector('#_gcJobPick [data-fs="1"]'));   /* FIELDSIMPLE (owner 12/5): the simple PM Home — no 📋 Paste tile (pasting lives in 📐 New estimate) */
+  ok(tiles.includes('appt') && !tiles.includes('lead') && (fsHome ? !tiles.includes('paste') : tiles[0] === 'paste') && tiles.includes('work'), 'Home: 📅 New appointment stays, no ➕ New lead tile (' + (fsHome ? 'the simple Home: no 📋 Paste tile' : '📋 Paste a text first') + ')', tiles);
   const page = F.page(), SH = '.gc-pmf-sheet[data-pmf-sheet="form"] ';
   const openAppt = async () => { await F.ev(() => document.querySelectorAll('.gc-ra-sheet,.gc-pmf-sheet').forEach(o => o.remove())); await uncover(F); await page.locator('#_gcJobPick .gc-pmf-q [data-pmf-a="appt"]').tap(); await H.waitFor(F, () => !!document.querySelector('.gc-pmf-sheet[data-pmf-sheet="form"] [data-f="with"]'), null, 15000); };
   await openAppt();

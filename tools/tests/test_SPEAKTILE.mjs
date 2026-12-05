@@ -191,8 +191,10 @@ try {
   /* a PM: the tile too */
   console.log('B. a PM on an iPhone');
   const p = await phone(PM, 'PM');
-  const px = await p.ev(() => [...document.querySelectorAll('#_gcJobPick .gc-pmf-x [data-ra-a]')].map(x => x.getAttribute('data-ra-a')));
-  ok(px[0] === 'speak' && !px.includes('viewas'), 'PM Home: 🎤 Speak first among the role tiles', px);
+  const fsHome = await p.ev(() => !!document.querySelector('#_gcJobPick [data-fs="1"]'));   /* FIELDSIMPLE (owner 12/5): 🎤 Speak is one of the simple Home's main buttons */
+  const px = await p.ev(() => [...document.querySelectorAll('#_gcJobPick ' + (document.querySelector('#_gcJobPick [data-fs="1"]') ? '[data-fs="1"]' : '.gc-pmf-x') + ' [data-ra-a]')].map(x => x.getAttribute('data-ra-a')));
+  if (fsHome) ok(px.filter(x => x === 'speak').length === 1 && !px.includes('viewas'), 'PM Home (simple): 🎤 Speak is a main button, once', px);
+  else ok(px[0] === 'speak' && !px.includes('viewas'), 'PM Home: 🎤 Speak first among the role tiles', px);
   await tap(p, '#_gcJobPick [data-ra-a="speak"]');
   ok(await p.ev(() => !!document.getElementById('_gcMicOv') && window.__sr.starts === 1), 'PM: the tap opens the sheet and listens');
   ok(!p.errs.length, 'PM: no page errors', p.errs.slice(0, 4));

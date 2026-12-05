@@ -100,6 +100,47 @@ function staffPhone(CD, to){
   return users.some(u => u && u.active !== false && [u.phone, u.cell, u.mobile, u.cellPhone, u.mobilePhone].some(v => require('./_lib/smsroute.js').phone10(v) === d));
 }
 
+/* patch FIELDSIMPLE — 💬 Text papers / photos of a job from GrayCo's own texting number (send() above: the number for the purpose,
+   STOP / consent, 7 PM–7 AM held, Job Messages). A person tapped Send. _lib/jobshare.js: the job's own files only; no sub-cost paper
+   or kept-back photo to a customer; no customer price to a sub unless sub-facing. A customer gets their portal link
+   (portal.grayco-cs.com — so only what is already in their portal); a sub gets file links that run out (72 h). No public links. */
+async function shareText(who, b, deps){
+  const JS = require('./_lib/jobshare.js'), cr = (deps && deps.core) || core();
+  const to = S.phone10(b.to), pid = s(b.pid).slice(0, 80);
+  if (!/^[A-Za-z0-9_.:-]{1,80}$/.test(pid)) return { code: 400, body: { ok: false, error: 'Which job?' } };
+  if (to.length !== 10) return { code: 400, body: { ok: false, error: 'A 10-digit phone number is needed.' } };
+  let data; try { data = await cr.kvRead(JS.KEYS); } catch (e) { return { code: 503, body: { ok: false, error: 'The CRM could not be read — try again in a moment.' } }; }
+  const p = (Array.isArray(data.projects) ? data.projects : []).find(x => x && s(x.id) === pid);
+  if (!p) return { code: 404, body: { ok: false, error: 'That job is not in the CRM.' } };
+  const aud = JS.audienceOf(data, p, to, s(b.audience));
+  const chk = JS.check(data, pid, b.items, aud);
+  if (!chk.ok) return { code: 403, body: { ok: false, audience: aud, blocked: chk.blocked, error: chk.blocked.length ? 'Not sent — ' + chk.blocked.map(x => x.name + ': ' + x.why).join('; ') + '.' : 'Pick the files first.' } };
+  let tail = '';
+  if (aud === 'sub') {
+    const refs = chk.docs.map(f => f.ref).filter(Boolean), miss = chk.docs.filter(f => !f.ref);
+    if (miss.length) return { code: 409, body: { ok: false, error: 'No stored file to link for: ' + miss.map(JS.fileName).join(', ') + ' — ✉️ E-mail it instead.' } };
+    const lk = await ((deps && deps.signLinks) || JS.signLinks)(refs, 72 * 3600);
+    const L = chk.docs.map(f => lk[f.ref] ? JS.fileName(f) + ': ' + lk[f.ref] : '').filter(Boolean);
+    if (L.length !== chk.docs.length) return { code: 502, body: { ok: false, error: 'The file links could not be made — try again.' } };
+    tail = '\n' + L.join('\n') + '\n(links work for 3 days)';
+  } else {
+    const link = JS.portalLink(p);
+    if (!link) return { code: 409, body: { ok: false, error: 'This job has no customer portal link yet — open 🌐 Customer portal and make it first, or ✉️ E-mail the files.' } };
+    const notIn = chk.docs.filter(f => !f.shown);
+    if (notIn.length) return { code: 409, body: { ok: false, notInPortal: notIn.map(JS.fileName), error: 'Not in the customer\'s portal yet: ' + notIn.map(JS.fileName).join(', ') + ' — tap 👁 Show to customer on it first, or ✉️ E-mail it (attached).' } };
+    tail = '\n' + chk.docs.map(JS.fileName).slice(0, 6).join(', ') + (chk.docs.length > 6 ? ' …' : '') + '\nIn your portal: ' + link;
+  }
+  const text = (s(b.text).slice(0, 400) + tail).trim();
+  const r = await ((deps && deps.send) || send)(who, { to: to, pid: pid, text: text, purpose: aud === 'sub' ? 'subs' : 'customers' });
+  if (r.code === 200 && r.body && r.body.ok) {
+    const entry = { id: 'sh_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7), at: nowIso(), via: 'text', pid: pid, by: s(who.name || who.email), byEmail: low(who.email),
+      to: S.tidy(to), audience: aud, docs: chk.docs.map(f => ({ k: f.k, id: f.id, name: JS.fileName(f) })), smsId: s(r.body.id) };
+    await JS.log(cr, entry);
+    r.body.share = entry; r.body.audience = aud;
+  }
+  return r;
+}
+
 exports.handler = async function(event){
   event = event || {};
   const C = cors(event), qs = event.queryStringParameters || {}, m = s(event.httpMethod).toUpperCase();
@@ -139,6 +180,10 @@ exports.handler = async function(event){
         return out(v);
       }
       return J(405, { ok: false, error: 'Method not allowed.' }, C);
+    }
+    if (m === 'POST' && qs.share) {   /* patch FIELDSIMPLE: 📄 Documents / 📸 Photos → 💬 Text (the job's rules, _lib/jobshare.js) */
+      let b = {}; try { b = JSON.parse(event.body || '{}') || {}; } catch (e) { return J(400, { ok: false, error: 'Not JSON.' }, C); }
+      const r = await shareText(who, b); return J(r.code, r.body, C);
     }
     if (m === 'POST' && qs.send) {
       let b = {}; try { b = JSON.parse(event.body || '{}') || {}; } catch (e) { return J(400, { ok: false, error: 'Not JSON.' }, C); }
@@ -336,13 +381,13 @@ exports.handler = async function(event){
     return J(400, { ok: false, error: 'Bad request.' }, C);
   } catch (e) { return J(503, { ok: false, error: 'Texting is busy — try again (' + s(e && e.message) + ').' }, C); }
 };
-exports._t = { send, number, staffPhone, pickFrom };
+exports._t = { send, number, staffPhone, pickFrom, shareText };   /* patch FIELDSIMPLE: + shareText */
 /* patch OWNERDEC C: a text to a person whose texts are switched off → 409 "send anyway?" (inline on the page); "Yes" sends again with
    contactOffOk: true and goes through (logged) */
 { const _handler = exports.handler, CP = require('./_lib/contactpref.js');
   exports.handler = function(event){
     const qs = (event && event.queryStringParameters) || {};
-    if (!qs.send) return _handler(event);
+    if (!qs.send && !qs.share) return _handler(event);   /* patch FIELDSIMPLE: a 💬 Text of papers is a text too */
     return CP.gate(event, _handler, { auth: function(ev){ return T().staffAuth(ev); }, headers: function(ev){ return cors(ev); },
       collect: function(b){ return { phones: [b.to] }; } });
   }; }

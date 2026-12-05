@@ -85,9 +85,11 @@ function bigPlans(pid){
 }
 function items(pid){
   var P = W._gcFP2 && W._gcFP2.papers ? Promise.resolve(W._gcFP2.papers(pid)).then(arr, function(){ return []; }) : Promise.resolve([]);
+  /*FIELDSIMPLE*/ /* the places FIELDPORTAL2's list does not read (job files, permits, work orders, paper photos, receipts, sub COIs) — patch FIELDSIMPLE */
+  if (typeof W._gcJobPapersMore === 'function') P = P.then(function(l){ return Promise.resolve(W._gcJobPapersMore(pid, l)).then(function(m){ var seen = {}; l.forEach(function(x){ seen[x.k + ':' + x.id] = 1; }); return l.concat(arr(m).filter(function(x){ return x && !seen[x.k + ':' + x.id]; })); }, function(){ return l; }); });
   return Promise.all([P, bigPlans(pid)]).then(function(a){
     var out = a[0].map(function(x){
-      var it = Object.assign({}, x); it.g = groupOf(x); it.name = nameOf(x); it.size = sizeOf(x);
+      var it = Object.assign({}, x); it.g = groupOf(x); it.name = x.photo && x.name ? s(x.name) : nameOf(x); it.size = sizeOf(x);
       it.file = !!(s(x.ref) || (x.d && /^data:/.test(s(x.d.data))) || (x.url && !/docs\.google\.com|drive\.google\.com/.test(x.url) && /\.[a-z0-9]{2,5}(\?|$)/i.test(x.url)));
       it.key = x.k + ':' + x.id;
       return it;
@@ -408,6 +410,6 @@ function css(){
 }
 function start(){ css(); wrapDash(); wrapHome(); }
 start(); later(start, 1500);
-W._gcFieldDocs = { open: open, items: items, groupOf: groupOf, zipParts: zipParts, zipTo: zipTo, canDocs: function(pid){ return canDocs(proj(pid)); }, canEstimate: function(pid){ return canEstimate(pid ? proj(pid) : null); }, newEstimate: newEstimate, decorate: decorate, logRead: logRead, state: function(){ return S; } };
+W._gcFieldDocs = { open: open, items: items, groupOf: groupOf, zipParts: zipParts, zipTo: zipTo, blobOf: blobOf, saveBlob: saveBlob, saveUrl: saveUrl, planUrl: planUrl, nameOf: nameOf, groups: GROUPS,   /*FIELDSIMPLE*/ canDocs: function(pid){ return canDocs(proj(pid)); }, canEstimate: function(pid){ return canEstimate(pid ? proj(pid) : null); }, newEstimate: newEstimate, decorate: decorate, logRead: logRead, state: function(){ return S; } };
 try { console.log('[GC] ⬇ Field job documents (pick, ZIP, share) + 📐 New estimate (patch FIELDDOCS) — _gcFieldDocs'); } catch (e) {}
 })();

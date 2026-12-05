@@ -379,7 +379,14 @@ function open(text){
   if (s(text)) readNow();
   return o;
 }
-W._gcFieldPaste = { open: open, read: readText, typeOf: typeOf, matches: matches, create: createIt, addTo: addTo, canMake: canMake, close: close, state: function(){ return { reads: S.reads, made: S.made.slice(-10), added: S.added.slice(-10), addr: S.addr.slice(-10), log: S.log.slice(0, 10) }; } };
+/*FIELDSIMPLE*/ /* the whole reader for another screen (patch FIELDSIMPLE's 📐 New estimate): the phone's reader, then the 🎤 one, then the CRM's reader for what is still empty */
+function readFull(text){
+  var f = speakFill(text, readText(text));
+  var miss = ['name', 'phone', 'address'].filter(function(k){ return !s(f[k]); });
+  if (!miss.length) return Promise.resolve(f);
+  return aiFill(text).then(function(a){ if (a) ['name', 'phone', 'email', 'address', 'scope'].forEach(function(k){ if (s(a[k]) && !s(f[k])) { f[k] = k === 'phone' ? phoneFmt(digits(a[k])) : k === 'email' ? low(a[k]) : s(a[k]); f.from[k] = 'ai'; } }); return f; }, function(){ return f; });
+}
+W._gcFieldPaste = { open: open, read: readText, readFull: readFull, typeOf: typeOf, matches: matches, create: createIt, addTo: addTo, canMake: canMake, close: close, state: function(){ return { reads: S.reads, made: S.made.slice(-10), added: S.added.slice(-10), addr: S.addr.slice(-10), log: S.log.slice(0, 10) }; } };
 
 /* ═════ 4. a SIGNED paper: the reader the upload door asks ═════
    Signed: the uploader said so, the picture reader's [SIGNED] line, DocuSign / "electronically signed", "/s/ Name", "Signed by: Name",
