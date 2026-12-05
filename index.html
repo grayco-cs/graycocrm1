@@ -6615,7 +6615,9 @@ if (access().known) S.purgeHere();
 'use strict';
 if(window.__gcSafeSetter) return;
 var KEY_OF = { _setInvoices:'invs', _setProjects:'projects', _setExpenses:'expenses', _setSchedule:'schedule',
-               _setLeads:'leads', _setProjectDocs:'projectDocs' };
+               _setLeads:'leads', _setProjectDocs:'projectDocs',
+               _setCustomers:'customers' };   /*CUSTRACE*/ /* patch CUSTRACE: a parked customer list is merged too (a customer
+                  made while it waited - GrayCo Field's new appointment - is kept, not drawn over) */
 var TRACK = { invs:1, invoices:1, projects:1, expenses:1, schedule:1, leads:1, projectDocs:1 };
 var rowRec = new WeakMap();      /* row object -> the read it came from */
 var arrRec = new WeakMap();      /* list object -> the read / hold it came from */
@@ -113888,6 +113890,11 @@ function isWrapper(fn){
 function rawOf(name){
   try{ var o=window.__GC_RAW_OVERRIDE__; if(o && typeof o[name]==='function') return o[name]; }catch(e){}
   try{ var r=window.__GC_RAW_SETTERS__; if(r && typeof r[name]==='function') return r[name]; }catch(e){}
+  /*CUSTRACE*/ /* patch CUSTRACE: the customers and the people have no entry above. When another guard wrapped the setter
+     before this hold knew React's own, a guard calling back in here went round the chain until it gave up — every
+     window._setCustomers(...) on that computer did nothing (measured: 1 phone in 2 on the harness). React's setter as the
+     CRM is drawn now is published by patch CUSTALL / COLEAK2: go there. */
+  try{ var lv = name==='_setCustomers' ? window.__gcSetCustomersNow : name==='_setUsers' ? window.__gcCoSetUsers : null; if(typeof lv==='function' && !isWrapper(lv)) return lv; }catch(e){}
   return null;
 }
 function hold(name){
@@ -136490,16 +136497,29 @@ function run(){
   var d = data();
   if (!cloudOk(d.customers)) { STAT.waits++; return; }   /* patch CUSTSYNC: the queue waits for the cloud's list */
   if (!d.customers.length) return;   /* this computer must have the list */
-  var q = Q.splice(0), ctx = CA.ctxOf(d), list = arr(d.customers), put = {}, links = {}, at = nowIso(), by = myName() + ' (auto)', done = {};
+  var q = Q.splice(0), ctx = CA.ctxOf(d), list = arr(d.customers), put = {}, links = {}, at = nowIso(), by = myName() + ' (auto)', done = {}, wait = [];
   q.forEach(function(x){
     var k = x[0] + ':' + x[1]; if (done[k]) return; done[k] = 1;
     var rec = arr(LAST[x[2]]).filter(function(r){ return r && s(r.id) === x[1]; })[0];
     if (!rec) return;
+    if (notHereYet(rec, list)) { wait.push(x); return; }   /*CUSTRACE*/
     var u = CA.upsert(list, x[0], rec, ctx, { at: at, by: by });
     if (u.action === 'new' || u.action === 'filled') { list = u.list; put[u.id] = u.cust; }
     if ((u.action === 'new' || u.action === 'filled' || u.action === 'linked') && x[0] === 'job') { ctx.jobCust[x[1]] = u.id; if (!s(rec.customerId) && LINKED[x[1]] !== u.id) { links[x[1]] = u.id; LINKED[x[1]] = u.id; } }   /* once: a job saved back without it is not re-linked in a loop */
   });
+  if (wait.length) { STAT.waits++; Q.push.apply(Q, wait); }   /* again when the customer list next comes in (no timer) */
   write(put, links);
+}
+/* patch CUSTRACE: a job / lead made or changed in the last 15 minutes that names a customer (customerId) this computer does not
+   have yet — made on another computer a moment ago (GrayCo Field's new appointment), on its way — is not a new person: making
+   one from its phone would put that person on the list twice. It waits; a deleted customer, or an older record, goes on as before. */
+function notHereYet(rec, list){
+  var cid = s(rec.customerId || rec.custId);
+  if (!cid && s(rec.leadId)) { var ld = arr(LAST.leads || crm().leads).filter(function(l){ return l && s(l.id) === s(rec.leadId); })[0]; cid = ld ? s(ld.customerId) : ''; }   /* a job made from that lead */
+  if (!cid || dead(cid)) return false;
+  if (arr(list).some(function(c){ return c && s(c.id) === cid; })) return false;
+  var t = Math.max(Date.parse(s(rec.createdAt || rec.created)) || 0, Date.parse(s(rec.updatedAt || rec.savedAt)) || 0);
+  return t > 0 && Date.now() - t < 15 * 60e3;
 }
 /* the list's setter of the CRM as it is drawn now (window.__gcSetCustomersNow, handed out by patch CUSTALL like
    window._setProjects), else window._setCustomers (that one is kept from the first time the CRM was drawn) */
@@ -221415,6 +221435,10 @@ function pflWire(o){
   });
 }
 /* the lead (assigned to the person) and the customer — saved the way the CRM saves its own lists; a list this phone never loaded is not written over */
+function pflDead(key, id){   /*CUSTRACE*/ /* a person deleted it (tombstone): never put back */
+  try { var t = typeof W._gcTombstones === 'function' ? W._gcTombstones() : null; if (t && t[key + ':' + id]) return true; } catch (e) {}
+  try { var d = JSON.parse(localStorage.getItem('gc_deleted_' + key) || '[]'); return Array.isArray(d) && d.indexOf(id) >= 0; } catch (e) { return false; }
+}
 function pflNewLead(f, me, at){
   var lead = { id: uid('LFLD_'), name: f.name || f.addr || f.phone, client: f.name, contact: f.name, contactName: f.name, phone: f.phone, email: f.email, address: f.addr, source: 'GrayCo Field', leadSource: 'Staff',
     stage: 'Site Visit', status: 'new', priority: 'Medium', pm: me, assignedTo: me, assignedBy: me, addedBy: me, createdBy: me, created: today(), createdAt: at, updatedAt: at, notes: f.notes || '',
@@ -221429,7 +221453,11 @@ function pflNewLead(f, me, at){
     var had = 0;
     try { if (typeof W[setter] === 'function') W[setter](function(prev){ prev = arr(prev); had = prev.length; return prev.some(function(x){ return x && x.id === rec.id; }) ? prev : prev.concat([rec]); }); } catch (e) { warn(e); }
     try { if (W._crm && Array.isArray(W._crm[key]) && !W._crm[key].some(function(x){ return x && x.id === rec.id; })) W._crm[key] = W._crm[key].concat([rec]); } catch (e) {}
-    later(function(){ try { if (typeof W[setter] === 'function') W[setter](function(prev){ var n = arr(prev); if (had > 0 && n.length > had && n.some(function(x){ return x && x.id === rec.id; })) { if (W.idbSet) W.idbSet(key, n); if (W._supaUpsert) W._supaUpsert(key, n); } return prev; }); if (typeof W._gcSyncDirty === 'function') W._gcSyncDirty([key]); } catch (e) { warn(e); } }, 400);
+    var chk = function(){ try { if (typeof W[setter] === 'function') W[setter](function(prev){ var n = arr(prev), back = false;
+      /*CUSTRACE*/ /* patch CUSTRACE: an older list drawn over the save (a held redraw let go by this save) — the record goes back, once, by id */
+      if (had > 0 && n.length && !n.some(function(x){ return x && x.id === rec.id; }) && !pflDead(key, rec.id)) { n = n.concat([rec]); back = true; try { console.log('[CUSTRACE] ' + key + ': ' + rec.id + ' was drawn over by an older list — put back'); } catch (e) {} }
+      if (had > 0 && (back || n.length > had) && n.some(function(x){ return x && x.id === rec.id; })) { if (W.idbSet) W.idbSet(key, n); if (W._supaUpsert) W._supaUpsert(key, n); } return back ? n : prev; }); if (typeof W._gcSyncDirty === 'function') W._gcSyncDirty([key]); } catch (e) { warn(e); } };
+    later(chk, 400); later(chk, 2500);
   };
   put('leads', '_setLeads', lead);
   if (cust && cust._new) { delete cust._new; put('customers', '_setCustomers', cust); }

@@ -187,7 +187,7 @@ try {
   ok(fs1 && fs1.fields.length === 6 && ['Estimate', 'Site visit', 'Inspection', 'Walkthrough'].every(k => fs1.kinds.includes(k)), '📅 New appointment → ＋ A new customer: name, phone, e-mail, address + the visit (Estimate / Site visit / Inspection / Walkthrough, day, time)', fs1);
   ok(fs1 && fs1.fs.every(x => x === '16px') && fs1.btnH >= 44 && fs1.wide, 'phone-friendly: 16px inputs, a big Save button, no sideways scroll', fs1);
   const nJobs = (H.cget('projects') || []).length;
-  const nCust = (H.cget('customers') || []).length;
+  const nCust = (H.cget('customers') || []).length, ids0 = (H.cget('customers') || []).map(c => c && c.id);
   await page.fill(SH + '[data-f="cname"]', 'New Sample Customer');
   await page.fill(SH + '[data-f="cphone"]', '(901) 555-0122');
   await page.fill(SH + '[data-f="cemail"]', 'new.sample@example.com');
@@ -199,7 +199,10 @@ try {
   const nl = await until(() => (H.cget('leads') || []).find(l => l && l.phone === '(901) 555-0122'));
   ok(!!nl && nl.client === 'New Sample Customer' && nl.email === 'new.sample@example.com' && nl.address === '77 Sample Way, Memphis TN' && nl.pm === 'Demo PM' && nl.apptDate === ymd(2), 'saved in one step: a lead in the database (name, phone, e-mail, address, assigned to the PM, the visit day)', nl);
   const nc = await until(() => (H.cget('customers') || []).find(c => c && c.phone === '(901) 555-0122'));
-  ok(!!nc && nc.name === 'New Sample Customer' && nc.email === 'new.sample@example.com' && nl && nl.customerId === nc.id && (H.cget('customers') || []).length === nCust + 1 && nCust >= 2, '…the customer in the CRM (tied to the lead; the other customers kept)', { nc, n: (H.cget('customers') || []).length, nCust });
+  /* patch CUSTRACE: the desk adds a customer for the seeded lead L1 by itself (the every-customer rule, patch CUSTALL — L1 is made
+     today) at a moment of its own, before or after nCust is read: that one is not "another customer" made by this save */
+  const cl6 = H.cget('customers') || [], add6 = cl6.filter(c => c && !ids0.includes(c.id) && !(nc && c.id === nc.id));
+  ok(!!nc && nc.name === 'New Sample Customer' && nc.email === 'new.sample@example.com' && nl && nl.customerId === nc.id && nCust >= 2 && ids0.every(id => cl6.some(c => c && c.id === id)) && add6.every(c => c.autoFrom === 'lead:L1') && add6.length <= 1 && cl6.filter(c => c && String(c.phone || '').replace(/\D/g, '').slice(-10) === '9015550122').length === 1 && new Set(cl6.map(c => c && c.id)).size === cl6.length, '…the customer in the CRM (tied to the lead; the other customers kept; nobody twice)', { nc, ids: cl6.map(c => c && [c.id, c.autoFrom]), ids0 });
   const ap = await until(() => (H.cget('schedule') || []).find(x => x && nl && x.leadId === nl.id && x.type === 'appointment'));
   ok(!!ap && ap.date === ymd(2) && ap.time === '10:30 AM' && /^Site visit — New Sample Customer/.test(ap.title) && ap.assignee === 'Demo PM' && !ap.pid, '…and the appointment on the schedule (Site visit — New Sample Customer, 10:30 AM), tied to the lead', ap);
   await sleep(2500);
