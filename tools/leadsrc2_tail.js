@@ -54,15 +54,58 @@ function logLine(entry){ try { W.fetch('/.netlify/functions/lead-source', { meth
 function save(kind, id, fn, meta){
   var set = kind === 'job' ? W._setProjects : W._setLeads; if (typeof set !== 'function') return false;
   manual(kind === 'job' ? 'lead source' : 'lead source (lead)');
-  var put = function(prev){ return arr(prev).map(function(p){
+  var made = null, mine = null;   /* ACCTJOB2: the record this save made — on the screen's list (React's), else on the CRM's copy */
+  var mk = function(screen){ return function(prev){ return arr(prev).map(function(p){
     if (!p || s(p.id) !== s(id)) return p;
     var q = fn(Object.assign({}, p)); if (!q) return p;
     try { q = PT.withHistory(p, q, meta || { auto: 'lead source' }); } catch (e) {}
-    q.updatedAt = q.savedAt = nowIso(); return q; }); };
-  try { set(put); } catch (e) { return false; }
+    q.updatedAt = q.savedAt = nowIso(); if (screen) { if (!made) made = q; } else if (!mine) mine = q; return q; }); }; };
+  var put = mk(false);
+  try { set(mk(true)); } catch (e) { return false; }
   try { if (kind === 'job' && Array.isArray(crm().projects)) crm().projects = put(crm().projects); if (kind === 'lead' && Array.isArray(crm().leads)) crm().leads = put(crm().leads); } catch (e) {}
+  if (kind === 'lead') ST.call(W, function(){ try { var r = made || mine; if (r) toDisk('leads', r); } catch (e) {} }, 60);   /* jobs: the CRM's job writers keep the disk (a raw disk write of a job lost its merge fields) */
   try { if (W._gcPushAll) W._gcPushAll(); } catch (e) {}
   return true;
+}
+/* ACCTJOB2: a lead LEADSRC2 just saved (merge, link, undo, lead-source choice) is also written to this computer's disk copy, and is kept
+   for the next half minute: measured on the ACCTJOB build (test_LEADSRC2 C6 / D1 / D3, about 1 run in 2), the merge lived only on the
+   screen — the disk kept the copy from before it, and ~10 s later the CRM redrew the list from disk (a background list update that had
+   waited more than 8 s is redrawn from disk) and the merge was gone from the screen, the disk and the cloud. Looked at a few times
+   (one-shot, this page's lists only; the cloud is written only when the disk copy was older). A newer copy (a person's edit) always wins. */
+var KEEP = {};
+function stampOf(p){ return s(p && (p.updatedAt || p.savedAt)); }
+function toDisk(key, rec){
+  var k = key + ':' + s(rec.id); KEEP[k] = rec;
+  keepNow(key, s(rec.id), true);
+  [3000, 8000, 14000, 25000].forEach(function(ms, i){ ST.call(W, function(){ keepNow(key, s(rec.id), false); if (i === 3 && KEEP[k] === rec) delete KEEP[k]; }, ms); });
+}
+function keepNow(key, id, first){
+  var rec = KEEP[key + ':' + id]; if (!rec) return;
+  var older = function(p){ return p && s(p.id) === id && stampOf(p) < stampOf(rec); };
+  var fix = function(l){ return Array.isArray(l) ? l.map(function(p){ return older(p) ? rec : p; }) : l; };
+  if (!first) {
+    /* the screen: put it back if an older copy was drawn over it */
+    try {
+      var scr = key === 'projects' ? projects() : leadsNow();
+      if (arr(scr).some(older)) {
+        manual(key === 'projects' ? 'lead source' : 'lead source (lead)');
+        var set = key === 'projects' ? W._setProjects : W._setLeads; if (typeof set === 'function') set(fix);
+        if (Array.isArray(crm()[key])) crm()[key] = fix(crm()[key]);
+      }
+    } catch (e) {}
+  }
+  /* the disk (and from there the cloud) */
+  try {
+    var rd = key === 'projects' && typeof W._gcProjectsRaw === 'function' ? W._gcProjectsRaw() : (typeof W.idbGet === 'function' ? W.idbGet(key) : null);
+    if (!rd || typeof W.idbSet !== 'function') return;
+    Promise.resolve(rd).then(function(all){
+      if (!Array.isArray(all)) return;
+      var hit = all.some(function(p){ return p && s(p.id) === id; });
+      if (hit && !all.some(older)) return;
+      var next = hit ? fix(all) : all.concat([rec]);   /* not on disk yet: made on the screen a moment ago */
+      return Promise.resolve(W.idbSet(key, next)).then(function(){ try { if (W._supaUpsert) W._supaUpsert(key, next); } catch (e) {} });
+    }).catch(function(){});
+  } catch (e) {}
 }
 
 /* ══ 1. classified when it is made ══════════════════════════════════════ */
