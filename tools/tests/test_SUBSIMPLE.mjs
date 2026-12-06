@@ -8,6 +8,12 @@
 import fs from 'fs'; import path from 'path'; import crypto from 'crypto';
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
+/* a weekday 10 AM Central clock (Mon Dec 7 2026 16:00 UTC; time still moves) on the server side: the sub's text is never held for the
+   quiet hours (7 PM–7 AM CT, _lib/custquiet.js), whatever hour the test runs (the test_APPRPM.mjs pattern) */
+const RealDate = Date, CLOCK_OFFSET = RealDate.parse('2026-12-07T16:00:00Z') - RealDate.now();
+class FakeDate extends RealDate { constructor(...a){ if (a.length) super(...a); else super(RealDate.now() + CLOCK_OFFSET); } static now(){ return RealDate.now() + CLOCK_OFFSET; } }
+FakeDate.parse = RealDate.parse; FakeDate.UTC = RealDate.UTC;
+globalThis.Date = FakeDate;
 const BUILD = path.resolve(process.argv[2] || '.'), SHOTS = process.argv[3] || ''; if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true });
 const R = []; const ok = (n, c, i) => { R.push(!!c); console.log((c ? 'PASS ' : 'FAIL ') + n + (i !== undefined && !c ? '  ' + JSON.stringify(i).slice(0, 900) : '')); };
 const sleep = ms => new Promise(r => setTimeout(r, ms));

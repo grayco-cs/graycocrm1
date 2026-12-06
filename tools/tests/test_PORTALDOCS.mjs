@@ -41,6 +41,7 @@ console.log('A. docver-core.js');
 
 /* ═══ the world on Dec 2 ═══ */
 W.seedSample({ photos: 5, crmDocs: false }); W.resetCaches();
+W.fullClock();   /* the papers are signed "on Dec 2": new Date() (portal-sign's signedAt) follows the simulated day too, not the real one */
 W.setAt('2026-12-02T18:00:00Z');
 const NOV = '2026-11-20T15:00:00.000Z', DEC = '2026-12-02T17:00:00.000Z';
 const pdf = name => W.storeFile(W.pdfOf(name, ['Sample paper — ' + name]), 'pdf', 'application/pdf');

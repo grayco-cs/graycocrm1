@@ -19,6 +19,7 @@ W.seedSample({ photos: 5, crmDocs: false }); W.resetCaches();
   if (m && (!o || !o.method || o.method === 'GET') && W.FILES[m[1]]) { const b = W.FILES[m[1]].bytes; return { ok: true, status: 200, headers: { get: () => null }, arrayBuffer: async () => b.buffer.slice(b.byteOffset, b.byteOffset + b.length), json: async () => ({}), text: async () => '' }; }
   return f0.apply(this, arguments); }; }
 const pauseLib = fn('_lib/pause.js');
+W.fullClock();   /* the papers are signed "on Dec 2": new Date() (portal-sign's signedAt) follows the simulated day too, not the real one */
 W.setAt('2026-12-02T18:00:00Z');   /* a Wednesday, noon Central */
 /* a second job at the same street address (another city) — the address alone is not certain; a second sub with an e-mail */
 const jobs = W.get('projects');
