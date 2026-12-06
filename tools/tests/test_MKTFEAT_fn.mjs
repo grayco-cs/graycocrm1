@@ -14,6 +14,17 @@ import path from 'path';
 const require = createRequire(import.meta.url);
 const build = path.resolve(process.argv[2] || '.');
 let pass = 0, fail = 0; const ok = (c, m, info) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ FAIL ' + m + (info !== undefined ? '  ' + JSON.stringify(info).slice(0, 600) : '')); } };
+/* ── a fake daytime clock (Date.now / new Date() / Date()): noon Central of today, running. The approvals / posts / e-mails here are
+   customer-facing, so between 7 PM and 7 AM Central (_lib/custquiet.js) they are rightly held to 7 AM ("Already scheduled."); this
+   test checks the daytime send, so it runs at noon whatever time the sweep starts (the quiet-hours hold is test_CUSTQUIET's). ── */
+{
+  const RD = globalThis.Date, real = RD.now();
+  const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new RD(real));
+  const hourC = ms => +new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', hour12: false, hour: '2-digit' }).format(new RD(ms)) % 24;
+  const noon = [17, 18].map(h => RD.parse(day + 'T' + h + ':00:00Z')).find(ms => hourC(ms) === 12), OFF = noon - real;
+  function FD(...a){ if (!new.target) return new RD(FD.now()).toString(); return a.length ? new RD(...a) : new RD(FD.now()); }
+  FD.prototype = RD.prototype; FD.now = () => RD.now() + OFF; FD.parse = RD.parse; FD.UTC = RD.UTC; globalThis.Date = FD;
+}
 const DAY = 864e5, NOW = Date.now(), iso = d => new Date(NOW - d * DAY).toISOString(), ymd = d => iso(d).slice(0, 10);
 
 /* ── the fake world ── */

@@ -17,6 +17,17 @@ import { fileURLToPath } from 'url';
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const FN = path.join(ROOT, 'netlify/functions');
+/* ── a fake daytime clock (Date.now / new Date() / Date()): noon Central of today, running. The approvals / posts / e-mails here are
+   customer-facing, so between 7 PM and 7 AM Central (_lib/custquiet.js) they are rightly held to 7 AM ("Already scheduled."); this
+   test checks the daytime send, so it runs at noon whatever time the sweep starts (the quiet-hours hold is test_CUSTQUIET's). ── */
+{
+  const RD = globalThis.Date, real = RD.now();
+  const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new RD(real));
+  const hourC = ms => +new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', hour12: false, hour: '2-digit' }).format(new RD(ms)) % 24;
+  const noon = [17, 18].map(h => RD.parse(day + 'T' + h + ':00:00Z')).find(ms => hourC(ms) === 12), OFF = noon - real;
+  function FD(...a){ if (!new.target) return new RD(FD.now()).toString(); return a.length ? new RD(...a) : new RD(FD.now()); }
+  FD.prototype = RD.prototype; FD.now = () => RD.now() + OFF; FD.parse = RD.parse; FD.UTC = RD.UTC; globalThis.Date = FD;
+}
 let pass = 0, fail = 0;
 function ok(name, cond, extra){ if (cond) { pass++; console.log('  ok  ' + name); } else { fail++; console.log('  FAIL ' + name + (extra ? ' — ' + extra : '')); } }
 

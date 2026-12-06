@@ -1,5 +1,8 @@
 // test_LEADCOLS.mjs <build-dir> — patch LEADCOLS: Leads → List view.
-//   Columns Lead | Due | Priority | Bid to | Status | 🗑, each sortable (default Due, soonest first, no due last);
+//   Columns (LEADCOLS, then the owner-approved LEADSUI layout 10/28 + PRIMESORT 11/12 + LEADSRC):
+//   Lead | Due | Priority | Bid to | Prime / Sub | Source | Stage | Assigned | Distance | 🗑, each sortable (default Due,
+//   soonest first, no due last); a bid past its due date is off the list (LEADPASTDUE, owner 11/8) and under ⋯ More →
+//   ⌛ Expired bids (still red there, still deletable); "3 GCs" counts real GCs only (BIDGC: a name only "usually" a GC is a "?");
 //   Due colouring (overdue red, within 3 days amber, "—"); Bid to (one GC by name, "3 GCs" for one project bid to
 //   three GCs on separate leads, the owner on a prime bid); Priority chip tap → 1–10 saved on that one lead;
 //   🗑 (admin / office / estimator only) → "Delete this lead?" → gone, tombstoned, still gone after a reload and on a
@@ -43,10 +46,10 @@ const H = 3600e3, now = Date.now(), ago = h => new Date(now - h * H).toISOString
 const LD = (id, o) => Object.assign({ id, name: id, stage: 'New Lead', status: 'new', createdAt: ago(48), updatedAt: ago(48) }, o);
 const BC = { source: 'BuildingConnected', leadKind: 'Commercial', estimator: 'Sample Estimator' };
 const LEADS = [
-  LD('L_over', Object.assign({ name: 'Demo Overdue Warehouse', address: '1 Late Rd', city: 'Memphis', bidDue: local(now - 50 * H), dueToCompany: 'Solo Late Builders Inc' }, BC)),
+  LD('L_over', Object.assign({ name: 'Demo Overdue Warehouse', address: '1 Late Rd', city: 'Memphis', bidDue: local(now - 50 * H), dueToCompany: 'Solo Late Construction Inc' }, BC)),
   LD('L_soon', Object.assign({ name: 'Demo Soon Clinic', address: '2 Soon St', city: 'Bartlett', bidDue: local(now + 30 * H, true), priority: 3, dueToCompany: 'A & B Construction Co., Inc.' }, BC)),
   LD('L_lib1', Object.assign({ name: 'Demo Library Expansion', address: '3 Book Ave', bidDue: local(now + 6 * 24 * H), dueToCompany: 'A & B Construction Co., Inc.' }, BC)),
-  LD('L_lib2', Object.assign({ name: 'Demo Library Expansion', bidDue: local(now + 6 * 24 * H), dueToCompany: 'Sample Builders LLC', gc: 'Sample Builders LLC' }, BC, { source: 'PlanHub' })),
+  LD('L_lib2', Object.assign({ name: 'Demo Library Expansion', bidDue: local(now + 6 * 24 * H), dueToCompany: 'Sample Construction LLC', gc: 'Sample Construction LLC' }, BC, { source: 'PlanHub' })),
   LD('L_lib3', Object.assign({ name: 'ITB: Demo Library Expansion', bidDue: local(now + 7 * 24 * H), dueToCompany: 'Demo General Contractors Inc' }, BC)),
   LD('L_prime', { name: 'Demo School Gym Floor', source: 'City of Memphis', origin: 'watch', leadKind: 'Government', owner: 'Memphis-Shelby County Schools', bidDue: local(now + 9 * 24 * H), estimator: 'Sample Estimator' }),
   LD('L_later', Object.assign({ name: 'Demo Later Office', address: '4 Far Blvd', bidDue: local(now + 10 * 24 * H), priority: 9, dueToCompany: 'Zeta Contracting Co' }, BC)),
@@ -67,6 +70,8 @@ async function toList(c){
 }
 const ids = c => c.ev(() => [...document.querySelectorAll('#gc-leads-hub table.gcl-lc tr[data-gcl-id]')].map(r => r.getAttribute('data-gcl-id')));
 const cellTxt = (c, id, col) => c.ev(([id, col]) => { const r = document.querySelector('#gc-leads-hub tr[data-gcl-id="' + id + '"] td.c-' + col); return r ? r.innerText.trim() : null; }, [id, col]);
+/* ⋯ More → ⌛ Expired bids (a toggle: on, then off again) — past-due bids live there since LEADPASTDUE */
+const expiredToggle = async c => { const p = c.page(); await mclick(p, '#gc-leads-hub [data-gclu-more]'); await sleep(300); const ok2 = await mclick(p, '#gc-leads-hub [data-gclu-exp]'); await sleep(800); return ok2; };
 const drawerOpen = c => c.ev(() => { const d = document.getElementById('gcl-drawer'); return !!(d && d.offsetParent !== null); });
 /* the harness's React UMD load race (react-dom before its scheduler; seen on base builds too) is not the page's error */
 const errsOf = c => c.errs.filter(e => !/ResizeObserver/.test(e) && !/unstable_scheduleCallback.*react-dom\.production/.test(e));
@@ -81,28 +86,38 @@ try {
      on the base build): wait for the whole made-up list */
   await waitFor(A, () => window._gcLeadsHubKit.all().length >= 568 && document.querySelector('#gc-leads-hub tr[data-gcl-id="L_lib2"]'), null, 120000, 1000);
   const heads = await A.ev(() => [...document.querySelectorAll('#gc-leads-hub table.gcl-lc thead th')].map(t => t.getAttribute('data-gcl-lsort') || (t.classList.contains('gcl-tc') ? '🗑' : '?')));
-  ok(JSON.stringify(heads) === JSON.stringify(['name', 'due', 'prio', 'bidto', 'stage', '🗑']), 'columns: Lead | Due | Priority | Bid to | Status | 🗑', heads);
+  ok(JSON.stringify(heads) === JSON.stringify(['name', 'due', 'prio', 'bidto', 'role', 'src', 'stage', 'who', 'dist', '🗑']), 'columns: Lead | Due | Priority | Bid to | Prime / Sub | Source | Stage | Assigned | Distance | 🗑', heads);
   const lbl = await A.ev(() => [...document.querySelectorAll('#gc-leads-hub table.gcl-lc thead th')].map(t => t.innerText.trim()));
-  ok(/^Lead/.test(lbl[0]) && /^Due ▲/.test(lbl[1]) && /^Priority/.test(lbl[2]) && /^Bid to/.test(lbl[3]) && /^Status/.test(lbl[4]), 'header labels; Due is the sort (▲)', lbl);
+  ok(/^Lead/.test(lbl[0]) && /^Due ▲/.test(lbl[1]) && /^Priority/.test(lbl[2]) && /^Bid to/.test(lbl[3]) && /^Prime \/ Sub/.test(lbl[4]) && /^Source/.test(lbl[5]) && /^Stage/.test(lbl[6]) && /^Assigned/.test(lbl[7]) && /^Distance/.test(lbl[8]) && lbl.filter(x => /▲|▼/.test(x)).length === 1, 'header labels; Due is the sort (▲)', lbl);
   let order = await ids(A);
   ok(order.length === 60, 'the first 60 rows only (600+ leads)', order.length);
-  ok(await A.ev(() => /Show \d+ more/.test((document.querySelector('#gc-leads-hub [data-gcl-more="list"]') || {}).innerText || '')), '… then "Show more"');
-  ok(JSON.stringify(order.slice(0, 7)) === JSON.stringify(['L_over', 'L_soon', 'L_lib1', 'L_lib2', 'L_lib3', 'L_prime', 'L_later']), 'default sort: due date soonest first', order.slice(0, 8));
+  ok(await A.ev(() => /Show \d+ more/.test((document.querySelector('#gc-leads-hub [data-gcl-more="ulist"]') || {}).innerText || '')), '… then "Show more"');
+  ok(JSON.stringify(order.slice(0, 6)) === JSON.stringify(['L_soon', 'L_lib1', 'L_lib2', 'L_lib3', 'L_prime', 'L_later']) && !order.includes('L_over'), 'default sort: due date soonest first; the past-due bid is off the list (LEADPASTDUE)', order.slice(0, 8));
   if (process.env.GC_DBG && !order.includes('L_lib2')) console.log('DBG', JSON.stringify(await A.ev(() => { const raw = window._gcLeadsHubKit.all().find(l => l.id === 'L_lib2'); return { raw, ui: window._gcLeadsHub.ui(), crm: ((window._crm || {}).leads || []).find(l => l.id === 'L_lib2') }; })), JSON.stringify(cloudLeads().find(l => l.id === 'L_lib2')));
-  const nameCell = await A.ev(() => { const td = document.querySelector('#gc-leads-hub tr[data-gcl-id="L_over"] td.c-name'); return td ? { b: td.querySelector('b').innerText, addr: (td.querySelector('.gcl-addr') || {}).innerText, badge: (td.querySelector('.gc-role') || {}).textContent } : null; });
-  ok(nameCell && /Demo Overdue Warehouse/.test(nameCell.b) && nameCell.addr === '1 Late Rd, Memphis' && /SUB/.test(nameCell.badge || ''), 'first column: name + address (+ the Prime/Sub badge)', nameCell);
+  const nameOf = id => A.ev(id => { const td = document.querySelector('#gc-leads-hub tr[data-gcl-id="' + id + '"] td.c-name'); return td ? { b: td.querySelector('b').innerText, addr: (td.querySelector('.gcl-addr') || {}).innerText, badge: (td.querySelector('.gc-role') || {}).textContent } : null; }, id);
+  const nameCell = await nameOf('L_soon');
+  ok(nameCell && /Demo Soon Clinic/.test(nameCell.b) && nameCell.addr === '2 Soon St, Bartlett' && /SUB/.test(nameCell.badge || ''), 'first column: name + address (+ the Prime/Sub badge)', nameCell);
   /* due colouring */
-  const due = await A.ev(() => Object.fromEntries(['L_over', 'L_soon', 'L_later', 'L_none'].map(id => { const td = document.querySelector('#gc-leads-hub tr[data-gcl-id="' + id + '"] td.c-due'); const s = td && td.querySelector('.gcl-due'); return [id, td ? { t: td.innerText.trim(), k: s ? s.getAttribute('data-due') : '', color: s ? getComputedStyle(s).color : '' } : null]; })));
-  ok(due.L_over && due.L_over.k === 'overdue' && due.L_over.color === 'rgb(185, 28, 28)', 'overdue: red', due.L_over);
+  const dueOf = ids2 => A.ev(ids2 => Object.fromEntries(ids2.map(id => { const td = document.querySelector('#gc-leads-hub tr[data-gcl-id="' + id + '"] td.c-due'); const s = td && td.querySelector('.gcl-due'); return [id, td ? { t: td.innerText.trim(), k: s ? s.getAttribute('data-due') : '', color: s ? getComputedStyle(s).color : '' } : null]; })), ids2);
+  const due = await dueOf(['L_soon', 'L_later', 'L_none']);
+  /* the past-due bid: ⋯ More → ⌛ Expired bids lists it (and only past-due ones), red, with its name, address, badge and Bid to */
+  ok(await expiredToggle(A), '⋯ More → ⌛ Expired bids');
+  const expIds = await ids(A), overCell = await nameOf('L_over'), dueOver = (await dueOf(['L_over'])).L_over, btOver = await cellTxt(A, 'L_over', 'bidto');
+  ok(expIds.includes('L_over') && !expIds.includes('L_soon'), '⌛ Expired bids: the past-due bid is there (the others are not)', expIds.slice(0, 5));
+  ok(overCell && /Demo Overdue Warehouse/.test(overCell.b) && overCell.addr === '1 Late Rd, Memphis' && /SUB/.test(overCell.badge || ''), '… name + address (+ the Prime/Sub badge)', overCell);
+  ok(dueOver && dueOver.k === 'overdue' && dueOver.color === 'rgb(185, 28, 28)', 'overdue: red', dueOver);
+  ok(btOver === 'Solo Late Construction Inc', '… Bid to: its one GC by name', btOver);
+  await expiredToggle(A);
+  ok((await ids(A))[0] === 'L_soon', '⌛ Expired off again: back to the open leads');
   ok(due.L_soon && due.L_soon.k === 'soon' && due.L_soon.color === 'rgb(180, 83, 9)' && /\d(a|p)$|\d:\d\d(a|p)$/.test(due.L_soon.t), 'due within 3 days: amber (with its time)', due.L_soon);
   ok(due.L_later && due.L_later.k === 'later', 'due later: plain', due.L_later);
   /* bid to */
-  const bt = {}; for (const id of ['L_over', 'L_soon', 'L_lib1', 'L_lib2', 'L_lib3', 'L_prime']) bt[id] = await cellTxt(A, id, 'bidto');
-  ok(bt.L_over === 'Solo Late Builders Inc' && bt.L_soon === 'A & B Construction Co., Inc.', 'Bid to: one GC → its name', bt);
+  const bt = {}; for (const id of ['L_soon', 'L_lib1', 'L_lib2', 'L_lib3', 'L_prime']) bt[id] = await cellTxt(A, id, 'bidto');
+  ok(bt.L_soon === 'A & B Construction Co., Inc.', 'Bid to: one GC → its name', bt);
   ok(bt.L_lib1 === '🏢 3 GCs' && bt.L_lib2 === '🏢 3 GCs' && bt.L_lib3 === '🏢 3 GCs', 'Bid to: one project, three GCs on separate leads → "3 GCs" on each', bt);
   ok(bt.L_prime === 'Memphis-Shelby County Schools', 'Bid to: a prime bid → the owner', bt.L_prime);
   const gtitle = await A.ev(() => document.querySelector('#gc-leads-hub tr[data-gcl-id="L_lib1"] td.c-bidto').title);
-  ok(/A & B Construction/.test(gtitle) && /Sample Builders/.test(gtitle) && /Demo General Contractors/.test(gtitle), '… hover lists the three names', gtitle);
+  ok(/A & B Construction/.test(gtitle) && /Sample Construction/.test(gtitle) && /Demo General Contractors/.test(gtitle), '… hover lists the three names', gtitle);
   await mclick(pa, '#gc-leads-hub tr[data-gcl-id="L_lib1"] [data-gcl-gcs]'); await sleep(400);
   const gp = await A.ev(() => { const p = document.getElementById('gcl-lprio-pop'); return p ? [...p.querySelectorAll('li')].map(x => x.textContent) : null; });
   ok(gp && gp.length === 3 && !(await drawerOpen(A)), '… a tap lists them too (and does not open the lead)', gp);
@@ -122,7 +137,7 @@ try {
   order = await ids(A);
   ok(/^LF/.test(order[0]) && !order.includes('L_none'), 'Due ▼: latest first, leads with no due still last', order.slice(0, 3));
   await mclick(pa, '#gc-leads-hub th[data-gcl-lsort="due"]'); await sleep(600);
-  ok((await ids(A))[0] === 'L_over' && (await A.ev(() => window._gcLeadsHub.ui().lsort)) === 'due', 'back to Due ▲');
+  ok((await ids(A))[0] === 'L_soon' && (await A.ev(() => window._gcLeadsHub.ui().lsort)) === 'due', 'back to Due ▲');
   /* performance: a redraw with 600+ leads */
   const tms = await A.ev(() => { const t = []; for (let i = 0; i < 5; i++) { const t0 = performance.now(); window._gcLeadsHub.redraw(); t.push(performance.now() - t0); } return t.sort((a, b) => a - b)[2]; });
   ok(tms < 120, 'a redraw of the list with 568 leads stays small (median ' + Math.round(tms) + ' ms)', tms);
@@ -134,7 +149,7 @@ try {
   let pl = null; for (let i = 0; i < 30 && !pl; i++) { await sleep(500); const l = cloudLeads().find(x => x.id === 'L_lib2'); if (l && l.priority === 7) pl = l; }
   ok(!!pl, 'priority 7 saved on that lead in the cloud');
   ok(JSON.stringify(cloudLeads().filter(l => l.priority).map(l => l.id).sort()) === JSON.stringify(savesBefore.concat(['L_lib2']).sort()), '… and on no other lead');
-  ok(/P7/.test(await cellTxt(A, 'L_lib2', 'prio')), 'the chip shows P7');
+  ok((await cellTxt(A, 'L_lib2', 'prio')) === '7', 'the chip shows 7', await cellTxt(A, 'L_lib2', 'prio'));
 
   /* ── B: the office, a second computer (open before the delete) ── */
   const B = await computer('B', { build });
@@ -142,10 +157,12 @@ try {
   ok(!!(await toList(B)), 'B (office): the list is drawn');
   await waitFor(B, () => window._gcLeadsHubKit.all().length >= 567, null, 120000, 1000);
   ok(await B.ev(() => document.querySelectorAll('#gc-leads-hub tr[data-gcl-id] .gcl-del').length > 0), 'the office sees the 🗑');
-  ok((await ids(B)).includes('L_over'), 'B shows the overdue lead before the delete');
+  await expiredToggle(B);
+  ok((await ids(B)).includes('L_over'), 'B (⌛ Expired bids) shows the past-due lead before the delete');
 
   /* ── delete ── */
   await A.page().bringToFront();
+  await expiredToggle(A);   /* the past-due lead is deleted from ⌛ Expired bids */
   ok(await A.ev(() => document.querySelectorAll('#gc-leads-hub tr[data-gcl-id]').length === document.querySelectorAll('#gc-leads-hub tr[data-gcl-id] td.gcl-tc .gcl-del').length), 'admin: a 🗑 at the end of every row');
   await mclick(pa, '#gc-leads-hub tr[data-gcl-id="L_over"] .gcl-del'); await sleep(400);
   const q = await pa.locator('#gcl-delq').innerText().catch(() => '');
@@ -163,6 +180,7 @@ try {
   ok(gone, 'deleted the CRM way: off the cloud list, a tombstone written (gc_tombstones leads:L_over)', { inCloud: inCloud('L_over'), tomb: tomb('L_over') });
   let bGone = null; for (let i = 0; i < 40 && !bGone; i++) { await sleep(1000); bGone = await B.ev(() => !document.querySelector('#gc-leads-hub tr[data-gcl-id="L_over"]') && !((window._crm && window._crm.leads) || []).some(l => l && l.id === 'L_over')); }
   ok(!!bGone, 'the second computer (B): gone without a reload');
+  await expiredToggle(A);   /* back to the open leads for the Undo */
   /* Undo */
   ok((await ids(A)).includes('L_later'), 'a second lead (Demo Later Office) on the list …');
   ok(await mclick(pa, '#gc-leads-hub tr[data-gcl-id="L_later"] .gcl-del'), '… its 🗑'); await sleep(300);
@@ -180,7 +198,7 @@ try {
   await B.page().reload(); await sleep(12000); await toList(B);
   await sleep(8000);
   ok(!(await ids(A)).includes('L_over') && !(await A.ev(() => ((window._crm && window._crm.leads) || []).some(l => l && l.id === 'L_over'))), 'A after a reload: still gone');
-  ok(!(await ids(B)).includes('L_over'), 'B after a reload: still gone');
+  ok(!(await ids(B)).includes('L_over') && !(await B.ev(() => ((window._crm && window._crm.leads) || []).some(l => l && l.id === 'L_over'))), 'B after a reload: still gone');
   ok(!inCloud('L_over'), 'the cloud: still gone after both reloads');
   ok((await ids(A)).includes('L_later') && (await ids(B)).includes('L_later'), 'the lead brought back by Undo is on both computers after the reload');
   ok(await A.ev(() => window._gcLeadsHub.ui().lsort === 'due'), 'the list sort is remembered');
@@ -199,6 +217,8 @@ try {
   /* ── M: the estimator, on a phone ── */
   const M = await computer('M', { build, mobile: true });
   await signIn(M, 'gmiller@grayco-cs.com', 12000);
+  /* a phone opens GrayCo Field; the estimator picks ☰ More → 🖥 Desk view (this open only) to reach the Leads list */
+  await M.ev(() => { try { window._gcChooseView('desk'); } catch (e) {} }); await sleep(1500);
   ok(!!(await toList(M)), 'phone (estimator): the list is drawn');
   const pm = M.page();
   const lay = await M.ev(() => {
@@ -207,11 +227,11 @@ try {
     if (!r) return { none: true, ids: [...document.querySelectorAll('#gc-leads-hub tr[data-gcl-id]')].map(x => x.getAttribute('data-gcl-id')).slice(0, 5) };
     const nb = r.querySelector('td.c-name').getBoundingClientRect(), tb = r.querySelector('.gcl-del').getBoundingClientRect();
     return { head: vis(t.querySelector('thead')), name: vis(r.querySelector('td.c-name')), due: vis(r.querySelector('td.c-due')), badge: vis(r.querySelector('.gc-role')), trash: vis(r.querySelector('.gcl-del')),
-      prio: vis(r.querySelector('td.c-prio')), bidto: vis(r.querySelector('td.c-bidto')), stage: vis(r.querySelector('td.c-stage')), trashRight: tb.left > nb.left + nb.width * 0.5,
+      prio: vis(r.querySelector('td.c-prio')), bidto: vis(r.querySelector('td.c-bidto')), stage: vis(r.querySelector('td.c-stage')), others: ['role', 'src', 'who', 'dist'].some(k => vis(r.querySelector('td.c-' + k))), trashRight: tb.left > nb.left + nb.width * 0.5,
       scrollX: document.documentElement.scrollWidth - document.documentElement.clientWidth, rowW: r.getBoundingClientRect().width, vw: innerWidth };
   });
-  ok(lay && !lay.head && lay.name && lay.due && lay.badge && lay.trash && lay.trashRight, 'phone: one card per lead — name, address, Due, badge, 🗑 at the right', lay);
-  ok(lay && !lay.prio && !lay.bidto && !lay.stage, 'phone: the other columns are hidden', lay);
+  ok(lay && !lay.head && lay.name && lay.due && lay.prio && lay.badge && lay.trash && lay.trashRight, 'phone: one card per lead — name, address, Due, Priority (LEADSUI), badge, 🗑 at the right', lay);
+  ok(lay && !lay.bidto && !lay.stage && !lay.others, 'phone: the other columns are hidden', lay);
   ok(lay && lay.scrollX <= 1 && lay.rowW <= lay.vw, 'phone: no sideways scroll', lay);
   if (SHOTS) { await pm.evaluate(() => { document.querySelector('#gc-leads-hub table.gcl-lc').scrollIntoView({ block: 'start' }); }); await sleep(500); await pm.screenshot({ path: SHOTS + '/leadcols_phone.png' }); }
   await mclick(pm, '#gc-leads-hub tr[data-gcl-id="L_soon"] .gcl-del'); await sleep(400);

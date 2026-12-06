@@ -552,12 +552,14 @@ function decorateDesk(ctx){
 /* ── the job header chip: "Data 80% · 3 missing" ── */
 function chipText(pid){ var r = checkOne(pid); return r ? J.chip(r) : ''; }
 function headerEl(){
-  var p = W._gcOpenProject; if (!p || !p.id || low(lsGet('grayco_view')) !== 'projects') return null;
+  var p = W._gcOpenProject; if (p && p.id && !s(p.name)) p = proj(p.id) || p;   /* patch JOBTOP2: the CRM first records the open job as { id } only */
+  if (!p || !p.id || low(lsGet('grayco_view')) !== 'projects') return null;
   var m = D.querySelector('main'); if (!m) return null;
   var name = s(p.name); if (!name) return null;
   var hs = [].slice.call(m.querySelectorAll('h1,h2,h3')).filter(function(h){ return h.getClientRects().length && s(h.textContent).indexOf(name) >= 0 && !h.closest('#gc-df-ov,.gc-df-chipw'); });
   return hs[0] || null;
 }
+W._gcDfChipPaint = function(){ try { mountChip(); } catch (e) {} };   /* patch JOBTOP2 */
 function mountChip(){
   var h = headerEl(), cur = D.querySelector('.gc-df-chipw');
   if (!h) { if (cur) cur.remove(); return; }

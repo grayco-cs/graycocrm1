@@ -452,6 +452,7 @@ var TOPCSS = '.gc-jobhead .gc-toprow{display:flex!important;flex-wrap:wrap!impor
   + '.gc-jobhead ._gcJobMailBtn{margin:6px 0!important}'
   + '.gc-jobhead .gc-bp-topbtn{background:#fff;color:#0b1a2e;border:1px solid #d5dbe5}.gc-jobhead .gc-bp-topbtn:hover{background:#f8fafc}.gc-jobhead .gc-bp-topbtn:focus-within{outline:2px solid #2563eb;outline-offset:1px}'
   + '@media (max-width:700px){.gc-jobhead{flex-wrap:wrap!important;gap:8px!important}.gc-jobhead>.gc-toprow-col{flex:1 1 100%!important;text-align:left!important}.gc-jobhead .gc-toprow{justify-content:flex-start!important}}';
+W._gcBpTopRowPaint = function(){ try { var op = W._gcOpenProject; topRow(op && op.id ? String(op.id) : ''); } catch (e) {} };   /* patch JOBTOP2: JOBTOP's dress() runs it when the header first appears */
 function topRow(pid){
   var up = D.getElementById('gc-bp-up'), ar = D.getElementById('gc-bp-arcbtn'), ed = null, main = pid && D.querySelector('main');
   if (main) { var bs = main.getElementsByTagName('button'); for (var i = 0; i < bs.length && i < 160; i++) if (/^\s*(✏️\s*)?Edit Project\s*$/.test(bs[i].textContent || '')) { ed = bs[i]; break; } }

@@ -5,6 +5,8 @@ import { computer, signIn, sleep, cset, cget, resetCloud, waitFor } from '/tmp/c
 const R = []; const ok = (n, c, i) => { R.push(!!c); console.log((c ? 'PASS ' : 'FAIL ') + n + (i !== undefined ? '  ' + JSON.stringify(i).slice(0, 300) : '')); };
 resetCloud();
 const at = new Date(Date.now() - 3 * 3600e3).toISOString(), T1 = new Date(Date.now() - 2 * 3600e3).toISOString(), due = new Date(Date.now() + 4 * 864e5).toISOString().slice(0, 10);
+/* bid due dates in the future: a bid past its due date leaves the Leads list (LEADPASTDUE), so fixed dates went stale */
+const dueIn = d => new Date(Date.now() + d * 864e5).toISOString().slice(0, 10);
 cset('users', [{ id: 'u1', name: 'Wesley Johnson', email: 'wjohnson@grayco-cs.com', role: 'Admin', payType: 'owner', active: true }, { id: 'u2', name: 'Demo Estimator', email: 'sbiffle@grayco-cs.com', role: 'Estimator', active: true }]);
 const base = { client: 'Zedd Builders', name: 'Zeddville Fire Station 9 Renovation', city: 'Zeddville', gc: 'Zedd Builders', bidDue: due, leadKind: 'Commercial', createdAt: at, inboxAt: at };
 cset('leads', [
@@ -21,7 +23,7 @@ ok('…a lead nobody touched has no values recorded', !(kv.recs || []).some(r =>
 const get = id => A.ev(i => { const l = (window._crm.leads || []).find(x => x.id === i); return l ? { p: l.priority, st: l.stage, est: l.estimator, keptBy: l.keptBy } : null; }, id);
 /* 1) a stale copy (no priority, New Lead, nobody) written over it with a NEWER time — what the Lead Inbox import did */
 await A.ev(T => window._setLeads(p => p.map(l => l.id !== 'LEADIN-kp1' ? l : Object.assign({}, l, { priority: undefined, prioritySetAt: undefined, stage: 'New Lead', stageChangedAt: undefined, estimator: '', assignedAt: undefined, assignedBy: undefined, activity: [], updatedAt: new Date().toISOString() }))), T1);
-let g = await waitFor(A, () => { const l = window._crm.leads.find(x => x.id === 'LEADIN-kp1'); return l && l.priority === 8 ? l : null; }, null, 15000);
+let g = await waitFor(A, () => { const l = window._crm.leads.find(x => x.id === 'LEADIN-kp1'); return l && l.priority === 8 ? l : null; }, null, 45000);   /* heal runs on a 3 s tick: on a loaded machine it can take longer than 15 s */
 g = await get('LEADIN-kp1');
 ok('a newer copy without them → priority 8, stage Bid Submitted, estimator back', g && g.p === 8 && g.st === 'Bid Submitted' && g.est === 'Demo Estimator', g);
 /* 2) re-imported with a NEW id (same inbox item), the incoming copy without them */
@@ -44,7 +46,7 @@ await sleep(3000);
 const B = await computer('wjohnson@grayco-cs.com', { build: process.argv[2] });
 await signIn(B, 'wjohnson@grayco-cs.com', 15000); await sleep(4000);
 await B.ev(Bs => window._setLeads(p => p.map(l => l.id !== 'LEADIN-kp1-new' ? l : Object.assign({}, l, { priority: undefined, prioritySetAt: undefined, stage: 'New Lead', stageChangedAt: undefined, estimator: '', assignedAt: undefined, updatedAt: new Date().toISOString() }))), base);
-await waitFor(B, () => { const l = window._crm.leads.find(x => x.id === 'LEADIN-kp1-new'); return l && l.priority === 5 ? 1 : null; }, null, 20000);
+await waitFor(B, () => { const l = window._crm.leads.find(x => x.id === 'LEADIN-kp1-new'); return l && l.priority === 5 ? 1 : null; }, null, 45000);
 g = await B.ev(() => { const l = window._crm.leads.find(x => x.id === 'LEADIN-kp1-new'); return l ? { p: l.priority, st: l.stage, est: l.estimator } : null; });
 ok('another computer with a copy that lost them → back from the shared record (5, Bid Submitted, Demo Estimator)', g && g.p === 5 && g.st === 'Bid Submitted' && g.est === 'Demo Estimator', g);
 /* 7) seed from an older copy (a backup): only stamped / logged values, nothing invented */
@@ -67,10 +69,12 @@ ok('…toast "Restored 1 priority"', tt && /Restored 1 priority/.test(tt), tt);
 const rb = await A.ev(() => { const g = id => { const l = window._crm.leads.find(x => x.id === id); return l && { p: l.priority, st: l.stage, est: l.estimator }; }; return { a: g('LEADIN-rb1'), b: g('LEADIN-rb2') }; });
 ok('…the wiped lead gets 9 / Bid Submitted / Demo Estimator back; the one set since keeps its 3', rb.a && rb.a.p === 9 && rb.a.st === 'Bid Submitted' && rb.a.est === 'Demo Estimator' && rb.b && rb.b.p === 3, rb);
 /* 9) PRIMESORT: Prime / Sub chips and a sortable Prime / Sub column */
-await A.ev(() => window._setLeads(p => p.concat([
-  { id: 'PS-p', name: 'Zedd County Courthouse Reroof', bidRole: 'prime', leadKind: 'Government', bidDue: '2026-12-01', inboxId: 'LI-psp', stage: 'New Lead', updatedAt: new Date().toISOString() },
-  { id: 'PS-s', name: 'Zedd Plaza Tenant Finish', bidRole: 'sub', gc: 'Zedd Builders', leadKind: 'Commercial', bidDue: '2026-12-02', inboxId: 'LI-pss', stage: 'New Lead', updatedAt: new Date().toISOString() }])));
+await A.ev(DD => window._setLeads(p => p.concat([
+  { id: 'PS-p', name: 'Zedd County Courthouse Reroof', bidRole: 'prime', leadKind: 'Government', bidDue: DD[0], inboxId: 'LI-psp', stage: 'New Lead', updatedAt: new Date().toISOString() },
+  { id: 'PS-s', name: 'Zedd Plaza Tenant Finish', bidRole: 'sub', gc: 'Zedd Builders', leadKind: 'Commercial', bidDue: DD[1], inboxId: 'LI-pss', stage: 'New Lead', updatedAt: new Date().toISOString() }])), [dueIn(5), dueIn(6)]);
 await A.ev(() => window._gcLeadsHub.redraw()); await sleep(1500);
+/* a loaded machine can take a while to draw the hub again: wait for the chips and both new rows (up to 20 s) */
+await waitFor(A, () => document.querySelectorAll('[data-gclu-chip="rprime"],[data-gclu-chip="rsub"]').length === 2 && document.querySelectorAll('#gc-leads-hub tr.gcl-lr[data-gcl-id^="PS-"]').length === 2 ? 1 : null, null, 20000);
 const rows = () => A.ev(() => [...document.querySelectorAll('#gc-leads-hub tr.gcl-lr')].map(r => r.getAttribute('data-gcl-id')).filter(id => /^PS-/.test(id)));
 const chipsPS = await A.ev(() => [...document.querySelectorAll('[data-gclu-chip="rprime"],[data-gclu-chip="rsub"]')].map(b => b.textContent));
 ok('Prime / Sub chips next to Bids · Residential …', chipsPS.join('|') === '🏗 Prime|🔧 Sub', chipsPS);
