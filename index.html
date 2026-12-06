@@ -229783,7 +229783,14 @@ W._gcCleanName = clean;
 
 /* ── names: trimmed on load and on save ── */
 var FIELDS = { users: ['name'], projects: ['pm', 'pmName', 'owner', 'broughtInBy', 'createdBy'], leads: ['pm', 'pmName', 'owner', 'broughtInBy', 'createdBy'] };
+function noSeedDup(list){   /* WKR-NONAMES seed-gives-way */   /* the admin's built-in seed (_seed) gives way to their real record (same e-mail) */
+  if (!list.some(function(u){ return u && u._seed; })) return list;
+  var real = {}; list.forEach(function(u){ if (u && !u._seed && u.email) real[String(u.email).toLowerCase().trim()] = 1; });
+  var out = list.filter(function(u){ return !(u && u._seed && real[String(u.email || '').toLowerCase().trim()]); });
+  return out.length === list.length ? list : out;
+}
 function cleanList(key, list){
+  if (key === 'users' && Array.isArray(list)) list = noSeedDup(list);
   var f = FIELDS[key]; if (!f || !Array.isArray(list)) return list;
   var out = null;
   for (var i = 0; i < list.length; i++) {
