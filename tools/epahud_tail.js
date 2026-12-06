@@ -516,8 +516,9 @@ function tick(){
   try { var op = W._gcOpenProject; if (op && op.id && D.getElementById('gc-jd')) portalLog(proj(op.id)); } catch (e) {}
 }
 SI.call(W, tick, 2500); ST.call(W, tick, 1500);
-/* __GC_PATCH_EPFIELD__ (tools/patch_EPFIELD.py): QUIET skips the 2.5 s tick above while GrayCo Field home is on a phone, and that tick paints Field home's "Needs you · 📑 papers" card — so it is repainted here every 6 s (a slow timer QUIET leaves alone), only while Field home is on screen; an unchanged card is not touched */
-SI.call(W, function(){ try { if (signedIn() && D.querySelector('#_gcJobPick.gc-fh .fh-wrap')) fieldPaint(); } catch (e) {} }, 6000);
+/* __GC_PATCH_EPFIELD__ (tools/patch_EPFIELD.py): QUIET skips the 2.5 s tick above while GrayCo Field home is on a phone, and that tick paints Field home's "Needs you · 📑 papers" card — so it is repainted here every 6 s (a slow timer QUIET leaves alone), only while Field home is on screen; an unchanged card is not touched; v2: the card is painted at once when it is missing from Field home, otherwise refreshed at most every 30 s (building it costs ~350 ms on a slow phone) */
+var epFieldAt = 0;
+SI.call(W, function(){ try { if (!signedIn()) return; var home = D.querySelector('#_gcJobPick.gc-fh .fh-wrap'); if (!home) return; var box = D.getElementById('gc-ep-field'), now = Date.now(); if (box && box.parentElement === home && now - epFieldAt < 30000) return; epFieldAt = now; fieldPaint(); } catch (e) {} }, 6000);
 ST.call(W, sweep, 45000); SI.call(W, sweep, 300000); SI.call(W, pullCerts, 180000); SI.call(W, pullLevels, 300000); SI.call(W, addTemplates, 10000);
 W._gcEpaHud = { fields: fields, autofill: autofill, dueHtml: dueHtml, dueOf: dueOf, toSend: toSend, cardTop: cardTop, sendBtn: sendBtn, action: action, menu: menu, sendVia: sendVia, filed: filed, log: log,
   facts: facts, saveFacts: saveFacts, sweep: sweep, wanted: wanted, fieldPaint: fieldPaint, mine: mine, schedCheck: schedCheck, problems: problems, crewLine: crewLine, seedDrafts: seedDrafts, addTemplates: addTemplates,
