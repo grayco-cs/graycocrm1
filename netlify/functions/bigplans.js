@@ -9,6 +9,7 @@
 //   POST { action: 'archive-built', archiveId, md5, size } · { action: 'archive-verify', archiveId, md5, size [, driveFileId] }
 //   POST { action: 'move', id [, where:'download'] } · { action: 'move-verify', id, md5, size } · { action: 'settings', autoMoveDays }
 'use strict';
+require('./_lib/pause').install();   /* data-entry mode: every outbound send is checked here first */
 const L = require('./_lib/bigplans.js');
 function s(v){ return v == null ? '' : String(v).trim(); }
 const ORIGINS = ['https://crm.grayco-cs.com', 'https://graycocrm1.netlify.app'];

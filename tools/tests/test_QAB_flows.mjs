@@ -23,7 +23,10 @@ cset('projects', [
   { id: 'C1', name: 'Conzz Smith deck', client: 'Conzz Smith', status: 'active', type: 'Residential Reno', contract: 77777, companyId: 'construction', createdAt: iso(9), updatedAt: iso(1) },
   { id: 'C2', name: 'Conzz Fire rebuild', client: 'Conzz Burns', status: 'active', type: 'Fire Damage', notes: 'smoke damage rebuild', contract: 55555, createdAt: iso(9), updatedAt: iso(1) },
   { id: 'E1', name: 'Envzz Tile asbestos', client: 'Envzz Tile', status: 'active', type: 'Environmental', companyId: 'environmental', notes: '9x9 floor tile, suspect asbestos, house built 1958', createdAt: iso(4), updatedAt: iso(0.4) }]);
-cset('leads', [{ id: 'LC1', name: 'Conzz roof lead', client: 'Conzz Roofer', type: 'Roofing', stage: 'New Lead', createdAt: iso(1), updatedAt: iso(1) },
+/* LC1 came in an hour ago: LEADWATCH (owner 11/19, b5f6d31) lets a lead AT RISK (no PM 4 h after it came in …) through every company's
+   Leads page on purpose ("the company filter never hides one"); a day-old unassigned lead is at risk, so it showed on Mitigation's page.
+   An hour-old lead is not at risk, so the company filter alone decides where it shows (what M1 / M7 check). */
+cset('leads', [{ id: 'LC1', name: 'Conzz roof lead', client: 'Conzz Roofer', type: 'Roofing', stage: 'New Lead', createdAt: iso(0.04), updatedAt: iso(0.04) },
   /* arrived from the website a minute ago: no company of its own */
   { id: 'LW1', name: 'Zedd flood — burst pipe', client: 'Zedd Flood', type: 'Water Damage', emergency: true, urgency: 'Emergency', source: 'website', websiteForm: true, message: 'pipe burst in the basement, water everywhere', phone: '9015550199', stage: 'New Lead', createdAt: iso(0.001), updatedAt: iso(0.001) }]);
 cset('invs', [{ id: 'IC1', type: 'client', pid: 'C1', client: 'Conzz Smith', invNum: '7001', amt: 7777, date: day(5), dueDate: day(-10), status: 'sent' }]);
@@ -64,9 +67,13 @@ const st = await A.ev(() => ({ p: (window._crm.projects.find(x => x.id === 'MZ1'
 ok('M2 a job and a lead made here while Mitigation is picked are filed under Mitigation', st.p === 'mitigation' && st.l === 'mitigation', st);
 
 /* the owner's home (desk app) with Mitigation picked: its job list is Mitigation's */
-await A.ev(() => window._gcRA.open && window._gcRA.open()); await sleep(1800);
-const dk = await A.ev(() => (document.getElementById('gc-ra-desk') || {}).innerText || '');
-ok('M2 the owner\'s home (desk) with Mitigation picked: All jobs = Mitigation\'s (no Conzz / Envzz job)', /All jobs/.test(dk) && /Zedd Ross basement/.test(dk) && !/Conzz Smith deck|Conzz Fire rebuild|Envzz Tile asbestos/.test(dk), dk.split('\n').filter(x => /zz|Zedd|All jobs/.test(x)).slice(0, 8));
+/* DESKALL (owner 11/13: "computers should open to desk and have the desktop"): on a computer every role, the owner too, gets the
+   regular CRM — the role-app desk home (#gc-ra-desk, with its "All jobs" card) no longer opens there. The owner's desk job list is
+   the CRM's Projects page: with Mitigation picked it lists Mitigation's job and no Construction / Environmental job. */
+const raOpened = await A.ev(() => !!(window._gcRA.open && window._gcRA.open())); await sleep(1800);
+await A.ev(() => { try { window._gcRA.hide && window._gcRA.hide(); } catch (e) {} window._setView('projects'); }); await sleep(2500);
+const dk = await A.ev(() => (document.querySelector('#root main') || document.body).innerText || '');
+ok('M2 the owner\'s desk with Mitigation picked: no role-app desk home (DESKALL); the Projects job list = Mitigation\'s (no Conzz / Envzz job)', !raOpened && /Zedd Ross basement/.test(dk) && !/Conzz Smith deck|Conzz Fire rebuild|Envzz Tile asbestos/.test(dk), { raOpened, lines: dk.split('\n').filter(x => /zz|Zedd/.test(x)).slice(0, 8) });
 await A.ev(() => { const b = document.querySelector('#gc-ra-desk [data-ra-a="full"]'); b && b.click(); window._gcRA.hide && window._gcRA.hide(); }); await sleep(800);
 
 const dfj = await A.ev(() => { const r = window._gcDataFull && window._gcDataFull.all(); return r ? r.jobs.map(j => j.pid) : null; });

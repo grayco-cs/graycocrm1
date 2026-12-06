@@ -12,6 +12,7 @@
                                        Field notice + push. Never an e-mail.
    ========================================================================== */
 'use strict';
+require('./_lib/pause').install();   /* data-entry mode: every outbound send is checked here first */
 const PG = require('./_lib/poguard.js');
 function s(v){ return v == null ? '' : String(v).trim(); }
 function low(v){ return s(v).toLowerCase(); }

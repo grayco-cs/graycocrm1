@@ -1,4 +1,5 @@
 'use strict';
+require('./_lib/pause').install();   /* data-entry mode: every outbound send is checked here first */
 /* GrayCo — patch PORTALJOB: 👤 What the customer sees, for ALL of a customer's jobs (the customer's pick) — read by the CRM's editor
    (✏️ Edit portal and the job's 🏠 Customer portal sheet). The job-only picks live on the project (project.portalOverrides, saved by the
    CRM like any other person's edit); the rule is netlify/functions/_lib/portalcfg.js.

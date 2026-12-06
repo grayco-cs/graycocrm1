@@ -4,6 +4,7 @@
 // A background function (up to 15 minutes): started only by bigplans.js (a person's 📦 Move) or the nightly run, with a signature
 // made from the server's own key — nothing else can start it.
 'use strict';
+require('./_lib/pause').install();   /* data-entry mode: every outbound send is checked here first */
 const L = require('./_lib/bigplans.js');
 exports.handler = async function(event){
   let b = {}; try { b = JSON.parse((event && event.body) || '{}') || {}; } catch (e) { b = {}; }
