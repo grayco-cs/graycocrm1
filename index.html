@@ -269043,6 +269043,7 @@ function wrapPull(){
     try {
       var m = String((init && init.method) || 'GET').toUpperCase(), url = typeof input === 'string' ? input : (input && input.url) || '';
       if ((m === 'POST' || m === 'PATCH') && /\/rest\/v1\/gc_kv/.test(url) && init && typeof init.body === 'string' && init.body.length < 15000000 && KRX.test(init.body)) {
+        if (!LEDGER_OK && !LEDGER_GAVEUP && signedIn()) { var self = this; return ledgerReady().then(function(){ return w.call(self, input, init); }); }   /* WKR-ACCTSTICK */
         var b = JSON.parse(init.body), rows = Array.isArray(b) ? b : [b], ch = false;
         rows.forEach(function(row){
           if (!row || !lk(row.key)) return; var v = row.value, txt = typeof v === 'string';
@@ -269084,7 +269085,8 @@ async function applyAll(){
       if (LSQ[L]) { var q = jparse(lsGet(L), null); if (Array.isArray(q)) { var gq = guard(L, q); if (gq !== q) { selfAt[L] = Date.now(); lsPut(L, JSON.stringify(gq)); SNAP[L] = snapOf(L, gq); n++; } } }
       if (typeof W.idbGet === 'function' && typeof W.idbSet === 'function') {
         var v = await (L === 'gcAcctRegister' && W._gcAc ? W._gcAc(L) : W.idbGet(L));
-        if (Array.isArray(v)) { var g = guard(L, v); if (g !== v) { selfAt[L] = Date.now(); await (L === 'gcAcctRegister' && W._gcAcW ? W._gcAcW(L, g) : W.idbSet(L, g)); n++; if (L === 'gcAcctRegister') { try { if (W._gcRegisterFlush) W._gcRegisterFlush(); } catch (e) {} } } }
+        if (Array.isArray(v)) { var g = guard(L, v); if (g !== v) { selfAt[L] = Date.now(); await (L === 'gcAcctRegister' && W._gcAcW ? W._gcAcW(L, g) : W.idbSet(L, g)); n++; try { if (typeof W._gcSyncDirty === 'function') W._gcSyncDirty([L]); } catch (e) {}   /* WKR-ACCTSTICK: and up to the cloud soon (a write during a pull was not news to the sync) */
+          if (L === 'gcAcctRegister') { try { if (W._gcRegisterFlush) W._gcRegisterFlush(); } catch (e) {} } } }
       }
     } catch (e) { warn(e); }
   }
@@ -269106,12 +269108,29 @@ function cloudPut(value){
     body: JSON.stringify({ key: KEY, value: value, updated_at: nowIso() }) }).then(function(r){ return !!(r && r.ok); }, function(){ return false; });
 }
 var pushing = false, pushT = 0, pulling = false;
+/* WKR-ACCTSTICK ledger-first */
+/* an upload of a protected list waits for this page's first read of the shared ledger: a computer back with a stale ledger
+   must not put its older decision over a newer one another computer made (up to 60 s while it is tried again; then as before) */
+var LEDGER_OK = false, LEDGER_GAVEUP = false, ledgerWait = null;
+function ledgerReady(){
+  if (LEDGER_OK || LEDGER_GAVEUP) return Promise.resolve();
+  if (ledgerWait) return ledgerWait;
+  var t0 = Date.now();
+  ledgerWait = new Promise(function(res){ (function again(){
+    if (LEDGER_OK) { ledgerWait = null; return res(); }
+    if (Date.now() - t0 > 60000) { LEDGER_GAVEUP = true; ledgerWait = null; return res(); }
+    if (!pulling) pull(true).catch(function(){});
+    later(again, 400);
+  })(); });
+  return ledgerWait;
+}
 function schedulePush(){ if (pushT) return; pushT = later(function(){ pushT = 0; push(); }, 1200); }
 async function push(){
   if (pushing || !DIRTY) return false; pushing = true;
   try {
     var c = await cloudGet(); if (c === undefined) { STATS.pushFail++; later(schedulePush, 8000); return false; }
     if (c.v && isObj(c.v.d) && mergeInto(DL, c.v.d)) { later(applyAll, 0); }
+    LEDGER_OK = true;   /* WKR-ACCTSTICK: this page has the shared ledger */
     prune(false);
     var ok = await cloudPut({ v: 1, at: nowIso(), d: DL });
     if (ok) { DIRTY = false; STATS.pushes++; saveLocal(); } else { STATS.pushFail++; later(schedulePush, 8000); }
@@ -269124,7 +269143,8 @@ async function pull(force){
     if (!force) { var p = await cloudGet('updated_at'); if (p === undefined || (p.at && p.at === CLOUD_AT)) return false; }
     var c = await cloudGet(); if (c === undefined) return false;
     CLOUD_AT = c.at; STATS.pulls++;
-    if (c.v && isObj(c.v.d) && mergeInto(DL, c.v.d)) { saveLocal(); await applyAll(); return true; }
+    if (c.v && isObj(c.v.d) && mergeInto(DL, c.v.d)) { LEDGER_OK = true; saveLocal(); await applyAll(); return true; }
+    LEDGER_OK = true;   /* WKR-ACCTSTICK: this page has the shared ledger */
     return false;
   } finally { pulling = false; }
 }
@@ -269252,7 +269272,9 @@ every(function(){ try { var f = W._gcUnionMerge; if (typeof f === 'function' && 
   Object.keys(LISTS).forEach(function(k){ if (k === 'invoices') return; var L = lk(k);
     if (LSQ[k]) { var q = jparse(lsGet(k), null); if (Array.isArray(q) && !SNAP[L]) SNAP[L] = snapOf(L, q); }
     else Promise.resolve(W.idbGet(k)).then(function(v){ if (Array.isArray(v) && !SNAP[L]) SNAP[L] = snapOf(L, v); }, function(){}); }); })(); })();
-later(function(){ if (signedIn()) pull(true).then(function(){ if (DIRTY) push(); }); }, 1500);
+/* WKR-ACCTSTICK: the first read of the shared ledger is not skipped when the sign-in was not back yet at 1.5 s (it waited for the
+   30 s timer, and this computer's older decisions were put on the lists it uploaded meanwhile) */
+(function first(n){ later(function(){ if (LEDGER_OK) return; if (signedIn()) pull(true).then(function(){ if (DIRTY) push(); }); else if (n < 60) first(n + 1); }, n ? 1000 : 1500); })(0);
 every(function(){ if (D.hidden || !signedIn()) return; if (DIRTY) push(); pull(false); }, 30000);
 try { D.addEventListener('visibilitychange', function(){ if (!D.hidden && signedIn()) later(function(){ pull(false); }, 800); }); } catch (e) {}
 var seedTries = 0;
@@ -269265,7 +269287,7 @@ W._gcDecide = decide;
 W._gcDecisions = {
   get: function(list, id){ var L = lk(list) || list; return id ? (DL[L] && DL[L][s(id)]) || null : DL[L] || null; },
   all: function(){ return DL; }, guard: guard, applyAll: applyAll, pull: pull, push: push, seed: seedFixes, settleSubQueue: settleSubQueue,
-  stats: function(){ var n = 0; Object.keys(DL).forEach(function(L){ Object.keys(DL[L]).forEach(function(id){ n += Object.keys(DL[L][id]).length; }); }); return Object.assign({ fields: n, dirty: DIRTY }, STATS); },
+  stats: function(){ var n = 0; Object.keys(DL).forEach(function(L){ Object.keys(DL[L]).forEach(function(id){ n += Object.keys(DL[L][id]).length; }); }); return Object.assign({ fields: n, dirty: DIRTY, ledger: LEDGER_OK ? 'read' : LEDGER_GAVEUP ? 'not read (gave up waiting)' : 'not read yet' }, STATS); },
   forget: function(list, id, f){ var L = lk(list) || list; if (DL[L] && DL[L][id]) { if (f) delete DL[L][id][f]; else delete DL[L][id]; dirty(); } },
   isPersonNow: function(list){ return personWindow(lk(list) || list); }
 };
