@@ -276,7 +276,7 @@ function isBidLead(l){
   if (l.websiteLead || l.textMessage || l.rsLeadId || /^(website|brain|portal|partner|referral)$/i.test(s(l.origin))) return false;
   if (s(l.inboxId) || s(l.bidRole) || s(l.dueToCompany) || s(l.bidNumber)) return true;
   if (/buildingconnected|planhub|constructconnect|isqft|bid\s*board|plan\s*room|schools|county|city of|state of|airport|government/i.test(s(l.source))) return true;
-  return /commercial|government/i.test(s(l.leadKind)) && !!s(l.bidDue);
+  return /commercial|industrial|government/i.test(s(l.leadKind)) && !!s(l.bidDue);
 }
 function liveLead(l){
   return l && l.id && !l.deleted && !l._deleted && !l.deletedAt && !l.archived && !l.mergedInto && !l.converted && !s(l.pid) && !/^(won|lost|dead)$/i.test(s(l.stage)) && !/converted|archived|merged/i.test(s(l.status));

@@ -17,6 +17,12 @@ import path from 'path';
 import vm from 'vm';
 import { fileURLToPath } from 'url';
 const require = createRequire(import.meta.url);
+/* a weekday 10 AM Central clock (Mon Dec 7 2026 16:00 UTC; time still moves): the staff (9 PM–7 AM) and customer (7 PM–7 AM CT)
+   quiet hours never hold a send, whatever hour the test runs (same pattern as test_AUTOPANEL.mjs) */
+const RealDate = Date, CLOCK_OFFSET = RealDate.parse('2026-12-07T16:00:00Z') - RealDate.now();
+class FakeDate extends RealDate { constructor(...a){ if (a.length) super(...a); else super(RealDate.now() + CLOCK_OFFSET); } static now(){ return RealDate.now() + CLOCK_OFFSET; } }
+FakeDate.parse = RealDate.parse; FakeDate.UTC = RealDate.UTC;
+globalThis.Date = FakeDate;
 const ROOT = path.resolve(process.argv[2] || path.join(path.dirname(fileURLToPath(import.meta.url)), '../..'));
 const FN = path.join(ROOT, 'netlify/functions');
 const MIRRORS = [process.argv[3], process.env.MIRROR, '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wUPG/mirror/rows.json',
@@ -68,11 +74,15 @@ const UVMAIL = [
 const NINE = ['Acoustical Ceilings', 'Drywall & Framing', 'Painting', 'Membrane Roofing', 'Doors, Frames & Hardware', 'Flooring', 'Toilet Accessories', 'Signage', 'Storefront & Glazing'];
 
 /* ── the fake world behind fetch() ── */
-function world(mails){
+/* o.mailOn: the estimator switched lead / bid e-mails back ON in his 🔔 profile (NOTIFYPROF 5723159, owner 12/1: by default an estimator
+   gets lead / bid invitations in the CRM, not by e-mail; LEADWATCH 57191f3, owner 11/19: a SUB bid invitation texts nobody — CRM only) */
+function world(mails, o){
+  o = o || {};
   const tables = { gc_kv: {}, gc_lead_inbox_kv: {} }, byId = {}, sent = [], calls = [];
   mails.forEach(m => { byId[m.id] = m; });
   const put = (T, k, v) => { tables[T][k] = { key: k, value: v, updated_at: new Date(Date.now() + Math.random()).toISOString() }; };
   put('gc_kv', 'users', JSON.stringify([{ name: 'Glenn Miller', email: 'gmiller@grayco-cs.com', role: 'Estimator', active: true }]));
+  if (o.mailOn) put('gc_lead_inbox_kv', 'gc_sms_alerts', JSON.stringify({ at: '2026-11-01T12:00:00.000Z', by: 'gmiller@grayco-cs.com', people: { 'gmiller@grayco-cs.com': { on: true, name: 'Glenn Miller', mail: { assigned: true, bids: true }, set: ['m:assigned', 'm:bids'], v: 2 } } }));
   const res = (status, body) => ({ ok: status >= 200 && status < 300, status, headers: { get: () => 'application/json' }, json: async () => (typeof body === 'string' ? JSON.parse(body || 'null') : body), text: async () => (typeof body === 'string' ? body : JSON.stringify(body)), arrayBuffer: async () => new ArrayBuffer(0) });
   const fetchImpl = async (u, o) => {
     o = o || {}; const m = (o.method || 'GET').toUpperCase(); u = String(u); calls.push(m + ' ' + u);
@@ -110,7 +120,21 @@ const newLeadMails = W => W.sent.filter(b => /New lead|new leads/.test(b.subject
 const soonMails = W => W.sent.filter(b => /moved sooner/.test(b.subject));
 
 console.log('BIDMERGE — the server, end to end (11 invitation e-mails, 2 GCs, 9 trades)');
-const W1 = world(UVMAIL);
+/* the default world (CRM only), then the same 11 e-mails with the estimator's lead e-mails switched on */
+const W0 = world(UVMAIL);
+const R0 = [];
+for (const m of UVMAIL) R0.push(await deliver(W0, m));
+const alerted = R => R.filter(r => r.body && r.body.alerts && r.body.alerts.messages > 0);
+await t('a SUB bid invitation is CRM only by default: ONE alert run for the project (the first invitation), no e-mail, no text', () => {
+  assert.strictEqual(live(W0).length, 1, JSON.stringify(live(W0).map(x => x.title)));
+  const A = alerted(R0); assert.strictEqual(A.length, 1, JSON.stringify(R0.map(r => r.body.alerts)));
+  assert.strictEqual(A[0], R0[0], 'the first invitation is the one alert');
+  assert.ok(R0.slice(1).every(r => !r.body.alerts || !r.body.alerts.messages), 'the 10 later invitations alert nothing: ' + JSON.stringify(R0.slice(1).map(r => r.body.alerts)));
+  const cell = [].concat(A[0].body.alerts.cell || []); assert.ok(cell.some(c => c && c.bid && c.crmOnly && c.role === 'sub'), 'sub bid → CRM only: ' + JSON.stringify(cell));
+  assert.ok(cell.every(c => !(c && c.sent)), 'no text');
+  assert.strictEqual(W0.sent.length, 0, W0.sent.map(b => b.subject).join(' | '));
+});
+const W1 = world(UVMAIL, { mailOn: true });
 const R1 = [];
 for (const m of UVMAIL) R1.push(await deliver(W1, m));
 await t('every e-mail is read and stored (200, the bid path)', () => {
@@ -118,7 +142,7 @@ await t('every e-mail is read and stored (200, the bid path)', () => {
   assert.strictEqual(R1[0].body.leads[0].action, 'added'); R1.slice(1).forEach((r, i) => assert.ok(/^(merged|same)$/.test(r.body.leads[0].action), UVMAIL[i + 1].id + ' ' + r.body.leads[0].action));
 });
 await t('ONE lead: the 11 invitations are one inbox item, named for the project (not its first trade)', () => { const L = live(W1); assert.strictEqual(L.length, 1, JSON.stringify(L.map(x => x.title))); assert.strictEqual(L[0].title, 'UrgentVet - Memphis'); assert.strictEqual(L[0].titleRaw, 'UrgentVet - Memphis - Acoustical Ceilings'); });
-await t('exactly ONE alert e-mail (no new lead / e-mail / to-do for the 10 later invitations)', () => {
+await t('estimator\'s lead e-mails ON: exactly ONE alert e-mail (no new lead / e-mail / to-do for the 10 later invitations)', () => {
   assert.strictEqual(newLeadMails(W1).length, 1, W1.sent.map(b => b.subject).join(' | ')); assert.strictEqual(W1.sent.length, 1, W1.sent.map(b => b.subject).join(' | '));
   assert.match(newLeadMails(W1)[0].subject, /New lead: UrgentVet - Memphis — Bid due Tue Nov 3 12:00 PM to Loberg Construction$/);
 });
@@ -154,11 +178,22 @@ const OTHER = [
   mail('lb-3', PH, 'PlanHub', 'Maintenance Shop Construction at GE Patterson Pointe', 'Memphis Housing Authority invitation', { project_name: 'Maintenance Shop Construction at GE Patterson Pointe', gc_name: 'Memphis Housing Authority', submit_to_company: 'Memphis Housing Authority', address: '920 Latham Street', city: 'Memphis', state: 'TN', bid_number: 'CI 26 B 00783', bid_due_date: '2026-11-18', bid_due_time: '18:59', source_board: 'PlanHub' }),
   mail('lb-4', PH, 'PlanHub', 'Maintenance Shop Construction at Kefauver Terrace', 'Memphis Housing Authority invitation', { project_name: 'Maintenance Shop Construction at Kefauver Terrace', gc_name: 'Memphis Housing Authority', submit_to_company: 'Memphis Housing Authority', address: '', city: 'Memphis', state: 'TN', bid_number: 'CI 27 B 00784', bid_due_date: '2026-11-20', bid_due_time: '18:59', source_board: 'PlanHub' })
 ];
-const W2 = world(UVMAIL.slice(0, 1).concat(OTHER));
-for (const m of W2.mails) await deliver(W2, m);
+const W2 = world(UVMAIL.slice(0, 1).concat(OTHER), { mailOn: true });
+const R2 = []; for (const m of W2.mails) R2.push(await deliver(W2, m));
+/* each new project is its own alert. The e-mail goes to the person the lead is assigned to; a lead the e-mail gives no bid due for
+   (DUESEEN) is HELD for the suggested estimator (LEADHOLD) and his "assigned to you" notice comes when the hold ends — never a
+   second new-lead e-mail, never one e-mail for two projects */
 await t('Loberg\'s three projects (UrgentVet Memphis, UrgentVet Germantown, Equipment Share) are three leads, three alerts', () => {
   const L = live(W2); assert.strictEqual(L.filter(x => /Loberg/.test(JSON.stringify(x.gcs))).length, 3, JSON.stringify(L.map(x => x.title)));
-  assert.strictEqual(L.length, 5); assert.strictEqual(newLeadMails(W2).length, 5);
+  assert.strictEqual(L.length, 5);
+  assert.strictEqual(alerted(R2).length, 5, JSON.stringify(R2.map(r => r.body.alerts)));
+  R2.forEach((r, i) => assert.strictEqual(r.body.alerts.messages, 1, W2.mails[i].id + ' ' + JSON.stringify(r.body.alerts)));
+  const held = L.filter(x => x.hold && x.hold.state === 'held'), now = L.filter(x => !(x.hold && x.hold.state === 'held'));
+  held.forEach(x => assert.strictEqual(x.hold.email, 'gmiller@grayco-cs.com', x.title + ' held for the estimator'));
+  now.forEach(x => assert.strictEqual(x.estimatorEmail, 'gmiller@grayco-cs.com', x.title + ' assigned to the estimator'));
+  const NL = newLeadMails(W2); assert.strictEqual(NL.length, now.length, NL.map(b => b.subject).join(' | '));
+  now.forEach(x => assert.strictEqual(NL.filter(b => b.subject.includes('New lead: ' + x.title + ' —')).length, 1, x.title + ': ' + NL.map(b => b.subject).join(' | ')));
+  assert.strictEqual(W2.sent.length, NL.length, 'nothing else is sent: ' + W2.sent.map(b => b.subject).join(' | '));
 });
 await t('Memphis Housing Authority: Patterson Pointe and Kefauver Terrace (different bid #s) stay two leads', () => {
   const L = live(W2).filter(x => /Maintenance Shop/.test(x.title)); assert.strictEqual(L.length, 2);
@@ -171,7 +206,7 @@ const SOON = [UVMAIL[0], UVMAIL[6],
     { project_name: 'UrgentVet - Memphis - Painting', trades: ['Painting'], bid_due_date: '2026-11-02', bid_due_time: '15:00', source_board: 'BuildingConnected' })),
   mail('sn-2', BC, 'BuildingConnected', 'Reminder to bid - UrgentVet - Memphis', 'Reminder: Montgomery Martin Contractors — due Nov 2, 2026 3:00 PM', Object.assign({}, { gc_name: 'Montgomery Martin Contractors', submit_to_company: 'Montgomery Martin Contractors' },
     { project_name: 'UrgentVet - Memphis', trades: ['Painting', 'Drywall & Framing'], bid_due_date: '2026-11-02', bid_due_time: '15:00', source_board: 'BuildingConnected' }), 'reminder')];
-const W3 = world(SOON);
+const W3 = world(SOON, { mailOn: true });
 const R3 = []; for (const m of SOON) R3.push(await deliver(W3, m));
 await t('a later GC due Nov 4 sends nothing; a third GC due Nov 2 3 PM (sooner than Nov 3 noon) → ONE "📅 moved sooner" note; its reminder → nothing', () => {
   assert.strictEqual(live(W3).length, 1);
@@ -230,6 +265,15 @@ await t('merged: the target gets every GC, trade, link and e-mail; unmerge takes
   T = r.items.find(x => x.id === tgt); const S = r.items.find(x => x.id === src);
   assert.strictEqual(S.status, 'new'); assert.ok(!S.mergedInto);
   assert.strictEqual(T.gcs.length, 1); assert.deepStrictEqual(T.trades, before.trades); assert.strictEqual(T.bidDue, before.bidDue); assert.strictEqual(T.plansLinks.length, 1); assert.deepStrictEqual(T.emailIds, before.emailIds);
+});
+
+await t('an Industrial bid lead with a bid due is a bid lead, like Commercial (PMFIELD 639a8a8); a residential one is not', () => {
+  const base = { id: 'L-ind', origin: 'manual', bidDue: '2026-12-20' };
+  assert.strictEqual(BM.isBidLead(Object.assign({}, base, { leadKind: 'Industrial' })), true);
+  assert.strictEqual(BM.isBidLead(Object.assign({}, base, { leadKind: 'Commercial' })), true);
+  assert.strictEqual(BM.isBidLead(Object.assign({}, base, { leadKind: 'Government' })), true);
+  assert.strictEqual(BM.isBidLead(Object.assign({}, base, { leadKind: 'Residential' })), false);
+  assert.strictEqual(BM.isBidLead({ id: 'L-ind2', origin: 'manual', leadKind: 'Industrial' }), false, 'no bid due, no bid source: not a bid');
 });
 
 console.log('BIDMERGE — the CRM page');
