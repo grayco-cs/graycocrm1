@@ -25,11 +25,11 @@ ok(html.split('/* __GC_PATCH_AUTOPANEL2__ */').length === 2, 'index.html carries
 /* a page: window = the sandbox, a localStorage shared across "reloads", timers held until run() */
 function page(store, opts){
   opts = opts || {};
-  const timers = [], posts = [];
+  const timers = [], posts = [], on = {};
   const ls = { getItem: k => store.has(k) ? store.get(k) : null, setItem: (k, v) => { store.set(k, String(v)); }, removeItem: k => { store.delete(k); } };
   const w = { console: { log(){}, warn(){} }, localStorage: ls, JSON, Date, Math, Promise, Object, Array, String, Number, parseFloat, isNaN, Error,
     setTimeout: (f, ms) => { timers.push(f); return timers.length; }, setInterval: () => 0, clearInterval(){}, clearTimeout(){},
-    document: { hidden: false, addEventListener(){} }, dispatchEvent(){}, CustomEvent: function(){},
+    document: { hidden: false, addEventListener(n, f){ (on[n] = on[n] || []).push(f); } }, addEventListener(n, f){ (on[n] = on[n] || []).push(f); }, dispatchEvent(){}, CustomEvent: function(){},
     __GC_AUTH__: { email: () => 'wjohnson@grayco-cs.com', isAdmin: () => true },
     fetch: async (u, o) => { const b = o && o.body ? JSON.parse(o.body) : null; posts.push({ m: (o && o.method) || 'GET', b });
       const row = opts.row || {};
@@ -39,6 +39,8 @@ function page(store, opts){
   vm.runInContext(CORE, w);
   w.__run = async () => { while (timers.length) { const f = timers.shift(); try { f(); } catch (e) {} } await new Promise(r => setImmediate(r)); };
   w.__posts = posts;
+  /* the page goes away (a reload / tab closed): the browser fires pagehide (FIELDPERF da13865 flushes the debounced write there) */
+  w.__hide = () => { w.document.hidden = true; (on.visibilitychange || []).forEach(f => { try { f(); } catch (e) {} }); (on.pagehide || []).forEach(f => { try { f(); } catch (e) {} }); };
   return w;
 }
 
@@ -50,9 +52,12 @@ console.log('1. ⚡ core: "held" survives a page reload');
   ok(p1._gcAutoOn('progress_autodraw') === false, 'progress auto-draw is OFF by default (switches not read yet)');
   ok(p1._gcAutoGate('progress_autodraw', 2, ['Smith roof']) === false, 'the gate says no while it is OFF');
   ok((p1._gcAutomations.state().localHeld.progress_autodraw || {}).n === 1, 'and records "held" on this computer');
+  /* FIELDPERF da13865: the localStorage copy is written once per burst (5 s debounce), and at once when the page is hidden / goes away */
+  ok(!store.has('gc_auto_held_local'), 'not written on every held tick (FIELDPERF: one write per burst)');
+  p1.__hide();
   const saved = JSON.parse(store.get('gc_auto_held_local') || '{}');
   ok(saved.held && saved.held.progress_autodraw && saved.pend && saved.pend.progress_autodraw && saved.pend.progress_autodraw.n === 2, 'kept in localStorage (the record and the batch not sent yet)', saved);
-  /* the page reloads before the 4-second send */
+  /* the page reloads before the 4-second send (pagehide above flushed the copy) */
   const p2 = page(store);
   const lh = p2._gcAutomations.state().localHeld.progress_autodraw || {};
   ok(lh.n === 1 && lh.would === 2 && lh.sample[0] === 'Smith roof', 'after a reload the page still shows it held ("held on this computer")', lh);

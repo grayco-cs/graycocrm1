@@ -11,7 +11,11 @@ const src = fs.readFileSync(html, 'utf8');
 /* exactly what the patch puts in the page: the early script, and the late part as text (tools/patch_BOOTWATCH.py --print) */
 const [code, LATE] = execFileSync('python3', [path.join(here, '..', 'patch_BOOTWATCH.py'), '--print']).toString().split('\n\u0000\n');
 ok((src.match(/<script id="gc-patch-bootwatch">/g) || []).length === 1, 'in the page once');
-ok(src.indexOf('<script') === src.indexOf('<script id="gc-patch-lsguard">'), 'LSGUARD is still the first script of the page');
+/* SYNCCPU 721408d put its IndexedDB write counter first on the page ("The first script on the page") and GREETCO 20f62b8 loads greetname.js
+   at the top of <head>: only those two may come before LSGUARD, and neither touches localStorage */
+{ const lsg = src.indexOf('<script id="gc-patch-lsguard">'), pre = src.slice(0, lsg), before = pre.match(/<script\b[^>]*>/g) || [];
+  ok(lsg > 0 && before.join('|') === '<script src="greetname.js">|<script id="gc-patch-synccpu-early">' && !/localStorage/.test(pre) && !/localStorage/.test(fs.readFileSync(path.join(path.dirname(html), 'greetname.js'), 'utf8')),
+    'LSGUARD is still the first script of the page that can touch localStorage (only greetname.js and the SYNCCPU write counter before it)', before); }
 const at = src.indexOf('<script id="gc-patch-bootwatch">');
 ok(at < src.indexOf('<script id="gc-patch-saves-lsheld">') && at < src.indexOf('<script id="gc-patch-bootsafe">') && at < src.indexOf('COMPANY SIGN-IN'), 'right after LSGUARD: before BOOTSAFE, the sign-in and the app');
 ok(src.includes('<script id="gc-patch-bootwatch">\n' + code + '\n</script>'), 'the page carries tools/bootwatch_early.js (its notes dropped)');
