@@ -14,6 +14,11 @@ cset('projects', [{ id: 'P1', name: 'Demo Kitchen Remodel', client: 'Sample Home
 cset('schedule', [{ id: 'S1', pid: 'P1', projectId: 'P1', title: 'Cabinet install', date: d(1), address: '100 Demo St, Bartlett TN' },
   { id: 'S2', pid: 'P2', projectId: 'P2', title: 'Tear-off', date: d(2), address: '22 Sample Ave, Cordova TN' }]);
 const c = await computer('SF', { build });
+/* the request log this test reads (t, method, path, body, key1 = the first row's key). The offline harness_N.mjs keeps no request log
+   (c.log was undefined → "Cannot read properties of undefined (reading 'filter')"), so the test records it itself when missing. */
+if (!Array.isArray(c.log)) { c.log = []; c.ctx.on('request', rq => { try { const u = new URL(rq.url()); if (!/^\/rest\/v1\//.test(u.pathname)) return;
+  const body = rq.postData() || ''; let key1 = ''; try { const j = JSON.parse(body); key1 = String((Array.isArray(j) ? j[0] : j || {}).key || ''); } catch (e) {}
+  c.log.push({ t: Date.now(), method: rq.method(), path: u.pathname, q: u.search, body, key1 }); } catch (e) {} }); }
 const schedPosts = since => c.log.filter(x => x.t > since && x.method === 'POST' && (/app_data/.test(x.path) ? /"key":"schedule"/.test(x.body) : x.key1 === 'schedule')).length;
 try {
   await signIn(c, 'wjohnson@grayco-cs.com', 15000);
