@@ -26,10 +26,18 @@ const pp = fs.readFileSync(path.join(ROOT, 'netlify/functions/portal-plus.js'), 
 ok(/bullets: x\.bullets \|\| \[\], popular: \(st\.popularTier \|\| 'silver'\) === k/.test(pp) && /popOf\(t\)/.test(pg) && /\(t\.bullets \|\| \[\]\)\.length \?/.test(pg), 'the customer portal\'s tier cards: the owner\'s bullets and ⭐ most popular');
 const src = pg.slice(pg.indexOf('function tierPrice(t){'), pg.indexOf('function priceOf(k){')); const ctx = { ui: { billing: 'yearly' } }; vm.createContext(ctx); vm.runInContext(src, ctx);
 ok(vm.runInContext('tierPrice({ monthly: 39, yearlyDiscount: 15 })', ctx) === 'from $397.80/yr · paid once a year: save 15%', 'the portal\'s yearly price follows the saved discount');
-const tmp = '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/cp/ms_idx.html';
-execFileSync('git', ['-C', ROOT, 'show', 'origin/main:index.html'], { maxBuffer: 1 << 30 }).length && fs.writeFileSync(tmp, execFileSync('git', ['-C', ROOT, 'show', 'origin/main:index.html'], { maxBuffer: 1 << 30 }));
-const a1 = execFileSync('python3', [path.join(ROOT, 'tools/patch_MAINTSETTINGS.py'), tmp]).toString(), a2 = execFileSync('python3', [path.join(ROOT, 'tools/patch_MAINTSETTINGS.py'), tmp]).toString();
-ok(/applied/.test(a1) && /already patched/.test(a2), 'the CRM patch applies on main and is idempotent');
+// The patch landed on main in 6e65748 ("MAINTSETTINGS (re-applied ...)"), so main is already patched: it must APPLY to the index.html just
+// before it landed, be idempotent there, and on main (and on this checkout) say "already patched" and change nothing.
+const os = require('os'), tmp = fs.mkdtempSync(path.join(process.env.TMPDIR || os.tmpdir(), 'ms_')) + '/idx.html';
+const git = (rev) => execFileSync('git', ['-C', ROOT, 'show', rev + ':index.html'], { maxBuffer: 1 << 30 });
+const LANDED = '6e65748', runP = () => execFileSync('python3', [path.join(ROOT, 'tools/patch_MAINTSETTINGS.py'), tmp]).toString();
+fs.writeFileSync(tmp, git(LANDED + '^'));
+const a1 = runP(), a2 = runP(), once = fs.readFileSync(tmp, 'utf8'), a2b = runP(), twice = fs.readFileSync(tmp, 'utf8');
+let mainRev = 'origin/main'; try { execFileSync('git', ['-C', ROOT, 'rev-parse', '-q', '--verify', mainRev + '^{commit}']); } catch (e) { mainRev = 'HEAD'; }
+const mainSrc = git(mainRev); fs.writeFileSync(tmp, mainSrc); const m1 = runP(), mainAfter = fs.readFileSync(tmp);
+fs.writeFileSync(tmp, fs.readFileSync(path.join(ROOT, 'index.html'))); const w1 = runP();
+fs.rmSync(path.dirname(tmp), { recursive: true, force: true });
+ok(/: applied/.test(a1) && /already patched/.test(a2) && /already patched/.test(a2b) && once === twice && /patch MAINTSETTINGS/.test(once) && /already patched/.test(m1) && mainAfter.equals(mainSrc) && /already patched/.test(w1), 'the CRM patch applies (on the index before it landed) and is idempotent; main + this checkout already have it, unchanged', { a1, a2, m1, w1 });
 const crm = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
 ok(/data-tierx=/.test(crm) && /data-tierpop=/.test(crm) && /data-tierb=/.test(crm) && /data-yrdisc=/.test(crm) && /data-rmargin=/.test(crm) && /data-yr="/.test(crm) && /last changed/.test(crm), 'the card: extra calls, ⭐ popular, bullets, yearly discount + prices, repair margin, last changed');
 console.log((fail ? 'FAILED ' : 'OK ') + pass + '/' + (pass + fail));
