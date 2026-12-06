@@ -129183,7 +129183,8 @@ function css(){
     + '.gcjt-fc span{display:block;font:700 9.5px Inter,Arial,sans-serif;letter-spacing:.04em;text-transform:uppercase;color:#64748b;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}'
     + '.gcjt-fc b{display:block;font:800 14px Inter,Arial,sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}'
     + '.gcjt-fc.ok b{color:#15803d}.gcjt-fc.bad b{color:#b91c1c}.gcjt-fc.mut b{color:#94a3b8;font-size:12.5px}'
-    + '.gcfp-shell>.gcfp-body>.gcjt-fsum{order:-3}';
+    + '.gcfp-shell>.gcfp-body>.gcjt-fsum{order:-3}'
+    + '#_gcCCLinkRow{display:flex}';   /* patch JOBTOP2: an inline display (none / flex) still wins */
   (D.head || D.documentElement).appendChild(st);
 }
 
@@ -129320,11 +129321,11 @@ function dress(urgent){
      session's grayco_openpid still name the job opened before, or none) — read it from the header */
   var op = W._gcOpenProject, id = op && op.id ? s(op.id) : '', p = id ? proj(id) : null;
   if (!p || s(p.name).trim() !== name) { p = byName(name); if (!p) { MISS = now; return; } id = s(p.id); }
-  try { if (!op || s(op.id) !== id) W._gcOpenProject = p; } catch (e) {}
+  try { if (!op || s(op.id) !== id || !s(op.name)) W._gcOpenProject = p; } catch (e) {}   /* patch JOBTOP2: + the { id }-only record the CRM writes first */
   try { if (sessionStorage.getItem('grayco_openpid') !== id) sessionStorage.setItem('grayco_openpid', id); } catch (e) {}   /* what the app writes a moment later */
   if (D.querySelector('h1') !== H.h1) { MISS = now; return; }   /* the 📸 row goes under the page's first h1: only when that is this job's */
   DRESSED = id; DNAME = name; DH = H.h1; DRESS_AT = now;
-  ['_gcYearBarPaint', '_gcWordDocPaint', '_gcCCLinkPaint', '_gcAp3DeskJob', '_gcJobMsgInject', '_gcPhotosDeskBtn'].forEach(function(k){ try { if (typeof W[k] === 'function') W[k](); } catch (e) {} });
+  ['_gcYearBarPaint', '_gcWordDocPaint', '_gcCCLinkPaint', '_gcAp3DeskJob', '_gcJobMsgInject', '_gcPhotosDeskBtn', '_gcBpHeadPaint', '_gcBpTopRowPaint', '_gcNudgeJobPaint', '_gcDfChipPaint'].forEach(function(k){ try { if (typeof W[k] === 'function') W[k](); } catch (e) {} });   /* __GC_PATCH_JOBTOP2__ */ + BPHEAD, BPBTNS, NUDGE, DATAFULL
 }
 /* ── desk: ROLEAPPS' Desk dock on a short screen (the owner's laptop at 125 %: about 1093 × 480) ──
    The floating dock (Home · Jobs · Approvals · Photos · More, ~87 px tall, centered at the bottom) covered the job
@@ -146820,7 +146821,11 @@ function deskJob(){
   for(var i = 0; i < hs.length; i++){
     var h = hs[i], par = h.parentElement; if(!par || !h.offsetParent) continue;
     var have = par.querySelector(':scope > ._gcJobMailBtn');
-    if(!job || h.textContent.trim() !== String(job.name || '').trim()){ if(have && have.getAttribute('data-pid') !== String(job && job.id)) have.remove(); continue; }
+    if(!job || h.textContent.trim() !== String(job.name || '').trim()){   /* patch JOBTOP2: the CRM records the open job after it draws the header — JOBTOP's dress() names it in window._gcOpenProject */
+      var gp = window._gcOpenProject, gid = gp && gp.id ? String(gp.id) : '', gj = gid ? projects().filter(function(p){ return p && String(p.id) === gid; })[0] : null;
+      if(gj && h.textContent.trim() === String(gj.name || '').trim()) job = gj;
+      else { if(have) have.remove(); continue; }   /* never another job's ✉️ under this header */
+    }
     var to = job.clientEmail || job.customerEmail || '';
     if(have && have.getAttribute('data-pid') === String(job.id)) continue;
     if(have) have.remove();
@@ -228656,12 +228661,14 @@ function decorateDesk(ctx){
 /* ── the job header chip: "Data 80% · 3 missing" ── */
 function chipText(pid){ var r = checkOne(pid); return r ? J.chip(r) : ''; }
 function headerEl(){
-  var p = W._gcOpenProject; if (!p || !p.id || low(lsGet('grayco_view')) !== 'projects') return null;
+  var p = W._gcOpenProject; if (p && p.id && !s(p.name)) p = proj(p.id) || p;   /* patch JOBTOP2: the CRM first records the open job as { id } only */
+  if (!p || !p.id || low(lsGet('grayco_view')) !== 'projects') return null;
   var m = D.querySelector('main'); if (!m) return null;
   var name = s(p.name); if (!name) return null;
   var hs = [].slice.call(m.querySelectorAll('h1,h2,h3')).filter(function(h){ return h.getClientRects().length && s(h.textContent).indexOf(name) >= 0 && !h.closest('#gc-df-ov,.gc-df-chipw'); });
   return hs[0] || null;
 }
+W._gcDfChipPaint = function(){ try { mountChip(); } catch (e) {} };   /* patch JOBTOP2 */
 function mountChip(){
   var h = headerEl(), cur = D.querySelector('.gc-df-chipw');
   if (!h) { if (cur) cur.remove(); return; }
@@ -240813,6 +240820,7 @@ var TOPCSS = '.gc-jobhead .gc-toprow{display:flex!important;flex-wrap:wrap!impor
   + '.gc-jobhead ._gcJobMailBtn{margin:6px 0!important}'
   + '.gc-jobhead .gc-bp-topbtn{background:#fff;color:#0b1a2e;border:1px solid #d5dbe5}.gc-jobhead .gc-bp-topbtn:hover{background:#f8fafc}.gc-jobhead .gc-bp-topbtn:focus-within{outline:2px solid #2563eb;outline-offset:1px}'
   + '@media (max-width:700px){.gc-jobhead{flex-wrap:wrap!important;gap:8px!important}.gc-jobhead>.gc-toprow-col{flex:1 1 100%!important;text-align:left!important}.gc-jobhead .gc-toprow{justify-content:flex-start!important}}';
+W._gcBpTopRowPaint = function(){ try { var op = W._gcOpenProject; topRow(op && op.id ? String(op.id) : ''); } catch (e) {} };   /* patch JOBTOP2: JOBTOP's dress() runs it when the header first appears */
 function topRow(pid){
   var up = D.getElementById('gc-bp-up'), ar = D.getElementById('gc-bp-arcbtn'), ed = null, main = pid && D.querySelector('main');
   if (main) { var bs = main.getElementsByTagName('button'); for (var i = 0; i < bs.length && i < 160; i++) if (/^\s*(✏️\s*)?Edit Project\s*$/.test(bs[i].textContent || '')) { ed = bs[i]; break; } }
@@ -244399,6 +244407,7 @@ function nameBack(){
 function syncBoth(){ dueSync(); var X = leadIndex(); dueBack(X); nameBack(); }
 W._gcBidNameSync = { run: nameBack, sent: function(){ return Object.keys(NAMESYNC); } };
 W._gcBidDueSync = { wants: function(){ return syncWants().map(function(x){ return { jobId: x.job.id, due: x.due, at: x.at, auto: x.auto }; }); }, run: dueSync, sent: function(){ return Object.keys(DUESYNC); } };
+W._gcBpHeadPaint = function(){ try { paintHead(); } catch (e) {} };   /* patch JOBTOP2 */
 /* patch BPHEAD */ function paintHead(){   /* the job header's button group, next to ✏️ Edit Project */
   var hb = D.getElementById('gcbp-head'), op = W._gcOpenProject, p = op && op.id ? proj(op.id) : null, ed = null, main = D.querySelector('main');
   if (p && main) { var bs = main.getElementsByTagName('button'); for (var i = 0; i < bs.length && i < 120; i++) if (/^\s*(✏️\s*)?Edit Project\s*$/.test(bs[i].textContent || '')) { ed = bs[i]; break; } }
@@ -245383,6 +245392,7 @@ function paintDrawer(x){
     + (r ? ' <span class="gcn-tag" title="' + esc(tagTip(r)) + '">' + esc(tagText(r)) + '</span>' : '');
   if (holder.__h !== h) { holder.__h = h; holder.innerHTML = h; }
 }
+W._gcNudgeJobPaint = function(){ try { paintJob(index()); } catch (e) {} };   /* patch JOBTOP2 */
 function paintJob(x){
   var op = W._gcOpenProject, main = D.querySelector('main');
   var old = D.querySelectorAll('.gcn-job');
@@ -274026,7 +274036,8 @@ function paint(){
     loadIdb(); css(); wrapHome();
     /* the CRM job page */
     var op = W._gcOpenProject, pid = op && op.id, st = pid ? filesStrip() : null;
-    if (st) put('bks-job', null, st, jobBox(pid, false), pid, false); else { var e1 = D.getElementById('bks-job'); if (e1) e1.remove(); }
+    var bkBack = st ? [].slice.call(D.querySelectorAll('main button')).filter(function(x){ return /^\s*\u2190\s*All Projects\s*$/.test(x.textContent || ''); })[0] : null, bkBox = bkBack && typeof W._gcJobBox === 'function' ? W._gcJobBox(bkBack) : null;   /* patch JOBTOP2: in Job tools, first — nothing between the summary strip and the tab bar */
+    if (bkBox) put('bks-job', bkBox, null, jobBox(pid, false), pid, false); else if (st) put('bks-job', null, st, jobBox(pid, false), pid, false); else { var e1 = D.getElementById('bks-job'); if (e1) e1.remove(); }
     /* the GrayCo Field job page */
     var ov = D.getElementById('_gcJobDash'), fp = '';
     if (ov) { var pc = ov.querySelector('.gcq-card[data-pid]') || ov.querySelector('.gcfd-row[data-pid]'); fp = s(pc && pc.getAttribute('data-pid')); }

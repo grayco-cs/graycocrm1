@@ -272,8 +272,10 @@ try {
   if (!box) console.log('    debug: ' + JSON.stringify(await a.ev(() => ({ op: window._gcOpenProject && window._gcOpenProject.id, strip: [...document.querySelectorAll('main button, #root button')].filter(x => /Files & Docs/.test(x.textContent)).map(x => x.textContent.slice(0, 40)), needs: window._gcBulkSign.needs('P1').map(x => x.d.name), box: !!document.getElementById('bks-job'), docb: [...document.querySelectorAll('button')].filter(x => /Docs|Overview|All Projects/.test(x.textContent)).map(x => x.textContent.slice(0, 40) + '|' + !!x.closest('main') + '|' + !!x.closest('#root')), view: localStorage.getItem('grayco_view'), ov: [...document.body.children].map(e => e.id || e.className).slice(-8) }))));
   ok(box && box.length === 2 && box.some(t => /Change Order 1/.test(t)) && box.some(t => /RRP Acknowledgment/.test(t)) && !box.some(t => /Proposal|Contract - Signed|Warranty|Invoice/.test(t)),
     'job page: "✍️ Needs signing (2)" — the change order and the RRP form (not the signed contract, the proposal it replaced, or papers nobody signs)', box);
-  const where = await a.ev(() => { const b = document.getElementById('bks-job'); const n = b && b.nextElementSibling; return n ? /Files & Docs \(/.test(n.textContent) : false; });
-  ok(where, 'it sits right above the job\'s Files & Docs');
+  /* JOBTOP (owner 11/02): header → summary strip → tab bar, every card in the "Job tools" container under the tab content —
+     the ✍️ card is the first one there (patch JOBTOP2) */
+  const where = await a.ev(() => { const b = document.getElementById('bks-job'), box = document.getElementById('gc-job-widgets'); return !!(b && box && b.parentElement === box && box.firstElementChild === b); });
+  ok(where, 'it is the first card in the job page\'s Job tools (under the tab content, nothing between the summary strip and the tabs)');
   const rrpId = await a.ev(() => { const d = [...document.querySelectorAll('#bks-job [data-bks-doc]')].find(x => /RRP/.test(x.textContent)); return d && d.getAttribute('data-bks-doc'); });
   await a.ev(id => document.querySelector('#bks-job [data-bks-send="' + id + '"]').click(), rrpId);
   await H.waitFor(a, () => REQ.length > 0 || null, null, 1).catch(() => {});

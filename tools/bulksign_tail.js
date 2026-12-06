@@ -257,7 +257,8 @@ function paint(){
     loadIdb(); css(); wrapHome();
     /* the CRM job page */
     var op = W._gcOpenProject, pid = op && op.id, st = pid ? filesStrip() : null;
-    if (st) put('bks-job', null, st, jobBox(pid, false), pid, false); else { var e1 = D.getElementById('bks-job'); if (e1) e1.remove(); }
+    var bkBack = st ? [].slice.call(D.querySelectorAll('main button')).filter(function(x){ return /^\s*\u2190\s*All Projects\s*$/.test(x.textContent || ''); })[0] : null, bkBox = bkBack && typeof W._gcJobBox === 'function' ? W._gcJobBox(bkBack) : null;   /* patch JOBTOP2: in Job tools, first — nothing between the summary strip and the tab bar */
+    if (bkBox) put('bks-job', bkBox, null, jobBox(pid, false), pid, false); else if (st) put('bks-job', null, st, jobBox(pid, false), pid, false); else { var e1 = D.getElementById('bks-job'); if (e1) e1.remove(); }
     /* the GrayCo Field job page */
     var ov = D.getElementById('_gcJobDash'), fp = '';
     if (ov) { var pc = ov.querySelector('.gcq-card[data-pid]') || ov.querySelector('.gcfd-row[data-pid]'); fp = s(pc && pc.getAttribute('data-pid')); }

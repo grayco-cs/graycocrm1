@@ -178,9 +178,12 @@ try {
       return { vis, ySum: y(sum), yTop: y(top), text: sum.innerText.replace(/\s+/g, ' '), share: !!top.querySelector('[data-fp="share"]') }; };
     let r = await waitFor(m, F, null, 15000, 250);
     const seen = [];
-    for (let k = 0; k < 16 && r; k++) { await sleep(500); r = await m.ev(F); if (r) seen.push(r.vis.slice(0, 2).join('>')); }
-    ok(r && r.vis[0] === 'gcjt-fsum' && r.vis[1] === 'gcfp-top' && r.ySum < r.yTop, 'field "' + job.name.slice(0, 28) + '": the summary first, then the tiles, the rest below', r && r.vis);
-    ok(seen.every(x => x === 'gcjt-fsum>gcfp-top'), 'field: …and it stays that way for 8 s', [...new Set(seen)]);
+    /* patch JOBINFO (owner 11/19): the one compact customer row (👤 name · 📞 Call · ✉️, .gcji-cc) sits right above the tiles — so the
+       order is summary → customer row → tiles; nothing else may come between the summary and the tiles */
+    const head = v => v.slice(0, v[1] === 'gcji-cc' ? 3 : 2).join('>'), HEADS = ['gcjt-fsum>gcji-cc>gcfp-top', 'gcjt-fsum>gcfp-top'];
+    for (let k = 0; k < 16 && r; k++) { await sleep(500); r = await m.ev(F); if (r) seen.push(head(r.vis)); }
+    ok(r && HEADS.includes(head(r.vis)) && r.ySum < r.yTop, 'field "' + job.name.slice(0, 28) + '": the summary first, then (the customer row and) the tiles, the rest below', r && r.vis);
+    ok(seen.length && seen.every(x => x === seen[0] && HEADS.includes(x)), 'field: …and it stays that way for 8 s', [...new Set(seen)]);
     /* the labels are upper-cased by CSS (innerText); a bidding job without a contract reads "Contract: No contract yet" + "Bid / Estimate" like the desk strip */
     ok(r && /^\s*(contract|contract \+ cos)\b/i.test(r.text) && /\bspent\b/i.test(r.text) && /\bprofit\b/i.test(r.text) && /\bmargin\b/i.test(r.text) && /\bestimates\b/i.test(r.text) && /\bchange orders\b/i.test(r.text)
       && (!/no contract yet/i.test(r.text) || /bid \/ estimate/i.test(r.text)), 'field: the summary reads Contract (or No contract yet + Bid / Estimate) · Spent · Profit · Margin · Estimates · Change orders (owner)', r && r.text);
