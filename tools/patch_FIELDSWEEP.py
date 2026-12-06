@@ -23,6 +23,9 @@
    the desk stopped saying it was not saved. Start-up (STUCKFIX) holds writes of the estimate lists until they are loaded and
    answers them 201 itself (x-gc-held, nothing sent); the sync took that answer as delivered. While such a list is held, the
    answer no longer clears "not saved"; the real upload after the load does.
+8. NOTIFYPROF: the 🔔 section read the profile's e-mail from its box's whole text; when the ✉️ e-mail button (_gcMailIco) was
+   put in the box first, the address became "…com✉️" and the section said "Not an active staff member" until the profile was
+   drawn again (a race; it lost more often since r133). Only the address is read now (tools/notifyprof_block.js too).
 
 Idempotent: a re-run prints "already patched". Every anchor is asserted to occur exactly once.
 """
@@ -96,6 +99,13 @@ B7 = ("function _gcsvOk(k){ try{ var _hv = window._gcHeavy; if(_hv && !_hv.loade
       "  if(_skSent[k]){ delete _skSent[k]; _skSave(); }")
 t = rep(t, A7, B7, M7, 'SAVES: a save held at start-up is not taken as sent')
 
+# 8. NOTIFYPROF: the profile's e-mail is read without the ✉️ e-mail button another patch adds inside the same box
+M8 = '/* __GC_PATCH_FIELDSWEEP__ 8 */'
+A8 = "  var sp = boxEl.querySelectorAll('span'); for (var i = 0; i < sp.length; i++) { if (s(sp[i].textContent) === 'Email') { var v = sp[i].nextElementSibling; var t = s(v && v.textContent); if (/@/.test(t)) return t.toLowerCase(); } }\n"
+B8 = ("  var sp = boxEl.querySelectorAll('span'); for (var i = 0; i < sp.length; i++) { if (s(sp[i].textContent) === 'Email') { var v = sp[i].nextElementSibling; var t = s(v && v.textContent).match(/[A-Za-z0-9._%+'-]+@[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)*\\.[A-Za-z]{2,}/); if (t) return t[0].toLowerCase(); } }   " + M8 +
+      " /* patch FIELDSWEEP: the address only — the ✉️ e-mail button (_gcMailIco) put in the same box made it \"…com✉️\" (\"Not an active staff member\") */\n")
+t = rep(t, A8, B8, M8, 'NOTIFYPROF: the profile e-mail without the ✉️ button')
+
 # 4. tools/fieldsimple.js, word for word (as patch_FIELDSIMPLE2.py does)
 import os
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -108,7 +118,7 @@ if t[i:j] != fs_new:
     t = t[:i] + fs_new + t[j:]; print('fieldsimple.js: copied in')
 
 # the source files keep the same text
-for rel, a, b, m in (('tools/phoneui_block.html', A2, B2, M2), ('tools/estflow.js', A3, B3, M3), ('tools/sup1099_tail.js', A5, B5, M5)):
+for rel, a, b, m in (('tools/phoneui_block.html', A2, B2, M2), ('tools/estflow.js', A3, B3, M3), ('tools/sup1099_tail.js', A5, B5, M5), ('tools/notifyprof_block.js', A8, B8, M8)):
     fp = os.path.join(ROOT, rel)
     if not os.path.exists(fp): continue
     src = open(fp, encoding='utf-8').read()

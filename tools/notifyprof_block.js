@@ -106,7 +106,7 @@ function render(box, email, opts){
    until a profile is open) */
 var PEND = false;
 function emailIn(boxEl){
-  var sp = boxEl.querySelectorAll('span'); for (var i = 0; i < sp.length; i++) { if (s(sp[i].textContent) === 'Email') { var v = sp[i].nextElementSibling; var t = s(v && v.textContent); if (/@/.test(t)) return t.toLowerCase(); } }
+  var sp = boxEl.querySelectorAll('span'); for (var i = 0; i < sp.length; i++) { if (s(sp[i].textContent) === 'Email') { var v = sp[i].nextElementSibling; var t = s(v && v.textContent).match(/[A-Za-z0-9._%+'-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/); if (t) return t[0].toLowerCase(); } }   /* __GC_PATCH_FIELDSWEEP__ 8 */ /* patch FIELDSWEEP: the address only — the ✉️ e-mail button (_gcMailIco) put in the same box made it "…com✉️" ("Not an active staff member") */
   return '';
 }
 function scan(){
