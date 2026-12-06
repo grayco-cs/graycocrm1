@@ -244,7 +244,7 @@ try {
   ok(!CALLS.slice(n0).some(x => x.action === 'create'), 'no link made before its confirm');
   await tap(A, '#gcpe [data-pe="make-go"]');
   ok(!!(await H.waitFor(A, () => !!document.querySelector('#gcpe [data-pe-sec="details"]') && !document.querySelector('#gcpe [data-pe="make"]'), null, 20000)), 'Make it — send nothing → the portal is made and the editor opens');
-  ok(await waitCloud(() => /portal\.html#t=/.test(cloudJob('PNOPORT').portalUrl || '')), 'the new link is on the job');
+  ok(await waitCloud(() => /^https:\/\/portal\.grayco-cs\.com\/#t=[A-Za-z0-9_-]{43}$/.test(cloudJob('PNOPORT').portalUrl || '')), 'the new link is on the job (the portal\'s own address, portal.grayco-cs.com/#t= — ESTFLOW cbd9a3e)', cloudJob('PNOPORT').portalUrl);
   ok((W.TABLES.gc_portal || []).some(r => r.project_id === 'PNOPORT' && !r.revoked && !r.sent_at), 'gc_portal row made, not sent (sent_at empty)');
   await shot(A, '10_portal_made');
   await sleep(3000);

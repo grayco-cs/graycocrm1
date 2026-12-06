@@ -8,6 +8,7 @@ import path from 'path';
 import fs from 'fs';
 import assert from 'assert';
 import * as W from './custportal_world.mjs';
+W.fullClock();   /* the world's Monday Nov 2 noon Central for new Date() too: the schedule window (SCHEDSYNC: today … +14 days) and the papers are read on that day, not the real one */
 const OUT = process.argv[2] || '';
 if (OUT) fs.mkdirSync(OUT, { recursive: true });
 const shot = (pg, name, o) => OUT ? pg.screenshot(Object.assign({ path: path.join(OUT, name) }, o || {})) : null;
@@ -83,14 +84,17 @@ for (const kind of ['desktop', 'phone']) {
   try { const nn = await pg.$('#ownPwCard button:has-text("Not now")'); if (nn) { await nn.click(); await sleep(500); } } catch (e) {}
   const txt = await pg.innerText('#main');
   ok(/Clarendon - CSI/.test(await pg.innerText('#jobName')), kind + ': tapping Clarendon opens Clarendon');
-  ok(/Classroom demolition/.test(txt) && /Final walkthrough/.test(txt), kind + ': Clarendon schedule shown');
+  /* SCHEDSYNC (owner 12/03 "Show 2 weeks out for customer portals scheduling"): the next two weeks, then ONE "Estimated completion" line
+     for the last step (Final walkthrough, Dec 15) */
+  ok(/Classroom demolition/.test(txt) && /Framing and drywall/.test(txt) && /Estimated completion: Dec 15/.test(txt), kind + ': Clarendon schedule shown');
   ok(/Site protection is up/.test(txt), kind + ': Clarendon update post shown');
   ok(!!(await pg.$('#allJobs')), kind + ': "All projects" back button shown');
   if (kind === 'desktop') { await shot(pg, 'c_desktop_job_clarendon.png'); await shot(pg, 'c_desktop_job_clarendon_full.png', { fullPage: true }); }
   else { await shot(pg, 'c_phone_job_clarendon.png'); await shot(pg, 'c_phone_job_clarendon_full.png', { fullPage: true }); }
   await pg.click('nav.tabs button[data-tab="docs"]'); await sleep(1500);
   const dt = await pg.innerText('#main');
-  ok(/Contract - Clarendon - CSI/.test(dt) && /Construction schedule - Clarendon - CSI/.test(dt) && /Notice to proceed - Clarendon - CSI/.test(dt), kind + ': Clarendon Documents show the 3 ZIP-imported papers');
+  /* PORTALFIX3 (bc77c02, 12/3): a schedule PDF is never listed in the documents — 📅 Your job schedule replaces it */
+  ok(/Contract - Clarendon - CSI/.test(dt) && /Notice to proceed - Clarendon - CSI/.test(dt) && !/Construction schedule - Clarendon - CSI/.test(dt), kind + ': Clarendon Documents show the ZIP-imported contract + notice to proceed (the schedule PDF is the 📅 schedule instead)');
   ok(!/Brinkley/.test(dt), kind + ': no other job\'s papers in Clarendon Documents');
   ok(!/Subcontract/.test(dt), kind + ': the sub paper (portalShare false) is not shown');
   await shot(pg, (kind === 'desktop' ? 'd_desktop' : 'd_phone') + '_job_documents.png', { fullPage: kind === 'phone' });

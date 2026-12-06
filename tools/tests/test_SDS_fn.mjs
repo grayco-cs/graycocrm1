@@ -8,7 +8,7 @@ const S = W.S, L = () => ({ 'x-portal-token': S.link }), pm = { authorization: '
 W.setDay(); W.seedSample({ crmDocs: false }); W.resetCaches(); W.RESEND.length = 0;
 const CH = [
   { id: 'quat_disinfectant', n: 'Quaternary ammonium disinfectant (EPA-registered)', u: 'Disinfecting surfaces after sewage water', c: 'Children and pets out until dry. ' + S.carrier + ' approved list' },
-  { id: 'ozone_generator', n: 'Ozone generator (equipment)', u: 'Odor treatment in an empty building', c: 'Everyone — people, pets, plants — out while it runs' },
+  { id: 'ozone_generator', n: 'Ozone generator (equipment)', u: 'Odor treatment in an empty building', c: 'Everyone — people, pets, plants — out while it runs. Not on the Allstate program list' },
   { id: 'bad id!', n: 'Dropped', u: '' }];
 let id;
 await t('request: a doc paper with products (choices) is made; bad choice ids are dropped', async () => {
@@ -17,10 +17,13 @@ await t('request: a doc paper with products (choices) is made; bad choice ids ar
   const r = (W.get('gc_sign_requests') || []).find(x => x.id === id);
   assert.deepStrictEqual(r.choices.map(c => c.id), ['quat_disinfectant', 'ozone_generator']);
 });
-await t('the customer sees each product with what it is for and its cautions — never the insurance company\'s name', async () => {
+/* BIDSITE3 G (1462b32, owner 11/20, _lib/owncarrier.js): the customer's OWN carrier may be named on their papers to sign and on the
+   SDS consent copy; ANOTHER carrier's name (the common-carrier list) still reads "your insurance company" */
+await t('the customer sees each product with what it is for and its cautions — never another insurance company\'s name (their own carrier may show)', async () => {
   const v = (await call('portal-sign', { action: 'view' }, L())).data, it = v.items.find(x => x.id === id);
   assert.ok(it && it.status === 'pending' && it.choices.length === 2 && it.choices[0].u && it.choices[1].c, JSON.stringify(it));
-  assert.ok(!JSON.stringify(it).toLowerCase().includes(String(S.carrier).toLowerCase()), 'carrier leaked');
+  assert.ok(!/allstate/i.test(JSON.stringify(it)) && /your insurance company program list/.test(it.choices[1].c), 'another carrier leaked: ' + it.choices[1].c);
+  assert.ok(it.choices[0].c.indexOf(S.carrier + ' approved list') >= 0, 'their own carrier stays as typed: ' + it.choices[0].c);
 });
 await t('re-sending with a changed product list updates the same pending paper (no second one)', async () => {
   const q = await call('portal-sign', { action: 'request', projectId: S.pid, kind: 'doc', refId: 'sds_' + S.pid, title: 'Chemical & product use consent', choices: CH.slice(0, 1).concat([{ id: 'bleach_solution', n: 'Sodium hypochlorite (bleach) solution', u: 'Hard surfaces', c: 'Strong odor' }, CH[1]]) }, pm);

@@ -182,8 +182,9 @@ ok('🧪 Materials (job): 🧰 Materials & equipment needed list with tick-boxes
 await A.ev(() => { const i = document.querySelector('#gc-sds-job [data-sds-need^="e:dehumidifiers"]'); i.checked = true; i.dispatchEvent(new Event('change', { bubbles: true })); }); await sleep(2500);
 const tk = await A.ev(() => { const p = window._crm.projects.find(x => x.id === 'M1'); const t = JSON.parse(localStorage.getItem('gc_office_tasks') || '[]').find(x => x.kind === 'sds_needed' && x.pid === 'M1'); return { job: Object.keys(p.materialsChecklist || {}), item: (t.items.find(i => /^e:dehumid/.test(i.id)) || {}).done }; });
 ok('ticking an item: saved on the job (job.materialsChecklist) and on the PM\'s To-Do item', tk.job.some(k => /^e:dehumidifiers/.test(k)) && tk.item === true, tk);
-await A.ev(() => { const l = JSON.parse(localStorage.getItem('gc_office_tasks') || '[]'); const t = l.find(x => x.kind === 'sds_needed' && x.pid === 'M1'); const it = t.items.find(i => /^e:air_movers/.test(i.id)); it.done = true; t.updatedAt = new Date().toISOString(); localStorage.setItem('gc_office_tasks', JSON.stringify(l)); }); await sleep(4000);
-const tk2 = await A.ev(() => Object.keys(window._crm.projects.find(x => x.id === 'M1').materialsChecklist || {}));
+await A.ev(() => { const l = JSON.parse(localStorage.getItem('gc_office_tasks') || '[]'); const t = l.find(x => x.kind === 'sds_needed' && x.pid === 'M1'); const it = t.items.find(i => /^e:air_movers/.test(i.id)); it.done = true; t.updatedAt = new Date().toISOString(); localStorage.setItem('gc_office_tasks', JSON.stringify(l)); });
+/* the To-Do → job pass runs with the materials check (at most every 8 s): wait for it, up to 20 s */
+let tk2 = []; for (let i = 0; i < 40; i++) { await sleep(500); tk2 = await A.ev(() => Object.keys(window._crm.projects.find(x => x.id === 'M1').materialsChecklist || {})); if (tk2.some(k => /^e:air_movers/.test(k))) break; }
 ok('… and a tick on the PM\'s To-Do comes back to the job', tk2.some(k => /^e:air_movers/.test(k)) && tk2.some(k => /^e:dehumidifiers/.test(k)), tk2);
 await A.ev(() => window._gcSds.open('M1')); await sleep(800);
 if (SHOT) { await A.ev(() => { const c = document.querySelector('#gc-sds-job .gcsds-need'); if (c) c.open = true; c && c.scrollIntoView({ block: 'start' }); }); await sleep(400); await A.page().screenshot({ path: SHOT + '/sds_pm_alert_job.png' }); }
@@ -199,6 +200,8 @@ const B = await computer('sbiffle@grayco-cs.com', { build: process.argv[2] });
 if (SHOT) await B.page().setViewportSize({ width: 1440, height: 900 });
 await signIn(B, 'sbiffle@grayco-cs.com', 15000); await sleep(9000);
 await B.ev(() => window._setView('todo')); await sleep(4000);
+/* PAPERS (owner 11/19): the desk To-Do opens with every group collapsed — the PM opens 📌 Yours */
+await B.ev(() => { const h = document.querySelector('.td2-sec.col[data-s="t:yours"] > [data-td2="sec"]'); h && h.click(); }); await sleep(1200);
 let pmv = await B.ev(() => (document.querySelector('#root main') || document.body).innerText);
 ok('the PM\'s To-Do (📌 Yours) shows "🧰 Materials & equipment needed — Demo Ross basement" with the ticks done so far (2/N)', /Materials & equipment needed — Demo Ross basement\s*2\/\d+/.test(pmv), pmv.slice(pmv.indexOf('📌'), pmv.indexOf('📌') + 300));
 await B.ev(() => { const lab = [...document.querySelectorAll('#root main *')].filter(e => /Materials & equipment needed — Demo Ross basement/.test(e.textContent || '') && /▾/.test(e.textContent || '')).sort((a, b) => a.textContent.length - b.textContent.length)[0];

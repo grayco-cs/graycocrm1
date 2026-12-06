@@ -261,10 +261,22 @@ await N.click('[data-su-trade="Electrical"]').catch(() => {}); await N.fill('[da
 await N.check('[data-pp="w9_later"]').catch(() => {}); await N.check('[data-pp="gl_later"]').catch(() => {}); await N.check('[data-pp="wc_later"]').catch(() => {});
 await N.click('button:has-text("Request Access") >> nth=-1').catch(() => {});
 await sleep(5000);
-const nv = await N.evaluate(() => document.body.innerText);
+/* SIGNUPVERIFY (ab789c6, owner 11/23 "Yes subs should confirm their email"): a self sign-up first confirms its e-mail, then waits for
+   GrayCo's approval. The e-mail is off here (PORTAL_MAIL_OFF), so the test puts a known one-time code on the profile (only its SHA-256,
+   as the server keeps it) and confirms through the real subportal.js signup-confirm, as the e-mailed link's Confirm button does. */
+const nv0 = await N.evaluate(() => document.body.innerText);
+const np0 = (rowsOf('users').find(r => r.data.email === 'nova@novaelectric.test') || {}).data;
+ok('5 a brand-new sub signs up: profile saved NOT approved and unconfirmed; the screen asks to confirm the e-mail; no jobs shown', !!np0 && np0.approved === false && np0.emailUnverified === true && /Confirm your sign-up/.test(nv0) && !/Zedd Flats Apartments/.test(nv0), { np: np0 && { approved: np0.approved, trades: np0.trades, unv: np0.emailUnverified }, nv: nv0.slice(0, 400) });
+const novaTok = crypto.randomBytes(32).toString('base64url');
+{ const r = rowsOf('users').find(x => x.data.email === 'nova@novaelectric.test'); if (r && r.data.emailVerify) r.data.emailVerify.hash = crypto.createHash('sha256').update(novaTok).digest('hex'); }
+const nc = await F.sp.handler({ httpMethod: 'POST', headers: { origin: 'https://bids.test' }, body: JSON.stringify({ action: 'signup-confirm', token: novaTok }) });
+const ncb = JSON.parse(nc.body || '{}');
+const N2 = await page(await W.bidsCtx(browser, BUILD, F, 'desktop'));
+await W.bidsLogin(N2, 'nova@novaelectric.test', 'Nova-Pass-123'); await sleep(4000);
+const nv = await N2.evaluate(() => document.body.innerText);
 const np = (rowsOf('users').find(r => r.data.email === 'nova@novaelectric.test') || {}).data;
-ok('5 a brand-new sub signs up: profile saved NOT approved, and the screen says GrayCo will review / approve it; no jobs shown', !!np && np.approved === false && /approv|review/i.test(nv) && !/Zedd Flats Apartments/.test(nv), { np: np && { approved: np.approved, trades: np.trades }, nv: nv.slice(0, 400) });
-await shot(N, 'fs12_new_sub_waiting');
+ok('5 … after the confirm: profile saved NOT approved, and the screen says GrayCo will review / approve it; no jobs shown', nc.statusCode === 200 && ncb.approved === false && !!np && np.approved === false && !!np.emailVerifiedAt && /approv|review/i.test(nv) && !/Zedd Flats Apartments/.test(nv), { code: nc.statusCode, np: np && { approved: np.approved, trades: np.trades, verified: np.emailVerifiedAt }, nv: nv.slice(0, 400) });
+await shot(N2, 'fs12_new_sub_waiting');
 
 /* 6. a Lead Inbox lead whose old auto-added job was cleaned up, posted again with 📢 (private): its chip / page follow the NEW job */
 await A.ev(() => window._setView('leads')); await sleep(1500);
