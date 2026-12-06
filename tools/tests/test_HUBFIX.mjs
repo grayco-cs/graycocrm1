@@ -184,8 +184,11 @@ async function profileRun(who, acct, opts){
     console.log('   ' + items.length + ' items: ' + labels.join(' · '));
     ok(items.length > (opts.min || 20), who + ': the menu has its items (' + items.length + ')');
     const dupes = labels.filter((l, i) => labels.indexOf(l) !== i); ok(!dupes.length, who + ': no item is listed twice', dupes);
-    const pay = PAYROLL.filter(l => labels.indexOf(l) >= 0);
-    if (opts.payroll) ok(pay.length === PAYROLL.length, who + ': payroll items are there (' + pay.join(', ') + ')', PAYROLL.filter(l => labels.indexOf(l) < 0));
+    /* FIELDALL (12/03): 💰 Pay Structures / ⚙ Pay Structure Templates open for the admin role only, so the menu leaves them out
+       for everyone else (a button that only says "this is for …" is a dead one) — the other payroll items stay */
+    const PAY = who === 'admin' ? PAYROLL : PAYROLL.filter(l => ADMIN_ROLE_ONLY.indexOf(l) < 0);
+    const pay = PAY.filter(l => labels.indexOf(l) >= 0);
+    if (opts.payroll) ok(pay.length === PAY.length, who + ': payroll items are there (' + pay.join(', ') + ')', PAY.filter(l => labels.indexOf(l) < 0));
     else ok(!pay.length, who + ': no payroll item (payroll is for admins and the Office Manager only)', pay);
     if (opts.notThere) { const nt = opts.notThere.filter(l => labels.indexOf(l) >= 0); ok(!nt.length, who + ': owner-only items are not shown', nt); }
     if (opts.mustHave) { const mh = opts.mustHave.filter(l => !labels.some(x => x.indexOf(l) >= 0)); ok(!mh.length, who + ': has ' + opts.mustHave.join(', '), mh); }
@@ -242,7 +245,7 @@ async function profileRun(who, acct, opts){
 }
 
 const OWNER_ONLY = ['Cash Position', 'P&L (auto)', 'Team Status'];
-const ADMIN_ROLE_ONLY = ['Cash Position', 'Team Status', 'PM Commission Setup', 'Cash Flow'];   /* their screens open for the admin role only */
+const ADMIN_ROLE_ONLY = ['Cash Position', 'Team Status', 'PM Commission Setup', 'Cash Flow', 'Pay Structures', 'Pay Structure Templates'];   /* their screens open for the admin role only (Pay Structures / Templates: FIELDALL) */
 try {
   const RUN = (process.env.HUB_PROFILES || 'admin,office,office-nogrant,office-manager,pm').split(',');
   if (RUN.indexOf('admin') >= 0) { world('Office');
