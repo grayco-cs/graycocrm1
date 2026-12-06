@@ -133,6 +133,9 @@ function css(){
     '.gc-fs-jmore{display:block;width:100%;min-height:52px;margin:4px 0 10px;border:1px dashed #9ca3af;border-radius:14px;background:#fff;color:#374151;font:800 16px Inter,Arial,sans-serif;cursor:pointer}',
     /* my phone screens */
     '.gc-fs-sheet.top{z-index:2147483250}.gc-fs-sheet{position:fixed;inset:0;z-index:2147483200;background:rgba(17,24,39,.35);display:flex;justify-content:center;font:15px Inter,-apple-system,Arial,sans-serif;color:#111827}',
+    /* FIELDSWEEP: on the admin's phone a sheet (☑ To-dos, 🧲 Leads, 📄 Documents …) stops above the bottom bar — the bar stays there and
+       tappable and the sheet's last button is not under it, as for every other screen on the admin's phone (PHONEUI). A PM's sheets as before. */
+    'html.gc-fs-ph:not(.gc-fs-pm) .gc-fs-sheet{bottom:var(--gc-fs-bar,72px)}',
     '.gc-fs-sheet *{box-sizing:border-box}.gc-fs-sheet .in{background:#fff;width:100%;max-width:560px;height:100%;display:flex;flex-direction:column}',
     '.gc-fs-sheet .hd{flex:0 0 auto;display:flex;align-items:center;gap:8px;padding:calc(8px + env(safe-area-inset-top,0px)) 12px 8px;border-bottom:1px solid #e5e7eb}.gc-fs-sheet .hd h3{flex:1;min-width:0;margin:0;font-size:18px;overflow-wrap:anywhere}',
     '.gc-fs-sheet .x{min-width:48px;min-height:48px;border:1px solid #d1d5db;border-radius:12px;background:#fff;font-size:20px;color:#111827;cursor:pointer}',

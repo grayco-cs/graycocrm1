@@ -276,6 +276,7 @@ try {
   function homeCard(){
     var home = D.querySelector('#_gcJobPick.gc-fh');
     if (home && !home.__puMo) { try { home.__puMo = new MO(function(){ try { homeCard(); head(); } catch (e) {} }); home.__puMo.observe(home, { childList: true }); } catch (e) {} }
+    if (home) { var tp0 = home.querySelector(':scope > .fh-top'); if (tp0 && !tp0.hasAttribute('data-gc-sa')) { if (sat() >= 4 || (satAt = 0, sat()) >= 4) { if (cs(tp0).position === 'sticky') padTop(tp0); } else if (!tp0.__puSafe) { tp0.__puSafe = 1; ST.call(W, function(){ if (tp0.isConnected) homeCard(); }, 5200); } } }   /* __GC_PATCH_FIELDSWEEP__ 10 */ /* patch FIELDSWEEP: the Home's own sticky header is padded below the status bar as soon as it is drawn; while the status bar reads 0 it is measured again now (not 5 s later — it can come after the first layout), and once more after 5.2 s */   /* __GC_PATCH_FIELDSWEEP__ 2 */ /* patch FIELDSWEEP: a Field Home header drawn after the 3 s look (the Home comes sooner now) still gets below the status bar */
     var c = D.getElementById('gc-away-pushcard'); if (!c || !home) return;
     var top = home.querySelector('.fh-top'); if (top && top.nextElementSibling !== c && !(top.nextElementSibling && top.nextElementSibling.id === 'gc-pu-pills' && top.nextElementSibling.nextElementSibling === c)) top.parentNode.insertBefore(c, (top.nextElementSibling && top.nextElementSibling.id === 'gc-pu-pills') ? top.nextElementSibling.nextSibling : top.nextSibling);
     if (!c.__gcPu) { c.__gcPu = 1; c.style.margin = '8px 12px'; }

@@ -3,6 +3,7 @@
 // message picker, 🧠 in the 💎 menu, job-list order, ⚙ Settings — as the owner, a PM and the office. Offline harness, made-up data.
 // Usage: node test_FIELDPORTAL.mjs <dir with index.html>   (GC_HARNESS = the offline harness_N.mjs)
 import { pathToFileURL } from 'url';
+import fsx from 'fs'; import pathx from 'path';
 const HARNESS = process.env.GC_HARNESS || '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs';
 const H = await import(pathToFileURL(HARNESS).href);
 const build = process.argv[2];
@@ -12,6 +13,7 @@ const sleep = H.sleep;
 const D0 = new Date(); const ymd = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
 const today = ymd(D0), past = ymd(new Date(Date.now() - 6 * 864e5)), soon = ymd(new Date(Date.now() + 5 * 864e5));
 const TOK = 'A'.repeat(43), PURL = 'https://app.local/portal.html#t=' + TOK;
+const CURL = 'https://portal.grayco-cs.com/#t=' + TOK;   /* the link as the customer (and the staff preview) sees it — patch ESTFLOW's _gcCustLink */
 const ago = d => new Date(Date.now() - d * 864e5).toISOString();
 H.resetCloud();
 H.cset('users', [
@@ -88,11 +90,16 @@ try {
   /* the old sheet stays as _gcFP.cust (PMFIELD's 📋 Copy portal link) */
   await O.ev(() => window._gcFP.cust('P1')); await sleep(500);
   const cs = await O.ev(() => { const s = document.querySelector('.gcfp-sheet'); const a = s && s.querySelector('a[data-c="see"]'); return { open: !!s, post: !!(s && s.querySelector('[data-c="post"]')), href: a && a.getAttribute('href'), target: a && a.target }; });
-  ok(cs.open && cs.post && cs.href === PURL + '&p=1' && cs.target === '_blank', '👤 Customer portal (P1): 📣 Post + 👁 See what the customer sees → the job\'s link + &p=1 (staff preview)', cs);
+  /* patch ESTFLOW (12/4): every customer portal link the CRM shows, prints or sends is the portal's own address
+     (https://portal.grayco-cs.com/#t=…; netlify.toml serves portal.html there, a stored …/portal.html#t= link still works) */
+  ok(cs.open && cs.post && cs.href === CURL + '&p=1' && cs.target === '_blank', '👤 Customer portal (P1): 📣 Post + 👁 See what the customer sees → the job\'s link (the portal\'s own address) + &p=1 (staff preview)', cs);
+  /* the portal's address answers with this build's portal.html, as netlify.toml does (the harness knows no other host) */
+  const PHTML = fsx.readFileSync(pathx.join(build, 'portal.html'), 'utf8');
+  await O.ctx.route(u => /^https:\/\/portal\.grayco-cs\.com\//.test(String(u.href || u)), r => r.request().resourceType() === 'document' ? r.fulfill({ status: 200, contentType: 'text/html', body: PHTML }) : r.abort());
   const np = O.ctx.waitForEvent('page', { timeout: 8000 }).catch(() => null);
   await tap(O, '.gcfp-sheet a[data-c="see"]');
   const pg = await np; await sleep(1500);
-  ok(!!pg && pg.url().includes('/portal.html#t=' + TOK + '&p=1'), 'the preview opens in a new tab from the tap itself (iPhone-safe)', pg && pg.url());
+  ok(!!pg && pg.url() === CURL + '&p=1', 'the preview opens in a new tab from the tap itself (iPhone-safe)', pg && pg.url());
   if (pg) await pg.close().catch(() => {});
   // 📣 Post to the customer portal → patch Q's post sheet → project.portalPosts in the cloud
   await home(O); await tap(O, '#_gcJobPick .fh-job[data-job="P1"] [data-fa="fp-cust"]'); await tap(O, '#gcpe [data-pe="post"]');   /* patch PORTALED */

@@ -36,7 +36,11 @@ async function openMore(c){
 }
 const readMore = c => c.ev(() => {
   const o = [...document.querySelectorAll('.gc-fh-sheet[data-ra-more]')].pop(); if (!o) return null; const pk = o.querySelector('.pick');
-  const kids = [...pk.children]; const iOff = kids.findIndex(x => x.getAttribute && x.getAttribute('data-fm') === 'office');
+  /* FIELDSIMPLE2 (r133, owner 12/5): the admin's phone groups More's Office rows into 👥 People · 💵 Money · 🧰 Tools · ⚙ Settings
+     (.gc-fs-grp, the same buttons moved). A group stands for its rows, in order, so Office still has to end Other tools · Settings · Desk view. */
+  /* PMFIELD's "Less often" rows (data-pmf-a) sat above the Office list (never part of it); the groups take them in too — left out here as before */
+  const kids = [...pk.children].flatMap(x => x.classList && x.classList.contains('gc-fs-grp') ? [...x.children].filter(b => b.tagName === 'BUTTON' && !b.hasAttribute('data-pmf-a')) : [x]);
+  const iOff = kids.findIndex(x => x.getAttribute && x.getAttribute('data-fm') === 'office');
   return { kind: o.getAttribute('data-fm-kind'), job: o.getAttribute('data-fm-job'), head: (pk.querySelector('[data-fm="job"]') || {}).textContent,
     tiles: [...pk.querySelectorAll('.gc-fm-g [data-ra-a]')].map(b => b.getAttribute('data-ra-a')),
     tileH: Math.min(...[...pk.querySelectorAll('.gc-fm-g button')].map(b => b.getBoundingClientRect().height)),
@@ -98,7 +102,8 @@ async function account(email, who){
   const res = [];
   for (const [g, k] of all) {
     await openMore(c);
-    const sel = g === 't' ? `.gc-fh-sheet[data-ra-more] .gc-fm-g [data-ra-a="${k}"]` : (['tools', 'settings', 'search', 'photos'].includes(k) ? `.gc-fh-sheet[data-ra-more] .pick > [data-m="${k}"]` : `.gc-fh-sheet[data-ra-more] .pick > [data-ra-a="${k}"]`);
+    const row = ['tools', 'settings', 'search', 'photos'].includes(k) ? `[data-m="${k}"]` : `[data-ra-a="${k}"]`;   /* an Office row: right in the list, or in its FIELDSIMPLE2 group */
+    const sel = g === 't' ? `.gc-fh-sheet[data-ra-more] .gc-fm-g [data-ra-a="${k}"]` : `.gc-fh-sheet[data-ra-more] .pick > ${row}, .gc-fh-sheet[data-ra-more] .pick > .gc-fs-grp > ${row}`;
     const r = await tryTap(c, sel, home); res.push([k, r.opened, r]);
   }
   const bad = res.filter(x => !x[1]);
