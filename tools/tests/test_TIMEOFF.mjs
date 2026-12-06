@@ -16,6 +16,14 @@ const SHOTS = process.env.SHOTS || '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-
 fs.mkdirSync(SHOTS, { recursive: true });
 let pass = 0, fail = 0; const ok = (c, m, info) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ FAIL ' + m + (info !== undefined ? '  ' + JSON.stringify(info).slice(0, 600) : '')); } };
 const sleep = H.sleep;
+/* a weekday 10 AM Central clock (Mon Dec 7 2026 16:00 UTC; time still moves) here AND in every page: payroll never pays a Sunday and
+   the staff quiet hours (9 PM–7 AM) hold notices, so "sick today" and the notices no longer depend on the day / hour the test runs */
+const RealDate = Date, CLOCK_OFFSET = RealDate.parse('2026-12-07T16:00:00Z') - RealDate.now();
+class FakeDate extends RealDate { constructor(...a){ if (a.length) super(...a); else super(RealDate.now() + CLOCK_OFFSET); } static now(){ return RealDate.now() + CLOCK_OFFSET; } }
+FakeDate.parse = RealDate.parse; FakeDate.UTC = RealDate.UTC;
+globalThis.Date = FakeDate;
+const CLOCK = `(() => { const OFF = ${CLOCK_OFFSET}, RD = Date; class FD extends RD { constructor(...a){ if (a.length) super(...a); else super(RD.now() + OFF); } static now(){ return RD.now() + OFF; } }
+  FD.parse = RD.parse; FD.UTC = RD.UTC; window.Date = FD; })();`;
 const pad = n => String(n).padStart(2, '0'), ymd = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
 const T = ymd(new Date()), add = k => { const d = new Date(T + 'T12:00:00'); d.setDate(d.getDate() + k); return ymd(d); };
 const OFF = [2, 3, 4, 5].map(add).find(d => new Date(d + 'T12:00:00').getDay() !== 0);
@@ -36,7 +44,7 @@ H.cset('schedule', [
 H.cset('timesheets', []); H.cset('punch', []); H.cset('cos', []); H.cset('gc_office_tasks', []);
 const W = []; const closeAll = async () => { for (const c of W) await c.b.close().catch(() => {}); W.length = 0; };
 async function device(name, mobile){
-  const c = await H.computer(name, { build, mobile }); W.push(c);
+  const c = await H.computer(name, { build, mobile, init: [CLOCK] }); W.push(c);
   await c.ctx.route(u => /\/storage\/v1\//.test(u.href || u), r => r.fulfill({ status: 404, headers: { 'access-control-allow-origin': '*' }, body: '{}' }));
   if (!mobile) await c.page().setViewportSize({ width: 1366, height: 900 });
   return c;
@@ -155,6 +163,9 @@ try {
 
   // ── 6. ✕ Deny on the Approvals row denies the request (not a "fix and resend" To-Do) ──
   const D2 = [6, 7, 8].map(add).find(d => new Date(d + 'T12:00:00').getDay() !== 0);
+  /* a person on the phone asks (a real tap first): FIELDGUARD (c0db058, 11/18: a Field phone only uploads what a person changed) holds a
+     write with no tap on the phone, so a request made by code alone never reached the cloud and there was nothing to deny */
+  await P.page().mouse.click(5, 300); await sleep(300);
   const r2 = await P.ev(d => window._gcTimeOff.request({ kind: 'off', from: d, to: d, part: 'full', reason: 'Demo game' }).then(x => x.rec && x.rec.id), D2);
   await sleep(1500); await A.ev(() => window._gcTimeOff.pull()); await sleep(1200);
   await A.ev(() => { window._gcApprovalSetFresh && window._gcApprovalSetFresh(); window._setView('dashboard'); }); await sleep(800);
