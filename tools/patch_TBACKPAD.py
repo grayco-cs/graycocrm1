@@ -4,7 +4,7 @@ While it shows, <html> gets gc-fs-tb-on and the open sheet's body gets room at t
 import sys
 M = '/* TBACKPAD */'
 CSS_A = "    '#gc-fs-tback.on{display:block}',\n"
-CSS_B = CSS_A + "    /* TBACKPAD */ 'html.gc-fs-tb-on .gc-ra-sheet .bd,html.gc-fs-tb-on .gc-fh-sheet>.in{padding-bottom:calc(84px + env(safe-area-inset-bottom,0px))!important;scroll-padding-bottom:84px}',\n"
+CSS_B = CSS_A + "    /* TBACKPAD */ 'html.gc-fs-tb-on .gc-ra-sheet .bd,html.gc-fs-tb-on .gc-fh-sheet>.in{padding-bottom:calc(var(--gc-fs-bar,72px) + 76px + env(safe-area-inset-bottom,0px))!important;scroll-padding-bottom:calc(var(--gc-fs-bar,72px) + 76px)}',\n"
 J1_A = "  if (!ts) { if (tb) tb.classList.remove('on'); return; }\n"
 J1_B = "  D.documentElement.classList.toggle('gc-fs-tb-on', !!ts);   /* TBACKPAD */\n" + J1_A
 def fix(path):
