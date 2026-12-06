@@ -1022,7 +1022,7 @@ function css2(){
     /* ‹ Back at the thumb */
     '#gc-fs-tback{position:fixed;left:12px;bottom:calc(var(--gc-fs-bar,72px) + 12px);z-index:2147483300;min-height:52px;min-width:104px;padding:0 18px;border-radius:999px;border:1px solid #d1d5db;background:#fff;color:#111827;font:800 17px Inter,-apple-system,Arial,sans-serif;box-shadow:0 6px 18px rgba(17,24,39,.18);cursor:pointer;display:none}',
     '#gc-fs-tback.on{display:block}',
-    /* TBACKPAD */ 'html.gc-fs-tb-on .gc-ra-sheet .bd,html.gc-pu-app.gc-fs-tb-on .gc-ra-sheet.gc-pu-sheet .bd,html.gc-fs-tb-on .gc-fh-sheet>.in{padding-bottom:calc(var(--gc-fs-bar,72px) + 76px + env(safe-area-inset-bottom,0px))!important;scroll-padding-bottom:calc(var(--gc-fs-bar,72px) + 76px)}',
+    /* TBACKPAD */ '.gc-ra-sheet.gc-fs-tbpad .bd,html.gc-pu-app .gc-ra-sheet.gc-pu-sheet.gc-fs-tbpad .bd,.gc-fh-sheet.gc-fs-tbpad>.in{padding-bottom:calc(var(--gc-fs-bar,72px) + 76px + env(safe-area-inset-bottom,0px))!important;scroll-padding-bottom:calc(var(--gc-fs-bar,72px) + 76px)}',
     'html.gc-fs-cohide #gc-addco-overlay{display:none!important}'
   ].join('\n');
   (D.head || D.documentElement).appendChild(st);
@@ -1320,11 +1320,11 @@ function topSheet(){
 function thumbBack(){
   var tb = D.getElementById('gc-fs-tback');
   var ts = phone() && !off() && (on() || adminPh()) ? topSheet() : null;
-  D.documentElement.classList.toggle('gc-fs-tb-on', !!ts);   /* TBACKPAD */
   if (!ts) { if (tb) tb.classList.remove('on'); return; }
   if (!tb) { tb = D.createElement('button'); tb.type = 'button'; tb.id = 'gc-fs-tback'; tb.textContent = '‹ Back'; tb.setAttribute('aria-label', 'Back'); tb.setAttribute('data-gc-keep', '1');
     tb.addEventListener('click', function(e){ e.preventDefault(); e.stopPropagation(); var t2 = topSheet(); if (t2) { B2.tback++; t2.b.click(); } later(thumbBack, 120); }); D.body.appendChild(tb); }
   tb.classList.add('on');
+  if (!ts.o.classList.contains('gc-fs-tbpad')) ts.o.classList.add('gc-fs-tbpad');   /* TBACKPAD */
 }
 function paintB(){
   css2(); wrapMsgs();

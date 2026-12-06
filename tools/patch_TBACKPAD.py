@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """TBACKPAD: the floating ‹ Back (phone) no longer covers the last buttons of a sheet (e.g. 🗂 My requests on 📅 My Schedule).
-While it shows, <html> gets gc-fs-tb-on and the open sheet's body gets room at the bottom so its last row sits above it."""
+While it shows, the sheet it closes gets gc-fs-tbpad and room at the bottom (bottom bar + the Back) so its last row scrolls above it.
+The mark goes on the sheet, not on <html>, so nothing that watches the page's classes is woken."""
 import sys
 M = '/* TBACKPAD */'
 CSS_A = "    '#gc-fs-tback.on{display:block}',\n"
-CSS_B = CSS_A + "    /* TBACKPAD */ 'html.gc-fs-tb-on .gc-ra-sheet .bd,html.gc-pu-app.gc-fs-tb-on .gc-ra-sheet.gc-pu-sheet .bd,html.gc-fs-tb-on .gc-fh-sheet>.in{padding-bottom:calc(var(--gc-fs-bar,72px) + 76px + env(safe-area-inset-bottom,0px))!important;scroll-padding-bottom:calc(var(--gc-fs-bar,72px) + 76px)}',\n"
-J1_A = "  if (!ts) { if (tb) tb.classList.remove('on'); return; }\n"
-J1_B = "  D.documentElement.classList.toggle('gc-fs-tb-on', !!ts);   /* TBACKPAD */\n" + J1_A
+CSS_B = CSS_A + "    /* TBACKPAD */ '.gc-ra-sheet.gc-fs-tbpad .bd,html.gc-pu-app .gc-ra-sheet.gc-pu-sheet.gc-fs-tbpad .bd,.gc-fh-sheet.gc-fs-tbpad>.in{padding-bottom:calc(var(--gc-fs-bar,72px) + 76px + env(safe-area-inset-bottom,0px))!important;scroll-padding-bottom:calc(var(--gc-fs-bar,72px) + 76px)}',\n"
+J1_A = "  tb.classList.add('on');\n}\n"
+J1_B = "  tb.classList.add('on');\n  if (!ts.o.classList.contains('gc-fs-tbpad')) ts.o.classList.add('gc-fs-tbpad');   /* TBACKPAD */\n}\n"
 def fix(path):
     t = open(path, encoding='utf-8').read()
     if M in t: print(path, 'already patched'); return
