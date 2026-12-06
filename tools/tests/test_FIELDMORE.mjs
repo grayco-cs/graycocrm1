@@ -38,7 +38,8 @@ const readMore = c => c.ev(() => {
   const o = [...document.querySelectorAll('.gc-fh-sheet[data-ra-more]')].pop(); if (!o) return null; const pk = o.querySelector('.pick');
   /* FIELDSIMPLE2 (r133, owner 12/5): the admin's phone groups More's Office rows into 👥 People · 💵 Money · 🧰 Tools · ⚙ Settings
      (.gc-fs-grp, the same buttons moved). A group stands for its rows, in order, so Office still has to end Other tools · Settings · Desk view. */
-  const kids = [...pk.children].flatMap(x => x.classList && x.classList.contains('gc-fs-grp') ? [...x.children].filter(b => b.tagName === 'BUTTON') : [x]);
+  /* PMFIELD's "Less often" rows (data-pmf-a) sat above the Office list (never part of it); the groups take them in too — left out here as before */
+  const kids = [...pk.children].flatMap(x => x.classList && x.classList.contains('gc-fs-grp') ? [...x.children].filter(b => b.tagName === 'BUTTON' && !b.hasAttribute('data-pmf-a')) : [x]);
   const iOff = kids.findIndex(x => x.getAttribute && x.getAttribute('data-fm') === 'office');
   return { kind: o.getAttribute('data-fm-kind'), job: o.getAttribute('data-fm-job'), head: (pk.querySelector('[data-fm="job"]') || {}).textContent,
     tiles: [...pk.querySelectorAll('.gc-fm-g [data-ra-a]')].map(b => b.getAttribute('data-ra-a')),
