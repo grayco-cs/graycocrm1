@@ -224,11 +224,18 @@ ok('7f the job card shows "✗ Crew certified" with the problem', /✗ Crew cert
 /* ═ 8 · company / people certificates: the types, the drafts, 60 / 30 / 7 day alerts ═ */
 const tpl = EP.certTemplates;
 ok('8a 📜 the EPA / HUD / AHERA / OSHA types are there (lead supervisor / worker / inspector / risk assessor / designer / dust sampling, AHERA worker / supervisor / inspector / planner / designer, O&M, OSHA 10, fit test, med clearance, HazCom, AMRT, WRT, asbestos license, NESHAP account, pollution insurance, mold license)', ['lead_sup_ind', 'lead_worker_ind', 'lead_inspector_ind', 'lead_risk_ind', 'lead_designer_ind', 'dust_tech_ind', 'asb_worker_ind', 'asb_sup_ind', 'asb_inspector_ind', 'asb_planner_ind', 'asb_designer_ind', 'asb_om_ind', 'osha10_ind', 'fit_ind', 'resp_med_ind', 'hazcom_ind', 'amrt_ind', 'wrt_ind', 'asb_contractor_co', 'neshap_acct_co', 'pollution_co', 'mold_lic_co'].every(t => tpl.some(x => x.t === t)) && tpl.every(x => x.warnDays === 60 && x.leadDays === 0));
-ok('8b the owner\'s two certificates are drafts with NO number (Seagull: RRP renovator 11/6 Arlington TN, lead abatement supervisor 11/16 Atlanta)', EP.drafts.length === 2 && EP.drafts.every(d => !d.number && d.holder === 'wjohnson@grayco-cs.com') && EP.drafts.some(d => d.issued === '2026-11-06' && /Arlington, TN/.test(d.courseCity)) && EP.drafts.some(d => d.issued === '2026-11-16' && /Atlanta/.test(d.courseCity) && /ADH|Arkansas/.test(d.notes)));
+/* NONAMES 3dcff08 (owner rule: no staff names in code): the holder is the ROLE '@owner1' (no e-mail, no name in the code), resolved to whoever
+   holds Owner 1 when the drafts are seeded */
+ok('8b the owner\'s two certificates are drafts with NO number (Seagull: RRP renovator 11/6 Arlington TN, lead abatement supervisor 11/16 Atlanta), held by the role Owner 1 — no staff name / e-mail in the code', EP.drafts.length === 2 && EP.drafts.every(d => !d.number && d.holder === '@owner1' && !d.holderName && !/@grayco-cs\.com/i.test(JSON.stringify(d))) && EP.drafts.some(d => d.issued === '2026-11-06' && /Arlington, TN/.test(d.courseCity)) && EP.drafts.some(d => d.issued === '2026-11-16' && /Atlanta/.test(d.courseCity) && /ADH|Arkansas/.test(d.notes)), EP.drafts.map(d => [d.holder, d.holderName]));
 KV.gc_certs = { list: [] }; delete KV.gc_epahud_seed_v1;
+const RH0 = W._gcRoleHolders; W._gcRoleHolders = { holder: () => null };
+const sd0 = await H.seedDrafts();
+ok('8c0 nobody holds Owner 1 yet → nothing is seeded (the next load tries again), no seed flag written', sd0.ok === false && /role holder/.test(sd0.why || '') && KV.gc_certs.list.length === 0 && KV.gc_epahud_seed_v1 === undefined, sd0);
+W._gcRoleHolders = { holder: tok => (tok === '@owner1' ? { email: 'Owner1@Example.test', name: 'Demo Owner One' } : null) };
 const sd = await H.seedDrafts();
 const sd2 = await H.seedDrafts();
-ok('8c an admin\'s computer adds the drafts once (marked draft, no number, no expiry made up)', sd.added === 2 && KV.gc_certs.list.length === 2 && KV.gc_certs.list.every(c => c.draft && c.number === '' && c.expires === '') && sd2.skipped === true);
+W._gcRoleHolders = RH0;
+ok('8c an admin\'s computer adds the drafts once (marked draft, no number, no expiry made up), held by whoever holds Owner 1', sd.added === 2 && KV.gc_certs.list.length === 2 && KV.gc_certs.list.every(c => c.draft && c.number === '' && c.expires === '' && c.holder === 'owner1@example.test' && c.holderName === 'Demo Owner One') && sd2.skipped === true, { sd, list: KV.gc_certs.list.map(c => [c.holder, c.holderName]) });
 let gcp = null; try { gcp = require(path.join(BUILD, 'netlify/functions/_lib/gcp.js')); } catch (e) {}
 if (gcp && gcp.certStep) {
   const c = Object.assign({ id: 'X', expires: '2027-03-01' }, tpl.find(x => x.t === 'asb_worker_ind'));

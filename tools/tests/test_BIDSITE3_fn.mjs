@@ -105,8 +105,13 @@ const c4 = await svConfirm('own@supply.test');   /* SIGNUPVERIFY */
 const sp = (rowsOf('users').find(x => x.email === 'own@supply.test') || {}).data || {};
 ok('A4 a SUPPLIER sign-up is approved at once once its e-mail is confirmed (role supplier, no check card)', r.b.verify === true && c4.b.approved === true && sp.role === 'supplier' && sp.approved === true && sp.approvedAuto === 'supplier' && !sp.vetPending, sp);
 TOK['tk-own'] = 'own@supply.test'; ACC['own@supply.test'].id = sp.authUserId;
+job('J_DRAFT', { title: 'Draft Not On Portal', draft: true, status: 'draft' });
+job('J_ARCH', { title: 'Archived Old Job', status: 'archived', archivedAt: now });
 r = await call('tk-own', { action: 'load', keys: ['jobs'] });
-ok('A5 the new supplier sees the public jobs open for material quotes (not the private ones)', r.b.data.jobs.map(j => j.id).sort().join() === 'J_PUB,J_WON', r.b.data.jobs.map(j => j.id));
+/* SUPALL 28ca8cd (owner 11/24: "all suppliers should see everything … just the ones on the portal"): an approved supplier sees every job
+   ON THE PORTAL — public or private, open or closed — never a draft or an archived one, never GrayCo's budget / estimate / our bid */
+const a5 = r.b.data.jobs, a5pub = a5.find(j => j.id === 'J_PUB') || {};
+ok('A5 the new supplier sees every job on the portal (public and private), never a draft or an archived job, never GrayCo pricing', a5.map(j => j.id).sort().join() === 'J_LOST,J_LOST2,J_PRIV,J_PRIV2,J_PUB,J_WON' && a5pub.budget == null && a5pub.estValue == null && a5pub.ourBid == null, a5.map(j => j.id));
 
 /* ═══ E. never GrayCo pricing; supplier materials ═══ */
 r = await call('tk-a', { action: 'load', keys: ['jobs'] });

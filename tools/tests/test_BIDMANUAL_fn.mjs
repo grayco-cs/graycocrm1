@@ -100,7 +100,8 @@ ok('15 the sub\'s e-mail: "Part of your bid was accepted" — rough-in.pdf $4,00
 const HUB = require(path.join(FN, 'bid-hub.js'))._test;
 let sbs = await HUB.subBids('J1');
 const hb = sbs.find(x => x.id === 'b1') || {};
-ok('16 the CRM\'s 📨 Bids (bid-hub) uses the accepted amount (4000, the sent 9000 kept as bidAmount) and says "Partly accepted …"', hb.amount === 4000 && hb.bidAmount === 9000 && hb.partial === true && /Partly accepted/.test(hb.partLabel) && hb.awarded === true, hb);
+/* AWARDSUB 12b318e (owner 12/3): accepting a bid on the bid site is not an award — it shows Selected; GrayCo's award / the won job awards it */
+ok('16 the CRM\'s 📨 Bids (bid-hub) uses the accepted amount (4000, the sent 9000 kept as bidAmount) and says "Partly accepted …" — Selected, not yet awarded', hb.amount === 4000 && hb.bidAmount === 9000 && hb.partial === true && /Partly accepted/.test(hb.partLabel) && hb.selected === true && hb.awarded === false && hb.notSelected === false, hb);
 r = await call('tk-plumb', { action: 'load', keys: ['bids'] });
 const sb = (r.b.data.bids || []).find(x => x.id === 'b1') || {};
 ok('17 the sub sees which file was accepted (and the amount), no GrayCo names / log', sb.partial === true && sb.partState['f:p1'].state === 'accepted' && sb.partState['f:p1'].amount === 4000 && sb.partState['f:p2'].state === 'open' && !sb.acceptLog, sb);
