@@ -33,7 +33,12 @@ const INIT = (attrib) => `(() => {
 
 const rectOf = (A, fn, arg) => A.ev(fn, arg);
 async function clickAt(A, r){ await A.page().mouse.click(r.x, r.y); }
-const findText = ([sel, rx]) => { const R = new RegExp(rx); const e = [...document.querySelectorAll(sel)].find(x => x.offsetParent && R.test((x.innerText || '').trim())); if (!e) return null; const b = e.getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; };
+const findText = ([sel, rx]) => { const R = new RegExp(rx); const e = [...document.querySelectorAll(sel)].find(x => x.offsetParent && R.test((x.innerText || '').trim())); if (!e) return null;
+  /* a fixed bar at the screen's edge (the bottom Google-connect bar, the 👑 Owner 1 / Owner 2 strip) can sit over the control: scroll it to the
+     middle first, as a person would — a click on the bar is not a click on the chip */
+  const top0 = () => { const r = e.getBoundingClientRect(), h = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return !!h && (h === e || e.contains(h)); };
+  if (!top0()) e.scrollIntoView({ block: 'center' });
+  const b = e.getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; };
 
 export async function measure(build, opt){
   opt = opt || {};
