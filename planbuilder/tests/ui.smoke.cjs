@@ -12,7 +12,10 @@ const shots = process.argv[2];
   const errs = [];
   p.on('pageerror', e => errs.push(e.message));
   p.on('console', m => { if (m.type() === 'error') errs.push(m.text()); });
-  p.on('dialog', d => d.accept());
+  // pbfix: PlanBuilder asks in the page now (js/ask.js), never with a blocking alert / confirm / prompt: a question is
+  // answered "OK" as the dialog was before, and a browser dialog fails the test
+  const dialogs = []; p.on('dialog', d => { dialogs.push(d.type() + ': ' + d.message()); d.accept(); });
+  await p.addInitScript(() => { new MutationObserver(() => { const b = document.getElementById('pb-ask-ok'); if (b && !b.dataset.auto) { b.dataset.auto = '1'; b.click(); } }).observe(document, { childList: true, subtree: true }); });
   await p.goto(URL);
   await p.waitForFunction(() => window.PlanBuilder && window.PlanBuilder.project);
   const ev = fn => p.evaluate(fn);
@@ -120,6 +123,12 @@ const shots = process.argv[2];
   if (shots) await p.screenshot({ path: shots + '/smoke-split.png' });
 
   // 11) Templates all load and price
+  // pbfix: the starting prices are placeholders: not counted ("price needed", $0) until a person enters or links a price…
+  await p.click('#btn-projects'); await p.click('.modal .card >> nth=1 >> button'); await p.waitForTimeout(600);
+  assert.equal(await ev(() => PlanBuilder.takeoffNow().totals.grand), 0, 'placeholder prices are not counted');
+  assert.ok(await ev(() => PlanBuilder.takeoffNow().lines.length > 10 && PlanBuilder.takeoffNow().lines.every(l => !(l.total > 0)) && PlanBuilder.takeoffNow().lines.filter(l => l.needPrice).length > 10), 'no line is priced; the unpriced ones say price needed');
+  // …and once a person has entered their prices, every template prices in full
+  await p.evaluate(() => { PlanBuilder.catalog.forEach(x => { x.own = { price: true, labor: true }; }); PlanBuilder.saveCat(); });
   for (const t of ['ranch', 'twostory', 'commercial']) {
     await p.click('#btn-projects');
     await p.click(`.modal .card >> nth=${['blank', 'ranch', 'twostory', 'commercial'].indexOf(t)} >> button`);
@@ -154,6 +163,7 @@ const shots = process.argv[2];
   const dl2 = p.waitForEvent('download'); await ev(() => PlanBuilder.exportAs('glb')); const f2 = await dl2; assert.ok((await f2.suggestedFilename()).endsWith('.glb'));
 
   assert.deepEqual(errs, [], 'page errors: ' + errs.join('\n'));
+  assert.deepEqual(dialogs, [], 'no blocking pop-ups');
   console.log('PlanBuilder smoke test passed');
   await b.close();
 })().catch(e => { console.error(e); process.exit(1); });

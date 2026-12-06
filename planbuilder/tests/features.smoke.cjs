@@ -10,7 +10,10 @@ const assert = require('assert');
   const b = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
   const p = await b.newPage({ viewport: { width: 1500, height: 920 } });
   const errs = []; p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error') errs.push(m.text()); });
-  p.on('dialog', d => d.accept());
+  // pbfix: PlanBuilder asks in the page now (js/ask.js), never with a blocking alert / confirm / prompt: a question is
+  // answered "OK" as the dialog was before, and a browser dialog fails the test
+  const dialogs = []; p.on('dialog', d => { dialogs.push(d.type() + ': ' + d.message()); d.accept(); });
+  await p.addInitScript(() => { new MutationObserver(() => { const b = document.getElementById('pb-ask-ok'); if (b && !b.dataset.auto) { b.dataset.auto = '1'; b.click(); } }).observe(document, { childList: true, subtree: true }); });
   await p.goto('http://localhost:8765/planbuilder/');
   await p.waitForFunction(() => window.PlanBuilder && window.PlanBuilder.project);
   const ev = (f, a) => p.evaluate(f, a);
@@ -103,6 +106,7 @@ const assert = require('assert');
   console.log('sofa', it.x, it.y, '->', moved);
   assert.ok(Math.abs(moved[0] - it.x) > 0.5, 'dragged in 3D');
   assert.deepEqual(errs, [], 'page errors: ' + errs.join('\n'));
+  assert.deepEqual(dialogs, [], 'no blocking pop-ups');
   console.log('PlanBuilder features test passed');
   await b.close();
 })().catch(e => { console.error(e); process.exit(1); });

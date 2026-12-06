@@ -7,7 +7,10 @@ const assert = require('assert');
   const ctx = await b.newContext({ acceptDownloads: true });
   const p = await ctx.newPage();
   const errs = []; p.on('pageerror', e => errs.push(e.message));
-  p.on('dialog', d => d.accept());
+  // pbfix: PlanBuilder asks in the page now (js/ask.js), never with a blocking alert / confirm / prompt: a question is
+  // answered "OK" as the dialog was before, and a browser dialog fails the test
+  const dialogs = []; p.on('dialog', d => { dialogs.push(d.type() + ': ' + d.message()); d.accept(); });
+  await p.addInitScript(() => { new MutationObserver(() => { const b = document.getElementById('pb-ask-ok'); if (b && !b.dataset.auto) { b.dataset.auto = '1'; b.click(); } }).observe(document, { childList: true, subtree: true }); });
   await p.addInitScript(() => { delete window.showSaveFilePicker; window.showSaveFilePicker = undefined; });   // use the download path
   await p.goto('http://localhost:8765/planbuilder/');
   await p.waitForFunction(() => window.PlanBuilder && window.PlanBuilder.project);
@@ -38,7 +41,7 @@ const assert = require('assert');
   const dl2 = p.waitForEvent('download'); await p.keyboard.press('Control+s'); const f2 = await dl2;
   assert.ok(f2.suggestedFilename().includes(' - v2 - '), f2.suggestedFilename());
   // clear all jobs
-  await p.click('#btn-projects'); await p.click('.modal button:has-text("Clear all jobs")');
+  await p.click('#btn-projects'); await p.click('.modal button:has-text("Clear saved jobs")');
   assert.equal(await ev(() => JSON.parse(localStorage.getItem('pb.projects.v1') || '[]').filter(x => x.name === 'Smith claim').length), 0);
   assert.ok(await ev(() => !!localStorage.getItem('pb.catalog.v1')), 'catalog kept');
   // after a save, the note offers to take the job out of the browser
@@ -64,6 +67,7 @@ const assert = require('assert');
   await p.click('.modal button:has-text("Keep them for now")');
   assert.ok(await ev(() => !!localStorage.getItem('pb.project.v1.old-unsaved')));
   assert.deepEqual(errs, []);
+  assert.deepEqual(dialogs, [], 'no blocking pop-ups');
   console.log('PlanBuilder save / open test passed');
   await b.close();
 })().catch(e => { console.error(e); process.exit(1); });

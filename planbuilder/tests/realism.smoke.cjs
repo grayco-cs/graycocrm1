@@ -11,9 +11,15 @@ const assert = require('assert');
   const b = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
   const p = await b.newPage({ viewport: { width: 1600, height: 940 } });
   const errs = []; p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error') errs.push(m.text()); });
-  p.on('dialog', d => d.accept());
+  // pbfix: PlanBuilder asks in the page now (js/ask.js), never with a blocking alert / confirm / prompt: a question is
+  // answered "OK" as the dialog was before, and a browser dialog fails the test
+  const dialogs = []; p.on('dialog', d => { dialogs.push(d.type() + ': ' + d.message()); d.accept(); });
+  await p.addInitScript(() => { new MutationObserver(() => { const b = document.getElementById('pb-ask-ok'); if (b && !b.dataset.auto) { b.dataset.auto = '1'; b.click(); } }).observe(document, { childList: true, subtree: true }); });
   await p.goto('http://localhost:8765/planbuilder/');
   await p.waitForFunction(() => window.PlanBuilder && window.PlanBuilder.project);
+  // pbfix: the starting catalog's prices are placeholders and never counted on their own; the pricing here is checked on
+  // prices a person entered (every product's price marked as the person's own)
+  await p.evaluate(() => { PlanBuilder.catalog.forEach(x => { x.own = { price: true, labor: true }; }); PlanBuilder.saveCat(); });
   const ev = (f, a) => p.evaluate(f, a);
   const envLines = () => ev(() => PlanBuilder.studioAnalysis().systems.find(s => s.id === 'env').lines.map(l => l.name));
 
@@ -144,6 +150,7 @@ const assert = require('assert');
   assert.ok(shot.siteIn && shot.png && !shot.skyAfter, 'screenshot uses the Present look (sky, lawn) and goes back ' + JSON.stringify(shot));
 
   assert.deepEqual(errs, [], 'page errors: ' + errs.join('\n'));
+  assert.deepEqual(dialogs, [], 'no blocking pop-ups');
   console.log('PlanBuilder realism test passed');
   await b.close();
 })().catch(e => { console.error(e); process.exit(1); });
