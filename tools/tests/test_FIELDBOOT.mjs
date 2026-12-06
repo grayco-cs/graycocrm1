@@ -101,8 +101,14 @@ const pe = c => c.errs.filter(x => /PAGEERROR/.test(x));
 /* reload with screenshots every ~50 ms (CDP, as presented) until `until` holds + 1.5 s, or the time is up */
 async function sampledReload(c, tag, until, maxMs){
   const dir = path.join(SHOTS, tag); fs.rmSync(dir, { recursive: true, force: true }); fs.mkdirSync(dir, { recursive: true });
+  /* the screenshots start when the reload has committed (the new document, from its first frame): a capture that is in flight
+     while the page navigates never answers in this Chromium (measured on a blank page too) and every later one waits behind it —
+     4 frames of the OLD page (the Desk chosen before the reload) were all the test got */
+  const t0 = Date.now();
+  await c.page().reload({ waitUntil: 'commit' }).catch(() => {});
+  const tr = Date.now() - t0;
   const cdp = await c.ctx.newCDPSession(c.page());
-  let stop = false, n = 0; const t0 = Date.now(); const times = [];
+  let stop = false, n = 0; const times = [];
   const loop = (async () => {
     while (!stop) {
       const ts = Date.now();
@@ -110,9 +116,6 @@ async function sampledReload(c, tag, until, maxMs){
       const wait = 50 - (Date.now() - ts); if (wait > 0) await sleep(wait);
     }
   })();
-  await sleep(120);
-  const tr = Date.now() - t0;
-  await c.page().reload({ waitUntil: 'commit' }).catch(() => {});
   let s = null, at = null; const tEnd = Date.now() + maxMs;
   while (Date.now() < tEnd) { s = await S(c).catch(() => null); if (until(s)) { at = Date.now() - t0 - tr; break; } await sleep(50); }
   await sleep(1500);
