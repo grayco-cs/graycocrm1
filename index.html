@@ -55682,6 +55682,10 @@ async function pullAll(force){
       /* patch D: never apply by replacement — merge with what this computer has (lists by id,
          maps by entry, settings only if missing); localStorage-backed keys are merged there too */
       try{ if(window._gcPullMerge) _val = await window._gcPullMerge(row.key, _val, await idbGet(row.key)); }catch(_pm){}
+      /* WKR-NONAMES heal-after-merge */
+      /* the merges above put back this computer's built-in seed of the signed-in admin (_seed) beside their real record:
+         heal the merged people list again — the seed gives way to the real record (never two of one person) */
+      if(row.key === 'users' && Array.isArray(_val) && window._healUsers && window._uDef){ try{ _val = window._healUsers(_val, window._uDef); }catch(_hu){} }
       var _pmDT = window._gcFastOpen && window._gcFastOpen.dirty; if(_pmDT) _pmDT.quiet(row.key, true);   /* patch FASTOPEN: the sync's own apply is not a change made here */
       var _pmOk = await idbSet(row.key, _val);
       if(_pmDT) _pmDT.quiet(row.key, false);
