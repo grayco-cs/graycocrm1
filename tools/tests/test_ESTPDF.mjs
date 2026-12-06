@@ -22,6 +22,12 @@ import os from 'os';
 import crypto from 'crypto';
 import { pathToFileURL } from 'url';
 const require = createRequire(import.meta.url);
+/* a weekday 10 AM Central clock (Mon Dec 7 2026 16:00 UTC; time still moves): the staff (9 PM–7 AM) and customer (7 PM–7 AM CT)
+   quiet hours never hold a send, whatever hour the test runs (same pattern as test_AUTOPANEL.mjs) */
+const RealDate = Date, CLOCK_OFFSET = RealDate.parse('2026-12-07T16:00:00Z') - RealDate.now();
+class FakeDate extends RealDate { constructor(...a){ if (a.length) super(...a); else super(RealDate.now() + CLOCK_OFFSET); } static now(){ return RealDate.now() + CLOCK_OFFSET; } }
+FakeDate.parse = RealDate.parse; FakeDate.UTC = RealDate.UTC;
+globalThis.Date = FakeDate;
 const HERE = path.dirname(new URL(import.meta.url).pathname);
 const SRC = path.resolve(path.join(HERE, '../../netlify/functions'));
 Object.assign(process.env, { SUPABASE_URL: 'https://sb.test', SUPABASE_SERVICE_KEY: 'svc-test', RESEND_API_KEY: 're-test', OWNER_EMAILS: 'owner@grayco-cs.com', CRM_URL: 'https://crm.grayco-cs.com', SITE_ORIGIN: 'https://crm.grayco-cs.com' });
@@ -333,7 +339,8 @@ async function browser(build){
   const HARNESS = process.env.GC_HARNESS || SPD + '/wN/harness_N.mjs';
   const MIRROR = process.env.GC_MIRROR || '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/loop/mirror.json';
   const SHOT = process.env.GC_SHOT || '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/estpdf_after.png';
-  const JSPDF = process.env.GC_JSPDF || SPD + '/wOPC/package/dist/jspdf.umd.min.js';
+  const firstFile = (...L) => L.find(f => f && fs.existsSync(f)) || L[0];   /* the first copy of a library this machine has */
+  const JSPDF = process.env.GC_JSPDF || firstFile(SPD + '/wOPC/package/dist/jspdf.umd.min.js', '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/vendor/jspdf/package/dist/jspdf.umd.min.js');
   const H = await import(pathToFileURL(HARNESS).href);
   const { computer, sleep, waitFor, cset, cget, signIn, cloud } = H;
   console.log('\n— BROWSER (offline harness, the mirror) —');
@@ -347,13 +354,32 @@ async function browser(build){
   const addTo = (k, recs) => { let v = cget(k); if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { v = []; } } cset(k, (Array.isArray(v) ? v : []).concat(recs)); };
   addTo('projects', [{ id: 'PRJTEST1', name: 'Demo Studio Test', autoPO: 'T990', client: 'Demo Pat Tester', clientEmail: '', address: '1 Test Way, Memphis, TN 38103', pm: 'Wesley Johnson', status: 'bidding', type: 'Commercial', created: day, createdAt: iso, savedAt: iso, updatedAt: iso },
     { id: 'PRJTEST2', name: 'Demo Lead Gate Job', autoPO: 'T991', client: 'Demo Gate Person', clientEmail: 'gate@example.com', clientPhone: '901-555-0111', address: '2 Test Way, Memphis, TN 38103', status: 'bidding', type: 'Residential', created: day, createdAt: iso, savedAt: iso, updatedAt: iso }]);
-  addTo('estimates', [{ id: 'ESTTEST1', pid: 'PRJTEST1', name: 'Demo Studio Test', status: 'Draft', date: day, createdAt: iso, savedAt: iso, updatedAt: iso, totalCharge: 12345.67, notes: 'INTERNAL: margin is thin — do not show', client: 'Demo Pat Tester',
+  /* ESTFLOW cbd9a3e (owner 12/4): an estimate made since Dec 1 opens on its job type's template (portal sign-in + QR), which is drawn
+     by html2pdf. ESTTEST1 is the estimator's pick "GrayCo standard proposal" (proposalTemplate 'std', the 📐 Estimate's own choice),
+     so the Simple / 5-page designs and the admin's per-type default below are what decide its PDF; ESTTEST2 keeps the automatic pick */
+  addTo('estimates', [{ id: 'ESTTEST1', pid: 'PRJTEST1', name: 'Demo Studio Test', status: 'Draft', date: day, createdAt: iso, savedAt: iso, updatedAt: iso, totalCharge: 12345.67, proposalTemplate: 'std', notes: 'INTERNAL: margin is thin — do not show', client: 'Demo Pat Tester',
       lines: [{ id: 'l1', desc: 'Roof tear-off per State Farm scope', qty: 10, cost: 100, type: 'labor', cat: 'Roofing', charge: 1500 }, { id: 'l2', desc: 'Shingles', qty: 30, cost: 90, type: 'material', cat: 'Roofing', charge: 10845.67 }] },
     { id: 'ESTTEST2', pid: 'PRJTEST2', leadId: 'LTEST2', name: 'Demo Lead Gate Job', status: 'Draft', date: day, createdAt: iso, savedAt: iso, updatedAt: iso, totalCharge: 900, lines: [{ id: 'l1', desc: 'Gutters', qty: 1, cost: 600, type: 'labor', cat: 'Gutters', charge: 900 }] }]);
   addTo('leads', [{ id: 'LTEST2', name: 'Demo Gate Person', phone: '901-555-0111', email: 'gate@example.com', address: '2 Test Way, Memphis, TN 38103', stage: 'Contacted', projectId: 'PRJTEST2', status: 'new', created: day, createdAt: iso, savedAt: iso, updatedAt: iso }]);
   const old = new Date(Date.now() - 3600e3).toISOString(); for (const [k, r] of cloud) cloud.set(k, Object.assign({}, r, { updated_at: old }));
 
-  const C = await computer('owner', { build });
+  /* the page gets the same weekday 10 AM Central clock (its own Date; time still moves), so the 7 PM–7 AM customer hold never
+     decides this send whatever hour the test runs */
+  const PAGE_CLOCK = '(() => { const R = Date, T = ' + RealDate.parse('2026-12-07T16:00:00Z') + ', off = T - R.now(); class F extends R { constructor(...a){ if (a.length) super(...a); else super(R.now() + off); } static now(){ return R.now() + off; } } F.parse = R.parse; F.UTC = R.UTC; window.Date = F; })();';
+  /* the offline harness serves the page at http://app.local/ — not a secure context, so the browser gives it no crypto.subtle and the
+     page's own sha256 (the stored = e-mailed bytes) cannot run. A plain SHA-256 stands in ONLY when crypto.subtle is missing; every
+     fingerprint it makes is checked against Node's own sha256 of the stored bytes below, so a wrong digest fails the test. */
+  const PAGE_SHA = `(() => { if (window.crypto && window.crypto.subtle && window.crypto.subtle.digest) return;
+    const K = new Uint32Array([0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2]);
+    const sha = buf => { const m = new Uint8Array(buf.buffer ? buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength) : buf), l = m.length, n = ((l + 9 + 63) >> 6) << 6, b = new Uint8Array(n); b.set(m); b[l] = 0x80;
+      const dv = new DataView(b.buffer); dv.setUint32(n - 4, (l * 8) >>> 0); dv.setUint32(n - 8, Math.floor(l / 0x20000000));
+      const H = new Uint32Array([0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19]), w = new Uint32Array(64), r = (x, k) => (x >>> k) | (x << (32 - k));
+      for (let o = 0; o < n; o += 64) { for (let i = 0; i < 16; i++) w[i] = dv.getUint32(o + i * 4); for (let i = 16; i < 64; i++) { const a = w[i - 15], c = w[i - 2]; w[i] = (w[i - 16] + (r(a, 7) ^ r(a, 18) ^ (a >>> 3)) + w[i - 7] + (r(c, 17) ^ r(c, 19) ^ (c >>> 10))) >>> 0; }
+        let [A, B, C, D, E, F, G, X] = H; for (let i = 0; i < 64; i++) { const t1 = (X + (r(E, 6) ^ r(E, 11) ^ r(E, 25)) + ((E & F) ^ (~E & G)) + K[i] + w[i]) >>> 0, t2 = ((r(A, 2) ^ r(A, 13) ^ r(A, 22)) + ((A & B) ^ (A & C) ^ (B & C))) >>> 0; X = G; G = F; F = E; E = (D + t1) >>> 0; D = C; C = B; B = A; A = (t1 + t2) >>> 0; }
+        H[0] += A; H[1] += B; H[2] += C; H[3] += D; H[4] += E; H[5] += F; H[6] += G; H[7] += X; }
+      const out = new ArrayBuffer(32), ov = new DataView(out); H.forEach((h, i) => ov.setUint32(i * 4, h)); return out; };
+    Object.defineProperty(window.crypto, 'subtle', { configurable: true, value: { digest: (alg, data) => /^SHA-256$/i.test(String(alg && alg.name || alg)) ? Promise.resolve(sha(data)) : Promise.reject(new Error('only SHA-256 here')) } }); })();`;
+  const C = await computer('owner', { build, init: [PAGE_CLOCK, PAGE_SHA] });
   const STORE = new Map(), FN = []; let storageFail = false;
   await C.ctx.route(u => /\/storage\/v1\/object\//.test(new URL(u).pathname), async r => {
     const req = r.request(), u = new URL(req.url()), m = req.method(), p = u.pathname.split('/').pop();
@@ -373,7 +399,7 @@ async function browser(build){
     else if (fn === 'portal') out = { ok: true, queued: 1 };
     return r.fulfill({ status: out.blocked ? 409 : 200, contentType: 'application/json', body: JSON.stringify(out) });
   });
-  const H2P = process.env.GC_HTML2PDF || '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/vendor/html2pdf.bundle.min.js';
+  const H2P = process.env.GC_HTML2PDF || firstFile('/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/vendor/html2pdf.bundle.min.js', '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/vendor/html2pdf.js-0.10.1/package/dist/html2pdf.bundle.min.js');
   let allowH2P = false;
   await C.ctx.route(u => /html2pdf/.test(u), r => allowH2P && fs.existsSync(H2P) ? r.fulfill({ path: H2P, contentType: 'text/javascript' }) : r.abort('blockedbyclient'));
   await C.ctx.route(u => /jspdf\.umd\.min\.js/.test(u), r => r.fulfill({ path: JSPDF, contentType: 'text/javascript' }));
@@ -381,6 +407,8 @@ async function browser(build){
   await signIn(C, 'wjohnson@grayco-cs.com', 9000);
   await waitFor(C, () => !!(window._gcEstPdf && window._crm && (window._crm.projects || []).length > 3), null, 90000);
   ok(await p.evaluate(() => !!window._gcEstPdf && !!window.__GC_PATCH_ESTPDF__), 'patch ESTPDF is on the page');
+  const dfl = await waitFor(C, () => { const E = window._gcEstimatesState || window._crm.estimates || [], P = window._crm.projects || [], d = id => { const e = E.find(x => x.id === id); return e && window._gcEstTpl ? window._gcEstTpl.designFor(P.find(x => x.id === e.pid), e) : null; }; const a = d('ESTTEST1'), b = d('ESTTEST2'); return a !== null && b !== null && { std: a, auto: b }; }, null, 60000);
+  ok(dfl && dfl.std === '' && dfl.auto === 'tpl:grayco-resi-portal', 'ESTFLOW: a new estimate on a residential job opens on the Residential template; one set to "GrayCo standard proposal" does not', dfl);
   /* the estimates list is in (it comes after the jobs) */
   await waitFor(C, () => window._gcEST3 && window._gcEST3.list().length > 3, null, 90000);
 
@@ -455,6 +483,8 @@ async function browser(build){
   const sends0 = FN.filter(x => x.fn === 'send-email').length;
   await p.evaluate(() => document.querySelector('#gc-estpdf-send [data-send]').click());
   await waitFor(C, () => /Sent to|7:00 AM|Not sent|Couldn/.test((document.querySelector('#gc-estpdf-send [data-m]') || {}).textContent || ''), null, 30000);
+  const said1 = await p.evaluate(() => (document.querySelector('#gc-estpdf-send [data-m]') || {}).textContent || '');
+  ok(/^✅ Sent to pat\.tester@example\.com — PDF v1 is in the CRM\./.test(said1) && !/not defined|Error/i.test(said1), 'the send window says "✅ Sent to …" (it ended in "docId is not defined" after the e-mail went — WKSTALE2)', said1);
   const call1 = FN.filter(x => x.fn === 'send-email' && x.body.mode === 'estimate').slice(-1)[0];
   const stored = call1 ? STORE.get(String(call1.body.pdf.ref).replace('sb:crm-files/', '')) : null;
   ok(call1 && stored && crypto.createHash('sha256').update(stored).digest('hex') === call1.body.pdf.sha256 && stored.slice(0, 5).toString() === '%PDF-', 'send: the PDF was stored FIRST and the e-mail call names exactly those bytes (sha256)', call1 && call1.body.pdf);
@@ -505,10 +535,10 @@ async function browser(build){
   await sleep(300);
   await p.locator('#gc-estpdf-send .gcep-box').screenshot({ path: path.join(SHOTS, 'send_dialog_pdf_design.png') }).catch(() => {});
   /* the admin's default for commercial jobs → 5-page */
-  const kv0 = C.posts().length;
+  const kv0 = (H.writes || []).length;   /* the harness's record of every gc_kv write (it has no posts() list) */
   await p.evaluate(() => { const s = document.querySelector('#gc-estpdf-send [data-design]'); s.value = 'p5'; const b = document.querySelector('#gc-estpdf-send [data-ddef]'); if (b) b.click(); });
   await sleep(800);
-  ok(C.posts().some(x => /gc_estpdf_design/.test(x.body || '')) && cget('gc_estpdf_design') && (cget('gc_estpdf_design').commercial === 'p5'), 'an admin sets the default design for commercial jobs (gc_kv gc_estpdf_design)', cget('gc_estpdf_design'));
+  ok((H.writes || []).slice(kv0).some(x => x.key === 'gc_estpdf_design' && x.value && x.value.commercial === 'p5') && cget('gc_estpdf_design') && (cget('gc_estpdf_design').commercial === 'p5'), 'an admin sets the default design for commercial jobs (gc_kv gc_estpdf_design)', cget('gc_estpdf_design'));
   await p.evaluate(() => { const o = document.getElementById('gc-estpdf-send'); if (o) o.remove(); window._gcEstPdf.openSend('ESTTEST1'); });
   await waitFor(C, () => !!document.querySelector('#gc-estpdf-send [data-design]'), null, 8000);
   ok(await p.evaluate(() => document.querySelector('#gc-estpdf-send [data-design]').value) === 'p5', 'the next send of a commercial job opens on the 5-page proposal');
@@ -522,7 +552,7 @@ async function browser(build){
   ok(p5.html > 1000 && !p5.internal, 'its customer copy: no internal notes (BIDSITE3 G: the customer\'s own carrier may be named)', p5);
   if (p5.ok) {
     const pdfPath = path.join(SHOTS, 'proposal5.pdf'); fs.writeFileSync(pdfPath, Buffer.from(p5.b64, 'base64'));
-    const PDFJS = process.env.GC_PDFJS || SPD + '/wSG/tb_sg/vendor/pdfjs';
+    const PDFJS = process.env.GC_PDFJS || firstFile(SPD + '/wSG/tb_sg/vendor/pdfjs', '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/vendor/pdfjs-dist-3.11.174/package/build');
     const pg2 = await C.ctx.newPage(); await pg2.setViewportSize({ width: 900, height: 1200 });
     await pg2.route('https://app.local/pdfjs/**', r => r.fulfill({ path: PDFJS + '/' + path.basename(new URL(r.request().url()).pathname), contentType: 'text/javascript' }));
     await pg2.goto('https://app.local/blank-estpdf'); await pg2.setContent('<html><body style="margin:0;background:#fff"><canvas id="c"></canvas><script src="https://app.local/pdfjs/pdf.min.js"></script></body></html>');

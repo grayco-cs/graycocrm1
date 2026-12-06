@@ -9020,7 +9020,10 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   });
   function busy(){ return (Date.now()-lastMove < 1500) || window.__GC_IS_ACTIVE__ === true || window.__GC_IS_TYPING__ === true; }
 
+  var Bare = (Native.prototype && typeof Native.prototype.constructor === 'function' && Native.prototype.constructor !== Object) ? Native.prototype.constructor : Native;
   function Governed(cb){
+    /* WKSTALE2: the PDF library's own promise scheduler is not coalesced */
+    var cs = document.currentScript; if (cs && /html2pdf|html2canvas|jspdf/i.test(cs.src || '')) return new Bare(cb);
     var self = this;
     var t = null;
     var pendingRecords = [];
@@ -103225,6 +103228,10 @@ var _origSetInterval = window.setInterval;
 window.setInterval = function(fn, ms){
   if(typeof fn!=='function') return _origSetInterval.apply(window, arguments);
   var src=''; try{ src=fn.toString(); }catch(e){}
+  /* WKSTALE2: a poller waiting for a document to load runs on the browser's own timer */
+  if(ms>0 && ms<1000 && /childNodes/.test(src) && /["']complete["']\s*===|readyState\s*===\s*["']complete["']/.test(src) && /clearInterval/.test(src)){
+    var nat = window.__GC_NATIVE_SETINTERVAL__ || _origSetInterval; return nat.apply(window, arguments);
+  }
 
   // Data-critical work keeps its own pace: syncing, saving, backups, recovery.
   var critical=/sync|Sync|push|Push|pull|Pull|backup|Backup|snapshot|save|Save|recover|Recover|flush|Flush/.test(src);
@@ -103759,7 +103766,7 @@ function sweep(){
       }
       // any other floating notice: two seconds and gone
       try{
-        if(el.style && el.style.position==='fixed' && el.tagName!=='BUTTON'
+        if(el.style && el.style.position==='fixed' && el.tagName!=='BUTTON' && el.tagName!=='IFRAME' /* WKSTALE2: an iframe (html2canvas's copy of the page) is never a notice */
            && !/Ov$|Overlay|Modal|Dialog/.test(el.id||'')
            && el.getAttribute('data-gc-keep')!=='1'
            && (el.textContent||'').length < 300
@@ -218761,9 +218768,10 @@ function viaHtml2pdf(html){
   var go = W.html2pdf ? Promise.resolve(true) : loadScript('https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js');
   return go.then(function(ok){
     if (!ok || !W.html2pdf) return null;
-    var holder = D.createElement('div'); holder.style.cssText = 'position:fixed;left:-99999px;top:0;width:816px;background:#fff'; holder.className = 'gc-pdfh'; holder.innerHTML = W._gcPdfHolderHtml(html, '.gc-pdfh'); D.body.appendChild(holder);   /* patch DESKFRAME */
+    var box = D.createElement('div'); box.setAttribute('aria-hidden', 'true'); box.setAttribute('data-gc-keep', '1'); box.style.cssText = 'position:fixed;left:-99999px;top:0;width:816px';   /* WKSTALE2: html2pdf gets an in-flow page (the simple design) */
+    var holder = D.createElement('div'); holder.style.cssText = 'width:816px;background:#fff'; holder.className = 'gc-pdfh'; holder.innerHTML = W._gcPdfHolderHtml(html, '.gc-pdfh'); box.appendChild(holder); D.body.appendChild(box);   /* patch DESKFRAME */
     return W.html2pdf().set({ margin: 0, image: { type: 'jpeg', quality: 0.92 }, html2canvas: { scale: 2, useCORS: true, backgroundColor: '#ffffff' }, jsPDF: { unit: 'pt', format: 'letter', orientation: 'portrait' } })
-      .from(holder).toPdf().get('pdf').then(function(pdf){ holder.remove(); return pdf.output('blob'); }, function(){ holder.remove(); return null; });
+      .from(holder).toPdf().get('pdf').then(function(pdf){ box.remove(); return pdf.output('blob'); }, function(){ box.remove(); return null; });
   }, function(){ return null; });
 }
 /* the plain GrayCo proposal (text PDF) when the page renderer cannot load: the same customer copy */
@@ -218823,12 +218831,14 @@ function viaFrame(html){
     if (!ok || !W.html2pdf) return null;
     var css = '', m, re = /<style[^>]*>([\s\S]*?)<\/style>/gi; while ((m = re.exec(html))) css += m[1] + '\n';
     var bm = /<body[^>]*>([\s\S]*)<\/body>/i.exec(html), body = (bm ? bm[1] : html).replace(/<script[\s\S]*?<\/script>/gi, '').replace(/<style[\s\S]*?<\/style>/gi, '').replace(/\son[a-z]+="[^"]*"/gi, '');
-    var holder = D.createElement('div'); holder.className = 'gcp5'; holder.setAttribute('aria-hidden', 'true');
-    holder.style.cssText = 'position:fixed;left:-99999px;top:0;width:8.5in;background:#fff';
+    /* WKSTALE2: html2pdf gets an in-flow page (a fixed holder drew 816 x 0 = one blank page) */
+    var box = D.createElement('div'); box.setAttribute('aria-hidden', 'true'); box.setAttribute('data-gc-keep', '1'); box.style.cssText = 'position:fixed;left:-99999px;top:0;width:8.5in';
+    var holder = D.createElement('div'); holder.className = 'gcp5';
+    holder.style.cssText = 'width:8.5in;background:#fff';
     holder.innerHTML = '<style>' + scopeCss(css, '.gcp5') + '</style>' + body;
-    D.body.appendChild(holder);
+    box.appendChild(holder); D.body.appendChild(box);
     return W.html2pdf().set({ margin: 0, image: { type: 'jpeg', quality: 0.9 }, html2canvas: { scale: 1.5, useCORS: true, backgroundColor: null }, pagebreak: { mode: ['css'] }, jsPDF: { unit: 'in', format: 'letter', orientation: 'portrait' } })
-      .from(holder).toPdf().get('pdf').then(function(pdf){ holder.remove(); return pdf.output('blob'); }, function(err){ holder.remove(); warn(err); return null; });
+      .from(holder).toPdf().get('pdf').then(function(pdf){ box.remove(); return pdf.output('blob'); }, function(err){ box.remove(); warn(err); return null; });
   }, function(){ return null; });
 }
 var DESIGNS = { p5: 'GrayCo 5-page proposal', simple: 'Simple estimate', uploaded: 'The uploaded estimate PDF' };
@@ -219377,7 +219387,7 @@ function send(estId, o, msg){
       msg(j.held ? '⏰ Saved in the CRM — it goes to ' + s(o.to) + ' at 7:00 AM (v' + ver + ').' : '✅ Sent to ' + s(o.to) + ' — PDF v' + ver + ' is in the CRM.' + (pr && pr.ok ? ' Waiting for the portal approval.' : ''));
       toast(j.held ? '⏰ Estimate saved — goes out 7:00 AM (customer quiet hours).' : '📤 Estimate sent — the PDF is on the job.');
       S.busy = false;
-      return { ok: true, version: ver, held: !!j.held, ref: file.ref, sha256: file.sha256, docId: docId, portal: pr };
+      return { ok: true, version: ver, held: !!j.held, ref: file.ref, sha256: file.sha256, docId: s(S.lastDocId), portal: pr };   /* WKSTALE2: send's answer reads the job-file id afterSent kept (it was a ReferenceError after the e-mail went) */
     });
   }).catch(function(err){
     S.busy = false; S.errors = s(err && err.message);
@@ -219393,7 +219403,7 @@ function afterSent(e, p, l, row, o, line){
   var at = nowIso(), when = s(row.sentAt || row.releaseAt || at);
   S.sent = S.sent.filter(function(x){ return s(x.id) !== row.id; }).concat([Object.assign({ estId: e.id, pid: p ? p.id : '' }, row)]);
   setEst(e.id, function(x){ var lst = arr(x.sentPdfs).filter(function(y){ return s(y.id) !== row.id && y.sha256 !== row.sha256; }).concat([row]); return { sentPdfs: lst, sentPdf: summary(row), status: /^(won|signed|accepted|approved)/i.test(s(x.status)) ? x.status : 'Sent', sentDate: when.slice(0, 10), sentTo: s(row.sentTo) || x.sentTo, sentMethod: s(row.method || row.via), portalShare: true }; });
-  var docId = p ? fileDoc(e, p, row, true) : '';
+  var docId = p ? fileDoc(e, p, row, true) : ''; S.lastDocId = docId;
   if (p) setProj(p.id, function(x){ return { proposalSentAt: when, estimateSentAt: when, estimateSentVia: s(row.method || row.via), estimateId: x.estimateId || e.id, _lastEstId: e.id }; });
   if (l) setLead(l.id, function(x){ var st = /^(new lead|new|lead|contacted|site visit|)$/i.test(s(x.stage)) ? 'Estimate Sent' : x.stage; return { stage: st, estimateSentAt: when, activity: arr(x.activity).concat([{ at: at, by: meName(), type: 'estimate', text: line }]).slice(-200) }; });
   return p ? portalPublish(e, p, row, docId).catch(function(){ return null; }) : Promise.resolve(null);
