@@ -54,7 +54,7 @@ globalThis.fetch = async function(url, init = {}){
   if (u.hostname !== 'sb.test') return J(404, {});
   if (u.pathname === '/auth/v1/user') {
     const b = String((init.headers || {}).Authorization || '').replace(/^Bearer /, '');
-    const e = AUTH[b] || (/^utok-u-w-/.test(b) ? 'wjohnson@grayco-cs.com' : '');
+    const e = AUTH[b] || (/^utok-u-(w|wesley)-/.test(b) ? 'wjohnson@grayco-cs.com' : '');   /* harness_N (11/13) mints utok-u-wesley-N for the owner; the older harness utok-u-w-N */
     return e ? J(200, { email: e }) : J(401, {});
   }
   if (u.pathname === '/rest/v1/gc_staff') { const e = decodeURIComponent((u.searchParams.get('email') || '').replace(/^eq\./, '')); return J(200, ROLES[e] ? [{ email: e, role: ROLES[e], active: true, name: '' }] : []); }
@@ -486,9 +486,10 @@ if (!process.argv.includes('--no-browser') && !process.argv.includes('--no-crm')
     ok(!!hasBar, 'the insurance job: "🛡 Claim step ▾" under the 🏠 Portal card', await A.ev(() => [!!document.querySelector('.gcq-card'), document.querySelectorAll('.gcch-bar').length, (window._gcOpenProject || {}).id]));
     ok(await A.ev(() => { const b = document.querySelector('main .gcch-bar[data-pid="PCI"]'); const pv = b.previousElementSibling; return !!pv && (pv.classList.contains('gcinsp-panel') || pv.classList.contains('gcq-card')); }), '…right under the portal card / the 🛡 Insurance portal panel');
     const insp = await A.ev(async () => { const el = document.querySelector('main .gcinsp-panel[data-pid="PCI"]'); if (!el) return null; const tg = el.querySelector('[data-i=toggle]'); if (tg && tg.getAttribute('aria-expanded') !== 'true') tg.click(); await new Promise(r => setTimeout(r, 1200));
-      const cb = el.querySelector('input[data-i=carrier]'), adj = el.querySelector('input[data-i=adjuster]'); return { adjOn: !!(adj && adj.checked && !adj.disabled), has: !!cb, disabled: cb && cb.disabled, checked: cb && cb.checked, note: /GrayCo never shows the insurance company’s name to customers/.test(el.innerText), head: /carrier never shown/.test(el.innerText) }; });
+      const cb = el.querySelector('input[data-i=carrier]'), adj = el.querySelector('input[data-i=adjuster]'); return { adjOn: !!(adj && adj.checked && !adj.disabled), has: !!cb, disabled: cb && cb.disabled, checked: cb && cb.checked, note: !!el.querySelector('[data-i="carrier-note"]') && /sees their insurance company/.test(el.innerText) }; });
     ok(insp && insp.adjOn, 'the panel’s "Show adjuster name & phone" is ticked by default (owner 11/01) and can still be unticked per job', insp);
-    ok(insp && insp.has && insp.disabled && !insp.checked && insp.note && insp.head, '🛡 Insurance portal panel: "Show carrier name to customer" disabled (even with the job’s switch ON) — "GrayCo never shows the insurance company’s name to customers"', insp);
+    /* PORTALPOL 7d3fef6 (owner 11/19): the customer sees their own carrier — the old "Show carrier name" switch is gone (7c7fd7e updated the node part only) */
+    ok(insp && !insp.has && insp.note, '🛡 Insurance portal panel: no "Show carrier name" switch — it says the customer sees their insurance company (PORTALPOL, owner 11/19)', insp);
     await p.locator('main .gcch-bar[data-pid="PCI"] select').selectOption('scope'); await sleep(1500);
     ok(await A.ev(() => { const x = window._crm.projects.find(p => p.id === 'PCI'); return x && x.claimHelp && x.claimHelp.step === 'scope' && !!x.claimHelp.at; }), 'picking a step saves it on the job (claimHelp.step)');
     ok((kvv('gc_approval_queue') || []).length === 0, '…and tells nobody by itself');
