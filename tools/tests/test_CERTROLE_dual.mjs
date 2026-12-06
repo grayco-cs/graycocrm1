@@ -106,6 +106,9 @@ const toastTxt = await K.ev(() => document.body.innerText);
 ok('⏱ clock-in refused: "You need IICRC WRT to work this job — talk to your manager" on the Mitigation water job (no WRT); no start-day sheet', blk && /IICRC WRT/.test(blk.missing.join()) && /You need IICRC WRT to work this job — talk to your manager/.test(toastTxt) && !/Start day — Demo Ross basement/.test(toastTxt), { blk, t: toastTxt.slice(0, 200) });
 if (SHOT) await K.page().screenshot({ path: SHOT + '/certrole_clockin_refused.png' });
 await K.ev(() => { window.__toasts = []; new MutationObserver(ms => ms.forEach(m => m.addedNodes.forEach(n => { if (n.textContent) window.__toasts.push(n.textContent); }))).observe(document.body, { childList: true }); });
+/* a person on this phone puts him on the job (a real tap first): since FIELDGUARD c0db058 / 32b5585 (11/18) a Field phone only uploads
+   what a person changed — a write with no tap is held on the phone, so the admin's allow request never reached the cloud */
+await K.page().mouse.click(5, 300);
 await K.ev(() => window._setProjects(prev => prev.map(x => x.id === 'M1' ? Object.assign({}, x, { mitTech: 'Dex Demo' }) : x))); await sleep(4500);
 const gd = await K.ev(() => ({ tech: window._crm.projects.find(x => x.id === 'M1').mitTech || '', body: window.__toasts.join(' | ') }));
 const ar = cget('gc_cert_plan');
