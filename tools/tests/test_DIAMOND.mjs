@@ -3,8 +3,8 @@
 //   1. the 💎 opens; every removed item is gone (the CompanyCam imports, the red recovery / test tools, the duplicates, Clean up
 //      the job list, Email Queue, Project Hubs, Backup & Restore (exact), Data / System Health Check); 📷 New in CompanyCam and
 //      the CompanyCam manager are still there; Daily Backups is still there;
-//   2. the "Shortcuts" group sits before Daily Work, with the shortcuts each role may use — admin / office: all six; PM:
-//      👤 Customer portals and ✉ Customer e-mails & texts only; none for Sales & spam, deleted leads, lead settings or taxes;
+//   2. the "Shortcuts" group sits before Daily Work, with the shortcuts each role may use — admin: all six + 📋 My day (AUTOIDEAS); the office: all but 🩺 CRM health (FIELDOFFICE, admin / owner only); PM:
+//      👤 Customer portals, ✉ Customer e-mails & texts and 📋 My day only; none for Sales & spam, deleted leads, lead settings or taxes;
 //   3. each shortcut is clicked with the mouse and opens its screen (Customer portals tab, the customer e-mail / text approval
 //      list, the Bid portal tab, ⚙ Admin → CRM health / Cloud saves / Duplicates) and the menu closes;
 //   4. ⚙ Admin → CRM health shows 🩺 Job health (opens ⚙ Admin → Job health), 📋 Data health and 🖥 System check (they open);
@@ -29,7 +29,7 @@ const GONE = ['Import CompanyCam Jobs', 'Re-import ALL CompanyCam jobs', 'Map Co
   'Remove Duplicates', 'Data Health Check (read-only)', 'System Health Check'];
 const GONE_IDS = ['#gc-clean-hub', '#gc-emailq-hub-link', '#gc-hub-projhub-link', '#gc-backup-hub-link'];
 const NOT_ADDED = /sales\s*&\s*spam|recently deleted|deleted leads|lead settings|tax deadline/i;
-const SC = { portals: '#gc-dm-portals', mail: '#gc-dm-custmail', bid: '#gc-dm-bidportal', health: '#gc-dm-crmhealth', syncq: '#gc-dm-syncq', dedupe: '#gc-dm-dedupe' };
+const SC = { portals: '#gc-dm-portals', mail: '#gc-dm-custmail', bid: '#gc-dm-bidportal', health: '#gc-dm-crmhealth', syncq: '#gc-dm-syncq', dedupe: '#gc-dm-dedupe', day: '#gc-ai-hub-day' };   /* AUTOIDEAS d73190c (owner 12/4): 💎 → 📋 My day, PM roles and admins, last in Shortcuts */
 
 function world(){
   H.resetCloud();
@@ -88,7 +88,7 @@ async function clickSc(A, sel){
   return A.ev(() => ({ panel: [...document.querySelectorAll('.gc-hub-panel')].some(x => x.getClientRects().length), view: localStorage.getItem('grayco_view'),
     sec: (window._gcAdm && window._gcAdm.state().sec) || null, appr: !!document.getElementById('_gcApprOv'),
     cpx: !!document.getElementById('gc-cpx-mount') || /Customer portals/.test((document.querySelector('main') || document.body).innerText.slice(0, 3000)),
-    bp: !!document.getElementById('gc-sys-bp-mount') }));
+    bp: !!document.getElementById('gc-sys-bp-mount'), day: !!document.getElementById('gc-ai-day') }));
 }
 const reset = A => A.ev(() => { try { const o = document.getElementById('_gcApprOv'); if (o) o.remove(); } catch (e) {} try { window._gcAdm && window._gcAdm.back && window._gcAdm.back(); } catch (e) {} try { window._setView('dashboard'); } catch (e) {} });
 
@@ -115,7 +115,7 @@ async function run(who, acct, access, want){
 
     for (const k of want) {
       const r = await clickSc(A, SC[k]);
-      const good = !r.err && !r.panel && (k === 'portals' ? r.view === 'custportals' && r.cpx : k === 'mail' ? r.appr : k === 'bid' ? r.view === 'bidportal' && r.bp
+      const good = !r.err && !r.panel && (k === 'portals' ? r.view === 'custportals' && r.cpx : k === 'mail' ? r.appr : k === 'bid' ? r.view === 'bidportal' && r.bp : k === 'day' ? r.day
         : r.view === 'admin' && r.sec === { health: 'crmhealth', syncq: 'syncq', dedupe: 'dedupe' }[k]);
       ok(good, who + ': 💎 ' + SC[k] + ' opens its screen and the menu closes', r);
       if (k === 'health' && good) {
@@ -155,7 +155,7 @@ async function run(who, acct, access, want){
 
 try {
   world();
-  const A = await run('admin', 'u-wesley', null, ['portals', 'mail', 'bid', 'health', 'syncq', 'dedupe']);
+  const A = await run('admin', 'u-wesley', null, ['portals', 'mail', 'bid', 'health', 'syncq', 'dedupe', 'day']);
   /* the test-data purge writes only what it removed (run on this offline computer; nothing real) */
   const p = await A.ev(async () => {
     const W = []; const orig = window._supaUpsertNow; window._supaUpsertNow = function(k){ W.push(k); };
@@ -168,8 +168,8 @@ try {
   ok(p.r1 >= 1 && p.w1.join(',') === 'schedule', 'purge: one test row in the schedule → only the schedule goes up', p);
   await A.close();
   world();
-  await (await run('office', 'u-office', { office: true, payroll: true }, ['portals', 'mail', 'bid', 'health', 'syncq', 'dedupe'])).close();
+  await (await run('office', 'u-office', { office: true, payroll: true }, ['portals', 'mail', 'bid', 'syncq', 'dedupe'])   /* FIELDOFFICE 3120553: 🩺 CRM health is admin / owner only (the server 403s the office); AUTOIDEAS: no 📋 My day for the office */).close();
   world();
-  await (await run('pm', 'u-pm', null, ['portals', 'mail'])).close();
+  await (await run('pm', 'u-pm', null, ['portals', 'mail', 'day'])).close();
 } catch (e) { fail++; console.log('  ✗ FAIL the run stopped: ' + (e && e.stack || e)); }
 console.log((fail ? 'FAILED ' : 'ALL PASS ') + pass + ' passed, ' + fail + ' failed'); process.exit(fail ? 1 : 0);

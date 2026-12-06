@@ -1,5 +1,5 @@
 // test_BIDTILE.mjs <build-dir> — patch BIDTILE (owner 11/24, iPhone): "want a button for the bid portal" on the GrayCo Field home.
-//   · the admin's big ⏱ Clock in tile is 🏗 Bid portal (BIDTILE2), a PM's is 💬 Messages; a tap opens the Bid portal screen (its jobs list mounts),
+//   · the admin's big ⏱ Clock in tile is 🏗 Bid portal (BIDTILE2); a PM's phone Home has 💬 Messages among its 9 big buttons (FIELDSIMPLE); a tap opens the Bid portal screen (its jobs list mounts),
 //     🏠 Home brings the dashboard back; no page errors.
 //   · a PM whose role may not open the Bid portal screen does not get the tile.
 // Usage: node test_BIDTILE.mjs <dir with index.html>   (GC_HARNESS = the offline harness_N.mjs) — made-up data, nothing leaves the machine.
@@ -38,7 +38,8 @@ try {
   const T = await tiles(a);
   console.log('    admin tiles: ' + JSON.stringify(T));
   const B = await big(a); console.log('    admin big tiles: ' + JSON.stringify(B));
-  ok(B[5] === 'Bid portal' && !B.some(t => /Clock/.test(t)), 'admin (BIDTILE2): the big 🏗 Bid portal tile is where ⏱ Clock in was', B);
+  /* FIELDPASTE edcd725 (12/4) put 📋 Paste a text first, so the clock slot (right after 🧾 Snap a receipt) moved from 6th to 7th */
+  ok(B[0] === 'Paste a text → new job' && B.filter(t => t === 'Bid portal').length === 1 && B.indexOf('Bid portal') === B.indexOf('Snap a receipt') + 1 && !B.some(t => /Clock/.test(t)), 'admin (BIDTILE2): the big 🏗 Bid portal tile is where ⏱ Clock in was (right after 🧾 Snap a receipt; 📋 Paste first, FIELDPASTE)', B);
   ok(!T.some(t => /Bid portal/.test(t)), 'admin: no second, small Bid portal tile', T);
   const e0 = a.errs.length;
   const b = a.page().locator('#_gcJobPick .gc-pmf-q .gc-pmf-t', { hasText: 'Bid portal' }).first();
@@ -56,7 +57,9 @@ try {
   console.log('    PM may open the Bid portal: ' + allowed + '; PM tiles: ' + JSON.stringify(TP));
   ok(TP.some(t => /Bid portal/.test(t)) === allowed, 'PM: the small Bid portal tile follows what the role may open', { allowed, TP });
   const BP = await big(p); console.log('    PM big tiles: ' + JSON.stringify(BP));
-  ok(BP[5] === 'Messages' && !BP.some(t => /Clock/.test(t)), 'PM (BIDTILE2): 💬 Messages where ⏱ Clock in was', BP);
+  /* FIELDSIMPLE 34bc2fc / r131 7aed324 (owner 12/5): the PM phone Home is 9 big buttons, in this order; no ⏱ Clock in */
+  const PM9 = ['Update a job', 'Add photos', 'Snap a receipt', 'New estimate', 'Add documents', 'New appointment', 'Schedule crew / sub', 'Messages', 'Speak'];
+  ok(JSON.stringify(BP) === JSON.stringify(PM9) && !BP.some(t => /Clock/.test(t)), 'PM (BIDTILE2 → FIELDSIMPLE): 💬 Messages is one of the 9 big Home buttons, no ⏱ Clock in', BP);
   const e1 = p.errs.length;
   await p.ev(() => document.querySelector('#_gcJobPick .gc-pmf-q [data-pmf-a="msgs"]').click()); await sleep(1500);
   const opened2 = await p.ev(() => ({ sheet: !!document.querySelector('.gc-ra-sheet,.gc-fh-sheet,.gc-pmf-sheet,._gcSheetOv'), txt: document.body.innerText.slice(0, 160) }));

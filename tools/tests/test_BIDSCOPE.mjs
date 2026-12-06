@@ -82,7 +82,9 @@ r = await H.award(WHO, { jobId: 'J1', source: 'portal', id: 'b-e1', on: true, pm
 ok('A6 PORTAL_MAIL_OFF → no e-mail (award still saved), said why', MAILS.length === 0 && r.mail.sent === false && /PORTAL_MAIL_OFF/.test(r.mail.skipped) && /PORTAL_MAIL_OFF/.test(r.others.skipped) && data('b-e1').accepted === true, r);
 delete process.env.PORTAL_MAIL_OFF; PAUSED = true;
 r = await H.award(WHO, { jobId: 'J1', source: 'portal', id: 'b-e1', on: true, pm: PM, mailAgain: true, notifyOthers: true });
-ok('A6 data-entry mode (pause) → no e-mail, said why', MAILS.length === 0 && r.mail.sent === false && /data-entry/.test(r.mail.skipped), r.mail);
+/* BIDSITE3 1462b32 (owner 11/20): the award e-mail to the sub is not a customer send — data-entry mode does not hold it (tagged 'trade');
+   PORTAL_MAIL_OFF above still stops every one */
+ok('A6 data-entry mode (pause) → the award e-mail to the sub still goes once (a trade e-mail, not a customer send), the other bidders\' short notes too', r.mail.sent === true && MAILS.filter(m => !/Bid update|Actualización/.test(m.subject)).length === 1 && !/data-entry/.test(String(r.mail.skipped || '') + String((r.others || {}).skipped || '')) && (r.others || {}).mailed === 2 && data('b-e1').accepted === true, { mail: r.mail, others: r.others, n: MAILS.map(m => [m.to, m.subject]) });
 PAUSED = false;
 put('jobs', { id: 'J2', title: 'Sent scope job', scope: 'Job scope text', specifications: 'Spec text', tradeScopes: [{ trade: 'Electrical', scope: 'Remove and haul off all debris' }], specDocs: [{ name: 'E-specs.pdf', text: 'Fire alarm devices tie-in' }] });
 const ss = await H.sentScope('J2');

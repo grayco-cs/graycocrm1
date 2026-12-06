@@ -27,7 +27,8 @@ cset('gc_certs', { list: [{ id: 'C1', holderType: 'company', holder: 'company', 
 cset('gc_epahud_seed_v1', { at: now });   /* the owner's drafts are a node test; keep this cloud quiet */
 cset('schedule', [{ id: 'S1', pid: 'PENV', date: day(3), assignee: 'Wesley Johnson' }]);
 const QUEUED = [];
-onFn('portal', ({ body }) => { if (body && body.action === 'approval') { QUEUED.push(body); return { ok: true, id: 'AP' + QUEUED.length, queued: true }; } return { ok: true }; });
+/* only a real queue call is a queued send — the approvals screen's settings read (op auto_cfg, AUTOAPPROVE) is not */
+onFn('portal', ({ body }) => { if (body && body.action === 'approval' && body.op === 'queue') { QUEUED.push(body); return { ok: true, id: 'AP' + QUEUED.length, queued: true }; } return { ok: true }; });
 onFn('portal-sign', ({ body }) => (body && body.action === 'list' ? { ok: true, items: [] } : { ok: false, error: 'test: no portal' }));
 const SHARE = 'window.__shared = []; try { Object.defineProperty(navigator, "share", { configurable: true, value: function(d){ window.__shared.push({ title: d.title, files: (d.files || []).length }); return Promise.resolve(); } }); Object.defineProperty(navigator, "canShare", { configurable: true, value: function(){ return true; } }); } catch (e) {}';
 const A = await computer('wjohnson@grayco-cs.com', { build: BUILD, init: [SHARE] });
@@ -93,7 +94,10 @@ await signIn(B, 'pm@grayco-cs.com', 20000);
 ok('C0 the PM\'s phone is up', !!await wait(B, () => window._gcEpaHud && (window._crm.projects || []).length >= 4, null, 60000));
 await wait(B, () => { if (!document.querySelector('#_gcJobPick.gc-fh') && window._gcField && window._gcField.open) { try { window._gcField.open(); } catch (e) {} } return document.querySelector('#_gcJobPick.gc-fh'); }, null, 30000);
 let fh = await wait(B, () => { const b = document.getElementById('gc-ep-field'); return b && b.innerText; }, null, 20000);
-ok('C1 GrayCo Field home: "Needs you · 📑 N papers to send" with due dates (the PM\'s jobs) + 📜 My certifications', fh && /Needs you · 📑 \d+ papers? to send/i.test(fh) && /OVERDUE|Due|Suggested/.test(fh) && /My certifications/.test(fh), fh);
+ok('C1 GrayCo Field home: "Needs you · 📑 N papers to send" with due dates (the PM\'s jobs)', fh && /Needs you · 📑 \d+ papers? to send/i.test(fh) && /OVERDUE|Due|Suggested/.test(fh), fh);
+/* FIELDSIMPLE 34bc2fc (owner 12/5): the PM's simple phone Home has no 📜 My certifications button (computer-only for a PM) */
+const cb = await B.ev(() => { const b = document.querySelector('#gc-ep-field [data-ep-fa="certs"]'); return { there: !!b, shown: !!b && b.getClientRects().length > 0, txt: (document.getElementById('gc-ep-field') || {}).innerText || '' }; });
+ok('C1b FIELDSIMPLE: 📜 My certifications is not shown on the PM\'s simple phone Home', !cb.shown && !/My certifications/.test(cb.txt), cb);
 await shot(B, 'C1-field-needs-you');
 await B.ev(() => { const OUT = /^gcb_(hud_0[1235]|lead_0[129]|lead_12|asb_0[16]|lead_03)$/; const r = [...document.querySelectorAll('#gc-ep-field [data-ep-pid]')].find(x => OUT.test(x.getAttribute('data-ep-k'))); if (r) { window.__k = r.getAttribute('data-ep-k'); window.__pid = r.getAttribute('data-ep-pid'); r.querySelector('[data-ep-fa="send"]').click(); } else { window.__k = 'gcb_hud_03'; window.__pid = 'PHUD'; window._gcEpaHud.menu('PHUD', 'gcb_hud_03'); } });
 await wait(B, () => document.querySelector('#gc-ep-sheet [data-ep-ch="share"]'), null, 6000);
@@ -109,9 +113,9 @@ const held = await B.ev(() => window._gcEpaHud.sendVia('PRRP', 'gcb_lead_01', 'e
 const sh2 = await B.ev(() => window._gcEpaHud.sendVia('PRRP', 'gcb_lead_01', 'share'));
 await sleep(800);
 const lg3 = await B.ev(() => ((window._crm.projects.find(x => x.id === 'PRRP').jobDocs || {}).log || []).filter(e => e.k === 'gcb_lead_01').map(e => e.act));
-ok('C3 ⏸ data-entry mode: e-mail held with a clear note (nothing queued, logged "held"); the phone share still goes', held && held.held === true && QUEUED.length === n0 && sh2 && sh2.ok && lg3.includes('held') && lg3.includes('shared'), { held, sh2, lg3 });
+ok('C3 ⏸ data-entry mode: e-mail held with a clear note (nothing queued, logged "held"); the phone share still goes', held && held.held === true && QUEUED.length === n0 && sh2 && sh2.ok && lg3.includes('held') && lg3.includes('shared'), { held, sh2, lg3, queued: QUEUED.slice(n0).map(x => JSON.stringify(x).slice(0, 300)) });
 await B.ev(() => { window._gcPause.state = window.__realPause; });
-await B.ev(() => document.querySelector('#gc-ep-field [data-ep-fa="certs"]') && document.querySelector('#gc-ep-field [data-ep-fa="certs"]').click());
+await B.ev(() => window._gcEpaHud.mine());   /* the sheet itself (the button is off the PM's simple phone Home — FIELDSIMPLE) */
 const mc = await wait(B, () => { const o = document.getElementById('gc-ep-sheet'); return o && /My certifications/.test(o.getAttribute('aria-label') || '') && o.innerText; }, null, 6000);
 ok('C4 📜 My certifications: read-only list + 📷 upload a card', mc && /Upload a card/.test(mc), mc);
 const errsB = B.errs.filter(e => /EpaHud|epahud|_gcEpaHud/i.test(e));
