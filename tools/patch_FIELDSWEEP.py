@@ -28,6 +28,10 @@
    drawn again (a race; it lost more often since r133). Only the address is read now (tools/notifyprof_block.js too).
 9. SUP1099: the only item left under "Pay & Commissions" for a 1099 contractor was 📄 1099 Reports — the company's report of what
    each sub was paid (a non-PM opens the full list). It is hidden for him with the other pay items, so the heading goes too.
+10. PHONEUI (after 2): asking for the 3 s look still left the header under the status bar in most runs (on r132 too): the Home is
+   drawn while the status bar still reads 0 (it is measured again only after 5 s), so the look found nothing to do. The Home's own
+   sticky header (.fh-top) is now padded at once; a status bar that reads 0 is measured again right then (and the header looked
+   at once more after 5.2 s).
 
 Idempotent: a re-run prints "already patched". Every anchor is asserted to occur exactly once.
 """
@@ -118,6 +122,14 @@ B9 = ("  /* patch FIELDSWEEP: 📄 1099 Reports (the company's — what each sub
       "  });\n" + A9)
 t = rep(t, A9, B9, M9, 'SUP1099: no company 1099 Reports on a contractor\'s 💎 menu')
 
+# 10. PHONEUI: the new Field Home header gets its status-bar padding at once (item 2 only asked for the 3 s look, which could miss it)
+M10 = '/* __GC_PATCH_FIELDSWEEP__ 10 */'
+A10 = "    if (home) { var tp0 = home.querySelector(':scope > .fh-top'); if (tp0 && !tp0.hasAttribute('data-gc-sa') && !tp0.__puSafe) { tp0.__puSafe = 1; safeUntil = Date.now() + 3000; soon(); } }   " + M2
+B10 = ("    if (home) { var tp0 = home.querySelector(':scope > .fh-top'); if (tp0 && !tp0.hasAttribute('data-gc-sa')) { if (sat() >= 4 || (satAt = 0, sat()) >= 4) { if (cs(tp0).position === 'sticky') padTop(tp0); } else if (!tp0.__puSafe) { tp0.__puSafe = 1; ST.call(W, function(){ if (tp0.isConnected) homeCard(); }, 5200); } } }   " + M10 +
+       " /* patch FIELDSWEEP: the Home's own sticky header is padded below the status bar as soon as it is drawn; while the status bar"
+       " reads 0 it is measured again now (not 5 s later — it can come after the first layout), and once more after 5.2 s */   " + M2)
+t = rep(t, A10, B10, M10, 'PHONEUI: the Field Home header padded as soon as it is drawn')
+
 # 4. tools/fieldsimple.js, word for word (as patch_FIELDSIMPLE2.py does)
 import os
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -130,7 +142,7 @@ if t[i:j] != fs_new:
     t = t[:i] + fs_new + t[j:]; print('fieldsimple.js: copied in')
 
 # the source files keep the same text
-for rel, a, b, m in (('tools/phoneui_block.html', A2, B2, M2), ('tools/estflow.js', A3, B3, M3), ('tools/sup1099_tail.js', A5, B5, M5), ('tools/notifyprof_block.js', A8, B8, M8), ('tools/sup1099_tail.js', A9, B9, M9)):
+for rel, a, b, m in (('tools/phoneui_block.html', A2, B2, M2), ('tools/estflow.js', A3, B3, M3), ('tools/sup1099_tail.js', A5, B5, M5), ('tools/notifyprof_block.js', A8, B8, M8), ('tools/sup1099_tail.js', A9, B9, M9), ('tools/phoneui_block.html', A10, B10, M10)):
     fp = os.path.join(ROOT, rel)
     if not os.path.exists(fp): continue
     src = open(fp, encoding='utf-8').read()
