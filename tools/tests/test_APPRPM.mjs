@@ -16,6 +16,12 @@
 //   6. no pop-ups, no page errors
 import path from 'path'; import fs from 'fs'; import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
+/* a weekday 10 AM Central clock (Mon Dec 7 2026 16:00 UTC; time still moves): the staff (9 PM–7 AM) and customer (7 PM–7 AM CT)
+   quiet hours never hold a send, whatever hour the test runs (same pattern as test_AUTOPANEL.mjs) */
+const RealDate = Date, CLOCK_OFFSET = RealDate.parse('2026-12-07T16:00:00Z') - RealDate.now();
+class FakeDate extends RealDate { constructor(...a){ if (a.length) super(...a); else super(RealDate.now() + CLOCK_OFFSET); } static now(){ return RealDate.now() + CLOCK_OFFSET; } }
+FakeDate.parse = RealDate.parse; FakeDate.UTC = RealDate.UTC;
+globalThis.Date = FakeDate;
 const BUILD = path.resolve(process.argv[2] || '.'), NODE_ONLY = process.argv.includes('--node-only');
 const SP0 = '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad';
 const H = await import(process.env.GC_HARNESS || SP0 + '/wN/harness_N.mjs');

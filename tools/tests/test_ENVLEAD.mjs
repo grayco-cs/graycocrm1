@@ -18,8 +18,8 @@ ok('a lead typed Environmental, or with sewage in its notes, is Environmental; a
 await A.ev(() => { const b = document.querySelector('[data-gcl-new]'); b && b.click(); }); await sleep(2500);
 const f = await A.ev(() => [...document.querySelectorAll('#root main select option')].map(o => o.textContent).filter(x => x === 'Environmental').length);
 ok('the ＋ New lead form offers Environmental as the type', f > 0, f);
-const pf = await A.ev(() => [...document.querySelectorAll('#root main select')].some(sel => { const v = [...sel.options].map(o => o.value).join(); return v === ',Residential,Commercial,Industrial'; }));
-ok('…and a Property pick: Residential / Commercial / Industrial', pf);
+const pf = await A.ev(() => [...document.querySelectorAll('#root main select')].some(sel => { const v = [...sel.options].map(o => o.value).join(); return v === ',Residential,Multi-Family,Commercial,Industrial'; }));   /* MULTIFAM 0571810 (r39o): Property can be Multi-Family */
+ok('…and a Property pick: Residential / Multi-Family / Commercial / Industrial', pf);
 const ex = await A.ev(() => ({ a: window._gcLeadLaunchExtra({ id: 'x', type: 'Environmental', sector: 'Industrial' }), b: window._gcLeadLaunchExtra({ id: 'y', leadKind: 'Commercial', type: 'Commercial TI' }) }));
 ok('a lead → Launch Job carries Environmental and the property', ex.a.type === 'Environmental' && ex.a.sector === 'Industrial' && ex.b.sector === 'Commercial', ex);
 ok('no page errors', !errs.length, errs);
