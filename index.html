@@ -259180,7 +259180,7 @@ function profHtml(holder, med){
 }
 function medDetail(el, holder){
   fnCall({ op: 'person', email: holder.email }).then(function(j){
-    if (!el.isConnected) return; if (!j || !j.ok) { el.innerHTML = '<div class="m">' + esc(s(j && j.error) || 'Could not load.') + '</div>'; return; }
+    if (!el.isConnected) return; if (!j || !j.ok || !j.rec || typeof j.rec !== 'object') { el.innerHTML = '<div class="m">' + esc(s(j && j.error) || 'Could not load.') + '</div>'; return; }   /* __GC_PATCH_ENVMED__: an answer without its record is "Could not load.", never a page error */
     var r = j.rec, un = arr(r.notices).filter(function(n){ return !n.seenAt; });
     el.innerHTML = '<div class="m">Admins / Office Manager only.' + (un.length ? ' <b>' + un.length + ' new result(s) not yet seen by ' + esc(holder.name) + '</b>' : ' Every result seen.') + (arr(r.opened).length ? ' Last opened ' + esc(new Date(r.opened[r.opened.length - 1].at).toLocaleString()) + '.' : '') + '</div>'
       + '<div style="display:flex;flex-wrap:wrap;gap:6px;margin:6px 0"><button type="button" data-ec-p="visit">＋ Visit / test result</button><button type="button" data-ec-p="due">Set a next-due date</button><button type="button" data-ec-p="removal">' + (r.removal ? 'Medical removal: end / update' : '＋ Medical removal') + '</button></div>' + recHtml(r, false);
