@@ -16,7 +16,7 @@ console.log('A. node');
 const t = fs.readFileSync(path.join(build, 'index.html'), 'utf8');
 const pr = fs.readFileSync(path.join(build, 'tools/perfrep.js'), 'utf8');
 ok(/function startProf\(\)\{ try \{ if \(MOBILE \|\| typeof W\.Profiler !== 'function' \|\| !profAsked\(\)\) return;/.test(t) && /!profAsked\(\)/.test(pr), 'perfrep (index.html and tools/perfrep.js): new Profiler() only when gc_perfrep_prof = 1');
-const iE = t.indexOf('<script id="gc-patch-qafix-ent">'), iP = t.indexOf('<script id="gc-patch-qafix-people">'), iApp = t.indexOf('$x=[{id:"U1"');
+const iE = t.indexOf('<script id="gc-patch-qafix-ent">'), iP = t.indexOf('<script id="gc-patch-qafix-people">'), iApp = t.indexOf('"messages"]},$x=[');   /* the app's seed users list (NONAMES 3dcff08 replaced its built-in people with the signed-in admin's seed) */
 ok(iE > 0 && iP > 0 && iApp > iE && iApp > iP, 'the decode / people helpers load before the app', { iE, iP, iApp });
 ok((t.match(/\(window\._gcPeopleOnce\?window\._gcPeopleOnce\(An\):An\)\.filter\(/g) || []).length === 18 && !/[^.\w]An\.filter\(/.test(t), 'every people picker in the app goes through _gcPeopleOnce');
 
