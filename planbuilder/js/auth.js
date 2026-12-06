@@ -105,7 +105,7 @@ function screen(msg, mode = 'form') {
   document.body.classList.add('locked');
   const last = (() => { try { return localStorage.getItem('gc_auth_last_email') || ''; } catch (e) { return ''; } })();
   box.innerHTML = `<form class="gate-card" autocomplete="on" novalidate>
-      <img src="img/grayco-logo-navy.png" alt="GrayCo" class="gate-logo">
+      <img src="img/grayco-logo-white.png" alt="GrayCo" class="gate-logo">
       <h1>PlanBuilder 3D</h1>
       <p class="gate-sub">Sign in with your GrayCo CRM email and password. Only the GrayCo team can use PlanBuilder.</p>
       <div class="gate-msg" role="alert"></div>
