@@ -156,12 +156,18 @@ console.log('— the emergency path still goes at 10 PM; a normal missed call wa
 world();
 {
   at('2026-10-30T03:00:00Z');   /* 10 PM CDT */
+  /* OWNERROLE f63f025 (11/19): Owner 1 / Owner 2 are the earliest admins by role, so the admin here (Owner 1) also gets the 🚨 GrayCo EMERGENCY
+     staff text at once (LEADTEXT: every lead goes to the owners' cells). The customers' texts are counted on their own. */
+  const STAFF_PH = USERS.map(u => '+1' + u.phone), custSms = () => SMS.filter(x => STAFF_PH.indexOf(x.To) < 0), staffSms = () => SMS.filter(x => STAFF_PH.indexOf(x.To) >= 0);
   let r = await MC._test.missed({ From: '+19015554444', CallSid: 'CAe1', CallerName: 'Tom Hardy' }, 'test', { what: 'my basement is flooding' });
-  ok(SMS.length === 1 && SMS[0].To === '+19015554444' && !r.heldUntil, '10 PM: the text-back to a caller with an EMERGENCY (flooding) goes now', r && r.text);
+  ok(custSms().length === 1 && custSms()[0].To === '+19015554444' && !r.heldUntil, '10 PM: the text-back to a caller with an EMERGENCY (flooding) goes now (once)', r && r.text);
+  ok(staffSms().length === 1 && staffSms()[0].To === '+19015550100' && /EMERGENCY/.test(staffSms()[0].Body) && /555-4444/.test(staffSms()[0].Body), '10 PM: the owner (by role) gets ONE 🚨 emergency staff text at once — staff texts are not customer sends', staffSms().map(x => [x.To, String(x.Body).slice(0, 60)]));
   r = await MC._test.missed({ From: '+19015557777', CallSid: 'CAe2' }, 'after hours (pressed 1)', { emergency: true });
-  ok(SMS.length === 2 && SMS[1].To === '+19015557777', '10 PM: an after-hours "press 1" emergency caller is texted now');
+  ok(custSms().length === 2 && custSms()[1].To === '+19015557777', '10 PM: an after-hours "press 1" emergency caller is texted now');
+  const st0 = staffSms().length;
   r = await MC._test.missed({ From: '+19015555555', CallSid: 'CAn1' }, 'test', { what: 'I want a quote for a fence' });
-  ok(SMS.length === 2 && r.heldUntil === '2026-10-30T12:00:00.000Z', '10 PM: a normal missed call\'s text-back (lead auto-reply) is queued for 7 AM', r);
+  ok(custSms().length === 2 && r.heldUntil === '2026-10-30T12:00:00.000Z', '10 PM: a normal missed call\'s text-back (lead auto-reply) is queued for 7 AM', r);
+  ok(staffSms().length === st0, '10 PM: the normal lead\'s staff text waits too (staff quiet hours)', staffSms().length - st0);
   r = await MC._test.inboundSms({ From: '+19015556666', To: '+19015550000', Body: 'emergency water leak in my kitchen', MessageSid: 'SMem1' });
   ok(SMS.some(x => x.To === '+19015556666'), '10 PM: the automatic answer to a customer\'s EMERGENCY text goes now', r && { reply: r.reply, noReply: r.noReply });
   const n0 = SMS.length;

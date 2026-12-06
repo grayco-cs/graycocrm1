@@ -183,6 +183,10 @@ function seenOf(v){
 async function run(opts){
   opts = opts || {};
   if (s(process.env.APPR_PING_OFF) === '1') return { ok: true, off: true };
+  /* WKSTALE: ⚡ Automations "Approval notifications on the phone" (approval_pings, ON by default) — OFF: the scheduled run does nothing (no
+     lease, no state, no ping) and records "held"; an admin's "Send now" (force) still runs */
+  if (!opts.force) { let on = true; try { on = await require('./automations.js').isOn('approval_pings'); } catch (e) { on = true; }
+    if (!on) { try { await require('./automations.js').held('approval_pings', null); } catch (e) {} return { ok: true, sent: [], held: [], switchedOff: 'approval_pings' }; } }
   const id = 'R' + D.now().toString(36) + Math.random().toString(36).slice(2, 8);
   const L = await lease(id).catch(function(){ return { ok: false }; });
   if (!L.ok) return { ok: true, busy: true };   /* another run is on it */

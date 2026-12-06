@@ -41,7 +41,7 @@ function loadCloud(){
   cloud.clear();
   if (MIRROR) { for (const r of JSON.parse(fs.readFileSync(MIRROR, 'utf8'))) if (!/^_probe_/.test(r.key)) cloud.set(r.key, { key: r.key, value: r.value !== undefined ? r.value : r.v, updated_at: r.updated_at }); }
   else {
-    cloud.set('projects', { key: 'projects', value: [{ id: 'P1', name: 'Smith roof', status: 'Active', client: 'Ann Smith', pm: 'Pat PM' }, { id: 'P2', name: 'Done job', status: 'Completed', archived: true }], updated_at: '2026-11-01T00:00:00Z' });
+    cloud.set('projects', { key: 'projects', value: [{ id: 'P1', name: 'Smith roof', status: 'Active', client: 'Ann Smith', pm: 'Pat PM', contract: '$48,000', pct: 10 },   /* a job to drag (part B) without the mirror */ { id: 'P2', name: 'Done job', status: 'Completed', archived: true }], updated_at: '2026-11-01T00:00:00Z' });
     cloud.set('users', { key: 'users', value: [{ name: 'Wesley Johnson', email: 'wjohnson@grayco-cs.com', role: 'Admin', active: true }], updated_at: '2026-11-01T00:00:00Z' });
   }
 }
@@ -84,14 +84,19 @@ const L = AUTO.LIST, D = AUTO.defaults();
 ok(L.length >= 80 && new Set(L.map(a => a.key)).size === L.length, 'one list, ' + L.length + ' automations, no key twice');
 ok(L.every(a => a.key && a.name && a.desc && /^[ABCD]$/.test(a.effect) && AUTO.GROUPS.some(g => g[0] === a.group)), 'every automation has a key, a plain name, a description, an effect A/B/C/D and a group');
 const MUST_ON = ['missed_call_textback', 'call_chain', 'emergency_line', 'oncall_paging', 'staff_text_alerts', 'website_intake', 'lead_intake', 'partner_api', 'callrail', 'bids_inbox', 'claims_inbox', 'money_intake',
-  'backups', 'cloud_sync', 'companycam_read', 'companycam_photos', 'mail_index', 'cust_release', 'scheduled_posts', 'bid_alerts_staff', 'tax_alerts', 'approvals_digest', 'lead_auto_assign', 'bid_watch', 'bid_portal_drafts'];
+  'backups', 'cloud_sync', 'companycam_read', 'companycam_photos', 'mail_index', 'cust_release', 'scheduled_posts', 'bid_alerts_staff', 'tax_alerts', 'approvals_digest', 'lead_auto_assign', 'bid_watch', 'bid_portal_drafts',
+  /* owner decisions since: LSA 7 AM hold (710eff0, 11/19), the lead qualify / "PM will reach out" texts (CUSTTEXT2 57191f3, 11/19), sub paper
+     expiry reminders (PAPERS1 35089bc 11/20, AUTOIDEAS d73190c 12/4), the customer welcome (52b9b1d, 12/4); WKSTALE: the approval pings and
+     the permit scan got their own switch (ON = as before) */
+  'lsa_hold_7am', 'lead_qualify_text', 'lead_good_text', 'coi_requests', 'customer_welcome', 'approval_pings', 'permit_watch'];
 ok(MUST_ON.every(k => D[k] === true), 'ON by default: safety, lead intake, sync / backups, CompanyCam read / photos, mail index, staff alerts, the 7 AM release, approved posts', MUST_ON.filter(k => D[k] !== true));
 const MUST_OFF = ['price_index_monthly', 'companycam_new_jobs', 'invoice_autopost', 'expense_autopost', 'progress_autodraw', 'legacy_progress_billing', 'legacy_autoflag_notes', 'job_stages', 'auto_100', 'closeout_autopilot',
   'commission_sweep', 'mailed_invoice_booking', 'dup_invoice_delete', 'x10_code_wipe', 'ms_tax_add', 'approval_escalation', 'weekly_update', 'maint_plans', 'referral_credits', 'monthly_statements',
   'final_invoice_reminders', 'estimate_followups', 'appt_confirmations', 'we_need_reminders', 'one_year_note', 'adjuster_followups', 'lien_waiver_requests', 'bid_result_emails', 'sub_schedule_texts', 'sub_firstday_text'];
 ok(MUST_OFF.every(k => D[k] === false), 'OFF by default: every automation the owner listed (price update, auto-posts, draws, stages, closeout, commission, booking, deletes, wipes, tax, assign, escalation, queueing, reminders, sub texts …)', MUST_OFF.filter(k => D[k] !== false));
-ok(L.filter(a => (a.effect === 'A' || a.effect === 'C') && !a.critical && a.defaultOn).map(a => a.key).every(k => ['cust_release', 'scheduled_posts', 'lead_auto_assign', 'bid_watch', 'bid_portal_drafts'].indexOf(k) >= 0),   /* LEADAUTO (owner 11/9) */
-  'no other customer send or record change is ON by default (only the 7 AM release and approved posts)', L.filter(a => (a.effect === 'A' || a.effect === 'C') && !a.critical && a.defaultOn).map(a => a.key));
+const ON_AC = ['cust_release', 'scheduled_posts', 'lead_auto_assign', 'bid_watch', 'bid_portal_drafts', 'lsa_hold_7am', 'lead_qualify_text', 'lead_good_text', 'coi_requests', 'customer_welcome'];   /* LEADAUTO / BIDWATCHON / BPDRAFTSON (owner 11/9), LSA hold + CUSTTEXT2 (11/19), PAPERS1 (11/20), customer welcome (12/4) */
+ok(L.filter(a => (a.effect === 'A' || a.effect === 'C') && !a.critical && a.defaultOn).map(a => a.key).sort().join() === ON_AC.slice().sort().join(),
+  'no other customer send or record change is ON by default (the 7 AM release, approved posts, and exactly the ones the owner switched on)', L.filter(a => (a.effect === 'A' || a.effect === 'C') && !a.critical && a.defaultOn).map(a => a.key));
 ok(L.filter(a => a.group === 'safety').every(a => a.critical && a.defaultOn), 'safety items are critical (locked ON in the panel)');
 ok(/OFF/.test(AUTO.BY.companycam_new_jobs.desc) && /how PM jobs arrive/.test(AUTO.BY.companycam_new_jobs.desc), 'CompanyCam "make new jobs" says plainly it is how PM jobs arrive');
 ok(AUTO.valueOf({}, 'price_index_monthly') === false && AUTO.valueOf({ price_index_monthly: true }, 'price_index_monthly') === true && AUTO.valueOf({ backups: false }, 'backups') === false && AUTO.valueOf({}, 'nope') === false,
@@ -127,7 +132,7 @@ ok(Array.isArray(row._log) && row._log[0].key === 'invoice_autopost' && row._log
 r = await call(OWNER, 'POST', 'automations', '', { set: { invoice_autopost: false } });
 ok(kv('gc_automations').invoice_autopost === false && kv('gc_automations')._log.length === 2, 'and back OFF (logged too)');
 r = await call(OWNER, 'POST', 'automations', '', { op: 'before' });
-ok(r.status === 200 && AUTO.LIST.every(a => AUTO.valueOf(kv('gc_automations'), a.key) === true) && jb(r).settings.price_index_monthly === true, '"Turn on everything I had before" → every automation ON', jb(r).error);
+ok(r.status === 200 && AUTO.LIST.every(a => AUTO.valueOf(kv('gc_automations'), a.key) === !a.optIn) && jb(r).settings.price_index_monthly === true && jb(r).settings.call_recording === false, '"Turn on everything I had before" → every automation ON (LSAREC 6389089: not call recording / voicemail — opt-in by hand)', jb(r).error);
 r = await call(OWNER, 'POST', 'automations', '', { op: 'defaults' });
 ok(r.status === 200 && AUTO.LIST.every(a => AUTO.valueOf(kv('gc_automations'), a.key) === a.defaultOn), '"Back to defaults" → the defaults');
 r = await call(OFFICE, 'POST', 'automations', '', { op: 'held', key: 'invoice_autopost', n: 3, sample: ['INV-1', 'INV-2'] });
@@ -154,6 +159,7 @@ function seedWork(){
   LKV().set('gc_x10_codes', { key: 'gc_x10_codes', updated_at: '2026-11-01T00:00:00Z', value: [{ pid: closed.id, code: '1234#', kind: 'door', at: '2026-10-01T00:00:00Z' }, { pid: 'PRJ-gone-x', code: '5678', kind: 'gate', at: '2026-10-01T00:00:00Z' }] });
   LKV().set('gc_x10_pages', { key: 'gc_x10_pages', updated_at: '2026-11-01T00:00:00Z', value: [{ id: 'PGtest1', leadId: 'LEADtest-oc', title: 'EMERGENCY water (test)', at: '2026-11-02T03:00:00Z', step: 0, to: [{ name: 'Mitch', email: 'mitch.test@grayco-cs.com' }] }] });
   CC_NEW = { id: 990001, name: 'Autopanel Test Roof', address: { street_address_1: '77 Autopanel Test Ln', city: 'Bartlett', state: 'TN', postal_code: '38133' }, status: 'active',
+    primary_contact: { name: 'Test Customer', phone_number: '(901) 555-0199' },   /* CCCONTACT2: a project with no customer phone / e-mail only asks for one */
     created_at: Math.floor(Date.now() / 1000) - 3600, updated_at: Math.floor(Date.now() / 1000) - 60, creator_name: 'Nobody Mapped', creator_id: 4242, project_url: 'https://app.companycam.com/projects/990001' };
 }
 const TIMES = ['2026-11-05T16:30:00Z', '2026-11-03T12:00:30Z', '2026-11-03T13:20:00Z', '2026-11-03T14:40:00Z', '2026-11-01T14:05:00Z', '2026-11-06T20:00:00Z', '2026-11-03T15:20:00Z', '2026-11-03T16:00:00Z', '2026-11-02T23:10:00Z'];
@@ -191,13 +197,14 @@ const SERVER_SCHED_KEYS = ['price_index_monthly', 'x10_code_wipe', 'companycam_n
   'estimate_followups', 'customer_app_push', 'cust_release', 'weekly_update', 'bid_alerts_staff', 'bid_portal_drafts', 'data_check', 'winback', 'mkt_internal_reports', 'social_drafts', 'company_docs_expiry', 'inspection_offer',
   'scheduled_posts', 'mkt_autopilot', 'field_dispatch', 'adjuster_followups', 'field_staff_nudges', 'one_year_note', 'maint_plans', 'newsletter_drafts', 'event_reminders', 'oncall_paging', 'emergency_line', 'x10_vehicle',
   'monthly_statements', 'x10_mydata', 'coi_requests', 'warranty_checkup_offer', 'we_need_reminders', 'office_todos', 'mkt_report_external', 'crm_health', 'referral_credits', 'est_price_watch', 'photo_tags', 'daily_plan',
-  'mail_index', 'gdocs_sync', 'mail_followup', 'ar_reminders', 'payroll_check', 'lien_waiver_requests', 'approvals_digest', 'tax_alerts', 'backups', 'portal_gate_queue', 'text_thread_copy', 'ads_insights'];
+  'mail_index', 'gdocs_sync', 'mail_followup', 'ar_reminders', 'payroll_check', 'lien_waiver_requests', 'approvals_digest', 'tax_alerts', 'backups', 'portal_gate_queue', 'text_thread_copy', 'ads_insights',
+  'approval_pings', 'permit_watch', 'lsa_sync'];   /* WKSTALE: off means off for the approval pings, the permit scan and the LSA sync too */
 const notHeld = SERVER_SCHED_KEYS.filter(k => !(held[k] && held[k].n >= 1));
 ok(!notHeld.length, 'all OFF: every scheduled part recorded "held" in gc_auto_held (' + (SERVER_SCHED_KEYS.length - notHeld.length) + ' / ' + SERVER_SCHED_KEYS.length + ')', notHeld);
 ok(held.x10_code_wipe && held.x10_code_wipe.would >= 1 && (lkv('gc_x10_codes') || []).length === 2, 'the access-code wipe: held, "would have done ' + (held.x10_code_wipe && held.x10_code_wipe.would) + '", every code still there', held.x10_code_wipe);
 ok(held.companycam_new_jobs && held.companycam_new_jobs.would === 1 && /Autopanel Test Roof/.test((held.companycam_new_jobs.sample || []).join(' ')), 'CompanyCam: the new project is held ("would have done 1", its name in the sample)', held.companycam_new_jobs);
 const rev = (kv('gc_cc_review') || []).find(x => String(x.cc) === '990001');
-ok(rev && rev.kind === 'new' && /Make new jobs/.test(rev.why), 'and it waits on the CompanyCam review list ("＋ Make it a new job")', rev);
+ok(rev && rev.kind === 'new' && /link to a job/.test(rev.why) && /Create job/.test(rev.why), 'and it waits on the CompanyCam review list ("link to a job … ＋ Create job", CCMATCH 905748b)', rev);
 ok(!(JSON.stringify(kv('projects') || '').includes('PRJcc_990001')) && !JSON.stringify(kv('projects__chunk0') || '').includes('PRJcc_990001'), 'no CompanyCam job was made');
 ok(held.price_index_monthly && held.price_index_monthly.would > 0 && /lumber|all materials/.test((held.price_index_monthly.sample || []).join(' ')), 'the price update: held, "would have done ' + (held.price_index_monthly && held.price_index_monthly.would) + '" with the series in the sample', held.price_index_monthly);
 ok(held.price_index_monthly && held.price_index_monthly.since && held.price_index_monthly.last, 'each held record has "since" and "last" (for "held N times since …")');
@@ -258,12 +265,13 @@ PZ.install();
 const twilioPost = () => globalThis.fetch('https://api.twilio.com/2010-04-01/Accounts/ACtest/Messages.json', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'To=%2B19015550180&From=%2B19015550100&Body=test' });
 const twilioCall = () => globalThis.fetch('https://api.twilio.com/2010-04-01/Accounts/ACtest/Calls.json', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'To=%2B19015550180&From=%2B19015550100&Url=x' });
 setClock('2026-11-03T16:00:00Z'); PZ.reset();
-ok(Object.keys(PZ.PASS_TAGS).sort().join(',') === 'emergency,reply,staff', 'the tags that pass data-entry mode: staff, emergency, reply (STOP / HELP answers, sign-in codes)', PZ.PASS_TAGS);
+ok(Object.keys(PZ.PASS_TAGS).sort().join(',') === 'emergency,reply,staff,subdoc', 'the tags that pass data-entry mode: staff, emergency, reply (STOP / HELP answers, sign-in codes), subdoc (SUBDOCDENY d9b1744, owner 11/20: a denied COI / W-9, told to that sub)', PZ.PASS_TAGS);
 const through = async (tag, f) => { const n = bridge.EXT.length; const res = await (tag ? CQ.run(tag, f) : f()); return { out: bridge.EXT.slice(n).some(x => x.host === 'api.twilio.com'), paused: res.headers.get('x-gc-paused') === '1' }; };
 let t1 = await through('staff', twilioPost), t2 = await through('emergency', twilioCall), t3 = await through('reply', twilioPost), t4 = await through('customer', twilioPost), t5 = await through('', twilioPost), t6 = await through('override', twilioPost);
 ok(t1.out && !t1.paused, 'a staff text (on-call, smsalert) goes', t1);
 ok(t2.out && !t2.paused, 'an emergency call (the call chain) goes', t2);
 ok(t3.out && !t3.paused, 'a STOP / HELP reply goes', t3);
+{ const t7 = await through('subdoc', twilioPost); ok(t7.out && !t7.paused, 'a "your COI / W-9 was denied" text to that sub goes', t7); }
 ok(!t4.out && t4.paused && !t5.out && t5.paused && !t6.out && t6.paused, 'a customer text, an untagged text and an "override" are still skipped', { t4, t5, t6 });
 const mailN = bridge.EXT.length; const mres = await CQ.run('staff', () => globalThis.fetch('https://api.resend.com/emails', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ from: 'x@grayco-cs.com', to: ['customer.test@example.com'], subject: 't', html: 'x' }) }));
 ok(!bridge.EXT.slice(mailN).some(x => x.host === 'api.resend.com') && mres.headers.get('x-gc-paused') === '1', 'an e-mail to a customer is still skipped (the tags are for texts / calls only)');
@@ -281,8 +289,15 @@ setClock('2026-11-04T13:20:00Z'); reset();
 const before13 = (lkv('gc_x10_codes') || []).length;
 await sched('x10-scheduled');
 ok((lkv('gc_x10_codes') || []).length < before13, 'the 7 AM access-code wipe runs again (closed / gone jobs\' codes cleared)', lkv('gc_x10_codes'));
+/* CCMATCH 905748b (owner 12/3): "sync never makes jobs on its own" — with everything ON the new project waits on the review list (not held);
+   a person's "＋ Create job" there makes it */
+const ccJob = () => JSON.stringify(kv('projects') || '').includes('PRJcc_990001') || JSON.stringify(kv('projects__chunk0') || '').concat(JSON.stringify([...cloud.keys()].filter(k => /^projects__chunk/.test(k)).map(k => kv(k)))).includes('PRJcc_990001');
 reset(); await sched('companycam-sync');
-ok(JSON.stringify(kv('projects') || '').includes('PRJcc_990001') || JSON.stringify(kv('projects__chunk0') || '').concat(JSON.stringify([...cloud.keys()].filter(k => /^projects__chunk/.test(k)).map(k => kv(k)))).includes('PRJcc_990001'), 'CompanyCam makes the new job again');
+const rev5 = (kv('gc_cc_review') || []).find(x => String(x.cc) === '990001');
+ok(!ccJob() && rev5 && rev5.kind === 'new' && !(((kv('gc_auto_held') || {}).companycam_new_jobs) || {}).n, 'CompanyCam with everything ON: no job by itself — the new project waits on the review list, nothing "held"', rev5);
+setKv('gc_cc_sync_request', { make: { '990001': new Date().toISOString() }, full: true, at: new Date().toISOString(), by: OWNER });
+reset(); await sched('companycam-sync');
+ok(ccJob(), 'a person\'s "＋ Create job" on the review list makes the job');
 
 console.log('\n' + (fail ? 'FAIL' : 'PASS') + ' — ' + pass + ' passed, ' + fail + ' failed (part A)');
 globalThis.Date = RealDate;
@@ -400,7 +415,7 @@ const sc2 = await ev(owner, async () => { const c0 = window.confirm; const asked
 bok(sc2.off && sc2.now === false && sc2.lock && sc2.asked.length === 2 && /Turn OFF/.test(sc2.asked[0]) && /Turn ON/.test(sc2.asked[1]) && /SAFETY/.test(sc2.asked[1]) && AUTO.valueOf(kv('gc_automations'), 'missed_call_textback') === false,
   'a safety switch that is OFF asks before it is turned back ON (said no → stays OFF)', sc2);
 await ev(owner, () => { const b = document.querySelector('#gcap-ov [data-gcap="before"]'); b.click(); }); await sleep(3000);
-bok(AUTO.LIST.every(a => AUTO.valueOf(kv('gc_automations'), a.key) === true), '"↺ Turn on everything I had before" → every automation ON');
+bok(AUTO.LIST.every(a => AUTO.valueOf(kv('gc_automations'), a.key) === !a.optIn) && AUTO.valueOf(kv('gc_automations'), 'call_voicemail') === false, '"↺ Turn on everything I had before" → every automation ON (LSAREC 6389089: not call recording / voicemail)');
 const r3 = await ev(owner, async () => { await window._gcAutomations.load(); return { a: window._gcAutoOn('invoice_autopost'), b: window._gcAutoOn('expense_autopost'), c: window._gcAutoSince('expense_autopost'), st: window._gcAutomations.state().err, log: (window._gcAutomations.state().log || []).length }; });
 bok(r3.a && r3.b && r3.c > 0, 'the page sees them ON again; time-based ones count from now (no burst)', r3);
 const lt = (await ev(owner, () => window.__LT)).filter(x => x.d > MAXTASK);

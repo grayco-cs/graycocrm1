@@ -9,7 +9,9 @@ require('./_lib/pause').install();   /* patch PAUSE: data-entry mode holds the M
 exports.handler = async function(){
   if (String(process.env.PERMITS_OFF || '').trim() === '1') return { statusCode: 200, body: JSON.stringify({ ok: true, off: true }) };
   const R = require('./_lib/permit-records.js'), out = {};
-  try { out.weekly = await R.weeklyTask(); } catch (e) { out.weekly = { error: String(e && e.message || e).slice(0, 120) }; }
+  /* WKSTALE: the Monday Office To-Do is an Office To-Do builder — ⚡ Automations office_todos (ON by default); OFF: no To-Do, held.
+     (The MSCCE e-mail below has its own switch in Owner setup, OFF and with no address by default.) */
+  try { const AUTO = require('./_lib/automations.js'); out.weekly = (await AUTO.isOn('office_todos')) ? await R.weeklyTask() : await AUTO.held('office_todos', null, ['Develop 901 permit download']); } catch (e) { out.weekly = { error: String(e && e.message || e).slice(0, 120) }; }
   try { out.mscce = await R.monthly(); } catch (e) { out.mscce = { error: String(e && e.message || e).slice(0, 120) }; }
   try { console.log('[permit-records]', JSON.stringify(out)); } catch (e) {}
   return { statusCode: 200, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ ok: true }, out)) };

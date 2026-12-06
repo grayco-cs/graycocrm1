@@ -396,7 +396,10 @@ async function run(o){
     catch (e) { out.api = { ok: false, error: clip(e && e.message, 200) }; }
     try { out.calls = await matchCalls(3); } catch (e) { out.calls = { error: clip(e && e.message, 200) }; }
   } else out.skipped = 'lsa_sync is off in ⚡ Automations';
-  if (o.force || await _D.isOn('call_transcribe')) { try { out.transcribe = await transcribePending(3); } catch (e) { out.transcribe = { error: clip(e && e.message, 200) }; } }
+  const txOn = o.force || await _D.isOn('call_transcribe');
+  if (txOn) { try { out.transcribe = await transcribePending(3); } catch (e) { out.transcribe = { error: clip(e && e.message, 200) }; } }
+  /* WKSTALE: both switches OFF → nothing ran: "held", and the last real run stays the one the CRM shows (no state written) */
+  if (!syncOn && !txOn) { try { await require('./automations.js').held('lsa_sync', null); } catch (e) {} out.held = 'lsa_sync'; return out; }
   await _D.kvCas(STATE_KEY, v => Object.assign(obj(v), { seen: state.seen || obj(obj(v).seen), last: { at: out.at, api: out.api || null, mail: out.mail ? { ok: out.mail.ok, why: out.mail.why || '', read: out.mail.read || 0, filed: out.mail.filed || 0 } : null, calls: out.calls || null, transcribe: out.transcribe || null } })).catch(() => {});
   return out;
 }
