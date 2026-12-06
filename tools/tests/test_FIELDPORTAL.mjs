@@ -3,7 +3,7 @@
 // message picker, 🧠 in the 💎 menu, job-list order, ⚙ Settings — as the owner, a PM and the office. Offline harness, made-up data.
 // Usage: node test_FIELDPORTAL.mjs <dir with index.html>   (GC_HARNESS = the offline harness_N.mjs)
 import { pathToFileURL } from 'url';
-import fs from 'fs'; import path from 'path';
+import fsx from 'fs'; import pathx from 'path';
 const HARNESS = process.env.GC_HARNESS || '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs';
 const H = await import(pathToFileURL(HARNESS).href);
 const build = process.argv[2];
@@ -94,7 +94,7 @@ try {
      (https://portal.grayco-cs.com/#t=…; netlify.toml serves portal.html there, a stored …/portal.html#t= link still works) */
   ok(cs.open && cs.post && cs.href === CURL + '&p=1' && cs.target === '_blank', '👤 Customer portal (P1): 📣 Post + 👁 See what the customer sees → the job\'s link (the portal\'s own address) + &p=1 (staff preview)', cs);
   /* the portal's address answers with this build's portal.html, as netlify.toml does (the harness knows no other host) */
-  const PHTML = fs.readFileSync(path.join(build, 'portal.html'), 'utf8');
+  const PHTML = fsx.readFileSync(pathx.join(build, 'portal.html'), 'utf8');
   await O.ctx.route(u => /^https:\/\/portal\.grayco-cs\.com\//.test(String(u.href || u)), r => r.request().resourceType() === 'document' ? r.fulfill({ status: 200, contentType: 'text/html', body: PHTML }) : r.abort());
   const np = O.ctx.waitForEvent('page', { timeout: 8000 }).catch(() => null);
   await tap(O, '.gcfp-sheet a[data-c="see"]');
