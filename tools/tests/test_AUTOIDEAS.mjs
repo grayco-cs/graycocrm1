@@ -31,10 +31,12 @@ function world(){
     { id: 'P3', po: 'PO-1003', name: 'A Bid Job', client: 'Sample Three', pm: 'Demo PM', status: 'Bidding', contractAmount: 90000 }]);
   H.cset('schedule', [{ id: 'SC1', pid: 'P1', date: WED, time: '09:00', title: 'Site visit' }, { id: 'SC2', pid: 'P2', date: day(WED, 2), time: '09:00', title: 'Site visit' }]);
   H.cset('estimates', [{ id: 'E1', pid: 'P2', name: 'Kitchen add-on', status: 'sent', sentAt: day(WED, -5) }, { id: 'E2', pid: 'P3', name: 'Bid estimate', status: 'sent', sentAt: day(WED, -1), totalCharge: 90000 }]);
+  /* each sent invoice carries its sent date (Net 30), as the app's own Send writes it: without one the invoice rules (rule 2: "sent" with
+     no sent date = sent today, by the REAL clock) re-dated I1 once the real date passed its fixed due date 12/05 (this test, 12/4) */
   H.cset('invs', [
-    { id: 'I1', number: '3001', pid: 'P1', type: 'client', status: 'sent', total: 12000, dueDate: day(WED, -4), client: 'Sample Homeowner' },
-    { id: 'I2', number: '3002', pid: 'P2', type: 'client', status: 'sent', total: 5000, dueDate: day(WED, 6), client: 'Sample Two' },
-    { id: 'I3', number: '3003', pid: 'P3', type: 'client', status: 'sent', total: 7777, dueDate: day(WED, 3), client: 'Sample Three' }]);
+    { id: 'I1', number: '3001', pid: 'P1', type: 'client', status: 'sent', total: 12000, sentDate: day(WED, -34), dueDate: day(WED, -4), client: 'Sample Homeowner' },
+    { id: 'I2', number: '3002', pid: 'P2', type: 'client', status: 'sent', total: 5000, sentDate: day(WED, -24), dueDate: day(WED, 6), client: 'Sample Two' },
+    { id: 'I3', number: '3003', pid: 'P3', type: 'client', status: 'sent', total: 7777, sentDate: day(WED, -27), dueDate: day(WED, 3), client: 'Sample Three' }]);
   H.cset('cos', []); H.cset('punch', []); H.cset('leads', []); H.cset('projectDocs', []);
   H.cset('ccidx', { v: 1, at: new Date().toISOString(), n: 4, p: { '777001': [4, Math.floor((C(WED, 7) - 12 * 864e5) / 1000), '', 'P1'] }, feed: [] });
 }
