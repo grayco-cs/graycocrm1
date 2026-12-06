@@ -75,8 +75,10 @@ try {
   ok(u.phoneOnly === null && u.limits === null, 'phone numbers, dates and insurance limits are never a contract price', u);
   ok(u.next && u.next.amount === 250000 && u.largest.amount === 97500 && u.rows && u.rows.amount === 7500, 'amount on the next line; the largest labelled total; a sheet row', u);
 
+  /* ZIPMATCH 648fb8c (12/4, after this test): the ZIP's own name is a folder name that finds a job — "Clarendon.zip" put misc/Contract - signed.pdf
+     on Clarendon - CSI (P1) by itself, so it was never "needs a job". A neutral ZIP name keeps the needs-a-job case this test is about. */
   await a.ev(() => window._gcZipImport.open());
-  await a.page().setInputFiles('#gczi-ov [data-zi-in="files"]', { name: 'Clarendon.zip', mimeType: 'application/zip', buffer: ZIPBUF });
+  await a.page().setInputFiles('#gczi-ov [data-zi-in="files"]', { name: 'Papers.zip', mimeType: 'application/zip', buffer: ZIPBUF });
   await H.waitFor(a, () => { const s = window._gcZipImport.state(); return s && s.rows.length && !document.querySelector('#gczi-ov [data-zi="msg"]').textContent ? s : null; }, null, 30000);
   const e0 = a.errs.length;
   await a.ev(() => document.querySelector('#gczi-ov [data-zi="go"]').click());

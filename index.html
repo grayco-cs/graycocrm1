@@ -55687,6 +55687,10 @@ async function pullAll(force){
       /* patch D: never apply by replacement — merge with what this computer has (lists by id,
          maps by entry, settings only if missing); localStorage-backed keys are merged there too */
       try{ if(window._gcPullMerge) _val = await window._gcPullMerge(row.key, _val, await idbGet(row.key)); }catch(_pm){}
+      /* WKR-NONAMES heal-after-merge */
+      /* the merges above put back this computer's built-in seed of the signed-in admin (_seed) beside their real record:
+         heal the merged people list again — the seed gives way to the real record (never two of one person) */
+      if(row.key === 'users' && Array.isArray(_val) && window._healUsers && window._uDef){ try{ _val = window._healUsers(_val, window._uDef); }catch(_hu){} }
       var _pmDT = window._gcFastOpen && window._gcFastOpen.dirty; if(_pmDT) _pmDT.quiet(row.key, true);   /* patch FASTOPEN: the sync's own apply is not a change made here */
       var _pmOk = await idbSet(row.key, _val);
       if(_pmDT) _pmDT.quiet(row.key, false);
@@ -145618,7 +145622,7 @@ window._gcNews = {
   subscribers: function(){ return post({ action:'news', op:'subscribers' }).then(function(j){ return j.ok ? j.subscribers : Promise.reject(new Error(j.error || 'not available')); }); },
   status: function(emails){
     emails = (Array.isArray(emails) ? emails : [emails]).map(low).filter(Boolean);
-    return post({ action:'news', op:'status', emails: emails }).then(function(j){ if(j.ok){ Object.keys(j.status || {}).forEach(function(e){ newsCache[e] = { at: Date.now(), v: j.status[e] }; }); } return j.ok ? j.status : Promise.reject(new Error(j.error || 'not available')); });
+    return post({ action:'news', op:'status', emails: emails }).then(function(j){ if(j.ok){ Object.keys(j.status || {}).forEach(function(e){ newsCache[e] = { at: Date.now(), v: j.status[e] }; }); } return j.ok ? (j.status || {}) : Promise.reject(new Error(j.error || 'not available')); });   /* WKR-NEWSLINE */
   },
   resubscribe: function(email){ return post({ action:'news', op:'resubscribe', email: low(email), customerAsked: true }).then(function(j){ delete newsCache[low(email)]; return j; }); },
   unsubscribe: function(email){ return post({ action:'news', op:'unsubscribe', email: low(email) }).then(function(j){ delete newsCache[low(email)]; return j; }); }
@@ -145644,7 +145648,7 @@ function newsLine(email, dark){
   };
   var c = newsCache[e];
   if(c) draw(c.v);                                   /* what we knew, then a fresh look */
-  window._gcNews.status([e]).then(function(m){ draw(m[e]); }, function(){ if(!c) draw(null); });
+  window._gcNews.status([e]).then(function(m){ draw(m && m[e]); }, function(){ if(!c) draw(null); });   /* WKR-NEWSLINE: an answer without a status map */
   return d;
 }
 window._gcAp2NewsLine = newsLine;
@@ -226309,15 +226313,16 @@ function mountPreview(host, view){
 
 /* ── styles + a window ── */
 function css(){
-  if (D.getElementById('gcch-css')) return;
-  var st = D.createElement('style'); st.id = 'gcch-css';
-  st.textContent = '.gcch-ov{position:fixed;inset:0;z-index:100250;background:rgba(6,12,20,.72);display:flex;align-items:flex-start;justify-content:center;padding:16px;overflow:auto}' +
+  /* WKR-CLAIMHELP own-css */   /* patch CH has the same style id and window class names: this block uses its own (gcclh-) */
+  if (D.getElementById('gcclh-css')) return;
+  var st = D.createElement('style'); st.id = 'gcclh-css';
+  st.textContent = '.gcclh-ov{position:fixed;inset:0;z-index:100250;background:rgba(6,12,20,.72);display:flex;align-items:flex-start;justify-content:center;padding:16px;overflow:auto}' +
     '.gcch-win{background:#fff;color:#0f172a;width:100%;max-width:1040px;border-radius:14px;padding:18px;box-sizing:border-box;font:14px Inter,-apple-system,sans-serif;margin:auto 0}' +
-    '.gcch-win h2{margin:0 0 4px;font-size:19px}.gcch-x{float:right;border:none;background:#e2e8f0;border-radius:8px;padding:8px 12px;font-weight:800;cursor:pointer;min-height:40px}' +
+    '.gcch-win h2{margin:0 0 4px;font-size:19px}.gcclh-x{float:right;border:none;background:#e2e8f0;border-radius:8px;padding:8px 12px;font-weight:800;cursor:pointer;min-height:40px}' +
     '.gcch-mut{color:#64748b;font-size:13px;line-height:1.45}.gcch-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}' +
     '.gcch-btn{min-height:40px;padding:0 14px;border-radius:9px;border:1px solid #1A3A5F;background:#fff;color:#1A3A5F;font-weight:800;font-size:14px;cursor:pointer;font-family:inherit}' +
     '.gcch-btn.p{background:#0F1D2F;border-color:#0F1D2F;color:#fff}.gcch-btn.g{background:#D4A017;border-color:#D4A017;color:#0F1D2F}.gcch-btn.r{border-color:#b91c1c;color:#b91c1c}.gcch-btn[disabled]{opacity:.5;cursor:default}' +
-    '.gcch-sm{min-height:34px;padding:0 10px;font-size:13px}' +
+    '.gcclh-sm{min-height:34px;padding:0 10px;font-size:13px}' +
     '.gcch-in{width:100%;box-sizing:border-box;border:1px solid #cbd5e1;border-radius:8px;padding:8px 10px;font:14px/1.45 Inter,-apple-system,sans-serif;color:#0f172a;background:#fff}' +
     'textarea.gcch-in{min-height:64px;resize:vertical}.gcch-in[readonly]{background:#f8fafc}' +
     '.gcch-it{border:1px solid #e2e8f0;border-radius:12px;padding:10px 12px;margin:8px 0;background:#fff}.gcch-it.hid{opacity:.6;background:#f8fafc}' +
@@ -226334,14 +226339,14 @@ function css(){
     '.gcch-bar[data-field]{margin:-6px 0 12px}.gcch-bar b{white-space:nowrap}.gcch-bar select{min-height:40px;border:1px solid #C9C2B2;border-radius:8px;padding:0 8px;font-size:15px;font-family:inherit;max-width:100%;flex:1 1 200px;min-width:0;background:#fff}' +
     '.gcch-bar .n{flex:1 0 100%;font-size:12px;color:#55626F;overflow-wrap:anywhere}' +
     '@media (max-width:860px){.gcch-two{grid-template-columns:1fr}.gcch-phone{max-width:none}}' +
-    '@media (max-width:640px){.gcch-ov{padding:0}.gcch-win{border-radius:0;min-height:100vh}}';
+    '@media (max-width:640px){.gcclh-ov{padding:0}.gcch-win{border-radius:0;min-height:100vh}}';
   (D.head || D.documentElement).appendChild(st);
 }
 function overlay(title, sub, id){
   css();
-  var ov = D.createElement('div'); ov.className = 'gcch-ov'; ov.setAttribute('data-gc-keep', '1'); ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-label', title); if (id) ov.id = id;
+  var ov = D.createElement('div'); ov.className = 'gcclh-ov'; ov.setAttribute('data-gc-keep', '1'); ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-label', title); if (id) ov.id = id;
   var c = D.createElement('div'); c.className = 'gcch-win';
-  c.innerHTML = '<button type="button" class="gcch-x">Close</button><h2>' + esc(title) + '</h2>' + (sub ? '<div class="gcch-mut">' + esc(sub) + '</div>' : '') + '<div class="gcch-body"></div>';
+  c.innerHTML = '<button type="button" class="gcch-x gcclh-x">Close</button><h2>' + esc(title) + '</h2>' + (sub ? '<div class="gcch-mut">' + esc(sub) + '</div>' : '') + '<div class="gcch-body"></div>';
   ov.appendChild(c); D.body.appendChild(ov);
   function close(){ try { ov.remove(); } catch (e) {} D.removeEventListener('keydown', onKey, true); }
   function onKey(e){ if (e.key === 'Escape') close(); }
@@ -226352,11 +226357,12 @@ function overlay(title, sub, id){
 }
 
 /* ── the content (any staff may read; admins write) ── */
-var ST = { data: null, at: 0, busy: null };
+var ST = { data: null, at: 0, busy: null, err: '' };
 function pull(force){
   if (ST.busy) return ST.busy;
   if (!force && ST.data && Date.now() - ST.at < 10 * 60e3) return Promise.resolve(ST.data);
-  ST.busy = api({ op: 'get' }).then(function(j){ ST.busy = null; if (j && j.ok) { ST.data = j; ST.at = Date.now(); } return ST.data; }, function(){ ST.busy = null; return ST.data; });
+  ST.busy = api({ op: 'get' }).then(function(j){ ST.busy = null; if (j && j.ok) { ST.data = j; ST.at = Date.now(); ST.err = ''; } else ST.err = s(j && j.error) || ('the server answered ' + ((j && j.__status) || 'nothing')); return ST.data; },
+    function(e){ ST.busy = null; ST.err = s(e && e.message) || 'the request failed'; return ST.data; });
   return ST.busy;
 }
 function publishedSteps(){ return arr(ST.data && ST.data.published && ST.data.published.steps).filter(function(x){ return !x.hidden; }); }
@@ -226372,7 +226378,22 @@ function newId(pre, list){ var n = list.length + 1, id; do { id = pre + '_' + Da
 function renderAdmin(box){
   css();
   box.setAttribute('data-gcch-admin', '1');
-  if (!ST.data) { box.innerHTML = '<div class="gcch-mut" style="padding:10px">Loading…</div>'; pull(true).then(function(){ if (box.isConnected) renderAdmin(box); }); return; }
+  /* WKR-CLAIMHELP load-error */
+  /* a failed read: say so, try again by itself a few times, and a Try again button (it looped on "Loading…" for ever) */
+  if (!ST.data) {
+    var tries = box.__gcchTries || 0;
+    box.innerHTML = '<div class="gcch-mut" style="padding:10px" data-gcch-loading="1">Loading…</div>';
+    pull(true).then(function(){
+      if (!box.isConnected) return;
+      if (ST.data) { box.__gcchTries = 0; renderAdmin(box); return; }
+      var wait = [2000, 5000, 10000][tries];
+      box.innerHTML = '<div class="gcch-ro" data-gcch-loaderr="1" style="border-color:#fecaca;background:#fef2f2;color:#991b1b">Could not load the claim help: ' + esc(ST.err || 'no answer') + '. ' +
+        (wait ? 'Trying again in ' + Math.round(wait / 1000) + ' s…' : 'Check the connection, then try again.') + '</div><div class="gcch-row"><button type="button" class="gcch-btn" data-gcch-retry="1">↻ Try again</button></div>';
+      var b = box.querySelector('[data-gcch-retry]'); if (b) b.onclick = function(){ box.__gcchTries = 0; renderAdmin(box); };
+      if (wait) { box.__gcchTries = tries + 1; setTimeout(function(){ if (box.isConnected && !ST.data && box.querySelector('[data-gcch-loaderr]')) renderAdmin(box); }, wait); }
+    });
+    return;
+  }
   if (!ED.draft) ED.draft = copy(ST.data.draft);
   paintAdmin(box);
 }
@@ -226395,9 +226416,9 @@ function paintAdmin(box){
   h += '<h3 class="gcch-h3">Claim steps (' + d.steps.filter(function(x){ return !x.hidden; }).length + ' shown)</h3><div class="gcch-mut">In order. The job’s “You are here” marker uses these. “(if needed)” steps are for things that do not happen on every claim.</div>';
   h += d.steps.map(function(x, i){
     return '<div class="gcch-it' + (x.hidden ? ' hid' : '') + '" data-step="' + i + '" data-id="' + esc(x.id) + '"><div class="gcch-ih"><b>Step ' + (i + 1) + (x.hidden ? ' · hidden' : '') + stepTag(x) + '</b>' +
-      (can ? '<button type="button" class="gcch-btn gcch-sm" data-a="up" data-l="steps" data-i="' + i + '" aria-label="Move up"' + (i ? '' : ' disabled') + '>↑</button><button type="button" class="gcch-btn gcch-sm" data-a="down" data-l="steps" data-i="' + i + '" aria-label="Move down"' + (i < d.steps.length - 1 ? '' : ' disabled') + '>↓</button>' +
+      (can ? '<button type="button" class="gcch-btn gcclh-sm" data-a="up" data-l="steps" data-i="' + i + '" aria-label="Move up"' + (i ? '' : ' disabled') + '>↑</button><button type="button" class="gcch-btn gcclh-sm" data-a="down" data-l="steps" data-i="' + i + '" aria-label="Move down"' + (i < d.steps.length - 1 ? '' : ' disabled') + '>↓</button>' +
         '<label class="gcch-ck"><input type="checkbox" data-k="steps.' + i + '.optional"' + (x.optional ? ' checked' : '') + '>if needed</label><label class="gcch-ck"><input type="checkbox" data-k="steps.' + i + '.hidden"' + (x.hidden ? ' checked' : '') + '>Hide</label>' +
-        '<button type="button" class="gcch-btn gcch-sm r" data-a="del" data-l="steps" data-i="' + i + '">Remove</button>' : '') + '</div>' +
+        '<button type="button" class="gcch-btn gcclh-sm r" data-a="del" data-l="steps" data-i="' + i + '">Remove</button>' : '') + '</div>' +
       '<label class="gcch-lab">Step name</label><input class="gcch-in" data-k="steps.' + i + '.title" value="' + escT(x.title) + '" maxlength="90"' + ro + '>' +
       '<label class="gcch-lab">What the customer does</label><textarea class="gcch-in" data-k="steps.' + i + '.you" rows="2" maxlength="800"' + ro + '>' + escT(x.you) + '</textarea>' +
       '<label class="gcch-lab">What GrayCo does</label><textarea class="gcch-in" data-k="steps.' + i + '.us" rows="2" maxlength="800"' + ro + '>' + escT(x.us) + '</textarea></div>';
@@ -226406,8 +226427,8 @@ function paintAdmin(box){
   h += '<h3 class="gcch-h3">Questions &amp; answers (' + d.qa.filter(function(x){ return !x.hidden; }).length + ' shown)</h3><div class="gcch-mut">Plain words. Never promise coverage, never offer to handle the claim for the customer, never touch the deductible. Coverage / legal questions → “ask your insurance company or agent, or a licensed professional”.</div>';
   h += d.qa.map(function(x, i){
     return '<div class="gcch-it' + (x.hidden ? ' hid' : '') + '" data-qa="' + i + '" data-id="' + esc(x.id) + '"><div class="gcch-ih"><b>Q' + (i + 1) + (x.hidden ? ' · hidden' : '') + qaTag(x) + '</b>' +
-      (can ? '<button type="button" class="gcch-btn gcch-sm" data-a="up" data-l="qa" data-i="' + i + '" aria-label="Move up"' + (i ? '' : ' disabled') + '>↑</button><button type="button" class="gcch-btn gcch-sm" data-a="down" data-l="qa" data-i="' + i + '" aria-label="Move down"' + (i < d.qa.length - 1 ? '' : ' disabled') + '>↓</button>' +
-        '<label class="gcch-ck"><input type="checkbox" data-k="qa.' + i + '.hidden"' + (x.hidden ? ' checked' : '') + '>Hide</label><button type="button" class="gcch-btn gcch-sm r" data-a="del" data-l="qa" data-i="' + i + '">Remove</button>' : '') + '</div>' +
+      (can ? '<button type="button" class="gcch-btn gcclh-sm" data-a="up" data-l="qa" data-i="' + i + '" aria-label="Move up"' + (i ? '' : ' disabled') + '>↑</button><button type="button" class="gcch-btn gcclh-sm" data-a="down" data-l="qa" data-i="' + i + '" aria-label="Move down"' + (i < d.qa.length - 1 ? '' : ' disabled') + '>↓</button>' +
+        '<label class="gcch-ck"><input type="checkbox" data-k="qa.' + i + '.hidden"' + (x.hidden ? ' checked' : '') + '>Hide</label><button type="button" class="gcch-btn gcclh-sm r" data-a="del" data-l="qa" data-i="' + i + '">Remove</button>' : '') + '</div>' +
       '<label class="gcch-lab">Question</label><input class="gcch-in" data-k="qa.' + i + '.q" value="' + escT(x.q) + '" maxlength="180"' + ro + '>' +
       '<label class="gcch-lab">Answer</label><textarea class="gcch-in" data-k="qa.' + i + '.a" rows="3" maxlength="1600"' + ro + '>' + escT(x.a) + '</textarea></div>';
   }).join('');
@@ -229774,7 +229795,14 @@ W._gcCleanName = clean;
 
 /* ── names: trimmed on load and on save ── */
 var FIELDS = { users: ['name'], projects: ['pm', 'pmName', 'owner', 'broughtInBy', 'createdBy'], leads: ['pm', 'pmName', 'owner', 'broughtInBy', 'createdBy'] };
+function noSeedDup(list){   /* WKR-NONAMES seed-gives-way */   /* the admin's built-in seed (_seed) gives way to their real record (same e-mail) */
+  if (!list.some(function(u){ return u && u._seed; })) return list;
+  var real = {}; list.forEach(function(u){ if (u && !u._seed && u.email) real[String(u.email).toLowerCase().trim()] = 1; });
+  var out = list.filter(function(u){ return !(u && u._seed && real[String(u.email || '').toLowerCase().trim()]); });
+  return out.length === list.length ? list : out;
+}
 function cleanList(key, list){
+  if (key === 'users' && Array.isArray(list)) list = noSeedDup(list);
   var f = FIELDS[key]; if (!f || !Array.isArray(list)) return list;
   var out = null;
   for (var i = 0; i < list.length; i++) {
@@ -258374,7 +258402,10 @@ function failedSignins(){
 }
 function people(){
   var e2u = {}; users().forEach(function(u){ e2u[low(u.email)] = u; });
-  arr(A.rows).forEach(function(r){ var e = low(r.value && r.value.email); if (e && !e2u[e]) e2u[e] = { email: e, name: s(r.value.name) || e, role: '' }; });
+  /* WKR-TEAMACT company */   /* the picked company's people only (as Admin → Employees); an e-mail that is not a user stays */
+  try { var CO = W._gcCo; if (CO && typeof CO.passUser === 'function' && typeof CO.filter === 'function' && CO.filter() !== 'all') Object.keys(e2u).forEach(function(e){ if (!CO.passUser(e2u[e])) delete e2u[e]; }); } catch (e) {}
+  var hid = {}; try { if (W._gcCo && W._gcCo.filter && W._gcCo.filter() !== 'all') users().forEach(function(u){ var e = low(u.email); if (e && !e2u[e]) hid[e] = 1; }); } catch (e) {}
+  arr(A.rows).forEach(function(r){ var e = low(r.value && r.value.email); if (e && !e2u[e] && !hid[e]) e2u[e] = { email: e, name: s(r.value.name) || e, role: '' }; });
   var mon = monday(A.day), F = failedSignins();
   return Object.keys(e2u).map(function(e){
     var u = e2u[e], today = dayData(e, A.day) || {}, week = 0, last = '';
@@ -258502,6 +258533,8 @@ every(function(){ if (D.hidden || !myEmail()) return; try { admBar(); var all = 
 W._gcTeamAct = { open: open, person: person, flush: function(){ return flush(true); }, activeMin: activeMin, blocks: blocks, toRanges: toRanges, fromRanges: fromRanges,
   skew: function(ms){ SKEW = +ms || 0; lastT = 0; return now(); },   /* test only: moves this page's activity clock */
   state: function(){ return { on: tracking, off: OFF, dev: DEV, day: REC && REC.day, minutes: REC ? REC.m.length : 0, active: REC ? activeMin(REC.m) : 0, dirty: dirty, lastFlush: lastFlush, rec: REC ? devEntry(REC) : null }; } };
+/* WKR-TEAMACT: the company switch draws an open list again (it kept the people of the company it was opened under) */
+try { W.addEventListener('gc-co-filter', function(){ try { if (OV && OV.isConnected && !A.person) open(); } catch (e) {} }); } catch (e) {}
 try { console.log('[GC] 👥 Team activity log (patch TEAMACT): _gcTeamAct.state()'); } catch (e) {}
 })();
 </script>
@@ -269055,6 +269088,7 @@ function wrapPull(){
     try {
       var m = String((init && init.method) || 'GET').toUpperCase(), url = typeof input === 'string' ? input : (input && input.url) || '';
       if ((m === 'POST' || m === 'PATCH') && /\/rest\/v1\/gc_kv/.test(url) && init && typeof init.body === 'string' && init.body.length < 15000000 && KRX.test(init.body)) {
+        if (!LEDGER_OK && !LEDGER_GAVEUP && signedIn()) { var self = this; return ledgerReady().then(function(){ return w.call(self, input, init); }); }   /* WKR-ACCTSTICK */
         var b = JSON.parse(init.body), rows = Array.isArray(b) ? b : [b], ch = false;
         rows.forEach(function(row){
           if (!row || !lk(row.key)) return; var v = row.value, txt = typeof v === 'string';
@@ -269096,7 +269130,8 @@ async function applyAll(){
       if (LSQ[L]) { var q = jparse(lsGet(L), null); if (Array.isArray(q)) { var gq = guard(L, q); if (gq !== q) { selfAt[L] = Date.now(); lsPut(L, JSON.stringify(gq)); SNAP[L] = snapOf(L, gq); n++; } } }
       if (typeof W.idbGet === 'function' && typeof W.idbSet === 'function') {
         var v = await (L === 'gcAcctRegister' && W._gcAc ? W._gcAc(L) : W.idbGet(L));
-        if (Array.isArray(v)) { var g = guard(L, v); if (g !== v) { selfAt[L] = Date.now(); await (L === 'gcAcctRegister' && W._gcAcW ? W._gcAcW(L, g) : W.idbSet(L, g)); n++; if (L === 'gcAcctRegister') { try { if (W._gcRegisterFlush) W._gcRegisterFlush(); } catch (e) {} } } }
+        if (Array.isArray(v)) { var g = guard(L, v); if (g !== v) { selfAt[L] = Date.now(); await (L === 'gcAcctRegister' && W._gcAcW ? W._gcAcW(L, g) : W.idbSet(L, g)); n++; try { if (typeof W._gcSyncDirty === 'function') W._gcSyncDirty([L]); } catch (e) {}   /* WKR-ACCTSTICK: and up to the cloud soon (a write during a pull was not news to the sync) */
+          if (L === 'gcAcctRegister') { try { if (W._gcRegisterFlush) W._gcRegisterFlush(); } catch (e) {} } } }
       }
     } catch (e) { warn(e); }
   }
@@ -269118,12 +269153,29 @@ function cloudPut(value){
     body: JSON.stringify({ key: KEY, value: value, updated_at: nowIso() }) }).then(function(r){ return !!(r && r.ok); }, function(){ return false; });
 }
 var pushing = false, pushT = 0, pulling = false;
+/* WKR-ACCTSTICK ledger-first */
+/* an upload of a protected list waits for this page's first read of the shared ledger: a computer back with a stale ledger
+   must not put its older decision over a newer one another computer made (up to 60 s while it is tried again; then as before) */
+var LEDGER_OK = false, LEDGER_GAVEUP = false, ledgerWait = null;
+function ledgerReady(){
+  if (LEDGER_OK || LEDGER_GAVEUP) return Promise.resolve();
+  if (ledgerWait) return ledgerWait;
+  var t0 = Date.now();
+  ledgerWait = new Promise(function(res){ (function again(){
+    if (LEDGER_OK) { ledgerWait = null; return res(); }
+    if (Date.now() - t0 > 60000) { LEDGER_GAVEUP = true; ledgerWait = null; return res(); }
+    if (!pulling) pull(true).catch(function(){});
+    later(again, 400);
+  })(); });
+  return ledgerWait;
+}
 function schedulePush(){ if (pushT) return; pushT = later(function(){ pushT = 0; push(); }, 1200); }
 async function push(){
   if (pushing || !DIRTY) return false; pushing = true;
   try {
     var c = await cloudGet(); if (c === undefined) { STATS.pushFail++; later(schedulePush, 8000); return false; }
     if (c.v && isObj(c.v.d) && mergeInto(DL, c.v.d)) { later(applyAll, 0); }
+    LEDGER_OK = true;   /* WKR-ACCTSTICK: this page has the shared ledger */
     prune(false);
     var ok = await cloudPut({ v: 1, at: nowIso(), d: DL });
     if (ok) { DIRTY = false; STATS.pushes++; saveLocal(); } else { STATS.pushFail++; later(schedulePush, 8000); }
@@ -269136,7 +269188,8 @@ async function pull(force){
     if (!force) { var p = await cloudGet('updated_at'); if (p === undefined || (p.at && p.at === CLOUD_AT)) return false; }
     var c = await cloudGet(); if (c === undefined) return false;
     CLOUD_AT = c.at; STATS.pulls++;
-    if (c.v && isObj(c.v.d) && mergeInto(DL, c.v.d)) { saveLocal(); await applyAll(); return true; }
+    if (c.v && isObj(c.v.d) && mergeInto(DL, c.v.d)) { LEDGER_OK = true; saveLocal(); await applyAll(); return true; }
+    LEDGER_OK = true;   /* WKR-ACCTSTICK: this page has the shared ledger */
     return false;
   } finally { pulling = false; }
 }
@@ -269264,7 +269317,9 @@ every(function(){ try { var f = W._gcUnionMerge; if (typeof f === 'function' && 
   Object.keys(LISTS).forEach(function(k){ if (k === 'invoices') return; var L = lk(k);
     if (LSQ[k]) { var q = jparse(lsGet(k), null); if (Array.isArray(q) && !SNAP[L]) SNAP[L] = snapOf(L, q); }
     else Promise.resolve(W.idbGet(k)).then(function(v){ if (Array.isArray(v) && !SNAP[L]) SNAP[L] = snapOf(L, v); }, function(){}); }); })(); })();
-later(function(){ if (signedIn()) pull(true).then(function(){ if (DIRTY) push(); }); }, 1500);
+/* WKR-ACCTSTICK: the first read of the shared ledger is not skipped when the sign-in was not back yet at 1.5 s (it waited for the
+   30 s timer, and this computer's older decisions were put on the lists it uploaded meanwhile) */
+(function first(n){ later(function(){ if (LEDGER_OK) return; if (signedIn()) pull(true).then(function(){ if (DIRTY) push(); }); else if (n < 60) first(n + 1); }, n ? 1000 : 1500); })(0);
 every(function(){ if (D.hidden || !signedIn()) return; if (DIRTY) push(); pull(false); }, 30000);
 try { D.addEventListener('visibilitychange', function(){ if (!D.hidden && signedIn()) later(function(){ pull(false); }, 800); }); } catch (e) {}
 var seedTries = 0;
@@ -269277,7 +269332,7 @@ W._gcDecide = decide;
 W._gcDecisions = {
   get: function(list, id){ var L = lk(list) || list; return id ? (DL[L] && DL[L][s(id)]) || null : DL[L] || null; },
   all: function(){ return DL; }, guard: guard, applyAll: applyAll, pull: pull, push: push, seed: seedFixes, settleSubQueue: settleSubQueue,
-  stats: function(){ var n = 0; Object.keys(DL).forEach(function(L){ Object.keys(DL[L]).forEach(function(id){ n += Object.keys(DL[L][id]).length; }); }); return Object.assign({ fields: n, dirty: DIRTY }, STATS); },
+  stats: function(){ var n = 0; Object.keys(DL).forEach(function(L){ Object.keys(DL[L]).forEach(function(id){ n += Object.keys(DL[L][id]).length; }); }); return Object.assign({ fields: n, dirty: DIRTY, ledger: LEDGER_OK ? 'read' : LEDGER_GAVEUP ? 'not read (gave up waiting)' : 'not read yet' }, STATS); },
   forget: function(list, id, f){ var L = lk(list) || list; if (DL[L] && DL[L][id]) { if (f) delete DL[L][id][f]; else delete DL[L][id]; dirty(); } },
   isPersonNow: function(list){ return personWindow(lk(list) || list); }
 };

@@ -74,15 +74,16 @@ function mountPreview(host, view){
 
 /* ── styles + a window ── */
 function css(){
-  if (D.getElementById('gcch-css')) return;
-  var st = D.createElement('style'); st.id = 'gcch-css';
-  st.textContent = '.gcch-ov{position:fixed;inset:0;z-index:100250;background:rgba(6,12,20,.72);display:flex;align-items:flex-start;justify-content:center;padding:16px;overflow:auto}' +
+  /* WKR-CLAIMHELP own-css */   /* patch CH has the same style id and window class names: this block uses its own (gcclh-) */
+  if (D.getElementById('gcclh-css')) return;
+  var st = D.createElement('style'); st.id = 'gcclh-css';
+  st.textContent = '.gcclh-ov{position:fixed;inset:0;z-index:100250;background:rgba(6,12,20,.72);display:flex;align-items:flex-start;justify-content:center;padding:16px;overflow:auto}' +
     '.gcch-win{background:#fff;color:#0f172a;width:100%;max-width:1040px;border-radius:14px;padding:18px;box-sizing:border-box;font:14px Inter,-apple-system,sans-serif;margin:auto 0}' +
-    '.gcch-win h2{margin:0 0 4px;font-size:19px}.gcch-x{float:right;border:none;background:#e2e8f0;border-radius:8px;padding:8px 12px;font-weight:800;cursor:pointer;min-height:40px}' +
+    '.gcch-win h2{margin:0 0 4px;font-size:19px}.gcclh-x{float:right;border:none;background:#e2e8f0;border-radius:8px;padding:8px 12px;font-weight:800;cursor:pointer;min-height:40px}' +
     '.gcch-mut{color:#64748b;font-size:13px;line-height:1.45}.gcch-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}' +
     '.gcch-btn{min-height:40px;padding:0 14px;border-radius:9px;border:1px solid #1A3A5F;background:#fff;color:#1A3A5F;font-weight:800;font-size:14px;cursor:pointer;font-family:inherit}' +
     '.gcch-btn.p{background:#0F1D2F;border-color:#0F1D2F;color:#fff}.gcch-btn.g{background:#D4A017;border-color:#D4A017;color:#0F1D2F}.gcch-btn.r{border-color:#b91c1c;color:#b91c1c}.gcch-btn[disabled]{opacity:.5;cursor:default}' +
-    '.gcch-sm{min-height:34px;padding:0 10px;font-size:13px}' +
+    '.gcclh-sm{min-height:34px;padding:0 10px;font-size:13px}' +
     '.gcch-in{width:100%;box-sizing:border-box;border:1px solid #cbd5e1;border-radius:8px;padding:8px 10px;font:14px/1.45 Inter,-apple-system,sans-serif;color:#0f172a;background:#fff}' +
     'textarea.gcch-in{min-height:64px;resize:vertical}.gcch-in[readonly]{background:#f8fafc}' +
     '.gcch-it{border:1px solid #e2e8f0;border-radius:12px;padding:10px 12px;margin:8px 0;background:#fff}.gcch-it.hid{opacity:.6;background:#f8fafc}' +
@@ -99,14 +100,14 @@ function css(){
     '.gcch-bar[data-field]{margin:-6px 0 12px}.gcch-bar b{white-space:nowrap}.gcch-bar select{min-height:40px;border:1px solid #C9C2B2;border-radius:8px;padding:0 8px;font-size:15px;font-family:inherit;max-width:100%;flex:1 1 200px;min-width:0;background:#fff}' +
     '.gcch-bar .n{flex:1 0 100%;font-size:12px;color:#55626F;overflow-wrap:anywhere}' +
     '@media (max-width:860px){.gcch-two{grid-template-columns:1fr}.gcch-phone{max-width:none}}' +
-    '@media (max-width:640px){.gcch-ov{padding:0}.gcch-win{border-radius:0;min-height:100vh}}';
+    '@media (max-width:640px){.gcclh-ov{padding:0}.gcch-win{border-radius:0;min-height:100vh}}';
   (D.head || D.documentElement).appendChild(st);
 }
 function overlay(title, sub, id){
   css();
-  var ov = D.createElement('div'); ov.className = 'gcch-ov'; ov.setAttribute('data-gc-keep', '1'); ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-label', title); if (id) ov.id = id;
+  var ov = D.createElement('div'); ov.className = 'gcclh-ov'; ov.setAttribute('data-gc-keep', '1'); ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-label', title); if (id) ov.id = id;
   var c = D.createElement('div'); c.className = 'gcch-win';
-  c.innerHTML = '<button type="button" class="gcch-x">Close</button><h2>' + esc(title) + '</h2>' + (sub ? '<div class="gcch-mut">' + esc(sub) + '</div>' : '') + '<div class="gcch-body"></div>';
+  c.innerHTML = '<button type="button" class="gcch-x gcclh-x">Close</button><h2>' + esc(title) + '</h2>' + (sub ? '<div class="gcch-mut">' + esc(sub) + '</div>' : '') + '<div class="gcch-body"></div>';
   ov.appendChild(c); D.body.appendChild(ov);
   function close(){ try { ov.remove(); } catch (e) {} D.removeEventListener('keydown', onKey, true); }
   function onKey(e){ if (e.key === 'Escape') close(); }
@@ -117,11 +118,12 @@ function overlay(title, sub, id){
 }
 
 /* ── the content (any staff may read; admins write) ── */
-var ST = { data: null, at: 0, busy: null };
+var ST = { data: null, at: 0, busy: null, err: '' };
 function pull(force){
   if (ST.busy) return ST.busy;
   if (!force && ST.data && Date.now() - ST.at < 10 * 60e3) return Promise.resolve(ST.data);
-  ST.busy = api({ op: 'get' }).then(function(j){ ST.busy = null; if (j && j.ok) { ST.data = j; ST.at = Date.now(); } return ST.data; }, function(){ ST.busy = null; return ST.data; });
+  ST.busy = api({ op: 'get' }).then(function(j){ ST.busy = null; if (j && j.ok) { ST.data = j; ST.at = Date.now(); ST.err = ''; } else ST.err = s(j && j.error) || ('the server answered ' + ((j && j.__status) || 'nothing')); return ST.data; },
+    function(e){ ST.busy = null; ST.err = s(e && e.message) || 'the request failed'; return ST.data; });
   return ST.busy;
 }
 function publishedSteps(){ return arr(ST.data && ST.data.published && ST.data.published.steps).filter(function(x){ return !x.hidden; }); }
@@ -137,7 +139,22 @@ function newId(pre, list){ var n = list.length + 1, id; do { id = pre + '_' + Da
 function renderAdmin(box){
   css();
   box.setAttribute('data-gcch-admin', '1');
-  if (!ST.data) { box.innerHTML = '<div class="gcch-mut" style="padding:10px">Loading…</div>'; pull(true).then(function(){ if (box.isConnected) renderAdmin(box); }); return; }
+  /* WKR-CLAIMHELP load-error */
+  /* a failed read: say so, try again by itself a few times, and a Try again button (it looped on "Loading…" for ever) */
+  if (!ST.data) {
+    var tries = box.__gcchTries || 0;
+    box.innerHTML = '<div class="gcch-mut" style="padding:10px" data-gcch-loading="1">Loading…</div>';
+    pull(true).then(function(){
+      if (!box.isConnected) return;
+      if (ST.data) { box.__gcchTries = 0; renderAdmin(box); return; }
+      var wait = [2000, 5000, 10000][tries];
+      box.innerHTML = '<div class="gcch-ro" data-gcch-loaderr="1" style="border-color:#fecaca;background:#fef2f2;color:#991b1b">Could not load the claim help: ' + esc(ST.err || 'no answer') + '. ' +
+        (wait ? 'Trying again in ' + Math.round(wait / 1000) + ' s…' : 'Check the connection, then try again.') + '</div><div class="gcch-row"><button type="button" class="gcch-btn" data-gcch-retry="1">↻ Try again</button></div>';
+      var b = box.querySelector('[data-gcch-retry]'); if (b) b.onclick = function(){ box.__gcchTries = 0; renderAdmin(box); };
+      if (wait) { box.__gcchTries = tries + 1; setTimeout(function(){ if (box.isConnected && !ST.data && box.querySelector('[data-gcch-loaderr]')) renderAdmin(box); }, wait); }
+    });
+    return;
+  }
   if (!ED.draft) ED.draft = copy(ST.data.draft);
   paintAdmin(box);
 }
@@ -160,9 +177,9 @@ function paintAdmin(box){
   h += '<h3 class="gcch-h3">Claim steps (' + d.steps.filter(function(x){ return !x.hidden; }).length + ' shown)</h3><div class="gcch-mut">In order. The job’s “You are here” marker uses these. “(if needed)” steps are for things that do not happen on every claim.</div>';
   h += d.steps.map(function(x, i){
     return '<div class="gcch-it' + (x.hidden ? ' hid' : '') + '" data-step="' + i + '" data-id="' + esc(x.id) + '"><div class="gcch-ih"><b>Step ' + (i + 1) + (x.hidden ? ' · hidden' : '') + stepTag(x) + '</b>' +
-      (can ? '<button type="button" class="gcch-btn gcch-sm" data-a="up" data-l="steps" data-i="' + i + '" aria-label="Move up"' + (i ? '' : ' disabled') + '>↑</button><button type="button" class="gcch-btn gcch-sm" data-a="down" data-l="steps" data-i="' + i + '" aria-label="Move down"' + (i < d.steps.length - 1 ? '' : ' disabled') + '>↓</button>' +
+      (can ? '<button type="button" class="gcch-btn gcclh-sm" data-a="up" data-l="steps" data-i="' + i + '" aria-label="Move up"' + (i ? '' : ' disabled') + '>↑</button><button type="button" class="gcch-btn gcclh-sm" data-a="down" data-l="steps" data-i="' + i + '" aria-label="Move down"' + (i < d.steps.length - 1 ? '' : ' disabled') + '>↓</button>' +
         '<label class="gcch-ck"><input type="checkbox" data-k="steps.' + i + '.optional"' + (x.optional ? ' checked' : '') + '>if needed</label><label class="gcch-ck"><input type="checkbox" data-k="steps.' + i + '.hidden"' + (x.hidden ? ' checked' : '') + '>Hide</label>' +
-        '<button type="button" class="gcch-btn gcch-sm r" data-a="del" data-l="steps" data-i="' + i + '">Remove</button>' : '') + '</div>' +
+        '<button type="button" class="gcch-btn gcclh-sm r" data-a="del" data-l="steps" data-i="' + i + '">Remove</button>' : '') + '</div>' +
       '<label class="gcch-lab">Step name</label><input class="gcch-in" data-k="steps.' + i + '.title" value="' + escT(x.title) + '" maxlength="90"' + ro + '>' +
       '<label class="gcch-lab">What the customer does</label><textarea class="gcch-in" data-k="steps.' + i + '.you" rows="2" maxlength="800"' + ro + '>' + escT(x.you) + '</textarea>' +
       '<label class="gcch-lab">What GrayCo does</label><textarea class="gcch-in" data-k="steps.' + i + '.us" rows="2" maxlength="800"' + ro + '>' + escT(x.us) + '</textarea></div>';
@@ -171,8 +188,8 @@ function paintAdmin(box){
   h += '<h3 class="gcch-h3">Questions &amp; answers (' + d.qa.filter(function(x){ return !x.hidden; }).length + ' shown)</h3><div class="gcch-mut">Plain words. Never promise coverage, never offer to handle the claim for the customer, never touch the deductible. Coverage / legal questions → “ask your insurance company or agent, or a licensed professional”.</div>';
   h += d.qa.map(function(x, i){
     return '<div class="gcch-it' + (x.hidden ? ' hid' : '') + '" data-qa="' + i + '" data-id="' + esc(x.id) + '"><div class="gcch-ih"><b>Q' + (i + 1) + (x.hidden ? ' · hidden' : '') + qaTag(x) + '</b>' +
-      (can ? '<button type="button" class="gcch-btn gcch-sm" data-a="up" data-l="qa" data-i="' + i + '" aria-label="Move up"' + (i ? '' : ' disabled') + '>↑</button><button type="button" class="gcch-btn gcch-sm" data-a="down" data-l="qa" data-i="' + i + '" aria-label="Move down"' + (i < d.qa.length - 1 ? '' : ' disabled') + '>↓</button>' +
-        '<label class="gcch-ck"><input type="checkbox" data-k="qa.' + i + '.hidden"' + (x.hidden ? ' checked' : '') + '>Hide</label><button type="button" class="gcch-btn gcch-sm r" data-a="del" data-l="qa" data-i="' + i + '">Remove</button>' : '') + '</div>' +
+      (can ? '<button type="button" class="gcch-btn gcclh-sm" data-a="up" data-l="qa" data-i="' + i + '" aria-label="Move up"' + (i ? '' : ' disabled') + '>↑</button><button type="button" class="gcch-btn gcclh-sm" data-a="down" data-l="qa" data-i="' + i + '" aria-label="Move down"' + (i < d.qa.length - 1 ? '' : ' disabled') + '>↓</button>' +
+        '<label class="gcch-ck"><input type="checkbox" data-k="qa.' + i + '.hidden"' + (x.hidden ? ' checked' : '') + '>Hide</label><button type="button" class="gcch-btn gcclh-sm r" data-a="del" data-l="qa" data-i="' + i + '">Remove</button>' : '') + '</div>' +
       '<label class="gcch-lab">Question</label><input class="gcch-in" data-k="qa.' + i + '.q" value="' + escT(x.q) + '" maxlength="180"' + ro + '>' +
       '<label class="gcch-lab">Answer</label><textarea class="gcch-in" data-k="qa.' + i + '.a" rows="3" maxlength="1600"' + ro + '>' + escT(x.a) + '</textarea></div>';
   }).join('');
