@@ -201536,7 +201536,9 @@ function load(force){
 }
 function when(v){ var d = new Date(v); if (isNaN(d)) return ''; return d.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); }
 function short(e){ return s(e).replace(/@grayco-cs\.com$/i, '@'); }
-function lbl(b){ return s(b.label).replace(/@$/, ''); }
+function lbl(b){ /* __GC_PATCH_INVMAILNAMES__ */ /* an owner's mailbox → that owner's first name from the people list (by role, never a name in code); else the mailbox id */
+  try { var R = W._gcRoleHolders, u = R && R.userOf(s(b.box)); if (u && R.isActiveUser(u) && R.isOwnerPerson(u)) { var f = s(u.name).replace(/\s+[\u2014\u2013-]+\s+\d+\s+jobs?\b.*$/, '').split(/\s+/)[0]; if (f) return f; } } catch (e) {}
+  return s(b.label).replace(/@$/, ''); }
 function openItems(){ return M.items.filter(function(x){ return x.status === 'open'; }); }
 /* which watched mailboxes have never been seen (no copy, no history copy, no Gmail sync), and which went quiet */
 function unseen(){ return M.boxes.filter(function(b){ var x = M.seen[b.box] || {}; return !(x.copy || x.history || x.gmail || x.at); }); }

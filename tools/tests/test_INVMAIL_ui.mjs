@@ -9,7 +9,7 @@
 import fs from 'fs'; import path from 'path';
 import { createRequire } from 'module';
 import { fileURLToPath } from 'url';
-import { W, kv, money, resend, deliver, file, UNSURE, UNSURE2, INV, BI, IM, COPY } from './invmail_world.mjs';
+import { W, kv, money, resend, deliver, file, UNSURE, UNSURE2, INV, BI, IM, COPY, DATA } from './invmail_world.mjs';
 const require = createRequire(import.meta.url);
 const BUILD = path.resolve(process.argv[2] || path.join(path.dirname(fileURLToPath(import.meta.url)), '../..')), SHOTS = process.argv[3] || '';
 if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true });
@@ -22,6 +22,12 @@ const html = fs.readFileSync(path.join(BUILD, 'index.html'), 'utf8');
 const i0 = html.indexOf('<script id="gc-patch-invmail">'); const SRC = i0 < 0 ? '' : html.slice(html.indexOf('>', i0) + 1, html.indexOf('</script>', i0));
 console.log('INVMAIL (browser)');
 ok('index.html has its own gc-patch-invmail block', SRC.length > 3000 && /__GC_PATCH_INVMAIL__/.test(SRC));
+/* the people list (⚙ Admin → 👤 Employees) and the page's role lookup (window._gcRoleHolders, patch NONAMES): since NONAMES the server
+   labels a watched mailbox by its id only, and the notice names an owner's mailbox by that owner's first name from the people list
+   (patch INVMAILNAMES) — so the page here carries both, as the CRM does */
+const r0 = html.indexOf('window._gcRoleHolders — who holds a role RIGHT NOW'), rs = html.lastIndexOf('<script>', r0);
+const ROLES = r0 < 0 ? '' : html.slice(rs + 8, html.indexOf('</script>', r0));
+ok('index.html has the role lookup block (people list → owners)', /var R = W\._gcRoleHolders = \{/.test(ROLES));
 
 /* nothing seen yet: two uncertain e-mails came by the history copy only for office@ … then the seen marks are wiped to start "fresh" */
 await deliver(resend({ envelope: COPY, from: 'Jo New <jo@newcrew.test>', toHdr: ['wjohnson@grayco-cs.com', 'nthomas@grayco-cs.com'], subject: 'Hollis job paperwork', mid: '<ui-jo1@newcrew.test>', text: 'Here is what we discussed.', files: [file('Hollis-0412.pdf', UNSURE)] }));
@@ -47,6 +53,8 @@ async function page(who, vp){
   await P.goto('https://crm.test/');
   const user = who === 'pm' ? { name: 'Pat Mason', email: 'pat@grayco-cs.com', role: 'Project Manager' } : { name: 'Brittany Demo', email: 'office@grayco-cs.com', role: 'Office Admin' };
   await P.evaluate(u => { window._gcMeUser = () => u; window.__opened = []; window._gcOpenRef = (ref, name) => window.__opened.push([ref, name]); }, user);
+  await P.evaluate(users => { window._crm = { users }; }, DATA.users);
+  await P.addScriptTag({ content: ROLES });
   await P.addScriptTag({ content: SRC });
   return { P, ctx, errs };
 }
