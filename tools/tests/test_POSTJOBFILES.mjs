@@ -22,7 +22,7 @@ const b64 = (t, l) => W.pdfOf(t, l).toString('base64');
 const FILES = {
   lien: b64('Conditional Waiver and Release on Progress Payment', ['Claimant: Juan Drywall LLC', 'PO S1001', 'Amount of this payment: $4,200.00']),
   permit: b64('City of Memphis Building Permit No. 22-1234', ['PO S1001', 'Property address: 123 Sample St, Memphis, TN 38103']),
-  subinv: b64('INVOICE # 5521', ['Bill from: Juan Drywall LLC', 'PO S1001', 'Total amount: $1,200.00']),
+  subinv: b64('INVOICE # 5521', ['Bill from: Juan Drywall LLC', 'Bill to: GrayCo Construction Services', 'PO S1001', 'Total amount: $1,200.00']),   /* DOCUNIFY (196bbf6): the made-up PDFs all carry a GrayCo heading (pdfOf), so a sub's invoice says who it bills, as a real one does — else it reads as GrayCo's own invoice */
   receipt: b64('Home Depot Receipt', ['PO S1001', 'Subtotal 45.00', 'Tax 4.05', 'Total $49.05']),
   plans: b64('Kitchen plan set sheet A-1 drawings', ['PO S1001', 'Floor plans']),
   amb: b64('Unconditional Waiver and Release on Final Payment', ['Claimant: Juan Drywall LLC', 'Project address: 123 Sample St']),

@@ -513,7 +513,7 @@ if (!NO_BROWSER) {
   {
     const html = fs.readFileSync(path.join(BUILD, 'index.html'), 'utf8');
     const blk = (/<script id="gc-patch-portalsignup">[\s\S]*?<\/script>/.exec(html) || [''])[0];
-    ok('C index.html carries the block, and "portal_signup" is an office kind (the CRM copy of _lib/office-kinds.js)', !!blk && /"preq_decline","portal_signup"\]/.test(html));
+    ok('C index.html carries the block, and "portal_signup" is an office kind (the CRM copy of _lib/office-kinds.js; W9AUTO e74c814 adds "w9_reply" after it)', !!blk && /"preq_decline","portal_signup"[,\]]/.test(html));
     await start({ name: 'Riley Example', email: 'riley.crm@freemail.test', address: '45 Oak Lane' }); await confirm('riley.crm@freemail.test');
     const cardC = queue().find(x => x.meta && x.meta.signupId === rowOf('riley.crm@freemail.test').id);
     await start({ name: 'Riley Example', email: 'riley.crm2@freemail.test', address: '45 Oak Lane' }); await confirm('riley.crm2@freemail.test');

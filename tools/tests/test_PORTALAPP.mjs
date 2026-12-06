@@ -15,6 +15,13 @@ import crypto from 'crypto';
 import vm from 'vm';
 import { fileURLToPath } from 'url';
 const require = createRequire(import.meta.url);
+/* a weekday 10 AM Central clock (Mon Dec 7 2026 16:00 UTC; time still moves) for the server side: the customer quiet hours
+   (7 PM–7 AM CT, _lib/custquiet.js) never hide a new post or hold an approved one, whatever hour the test runs (the
+   test_APPRPM.mjs pattern). The quiet-hours check below still runs on its own 8 PM / 6:59 AM / 7 AM clock. */
+const RealDate = Date, CLOCK_OFFSET = RealDate.parse('2026-12-07T16:00:00Z') - RealDate.now();
+class FakeDate extends RealDate { constructor(...a){ if (a.length) super(...a); else super(RealDate.now() + CLOCK_OFFSET); } static now(){ return RealDate.now() + CLOCK_OFFSET; } }
+FakeDate.parse = RealDate.parse; FakeDate.UTC = RealDate.UTC;
+globalThis.Date = FakeDate;
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const FNDIR = path.join(ROOT, 'netlify/functions');
 const SHOTS = process.env.PORTALAPP_SHOTS || '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad';
@@ -430,7 +437,7 @@ if (!process.argv.includes('--no-browser')) {
     const { ctx, pg } = await device('iphone');
     await pg.goto(ORIGIN + '/#t=' + TOKA); await pg.waitForSelector('#gca-card', { timeout: 8000 });
     await pg.click('#gca-not'); assert.strictEqual(await pg.$('#gca-card'), null);
-    const d = Number(await ls(pg, 'gc_pwa_dismiss')); assert.ok(Math.abs(Date.now() - d) < 60e3);
+    const d = Number(await ls(pg, 'gc_pwa_dismiss')); assert.ok(Math.abs(RealDate.now() - d) < 60e3);   /* the page runs on the real clock */
     await pg.reload(); await pg.waitForSelector('#tabs:not([hidden])'); await sleep(3500);
     assert.strictEqual(await pg.$('#gca-card'), null, 'not again for 30 days');
     await pg.evaluate(() => localStorage.setItem('gc_pwa_dismiss', String(Date.now() - 29 * 864e5)));
@@ -441,7 +448,7 @@ if (!process.argv.includes('--no-browser')) {
     await ctx.close();
   });
   await t('the 📲 menu: Add to Home Screen is always there (even after Not now); sub portal / sign-in never get it', async () => {
-    const { ctx, pg } = await device('iphone', { ls: { gc_pwa_dismiss: String(Date.now()) } });
+    const { ctx, pg } = await device('iphone', { ls: { gc_pwa_dismiss: String(RealDate.now()) } });
     await pg.goto(ORIGIN + '/'); await sleep(1500);
     assert.strictEqual(await pg.$('#gca-mbtn'), null, 'not on the sign-in screen');
     await pg.goto(ORIGIN + '/portal.html#t=' + TOKA); await pg.waitForSelector('#gca-mbtn', { timeout: 6000 });

@@ -73,7 +73,7 @@ try {
   ok(sj.includes('PA') && sj.includes('PB') && !sj.includes('PC'), '👤 Customer portals lists job A (superintendent) and job B (PM), not job C', sj);
   const ui = await S.ev(() => { const r = document.querySelector('#gc-cpx-mount'); const bg = getComputedStyle(r).backgroundColor; const a = r.querySelector('[data-spx-pid="PA"]'), b = r.querySelector('[data-spx-pid="PB"]');
     return { bg, aSee: a && (a.querySelector('[data-spx-a="see"]') || {}).href, aPost: !!(a && a.querySelector('[data-spx-a="post"]')), aSub: !!(a && a.querySelector('[data-spx-a="sub"]')), bMake: !!(b && b.querySelector('[data-spx-a="make"]')) }; });
-  ok(ui.aPost && ui.aSub && ui.aSee === PURL + '&p=1' && ui.bMake, 'job A: 📣 Post · 👁 See what they see (staff preview) · 🔧 Sub portal; job B (no portal): 🏠 Make portal', ui);
+  ok(ui.aPost && ui.aSub && ui.aSee === 'https://portal.grayco-cs.com/#t=' + TOKA + '&p=1' && ui.bMake,   /* ESTFLOW cbd9a3e: a stored crm…/portal.html#t= link is shown as the portal's own address */ 'job A: 📣 Post · 👁 See what they see (staff preview) · 🔧 Sub portal; job B (no portal): 🏠 Make portal', ui);
   ok(/rgb\((2[3-5]\d), (2[3-5]\d), (2[3-5]\d)\)/.test(ui.bg), 'light page background (no navy)', ui.bg);
   const e0 = S.errs.length;
   ok(await postVia(S, 'PA', 'SP test: super update on A'), '📣 Post to customer opens the Portal card\'s own post sheet (patch Q)');

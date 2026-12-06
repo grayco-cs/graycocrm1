@@ -184,7 +184,7 @@ async function scheduleOf(pid){
   try { rows = arr((await core().kvRead(['schedule'])).schedule); } catch (e) {}
   rows = require('./schedvis.js').visible(rows);   /* patch SCHEDPICK: never a template suggestion or a hidden duplicate bookend */
   return rows.filter(function(x){ return x && pidOf(x) === s(pid) && x.deleted !== true && x.internal !== true && x.private !== true && x.customerVisible !== false && x.tentative !== true && !/^(tentative|personal)$/i.test(s(x.scope)); })   /* patch PORTALSCHED: a tentative (not posted) row is not the schedule */
-    .map(function(x){ return { title: clip(x.title || x.name || x.task, 90), date: ymd(x.date || x.start), end: ymd(x.endDate || x.end), insp: !!(x.insId || x.type === 'inspection') || undefined }; })
+    .map(function(x){ const o = { title: clip(x.title || x.name || x.task, 90), date: ymd(x.date || x.start), end: ymd(x.endDate || x.end) }; if (x.insId || x.type === 'inspection') o.insp = true; return o; })   /* WKPORTAL: only a title and dates (the inspection flag only on an inspection row) */
     .filter(function(x){ return x.title && x.date; }).sort(function(a, b){ return a.date < b.date ? -1 : 1; }).slice(0, 80);
 }
 async function gcView(data, p, opts){

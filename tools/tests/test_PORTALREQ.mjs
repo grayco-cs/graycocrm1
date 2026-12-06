@@ -55,7 +55,7 @@ globalThis.fetch = async (url, o) => {
   if (u.hostname === 'api.resend.com') { RESEND.push(JSON.parse(o.body)); return res(200, { id: 'em' }); }
   if (u.hostname !== 'fake-portalreq.supabase.co') return res(404, {});
   const hd = o.headers || {};
-  if (u.pathname === '/auth/v1/user') { const a = hd.Authorization || hd.authorization || ''; const e = STAFF_TOKENS[a] || (/^Bearer utok-u-s-/.test(a) ? 'sbiffle@grayco-cs.com' : /^Bearer utok-u-w-/.test(a) ? 'wjohnson@grayco-cs.com' : ''); return e ? res(200, { id: 'u', email: e }) : res(401, {}); }
+  if (u.pathname === '/auth/v1/user') { const a = hd.Authorization || hd.authorization || ''; const e = STAFF_TOKENS[a] || (/^Bearer utok-u-s(?:biffle)?-\d+$/.test(a) ? 'sbiffle@grayco-cs.com' : /^Bearer utok-u-w(?:esley)?-\d+$/.test(a) ? 'wjohnson@grayco-cs.com' : '')   /* the CRM harness's sign-in tokens: utok-<account id>-<n> (ids u-sbiffle / u-wesley) */; return e ? res(200, { id: 'u', email: e }) : res(401, {}); }
   if (u.pathname.startsWith('/storage/v1/object/sign/')) { const b = JSON.parse(o.body); return res(200, b.paths.map(p => ({ path: p, signedURL: '/object/sign/crm-files/' + p + '?token=t' }))); }
   if (u.pathname.startsWith('/storage/v1/object/crm-files/')) { if (method === 'POST') { FILES[u.pathname.slice(29)] = o.body.length; return res(200, {}); } return res(404, {}); }
   if (u.pathname === '/rest/v1/gc_lead_inbox_kv') return res(404, { code: 'PGRST205', message: 'schema cache' });
@@ -166,7 +166,7 @@ await t('➕ Request a change: saved on the job, a ✅ Approvals card for the jo
   assert.strictEqual(card.priority, 'high'); assert.ok(/skylight/.test(card.text) && /Kitchen, back of the house/.test(card.text) && /after 3 pm/.test(card.text));
   assert.ok(require(FNDIR + '/_lib/office-kinds.js').isOfficeKind(card), 'the office takes it at once (APOFFICE4)');
   const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
-  assert.ok(html.includes('"preq_change","preq_project","preq_reply","preq_decline"];') && html.includes('<script id="gc-patch-portalreq">\n/* patch PORTALREQ */'), 'the CRM copy of the office kinds');
+  assert.ok(/"preq_change","preq_project","preq_reply","preq_decline"[,\]]/.test(html) && html.includes('<script id="gc-patch-portalreq">\n/* patch PORTALREQ */'), 'the CRM copy of the office kinds (PORTALSIGNUP / W9AUTO add their kinds after these)');
 });
 await t('photos / files: images and PDFs attach (4 MB each, 4 at most); other types and big files refused', async () => {
   let r = await P({ action: 'attach', id: reqA.id, file: { data: PNG, name: 'kitchen.png' } }, A); assert.strictEqual(r.data.files, 1, r.raw);
