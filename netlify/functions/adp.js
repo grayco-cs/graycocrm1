@@ -26,6 +26,7 @@
 //   POST { op:'audit' }                                   payroll: the change / reveal log (last 4 only)
 //   POST { op:'apiTest' } / { op:'apiSubmit', batch }     admin / owner: the ADP API (only once connected)
 'use strict';
+require('./_lib/pause').install();   /* data-entry mode: every outbound send is checked here first */
 const crypto = require('crypto');
 const https = require('https');
 const SR = require('./_lib/staff-role.js');

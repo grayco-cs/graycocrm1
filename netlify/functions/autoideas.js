@@ -4,6 +4,7 @@
 // The card itself, the cash forecast and the photo nudge are worked out in the page from the CRM's own data (_lib/autoideas.js);
 // nothing here sends anything to anyone. Amounts never pass through here.
 'use strict';
+require('./_lib/pause').install();   /* data-entry mode: every outbound send is checked here first */
 const AI = require('./_lib/autoideas.js');
 const KEY = 'gc_autoideas_cfg';
 function s(v){ return v == null ? '' : String(v).trim(); }
