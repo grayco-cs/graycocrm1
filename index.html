@@ -145609,7 +145609,7 @@ window._gcNews = {
   subscribers: function(){ return post({ action:'news', op:'subscribers' }).then(function(j){ return j.ok ? j.subscribers : Promise.reject(new Error(j.error || 'not available')); }); },
   status: function(emails){
     emails = (Array.isArray(emails) ? emails : [emails]).map(low).filter(Boolean);
-    return post({ action:'news', op:'status', emails: emails }).then(function(j){ if(j.ok){ Object.keys(j.status || {}).forEach(function(e){ newsCache[e] = { at: Date.now(), v: j.status[e] }; }); } return j.ok ? j.status : Promise.reject(new Error(j.error || 'not available')); });
+    return post({ action:'news', op:'status', emails: emails }).then(function(j){ if(j.ok){ Object.keys(j.status || {}).forEach(function(e){ newsCache[e] = { at: Date.now(), v: j.status[e] }; }); } return j.ok ? (j.status || {}) : Promise.reject(new Error(j.error || 'not available')); });   /* WKR-NEWSLINE */
   },
   resubscribe: function(email){ return post({ action:'news', op:'resubscribe', email: low(email), customerAsked: true }).then(function(j){ delete newsCache[low(email)]; return j; }); },
   unsubscribe: function(email){ return post({ action:'news', op:'unsubscribe', email: low(email) }).then(function(j){ delete newsCache[low(email)]; return j; }); }
@@ -145635,7 +145635,7 @@ function newsLine(email, dark){
   };
   var c = newsCache[e];
   if(c) draw(c.v);                                   /* what we knew, then a fresh look */
-  window._gcNews.status([e]).then(function(m){ draw(m[e]); }, function(){ if(!c) draw(null); });
+  window._gcNews.status([e]).then(function(m){ draw(m && m[e]); }, function(){ if(!c) draw(null); });   /* WKR-NEWSLINE: an answer without a status map */
   return d;
 }
 window._gcAp2NewsLine = newsLine;

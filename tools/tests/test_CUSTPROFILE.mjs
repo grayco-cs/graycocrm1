@@ -27,7 +27,7 @@ try {
   ok(!!(await waitFor(c, () => document.querySelectorAll('#_gcJobPick.gc-fh').length && window._gcField, null, 40000)), 'the phone opens in GrayCo Field');
   await sleep(1500);
   const home = await c.ev(() => { const h = document.querySelector('#_gcJobPick.gc-fh'); const bs = [...h.querySelectorAll('button,a')].map(b => b.textContent.replace(/\s+/g, ' ').trim());
-    return { prof: bs.filter(t => /Customer profile/.test(t)).length, call: bs.filter(t => /^📞\s*Call$/.test(t)).length, day: bs.filter(t => /Start day|End day|Day ended/.test(t)).length, clock: /clock[ -]?(in|out)/i.test(h.innerText), tools: window._gcField.roleTools('pm') }; });
+    return { prof: bs.filter(t => /Customer profile/.test(t)).length, call: [...h.querySelectorAll('button,a')].filter(b => !b.classList.contains('gc-fs-call') && /^📞\s*Call$/.test(b.textContent.replace(/\s+/g, ' ').trim())).length,   /* FIELDSIMPLE 34bc2fc (owner 12/5): the simple PM phone's job cards carry a direct 📞 Call (.gc-fs-call) by design; the role tile stays 👤 Customer profile */ day: bs.filter(t => /Start day|End day|Day ended/.test(t)).length, clock: /clock[ -]?(in|out)/i.test(h.innerText), tools: window._gcField.roleTools('pm') }; });
   ok(home.prof === 2, 'each job card has a 👤 Customer profile tile', home);
   ok(home.call === 0, 'no 📞 Call tile on the job cards', home);
   ok(home.day === 0 && !home.clock, 'no Start day / End day (clock in / out) tile in the field view', home);
