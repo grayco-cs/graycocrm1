@@ -26,6 +26,8 @@
 8. NOTIFYPROF: the 🔔 section read the profile's e-mail from its box's whole text; when the ✉️ e-mail button (_gcMailIco) was
    put in the box first, the address became "…com✉️" and the section said "Not an active staff member" until the profile was
    drawn again (a race; it lost more often since r133). Only the address is read now (tools/notifyprof_block.js too).
+9. SUP1099: the only item left under "Pay & Commissions" for a 1099 contractor was 📄 1099 Reports — the company's report of what
+   each sub was paid (a non-PM opens the full list). It is hidden for him with the other pay items, so the heading goes too.
 
 Idempotent: a re-run prints "already patched". Every anchor is asserted to occur exactly once.
 """
@@ -106,6 +108,16 @@ B8 = ("  var sp = boxEl.querySelectorAll('span'); for (var i = 0; i < sp.length;
       " /* patch FIELDSWEEP: the address only — the ✉️ e-mail button (_gcMailIco) put in the same box made it \"…com✉️\" (\"Not an active staff member\") */\n")
 t = rep(t, A8, B8, M8, 'NOTIFYPROF: the profile e-mail without the ✉️ button')
 
+# 9. SUP1099: the company's 📄 1099 Reports (what every sub was paid) is not on a 1099 contractor's 💎 menu either
+M9 = '/* __GC_PATCH_FIELDSWEEP__ 9 */'
+A9 = "  /* patch FIELDSWEEP: a 💎 menu heading about pay (Pay & Commissions) goes too when every item under it is hidden */   " + M5 + "\n"
+B9 = ("  /* patch FIELDSWEEP: 📄 1099 Reports (the company's — what each sub we pay was paid) is pay information too */   " + M9 + "\n"
+      "  Array.prototype.forEach.call(D.querySelectorAll('.gc-hub-item,#_gc1099Btn'), function(el){\n"
+      "    if (el.hasAttribute('data-gc1099-hid') || !/\\b1099 reports?\\b/i.test(s(el.textContent))) return;\n"
+      "    el.setAttribute('data-gc1099-hid', el.style.display || '-'); el.style.display = 'none';\n"
+      "  });\n" + A9)
+t = rep(t, A9, B9, M9, 'SUP1099: no company 1099 Reports on a contractor\'s 💎 menu')
+
 # 4. tools/fieldsimple.js, word for word (as patch_FIELDSIMPLE2.py does)
 import os
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -118,7 +130,7 @@ if t[i:j] != fs_new:
     t = t[:i] + fs_new + t[j:]; print('fieldsimple.js: copied in')
 
 # the source files keep the same text
-for rel, a, b, m in (('tools/phoneui_block.html', A2, B2, M2), ('tools/estflow.js', A3, B3, M3), ('tools/sup1099_tail.js', A5, B5, M5), ('tools/notifyprof_block.js', A8, B8, M8)):
+for rel, a, b, m in (('tools/phoneui_block.html', A2, B2, M2), ('tools/estflow.js', A3, B3, M3), ('tools/sup1099_tail.js', A5, B5, M5), ('tools/notifyprof_block.js', A8, B8, M8), ('tools/sup1099_tail.js', A9, B9, M9)):
     fp = os.path.join(ROOT, rel)
     if not os.path.exists(fp): continue
     src = open(fp, encoding='utf-8').read()

@@ -334,6 +334,11 @@ function sweep(){
     if (/can.t make it|hours on site|invoice/i.test(t)) continue;
     el.setAttribute('data-gc1099-hid', el.style.display || '-'); el.style.display = 'none';
   }
+  /* patch FIELDSWEEP: 📄 1099 Reports (the company's — what each sub we pay was paid) is pay information too */   /* __GC_PATCH_FIELDSWEEP__ 9 */
+  Array.prototype.forEach.call(D.querySelectorAll('.gc-hub-item,#_gc1099Btn'), function(el){
+    if (el.hasAttribute('data-gc1099-hid') || !/\b1099 reports?\b/i.test(s(el.textContent))) return;
+    el.setAttribute('data-gc1099-hid', el.style.display || '-'); el.style.display = 'none';
+  });
   /* patch FIELDSWEEP: a 💎 menu heading about pay (Pay & Commissions) goes too when every item under it is hidden */   /* __GC_PATCH_FIELDSWEEP__ 5 */
   Array.prototype.forEach.call(D.querySelectorAll('.gc-hub-sec'), function(h){
     if (h.hasAttribute('data-gc1099-hid') || !PAY_RX.test(s(h.textContent))) return;
