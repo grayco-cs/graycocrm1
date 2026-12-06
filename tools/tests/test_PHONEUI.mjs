@@ -33,7 +33,11 @@ console.log('A. node');
 {
   const t = fs.readFileSync(path.join(build, 'index.html'), 'utf8');
   const i = t.indexOf('<script id="gc-patch-phoneui">');
-  ok(i > 0 && t.indexOf('<script', i + 10) < 0, 'the PHONEUI block is the last script in index.html', i);
+  /* it was appended as the last script (11/xx); later patches were appended after it (and FIELDSIMPLE2 moved gc-patch-fieldsimple up),
+     so "last" has not held for many releases. What it needs: it comes after the Field scripts it dresses (GrayCo Field's Home, the role
+     apps, PMFIELD, FIELDSIMPLE) — its observers handle anything added later. */
+  const after = ['gc-patch-pmfield', 'gc-patch-fieldsimple'].map(id => t.indexOf('<script id="' + id + '">'));
+  ok(i > 0 && after.every(j => j > 0 && j < i), 'the PHONEUI block comes after the Field scripts it dresses (PMFIELD, FIELDSIMPLE)', { i, after });
   ok((t.match(/__GC_PATCH_PHONEUI__/g) || []).length >= 1 && t.split('<script id="gc-patch-phoneui">').length === 2, 'it is there once');
 }
 
@@ -140,7 +144,7 @@ async function phone(who, email){
 const shot = (c, n) => c.page().screenshot({ path: SHOTS + `phoneui_${n}_${TAG}.png` }).catch(() => {});
 async function home(c){
   await c.ev(() => {
-    document.querySelectorAll('.gc-ra-sheet,.gc-fh-sheet,.gc-rpb-ov,.gc-pu-page,#_gcJobDash,.gc-away-modal,#gc-update-bar,#gc-bw-update').forEach(o => o.remove());
+    document.querySelectorAll('.gc-ra-sheet,.gc-fh-sheet,.gc-fs-sheet,.gc-rpb-ov,.gc-pu-page,#_gcJobDash,.gc-away-modal,#gc-update-bar,#gc-bw-update').forEach(o => o.remove());   /* .gc-fs-sheet: FIELDSIMPLE2's phone sheets (☑ To-dos …), the admin's phone too since r133 */
     if (window.__pu) {} if (!document.querySelector('#_gcJobPick.gc-fh') && window._gcField) window._gcField.open();
   });
   await H.waitFor(c, () => !!document.querySelector('#_gcJobPick.gc-fh'), null, 8000); await sleep(600);

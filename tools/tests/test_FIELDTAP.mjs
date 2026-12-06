@@ -39,6 +39,9 @@ try {
   ok(await openedSoon(), 'tap the card\'s sub-line ("Somerville TN · A & B …") → the job opens');
   await reset();
   // 2. the empty right edge (next to the title)
+  /* the owner's Home has grown above the job list (PMFIELD's dashboard, FIELDSIMPLE2's 🚗 Drive mode): bring the card on screen first,
+     as a finger would — the tap still lands on the card's empty right edge */
+  await card().scrollIntoViewIfNeeded({ timeout: 4000 }).catch(() => {}); await sleep(300);
   const bb = await card().boundingBox();
   await pg.touchscreen.tap(bb.x + bb.width - 10, bb.y + 22); await sleep(1200);
   ok(await openedSoon(), 'tap the card\'s empty right edge → the job opens');

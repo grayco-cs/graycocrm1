@@ -54,7 +54,9 @@ try {
   await C.b.close(); W.length = 0;
   // ── the office (desk) and the PM's phone ──
   const O = await H.computer('OFF', { build }); W.push(O); await storageMock(O);
-  const P = await H.computer('PH', { build, mobile: true }); W.push(P); await storageMock(P);
+  /* FIELDSIMPLE (34bc2fc): a PM's phone has the simple Field — the job card's tools (Punch, Daily log …) moved to the job page.
+     This audit drives the full Field's job-card tools: the phone's own switch for the simple view is off here. */
+  const P = await H.computer('PH', { build, mobile: true, init: [`try { localStorage.setItem('gc_fieldsimple_off', '1'); } catch (e) {}`] }); W.push(P); await storageMock(P);
   await H.signIn(O, 'wjohnson@grayco-cs.com', 4000);
   await H.signIn(P, 'sbiffle@grayco-cs.com', 9000);
   ok(!!(await fh(P)), 'the phone opens in GrayCo Field');
