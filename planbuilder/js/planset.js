@@ -295,7 +295,7 @@ function ui(S) {
       <div class="ps-view"><div class="ps-tools" id="ps-tools"></div><div class="ps-ask" id="ps-ask" hidden></div><canvas id="ps-canvas" width="1200" height="800"></canvas><div class="hint" id="ps-vinfo"></div></div>
       <div class="ps-side" id="ps-side"></div>
     </div>
-    <div class="ps-foot"><div class="ps-msg" id="ps-msg" role="status" aria-live="polite" hidden></div><label class="f"><span>Put it</span><select id="ps-target"><option value="new">In a new job</option>${hasSet ? '<option value="add">Add to this job’s plan set (replaces those disciplines’ sheets; the older revision is kept)</option>' : ''}<option value="level">In this job (replaces its levels)</option></select></label>
+    <div class="ps-foot"><div class="ps-msg" id="ps-msg" role="status" aria-live="polite" hidden></div><label class="f"><span>Put it</span><select id="ps-target"><option value="new">${esc(app.newPlanLabel ? app.newPlanLabel() : 'In a new job')}</option>${hasSet ? '<option value="add">Add to this job’s plan set (replaces those disciplines’ sheets; the older revision is kept)</option>' : ''}<option value="level">In this job (replaces its levels)</option></select></label>
       <label class="chk"><input type="checkbox" id="ps-3d" checked> Build the 3D when done</label>
       <button class="btn" id="ps-cancel">Stop reading</button><button class="btn" id="ps-picture">Read a sheet as a picture</button><button class="btn primary" id="ps-build">Build</button></div>`;
   app.modal(body); $('#modal .modal-card').classList.add('wide'); $('#modal .modal-card').style.width = 'min(1500px, 98vw)'; $('#modal').classList.add('ps-open');
@@ -566,6 +566,7 @@ async function build(S) {
     const commercial = !!set.grid || S.sheets.some(s => ['M', 'E', 'P', 'FP', 'C'].includes(s.disc)) || set.levels.some(L => L.plan.rooms.some(r => /suite|lobby|tenant|office|conference|corridor|restroom|\bmen\b|women/i.test(r.name)));
     const resi = set.levels.some(L => L.plan.rooms.some(r => /bed|kitchen|living|family/i.test(r.name)));
     if (commercial && !resi) p.type = 'commercial-new';
+    if (app.carryTie) app.carryTie(p);   // tied to the CRM job the open plan is tied to
     app.open(p, true);
   }
   const P = app.project;

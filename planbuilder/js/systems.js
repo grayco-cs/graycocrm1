@@ -431,7 +431,15 @@ export function systemOfLine(l, catalog) {
 export function analyzeSystems(P, catalog, takeoff) {
   const S = buildSystems(P, catalog), defs = systemDefs(S.type);
   const map = new Map(defs.map(d => [d.id, { ...d, lines: [], total: 0 }]));
-  S.lines.forEach(l => { const s = map.get(l.sys); s.lines.push({ name: l.name, detail: l.detail, qty: l.qty, unit: l.unit, rate: l.rate, amount: l.amount, from: 'structure' }); });
+  // pbfix: a structure rate still at its starting value (not typed for the job, not linked to a CRM price) is a placeholder:
+  // when the estimate does not price placeholders (the default), the Studio budget does not either — the same lines, $0,
+  // marked "price needed" (the same test as computeTakeoff's structure lines).
+  if (takeoff && takeoff.noPlaceholders) {
+    const typed = (P.settings && P.settings.sysRates) || {}, linked = new Set(crmRateKeys());
+    const free = RATE_LIST.filter(([k]) => !(typed[k] != null && typed[k] !== '') && !linked.has(k));
+    S.lines.forEach(l => { if (free.some(([, , u, v]) => u === l.unit && Math.abs(v - l.rate) < 1e-9)) { l.placeholder = true; l.amount = 0; } });
+  }
+  S.lines.forEach(l => { const s = map.get(l.sys); s.lines.push({ name: l.name, detail: l.detail, qty: l.qty, unit: l.unit, rate: l.placeholder ? 0 : l.rate, amount: l.amount, from: 'structure', needPrice: !!l.placeholder }); });
   ((takeoff && takeoff.lines) || []).forEach(l => {
     const id = systemOfLine(l, catalog); if (!id) return;
     const s = map.get(id); s.lines.push({ name: l.name, detail: l.source || '', qty: l.qty, unit: l.unit, rate: l.qty ? l.total / l.qty : 0, amount: l.total, from: 'estimate' });

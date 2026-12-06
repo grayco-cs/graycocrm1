@@ -229,7 +229,7 @@ try {
   /* 4. P2 lost */
   ok(await go(A, 'P2'), 'P2 (Lost) opens');
   const lost = await H.waitFor(A, () => { const e = document.querySelector('#gc-bp-card [data-bp-lost]'); return e ? e.innerText : null; }, null, 20000);
-  const due = new Date(Date.now() + 30 * 864e5).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+  const due = new Date(Date.now() + 30 * 864e5).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'America/Chicago' });   /* the browser's (and the office's) day, not this computer's */
   ok(lost && lost.includes('Plans will be deleted ' + due) && /job lost/.test(lost) && /Keep plans/.test(lost), '"🗑 Plans will be deleted ' + due + ' — job lost · Keep plans"', lost);
   ok(kv.gc_bigplans_log.some(x => x.act === 'lost-scheduled' && x.pid === 'P2'), 'the schedule is logged');
   await A.page().locator('#gc-bp-card [data-bp-keepall]').click();

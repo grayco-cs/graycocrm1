@@ -8,7 +8,8 @@ import { smoothPoly, kidneyPts } from './geom.js';
 import { STYLES, styleById, applyStyle, autoFurnish, roomType } from './styles.js';
 import { normCode, parseEstimateText } from './pricebook.js';
 import { DEFAULT_CATALOG, CATEGORIES, UNITS, KINDS, findProduct, categoryName, CSV_COLUMNS, toCSV, catalogFromCSV, EXTERIOR_CATS, OUTDOOR_CATS } from './catalog.js';
-import { computeTakeoff, estimateCSV, lineItemsCSV, roomStats } from './takeoff.js';
+import { computeTakeoff, estimateCSV, lineItemsCSV, roomStats, defaultsMap, excludesPlaceholders } from './takeoff.js';
+import { isPlaceholder } from './crm.js';
 import { priceBookFromCSV } from './pricebook.js';
 import * as store from './store.js';
 import { installStudio } from './studio.js';
@@ -21,6 +22,7 @@ import { installEB } from './ebsync.js';
 import { installPlanSet } from './planset.js';
 import { requireSignIn, signOut, signedInEmail, gateNeeded } from './auth.js';
 import { installWater } from './waterui.js';
+import { ask, tell } from './ask.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -71,6 +73,22 @@ const app = {
     setTimeout(() => this.cleanupCheck(), 1500);
     if (!p) this.toast('Started with the Ranch sample. 📁 Projects → New to start a blank or another template.');
   },
+
+  // A plan made by an import ("in a new plan") while the open plan is tied to a CRM job stays tied to that job: the
+  // person is working on that job (PlanBuilder opened from it). An empty tied plan (nothing drawn yet: the one opened
+  // from the job) is filled in place, so the job keeps one plan. Without this the import made an untied plan, its
+  // estimate never reached the job, and reopening the job showed the empty plan.
+  carryTie(p) {
+    const C = this.project, J = C && C.crmJob;
+    if (!J || !J.pid || !p) return p;
+    p.crmJob = { ...J };
+    if (!p.client && C.client) p.client = C.client;
+    if (!p.address && C.address) p.address = C.address;
+    const empty = C.levels.every(L => !L.walls.length && !L.rooms.length && !L.openings.length && !L.items.length) && !(C.extraLines || []).length && !(C.roofs || []).length;
+    if (empty) { p.id = C.id; p.name = C.name || p.name; if (C.cloudAt) p.cloudAt = C.cloudAt; if (C.ebEstId) p.ebEstId = C.ebEstId; if (C.created) p.created = C.created; }
+    return p;
+  },
+  newPlanLabel() { const J = this.project && this.project.crmJob; return J && J.pid ? `In a new plan for ${J.name || J.pid}` : 'In a new job'; },
 
   open(p, isNew = false) {
     this.project = normalize(p);
@@ -172,7 +190,7 @@ const app = {
     const e = store.listProjects().find(x => x.id === id);
     const safe = e && e.savedAt && !e.dirty;
     if (!safe) {
-      if (!confirm(`"${name}" has changes that are not saved to your computer.\n\nOK = save it to your computer first, then remove it\nCancel = keep it`)) return;
+      if (!(await ask(`"${name}" has changes that are not saved to your computer.\n\nSave it to your computer first, then take it out of this browser?`, { ok: 'Save, then remove', cancel: 'Keep it' }))) return;
       if (this.project.id !== id) { const p = store.loadProject(id); if (p) this.open(p); }
       if (!(await this.saveToComputer(true))) return;
     }
@@ -443,7 +461,8 @@ const app = {
   },
   // ---------- customer view: no prices anywhere ----------
   setCustomer(on, quiet) {
-    if (!on && this.customer && !quiet && !confirm('Leave customer view and show prices again?')) return;
+    if (!on && this.customer && !quiet) { ask('Leave customer view and show prices again?', { ok: 'Show prices' }).then(y => { if (y) this.setCustomer(false, 'asked'); }); return; }
+    if (quiet === 'asked') quiet = false;
     this.customer = !!on;
     document.body.classList.toggle('customer', this.customer);
     $('#btn-customer').classList.toggle('on', this.customer);
@@ -470,12 +489,14 @@ const app = {
         P.renditions.push(r); this.commit('Saved rendition: ' + r.name); draw();
       } }, '💾 Save current as a rendition')));
       const grid = h('div', { class: 'rend-grid' });
-      if (!P.renditions.length) grid.append(h('p', { class: 'hint' }, 'No renditions yet.'));
-      P.renditions.forEach(r => grid.append(h('div', { class: 'card' }, r.thumb ? h('img', { src: r.thumb, alt: r.name }) : h('img', { alt: '' }), h('h4', {}, r.name), h('p', {}, new Date(r.created).toLocaleString()),
+      if (!P.renditions.some(r => !r.archived)) grid.append(h('p', { class: 'hint' }, 'No renditions yet.'));
+      P.renditions.filter(r => !r.archived).forEach(r => grid.append(h('div', { class: 'card' }, r.thumb ? h('img', { src: r.thumb, alt: r.name }) : h('img', { alt: '' }), h('h4', {}, r.name), h('p', {}, new Date(r.created).toLocaleString()),
         h('div', { class: 'row' },
-          h('button', { class: 'btn small primary', onclick: () => { if (!confirm(`Show "${r.name}"? The current design is replaced (save it as a rendition first to keep it).`)) return; Object.assign(P, JSON.parse(JSON.stringify(r.snapshot))); this.level = P.levels[0]; this.closeModal(); this.commit('Showing: ' + r.name); if (this.view3d && !$('#view-pane').hidden) this.view3d.rebuild(); } }, 'Show'),
+          h('button', { class: 'btn small primary', onclick: async () => { if (!(await ask(`Show "${r.name}"? The current design is replaced (save it as a rendition first to keep it). ↶ Undo brings it back.`, { ok: 'Show it' }))) return; Object.assign(P, JSON.parse(JSON.stringify(r.snapshot))); this.level = P.levels[0]; this.closeModal(); this.commit('Showing: ' + r.name); if (this.view3d && !$('#view-pane').hidden) this.view3d.rebuild(); } }, 'Show'),
           h('button', { class: 'btn small', onclick: async () => { r.snapshot = snap(); r.thumb = await thumb(); r.created = new Date().toISOString(); this.commit('Updated: ' + r.name); draw(); } }, 'Update'),
-          h('button', { class: 'btn small danger', onclick: () => { if (!confirm(`Delete "${r.name}"?`)) return; P.renditions = P.renditions.filter(x => x !== r); this.commit('Deleted rendition'); draw(); } }, '×')))));
+          h('button', { class: 'btn small', title: 'Archive: hidden from this list, kept with the job', onclick: () => { r.archived = new Date().toISOString(); this.commit('Archived rendition'); draw(); } }, 'Archive')))));
+      const arch = P.renditions.filter(r => r.archived);
+      if (arch.length) body.append(h('details', { class: 'rend-arch' }, h('summary', {}, `Archived renditions (${arch.length})`), ...arch.map(r => h('div', { class: 'row' }, h('span', {}, r.name), h('button', { class: 'btn small', onclick: () => { delete r.archived; this.commit('Restored rendition'); draw(); } }, 'Restore')))));
       body.append(grid);
     };
     draw(); this.modal(body);
@@ -569,13 +590,22 @@ const app = {
     const bs = $('#pick-brand'); const keep = brands.includes(brand) ? brand : '';
     bs.innerHTML = '<option value="">All brands</option>' + brands.map(b => `<option>${esc(b)}</option>`).join(''); bs.value = keep;
     const list = $('#pick-list'); list.innerHTML = '';
-    const items = this.catalog.filter(p => (!cat || p.category === cat) && (!keep || p.brand === keep) && (!q || q.split(/\s+/).every(w => productText(p).includes(w))));
+    const items = this.catalog.filter(p => !p.archived && (!cat || p.category === cat) && (!keep || p.brand === keep) && (!q || q.split(/\s+/).every(w => productText(p).includes(w))));
     if (!items.length) list.append(h('p', { class: 'hint' }, 'No products. Add some in 📦 Catalog.'));
     items.forEach(p => {
       list.append(h('div', { class: 'pcard' + (this.activeProduct && this.activeProduct.id === p.id ? ' on' : ''), title: p.notes || p.name, onclick: () => this.useProduct(p) },
-        swatch(p), h('div', {}, h('div', { class: 'nm' }, p.name), (p.brand || p.colorName || p.finish || p.material) ? h('div', { class: 'pr' }, [p.brand && !p.name.includes(p.brand) ? p.brand : '', p.colorName && !p.name.includes(p.colorName) ? p.colorName : '', p.material && !p.name.includes(p.material) ? p.material : '', p.finish].filter(Boolean).join(' · ')) : null, h('div', { class: 'pr' }, h('span', { class: 'price-only' }, `${money(+p.price + +p.labor)} / ${p.unit}`), (p.w ? ` · ${fmtFtIn(p.w)}${p.d ? ' × ' + fmtFtIn(p.d) : ''}${p.h ? ' × ' + fmtFtIn(p.h) : ''}` : '')))));
+        swatch(p), h('div', {}, h('div', { class: 'nm' }, p.name), (p.brand || p.colorName || p.finish || p.material) ? h('div', { class: 'pr' }, [p.brand && !p.name.includes(p.brand) ? p.brand : '', p.colorName && !p.name.includes(p.colorName) ? p.colorName : '', p.material && !p.name.includes(p.material) ? p.material : '', p.finish].filter(Boolean).join(' · ')) : null, h('div', { class: 'pr' }, h('span', { class: 'price-only' }, this.pickPrice(p)), (p.w ? ` · ${fmtFtIn(p.w)}${p.d ? ' × ' + fmtFtIn(p.d) : ''}${p.h ? ' × ' + fmtFtIn(p.h) : ''}` : '')))));
     // (in customer view the price part is hidden by CSS)
     });
+  },
+
+  // The price shown on a product card: a starting (placeholder) price nobody entered is not a price — "price needed".
+  pickPrice(p) {
+    const D = defaultsMap(), noPh = !this.project || excludesPlaceholders(this.project);
+    const pm = noPh && isPlaceholder(p, 'price', D), pl = noPh && isPlaceholder(p, 'labor', D);
+    const v = (pm ? 0 : +p.price || 0) + (pl ? 0 : +p.labor || 0);
+    if (!(v > 0)) return 'price needed';
+    return `${money(v)} / ${p.unit}` + (pm || pl ? ` + ${pm ? 'material' : 'labor'} price needed` : '');
   },
 
   // ---------- properties panel ----------
@@ -804,10 +834,10 @@ const app = {
     el.append(lengthField('Wall height', L.height, v => { if (v > 2) { L.height = v; restack(P); this.commit('Wall height'); } }));
     el.append(h('div', { class: 'row' },
       h('button', { class: 'btn small', title: 'Marks the walls around the outside of the plan as outside walls', onclick: () => { const n = markExterior(L, s); this.commit(n ? `${n} walls marked outside` : 'No change'); } }, 'Find outside walls'),
-      h('button', { class: 'btn small', title: 'For drawing an existing house first: marks everything on this level Existing (not priced). Then draw the addition as New.', onclick: () => { if (!confirm('Mark everything on this level as Existing (not priced)?')) return; ['walls', 'rooms', 'openings', 'items'].forEach(k => L[k].forEach(o => { o.phase = 'existing'; })); P.roofs.filter(r => r.levelId === L.id).forEach(r => { r.phase = 'existing'; }); this.setPhase('new'); this.commit('This level is Existing; now drawing New work'); } }, 'All of this level is existing'),
+      h('button', { class: 'btn small', title: 'For drawing an existing house first: marks everything on this level Existing (not priced). Then draw the addition as New.', onclick: async () => { if (!(await ask('Mark everything on this level as Existing (not priced)?', { ok: 'Mark existing' }))) return; ['walls', 'rooms', 'openings', 'items'].forEach(k => L[k].forEach(o => { o.phase = 'existing'; })); P.roofs.filter(r => r.levelId === L.id).forEach(r => { r.phase = 'existing'; }); this.setPhase('new'); this.commit('This level is Existing; now drawing New work'); } }, 'All of this level is existing'),
       h('button', { class: 'btn small', title: 'Turns every door so it swings into its room, not into a hall', onclick: () => { const n = swingDoorsIntoRooms(L); this.commit(n ? `${n} doors turned to swing into their rooms` : 'Every door already swings into its room'); } }, 'Doors swing into rooms'),
       h('button', { class: 'btn small', onclick: () => { const r = autoRoof(P, L, this.roofDefaults()); if (r) { this.select({ kind: 'roof', id: r.id }); this.commit('Auto roof'); } else this.toast('Draw the walls first.'); } }, '⌂ Auto roof'),
-      P.levels.length > 1 ? h('button', { class: 'btn small danger', onclick: () => { if (!confirm(`Delete ${L.name} and everything drawn on it?`)) return; P.roofs = P.roofs.filter(r => r.levelId !== L.id); P.levels = P.levels.filter(x => x !== L); restack(P); this.level = P.levels[0]; this.commit('Delete level'); } }, 'Delete level') : null));
+      P.levels.length > 1 ? h('button', { class: 'btn small danger', onclick: async () => { if (!(await ask(`Delete ${L.name} and everything drawn on it? (↶ Undo brings it back.)`, { ok: 'Delete level', danger: true }))) return; P.roofs = P.roofs.filter(r => r.levelId !== L.id); P.levels = P.levels.filter(x => x !== L); restack(P); this.level = P.levels[0]; this.commit('Delete level'); } }, 'Delete level') : null));
     // a picture to trace over
     const u = L.underlay;
     el.append(h('div', { class: 'row' },
@@ -857,11 +887,11 @@ const app = {
       body.append(h('div', { class: 'row' }, name, h('button', { class: 'btn primary', onclick: async () => {
         const f = await store.pickFile('.csv,text/csv'); if (!f) return;
         const r = priceBookFromCSV(await store.readText(f));
-        if (!r.count) { alert('No price lines were found.\n\n' + r.errors.slice(0, 10).join('\n')); return; }
+        if (!r.count) { tell('No price lines were found.\n\n' + r.errors.slice(0, 10).join('\n')); return; }
         const b = { id: uid('pl'), name: name.value.trim() || f.name.replace(/\.csv$/i, ''), kind: 'xactimate', imported: new Date().toISOString(), count: r.count, hasMaterial: r.hasMaterial, items: r.items };
         const all = store.listBooks(); all.push(b); this._book = null;
-        if (!store.saveBooks(all)) { alert('The price list is too big for this browser\'s storage. Remove an old list, or import only the categories you use.'); return; }
-        alert(`Imported ${r.count} price lines.` + (r.errors.length ? `\n\n${r.errors.length} rows skipped, e.g.:\n` + r.errors.slice(0, 8).join('\n') : ''));
+        if (!store.saveBooks(all)) { tell('The price list is too big for this browser\'s storage. Remove an old list, or import only the categories you use.'); return; }
+        tell(`Imported ${r.count} price lines.` + (r.errors.length ? `\n\n${r.errors.length} rows skipped, e.g.:\n` + r.errors.slice(0, 8).join('\n') : ''));
         draw();
       } }, '⤒ Import price list (CSV)')));
       body.append(h('p', { class: 'hint', style: 'margin:4px 0 12px' }, 'Columns are found by their names: Code (or Category + Selector), Description, Unit, Remove, Replace (or Price / Unit price), and optionally Material and Labor.'));
@@ -870,7 +900,7 @@ const app = {
       tb.append(h('tr', {}, h('td', {}, h('b', {}, 'Your catalog prices')), h('td', {}, String(this.catalog.length)), h('td', {}, '—'), h('td', {}, 'yes'), h('td', {}, this.project.settings.pricing === 'catalog' ? '✓' : h('button', { class: 'btn small', onclick: () => { this.project.settings.pricing = 'catalog'; this.commit('Prices: your catalog'); draw(); } }, 'Use')), h('td')));
       books.forEach(b => tb.append(h('tr', {}, h('td', {}, h('b', {}, b.name)), h('td', {}, String(b.count)), h('td', {}, new Date(b.imported).toLocaleDateString()), h('td', {}, b.hasMaterial ? 'yes' : 'no (no tax on its lines)'),
         h('td', {}, this.project.settings.pricing === b.id ? '✓' : h('button', { class: 'btn small', onclick: () => { this.project.settings.pricing = b.id; this.commit('Prices: ' + b.name); draw(); } }, 'Use')),
-        h('td', {}, h('button', { class: 'btn small danger', onclick: () => { if (!confirm(`Delete the price list "${b.name}"?`)) return; store.saveBooks(store.listBooks().filter(x => x.id !== b.id)); this._book = null; if (this.project.settings.pricing === b.id) { this.project.settings.pricing = 'catalog'; this.commit('Prices: your catalog'); } draw(); } }, '×')))));
+        h('td', {}, h('button', { class: 'btn small danger', onclick: async () => { if (!(await ask(`Take the price list "${b.name}" out of this browser? Import its file again to bring it back.`, { ok: 'Remove', danger: true }))) return; store.saveBooks(store.listBooks().filter(x => x.id !== b.id)); this._book = null; if (this.project.settings.pricing === b.id) { this.project.settings.pricing = 'catalog'; this.commit('Prices: your catalog'); } draw(); } }, '×')))));
       tbl.append(tb); body.append(tbl);
       const coded = this.catalog.filter(p => p.xmCode).length;
       body.append(h('p', { class: 'hint', style: 'margin:12px 0 0' }, `${coded} of ${this.catalog.length} catalog products have an Xactimate code. Products without one keep your price on a price-list estimate and are flagged.`));
@@ -1045,12 +1075,12 @@ const app = {
     const f = await store.pickFile('.json,application/json'); if (!f) return;
     let data;
     try { data = JSON.parse(await store.readText(f)); if (!data.levels) throw new Error('not a plan'); }
-    catch (e) { alert('That file is not a PlanBuilder job.'); return; }
+    catch (e) { tell('That file is not a PlanBuilder job.'); return; }
     // products the job brought with it that this browser does not have (or has with other prices)
     const incoming = Array.isArray(data.products) ? data.products : [];
     let added = 0, differ = 0;
     incoming.forEach(p => { const i = this.catalog.findIndex(x => x.id === p.id); if (i < 0) { this.catalog.push(p); added++; } else if (JSON.stringify(this.catalog[i]) !== JSON.stringify(p)) differ++; });
-    if (differ && confirm(`${differ} product${differ > 1 ? 's' : ''} in this job ha${differ > 1 ? 've' : 's'} different prices or colors than your catalog.\n\nOK = use the job's versions (updates your catalog)\nCancel = keep your catalog as it is`)) incoming.forEach(p => { const i = this.catalog.findIndex(x => x.id === p.id); if (i >= 0) this.catalog[i] = p; });
+    if (differ && await ask(`${differ} product${differ > 1 ? 's' : ''} in this job ha${differ > 1 ? 've' : 's'} different prices or colors than your catalog.`, { ok: "Use the job's versions (updates my catalog)", cancel: 'Keep my catalog' })) incoming.forEach(p => { const i = this.catalog.findIndex(x => x.id === p.id); if (i >= 0) this.catalog[i] = p; });
     if (added || differ) store.saveCatalog(this.catalog);
     delete data.products; delete data.planbuilder;
     if (data.refFiles) { try { await importFiles(data.refFiles); } catch (e) { console.warn(e); } delete data.refFiles; }
@@ -1078,13 +1108,13 @@ const app = {
     } }, 'Start')))));
     body.append(h('div', { class: 'row' }, h('button', { class: 'btn', onclick: async () => {
       const f = await store.pickFile('.json,application/json'); if (!f) return;
-      try { const p = normalize(JSON.parse(await store.readText(f))); if (!p.levels) throw new Error('not a plan'); if (store.listProjects().some(x => x.id === p.id) && !confirm('A project with this id is already saved here. Replace it?')) p.id = uid('prj'); this.open(p, true); this.closeModal(); this.toast('Imported ' + p.name); }
-      catch (e) { alert('That file is not a PlanBuilder project.'); }
+      try { const p = normalize(JSON.parse(await store.readText(f))); if (!p.levels) throw new Error('not a plan'); if ([...store.listProjects(), ...store.listProjects({ archived: true })].some(x => x.id === p.id) && !(await ask('A project with this id is already saved here. Replace it?', { ok: 'Replace it', cancel: 'Keep both' }))) p.id = uid('prj'); this.open(p, true); this.closeModal(); this.toast('Imported ' + p.name); }
+      catch (e) { tell('That file is not a PlanBuilder project.'); }
     } }, '⤒ Import a project file'), h('button', { class: 'btn primary', onclick: () => this.openFromComputer() }, '📂 Open a job from computer')));
     const use = store.storageUse(), cap = 5 * 1024 * 1024, mb = n => (n / 1048576).toFixed(n < 1048576 ? 2 : 1) + ' MB';
     const bar = h('div', { class: 'bar' }, (() => { const i = h('i'); i.style.width = Math.min(100, (use.jobs + use.other) / cap * 100).toFixed(1) + '%'; return i; })());
     body.append(h('div', { class: 'storage' }, h('span', {}, `This browser holds ${mb(use.jobs)} of jobs + ${mb(use.other)} of catalog / price lists (about 5 MB fits).`), bar,
-      h('button', { class: 'btn small danger', onclick: () => { if (!confirm('Take EVERY job out of this browser?\n\nOnly do this after saving the ones you want to your computer. Your catalog, price lists and price memory stay.')) return; store.clearAllJobs(); this.open(fromTemplate('blank', this.catalog), false); this.closeModal(); this.toast('All jobs taken out of this browser.'); } }, '🧹 Clear all jobs from this browser')));
+      h('button', { class: 'btn small danger', onclick: async () => { if (!(await ask('Take every job that is saved to your computer (and not changed since) out of this browser? Jobs not saved to the computer stay here. Your catalog, price lists and price memory stay.', { ok: 'Take them out' }))) return; const r = store.clearAllJobs(); if (!store.loadProject(this.project.id)) this.open(fromTemplate('blank', this.catalog), false); this.closeModal(); this.toast(`${r.out} job${r.out === 1 ? '' : 's'} taken out of this browser (saved on your computer).` + (r.kept ? ` ${r.kept} not saved to the computer stay${r.kept === 1 ? 's' : ''} here.` : '')); } }, '🧹 Clear saved jobs from this browser')));
     body.append(h('label', { class: 'row', style: 'align-items:center;gap:6px;font-size:12.5px' }, h('input', { type: 'checkbox', checked: store.pref('autoClean', true), onchange: e => store.setPref('autoClean', e.target.checked) }), 'Once a week, take out jobs not opened in 3 months that are already saved to my computer', h('button', { class: 'btn small', onclick: () => { this.closeModal(); this.cleanupCheck(true); } }, 'Clean up now')));
     body.append(h('h4', { style: 'margin-top:18px' }, `Jobs in this browser (${list.length})`));
     const tbl = h('table', { class: 'cat-table' }, h('thead', {}, h('tr', {}, h('th', {}, 'Name'), h('th', {}, 'Client / address'), h('th', {}, 'Claim'), h('th', {}, 'Updated'), h('th', {}, ''))));
@@ -1094,8 +1124,10 @@ const app = {
       h('td', { style: 'white-space:nowrap' },
         h('button', { class: 'btn small', onclick: () => { const p = store.loadProject(x.id); if (p) { this.open(p); this.closeModal(); } } }, 'Open'), ' ',
         h('button', { class: 'btn small', onclick: () => { const p = store.loadProject(x.id); if (!p) return; p.id = uid('prj'); p.name += ' (copy)'; store.saveProject(p); this.showProjects(); } }, 'Copy'), ' ',
-        h('button', { class: 'btn small danger', onclick: () => { if (!confirm(`Delete "${x.name}"? This cannot be undone (export it first to keep a copy).`)) return; store.deleteProject(x.id); if (x.id === this.project.id) this.open(fromTemplate('blank', this.catalog), true); this.showProjects(); } }, 'Delete')))));
+        h('button', { class: 'btn small', title: 'Archive: hidden from this list, kept in this browser; Restore brings it back', onclick: () => { store.archiveProject(x.id); if (x.id === this.project.id) this.open(fromTemplate('blank', this.catalog), false); this.showProjects(); this.toast(`"${x.name}" archived.`, 6000, { label: 'Restore', run: () => { store.archiveProject(x.id, false); this.showProjects(); } }); } }, 'Archive')))));
     tbl.append(tb); body.append(tbl);
+    const arch = store.listProjects({ archived: true });
+    if (arch.length) body.append(h('details', { class: 'prj-arch' }, h('summary', {}, `Archived jobs (${arch.length})`), h('table', { class: 'cat-table' }, h('tbody', {}, arch.map(x => h('tr', {}, h('td', {}, h('b', {}, x.name)), h('td', {}, x.archivedAt ? 'archived ' + new Date(x.archivedAt).toLocaleDateString() : ''), h('td', {}, h('button', { class: 'btn small', onclick: () => { store.archiveProject(x.id, false); const p = store.loadProject(x.id); if (p) { this.open(p); this.closeModal(); } } }, 'Restore & open'))))))));
     if (this.ebPlansBox) body.append(this.ebPlansBox());   // patch PBEST: plans saved in the CRM (other computers, the team)
     body.append(h('p', { class: 'hint', style: 'margin:12px 0 0' }, 'Jobs are kept in this browser only while you work on them. 💾 Save to computer keeps a file (a new version each time); Save & close job, or Clear all jobs, takes them out of the browser. 📂 Open a job from computer brings one back.'));
     this.modal(body);
@@ -1115,7 +1147,7 @@ const app = {
     if (miss.length) body.append(h('div', { class: 'warn' }, `⚠ ${miss.length} standard${miss.length > 1 ? 's point' : ' points'} at a product that is not in the catalog: ${miss.map(m => m.id).join(', ')}.`));
     body.append(h('div', { class: 'row', style: 'margin-top:12px' },
       h('button', { class: 'btn primary', onclick: () => { this.closeModal(); this.applyStandardsToPlan(); } }, 'Apply standards to this plan'),
-      h('button', { class: 'btn', onclick: () => { if (!confirm('Put every standard back to the GrayCo defaults?')) return; store.setPref('standards', defaultStandards()); this.showStandards(kind); } }, 'Back to GrayCo defaults'),
+      h('button', { class: 'btn', onclick: async () => { if (!(await ask('Put every standard back to the GrayCo defaults?', { ok: 'Back to defaults' }))) return; store.setPref('standards', defaultStandards()); this.showStandards(kind); } }, 'Back to GrayCo defaults'),
       h('button', { class: 'btn', onclick: () => this.closeModal() }, 'Done')));
     this.modal(body);
   },
@@ -1133,21 +1165,21 @@ const app = {
       body.append(h('h2', {}, `Catalog (${this.catalog.length} products)`));
       body.append(h('p', { class: 'hint', style: 'margin:0 0 10px' }, 'Your products, brands, colors and prices. ⧉ copies a product as a new color or option. Screen colors are approximate: check real samples. Changes save right away and update every estimate. Price = material per unit, Labor = labor per unit. Sizes are in feet (w × d × h); doors and windows use w × h and a sill height. Add a picture to use it as the 3D texture (floors, siding, roofs, counters).'));
       const filter = h('input', { type: 'search', placeholder: 'Filter', oninput: () => drawRows() });
-      const catF = h('select', { onchange: () => drawRows() }, h('option', { value: '' }, 'All categories'), CATEGORIES.map(([id, n]) => h('option', { value: id }, n)));
+      const catF = h('select', { onchange: () => drawRows() }, h('option', { value: '' }, 'All categories'), CATEGORIES.map(([id, n]) => h('option', { value: id }, n)), h('option', { value: 'archived' }, 'Archived products'));
       body.append(h('div', { class: 'row' }, filter, catF,
         h('button', { class: 'btn', onclick: () => this.showStandards() }, '📐 Build standards'),
-        h('button', { class: 'btn primary', onclick: () => { const p = { id: uid('p'), category: catF.value || 'other', kind: 'object', name: 'New product', brand: '', colorName: '', finish: '', material: '', unit: 'EA', price: 0, labor: 0, color: '#b0b0b0', w: 2, d: 2, h: 3, sku: '', vendor: '', notes: '' }; this.catalog.unshift(p); this.saveCat(); filter.value = ''; drawRows(); } }, '+ Add product'),
+        h('button', { class: 'btn primary', onclick: () => { const p = { id: uid('p'), category: catF.value && catF.value !== 'archived' ? catF.value : 'other', kind: 'object', name: 'New product', brand: '', colorName: '', finish: '', material: '', unit: 'EA', price: 0, labor: 0, color: '#b0b0b0', w: 2, d: 2, h: 3, sku: '', vendor: '', notes: '' }; this.catalog.unshift(p); this.saveCat(); filter.value = ''; drawRows(); } }, '+ Add product'),
         h('button', { class: 'btn', onclick: async () => {
           const f = await store.pickFile('.csv,text/csv'); if (!f) return;
           const { products, errors } = catalogFromCSV(await store.readText(f));
           let added = 0, updated = 0;
           products.forEach(p => { const i = this.catalog.findIndex(x => x.id === p.id); if (i >= 0) { this.catalog[i] = { ...this.catalog[i], ...p }; updated++; } else { this.catalog.push(p); added++; } });
           this.saveCat(); drawRows();
-          alert(`Imported: ${added} new, ${updated} updated.` + (errors.length ? '\n\n' + errors.slice(0, 15).join('\n') : ''));
+          tell(`Imported: ${added} new, ${updated} updated.` + (errors.length ? '\n\n' + errors.slice(0, 15).join('\n') : ''));
         } }, '⤒ Import CSV'),
         h('button', { class: 'btn', onclick: () => store.download('planbuilder-catalog.csv', toCSV(this.catalog, CSV_COLUMNS), 'text/csv') }, '⤓ Export CSV'),
         h('button', { class: 'btn', id: 'cat-crm', title: 'Use the prices in the GrayCo CRM (Rate Book, Products, Labor Rates)', onclick: () => this.showCRM() }, '🔗 CRM prices'),
-        h('button', { class: 'btn danger', onclick: () => { if (!confirm('Put the catalog back to the starting products? Your price edits and added products will be lost (export a CSV first to keep them).')) return; this.catalog = store.resetCatalog(); this.saveCat(); drawRows(); } }, 'Reset')));
+        h('button', { class: 'btn danger', onclick: async () => { if (!(await ask('Put the catalog back to the starting products? Your catalog as it is now is downloaded as a CSV and archived in this browser first.', { ok: 'Reset the catalog', danger: true }))) return; store.download('planbuilder-catalog-before-reset.csv', toCSV(this.catalog, CSV_COLUMNS), 'text/csv'); store.archiveCatalog(this.catalog); this.catalog = store.resetCatalog(); this.saveCat(); drawRows(); } }, 'Reset')));
       const tbl = h('table', { class: 'cat-table' });
       tbl.append(h('thead', {}, h('tr', {}, ['', 'Name', 'Brand / color name', 'Finish / material', 'Xactimate code', 'Category', 'Kind', 'Unit', 'Price', 'Labor', 'W', 'D', 'H', 'Sill / elev', 'SKU / vendor', ''].map(x => h('th', {}, x)))));
       const tb = h('tbody'); tbl.append(tb); body.append(tbl);
@@ -1155,7 +1187,7 @@ const app = {
       const drawRows = () => {
         tb.innerHTML = '';
         const q = filter.value.trim().toLowerCase();
-        const list = this.catalog.filter(p => (!catF.value || p.category === catF.value) && (!q || q.split(/\s+/).every(w => productText(p).includes(w))));
+        const list = this.catalog.filter(p => (catF.value === 'archived' ? !!p.archived : !p.archived && (!catF.value || p.category === catF.value)) && (!q || q.split(/\s+/).every(w => productText(p).includes(w))));
         const MAX = 150;
         if (list.length > MAX) tb.append(h('tr', {}, h('td', { colspan: 16, class: 'hint' }, `Showing ${MAX} of ${list.length}. Type in Filter or pick a category to narrow it.`)));
         list.slice(0, MAX).forEach(p => {
@@ -1177,7 +1209,7 @@ const app = {
             n('price', 75), n('labor', 75), n('w', 52), n('d', 52), n('h', 52),
             h('td', { class: 'num' }, h('input', { type: 'number', step: '0.01', style: 'width:52px', value: p.kind === 'opening' ? (p.sill ?? '') : (p.elev ?? ''), onchange: e => upd(p.kind === 'opening' ? 'sill' : 'elev', e.target.value === '' ? undefined : num(e.target.value)) })),
             h('td', {}, h('input', { value: p.sku || '', placeholder: 'SKU', style: 'width:80px', onchange: e => upd('sku', e.target.value) }), h('input', { value: p.vendor || '', placeholder: 'Vendor', style: 'width:90px', onchange: e => upd('vendor', e.target.value) })),
-            h('td', { style: 'white-space:nowrap' }, h('button', { class: 'btn small', title: 'Copy as a new color / option', onclick: () => { const c = { ...p, id: uid('p'), name: p.name + ' (new color)', colorName: '' }; delete c.texture; this.catalog.splice(this.catalog.indexOf(p) + 1, 0, c); this.saveCat(); drawRows(); } }, '⧉'), ' ', h('button', { class: 'btn small danger', title: 'Delete product', onclick: () => { if (!confirm(`Delete "${p.name}" from the catalog?`)) return; this.catalog = this.catalog.filter(x => x !== p); store.markRemoved(p.id); this.saveCat(); drawRows(); } }, '×'))));
+            h('td', { style: 'white-space:nowrap' }, h('button', { class: 'btn small', title: 'Copy as a new color / option', onclick: () => { const c = { ...p, id: uid('p'), name: p.name + ' (new color)', colorName: '' }; delete c.texture; this.catalog.splice(this.catalog.indexOf(p) + 1, 0, c); this.saveCat(); drawRows(); } }, '⧉'), ' ', h('button', { class: 'btn small danger', title: 'Archive this product (kept for the plans that use it)', onclick: () => { p.archived = new Date().toISOString(); this.saveCat(); drawRows(); this.renderPicker(); this.toast(`"${p.name}" archived: off the product list, kept for the plans that use it.`, 6000, { label: 'Restore', run: () => { delete p.archived; this.saveCat(); drawRows(); this.renderPicker(); } }); } }, '×'))));
         });
       };
       drawRows();
@@ -1279,12 +1311,12 @@ function select(opts, value, onChange) {
   return s;
 }
 function productSelect(catalog, filter, value, onChange, emptyLabel) {
-  const opts = catalog.filter(filter);
+  const opts = catalog.filter(p => (!p.archived || p.id === value) && filter(p));
   const s = h('select', { onchange: e => onChange(e.target.value) });
   if (emptyLabel) s.append(h('option', { value: '' }, emptyLabel));
   const byCat = {};
   opts.forEach(p => { (byCat[p.category] = byCat[p.category] || []).push(p); });
-  Object.entries(byCat).forEach(([c, list]) => s.append(h('optgroup', { label: categoryName(c) }, list.map(p => h('option', { value: p.id }, `${p.name} — ${money(+p.price + +p.labor)}/${p.unit}`)))));
+  Object.entries(byCat).forEach(([c, list]) => s.append(h('optgroup', { label: categoryName(c) }, list.map(p => h('option', { value: p.id }, `${p.name} — ${app.pickPrice(p).replace(' / ', '/')}`)))));
   if (value && !opts.some(p => p.id === value)) s.append(h('option', { value }, `(missing: ${value})`));
   s.value = value || '';
   return s;

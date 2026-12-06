@@ -2,7 +2,7 @@
 // A project is plain JSON so it can be saved, exported, imported and (later) synced to the CRM.
 
 import { dist, projectOnSeg, footprintRect, pointInPoly } from './geom.js';
-import { syncWaterLines } from './water.js';
+import { syncWaterLines, today as waterToday } from './water.js';
 
 export const SCHEMA = 1;
 
@@ -453,7 +453,8 @@ function buildTemplate(id, catalog) {
 // The drying sample: a dishwasher supply-line leak 4 days ago (dates follow today), the marking, the daily log, repairs.
 function dryingSample(p, L) {
   const pad = n => String(n).padStart(2, '0');
-  const day = k => { const d = new Date(); d.setDate(d.getDate() - 4 + k); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
+  // days counted back from the drying module's today (the real day, or the one a test / the customer view's "as of" sets)
+  const day = k => { const d = new Date(waterToday() + 'T12:00:00'); d.setDate(d.getDate() - 4 + k); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
   const room = n => L.rooms.find(r => r.name === n);
   const K = room('Kitchen'), B = room('Hall bath'), H = room('Hall');
   K.damage = 'Dishwasher supply line let go overnight: tile floor and subfloor wet, base cabinets and drywall wet to 2 ft.';

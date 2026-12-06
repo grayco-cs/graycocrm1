@@ -6,6 +6,7 @@
 import { isRestoration, uid, addRoom, rectPts, wallsForRoom } from './model.js';
 import { polyArea, centroid, pointInPoly, projectOnSeg, dist, bbox, fmtFtIn } from './geom.js';
 import { normCode } from './pricebook.js';
+import { ask } from './ask.js';
 import { findProduct } from './catalog.js';
 import * as store from './store.js';
 import {
@@ -384,8 +385,8 @@ export function installWater(app) {
       const opts = [[0, 'no cut'], [1, '1 ft'], [2, '2 ft'], [4, '4 ft'], [8, '8 ft (full)']];
       if (cur && !opts.some(o => o[0] === cur)) opts.push([cur, fmtH(cur)]);
       opts.push(['c', 'other…']);
-      walls.append(h('label', { class: 'f' }, h('span', {}, `${e.side} wall ${fmtFtIn(e.len)}`), sel(opts, cur, v => {
-        let hv = v === 'c' ? num(prompt('Flood-cut height in feet (e.g. 2.5):', '2'), 0) : +v;
+      walls.append(h('label', { class: 'f' }, h('span', {}, `${e.side} wall ${fmtFtIn(e.len)}`), sel(opts, cur, async v => {
+        let hv = v === 'c' ? num(await ask('Flood-cut height in feet (e.g. 2.5):', { input: true, value: '2', ok: 'Set the cut' }), 0) : +v;
         const w2 = roomWD(r, true); if (hv > 0) { w2.cuts[e.i] = hv; r.damaged = true; } else delete w2.cuts[e.i];
         app.commit(hv > 0 ? `Flood cut ${fmtH(hv)}: ${e.side.toLowerCase()} wall` : 'No flood cut');
       }, { 'data-wd-edge': e.i })));

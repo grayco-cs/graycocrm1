@@ -7,6 +7,7 @@
 
 import * as THREE from 'three';
 import { loadWebIfc, readIfcGeometry, FT } from './ifcimport.js';
+import { ask } from './ask.js';
 
 export const MODEL_EXT = /\.(glb|gltf|obj|dae|fbx|ifc)$/i;
 export const UNIT_FT = { m: FT, cm: FT / 100, mm: FT / 1000, ft: 1, in: 1 / 12 };
@@ -207,7 +208,7 @@ export function refPanel(app, h) {
       (r.storeys || []).length > 1 ? h('div', { class: 'row', style: 'flex-wrap:wrap;gap:8px;font-size:12px' }, ...r.storeys.map(s => h('label', {}, h('input', { type: 'checkbox', checked: !(r.hidden || []).includes(s.id), onchange: e => { r.hidden = (r.hidden || []).filter(x => x !== s.id); if (!e.target.checked) r.hidden.push(s.id); app.commit('Storey ' + (e.target.checked ? 'shown' : 'hidden')); } }), ' ' + s.name))) : null,
       h('div', { class: 'row' },
         h('button', { class: 'btn small', onclick: async () => { await app.setView('3d'); app.view3d && app.view3d.fitAll && app.view3d.fitAll(); } }, '👁 Show in 3D'),
-        h('button', { class: 'btn small danger', onclick: () => { if (!confirm(`Take the reference model "${r.name}" off this job?`)) return; P.refModels = P.refModels.filter(x => x !== r); app.commit('Reference model removed'); } }, 'Remove')));
+        h('button', { class: 'btn small danger', onclick: async () => { if (!(await ask(`Take the reference model "${r.name}" off this job? (↶ Undo puts it back.)`, { ok: 'Take it off' }))) return; P.refModels = P.refModels.filter(x => x !== r); app.commit('Reference model removed'); } }, 'Remove')));
     wrap.append(card);
   });
   return wrap;

@@ -31,6 +31,20 @@ export function bridge() {
   const look = w => { try { return w && w !== window && w._gcPBEST && typeof w._gcPBEST.savePlan === 'function' ? w._gcPBEST : null; } catch (e) { return null; } };
   return look(window.parent) || look(window.opener) || null;
 }
+// The CRM's sub bid portal (patch LEADS: window._gcSubBidScope.attach(pid, scope) puts a no-price scope on the job's or
+// lead's PRIVATE sub bid job — never public by itself, nobody is contacted).
+export function subScopeApi() {
+  const look = w => { try { return w && w !== window && w._gcSubBidScope && typeof w._gcSubBidScope.attach === 'function' ? w : null; } catch (e) { return null; } };
+  return look(window.parent) || look(window.opener) || null;
+}
+// What is to be built, from the plan: description, trade, room, quantity and unit — never a price.
+export function scopeLines(t) {
+  return (t.lines || []).filter(l => (+l.qty || 0) > 0).map(l => ({ desc: l.name, cat: categoryName(l.category) || 'Other', room: (l.sources && l.sources.length === 1) ? l.sources[0] : '', qty: r2(l.qty), unit: l.unit || '' }));
+}
+export function scopeText(title, lines) {
+  const by = {}; lines.forEach(l => { (by[l.cat] = by[l.cat] || []).push(l); });
+  return title + '\n\n' + Object.keys(by).map(c => c + ':\n' + by[c].map(l => '• ' + l.desc + (l.room ? ' — ' + l.room : '') + ' — qty ' + l.qty + ' ' + l.unit).join('\n')).join('\n\n');
+}
 function outbox() { try { return JSON.parse(localStorage.getItem(OUTBOX) || '[]') || []; } catch (e) { return []; } }
 function queue(item) {
   const q = outbox().filter(x => !(item.op === 'savePlan' && x.op === 'savePlan' && x.rec && x.rec.id === item.rec.id));
@@ -117,6 +131,27 @@ export function installEB(app) {
   const save0 = app.save.bind(app);
   app.save = function () { save0(); soon(); };
   window.addEventListener('pagehide', () => { if (tmr) app.ebSend(true); });
+
+  // ---- the bid portal: this plan's scope (no prices) on the job's private sub bid job ----
+  app.sendScope = async () => {
+    const P = app.project;
+    if (!tied()) { app.toast('Pick the CRM job first: the scope goes on that job\'s sub bid portal.'); return { ok: false, why: 'not tied' }; }
+    const W = subScopeApi();
+    if (!W) { app.toast('Open PlanBuilder from the CRM (its 📐 PlanBuilder tab, or the job) to put the scope on the sub bid portal.', 6000); return { ok: false, why: 'no CRM' }; }
+    const lines = scopeLines(app.takeoffNow());
+    if (!lines.length) { app.toast('Nothing on the plan to put in a scope yet.'); return { ok: false, why: 'empty' }; }
+    const title = 'Scope from the PlanBuilder plan "' + P.name + '"';
+    let text = '';
+    try { if (typeof W._gcScopeFromLines === 'function') text = W._gcScopeFromLines(lines, { stripPrices: true, title }); } catch (e) { text = ''; }
+    if (!text) text = scopeText(title, lines);
+    try {
+      const j = await W._gcSubBidScope.attach(P.crmJob.pid, { title, text, lines, source: 'planbuilder', noPrices: true });
+      app.eb.scope = { ok: true, at: new Date().toISOString(), lines: lines.length, state: (j && j.state) || '', jobId: (j && j.jobId) || '' };
+      app.toast(`Scope (${lines.length} lines, no prices) is on the private sub bid job for ${P.crmJob.name || P.crmJob.pid}. Nothing was sent to anyone.`, 7000);
+    } catch (e) { app.eb.scope = { ok: false, why: String(e && e.message || e) }; app.toast('The sub bid portal did not take the scope: ' + app.eb.scope.why, 7000); }
+    paint();
+    return app.eb.scope;
+  };
 
   app.who = () => { try { const B = bridge(); if (B && B.me) { const m = B.me(); if (m && m.email) return m.email; } } catch (e) { /* ignore */ } return ''; };
 
@@ -207,7 +242,7 @@ export function installEB(app) {
   app.lineTags = (l) => {
     const tags = [];
     const ph = l.placeholder || {};
-    if (ph.price != null || ph.labor != null) tags.push(['ph', `placeholder — enter your price (${[ph.price != null ? 'material ' + money(ph.price) : '', ph.labor != null ? 'labor ' + money(ph.labor) : ''].filter(Boolean).join(', ')}${excludesPlaceholders(app.project) ? ', not priced' : ''})`]);
+    if (ph.price != null || ph.labor != null) tags.push(['ph', `placeholder — enter your price (${[ph.price != null ? 'material' : '', ph.labor != null ? 'labor' : ''].filter(Boolean).join(' and ')}${excludesPlaceholders(app.project) ? ': not priced' : `: starting price ${[ph.price != null ? money(ph.price) : '', ph.labor != null ? money(ph.labor) : ''].filter(Boolean).join(' + ')} counted`})`]);
     if (l.needPrice) tags.push(['need', 'price needed']);
     const span = document.createElement('div'); span.className = 'src';
     tags.forEach(([c, t]) => { const b = document.createElement('span'); b.className = 'pb-tag ' + c; b.textContent = t; span.append(b, ' '); });
@@ -229,7 +264,9 @@ export function installEB(app) {
     else html += `<span>Job: <b>${esc(P.crmJob.name || P.crmJob.pid)}</b> <small>(${esc(P.crmJob.kind || 'job')})</small></span>`;
     html += '</div><div class="row eb-row"><select id="eb-job"><option value="">' + (tied() ? 'Change the job…' : 'Pick the CRM job…') + '</option></select>' +
       (tied() ? '<button class="btn" id="eb-untie" title="The plan stays; its Estimate Builder estimate stays on the job">Untie</button> <button class="btn" id="eb-send">⟳ Update the Estimate Builder now</button>' : '') +
-      (P.ebEstId ? ' <button class="btn primary" id="eb-open">Open in Estimate Builder</button>' : '') + '</div>';
+      (P.ebEstId ? ' <button class="btn primary" id="eb-open">Open in Estimate Builder</button>' : '') +
+      (tied() && subScopeApi() ? ' <button class="btn" id="eb-scope" title="What is to be built (no prices) onto the job\'s private sub bid job: nobody is contacted">🏗 Scope to the sub bid portal</button>' : '') + '</div>';
+    if (app.eb.scope) html += app.eb.scope.ok ? `<div class="eb-note ok">🏗 Scope on the sub bid portal (private): ${app.eb.scope.lines} lines, no prices · ${esc(new Date(app.eb.scope.at).toLocaleString())}</div>` : `<div class="eb-note bad">⚠ Scope not taken: ${esc(app.eb.scope.why)}</div>`;
     if (tied()) {
       if (last && last.stale) html += `<div class="eb-note warn">${esc(last.why || 'A newer copy of this plan is in the CRM.')} <button class="btn small" id="eb-newer">Open the newer copy</button> <button class="btn small" id="eb-mine">Keep mine (save it as the newest)</button></div>`;
       if (last && last.queued) html += `<div class="eb-note warn">Saved in this browser. It goes to the CRM (and its Estimate Builder) the next time the CRM is open here${outboxCount() ? ' · ' + outboxCount() + ' waiting' : ''}.</div>`;
@@ -244,8 +281,8 @@ export function installEB(app) {
       } else if (!B && !(last && last.queued)) html += '<div class="eb-note">Open PlanBuilder from the CRM (its 📐 PlanBuilder tab, or a job) to send the estimate now; otherwise it is sent the next time the CRM is open in this browser.</div>';
     }
     if (phs.length || need) {
-      html += `<details class="eb-note warn"${phs.length > 0 && phs.length < 8 ? ' open' : ''}><summary><b>${phs.length}</b> placeholder price${phs.length === 1 ? '' : 's'} on this plan — enter your price${need ? ` · <b>${need}</b> line${need === 1 ? '' : 's'} need a price` : ''}${excludesPlaceholders(P) ? ' (not priced: this plan goes into the Estimate Builder)' : ''}</summary><ul>` +
-        phs.slice(0, 60).map(x => `<li>${esc(x.p.name)}: ${[x.price ? 'material ' + money(x.p.price) + '/' + esc(x.p.unit) : '', x.labor ? 'labor ' + money(x.p.labor) + '/' + esc(x.p.unit) : ''].filter(Boolean).join(', ')}</li>`).join('') +
+      html += `<details class="eb-note warn"${phs.length > 0 && phs.length < 8 ? ' open' : ''}><summary><b>${phs.length}</b> placeholder price${phs.length === 1 ? '' : 's'} on this plan — enter your price${need ? ` · <b>${need}</b> line${need === 1 ? '' : 's'} need a price` : ''}${excludesPlaceholders(P) ? ' (not priced: no made-up numbers — they count $0 until a price is entered or linked)' : ''}</summary><ul>` +
+        phs.slice(0, 60).map(x => `<li>${esc(x.p.name)}: ${[x.price ? 'material' : '', x.labor ? 'labor' : ''].filter(Boolean).join(' and ')} price needed</li>`).join('') +
         '</ul><button class="btn small" id="eb-cat">🔗 Link them to Estimate Builder prices…</button></details>';
     }
     box.innerHTML = html;
@@ -257,6 +294,7 @@ export function installEB(app) {
     on('#eb-untie', () => app.tieJob(null));
     on('#eb-send', () => app.ebSend(true));
     on('#eb-open', () => app.openInEB());
+    on('#eb-scope', () => app.sendScope());
     on('#eb-tax', () => { P.settings.taxRate = est.taxRate; app.commit('Tax ' + est.taxRate + '%'); });
     on('#eb-cat', () => app.showCRM && app.showCRM('products'));
     on('#eb-newer', () => { const r = last.stale; app.eb.last = null; app.open({ ...r.data, updated: r.updatedAt, cloudAt: r.updatedAt }); store.saveProject(app.project); });
@@ -272,7 +310,9 @@ export function installEB(app) {
   // ---- opened from the CRM: ?job=<id> (&kind=lead) or ?plan=<id> ----
   (async () => {
     let q; try { q = new URLSearchParams(location.search); } catch (e) { return; }
-    const planId = q.get('plan'), job = q.get('job') || (() => { try { return window.frameElement && window.frameElement.getAttribute('data-pid'); } catch (e) { return ''; } })();
+    // ?plan=<address of a plan set> / bp:<id> (the CRM's 📐 Plan sets → Open in PlanBuilder) is a FILE, read by js/planurl.js:
+    // it is not a plan id. The job it came from (&job=) still ties the plan: the set is read into that job's plan.
+    const pArg = q.get('plan') || '', planId = /^(bp:|https?:|\/)/i.test(pArg) ? '' : pArg, job = q.get('job') || (() => { try { return window.frameElement && window.frameElement.getAttribute('data-pid'); } catch (e) { return ''; } })();
     if (planId) {
       const local = store.loadProject(planId);
       const cloud = (await app.ebPlans()).find(r => r && r.id === planId);

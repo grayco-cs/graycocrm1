@@ -10,14 +10,16 @@ import { isPlaceholder } from './crm.js';
 // patch PBEST: the starting products, to tell a placeholder price from one a person set (crm.js isPlaceholder)
 let DEFAULTS = null;
 export function defaultsMap() { if (!DEFAULTS) DEFAULTS = new Map(DEFAULT_CATALOG.map(p => [p.id, p])); return DEFAULTS; }
-// A plan tied to a CRM job prices no placeholder (it goes into the Estimate Builder: no made-up numbers);
-// opts.placeholders 'exclude' | 'count' overrides; settings.placeholderPrices 'count' keeps the old behaviour.
+// No plan prices a placeholder (a starting price nobody entered is a made-up number: the line shows "price needed"
+// and counts $0). Before pbfix only a plan tied to a CRM job did this; an untied plan added the starting prices into
+// its total. opts.placeholders 'exclude' | 'count' overrides; settings.placeholderPrices 'count' is the person's own
+// choice to see the starting prices counted (a rough figure, never sent to the Estimate Builder as prices).
 export function excludesPlaceholders(project, opts = {}) {
   if (opts.placeholders) return opts.placeholders === 'exclude';
   const s = project.settings || {};
   if (s.placeholderPrices === 'count') return false;
   if (s.placeholderPrices === 'exclude') return true;
-  return !!(project.crmJob && project.crmJob.pid);
+  return true;
 }
 
 const ph = o => (o && o.phase) || 'new';   // existing / new / demo
@@ -313,7 +315,7 @@ export function computeTakeoff(project, catalog, opts = {}) {
   const gkey = l => byRoom ? (l.sources && l.sources[0]) || l.source || 'Other' : l.category;
   out.forEach(l => { const k = gkey(l); let g = groups.find(x => x.key === k); if (!g) { g = { key: k, category: l.category, name: byRoom ? k : categoryName(l.category), lines: [], total: 0 }; groups.push(g); } g.lines.push(l); g.total += l.total; });
   if (byRoom) groups.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
-  return { lines: out, groups, totals, summary, warnings, needsPrice: needs, pricedFrom: book ? book.name : 'Your catalog prices', book: !!book, byRoom };
+  return { lines: out, groups, totals, summary, warnings, needsPrice: needs, pricedFrom: book ? book.name : 'Your catalog prices', book: !!book, byRoom, noPlaceholders: noPh };
 }
 
 export function estimateCSV(project, t) {

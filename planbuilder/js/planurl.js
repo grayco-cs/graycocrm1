@@ -21,7 +21,7 @@ function box(html) {
 }
 function banner(link) {
   const b = document.createElement('div'); b.id = 'gc-planset-drive';
-  b.style.cssText = 'position:fixed;left:50%;top:10px;transform:translateX(-50%);z-index:9001;background:#1e3a8a;color:#fff;padding:8px 14px;border-radius:10px;font:600 13px system-ui,sans-serif';
+  b.style.cssText = 'position:fixed;left:50%;top:10px;transform:translateX(-50%);z-index:9001;background:#0e7490;color:#fff;padding:8px 14px;border-radius:10px;font:600 13px system-ui,sans-serif;max-width:calc(100vw - 32px)';
   b.innerHTML = '📁 Plans in Google Drive · <a style="color:#bfdbfe" target="_blank" rel="noopener" href="' + esc(link) + '">open</a> <button style="margin-left:8px" aria-label="Close">×</button>';
   b.querySelector('button').onclick = () => b.remove(); document.body.appendChild(b);
 }
@@ -35,18 +35,18 @@ async function open() {
   if (!/^https:\/\//.test(url || '') && !/^\/|^http:\/\/(localhost|127\.|app\.local)/.test(url || '')) return;
   const lib = await import('../vendor/pdfjs/pdf.min.mjs');
   lib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdfjs/pdf.worker.min.mjs', import.meta.url).href;
-  const m = box('<div style="display:flex;align-items:center;gap:10px;padding:8px 12px;background:#0f172a"><b data-n style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></b>'
+  const m = box('<div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;padding:8px 12px;background:#0f172a"><b data-n style="flex:1 1 140px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></b>'
     + '<span data-st>Opening…</span><button data-prev aria-label="Previous page">◀</button><input data-pg type="number" min="1" value="1" style="width:64px"><span data-of></span><button data-next aria-label="Next page">▶</button>'
     + '<button data-use style="background:#16a34a;color:#fff;border:0;border-radius:8px;padding:6px 10px">Use this page to build the model</button><button data-x aria-label="Close">✕</button></div>'
-    + '<div style="flex:1;display:flex;min-height:0"><div data-th style="width:150px;overflow:auto;background:#111827;padding:6px"></div><div data-main style="flex:1;overflow:auto;text-align:center;background:#334155"><canvas data-c style="background:#fff;max-width:100%;margin:10px auto"></canvas></div></div>');
+    + '<div style="flex:1;display:flex;min-height:0"><div data-th style="width:min(150px,30vw);flex:none;overflow:auto;background:#111827;padding:6px;box-sizing:border-box"></div><div data-main style="flex:1;min-width:0;overflow:auto;text-align:center;background:#334155"><canvas data-c style="background:#fff;max-width:100%;margin:10px auto"></canvas></div></div>');
   m.querySelector('[data-n]').textContent = name;
   m.querySelector('[data-x]').onclick = () => m.remove();
   const st = m.querySelector('[data-st]');
-  let pdf;
+  let pdf, total = 0;
   /* only range requests, never one request for the whole file: the size from a 1-byte range, then each 1 MB piece pdf.js asks for */
   try {
     const first = await fetch(url, { headers: { Range: 'bytes=0-0' } });
-    const total = +(/\/(\d+)$/.exec(first.headers.get('content-range') || '') || [])[1] || 0;
+    total = +(/\/(\d+)$/.exec(first.headers.get('content-range') || '') || [])[1] || 0;
     if (first.status === 206 && total > 0) {
       const head = new Uint8Array(await first.arrayBuffer());
       const T = new lib.PDFDataRangeTransport(total, head);
@@ -80,9 +80,19 @@ async function open() {
   }), { root: th, rootMargin: '300px' });
   for (let i = 1; i <= pdf.numPages; i++) {
     const t = document.createElement('div'); t.dataset.p = i; t.style.cssText = 'cursor:pointer;margin:0 0 8px;text-align:center;color:#cbd5e1;font-size:11px';
-    t.innerHTML = '<canvas width="130" height="90" style="background:#fff;width:130px"></canvas><div>' + i + '</div>'; t.onclick = () => show(i); th.appendChild(t); io.observe(t);
+    t.innerHTML = '<canvas width="130" height="90" style="background:#fff;width:100%;max-width:130px"></canvas><div>' + i + '</div>'; t.onclick = () => show(i); th.appendChild(t); io.observe(t);
   }
   m.querySelector('[data-use]').onclick = async () => {
+    /* a set small enough to read whole (≤ 80 MB) goes to the plan-set reader: every sheet found, the scale read from the
+       drawing, floor plans / MEP / details told apart. A bigger one: this page as a picture (the overall width is typed). */
+    const SMALL = 80 * 1048576, pane0 = document.getElementById('plan-pane');
+    if (pane0 && (!total || total <= SMALL)) {
+      st.textContent = 'Reading the set…';
+      let whole = null;
+      try { const r = await fetch(url); if (r.ok) { const b = await r.blob(); if (b.size <= SMALL) whole = new File([b], /\.pdf$/i.test(name) ? name : name + '.pdf', { type: 'application/pdf' }); } } catch (e) { /* fall back to the page picture */ }
+      if (whole) { m.remove(); const dt = new DataTransfer(); dt.items.add(whole); pane0.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true })); return; }
+      st.textContent = '';
+    }
     const page = await pdf.getPage(cur), v0 = page.getViewport({ scale: 1 }), vp = page.getViewport({ scale: Math.min(4, 2200 / Math.max(v0.width, v0.height)) });
     const c = document.createElement('canvas'); c.width = Math.round(vp.width); c.height = Math.round(vp.height);
     const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); await page.render({ canvasContext: x, viewport: vp }).promise;

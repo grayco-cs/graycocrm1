@@ -5,6 +5,7 @@ import { dist, lerp, snapPt, snapAngle, projectOnSeg, pointInPoly, centroid, pol
 import { addWall, addRoom, addOpening, addItem, addRoof, wallsAtPoint, wallsForRoom, rectPts, removeWall } from './model.js';
 import { findProduct } from './catalog.js';
 import { parseFtIn as parseLen } from './geom.js';
+import { ask } from './ask.js';
 
 const HANDLE_PX = 7;
 
@@ -212,6 +213,9 @@ export class Plan2D {
       const p = this.snapWorld(P.w, e, this.measure && !this.measure.done ? this.measure.a : null);
       if (!this.measure || this.measure.done) this.measure = { a: p, b: p, done: false };
       else { this.measure.b = p; this.measure.done = true; }
+      // the reading is written out (not only drawn): a touch screen has no pointer moving between the two taps
+      if (this.measure.done) { const d = dist(this.measure.a, this.measure.b); this.app.lastMeasure = d; this.app.status('Measured: ' + fmtFtIn(d) + ' — tap or click again to measure another.'); }
+      else this.app.status('Now click (or tap) the other end.');
       this.draw(); return;
     }
   }
@@ -394,12 +398,13 @@ export class Plan2D {
   }
 
   // ----- picture underlay: click two points a known distance apart, type that distance -----
-  calClick(P) {
+  async calClick(P) {
     const u = this.level.underlay; if (!u) return;
     if (!this.cal) { this.cal = { a: P.w }; this.app.status('Now click the other end of a wall or dimension you know.'); this.draw(); return; }
     const a = this.cal.a, b = P.w; this.cal = null;
     const drawn = dist(a, b); if (drawn < 0.05) return;
-    const txt = prompt('How long is that, really? (e.g. 24, 24\' 6", 24-6)', '');
+    this.app.status('Type how long that is.');
+    const txt = await ask('How long is that, really? (e.g. 24, 24\' 6", 24-6)', { input: true, placeholder: "24' 6\"", ok: 'Set the scale' });
     const real = parseLen(txt);
     if (!(real > 0)) { this.app.status('Scale not changed.'); return; }
     const k = real / drawn;

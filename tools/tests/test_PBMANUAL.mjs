@@ -289,7 +289,7 @@ try {
 
   // ── 8. the same templates
   const tp = await A.ev(() => window._gcPBMANUAL.templates('E1'));
-  ok(tp.list.some(t => t.name === 'GrayCo — Residential (Steven)') && tp.using, 'the same estimate templates (GrayCo — Residential (Steven)) for the estimate PlanBuilder works on', tp);
+  ok(tp.list.some(t => t.id === 'grayco-resi-portal' && t.name === 'GrayCo — Residential') && tp.using, 'the same estimate templates (GrayCo — Residential: the template is named by its kind, never a person) for the estimate PlanBuilder works on', tp);
 
   // every saved estimate is still there
   const allIds = await A.ev(() => estimates.map(e => e.id));

@@ -3,6 +3,9 @@ import assert from 'assert';
 import { fmtFtIn, parseFtIn, polyArea, roofMeasure, wallPieces, pitchFactor, roofTriangles } from '../js/geom.js';
 import { fromTemplate, newProject, wallsForRoom, addWall, addOpening, addRoom, rectPts, splitWall, markExterior, swingDoorsIntoRooms } from '../js/model.js';
 import { DEFAULT_CATALOG, catalogFromCSV, toCSV, CSV_COLUMNS } from '../js/catalog.js';
+// pbfix: the pricing math is checked on prices a person entered (the starting catalog's own prices are placeholders,
+// never priced on their own: see 'templates build and price without warnings')
+const OWN = DEFAULT_CATALOG.map(p => ({ ...p, own: { price: true, labor: true } }));
 import { computeTakeoff, roundQty, convert, roomStats, lineItemsCSV, gableArea } from '../js/takeoff.js';
 import { priceBookFromCSV, convertUnit, parseEstimateText } from '../js/pricebook.js';
 import { STYLES, styleProductIds, applyStyle, autoFurnish, roomType } from '../js/styles.js';
@@ -81,7 +84,7 @@ t('takeoff for a simple 30x20 box', () => {
   [[0, 0, 30, 0], [30, 0, 30, 20], [30, 20, 0, 20], [0, 20, 0, 0]].forEach(([a, b, c, d]) => addWall(L, { x: a, y: b }, { x: c, y: d }, { exterior: true, thickness: 0.5 }));
   addRoom(L, rectPts(0, 0, 30, 20), { floorId: 'flr-lvp-oak', wallFinishId: 'pnt-int-white' });
   s.floorWaste = 10; s.taxRate = 0; s.overheadPct = 0; s.profitPct = 0;
-  const T = computeTakeoff(p, DEFAULT_CATALOG);
+  const T = computeTakeoff(p, OWN);
   const line = id => T.lines.find(l => l.productId === id);
   near(line('flr-lvp-oak').qty, 660);                 // 600 SF + 10%
   near(line('sid-vinyl').qty, 100 * 9 * 1.1, 0.011);  // 100 LF of outside wall, 9 ft high, +10%
@@ -90,16 +93,21 @@ t('takeoff for a simple 30x20 box', () => {
 t('tax, overhead and profit', () => {
   const p = newProject(); p.settings.taxRate = 10; p.settings.overheadPct = 10; p.settings.profitPct = 10;
   p.extraLines.push({ id: 'x1', name: 'Test', unit: 'EA', qty: 1, price: 100, labor: 100, category: 'other' });
-  const T = computeTakeoff(p, DEFAULT_CATALOG).totals;
+  const T = computeTakeoff(p, OWN).totals;
   near(T.material, 100); near(T.labor, 100); near(T.tax, 10); near(T.subtotal, 210); near(T.overhead, 21); near(T.profit, 21); near(T.grand, 252);
 });
 t('templates build and price without warnings', () => {
   ['blank', 'ranch', 'twostory', 'commercial', 'office4056'].forEach(id => {
     const p = fromTemplate(id, DEFAULT_CATALOG); const T = computeTakeoff(p, DEFAULT_CATALOG);
     assert.deepEqual(T.warnings, [], id);
-    if (id !== 'blank') assert.ok(T.totals.grand > 50000, id);
+    // pbfix: the starting catalog's prices are placeholders: never priced (no made-up numbers) unless asked for
+    assert.ok(T.lines.filter(l => l.placeholder).every(l => (l.placeholder.price == null || l.price === 0) && (l.placeholder.labor == null || l.labor === 0)), id + ': placeholders not priced');
+    if (id !== 'blank') assert.ok(T.lines.some(l => l.placeholder && l.needPrice), id + ': placeholder lines say "price needed"');
+    const C = computeTakeoff(p, DEFAULT_CATALOG, { placeholders: 'count' });
+    assert.deepEqual(C.warnings, [], id);
+    if (id !== 'blank') assert.ok(C.totals.grand > 50000, id);
   });
-  const r = fromTemplate('ranch', DEFAULT_CATALOG); near(computeTakeoff(r, DEFAULT_CATALOG).summary.floorArea, 1800);
+  const r = fromTemplate('ranch', DEFAULT_CATALOG); near(computeTakeoff(r, OWN).summary.floorArea, 1800);
   const two = fromTemplate('twostory', DEFAULT_CATALOG); assert.equal(two.levels[1].elevation, 10);
 });
 t('catalog CSV round trip', () => {
@@ -125,7 +133,7 @@ t('outdoor areas: surface only, minus what sits inside, cubic yards by depth', (
   addRoom(L, rectPts(0, 0, 30, 20), { name: 'House', floorId: 'flr-lvp-oak' });
   const yard = addRoom(L, rectPts(-10, -10, 50, 40), { name: 'Yard', floorId: 'ls-sod-bermuda', wallFinishId: '' }); yard.outdoor = true;
   const bed = addRoom(L, rectPts(0, 22, 30, 3), { name: 'Bed', floorId: 'ls-mulch-black', wallFinishId: '' }); bed.outdoor = true;
-  const T = computeTakeoff(p, DEFAULT_CATALOG);
+  const T = computeTakeoff(p, OWN);
   const line = id => T.lines.find(l => l.productId === id);
   near(line('ls-sod-bermuda').qty, 2000 - 600 - 90);            // yard less the house and the bed
   near(line('ls-mulch-black').qty, Math.ceil(90 * 3 / 12 / 27 * 4) / 4);   // 90 SF at 3" = 0.83 CY -> 1 CY
@@ -151,7 +159,7 @@ t('estimate priced from a price list, R&R, own-price fallback, by room', () => {
   s.roofAccessories = {};
   addRoom(L, rectPts(0, 0, 10, 10), { name: 'Den', floorId: 'flr-lvp-oak', wallFinishId: '' });
   p.roofs.push({ id: 'r1', levelId: L.id, x: 0, y: 0, w: 10, d: 10, style: 'flat', pitch: 0, overhang: 0, materialId: 'rf-tpo' });
-  const cat = DEFAULT_CATALOG.map(x => x.id === 'rf-tpo' ? { ...x, xmCode: 'rfg tst1' } : x);   // codes are matched without case
+  const cat = OWN.map(x => x.id === 'rf-tpo' ? { ...x, xmCode: 'rfg tst1' } : x);   // codes are matched without case
   const book = { name: 'Test list', hasMaterial: true, items: priceBookFromCSV('Cat,Sel,Description,Unit,Remove,Replace,Material\nRFG,TST1,Test roof,SQ,60,310,150\n').items };
   s.xmActivity = 'rr';
   const T = computeTakeoff(p, cat, { book });
@@ -196,13 +204,13 @@ t('existing work is not priced; demolition is; an addition gets its own roof', (
   addRoom(L, rectPts(30, 0, 12, 20), { name: 'Family room', floorId: 'flr-lvp-oak' });
   [[30, 0, 42, 0], [42, 0, 42, 20], [42, 20, 30, 20]].forEach(([a, b, c, d]) => addWall(L, { x: a, y: b }, { x: c, y: d }, { exterior: true, thickness: 0.5 }));
   L.walls[1].phase = 'demo';
-  const T = computeTakeoff(p, DEFAULT_CATALOG);
+  const T = computeTakeoff(p, OWN);
   const ids = T.lines.map(l => l.productId);
   assert.ok(!ids.includes('flr-carpet')); assert.ok(ids.includes('flr-lvp-oak')); assert.ok(ids.includes('lb-demo-wall'));
   near(T.summary.newArea, 240); near(T.summary.existingArea, 600);
   applyStyle(p, 'farmhouse', { kind: 'new' }, DEFAULT_CATALOG);
   assert.equal(p.roofs.length, 1); assert.equal(p.roofs[0].phase, 'new'); near(p.roofs[0].w, 12); assert.equal(p.roofs[0].layers, 0);
-  assert.ok(!computeTakeoff(p, DEFAULT_CATALOG).lines.some(l => l.productId === 'rf-tearoff'), 'no tear-off on a new addition roof');
+  assert.ok(!computeTakeoff(p, OWN).lines.some(l => l.productId === 'rf-tearoff'), 'no tear-off on a new addition roof');
 });
 
 t('systems: a 40x30 slab, footings and wood framing from the drawing', () => {
@@ -220,12 +228,12 @@ t('systems: a 40x30 slab, footings and wood framing from the drawing', () => {
 t('systems: commercial is steel; budget adds up; existing work is not priced', () => {
   const p = fromTemplate('office4056', DEFAULT_CATALOG);
   assert.equal(structureType(p), 'steel');
-  const T = computeTakeoff(p, DEFAULT_CATALOG), A = analyzeSystems(p, DEFAULT_CATALOG, T);
+  const T = computeTakeoff(p, OWN), A = analyzeSystems(p, OWN, T);
   assert.ok(A.stat.steelTons > 1); assert.ok(A.members.some(m => m.steelPart === 'col'));
   near(A.total, A.systems.reduce((a, s) => a + s.total, 0), 1e-6);
   p.settings.includeStructure = true;
-  near(computeTakeoff(p, DEFAULT_CATALOG).totals.grand, A.total, 0.01, 'estimate with structure = Studio total');
-  assert.ok(computeTakeoff(p, DEFAULT_CATALOG).lines.some(l => l.category === 'structure'));
+  near(computeTakeoff(p, OWN).totals.grand, A.total, 0.01, 'estimate with structure = Studio total');
+  assert.ok(computeTakeoff(p, OWN).lines.some(l => l.category === 'structure'));
   p.levels.forEach(l => ['walls', 'rooms', 'items', 'openings'].forEach(k => l[k].forEach(o => { o.phase = 'existing'; }))); p.roofs.forEach(r => { r.phase = 'existing'; });
   const E = buildSystems(p, DEFAULT_CATALOG);
   assert.equal(E.lines.length, 0, 'nothing priced when it is all existing');
@@ -316,7 +324,7 @@ t('CRM links price products per PlanBuilder unit', () => {
   assert.equal(cat[0].price, 0.18); assert.equal(cat[0].labor, 1, 'an unpriceable link keeps the last price'); assert.equal(cat[1].price, 3);
   assert.equal(r.changed.length, 1); assert.equal(r.problems.length, 1);
   // a takeoff uses the CRM price
-  const P = fromTemplate('ranch', DEFAULT_CATALOG), C = JSON.parse(JSON.stringify(DEFAULT_CATALOG));
+  const P = fromTemplate('ranch', DEFAULT_CATALOG), C = JSON.parse(JSON.stringify(OWN));
   const before = computeTakeoff(P, C).totals.material;
   const used = computeTakeoff(P, C).lines.find(l => l.unit === 'SF' && l.price > 0);
   const prod = C.find(x => x.id === used.productId); prod.crm = { mat: { key: 'prod:C1' } };

@@ -124,6 +124,7 @@ export function installImport(app) {
     $('#imp-legend').hidden = k === 'model';
     $('#imp-pages').hidden = !(k === 'pdf' && S.pdf && S.pdf.numPages > 1);
     $('#imp-go').textContent = k === 'model' ? 'Place the model' : 'Create the plan';
+    $('#imp-target').options[0].textContent = app.newPlanLabel ? app.newPlanLabel() : 'In a new job';
     $('#imp-target').options[1].textContent = k === 'model' ? 'In this job' : (k === 'ifc' ? 'In this job (replaces its levels)' : 'On this level (replaces what is drawn)');
   }
   function message(html) { $('#imp-drop').hidden = true; $('#imp-work').hidden = true; const m = $('#imp-msg'); m.innerHTML = html + '<div class="row-btns"><button class="btn" id="imp-back">Choose another file</button></div>'; m.hidden = false; $('#imp-back').onclick = () => { m.hidden = true; $('#imp-drop').hidden = false; $('#imp-file').value = ''; }; }
@@ -220,7 +221,7 @@ export function installImport(app) {
   async function pickPage(i) {
     S.page = i; $('#imp-page').value = String(i);
     document.querySelectorAll('.imp-thumb').forEach(b => b.classList.toggle('on', +b.dataset.page === i));
-    await renderPdfPage(); S.dark = S.thick = undefined; detect();
+    await renderPdfPage(); S.dark = S.thick = undefined; S.guessOk = false; detect();
   }
   async function renderPdfPage() {
     const page = await S.pdf.getPage(S.page || 1), v0 = page.getViewport({ scale: 1 });
@@ -314,7 +315,7 @@ export function installImport(app) {
       if (!g) { S.plan = null; draw(); $('#imp-found').innerHTML = '<b>No walls found.</b> Try moving <em>Line darkness</em> right, or <em>Thinnest wall</em> left.'; return; }
       let ft = S.widthTyped ? parseFtIn($('#imp-width').value) : g.ft;
       if (!(ft > 0)) ft = g.ft;
-      if (!S.widthTyped) $('#imp-width').value = fmtFtIn(ft);
+      if (!S.widthTyped) { $('#imp-width').value = fmtFtIn(ft); S.guessText = $('#imp-width').value; }
       $('#imp-wguess').textContent = S.widthTyped ? '' : 'Guessed from the wall thickness – type the real width from the plan’s dimensions.';
       S.ftPerPx = ft / g.wpx;
       plan = planFromImage(S.det, S.ftPerPx, { labels: S.labels || [] });
@@ -383,6 +384,7 @@ export function installImport(app) {
   function newJob() {
     const p = fromTemplate('blank', app.catalog);
     p.name = S.name.replace(/\.[a-z0-9]+$/i, '').replace(/[_-]+/g, ' ').slice(0, 60) || 'Imported plan';
+    if (app.carryTie) app.carryTie(p);   // tied to the CRM job the open plan is tied to
     app.open(p, true);
     return p;
   }
@@ -404,6 +406,7 @@ export function installImport(app) {
   const sumText = s => `From plans: ${s.fromPlans} item${s.fromPlans === 1 ? '' : 's'} · Defaults used: ${s.defaults} item${s.defaults === 1 ? '' : 's'}` + (s.made.length ? ` · ${s.made.length} new catalog item${s.made.length > 1 ? 's' : ''} from the plans need a price (${s.made.join(', ')})` : '');
 
   async function create() {
+    if ((S.kind === 'image' || S.kind === 'pdf') && !S.widthTyped && S.guessText != null && $('#imp-width').value.trim() && $('#imp-width').value !== S.guessText) { S.widthTyped = true; build(); }   // typed a moment ago
     const target = $('#imp-target').value, make3d = $('#imp-3d').checked;
     if (S.kind === 'model') return createModel(target, make3d);
     if (S.kind === 'ifc') return createIfc(target, make3d);
@@ -412,6 +415,15 @@ export function installImport(app) {
       const raster = S.kind === 'image' || S.kind === 'pdf', w = $('#imp-width');
       app.toast(raster ? 'No walls yet — type the building’s overall width (left to right) so the picture can be measured, or pick the floor-plan page.' : 'No walls to make yet.', 7000);
       if (raster && w) w.focus();
+      return;
+    }
+    // a picture's scale that is only a guess (from the wall thickness) is never used silently: every quantity and price
+    // follows it. Say so once, with the guess; Create again uses it, typing the real width replaces it.
+    if ((S.kind === 'image' || S.kind === 'pdf') && !S.widthTyped && !S.guessOk) {
+      const w = $('#imp-width'); S.guessOk = true;
+      app.toast(`The size is only a guess (${w.value} wide, from the wall thickness). Type the building's overall width from the plan's dimensions, or press Create again to use ${w.value}.`, 9000);
+      $('#imp-wguess').textContent = '⚠ A guess: type the overall width from the plan’s dimensions (or press Create again to use it).';
+      w.focus(); w.select && w.select();
       return;
     }
     const height = parseFtIn($('#imp-height').value), phase = $('#imp-phase').value;
@@ -443,7 +455,7 @@ export function installImport(app) {
     const picked = [...document.querySelectorAll('#imp-storeys input')].filter(c => c.checked).map(c => +c.dataset.i);
     if (!wantRef && !wantPlan) { app.toast('Tick the 3D model, the plan, or both.'); return; }
     if (wantPlan && !picked.length) { app.toast('Tick at least one storey.'); return; }
-    if (target === 'level' && wantPlan && app.project.levels.some(l => l.walls.length) && !confirm('Replace the levels of this job with the IFC storeys?')) return;
+    const replacing = target === 'level' && wantPlan && app.project.levels.some(l => l.walls.length);   // no pop-up: ↶ Undo on the toast
     if (target === 'new') newJob();
     const proj = app.project, phase = $('#imp-phase').value, roof = $('#imp-roof').checked;
     let res = { walls: 0, doors: 0, windows: 0, rooms: 0, area: 0 }, sum = null;
@@ -478,7 +490,7 @@ export function installImport(app) {
     app.closeModal();
     app.commit(wantPlan ? `Imported IFC: ${res.walls} walls, ${res.doors} doors, ${res.windows} windows, ${res.rooms} rooms on ${picked.length} level${picked.length > 1 ? 's' : ''}` : 'IFC reference model added');
     app.plan.fit();
-    app.toast((wantPlan ? `IFC plan drawn: ${res.rooms} rooms, ${Math.round(res.area).toLocaleString()} SF on ${picked.length} level${picked.length > 1 ? 's' : ''}. ${sumText(sum)}.` : '') + (wantRef ? ' The IFC model shows in 3D as a reference (not priced).' : ''), 9000);
+    app.toast((wantPlan ? `IFC plan drawn: ${res.rooms} rooms, ${Math.round(res.area).toLocaleString()} SF on ${picked.length} level${picked.length > 1 ? 's' : ''}. ${sumText(sum)}.` : '') + (wantRef ? ' The IFC model shows in 3D as a reference (not priced).' : '') + (replacing ? ' The levels of this job were replaced.' : ''), 9000, replacing ? { label: '↶ Undo', run: () => app.doUndo() } : undefined);
     if (make3d || (wantRef && !wantPlan)) { if (wantPlan) app.make3D(); else { await app.setView('3d'); setTimeout(() => app.view3d && app.view3d.fitAll && app.view3d.fitAll(), 50); } }
   }
 

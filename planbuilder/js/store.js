@@ -38,7 +38,15 @@ function put(k, v) {
   catch (e) { console.warn('Save failed', e); return false; }
 }
 
-export function listProjects() { return get(K_INDEX, []).sort((a, b) => String(b.updated).localeCompare(String(a.updated))); }
+// Archived jobs stay in this browser (nothing is purged): hidden from the list, restored with one tap.
+export function listProjects(opts = {}) { return get(K_INDEX, []).filter(x => !!x.archived === !!opts.archived).sort((a, b) => String(b.updated).localeCompare(String(a.updated))); }
+export function archiveProject(id, archived = true) {
+  const idx = get(K_INDEX, []), e = idx.find(x => x.id === id); if (!e) return false;
+  if (archived) { e.archived = true; e.archivedAt = new Date().toISOString(); } else { delete e.archived; delete e.archivedAt; }
+  put(K_INDEX, idx);
+  if (archived && get(K_LAST, null) === id) { try { localStorage.removeItem(K_LAST); } catch (x) { /* ignore */ } }
+  return true;
+}
 export function loadProject(id) { const p = get(K_PRJ(id), null); return p ? normalize(p) : null; }
 export function saveProject(p) {
   if (pend) { if (pend.p.id === p.id) { const x = pend; pend = null; clearTimeout(pendT); pendT = 0; const ok = saveProject(p); if (x.done) { try { x.done(ok); } catch (e) { /* ignore */ } } return ok; } flushSave(); }
@@ -69,6 +77,8 @@ export function loadCatalog() {
 }
 export function saveCatalog(cat) { return put(K_CAT, cat); }
 export function markRemoved(id) { const r = get('pb.catalog.removed.v1', []); if (!r.includes(id)) { r.push(id); put('pb.catalog.removed.v1', r); } }
+// The catalog as it was before a reset is archived here (the last 3), never thrown away.
+export function archiveCatalog(cat) { const a = get('pb.catalog.archive.v1', []) || []; a.push({ at: new Date().toISOString(), catalog: cat }); return put('pb.catalog.archive.v1', a.slice(-3)); }
 export function resetCatalog() { try { localStorage.removeItem(K_CAT); localStorage.removeItem('pb.catalog.removed.v1'); } catch (e) { /* ignore */ } return loadCatalog(); }
 
 export function download(name, text, type = 'application/json') {
@@ -121,10 +131,13 @@ export function storageUse() {
   return { jobs, other };
 }
 // Take every job out of this browser (keeps the catalog, price lists and price memory).
+// Only jobs that are saved to the computer and unchanged since (a copy exists there): nothing is lost. Returns { out, kept }.
 export function clearAllJobs() {
-  pend = null; clearTimeout(pendT); pendT = 0;
-  listProjects().forEach(p => deleteProject(p.id));
-  try { localStorage.removeItem('pb.projects.v1'); localStorage.removeItem('pb.last.v1'); } catch (e) { /* ignore */ }
+  flushSave();
+  let out = 0, kept = 0;
+  get(K_INDEX, []).forEach(p => { if (p.savedAt && !p.dirty) { deleteProject(p.id); out++; } else kept++; });
+  if (!get(K_INDEX, []).length) { try { localStorage.removeItem('pb.last.v1'); } catch (e) { /* ignore */ } }
+  return { out, kept };
 }
 
 export function markOpened(id) { const idx = get(K_INDEX, []); const e = idx.find(x => x.id === id); if (e) { e.opened = new Date().toISOString(); put(K_INDEX, idx); } }
