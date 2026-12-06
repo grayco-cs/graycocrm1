@@ -276,6 +276,7 @@ try {
   function homeCard(){
     var home = D.querySelector('#_gcJobPick.gc-fh');
     if (home && !home.__puMo) { try { home.__puMo = new MO(function(){ try { homeCard(); head(); } catch (e) {} }); home.__puMo.observe(home, { childList: true }); } catch (e) {} }
+    if (home) { var tp0 = home.querySelector(':scope > .fh-top'); if (tp0 && !tp0.hasAttribute('data-gc-sa') && !tp0.__puSafe) { tp0.__puSafe = 1; safeUntil = Date.now() + 3000; soon(); } }   /* __GC_PATCH_FIELDSWEEP__ 2 */ /* patch FIELDSWEEP: a Field Home header drawn after the 3 s look (the Home comes sooner now) still gets below the status bar */
     var c = D.getElementById('gc-away-pushcard'); if (!c || !home) return;
     var top = home.querySelector('.fh-top'); if (top && top.nextElementSibling !== c && !(top.nextElementSibling && top.nextElementSibling.id === 'gc-pu-pills' && top.nextElementSibling.nextElementSibling === c)) top.parentNode.insertBefore(c, (top.nextElementSibling && top.nextElementSibling.id === 'gc-pu-pills') ? top.nextElementSibling.nextSibling : top.nextSibling);
     if (!c.__gcPu) { c.__gcPu = 1; c.style.margin = '8px 12px'; }

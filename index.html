@@ -54410,7 +54410,8 @@ function _gcsvArm(ms){
   if(_gcsvT) return;
   _gcsvT = (window.__GC_NATIVE_SETTIMEOUT__ || setTimeout).call(window, function(){ _gcsvT = null; try{ if(Object.keys(_gcsvBad).some(function(x){ return !_gcsvBad[x].stopped; }) && window._gcPushAll) window._gcPushAll(); }catch(e){} }, Math.max(1000, ms || 0));
 }
-function _gcsvOk(k){ if(_skSent[k]){ delete _skSent[k]; _skSave(); } if(_gcsvBad[k]){ delete _gcsvBad[k]; _skSave(); try{ console.log('[GC Sync] "'+k+'" reached the cloud after '+'a failed try.'); }catch(e){} } }
+function _gcsvOk(k){ try{ var _hv = window._gcHeavy; if(_hv && !_hv.loaded() && _hv.state().held.some(function(x){ return String(x[2]).replace(/__(chunk\d+|manifest)$/, '') === k; })) return; }catch(_he){}   /* __GC_PATCH_FIELDSWEEP__ 7 */ /* patch FIELDSWEEP: held back at start-up (STUCKFIX's own 201) — not sent, so still "not saved" until it really goes up */
+  if(_skSent[k]){ delete _skSent[k]; _skSave(); } if(_gcsvBad[k]){ delete _gcsvBad[k]; _skSave(); try{ console.log('[GC Sync] "'+k+'" reached the cloud after '+'a failed try.'); }catch(e){} } }
 function _gcsvFail(k, why){
   var st = 0; try{ st = sbWrite.lastStatus || 0; }catch(e){}
   var prev = _gcsvBad[k] || {}, now = Date.now();
@@ -66011,6 +66012,7 @@ console.log('[GC] Register writes land once per burst; reads see the newest valu
   // ---- cloud sync via gc_kv (same pattern as office tasks) ----
   // Sync through the SAME table the whole CRM uses: app_data, with the live creds in localStorage.
   function sbCreds(){ return { u:(localStorage.getItem('grayco_sb_url')||SB), k:(localStorage.getItem('grayco_sb_key')||SBKEY) }; }
+  var _jmVer=0;   /* patch FIELDSWEEP: checks left after my send */
   function pushMsgs(){
     var payload=JSON.stringify(getMsgs());
     var cr=sbCreds(); if(!cr.k) return;
@@ -66029,7 +66031,7 @@ console.log('[GC] Register writes land once per burst; reads see the newest valu
       fetch(cr.u.replace(/\/$/,'')+'/rest/v1/gc_kv?on_conflict=key',{ method:'POST',
         headers:{'apikey':cr.k,'Authorization':'Bearer '+cr.k,'Content-Type':'application/json','Prefer':'resolution=merge-duplicates,return=minimal'},
         body:JSON.stringify({key:MSG_KEY, value:payload, updated_at:new Date().toISOString()}) })
-        .then(function(r){ if(!r || !r.ok) _failed('HTTP '+(r && r.status)); }, function(e){ _failed(String(e && e.message || e)); });
+        .then(function(r){ if(!r || !r.ok) _failed('HTTP '+(r && r.status)); else if(_jmVer>0){ _jmVer--; setTimeout(function(){ pullMsgs(); }, 1200+Math.floor(Math.random()*1800)); } }, function(e){ _failed(String(e && e.message || e)); });   /* __GC_PATCH_FIELDSWEEP__ 6 */ /* patch FIELDSWEEP: a sent message is looked for in the cloud a moment later — another person's send at the same moment (read before mine was there) wrote over it; the read puts it back (up to 3 times) */
     }catch(e){ _failed(String(e && e.message || e)); }
   }
   function pullMsgs(cb){
@@ -66052,7 +66054,7 @@ console.log('[GC] Register writes land once per burst; reads see the newest valu
           } else if(Array.isArray(rows)&&!rows.length){
             try{ var _me2=myId(); _unsent=getMsgs().some(function(m){ return m&&m.id&&m.authorId===_me2; }); }catch(e){}
           }
-          if(_unsent && !(cb && cb.__pushes)) pushMsgs();
+          if(_unsent && !(cb && cb.__pushes)) pushMsgs(); else if(!_unsent && !(cb && cb.__pushes)) _jmVer=0;   /* patch FIELDSWEEP: all of mine are there — no more checks */
           if(cb)cb();
         }).catch(function(){ if(cb)cb(); });
     }catch(e){ if(cb)cb(); }
@@ -66096,6 +66098,7 @@ console.log('[GC] Register writes land once per burst; reads see the newest valu
       if(!merged.some(function(m){return m&&m.id===newMsg.id;})) merged.push(newMsg);
       setMsgs(merged); pushMsgs();
     }; _afterPull.__pushes=true;   /* FIELDFIX3: this pull is followed by its own push */
+    _jmVer=3;   /* patch FIELDSWEEP: and checked after it (see pushMsgs) */
     pullMsgs(_afterPull);
     try{ if(window._gcJobMsgNotify) window._gcJobMsgNotify(newMsg); }catch(e){}   /* patch JOBMSG: a push + a text for the people told */
     return newMsg;   /* patch JOBMENTION */
@@ -80253,7 +80256,7 @@ window._gcApproveInvoice = function(invId, who, isAdmin){
   setInterval(function(){ if(isField()){ buildTabs(); } else { var t=document.getElementById('_gcAppTabs'); if(t) t.remove(); var h=document.getElementById('_gcFieldHomeOv'); if(h) h.remove(); } }, 1200);
   setInterval(tagSheets,15000);
   var _was=false;
-  setInterval(function(){ var f=isField(); if(f&&!_was){ injectCSS(); buildTabs(); setTimeout(window._gcFieldHome,250); } _was=f; }, 1000);
+  setInterval(function(){ var f=isField(); if(f&&!_was){ injectCSS(); buildTabs(); setTimeout(function(){ if(!isField()||document.querySelector('#_gcJobPick,#_gcJobDash')) return; window._gcFieldHome(); },250); } _was=f; }, 1000);   /* __GC_PATCH_FIELDSWEEP__ 1 */ /* patch FIELDSWEEP: not over the Home / job list / job page already on the screen (an "All jobs" tapped right after Field turned on stayed) */
   setTimeout(function(){ if(isField()){ injectCSS(); buildTabs(); } }, 1500);
 
   console.log('[GC] Field App (simple, field-only) loaded.');
@@ -222190,6 +222193,9 @@ function css(){
     '.gc-fs-jmore{display:block;width:100%;min-height:52px;margin:4px 0 10px;border:1px dashed #9ca3af;border-radius:14px;background:#fff;color:#374151;font:800 16px Inter,Arial,sans-serif;cursor:pointer}',
     /* my phone screens */
     '.gc-fs-sheet.top{z-index:2147483250}.gc-fs-sheet{position:fixed;inset:0;z-index:2147483200;background:rgba(17,24,39,.35);display:flex;justify-content:center;font:15px Inter,-apple-system,Arial,sans-serif;color:#111827}',
+    /* FIELDSWEEP: on the admin's phone a sheet (☑ To-dos, 🧲 Leads, 📄 Documents …) stops above the bottom bar — the bar stays there and
+       tappable and the sheet's last button is not under it, as for every other screen on the admin's phone (PHONEUI). A PM's sheets as before. */
+    'html.gc-fs-ph:not(.gc-fs-pm) .gc-fs-sheet{bottom:var(--gc-fs-bar,72px)}',
     '.gc-fs-sheet *{box-sizing:border-box}.gc-fs-sheet .in{background:#fff;width:100%;max-width:560px;height:100%;display:flex;flex-direction:column}',
     '.gc-fs-sheet .hd{flex:0 0 auto;display:flex;align-items:center;gap:8px;padding:calc(8px + env(safe-area-inset-top,0px)) 12px 8px;border-bottom:1px solid #e5e7eb}.gc-fs-sheet .hd h3{flex:1;min-width:0;margin:0;font-size:18px;overflow-wrap:anywhere}',
     '.gc-fs-sheet .x{min-width:48px;min-height:48px;border:1px solid #d1d5db;border-radius:12px;background:#fff;font-size:20px;color:#111827;cursor:pointer}',
@@ -260340,6 +260346,12 @@ function sweep(){
     if (/can.t make it|hours on site|invoice/i.test(t)) continue;
     el.setAttribute('data-gc1099-hid', el.style.display || '-'); el.style.display = 'none';
   }
+  /* patch FIELDSWEEP: a 💎 menu heading about pay (Pay & Commissions) goes too when every item under it is hidden */   /* __GC_PATCH_FIELDSWEEP__ 5 */
+  Array.prototype.forEach.call(D.querySelectorAll('.gc-hub-sec'), function(h){
+    if (h.hasAttribute('data-gc1099-hid') || !PAY_RX.test(s(h.textContent))) return;
+    for (var n = h.nextElementSibling; n && !n.classList.contains('gc-hub-sec'); n = n.nextElementSibling) if (n.style.display !== 'none') return;
+    h.setAttribute('data-gc1099-hid', h.style.display || '-'); h.style.display = 'none';
+  });
   /* a "PENDING PAY" figure on the desk dashboard (the tile around the label) — every 4th tick (a phone's lighter) */
   if ((SWN = (SWN + 1) % 4) !== 1) return;
   var tiles = D.querySelectorAll('#root div');
@@ -267472,6 +267484,7 @@ try {
   function homeCard(){
     var home = D.querySelector('#_gcJobPick.gc-fh');
     if (home && !home.__puMo) { try { home.__puMo = new MO(function(){ try { homeCard(); head(); } catch (e) {} }); home.__puMo.observe(home, { childList: true }); } catch (e) {} }
+    if (home) { var tp0 = home.querySelector(':scope > .fh-top'); if (tp0 && !tp0.hasAttribute('data-gc-sa') && !tp0.__puSafe) { tp0.__puSafe = 1; safeUntil = Date.now() + 3000; soon(); } }   /* __GC_PATCH_FIELDSWEEP__ 2 */ /* patch FIELDSWEEP: a Field Home header drawn after the 3 s look (the Home comes sooner now) still gets below the status bar */
     var c = D.getElementById('gc-away-pushcard'); if (!c || !home) return;
     var top = home.querySelector('.fh-top'); if (top && top.nextElementSibling !== c && !(top.nextElementSibling && top.nextElementSibling.id === 'gc-pu-pills' && top.nextElementSibling.nextElementSibling === c)) top.parentNode.insertBefore(c, (top.nextElementSibling && top.nextElementSibling.id === 'gc-pu-pills') ? top.nextElementSibling.nextSibling : top.nextSibling);
     if (!c.__gcPu) { c.__gcPu = 1; c.style.margin = '8px 12px'; }
@@ -282299,6 +282312,7 @@ D.addEventListener('click', function(ev){
      the way to see it); a form that is a file (the environmental Word forms) opens and downloads as that file */
   if (a === 'open') { b.disabled = true; openDoc(pid, k, d).then(function(ok){ b.disabled = false; if (!ok) flash(h, 'That paper could not be opened on this computer.'); }); return; }
   if (a === 'dl' && d && d.href) { b.disabled = true; fileDl(d).then(function(ok){ b.disabled = false; if (!ok) flash(h, 'That form could not be downloaded — use 👁 Open.'); }); return; }
+  if (a === 'pr' && d && (D.documentElement.classList.contains('_fieldmode') || (W.innerWidth || 9999) <= 600)) { b.disabled = true; openDoc(pid, k, d).then(function(ok){ b.disabled = false; if (!ok) flash(h, (d.name || 'That paper') + ' could not be opened here — reload and try again.'); }); return; }   /* __GC_PATCH_FIELDSWEEP__ 3 */ /* patch FIELDSWEEP: on a phone 🖨 Print opens the paper in the CRM's viewer (its 🖨 Print / 📤 Share a tap away) — a hidden print frame showed nothing */
   if (a === 'dl' || a === 'pr') { b.disabled = true; make(pid, id).then(function(html){ b.disabled = false; if (!html) { flash(h, (d ? d.name : 'That paper') + ' could not be made here (its template did not load on this screen) — open it from 📄 Forms & Documents, or reload and try again.'); return; }   /* patch FIELDPASTE: say what to do */ if (a === 'dl') download(html, fileName(k, d ? d.name : id)); else print(html, d ? d.name : id); }); return; }
   if (a === 'dlall' || a === 'prall') { b.disabled = true; makeAll(pid).then(function(html){ b.disabled = false; if (a === 'dlall') download(html, fileName(k, 'Paperwork')); else print(html, 'Paperwork'); }); return; }
   if (a === 'post') { b.disabled = true; post(pid, k.est.id, { force: true }).then(function(r){ if (!r.ok) flash(h, r.why || r.error || 'Could not post it — try again.'); }); }

@@ -334,6 +334,12 @@ function sweep(){
     if (/can.t make it|hours on site|invoice/i.test(t)) continue;
     el.setAttribute('data-gc1099-hid', el.style.display || '-'); el.style.display = 'none';
   }
+  /* patch FIELDSWEEP: a 💎 menu heading about pay (Pay & Commissions) goes too when every item under it is hidden */   /* __GC_PATCH_FIELDSWEEP__ 5 */
+  Array.prototype.forEach.call(D.querySelectorAll('.gc-hub-sec'), function(h){
+    if (h.hasAttribute('data-gc1099-hid') || !PAY_RX.test(s(h.textContent))) return;
+    for (var n = h.nextElementSibling; n && !n.classList.contains('gc-hub-sec'); n = n.nextElementSibling) if (n.style.display !== 'none') return;
+    h.setAttribute('data-gc1099-hid', h.style.display || '-'); h.style.display = 'none';
+  });
   /* a "PENDING PAY" figure on the desk dashboard (the tile around the label) — every 4th tick (a phone's lighter) */
   if ((SWN = (SWN + 1) % 4) !== 1) return;
   var tiles = D.querySelectorAll('#root div');
