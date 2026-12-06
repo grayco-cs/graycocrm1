@@ -43,6 +43,7 @@ export class View3D {
   constructor(container, app) {
     this.el = container; this.app = app;
     this.renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+    this.renderer.debug.checkShaderErrors = false;   // pbfix: no blocking read-back of every shader's log (it made the first 3D / Studio draw wait for each compile)
     this.quality = detectQuality(this.renderer);
     this.fullRatio = Math.min(this.quality === 'low' ? 1.5 : 2, window.devicePixelRatio || 1);
     this.renderer.setPixelRatio(this.fullRatio);

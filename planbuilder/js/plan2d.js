@@ -49,9 +49,13 @@ export class Plan2D {
     this.project.levels.forEach(l => { l.walls.forEach(w => pts.push(w.a, w.b)); l.rooms.forEach(r => pts.push(...r.points)); });
     if (!pts.length) { this.view = { scale: 14, ox: this.w / 2 - 20 * 14, oy: this.h / 2 - 15 * 14 }; this.draw(); return; }
     const b = bbox(pts), pad = 60;
-    const s = Math.min((this.w - pad * 2) / Math.max(b.w, 5), (this.h - pad * 2) / Math.max(b.h, 5));
+    // pbfix: keep the plan clear of the zoom buttons on its right edge (plus a finger's width): on a phone the building's
+    // corner sat right beside them, and a tap there went to "Zoom out" (the browser moves a tap onto a button next to it)
+    const zb = this.cv.parentElement && this.cv.parentElement.querySelector('.plan-btns');
+    const padR = zb && zb.offsetWidth ? Math.max(pad, zb.offsetWidth + 12 + 30) : pad;
+    const s = Math.min((this.w - pad - padR) / Math.max(b.w, 5), (this.h - pad * 2) / Math.max(b.h, 5));
     this.view.scale = Math.max(2, Math.min(80, s));
-    this.view.ox = this.w / 2 - (b.x + b.w / 2) * this.view.scale;
+    this.view.ox = (pad + this.w - padR) / 2 - (b.x + b.w / 2) * this.view.scale;
     this.view.oy = this.h / 2 - (b.y + b.h / 2) * this.view.scale;
     this.draw();
   }
@@ -188,6 +192,9 @@ export class Plan2D {
   onDown(e) {
     this.cv.setPointerCapture(e.pointerId);
     const P = this._pos(e);
+    // pbfix: the first finger of a new touch is "primary": any pointer still listed is stale (its pointerup went elsewhere),
+    // and was making the next single tap look like a two-finger pinch (the measure tool's second tap did nothing)
+    if (e.isPrimary) { this.pointers.clear(); this.pinch = null; }
     this.pointers.set(e.pointerId, { x: P.sx, y: P.sy });
     if (this.pointers.size === 2) { // pinch start
       const [a, b] = [...this.pointers.values()];
