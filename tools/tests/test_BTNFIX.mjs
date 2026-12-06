@@ -14,7 +14,8 @@
 //      8  Materials & SDS on Construction → 💧 Mitigation → "‹ Back to Construction" takes you back.
 //      9  📑 Paperwork by job type (phone size): no paper's form picker sits under the button row.
 //   C. a PM on an iPhone, his own jobs:
-//      10 ✏️ Job info → 💾 Save job info: saves through _gcxPatchJob, says "✓ Saved" (also with nothing changed).
+//      10 ✏️ Edit job info (FIELDSIMPLE phone job page) → 💾 Save: saves through _gcAut.saveProject, says "✓ Saved on the job.";
+//         with nothing changed it says "Nothing changed." (no save); the desk's ✏️ Job info tile is not shown on the phone.
 //      11 📄 Documents → ＋ Add a required paper → 📁 Upload opens the file picker.
 //      12 📅 Schedule → ＋ Add inspection → 🏛 City permit checklist opens on top.
 //      13 Customer portal with no portal yet → 👁 Customer view says why there is nothing to see.
@@ -210,20 +211,24 @@ try {
   await H.waitFor(P, () => !!window._gcJobInfo && !!document.querySelector('#_gcJobPick') && (window._crm && window._crm.projects || []).length >= 3, null, 45000); await sleep(1500);
   const dash = async pid => { await P.ev(id => { document.querySelectorAll('.gcji-page,._gcSheetOv,.gcfp-sheet,#_gcJobDash,#gc-xr-sheet,.gi2-ov,.gcx10-ov,#gcpe').forEach(o => o.remove()); window._gcJobDashboard(id); }, pid); return H.waitFor(P, () => !!document.querySelector('#_gcJobDash .gcfp-grid[data-ji-all]'), null, 15000); };
 
-  // 10 · ✏️ Job info → 💾 Save job info
-  await P.ev(() => { window.__btnPx = []; const f = window._gcxPatchJob; window._gcxPatchJob = function(pid, patch, why){ window.__btnPx.push({ pid, patch, why }); return f.apply(this, arguments); }; });
+  // 10 · ✏️ Edit job info → 💾 Save — FIELDSIMPLE 34bc2fc / r131 7aed324 (owner 12/5): on the PM's phone the job page carries the job's
+  //      info with "✏️ Edit job info" (a phone sheet saved through _gcAut.saveProject); the desk's ✏️ Job info tile is hidden there.
+  await P.ev(() => { window.__btnPx = []; const A = window._gcAut, f = A && A.saveProject; if (f) A.saveProject = function(pid, fn){ const r = f.apply(this, arguments); window.__btnPx.push({ pid, r: !!r }); return r; }; });
   ok(!!(await dash('P1')), '10 the PM\'s own job page opens');
-  await tap(P, '#_gcJobDash .gcfp-grid [data-fn="info"]');
-  ok(!!(await H.waitFor(P, () => !!document.querySelector('.gcji-page[data-ji="info"] .gcji-form [data-ji-a="save"]'), null, 8000)), '10 ✏️ Job info: the PM has 💾 Save job info on his own job (not a permission problem)');
-  let sv = await tap(P, '.gcji-form [data-ji-a="save"]');
-  const said0 = await until(() => P.ev(() => (document.querySelector('.gcji-form [data-ji-err]') || {}).innerText || ''), 6000);
-  ok(sv && sv.hit && /✓ Saved/.test(said0 || ''), '10 nothing changed: it still says "✓ Saved" right above the button', { sv, said0 });
-  await P.ev(() => { const t = document.querySelector('.gcji-form [data-f="notes"]'); t.value = 'Cabinets on Monday (PM)'; t.dispatchEvent(new Event('input', { bubbles: true })); });
-  await P.ev(() => { const e = document.querySelector('.gcji-form [data-ji-err]'); if (e) e.textContent = ''; });
-  sv = await tap(P, '.gcji-form [data-ji-a="save"]');
-  const said1 = await until(() => P.ev(() => { const t = (document.querySelector('.gcji-form [data-ji-err]') || {}).innerText || ''; return /Saved/.test(t) ? t : ''; }), 8000);
+  const oldTile = await P.ev(() => { const t = document.querySelector('#_gcJobDash .gcfp-grid>[data-fn="info"]'); return !!t && t.getClientRects().length > 0; });
+  ok(!oldTile, '10 FIELDSIMPLE: the desk\'s ✏️ Job info tile is not shown on the PM\'s phone', { oldTile });
+  const ed10 = await until(() => aim(P, '[data-fs-j="edit"]'), 10000);
+  if (ed10) await tap(P, '[data-fs-j="edit"]');
+  ok(!!ed10 && !!(await H.waitFor(P, () => !!document.querySelector('[data-fs-edit="P1"] [data-fs-save]'), null, 8000)), '10 ✏️ Edit job info: the PM has 💾 Save on his own job (not a permission problem)', { ed10 });
+  let sv = await tap(P, '[data-fs-edit="P1"] [data-fs-save]');
+  const said0 = await until(() => P.ev(() => (document.querySelector('[data-fs-edit="P1"] [data-fs-st]') || {}).innerText || ''), 6000);
+  ok(sv && sv.hit && /^Nothing changed\.$/.test((said0 || '').trim()) && !(await P.ev(() => window.__btnPx.length)), '10 nothing changed: it says "Nothing changed." right above the button (no save)', { sv, said0 });
+  await P.ev(() => { const t = document.querySelector('[data-fs-edit="P1"] [data-fs-f="notes"]'); t.value = 'Cabinets on Monday (PM)'; t.dispatchEvent(new Event('input', { bubbles: true })); });
+  sv = await tap(P, '[data-fs-edit="P1"] [data-fs-save]');
+  const said1 = await until(() => P.ev(() => { const t = (document.querySelector('[data-fs-edit="P1"] [data-fs-st]') || {}).innerText || ''; return /Saved/.test(t) ? t : ''; }), 8000);
   const px = await P.ev(() => window.__btnPx);
-  ok(/✓ Saved — the office sees it/.test(said1 || '') && px.some(x => x.pid === 'P1' && x.patch && x.patch.notes === 'Cabinets on Monday (PM)'), '10 an edit: saved through _gcxPatchJob and "✓ Saved — the office sees it on the desk"', { said1, px });
+  const loc10 = await P.ev(() => ((window._crm.projects || []).find(x => x.id === 'P1') || {}).notes || '');
+  ok(sv && sv.hit && /✓ Saved on the job/.test(said1 || '') && px.some(x => x.pid === 'P1' && x.r) && loc10 === 'Cabinets on Monday (PM)', '10 an edit: saved through _gcAut.saveProject and "✓ Saved on the job."', { said1, px, loc10 });
   ok(!!(await until(() => cproj('P1').notes === 'Cabinets on Monday (PM)', 90000)), '10 … and it reaches the cloud', { cloud: cproj('P1').notes, unsent: await P.ev(() => window._gcUnsent ? window._gcUnsent() : null).catch(() => null) });
 
   // 11 · 📄 Documents → ＋ Add a required paper → 📁 Upload
@@ -239,17 +244,26 @@ try {
 
   // 12 · 📅 Schedule → ＋ Add inspection → 🏛 City permit checklist
   await dash('P1');
-  await tap(P, '#_gcJobDash [data-fp="sched"]');
-  const ai = await until(() => aim(P, '.gcji-page [data-ji-a="insp"]'), 8000);
+  /* FIELDSIMPLE 34bc2fc: on the PM's phone the job page's 📅 Schedule button (data-fs-j) opens the job's schedule (the desk tile is hidden) */
+  await until(() => aim(P, '#_gcJobDash [data-fs-j="sched"]'), 10000);
+  await tap(P, '#_gcJobDash [data-fs-j="sched"]');
+  const ai = await until(() => aim(P, '.gcji-page [data-ji-a="insp"]'), 12000);
   if (ai) await tap(P, '.gcji-page [data-ji-a="insp"]');
   const cityB = await until(() => aim(P, '#gi2-panel [data-gi2-a="city"]'), 8000);
   ok(!!ai && !!cityB, '12 ＋ Add inspection opens the inspections panel with "🏛 City permit checklist"', { ai, cityB });
   if (cityB) {
     await tap(P, '#gi2-panel [data-gi2-a="city"]'); await sleep(1200);
-    const t12 = await topAt(P, '.gcx10-ov .gcx10-card h2');
-    ok(t12.on, '12 🏛 City permit checklist opens on top (it opened under the inspections panel)', t12);
-    await tap(P, '.gcx10-ov .gcx10-x'); await sleep(500);
-    ok(await P.ev(() => !document.querySelector('.gcx10-ov') && !!document.getElementById('gi2-panel')), '12 … its Close goes back to the inspections panel');
+    /* PHONEUI2 90c3e98 (owner 11/19, merged with BTNFIX in e0c6afe): on a phone every panel is a full-screen app page with one
+       header (‹ Back · title); the card's own title and Close step aside under it. So "on top" = what is at the top of the
+       checklist is the checklist itself (its header), and it sits above the inspections panel; ‹ Back is its Close. */
+    const t12 = await P.ev(() => { const ov = document.querySelector('.gcx10-ov'), gi = document.getElementById('gi2-panel'); if (!ov) return { ov: false };
+      const hd = ov.querySelector(':scope > .gc-pu-bar') || ov.querySelector('.gcx10-card h2'), r = hd.getBoundingClientRect(), h = document.elementFromPoint(r.left + r.width / 2, r.top + Math.min(r.height / 2, 40));
+      const zo = parseInt(getComputedStyle(ov).zIndex, 10) || 0, zg = gi ? parseInt(getComputedStyle(gi).zIndex, 10) || 0 : -1;
+      return { ov: true, on: !!h && ov.contains(h), by: h ? (h.className || h.tagName) + '' : '', title: (hd.innerText || '').trim().slice(0, 60), zo, zg, above: zo > zg }; });
+    ok(t12.on && t12.above && /City permit|permit/i.test(t12.title), '12 🏛 City permit checklist opens on top (it opened under the inspections panel)', t12);
+    const back12 = await aim(P, '.gcx10-ov .gc-pu-bar .gc-pu-back') ? '.gcx10-ov .gc-pu-bar .gc-pu-back' : '.gcx10-ov .gcx10-x';
+    const tb12 = await tap(P, back12); await sleep(800);
+    ok(await P.ev(() => !document.querySelector('.gcx10-ov') && !!document.getElementById('gi2-panel')), '12 … its Close (‹ Back on the phone) goes back to the inspections panel', { back12, tb12 });
   }
 
   // 13 · Customer portal with no portal → 👁 Customer view
@@ -261,15 +275,23 @@ try {
   await P.ev(() => window._gcPortalEd.close());
 
   // 14 · Job messages → Send text with an empty box
+  /* FIELDSIMPLE2 7bea185 (owner 12/5): on the PM's phone Job messages opens the simple team thread first; its
+     "📱 Text the customer…" opens the full Job messages with the 📱 Text them bar */
   await P.ev(() => window._gcOpenJobMessages('P1'));
+  const mf = await until(() => aim(P, '[data-fs-msg="P1"] [data-fs-msgfull]'), 8000);
+  ok(!!mf, '14 Job messages on the PM phone: the team thread with "📱 Text the customer…"', mf);
+  if (mf) await tap(P, '[data-fs-msg="P1"] [data-fs-msgfull]');
   const sb = await until(() => aim(P, '.gctx-bar .gctx-send'), 8000);
   if (sb) {
     await P.ev(() => { const m = document.querySelector('.gctx-bar .gctx-msg'); m.value = ''; m.dispatchEvent(new Event('input', { bubbles: true })); });
-    await tap(P, '.gctx-bar .gctx-send'); await sleep(400);
+    await tap(P, '.gctx-bar .gctx-send');
+    await until(() => P.ev(() => /Type a message first/.test((document.querySelector('.gctx-bar .gctx-err') || {}).textContent || '')), 3000);
     const t14 = await P.ev(() => { const e = document.querySelector('.gctx-bar .gctx-err'); if (!e) return null; const r = e.getBoundingClientRect(); return { t: e.innerText, vis: r.height > 0, focus: document.activeElement && document.activeElement.classList.contains('gctx-msg') }; });
     ok(sb.hit && t14 && /Type a message first/.test(t14.t) && t14.vis, '14 Send text with an empty box: "Type a message first." in the bar', { sb, t14 });
-  } else ok(false, '14 the 📱 Text them bar is on Job messages');
-  const jmX = await aim(P, 'button', '^Close$'); if (jmX) await tap(P, 'button', '^Close$'); await sleep(600);   /* Job messages' own Close */
+  } else ok(false, '14 the 📱 Text them bar is on Job messages', await P.ev(() => { const b = document.querySelector('.gctx-bar'), x = document.querySelector('.gctx-bar .gctx-send'); const r = x && x.getBoundingClientRect(); return { bar: !!b, barHtml: b ? b.innerHTML.slice(0, 300) : '', send: !!x, rect: r && [r.width, r.height, r.top], st: x ? getComputedStyle(x).display + '/' + getComputedStyle(x).visibility : '' }; }));
+  /* Job messages' own Close; on the phone (PHONEUI2 90c3e98) it steps aside for the page header's ‹ Back, which taps it */
+  const jmX = await aim(P, 'button', '^Close$'); if (jmX) await tap(P, 'button', '^Close$'); else if (await aim(P, '#_gcJobMsgOv .gc-pu-back')) await tap(P, '#_gcJobMsgOv .gc-pu-back'); await sleep(600);
+  ok(await P.ev(() => !document.querySelector('.gctx-bar')), '14 … Job messages closes (its Close / ‹ Back)');
 
   // 15 · ☰ More → 🔍 Search; 🆘 Report a problem → My reports
   await P.ev(() => document.querySelectorAll('.gcji-page,#gcpe,.gc-fh-sheet,._gcSheetOv').forEach(o => o.remove())); await sleep(500);
