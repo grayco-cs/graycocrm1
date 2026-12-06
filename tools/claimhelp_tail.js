@@ -451,7 +451,10 @@ function paintBars(force){
     var show = !!p && insuranceType(p);
     if (!show) { if (mine) mine.remove(); return; }
     if (mine && mine.getAttribute('data-pid') !== String(pid)) { mine.remove(); mine = null; }
-    if (!mine) { mine = buildBar(String(pid), c.hasAttribute('data-field')); anchor.parentNode.insertBefore(mine, anchor.nextSibling); force = true; }
+    if (!mine) { /* CLAIMBARMOVE */ var fld = c.hasAttribute('data-field'), old = null;
+      Array.prototype.forEach.call(anchor.parentNode.children, function(x){ if (!old && x.classList && x.classList.contains('gcch-bar') && x.getAttribute('data-pid') === String(pid) && x.hasAttribute('data-field') === fld) old = x; });
+      if (old) mine = old; else { mine = buildBar(String(pid), fld); force = true; }
+      anchor.parentNode.insertBefore(mine, anchor.nextSibling); }
     paintBar(mine, p, force);
   });
   Array.prototype.forEach.call(D.querySelectorAll('.gcch-bar'), function(el){
