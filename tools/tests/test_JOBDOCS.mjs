@@ -32,7 +32,9 @@ cset('projects', [
   J('PPLAIN', { name: 'Demo plain', type: 'Kitchen', address: '44 Demo St' }),
   J('POLD', { name: 'Demo older water job', type: 'Water Damage', companyId: 'mitigation', createdAt: old, updatedAt: old })]);
 const QUEUED = [], SIGNREQ = [];
-onFn('portal', ({ body }) => { if (body && body.action === 'approval') { QUEUED.push(body); return { ok: true, id: 'AP' + QUEUED.length }; } return { ok: true }; });
+/* an approval QUEUED (anything but the read-only "auto_cfg" — the ⚙ Automations panel reads its switches through the same action) */
+const READ_OPS = ['auto_cfg'];
+onFn('portal', ({ body }) => { if (body && body.action === 'approval') { if (READ_OPS.includes(body.op)) return { ok: true }; QUEUED.push(body); return { ok: true, id: 'AP' + QUEUED.length }; } return { ok: true }; });
 onFn('portal-sign', ({ body }) => { if (body && body.action === 'list') return { ok: true, items: [] }; SIGNREQ.push(body); return { ok: false, error: 'test: no portal' }; });   /* DOCAUTO's own background send never lands (keeps this test about JOBDOCS) */
 const A = await computer('wjohnson@grayco-cs.com', { build: BUILD });
 await signIn(A, 'wjohnson@grayco-cs.com', 20000);
