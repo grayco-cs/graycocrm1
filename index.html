@@ -183893,7 +183893,9 @@ function mount(){
     a.parentElement.insertBefore(hub, a); HUB_SIG = '';
     bind(hub);
   }
-  var pw = pipelineWrap() || (a.id !== 'gc-la-set' ? a : null); if (pw && !pw.classList.contains('gcl-classic-body')) pw.classList.add('gcl-classic-body');
+  var rpw = pipelineWrap(), pw = rpw || (!a.id ? a : null); if (pw && pw.contains(hub)) pw = null;   /* __GC_PATCH_LEADHIDE__ */
+  if (pw && !pw.classList.contains('gcl-classic-body')) pw.classList.add('gcl-classic-body');
+  [].forEach.call(D.querySelectorAll('.gcl-classic-body'), function(x){ if (x !== pw && (rpw || x.contains(hub) || x.id)) x.classList.remove('gcl-classic-body'); });   /* patch LEADHIDE: an older mark (React reused the block) comes off */
   D.body.classList.toggle('gcl-noclassic', !UI.classic && !D.documentElement.classList.contains('gcl-classic-ok'));   /* patch HOT2b: the admin's "old table" link (or a hub failure) shows it */
   var ae = D.activeElement, typing = ae && hub.contains(ae) && /INPUT|SELECT|TEXTAREA/.test(ae.tagName);
   if (typing && !FORCE) return;   /* never redraw under a typing hand (only a control of the hub itself asks for it) */
