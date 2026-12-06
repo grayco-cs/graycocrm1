@@ -123,10 +123,10 @@ export class View3D {
     const grid = new THREE.GridHelper(600, 120, 0x39e1ff, 0x1d5f8f); grid.position.y = -FLOOR_DEPTH - 0.01; grid.material.transparent = true; grid.material.opacity = 0.0;
     this.grid = grid; this.scene.add(grid);
     // the editing stage: dark floor with a fine blueprint grid
-    const dg = new THREE.Mesh(new THREE.PlaneGeometry(2000, 2000), new THREE.MeshStandardMaterial({ color: '#161b22', roughness: 0.95, metalness: 0 }));
+    const dg = new THREE.Mesh(new THREE.PlaneGeometry(2000, 2000), new THREE.MeshStandardMaterial({ color: '#07080a', roughness: 0.95, metalness: 0 }));
     dg.rotation.x = -Math.PI / 2; dg.position.y = -FLOOR_DEPTH - 0.02; dg.receiveShadow = true; dg.userData.ground = true;
     this.darkGround = dg; this.scene.add(dg);
-    const eg = new THREE.GridHelper(400, 80, 0x4a6a8f, 0x24364c); eg.position.y = -FLOOR_DEPTH - 0.012; eg.material.transparent = true; eg.material.opacity = 0.55; eg.material.depthWrite = false;
+    const eg = new THREE.GridHelper(400, 80, 0x19e6c1, 0x3a4652); eg.position.y = -FLOOR_DEPTH - 0.012; eg.material.transparent = true; eg.material.opacity = 0.55; eg.material.depthWrite = false;
     this.editGrid = eg; this.scene.add(eg);
   }
 
@@ -145,8 +145,8 @@ export class View3D {
     this.ground.visible = sky;
     this.darkGround.visible = !sky && !holo && !studio;   // Studio's Finished look turns it on (studio3d)
     this.editGrid.visible = !sky && !holo && !studio;
-    this.scene.background = sky || holo ? null : new THREE.Color(studio ? '#0b0d11' : '#0f1319');
-    this.scene.fog.color.set(sky ? '#d9e4ee' : holo ? '#06101f' : studio ? '#0b0d11' : '#0f1319');
+    this.scene.background = sky || holo ? null : new THREE.Color('#0b0d10');
+    this.scene.fog.color.set(sky ? '#d9e4ee' : holo ? '#06101f' : '#0b0d10');
     this.scene.fog.near = sky ? 260 : 400; this.scene.fog.far = sky ? 1400 : 1600;
     this.hemi.color.set(sky ? 0xe4eefc : 0xe6ecf5); this.hemi.groundColor.set(sky ? 0x4f5a44 : 0x3a3f46); this.hemi.intensity = sky ? 0.62 : 0.85;
     this.sun.intensity = sky ? 2.15 : 2.2; this.renderer.toneMappingExposure = sky ? 0.95 : 1.0;

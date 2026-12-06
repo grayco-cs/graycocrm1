@@ -642,6 +642,7 @@ export class Plan2D {
       if (isSel || isHover) {
         const poly = this.wallPoly(w).map(p => this.toScreen(p));
         c.beginPath(); poly.forEach((p, i) => i ? c.lineTo(p.x, p.y) : c.moveTo(p.x, p.y)); c.closePath();
+        if (isSel) { c.strokeStyle = C.sel; c.globalAlpha = 0.22; c.lineWidth = 8; c.stroke(); c.globalAlpha = 1; }   // selection glow: a wide soft stroke (no canvas blur filters)
         c.strokeStyle = C.sel; c.lineWidth = isSel ? 2.5 : 1.5; c.stroke();
         if (isSel) { this.handle(w.a); this.handle(w.b); }
       }
