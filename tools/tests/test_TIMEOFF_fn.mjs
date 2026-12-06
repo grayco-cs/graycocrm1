@@ -9,6 +9,12 @@ const html = fs.readFileSync(path.join(dir, 'index.html'), 'utf8');
 const m = /<script id="gc-patch-timeoff">([\s\S]*?)<\/script>/.exec(html);
 let pass = 0, fail = 0; const ok = (c, msg, info) => { if (c) { pass++; console.log('  ✓ ' + msg); } else { fail++; console.log('  ✗ FAIL ' + msg + (info !== undefined ? '  ' + JSON.stringify(info).slice(0, 500) : '')); } };
 ok(!!m, 'the TIMEOFF module is in index.html'); if (!m) process.exit(1);
+/* a weekday 10 AM Central clock (Mon Dec 7 2026 16:00 UTC; time still moves; the test_AWAY_fn pattern): payroll never pays a Sunday,
+   so the "sick today" row only exists when today is not a Sunday — the checks no longer depend on the day the test runs */
+const RealDate = Date, CLOCK_OFFSET = RealDate.parse('2026-12-07T16:00:00Z') - RealDate.now();
+class FakeDate extends RealDate { constructor(...a){ if (a.length) super(...a); else super(RealDate.now() + CLOCK_OFFSET); } static now(){ return RealDate.now() + CLOCK_OFFSET; } }
+FakeDate.parse = RealDate.parse; FakeDate.UTC = RealDate.UTC;
+globalThis.Date = FakeDate;
 const pad = n => String(n).padStart(2, '0'), ymd = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
 const T = ymd(new Date()), add = k => { const d = new Date(T + 'T12:00:00'); d.setDate(d.getDate() + k); return ymd(d); };
 
