@@ -258379,7 +258379,10 @@ function failedSignins(){
 }
 function people(){
   var e2u = {}; users().forEach(function(u){ e2u[low(u.email)] = u; });
-  arr(A.rows).forEach(function(r){ var e = low(r.value && r.value.email); if (e && !e2u[e]) e2u[e] = { email: e, name: s(r.value.name) || e, role: '' }; });
+  /* WKR-TEAMACT company */   /* the picked company's people only (as Admin → Employees); an e-mail that is not a user stays */
+  try { var CO = W._gcCo; if (CO && typeof CO.passUser === 'function' && typeof CO.filter === 'function' && CO.filter() !== 'all') Object.keys(e2u).forEach(function(e){ if (!CO.passUser(e2u[e])) delete e2u[e]; }); } catch (e) {}
+  var hid = {}; try { if (W._gcCo && W._gcCo.filter && W._gcCo.filter() !== 'all') users().forEach(function(u){ var e = low(u.email); if (e && !e2u[e]) hid[e] = 1; }); } catch (e) {}
+  arr(A.rows).forEach(function(r){ var e = low(r.value && r.value.email); if (e && !e2u[e] && !hid[e]) e2u[e] = { email: e, name: s(r.value.name) || e, role: '' }; });
   var mon = monday(A.day), F = failedSignins();
   return Object.keys(e2u).map(function(e){
     var u = e2u[e], today = dayData(e, A.day) || {}, week = 0, last = '';
@@ -258507,6 +258510,8 @@ every(function(){ if (D.hidden || !myEmail()) return; try { admBar(); var all = 
 W._gcTeamAct = { open: open, person: person, flush: function(){ return flush(true); }, activeMin: activeMin, blocks: blocks, toRanges: toRanges, fromRanges: fromRanges,
   skew: function(ms){ SKEW = +ms || 0; lastT = 0; return now(); },   /* test only: moves this page's activity clock */
   state: function(){ return { on: tracking, off: OFF, dev: DEV, day: REC && REC.day, minutes: REC ? REC.m.length : 0, active: REC ? activeMin(REC.m) : 0, dirty: dirty, lastFlush: lastFlush, rec: REC ? devEntry(REC) : null }; } };
+/* WKR-TEAMACT: the company switch draws an open list again (it kept the people of the company it was opened under) */
+try { W.addEventListener('gc-co-filter', function(){ try { if (OV && OV.isConnected && !A.person) open(); } catch (e) {} }); } catch (e) {}
 try { console.log('[GC] 👥 Team activity log (patch TEAMACT): _gcTeamAct.state()'); } catch (e) {}
 })();
 </script>
