@@ -91825,6 +91825,7 @@ async function yearSummary(p, all, yr){
     var show = PENDING>0 && P.isAdmin() && ['admin','officemanager','dashboard','payroll'].indexOf(view)>=0 && view!=='payroll';
     /* patch PAYLATER: "Later" holds until its time, unless more runs are waiting than when it was pressed */
     try{ var _sn=JSON.parse(localStorage.getItem('gc_pay_alert_later')||'null'); if(show && _sn && Date.now()<_sn.until && PENDING<=_sn.n) show=false; }catch(_e){}
+    show=false;   /* patch PAYTODO: no red bar on phone or desktop — a To-Do line instead */
     var bar=document.getElementById('gc-payroll-alert');
     if(!show){ if(bar) bar.remove(); return; }
     if(bar){ underSearch(bar); return; }
@@ -91849,6 +91850,17 @@ async function yearSummary(p, all, yr){
   // called the moment the office submits a run, so the admin sees it right away
   window._gcPayrollNotify = function(){ refresh(); };
   window._gcPayrollAlertRefresh = refresh;
+  /* patch PAYTODO: one To-Do line for admins while payroll runs wait on approval */
+  window._gcTodoExt = Array.isArray(window._gcTodoExt) ? window._gcTodoExt : [];
+  window._gcTodoExt.push(function(){
+    try{ if(!(PENDING>0) || !P.isAdmin()) return [];
+      if(window._gcCo && window._gcCoFresh && window._gcCoFresh.payroll && /^(mitigation|environmental)$/.test(window._gcCo.filter())) return [];
+      var d=new Date(), dd=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+      return [{ key:'payroll:approve', thing:'payroll|approve', cat:'money', prio:'high', vis:'company', due:dd,
+        title:'💵 Approve payroll ('+PENDING+' run'+(PENDING>1?'s':'')+' waiting)', sub:'No checks go out until you review them',
+        act:{ l:'Review', f:function(){ if(window._gcOpenPayrollTab) window._gcOpenPayrollTab('approvals'); } } }];
+    }catch(e){ return []; }
+  });
 
   // also feed the bell / alert list the rest of the app already uses
   function hook(){
@@ -91856,7 +91868,7 @@ async function yearSummary(p, all, yr){
     if(typeof o!=='function' || o.__gcPayHooked) return;
     var w=function(){
       var arr=[]; try{ arr=o()||[]; }catch(e){ arr=[]; }
-      try{ if(PENDING>0 && P.isAdmin() && !(window._gcCo && window._gcCoFresh && window._gcCoFresh.payroll && /^(mitigation|environmental)$/.test(window._gcCo.filter()))) arr.unshift({ n:PENDING, label:'Payroll waiting on your approval', act:'payroll', color:'#dc2626' }); }catch(e){}   /* patch COLEAK2: Payroll is Construction's (a fresh page for Mitigation / Environmental) */
+      try{ if(false /* patch PAYTODO: not in the bell either */ && PENDING>0 && P.isAdmin() && !(window._gcCo && window._gcCoFresh && window._gcCoFresh.payroll && /^(mitigation|environmental)$/.test(window._gcCo.filter()))) arr.unshift({ n:PENDING, label:'Payroll waiting on your approval', act:'payroll', color:'#dc2626' }); }catch(e){}   /* patch COLEAK2: Payroll is Construction's (a fresh page for Mitigation / Environmental) */
       return arr;
     };
     w.__gcPayHooked=true; window._gcFieldAlerts=w;
