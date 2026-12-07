@@ -8794,7 +8794,7 @@ W.__GC_STATUSFIX__ = { isTerm:isTerm, norm:norm, sig:sig, stampChanged:stampChan
   firstYear:firstYear, jobYearOf:jobYearOf, stats:function(){ return Object.assign({}, stats); }, _last:LAST };
 })(window);
 </script>
-<!-- GrayCo CRM Build: 33.465-2026-12-07-r140 -->
+<!-- GrayCo CRM Build: 33.466-2026-12-07-r141 -->
 <script>
 /* ===== PERFORMANCE GOVERNOR (must run first) — tames dozens of timers + observers ===== */
 (function(){
@@ -9769,7 +9769,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   window.GC.isUserActive = function(){ return window.__GC_IS_ACTIVE__; };
 
   console.log("[GC] Conservative perf guards active.");
-  console.log("[GC] Build 33.465-2026-12-07-r140");
+  console.log("[GC] Build 33.466-2026-12-07-r141");
   console.log("[GC] Paid-to-date badges DISABLED — use 💎 → 💰 Project Payments.");
 })();
 
@@ -9817,7 +9817,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   // This used to do parseInt("33.1-2026-07-10-v71") -> 33 and compare it against
   // a unix timestamp, so the test was always false and the update bar NEVER
   // appeared. Anyone leaving the CRM open kept running an old build forever.
-  var BUILD_ID = "33.465-2026-12-07-r140"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
+  var BUILD_ID = "33.466-2026-12-07-r141"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
   window.__GC_BUILD_ID__ = BUILD_ID;
   try{ localStorage.setItem('gc_build_id', BUILD_ID); }catch(e){}
 
@@ -193655,11 +193655,24 @@ function render(box){
       + '<div style="font-size:12px;color:#334155;margin-top:6px">🔔 Each person\'s full settings — e-mail switches, commercial / residential / Google LSA leads, the approvals they handle, the 📨 welcome text: ⚙ Admin → 👤 Employees → 👁 Profile → <b>🔔 Notifications &amp; approvals</b> (the same settings as this card). A Project Manager or Estimator with no switch chosen gets “Assigned to me” by default.</div>'   /* patch NOTIFYPROF */
       + (set.defaults ? '<div style="font-size:12px;color:#075985;margin-top:6px">These are the starting settings (Owner 1 and Owner 2: emergencies + every new lead; the mitigation manager: emergencies). Change anything and press Save.</div>' : '')
       + '<div style="font-size:12px;color:#475569;margin-top:8px">Customer texts: <b>Their jobs</b> = texts on jobs they manage or texts routed to them; <b>All</b> = every customer text. Emergencies ignore quiet hours. Outside business hours (📞 Call order hours) only emergencies are texted — other leads / texts are not texted later (the e-mail has them). Admin / system alerts that come in during quiet hours wait until the morning.</div>'
+      + (function(){ var mm = (o.settings && o.settings.mm) || {}, mc = o.mm || {}; /* patch LSAMM-A */
+          return '<div class="gcsa-mm" style="margin-top:10px;border:1px solid #e2e8f0;border-radius:10px;padding:10px;line-height:1.5"><b>⭐ Marketing Manager — Google LSA rating</b>'
+            + '<div style="font-size:12px;color:#475569">The PM and the office rate each Google LSA lead in the Google LSA app first. Not rated in 24 hours → the Marketing Manager gets one message (open hours only; a weekend waits for Monday): call time, service, city, the caller\'s number, the code, the PM\'s verdict and comment — never the customer\'s name, e-mail or address. He answers RATED &lt;code&gt;, or assigns an unassigned lead; he cannot mark a lead bad. No Marketing Manager → the admins get that turn.'
+            + (mc.count ? ' Marketing Manager on file: ' + (mc.cell ? 'texted to the cell on his CRM record.' : 'no cell on his CRM record — sent by e-mail.') : ' No active Marketing Manager right now.') + '</div>'
+            + '<label style="display:block;margin-top:6px"><input type="checkbox" data-mm="turns"' + (mm.turns !== false ? ' checked' : '') + '> Marketing Manager gets LSA rating turns</label>'
+            + '<label style="display:block"><input type="checkbox" data-mm="fullPhone"' + (mm.fullPhone === true ? ' checked' : '') + '> Show him the caller\'s full number (off: the last 4 digits only)</label>'
+            + '<button type="button" data-g="mmsave" style="margin-top:6px;border:1px solid #16a34a;border-radius:8px;padding:6px 12px;background:#fff;color:#166534;font-weight:800;cursor:pointer">Save these two</button></div>'; })()
       + '<div style="margin-top:10px"><button type="button" data-g="save" style="border:0;border-radius:8px;padding:9px 16px;background:#16a34a;color:#fff;font-weight:800;cursor:pointer">Save</button></div></div>';
     var snap = function(){ var o0 = {}, f0 = readForm(box).people; Object.keys(f0).forEach(function(e){ o0[e] = JSON.stringify(f0[e]); }); box.__gcsa0 = o0; };   /* patch NOTIFYPROF */
     snap();
     box.onchange = function(ev){ var tr = ev.target && ev.target.closest && ev.target.closest('.gcsa-row'); if (tr && ev.target.getAttribute('data-k') === 'on') tr.style.background = ev.target.checked ? '#fff' : '#f8fafc'; };
     box.onclick = function(ev){
+      if (ev.target && ev.target.getAttribute && ev.target.getAttribute('data-g') === 'mmsave') {   /* patch LSAMM-A2: only the two Marketing Manager switches (no people rows) */
+        var mb = ev.target, mmv = { turns: !!(box.querySelector('[data-mm="turns"]') || {}).checked, fullPhone: !!(box.querySelector('[data-mm="fullPhone"]') || {}).checked };
+        mb.disabled = true; j(FN, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ settings: { people: {}, mm: mmv } }) }).then(function(r){ mb.disabled = false;
+          if (r && r.ok) { if (DATA) DATA.settings = r.settings; toast('✅ Marketing Manager settings saved.'); } else toast('Not saved: ' + s(r && r.error), true); });
+        return;
+      }
       if (!(ev.target && ev.target.getAttribute && ev.target.getAttribute('data-g') === 'save')) return;
       /* patch NOTIFYPROF (SYNC rules): only the rows changed here are sent, each stamped _fe — the server merges them one by one and a
          row someone saved later (an employee's profile) is never overwritten from this copy */
@@ -267882,14 +267895,19 @@ function rowHtml(x, o){
     + (needsIntake(x) ? '<button type="button" data-lc-in="' + esc(x.id) + '" style="' + BTN + 'border:1px solid #cbd5e1;background:#fff;color:#241968">📝 Notes (optional)</button>' : '')   /* LSAFLOW2: the office's notes are optional */
     + (open && (S.admin || S.assign) ? '<select data-lc-pm="' + esc(x.id) + '" aria-label="PM" style="min-height:40px;border:1px solid #cbd5e1;border-radius:9px;padding:0 8px;font:14px Inter,Arial,sans-serif;max-width:200px">' + pmOptions(x.pmEmail || selfPmEmail() || defaultPmEmail()) + '</select>'
       + '<button type="button" data-lc-go="' + esc(x.id) + '" style="' + BTN + 'border:1px solid #166534;background:#166534;color:#fff">➡ Send to PM (GOOD)</button>' : '')   /* LEADWATCH (owner 11/19): the owners and the office role assign */
-    + (open ? '<button type="button" data-lc-bad="' + esc(x.id) + '" style="' + BTN + 'border:1px solid #fca5a5;background:#fee2e2;color:#991b1b">👎 Bad</button>' : '')
+    + (open && !mmOnly() ? '<button type="button" data-lc-bad="' + esc(x.id) + '" style="' + BTN + 'border:1px solid #fca5a5;background:#fee2e2;color:#991b1b">👎 Bad</button>' : '')
     + (s(x.check) === 'bad' && !x.disputed ? '<a href="' + esc(/^https:\/\//.test(s(x.link)) ? x.link : 'https://ads.google.com/localservices/leads') + '" target="_blank" rel="noopener" style="' + BTN + 'display:inline-flex;align-items:center;text-decoration:none;border:1px solid #991b1b;background:#991b1b;color:#fff">⚖️ Dispute in Google ↗</a>'
       + '<button type="button" data-lc-disp="' + esc(x.id) + '" style="' + BTN + 'border:1px solid #166534;background:#f0fdf4;color:#166534">✓ Disputed in Google</button>' : '')
-    + where + '</div><div data-lc-msg style="font-size:12.5px;color:#b91c1c"></div>';
+    + rateHtml(x) /* patch LSAMM-B3 */ + where + '</div><div data-lc-msg style="font-size:12.5px;color:#b91c1c"></div>';
   return '<div data-lc-row="' + esc(x.id) + '" style="border-top:1px solid #e2e8f0;padding:10px 0">' + head + (bits.length ? '<div style="font-size:13px;color:#334155;margin-top:3px">' + bits.join(' · ') + '</div>' : '')
     + (rec ? '<div data-rec-id="' + esc(x.id) + '" style="margin-top:6px;padding:8px 10px;border-radius:9px;border:1px solid #c7d2fe;background:#f8fafc">' + rec + '</div>' : '') + intake + (l && W._gcLeadMake && W._gcLeadMake.lsaLine ? W._gcLeadMake.lsaLine(l) : '')   /* patch LEADMAKE */
     + (W._gcBadWhy && W._gcBadWhy.line ? W._gcBadWhy.line({ check: x.check, reason: x.reason, by: x.reasonBy || x.decidedBy, at: x.reasonAt }) : '') + acts + '</div>';   /* patch BADWHY: the reason, for the office / marketing */
 }
+/* patch LSAMM-B: ⭐ rated in Google LSA (the PM / the office first; after 24 h the Marketing Manager) */
+function mmOnly(){ return mktRole() && !S.admin && !officeOnly(); }
+function rateHtml(x){ if (x.dismissed || x.merged) return '';
+  if (s(x.rated)) return '<span style="display:inline-flex;align-items:center;font-size:12.5px;color:#166534;font-weight:700">⭐ Rated in Google' + (x.ratedBy ? ' (' + esc(x.ratedBy) + ')' : '') + '</span>';
+  return '<button type="button" data-lc-rated="' + esc(x.id) + '" title="Rate it in the Google LSA app first, then tap this" style="min-height:40px;border-radius:9px;padding:0 12px;font:700 13px Inter,Arial,sans-serif;cursor:pointer;border:1px solid #a16207;background:#fefce8;color:#713f12">⭐ Rated in Google ✓</button>'; }
 function listHtml(){
   if (!S.at) return '<div style="color:#64748b;padding:8px 0">Loading the Google calls…</div>';
   if (S.err && !S.items.length) return '<div style="color:#b91c1c;padding:8px 0">' + esc(S.err) + '</div>';
@@ -267899,8 +267917,9 @@ function listHtml(){
 function setHtml(){
   if (!S.admin) return '';
   var o2 = S.owners.filter(function(o){ return o.slot === 2; })[0];   /* OWNERROLE: the default is Owner 2, by role */
-  return '<label style="display:flex;gap:6px;align-items:center;font-size:12.5px;color:#334155">⚙ Default PM for Google LSA leads <select data-lc-def style="min-height:34px;border:1px solid #cbd5e1;border-radius:8px;font:13px Inter,Arial,sans-serif">'
-    + '<option value="@owner2"' + (S.defaultPmAuto ? ' selected' : '') + '>Owner 2' + (o2 ? ' (' + esc(o2.name) + ')' : '') + ' — default</option>'
+  return '<label style="display:flex;gap:6px;align-items:center;font-size:12.5px;color:#334155">⚙ LSA lead default when not assigned <select data-lc-def style="min-height:34px;border:1px solid #cbd5e1;border-radius:8px;font:13px Inter,Arial,sans-serif">'
+    + '<option value="@owner2"' + (S.defaultPmAuto ? ' selected' : '') + '>Admin — Owner 2' + (o2 ? ' (' + esc(o2.name) + ')' : '') + ' — default</option>'
+    + '<option value="@office"' + (S.defaultPm === '@office' ? ' selected' : '') + '>Office (the office role)</option>'   /* patch LSAMM-C */
     + '<option value=""' + (!S.defaultPmAuto && !S.defaultPm ? ' selected' : '') + '>— none —</option>' + S.pms.map(function(p){ return '<option value="' + esc(p.id) + '"' + (!S.defaultPmAuto && p.id === S.defaultPm ? ' selected' : '') + '>' + esc(p.name) + '</option>'; }).join('') + '</select></label>';
 }
 function panel(){
@@ -268006,13 +268025,16 @@ function bad(id, btn){
   });
 }
 D.addEventListener('click', function(e){
-  var t = e.target && e.target.closest ? e.target.closest('#gc-lc-btn,[data-lc-x],[data-lc-month],[data-lc-go],[data-lc-bad],[data-lc-disp],[data-lc-in],[data-lc-open],[data-lc-back]') : null; if (!t) return;
+  var t = e.target && e.target.closest ? e.target.closest('#gc-lc-btn,[data-lc-x],[data-lc-month],[data-lc-go],[data-lc-bad],[data-lc-disp],[data-lc-in],[data-lc-open],[data-lc-back],[data-lc-rated]') : null; if (!t) return;
   e.preventDefault(); e.stopPropagation();
   if (t.id === 'gc-lc-btn') { panel(); return; }
   if (t.hasAttribute('data-lc-x')) { var o = D.getElementById('gc-lc-ov'); if (o) o.remove(); return; }
   if (t.hasAttribute('data-lc-month')) { var o2 = D.getElementById('gc-lc-ov'); if (o2) o2.remove(); W._gcLsa2.panel(); ST.call(W, intoMonth, 50); return; }
   if (t.hasAttribute('data-lc-go')) { var id = t.getAttribute('data-lc-go'), sel = t.parentElement.querySelector('[data-lc-pm]'); assign(id, sel ? sel.value : '', t); return; }
   if (t.hasAttribute('data-lc-bad')) { bad(t.getAttribute('data-lc-bad'), t); return; }
+  if (t.hasAttribute('data-lc-rated')) { var rid = t.getAttribute('data-lc-rated'); t.disabled = true; api('POST', 'lsamark=1', { leadId: rid, verdict: 'rated' }).then(function(j){ t.disabled = false;   /* patch LSAMM-B5 */
+    if (j && j.ok) { var xr = byInbox(rid); if (xr) { xr.rated = new Date().toISOString(); xr.ratedBy = s(j.by); } toast((j.code || '') + (j.already ? ': already rated in Google (' + s(j.by) + ').' : ': ⭐ rated in Google — nobody else is reminded.')); paintList(); load(true); }
+    else rowMsg(rid, s(j && j.error) || 'Could not save — try again.'); }); return; }
   if (t.hasAttribute('data-lc-disp')) { var did = t.getAttribute('data-lc-disp'); t.disabled = true; api('POST', 'lsamark=1', { leadId: did, verdict: 'disputed' }).then(function(j){ toast(j && j.ok ? (j.already ? 'Already marked disputed.' : (j.code || '') + ': ✓ disputed in Google — closed for everyone.') : s(j && j.error) || 'Could not save — try again.'); load(true); }); return; }   /* LSAFLOW2 */
   if (t.hasAttribute('data-lc-in')) { intake(t.getAttribute('data-lc-in')); return; }
   if (t.hasAttribute('data-lc-open')) { var o3 = D.getElementById('gc-lc-ov'); if (o3) o3.remove(); try { if (W._setView) W._setView('leads'); } catch (x) {} ST.call(W, function(){ try { W._gcLeadsHub.open(t.getAttribute('data-lc-open')); } catch (x) {} }, 300); return; }
