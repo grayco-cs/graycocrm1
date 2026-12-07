@@ -814,3 +814,5 @@ body.mit-off .mit-only { display: none !important; }
   .pr-in { width: 70px; }
   .pr-g summary { min-height: 44px; }
 }
+/* an "on" button stays readable over the light sky of the Present look (the soft accent alone is see-through) */
+.view-btns button.on, .plan-btns button.on { background: linear-gradient(var(--accent-soft), var(--accent-soft)), var(--panel-solid); }

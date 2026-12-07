@@ -15,7 +15,7 @@ const assert = require('assert');
   // answered "OK" as the dialog was before, and a browser dialog fails the test
   const dialogs = []; p.on('dialog', d => { dialogs.push(d.type() + ': ' + d.message()); d.accept(); });
   await p.addInitScript(() => { new MutationObserver(() => { const b = document.getElementById('pb-ask-ok'); if (b && !b.dataset.auto) { b.dataset.auto = '1'; b.click(); } }).observe(document, { childList: true, subtree: true }); });
-  await p.goto('http://localhost:8765/planbuilder/');
+  await p.goto(process.env.PB_URL || 'http://localhost:8765/planbuilder/');
   await p.waitForFunction(() => window.PlanBuilder && window.PlanBuilder.project);
   // pbfix: the starting catalog's prices are placeholders and never counted on their own; the pricing here is checked on
   // prices a person entered (every product's price marked as the person's own)

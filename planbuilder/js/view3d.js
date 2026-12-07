@@ -55,6 +55,7 @@ export class View3D {
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
+    try { this._aoWanted = this.quality === 'high' && localStorage.getItem('pb.ao') !== '0'; } catch (e) { this._aoWanted = this.quality === 'high'; }
     container.appendChild(this.renderer.domElement);
     this.scene = new THREE.Scene();
     // soft image-based light (reflections on glass, counters, metal) from a studio room
@@ -165,13 +166,41 @@ export class View3D {
     else this.camera.aspect = r.width / r.height;
     this.camera.updateProjectionMatrix();
     if (this.composer) { this.composer.setSize(r.width, r.height); }
+    if (this._aoComposer) this._aoComposer.setSize(r.width, r.height);
     this.render();
   }
   render(cameraOnly) {
     if (!cameraOnly) this._shadowDirty = true;
     this.renderer.shadowMap.needsUpdate = this._shadowDirty; this._shadowDirty = false;
     if (this.opts.holo && this.composer) this.composer.render();
+    else if (this._aoReady()) { this._aoPass.camera = this.camera; this._aoComposer.passes[0].camera = this.camera; this._aoComposer.render(); }
     else this.renderer.render(this.scene, this.camera);
+    if (this._aoWanted && !this._aoComposer) this._aoSetup();
+  }
+  // Ambient occlusion (soft contact shading in corners, under counters, where walls meet floors): desktops only, and
+  // only while the camera is still (orbiting draws without it, then it comes back sharp). Off on phones, tablets and
+  // software rendering ('low' quality), in Holo, Studio, Walk, while building, and while a layer is see-through (AO
+  // would shade what is behind the glassy pieces). localStorage pb.ao = '0' turns it off.
+  _aoReady() {
+    return !!this._aoComposer && !this._lowRes && !this.opts.holo && !this.opts.studio && !this.walk && !this._anim && !this._seeThrough && this.camera.isPerspectiveCamera;
+  }
+  async _aoSetup() {
+    if (this._aoLoading) return; this._aoLoading = true;
+    try {
+      const [{ EffectComposer }, { RenderPass }, { GTAOPass }, { OutputPass }] = await Promise.all([
+        import('three/addons/postprocessing/EffectComposer.js'), import('three/addons/postprocessing/RenderPass.js'),
+        import('three/addons/postprocessing/GTAOPass.js'), import('three/addons/postprocessing/OutputPass.js')]);
+      const r = this.el.getBoundingClientRect();
+      const c = new EffectComposer(this.renderer); c.setPixelRatio(this.renderer.getPixelRatio()); c.setSize(Math.max(2, r.width), Math.max(2, r.height));
+      c.addPass(new RenderPass(this.scene, this.camera));
+      const ao = new GTAOPass(this.scene, this.camera, Math.max(2, r.width), Math.max(2, r.height));
+      ao.blendIntensity = 0.85;
+      ao.updateGtaoMaterial({ radius: 1.6, distanceExponent: 1.4, thickness: 1.2, scale: 1, samples: 12 });   // feet: a hand's reach into corners
+      ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 5, rings: 2, samples: 12 });
+      c.addPass(ao); c.addPass(new OutputPass());
+      this._aoComposer = c; this._aoPass = ao;
+      this.render(true);
+    } catch (e) { console.warn('ambient occlusion off', e); this._aoWanted = false; }
   }
   // Orbit / zoom / pan: one draw per screen frame, at a lower resolution while moving, sharp again when it stops.
   _cameraMoved() {
@@ -184,6 +213,7 @@ export class View3D {
   _setRatio(r) {
     this.renderer.setPixelRatio(r);
     if (this.composer) { const s = this.el.getBoundingClientRect(); this.composer.setPixelRatio(r); this.composer.setSize(s.width, s.height); }
+    if (this._aoComposer) { const s = this.el.getBoundingClientRect(); this._aoComposer.setPixelRatio(r); this._aoComposer.setSize(s.width, s.height); }
   }
   // Glow for the Holo view (loaded the first time it is used).
   async _bloom() {

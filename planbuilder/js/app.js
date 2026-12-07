@@ -1178,8 +1178,8 @@ const app = {
       body.innerHTML = '';
       body.append(h('h2', {}, `Catalog (${this.catalog.length} products)`));
       body.append(h('p', { class: 'hint', style: 'margin:0 0 10px' }, 'Your products, brands, colors and prices. ⧉ copies a product as a new color or option. Screen colors are approximate: check real samples. Changes save right away and update every estimate. Price = material per unit, Labor = labor per unit. Sizes are in feet (w × d × h); doors and windows use w × h and a sill height. Add a picture to use it as the 3D texture (floors, siding, roofs, counters).'));
-      const filter = h('input', { type: 'search', placeholder: 'Filter', oninput: () => drawRows() });
-      const catF = h('select', { onchange: () => drawRows() }, h('option', { value: '' }, 'All categories'), CATEGORIES.map(([id, n]) => h('option', { value: id }, n)), h('option', { value: 'archived' }, 'Archived products'));
+      const filter = h('input', { type: 'search', placeholder: 'Filter', oninput: () => { shown = 40; drawRows(); } });
+      const catF = h('select', { onchange: () => { shown = 40; drawRows(); } }, h('option', { value: '' }, 'All categories'), CATEGORIES.map(([id, n]) => h('option', { value: id }, n)), h('option', { value: 'archived' }, 'Archived products'));
       body.append(h('div', { class: 'row' }, filter, catF,
         h('button', { class: 'btn', onclick: () => this.showStandards() }, '📐 Build standards'),
         h('button', { class: 'btn primary', onclick: () => { const p = { id: uid('p'), category: catF.value && catF.value !== 'archived' ? catF.value : 'other', kind: 'object', name: 'New product', brand: '', colorName: '', finish: '', material: '', unit: 'EA', price: 0, labor: 0, color: '#b0b0b0', w: 2, d: 2, h: 3, sku: '', vendor: '', notes: '' }; this.catalog.unshift(p); this.saveCat(); filter.value = ''; drawRows(); } }, '+ Add product'),
@@ -1198,12 +1198,14 @@ const app = {
       tbl.append(h('thead', {}, h('tr', {}, ['', 'Name', 'Brand / color name', 'Finish / material', 'Xactimate code', 'Category', 'Kind', 'Unit', 'Price', 'Labor', 'W', 'D', 'H', 'Sill / elev', 'SKU / vendor', ''].map(x => h('th', {}, x)))));
       const tb = h('tbody'); tbl.append(tb); body.append(tbl);
       body.append(h('datalist', { id: 'pb-brands' }, [...new Set(this.catalog.map(p => p.brand).filter(Boolean))].sort().map(b => h('option', { value: b }))));
+      let shown = 40;
       const drawRows = () => {
         tb.innerHTML = '';
         const q = filter.value.trim().toLowerCase();
         const list = this.catalog.filter(p => (catF.value === 'archived' ? !!p.archived : !p.archived && (!catF.value || p.category === catF.value)) && (!q || q.split(/\s+/).every(w => productText(p).includes(w))));
-        const MAX = 150;
-        if (list.length > MAX) tb.append(h('tr', {}, h('td', { colspan: 16, class: 'hint' }, `Showing ${MAX} of ${list.length}. Type in Filter or pick a category to narrow it.`)));
+        // a row is ~20 inputs and selects: 150 rows at once froze the page for 2-3 s, so they come 40 at a time
+        const MAX = Math.min(list.length, shown);
+        if (list.length > MAX) tb.append(h('tr', {}, h('td', { colspan: 16, class: 'hint' }, `Showing ${MAX} of ${list.length}. Type in Filter or pick a category to narrow it, or `, h('button', { class: 'btn small', id: 'cat-more', onclick: () => { shown += 80; drawRows(); } }, 'show 80 more'))));
         list.slice(0, MAX).forEach(p => {
           const upd = (k, v) => { p[k] = v; if ((k === 'price' || k === 'labor') && this.onPriceTyped) this.onPriceTyped(p, k); this.saveCat(); };   // patch PBEST: a typed price is the person's own (and goes to the Estimate Builder when linked)
           const n = (k, w = 60) => { const lk = p.crm && p.crm[{ price: 'mat', labor: 'lab' }[k]]; const ph = !lk && this.phTag ? this.phTag(p, k) : ''; return h('td', { class: 'num' + (lk ? ' crm-linked' : '') + (ph ? ' ph' : '') }, h('input', { type: 'number', step: '0.01', style: `width:${w}px`, value: p[k] ?? '', title: lk ? 'Linked to the Estimate Builder: this price is the Estimate Builder\'s (typing here changes it there too)' : (ph || null), onchange: e => upd(k, e.target.value === '' ? undefined : num(e.target.value)) }), ph ? h('div', { class: 'pb-tag ph' }, 'placeholder') : null); };

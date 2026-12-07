@@ -38,7 +38,7 @@ const zlib = require('zlib');
   p.setDefaultTimeout(180000);   // 3D with a software GPU can hold the page for a while
   const errs = []; p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error') errs.push(m.text()); });
   p.on('dialog', d => d.accept(d.type() === 'prompt' ? '' : undefined));
-  await p.goto('http://localhost:8765/planbuilder/');
+  await p.goto(process.env.PB_URL || 'http://localhost:8765/planbuilder/');
   await p.waitForFunction(() => window.PlanBuilder && window.PlanBuilder.project);
   const ev = (fn, a) => p.evaluate(fn, a);
   const readSet = async (file, target) => {

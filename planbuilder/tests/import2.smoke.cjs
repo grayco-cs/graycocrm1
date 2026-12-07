@@ -11,9 +11,11 @@ const path = require('path');
   const out = process.argv[2];
   const b = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
   const p = await b.newPage({ viewport: { width: 1500, height: 920 }, deviceScaleFactor: out ? 2 : 1 });
+  // water / fire damage (mitigation) is hidden behind FEATURES.mitigation (js/features.js): this test turns it on
+  await p.addInitScript(() => { try { localStorage.setItem('pb.feature.mitigation', '1'); } catch (e) { /* storage blocked */ } });
   const errs = []; p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error') errs.push(m.text()); });
   p.on('dialog', d => d.accept());
-  await p.goto('http://localhost:8765/planbuilder/');
+  await p.goto(process.env.PB_URL || 'http://localhost:8765/planbuilder/');
   await p.waitForFunction(() => window.PlanBuilder && window.PlanBuilder.project);
   const ev = (f, a) => p.evaluate(f, a);
   const fx = n => path.join(__dirname, 'fixtures', n);

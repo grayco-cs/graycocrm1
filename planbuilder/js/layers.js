@@ -167,12 +167,11 @@ export function buildSystemLayers(v, P) {
 // ---------- applying the layers to the 3D view ----------
 const FADE = new WeakMap();   // base material → Map(alpha → see-through copy)
 function faded(m, a, xray) {
-  if (!m) return m;
-  if (Array.isArray(m)) return m.map(x => faded(x, a, xray));
-  if (a >= 0.999) return m;
+  if (!m || a >= 0.999) return m;
   let per = FADE.get(m); if (!per) { per = new Map(); FADE.set(m, per); }
   const k = a.toFixed(2) + (xray ? 'x' : '');
   let c = per.get(k);
+  if (!c && Array.isArray(m)) { c = m.map(x => faded(x, a, xray)); per.set(k, c); }   // a wall's six faces: one copy of the list
   if (!c) {
     c = m.clone(); c.transparent = true; c.opacity = (m.transparent ? m.opacity : 1) * a; c.depthWrite = false;
     if (xray && c.emissive) { c.emissive = new THREE.Color('#5fb4ff'); c.emissiveIntensity = 0.12; }
@@ -209,7 +208,10 @@ export function applyLayers(v) {
     }
     o.children.forEach(c => walk(c, lay));
   };
+  let see = false;
   v.root.children.forEach(c => walk(c, null));
+  v.root.traverse(o => { if (!see && o.visible && o.userData._base !== undefined && o.material !== o.userData._base) see = true; });
+  v._seeThrough = see;   // no ambient occlusion over see-through pieces (view3d.js)
   v._shadowDirty = true;
   if (v._sel) v.setSelection(v._sel, true);
 }
