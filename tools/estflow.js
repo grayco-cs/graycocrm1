@@ -166,6 +166,7 @@ function readyWhy(e, p){
   if (p.portalOff) return 'this job\'s portal is turned off';
   if (!(totalOf(e) > 0)) return 'it has no total yet';
   if (unpriced(e)) return unpriced(e) + ' line' + (unpriced(e) === 1 ? ' has' : 's have') + ' no price (❓) — price them in the builder';
+  if (linesOf(e).some(function(l){ return l && l.roofm && !l.roofm.reviewed; })) return 'the roof lines from the satellite measurement are not reviewed yet — press ✔ I reviewed the roof lines in the builder';   /* ROOFMEASURE: portal hold */
   if (/won|signed|accept|lost|declin|dead/i.test(s(e.status))) return 'it is ' + low(e.status);
   return '';
 }
