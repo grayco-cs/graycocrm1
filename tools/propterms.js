@@ -42,9 +42,9 @@ W._gcCustLink = function(u){ u = s(u); return u.replace(/^https:\/\/[^\/\s#?]+\/
 var SB = 'https://ieeonhpfahmwwecizdut.supabase.co';
 
 /* ── the words (copied from the CRM; see the header) ── */
-var RES = 'grayco-resi-portal', COM = 'grayco-commercial', COMGC = 'grayco-commercial-gc', MIT = 'grayco-mitigation', INS = 'grayco-insurance', ENV = 'grayco-environmental', NEW = 'grayco-newcon';
-var ALL = ['std', RES, COM, COMGC, MIT, INS, ENV, NEW];
-var TPL_LABEL = { std: 'GrayCo standard' }; TPL_LABEL[RES] = 'Residential'; TPL_LABEL[COM] = 'Commercial — GrayCo as subcontractor'; TPL_LABEL[COMGC] = 'Commercial — GrayCo as GC'; TPL_LABEL[MIT] = 'Mitigation'; TPL_LABEL[INS] = 'Insurance'; TPL_LABEL[ENV] = 'Environmental'; TPL_LABEL[NEW] = 'New construction';
+var RES = 'grayco-resi-portal', COM = 'grayco-commercial', COMGC = 'grayco-commercial-gc', MIT = 'grayco-mitigation', INS = 'grayco-insurance', ENV = 'grayco-environmental', NEW = 'grayco-newcon', ROOFT = 'grayco-roofing';   /* ROOFTPL */
+var ALL = ['std', RES, ROOFT, COM, COMGC, MIT, INS, ENV, NEW];
+var TPL_LABEL = { std: 'GrayCo standard' }; TPL_LABEL[RES] = 'Residential'; TPL_LABEL[COM] = 'Commercial — GrayCo as subcontractor'; TPL_LABEL[COMGC] = 'Commercial — GrayCo as GC'; TPL_LABEL[MIT] = 'Mitigation'; TPL_LABEL[INS] = 'Insurance'; TPL_LABEL[ENV] = 'Environmental'; TPL_LABEL[NEW] = 'New construction'; TPL_LABEL[ROOFT] = 'Roofing';   /* ROOFTPL */
 var TYPES = [['homeowner', 'Homeowner'], ['gc', 'General contractor (GC)'], ['propmgr', 'Property manager'], ['commercial', 'Commercial owner']];
 var LATE_TEXT = 'Accounts not paid within the specified 30-day period accrue a late charge of 1.5% per month (18% annual percentage rate) on the past-due balance, or the maximum rate allowed by law, whichever is less, from the original due date until payment is received in full. In any action or proceeding arising out of or relating to this contract, including collection of amounts due, the prevailing party shall be entitled to recover its reasonable attorney fees, collection costs and court costs from the other party.';
 var ROOF = 'roof|shingle|reroof|tear-off|tear off|underlayment|ridge vent';   /* a roofing line on the estimate (words; the Roofing add-on set needs one) */
@@ -162,6 +162,14 @@ var CATALOG = [
   { id: 'rf_x_layers', sect: 'excl', addon: 'Roofing', text: 'Extra layers of old roofing beyond what is listed.', tpls: ['std', RES, COM, COMGC, INS, NEW], need: ROOF, conflict: 'layer', drafted: true },
   { id: 'rf_n_yard', sect: 'note', addon: 'Roofing', text: 'We protect landscaping with tarps and run a magnet sweep for nails.', tpls: ['std', RES, COM, COMGC, INS, NEW], need: ROOF, drafted: true },
 ];
+/* ROOFTPL (owner 12/7: "a template for roofing specifically not just residential"): GrayCo — Roofing's lines. The payment lines, the scope and
+   hidden-conditions lines, the roofing notes / exclusions above (the warranty's roofing years; decking without a price — r_x_deck prints one —
+   and one gutters / landscaping line each) and two drafted roof lines for the owner to review. No $ in notes or exclusions. */
+CATALOG.push({ id: 'rf_x_struct', sect: 'excl', text: 'Structural repairs to rafters, trusses or roof framing unless listed.', tpls: [ROOFT], conflict: 'rafter|truss|framing|structural', drafted: true },
+  { id: 'rf_n_attic', sect: 'note', text: 'Dust and nails can fall into the attic during tear-off; please cover or move items stored there.', tpls: [ROOFT], drafted: true });
+var ROOF_SET = ['n_warranty', 'n_permits', 'c_draw_due', 'c_other_gc', 'r_x_scope', 'r_x_hidden', 'p_n_due', 'p_n_draws', 'p_n_pause', 'p_n_methods', 'r_x_interior', 'r_x_gutters', 'r_x_permits',
+  'r_x_landscape', 'r_n_weather', 'r_n_pets', 'r_n_power', 'r_n_colors', 'rf_x_deck', 'rf_x_drip', 'rf_x_layers'];
+CATALOG.forEach(function(c){ if (ROOF_SET.indexOf(c.id) >= 0 && c.tpls.indexOf(ROOFT) < 0) c.tpls.push(ROOFT); });
 var PAY = [['receipt', 'Due on receipt', 0], ['net10', 'Net 10', 10], ['net15', 'Net 15', 15], ['net30', 'Net 30', 30], ['net45', 'Net 45', 45], ['custom', 'Custom (days)', null]];
 var PAY_TPL = {}; PAY_TPL[COM] = 'net30'; PAY_TPL[COMGC] = 'net30';   /* the owner 12/4: Commercial / GC Net 30, every other type Net 15 */
 var PAY_SENTENCE = 'If Project is accepted our payment terms are a net 30 Payment schedule.';
@@ -224,13 +232,14 @@ function typeWord(t){
   return '';
 }
 function kindOf(p, e){ try { return T() && T().kindOf ? T().kindOf(p, e) : 'residential'; } catch (x) { return 'residential'; } }
+function comJob(p, e){ try { return !!(T() && T().comJob && T().comJob(p, e)); } catch (x) { return false; } }   /* ROOFTPL */
 /* the customer type the rules start from (a person's pick on the estimate wins) */
 function custAuto(e, p){
   var name = s(e.client || e.gc || (p && p.client)), c = custRec(name);
   var t = typeWord(p && (p.customerType || p.clientType)) || typeWord(e.customerType) || typeWord(c && (c.type || c.customerType || c.category));
   if (t) return t;
   var k = kindOf(p, e);
-  if (k === 'commercial' || k === 'newcon') return /construct|builders?\b|contract|general/i.test(name) ? 'gc' : 'commercial';
+  if (k === 'commercial' || k === 'newcon' || (k === 'roofing' && comJob(p, e))) return /construct|builders?\b|contract|general/i.test(name) ? 'gc' : 'commercial';   /* ROOFTPL: a commercial roof job */
   if (/propert|management|realty|apartments|rentals?\b/i.test(name)) return 'propmgr';
   return 'homeowner';
 }
@@ -481,7 +490,8 @@ function planAuto(kind, cust, total, key){
   if (kind === 'mitigation') return 'mit';
   if (kind === 'newcon') return 'nc';   /* owner 12/4: $100 at the start, the insurance-approved balance at the end — no percentages */   /* owner 12/4: GrayCo as the GC */
   if (kind === 'commercial' || cust === 'gc') return 'c1040';
-  if (kind === 'residential' && total > drawCfg().threshold) return 'r203050';
+  if (kind === 'roofing' && cust === 'commercial') return 'c1040';   /* ROOFTPL: a commercial roof job (a GC customer already gets it above) */
+  if ((kind === 'residential' || kind === 'roofing') && total > drawCfg().threshold) return 'r203050';   /* ROOFTPL: a home's roof → the residential plans */
   return 'dep5050';
 }
 function deductibleOf(p){ var d = num(p && (p.deductible || (p.claim && p.claim.deductible) || (p.insurance && p.insurance.deductible))); return d > 0 ? d : 0; }

@@ -54,6 +54,7 @@ function builtin(id, kind, name, title, resi){
     since: '2026-12-01T06:00:00.000Z', builtin: true };
 }
 var BUILTIN = [builtin('grayco-resi-portal', 'residential', 'GrayCo — Residential', 'PROPOSAL & CONTRACT', true),
+  builtin('grayco-roofing', 'roofing', 'GrayCo — Roofing', 'PROPOSAL & CONTRACT', true),   /* ROOFTPL */   /* owner 12/7: "a template for roofing specifically not just residential" — residential and commercial roof jobs */
   Object.assign(builtin('grayco-commercial', 'commercial', 'Commercial — GrayCo as subcontractor', 'PROPOSAL', false), { role: 'sub' }),   /* owner 12/4: GrayCo works for another GC */
   Object.assign(builtin('grayco-commercial-gc', 'commercial', 'Commercial — GrayCo as GC', 'PROPOSAL', false), { role: 'gc' }),   /* owner 12/4: GrayCo is the GC, contracted with the owner / client */
   builtin('grayco-mitigation', 'mitigation', 'GrayCo — Mitigation (water / fire / mold)', 'PROPOSAL & CONTRACT', true),
@@ -81,10 +82,15 @@ function kindOf(p, e){
   if (k) return k;
   return kindText(s(e && e.jobType), null) || 'residential';
 }
+var ROOF_JOB = /\broof|re-?roof|shingle/i;   /* ROOFTPL */   /* roof / roofing / re-roof / reroof / shingle job types */
+/* ROOFTPL: a commercial job (its flag or its type words — the estimate's 📐 Job type too): a commercial roof job's proposal gets the commercial draws */
+function comJob(p, e){ var t = [p && p.type, p && p.jobType, p && p.jobTypeLabel, p && p.category, p && p.division, e && e.jobType].map(s).join(' '); return !!(p && (p.isCommercial === true || p.commercial === true)) || /commercial|industrial|tenant|\bti\b|government|municipal|church|school|retail|warehouse|office build/i.test(t); }
+var KIND_WORD = { residential: 'residential', roofing: 'roofing (residential and commercial)', commercial: 'commercial', mitigation: 'mitigation', insurance: 'insurance', environmental: 'environmental', newcon: 'new construction' };   /* ROOFTPL */
 function kindText(t, p){
   if (/environ|asbestos|lead|abatement/i.test(t)) return 'environmental';
   if (/mitigation|water damage|fire damage|mold|dry-?out/i.test(t)) return 'mitigation';
   if ((p && p.isInsurance === true) || /insurance|claim|restoration|storm/i.test(t)) return 'insurance';
+  if (ROOF_JOB.test(t)) return 'roofing';   /* ROOFTPL: residential or commercial — before new construction / commercial / residential */
   if (/new construction/i.test(t)) return 'newcon';
   if ((p && (p.isCommercial === true || p.commercial === true)) || /commercial|industrial|tenant|ti|government|municipal|church|school|retail|warehouse|office build/i.test(t)) return 'commercial';
   if (/resid|home|remodel|reno|kitchen|bath|roof|addition/i.test(t)) return 'residential';
@@ -172,6 +178,7 @@ function forEst(e, explicitId){
   if (want) return get(want);
   var p = jobOfEst(e), at = firstAt(e);
   if (!at) return null;
+  var my = personalFor(e, at); if (my) return my.t;   /* ROOFTPL:mydef */   /* the creator's own default ('std' → the GrayCo standard) */
   var L = list();
   for (var i = 0; i < L.length; i++) {
     var t = L[i];
@@ -368,6 +375,49 @@ function defaultForPerson(name){
   return null;
 }
 
+/* ROOFTPL:mydef (owner 12/7: "Each PM can do their own default in the estimate cuz some do more roofs or more commercial etc."): a person's OWN
+   default template, set by themselves only (📐 Estimate Builder → ☆ Make this my default), kept per user id in gc_kv gc_estimate_templates
+   .personal[userId] = { tpl, at, hist: [{ tpl, at }] } (tpl '' = none, 'std' = the GrayCo standard). A NEW estimate: its own saved choice >
+   its creator's default as it was when the estimate began (estimates made before keep theirs) > the job-kind default. A deleted template →
+   the job-kind default. By user id and role — never a name in the code. */
+var MY_ROLES = ['pm', 'estimator', 'office', 'admin', 'owner'];
+function personalMap(){ var sv = S.saved || lsGet('gc_esttpl_v1') || {}; return sv.personal && typeof sv.personal === 'object' ? sv.personal : {}; }
+function myHist(uid){ var r = personalMap()[s(uid)]; if (!r || typeof r !== 'object') return []; var h = arr(r.hist).filter(function(x){ return x && s(x.at); }); return h.length ? h : (s(r.at) ? [{ tpl: s(r.tpl), at: s(r.at) }] : []); }
+function resolveMine(id){ id = s(id); if (!id) return null; if (id === 'std') return { id: 'std', t: null }; var t = get(id); return t ? { id: id, t: t } : null; }
+function personalNow(uid){ var r = personalMap()[s(uid)]; return r && typeof r === 'object' ? resolveMine(r.tpl) : null; }
+function personalAt(uid, at){ var pick = null; myHist(uid).forEach(function(x){ if (s(x.at) <= at && (!pick || s(x.at) >= s(pick.at))) pick = x; }); return pick ? resolveMine(pick.tpl) : null; }
+function creatorOf(e){
+  var c = [e.createdBy, e.by, e.estimator, e.estimatorEmail, e.estimatorName].map(low).filter(Boolean);
+  for (var i = 0; i < c.length; i++) { var u = arr(C().users).filter(function(x){ return x && x.id && (low(x.name) === c[i] || (x.email && low(x.email) === c[i])); })[0]; if (u) return u; }
+  return null;
+}
+function personalFor(e, at){ var u = creatorOf(e); return u ? personalAt(u.id, at) : null; }
+function canMine(u){ u = u || myUser(); if (!u || !u.id) return false; if (isAdmin()) return true; return MY_ROLES.indexOf(roleOf(u)) >= 0; }
+/* set / clear MY default (only mine); the templates list and everyone else's defaults are kept as they are */
+function setMine(tplId){
+  var u = myUser(); tplId = s(tplId); if (!canMine(u) || (tplId && !resolveMine(tplId))) return Promise.resolve(false);
+  return kvRead(KEY).then(function(cur){
+    if (cur === undefined) return false;   /* not reachable: nothing is overwritten */
+    var base = cur && typeof cur === 'object' ? cur : {}, P = Object.assign({}, base.personal && typeof base.personal === 'object' ? base.personal : {}), old = P[u.id] && typeof P[u.id] === 'object' ? P[u.id] : {}, at = nowIso();
+    P[u.id] = { tpl: tplId, at: at, hist: arr(old.hist).concat([{ tpl: tplId, at: at }]).slice(-20) };
+    var val = Object.assign({}, base, { list: arr(base.list), v: 1, personal: P });
+    S.saved = val; lsSet('gc_esttpl_v1', val);
+    return kvWrite(KEY, val);
+  });
+}
+/* a NEW estimate in the builder: my own default, else the estimator's / by role (as before) */
+function newDefault(name){ var u = myUser(), m = u ? personalNow(u.id) : null; if (m) return m.id; var t = defaultForPerson(name); return t ? t.id : ''; }
+function paintMine(){
+  var b = D.getElementById('ej-ptpl-my'), sel = D.getElementById('ej-ptpl'); if (!b || !sel) return;
+  var u = myUser(), cur = s(sel.value), m = u ? personalNow(u.id) : null, mine = !!(m && m.id === cur), show = canMine(u) && !!cur;
+  b.style.display = show ? '' : 'none'; b.textContent = mine ? '★ My default' : '☆ Make this my default'; b.setAttribute('aria-pressed', mine ? 'true' : 'false');
+  b.title = mine ? 'Your new estimates start with this template (only yours) — tap to stop' : 'Start your new estimates with this template (only yours)';
+}
+function personalCard(){
+  if (!isAdmin()) return '';
+  var rows = users().map(function(u){ var m = personalNow(u.id); return m ? '<li data-pt-mine="' + esc(u.id) + '">' + esc(u.name) + ' — ' + esc(m.id === 'std' ? 'GrayCo standard proposal' : m.t.name) + '</li>' : ''; }).join('');
+  return '<div class="gcpt-card" data-pt-mine-list="1"><b>Personal defaults</b><span class="gcpt-note">Each person sets their own (📐 Estimate Builder → ☆ Make this my default); their new estimates start with it. ' + (rows ? '' : 'Nobody has one yet — the job type picks the template.') + '</span>' + (rows ? '<ul style="margin:6px 0 0 18px;padding:0;font-size:13px">' + rows + '</ul>' : '') + '</div>';
+}
 /* ── 📐 Estimate Builder: "📄 Proposal template" ── */
 function optsHtml(cur, autoLabel){
   var o = '<option value=""' + (!cur ? ' selected' : '') + '>' + esc(autoLabel || 'Automatic (by the job\'s type)') + '</option><option value="std"' + (cur === 'std' ? ' selected' : '') + '>GrayCo standard proposal</option>';
@@ -381,22 +431,27 @@ function paintBuilder(){
     if (sl.proposalTemplate == null) {
       var id = s(sl._savedEstId), e = id ? (builderEsts().filter(function(x){ return x && x.id === id; })[0] || arr(W._gcEstimatesState).filter(function(x){ return x && x.id === id; })[0]) : null;
       if (e) sl.proposalTemplate = s(e.proposalTemplate);
-      else { var f = D.getElementById('ej-est'), t = defaultForPerson(f && f.value); sl.proposalTemplate = t ? t.id : ''; sl._ptplAuto = true; }
+      else { var f = D.getElementById('ej-est'); sl.proposalTemplate = newDefault(f && f.value); sl._ptplAuto = true; }   /* ROOFTPL:mydef */
     }
     cur = s(sl.proposalTemplate);
   }
   var _h = optsHtml(cur); if (sel.__gcH !== _h || sel.options.length < 2) { sel.innerHTML = _h; sel.__gcH = _h; }   /* patch ESTLAG: only when the list changed */
   if (sel.value !== cur) sel.value = cur;
+  paintMine();   /* ROOFTPL:mydef */
 }
 function mountBuilder(){
   var est = D.getElementById('ej-est'); if (!est) return false;
   if (!D.getElementById('ej-ptpl')) {
     var host = est.parentNode, box = D.createElement('div'); box.className = 'gc-ptpl-f'; box.setAttribute('data-gc-keep', '1');
-    box.innerHTML = '<label for="ej-ptpl" style="display:block;font-size:11px;font-weight:700;color:#4b5563;margin:6px 0 3px">📄 Proposal template</label><select id="ej-ptpl" style="width:100%;max-width:100%;box-sizing:border-box;min-height:40px;padding:6px 8px;border:1px solid #d1d5db;border-radius:8px;background:#fff;color:#111827;font-size:14px"></select>';
+    box.innerHTML = '<label for="ej-ptpl" style="display:block;font-size:11px;font-weight:700;color:#4b5563;margin:6px 0 3px">📄 Proposal template</label><select id="ej-ptpl" style="width:100%;max-width:100%;box-sizing:border-box;min-height:40px;padding:6px 8px;border:1px solid #d1d5db;border-radius:8px;background:#fff;color:#111827;font-size:14px"></select>' +
+      '<button type="button" id="ej-ptpl-my" aria-pressed="false" style="display:none;margin-top:6px;min-height:36px;padding:6px 10px;border:1px solid #d1d5db;border-radius:8px;background:#fff;color:#92400e;font:700 13px Inter,Arial,sans-serif;cursor:pointer">☆ Make this my default</button>';   /* ROOFTPL:mydef */
     if (host && host.parentNode) host.parentNode.insertBefore(box, host.nextSibling); else return false;
     var sel = box.querySelector('select');
-    sel.addEventListener('change', function(){ var sl = slot(); if (sl) { sl.proposalTemplate = s(sel.value); sl._ptplAuto = false; } });
-    est.addEventListener('change', function(){ var sl = slot(); if (sl && sl._ptplAuto && !sl._savedEstId) { var t = defaultForPerson(est.value); sl.proposalTemplate = t ? t.id : ''; paintBuilder(); } });
+    sel.addEventListener('change', function(){ var sl = slot(); if (sl) { sl.proposalTemplate = s(sel.value); sl._ptplAuto = false; } paintMine(); });
+    var my = box.querySelector('#ej-ptpl-my');   /* ROOFTPL:mydef: ☆ / ★ — my own default (only mine) */
+    my.addEventListener('click', function(){ var cur = s(sel.value), u = myUser(), m = u ? personalNow(u.id) : null; if (!cur) return; my.disabled = true;
+      setMine(m && m.id === cur ? '' : cur).then(function(){ my.disabled = false; paintMine(); }, function(){ my.disabled = false; paintMine(); }); });
+    est.addEventListener('change', function(){ var sl = slot(); if (sl && sl._ptplAuto && !sl._savedEstId) { sl.proposalTemplate = newDefault(est.value); paintBuilder(); } });   /* ROOFTPL:mydef */
   }
   paintBuilder();
   return true;
@@ -435,6 +490,7 @@ function editor(id){
   if (!id) {
     return overlay('<h3>📄 Estimate templates</h3><div class="gcpt-note">Every estimate can use any of these (📐 Estimate Builder → 📄 Proposal template, or 📤 Send → PDF design). "Default for" picks it by itself for that person\'s new estimates.</div>' +
       '<div class="gcpt-card"><b>GrayCo standard proposal</b><span class="gcpt-note">Every estimate with no template — its wording: Estimates → ⚙ Proposal template.</span></div>' +
+      personalCard() +   /* ROOFTPL:mydef */
       L.map(function(t){ var n = defaultNames(t); return '<div class="gcpt-card" data-pt-card="' + esc(t.id) + '"><b>' + esc(t.name) + '</b><span class="gcpt-note">' + (n.length ? 'Default for ' + esc(n.join(', ')) + '' : 'No default person — anyone can pick it') + ' · ' + (t.portal && t.portal.on !== false ? 'portal sign-in section + the job\'s link / QR' : 'no portal section') + '</span>' +
         '<div class="gcpt-row">' + (isAdmin() ? '<button type="button" class="gcpt-b" data-pt-edit="' + esc(t.id) + '">✏ Edit</button>' : '') + '<button type="button" class="gcpt-b" data-pt-prev="' + esc(t.id) + '">👁 Preview</button></div></div>'; }).join('') +
       '<div class="gcpt-row"><button type="button" class="gcpt-b" data-pt-x>Close</button></div>');
@@ -446,7 +502,7 @@ function editor(id){
   var o = overlay('<h3>✏ ' + esc(t.name) + '</h3><div class="gcpt-note">The GrayCo proposal (logo, company, licenses, scope, terms, signatures) with what you set here. Changes apply to new PDFs; PDFs already made or sent stay as they are.</div>' +
     '<label for="gcpt-name">Name</label><input type="text" id="gcpt-name" value="' + esc(t.name) + '">' +
     '<label for="gcpt-title">Title on the paper</label><input type="text" id="gcpt-title" value="' + esc(t.title || 'PROPOSAL') + '">' +
-    '<label class="gcpt-ck"><input type="checkbox" id="gcpt-byrole"' + (byRole(t) ? ' checked' : '') + '> Default for every project manager, estimator, office and admin user on residential jobs (by role — nobody needs to be ticked below)</label>' +
+    '<label class="gcpt-ck"><input type="checkbox" id="gcpt-byrole"' + (byRole(t) ? ' checked' : '') + '> Default for every project manager, estimator, office and admin user on ' + esc(KIND_WORD[t.kind] || 'residential') /* ROOFTPL */ + ' jobs (by role — nobody needs to be ticked below)</label>' +
     '<label>Or only for these people (ticking someone turns "by role" off)</label><div class="gcpt-users">' +
       users().map(function(u){ return '<label><input type="checkbox" data-pt-user="' + esc(u.id) + '"' + (ids.indexOf(s(u.id)) >= 0 ? ' checked' : '') + '> ' + esc(u.name) + (u.role ? ' <span class="gcpt-note">' + esc(u.role) + '</span>' : '') + '</label>'; }).join('') + '</div>' +
     '<label for="gcpt-co">Company (the default only applies to its jobs)</label><select id="gcpt-co">' + co.map(function(c){ return '<option value="' + esc(c.id) + '"' + (c.id === (t.companyId || 'construction') ? ' selected' : '') + '>' + esc(c.legal) + '</option>'; }).join('') + '</select>' +
@@ -473,7 +529,7 @@ function save(id, o){
     since: t.since || nowIso(), base: 'grayco', editedBy: meName(), editedAt: nowIso(), _fe: nowIso() };
   return kvRead(KEY).then(function(cur){
     var l = arr(cur && cur.list).filter(function(x){ return x && x.id !== rec.id; }); l.push(rec);
-    var val = { list: l, v: 1, updatedAt: nowIso(), by: meName() };
+    var val = { list: l, v: 1, updatedAt: nowIso(), by: meName(), personal: (cur && cur.personal) || (S.saved && S.saved.personal) || {} };   /* ROOFTPL:mydef: everyone's own defaults kept */
     S.saved = val; lsSet('gc_esttpl_v1', val);
     return kvWrite(KEY, val);
   });
@@ -506,6 +562,6 @@ function start(){
 later(start, 1200);
 W._gcEstTpl = { list: list, get: get, forEst: forEst, designFor: designFor, wrap: wrap, html: html, linkFirst: linkFirst, onSave: onSave, chosen: chosen, editor: editor, preview: preview, users: users, defaultIds: defaultIds,
   defaultForPerson: defaultForPerson, mountBuilder: mountBuilder, paintBuilder: paintBuilder, optsHtml: optsHtml, load: load, isAdmin: isAdmin, PORTAL_TEXT: PORTAL_TEXT, BUILTIN: BUILTIN, linkOf: linkOf,
-  portalOnto: portalOnto, roleOf: roleOf, byRole: byRole, ADDR_TEXT: ADDR_TEXT, qrData: qrData, comRole: comRole, qrSet: qrSet, STRIP_TEXT: STRIP_TEXT, kindOf: kindOf, reviewFor: reviewFor, reviewHtml: reviewHtml, jobOfEst: jobOfEst, coOf: coOf };   /* patch ESTFLOW */
+  portalOnto: portalOnto, roleOf: roleOf, byRole: byRole, ADDR_TEXT: ADDR_TEXT, qrData: qrData, comRole: comRole, qrSet: qrSet, STRIP_TEXT: STRIP_TEXT, kindOf: kindOf, comJob: comJob /* ROOFTPL */, mine: { now: personalNow, at: personalAt, set: setMine, can: canMine, creatorOf: creatorOf, newDefault: newDefault } /* ROOFTPL:mydef */, reviewFor: reviewFor, reviewHtml: reviewHtml, jobOfEst: jobOfEst, coOf: coOf };   /* patch ESTFLOW */
 try { console.log('[GC] 📄 Estimate templates: GrayCo — Residential with the customer portal section (patch PORTALTPL) — _gcEstTpl'); } catch (e) {}
 })();

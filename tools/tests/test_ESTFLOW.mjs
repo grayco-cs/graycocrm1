@@ -35,7 +35,7 @@ function world(){
   H.cset('customers', [{ id: 'C1', name: 'Sample Homeowner', phone: '9015550100', type: 'Homeowner' }, { id: 'C2', name: 'Sample Builders LLC', phone: '9015550177', type: 'GC' }]);
   const pj = (id, o) => Object.assign({ id, po: 'PO-' + id, autoPO: 'PO-' + id, client: 'Sample Homeowner', clientPhone: '(901) 555-0100', pm: 'Steven Sample', status: 'Estimate', portalUrl: URLP.replace('S', id.slice(1)), updatedAt: now }, o);
   H.cset('projects', [
-    pj('P1', { name: 'Sample Homeowner — Re-roof', address: '123 Sample St, Memphis TN 38117', type: 'Roofing' }),
+    pj('P1', { name: 'Sample Homeowner — Re-roof', address: '123 Sample St, Memphis TN 38117', type: 'Residential Reno' }),   /* the residential example (roofing lines on a home job); a job TYPED Roofing gets GrayCo — Roofing since patch ROOFTPL (test_PORTALTPL) */
     pj('P2', { name: 'Sample Retail TI — Roof', client: 'Sample Builders LLC', clientPhone: '(901) 555-0177', address: '500 Sample Pkwy, Memphis TN 38118', type: 'Commercial TI', isCommercial: true, gc: 'Sample Builders LLC' }),
     pj('P3', { name: 'Sample Water Loss — Dry-out', address: '125 Sample St, Memphis TN 38117', type: 'Water Damage', companyId: 'mitigation', contract: 10460, drawMode: 'plan', drawPlan: { key: 'mit', total: 10460 } }),
     pj('P4', { name: 'Sample Storm Claim — Roof', address: '127 Sample St, Memphis TN 38117', type: 'Insurance Claim', isInsurance: true, deductible: 1000 }),
