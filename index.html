@@ -286597,7 +286597,7 @@ function tick(){
 }
 W.addEventListener('hashchange', function(){ try { route(); } catch (e) { warn(e); } });
 every(tick, 1500);
-every(function(){ if (!D.hidden && myEmail() && canUse()) { load(true).then(scan); } }, 45000);
+D.addEventListener('visibilitychange', function(){ if (!D.hidden && myEmail() && canUse() && Date.now() - (S.reAt || 0) > 600000) { S.reAt = Date.now(); load(true).then(scan); } });   /* no repeating cloud reads: fresh lists when the CRM comes back to the front (at most every 10 min); the win check itself runs on local estimates */
 later(function(){ if (myEmail()) load(true).then(function(){ scan(); tick(); }); }, 3000);
 later(function(){ if (myEmail() && canUse()) load(true).then(scan); }, 20000);
 
