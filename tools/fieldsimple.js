@@ -46,7 +46,9 @@ function off(){ try { return W.localStorage.getItem('gc_fieldsimple_off') === '1
 function role(){ try { return W._gcRP && typeof W._gcRP.role === 'function' ? s(W._gcRP.role()) : ''; } catch (e) { return ''; } }
 function realAdmin(){ try { return !!(W.__GC_AUTH__ && W.__GC_AUTH__.isAdmin && W.__GC_AUTH__.isAdmin()); } catch (e) { return false; } }
 function pmRole(){ var r = role(); return /project\s*manager|\bapm\b|assistant\s*p/i.test(r) && !/admin|owner|office/i.test(r); }
-function phone(){ var w = Math.min(W.innerWidth || 9999, (W.screen && W.screen.width) || 9999); return w > 0 && w <= 600; }
+var VWC = 0;   /* APPRLAG: the window's width, read once and again after a resize / turn (reading it after a change lays the page out) */
+W.addEventListener('resize', function(){ VWC = 0; }); W.addEventListener('orientationchange', function(){ VWC = 0; });
+function phone(){ if (!VWC) VWC = W.innerWidth || 0; var w = Math.min(VWC || 9999, (W.screen && W.screen.width) || 9999); return w > 0 && w <= 600; }
 function on(){ return !off() && phone() && pmRole(); }
 function myEmail(){ try { return low(W.__GC_AUTH__ && W.__GC_AUTH__.email && W.__GC_AUTH__.email()); } catch (e) { return ''; } }
 function myName(){ var e = myEmail(), u = arr(C().users).filter(function(x){ return e && low(x.email) === e; })[0]; return u ? s(u.name) : e; }
@@ -1034,6 +1036,10 @@ function shortDay(d){ try { return new Date(dayOf(d) + 'T12:00:00').toLocaleDate
 /* ── ☑ To-dos: one big row each — ☐ tap = done (tap again = not done), the words = open its job / the full list ── */
 var TDV = { f: 'now' };
 function tdState(){ var T = W._gcTD2; if (!T || typeof T.state !== 'function') return null; try { return T.state(); } catch (e) { warn(e); return null; } }
+/* APPRLAG: the To-Do number from its cached state — tdState() rebuilds the whole To-Do (200-750 ms on a phone) and the Drive-mode box
+   is drawn again on every change on the page (My Approvals open over it: several times a second) */
+function covered(){ try { var L = D.querySelectorAll('body > .gc-pu-page'); for (var i = 0; i < L.length; i++) { if (L[i].style.display !== 'none' && W.getComputedStyle(L[i]).display !== 'none') return true; } } catch (e) {} return false; }   /* the style only: no layout is forced */
+function tdCounts(){ var T = W._gcTD2; if (!T) return null; if (typeof T.counts !== 'function') { var st = tdState(); return st && st.counts; } try { return T.counts(); } catch (e) { warn(e); return null; } }
 function tdList(st){
   var L = arr(st && st.items), done = {};
   arr(st && st.doneToday).forEach(function(x){ if (x && x.key) done[x.key] = 1; });
@@ -1274,7 +1280,7 @@ function nextStop(){
 function driveHtml(){
   var ns = nextStop(), p = ns && ns.p, ad = s(p && (p.address || p.jobAddress)) || s(ns && ns.x.address), c = p ? custOf(p) : null, tel = p ? telOf(custPhone(p, c)) : '';
   var lab = ns ? s(ns.x.time || ns.x.startTime) + ' · ' + s((p && (p.name || p.client)) || ns.x.title) : 'No more stops today';
-  var st = tdState(), tdn = st && st.counts ? (st.counts.over || 0) + (st.counts.today || 0) : 0, ldn = leadsOf().length;
+  var tc = tdCounts(), tdn = tc ? (tc.over || 0) + (tc.today || 0) : 0, ldn = leadsOf().length;   /* APPRLAG */
   var appr = 0; try { var bdg = D.getElementById('gc-fh-badge'); appr = bdg ? parseInt(bdg.textContent, 10) || 0 : 0; } catch (e) {}
   return '<div class="h">🚗 Drive mode</div><div class="g">' +
     (ad ? '<a class="go" href="' + esc(mapUrl(ad)) + '" target="_blank" rel="noopener" data-fs-dr="next">🧭 Next stop<small>' + esc(lab) + '</small></a>' : '<button type="button" class="dis" data-fs-dr="next">🧭 Next stop<small>' + esc(lab) + '</small></button>') +
@@ -1285,6 +1291,7 @@ function driveHtml(){
 }
 function adminHome(){
   var wrap = D.querySelector('#_gcJobPick.gc-fh .fh-wrap'); if (!wrap) return;
+  if (wrap.querySelector(':scope > .gc-fs-drive') && covered()) return;   /* APPRLAG: a full-screen page is over the Home — drawn again when it closes */
   var box = wrap.querySelector(':scope > .gc-fs-drive'), h = driveHtml();
   if (!box) { box = D.createElement('div'); box.className = 'gc-fs-drive'; box.setAttribute('data-fs-drive', '1'); wrap.insertBefore(box, wrap.firstChild); B2.drive++; }
   else if (box !== wrap.firstElementChild) wrap.insertBefore(box, wrap.firstChild);
