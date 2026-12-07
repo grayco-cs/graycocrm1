@@ -191,7 +191,7 @@ const ALL_CUST = [];
   SMS.length = 0; T = DAY + 24 * 3600e3;   /* Fri 10 AM: in hours (the 48-hour check above ran at 2 AM Sat on the clock; the mocks keep no order) */
   r = await api('tok-pat', 'POST', { lsamark: '1' }, { leadId: 'LI-f3', verdict: 'good' });
   ok(r.ok && item('LI-f3').lsaCheck === 'good' && item('LI-f3').pm === 'Pat Miller' && item('LI-f3').pmReplyAt, 'Pat\'s 👍 Good in the app: saved, he stays the PM, it counts as his reply', { r, x: item('LI-f3') });
-  ok([O1, O2].every(ph => toPh(ph).some(x => new RegExp('✅ GOOD lead: Cus Tomer2 .*mark it qualified in Google: https://c\\.gle/DEMOLINK2 .*&gq=1 or reply QUALIFIED ' + SA._lsaCode('LI-f3')).test(x.Body))) && toPh(PAT).some(x => /GOOD lead: Cus Tomer2/.test(x.Body)), 'GOOD → the owners and Pat get "GOOD lead … mark it qualified in Google" with the Google link and the tap link', SMS.map(x => [x.To, x.Body]));
+  ok(toPh(PAT).some(x => new RegExp('✅ GOOD lead: Cus Tomer2 .*mark it qualified in Google: https://c\\.gle/DEMOLINK2 .*&gq=1 or reply QUALIFIED ' + SA._lsaCode('LI-f3')).test(x.Body)) && ![O1, O2].some(ph => toPh(ph).some(x => /GOOD lead: Cus Tomer2/.test(x.Body))), 'GOOD → Pat gets "GOOD lead … ⭐ rate it / mark it qualified in Google" with the Google link and the tap link; the owners do not (LSAMM 12/7: the rating step is never the admins\' — after 24 h the Marketing Manager)', SMS.map(x => [x.To, x.Body]));
   SMS.length = 0; r = await txt(O2, 'QUALIFIED ' + SA._lsaCode('LI-f3'));
   ok(r && r.qualified && item('LI-f3').lsaGoogleOkAt && SA._lsaQualified(item('LI-f3')), 'Owner 2 texts QUALIFIED <code> → marked qualified in Google (qualified now)', { r, x: item('LI-f3') });
   SMS.length = 0; T += 2 * 3600e3; await SA.lsaEscTick();
