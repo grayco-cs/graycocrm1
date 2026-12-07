@@ -308,6 +308,28 @@ R_PERF2 = [
 ]
 GROUPS.append(('/* JOBBTNS perf2 */', R_PERF2))
 
+# 4g. the Projects list's PM cell (patch NUDGE hookPmCell): each row read the whole task list out of storage and hashed
+#     4,000 characters of it to see whether its index was current. Now once per pass.
+R_PERF3 = [
+  ("function index(){\n  var r = raw(), sig = r.length",
+   "var IDXP = null;   /* JOBBTNS: the check once per pass (until the running script ends), not once per row */\n"
+   "function index(){ if (IDXP && IDXP.o === IDX && IDX.sig && IDX.sig === IDXP.s) return IDX; var o = index0(); if (!IDXP) Promise.resolve().then(function(){ IDXP = null; }); IDXP = { o: o, s: o.sig }; return o; }   /* a change here (IDX.sig = '') is seen at once */\n"
+   "function index0(){\n  var r = raw(), sig = r.length"),
+]
+GROUPS.append(('/* JOBBTNS perf3 */', R_PERF3))
+
+# 3f. the same on this computer: Undo pressed while the purge was reading the list (its awaits) — the purge's write took the
+#     lead off again (here and in the cloud) until the 3-minute watch put it back. The “brought back” marks are read again
+#     right before each list is written.
+R_PURGE3 = [
+  ("          var k = keys[i], cur = await window.idbGet(k);",
+   "          var k = keys[i], cur = await window.idbGet(k);\n"
+   "          var _ck2 = {}; try{ ((window._gcxClearedKeys && window._gcxClearedKeys()) || []).forEach(function(c){ _ck2[c] = 1; }); }catch(e){}   /* JOBBTNS: brought back meanwhile: kept */"),
+  ("if(by[type][s0]){ hit2[s0] = 1; return false; } return true; });",
+   "if(by[type][s0] && !_ck2[type+':'+s0] && !_ck2[k+':'+s0]){ hit2[s0] = 1; return false; } return true; });"),
+]
+GROUPS.append(('/* JOBBTNS purge3 */', R_PURGE3))
+
 
 def fix(path):
     t = open(path, encoding='utf-8').read()

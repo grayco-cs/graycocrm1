@@ -96305,8 +96305,9 @@ console.log('[GC] Approve sticks — one click, saved to device + cloud, invoice
       for(var i=0; i<keys.length; i++){
         try{
           var k = keys[i], cur = await window.idbGet(k);
+          var _ck2 = {}; try{ ((window._gcxClearedKeys && window._gcxClearedKeys()) || []).forEach(function(c){ _ck2[c] = 1; }); }catch(e){}   /* JOBBTNS: brought back meanwhile: kept */
           if(Array.isArray(cur)){
-            var hit2 = {}, out2 = cur.filter(function(x){ var s0 = String(idOf(x)); if(by[type][s0]){ hit2[s0] = 1; return false; } return true; });
+            var hit2 = {}, out2 = cur.filter(function(x){ var s0 = String(idOf(x)); if(by[type][s0] && !_ck2[type+':'+s0] && !_ck2[k+':'+s0]){ hit2[s0] = 1; return false; } return true; });
             if(out2.length !== cur.length){
               await window.idbSet(k, out2);
               try{ if(window._gcApplySync) window._gcApplySync(k, out2); }catch(e){}
@@ -245247,7 +245248,9 @@ function mut(id, fn){ var l = list(), hit = null, at = nowIso(); l.forEach(funct
 var MINE = /^(nudge|given)$/;
 /* an index of the open nudges by lead / job, rebuilt only when the list changes */
 var IDX = { sig: '', lead: {}, job: {}, all: [] };
-function index(){
+var IDXP = null;   /* JOBBTNS: the check once per pass (until the running script ends), not once per row */
+function index(){ if (IDXP && IDXP.o === IDX && IDX.sig && IDX.sig === IDXP.s) return IDX; var o = index0(); if (!IDXP) Promise.resolve().then(function(){ IDXP = null; }); IDXP = { o: o, s: o.sig }; return o; }   /* a change here (IDX.sig = '') is seen at once */
+function index0(){
   var r = raw(), sig = r.length + ':' + r.slice(0, 40) + r.slice(-120) + ':' + hash(r.length > 4000 ? r.slice(-4000) : r);
   if (sig === IDX.sig) return IDX;
   var x = { sig: sig, lead: {}, job: {}, all: [] };
