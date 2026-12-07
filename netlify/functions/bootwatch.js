@@ -78,8 +78,6 @@ function cleanBoot(b){
     kind: /^(phone|tablet|pc)$/.test(s(b.kind)) ? s(b.kind) : undefined, sa: bool(b.sa) || undefined, sw: str(b.sw, 80), on: b.on === false ? false : undefined,
     sess: bool(b.sess) || undefined, nav: str(b.nav, 40), why: str(b.why, 12), t: num(b.t), hb: /^\d{4}-\d\d-\d\d$/.test(s(b.hb)) ? s(b.hb) : undefined,
     view: str(b.view, 50), gateMsg: str(b.gateMsg, 160), banner: num(b.banner), heal: num(b.heal), left: num(b.left), retry: num(b.retry),
-    /* patch AUTOUPD: why the update waited, when it ran (fg = in the front window), the pill, a flush of unsent saves */
-    updWait: str(b.updWait, 60), autoUpd: num(b.autoUpd), fg: num(b.fg), pill: num(b.pill), flush: num(b.flush),
     bytes: b.bytes && typeof b.bytes === 'object' ? drop({ tr: big(b.bytes.tr), enc: big(b.bytes.enc), dec: big(b.bytes.dec) }) : undefined,
     m: Object.keys(m).length ? m : undefined, p: Object.keys(p).length ? p : undefined, old: old && Object.keys(old).length ? old : undefined,
     si: list(b.si, 4, a => a && typeof a === 'object' ? drop({ t: num(a.t), dom: dom(a.dom), h: hex(a.h), on: a.on === false ? false : undefined, ok: num(a.ok), err: str(a.err, 160), errT: num(a.errT) }) : null),

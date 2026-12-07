@@ -139,7 +139,7 @@ try {
      what a person is doing, noticed from the page's start, so the update (late part) only reloads when nothing can be lost —
      the last real tap / key, boxes typed in (touched), a file picker opened (a file box clicked; the window losing focus right
      after it = the picker is up), writes on their way (any fetch / XHR that is not a GET), the page coming back on screen. */
-  var U = { act: 0, file: 0, picker: false, vis: Date.now(), fly: {}, n: 0, touched: null, cfg: { act: 120000, idle: 60000, file: 600000, pill: 1800000, tick: 2000, front: 30000 /* patch AUTOUPD: the front window */ } };
+  var U = { act: 0, file: 0, picker: false, vis: Date.now(), fly: {}, n: 0, touched: null, cfg: { act: 120000, idle: 60000, file: 600000, pill: 1800000, tick: 2000 } };
   try {
     U.touched = typeof WeakSet === 'function' ? new WeakSet() : null;
     var isFile = function(el){ return !!el && el.tagName === 'INPUT' && s(el.type).toLowerCase() === 'file'; };
@@ -252,9 +252,9 @@ try {
   function checkVersion(resumed){ L(); return checkImpl ? checkImpl(resumed) : Promise.resolve(false); }
   /* the home-screen app comes back from the background (not a new open): look again, at most once a minute (AUTOUPD) */
   var lastResume = 0;
-  var resume = function(){ if (D.visibilityState === 'hidden' || Date.now() - lastResume < 15e3 || Date.now() - T0 < 15e3) return; lastResume = Date.now(); checkVersion(true); };
+  var resume = function(){ if (D.visibilityState === 'hidden' || Date.now() - lastResume < 60e3 || Date.now() - T0 < 60e3) return; lastResume = Date.now(); checkVersion(true); };
   /* a page Safari hands back from its back / forward cache (persisted): always looked at, even in its first minute */
-  try { D.addEventListener('visibilitychange', resume); W.addEventListener('pageshow', function(e){ if (e && e.persisted) { lastResume = Date.now(); U.vis = Date.now(); checkVersion(true); } }); } catch (e) {}
+  try { D.addEventListener('visibilitychange', resume); W.addEventListener('pageshow', function(e){ if (e && e.persisted) { lastResume = Date.now(); checkVersion(true); } }); } catch (e) {}
 
   /* ── sending ── */
   var isProblem = function(){ for (var k in B.p) return true; return false; };

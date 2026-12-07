@@ -218,7 +218,7 @@ if (want(3)) {
     const title0 = await B.ev(() => document.getElementById('gcbp-title').value);
     await pb.fill('#gcbp-title', 'QA Bid Draft Title'); await pb.fill('#gcbp-scope', 'QA scope: repaint 2,500 SF');
     await pb.click('#gcbp-modal [data-bp="trade"][data-t="Paint"]');
-    VER = '33.999-2026-12-31-r99z'; await B.ev(() => Promise.all([window._gcBootWatch.check(), window._gcStaleGate && window._gcStaleGate.check && window._gcStaleGate.check()]));   /* (the stale gate looks on focus / every 2 min) */
+    VER = '33.999-2026-12-31-r99z'; await B.ev(async () => { await window._gcBootWatch.check(); if (window._gcStaleGate && window._gcStaleGate.check) await window._gcStaleGate.check(); });   /* (the stale gate looks on focus / every 2 min; it reuses BOOTWATCH's fresh answer) */
     await sleep(14000);
     const w1 = await why(B);
     ok(nb === 0 && /^open: /.test(w1), '3d: sheet open + a new version: no reload, even idle (' + w1 + ')', { nb, w1 });

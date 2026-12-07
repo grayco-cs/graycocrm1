@@ -151,9 +151,14 @@ def patch_file(p, fn):
 
 def p_index(txt):
     a = txt.index('<script type="text/plain" id="gc-bw-late">'); b = txt.index('</script>', a)
-    late = patch_late(txt[a:b], 'index.html late part')
-    assert '</script' not in late.lower()[10:]
-    txt = txt[:a] + late + txt[b:]
+    patch_late(txt[a:b], 'index.html late part')   # (the anchors are checked in the page's copy too)
+    # the page's copy is exactly what patch_BOOTWATCH.py makes of tools/bootwatch_late.js (notes dropped; test_BOOTWATCH_early)
+    import subprocess
+    gen = subprocess.check_output([sys.executable, os.path.join(HERE, 'patch_BOOTWATCH.py'), '--print']).decode('utf-8').split('\n\u0000\n')[1]
+    assert 'var saveEp = -1' in gen and '</script' not in gen.lower(), 'tools/bootwatch_late.js is not patched yet'
+    head = '<script type="text/plain" id="gc-bw-late">\n'
+    assert txt[a:a + len(head)] == head
+    txt = txt[:a] + head + gen + '\n' + txt[b:]
     a = txt.index('<script id="gc-patch-bootwatch">'); b = txt.index('</script>', a)
     early = txt[a:b]
     for o, n in EARLY: early = once(early, o, n, 'index.html early part')
@@ -167,9 +172,9 @@ def p_early(txt):
 
 def main():
     idx = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, 'index.html')
-    patch_file(idx, p_index)
     patch_file(os.path.join(HERE, 'bootwatch_early.js'), p_early)
     patch_file(os.path.join(HERE, 'bootwatch_late.js'), lambda t: patch_late(t, 'bootwatch_late.js'))
+    patch_file(idx, p_index)
     patch_file(os.path.join(ROOT, 'crm-push-sw.js'), lambda t: once(once(t, *SW_A, 'crm-push-sw.js'), *SW_B, 'crm-push-sw.js'))
     patch_file(os.path.join(ROOT, 'netlify', 'functions', 'bootwatch.js'), lambda t: once(t, *FN, 'bootwatch.js'))
 

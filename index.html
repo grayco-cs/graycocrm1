@@ -1902,10 +1902,6 @@ try {
       (D.body || H).appendChild(pill); B.pill = ms(); dirty = true;
     } catch (e) {}
   };
-  /* patch AUTOUPD (12/07): the front window — the first CFG.front ms after the page opened or came back to the front. An old
-     build then reloads at once (owner's iPhone ran r116 for 3 days: it was always "in use" or "just back on screen" while on
-     screen, and "hidden" otherwise). Still never over typed text, an open sheet / dialog / form, a file picker or a save on its
-     way: those are pushed now and waited for. No dialog of any kind. */
   var saveEp = -1, saveUntil = 0;   /* a save on its way when the window opened: it is waited for (at most 20 s more) */
   var front = function(t){ t = t || Date.now(); return D.visibilityState !== 'hidden' && (t - Math.max(T0, U.vis || 0) < (CFG.front || 0) || t < saveUntil); };
   var flushedAt = 0;
@@ -1920,7 +1916,6 @@ try {
     var t = Date.now(), fr = front(t), why = whyBusy(); B.updWait = why;
     if (!why) {
       B.autoUpd = ms(); if (fr) B.fg = ms(); dirty = true; autoToast(); going = true;
-      /* looked at again just before the reload: a sheet or typing in that moment stops it */
       NST.call(W, function(){
         going = false;
         var w2 = whyBusy();

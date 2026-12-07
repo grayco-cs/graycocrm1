@@ -46,15 +46,6 @@ self.addEventListener('notificationclick', function(e){
 var served = {};   /* new page (client id) → what it was answered with; the page asks once */
 function remember(id, o){ try { if (!id) return; served[id] = o; var ks = Object.keys(served); if (ks.length > 20) delete served[ks[0]]; } catch (e) {} }
 function readMeta(c){ return c.match(META).then(function(r){ return r ? r.json() : null; }).catch(function(){ return null; }); }
-/* patch AUTOUPD (12/07): which build is live — one tiny request, at most `wait` ms; '' = no answer (no signal) */
-function liveBuild(wait){
-  return new Promise(function(res){
-    var done = false, t = setTimeout(function(){ if (!done) { done = true; res(''); } }, wait);
-    fetch('/version.txt?sw=' + Date.now(), { cache: 'no-store' }).then(function(r){ return r && r.ok ? r.text() : ''; }).then(function(v){
-      if (done) return; done = true; clearTimeout(t); res(String(v || '').trim().slice(0, 60));
-    }, function(){ if (!done) { done = true; clearTimeout(t); res(''); } });
-  });
-}
 function netFirst(req, wait){
   return new Promise(function(res, rej){
     var done = false, t = wait ? setTimeout(function(){ if (!done) { done = true; rej(new Error('no answer in ' + wait + ' ms')); } }, wait) : 0;
@@ -74,16 +65,7 @@ self.addEventListener('fetch', function(e){
       return c.match(PAGE).then(function(hit){ return hit ? { hit: hit, meta: meta } : null; });
     });
   }).catch(function(){ return null; }).then(function(s){
-    if (s && s.meta.mode === 'fast' && !s.meta.stale) {
-      /* patch AUTOUPD: the copy only when it IS the live build (or there is no answer: no signal). The owner's iPhone opened a
-         3-day-old copy at every launch after a release: nothing asked which build was live before answering. */
-      return liveBuild(1500).then(function(live){
-        if (!live || live === s.meta.build) { remember(id, { from: 'cache', build: s.meta.build, mode: 'fast', live: live || '?', ms: Date.now() - t0 }); return s.hit; }
-        caches.open(SHELL).then(function(c){ return c.put(META, new Response(JSON.stringify(Object.assign({}, s.meta, { stale: true, staleFor: live })), { headers: { 'content-type': 'application/json' } })); }).catch(function(){});
-        return netFirst(req, 0).then(function(r){ remember(id, { from: 'network', build: s.meta.build, mode: 'fast', stale: true, live: live, ms: Date.now() - t0 }); return r; },
-          function(err){ remember(id, { from: 'cache-offline', build: s.meta.build, mode: 'fast', why: String(err && err.message || err).slice(0, 80), ms: Date.now() - t0 }); return s.hit; });
-      });
-    }
+    if (s && s.meta.mode === 'fast' && !s.meta.stale) { remember(id, { from: 'cache', build: s.meta.build, mode: 'fast', ms: Date.now() - t0 }); return s.hit; }
     var wait = s ? (s.meta.mode === 'fast' ? 0 : 8000) : 0;
     return netFirst(req, wait).then(function(r){
       remember(id, { from: 'network', build: s ? s.meta.build : '', mode: s ? s.meta.mode : '', stale: !!(s && s.meta.stale), ms: Date.now() - t0 });
