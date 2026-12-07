@@ -93,7 +93,8 @@ function mitList(){ var A = claimsApi(); if (!A) return []; try { return arr(A.m
 function mitK(){ var A = claimsApi(); try { return A && A.mit && A.mit.kpis ? A.mit.kpis(mitList()) : null; } catch (e) { return null; } }
 function tpaDates(){
   var A = claimsApi(), out = []; if (!A || !A.more || !A.more.milestones) return out;
-  claimsVis().forEach(function(c){ try { arr(A.more.milestones(c)).forEach(function(m){ if (m && m.due && !m.at) out.push({ c: c, l: s(m.l), due: s(m.due), late: !!m.late }); }); } catch (e) {} });
+  claimsVis().filter(function(c){ var pg = s(c.program), p = proj(c.projectId); return pg && !/^(none|no|n\/a|-)$/i.test(pg) && !!p && !p.deleted && !p.archived && !/lost|dead|declined|cancel/i.test(s(p.status) + ' ' + s(p.stage)); })   /* TPAONLY */
+    .forEach(function(c){ try { arr(A.more.milestones(c)).forEach(function(m){ if (m && m.due && !m.at) out.push({ c: c, l: s(m.l), due: s(m.due), late: !!m.late }); }); } catch (e) {} });
   return out.sort(function(a, b){ return a.due < b.due ? -1 : a.due > b.due ? 1 : 0; });
 }
 function apprCount(){ try { return typeof W._gcApprovalCount === 'function' ? (+W._gcApprovalCount() || 0) : 0; } catch (e) { return 0; } }
