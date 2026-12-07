@@ -361,7 +361,7 @@ if (want(6)) {
   }
   const tField = Date.now() - t0, covers = S.filter(x => x.cover);
   ok(field, 'GrayCo Field opens (' + (tField / 1000).toFixed(1) + ' s after the start; signed in at ' + (tSign / 1000).toFixed(1) + ' s)', S.slice(-3));
-  ok(covers.length > 0 && /Opening GrayCo Field/.test(covers[0].title), 'between: the full-screen "Opening GrayCo Field…" with a progress bar (' + (covers.length ? ((covers[covers.length - 1].t - covers[0].t) / 1000).toFixed(1) + ' s' : '-') + ')', covers.slice(0, 2));
+  ok(covers.length > 0 && /Opening GrayCo…/.test(covers[0].title), 'between: the full-screen "Opening GrayCo…" with a progress bar (' + (covers.length ? ((covers[covers.length - 1].t - covers[0].t) / 1000).toFixed(1) + ' s' : '-') + ')', covers.slice(0, 2));
   const bars = covers.map(x => x.bar).filter(x => x != null);
   ok(bars.length > 2 && bars[bars.length - 1] > bars[0] && bars.every((x, i) => i === 0 || x >= bars[i - 1] - 0.01), 'the bar moves forward (' + bars[0] + '% → ' + bars[bars.length - 1] + '%)', bars.slice(0, 40));
   ok(covers.some(x => /Downloading the app — \d+%/.test(x.sub)), 'it says what it is doing', [...new Set(covers.map(x => x.sub.replace(/\d+/g, '#')))]);

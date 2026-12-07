@@ -170,18 +170,19 @@ async function checkPanel(c, who, name, open, opt = {}){
   ok(p.bgLum >= 0.85 && p.bgA >= 0.95, `${who} ${name}: a light, full page (no dim backdrop) — background ${p.bg}`, p.bg);
   ok(p.cards.every(x => x.rad === '0px' && x.w >= x.vw - 1), `${who} ${name}: no floating card edge (the main card is square, full width)`, p.cards);
   const bk = p.backs.filter(b => b.y >= p.S - 0.5 && b.w >= 44 && b.h >= 44 && b.hit);
-  ok(bk.length > 0, `${who} ${name}: a ‹ Back / ✕ Close below the status bar (y ≥ ${p.S}), ≥ 44 x 44, that a tap reaches`, p.backs);
+  if (opt.tab) ok(!p.backs.some(b => b.hit), `${who} ${name}: a bottom-bar tab page — no ‹ Back / ✕ in its header (PHONETABS, owner 12/7: tabs, not pop-ups)`, p.backs);
+  else ok(bk.length > 0, `${who} ${name}: a ‹ Back / ✕ Close below the status bar (y ≥ ${p.S}), ≥ 44 x 44, that a tap reaches`, p.backs);
   ok(!p.backs.some(b => b.y < p.S - 0.5 && b.hit), `${who} ${name}: no Back / Close under the status bar`, p.backs);
   ok(p.title && p.title.y >= p.S - 1, `${who} ${name}: the title is below the status bar`, p.title);
   const nb = await c.ev(() => { const b = document.getElementById('_gcNavBk'); return !!b && getComputedStyle(b).display !== 'none'; });
   ok(!nb, `${who} ${name}: one Back only (no floating "‹ Back" stacked on the page's own)`);
-  ok(p.nText >= 3 && p.nBad === 0, `${who} ${name}: text contrast ≥ 4.5:1 (${p.nText} texts; colored buttons aside)`, p.bad);
+  ok(p.nText >= (opt.tab ? 2 : 3) && p.nBad === 0, `${who} ${name}: text contrast ≥ 4.5:1 (${p.nText} texts; colored buttons aside)`, p.bad);   /* a tab page (PHONETABS) has no Close button of its own: an empty My Approvals shows its title + "all caught up" */
   if (p.tabsHit !== null) ok(p.tabsHit, `${who} ${name}: the bottom bar is there and tappable`);
   await c.ev(() => window.__pu.scrollEnd()); await sleep(500);
   const lb = await c.ev(() => window.__pu.lastBtn());
   if (lb && !lb.none) ok(lb.above && lb.hit, `${who} ${name}: scrolled to the end, the last button ("${lb.t}") is above the bottom bar and tappable`, lb);
   await shot(c, `${who.toLowerCase()}_${name}_end`);
-  if (!opt.noBack) {
+  if (!opt.noBack && !opt.tab) {
     /* Back closes it */
     await c.ev(() => { const L = window.__pu.top(); L && [L, ...L.querySelectorAll('*')].forEach(e => { e.scrollTop = 0; }); }); await sleep(300);
     const sel = await c.ev(() => { const L = window.__pu.top(); const S = window.__pu.sat(); const b = [...L.querySelectorAll('button,a,[role=button]')].filter(x => window.__pu.shown(x) && window.__pu.closeish(x) && x.getBoundingClientRect().top >= S - 1 && x.getBoundingClientRect().top < S + 140 && window.__pu.hits(x))[0]; if (!b) return null; b.setAttribute('data-pu-back-test', '1'); return '[data-pu-back-test]'; });
@@ -288,9 +289,9 @@ try {
 
   /* panels */
   const P = [];
-  P.push(await checkPanel(a, 'OWNER', 'approvals', () => tap(a, '#gc-fh-tabs [data-t="appr"]')));
-  P.push(await checkPanel(a, 'OWNER', 'myschedule', () => tap(a, '#gc-fh-tabs [data-t="ra-sched"],#gc-fh-tabs [data-t="sched"]')));
-  P.push(await checkPanel(a, 'OWNER', 'more', () => tap(a, '#gc-fh-tabs [data-t="more"]')));
+  P.push(await checkPanel(a, 'OWNER', 'approvals', () => tap(a, '#gc-fh-tabs [data-t="appr"]'), { tab: true }));
+  P.push(await checkPanel(a, 'OWNER', 'myschedule', () => tap(a, '#gc-fh-tabs [data-t="ra-sched"],#gc-fh-tabs [data-t="sched"]'), { tab: true }));
+  P.push(await checkPanel(a, 'OWNER', 'more', () => tap(a, '#gc-fh-tabs [data-t="more"]'), { tab: true }));
   const job = async k => { await a.ev(() => { document.querySelectorAll('#_gcJobPick').forEach(o => o.remove()); window._gcJobDashboard('P1'); }); await H.waitFor(a, () => !!document.querySelector('#_gcJobDash .gcfp-grid'), null, 10000); await sleep(800); await a.ev(k => { const b = document.querySelector(`#_gcJobDash [data-fm="${k}"],#_gcJobDash [data-fp="${k}"],#_gcJobDash [data-fn="${k}"]`); if (b) b.click(); }, k); };
   P.push(await checkPanel(a, 'OWNER', 'jobinfo', () => job('info')));
   P.push(await checkPanel(a, 'OWNER', 'money', () => job('money')));
@@ -346,7 +347,7 @@ try {
   console.log('C. PM on an iPhone');
   const pm = await phone('PM', PM);
   await leads(pm, 'PM');
-  await checkPanel(pm, 'PM', 'approvals', () => tap(pm, '#gc-fh-tabs [data-t="appr"]'));
+  await checkPanel(pm, 'PM', 'approvals', () => tap(pm, '#gc-fh-tabs [data-t="appr"]'), { tab: true });
   ok(!pm.errs.length, 'PM: no page errors', pm.errs);
 
   console.log('D. the desk (admin, 1400 px computer)');

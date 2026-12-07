@@ -506,8 +506,9 @@ function moreRows(){
   css();
   var mk = function(k, ic, l){ var b = D.createElement('button'); b.type = 'button'; b.className = 'gc-fm-r'; b.setAttribute('data-ra-a', k); b.setAttribute('data-ra-close', ''); b.innerHTML = '<span class="e">' + ic + '</span><span>' + esc(l) + '</span>'; return b; };
   var before = pk.querySelector(':scope > [data-m="tools"]') || pk.querySelector(':scope > [data-m="settings"]') || null;
-  pk.insertBefore(mk('gcrp', '🆘', 'Report a problem / Ask a question'), before);
-  if (canList()) { var n = openCount(); var b2 = mk('gcrp-list', '🆘', 'Problem reports' + (n ? ' (' + n + ' open)' : '')); pk.insertBefore(b2, before); }
+  var grp = pk.querySelector('[data-fs-grp="tools"]'), host = grp || pk; if (grp) before = null;   /* patch PHONETABS: ☰ More already grouped (FIELDSIMPLE2) — into its 🧰 Tools */
+  host.insertBefore(mk('gcrp', '🆘', 'Report a problem / Ask a question'), before);
+  if (canList()) { var n = openCount(); var b2 = mk('gcrp-list', '🆘', 'Problem reports' + (n ? ' (' + n + ' open)' : '')); host.insertBefore(b2, before); }
 }
 /* the Field home: a small ❓ in its top bar */
 function fieldQ(){
