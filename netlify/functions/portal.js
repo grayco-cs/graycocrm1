@@ -3781,6 +3781,7 @@ exports.handler = async function (event) {
   try { const sa = await subcLib().readAll(exports._core); view.crew = subcLib().crewFor(p, sa.subs, subcLib().recOf(sa.list, p.id)); } catch (e) { view.crew = []; }   /* patch SUBCONTACT: only the approved subs' shared fields */
   try { showApply(view, await portalShowFor(data, p)); } catch (e) { showApply(view, PS().resolve(p, { gc: view.variant === 'gc', commercial: true, plansOn: false })); }   /* patch PORTALSEE: what this customer sees (a hidden section is never sent) */
   try { view.super = view.show && view.show.super ? PS().superOf(p, data.users) : null; } catch (e) { view.super = null; }   /* patch PORTALSEE: 👷 Your Superintendent — name, work phone, work e-mail only */
+  try { view.payNow = view.show && view.show.pay === false ? null : await require('./_lib/portalpay.js').viewInfo(data, p, view, { preview: body.preview === true }); } catch (e) { view.payNow = null; }   /* patch PORTALPAY: 💳 Pay now per open invoice (card / bank) — or "Pay by check or call us" when no processor is set up */
   /* when was it last opened (at most once every 10 minutes per link) */
   const last = row.last_viewed_at ? Date.parse(row.last_viewed_at) : 0;
   if (row.token && body.preview !== true && (!last || Date.now() - last > 10 * 60e3)) {   /* patch INSP: a staff preview is not a visit */

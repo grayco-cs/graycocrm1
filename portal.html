@@ -219,6 +219,10 @@ ul.tips{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:6px;fo
 .inv{padding:10px 0;border-bottom:1px solid var(--rule)}.inv:last-child{border-bottom:none}
 .inv .act{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}.inv .act .btn,.inv .act a{min-height:40px;font-size:14px;padding:0 12px}
 .inv iframe.pdf{width:100%;height:70vh;max-height:640px;border:1px solid var(--rule);border-radius:10px;margin-top:8px;background:#fff}
+/* patch PORTALPAY: 💳 Pay now (card / bank) under an open invoice — inline, never a pop-up */
+.pp-box{display:flex;flex-direction:column;gap:6px;margin-top:8px}.pp-pick{display:flex;gap:8px;flex-wrap:wrap}.pp-pick .btn{min-height:44px}
+.pp-msg{font-size:14px;line-height:1.4}.pp-msg.bad{color:#9b1c1c;font-weight:600}.pp-msg.good{color:#1F7A3A;font-weight:600}.pp-paid a{font-weight:700}
+.pp-ret{border-left:4px solid var(--gold,#D4A017)}.pp-ret.bad{border-left-color:#9b1c1c}.co-row{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:8px 0;border-bottom:1px solid var(--rule)}.co-row:last-child{border-bottom:none}
 [hidden]{display:none!important}
 /* a computer: two columns — the job and its status on the left, the tabs on the right */
 @media (min-width:1000px){
@@ -315,7 +319,8 @@ var FN = '/.netlify/functions/portal';
 var ACC = '/.netlify/functions/portal-access';
 var OFFICE = '901-585-0944';
 /* patch PAYCARD: "We do not take credit cards yet" — or, once an admin saves a pay link in the CRM, 💳 Pay by credit card */
-function payCardH(){ var c = V && V.payCard; if (!(c && /^https:\/\//.test(c.url || ''))) return [h('span', { class: 'muted', style: 'display:block;margin-top:6px', text: 'We do not take credit cards yet.' })];
+function payCardH(){ if (V && V.payNow && V.payNow.on) return [h('span', { style: 'display:block;margin-top:8px', 'data-pp-online': '1' }, [h('b', { text: '💳 Pay online: ' }), 'card or bank account (ACH) — tap ', h('b', { text: 'Pay now' }), ' on an invoice below. You pay the amount due, no extra fee.'])];   /* patch PORTALPAY */
+  var c = V && V.payCard; if (!(c && /^https:\/\//.test(c.url || ''))) return [h('span', { class: 'muted', style: 'display:block;margin-top:6px', text: 'We do not take credit cards yet.' })];
   return [h('span', { style: 'display:block;margin-top:8px' }, [h('b', { text: 'We accept credit cards. ' }), c.note ? c.note + ' ' : '']), h('a', { class: 'btn', href: c.url, target: '_blank', rel: 'noopener', style: 'display:inline-block;margin-top:6px', text: '💳 Pay by credit card' })]; }
 var V = null, PHOTOS = null, TAB = 'home', token = '', session = '', JOBS = null, PID = '', MSGS = null, UNREAD = 0, UNREADQ = 0;
 var S = {
@@ -349,6 +354,7 @@ S.es.reconnect = 'No podemos comunicarnos con GrayCo ahora. Usted sigue con su s
 try { var m = /(?:^#|&)t=([A-Za-z0-9_-]{20,80})/.exec(location.hash || ''); if (m) token = m[1]; } catch (e) {}
 try { if (/(?:^#|&)go=papers(?:&|$)/.test(location.hash || '')) sessionStorage.setItem('gc_go', 'papers'); } catch (e) {}   /* patch PAPERS1: a paper reminder's one-tap link opens Papers */
 var PREVIEW = !!token && /(?:^#|&)p=1(?:&|$)/.test(location.hash || '');   /* patch INSP: "Preview as customer" from the CRM */
+var PAYRET = ''; try { var mpr = /(?:^#|&)payret=([A-Za-z0-9_]{2,60})(?:&|$)/.exec(location.hash || ''); if (mpr) PAYRET = mpr[1]; } catch (e) {}   /* patch PORTALPAY: back from the payment page (#…&go=pay&payret=<id>|cancel) */
 try { if (token) localStorage.setItem('gc_portal_t', token); else token = localStorage.getItem('gc_portal_t') || ''; } catch (e) {}
 try { session = localStorage.getItem('gc_portal_s') || ''; } catch (e) {}
 /* patch PORTALAPP: opened from the home-screen app — its own long device session (gc_portal_app) signs it in; a link
@@ -744,6 +750,7 @@ function loadView(){
     $('jobName').textContent = j.name || 'Your project';
     $('jobSub').textContent = [j.address, j.po ? 'Job ' + j.po : ''].filter(Boolean).join(' · ');
     $('hello').hidden = false; $('tabs').hidden = false;
+    if (PAYRET && !PAYRET_SEEN && !(V.show && V.show.pay === false)) { PAYRET_SEEN = true; TAB = 'pay'; payReturn(); }   /* patch PORTALPAY */
     if (PREVIEW && !$('pvbar')) document.querySelector('.wrap').insertBefore(h('div', { class: 'pvbar', id: 'pvbar', text: 'Preview — exactly what the customer sees. Opening it here does not count as the customer opening it.' }), $('main'));   /* patch INSP */
     document.title = (j.name ? j.name + ' — ' : '') + 'GrayCo Portal';
     draw();
@@ -1235,13 +1242,75 @@ function invRow(x){
     var dl = h('button', { type: 'button', class: 'btn', 'data-inv-pdf': x.id, text: '⬇️ ' + (LANG === 'es' ? 'Descargar PDF' : 'Download PDF'), on: { click: function(){ openInv(true); } } });   /* patch CUSTPORTAL (owner 11/02): the CRM's PDF of the same invoice — no separate portal look */
     act.appendChild(view); act.appendChild(dl); act.appendChild(msg);
     box.appendChild(act);
+    var ppb = payBox(x); if (ppb) box.appendChild(ppb);   /* patch PORTALPAY */
   }
   return box;
 }
+/* patch PORTALPAY (owner 12/7): 💳 Pay now on each open invoice — card or bank account (ACH) at the payment company's secure page
+   (portal-pay.js checkout: the server's amount; the invoice is marked paid only when the payment company confirms it). No payment
+   company set up / data-entry mode / nothing the customer owes on it → the plain words, never a fake button. Inline — no pop-ups. */
+var PP_FN = '/.netlify/functions/portal-pay', PAYRET_SEEN = false, PP_RET = null;
+function ppPost(body){ return post(PP_FN, Object.assign({ projectId: PID || undefined }, PREVIEW ? { preview: true } : {}, body), cred()); }
+function payBox(x){
+  var P = V && V.payNow, e = P && P.invoices ? P.invoices[x.id] : null;
+  var box = h('div', { class: 'pp-box', 'data-pp-inv': x.id });
+  ((e && e.paid) || []).forEach(function(pd){ box.appendChild(h('div', { class: 'pp-msg good pp-paid', 'data-pp-paid': pd.id }, ['✓ Paid online ' + usd(pd.amount) + (pd.method ? ' · ' + pd.method : '') + (pd.at ? ' · ' + dt(pd.at) : '') + ' ',
+    pd.receipt ? h('a', { href: pd.receipt, target: '_blank', rel: 'noopener', 'data-pp-receipt': pd.id, text: '🧾 Receipt' }) : null])); });
+  if (e && e.failed) box.appendChild(h('div', { class: 'pp-msg bad', 'data-pp-failed': '1', text: e.failed.say }));
+  if (!(x.balance > 0)) return box.childNodes.length ? box : null;
+  if (e && (e.state === 'processing' || e.state === 'insurance')) { box.appendChild(h('div', { class: 'pp-msg', 'data-pp-state': e.state, text: e.why })); return box; }
+  if (!(P && P.on && e && e.pay > 0)) { box.appendChild(h('div', { class: 'pp-msg muted', 'data-pp-check': '1', text: (P && P.paused ? 'Online payment is not available right now. ' : '') + 'Pay by check or call us at ' + OFFICE + '.' })); return box; }
+  var msg = h('div', { class: 'pp-msg', role: 'status' }), pick = h('div', { class: 'pp-pick', hidden: true }), busy = false;
+  var now = h('button', { type: 'button', class: 'btn gold', 'data-pp-now': x.id, disabled: PREVIEW, title: PREVIEW ? 'Preview — only the customer can pay' : null, text: '💳 Pay now · ' + usd(e.pay), on: { click: function(){ pick.hidden = !pick.hidden; msg.textContent = pick.hidden ? '' : 'How would you like to pay ' + usd(e.pay) + '? No extra fee.'; } } });
+  (P.methods || []).forEach(function(m){
+    pick.appendChild(h('button', { type: 'button', class: 'btn', 'data-pp-m': m.id, disabled: PREVIEW, text: (m.id === 'ach' ? '🏦 ' : '💳 ') + m.label, on: { click: function(){
+      if (busy || PREVIEW) return; busy = true; msg.className = 'pp-msg'; msg.textContent = 'Opening the secure payment page…';
+      ppPost({ action: 'checkout', invoiceId: x.id, method: m.id }).then(function(r){
+        var j = r.data || {};
+        if (j.ok && /^https:\/\//.test(j.url || '')) { location.href = j.url; return; }
+        busy = false; msg.className = 'pp-msg bad'; msg.textContent = j.error || ('That did not work. Pay by check or call us at ' + OFFICE + '.');
+      }, function(){ busy = false; msg.className = 'pp-msg bad'; msg.textContent = 'No connection — check your signal and try again, or call us at ' + OFFICE + '.'; });
+    } } }));
+  });
+  box.appendChild(h('div', { class: 'act' }, [now])); box.appendChild(pick); box.appendChild(msg);
+  return box;
+}
+/* back from the payment page: what the payment company said (read only — paid only by its confirmation) */
+function payReturn(){
+  if (PAYRET === 'cancel') { PP_RET = { bad: false, text: 'Payment canceled — nothing was charged.' }; return; }
+  PP_RET = { bad: false, text: 'Thank you — we are confirming your payment with the payment company…' };
+  var tries = 0;
+  (function ask(){
+    ppPost({ action: 'status', id: PAYRET }).then(function(r){
+      var e = ((r.data && r.data.payments) || [])[0];
+      if (e) PP_RET = { bad: e.status === 'failed' || e.status === 'expired', good: e.status === 'paid', text: e.say, receipt: e.receipt || '', status: e.status };
+      if (e && e.status === 'paid' && tries > 0) return loadView();   /* the confirmation came in: the invoice shows paid */
+      if ((!e || e.status === 'open') && ++tries < 4) setTimeout(ask, tries * 4000);   /* a few one-shot checks, then the page says to look back later */
+      else if (!e || e.status === 'open') PP_RET = { bad: false, text: 'Your payment is being confirmed. It shows here as soon as the payment company confirms it — you can close this page.' };
+      if (TAB === 'pay') draw();
+    });
+  })();
+}
+function payRetCard(){
+  if (!PP_RET) return null;
+  return h('section', { class: 'card pp-ret' + (PP_RET.bad ? ' bad' : ''), id: 'ppRet', role: 'status' }, [h('div', { class: 'pp-msg' + (PP_RET.bad ? ' bad' : PP_RET.good ? ' good' : ''), 'data-pp-ret': PP_RET.status || '', text: PP_RET.text }),
+    PP_RET.receipt ? h('a', { class: 'btn', href: PP_RET.receipt, target: '_blank', rel: 'noopener', text: '🧾 Open my receipt' }) : null]);
+}
+/* change orders waiting for the customer's signature: "Review & sign" opens that paper's signing box (the same e-sign flow) */
+function coSignCard(){
+  var ED = null; try { ED = window._gcPortalESignCard && window._gcPortalESignCard.data(); } catch (e) {}
+  var cos = ED ? (ED.items || []).filter(function(x){ return x.kind === 'change_order' && x.status === 'pending'; }) : [];
+  if (!cos.length) return null;
+  return h('section', { class: 'card', id: 'coSign' }, [h('h2', { text: '✍️ Change orders to review (' + cos.length + ')' })].concat(cos.map(function(c){
+    return h('div', { class: 'co-row', 'data-co-sign': c.id }, [h('span', { class: 'grow' }, [h('b', { text: c.title }), c.amount != null ? h('span', { class: 'muted', text: ' · change to your contract ' + usd(c.amount) }) : null]),
+      h('button', { type: 'button', class: 'btn gold', 'data-co-review': c.id, text: 'Review & sign', on: { click: function(){ go('home'); setTimeout(function(){ try { window._gcPortalESignCard.open(c.id); } catch (e) {} }, 250); } } })]);
+  })).concat([h('div', { class: 'muted', text: 'Read it, then sign with your name — or tell your Project Manager why not. Your contract total updates when you sign.' })]));
+}
+window._gcPortalPayRefresh = function(){ if (V && TAB === 'pay') draw(); };
 /* ── INVOICES & PAYMENTS ── */
 function pay(){
-  if (V.insurance) return insPay();   /* patch INSP */
-  var m = V.money || {}, out = [];
+  if (V.insurance) return [payRetCard(), coSignCard()].filter(Boolean).concat(insPay());   /* patch INSP */   /* patch PORTALPAY: + the return message, change orders to sign */
+  var m = V.money || {}, out = [payRetCard(), coSignCard()].filter(Boolean);
   out.push(h('section', { class: 'card' }, [h('h2', { text: 'Invoices & payments' }),
     h('div', { class: 'money' }, [
       h('div', null, [h('span', { class: 'muted', text: 'Contract' }), h('b', { text: m.contract ? usd(m.contract) : '—' })]),
@@ -1962,7 +2031,8 @@ function itemBox(x){
     if (!(V && V.company)) mktBox = kept(h('input', { type: 'checkbox', id: 'gcesign-mkt-' + x.id, 'data-gc-mkt': '1' }), 'm_' + x.id, true);   /* patch COTRAIN: no promotional-text sign-up for a company whose marketing is not set up */
     if (mktBox) box.appendChild(h('label', { class: 'sel-agree' }, [mktBox, h('span', {}, [h('strong', { text: 'Offers (optional, separate):' }), ' I also agree to receive occasional promotional text messages from ' + coName() + ' (seasonal service offers, up to 4 per month). Msg & data rates may apply. Reply STOP to opt out, HELP for help. Consent is not a condition of purchase.'])]));
   }
-  var why = h('textarea', { class: 'sel-name es-why', rows: '2', maxlength: '500', placeholder: 'Tell your Project Manager why (optional)', 'aria-label': 'Why you will not sign (optional)', hidden: true });   /* patch PORTALQA: inline, no pop-up */
+  var needWhy = x.kind === 'change_order';   /* patch PORTALPAY: declining a change order asks for a short reason */
+  var why = h('textarea', { class: 'sel-name es-why', rows: '2', maxlength: '500', placeholder: needWhy ? 'Tell your Project Manager why (a few words)' : 'Tell your Project Manager why (optional)', 'aria-label': needWhy ? 'Why you will not sign' : 'Why you will not sign (optional)', hidden: true });   /* patch PORTALQA: inline, no pop-up */
   box.appendChild(h('div', { class: 'es-btns' }, [go, no])); box.appendChild(why); box.appendChild(msg);
   go.addEventListener('click', function(){
     if (busy) return; if (!esg) { msg.textContent = 'The consent form did not load. Please refresh this page.'; return; } if (!esg.ok()) { msg.textContent = 'Please tick the box to agree to do business electronically.'; esg.el.scrollIntoView({ block: 'center' }); return; } if (cnc && !cnc.ok()) { msg.textContent = 'Please tick the box to confirm you received the Notice of Cancellation.'; cnc.el.scrollIntoView({ block: 'center' }); return; }
@@ -1978,6 +2048,7 @@ function itemBox(x){
   no.addEventListener('click', function(){
     if (busy) return;
     if (why.hidden) { why.hidden = false; no.textContent = 'Send — I will not sign this'; no.setAttribute('data-es-dec2', '1'); try { why.focus(); } catch (e) {} return; }   /* patch PORTALQA: the reason box opens in the page (was a blocking prompt) — a second tap sends */
+    if (needWhy && why.value.replace(/[^A-Za-z0-9]/g, '').length < 3) { msg.textContent = 'Please tell your Project Manager why in a few words, then tap Send.'; try { why.focus(); } catch (e) {} return; }   /* patch PORTALPAY */
     busy = true; no.disabled = true; msg.textContent = 'Sending…';
     api({ action: 'decline', id: x.id, reason: why.value.trim() }).then(function(r){ busy = false; if (r.data && r.data.ok) { note._top = 'Thank you — your Project Manager will call you.'; return load(); } msg.textContent = (r.data && r.data.error) || 'That did not work — please call GrayCo ' + OFFICE + '.'; no.disabled = false; });
   });
@@ -2012,6 +2083,7 @@ function paint(){
   place();
   goPapers();   /* patch PORTALFIX */
   notice();   /* patch PORTALFIX2 */
+  try { if (window._gcPortalPayRefresh) window._gcPortalPayRefresh(); } catch (e) {}   /* patch PORTALPAY: the change orders to review on Payments */
   setTimeout(place, 600); setTimeout(place, 2500);   /* one-shot: "Request a change" may land after this paint (no polling) */
 }
 /* patch PORTALFIX2: Sign now → the paper's signing box (the existing flow), scrolled to, highlighted, the name box ready */
@@ -2119,7 +2191,7 @@ try {
   var tb = document.getElementById('tabs'); if (tb) new MutationObserver(function(){ start(); place(); }).observe(tb, { attributes: true, subtree: true, attributeFilter: ['hidden', 'aria-selected'] });
 } catch (e) {}
 start();
-window._gcPortalESignCard = { reload: load, data: function(){ return D; } };
+window._gcPortalESignCard = { reload: load, data: function(){ return D; }, open: function(id){ place(); signNow(id); } };   /* patch PORTALPAY: open — "Review & sign" on Payments */
 })();
 </script>
 <script id="gc-portal-wt">

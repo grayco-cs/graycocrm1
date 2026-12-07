@@ -567,6 +567,7 @@ async function decline(event, pid, body){
   if (!l) return { status: 503, out: { ok: false, error: 'We could not save it just now. Please try again in a minute.' } };
   const r = l.find(function(x){ return s(x.id) === id && s(x.pid) === pid && visible(x, aq); });
   if (!r) return { status: 404, out: { ok: false, error: 'That paper is not on your job.' } };
+  if (r.kind === 'change_order' && reason.replace(/[^A-Za-z0-9]/g, '').length < 3) return { status: 400, out: { ok: false, needReason: true, error: 'Please tell your Project Manager why in a few words, then send.' } };   /* patch PORTALPAY: declining a change order asks for a short reason */
   const at = new Date().toISOString();
   const res = await core().kvListUpdate(KEY, function(cur){
     const x = cur.find(function(y){ return s(y.id) === id; });
