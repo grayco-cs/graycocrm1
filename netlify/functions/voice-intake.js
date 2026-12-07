@@ -206,6 +206,37 @@ async function route(text, jobs, people, picked, today){
   return Object.assign({ ok: true }, normalize(r.out, jobs, picked, text));
 }
 
+/* VOICELOG (owner 12/7): "🎤 Talk my daily log" — the PM's words → the job's daily log + a short customer update DRAFT.
+   POST { action:'dailylog', text, job:{ name, client, firstName }, today } → { ok, log:{ work, crew, materials, issues, next,
+   weather }, customer, ai }. The AI keeps the PM's own words; a line that was not said is dropped (_lib/voicelog.js grounded),
+   and the customer draft passes scrub() (no prices, internal notes, sub / crew pay or blame). Nothing is saved or posted here:
+   the CRM shows it all for the PM to edit; it posts to the customer's portal only when the PM taps "Post to portal". */
+const VL = require('./_lib/voicelog.js');
+const DL_TOOL = { name: 'daily_log', description: 'The daily log and a short customer update made from what the PM said.',
+  input_schema: { type: 'object', properties: {
+    work: { type: 'string', description: 'work done today, in the PM\'s own words' },
+    crew: { type: 'string', description: 'crew / people / subs on site, only if said, else ""' },
+    materials: { type: 'string', description: 'materials delivered / used / needed, only if said, else ""' },
+    issues: { type: 'string', description: 'issues or delays, only if said, else ""' },
+    next_steps: { type: 'string', description: 'what happens next, only if said, else ""' },
+    weather: { type: 'string', description: 'the weather, only if said, else ""' },
+    customer_update: { type: 'string', description: '2-4 short friendly sentences for the homeowner' } },
+    required: ['work', 'crew', 'materials', 'issues', 'next_steps', 'weather', 'customer_update'] } };
+function dlPrompt(text, job, today){
+  return 'A construction project manager for GrayCo Construction Services recorded a short voice note (phone dictation — expect transcription errors) about today on the job' +
+    (job && job.name ? ' "' + clip(job.name, 90) + '"' : '') + '. Today is ' + today + '. Call the daily_log tool exactly once.\n' +
+    'The daily log: sort what was said into work done, crew / people on site, materials, issues / delays, next steps and weather. Keep the PM\'s own words — only fix obvious dictation mistakes and split the sentences. ' +
+    'Leave a section "" when nothing was said about it. NEVER add anything that was not said: no names, numbers, dates, quantities or work that are not in the note.\n' +
+    'The customer update: 2 to 4 short, friendly, plain sentences for the homeowner about the progress and what is next. NO prices, amounts or money of any kind, NO internal notes, NO sub or crew pay, ' +
+    'NO blame (never say who caused a problem), NO names of subs or workers. A delay is told calmly with the next step. Nothing that was not said.\n\nThe note:\n"""' + clip(text, 6000) + '"""';
+}
+async function dailyLog(text, job, today){
+  job = job && typeof job === 'object' ? { name: clip(job.name, 90), firstName: clip(job.firstName, 40) } : {};
+  const r = await AI.ask({ tool: DL_TOOL, maxTokens: 1500, content: [{ type: 'text', text: dlPrompt(text, job, today) }] });
+  if (!r.ok || !r.out) return Object.assign({ ok: false, error: r.why || 'The AI did not answer' }, VL.normalize(null, text, job));
+  return Object.assign({ ok: true }, VL.normalize(r.out, text, job));
+}
+
 /* ── optional server transcription (hidden unless a key is set) ── */
 function transcriber(){ return env('OPENAI_API_KEY') ? 'openai' : (env('DEEPGRAM_API_KEY') ? 'deepgram' : ''); }
 async function transcribe(b64, mime){
@@ -304,9 +335,14 @@ exports.handler = async function(event){
       const r = await route(text, body.jobs, body.people, s(body.projectId), ymdOk(body.today) || chicagoToday());
       return J(200, r, cors);
     }
+    if (body.action === 'dailylog') {   /* VOICELOG */
+      const text = s(body.text); if (!text) return J(400, { ok: false, error: 'Say or type something first.' }, cors);
+      if (!AI.ready()) return J(200, Object.assign({ ok: false, noAi: true, error: 'The AI helper is not set up — your words were sorted as said.' }, VL.normalize(null, text, body.job)), cors);
+      return J(200, await dailyLog(text, body.job, ymdOk(body.today) || chicagoToday()), cors);
+    }
     if (body.action === 'transcribe') return J(200, await transcribe(body.audio, body.mime), cors);
     return J(400, { ok: false, error: 'Bad request' }, cors);
   } catch (e) { return J(500, { ok: false, error: 'The voice note hit a problem: ' + clip(e && e.message || e, 120) }, cors); }
 };
-exports._test = { calendar: calendar, chicagoToday: chicagoToday, TYPES: TYPES, prompt: prompt, route: route, normalize: normalize, fuzzyJob: fuzzyJob, inbound: inbound, svixOk: svixOk, transcriber: transcriber };
+exports._test = { dailyLog: dailyLog, DL_TOOL: DL_TOOL, dlPrompt: dlPrompt, calendar: calendar, chicagoToday: chicagoToday, TYPES: TYPES, prompt: prompt, route: route, normalize: normalize, fuzzyJob: fuzzyJob, inbound: inbound, svixOk: svixOk, transcriber: transcriber };
 exports._transcribe = transcribe; exports._transcriber = transcriber;   /* LSAREC: call recordings / voicemails are transcribed the same way (_lib/lsarec.js) */
