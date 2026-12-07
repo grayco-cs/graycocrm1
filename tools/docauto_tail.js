@@ -47,7 +47,21 @@ function rank(ids){
   AUTO.filter(has).forEach(function(id){ if (out.indexOf(id) < 0) out.push(id); });
   return out.slice(0, MAX);
 }
-function setOf(pid){ if (!W._gcDocSet || !lib()) return Promise.resolve([]); return Promise.resolve(W._gcDocSet.forJob(pid)).then(function(set){ return (set && set.ids) || []; }, function(){ return []; }); }
+/* patch DOCSTEPS: the 📑 paperwork list decides — not an emergency (a Construction "Water / Fire Damage" rebuild, owner 11/16) → no
+   Mitigation emergency authorization; a job with only a fallback set (plain Environmental, Mitigation "Other") gets that set's
+   customer papers; no construction selection papers on an Environmental / Mitigation job */
+var MIT_AUTH = ['gcb_water_emergency_auth', 'gcb_fire_work_auth'], CON_ONLY = ['gcb_selections', 'gcb_selection_deadline'];
+function byJob(pid, ids){
+  try {
+    var p = proj(pid), J = W._gcJobDocs; if (!p || !J || typeof J.detect !== 'function') return ids;
+    var d = J.detect(p), ty = Array.isArray(d.types) ? d.types : [], out = ids.slice();
+    if (!d.emergency) out = out.filter(function(id){ return MIT_AUTH.indexOf(id) < 0; });
+    if (d.fallback) ((J.want(p) || {}).items || []).forEach(function(x){ if (x && x.who === 'customer' && /^gcb_/.test(s(x.doc)) && (x.for || []).indexOf(d.fallback) > -1 && out.indexOf(x.doc) < 0) out.push(x.doc); });
+    if (ty.length && ty.indexOf('construction') < 0) out = out.filter(function(id){ return CON_ONLY.indexOf(id) < 0; });
+    return out;
+  } catch (e) { return ids; }
+}
+function setOf(pid){ if (!W._gcDocSet || !lib()) return Promise.resolve([]); return Promise.resolve(W._gcDocSet.forJob(pid)).then(function(set){ return byJob(pid, (set && set.ids) || []); }, function(){ return []; }); }
 /* the job's papers that go by themselves (3 or 4) */
 function papers(pid){ return setOf(pid).then(function(ids){ return rank(ids).map(byId).filter(function(b){ return b && b.clientFacing; }); }); }
 /* the job's other customer papers: sent by a person with one tap (✍️ Send) — end-of-job papers, notices */
