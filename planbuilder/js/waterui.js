@@ -4,6 +4,7 @@
 // Data and math are in water.js; drawing in water2d.js / water3d.js; the customer view in dryview.js.
 
 import { isRestoration, uid, addRoom, rectPts, wallsForRoom } from './model.js';
+import { FEATURES } from './features.js';
 import { polyArea, centroid, pointInPoly, projectOnSeg, dist, bbox, fmtFtIn } from './geom.js';
 import { normCode } from './pricebook.js';
 import { ask } from './ask.js';
@@ -51,7 +52,7 @@ function pickFiles(accept, multiple) {
 
 export function installWater(app) {
   const P = () => app.project;
-  const resto = () => !!P() && isRestoration(P().type);
+  const resto = () => FEATURES.mitigation && !!P() && isRestoration(P().type);   // hidden while FEATURES.mitigation is off
   const W = () => ensureWater(P());
   app.wdShow = true; app.wdEqKind = 'am'; app.wdCutH = 2; app.wdPoly = null; app.wdDay = null; app.wdMode = '';
   const days = () => (P() && P().water ? timeline(P()) : []);
@@ -363,7 +364,7 @@ export function installWater(app) {
   };
   // codes remembered for the next jobs
   const origOpen = app.open.bind(app);
-  app.open = (...a) => { origOpen(...a); const p = P(); if (p && isRestoration(p.type)) setTimeout(load3, 50); if (p && isRestoration(p.type) && p.water) { const c = store.pref('wdCodes', {}); Object.entries(c).forEach(([k, v]) => { if (!p.water.codes[k]) p.water.codes[k] = v; }); } app.wdDay = null; renderBar(); };
+  app.open = (...a) => { origOpen(...a); const p = P(); if (p && resto()) setTimeout(load3, 50); if (p && resto() && p.water) { const c = store.pref('wdCodes', {}); Object.entries(c).forEach(([k, v]) => { if (!p.water.codes[k]) p.water.codes[k] = v; }); } app.wdDay = null; renderBar(); };
 
   app.renderWaterRoom = (el, r) => {
     const L = app.level, wd = roomWD(r), q = damageQty(L, r), d = curDay();

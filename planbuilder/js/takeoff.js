@@ -24,6 +24,13 @@ export function excludesPlaceholders(project, opts = {}) {
 
 const ph = o => (o && o.phase) || 'new';   // existing / new / demo
 
+// A unit price typed for this plan (the pricing panel): installed, per the product's unit. It wins over the catalog,
+// a CRM link and a price list for this plan only. Blank = not set. Never made up: only what a person typed.
+export function planPrice(project, productId) {
+  const v = project && project.unitPrices ? project.unitPrices[productId] : null;
+  return v != null && v !== '' && isFinite(+v) && +v >= 0 ? +v : null;
+}
+
 export const GAL_COVERAGE = 350;   // SF per gallon per coat
 export const COATS = 2;
 export const SHEET_SF = 32;        // 4×8 drywall sheet
@@ -242,6 +249,12 @@ export function computeTakeoff(project, catalog, opts = {}) {
     if (L.category === 'furniture' && !L.price && !L.labor) continue;   // display-only pieces
     const withWaste = L.raw * (1 + (L.waste || 0) / 100);
     const p = findProduct(catalog, L.productId);
+    const own = planPrice(project, L.productId);
+    if (own != null) {   // typed for this plan: installed price, nothing else added
+      const qty = roundQty(withWaste, L.unit);
+      out.push({ ...L, price: own, labor: 0, ...(own > 0 ? {} : { needPrice: true }), planPrice: true, code: p && p.xmCode ? normCode(p.xmCode) : '', qty, material: qty * own, laborTotal: 0, total: qty * own, taxBase: qty * own, priced: 'plan', source: L.sources.join('; ') });
+      continue;
+    }
     const b = fromBook(p, withWaste, L.unit);
     const group = (L.key.split('|')[1] || '');
     if (b) { out.push({ ...L, ...b, name: b.name + (group ? ` – ${group}` : ''), source: L.sources.join('; ') }); continue; }

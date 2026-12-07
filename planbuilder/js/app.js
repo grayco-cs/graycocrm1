@@ -23,6 +23,13 @@ import { installPlanSet } from './planset.js';
 import { requireSignIn, signOut, signedInEmail, gateNeeded } from './auth.js';
 import { installWater } from './waterui.js';
 import { ask, tell } from './ask.js';
+import { FEATURES } from './features.js';
+import { installLayersUI } from './layersui.js';
+// owner 12/7: water / fire damage (mitigation) is hidden until it is good (features.js); the code stays
+const mitOn = t => FEATURES.mitigation && isRestoration(t);
+const MIT_TEMPLATES = ['waterdmg', 'waterdry'];
+const jobTypes = cur => PROJECT_TYPES.filter(([id]) => FEATURES.mitigation || !isRestoration(id) || id === cur);
+const damageOn = () => FEATURES.mitigation;
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -61,6 +68,7 @@ const app = {
     installStudio(this);
     installImport(this);
     installCmd(this);
+    document.body.classList.toggle('mit-off', !FEATURES.mitigation);   // owner 12/7: mitigation hidden (features.js)
     installWater(this);   // water / fire damage: marking, moisture map, drying log, repairs, imports, customer drying view
     try { this.setCustomer(localStorage.getItem('pb.customer') === '1', true); } catch (e) { /* storage blocked */ }
     try { this.setTheme(localStorage.getItem('pb.theme') || 'dark', true); } catch (e) { this.setTheme('dark', true); }
@@ -69,6 +77,7 @@ const app = {
     installCRM(this);   // reads the CRM's prices (on the CRM's own site) and keeps linked products in step
     installEB(this);    // patch PBEST: the plan's estimate in the CRM's Estimate Builder, plans in the CRM's cloud
     installPlanSet(this);   // plan sets: sheets, layers, questions (after installEB: it wraps the estimate panel)
+    installLayersUI(this);   // ▤ Layers (show / hide, opacity, X-ray) and 💲 Pricing by layer (layersui.js)
     if (gateNeeded()) { $('#btn-signout').hidden = false; $('#signout-who').textContent = signedInEmail(); }
     setTimeout(() => this.cleanupCheck(), 1500);
     if (!p) this.toast('Started with the Ranch sample. 📁 Projects → New to start a blank or another template.');
@@ -143,7 +152,10 @@ const app = {
   },
   restore(json) {
     const lvId = this.level && this.level.id;
+    const keepLayers = this.project && this.project.settings ? this.project.settings.layers3d : undefined;   // the layer view is not undone
     this.project = normalize(JSON.parse(json));
+    if (keepLayers) this.project.settings.layers3d = keepLayers; else delete this.project.settings.layers3d;
+    this.lastSaved = JSON.stringify(this.project);
     this.level = this.project.levels.find(l => l.id === lvId) || this.project.levels[0];
     if (this.selection && !this.findSel(this.selection)) this.selection = null;
     $('#prj-name').value = this.project.name;
@@ -449,7 +461,7 @@ const app = {
     hud.append(...[h('h4', {}, r.name), st ? h('div', { class: 'hud-row' }, st.name + ' style') : null,
       r.floorId ? h('div', { class: 'hud-row' }, (r.outdoor ? 'Surface: ' : 'Floor: ') + f(r.floorId)) : null,
       r.wallFinishId && !r.outdoor ? h('div', { class: 'hud-row' }, 'Walls: ' + f(r.wallFinishId)) : null,
-      r.damaged ? h('div', { class: 'hud-dmg' }, '⚠ Damage: ' + (r.damage || 'marked damaged')) : null,
+      damageOn() && r.damaged ? h('div', { class: 'hud-dmg' }, '⚠ Damage: ' + (r.damage || 'marked damaged')) : null,
       (r.photos || []).length ? h('div', { class: 'hud-ph' }, ...r.photos.slice(0, 4).map(src => h('img', { src, alt: '', onclick: () => this.viewPhoto(src) }))) : null].filter(Boolean));
     hud.hidden = false; hud.classList.add('fade'); requestAnimationFrame(() => hud.classList.remove('fade'));
   },
@@ -530,7 +542,7 @@ const app = {
         if (!good.length) { this.toast('Add at least one line.'); return; }
         good.forEach(x => P.extraLines.push({ id: uid('xl'), code: x.code, name: (x.act ? x.act + ' ' : '') + (x.name || x.code), unit: x.unit, qty: x.qty, price: x.price ?? (learnedPrice(x.code) || {}).replace ?? 0, labor: 0, category: 'other', roomId: roomSel.value || '', note: 'Entered estimate' }));
         if (remember.checked) rememberPrices(good.filter(x => x.code && x.price != null));
-        if (roomSel.value) P.levels.forEach(l => l.rooms.forEach(r => { if (r.id === roomSel.value) r.damaged = true; }));
+        if (roomSel.value && damageOn()) P.levels.forEach(l => l.rooms.forEach(r => { if (r.id === roomSel.value) r.damaged = true; }));
         this._book = null; this.closeModal(); this.commit(`${good.length} estimate line${good.length > 1 ? 's' : ''} added`);
       } }, 'Add to this job')));
     addRow();
@@ -727,7 +739,7 @@ const app = {
         h('span', {}, 'Eaves'), h('b', {}, fmtFtIn(m.eaves)),
         h('span', {}, 'Rakes'), h('b', {}, fmtFtIn(m.rakes)),
         h('span', {}, 'Ridge height above walls'), h('b', {}, fmtFtIn(m.rise))));
-      el.append(field('Damaged', h('input', { type: 'checkbox', checked: !!r.damaged, onchange: e => { r.damaged = e.target.checked; this.commit(r.damaged ? 'Marked damaged' : 'Not damaged'); } })));
+      if (damageOn()) el.append(field('Damaged', h('input', { type: 'checkbox', checked: !!r.damaged, onchange: e => { r.damaged = e.target.checked; this.commit(r.damaged ? 'Marked damaged' : 'Not damaged'); } })));
       el.append(h('div', { class: 'row' }, h('button', { class: 'btn small', onclick: () => this.duplicateSel() }, 'Duplicate'), h('button', { class: 'btn small danger', onclick: () => this.plan.deleteSelection() }, 'Delete')));
     }
     // every drawn thing has a work phase
@@ -743,13 +755,15 @@ const app = {
     el.append(h('div', { class: 'row' },
       h('button', { class: 'btn small', onclick: () => { const n = autoFurnish(this.level, [r], r.style || this.project.style || 'farmhouse', this.catalog); this.commit(n ? `Furnished: ${n} pieces` : 'Room too small to furnish'); } }, '🛋 Furnish this room'),
       h('button', { class: 'btn small', onclick: () => { const before = this.level.items.length; this.level.items = this.level.items.filter(it => !(it.auto && it.roomId === r.id)); this.commit(`${before - this.level.items.length} pieces removed`); } }, 'Clear furniture')));
+    if (damageOn()) {
     el.append(h('hr', { class: 'sep' }), h('h3', {}, 'Damage & repair'));
     el.append(field('Damaged', h('input', { type: 'checkbox', checked: !!r.damaged, onchange: e => { r.damaged = e.target.checked; this.commit(r.damaged ? 'Marked damaged' : 'Not damaged'); } })));
     if (r.damaged) el.append(field('What happened', h('textarea', { rows: 2, value: r.damage || '', placeholder: 'e.g. Water from the dishwasher: floor cupped, drywall wet to 2\'', onchange: e => { r.damage = e.target.value; this.commit('Damage notes'); } }), true));
     const lines = this.project.extraLines.filter(x => x.roomId === r.id);
-    if (this.renderWaterRoom && isRestoration(this.project.type)) this.renderWaterRoom(el, r);
+    if (this.renderWaterRoom && mitOn(this.project.type)) this.renderWaterRoom(el, r);
     else if (lines.length) el.append(h('div', { class: 'kv repair' }, ...lines.flatMap(x => [h('span', {}, (x.code ? x.code + ' ' : '') + (x.name || (findProduct(this.catalog, x.productId) || {}).name || 'Line')), h('b', {}, `${x.qty} ${x.unit || ''}`)])));
     el.append(h('div', { class: 'row' }, h('button', { class: 'btn small', onclick: () => this.enterEstimate(r.id) }, lines.length ? '✍ Add repair lines' : '✍ Add what we will do (repair lines)')));
+    }
     el.append(h('hr', { class: 'sep' }), h('h3', {}, 'Photos'));
     const ph = h('div', { class: 'photos' });
     (r.photos || []).forEach((src, i) => ph.append(h('div', { class: 'ph' }, h('img', { src, alt: r.name + ' photo', onclick: () => this.viewPhoto(src) }), h('button', { class: 'ph-x', title: 'Remove', onclick: () => { r.photos.splice(i, 1); this.commit('Photo removed'); } }, '×'))));
@@ -802,15 +816,15 @@ const app = {
     const P = this.project, L = this.level, s = P.settings;
     const t = this.takeoff;
     el.append(h('h3', {}, 'Project'), h('div', { class: 'sub' }, 'Nothing selected. Click something on the plan to edit it.'));
-    el.append(field('Type', select(PROJECT_TYPES, P.type, v => { const was = buildingKind(P.type); P.type = v; this.commit('Project type: ' + typeName(v)); this.renderProps(); if (buildingKind(v) !== was) this.toast(`Now a ${buildingKind(v)} job: ${isCommercial(v) ? 'steel structure in Studio, commercial standards' : 'wood framing and trusses in Studio, house standards'}.`, 6000, { label: 'Apply standards to this plan', run: () => this.applyStandardsToPlan() }); })));
+    el.append(field('Type', select(jobTypes(P.type), P.type, v => { const was = buildingKind(P.type); P.type = v; this.commit('Project type: ' + typeName(v)); this.renderProps(); if (buildingKind(v) !== was) this.toast(`Now a ${buildingKind(v)} job: ${isCommercial(v) ? 'steel structure in Studio, commercial standards' : 'wood framing and trusses in Studio, house standards'}.`, 6000, { label: 'Apply standards to this plan', run: () => this.applyStandardsToPlan() }); })));
     const txt = (label, key, ph) => field(label, h('input', { value: P[key] || '', placeholder: ph || '', onchange: e => { P[key] = e.target.value; this.commit(label); } }));
     el.append(txt('Client', 'client'), txt('Address', 'address'));
-    if (isRestoration(P.type)) el.append(h('div', { class: 'resto' }, h('b', {}, P.type === 'fire' ? '🔥 Fire damage' : '💧 Water damage'), ' — mark damaged rooms (select a room → Damaged), enter the Xactimate estimate, price from your Xactimate price list.',
+    if (mitOn(P.type)) el.append(h('div', { class: 'resto' }, h('b', {}, P.type === 'fire' ? '🔥 Fire damage' : '💧 Water damage'), ' — mark damaged rooms (select a room → Damaged), enter the Xactimate estimate, price from your Xactimate price list.',
       h('div', { class: 'row' }, h('button', { class: 'btn small', onclick: () => this.enterEstimate('') }, '✍ Enter Xactimate estimate'), h('button', { class: 'btn small', onclick: () => this.showPriceLists() }, '📥 Xactimate price list'),
         h('button', { class: 'btn small', onclick: async () => { await this.setView('3d'); const c = $('#v-dmg'); if (c && !c.checked) { c.checked = true; c.dispatchEvent(new Event('change')); } } }, '🟥 Show damage in 3D'),
         P.settings.estimateLayout !== 'room' ? h('button', { class: 'btn small', onclick: () => { P.settings.estimateLayout = 'room'; this.commit('Estimate room by room'); } }, 'Estimate room by room') : null)));
-    if (isRestoration(P.type) && this.renderWaterPanel) this.renderWaterPanel(el);
-    if (isRestoration(P.type) || P.claimNo) el.append(txt('Claim #', 'claimNo'), txt('Carrier', 'carrier'), txt('Adjuster', 'adjuster'), field('Date of loss', h('input', { type: 'date', value: P.dateOfLoss || '', onchange: e => { P.dateOfLoss = e.target.value; this.commit('Date of loss'); } })));
+    if (mitOn(P.type) && this.renderWaterPanel) this.renderWaterPanel(el);
+    if (mitOn(P.type) || (FEATURES.mitigation && P.claimNo)) el.append(txt('Claim #', 'claimNo'), txt('Carrier', 'carrier'), txt('Adjuster', 'adjuster'), field('Date of loss', h('input', { type: 'date', value: P.dateOfLoss || '', onchange: e => { P.dateOfLoss = e.target.value; this.commit('Date of loss'); } })));
     el.append(field('Notes', h('textarea', { rows: 2, value: P.notes || '', onchange: e => { P.notes = e.target.value; this.commit('Notes'); } }), true));
     el.append(h('div', { class: 'cover' }, P.cover ? h('img', { src: P.cover, alt: 'House photo', onclick: () => this.viewPhoto(P.cover) }) : null,
       h('div', { class: 'row' }, h('button', { class: 'btn small', onclick: async () => { const f = await store.pickFile('image/*'); if (!f) return; P.cover = await shrinkImage(await store.readDataURL(f), 1200); this.commit('House photo'); } }, P.cover ? '📷 Change house photo' : '📷 Add a photo of the house'), P.cover ? h('button', { class: 'btn small', onclick: () => { delete P.cover; this.commit('Photo removed'); } }, 'Remove') : null)));
@@ -984,7 +998,7 @@ const app = {
     const t = this.takeoffNow(); P.settings.estimateLayout = keep;
     const wrap = h('div', { class: 'est' }, h('div', { class: 'est-head' }, h('div', {}, h('h2', {}, P.name), h('div', { class: 'sub', style: 'color:var(--muted)' }, 'Scope of work')), h('button', { class: 'btn primary', onclick: () => this.exportAs('print') }, '🖨 Print / PDF')));
     if (P.cover) wrap.append(h('img', { src: P.cover, alt: 'House', style: 'width:100%;max-height:320px;object-fit:cover;border-radius:10px;margin:6px 0' }));
-    const damaged = []; P.levels.forEach(l => l.rooms.forEach(r => { if (r.damaged) damaged.push([l, r]); }));
+    const damaged = []; if (damageOn()) P.levels.forEach(l => l.rooms.forEach(r => { if (r.damaged) damaged.push([l, r]); }));
     if (damaged.length) { wrap.append(h('h3', { class: 'scope-room' }, 'Damage found')); damaged.forEach(([l, r]) => wrap.append(h('div', { class: 'warn' }, h('b', {}, `${l.name}: ${r.name}. `), r.damage || 'Marked damaged.'))); }
     const tbl = h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'What we will do'), h('th', { class: 'n' }, 'Quantity'), h('th', {}, 'Unit'))));
     const tb = h('tbody');
@@ -1097,10 +1111,10 @@ const app = {
     body.append(h('h2', {}, 'Projects'));
     body.append(h('h4', {}, 'Start a new one'));
     body.append(h('div', { class: 'import-card' }, h('h4', {}, '📐 Start from a plan you have'), h('p', {}, 'Picture, scan, PDF, AutoCAD DXF or IFC (Revit, ArchiCAD …): the walls, doors, windows and rooms are drawn for you and built in 3D. SketchUp and other 3D models show as a reference.'), h('button', { class: 'btn primary small', onclick: () => this.showImport() }, 'Import a plan')));
-    const typeSel = select([['', 'Job type: from the template'], ...PROJECT_TYPES], '', () => {});
+    const typeSel = select([['', 'Job type: from the template'], ...jobTypes('')], '', () => {});
     typeSel.id = 'new-type';
-    body.append(h('div', { class: 'row new-type' }, h('label', {}, 'Kind of job ', typeSel), h('span', { class: 'hint' }, 'Residential types get wood framing, trusses and the house standards; commercial ones steel and the commercial standards; water and fire damage get the damage and Xactimate tools.')));
-    body.append(h('div', { class: 'grid-cards' }, TEMPLATES.map(t => h('div', { class: 'card' }, h('h4', {}, t.name), h('p', {}, t.desc), h('button', { class: 'btn primary small', onclick: () => {
+    body.append(h('div', { class: 'row new-type' }, h('label', {}, 'Kind of job ', typeSel), h('span', { class: 'hint' }, 'Residential types get wood framing, trusses and the house standards; commercial ones steel and the commercial standards' + (FEATURES.mitigation ? '; water and fire damage get the damage and Xactimate tools.' : '.'))));
+    body.append(h('div', { class: 'grid-cards' }, TEMPLATES.filter(t => FEATURES.mitigation || !MIT_TEMPLATES.includes(t.id)).map(t => h('div', { class: 'card' }, h('h4', {}, t.name), h('p', {}, t.desc), h('button', { class: 'btn primary small', onclick: () => {
       const p = fromTemplate(t.id, this.catalog);
       if (typeSel.value) p.type = typeSel.value;
       if (t.id === 'blank') applyStandards(p, this.catalog, this.standards(), { only: 'all' });
@@ -1164,8 +1178,8 @@ const app = {
       body.innerHTML = '';
       body.append(h('h2', {}, `Catalog (${this.catalog.length} products)`));
       body.append(h('p', { class: 'hint', style: 'margin:0 0 10px' }, 'Your products, brands, colors and prices. ⧉ copies a product as a new color or option. Screen colors are approximate: check real samples. Changes save right away and update every estimate. Price = material per unit, Labor = labor per unit. Sizes are in feet (w × d × h); doors and windows use w × h and a sill height. Add a picture to use it as the 3D texture (floors, siding, roofs, counters).'));
-      const filter = h('input', { type: 'search', placeholder: 'Filter', oninput: () => drawRows() });
-      const catF = h('select', { onchange: () => drawRows() }, h('option', { value: '' }, 'All categories'), CATEGORIES.map(([id, n]) => h('option', { value: id }, n)), h('option', { value: 'archived' }, 'Archived products'));
+      const filter = h('input', { type: 'search', placeholder: 'Filter', oninput: () => { shown = 40; drawRows(); } });
+      const catF = h('select', { onchange: () => { shown = 40; drawRows(); } }, h('option', { value: '' }, 'All categories'), CATEGORIES.map(([id, n]) => h('option', { value: id }, n)), h('option', { value: 'archived' }, 'Archived products'));
       body.append(h('div', { class: 'row' }, filter, catF,
         h('button', { class: 'btn', onclick: () => this.showStandards() }, '📐 Build standards'),
         h('button', { class: 'btn primary', onclick: () => { const p = { id: uid('p'), category: catF.value && catF.value !== 'archived' ? catF.value : 'other', kind: 'object', name: 'New product', brand: '', colorName: '', finish: '', material: '', unit: 'EA', price: 0, labor: 0, color: '#b0b0b0', w: 2, d: 2, h: 3, sku: '', vendor: '', notes: '' }; this.catalog.unshift(p); this.saveCat(); filter.value = ''; drawRows(); } }, '+ Add product'),
@@ -1184,12 +1198,14 @@ const app = {
       tbl.append(h('thead', {}, h('tr', {}, ['', 'Name', 'Brand / color name', 'Finish / material', 'Xactimate code', 'Category', 'Kind', 'Unit', 'Price', 'Labor', 'W', 'D', 'H', 'Sill / elev', 'SKU / vendor', ''].map(x => h('th', {}, x)))));
       const tb = h('tbody'); tbl.append(tb); body.append(tbl);
       body.append(h('datalist', { id: 'pb-brands' }, [...new Set(this.catalog.map(p => p.brand).filter(Boolean))].sort().map(b => h('option', { value: b }))));
+      let shown = 40;
       const drawRows = () => {
         tb.innerHTML = '';
         const q = filter.value.trim().toLowerCase();
         const list = this.catalog.filter(p => (catF.value === 'archived' ? !!p.archived : !p.archived && (!catF.value || p.category === catF.value)) && (!q || q.split(/\s+/).every(w => productText(p).includes(w))));
-        const MAX = 150;
-        if (list.length > MAX) tb.append(h('tr', {}, h('td', { colspan: 16, class: 'hint' }, `Showing ${MAX} of ${list.length}. Type in Filter or pick a category to narrow it.`)));
+        // a row is ~20 inputs and selects: 150 rows at once froze the page for 2-3 s, so they come 40 at a time
+        const MAX = Math.min(list.length, shown);
+        if (list.length > MAX) tb.append(h('tr', {}, h('td', { colspan: 16, class: 'hint' }, `Showing ${MAX} of ${list.length}. Type in Filter or pick a category to narrow it, or `, h('button', { class: 'btn small', id: 'cat-more', onclick: () => { shown += 80; drawRows(); } }, 'show 80 more'))));
         list.slice(0, MAX).forEach(p => {
           const upd = (k, v) => { p[k] = v; if ((k === 'price' || k === 'labor') && this.onPriceTyped) this.onPriceTyped(p, k); this.saveCat(); };   // patch PBEST: a typed price is the person's own (and goes to the Estimate Builder when linked)
           const n = (k, w = 60) => { const lk = p.crm && p.crm[{ price: 'mat', labor: 'lab' }[k]]; const ph = !lk && this.phTag ? this.phTag(p, k) : ''; return h('td', { class: 'num' + (lk ? ' crm-linked' : '') + (ph ? ' ph' : '') }, h('input', { type: 'number', step: '0.01', style: `width:${w}px`, value: p[k] ?? '', title: lk ? 'Linked to the Estimate Builder: this price is the Estimate Builder\'s (typing here changes it there too)' : (ph || null), onchange: e => upd(k, e.target.value === '' ? undefined : num(e.target.value)) }), ph ? h('div', { class: 'pb-tag ph' }, 'placeholder') : null); };
@@ -1275,10 +1291,10 @@ const app = {
       }
     }
     // photos and damage
-    const photoRooms = []; P.levels.forEach(l => l.rooms.forEach(r => { if ((r.photos || []).length || r.damaged) photoRooms.push([l, r]); }));
+    const photoRooms = []; P.levels.forEach(l => l.rooms.forEach(r => { if ((r.photos || []).length || (damageOn() && r.damaged)) photoRooms.push([l, r]); }));
     if (P.cover || photoRooms.length) out.append(h('div', { class: 'pg' }, phead(), h('h2', {}, 'Photos & damage'),
       P.cover ? h('img', { src: P.cover, style: 'max-height:3in;object-fit:contain;margin-bottom:8px' }) : null,
-      ...photoRooms.map(([l, r]) => h('div', { style: 'margin:8px 0;page-break-inside:avoid' }, h('b', {}, `${l.name}: ${r.name}`), r.damaged ? h('div', { style: 'color:#b03020' }, 'Damage: ' + (r.damage || 'marked damaged')) : null,
+      ...photoRooms.map(([l, r]) => h('div', { style: 'margin:8px 0;page-break-inside:avoid' }, h('b', {}, `${l.name}: ${r.name}`), damageOn() && r.damaged ? h('div', { style: 'color:#b03020' }, 'Damage: ' + (r.damage || 'marked damaged')) : null,
         h('div', { style: 'display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:4px' }, ...(r.photos || []).map(src => h('img', { src, style: 'aspect-ratio:4/3;object-fit:cover' }))))), pfoot()));
     if (this.customer) {   // customer copy: scope of work, no prices
       const keep = s.estimateLayout; s.estimateLayout = 'room'; const sc = this.takeoffNow(); s.estimateLayout = keep;

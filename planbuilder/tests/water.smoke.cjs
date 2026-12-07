@@ -13,6 +13,8 @@ const FX = path.join(__dirname, 'fixtures');
   const out = process.argv[2];
   const b = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
   const p = await b.newPage({ viewport: { width: 1500, height: 920 }, deviceScaleFactor: out ? 2 : 1 });
+  // water / fire damage (mitigation) is hidden behind FEATURES.mitigation (js/features.js): this test turns it on
+  await p.addInitScript(() => { try { localStorage.setItem('pb.feature.mitigation', '1'); } catch (e) { /* storage blocked */ } });
   const errs = []; p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error') errs.push(m.text()); });
   p.on('dialog', d => d.accept());
   const shot = async (name, el) => { if (!out) return; await p.evaluate(() => { document.querySelector('#toast').hidden = true; }); await p.waitForTimeout(250); await (el ? p.locator(el).screenshot({ path: path.join(out, name) }) : p.screenshot({ path: path.join(out, name) })); };
@@ -24,7 +26,7 @@ const FX = path.join(__dirname, 'fixtures');
   const jsClick = sel => ev(s => document.querySelector(s).click(), sel);
   const today = () => ev(() => [...document.querySelectorAll('#wd-bar button')].find(b => b.textContent === 'Today').click());
   const files = async (fn, names) => { const [fc] = await Promise.all([p.waitForEvent('filechooser'), fn()]); await fc.setFiles(names.map(n => path.join(FX, n))); };
-  await p.goto('http://localhost:8765/planbuilder/');
+  await p.goto(process.env.PB_URL || 'http://localhost:8765/planbuilder/');
   await p.waitForFunction(() => window.PlanBuilder && window.PlanBuilder.project);
 
   // ===== 1) marking a job by hand: the water damage ranch (no files at all) =====

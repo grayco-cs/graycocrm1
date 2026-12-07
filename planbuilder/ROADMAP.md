@@ -41,6 +41,12 @@ The first build is the foundation: drawing, levels, 3D, catalog and estimate all
 ## Done since the first build
 - Existing / new / demolish phases with before / after; tracing over a picture; architectural styles with roof framing; auto-furnish and decor; renditions; room and house photos; walk-through with walls, room cards and lights; editing in 3D; damage marking; entered estimates with GrayCo price memory; customer view with no prices. Studio: systems budget, x-ray / explode / cutaway, 16-step build timeline, structure and MEP figured from the drawing.
 
+## Done 12/7 (owner: "much more realistic with layers seeing through layers, pricing etc.")
+- Model layers in 3D and 2D (foundation, framing, MEP, walls & drywall, roof, finishes, furniture & fixtures, site, annotations) with show / hide, opacity and ◎ X-ray; framing, foundation and MEP from the drawing; ambient occlusion on desktops.
+- 💲 Pricing panel: the estimate by layer with subtotals, unit prices typed per plan, "— no price" lines counted and kept out of the total.
+- Water / fire damage (mitigation) hidden behind `FEATURES.mitigation` until it is good. Next: make it good, then turn the flag on.
+- Next: per-room MEP from plan symbols, layer presets (e.g. "rough-in walk"), saved camera views per layer set.
+
 ## Phase 6: selling with it
 - Customers saving their own renditions from the GrayCo Portal (needs the shared database of Phase 2).
 - 360° room photos placed in the walk-through.

@@ -1,6 +1,8 @@
 // PlanBuilder 2D plan editor: draws the current level on a canvas and handles every drawing tool.
 // It never owns data: it reads app.project / app.level and calls app.commit() after a change.
 
+import { FEATURES } from './features.js';
+import { layerState } from './layers.js';
 import { dist, lerp, snapPt, snapAngle, projectOnSeg, pointInPoly, centroid, polyArea, fmtFtIn, wallLength, wallDir, wallOpenings, ridgeAxis, bbox, EPS } from './geom.js';
 import { addWall, addRoom, addOpening, addItem, addRoof, wallsAtPoint, wallsForRoom, rectPts, removeWall } from './model.js';
 import { findProduct } from './catalog.js';
@@ -143,7 +145,8 @@ export class Plan2D {
       const len = wallLength(wl), c = lerp(wl.a, wl.b, o.t), pr = projectOnSeg(w, wl.a, wl.b);
       if (Math.abs(pr.t * len - o.t * len) < o.width / 2 && pr.d < Math.max(wl.thickness, 6 * px)) return { kind: 'opening', obj: o, wall: wl, c };
     }
-    for (let i = L.items.length - 1; i >= 0; i--) {
+    const LS = layerState(this.project);   // a layer turned off is not picked on the plan
+    for (let i = LS.furn.on ? L.items.length - 1 : -1; i >= 0; i--) {
       const it = L.items[i], a = -it.rot * Math.PI / 180;
       const dx = w.x - it.x, dy = w.y - it.y;
       const lx = dx * Math.cos(a) - dy * Math.sin(a), ly = dx * Math.sin(a) + dy * Math.cos(a);
@@ -153,7 +156,7 @@ export class Plan2D {
       for (const wl of L.walls) { if (dist(w, wl.a) < HANDLE_PX * px * 0.8) return { kind: 'wall-end', wall: wl, end: 'a' }; if (dist(w, wl.b) < HANDLE_PX * px * 0.8) return { kind: 'wall-end', wall: wl, end: 'b' }; }
     }
     for (const wl of L.walls) { const pr = projectOnSeg(w, wl.a, wl.b); if (pr.d < wl.thickness / 2 + 4 * px) return { kind: 'wall', obj: wl, t: pr.t }; }
-    if (this.app.showRoofs) {
+    if (this.app.showRoofs && LS.roof.on) {
       for (const rf of this.roofsHere()) {
         const edges = rectPts(rf.x, rf.y, rf.w, rf.d);
         for (let i = 0; i < 4; i++) if (projectOnSeg(w, edges[i], edges[(i + 1) % 4]).d < 5 * px) return { kind: 'roof', obj: rf };
@@ -541,11 +544,13 @@ export class Plan2D {
     if (li > 0) this.drawGhost(this.project.levels[li - 1]);
     const PLo = this.project.planLayers && this.project.planLayers.on, archOff = !!(PLo && PLo.A === false);   // plan-set layer "Architectural" off
     if (!archOff) this.drawRooms();
-    if (this.app.showRoofs) this.drawRoofs();
-    if (!archOff) { this.drawWalls(); this.drawOpenings(); this.drawItems(); }
+    // model layers (layers.js): a layer turned off is not drawn on the plan either (walls always are: they are edited here)
+    const LS = layerState(this.project); this._ls = LS;
+    if (this.app.showRoofs && LS.roof.on) this.drawRoofs();
+    if (!archOff) { this.drawWalls(); this.drawOpenings(); if (LS.furn.on) this.drawItems(); }
     if (this.app.drawWater) this.app.drawWater(this);
     if (!archOff) this.drawRoomLabels();
-    if (this.app.drawPlanLayers) this.app.drawPlanLayers(this);   // plan-set layers + unverified marks (planset.js)
+    if (this.app.drawPlanLayers && LS.notes.on) this.app.drawPlanLayers(this);   // plan-set layers + unverified marks (planset.js)
     this.drawSelectionDims();
     this._keepBase();
     this.drawTools();
@@ -601,7 +606,7 @@ export class Plan2D {
       c.beginPath(); r.points.forEach((p, i) => { const s = this.toScreen(p); i ? c.lineTo(s.x, s.y) : c.moveTo(s.x, s.y); }); c.closePath();
       c.globalAlpha = (r.phase === 'existing' ? 0.16 : 0.35); c.fillStyle = prod ? prod.color : '#cccccc'; c.fill(); c.globalAlpha = 1;
       if (r.phase === 'demo') { c.setLineDash([5, 4]); c.strokeStyle = '#d0392b'; c.lineWidth = 1.5; c.stroke(); c.setLineDash([]); }
-      if (r.damaged && !(this.app.wdMarked && this.app.wdMarked(r))) { c.save(); c.clip(); c.strokeStyle = 'rgba(208,57,43,.45)'; c.lineWidth = 2; c.beginPath(); const bb0 = bbox(r.points), a0 = this.toScreen({ x: bb0.x, y: bb0.y }), a1 = this.toScreen({ x: bb0.x + bb0.w, y: bb0.y + bb0.h }); for (let k = a0.x - (a1.y - a0.y); k < a1.x; k += 12) { c.moveTo(k, a1.y); c.lineTo(k + (a1.y - a0.y), a0.y); } c.stroke(); c.restore(); }
+      if (FEATURES.mitigation && r.damaged && !(this.app.wdMarked && this.app.wdMarked(r))) { c.save(); c.clip(); c.strokeStyle = 'rgba(208,57,43,.45)'; c.lineWidth = 2; c.beginPath(); const bb0 = bbox(r.points), a0 = this.toScreen({ x: bb0.x, y: bb0.y }), a1 = this.toScreen({ x: bb0.x + bb0.w, y: bb0.y + bb0.h }); for (let k = a0.x - (a1.y - a0.y); k < a1.x; k += 12) { c.moveTo(k, a1.y); c.lineTo(k + (a1.y - a0.y), a0.y); } c.stroke(); c.restore(); }
       if (r.outdoor) { c.setLineDash([2, 4]); c.strokeStyle = this.colors.dim; c.lineWidth = 1; c.stroke(); c.setLineDash([]); }
       if (sel && sel.kind === 'room' && sel.id === r.id) {
         c.strokeStyle = this.colors.sel; c.lineWidth = 2; c.setLineDash([6, 4]); c.stroke(); c.setLineDash([]);

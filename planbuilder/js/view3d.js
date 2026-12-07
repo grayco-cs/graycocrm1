@@ -13,6 +13,7 @@ import { StudioScene } from './studio3d.js';
 import { buildFixture, fixtureKind, porcelain, roundedBox, sweepRoundedBoxes } from './fixtures3d.js';
 import { buildStorefront, buildSite, buildRTUs, contactShadow, floorAO, noisyBall } from './dress3d.js';
 import { frontOf } from './dress.js';
+import { applyLayers } from './layers.js';
 
 // How much the device can draw: 'high' (desktop GPU) or 'low' (phones, tablets, software rendering).
 // localStorage pb.quality = 'high' / 'low' overrides.
@@ -54,6 +55,7 @@ export class View3D {
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
+    try { this._aoWanted = this.quality === 'high' && localStorage.getItem('pb.ao') !== '0'; } catch (e) { this._aoWanted = this.quality === 'high'; }
     container.appendChild(this.renderer.domElement);
     this.scene = new THREE.Scene();
     // soft image-based light (reflections on glass, counters, metal) from a studio room
@@ -164,13 +166,41 @@ export class View3D {
     else this.camera.aspect = r.width / r.height;
     this.camera.updateProjectionMatrix();
     if (this.composer) { this.composer.setSize(r.width, r.height); }
+    if (this._aoComposer) this._aoComposer.setSize(r.width, r.height);
     this.render();
   }
   render(cameraOnly) {
     if (!cameraOnly) this._shadowDirty = true;
     this.renderer.shadowMap.needsUpdate = this._shadowDirty; this._shadowDirty = false;
     if (this.opts.holo && this.composer) this.composer.render();
+    else if (this._aoReady()) { this._aoPass.camera = this.camera; this._aoComposer.passes[0].camera = this.camera; this._aoComposer.render(); }
     else this.renderer.render(this.scene, this.camera);
+    if (this._aoWanted && !this._aoComposer) this._aoSetup();
+  }
+  // Ambient occlusion (soft contact shading in corners, under counters, where walls meet floors): desktops only, and
+  // only while the camera is still (orbiting draws without it, then it comes back sharp). Off on phones, tablets and
+  // software rendering ('low' quality), in Holo, Studio, Walk, while building, and while a layer is see-through (AO
+  // would shade what is behind the glassy pieces). localStorage pb.ao = '0' turns it off.
+  _aoReady() {
+    return !!this._aoComposer && !this._lowRes && !this.opts.holo && !this.opts.studio && !this.walk && !this._anim && !this._seeThrough && this.camera.isPerspectiveCamera;
+  }
+  async _aoSetup() {
+    if (this._aoLoading) return; this._aoLoading = true;
+    try {
+      const [{ EffectComposer }, { RenderPass }, { GTAOPass }, { OutputPass }] = await Promise.all([
+        import('three/addons/postprocessing/EffectComposer.js'), import('three/addons/postprocessing/RenderPass.js'),
+        import('three/addons/postprocessing/GTAOPass.js'), import('three/addons/postprocessing/OutputPass.js')]);
+      const r = this.el.getBoundingClientRect();
+      const c = new EffectComposer(this.renderer); c.setPixelRatio(this.renderer.getPixelRatio()); c.setSize(Math.max(2, r.width), Math.max(2, r.height));
+      c.addPass(new RenderPass(this.scene, this.camera));
+      const ao = new GTAOPass(this.scene, this.camera, Math.max(2, r.width), Math.max(2, r.height));
+      ao.blendIntensity = 0.85;
+      ao.updateGtaoMaterial({ radius: 1.6, distanceExponent: 1.4, thickness: 1.2, scale: 1, samples: 12 });   // feet: a hand's reach into corners
+      ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 5, rings: 2, samples: 12 });
+      c.addPass(ao); c.addPass(new OutputPass());
+      this._aoComposer = c; this._aoPass = ao;
+      this.render(true);
+    } catch (e) { console.warn('ambient occlusion off', e); this._aoWanted = false; }
   }
   // Orbit / zoom / pan: one draw per screen frame, at a lower resolution while moving, sharp again when it stops.
   _cameraMoved() {
@@ -183,6 +213,7 @@ export class View3D {
   _setRatio(r) {
     this.renderer.setPixelRatio(r);
     if (this.composer) { const s = this.el.getBoundingClientRect(); this.composer.setPixelRatio(r); this.composer.setSize(s.width, s.height); }
+    if (this._aoComposer) { const s = this.el.getBoundingClientRect(); this._aoComposer.setPixelRatio(r); this._aoComposer.setSize(s.width, s.height); }
   }
   // Glow for the Holo view (loaded the first time it is used).
   async _bloom() {
@@ -301,7 +332,7 @@ export class View3D {
     if (this._anim) this.stopBuild();
     this.root.traverse(o => { if (o.geometry && !o.geometry.userData.keepGeo) o.geometry.dispose(); });   // shared tree / shrub shapes are kept
     sweepRoundedBoxes();   // rounded boxes the last build did not use
-    this.root.clear();
+    this.root.clear(); this._sysLayer = null;
     const real = this._applyLook();
     this._com = /^commercial/.test(P.type);
     if (this.opts.studio) {   // Studio: the construction systems instead of the finished house
@@ -331,26 +362,32 @@ export class View3D {
     if (!this.opts.holo) {
       const L0 = P.levels[0], g0 = this.root.children.find(c => c.userData.levelId === L0.id);
       if (g0 && this.opts.phaseView !== 'before') {
+        const n0 = g0.children.length;
         const SF = buildStorefront(this, P, L0, g0);
+        g0.children.slice(n0).forEach(c => { if (!c.userData.L3 && !c.userData.pick) c.userData.L3 = 'walls'; });
         if (this._com && this.opts.showRoof && !this.opts.cutaway) {
           const flat = P.roofs.find(r => r.style === 'flat' && r.levelId === L0.id);
           const bx = flat ? { x: flat.x, y: flat.y, w: flat.w, h: flat.d } : SF && SF.parapetOwn ? SF.F.box : null;
-          if (bx && flat) this.root.add(buildRTUs(this, bx, L0.elevation + L0.height + 0.8));
+          if (bx && flat) { const rtu = buildRTUs(this, bx, L0.elevation + L0.height + 0.8); rtu.userData.L3 = 'mep'; this.root.add(rtu); }
         }
       }
       const pts0 = []; L0.walls.forEach(w => pts0.push(w.a, w.b));
       if (pts0.length) this.root.add(contactShadow(bbox(pts0), -FLOOR_DEPTH + 0.012));
-      if (real && this.opts.phaseView !== 'before') { const site = buildSite(this, P); if (site) this.root.add(site); }
+      if (real && this.opts.phaseView !== 'before') { const site = buildSite(this, P); if (site) { site.userData.L3 = 'site'; this.root.add(site); } }
     }
     if (this.app.water3d && !this.opts.holo) this.app.water3d(this);   // water / fire damage marking and the drying log
     if (this.app.planLayers3D && !this.opts.holo) { const lg = this.app.planLayers3D(); if (lg) this.root.add(lg); }   // plan-set layers (planset.js)
     if (this.opts.highlightNew || this.opts.damage) this._markRoofs();
     if (this.opts.holo) this._holoize();
+    try { applyLayers(this); } catch (e) { console.warn(e); }   // layers: show / hide / see-through / X-ray (layers.js)
     this._fitShadowsToModel();
     if (this._sel) this.setSelection(this._sel, true);
     if (this.walk) this._walkPrep();
     this.render();
   }
+
+  // Layers changed (layers.js): show / hide / fade the pieces in place, no rebuild.
+  layersChanged() { if (this.opts.studio) return; applyLayers(this); this.render(); }
 
   // ---- phases: Before = existing + what gets torn out; After = existing + new work ----
   showPhase(o) {
@@ -424,6 +461,7 @@ export class View3D {
       const b = bbox(pts), pad = 0.35;
       const slab = new THREE.Mesh(new THREE.BoxGeometry(b.w + pad * 2, FLOOR_DEPTH, b.h + pad * 2), this.mat('#b9b5ab'));
       slab.position.set(b.x + b.w / 2, -FLOOR_DEPTH / 2, b.y + b.h / 2); slab.receiveShadow = true; slab.castShadow = true;
+      slab.userData.L3 = 'found'; slab.userData.xshell = true;
       g.add(tag(slab, 0, 'grow'));
     }
     // floors
@@ -438,8 +476,9 @@ export class View3D {
       // outside areas sit on the ground (first level only); rooms sit on the slab
       mesh.position.y = r.outdoor ? (level.elevation > 0 ? 0.02 : -FLOOR_DEPTH + 0.03 + (/deck/i.test(r.name) ? 0.5 : 0)) : 0.02;
       mesh.userData.pick = { kind: 'room', id: r.id, levelId: level.id };
+      if (r.outdoor) mesh.userData.L3 = 'site';
       g.add(tag(mesh, r.outdoor ? 0 : 1, 'rise'));
-      if (r.outdoor) this._outdoorExtras(r, mesh, g, level);
+      if (r.outdoor) { const n0 = g.children.length; this._outdoorExtras(r, mesh, g, level); g.children.slice(n0).forEach(c => { c.userData.L3 = 'site'; }); }
       else { g.add(floorAO(r.points, 0.035)); if (r.baseboard !== false && !this.opts.holo) this._baseboards(r, level, g, cut); }
       if (this.opts.ceilings && !cut && !r.outdoor) {
         const cg = geo.clone(); const cm = new THREE.Mesh(cg, this.productMat(r.ceilingId || s.ceilingFinishId, '#fafafa', 2, { side: THREE.BackSide }));
@@ -492,6 +531,8 @@ export class View3D {
     });
     // placed products
     level.items.forEach(it => this.buildItem(it, g, level));
+    // what is left untagged in a level (floor shading, baseboards, ceilings and their lights) is a finish
+    g.children.forEach(c => { if (!c.userData.L3 && !c.userData.pick) c.userData.L3 = 'finish'; });
   }
   _tag(o, step, kind) { o.userData.build = { stage: (this._stage || 0) + step, kind }; return o; }
 
@@ -781,7 +822,7 @@ export class View3D {
     const apply = (o, p) => {
       const a = o.userData.anim, k = o.userData.build.kind;
       if (p <= 0) { o.visible = false; return; }
-      o.visible = true;
+      o.visible = !o.userData._lhide;   // a layer turned off stays off
       if (k === 'grow') { const e = Math.max(0.001, ease(p)); o.scale.y = a.scale.y * e; o.position.y = a.pos.y - a.h / 2 + (a.h * e) / 2; }
       else if (k === 'rise') { o.position.y = a.pos.y - 0.8 * (1 - ease(p)); }
       else if (k === 'pop') { const e = Math.max(0.001, back(p)); o.scale.set(a.scale.x * e, a.scale.y * e, a.scale.z * e); }
@@ -812,7 +853,7 @@ export class View3D {
   stopBuild() {
     const anim = this._anim; if (!anim) return;
     anim.done = true; this._anim = null;
-    anim.items.forEach(o => { const a = o.userData.anim; if (!a) return; o.visible = true; o.position.copy(a.pos); o.scale.copy(a.scale); });
+    anim.items.forEach(o => { const a = o.userData.anim; if (!a) return; o.visible = !o.userData._lhide; o.position.copy(a.pos); o.scale.copy(a.scale); });
     if (this._skip) this.renderer.domElement.removeEventListener('pointerdown', this._skip);
     this.controls.enabled = !this.walk;
     this.controls.update();
@@ -996,7 +1037,7 @@ export class View3D {
 
   // ---------- pointer: click to select, drag the selected piece to move it, walk-mode look / glide ----------
   _ndc(e) { const r = this.renderer.domElement.getBoundingClientRect(); return new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1); }
-  _hits(e) { this.ray.setFromCamera(this._ndc(e), this.camera); return this.ray.intersectObjects(this.root.children, true).filter(h => h.object.userData.pick && h.object.visible); }
+  _hits(e) { this.ray.setFromCamera(this._ndc(e), this.camera); const shown = o => { for (let p = o; p && p !== this.root; p = p.parent) if (!p.visible) return false; return true; }; return this.ray.intersectObjects(this.root.children, true).filter(h => h.object.userData.pick && shown(h.object)); }
   _floorPoint(e, y) { this.ray.setFromCamera(this._ndc(e), this.camera); const p = new THREE.Vector3(); return this.ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -y), p) ? p : null; }
   _pDown(e) {
     this._down = { x: e.clientX, y: e.clientY };

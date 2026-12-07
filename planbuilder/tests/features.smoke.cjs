@@ -14,7 +14,7 @@ const assert = require('assert');
   // answered "OK" as the dialog was before, and a browser dialog fails the test
   const dialogs = []; p.on('dialog', d => { dialogs.push(d.type() + ': ' + d.message()); d.accept(); });
   await p.addInitScript(() => { new MutationObserver(() => { const b = document.getElementById('pb-ask-ok'); if (b && !b.dataset.auto) { b.dataset.auto = '1'; b.click(); } }).observe(document, { childList: true, subtree: true }); });
-  await p.goto('http://localhost:8765/planbuilder/');
+  await p.goto(process.env.PB_URL || 'http://localhost:8765/planbuilder/');
   await p.waitForFunction(() => window.PlanBuilder && window.PlanBuilder.project);
   const ev = (f, a) => p.evaluate(f, a);
   await p.click('#btn-projects'); await p.click('.modal .card:has-text("Ranch") button');
