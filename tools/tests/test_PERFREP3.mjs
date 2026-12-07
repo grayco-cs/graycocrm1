@@ -7,7 +7,8 @@
 //      STUCKFIX-held write; then 10 minutes: only the existing report goes up (gc_perfrep_<device>, at most one per 2 minutes,
 //      first after 60 s), no other call, no new repeating timer compared with origin/main's PERFREP.
 //   B. the whole CRM (harness_N, signed in as an estimator on a desk computer and on a phone): a dead button on the screen is
-//      counted, real tabs are not, a refused leads save is counted, the cloud row carries role + kind and no customer text.
+//      counted, real tabs are not, a refused leads save is counted (on the phone: refused, or kept back by FIELDGUARD and
+//      reported as waiting), the cloud row carries role + kind and no customer text.
 // Usage: node tools/tests/test_PERFREP3.mjs <dir with index.html>
 import { createRequire } from 'module';
 import path from 'path';
@@ -222,10 +223,12 @@ console.log('B. the whole CRM (harness_N)');
     ok(real.length === 0 || r.taps.dead === d0, kind + ': real tabs that open a screen (' + real.join(', ') + ') are not dead', r.taps.deadBy);
     /* a leads save the database refuses */
     await pg.keyboard.press('Shift'); await sleep(300);   /* the person's own change (FIELDGUARD sends a phone's write only then) */
-    await A.ev(() => { const l = JSON.parse(JSON.stringify(window._crm.leads || [])); if (l[0]) l[0].stage = 'Contacted'; window._supaUpsert('leads', l); });
-    for (let i = 0; i < 20; i++) { if (await A.ev(() => { const s = window._gcPerfRep.report().saves; return !!(s && s.leads && s.leads.fail > 0); })) break; await pg.keyboard.press('Shift'); await sleep(1500); }
+    await A.ev(() => { let l = JSON.parse(JSON.stringify(window._crm.leads || [])); if (!l.length) l = [{ id: 'L1', name: 'Robin Sample', client: 'Robin Sample', stage: 'New Lead', createdAt: new Date().toISOString() }];   /* the phone may not hold the leads list */
+      l[0].stage = 'Contacted'; l[0].updatedAt = new Date().toISOString(); window._supaUpsert('leads', l); });
+    for (let i = 0; i < 24; i++) { if (await A.ev(() => { const r = window._gcPerfRep.report(), s = r.saves, w = r.waits; return !!((s && s.leads && s.leads.fail > 0) || (w && w.leads && w.leads.n)); })) break; await pg.keyboard.press('Shift'); await sleep(1500); }
     r = await A.ev(() => window._gcPerfRep.report());
-    ok(refused === 1 && r.saves.leads && r.saves.leads.fail >= 1, kind + ': a refused leads save is counted (fail ' + (r.saves.leads && r.saves.leads.fail) + ')', r.saves);
+    if (kind === 'desk' || refused) ok(refused === 1 && r.saves.leads && r.saves.leads.fail >= 1, kind + ': a refused leads save is counted (fail ' + (r.saves.leads && r.saves.leads.fail) + ')', r.saves);
+    else ok(r.waits && r.waits.leads && r.waits.leads.n >= 1 && r.waits.leads.src === 'guard', kind + ': the leads save the phone kept back (FIELDGUARD) is reported as waiting', { waits: r.waits, saves: r.saves });   /* FIELDGUARD sends a phone's write only as the person's change */
     ok(r.role === 'Estimator' && r.kind === (kind === 'phone' ? 'phone' : 'desktop'), kind + ': role + device kind (' + r.role + ', ' + r.kind + ')');
     await A.ev(() => window._gcPerfRep.send());
     let row, vv;
