@@ -137571,7 +137571,7 @@ function importItems(healing){
 function normName(t){ return low(t).replace(/\b(re-?roof(ing)?|roof(ing)? replacement)\b/g, 'reroof').replace(/&/g, ' and ').replace(/[^a-z0-9 ]+/g, ' ').replace(/\b(the|project|bid|invite|invitation|itb|rfp|rfq)\b/g, ' ').replace(/\s+/g, ' ').trim(); }
 /* the inbox: its own leads, plus the RoofScout leads patch RSL brought in (shown, never collected here) */
 function rsShown(l){ return isRs(l) && !l.converted && !l.rsRemoved && !l.doNotContact && l.status !== 'converted'; }
-function inboxLeads(){ return leads().filter(function(l){ return l && (l.inboxId || rsShown(l)) && l.stage !== 'Won' && l.stage !== 'Lost' && coLead(l); }); }
+function inboxLeads(){ return leads().filter(function(l){ return l && (l.inboxId || rsShown(l)) && l.stage !== 'Won' && l.stage !== 'Lost' && coLead(l) && (typeof window._gcAppLeadOk !== 'function' || window._gcAppLeadOk(l)); }); }   /* APPLEADS */
 /* patch LEADCO2 (owner 11/12, Mitigation picked: "these shouldn't be showing on mitigation, should be empty"): the inbox count / chips follow the Leads page's company */
 function coLead(l){ try { var C = window._gcCo; if (!C || !C.leadView || !C.ofLead) return true; var v = C.leadView(); return v === 'all' || (C.passLead ? C.passLead(l, v) : C.ofLead(l) === v); } catch (e) { return true; } }   /* patch LEADBOTH: a GC bid with abatement counts on Construction and Environmental */
 function isNew(l){
@@ -140020,6 +140020,7 @@ function items(){
   });
   arr(Lds).forEach(function(l){
     if (!l || !l.id || excluded(l)) return;
+    if (typeof window._gcAppLeadOk === 'function' && !window._gcAppLeadOk(l)) return;   /* APPLEADS */
     if (/won|convert|closed|job created/i.test(s(l.status) + ' ' + s(l.stage))) return;
     if (l.fromProjectId && have[l.fromProjectId]) return;
     if (fromLead[String(l.id)]) return;
@@ -146107,6 +146108,79 @@ function isBid(l){
   return !!(l.bidStatus || validDue(l.bidDue) || l.dueUnknown || s(l.dueToCompany) || s(l.gc) || s(l.bidNumber));
 }
 W._gcIsBidLead = isBid;
+/* APPLEADS */
+/* patch APPLEADS (owner 12/7): "No commercial bid leads should be shown on the app except for the estimators. We can still get all
+   other leads on the app. Admin can see priority 10 commercial leads only on the app."
+   The app = GrayCo Field / the phone (html._fieldmode, html.gc-fs-ph, a phone). There a bid lead (isBid above) shows to an estimator
+   (every bid), an admin / owner (Priority 10 only) and nobody else; every other lead shows as before. By ROLE, never by name.
+   A view filter only: no lead is changed. The desktop CRM is unchanged.
+   API: _gcAppLeadOk(lead[, user]) · _gcAppLeadsView() · _gcAppLeadRule([user]) 'all' | 'p10' | 'none' | 'desk' · _gcAppLeadKey() ·
+        _gcAppLeadItemOk(to-do item) · _gcAppSchedOk(schedule entry) · _gcAppLeadNote() */
+function appViewAL(){
+  try { var h = document.documentElement; if (h && (h.classList.contains('_fieldmode') || h.classList.contains('gc-fs-ph'))) return true; } catch (e) {}
+  try { return !!(W._gcDevice && typeof W._gcDevice.phone === 'function' && W._gcDevice.phone()); } catch (e) { return false; }
+}
+function ruleAL0(u){
+  var me = !u, r = '', vas = false;
+  try { vas = !!(W._gcVAS && W._gcVAS.active()); } catch (e) {}
+  if (me) { try { if (W._gcRP && typeof W._gcRP.role === 'function') r = s(W._gcRP.role()); } catch (e) {} if (!r) r = myRole(); u = W._gcMeNow || {}; }
+  else r = s(u.role) + ' ' + s(u.profile);   /* another person (or a profile label): their own role — _gcRoleOf answers for the signed-in admin */
+  var t = low(r);
+  if (/estimat/.test(t)) return 'all';                     /* estimator / senior estimator: every bid */
+  if (/\badmin|\bowner/.test(t)) return 'p10';               /* admin / owner: Priority 10 bids only */
+  if (!vas && (low(u && u.payType) === 'owner' || (me && isAdmin()))) return 'p10';
+  return 'none';                                             /* PM, office, sales, super …: no bids */
+}
+var RAL = { at: 0, v: '' };
+function ruleAL(u){ if (u) return ruleAL0(u); var n = Date.now(); if (RAL.v && n - RAL.at < 700 && n >= RAL.at) return RAL.v; RAL = { at: n, v: ruleAL0() }; return RAL.v; }
+function prioAL(l){ var p = Math.round(+(l && l.priority)); return p >= 1 && p <= 10 ? p : 0; }
+function appOkAL(l, u){
+  if (!appViewAL()) return true;
+  if (!l) return false;
+  var b = false; try { b = isBid(l); } catch (e) { b = false; }
+  if (!b) return true;
+  var r = ruleAL(u);
+  return r === 'all' || (r === 'p10' && prioAL(l) === 10);
+}
+var MAPAL = { a: null, b: null, m: {}, j: {} };
+function mapAL(){
+  var a = null; try { a = W._crm && W._crm.leads; } catch (e) {}
+  if (a !== MAPAL.a || LEADS !== MAPAL.b) { MAPAL = { a: a, b: LEADS, m: {}, j: {} }; arr(LEADS).concat(arr(a)).forEach(function(l){ if (!l || l.id == null) return; MAPAL.m[s(l.id)] = l;
+    [l.jobId, l.projectId, l.convertedProjectId, l.pid].forEach(function(p){ if (s(p) && !MAPAL.j[s(p)]) MAPAL.j[s(p)] = l; }); }); }
+  return MAPAL;
+}
+function leadAL(id){ return mapAL().m[s(id)] || null; }
+/* a schedule / calendar entry that comes from a bid lead (⏰ Bid due, 🚶 pre-bid / site walk, ❓ RFIs due, 💵 bid bond, 📦 sealed bid …) */
+var BIDSCHED_AL = /bid due|bids? due|pre-?bid|site walk|job walk|bid bond|sealed bid|questions? \/ rfis? due/i;
+function schedLeadAL(x){
+  if (!x) return null;
+  var id = s(x.leadId) || s(x.bidLeadId) || ((/^bid:([^:]+):/.exec(s(x.id)) || [])[1] || ''), l = id ? leadAL(id) : null;
+  if (!l && s(x.pid) && (x.bidKind || BIDSCHED_AL.test(s(x.title)))) l = mapAL().j[s(x.pid)] || null;
+  return l;
+}
+/* a to-do / approval line about a lead: shown when its lead is */
+function itemLeadId(g){
+  if (!g) return '';
+  var m = /(?:^|[|:\s])(?:lead|leadmiss|hot1asg|leadin)[|:]([^|:\s]+)/i.exec(s(g.thing)) || /^(?:td:)?(?:lead|hot1:asg):([^|:\s]+)/i.exec(s(g.key));
+  if (m) return m[1];
+  return s(g.rec && g.rec.leadId) || s(g.leadId);
+}
+W._gcAppLeadsView = appViewAL;
+W._gcAppLeadOk = function(l, u){ try { return appOkAL(l, u); } catch (e) { return true; } };
+W._gcAppLeadRule = function(u){ return appViewAL() ? ruleAL(u) : 'desk'; };
+W._gcAppLeadKey = function(){ try { return appViewAL() ? 'app:' + ruleAL() : 'desk'; } catch (e) { return ''; } };
+W._gcAppLeadItemOk = function(g){ try { if (!appViewAL()) return true; var id = itemLeadId(g); if (!id) return true; var l = leadAL(id); return !l || appOkAL(l); } catch (e) { return true; } };
+W._gcAppSchedOk = function(x){ try { if (!appViewAL() || !x) return true; var l = schedLeadAL(x); return !l || !isBid(l) || appOkAL(l); } catch (e) { return true; } };
+W._gcAppLeadNote = function(){
+  try {
+    var n = document.getElementById('gc-al-note');
+    if (!n) { n = document.createElement('div'); n.id = 'gc-al-note'; n.setAttribute('role', 'status'); n.setAttribute('aria-live', 'polite'); n.setAttribute('data-gc-keep', '1');
+      n.style.cssText = 'position:fixed;left:16px;right:16px;bottom:calc(96px + env(safe-area-inset-bottom,0px));z-index:100030;max-width:420px;margin:0 auto;background:#1f2937;color:#fff;border-radius:12px;padding:12px 14px;font:600 15px/1.35 -apple-system,system-ui,sans-serif;box-shadow:0 6px 20px rgba(0,0,0,.25);text-align:center;pointer-events:none';
+      document.body.appendChild(n); }
+    n.textContent = '🖥 Open this bid on the desktop.';
+    clearTimeout(n.__t); n.__t = later(function(){ try { n.remove(); } catch (e) {} }, 5000);
+  } catch (e) {}
+};
 /* expired: the bid date went by over a week ago and it was never submitted */
 function expiredBid(l){ var ms = dueMs(l && l.bidDue); return !!(l && validDue(l.bidDue) && isFinite(ms) && Date.now() - ms > 0 /*LEADPASTDUE*/ && !/submit|won|lost/i.test(s(l.bidStatus) + ' ' + s(l.stage))); }
 W._gcBidExpired = expiredBid;
@@ -146167,7 +146241,7 @@ function unseenLead(l){
 }
 /* a lead given to me since I last looked (not by me) */
 function newlyMine(l){ return !!(STATE && l && l.id && assignedToMe(l) && !closed(l) && STATE.asg && STATE.asg[l.id] !== low(assigneeOf(l)) && low(l.assignedBy) !== low(myName())); }
-function unseen(){ return ready && LEADS ? allLeads().filter(function(l){ return unseenLead(l) || newlyMine(l); }) : []; }
+function unseen(){ return ready && LEADS ? allLeads().filter(function(l){ return (unseenLead(l) || newlyMine(l)) && W._gcAppLeadOk(l); }) : []; }   /* APPLEADS */
 function view(){ try { return s(localStorage.getItem('grayco_view')); } catch (e) { return ''; } }
 function onLeadsView(){ return view() === 'leads' && !document.hidden; }
 /* the list must be loaded (this computer's copy + the cloud) before "new" means anything */
@@ -146247,7 +146321,7 @@ function remindHere(){
   arr(LEADS).forEach(function(l){
     if (!l || !assignedToMe(l) || closed(l) || !validDue(l.bidDue) || l.bidDue.length < 16) return;
     var m = (dueMs(l.bidDue) - Date.now()) / 60000, k = l.id + '|' + l.bidDue;
-    if (m > 0 && m <= 70 && !STATE.rem[k]) { STATE.rem[k] = Date.now(); save(); toastMsg('⏰ Bid due in ' + Math.round(m) + ' min: ' + s(l.name) + (l.dueToCompany ? ' to ' + s(l.dueToCompany) : '')); }
+    if (m > 0 && m <= 70 && !STATE.rem[k] && W._gcAppLeadOk(l) /* APPLEADS */) { STATE.rem[k] = Date.now(); save(); toastMsg('⏰ Bid due in ' + Math.round(m) + ' min: ' + s(l.name) + (l.dueToCompany ? ' to ' + s(l.dueToCompany) : '')); }
   });
 }
 /* ── toast "New lead: …" ─────────────────────────────────────────────────── */
@@ -151790,6 +151864,7 @@ function build(){
   /* patch COLEAK2: with one company picked, its to-dos only — a line on a job follows the job, a lead line the lead, the rest is
      Construction's (after the "cleared on its own" check, so switching never marks the other company's lines done) */
   try { if (W._gcCoItem && W._gcCo && W._gcCo.filter() !== 'all') { vis = vis.filter(W._gcCoItem); snoozed = snoozed.filter(W._gcCoItem); } } catch (e) {}
+  try { if (typeof W._gcAppLeadItemOk === 'function' && W._gcAppLeadsView && W._gcAppLeadsView()) { vis = vis.filter(W._gcAppLeadItemOk); snoozed = snoozed.filter(W._gcAppLeadItemOk); } } catch (e) {}   /* APPLEADS */
   var ap2 = 0; try { ap2 = W._gcAp2Items ? arr(W._gcAp2Items()).length : 0; } catch (e) {}
   var st = { at: Date.now(), ms: Date.now() - t1, timing: timing, raw: raw.length, all: out, items: vis, snoozed: snoozed, doneToday: doneToday, ap2: ap2, me: me, admin: isAdmin(), company: company };
   st.counts = counts(st);
@@ -151850,6 +151925,7 @@ function state(force){
   var dsF = false; try { var ds = projects().length + ':' + invoices().length; if (ds !== dataSig) { dataSig = ds; dsF = true; } } catch (e) {}   /* patch FIELDOPEN: dsF, see below */
   var vw = vas() ? 'vas:' + myKey() + ':' + W._gcVAS.label() : '';   /* patch VAS: another person's list → build it again */
   if (vw !== vasWho) { vasWho = vw; force = true; }
+  try { var akT = typeof W._gcAppLeadKey === 'function' ? W._gcAppLeadKey() : ''; if (akT !== state.ak) { state.ak = akT; force = true; } } catch (e) {}   /* APPLEADS */
   try { vw = W._gcCo ? W._gcCo.filter() : ''; if (vw !== coWho) { coWho = vw; force = true; } } catch (e) {}   /* patch COLEAK2 */
   /* patch LEADPERF: with no To-Do on screen (only the menu badge asks) a list nothing changed in is rebuilt every 60 s, not 12 s — on the
      live-size data a rebuild is 80-280 ms, so every 12 s the Leads (or any) page froze for the badge; a change still rebuilds at once (dirty) */
@@ -174125,7 +174201,9 @@ W._gcA8 = {
     if (sc) return tvNumbers(sc, withLists);
     var c = crm(), k = [c.projects, c.leads, c.invoices, c.invs, W._gcLeadsState], n = Date.now(), d = today();
     if (!(M && n - M.at < 15000 && n >= M.at && M.d === d && k.every(function(x, i){ return x === M.k[i]; }))) M = { k: k, at: n, d: d, v: tvNumbers(undefined, true) };   /* patch PMFIELD: + .lists (the Field Home's This week tiles open them) */
-    var v = Object.assign({}, M.v); try { v.appr = typeof W._gcApprovalCount === 'function' ? num(W._gcApprovalCount()) : 0; } catch (e) {} return v;
+    var v = Object.assign({}, M.v); try { v.appr = typeof W._gcApprovalCount === 'function' ? num(W._gcApprovalCount()) : 0; } catch (e) {}
+    try { if (v.lists && typeof W._gcAppLeadsView === 'function' && W._gcAppLeadsView()) { var okL = function(l){ return W._gcAppLeadOk(l); }, LX = Object.assign({}, v.lists); LX.newWeek = arr(LX.newWeek).filter(okL); LX.bids = arr(LX.bids).filter(okL); v.lists = LX; v.newWeek = LX.newWeek.length; v.bidsWeek = LX.bids.length; } } catch (e) {}   /* APPLEADS */
+    return v;
   }; })(), gc: { rows: gcRows, answers: answers, pull: pullResults, set: function(l){ BR.list = arr(l); BR.at = Date.now(); mountGc(); }, mark: markAnswer },
   hire: { run: hireRun, profile: hireProfile }, superBtns: superBtns, safetyCard: safetyCard, paint: paintBars,
   state: function(){ return { log: LOG.slice(-40), results: BR.list.length, wtResps: WT.resps.length, topics: topics().length }; }
@@ -182865,13 +182943,18 @@ function inScopeFor(l, sc){
   if (sc.kind === 'roofing') { var r = false; try { r = k === 'bid' ? (R.roofBid ? !!R.roofBid(l) : false) : (R.isRoofing ? !!R.isRoofing(l) : false); } catch (e) {} return k === 'roofing' || r; }   /* patch SPAMROLE: a bid only when it is a roofing bid */
   return false;
 }
-function inScope(l){ return inScopeFor(l, myScope()); }
+function inScope(l){ return inScopeFor(l, myScope()) && appOkS(l); }
+function appViewS(){ try { return typeof W._gcAppLeadsView === 'function' && !!W._gcAppLeadsView(); } catch (e) { return false; } }   /* APPLEADS */
+function appOkS(l, u){ try { return typeof W._gcAppLeadOk !== 'function' || !!W._gcAppLeadOk(l, u); } catch (e) { return true; } }
+function appKeyS(){ try { return typeof W._gcAppLeadKey === 'function' ? W._gcAppLeadKey() : ''; } catch (e) { return ''; } }
+function appNoteS(){ try { if (typeof W._gcAppLeadNote === 'function') W._gcAppLeadNote(); } catch (e) {} }
 function scoped(){ var sc = myScope(), all = leads(), lv = W._gcCo ? (W._gcCo.leadView ? W._gcCo.leadView() : W._gcCo.filter()) : 'all'; if (W._gcCo && lv !== 'all') all = all.filter(function(l){ return W._gcCo.passLead ? W._gcCo.passLead(l, lv) : W._gcCo.ofLead(l) === lv; });   /* patch LEADBOTH: leadCos */   /* LEADCO: All companies → Construction's leads */   /* patch MULTICO: the picked company */
   if (W._gcLeadMake) all = all.filter(function(l){ return !W._gcLeadMake.waiting(l); });   /* patch LEADMAKE: sent to a PM by itself / a Google lead not marked — not a lead yet (the 📨 Waiting strip lists it) */
+  if (appViewS()) all = all.filter(function(l){ return appOkS(l); });   /* APPLEADS */
   return sc.kind === 'all' ? all : all.filter(function(l){ return inScopeFor(l, sc); }); }   /* the scope once per call (LEADPERF) */
 function officeAsg(){ try { return typeof W._gcIsOfficeFull === 'function' && !!W._gcIsOfficeFull() && !(W._gcVAS && W._gcVAS.active && W._gcVAS.active()); } catch (e) { return false; } }   /* patch OFFFIX1: the office assigns leads (her Approvals' "Assign this lead") */
 function canAssignAll(){ return (isAdmin() && myScope().kind === 'all' && myScope().why === 'admin') || officeAsg(); }
-W._gcLeadScope = { of: function(){ return myScope(); }, forLabel: scopeForLabel, has: function(l, label){ return label ? inScopeFor(l, scopeForLabel(label, myName(), myEmail())) : inScope(l); }, visible: function(){ return scoped().map(function(l){ return l.id; }); } };
+W._gcLeadScope = { of: function(){ return myScope(); }, forLabel: scopeForLabel, has: function(l, label){ return label ? inScopeFor(l, scopeForLabel(label, myName(), myEmail())) && appOkS(l, { role: label }) /* APPLEADS */ : inScope(l); }, visible: function(){ return scoped().map(function(l){ return l.id; }); } };
 function archivedL(l){ return !!l && (l.archived === true || /^archived$/i.test(s(l.status))); }
 function born(l){ var t = Date.parse(s(l.createdAt || l.receivedAt || l.created || l.dateAdded || l.date)); return isFinite(t) ? t : 0; }
 function dueMs(l){ var d = s(l.bidDue); if (!d) return NaN; return Date.parse(d.length === 10 ? d + 'T17:00:00' : d); }
@@ -182961,14 +183044,14 @@ function syncUI(){ if (UI._k !== uiKey()) { UI = loadUI(); HUB_SIG = ''; } }
 function saveUI(){ /* patch LEADSUI: nothing is remembered between visits */ }
 
 function unassignedCount(){
-  if (myScope().kind === 'all' && typeof W._gcUnassignedLeadCount === 'function') { try { var n = W._gcUnassignedLeadCount(); if (typeof n === 'number') return n; } catch (e) {} }   /* patch LROLEVIEW: the inbox count is everyone's */
+  if (myScope().kind === 'all' && !appViewS() /* APPLEADS: the app counts what it shows */ && typeof W._gcUnassignedLeadCount === 'function') { try { var n = W._gcUnassignedLeadCount(); if (typeof n === 'number') return n; } catch (e) {} }   /* patch LROLEVIEW: the inbox count is everyone's */
   return scoped().filter(function(l){ return !closed(l) && !assignee(l); }).length;   /* patch LROLEVIEW */
 }
 W._gcLeadsUnassigned = unassignedCount;
 
 function filtered(){
   var q = low(UI.q), now = Date.now();
-  return (UI.arch ? rawLeads().filter(function(l){ return !dead(l) && archivedL(l); }) : scoped()).filter(function(l){   /* patch LCLEAN: 🗄 Archived; patch LROLEVIEW: my leads */
+  return (UI.arch ? rawLeads().filter(function(l){ return !dead(l) && archivedL(l) && appOkS(l); /* APPLEADS */ }) : scoped()).filter(function(l){   /* patch LCLEAN: 🗄 Archived; patch LROLEVIEW: my leads */
     if (!UI.arch && !!UI.imp !== importedL(l)) return false;   /* patch LCLEAN: 📦 Imported only when asked for */
     if (UI.exp) { if (!expired(l)) return false; }   /* patch HOT2: ⌛ Expired chip */
     else if (!UI.closed && !UI.arch && shut(l) && UI.stage !== 'Won' && UI.stage !== 'Lost') return false;   /* patch HOT2: closed hidden by default, in every view */
@@ -183114,7 +183197,7 @@ function hubHtml0(){
           return '<label><input type="checkbox" data-gcl-f="closed"' + (UI.closed ? ' checked' : '') + '> Show lost / closed (' + nShut + ')</label>'
             + '<button type="button" class="gcl-mv gcl-exp' + (UI.exp ? ' on' : '') + '" data-gcl-exp aria-pressed="' + UI.exp + '" title="Bids whose due date went by more than a week ago and were never submitted">⌛ Expired (' + nExp + ')</button>'
             + (function(){ /* patch LCLEAN: 📦 Imported · 🗄 Archived · 🧹 Clean up (admins) */
-                var all0 = rawLeads().filter(function(l){ return !dead(l); }), nImp = all0.filter(function(l){ return !archivedL(l) && importedL(l) && (UI.preset !== 'bids' || isBidL(l)); }).length, nArch = all0.filter(archivedL).length;
+                var all0 = rawLeads().filter(function(l){ return !dead(l) && appOkS(l); /* APPLEADS */ }), nImp = all0.filter(function(l){ return !archivedL(l) && importedL(l) && (UI.preset !== 'bids' || isBidL(l)); }).length, nArch = all0.filter(archivedL).length;
                 var nCl = 0; if (isAdmin()) { try { nCl = W._gcLeadClean ? W._gcLeadClean.count() : 0; } catch (e) {} }
                 return (nImp || UI.imp ? '<button type="button" class="gcl-mv' + (UI.imp ? ' on' : '') + '" data-gcl-impf aria-pressed="' + !!UI.imp + '" title="QuickBooks customers and CompanyCam projects filed as leads that never became an inquiry — not counted as new">📦 Imported (' + nImp + ')</button>' : '')
                   + (nArch || UI.arch ? '<button type="button" class="gcl-mv' + (UI.arch ? ' on' : '') + '" data-gcl-arch aria-pressed="' + !!UI.arch + '" title="Leads archived by the cleanup — open one to restore it">🗄 Archived (' + nArch + ')</button>' : '')
@@ -183271,7 +183354,7 @@ function clearFilters(){ ['k', 'q', 'who', 'src', 'type', 'stage', 'due', 'prio'
 var MD = { key: '', v: null };
 function model(){
   var r = rawLeads(), sc = myScope();
-  var key = [refId(r), OVL_V, sc.kind, sc.why, myName(), (function(){ try { return W._gcCo ? (W._gcCo.leadView ? W._gcCo.leadView() : W._gcCo.filter()) : ''; } catch (e) { return ''; } })(), JSON.stringify([UI.k, UI.un, UI.wk, UI.d7, UI.nc, UI.mi, UI.q, UI.who, UI.src, chPick(), UI.type, UI.stage, UI.due, UI.prio, UI.role, UI.exp, UI.closed, UI.imp, UI.arch, UI.preset, UI.lsort, UI.ldir]), GEO.ver, GEO.from, Object.keys(LC_GONE).length, s(inboxRaw()).length, Math.floor(Date.now() / 6e5), W._gcBidGcs ? W._gcBidGcs.ver() : 0].join('|');
+  var key = [refId(r), OVL_V, sc.kind, sc.why, appKeyS() /* APPLEADS */, myName(), (function(){ try { return W._gcCo ? (W._gcCo.leadView ? W._gcCo.leadView() : W._gcCo.filter()) : ''; } catch (e) { return ''; } })(), JSON.stringify([UI.k, UI.un, UI.wk, UI.d7, UI.nc, UI.mi, UI.q, UI.who, UI.src, chPick(), UI.type, UI.stage, UI.due, UI.prio, UI.role, UI.exp, UI.closed, UI.imp, UI.arch, UI.preset, UI.lsort, UI.ldir]), GEO.ver, GEO.from, Object.keys(LC_GONE).length, s(inboxRaw()).length, Math.floor(Date.now() / 6e5), W._gcBidGcs ? W._gcBidGcs.ver() : 0].join('|');
   key += '|nc' + (W._gcLeadWatchCore ? 1 : 0);   /* patch NCFIX */
   if (MD.key === key && MD.v) return MD.v;
   var list = filtered().filter(function(l){ return !LC_GONE[s(l.id)]; }), now = Date.now();
@@ -183528,7 +183611,7 @@ function rsoOn(){ try { return !!(W._gcRSO && W._gcRSO.state().on); } catch (e) 
 function chipB(k, label, on, tip){ return '<button type="button" class="gclu-chip' + (on ? ' on' : '') + '" data-gclu-chip="' + k + '"' + (k === 'all' || k === 'bids' ? ' data-gcl-preset="' + k + '"' : '') + ' aria-pressed="' + !!on + '"' + (tip ? ' title="' + esc(tip) + '"' : '') + '>' + label + '</button>'; }
 function moreMenu(){
   var adm = isAdmin(), sc = myScope(), office = adm || sc.why === 'office';
-  var all0 = rawLeads().filter(function(l){ return !dead(l); }), nImp = all0.filter(function(l){ return !archivedL(l) && importedL(l); }).length, nArch = all0.filter(archivedL).length;
+  var all0 = rawLeads().filter(function(l){ return !dead(l) && appOkS(l); /* APPLEADS */ }), nImp = all0.filter(function(l){ return !archivedL(l) && importedL(l); }).length, nArch = all0.filter(archivedL).length;
   var base = scoped().filter(function(l){ return !importedL(l); }), nShut = base.filter(shut).length, nExp = base.filter(expired).length;
   var nCl = 0; if (adm) { try { nCl = W._gcLeadClean ? W._gcLeadClean.count() : 0; } catch (e) {} }
   var it = function(attr, label, tip, on){ return '<button type="button" role="menuitem" class="gclu-mi-it' + (on ? ' on' : '') + '" ' + attr + (tip ? ' title="' + esc(tip) + '"' : '') + '>' + label + '</button>'; };
@@ -183921,7 +184004,7 @@ function mount(){
   if (UI.v === 'permits' && !pjOk()) UI.v = 'list';   /* PERMTAB */
   try { rsFrame(hub); } catch (e) { warn(e); }
   try { pjFrame(hub); } catch (e) { warn(e); }   /* PERMTAB */
-  var sig = [refId(rawLeads()), OVL_V, (function(){ try { return W._gcCo ? (W._gcCo.leadView ? W._gcCo.leadView() : W._gcCo.filter()) : ''; } catch (e) { return ''; } })(), JSON.stringify(UI), JSON.stringify(MORE), Object.keys(PICK).filter(function(k){ return PICK[k]; }).length, myScope().kind, myScope().why, GEO.ver, GEO.from, Object.keys(LC_GONE).length, LU.more, LU.adv, rsoOk(), (typeof BULK === 'object' && BULK ? BULK.on + ':' + BULK.v : ''), Math.floor(Date.now() / 6e5)].join('|');   /* patch LEADBULK */   /* patch LEADSUI: the model's version — nothing changed, nothing drawn */
+  var sig = [refId(rawLeads()), OVL_V, appKeyS() /* APPLEADS */, (function(){ try { return W._gcCo ? (W._gcCo.leadView ? W._gcCo.leadView() : W._gcCo.filter()) : ''; } catch (e) { return ''; } })(), JSON.stringify(UI), JSON.stringify(MORE), Object.keys(PICK).filter(function(k){ return PICK[k]; }).length, myScope().kind, myScope().why, GEO.ver, GEO.from, Object.keys(LC_GONE).length, LU.more, LU.adv, rsoOk(), (typeof BULK === 'object' && BULK ? BULK.on + ':' + BULK.v : ''), Math.floor(Date.now() / 6e5)].join('|');   /* patch LEADBULK */   /* patch LEADSUI: the model's version — nothing changed, nothing drawn */
   if (sig === HUB_SIG) return;
   HUB_SIG = sig;
   var hh = hubHtml(); if (hh !== hub.__gcHtml) { hub.__gcHtml = hh; held(function(){ try { swapHub(hub, hh); } catch (e) { hub.innerHTML = hh; } try { if (W._gcLeadsChips) W._gcLeadsChips.mount(hub); } catch (e) {} });   /* patch LEADSLAG */   /* patch BARSTILL2: the same chips, same step */ watchMore(hub); if (bkOn()) bkSync(); }   /* patch LEADBULK */   /* patch LEADPERF-2: watchMore */   /* patch HOT2c: a new minute or a sync with nothing new on screen draws nothing (and another patch then has nothing to re-label) */
@@ -184332,6 +184415,7 @@ function drawerHtml0(l){
 }
 function openDrawer(id){
   var l = leads().filter(function(x){ return x.id === id; })[0]; if (!l) return;
+  if (!appOkS(l)) { appNoteS(); return; }   /* APPLEADS: a bid hidden in the app — a short note, no error */
   if (UI.open !== id) SC = { mode: 'manual', text: s(l.subScope), busy: false, err: '' };
   if (UI.open !== id) later(function(){ llFetch(id, false); }, 0);   /* patch LEADLOG */
   UI.open = id; css();
@@ -184672,11 +184756,11 @@ function inboxNotYet(r){
   var it = []; try { var st = W._gcLeadInbox && W._gcLeadInbox._test && W._gcLeadInbox._test.state(); it = arr(st && st.items); } catch (e) {}
   if (!it.length) return 0;
   var have = {}; r.forEach(function(l){ if (l && l.inboxId) have[s(l.inboxId)] = 1; });
-  return it.filter(function(x){ return x && x.status === 'new' && !have[s(x.id)] && ncNeeds(Object.assign({}, x.leadExtra || {}, x, { id: 'LEADIN-' + s(x.id).replace(/^LI-/, ''), inboxId: x.id })) && !(W._gcIsTombstoned && W._gcIsTombstoned('leads', 'LEADIN-' + s(x.id).replace(/^LI-/, ''))); }).length;
+  return it.filter(function(x){ return x && x.status === 'new' && !have[s(x.id)] && appOkS(Object.assign({}, x.leadExtra || {}, x)) /* APPLEADS */ && ncNeeds(Object.assign({}, x.leadExtra || {}, x, { id: 'LEADIN-' + s(x.id).replace(/^LI-/, ''), inboxId: x.id })) && !(W._gcIsTombstoned && W._gcIsTombstoned('leads', 'LEADIN-' + s(x.id).replace(/^LI-/, ''))); }).length;
 }
 function needAction(){
-  var r = rawLeads(), sc = myScope(), nIt = 0; try { var st0 = W._gcLeadInbox && W._gcLeadInbox._test && W._gcLeadInbox._test.state(); nIt = arr(st0 && st0.items).length; } catch (e) {}
-  var key = [refId(r), OVL_V, sc.kind, sc.why, myName(), (function(){ try { return W._gcCo ? (W._gcCo.leadView ? W._gcCo.leadView() : W._gcCo.filter()) : ''; } catch (e) { return ''; } })(), Object.keys(LC_GONE).length, nIt, s(inboxRaw()).length].join('|');
+  var r = rawLeads(), sc = myScope(), nIt = 0, ak = appKeyS();   /* APPLEADS */ try { var st0 = W._gcLeadInbox && W._gcLeadInbox._test && W._gcLeadInbox._test.state(); nIt = arr(st0 && st0.items).length; } catch (e) {}
+  var key = [refId(r), OVL_V, sc.kind, sc.why, myName(), (function(){ try { return W._gcCo ? (W._gcCo.leadView ? W._gcCo.leadView() : W._gcCo.filter()) : ''; } catch (e) { return ''; } })(), Object.keys(LC_GONE).length, nIt, s(inboxRaw()).length, ak].join('|');
   key += '|nc' + (W._gcLeadWatchCore ? 1 : 0);   /* patch NCFIX */
   if (NA.key === key && NA.v) return NA.v;
   var base = scoped().filter(function(l){ return !importedL(l) && !shut(l) && !LC_GONE[s(l.id)]; });   /* = model()'s base: the boxes */
@@ -185176,6 +185260,7 @@ function tickWant(){
   if (WANT.at && (+W.__gcTabTapAt || 0) > WANT.at) { WANT = null; clearHash(); return false; }   /* patch FIELDTAPS: the person went elsewhere — the lead does not pop up later */
   if (!WANT.id) { try { W._setView('leads'); } catch (e) {} WANT = null; clearHash(); return true; }
   if (Date.now() - WANT.at > 150e3) { toast('That lead is not in the CRM yet — look in Leads → 📥 Lead Inbox.'); try { W._setView('leads'); } catch (e) {} WANT = null; clearHash(); return false; }
+  if (byId(WANT.id) && typeof W._gcAppLeadOk === 'function' && !W._gcAppLeadOk(byId(WANT.id))) { try { W._gcAppLeadNote(); } catch (e) {} WANT = null; clearHash(); return false; }   /* APPLEADS */
   if (byId(WANT.id) && openLead(WANT.id, WANT.sec)) { WANT = null; clearHash(); return true; }
   if (!byId(WANT.id)) {
     pull();
@@ -185191,13 +185276,14 @@ function fmtDue(d){ try { if (W._gcLA && W._gcLA.fmtDue) return W._gcLA.fmtDue(d
 var MEMO = null;
 function todoItems(){
   var L = leads(), sig = L.length + '|' + L.reduce(function(m, l){ var u = s(l && l.updatedAt); return u > m ? u : m; }, '') + '|' + estimators().join(',') + '|' + arr(crm().users).length;
+  try { sig += '|' + (typeof W._gcAppLeadKey === 'function' ? W._gcAppLeadKey() : ''); } catch (e) {}   /* APPLEADS */
   if (MEMO && MEMO.sig === sig) return MEMO.items;
   MEMO = { sig: sig, items: buildItems() };
   return MEMO.items;
 }
 function buildItems(){
   var ests = estimators();
-  return W._gcLeadsToAssign().map(function(l){
+  return W._gcLeadsToAssign().filter(function(l){ return (typeof W._gcAppLeadOk !== 'function' || W._gcAppLeadOk(l)); }).map(function(l){   /* APPLEADS */
     var nm = s(l.name || l.title || l.company || l.address || 'Lead');
     var auto = s(l.pm || l.estimator);
     var bits = [s(l.bidDue) ? 'bid due ' + fmtDue(l.bidDue) : '', s(l.source) || (l.inboxId ? 'Lead Inbox' : ''), auto ? 'set to ' + auto + ' automatically — confirm or change' : 'nobody assigned'].filter(Boolean);
@@ -209706,7 +209792,7 @@ function lead(id){ return allLeads().filter(function(x){ return x && s(x.id) ===
 function estToBuild(){
   var k = rk(); if (k !== 'pm' && k !== 'roof' && k !== 'est') return [];
   var n = low(myName());
-  return allLeads().filter(function(l){ return l && !l.deleted && !l.converted && !l.notBidding && [l.assignedTo, l.pm, l.estimator, l.owner].some(function(x){ return low(x) === n; }) && !/won|lost|dead|declined|converted|estimate sent|negotiat|submitted/i.test(s(l.stage) + ' ' + s(l.status)); }).slice(0, 5);
+  return allLeads().filter(function(l){ return l && !l.deleted && !l.converted && !l.notBidding && (typeof W._gcAppLeadOk !== 'function' || W._gcAppLeadOk(l)) /* APPLEADS */ && [l.assignedTo, l.pm, l.estimator, l.owner].some(function(x){ return low(x) === n; }) && !/won|lost|dead|declined|converted|estimate sent|negotiat|submitted/i.test(s(l.stage) + ' ' + s(l.status)); }).slice(0, 5);
 }
 function commissionLine(){
   if (!isPM()) return '';
@@ -210128,7 +210214,7 @@ var TYPES = ['Residential Reno', 'Roofing', 'Restoration – Water', 'Restoratio
 function people(){
   var out = [], seen = {};
   arr(C().customers).forEach(function(c){ if (!c || !s(c.name)) return; var k = 'c:' + low(c.name); if (seen[k]) return; seen[k] = 1; out.push({ kind: 'customer', id: s(c.id || c.name), name: s(c.name), phone: s(c.phone || c.mobile), email: s(c.email), address: s(c.address) }); });
-  allLeads().forEach(function(l){ if (!l || l.deleted || /lost|dead/i.test(s(l.stage))) return; var nm = s(l.client || l.customer || l.name); if (!nm) return; out.push({ kind: 'lead', id: s(l.id), name: nm, phone: s(l.phone || l.clientPhone), email: s(l.email || l.clientEmail), address: s(l.address), type: s(l.type), lead: l }); });
+  allLeads().forEach(function(l){ if (!l || l.deleted || /lost|dead/i.test(s(l.stage)) || !(typeof W._gcAppLeadOk !== 'function' || W._gcAppLeadOk(l)) /* APPLEADS */) return; var nm = s(l.client || l.customer || l.name); if (!nm) return; out.push({ kind: 'lead', id: s(l.id), name: nm, phone: s(l.phone || l.clientPhone), email: s(l.email || l.clientEmail), address: s(l.address), type: s(l.type), lead: l }); });
   return out;
 }
 function digits(v){ return s(v).replace(/\D/g, '').slice(-10); }
@@ -221011,6 +221097,7 @@ function mineItem(x, ids, all){
 }
 function itemsOn(a, b, all){ var ids = myJobIds(), S0 = sched(), L = S0.filter(function(x){ var d = dayOf(x); return d && d >= a && d <= b && mineItem(x, ids, all); });
   try { if (W._gcBidDates) L = L.concat(W._gcBidDates.list({ name: myName(), all: !!all, from: a, to: b, sched: S0 })); } catch (e) { warn(e); }   /* patch SCHEDFREEZE: my bid dates (pre-bid / site walk, questions, bid due …) */
+  try { if (typeof W._gcAppSchedOk === 'function') L = L.filter(W._gcAppSchedOk); } catch (e) {}   /* APPLEADS */
   return L.sort(function(x, y){ var dx = dayOf(x), dy = dayOf(y); return dx < dy ? -1 : dx > dy ? 1 : tmin(x.time) - tmin(y.time); }); }
 function tmin(t){ var m = /^(\d{1,2})(?::(\d{2}))?\s*([ap])?/i.exec(s(t)); if (!m) return 9999; var h = +m[1], mi = +(m[2] || 0); if (m[3]) { var pm = /p/i.test(m[3]); if (h === 12) h = pm ? 12 : 0; else if (pm) h += 12; } return h * 60 + mi; }
 function t12(t){ var v = s(t); var m = /^(\d{2}):(\d{2})$/.exec(v); if (!m) return v; var h = +m[1], ap = h >= 12 ? 'PM' : 'AM'; h = h % 12 || 12; return h + ':' + m[2] + ' ' + ap; }
@@ -223319,7 +223406,7 @@ function coDoc(c){
 var LDV = { f: 'open' };
 function leadsOf(){
   var L = []; try { L = arr(C2().leads); } catch (e) {}
-  L = L.filter(function(l){ return !l.archived && !l.mergedInto && !l.deleted && !/^(won|lost|dead|converted|closed)/i.test(s(l.stage || l.status)); });
+  L = L.filter(function(l){ return !l.archived && !l.mergedInto && !l.deleted && !/^(won|lost|dead|converted|closed)/i.test(s(l.stage || l.status)) && (typeof W._gcAppLeadOk !== 'function' || W._gcAppLeadOk(l)); });   /* APPLEADS */
   if (LDV.f === 'new') L = L.filter(function(l){ return /new/i.test(s(l.stage || l.status)) || !s(l.pm); });
   return L.sort(function(a, b){ return s(b.createdAt || b.created || b.date).localeCompare(s(a.createdAt || a.created || a.date)); });
 }
@@ -223352,7 +223439,7 @@ function leadsSheet(){
 function tmin(t){ var m = /(\d{1,2})(?::(\d\d))?\s*([ap])?/i.exec(s(t)); if (!m) return 24 * 60; var h = +m[1] % 12, mi = +(m[2] || 0); if (m[3] && /p/i.test(m[3])) h += 12; else if (!m[3] && +m[1] === 12) h = 12; return h * 60 + mi; }
 function nextStop(){
   var t = ymdLocal(), now = new Date(), nm = now.getHours() * 60 + now.getMinutes();
-  var L = arr(C2().schedule).filter(function(x){ return dayOf(x.date || x.start) === t && !x.done && !x.deleted && !/cancel/i.test(s(x.status)); })
+  var L = arr(C2().schedule).filter(function(x){ return dayOf(x.date || x.start) === t && !x.done && !x.deleted && !/cancel/i.test(s(x.status)) && (typeof W._gcAppSchedOk !== 'function' || W._gcAppSchedOk(x)) /* APPLEADS */; })
     .map(function(x){ return { x: x, m: tmin(x.time || x.startTime), p: proj(x.pid) }; }).sort(function(a, b){ return a.m - b.m; });
   var up = L.filter(function(r){ return r.m >= nm - 60; }); return (up.length ? up : L)[0] || null;
 }
@@ -233462,6 +233549,7 @@ function mine(){
     if (!l || !l.id || l.archived || l.deleted || l.mergedInto || l.spam || l.isSpam) return false;
     if (low(who(l)) !== me) return false;
     if (!OPEN_STAGE.test(s(l.stage || l.status))) return false;
+    if (!(typeof W._gcAppLeadOk !== 'function' || W._gcAppLeadOk(l))) return false;   /* APPLEADS */
     if (m[l.id]) return false;
     var t = Date.parse(l.assignedAt || l.updatedAt || l.createdAt || l.created || 0); if (t && t < wk) return false;
     if (s(l.assignedBy) && low(l.assignedBy) === me) return false;
@@ -245523,7 +245611,7 @@ function linkHits(q){
   q = low(q); if (q.length < 2) return [];
   var co = coPicked(), out = [];
   var okCo = function(kind, x){ if (co === 'all' || !W._gcCo) return true; try { return coOf(kind, x) === co; } catch (e) { return true; } };
-  leadsAll().forEach(function(l){ if (!l || !l.id || l.deleted || leadShut(l) || out.length > 40) return; var hay = low([l.name, l.client, l.title, l.company, l.address, l.city].join(' ')); if (hay.indexOf(q) >= 0 && okCo('lead', l)) out.push({ kind: 'lead', id: s(l.id), name: leadName(l), sub: '🎯 Lead · ' + leadStage(l) + (leadWho(l) ? ' · ' + leadWho(l) : '') }); });
+  leadsAll().forEach(function(l){ if (!l || !l.id || l.deleted || leadShut(l) || out.length > 40 || !(typeof W._gcAppLeadOk !== 'function' || W._gcAppLeadOk(l)) /* APPLEADS */) return; var hay = low([l.name, l.client, l.title, l.company, l.address, l.city].join(' ')); if (hay.indexOf(q) >= 0 && okCo('lead', l)) out.push({ kind: 'lead', id: s(l.id), name: leadName(l), sub: '🎯 Lead · ' + leadStage(l) + (leadWho(l) ? ' · ' + leadWho(l) : '') }); });
   arr(W._crm && W._crm.projects).forEach(function(p){ if (!p || !p.id || p.deleted || out.length > 60) return; var hay = low([p.name, p.client, p.address, p.autoPO, p.po].join(' ')); if (hay.indexOf(q) >= 0 && okCo('job', p)) out.push({ kind: 'job', id: s(p.id), name: jobName(p), sub: '🏗 Job' + (s(p.autoPO) ? ' ' + s(p.autoPO) : '') + (s(p.status) ? ' · ' + s(p.status) : '') + (s(p.pm) ? ' · PM ' + s(p.pm) : '') }); });
   return out.slice(0, 10);
 }
@@ -269494,12 +269582,12 @@ var LC = { k: '', L: null, S: null, at: 0, v: [] };
 function list(o){
   o = o || {}; var n = low(o.name), from = s(o.from) || '0000', to = s(o.to) || '9999', out = [], seen = {};
   if (!n && !o.all) return out;
-  var LL = leads(), S0 = o.sched || C().schedule, ck = n + '|' + !!o.all + '|' + from + '|' + to;
+  var LL = leads(), S0 = o.sched || C().schedule, ck = n + '|' + !!o.all + '|' + from + '|' + to + '|' + (typeof W._gcAppLeadKey === 'function' ? W._gcAppLeadKey() : '');   /* APPLEADS */
   if (LC.k === ck && LC.L === LL && LC.S === S0 && Date.now() - LC.at < 5000) return LC.v.slice();   /* the strip / sheets ask often: the same answer for 5 s */
   var S = arr(S0).filter(function(x){ return x && !x.deleted && x.deleted !== true; });
   LL.forEach(function(l){
     try {
-      if (!open(l) || !(o.all || mine(l, n))) return;
+      if (!open(l) || !(o.all || mine(l, n)) || !(typeof W._gcAppLeadOk !== 'function' || W._gcAppLeadOk(l)) /* APPLEADS */) return;
       var pid = s(l.jobId || l.projectId || l.convertedProjectId || l.pid);
       datesOf(l).forEach(function(x){
         var d = x.w.d; if (d < from || d > to) return;
