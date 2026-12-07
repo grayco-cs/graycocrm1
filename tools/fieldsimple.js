@@ -1234,7 +1234,7 @@ function coDoc(c){
 var LDV = { f: 'open' };
 function leadsOf(){
   var L = []; try { L = arr(C2().leads); } catch (e) {}
-  L = L.filter(function(l){ return !l.archived && !l.mergedInto && !l.deleted && !/^(won|lost|dead|converted|closed)/i.test(s(l.stage || l.status)); });
+  L = L.filter(function(l){ return !l.archived && !l.mergedInto && !l.deleted && !/^(won|lost|dead|converted|closed)/i.test(s(l.stage || l.status)) && (typeof W._gcAppLeadOk !== 'function' || W._gcAppLeadOk(l)); });   /* APPLEADS */
   if (LDV.f === 'new') L = L.filter(function(l){ return /new/i.test(s(l.stage || l.status)) || !s(l.pm); });
   return L.sort(function(a, b){ return s(b.createdAt || b.created || b.date).localeCompare(s(a.createdAt || a.created || a.date)); });
 }
@@ -1267,7 +1267,7 @@ function leadsSheet(){
 function tmin(t){ var m = /(\d{1,2})(?::(\d\d))?\s*([ap])?/i.exec(s(t)); if (!m) return 24 * 60; var h = +m[1] % 12, mi = +(m[2] || 0); if (m[3] && /p/i.test(m[3])) h += 12; else if (!m[3] && +m[1] === 12) h = 12; return h * 60 + mi; }
 function nextStop(){
   var t = ymdLocal(), now = new Date(), nm = now.getHours() * 60 + now.getMinutes();
-  var L = arr(C2().schedule).filter(function(x){ return dayOf(x.date || x.start) === t && !x.done && !x.deleted && !/cancel/i.test(s(x.status)); })
+  var L = arr(C2().schedule).filter(function(x){ return dayOf(x.date || x.start) === t && !x.done && !x.deleted && !/cancel/i.test(s(x.status)) && (typeof W._gcAppSchedOk !== 'function' || W._gcAppSchedOk(x)) /* APPLEADS */; })
     .map(function(x){ return { x: x, m: tmin(x.time || x.startTime), p: proj(x.pid) }; }).sort(function(a, b){ return a.m - b.m; });
   var up = L.filter(function(r){ return r.m >= nm - 60; }); return (up.length ? up : L)[0] || null;
 }

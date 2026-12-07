@@ -132,11 +132,13 @@ await A.close();
 /* phone */
 resetCloud();
 cset('users', [{ id: 'u1', name: 'Wesley Johnson', email: 'wjohnson@grayco-cs.com', role: 'Admin', payType: 'owner', active: true }]);
+/* patch APPLEADS (owner 12/7): in the app an admin sees only Priority 10 commercial bid leads — these commercial leads are Priority 10 */
+const P10 = o => Object.assign({ priority: 10 }, o);
 cset('leads', [
-  L('LEADIN-web1', { name: 'Commercial bid inquiry — Demo Ladder LLC', client: 'Pat Demo', phone: '(901) 555-0142', email: 'pat.demo@example.test' }),
-  L('LCALL1', { name: 'Zedd Call Lead', client: 'Cal Demo', phone: '9015550143', email: 'cal.demo@example.test' }),
-  L('LTXT1', { name: 'Zedd Text Lead', client: 'Tex Demo', phone: '9015550144' }),
-  L('LPH1', { name: 'Zedd Phone Lead', client: 'Pho Demo', phone: '9015550145', email: 'pho.demo@example.test' })]);
+  L('LEADIN-web1', P10({ name: 'Commercial bid inquiry — Demo Ladder LLC', client: 'Pat Demo', phone: '(901) 555-0142', email: 'pat.demo@example.test' })),
+  L('LCALL1', P10({ name: 'Zedd Call Lead', client: 'Cal Demo', phone: '9015550143', email: 'cal.demo@example.test' })),
+  L('LTXT1', P10({ name: 'Zedd Text Lead', client: 'Tex Demo', phone: '9015550144' })),
+  L('LPH1', P10({ name: 'Zedd Phone Lead', client: 'Pho Demo', phone: '9015550145', email: 'pho.demo@example.test' }))]);
 const B = await computer('wjohnson@grayco-cs.com', { build, mobile: true });
 await B.ctx.addInitScript(() => { try { ['_helpShown', 'gc_help_welcomed', 'gc_tour_done'].forEach(k => localStorage.setItem(k, '1')); } catch (e) {} });
 await signIn(B, 'wjohnson@grayco-cs.com', 15000); await sleep(6000);
