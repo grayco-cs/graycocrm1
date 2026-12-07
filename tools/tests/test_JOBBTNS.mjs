@@ -104,7 +104,7 @@ try {
     const hint = await A.ev(() => { const h = document.getElementById('_jpUpdateHint'); return { t: h ? h.textContent : '', vis: !!(h && h.getBoundingClientRect().height > 0), focus: document.activeElement && document.activeElement.id }; });
     ok(/Type the update first/.test(hint.t) && hint.vis, '… with nothing typed it says "Type the update first" in the page (was a dead tap)', hint);
     await pg.locator('#_jpUpdateText').fill('Demo update from the phone');
-    await A.ev(() => { window.__jbBtn = []; const b = document.getElementById('_jpUpdateSave'); new MutationObserver(() => window.__jbBtn.push(b.textContent)).observe(b, { childList: true, characterData: true, subtree: true }); });   /* "✓ Posted" shows for 0.9 s */
+    await A.ev(() => { window.__jbBtn = []; const t0 = Date.now(); (function look(){ const b = document.getElementById('_jpUpdateSave'); if (b) window.__jbBtn.push(b.textContent); if (Date.now() - t0 < 6000) requestAnimationFrame(look); })(); });   /* "✓ Posted" shows for 0.9 s: every frame's text */
     ok(await visTap('#_jpUpdateSave'), '… typed, then Post Update'); await sleep(1500);
     const posted = await A.ev(() => ({ btn: window.__jbBtn, on: ((window._crm.projects || []).find(p => p.id === 'P1') || {}).updates }));
     ok(posted.btn.some(x => /Posted/.test(x)) && Array.isArray(posted.on) && posted.on.some(u => u && u.text === 'Demo update from the phone'), '… "✓ Posted" and the update is on the job', posted);
