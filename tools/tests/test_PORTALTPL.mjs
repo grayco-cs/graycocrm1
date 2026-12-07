@@ -67,7 +67,7 @@ try {
   console.log('1. the template');
   const t1 = await A.ev(() => { const T = window._gcEstTpl, t = T.get('grayco-resi-portal'); return t && { name: t.name, ids: T.defaultIds(t), kind: t.kind, n: T.list().length }; });
   ok(t1 && t1.name === 'GrayCo — Residential', 'the template "GrayCo — Residential" is there', t1);
-  ok(t1 && t1.ids.length === 0 && t1.kind === 'residential' && t1.n === 7, '"default for" = by role (no person named) on residential jobs; one built-in per job type, commercial as sub or GC (7)', t1);
+  ok(t1 && t1.ids.length === 0 && t1.kind === 'residential' && t1.n === 8, '"default for" = by role (no person named) on residential jobs; one built-in per job type, commercial as sub or GC, roofing (8)', t1);
   const est = id => A.ev(id => (window._gcEstimatesState || window._crm.estimates || []).find(e => e.id === id) || null, id);
   await H.waitFor(A, () => (window._gcEstimatesState || window._crm.estimates || []).length >= 4, null, 20000);
   const E = { E1: await est('E1'), E2: await est('E2'), E3: await est('E3'), E4: await est('E4') };
@@ -88,10 +88,41 @@ try {
   console.log('3. who gets it by default');
   const dd = await A.ev(E => { const P = window._gcEstPdf, pj = id => window._crm.projects.find(p => p.id === id); return { e1: P.designDefault(pj('P1'), E.E1), e2: P.designDefault(pj('P3'), E.E2), e3: P.designDefault(pj('P1'), E.E3), e4: P.designDefault(pj('P2'), E.E4),
     std: P.designDefault(pj('P1'), Object.assign({}, E.E1, { proposalTemplate: 'std' })), pick: P.designDefault(pj('P3'), Object.assign({}, E.E2, { proposalTemplate: 'grayco-resi-portal' })) }; }, E);
-  ok(dd.e1 === 'tpl:grayco-resi-portal' && dd.e4 === 'tpl:grayco-resi-portal', 'Steven\'s new residential estimates → GrayCo — Residential', dd);
+  ok(dd.e1 === 'tpl:grayco-resi-portal' && dd.e4 === 'tpl:grayco-roofing', 'Steven\'s new residential estimate → GrayCo — Residential; his roof job\'s → GrayCo — Roofing (patch ROOFTPL)', dd);
   ok(dd.e2 === dd.e1, 'another PM\'s residential estimate → the same template (by role, not by name)', dd);
   ok(!/^tpl:/.test(dd.e3), 'Steven\'s estimate from before the template → unchanged', dd);
   ok(!/^tpl:/.test(dd.std) && dd.pick === 'tpl:grayco-resi-portal', 'the estimate\'s own choice wins (standard / the template — available to everyone)', dd);
+
+  /* patch ROOFTPL (owner 12/7: "I need a template for roofing specifically not just residential") */
+  console.log('3b. GrayCo — Roofing (residential and commercial roof jobs)');
+  const rf = await A.ev(E => { const T = window._gcEstTpl, P = window._gcPropTerms, t = T.get('grayco-roofing'), k = p => T.kindOf(p, null);
+    const CP = { id: 'PRC', po: 'PO-RC', autoPO: 'PO-RC', name: 'Sample Warehouse Roof', client: 'Sample Property Co', address: '20 Sample Ln, Bartlett TN', status: 'Estimate', type: 'Roofing', isCommercial: true };
+    const RL = [{ cat: 'Roofing', desc: 'Tear-off and architectural shingles', qty: 23, unit: 'SQ', unitPrice: 420, charge: 9660 }, { cat: 'Roofing', desc: 'Underlayment', qty: 23, unit: 'SQ', unitPrice: 40, charge: 920 }];
+    const re = Object.assign({}, E.E4, { lines: RL, totalCharge: 10580 }), ce = Object.assign({}, re, { id: 'ERC', pid: 'PRC', client: 'Sample Property Co' });
+    const pl = window._crm.projects; window._crm.projects = pl.concat([CP]);
+    try {
+      const sr = P.state(re), sc = P.state(ce), on = st => st.items.filter(x => x.on);
+      const opts = (() => { const s = document.createElement('select'); s.innerHTML = T.optsHtml(''); return [...s.options].map(o => [o.value, o.text]); })();
+      return { t: t && { name: t.name, title: t.title, kind: t.kind, portal: !!(t.portal && t.portal.on), byRole: T.byRole(t), ids: T.defaultIds(t) },
+        kinds: { roof: k({ type: 'Roofing' }), reroof: k({ type: 'Re-roof' }), shingle: k({ type: 'Shingle replacement' }), comRoof: k(CP), comRoofType: k({ type: 'Commercial Roofing' }),
+          insClaim: k({ type: 'Insurance Claim', isInsurance: true, name: 'Storm roof' }), insRoof: k({ type: 'Roofing', isInsurance: true }), stormRoof: k({ type: 'Storm roof' }),
+          kitchen: k({ type: 'Kitchen remodel' }), resi: k({ type: 'Residential Reno' }), comTi: k({ type: 'Commercial TI', isCommercial: true }), water: k({ type: 'Water Damage' }), env: k({ type: 'Environmental' }) },
+        com: T.forEst(ce) && T.forEst(ce).id,
+        r: { key: sr.key, kind: sr.kind, cust: sr.cust, plan: sr.plan.key, notes: on(sr).filter(x => x.sect === 'note').map(x => x.id), excl: on(sr).filter(x => x.sect === 'excl').map(x => x.id), cls: on(sr).filter(x => x.sect === 'clause').map(x => x.id), texts: on(sr).filter(x => x.sect !== 'clause').map(x => x.text) },
+        c: { key: sc.key, cust: sc.cust, plan: sc.plan.key },
+        label: (() => { const ov = P.editor(); try { const c = ov && ov.querySelector('[data-pr-item="rf_x_struct"] [data-pr-tpl="grayco-roofing"]'), d = ov && ov.querySelector('[data-pr-item="p_n_due"] [data-pr-tpl="grayco-roofing"]'); return c && d ? { text: c.parentNode.textContent.trim(), on: c.checked && d.checked } : null; } finally { if (ov) ov.remove(); } })(), opts };
+    } finally { window._crm.projects = pl; }
+  }, E);
+  ok(rf.t && rf.t.name === 'GrayCo — Roofing' && rf.t.title === 'PROPOSAL & CONTRACT' && rf.t.kind === 'roofing' && rf.t.portal && rf.t.byRole && rf.t.ids.length === 0, 'the built-in "GrayCo — Roofing": PROPOSAL & CONTRACT, the portal section, default by role (no person named)', rf.t);
+  ok(rf.kinds.roof === 'roofing' && rf.kinds.reroof === 'roofing' && rf.kinds.shingle === 'roofing' && rf.kinds.comRoof === 'roofing' && rf.kinds.comRoofType === 'roofing', 'roof / re-roof / shingle jobs → roofing — residential AND commercial', rf.kinds);
+  ok(rf.kinds.insClaim === 'insurance' && rf.kinds.insRoof === 'insurance' && rf.kinds.stormRoof === 'insurance' && rf.kinds.water === 'mitigation' && rf.kinds.env === 'environmental', 'an insurance roof claim stays insurance (mitigation / environmental keep theirs)', rf.kinds);
+  ok(rf.kinds.kitchen === 'residential' && rf.kinds.resi === 'residential' && rf.kinds.comTi === 'commercial', 'a kitchen remodel stays residential; a commercial TI stays commercial', rf.kinds);
+  ok(rf.com === 'grayco-roofing' && rf.c.key === 'grayco-roofing', 'a commercial roof job\'s estimate → GrayCo — Roofing', rf);
+  const RN = ['p_n_due', 'p_n_draws', 'p_n_pause', 'p_n_methods', 'n_warranty', 'r_n_weather', 'r_n_colors', 'rf_n_attic'], RX = ['r_x_scope', 'r_x_hidden', 'rf_x_deck', 'rf_x_drip', 'rf_x_layers', 'r_x_gutters', 'r_x_landscape', 'rf_x_struct'];
+  ok(rf.r.key === 'grayco-roofing' && rf.r.kind === 'roofing' && RN.every(id => rf.r.notes.includes(id)) && RX.every(id => rf.r.excl.includes(id)) && rf.r.cls.includes('c_draw_due'), 'its lines: the payment notes, the roofing notes / exclusions (warranty with the roofing years), scope / hidden conditions', rf.r);
+  ok(!rf.r.excl.includes('r_x_moving') && !rf.r.excl.includes('r_x_deck') && !rf.r.texts.some(x => /\$\s?\d|per sheet/.test(x)) && rf.r.texts.some(x => /roofing work: five \(5\) years/.test(x)), 'no $ in its notes / exclusions (decking without a price); no interior-only lines', rf.r.texts);
+  ok(rf.r.cust === 'homeowner' && rf.r.plan === 'dep5050' && rf.c.cust === 'commercial' && rf.c.plan === 'c1040', 'draws: a home\'s roof → the residential plan; a commercial roof → commercial 10 / 40 / 40 / 10', { r: rf.r.plan, c: rf.c });
+  ok(rf.label && rf.label.text === 'Roofing' && rf.label.on && rf.opts.some(o => o[0] === 'grayco-roofing' && /GrayCo — Roofing/.test(o[1])), 'the 📄 Proposal template select and the ⚙ Rules list it', { label: rf.label, opts: rf.opts.map(o => o[0]) });
 
   console.log('4. the standard choice; a proposal already sent is unchanged');
   const std = await A.ev(E => { const I = window._gcEstin; return { a: I.proposalHtml(E.E2), c: I.proposalHtml(E.E3), s1: I.proposalHtml(E.E1, { tpl: 'std' }) }; }, E);
@@ -147,6 +178,31 @@ try {
   /* the send sheet's PDF design: the template is offered and pre-selected for Steven's estimate */
   const dh = await A.ev(() => { const s = document.createElement('select'); s.innerHTML = window._gcEstTpl.optsHtml(''); return [...s.options].map(o => o.value); });
   ok(dh.includes('std') && dh.includes('grayco-resi-portal'), 'everyone can pick it (builder / send list)', dh);
+  /* patch ROOFTPL part 2 (owner 12/7: "Each PM can do their own default in the estimate cuz some do more roofs or more commercial etc.") */
+  console.log('6b. my own default template (per person, by user id)');
+  const oldAt = new Date(Date.now() - 60e3).toISOString();
+  const my1 = await A.ev(async oldAt => { const T = window._gcEstTpl, base = { pid: 'P1', estimator: 'Demo Owner', client: 'Sample Homeowner', status: 'Draft', lines: [], totalCharge: 1000 };
+    const before = T.forEst(Object.assign({ id: 'EM0', firstSavedAt: new Date().toISOString() }, base));
+    const can = T.mine.can(), saved = await T.mine.set('grayco-roofing');
+    await new Promise(r => setTimeout(r, 30)); const nowAt = new Date().toISOString(), id = x => x ? x.id : 'std';
+    return { before: id(before), can, saved, now: T.mine.now('u-own') && T.mine.now('u-own').id, newEst: id(T.forEst(Object.assign({ id: 'EM1', firstSavedAt: nowAt }, base))),
+      oldEst: id(T.forEst(Object.assign({ id: 'EM2', firstSavedAt: oldAt }, base))), own: id(T.forEst(Object.assign({ id: 'EM3', firstSavedAt: nowAt, proposalTemplate: 'grayco-resi-portal' }, base))),
+      other: id(T.forEst(Object.assign({ id: 'EM4', firstSavedAt: nowAt }, base, { estimator: 'Steven Sample' }))), builder: T.mine.newDefault(''), steven: T.mine.now('u-st') };
+  }, oldAt);
+  ok(my1.before === 'grayco-resi-portal' && my1.can && my1.saved && my1.now === 'grayco-roofing', 'an admin / PM sets their OWN default (☆ Make this my default) — saved by user id', my1);
+  ok(my1.newEst === 'grayco-roofing' && my1.builder === 'grayco-roofing', 'my NEW estimate (residential job) starts with my default, over the job-kind template', my1);
+  ok(my1.oldEst === 'grayco-resi-portal' && my1.own === 'grayco-resi-portal', 'an estimate made before I set it is unchanged; an estimate\'s own saved choice wins', my1);
+  ok(my1.other === 'grayco-resi-portal' && my1.steven === null, 'another person\'s estimates are not affected (by role / job kind as before)', my1);
+  const kv1 = H.cget('gc_estimate_templates');
+  ok(kv1 && kv1.personal && kv1.personal['u-own'] && kv1.personal['u-own'].tpl === 'grayco-roofing' && Array.isArray(kv1.list) && kv1.list.length >= 1 && kv1.list[0].id === 'grayco-resi-portal', 'stored in gc_kv gc_estimate_templates .personal[userId]; the saved templates kept', kv1 && { personal: kv1.personal, list: (kv1.list || []).map(x => x.id) });
+  const ml = await A.ev(() => { const o = window._gcEstTpl.editor(); const c = o && o.querySelector('[data-pt-mine-list]'); const r = c ? c.textContent : ''; if (o) o.remove(); return r; });
+  ok(/Personal defaults/.test(ml) && /Demo Owner — GrayCo — Roofing/.test(ml) && !/Steven Sample —/.test(ml), 'the admin template list shows who has which personal default (names from the users list)', ml);
+  /* the template is deleted → back to the job-kind default */
+  H.cset('gc_estimate_templates', Object.assign({}, kv1, { list: kv1.list.concat([{ id: 'grayco-roofing', deleted: true }]) }));
+  const my2 = await A.ev(async () => { const T = window._gcEstTpl; await T.load(); const nowAt = new Date().toISOString(), x = T.forEst({ id: 'EM5', pid: 'P1', estimator: 'Demo Owner', status: 'Draft', lines: [], firstSavedAt: nowAt });
+    return { est: x ? x.id : 'std', now: T.mine.now('u-own'), builder: T.mine.newDefault('') }; });
+  ok(my2.est === 'grayco-resi-portal' && my2.now === null && my2.builder !== 'grayco-roofing', 'my default\'s template deleted → the job-kind default', my2);
+  H.cset('gc_estimate_templates', kv1); await A.ev(() => window._gcEstTpl.load());
   ok(!A.errs.length && !A.dialogs.length, 'desk: no page errors, no dialogs', [A.errs.slice(0, 3), A.dialogs]);
 
   console.log('8. the PDF: page 1 + the portal section');
@@ -188,6 +244,13 @@ try {
   await S.page().locator('#ej-ptpl').selectOption('grayco-resi-portal');
   const sv7 = await S.ev(() => { const e = {}; window._gcEstTpl.onSave(e); return e; });
   ok(sv7.proposalTemplate === 'grayco-resi-portal', 'a PM\'s switch is saved on the estimate (estimate.proposalTemplate)', sv7);
+  /* ROOFTPL part 2: the ☆ / ★ toggle next to the select — Steven's own default, only his */
+  const tg0 = await S.ev(() => { const b = document.getElementById('ej-ptpl-my'); return b ? { shown: b.style.display !== 'none', txt: b.textContent, r: b.getBoundingClientRect().right <= window.innerWidth + 1 } : null; });
+  ok(tg0 && tg0.shown && /☆ Make this my default/.test(tg0.txt) && tg0.r, 'the builder shows "☆ Make this my default" next to 📄 Proposal template (fits the phone)', tg0);
+  await S.page().locator('#ej-ptpl-my').tap();
+  const tg1 = await H.waitFor(S, () => { const b = document.getElementById('ej-ptpl-my'); return b && /★ My default/.test(b.textContent) ? { txt: b.textContent, pressed: b.getAttribute('aria-pressed') } : null; }, null, 8000);
+  const kv2 = H.cget('gc_estimate_templates');
+  ok(tg1 && tg1.pressed === 'true' && kv2 && kv2.personal && kv2.personal['u-st'] && kv2.personal['u-st'].tpl === 'grayco-resi-portal' && kv2.personal['u-own'] && kv2.personal['u-own'].tpl === 'grayco-roofing', 'tapped → "★ My default", saved for Steven only (the admin\'s own default kept)', { tg1, personal: kv2 && kv2.personal });
   ok(await S.ev(() => { const s = document.getElementById('ej-ptpl'); const r = s.getBoundingClientRect(); return r.width > 100 && r.right <= window.innerWidth + 1; }), 'the select fits the phone');
   ok(!S.errs.length && !S.dialogs.length, 'phone: no page errors, no dialogs', [S.errs.slice(0, 3), S.dialogs]);
 } catch (e) { fail++; console.log('  ✗ FAIL threw: ' + (e && e.stack || e)); }
