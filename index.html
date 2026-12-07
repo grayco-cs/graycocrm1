@@ -50171,7 +50171,10 @@ function close(){ overlay.classList.remove('visible'); }
 
 function open(pid, projName, po, client, pm){
   _ctx = {pid:pid, projName:projName, po:po, client:client, pm:pm};
-  var box = document.getElementById('gc-addco-box');
+  /* JOBBTNS: its own box — the ‹ Back helper may have taken the form off the page (the page lookup then gave null) */
+  var box = overlay.querySelector('#gc-addco-box');
+  if(!box){ overlay.innerHTML = '<div id="gc-addco-box"></div>'; box = overlay.firstChild; }
+  if(!overlay.isConnected) document.body.appendChild(overlay);
   box.innerHTML = [
     '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:18px;">',
       '<div>',
@@ -76582,6 +76585,8 @@ window._gcApproveInvoice = function(invId, who, isAdmin){
     ov.style.cssText='position:fixed;inset:0;z-index:100002;background:rgba(6,12,20,0.92);display:flex;align-items:flex-start;justify-content:center;padding:16px;overflow-y:auto;-webkit-overflow-scrolling:touch;font-family:Inter,-apple-system,sans-serif;';
     var card=document.createElement('div');
     card.style.cssText='background:#0f2440;width:100%;max-width:560px;border-radius:16px;padding:20px;margin-top:20px;';
+    /* JOBBTNS */ Array.prototype.forEach.call(document.querySelectorAll('[data-gc-fprog]'), function(o){ try{ o.remove(); }catch(_e){} });   /* an earlier copy left under the Home: its ids would take this one's buttons */
+    ov.setAttribute('data-gc-fprog','1');
     ov.appendChild(card); document.body.appendChild(ov);
     ov.onclick=function(e){ if(e.target===ov) ov.remove(); };
 
@@ -79243,7 +79248,8 @@ window._gcApproveInvoice = function(invId, who, isAdmin){
     var cphone=job.clientPhone||job.customerPhone||job.phone||'';
     var cemail=job.clientEmail||job.customerEmail||job.email||'';
 
-    var ov=document.createElement('div');
+    /* JOBBTNS */ Array.prototype.forEach.call(document.querySelectorAll('[data-gc-jprof]'), function(o){ try{ o.remove(); }catch(_e){} });   /* an earlier copy left under the Home: its ids would take this one's buttons */
+    var ov=document.createElement('div'); ov.setAttribute('data-gc-jprof','1');
     ov.style.cssText='position:fixed;inset:0;z-index:100006;background:rgba(6,12,20,0.93);display:flex;align-items:flex-start;justify-content:center;padding:16px;overflow-y:auto;-webkit-overflow-scrolling:touch;font-family:Inter,-apple-system,sans-serif;';
     var card=document.createElement('div');
     card.style.cssText='background:#0f2440;width:100%;max-width:520px;border-radius:16px;padding:22px;margin-top:16px;';
@@ -79333,7 +79339,8 @@ window._gcApproveInvoice = function(invId, who, isAdmin){
     });
     // Call / Email the lead
     var callBtn=document.getElementById('_jpCall');
-    if(callBtn) callBtn.onclick=function(){ window.location.href='tel:'+cphone.replace(/[^0-9+]/g,''); };
+    function _jbLink(u){ /* JOBBTNS: a real link tap (the installed app hands tel: / sms: to the phone) */ var a=document.createElement('a'); a.href=u; a.style.display='none'; document.body.appendChild(a); try{ a.click(); }finally{ a.remove(); } }
+    if(callBtn) callBtn.onclick=function(){ _jbLink('tel:'+cphone.replace(/[^0-9+]/g,'')); };
     var emailBtn=document.getElementById('_jpEmail');
     if(emailBtn) emailBtn.onclick=function(){
       var subj='GrayCo \u2014 '+name; var body='Hi'+(client?(' '+window.gcGreetName.hi(job)):'')+',\n\n';
@@ -79355,7 +79362,7 @@ window._gcApproveInvoice = function(invId, who, isAdmin){
       var ub=document.getElementById('_jpUpdateSave');
       ub.onclick=function(){
         var t=document.getElementById('_jpUpdateText').value.trim();
-        if(!t){ return; }
+        if(!t){ /* JOBBTNS: say so, in the page */ var bx=document.getElementById('_jpUpdateText'); if(bx){ bx.style.borderColor='#f59e0b'; bx.placeholder='Type the update here first, then tap Post Update.'; try{ bx.focus(); }catch(_e){} } var hn=document.getElementById('_jpUpdateHint'); if(!hn){ hn=document.createElement('div'); hn.id='_jpUpdateHint'; hn.setAttribute('role','status'); hn.style.cssText='color:#fbbf24;font-size:12px;margin-top:6px;'; ub.parentNode.insertBefore(hn, ub.nextSibling); } hn.textContent='Type the update first.'; return; }
         var me=''; try{ me=localStorage.getItem('grayco_user')||''; }catch(e){}
         var u={text:t, by:me, at:new Date().toISOString()};
         if(window._setProjects){ window._setProjects(function(list){ return (list||[]).map(function(pp){ if(pp&&pp.id===job.id){ var arr=(pp.updates||[]).slice(); arr.unshift(u); return Object.assign({},pp,{updates:arr}); } return pp; }); }); }
@@ -79539,7 +79546,7 @@ window._gcApproveInvoice = function(invId, who, isAdmin){
     var ta=document.getElementById('_jpTextAddr');
     if(ta) ta.onclick=function(){
       var msg='GrayCo job: '+name+(po?(' (PO '+po+')'):'')+'\n'+addr;
-      window.location.href='sms:'+(/(iPhone|iPad|Macintosh)/.test(navigator.userAgent)?'&':'?')+'body='+encodeURIComponent(msg);
+      _jbLink('sms:'+(/(iPhone|iPad|Macintosh)/.test(navigator.userAgent)?'&':'?')+'body='+encodeURIComponent(msg));   /* JOBBTNS */
     };
     var ma=document.getElementById('_jpMapAddr');
     if(ma) ma.onclick=function(){ if(addr) window.open('https://maps.google.com/?q='+encodeURIComponent(addr),'_blank'); else alert('No address on this job.'); };
@@ -96580,7 +96587,7 @@ console.log('[GC] Approve sticks — one click, saved to device + cloud, invoice
   var _purgeQ = [], _purgeOn = false;
   window._gcPurgeEverywhere = function(type, id){
     if(!type || id==null) return Promise.resolve();
-    var job = { type: type, id: String(id) };
+    var job = { type: type, id: String(id), at: Date.now() };   /* JOBBTNS: when the delete was asked for */
     var pr = new Promise(function(res){ job.res = res; });
     _purgeQ.push(job);
     if(!_purgeOn){
@@ -96596,16 +96603,22 @@ console.log('[GC] Approve sticks — one click, saved to device + cloud, invoice
     return pr;
   };
   async function _gcPurgeBatch(batch){
+    try{ if(typeof window._gcxRefreshTombs === 'function') await window._gcxRefreshTombs(); }catch(e){}   /* JOBBTNS: the latest “brought back” marks */
     var out = {}, by = {}, now = Date.now();
+    /* JOBBTNS: a record brought back on purpose while its purge waited is not purged (the shared delete list's “brought back” mark) */
+    try{ var _ck = {}; ((window._gcxClearedKeys && window._gcxClearedKeys()) || []).forEach(function(k){ _ck[k] = 1; });
+      batch = batch.filter(function(j){ var al = j.type==='invoices' ? 'invs' : j.type; if(_ck[j.type+':'+j.id] || _ck[al+':'+j.id]){ try{ j.res([]); }catch(e){} return false; } return true; }); }catch(e){}
+    if(!batch.length) return out;
     batch.forEach(function(j){ out[j.type+':'+j.id] = []; (by[j.type] = by[j.type] || {})[j.id] = 1; });
     var note = function(type, sid, what){ var r = out[type+':'+sid]; if(r && r.indexOf(what) < 0) r.push(what); };
     // 1) permanent tombstones, shared with every computer — one read, one write
     try{
       var t = readTombs();
       batch.forEach(function(j){
-        t[tombKey(j.type, j.id)] = now;
-        if(j.type==='invoices') t[tombKey('invs', j.id)] = now;
-        if(j.type==='invs')     t[tombKey('invoices', j.id)] = now;
+        var _at = j.at || now;   /* JOBBTNS: the time of the delete, not of this purge; a mark already there is kept */
+        if(!t[tombKey(j.type, j.id)]) t[tombKey(j.type, j.id)] = _at;
+        if(j.type==='invoices' && !t[tombKey('invs', j.id)]) t[tombKey('invs', j.id)] = _at;
+        if(j.type==='invs' && !t[tombKey('invoices', j.id)])     t[tombKey('invoices', j.id)] = _at;
         note(j.type, j.id, 'tombstone');
       });
       writeTombs(t);
@@ -96629,8 +96642,9 @@ console.log('[GC] Approve sticks — one click, saved to device + cloud, invoice
       for(var i=0; i<keys.length; i++){
         try{
           var k = keys[i], cur = await window.idbGet(k);
+          var _ck2 = {}; try{ ((window._gcxClearedKeys && window._gcxClearedKeys()) || []).forEach(function(c){ _ck2[c] = 1; }); }catch(e){}   /* JOBBTNS: brought back meanwhile: kept */
           if(Array.isArray(cur)){
-            var hit2 = {}, out2 = cur.filter(function(x){ var s0 = String(idOf(x)); if(by[type][s0]){ hit2[s0] = 1; return false; } return true; });
+            var hit2 = {}, out2 = cur.filter(function(x){ var s0 = String(idOf(x)); if(by[type][s0] && !_ck2[type+':'+s0] && !_ck2[k+':'+s0]){ hit2[s0] = 1; return false; } return true; });
             if(out2.length !== cur.length){
               await window.idbSet(k, out2);
               try{ if(window._gcApplySync) window._gcApplySync(k, out2); }catch(e){}
@@ -126845,7 +126859,8 @@ window._gcDupGuardNew = function(L){
     var w=function(pid){
       var L=(crm().invs&&crm().invs.length?crm().invs:(crm().invoices||[]));
       var s2=0;
-      window._gcCountInvs(L).forEach(function(r){ if(r.pid!==pid) return; if(NOBILL.test(low(r.status))) return; try{ if(window._gcIsTombstoned && (window._gcIsTombstoned('invs', r.id)||window._gcIsTombstoned('invoices', r.id))) return; }catch(e){} s2+=num(amtOf(r)); });
+      var CI=w._ci; if(!CI || CI.L!==L || CI.n!==L.length){ CI=w._ci={ L:L, n:L.length, out:window._gcCountInvs(L) }; Promise.resolve().then(function(){ if(w._ci===CI) w._ci=null; }); }   /* JOBBTNS: once per pass */
+      CI.out.forEach(function(r){ if(r.pid!==pid) return; if(NOBILL.test(low(r.status))) return; try{ if(window._gcIsTombstoned && (window._gcIsTombstoned('invs', r.id)||window._gcIsTombstoned('invoices', r.id))) return; }catch(e){} s2+=num(amtOf(r)); });
       return Math.round(s2*100)/100;
     };
     w.__gcJ=true; w.__orig=f; window._gcJobBilled=w;
@@ -126872,22 +126887,29 @@ function collapse(key, list){
   /* APPRLAG: the kept invoices by amount in cents (index in out) — a twin is within 1 cent (sameInvoice), so only those are looked at */
   var apB={}, apAdd=function(i){ var c=cents(amtOf(out[i])); (apB[c]||(apB[c]=[])).push(i); }, apDel=function(i, x){ var l=apB[cents(amtOf(x))], j=l?l.indexOf(i):-1; if(j>=0) l.splice(j, 1); };
   var apFind=function(r, f){ var c=cents(amtOf(r)), ix=[].concat(apB[c-1]||[], apB[c]||[], apB[c+1]||[]).sort(function(a, b){ return a-b; }); for(var k=0;k<ix.length;k++){ if(f(out[ix[k]])) return out[ix[k]]; } return undefined; };
+  /* JOBBTNS: the rows kept so far by amount (cents) -> their places in out, in order; a twin has the same amount
+     (an invoice: within 1 cent), so find() looks only there and still returns the first in out (was every row x every row) */
+  var _bk=new Map(), _pc=[];
+  var _put=function(pos){ var c=cents(amtOf(out[pos])); _pc[pos]=c; var a=_bk.get(c); if(!a){ a=[]; _bk.set(c,a); } var i=a.length; while(i>0 && a[i-1]>pos) i--; a.splice(i,0,pos); };
+  var _unput=function(pos){ var a=_bk.get(_pc[pos]); if(a){ var i=a.indexOf(pos); if(i>=0) a.splice(i,1); } };
+  var _find=function(r, w, fn){ var c=cents(amtOf(r)), best=-1; for(var d=-w; d<=w; d++){ var a=_bk.get(c+d); if(!a) continue; for(var i=0;i<a.length;i++){ var p=a[i]; if(best>=0 && p>best) break; if(fn(out[p])){ best=p; break; } } } return best>=0?out[best]:undefined; };
   rows.forEach(function(r){
     if(r.id && folded(kl, String(kl==='gcAcctRegister'?(r._id||r.id):r.id))){ dropped.push({r:r, keep:null, why:'folded'}); return; }
     var twin=null;
     if(kl==='invs'){
       if((isClientLike(r)||isSubInv(r)) && !deadAS(r)) twin=apFind(r, function(x){ return x.id!==r.id && !deadAS(x) && (isClientLike(x)||isSubInv(x)) && sameInvoice(x, r) && (invNo(x)&&invNo(r) ? true : (s(x.desc)===s(r.desc))); });   /* APPRLAG */
     } else if(kl==='expenses'){
-      twin=deadAS(r) ? null : out.find(function(x){ return x.id!==r.id && !deadAS(x) && ((x.subInvId && x.subInvId===r.subInvId && isCostRow(x) && isCostRow(r) && cents(amtOf(x))===cents(amtOf(r))) || (!handEntered(x) && !handEntered(r) && isCostRow(x) && isCostRow(r) && x.pid===r.pid && cents(amtOf(x))===cents(amtOf(r)) && ymd(x.date)===ymd(r.date) && nk(x.desc)===nk(r.desc) && nk(party(x))===nk(party(r)) && s(x.type)===s(r.type))); });
+      twin=deadAS(r) ? null : _find(r, 0, function(x){ return x.id!==r.id && !deadAS(x) && ((x.subInvId && x.subInvId===r.subInvId && isCostRow(x) && isCostRow(r) && cents(amtOf(x))===cents(amtOf(r))) || (!handEntered(x) && !handEntered(r) && isCostRow(x) && isCostRow(r) && x.pid===r.pid && cents(amtOf(x))===cents(amtOf(r)) && ymd(x.date)===ymd(r.date) && nk(x.desc)===nk(r.desc) && nk(party(x))===nk(party(r)) && s(x.type)===s(r.type))); });
     } else if(kl==='gcAcctRegister'){
       if(!collapse._nfDead) collapse._nfDead=new Map();   /* patch NICKFREEZE: once per row per pass (was once per pair) */
       var _nfD=function(x){ var m=collapse._nfDead, v=m.get(x); if(v===undefined){ v=rowDead(kl, x); m.set(x, v); } return v; };
-      twin=_nfD(r) ? null : out.find(function(x){ return s(x._id||x.id)!==s(r._id||r.id) && !_nfD(x) && x.srcInvId && x.srcInvId===r.srcInvId && cents(amtOf(x))===cents(amtOf(r)) && !!x.isIncome===!!r.isIncome; });   /* patch REGFIX: never a deleted twin */
+      twin=_nfD(r) ? null : _find(r, 0, function(x){ return s(x._id||x.id)!==s(r._id||r.id) && !_nfD(x) && x.srcInvId && x.srcInvId===r.srcInvId && cents(amtOf(x))===cents(amtOf(r)) && !!x.isIncome===!!r.isIncome; });   /* patch REGFIX: never a deleted twin */
     }
-    if(!twin){ out.push(r); if(kl==='invs') apAdd(out.length-1); return; }   /* APPRLAG */
+    if(!twin){ out.push(r); if(kl==='invs') apAdd(out.length-1); _put(out.length-1); return; }   /* APPRLAG */
     var keep=oldest(twin, r), gone=keep===twin?r:twin;
     absorb(keep, gone);
     if(keep!==twin){ var ti=out.indexOf(twin); if(kl==='invs') apDel(ti, twin); out[ti]=keep; if(kl==='invs') apAdd(ti); }   /* APPRLAG */
+    { var _tp=out.indexOf(keep); _unput(_tp); _put(_tp); }   /* JOBBTNS: its amount may have changed */
     dropped.push({r:gone, keep:keep, why:'same record on two computers (kept the oldest id)'});
   });
   return { out:out, dropped:dropped };
@@ -130634,6 +130656,7 @@ function deadIds(type){
   return (deadCache[tt] = out);
 }
 function effective(){ if(effCacheV === mver && effCache) return effCache; var o = {}; for(var k in M){ var i = k.indexOf(':'); if(dead(k.slice(0,i), k.slice(i+1))) o[k] = M[k]; } effCache = o; effCacheV = mver; return o; }
+/* JOBBTNS */ function saveCL(){ try{ var cs = JSON.stringify(CL); if(lsWrite(CK, cs)) lsRaw[CK] = cs; if(window.idbSet) window.idbSet(CK, Object.assign({}, CL)); }catch(e){} }   /* the “brought back” marks learnt from the cloud survive a reload */
 window._gcxDead = dead;
 window._gcxDeadIds = deadIds;
 /* LDEL: the marks a person lifted on purpose (Restore, a backup import) and nobody set again since */
@@ -130740,7 +130763,7 @@ function refreshFromCloud(maxAge){
       if(legacy.length) lastLegacyRead = Date.now();
       var ks = [TK, CK, 'gc_trust_cloud'].concat(legacy);
       var vals = await Promise.all(ks.map(function(k){ return cloudRow(k).catch(function(){ return undefined; }); }));
-      var n = absorbMap(vals[0]); if(absorbMap(vals[1], CL)) bump();
+      var n = absorbMap(vals[0]); if(absorbMap(vals[1], CL)){ bump(); saveCL(); }   /* JOBBTNS */
       if(vals[2] && window._gcxNoteTrust) window._gcxNoteTrust(vals[2]);
       legacy.forEach(function(lk, i){ n += absorbLegacy(LEG_REV[lk], vals[3 + i]); });
       lastCloudRead = Date.now();
@@ -130762,7 +130785,7 @@ async function pushTombs(){
   pushingT = true;
   try{
     var c = await cloudRow(TK); absorbMap(c);
-    var cc = await cloudRow(CK); absorbMap(cc, CL);
+    var cc = await cloudRow(CK); if(absorbMap(cc, CL)) saveCL();   /* JOBBTNS */
     var out = Object.assign({}, (c && typeof c==='object' && !Array.isArray(c)) ? c : {}, M);
     if(JSON.stringify(out) !== JSON.stringify(c)) await postRow(TK, out);
     if(Object.keys(CL).length && JSON.stringify(CL) !== JSON.stringify(cc)) await postRow(CK, Object.assign({}, cc||{}, CL));
@@ -130791,7 +130814,7 @@ async function fixRow(row){
     if(_sc) ST.call(window, changed, 0);   /* SYNCCPU: only when this upload or the cloud brought marks this computer did not have (its own upload asked for the next one: every ~2 s for ever while the cloud did not take it) */
     return Object.assign({}, row, { value: out });                          /* an object, never shorter than the cloud's */
   }
-  if(k === CK){ absorbMap(v, CL); var c2; try{ c2 = await cloudRow(CK); absorbMap(c2, CL); }catch(e){} return Object.assign({}, row, { value: Object.assign({}, c2||{}, CL) }); }
+  if(k === CK){ var _jbn = absorbMap(v, CL); var c2; try{ c2 = await cloudRow(CK); _jbn += absorbMap(c2, CL); }catch(e){} if(_jbn) saveCL(); /* JOBBTNS */ return Object.assign({}, row, { value: Object.assign({}, c2||{}, CL) }); }
   if(LEG_REV[k]){
     absorbLegacy(LEG_REV[k], v);
     var c3; try{ c3 = await cloudRow(k); absorbLegacy(LEG_REV[k], c3); }catch(e){}
@@ -144908,17 +144931,23 @@ async function bringBack(){
 }
 /* the computer that restored makes sure the cloud has them: for 3 minutes, a restored lead missing from the cloud's list
    (another computer that had not heard of the Restore yet sent its list without it) is sent again, as this person's edit */
-var HEAL = {}, healT = null;
+var HEAL = {}, healT = null, HEAL_T0 = Date.now();
+/* JOBBTNS: the watch survives a reload (a restore, then a reload at once, ended it) */
+function saveHeal(){ try { if (Object.keys(HEAL).length) lsSet('gcLDEL_heal', JSON.stringify(HEAL)); else W.localStorage.removeItem('gcLDEL_heal'); } catch (e) {} }
+try { var _h0 = JSON.parse(lsGet('gcLDEL_heal') || '{}') || {}, _hn = Date.now(); Object.keys(_h0).forEach(function(id){ var h = _h0[id]; if (h && h.rec && +h.until > _hn) HEAL[id] = { rec: h.rec, until: +h.until }; }); if (Object.keys(HEAL).length) healT = every(healRun, 8000); else saveHeal(); } catch (e) {}
 function heal(recs){
   var until = Date.now() + 180000;
   recs.forEach(function(r){ HEAL[s(r.id)] = { rec: r, until: until }; });
+  saveHeal();   /* JOBBTNS */
   if (!healT) healT = every(healRun, 8000);
 }
 var healing = false;
 async function healRun(){
   if (healing) return; healing = true;
   try {
-    var now = Date.now(), ids = Object.keys(HEAL).filter(function(id){ var h = HEAL[id]; if (h.until < now || isDel(T.leads[id]) || dead(id)) { delete HEAL[id]; return false; } return true; });
+    if (Date.now() - HEAL_T0 < 15000) return;   /* JOBBTNS: after a reload, once the lists are loaded */
+    var now = Date.now(), n0 = Object.keys(HEAL).length, ids = Object.keys(HEAL).filter(function(id){ var h = HEAL[id]; if (h.until < now || isDel(T.leads[id]) || dead(id)) { delete HEAL[id]; return false; } return true; });
+    if (ids.length !== n0) saveHeal();   /* JOBBTNS */
     if (!ids.length) { clearInterval(healT); healT = null; return; }
     var cl = await cloudRow('leads'); if (!Array.isArray(cl)) return;
     var inCloud = {}; cl.forEach(function(l){ if (l) inCloud[s(l.id)] = 1; });
@@ -145230,7 +145259,29 @@ async function peekStamps(){
     if (sg !== stamps) { stamps = sg; await pull(true); }
   } catch (e) {}
 }
-every(function(){ if (document.hidden) return; if (Date.now() - lastPull > 120000) pull(true); else peekStamps(); }, 5000);
+every(function(){ if (document.hidden) return; if (Date.now() - lastPull > 120000) pull(true); else peekStamps(); backCleared(); }, 5000);   /* JOBBTNS: + backCleared */
+var clSeen = {}, clTries = {}, clBusy = false, T_LOAD = Date.now();
+async function backCleared(){   /* JOBBTNS: a lead the shared delete list says was brought back, missing here, taken from the cloud's list */
+  if (clBusy || bringing || typeof W._gcxClearedKeys !== 'function' || Date.now() - T_LOAD < 15000) return;
+  var ks; try { ks = W._gcxClearedKeys() || []; } catch (e) { return; }
+  var cand = []; for (var i = 0; i < ks.length; i++) { var k = String(ks[i]); if (k.indexOf('leads:') !== 0) continue; var id = k.slice(6); if (id && !clSeen[id]) cand.push(id); }
+  if (!cand.length) return;
+  var list = peek(); if (!list.length) return;   /* the list is not loaded yet */
+  var have = byId(), want = {}, n = 0;
+  cand.forEach(function(id){ if (have[id] || dead(id) || isDel(T.leads[id])) clSeen[id] = 1; else { want[id] = 1; n++; } });   /* its own delete record (not brought back yet) decides through bringBack */
+  if (!n) return;
+  clBusy = true;
+  try {
+    var cl = await cloudRow('leads'); if (!Array.isArray(cl)) return;
+    var recs = cl.filter(function(l){ return l && want[s(l.id)]; });
+    Object.keys(want).forEach(function(id){ if (!recs.some(function(r){ return s(r.id) === id; }) && (clTries[id] = (clTries[id] || 0) + 1) >= 40) clSeen[id] = 1; });   /* not in the cloud's list (yet): looked at again for a few minutes */
+    if (!recs.length) return;
+    var rids = recs.map(function(r){ return s(r.id); });
+    try { if (W._gcxRestored) W._gcxRestored('leads', rids, false); } catch (e) {}   /* not “put aside”: not an old copy */
+    await localAdd(recs); rids.forEach(function(id){ clSeen[id] = 1; }); redraw();
+    try { console.log('[GC] ' + recs.length + ' lead(s) brought back on another computer are back here.'); } catch (e) {}
+  } catch (e) {} finally { clBusy = false; }
+}
 
 W._gcLDEL = {
   openTrash: openTrash,   /* patch LEADBULK: ⋯ More → 🗑 Recently deleted on the Leads screen */
@@ -183425,11 +183476,21 @@ function openJobs(){
   if (seesBooks()) return all;
   return all.filter(mine);
 }
-function computeJob(p){
+/* JOBBTNS: each job's own estimates / expenses / bills / change orders, from one pass over each list (in list order) */
+function jcIndex(){
+  var c = crm(), m = new Map();
+  function add(t, k, r){ k = t + '|' + k; var a = m.get(k); if (!a) m.set(k, a = []); a.push(r); }
+  estimates().forEach(function(e){ if (!e) return; var ks = {}; [s(e.pid), s(e.projectId), s(e.jobId)].forEach(function(k){ if (k && !ks[k]) { ks[k] = 1; add('e', k, e); } }); });
+  arr(c.expenses).forEach(function(e){ if (e) add('x', s(e.pid), e); });
+  arr(c.invoices || c.invs).forEach(function(b){ if (b) add('i', s(b.pid), b); });
+  arr(c.changeOrders).forEach(function(o){ if (o) add('c', s(o.pid), o); });
+  return { get: function(t, pid){ return m.get(t + '|' + s(pid)) || []; } };
+}
+function computeJob(p, ix){
   var c = crm(), billed = 0, revenue = num(p.contract);
   try { if (W._gcJobBilled) billed = W._gcJobBilled(p.id); } catch (e) {}
   try { if (W._gcContractWithCOs) revenue = W._gcContractWithCOs(p.id) || revenue; } catch (e) {}
-  return CORE.compute({ p: p, estimates: estimates(), expenses: c.expenses, invoices: c.invoices || c.invs, changeOrders: c.changeOrders, billed: billed, revenue: revenue,
+  return CORE.compute({ p: p, estimates: ix ? ix.get('e', p.id) : estimates(), expenses: ix ? ix.get('x', p.id) : c.expenses, invoices: ix ? ix.get('i', p.id) : (c.invoices || c.invs), changeOrders: ix ? ix.get('c', p.id) : c.changeOrders, billed: billed, revenue: revenue,
     target: num(CFG.target) || 20, normalize: W._gcNormalizeEstLines, isMoneyIn: W._gcIsMoneyIn });
 }
 /* the estimates: patch EST3 keeps them in its own list (_gcEST3.list); older ones may still be on _crm.estimates */
@@ -183438,7 +183499,8 @@ var JC = { at: 0, list: [] };
 function allCosts(force){
   if (!force && Date.now() - JC.at < 20000) return JC.list;
   JC.at = Date.now();
-  JC.list = openJobs().map(function(p){ try { return computeJob(p); } catch (e) { warn(e); return null; } }).filter(Boolean)
+  var ix = null; try { ix = jcIndex(); } catch (e) { warn(e); }   /* JOBBTNS */
+  JC.list = openJobs().map(function(p){ try { return computeJob(p, ix); } catch (e) { warn(e); return null; } }).filter(Boolean)
     .sort(function(a, b){ return (a.revenue > 0 ? a.projMargin : 999) - (b.revenue > 0 ? b.projMargin : 999); });
   return JC.list;
 }
@@ -246806,7 +246868,9 @@ function mut(id, fn){ var l = list(), hit = null, at = nowIso(); l.forEach(funct
 var MINE = /^(nudge|given)$/;
 /* an index of the open nudges by lead / job, rebuilt only when the list changes */
 var IDX = { sig: '', lead: {}, job: {}, all: [] };
-function index(){
+var IDXP = null;   /* JOBBTNS: the check once per pass (until the running script ends), not once per row */
+function index(){ if (IDXP && IDXP.o === IDX && IDX.sig && IDX.sig === IDXP.s) return IDX; var o = index0(); if (!IDXP) Promise.resolve().then(function(){ IDXP = null; }); IDXP = { o: o, s: o.sig }; return o; }   /* a change here (IDX.sig = '') is seen at once */
+function index0(){
   var r = raw(), sig = r.length + ':' + r.slice(0, 40) + r.slice(-120) + ':' + hash(r.length > 4000 ? r.slice(-4000) : r);
   if (sig === IDX.sig) return IDX;
   var x = { sig: sig, lead: {}, job: {}, all: [] };
@@ -248034,8 +248098,65 @@ function planbuilder(el){
   if (!el || el.__pb) return; el.__pb = 1; css();
   var pid = ''; try { pid = s(sessionStorage.getItem('grayco_openpid')); } catch (e) {}
   var url = '/planbuilder/' + (pid ? '?job=' + encodeURIComponent(pid) : '');   /* patch PBEST: the open job's plan (or a new plan tied to it); none → PlanBuilder's own 📁 Projects */
-  el.innerHTML = '<div class="mws-pb"><div class="mws-pbh"><b>📐 PlanBuilder</b><span class="mws-sub">Floor plans, 3D and a priced estimate from the drawing — the same sign-in as the CRM.</span><span class="mws-sp"></span><a class="mws-btn" href="' + url + '" target="_blank" rel="noopener" data-mws-pbx>Open in a new window ↗</a></div>' +
-    '<iframe src="' + url + '" title="PlanBuilder" allow="clipboard-write; fullscreen" data-pid="' + esc(pid) + '"></iframe></div>';
+  var head = '<div class="mws-pb"><div class="mws-pbh"><b>📐 PlanBuilder</b><span class="mws-sub">Floor plans, 3D and a priced estimate from the drawing — the same sign-in as the CRM.</span><span class="mws-sp"></span><a class="mws-btn" href="' + url + '" target="_blank" rel="noopener" data-mws-pbx>Open in a new window ↗</a></div>';
+  var mount = function(){ el.innerHTML = head + '<iframe src="' + url + '" title="PlanBuilder" allow="clipboard-write; fullscreen" data-pid="' + esc(pid) + '"></iframe></div>'; };
+  if (!pbPrepNeeded()) return mount();   /* JOBBTNS */
+  el.innerHTML = head + '<div class="mws-empty" data-pb-prep>Getting PlanBuilder ready in this browser (the first time only: its products are matched to the CRM prices)…</div></div>';
+  pbPrep().then(mount, mount);
+}
+/* JOBBTNS: PlanBuilder's first read of the CRM prices, done before it is on the page, off the page's thread. PlanBuilder
+   (js/crmui.js app.crmSync) links the clear matches once per browser and remembers it (pb.pref.pbest.autolinked): ~640
+   products x ~3,100 price lines in ONE task (8-13 s with the CRM frozen). Here a worker runs PlanBuilder's own modules
+   (crm.js loadCRM / autoLink, store.js loadCatalog / saveCatalog / setPref) on the same price data the CRM hands PlanBuilder
+   (_gcPBEST.priceData / priceChanges), with the same steps, and the catalog + the mark are written where PlanBuilder keeps
+   them (only if nobody saved the catalog meanwhile). Then PlanBuilder finds it done. Any problem: PlanBuilder does it. */
+var PBP = null, PB_DONE = 'pb.pref.pbest.autolinked', PB_LS = ['pb.catalog.v1', 'pb.catalog.removed.v1'];
+function pbPrepNeeded(){
+  try { return localStorage.getItem(PB_DONE) !== 'true' && !!(window._gcPBEST && typeof window._gcPBEST.priceData === 'function') && typeof Worker === 'function' && typeof Blob === 'function' && !!(window.URL && URL.createObjectURL); } catch (e) { return false; }
+}
+var PB_WORKER = [
+  'const mem = new Map(), set = {};',
+  'self.localStorage = { getItem: k => (mem.has(k) ? mem.get(k) : null), setItem: (k, v) => { v = String(v); mem.set(k, v); set[k] = v; }, removeItem: k => { mem.delete(k); set[k] = null; }, key: i => ([...mem.keys()][i] ?? null), get length(){ return mem.size; } };',
+  'self.onmessage = async (e) => {',
+  '  const m = e.data || {}; Object.keys(m.ls || {}).forEach(k => mem.set(k, m.ls[k]));',
+  '  try {',
+  '    const C = await import(m.base + "crm.js"), store = await import(m.base + "store.js");',
+  '    const crm = await C.loadCRM(m.page); if (!crm.found) { postMessage({ ok: false, why: "no prices" }); return; }',
+  '    const catalog = store.loadCatalog();',
+  '    (m.changes || []).forEach(c => { if (c && c.status === "approved" && c.link && c.link.pbProductId && c.link.key && crm.byKey.has(c.link.key)) { const p = catalog.find(x => x.id === c.link.pbProductId); if (p && !(p.crm && p.crm.mat)) p.crm = { ...(p.crm || {}), mat: { key: c.link.key } }; } });',
+  '    catalog.forEach(p => { if (p.category === "furniture") return; ["mat", "lab"].forEach(k => { if (p.crm && p.crm[k]) return; const l = C.autoLink(p, crm, k); if (l) p.crm = { ...(p.crm || {}), [k]: l }; }); });',
+  '    store.setPref("pbest.autolinked", true); store.saveCatalog(catalog);',
+  '    postMessage({ ok: true, set });',
+  '  } catch (x) { postMessage({ ok: false, why: String(x && x.message || x) }); }',
+  '};'
+].join('\n');
+function pbPrep(){
+  if (PBP) return PBP;
+  PBP = new Promise(function(done){
+    var wk = null, url = null, tm = null, over = false;
+    var fin = function(why){ if (over) return; over = true; if (tm) clearTimeout(tm); try { if (wk) wk.terminate(); } catch (e) {} try { if (url) URL.revokeObjectURL(url); } catch (e) {} if (why) { try { console.warn('[GC] PlanBuilder first price match: left to PlanBuilder (' + why + ')'); } catch (e) {} } PBP = null; done(); };
+    tm = setTimeout(function(){ fin('took too long'); }, 120000);
+    var PBE = window._gcPBEST;
+    Promise.all([PBE.priceData(), typeof PBE.priceChanges === 'function' ? Promise.resolve(PBE.priceChanges()).catch(function(){ return []; }) : []]).then(function(r){
+      if (over) return;
+      var ls = {}; PB_LS.forEach(function(k){ var v = localStorage.getItem(k); if (v != null) ls[k] = v; });
+      url = URL.createObjectURL(new Blob([PB_WORKER], { type: 'text/javascript' }));
+      wk = new Worker(url, { type: 'module' });
+      wk.onmessage = function(e){
+        var d = e.data || {};
+        if (!d.ok) return fin(d.why || 'no answer');
+        try {
+          /* written only if PlanBuilder (another window) did not change its catalog or do this itself meanwhile */
+          var same = PB_LS.every(function(k){ return localStorage.getItem(k) === (ls[k] == null ? null : ls[k]); });
+          if (same && localStorage.getItem(PB_DONE) !== 'true') Object.keys(d.set || {}).forEach(function(k){ if (/^pb\./.test(k)) { if (d.set[k] == null) localStorage.removeItem(k); else localStorage.setItem(k, d.set[k]); } });
+        } catch (x) { return fin('could not save: ' + (x && x.message || x)); }
+        fin();
+      };
+      wk.onerror = function(e){ fin((e && e.message) || 'worker error'); };
+      wk.postMessage({ base: location.origin + '/planbuilder/js/', page: r[0], changes: Array.isArray(r[1]) ? r[1] : [], ls: ls });
+    }).catch(function(x){ fin(String(x && x.message || x)); });
+  });
+  return PBP;
 }
 
 /* ═════ the look ═════ */
@@ -276602,7 +276723,14 @@ function counts(p){
   try { if (typeof W._gcJobCounts === 'function') return !!W._gcJobCounts(p); } catch (e) {}
   return /^(approved|active|completed?|closed|done|in[ _-]?progress)$/i.test(stOf(p));
 }
-function projById(pid){ return arr(crm().projects).filter(function(p){ return p && String(p.id) === String(pid); })[0] || null; }
+/* JOBBTNS: once per pass (until the running script ends) */
+var JBM = null;
+function jbm(){ if (!JBM) { JBM = {}; Promise.resolve().then(function(){ JBM = null; }); } return JBM; }
+function projById(pid){
+  var m = jbm(), P = crm().projects, n = Array.isArray(P) ? P.length : -1;
+  if (m.pP !== P || m.pN !== n) { m.pP = P; m.pN = n; m.pI = new Map(); arr(P).forEach(function(p){ if (!p) return; var k = String(p.id); if (!m.pI.has(k)) m.pI.set(k, p); }); }
+  return m.pI.get(String(pid)) || null;
+}
 /* ── the release (owner 12/4: "no automatic backfill of past jobs"): only papers, signatures and estimates that come in from this
    moment on are acted on. A job made before it whose stage has not changed since keeps its status, values and the money totals it
    had (the old sums) — it only gets the "❓ add contract amount" hint. ── */
@@ -276852,7 +276980,8 @@ function estRead(d){
 }
 
 /* ── estimates (the estimate builder, PlanBuilder, our bids): only ever the ESTIMATE, unless signed ── */
-function estList(){ var l = null; try { l = W._gcEST && W._gcEST.all ? W._gcEST.all() : null; } catch (e) {} if (!Array.isArray(l) || !l.length) l = W._gcEstimatesState; if (!Array.isArray(l) || !l.length) l = crm().estimates; return arr(l); }
+function estList(){ var m = jbm(); if (!m.est) m.est = estList0(); return m.est; }   /* JOBBTNS */
+function estList0(){ var l = null; try { l = W._gcEST && W._gcEST.all ? W._gcEST.all() : null; } catch (e) {} if (!Array.isArray(l) || !l.length) l = W._gcEstimatesState; if (!Array.isArray(l) || !l.length) l = crm().estimates; return arr(l); }
 function estSigned(e){ return !!e && (low(e.contractStatus) === 'signed' || e.customerSigned === true || !!s(e.signedAt) || !!s(e.contractSignedAt) || /^(signed|accepted)$/i.test(s(e.status))); }
 function estTotal(e){ return r2(num(e && e.totalCharge) || num(e && e.quoteTotal) || num(e && e.total)); }
 
@@ -277039,7 +277168,7 @@ function posted(pid, x){
   return patchJob(s(pid), { contractDocReads: Object.assign({}, p.contractDocReads || {}, got) }, 'paper read for the contract').then(function(ok){ S.sig = ''; kick(); return ok; });
 }
 function docsList(){ return Promise.resolve(typeof W.idbGet === 'function' ? W.idbGet('projectDocs') : null).catch(function(){ return null; }).then(function(all){ var a = Array.isArray(all) ? all : []; var b = arr(crm().projectDocs); S.docs = a.length >= b.length ? a : b; return S.docs; }); }
-function docsNow(){ var b = arr(crm().projectDocs), a = arr(S.docs); return a.length > b.length ? a : b; }
+function docsNow(){ var m = jbm(); if (!m.docs) { var b = arr(crm().projectDocs), a = arr(S.docs); m.docs = a.length > b.length ? a : b; } return m.docs; }   /* JOBBTNS */
 async function run(o){
   o = o || {};
   if (S.busy || !isStaffMoney()) return [];
