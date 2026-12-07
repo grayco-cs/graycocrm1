@@ -1,0 +1,1502 @@
+{
+ "version": 1,
+ "generated": "2026-12-07",
+ "note": "Inventory + proposed catalog for the Positions system. Titles only; no people, no secrets, no live data. See docs/POSITIONS-PLAN.md.",
+ "scopes": {
+  "values": [
+   "own",
+   "team",
+   "company",
+   "all"
+  ],
+  "areas": [
+   "leads",
+   "jobs",
+   "money",
+   "people"
+  ],
+  "meaning": {
+   "own": "records where I am the owner / PM / APM / super / estimator / co-assignee",
+   "team": "own + people who report to me (reports-to tree) + PMs I assist",
+   "company": "records whose companyId is one of my companies (window._gcCo)",
+   "all": "every company"
+  }
+ },
+ "capabilities": [
+  {
+   "id": "leads.view",
+   "area": "Leads",
+   "label": "See leads (within the lead scope)",
+   "today": "everyone with the Leads tab; PM/estimator see own + routed; admin/office all"
+  },
+  {
+   "id": "leads.create",
+   "area": "Leads",
+   "label": "Add a lead by hand",
+   "today": "all staff"
+  },
+  {
+   "id": "leads.assign",
+   "area": "Leads",
+   "label": "Assign / reassign any lead (Assign this lead)",
+   "today": "admin; office (lead_assign is an office kind)"
+  },
+  {
+   "id": "leads.reassign.area",
+   "area": "Leads",
+   "label": "Reassign leads of my own routing area",
+   "today": "Senior Estimator / Senior Insurance PM / Senior Roofing PM holders (lead-roles.js)"
+  },
+  {
+   "id": "leads.delete",
+   "area": "Leads",
+   "label": "Delete or merge leads",
+   "today": "admin only (ADMIN_ONLY_RE delete|merge)"
+  },
+  {
+   "id": "leads.lsa.rate",
+   "area": "Leads",
+   "label": "Mark Google LSA leads good / bad",
+   "today": "admin, office, marketing (smsalert.lsaMark)"
+  },
+  {
+   "id": "leads.inbox.settings",
+   "area": "Leads",
+   "label": "Lead Inbox settings (Senior Estimator, filters)",
+   "today": "admin"
+  },
+  {
+   "id": "bids.manage",
+   "area": "Leads",
+   "label": "Bid boards / bid inbox / sub bids",
+   "today": "admin, estimator, office"
+  },
+  {
+   "id": "estimates.view",
+   "area": "Estimating",
+   "label": "See estimates (within the jobs scope)",
+   "today": "admin, office, PM, estimator, insurance"
+  },
+  {
+   "id": "estimates.build",
+   "area": "Estimating",
+   "label": "Estimate Builder: create / edit estimates",
+   "today": "admin, office, PM, estimator, insurance, mitigation"
+  },
+  {
+   "id": "estimates.send",
+   "area": "Estimating",
+   "label": "Send a proposal / estimate (creates its approval)",
+   "today": "admin, office, PM, estimator"
+  },
+  {
+   "id": "pricing.edit",
+   "area": "Estimating",
+   "label": "Price book, products, unit prices, margin goals",
+   "today": "admin; office (gc_margin_goals office-write)"
+  },
+  {
+   "id": "jobs.view",
+   "area": "Jobs",
+   "label": "See jobs (within the jobs scope)",
+   "today": "admin/office all; PM own + APM assists; super per job; estimator own leads"
+  },
+  {
+   "id": "jobs.create",
+   "area": "Jobs",
+   "label": "Create a job / convert a lead",
+   "today": "admin, office, PM, estimator"
+  },
+  {
+   "id": "jobs.edit",
+   "area": "Jobs",
+   "label": "Edit job details, schedule, change orders",
+   "today": "admin, office, PM/APM on the job"
+  },
+  {
+   "id": "jobs.team.assign",
+   "area": "Jobs",
+   "label": "Set PM / APM / superintendent; Reassign open work",
+   "today": "admin (Team roles); office"
+  },
+  {
+   "id": "jobs.close",
+   "area": "Jobs",
+   "label": "Close / complete a job, closeout",
+   "today": "admin, office, PM"
+  },
+  {
+   "id": "insurance.claims",
+   "area": "Jobs",
+   "label": "Insurance claims workspace (supplements, depreciation, carriers)",
+   "today": "admin, office, insurance profile, mitigation; PM only claims of own jobs"
+  },
+  {
+   "id": "mitigation.drying",
+   "area": "Jobs",
+   "label": "Mitigation drying jobs, equipment, readings",
+   "today": "admin, office, mitigation, insurance"
+  },
+  {
+   "id": "maint.sell",
+   "area": "Jobs",
+   "label": "Sell / run maintenance plans",
+   "today": "admin, office, PM"
+  },
+  {
+   "id": "maint.prices",
+   "area": "Jobs",
+   "label": "Maintenance plan prices, snow events",
+   "today": "admin, office"
+  },
+  {
+   "id": "ui.desk",
+   "area": "Field & devices",
+   "label": "May open the Desk (computer) view",
+   "today": "everyone; field roles default to GrayCo Field on a phone (DEVMODE decides by device)"
+  },
+  {
+   "id": "ui.field",
+   "area": "Field & devices",
+   "label": "GrayCo Field (phone) view",
+   "today": "everyone"
+  },
+  {
+   "id": "field.clock",
+   "area": "Field & devices",
+   "label": "Own time clock",
+   "today": "all staff (timeclock-access.sql: own key only)"
+  },
+  {
+   "id": "field.dailylog",
+   "area": "Field & devices",
+   "label": "Daily log, Site Book, punch, safety, RFIs",
+   "today": "super, PM, field supervisor, admin, office"
+  },
+  {
+   "id": "field.photos",
+   "area": "Field & devices",
+   "label": "Upload / tag job photos",
+   "today": "all staff"
+  },
+  {
+   "id": "field.oncall",
+   "area": "Field & devices",
+   "label": "Can be put on the on-call rota",
+   "today": "mitigation techs / foremen (ONCALLRING)"
+  },
+  {
+   "id": "customers.view",
+   "area": "Customers & messages",
+   "label": "Customer list and contact details",
+   "today": "all staff except marketing (redacted)"
+  },
+  {
+   "id": "customers.edit",
+   "area": "Customers & messages",
+   "label": "Edit customers",
+   "today": "admin, office, PM, estimator"
+  },
+  {
+   "id": "messages.customer",
+   "area": "Customers & messages",
+   "label": "Customer / job message threads",
+   "today": "all staff except marketing"
+  },
+  {
+   "id": "messages.route",
+   "area": "Customers & messages",
+   "label": "Send to… (route a message to a person)",
+   "today": "all staff"
+  },
+  {
+   "id": "comms.broadcast",
+   "area": "Customers & messages",
+   "label": "Staff announcements / company-wide sends",
+   "today": "admin"
+  },
+  {
+   "id": "phone.callorder",
+   "area": "Customers & messages",
+   "label": "Call order, greetings, business hours",
+   "today": "admin"
+  },
+  {
+   "id": "portal.post",
+   "area": "Portal",
+   "label": "Post updates / photos to a customer portal (via approval)",
+   "today": "admin, office, PM"
+  },
+  {
+   "id": "portal.publish",
+   "area": "Portal",
+   "label": "Publish / approve portal content and links",
+   "today": "admin, office (office kinds)"
+  },
+  {
+   "id": "portal.access",
+   "area": "Portal",
+   "label": "Let portal sign-ups in, portal settings",
+   "today": "admin, office (portal_signup)"
+  },
+  {
+   "id": "subs.view",
+   "area": "Subs & vendors",
+   "label": "See subs, COIs, W-9 status",
+   "today": "admin, office, PM, super, estimator"
+  },
+  {
+   "id": "subs.manage",
+   "area": "Subs & vendors",
+   "label": "Onboard subs, request COI / W-9, sub accounts",
+   "today": "admin, office"
+  },
+  {
+   "id": "subs.taxids",
+   "area": "Subs & vendors",
+   "label": "See subs’ full EIN / SSN (gc_tax_ids)",
+   "today": "admin; office (office read list)"
+  },
+  {
+   "id": "money.jobcosts",
+   "area": "Money",
+   "label": "See job costs and budgets",
+   "today": "admin, office, PM on own jobs"
+  },
+  {
+   "id": "money.margins",
+   "area": "Money",
+   "label": "See margins, profit, sold values, company totals",
+   "today": "admin, office (canMoney); marketing sold values by setting"
+  },
+  {
+   "id": "money.invoices",
+   "area": "Money",
+   "label": "Create / send invoices, statements, payment reminders",
+   "today": "admin, office"
+  },
+  {
+   "id": "money.expenses",
+   "area": "Money",
+   "label": "Enter expenses / receipts",
+   "today": "all staff (own); office all"
+  },
+  {
+   "id": "money.accounting",
+   "area": "Money",
+   "label": "Ledger, cash anchor, accounts, QuickBooks export, overhead",
+   "today": "admin; office (OFFICEFULL)"
+  },
+  {
+   "id": "money.bank",
+   "area": "Money",
+   "label": "Bank / ACH details, check runs",
+   "today": "admin; office writes (gc_ach_details office-write) - owner decision 12/7: owner-only; the Office presets keep it only until Phase 3 (legacy reproduction)",
+   "owner_only": true
+  },
+  {
+   "id": "money.commissions.own",
+   "area": "Money",
+   "label": "See my own commission",
+   "today": "PM, estimator"
+  },
+  {
+   "id": "money.commissions.all",
+   "area": "Money",
+   "label": "See / edit everyone’s commission structures",
+   "today": "admin; office read"
+  },
+  {
+   "id": "payroll.own",
+   "area": "Payroll",
+   "label": "See my own pay stubs",
+   "today": "all staff (paystubs.js)"
+  },
+  {
+   "id": "payroll.prepare",
+   "area": "Payroll",
+   "label": "Timesheets, payroll runs, W-4s (gc_can_payroll)",
+   "today": "admin, gc_staff.payroll (office)"
+  },
+  {
+   "id": "payroll.paychange",
+   "area": "Payroll",
+   "label": "Pay rates, raises, offer letters, pay templates",
+   "today": "admin only (ADMIN_ONLY_RE)"
+  },
+  {
+   "id": "payroll.view.owner",
+   "area": "Payroll",
+   "label": "See owners’ own pay and draws",
+   "today": "admin (owner) only",
+   "owner_only": true
+  },
+  {
+   "id": "approvals.customer",
+   "area": "Approvals",
+   "label": "Approve customer e-mails / texts / invoices / portal / proposals (office kinds, final)",
+   "today": "admin, office"
+  },
+  {
+   "id": "approvals.pmstep",
+   "area": "Approvals",
+   "label": "The PM step on jobs I manage",
+   "today": "PM of the job; APM only if apmCanApprove"
+  },
+  {
+   "id": "approvals.costs",
+   "area": "Approvals",
+   "label": "Job costs after 24 h or with no PM",
+   "today": "office, admin"
+  },
+  {
+   "id": "approvals.admin",
+   "area": "Approvals",
+   "label": "Admin-step approvals (price changes, change orders, staff / money)",
+   "today": "admin"
+  },
+  {
+   "id": "approvals.payroll",
+   "area": "Approvals",
+   "label": "Approve payroll runs",
+   "today": "admin"
+  },
+  {
+   "id": "approvals.feed",
+   "area": "Approvals",
+   "label": "CRM approvals: time off, sub sign-ups, checks, lead assignments, overrides",
+   "today": "admin"
+  },
+  {
+   "id": "approvals.marketing.stage2",
+   "area": "Approvals",
+   "label": "Approve marketing drafts at stage 2",
+   "today": "marketing manager (setting), office, admin"
+  },
+  {
+   "id": "approvals.adspend",
+   "area": "Approvals",
+   "label": "Approve paid ads / referral credits / partner payouts",
+   "today": "admin only (ADMIN_ONLY_KINDS)"
+  },
+  {
+   "id": "marketing.view",
+   "area": "Marketing",
+   "label": "Marketing workspace",
+   "today": "admin, office, marketing"
+  },
+  {
+   "id": "marketing.edit",
+   "area": "Marketing",
+   "label": "Create posts, pages, campaigns, newsletters",
+   "today": "admin, office, marketing"
+  },
+  {
+   "id": "marketing.results",
+   "area": "Marketing",
+   "label": "My leads (results) — redacted lead outcomes",
+   "today": "marketing, admin"
+  },
+  {
+   "id": "marketing.experiments",
+   "area": "Marketing",
+   "label": "Ideas & experiments board",
+   "today": "marketing, admin (admin approves)"
+  },
+  {
+   "id": "team.view",
+   "area": "Team & admin",
+   "label": "Employees list incl. private fields (users_private)",
+   "today": "admin; office read"
+  },
+  {
+   "id": "team.manage",
+   "area": "Team & admin",
+   "label": "Add / edit / offboard employees",
+   "today": "admin"
+  },
+  {
+   "id": "access.manage",
+   "area": "Team & admin",
+   "label": "Team access: sign-ins, temp passwords, assign positions",
+   "today": "admin (staff-admin.js)"
+  },
+  {
+   "id": "positions.manage",
+   "area": "Team & admin",
+   "label": "Create / edit positions (never above own caps)",
+   "today": "new; owner + executive preset"
+  },
+  {
+   "id": "slots.manage",
+   "area": "Team & admin",
+   "label": "Team roles: Senior PM, Senior Estimator, lead roles, APM assists",
+   "today": "admin"
+  },
+  {
+   "id": "settings.company",
+   "area": "Team & admin",
+   "label": "Admin settings, companies, branding, document defaults",
+   "today": "admin; office some (gc_doc_defaults)"
+  },
+  {
+   "id": "automations.manage",
+   "area": "Team & admin",
+   "label": "Automations, pause switch, AI tools",
+   "today": "admin"
+  },
+  {
+   "id": "viewas",
+   "area": "Team & admin",
+   "label": "View the CRM as another position",
+   "today": "admin"
+  },
+  {
+   "id": "training.manage",
+   "area": "Team & admin",
+   "label": "Training items and hiring packets",
+   "today": "admin, office (gc_train_items)"
+  },
+  {
+   "id": "export.bulk",
+   "area": "Data",
+   "label": "Bulk export (CSV / full lists / backups download)",
+   "today": "admin"
+  },
+  {
+   "id": "data.delete",
+   "area": "Data",
+   "label": "Delete / merge records, tombstones",
+   "today": "admin"
+  },
+  {
+   "id": "data.entry",
+   "area": "Data",
+   "label": "Data-entry mode (back-dated / bulk entry)",
+   "today": "admin"
+  },
+  {
+   "id": "data.restore",
+   "area": "Data",
+   "label": "Restore from in-cloud backups (gc_dailybackup_*)",
+   "today": "admin",
+   "owner_only": true
+  },
+  {
+   "id": "audit.view",
+   "area": "Data",
+   "label": "See audit trails (reassign log, approvals history, positions history)",
+   "today": "admin"
+  },
+  {
+   "id": "notify.system",
+   "area": "Data",
+   "label": "System alerts and health checks",
+   "today": "admin"
+  },
+  {
+   "id": "owners.manage",
+   "area": "Owner only",
+   "label": "Make / remove Owners, Owner 1 / Owner 2 seats",
+   "today": "admin today",
+   "owner_only": true,
+   "never_grantable": true
+  },
+  {
+   "id": "secrets.view",
+   "area": "Owner only",
+   "label": "See / change API keys and server settings",
+   "today": "admin today (server env only)",
+   "owner_only": true,
+   "never_grantable": true
+  },
+  {
+   "id": "security.manage",
+   "area": "Owner only",
+   "label": "Lockdown switches, emergency open, RLS re-runs",
+   "today": "admin today",
+   "owner_only": true,
+   "never_grantable": true
+  },
+  {
+   "id": "positions.owner_caps",
+   "area": "Owner only",
+   "label": "Edit a position that holds owner-only caps; edit the Owner preset",
+   "today": "new",
+   "owner_only": true,
+   "never_grantable": true
+  },
+  {
+   "id": "audit.purge",
+   "area": "Owner only",
+   "label": "Delete audit history",
+   "today": "nobody",
+   "nobody": true,
+   "never_grantable": true
+  },
+  {
+   "id": "legacy.admin",
+   "area": "Legacy bridge",
+   "label": "Acts as today’s admin in code not yet migrated (isAdmin())",
+   "today": "gc_staff.role admin",
+   "legacy": true
+  },
+  {
+   "id": "legacy.fullaccess",
+   "area": "Legacy bridge",
+   "label": "Acts as today’s full office in code not yet migrated (_gcIsOfficeFull())",
+   "today": "office profile / role",
+   "legacy": true
+  }
+ ],
+ "presets": [
+  {
+   "id": "owner",
+   "title": "Owner",
+   "department": "Executive",
+   "caps": [
+    "access.manage",
+    "approvals.admin",
+    "approvals.adspend",
+    "approvals.costs",
+    "approvals.customer",
+    "approvals.feed",
+    "approvals.marketing.stage2",
+    "approvals.payroll",
+    "approvals.pmstep",
+    "audit.view",
+    "automations.manage",
+    "bids.manage",
+    "comms.broadcast",
+    "customers.edit",
+    "customers.view",
+    "data.delete",
+    "data.entry",
+    "data.restore",
+    "estimates.build",
+    "estimates.send",
+    "estimates.view",
+    "export.bulk",
+    "field.clock",
+    "field.dailylog",
+    "field.oncall",
+    "field.photos",
+    "insurance.claims",
+    "jobs.close",
+    "jobs.create",
+    "jobs.edit",
+    "jobs.team.assign",
+    "jobs.view",
+    "leads.assign",
+    "leads.create",
+    "leads.delete",
+    "leads.inbox.settings",
+    "leads.lsa.rate",
+    "leads.reassign.area",
+    "leads.view",
+    "legacy.admin",
+    "legacy.fullaccess",
+    "maint.prices",
+    "maint.sell",
+    "marketing.edit",
+    "marketing.experiments",
+    "marketing.results",
+    "marketing.view",
+    "messages.customer",
+    "messages.route",
+    "mitigation.drying",
+    "money.accounting",
+    "money.bank",
+    "money.commissions.all",
+    "money.commissions.own",
+    "money.expenses",
+    "money.invoices",
+    "money.jobcosts",
+    "money.margins",
+    "notify.system",
+    "owners.manage",
+    "payroll.own",
+    "payroll.paychange",
+    "payroll.prepare",
+    "payroll.view.owner",
+    "phone.callorder",
+    "portal.access",
+    "portal.post",
+    "portal.publish",
+    "positions.manage",
+    "positions.owner_caps",
+    "pricing.edit",
+    "secrets.view",
+    "security.manage",
+    "settings.company",
+    "slots.manage",
+    "subs.manage",
+    "subs.taxids",
+    "subs.view",
+    "team.manage",
+    "team.view",
+    "training.manage",
+    "ui.desk",
+    "ui.field",
+    "viewas"
+   ],
+   "scope": {
+    "leads": "all",
+    "jobs": "all",
+    "money": "all",
+    "people": "all"
+   },
+   "slots_eligible": [
+    "owner1",
+    "owner2",
+    "owners",
+    "gm",
+    "lsa_rater",
+    "approvals.*"
+   ],
+   "acts_as": "Admin",
+   "today": "gc_staff.role admin + Owner 1/Owner 2 seat (owners.js) or OWNER_EMAILS; the tier, not a grantable position",
+   "tier": "owner",
+   "locked": true
+  },
+  {
+   "id": "executive",
+   "title": "Executive",
+   "department": "Executive",
+   "caps": [
+    "access.manage",
+    "approvals.admin",
+    "approvals.adspend",
+    "approvals.costs",
+    "approvals.customer",
+    "approvals.feed",
+    "approvals.marketing.stage2",
+    "approvals.payroll",
+    "approvals.pmstep",
+    "audit.view",
+    "automations.manage",
+    "bids.manage",
+    "comms.broadcast",
+    "customers.edit",
+    "customers.view",
+    "data.delete",
+    "data.entry",
+    "estimates.build",
+    "estimates.send",
+    "estimates.view",
+    "export.bulk",
+    "field.clock",
+    "field.dailylog",
+    "field.oncall",
+    "field.photos",
+    "insurance.claims",
+    "jobs.close",
+    "jobs.create",
+    "jobs.edit",
+    "jobs.team.assign",
+    "jobs.view",
+    "leads.assign",
+    "leads.create",
+    "leads.delete",
+    "leads.inbox.settings",
+    "leads.lsa.rate",
+    "leads.reassign.area",
+    "leads.view",
+    "legacy.admin",
+    "maint.prices",
+    "maint.sell",
+    "marketing.edit",
+    "marketing.experiments",
+    "marketing.results",
+    "marketing.view",
+    "messages.customer",
+    "messages.route",
+    "mitigation.drying",
+    "money.accounting",
+    "money.commissions.all",
+    "money.commissions.own",
+    "money.expenses",
+    "money.invoices",
+    "money.jobcosts",
+    "money.margins",
+    "notify.system",
+    "payroll.own",
+    "payroll.paychange",
+    "payroll.prepare",
+    "phone.callorder",
+    "portal.access",
+    "portal.post",
+    "portal.publish",
+    "positions.manage",
+    "pricing.edit",
+    "settings.company",
+    "slots.manage",
+    "subs.manage",
+    "subs.taxids",
+    "subs.view",
+    "team.manage",
+    "team.view",
+    "training.manage",
+    "ui.desk",
+    "ui.field",
+    "viewas"
+   ],
+   "scope": {
+    "leads": "all",
+    "jobs": "all",
+    "money": "all",
+    "people": "all"
+   },
+   "slots_eligible": [
+    "gm",
+    "owners",
+    "lsa_rater"
+   ],
+   "acts_as": "Admin",
+   "today": "being built on claude/exec: admin minus owner-only gates",
+   "locked": true
+  },
+  {
+   "id": "office_manager",
+   "title": "Office Manager",
+   "department": "Office",
+   "caps": [
+    "approvals.costs",
+    "approvals.customer",
+    "approvals.marketing.stage2",
+    "bids.manage",
+    "customers.edit",
+    "customers.view",
+    "estimates.build",
+    "estimates.send",
+    "estimates.view",
+    "field.clock",
+    "field.dailylog",
+    "field.photos",
+    "insurance.claims",
+    "jobs.close",
+    "jobs.create",
+    "jobs.edit",
+    "jobs.team.assign",
+    "jobs.view",
+    "leads.assign",
+    "leads.create",
+    "leads.lsa.rate",
+    "leads.view",
+    "legacy.fullaccess",
+    "maint.prices",
+    "maint.sell",
+    "marketing.edit",
+    "marketing.view",
+    "messages.customer",
+    "messages.route",
+    "mitigation.drying",
+    "money.accounting",
+    "money.bank",
+    "money.commissions.all",
+    "money.expenses",
+    "money.invoices",
+    "money.jobcosts",
+    "money.margins",
+    "payroll.own",
+    "payroll.prepare",
+    "portal.access",
+    "portal.post",
+    "portal.publish",
+    "pricing.edit",
+    "settings.company",
+    "subs.manage",
+    "subs.taxids",
+    "subs.view",
+    "team.view",
+    "training.manage",
+    "ui.desk",
+    "ui.field"
+   ],
+   "scope": {
+    "leads": "all",
+    "jobs": "all",
+    "money": "all",
+    "people": "all"
+   },
+   "slots_eligible": [
+    "office",
+    "approvals.customer",
+    "approvals.costs"
+   ],
+   "acts_as": "Office Manager",
+   "today": "profile office / role Office*; OFFICEFULL; gc_staff.payroll=true"
+  },
+  {
+   "id": "office",
+   "title": "Office",
+   "department": "Office",
+   "caps": [
+    "approvals.costs",
+    "approvals.customer",
+    "approvals.marketing.stage2",
+    "bids.manage",
+    "customers.edit",
+    "customers.view",
+    "estimates.build",
+    "estimates.send",
+    "estimates.view",
+    "field.clock",
+    "field.dailylog",
+    "field.photos",
+    "insurance.claims",
+    "jobs.close",
+    "jobs.create",
+    "jobs.edit",
+    "jobs.team.assign",
+    "jobs.view",
+    "leads.assign",
+    "leads.create",
+    "leads.lsa.rate",
+    "leads.view",
+    "legacy.fullaccess",
+    "maint.prices",
+    "maint.sell",
+    "marketing.edit",
+    "marketing.view",
+    "messages.customer",
+    "messages.route",
+    "mitigation.drying",
+    "money.accounting",
+    "money.bank",
+    "money.commissions.all",
+    "money.expenses",
+    "money.invoices",
+    "money.jobcosts",
+    "money.margins",
+    "payroll.own",
+    "portal.access",
+    "portal.post",
+    "portal.publish",
+    "pricing.edit",
+    "settings.company",
+    "subs.manage",
+    "subs.taxids",
+    "subs.view",
+    "team.view",
+    "training.manage",
+    "ui.desk",
+    "ui.field"
+   ],
+   "scope": {
+    "leads": "all",
+    "jobs": "all",
+    "money": "all",
+    "people": "all"
+   },
+   "slots_eligible": [
+    "office",
+    "approvals.customer",
+    "approvals.costs"
+   ],
+   "acts_as": "Office",
+   "today": "same as Office Manager without payroll unless the payroll flag is set (data, not title)"
+  },
+  {
+   "id": "pm",
+   "title": "Project Manager",
+   "department": "Operations",
+   "caps": [
+    "approvals.pmstep",
+    "customers.edit",
+    "customers.view",
+    "estimates.build",
+    "estimates.send",
+    "estimates.view",
+    "field.clock",
+    "field.dailylog",
+    "field.photos",
+    "insurance.claims",
+    "jobs.close",
+    "jobs.create",
+    "jobs.edit",
+    "jobs.view",
+    "leads.create",
+    "leads.view",
+    "maint.sell",
+    "messages.customer",
+    "messages.route",
+    "money.commissions.own",
+    "money.expenses",
+    "money.jobcosts",
+    "payroll.own",
+    "portal.post",
+    "subs.view",
+    "ui.desk",
+    "ui.field"
+   ],
+   "scope": {
+    "leads": "own",
+    "jobs": "own",
+    "money": "own",
+    "people": "own"
+   },
+   "slots_eligible": [
+    "senior_pm",
+    "lsa_default_pm"
+   ],
+   "acts_as": "Project Manager",
+   "today": "role Project Manager / profile pm; gets assigned leads, PM step"
+  },
+  {
+   "id": "senior_pm",
+   "title": "Senior Project Manager",
+   "department": "Operations",
+   "caps": [
+    "approvals.pmstep",
+    "customers.edit",
+    "customers.view",
+    "estimates.build",
+    "estimates.send",
+    "estimates.view",
+    "field.clock",
+    "field.dailylog",
+    "field.photos",
+    "insurance.claims",
+    "jobs.close",
+    "jobs.create",
+    "jobs.edit",
+    "jobs.team.assign",
+    "jobs.view",
+    "leads.create",
+    "leads.reassign.area",
+    "leads.view",
+    "maint.sell",
+    "messages.customer",
+    "messages.route",
+    "money.commissions.own",
+    "money.expenses",
+    "money.jobcosts",
+    "payroll.own",
+    "portal.post",
+    "subs.view",
+    "ui.desk",
+    "ui.field"
+   ],
+   "scope": {
+    "leads": "team",
+    "jobs": "team",
+    "money": "team",
+    "people": "team"
+   },
+   "slots_eligible": [
+    "senior_pm"
+   ],
+   "acts_as": "Project Manager",
+   "today": "PM + gc_senior_pm seat: unmapped CompanyCam jobs, PM-less notices, departed PM jobs, bought-lead first mail"
+  },
+  {
+   "id": "apm",
+   "title": "Assistant PM",
+   "department": "Operations",
+   "caps": [
+    "customers.edit",
+    "customers.view",
+    "estimates.build",
+    "estimates.view",
+    "field.clock",
+    "field.dailylog",
+    "field.photos",
+    "insurance.claims",
+    "jobs.create",
+    "jobs.edit",
+    "jobs.view",
+    "leads.create",
+    "leads.view",
+    "maint.sell",
+    "messages.customer",
+    "messages.route",
+    "money.expenses",
+    "money.jobcosts",
+    "payroll.own",
+    "portal.post",
+    "subs.view",
+    "ui.desk",
+    "ui.field"
+   ],
+   "scope": {
+    "leads": "own",
+    "jobs": "team",
+    "money": "own",
+    "people": "own"
+   },
+   "slots_eligible": [],
+   "acts_as": "Project Manager",
+   "today": "profile apm; jobs of PMs they assist (assistsPm) + jobs where apm=me; approves only if apmCanApprove"
+  },
+  {
+   "id": "estimator",
+   "title": "Estimator",
+   "department": "Sales",
+   "caps": [
+    "bids.manage",
+    "customers.edit",
+    "customers.view",
+    "estimates.build",
+    "estimates.send",
+    "estimates.view",
+    "field.clock",
+    "field.photos",
+    "jobs.create",
+    "jobs.view",
+    "leads.create",
+    "leads.view",
+    "messages.customer",
+    "messages.route",
+    "money.commissions.own",
+    "money.expenses",
+    "payroll.own",
+    "subs.view",
+    "ui.desk",
+    "ui.field"
+   ],
+   "scope": {
+    "leads": "own",
+    "jobs": "own",
+    "money": "own",
+    "people": "own"
+   },
+   "slots_eligible": [
+    "senior_estimator"
+   ],
+   "acts_as": "Estimator",
+   "today": "profile estimator; tailored menu (Estimate Builder); no lead e-mails by default; never payroll"
+  },
+  {
+   "id": "senior_estimator",
+   "title": "Senior Estimator",
+   "department": "Sales",
+   "caps": [
+    "bids.manage",
+    "customers.edit",
+    "customers.view",
+    "estimates.build",
+    "estimates.send",
+    "estimates.view",
+    "field.clock",
+    "field.photos",
+    "jobs.create",
+    "jobs.view",
+    "leads.create",
+    "leads.inbox.settings",
+    "leads.reassign.area",
+    "leads.view",
+    "messages.customer",
+    "messages.route",
+    "money.commissions.own",
+    "money.expenses",
+    "payroll.own",
+    "subs.view",
+    "ui.desk",
+    "ui.field"
+   ],
+   "scope": {
+    "leads": "team",
+    "jobs": "own",
+    "money": "own",
+    "people": "own"
+   },
+   "slots_eligible": [
+    "senior_estimator"
+   ],
+   "acts_as": "Estimator",
+   "today": "estimator.js: the one estimator, or the Leads ⚙ setting; owns commercial / government bids"
+  },
+  {
+   "id": "insurance_pm",
+   "title": "Insurance Restoration PM",
+   "department": "Restoration",
+   "caps": [
+    "approvals.pmstep",
+    "customers.edit",
+    "customers.view",
+    "estimates.build",
+    "estimates.send",
+    "estimates.view",
+    "field.clock",
+    "field.dailylog",
+    "field.photos",
+    "insurance.claims",
+    "jobs.close",
+    "jobs.create",
+    "jobs.edit",
+    "jobs.view",
+    "leads.create",
+    "leads.view",
+    "maint.sell",
+    "messages.customer",
+    "messages.route",
+    "mitigation.drying",
+    "money.commissions.own",
+    "money.expenses",
+    "money.jobcosts",
+    "payroll.own",
+    "portal.post",
+    "subs.view",
+    "ui.desk",
+    "ui.field"
+   ],
+   "scope": {
+    "leads": "own",
+    "jobs": "own",
+    "money": "own",
+    "people": "own"
+   },
+   "slots_eligible": [
+    "senior_insurance_pm"
+   ],
+   "acts_as": "Insurance",
+   "today": "profile insurance; 🛡️ Insurance claims home"
+  },
+  {
+   "id": "senior_insurance_pm",
+   "title": "Senior Insurance PM",
+   "department": "Restoration",
+   "caps": [
+    "approvals.pmstep",
+    "customers.edit",
+    "customers.view",
+    "estimates.build",
+    "estimates.send",
+    "estimates.view",
+    "field.clock",
+    "field.dailylog",
+    "field.photos",
+    "insurance.claims",
+    "jobs.close",
+    "jobs.create",
+    "jobs.edit",
+    "jobs.view",
+    "leads.create",
+    "leads.reassign.area",
+    "leads.view",
+    "maint.sell",
+    "messages.customer",
+    "messages.route",
+    "mitigation.drying",
+    "money.commissions.own",
+    "money.expenses",
+    "money.jobcosts",
+    "payroll.own",
+    "portal.post",
+    "subs.view",
+    "ui.desk",
+    "ui.field"
+   ],
+   "scope": {
+    "leads": "team",
+    "jobs": "team",
+    "money": "own",
+    "people": "own"
+   },
+   "slots_eligible": [
+    "senior_insurance_pm",
+    "senior_roofing_pm"
+   ],
+   "acts_as": "Insurance",
+   "today": "gc_team_settings.leadRoles.insurancePm: water / fire / storm / claims leads + insurance programs"
+  },
+  {
+   "id": "mitigation_manager",
+   "title": "Mitigation Manager",
+   "department": "Restoration",
+   "caps": [
+    "customers.view",
+    "estimates.build",
+    "estimates.view",
+    "field.clock",
+    "field.dailylog",
+    "field.oncall",
+    "field.photos",
+    "insurance.claims",
+    "jobs.edit",
+    "jobs.view",
+    "leads.create",
+    "leads.view",
+    "messages.customer",
+    "messages.route",
+    "mitigation.drying",
+    "money.expenses",
+    "money.jobcosts",
+    "payroll.own",
+    "subs.view",
+    "ui.desk",
+    "ui.field"
+   ],
+   "scope": {
+    "leads": "own",
+    "jobs": "company",
+    "money": "own",
+    "people": "team"
+   },
+   "slots_eligible": [
+    "mitigation_manager",
+    "oncall"
+   ],
+   "acts_as": "Mitigation",
+   "today": "profile mitigation; emergency.js mitigationMgrs (title says mitig + manag); night call order"
+  },
+  {
+   "id": "superintendent",
+   "title": "Superintendent",
+   "department": "Field",
+   "caps": [
+    "customers.view",
+    "field.clock",
+    "field.dailylog",
+    "field.photos",
+    "jobs.edit",
+    "jobs.view",
+    "leads.create",
+    "messages.customer",
+    "messages.route",
+    "money.expenses",
+    "payroll.own",
+    "portal.post",
+    "subs.view",
+    "ui.desk",
+    "ui.field"
+   ],
+   "scope": {
+    "leads": "own",
+    "jobs": "own",
+    "money": "own",
+    "people": "own"
+   },
+   "slots_eligible": [
+    "oncall"
+   ],
+   "acts_as": "Superintendent",
+   "today": "profile super; Site Book; jobs where superintendent=me"
+  },
+  {
+   "id": "field_supervisor",
+   "title": "Field Supervisor / Crew Lead",
+   "department": "Field",
+   "caps": [
+    "customers.view",
+    "field.clock",
+    "field.dailylog",
+    "field.oncall",
+    "field.photos",
+    "jobs.view",
+    "leads.create",
+    "messages.customer",
+    "messages.route",
+    "money.expenses",
+    "payroll.own",
+    "ui.desk",
+    "ui.field"
+   ],
+   "scope": {
+    "leads": "own",
+    "jobs": "own",
+    "money": "own",
+    "people": "own"
+   },
+   "slots_eligible": [
+    "oncall"
+   ],
+   "acts_as": "Field Supervisor",
+   "today": "profile field; GrayCo Field first"
+  },
+  {
+   "id": "field_tech",
+   "title": "Field Technician / Laborer",
+   "department": "Field",
+   "caps": [
+    "field.clock",
+    "field.oncall",
+    "field.photos",
+    "jobs.view",
+    "messages.route",
+    "payroll.own",
+    "ui.field"
+   ],
+   "scope": {
+    "leads": "own",
+    "jobs": "own",
+    "money": "own",
+    "people": "own"
+   },
+   "slots_eligible": [
+    "oncall"
+   ],
+   "acts_as": "Field Supervisor",
+   "today": "hiring-packet roles mit_tech / laborer; field only"
+  },
+  {
+   "id": "env_tech",
+   "title": "Environmental Technician",
+   "department": "Field",
+   "caps": [
+    "field.clock",
+    "field.dailylog",
+    "field.photos",
+    "jobs.view",
+    "messages.route",
+    "payroll.own",
+    "ui.field"
+   ],
+   "scope": {
+    "leads": "own",
+    "jobs": "own",
+    "money": "own",
+    "people": "own"
+   },
+   "slots_eligible": [],
+   "acts_as": "Field Supervisor",
+   "today": "hiring-packet env_tech; Environmental company by default",
+   "company": "environmental"
+  },
+  {
+   "id": "marketing_manager",
+   "title": "Marketing Manager",
+   "department": "Marketing",
+   "caps": [
+    "approvals.marketing.stage2",
+    "leads.lsa.rate",
+    "marketing.edit",
+    "marketing.experiments",
+    "marketing.results",
+    "marketing.view",
+    "ui.desk",
+    "ui.field"
+   ],
+   "scope": {
+    "leads": "own",
+    "jobs": "own",
+    "money": "own",
+    "people": "own"
+   },
+   "slots_eligible": [
+    "lsa_rater"
+   ],
+   "acts_as": "Marketing Manager",
+   "today": "profile marketing, ALWAYS active=false (restricted audience), server-redacted (soc.js / mm.js); sold values + stage-2 by gc_mkt_admin",
+   "audience": "restricted"
+  }
+ ],
+ "slots": [
+  {
+   "id": "owner1",
+   "label": "Owner 1",
+   "kind": "one",
+   "eligible": "tier owner",
+   "today": "gc_owner_roles.owner1, else Employee title \"Owner 1\"; owners.js / _gcRoleHolders"
+  },
+  {
+   "id": "owner2",
+   "label": "Owner 2",
+   "kind": "one",
+   "eligible": "tier owner",
+   "today": "gc_owner_roles.owner2"
+  },
+  {
+   "id": "owners",
+   "label": "The owners (alerts)",
+   "kind": "group",
+   "eligible": "tier owner",
+   "today": "owners.everyone(): Owner 1+2, else every active admin"
+  },
+  {
+   "id": "gm",
+   "label": "General Manager (call order)",
+   "kind": "one",
+   "eligible": "positions.manage or legacy.admin",
+   "today": "callorder slot gm (person)"
+  },
+  {
+   "id": "office",
+   "label": "Office line / office inbox",
+   "kind": "group",
+   "eligible": "approvals.customer",
+   "today": "callorder slot office (company phone); emergency.officeOf; msgroute"
+  },
+  {
+   "id": "senior_pm",
+   "label": "Senior PM / Lead PM",
+   "kind": "one",
+   "eligible": "approvals.pmstep",
+   "today": "gc_senior_pm; callorder kind senior; fallback every active PM then admins"
+  },
+  {
+   "id": "senior_estimator",
+   "label": "Senior Estimator",
+   "kind": "one",
+   "eligible": "estimates.build + bids.manage",
+   "today": "estimator.js: only estimator, else gc_lead_inbox_settings.estimator, else admins"
+  },
+  {
+   "id": "senior_insurance_pm",
+   "label": "Senior Insurance PM",
+   "kind": "one",
+   "eligible": "insurance.claims",
+   "today": "gc_team_settings.leadRoles.insurancePm"
+  },
+  {
+   "id": "senior_roofing_pm",
+   "label": "Senior Roofing PM",
+   "kind": "one",
+   "eligible": "approvals.pmstep",
+   "today": "gc_team_settings.leadRoles.roofingMgr (+ coAssignee on roof bids / storm roofs)"
+  },
+  {
+   "id": "mitigation_manager",
+   "label": "Mitigation Manager",
+   "kind": "group",
+   "eligible": "mitigation.drying",
+   "today": "emergency.mitigationMgrs (title regex); night call order kind mitigation"
+  },
+  {
+   "id": "oncall",
+   "label": "On call this week",
+   "kind": "rota",
+   "eligible": "field.oncall",
+   "today": "💧 Mitigation → 📟 On call; callorder kind oncall"
+  },
+  {
+   "id": "lsa_rater",
+   "label": "Google LSA rater",
+   "kind": "group",
+   "eligible": "leads.lsa.rate",
+   "today": "smsalert.lsaMark (admin / office / marketing); claude/lsamm is changing this"
+  },
+  {
+   "id": "lsa_default_pm",
+   "label": "Default PM for LSA leads",
+   "kind": "one",
+   "eligible": "approvals.pmstep",
+   "today": "smsalert lsaDefaultPm (admin sets)"
+  },
+  {
+   "id": "apm_assists",
+   "label": "APM assists PM (relation)",
+   "kind": "relation",
+   "eligible": "position apm",
+   "today": "users[].assistsPm"
+  }
+ ],
+ "notifications": {
+  "kinds": [
+   "assigned",
+   "newAll",
+   "bids",
+   "resi",
+   "lsa",
+   "emerg",
+   "cust",
+   "subs",
+   "missed",
+   "approvals",
+   "routed",
+   "system"
+  ],
+  "today": "notifyprefs.roleOf(role/title/profile regex) → defaults; becomes position.notify_defaults"
+ }
+}
