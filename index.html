@@ -49855,7 +49855,10 @@ function close(){ overlay.classList.remove('visible'); }
 
 function open(pid, projName, po, client, pm){
   _ctx = {pid:pid, projName:projName, po:po, client:client, pm:pm};
-  var box = document.getElementById('gc-addco-box');
+  /* JOBBTNS: its own box — the ‹ Back helper may have taken the form off the page (the page lookup then gave null) */
+  var box = overlay.querySelector('#gc-addco-box');
+  if(!box){ overlay.innerHTML = '<div id="gc-addco-box"></div>'; box = overlay.firstChild; }
+  if(!overlay.isConnected) document.body.appendChild(overlay);
   box.innerHTML = [
     '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:18px;">',
       '<div>',
@@ -76266,6 +76269,8 @@ window._gcApproveInvoice = function(invId, who, isAdmin){
     ov.style.cssText='position:fixed;inset:0;z-index:100002;background:rgba(6,12,20,0.92);display:flex;align-items:flex-start;justify-content:center;padding:16px;overflow-y:auto;-webkit-overflow-scrolling:touch;font-family:Inter,-apple-system,sans-serif;';
     var card=document.createElement('div');
     card.style.cssText='background:#0f2440;width:100%;max-width:560px;border-radius:16px;padding:20px;margin-top:20px;';
+    /* JOBBTNS */ Array.prototype.forEach.call(document.querySelectorAll('[data-gc-fprog]'), function(o){ try{ o.remove(); }catch(_e){} });   /* an earlier copy left under the Home: its ids would take this one's buttons */
+    ov.setAttribute('data-gc-fprog','1');
     ov.appendChild(card); document.body.appendChild(ov);
     ov.onclick=function(e){ if(e.target===ov) ov.remove(); };
 
@@ -78919,7 +78924,8 @@ window._gcApproveInvoice = function(invId, who, isAdmin){
     var cphone=job.clientPhone||job.customerPhone||job.phone||'';
     var cemail=job.clientEmail||job.customerEmail||job.email||'';
 
-    var ov=document.createElement('div');
+    /* JOBBTNS */ Array.prototype.forEach.call(document.querySelectorAll('[data-gc-jprof]'), function(o){ try{ o.remove(); }catch(_e){} });   /* an earlier copy left under the Home: its ids would take this one's buttons */
+    var ov=document.createElement('div'); ov.setAttribute('data-gc-jprof','1');
     ov.style.cssText='position:fixed;inset:0;z-index:100006;background:rgba(6,12,20,0.93);display:flex;align-items:flex-start;justify-content:center;padding:16px;overflow-y:auto;-webkit-overflow-scrolling:touch;font-family:Inter,-apple-system,sans-serif;';
     var card=document.createElement('div');
     card.style.cssText='background:#0f2440;width:100%;max-width:520px;border-radius:16px;padding:22px;margin-top:16px;';
@@ -79009,7 +79015,8 @@ window._gcApproveInvoice = function(invId, who, isAdmin){
     });
     // Call / Email the lead
     var callBtn=document.getElementById('_jpCall');
-    if(callBtn) callBtn.onclick=function(){ window.location.href='tel:'+cphone.replace(/[^0-9+]/g,''); };
+    function _jbLink(u){ /* JOBBTNS: a real link tap (the installed app hands tel: / sms: to the phone) */ var a=document.createElement('a'); a.href=u; a.style.display='none'; document.body.appendChild(a); try{ a.click(); }finally{ a.remove(); } }
+    if(callBtn) callBtn.onclick=function(){ _jbLink('tel:'+cphone.replace(/[^0-9+]/g,'')); };
     var emailBtn=document.getElementById('_jpEmail');
     if(emailBtn) emailBtn.onclick=function(){
       var subj='GrayCo \u2014 '+name; var body='Hi'+(client?(' '+window.gcGreetName.hi(job)):'')+',\n\n';
@@ -79031,7 +79038,7 @@ window._gcApproveInvoice = function(invId, who, isAdmin){
       var ub=document.getElementById('_jpUpdateSave');
       ub.onclick=function(){
         var t=document.getElementById('_jpUpdateText').value.trim();
-        if(!t){ return; }
+        if(!t){ /* JOBBTNS: say so, in the page */ var bx=document.getElementById('_jpUpdateText'); if(bx){ bx.style.borderColor='#f59e0b'; bx.placeholder='Type the update here first, then tap Post Update.'; try{ bx.focus(); }catch(_e){} } var hn=document.getElementById('_jpUpdateHint'); if(!hn){ hn=document.createElement('div'); hn.id='_jpUpdateHint'; hn.setAttribute('role','status'); hn.style.cssText='color:#fbbf24;font-size:12px;margin-top:6px;'; ub.parentNode.insertBefore(hn, ub.nextSibling); } hn.textContent='Type the update first.'; return; }
         var me=''; try{ me=localStorage.getItem('grayco_user')||''; }catch(e){}
         var u={text:t, by:me, at:new Date().toISOString()};
         if(window._setProjects){ window._setProjects(function(list){ return (list||[]).map(function(pp){ if(pp&&pp.id===job.id){ var arr=(pp.updates||[]).slice(); arr.unshift(u); return Object.assign({},pp,{updates:arr}); } return pp; }); }); }
@@ -79215,7 +79222,7 @@ window._gcApproveInvoice = function(invId, who, isAdmin){
     var ta=document.getElementById('_jpTextAddr');
     if(ta) ta.onclick=function(){
       var msg='GrayCo job: '+name+(po?(' (PO '+po+')'):'')+'\n'+addr;
-      window.location.href='sms:'+(/(iPhone|iPad|Macintosh)/.test(navigator.userAgent)?'&':'?')+'body='+encodeURIComponent(msg);
+      _jbLink('sms:'+(/(iPhone|iPad|Macintosh)/.test(navigator.userAgent)?'&':'?')+'body='+encodeURIComponent(msg));   /* JOBBTNS */
     };
     var ma=document.getElementById('_jpMapAddr');
     if(ma) ma.onclick=function(){ if(addr) window.open('https://maps.google.com/?q='+encodeURIComponent(addr),'_blank'); else alert('No address on this job.'); };
