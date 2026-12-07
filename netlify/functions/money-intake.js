@@ -72,7 +72,9 @@ function low(v){ return s(v).toLowerCase(); }
 function num(v){
   if (v == null || v === '') return null;
   if (typeof v === 'number') return isFinite(v) ? v : null;
-  const n = parseFloat(String(v).replace(/[$,\s]/g, ''));
+  const t = String(v).replace(/[$,\s]/g, '');
+  if (!/^[-+]?(\d+(\.\d*)?|\.\d+)$/.test(t)) return null;   /* "12abc", "1.2.3", "5-" are not amounts: flagged for a person, never half-read */
+  const n = parseFloat(t);
   return isFinite(n) ? n : null;
 }
 function J(code, body, extra){

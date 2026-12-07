@@ -440,6 +440,8 @@ function signedCopyPdf(o){
     : 'I accept this ' + o.label.toLowerCase() + ' for the work and the price shown above, and I authorize GrayCo Construction Services to schedule and do the work. I understand a change to the scope or the price needs a signed change order.' });
   b.push({ t: 'p', text: 'Warranty: 5 years on roofing and insurance work, 1 year on all other work, from substantial completion, as stated on the warranty certificate.', size: 9, muted: true });
   if (o.esign) b.push({ t: 'p', text: 'Electronic records: the signer agreed to do business electronically (E-SIGN / UETA disclosure, version ' + (o.esign.version || '') + ') before signing.', size: 9, muted: true });   /* LEGAL2-patch */
+  if (o.acks && o.acks.op) b.push({ t: 'p', text: '[X]  The signer acknowledged the Cancellation / Overhead & Profit (Liquidated Damages) paragraph.', size: 9 });   /* patch RISKTESTS */
+  if (o.acks && o.acks.emergencyPay) b.push({ t: 'p', text: '[X]  The signer acknowledged the Emergency and mitigation services payment paragraph: they are responsible for payment for emergency and mitigation services GrayCo performs, regardless of insurance coverage or the outcome of the claim.', size: 9 });
   if (o.cancel) b.push({ t: 'p', text: 'Notice of Cancellation: the signer confirmed receiving the Notice of Cancellation (' + o.cancel.state + ') and the explanation of the right to cancel. Form rev. 10/26/2026.', size: 9, muted: true });
   if (o.sms || o.smsM) {   /* patch SMSCONSENT + SMSC2: two separate boxes, each shown ticked or not */
     const SCx = require('./_lib/smsconsent.js'), so = o.sms || o.smsM;
@@ -494,6 +496,12 @@ async function sign(event, pid, body){
     const rp = rv[s(r.id)];
     if (rp && rp.state === 'replaced') return { status: 409, out: { ok: false, replaced: true, to: rp.to ? { id: s(rp.to.id), doc: rp.to.doc === true } : null, error: 'This document was replaced — open the new one.' } };
   }
+  /* patch RISKTESTS: the Work Authorization and the Direction to Pay carry their own acknowledgements (portal.html OWNER4 / OPCLAUSE) —
+     checked here too, and kept with the signature and on the signed copy (a page that did not send them cannot sign) */
+  const isDtp = /direction to pay/i.test(s(r.title)) || /^dtp_/.test(s(r.refId)), isWa = /work authori[sz]ation/i.test(s(r.title)) || /^workauth_/.test(s(r.refId));
+  if ((isDtp || isWa) && body.emergencyPayAck !== true) return { status: 400, out: { ok: false, error: 'Please tick the box to acknowledge the Emergency and mitigation services payment paragraph (refresh the page if you do not see it).' } };
+  if (isDtp && body.opAck !== true) return { status: 400, out: { ok: false, error: 'Please tick the box to acknowledge the Cancellation / Overhead & Profit paragraph (refresh the page if you do not see it).' } };
+  const acks = isDtp || isWa ? Object.assign({ emergencyPay: true }, isDtp ? { op: true } : {}) : null;
   /* patch SDS: a paper with products — an answer (Approve = yes / Do not use = no) for EVERY product, and the sensitivities note */
   const chs = arr(r.choices); let picks = null, sens = '';
   if (chs.length) {
@@ -519,12 +527,13 @@ async function sign(event, pid, body){
   const T = scrubber(p), ip = ipOf(event), at = new Date().toISOString(), sigId = 'ps_' + Date.now().toString(36) + crypto.randomBytes(4).toString('hex');
   const label = KINDS[r.kind] || 'Document', customer = s(p.client || p.clientName || p.customer) || name;
   const pdf = signedCopyPdf({ kind: r.kind, label: label, job: T(p.name), address: s(p.address), po: s(p.autoPO || p.po), customer: customer, title: T(r.title), lines: arr(r.lines).map(function(y){ return { l: T(y.l), r: T(y.r) }; }),
-    amount: r.amount, docName: T(r.docName), name: name, strokes: cs.strokes, at: at, ip: ip, ref: sigId, sms: smsC, smsM: smsM, esign: esignC, cancel: cancelC,
+    amount: r.amount, docName: T(r.docName), name: name, strokes: cs.strokes, at: at, ip: ip, ref: sigId, sms: smsC, smsM: smsM, esign: esignC, cancel: cancelC, acks: acks,
     choices: chs.map(function(c){ return { id: s(c.id), n: T(c.n), u: T(c.u) }; }), picks: picks, sens: sens });   /* patch SDS */
   const docRef = await uploadPdf(pdf);
   const docName = 'Signed ' + label.toLowerCase() + ' — ' + clip(T(r.title), 60).replace(/[\\/:*?"<>|]+/g, '-') + ' — ' + at.slice(0, 10) + '.pdf';
   const signedRec = { name: name, at: at, ip: clip(ip, 60), ua: clip(gcHeader(event, 'user-agent'), 160), drawn: cs.strokes.length > 0, docRef: docRef, docName: docName, sigId: sigId };
   signedRec.esign = esignC; if (cancelC) signedRec.cancelNotice = cancelC;   /* LEGAL2-patch */
+  if (acks) signedRec.acks = acks;   /* patch RISKTESTS */
   if (smsC) signedRec.smsConsent = smsC;   /* patch SMSCONSENT */
   if (smsM) signedRec.smsMarketing = smsM;   /* patch SMSC2 */
   if (picks) { signedRec.picks = picks; signedRec.sens = sens; }   /* patch SDS */
