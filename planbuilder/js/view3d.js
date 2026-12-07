@@ -13,6 +13,7 @@ import { StudioScene } from './studio3d.js';
 import { buildFixture, fixtureKind, porcelain, roundedBox, sweepRoundedBoxes } from './fixtures3d.js';
 import { buildStorefront, buildSite, buildRTUs, contactShadow, floorAO, noisyBall } from './dress3d.js';
 import { frontOf } from './dress.js';
+import { applyLayers } from './layers.js';
 
 // How much the device can draw: 'high' (desktop GPU) or 'low' (phones, tablets, software rendering).
 // localStorage pb.quality = 'high' / 'low' overrides.
@@ -301,7 +302,7 @@ export class View3D {
     if (this._anim) this.stopBuild();
     this.root.traverse(o => { if (o.geometry && !o.geometry.userData.keepGeo) o.geometry.dispose(); });   // shared tree / shrub shapes are kept
     sweepRoundedBoxes();   // rounded boxes the last build did not use
-    this.root.clear();
+    this.root.clear(); this._sysLayer = null;
     const real = this._applyLook();
     this._com = /^commercial/.test(P.type);
     if (this.opts.studio) {   // Studio: the construction systems instead of the finished house
@@ -331,26 +332,32 @@ export class View3D {
     if (!this.opts.holo) {
       const L0 = P.levels[0], g0 = this.root.children.find(c => c.userData.levelId === L0.id);
       if (g0 && this.opts.phaseView !== 'before') {
+        const n0 = g0.children.length;
         const SF = buildStorefront(this, P, L0, g0);
+        g0.children.slice(n0).forEach(c => { if (!c.userData.L3 && !c.userData.pick) c.userData.L3 = 'walls'; });
         if (this._com && this.opts.showRoof && !this.opts.cutaway) {
           const flat = P.roofs.find(r => r.style === 'flat' && r.levelId === L0.id);
           const bx = flat ? { x: flat.x, y: flat.y, w: flat.w, h: flat.d } : SF && SF.parapetOwn ? SF.F.box : null;
-          if (bx && flat) this.root.add(buildRTUs(this, bx, L0.elevation + L0.height + 0.8));
+          if (bx && flat) { const rtu = buildRTUs(this, bx, L0.elevation + L0.height + 0.8); rtu.userData.L3 = 'mep'; this.root.add(rtu); }
         }
       }
       const pts0 = []; L0.walls.forEach(w => pts0.push(w.a, w.b));
       if (pts0.length) this.root.add(contactShadow(bbox(pts0), -FLOOR_DEPTH + 0.012));
-      if (real && this.opts.phaseView !== 'before') { const site = buildSite(this, P); if (site) this.root.add(site); }
+      if (real && this.opts.phaseView !== 'before') { const site = buildSite(this, P); if (site) { site.userData.L3 = 'site'; this.root.add(site); } }
     }
     if (this.app.water3d && !this.opts.holo) this.app.water3d(this);   // water / fire damage marking and the drying log
     if (this.app.planLayers3D && !this.opts.holo) { const lg = this.app.planLayers3D(); if (lg) this.root.add(lg); }   // plan-set layers (planset.js)
     if (this.opts.highlightNew || this.opts.damage) this._markRoofs();
     if (this.opts.holo) this._holoize();
+    try { applyLayers(this); } catch (e) { console.warn(e); }   // layers: show / hide / see-through / X-ray (layers.js)
     this._fitShadowsToModel();
     if (this._sel) this.setSelection(this._sel, true);
     if (this.walk) this._walkPrep();
     this.render();
   }
+
+  // Layers changed (layers.js): show / hide / fade the pieces in place, no rebuild.
+  layersChanged() { if (this.opts.studio) return; applyLayers(this); this.render(); }
 
   // ---- phases: Before = existing + what gets torn out; After = existing + new work ----
   showPhase(o) {
@@ -424,6 +431,7 @@ export class View3D {
       const b = bbox(pts), pad = 0.35;
       const slab = new THREE.Mesh(new THREE.BoxGeometry(b.w + pad * 2, FLOOR_DEPTH, b.h + pad * 2), this.mat('#b9b5ab'));
       slab.position.set(b.x + b.w / 2, -FLOOR_DEPTH / 2, b.y + b.h / 2); slab.receiveShadow = true; slab.castShadow = true;
+      slab.userData.L3 = 'found'; slab.userData.xshell = true;
       g.add(tag(slab, 0, 'grow'));
     }
     // floors
@@ -438,8 +446,9 @@ export class View3D {
       // outside areas sit on the ground (first level only); rooms sit on the slab
       mesh.position.y = r.outdoor ? (level.elevation > 0 ? 0.02 : -FLOOR_DEPTH + 0.03 + (/deck/i.test(r.name) ? 0.5 : 0)) : 0.02;
       mesh.userData.pick = { kind: 'room', id: r.id, levelId: level.id };
+      if (r.outdoor) mesh.userData.L3 = 'site';
       g.add(tag(mesh, r.outdoor ? 0 : 1, 'rise'));
-      if (r.outdoor) this._outdoorExtras(r, mesh, g, level);
+      if (r.outdoor) { const n0 = g.children.length; this._outdoorExtras(r, mesh, g, level); g.children.slice(n0).forEach(c => { c.userData.L3 = 'site'; }); }
       else { g.add(floorAO(r.points, 0.035)); if (r.baseboard !== false && !this.opts.holo) this._baseboards(r, level, g, cut); }
       if (this.opts.ceilings && !cut && !r.outdoor) {
         const cg = geo.clone(); const cm = new THREE.Mesh(cg, this.productMat(r.ceilingId || s.ceilingFinishId, '#fafafa', 2, { side: THREE.BackSide }));
@@ -492,6 +501,8 @@ export class View3D {
     });
     // placed products
     level.items.forEach(it => this.buildItem(it, g, level));
+    // what is left untagged in a level (floor shading, baseboards, ceilings and their lights) is a finish
+    g.children.forEach(c => { if (!c.userData.L3 && !c.userData.pick) c.userData.L3 = 'finish'; });
   }
   _tag(o, step, kind) { o.userData.build = { stage: (this._stage || 0) + step, kind }; return o; }
 
@@ -781,7 +792,7 @@ export class View3D {
     const apply = (o, p) => {
       const a = o.userData.anim, k = o.userData.build.kind;
       if (p <= 0) { o.visible = false; return; }
-      o.visible = true;
+      o.visible = !o.userData._lhide;   // a layer turned off stays off
       if (k === 'grow') { const e = Math.max(0.001, ease(p)); o.scale.y = a.scale.y * e; o.position.y = a.pos.y - a.h / 2 + (a.h * e) / 2; }
       else if (k === 'rise') { o.position.y = a.pos.y - 0.8 * (1 - ease(p)); }
       else if (k === 'pop') { const e = Math.max(0.001, back(p)); o.scale.set(a.scale.x * e, a.scale.y * e, a.scale.z * e); }
@@ -812,7 +823,7 @@ export class View3D {
   stopBuild() {
     const anim = this._anim; if (!anim) return;
     anim.done = true; this._anim = null;
-    anim.items.forEach(o => { const a = o.userData.anim; if (!a) return; o.visible = true; o.position.copy(a.pos); o.scale.copy(a.scale); });
+    anim.items.forEach(o => { const a = o.userData.anim; if (!a) return; o.visible = !o.userData._lhide; o.position.copy(a.pos); o.scale.copy(a.scale); });
     if (this._skip) this.renderer.domElement.removeEventListener('pointerdown', this._skip);
     this.controls.enabled = !this.walk;
     this.controls.update();
@@ -996,7 +1007,7 @@ export class View3D {
 
   // ---------- pointer: click to select, drag the selected piece to move it, walk-mode look / glide ----------
   _ndc(e) { const r = this.renderer.domElement.getBoundingClientRect(); return new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1); }
-  _hits(e) { this.ray.setFromCamera(this._ndc(e), this.camera); return this.ray.intersectObjects(this.root.children, true).filter(h => h.object.userData.pick && h.object.visible); }
+  _hits(e) { this.ray.setFromCamera(this._ndc(e), this.camera); const shown = o => { for (let p = o; p && p !== this.root; p = p.parent) if (!p.visible) return false; return true; }; return this.ray.intersectObjects(this.root.children, true).filter(h => h.object.userData.pick && shown(h.object)); }
   _floorPoint(e, y) { this.ray.setFromCamera(this._ndc(e), this.camera); const p = new THREE.Vector3(); return this.ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -y), p) ? p : null; }
   _pDown(e) {
     this._down = { x: e.clientX, y: e.clientY };

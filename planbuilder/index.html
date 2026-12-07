@@ -32,7 +32,7 @@
       <button id="btn-make3d" class="btn build-btn" title="Show the model in 3D and watch it build">🏗 Make 3D</button>
       <button id="btn-rend" class="btn has-lbl" aria-label="Renditions" title="Save and switch between versions of this house">🖼 <span class="lbl">Renditions</span></button>
       <button id="btn-customer" class="btn" title="Hide every price, to show the plan to a customer">👁 Customer view</button>
-      <button id="btn-dry" class="btn resto-only" hidden title="Customer view of the drying and the repairs: the timeline, each room's status, the drawing and photos, no prices">💧 Drying &amp; repairs</button>
+      <button id="btn-dry" class="btn resto-only mit-only" hidden title="Customer view of the drying and the repairs: the timeline, each room's status, the drawing and photos, no prices">💧 Drying &amp; repairs</button>
       <button id="btn-projects" class="btn has-lbl" aria-label="Projects" title="Projects &amp; templates">📁 <span class="lbl">Projects</span></button>
       <button id="btn-catalog" class="btn price-only has-lbl" aria-label="Catalog" title="Catalog: products and prices">📦 <span class="lbl">Catalog</span></button>
       <div class="menu-wrap">
@@ -107,10 +107,13 @@
       <div class="levels" id="levels"></div>
       <div class="stage" id="stage">
         <div class="pane plan-pane" id="plan-pane"><canvas id="plan"></canvas>
-          <div class="plan-btns"><button id="plan-fit" title="Fit plan">⤢</button><button id="plan-zin" title="Zoom in">＋</button><button id="plan-zout" title="Zoom out">－</button></div>
+          <div class="plan-btns"><button id="plan-layers" title="Layers: show / hide what is drawn" aria-label="Layers">▤</button><button id="plan-price" class="price-only" title="Pricing: quantities × unit prices, by layer" aria-label="Pricing">$</button><button id="plan-fit" title="Fit plan">⤢</button><button id="plan-zin" title="Zoom in">＋</button><button id="plan-zout" title="Zoom out">－</button></div>
         </div>
         <div class="pane view-pane" id="view-pane" hidden>
           <div class="view-btns">
+            <button id="v-layers" title="Layers: show / hide, opacity">▤ Layers</button>
+            <button id="v-xray" title="X-ray: see through the walls, roof and finishes to the framing, foundation and MEP" aria-pressed="false">◎ X-ray</button>
+            <button id="v-price" class="price-only" title="Pricing: quantities from the model × unit prices, by layer">💲 Pricing</button>
             <select id="v-level" aria-label="Show levels"></select>
             <label><input type="checkbox" id="v-roof" checked> Roof</label>
             <label><input type="checkbox" id="v-cut"> Cutaway</label>
@@ -118,8 +121,8 @@
             <select id="v-preset" aria-label="Camera"><option value="">Camera…</option><option value="iso">Corner</option><option value="front">Front</option><option value="back">Back</option><option value="left">Left</option><option value="right">Right</option><option value="top">Top</option></select>
             <select id="v-phase" aria-label="Before / after"><option value="after">After (finished)</option><option value="before">Before (today)</option><option value="all">Everything</option></select>
             <label><input type="checkbox" id="v-new"> Show new work</label>
-            <label><input type="checkbox" id="v-dmg"> Show damage</label>
-            <label class="resto-only" hidden title="Wet areas, flood cuts, the source, moisture points and drying equipment for the day on the timeline"><input type="checkbox" id="v-water" checked> 💧 Drying</label>
+            <label class="mit-only"><input type="checkbox" id="v-dmg"> Show damage</label>
+            <label class="resto-only mit-only" hidden title="Wet areas, flood cuts, the source, moisture points and drying equipment for the day on the timeline"><input type="checkbox" id="v-water" checked> 💧 Drying</label>
             <button id="v-holo" title="Futuristic glowing view">✦ Holo</button>
             <button id="v-spin" title="Turn the model slowly">⟳ Turntable</button>
             <button id="v-present" title="Realistic background for presenting: sky, lawn and the site around the building (editing uses the dark stage)">☀ Present</button>

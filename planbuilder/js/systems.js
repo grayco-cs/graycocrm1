@@ -463,6 +463,6 @@ export function structureEstimateLines(P, catalog) {
   const S = buildSystems(P, catalog), defs = systemDefs(S.type);
   return S.lines.map((l, i) => {
     const d = defs.find(x => x.id === l.sys);
-    return { key: 'sys|' + i, productId: '', category: 'structure', name: `${d.name}: ${l.name}`, unit: l.unit, raw: l.qty, waste: 0, qty: l.qty, price: l.rate, labor: 0, material: l.amount, laborTotal: 0, total: l.amount, taxBase: 0, priced: 'catalog', code: '', source: l.detail, sources: [l.detail || 'Structure'] };
+    return { key: 'sys|' + i, sys: l.sys, rateKey: l.key, productId: '', category: 'structure', name: `${d.name}: ${l.name}`, unit: l.unit, raw: l.qty, waste: 0, qty: l.qty, price: l.rate, labor: 0, material: l.amount, laborTotal: 0, total: l.amount, taxBase: 0, priced: 'catalog', code: '', source: l.detail, sources: [l.detail || 'Structure'] };
   });
 }
