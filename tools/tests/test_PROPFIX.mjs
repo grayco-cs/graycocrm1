@@ -256,8 +256,12 @@ try {
   ok(pb && pb.v === 'co' && /^GrayCo default \(Net 30\)$/.test(pb.opts[0][1]) && pb.opts[1][2] === true && /not saved yet/.test(pb.opts[1][1]) && /^Custom/.test(pb.opts[2][1]) && pb.pay === 'net30' && pb.btn,
     'the PM\'s builder: "Payment terms: GrayCo default (Net 30) / My default / Custom" + ⭐ Save as my default', pb);
   const fp = F.page();
-  await fp.locator('#ej-pt-pay').selectOption('net15'); await sleep(300);
-  await fp.locator('#ej-pt-final').check(); await sleep(300);
+  /* a loaded machine can repaint the builder between the picks: pick again until both stick (then save) */
+  for (let i = 0; i < 6; i++) {
+    await fp.locator('#ej-pt-pay').selectOption('net15'); await sleep(300);
+    await fp.locator('#ej-pt-final').check(); await sleep(300);
+    if (await F.ev(() => document.getElementById('ej-pt-pay').value === 'net15' && document.getElementById('ej-pt-final').checked)) break;
+  }
   await fp.locator('#ej-pt [data-pt-mydef]').tap();
   const pref7 = await until(() => H.cget(PREFK));
   ok(!!pref7 && pref7.pay === 'net15' && pref7.days === 15 && pref7.final === 'completion', 'Save as my default → saved for this person (by their sign-in, not their name): draws Net 15, the final payment on completion', pref7);
@@ -279,6 +283,11 @@ try {
   await F2.page().locator('[data-gcne="home"]').tap();
   const ps2 = await phoneSheetThenBuilder(F2, 'mine');
   ok(!ps2 || (ps2.v === 'mine' && /Your default — Net 15 · final payment on completion/.test(ps2.t)), 'PHONEEST: his next phone estimate starts on "Your default — Net 15 · final payment on completion"', ps2);
+  /* FIELDSIMPLE: on a PM's phone signed in fresh, GrayCo Field stays on (no desk estimate tab under it) — the desk builder is reached by
+     switching that phone to the desk view, as the PM would (☰ More → Desk) */
+  if (!await H.waitFor(F2, () => !!document.getElementById('ej-pt-psrc'), null, 8000)) {
+    await F2.ev(() => { try { window._gcView.choose('desk'); } catch (e) {} try { window._gcEST3.newEst(''); } catch (e) {} setTimeout(() => { try { window._gcEstTpl.mountBuilder(); } catch (e) {} }, 1500); });
+  }
   const nb = await H.waitFor(F2, () => { const s = document.getElementById('ej-pt-psrc'); return s && s.value === 'mine' ? { v: s.value, pay: document.getElementById('ej-pt-pay').value, fin: document.getElementById('ej-pt-final').checked } : null; }, null, 30000);
   ok(nb && nb.pay === 'net15' && nb.fin === true, 'the PM\'s next new proposal starts with "My default" (Net 15 · final payment on completion)', nb);
   await F2.page().locator('#ej-pt-psrc').selectOption('custom'); await sleep(200);

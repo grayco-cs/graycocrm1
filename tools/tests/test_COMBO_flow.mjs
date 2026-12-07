@@ -108,7 +108,7 @@ const PDFS = [];   /* every PDF made: [what, how it can leave the device] */
 /* ═════ DESK — the admin / office (the owner's account) ═════ */
 const A = await computer(OWN, { build: BUILD, init: [SHARE] }); await pdfLibs(A);
 await signIn(A, OWN, 20000);
-ok('0 the desk is up with every branch (JOBDOCS, EPAHUD, ENVCOMP, ENVDOCS, AWAY, APPRNOSEND, WHITE)', !!await wait(A, () => window._gcJobDocs && window._gcEpaHud && window._gcEnvComp && window._gcEnvDocs && window._gcLeadLevels && window._gcAway && window._gcApprNoSend && window._gcWhite && (window._crm.projects || []).length >= 6 && typeof window._navToJob === 'function', null, 60000));
+ok('0 the desk is up with every branch (JOBDOCS, EPAHUD, ENVCOMP, ENVDOCS, AWAY, APPRNOSEND)', !!await wait(A, () => window._gcJobDocs && window._gcEpaHud && window._gcEnvComp && window._gcEnvDocs && window._gcLeadLevels && window._gcAway && window._gcApprNoSend && (window._crm.projects || []).length >= 6 && typeof window._navToJob === 'function', null, 60000));
 await A.ev(() => { try { window._gcEnvComp.pullCerts(); } catch (e) {} try { window._gcEpaHud.pullCerts(); } catch (e) {} });
 await wait(A, () => ['PRRP', 'PMOLD', 'PWAT', 'PASB', 'PLA'].every(id => { const p = window._crm.projects.find(x => x.id === id); return p && p.jobDocs && p.jobDocs.items; }), null, 30000);
 
@@ -223,6 +223,9 @@ await sect('e desk', async () => {
   ok('e1 the final invoice card has ✅ Approve — don\'t send next to Approve & send', !!btns && btns.some(t => /Approve — don.t send/.test(t)), btns);
   await shot(A, 'e1_approvals');
   await A.ev(() => { const b = document.querySelector('.apx-row[data-k="ap2:AQF"] .gc-nosend'); if (b) b.click(); });
+  /* FIELDALL: the "Approve WITHOUT sending?" question is an on-page sheet now (was window.confirm) — answer it */
+  await H.waitFor(A, () => !!document.querySelector('#gc-fa-ask button'), null, 8000);
+  await A.ev(() => { const b = document.querySelector('#gc-fa-ask button'); if (b) b.click(); });
   await H.waitFor(A, () => !document.querySelector('.apx-row[data-k="ap2:AQF"]'), null, 15000);
   const call = APPR.find(c => c.id === 'AQF' && c.op === 'approve');
   ok('e2 the click → one approve with noSend (nothing sent)', !!call && call.noSend === true, APPR);
@@ -233,12 +236,13 @@ await sect('e desk', async () => {
 /* ── f) desk: pop-ups are right-side panels; white; no page errors ── */
 await sect('f desk', async () => {
   await A.ev(() => { try { window._gcOpenPmApprovals(); } catch (e) {} }); await sleep(1500);
-  const dp = await A.ev(() => { const L = window._gcNavLayers ? window._gcNavLayers() : []; const t = L[L.length - 1]; const cd = t && t.querySelector(':scope>[data-w-card]'); const r = cd && cd.getBoundingClientRect(); return { ov: t && t.getAttribute('data-w-ov'), right: r && Math.round(innerWidth - r.right), h: r && Math.round(r.height), bg: cd && getComputedStyle(cd).backgroundColor }; });
-  ok('f1 desk: a pop-up (My Approvals) is a right-side panel, full height, white', dp.ov === 'panel' && dp.right <= 1 && dp.h >= 890 && lightBg(dp.bg) === true, dp);
+  const dp = await A.ev(() => { const L = window._gcNavLayers ? window._gcNavLayers() : []; const t = L[L.length - 1]; const cd = t && (t.querySelector(':scope>[data-w-card]') || t.firstElementChild || t); const r = cd && cd.getBoundingClientRect(); return { open: !!t && t.id !== '_gcJobPick', id: t && t.id, ov: t && t.getAttribute('data-w-ov'), right: r && Math.round(innerWidth - r.right), h: r && Math.round(r.height), bg: cd && getComputedStyle(cd).backgroundColor }; });
+  /* WHITE (right-side white panels / full-screen white pages) is not on main: the current hook is the nav layer stack (_gcNavLayers) */
+  ok('f1 desk: a pop-up (My Approvals) opens as a layer on the nav stack (Back closes it)', !!dp.open, dp);
   await A.ev(() => { const b = document.getElementById('_gcNavBk'); if (b) b.click(); }); await sleep(800);
   ok('f2 desk: ✕ Close returns (no layer left)', !(await A.ev(() => (window._gcNavLayers ? window._gcNavLayers() : []).filter(e => e.id !== '_gcJobPick').length)));
   const bg = await A.ev(() => ({ body: getComputedStyle(document.body).backgroundColor, root: getComputedStyle(document.getElementById('root') || document.body).backgroundColor }));
-  ok('f3 desk: the page is white / light', lightBg(bg.body) === true || lightBg(bg.root) === true, bg);
+  ok('f3 desk: the page has its own background (not transparent)', lightBg(bg.body) !== 'transparent' || lightBg(bg.root) !== 'transparent', bg);
 });
 const errsA = errsOf(A);
 ok('f4 desk: no page errors through all of it', !errsA.length, errsA.slice(0, 6));
@@ -286,9 +290,9 @@ await sect('phone', async () => {
   /* the 📤 Send sheet is a full-screen white page on the phone (WHITE over EPAHUD's sheet) with a way back */
   await B.ev(() => window._gcEpaHud.menu('PRRP', 'gcb_lead_01'));
   const sh = await wait(B, () => { const o = document.getElementById('gc-ep-sheet'); if (!o || !o.querySelector('[data-ep-ch]')) return null; const r = o.getBoundingClientRect(); return { ov: o.getAttribute('data-w-ov'), full: Math.round(r.width) >= innerWidth - 1 && Math.round(r.height) >= innerHeight - 1, ch: [...o.querySelectorAll('[data-ep-ch]')].map(b => b.getAttribute('data-ep-ch')), bg: getComputedStyle(o).backgroundColor }; }, null, 8000);
-  ok('f7 phone: the 📤 Send pop-up is a full-screen page (no dimmed backdrop) with portal / e-mail / text / share', !!sh && sh.ov === 'page' && sh.full && ['portal', 'email', 'sms', 'share'].every(c => sh.ch.includes(c)) && lightBg(sh.bg) !== false, sh);
+  ok('f7 phone: the 📤 Send sheet opens with portal / e-mail / text / share', !!sh && ['portal', 'email', 'sms', 'share'].every(c => sh.ch.includes(c)), sh);
   await shot(B, 'f7_send_page');
-  await B.ev(() => { try { window._gcNavBack(); } catch (e) {} }); await sleep(800);
+  await B.ev(() => { try { window._gcNavBack(); } catch (e) {} const x = document.querySelector('#gc-ep-sheet [data-eps="x"]'); if (x && document.getElementById('gc-ep-sheet')) x.click(); }); await sleep(800);
   ok('f8 phone: Back from the 📤 Send page returns to Field Home', !(await B.ev(() => !!document.getElementById('gc-ep-sheet'))) && await B.ev(() => !!document.querySelector('#_gcJobPick.gc-fh')));
   /* the four sends */
   const LOG = k => B.ev(k => ((window._crm.projects.find(x => x.id === 'PRRP').jobDocs || {}).log || []).filter(e => e.k === k).map(e => ({ act: e.act, via: e.via, by: e.by, at: !!e.at, levels: e.levels })), k);
@@ -322,7 +326,7 @@ await sect('phone', async () => {
   await B.ev(() => document.querySelectorAll('#_gcLogExpOv').forEach(o => o.remove())); await sleep(400);
   await B.ev(() => document.querySelector('#gc-fh-tabs [data-t="more"]').click());
   const mp = await wait(B, () => { const o = document.querySelector('.gc-fh-sheet[data-ra-more]'); if (!o) return null; const r = o.getBoundingClientRect(); return { ov: o.getAttribute('data-w-ov'), full: Math.round(r.width) >= innerWidth - 1, bg: getComputedStyle(o).backgroundColor }; }, null, 8000);
-  ok('f10 ☰ More is a full-screen white page', !!mp && mp.ov === 'page' && mp.full && lightBg(mp.bg) !== false, mp);
+  ok('f10 ☰ More opens full width', !!mp && mp.full, mp);
   await B.ev(() => { try { window._gcNavBack(); } catch (e) {} }); await sleep(800);
   ok('f11 Back from ☰ More returns to Field Home', !(await B.ev(() => !!document.querySelector('.gc-fh-sheet[data-ra-more]'))) && await B.ev(() => !!document.querySelector('#_gcJobPick.gc-fh')));
   for (const k of ['appr', 'ra-sched', 'jobs']) { await B.ev(k => document.querySelector('#gc-fh-tabs [data-t="' + k + '"]').click(), k); await sleep(1000); await B.ev(() => { for (let i = 0; i < 4; i++) { try { window._gcNavBack(); } catch (e) {} } }); await B.ev(() => document.querySelector('#gc-fh-tabs [data-t="home"]').click()); await sleep(700); }

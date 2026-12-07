@@ -68,6 +68,48 @@ var PLAY = {
   ['a4', 'Suspect material found mid-job', 'Stop-work notice; test; abatement by change order', 'gcb_asb_stop_work', 'Customer'],
   ['a5', 'At completion', 'Asbestos 02 records transmittal with the abatement records', 'gcb_asb_02', 'Customer']]]
 };
+/* patch DOCSTEPS: construction, roofing and environmental playbooks (a step ticks itself when its paper is signed / sent) */
+PLAY.construction = ['🏗 Construction', [
+  ['c1', 'Before work starts', 'Contract signed (construction agreement + scope)', 'gcb_contract', 'Customer signs'],
+  ['c2', 'Before work starts', 'Permit: owner\'s-agent authorization signed, then the permit pulled', 'gcb_permit_auth', 'Customer signs · building department'],
+  ['c3', 'Before ordering', 'Selections made and signed (finishes, fixtures, colors)', 'gcb_selections', 'Customer signs'],
+  ['c4', 'Any change (as needed)', 'Change order signed before the changed work', 'gcb_change_order', 'Customer signs'],
+  ['c5', 'Work done', 'Final walkthrough / punch list sign-off', 'gcb_walkthrough', 'Customer signs'],
+  ['c6', 'Punch list done', 'Certificate of completion', 'gcb_completion', 'Customer signs'],
+  ['c7', 'With the certificate', 'Final invoice sent', '', 'Customer'],
+  ['c8', 'Final invoice sent', 'Warranty certificate', 'gcb_warranty', 'Customer'],
+  ['c9', 'Final payment received', 'Lien release (unconditional waiver on final payment)', 'gcb_lien_uncond_final', 'Customer · lender']]];
+PLAY.roofing = ['🏠 Roofing', [
+  ['r1', 'Before work starts', 'Contract signed', 'gcb_contract', 'Customer signs'],
+  ['r2', 'Before work starts', 'Permit: owner\'s-agent authorization signed, then the permit pulled', 'gcb_permit_auth', 'Customer signs · building department'],
+  ['r3', 'Before the material is ordered', 'Material order: shingle / color confirmed (pre-installation acknowledgment)', 'gcb_roof_preinstall', 'Customer signs · supplier'],
+  ['r4', 'Install day', 'Tear-off and install; decking replaced is recorded', 'gcb_roof_decking', 'File · customer copy'],
+  ['r5', 'Install done', 'Final inspection + photos (every slope, vents, flashing, cleanup)', 'gcb_walkthrough', 'Customer · file (job photos)'],
+  ['r6', 'Inspection passed', 'Certificate of completion', 'gcb_completion', 'Customer signs'],
+  ['r7', 'With the certificate', 'Final invoice sent', '', 'Customer'],
+  ['r8', 'Final invoice sent', 'Warranty certificate (+ roof care guide)', 'gcb_warranty', 'Customer']]];
+PLAY.environmental = ['🧪 Environmental', [
+  ['e1', 'Before work starts', 'Work authorization signed', 'gcb_work_auth', 'Customer signs'],
+  ['e2', 'Before work starts', 'Environmental services agreement (scope, containment, clearance, waste)', 'gcb_env_abatement_agreement', 'Customer signs'],
+  ['e3', 'Every work day', 'Daily log: containment, negative air & entry', 'gcb_env_daily_log', 'File'],
+  ['e4', 'Work done', 'Final visual inspection & clearance record', 'gcb_env_clearance', 'Customer · file'],
+  ['e5', 'With the clearance', 'Final invoice sent', '', 'Customer']]];
+if (PLAY.fire && !PLAY.fire[1].some(function(x){ return x[0] === 'f7'; })) PLAY.fire[1].push(['f7', 'Cleaning done', 'Smoke / odor cleaning completion record signed', 'gcb_smoke_odor_completion', 'Customer signs · adjuster copy']);
+var OPT = { c4: 1 }, FINV = { c7: 1, r7: 1, e5: 1 };   /* as needed: never "the next step"; the final invoice: from the invoices */
+function roofJob(p){ return /\broof|shingle|re-?roof/i.test([p.type, p.jobType, p.name, p.trade, p.workType].map(s).join(' ')); }
+function finalInv(p){ var L = (W._crm && W._crm.invoices) || []; return /paid in full/i.test(s(p.status)) || L.some(function(iv){ if (!iv || s(iv.pid) !== s(p.id) || (iv.type && iv.type !== 'client')) return false; return (iv.isFinal === true || iv.drawType === 'final' || /final/i.test(s(iv.desc))) && /^(sent|paid|partial)/i.test(s(iv.status)); }); }
+function stepsFor(k, p){ var l = PLAY[k][1]; if (k === 'construction') { var com = false; try { com = ((W._gcJobDocs.want(p) || {}).items || []).some(function(x){ return x.doc === 'gcb_sov'; }); } catch (e) {} if (com) l = l.map(function(x){ return x[0] === 'c3' ? ['c3', 'Before work starts', 'Schedule of values agreed (commercial)', 'gcb_sov', 'Owner / GC signs'] : x; }); } return l; }
+function autoDone(p, x){
+  try {
+    if (FINV[x[0]]) return finalInv(p) ? 'final invoice sent' : '';
+    if (!x[3] || !W._gcJobDocs || !W._gcJobDocs.paperState) return '';
+    var st = W._gcJobDocs.paperState(p, x[3]); if (!st || !(st.done || st.sent)) return '';
+    return st.na ? 'not needed' : st.sent ? 'sent' : 'signed / done';
+  } catch (e) { return ''; }
+}
+function stepDone(p, x){ var m = (p.steps || {})[x[0]]; if (m) return m; var a = autoDone(p, x); return a ? { auto: a } : null; }
+function nextOf(p, l){ for (var i = 0; i < l.length; i++) if (!OPT[l[i][0]] && !stepDone(p, l[i])) return l[i]; return null; }
+function doneIds(p, k){ return stepsFor(k, p).filter(function(x){ return stepDone(p, x); }).map(function(x){ return x[0]; }); }
 function kinds(p){
   var have = (typeof W._gcDocKeys === 'function') ? W._gcDocKeys(p) : [], k = [];
   var hit = function(re){ return have.some(function(id){ return re.test(id); }); };
@@ -79,6 +121,13 @@ function kinds(p){
   if (hit(/direction_to_pay|photo_consent/) || /insurance|claim/.test(t)) k.push('insurance');
   if (hit(/lead_0/)) k.push('lead');
   if (hit(/asb_/)) k.push('asbestos');
+  try {   /* patch DOCSTEPS: the 📑 paperwork list's own types */
+    var J = W._gcJobDocs, ty = J && J.types ? J.types(p) : [];
+    if (J && ty.indexOf('construction') > -1 && !J.emergency(p)) k = k.filter(function(x){ return x !== 'water' && x !== 'fire'; });   /* owner 11/16: a Construction "Water / Fire Damage" job is a rebuild */
+    ['water', 'fire'].forEach(function(t){ if (ty.indexOf(t) > -1 && k.indexOf(t) < 0) k.push(t); });   /* a Mitigation "Other" job → water */
+    if (ty.indexOf('environmental') > -1 && k.indexOf('environmental') < 0) k.push('environmental');
+    if (ty.indexOf('construction') > -1) k.unshift(roofJob(p) ? 'roofing' : 'construction');
+  } catch (e) {}
   return k;
 }
 function proj(pid){ return ((W._crm && W._crm.projects) || []).find(function(x){ return x && x.id === pid; }) || null; }
@@ -101,10 +150,10 @@ function css(){
 function html(p){
   var K = kinds(p), st = p.steps || {}, h = '<h4>🧭 Steps & papers</h4><div class="m">What to do, which paper, and who it goes to — in order. Papers open filled in with this job.</div>';
   K.forEach(function(k){
-    var g = PLAY[k], n = g[1].length, d = g[1].filter(function(x){ return st[x[0]]; }).length;
-    h += '<details' + (d < n ? ' open' : '') + '><summary>' + esc(g[0]) + ' · ' + d + '/' + n + '</summary>';
-    g[1].forEach(function(x){ var ok = st[x[0]];
-      h += '<div class="st' + (ok ? ' done' : '') + '" data-step="' + esc(x[0]) + '"><input type="checkbox" data-js-done' + (ok ? ' checked' : '') + ' aria-label="Done"><div><div class="w">' + esc(x[1]) + '</div><div class="x">' + esc(x[2]) + '</div><div class="m">→ ' + esc(x[4]) + (ok ? ' · ✓ ' + esc(ok.by) + ' ' + esc(nice(ok.at)) : '') + '</div>'
+    var g = [PLAY[k][0], stepsFor(k, p)], n = g[1].length, d = g[1].filter(function(x){ return stepDone(p, x); }).length, nx = nextOf(p, g[1]);   /* patch DOCSTEPS */
+    h += '<details' + (d < n ? ' open' : '') + '><summary>' + esc(g[0]) + ' · ' + d + '/' + n + '</summary>' + '<div class="m" data-js-next="' + esc(nx ? nx[0] : '') + '" style="font-weight:700;color:#0f766e;margin:2px 0 4px">' + (nx ? '➡ Next: ' + esc(nx[2]) + ' (' + esc(nx[1]) + ')' : '✓ Every step done') + '</div>';
+    g[1].forEach(function(x){ var ok = stepDone(p, x);
+      h += '<div class="st' + (ok ? ' done' : '') + '" data-step="' + esc(x[0]) + '"><input type="checkbox" data-js-done' + (ok ? ' checked' : '') + (ok && ok.auto ? ' disabled title="Ticked by itself"' : '') + ' aria-label="Done"><div><div class="w">' + esc(x[1]) + '</div><div class="x">' + esc(x[2]) + '</div><div class="m">→ ' + esc(x[4]) + (ok ? ' · ✓ ' + (ok.auto ? esc(ok.auto) + ' (by itself)' : esc(ok.by) + ' ' + esc(nice(ok.at))) : '') + '</div>'
         + (x[3] ? '<button type="button" data-js-doc="' + esc(x[3]) + '">📄 Open the paper</button>' : '') + (x[3] === 'gcb_lead_01' ? ' <a href="/epa-renovate-right.pdf" target="_blank" rel="noopener" style="display:inline-block;border:1px solid #cbd5e1;border-radius:7px;padding:3px 9px;font:600 12px Inter,Arial,sans-serif;color:#0f172a;text-decoration:none;margin-top:3px">📘 EPA pamphlet (print / give)</a>' : '')   /* EPAPAM */ + '</div></div>'; });
     h += '</details>';
   });
@@ -118,7 +167,7 @@ function paint(){
     if (!p || !kinds(p).length) { if (cur) cur.remove(); return; }
     var back = findBack(); if (!back || typeof W._gcJobBox !== 'function') return;
     var box = W._gcJobBox(back); if (!box) return; css();
-    var sig = JSON.stringify([p.id, kinds(p), p.steps || {}]);
+    var sig = JSON.stringify([p.id, kinds(p), p.steps || {}, kinds(p).map(function(k){ return doneIds(p, k).join(','); })]);   /* patch DOCSTEPS: + what ticked itself */
     if (cur && cur.parentElement === box && cur.getAttribute('data-sig') === sig) return;
     var open = cur ? [].map.call(cur.querySelectorAll('details'), function(d){ return d.open; }) : null;
     if (!cur) { cur = D.createElement('div'); cur.id = 'gc-js'; cur.className = 'gc-js'; cur.setAttribute('data-gc-keep', '1'); }
@@ -130,6 +179,6 @@ function paint(){
 D.addEventListener('change', function(e){ var t = e.target; if (!t.hasAttribute || !t.hasAttribute('data-js-done')) return; var c = D.getElementById('gc-js'); if (!c || !c.contains(t)) return; done(c.getAttribute('data-pid'), t.closest('[data-step]').getAttribute('data-step'), t.checked); }, true);
 D.addEventListener('click', function(e){ var b = e.target && e.target.closest ? e.target.closest('#gc-js [data-js-doc]') : null; if (!b) return; var c = D.getElementById('gc-js'); try { W._gcDocLib.open(b.getAttribute('data-js-doc'), c.getAttribute('data-pid')); } catch (x) {} }, true);
 SI.call(W, paint, 1400);
-W._gcJobSteps = { forJob: function(p){ return kinds(p).map(function(k){ return { kind: k, title: PLAY[k][0], steps: PLAY[k][1] }; }); }, done: done, PLAY: PLAY };
+W._gcJobSteps = { forJob: function(p){ return kinds(p).map(function(k){ var l = stepsFor(k, p); return { kind: k, title: PLAY[k][0], steps: l, done: doneIds(p, k), next: nextOf(p, l) }; }); }, done: done, PLAY: PLAY, stepDone: stepDone, nextOf: nextOf };   /* patch DOCSTEPS: + done / next */
 })(window);
 </script>
