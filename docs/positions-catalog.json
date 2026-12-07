@@ -291,7 +291,8 @@
    "id": "money.bank",
    "area": "Money",
    "label": "Bank / ACH details, check runs",
-   "today": "admin; office writes (gc_ach_details office-write)"
+   "today": "admin; office writes (gc_ach_details office-write) - owner decision 12/7: owner-only; the Office presets keep it only until Phase 3 (legacy reproduction)",
+   "owner_only": true
   },
   {
    "id": "money.commissions.own",
@@ -712,7 +713,6 @@
     "messages.route",
     "mitigation.drying",
     "money.accounting",
-    "money.bank",
     "money.commissions.all",
     "money.commissions.own",
     "money.expenses",

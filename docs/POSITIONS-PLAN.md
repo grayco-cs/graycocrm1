@@ -126,7 +126,7 @@ given through the Positions screen; it is a separate, owner-only action.
 | `secrets.view` (API keys, server settings) | owner tier only, never in any position (they stay in Netlify env; the CRM shows only "set / not set") |
 | `security.manage` (lockdown, emergency open, SQL re-runs) | owner tier only, never grantable |
 | `positions.owner_caps` (edit the Owner preset or a position holding owner-only caps) | owner tier only, never grantable |
-| `data.restore`, `payroll.view.owner` | owner preset by default; an Owner may grant them (decision D6) |
+| `data.restore`, `payroll.view.owner`, `money.bank` | owner-only (Decisions 12/7). An Owner may grant them to a person as a per-person extra. Today the office can write bank / ACH details; the Office presets keep `money.bank` until Phase 3 so nothing changes before then. Removing it from the office is a visible change the Owner confirms at Phase 3 |
 | `audit.purge` | nobody, ever |
 
 Anti-sabotage guards (shared with the Executive work on `claude/exec`; enforced on the server, mirrored in the UI):
@@ -278,7 +278,7 @@ Full cap lists are in `docs/positions-catalog.json` → `presets`. Summary:
 | Preset | Caps | Scope (leads / jobs / money / people) | Slots | acts_as | Today's source |
 |---|---|---|---|---|---|
 | Owner (tier) | 84: every capability except `audit.purge` | all | owner1, owner2, owners, gm, LSA rater, every approval queue | Admin | gc_staff role admin + Owner 1/2 seat / payType owner / OWNER_EMAILS |
-| Executive (locked) | 77: the 76 grantable caps + `legacy.admin` (no owner-only) | all | gm, owners group, LSA rater | Admin | claude/exec (Owners vs Executives) |
+| Executive (locked) | 76: the 75 grantable caps + `legacy.admin` (no owner-only) | all | gm, owners group, LSA rater | Admin | claude/exec (Owners vs Executives) |
 | Office Manager | 51 incl. `legacy.fullaccess`, `payroll.prepare` | all | office, customer + cost approvals | Office Manager | profile office / role Office*; OFFICEFULL; payroll flag |
 | Office | 50 (no payroll) | all | office | Office | same, payroll flag off |
 | Project Manager | 27 | own | Senior PM, LSA default PM | Project Manager | role / profile pm |
@@ -306,18 +306,99 @@ Not positions: **subs, customers, GCs, agencies** (their own portals and sign-in
 
 | # | Phase | Behavior change | Files | Approx. checks touched |
 |---|---|---|---|---|
-| 0 | **Golden snapshot tests.** For each preset's fixture person, record the answer of every legacy check: the 6 client isAdmin families, `realAdmin`, `officeFull`, `isMM`, `_gcRoleHolders`, `_gcLeadRoles`; server `staff-role`, `office-access`, `mm`, `notifyprefs.roleOf/defaults`, `office-kinds`, `owners`, `people`, `estimator`, `lead-roles`, `callorder`; SQL functions on a scratch DB. | none | tools/tests (+3–4 new) | 0 |
-| 1 | **Catalog + `can()` from legacy fields.** `_lib/access.js` (legacyCaps, can, scopeFilter, guardGrant), client `GC.can` block, catalog JSON as the single list; parity test = every preset's caps equal the snapshot. | none | 1 new lib, 1 new index.html block (~300 lines), tests | 0 existing |
+| 0 ✅ | **Golden snapshot tests** (done 12/7: `tools/tests/test_POSITIONS0.mjs`, snapshot `tools/tests/fixtures/positions_snapshot.json`: 27 people × 17 server checks, 160 distinct client definitions). For each preset's fixture person, record the answer of every legacy check: the 6 client isAdmin families, `realAdmin`, `officeFull`, `isMM`, `_gcRoleHolders`, `_gcLeadRoles`; server `staff-role`, `office-access`, `mm`, `notifyprefs.roleOf/defaults`, `office-kinds`, `owners`, `people`, `estimator`, `lead-roles`, `callorder`; SQL functions on a scratch DB. | none | tools/tests (+3–4 new) | 0 |
+| 1 ✅ | **Catalog + `can()` from legacy fields** (done 12/7: `_lib/positions-core.js`, `_lib/access.js`, `tools/patch_POSACCESS.py`, `tools/tests/test_POSACCESS.mjs`). `_lib/access.js` (legacyCaps, can, scopeFilter, guardGrant), client `GC.can` block, catalog JSON as the single list; parity test = every preset's caps equal the snapshot. | none | 1 new lib, 1 new index.html block (~300 lines), tests | 0 existing |
 | 2 | **Server consolidation.** 43 copies of `gcStaffAuth` → `access.staffCompat`; `staff-role` / `office-access` / `mm.orStaff` delegate to access.js. | none | ~60 functions, 3 libs | ~100 calls + ~40 admin checks |
 | 3 | **Data model.** `docs/positions.sql` (tables, catalog, presets, backfill with dry-run, `gc_can`, additive OR in gc_is_admin / gc_can_payroll / gc_is_office_full / gc_is_marketing); `positions.js` CRUD with guards + audit; `staff-admin.js` assigns positions; gc_staff.role / profile / payroll kept in sync by trigger. | none until a custom position is created | 1 SQL, 2 functions, tests | — |
 | 4 | **🧩 Positions UI** + Employees / Team access pickers + View as any position + org chart + history / rollback. A new position works at once through `acts_as` + the caps already checked in phases 1–2. | new positions possible | 1 new index.html block (~1,200 lines), small hooks in RP / VAS / Employees | ~15 |
 | 5 | **Routing slots & alerts.** `_lib/slots.js` read-through over today's seat keys; eligibility by cap; `notifyprefs.roleOf` → position.notify; approval duties → `approvals.*` caps (office-kinds lists stay as the kind→queue map); client `_gcRoleHolders` / `_gcLeadRoles` read the same. **Coordinate with claude/lsamm** (smsalert LSA rater / default PM) — land after it. | none for presets; custom positions can hold seats | owners, people, estimator, lead-roles, callorder, emergency, notifyprefs, office-kinds, smsalert, msgroute, apprping, auto-digest, approval-escalate, bid-role, claim-lead (~16 libs, ~10 functions), 4 client blocks | ~250 |
 | 6 | **Client checks → caps, by area** (one PR per wave, each with its snapshot test): 6a mechanical rewrite of the 132 `isAdmin()` defs into the 6 family wrappers; 6b money + payroll (~210); 6c team / access / settings / automations (~350); 6d marketing (`isMM` + ~130); 6e leads / jobs / approvals / portal / subs (~150); 6f menus: `_gcRP` PROFILE_ROLE / TAILORED / MM_TABS become "tabs shown if cap" | none (each check keeps its answer for presets) | index.html only | ~850 isAdmin + ~400 other role checks |
-| 7 | **Data scope enforcement.** Client: one `scopeFilter` in Leads, Jobs, Schedule, Money lists. Server: functions that return records filter by scope. Real enforcement for gc_kv blobs needs server-redacted reads (decision D4). | yes for custom scopes | ~10 list views, ~8 functions | ~60 |
+| 7 | **Data scope: hide on screen** (Decisions 12/7). One `scopeFilter` in the Leads, Jobs, Schedule and Money lists, plus the server functions that already return records. The UI says it hides; it does not lock. | yes for custom scopes | ~10 list views, ~8 functions | ~60 |
+| 7b | **Data scope: server-side lock**, its own project right after 7 (Decisions 12/7). Record reads for leads, jobs, estimates and money move behind redacting functions (the way the Marketing Manager already works). The browser no longer reads whole gc_kv collections for scoped positions, and the RLS key rules then refuse those keys to them. | yes | new read functions per collection, cache / realtime changes, the RLS key rules | large (sized at its own start) |
 | 8 | **Cleanup.** Drop the "old rule" halves in SQL after the backfill is verified, drop `gc_staff_profile_known`, retire `legacy.*` caps once a test shows zero call sites, delete the family wrappers. | none | SQL + index.html | — |
+
+Phase 9 (**Role workspaces**) is in section 4b below.
 
 Phases 0–3 ship with zero visible change. Phase 4 is the first owner-visible step and is usable on its own because
 `acts_as` lets a new position ride on the existing screens.
+
+### 4a. What Phases 0–1 shipped (12/7)
+
+- **`netlify/functions/_lib/positions-core.js`** holds the pure rules. The server and the page run the same file (the patch copies it in verbatim, and a test checks they match). `derive(input)` turns today's fields into `{ preset, tier, caps, scope, slots, acts_as, audience }`:
+  - an admin gets the Owner preset. Its tier is `owner` when there is an owner signal (role "owner…", pay type owner, title "Owner 1/2", or `OWNER_EMAILS`), else `admin`. Today every admin has every power; `claude/exec` will split admins into Owners and Executives;
+  - the Marketing shape gets `marketing_manager`, the restricted audience;
+  - the office gets `office`, or `office_manager` when the payroll flag is set;
+  - otherwise the gc_staff profile, else the people-list role;
+  - seats upgrade a person to `senior_pm`, `senior_estimator` or `senior_insurance_pm`. The payroll flag adds `payroll.prepare`, and `apmCanApprove` adds `approvals.pmstep`.
+- **`netlify/functions/_lib/access.js`**: `staff(event, { allowRestricted, seats })` gives the same answers as `gcStaffAuth` (401, 403, 503, the `STAFF_EMAILS` fallback) and adds the position, plus `can()` and `deny()`. No function uses it yet; Phase 2 does that once `claude/exec` has landed.
+- **The page** (the "gc-patch-posaccess" block, inserted before the MULTICO block by `tools/patch_POSACCESS.py`) adds `GC.can`, `GC.caps`, `GC.position`, `GC.scope` and `GC.isOwnerTier`. It reads the same fields: the sign-in's admin answer, Marketing, `_gcIsOfficeFull`, the payroll answer from `gc_my_access`, the gc_staff profile, the people list, the seats and `apmCanApprove`. Nothing reads these yet. The page cannot see `OWNER_EMAILS` or the gc_staff role text, so its owner tier comes from the people list's pay type or title only. The capabilities are the same either way.
+- **Tests:**
+  - `test_POSITIONS0` holds the legacy snapshot. A changed answer fails the test; definitions added or removed are listed, and fail only with `STRICT=1`.
+  - `test_POSACCESS` checks that the core matches the catalog, the owner-only rules, that `derive()` agrees with `staff-role`, `office-access`, `mm` and the payroll rule for all 27 people, the `access.staff` answers, that the patch is idempotent, that the page's `GC.can` equals the server's answer, and that nothing reads it yet.
+- **What the snapshot shows** (useful for Phase 6): of the 74 distinct client `isAdmin()` definitions, 19 already answer **true for an office profile** and 24 for an office person known only from the people list. 8 to 11 definitions cannot run outside the page and are recorded as `ERR`.
+
+### 4b. Phase 9 — Role workspaces (planned 12/7, not built)
+
+The Owner wants a Superintendent, a Foreman and everyone else to have their own pages, in the CRM and in the app, for the work of their title. Each position gets:
+
+- **(a) a desktop home page**, and
+- **(b) a phone-app tab set** (GrayCo Field).
+
+Both are built from a **module catalog** of screens that already exist. Owners pick the modules and their order per position in 🧩 Positions → Workspace. The Owner's phone rules stay:
+- the phone is simple and the desk has everything;
+- no duplicates: a module is one screen, reused, never a copy;
+- less typing: pickers, voice and photos rather than forms;
+- tabs, not pop-ups.
+
+A module also needs the capability behind it, so a workspace can never show what the position may not do.
+
+**Data:** `gc_positions.workspace = { desk: [moduleId…], phone: [moduleId…], home: moduleId }`. Modules live in a client registry, `GC.modules.register(id, { label, icon, cap, desk: render, phone: render })`. Today's role menus become the presets' default workspaces: the patch RP tables `PROFILE_ROLE` / `TAILORED` / `MM_TABS`, the GrayCo Field tab bar (`_gcAppTab`: Home, Jobs, Schedule, To-Do, Approvals, More) and the More sheet rows (`_gcRP.moreRows`).
+
+**Module inventory: what exists today** (to confirm screen by screen at build start):
+
+| Area | Existing modules (desk / phone) |
+|---|---|
+| Field day | GrayCo Field Home and job list; 📅 Schedule / My Schedule; time clock (own key); 📒 Site Book (plans, codes and permits, inspections, subs with COI badge, daily log, punch and QC, safety toolbox talks / incidents, RFIs, deliveries); Daily Log; voice log; 📷 GrayCo Photos / Add Photo; Post a Job Update / Update Progress; punch lists; inspections; 📟 On call |
+| Materials | 📦 Order materials from the estimate + 🧱 material list (MATORDER); supplier orders; Product Library |
+| Jobs and PM | Projects / Jobs; Job page (team, change orders, closeout, portal); change orders; 👷 PM approvals; Scopes; Subcontractors; Documents / Company Docs (PM Playbook) |
+| Sales | Leads hub and 📥 Lead Inbox; 🧮 Estimate Builder; Estimates; Plan builder (planbuilder); bid boards / bid portal; Customers; 👥 Prospects (maintenance) |
+| Restoration | 🛡️ Insurance claims home; 💧 Mitigation drying (equipment, readings) |
+| Money | Invoices; accounting (simple); My Financials; My Pay / pay stubs; Payroll; commissions |
+| Work queues | ✅ To-Do; 🗳 Approvals; 💬 Messages; 🔔 alerts |
+| Marketing | 📣 Marketing (week plan, posts, ads, reviews, newsletter …), 📈 My leads (results), 💡 Ideas & experiments |
+| Office / owners | Admin settings, Employees, Team roles, 💎 Team access, Companies, 📺 TV screens, 🛠 Maintenance (plans, schedule, snow events) |
+
+**Default workspaces (presets):**
+
+| Position | Desk home + modules | Phone tabs (≤ 5, rest under More) |
+|---|---|---|
+| Owner / Executive | everything, as today; home = company dashboard | Home, Approvals, Leads, Jobs, More |
+| Office Manager / Office | as today (office board, approvals, invoices, accounting, payroll if the flag is set) | Approvals, To-Do, Messages, Jobs, More |
+| Project Manager / Senior PM / APM | as today (my jobs, leads, estimates, approvals, To-Do) | Home (my jobs), Schedule, Approvals, To-Do, More |
+| Estimator / Senior Estimator | as today (patch RP: Leads, 🧮 Estimate Builder, Estimates, plans, Products) | Leads, Estimates, Photos, To-Do, More |
+| Insurance PM / Senior Insurance PM | 🛡️ Insurance home, Leads, Projects, Estimate Builder | Claims, Jobs, Photos, To-Do, More |
+| Mitigation Manager | 💧 drying home, equipment, readings due, on call | Drying, Readings, Photos, On call, More |
+| **Superintendent** | **multi-job board (new)**, crews and subs expected, daily-log review across jobs, inspections, materials and deliveries, safety | Today, Jobs, Daily logs, Inspections, More |
+| **Foreman / Crew Lead** | today's job, crew list | **Today's job**, Crew clock-in, Daily log, Photos, More (punch list, material request) |
+| **Field Technician / Laborer** | — (phone only) | **Clock**, Today's task, Photos |
+| Environmental Technician | — (phone only) | Clock, Today's task, Photos, Readings |
+| Marketing Manager | as today (MM_TABS) | My To-Do, Posts, Approvals, My leads, More |
+
+**Gaps: pages a title needs that don't exist yet** (each a separate build item; sizes are new index.html lines):
+
+| # | Build item | For | Size |
+|---|---|---|---|
+| W1 | Module registry + workspace renderer (desk home and phone tab bar from `position.workspace`), the 🧩 Positions → Workspace picker with drag-to-order, and preview | all | ~700 |
+| W2 | **Superintendent multi-job board**: every job I supervise today and this week, crews and subs expected, deliveries, inspections, open punch, daily logs not yet signed. One screen on the desk; on the phone, a "Today" list | Superintendent | ~900 |
+| W3 | **Daily-log review across jobs**: approve, send back or post to the portal, for logs from many jobs at once | Superintendent, PM | ~400 |
+| W4 | **Crew clock-in**: a crew lead clocks the crew in and out on one phone (each person's own time-clock key; a payroll-flag check) | Foreman / Crew Lead | ~500 + server ~150 |
+| W5 | **Today's job / Today's task** card: one job, the address with navigation, the scope lines for today, Done buttons, photo | Foreman, Field Tech | ~350 |
+| W6 | **Material request from the field** to the PM's approval and supplier order (reuses MATORDER; a picker, not typing) | Foreman, Super | ~300 |
+| W7 | Punch list as a phone tab (today it is inside the Site Book and the job) | Foreman, Super | ~150 |
+| W8 | Field Tech phone shell: three big tabs only, no More menu | Field Tech, Env Tech | ~150 |
+
+Phase 9 needs Phase 4 (positions exist). The renderer (W1) can ship with the presets reproducing today's menus exactly (snapshot test: the tab list per preset is unchanged). After that, W2–W8 ship one at a time.
+
 
 ---
 
@@ -349,17 +430,20 @@ Phases 0–3 ship with zero visible change. Phase 4 is the first owner-visible s
 
 ---
 
-## 6. Decisions the Owner must make
+## 6. Decisions (12/7)
 
-- **D1. Storage:** Supabase tables (recommended) vs gc_kv keys.
-- **D2. Per-person overrides:** allow adding / removing single permissions for one person on top of the position (recommended:
-  yes, shown in red, audited), or positions only.
-- **D3. Who manages positions:** Owners only, or Executives too (recommended: Executives may create / edit positions only with
-  caps they hold themselves, never owner-only ones, never their own).
-- **D4. Data scope enforcement:** UI-level hiding now (cheap) vs real server-side enforcement (moves record reads behind
-  redacting functions — a large project; needed before selling "team-only" access to a buyer).
-- **D5. Owners:** keep exactly two seats (Owner 1 / Owner 2) or allow N owners; should destructive owner actions need a second owner's OK.
-- **D6. Owner-only list:** confirm `owners.manage`, `secrets.view`, `security.manage`, `positions.owner_caps` are never grantable;
-  decide whether `data.restore`, `payroll.view.owner` (owners' own pay / draws) and `money.bank` (bank / ACH) are owner-only.
-- **D7. Companies:** may a position be limited to one company (e.g. a Mitigation-only manager who never sees Construction money)? (Model supports it.)
-- **D8. Subs / customers** stay outside positions (recommended), as separate portals.
+Made by the Owner:
+- **Per-person extra / removed powers** on top of a position: **yes, Owners only.** Every change is logged and shown on the person's profile (`gc_staff.cap_add` / `cap_remove`).
+- **Data scope:** **hide on screen now** (Phase 7). The full server-side lock is a follow-up project right after it (Phase 7b).
+- **Risky owner actions need one Owner only** (no second-owner approval). They are always logged.
+
+Coordinator defaults (recorded; the Owner can change them):
+- Positions are stored in **Supabase tables** (`gc_positions`, `gc_position_audit`, `gc_staff.position_id`), not gc_kv.
+- **Any number of Owners.** Owner 1 and Owner 2 stay as routing seats (call order, alerts); being an Owner is the tier.
+- **Executives may manage positions only when an Owner grants them `positions.manage`**, and then only with powers they hold themselves: never owner-only ones, never their own position.
+- **Owner-only list:** `owners.manage`, `secrets.view`, `security.manage`, `positions.owner_caps` (never grantable); `data.restore` (restoring backups), `payroll.view.owner` (owners' own pay / draws), `money.bank` (bank / ACH details) (Owners only, grantable by an Owner as a per-person extra); `audit.purge` (nobody).
+- **A position can be limited to one company or cover all** (`gc_positions.companies`; the person's own `companies` can narrow it).
+- **Subs and customers stay outside positions** (their own portals and sign-ins).
+
+Still open:
+- When Phase 3 makes `money.bank` owner-only, the office loses its current write of bank / ACH details. The Owner confirms that, or grants it to the office person as a per-person extra.
