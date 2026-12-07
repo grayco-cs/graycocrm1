@@ -9,6 +9,8 @@
 //      then exec-admin lock; Save sends the switches; an Executive sees the list read-only (switches disabled, no Lock)
 //   5. Owner 1 / Owner 2 (the owners' texts): never an Executive, even one whose Employee title says "Owner 2"
 //   6. no pop-ups, no page errors
+//   7. terminated: the Owner saves the people list with the Executive's status Terminated → the server is asked to lock at once
+//      (a PM let go: no call); the card then says "🔒 Locked (terminated)"
 import path from 'path';
 const BUILD = path.resolve(process.argv[2] || '.');
 const SP0 = '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad';
@@ -31,15 +33,16 @@ cset('gc_automation_pause', { on: false });
 
 /* the server's answers (the real rules are tested in test_EXEC_fn.mjs) */
 const CALLS = [];
-let GRANTS = {};
+let GRANTS = {}, LOCKED = {};
 const LIST = () => ({ ok: true, ready: true, owners: [{ email: 'wjohnson@grayco-cs.com', name: 'Owner Demo A' }, { email: 'ngray@grayco-cs.com', name: 'Owner Demo B' }],
-  executives: [{ email: 'gm@grayco-cs.com', name: 'Demo GM', title: 'General Manager', code: 'XGM12', grants: Object.assign({ team: false, pay: false, keys: false, purge: false, export: false }, GRANTS), locked: false }],
+  executives: [{ email: 'gm@grayco-cs.com', name: 'Demo GM', title: 'General Manager', code: 'XGM12', grants: Object.assign({ team: false, pay: false, keys: false, purge: false, export: false }, GRANTS), locked: !!LOCKED.locked, lockHow: LOCKED.lockHow || '' }],
   grants: [] });
 H.onFn('exec-admin', async ({ body, query, method, A }) => {
   CALLS.push({ who: A.name, method, action: (body && body.action) || query.action, body });
   if (method === 'GET' && query.action === 'me') return { ok: true, tier: {}, executives: ['gm@grayco-cs.com'] };
   if (method === 'GET' && query.action === 'list') return LIST();
   if (method === 'GET' && query.action === 'activity') return { ok: true, audit: [{ id: 1, at: new Date().toISOString(), actor_email: 'gm@grayco-cs.com', actor_title: 'General Manager', actor_code: 'XGM12', action: 'update', target: 'projects', cnt: 0 }], holds: [{ id: 7, at: new Date().toISOString(), actor_title: 'General Manager', actor_code: 'XGM12', kind: 'kv_update', target: 'projects', cnt: 25, status: 'held' }] };
+  if (body && body.action === 'terminated') return { ok: true, locked: [{ email: 'gm@grayco-cs.com', ok: true }] };
   if (body && body.action === 'export') return GRANTS.export ? { ok: true } : { status: 403, body: { ok: false, error: 'Owner-only' } };
   return { ok: true, email: body && body.email, locked: body && body.action === 'lock', signInBlocked: true };
 });
@@ -84,6 +87,22 @@ ok('4e. Save sends the title and the five switches', sv && sv.body.tier === 'exe
 await O.ev(() => { const box = document.createElement('div'); box.id = 'zz-act-box'; document.body.appendChild(box); window._gcAdmCustom.find(c => c.id === 'execlog').render(box); });
 const act = await H.waitFor(O, () => { const b = document.getElementById('zz-act-box'); return b && /Waiting for an Owner \(1\)/.test(b.innerText) ? b.innerText : null; }, null, 10000);
 ok('4f. 🧾 Executive activity: what waits for an Owner (Approve / Turn down) and the changes', act && /General Manager · XGM12/.test(act) && /Approve/.test(act) && /projects/.test(act), act);
+const nTerm = () => CALLS.filter(c => c.action === 'terminated').length;
+await O.ev(U => { const L = U.map(u => u.email === 'pm@grayco-cs.com' ? Object.assign({}, u, { status: 'Terminated' }) : u); window._supaUpsert('users', L); }, USERS);
+await sleep(4000);
+ok('7a. a PM marked Terminated: no lock call (not an Executive)', nTerm() === 0, CALLS.map(c => c.action));
+await O.ev(U => { const L = U.map(u => u.email === 'gm@grayco-cs.com' ? Object.assign({}, u, { status: 'Terminated' }) : u); window._supaUpsert('users', L); }, USERS);
+await H.waitFor(O, () => /Locked \(terminated\)/.test(document.body.innerText), null, 9000);
+ok('7b. the Executive marked Terminated and saved → exec-admin "terminated" once, no extra tap; a note says so', nTerm() === 1 && await O.ev(() => /Locked \(terminated\)/.test(document.body.innerText)), CALLS.map(c => c.action));
+await O.ev(U => { window._supaUpsert('users', U.map(u => u.email === 'gm@grayco-cs.com' ? Object.assign({}, u, { status: 'Terminated' }) : u)); }, USERS);
+await sleep(3500);
+ok('7c. saved again: not asked twice', nTerm() === 1);
+ok('7e. the CRM\'s own list save (Employees status) goes through the same check', await O.ev(() => { const real = window._gcExecOnUsers; let seen = null; window._gcExecOnUsers = v => { seen = v; }; try { window._gcCustAllSaw('users', [{ email: 'gm@grayco-cs.com', status: 'Terminated' }]); } finally { window._gcExecOnUsers = real; } return !!(seen && seen[0] && seen[0].status === 'Terminated'); }));
+LOCKED = { locked: true, lockHow: 'terminated' };
+await O.ev(() => { const b = document.getElementById('zz-exec-box'); b.innerHTML = ''; window._gcAdmCustom.find(c => c.id === 'execs').render(b); });
+const lt = await H.waitFor(O, () => { const c = document.querySelector('#zz-exec-box [data-ex="gm@grayco-cs.com"]'); return c ? { t: c.innerText, unlock: !!c.querySelector('[data-x="unlock"]') } : null; }, null, 10000);
+ok('7d. the card: "🔒 Locked (terminated)" with Unlock', lt && /Locked \(terminated\)/.test(lt.t) && lt.unlock, lt);
+LOCKED = {};
 ok('1e. the Owner: no pop-ups, no page errors', O.dialogs.length === 0 && errsOf(O).length === 0, { d: O.dialogs, e: errsOf(O) });
 await O.close();
 

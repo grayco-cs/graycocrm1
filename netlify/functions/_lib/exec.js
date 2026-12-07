@@ -22,8 +22,10 @@
      · a bulk archive / delete by an Executive (more than LIMIT records at once, or in WINDOW_MIN minutes) is HELD as an Owner
        approval (gc_exec_holds) and the Owners get a text; an approved hold lets that Executive do it within the hour;
      · 🔒 Lock: an Owner taps Lock now (⚙ Admin → 👑 Owners & Executives), or texts "LOCK <code or title>" from an Owner's cell
-       to the alerts number → gc_staff off (every staff check and the database refuse them at once), their sign-in banned
-       (no new sessions; the refresh of the open ones fails), recorded and texted to the Owners.
+       to the alerts number, or marks them terminated / offboarded in Employees (locked with no extra tap) → gc_staff off (every
+       staff check and the database refuse them at once), every session revoked, sign-in banned, the API codes they made, their
+       portal sessions and their Google connection off (Unlock does not bring those back: an Owner re-issues), recorded and
+       texted to the Owners.
    Before docs/executive-role.sql is run there are no Executives (no column to hold the tier): every admin is an Owner,
    nothing here changes anything, and making an Executive answers "Run docs/executive-role.sql first".
 
@@ -169,9 +171,9 @@ async function list(){
   const nameOf = e => { const u = users.find(x => low(x.email) === e); return s(u && u.name) || e; };
   const ready = rows.some(r => 'admin_tier' in r);
   const ts = rows.map(r => Object.assign(tierOf(r), { name: s(r.name) || nameOf(low(r.email)) })).filter(t => t.admin || t.locked);
-  const lockedExecs = rows.filter(r => low(r.admin_tier) === 'executive' && r.exec_locked_at).map(r => Object.assign(tierOf(Object.assign({}, r, { active: true })), { name: s(r.name) || nameOf(low(r.email)), locked: true, lockedAt: s(r.exec_locked_at) }));
+  const lockedExecs = rows.filter(r => low(r.admin_tier) === 'executive' && r.exec_locked_at).map(r => Object.assign(tierOf(Object.assign({}, r, { active: true })), { name: s(r.name) || nameOf(low(r.email)), locked: true, lockedAt: s(r.exec_locked_at), how: s(r.exec_lock_how).replace(/\s*\(pending\)$/, '') }));
   const execs = ts.filter(t => t.exec).concat(lockedExecs.filter(x => !ts.some(t => t.exec && t.email === x.email)));
-  return { ready, owners: ts.filter(t => t.owner).map(t => ({ email: t.email, name: t.name })), executives: execs.map(t => ({ email: t.email, name: t.name, title: t.title, grants: t.grants, code: t.code, locked: !!t.locked, lockedAt: t.lockedAt || '' })), grants: GRANTS.map(k => ({ id: k, label: GRANT_LABEL[k] })) };
+  return { ready, owners: ts.filter(t => t.owner).map(t => ({ email: t.email, name: t.name })), executives: execs.map(t => ({ email: t.email, name: t.name, title: t.title, grants: t.grants, code: t.code, locked: !!t.locked, lockedAt: t.lockedAt || '', lockHow: t.how || '' })), grants: GRANTS.map(k => ({ id: k, label: GRANT_LABEL[k] })) };
 }
 
 /* ── Owner / Executive changes (exec-admin.js) ───────────────────────────────────────────────────────────────── */
@@ -225,25 +227,100 @@ async function banAuth(email, on){
     return r.ok;
   } catch (e) { return false; }
 }
+/* ── what a lock turns off besides Team access (patch EXEC, owner 12/7: "lock also disables their portal/API tokens … and revokes
+   their sessions everywhere"). Nothing here is turned back on by Unlock: an Owner re-issues codes / reconnects by hand. ── */
+const PARTNER_KV = 'gc_partner_keys', GTOK = 'gcal_token_';
+function hmacSvc(v){ return crypto.createHmac('sha256', svc() || 'gc').update(String(v)).digest('hex'); }
+/* every Supabase session and refresh token of that person, revoked (docs/executive-role.sql: gc_exec_end_sessions, service only) */
+async function endSessions(email){
+  try { const r = await _D.sb('rpc/gc_exec_end_sessions', { method: 'POST', body: JSON.stringify({ p_email: low(email) }) }); if (!r.ok) return -1; const n = Number(await r.json()); return isFinite(n) ? n : 0; } catch (e) { return -1; }
+}
+/* API codes (partner-api) this person made → revoked (compare-and-set on updated_at; the store is the service-only table) */
+async function revokePartnerCodes(email, why){
+  email = low(email); let n = 0;
+  for (const T of ['gc_lead_inbox_kv', 'gc_kv']) {
+    for (let i = 0; i < 4; i++) {
+      let row = null;
+      try { const r = await _D.sb(T + '?select=value,updated_at&key=eq.' + PARTNER_KV); if (!r.ok) break; const rows = await r.json(); row = Array.isArray(rows) && rows[0]; } catch (e) { break; }
+      if (!row) break;
+      const list = arr(row.value); let hit = 0;
+      list.forEach(k => { if (!k.revoked && low(k.createdByEmail) === email) { k.revoked = true; k.revokedAt = nowIso(); k.revokedBy = why; hit++; } });
+      if (!hit) break;
+      const at = s(row.updated_at);
+      const w = await _D.sb(T + '?key=eq.' + PARTNER_KV + (at ? '&updated_at=eq.' + encodeURIComponent(at) : ''), { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ value: list, updated_at: nowIso() }) });
+      let ok = false; try { const rr = await w.json(); ok = w.ok && Array.isArray(rr) && rr.length === 1; } catch (e) {}
+      if (ok) { n += hit; break; }
+    }
+  }
+  return n;
+}
+/* the portal (portal.grayco-cs.com) sessions they opened with their own e-mail / phone → revoked */
+async function revokePortal(email, phones){
+  const ids = ['e:' + low(email)].concat(phones.map(p => 'p:' + p)).map(hmacSvc);
+  try { const r = await _D.sb('gc_portal_session?revoked=eq.false&ident=in.(' + ids.join(',') + ')', { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ revoked: true }) }); if (!r.ok) return 0; const rows = await r.json().catch(() => []); return Array.isArray(rows) ? rows.length : 0; } catch (e) { return 0; }
+}
+/* their own "Connect Google" token (gcal-oauth) → cleared (they reconnect only if an Owner lets them back) */
+async function revokeGoogle(email, name){
+  let n = 0;
+  for (const who of [low(email), s(name)].filter(Boolean)) {
+    try { const G = require('./gtok.js'); const t = await G.get(who); if (t && (t.refresh_token || t.access_token || t.refresh || t.access)) { if (await G.set(who, { revoked: true, revokedAt: nowIso(), why: 'locked' })) n++; } } catch (e) {}
+  }
+  return n;
+}
+async function cutTokens(email, why){
+  const pp = await _D.people(), u = arr(pp.users).find(x => low(x.email) === low(email)) || {};
+  const phones = [u.phone, u.cell, u.mobile, u.cellPhone].map(phone10).filter(p => p.length === 10);
+  const [sessions, codes, portal, google] = await Promise.all([endSessions(email), revokePartnerCodes(email, 'Locked'), revokePortal(email, phones), revokeGoogle(email, u.name)]);
+  return { sessions, codes, portal, google };
+}
+/* the people list says they were let go (Employees status / Offboarding) — data, never a name */
+const GONE = /^(terminated|offboarded|fired|let go|departed|former)$/i;
+function letGo(u){ return !!u && (GONE.test(s(u.status)) || u.terminated === true || u.departed === true || u.fired === true || u.letGo === true || u.offboarded === true); }
 /* 🔒 lock an Executive: Team access off at once (gc_staff active false — every staff check and the database refuse them),
-   sign-in banned (no new session; the open ones cannot refresh, and every request is refused by the staff check anyway) */
+   every session revoked, sign-in banned (no new session), their API codes / portal sessions / Google connection off;
+   recorded and texted to the Owners. how: 'admin' | 'sms' | 'terminated' */
 async function lock(email, byWho, how){
   email = low(email);
-  const me = byWho && byWho.email ? await who2t(byWho) : { owner: !!(byWho && byWho.ownerSms), email: low(byWho && byWho.email) };
+  const me = byWho && byWho.email ? await who2t(byWho) : { owner: !!(byWho && (byWho.ownerSms || byWho.system)), email: low(byWho && byWho.email) };
   if (!me.owner) return { ok: false, status: 403, error: 'Only an Owner can lock an Executive.' };
   const row = await rowOf(email); const t = tierOf(Object.assign({}, row || {}, { active: true }));
   if (!row || !t.exec) return { ok: false, status: 400, error: 'Only an Executive can be locked this way (Owners are never locked by the CRM).' };
-  const r = await patchStaff(email, { active: false, exec_locked_at: nowIso() }); if (!r.ok) return r;
+  how = s(how) || 'admin';
+  let r = await patchStaff(email, { active: false, exec_locked_at: row.exec_locked_at || nowIso(), exec_lock_how: how });
+  if (!r.ok && r.status === 409) r = await patchStaff(email, { active: false, exec_locked_at: row.exec_locked_at || nowIso() });
+  if (!r.ok) return r;
   const banned = await banAuth(email, true);
-  try { await _D.sb('gc_exec_audit', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ actor_email: low(me.email) || 'owner-sms', action: 'lock', target: email, cnt: 0, detail: { how: s(how) || 'admin', banned } }) }); } catch (e) {}
-  await alertOwners(label(t) + ' was LOCKED' + (how === 'sms' ? ' by text' : '') + ': Team access off, signed out everywhere. Unlock in ⚙ Admin → 👑 Owners & Executives.').catch(() => {});
-  return { ok: true, email, locked: true, signInBlocked: banned };
+  const cut = await cutTokens(email, how);
+  try { await _D.sb('gc_exec_audit', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ actor_email: low(me.email) || (how === 'sms' ? 'owner-sms' : 'system'), action: 'lock', target: email, cnt: 0, detail: Object.assign({ how, banned }, cut) }) }); } catch (e) {}
+  const what = 'Team access off, signed out everywhere' + (cut.codes ? ', ' + cut.codes + ' API code' + (cut.codes === 1 ? '' : 's') + ' turned off' : '') + (cut.portal ? ', portal sessions ended' : '') + (cut.google ? ', Google connection removed' : '');
+  await alertOwners(label(t) + ' was LOCKED' + (how === 'sms' ? ' by text' : how === 'terminated' ? ' (terminated)' : '') + ': ' + what + '. Unlock in ⚙ Admin → 👑 Owners & Executives (codes and connections stay off until an Owner re-issues them).').catch(() => {});
+  return { ok: true, email, locked: true, how, signInBlocked: banned, sessionsEnded: cut.sessions >= 0, codesOff: cut.codes, portalOff: cut.portal, googleOff: cut.google };
 }
 async function unlock(email, byWho){
   const me = await who2t(byWho); if (!me.owner) return { ok: false, status: 403, error: 'Only an Owner can unlock an Executive.' };
-  const r = await patchStaff(email, { active: true, exec_locked_at: null }); if (!r.ok) return r;
+  const pp = await _D.people(), u = arr(pp.users).find(x => low(x.email) === low(email));
+  if (letGo(u)) return { ok: false, status: 409, error: 'They are marked terminated in Employees. Change their status there first, then unlock.' };
+  let r = await patchStaff(email, { active: true, exec_locked_at: null, exec_lock_how: null });
+  if (!r.ok && r.status === 409) r = await patchStaff(email, { active: true, exec_locked_at: null });
+  if (!r.ok) return r;
   const unbanned = await banAuth(email, false);
-  return { ok: true, email: low(email), locked: false, signInBack: unbanned };
+  /* API codes, portal sessions and the Google connection stay off: an Owner re-issues them */
+  return { ok: true, email: low(email), locked: false, signInBack: unbanned, tokensBack: false };
+}
+/* an Executive marked terminated / offboarded in Employees (by anyone) → locked, no extra tap. The database already turned
+   Team access off and ended the sessions the moment the people list was saved (docs/executive-role.sql); this finishes the
+   lock (ban, codes, portal, Google, the Owners' text). Run by exec-watch-scheduled, exec-admin list and exec-admin terminated. */
+async function lockTerminated(){
+  const rows = await staffRows(); if (!rows.some(r => 'admin_tier' in r)) return { skipped: 'no table' };
+  const users = arr((await _D.people()).users), out = [];
+  for (const r of rows) {
+    if (low(r.admin_tier) !== 'executive' || !ADMIN_ROLE.test(low(r.role))) continue;
+    const u = users.find(x => low(x.email) === low(r.email));
+    const pending = /pending/.test(low(r.exec_lock_how));
+    if (!pending && !(letGo(u) && !r.exec_locked_at)) continue;
+    const x = await lock(r.email, { system: true }, 'terminated'); out.push({ email: low(r.email), ok: !!x.ok });
+  }
+  return { locked: out };
 }
 /* "LOCK <code or title>" texted from an Owner's cell → lock that Executive. null = not a lock text (the normal path goes on). */
 async function smsLock(ph, body, send){
@@ -286,4 +363,4 @@ async function staffGate(who, action, body, rows){
   await audit(t, 'team:' + action, targets.join(',').slice(0, 200), {});
   return null;
 }
-module.exports = { GRANTS, GRANT_LABEL, LIMIT, WINDOW_MIN, MASS_MAX, tierOf, tierFor, forget, can, gate, ownerOnly, isOwner, audit, hold, approvedRecently, massGate, exportGate, owners, alertOwners, list, setTier, lock, unlock, smsLock, textsGate, staffGate, label, _D };
+module.exports = { GRANTS, GRANT_LABEL, LIMIT, WINDOW_MIN, MASS_MAX, tierOf, tierFor, forget, can, gate, ownerOnly, isOwner, audit, hold, approvedRecently, massGate, exportGate, owners, alertOwners, list, setTier, lock, unlock, lockTerminated, letGo, cutTokens, smsLock, textsGate, staffGate, label, _D };

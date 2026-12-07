@@ -15,6 +15,10 @@
 //   I. destructive tools: data-entry mode (automation-pause) needs the purge switch for an Executive; an Owner as before
 //   J. an Executive is never Owner 1 / Owner 2 (owners.js) — the owners' texts stay with the Owners
 //   K. exec-watch-scheduled: a held bulk change (made by the database) → one text to the Owners, marked as told
+//   L. 🔒 Lock cuts everything: every session revoked, the API codes they made off, their portal sessions and Google connection
+//      off (someone else's untouched); Unlock brings Team access and sign-in back but NOT the codes / connections
+//   M. terminated: an Executive marked terminated / offboarded in Employees is locked with no extra tap (exec-admin, the 10-minute
+//      watch, or the database's pending mark) → "Locked (terminated)"; unlock refused while still terminated; a PM let go: untouched
 import path from 'path';
 import { createRequire } from 'module';
 import { fileURLToPath } from 'url';
@@ -29,7 +33,8 @@ const ok = (c, m, info) => { if (c) { pass++; console.log('  ✓ ' + m); } else 
 const section = t => console.log('== ' + t);
 
 /* ── the mocked Supabase: a few tables, PostgREST-ish filters ── */
-const T = { gc_staff: [], gc_exec_audit: [], gc_exec_holds: [], gc_kv: [], gc_lead_inbox_kv: [] };
+const T = { gc_staff: [], gc_exec_audit: [], gc_exec_holds: [], gc_kv: [], gc_lead_inbox_kv: [], gc_portal_session: [] };
+const RPC = [];
 let READY = true;   /* docs/executive-role.sql has run (the tier columns exist) */
 const AUTHU = [], BANS = {};
 let seq = 0;
@@ -93,6 +98,7 @@ global.fetch = async function(url, opts){
     }
     if (m === 'DELETE') { const hit = filt(T[tb], u.searchParams); T[tb] = T[tb].filter(r => !hit.includes(r)); return res(204, ''); }
   }
+  if (u.pathname === '/rest/v1/rpc/gc_exec_end_sessions') { const b = JSON.parse(opts.body || '{}'); RPC.push(b.p_email); return res(200, 3); }
   if (/^\/rest\/v1\/rpc\//.test(u.pathname)) return res(200, true);
   if (/^\/rest\/v1\//.test(u.pathname)) return res(m === 'GET' ? 200 : 201, []);
   return res(200, {});
@@ -356,6 +362,75 @@ section('K. exec-watch-scheduled');
   r = await W.handler({ body: JSON.stringify({ next_run: 'x' }) });
   ok(r.statusCode === 200 && /no table/.test(r.body), 'before docs/executive-role.sql: nothing to do, no error', r.body);
   READY = true; resetStaff();
+}
+
+/* ── L ── */
+section('L. 🔒 Lock cuts every session, code and connection');
+{
+  resetStaff(); fresh(); TEXTS.length = 0; RPC.length = 0;
+  const XA = require(FN + '/exec-admin.js').handler;
+  const crypto = require('crypto'); const hm = v => crypto.createHmac('sha256', 'svc-test').update(v).digest('hex');
+  T.gc_lead_inbox_kv = [
+    { key: 'gc_partner_keys', updated_at: '2026-12-01T00:00:00.000Z', value: [
+      { id: 'PK_a', partner: 'Supplier A', hash: 'h1', createdByEmail: 'gm@grayco-cs.com', revoked: false },
+      { id: 'PK_b', partner: 'Supplier B', hash: 'h2', createdByEmail: 'own1@grayco-cs.com', revoked: false }] },
+    { key: 'gcal_token_gm@grayco-cs.com', value: { access_token: 'at-test', refresh_token: 'rt-test', expiry: 1 } },
+    { key: 'gcal_token_own1@grayco-cs.com', value: { access_token: 'at-o', refresh_token: 'rt-o', expiry: 1 } }];
+  T.gc_portal_session = [
+    { id: 's1', kind: 'customer', ident: hm('e:gm@grayco-cs.com'), revoked: false },
+    { id: 's2', kind: 'customer', ident: hm('p:9015550103'), revoked: false },
+    { id: 's3', kind: 'customer', ident: hm('e:own1@grayco-cs.com'), revoked: false }];
+  let r = await call(XA, ev('own1@grayco-cs.com', 'POST', {}, { action: 'lock', email: 'gm@grayco-cs.com' }));
+  ok(r.code === 200 && RPC.includes('gm@grayco-cs.com') && r.body.sessionsEnded === true, 'Lock revokes every Supabase session / refresh token of that person (server-only database call)', { r: r.body, RPC });
+  const keys = T.gc_lead_inbox_kv.find(x => x.key === 'gc_partner_keys').value;
+  ok(keys.find(k => k.id === 'PK_a').revoked === true && keys.find(k => k.id === 'PK_b').revoked === false && r.body.codesOff === 1, 'the API codes they made are turned off — an Owner\'s are not', keys);
+  ok(T.gc_portal_session.find(x => x.id === 's1').revoked && T.gc_portal_session.find(x => x.id === 's2').revoked && !T.gc_portal_session.find(x => x.id === 's3').revoked, 'their portal sessions (by e-mail and by cell) end — an Owner\'s stay', T.gc_portal_session);
+  const gt = T.gc_lead_inbox_kv.find(x => x.key === 'gcal_token_gm@grayco-cs.com').value;
+  ok(!gt.refresh_token && !gt.access_token && gt.revoked === true && !!T.gc_lead_inbox_kv.find(x => x.key === 'gcal_token_own1@grayco-cs.com').value.refresh_token, 'their Google connection is removed (the token is gone) — an Owner\'s stays');
+  ok(TEXTS.some(t => /LOCKED/.test(t.text) && /API code/.test(t.text)), 'the Owners\' text says what was turned off', TEXTS);
+  ok(T.gc_exec_audit.some(a => a.action === 'lock' && a.detail && a.detail.codes === 1 && a.detail.portal === 2), '… and the log records it');
+  r = await call(XA, ev('own1@grayco-cs.com', 'POST', {}, { action: 'unlock', email: 'gm@grayco-cs.com' }));
+  ok(r.code === 200 && r.body.tokensBack === false && keys.find(k => k.id === 'PK_a').revoked === true && T.gc_portal_session.find(x => x.id === 's1').revoked && !T.gc_lead_inbox_kv.find(x => x.key === 'gcal_token_gm@grayco-cs.com').value.refresh_token,
+    'Unlock: Team access and sign-in back, but the codes / portal / Google stay off (an Owner re-issues)', r.body);
+  RPC.length = 0;
+  r = await call(XA, ev('own1@grayco-cs.com', 'POST', {}, { action: 'lock', email: 'own2@grayco-cs.com' }));
+  ok(r.code === 400 && !RPC.length, 'an Owner is never locked — no session of theirs is touched');
+}
+
+/* ── M ── */
+section('M. terminated → locked, no extra tap');
+{
+  resetStaff(); fresh(); TEXTS.length = 0; RPC.length = 0;
+  const XA = require(FN + '/exec-admin.js').handler, W = require(FN + '/exec-watch-scheduled.js');
+  const gmU = USERS.find(u => u.email === 'gm@grayco-cs.com'), pmU = USERS.find(u => u.email === 'pm@grayco-cs.com');
+  let r = await call(XA, ev('own1@grayco-cs.com', 'POST', {}, { action: 'terminated' }));
+  ok(r.code === 200 && !r.body.locked.length && T.gc_staff.find(x => x.email === 'gm@grayco-cs.com').active === true, 'nobody marked terminated: nothing is locked', r.body);
+  gmU.status = 'Terminated'; pmU.status = 'Terminated';
+  r = await call(XA, ev('own1@grayco-cs.com', 'POST', {}, { action: 'terminated' }));
+  const g = T.gc_staff.find(x => x.email === 'gm@grayco-cs.com');
+  ok(r.code === 200 && g.active === false && !!g.exec_locked_at && g.exec_lock_how === 'terminated' && BANS['auth-2'] === '876000h' && RPC.includes('gm@grayco-cs.com'), 'an Owner marks the Executive Terminated in Employees → locked (Team access off, sessions revoked, sign-in banned) with no extra tap', g);
+  ok(TEXTS.some(t => /LOCKED \(terminated\)/.test(t.text)), '… the Owners get "LOCKED (terminated)"', TEXTS);
+  ok(T.gc_staff.find(x => x.email === 'pm@grayco-cs.com').active === true, 'a PM let go is not touched here (not an Executive)');
+  r = await call(XA, ev('own1@grayco-cs.com', 'GET', { action: 'list' }));
+  ok(r.body.executives.some(x => x.email === 'gm@grayco-cs.com' && x.locked && x.lockHow === 'terminated'), 'the list shows "Locked (terminated)"', r.body.executives);
+  r = await call(XA, ev('own1@grayco-cs.com', 'POST', {}, { action: 'unlock', email: 'gm@grayco-cs.com' }));
+  ok(r.code === 409 && g.active === false, 'unlock is refused while they are still terminated in Employees', r.body);
+  const n = TEXTS.length; r = await call(XA, ev('own1@grayco-cs.com', 'POST', {}, { action: 'terminated' }));
+  ok(TEXTS.length === n && !r.body.locked.length, 'run again: nothing more (no second text)');
+  /* the database marked it first (a pending lock) → the 10-minute watch finishes it */
+  resetStaff(); fresh(); TEXTS.length = 0; RPC.length = 0;
+  Object.assign(T.gc_staff.find(x => x.email === 'coo@grayco-cs.com'), { active: false, exec_locked_at: '2026-12-07T10:00:00.000Z', exec_lock_how: 'terminated (pending)' });
+  r = await W.handler({ body: JSON.stringify({ next_run: 'x' }) });
+  const c = T.gc_staff.find(x => x.email === 'coo@grayco-cs.com');
+  ok(r.statusCode === 200 && c.exec_lock_how === 'terminated' && BANS['auth-3'] === '876000h' && c.exec_locked_at === '2026-12-07T10:00:00.000Z', 'the database\'s pending lock (status saved by anyone) is finished by the 10-minute watch: banned, codes off, Owners told', { c, BANS });
+  process.env.EXEC_WATCH_OFF = '1'; gmU.status = 'Offboarded';
+  r = await W.handler({ body: JSON.stringify({ next_run: 'x' }) });
+  ok(T.gc_staff.find(x => x.email === 'gm@grayco-cs.com').active === false, 'EXEC_WATCH_OFF stops only the hold texts — a terminated Executive is still locked', r.body);
+  delete process.env.EXEC_WATCH_OFF;
+  r = await call(XA, ev('gm@grayco-cs.com', 'POST', {}, { action: 'terminated' }));
+  ok(r.code === 403, 'the locked Executive cannot call it (no longer staff)', r);
+  delete gmU.status; delete pmU.status;
+  resetStaff(); fresh();
 }
 
 console.log((fail ? 'FAILED ' : 'OK ') + pass + ' passed, ' + fail + ' failed');

@@ -3,7 +3,8 @@
 # production) after a minimal Supabase stand-in and the security files it builds on, then checks what an Executive, an Owner, the
 # office and a PM may do: ordinary edits logged with the version before; a bulk archive / a whole-list delete held; an Owner's record,
 # the Admin role, owner alert routing and the bank details refused; daily backups / data-entry mode behind the switches; the log
-# unreadable and uncleared by an Executive; a locked Executive refused; a PM untouched.
+# unreadable and uncleared by an Executive; a locked Executive refused; a PM untouched; a lock ends sessions (server only, never
+# an Owner's); an Executive marked terminated in Employees is locked by the database at once.
 # Example (a throw-away local cluster): sh tools/tests/test_EXEC_sql.sh "-h /dev/shm/execpg -p 55439 -U postgres"
 set -e
 C="$1"; DB=gc_exec_test_$$
@@ -43,4 +44,12 @@ want gm 'clear the log' refused
 want pm 'writes a staff key' 1
 want pm 'logged' 0
 want 'gm locked' 'reads projects' 0
+want browser 'ends sessions itself' refused
+want server "ends an Owner's sessions" -2
+want 'coo active' locked false
+want 'coo terminated' locked 'true terminated (pending)'
+want 'coo terminated' 'sessions left' 0
+want 'coo terminated' 'refresh tokens live' 0
+want owner 'sessions left' 1
+want 'coo terminated' logged 1
 [ $fail = 0 ] && echo "EXEC sql: $n checks passed" || exit 1

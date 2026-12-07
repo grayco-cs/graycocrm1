@@ -17,6 +17,8 @@
 --     Owners get a text (netlify/functions/exec-watch-scheduled.js). A locked Executive (exec_locked_at) is refused everything.
 --   · Secrets (owner 12/7: "ALL secrets … ONLY Owners"): the bank / ACH details are changed only by an Owner (the office and
 --     Executives no longer can); the sign-in / token rows a browser must never hold are readable by Owners only.
+--   · 🔒 Lock ends every session (gc_exec_end_sessions); an Executive marked terminated / offboarded in Employees is locked at
+--     once by the database (Team access off, sessions ended) and the server finishes it (sign-in ban, their API codes, portal, Google).
 -- Until this file runs: there are no Executives (no column to hold the tier), every admin is an Owner, nothing changes.
 -- ═══════════════════════════════════════════════════════════════════════════════════════════════════════════════
 
@@ -33,6 +35,7 @@ alter table public.gc_staff add column if not exists exec_title text;
 alter table public.gc_staff add column if not exists exec_grants jsonb not null default '{}'::jsonb;
 alter table public.gc_staff add column if not exists exec_code text;
 alter table public.gc_staff add column if not exists exec_locked_at timestamptz;
+alter table public.gc_staff add column if not exists exec_lock_how text;   -- 'admin' | 'sms' | 'terminated' (… '(pending)': the server finishes it)
 alter table public.gc_staff drop constraint if exists gc_staff_admin_tier_known;
 alter table public.gc_staff add constraint gc_staff_admin_tier_known check (admin_tier is null or admin_tier in ('owner', 'executive'));
 alter table public.gc_staff drop constraint if exists gc_staff_exec_is_admin;
@@ -280,6 +283,70 @@ create trigger gc_exec_kv_watch before insert or update or delete on public.gc_k
   for each row execute function public.gc_exec_kv_watch();
 -- (Postgres runs BEFORE triggers by name: gc_exec_kv_watch sees the people list before gc_kv_users_guard splits it.)
 
+-- 5. 🔒 a lock ends every session (owner 12/7: "revokes their Supabase sessions everywhere") ------------------------------
+-- Called by the server (netlify/functions/_lib/exec.js lock) with the service key, and by the trigger below. Every refresh token
+-- of that person is revoked and every session row removed, so no open tab can renew its sign-in. Never an Owner.
+create or replace function public.gc_exec_end_sessions(p_email text)
+returns integer language plpgsql security definer set search_path = public, pg_temp as $$
+declare uid text; n integer := 0; m integer := 0;
+begin
+  if exists (select 1 from public.gc_staff s where s.email = lower(p_email) and s.role = 'admin' and coalesce(s.admin_tier, 'owner') <> 'executive') then
+    return -2;   -- an Owner: never
+  end if;
+  if to_regclass('auth.users') is null then return -1; end if;
+  execute 'select id::text from auth.users where lower(email) = lower($1) limit 1' into uid using p_email;
+  if uid is null then return 0; end if;
+  if to_regclass('auth.refresh_tokens') is not null then
+    execute 'update auth.refresh_tokens set revoked = true where user_id::text = $1 and revoked is not true' using uid;
+    get diagnostics n = row_count;
+  end if;
+  if to_regclass('auth.sessions') is not null then
+    execute 'delete from auth.sessions where user_id::text = $1' using uid;
+    get diagnostics m = row_count;
+  end if;
+  return n + m;
+end $$;
+revoke all on function public.gc_exec_end_sessions(text) from public, anon, authenticated;
+grant execute on function public.gc_exec_end_sessions(text) to service_role;
+
+-- 6. an Executive marked terminated / offboarded in Employees → locked at once, by whoever saved it -------------------------
+-- (owner 12/7: "when an Owner sets an Executive's status to terminated … lock is applied automatically"). The people list is
+-- data: status terminated / offboarded / fired / let go / departed / former, or terminated / departed / fired / letGo /
+-- offboarded true (Payroll → Offboarding sets departed).
+-- Here: Team access off (gc_staff active false, exec_locked_at), every session ended, recorded. The server finishes the lock
+-- within 10 minutes or as soon as an Owner opens ⚙ Admin (sign-in ban, their API codes / portal / Google off, the Owners' text).
+create or replace function public.gc_exec_let_go(u jsonb)
+returns boolean language sql immutable as $$
+  select coalesce(u ->> 'status', '') ~* '^\s*(terminated|offboarded|fired|let go|departed|former)\s*$'
+      or coalesce(u ->> 'terminated', '') = 'true' or coalesce(u ->> 'departed', '') = 'true'
+      or coalesce(u ->> 'fired', '') = 'true' or coalesce(u ->> 'letGo', '') = 'true'
+      or coalesce(u ->> 'offboarded', '') = 'true';
+$$;
+create or replace function public.gc_exec_users_after()
+returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
+declare v jsonb; st record;
+begin
+  if new.key <> 'users' then return null; end if;
+  v := public.gc_json_of(to_jsonb(new.value));
+  if jsonb_typeof(v) <> 'array' then return null; end if;
+  for st in
+    select s.email from public.gc_staff s
+     where s.admin_tier = 'executive' and s.role = 'admin' and s.exec_locked_at is null
+       and exists (select 1 from jsonb_array_elements(v) as x(e)
+                    where jsonb_typeof(x.e) = 'object' and lower(coalesce(x.e ->> 'email', '')) = s.email and public.gc_exec_let_go(x.e))
+  loop
+    update public.gc_staff set active = false, exec_locked_at = now(), exec_lock_how = 'terminated (pending)' where email = st.email;
+    perform public.gc_exec_end_sessions(st.email);
+    insert into public.gc_exec_audit (actor_email, action, target, cnt, detail)
+    values (lower(coalesce(auth.jwt() ->> 'email', 'server')), 'lock', st.email, 0, jsonb_build_object('how', 'terminated', 'by', 'database'));
+  end loop;
+  return null;
+end $$;
+revoke all on function public.gc_exec_users_after(), public.gc_exec_let_go(jsonb) from public, anon, authenticated;
+drop trigger if exists gc_exec_users_after on public.gc_kv;
+create trigger gc_exec_users_after after insert or update on public.gc_kv
+  for each row when (new.key = 'users') execute function public.gc_exec_users_after();
+
 notify pgrst, 'reload schema';
 
 -- ═══════════════════════════════════════════════════════════════════════════════════════════════════════════════
@@ -301,6 +368,13 @@ union all
 select 'owner alert routing is owner-only', case when public.gc_exec_key_rule('gc_owner_roles') = 'never' then 'OK' else 'PROBLEM' end
 union all
 select 'bank details are owner-only to change', case when public.gc_exec_key_rule('gc_ach_details') = 'bank' then 'OK' else 'PROBLEM' end
+union all
+select 'a lock ends every session (server only)',
+       case when to_regprocedure('public.gc_exec_end_sessions(text)') is not null
+             and not has_function_privilege('authenticated', 'public.gc_exec_end_sessions(text)', 'execute') then 'OK' else 'PROBLEM' end
+union all
+select 'an Executive marked terminated is locked at once',
+       case when exists (select 1 from pg_trigger where tgname = 'gc_exec_users_after' and not tgisinternal) then 'OK' else 'PROBLEM' end
 union all
 select 'counting: one archived + one removed = 2',
        case when public.gc_exec_count('[{"id":"a"},{"id":"b"},{"id":"c"}]'::jsonb, '[{"id":"a","archived":true},{"id":"c"}]'::jsonb, false) = 2 then 'OK' else 'PROBLEM' end;

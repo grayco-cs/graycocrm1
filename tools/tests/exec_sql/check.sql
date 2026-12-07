@@ -104,4 +104,32 @@ update public.gc_staff set active = false, exec_locked_at = now() where email = 
 begin; set local role authenticated; select pg_temp.as_('gm@grayco-cs.com');
 insert into zz_out (who, chk, res) select 'gm locked', 'reads projects', (select count(*)::text from gc_kv where key = 'projects');
 commit;
+-- 10. 🔒 sessions end; an Executive marked terminated in Employees is locked by whoever saves it (a stand-in for Supabase's auth tables)
+create table if not exists auth.users (id uuid primary key, email text);
+create table if not exists auth.sessions (id uuid primary key, user_id uuid);
+create table if not exists auth.refresh_tokens (id bigserial primary key, user_id varchar(255), session_id uuid, revoked boolean);
+insert into auth.users values ('00000000-0000-0000-0000-0000000000c0', 'coo@grayco-cs.com'), ('00000000-0000-0000-0000-0000000000a1', 'wjohnson@grayco-cs.com');
+insert into auth.sessions values ('00000000-0000-0000-0000-0000000000d1', '00000000-0000-0000-0000-0000000000c0'), ('00000000-0000-0000-0000-0000000000d2', '00000000-0000-0000-0000-0000000000a1');
+insert into auth.refresh_tokens (user_id, session_id, revoked) values ('00000000-0000-0000-0000-0000000000c0', '00000000-0000-0000-0000-0000000000d1', false), ('00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-0000000000d2', false);
+insert into public.gc_staff (email, name, role, active) values ('coo@grayco-cs.com', 'Demo COO', 'admin', true) on conflict (email) do nothing;
+update public.gc_staff set admin_tier = 'executive', exec_title = 'COO', exec_code = 'XCO34', active = true, exec_locked_at = null where email = 'coo@grayco-cs.com';
+do $$ begin
+  perform set_config('request.jwt.claims', '{"role":"authenticated","email":"gm@grayco-cs.com"}', true); set local role authenticated;
+  perform public.gc_exec_end_sessions('coo@grayco-cs.com');
+  insert into zz_out (who, chk, res) values ('browser', 'ends sessions itself', 'applied');
+exception when others then reset role; insert into zz_out (who, chk, res) values ('browser', 'ends sessions itself', 'refused');
+end $$;
+insert into zz_out (who, chk, res) select 'server', 'ends an Owner''s sessions', public.gc_exec_end_sessions('wjohnson@grayco-cs.com')::text;
+begin; set local role authenticated; select pg_temp.as_('wjohnson@grayco-cs.com');
+update public.gc_kv set value = value || '[{"id":"U9","name":"Demo COO","email":"coo@grayco-cs.com","role":"Admin","status":"Active"}]'::jsonb where key = 'users';
+commit;
+insert into zz_out (who, chk, res) select 'coo active', 'locked', (select (exec_locked_at is not null)::text from gc_staff where email = 'coo@grayco-cs.com');
+begin; set local role authenticated; select pg_temp.as_('wjohnson@grayco-cs.com');
+update public.gc_kv set value = (select jsonb_agg(case when e ->> 'email' = 'coo@grayco-cs.com' then e || '{"status":"Terminated"}' else e end) from jsonb_array_elements(value) e) where key = 'users';
+commit;
+insert into zz_out (who, chk, res) select 'coo terminated', 'locked', (select (active = false and exec_locked_at is not null)::text || ' ' || coalesce(exec_lock_how, '') from gc_staff where email = 'coo@grayco-cs.com');
+insert into zz_out (who, chk, res) select 'coo terminated', 'sessions left', (select count(*)::text from auth.sessions where user_id = '00000000-0000-0000-0000-0000000000c0');
+insert into zz_out (who, chk, res) select 'coo terminated', 'refresh tokens live', (select count(*)::text from auth.refresh_tokens where user_id = '00000000-0000-0000-0000-0000000000c0' and revoked is not true);
+insert into zz_out (who, chk, res) select 'owner', 'sessions left', (select count(*)::text from auth.sessions where user_id = '00000000-0000-0000-0000-0000000000a1');
+insert into zz_out (who, chk, res) select 'coo terminated', 'logged', (select count(*)::text from gc_exec_audit where action = 'lock' and target = 'coo@grayco-cs.com');
 select '@' || who, chk, res from zz_out order by n;

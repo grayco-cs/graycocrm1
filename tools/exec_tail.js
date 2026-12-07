@@ -173,7 +173,7 @@ function paint(box){
   out += '<h4>🧑‍💼 Executives (' + ex.length + ')</h4>';
   out += ex.length ? ex.map(function(x){
     var dis = own ? '' : ' disabled';
-    return '<div class="gcx-card' + (x.locked ? ' lk' : '') + '" data-ex="' + esc(x.email) + '"><div class="gcx-row"><b>' + esc(x.name) + '</b><span class="gcx-chip">Executive</span>' + (x.locked ? '<span class="gcx-chip l">🔒 Locked</span>' : '') + (x.code ? '<span class="gcx-chip o" title="Text LOCK ' + esc(x.code) + ' from an Owner\'s cell to the alerts number to lock">' + esc(x.code) + '</span>' : '') + '<span class="n">' + esc(x.email) + '</span></div>'
+    return '<div class="gcx-card' + (x.locked ? ' lk' : '') + '" data-ex="' + esc(x.email) + '"><div class="gcx-row"><b>' + esc(x.name) + '</b><span class="gcx-chip">Executive</span>' + (x.locked ? '<span class="gcx-chip l">🔒 Locked' + (x.lockHow === 'terminated' ? ' (terminated)' : '') + '</span>' : '') + (x.code ? '<span class="gcx-chip o" title="Text LOCK ' + esc(x.code) + ' from an Owner\'s cell to the alerts number to lock">' + esc(x.code) + '</span>' : '') + '<span class="n">' + esc(x.email) + '</span></div>'
       + '<div class="gcx-row" style="margin-top:6px"><label>Title <input type="text" data-f="title" maxlength="60" value="' + esc(x.title) + '" placeholder="General Manager"' + (own || can('team') ? '' : ' disabled') + '></label></div>'
       + '<div style="margin-top:6px">' + GRANTS.map(function(g){ return '<label class="gcx-sw"><input type="checkbox" data-g="' + g.id + '"' + (x.grants && x.grants[g.id] ? ' checked' : '') + dis + '><span>' + g.ic + ' <b>' + esc(g.t) + '</b> <span class="n">— ' + esc(g.d) + '</span></span></label>'; }).join('') + '</div>'
       + '<div class="gcx-row" style="margin-top:6px">' + (own || can('team') ? '<button type="button" class="gcx-b" data-x="save">Save</button>' : '')
@@ -257,10 +257,40 @@ function renderAct(box){
   api('?action=activity&days=14').then(function(j){ ACT.j = j; paintAct(box); });
 }
 
+/* ── an Executive marked terminated / offboarded (Employees status, Payroll → Offboarding) → locked with no extra tap. The database
+   already turned their access off when the people list was saved (docs/executive-role.sql); this asks the server to finish at once
+   (sign-in ban, their API codes / portal / Google, the Owners' text) — the server reads the list itself and decides. ── */
+var GONE = /^(terminated|offboarded|fired|let go|departed|former)$/i, TERM_SENT = {};
+function letGo(u){ return !!u && (GONE.test(s(u.status)) || u.terminated === true || u.departed === true || u.fired === true || u.letGo === true || u.offboarded === true); }
+function onUsers(list){
+  try {
+    if (typeof list === 'string') { try { list = JSON.parse(list); } catch (e) { return; } }
+    if (!Array.isArray(list) || !(X() && me().admin)) return;
+    var hit = list.filter(function(u){ var e = low(u && u.email); return e && !TERM_SENT[e] && (EXECS.indexOf(e) >= 0 || low(u.adminTier) === 'executive') && letGo(u); });
+    if (!hit.length) return;
+    hit.forEach(function(u){ TERM_SENT[low(u.email)] = 1; });
+    ST.call(W, function(){ api('', { action: 'terminated' }).then(function(j){
+      if (j && j.ok && Array.isArray(j.locked) && j.locked.length) toast('🔒 Locked (terminated): ' + j.locked.map(function(x){ return x.email; }).join(', ') + ' — signed out everywhere, their codes and connections off.');
+    }); }, 2500);   /* once, after this save has reached the cloud */
+  } catch (e) {}
+}
+function wrapSaves(){
+  ['_supaUpsert', '_supaUpsertNow'].forEach(function(k){
+    var f = W[k]; if (typeof f !== 'function' || f.__gcExecU) return;
+    var w = function(key, value){ var r = f.apply(this, arguments); if (key === 'users') onUsers(value); return r; };
+    w.__gcExecU = true; W[k] = w;
+  });
+  /* the CRM's own save of every list (Employees status edits) passes _gcCustAllSaw first (same hook other patches use) */
+  var f = W._gcCustAllSaw; if (f && f.__gcExecU) return;
+  var w2 = function(key, value){ var r = typeof f === 'function' ? f.apply(this, arguments) : undefined; if (key === 'users') (W._gcExecOnUsers || onUsers)(value); return r; };
+  w2.__gcExecU = true; W._gcCustAllSaw = w2;
+}
+W._gcExecOnUsers = onUsers;
+
 /* ── put it together (no timer reads the cloud: one "who are the Executives" read when the sign-in is known) ── */
 var tries = 0, added = false;
 function install(){
-  wrapAll(); askOnce();
+  wrapAll(); wrapSaves(); askOnce();
   if (!added && typeof W._gcAdmAddSection === 'function') {
     added = true;
     W._gcAdmAddSection({ id: 'execs', after: 'team', ic: '👑', t: 'Owners & Executives', d: 'Owners (every power) and Executives — General Manager, COO … — with their owner-only switches, 🔒 Lock', render: render });

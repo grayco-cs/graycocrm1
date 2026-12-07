@@ -6,7 +6,9 @@
 //   GET  ?action=activity  (Owners)     → { audit: [...], holds: [...] }   — what Executives did, and what is held for an Owner
 //   POST { action:'tier', email, tier:'executive'|'owner'|'staff', title?, grants? }   (Owners; an Executive with the
 //        Team access switch may make / remove Executives — never an Owner, never the switches)
-//   POST { action:'lock' | 'unlock', email }   (Owners) — 🔒 Team access off + signed out everywhere / back on
+//   POST { action:'lock' | 'unlock', email }   (Owners) — 🔒 Team access off + every session revoked + sign-in banned + their API codes,
+//        portal sessions and Google connection off / Unlock: Team access and sign-in back (codes stay off: an Owner re-issues)
+//   POST { action:'terminated' }               (admins) — lock every Executive the people list marks terminated / offboarded
 //   POST { action:'decide', id, approve }       (Owners) — a held bulk change / mass send: approve (the Executive may do it
 //        within the hour) or turn it down
 //   POST { action:'export', what }              (any staff) — the CRM asks before an export: Owners yes; an Executive only
@@ -97,7 +99,8 @@ exports.handler = async function(event){
       const a = q.action || 'me';
       if (a === 'me') { let execs = []; try { execs = (await E.list()).executives.filter(x => !x.locked).map(x => x.email); } catch (e) {}
         return J(200, { ok: true, tier: { owner: me.owner, exec: me.exec, admin: me.admin, title: me.title, grants: me.grants, code: me.code, ready: me.ready }, executives: execs }); }
-      if (a === 'list') { if (!me.admin) return J(403, { ok: false, error: 'Only an admin can see this.' }); return J(200, Object.assign({ ok: true, me: { owner: me.owner, exec: me.exec } }, await E.list())); }
+      if (a === 'list') { if (!me.admin) return J(403, { ok: false, error: 'Only an admin can see this.' }); if (me.owner) { try { await E.lockTerminated(); } catch (e) {} }   /* an Executive marked terminated: locked before the list is shown */
+        return J(200, Object.assign({ ok: true, me: { owner: me.owner, exec: me.exec } }, await E.list())); }
       if (a === 'activity') {
         if (!me.owner) return J(403, { ok: false, error: 'Only an Owner sees the Executive activity.' });
         const days = Math.min(90, Math.max(1, +q.days || 14)), since = new Date(E._D.now() - days * 864e5).toISOString();
@@ -113,6 +116,8 @@ exports.handler = async function(event){
     if (b.action === 'export') { const g = await E.exportGate(who, String(b.what || 'an export').slice(0, 80)); return g ? J(g.status, { ok: false, error: g.error }) : J(200, { ok: true }); }
     if (b.action === 'tier') { const r = await E.setTier(who, b); return J(r.ok ? 200 : (r.status || 400), r); }
     if (b.action === 'lock') { const r = await E.lock(b.email, who, 'admin'); return J(r.ok ? 200 : (r.status || 400), r); }
+    /* the people list was saved with someone's status changed: lock any Executive it marks terminated (the server reads the list itself — nothing in the request decides who) */
+    if (b.action === 'terminated') { if (!me.admin) return J(403, { ok: false, error: 'Only an admin can do this.' }); const r = await E.lockTerminated(); return J(200, Object.assign({ ok: true }, r)); }
     if (b.action === 'unlock') { const r = await E.unlock(b.email, who); return J(r.ok ? 200 : (r.status || 400), r); }
     if (b.action === 'decide') {
       if (!me.owner) return J(403, { ok: false, error: 'Only an Owner decides a held change.' });
