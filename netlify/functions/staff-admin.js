@@ -219,7 +219,8 @@ exports.handler = async function (event) {
   if (event.httpMethod === 'GET' && (q.action || 'me') === 'me') {
     let profile = '';
     try { const pr = await fetch(sbUrl() + '/rest/v1/gc_staff?select=*&email=eq.' + encodeURIComponent(who.email), { headers: svcHeaders() }); if (pr.ok) { const rows = await pr.json(); profile = (rows && rows[0] && rows[0].profile) || ''; } } catch (e) {}
-    return J(200, { email: who.email, role: who.role, name: who.name || '', profile: profile });
+    let tier = null; try { const t = await require('./_lib/exec.js').tierFor(who.email); tier = { owner: t.owner, exec: t.exec, title: t.title, grants: t.grants }; } catch (e) {}   /* patch EXEC */
+    return J(200, { email: who.email, role: who.role, name: who.name || '', profile: profile, tier: tier });
   }
   /* patch PWRESET: after the CRM changed the signed-in person's own password, their "choose your own" mark is cleared */
   if (event.httpMethod === 'POST') {
@@ -231,6 +232,13 @@ exports.handler = async function (event) {
     }
   }
   if (!require('./_lib/staff-role.js').isAdmin(who)) return J(403, { error: 'Only an admin can change who has access.' });   /* patch AUTHFIX: an owner counts as an admin */
+  /* patch EXEC: an Executive (an admin who is not an Owner) needs the Team access switch, and never touches an Owner (_lib/exec.js) */
+  { const XE = require('./_lib/exec.js');
+    if ((await XE.tierFor(who.email)).exec) {
+      let gb = {}; if (event.httpMethod === 'POST') { try { gb = JSON.parse(event.body || '{}') || {}; } catch (e) {} }
+      const xg = await XE.staffGate(who, event.httpMethod === 'GET' ? (q.action || 'me') : gb.action, gb, await listStaff().catch(function(){ return []; }));
+      if (xg) return J(xg.status, { error: xg.error });
+    } }
 
   try {
     if (event.httpMethod === 'GET') {

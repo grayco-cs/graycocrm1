@@ -509,6 +509,7 @@ exports.handler = async function (event) {
   if (/<news@grayco-cs\.com>$/i.test(from)) {
     const list = Array.isArray(to) ? to : [to];
     if (list.length !== 1 || body.cc) return { statusCode: 400, headers, body: JSON.stringify({ error: 'GrayCo News goes to one customer per e-mail (each gets their own unsubscribe link).' }) };
+    { const xg = await require('./_lib/exec.js').massGate(who, 'email', 1); if (xg) return { statusCode: xg.status, headers, body: JSON.stringify({ ok: false, held: !!xg.held, error: xg.error }) }; }   /* patch EXEC: an Executive's mass customer e-mail waits for an Owner */
     const res = await require('./_lib/news.js').sendNews({ to: list[0], subject: subject, html: await shellOut(html, who, Object.assign({}, body, { legal: false })), text: body.text });   /* patch LEGAL3: GrayCo News has its own footer */
     if (res.skipped) return { statusCode: 200, headers, body: JSON.stringify({ ok: true, skipped: res.skipped }) };
     if (!res.ok) return { statusCode: res.status || 502, headers, body: JSON.stringify({ error: res.error || 'Send failed' }) };

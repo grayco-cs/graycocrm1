@@ -18,10 +18,11 @@ function active(u){ try { return require('./people.js').isActive(u); } catch (e)
 function bornOf(u, i){ for (const k of ['createdAt', 'created', 'addedAt', 'startDate', 'hireDate']) { const t = Date.parse(s(u[k])); if (isFinite(t)) return t; } return Infinity; }
 /* the active admins, oldest first */
 function admins(users, staff){
-  const role = {}, off = {}; arr(staff).forEach(r => { const e = low(r.email); if (!e) return; if (r.active === false) off[e] = 1; if (low(r.role) === 'admin') role[e] = 1; });
+  /* patch EXEC: an Executive (gc_staff admin_tier 'executive') is an admin but never an Owner — no owner slot, no owner alerts */
+  const role = {}, off = {}, ex = {}; arr(staff).forEach(r => { const e = low(r.email); if (!e) return; if (r.active === false) off[e] = 1; if (low(r.admin_tier) === 'executive') { ex[e] = 1; return; } if (low(r.role) === 'admin') role[e] = 1; });
   const out = [];
   arr(users).forEach((u, i) => {
-    const e = low(u.email); if (!staffEmail(e) || !active(u) || off[e]) return;
+    const e = low(u.email); if (!staffEmail(e) || !active(u) || off[e] || ex[e] || low(u.adminTier) === 'executive') return;
     if (!(/^admin$/i.test(s(u.role)) || low(u.payType) === 'owner' || role[e])) return;
     if (out.some(x => x.email === e)) return;
     const tm = /\bowner\s*([12])\b/i.exec(s(u.title) + ' ' + s(u.jobTitle));   /* NONAMES: a title "Owner 1" / "Owner 2" (Employees) */

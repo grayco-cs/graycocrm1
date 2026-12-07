@@ -33,7 +33,9 @@ function isActive(u){ return !!u && u.active !== false && u.departed !== true &&
 function txt(u){ return [u && u.role, u && u.title, u && u.profile, u && u.jobTitle, u && u.position].map(low).join(' | '); }
 function isOffice(u){ return /office|bookkeep|accounting|reception/.test(txt(u)) || low(u && u.email).indexOf('office@') === 0 || /^office$/i.test(s(u && u.name)); }
 function ownerTitle(u){ var m = /\bowner\s*([12])\b/.exec(low(u && u.title) + ' ' + low(u && u.jobTitle)); return m ? +m[1] : 0; }
-function isAdminU(u){ return isActive(u) && !isOffice(u) && (/^(admin|owner)$/.test(low(u.role)) || low(u.payType) === 'owner' || ownerTitle(u) > 0); }
+function isAdminU(u){ return isActive(u) && !isOffice(u) && !isExecU(u) && (/^(admin|owner)$/.test(low(u.role)) || low(u.payType) === 'owner' || ownerTitle(u) > 0); }
+/* patch EXEC: an Executive (General Manager …) is an admin but never one of the owners */
+function isExecU(u){ try { return low(u && u.adminTier) === 'executive' || !!(W._gcIsExecEmail && W._gcIsExecEmail(u && u.email)); } catch (e) { return false; } }
 function owners(){
   var seen = {}, list = [];
   users().forEach(function(u, i){ if (!isAdminU(u)) return; var k = low(u.email) || low(u.name); if (!k || seen[k]) return; seen[k] = 1; list.push({ u: u, i: i }); });

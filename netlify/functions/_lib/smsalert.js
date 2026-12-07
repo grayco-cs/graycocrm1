@@ -89,7 +89,7 @@ const _D = {
   people: async () => {   /* the CRM's people list + gc_staff (role) */
     let users = [], staff = [];
     try { users = arr((await core().kvRead(['users'])).users); } catch (e) {}
-    try { const r = await L().sb('gc_staff?select=email,name,role,active'); if (r && r.ok) staff = arr(await r.json()); } catch (e) {}
+    try { const r = await L().sb('gc_staff?select=*'); if (r && r.ok) staff = arr(await r.json()); } catch (e) {}   /* patch EXEC: * = admin_tier too (an Executive is never an Owner) */
     return { users, staff };
   },
   /* the reply from a cell → Job Messages (as from the employee) + the 💬 timeline + "their reply comes back to this employee" */

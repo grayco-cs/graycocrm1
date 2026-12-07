@@ -114,6 +114,7 @@ exports.handler = async function(event){
   }
   if (event.httpMethod !== 'POST') return J(405, { error: 'Method not allowed' });
   if (!require('./_lib/staff-role.js').isAdmin(who)) return J(403, { error: 'Only an admin can turn data-entry mode on or off.' });
+  { const xg = await require('./_lib/exec.js').gate(who, 'purge'); if (xg) return J(xg.status, { error: xg.error }); }   /* patch EXEC: data-entry mode is an owner-only tool (an Executive needs the switch) */
   if (!svcKey()) return J(500, { error: 'SUPABASE_SERVICE_KEY is not set on Netlify.' });
   let body; try { body = JSON.parse(event.body || '{}'); } catch (e) { return J(400, { error: 'Invalid JSON' }); }
   if (typeof body.on !== 'boolean') return J(400, { error: 'Send { on: true } or { on: false }.' });

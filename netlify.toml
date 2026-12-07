@@ -183,6 +183,10 @@
 [functions."db-watch-scheduled"]
   schedule = "*/5 * * * *"
 
+# patch EXEC: the Owners hear about an Executive's held bulk archive / delete (docs/executive-role.sql)
+[functions."exec-watch-scheduled"]
+  schedule = "*/10 * * * *"
+
 # RoofScout's own address (docs/ROOFSCOUT-SETUP.md): roofscout.grayco-cs.com shows the
 # roofscout/ folder, so https://roofscout.grayco-cs.com/ opens RoofScout and none of the CRM.
 # Only that host is matched; graycocrm1.netlify.app and crm.grayco-cs.com are unaffected.

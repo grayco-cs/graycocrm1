@@ -147,6 +147,7 @@ exports.handler = async function(event){
   if (m === 'OPTIONS') return J(200, {}, C);
   if (m === 'GET' && qs.public === '1') return J(200, { ok: true, number: number() }, Object.assign({ 'Access-Control-Allow-Origin': '*' }, {}));
   const who = await T().staffAuth(event); if (!who.ok) return J(who.code || 401, { ok: false, error: who.error }, C);
+  { const xg = await require('./_lib/exec.js').textsGate(who, qs, m); if (xg) return J(xg.status, { ok: false, error: xg.error }, C); }   /* patch EXEC: owner alert routing is the Owners' */
   try {
     if (m === 'GET' && qs.status) {
       const set = await getSettings(); let paused = true; try { paused = await require('./_lib/pause').isPaused(); } catch (e) {}

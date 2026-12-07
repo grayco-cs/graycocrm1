@@ -304,6 +304,8 @@ exports.handler = async function(event){
     const who = await staffAuth(event);
     if (!who.ok) return J(who.code || 401, { ok: false, error: who.error });
     if (!who.admin) return J(403, { ok: false, error: 'Only an owner or admin can manage API codes.' });
+    /* patch EXEC: a new code is a secret (shown once) → Owners only, never an Executive; the list / revoke → the Executive's "keys" switch */
+    { const XE = require('./_lib/exec.js'); const xg = qs.act === 'create' ? await XE.ownerOnly(who, 'make an API code (a code is a secret: only Owners see one)') : await XE.gate(who, 'keys'); if (xg) return J(xg.status, { ok: false, error: xg.error }); }
     if (m === 'GET' && qs.keys === '1') return J(200, { ok: true, endpoint: endpoint(), scopes: SCOPES.map(x => ({ id: x, label: SCOPE_LABEL[x] })), keys: (await keyList()).map(pub).sort((a, b) => s(b.createdAt).localeCompare(s(a.createdAt))) });
     if (m === 'GET' && qs.instructions) { const k = (await keyList()).find(x => x.id === s(qs.instructions)); if (!k) return J(404, { ok: false, error: 'No such code.' }); return J(200, { ok: true, text: instructions(k) }); }
     if (m !== 'POST') return J(405, { ok: false, error: 'Method not allowed' });
