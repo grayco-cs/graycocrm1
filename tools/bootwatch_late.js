@@ -225,21 +225,22 @@
     try {
       var t = Date.now();
       if (D.visibilityState === 'hidden') return 'hidden';
+      var fr = front(t);   /* patch AUTOUPD: just opened / back to the front: no wait for idle minutes */
       if (U.picker || (U.file && t - U.file < CFG.file)) return 'file picker';
       for (var k in U.fly) { if (t - U.fly[k] < 300000) return 'saving'; delete U.fly[k]; }
       if (W._gcSending && W._gcSending().length) return 'uploading';
       /* a save that failed is kept on this computer (IndexedDB) and sent again by the new copy; only one being retried right now, while
          signed in, waits — for 10 min at most (a write the stale gate held, a refused one, never: that would wait for good) */
       if (authed() && t - (autoT0 || t) < 600000 && W._gcUnsent && W._gcUnsent().some(function(x){ return x && !/held/i.test(s(x.why)) && !/^(401|403|413)$/.test(s(x.status)) && t - (+x.at || 0) < 60000; })) return 'not sent yet';
-      if (U.act && t - U.act < Math.max(CFG.act, CFG.idle)) return 'in use';
+      if (!fr && U.act && t - U.act < Math.max(CFG.act, CFG.idle)) return 'in use';
       if (t - Math.max(lastType, lastKey) < 3000) return 'typing';
-      if (t - U.vis < CFG.idle && (U.act || B.m.paint != null) && U.vis > T0 + 1000) return 'just back on screen';
+      if (!fr && t - U.vis < CFG.idle && (U.act || B.m.paint != null) && U.vis > T0 + 1000) return 'just back on screen';
       var a = D.activeElement;
       if (a && a !== D.body && ((/^(INPUT|TEXTAREA)$/.test(a.tagName) && s(a.value).trim()) || (a.isContentEditable && s(a.textContent).trim()))) return 'editing';
       var sh = sheet(); if (sh) return 'open: ' + sh;
       if (W.__GC_FORM_OPEN__ === true && !gateUp()) return 'a form is open';   /* (the sign-in screen's own focused box is no form) */
       var un = unsaved(); if (un) return 'unsaved: ' + un;
-      return screenOk();
+      return fr ? '' : screenOk();
     } catch (e) { return 'error'; }
   };
   whyImpl = whyBusy;
@@ -259,23 +260,46 @@
       (D.body || H).appendChild(pill); B.pill = ms(); dirty = true;
     } catch (e) {}
   };
+  /* patch AUTOUPD (12/07): the front window — the first CFG.front ms after the page opened or came back to the front. An old
+     build then reloads at once (owner's iPhone ran r116 for 3 days: it was always "in use" or "just back on screen" while on
+     screen, and "hidden" otherwise). Still never over typed text, an open sheet / dialog / form, a file picker or a save on its
+     way: those are pushed now and waited for. No dialog of any kind. */
+  var saveEp = -1, saveUntil = 0;   /* a save on its way when the window opened: it is waited for (at most 20 s more) */
+  var front = function(t){ t = t || Date.now(); return D.visibilityState !== 'hidden' && (t - Math.max(T0, U.vis || 0) < (CFG.front || 0) || t < saveUntil); };
+  var flushedAt = 0;
+  var flush = function(){
+    var t = Date.now(); if (t - flushedAt < 5000) return; flushedAt = t; B.flush = ms();
+    try { if (typeof W._gcFlushSyncNow === 'function') W._gcFlushSyncNow(); else if (typeof W._gcPushAll === 'function') W._gcPushAll(); } catch (e) {}
+  };
+  var gen = 0, going = false;
+  var sched = function(wait){ var g = ++gen; autoT = NST.call(W, function(){ if (g === gen) tick(); }, wait); };
+  var tick = function(){
+    autoT = null; autoN++;
+    var t = Date.now(), fr = front(t), why = whyBusy(); B.updWait = why;
+    if (!why) {
+      B.autoUpd = ms(); if (fr) B.fg = ms(); dirty = true; autoToast(); going = true;
+      /* looked at again just before the reload: a sheet or typing in that moment stops it */
+      NST.call(W, function(){
+        going = false;
+        var w2 = whyBusy();
+        if (w2) { B.updWait = w2; try { var tt = D.getElementById('gc-bw-updating'); if (tt) tt.remove(); } catch (e) {} sched(front() ? 500 : CFG.tick); return; }
+        if (!update()) { autoT0 = 0; }
+      }, fr ? 700 : 2000);
+      return;
+    }
+    if (fr && /^(saving|uploading|not sent)/.test(why)) {   /* a save on its way: send it now, then reload once it landed */
+      var ep = Math.max(T0, U.vis || 0); if (saveEp !== ep) { saveEp = ep; saveUntil = t + 20000; }
+      flush();
+    }
+    if (t - autoT0 > CFG.pill) showPill();
+    sched(fr ? 500 : (t - autoT0 > 600000 ? Math.max(CFG.tick, 5000) : CFG.tick));
+  };
   var autoUpdate = function(){
-    if (autoT) return;
-    if (!autoN) { try { ['keydown', 'input', 'compositionupdate'].forEach(function(t){ D.addEventListener(t, function(){ lastType = Date.now(); }, true); }); } catch (e) {} }
+    if (going) return;
+    if (!autoN && !autoT) { try { ['keydown', 'input', 'compositionupdate'].forEach(function(ty){ D.addEventListener(ty, function(){ lastType = Date.now(); }, true); }); } catch (e) {} }
     autoT0 = autoT0 || Date.now();
-    var tick = function(){
-      autoT = null; autoN++;
-      var why = whyBusy(); B.updWait = why;
-      if (!why) {
-        B.autoUpd = ms(); dirty = true; autoToast();
-        /* looked at again just before the reload: a tap or a sheet in those 2 seconds stops it */
-        NST.call(W, function(){ var w2 = whyBusy(); if (w2) { B.updWait = w2; try { var tt = D.getElementById('gc-bw-updating'); if (tt) tt.remove(); } catch (e) {} autoT = NST.call(W, tick, CFG.tick); return; } if (!update()) { autoT0 = 0; } }, 2000);
-        return;
-      }
-      if (Date.now() - autoT0 > CFG.pill) showPill();
-      autoT = NST.call(W, tick, Date.now() - autoT0 > 600000 ? Math.max(CFG.tick, 5000) : CFG.tick);
-    };
-    autoT = NST.call(W, tick, 300);
+    if (autoT && !front()) return;   /* waiting already; back at the front it is looked at again right away */
+    sched(300);
   };
   var autoToast = function(){
     try { var t = D.getElementById('gc-bw-updating'); if (t) return; t = D.createElement('div'); t.id = 'gc-bw-updating'; t.setAttribute('role', 'status'); t.setAttribute('data-gc-keep', '1');

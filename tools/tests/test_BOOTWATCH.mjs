@@ -139,16 +139,20 @@ if (want(3)) {
   console.log('3 · an old build served by a service worker: it updates by itself — no bar, exactly one reload');
   VER = '33.999-2026-12-31-r99z';
   const BARS = () => !!(document.getElementById('gc-bw-update') || document.getElementById('gc-update-bar'));
-  const A = await computer('phone3', { build, mobile: true, init: [IPHONE, OLDSW] }); const p = A.page();
-  let navs = 0; p.on('domcontentloaded', () => { navs++; });
-  const n0 = navs; let bars = false, toast = false; const t0 = Date.now();
+  /* (each page load is counted by the page itself: the update now runs from the stale gate's first look, often BEFORE the first
+     page's DOMContentLoaded — a listener added after computer() returned missed that reload) */
+  const LOADS = `(() => { if (window.top !== window) return; try { sessionStorage.setItem('__loads', String(+(sessionStorage.getItem('__loads') || 0) + 1)); } catch (e) {} })()`;
+  const A = await computer('phone3', { build, mobile: true, init: [IPHONE, OLDSW, LOADS] }); const p = A.page();
+  let navs = 0; const n0 = 0; const loads = async () => { const n = await A.ev(() => +sessionStorage.getItem('__loads') || 0).catch(() => 0); if (n) navs = n - 1; return navs; };
+  let bars = false, toast = false; const t0 = Date.now();
   while (Date.now() - t0 < 15000) { await sleep(250); const v = await A.ev(() => ({ b: !!(document.getElementById('gc-bw-update') || document.getElementById('gc-update-bar')), t: !!document.getElementById('gc-bw-updating') })).catch(() => ({})); if (v.b) bars = true; if (v.t) toast = true; }
+  await loads();
   ok(!bars, 'no "Tap to update" / "Yes, update" bar at any moment');
   ok(toast, 'an "Updating…" note shows just before the reload');
   const st = await A.ev(() => ({ unreg: JSON.parse(sessionStorage.getItem('__unreg') || '[]'), heal: +localStorage.getItem('gc_bw_heal_at') || 0 })).catch(() => ({}));
   ok(navs - n0 === 1 && st.heal > 0, 'it updated by itself: exactly one reload', { navs: navs - n0, st });
   ok(st.unreg && st.unreg.includes('/sw-old.js') && !st.unreg.includes('/crm-push-sw.js'), 'the old service worker is removed; the phone-notifications one is kept', st.unreg);
-  await sleep(10000);
+  await sleep(10000); await loads();
   ok(navs - n0 === 1 && !(await A.ev(BARS).catch(() => true)), 'still old after the update (the server is "newer" for good here): no second reload, no bar (never a loop)', { navs: navs - n0 });
   const d = await dev(A);
   const sent = await until(() => ((rowOf(d) || {}).boots || []).find(x => x.old && x.old.afterUpdate), 40000);
@@ -206,13 +210,15 @@ if (want(3)) {
     VER = '';
     const B = await computer('desk3d', { build, init: [RL3, FAST({ act: 3000, idle: 3000, tick: 500 })] }); const pb = B.page();
     await signIn(B, ADMIN, 30000); await sleep(2500);
+    /* (a loaded test machine: the CRM can still be starting, or the sign-in's own reload still coming — wait for a page that stays) */
+    for (let i = 0; i < 20; i++) { await waitFor(B, () => window._gcBidPost && window._crm, null, 30000); await B.ev(() => { window.__qaMark = 1; }).catch(() => {}); await sleep(2500); if (await B.ev(() => window.__qaMark === 1 && !!window._gcBidPost).catch(() => false)) break; }
     let nb = 0; pb.on('domcontentloaded', () => { nb++; });
     await B.ev(() => window._gcBidPost.open({ pid: 'P1' }));
     ok(!!(await waitFor(B, () => document.querySelector('#gcbp-modal #gcbp-title'), null, 15000)), '3d: the bid-portal sheet is open');
     const title0 = await B.ev(() => document.getElementById('gcbp-title').value);
     await pb.fill('#gcbp-title', 'QA Bid Draft Title'); await pb.fill('#gcbp-scope', 'QA scope: repaint 2,500 SF');
     await pb.click('#gcbp-modal [data-bp="trade"][data-t="Paint"]');
-    VER = '33.999-2026-12-31-r99z'; await B.ev(() => window._gcBootWatch.check());
+    VER = '33.999-2026-12-31-r99z'; await B.ev(async () => { await window._gcBootWatch.check(); if (window._gcStaleGate && window._gcStaleGate.check) await window._gcStaleGate.check(); });   /* (the stale gate looks on focus / every 2 min; it reuses BOOTWATCH's fresh answer) */
     await sleep(14000);
     const w1 = await why(B);
     ok(nb === 0 && /^open: /.test(w1), '3d: sheet open + a new version: no reload, even idle (' + w1 + ')', { nb, w1 });
