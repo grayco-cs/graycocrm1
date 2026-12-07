@@ -77040,7 +77040,7 @@ window._gcApproveInvoice = function(invId, who, isAdmin){
           if(window.GC_pdfFooter)window.GC_pdfFooter(doc);doc.save('Invoice_'+(j?j.name.replace(/[^a-z0-9]/gi,'_'):id)+'.pdf');
           if(window._gcMarkInvoiceSentFromField) window._gcMarkInvoiceSentFromField(iv.id);
           btn.textContent='\u2713 Sent';
-        }).catch(function(){ alert('Could not build PDF.'); btn.textContent='\uD83D\uDCC4 Download PDF'; });
+        }).catch(function(){ (window._gcNbAlert || alert)('Could not build PDF.'); btn.textContent='\uD83D\uDCC4 Download PDF'; });
       };
       row.querySelector('._fiText').onclick=function(){
         var btn=this; btn.textContent='\u2026';
@@ -77053,7 +77053,7 @@ window._gcApproveInvoice = function(invId, who, isAdmin){
           var body='Hi'+(j&&j.client?(' '+window.gcGreetName.hi(j)):'')+', here is your invoice from GrayCo Construction for '+(j?j.name:'your project')+' \u2014 '+amt+'. The PDF just downloaded to your phone; please attach it. Thank you!';
           var sms='sms:'+phone.replace(/[^0-9+]/g,'')+(/(iPhone|iPad|Macintosh)/.test(navigator.userAgent)?'&':'?')+'body='+encodeURIComponent(body);
           setTimeout(function(){ window.location.href=sms; btn.textContent='\uD83D\uDCF2 Text It'; }, 600);
-        }).catch(function(){ alert('Could not build PDF.'); btn.textContent='\uD83D\uDCF2 Text It'; });
+        }).catch(function(){ (window._gcNbAlert || alert)('Could not build PDF.'); btn.textContent='\uD83D\uDCF2 Text It'; });
       };
     });
   };
@@ -79160,7 +79160,7 @@ window._gcApproveInvoice = function(invId, who, isAdmin){
       };
       document.getElementById('_jpScopePdf').onclick=function(){
         var txt=document.getElementById('_jpScopeText').value||'';
-        if(!txt.trim()){ alert('Write the scope first, then save & PDF.'); return; }
+        if(!txt.trim()){ (window._gcNbAlert || alert)('Write the scope first, then save & PDF.'); return; }
         var btn=this, o=btn.textContent; btn.textContent='\u2026';
         function loadJsPDF(){ if(window.jspdf&&window.jspdf.jsPDF) return Promise.resolve(window.jspdf.jsPDF); return new Promise(function(res,rej){ var s=document.createElement('script'); s.src='https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js'; s.onload=function(){res(window.jspdf.jsPDF);}; s.onerror=rej; document.head.appendChild(s); }); }
         loadJsPDF().then(function(jsPDF){
@@ -79177,7 +79177,7 @@ window._gcApproveInvoice = function(invId, who, isAdmin){
           if(window.GC_pdfFooter)window.GC_pdfFooter(doc);
           doc.save('Scope_'+(name.replace(/[^a-z0-9]/gi,'_')||'job')+'.pdf');
           btn.textContent=o;
-        }).catch(function(){ alert('Could not build PDF.'); btn.textContent=o; });
+        }).catch(function(){ (window._gcNbAlert || alert)('Could not build PDF.'); btn.textContent=o; });
       };
     })();
 
@@ -79274,7 +79274,7 @@ window._gcApproveInvoice = function(invId, who, isAdmin){
         if(window.GC_pdfFooter)window.GC_pdfFooter(doc);
         doc.save('JobSheet_'+(name.replace(/[^a-z0-9]/gi,'_')||'job')+'.pdf');
         btn.textContent=o;
-      }).catch(function(){ alert('Could not build PDF.'); btn.textContent=o; });
+      }).catch(function(){ (window._gcNbAlert || alert)('Could not build PDF.'); btn.textContent=o; });
     };
   };
 
@@ -79522,7 +79522,7 @@ window._gcApproveInvoice = function(invId, who, isAdmin){
             window.location.href='sms:'+subContact.replace(/[^0-9+]/g,'')+(/(iPhone|iPad|Macintosh)/.test(navigator.userAgent)?'&':'?')+'body='+encodeURIComponent(msg);
           }
         }, 400);
-      }).catch(function(){ alert('Could not build PDF.'); btn.textContent=o; });
+      }).catch(function(){ (window._gcNbAlert || alert)('Could not build PDF.'); btn.textContent=o; });
     };
   };
 
@@ -110710,6 +110710,8 @@ window._gcOpenCCVerify = async function(){
 })();
 
 console.log('[GC] CompanyCam: _gcCCVerify() asks CompanyCam directly and reports its own answer.');
+
+/* PHONECLEAN */ window._gcNbAlert = function(m){ try { m = String(m == null ? '' : m).replace(/\s*\n+\s*/g, ' '); var d = document.createElement('div'); d.className = 'gc-nb-alert'; d.setAttribute('role', 'status'); d.textContent = m; d.style.cssText = 'position:fixed;left:50%;bottom:calc(96px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:2147483000;max-width:min(92vw,520px);background:#111827;color:#fff;padding:10px 14px;border-radius:12px;font:600 14px Inter,-apple-system,Arial,sans-serif;box-shadow:0 6px 20px rgba(0,0,0,.25);cursor:pointer'; d.addEventListener('click', function(){ d.remove(); }); (document.body || document.documentElement).appendChild(d); setTimeout(function(){ try { d.remove(); } catch (e) {} }, 6000); } catch (e) {} };
 })();
 </script>
 <script>
@@ -145839,6 +145841,7 @@ window._gcGmail = function(o){
   if(pf === 'desk'){ openWeb(web); return web; }
   var app = pf === 'ios' ? window._gcGmailAppUrl(o) : window._gcGmailAndroidUrl(o);
   window.__gcLastGmail.app = app;
+  try{ window.__GC_USER_WANTS_RELOAD__ = true; ST.call(window, function(){ window.__GC_USER_WANTS_RELOAD__ = false; }, 2500); }catch(e){}   /* PHONECLEAN: the Gmail app is not leaving */
   try{ window.location.href = app; }catch(e){}
   ST.call(window, function(){ if(!document.hidden) openWeb(web); }, 1200);   /* no Gmail app: the web */
   return app;
@@ -284058,6 +284061,8 @@ function bar(){
   try {
     var m = me(), el = D.getElementById('gc-ls2-bar');
     if (!m.priv || LATER || D.hidden) { if (el) el.remove(); return; }
+    var ph = false; try { ph = D.documentElement.classList.contains('gc-fs-ph') || (W.matchMedia && W.matchMedia('(max-width: 760px)').matches); } catch (e) {}
+    if (ph) { if (el) el.remove(); return; }   /* PHONECLEAN: not on a phone (owner 12/7) */
     var c = counts(); if (!c.confirm && !c.dups) { if (el) el.remove(); return; }
     var txt = [c.confirm ? '🏷 ' + c.confirm + ' lead source' + (c.confirm === 1 ? '' : 's') + ' to confirm' : '', c.dups ? '🔗 ' + c.dups + ' possible duplicate' + (c.dups === 1 ? '' : 's') : ''].filter(Boolean).join(' · ');
     if (el && el.__t === txt) return;

@@ -437,6 +437,8 @@ function bar(){
   try {
     var m = me(), el = D.getElementById('gc-ls2-bar');
     if (!m.priv || LATER || D.hidden) { if (el) el.remove(); return; }
+    var ph = false; try { ph = D.documentElement.classList.contains('gc-fs-ph') || (W.matchMedia && W.matchMedia('(max-width: 760px)').matches); } catch (e) {}
+    if (ph) { if (el) el.remove(); return; }   /* PHONECLEAN: not on a phone (owner 12/7) */
     var c = counts(); if (!c.confirm && !c.dups) { if (el) el.remove(); return; }
     var txt = [c.confirm ? '🏷 ' + c.confirm + ' lead source' + (c.confirm === 1 ? '' : 's') + ' to confirm' : '', c.dups ? '🔗 ' + c.dups + ' possible duplicate' + (c.dups === 1 ? '' : 's') : ''].filter(Boolean).join(' · ');
     if (el && el.__t === txt) return;
