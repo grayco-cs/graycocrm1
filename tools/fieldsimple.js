@@ -217,7 +217,7 @@ function homeHtml(a, h){
   var fu = 0; try { fu = arr(W._gcPmField && W._gcPmField.followUps ? W._gcPmField.followUps().map(function(id){ return { id: id }; }) : []).length; } catch (e) {}
   var showBid = has('bidportal'); try { if (!showBid && KIT && KIT.shown) showBid = !!KIT.shown('bidportal'); } catch (e) {}
   var showSend = has('sendest') || !!(W._gcEstPdf && W._gcEstPdf.openSend);
-  var more = mbtn('data-fs-a="wo"', '🧰', 'Work order') + mbtn('data-fs-a="log"', '📒', 'Daily log') + mbtn('data-ra-a="todo"', '☑', 'To-dos', cnt('[data-ra-a="todo"]')) +
+  var more = mbtn('data-fs-a="wo"', '🧰', 'Work order') + mbtn('data-fs-a="log"', '📒', 'Daily log') + mbtn('data-vl-open=""', '🎤', 'Talk my daily log') + /* VOICELOG */ mbtn('data-ra-a="todo"', '☑', 'To-dos', cnt('[data-ra-a="todo"]')) +
     mbtn('data-ra-a="punch"', '☐', 'Punch item') + mbtn('data-pmf-a="fu"', '📞', 'Follow-ups', fu ? String(fu) : '') +
     (showSend ? mbtn('data-ra-a="sendest"', '📤', 'Send a PDF estimate') : '') + (showBid ? mbtn('data-pmf-a="bidportal"', '🏗', 'Bid portal') : '') +
     mbtn('data-fs-a="nums"', '📊', 'My week numbers') + mbtn('data-df-home="board"', '🧾', 'Jobs missing info');
@@ -329,7 +329,7 @@ function jobHtml(p, c){
     bid ? ['est', '📐', 'Estimate'] : ['co', '🔁', 'Change order'], ['docs', '📄', 'Documents'], acct ? ['wo', '🧰', 'Work orders'] : ['punch', '☐', 'Punch / final']];
   h += '<div class="gc-fs-jm" data-fs-main="1">' + B.map(function(b){ return '<button type="button" data-fs-j="' + b[0] + '"><span class="e">' + b[1] + '</span><span>' + esc(b[2]) + '</span></button>'; }).join('') + '</div>' +
     '<div class="gc-fs-jm gc-fs-jm2"><button type="button" data-fs-j="portal"><span class="e">🌐</span><span>Customer portal</span></button><button type="button" data-fs-j="auto"><span class="e">⚙️</span><span>Automations</span></button></div>' +
-    '<button type="button" class="gc-fs-jmore" data-fs-j="more" aria-expanded="false">➕ More for this job</button></div>';
+    (W._gcVoiceLog ? W._gcVoiceLog.btn(p) : '') + /* VOICELOG */ '<button type="button" class="gc-fs-jmore" data-fs-j="more" aria-expanded="false">➕ More for this job</button></div>';
   return h;
 }
 function jobPaint(){
