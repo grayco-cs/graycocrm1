@@ -1612,7 +1612,8 @@ function waitingFiles(b){ return arr(b.files).filter(function(f){ return f && f.
 function pendingBatches(){ return cache().filter(function(b){ return waitingFiles(b).length; }); }
 function cardTitle(b){ var n = waitingFiles(b).length; return '📦 ' + n + ' file' + (n === 1 ? '' : 's') + ' from a ZIP need' + (n === 1 ? 's' : '') + ' a job'; }
 function cardSub(b){ var w = waitingFiles(b); return 'Imported by ' + s(b.by) + ' · ' + s(b.at).slice(0, 10) + ' · ' + w.slice(0, 3).map(function(f){ return f.name; }).join(', ') + (w.length > 3 ? ' …' : ''); }
-function items(){ if (!officeOrAdmin()) return []; return pendingBatches().map(function(b){ return { id: 'zipimp_' + b.id, b: b }; }); }
+var ITM = { raw: null, l: [] };   /* APPRLAG: the waiting imports, worked out again only when the stored log changes */
+function items(){ if (!officeOrAdmin()) return []; var raw = null; try { raw = localStorage.getItem(LS); } catch (e) {} if (raw === null || raw !== ITM.raw) ITM = { raw: raw, l: pendingBatches().map(function(b){ return { id: 'zipimp_' + b.id, b: b }; }) }; return ITM.l.slice(); }
 function setAdd(r){
   try {
     if (!r || !r.groups) return r;

@@ -63,14 +63,20 @@ function state(r){
 }
 function silent(r){ var st = state(r); return !!st && st !== 'open'; }
 function paid(r){ return state(r) === 'paid'; }
-function invById(id){ id = s(id); if (!id) return null; var l = invs(); for (var i = 0; i < l.length; i++) if (l[i] && s(l[i].id) === id) return l[i]; return null; }
-function expById(id){ id = s(id); if (!id) return null; var l = exps(); for (var i = 0; i < l.length; i++) if (l[i] && s(l[i].id) === id) return l[i]; return null; }
+/* APPRLAG: the lists indexed once per run of code (until the next microtask) — the same list → the same first match */
+var QX = null;
+function qx(){ if (!QX) { QX = {}; Promise.resolve().then(function(){ QX = null; }); } return QX; }
+function byId(l, k){ var X = qx(), c = X[k]; if (!c || c.l !== l || c.n !== l.length) { var m = new Map(); for (var i = 0; i < l.length; i++) { var x = l[i], d = x && s(x.id); if (d && !m.has(d)) m.set(d, x); } c = X[k] = { l: l, n: l.length, m: m }; } return c.m; }
+function invById(id){ id = s(id); if (!id) return null; return byId(invs(), 'inv').get(id) || null; }
+function expById(id){ id = s(id); if (!id) return null; return byId(exps(), 'exp').get(id) || null; }
 function recById(id){ return invById(id) || expById(id); }
 function nk(v){ return low(v).replace(/[^a-z0-9]+/g, ' ').trim(); }
 /* every vendor / sub record with this name came from a QuickBooks import (customers / vendors are fact too) */
 function qbOnlyParty(name){
   var n = nk(name); if (!n) return false;
-  var l = arr(crm().vendors).concat(arr(crm().subs)).filter(function(v){ return v && nk(v.name || v.company) === n; });
+  var X = qx(), cv = crm().vendors, cs = crm().subs, P = X.party;   /* APPRLAG */
+  if (!P || P.v !== cv || P.s !== cs || P.vn !== arr(cv).length || P.sn !== arr(cs).length) { var m = new Map(); arr(cv).concat(arr(cs)).forEach(function(v){ if (!v) return; var k = nk(v.name || v.company), a = m.get(k); if (a) a.push(v); else m.set(k, [v]); }); P = X.party = { v: cv, s: cs, vn: arr(cv).length, sn: arr(cs).length, m: m }; }
+  var l = P.m.get(n) || [];
   return l.length > 0 && l.every(function(v){ return /quickbooks/i.test(s(v.source)) || is(v); });
 }
 function review(){ return invs().filter(function(r){ return state(r) === 'review'; }).sort(function(a, b){ return dateOf(a) < dateOf(b) ? -1 : 1; }); }
