@@ -14,7 +14,7 @@ let t = NIGHT;
 Object.assign(SA._D, { now: () => t, kvGet: async k => kv[k], kvCas: async (k, f) => { const nv = f(kv[k] == null ? null : JSON.parse(JSON.stringify(kv[k]))); if (nv !== undefined) kv[k] = nv; return { ok: true, value: kv[k] }; },
   send: async (to, body) => { sent.push({ to, body }); return { ok: true }; }, paused: async () => false, optouts: async () => ({}), consentNo: async () => false,
   people: async () => ({ users: USERS, staff: [] }), vetTodo: async () => true, postReply: async m => ({ id: m.id }), hours: async () => null, lsaDecide: async d => { decided.push(d); return { inbox: true, list: true, todo: !d.good }; },
-  inboxLead: async () => null, officeTask: async o => { tasks.push(o); return { ok: true, added: true }; }, tasksDone: async (ids, why) => { closedT.push({ ids, why }); return { ok: true, closed: 1 }; },   /* LSAFLOW2 */
+  inboxLead: async () => null, officeTask: async o => { if (!/^LSARATE_/.test(o.id)) tasks.push(o); return { ok: true, added: true }; }   /* LSAMM: the ⭐ rate-in-Google To-Do is tested in test_LSAMM.mjs */, tasksDone: async (ids, why) => { closedT.push({ ids, why }); return { ok: true, closed: 1 }; },   /* LSAFLOW2 */
   lsaDisputed: async d => { disputes.push(d); return { already: disputes.length > 1, inbox: true, item: { id: d.leadId, contact: { name: d.name } } }; } });
 const tasks = [], closedT = [], disputes = [];
 (async () => {

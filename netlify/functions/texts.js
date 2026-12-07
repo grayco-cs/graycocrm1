@@ -146,7 +146,11 @@ exports.handler = async function(event){
   const C = cors(event), qs = event.queryStringParameters || {}, m = s(event.httpMethod).toUpperCase();
   if (m === 'OPTIONS') return J(200, {}, C);
   if (m === 'GET' && qs.public === '1') return J(200, { ok: true, number: number() }, Object.assign({ 'Access-Control-Allow-Origin': '*' }, {}));
-  const who = await T().staffAuth(event); if (!who.ok) return J(who.code || 401, { ok: false, error: who.error }, C);
+  let who = await T().staffAuth(event);
+  /* LSAMM: the Marketing Manager (gc_staff profile 'marketing' + mkt_active — never active staff) reaches ONLY the Google calls list (redacted), assign an
+     unassigned lead, and ⭐ rated / qualified in Google */
+  if (!who.ok && (qs.lsaleads || qs.lsaassign || qs.lsamark)) { try { const mw = await require('./_lib/mm.js').orStaff(Object.assign({ statusCode: who.code }, who), event); if (mw && mw.ok && mw.marketing) who = mw; } catch (e) {} }
+  if (!who.ok) return J(who.code || 401, { ok: false, error: who.error }, C);
   try {
     if (m === 'GET' && qs.status) {
       const set = await getSettings(); let paused = true; try { paused = await require('./_lib/pause').isPaused(); } catch (e) {}
@@ -240,7 +244,8 @@ exports.handler = async function(event){
        app (_lib/smsalert.js lsaMark checks who may); ?lsamine = my own Google LSA leads (the PM's buttons) */
     if (qs.lsamark && m === 'POST') {
       let b = {}; try { b = JSON.parse(event.body || '{}') || {}; } catch (e) { return J(400, { ok: false, error: 'Not JSON.' }, C); }
-      const r = await require('./_lib/smsalert.js').lsaMark(b, { name: s(who.name), email: low(who.email), admin: !!who.admin, office: !!who.office || (who.ok && (who.marketing === true || /marketing/i.test(String(who.role || '') + ' ' + String(who.profile || '')))) });   /* patch LSAMKTMARK */
+      const mk0 = !!(who.ok && (who.marketing === true || /marketing/i.test(String(who.role || '') + ' ' + String(who.profile || ''))));
+      const r = await require('./_lib/smsalert.js').lsaMark(b, { name: s(who.name), email: low(who.email), admin: !!who.admin, office: !!who.office, marketing: mk0 && !who.admin && !who.office });   /* patch LSAMKTMARK → LSAMM: the Marketing Manager marks ⭐ rated / qualified only */
       return J(r.ok ? 200 : (r.code || 400), r, C);
     }
     /* LEADWATCH (owner 11/19): the CRM (an admin's / the office's page) made the job from a GOOD lead → the PM gets the job link + the customer's
@@ -306,8 +311,14 @@ exports.handler = async function(event){
       const SA = require('./_lib/smsalert.js');
       let b = {}; if (m === 'POST') { try { b = JSON.parse(event.body || '{}') || {}; } catch (e) { return J(400, { ok: false, error: 'Not JSON.' }, C); } }
       const me = { name: s(who.name), email: low(who.email), admin: !!who.admin, office: !!who.office || mktLsa, marketing: mktLsa };
+      const mktOnly = mktLsa && !who.admin && !who.office;   /* LSAMM (owner 12/7): the Marketing Manager may assign an UNASSIGNED lead — never BAD / junk */
+      if (mktOnly && (qs.lsaintake || qs.lsapm)) return J(403, { ok: false, error: 'The Marketing Manager can assign an unassigned lead or mark it ⭐ rated in Google.' }, C);
+      if (mktOnly && qs.lsaassign && m === 'POST') { if (s(b.verdict) === 'bad') return J(403, { ok: false, error: 'The Marketing Manager cannot mark a lead bad — the PM, the office and the owners do.' }, C);
+        const x0 = await SA._D.inboxLead(s(b.leadId)); if (x0 && (s(x0.pm) || s(x0.estimator))) return J(409, { ok: false, error: 'This lead already has a PM.' }, C);
+        const r = await SA.lsaAssign(b, { name: 'Marketing Manager', email: low(who.email), marketing: true }); return J(r.ok ? 200 : 400, r, C); }
       if (qs.lsaleads && m === 'GET') {
-        const [items, pms, dpm, own] = await Promise.all([SA.lsaList(+qs.days || 30), SA.lsaPms(), SA.lsaDefaultPm(), SA.loadOwners()]);
+        const [items0, pms, dpm, own] = await Promise.all([SA.lsaList(+qs.days || 30), SA.lsaPms(), SA.lsaDefaultPm(), SA.loadOwners()]);
+        let items = items0; if (mktOnly) { const LR = require('./_lib/lsarate.js'), c = await LR.cfg(); items = items0.map(x => LR.redactRow(x, c)); }   /* LSAMM: the Marketing Manager's copy is redacted (no customer name, full phone, address, recording) */
         return J(200, { ok: true, items, pms, defaultPm: dpm ? dpm.id : '', defaultPmName: dpm ? dpm.name : '', defaultPmAuto: !!(dpm && dpm.auto), admin: !!who.admin, office: !!who.office || mktLsa, marketing: mktLsa, assign: !!(who.admin || who.office || mktLsa), owners: own.map(x => ({ slot: x.slot, name: x.name })) }, C);
       }
       if (qs.lsaintake && m === 'POST') { const r = await SA.lsaIntake(b, me); return J(r.ok ? 200 : 400, r, C); }
@@ -347,7 +358,8 @@ exports.handler = async function(event){
         const pp = await SA._D.people(), staff = SA.staffList(pp), set = await SA.load();
         const roles = [{ key: SA.ROLE_MIT, name: 'Mitigation manager', holders: SA.mitigationHolders(pp).map(x => ({ name: x.name, email: x.email, phone: x.phone })) }];
         let paused = true; try { paused = await require('./_lib/pause').isPaused(); } catch (e) {}
-        return J(200, { ok: true, settings: SA.viewSettings(set, pp), staff, roles, types: SA.TYPES, ready: MC().ready(), from: S.tidy(env('TWILIO_FROM_ALERTS') || env('TWILIO_FROM')), paused, costCents: 1 }, C);
+        let mmv = { count: 0, cell: 0 }; try { const mg = await require('./_lib/lsarate.js').managers(pp); mmv = { count: mg.length, cell: mg.filter(x => x.cell).length }; } catch (e) {}   /* LSAMM: the Marketing Manager row (by profile; title only) */
+        return J(200, { ok: true, mm: mmv, settings: SA.viewSettings(set, pp), staff, roles, types: SA.TYPES, ready: MC().ready(), from: S.tidy(env('TWILIO_FROM_ALERTS') || env('TWILIO_FROM')), paused, costCents: 1 }, C);
       }
       if (m === 'POST') {
         let b = {}; try { b = JSON.parse(event.body || '{}') || {}; } catch (e) { return J(400, { ok: false, error: 'Not JSON.' }, C); }
