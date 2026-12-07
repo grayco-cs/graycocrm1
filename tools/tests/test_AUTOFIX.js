@@ -144,7 +144,7 @@ const ISO = s => Date.parse(s);
   });
   await t('the signature list covers every key the scan reads (portal.js KV_KEYS + the gate)', () => {
     const src = require('fs').readFileSync(path.join(FN, 'portal.js'), 'utf8');
-    const kv = /const KV_KEYS = \[([\s\S]*?)\];/.exec(src)[1].match(/'([^']+)'/g).map(x => x.slice(1, -1));
+    const kv = /const KV_KEYS = \[([\s\S]*?)\];/.exec(src)[1].replace(/\/\*[\s\S]*?\*\//g, '').match(/'([^']+)'/g).map(x => x.slice(1, -1));
     kv.concat(['gc_portal_gate']).forEach(k => assert.ok(AE._gate.GATE_SIG_KEYS.indexOf(k) >= 0, k));
   });
 

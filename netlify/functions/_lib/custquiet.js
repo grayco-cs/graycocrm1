@@ -267,7 +267,7 @@ async function release(opts){
   const claim = 'r' + t.toString(36) + Math.random().toString(36).slice(2, 6);
   let claimed = [], notices = false;
   await cas(st => {
-    let ch = false;
+    let ch = false; notices = false;   /* a retried attempt starts clean */
     st.items.forEach(x => {
       if (x.status === 'sending' && t - Date.parse(x.claimAt || 0) > STALE_MS) { x.status = 'failed'; x.error = 'stopped while sending — not sent again (check by hand)'; x.doneAt = iso(t); delete x.claim; ch = true; }
       if (x.status === 'held' && Date.parse(x.releaseAt || 0) <= t) { x.status = 'sending'; x.claim = claim; x.claimAt = iso(t); ch = true; }
@@ -283,7 +283,8 @@ async function release(opts){
 async function sendNow(id){
   const t = now(), claim = 'n' + t.toString(36);
   let one = null;
-  await cas(st => { const x = st.items.find(z => z.id === s(id)); if (!x || x.status !== 'held') return false; x.status = 'sending'; x.claim = claim; x.claimAt = iso(t); one = JSON.parse(JSON.stringify(x)); return true; });
+  await cas(st => { one = null; const x = st.items.find(z => z.id === s(id)); if (!x || x.status !== 'held') return false;   /* a retried attempt (another press won) must not keep the first attempt's copy */
+    x.status = 'sending'; x.claim = claim; x.claimAt = iso(t); one = JSON.parse(JSON.stringify(x)); return true; });
   if (!one) return { ok: false, error: 'That one is not waiting any more (already sent?).' };
   const r = (await sendClaimed([one], 'override'))[0];
   return { ok: !!(r && r.ok), id: one.id, sent: !!(r && r.ok), error: r && r.ok ? '' : 'It did not go out.' };
