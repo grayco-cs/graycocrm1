@@ -499,10 +499,10 @@ ok(dr && dr.first && ['next', 'call', 'voice', 'appr'].every(k => dr.k.includes(
 await a.ev(() => document.querySelector('#gc-fh-tabs [data-t="more"],#gc-fh-tabs [data-ra-tab="more"]').click()); await sleep(900);
 const mg = await a.ev(() => { const o = document.querySelector('.gc-fh-sheet[data-fs-grouped]'); if (!o) return null; const all = o.querySelectorAll('.pick button').length, inG = o.querySelectorAll('.gc-fs-grp>button').length; return { g: [...o.querySelectorAll('[data-fs-grp]')].map(x => x.getAttribute('data-fs-grp')), all, inG, tb: document.getElementById('gc-fs-tback').classList.contains('on'), tbB: Math.round(document.getElementById('gc-fs-tback').getBoundingClientRect().bottom), H: innerHeight }; });
 ok(mg && mg.g.join() === 'people,money,tools,settings' && mg.all === mg.inG && mg.all >= 15, '☰ More: grouped into People / Money / Tools / Settings — every tool still there', mg);
-ok(mg && mg.tb && mg.tbB > mg.H * 0.7, '‹ Back within thumb reach (bottom of the screen)', mg);
+ok(mg && !(await a.ev(() => { const b = document.getElementById('gc-fs-tback'); return !!b && getComputedStyle(b).display !== 'none'; })), '☰ More is a bottom-bar tab page: no floating ‹ Back (PHONETABS, owner 12/7: tabs, not pop-ups)', mg);
 await a.page().screenshot({ path: SHOTS + 'admin_more.png' });
-await a.ev(() => document.getElementById('gc-fs-tback').click()); await sleep(700);
-ok(await a.ev(() => !document.querySelector('.gc-fh-sheet[data-fs-grouped]') || !document.querySelector('.gc-fh-sheet[data-fs-grouped]').getClientRects().length), '‹ Back closes it');
+await a.ev(() => document.querySelector('#gc-fh-tabs [data-t="home"],#gc-fh-tabs [data-ra-tab="home"]').click()); await sleep(1200);
+ok(await a.ev(() => !document.querySelector('.gc-fh-sheet[data-fs-grouped]') || !document.querySelector('.gc-fh-sheet[data-fs-grouped]').getClientRects().length), '🏠 Home (another tab) leaves it');
 await a.ev(() => document.querySelector('#_gcJobPick .gc-fs-drive [data-fs-dr="leads"]').click()); await sleep(800);
 ok(await a.ev(() => document.querySelectorAll('#gc-fs-sh[data-fs-leads] [data-fs-ld]').length >= 1), '🧲 Leads: a phone list of big rows');
 await a.ev(() => document.querySelectorAll('.gc-fs-sheet').forEach(o => o.remove()));

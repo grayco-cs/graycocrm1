@@ -1696,7 +1696,7 @@ try {
         cov.style.cssText = 'position:fixed;inset:0;width:100vw;height:100vh;margin:0;padding:24px;box-sizing:border-box;z-index:2147483646;background:#fff;color:#0f2440;display:flex;flex-direction:column;' +
           'align-items:center;justify-content:center;gap:14px;font:600 15px/1.4 -apple-system,BlinkMacSystemFont,Segoe UI,Inter,sans-serif;text-align:center;-webkit-user-select:none;user-select:none';
         cov.innerHTML = '<img src="grayco-logo.jpg" alt="" style="width:84px;height:84px;border-radius:20px;object-fit:contain;box-shadow:0 6px 24px rgba(15,36,64,.14)" onerror="this.style.display=\'none\'">' +
-          '<div id="gc-bw-op-t" style="font-size:22px;font-weight:800">' + (fld ? 'Opening GrayCo Field…' : 'Opening the CRM…') + '</div>' +
+          '<div id="gc-bw-op-t" style="font-size:22px;font-weight:800">' + (fld ? 'Opening GrayCo…' : 'Opening the CRM…') + '</div>' +
           '<div style="width:min(320px,80vw);height:8px;border-radius:4px;background:#e2e8f0;overflow:hidden"><div id="gc-bw-op-bar" style="height:100%;width:3%;background:#2563eb;border-radius:4px;transition:width .4s"></div></div>' +
           '<div id="gc-bw-op-s" style="color:#475569;font-size:14px;min-height:20px"></div>';
         cov.addEventListener('click', function(){ if (!covSlow) return; B.retry = ms(); dirty = true; send('retry', true); W.__GC_USER_WANTS_RELOAD__ = true; try { if (typeof W._gcReloadNow === 'function') W._gcReloadNow(); else W.location.reload(); } catch (e) {} });
@@ -3079,8 +3079,8 @@ try {
     '@keyframes gcFbSpin{to{transform:rotate(360deg)}}';
   (D.head || H).appendChild(css);
   var sp = D.createElement('div'); sp.id = 'gc-fb-splash'; sp.setAttribute('data-gc-keep', '1'); sp.setAttribute('data-gcnav-ignore', '1');
-  sp.setAttribute('role', 'status'); sp.setAttribute('aria-label', 'Opening GrayCo Field');
-  sp.innerHTML = '<img src="grayco-logo.jpg" alt="GrayCo" onerror="this.style.display=\'none\'"><div>GrayCo Field</div><i></i>';
+  sp.setAttribute('role', 'status'); sp.setAttribute('aria-label', 'Opening GrayCo');
+  sp.innerHTML = '<img src="grayco-logo.jpg" alt="GrayCo" onerror="this.style.display=\'none\'"><div>GrayCo</div><i></i>';
   H.appendChild(sp);
 
   var gone = false, readAt = 0, mo = null;
@@ -81077,7 +81077,8 @@ window._gcApproveInvoice = function(invId, who, isAdmin){
       if(!q){ results.innerHTML='<div style="color:#64748b;text-align:center;padding:40px 20px;font-size:14px;">Type to search jobs, customers, subcontractors, documents \u2014 anything.</div>'; return; }
       var html='';
       // JOBS
-      var jobs=(crm.projects||[]).filter(function(p){ return p&&p.name&&( norm(p.name).indexOf(q)>-1 || norm(p.address).indexOf(q)>-1 || norm(p.po).indexOf(q)>-1 || norm(p.autoPO).indexOf(q)>-1 || norm(p.client).indexOf(q)>-1 ); }).slice(0,8);
+      var _ptJ=(window._gcPtScope?window._gcPtScope(crm.projects||[]):(crm.projects||[]));   /* patch PHONETABS: a PM on the phone — his own jobs */
+      var jobs=_ptJ.filter(function(p){ return p&&p.name&&( norm(p.name).indexOf(q)>-1 || norm(p.address).indexOf(q)>-1 || norm(p.po).indexOf(q)>-1 || norm(p.autoPO).indexOf(q)>-1 || norm(p.client).indexOf(q)>-1 ); }).slice(0,8);
       if(jobs.length){ html+=section('JOBS'); jobs.forEach(function(p){ html+=row('\uD83D\uDCCB',p.name,(p.po?('PO '+p.po+'  \u2022  '):'')+(p.address||''),'_usJob',p.id); }); }
       // CUSTOMERS
       var custs=(crm.customers||[]).filter(function(c){ var n=c.name||c.company||''; return n && ( norm(n).indexOf(q)>-1 || norm(c.phone).indexOf(q)>-1 || norm(c.email).indexOf(q)>-1 || norm(c.address).indexOf(q)>-1 ); }).slice(0,6);
@@ -81097,7 +81098,7 @@ window._gcApproveInvoice = function(invId, who, isAdmin){
       var subs=(crm.subs||[]).filter(subMatch).sort(function(a,b){ return subUse(b)-subUse(a); }).slice(0,10);
       if(subs.length){ html+=section('SUBCONTRACTORS ('+subs.length+')'); subs.forEach(function(s){ var tr=(s.trades||s.trade||[]); if(typeof tr==='string')tr=[tr]; var use=subUse(s); html+=row('\uD83D\uDC77',(s.name||s.company),tr.join(', ')+(use?('  •  ★'+use+'×'):''),'_usSub',(s.id||s.name)); }); }
       // DOCUMENTS
-      var docs=(crm.projectDocs||[]).filter(function(d){ return d&&(norm(d.fileName).indexOf(q)>-1 || norm(d.name).indexOf(q)>-1); }).slice(0,6);
+      var docs=(crm.projectDocs||[]).filter(function(d){ return d&&(norm(d.fileName).indexOf(q)>-1 || norm(d.name).indexOf(q)>-1) && (_ptJ===crm.projects || !d.pid || _ptJ.some(function(p){ return p&&p.id===d.pid; })); }).slice(0,6);   /* patch PHONETABS */
       if(docs.length){ html+=section('DOCUMENTS'); docs.forEach(function(d){ var j=(crm.projects||[]).find(function(p){return p.id===d.pid;}); html+=row('\uD83D\uDCC4',(d.fileName||d.name),(j&&j.name)||'','_usDoc',(d.id||'')); }); }
 
       results.innerHTML=html||'<div style="color:#64748b;text-align:center;padding:40px 20px;font-size:14px;">Nothing found for "'+q+'".</div>';
@@ -81120,7 +81121,7 @@ window._gcApproveInvoice = function(invId, who, isAdmin){
     if(!cust){ try{ cust=(window._gcCustFromJob&&window._gcCustFromJob(idOrName))||null; }catch(_e){} if(!cust) cust={name:idOrName}; }   /* patch CUSTALL: the job's customer data before it is on the list */
     var cname=cust.name||cust.company||'Customer';
     // their jobs (linked by client name)
-    var jobs=(crm.projects||[]).filter(function(p){ return p && (norm(p.client)===norm(cname) || (cust.id && String(p.customerId||'')===String(cust.id))); });   /* patch CUSTALL: + linked jobs */
+    var jobs=(window._gcPtScope?window._gcPtScope(crm.projects||[]):(crm.projects||[])).filter(function(p){ return p && (norm(p.client)===norm(cname) || (cust.id && String(p.customerId||'')===String(cust.id))); });   /* patch CUSTALL: + linked jobs; patch PHONETABS: a PM's own */
 
     var ov=document.createElement('div'); ov.className='_gcSheetOv';
     ov.style.cssText='position:fixed;inset:0;z-index:100016;background:#0a1628;display:flex;flex-direction:column;font-family:Inter,-apple-system,sans-serif;';
@@ -81355,14 +81356,14 @@ window._gcApproveInvoice = function(invId, who, isAdmin){
     window._gcCurrentJob = null;
     var crm=window._crm||{};
     var admin=isAdmin(), name=myName();
-    /*FVH*/var _fvhT0=Date.now(); function _fvhJobs(){ var c=window._crm||{}; var a=isAdmin(), nm=myName(), mu=myUser(); var all=(c.projects||[]).filter(function(p){ return p&&p.name && !/(lost)/i.test(p.status||''); }); return { ready: all.length>0 && (c.users||[]).length>0, list: all.filter(function(p){ return a || !mu || p.pm===nm; }) }; } var jobs=_fvhJobs().list;
+    /*FVH*/var _fvhT0=Date.now(); function _fvhJobs(){ var c=window._crm||{}; var a=isAdmin(), nm=myName(), mu=myUser(); var all=(c.projects||[]).filter(function(p){ return p&&p.name && !/(lost)/i.test(p.status||''); }); return { ready: all.length>0 && (c.users||[]).length>0, list: (!a && window._gcPtPMPhone && window._gcPtPMPhone()) ? window._gcPtScope(all) /* patch PHONETABS: a PM — his own jobs, by role */ : all.filter(function(p){ return a || !mu || p.pm===nm; }) }; } var jobs=_fvhJobs().list;
 
     var ov=document.createElement('div'); ov.id='_gcJobPick';
     ov.style.cssText='position:fixed;inset:0;z-index:99980;background:linear-gradient(180deg,#0a1628,#0f2440);display:flex;flex-direction:column;font-family:Inter,-apple-system,sans-serif;';
     document.body.appendChild(ov);
     var head=document.createElement('div'); head.style.cssText='padding:calc(18px + env(safe-area-inset-top,0px)) 16px 12px;';
     head.innerHTML='<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">'+
-        '<div><div style="color:#8fa8c4;font-size:15px;">GrayCo Field</div><div style="color:#fff;font-size:26px;font-weight:800;">Pick a Job</div></div>'+
+        '<div><div style="color:#8fa8c4;font-size:15px;">GrayCo</div><div style="color:#fff;font-size:26px;font-weight:800;">Pick a Job</div></div>'+
         '<button id="_jpDesk" style="background:#1e3a5f;color:#cbd5e1;border:none;border-radius:20px;padding:9px 15px;font-size:13px;font-weight:700;cursor:pointer;">Desk</button>'+
       '</div>'+
       '<input id="_jpSearch" placeholder="\uD83D\uDD0D Search jobs, subs (framing, drywall), customers..." style="width:100%;padding:15px 16px;border-radius:14px;border:1px solid #1e3a5f;background:#0a1628;color:#fff;font-size:16px;box-sizing:border-box;margin-top:8px;" autocomplete="off">'+'<div style="display:flex;gap:8px;margin-top:8px;">'+'<button id="_jpEverything" style="flex:1;padding:11px;border-radius:12px;border:1px solid #1e3a5f;background:#0f2440;color:#93c5fd;font-size:13px;font-weight:700;cursor:pointer;">\uD83D\uDD0D Search Everything</button>'+'<button id="_jpFindSub" style="flex:1;padding:11px;border-radius:12px;border:1px solid #1e3a5f;background:#0f2440;color:#fbbf24;font-size:13px;font-weight:700;cursor:pointer;">\uD83D\uDC77 Find a Sub</button>'+'</div>';
@@ -211301,7 +211302,7 @@ function render(force){
   render.__ffAt = Date.now();
   lastSig = sig;
   var k = rk(), dt = new Date().toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
-  var h = '<div class="fh-top"><div class="fh-brand"><img class="fh-logo" src="' + esc(fieldLogo(k)) + '" alt="GrayCo"><div style="min-width:0"><div class="fh-h">GrayCo Field</div><div class="fh-s">' + esc(myName()) + ' · ' + esc(ROLE_NAMES[k] || '') + ' · ' + esc(dt) + '</div></div></div><button type="button" id="gc-fh-sync" data-quiet="1" data-k="' + esc((FQ && FQ.k) || 'ok') + '"' + (FQ && FQ.stuck ? ' data-stuck="1"' : '') + ' aria-label="Saves not sent yet — details" title="Saves not sent yet — tap for details">⚠</button>' + (W._gcView && W._gcView.headBtn ? W._gcView.headBtn() : '') + '</div><div class="fh-wrap">' /* patch FIELDDESK */;
+  var h = '<div class="fh-top"><div class="fh-brand"><img class="fh-logo" src="' + esc(fieldLogo(k)) + '" alt="GrayCo"><div style="min-width:0"><div class="fh-h">GrayCo</div><div class="fh-s">' + esc(myName()) + ' · ' + esc(ROLE_NAMES[k] || '') + ' · ' + esc(dt) + '</div></div></div><button type="button" id="gc-fh-sync" data-quiet="1" data-k="' + esc((FQ && FQ.k) || 'ok') + '"' + (FQ && FQ.stuck ? ' data-stuck="1"' : '') + ' aria-label="Saves not sent yet — details" title="Saves not sent yet — tap for details">⚠</button>' + (W._gcView && W._gcView.headBtn ? W._gcView.headBtn() : '') + '</div><div class="fh-wrap">' /* patch FIELDDESK */;
   h += '<div class="fh-tiles">' + ((W._gcPostDoc && W._gcPostDoc.canPost()) ? ['postfiles'] : []).concat(m.L.tiles).map(function(t){ var x = TILES[t]; return x ? '<button type="button" class="fh-tile ' + x[2] + '" data-fa="tile" data-tile="' + t + '"><span class="e">' + x[0] + '</span>' + esc(x[1]) + '</button>' : ''; }).join('') + '</div>';
   m.L.sections.forEach(function(sec){
     if (sec === 'jobs') {
@@ -211741,7 +211742,7 @@ function moreSheet(){
 function settingsSheet(){
   var adm = isAdmin(), fs = fset();
   var o = sheet('<h3>⚙ Settings</h3>' +
-    '<div class="pick"><button type="button" data-s="desk"><span class="e">🖥</span><span>Use desk view on this phone<small>Only this phone. Come back any time with "Back to GrayCo Field".</small></span></button></div>' +
+    '<div class="pick"><button type="button" data-s="desk"><span class="e">🖥</span><span>Use desk view on this phone<small>Only this phone. Come back any time with "Back to GrayCo".</small></span></button></div>' +
     (adm ? '<label class="chk"><input type="checkbox" id="gc-fs-cc"' + (fs.companycam !== false ? ' checked' : '') + '> Also create new jobs in CompanyCam</label>' +
       '<div class="pick" style="margin-top:10px"><button type="button" data-s="apps"><span class="e">📱</span><span>Apps by role<small>Each role\'s tools, on / off and in order</small></span></button></div>' : '') +
     '<div class="acts"><button type="button" data-x>Close</button>' + (adm ? '<button type="button" class="pri" data-s="save">Save</button>' : '') + '</div>');
@@ -211792,7 +211793,7 @@ function backField(){
   if (b) return;
   css();
   b = D.createElement('button'); b.type = 'button'; b.id = 'gc-fh-backfield'; b.setAttribute('data-gcnav-ignore', '1'); b.setAttribute('data-gc-keep', '1');
-  b.textContent = '📱 Back to GrayCo Field';
+  b.textContent = '📱 Back to GrayCo';
   b.onclick = function(){ lsSet(DESK_KEY, null); b.remove(); if (W._gcSetFieldMode) W._gcSetFieldMode(true); };
   D.body.appendChild(b);
 }
@@ -222501,6 +222502,7 @@ function isPersonal(x){ return x.scope === 'personal' || x.personal === true; }
 function mineItem(x, ids, all){
   if (isPersonal(x) && !byMe(x) && !forMe(x)) return false;
   if (all) return true;
+  try { if (W._gcPtPMPhone && W._gcPtPMPhone() && s(x.pid) && proj(x.pid) && !ids[s(x.pid)]) return false; } catch (e) {}   /* patch PHONETABS: a PM sees his own jobs only */
   return forMe(x) || byMe(x) || (!!s(x.pid) && !!ids[s(x.pid)] && !seesAll());
 }
 function itemsOn(a, b, all){ var ids = myJobIds(), S0 = sched(), L = S0.filter(function(x){ var d = dayOf(x); return d && d >= a && d <= b && mineItem(x, ids, all); });
@@ -259217,8 +259219,9 @@ function moreRows(){
   css();
   var mk = function(k, ic, l){ var b = D.createElement('button'); b.type = 'button'; b.className = 'gc-fm-r'; b.setAttribute('data-ra-a', k); b.setAttribute('data-ra-close', ''); b.innerHTML = '<span class="e">' + ic + '</span><span>' + esc(l) + '</span>'; return b; };
   var before = pk.querySelector(':scope > [data-m="tools"]') || pk.querySelector(':scope > [data-m="settings"]') || null;
-  pk.insertBefore(mk('gcrp', '🆘', 'Report a problem / Ask a question'), before);
-  if (canList()) { var n = openCount(); var b2 = mk('gcrp-list', '🆘', 'Problem reports' + (n ? ' (' + n + ' open)' : '')); pk.insertBefore(b2, before); }
+  var grp = pk.querySelector('[data-fs-grp="tools"]'), host = grp || pk; if (grp) before = null;   /* patch PHONETABS: ☰ More already grouped (FIELDSIMPLE2) — into its 🧰 Tools */
+  host.insertBefore(mk('gcrp', '🆘', 'Report a problem / Ask a question'), before);
+  if (canList()) { var n = openCount(); var b2 = mk('gcrp-list', '🆘', 'Problem reports' + (n ? ' (' + n + ' open)' : '')); host.insertBefore(b2, before); }
 }
 /* the Field home: a small ❓ in its top bar */
 function fieldQ(){
@@ -269397,7 +269400,7 @@ try {
     'html.gc-pu-app main{padding-bottom:calc(var(--gc-pu-tabs,0px) + 24px)!important}' +
     /* the end of every Field page clears the bottom bar (a spacer as well as the padding: a page that scrolls inside
        itself does not always count its padding), and "scroll this into view" stops clear of the header and the bar */
-    'html.gc-pu-app main::after,html.gc-pu-app #_gcJobPick::after,html.gc-pu-app #_gcJobDash > :last-child::after{content:"";display:block;height:calc(var(--gc-pu-tabs,0px) + 16px);flex:0 0 auto}' +
+    'html.gc-pu-app main::after,html.gc-pu-app #_gcJobPick.gc-fh::after,html.gc-pu-app #_gcJobDash > :last-child::after{content:"";display:block;height:calc(var(--gc-pu-tabs,0px) + 16px);flex:0 0 auto}' +
     'html.gc-pu-app,html.gc-pu-app *{scroll-padding-top:calc(var(--gc-sat) + 84px);scroll-padding-bottom:calc(var(--gc-pu-tabs,0px) + 12px)}' +
     'html.gc-pu-app .gc-pu-page,html.gc-pu-app .gc-pu-sheet > .in,html.gc-pu-app .gc-pu-sheet .bd{scroll-padding-bottom:16px}' +
     /* desk: the "Connect Google / Use my Gmail" bar sat on the top bar's buttons (✅ 💎 💬 🎤 📷): at the bottom of the
@@ -269431,7 +269434,7 @@ try {
     'html.gc-pu-app .gc-pu-page > .gc-pu-card{max-width:none!important;width:auto!important;max-height:none!important;height:auto!important;overflow:visible!important;margin:0!important;border:0!important;border-radius:0!important;box-shadow:none!important;background:#fff!important;background-image:none!important;padding:14px 16px 20px!important;flex:1 0 auto;color:#0f172a}' +
     'html.gc-pu-app .gc-ra-sheet.gc-pu-sheet .bd{padding-bottom:calc(24px + env(safe-area-inset-bottom,0px))!important}' +
     'html.gc-pu-app .gc-fh-sheet.gc-pu-sheet > .in{padding-bottom:calc(24px + env(safe-area-inset-bottom,0px))!important}' +
-    'html.gc-pu-app #_gcJobPick,html.gc-pu-app #_gcJobDash{padding-bottom:calc(var(--gc-pu-tabs,0px) + 24px)!important}' +
+    'html.gc-pu-app #_gcJobPick.gc-fh,html.gc-pu-app #_gcJobDash{padding-bottom:calc(var(--gc-pu-tabs,0px) + 24px)!important}' +   /* patch PHONETABS: Pick a Job's list keeps it inside */
     /* 4. the app: no desk top bar, no 💬 bubble up there; the Field header as a native app header */
     'html.gc-pu-app #_masterSearch{display:none!important}' +
     'html.gc-pu-app #_gcJobMsgFab{display:none!important}' +
@@ -270019,6 +270022,158 @@ try {
   PU.state = function(){ return { pu: H.classList.contains('gc-pu'), app: H.classList.contains('gc-pu-app'), head: H.classList.contains('gc-pu-head'), sat: sat(), hh: lastH, moves: PU.moves, kept: PU.kept, pads: PU.pads.slice(), tops: PU.tops, x44: PU.x44, pages: PU.pages, lit: PU.lit, stacked: PU.stacked, fabs: PU.fabs || 0, roots: ROOTS.length, soon: PU.soon, full: PU.full, err: PU.err, soonT: soonT, soonAge: Date.now() - soonAt, cost: PU.cost }; };
   try { console.log('[GC] PHONEUI: phone safe area, app pages, no desk top bar in Field, bigger Leads views — __gcPhoneUI.state()'); } catch (e) {}
 } catch (e) { try { console.warn('[GC] PHONEUI', e); } catch (x) {} }
+})();
+/* patch PHONETABS */
+/* __GC_PATCH_PHONETABS__ — patch PHONETABS (owner 12/7, iPhone, the phone app): "Don't like my tabs feeling like they need back
+   buttons or are popups — they are tabs and need to be fairly useful"; "make sure on the app all PMs see their own jobs only".
+   1. The bottom bar's tabs (✅ Approvals · ◫ Jobs · 🏠 Home · 📅 My Schedule · ☰ More; ☑ To-dos is Home's) are tab pages: no ‹ Back
+      in their header (the title only), no empty band above it (the header bar already sits under the status bar), no floating
+      ‹ Back, the tab is highlighted in the bar. A tab tap leaves the page that was open (it used to open UNDER the My Schedule
+      sheet, which stayed on top). Things opened FROM a tab (a job, a detail, a form) keep their ‹ Back.
+   2. A page that got its header bar after the safe-area padding was put on it (My Approvals) no longer has the status-bar inset
+      twice (the "big empty band" at the top).
+   3. A PM (role Project Manager / the PM role app — never the admin, owner, office or an estimator; by role, never by name) sees
+      the jobs PROJLEAK's window._gcProjScope gives him (the jobs he is the PM of) in Pick a Job, 🔍 Search Everything and My
+      Schedule (window._gcPtScope / _gcPtPMPhone). The desk is unchanged.
+   No timers of its own beyond one-shot re-checks after a change; nothing reaches the cloud. API: window._gcPhoneTabs.state() */
+(function(){
+'use strict';
+if (window.__GC_PATCH_PHONETABS__) return; window.__GC_PATCH_PHONETABS__ = true;
+var W = window, D = document, H = D.documentElement;
+var ST = W.__GC_NATIVE_SETTIMEOUT__ || W.setTimeout;
+function s(v){ return v == null ? '' : String(v).trim(); }
+function app(){ return H.classList.contains('gc-pu-app'); }
+function phoneField(){ return app() || H.classList.contains('gc-fs-ph') || H.classList.contains('_fieldmode'); }
+
+/* ── who: a PM (by role) ── */
+function seesAll(){ try { return typeof W._gcProjSeesAll === 'function' ? !!W._gcProjSeesAll() : true; } catch (e) { return true; } }
+function role(){ try { return W._gcRP && typeof W._gcRP.role === 'function' ? s(W._gcRP.role()) : ''; } catch (e) { return ''; } }
+function raApp(){ try { return W._gcRA && typeof W._gcRA.app === 'function' ? s(W._gcRA.app()) : ''; } catch (e) { return ''; } }
+function isPM(){
+  if (seesAll()) return false;
+  var r = role().toLowerCase(); if (/estimat|admin|office|owner/.test(r)) return false;
+  return /^(project manager|pm|assistant project manager|assistant pm|apm)$/.test(r) || raApp() === 'pm';
+}
+function scope(list){
+  list = Array.isArray(list) ? list : [];
+  if (!isPM()) return list;
+  try { if (typeof W._gcProjScope === 'function') return W._gcProjScope(list); } catch (e) {}
+  return list;
+}
+W._gcPtPMPhone = function(){ return phoneField() && isPM(); };
+W._gcPtScope = function(list){ return phoneField() ? scope(list) : (Array.isArray(list) ? list : []); };
+
+/* ── the tab pages ── */
+var LAYER = '.gc-pu-page,.gc-pu-sheet,.gc-ra-sheet,.gc-fh-sheet,.gc-fs-sheet,.gcji-page,[data-gc-pu-own],#_gcJobPick,#_gcJobDash';
+var LEAVE = 'body > .gc-pu-page, body > .gc-pu-sheet, body > .gc-ra-sheet, body > .gc-fh-sheet, body > .gc-fs-sheet, body > .gcji-page, body > [data-gc-pu-own]';
+var KEYS = ['appr', 'jobs', 'home', 'ra-sched', 'more', 'photos', 'msgs', 'sched'];
+var TAP = { t: '', at: 0, done: true }, PT = { taps: 0, left: 0, marked: 0, unpad: 0, err: '' };
+function cs(e){ return getComputedStyle(e); }
+function shown(e){ if (!e || !e.isConnected) return false; var c = cs(e); return c.display !== 'none' && c.visibility !== 'hidden' && e.getClientRects().length > 0; }
+function txt(e){ return s(e && (e.innerText || e.textContent)).replace(/\s+/g, ' '); }
+function css(){
+  if (D.getElementById('gc-pt-css')) return;
+  var on = KEYS.map(function(k){ return 'html.gc-pu-app[data-pt-tab="' + k + '"] #gc-fh-tabs [data-t="' + k + '"]'; }).join(',');
+  var st = D.createElement('style'); st.id = 'gc-pt-css';
+  st.textContent =
+    /* a tab page: the title only — no ‹ Back, no floating Back */
+    'html.gc-pu-app [data-pt-tab] .gc-pu-back,html.gc-pu-app [data-pt-tab] .gc-pt-x{display:none!important}' +
+    'html.gc-pu-app [data-pt-tab] > .gc-pu-bar,html.gc-pu-app [data-pt-tab] > .in > .gc-pu-bar,html.gc-pu-app [data-pt-tab] > .in > .hd{padding-left:16px!important}' +
+    'html.gc-pu-app .gc-pu-page[data-pt-tab]{padding-bottom:0!important}' +   /* the page already ends at the bar */
+    'html.gc-pu-app[data-pt-top] #gc-fs-tback,html.gc-pu-app[data-pt-top] #_gcNavBk{display:none!important}' +
+    /* the tab you are on is the one lit in the bar */
+    'html.gc-pu-app[data-pt-tab] #gc-fh-tabs [data-t]{color:#6b7280!important}' +
+    on + '{color:#2563eb!important;font-weight:800!important}' +
+    /* Pick a Job (the Jobs tab): the list scrolls the whole height; its end clears the bottom bar */
+    'html.gc-pu-app #_gcJobPick:not(.gc-fh){padding-bottom:0!important}' +
+    'html.gc-pu-app #_gcJobPick:not(.gc-fh)::after{content:none!important;display:none!important}' +
+    'html.gc-pu-app #_gcJobPick:not(.gc-fh) > div:last-child{min-height:0!important;padding-bottom:calc(var(--gc-pu-tabs,0px) + 24px)!important}';
+  (D.head || H).appendChild(st);
+}
+function title(L){
+  var t = L.querySelector('.gc-pu-bar .gc-pu-t, :scope > .in > .hd b, :scope > .in > .hd h3, .hd b, h3, h2');
+  return t ? txt(t) : '';
+}
+function kindOf(L){
+  if (L.id === '_gcJobPick') return L.classList.contains('gc-fh') ? 'home' : 'jobs';
+  if (L.id === '_gcJobDash') return '';
+  var k = L.getAttribute('data-pt-tab'); if (k) return k;
+  if (L.matches('.gc-pmf-sheet[data-pmf-sheet="sched"]')) return 'ra-sched';
+  if (L.hasAttribute('data-fs-todo')) return 'home';
+  var t = title(L);
+  if (/^(✅\s*)?My Approvals\b/.test(t)) return 'appr';
+  if (/^☰\s*More$/.test(t)) return 'more';
+  return '';
+}
+function layers(){ return Array.prototype.filter.call(D.body ? D.body.children : [], function(e){ return e.matches && e.matches(LAYER) && shown(e); }); }
+function topLayer(){
+  var best = null, bz = -1e9;
+  layers().forEach(function(e){ var z = parseInt(cs(e).zIndex, 10); if (isNaN(z)) z = 0; if (z >= bz) { bz = z; best = e; } });
+  return best;
+}
+function refresh(){
+  try {
+    if (!app() || !D.body) { if (H.hasAttribute('data-pt-top')) H.removeAttribute('data-pt-top'); return; }
+    css();
+    var now = Date.now();
+    layers().forEach(function(L){
+      var k = kindOf(L);
+      if (!k && !TAP.done && TAP.t && L.__ptAdded && L.__ptAdded >= TAP.at && L.__ptAdded - TAP.at < 2500 && L.id !== '_gcJobDash') { k = TAP.t; TAP.done = true; }   /* the page a tab tap opened */
+      if (k && L.getAttribute('data-pt-tab') !== k) { L.setAttribute('data-pt-tab', k); PT.marked++; }
+      /* a tab page closes by tapping another tab: its own Close / ✕ buttons (left from when it was a pop-up) are not shown */
+      if (k && L.id !== '_gcJobPick') Array.prototype.forEach.call(L.querySelectorAll('button'), function(x){ if (!x.classList.contains('gc-pt-x') && !x.closest('.gc-pu-bar') && /^(close|✕|×|done)$/i.test(txt(x))) x.classList.add('gc-pt-x'); });
+      /* no band: a tab page whose header bar (with the status-bar inset in it) is at its top starts at the top */
+      if (k && L.id !== '_gcJobPick' && L.querySelector(':scope > .gc-pu-bar, :scope > .in > .gc-pu-bar, :scope > .in > .hd') && L.style.getPropertyValue('padding-top') !== '0px') { L.style.setProperty('padding-top', '0px', 'important'); PT.unpad++; }
+    });
+    if (!TAP.done && now - TAP.at > 2500) TAP.done = true;
+    /* the inset twice: PHONEUI padded the page before it got its own header bar (which carries the inset) */
+    Array.prototype.forEach.call(D.querySelectorAll('body > .gc-pu-page[data-gc-pu-bar][data-gc-sa]'), function(L){ if (L.style.getPropertyValue('padding-top') && L.style.getPropertyValue('padding-top') !== '0px') { L.style.removeProperty('padding-top'); PT.unpad++; } });
+    var T = topLayer(), k = T ? s(T.getAttribute('data-pt-tab')) : '';
+    if (k) { if (H.getAttribute('data-pt-top') !== k) H.setAttribute('data-pt-top', k); if (H.getAttribute('data-pt-tab') !== k) H.setAttribute('data-pt-tab', k); }
+    else if (H.hasAttribute('data-pt-top')) H.removeAttribute('data-pt-top');
+    if (!H.hasAttribute('data-pt-tab')) H.setAttribute('data-pt-tab', 'home');
+  } catch (e) { PT.err = s(e && e.message || e).slice(0, 120); }
+}
+var pend = 0;
+/* a change: now, and a few one-shot looks while the page settles (never while the page is still being read — boot stays fast) */
+function soon(){
+  if (D.readyState === 'loading') return;
+  refresh(); if (pend) return; pend = 1;
+  ST.call(W, refresh, 60); ST.call(W, refresh, 400); ST.call(W, refresh, 1300); ST.call(W, function(){ pend = 0; refresh(); }, 2700);
+}
+/* a tab tap: what was open is left (the way 🏠 Home already does it), then the tab opens its page */
+function leave(){
+  try { if (W._gcPhotos && W._gcPhotos.state && W._gcPhotos.state.open && W._gcPhotos.close) W._gcPhotos.close(); } catch (e) {}
+  Array.prototype.forEach.call(D.querySelectorAll(LEAVE), function(L){
+    try { L.remove(); PT.left++; } catch (e) {}
+  });
+}
+W.addEventListener('click', function(ev){
+  try {
+    var b = ev.target && ev.target.closest ? ev.target.closest('#gc-fh-tabs [data-t]') : null;
+    if (!b || !app()) return;
+    var t = b.getAttribute('data-t'); PT.taps++;
+    TAP = { t: t, at: Date.now(), done: false };
+    H.setAttribute('data-pt-tab', t);
+    if (t !== 'home') leave();   /* 🏠 Home: PHONEUI closes what is open and brings the Field home back */
+    soon();
+  } catch (e) { PT.err = s(e && e.message || e).slice(0, 120); }
+}, true);
+function watch(){
+  if (!D.body) { ST.call(W, watch, 200); return; }
+  try {
+    new MutationObserver(function(ms){
+      var hit = false, now = Date.now();
+      for (var i = 0; i < ms.length; i++) { var a = ms[i].addedNodes, r = ms[i].removedNodes, j; for (j = 0; j < a.length; j++) if (a[j].nodeType === 1 && !/^(SCRIPT|STYLE|LINK)$/.test(a[j].tagName)) { if (!a[j].__ptAdded) a[j].__ptAdded = now; hit = true; } for (j = 0; j < r.length; j++) if (r[j].nodeType === 1 && !/^(SCRIPT|STYLE|LINK)$/.test(r[j].tagName)) hit = true; }
+      if (hit) soon();
+    }).observe(D.body, { childList: true });
+  } catch (e) { PT.err = s(e && e.message || e).slice(0, 120); }
+  soon();
+}
+watch();
+D.addEventListener('DOMContentLoaded', function(){ soon(); });
+W._gcPhoneTabs = { state: function(){ var T = topLayer(); return { app: app(), pm: isPM(), tab: H.getAttribute('data-pt-tab'), top: H.getAttribute('data-pt-top'), topId: T ? (T.id || s(T.className).slice(0, 60)) : '', taps: PT.taps, left: PT.left, marked: PT.marked, unpad: PT.unpad, err: PT.err }; }, refresh: refresh };
+try { console.log('[GC] PHONETABS: the bottom bar\'s tabs are tab pages; a PM sees his own jobs — _gcPhoneTabs.state()'); } catch (e) {}
 })();
 </script>
 <script id="gc-patch-planroom">

@@ -66,8 +66,8 @@ try {
     '@keyframes gcFbSpin{to{transform:rotate(360deg)}}';
   (D.head || H).appendChild(css);
   var sp = D.createElement('div'); sp.id = 'gc-fb-splash'; sp.setAttribute('data-gc-keep', '1'); sp.setAttribute('data-gcnav-ignore', '1');
-  sp.setAttribute('role', 'status'); sp.setAttribute('aria-label', 'Opening GrayCo Field');
-  sp.innerHTML = '<img src="grayco-logo.jpg" alt="GrayCo" onerror="this.style.display=\'none\'"><div>GrayCo Field</div><i></i>';
+  sp.setAttribute('role', 'status'); sp.setAttribute('aria-label', 'Opening GrayCo');
+  sp.innerHTML = '<img src="grayco-logo.jpg" alt="GrayCo" onerror="this.style.display=\'none\'"><div>GrayCo</div><i></i>';
   H.appendChild(sp);
 
   var gone = false, readAt = 0, mo = null;
