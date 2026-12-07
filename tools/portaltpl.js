@@ -87,12 +87,12 @@ var ROOF_JOB = /\broof|re-?roof|shingle/i;   /* ROOFTPL */   /* roof / roofing /
 function comJob(p, e){ var t = [p && p.type, p && p.jobType, p && p.jobTypeLabel, p && p.category, p && p.division, e && e.jobType].map(s).join(' '); return !!(p && (p.isCommercial === true || p.commercial === true)) || /commercial|industrial|tenant|\bti\b|government|municipal|church|school|retail|warehouse|office build/i.test(t); }
 var KIND_WORD = { residential: 'residential', roofing: 'roofing (residential and commercial)', commercial: 'commercial', mitigation: 'mitigation', insurance: 'insurance', environmental: 'environmental', newcon: 'new construction' };   /* ROOFTPL */
 function kindText(t, p){
-  if (/environ|asbestos|lead|abatement/i.test(t)) return 'environmental';
-  if (/mitigation|water damage|fire damage|mold|dry-?out/i.test(t)) return 'mitigation';
+  if (/environ|asbestos|\blead\b|abatement/i.test(t)) return 'environmental';
+  if (/mitigation|water damage|fire damage|\bmold\b|dry-?out/i.test(t)) return 'mitigation';
   if ((p && p.isInsurance === true) || /insurance|claim|restoration|storm/i.test(t)) return 'insurance';
   if (ROOF_JOB.test(t)) return 'roofing';   /* ROOFTPL: residential or commercial — before new construction / commercial / residential */
   if (/new construction/i.test(t)) return 'newcon';
-  if ((p && (p.isCommercial === true || p.commercial === true)) || /commercial|industrial|tenant|ti|government|municipal|church|school|retail|warehouse|office build/i.test(t)) return 'commercial';
+  if ((p && (p.isCommercial === true || p.commercial === true)) || /commercial|industrial|tenant|\bti\b|government|municipal|church|school|retail|warehouse|office build/i.test(t)) return 'commercial';
   if (/resid|home|remodel|reno|kitchen|bath|roof|addition/i.test(t)) return 'residential';
   return '';
 }
