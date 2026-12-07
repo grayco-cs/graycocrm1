@@ -262444,11 +262444,12 @@ function digits(v){ return s(v).replace(/\D/g, '').slice(-10); }
 function nkey(v){ return low(v).replace(/[^a-z0-9]/g, ''); }
 
 /* ── dates: the day in Memphis ── */
+var CT_FMT = null;
 function ctDay(v){
   if (v == null || v === '') return '';
   if (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v)) return v;
   var t = typeof v === 'number' ? v : Date.parse(s(v)); if (!isFinite(t)) { var m = /^(\d{4}-\d{2}-\d{2})/.exec(s(v)); return m ? m[1] : ''; }
-  try { var p = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(t)); if (/^\d{4}-\d{2}-\d{2}$/.test(p)) return p; } catch (e) {}
+  try { var p = (CT_FMT || (CT_FMT = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit' }))).format(new Date(t)); if (/^\d{4}-\d{2}-\d{2}$/.test(p)) return p; } catch (e) {}   /* patch LEADSCORE: one formatter, made once (it was made on every call: ~1 ms each, the scoreboard's freeze) */
   return new Date(t - 6 * 3600e3).toISOString().slice(0, 10);
 }
 function firstDay(){ for (var i = 0; i < arguments.length; i++) { var d = ctDay(arguments[i]); if (d) return d; } return ''; }
@@ -262599,6 +262600,8 @@ function compute(D){
       for (var k = 0; k < ps.length; k++) { c = chOf(p[ps[k]]); if (c) return { ch: c, why: 'job: ' + ps[k] + ' "' + s(p[ps[k]]) + '"' }; } }
     return { ch: '(not set)', why: 'no source on the lead or the job' };
   }
+  var byLeadRef = {};   /* patch LEADSCORE */
+  jobs.forEach(function(x){ [x.p.fromLeadId, x.p.leadId, x.p.lead].forEach(function(v){ if (v === undefined) return; var k = typeof v + ':' + v; if (!(k in byLeadRef)) byLeadRef[k] = x; }); });
   arr(D.leads).forEach(function(l){
     if (!l.id) return;
     if (deleted(l)) return exclude('deleted', 'deleted', l, 'lead');
@@ -262612,7 +262615,7 @@ function compute(D){
     var d = firstDay(l.createdAt, l.receivedAt, l.inboxAt, l.leadExtra && l.leadExtra.receivedAt, l.created, l.date);
     /* the job it became: only by the ids the CRM writes when a lead becomes a job */
     var j = null; ['pid', 'projectId', 'jobId', 'convertedTo'].some(function(k){ var id = s(l[k]); if (id && jobById[id]) { j = jobById[id]; return true; } return false; });
-    if (!j) jobs.some(function(x){ if (x.p.fromLeadId === l.id || x.p.leadId === l.id || x.p.lead === l.id) { j = x; return true; } return false; });
+    if (!j) j = byLeadRef[typeof l.id + ':' + l.id] || null;   /* patch LEADSCORE: the first job naming this lead (fromLeadId / leadId / lead), looked up once — it was a pass over every job for every lead */
     if (j) linked[j.id] = l.id;
     var bid = isBid(l);
     var mark = isLsaLead(l) ? lsaMark(l) : '';
@@ -262751,6 +262754,532 @@ function pctOrNull(a, b){ return b ? Math.round(a / b * 100) : null; }
 
 return { compute: compute, monthTable: monthTable, withExpenseSpend: withExpenseSpend, reviews: reviews, pctOrNull: pctOrNull, channelOf: channelOf, isBidDefault: isBidDefault, bidPlatform: bidPlatform, testWhy: testWhy, isImportJob: isImportJob, isImportLead: isImportLead, ctDay: ctDay, monthAdd: monthAdd, CHANNEL_ORDER: CHANNEL_ORDER };
 });
+</script>
+<script id="gc-patch-leadscore">
+/* LEADSCORE */ /* ═══ netlify/functions/_lib/leadscore.js (word for word) ═══ */
+/* netlify/functions/_lib/leadscore.js — ONE copy: the CRM's 📊 Lead scoreboard (pasted into index.html word for word by
+   tools/patch_LEADSCORE.py, window.__gcLeadScore) and the Marketing Manager's server answer (soc.js op mm_leadscore, sources only,
+   no names). Owner 12/7: "Lead scoreboard — shows which lead sources actually turn into signed jobs and how fast each PM follows
+   up. You can see where to spend marketing money and who needs a nudge."
+   Pure functions, no network, no DOM. It stands on the marketing numbers (_lib/mktmath.js, window.__gcMktMath): the same leads
+   (no tests, duplicates, deleted / merged / cleaned-up leads, imported copies, Google LSA leads marked bad or not marked yet),
+   the same source of each lead, the same "won" (= signed: the job is approved / active / completed, or the lead is marked won),
+   the same job value (contract + approved change orders; what was invoiced when there is no contract amount) and the same spend
+   (💵 Ad spend lines, the Google Ads / Meta pulls, advertising charges in Expenses).
+   The period: the leads that ARRIVED between `from` and `to` (Memphis days), each followed to today — so every number on a row
+   and the list behind it are the same leads.
+     appointment   the lead has an appointment (apptDate / apptSetAt) or got to Site Visit or further (Estimate Sent, Negotiating,
+                   Won), or an estimate was sent, or it was signed — a funnel: signed ≤ estimates ≤ appointments ≤ leads
+     estimate sent estimateSentAt / proposalSentAt on the lead or its job, an estimate for it marked sent / approved, the stage
+                   Estimate Sent / Negotiating, or signed
+     close rate    signed ÷ decided (signed + lost); the clean-up's closes are not losses; open leads are not in it
+     spend         the source's spend lines; a month only partly inside the period counts for the days inside it (a month's spend
+                   spread evenly over its days — the current month over the days so far)
+   A lead whose GrayCo-or-own source is still disputed (🏷 Lead source to confirm, patch LEADSRC2) is on the "🏷 Source to confirm"
+   row; a lead with no source on "❓ Unknown source". Residential leads and commercial bids are kept apart (segment 'res' / 'com').
+   The people (role-based: the people list's Project Managers / Estimators / Assistant PMs / Sales, plus anyone a lead is assigned
+   to — never a name in code): leads assigned, time to first contact (the first call / text / e-mail / visit logged on the lead
+   after it was assigned — the lead log, ✅ Contacted, a booked appointment), % within 1 hour / the same day, follow-ups overdue now
+   (an open lead's follow-up date before today — the PM Home rule), estimates sent, close rate, signed revenue, and a gentle
+   "needs a nudge" (follow-ups overdue, or first contact slower than the team's median). */
+(function(root, factory){
+  var M = factory(root);
+  if (typeof module === 'object' && module && module.exports) module.exports = M;
+  if (root && typeof root === 'object' && typeof root.document !== 'undefined') root.__gcLeadScore = M;
+})(typeof self !== 'undefined' ? self : this, function(root){
+'use strict';
+function s(v){ return v == null ? '' : String(v).trim(); }
+function low(v){ return s(v).toLowerCase(); }
+function arr(v){ return Array.isArray(v) ? v.filter(function(x){ return x && typeof x === 'object'; }) : []; }
+function num(v){ if (typeof v === 'number') return isFinite(v) ? v : 0; var x = parseFloat(String(v == null ? '' : v).replace(/[$,\s]/g, '')); return isFinite(x) ? x : 0; }
+function r2(x){ return Math.round(x * 100) / 100; }
+function r1(x){ return Math.round(x * 10) / 10; }
+function tms(v){ if (v == null || v === '') return NaN; if (typeof v === 'number') return v; var t = Date.parse(s(v)); return isFinite(t) ? t : NaN; }
+function mm(D){
+  if (D && D.MM) return D.MM;
+  if (typeof module === 'object' && module && module.exports && typeof require === 'function') return require('./mktmath.js');
+  return root && root.__gcMktMath;
+}
+var DAY = 864e5;
+function dayNum(d){ return Math.round(Date.parse(d + 'T12:00:00Z') / DAY); }
+function addDays(d, k){ return new Date((dayNum(d) + k) * DAY).toISOString().slice(0, 10); }
+function daysIn(m){ var y = +m.slice(0, 4), mo = +m.slice(5, 7); return new Date(Date.UTC(y, mo, 0)).getUTCDate(); }
+function median(a){ if (!a.length) return null; var b = a.slice().sort(function(x, y){ return x - y; }), k = b.length >> 1; return b.length % 2 ? b[k] : (b[k - 1] + b[k]) / 2; }
+var UNKNOWN = '❓ Unknown source', DISPUTED = '🏷 Source to confirm';
+var PEOPLE_RE = /project manager|\bpm\b|estimat|assistant pm|\bapm\b|sales/i;
+var TOUCH_RE = /^(call|text|sms|email|e-mail|mail|visit|site ?visit|meeting|appt|appointment|contact(ed)?|voicemail)$/i;
+var TOUCH_TXT = /^(📞|💬|✉️|📍)|^(called|texted|e-?mailed|visited|left (a )?voicemail|spoke|talked|met )/i;
+
+/* the range: { from, to } Memphis days; days = 30 / 90 / 365 back from today, or the custom dates */
+function range(o, today){
+  o = o || {}; today = s(today);
+  var f = s(o.from), t = s(o.to);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(f) && /^\d{4}-\d{2}-\d{2}$/.test(t)) { if (f > t) { var x = f; f = t; t = x; } return { from: f, to: t > today ? today : t, days: dayNum(t > today ? today : t) - dayNum(f) + 1, custom: true }; }
+  var n = Math.max(1, Math.min(3660, Math.round(num(o.days) || 90)));
+  return { from: addDays(today, -(n - 1)), to: today, days: n, custom: false };
+}
+/* the spend of the period: each month's line spread over its days (the current month over the days so far) */
+function spendIn(rows, from, to, today){
+  var by = {}, lines = [];
+  arr(rows).forEach(function(x){
+    var m = s(x.month).slice(0, 7); if (!/^\d{4}-\d{2}$/.test(m)) return;
+    var a = m + '-01', z = m + '-' + ('0' + daysIn(m)).slice(-2); if (z > today) z = today; if (a > z) return;
+    var lo = a > from ? a : from, hi = z < to ? z : to; if (lo > hi) return;
+    var part = (dayNum(hi) - dayNum(lo) + 1) / (dayNum(z) - dayNum(a) + 1), amt = num(x.amount) * part;
+    if (!(amt > 0)) return;
+    by[x.channel] = (by[x.channel] || 0) + amt;
+    lines.push({ channel: x.channel, month: m, amount: r2(num(x.amount)), counted: r2(amt), part: r2(part), origin: s(x.origin) });
+  });
+  Object.keys(by).forEach(function(k){ by[k] = r2(by[k]); });
+  return { by: by, lines: lines };
+}
+function disputed(x){ var d = x && x.leadSourceDisputed; return !!(d && typeof d === 'object' && !d.resolved); }
+function assigneeOf(l, p){ return s(l ? (l.pm || l.estimator || l.apm || l.assignedTo) : '') || s(p ? (p.pm || p.estimator || p.projectManager) : ''); }
+function stageOf(l){ var st = low(l && (l.stage || l.status)); if (/won|sold|signed/.test(st)) return 'won'; if (/lost|dead|declin|no ?bid/.test(st)) return 'lost'; if (/negotiat/.test(st)) return 'neg'; if (/estimate|quote|proposal|submit|sent/.test(st)) return 'est'; if (/site|visit|appoint|inspect|measure/.test(st)) return 'visit'; if (/contact/.test(st)) return 'contacted'; return 'new'; }
+function arrivedMs(l, p){
+  var x = l || p || {}, ex = (l && l.leadExtra) || {};
+  var c = [x.receivedAt, ex.receivedAt, x.inboxAt, x.createdAt, x.created, x.date];
+  for (var i = 0; i < c.length; i++) { var t = tms(c[i]); if (isFinite(t)) return t; }
+  return NaN;
+}
+/* the first contact after the lead was assigned: a call / text / e-mail / visit in the lead log, ✅ Contacted, a booked appointment */
+function firstContact(l, startMs){
+  var best = NaN, why = '';
+  function see(t, w){ t = tms(t); if (!isFinite(t) || t < startMs - 60e3) return; if (!isFinite(best) || t < best) { best = t; why = w; } }
+  arr(l.activity).forEach(function(a){ var ty = s(a.type || a.kind); if (TOUCH_RE.test(ty) || (!ty || /^note$/i.test(ty)) && TOUCH_TXT.test(s(a.text || a.t))) see(a.at, (ty || 'logged') + ': ' + s(a.text || a.t).slice(0, 60)); });
+  arr(l.calls).forEach(function(a){ see(a.at || a.date, 'call'); });
+  arr(l.followUps).forEach(function(a){ see(a.at || a.date, 'follow-up'); });
+  arr(l.contactLog).forEach(function(a){ see(a.at || a.date, 'contact log'); });
+  see(l.contactedAt, '✅ Contacted'); see(l.firstContactAt, 'first contact'); see(l.apptSetAt, 'appointment booked');
+  return isFinite(best) ? { at: best, why: why } : null;
+}
+function fuDay(l){ var v = s(l.nextAt || l.followUpDate || l.followUpAt || l.followUp || l.nextStepDate || l.nextActionDate); return v ? v.slice(0, 10) : ''; }
+function openLead(l){
+  if (!l || l.deleted || l._deleted || l.archived || l.dismissed || s(l.mergedInto) || l.converted === true || s(l.convertedAt)) return false;
+  var st = stageOf(l); return st !== 'won' && st !== 'lost' && !/^(won|lost|dead|closed|archived|converted|dismissed|declined)$/i.test(s(l.status));
+}
+
+/* D = { leads, projects, estimates, invs, users, spend, expenses, srcfix, normSource, isBid, contractOf, needsContact, waitState,
+         now (ms), from, to | days, segment 'res'|'com'|'all', sourcesOnly, redact, soldValues } */
+function compute(D){
+  D = D || {};
+  var M = mm(D); if (!M || !M.compute) throw new Error('the marketing numbers (mktmath) are not loaded');
+  var nowMs = isFinite(tms(D.now)) ? tms(D.now) : Date.now(), today = M.ctDay(nowMs);
+  var R = range(D, today), from = R.from, to = R.to, seg = /^(res|com|all)$/.test(s(D.segment)) ? s(D.segment) : 'res';
+  var redact = !!D.redact, money = !redact || D.soldValues !== false;
+  var months = 1; var fm = from.slice(0, 7), tm = today.slice(0, 7); while (M.monthAdd(tm, -(months - 1)) > fm && months < 240) months++;
+  var spendRows = M.withExpenseSpend(D.spend, D.expenses, D.normSource);
+  var base = M.compute({ leads: D.leads, projects: D.projects, invs: D.invs, expenses: [], spend: spendRows, srcfix: D.srcfix, users: D.users, now: today, basis: 'contract', months: months,
+    normSource: D.normSource, isBid: D.isBid, contractOf: D.contractOf, waitState: D.waitState });
+  var leadById = {}, jobById = {};
+  arr(D.leads).forEach(function(l){ if (l.id != null) leadById[s(l.id)] = l; });
+  arr(D.projects).forEach(function(p){ if (p.id != null) jobById[s(p.id)] = p; });
+  var estBy = {};
+  arr(D.estimates).forEach(function(e){ if (e.deleted) return; if (!/sent|approv|accept|signed|won|viewed|deliver/i.test(s(e.status)) && !s(e.sentAt)) return; [e.leadId, e.fromLeadId, e.pid, e.projectId, e.jobId].forEach(function(k){ if (s(k)) estBy[s(k)] = 1; }); });
+  var needs = typeof D.needsContact === 'function' ? D.needsContact : null;
+
+  /* the leads of the period, one record each */
+  var pool = arr(base.marketing).concat(arr(base.leads).filter(function(o){ return o.bid; }));
+  var recs = [], items = {}, n = 0;
+  pool.forEach(function(o){
+    if (!o.date || o.date < from || o.date > to) return;
+    if (seg === 'res' && o.bid) return; if (seg === 'com' && !o.bid) return;
+    var l = o.kind === 'lead' ? leadById[o.id] : null, p = o.jobId ? jobById[o.jobId] : null;
+    var src = disputed(l) || disputed(p) ? DISPUTED : o.bid ? '🏗 ' + (s(o.platform) || 'Bid invitation') : (o.channel === '(not set)' || !o.channel ? UNKNOWN : o.channel);
+    var st = l ? stageOf(l) : (o.won ? 'won' : o.lost ? 'lost' : 'new');
+    var est = !!o.won || st === 'est' || st === 'neg' || !!(l && (s(l.estimateSentAt) || s(l.proposalSentAt) || estBy[s(l.id)])) || !!(p && (s(p.estimateSentAt) || s(p.proposalSentAt) || estBy[s(p.id)]));
+    var appt = est || st === 'visit' || !!(l && (s(l.apptDate) || s(l.apptSetAt)));
+    var who = assigneeOf(l, p);
+    var r = { id: s(o.id), kind: o.kind, date: o.date, source: src, channel: o.channel, bid: !!o.bid, who: who, won: !!o.won, lost: !!o.lost, value: o.won ? r2(num(o.value)) : 0,
+      appt: appt, est: est, stage: o.won ? 'Signed' : o.lost ? 'Lost' : ({ new: 'New', contacted: 'Contacted', visit: 'Site visit', est: 'Estimate sent', neg: 'Negotiating', won: 'Won', lost: 'Lost' }[st] || 'Open'), label: o.label, jobId: o.jobId || '' };
+    /* first contact (leads only) */
+    if (l && !o.bid || l && o.bid && needs) {
+      var ok = true; if (needs) { try { ok = !!needs(l); } catch (e) { ok = !o.bid; } }
+      if (ok) {
+        var arr0 = arrivedMs(l, p), asg = tms(l.assignedAt), start = isFinite(asg) && (!isFinite(arr0) || asg >= arr0) ? asg : arr0;
+        if (isFinite(start)) { var fc = firstContact(l, start); r.contact = { start: start, at: fc ? fc.at : null, why: fc ? fc.why : '', h: fc ? r2((fc.at - start) / 3600e3) : null,
+          in1h: !!fc && fc.at - start <= 3600e3, sameDay: !!fc && M.ctDay(fc.at) === M.ctDay(start), waitingH: fc ? null : r1((nowMs - start) / 3600e3) }; }
+      }
+    }
+    r.key = redact ? 'x' + (++n) : r.id;
+    recs.push(r); items[r.key] = itemOf(r, redact, money);
+  });
+
+  /* ── by source ── */
+  var sp = seg === 'com' ? { by: {}, lines: [] } : spendIn(base.spend && base.spend.rows, from, to, today);
+  var rowsBy = {};
+  function srow(k){ return rowsBy[k] || (rowsBy[k] = { key: k, source: k, leads: 0, appts: 0, ests: 0, signed: 0, lost: 0, decided: 0, revenue: 0, spend: 0, ids: { leads: [], appts: [], ests: [], signed: [], decided: [], lost: [] } }); }
+  recs.forEach(function(r){ var x = srow(r.source); x.leads++; x.ids.leads.push(r.key);
+    if (r.appt) { x.appts++; x.ids.appts.push(r.key); } if (r.est) { x.ests++; x.ids.ests.push(r.key); }
+    if (r.won) { x.signed++; x.ids.signed.push(r.key); x.revenue += r.value; x.decided++; x.ids.decided.push(r.key); }
+    else if (r.lost) { x.lost++; x.ids.lost.push(r.key); x.decided++; x.ids.decided.push(r.key); } });
+  Object.keys(sp.by).forEach(function(ch){ if (sp.by[ch] > 0) srow(ch).spend = sp.by[ch]; });
+  function finish(x){
+    x.revenue = r2(x.revenue); x.spend = r2(x.spend);
+    x.closeRate = x.decided ? r1(x.signed / x.decided * 100) : null;
+    x.avgJob = x.signed ? r2(x.revenue / x.signed) : null;
+    x.cpl = x.spend && x.leads ? r2(x.spend / x.leads) : null;
+    x.cps = x.spend && x.signed ? r2(x.spend / x.signed) : null;
+    x.roas = x.spend ? r2(x.revenue / x.spend) : null;
+    if (!money) { x.revenue = null; x.avgJob = null; x.roas = null; }
+    return x;
+  }
+  var srcRows = Object.keys(rowsBy).map(function(k){ return finish(rowsBy[k]); });
+  var order = M.CHANNEL_ORDER || [];
+  srcRows.sort(function(a, b){ var sa = a.key === UNKNOWN || a.key === DISPUTED ? 1 : 0, sb = b.key === UNKNOWN || b.key === DISPUTED ? 1 : 0; return sa - sb || b.leads - a.leads || (order.indexOf(a.key) - order.indexOf(b.key)) || (a.key < b.key ? -1 : 1); });
+  var tot = srow.call(null, '__total'); delete rowsBy.__total;
+  tot.key = 'total'; tot.source = 'All sources';
+  srcRows.forEach(function(x){ ['leads', 'appts', 'ests', 'signed', 'lost', 'decided'].forEach(function(k){ tot[k] += x[k]; }); tot.revenue += num(x.revenue); tot.spend += x.spend; Object.keys(x.ids).forEach(function(k){ tot.ids[k] = tot.ids[k].concat(x.ids[k]); }); });
+  finish(tot);
+  /* best / worst of each column (real sources only, enough data) */
+  var COLS = { closeRate: { hi: true, ok: function(x){ return x.decided >= 2; } }, revenue: { hi: true, ok: function(x){ return x.leads >= 1; } }, avgJob: { hi: true, ok: function(x){ return x.signed >= 1; } },
+    signed: { hi: true, ok: function(x){ return x.leads >= 1; } }, cpl: { hi: false, ok: function(x){ return x.cpl != null; } }, cps: { hi: false, ok: function(x){ return x.cps != null; } }, roas: { hi: true, ok: function(x){ return x.roas != null; } } };
+  var best = {}, worst = {};
+  Object.keys(COLS).forEach(function(c){
+    var C = COLS[c], L = srcRows.filter(function(x){ return x.key !== UNKNOWN && x.key !== DISPUTED && x[c] != null && C.ok(x); });
+    if (L.length < 2) return;
+    L.sort(function(a, b){ return C.hi ? b[c] - a[c] : a[c] - b[c]; });
+    if (L[0][c] === L[L.length - 1][c]) return;
+    best[c] = L[0].key; worst[c] = L[L.length - 1].key;
+  });
+
+  /* ── by person ── */
+  var people = null;
+  if (!D.sourcesOnly && !redact) {
+    var users = arr(D.users).filter(function(u){ return u.active !== false && !u.deleted && s(u.name); });
+    var byName = {}; users.forEach(function(u){ byName[low(u.name)] = u; });
+    var pBy = {};
+    function prow(name){ var k = low(name) || '(unassigned)'; if (pBy[k]) return pBy[k]; var u = byName[k];
+      return (pBy[k] = { key: k, name: u ? s(u.name) : (name ? s(name) : 'Unassigned'), role: u ? s(u.role) : (name ? 'not on the people list' : ''), assigned: 0, contactable: 0, contacted: 0, hours: [], in1h: 0, sameDay: 0, notYet: 0, overdue: 0, ests: 0, signed: 0, lost: 0, decided: 0, revenue: 0,
+        ids: { assigned: [], contacted: [], in1h: [], sameDay: [], notYet: [], slow: [], overdue: [], ests: [], signed: [], decided: [] } }); }
+    users.forEach(function(u){ if (PEOPLE_RE.test(s(u.role) + ' ' + s(u.title) + ' ' + s(u.profile))) prow(u.name); });
+    recs.forEach(function(r){ var x = prow(r.who); x.assigned++; x.ids.assigned.push(r.key);
+      if (r.est) { x.ests++; x.ids.ests.push(r.key); }
+      if (r.won) { x.signed++; x.ids.signed.push(r.key); x.revenue += r.value; x.decided++; x.ids.decided.push(r.key); } else if (r.lost) { x.lost++; x.decided++; x.ids.decided.push(r.key); }
+      if (r.contact) { x.contactable++;
+        if (r.contact.at != null) { x.contacted++; x.ids.contacted.push(r.key); x.hours.push(r.contact.h); if (r.contact.in1h) { x.in1h++; x.ids.in1h.push(r.key); } if (r.contact.sameDay) { x.sameDay++; x.ids.sameDay.push(r.key); } }
+        else { x.notYet++; x.ids.notYet.push(r.key); } } });
+    /* follow-ups overdue NOW (every open lead, not only the period's) */
+    var fuItems = {};
+    arr(D.leads).forEach(function(l){ if (!openLead(l)) return; var d = fuDay(l); if (!d || d >= today) return; var who = assigneeOf(l, null); var x = prow(who); x.overdue++;
+      var k = 'fu:' + s(l.id); x.ids.overdue.push(k); fuItems[k] = { id: s(l.id), kind: 'lead', label: s(l.name || l.client) || '(no name)', date: M.ctDay(arrivedMs(l, null)) || '', source: '', who: who, stage: 'Follow-up due ' + d, value: 0 }; });
+    Object.keys(fuItems).forEach(function(k){ items[k] = fuItems[k]; });
+    var all = []; Object.keys(pBy).forEach(function(k){ all = all.concat(pBy[k].hours); });
+    var teamMed = median(all);
+    people = Object.keys(pBy).map(function(k){ var x = pBy[k];
+      x.revenue = r2(x.revenue); x.medianH = x.hours.length ? r2(median(x.hours)) : null; x.avgH = x.hours.length ? r2(x.hours.reduce(function(a, b){ return a + b; }, 0) / x.hours.length) : null;
+      x.pct1h = x.contactable ? r1(x.in1h / x.contactable * 100) : null; x.pctSameDay = x.contactable ? r1(x.sameDay / x.contactable * 100) : null;
+      x.closeRate = x.decided ? r1(x.signed / x.decided * 100) : null;
+      var why = [];
+      if (x.overdue) why.push(x.overdue + ' follow-up' + (x.overdue === 1 ? '' : 's') + ' overdue');
+      if (teamMed != null && x.medianH != null && x.hours.length >= 2 && x.medianH > Math.max(1, teamMed * 1.5)) why.push('first contact ' + hrs(x.medianH) + ' (team median ' + hrs(teamMed) + ')');
+      if (x.notYet >= 2 && x.notYet * 2 >= x.contactable) why.push(x.notYet + ' leads not contacted yet');
+      x.nudge = why.length ? why.join(' · ') : '';
+      if (teamMed != null) recs.forEach(function(r){ if (low(r.who || '(unassigned)') === k && r.contact && r.contact.h != null && r.contact.h > Math.max(1, teamMed * 1.5)) x.ids.slow.push(r.key); });
+      delete x.hours; return x; }).filter(function(x){ return x.assigned || x.overdue || PEOPLE_RE.test(x.role); });
+    people.sort(function(a, b){ return (a.key === '(unassigned)') - (b.key === '(unassigned)') || b.assigned - a.assigned || (a.name < b.name ? -1 : 1); });
+    people = { rows: people, teamMedianH: teamMed != null ? r2(teamMed) : null };
+  }
+  return { from: from, to: to, days: R.days, custom: R.custom, today: today, segment: seg, money: money, redacted: redact,
+    sources: { rows: srcRows, total: tot, best: best, worst: worst }, people: people, items: items,
+    spend: { any: sp.lines.length > 0, lines: sp.lines }, n: recs.length };
+}
+function hrs(h){ if (h == null) return '—'; if (h < 1) return Math.max(1, Math.round(h * 60)) + ' min'; if (h < 48) return r1(h) + ' h'; return r1(h / 24) + ' d'; }
+function itemOf(r, redact, money){
+  if (redact) return { kind: r.kind === 'job' ? 'job' : 'lead', date: r.date, source: r.source, stage: r.stage, value: money && r.won ? r.value : null };
+  return { id: r.id, kind: r.kind, label: r.label, date: r.date, source: r.source, who: r.who || 'Unassigned', stage: r.stage, value: r.won ? r.value : 0, jobId: r.jobId,
+    firstContact: r.contact ? (r.contact.at != null ? hrs(r.contact.h) + ' (' + r.contact.why + ')' : 'not contacted yet') : '' };
+}
+/* the list behind a number: table 'src' | 'ppl', row key, metric */
+function listOf(res, tbl, key, metric){
+  var rows = tbl === 'ppl' ? (res.people ? res.people.rows : []) : res.sources.rows.concat([res.sources.total]);
+  var x = rows.filter(function(r){ return r.key === key; })[0]; if (!x || !x.ids[metric]) return [];
+  return x.ids[metric].map(function(k){ return res.items[k]; }).filter(Boolean);
+}
+return { compute: compute, listOf: listOf, range: range, spendIn: spendIn, firstContact: firstContact, median: median, hrs: hrs, UNKNOWN: UNKNOWN, DISPUTED: DISPUTED };
+});
+
+/* LEADSCORE */ /* ═══ tools/leadscore_tail.js (word for word) ═══ */
+/* __GC_PATCH_LEADSCORE__ — 📊 LEAD SCOREBOARD (owner 12/7: "Lead scoreboard — shows which lead sources actually turn into signed
+   jobs and how fast each PM follows up. You can see where to spend marketing money and who needs a nudge.")
+   Who: an admin / owner (sources + people); the marketing role (the people list's Marketing role, or the Marketing Manager profile)
+   sees the sources part only; everyone else (a PM, an estimator, the office …) cannot open it. By role, never by a name.
+   Where: Leads → the views row "📊 Lead scoreboard" (admins), and 📣 Marketing → its home, 📊 Dashboard and 📈 My leads (admins + marketing).
+   What: the numbers of window.__gcLeadScore (netlify/functions/_lib/leadscore.js, the block above) over the leads that arrived in
+   the last 30 / 90 / 365 days or the custom dates — 🏠 residential, 🏗 commercial bids or all; sort by any column (click its
+   heading); the best / worst of a column are marked; click any number → the leads behind it (the same count) under the table.
+   Fast: computed from what this computer already has (no cloud read, except the Marketing Manager's one server answer, which has
+   no names), only when it is opened or the range changes, and remembered until the data changes. Nothing is written anywhere.
+   API: window._gcLeadScore = { open(o), close(), gate(), result(), list(tbl, key, metric), state() } */
+(function(W){
+'use strict';
+if (W.__GC_PATCH_LEADSCORE__) return; W.__GC_PATCH_LEADSCORE__ = true;
+var D = W.document, ST = W.__GC_NATIVE_SETTIMEOUT__ || W.__GC_RAW_SETTIMEOUT__ || W.setTimeout, SI = W.__GC_NATIVE_SETINTERVAL__ || W.__GC_RAW_SETINTERVAL__ || W.setInterval;
+function s(v){ return v == null ? '' : String(v).trim(); }
+function low(v){ return s(v).toLowerCase(); }
+function arr(v){ return Array.isArray(v) ? v.filter(function(x){ return x && typeof x === 'object'; }) : []; }
+function esc(v){ return s(v).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function money(n){ return n == null || !isFinite(n) ? '—' : '$' + Math.round(n).toLocaleString('en-US'); }
+function money2(n){ return n == null || !isFinite(n) ? '—' : '$' + (Math.round(n * 100) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+function pct(n){ return n == null || !isFinite(n) ? '—' : n + '%'; }
+function lsGet(k){ try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }
+function lsSet(k, v){ try { localStorage.setItem(k, v); } catch (e) {} }
+function crm(){ return W._crm || {}; }
+function core(){ return W.__gcLeadScore; }
+
+/* ── who may open it (role, never a name) ── */
+function myEmail(){ try { var A = W.__GC_AUTH__; var e = A && A.email && A.email(); if (e) return low(e); } catch (e) {} return ''; }
+function meUser(){ var e = myEmail(), g = lsGet('grayco_user'); return arr(crm().users).filter(function(u){ return (e && low(u.email) === e) || (!e && g && s(u.name) === g); })[0] || null; }
+function realAdmin(){ try { return !!(W.__GC_AUTH__ && W.__GC_AUTH__.isAdmin && W.__GC_AUTH__.isAdmin()); } catch (e) { return false; } }
+function viewAs(){ try { return s(W._gcRP && W._gcRP.viewAs && W._gcRP.viewAs()); } catch (e) { return ''; } }
+function mmProfile(){ try { return typeof W._gcIsMM === 'function' && !!W._gcIsMM(); } catch (e) { return false; } }
+function gate(){
+  var va = viewAs(), u = meUser(), role = s(u && [u.role, u.title, u.profile].join(' '));
+  var admin = realAdmin() && !va, mm = !admin && mmProfile();
+  var marketing = !admin && (mm || (va ? /market/i.test(va) : /market/i.test(role)));
+  return { admin: admin, marketing: marketing, mm: mm, ok: admin || marketing, people: admin };
+}
+
+/* ── state ── */
+var UI = { days: +lsGet('gc_lsc_days') || 90, from: '', to: '', seg: /^(res|com|all)$/.test(lsGet('gc_lsc_seg')) ? lsGet('gc_lsc_seg') : 'res',
+  sortS: { col: 'leads', dir: -1 }, sortP: { col: 'assigned', dir: -1 }, list: null, busy: false, err: '', res: null, ms: 0 };
+var CACHE = { key: '', refs: null, res: null }, SRV = {};
+var T0 = Date.now();
+function rangeArgs(){ return UI.from && UI.to ? { from: UI.from, to: UI.to } : { days: UI.days }; }
+function localData(){
+  var c = crm(), X = W._gcMktExt, MK = X && X.MK, spend = [], fix = {};
+  try { if (MK) { spend = MK.all('spend'); MK.all('srcfix').forEach(function(r){ if (r && r.key && r.channel) fix[r.key] = r.channel; }); } } catch (e) {}
+  var leads = arr(c.leads); if (!leads.length) leads = arr(W.__gcLeadsLive);
+  var LW = W._gcLeadWatchCore;
+  return { leads: leads, projects: arr(c.projects), estimates: arr(W._gcEstimatesState), invs: arr(c.invoices), users: arr(c.users), expenses: arr(c.expenses), spend: spend, srcfix: fix,
+    normSource: X && X.M && X.M.normSource, isBid: typeof W._gcIsBidLead === 'function' ? W._gcIsBidLead : null,
+    contractOf: typeof W._gcContractWithCOs === 'function' ? function(p){ return W._gcContractWithCOs(p.id); } : null,
+    needsContact: LW && typeof LW.needsContact === 'function' ? function(l){ return LW.needsContact(l); } : null };
+}
+function sameRefs(a, b){ if (!a || !b || a.length !== b.length) return false; for (var i = 0; i < a.length; i++) if (a[i] !== b[i]) return false; return true; }
+/* compute (or reuse): the answer is remembered until a list it reads changes (another array) or the range / view changes */
+function compute(){
+  var g = gate(); if (!g.ok) return Promise.reject(new Error('not allowed'));
+  var a = rangeArgs(), key = JSON.stringify([a, UI.seg, g.people ? 'all' : 'src', new Date().toDateString()]);
+  if (g.mm) {
+    var k2 = key; if (SRV[k2]) return Promise.resolve(SRV[k2]);
+    if (!W._gcMMData || !W._gcMMData.call) return Promise.reject(new Error('the marketing connection is not loaded'));
+    return W._gcMMData.call(Object.assign({ op: 'mm_leadscore', segment: UI.seg }, a)).then(function(j){ if (!j || !j.ok) throw new Error((j && j.error) || 'the server did not answer'); SRV[k2] = j; return j; });
+  }
+  var d = localData(), refs = [d.leads, d.projects, d.estimates, d.invs, d.users, d.expenses, d.leads.length, d.projects.length, d.spend.length, JSON.stringify(d.srcfix).length];
+  if (CACHE.res && CACHE.key === key && sameRefs(CACHE.refs, refs)) return Promise.resolve(CACHE.res);
+  var t0 = Date.now();
+  var res = core().compute(Object.assign(d, a, { segment: UI.seg, sourcesOnly: !g.people }));
+  UI.ms = Date.now() - t0;
+  CACHE = { key: key, refs: refs, res: res };
+  return Promise.resolve(res);
+}
+function refresh(){
+  var box = body(); if (!box) return;
+  UI.busy = true; UI.err = ''; paint();
+  var wait = UI.pull || Promise.resolve(); UI.pull = null;   /* the ad spend first (once, on open), then the numbers */
+  wait.then(function(){ ST.call(W, function(){   /* the "Working…" line paints first */
+    if (!D.getElementById('gc-lsc-ov')) { UI.busy = false; return; }
+    var p; try { p = compute(); } catch (e) { p = Promise.reject(e); }
+    p.then(function(r){ UI.res = r; UI.busy = false; paint(); }, function(e){ UI.busy = false; UI.err = s(e && e.message || e); paint(); });
+  }, 30); });
+}
+
+/* ── drawing ── */
+var SRC_COLS = [['source', 'Source', 0], ['leads', 'Leads', 'leads'], ['appts', 'Appointments', 'appts'], ['ests', 'Estimates sent', 'ests'], ['signed', 'Signed jobs', 'signed'], ['closeRate', 'Close rate', 'decided'],
+  ['revenue', 'Signed revenue', 'signed'], ['avgJob', 'Avg job size', 'signed'], ['spend', 'Spend', 'spend'], ['cpl', 'Cost / lead', 'leads'], ['cps', 'Cost / signed job', 'signed'], ['roas', 'Return (revenue ÷ spend)', 'signed']];
+var PPL_COLS = [['name', 'PM / estimator', 0], ['assigned', 'Leads assigned', 'assigned'], ['medianH', 'Median first contact', 'contacted'], ['avgH', 'Average first contact', 'contacted'], ['pct1h', 'Contacted ≤ 1 h', 'in1h'],
+  ['pctSameDay', 'Contacted same day', 'sameDay'], ['notYet', 'Not contacted yet', 'notYet'], ['overdue', 'Follow-ups overdue now', 'overdue'], ['ests', 'Estimates sent', 'ests'], ['closeRate', 'Close rate', 'decided'], ['revenue', 'Signed revenue', 'signed'], ['nudge', '', 0]];
+var HOW = {
+  leads: 'Leads that arrived in the period (Memphis days) — the Marketing Dashboard\'s marketing leads: no tests, duplicates, deleted / merged / cleaned-up leads, imported copies, or Google LSA leads marked bad or not marked yet. A job typed in with no lead in front of it counts as a lead.',
+  appts: 'An appointment on the lead, or it got to Site Visit or further (an estimate sent or signed counts too: each step includes the next).',
+  ests: 'An estimate / proposal sent: the date on the lead or its job, an estimate marked sent / approved for it, the stage Estimate Sent / Negotiating — or signed.',
+  signed: 'The lead became a job that is approved / active / completed, or it is marked won (the Dashboard\'s "won").',
+  closeRate: 'Signed ÷ decided (signed + lost) of the period\'s leads. The clean-up\'s closes (stale, duplicate, spam) are not losses; open leads are not in it.',
+  revenue: 'The contract value of the signed jobs (contract + approved change orders; what was invoiced when there is no contract amount).',
+  spend: 'The source\'s 💵 Ad spend lines, the Google Ads / Meta pulls and advertising charges in Expenses. A month partly inside the period counts for its days inside it.',
+  contact: 'From the lead log: the first call / text / e-mail / visit logged on the lead after it was assigned (or after it arrived, when it has no assignment time), ✅ Contacted, or a booked appointment. Bid invitations are not counted.',
+  overdue: 'Open leads assigned to the person whose follow-up date is before today (the PM Home rule) — every open lead, not only the period\'s.'
+};
+function q(t){ return '<details class="lsc-q"><summary aria-label="Where this number comes from">?</summary><div>' + esc(t) + '</div></details>'; }
+function hrs(h){ var C = core(); return C ? C.hrs(h) : String(h); }
+function cellVal(tbl, c, x, R){
+  var v = x[c];
+  if (tbl === 'ppl') {
+    if (c === 'medianH' || c === 'avgH') return v == null ? (x.contactable ? 'none yet' : '—') : hrs(v);
+    if (c === 'pct1h' || c === 'pctSameDay' || c === 'closeRate') return pct(v);
+    if (c === 'revenue') return money(v);
+    return v == null ? '—' : String(v);
+  }
+  if (c === 'closeRate') return pct(v);
+  if (c === 'revenue' || c === 'avgJob' || c === 'cps') return R.money ? money(v) : (c === 'cps' ? money(v) : 'hidden');
+  if (c === 'spend') return x.spend ? money(v) : (UI.seg === 'com' ? '—' : 'no spend data');
+  if (c === 'cpl') return money2(v);
+  if (c === 'roas') return v == null ? '—' : v + '×';
+  return v == null ? '—' : String(v);
+}
+function cmp(col, dir){ return function(a, b){ var x = a[col], y = b[col]; if (typeof x === 'string' || typeof y === 'string') return dir * (s(x) < s(y) ? -1 : s(x) > s(y) ? 1 : 0);
+  var nx = x == null, ny = y == null; if (nx || ny) return nx - ny; return dir * (x - y); }; }
+function table(tbl, R){
+  var isP = tbl === 'ppl', cols = isP ? PPL_COLS : SRC_COLS, so = isP ? UI.sortP : UI.sortS;
+  var rows = (isP ? R.people.rows : R.sources.rows).slice().sort(cmp(so.col, so.dir));
+  var tot = isP ? null : R.sources.total, best = isP ? {} : R.sources.best, worst = isP ? {} : R.sources.worst;
+  var h = '<div class="lsc-scroll"><table class="lsc-t" data-lsc-tbl="' + tbl + '"><thead><tr>' + cols.map(function(c){
+    if (!c[1]) return '<th></th>';
+    var on = so.col === c[0];
+    return '<th><button type="button" data-lsc-sort="' + tbl + '|' + c[0] + '" class="' + (on ? 'on' : '') + '" aria-sort="' + (on ? (so.dir > 0 ? 'ascending' : 'descending') : 'none') + '" title="Sort by ' + esc(c[1]) + '">' + esc(c[1]) + (on ? (so.dir > 0 ? ' ▲' : ' ▼') : '') + '</button></th>'; }).join('') + '</tr></thead><tbody>';
+  function tr(x, isTot){
+    return '<tr data-lsc-row="' + esc(x.key) + '"' + (isTot ? ' class="lsc-tot"' : x.nudge ? ' class="lsc-nudge"' : '') + '>' + cols.map(function(c){
+      var col = c[0];
+      if (col === 'source' || col === 'name') return '<td class="lsc-name"><b>' + esc(x[col]) + '</b>' + (isP && x.role ? '<div class="lsc-mut">' + esc(x.role) + '</div>' : '') + '</td>';
+      if (col === 'nudge') return '<td>' + (x.nudge ? '<button type="button" class="lsc-chip" data-lsc-l="ppl|' + esc(x.key) + '|' + (x.overdue ? 'overdue' : x.ids.slow.length ? 'slow' : 'notYet') + '" title="' + esc(x.nudge) + '">👋 needs a nudge</button><div class="lsc-mut">' + esc(x.nudge) + '</div>' : '') + '</td>';
+      var txt = cellVal(tbl, col, x, R), m = c[2], cls = !isTot && best[col] === x.key ? ' lsc-best' : !isTot && worst[col] === x.key ? ' lsc-worst' : '', mark = cls === ' lsc-best' ? ' title="Best in this column"' : cls === ' lsc-worst' ? ' title="Worst in this column"' : '';
+      var n = m === 'spend' ? (x.spend ? 1 : 0) : m ? (x.ids[m] || []).length : 0;
+      var inner = n && txt !== 'hidden' ? '<button type="button" class="lsc-n" data-lsc-l="' + tbl + '|' + esc(x.key) + '|' + m + '">' + esc(txt) + '</button>' : esc(txt);
+      return '<td class="lsc-c' + cls + '"' + mark + '>' + inner + (cls === ' lsc-best' ? ' <span class="lsc-tag">best</span>' : cls === ' lsc-worst' ? ' <span class="lsc-tag w">worst</span>' : '') + '</td>'; }).join('') + '</tr>';
+  }
+  h += rows.map(function(x){ return tr(x, false); }).join('') + (tot ? tr(tot, true) : '') + '</tbody></table></div>';
+  if (!rows.length) h += '<div class="lsc-mut" style="padding:8px 0">No leads in this period.</div>';
+  return h;
+}
+function listHtml(R){
+  var L = UI.list; if (!L) return '';
+  var C = core(), g = gate(), items, title;
+  if (L.m === 'spend') {
+    var lines = R.spend.lines.filter(function(x){ return x.channel === L.key; });
+    return '<div class="lsc-list" data-lsc-listbox="spend"><div class="lsc-lh"><b>' + esc(L.key) + ' — spend lines in the period (' + lines.length + ')</b><button type="button" data-lsc-lx>✕</button></div><table class="lsc-t"><tr><th>Month</th><th>Line</th><th>Counted in the period</th><th>From</th></tr>' +
+      lines.map(function(x){ return '<tr><td>' + esc(x.month) + '</td><td>' + money(x.amount) + '</td><td>' + money(x.counted) + (x.part < 1 ? ' <span class="lsc-mut">(' + Math.round(x.part * 100) + '% of the month)</span>' : '') + '</td><td>' + esc(x.origin === 'expenses' ? 'Expenses' : /api/.test(x.origin) ? 'the ad account' : 'Ad spend') + '</td></tr>'; }).join('') + '</table></div>';
+  }
+  items = C.listOf(R, L.tbl, L.key, L.m);
+  var rows = (L.tbl === 'ppl' ? R.people.rows : R.sources.rows.concat([R.sources.total])).filter(function(x){ return x.key === L.key; })[0];
+  var ML = { leads: 'leads', appts: 'with an appointment', ests: 'estimates sent', signed: 'signed jobs', decided: 'decided (signed + lost)', assigned: 'leads assigned', contacted: 'contacted', in1h: 'contacted within 1 hour', sameDay: 'contacted the same day', notYet: 'not contacted yet', overdue: 'follow-ups overdue now', slow: 'slow first contact (over 1.5× the team median)' };
+  title = esc(rows ? (rows.source || rows.name) : L.key) + ' · ' + esc(ML[L.m] || L.m);
+  var red = R.redacted, showWho = g.people && !red;
+  return '<div class="lsc-list" data-lsc-listbox="' + esc(L.tbl + '|' + L.key + '|' + L.m) + '" data-n="' + items.length + '"><div class="lsc-lh"><b>' + title + ' (' + items.length + ')</b><button type="button" data-lsc-lx aria-label="Close the list">✕</button></div>' +
+    (items.length ? '<div class="lsc-scroll"><table class="lsc-t"><tr><th>Arrived</th>' + (red ? '<th>Lead / job</th>' : '<th>Lead / job</th>') + '<th>Source</th>' + (showWho ? '<th>Assigned</th><th>First contact</th>' : '') + '<th>Now</th><th>Signed value</th>' + (red ? '' : '<th></th>') + '</tr>' +
+      items.map(function(it){ return '<tr data-lsc-item="' + esc(it.id || '') + '"><td>' + esc(it.date) + '</td><td>' + (red ? (it.kind === 'job' ? 'a job (no lead)' : 'a lead') : esc(it.label) + (it.kind === 'job' ? ' <span class="lsc-mut">(job typed in, no lead)</span>' : '')) + '</td><td>' + esc(it.source) + '</td>' +
+        (showWho ? '<td>' + esc(it.who) + '</td><td>' + esc(it.firstContact || '—') + '</td>' : '') + '<td>' + esc(it.stage) + '</td><td>' + (it.value ? money(it.value) : '—') + '</td>' +
+        (red ? '' : '<td>' + (it.kind === 'lead' && g.admin ? '<button type="button" class="lsc-b" data-lsc-go="' + esc(it.id) + '">Open</button>' : '') + '</td>') + '</tr>'; }).join('') + '</table></div>' : '<div class="lsc-mut">None.</div>') + '</div>';
+}
+function contentHtml(){
+  var g = gate();
+  if (UI.err) return '<div class="lsc-warn">The scoreboard could not be worked out: ' + esc(UI.err) + '</div>';
+  var R = UI.res; if (!R) return '<div class="lsc-mut">Working… (the ad spend, then the numbers)</div>';
+  var segL = { res: '🏠 residential leads', com: '🏗 commercial bids', all: 'all leads and bids' }[R.segment];
+  var h = '<div class="lsc-sum">' + esc(segL) + ' that arrived <b>' + esc(R.from) + '</b> – <b>' + esc(R.to) + '</b> (' + R.days + ' days), followed to today: <b>' + R.sources.total.leads + '</b> leads, <b>' + R.sources.total.signed + '</b> signed' +
+    (R.money ? ', <b>' + money(R.sources.total.revenue) + '</b> signed revenue' : '') + '.' + (UI.busy ? ' <i>Updating…</i>' : '') + '</div>';
+  if (R.segment !== 'res') h += '<div class="lsc-note">Commercial bids close far less often than residential leads — read their close rate on its own (🏠 Residential / 🏗 Commercial bids above).</div>';
+  if (!R.spend.any && R.segment !== 'com') h += '<div class="lsc-note">No ad spend in this period — spend, cost per lead / signed job and return show “no spend data” / “—” until it is entered in 📣 Marketing → 📊 Dashboard → 💵 Ad spend, or the ad accounts are connected.</div>';
+  h += '<h3>By source ' + q(HOW.leads + ' ' + HOW.closeRate + ' ' + HOW.spend + ' “❓ Unknown source” = no source on the lead or its job; “🏷 Source to confirm” = its GrayCo / own-lead source is disputed (🏷 Lead source to confirm).') + '</h3>' + table('src', R);
+  if (UI.list && UI.list.tbl === 'src') h += listHtml(R);
+  if (R.people && g.people) {
+    h += '<h3>By PM / estimator ' + q(HOW.contact + ' ' + HOW.overdue + ' Rows: everyone on the people list whose role is Project Manager / Estimator / Assistant PM / Sales, plus anyone a lead is assigned to. 👋 needs a nudge = follow-ups overdue, first contact over 1.5× the team median, or most of their leads not contacted yet.') + '</h3>' +
+      '<div class="lsc-mut">Team median first contact: <b>' + esc(R.people.teamMedianH == null ? '—' : hrs(R.people.teamMedianH)) + '</b></div>' + table('ppl', R);
+    if (UI.list && UI.list.tbl === 'ppl') h += listHtml(R);
+  }
+  return h;
+}
+function body(){ return D.querySelector('#gc-lsc-ov [data-lsc-body]'); }
+function paint(){
+  var ov = D.getElementById('gc-lsc-ov'); if (!ov) return;
+  var b = body(), bar = ov.querySelector('[data-lsc-bar]');
+  if (bar) bar.innerHTML = barHtml();
+  if (b) { var html = contentHtml(); if (b.__h !== html) { b.__h = html; b.innerHTML = html; } }
+}
+function barHtml(){
+  var cust = !!(UI.from && UI.to);
+  return '<span class="lsc-grp" role="group" aria-label="Period">' + [30, 90, 365].map(function(n){ var on = !cust && UI.days === n; return '<button type="button" data-lsc-days="' + n + '" class="' + (on ? 'on' : '') + '" aria-pressed="' + on + '">' + n + ' days</button>'; }).join('') +
+    '<button type="button" data-lsc-days="custom" class="' + (cust || UI.custOpen ? 'on' : '') + '" aria-pressed="' + cust + '">Custom</button></span>' +
+    (cust || UI.custOpen ? ' <label>From <input type="date" data-lsc-from value="' + esc(UI.from || (UI.res && UI.res.from) || '') + '"></label> <label>To <input type="date" data-lsc-to value="' + esc(UI.to || (UI.res && UI.res.to) || '') + '"></label> <button type="button" class="lsc-b" data-lsc-apply>Apply</button>' : '') +
+    ' <span class="lsc-grp" role="group" aria-label="Which leads">' + [['res', '🏠 Residential'], ['com', '🏗 Commercial bids'], ['all', 'All']].map(function(x){ var on = UI.seg === x[0]; return '<button type="button" data-lsc-seg="' + x[0] + '" class="' + (on ? 'on' : '') + '" aria-pressed="' + on + '">' + x[1] + '</button>'; }).join('') + '</span>';
+}
+function css(){
+  if (D.getElementById('gc-lsc-css')) return;
+  var st = D.createElement('style'); st.id = 'gc-lsc-css';
+  st.textContent = '#gc-lsc-ov{position:fixed;inset:0;z-index:2147483200;background:rgba(15,23,42,.5);display:flex;align-items:flex-start;justify-content:center;padding:14px;overflow:auto;font:14px Inter,Arial,sans-serif;color:#0f172a}' +
+    '#gc-lsc-ov .lsc-box{background:#fff;border-radius:14px;width:min(1280px,100%);padding:14px 16px;box-sizing:border-box;box-shadow:0 12px 40px rgba(15,23,42,.25)}' +
+    '#gc-lsc-ov .lsc-hd{display:flex;align-items:center;gap:10px;flex-wrap:wrap}#gc-lsc-ov .lsc-hd b{font-size:18px}#gc-lsc-ov .lsc-hd .sp{flex:1}' +
+    '#gc-lsc-ov button{font:inherit;cursor:pointer}#gc-lsc-ov .lsc-b,#gc-lsc-ov [data-lsc-x]{border:1px solid #cbd5e1;background:#fff;border-radius:8px;padding:6px 12px;color:#0f172a}' +
+    '#gc-lsc-ov [data-lsc-bar]{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}#gc-lsc-ov .lsc-grp{display:inline-flex;border:1px solid #cbd5e1;border-radius:9px;overflow:hidden}' +
+    '#gc-lsc-ov .lsc-grp button{border:0;border-right:1px solid #e2e8f0;background:#fff;padding:7px 11px;color:#0f172a;font-weight:600}#gc-lsc-ov .lsc-grp button:last-child{border-right:0}#gc-lsc-ov .lsc-grp button.on{background:#0f766e;color:#fff}' +
+    '#gc-lsc-ov h3{margin:14px 0 6px;font-size:15.5px}#gc-lsc-ov .lsc-scroll{overflow-x:auto;max-width:100%}#gc-lsc-ov .lsc-t{border-collapse:collapse;width:100%;font-size:13.5px}' +
+    '#gc-lsc-ov .lsc-t th{background:#f1f5f9;text-align:right;padding:0;border-bottom:1px solid #e2e8f0;white-space:nowrap}#gc-lsc-ov .lsc-t th:first-child{text-align:left}#gc-lsc-ov .lsc-t th button{border:0;background:none;padding:7px 8px;font-weight:700;color:#334155;width:100%;text-align:inherit}#gc-lsc-ov .lsc-t th button.on{color:#0f766e}' +
+    '#gc-lsc-ov .lsc-t td{padding:6px 8px;border-bottom:1px solid #eef2f7;text-align:right;vertical-align:top}#gc-lsc-ov .lsc-t td.lsc-name,#gc-lsc-ov .lsc-list td{text-align:left}#gc-lsc-ov .lsc-tot td{border-top:2px solid #cbd5e1;font-weight:700}' +
+    '#gc-lsc-ov .lsc-n{border:0;background:none;padding:0;color:#0f766e;text-decoration:underline;font-weight:700}#gc-lsc-ov .lsc-best{background:#dcfce7}#gc-lsc-ov .lsc-worst{background:#fef3c7}' +
+    '#gc-lsc-ov .lsc-tag{font-size:10.5px;font-weight:800;color:#166534;text-transform:uppercase}#gc-lsc-ov .lsc-tag.w{color:#92400e}#gc-lsc-ov .lsc-nudge td{background:#fffbeb}' +
+    '#gc-lsc-ov .lsc-chip{border:1px solid #f59e0b;background:#fef3c7;color:#92400e;border-radius:999px;padding:2px 9px;font-size:12px;font-weight:700;white-space:nowrap}' +
+    '#gc-lsc-ov .lsc-mut{color:#64748b;font-size:12px}#gc-lsc-ov .lsc-sum{margin:4px 0}#gc-lsc-ov .lsc-note{background:#f0fdfa;border:1px solid #99f6e4;border-radius:8px;padding:6px 10px;margin:6px 0;font-size:13px}' +
+    '#gc-lsc-ov .lsc-warn{background:#fef2f2;border:1px solid #fecaca;border-radius:8px;padding:8px 10px}#gc-lsc-ov .lsc-list{border:2px solid #99f6e4;border-radius:10px;padding:8px 10px;margin:10px 0}#gc-lsc-ov .lsc-lh{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}#gc-lsc-ov .lsc-lh button{border:0;background:none;font-size:18px}' +
+    '#gc-lsc-ov .lsc-q{display:inline-block;position:relative;vertical-align:middle;font-weight:400}#gc-lsc-ov .lsc-q>summary{list-style:none;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:50%;background:#e2e8f0;color:#0f172a;font-size:11px;font-weight:700}' +
+    '#gc-lsc-ov .lsc-q>summary::-webkit-details-marker{display:none}#gc-lsc-ov .lsc-q[open]>div{position:absolute;z-index:3;left:0;top:22px;width:min(360px,80vw);background:#fff;border:1px solid #cbd5e1;border-radius:8px;padding:8px 10px;box-shadow:0 8px 24px rgba(15,23,42,.18);font-size:12.5px;line-height:1.45}' +
+    '#gc-lsc-ov input[type=date]{border:1px solid #cbd5e1;border-radius:7px;padding:5px 6px;font:inherit}' +
+    '.gclu-views #gc-lsc-btn{white-space:nowrap}@media (max-width:640px){#gc-lsc-ov{padding:6px}#gc-lsc-ov .lsc-box{padding:10px}}';
+  (D.head || D.documentElement).appendChild(st);
+}
+function open(o){
+  o = o || {};
+  var g = gate(); if (!g.ok) return false;
+  if (o.days) { UI.days = +o.days; UI.from = UI.to = ''; } if (o.from && o.to) { UI.from = o.from; UI.to = o.to; } if (o.segment) UI.seg = o.segment;
+  css(); close();
+  var ov = D.createElement('div'); ov.id = 'gc-lsc-ov'; ov.setAttribute('data-gc-keep', '1');
+  ov.innerHTML = '<div class="lsc-box" role="dialog" aria-label="Lead scoreboard"><div class="lsc-hd"><b>📊 Lead scoreboard</b><span class="lsc-mut">' + (g.people ? 'Which sources turn into signed jobs, and how fast each PM follows up.' : 'Which sources turn into signed jobs (the sources part — the PM rows are for the owners).') + '</span><span class="sp"></span><button type="button" data-lsc-x>✕ Close</button></div>' +
+    '<div data-lsc-bar></div><div data-lsc-body></div></div>';
+  D.body.appendChild(ov);
+  UI.list = null; UI.res = null;
+  /* the marketing document: this computer's copy, brought up to date once on open (never on a timer) */
+  UI.pull = null;
+  try { var MK0 = W._gcMktExt && W._gcMktExt.MK; if (!g.mm && MK0 && MK0.on && !MK0.__lsc) { MK0.__lsc = true; MK0.on(function(){ if (D.getElementById('gc-lsc-ov') && !UI.busy) refresh(); }); } } catch (e) {}   /* the ad spend changed (it arrived, or someone added a line): worked out again while it is open */
+  try { var MK = W._gcMktExt && W._gcMktExt.MK; if (!g.mm && MK && MK.pull && (!MK.lastPull || Date.now() - MK.lastPull > 600000)) UI.pull = Promise.race([Promise.resolve(MK.pull(true)).catch(function(){ return false; }), new Promise(function(r){ ST.call(W, function(){ r(false); }, 5000); })]); } catch (e) {}
+  refresh();
+  return true;
+}
+function close(){ var o = D.getElementById('gc-lsc-ov'); if (o) o.remove(); }
+D.addEventListener('keydown', function(e){ if (e.key === 'Escape' && D.getElementById('gc-lsc-ov')) close(); }, true);
+D.addEventListener('click', function(e){
+  var t = e.target && e.target.closest ? e.target.closest('[data-lsc-open],#gc-lsc-btn,#gc-lsc-ov [data-lsc-x],#gc-lsc-ov [data-lsc-days],#gc-lsc-ov [data-lsc-seg],#gc-lsc-ov [data-lsc-apply],#gc-lsc-ov [data-lsc-sort],#gc-lsc-ov [data-lsc-l],#gc-lsc-ov [data-lsc-lx],#gc-lsc-ov [data-lsc-go]') : null;
+  if (!t) { if (e.target && e.target.id === 'gc-lsc-ov') close(); return; }
+  e.preventDefault(); e.stopPropagation();
+  if (t.id === 'gc-lsc-btn' || t.hasAttribute('data-lsc-open')) { open(); return; }
+  if (t.hasAttribute('data-lsc-x')) { close(); return; }
+  if (t.hasAttribute('data-lsc-days')) { var v = t.getAttribute('data-lsc-days'); if (v === 'custom') { UI.custOpen = true; paint(); return; } UI.days = +v; UI.from = UI.to = ''; UI.custOpen = false; UI.list = null; lsSet('gc_lsc_days', String(UI.days)); refresh(); return; }
+  if (t.hasAttribute('data-lsc-seg')) { UI.seg = t.getAttribute('data-lsc-seg'); UI.list = null; lsSet('gc_lsc_seg', UI.seg); refresh(); return; }
+  if (t.hasAttribute('data-lsc-apply')) { var ov = D.getElementById('gc-lsc-ov'), f = s(ov.querySelector('[data-lsc-from]').value), to = s(ov.querySelector('[data-lsc-to]').value); if (/^\d{4}-\d{2}-\d{2}$/.test(f) && /^\d{4}-\d{2}-\d{2}$/.test(to)) { UI.from = f; UI.to = to; UI.list = null; refresh(); } return; }
+  if (t.hasAttribute('data-lsc-sort')) { var p = t.getAttribute('data-lsc-sort').split('|'), so = p[0] === 'ppl' ? UI.sortP : UI.sortS; if (so.col === p[1]) so.dir = -so.dir; else { so.col = p[1]; so.dir = /^(source|name|medianH|avgH|cpl|cps|notYet|overdue)$/.test(p[1]) ? 1 : -1; } paint(); return; }
+  if (t.hasAttribute('data-lsc-l')) { var a = t.getAttribute('data-lsc-l').split('|'); UI.list = { tbl: a[0], key: a.slice(1, -1).join('|'), m: a[a.length - 1] }; paint(); var lb = D.querySelector('#gc-lsc-ov [data-lsc-listbox]'); if (lb && lb.scrollIntoView) try { lb.scrollIntoView({ block: 'nearest' }); } catch (x) {} return; }
+  if (t.hasAttribute('data-lsc-lx')) { UI.list = null; paint(); return; }
+  if (t.hasAttribute('data-lsc-go')) { var id = t.getAttribute('data-lsc-go'); close(); try { if (typeof W._setView === 'function') W._setView('leads'); } catch (x) {} try { if (typeof W._gcOpenLead === 'function') W._gcOpenLead(id); } catch (x) {} return; }
+}, true);
+
+/* ── the doors: Leads → the views row (admins); 📣 Marketing → Dashboard / My leads (admins + marketing) ── */
+function paintBtn(){
+  try {
+    var hub = D.getElementById('gc-leads-hub'), views = hub && hub.getClientRects().length ? hub.querySelector('.gclu-views') : null, btn = D.getElementById('gc-lsc-btn');
+    if (!views || !gate().admin) { if (btn) btn.remove(); return; }
+    if (btn && btn.parentElement === views) return; if (btn) btn.remove();
+    btn = D.createElement('button'); btn.type = 'button'; btn.id = 'gc-lsc-btn'; btn.setAttribute('data-gc-keep', '1'); btn.textContent = '📊 Lead scoreboard'; btn.title = 'Which lead sources turn into signed jobs, and how fast each PM follows up';
+    views.appendChild(btn);
+  } catch (e) {}
+}
+var CARD = '<div class="gmt-card" data-lsc-card style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><button type="button" class="gmt-btn" data-lsc-open="1">📊 Lead scoreboard</button><span class="gmt-muted">Which sources turn into signed jobs — leads, appointments, estimates, signed, close rate, revenue and cost per signed job, by source.</span></div>';
+function wrapViews(){
+  var X = W._gcMktExt, V = X && X.VIEWS; if (!V) return;
+  ['dashboard', 'myleads', 'home'].forEach(function(k){
+    var f = V[k]; if (typeof f !== 'function' || f.__lsc) return;
+    if (k === 'dashboard' && !f.__gmm && Date.now() - T0 < 20000) return;   /* after patch MKTMATH has put its Dashboard in (it re-checks __gmm for its first 8 s) */
+    var w = function(){ var h = f.apply(this, arguments); try { if (gate().ok && typeof h === 'string' && h.indexOf('data-lsc-card') < 0) h = CARD + h; } catch (e) {} return h; };
+    w.__lsc = true; w.__gmm = f.__gmm; w.__orig = f.__orig || f; V[k] = w;
+  });
+}
+function tick(){ try { wrapViews(); } catch (e) {} if (!D.hidden) paintBtn(); }
+W.addEventListener('gc:leads-changed', function(){ ST.call(W, paintBtn, 60); });
+SI.call(W, tick, 1500);   /* this page only: the button and the Marketing card (nothing is read from the cloud) */
+W._gcLeadScore = { open: open, close: close, gate: gate, tick: tick, result: function(){ return UI.res; },
+  list: function(tbl, key, metric){ var C = core(); return UI.res && C ? C.listOf(UI.res, tbl, key, metric) : []; },
+  state: function(){ return { open: !!D.getElementById('gc-lsc-ov'), busy: UI.busy, err: UI.err, days: UI.days, from: UI.from, to: UI.to, seg: UI.seg, ms: UI.ms, list: UI.list, sortS: UI.sortS, sortP: UI.sortP, cached: !!CACHE.res }; } };
+try { console.log('[GC] 📊 Lead scoreboard (patch LEADSCORE): window._gcLeadScore'); } catch (e) {}
+})(window);
+
+/* LEADSCORE end */
 </script>
 <script id="gc-patch-mktmath">
 /* __GC_PATCH_MKTMATH__ — 📣 Marketing → 📊 Dashboard, the numbers done right (owner 11/19: "I need all this marketing profile to

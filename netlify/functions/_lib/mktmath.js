@@ -34,11 +34,12 @@ function digits(v){ return s(v).replace(/\D/g, '').slice(-10); }
 function nkey(v){ return low(v).replace(/[^a-z0-9]/g, ''); }
 
 /* ── dates: the day in Memphis ── */
+var CT_FMT = null;
 function ctDay(v){
   if (v == null || v === '') return '';
   if (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v)) return v;
   var t = typeof v === 'number' ? v : Date.parse(s(v)); if (!isFinite(t)) { var m = /^(\d{4}-\d{2}-\d{2})/.exec(s(v)); return m ? m[1] : ''; }
-  try { var p = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(t)); if (/^\d{4}-\d{2}-\d{2}$/.test(p)) return p; } catch (e) {}
+  try { var p = (CT_FMT || (CT_FMT = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit' }))).format(new Date(t)); if (/^\d{4}-\d{2}-\d{2}$/.test(p)) return p; } catch (e) {}   /* patch LEADSCORE: one formatter, made once (it was made on every call: ~1 ms each, the scoreboard's freeze) */
   return new Date(t - 6 * 3600e3).toISOString().slice(0, 10);
 }
 function firstDay(){ for (var i = 0; i < arguments.length; i++) { var d = ctDay(arguments[i]); if (d) return d; } return ''; }
@@ -189,6 +190,8 @@ function compute(D){
       for (var k = 0; k < ps.length; k++) { c = chOf(p[ps[k]]); if (c) return { ch: c, why: 'job: ' + ps[k] + ' "' + s(p[ps[k]]) + '"' }; } }
     return { ch: '(not set)', why: 'no source on the lead or the job' };
   }
+  var byLeadRef = {};   /* patch LEADSCORE */
+  jobs.forEach(function(x){ [x.p.fromLeadId, x.p.leadId, x.p.lead].forEach(function(v){ if (v === undefined) return; var k = typeof v + ':' + v; if (!(k in byLeadRef)) byLeadRef[k] = x; }); });
   arr(D.leads).forEach(function(l){
     if (!l.id) return;
     if (deleted(l)) return exclude('deleted', 'deleted', l, 'lead');
@@ -202,7 +205,7 @@ function compute(D){
     var d = firstDay(l.createdAt, l.receivedAt, l.inboxAt, l.leadExtra && l.leadExtra.receivedAt, l.created, l.date);
     /* the job it became: only by the ids the CRM writes when a lead becomes a job */
     var j = null; ['pid', 'projectId', 'jobId', 'convertedTo'].some(function(k){ var id = s(l[k]); if (id && jobById[id]) { j = jobById[id]; return true; } return false; });
-    if (!j) jobs.some(function(x){ if (x.p.fromLeadId === l.id || x.p.leadId === l.id || x.p.lead === l.id) { j = x; return true; } return false; });
+    if (!j) j = byLeadRef[typeof l.id + ':' + l.id] || null;   /* patch LEADSCORE: the first job naming this lead (fromLeadId / leadId / lead), looked up once — it was a pass over every job for every lead */
     if (j) linked[j.id] = l.id;
     var bid = isBid(l);
     var mark = isLsaLead(l) ? lsaMark(l) : '';

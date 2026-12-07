@@ -166,6 +166,15 @@ async function mmOps(op, body, who, headers){
     const rows = MM.myLeads(data, doc, { soldValues: st.soldValues });
     return R(200, { ok: true, rows: rows, funnel: MM.funnel(rows, M._recs(doc, 'adcamps'), M._cfg(doc).socFocus, { soldValues: st.soldValues }), soldValues: st.soldValues });
   }
+  /* patch LEADSCORE: 📊 Lead scoreboard — the sources part only (no PM rows), no names / phones / addresses, sold values only when allowed */
+  if (op === 'mm_leadscore') {
+    const d = await M.crmData(['leads', 'projects', 'invs', 'invoices', 'expenses', 'estimates', 'users']), doc = await M.readDoc(), st = await MM.settings();
+    const fix = {}; Object.keys(doc.srcfix || {}).forEach(function(k){ const r = doc.srcfix[k]; if (r && !r.del && r.key && r.channel) fix[r.key] = r.channel; });
+    const seen = {}, invs = [].concat(Array.isArray(d.invs) ? d.invs : [], Array.isArray(d.invoices) ? d.invoices : []).filter(function(x){ if (!x || !x.id || seen[x.id]) return false; seen[x.id] = 1; return true; });
+    const res = require('./_lib/leadscore.js').compute({ leads: d.leads, projects: d.projects, invs: invs, expenses: d.expenses, estimates: d.estimates, users: d.users, srcfix: fix,
+      spend: M._recs(doc, 'spend'), days: body.days, from: body.from, to: body.to, segment: body.segment, sourcesOnly: true, redact: true, soldValues: st.soldValues });
+    return R(200, Object.assign({ ok: true }, res));
+  }
   /* his To-Dos and Today's plan */
   if (op === 'mm_tasks') {
     const cur = await core().kvListRead('gc_office_tasks'), doc = await M.readDoc(), nowMs = Date.now();
@@ -230,6 +239,7 @@ async function mmOps(op, body, who, headers){
   if (op === 'mm_call_lead') { const a = await require('./_lib/calllead.js').add(body, who); return R(a.ok ? 200 : 400, a); }   /* patch MKTOFFICE: 📞 a phone call lead → the Lead Inbox */
   return R(403, { ok: false, error: 'Not part of the Marketing Manager profile.' });
 }
+exports._mmOps = function(op, body, who){ return mmOps(op, body, who, {}); };   /* patch LEADSCORE: tests call the Marketing Manager's ops offline */
 exports.handler = async function(event){
   const q = event.queryStringParameters || {};
   if (event.httpMethod === 'GET' && q.callback === '1') {
