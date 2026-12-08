@@ -297,6 +297,14 @@ function liteList(items){
     .sort((a, b) => s(b.receivedAt) < s(a.receivedAt) ? -1 : s(b.receivedAt) > s(a.receivedAt) ? 1 : 0).slice(0, LITE_MAX);
   return { items: keep.map(liteItem), open: open.length };
 }
+/* patch SPAM2 (owner 12/8: "We shouldn't see these leads ever"): the items the Sales & spam filter took off the Lead Inbox (a pitch, a
+   bot, a job seeker — never a sub / supplier: 🤝 Subs & suppliers has its own sweep), newest first: the CRM page moves its own copy of
+   such a lead to 🧹 Sales & spam too (archived, never deleted). Only ids, when and why. */
+function liteScreened(items){
+  return arr(items).filter(x => x && x.id && !x.stub && x.status === 'dismissed' && x.dismissedBy === 'Sales & spam filter' && !/^subs?$/i.test(s((x.leadExtra || {}).sgKind)) && !/^sub \/ supplier/i.test(s(x.dismissReason)))
+    .sort((a, b) => s(b.updatedAt) < s(a.updatedAt) ? -1 : s(b.updatedAt) > s(a.updatedAt) ? 1 : 0).slice(0, 400)
+    .map(x => ({ id: s(x.id), at: s(x.updatedAt), why: s(x.dismissReason).slice(0, 200) }));
+}
 async function kvCas(key, change, tries){
   tries = tries || 6;
   const T = await kvTable();
@@ -2106,7 +2114,7 @@ exports.handler = async function(event){
       const [items, settings] = [await kvRead(KV), await kvGet(KV_SET)];
       if (items.exists === false && !items.v) { /* nothing yet */ }
       const l = liteList(items.v);
-      return J(200, { ok: true, lite: true, items: l.items, open: l.open, sig: leadSigOf(items.v), settings: Object.assign({}, DEFAULT_SETTINGS, settings || {}), me: { email: who.email, admin: who.admin }, at: nowIso() }, C);
+      return J(200, { ok: true, lite: true, items: l.items, open: l.open, screened: liteScreened(items.v) /* patch SPAM2 */, sig: leadSigOf(items.v), settings: Object.assign({}, DEFAULT_SETTINGS, settings || {}), me: { email: who.email, admin: who.admin }, at: nowIso() }, C);
     } catch (e) { return J(502, { error: 'Could not read the lead inbox: ' + s(e && e.message) }, C); }
   }
   /* the CRM: the inbox list (+ the watcher's last run, the bid portal's state, the alert queue) */

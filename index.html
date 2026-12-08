@@ -137782,9 +137782,10 @@ function pull(force){
       watch: S.watch, settings: S.settings, notices: [], portal: S.portal, alerts: null, at: S.at, me: S.me });
     lastErr = '';
     /* patch INBOXCHEAP */ var sig = S.items.map(function(x){ return x ? (x.id + ':' + x.status + ':' + (x.updatedAt || x.receivedAt || '')) : ''; }).join('|');
+    S.screened = arr(j.screened); sig += '#' + S.screened.map(function(x){ return x.id; }).join('|');   /* patch SPAM2 */
     if (sig === pull._sig && pull._sigAt && Date.now() - pull._sigAt < 600000) return null;   /* nothing changed on the server: no import, no re-save */
     pull._sig = sig; pull._sigAt = Date.now();
-    return hydrated().then(importItems).then(function(){ return readList('_setLeads'); });
+    return hydrated().then(importItems).then(spam2Sync).then(function(){ return readList('_setLeads'); });   /* patch SPAM2 */
   }).catch(function(e){ lastErr = s(e && e.message) || 'could not reach the lead inbox'; }).then(function(){ busy = false; render(); badge(); alertNew(); return true; });
 }
 /* every decision is made inside the setter's updater, on the list as it really is right now
@@ -137956,6 +137957,71 @@ function lfReport(){
   try { localStorage.setItem('gc_lf_told', JSON.stringify({ sig: sig, at: Date.now() })); } catch (e) {}
   if (isAdmin()) toast('⚠ ' + LF_CLASH.length + ' bid e-mail' + (LF_CLASH.length === 1 ? ' is' : 's are') + ' attached to the wrong lead. Those leads are protected (not changed) until the lead repair is run.', true);
 }
+/* patch SPAM2 (owner 12/8: "We shouldn't see these leads ever, you should be screening these leads so we don't see them") — after each
+   Lead Inbox load (pull → importItems), ONCE per load, on an admin / office desk only (the people who import the Lead Inbox), never on a
+   stale copy: a CRM lead whose Lead Inbox item the Sales & spam filter took (the server's screen, the new-lead alert or the 12/8 backfill
+   "screened later (12/8)") is moved to 🧹 Sales & spam here too — the same fields "✕ Not a lead" writes (_gcLeadWatchCore.notLeadFields:
+   archived with the reason, stamped in _fe so an older copy on another computer never brings it back, never deleted) + sgKind 'sales' and
+   spamMove { at, why, inboxId, was }. Archived, it is off the Leads list, its counts, the scoreboard and the To-Dos. When the office picks
+   "Actually a lead" (the item is back in the Lead Inbox with notSpam), the lead is put back as it was (spamMove.was). Saved through the
+   Leads hub's patchLead (the sync rules). Nothing is sent to anyone. */
+var SPAM2_BY = 'Sales & spam filter', SPAM2 = { last: null, busy: false };
+function spam2Desk(){
+  try { if (isAdmin()) return true; } catch (e) {}
+  try { return !!(window._gcIsOfficeFull && window._gcIsOfficeFull()); } catch (e) { return false; }
+}
+function spam2Plan(){
+  var gone = {}, back = {};
+  arr(S && S.screened).forEach(function(x){ if (x && x.id) gone[s(x.id)] = s(x.why) || 'screened by the Sales & spam filter'; });
+  arr(S && S.items).forEach(function(it){
+    if (!it || !it.id || it.stub) return; var ex = it.leadExtra || {};
+    if (it.status === 'dismissed' && it.dismissedBy === SPAM2_BY && !/^subs?$/i.test(s(ex.sgKind)) && !/^sub \/ supplier/i.test(s(it.dismissReason))) { if (!gone[it.id]) gone[it.id] = s(it.dismissReason) || 'screened by the Sales & spam filter'; }
+    else if ((it.status === 'new' || it.status === 'imported') && ex.notSpam === true) back[it.id] = 1;
+  });
+  var move = [], undo = [];
+  arr(window._crm && window._crm.leads).forEach(function(l){
+    if (!l || !l.id || l.deleted || l._deleted) return;
+    var ex = l.leadExtra || {}, iid = s(l.inboxId) || s(l.inboxLinked) || (/^LEADIN-/.test(s(l.id)) ? 'LI-' + s(l.id).slice(7) : '');
+    if (!iid) return;
+    if (gone[iid] && !back[iid] && !l.archived && !l.converted && !s(l.pid) && l.notSpam !== true && ex.notSpam !== true && !/^(won|lost)$/i.test(s(l.stage)) && !(l.spamMove && l.spamMove.restoredAt))
+      move.push({ id: s(l.id), iid: iid, why: gone[iid] });
+    else if (back[iid] && l.archived && l.spamMove && s(l.archivedBy) === SPAM2_BY && !l.spamMove.restoredAt) undo.push({ id: s(l.id), iid: iid });
+  });
+  return { move: move, undo: undo };
+}
+function spam2Sync(){
+  if (SPAM2.busy || !spam2Desk()) return Promise.resolve(null);
+  try { if (window._gcStaleGate && window._gcStaleGate.holdSweeps()) return Promise.resolve(null); } catch (e) {}
+  var H = window._gcLeadsHub, C = window._gcLeadWatchCore;
+  if (!H || typeof H.patchLead !== 'function' || !C || typeof C.notLeadFields !== 'function') return Promise.resolve(null);
+  var P = spam2Plan(); if (!P.move.length && !P.undo.length) return Promise.resolve(SPAM2.last = { moved: [], restored: [] });
+  SPAM2.busy = true;
+  var out = { moved: [], restored: [] }, me = ''; try { me = s(window.__GC_AUTH__ && window.__GC_AUTH__.email && window.__GC_AUTH__.email()); } catch (e) {}
+  var one = function(i){
+    if (i >= P.move.length + P.undo.length) return Promise.resolve();
+    var m = P.move[i], u = m ? null : P.undo[i - P.move.length], at = new Date().toISOString();
+    var fn = m ? function(l){
+      var why = 'moved to 🧹 Sales & spam (' + m.why.slice(0, 200) + ')';
+      var was = { stage: s(l.stage), pm: s(l.pm), pmEmail: s(l.pmEmail), estimator: s(l.estimator), estimatorEmail: s(l.estimatorEmail), apm: s(l.apm), inboxState: s(l.inboxState) };
+      Object.assign(l, C.notLeadFields(l, why, { name: SPAM2_BY, email: me }, Date.now()), { sgKind: 'sales', spamMove: { at: at, by: SPAM2_BY, why: m.why.slice(0, 300), inboxId: m.iid, was: was } });
+      l.activity = arr(l.activity).concat([{ id: 'SPAM2_' + l.id, at: at, by: SPAM2_BY, type: 'system', text: '🧹 Moved to Leads → 🧹 Sales & spam: ' + m.why.slice(0, 200) + '. Not a customer lead — no PM, no reminders, no texts. Archived, not deleted. If it is a real customer: 🧹 Sales & spam → "Actually a lead".' }]).slice(-200);
+    } : function(l){
+      var w = (l.spamMove && l.spamMove.was) || {}, f = Object.assign({}, l._fe || {});
+      f.lwNot = { v: null, at: at, by: me || 'office' };
+      Object.assign(l, { archived: false, archivedAt: '', archivedBy: '', archivedWhy: '', lwNot: null, sgKind: '', notSpam: true, _fe: f,
+        stage: w.stage || l.stage, pm: w.pm || l.pm, pmEmail: w.pmEmail || l.pmEmail, spamMove: Object.assign({}, l.spamMove, { restoredAt: at }) });
+      l.leadExtra = Object.assign({}, l.leadExtra || {}, { notSpam: true });
+      l.activity = arr(l.activity).concat([{ id: 'SPAM2B_' + l.id, at: at, by: SPAM2_BY, type: 'system', text: '✅ Actually a lead — back from 🧹 Sales & spam.' }]).slice(-200);
+    };
+    return Promise.resolve(H.patchLead(m ? m.id : u.id, fn)).then(function(ok){ if (ok !== false) (m ? out.moved : out.restored).push(m ? m.id : u.id); }, function(){}).then(function(){ return one(i + 1); });
+  };
+  return one(0).then(function(){
+    SPAM2.busy = false; SPAM2.last = out;
+    if (out.moved.length || out.restored.length) { try { console.log('[GC] 🧹 SPAM2: ' + out.moved.length + ' lead(s) moved to Sales & spam, ' + out.restored.length + ' put back.'); } catch (e) {} }
+    return out;
+  }, function(){ SPAM2.busy = false; return null; });
+}
+window._gcSpam2 = { sync: spam2Sync, plan: spam2Plan, state: function(){ return SPAM2; } };
 function importItems(healing){
   var added = [], updated = [], tell = [], nNew = 0, more = false;   /* patch LEADSEE: nNew / more */
   var items = S.items.filter(function(it){ return it && !it.stub && it.status !== 'dismissed' && it.status !== 'merged'; });
@@ -193929,7 +193995,22 @@ var SG_STRONG = [
   ['"interested in the offer"', /\binterested\s+in\s+(the|my|our|this)\s+(offer|deal|program|proposal)\b|\b(the|my|our)\s+offer\s+(i|we)\s+(sent|mentioned|made)\b/i],
   ['"set it up for free / test it out"', /\bset\s+(it|this|that|everything|you|it\s+all)\s+up\s+(for\s+)?(free|at\s+no\s+(cost|charge))\b|\b(test|try)\s+it\s+out\b|\bfree\s+(setup|set[\s-]up|onboarding|trial)\b/i],
   ['staffing / recruiting', /\b(staffing|recruiting|recruitment)\s+(agency|agencies|firm|company|services|solutions)\b|\btemp(orary)?\s+(labor|workers|staff)\s+(for|to)\s+your\b/i],
-  ['customer financing program', /\b(offer|provide)\s+(your\s+)?(customers|clients|homeowners)\s+financing\b|\b(customer|consumer|homeowner|contractor)\s+financing\s+(program|platform|solution|partner)s?\b/i]
+  ['customer financing program', /\b(offer|provide)\s+(your\s+)?(customers|clients|homeowners)\s+financing\b|\b(customer|consumer|homeowner|contractor)\s+financing\s+(program|platform|solution|partner)s?\b/i],
+  /* patch SPAM2 (owner 12/8, a website "Free estimate" that was a $49.99-a-month website offer: "We shouldn't see these leads ever, you
+     should be screening these leads so we don't see them") — someone offering a service TO GrayCo, not asking for work at a property */
+  ['monthly price offer ("$49 a month")', /\$\s?\d[\d,]*(\.\d{1,2})?\s*(\/\s*(mo|mon|month)\b|(a|per|each|every|\/)\s*month\b|monthly\b|a\s+mo\b)|\b(just|only)\s+\$\s?\d[\d,]*(\.\d{1,2})?\s+(a|per)\s+(month|week)\b/i],
+  ['website companies / packages', /\bwebsite\s+(compan(y|ies)|agenc(y|ies)|firms?|builders?|packages?|plans?|hosting|services|guys)\b|\bmost\s+[\w\s-]{0,30}\b(companies|agencies|firms|guys)\s+(will\s+|would\s+)?(charge|pitch|ask|want)\b/i],
+  ['"reply YES"', /\b(reply|respond|text|answer)\s+(back\s+)?(with\s+)?["'“‘]\s*(yes|y|interested)\s*["'”’]|\b(reply|respond|text)\s+(back\s+)?yes\s+(to\s+(get|start|claim|this|me|us|[\w.+-]+@)|and\s+(we|i)\b|if\s+(you\x27re|you\s+are)\s+interested)/i],
+  ['"we\x27ll build it" (a website / app for you)', /\btell\s+(us|me)\s+to\s+(build|start|set\s+it\s+up|go\s+ahead)\b|\b(build|design|launch|redo|rebuild|create|make)\s+(you\s+)?(a\s+|your\s+|the\s+)?(new\s+|custom\s+|modern\s+|professional\s+|mobile[\s-]friendly\s+)?(website|web\s*site|landing\s+page|mobile\s+app|online\s+store)\b/i],
+  ['app / software / answering service pitch', /\b(our|my)\s+(app|software|platform|tool|crm|system|service)\s+(helps?|lets?|can\s+help|will\s+help|automatically|handles?)\b|\bcrm\s+(for|built\s+for|made\s+for)\s+(contractors|roofers|construction)\b|\banswering\s+service\b|\bnever\s+miss\s+(another\s+|a\s+)?(call|lead|customer|job)s?\b/i],
+  ['loan / credit / card-rate offer', /\bequipment\s+(financing|loans?|leasing)\b|\bcash\s+advance\b|\bline\s+of\s+credit\s+(up\s+to|of)\b|\b(approved|qualify|qualified)\s+for\s+(up\s+to\s+)?\$\s?\d|\b(lower|cut|reduce|slash)\s+(your\s+)?(credit\s+card\s+|card\s+|processing\s+|merchant\s+)?(rates|fees|processing\s+costs)\b|\bcredit\s+card\s+(rates|fees)\b|\bloan\s+offer\b/i],
+  ['staffing / offshore team', /\b(offshore|overseas|remote)\s+(team|staff|workers|assistants?|talent)\b|\bdedicated\s+(virtual\s+)?(assistants?|team\s+members?)\b|\bhire\s+(a|an|your\s+own)\s+(virtual|remote)\b/i],
+  ['guest post / backlinks', /\bguest\s+posts?\b|\bback[\s-]?links?\b|\bsponsored\s+(posts?|articles?|content)\b|\blink\s+(building|insertion|exchange)\b|\bdomain\s+authority\b/i],
+  ['domain / listing renewal notice', /\bdomain\s+(name\s+)?(registration|renewal|expir\w*|services?)\b|\bdomain\s+(is\s+)?(about\s+to\s+|going\s+to\s+)?expir\w*|\b(business\s+)?(directory|listing)\s+(renewal|registration|subscription|expir\w*)\b|\bfinal\s+notice\b[^.]{0,60}\b(domain|listing|directory)\b/i],
+  ['leads for sale', /\b(exclusive|qualified|pre[\s-]?qualified|verified|shared|ready[\s-]to[\s-]buy)\s+(roofing\s+|construction\s+|contractor\s+|home\s*owner\s+|remodel(ing)?\s+|insurance\s+|storm\s+)?(leads|appointments)\b|\bsell(ing)?\s+(you\s+)?(roofing\s+|construction\s+)?leads\b/i],
+  ['price per lead', /\$\s?\d[\d,]*(\.\d{1,2})?\s*(per|a|each|\/)\s*(lead|appointment)\b|\b(per|each)\s+(lead|appointment)\b/i],
+  ['pitch opener: "I noticed your website / you\x27re not ranking"', /\bi\s+(noticed|saw|see)\s+(that\s+)?(you\s+(are|\x27re)\s+not|you\s+aren\x27t|your\s+(website|site|web\s*site|google|listing|online|business\s+(isn\x27t|is\s+not)))/i],
+  ['ads / review management', /\b(manage|run|set\s+up|launch|handle)\s+(your\s+)?(google|facebook|meta|instagram|ppc|online|social(\s+media)?)\s+ads\b|\b(google|facebook|meta)\s+ads\s+(management|manager|campaigns?\s+for\s+you|expert)\b|\breputation\s+management\b|\bmore\s+(5|five)[\s-]star\s+reviews\b/i]
 ];
 var SG_WEAK = [
   ['"can we connect"', /\b(can|could|may)\s+we\s+connect\b|\blet\x27?s\s+connect\b|\bhappy\s+to\s+connect\b/i],
@@ -193945,8 +194026,18 @@ var SG_WEAK = [
   ['"share my findings / show you how I can help"', /\bshare\s+(my|our|the)\s+(findings|ideas|thoughts|audit|report|analysis)\b|\bshow\s+you\s+how\s+(i|we)\s+(can|could)\s+help\b|\bget\s+you\s+(results|more)\b|\bturn\s+things\s+around\b|\bpresent\s+your\s+brand\b/i],
   /* patch SUBPITCH */
   ['chaser: "checking in one more time"', /\bjust\s+(checking|following)\s+(in|up)\s+(one\s+(more|last|final)\s+time|again\s+to\s+see\s+if\s+you)\b|\bone\s+(more|last|final)\s+(time|follow[\s-]?up)\b[^.]{0,40}\b(interested|offer)\b/i],
-  ['"close more projects / decide if you…"', /\bclose\s+(a\s+few|more|some)\s+(projects|deals|jobs|sales)\b|\bdecide\s+if\s+(you|it)\b/i]
+  ['"close more projects / decide if you…"', /\bclose\s+(a\s+few|more|some)\s+(projects|deals|jobs|sales)\b|\bdecide\s+if\s+(you|it)\b/i],
+  /* patch SPAM2 */
+  ['"no obligation / cancel anytime"', /\bno[\s-]+obligation\b|\bno\s+strings\s+attached\b|\bcancel\s+any\s*time\b|\bno\s+(setup|set[\s-]up|upfront)\s+fees?\b/i],
+  ['"are you the owner?"', /\b(are\s+you|is\s+this)\s+the\s+(business\s+)?owner\b|\b(speak|talk)\s+(with|to)\s+the\s+(business\s+)?owner\b|\bwho\s+(handles|is\s+in\s+charge\s+of)\s+(your\s+)?(marketing|website|advertising|payroll|hiring)\b/i],
+  ['offers us a service ("we offer / we sell")', /\b(we|i)\s+(offer|provide|sell|specialize\s+in)\b|\b(we|i)\s+can\s+get\s+you\s+(to|on|ranked|more|results|listed)\b/i],
+  ['"prices start at / renew now"', /\bprices?\s+start(ing)?\s+at\b|\bstarting\s+at\s+(just\s+|only\s+)?\$|\brenew\s+(now|today)\b|\bact\s+now\b|\bfraction\s+of\s+the\s+cost\b/i],
+  ['"I can help you get / grow…"', /\b(i|we)\s+(can|could|will|\x27ll)\s+help\s+(you|your\s+(business|company|team))\s+(get|grow|scale|win|land|book|save|increase|stand\s+out)\b|\bhelp\s+(you\s+)?(grow|scale)\s+your\s+(business|company)\b/i]
 ];
+/* patch SPAM2: a job seeker (not a customer; never a lead) — "are you hiring", "looking for a job", "my résumé" */
+var SG_JOB = /\b(are\s+you|you\s+guys|y\x27?all)\s+(currently\s+|still\s+)?hiring\b|\b(any|have\s+any)\s+(job\s+)?(openings|positions\s+(open|available))\b|\blooking\s+for\s+(a\s+)?(job|employment|full[\s-]time\s+work|part[\s-]time\s+work)\b|\b(my|attached\s+(is\s+)?my)\s+(resume|résumé|cv)\b|\bapply\s+for\s+(a|the|any)\s+(job|position|opening)\b|\bbuscando\s+trabajo\b|\b(need|want)\s+(a\s+)?job\b/i;
+/* a property of their own, in their own words: never a job seeker */
+var SG_MINE = /\bmy\s+(house|home|roof|property|ceiling|basement|kitchen|bathroom|attic|garage|building|business\s+roof)\b|\b(mi\s+casa|mi\s+techo)\b/i;
 /* a customer's own need (water, a leak, the roof, a claim, an estimate, my house …): a pitch must be much clearer then */
 var SG_NEED = /\b(water|leak(s|ing|ed)?|roof(s|ing)?|storm|hail|wind\s+damage|tree|fire|smoke|flood(ed|ing)?|pipe|burst|mou?ld|insurance|claim|adjuster|estimate|inspection|repair|damage|ceiling|gutters?|siding|shingles?|project|bids?|renovat\w*|remodel\w*|building|sq\s*ft|square\s+feet)\b|\bmy\s+(house|home|roof|property|ceiling|basement|kitchen|bathroom|attic|garage)\b/i;
 /* an adjuster / a carrier / a claim: never a pitch on its own */
@@ -193959,22 +194050,35 @@ var SG_ENV_NOT = /\b(mosquito|pest|weed|noise|tax|nuisance|odou?r|dust|rodent|ve
 var SG_DOMAIN = /(seo|market|leads?|digital|media|growth|agency|funding|capital|ventures|outreach|automation)[\w-]*\.[a-z]{2,}$/i;
 function sgStr(v){ return v == null ? '' : String(v); }
 /* → '' (not sales) or the reasons, e.g. "AI agent / AI receptionist; SEO (score 9)" */
-function sgWhy(text, sender){
-  var t = sgStr(text), snd = sender && typeof sender === 'object' ? sender : { email: sgStr(sender) };
-  if (!t.replace(/\s+/g, '')) return '';
-  if (SG_ENV.test(t.replace(SG_ENV_NOT, ' '))) return '';   /* patch LEADBOTH: abatement / mold work is kept */
-  for (var tq = 0; tq < SG_TEMPLATE.length; tq++) if (SG_TEMPLATE[tq][1].test(t)) return SG_TEMPLATE[tq][0] + ' (score 9)';   /* patch PITCH2 */
+/* patch SPAM2: the score itself → { hit, unsure, score, strong, need, why } — unsure: not a pitch by the rules, but close enough that the AI
+   helper is asked (server only; the page just shows the rules' answer) */
+function sgScore(text, sender){
+  var t = sgStr(text), snd = sender && typeof sender === 'object' ? sender : { email: sgStr(sender) }, none = { hit: false, unsure: false, score: 0, strong: 0, need: false, why: '' };
+  if (!t.replace(/\s+/g, '')) return none;
+  if (SG_ENV.test(t.replace(SG_ENV_NOT, ' '))) return none;   /* patch LEADBOTH: abatement / mold work is kept */
+  for (var tq = 0; tq < SG_TEMPLATE.length; tq++) if (SG_TEMPLATE[tq][1].test(t)) return { hit: true, unsure: false, score: 9, strong: 3, need: false, why: SG_TEMPLATE[tq][0] + ' (score 9)' };   /* patch PITCH2 */
   var why = [], score = 0, strong = 0, i;
   for (i = 0; i < SG_STRONG.length; i++) if (SG_STRONG[i][1].test(t)) { why.push(SG_STRONG[i][0]); score += 3; strong++; }
   for (i = 0; i < SG_WEAK.length; i++) if (SG_WEAK[i][1].test(t)) { why.push(SG_WEAK[i][0]); score += 1; }
   var em = sgStr(snd.email).toLowerCase(), dom = em.indexOf('@') > 0 ? em.slice(em.indexOf('@') + 1) : '';
   if (dom && SG_DOMAIN.test(dom)) { why.push('sales-sounding e-mail domain'); score += 1; }
   if (sgStr(snd.company) && SG_WEAK[1][1].test(t)) score += 1;   /* a company typed on a homeowner form + "I'm X from Y" */
+  /* patch SPAM2: "reply to <another address>" — the message asks for answers at an e-mail that is not the sender's own */
+  var mails = t.match(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g) || [], other = false;
+  for (i = 0; i < mails.length; i++) { var md = mails[i].toLowerCase().slice(mails[i].indexOf('@') + 1); if (md !== dom && !/(^|\.)grayco-cs\.com$/.test(md)) other = true; }
+  if (other && /\b(reply|respond|write|e-?mail|contact|reach)\b/i.test(t)) { why.push('asks for replies at another e-mail'); score += 1; }
   if (SG_TRUST.test(t)) score -= 3;
   var need = SG_NEED.test(t.replace(/grayco\s+construction(\s+services)?/ig, ' '));
+  /* patch SPAM2: no property address and no work of their own named (a form with an address field left empty) */
+  if (snd.address === '' && !need && score > 0) { why.push('no property address or work named'); score += 1; }
   var hit = need ? (strong >= 1 && score >= 6) : (score >= 4 && (strong >= 1 || score >= 5));
-  return hit ? why.join('; ') + ' (score ' + score + ')' : '';
+  var unsure = !hit && (need ? (strong >= 1 && score >= 3) : (strong >= 1 || score >= 2));
+  return { hit: hit, unsure: unsure, score: score, strong: strong, need: need, why: why.length ? why.join('; ') + ' (score ' + score + ')' : '' };
 }
+function sgWhy(text, sender){ var r = sgScore(text, sender); return r.hit ? r.why : ''; }
+/* patch SPAM2: '' or why it is someone looking for a job (never when they name a property of their own) */
+function sgJobWhy(text){ var t = sgStr(text); if (!t || SG_MINE.test(t) || SG_TRUST.test(t) || SG_BIDINV_J.test(t)) return ''; var m = t.match(SG_JOB); return m ? 'job seeker ("' + m[0].replace(/\s+/g, ' ').slice(0, 40) + '")' : ''; }
+var SG_BIDINV_J = /\binvit\w*\s+(you\s+)?(to\s+)?bid\b|\bbid\s+invit\w*|\brequest\s+for\s+(proposals?|quotes?|bids?)\b/i;
 function sgIsSales(text, sender){ return !!sgWhy(text, sender); }
 /* patch SUBPITCH (owner 11/19: a steel sub's "if you have any steel jobs coming up, we'd be glad to help" came as a NEW LEAD text):
    a sub / supplier looking for work is WANTED but is no customer lead — it goes to Leads → 🤝 Subs & suppliers (CRM only:
@@ -194006,6 +194110,7 @@ function sgClass(text, sender){
     if (sub) return { kind: 'sub', why: sub };
   }
   var w = sgWhy(t, sender);
+  if (!w) { var jw = sgJobWhy(t); if (jw) return { kind: 'job', why: jw }; }   /* patch SPAM2 */
   return { kind: w ? 'sales' : '', why: w };
 }
 /* patch SPAMGIB — a bot's random-letter form (owner 11/02, a 10:45 AM "NEW LEAD: IOwirBRUMGvsiaemuM … aElwvnTekCEguDEsBXoSmdl
@@ -194156,7 +194261,7 @@ function openList(){
     if (e.target === ov) { ov.remove(); return; }
     var b = e.target && e.target.closest && e.target.closest('[data-a]'); if (!b) return;
     var a = b.getAttribute('data-a'); if (a === 'close') { ov.remove(); return; }
-    var card = b.closest('[data-id]'), id = card && card.getAttribute('data-id'), x = LIST && arr(LIST.held).concat(arr(LIST.subs)).filter(function(y){ return y.id === id; })[0];
+    var card = b.closest('[data-id]'), id = card && card.getAttribute('data-id'), x = LIST && arr(LIST.held).concat(arr(LIST.subs), arr(LIST.screened)).filter(function(y){ return y.id === id; })[0];   /* patch SPAM2 */
     if (!x) return;
     b.disabled = true;
     var done = function(o, msg){ b.disabled = false; if (o && o.ok) { if (msg) toast(msg); load(ov); COUNT_AT = 0; } else if (o) toast(s(o.error) || 'Not done.', true); };
@@ -194168,7 +194273,7 @@ function openList(){
 }
 function load(ov){
   var body = ov.querySelector('.gcsb-body');
-  j('?list=1').then(function(o){
+  j('?list=1&screened=1').then(function(o){   /* patch SPAM2 */
     if (!o || !o.ok) { body.innerHTML = '<div style="color:#b91c1c">' + esc((o && o.error) || 'Could not load.') + '</div>'; return; }
     LIST = o; COUNT = arr(o.held).length; SUBS = arr(o.subs).length; paint();
     var c = o.counts || {};
@@ -194176,7 +194281,9 @@ function load(ov){
       + '<div style="color:#475569;margin:6px 0 4px">Sales pitches and spam never page, text or call anyone (day or night) and get no automatic reply. A sales pitch (someone selling us something) is blocked and not shown; spam that looks like a bot waits here. '
       + 'So far: ' + (+c.sales || 0) + ' caught, ' + (+c.blocked || 0) + ' dropped from blocked senders. Blocked list + the blocked-pitch log: ⚙ Admin settings → 🚫 Blocked.</div>'
       + (arr(o.held).length ? arr(o.held).map(function(x){ return itemHtml(x, false); }).join('') : '<div style="padding:12px;color:#64748b">Nothing waiting. 👍</div>')
-      + (arr(o.done).length ? '<details style="margin-top:10px"><summary style="cursor:pointer;color:#475569">Recently handled (' + arr(o.done).length + ')</summary>' + arr(o.done).map(function(x){ return itemHtml(x, true); }).join('') + '</details>' : '');
+      + (arr(o.done).length ? '<details style="margin-top:10px"><summary style="cursor:pointer;color:#475569">Recently handled (' + arr(o.done).length + ')</summary>' + arr(o.done).map(function(x){ return itemHtml(x, true); }).join('') + '</details>' : '')
+      + ((+o.screenedN || 0) ? '<details style="margin-top:10px" data-gcsb-scr="1"><summary style="cursor:pointer;color:#475569">🔒 Screened out: <b>' + (+o.screenedN) + '</b> (sales pitches / job seekers — kept with the reason, nobody was told)</summary>'   /* patch SPAM2 */
+        + arr(o.screened).map(function(x){ return itemHtml(x, false).replace('>✅ Not spam → make lead<', '>✅ Actually a lead<').replace('data-a="dismiss">Dismiss (keep as spam)', 'data-a="dismiss">Dismiss'); }).join('') + '</details>' : '');
   });
 }
 

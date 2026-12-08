@@ -12,6 +12,8 @@
 //   GET ?list=1&audit=1 → + hidden: [the blocked sales pitches] (⚙ Admin settings → 🚫 Blocked; "Not spam → make lead" still works);
 //   a sub / supplier looking for work (status 'sub') → subs: [...] (Leads → 🤝 Subs & suppliers; "Actually a customer lead" = notspam,
 //   "Done" = dismiss); ?count=1 → { held, subs }.
+// patch SPAM2 (owner 12/8): ?count=1 → + screened (pitches / job seekers screened out, a count only); ?list=1 → + screenedN;
+//   ?list=1&screened=1 → + screened: [the newest 60] (Leads → 🧹 Sales & spam → 🔒 Screened out, "Actually a lead" = notspam).
 'use strict';
 require('./_lib/pause').install();   /* patch PAUSE: data-entry mode — every outbound send is checked here first */
 const SGL = require('./_lib/salesguard.js');
@@ -62,7 +64,7 @@ exports.handler = async function(event){
   const who = await T().staffAuth(event); if (!who.ok) return J(who.code || 401, { ok: false, error: who.error }, C);
   if (!(who.admin || who.office)) return J(403, { ok: false, error: 'Only an admin or the office can see Sales & spam and the block list.' }, C);
   try {
-    if (m === 'GET' && qs.count) { const st = await G().store(); return J(200, { ok: true, held: st.list.filter(x => x.status === 'held' && !x.hidden).length, subs: st.list.filter(x => x.status === 'sub').length }, C); }
+    if (m === 'GET' && qs.count) { const st = await G().store(); return J(200, { ok: true, held: st.list.filter(x => x.status === 'held' && !x.hidden).length, subs: st.list.filter(x => x.status === 'sub').length, screened: st.list.filter(x => x.hidden && x.status === 'held').length }, C); }   /* patch SPAM2: + screened (a count only — nobody is told) */
     if (m === 'GET' && qs.list) {
       const st = await G().store(), block = await G().blockList(true), shown = st.list.filter(x => !x.hidden);
       const held = shown.filter(x => x.status === 'held').reverse().map(slim);
@@ -70,6 +72,9 @@ exports.handler = async function(event){
       const done = shown.filter(x => x.status !== 'held' && x.status !== 'sub').sort((a, b) => s(b.doneAt || b.at).localeCompare(s(a.doneAt || a.at))).slice(0, 40).map(slim);
       const out = { ok: true, held, subs, done, block, counts: st.counts, hiddenN: st.list.filter(x => x.hidden).length, log: st.log.slice(-150).reverse() };
       if (qs.audit) out.hidden = st.list.filter(x => x.hidden).reverse().map(slim);
+      /* patch SPAM2: the screened pitches / job seekers still waiting (newest 60) for the 🧹 list's "🔒 Screened out" section */
+      out.screenedN = st.list.filter(x => x.hidden && x.status === 'held').length;
+      if (qs.screened) out.screened = st.list.filter(x => x.hidden && x.status === 'held').reverse().slice(0, 60).map(slim);
       return J(200, out, C);
     }
     if (m !== 'POST') return J(400, { ok: false, error: 'Bad request.' }, C);

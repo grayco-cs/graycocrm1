@@ -576,6 +576,7 @@ function make(d){
     try { out.lsaRate = await require('./lsarate.js').tick(); } catch (e) { out.lsaRate = { error: s(e && e.message) }; }   /* LSAMM: not rated in Google LSA in 24 h → the Marketing Manager's turn (open hours only; no Marketing Manager → the admins); LSADUE: Google's 48-h deadline reminders (PM 8/6/4/2 h, Owners 4 h, everyone 1 h) */
     try { out.lsaEsc = await require('./smsalert.js').lsaEscTick(); } catch (e) { out.lsaEsc = { error: s(e && e.message) }; }   /* LEADWATCH: the BAD-lead dispute ladder, 1 hour a step */   /* LSAFLOW2: a Google LSA lead 25 days old and not qualified → the owners + the office, once */
     try { out.emq = await require('./smsalert.js').emqDue(); } catch (e) { out.emq = { error: s(e && e.message) }; }   /* EMQ: emergency questions 15 min after we answered */   /* OVERNIGHT: overnight lead texts go out when the office opens (this run is every 10 minutes) */
+    try { out.spam2 = await salesMove(src); } catch (e) { out.spam2 = { error: s(e && e.message) }; }   /* patch SPAM2: the one-time re-screen (12/8), before the clock */
     try { out.subs = await subMove(src); } catch (e) { out.subs = { error: s(e && e.message) }; }   /* patch SUBSEEK: before the clock */
     try { out.speed = await speedToLead(src, t); } catch (e) { out.speed = { error: s(e && e.message) }; }
     try { out.results = await resultsAsk(src, t); } catch (e) { out.results = { error: s(e && e.message) }; }
@@ -852,11 +853,11 @@ function make(d){
     const text = subject + '\n\n' + x.title + (who ? '\n' + who : '') + (x.address ? '\n' + x.address : '') + '\n\nOpen Leads: ' + site() + '/#leads';
     return { area: 'area:Leads', leadKey: x.key, replyTo: s(x.email || (x.contact || {}).email), subject, html, text, push: { title: subject.slice(0, 100), body: (x.title + (who ? ' — ' + who : '')).slice(0, 180), tag: 'lead-stl-' + kind + '-' + x.key } };
   }
-  function speedCandidates(leads, items, tombs){
-    const out = [], haveInbox = {}, have = {};
+  function speedCandidates(leads, items, tombs, moved){
+    const out = [], haveInbox = {}, have = {}, gone = moved && typeof moved === 'object' ? moved : {};   /* patch SPAM2: moved to 🧹 Sales & spam */
     arr(leads).forEach(l => { if (l && l.id) { have[l.id] = 1; if (l.inboxId) haveInbox[l.inboxId] = 1; } });
     arr(leads).forEach(l => {
-      if (!l || !l.id || closed(l) || LW().closed(l) || !inbound(l)) return;
+      if (!l || !l.id || gone[s(l.id)] || closed(l) || LW().closed(l) || !inbound(l)) return;
       if (typeof LW().cleared === 'function' && LW().cleared(l)) return;   /* patch LEADRISK: an owner's ✕ Clear on 🚨 Leads at risk — no reminder, no text about it, until something new happens on the lead */   /* LEADWATCH: a held lead is still unassigned — the owners hear at 4 h that it goes to the suggested PM at 5 PM */
       const x = entry(Object.assign({}, l, { key: l.id, title: l.name || l.title, type: l.leadKind || l.type }));
       if (x.assignee && low(l.createdBy) === low(x.assignee)) return;   /* a PM's own lead, typed in after talking to them */
@@ -865,7 +866,7 @@ function make(d){
     /* a website lead no CRM has collected yet: it is unassigned all the same */
     arr(items).forEach(it => {
       if (!it || it.stub || haveInbox[it.id] || !inbound(it) || closed(it) || !/^(new|imported)$/.test(s(it.status) || 'new')) return;
-      const lid = 'LEADIN-' + s(it.id).replace(/^LI-/, ''); if (have[lid] || (tombs && tombs['leads:' + lid])) return;
+      const lid = 'LEADIN-' + s(it.id).replace(/^LI-/, ''); if (have[lid] || gone[lid] || (tombs && tombs['leads:' + lid])) return;
       const x = entry(Object.assign({}, it, { key: lid }));
       out.push(Object.assign(x, { born: bornAt(it), asgAt: LW().asgAt(it), contacted: false, address: [s(it.address), s(it.city)].filter(Boolean).join(', '), raw: Object.assign({}, it.leadExtra || {}, it, { id: lid, inboxId: it.id, name: s(it.title) }) }));
     });
@@ -920,12 +921,69 @@ function make(d){
     }
     return out;
   }
+  /* patch SPAM2 (owner 12/8: "We shouldn't see these leads ever"): ONCE, on the server — every OPEN Lead Inbox item (any age) and every CRM
+     lead from the last 60 days that the new screen (_lib/salesguard.js judge: the rules, the AI helper when unsure) marks as SELLING to us
+     is moved to Leads → 🧹 Sales & spam with the reason "screened later (12/8): …" — kept (never deleted), logged in the Sales & spam log;
+     its Lead Inbox item is dismissed ("Sales & spam filter", "Actually a lead" brings it back with the normal alerts), its "👤 Assign a PM"
+     To-Do closed, its reply ladders stopped and the speed-to-lead clock skips it. Nobody is told. Each lead is looked at once (spam2Seen);
+     when a full pass is done, spam2Done ends it for good. The AI helper is asked at most SPAM2_AI_PER_RUN times a run (the rest waits for
+     the next 10-minute run). A bid invitation / bid board item, a sub / supplier (subMove), an owner's "not spam" are never touched. */
+  const SPAM2_TAG = 'screened later (12/8)', SPAM2_DAYS = 60, SPAM2_AI_PER_RUN = 12;
+  function bornMs(l){ const ex = l && l.leadExtra || {}; for (const v of [l.createdAt, l.created, l.receivedAt, ex.receivedAt, l.inboxAt, l.addedAt, l.date]) { const t = Date.parse(s(v)); if (isFinite(t)) return t; } return NaN; }
+  async function salesMove(src){
+    const obj = v => v && typeof v === 'object' && !Array.isArray(v) ? v : {};
+    if (off() || env('SPAM2_SWEEP_OFF') === '1') return { moved: 0, off: true };
+    src = src || {};
+    const st0 = loadState(await kvGet(KA));
+    if (st0.spam2Done) return { moved: 0, done: s(st0.spam2Done) };
+    const seenK = obj(st0.spam2Seen), cand = [], linked = {}, t = now();
+    const tomb = id => !!(src.tombs && src.tombs['leads:' + id]);
+    const board = x => { const ex = obj(x.leadExtra); return /bids@|bid\s*board|planhub|buildingconnected|isqft/i.test(s(x.source)) || !!(s(x.gc) || s(x.bidRole || ex.bidRole) || s(x.bidDue) || s(x.origin) === 'watch' || x.fromBidBoard); };
+    const skip = x => { const ex = obj(x.leadExtra); return x.notSpam === true || ex.notSpam === true || !!s(x.sgKind || ex.sgKind) || board(x); };
+    const openIn = {}; arr(src.items).forEach(it => { if (it && it.id && !it.stub && /^(new|imported)$/.test(s(it.status) || 'new')) openIn[s(it.id)] = 1; });
+    arr(src.leads).forEach(l => {
+      if (!l || !l.id) return; if (l.inboxId) linked[s(l.inboxId)] = 1;
+      if (seenK[s(l.id)] || tomb(l.id) || l.deleted || l._deleted || l.archived || l.converted || s(l.pid) || s(l.mergedInto) || closed(l) || skip(l)) return;
+      const b = bornMs(l); if (!openIn[s(l.inboxId)] && (!isFinite(b) || t - b > SPAM2_DAYS * 86400000)) return;   /* an open Lead Inbox item: any age */
+      cand.push({ key: s(l.id), inboxId: s(l.inboxId), l });
+    });
+    arr(src.items).forEach(it => {
+      if (!it || !it.id || it.stub || linked[s(it.id)] || !/^(new|imported)$/.test(s(it.status) || 'new')) return;
+      const key = 'LEADIN-' + s(it.id).replace(/^LI-/, '');
+      if (seenK[key] || tomb(key) || skip(it)) return;
+      cand.push({ key, inboxId: s(it.id), l: Object.assign({}, it.leadExtra || {}, it, { id: key, inboxId: s(it.id) }) });
+    });
+    const G = require('./salesguard.js'), SGm = G.make({ kvGet, kvCas, now }), out = { moved: 0, looked: 0, waiting: 0, list: [] };
+    let aiLeft = SPAM2_AI_PER_RUN; const seenNow = [];
+    for (const c of cand) {
+      const l = c.l, who = G.senderOf(l), text = G.ownText(l);
+      if (!s(text)) { seenNow.push(c.key); continue; }
+      const sc = G.score(text, who);
+      if (!sc.hit && sc.unsure && G.classify(text, who).kind === '') { if (aiLeft <= 0) { out.waiting++; continue; } aiLeft--; }
+      let v = { kind: '' }; try { v = await G.judge(text, who); } catch (e) { out.waiting++; continue; }
+      out.looked++; seenNow.push(c.key);
+      if (v.kind !== 'sales') continue;
+      const why = SPAM2_TAG + ': ' + s(v.why), at = nowIso();
+      let held = ''; try { held = await SGm.hold({ via: 'lead', kind: 'sales', why, phone: who.phone, email: who.email, name: who.name || s(l.contactName), company: who.company || s(l.company), text, leadId: c.inboxId || '', later: '12/8' }); } catch (e) { held = ''; }
+      if (!held) continue;   /* an allowed ("not spam") sender */
+      if (c.inboxId) { try { await kvCas('gc_lead_inbox', v2 => { const list = arr(v2), x = list.find(y => y && s(y.id) === c.inboxId); if (!x || x.status === 'dismissed') return undefined;
+        x.status = 'dismissed'; x.dismissedBy = 'Sales & spam filter'; x.dismissReason = ('sales: ' + why).slice(0, 200); x.leadExtra = Object.assign({}, x.leadExtra, { sgKind: 'sales' }); x.updatedAt = at; return list; }); } catch (e) {} }
+      try { await require('./smsalert.js')._D.tasksDone(['LWASG_' + c.key], 'a sales pitch — moved to 🧹 Sales & spam'); } catch (e) {}
+      try { const SA = require('./smsalert.js'); if (typeof SA.escClose === 'function') for (const k of ['reply', 'bad', 'good']) await SA.escClose(c.inboxId || c.key, k); } catch (e) {}
+      await kvCas(KA, v2 => { const st = loadState(v2); st.spam2Moved = obj(st.spam2Moved); st.spam2Moved[c.key] = at; if (c.inboxId) st.spam2Moved['LEADIN-' + c.inboxId.replace(/^LI-/, '')] = at; return st; }).catch(() => {});
+      try { console.log('[spam2] moved ' + c.key + ' · ' + why.slice(0, 160)); } catch (e) {}
+      out.moved++; out.list.push({ key: c.key, why });
+    }
+    await kvCas(KA, v2 => { const st = loadState(v2); st.spam2Seen = obj(st.spam2Seen); seenNow.forEach(k => { st.spam2Seen[k] = 1; }); if (!out.waiting) st.spam2Done = nowIso(); return st; }).catch(() => {});
+    if (!out.waiting) out.done = true;
+    return out;
+  }
   function stlKey(x, k){ return 'stl|' + k + '|' + x.key + (/^pm/.test(k) ? '|' + x.assigneeEmail : ''); }
   async function speedToLead(src, t){
     if (off() || env('SPEED_TO_LEAD_OFF') === '1') return { sent: 0, off: true };
     src = src || {}; t = t == null ? now() : t;
-    const list = speedCandidates(src.leads, src.items, src.tombs);
     const st0 = loadState(await kvGet(KA));
+    const list = speedCandidates(src.leads, src.items, src.tombs, st0.spam2Moved);
     /* the first run only takes note: leads already waiting when this was switched on are not e-mailed all at once.
        LEADWATCH: the same once more when the texts and the 48-hour step start (stlBoot2) — a lead already late then is on the 🚨 Leads at
        risk card, not texted to everyone at once */
@@ -1003,7 +1061,7 @@ function make(d){
     return { mode: 'instant', retrying: st.retry.length, reminders: Object.keys(st.reminded).length, last: st.last || null, remindMinutes: [REMIND_EARLY, REMIND_LATE], todayAt: TODAY_AT };
   }
 
-  return { deliver /* patch SENDPM: the office's 📤 Send to PM e-mail (per the person's 🔔 settings) */, _emergency: emergency, mitigationList, emergencyList, notifyNew, notifySooner, _mailSooner: mailSooner, notifyAssigned, sweepAssigned, nag, retry, remind, sweepRoofScout, speedToLead, resultsAsk, resultsWanted, gcWanted, kvAppendResult, subMove, speedKinds, speedCandidates, contacted, inbound, recipients, adminRecipients, alertList, state, candidates, reminderKind, reminderKinds, closed, loadPeople, _mailNew: mailNew, _mailRemind: mailRemind, KA,
+  return { deliver /* patch SENDPM: the office's 📤 Send to PM e-mail (per the person's 🔔 settings) */, _emergency: emergency, mitigationList, emergencyList, notifyNew, notifySooner, _mailSooner: mailSooner, notifyAssigned, sweepAssigned, nag, retry, remind, sweepRoofScout, speedToLead, resultsAsk, resultsWanted, gcWanted, kvAppendResult, subMove, salesMove /* patch SPAM2 */, speedKinds, speedCandidates, contacted, inbound, recipients, adminRecipients, alertList, state, candidates, reminderKind, reminderKinds, closed, loadPeople, _mailNew: mailNew, _mailRemind: mailRemind, KA,
     /* LD2's name for "a new opportunity was stored": now one message per call (bid-inbox: one e-mail) */
     enqueue: (items, o) => notifyNew(items, o) };
 }

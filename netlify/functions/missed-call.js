@@ -239,7 +239,7 @@ async function missed(p, how, extra){
   /* patch AFTERHOURS: an after-hours "1", or what they said sounds like one (water / flood / leak / fire / smoke / tree / storm) → an EMERGENCY lead */
   let emerg = !!extra.emergency; if (!emerg && s(extra.what)) { try { emerg = require('./_lib/emergency.js').isEmergency({ title: s(extra.what), detail: s(extra.what) }); } catch (e) {} }
   if (emerg) out.emergency = true;
-  const r = await WI().fileLead(f, { sid, source: 'Missed call', how: 'a missed call to the GrayCo number', formLabel: 'Missed call', customer: null,
+  const r = await WI().fileLead(f, { sid, screened: true /* patch SPAM2: what they said was screened above */, source: 'Missed call', how: 'a missed call to the GrayCo number', formLabel: 'Missed call', customer: null,
     title: (emerg ? '🚨 EMERGENCY call — ' : 'Missed call — ') + (who || tidy(ph)) + (city ? ' — ' + city : ''), patch: emerg ? { emergency: true, urgency: 'Emergency' } : undefined, leadExtra: Object.assign({ missedCall: true, callSid }, extra.emergency ? { pressed1: true } : {}, s(extra.what) ? { callerSaid: clip(extra.what, 300) } : {}) });
   out.lead = r.id; out.action = r.action;
   await stateCas(st => { st.owner[ph] = { lead: r.id, at }; return true; }).catch(() => {});
@@ -383,7 +383,7 @@ async function callOrder(ev, p, qs){
     const row0 = await logGet(sid), c0 = s(row0 && row0.choice) || s(qs.c), ah = isAh(row0, qs);
     if (['1', '2', 'direct'].indexOf(c0) < 0) return twiml(SAYV + BYE_NOINPUT + '</Say><Hangup/>');   /* never rings without a 1 / 2 */
     const row = await logPut(sid, { what: clip(s(p.SpeechResult), 200) });
-    try { if (await require('./_lib/salesguard.js').def().screenText({ via: 'call', phone: p.From, text: s(p.SpeechResult), id: sid })) { await logPut(sid, { outcome: 'sales pitch (what they said) — 🧹 Sales & spam' }); return twiml(SAYV + esc(SALES) + '</Say><Hangup/>'); } } catch (e) {}   /* patch SALESBLOCK: a pitch never rings anyone */
+    try { if (await require('./_lib/salesguard.js').def().screenText({ via: 'call', phone: p.From, text: s(p.SpeechResult), id: sid, ai: false /* patch SPAM2: a live call — the rules only */ })) { await logPut(sid, { outcome: 'sales pitch (what they said) — 🧹 Sales & spam' }); return twiml(SAYV + esc(SALES) + '</Say><Hangup/>'); } } catch (e) {}   /* patch SALESBLOCK: a pitch never rings anyone */
     return startRing(cfg, p, row || { choice: c0, what: clip(s(p.SpeechResult), 200) }, HOLD2, c0, ah);
   }
   if (ev === 'whisper') {   /* the person's phone answered: "GrayCo call: … press 1 to accept" (a voicemail does not press 1) */
@@ -612,7 +612,7 @@ async function inboundSms(p){
       project: '', bidDue: '', plansLink: '', buildings: '', plan: '', urgency: rule && rule.id === 'emergency' ? 'Emergency' : '' };
     try {
       const lsid = crypto.createHash('sha256').update('text|' + ph + '|' + at.slice(0, 10)).digest('hex').slice(0, 24);
-      const r = await WI().fileLead(f, { sid: lsid, source: 'Text message', how: 'a text message to the GrayCo number', formLabel: 'Text message',
+      const r = await WI().fileLead(f, { sid: lsid, screened: !who || who.kind === 'lead' /* patch SPAM2: the text was screened above */, source: 'Text message', how: 'a text message to the GrayCo number', formLabel: 'Text message',
         title: 'Text message — ' + (name || tidy(ph)), leadExtra: Object.assign({ textMessage: true, smsFrom: ph, textBody: clip((trFirst ? s(trd.pending.body) + '\n' : '') + body, 8000) }, trd.action === 'lead' ? { textRoute: clip(trd.why, 120) } : {}) });   /* patch LEADMAILMSG: the full text */
       out.newLead = r.id; out.action = r.action;
       await stateCas(st => { st.owner[ph] = { lead: r.id, at }; return true; }).catch(() => {});
