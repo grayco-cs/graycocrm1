@@ -75,10 +75,13 @@ const prev = await p.evaluate(() => [...document.querySelectorAll('.gc-money-imp
 ok(prev.length === 4, 'Chase CSV: 4 charges read, the payment left out', prev);
 const row = re => prev.find(x => re.test(x.d)) || {};
 ok(row(/LOWES/).job === 'P1' && /PO A101 in the memo/.test(row(/LOWES/).why), 'Lowe\'s "PO A101" → the PO\'s job', row(/LOWES/));
-ok(row(/ABC SUPPLY/).job === 'P1' && /open job at 8382 Laurett/.test(row(/ABC SUPPLY/).why), 'ABC Supply "8382 LAURETT COVE" → the open job at that address', row(/ABC SUPPLY/));
-ok(row(/HOME DEPOT/).job === 'P2' && /usual job/.test(row(/HOME DEPOT/).why) && row(/HOME DEPOT/).cat === 'Materials', 'Home Depot → its usual job lately, Materials', row(/HOME DEPOT/));
+/* patch MATCHOK (owner 12/8: "no guessing to match"): an address or the vendor's usual job is a "maybe" — not placed until the office picks it */
+ok(row(/ABC SUPPLY/).job === '' && /^maybe: .*open job at 8382 Laurett/.test(row(/ABC SUPPLY/).why), 'ABC Supply "8382 LAURETT COVE" → "maybe" the open job at that address (not placed)', row(/ABC SUPPLY/));
+ok(row(/HOME DEPOT/).job === '' && /^maybe: .*usual job/.test(row(/HOME DEPOT/).why) && row(/HOME DEPOT/).cat === 'Materials', 'Home Depot → "maybe" its usual job lately (not placed), Materials', row(/HOME DEPOT/));
 ok(row(/FACEBK/).cat === 'Advertising/Marketing' && row(/FACEBK/).job === '', 'FACEBK → Advertising/Marketing, no job suggested', row(/FACEBK/));
-/* the office marks the ad charge as overhead */
+/* the office approves the two maybes (picks the jobs) and marks the ad charge as overhead */
+const pickJob = (re, pid) => p.evaluate(([src, pid]) => { const tr = [...document.querySelectorAll('.gc-money-imp tr[data-r]')].find(t => new RegExp(src).test(t.textContent)); const s = tr.querySelector('[data-c="job"]'); s.value = pid; s.dispatchEvent(new Event('change', { bubbles: true })); }, [re.source, pid]);
+await pickJob(/ABC SUPPLY/, 'P1'); await pickJob(/HOME DEPOT/, 'P2');
 await p.evaluate(() => { const tr = [...document.querySelectorAll('.gc-money-imp tr[data-r]')].find(t => /FACEBK/.test(t.textContent)); const s = tr.querySelector('[data-c="job"]'); s.value = '__oh'; s.dispatchEvent(new Event('change', { bubbles: true })); });
 await p.click('.gc-money-imp [data-c="go"]');
 ok(await waitFor(A, () => /4 charges added/.test((document.querySelector('.gc-money-imp [data-c="prev"]') || {}).textContent || ''), null, 20000), 'Import → "✓ 4 charges added"', await p.evaluate(() => (document.querySelector('.gc-money-imp [data-c="prev"]') || {}).textContent));
@@ -111,7 +114,8 @@ await waitFor(A, () => document.querySelectorAll('.gc-money-imp tr[data-r]').len
 const prev2 = await p.evaluate(() => [...document.querySelectorAll('.gc-money-imp tr[data-r]')].map(tr => ({ d: tr.children[2].textContent, cat: tr.querySelector('[data-c="cat"]').value, job: tr.querySelector('[data-c="job"]').value, why: tr.children[6].textContent })));
 ok(prev2.length === 3, 'Capital One CSV (debit / credit): 3 charges, the autopay left out', prev2);
 const r2 = re => prev2.find(x => re.test(x.d)) || {};
-ok(r2(/0512/).job === 'P2' && /your rule/.test(r2(/0512/).why), 'Home Depot → P2 by your rule', r2(/0512/));
+ok(r2(/0512/).job === '' && /^maybe: Demo Brent Kitchen/.test(r2(/0512/).why), 'Home Depot → "maybe" P2 (the vendor rule / usual job is a suggestion; MATCHOK)', r2(/0512/));
+await p.evaluate(() => { const tr = [...document.querySelectorAll('.gc-money-imp tr[data-r]')].find(t => /0512/.test(t.textContent)); const s = tr.querySelector('[data-c="job"]'); s.value = 'P2'; s.dispatchEvent(new Event('change', { bubbles: true })); });   /* the office approves it */
 ok(r2(/9QQ/).job === '__oh' && r2(/9QQ/).cat === 'Advertising/Marketing', 'FACEBK → Overhead, Advertising/Marketing by your rule', r2(/9QQ/));
 await p.click('.gc-money-imp [data-c="go"]');
 ok(await waitFor(A, () => /2 charges added · 1 were already in/.test((document.querySelector('.gc-money-imp [data-c="prev"]') || {}).textContent || ''), null, 20000), 'the same charge already entered is merged, not doubled', await p.evaluate(() => (document.querySelector('.gc-money-imp [data-c="prev"]') || {}).textContent));

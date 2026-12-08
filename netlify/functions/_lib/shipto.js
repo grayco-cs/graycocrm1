@@ -120,9 +120,11 @@ function bestJob(f){
   let pick = null; const sure = {};
   tries.forEach(function(t){
     const jm = SI().matchJob(f.projects, { jobAddress: t.address, zip: t.zip, po: f.po, customer: customer, hay: f.hay }, f.deleted);
-    if (jm.certain && jm.best && RANK[t.kind] <= RANK.none) sure[jm.best.pid] = jm.best;
+    /* patch MATCHOK: an address is never "certain" any more (the office approves it) — but a firm address match still ranks the tries */
+    const firm = jm.certain || !!(jm.best && arr(jm.best.basis).indexOf('address') >= 0 && jm.best.conf >= 85);
+    if (firm && jm.best && RANK[t.kind] <= RANK.none) sure[jm.best.pid] = jm.best;
     const pref = (tpl && t.label === tpl.label ? -10 : 0) + (RANK[t.kind] != null ? RANK[t.kind] : 3);
-    const sc = (jm.certain ? 1000 : 0) + (jm.best ? jm.best.conf : 0) * 2 - pref;
+    const sc = (firm ? 1000 : 0) + (jm.best ? jm.best.conf : 0) * 2 - pref;
     if (!pick || sc > pick.sc) pick = { sc: sc, t: t, jm: jm };
   });
   if (!pick) pick = { t: null, jm: SI().matchJob(f.projects, { jobAddress: '', po: f.po, customer: customer, hay: f.hay }, f.deleted) };

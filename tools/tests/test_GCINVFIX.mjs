@@ -139,7 +139,7 @@ await A.ev(() => { const on0 = window._gcAutoOn, g0 = window._gcAutoGate; window
 const inv0 = await A.ev(() => (window._crm.invoices || []).length);
 await A.ev(() => window._setView('taxcenter'));
 await H.waitFor(A, () => !!document.getElementById('gas-panel'), null, 30000);
-await A.page().click('#gas-bar [data-gas="needs"]').catch(() => {});
+await A.ev(() => window._gcAcctSimple.open('needs'));   /* patch MATCHOK: ✅ Match & approve replaced the Needs a match button; the list is still under More tools */
 
 console.log('P. opening Needs a match re-checks the stored records');
 const rowsOf = () => A.ev(() => [...document.querySelectorAll('#gas-needs [data-gam]')].map(r => ({ k: r.getAttribute('data-gam'), t: r.innerText.replace(/\s+/g, ' ').slice(0, 300) })));

@@ -1,6 +1,10 @@
 /* netlify/functions/_lib/billmatch.js — patch BILLMATCH (owner 11/24: "bills or invoices need po or address or customer name to
    match expense" · "abc bills have address or pos to match invoices and expenses per job").
 
+   patch MATCHOK (owner 12/8: "no guessing to match"): ok() is now the ONE certain-match rule (_lib/matchok.js): a bill is placed by
+   itself only by its PO / the job's number, or a rule the office approved. A street address or the customer's name (and a one-letter
+   spelling difference) is still found and reported in basis().by / .cands, but only as a likely job for the office to approve.
+
    THE RULE every automatic job finder for a supplier bill / sub invoice / expense follows: it is placed on a job by itself ONLY when the
    bill matches THAT job by
      · its PO   — the job's PO on the bill (the PO field a person / the sub typed, "PO #: X901", or the job's PO token in the text),
@@ -41,7 +45,7 @@ function textOf(rec){
 
 /* ── PO ── */
 function jobPOs(p){
-  var a = [p && p.autoPO, p && p.po, p && p.poNumber]; if (p && Array.isArray(p.pos)) a = a.concat(p.pos);
+  var a = [p && p.autoPO, p && p.po, p && p.poNumber, p && p.jobNumber, p && p.jobNo]; if (p && Array.isArray(p.pos)) a = a.concat(p.pos);
   var out = []; a.forEach(function(x){ var k = poN(x); if (k.length >= 3 && /\d/.test(k) && /[A-Z]|\d{4,}/.test(k) && out.indexOf(k) < 0) out.push(k); });
   return out;
 }
@@ -147,8 +151,15 @@ function basis(rec, p, opt){
   var ah = addrHit(text, p); if (ah) { by.push('address'); why.push('the address ' + ah); }
   /* a customer has many properties: the bill naming ANOTHER house # + street ("2681 Mount Moriah" vs the job's 1700 West Cv) is not this job */
   var ch = custHit(text, r, p); if (ch && vs !== 'other' && !(vs === '' && !ah && looseOther(text, p))) { by.push('customer'); why.push('the customer ' + ch); }
-  return { ok: by.length > 0, by: by, why: by.length ? why.join(' · ') : (vs === 'other' ? 'the bill names another street than this job\'s' : 'no PO, street address or customer name of this job on the bill'), vs: vs };
+  /* MATCHOK: only the PO / job number (or the office's rule) files it by itself; the address / customer are likely jobs to approve */
+  var sure = by.indexOf('po') >= 0, rl = !sure && r ? ruleOk(r, p, opt) : '';
+  if (rl) { by.push('rule'); why.push(rl); }
+  return { ok: sure || !!rl, certain: sure || !!rl, by: by, cands: by.filter(function(x){ return x === 'address' || x === 'customer'; }),
+    why: by.length ? why.join(' · ') + (sure || rl ? '' : ' — a likely job, not certain: the office approves it') : (vs === 'other' ? 'the bill names another street than this job\'s' : 'nothing of this job on the bill (no PO, street address or customer name)'), vs: vs };
 }
+/* a rule the office approved ("remember this": vendor + words on it → this job) — _lib/matchok.js */
+function MO(opt){ if (opt && opt.matchOk) return opt.matchOk; if (root && root._gcMatchOk) return root._gcMatchOk; try { return typeof require === 'function' ? require('./matchok.js') : null; } catch (e) { return null; } }
+function ruleOk(rec, p, opt){ try { var M = MO(opt); if (!M || !p) return ''; var r = M.ruleFor(rec, opt && opt.rules); return r && s(r.pid) === s(p.id) ? 'your remembered rule (' + M.ruleText(r) + ')' : ''; } catch (e) { return ''; } }
 function ok(rec, p, opt){ try { return !!(p && basis(rec, p, opt).ok); } catch (e) { return false; } }
 /* a job a person put the bill on (never moved by a finder) */
 function placedByPerson(r){

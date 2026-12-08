@@ -389,9 +389,12 @@ function matchJob(projects, f, deleted){
   const all = arr(projects).filter(function(p){ return p.id != null && !dead[s(p.id)] && p.deleted !== true; }).map(function(p){ return scoreJob(p, f); }).filter(function(x){ return x.conf > 0; });
   all.sort(function(a, b){ return b.conf - a.conf; });
   const top = all.slice(0, 3), best = top[0] || null, second = top[1] || null;
-  /* patch BILLMATCH: certain only when the bill names THIS job's PO, street address or customer (the job name alone, a weak guess: a person picks) */
-  const certain = !!(best && best.conf >= 85 && (!second || best.conf - second.conf >= 15) && best.basis && best.basis.length);
+  /* patch BILLMATCH: certain only when the bill names THIS job's PO, street address or customer (the job name alone, a weak guess: a person picks)
+     patch MATCHOK (owner 12/8: "no guessing to match"): certain only by the job's PO / number — a street address or the customer's name is a
+     likely job the office approves (🧾 Match this invoice / ✅ Match & approve) */
+  const certain = !!(best && best.conf >= 85 && (!second || best.conf - second.conf >= 15) && best.basis && best.basis.indexOf('po') >= 0);
   if (best && best.conf >= 85 && !certain && !(best.basis && best.basis.length)) best.why = (best.why ? best.why + ' — ' : '') + 'but no PO, street address or customer name of this job on the bill';
+  else if (best && best.conf >= 85 && !certain && best.basis && best.basis.length) best.why = (best.why ? best.why + ' — ' : '') + 'a likely job, not certain (no PO / job number on the bill): the office approves it';
   return { best: best, top: top, certain: certain };
 }
 
@@ -607,9 +610,18 @@ async function analyze(mail, files, deps){
     /* patch BILLMATCH: "the sub's only open job" alone is not enough — the bill must name its PO, street address or customer */
     const oBasis = open.length === 1 ? billBasis(arr(data.projects).find(function(p){ return s(p.id) === open[0].pid; }) || {}, { jobAddress: read.jobAddress, po: read.po, customer: read.customer, hay: hay }) : [];
     if (open.length === 1 && (oVs === 'other' || oVs === 'none')) { const o = Object.assign({}, open[0], { conf: 60, why: open[0].why + ' — but the bill\'s address ' + s(read.jobAddress) + ' is ' + (oVs === 'other' ? 'another street' : 'not on this job') }); if (!job || job.conf < 60) job = o; jm.top = (job === o ? [o] : [job, o]).concat(arr(jm.top).filter(function(x){ return x.pid !== o.pid && (!job || x.pid !== job.pid); })).slice(0, 3); }
-    else if (open.length === 1 && !oBasis.length && (!job || job.conf < 85 || job.pid === open[0].pid)) { const o = Object.assign({}, open[0], { conf: 60, why: open[0].why + ' — but no PO, street address or customer name of this job on the bill' }); if (!job || job.conf < 60 || job.pid === o.pid) job = o; jm.top = [job].concat(arr(jm.top).filter(function(x){ return x.pid !== job.pid; })).slice(0, 3); }   /* patch BILLMATCH: a suggestion → 🧾 Match this invoice */
+    else if (open.length === 1 && oBasis.indexOf('po') < 0 && (!job || job.conf < 85 || job.pid === open[0].pid)) { const o = Object.assign({}, open[0], { conf: 60, why: open[0].why + (oBasis.length ? ' — a likely job (' + oBasis.join(' + ') + ' on the bill, no PO): the office approves it' : ' — but no PO, street address or customer name of this job on the bill'), basis: oBasis }); if (!job || job.conf < 60) job = o; else if (job.pid === o.pid) job = Object.assign({}, job, { why: s(job.why) + ' · the sub\'s only open job' });   /* MATCHOK: keep the stronger (address) reason */ jm.top = [job].concat(arr(jm.top).filter(function(x){ return x.pid !== job.pid; })).slice(0, 3); }   /* patch BILLMATCH: a suggestion → 🧾 Match this invoice */
     else if (open.length === 1 && (!job || job.conf < 85 || job.pid === open[0].pid)) { job = Object.assign({}, open[0], { basis: oBasis }); jm.top = [job].concat(arr(jm.top).filter(function(x){ return x.pid !== job.pid; })).slice(0, 3); jm.certain = true; how = 'sub'; }
     else if (open.length > 1) jm.top = arr(jm.top).concat(open.filter(function(o){ return !arr(jm.top).some(function(x){ return x.pid === o.pid; }); }).map(function(o){ return Object.assign({}, o, { conf: 60, why: 'one of the sub\'s open jobs' }); })).slice(0, 5);
+  }
+  /* patch MATCHOK: a rule the office approved ("remember this": this vendor + these words → this job) files it by itself */
+  if (!jm.certain) {
+    try {
+      const MO = require('./matchok.js'), rules = data.gc_match_rules ? MO.ruleList(data.gc_match_rules) : null;
+      const rr = rules && rules.length ? MO.ruleFor({ vendor: (sub && sub.conf >= 80 && sub.name) || read.vendor || who.name, text: hay + ' ' + s(read.jobAddress) + ' ' + s(read.po) }, rules) : null;
+      const rp = rr ? arr(data.projects).find(function(p){ return s(p.id) === s(rr.pid) && MO.liveJob(p); }) : null;
+      if (rp) { job = { pid: s(rp.id), name: s(rp.name), address: jobAddr(rp), po: s(rp.autoPO || rp.po), pm: s(rp.pm || rp.projectManager), conf: 99, why: 'the office\'s remembered rule: ' + MO.ruleText(rr), basis: ['rule'] }; jm.top = [job].concat(arr(jm.top).filter(function(x){ return x.pid !== job.pid; })).slice(0, 3); jm.certain = true; how = 'approved'; }
+    } catch (e) {}
   }
   const pay = payDateFor(recvDate, read);
   const proj = job ? arr(data.projects).find(function(p){ return s(p.id) === job.pid; }) : null;
@@ -619,7 +631,7 @@ async function analyze(mail, files, deps){
   const retPct = proj ? retainageFor(proj, subRec || (sub ? { id: sub.id, name: sub.name, retainagePct: sub.retainagePct } : null)) : 0;
   const retainage = read.retainage > 0 ? read.retainage : (retPct ? r2(read.total * retPct / 100) : 0);
   const expDup = read.total > 0 && payKind === 'supplier' ? findExpDup({ invoiceNumber: read.invoiceNumber, total: read.total, vendor: (sub && sub.name) || read.vendor || who.name, date: read.invoiceDate || recvDate, expenses: data.expenses }) : null;
-  const dup = expDup || (read.total > 0 && payKind !== 'client' ? findDup({ invoiceNumber: read.invoiceNumber, total: read.total, address: read.jobAddress, pid: jm.certain && job ? job.pid : '', subId: sub && sub.conf >= 80 ? sub.id : '', subName: (sub && sub.name) || read.vendor,
+  const dup = expDup || (read.total > 0 && payKind !== 'client' ? findDup({ invoiceNumber: read.invoiceNumber, total: read.total, address: read.jobAddress, pid: job && (jm.certain || (Array.isArray(job.basis) && job.basis.indexOf('address') >= 0)) ? job.pid : ''   /* MATCHOK: the likely job by its address still flags a duplicate (a check, not a filing) */ , subId: sub && sub.conf >= 80 ? sub.id : '', subName: (sub && sub.name) || read.vendor,
     fromEmail: who.email, recvDate: recvDate, invoices: arr(data.invs).concat(arr(data.invoices)), mailList: deps.mailList, selfId: deps.selfId }) : null)
     || (read.total > 0 && payKind === 'client' ? clientDup(read, arr(data.invs).concat(arr(data.invoices))) : null);
   let route = 'book', why = '';

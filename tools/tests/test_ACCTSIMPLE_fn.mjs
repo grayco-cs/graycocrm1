@@ -76,7 +76,7 @@ ok(K.stmtVendor({ type: 'sub', sub: 'Demo Bank Visa', amt: 9 }, dd), 'C9 a card 
 ok(K.tier({ action: 'pay', rec: { amount: 9999 }, target: { amt: 5000, openBalance: 3000 } }, { openOf: t => t.openBalance }).t === 'need', 'C10 a payment above what the invoice owes waits for the office');
 ok(K.tier({ action: 'new', make: 'income', rec: { amount: 5 } }, {}).t === 'need', 'C11 a payment with no invoice waits');
 ok(K.tier({ action: 'new', make: 'invoice', pid: 'PJ3', match: { conf: 95 }, rec: {} }, { pastJob: p => p === 'PJ3' }).t === 'need', 'C12 a record on a past / closed job waits');
-ok(K.tier({ action: 'new', make: 'bill', pid: 'PJ4', match: { conf: 93 }, rec: {} }, { pastJob: () => false }).t === 'auto', 'C13 a bill whose memo names the job address → applied by itself');
+ok(K.tier({ action: 'new', make: 'bill', pid: 'PJ4', match: { conf: 93, how: 'address' }, rec: {} }, { pastJob: () => false }).t === 'need' && K.tier({ action: 'new', make: 'bill', pid: 'PJ4', match: { conf: 97, how: 'po' }, rec: {} }, { pastJob: () => false }).t === 'auto', 'C13 a bill whose memo names the job address → waits as a question (MATCHOK, owner 12/8 "no guessing to match"); by its PO → applied by itself');
 ok(K.tier({ action: 'new', make: 'bill', pid: 'PJ4', match: { conf: 40 }, rec: {} }, {}).t === 'need', 'C14 a weak job guess waits');
 ok(K.tier({ action: 'dup' }).t === 'have' && K.tier({ action: 'same' }).t === 'have', 'C15 already in the CRM → nothing (no duplicate)');
 ok(K.invRef('Invoice #1043 second payment') === '1043' && K.invRef('inv 1042') === '1042' && K.invRef('deposit') === '', 'C16 an invoice # in a payment memo');
