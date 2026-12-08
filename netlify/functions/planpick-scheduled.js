@@ -4,7 +4,8 @@
 // The work is handed to bid-inbox-background (up to 15 minutes, signed with the inbox's own key); without it, a short run here.
 // Only leads whose plan room has a GrayCo login (saved in the CRM's 📐 Plan rooms — patch PPLOGIN — else Netlify PLANROOM_<KEY>_USER / _PASS)
 // and whose bid date has not passed. New plans / addenda / a refused sign-in are told the CRM's normal way (_lib/ppalert.js).
-// PLANPICK_OFF=1 turns it off.
+// First (patch PPLOGIN): GrayCo's signed-in plan rooms' open-for-bid project lists → new bid leads the BuildingConnected way
+// (bid-inbox planRoomLeads; the afternoon look is in bid-alerts). PLANPICK_OFF=1 turns it off (PLANPICK_LIST_OFF=1: the lists only).
 'use strict';
 require('./_lib/pause').install();   /* data-entry mode: every outbound send is checked here first */
 const BI = require('./bid-inbox.js');

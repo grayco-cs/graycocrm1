@@ -65,6 +65,9 @@ async function run(){
      📧 Bid site e-mails → dueSoon, ON). The runs from 8 to 11:59 AM Central: the first one sends; the later ones find each reminder already
      recorded (one per step / person / job / due date), so a missed 8 AM run is made up the same morning. */
   try { if (dueHour()) out.dueReminders = await require('./_lib/bidmail.js').dueReminders(); } catch (e) { out.dueReminders = { error: L.s(e && e.message) }; }
+  /* patch PPLOGIN (owner 12/8): the daytime look at GrayCo's signed-in plan rooms' project lists (new bid leads the BuildingConnected
+     way) — once a day, the first run in the 1 PM Central hour; the ~5:15 AM plan-room run does the other one */
+  try { if (L.planRoomLeadsDaily) out.planRoomLeads = await L.planRoomLeadsDaily(); } catch (e) { out.planRoomLeads = { error: L.s(e && e.message) }; }
   return out;
 }
 exports.handler = async function(){

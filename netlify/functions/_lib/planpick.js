@@ -322,6 +322,68 @@ async function listProject(S, url){
   return { state: 'ok', rows, seenRows, anyLink, project: c.ok ? s(c.id) : '' };
 }
 
+/* ── patch PPLOGIN (owner 12/8: "they go in the same way BuildingConnected does, we want the texts"): the plan room's OWN
+   open-for-bid project list, signed in with GrayCo's login (the projects GrayCo is invited to / sees there). ReproConnect
+   lists them at /projects (the same cards as /projects/public: <a class="row" href="/projects/<n>/details/<slug>"> with
+   .name / .bid-date / .location / .company / .description / .status). Plain parsing only (Content-Signal ai-input=no); robots.txt
+   Disallow and Crawl-delay obeyed; at most 5 pages; stops at the first wall (sign-in refused, captcha, 429). ── */
+function cardField(blk, cls){ const r = new RegExp('<(div|span|p|td|h[1-6])[^>]*class=["\'][^"\']*\\b' + cls + '\\b[^"\']*["\'][^>]*>([\\s\\S]*?)<\\/\\1>', 'i').exec(blk); return r ? one(textOf(r[2].replace(/<svg[\s\S]*?<\/svg>/gi, ''))) : ''; }
+const ST_NAMES = { mississippi: 'MS', tennessee: 'TN', arkansas: 'AR', alabama: 'AL', georgia: 'GA', kentucky: 'KY', missouri: 'MO', louisiana: 'LA' };
+function listDue(t){
+  const m = /(\d{1,2})\/(\d{1,2})\/(\d{2,4})(?:[^0-9]{1,12}(\d{1,2}):(\d{2})\s*([ap])\.?m)?/i.exec(s(t)); if (!m) return '';
+  const y = m[3].length === 2 ? '20' + m[3] : m[3], p2 = n => ('0' + n).slice(-2), d = y + '-' + p2(m[1]) + '-' + p2(m[2]);
+  if (!m[4]) return d; let h = +m[4] % 12; if (/p/i.test(m[6])) h += 12; return d + 'T' + p2(h) + ':' + m[5];
+}
+function parseProjects(html, base){
+  const H = String(html || ''), out = [], seen = {};
+  const re = /<a\b([^>]*)href=["']([^"']*\/projects\/(\d+)\/details\/[^"'#?]*)[^"']*["']([^>]*)>([\s\S]*?)<\/a>/gi; let m;
+  while ((m = re.exec(H))) {
+    const id = m[3]; if (seen[id]) continue;
+    let blk = m[5];
+    if (!/\bclass=["'][^"']*\brow\b/i.test(m[1] + m[4])) {   /* a table row / a card around a plain link */
+      const tr = H.lastIndexOf('<tr', m.index), trEnd = H.indexOf('</tr>', m.index);
+      if (tr >= 0 && trEnd > m.index && H.slice(tr, m.index).indexOf('</tr>') < 0) blk = H.slice(tr, trEnd);
+    }
+    const tx = one(textOf(blk));
+    const name = cardField(blk, 'name') || cardField(blk, 'project-name') || one(textOf(m[5])); if (!name || /^(details|view|open|more)$/i.test(name)) continue;
+    seen[id] = 1;
+    const status = cardField(blk, 'status') || ((/\b(bidding closed|bidding open|bidding|awarded|cancell?ed|closed|on hold)\b/i.exec(tx) || [])[1] || '');
+    const loc = cardField(blk, 'location'), lm = /([^,]+),\s*([A-Za-z]{2}|Mississippi|Tennessee|Arkansas|Alabama|Georgia|Kentucky|Missouri|Louisiana)\s*(\d{5})?\s*$/i.exec(loc);
+    const num = cardField(blk, 'number') || cardField(blk, 'project-number') || ((/\b(?:project|bid)\s*(?:no\.?|number|#)\s*:?\s*([A-Z0-9][A-Z0-9\-\/.]{2,30})/i.exec(tx) || [])[1] || '');
+    out.push({ id, url: absUrl(m[2], base), title: name.slice(0, 200), status: status.slice(0, 60), closed: /closed|awarded|cancel|on hold/i.test(status),
+      due: listDue(cardField(blk, 'bid-date') || cardField(blk, 'due') || ((/\bbids?\s*(?:due|date)\s*:?\s*([^|]{6,40})/i.exec(tx) || [])[1] || '')),
+      location: loc.slice(0, 160), city: lm ? s(lm[1]).slice(0, 80) : '', state: lm ? (ST_NAMES[low(lm[2])] || s(lm[2]).toUpperCase().slice(0, 2)) : '',
+      company: cardField(blk, 'company').slice(0, 160), description: (cardField(blk, 'description') || '').slice(0, 600), number: s(num).slice(0, 40) });
+  }
+  let next = ''; const nm = /<a\b[^>]*rel=["']next["'][^>]*href=["']([^"']+)["']|<a\b[^>]*href=["']([^"']+)["'][^>]*rel=["']next["']/i.exec(H);
+  if (nm) next = absUrl(nm[1] || nm[2], base);
+  return { projects: out, next };
+}
+function listUrl(site){ if (s(site.list)) return s(site.list); try { return new URL(site.login).origin + '/projects'; } catch (e) { return ''; } }
+/* GrayCo's open-for-bid projects on one plan room → { state, msg, projects: [{ id, url, title, due, city, state, company, … }], pages } */
+async function listOpen(site, deps){
+  deps = deps || {}; const env = envOf(deps);
+  if (site.kind !== 'repro' && !s(site.list)) return { state: 'none', msg: 'Not a plan room with a project list the CRM can read.', projects: [] };
+  if (!credsOf(site, env)) return { state: 'needs-login', site: site.name, siteKey: site.key, msg: needs(site), projects: [] };
+  deps.sessions = deps.sessions || {};
+  const S = deps.sessions[site.key] || (deps.sessions[site.key] = session(site, deps));
+  if (S.state && S.state !== 'ok') return { state: S.state, site: site.name, siteKey: site.key, msg: S.msg || 'Stopped earlier this run.', projects: [] };
+  if (!S.loggedIn) { const lg = await login(S); S.msg = lg.msg; if (lg.state !== 'ok') return { state: lg.state, site: site.name, siteKey: site.key, msg: lg.msg, projects: [] }; }
+  let url = listUrl(site), origin = ''; try { origin = new URL(url).origin; } catch (e) { return { state: 'error', site: site.name, siteKey: site.key, msg: 'No project list address for ' + site.name + '.', projects: [] }; }
+  const R = await robotsFor(S, origin), out = { state: 'ok', site: site.name, siteKey: site.key, msg: 'Signed in to ' + site.name + ' ✓', projects: [], pages: 0 }, ids = {};
+  for (let pg = 0; pg < 5 && url; pg++) {
+    if (hostOf(url) !== hostOf(origin)) break;
+    if (!R.allows(pathOf(url))) { if (!pg) { out.state = 'robots'; out.msg = site.name + '’s robots.txt keeps its project list off limits — not read.'; } break; }
+    const r = await req(S, url); const w = wallOf(r, S); if (w) { S.state = w.stop && w.state !== 'error' ? w.state : S.state; return Object.assign(out, { state: w.state, msg: w.msg }); }
+    const P = parseProjects(r.text, r.finalUrl || url); out.pages++;
+    let fresh = 0; P.projects.forEach(x => { if (!ids[x.id]) { ids[x.id] = 1; fresh++; out.projects.push(x); } });
+    if (!fresh) break;
+    url = P.next;
+  }
+  out.requests = S.n;
+  return out;
+}
+
 /* ── downloading one file ──────────────────────────────────────────────────── */
 function remoteKey(site, row){ return row.id ? site.key + ':' + s(row.project) + ':' + row.id : site.key + ':' + s(row.url).replace(/[#?].*$/, ''); }
 function haveIt(have, rec){ return arr(have).some(f => f && ((rec.remote && f.remote === rec.remote) || (rec.hash && f.hash === rec.hash) || (rec.name && low(f.name) === low(rec.name) && s(rec.sizeText) && s(f.sizeText) === s(rec.sizeText) && s(f.section) === s(rec.section)))); }
@@ -470,4 +532,4 @@ function canSeeStaff(who, item){
 }
 function visibleFiles(files, who, item){ const ok = canSeeStaff(who, item); return arr(files).filter(f => ok || !isStaffOnly(f)); }
 
-module.exports = { sites, siteFor, status, credsOf, srcOf, fixHint, needs, classify, labelOf, robotsAll, pickup, login, listProject, parseRows, parseLinks, mailLinks, isPlanMail, refOf, matchLead, fromMail, canSeeStaff, visibleFiles, isStaffOnly, scrub, LIM, _t: { session, req, loginBody, passwordForm, sheetOf, addendumOf, fetchOne, normT } };
+module.exports = { listOpen, parseProjects, listUrl, sites, siteFor, status, credsOf, srcOf, fixHint, needs, classify, labelOf, robotsAll, pickup, login, listProject, parseRows, parseLinks, mailLinks, isPlanMail, refOf, matchLead, fromMail, canSeeStaff, visibleFiles, isStaffOnly, scrub, LIM, _t: { session, req, loginBody, passwordForm, sheetOf, addendumOf, fetchOne, normT } };

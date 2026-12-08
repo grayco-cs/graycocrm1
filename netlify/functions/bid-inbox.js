@@ -1789,13 +1789,126 @@ async function planPickRun(ids, opt){
 async function planPickNightly(opt){
   opt = opt || {}; if (env('PLANPICK_OFF') === '1') return { off: true };
   const now = exports._now ? exports._now() : Date.now(), today = ppCentralDay(now), E = await ppEnv(true);   /* patch PPLOGIN: the CRM's logins first */
-  const items = arr(await kvGet(KV)).filter(x => x && x.id && !x.stub && /^(new|imported)$/.test(s(x.status)));
+  let list = null; try { list = await planRoomLeads({ env: E, budgetMs: Math.min(300000, (opt.budgetMs || 780000) / 2) }); } catch (e) { list = { error: s(e && e.message).slice(0, 160) }; }   /* patch PPLOGIN: new projects on the plan rooms first */
+  const fresh = {}; arr(list && list.ids).forEach(id => { fresh[id] = 1; });
+  const items = arr(await kvGet(KV)).filter(x => x && !fresh[x.id]).filter(x => x && x.id && !x.stub && /^(new|imported)$/.test(s(x.status)));
   const due = items.filter(x => { const d = s(x.bidDue).slice(0, 10); if (/^\d{4}-\d{2}-\d{2}$/.test(d)) return d >= today; return now - Date.parse(s(x.receivedAt) || 0) < 45 * 864e5; })
     .filter(x => { const so = ppSiteOf(x, E); return so && PPL().credsOf(so, E); })
     .slice(0, +env('PLANPICK_NIGHTLY_MAX') || 25);
   const r = await planPickRun(due.map(x => x.id), { by: 'Plan pickup (nightly)', budgetMs: opt.budgetMs || 780000, env: E });
-  return Object.assign({ open: due.length }, r);
+  return Object.assign({ open: due.length }, r, list ? { list } : {});
 }
+/* ── patch PPLOGIN (owner 12/8: "they go in the same way BuildingConnected does, we want the texts"): the projects on GrayCo's
+   signed-in plan rooms (their open-for-bid list, _lib/planpick.js listOpen) become bid leads exactly as a BuildingConnected
+   invitation does: one record each → upsert (bid-merge rules: the same project from BC / e-mail / the public watcher joins ONE
+   lead) → afterStore (routing to the estimator, the new-lead alerts and texts with the quiet hours, the 📐 plan room read) → the
+   plan pickup. Same distance rule as the public plan rooms (radiusGate, Lead Inbox ⚙ max miles). Never twice: a project seen
+   before (gc_planpick_list), a lead that already has it (its plan-room link / key — dismissed or archived included: never back), a
+   job already on the bid portal (bsfill dupOf: title + street address, or the same plan-room project link). Runs in the ~5:15 AM
+   plan-room run and once each afternoon (bid-alerts, 1 PM Central hour). PLANPICK_LIST_OFF=1 = off. ── */
+const KV_PPLIST = 'gc_planpick_list';
+const PP_SRC = { MR: 'MR Plan Room', A2H: 'A2H Plan Room', RKA: 'RKA Plan Room', BARGE: 'Barge Plan Room' };
+function ppSrcName(site){ return PP_SRC[site.key] || s(site.name).replace(/\s*\(.*\)\s*$/, '') || 'Plan room'; }
+function ppProjKey(url){ try { const u = new URL(url), m = /\/projects\/(\d+)(\/|$)/.exec(u.pathname); return m ? low(u.hostname).replace(/^www\./, '') + '#' + m[1] : ''; } catch (e) { return ''; } }
+function ppListRecord(site, p){
+  let host = ''; try { host = new URL(p.url).hostname; } catch (e) {}
+  const src = ppSrcName(site);
+  return { id: itemId('pr|' + site.key + '|' + p.id), title: s(p.title).slice(0, 200) || src + ' project ' + p.id, source: src, sourceKind: 'invitation', sourceRef: site.name + ' — GrayCo’s project list',
+    type: /insurance|claim/i.test(s(p.title) + ' ' + s(p.description)) ? 'insurance' : 'commercial', owner: s(p.company), gc: '', address: '', city: s(p.city), state: s(p.state), zip: '',
+    bidDue: s(p.due), preBid: '', trades: [], scope: s(p.description).slice(0, 600), bidNumber: s(p.number), contact: { name: '', email: '', phone: '' }, estValue: null,
+    plansLinks: [{ url: p.url, label: 'Open on ' + src, board: src, host }], files: [], emails: [], emailIds: [], watchKeys: ['pr:' + site.key + ':' + p.id],
+    notes: ['From ' + site.name + ' (GrayCo’s signed-in project list).' + (p.location ? ' Location: ' + p.location + '.' : '')], origin: 'api', addendum: 0, ppProject: { site: site.key, id: s(p.id) } };
+}
+/* a lead that already has this plan-room project (any status: new, imported, dismissed, merged) */
+function ppKnownLead(items, site, p){
+  const wk = 'pr:' + site.key + ':' + p.id, pk = ppProjKey(p.url), id = itemId('pr|' + site.key + '|' + p.id);
+  return arr(items).find(x => x && (x.id === id || arr(x.watchKeys).indexOf(wk) >= 0 || (pk && arr(x.plansLinks).some(l => ppProjKey(s(l && l.url)) === pk)) || (pk && arr(x.gcs).some(g => ppProjKey(s(g && g.link)) === pk)))) || null;
+}
+async function ppPortalJobs(){
+  if (exports._test && exports._test.ppJobs) return arr(await exports._test.ppJobs());
+  try { const r = await (exports._fetch || fetch)(sbUrl() + '/rest/v1/sp_rows?collection=eq.jobs&select=job_id,data&limit=2000', { headers: svcH() }); if (!r.ok) return null; return arr(await r.json()).map(x => Object.assign({ id: s(x && x.job_id) }, (x && x.data) || {})); } catch (e) { return null; }
+}
+function ppOnPortal(jobs, rec, p){
+  const pk = ppProjKey(p.url);
+  const byLink = arr(jobs).find(j => j && !/^(deleted|archived)$/i.test(s(j.status)) && pk && arr(j.plansLinks).some(l => ppProjKey(s(l && (l.url || l))) === pk));
+  if (byLink) return { id: s(byLink.id), title: s(byLink.title), why: 'the same plan-room project' };
+  try { const d = require('./_lib/bsfill.js').dupOf({ title: rec.title, address: [rec.address, rec.city, rec.state].filter(Boolean).join(', ') }, jobs); if (d && d.why !== 'title') return d; } catch (e) {}
+  return null;
+}
+async function ppListRecords(opt){
+  opt = opt || {};
+  const out = { sites: {}, records: [], known: 0, onPortal: 0, tooFar: 0, closed: 0 };
+  if (env('PLANPICK_OFF') === '1' || env('PLANPICK_LIST_OFF') === '1') return Object.assign(out, { off: true });
+  const now = exports._now ? exports._now() : Date.now(), today = ppCentralDay(now), E = opt.env || await ppEnv(true);
+  const sites = PPL().sites(E).filter(st => (st.kind === 'repro' || s(st.list)) && PPL().srcOf(st, E));
+  if (!sites.length) return out;
+  const deps = ppDeps({ env: E, budgetMs: opt.budgetMs || 300000 }); deps.sessions = opt.sessions || {};
+  const items = arr(await kvGet(KV)), seen = Object.assign({}, (await kvGet(KV_PPLIST)) || {}), jobs = await ppPortalJobs(), cand = [];
+  for (const site of sites) {
+    let r; try { r = await PPL().listOpen(site, deps); } catch (e) { r = { state: 'error', msg: s(e && e.message).slice(0, 160), projects: [] }; }
+    const st = out.sites[site.key] = { state: r.state, msg: s(r.msg).slice(0, 200), listed: arr(r.projects).length, fresh: 0 };
+    if (/^(badlogin|captcha|twofa|planholder)$/.test(r.state)) { try { await PPA().notify({ kind: 'site', siteKey: site.key, siteName: site.name, state: r.state, msg: r.msg }, opt.sender); } catch (e) {} }
+    if (r.state !== 'ok') continue;
+    const mine = seen[site.key] = Object.assign({}, seen[site.key] || {});
+    for (const p of arr(r.projects)) {
+      if (mine[p.id]) continue;
+      mine[p.id] = today;
+      if (p.closed || (/^\d{4}-\d{2}-\d{2}/.test(s(p.due)) && s(p.due).slice(0, 10) < today)) { out.closed++; continue; }
+      const rec = ppListRecord(site, p);
+      if (ppKnownLead(items, site, p)) { out.known++; continue; }   /* already a lead (or dismissed / archived: never back) */
+      const pj = jobs ? ppOnPortal(jobs, rec, p) : null; if (pj) { out.onPortal++; continue; }
+      st.fresh++; cand.push(rec);
+    }
+    Object.keys(mine).forEach(k => { if (mine[k] < new Date(now - 400 * 864e5).toISOString().slice(0, 10)) delete mine[k]; });
+  }
+  /* the same distance rule as the public plan rooms */
+  if (cand.length) {
+    let settings = DEFAULT_SETTINGS; try { settings = Object.assign({}, DEFAULT_SETTINGS, (await kvGet(KV_SET)) || {}); } catch (e) {}
+    for (let i = 0; i < cand.length; i += 20) {
+      const g = await radiusGate(cand.slice(i, i + 20).map(r => ({ city: r.city, state: r.state, project_name: r.title, _r: r })), settings);
+      g.leads.forEach(l => out.records.push(l._r)); out.tooFar += g.dropped.length;
+    }
+  }
+  out.save = async () => { await kvCas(KV_PPLIST, v => { v = v && typeof v === 'object' ? v : {}; Object.keys(seen).forEach(k => { if (seen[k] && typeof seen[k] === 'object') v[k] = Object.assign({}, v[k] && typeof v[k] === 'object' ? v[k] : {}, seen[k]); }); return v; }); };
+  return out;
+}
+/* the new leads it made → their plans (planRoomAuto in afterStore takes the first two; the rest here) */
+async function ppListPickup(results, stored, opt){
+  const byId = {}; arr(stored).forEach(x => { if (x && x.id) byId[x.id] = x; });
+  const added = arr(results).filter(r => r && r.action === 'added' && byId[r.id]).map(r => byId[r.id]);
+  const auto = added.filter(it => !it.planRoom && it.status !== 'dismissed' && PRL().autoUrl(it)).slice(0, 2).map(it => it.id);
+  const rest = added.filter(it => auto.indexOf(it.id) < 0 && it.ppProject).map(it => it.id);
+  if (!rest.length) return { n: 0 };
+  return Object.assign({ n: rest.length }, await planPickRun(rest, { by: 'Plan pickup (new plan-room lead)', budgetMs: (opt && opt.budgetMs) || 300000, env: opt && opt.env }));
+}
+async function planRoomLeads(opt){
+  opt = opt || {};
+  const L = await ppListRecords(opt);
+  const out = { sites: L.sites, found: L.records.length, known: L.known, onPortal: L.onPortal, tooFar: L.tooFar, closed: L.closed, added: 0 };
+  if (L.off) return Object.assign(out, { off: true });
+  if (L.records.length) {
+    const results = []; let stored = [];
+    await kvCas(KV, v => { let list = arr(v); results.length = 0; L.records.forEach(r => { const o = upsert(list, r); list = o.items; results.push(o); }); stored = list; return list; });
+    try { out.after = await afterStore(results, stored); } catch (e) { out.afterError = s(e && e.message); }
+    out.added = results.filter(x => x.action === 'added').length; out.merged = results.filter(x => x.action === 'merged' || x.action === 'same').length; out.ids = results.filter(x => x.action === 'added').map(x => x.id);
+    try { out.plans = await ppListPickup(results, stored, opt); } catch (e) { out.plansError = s(e && e.message); }
+  }
+  if (L.save) await L.save();
+  return out;
+}
+/* bid-alerts (every 10 minutes) → once each afternoon, the first run in the 1 PM Central hour */
+async function planRoomLeadsDaily(){
+  if (env('PLANPICK_OFF') === '1' || env('PLANPICK_LIST_OFF') === '1') return { off: true };
+  const now = exports._now ? exports._now() : Date.now();
+  let h = -1; try { h = +new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', hour: 'numeric', hour12: false }).format(new Date(now)) % 24; } catch (e) {}
+  if (h !== 13) return { skipped: 'not 1 PM Central' };
+  const day = ppCentralDay(now); let mine = false;
+  await kvCas(KV_PPLIST, v => { v = v && typeof v === 'object' ? v : {}; if (v._day === day) return undefined; v._day = day; mine = true; return v; });
+  if (!mine) return { skipped: 'done today' };
+  if (await handOff(JSON.stringify({ type: 'planpick.list', by: 'Plan-room project list (afternoon)' }))) return { handedOff: true };
+  return await planRoomLeads({ budgetMs: 20000 });
+}
+
 /* a plan-room e-mail to bids@ → its plan links onto the matching lead, or a question */
 async function planPickMail(mail, results){
   if (env('PLANPICK_OFF') === '1' || !PPL().isPlanMail(mail)) return null;
@@ -2607,6 +2720,7 @@ exports.backgroundHandler = async function(event){
   if (evt && evt.type === 'planroom.auto') { try { const ids = arr(evt.ids).map(s).slice(0, 5), items = arr(await kvGet(KV)).filter(x => x && ids.indexOf(x.id) >= 0); const r = await planRoomAuto(items, { inline: true }); console.log('[bid-inbox] ' + JSON.stringify({ planRoomAuto: r })); return J(200, r); } catch (e) { console.error('[bid-inbox] plan room auto read failed: ' + s(e && e.message)); return J(500, { error: 'plan room auto read failed' }); } }   /* patch PLANROOM */
   if (evt && evt.type === 'planroom.read') { try { const r = await planRoomRun(evt.b || {}, s(evt.by) || 'staff', { budgetMs: 120000 }); if (!r.ok) await prRemember([prKey(evt.b || {})], { state: 'error', why: s(r.error) }); console.log('[bid-inbox] ' + JSON.stringify({ planRoom: prKey(evt.b || {}), ok: !!r.ok })); return J(200, { ok: !!r.ok }); } catch (e) { await prRemember([prKey(evt.b || {})], { state: 'error', why: s(e && e.message).slice(0, 160) }); console.error('[bid-inbox] plan room read failed: ' + s(e && e.message)); return J(500, { error: 'plan room read failed' }); } }   /* patch PLANROOM */
   if (evt && evt.type === 'planpick.run') { try { const r = await planPickRun(arr(evt.ids).map(s).slice(0, 40), { by: s(evt.by) || 'Plan pickup', budgetMs: 780000 }); console.log('[bid-inbox] ' + JSON.stringify({ planPick: r.states, added: r.added })); return J(200, r); } catch (e) { console.error('[bid-inbox] plan pickup failed: ' + s(e && e.message).slice(0, 160)); return J(500, { error: 'plan pickup failed' }); } }   /* patch PLANPICK */
+  if (evt && evt.type === 'planpick.list') { try { const r = await planRoomLeads({ budgetMs: 780000 }); console.log('[bid-inbox] ' + JSON.stringify({ planRoomLeads: { found: r.found, added: r.added, known: r.known } })); return J(200, { ok: true }); } catch (e) { console.error('[bid-inbox] planpick.list ' + s(e && e.message)); return J(200, { ok: false }); } }   /* patch PPLOGIN */
   if (evt && evt.type === 'planpick.nightly') { try { const r = await planPickNightly({ budgetMs: 780000 }); console.log('[bid-inbox] ' + JSON.stringify({ planPickNightly: { open: r.open, checked: r.checked, added: r.added } })); return J(200, r); } catch (e) { console.error('[bid-inbox] nightly plan pickup failed: ' + s(e && e.message).slice(0, 160)); return J(500, { error: 'nightly plan pickup failed' }); } }   /* patch PLANPICK */
   if (evt && evt.type === 'watch.run') { try { const out = await require('./bid-watch.js').runAll({ only: s(evt.source), by: s(evt.by) }); console.log('[bid-inbox] ' + JSON.stringify({ inbox: 'bid watcher', source: s(evt.source) || 'all', ok: !!(out && out.ok !== false) })); return J(200, out); } catch (e) { console.error('[bid-inbox] watcher failed: ' + (e && e.message)); return J(500, { error: 'watcher failed' }); } }
   const t0 = Date.now(), r = await processEvent(evt, { rerun: !!(evt && evt.rerun) });
@@ -2626,4 +2740,5 @@ exports._test.planRoomRun = planRoomRun; exports._test.planRoomAuto = planRoomAu
 exports._test.outcomeOf = outcomeOf; exports._test.logLine = logLine; exports._test.KV_RECV = KV_RECV;   /* patch MAILFIX */
 exports._test.estimateMail = estimateMail; exports._test.forEstimates = forEstimates;   /* patch ESTIN: tests */   /* patch MAILC: tests */
 exports._test.planPickRun = planPickRun; exports._test.planPickNightly = planPickNightly; exports._test.planPickMail = planPickMail; exports._test.KV_PP = KV_PP; exports._test.ppKey = ppKey;   /* patch PLANPICK */
-exports._lib.planPickNightly = planPickNightly;
+exports._lib.planPickNightly = planPickNightly; exports._lib.planRoomLeads = planRoomLeads; exports._lib.planRoomLeadsDaily = planRoomLeadsDaily;   /* patch PPLOGIN */
+exports._test.planRoomLeads = planRoomLeads; exports._test.planRoomLeadsDaily = planRoomLeadsDaily; exports._test.ppListRecord = ppListRecord; exports._test.KV_PPLIST = KV_PPLIST;

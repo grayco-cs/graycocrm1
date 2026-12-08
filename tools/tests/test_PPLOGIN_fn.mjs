@@ -7,6 +7,8 @@
 //   C. bid-inbox ?planpick=1: save / Test sign-in / remove; roles (Owner, Executive, office, PM add + test; only Owners / executives
 //      change or remove; an estimator asks → a To-Do; other staff 403); the password in NO answer, log line, kv row, console line
 //   D. a new plan room from a lead → the pickup runs for that lead and the open leads on it → "📐 Plans in" to the bid's estimator
+//   L. GrayCo's signed-in plan-room project lists → bid leads the BuildingConnected way (one lead, the same alert path, plans pulled;
+//      seen again / from BC / dismissed / already on the bid portal → nothing new; quiet hours; once a day in the afternoon too)
 //   E. the alerts (_lib/ppalert.js): to the right roles, once per event, a plan room's trouble once per day to the Owners, the question
 //      to office + estimators; the estimator only for his own bid; quiet hours / weekends held by the job-message rules (no texts)
 import path from 'path'; import crypto from 'crypto'; import { createRequire } from 'module';
@@ -262,6 +264,83 @@ ok('C21 a sign-in page that is not https on a public host is refused', bad.code 
   const P = { users: USERS, owners: ['owner1@grayco-cs.com'] };
   ok('E11 a held bid (Suggested — waiting) → the Owners + the office, not the suggested estimator', JSON.stringify(PA.recipients({ kind: 'plans', item: { id: 'x', estimatorEmail: 'est1@grayco-cs.com', hold: { state: 'held' } } }, P).sort()) === JSON.stringify(['office1@grayco-cs.com', 'owner1@grayco-cs.com']));
   ok('E12 the estimator who checked for plans himself is not told of his own pull', (await PA.notify({ kind: 'plans', item: { id: 'LI-self', title: 'Self', estimatorEmail: 'est1@grayco-cs.com' }, files: [{ hash: 'zz' }], sheets: 1, specs: 0 }, { email: 'est1@grayco-cs.com' })).to.length === 0);
+}
+
+/* ── L. GrayCo's signed-in plan-room project lists → bid leads, the BuildingConnected way ── */
+{
+  const BA = require(path.join(BUILD, 'netlify/functions/_lib/bid-alerts.js')), BW = require(path.join(BUILD, 'netlify/functions/bid-watch.js'));
+  const mk0 = BA.make, NEW = [];
+  BA.make = d => Object.assign({}, mk0(d), { notifyNew: async (added) => { if ((added || []).length) NEW.push((added || []).map(x => ({ id: x.id, title: x.title, source: x.source, type: x.type, estimatorEmail: x.estimatorEmail || '', hold: !!x.hold }))); return { sent: (added || []).length }; } });
+  const CARDS = {}, LISTED = [];
+  const card = (id, name, due, loc, status) => '<a class="row" href="/projects/' + id + '/details/p-' + id + '"><div class="name">' + name + '</div><div class="bid-date">' + due + '</div><div class="location">' + loc + '</div><div class="company">Acme Owner Co</div>' + (status ? '<div class="status">' + status + '</div>' : '') + '</a>';
+  const pf0 = planFetch;
+  planFetch = async (u, o) => {
+    const url = new URL(String(u)), ck = String(((o || {}).headers || {}).Cookie || '');
+    if (url.hostname === 'nominatim.openstreetmap.org') return jsr(200, /denver/i.test(url.searchParams.get('city') || '') ? [{ lat: '39.74', lon: '-104.99' }] : [{ lat: '35.15', lon: '-90.05' }]);
+    if (url.hostname === 'www.mrplanroom.com' && /session=auth-ok/.test(ck)) {
+      if (url.pathname === '/projects') { LISTED.push(1); return resp(200, '<html><body><h1>Projects</h1>' + Object.values(CARDS).join('') + '<a href="/auth/logout">Log out</a></body></html>'); }
+      const pm = /^\/projects\/(300\d\d)\/(plans|specs|addenda|details)\//.exec(url.pathname);
+      if (pm) return resp(200, pm[2] === 'plans' ? tab(row(6000 + +pm[1].slice(-2), 'A1.01 Floor Plan ' + pm[1] + '.pdf')) : pm[2] === 'details' ? '<html><body><div class="project-name">P</div></body></html>' : tab(''));
+    }
+    return pf0(u, o);
+  };
+  BI._fetch = planFetch;
+  const now0 = BI._now; CLOCK = Date.parse('2026-12-08T16:00:00Z'); BI._now = () => CLOCK;   /* Tue 10 AM Central */
+  const items = () => arr(kv('gc_lead_inbox'));
+  function arr(v){ return Array.isArray(v) ? v : []; }
+  /* a BuildingConnected invitation first (the fixture the plan-room leads are compared with) */
+  const bc = BW._test.bcRecord({ id: 'bcHarbor01', name: 'Harbor Fire Station', location: { city: 'Memphis', state: 'TN' }, dueAt: '2026-12-19T20:00:00Z' });
+  { const results = []; let stored = []; await BI._lib.kvCas('gc_lead_inbox', v => { let l = arr(v); results.length = 0; const o = BI._lib.upsert(l, bc); l = o.items; results.push(o); stored = l; return l; }); await BI._lib.afterStore(results, stored); }
+  const nBc = NEW.length, bcCall = NEW[nBc - 1];
+  CARDS[30001] = card(30001, 'Riverside Clinic Reroof', '12/18/26 2:00pm', 'Memphis, TN');
+  CARDS[30002] = card(30002, 'Old School Gym', '11/01/26', 'Memphis, TN', 'Bidding Closed');
+  CARDS[30003] = card(30003, 'Far Away Depot', '12/20/26', 'Denver, CO');
+  const n0 = POSTS.length;
+  const r1 = await BI._test.planRoomLeads({ budgetMs: 60000 });
+  const lead = items().filter(x => arr(x.watchKeys).includes('pr:MR:30001'));
+  ok('L1 a new project on GrayCo\'s MR project list → ONE bid lead: "MR Plan Room", its bid date / time, the plan-room link, key pr:MR:30001 (closed and 900-mile-away ones skipped)', r1.added === 1 && lead.length === 1 && lead[0].source === 'MR Plan Room' && lead[0].bidDue === '2026-12-18T14:00' && lead[0].city === 'Memphis' && lead[0].plansLinks[0].url === 'https://www.mrplanroom.com/projects/30001/details/p-30001' && r1.closed === 1 && r1.tooFar === 1 && !items().some(x => /Far Away|Old School/.test(x.title)), [r1, lead]);
+  const plCall = NEW[NEW.length - 1];
+  ok('L2 … the same new-lead alert call as a BuildingConnected invitation (one lead, bid type, routed the same way)', NEW.length === nBc + 1 && plCall.length === 1 && bcCall.length === 1 && plCall[0].type === bcCall[0].type && plCall[0].estimatorEmail === bcCall[0].estimatorEmail && plCall[0].hold === bcCall[0].hold, [bcCall, plCall]);
+  const st = kv(BI._test.ppKey(lead[0].id)) || {};
+  const pin = POSTS.slice(n0).filter(p => p.pp.kind === 'plans' && /Riverside Clinic Reroof/.test(p.text));
+  ok('L3 … then its plans are pulled (signed in) and "📐 Plans in for Riverside Clinic Reroof" goes out once', arr(st.files).some(f => /A1\.01 Floor Plan 30001/.test(f.name)) && pin.length === 1, [st, POSTS.slice(n0).map(p => p.text)]);
+  const n1 = items().length, a1 = NEW.length, p1 = POSTS.length;
+  const r2 = await BI._test.planRoomLeads({ budgetMs: 60000 });
+  ok('L4 the list read again → nothing new (no lead, no alert)', r2.added === 0 && items().length === n1 && NEW.length === a1 && POSTS.length === p1, r2);
+  /* the same project from BuildingConnected → one lead */
+  CARDS[30004] = card(30004, 'Harbor Fire Station', '12/19/26 2:00pm', 'Memphis, TN');
+  const r3 = await BI._test.planRoomLeads({ budgetMs: 60000 });
+  const hb = items().filter(x => /Harbor Fire Station/.test(x.title) && x.status !== 'merged');
+  ok('L5 the same project already in from BuildingConnected → still ONE lead (the plan-room link and key join it; no second new-lead alert)', r3.added === 0 && hb.length === 1 && arr(hb[0].watchKeys).includes('pr:MR:30004') && arr(hb[0].watchKeys).includes('bc:bcHarbor01') && NEW.length === a1, [r3, hb.map(x => ({ id: x.id, wk: x.watchKeys, st: x.status }))]);
+  /* dismissed → never back, even when the "seen" list is forgotten */
+  const L0 = items(); L0.find(x => arr(x.watchKeys).includes('pr:MR:30001')).status = 'dismissed'; put('gc_lead_inbox_kv', 'gc_lead_inbox', L0);
+  delete T.gc_lead_inbox_kv[BI._test.KV_PPLIST];
+  const r4 = await BI._test.planRoomLeads({ budgetMs: 60000 });
+  ok('L6 a dismissed plan-room lead never comes back (even with the seen list forgotten): no lead, no alert', r4.added === 0 && items().filter(x => arr(x.watchKeys).includes('pr:MR:30001')).length === 1 && items().find(x => arr(x.watchKeys).includes('pr:MR:30001')).status === 'dismissed' && NEW.length === a1, r4);
+  /* already on the bid portal → no lead */
+  BI._test.ppJobs = async () => [{ id: 'j_lake', title: 'Lakeview Library Roof', status: 'open', plansLinks: [{ url: 'https://www.mrplanroom.com/projects/30006/details/p-30006' }] }];
+  CARDS[30006] = card(30006, 'Lakeview Library Roof', '12/21/26', 'Memphis, TN');
+  const r5 = await BI._test.planRoomLeads({ budgetMs: 60000 });
+  ok('L7 a project already on the bid portal (the same plan-room project) → no second lead', r5.added === 0 && r5.onPortal === 1 && !items().some(x => /Lakeview/.test(x.title)), r5);
+  delete BI._test.ppJobs;
+  /* quiet hours: the ~5:15 AM run finds a new project → the lead is made, its texts wait until 7 AM */
+  CLOCK = Date.parse('2026-12-09T11:15:00Z');
+  CARDS[30007] = card(30007, 'Eastside Senior Center', '12/22/26 10:00am', 'Memphis, TN');
+  const t7 = TEXT.length, p7 = POSTS.length;
+  const r6 = await BI._test.planPickNightly({ budgetMs: 120000 });
+  const tx7 = TEXT.slice(t7);
+  ok('L8 at 5:15 AM (the plan-room run) a new project → its lead and the alerts, with every text held by the quiet hours', r6.list && r6.list.added === 1 && POSTS.slice(p7).some(p => /Eastside Senior Center/.test(p.text)) && tx7.length >= 1 && tx7.every(x => x.held), [r6.list, tx7]);
+  /* the afternoon sweep: once a day, in the 1 PM Central hour */
+  CLOCK = Date.parse('2026-12-09T16:05:00Z'); const d0 = await BI._test.planRoomLeadsDaily();
+  CLOCK = Date.parse('2026-12-09T19:05:00Z'); const d1 = await BI._test.planRoomLeadsDaily(); const d2 = await BI._test.planRoomLeadsDaily();
+  ok('L9 the daytime sweep (bid-alerts every 10 min) reads the lists once a day, in the 1 PM Central hour', /not 1 PM/.test(d0.skipped) && d1 && !d1.skipped && /done today/.test(d2.skipped), [d0, d1, d2]);
+  const ba = require('fs').readFileSync(path.join(BUILD, 'netlify/functions/bid-alerts.js'), 'utf8');
+  ok('L10 … hooked into the existing bid-alerts schedule (no new timer)', /planRoomLeadsDaily/.test(ba));
+  /* the parser alone: a table-row layout and the next page */
+  const P2 = PP.parseProjects('<table><tr><td><a href="/projects/41001/details/x">Hill Park Pavilion</a></td><td>Bid Date: 1/5/27 2:00 PM</td><td>Project #: 2026-118</td></tr></table><a rel="next" href="/projects?page=2">Next</a>', 'https://www.mrplanroom.com/projects');
+  ok('L11 the list parser also reads a table-row layout (name, bid date / time, project #) and the next page link', P2.projects.length === 1 && P2.projects[0].title === 'Hill Park Pavilion' && P2.projects[0].due === '2027-01-05T14:00' && P2.projects[0].number === '2026-118' && P2.next === 'https://www.mrplanroom.com/projects?page=2', P2);
+  ok('L12 the project list was read signed in, politely (robots.txt first)', LISTED.length >= 5 && CALLS.some(c => /mrplanroom\.com\/robots\.txt/.test(c.u)));
+  BA.make = mk0; BI._now = now0; CLOCK = Date.parse('2026-12-08T16:00:00Z');
 }
 
 /* ── C (end). remove; no SQL ── */
