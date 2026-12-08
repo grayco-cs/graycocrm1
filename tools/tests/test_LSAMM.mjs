@@ -4,7 +4,7 @@
 //   1. at call time the Marketing Manager gets nothing; the office gets the "⭐ Rate it in Google LSA" To-Do (the PM joins when assigned; an admin PM does not)
 //   2. rated within 24 h (RATED <code> from the PM / from the office's cell / the CRM button) → the Marketing Manager is never messaged
 //   3. not rated → after 24 h ONE message to the Marketing Manager: redacted (last 4, no customer name / address / e-mail), verdict + comment
-//   4. a turn that lands on a weekend waits for Monday morning (open hours)
+//   4. weekends count (owner 12/8): a turn that lands at night waits for 7 AM Central, any day
 //   5. his replies: RATED works; BAD / junk is refused (read-only, nothing changes); "<code> <name>" assigns an UNASSIGNED lead (logged as by
 //      the Marketing Manager); in the CRM: no bad / good, assign only an unassigned lead, the list is redacted
 //   6. the switch "Marketing Manager gets LSA rating turns" off → nothing goes to him
@@ -147,17 +147,18 @@ const PRIV = /Zelda|Quixote|zelda\.q|12 Elm|555-7\d{3}|9015557\d{3}/;
   SMS.length = 0; T += 3 * H; k = await LR.tick();
   ok(!toPh(MMC).length, 'only once', k);
 
-  console.log('4. a turn on a weekend waits for Monday morning');
+  console.log('4. weekends count (owner 12/8); only the night waits');
   world(); T = FRI16;
   await arrive(lead('LI-m5', 4)); SMS.length = 0;
-  T = FRI16 + 25 * H; k = await LR.tick();   /* Sat 5 PM */
-  ok(!toPh(MMC).length && /open hours/.test(k.waits || ''), 'Saturday: waits', k);
-  T = Date.parse('2026-11-22T20:00:00Z'); k = await LR.tick();   /* Sun 2 PM */
-  ok(!toPh(MMC).length, 'Sunday: waits', k);
-  T = Date.parse('2026-11-23T14:00:00Z'); k = await LR.tick();   /* Mon 8 AM */
-  ok(toPh(MMC).length === 1 && /Verdict: Not marked yet — no PM yet/.test(toPh(MMC)[0].Body) && /To assign it reply [A-Z0-9]{4} <first name>/.test(toPh(MMC)[0].Body), 'Monday 8 AM: sent (unassigned → he may assign it)', toPh(MMC).map(x => x.Body));
+  T = FRI16 + 31 * H; k = await LR.tick();   /* Sat 11 PM */
+  ok(!toPh(MMC).length && /daytime hours/.test(k.waits || ''), 'Saturday 11 PM: waits for the morning', k);
+  T = Date.parse('2026-11-22T12:00:00Z'); k = await LR.tick();   /* Sun 6 AM */
+  ok(!toPh(MMC).length, 'Sunday 6 AM: still waits', k);
+  T = Date.parse('2026-11-22T14:00:00Z'); k = await LR.tick();   /* Sun 8 AM */
+  ok(toPh(MMC).length === 1 && /Verdict: Not marked yet — no PM yet/.test(toPh(MMC)[0].Body) && /To assign it reply [A-Z0-9]{4} <first name>/.test(toPh(MMC)[0].Body), 'Sunday 8 AM: sent on the weekend (unassigned → he may assign it)', toPh(MMC).map(x => x.Body));
 
   console.log('5. his replies');
+  T = Date.parse('2026-11-23T14:00:00Z');   /* Mon 8 AM: the PM's own lead text is a weekday text */
   const c5 = SA._lsaCode('LI-m5'); SMS.length = 0;
   r = await txt(MMC, 'BAD ' + c5 + ' junk call');
   ok(r && r.readOnly && chk('LI-m5') === 'pending' && !item('LI-m5').lsaReason, 'BAD <code> from the Marketing Manager → refused, the lead is unchanged', { r, x: item('LI-m5') });

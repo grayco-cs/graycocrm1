@@ -7,8 +7,8 @@
         "⭐ Rate it in Google LSA" (id LSARATE_<lead>) for the office role + the lead's PM (not when the PM is an admin);
         the GOOD-lead text says "rate it in Google LSA … reply RATED <code>"; the CRM's 📞 Google calls list has
         "⭐ Rated in Google ✓"; a text "RATED <code>" from any staff cell marks it. Admins never get this step;
-     3. not rated after 24 hours → the Marketing Manager's turn (ONE message, in open hours only: a turn that lands on a
-        weekend / night waits for the next open morning — the 📞 Call order hours, default Mon–Fri 7 AM–6 PM Central).
+     3. not rated after 24 hours → the Marketing Manager's turn (ONE message, daytime only, 7 days a week: a turn that
+        lands at night waits for 7 AM Central. Owner 12/8: weekends included — leads sometimes must be rated on a weekend).
         Redacted: call time, service, city, the caller's LAST 4 digits (admin setting "full number" — default off),
         the code, the PM's verdict and comment (scrubbed: no customer name, e-mail, phone, house number). By text to the
         cell on his CRM record when "Marketing Manager gets LSA rating turns" is on, else by e-mail.
@@ -115,10 +115,9 @@ async function staffText(ph, body, who){
 }
 
 /* ── the 24-hour turn (bid-alerts remind, every 10 minutes) ── */
-async function openNow(t){
-  let hours = null; try { hours = await SA()._D.hours(); } catch (e) { hours = null; }
-  if (hours) { try { return require('./callorder.js').isOpen(t, { hours }); } catch (e) {} }
-  const d = new Date(t - 6 * 3600e3), h = d.getUTCHours(), wd = d.getUTCDay(); return wd >= 1 && wd <= 5 && h >= 7 && h < 18;
+async function openNow(t){   /* LSAWKND (owner 12/8): every day incl. weekends, 7 AM–6 PM Central — never at night */
+  let h; try { h = Number(new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', hour: '2-digit', hourCycle: 'h23' }).format(new Date(t))); } catch (e) { h = new Date(t - 6 * 3600e3).getUTCHours(); }
+  return h >= 7 && h < 18;
 }
 async function state(fn){ let out = null; await SA()._D.kvCas(KEY, v => { const st = obj(v); st.turns = obj(st.turns); const t = _D.now();
   Object.keys(st.turns).forEach(k => { if (t - Date.parse(s(st.turns[k].at) || 0) > 30 * 864e5) delete st.turns[k]; }); const r = fn(st); out = st; return r === undefined ? undefined : st; }).catch(() => {}); return out || { turns: {} }; }
@@ -129,7 +128,7 @@ async function tick(){
   out.checked = items.length;
   const due = items.filter(x => { const a = R().arrivedOf(x); return a && t - a >= TURN_MS && t - a < LATE_MS && !isRated(x) && !closedLead(x) && !obj(x.lsaRateTurn).at; });
   out.due = due.length; if (!due.length) return out;
-  if (!(await openNow(t))) return Object.assign(out, { waits: 'open hours (weekend / night → the next open morning)' });
+  if (!(await openNow(t))) return Object.assign(out, { waits: 'daytime hours (night → 7 AM Central, weekends included)' });
   const pp = await SA()._D.people(), mgrs = await managers(pp), c = await cfg(), to = mgrs.length ? 'mm' : 'admins';
   const want = {}; due.forEach(x => { want[s(x.id)] = 1; }); const mine = [];
   await SA()._D.kvCas('gc_lead_inbox', v => { const l = arr(v); mine.length = 0; l.forEach(x => { if (!x || !want[s(x.id)] || obj(x.lsaRateTurn).at || isRated(x)) return; x.lsaRateTurn = { at: new Date(t).toISOString(), to }; mine.push(Object.assign({}, x)); }); return mine.length ? l : undefined; }).catch(() => {});
