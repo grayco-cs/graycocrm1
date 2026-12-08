@@ -295,7 +295,9 @@ const pk = await waitOn(A, () => { const b = document.querySelector('#gcsys-moda
 await shot(A, '03_invite_picker');
 ok('7h → the existing ✉️ Invite picker for that job, the 2 ticked, "✉️ Invite 2 picked", rows show 🏗 bid site / 📎 papers chips', !!pk && pk.c.length === 2 && pk.c.includes('old@example.com') && pk.c.includes('dee@demopaving.test') && /Invite 2 picked/.test(pk.send) && pk.chips && pk.site, pk);
 const h0 = HUB.length;
-await A.ev(() => document.querySelector('#gcsys-modal [data-sys="send"]').click()); await sleep(1500);
+await A.ev(() => document.querySelector('#gcsys-modal [data-sys="send"]').click()); await sleep(500);
+// PORTFORM: the send now asks inline ("Send 2 invite e-mails? [Send] [Cancel]") instead of window.confirm
+await A.ev(() => { const g = document.querySelector('#gcsys-modal [data-sys="invgo"]'); if (g) g.click(); }); await sleep(1500);
 const inv = HUB.slice(h0).filter(h => h.m === 'POST').map(h => JSON.parse(h.body)).find(b => b.op === 'invite');
 ok('7i "✉️ Invite 2 picked" → bid-hub op invite {jobId J1, the 2 e-mails} (the existing invite op — no new e-mail path)', !!inv && inv.jobId === 'J1' && inv.emails.length === 2 && inv.emails.includes('old@example.com') && inv.emails.includes('dee@demopaving.test'), inv);
 

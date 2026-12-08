@@ -200,7 +200,11 @@ async function postedView(who, jobId){
   const pl = await SP.plansOf(job.id).catch(() => []);
   return { ok: true, job: { id: job.id, title: s(job.title), address: s(job.address), due: validDay(job.bidDueDate), dueTime: s(job.bidDueTime), ourDue: validDay(job.ourDue), ourDueTime: s(job.ourDueTime), visibility: job.draft === true ? 'draft' : s(job.visibility) || 'public',
     trades: tradesPicked(job) ? tradeSplit(job.tradesSought) : [], tradesSuggested: tradesPicked(job) ? [] : tradeSplit(job.tradesSought), scope: s(job.scope), specs: s(job.specifications),   /* patch PLANREQ-H */ links: arr(job.plansLinks), files: pl.map(f => ({ name: s(f.name) })), crmFileRefs: arr(job.crmFileRefs),
-    archived: GONE.test(s(job.status)), postedBy: s(job.postedBy), postedAt: s(job.postedAt), crmProjectId: s(job.crmProjectId), crmLeadId: s(job.crmLeadId) } };
+    archived: GONE.test(s(job.status)), postedBy: s(job.postedBy), postedAt: s(job.postedAt), crmProjectId: s(job.crmProjectId), crmLeadId: s(job.crmLeadId),
+    /* patch PORTFORM: the same details 📂 Manage edits — the one "put on the portal" form shows and changes them too (staff only) */
+    projectType: s(job.projectType), ownerGc: s(job.ownerGc), showOwnerGc: job.showOwnerGc === true, questionsDue: validDay(job.questionsDue), startDate: validDay(job.startDate), duration: s(job.duration),
+    bidInstructions: s(job.bidInstructions), siteWalk: job.siteWalk || null, requirements: job.requirements || null, alternates: arr(job.alternates), unitPrices: arr(job.unitPrices), bidForm: arr(job.bidForm),
+    contacts: job.contacts || null, internalNotes: s(job.internalNotes) } };
 }
 async function postjob(who, b){
   const pid = s(b.pid).slice(0, 120), leadId = s(b.leadId).slice(0, 120), estId = s(b.estId).slice(0, 120);
@@ -266,8 +270,13 @@ async function postjob(who, b){
   if (copied.length) rows.push({ collection: 'plans', id: job.id, job_id: job.id, data: { items: pl0.concat(copied) } });
   await SP.upsertRows(rows, who.email);
   if (copied.length || arr(job.plansLinks).length) { try { await SP.notifyPlanRequests(job.id); } catch (e) {} }   /* patch PLANREQ */
-  return { ok: true, jobId: job.id, created: isNew, visibility: vis, files: copied.length, notCopied: failed, role };
+  /* patch PORTFORM: the details the one "put on the portal" form also takes (the same op 📂 Manage → 📝 Details saves) — only what changed */
+  let det = null; if (b.details && typeof b.details === 'object') { const d = { jobId: job.id };
+    PF_KEYS.forEach(k => { if (b.details[k] !== undefined) d[k] = b.details[k]; });
+    if (Object.keys(d).length > 1) { try { det = await details(who, d); } catch (e) { det = { code: 500, error: s(e && e.message) }; } } }
+  return Object.assign({ ok: true, jobId: job.id, created: isNew, visibility: vis, files: copied.length, notCopied: failed, role }, det ? (det.code ? { detailsError: s(det.error) } : { details: arr(det.changed), notice: det.notice }) : {});
 }
+const PF_KEYS = ['projectType', 'ownerGc', 'showOwnerGc', 'questionsDue', 'startDate', 'duration', 'bidInstructions', 'siteWalk', 'requirements', 'alternates', 'unitPrices', 'bidForm', 'contacts', 'internalNotes'];
 async function unpost(who, b){
   const job = await jobRow(b.jobId); if (!job) return { code: 404, error: 'No such bid job.' };
   if (!(await posterRole(who, {}, job))) return { code: 403, error: 'Only an admin, an estimator, or the PM of this job takes it off the bid portal.' };
