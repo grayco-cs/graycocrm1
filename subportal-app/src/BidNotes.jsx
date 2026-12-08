@@ -10,6 +10,7 @@
    no timers. No popups. */
 import React, { useState, useEffect } from 'react';
 import { api } from './auth.js';
+import { curLang } from './i18n.jsx';   // patch BIDES
 
 const C = { amber: '#B45309', amberBg: '#FFFBEB', amberLine: '#F59E0B', text: '#1F2937', text2: '#4B5563', line: '#E5E7EB', green: '#166534', greenBg: '#ECFDF5', red: '#B91C1C', white: '#fff' };
 const S = { jobs: {}, jobAt: {}, mine: null, mineAt: 0, chips: [], subs: new Set(), busy: {} };
@@ -35,7 +36,7 @@ function hookFocus() {
   const again = () => { if (document.visibilityState === 'hidden') return; Object.keys(S.jobs).forEach(id => bnLoadJob(id)); if (S.mine) bnLoadMine(); };
   window.addEventListener('focus', again); document.addEventListener('visibilitychange', again);
 }
-function when(t) { try { return t ? new Date(t).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : ''; } catch (e) { return ''; } }
+function when(t) { try { return t ? new Date(t).toLocaleString(curLang() === 'es' ? 'es-US' : 'en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : ''; } catch (e) { return ''; } }
 const btn = (on) => ({ border: `1px solid ${on ? C.amber : C.line}`, background: on ? C.amberBg : C.white, color: on ? C.amber : C.text, borderRadius: 999, padding: '6px 10px', fontSize: 12, fontWeight: 600, cursor: 'pointer', minHeight: 32, font: 'inherit' });
 const goBtn = { border: 0, background: '#D4A017', color: '#1F2937', borderRadius: 8, padding: '8px 14px', fontWeight: 700, fontSize: 13, cursor: 'pointer', minHeight: 36 };
 const ghostBtn = { border: `1px solid ${C.line}`, background: C.white, color: C.text, borderRadius: 8, padding: '8px 12px', fontWeight: 600, fontSize: 13, cursor: 'pointer', minHeight: 36 };
@@ -45,13 +46,14 @@ function Thread({ list, staff, me, onRetract }) {
   return (
     <div data-bn-thread="1" style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 6 }}>
       {list.map(n => {
-        const who = staff ? (n.from === 'sub' ? 'Sub' : (me && n.by && n.by === me ? 'You' : (n.byName || 'GrayCo'))) : (n.from === 'sub' ? 'You' : 'GrayCo');
+        const es = !staff && curLang() === 'es';   /* patch BIDES: the sub's side in Spanish (the notes themselves are about a bid — never sent to translation) */
+        const who = staff ? (n.from === 'sub' ? 'Sub' : (me && n.by && n.by === me ? 'You' : (n.byName || 'GrayCo'))) : (n.from === 'sub' ? (es ? 'Usted' : 'You') : 'GrayCo');
         return (
           <div key={n.id} data-bn-note={n.id} data-bn-from={n.from} data-bn-retracted={n.retracted ? '1' : undefined}
             style={{ fontSize: 13, lineHeight: 1.45, padding: '6px 10px', borderRadius: 8, background: n.from === 'sub' ? C.greenBg : C.amberBg, borderLeft: `3px solid ${n.from === 'sub' ? '#16A34A' : C.amberLine}`, color: C.text, overflowWrap: 'anywhere' }}>
             <b>{who}:</b>{' '}
-            {n.retracted ? <span style={{ textDecoration: staff ? 'line-through' : 'none', color: C.text2 }}>{staff ? n.text : 'taken back by GrayCo'}</span> : <span style={{ whiteSpace: 'pre-wrap' }}>{n.text}</span>}
-            <span style={{ color: C.text2, fontSize: 11 }}> · {when(n.at)}{n.via === 'email' ? ' · by e-mail' : n.via === 'portal' ? ' · sub portal' : ''}{n.retracted && staff ? ' · retracted' + (n.retractedBy ? ' by ' + n.retractedBy : '') : ''}</span>
+            {n.retracted ? <span style={{ textDecoration: staff ? 'line-through' : 'none', color: C.text2 }}>{staff ? n.text : (es ? 'retirado por GrayCo' : 'taken back by GrayCo')}</span> : <span style={{ whiteSpace: 'pre-wrap' }}>{n.text}</span>}
+            <span style={{ color: C.text2, fontSize: 11 }}> · {when(n.at)}{n.via === 'email' ? (es ? ' · por e-mail' : ' · by e-mail') : n.via === 'portal' ? (es ? ' · portal de subs' : ' · sub portal') : ''}{n.retracted && staff ? ' · retracted' + (n.retractedBy ? ' by ' + n.retractedBy : '') : ''}</span>
             {staff && n.from !== 'sub' && !n.retracted && onRetract && <button type="button" data-bn-retract={n.id} onClick={() => onRetract(n)} style={{ marginLeft: 8, border: 0, background: 'none', color: C.text2, textDecoration: 'underline', cursor: 'pointer', fontSize: 11, padding: 0 }}>↩ Retract</button>}
           </div>
         );

@@ -18,7 +18,10 @@ import logoUrl from './grayco-logo.png';
 import MeasureTool, { MeasureFromPortal, canMeasure } from './Measure.jsx';   // patch MEASURE
 import { BnStaff, BnBadge, BnSubBanner, BnBell } from './BidNotes.jsx';   // patch BIDNOTE
 import { CrmMatches, CrmExtras, applyFill, staffIdOf } from './BsFill.jsx';   // patch BSFILL: the new-job form fills from the CRM, never a second job
+import { setCurLang, curLang, dloc, fmtDate, fmtDateTime, Tx, txOf, tradeName, tradeDict, projectTypeName, useTxStore, useStaticLang, statusName } from './i18n.jsx';   // patch BIDES: Spanish dates, lists and GrayCo's typed words
 import '../../invite-fit.js';   // patch BIDINVITE2: window._gcInviteFit — the same invitee / trade rules as the server and the CRM
+/* patch BIDES: Ls('English', 'Español') — the words of a screen in the language picked (the T dictionary is for the shared ones) */
+const Ls = (en, es) => curLang() === 'es' ? es : en;
 
 /* ============================================================
    TRANSLATIONS — every visible string is keyed
@@ -355,6 +358,10 @@ const T = {
     noDocsYet: 'No documents uploaded yet.',
     allCurrent: 'All documents are current.',
     daysUntilExp: 'days until expiration',
+    /* patch BIDES */ weGC: "We're GC", weSub: "We're a Sub", poShort: "PO", dueOn: "Due", planOne: "plan", planMany: "plans",
+    /* patch BIDES */ grayCoIsThe: "GrayCo is the", downloadBtn: "Download",
+    /* patch BIDES */ andWord: "&",
+    /* patch BIDES */ notesSaved: "Notes saved — subs see them now.", igRecent: "Recent invitees", igNoTrade: "No trade on file", igDnuNote: "in this group marked Do not use — not invited", igBlockedNote: "in this group are not subs (permit office / rental vendor) — not invited", igAlready: "already invited to this job", igNeedName: "Give the group a name.", igNoneSel: "Pick someone first.", igDeleted: "Group deleted (kept in the archive).", igInvited: "invited", igSuppliers: "suppliers", igSubs: "subs", igPick: "Pick several", igPickHint: "all subs, this job’s trades, ⭐ Preferred, recent invitees, your groups", igAllSup: "All suppliers", igAll: "All subs", igJobTrades: "This job’s trades", igPreferred: "Preferred", igClear: "Clear", igEdit: "Rename / edit", igEditHint: "Tick / untick below to add or remove, then", igDelete: "Delete group", igSearch: "Search name, e-mail, trade", igAnyTrade: "Every trade", igNoRecent: "Nobody invited to another bid job in the last 90 days.", igNobody: "Nobody with an e-mail here yet.", igInvitedL: "Invited", igSelected: "selected", igSaveAs: "Save as group", igInvite: "Invite", igConfirm: "Invite {n} {who}?", igConfirm2: "They each get the e-mail now.", igYes: "Yes, send", igDone: "Done", igSending: "Sending…", igSkipped: "Do not use — not sent", igFailed: "not sent (try again)", invRemoved: "Invite removed — the link no longer works.", invCleaned: "invites removed", invCleanBtn: "Remove invites that don’t match this job’s trades", invKeptNoTrade: "kept (no trade on file)", invCleanNone: "Every invite fits this job’s trades.", invCleanQ: "Remove {n} invites?", invCleanHint: "Their links stop working; the records are kept.", invRemove: "remove", no: "No", invArchivedN: "removed", invRemoveQ: "Remove?", invRemoveT: "Remove this invite (the link stops working)", ipAlready: "already invited / bid in on this job", ipBadMail: "Type a full e-mail address.", ipNoneNew: "Nobody new to add.", ipPickOrMail: "Pick someone from the list, or type a full e-mail address.", ipTypeFirst: "Type a company, person, trade or e-mail.", ipSkipped: "already invited — not sent again", ipFailed: "not sent", ipInvited: "invited", ipOnJob: "bid in — on the job", ipPicked: "on the list", ipNoMail: "no e-mail — add one", ipAdd: "Add", ipNoMailHint: "Used for this invite. To keep it, add it on the sub's card in the CRM's Subs.", ipPlaceholder: "Company, person, trade or e-mail", ipAddMail: "Add", ipLoading: "Loading the CRM's subs…", ipNoHit: "No sub matches — keep typing, or type their e-mail.", ipPeople: "people", ipTick: "tick who", ipCan: "to invite", ipSite: "Bid site", ipAllOf: "Invite all", ipSubsWord: "subs", ipWhoTrade: "Who would be invited —", ipTickWho: "tick who to invite", ipNoneTrade: "No subs with this trade in the CRM or on the bid site.", ipAddMailFor: "add an e-mail", ipAddTicked: "Add the ticked", ipAllCo: "All at this company", ipToInvite: "To invite", ipTapInvite: "tap Invite to e-mail them", ipCoOpt: "Company (optional)", ipRemove: "Remove",
   },
   es: {
     brBidding: '✋ Voy a ofertar', brNot: '🚫 No voy a ofertar', brYouBid: '✋ Usted dijo que va a ofertar', brYouNot: '🚫 Usted dijo que no va a ofertar', brAsk: '¿Va a ofertar este trabajo? Le recordamos 3 días antes de la fecha límite y el mismo día.', brChange: 'Cambiar', brOpen: 'Abrir', brDismiss: 'Descartar', brSaved: 'Guardado', brTitle: 'Recordatorios',   /* patch BIDREMIND2 */
@@ -662,6 +669,10 @@ const T = {
     noDocsYet: 'Aún no hay documentos subidos.',
     allCurrent: 'Todos los documentos están vigentes.',
     daysUntilExp: 'días hasta el vencimiento',
+    /* patch BIDES */ weGC: "Somos el GC", weSub: "Somos sub", poShort: "OC", dueOn: "Vence", planOne: "plano", planMany: "planos",
+    /* patch BIDES */ grayCoIsThe: "GrayCo es el", downloadBtn: "Descargar",
+    /* patch BIDES */ andWord: "y",
+    /* patch BIDES */ notesSaved: "Notas guardadas — los subs ya las ven.", igRecent: "Invitados recientes", igNoTrade: "Sin oficio registrado", igDnuNote: "en este grupo marcados No usar — no invitados", igBlockedNote: "en este grupo no son subs (oficina de permisos / renta de equipo) — no invitados", igAlready: "ya invitados a este trabajo", igNeedName: "Póngale nombre al grupo.", igNoneSel: "Primero elija a alguien.", igDeleted: "Grupo eliminado (guardado en el archivo).", igInvited: "invitados", igSuppliers: "proveedores", igSubs: "subs", igPick: "Elegir varios", igPickHint: "todos los subs, los oficios de este trabajo, ⭐ Preferidos, invitados recientes, sus grupos", igAllSup: "Todos los proveedores", igAll: "Todos los subs", igJobTrades: "Oficios de este trabajo", igPreferred: "Preferidos", igClear: "Limpiar", igEdit: "Renombrar / editar", igEditHint: "Marque / desmarque abajo para agregar o quitar, luego", igDelete: "Eliminar grupo", igSearch: "Buscar nombre, e-mail, oficio", igAnyTrade: "Todos los oficios", igNoRecent: "Nadie invitado a otro trabajo en los últimos 90 días.", igNobody: "Todavía no hay nadie con e-mail aquí.", igInvitedL: "Invitado", igSelected: "seleccionados", igSaveAs: "Guardar como grupo", igInvite: "Invitar", igConfirm: "¿Invitar a {n} {who}?", igConfirm2: "Cada uno recibe el e-mail ahora.", igYes: "Sí, enviar", igDone: "Listo", igSending: "Enviando…", igSkipped: "No usar — no enviado", igFailed: "no enviado (intente de nuevo)", invRemoved: "Invitación eliminada — el enlace ya no funciona.", invCleaned: "invitaciones eliminadas", invCleanBtn: "Quitar invitaciones que no coinciden con los oficios de este trabajo", invKeptNoTrade: "conservadas (sin oficio registrado)", invCleanNone: "Todas las invitaciones coinciden con los oficios de este trabajo.", invCleanQ: "¿Quitar {n} invitaciones?", invCleanHint: "Sus enlaces dejan de funcionar; los registros se guardan.", invRemove: "quitar", no: "No", invArchivedN: "eliminadas", invRemoveQ: "¿Quitar?", invRemoveT: "Quitar esta invitación (el enlace deja de funcionar)", ipAlready: "ya invitado / ya ofertó en este trabajo", ipBadMail: "Escriba un e-mail completo.", ipNoneNew: "No hay nadie nuevo que agregar.", ipPickOrMail: "Elija a alguien de la lista o escriba un e-mail completo.", ipTypeFirst: "Escriba una compañía, persona, oficio o e-mail.", ipSkipped: "ya invitado — no se envió de nuevo", ipFailed: "no enviado", ipInvited: "invitado", ipOnJob: "ya ofertó — en el trabajo", ipPicked: "en la lista", ipNoMail: "sin e-mail — agregue uno", ipAdd: "Agregar", ipNoMailHint: "Se usa para esta invitación. Para guardarlo, agréguelo en la ficha del sub en Subs del CRM.", ipPlaceholder: "Compañía, persona, oficio o e-mail", ipAddMail: "Agregar", ipLoading: "Cargando los subs del CRM…", ipNoHit: "Ningún sub coincide — siga escribiendo o escriba su e-mail.", ipPeople: "personas", ipTick: "marque a quién", ipCan: "invitar", ipSite: "Sitio de licitaciones", ipAllOf: "Invitar a todos los de", ipSubsWord: "(subs)", ipWhoTrade: "A quiénes se invitaría —", ipTickWho: "marque a quién invitar", ipNoneTrade: "No hay subs de este oficio en el CRM ni en el sitio de licitaciones.", ipAddMailFor: "agregue un e-mail", ipAddTicked: "Agregar los marcados", ipAllCo: "Todos en esta compañía", ipToInvite: "Por invitar", ipTapInvite: "toque Invitar para enviarles el e-mail", ipCoOpt: "Compañía (opcional)", ipRemove: "Quitar",
   }
 };
 
@@ -817,7 +828,7 @@ function parseMoney(v) {
 }
 async function saveSubDocs(userId, docs) {   /* patch BIDSITEOK: a save that did not go throws (no "saved" when it was not) */
   const ok = await sset(`subdocs:${userId}`, docs);
-  if (!ok) throw new Error(lastSaveError(`subdocs:${userId}`) || 'Not saved. Try again.');
+  if (!ok) throw new Error(lastSaveError(`subdocs:${userId}`) || Ls('Not saved. Try again.', 'No se guardó. Intente de nuevo.'));
 }
 async function loadSubDocs(userId) {
   return (await sget(`subdocs:${userId}`)) || [];
@@ -853,7 +864,7 @@ function TradeChips({ picked, onChange }) {
   return (
     <div data-su="trades" style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
       {list.map(tr => <button key={tr} type="button" data-su-trade={tr} aria-pressed={!!picked[tr]} onClick={() => onChange({ ...picked, [tr]: !picked[tr] })}
-        style={{ border: `1px solid ${picked[tr] ? styles.navy : styles.border}`, background: picked[tr] ? styles.navy : '#fff', color: picked[tr] ? '#fff' : styles.text, borderRadius: 999, padding: '6px 12px', fontSize: 13, fontWeight: 600, cursor: 'pointer' }}>{tr}</button>)}
+        style={{ border: `1px solid ${picked[tr] ? styles.navy : styles.border}`, background: picked[tr] ? styles.navy : '#fff', color: picked[tr] ? '#fff' : styles.text, borderRadius: 999, padding: '6px 12px', fontSize: 13, fontWeight: 600, cursor: 'pointer' }}>{tradeDict(tr) || tr}</button>)}
     </div>
   );
 }
@@ -1107,7 +1118,7 @@ function ChangePasswordModal({ t, user, onPasswordChanged, onClose, mode = 'volu
     const result = await authChangePw(next);
     if (result.error) {
       setBusy(false);
-      showToast('Password update failed: ' + result.error, 'error');
+      showToast(Ls('Password update failed: ', 'No se pudo cambiar la contraseña: ') + result.error, 'error');
       return;
     }
     onPasswordChanged(next);   // parent updates user state (suggestPasswordChange flag cleared server-side by authChangePw)
@@ -1134,7 +1145,7 @@ function ChangePasswordModal({ t, user, onPasswordChanged, onClose, mode = 'volu
 
   const title = mode === 'forced' ? t.mustChangeTitle
               : mode === 'suggestion' ? t.suggestChangeTitle
-              : mode === 'recovery' ? 'Choose a new password'
+              : mode === 'recovery' ? Ls('Choose a new password', 'Elija una contraseña nueva')
               : t.changePassword;
   const hint = mode === 'forced' ? t.mustChangeHint
              : mode === 'suggestion' ? t.suggestChangeHint
@@ -1187,7 +1198,7 @@ function ChangePasswordModal({ t, user, onPasswordChanged, onClose, mode = 'volu
             <Btn variant="ghost" onClick={onClose} disabled={busy}>{t.keepDefaultForNow}</Btn>
           )}
           {(mode === 'voluntary' || mode === 'recovery') && (
-            <Btn variant="ghost" onClick={onClose} disabled={busy}>Cancel</Btn>
+            <Btn variant="ghost" onClick={onClose} disabled={busy}>{t.cancel}</Btn>
           )}
           <Btn icon={Check} onClick={submit} disabled={busy}>{t.changePassword}</Btn>
         </div>
@@ -1238,6 +1249,8 @@ function BidApp() {
   const [authMode, setAuthMode] = useState('login'); // 'login' | 'register'
   const [toast, setToast] = useState(null);
   const t = T[lang];
+  setCurLang(lang);   /* patch BIDES: dates, lists and typed words follow the language picked */
+  useStaticLang(lang);
 
   const showToast = (msg, kind = 'success') => {
     setToast({ msg, kind });
@@ -1277,7 +1290,7 @@ function BidApp() {
       await loadAll(u);
     } catch (e) {
       console.error('Load failed:', e);
-      showToast(e.message || 'Could not load the portal.', 'error');
+      showToast(e.message || Ls('Could not load the portal.', 'No se pudo cargar el portal.'), 'error');
     } finally {
       setLoading(false);
     }
@@ -1585,16 +1598,16 @@ function BidApp() {
                   onClick={() => {
                     const demoSub = users.find(u => u.role === 'sub' && u.approved);
                     if (!demoSub) {
-                      showToast('There is no approved subcontractor to preview yet.', 'error');
+                      showToast(Ls('There is no approved subcontractor to preview yet.', 'Todavía no hay un subcontratista aprobado para ver.'), 'error');
                       return;
                     }
                     setImpersonatedFrom(user);
                     setUser(demoSub);
                     setView('jobs');
                     setActiveJob(null);
-                    showToast(`Previewing portal as ${demoSub.name}.`);
+                    showToast(t === T.es ? `Viendo el portal como ${demoSub.name}.` : `Previewing portal as ${demoSub.name}.`);
                   }}>
-                  View as Sub
+                  {t === T.es ? 'Ver como sub' : 'View as Sub'}
                 </Btn>
               )}
               {!impersonatedFrom && !EMBEDDED && (
@@ -1673,20 +1686,20 @@ function BidApp() {
           }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
               <Eye size={16} />
-              <span>Previewing as subcontractor <strong>{user.name}</strong> ({user.company})</span>
+              <span>{Ls('Previewing as subcontractor', 'Viendo como subcontratista')} <strong>{user.name}</strong> ({user.company})</span>
             </div>
             <button onClick={() => {
               setUser(impersonatedFrom);
               setImpersonatedFrom(null);
               setView('jobs');
               setActiveJob(null);
-              showToast('Returned to admin view.');
+              showToast(Ls('Returned to admin view.', 'De vuelta a la vista de administrador.'));
             }} style={{
               background: styles.navy, color: '#fff', border: 'none',
               padding: '6px 14px', borderRadius: styles.radiusFull,
               fontFamily: 'inherit', fontWeight: 600, fontSize: 12,
               cursor: 'pointer', letterSpacing: '-0.01em',
-            }}>← Return to Admin View</button>
+            }}>{Ls('← Return to Admin View', '← Volver a la vista de administrador')}</button>
           </div>
         )}
 
@@ -1784,8 +1797,8 @@ function BidApp() {
                 <div>{t.licenses}</div>
                 <div style={{ lineHeight: 1.5 }}>
                   {t.bidsEmailedTo}{' '}
-                  <span style={{ color: styles.text }}>the Project Manager listed on the job</span>
-                  {' '}and{' '}
+                  <span style={{ color: styles.text }}>{t === T.es ? 'el Gerente de Proyecto del trabajo' : 'the Project Manager listed on the job'}</span>
+                  {' '}{t === T.es ? 'y' : 'and'}{' '}
                   <a href={`mailto:${COMPANY.officeEmail}`} style={{
                     color: styles.accent, textDecoration: 'none', fontWeight: 600,
                   }}>
@@ -2012,14 +2025,14 @@ function AuthScreen({ t, lang, setLang, mode, setMode, onLogin, showToast }) {
     const result = await authSignIn(form.username.trim(), form.password);
     setBusy(false);
     if (result.error === 'invalid') { setError(t.invalidLogin); setBadPw(true); return; }
-    if (result.error) { setError(result.message || ('Sign in failed: ' + result.error)); return; }
+    if (result.error) { setError(result.message || (Ls('Sign in failed: ', 'No se pudo iniciar sesión: ') + result.error)); return; }
     await saveHeldPapers(result.user, form.username);   /* patch REDFIX */
     onLogin(result.user);
   }
 
   async function handleForgot() {
     setError('');
-    if (!form.username.includes('@')) { setError('Please enter your e-mail address.'); return; }
+    if (!form.username.includes('@')) { setError(Ls('Please enter your e-mail address.', 'Escriba su dirección de e-mail.')); return; }
     setBusy(true);
     const r = await requestPasswordReset(form.username);
     setBusy(false);
@@ -2033,13 +2046,13 @@ function AuthScreen({ t, lang, setLang, mode, setMode, onLogin, showToast }) {
     // Basic required fields
     const tradesList = Object.keys(form.tradesPicked || {}).filter(k => form.tradesPicked[k]).concat(form.trades.split(/[,;\n]+/).map(s => s.trim()).filter(Boolean)).slice(0, 30);
     if (!form.password || !form.name || !form.email || !form.company || !form.phone || !form.businessCity || !form.businessState || !tradesList.length) {
-      setError('Please fill all required fields (marked with *).'); return;
+      setError(Ls('Please fill all required fields (marked with *).', 'Llene todos los campos requeridos (marcados con *).')); return;
     }
     if (!form.email.includes('@')) {
-      setError('Please enter a valid email address.'); return;
+      setError(Ls('Please enter a valid email address.', 'Escriba una dirección de e-mail válida.')); return;
     }
     if (form.password.length < 8) {
-      setError('Password must be at least 8 characters.'); return;
+      setError(Ls('Password must be at least 8 characters.', 'La contraseña debe tener al menos 8 caracteres.')); return;
     }
     const papersDocs = signupDocs(papers, t);   /* patch SIGNUPPAPERS */
     if (papersDocs.missingExp.length) { setError(t.ppExpNeed + papersDocs.missingExp.join(', ')); return; }
@@ -2058,7 +2071,7 @@ function AuthScreen({ t, lang, setLang, mode, setMode, onLogin, showToast }) {
       });
     } catch (e) {
       setBusy(false);
-      setError(e.message || 'Sign up failed.');
+      setError(e.message || Ls('Sign up failed.', 'No se pudo registrar.'));
       return;
     }
     setBusy(false);
@@ -2170,7 +2183,7 @@ function AuthScreen({ t, lang, setLang, mode, setMode, onLogin, showToast }) {
                 {t.signupWithInvite}
               </div>
               <div style={{ fontFamily: styles.fontDisplay, fontSize: 17, fontWeight: 600, color: styles.navy, textTransform: 'uppercase' }}>
-                {inviteInfo.job?.title || 'GrayCo project'}
+                {inviteInfo.job?.title || Ls('GrayCo project', 'Proyecto de GrayCo')}
               </div>
               {inviteInfo.invite.email && (
                 <div style={{ fontSize: 11, color: styles.text2, marginTop: 4 }}>
@@ -2197,7 +2210,7 @@ function AuthScreen({ t, lang, setLang, mode, setMode, onLogin, showToast }) {
           {mode === 'forgot' ? (
             <>
               <div style={{ fontSize: 13, color: styles.text2, marginBottom: 14, lineHeight: 1.5 }}>
-                Enter the e-mail you sign in with. We will send a link to choose a new password.
+                {Ls('Enter the e-mail you sign in with. We will send a link to choose a new password.', 'Escriba el e-mail con el que entra. Le enviaremos un enlace para elegir una contraseña nueva.')}
               </div>
               <Field label={t.loginEmail} required>
                 <input style={inputStyle} type="email" autoComplete="email" value={form.username}
@@ -2217,7 +2230,7 @@ function AuthScreen({ t, lang, setLang, mode, setMode, onLogin, showToast }) {
                   <input style={{ ...inputStyle, paddingRight: 40 }} type={showPw ? 'text' : 'password'} autoComplete="current-password" autoCapitalize="none" autoCorrect="off" spellCheck={false}
                     value={form.password} onChange={e => setForm({ ...form, password: e.target.value })}
                     onKeyDown={e => e.key === 'Enter' && handleLogin()} />
-                  <button type="button" aria-label={showPw ? 'Hide password' : 'Show password'} aria-pressed={showPw} onClick={() => setShowPw(!showPw)} style={{
+                  <button type="button" aria-label={showPw ? (t === T.es ? 'Ocultar contraseña' : 'Hide password') : (t === T.es ? 'Mostrar contraseña' : 'Show password')} aria-pressed={showPw} onClick={() => setShowPw(!showPw)} style={{
                     position: 'absolute', right: 8, top: '50%', transform: 'translateY(-50%)',
                     background: 'transparent', border: 'none', cursor: 'pointer', padding: 6,
                     color: styles.text2,
@@ -2248,9 +2261,9 @@ function AuthScreen({ t, lang, setLang, mode, setMode, onLogin, showToast }) {
               <div style={{ display: 'grid', gridTemplateColumns: '2fr 70px 1fr', gap: 12 }}>
                 <Field label={t.businessCity + ' *'}><input style={inputStyle} data-su="city" value={form.businessCity} onChange={e => setForm({ ...form, businessCity: e.target.value })} /></Field>
                 <Field label={t.businessState + ' *'}><input style={inputStyle} data-su="state" maxLength={2} value={form.businessState} onChange={e => setForm({ ...form, businessState: e.target.value.toUpperCase() })} /></Field>
-                <Field label={t.crewSize || 'Crew size'}><input style={inputStyle} type="number" min="1" data-su="crew" value={form.numEmployees} onChange={e => setForm({ ...form, numEmployees: e.target.value })} /></Field>
+                <Field label={t.crewSize || Ls('Crew size', 'Tamaño de la cuadrilla')}><input style={inputStyle} type="number" min="1" data-su="crew" value={form.numEmployees} onChange={e => setForm({ ...form, numEmployees: e.target.value })} /></Field>
               </div>
-              <Field label={(form.acctType === 'supplier' ? t.materialsTap : (t.tradesTap || 'Your trade(s) — tap all that fit')) + ' *'}>
+              <Field label={(form.acctType === 'supplier' ? t.materialsTap : (t.tradesTap || Ls('Your trade(s) — tap all that fit', 'Su(s) oficio(s) — toque todos los que apliquen'))) + ' *'}>
                 <TradeChips picked={form.tradesPicked || {}} onChange={tp => setForm({ ...form, tradesPicked: tp })} />
                 <input style={{ ...inputStyle, marginTop: 6 }} data-su="tradeOther" placeholder={t.tradeOther || 'Other trade(s) — type them here'} value={form.trades} onChange={e => setForm({ ...form, trades: e.target.value })} />
               </Field>
@@ -2262,13 +2275,13 @@ function AuthScreen({ t, lang, setLang, mode, setMode, onLogin, showToast }) {
                 <div style={{ position: 'relative' }}>
                   <input style={{ ...inputStyle, paddingRight: 40 }} type={showPw ? 'text' : 'password'} data-su="pw" autoComplete="new-password" autoCapitalize="none" autoCorrect="off" spellCheck={false}
                     value={form.password} onChange={e => setForm({ ...form, password: e.target.value })} />
-                  <button type="button" data-su-eye="pw" aria-label="Show password" onClick={() => setShowPw(!showPw)} style={{
+                  <button type="button" data-su-eye="pw" aria-label={t === T.es ? 'Mostrar contraseña' : 'Show password'} onClick={() => setShowPw(!showPw)} style={{
                     position: 'absolute', right: 8, top: '50%', transform: 'translateY(-50%)',
                     background: 'transparent', border: 'none', cursor: 'pointer', padding: 6,
                     color: styles.text2,
                   }}>{showPw ? <EyeOff size={18} /> : <Eye size={18} />}</button>
                 </div>
-                <div style={{ fontSize: 12, color: styles.text2, marginTop: 4 }}>{t.pwTip || 'Tap the eye to check it. You will sign in with this password.'}</div>
+                <div style={{ fontSize: 12, color: styles.text2, marginTop: 4 }}>{t.pwTip || Ls('Tap the eye to check it. You will sign in with this password.', 'Toque el ojo para revisarla. Entrará con esta contraseña.')}</div>
               </Field>
 
               {/* patch SIGNUPPAPERS: the papers, optional — for faster approval */}
@@ -2297,13 +2310,13 @@ function AuthScreen({ t, lang, setLang, mode, setMode, onLogin, showToast }) {
             <button type="button" data-selfreset="1" disabled={busy} onClick={() => { setBadPw(false); handleForgot(); }} style={{
               width: '100%', padding: '12px 14px', marginBottom: 16, borderRadius: 8, border: 'none', cursor: 'pointer',
               background: styles.accent, color: '#fff', fontWeight: 800, fontSize: 14, fontFamily: styles.fontBody,
-            }}>📧 {t.sendReset || 'E-mail me a reset link'}</button>
+            }}>📧 {t.sendReset || Ls('E-mail me a reset link', 'Envíeme un enlace por e-mail')}</button>
           )}
 
           <Btn size="lg" style={{ width: '100%', justifyContent: 'center' }} disabled={busy}
             onClick={mode === 'login' ? handleLogin : mode === 'forgot' ? handleForgot : () => handleRegister(false)}>
             {busy ? <Loader2 size={16} className="spin" /> : null}
-            {mode === 'login' ? t.login : mode === 'forgot' ? 'Send the link' : t.register}
+            {mode === 'login' ? t.login : mode === 'forgot' ? Ls('Send the link', 'Enviar el enlace') : t.register}
           </Btn>
           {mode !== 'register' && (
             <div style={{ textAlign: 'center', marginTop: 14 }}>
@@ -2570,7 +2583,7 @@ function DocPills({ t, job, onPick, compact }) {
       {gs.map(g => g.kind === 'link'
         ? <a key={g.key} data-pill="link" href={g.url} target="_blank" rel="noopener noreferrer" style={pill} onMouseEnter={hov} onMouseLeave={out} onClick={e => e.stopPropagation()}>🔗 {label(g)} ↗</a>
         : <button key={g.key} type="button" data-pill={g.kind === 'addendum' ? 'add' + g.num : g.kind} style={pill} onMouseEnter={hov} onMouseLeave={out}
-            title={(g.files.length + (g.addFiles ? g.addFiles.length : 0)) + ' file(s)'}
+            title={(g.files.length + (g.addFiles ? g.addFiles.length : 0)) + (t === T.es ? ' archivo(s)' : ' file(s)')}
             onClick={e => { if (onPick) { e.stopPropagation(); onPick(g); } }}>
             <Download size={compact ? 12 : 14} /> {label(g)}
           </button>)}
@@ -2589,9 +2602,9 @@ function dueInfo(v, t) {
   if (!d) return { ok: false, text: t.noDueDate || 'No due date', color: styles.text2, date: '' };
   const today = new Date(); today.setHours(12, 0, 0, 0);
   const days = Math.round((d - today) / 864e5);
-  if (days < 0) return { ok: true, days, text: t.overdue, color: styles.red, date: d.toLocaleDateString() };
-  if (days === 0) return { ok: true, days, text: t.dueToday, color: styles.accent, date: d.toLocaleDateString() };
-  return { ok: true, days, text: `${days} ${t.daysLeft}`, color: days <= 3 ? styles.accent : styles.text2, date: d.toLocaleDateString() };
+  if (days < 0) return { ok: true, days, text: t.overdue, color: styles.red, date: fmtDate(d) };
+  if (days === 0) return { ok: true, days, text: t.dueToday, color: styles.accent, date: fmtDate(d) };
+  return { ok: true, days, text: `${days} ${t.daysLeft}`, color: days <= 3 ? styles.accent : styles.text2, date: fmtDate(d) };
 }
 function isArchivedJob(j) { return !!j && (j.status === 'archived' || !!j.archivedAt); }
 /* patch LATEBID: past the sub due date — the server's rule (bid due date + time, Central; no time = the end of that day) */
@@ -2608,13 +2621,14 @@ function jobPastDue(j) {
 function tradeList(v){ return String(v || '').split(/\s*[,;\/]\s*/).map(x => x.trim()).filter(Boolean); }
 function tradeMine(trade, mine){ const a = String(trade).toLowerCase(); return (mine || []).some(m => { const b = String(m || '').toLowerCase().trim(); return b && (a.indexOf(b) > -1 || b.indexOf(a) > -1); }); }
 function JobTrades({ t, job, user, max }) {
+  useTxStore();   // patch BIDES: re-draw when a free-typed trade's Spanish arrives
   const list = tradeList(job.tradesSought); if (!list.length) return null;
   const mine = user && user.role === 'sub' ? (user.trades || []) : [];
   const hit = list.filter(x => tradeMine(x, mine)), shown = max ? list.slice(0, max) : list;
   return (
     <div data-trade-chips="1" style={{ display: 'flex', flexWrap: 'wrap', gap: 4, alignItems: 'center', marginTop: 4 }}>
-      {hit.length > 0 && <span data-your-trade="1" style={{ fontSize: 11, fontWeight: 800, color: '#fff', background: styles.green, padding: '2px 8px', borderRadius: 999 }}>✓ {t.yourTrade || 'Your trade'}: {hit.join(', ')}</span>}
-      {shown.map(x => <span key={x} data-trade-chip={x} style={{ fontSize: 11, fontWeight: 700, padding: '2px 8px', borderRadius: 999, border: `1px solid ${tradeMine(x, mine) ? styles.green : styles.border}`, background: tradeMine(x, mine) ? '#ECFDF5' : '#fff', color: styles.text }}>{x}</span>)}
+      {hit.length > 0 && <span data-your-trade="1" style={{ fontSize: 11, fontWeight: 800, color: '#fff', background: styles.green, padding: '2px 8px', borderRadius: 999 }}>✓ {t.yourTrade || 'Your trade'}: {hit.map(x => tradeName(x, job.id)).join(', ')}</span>}
+      {shown.map(x => <span key={x} data-trade-chip={x} style={{ fontSize: 11, fontWeight: 700, padding: '2px 8px', borderRadius: 999, border: `1px solid ${tradeMine(x, mine) ? styles.green : styles.border}`, background: tradeMine(x, mine) ? '#ECFDF5' : '#fff', color: styles.text }}>{tradeName(x, job.id)}</span>)}
       {max && list.length > max && <span style={{ fontSize: 11, color: styles.text2 }}>+{list.length - max}</span>}
     </div>);
 }
@@ -2651,7 +2665,7 @@ function PoBox({ t, job, isAdmin, setJobs, showToast }) {
   const list = cands || (amb ? (info.cands || []) : []);
   async function search(v) {
     setBusy(true);
-    try { const r = await api('po-cands', { jobId: job.id, q: v }); setCands(r.cands || []); } catch (e) { showToast(e.message || 'Could not load the CRM jobs.', 'error'); }
+    try { const r = await api('po-cands', { jobId: job.id, q: v }); setCands(r.cands || []); } catch (e) { showToast(e.message || Ls('Could not load the CRM jobs.', 'No se pudieron cargar los trabajos del CRM.'), 'error'); }
     setBusy(false);
   }
   async function link(pid) {
@@ -2661,7 +2675,7 @@ function PoBox({ t, job, isAdmin, setJobs, showToast }) {
       if (r && r.job) mergePo(setJobs, [r.job]);
       setOpen(false); setCands(null);
       showToast(`${t.poLinkedToast} ${(r && r.job && r.job.poNumber) || '—'}`);
-    } catch (e) { showToast(e.message || 'Could not link.', 'error'); }
+    } catch (e) { showToast(e.message || Ls('Could not link.', 'No se pudo vincular.'), 'error'); }
     setBusy(false);
   }
   const small = { fontSize: 11, color: styles.text3, marginTop: 4, lineHeight: 1.4 };
@@ -2696,20 +2710,22 @@ function PoBox({ t, job, isAdmin, setJobs, showToast }) {
     </div>);
 }
 function BidDetails({ t, job }) {
+  useTxStore();
   const w = job.siteWalk || {}, r = job.requirements || {}, c = job.contacts || {};
+  const X = v => txOf(v, job.id) || v;   /* patch BIDES: GrayCo's typed words in Spanish when Español is on */
   const req = [r.bond && t.reqBond, r.prevailingWage && t.reqPrevailing, r.certifiedPayroll && t.reqPayroll, r.coi && (t.reqCoi + ([r.coiGl && 'GL ' + r.coiGl, r.coiWc && 'WC ' + r.coiWc, r.coiAuto && 'Auto ' + r.coiAuto].filter(Boolean).length ? ' (' + [r.coiGl && 'GL ' + r.coiGl, r.coiWc && 'WC ' + r.coiWc, r.coiAuto && 'Auto ' + r.coiAuto].filter(Boolean).join(', ') + ')' : '')),
-    r.licenses && (t.reqLicenses + (r.licensesText ? ': ' + r.licensesText : '')), r.mbeWbe && ('MBE / WBE' + (r.mbeWbeText ? ': ' + r.mbeWbeText : ''))].filter(Boolean);
+    r.licenses && (t.reqLicenses + (r.licensesText ? ': ' + X(r.licensesText) : '')), r.mbeWbe && ('MBE / WBE' + (r.mbeWbeText ? ': ' + X(r.mbeWbeText) : ''))].filter(Boolean);
   const rows = [
-    job.projectType && [t.dProjectType, ({ commercial: 'Commercial', multifamily: 'Multifamily', residential: 'Residential', insurance: 'Insurance' })[job.projectType] || job.projectType],
+    job.projectType && [t.dProjectType, projectTypeName(job.projectType)],
     job.ownerGc && [t.dOwnerGc, job.ownerGc],
-    w.date && [t.dSiteWalk, w.date + (w.time ? ' ' + w.time : '') + (w.location ? ' — ' + w.location : '') + (w.mandatory ? ' (' + t.dMandatory + ')' : '')],
-    job.questionsDue && [t.questionsDue, job.questionsDue],
-    (job.startDate || job.duration) && [t.dStart, [job.startDate, job.duration].filter(Boolean).join(' · ')],
+    w.date && [t.dSiteWalk, fmtDate(w.date) + (w.time ? ' ' + w.time : '') + (w.location ? ' — ' + X(w.location) : '') + (w.mandatory ? ' (' + t.dMandatory + ')' : '')],
+    job.questionsDue && [t.questionsDue, fmtDate(job.questionsDue)],
+    (job.startDate || job.duration) && [t.dStart, [job.startDate && fmtDate(job.startDate), job.duration && X(job.duration)].filter(Boolean).join(' · ')],
     req.length && [t.dRequirements, req.join(' · ')],
-    (job.alternates || []).length && [t.dAlternates, (job.alternates || []).join(' · ')],
-    (job.unitPrices || []).length && [t.dUnitPrices, (job.unitPrices || []).join(' · ')],
+    (job.alternates || []).length && [t.dAlternates, (job.alternates || []).map(X).join(' · ')],
+    (job.unitPrices || []).length && [t.dUnitPrices, (job.unitPrices || []).map(X).join(' · ')],
     (c.pmName || c.estName) && [t.dContacts, (c.pmName && c.estName && c.pmName.toLowerCase() === c.estName.toLowerCase())   /* patch PLANREQ-J: one person doing both → once */
-      ? 'PM & ' + t.dEstimator.toLowerCase() + ' ' + c.pmName + [c.pmPhone || c.estPhone, c.pmEmail || c.estEmail].filter(Boolean).map(x => ' · ' + x).join('')
+      ? 'PM ' + (t.andWord || '&') + ' ' + t.dEstimator.toLowerCase() + ' ' + c.pmName + [c.pmPhone || c.estPhone, c.pmEmail || c.estEmail].filter(Boolean).map(x => ' · ' + x).join('')
       : [c.pmName && ('PM ' + c.pmName + [c.pmPhone, c.pmEmail].filter(Boolean).map(x => ' · ' + x).join('')), c.estName && (t.dEstimator + ' ' + c.estName + [c.estPhone, c.estEmail].filter(Boolean).map(x => ' · ' + x).join(''))].filter(Boolean).join(' | ')]
   ].filter(Boolean);
   if (!rows.length && !job.bidInstructions) return null;
@@ -2719,7 +2735,7 @@ function BidDetails({ t, job }) {
       <div data-bid-details="1" style={{ display: 'grid', gridTemplateColumns: 'minmax(110px, max-content) 1fr', gap: '6px 14px', fontSize: 14 }}>
         {rows.map(r => <React.Fragment key={r[0]}><div style={{ color: styles.text2, fontWeight: 700 }}>{r[0]}</div><div data-detail={r[0]}>{r[1]}</div></React.Fragment>)}
       </div>
-      {job.bidInstructions && <div style={{ marginTop: 10 }}><div style={{ color: styles.text2, fontWeight: 700, fontSize: 14 }}>{t.dInstructions}</div><div data-detail-instructions="1" style={{ whiteSpace: 'pre-wrap', lineHeight: 1.5, fontSize: 14 }}>{job.bidInstructions}</div></div>}
+      {job.bidInstructions && <div style={{ marginTop: 10 }}><div style={{ color: styles.text2, fontWeight: 700, fontSize: 14 }}>{t.dInstructions}</div><div data-detail-instructions="1" style={{ whiteSpace: 'pre-wrap', lineHeight: 1.5, fontSize: 14 }}><Tx text={job.bidInstructions} jobId={job.id} /></div></div>}
     </Card>);
 }
 function JobCard({ t, job, user, users, onClick, myBidExists, bidCount }) {
@@ -2801,7 +2817,7 @@ function JobCard({ t, job, user, users, onClick, myBidExists, bidCount }) {
               fontSize: 11, color: styles.text2, fontWeight: 600,
               background: styles.surface, padding: '3px 9px',
               borderRadius: styles.radiusFull, letterSpacing: '-0.005em',
-            }}>PO {job.poNumber}</span>
+            }}>{t.poShort} {job.poNumber}</span>
           )}
           {job.projectId && (
             <span style={{
@@ -2821,7 +2837,7 @@ function JobCard({ t, job, user, users, onClick, myBidExists, bidCount }) {
           border: `1px solid ${styles.accentSoft}`,
         }}>
           <span style={{ fontWeight: 700, color: styles.accentDk }}>
-            {job.grayCoRole === 'sub' ? '🔨 We\'re a Sub' : '🏗️ We\'re GC'}
+            {job.grayCoRole === 'sub' ? '🔨 ' + t.weSub : '🏗️ ' + t.weGC}
           </span>
           {job.tradesSought && <JobTrades t={t} job={job} user={user} max={6} />}
         </div>
@@ -2833,7 +2849,7 @@ function JobCard({ t, job, user, users, onClick, myBidExists, bidCount }) {
         background: dueColor === styles.red ? styles.redSoft : (dueColor === styles.accent ? styles.accentSoft : styles.surface),
         padding: '5px 10px', borderRadius: styles.radiusFull, letterSpacing: '-0.01em',
       }}>
-        <Clock size={12} /> {dueText}{di.ok ? ` · Due ${di.date}` : ''}
+        <Clock size={12} /> {dueText}{di.ok ? ` · ${t.dueOn} ${di.date}` : ''}
       </div>
 
       {(pm || estimator) && (
@@ -2857,7 +2873,7 @@ function JobCard({ t, job, user, users, onClick, myBidExists, bidCount }) {
           display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical',
           overflow: 'hidden', letterSpacing: '-0.01em',
         }}>
-          {job.scope}
+          <Tx text={job.scope} jobId={job.id} noToggle />
         </div>
       )}
 
@@ -2868,7 +2884,7 @@ function JobCard({ t, job, user, users, onClick, myBidExists, bidCount }) {
         fontSize: 12, color: styles.text2, letterSpacing: '-0.01em',
       }}>
         <span>
-          {job.plans?.length || 0} {job.plans?.length === 1 ? 'plan' : 'plans'}
+          {job.plans?.length || 0} {job.plans?.length === 1 ? t.planOne : t.planMany}
           {user.role === 'admin' && ` · ${bidCount} ${bidCount === 1 ? t.bid : t.bids}`}
         </span>
         <span style={{ display: 'flex', alignItems: 'center', gap: 4, color: styles.accent, fontWeight: 600 }}>
@@ -2928,7 +2944,7 @@ function PlanLinkBox({ t, job, showToast, onLink }) {
       </div>}
       <div style={{ fontSize: 12, fontWeight: 700, color: styles.text2, marginBottom: 6 }} data-plans="linkhint">{drive ? (t.linkOr || 'Or paste a Drive / Dropbox link') : (t.linkBig || 'Over 50 MB? Paste a Drive/Dropbox link')}</div>
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-        <input style={{ ...inputStyle, flex: '2 1 220px' }} data-plans="linkurl" placeholder="https://drive.google.com/…  or  https://www.dropbox.com/…" value={url} onChange={e => setUrl(e.target.value)} />
+        <input style={{ ...inputStyle, flex: '2 1 220px' }} data-plans="linkurl" placeholder={Ls('https://drive.google.com/…  or  https://www.dropbox.com/…', 'https://drive.google.com/…  o  https://www.dropbox.com/…')} value={url} onChange={e => setUrl(e.target.value)} />
         <input style={{ ...inputStyle, flex: '1 1 140px' }} data-plans="linklabel" placeholder={t.linkLabelPh || 'Name (e.g. Full plan set)'} value={label} onChange={e => setLabel(e.target.value)} />
         <Btn data-plans="linkadd" onClick={() => { if (add(url, label)) { setUrl(''); setLabel(''); } }}>🔗 {t.linkAddBtn || 'Add plan link'}</Btn>
       </div>
@@ -3145,7 +3161,7 @@ function PlansRequests({ t, job, user, isAdmin, showToast, onAdded, onLink, onAd
   if (reqs === null) return null;
   const mine = reqs.find(q => q.jobId === job.id);
   const mineOpen = !!mine && mine.status !== 'closed' && !mine.closedAt && !mine.notifiedAt;
-  const when = v => { try { return v ? new Date(v).toLocaleDateString() : ''; } catch (e) { return ''; } };
+  const when = v => { try { return v ? new Date(v).toLocaleDateString(dloc()) : ''; } catch (e) { return ''; } };
   const formBox = form && (
     <div data-planreq-form="1" style={{ marginTop: 8, display: 'flex', flexDirection: 'column', gap: 8 }}>
       <div style={{ fontWeight: 700 }}>{t.prWhat}</div>
@@ -3265,7 +3281,7 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
       const r = await api('plans-zip', { jobId: job.id });
       if (w) { try { w.location = r.url; } catch (e) { openFile(r.url, r.name); } } else openFile(r.url, r.name);
       logDownload('All plans (ZIP)');
-    } catch (e) { if (w) { try { w.close(); } catch (x) {} } showToast((e && e.message) || 'Could not make the ZIP', 'error'); }
+    } catch (e) { if (w) { try { w.close(); } catch (x) {} } showToast((e && e.message) || (t === T.es ? 'No se pudo hacer el ZIP' : 'Could not make the ZIP'), 'error'); }
     setZipBusy(false);
   }
 
@@ -3276,7 +3292,7 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
       const hydrated = fullPlans.find(p => p.name === plan.name);
       dataUrl = hydrated?.dataUrl;
     }
-    if (!dataUrl) { showToast('Plan file not available', 'error'); return; }
+    if (!dataUrl) { showToast(t === T.es ? 'El archivo del plano no está disponible' : 'Plan file not available', 'error'); return; }
     openFile(dataUrl, plan.name);
     logDownload(plan.name);  // track for admin activity view
   }
@@ -3326,7 +3342,7 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
     setJobs(jobs.filter(j => j.id !== job.id));
     setBids(bids.filter(b => b.jobId !== job.id));
     onBack();
-    showToast('Job deleted');
+    showToast(Ls('Job deleted', 'Trabajo eliminado'));
   }
 
   function toggleStatus() {
@@ -3355,7 +3371,7 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
   /*DOCPILLS*/ function pickDocs(g) {
     const files = g.files || [], extra = (g.addFiles || []).filter(f => f && f.dataUrl);
     if (!files.length && !extra.length) { const el = document.querySelector(`[data-addendum="${g.num}"]`) || document.getElementById('bid-addenda'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
-    if (files.length && fullPlans === null) { showToast('Plans are still loading — try again in a moment.', 'error'); return; }
+    if (files.length && fullPlans === null) { showToast(t === T.es ? 'Los planos aún están cargando — intente de nuevo en un momento.' : 'Plans are still loading — try again in a moment.', 'error'); return; }
     let i = 0;
     files.forEach(f => setTimeout(() => downloadPlan(f), 450 * i++));
     extra.forEach(f => setTimeout(() => { openFile(f.dataUrl, f.name); logDownload(f.name); }, 450 * i++));
@@ -3375,15 +3391,15 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
 
   function markWon() {
     setJobs(jobs.map(j => j.id === job.id ? { ...j, status: 'won', wonAt: new Date().toISOString() } : j));
-    showToast('Marked WON. Plans are now archived permanently.');
+    showToast(Ls('Marked WON. Plans are now archived permanently.', 'Marcado GANADO. Los planos quedan archivados para siempre.'));
   }
   function markLost() {
     setJobs(jobs.map(j => j.id === job.id ? { ...j, status: 'lost', lostAt: new Date().toISOString() } : j));
-    showToast('Marked LOST.');
+    showToast(Ls('Marked LOST.', 'Marcado PERDIDO.'));
   }
   function reopenJob() {
     setJobs(jobs.map(j => j.id === job.id ? { ...j, status: 'open' } : j));
-    showToast('Job reopened.');
+    showToast(Ls('Job reopened.', 'Trabajo reabierto.'));
   }
 
   /* patch BIDVIS: an admin's "Visible to subs" tick on a plan file, spec / scope file or plan-room link (kept on the job) */
@@ -3420,10 +3436,10 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
     setEditing(true);
   }
   function saveEdit() {
-    if (!editForm.title.trim()) { showToast('Project title is required.', 'error'); return; }
-    if (!editForm.bidDueDate) { showToast('Bid due date is required.', 'error'); return; }
-    if (!editForm.pmId) { showToast('Please select a Project Manager.', 'error'); return; }
-    if (!editForm.estimatorId) { showToast('Please select an Estimator.', 'error'); return; }
+    if (!editForm.title.trim()) { showToast(Ls('Project title is required.', 'El título del proyecto es obligatorio.'), 'error'); return; }
+    if (!editForm.bidDueDate) { showToast(Ls('Bid due date is required.', 'La fecha límite es obligatoria.'), 'error'); return; }
+    if (!editForm.pmId) { showToast(Ls('Please select a Project Manager.', 'Elija un Gerente de Proyecto.'), 'error'); return; }
+    if (!editForm.estimatorId) { showToast(Ls('Please select an Estimator.', 'Elija un Estimador.'), 'error'); return; }
     setJobs(jobs.map(j => j.id === job.id ? {
       ...j,
       title: editForm.title.trim(),
@@ -3450,14 +3466,14 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
       updatedBy: user.name,
     } : j));
     setEditing(false);
-    showToast('Job updated.');
+    showToast(Ls('Job updated.', 'Trabajo actualizado.'));
     refreshPo(setJobs, [job.id]);   /* patch BIDPO: the PO the server matched (a changed address can find the CRM job) */
   }
   function cancelEdit() { setEditing(false); }
 
   // Email the bid to office@grayco-cs.com using the user's mail client
   function emailBidToOffice() {
-    if (!myBid) { showToast('Submit your bid on the portal first, then email.', 'error'); return; }
+    if (!myBid) { showToast(t === T.es ? 'Primero envíe su oferta en el portal y luego por e-mail.' : 'Submit your bid on the portal first, then email.', 'error'); return; }
     const pm = users.find(u => u.id === job.pmId);
     const estimator = users.find(u => u.id === job.estimatorId);
     // Route TO the PM (primary), CC office and estimator so nothing gets missed
@@ -3488,7 +3504,7 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
       myBid.scope ? `Scope included:\n${myBid.scope}\n` : '',
       myBid.notes ? `Notes / exclusions:\n${myBid.notes}\n` : '',
       `--`,
-      `Submitted via GrayCo Subcontractor Portal on ${new Date(myBid.submittedAt).toLocaleString()}`,
+      `Submitted via GrayCo Subcontractor Portal on ${new Date(myBid.submittedAt).toLocaleString(dloc())}`,
       `Job Reference ID: ${job.id}`,
     ].filter(Boolean).join('\n');
     const url = `mailto:${to}?cc=${encodeURIComponent(cc)}&subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(lines)}`;
@@ -3558,7 +3574,7 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
     });
   }
   function bmDone(b, r) { if (r && r.record) { bmPut(r.record); bmSyncEst(r.record); } setBmPick(null); setBmDecl(null); setBmNoteM(n => ({ ...n, [b.id]: bmNote(r) })); showToast((r && r.summary && r.summary.label) || 'Saved'); }
-  async function bmAct(b, body) { try { bmDone(b, await api('bid-parts', { kind: 'bids', id: b.id, ...body })); } catch (e) { setBmNoteM(n => ({ ...n, [b.id]: e.message || 'Not saved' })); showToast(e.message || 'Not saved', 'error'); } }
+  async function bmAct(b, body) { try { bmDone(b, await api('bid-parts', { kind: 'bids', id: b.id, ...body })); } catch (e) { setBmNoteM(n => ({ ...n, [b.id]: e.message || Ls('Not saved', 'No se guardó') })); showToast(e.message || Ls('Not saved', 'No se guardó'), 'error'); } }
   function acceptBid(bid) { setBmDecl(null); if (bmMulti(bid)) setBmPick(bmPick === bid.id ? null : bid.id); else bmAct(bid, { accept: '*' }); }
   function unacceptBid(bid) { bmAct(bid, { reopen: '*' }); }
   function rejectBid(bid) { setBmPick(null); setBmDecl(bmDecl === bid.id ? null : bid.id); }
@@ -3591,7 +3607,7 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
       showToast(t.bidAccepted);
     } catch (err) {
       console.error('acceptBid failed', err);
-      showToast('Could not accept bid: ' + (err?.message || 'unknown error'), 'error');
+      showToast(Ls('Could not accept bid: ', 'No se pudo aceptar la oferta: ') + (err?.message || Ls('unknown error', 'error desconocido')), 'error');
     }
   }
 
@@ -3604,7 +3620,7 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
       ? { ...e, lineItems: e.lineItems.filter(li => li.bidId !== bid.id) }
       : e
     ));
-    showToast('Bid un-accepted.');
+    showToast(Ls('Bid un-accepted.', 'Oferta ya no aceptada.'));
   }
 
   function rejectBidOld(bid) {
@@ -3644,11 +3660,11 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
               letterSpacing: '-0.02em', color: styles.navy, margin: 0,
               display: 'flex', alignItems: 'center', gap: 10,
             }}>
-              <Edit3 size={20} /> Edit Job Details
+              <Edit3 size={20} /> {Ls('Edit Job Details', 'Editar detalles del trabajo')}
             </h2>
             <div style={{ display: 'flex', gap: 8 }}>
-              <Btn size="sm" variant="ghost" onClick={cancelEdit}>Cancel</Btn>
-              <Btn size="sm" icon={Check} onClick={saveEdit}>Save Changes</Btn>
+              <Btn size="sm" variant="ghost" onClick={cancelEdit}>{t.cancel}</Btn>
+              <Btn size="sm" icon={Check} onClick={saveEdit}>{Ls('Save Changes', 'Guardar cambios')}</Btn>
             </div>
           </div>
 
@@ -3821,8 +3837,7 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
             marginTop: 8, padding: 12, background: styles.surface, borderRadius: 8,
             fontSize: 12, color: styles.text2, lineHeight: 1.5,
           }}>
-            <strong>Note:</strong> Plans, scope/spec documents, bids, and activity history are managed separately —
-            they aren't overwritten by this edit. Close this panel to see them.
+            <strong>{Ls('Note:', 'Nota:')}</strong> {Ls('Plans, scope/spec documents, bids, and activity history are managed separately — they aren\'t overwritten by this edit. Close this panel to see them.', 'Los planos, documentos de alcance / especificaciones, ofertas e historial se manejan aparte — esta edición no los cambia. Cierre este panel para verlos.')}
           </div>
         </Card>
       )}
@@ -3843,8 +3858,8 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
 
           <div style={{ display: 'flex', gap: 24, flexWrap: 'wrap', marginBottom: 24, color: styles.text2, fontSize: 14 }}>
             {job.address && <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}><MapPin size={16} /> {job.address}</div>}
-            {job.poNumber && <div data-po-header="1" style={{ display: 'flex', gap: 6, alignItems: 'center' }}><Hash size={16} /> PO {job.poNumber}{isAdmin && job.poSource === 'crm' && <span style={{ fontSize: 11, color: styles.text3 }}>· {t.poFromCrm}</span>}</div>}   {/* patch BIDPO */}
-            <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}><Calendar size={16} /> {dueI.ok ? `Due ${dueI.date}` : dueI.text}</div>
+            {job.poNumber && <div data-po-header="1" style={{ display: 'flex', gap: 6, alignItems: 'center' }}><Hash size={16} /> {t.poShort} {job.poNumber}{isAdmin && job.poSource === 'crm' && <span style={{ fontSize: 11, color: styles.text3 }}>· {t.poFromCrm}</span>}</div>}   {/* patch BIDPO */}
+            <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}><Calendar size={16} /> {dueI.ok ? `${t.dueOn} ${dueI.date}` : dueI.text}</div>
             <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
               <Users size={16} /> {jobBids.length} {jobBids.length === 1 ? t.bid : t.bids}
             </div>
@@ -3876,7 +3891,7 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
                     fontFamily: styles.fontBody, fontSize: 18, fontWeight: 700,
                     color: styles.navy, letterSpacing: '-0.02em', marginTop: 2,
                   }}>
-                    GrayCo is the {job.grayCoRole === 'sub' ? t.roleSub : t.roleGC}
+                    {t.grayCoIsThe} {job.grayCoRole === 'sub' ? t.roleSub : t.roleGC}
                   </div>
                   {job.tradesSought && (
                     <div data-we-bid="1" style={{ fontSize: 13, color: styles.text, marginTop: 8, lineHeight: 1.5 }}>
@@ -3984,14 +3999,14 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
                         <Btn size="sm" icon={Download} onClick={() => {
                           openFile(doc.dataUrl, doc.name);
                           logDownload(doc.name);
-                        }}>Download</Btn>
+                        }}>{t.downloadBtn}</Btn>
                       </div>
                     );
                   })}
                 </div>
               )}
               {job.scope && (
-                <div style={{ whiteSpace: 'pre-wrap', lineHeight: 1.6, color: styles.text }}>{job.scope}</div>
+                <div style={{ whiteSpace: 'pre-wrap', lineHeight: 1.6, color: styles.text }}><Tx text={job.scope} jobId={job.id} /></div>
               )}
             </Card>
           )}
@@ -4021,14 +4036,14 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
                         <Btn size="sm" icon={Download} onClick={() => {
                           openFile(doc.dataUrl, doc.name);
                           logDownload(doc.name);
-                        }}>Download</Btn>
+                        }}>{t.downloadBtn}</Btn>
                       </div>
                     );
                   })}
                 </div>
               )}
               {job.specifications && (
-                <div style={{ whiteSpace: 'pre-wrap', lineHeight: 1.6, color: styles.text }}>{job.specifications}</div>
+                <div style={{ whiteSpace: 'pre-wrap', lineHeight: 1.6, color: styles.text }}><Tx text={job.specifications} jobId={job.id} /></div>
               )}
             </Card>
           )}
@@ -4052,11 +4067,11 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
                       fontSize: 12, fontWeight: 700, borderRadius: styles.radiusFull,
                       letterSpacing: '-0.01em', marginBottom: 8,
                     }}>
-                      🔨 {ts.trade || `Trade ${idx + 1}`}
+                      🔨 {ts.trade ? tradeName(ts.trade, job.id) : `${t.tradeName} ${idx + 1}`}
                     </div>
                     {ts.scope && (
                       <div style={{ whiteSpace: 'pre-wrap', lineHeight: 1.55, fontSize: 14, color: styles.text }}>
-                        {ts.scope}
+                        <Tx text={ts.scope} jobId={job.id} />
                       </div>
                     )}
                     {/* patch PLANREQ-C: the trade's scope files (sorted here by trade when uploaded) */}
@@ -4088,14 +4103,14 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
                   return (
                     <div key={a.num} data-addendum={a.num} style={{ border: `1px solid ${styles.border}`, borderRadius: 10, padding: 14, background: styles.surface }}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-                        <div style={{ fontWeight: 700, fontSize: 15 }}>{t.addendumN}{a.num}{a.title ? ' — ' + a.title : ''}</div>
-                        <div style={{ fontSize: 12, color: styles.text2, display: 'flex', gap: 8, alignItems: 'center' }}>{a.date ? new Date(a.date + 'T12:00:00').toLocaleDateString() : ''}
+                        <div style={{ fontWeight: 700, fontSize: 15 }}>{t.addendumN}{a.num}{a.title ? <> — <Tx text={a.title} jobId={job.id} noToggle /></> : ''}</div>
+                        <div style={{ fontSize: 12, color: styles.text2, display: 'flex', gap: 8, alignItems: 'center' }}>{a.date ? new Date(a.date + 'T12:00:00').toLocaleDateString(dloc()) : ''}
                           {isAdmin && editAdd !== a.num && <Btn size="sm" variant="ghost" data-addedit-open={a.num} onClick={() => setEditAdd(a.num)}>{t.addEdit}</Btn>}</div>
                       </div>
-                      {a.updatedAt && <div data-addupd={a.num} style={{ marginTop: 4, fontSize: 12, fontWeight: 700, color: styles.accent }}>✎ {t.addUpdated} {new Date(a.updatedAt).toLocaleDateString()}</div>}
+                      {a.updatedAt && <div data-addupd={a.num} style={{ marginTop: 4, fontSize: 12, fontWeight: 700, color: styles.accent }}>✎ {t.addUpdated} {new Date(a.updatedAt).toLocaleDateString(dloc())}</div>}
                       {a.dueTo && <div style={{ marginTop: 6, fontSize: 13, fontWeight: 700, color: styles.red }}>⏰ {t.dueChangedTo} {a.dueTo}{a.dueFrom ? ` (${t.wasDue} ${a.dueFrom})` : ''}</div>}
-                      {a.dueTo && job.bidDueDate && a.dueTo !== job.bidDueDate + (job.bidDueTime ? ' ' + job.bidDueTime : '') && <div data-nowdue={a.num} style={{ marginTop: 2, fontSize: 13, fontWeight: 700, color: styles.green }}>📅 {t.nowDue} {job.bidDueDate}{job.bidDueTime ? ' ' + job.bidDueTime : ''}</div>}
-                      {a.text && <div style={{ whiteSpace: 'pre-wrap', lineHeight: 1.55, fontSize: 14, marginTop: 8 }}>{a.text}</div>}
+                      {a.dueTo && job.bidDueDate && a.dueTo !== job.bidDueDate + (job.bidDueTime ? ' ' + job.bidDueTime : '') && <div data-nowdue={a.num} style={{ marginTop: 2, fontSize: 13, fontWeight: 700, color: styles.green }}>📅 {t.nowDue} {fmtDate(job.bidDueDate)}{job.bidDueTime ? ' ' + job.bidDueTime : ''}</div>}
+                      {a.text && <div style={{ whiteSpace: 'pre-wrap', lineHeight: 1.55, fontSize: 14, marginTop: 8 }}><Tx text={a.text} jobId={job.id} /></div>}
                       {(a.files || []).length > 0 && (
                         <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 8 }}>
                           {a.files.map((f, i) => (
@@ -4109,7 +4124,7 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
                       {!isAdmin && (
                         <div style={{ marginTop: 10 }}>
                           {mineAck
-                            ? <Badge color={styles.green}>✓ {t.acknowledged} {new Date(mineAck.at).toLocaleDateString()}</Badge>
+                            ? <Badge color={styles.green}>✓ {t.acknowledged} {new Date(mineAck.at).toLocaleDateString(dloc())}</Badge>
                             : <>{mineAck0 && <div data-reack={a.num} style={{ fontSize: 13, color: styles.red, fontWeight: 600, marginBottom: 6 }}>{t.addReack}</div>}
                               <Btn size="sm" data-ack={a.num} onClick={() => setAcks([...(acks || []).filter(k => k.id !== `${job.id}__a${a.num}__${user.id}`), { id: `${job.id}__a${a.num}__${user.id}`, jobId: job.id, num: a.num, userId: user.id, at: new Date().toISOString() }])}>✍️ {t.acknowledge}{a.num}</Btn></>}
                         </div>
@@ -4125,7 +4140,7 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
                           <summary style={{ cursor: 'pointer' }}>{t.addHistory} ({a.history.length})</summary>
                           {a.history.slice().reverse().map((h, i) => (
                             <div key={i} style={{ borderTop: `1px solid ${styles.border}`, paddingTop: 6, marginTop: 6 }}>
-                              <div><b>{t.addWas} {new Date(h.replacedAt).toLocaleString()}</b> · {h.replacedByName || h.replacedBy} · {(h.changed || []).join(' · ')}</div>
+                              <div><b>{t.addWas} {new Date(h.replacedAt).toLocaleString(dloc())}</b> · {h.replacedByName || h.replacedBy} · {(h.changed || []).join(' · ')}</div>
                               {h.title && <div>{h.title}</div>}
                               {h.dueTo && <div>⏰ {h.dueTo}</div>}
                               {h.text && <div style={{ whiteSpace: 'pre-wrap' }}>{h.text}</div>}
@@ -4148,8 +4163,8 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                 {(messages || []).filter(m => m.jobId === job.id && m.kind === 'update').slice().sort((a, b) => String(b.at).localeCompare(String(a.at))).map(m => (
                   <div key={m.id} data-update={m.postId || m.id} style={{ border: `1px solid ${styles.border}`, borderRadius: 8, padding: 12, background: styles.cream }}>
-                    <div style={{ fontSize: 12, color: styles.text2, marginBottom: 4 }}>{m.senderName} · {new Date(m.at).toLocaleString()}</div>
-                    <div style={{ whiteSpace: 'pre-wrap', lineHeight: 1.5, fontSize: 14 }}>{m.body}</div>
+                    <div style={{ fontSize: 12, color: styles.text2, marginBottom: 4 }}>{m.senderName} · {new Date(m.at).toLocaleString(dloc())}</div>
+                    <div style={{ whiteSpace: 'pre-wrap', lineHeight: 1.5, fontSize: 14 }}><Tx text={m.body} jobId={job.id} /></div>
                   </div>
                 ))}
               </div>
@@ -4162,16 +4177,16 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
             <Card style={{ marginBottom: 16 }} data-notes-card="1">
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
                 <h3 style={{ ...sectionTitleStyle, marginBottom: 0 }}><MessageSquare size={18} /> {t.notes}</h3>
-                {isAdmin && notesEdit === null && <Btn size="sm" variant="secondary" data-notes-edit="1" onClick={() => setNotesEdit(cleanNotes(job.notes))}>✎ {t.editNotes || 'Edit notes'}</Btn>}
+                {isAdmin && notesEdit === null && <Btn size="sm" variant="secondary" data-notes-edit="1" onClick={() => setNotesEdit(cleanNotes(job.notes))}>✎ {t.editNotes || Ls('Edit notes', 'Editar notas')}</Btn>}
               </div>
               {notesEdit === null
-                ? (cleanNotes(job.notes) ? <div data-notes-text="1" style={{ whiteSpace: 'pre-wrap', lineHeight: 1.6, color: styles.text, marginTop: 10 }}>{cleanNotes(job.notes)}</div>
-                  : <div style={{ color: styles.text2, fontSize: 13, marginTop: 10 }}>{t.noNotes || 'No notes yet — subs see what you write here.'}</div>)
+                ? (cleanNotes(job.notes) ? <div data-notes-text="1" style={{ whiteSpace: 'pre-wrap', lineHeight: 1.6, color: styles.text, marginTop: 10 }}><Tx text={cleanNotes(job.notes)} jobId={job.id} /></div>
+                  : <div style={{ color: styles.text2, fontSize: 13, marginTop: 10 }}>{t.noNotes || Ls('No notes yet — subs see what you write here.', 'Todavía no hay notas — los subs ven lo que escriba aquí.')}</div>)
                 : <div style={{ marginTop: 10 }}>
                     <textarea data-notes-input="1" style={{ ...inputStyle, width: '100%', boxSizing: 'border-box', minHeight: 90, resize: 'vertical' }} value={notesEdit} onChange={e => setNotesEdit(e.target.value)} />
                     <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
-                      <Btn size="sm" data-notes-save="1" onClick={() => { const v = notesEdit; setJobs(jobs.map(j => j.id === job.id ? { ...j, notes: v, notesEditedAt: new Date().toISOString(), notesEditedBy: user.name, updatedAt: new Date().toISOString(), updatedBy: user.name } : j)); setNotesEdit(null); showToast(t.notesSaved || 'Notes saved — subs see them now.'); }}>{t.save || 'Save'}</Btn>
-                      <Btn size="sm" variant="ghost" onClick={() => setNotesEdit(null)}>{t.cancel || 'Cancel'}</Btn>
+                      <Btn size="sm" data-notes-save="1" onClick={() => { const v = notesEdit; setJobs(jobs.map(j => j.id === job.id ? { ...j, notes: v, notesEditedAt: new Date().toISOString(), notesEditedBy: user.name, updatedAt: new Date().toISOString(), updatedBy: user.name } : j)); setNotesEdit(null); showToast(t.notesSaved || 'Notes saved — subs see them now.'); }}>{t.save || Ls('Save', 'Guardar')}</Btn>
+                      <Btn size="sm" variant="ghost" onClick={() => setNotesEdit(null)}>{t.cancel || Ls('Cancel', 'Cancelar')}</Btn>
                     </div>
                   </div>}
             </Card>
@@ -4206,7 +4221,7 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
                       <FileText size={20} color={styles.accent} />
                       <div>
                         <div style={{ fontWeight: 600, fontSize: 14 }}>{plan.name}{plan.current && <span data-current="1" style={{ marginLeft: 8, fontSize: 10, fontWeight: 800, background: styles.green, color: '#fff', padding: '2px 7px', borderRadius: 999 }}>{t.currentSet}</span>}</div>
-                        {(plan.version || plan.date) && <div style={{ fontSize: 11, color: styles.text2 }}>{plan.version ? `${t.versionL} ${plan.version}` : ''}{plan.version && plan.date ? ' · ' : ''}{plan.date ? new Date(plan.date + 'T12:00:00').toLocaleDateString() : ''}</div>}
+                        {(plan.version || plan.date) && <div style={{ fontSize: 11, color: styles.text2 }}>{plan.version ? `${t.versionL} ${plan.version}` : ''}{plan.version && plan.date ? ' · ' : ''}{plan.date ? new Date(plan.date + 'T12:00:00').toLocaleDateString(dloc()) : ''}</div>}
                         {plan.category && <div style={{ fontSize: 11, color: styles.accentDk || styles.text2, fontWeight: 700, textTransform: 'uppercase' }}>{plan.category}{(plan.trades || []).length ? ' · ' + plan.trades.join(', ') : ''}</div>}
                         <div style={{ fontSize: 12, color: styles.text2 }}>{(plan.size / 1024).toFixed(0)} KB</div>
                       </div>
@@ -4219,7 +4234,7 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
                           // Pull the plan with its dataUrl (hydrated version)
                           const hydrated = (fullPlans || []).find(p => p.name === plan.name) || plan;
                           if (!hydrated.dataUrl) {
-                            showToast('Plan not yet loaded. Try again in a moment.', 'error');
+                            showToast(t === T.es ? 'El plano aún no ha cargado. Intente de nuevo en un momento.' : 'Plan not yet loaded. Try again in a moment.', 'error');
                             return;
                           }
                           setTakeoffPlan(hydrated);
@@ -4245,9 +4260,9 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
                 {job.plansLinks.map((l, i) => (
                   <div key={l.id || i} data-planlink={i} style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
                   <a href={l.url} target="_blank" rel="noopener noreferrer" style={{ display: 'flex', gap: 8, alignItems: 'center', color: styles.accent, fontWeight: 600, textDecoration: 'none', fontSize: 14 }}>
-                    🔗 {t.openPlans || 'Open plans'} ↗ — {l.label || t.openLink}{l.version ? ` · ${t.versionL} ${l.version}` : ''}{l.date ? ` · ${new Date(l.date + 'T12:00:00').toLocaleDateString()}` : ''}
+                    🔗 {t.openPlans || 'Open plans'} ↗ — {l.label || t.openLink}{l.version ? ` · ${t.versionL} ${l.version}` : ''}{l.date ? ` · ${new Date(l.date + 'T12:00:00').toLocaleDateString(dloc())}` : ''}
                   </a>
-                  {isAdmin && <span data-linkvis={i} style={{ fontSize: 12, fontWeight: 600, color: '#6b7280' }}>{svPlanSet(l) ? '👁 Subs see this plan set' : '🔒 GrayCo only — subs never see plan-room links'}</span>}   {/* patch NOLINKS */}
+                  {isAdmin && <span data-linkvis={i} style={{ fontSize: 12, fontWeight: 600, color: '#6b7280' }}>{svPlanSet(l) ? Ls('👁 Subs see this plan set', '👁 Los subs ven este juego de planos') : Ls('🔒 GrayCo only — subs never see plan-room links', '🔒 Solo GrayCo — los subs nunca ven los enlaces de plan room')}</span>}   {/* patch NOLINKS */}
                   </div>
                 ))}
               </div>
@@ -4264,7 +4279,7 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
           {(isAdmin || isSupplier) && job.suppliersCanQuote !== false && job.materialList && (
             <Card style={{ marginBottom: 16 }}>
               <h3 style={sectionTitleStyle}><ClipboardList size={18} /> {t.materialList}</h3>
-              <div data-material-list="1" style={{ whiteSpace: 'pre-wrap', lineHeight: 1.6 }}>{job.materialList}</div>
+              <div data-material-list="1" style={{ whiteSpace: 'pre-wrap', lineHeight: 1.6 }}><Tx text={job.materialList} jobId={job.id} /></div>
             </Card>
           )}
           {!isAdmin && !isSupplier && <SubMaterials t={t} job={job} user={user} bids={bids} showToast={showToast} />}
@@ -4277,10 +4292,10 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
             <Card data-bids-admin="1">
               <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
                 <h3 style={sectionTitleStyle}><DollarSign size={18} /> {t.bidsReceived} ({jobBids.length})</h3>
-                {bmCan && !bmAdd && <Btn size="sm" variant="ghost" data-bm-addbtn="bids" onClick={() => setBmAdd(true)}>＋ Add a bid we got outside the portal</Btn>}
+                {bmCan && !bmAdd && <Btn size="sm" variant="ghost" data-bm-addbtn="bids" onClick={() => setBmAdd(true)}>{Ls('＋ Add a bid we got outside the portal', '＋ Agregar una oferta recibida fuera del portal')}</Btn>}
               </div>
-              {bmAdd && <BmAddForm kind="bids" job={job} showToast={showToast} onCancel={() => setBmAdd(false)} onSaved={r => { if (r.record) { bmPut(r.record); setBmNoteM(n => ({ ...n, [r.record.id]: bmNote(r) })); } setBmAdd(false); showToast('Bid saved'); }} />}
-              {!jobBids.length && !bmAdd && <div style={{ fontSize: 13, color: styles.text2 }}>No bids yet.</div>}
+              {bmAdd && <BmAddForm kind="bids" job={job} showToast={showToast} onCancel={() => setBmAdd(false)} onSaved={r => { if (r.record) { bmPut(r.record); setBmNoteM(n => ({ ...n, [r.record.id]: bmNote(r) })); } setBmAdd(false); showToast(Ls('Bid saved', 'Oferta guardada')); }} />}
+              {!jobBids.length && !bmAdd && <div style={{ fontSize: 13, color: styles.text2 }}>{Ls('No bids yet.', 'Todavía no hay ofertas.')}</div>}
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                 {jobBids.slice().sort((a, b) => rankAmt(a) - rankAmt(b)).map((b, idx) => (
                   <div key={b.id} data-bid-row={b.id} style={{
@@ -4297,38 +4312,38 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
                             background: idx === 0 ? styles.accent : styles.text3, color: idx === 0 ? styles.navy : '#fff',
                             padding: '3px 8px', borderRadius: styles.radiusFull, letterSpacing: '0.03em',
                           }}>
-                            {idx === 0 ? '1ST' : idx === 1 ? '2ND' : idx === 2 ? '3RD' : `${idx + 1}TH`}
+                            {curLang() === 'es' ? `${idx + 1}.º` : idx === 0 ? '1ST' : idx === 1 ? '2ND' : idx === 2 ? '3RD' : `${idx + 1}TH`}
                           </span>
                           <div style={{ fontWeight: 700, fontSize: 15 }}>{b.userCompany}</div>
                           {b.accepted && !b.partial && <Badge color={styles.green}>✓ {t.accepted}</Badge>}
                           {b.partial && <span data-bid-partial={b.id}><Badge color={styles.green}>✂ {bmLabel(b)}</Badge></span>}
                           {b.rejected && <Badge color={styles.red}>{t.rejected}</Badge>}
-                          {b.late && <span data-latebid={b.id} title={b.lateChangedAt ? 'Changed after the due date' : 'Sent after the due date'}><Badge color="#B45309">⏰ {t.lateBid}</Badge></span>}
+                          {b.late && <span data-latebid={b.id} title={b.lateChangedAt ? Ls('Changed after the due date', 'Cambiada después de la fecha límite') : Ls('Sent after the due date', 'Enviada después de la fecha límite')}><Badge color="#B45309">⏰ {t.lateBid}</Badge></span>}
                         </div>
-                        <div style={{ fontSize: 12, color: styles.text2 }}>{b.userName} • {new Date(b.submittedAt).toLocaleString()}</div>
+                        <div style={{ fontSize: 12, color: styles.text2 }}>{b.userName} • {new Date(b.submittedAt).toLocaleString(dloc())}</div>
                       </div>
                       <div style={{
                         fontFamily: styles.fontDisplay, fontSize: 22, fontWeight: 700, color: styles.accent,
-                      }}>{b.partial ? <span data-bid-acc={b.id}>${(Number(b.acceptedAmount) || 0).toLocaleString()} <span style={{ fontSize: 13, color: styles.text2, fontWeight: 500 }}>of ${(Number(b.amount) || 0).toLocaleString()}</span></span> : b.amountUnread ? <span data-bid-noamt={b.id} style={{ fontSize: 14, color: '#B45309' }}>{b.docs && b.docs.length ? '❓ amount not found — open the file' : '❓ amount not stated'}</span> : <span>{'$' + (Number(b.amount) || 0).toLocaleString()}{b.basis ? <span data-bid-basis={b.id} style={{ fontSize: 13, color: styles.text2, fontWeight: 600 }}> {b.basis}</span> : null}</span>}</div>
+                      }}>{b.partial ? <span data-bid-acc={b.id}>${(Number(b.acceptedAmount) || 0).toLocaleString()} <span style={{ fontSize: 13, color: styles.text2, fontWeight: 500 }}>{Ls('of', 'de')} ${(Number(b.amount) || 0).toLocaleString()}</span></span> : b.amountUnread ? <span data-bid-noamt={b.id} style={{ fontSize: 14, color: '#B45309' }}>{b.docs && b.docs.length ? Ls('❓ amount not found — open the file', '❓ monto no encontrado — abra el archivo') : Ls('❓ amount not stated', '❓ monto no indicado')}</span> : <span>{'$' + (Number(b.amount) || 0).toLocaleString()}{b.basis ? <span data-bid-basis={b.id} style={{ fontSize: 13, color: styles.text2, fontWeight: 600 }}> {b.basis}</span> : null}</span>}</div>
                     </div>
                     <BmManualTag kind="bids" rec={b} onRecord={bmPut} />
                     {b.source === 'manual' && <MbTools rec={b} job={job} users={users} me={user.name || user.email} canEnter={bmCan} onPut={bmPut} onGone={rec => setBids(list => list.filter(x => x.id !== rec.id))} showToast={showToast} noTag />}   {/* patch MANUALBID: ✎ Edit / 🗄 Withdraw / History */}
-                    {b.trade && b.source === 'manual' && <div style={{ fontSize: 12, color: styles.text2, marginTop: 4 }}>Trade: {b.trade}{b.validUntil ? ' · valid until ' + b.validUntil : ''}</div>}
-                    {b.source === 'email' && <div data-bid-email={b.id} style={{ fontSize: 12, marginTop: 4, color: styles.text2 }}>{emailBidTag(b)}{b.amountUnread ? ' · the amount was not found in the e-mail — open the file' : ''}</div>}   {/* patch BIDSITEOK */}
+                    {b.trade && b.source === 'manual' && <div style={{ fontSize: 12, color: styles.text2, marginTop: 4 }}>{Ls('Trade', 'Oficio')}: {tradeDict(b.trade) || b.trade}{b.validUntil ? Ls(' · valid until ', ' · válida hasta ') + b.validUntil : ''}</div>}
+                    {b.source === 'email' && <div data-bid-email={b.id} style={{ fontSize: 12, marginTop: 4, color: styles.text2 }}>{emailBidTag(b)}{b.amountUnread ? Ls(' · the amount was not found in the e-mail — open the file', ' · no se encontró el monto en el e-mail — abra el archivo') : ''}</div>}   {/* patch BIDSITEOK */}
                     {b.source === 'email' && b.quote && <MqQuote b={b} onPut={bmPut} showToast={showToast} />}   {/* patch MAILQUOTE */}
-                    {b.inclusions && <div data-bid-inc={b.id} style={{ fontSize: 13, marginTop: 4, color: styles.text2 }}><strong>Included:</strong> {b.inclusions}</div>}
-                    {b.exclusions && <div style={{ fontSize: 13, marginTop: 4, color: styles.text2 }}><strong>Excluded:</strong> {b.exclusions}</div>}
+                    {b.inclusions && <div data-bid-inc={b.id} style={{ fontSize: 13, marginTop: 4, color: styles.text2 }}><strong>{Ls('Included:', 'Incluye:')}</strong> {b.inclusions}</div>}
+                    {b.exclusions && <div style={{ fontSize: 13, marginTop: 4, color: styles.text2 }}><strong>{Ls('Excluded:', 'Excluye:')}</strong> {b.exclusions}</div>}
                     <BmPartsList rec={b} />
                     {bmPick === b.id && <BmPicker kind="bids" rec={b} onCancel={() => setBmPick(null)} onDone={r => bmDone(b, r)} />}
                     {bmDecl === b.id && <BmDecline kind="bids" rec={b} onCancel={() => setBmDecl(null)} onDone={r => bmDone(b, r)} />}
                     {bmNoteM[b.id] && <div data-bm-note={b.id} style={{ fontSize: 12, color: styles.text2, marginTop: 6 }}>{bmNoteM[b.id]}</div>}
-                    {b.scope && !(b.source === 'email' && b.quote) && <div style={{ fontSize: 13, marginTop: 8 }}><strong>Scope:</strong> {b.scope}</div>}
-                    {b.notes && <div style={{ fontSize: 13, marginTop: 4, color: styles.text2 }}><strong>Notes:</strong> {b.notes}</div>}
-                    {(b.takeoff || []).length > 0 && <div data-bid-tk={b.id} style={{ fontSize: 13, marginTop: 4, color: styles.text2 }}><strong>📐 Takeoff:</strong> {b.takeoff.map(r => `${r.name} ${Number(r.qty).toLocaleString('en-US')} ${r.unit}`).join(' · ')}</div>}
+                    {b.scope && !(b.source === 'email' && b.quote) && <div style={{ fontSize: 13, marginTop: 8 }}><strong>{Ls('Scope:', 'Alcance:')}</strong> {b.scope}</div>}
+                    {b.notes && <div style={{ fontSize: 13, marginTop: 4, color: styles.text2 }}><strong>{Ls('Notes:', 'Notas:')}</strong> {b.notes}</div>}
+                    {(b.takeoff || []).length > 0 && <div data-bid-tk={b.id} style={{ fontSize: 13, marginTop: 4, color: styles.text2 }}><strong>{Ls('📐 Takeoff:', '📐 Medición:')}</strong> {b.takeoff.map(r => `${r.name} ${Number(r.qty).toLocaleString('en-US')} ${r.unit}`).join(' · ')}</div>}
                     {b.docs && b.docs.length > 0 && (
                       <div style={{ marginTop: 8, display: 'flex', flexDirection: 'column', gap: 4 }}>
                         <div style={{ fontSize: 11, fontWeight: 700, color: styles.text2, letterSpacing: '-0.005em' }}>
-                          Attached bid documents:
+                          {Ls('Attached bid documents:', 'Documentos adjuntos a la oferta:')}
                         </div>
                         {b.docs.map(doc => (
                           <a key={doc.id} href={doc.dataUrl} download={doc.name} target="_blank" rel="noopener"
@@ -4353,7 +4368,7 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
                         background: '#DCFCE7', padding: '6px 10px', borderRadius: 6,
                         display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 600,
                       }}>
-                        <Check size={13} /> Accepted by {b.acceptedBy} · {new Date(b.acceptedAt).toLocaleString()}
+                        <Check size={13} /> {Ls('Accepted by', 'Aceptada por')} {b.acceptedBy} · {new Date(b.acceptedAt).toLocaleString(dloc())}
                       </div>
                     )}
                     {b.rejected && b.rejectedBy && (
@@ -4362,12 +4377,12 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
                         background: '#FEE2E2', padding: '6px 10px', borderRadius: 6,
                         display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 600,
                       }}>
-                        <X size={13} /> Rejected by {b.rejectedBy} · {new Date(b.rejectedAt).toLocaleString()}
+                        <X size={13} /> {Ls('Rejected by', 'Rechazada por')} {b.rejectedBy} · {new Date(b.rejectedAt).toLocaleString(dloc())}
                       </div>
                     )}
 
                     {bmCan && <div style={{ marginTop: 10, display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                      {b.partial && <Btn size="sm" variant="success" data-bid-more={b.id} onClick={() => setBmPick(bmPick === b.id ? null : b.id)}>Accept more / change</Btn>}
+                      {b.partial && <Btn size="sm" variant="success" data-bid-more={b.id} onClick={() => setBmPick(bmPick === b.id ? null : b.id)}>{Ls('Accept more / change', 'Aceptar más / cambiar')}</Btn>}
                       {!b.accepted && !b.rejected && (
                         <>
                           <Btn size="sm" variant="success" icon={Check} onClick={() => acceptBid(b)}>
@@ -4395,7 +4410,7 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
               {jobBids.some(b => b.accepted) && (
                 <div style={{ marginTop: 14, paddingTop: 14, borderTop: `1px solid ${styles.border}`, display: 'flex', gap: 8 }}>
                   <Btn size="md" icon={TrendingUp} onClick={() => setView('estimating')}>
-                    Open Estimate Builder →
+                    {Ls('Open Estimate Builder →', 'Abrir el creador de estimados →')}
                   </Btn>
                 </div>
               )}
@@ -4441,7 +4456,7 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
                   background: '#DBEAFE', padding: '8px 12px', borderRadius: 4,
                   fontSize: 12, color: styles.blue, marginBottom: 12, fontWeight: 600,
                 }}>
-                  ${(Number(myBid.amount) || 0).toLocaleString()} submitted {new Date(myBid.submittedAt).toLocaleDateString()}
+                  ${(Number(myBid.amount) || 0).toLocaleString()} {t === T.es ? 'enviada el' : 'submitted'} {new Date(myBid.submittedAt).toLocaleDateString(dloc())}
                 </div>
               )}
               {myBid && myBid.accept && myBid.accept.state !== 'open' && (   /* patch BIDMANUAL: which parts GrayCo accepted */
@@ -4461,7 +4476,7 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
                   <div style={{ fontSize: 12, fontWeight: 700, color: styles.text2, marginBottom: 6 }}>{t.bidFormLines}</div>
                   {(job.bidForm || []).map(x => (
                     <div key={x.id} data-bidline={x.id} style={{ display: 'flex', gap: 6, alignItems: 'center', marginBottom: 6, flexWrap: 'wrap' }}>
-                      <span style={{ flex: '1 1 140px', fontSize: 13 }}>{x.item}{x.trade ? <span style={{ color: styles.text2 }}> · {x.trade}</span> : null}{x.unit ? <span style={{ color: styles.text2 }}> ({x.unit})</span> : null}</span>
+                      <span style={{ flex: '1 1 140px', fontSize: 13 }}>{x.item}{x.trade ? <span style={{ color: styles.text2 }}> · {tradeDict(x.trade) || x.trade}</span> : null}{x.unit ? <span style={{ color: styles.text2 }}> ({x.unit})</span> : null}</span>
                       <input type="text" inputMode="decimal" placeholder="$" data-bidline-amount={x.id} value={(bidLines[x.id] || {}).amount || ''} onChange={e => setBidLines({ ...bidLines, [x.id]: { ...(bidLines[x.id] || {}), amount: e.target.value } })} style={{ ...inputStyle, width: 110, padding: '6px 8px' }} />
                     </div>))}
                 </div>)}
@@ -4548,7 +4563,7 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
                         fontFamily: styles.fontDisplay, fontSize: 26, fontWeight: 700, color: styles.navy,
                         display: 'flex', alignItems: 'baseline', gap: 6,
                       }}>
-                        {myRank === 1 ? '1st' : myRank === 2 ? '2nd' : myRank === 3 ? '3rd' : `${myRank}th`}
+                        {t === T.es ? `${myRank}.º` : myRank === 1 ? '1st' : myRank === 2 ? '2nd' : myRank === 3 ? '3rd' : `${myRank}th`}
                         {sharing === 'full' && (
                           <span style={{ fontSize: 13, color: styles.text2, fontWeight: 500 }}>
                             {t.placeOf} {sortedBids.length} {t.totalBids}
@@ -4556,7 +4571,7 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
                         )}
                       </div>
                       <div style={{ fontSize: 12, color: styles.text2, marginTop: 4 }}>
-                        Your bid: <strong>${myBid.amount.toLocaleString()}</strong>
+                        {t === T.es ? 'Su oferta:' : 'Your bid:'} <strong>${myBid.amount.toLocaleString()}</strong>
                       </div>
                     </div>
 
@@ -4567,7 +4582,7 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
                           fontSize: 11, fontWeight: 600, color: styles.text2,
                           letterSpacing: '-0.005em', marginBottom: 4,
                         }}>
-                          All bid amounts (low to high):
+                          {t === T.es ? 'Todos los montos ofertados (de menor a mayor):' : 'All bid amounts (low to high):'}
                         </div>
                         {sortedBids.map((b, i) => {
                           const isMe = b.id === myBid.id;
@@ -4578,7 +4593,7 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
                               background: isMe ? '#FFFBEB' : 'transparent',
                               fontWeight: isMe ? 600 : 400,
                             }}>
-                              <span>{i + 1}. {isMe ? `${b.userCompany} (you)` : `Bid #${i + 1}`}</span>
+                              <span>{i + 1}. {isMe ? `${b.userCompany} (${t === T.es ? 'usted' : 'you'})` : `${t === T.es ? 'Oferta' : 'Bid'} #${i + 1}`}</span>
                               <span>${b.amount.toLocaleString()}</span>
                             </div>
                           );
@@ -4591,8 +4606,8 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
                       fontStyle: 'italic',
                     }}>
                       {sharing === 'full'
-                        ? 'Competitor company names are kept confidential.'
-                        : 'Other bid details are kept confidential.'}
+                        ? (t === T.es ? 'Los nombres de las otras compañías son confidenciales.' : 'Competitor company names are kept confidential.')
+                        : (t === T.es ? 'Los demás detalles de las ofertas son confidenciales.' : 'Other bid details are kept confidential.')}
                     </div>
                   </Card>
                 );
@@ -4610,7 +4625,7 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
             <>
             <Card>
               <h3 style={{ ...sectionTitleStyle, marginTop: 0 }}>
-                <Settings size={18} /> Admin Actions
+                <Settings size={18} /> {Ls('Admin Actions', 'Acciones de administrador')}
               </h3>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                 {job.status !== 'won' && job.status !== 'lost' && (
@@ -4635,24 +4650,24 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
                       {job.status === 'won' ? `★ ${t.wonJob}` : t.lostJob}
                       {job.status === 'won' && (
                         <div style={{ fontSize: 10, fontWeight: 500, marginTop: 4, letterSpacing: '0.05em' }}>
-                          Plans archived permanently
+                          {Ls('Plans archived permanently', 'Planos archivados para siempre')}
                         </div>
                       )}
                     </div>
                     <Btn variant="ghost" onClick={reopenJob} style={{ justifyContent: 'center' }}>
-                      Reopen
+                      {Ls('Reopen', 'Reabrir')}
                     </Btn>
                   </>
                 )}
                 <Btn variant={job.status === 'closed' ? 'success' : 'secondary'}
                   onClick={toggleStatus} style={{ justifyContent: 'center' }}>
-                  {job.status === 'closed' ? 'Reopen to Bids' : 'Close to New Bids'}
+                  {job.status === 'closed' ? Ls('Reopen to Bids', 'Reabrir a ofertas') : Ls('Close to New Bids', 'Cerrar a ofertas nuevas')}
                 </Btn>
                 <Btn variant="ghost" icon={Edit3} onClick={startEdit} style={{ justifyContent: 'center' }}>
-                  Edit Job Details
+                  {Ls('Edit Job Details', 'Editar detalles del trabajo')}
                 </Btn>
                 <Btn variant="danger" icon={Trash2} onClick={deleteJob} style={{ justifyContent: 'center' }}>
-                  Delete Job
+                  {Ls('Delete Job', 'Eliminar trabajo')}
                 </Btn>
               </div>
               <div style={{
@@ -4668,7 +4683,7 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
                     if (!d && job.visibility !== 'private' && !(job.draft === true || job.status === 'draft')) { showToast(t.draftNeedsDue, 'error'); return; }
                     setJobs(jobs.map(j => j.id === job.id ? { ...j, bidDueDate: d, bidDueTime: d ? tm : '', updatedAt: new Date().toISOString() } : j)); showToast('⏰ ' + t.dueEdit + ': ' + (d ? d + (tm ? ' ' + tm : '') : t.noDue)); }}>{t.dueSave}</Btn>
                 </div>
-                <div><strong>{t.createdOn}:</strong> {new Date(job.createdAt).toLocaleDateString()}</div>
+                <div><strong>{t.createdOn}:</strong> {new Date(job.createdAt).toLocaleDateString(dloc())}</div>
                 <div><strong>{t.visibility}:</strong> {(job.draft === true || job.status === 'draft') ? `📝 ${t.draftBadge}` : (
                   /* patch PLANREQ-A (owner 11/12: "need to click private/public"): one click — going public asks first (every approved sub sees it) */
                   <button type="button" data-vis-toggle={job.visibility === 'private' ? 'public' : 'private'} title={job.visibility === 'private' ? t.visToPublic : t.visToPrivate}
@@ -4755,7 +4770,7 @@ function QuestionsPanel({ t, job, user, isAdmin, questions, setQuestions, jobs, 
         {isAdmin ? (
           <label style={{ fontSize: 13, display: 'flex', gap: 6, alignItems: 'center' }}>{t.questionsDue}
             <input type="date" data-q="due" value={job.questionsDue || ''} onChange={e => setDue(e.target.value)} style={{ ...inputStyle, width: 170, padding: '6px 8px' }} /></label>
-        ) : (job.questionsDue ? <Badge color={styles.accentDk}>{t.questionsDue} {new Date(job.questionsDue + 'T12:00:00').toLocaleDateString()}</Badge> : null)}
+        ) : (job.questionsDue ? <Badge color={styles.accentDk}>{t.questionsDue} {new Date(job.questionsDue + 'T12:00:00').toLocaleDateString(dloc())}</Badge> : null)}
       </div>
       {!isAdmin && <p style={{ fontSize: 12, color: styles.text2, margin: '8px 0 12px' }}>{t.qaHint}</p>}
       {list.length === 0 && <div style={{ fontSize: 13, color: styles.text2, padding: '10px 0' }}>{t.noQuestions}</div>}
@@ -4764,16 +4779,16 @@ function QuestionsPanel({ t, job, user, isAdmin, questions, setQuestions, jobs, 
           <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
             {q.num ? <Badge color={styles.navy}>Q{q.num}</Badge> : null}
             <Badge color={q.visibility === 'public' ? styles.green : styles.text2}>{q.visibility === 'public' ? t.publicQ : t.privateQ}</Badge>
-            <span style={{ fontSize: 12, color: styles.text3 }}>{new Date(q.at).toLocaleDateString()}</span>
+            <span style={{ fontSize: 12, color: styles.text3 }}>{new Date(q.at).toLocaleDateString(dloc())}</span>
             {isAdmin && <span style={{ fontSize: 12, color: styles.text2 }}>{t.askedBy}: <b>{q.userCompany}</b> ({q.userName})</span>}
             {!isAdmin && (q.userId === user.id || q.mine) && <span style={{ fontSize: 12, color: styles.text2 }}>{t.yourQuestion}</span>}
           </div>
-          <div style={{ whiteSpace: 'pre-wrap', fontSize: 14 }}>{q.body}</div>
+          <div style={{ whiteSpace: 'pre-wrap', fontSize: 14 }}><Tx text={q.body} jobId={job.id} /></div>
           {(q.attachments || []).filter(a => a.dataUrl).map((a, i) => <a key={i} href={a.dataUrl} target="_blank" rel="noopener noreferrer" style={{ fontSize: 12 }}>📎 {a.name}</a>)}
           {q.answer ? (
             <div style={{ background: styles.surface, borderRadius: 8, padding: 10 }}>
-              <div style={{ fontSize: 12, fontWeight: 700, color: styles.navy }}>{t.answerFromGrayCo}{q.answeredAt ? ' · ' + new Date(q.answeredAt).toLocaleDateString() : ''}</div>
-              <div style={{ whiteSpace: 'pre-wrap', fontSize: 14 }}>{q.answer}</div>
+              <div style={{ fontSize: 12, fontWeight: 700, color: styles.navy }}>{t.answerFromGrayCo}{q.answeredAt ? ' · ' + new Date(q.answeredAt).toLocaleDateString(dloc()) : ''}</div>
+              <div style={{ whiteSpace: 'pre-wrap', fontSize: 14 }}><Tx text={q.answer} jobId={job.id} /></div>
             </div>
           ) : (!isAdmin && <div style={{ fontSize: 12, color: styles.accentDk }}>{t.waitingAnswer}</div>)}
           {isAdmin && (
@@ -4833,7 +4848,7 @@ function AttachmentList({ t, label, hint, docs, setDocs, accept, showToast }) {
     }
     if (newDocs.length) setDocs([...docs, ...newDocs]);
     if (e.target) e.target.value = '';
-    if (skipped > 0) showToast(`${skipped} file(s) too large (50 MB each at most).`, 'error');
+    if (skipped > 0) showToast(t === T.es ? `${skipped} archivo(s) muy grande(s) (máximo 50 MB cada uno).` : `${skipped} file(s) too large (50 MB each at most).`, 'error');
   }
 
   function downloadDoc(doc) {
@@ -4851,7 +4866,7 @@ function AttachmentList({ t, label, hint, docs, setDocs, accept, showToast }) {
           display: 'block', fontSize: 12, fontWeight: 600, color: styles.text2,
           textTransform: 'uppercase', letterSpacing: '0.05em',
         }}>{label}</label>
-        <span style={{ fontSize: 11, color: styles.text2 }}>{docs.length} file{docs.length !== 1 ? 's' : ''}</span>
+        <span style={{ fontSize: 11, color: styles.text2 }}>{docs.length} {t === T.es ? (docs.length !== 1 ? 'archivos' : 'archivo') : 'file' + (docs.length !== 1 ? 's' : '')}</span>
       </div>
       <input ref={fileRef} type="file"
         accept={accept || ACCEPT_ALL}
@@ -4951,7 +4966,7 @@ function TradeScopesEditor({ t, tradeScopes, setTradeScopes, showToast }) {
                 onChange={e => update(ts.id, { scope: e.target.value })} />
               {/* patch PLANREQ-B (owner 11/12: "I have scopes I can't add in scopes"): each trade's scope takes files too, any type */}
               <div data-tradescope-files={ts.trade || idx} style={{ marginTop: 8 }}>
-                <AttachmentList t={t} label={t.tradeScopeFiles || 'Scope files for this trade'} hint={t.attachHintAll} docs={ts.files || []} setDocs={d => update(ts.id, { files: d })} accept={ACCEPT_ALL} showToast={showToast} />
+                <AttachmentList t={t} label={t.tradeScopeFiles || Ls('Scope files for this trade', 'Archivos del alcance de este oficio')} hint={t.attachHintAll} docs={ts.files || []} setDocs={d => update(ts.id, { files: d })} accept={ACCEPT_ALL} showToast={showToast} />
               </div>
             </div>
           ))}
@@ -4993,7 +5008,7 @@ function AddJob({ t, jobs, setJobs, user, users, showToast, setView, onOpen }) {
   function openJob(id) {
     const j = (jobs || []).find(x => x.id === id);
     if (j && onOpen) { onOpen(j); return; }
-    showToast('That job is on the bid portal — find it in the jobs list.', 'error');
+    showToast(Ls('That job is on the bid portal — find it in the jobs list.', 'Ese trabajo ya está en el portal — búsquelo en la lista de trabajos.'), 'error');
     setView('jobs');
   }
   function useCrm(c) {
@@ -5003,7 +5018,7 @@ function AddJob({ t, jobs, setJobs, user, users, showToast, setView, onOpen }) {
     setCrmFiles((c.files || []).map(x => ({ ...x, on: true })));
     setTradesSugg(f.tradesSuggested || []);
     setDup(null);
-    showToast('Filled from the CRM — check it, then Save.');
+    showToast(Ls('Filled from the CRM — check it, then Save.', 'Llenado desde el CRM — revíselo y luego Guarde.'));
   }
   function unlink() { setLink(null); setCrmFiles([]); setTradesSugg([]); }
   const crmPmId = link ? staffIdOf(users, link.crmPm) : '';
@@ -5044,10 +5059,10 @@ function AddJob({ t, jobs, setJobs, user, users, showToast, setView, onOpen }) {
     if (e.target) e.target.value = '';
     // Tell the user what happened, but never crash
     if (skippedTooBig > 0) {
-      showToast(`${skippedTooBig} file(s) too large (50 MB each at most).`, 'error');
+      showToast(Ls(`${skippedTooBig} file(s) too large (50 MB each at most).`, `${skippedTooBig} archivo(s) muy grande(s) (máximo 50 MB cada uno).`), 'error');
     }
     if (skippedFailed > 0) {
-      showToast(`${skippedFailed} file(s) could not be read.`, 'error');
+      showToast(Ls(`${skippedFailed} file(s) could not be read.`, `No se pudo leer ${skippedFailed} archivo(s).`), 'error');
     }
     if (newPlans.length > 0 && skippedTooBig === 0 && skippedFailed === 0) {
       showToast(`Added ${newPlans.length} plan${newPlans.length === 1 ? '' : 's'}.`);
@@ -5055,7 +5070,7 @@ function AddJob({ t, jobs, setJobs, user, users, showToast, setView, onOpen }) {
   }
 
   async function analyzePlans() {
-    if (plans.length === 0) { showToast('Upload plans first', 'error'); return; }
+    if (plans.length === 0) { showToast(Ls('Upload plans first', 'Primero suba los planos'), 'error'); return; }
     setAnalyzing(true); setAiResult(null);
     try {
       // Use the first PDF for analysis (most projects = single PDF set)
@@ -5092,10 +5107,10 @@ function AddJob({ t, jobs, setJobs, user, users, showToast, setView, onOpen }) {
       setSaving(false);
     }
     try {
-      if (!form.title) { showToast('Project title is required.', 'error'); return; }
-      if (!form.bidDueDate) { showToast('Bid due date is required.', 'error'); return; }
-      if (!form.pmId) { showToast('Please select a Project Manager.', 'error'); return; }
-      if (!form.estimatorId) { showToast('Please select an Estimator.', 'error'); return; }
+      if (!form.title) { showToast(Ls('Project title is required.', 'El título del proyecto es obligatorio.'), 'error'); return; }
+      if (!form.bidDueDate) { showToast(Ls('Bid due date is required.', 'La fecha límite es obligatoria.'), 'error'); return; }
+      if (!form.pmId) { showToast(Ls('Please select a Project Manager.', 'Elija un Gerente de Proyecto.'), 'error'); return; }
+      if (!form.estimatorId) { showToast(Ls('Please select an Estimator.', 'Elija un Estimador.'), 'error'); return; }
       /* patch BIDPO: no PO typed or made up here — the server gives the job the CRM job's PO (same address / title + city), or a new
          one the CRM's way; it shows as soon as the save is through */
       const job = {
@@ -5114,19 +5129,19 @@ function AddJob({ t, jobs, setJobs, user, users, showToast, setView, onOpen }) {
       }
       const refs = link ? crmFiles.filter(f => f.on !== false).map(f => f.ref) : [];
       setJobs([job, ...jobs]);
-      showToast(link ? 'Job added and linked to the CRM — its PO comes from the CRM in a moment.' : 'Job added. The PO comes from the CRM in a moment.');
+      showToast(link ? Ls('Job added and linked to the CRM — its PO comes from the CRM in a moment.', 'Trabajo agregado y vinculado al CRM — su OC llega del CRM en un momento.') : Ls('Job added. The PO comes from the CRM in a moment.', 'Trabajo agregado. La OC llega del CRM en un momento.'));
       (async () => {
         if (refs.length) {
           const wait = ms => new Promise(r => setTimeout(r, ms));
           await wait(300); for (let i = 0; i < 80 && savesPending(); i++) await wait(250);
-          try { const r = await api('crm-files', { jobId: job.id, refs }); if (r && r.files) showToast(r.files + ' file(s) from the CRM added to the job.'); } catch (e) { showToast('The CRM files were not copied: ' + (e.message || 'try again from the job'), 'error'); }
+          try { const r = await api('crm-files', { jobId: job.id, refs }); if (r && r.files) showToast(r.files + Ls(' file(s) from the CRM added to the job.', ' archivo(s) del CRM agregado(s) al trabajo.')); } catch (e) { showToast(Ls('The CRM files were not copied: ', 'No se copiaron los archivos del CRM: ') + (e.message || Ls('try again from the job', 'intente de nuevo desde el trabajo')), 'error'); }
         }
         refreshPo(setJobs, [job.id]);
       })();
       setView('jobs');
     } catch (err) {
       console.error('Save failed:', err);
-      showToast('Could not save job: ' + (err?.message || 'unknown error'), 'error');
+      showToast(Ls('Could not save job: ', 'No se pudo guardar el trabajo: ') + (err?.message || Ls('unknown error', 'error desconocido')), 'error');
     }
   }
 
@@ -5197,11 +5212,11 @@ function AddJob({ t, jobs, setJobs, user, users, showToast, setView, onOpen }) {
         {/* patch BSFILL: Matches in the CRM (staff only) + what came from it */}
         {isStaff && <CrmMatches title={form.title} address={form.address} linked={link} styles={styles} onUse={useCrm} onOpen={openJob} onMe={setMe} />}
         {dup && <div data-bsfill-dup={dup.id} style={{ background: '#FEF3C7', color: '#92400E', border: '1px solid #FCD34D', borderRadius: 10, padding: '10px 12px', marginBottom: 16, display: 'grid', gap: 8 }}>
-          <div>Already on the portal: <b>{dup.title}</b>. It is not posted a second time.</div>
-          <button type="button" data-bsfill-dupopen={dup.id} onClick={() => openJob(dup.id)} style={{ border: `1px solid ${styles.accent}`, background: '#fff', borderRadius: 8, padding: '8px 12px', fontWeight: 700, cursor: 'pointer', minHeight: 40 }}>Already on the portal — open it</button>
+          <div>{Ls('Already on the portal:', 'Ya está en el portal:')} <b>{dup.title}</b>. {Ls('It is not posted a second time.', 'No se publica dos veces.')}</div>
+          <button type="button" data-bsfill-dupopen={dup.id} onClick={() => openJob(dup.id)} style={{ border: `1px solid ${styles.accent}`, background: '#fff', borderRadius: 8, padding: '8px 12px', fontWeight: 700, cursor: 'pointer', minHeight: 40 }}>{Ls('Already on the portal — open it', 'Ya está en el portal — ábralo')}</button>
         </div>}
         {isStaff && <CrmExtras form={form} setForm={setForm} files={crmFiles} setFiles={setCrmFiles} link={link} styles={styles} inputStyle={inputStyle} onUnlink={unlink}
-          pmPending={pmWaits ? ((pmPick && pmPick.name) || 'the PM picked') : (link && link.pmPending) || ''} />}
+          pmPending={pmWaits ? ((pmPick && pmPick.name) || Ls('the PM picked', 'el PM elegido')) : (link && link.pmPending) || ''} />}
         {/* CRM linking — PO auto-generates here if empty; CRM merges on this identifier */}
         <div style={{
           background: styles.surface, padding: '14px 16px', borderRadius: styles.radius,
@@ -5212,7 +5227,7 @@ function AddJob({ t, jobs, setJobs, user, users, showToast, setView, onOpen }) {
             letterSpacing: '-0.005em', marginBottom: 10, display: 'flex', alignItems: 'center', gap: 6,
           }}>
             <Building2 size={13} color={styles.text2} strokeWidth={2} />
-            CRM Link — the PO is the CRM's
+            {Ls('CRM Link — the PO is the CRM\'s', 'Vínculo con el CRM — la OC es la del CRM')}
           </div>
           <div data-po-add-note="1" style={{ fontSize: 12, color: styles.text2, lineHeight: 1.5 }}>{t.poNumber}: {t.poNumberHint}</div>
         </div>
@@ -5231,7 +5246,7 @@ function AddJob({ t, jobs, setJobs, user, users, showToast, setView, onOpen }) {
           <Field label={t.estimator} required>
             <select style={inputStyle} value={form.estimatorId}
               onChange={e => setForm({ ...form, estimatorId: e.target.value })}>
-              <option value="">Select estimator…</option>
+              <option value="">{Ls('Select estimator…', 'Elija el estimador…')}</option>
               {users.filter(u => u.role === 'admin').map(u => (
                 <option key={u.id} value={u.id}>
                   {u.name}{u.title ? ` — ${u.title}` : ''}
@@ -5311,7 +5326,7 @@ function AddJob({ t, jobs, setJobs, user, users, showToast, setView, onOpen }) {
               onChange={e => setForm({ ...form, tradesSought: e.target.value })} />
             <div style={{ fontSize: 11, color: styles.text3, marginTop: 4, lineHeight: 1.4 }}>{t.tradesSoughtHint}</div>
             {tradesSugg.length > 0 && <div data-bsfill-trades="1" style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 6 }}>
-              <span style={{ fontSize: 11, color: styles.text2 }}>💡 From the CRM (tap to add):</span>
+              <span style={{ fontSize: 11, color: styles.text2 }}>{Ls('💡 From the CRM (tap to add):', '💡 Del CRM (toque para agregar):')}</span>
               {tradesSugg.filter(tr => !String(form.tradesSought || '').toLowerCase().split(/\s*,\s*/).includes(tr.toLowerCase())).map(tr => (
                 <button key={tr} type="button" data-bsfill-trade={tr} onClick={() => setForm(fm => ({ ...fm, tradesSought: [fm.tradesSought, tr].filter(x => String(x || '').trim()).join(', ') }))}
                   style={{ border: `1px dashed ${styles.borderDk}`, background: '#fff', borderRadius: 999, padding: '4px 10px', fontSize: 12, cursor: 'pointer' }}>＋ {tr}</button>))}
@@ -5376,7 +5391,7 @@ function MyBids({ t, bids, jobs, user, onOpen }) {
                   </div>
                   <div style={{ fontSize: 13, color: styles.text2 }}>
                     {job.address && <>{job.address} • </>}
-                    Submitted {new Date(b.submittedAt).toLocaleDateString()}
+                    {t === T.es ? 'Enviada' : 'Submitted'} {new Date(b.submittedAt).toLocaleDateString(dloc())}
                     {b.partial ? <span data-mybids-partial={b.id} style={{ color: styles.green, fontWeight: 700 }}> • {t === T.es ? 'Aceptada en parte' : 'Partly accepted'}: ${(Number(b.acceptedAmount) || 0).toLocaleString()}</span> : b.accepted ? <span style={{ color: styles.green, fontWeight: 700 }}> • ✓ {t.accepted}</span> : null}
                   </div>
                 </div>
@@ -5479,14 +5494,14 @@ function MaterialQuotesAdmin({ t, job, mquotes, setMquotes, showToast }) {
   useEffect(() => { let on = true; api('bid-perm', { jobId: job.id }).then(r => { if (on) setCan(!!r.can); }).catch(() => {}); return () => { on = false; }; }, [job.id]);
   const put = rec => setMquotes(list => (list || []).some(x => x.id === rec.id) ? list.map(x => x.id === rec.id ? rec : x) : [...(list || []), rec]);
   function done(q, r) { if (r && r.record) put(r.record); setPick(null); setDecl(null); setNote(n => ({ ...n, [q.id]: bmNote(r) })); showToast((r && r.summary && r.summary.label) || 'Saved'); }
-  async function act(q, body) { try { done(q, await api('bid-parts', { kind: 'mquotes', id: q.id, ...body })); } catch (e) { setNote(n => ({ ...n, [q.id]: e.message || 'Not saved' })); showToast(e.message || 'Not saved', 'error'); } }
+  async function act(q, body) { try { done(q, await api('bid-parts', { kind: 'mquotes', id: q.id, ...body })); } catch (e) { setNote(n => ({ ...n, [q.id]: e.message || Ls('Not saved', 'No se guardó') })); showToast(e.message || Ls('Not saved', 'No se guardó'), 'error'); } }
   return (
     <Card style={{ marginBottom: 16 }} data-mq-admin="1">
       <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
         <h3 style={sectionTitleStyle}><Building2 size={18} /> {t.mqAdminTitle} ({qs.length})</h3>
-        {can && !add && <Btn size="sm" variant="ghost" data-bm-addbtn="mquotes" onClick={() => setAdd(true)}>＋ Add a bid we got outside the portal</Btn>}
+        {can && !add && <Btn size="sm" variant="ghost" data-bm-addbtn="mquotes" onClick={() => setAdd(true)}>{Ls('＋ Add a bid we got outside the portal', '＋ Agregar una oferta recibida fuera del portal')}</Btn>}
       </div>
-      {add && <BmAddForm kind="mquotes" job={job} showToast={showToast} onCancel={() => setAdd(false)} onSaved={r => { if (r.record) put(r.record); setAdd(false); if (r.record) setNote(n => ({ ...n, [r.record.id]: bmNote(r) })); showToast('Quote saved'); }} />}
+      {add && <BmAddForm kind="mquotes" job={job} showToast={showToast} onCancel={() => setAdd(false)} onSaved={r => { if (r.record) put(r.record); setAdd(false); if (r.record) setNote(n => ({ ...n, [r.record.id]: bmNote(r) })); showToast(Ls('Quote saved', 'Cotización guardada')); }} />}
       {!qs.length ? <div style={{ fontSize: 13, color: styles.text2 }}>{t.mqNone}</div> : qs.map(q => {
         const st = q.status || 'submitted', lab = bmLabel(q), ps = (q.accept && q.accept.parts) || [], psBy = {}; ps.forEach(p => { psBy[p.key] = p; });
         return (
@@ -5502,7 +5517,7 @@ function MaterialQuotesAdmin({ t, job, mquotes, setMquotes, showToast }) {
                 <Btn size="sm" variant="success" data-mq-accept={q.id} onClick={() => { setDecl(null); if (bmMulti(q)) setPick(pick === q.id ? null : q.id); else act(q, { accept: '*' }); }}>{t.mqAccept}</Btn>
                 <Btn size="sm" variant="ghost" data-mq-decline={q.id} onClick={() => { setPick(null); setDecl(decl === q.id ? null : q.id); }}>{t.mqDecline}</Btn>
               </> : <>
-                {st === 'partial' && <Btn size="sm" variant="success" data-mq-more={q.id} onClick={() => setPick(pick === q.id ? null : q.id)}>Accept more / change</Btn>}
+                {st === 'partial' && <Btn size="sm" variant="success" data-mq-more={q.id} onClick={() => setPick(pick === q.id ? null : q.id)}>{Ls('Accept more / change', 'Aceptar más / cambiar')}</Btn>}
                 <Btn size="sm" variant="ghost" data-mq-undo={q.id} onClick={() => act(q, { reopen: '*' })}>{t.mqReopen}</Btn>
               </>)}
             </div>
@@ -5521,7 +5536,7 @@ function MaterialQuotesAdmin({ t, job, mquotes, setMquotes, showToast }) {
             </table>
           )}
           {openId === q.id && q.notes && <div style={{ fontSize: 12, marginTop: 6, whiteSpace: 'pre-wrap' }}>{q.notes}</div>}
-          {openId === q.id && (q.inclusions || q.exclusions) && <div style={{ fontSize: 12, marginTop: 6 }}>{q.inclusions ? <div><b>Included:</b> {q.inclusions}</div> : null}{q.exclusions ? <div><b>Excluded:</b> {q.exclusions}</div> : null}</div>}
+          {openId === q.id && (q.inclusions || q.exclusions) && <div style={{ fontSize: 12, marginTop: 6 }}>{q.inclusions ? <div><b>{Ls('Included:', 'Incluye:')}</b> {q.inclusions}</div> : null}{q.exclusions ? <div><b>{Ls('Excluded:', 'Excluye:')}</b> {q.exclusions}</div> : null}</div>}
           {(q.docs || []).length > 0 && <div data-mq-files={q.id} style={{ fontSize: 12, marginTop: 6, display: 'flex', gap: 8, flexWrap: 'wrap' }}>{q.docs.map(d => <a key={d.id || d.name} href="#" onClick={e => { e.preventDefault(); openFile(d.dataUrl, d.name); }} style={{ color: styles.accentDk || styles.accent }}>📎 {d.name}</a>)}</div>}
         </div>); })}
     </Card>
@@ -5572,7 +5587,7 @@ function BmPicker({ kind, rec, onDone, onCancel }) {
       const ps = r.parts || [], s0 = {}, a0 = {};
       ps.forEach(p => { if (p.state === 'accepted') s0[p.key] = true; if (p.kind === 'file' && p.amount != null) a0[p.key] = String(p.amount); });
       setParts(ps); setSel(s0); setAmt(a0);
-    }).catch(e => { if (on) setErr(e.message || 'Could not load the parts.'); });
+    }).catch(e => { if (on) setErr(e.message || Ls('Could not load the parts.', 'No se pudieron cargar las partes.')); });
     return () => { on = false; };
   }, [rec.id]);
   const picked = (parts || []).filter(p => sel[p.key]);
@@ -5582,14 +5597,14 @@ function BmPicker({ kind, rec, onDone, onCancel }) {
     const accept = picked.map(p => p.key);
     const decline = rest === 'decline' ? parts.filter(p => !sel[p.key] && p.state !== 'declined').map(p => p.key) : [];
     const reopen = rest === 'open' ? parts.filter(p => !sel[p.key] && p.state === 'accepted').map(p => p.key) : [];
-    if (!accept.length && !decline.length && !reopen.length) { setErr('Tick at least one part to accept.'); return; }
-    if (decline.length && !reason.trim()) { setErr('Say why the rest is declined.'); return; }
+    if (!accept.length && !decline.length && !reopen.length) { setErr(Ls('Tick at least one part to accept.', 'Marque al menos una parte para aceptar.')); return; }
+    if (decline.length && !reason.trim()) { setErr(Ls('Say why the rest is declined.', 'Diga por qué se rechaza el resto.')); return; }
     const missing = picked.find(p => p.kind === 'file' && !(bmNum(amt[p.key]) > 0));
-    if (missing) { setErr('Enter the amount for "' + missing.label + '".'); return; }
+    if (missing) { setErr(Ls('Enter the amount for "', 'Escriba el monto de "') + missing.label + '".'); return; }
     const amounts = {}; picked.forEach(p => { if (p.kind === 'file') amounts[p.key] = bmNum(amt[p.key]); });
     setBusy(true);
     try { onDone(await api('bid-parts', { kind, id: rec.id, accept, decline, reopen, amounts, reason: reason.trim() })); }
-    catch (e) { setErr(e.message || 'Not saved.'); }
+    catch (e) { setErr(e.message || Ls('Not saved.', 'No se guardó.')); }
     setBusy(false);
   }
   const cell = { ...inputStyle, padding: '6px 8px', fontSize: 13, marginBottom: 0 };
@@ -5597,8 +5612,8 @@ function BmPicker({ kind, rec, onDone, onCancel }) {
     <div data-bm-picker={rec.id} style={{ marginTop: 10, border: `2px solid ${styles.green}`, borderRadius: 10, padding: 12, background: '#fff' }}>
       <div style={{ fontWeight: 700, marginBottom: 2 }}>Accept which parts?</div>
       <div style={{ fontSize: 12, color: styles.text2, marginBottom: 8 }}>Tick what you accept. The rest stays open (accept it later) or is declined with a reason.
-        {parts && parts.length > 1 && <button type="button" data-bm-all="1" onClick={() => { const a = {}; parts.forEach(p => { a[p.key] = true; }); setSel(a); }} style={{ marginLeft: 8, border: 'none', background: 'transparent', color: styles.accentDk, fontWeight: 700, cursor: 'pointer', padding: 0 }}>Tick all</button>}</div>
-      {!parts ? <div style={{ fontSize: 13 }}>{err || 'Loading the parts…'}</div> : <>
+        {parts && parts.length > 1 && <button type="button" data-bm-all="1" onClick={() => { const a = {}; parts.forEach(p => { a[p.key] = true; }); setSel(a); }} style={{ marginLeft: 8, border: 'none', background: 'transparent', color: styles.accentDk, fontWeight: 700, cursor: 'pointer', padding: 0 }}>{Ls('Tick all', 'Marcar todo')}</button>}</div>
+      {!parts ? <div style={{ fontSize: 13 }}>{err || Ls('Loading the parts…', 'Cargando las partes…')}</div> : <>
         <div style={{ display: 'grid', gap: 4 }}>
           {parts.map(p => (
             <label key={p.key} data-bm-row={p.key} style={{ display: 'grid', gridTemplateColumns: 'auto 1fr auto', gap: 8, alignItems: 'center', padding: '6px 4px', borderBottom: `1px dashed ${styles.border}`, cursor: 'pointer' }}>
@@ -5613,18 +5628,18 @@ function BmPicker({ kind, rec, onDone, onCancel }) {
                 : <b style={{ fontSize: 13 }}>{bmUsd(p.amount)}</b>}
             </label>))}
         </div>
-        {parts.some(p => p.kind === 'file') && <div style={{ fontSize: 11, color: styles.text2, marginTop: 4 }}>These files have no itemized prices — enter the amount of each part you accept (from its PDF).</div>}
+        {parts.some(p => p.kind === 'file') && <div style={{ fontSize: 11, color: styles.text2, marginTop: 4 }}>{Ls('These files have no itemized prices — enter the amount of each part you accept (from its PDF).', 'Estos archivos no tienen precios por partida — escriba el monto de cada parte que acepta (de su PDF).')}</div>}
         <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', margin: '10px 0 6px', fontSize: 13 }}>
-          <b>The rest:</b>
-          <label style={{ cursor: 'pointer' }}><input type="radio" name={'bmrest' + rec.id} data-bm-rest="open" checked={rest === 'open'} onChange={() => setRest('open')} /> Leave open — accept later</label>
-          <label style={{ cursor: 'pointer' }}><input type="radio" name={'bmrest' + rec.id} data-bm-rest="decline" checked={rest === 'decline'} onChange={() => setRest('decline')} /> Decline with a reason</label>
+          <b>{Ls('The rest:', 'El resto:')}</b>
+          <label style={{ cursor: 'pointer' }}><input type="radio" name={'bmrest' + rec.id} data-bm-rest="open" checked={rest === 'open'} onChange={() => setRest('open')} /> {Ls('Leave open — accept later', 'Dejar abierto — aceptar después')}</label>
+          <label style={{ cursor: 'pointer' }}><input type="radio" name={'bmrest' + rec.id} data-bm-rest="decline" checked={rest === 'decline'} onChange={() => setRest('decline')} /> {Ls('Decline with a reason', 'Rechazar con un motivo')}</label>
         </div>
         {rest === 'decline' && <input style={cell} data-bm-reason="1" placeholder="Why (kept with the bid; the sender sees it)" value={reason} onChange={e => setReason(e.target.value)} />}
-        {kind === 'mquotes' && <div style={{ fontSize: 11, color: styles.text2, marginTop: 6 }}>Tax and freight follow the accepted lines (prorated). The accepted lines go on a draft PO for the CRM job.</div>}
+        {kind === 'mquotes' && <div style={{ fontSize: 11, color: styles.text2, marginTop: 6 }}>{Ls('Tax and freight follow the accepted lines (prorated). The accepted lines go on a draft PO for the CRM job.', 'El impuesto y el flete siguen a las líneas aceptadas (prorrateados). Las líneas aceptadas van a una OC borrador del trabajo del CRM.')}</div>}
         {err && <div data-bm-err="1" style={{ color: styles.red, fontSize: 12, marginTop: 6 }}>{err}</div>}
         <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
           <Btn size="sm" variant="success" icon={Check} disabled={busy} data-bm-go="1" onClick={go}>{busy ? 'Saving…' : 'Accept ' + picked.length + ' selected (' + bmUsd(sum) + ')'}</Btn>
-          <Btn size="sm" variant="ghost" onClick={onCancel}>Cancel</Btn>
+          <Btn size="sm" variant="ghost" onClick={onCancel}>{Ls('Cancel', 'Cancelar')}</Btn>
         </div>
       </>}
     </div>
@@ -5636,16 +5651,16 @@ function BmDecline({ kind, rec, onDone, onCancel }) {
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   async function go() {
-    if (!reason.trim()) { setErr('Say why (kept with the bid).'); return; }
+    if (!reason.trim()) { setErr(Ls('Say why (kept with the bid).', 'Diga por qué (se guarda con la oferta).')); return; }
     setBusy(true);
-    try { onDone(await api('bid-parts', { kind, id: rec.id, decline: '*', reason: reason.trim() })); } catch (e) { setErr(e.message || 'Not saved.'); }
+    try { onDone(await api('bid-parts', { kind, id: rec.id, decline: '*', reason: reason.trim() })); } catch (e) { setErr(e.message || Ls('Not saved.', 'No se guardó.')); }
     setBusy(false);
   }
   return (
     <div data-bm-decline={rec.id} style={{ marginTop: 8, display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
       <input style={{ ...inputStyle, padding: '6px 8px', fontSize: 13, marginBottom: 0, flex: '1 1 220px' }} data-bm-decline-reason="1" placeholder="Why declined (kept with the bid)" value={reason} onChange={e => setReason(e.target.value)} />
-      <Btn size="sm" variant="danger" disabled={busy} onClick={go}>Decline</Btn>
-      <Btn size="sm" variant="ghost" onClick={onCancel}>Cancel</Btn>
+      <Btn size="sm" variant="danger" disabled={busy} onClick={go}>{Ls('Decline', 'Rechazar')}</Btn>
+      <Btn size="sm" variant="ghost" onClick={onCancel}>{Ls('Cancel', 'Cancelar')}</Btn>
       {err && <span style={{ color: styles.red, fontSize: 12 }}>{err}</span>}
     </div>
   );
@@ -5659,18 +5674,18 @@ function BmManualTag({ kind, rec, onRecord }) {
   async function invite() {
     setBusy(true); setMsg('');
     try { const r = await api('bid-invite', { kind, id: rec.id }); if (r.record) onRecord(r.record); setMsg(bmInviteText(r.invite)); }
-    catch (e) { setMsg(e.message || 'Not sent.'); }
+    catch (e) { setMsg(e.message || Ls('Not sent.', 'No se envió.')); }
     setBusy(false);
   }
   const by = rec.enteredBy && (rec.enteredBy.name || rec.enteredBy.email);
   return (
     <div data-bm-manual={rec.id} style={{ marginTop: 6, fontSize: 12, display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-      <span style={{ background: '#FEF3C7', color: '#92400E', border: '1px solid #FCD34D', borderRadius: 999, padding: '2px 9px', fontWeight: 700 }}>✍ Entered by GrayCo (not from portal)</span>
+      <span style={{ background: '#FEF3C7', color: '#92400E', border: '1px solid #FCD34D', borderRadius: 999, padding: '2px 9px', fontWeight: 700 }}>{Ls('✍ Entered by GrayCo (not from portal)', '✍ Ingresada por GrayCo (no desde el portal)')}</span>
       <span style={{ color: styles.text2 }}>{by ? by + ' · ' : ''}received {rec.receivedAt || ''}{rec.receivedVia ? ' by ' + rec.receivedVia : ''}</span>
-      {rec.userId ? <span data-bm-onportal="1" style={{ color: styles.green, fontWeight: 600 }}>✓ On the GrayCo portal — it is on their account</span>
+      {rec.userId ? <span data-bm-onportal="1" style={{ color: styles.green, fontWeight: 600 }}>{Ls('✓ On the GrayCo portal — it is on their account', '✓ En el portal de GrayCo — está en su cuenta')}</span>
         : <span data-bm-notportal="1" style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
-          <span style={{ color: '#B45309', fontWeight: 600 }}>Not on the GrayCo portal</span>
-          <Btn size="sm" variant="ghost" disabled={busy || !(rec.contactEmail || rec.userEmail)} data-bm-invite={rec.id} onClick={invite}>📨 Invite to sign up</Btn>
+          <span style={{ color: '#B45309', fontWeight: 600 }}>{Ls('Not on the GrayCo portal', 'No está en el portal de GrayCo')}</span>
+          <Btn size="sm" variant="ghost" disabled={busy || !(rec.contactEmail || rec.userEmail)} data-bm-invite={rec.id} onClick={invite}>{Ls('📨 Invite to sign up', '📨 Invitar a registrarse')}</Btn>
         </span>}
       {(msg || (inv && !rec.userId)) && <span data-bm-invite-state={inv ? inv.state : ''} style={{ color: inv && inv.state === 'sent' ? styles.green : '#B45309' }}>{msg || bmInviteText(inv)}</span>}
     </div>
@@ -5678,7 +5693,7 @@ function BmManualTag({ kind, rec, onRecord }) {
 }
 function bmInviteText(i) {
   if (!i) return '';
-  if (i.state === 'sent') return '📨 Invite sent to ' + (i.to || 'them') + (i.at ? ' · ' + new Date(i.at).toLocaleDateString() : '');
+  if (i.state === 'sent') return Ls('📨 Invite sent to ', '📨 Invitación enviada a ') + (i.to || Ls('them', 'ellos')) + (i.at ? ' · ' + new Date(i.at).toLocaleDateString(dloc()) : '');
   return i.why || i.state;
 }
 /* ＋ Add a bid we got outside the portal */
@@ -5701,15 +5716,15 @@ function BmAddForm({ kind, job, onSaved, onCancel, showToast }) {
   const lineSum = lines.reduce((a, l) => a + bmNum(l.qty || 1) * bmNum(l.unitPrice), 0);
   async function save() {
     setErr('');
-    if (!f.company.trim()) { setErr('Enter the company.'); return; }
-    if (!(bmNum(f.amount) > 0) && !lineSum) { setErr('Enter the amount (or its lines).'); return; }
+    if (!f.company.trim()) { setErr(Ls('Enter the company.', 'Escriba la compañía.')); return; }
+    if (!(bmNum(f.amount) > 0) && !lineSum) { setErr(Ls('Enter the amount (or its lines).', 'Escriba el monto (o sus líneas).')); return; }
     setBusy(true);
     try {
       const up = [];
       for (const d of docs) up.push(d.dataUrl && String(d.dataUrl).startsWith('data:') ? { id: d.id, name: d.name, type: d.type, size: d.size, fileRef: await uploadDataUrl(d.dataUrl, d.name) } : d);
       const r = await api('bid-manual', { kind, jobId: job.id, ...f, amount: f.amount ? bmNum(f.amount) : '', lines: lines.filter(l => String(l.desc).trim()).map(l => ({ desc: l.desc, qty: bmNum(l.qty || 1), unit: l.unit, unitPrice: bmNum(l.unitPrice) })), docs: up, invite: !!invite });
       onSaved(r);
-    } catch (e) { setErr(e.message || 'Not saved.'); }
+    } catch (e) { setErr(e.message || Ls('Not saved.', 'No se guardó.')); }
     setBusy(false);
   }
   const cell = { ...inputStyle, padding: '8px 10px', fontSize: 13, marginBottom: 0 };
@@ -5717,26 +5732,26 @@ function BmAddForm({ kind, job, onSaved, onCancel, showToast }) {
   const showInvite = acct && !acct.onPortal && !acct.customer && /@/.test(f.email);
   return (
     <div data-bm-add={kind} style={{ border: `2px solid ${styles.accent}`, borderRadius: 10, padding: 14, margin: '8px 0 14px', background: '#FFFDF5' }}>
-      <div style={{ fontWeight: 700, marginBottom: 2 }}>{kind === 'mquotes' ? 'Add a material quote we got outside the portal' : 'Add a bid we got outside the portal'}</div>
+      <div style={{ fontWeight: 700, marginBottom: 2 }}>{kind === 'mquotes' ? Ls('Add a material quote we got outside the portal', 'Agregar una cotización de materiales recibida fuera del portal') : Ls('Add a bid we got outside the portal', 'Agregar una oferta recibida fuera del portal')}</div>
       <div style={{ fontSize: 12, color: styles.text2, marginBottom: 10 }}>It is kept with the portal {kind === 'mquotes' ? 'quotes' : 'bids'} — it compares, accepts (in part too) and goes into the estimate the same way, tagged "entered by GrayCo".</div>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 8 }}>
-        <label style={lab}>Company *<input style={cell} data-bm-f="company" value={f.company} onChange={e => set('company', e.target.value)} onBlur={() => check()} /></label>
-        <label style={lab}>Contact name<input style={cell} data-bm-f="contact" value={f.contact} onChange={e => set('contact', e.target.value)} /></label>
-        <label style={lab}>E-mail<input style={cell} data-bm-f="email" type="email" value={f.email} onChange={e => set('email', e.target.value)} onBlur={() => check()} /></label>
-        <label style={lab}>Phone<input style={cell} data-bm-f="phone" value={f.phone} onChange={e => set('phone', e.target.value)} onBlur={() => check()} /></label>
-        <label style={lab}>Trade<select style={cell} data-bm-f="trade" value={f.trade} onChange={e => set('trade', e.target.value)}><option value="">— pick —</option>{trades.map(x => <option key={x} value={x}>{x}</option>)}</select></label>
+        <label style={lab}>{Ls('Company *', 'Compañía *')}<input style={cell} data-bm-f="company" value={f.company} onChange={e => set('company', e.target.value)} onBlur={() => check()} /></label>
+        <label style={lab}>{Ls('Contact name', 'Nombre del contacto')}<input style={cell} data-bm-f="contact" value={f.contact} onChange={e => set('contact', e.target.value)} /></label>
+        <label style={lab}>{'E-mail'}<input style={cell} data-bm-f="email" type="email" value={f.email} onChange={e => set('email', e.target.value)} onBlur={() => check()} /></label>
+        <label style={lab}>{Ls('Phone', 'Teléfono')}<input style={cell} data-bm-f="phone" value={f.phone} onChange={e => set('phone', e.target.value)} onBlur={() => check()} /></label>
+        <label style={lab}>{Ls('Trade', 'Oficio')}<select style={cell} data-bm-f="trade" value={f.trade} onChange={e => set('trade', e.target.value)}><option value="">{Ls('— pick —', '— elija —')}</option>{trades.map(x => <option key={x} value={x}>{x}</option>)}</select></label>
         <label style={lab}>Amount ($){lines.length ? ' — lines: ' + bmUsd(lineSum) : ''}<input style={cell} data-bm-f="amount" inputMode="decimal" value={f.amount} onChange={e => set('amount', e.target.value)} /></label>
-        <label style={lab}>Valid until<input style={cell} data-bm-f="validUntil" type="date" value={f.validUntil} onChange={e => set('validUntil', e.target.value)} /></label>
-        <label style={lab}>Lead time<input style={cell} data-bm-f="leadTime" placeholder="e.g. 3 weeks" value={f.leadTime} onChange={e => set('leadTime', e.target.value)} /></label>
-        <label style={lab}>Received<input style={cell} data-bm-f="receivedAt" type="date" value={f.receivedAt} onChange={e => set('receivedAt', e.target.value)} /></label>
-        <label style={lab}>How received<select style={cell} data-bm-f="via" value={f.via} onChange={e => set('via', e.target.value)}><option value="email">E-mail</option><option value="paper">Paper</option><option value="phone">Phone</option><option value="text">Text</option><option value="in person">In person</option></select></label>
+        <label style={lab}>{Ls('Valid until', 'Válida hasta')}<input style={cell} data-bm-f="validUntil" type="date" value={f.validUntil} onChange={e => set('validUntil', e.target.value)} /></label>
+        <label style={lab}>{Ls('Lead time', 'Tiempo de entrega')}<input style={cell} data-bm-f="leadTime" placeholder="e.g. 3 weeks" value={f.leadTime} onChange={e => set('leadTime', e.target.value)} /></label>
+        <label style={lab}>{Ls('Received', 'Recibida')}<input style={cell} data-bm-f="receivedAt" type="date" value={f.receivedAt} onChange={e => set('receivedAt', e.target.value)} /></label>
+        <label style={lab}>{Ls('How received', 'Cómo se recibió')}<select style={cell} data-bm-f="via" value={f.via} onChange={e => set('via', e.target.value)}><option value="email">{'E-mail'}</option><option value="paper">{Ls('Paper', 'Papel')}</option><option value="phone">{Ls('Phone', 'Teléfono')}</option><option value="text">{Ls('Text', 'Texto')}</option><option value="in person">{Ls('In person', 'En persona')}</option></select></label>
       </div>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 8, marginTop: 8 }}>
-        <label style={lab}>What's included<textarea style={{ ...cell, minHeight: 54 }} data-bm-f="inclusions" value={f.inclusions} onChange={e => set('inclusions', e.target.value)} /></label>
-        <label style={lab}>What's excluded<textarea style={{ ...cell, minHeight: 54 }} data-bm-f="exclusions" value={f.exclusions} onChange={e => set('exclusions', e.target.value)} /></label>
+        <label style={lab}>{Ls('What\'s included', 'Qué incluye')}<textarea style={{ ...cell, minHeight: 54 }} data-bm-f="inclusions" value={f.inclusions} onChange={e => set('inclusions', e.target.value)} /></label>
+        <label style={lab}>{Ls('What\'s excluded', 'Qué excluye')}<textarea style={{ ...cell, minHeight: 54 }} data-bm-f="exclusions" value={f.exclusions} onChange={e => set('exclusions', e.target.value)} /></label>
       </div>
       <div style={{ marginTop: 8 }}>
-        <div style={{ fontSize: 11, color: styles.text2, fontWeight: 600 }}>Lines (optional — so parts can be accepted)</div>
+        <div style={{ fontSize: 11, color: styles.text2, fontWeight: 600 }}>{Ls('Lines (optional — so parts can be accepted)', 'Líneas (opcional — para aceptar por partes)')}</div>
         {lines.map((l, i) => (
           <div key={l.id} data-bm-line={i} style={{ display: 'grid', gridTemplateColumns: '2fr 0.7fr 0.7fr 1fr auto', gap: 4, marginTop: 4 }}>
             <input style={cell} placeholder="What" data-bm-l="desc" value={l.desc} onChange={e => setLines(ls => ls.map(x => x.id === l.id ? { ...x, desc: e.target.value } : x))} />
@@ -5745,23 +5760,23 @@ function BmAddForm({ kind, job, onSaved, onCancel, showToast }) {
             <input style={cell} placeholder="$ each" inputMode="decimal" data-bm-l="price" value={l.unitPrice} onChange={e => setLines(ls => ls.map(x => x.id === l.id ? { ...x, unitPrice: e.target.value } : x))} />
             <button type="button" aria-label="Remove line" onClick={() => setLines(ls => ls.filter(x => x.id !== l.id))} style={{ border: 'none', background: 'transparent', color: styles.red, cursor: 'pointer' }}><X size={14} /></button>
           </div>))}
-        <button type="button" data-bm-addline="1" onClick={() => setLines(ls => [...ls, { id: newId('ml'), desc: '', qty: '1', unit: '', unitPrice: '' }])} style={{ border: 'none', background: 'transparent', color: styles.accentDk, fontWeight: 700, cursor: 'pointer', padding: '6px 0' }}>＋ Add a line</button>
+        <button type="button" data-bm-addline="1" onClick={() => setLines(ls => [...ls, { id: newId('ml'), desc: '', qty: '1', unit: '', unitPrice: '' }])} style={{ border: 'none', background: 'transparent', color: styles.accentDk, fontWeight: 700, cursor: 'pointer', padding: '6px 0' }}>{Ls('＋ Add a line', '＋ Agregar una línea')}</button>
       </div>
-      <AttachmentList t={{ attachDoc: 'Upload the bid PDF(s)' }} label="The bid PDF(s)" docs={docs} setDocs={setDocs} accept={ACCEPT_ALL} showToast={showToast} />
+      <AttachmentList t={{ attachDoc: Ls('Upload the bid PDF(s)', 'Subir el PDF de la oferta') }} label="The bid PDF(s)" docs={docs} setDocs={setDocs} accept={ACCEPT_ALL} showToast={showToast} />
       {acct && (acct.onPortal
         ? <div data-bm-acct="on" style={{ fontSize: 13, color: styles.green, fontWeight: 600, marginBottom: 8 }}>✓ On the GrayCo portal as {acct.company || acct.email} (matched by {acct.why}) — the bid goes on their account.</div>
-        : acct.customer ? <div data-bm-acct="customer" style={{ fontSize: 13, color: styles.red, marginBottom: 8 }}>That e-mail is a customer's — no portal invite goes to a customer.</div>
+        : acct.customer ? <div data-bm-acct="customer" style={{ fontSize: 13, color: styles.red, marginBottom: 8 }}>{Ls('That e-mail is a customer\'s — no portal invite goes to a customer.', 'Ese e-mail es de un cliente — a los clientes no se les invita al portal.')}</div>
         : <div data-bm-acct="off" style={{ fontSize: 13, marginBottom: 8, background: '#FFF7ED', border: '1px solid #FDBA74', borderRadius: 8, padding: '8px 10px' }}>
-            <b style={{ color: '#B45309' }}>Not on the GrayCo portal</b>{acct.maybe ? <span style={{ color: styles.text2 }}> (maybe {acct.maybe.company}? — {acct.maybe.why})</span> : null}
+            <b style={{ color: '#B45309' }}>{Ls('Not on the GrayCo portal', 'No está en el portal de GrayCo')}</b>{acct.maybe ? <span style={{ color: styles.text2 }}> (maybe {acct.maybe.company}? — {acct.maybe.why})</span> : null}
             {showInvite ? <label style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 6, cursor: 'pointer' }}>
               <input type="checkbox" data-bm-invite-on="1" checked={invite} onChange={e => setInvite(e.target.checked)} />
               <span>📨 Invite to sign up — e-mail {f.email.trim()} the bid-site sign-up link for this job (their sign-up gets this {kind === 'mquotes' ? 'quote' : 'bid'})</span>
-            </label> : <div style={{ fontSize: 12, color: styles.text2, marginTop: 4 }}>Add their e-mail to invite them to sign up.</div>}
+            </label> : <div style={{ fontSize: 12, color: styles.text2, marginTop: 4 }}>{Ls('Add their e-mail to invite them to sign up.', 'Agregue su e-mail para invitarlos a registrarse.')}</div>}
           </div>)}
       {err && <div data-bm-err="1" style={{ color: styles.red, fontSize: 12, marginBottom: 6 }}>{err}</div>}
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
         <Btn size="sm" icon={Check} disabled={busy} data-bm-save="1" onClick={save}>{busy ? 'Saving…' : 'Save ' + (kind === 'mquotes' ? 'quote' : 'bid')}</Btn>
-        <Btn size="sm" variant="ghost" onClick={onCancel}>Cancel</Btn>
+        <Btn size="sm" variant="ghost" onClick={onCancel}>{Ls('Cancel', 'Cancelar')}</Btn>
       </div>
     </div>
   );
@@ -5790,7 +5805,7 @@ function SubMaterials({ t, job, user, bids, showToast }) {
     if (!f.item.trim() || !(Number(f.qty) > 0) || !f.reason.trim()) { showToast(t.reqItem + ', ' + t.reqQty + ', ' + t.reqReason, 'error'); return; }
     setBusy(true);
     try { const r = await api('matreq', { op: 'add', jobId: job.id, item: f.item, qty: Number(f.qty), unit: f.unit, reason: f.reason }); setReqs([r.request, ...(reqs || [])]); setF({ item: '', qty: '', unit: '', reason: '' }); showToast(t.reqSent); }
-    catch (e) { showToast(e.message || 'Not sent', 'error'); }
+    catch (e) { showToast(e.message || Ls('Not sent', 'No se envió'), 'error'); }
     setBusy(false);
   }
   const sm = job.supplierMaterials || [];
@@ -5862,7 +5877,7 @@ function MyQuotes({ t, mquotes, jobs, user, onOpen }) {
           <Card key={q.id} hover onClick={() => job && onOpen(job)}>
             <div data-myquote={q.id} style={{ display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'center' }}>
               <div><div style={{ fontFamily: styles.fontDisplay, fontSize: 18, fontWeight: 600 }}>{job ? job.title : q.jobId}</div>
-                <div style={{ fontSize: 13, color: styles.text2 }}>{(t.mqStatus || {})[q.status || 'submitted']}{q.status === 'partial' ? ' · ' + usd2(q.acceptedTotal) : ''} · {new Date(q.submittedAt || q.updatedAt || Date.now()).toLocaleDateString()}</div></div>
+                <div style={{ fontSize: 13, color: styles.text2 }}>{(t.mqStatus || {})[q.status || 'submitted']}{q.status === 'partial' ? ' · ' + usd2(q.acceptedTotal) : ''} · {new Date(q.submittedAt || q.updatedAt || Date.now()).toLocaleDateString(dloc())}</div></div>
               <div style={{ fontFamily: styles.fontDisplay, fontSize: 22, fontWeight: 700, color: styles.accent }}>{usd2(q.total)}</div>
             </div>
           </Card>); })}
@@ -5875,7 +5890,7 @@ function SupplierWork({ t, user, asAdmin = false }) {
   useEffect(() => { api('my-work', asAdmin ? { userId: user.id } : {}).then(setData).catch(e => setError(e.message)); }, [user.id]);
   if (error) return <Card><div style={{ color: styles.red }}>{error}</div></Card>;
   if (!data) return <Card><Loader2 size={18} className="spin" /></Card>;
-  const day = d => d ? new Date(d + 'T12:00:00').toLocaleDateString() : '—';
+  const day = d => d ? new Date(d + 'T12:00:00').toLocaleDateString(dloc()) : '—';
   return (
     <div data-supplier-work="1">
       <SectionHeader icon={DollarSign} title={t.supWorkTitle} />
@@ -5897,7 +5912,7 @@ function SupplierWork({ t, user, asAdmin = false }) {
           <h3 style={sectionTitleStyle}><DollarSign size={18} /> {t.supBills}</h3>
           {!data.bills.length ? <div style={{ color: styles.text2, fontSize: 13 }}>{t.supNoBills}</div> : data.bills.map(b => (
             <div key={b.id} data-sw-bill={b.number || b.id} style={{ borderTop: `1px solid ${styles.border}`, padding: '8px 0', display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
-              <div><b>{b.number ? '#' + b.number : '—'}</b> · {b.job || '—'}{b.po ? ' · PO ' + b.po : ''}<div style={{ fontSize: 12, color: styles.text2 }}>{b.state === 'paid' ? 'Paid ' + day(b.paidDate) + (b.checkNo ? ' · check ' + b.checkNo : '') : 'Open · due ' + day(b.due)}</div></div>
+              <div><b>{b.number ? '#' + b.number : '—'}</b> · {b.job || '—'}{b.po ? ' · ' + Ls('PO', 'OC') + ' ' + b.po : ''}<div style={{ fontSize: 12, color: styles.text2 }}>{b.state === 'paid' ? Ls('Paid ', 'Pagada ') + day(b.paidDate) + (b.checkNo ? Ls(' · check ', ' · cheque ') + b.checkNo : '') : Ls('Open · due ', 'Abierta · vence ') + day(b.due)}</div></div>
               <b>{usd2(b.amount)}</b>
             </div>))}
         </Card>
@@ -5921,7 +5936,7 @@ function ProfileBox({ u, users, setUsers, showToast, to }) {
   }
   function saveEdit() {
     const trades = Object.keys(ed.picked).filter(k => ed.picked[k]).concat(ed.other.split(/[,;\n]+/).map(x => x.trim()).filter(Boolean)).filter((x, i, a) => a.indexOf(x) === i).slice(0, 30);
-    if (!ed.company.trim()) { showToast('The company name is needed.', 'error'); return; }
+    if (!ed.company.trim()) { showToast(Ls('The company name is needed.', 'Se necesita el nombre de la compañía.'), 'error'); return; }
     const patch = { company: ed.company.trim(), dbaName: ed.dbaName.trim(), name: ed.name.trim(), contactTitle: ed.contactTitle.trim(), phone: ed.phone.trim(),
       businessAddress: ed.businessAddress.trim(), businessCity: ed.businessCity.trim(), businessState: ed.businessState.trim().toUpperCase().slice(0, 2), businessZip: ed.businessZip.trim(),
       website: ed.website.trim(), licenseNumbers: ed.licenseNumbers.trim(), trades };
@@ -5935,39 +5950,39 @@ function ProfileBox({ u, users, setUsers, showToast, to }) {
   function move() {
     setUsers(users.map(x => x.id === u.id ? { ...x, role: to, _moveTo: to } : x));
     setAsk(false); setOpen(false);
-    showToast(to === 'supplier' ? (u.company || u.name) + ' moved to Suppliers.' : (u.company || u.name) + ' moved to Subcontractors.');
+    showToast(to === 'supplier' ? (u.company || u.name) + Ls(' moved to Suppliers.', ' pasó a Proveedores.') : (u.company || u.name) + Ls(' moved to Subcontractors.', ' pasó a Subcontratistas.'));
   }
   return (
     <>
-      <Btn size="sm" variant="secondary" data-profile-open={u.id} onClick={() => setOpen(!open)}>👤 {open ? 'Hide profile' : 'Profile'}</Btn>
+      <Btn size="sm" variant="secondary" data-profile-open={u.id} onClick={() => setOpen(!open)}>👤 {open ? Ls('Hide profile', 'Ocultar perfil') : Ls('Profile', 'Perfil')}</Btn>
       {open && <div data-profile={u.id} data-profile-box={u.id} style={{ flexBasis: '100%', marginTop: 4, padding: 10, border: `1px solid ${styles.border}`, borderRadius: 8, background: styles.cream }}>
         {ed ? <div data-subedit={u.id}>
-          {inp('company', 'Company name')}{inp('dbaName', 'DBA (optional)')}
-          <div style={{ display: 'flex', gap: 6 }}>{inp('name', 'Contact name')}{inp('contactTitle', 'Title')}</div>
-          {inp('phone', 'Phone')}
-          {inp('businessAddress', 'Street address')}
+          {inp('company', Ls('Company name', 'Nombre de la compañía'))}{inp('dbaName', Ls('DBA (optional)', 'DBA (opcional)'))}
+          <div style={{ display: 'flex', gap: 6 }}>{inp('name', Ls('Contact name', 'Nombre del contacto'))}{inp('contactTitle', 'Title')}</div>
+          {inp('phone', Ls('Phone', 'Teléfono'))}
+          {inp('businessAddress', Ls('Street address', 'Dirección'))}
           <div style={{ display: 'flex', gap: 6 }}>{inp('businessCity', 'City')}{inp('businessState', 'ST', 70)}{inp('businessZip', 'ZIP', 100)}</div>
-          {inp('website', 'Website')}{inp('licenseNumbers', 'License number(s)')}
-          <div style={{ fontSize: 12, fontWeight: 700, margin: '4px 0' }}>What they do</div>
+          {inp('website', 'Website')}{inp('licenseNumbers', Ls('License number(s)', 'Número(s) de licencia'))}
+          <div style={{ fontSize: 12, fontWeight: 700, margin: '4px 0' }}>{Ls('What they do', 'Qué hacen')}</div>
           <TradeChips picked={ed.picked} onChange={pk => setEd({ ...ed, picked: pk })} />
           {inp('other', 'Other trade(s) — type them, comma between')}
-          <div style={{ display: 'flex', gap: 6 }}><Btn size="sm" data-subedit-save={u.id} onClick={saveEdit}>Save</Btn><Btn size="sm" variant="ghost" onClick={() => setEd(null)}>Cancel</Btn></div>
+          <div style={{ display: 'flex', gap: 6 }}><Btn size="sm" data-subedit-save={u.id} onClick={saveEdit}>{Ls('Save', 'Guardar')}</Btn><Btn size="sm" variant="ghost" onClick={() => setEd(null)}>{Ls('Cancel', 'Cancelar')}</Btn></div>
         </div> : <>
         {row('Contact', [u.name, u.contactTitle].filter(Boolean).join(' · '))}
-        {row('Phone', tel ? <a href={'tel:' + tel} style={{ color: styles.accentDk, fontWeight: 700 }}>{u.phone}</a> : '')}
+        {row(Ls('Phone', 'Teléfono'), tel ? <a href={'tel:' + tel} style={{ color: styles.accentDk, fontWeight: 700 }}>{u.phone}</a> : '')}
         {row('E-mail', u.email ? <a href={'mailto:' + u.email} style={{ color: styles.accentDk }}>{u.email}</a> : '')}
         {row('Company', [u.company, u.dbaName && 'DBA ' + u.dbaName].filter(Boolean).join(' · '))}
         {row('Address', addr)}
         {row('Trades', (u.trades || []).join(', '))}
         {row('License', u.licenseNumbers || u.license)}
         {row('Website', u.website)}
-        {row('Joined', u.createdAt ? new Date(u.createdAt).toLocaleDateString() : '')}
+        {row('Joined', u.createdAt ? new Date(u.createdAt).toLocaleDateString(dloc()) : '')}
         <div style={{ marginTop: 8, display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'flex-start' }}>
-          <Btn size="sm" variant="secondary" data-subedit-open={u.id} onClick={startEdit}>✎ Edit</Btn>
-          {!ask ? <Btn size="sm" variant="ghost" data-move={to} onClick={() => setAsk(true)}>{to === 'supplier' ? '🧱 Move to supplier' : '🔨 Move to subcontractor'}</Btn>
+          <Btn size="sm" variant="secondary" data-subedit-open={u.id} onClick={startEdit}>{Ls('✎ Edit', '✎ Editar')}</Btn>
+          {!ask ? <Btn size="sm" variant="ghost" data-move={to} onClick={() => setAsk(true)}>{to === 'supplier' ? Ls('🧱 Move to supplier', '🧱 Pasar a proveedor') : Ls('🔨 Move to subcontractor', '🔨 Pasar a subcontratista')}</Btn>
             : <div data-move-ask={to} style={{ fontSize: 13 }}>
-                {to === 'supplier' ? 'Move ' + (u.company || u.name) + ' to Suppliers? They will see the jobs open for material quotes and send quotes, not labour bids.' : 'Move ' + (u.company || u.name) + ' back to Subcontractors? They will see jobs to bid on for their trades.'}
-                <div style={{ display: 'flex', gap: 6, marginTop: 6 }}><Btn size="sm" data-move-yes={to} onClick={move}>Yes, move</Btn><Btn size="sm" variant="ghost" onClick={() => setAsk(false)}>Cancel</Btn></div>
+                {to === 'supplier' ? Ls('Move ' + (u.company || u.name) + ' to Suppliers? They will see the jobs open for material quotes and send quotes, not labour bids.', '¿Pasar a ' + (u.company || u.name) + ' a Proveedores? Verán los trabajos abiertos para cotizar materiales y enviarán cotizaciones, no ofertas de mano de obra.') : Ls('Move ' + (u.company || u.name) + ' back to Subcontractors? They will see jobs to bid on for their trades.', '¿Regresar a ' + (u.company || u.name) + ' a Subcontratistas? Verán los trabajos para ofertar de sus oficios.')}
+                <div style={{ display: 'flex', gap: 6, marginTop: 6 }}><Btn size="sm" data-move-yes={to} onClick={move}>{Ls('Yes, move', 'Sí, pasar')}</Btn><Btn size="sm" variant="ghost" onClick={() => setAsk(false)}>{Ls('Cancel', 'Cancelar')}</Btn></div>
               </div>}
         </div>
         </>}
@@ -5979,8 +5994,8 @@ function ApprovedSuppliers({ t, users, setUsers, subDocs, showToast }) {
   const list = users.filter(u => u.role === 'supplier' && u.approved);
   const [vendors, setVendors] = useState(null), [work, setWork] = useState(null);
   useEffect(() => { api('crm-vendors').then(r => setVendors(r.vendors || [])).catch(() => setVendors([])); }, []);
-  function link(id, vid) { setUsers(users.map(u => u.id === id ? { ...u, crmVendorId: vid || null } : u)); showToast(vid ? 'Linked to the CRM vendor.' : 'CRM link removed.'); }
-  function revoke(id) { if (!confirm('Revoke access for this supplier?')) return; setUsers(users.map(u => u.id === id ? { ...u, approved: false } : u)); showToast('Access revoked'); }
+  function link(id, vid) { setUsers(users.map(u => u.id === id ? { ...u, crmVendorId: vid || null } : u)); showToast(vid ? Ls('Linked to the CRM vendor.', 'Vinculado al proveedor del CRM.') : Ls('CRM link removed.', 'Vínculo con el CRM quitado.')); }
+  function revoke(id) { if (!confirm(Ls('Revoke access for this supplier?', '¿Quitar el acceso a este proveedor?'))) return; setUsers(users.map(u => u.id === id ? { ...u, approved: false } : u)); showToast(Ls('Access revoked', 'Acceso quitado')); }
   if (work) return (<div><Btn variant="ghost" size="sm" icon={ChevronLeft} onClick={() => setWork(null)} style={{ marginBottom: 20 }}>{t.back}</Btn><SupplierWork t={t} user={work} asAdmin /></div>);
   if (!list.length) return <EmptyState icon={Building2} message="No approved suppliers yet." />;
   return (
@@ -6002,7 +6017,7 @@ function ApprovedSuppliers({ t, users, setUsers, subDocs, showToast }) {
               {u.trades?.length > 0 && <div style={{ marginTop: 8, display: 'flex', gap: 4, flexWrap: 'wrap' }}>{u.trades.map(tr => <Badge key={tr} color={styles.blue}>{tradeSpell(tr)}</Badge>)}</div>}
               <Field label={t.crmVendor}>
                 <select style={{ ...inputStyle, marginTop: 4 }} data-crm-vendor={u.id} value={u.crmVendorId || ''} onChange={e => link(u.id, e.target.value)}>
-                  <option value="">{vendors === null ? 'Loading…' : 'Not linked — pick the CRM vendor'}</option>
+                  <option value="">{vendors === null ? Ls('Loading…', 'Cargando…') : Ls('Not linked — pick the CRM vendor', 'Sin vincular — elija el proveedor del CRM')}</option>
                   {(vendors || []).map(v => <option key={v.id} value={v.id}>{v.name}{v.cat ? ' · ' + v.cat : ''}{v.email ? ' · ' + v.email : ''}</option>)}
                 </select>
               </Field>
@@ -6011,7 +6026,7 @@ function ApprovedSuppliers({ t, users, setUsers, subDocs, showToast }) {
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                 <ProfileBox u={u} users={users} setUsers={setUsers} showToast={showToast} to="sub" />   {/* SUBEDIT: next to the buttons */}
                 <Btn size="sm" variant="ghost" icon={DollarSign} onClick={() => setWork(u)}>{t.supPos} &amp; {t.supBills}</Btn>
-                <Btn size="sm" variant="ghost" onClick={() => revoke(u.id)}>Revoke</Btn>
+                <Btn size="sm" variant="ghost" onClick={() => revoke(u.id)}>{Ls('Revoke', 'Quitar acceso')}</Btn>
               </div>
             </Card>);
         })}
@@ -6068,7 +6083,7 @@ function AllBids({ t, bids, jobs, users, onOpen }) {
                     <div>
                       <strong>{b.userCompany}</strong>
                       <span style={{ color: styles.text2 }}> • {b.userName}</span>
-                      {i === 0 && <Badge color={styles.accent} bg="#FCD34D">LOW</Badge>}
+                      {i === 0 && <Badge color={styles.accent} bg="#FCD34D">{Ls('LOW', 'MÁS BAJA')}</Badge>}
                     </div>
                     <div style={{ fontWeight: 700, fontFamily: styles.fontDisplay, fontSize: 17 }}>
                       ${b.amount.toLocaleString()}
@@ -6094,12 +6109,12 @@ function PendingSubs({ t, users, setUsers, showToast }) {
   }
   function approve(id) {
     setUsers(users.map(u => u.id === id ? { ...u, approved: true } : u));
-    showToast((users.find(u => u.id === id) || {}).role === 'supplier' ? 'Supplier approved' : 'Subcontractor approved');
+    showToast((users.find(u => u.id === id) || {}).role === 'supplier' ? Ls('Supplier approved', 'Proveedor aprobado') : Ls('Subcontractor approved', 'Subcontratista aprobado'));
   }
   function deny(id) {
     if (!confirm(t.confirmDelete)) return;
     setUsers(users.filter(u => u.id !== id));
-    showToast('Request denied');
+    showToast(Ls('Request denied', 'Solicitud rechazada'));
   }
   return (
     <div>
@@ -6146,7 +6161,7 @@ function ApprovedSubs({ t, users, setUsers, subDocs, showToast }) {
   }, []);
   function linkCrm(id, crmSubId) {
     setUsers(users.map(u => u.id === id ? { ...u, crmSubId: crmSubId || null } : u));
-    showToast(crmSubId ? 'Linked to the CRM record.' : 'CRM link removed.');
+    showToast(crmSubId ? Ls('Linked to the CRM record.', 'Vinculado al registro del CRM.') : Ls('CRM link removed.', 'Vínculo con el CRM quitado.'));
   }
 
   if (viewingWork) {
@@ -6164,9 +6179,9 @@ function ApprovedSubs({ t, users, setUsers, subDocs, showToast }) {
     return <EmptyState icon={Users} message="No approved subcontractors yet." />;
   }
   function revoke(id) {
-    if (!confirm('Revoke access for this subcontractor?')) return;
+    if (!confirm(Ls('Revoke access for this subcontractor?', '¿Quitar el acceso a este subcontratista?'))) return;
     setUsers(users.map(u => u.id === id ? { ...u, approved: false } : u));
-    showToast('Access revoked');
+    showToast(Ls('Access revoked', 'Acceso quitado'));
   }
   function downloadDoc(doc) {
     openFile(doc.dataUrl, doc.fileName);
@@ -6204,11 +6219,11 @@ function ApprovedSubs({ t, users, setUsers, subDocs, showToast }) {
                     {doc.label}
                   </div>
                   <div style={{ fontSize: 12, color: styles.text2, marginBottom: 10 }}>
-                    {doc.fromCrm && <span data-doc-crm="1" style={{ fontWeight: 700, color: styles.green }}>✓ On file with GrayCo • </span>}{doc.fileName}{doc.fileSize ? <> • {(doc.fileSize / 1024).toFixed(0)} KB</> : null}
-                    {doc.expirationDate && <> • Expires {new Date(doc.expirationDate).toLocaleDateString()}</>}
+                    {doc.fromCrm && <span data-doc-crm="1" style={{ fontWeight: 700, color: styles.green }}>{Ls('✓ On file with GrayCo •', '✓ En archivo con GrayCo •')} </span>}{doc.fileName}{doc.fileSize ? <> • {(doc.fileSize / 1024).toFixed(0)} KB</> : null}
+                    {doc.expirationDate && <> • {t === T.es ? 'Vence' : 'Expires'} {new Date(doc.expirationDate).toLocaleDateString(dloc())}</>}
                   </div>
                   {st.kind === 'rejected' && <div style={{ fontSize: 13, color: styles.red, fontWeight: 600, marginBottom: 10 }}>{/\b(upload|enter)\b/i.test(st.reason) ? t.docRejectedWhy.split(':')[0] + ': ' + st.reason : t.docRejectedWhy.replace('{r}', st.reason)}</div>}
-                  <Btn size="sm" icon={Download} onClick={() => downloadDoc(doc)}>View File</Btn>
+                  <Btn size="sm" icon={Download} onClick={() => downloadDoc(doc)}>{Ls('View File', 'Ver archivo')}</Btn>
                 </Card>
               );
             })}
@@ -6230,8 +6245,8 @@ function ApprovedSubs({ t, users, setUsers, subDocs, showToast }) {
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'start', marginBottom: 8 }}>
                 <div style={{ fontFamily: styles.fontDisplay, fontSize: 18, fontWeight: 600 }}>{u.company}</div>
                 {check.ok
-                  ? <Badge color={styles.green}>✓ Docs</Badge>
-                  : <Badge color={styles.red}>! Docs</Badge>}
+                  ? <Badge color={styles.green}>✓ {Ls('Docs', 'Documentos')}</Badge>
+                  : <Badge color={styles.red}>! {Ls('Docs', 'Documentos')}</Badge>}
               </div>
               <div style={{ fontSize: 14, marginTop: 4 }}>{u.name}</div>
               <div style={{ fontSize: 12, color: styles.text2, marginTop: 6, marginBottom: 8 }}>{u.email}{u.phone ? ' · ' + u.phone : ''}</div>
@@ -6243,7 +6258,7 @@ function ApprovedSubs({ t, users, setUsers, subDocs, showToast }) {
               <Field label="CRM record (jobs, pay, 1099)">
                 <select style={{ ...inputStyle, marginTop: 4 }} value={u.crmSubId || ''}
                   onChange={e => linkCrm(u.id, e.target.value)}>
-                  <option value="">{crmSubs === null ? 'Loading…' : 'Not linked — pick the CRM record'}</option>
+                  <option value="">{crmSubs === null ? Ls('Loading…', 'Cargando…') : Ls('Not linked — pick the CRM record', 'Sin vincular — elija el registro del CRM')}</option>
                   {(crmSubs || []).map(c => (
                     <option key={c.id} value={c.id}>{c.name}{c.trade ? ' · ' + c.trade : ''}{c.email ? ' · ' + c.email : ''}</option>
                   ))}
@@ -6259,7 +6274,7 @@ function ApprovedSubs({ t, users, setUsers, subDocs, showToast }) {
                     Likely match: <strong>{hit.name}</strong>{' '}
                     <button type="button" onClick={() => linkCrm(u.id, hit.id)} style={{
                       background: 'transparent', border: 'none', color: styles.accentDk, fontWeight: 700, cursor: 'pointer', padding: 0,
-                    }}>Link it</button>
+                    }}>{Ls('Link it', 'Vincular')}</button>
                   </div>
                 ) : null;
               })()}
@@ -6272,7 +6287,7 @@ function ApprovedSubs({ t, users, setUsers, subDocs, showToast }) {
                   Work &amp; pay
                 </Btn>
                 <Btn variant="ghost" size="sm" onClick={() => revoke(u.id)}>
-                  Revoke
+                  {Ls('Revoke', 'Quitar acceso')}
                 </Btn>
               </div>
             </Card>
@@ -6302,19 +6317,19 @@ function MyWork({ t, user, asAdmin = false }) {
   useEffect(() => { load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [user.id]);
 
   const usd = n => '$' + (Number(n) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  const day = d => d ? new Date(d + 'T12:00:00').toLocaleDateString() : '—';
+  const day = d => d ? new Date(d + 'T12:00:00').toLocaleDateString(dloc()) : '—';
   const stateColor = { paid: styles.green, approved: styles.blue, received: '#CA8A04', declined: styles.red };
   const statCard = {
     background: '#fff', border: `1px solid ${styles.border}`, borderRadius: styles.radius,
     padding: '14px 16px', boxShadow: styles.shadowSm,
   };
   const expiry = (label, date, days, carrier, exempt) => {
-    let color = styles.text2, note = 'Not on file';
-    if (exempt) { color = styles.green; note = 'Exempt'; }
+    let color = styles.text2, note = Ls('Not on file', 'No está en archivo');
+    if (exempt) { color = styles.green; note = Ls('Exempt', 'Exento'); }
     else if (date) {
-      if (days < 0) { color = styles.red; note = 'Expired ' + day(date); }
-      else if (days <= 30) { color = '#CA8A04'; note = 'Expires ' + day(date) + ` (${days}d)`; }
-      else { color = styles.green; note = 'Good through ' + day(date); }
+      if (days < 0) { color = styles.red; note = Ls('Expired ', 'Venció el ') + day(date); }
+      else if (days <= 30) { color = '#CA8A04'; note = Ls('Expires ', 'Vence el ') + day(date) + ` (${days} ${Ls('d', 'd')})`; }
+      else { color = styles.green; note = Ls('Good through ', 'Vigente hasta el ') + day(date); }
     }
     return (
       <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, padding: '8px 0', borderBottom: `1px solid ${styles.border}`, fontSize: 13, flexWrap: 'wrap' }}>
@@ -6326,7 +6341,7 @@ function MyWork({ t, user, asAdmin = false }) {
   const yesNo = (label, ok) => (
     <div style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 0', borderBottom: `1px solid ${styles.border}`, fontSize: 13 }}>
       <span style={{ fontWeight: 600 }}>{label}</span>
-      <span style={{ color: ok ? styles.green : styles.text3, fontWeight: 600 }}>{ok ? '✓ On file' : 'Not on file'}</span>
+      <span style={{ color: ok ? styles.green : styles.text3, fontWeight: 600 }}>{ok ? Ls('✓ On file', '✓ En archivo') : Ls('Not on file', 'No está en archivo')}</span>
     </div>
   );
 
@@ -6371,16 +6386,16 @@ function MyWork({ t, user, asAdmin = false }) {
                   <div key={iv.id} style={{ border: `1px solid ${styles.border}`, borderRadius: 10, padding: '10px 12px' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
                       <div style={{ fontWeight: 700, fontSize: 14, minWidth: 0, overflowWrap: 'anywhere' }}>
-                        {iv.job || 'Job'}{iv.number ? ` · #${iv.number}` : ''}{iv.po ? ` · ${iv.po}` : ''}
+                        {iv.job || Ls('Job', 'Trabajo')}{iv.number ? ` · #${iv.number}` : ''}{iv.po ? ` · ${iv.po}` : ''}
                       </div>
                       <div style={{ fontFamily: styles.fontDisplay, fontWeight: 700, fontSize: 16 }}>{usd(iv.amount)}</div>
                     </div>
                     {iv.desc && <div style={{ fontSize: 12, color: styles.text2, marginTop: 2 }}>{iv.desc}</div>}
                     <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginTop: 6, flexWrap: 'wrap', fontSize: 12, color: styles.text2 }}>
-                      <Badge color={stateColor[iv.state] || styles.text2}>{iv.label}</Badge>
-                      <span>Received {day(iv.received)}</span>
-                      {iv.payDate && <span>· Pay date {day(iv.payDate)}</span>}
-                      {iv.paidDate && <span>· Paid {day(iv.paidDate)}{iv.checkNo ? ` · Check #${iv.checkNo}` : ''}</span>}
+                      <Badge color={stateColor[iv.state] || styles.text2}>{curLang() === 'es' ? ({ paid: 'Pagada', declined: 'No aprobada — llame a la oficina', void: 'Anulada', approved: 'Aprobada — programada para pago', received: 'Recibida — esperando aprobación' })[iv.state] || iv.label : iv.label}</Badge>
+                      <span>{Ls('Received', 'Recibida')} {day(iv.received)}</span>
+                      {iv.payDate && <span>· {Ls('Pay date', 'Fecha de pago')} {day(iv.payDate)}</span>}
+                      {iv.paidDate && <span>· {Ls('Paid', 'Pagada')} {day(iv.paidDate)}{iv.checkNo ? ` · ${Ls('Check', 'Cheque')} #${iv.checkNo}` : ''}</span>}
                     </div>
                   </div>
                 ))}
@@ -6398,7 +6413,7 @@ function MyWork({ t, user, asAdmin = false }) {
                   <div key={j.id} style={{ border: `1px solid ${styles.border}`, borderRadius: 10, padding: '10px 12px' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
                       <div style={{ fontWeight: 700, fontSize: 14 }}>{j.job}{j.trade ? <span style={{ fontWeight: 400, color: styles.text2 }}> · {j.trade}</span> : null}</div>
-                      <Badge color={j.status === 'Awarded' || j.status === 'In Progress' ? styles.green : j.status === 'Rejected' ? styles.red : styles.blue}>{j.status}</Badge>
+                      <Badge color={j.status === 'Awarded' || j.status === 'In Progress' ? styles.green : j.status === 'Rejected' ? styles.red : styles.blue}>{statusName(j.status)}</Badge>
                     </div>
                     <div style={{ fontSize: 12, color: styles.text2, marginTop: 4, display: 'flex', gap: 10, flexWrap: 'wrap' }}>
                       {j.address && <span><MapPin size={11} style={{ verticalAlign: 'middle' }} /> {j.address}</span>}
@@ -6426,7 +6441,7 @@ function MyWork({ t, user, asAdmin = false }) {
                 <h4 style={{ margin: '16px 0 8px', fontSize: 13 }}>{t.mwScopes}</h4>
                 {data.scopes.map(sc => (
                   <details key={sc.id} style={{ border: `1px solid ${styles.border}`, borderRadius: 10, padding: '8px 12px', marginBottom: 6 }}>
-                    <summary style={{ cursor: 'pointer', fontWeight: 600, fontSize: 13 }}>{sc.job || 'Scope of work'}{sc.sent ? ` · sent ${day(sc.sent)}` : ''}{sc.status ? ` · ${sc.status}` : ''}</summary>
+                    <summary style={{ cursor: 'pointer', fontWeight: 600, fontSize: 13 }}>{sc.job || Ls('Scope of work', 'Alcance del trabajo')}{sc.sent ? ` · ${Ls('sent', 'enviado')} ${day(sc.sent)}` : ''}{sc.status ? ` · ${sc.status}` : ''}</summary>
                     <div style={{ whiteSpace: 'pre-wrap', fontSize: 12, lineHeight: 1.5, marginTop: 8 }}>{sc.body}</div>
                   </details>
                 ))}
@@ -6454,12 +6469,12 @@ function MyWork({ t, user, asAdmin = false }) {
                 background: data.compliance.okToPay ? styles.greenSoft : styles.redSoft,
                 color: data.compliance.okToPay ? styles.green : styles.red,
               }}>{data.compliance.okToPay ? t.mwOkToPay : t.mwNotOkToPay}</div>
-              {expiry('General liability (COI)', data.compliance.glExp, data.compliance.glDays, data.compliance.glCarrier)}
-              {expiry("Workers' comp", data.compliance.wcExp, data.compliance.wcDays, data.compliance.wcCarrier, data.compliance.wcExempt)}
+              {expiry(Ls('General liability (COI)', 'Responsabilidad general (COI)'), data.compliance.glExp, data.compliance.glDays, data.compliance.glCarrier)}
+              {expiry(Ls("Workers' comp", 'Compensación de trabajadores'), data.compliance.wcExp, data.compliance.wcDays, data.compliance.wcCarrier, data.compliance.wcExempt)}
               {data.compliance.autoExp && expiry('Auto', data.compliance.autoExp, Math.ceil((new Date(data.compliance.autoExp + 'T12:00:00') - Date.now()) / 864e5), data.compliance.autoCarrier)}
               {yesNo('W-9', data.compliance.w9)}
-              {yesNo('Subcontract agreement', data.compliance.subAgreement)}
-              {yesNo('Lien waiver', data.compliance.lienWaiver)}
+              {yesNo(Ls('Subcontract agreement', 'Contrato de subcontratista'), data.compliance.subAgreement)}
+              {yesNo(Ls('Lien waiver', 'Renuncia de gravamen (lien waiver)'), data.compliance.lienWaiver)}
             </Card>
             <Card>
               <h3 style={sectionTitleStyle}><FileText size={18} /> {t.mwTax}</h3>
@@ -6472,14 +6487,14 @@ function MyWork({ t, user, asAdmin = false }) {
                   <span>
                     {usd(data.tax.paidByYear[y])}{' '}
                     <span style={{ color: data.tax.paidByYear[y] >= data.tax.threshold ? styles.navy : styles.text3, fontWeight: 600 }}>
-                      {data.tax.paidByYear[y] >= data.tax.threshold ? '· 1099-NEC' : '· under $600'}
+                      {data.tax.paidByYear[y] >= data.tax.threshold ? '· 1099-NEC' : Ls('· under $600', '· menos de $600')}
                     </span>
                   </span>
                 </div>
               ))}
               <div style={{ fontSize: 12, marginTop: 10 }}>
-                W-9 on file: <strong>{data.tax.w9OnFile ? 'Yes' : 'No'}</strong>
-                {data.tax.taxIdLast4 && <> · Tax ID ending <strong>{data.tax.taxIdLast4}</strong></>}
+                {Ls('W-9 on file:', 'W-9 en archivo:')} <strong>{data.tax.w9OnFile ? Ls('Yes', 'Sí') : 'No'}</strong>
+                {data.tax.taxIdLast4 && <> · {Ls('Tax ID ending', 'Número de impuestos termina en')} <strong>{data.tax.taxIdLast4}</strong></>}
               </div>
             </Card>
           </div>
@@ -6497,13 +6512,13 @@ function AdminLinks({ t, links, setLinks, showToast }) {
   const [form, setForm] = useState({ title: '', url: '', category: '', notes: '' });
 
   function save() {
-    if (!form.title || !form.url) { showToast('Title and URL required', 'error'); return; }
+    if (!form.title || !form.url) { showToast(Ls('Title and URL required', 'Se necesitan el título y el URL'), 'error'); return; }
     let url = form.url;
     if (!url.startsWith('http')) url = 'https://' + url;
     setLinks([{ id: newId('l'), ...form, url, createdAt: new Date().toISOString() }, ...links]);
     setForm({ title: '', url: '', category: '', notes: '' });
     setAdding(false);
-    showToast('Link saved');
+    showToast(Ls('Link saved', 'Enlace guardado'));
   }
 
   function remove(id) {
@@ -6637,7 +6652,7 @@ function CompanyProfileCard({ t, user, onSave, showToast }) {
   const [form, setForm] = useState(fromUser);
   const set = k => e => setForm({ ...form, [k]: e.target.value });
   function save() {
-    if (!form.name.trim() || !form.company.trim()) { showToast('Name and company are required.', 'error'); return; }
+    if (!form.name.trim() || !form.company.trim()) { showToast(Ls('Name and company are required.', 'El nombre y la compañía son obligatorios.'), 'error'); return; }
     onSave({
       ...form,
       businessState: form.businessState.toUpperCase().slice(0, 2),
@@ -6656,10 +6671,10 @@ function CompanyProfileCard({ t, user, onSave, showToast }) {
           <div style={{ fontSize: 13, color: styles.text2, lineHeight: 1.6 }}>
             {user.name}{user.contactTitle ? ` · ${user.contactTitle}` : ''} · {user.email}{user.phone ? ` · ${user.phone}` : ''}
             {user.businessAddress && <><br />{user.businessAddress}{user.businessCity ? `, ${user.businessCity}` : ''}{user.businessState ? `, ${user.businessState}` : ''} {user.businessZip || ''}</>}
-            {user.trades?.length > 0 && <><br />Trades: {user.trades.join(', ')}</>}
+            {user.trades?.length > 0 && <><br />{t === T.es ? 'Oficios' : 'Trades'}: {user.trades.map(x => tradeDict(x) || x).join(', ')}</>}
           </div>
         </div>
-        {!open && <Btn size="sm" variant="ghost" icon={Edit3} onClick={() => { setForm(fromUser()); setOpen(true); }}>Edit profile</Btn>}
+        {!open && <Btn size="sm" variant="ghost" icon={Edit3} onClick={() => { setForm(fromUser()); setOpen(true); }}>{t === T.es ? 'Editar perfil' : 'Edit profile'}</Btn>}
       </div>
       {open && (
         <div style={{ marginTop: 14 }}>
@@ -6680,7 +6695,7 @@ function CompanyProfileCard({ t, user, onSave, showToast }) {
             <Field label={t.yearsInBusiness}><input style={inputStyle} type="number" min="0" value={form.yearsInBusiness} onChange={set('yearsInBusiness')} /></Field>
             <Field label={t.numEmployees}><input style={inputStyle} type="number" min="0" value={form.numEmployees} onChange={set('numEmployees')} /></Field>
           </div>
-          <div style={{ fontSize: 12, color: styles.text2, marginBottom: 10 }}>To change the e-mail you sign in with, call GrayCo at 901-585-0944.</div>
+          <div style={{ fontSize: 12, color: styles.text2, marginBottom: 10 }}>{Ls('To change the e-mail you sign in with, call GrayCo at 901-585-0944.', 'Para cambiar el e-mail con el que entra, llame a GrayCo al 901-585-0944.')}</div>
           <div style={{ display: 'flex', gap: 8 }}>
             <Btn size="sm" icon={Check} onClick={save}>{t.save}</Btn>
             <Btn size="sm" variant="ghost" onClick={() => setOpen(false)}>{t.cancel}</Btn>
@@ -6697,6 +6712,7 @@ function CompanyProfileCard({ t, user, onSave, showToast }) {
    form, inline; GrayCo confirms it before it counts; the tax ID is never shown back in full). Server: subportal.js 'paper-notes' /
    'paper-typed' → netlify/functions/_lib/denynote.js. Loads once when the page opens and again after a document is saved — no timer.
    ============================================================ */
+const DN_CLASS_ES = { 'Individual / sole proprietor': 'Persona / dueño único', 'C corporation': 'Corporación C', 'S corporation': 'Corporación S', 'Partnership': 'Sociedad', 'Trust / estate': 'Fideicomiso / sucesión', 'LLC — C corporation': 'LLC — corporación C', 'LLC — S corporation': 'LLC — corporación S', 'LLC — partnership': 'LLC — sociedad', 'LLC — single member': 'LLC — un solo miembro', 'Other': 'Otra' };   /* patch BIDES: shown in Spanish, the English value is what is saved */
 const DN_CLASSES = ['Individual / sole proprietor', 'C corporation', 'S corporation', 'Partnership', 'Trust / estate', 'LLC — C corporation', 'LLC — S corporation', 'LLC — partnership', 'LLC — single member', 'Other'];
 const DN_W = {
   en: { head: '⚠ GrayCo couldn\'t accept your {p} ({f}, {d})', up: '📷 Upload a clearer copy', type: '✍ Enter it by hand', ok: '✓ GrayCo has the {p} you typed in{m} — they will check it.', note: 'GrayCo checks what you type before it counts.',
@@ -6716,7 +6732,7 @@ const DN_W = {
     wait: '⏳ Su oferta para {j} está guardada como borrador — no puede pasar hasta que GrayCo tenga un {p} válido.', ready: '✓ Sus documentos están en archivo — su oferta para {j} está lista.', sendBid: '📨 Enviar mi oferta', pUp: '📷 Subirlo', sent: '✓ Su oferta para {j} se envió a GrayCo.',
     pWarn: 'ℹ No tenemos compensación de trabajadores vigente — sus ofertas sí pasan. Si tiene empleados, suba su certificado; si está exento (dueño único, sin empleados), suba su exención o marque "Estoy exento" en la oferta.' },
 };
-function dnDate(v) { if (!v) return ''; const d = new Date(String(v).length === 10 ? v + 'T12:00:00' : v); return isNaN(d) ? '' : d.toLocaleDateString(); }
+function dnDate(v) { if (!v) return ''; const d = new Date(String(v).length === 10 ? v + 'T12:00:00' : v); return isNaN(d) ? '' : d.toLocaleDateString(dloc()); }
 function DnForm({ W, paper, onDone, onCancel }) {
   const today = new Date().toISOString().slice(0, 10);
   const [v, setV] = useState(paper === 'w9' ? { tinType: 'ein', signDate: today } : {});
@@ -6727,14 +6743,14 @@ function DnForm({ W, paper, onDone, onCancel }) {
   async function send() {
     setErr(''); setBusy(true);
     try { const r = await api('paper-typed', { ...v, paper }); setV({}); onDone(r); }
-    catch (e) { setErr((e && e.message) || 'Try again.'); setBusy(false); }
+    catch (e) { setErr((e && e.message) || Ls('Try again.', 'Intente de nuevo.')); setBusy(false); }
   }
   return (
     <div data-dn-form={paper} style={{ marginTop: 10 }}>
       <div style={{ fontSize: 13, color: styles.text2, marginBottom: 8 }}>{W.note}</div>
       {paper === 'w9' ? <>
         {inp('legalName', { maxLength: 120 })}{inp('businessName', { maxLength: 120 })}
-        {sel('taxClass', [['', W.pick]].concat(DN_CLASSES.map(c => [c, c])))}
+        {sel('taxClass', [['', W.pick]].concat(DN_CLASSES.map(c => [c, curLang() === 'es' ? DN_CLASS_ES[c] || c : c])))}
         {inp('address', { maxLength: 200 })}
         {sel('tinType', [['ein', 'EIN'], ['ssn', 'SSN']])}
         {inp('tin', { type: 'password', inputMode: 'numeric', maxLength: 11, 'data-dn-tin': '1' })}
@@ -6778,7 +6794,7 @@ function DeniedPapers({ t, docsKey, onUpload, showToast, onBidSent }) {
   async function sendBid(w) {
     setBusy(w.jobId);
     try { await api('paperwait-send', { jobId: w.jobId }); showToast(W.sent.replace('{j}', w.job)); setN(n + 1); if (onBidSent) onBidSent(); }
-    catch (e) { showToast((e && e.message) || 'Try again.', 'error'); setN(n + 1); }
+    catch (e) { showToast((e && e.message) || Ls('Try again.', 'Intente de nuevo.'), 'error'); setN(n + 1); }
     setBusy('');
   }
   return (
@@ -6835,7 +6851,7 @@ function SubSettings({ t, user, subDocs, setSubDocs, bids, jobs, showToast, onSa
     const f = e.target.files[0];
     if (!f) return;
     if (f.size > MAX_FILE) {
-      showToast(t.fileTooLarge + ' (50 MB at most)', 'error'); return;
+      showToast(t.fileTooLarge + Ls(' (50 MB at most)', ' (máximo 50 MB)'), 'error'); return;
     }
     const dataUrl = await new Promise((res, rej) => {
       const r = new FileReader();
@@ -6849,7 +6865,7 @@ function SubSettings({ t, user, subDocs, setSubDocs, bids, jobs, showToast, onSa
     if (!form.file) { showToast('Choose a file', 'error'); return; }
     const typeMeta = DOC_TYPES.find(d => d.id === form.type);
     if (typeMeta?.expires && !form.expirationDate) {
-      showToast('This document type requires an expiration date.', 'error'); return;
+      showToast(Ls('This document type requires an expiration date.', 'Este tipo de documento necesita fecha de vencimiento.'), 'error'); return;
     }
     const newDoc = {
       id: newId('d'),
@@ -6867,19 +6883,19 @@ function SubSettings({ t, user, subDocs, setSubDocs, bids, jobs, showToast, onSa
     const newDocs = typeIsRequired
       ? [...docs.filter(d => d.type !== form.type), newDoc]
       : [...docs, newDoc];
-    try { await saveSubDocs(user.id, newDocs); } catch (e) { showToast((e && e.message) || 'Not saved. Try again.', 'error'); return; }   /* patch BIDSITEOK: never "saved" when it was not */
+    try { await saveSubDocs(user.id, newDocs); } catch (e) { showToast((e && e.message) || Ls('Not saved. Try again.', 'No se guardó. Intente de nuevo.'), 'error'); return; }   /* patch BIDSITEOK: never "saved" when it was not */
     setSubDocs({ ...subDocs, [user.id]: newDocs });
     setAdding(false);
     setForm({ type: 'w9', label: '', expirationDate: '', file: null });
-    showToast('Document saved.');
+    showToast(Ls('Document saved.', 'Documento guardado.'));
   }
 
   async function removeDoc(id) {
     if (!confirm(t.confirmDelete)) return;
     const newDocs = docs.filter(d => d.id !== id);
-    try { await saveSubDocs(user.id, newDocs); } catch (e) { showToast((e && e.message) || 'Not saved. Try again.', 'error'); return; }
+    try { await saveSubDocs(user.id, newDocs); } catch (e) { showToast((e && e.message) || Ls('Not saved. Try again.', 'No se guardó. Intente de nuevo.'), 'error'); return; }
     setSubDocs({ ...subDocs, [user.id]: newDocs });
-    showToast('Document removed.');
+    showToast(Ls('Document removed.', 'Documento eliminado.'));
   }
 
   function downloadDoc(doc) {
@@ -6992,8 +7008,8 @@ function SubSettings({ t, user, subDocs, setSubDocs, bids, jobs, showToast, onSa
           display: 'flex', alignItems: 'center', gap: 8,
         }}>
           <AlertCircle size={16} /> <strong>{t.docsMissing}</strong>
-          <span>— {check.missing && `Missing: ${docTypeLabel(check.missing, t)}`}
-          {check.expired && `Expired: ${docTypeLabel(check.expired, t)}`}</span>
+          <span>— {check.missing && `${Ls('Missing', 'Falta')}: ${docTypeLabel(check.missing, t)}`}
+          {check.expired && `${Ls('Expired', 'Vencido')}: ${docTypeLabel(check.expired, t)}`}</span>
         </div>
       )}
 
@@ -7082,12 +7098,12 @@ function SubSettings({ t, user, subDocs, setSubDocs, bids, jobs, showToast, onSa
                   {doc.label}
                 </div>
                 <div style={{ fontSize: 12, color: styles.text2, marginBottom: 10 }}>
-                  {doc.fromCrm && <span data-doc-crm="1" style={{ fontWeight: 700, color: styles.green }}>✓ On file with GrayCo • </span>}{doc.fileName}{doc.fileSize ? <> • {(doc.fileSize / 1024).toFixed(0)} KB</> : null}
-                  {doc.expirationDate && <> • Expires {new Date(doc.expirationDate).toLocaleDateString()}</>}
+                  {doc.fromCrm && <span data-doc-crm="1" style={{ fontWeight: 700, color: styles.green }}>{Ls('✓ On file with GrayCo •', '✓ En archivo con GrayCo •')} </span>}{doc.fileName}{doc.fileSize ? <> • {(doc.fileSize / 1024).toFixed(0)} KB</> : null}
+                  {doc.expirationDate && <> • {t === T.es ? 'Vence' : 'Expires'} {new Date(doc.expirationDate).toLocaleDateString(dloc())}</>}
                 </div>
                 {st.kind === 'rejected' && <div style={{ fontSize: 13, color: styles.red, fontWeight: 600, marginBottom: 10 }}>{/\b(upload|enter)\b/i.test(st.reason) ? t.docRejectedWhy.split(':')[0] + ': ' + st.reason : t.docRejectedWhy.replace('{r}', st.reason)}</div>}
                 <div style={{ display: 'flex', gap: 6 }}>
-                  {doc.dataUrl && <Btn size="sm" icon={Download} onClick={() => downloadDoc(doc)}>View</Btn>}
+                  {doc.dataUrl && <Btn size="sm" icon={Download} onClick={() => downloadDoc(doc)}>{Ls('View', 'Ver')}</Btn>}
                   {!doc.fromCrm && <Btn size="sm" variant="ghost" icon={Trash2} onClick={() => removeDoc(doc.id)}>{t.delete}</Btn>}
                 </div>
               </Card>
@@ -7124,8 +7140,8 @@ function TeamPage({ t, users, setUsers, showToast }) {
         background: '#FEF3C7', border: '1px solid #FCD34D', borderRadius: 6,
         padding: '10px 14px', marginBottom: 16, fontSize: 13, color: '#92400E',
       }}>
-        These contact details show on every job so subcontractors can call the right PM.
-        Update phone numbers and titles here. To add or remove a GrayCo person, use the CRM: 💎 → Team access.
+        {Ls('These contact details show on every job so subcontractors can call the right PM.', 'Estos datos de contacto salen en cada trabajo para que los subcontratistas llamen al PM correcto.')}
+        {Ls('Update phone numbers and titles here. To add or remove a GrayCo person, use the CRM: 💎 → Team access.', 'Actualice teléfonos y puestos aquí. Para agregar o quitar a alguien de GrayCo, use el CRM: 💎 → Team access.')}
       </div>
       <div style={{ display: 'grid', gap: 12, gridTemplateColumns: 'repeat(auto-fill, minmax(340px, 1fr))' }}>
         {admins.map(u => (
@@ -7166,7 +7182,7 @@ function TeamPage({ t, users, setUsers, showToast }) {
               <>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 13, marginBottom: 12 }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 6, color: styles.text2 }}>
-                    <Phone size={13} /> {u.phone || <em style={{ color: styles.red }}>No phone set</em>}
+                    <Phone size={13} /> {u.phone || <em style={{ color: styles.red }}>{Ls('No phone set', 'Sin teléfono')}</em>}
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 6, color: styles.text2 }}>
                     <Mail size={13} /> {u.email}
@@ -7215,7 +7231,7 @@ function InviteBulk({ t, job, invites, setInvites, users, showToast, crmDir, loa
   const [naming, setNaming] = useState(null);    /* the "Save as group" name box */
   const [edit, setEdit] = useState(null);        /* { id, name } while editing a saved group */
   const [note, setNote] = useState('');
-  function loadGroups() { api('invite-groups', { op: 'get' }).then(r => setGroups(r.groups || [])).catch(e => { setGroups([]); showToast(e.message || 'Could not load the groups.', 'error'); }); }
+  function loadGroups() { api('invite-groups', { op: 'get' }).then(r => setGroups(r.groups || [])).catch(e => { setGroups([]); showToast(e.message || Ls('Could not load the groups.', 'No se pudieron cargar los grupos.'), 'error'); }); }
   function toggleOpen() { if (!open) { loadDir(); if (groups === null) loadGroups(); } setOpen(!open); }
   const invitedHere = React.useMemo(() => { const m = {}; invites.forEach(i => { if (invLive(i) && i.jobId === job.id && i.email) m[String(i.email).toLowerCase()] = i; }); return m; }, [invites, job.id]);
   const recent = React.useMemo(() => {   /* invited to OTHER bid jobs in the last 90 days, newest first */
@@ -7284,11 +7300,11 @@ function InviteBulk({ t, job, invites, setInvites, users, showToast, crmDir, loa
     const members = Object.values(sel).filter(x => x.flag !== 'dnu' && !x.blocked).map(x => ({ email: x.email, name: x.name, company: x.company }));
     if (!members.length) { showToast(t.igNoneSel || 'Pick someone first.', 'error'); return; }
     try { const r = await api('invite-groups', { op: 'save', group: { id: id || '', name: nm, members } }); setGroups(r.groups || []); setNaming(null); setEdit(null); showToast('💾 ' + nm + ' — ' + members.length); }
-    catch (e) { showToast(e.message || 'Could not save the group.', 'error'); }
+    catch (e) { showToast(e.message || Ls('Could not save the group.', 'No se pudo guardar el grupo.'), 'error'); }
   }
   async function delGroup(id) {
     try { const r = await api('invite-groups', { op: 'archive', id }); setGroups(r.groups || []); setEdit(null); setSel({}); setNote(''); showToast(t.igDeleted || 'Group deleted (kept in the archive).'); }
-    catch (e) { showToast(e.message || 'Could not delete the group.', 'error'); }
+    catch (e) { showToast(e.message || Ls('Could not delete the group.', 'No se pudo eliminar el grupo.'), 'error'); }
   }
   async function send() {
     const list = selList.slice(); if (!list.length) return;
@@ -7301,7 +7317,7 @@ function InviteBulk({ t, job, invites, setInvites, users, showToast, crmDir, loa
       try {
         const r = await api('invite-send', { jobId: job.id, emails: part.map(x => x.email), as: k, skipDnu: true });
         (r.invites || []).forEach(g => got.push(g)); st.mailed += r.mailed || 0; st.skipped += (r.skippedDnu || 0) + (r.skippedBlocked || 0);
-      } catch (e) { st.failed += part.length; showToast(e.message || 'Could not send some invites.', 'error'); }
+      } catch (e) { st.failed += part.length; showToast(e.message || Ls('Could not send some invites.', 'No se pudieron enviar algunas invitaciones.'), 'error'); }
       st.done += part.length; setProg({ ...st });
     }
     if (got.length) setInvites(prev => { const next = [...prev.filter(i => !got.some(g => g.id === i.id)), ...got]; try { rememberLoaded(['invites'], { invites: next }); } catch (e) {} return next; });
@@ -7345,9 +7361,9 @@ function InviteBulk({ t, job, invites, setInvites, users, showToast, crmDir, loa
             <div data-ig-editing="1" style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', marginBottom: 8, padding: 8, background: '#FFFBEB', border: `1px solid ${styles.accent}`, borderRadius: 6, fontSize: 12 }}>
               <span>✎ {t.igEditHint || 'Tick / untick below to add or remove, then'}</span>
               <input data-ig-rename="1" value={edit.name} onChange={e => setEdit({ ...edit, name: e.target.value })} style={{ ...inputStyle, padding: '6px 8px', fontSize: 16, width: 'auto', flex: '1 1 120px', minWidth: 0 }} />
-              <button type="button" data-ig-update="1" onClick={() => saveGroup(edit.id, edit.name)} style={pill(true)}>💾 {t.igSaveChanges || 'Save'}</button>
+              <button type="button" data-ig-update="1" onClick={() => saveGroup(edit.id, edit.name)} style={pill(true)}>💾 {t.igSaveChanges || Ls('Save', 'Guardar')}</button>
               <button type="button" data-ig-del="1" onClick={() => delGroup(edit.id)} style={pill(false, { color: styles.red })}>🗑 {t.igDelete || 'Delete group'}</button>
-              <button type="button" onClick={() => setEdit(null)} style={pill(false, { fontWeight: 500 })}>{t.cancel || 'Cancel'}</button>
+              <button type="button" onClick={() => setEdit(null)} style={pill(false, { fontWeight: 500 })}>{t.cancel || Ls('Cancel', 'Cancelar')}</button>
             </div>
           )}
           <div style={{ display: 'flex', gap: 6, marginBottom: 6, flexWrap: 'wrap' }}>
@@ -7370,7 +7386,7 @@ function InviteBulk({ t, job, invites, setInvites, users, showToast, crmDir, loa
                       <input type="checkbox" data-ig-check={x.email} checked={on} disabled={!!inv} onChange={() => toggle(x)} style={{ width: 18, height: 18, flex: '0 0 auto' }} />
                       <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                         <strong>{x.flag === 'preferred' ? '⭐ ' : ''}{label(x)}</strong>
-                        <span style={{ color: styles.text2, fontSize: 12 }}> · {x.email}{x.trades.length > 1 ? ' · ' + x.trades.join(', ') : ''}{view === 'recent' && recent[x.email] ? ' · 🕘 ' + new Date(recent[x.email].at).toLocaleDateString() : ''}</span>
+                        <span style={{ color: styles.text2, fontSize: 12 }}> · {x.email}{x.trades.length > 1 ? ' · ' + x.trades.join(', ') : ''}{view === 'recent' && recent[x.email] ? ' · 🕘 ' + new Date(recent[x.email].at).toLocaleDateString(dloc()) : ''}</span>
                       </span>
                       {inv && <span style={{ fontSize: 11, color: styles.green, fontWeight: 700, flex: '0 0 auto' }}>{t.igInvitedL || 'Invited'}</span>}
                     </label>
@@ -7394,7 +7410,7 @@ function InviteBulk({ t, job, invites, setInvites, users, showToast, crmDir, loa
             <div data-ig-confirm="1" style={{ marginTop: 8, padding: 10, background: '#FFFBEB', border: `1px solid ${styles.accent}`, borderRadius: 6, fontSize: 13, display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
               <span style={{ flex: '1 1 200px' }}><strong>{(t.igConfirm || 'Invite {n} {who}?').replace('{n}', n).replace('{who}', n === 1 ? who.replace(/s$/, '') : who)}</strong> {t.igConfirm2 || 'They each get the e-mail now.'}</span>
               <button type="button" data-ig-yes="1" onClick={send} style={{ background: styles.green, color: '#fff', border: 'none', borderRadius: 999, padding: '7px 14px', fontWeight: 800, cursor: 'pointer' }}>{t.igYes || 'Yes, send'}</button>
-              <button type="button" data-ig-cancel="1" onClick={() => setConfirmN(false)} style={pill(false)}>{t.cancel || 'Cancel'}</button>
+              <button type="button" data-ig-cancel="1" onClick={() => setConfirmN(false)} style={pill(false)}>{t.cancel || Ls('Cancel', 'Cancelar')}</button>
             </div>
           )}
           {prog && (
@@ -7441,7 +7457,7 @@ function InvitePanel({ t, job, invites, addInvite, setInvites, showToast, users 
   /* patch BIDSITE3 (owner 11/20): Invite → the server makes the invite and e-mails it at once ("GrayCo invited you to bid: <project>") */
   async function addOne() {
     const list = email.split(/[\s,;]+/).map(x => x.trim().toLowerCase()).filter(x => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(x));
-    if (!list.length) { showToast('Invalid email', 'error'); return; }
+    if (!list.length) { showToast(Ls('Invalid email', 'E-mail no válido'), 'error'); return; }
     setBusy(true);
     try {
       const r = await api('invite-send', { jobId: job.id, emails: list, as: asWho, company: list.length === 1 ? company.trim().slice(0, 120) : '' });   /* patch INVCO */
@@ -7449,7 +7465,7 @@ function InvitePanel({ t, job, invites, addInvite, setInvites, showToast, users 
       setInvites(prev => { const next = [...prev.filter(i => !got.some(g => g.id === i.id)), ...got]; try { rememberLoaded(['invites'], { invites: next }); } catch (e) {} return next; });
       setEmail(''); setCompany('');
       showToast(r.mailed ? t.inviteMailed + ' (' + r.mailed + ')' : t.inviteNotMailed);
-    } catch (e) { showToast(e.message || 'Could not send the invite.', 'error'); }
+    } catch (e) { showToast(e.message || Ls('Could not send the invite.', 'No se pudo enviar la invitación.'), 'error'); }
     setBusy(false);
   }
 
@@ -7457,12 +7473,12 @@ function InvitePanel({ t, job, invites, addInvite, setInvites, showToast, users 
     const url = inviteUrl(inv.jobId, inv.token);
     try {
       navigator.clipboard.writeText(url);
-      showToast('Invite link copied — paste into your email/text to the sub.');
+      showToast(Ls('Invite link copied — paste into your email/text to the sub.', 'Enlace de invitación copiado — péguelo en su e-mail o texto al sub.'));
     } catch {
       const ta = document.createElement('textarea');
       ta.value = url; document.body.appendChild(ta); ta.select();
       document.execCommand('copy'); document.body.removeChild(ta);
-      showToast('Invite link copied.');
+      showToast(Ls('Invite link copied.', 'Enlace de invitación copiado.'));
     }
   }
 
@@ -7471,14 +7487,14 @@ function InvitePanel({ t, job, invites, addInvite, setInvites, showToast, users 
   function archivedHere(list) { const m = {}; (list || []).forEach(x => { if (x && x.id) m[x.id] = x; }); setInvites(prev => { const next = prev.map(i => m[i.id] ? { ...i, ...m[i.id] } : i); try { rememberLoaded(['invites'], { invites: next }); } catch (e) {} return next; }); }
   async function removeInvite(id) {
     setRmBusy(id);
-    try { const r = await api('invite-archive', { id, why: 'removed on the bid site' }); archivedHere([r.invite]); setRmAsk(''); showToast(t.invRemoved || 'Invite removed — the link no longer works.'); }
-    catch (e) { showToast(e.message || 'Could not remove the invite.', 'error'); }
+    try { const r = await api('invite-archive', { id, why: Ls('removed on the bid site', 'eliminada en el sitio de licitaciones') }); archivedHere([r.invite]); setRmAsk(''); showToast(t.invRemoved || 'Invite removed — the link no longer works.'); }
+    catch (e) { showToast(e.message || Ls('Could not remove the invite.', 'No se pudo quitar la invitación.'), 'error'); }
     setRmBusy('');
   }
   async function cleanAsk() {
     setClean({ busy: true });
     try { const r = await api('invite-clean', { jobId: job.id, dry: true }); setClean({ list: r.remove || [], kept: r.keptNoTrade || 0, trades: r.jobTrades || [] }); }
-    catch (e) { setClean({ err: e.message || 'Could not check the invites.' }); }
+    catch (e) { setClean({ err: e.message || Ls('Could not check the invites.', 'No se pudieron revisar las invitaciones.') }); }
   }
   async function cleanGo() {
     setClean(c => ({ ...c, busy: true }));
@@ -7516,7 +7532,7 @@ function InvitePanel({ t, job, invites, addInvite, setInvites, showToast, users 
                 {clean.list.map(x => <div key={x.id} data-inv-clean-row={x.email}>• <strong>{x.company || x.email}</strong> <span style={{ color: styles.text2 }}>{x.email} — {x.whyText}{x.trades && x.trades.length ? ' (' + x.trades.join(', ') + ')' : ''}</span></div>)}
                 {clean.kept ? <div style={{ color: styles.text2, marginTop: 4 }}>{clean.kept} {t.invKeptNoTrade || 'kept (no trade on file)'}</div> : null}
                 <div style={{ display: 'flex', gap: 6, marginTop: 6 }}>
-                  <button type="button" data-inv-clean-yes="1" onClick={cleanGo} style={{ background: styles.red, color: '#fff', border: 'none', borderRadius: 999, padding: '6px 12px', fontWeight: 800, cursor: 'pointer' }}>{t.yes || 'Yes'}, {t.invRemove || 'remove'} {clean.list.length}</button>
+                  <button type="button" data-inv-clean-yes="1" onClick={cleanGo} style={{ background: styles.red, color: '#fff', border: 'none', borderRadius: 999, padding: '6px 12px', fontWeight: 800, cursor: 'pointer' }}>{t.yes || Ls('Yes', 'Sí')}, {t.invRemove || 'remove'} {clean.list.length}</button>
                   <button type="button" data-inv-clean-no="1" onClick={() => setClean(null)} style={{ background: '#fff', border: `1px solid ${styles.border}`, borderRadius: 999, padding: '6px 12px', fontWeight: 700, cursor: 'pointer' }}>{t.no || 'No'}</button>
                 </div></>)}
             </div>
@@ -7525,7 +7541,7 @@ function InvitePanel({ t, job, invites, addInvite, setInvites, showToast, users 
       )}
       {jobInvites.length === 0 ? (
         <div style={{ fontSize: 12, color: styles.text2, fontStyle: 'italic' }}>
-          No invites yet.{jobArchived ? ' (' + jobArchived + ' ' + (t.invArchivedN || 'removed') + ')' : ''}
+          {Ls('No invites yet.', 'Todavía no hay invitaciones.')}{jobArchived ? ' (' + jobArchived + ' ' + (t.invArchivedN || 'removed') + ')' : ''}
         </div>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
@@ -7541,10 +7557,10 @@ function InvitePanel({ t, job, invites, addInvite, setInvites, showToast, users 
               <button onClick={() => copyLink(inv)} title="Copy invite link" style={{
                 background: styles.navy, color: '#fff', border: 'none', cursor: 'pointer',
                 padding: '5px 10px', borderRadius: 4, fontSize: 11, fontWeight: 600,
-              }}>Copy Link</button>
+              }}>{Ls('Copy Link', 'Copiar enlace')}</button>
               {rmAsk === inv.id ? (
                 <span data-invite-rm-ask={inv.email} style={{ display: 'inline-flex', gap: 4, alignItems: 'center', fontWeight: 700 }}>{t.invRemoveQ || 'Remove?'}
-                  <button type="button" data-invite-rm-yes={inv.email} disabled={rmBusy === inv.id} onClick={() => removeInvite(inv.id)} style={{ background: styles.red, color: '#fff', border: 'none', borderRadius: 4, padding: '4px 8px', fontSize: 11, fontWeight: 700, cursor: 'pointer' }}>{t.yes || 'Yes'}</button>
+                  <button type="button" data-invite-rm-yes={inv.email} disabled={rmBusy === inv.id} onClick={() => removeInvite(inv.id)} style={{ background: styles.red, color: '#fff', border: 'none', borderRadius: 4, padding: '4px 8px', fontSize: 11, fontWeight: 700, cursor: 'pointer' }}>{t.yes || Ls('Yes', 'Sí')}</button>
                   <button type="button" data-invite-rm-no={inv.email} onClick={() => setRmAsk('')} style={{ background: '#fff', border: `1px solid ${styles.border}`, borderRadius: 4, padding: '4px 8px', fontSize: 11, fontWeight: 700, cursor: 'pointer' }}>{t.no || 'No'}</button>
                 </span>
               ) : (
@@ -7587,7 +7603,7 @@ function InvitePick({ t, job, invites, setInvites, users, showToast }) {
   function load() {
     if (asked.current) return; asked.current = true;
     api('crm-subs', { contacts: true, jobId: job.id }).then(r => setDir({ subs: r.subs || [], onJob: (r.onJob || []).map(ipLow) }))
-      .catch(e => setDenied(e.message || 'Could not load the sub list — type the e-mail instead.'));
+      .catch(e => setDenied(e.message || Ls('Could not load the sub list — type the e-mail instead.', 'No se pudo cargar la lista de subs — escriba el e-mail.')));
   }
   const invitedHere = React.useMemo(() => { const m = {}; invites.forEach(i => { if (invLive(i) && i.jobId === job.id && i.email) m[ipLow(i.email)] = i; }); return m; }, [invites, job.id]);
   const onJob = React.useMemo(() => new Set(dir ? dir.onJob : []), [dir]);
@@ -7677,7 +7693,7 @@ function InvitePick({ t, job, invites, setInvites, users, showToast }) {
     const got = []; let mailed = 0, failed = 0, err = '';
     for (const x of go) {
       try { const r = await api('invite-send', { jobId: job.id, emails: [x.email], as: x.kind === 'supplier' ? 'supplier' : 'sub', company: String(x.company || '').trim().slice(0, 120) }); (r.invites || []).forEach(g => got.push(g)); mailed += r.mailed || 0; }
-      catch (e) { failed++; err = e.message || 'Could not send the invite.'; }
+      catch (e) { failed++; err = e.message || Ls('Could not send the invite.', 'No se pudo enviar la invitación.'); }
     }
     if (got.length) setInvites(prev => { const next = [...prev.filter(i => !got.some(g => g.id === i.id)), ...got]; try { rememberLoaded(['invites'], { invites: next }); } catch (e) {} return next; });
     const done = new Set(got.map(g => ipLow(g.email)));
@@ -7740,7 +7756,7 @@ function InvitePick({ t, job, invites, setInvites, users, showToast }) {
                 <button type="button" data-ip-hit={h.p ? h.p.key : h.co.key} data-ip-state={multi ? 'company' : st} onClick={() => tapHit(h)}
                   style={{ display: 'flex', gap: 8, justifyContent: 'space-between', alignItems: 'flex-start', width: '100%', textAlign: 'left', padding: '8px 10px', border: 'none', background: st === 'invited' || st === 'onjob' ? styles.cream : '#fff', cursor: st === 'invited' || st === 'onjob' ? 'default' : 'pointer', fontSize: 13 }}>
                   {multi ? <span style={wrap}><b>{h.co.flag === 'preferred' ? '⭐ ' : ''}{h.co.company}</b><span style={{ color: styles.text2 }}>{h.co.trades.length ? ' · ' + h.co.trades.slice(0, 3).join(', ') : ''} · 👥 {h.co.people.length} {t.ipPeople || 'people'} — {t.ipTick || 'tick who'} ▸</span></span> : person(h.p, true)}
-                  <span style={{ fontSize: 11, flexShrink: 0 }}>{badge(st) || (multi ? <span style={{ color: styles.text2 }}>{usable} {t.ipCan || 'to invite'}</span> : <span style={{ color: styles.text2 }}>{h.co.src === 'crm' ? 'CRM Subs' : (t.ipSite || 'Bid site')}</span>)}</span>
+                  <span style={{ fontSize: 11, flexShrink: 0 }}>{badge(st) || (multi ? <span style={{ color: styles.text2 }}>{usable} {t.ipCan || 'to invite'}</span> : <span style={{ color: styles.text2 }}>{h.co.src === 'crm' ? Ls('CRM Subs', 'Subs del CRM') : (t.ipSite || 'Bid site')}</span>)}</span>
                 </button>
                 {h.p && noMailBox(h.p) ? <div style={{ padding: '0 10px' }}>{noMailBox(h.p)}</div> : null}
               </div>
@@ -7750,7 +7766,7 @@ function InvitePick({ t, job, invites, setInvites, users, showToast }) {
       )}
       {jobTrades.length > 0 && !denied && (
         <div data-ip-trades="1" style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 8, alignItems: 'center' }}>
-          {jobTrades.map(tr => <button key={tr} type="button" data-ip-trade={tr} onClick={() => { load(); setBox(box && box.kind === 'trade' && box.trade === tr ? null : { kind: 'trade', trade: tr }); setTicks(null); }} style={pill(box && box.kind === 'trade' && box.trade === tr)}>{(t.ipAllOf || 'Invite all') + ' ' + tr + ' ' + (t.ipSubsWord || 'subs')}</button>)}
+          {jobTrades.map(tr => <button key={tr} type="button" data-ip-trade={tr} onClick={() => { load(); setBox(box && box.kind === 'trade' && box.trade === tr ? null : { kind: 'trade', trade: tr }); setTicks(null); }} style={pill(box && box.kind === 'trade' && box.trade === tr)}>{(t.ipAllOf || 'Invite all') + ' ' + tradeName(tr) + ' ' + (t.ipSubsWord || 'subs')}</button>)}
         </div>
       )}
       {box && (
@@ -7772,7 +7788,7 @@ function InvitePick({ t, job, invites, setInvites, users, showToast }) {
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 8 }}>
             <button type="button" data-ip-boxadd="1" disabled={!ticked.length} onClick={() => boxAdd(false)} style={{ ...pill(true), opacity: ticked.length ? 1 : 0.5 }}>＋ {(t.ipAddTicked || 'Add the ticked') + ' (' + ticked.length + ')'}</button>
             {box.kind === 'co' && <button type="button" data-ip-coall="1" onClick={() => boxAdd(true)} style={pill(false)}>{t.ipAllCo || 'All at this company'}</button>}
-            <button type="button" data-ip-boxclose="1" onClick={() => { setBox(null); setTicks(null); }} style={{ ...pill(false), fontWeight: 500 }}>{t.cancel || 'Cancel'}</button>
+            <button type="button" data-ip-boxclose="1" onClick={() => { setBox(null); setTicks(null); }} style={{ ...pill(false), fontWeight: 500 }}>{t.cancel || Ls('Cancel', 'Cancelar')}</button>
           </div>
         </div>
       )}
@@ -7862,7 +7878,7 @@ function MessagesPanel({ t, job, user, users, messages, setMessages, isAdmin, sh
     if (!draft.trim()) return;
     const targetSubId = isAdmin ? activeSubThread : null;
     if (isAdmin && !targetSubId) {
-      showToast('Pick a sub thread first.', 'error');
+      showToast(Ls('Pick a sub thread first.', 'Primero elija la conversación de un sub.'), 'error');
       return;
     }
     const newMsg = {
@@ -7885,11 +7901,12 @@ function MessagesPanel({ t, job, user, users, messages, setMessages, isAdmin, sh
 
   function timeAgo(iso) {
     const s = Math.floor((Date.now() - new Date(iso).getTime()) / 1000);
-    if (s < 60) return 'just now';
-    if (s < 3600) return `${Math.floor(s / 60)}m ago`;
-    if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
-    if (s < 604800) return `${Math.floor(s / 86400)}d ago`;
-    return new Date(iso).toLocaleDateString();
+    const es = t === T.es;   /* patch BIDES */
+    if (s < 60) return es ? 'ahora mismo' : 'just now';
+    if (s < 3600) return es ? `hace ${Math.floor(s / 60)} min` : `${Math.floor(s / 60)}m ago`;
+    if (s < 86400) return es ? `hace ${Math.floor(s / 3600)} h` : `${Math.floor(s / 3600)}h ago`;
+    if (s < 604800) return es ? `hace ${Math.floor(s / 86400)} d` : `${Math.floor(s / 86400)}d ago`;
+    return new Date(iso).toLocaleDateString(dloc());
   }
 
   function MessageBubble({ m, showSender = true }) {
@@ -7905,7 +7922,7 @@ function MessagesPanel({ t, job, user, users, messages, setMessages, isAdmin, sh
             fontSize: 10, color: styles.text3, fontWeight: 600,
             marginBottom: 3, letterSpacing: '-0.005em',
           }}>
-            {isMine ? 'You' : (m.senderRole === 'sub' ? m.senderCompany : `${m.senderName} · ${t.graycoTeam}`)}
+            {isMine ? (t === T.es ? 'Usted' : 'You') : (m.senderRole === 'sub' ? m.senderCompany : `${m.senderName} · ${t.graycoTeam}`)}
             {' · '}{timeAgo(m.at)}
           </div>
         )}
@@ -7915,7 +7932,7 @@ function MessagesPanel({ t, job, user, users, messages, setMessages, isAdmin, sh
           color: isMine ? styles.navy : styles.text,
           fontSize: 13, lineHeight: 1.5, whiteSpace: 'pre-wrap',
           border: isMine ? 'none' : `1px solid ${styles.border}`,
-        }}>{m.body}</div>
+        }}>{!isMine && m.senderRole !== 'sub' ? <Tx text={m.body} jobId={job.id} /> : m.body}</div>
       </div>
     );
   }
@@ -7995,7 +8012,7 @@ function MessagesPanel({ t, job, user, users, messages, setMessages, isAdmin, sh
                   </>
                 ) : (
                   <div style={{ fontSize: 12, color: styles.text2, fontStyle: 'italic', padding: 20, textAlign: 'center' }}>
-                    Select a sub on the left to view their conversation.
+                    {Ls('Select a sub on the left to view their conversation.', 'Elija un sub a la izquierda para ver su conversación.')}
                   </div>
                 )}
               </div>
@@ -8037,7 +8054,7 @@ function MessagesPanel({ t, job, user, users, messages, setMessages, isAdmin, sh
    it shows on the card and in Bids received (ranked), accepts, goes into the estimate and the CRM's 📨 Bids / 🏆 Award like any bid.
    ✎ Edit keeps every change (history), 🗄 Withdraw archives it (kept, ↩ Restore). Nothing here e-mails or texts the sub; inline, no popups.
    ============================================================ */
-const MB_VIA = [['email', 'E-mail'], ['phone', 'Phone'], ['paper', 'Paper / PDF'], ['text', 'Text'], ['in person', 'In person']];
+const MB_VIA = () => [['email', 'E-mail'], ['phone', Ls('Phone', 'Teléfono')], ['paper', Ls('Paper / PDF', 'Papel / PDF')], ['text', Ls('Text', 'Texto')], ['in person', Ls('In person', 'En persona')]];
 const mbDay = iso => { const d = String(iso || '').slice(0, 10); return /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : ''; };
 function mbJobTrades(job) {
   const a = Array.isArray(job && job.tradesSought) ? job.tradesSought.map(x => (x && typeof x === 'object' ? x.trade : x)) : String((job && job.tradesSought) || '').split(/\s*[,;\n]\s*/);
@@ -8069,8 +8086,8 @@ function MbForm({ job, mode, sub, rec, users, me, onSaved, onCancel, showToast }
   const set = (k, v) => setF(x => ({ ...x, [k]: v }));
   const portalSubs = (users || []).filter(u => u && u.role === 'sub');
   const ql = q.trim().toLowerCase();
-  const hits = mode !== 'other' || ql.length < 2 || pick ? [] : portalSubs.filter(u => ((u.company || '') + ' ' + (u.name || '')).toLowerCase().includes(ql)).slice(0, 6).map(u => ({ key: 'p:' + u.id, kind: 'portal', id: u.id, company: u.company || u.name, name: u.name, trade: (u.trades || [])[0] || '', tag: 'On the bid site' }))
-    .concat((dir || []).filter(c => c.flag !== 'dnu' && ((c.company || '') + ' ' + (c.name || '') + ' ' + (c.trade || '')).toLowerCase().includes(ql)).slice(0, 8).map(c => ({ key: 'c:' + c.id, kind: 'crm', id: c.id, company: c.company || c.name, name: c.company && c.name !== c.company ? c.name : '', trade: c.trade || '', email: c.email, phone: c.phone, tag: (c.flag === 'preferred' ? '⭐ ' : '') + 'CRM Subs' })));
+  const hits = mode !== 'other' || ql.length < 2 || pick ? [] : portalSubs.filter(u => ((u.company || '') + ' ' + (u.name || '')).toLowerCase().includes(ql)).slice(0, 6).map(u => ({ key: 'p:' + u.id, kind: 'portal', id: u.id, company: u.company || u.name, name: u.name, trade: (u.trades || [])[0] || '', tag: Ls('On the bid site', 'En el sitio de licitaciones') }))
+    .concat((dir || []).filter(c => c.flag !== 'dnu' && ((c.company || '') + ' ' + (c.name || '') + ' ' + (c.trade || '')).toLowerCase().includes(ql)).slice(0, 8).map(c => ({ key: 'c:' + c.id, kind: 'crm', id: c.id, company: c.company || c.name, name: c.company && c.name !== c.company ? c.name : '', trade: c.trade || '', email: c.email, phone: c.phone, tag: (c.flag === 'preferred' ? '⭐ ' : '') + Ls('CRM Subs', 'Subs del CRM') })));
   function choose(h) {
     setPick({ kind: h.kind, id: h.id, label: h.company });
     setQ(h.company);
@@ -8079,9 +8096,9 @@ function MbForm({ job, mode, sub, rec, users, me, onSaved, onCancel, showToast }
   async function save() {
     setErr('');
     const company = mode === 'other' ? (pick ? f.company : q.trim()) : f.company.trim();
-    if (!company) { setErr('Pick the company, or type a new one.'); return; }
-    if (mode === 'other' && !pick && !f.trade.trim()) { setErr('A new company needs its trade.'); return; }
-    if (!(bmNum(f.amount) > 0)) { setErr('Enter the bid amount.'); return; }
+    if (!company) { setErr(Ls('Pick the company, or type a new one.', 'Elija la compañía o escriba una nueva.')); return; }
+    if (mode === 'other' && !pick && !f.trade.trim()) { setErr(Ls('A new company needs its trade.', 'Una compañía nueva necesita su oficio.')); return; }
+    if (!(bmNum(f.amount) > 0)) { setErr(Ls('Enter the bid amount.', 'Escriba el monto de la oferta.')); return; }
     setBusy(true);
     try {
       const up = [];
@@ -8092,7 +8109,7 @@ function MbForm({ job, mode, sub, rec, users, me, onSaved, onCancel, showToast }
       else r = await api('bid-manual', { ...body, jobId: job.id, invite: mode === 'other' && !pick && invite,
         ...(mode === 'card' ? { userId: sub.userId } : pick && pick.kind === 'portal' ? { userId: pick.id } : pick && pick.kind === 'crm' ? { crmSubId: pick.id } : {}) });
       onSaved(r);
-    } catch (e) { setErr(e.message || 'Not saved.'); }
+    } catch (e) { setErr(e.message || Ls('Not saved.', 'No se guardó.')); }
     setBusy(false);
   }
   const cell = { ...inputStyle, padding: '8px 10px', fontSize: 13, marginBottom: 0, width: '100%', boxSizing: 'border-box' };
@@ -8101,14 +8118,14 @@ function MbForm({ job, mode, sub, rec, users, me, onSaved, onCancel, showToast }
   const linked = mode === 'edit' && !!r0.userId;
   return (
     <div data-mb-form={mode === 'edit' ? 'edit:' + r0.id : mode === 'card' ? 'card:' + sub.userId : 'other'} style={{ border: `2px solid ${styles.accent}`, borderRadius: 10, padding: 12, margin: '8px 0', background: '#FFFDF5' }}>
-      <div style={{ fontWeight: 700, marginBottom: 2 }}>{mode === 'edit' ? '✎ Change this bid' : mode === 'card' ? '＋ Enter the bid ' + (sub.company || sub.name) + ' sent us' : '＋ Enter a bid from a sub not listed'}</div>
-      <div style={{ fontSize: 12, color: styles.text2, marginBottom: 8 }}>{mode === 'edit' ? 'Every change is kept in the bid\'s history.' : 'A bid that came by e-mail, phone or PDF. It is kept with the portal bids — ranked, accepted, put in the estimate and awarded the same way — tagged "entered by GrayCo". The sub is not e-mailed or texted.'}</div>
+      <div style={{ fontWeight: 700, marginBottom: 2 }}>{mode === 'edit' ? Ls('✎ Change this bid', '✎ Cambiar esta oferta') : mode === 'card' ? Ls('＋ Enter the bid ', '＋ Anotar la oferta que nos mandó ') + (sub.company || sub.name) + Ls(' sent us', '') : Ls('＋ Enter a bid from a sub not listed', '＋ Anotar una oferta de un sub que no está en la lista')}</div>
+      <div style={{ fontSize: 12, color: styles.text2, marginBottom: 8 }}>{mode === 'edit' ? '' + Ls('Every change is kept in the bid\'s history.', 'Cada cambio se guarda en el historial de la oferta.') + '' : Ls('A bid that came by e-mail, phone or PDF. It is kept with the portal bids — ranked, accepted, put in the estimate and awarded the same way — tagged "entered by GrayCo". The sub is not e-mailed or texted.', 'Una oferta que llegó por e-mail, teléfono o PDF. Se guarda con las ofertas del portal — se ordena, se acepta, entra al estimado y se adjudica igual — marcada "anotada por GrayCo". Al sub no se le manda e-mail ni texto.')}</div>
       {mode === 'other' && <div style={{ marginBottom: 8 }}>
-        <label style={lab}>Company * — pick from the CRM's subs / the bid site, or type a new one
-          <input style={cell} data-mb-f="company" value={q} placeholder="Start typing a company name" onChange={e => { setQ(e.target.value); setPick(null); set('company', e.target.value); }} />
+        <label style={lab}>{Ls("Company * — pick from the CRM's subs / the bid site, or type a new one", 'Compañía * — elija de los subs del CRM / el sitio de licitaciones, o escriba una nueva')}
+          <input style={cell} data-mb-f="company" value={q} placeholder={Ls('Start typing a company name', 'Empiece a escribir el nombre de una compañía')} onChange={e => { setQ(e.target.value); setPick(null); set('company', e.target.value); }} />
         </label>
-        {pick && <div data-mb-picked={pick.kind} style={{ fontSize: 12, color: styles.green, fontWeight: 600, marginTop: 4 }}>✓ {pick.kind === 'portal' ? 'On the bid site — the bid goes on their account' : 'From the CRM\'s Subs'} <button type="button" onClick={() => setPick(null)} style={{ border: 'none', background: 'transparent', color: styles.accentDk, cursor: 'pointer', fontWeight: 700 }}>change</button></div>}
-        {!pick && q.trim().length > 1 && <div style={{ fontSize: 11, color: styles.text2, marginTop: 4 }}>{dir === null ? 'Loading the CRM\'s subs…' : hits.length ? 'Tap one, or keep typing for a new company:' : 'Not in the list — saved as a new company (add its trade).'}</div>}
+        {pick && <div data-mb-picked={pick.kind} style={{ fontSize: 12, color: styles.green, fontWeight: 600, marginTop: 4 }}>✓ {pick.kind === 'portal' ? Ls('On the bid site — the bid goes on their account', 'En el sitio de licitaciones — la oferta va en su cuenta') : Ls('From the CRM\'s Subs', 'De los Subs del CRM')} <button type="button" onClick={() => setPick(null)} style={{ border: 'none', background: 'transparent', color: styles.accentDk, cursor: 'pointer', fontWeight: 700 }}>{Ls('change', 'cambiar')}</button></div>}
+        {!pick && q.trim().length > 1 && <div style={{ fontSize: 11, color: styles.text2, marginTop: 4 }}>{dir === null ? Ls('Loading the CRM\'s subs…', 'Cargando los subs del CRM…') : hits.length ? Ls('Tap one, or keep typing for a new company:', 'Toque una o siga escribiendo para una compañía nueva:') : Ls('Not in the list — saved as a new company (add its trade).', 'No está en la lista — se guarda como compañía nueva (agregue su oficio).')}</div>}
         {hits.length > 0 && <div data-mb-hits="1" style={{ display: 'grid', gap: 4, marginTop: 4 }}>
           {hits.map(h => <button type="button" key={h.key} data-mb-hit={h.key} onClick={() => choose(h)} style={{ textAlign: 'left', border: `1px solid ${styles.border}`, borderRadius: 8, background: '#fff', padding: '7px 10px', cursor: 'pointer', fontSize: 13, display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
             <span><b>{h.company}</b>{h.name ? <span style={{ color: styles.text2 }}> · {h.name}</span> : null}{h.trade ? <span style={{ color: styles.text2 }}> · {h.trade}</span> : null}</span>
@@ -8116,31 +8133,31 @@ function MbForm({ job, mode, sub, rec, users, me, onSaved, onCancel, showToast }
         </div>}
       </div>}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 8 }}>
-        {mode === 'edit' && !linked && <label style={lab}>Company *<input style={cell} data-mb-f="company" value={f.company} onChange={e => set('company', e.target.value)} /></label>}
-        <label style={lab}>Trade / scope{mode === 'other' && !pick ? ' *' : ''}<input style={cell} data-mb-f="trade" list={tid} value={f.trade} placeholder="e.g. Plumbing" onChange={e => set('trade', e.target.value)} /><datalist id={tid}>{trades.map(x => <option key={x} value={x} />)}</datalist></label>
-        <label style={lab}>Amount ($) *<input style={cell} data-mb-f="amount" inputMode="decimal" value={f.amount} placeholder="0.00" onChange={e => set('amount', e.target.value)} /></label>
-        <label style={lab}>Received<input style={cell} data-mb-f="receivedAt" type="date" value={f.receivedAt} onChange={e => set('receivedAt', e.target.value)} /></label>
-        <label style={lab}>How it came<select style={cell} data-mb-f="via" value={f.via} onChange={e => set('via', e.target.value)}>{MB_VIA.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
+        {mode === 'edit' && !linked && <label style={lab}>{Ls('Company *', 'Compañía *')}<input style={cell} data-mb-f="company" value={f.company} onChange={e => set('company', e.target.value)} /></label>}
+        <label style={lab}>{Ls('Trade / scope', 'Oficio / alcance')}{mode === 'other' && !pick ? ' *' : ''}<input style={cell} data-mb-f="trade" list={tid} value={f.trade} placeholder={Ls('e.g. Plumbing', 'p. ej. Plomería')} onChange={e => set('trade', e.target.value)} /><datalist id={tid}>{trades.map(x => <option key={x} value={x} />)}</datalist></label>
+        <label style={lab}>{Ls('Amount ($) *', 'Monto ($) *')}<input style={cell} data-mb-f="amount" inputMode="decimal" value={f.amount} placeholder="0.00" onChange={e => set('amount', e.target.value)} /></label>
+        <label style={lab}>{Ls('Received', 'Recibida')}<input style={cell} data-mb-f="receivedAt" type="date" value={f.receivedAt} onChange={e => set('receivedAt', e.target.value)} /></label>
+        <label style={lab}>{Ls('How it came', 'Cómo llegó')}<select style={cell} data-mb-f="via" value={f.via} onChange={e => set('via', e.target.value)}>{MB_VIA().map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
         {mode !== 'card' && !linked && !(pick && pick.kind === 'portal') && <>
-          <label style={lab}>Contact name<input style={cell} data-mb-f="contact" value={f.contact} onChange={e => set('contact', e.target.value)} /></label>
-          <label style={lab}>E-mail (optional)<input style={cell} data-mb-f="email" type="email" value={f.email} onChange={e => set('email', e.target.value)} /></label>
-          <label style={lab}>Phone (optional)<input style={cell} data-mb-f="phone" value={f.phone} onChange={e => set('phone', e.target.value)} /></label>
+          <label style={lab}>{Ls('Contact name', 'Nombre del contacto')}<input style={cell} data-mb-f="contact" value={f.contact} onChange={e => set('contact', e.target.value)} /></label>
+          <label style={lab}>{Ls('E-mail (optional)', 'E-mail (opcional)')}<input style={cell} data-mb-f="email" type="email" value={f.email} onChange={e => set('email', e.target.value)} /></label>
+          <label style={lab}>{Ls('Phone (optional)', 'Teléfono (opcional)')}<input style={cell} data-mb-f="phone" value={f.phone} onChange={e => set('phone', e.target.value)} /></label>
         </>}
       </div>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 8, marginTop: 8 }}>
-        <label style={lab}>What's included<textarea style={{ ...cell, minHeight: 48 }} data-mb-f="inclusions" value={f.inclusions} onChange={e => set('inclusions', e.target.value)} /></label>
-        <label style={lab}>What's excluded<textarea style={{ ...cell, minHeight: 48 }} data-mb-f="exclusions" value={f.exclusions} onChange={e => set('exclusions', e.target.value)} /></label>
-        <label style={lab}>Notes<textarea style={{ ...cell, minHeight: 48 }} data-mb-f="notes" value={f.notes} onChange={e => set('notes', e.target.value)} /></label>
+        <label style={lab}>{Ls('What\'s included', 'Qué incluye')}<textarea style={{ ...cell, minHeight: 48 }} data-mb-f="inclusions" value={f.inclusions} onChange={e => set('inclusions', e.target.value)} /></label>
+        <label style={lab}>{Ls('What\'s excluded', 'Qué excluye')}<textarea style={{ ...cell, minHeight: 48 }} data-mb-f="exclusions" value={f.exclusions} onChange={e => set('exclusions', e.target.value)} /></label>
+        <label style={lab}>{Ls('Notes', 'Notas')}<textarea style={{ ...cell, minHeight: 48 }} data-mb-f="notes" value={f.notes} onChange={e => set('notes', e.target.value)} /></label>
       </div>
-      <AttachmentList t={{ attachDoc: 'Attach the bid PDF' }} label="The bid PDF (optional)" docs={docs} setDocs={setDocs} accept={ACCEPT_ALL} showToast={showToast} />
+      <AttachmentList t={{ attachDoc: Ls('Attach the bid PDF', 'Adjuntar el PDF de la oferta') }} label={Ls('The bid PDF (optional)', 'El PDF de la oferta (opcional)')} docs={docs} setDocs={setDocs} accept={ACCEPT_ALL} showToast={showToast} />
       {mode === 'other' && !pick && /@/.test(f.email) && <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 12, margin: '4px 0 8px', cursor: 'pointer' }}>
         <input type="checkbox" data-mb-invite="1" checked={invite} onChange={e => setInvite(e.target.checked)} />
-        <span>📨 Also e-mail them a bid-site sign-up invite (off unless you tick it)</span></label>}
-      <div style={{ fontSize: 11, color: styles.text2, marginBottom: 6 }}>Entered by {mode === 'edit' && r0.enteredBy ? (r0.enteredBy.name || r0.enteredBy.email) : (me || 'you')}{mode === 'edit' ? ' · changed by ' + (me || 'you') : ''}</div>
+        <span>{Ls('📨 Also e-mail them a bid-site sign-up invite (off unless you tick it)', '📨 También enviarles por e-mail una invitación al sitio de licitaciones (solo si lo marca)')}</span></label>}
+      <div style={{ fontSize: 11, color: styles.text2, marginBottom: 6 }}>{Ls('Entered by', 'Anotada por')} {mode === 'edit' && r0.enteredBy ? (r0.enteredBy.name || r0.enteredBy.email) : (me || Ls('you', 'usted'))}{mode === 'edit' ? Ls(' · changed by ', ' · cambiado por ') + (me || Ls('you', 'usted')) : ''}</div>
       {err && <div data-mb-err="1" style={{ color: styles.red, fontSize: 12, marginBottom: 6 }}>{err}</div>}
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-        <Btn size="sm" variant="success" icon={Check} disabled={busy} data-mb-save="1" onClick={save}>{busy ? 'Saving…' : mode === 'edit' ? 'Save changes' : 'Save bid'}</Btn>
-        <Btn size="sm" variant="ghost" onClick={onCancel}>Cancel</Btn>
+        <Btn size="sm" variant="success" icon={Check} disabled={busy} data-mb-save="1" onClick={save}>{busy ? Ls('Saving…', 'Guardando…') : mode === 'edit' ? Ls('Save changes', 'Guardar cambios') : Ls('Save bid', 'Guardar oferta')}</Btn>
+        <Btn size="sm" variant="ghost" onClick={onCancel}>{Ls('Cancel', 'Cancelar')}</Btn>
       </div>
     </div>
   );
@@ -8155,8 +8172,8 @@ function MbTools({ rec, job, users, me, canEnter, onPut, onGone, showToast, noTa
   const hist = (rec.history || []).slice().reverse();
   async function withdraw() {
     setBusy(true); setErr('');
-    try { const r = await api('bid-manual-withdraw', { kind: 'bids', id: rec.id, reason: why.trim() }); onGone(r.record || rec); showToast('Bid withdrawn — kept under Withdrawn bids'); setMode(''); }
-    catch (e) { setErr(e.message || 'Not saved.'); }
+    try { const r = await api('bid-manual-withdraw', { kind: 'bids', id: rec.id, reason: why.trim() }); onGone(r.record || rec); showToast(Ls('Bid withdrawn — kept under Withdrawn bids', 'Oferta retirada — guardada en Ofertas retiradas')); setMode(''); }
+    catch (e) { setErr(e.message || Ls('Not saved.', 'No se guardó.')); }
     setBusy(false);
   }
   const by = rec.enteredBy && (rec.enteredBy.name || rec.enteredBy.email);
@@ -8164,26 +8181,26 @@ function MbTools({ rec, job, users, me, canEnter, onPut, onGone, showToast, noTa
   return (
     <div data-mb-tools={rec.id} style={{ marginTop: 6, fontSize: 12 }}>
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-        {!noTag && <span data-mb-tag={rec.id} style={{ background: '#FEF3C7', color: '#92400E', border: '1px solid #FCD34D', borderRadius: 999, padding: '1px 8px', fontWeight: 700 }}>✍ Entered by GrayCo</span>}
+        {!noTag && <span data-mb-tag={rec.id} style={{ background: '#FEF3C7', color: '#92400E', border: '1px solid #FCD34D', borderRadius: 999, padding: '1px 8px', fontWeight: 700 }}>{Ls('✍ Entered by GrayCo', '✍ Anotada por GrayCo')}</span>}
         {!noTag && <span style={{ color: styles.text2 }}>{by ? by + ' · ' : ''}received {rec.receivedAt || ''}{rec.receivedVia ? ' by ' + rec.receivedVia : ''}{rec.editedAt ? ' · edited' : ''}</span>}
         {canEnter && mode === '' && <>
-          <button type="button" data-mb-edit={rec.id} onClick={() => { setErr(''); setMode('edit'); }} style={{ border: 'none', background: 'transparent', color: styles.accentDk, fontWeight: 700, cursor: 'pointer', padding: 0 }}>✎ Edit</button>
-          <button type="button" data-mb-withdraw={rec.id} onClick={() => { setErr(''); setMode('withdraw'); }} style={{ border: 'none', background: 'transparent', color: styles.red, fontWeight: 700, cursor: 'pointer', padding: 0 }}>🗄 Withdraw</button>
+          <button type="button" data-mb-edit={rec.id} onClick={() => { setErr(''); setMode('edit'); }} style={{ border: 'none', background: 'transparent', color: styles.accentDk, fontWeight: 700, cursor: 'pointer', padding: 0 }}>{Ls('✎ Edit', '✎ Editar')}</button>
+          <button type="button" data-mb-withdraw={rec.id} onClick={() => { setErr(''); setMode('withdraw'); }} style={{ border: 'none', background: 'transparent', color: styles.red, fontWeight: 700, cursor: 'pointer', padding: 0 }}>{Ls('🗄 Withdraw', '🗄 Retirar')}</button>
         </>}
       </div>
       {mode === 'edit' && <MbForm job={job} mode="edit" rec={rec} users={users} me={me} showToast={showToast} onCancel={() => setMode('')}
-        onSaved={r => { if (r.record) onPut(r.record); setMode(''); showToast(r.unchanged ? 'Nothing changed' : 'Bid changed — kept in its history'); }} />}
+        onSaved={r => { if (r.record) onPut(r.record); setMode(''); showToast(r.unchanged ? Ls('Nothing changed', 'Nada cambió') : Ls('Bid changed — kept in its history', 'Oferta cambiada — guardada en su historial')); }} />}
       {mode === 'withdraw' && <div data-mb-wd={rec.id} style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', marginTop: 6 }}>
         <input style={{ ...inputStyle, padding: '6px 8px', fontSize: 13, marginBottom: 0, flex: '1 1 200px' }} data-mb-why="1" placeholder="Why (optional — kept with the bid)" value={why} onChange={e => setWhy(e.target.value)} />
-        <Btn size="sm" variant="danger" disabled={busy} data-mb-wdgo="1" onClick={withdraw}>Withdraw (kept, not deleted)</Btn>
-        <Btn size="sm" variant="ghost" onClick={() => setMode('')}>Cancel</Btn>
+        <Btn size="sm" variant="danger" disabled={busy} data-mb-wdgo="1" onClick={withdraw}>{Ls('Withdraw (kept, not deleted)', 'Retirar (se guarda, no se borra)')}</Btn>
+        <Btn size="sm" variant="ghost" onClick={() => setMode('')}>{Ls('Cancel', 'Cancelar')}</Btn>
       </div>}
       {err && <div data-mb-err="1" style={{ color: styles.red, marginTop: 4 }}>{err}</div>}
       {hist.length > 0 && <details data-mb-hist={rec.id} style={{ marginTop: 4 }}>
-        <summary style={{ cursor: 'pointer', color: styles.text2, fontWeight: 600 }}>History ({hist.length} change{hist.length === 1 ? '' : 's'})</summary>
+        <summary style={{ cursor: 'pointer', color: styles.text2, fontWeight: 600 }}>{Ls('History', 'Historial')} ({hist.length} {hist.length === 1 ? Ls('change', 'cambio') : Ls('changes', 'cambios')})</summary>
         <div style={{ display: 'grid', gap: 3, marginTop: 4 }}>
           {hist.map((h, i) => <div key={i} data-mb-histrow={i} style={{ color: styles.text2 }}>
-            <b style={{ color: styles.text }}>{new Date(h.at).toLocaleString()}</b> · {h.name || h.by}: {Object.keys(h.changes || {}).map(k => k === 'withdrawn' ? (h.changes[k].to ? 'withdrawn' : 'restored') : k + ' ' + fmt(h.changes[k].from) + ' → ' + fmt(h.changes[k].to)).join('; ')}{h.why ? ' (' + h.why + ')' : ''}
+            <b style={{ color: styles.text }}>{new Date(h.at).toLocaleString(dloc())}</b> · {h.name || h.by}: {Object.keys(h.changes || {}).map(k => k === 'withdrawn' ? (h.changes[k].to ? 'withdrawn' : 'restored') : k + ' ' + fmt(h.changes[k].from) + ' → ' + fmt(h.changes[k].to)).join('; ')}{h.why ? ' (' + h.why + ')' : ''}
           </div>)}
         </div>
       </details>}
@@ -8194,19 +8211,19 @@ function MbTools({ rec, job, users, me, canEnter, onPut, onGone, showToast, noTa
 function MbWithdrawn({ job, canEnter, onPut, showToast }) {
   const [list, setList] = useState(null);
   const [err, setErr] = useState('');
-  function load() { if (list !== null) return; setList([]); api('bid-manual-gone', { jobId: job.id }).then(r => setList(r.bids || [])).catch(e => setErr(e.message || 'Could not load.')); }
+  function load() { if (list !== null) return; setList([]); api('bid-manual-gone', { jobId: job.id }).then(r => setList(r.bids || [])).catch(e => setErr(e.message || Ls('Could not load.', 'No se pudo cargar.'))); }
   async function restore(b) {
-    try { const r = await api('bid-manual-withdraw', { kind: 'bids', id: b.id, undo: true }); setList(l => (l || []).filter(x => x.id !== b.id)); if (r.record) onPut(r.record); showToast('Bid restored'); }
-    catch (e) { setErr(e.message || 'Not restored.'); }
+    try { const r = await api('bid-manual-withdraw', { kind: 'bids', id: b.id, undo: true }); setList(l => (l || []).filter(x => x.id !== b.id)); if (r.record) onPut(r.record); showToast(Ls('Bid restored', 'Oferta restaurada')); }
+    catch (e) { setErr(e.message || Ls('Not restored.', 'No se restauró.')); }
   }
   if (!canEnter) return null;
   return (
     <details data-mb-gone="1" onToggle={e => { if (e.currentTarget.open) load(); }} style={{ fontSize: 12, marginBottom: 8 }}>
-      <summary style={{ cursor: 'pointer', color: styles.text2, fontWeight: 600, padding: '4px 0' }}>Withdrawn bids (kept)</summary>
+      <summary style={{ cursor: 'pointer', color: styles.text2, fontWeight: 600, padding: '4px 0' }}>{Ls('Withdrawn bids (kept)', 'Ofertas retiradas (guardadas)')}</summary>
       {!list || !list.length ? <div style={{ color: styles.text2, padding: 4 }}>{list && !err ? 'None.' : ''}</div>
         : list.map(b => <div key={b.id} data-mb-gonerow={b.id} style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', padding: '4px 0', borderBottom: `1px dashed ${styles.border}` }}>
           <b>{b.userCompany}</b><span>{bmUsd(b.amount)}</span><span style={{ color: styles.text2 }}>{b.trade || ''} · withdrawn {mbDay(b.withdrawnAt)}{b.withdrawnWhy ? ' — ' + b.withdrawnWhy : ''}</span>
-          <button type="button" data-mb-restore={b.id} onClick={() => restore(b)} style={{ border: 'none', background: 'transparent', color: styles.accentDk, fontWeight: 700, cursor: 'pointer', padding: 0 }}>↩ Restore</button>
+          <button type="button" data-mb-restore={b.id} onClick={() => restore(b)} style={{ border: 'none', background: 'transparent', color: styles.accentDk, fontWeight: 700, cursor: 'pointer', padding: 0 }}>{Ls('↩ Restore', '↩ Restaurar')}</button>
         </div>)}
       {err && <div style={{ color: styles.red }}>{err}</div>}
     </details>
@@ -8221,8 +8238,8 @@ function rankAmt(b) { const n = Number(b && b.amount); return b && !b.amountUnre
    amount / basis / trade inline (logged who / when). Staff only — e-mailed bids never load for a sub. */
 function mqUsd(n) { return n == null || !isFinite(Number(n)) ? '—' : '$' + Number(n).toLocaleString('en-US', { maximumFractionDigits: 2 }); }
 function mqChip(b) {
-  const amt = b.amountUnread ? (b.docs && b.docs.length ? '❓ amount not found' : '❓ amount not stated') : '$' + (Number(b.amount) || 0).toLocaleString() + (b.basis ? ' ' + b.basis : '');
-  return '✓ Bid ' + amt + ((b.tradeText || b.trade) ? ' · ' + (b.tradeText || b.trade) : '') + (b.check && !b.amountUnread ? ' · ❓ check amount' : '');
+  const amt = b.amountUnread ? (b.docs && b.docs.length ? Ls('❓ amount not found', '❓ monto no encontrado') : Ls('❓ amount not stated', '❓ monto no indicado')) : '$' + (Number(b.amount) || 0).toLocaleString() + (b.basis ? ' ' + b.basis : '');
+  return '✓ Bid ' + amt + ((b.tradeText || b.trade) ? ' · ' + (b.tradeText || b.trade) : '') + (b.check && !b.amountUnread ? Ls(' · ❓ check amount', ' · ❓ revisar monto') : '');
 }
 function MqQuote({ b, onPut, showToast }) {
   const q = b.quote || {};
@@ -8230,48 +8247,48 @@ function MqQuote({ b, onPut, showToast }) {
   const [busy, setBusy] = useState(false);
   const items = (q.items || []).filter(i => !i.otherJob);
   const other = (q.items || []).filter(i => i.otherJob);
-  const src = { stated: q.totalLabel ? 'stated: “' + q.totalLabel + '”' : 'stated total', summed: 'summed — the lines added up', single: 'the one price in the e-mail', file: 'read from the attached file', edited: 'set by GrayCo' }[q.totalSource] || '';
+  const src = { stated: q.totalLabel ? 'stated: “' + q.totalLabel + '”' : Ls('stated total', 'total indicado'), summed: Ls('summed — the lines added up', 'sumado — las líneas sumadas'), single: Ls('the one price in the e-mail', 'el único precio en el e-mail'), file: Ls('read from the attached file', 'leído del archivo adjunto'), edited: Ls('set by GrayCo', 'puesto por GrayCo') }[q.totalSource] || '';
   const fl = q.file && q.file.lines && q.file.lines.length ? q.file.lines : null;
   async function save() {
     setBusy(true);
     try { const r = await api('email-bid-quote', { id: b.id, amount: ed.amount, basis: ed.basis, trade: ed.trade }); if (r && r.record) onPut(r.record); setEd(null); showToast('Saved'); }
-    catch (e) { showToast(e.message || 'Not saved'); }
+    catch (e) { showToast(e.message || Ls('Not saved', 'No se guardó')); }
     setBusy(false);
   }
   const cell = { padding: '3px 6px', borderBottom: `1px dashed ${styles.border}`, verticalAlign: 'top' };
   return (
     <div data-mq={b.id} style={{ marginTop: 8, fontSize: 13 }}>
       {(b.staffNotes || []).map((n, k) => <div key={k} data-mq-note={b.id} style={{ background: '#FEF9C3', border: '1px solid #FDE68A', borderRadius: 6, padding: '4px 8px', marginBottom: 4 }}><strong>📝 Note from {(n.by && (n.by.name || n.by.email)) || 'GrayCo'}:</strong> <span style={{ whiteSpace: 'pre-wrap' }}>{n.text}</span></div>)}
-      {(q.check || q.mismatch) && <div data-mq-check={b.id} style={{ color: '#B45309', fontWeight: 700, marginBottom: 4 }}>{q.check ? '❓ check amount' + (q.checkWhy ? ' — ' + q.checkWhy : '') : ''}{q.mismatch ? (q.check ? ' · ' : '') + '⚠ ' + q.mismatchText + ' (the stated total is kept)' : ''}</div>}
-      {q.basis && <div data-mq-basis={b.id} style={{ color: styles.text2 }}><strong>Basis:</strong> {mqUsd(b.amount)} {q.basis} — not the whole-job number{(q.quantities || []).length ? ' · ' + q.quantities.map(x => x.text).join(' · ') : ''}</div>}
-      {!q.basis && (q.quantities || []).length > 0 && <div style={{ color: styles.text2 }}><strong>Counts in the e-mail:</strong> {q.quantities.map(x => x.text).join(' · ')}</div>}
+      {(q.check || q.mismatch) && <div data-mq-check={b.id} style={{ color: '#B45309', fontWeight: 700, marginBottom: 4 }}>{q.check ? Ls('❓ check amount', '❓ revisar monto') + (q.checkWhy ? ' — ' + q.checkWhy : '') : ''}{q.mismatch ? (q.check ? ' · ' : '') + '⚠ ' + q.mismatchText + Ls(' (the stated total is kept)', ' (se guarda el total indicado)') : ''}</div>}
+      {q.basis && <div data-mq-basis={b.id} style={{ color: styles.text2 }}><strong>{Ls('Basis:', 'Base:')}</strong> {mqUsd(b.amount)} {q.basis} — not the whole-job number{(q.quantities || []).length ? ' · ' + q.quantities.map(x => x.text).join(' · ') : ''}</div>}
+      {!q.basis && (q.quantities || []).length > 0 && <div style={{ color: styles.text2 }}><strong>{Ls('Counts in the e-mail:', 'Cuenta en el e-mail:')}</strong> {q.quantities.map(x => x.text).join(' · ')}</div>}
       {items.length > 0 && <table data-mq-items={b.id} style={{ width: '100%', borderCollapse: 'collapse', marginTop: 4 }}><tbody>
         {items.map(i => <tr key={i.id} data-mq-item={i.id}><td style={cell}><strong>{i.label}</strong>{i.trade ? <span style={{ color: styles.text2 }}> · {i.trade}</span> : null}{i.spec ? <span style={{ color: styles.text2 }}> · {i.spec}</span> : null}{(i.scope || []).length ? <div style={{ color: styles.text2 }}>{i.scope.join(' · ')}</div> : null}</td><td style={{ ...cell, textAlign: 'right', whiteSpace: 'nowrap' }}>{mqUsd(i.amount)}</td></tr>)}
         <tr><td style={{ ...cell, fontWeight: 700 }}>Total{q.basis ? ' ' + q.basis : ''}{src ? <span style={{ color: styles.text2, fontWeight: 400 }}> ({src})</span> : null}</td><td style={{ ...cell, textAlign: 'right', fontWeight: 700 }}>{b.amountUnread ? '❓' : mqUsd(b.amount)}</td></tr>
       </tbody></table>}
       {items.length === 0 && src && !b.amountUnread && <div style={{ color: styles.text2 }}>Amount: {src}</div>}
       {other.length > 0 && <div data-mq-other={b.id} style={{ color: styles.text2, marginTop: 4 }}>Also in this e-mail, for other jobs (not counted here): {other.map(i => i.label + ' ' + mqUsd(i.amount)).join(' · ')}</div>}
-      {fl && <details data-mq-file={b.id} style={{ marginTop: 4 }}><summary>📄 {q.file.file || 'The file'} — {fl.length} line{fl.length === 1 ? '' : 's'}{q.file.total != null ? ' · total ' + mqUsd(q.file.total) : ''}</summary>
+      {fl && <details data-mq-file={b.id} style={{ marginTop: 4 }}><summary>📄 {q.file.file || Ls('The file', 'El archivo')} — {fl.length} {fl.length === 1 ? Ls('line', 'línea') : Ls('lines', 'líneas')}{q.file.total != null ? ' · total ' + mqUsd(q.file.total) : ''}</summary>
         <table style={{ width: '100%', borderCollapse: 'collapse' }}><tbody>{fl.map((l, k) => <tr key={k}><td style={cell}>{l.desc}</td><td style={cell}>{[l.qty, l.unit].filter(Boolean).join(' ')}</td><td style={{ ...cell, textAlign: 'right' }}>{l.unitPrice != null ? mqUsd(l.unitPrice) : ''}</td><td style={{ ...cell, textAlign: 'right' }}>{l.amount != null ? mqUsd(l.amount) : ''}</td></tr>)}</tbody></table></details>}
-      {q.fileReadState === 'queued' && b.amountUnread && <div style={{ color: styles.text2 }}>📄 The attached file is being read…</div>}
-      {(q.alternates || []).length > 0 && <div style={{ color: styles.text2, marginTop: 4 }}><strong>Alternates / options:</strong> {q.alternates.map(a => (a.kind === 'deduct' ? '− ' : a.kind === 'add' ? '+ ' : '') + a.label + ' ' + mqUsd(a.amount) + (a.basis ? ' ' + a.basis : '')).join(' · ')}</div>}
-      {(q.notes || []).length > 0 && <div style={{ color: styles.text2, marginTop: 4 }}><strong>Notes:</strong> {q.notes.join(' · ')}</div>}
+      {q.fileReadState === 'queued' && b.amountUnread && <div style={{ color: styles.text2 }}>{Ls('📄 The attached file is being read…', '📄 Se está leyendo el archivo adjunto…')}</div>}
+      {(q.alternates || []).length > 0 && <div style={{ color: styles.text2, marginTop: 4 }}><strong>{Ls('Alternates / options:', 'Alternativas / opciones:')}</strong> {q.alternates.map(a => (a.kind === 'deduct' ? '− ' : a.kind === 'add' ? '+ ' : '') + a.label + ' ' + mqUsd(a.amount) + (a.basis ? ' ' + a.basis : '')).join(' · ')}</div>}
+      {(q.notes || []).length > 0 && <div style={{ color: styles.text2, marginTop: 4 }}><strong>{Ls('Notes:', 'Notas:')}</strong> {q.notes.join(' · ')}</div>}
       {q.bidder && q.bidder.phone && <div style={{ color: styles.text2, marginTop: 4 }}>{[q.bidder.name, q.bidder.company, q.bidder.phone].filter(Boolean).join(' · ')}</div>}
-      {b.scope && <div style={{ marginTop: 6 }}><strong>Scope:</strong> <span style={{ whiteSpace: 'pre-wrap' }}>{b.scope}</span></div>}
-      {b.emailText && <details data-mq-orig={b.id} style={{ marginTop: 4 }}><summary>✉ Original e-mail</summary><div style={{ whiteSpace: 'pre-wrap', color: styles.text2, fontSize: 12 }}>{b.emailText}</div></details>}
-      {(q.log || []).length > 0 && <div data-mq-log={b.id} style={{ color: styles.text2, fontSize: 12, marginTop: 4 }}>✎ {q.log.map(l => (l.byName || l.by) + ' ' + new Date(l.at).toLocaleString() + ': ' + Object.keys(l.changes || {}).map(k => k + ' ' + (l.changes[k][0] == null || l.changes[k][0] === '' ? '—' : l.changes[k][0]) + ' → ' + (l.changes[k][1] == null || l.changes[k][1] === '' ? '—' : l.changes[k][1])).join(', ')).join(' · ')}</div>}
-      {!ed && <button type="button" data-mq-edit={b.id} onClick={() => setEd({ amount: b.amountUnread ? '' : String(b.amount), basis: b.basis || '', trade: b.trade || '' })} style={{ marginTop: 6, fontSize: 12, padding: '6px 10px', border: `1px solid ${styles.border}`, borderRadius: 6, background: '#fff', cursor: 'pointer' }}>✎ Fix amount / basis / trade</button>}
+      {b.scope && <div style={{ marginTop: 6 }}><strong>{Ls('Scope:', 'Alcance:')}</strong> <span style={{ whiteSpace: 'pre-wrap' }}>{b.scope}</span></div>}
+      {b.emailText && <details data-mq-orig={b.id} style={{ marginTop: 4 }}><summary>{Ls('✉ Original e-mail', '✉ E-mail original')}</summary><div style={{ whiteSpace: 'pre-wrap', color: styles.text2, fontSize: 12 }}>{b.emailText}</div></details>}
+      {(q.log || []).length > 0 && <div data-mq-log={b.id} style={{ color: styles.text2, fontSize: 12, marginTop: 4 }}>✎ {q.log.map(l => (l.byName || l.by) + ' ' + new Date(l.at).toLocaleString(dloc()) + ': ' + Object.keys(l.changes || {}).map(k => k + ' ' + (l.changes[k][0] == null || l.changes[k][0] === '' ? '—' : l.changes[k][0]) + ' → ' + (l.changes[k][1] == null || l.changes[k][1] === '' ? '—' : l.changes[k][1])).join(', ')).join(' · ')}</div>}
+      {!ed && <button type="button" data-mq-edit={b.id} onClick={() => setEd({ amount: b.amountUnread ? '' : String(b.amount), basis: b.basis || '', trade: b.trade || '' })} style={{ marginTop: 6, fontSize: 12, padding: '6px 10px', border: `1px solid ${styles.border}`, borderRadius: 6, background: '#fff', cursor: 'pointer' }}>{Ls('✎ Fix amount / basis / trade', '✎ Corregir monto / base / oficio')}</button>}
       {ed && <div data-mq-form={b.id} style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', marginTop: 6 }}>
         <input data-mq-amt aria-label="Amount" inputMode="decimal" value={ed.amount} onChange={e => setEd({ ...ed, amount: e.target.value })} placeholder="Amount" style={{ width: 120, padding: 6, border: `1px solid ${styles.border}`, borderRadius: 6, fontSize: 16 }} />
         <input data-mq-basis-in aria-label="Basis" value={ed.basis} onChange={e => setEd({ ...ed, basis: e.target.value })} placeholder="e.g. per building" style={{ width: 140, padding: 6, border: `1px solid ${styles.border}`, borderRadius: 6, fontSize: 16 }} />
-        <input data-mq-trade aria-label="Trade" value={ed.trade} onChange={e => setEd({ ...ed, trade: e.target.value })} placeholder="Trade" style={{ width: 130, padding: 6, border: `1px solid ${styles.border}`, borderRadius: 6, fontSize: 16 }} />
-        <button type="button" data-mq-save disabled={busy} onClick={save} style={{ padding: '6px 12px', borderRadius: 6, border: 'none', background: styles.accent, fontWeight: 700, cursor: 'pointer' }}>Save</button>
-        <button type="button" onClick={() => setEd(null)} style={{ padding: '6px 10px', borderRadius: 6, border: `1px solid ${styles.border}`, background: '#fff', cursor: 'pointer' }}>Cancel</button>
+        <input data-mq-trade aria-label={Ls('Trade', 'Oficio')} value={ed.trade} onChange={e => setEd({ ...ed, trade: e.target.value })} placeholder={Ls('Trade', 'Oficio')} style={{ width: 130, padding: 6, border: `1px solid ${styles.border}`, borderRadius: 6, fontSize: 16 }} />
+        <button type="button" data-mq-save disabled={busy} onClick={save} style={{ padding: '6px 12px', borderRadius: 6, border: 'none', background: styles.accent, fontWeight: 700, cursor: 'pointer' }}>{Ls('Save', 'Guardar')}</button>
+        <button type="button" onClick={() => setEd(null)} style={{ padding: '6px 10px', borderRadius: 6, border: `1px solid ${styles.border}`, background: '#fff', cursor: 'pointer' }}>{Ls('Cancel', 'Cancelar')}</button>
       </div>}
     </div>
   );
 }
-function emailBidTag(b) { const f = b && b.fwdBy; return f ? '✉ forwarded by ' + (f.name || f.email) : '✉ e-mailed'; }
+function emailBidTag(b) { const f = b && b.fwdBy; return f ? Ls('✉ forwarded by ', '✉ reenviado por ') + (f.name || f.email) : '✉ e-mailed'; }
 function ActivityPanel({ t, job, activity, bids, users, me, canEnter, onPut, onGone, showToast }) {   /* patch MANUALBID: + enter / edit / withdraw bids here */
   const [mbOpen, setMbOpen] = useState('');   /* 'card:<userId>' | 'other' */
   const jobActivity = activity.filter(a => a.jobId === job.id)
@@ -8311,11 +8328,12 @@ function ActivityPanel({ t, job, activity, bids, users, me, canEnter, onPut, onG
 
   function timeAgo(iso) {
     const s = Math.floor((Date.now() - new Date(iso).getTime()) / 1000);
-    if (s < 60) return 'just now';
-    if (s < 3600) return `${Math.floor(s / 60)}m ago`;
-    if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
-    if (s < 604800) return `${Math.floor(s / 86400)}d ago`;
-    return new Date(iso).toLocaleDateString();
+    const es = t === T.es;   /* patch BIDES */
+    if (s < 60) return es ? 'ahora mismo' : 'just now';
+    if (s < 3600) return es ? `hace ${Math.floor(s / 60)} min` : `${Math.floor(s / 60)}m ago`;
+    if (s < 86400) return es ? `hace ${Math.floor(s / 3600)} h` : `${Math.floor(s / 3600)}h ago`;
+    if (s < 604800) return es ? `hace ${Math.floor(s / 86400)} d` : `${Math.floor(s / 86400)}d ago`;
+    return new Date(iso).toLocaleDateString(dloc());
   }
 
   return (
@@ -8333,11 +8351,11 @@ function ActivityPanel({ t, job, activity, bids, users, me, canEnter, onPut, onG
       {/* patch MANUALBID: ＋ a bid from a sub not on this list (a CRM sub, a portal account, or a new name + trade) */}
       {canEnter && mbOpen !== 'other' && (
         <div style={{ marginBottom: 10 }}>
-          <Btn size="sm" variant="ghost" icon={Plus} data-mb-other="1" onClick={() => setMbOpen('other')}>Enter a bid from a sub not listed</Btn>
+          <Btn size="sm" variant="ghost" icon={Plus} data-mb-other="1" onClick={() => setMbOpen('other')}>{Ls('Enter a bid from a sub not listed', 'Anotar una oferta de un sub que no está en la lista')}</Btn>
         </div>
       )}
       {canEnter && mbOpen === 'other' && <MbForm job={job} mode="other" users={users} me={me} showToast={showToast} onCancel={() => setMbOpen('')}
-        onSaved={r => { if (r.record) onPut(r.record); setMbOpen(''); showToast('Bid saved — entered by GrayCo'); }} />}
+        onSaved={r => { if (r.record) onPut(r.record); setMbOpen(''); showToast(Ls('Bid saved — entered by GrayCo', 'Oferta guardada — anotada por GrayCo')); }} />}
 
       {subSummaries.length === 0 ? (
         <div style={{ fontSize: 12, color: styles.text2, fontStyle: 'italic' }}>
@@ -8366,7 +8384,7 @@ function ActivityPanel({ t, job, activity, bids, users, me, canEnter, onPut, onG
                         {s.userCompany || s.userName}
                       </div>
                       <div style={{ fontSize: 11, color: styles.text2, marginTop: 2 }}>
-                        {s.userName}{s.noActivity ? (s.onPortal ? ' · has not opened this job on the bid site' : ' · not on the bid site') : ''}
+                        {s.userName}{s.noActivity ? (s.onPortal ? Ls(' · has not opened this job on the bid site', ' · no ha abierto este trabajo en el sitio') : Ls(' · not on the bid site', ' · no está en el sitio de licitaciones')) : ''}
                       </div>
                     </div>
                     {bid ? (
@@ -8383,11 +8401,11 @@ function ActivityPanel({ t, job, activity, bids, users, me, canEnter, onPut, onG
                         fontSize: 11, fontWeight: 600, color: styles.text2,
                         background: styles.surface, padding: '3px 10px',
                         borderRadius: styles.radiusFull,
-                      }}>No bid yet</span>
+                      }}>{Ls('No bid yet', 'Sin oferta todavía')}</span>
                     )}
                   </div>
                   {s.paperwait && !bid && <div data-pw-wait={s.userId} style={{ fontSize: 12, fontWeight: 600, color: '#92400E', background: '#FEF3C7', borderRadius: styles.radius, padding: '6px 10px', marginBottom: 6 }}>
-                    ⏳ Bid waiting on papers ({s.paperwait.why || 'papers'}){/* patch DENYNOTE */}
+                    ⏳ {Ls('Bid waiting on papers', 'Oferta esperando papeles')} ({s.paperwait.why || Ls('papers', 'papeles')}){/* patch DENYNOTE */}
                   </div>}
                   {!s.noActivity && <div style={{
                     display: 'flex', gap: 12, fontSize: 12, color: styles.text2,
@@ -8396,28 +8414,28 @@ function ActivityPanel({ t, job, activity, bids, users, me, canEnter, onPut, onG
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                       <Eye size={12} />
                       <strong style={{ color: styles.text }}>{s.views}</strong>
-                      {s.views === 1 ? ' view' : ' views'}
+                      {s.views === 1 ? Ls(' view', ' vista') : Ls(' views', ' vistas')}
                     </span>
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                       <Download size={12} color={styles.accent} />
                       <strong style={{ color: styles.text }}>{s.downloads}</strong>
-                      {s.downloads === 1 ? ' download' : ' downloads'}
+                      {s.downloads === 1 ? Ls(' download', ' descarga') : Ls(' downloads', ' descargas')}
                       {s.downloadedPlans.size > 0 && (
-                        <span style={{ color: styles.text3 }}> ({s.downloadedPlans.size} unique)</span>
+                        <span style={{ color: styles.text3 }}> ({s.downloadedPlans.size} {Ls('unique', 'distintos')})</span>
                       )}
                     </span>
                     <span style={{ marginLeft: 'auto', color: styles.text3, fontSize: 11 }}>
-                      last: {timeAgo(s.lastAt)}
+                      {Ls('last:', 'última:')} {timeAgo(s.lastAt)}
                     </span>
                   </div>}
                   {cb.filter(b => b.source === 'manual').map(b => <MbTools key={b.id} rec={b} job={job} users={users} me={me} canEnter={canEnter} onPut={onPut} onGone={onGone} showToast={showToast} />)}
                   {canEnter && !open && !String(s.userId).startsWith('m:') && (
                     <button type="button" data-mb-enter={s.userId} onClick={() => setMbOpen('card:' + s.userId)} style={{ marginTop: 8, border: `1px dashed ${styles.accent}`, background: '#FFFDF5', color: styles.accentDk, fontWeight: 700, borderRadius: 8, padding: '6px 12px', cursor: 'pointer', fontSize: 12 }}>
-                      ＋ {bid ? 'Enter another bid' : 'Enter bid'}
+                      ＋ {bid ? Ls('Enter another bid', 'Anotar otra oferta') : Ls('Enter bid', 'Anotar oferta')}
                     </button>
                   )}
                   {open && <MbForm job={job} mode="card" sub={{ userId: s.userId, company: s.userCompany, name: s.userName, trade: (((users || []).find(u => u && u.id === s.userId) || {}).trades || [])[0] || '' }} users={users} me={me} showToast={showToast} onCancel={() => setMbOpen('')}
-                    onSaved={r => { if (r.record) onPut(r.record); setMbOpen(''); showToast('Bid saved — entered by GrayCo'); }} />}
+                    onSaved={r => { if (r.record) onPut(r.record); setMbOpen(''); showToast(Ls('Bid saved — entered by GrayCo', 'Oferta guardada — anotada por GrayCo')); }} />}
                 </div>
               );
             })}
@@ -8429,7 +8447,7 @@ function ActivityPanel({ t, job, activity, bids, users, me, canEnter, onPut, onG
               cursor: 'pointer', color: styles.text2, fontWeight: 600,
               padding: '6px 0', letterSpacing: '-0.005em',
             }}>
-              View raw event log ({jobActivity.length} events)
+              {Ls('View raw event log', 'Ver el registro de eventos')} ({jobActivity.length} {Ls('events', 'eventos')})
             </summary>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 4, maxHeight: 240, overflow: 'auto', marginTop: 8 }}>
               {jobActivity.slice(0, 100).map(a => (
@@ -8442,10 +8460,10 @@ function ActivityPanel({ t, job, activity, bids, users, me, canEnter, onPut, onG
                   <div style={{ flex: 1, lineHeight: 1.3 }}>
                     <span style={{ fontWeight: 600 }}>{a.userCompany || a.userName}</span>
                     <span style={{ color: styles.text2 }}>
-                      {' '}{a.kind === 'paperwait' ? (a.done ? 'sent a bid that was waiting on papers' : 'bid waiting on papers (' + (a.why || '') + ')') : a.kind === 'view' ? t.viewedAt : `${t.downloadedAt} ${a.planName || ''}`}
+                      {' '}{a.kind === 'paperwait' ? (a.done ? Ls('sent a bid that was waiting on papers', 'envió una oferta que esperaba papeles') : Ls('bid waiting on papers (', 'oferta esperando papeles (') + (a.why || '') + ')') : a.kind === 'view' ? t.viewedAt : `${t.downloadedAt} ${a.planName || ''}`}
                     </span>
                   </div>
-                  <span style={{ color: styles.text3, fontSize: 10 }}>{new Date(a.at).toLocaleString()}</span>
+                  <span style={{ color: styles.text3, fontSize: 10 }}>{new Date(a.at).toLocaleString(dloc())}</span>
                 </div>
               ))}
             </div>
@@ -8491,7 +8509,7 @@ function PlanArchive({ t, jobs, onOpen }) {
             </div>}
             <div style={{ fontSize: 12, color: styles.text2 }}>
               {job.plans?.length || 0} plan file{(job.plans?.length || 0) !== 1 ? 's' : ''}
-              {job.wonAt && <> • Won {new Date(job.wonAt).toLocaleDateString()}</>}
+              {job.wonAt && <> • Won {new Date(job.wonAt).toLocaleDateString(dloc())}</>}
             </div>
           </Card>
         ))}
@@ -8545,7 +8563,7 @@ function EstimatingTab({ t, estimates, setEstimates, jobs, bids, users, onOpen, 
                 fontFamily: styles.fontDisplay, fontSize: 18, fontWeight: 600,
                 margin: '4px 0 6px', textTransform: 'uppercase',
               }}>
-                {job ? job.title : 'Job removed'}
+                {job ? job.title : Ls('Job removed', 'Trabajo eliminado')}
               </h3>
               {job?.address && (
                 <div style={{ fontSize: 12, color: styles.text2, marginBottom: 10 }}>{job.address}</div>
@@ -8645,10 +8663,10 @@ function EstimateBuilder({ t, estimate, job, bids, users, estimates, setEstimate
   }
 
   function deleteEstimate() {
-    if (!confirm('Delete this estimate? This will not un-accept any bids.')) return;
+    if (!confirm(Ls('Delete this estimate? This will not un-accept any bids.', '¿Eliminar este estimado? No des-acepta ninguna oferta.'))) return;
     setEstimates(estimates.filter(e => e.id !== estimate.id));
     onBack();
-    showToast('Estimate deleted.');
+    showToast(Ls('Estimate deleted.', 'Estimado eliminado.'));
   }
 
   // Build copy/export strings
@@ -8680,7 +8698,7 @@ function EstimateBuilder({ t, estimate, job, bids, users, estimates, setEstimate
     lines.push(`(Equivalent markup: ${totals.markup.toFixed(1)}%)`);
     if (estimate.notes) {
       lines.push('');
-      lines.push('Notes:');
+      lines.push(Ls('Notes:', 'Notas:'));
       lines.push(estimate.notes);
     }
     return lines.join('\n');
@@ -8695,7 +8713,7 @@ function EstimateBuilder({ t, estimate, job, bids, users, estimates, setEstimate
       if (job.address) rows.push(['Address', job.address].join('\t'));
     }
     rows.push('');
-    rows.push(['#', 'Category', 'Description', 'Qty', 'Unit', 'Unit Price', 'Extended'].join('\t'));
+    rows.push(['#', 'Category', 'Description', 'Qty', 'Unit', Ls('Unit Price', 'Precio unitario'), 'Extended'].join('\t'));
     estimate.lineItems.forEach((li, i) => {
       const ext = (Number(li.qty) || 0) * (Number(li.unitPrice) || 0);
       rows.push([
@@ -8709,7 +8727,7 @@ function EstimateBuilder({ t, estimate, job, bids, users, estimates, setEstimate
       ].join('\t'));
     });
     rows.push('');
-    rows.push(['', '', '', '', '', 'Direct Cost', totals.direct.toFixed(2)].join('\t'));
+    rows.push(['', '', '', '', '', Ls('Direct Cost', 'Costo directo'), totals.direct.toFixed(2)].join('\t'));
     rows.push(['', '', '', '', '', `Margin ${totals.marginPct.toFixed(1)}%`, totals.marginDollars.toFixed(2)].join('\t'));
     rows.push(['', '', '', '', '', 'GRAND TOTAL', totals.grand.toFixed(2)].join('\t'));
     return rows.join('\n');
@@ -8722,7 +8740,7 @@ function EstimateBuilder({ t, estimate, job, bids, users, estimates, setEstimate
       return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
     };
     const rows = [];
-    rows.push(['#', 'Category', 'Description', 'Qty', 'Unit', 'Unit Price', 'Extended'].map(esc).join(','));
+    rows.push(['#', 'Category', 'Description', 'Qty', 'Unit', Ls('Unit Price', 'Precio unitario'), 'Extended'].map(esc).join(','));
     estimate.lineItems.forEach((li, i) => {
       const ext = (Number(li.qty) || 0) * (Number(li.unitPrice) || 0);
       rows.push([
@@ -8731,7 +8749,7 @@ function EstimateBuilder({ t, estimate, job, bids, users, estimates, setEstimate
         (Number(li.unitPrice) || 0).toFixed(2), ext.toFixed(2),
       ].map(esc).join(','));
     });
-    rows.push(['', '', '', '', '', 'Direct Cost', totals.direct.toFixed(2)].map(esc).join(','));
+    rows.push(['', '', '', '', '', Ls('Direct Cost', 'Costo directo'), totals.direct.toFixed(2)].map(esc).join(','));
     rows.push(['', '', '', '', '', `Margin ${totals.marginPct.toFixed(1)}%`, totals.marginDollars.toFixed(2)].map(esc).join(','));
     rows.push(['', '', '', '', '', 'GRAND TOTAL', totals.grand.toFixed(2)].map(esc).join(','));
     return rows.join('\n');
@@ -8810,7 +8828,7 @@ function EstimateBuilder({ t, estimate, job, bids, users, estimates, setEstimate
         showToast(t.copiedToClipboard);
       } catch (e2) {
         console.error(e2);
-        showToast('Copy failed. Try selecting the text manually.', 'error');
+        showToast(Ls('Copy failed. Try selecting the text manually.', 'No se pudo copiar. Seleccione el texto a mano.'), 'error');
       }
     }
   }
@@ -8862,14 +8880,14 @@ function EstimateBuilder({ t, estimate, job, bids, users, estimates, setEstimate
           fontFamily: styles.fontDisplay, fontSize: 32, fontWeight: 700,
           margin: 0, textTransform: 'uppercase', letterSpacing: '0.02em', lineHeight: 1.1,
         }}>
-          {job ? job.title : 'Job removed'}
+          {job ? job.title : Ls('Job removed', 'Trabajo eliminado')}
         </h1>
         {job?.address && (
           <div style={{ fontSize: 13, color: styles.text2, marginTop: 6, display: 'flex', alignItems: 'center', gap: 6 }}>
             <MapPin size={14} /> {job.address}
             {job && (
               <Btn variant="ghost" size="sm" onClick={onJumpToJob} style={{ marginLeft: 12 }}>
-                Open Job →
+                {Ls('Open Job →', 'Abrir trabajo →')}
               </Btn>
             )}
           </div>
@@ -8911,7 +8929,7 @@ function EstimateBuilder({ t, estimate, job, bids, users, estimates, setEstimate
                     }}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'start', gap: 8, marginBottom: 8 }}>
                         <div style={{ fontSize: 11, color: styles.text2, fontWeight: 600 }}>
-                          #{idx + 1} {li.source === 'bid' ? '• from accepted bid' : '• manual'}
+                          #{idx + 1} {li.source === 'bid' ? Ls('• from accepted bid', '• de la oferta aceptada') : '• manual'}
                         </div>
                         <button onClick={() => deleteItem(li.id)} style={{
                           background: 'transparent', border: 'none', cursor: 'pointer', color: styles.red, padding: 2,
@@ -8980,26 +8998,26 @@ function EstimateBuilder({ t, estimate, job, bids, users, estimates, setEstimate
                 fontSize: 11, fontWeight: 700, color: styles.accent,
                 textTransform: 'uppercase', letterSpacing: '0.1em', marginBottom: 6,
               }}>
-                Send to GrayCo CRM Estimator
+                {Ls('Send to GrayCo CRM Estimator', 'Enviar al Estimador del CRM de GrayCo')}
               </div>
               <div style={{ fontSize: 12, color: '#C4B5D7', marginBottom: 12, lineHeight: 1.5 }}>
                 The CRM's estimator tab will accept this payload directly (once the CRM import is wired up).
-                For now, copy or download the JSON — the shape won't change, so nothing has to be redone later.
+                {Ls('For now, copy or download the JSON — the shape won\'t change, so nothing has to be redone later.', 'Por ahora, copie o descargue el JSON — el formato no cambia, así que no habrá que rehacer nada.')}
               </div>
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                 <Btn size="sm" icon={ClipboardList} onClick={copyJSONForCRM}
                   style={{ background: styles.accent, color: styles.navy }}>
-                  Copy CRM Payload
+                  {Ls('Copy CRM Payload', 'Copiar datos para el CRM')}
                 </Btn>
                 <Btn size="sm" variant="ghost" icon={Download} onClick={downloadJSON}
                   style={{ background: 'transparent', color: '#fff', border: `1.5px solid ${styles.navy2}` }}>
-                  Download .json
+                  {Ls('Download .json', 'Descargar .json')}
                 </Btn>
               </div>
             </div>
 
             <div style={{ fontSize: 12, fontWeight: 700, color: styles.text2, textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 8 }}>
-              Or copy to Google Drive / spreadsheet:
+              {Ls('Or copy to Google Drive / spreadsheet:', 'O copie a Google Drive / hoja de cálculo:')}
             </div>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
               <Btn icon={ClipboardList} onClick={() => copyText(buildSummaryText())}>
@@ -9013,7 +9031,7 @@ function EstimateBuilder({ t, estimate, job, bids, users, estimates, setEstimate
               </Btn>
             </div>
             <div style={{ fontSize: 11, color: styles.text2, marginTop: 10, lineHeight: 1.5 }}>
-              <strong>{t.copyTSV}:</strong> opens cleanly in Google Sheets — paste into your estimate template and the columns line up.<br />
+              <strong>{t.copyTSV}:</strong> {Ls('opens cleanly in Google Sheets — paste into your estimate template and the columns line up.', 'se abre bien en Google Sheets — péguelo en su plantilla de estimado y las columnas coinciden.')}<br />
               <strong>{t.copySummary}:</strong> plain-text version for emails or Google Doc estimate templates.
             </div>
           </Card>
@@ -9057,7 +9075,7 @@ function EstimateBuilder({ t, estimate, job, bids, users, estimates, setEstimate
               </div>
               {/* Custom margin input for anything off the preset list */}
               <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                <span style={{ fontSize: 11, color: styles.text2 }}>Custom:</span>
+                <span style={{ fontSize: 11, color: styles.text2 }}>{Ls('Custom:', 'Personalizado:')}</span>
                 <input style={{ ...inputStyle, padding: '6px 10px', fontSize: 13, textAlign: 'right', flex: 1 }}
                   type="number" step="0.1" min="0" max="99"
                   value={estimate.marginPct || 0}
@@ -9075,7 +9093,7 @@ function EstimateBuilder({ t, estimate, job, bids, users, estimates, setEstimate
                 </span>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, color: styles.text2, marginTop: 4 }}>
-                <span>Equivalent markup</span>
+                <span>{Ls('Equivalent markup', 'Margen equivalente')}</span>
                 <span style={{ fontWeight: 600 }}>{totals.markup.toFixed(1)}%</span>
               </div>
             </div>
@@ -9108,7 +9126,7 @@ function EstimateBuilder({ t, estimate, job, bids, users, estimates, setEstimate
                 <option value="sent">{t.statusSent}</option>
               </select>
               <Btn variant="danger" size="sm" icon={Trash2} onClick={deleteEstimate}>
-                Delete Estimate
+                {Ls('Delete Estimate', 'Eliminar estimado')}
               </Btn>
             </div>
           </Card>

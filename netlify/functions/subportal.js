@@ -3642,7 +3642,9 @@ exports.handler = async function (event) {
       return J(200, { user: who.profile, role: who.isAdmin ? 'admin' : (who.isSupplier ? 'supplier' : 'sub'), team: who.member ? { member: who.member.name, email: who.member.email } : undefined });   /* patch PORTALTEAM */
     }
     needSub(who, false);
-    if (action === 'bid-note') return J(200, await require('./_lib/bidnote.js').act(who, body));   /* patch BIDNOTE: 💬 comment / ask the sub on a bid, the sub's reply */
+    if (action === 'bid-note') return J(200, await require('./_lib/bidnote.js').act(who, body));
+    if (action === 'translate') return J(200, await require('./_lib/bides.js').translate(body, { who: who, jobsFor: function(ids){ return bidesJobs(who, ids, ctx); },   /* patch BIDES: the bid site in Spanish — staff-typed words, once per text, cached */
+      questions: function(){ return loadKey(who, 'questions', ctx); }, messages: function(){ return loadKey(who, 'messages', ctx); }, listRows: listRows, eq: eq, inList: inList, upsertRows: upsertRows }));   /* patch BIDNOTE: 💬 comment / ask the sub on a bid, the sub's reply */
     if (action === 'load') {
       const keys = Array.isArray(body.keys) ? body.keys.map(s).filter(Boolean).slice(0, 40) : [];
       const data = {};
@@ -3767,6 +3769,18 @@ exports.handler = async function (event) {
 exports._docver = { myWork: function(pr){ return myWork(pr); } };   /* patch PORTALDOCS: tests */
 exports._sv = { svUnconfirmed, svConfirm, svResend, SV_MSG, svConfirmCode };   /* + patch LATECODE */   /* SIGNUPVERIFY: portal-access / sub-accounts / tests */
 exports._papers = { paperToken, paperUser, cleanPaper, signupPapers, signupUpload, PAPER_TYPES };   /* patch SIGNUPPAPERS: tests */
+/* patch BIDES: the jobs a translation may read — the person's own (a sub's / supplier's list; any job for staff), each as a SUB sees it
+   (subJobView / supplierJobView); never a draft or a removed job */
+async function bidesJobs(who, ids, ctx){
+  ids = (Array.isArray(ids) ? ids : []).map(s).filter(Boolean).slice(0, 60); if (!ids.length) return [];
+  let rows;
+  if (who.isAdmin) rows = await listRows([eq('collection', 'jobs'), inList('id', ids)]);
+  else { if (!who.approved) return []; const sc = ctx.scope || (ctx.scope = await subScope(who)); rows = ids.filter(function(id){ return sc.jobs[id]; }).map(function(id){ return sc.jobs[id]; }); }
+  rows = rows.filter(function(r){ return r && r.data && !isDraft(r.data) && !isGone(r.data); });
+  const pi = await planItemsFor(rows.map(function(r){ return s(r.id || r.data.id); }));
+  const tr = !who.isAdmin && who.profile && Array.isArray(who.profile.trades) ? who.profile.trades : [];
+  return rows.map(function(r){ const id = s(r.id || r.data.id); return { id: id, full: r.data, view: who.isSupplier ? supplierJobView(r.data, pi[id]) : subJobView(r.data, tr, pi[id]) }; });
+}
 exports._hub = { appTip: appTip, autoOpened: autoOpened, crmPapersOf: function(){ return crmPapersOf.apply(null, arguments); }, mergeCrm: mergeCrm, kvListUpd, matReqsOpen, matReqDecide, inviteSend, withSupplierMaterials, noPrices, crmSiteWalkPush, poSync, poData, poView, poLink, poCands, poCacheClear: function(){ poCache = null; kvCache = null; }, kvRead, listRows, eq, inList, getRow, upsertRows, rowFor, crmSubs, crmData, crmSubList, sendMail, mailHtml, esc, okEmail, PORTAL_ORIGIN, saveCollection, isGone, subJobView, subPlans, plansOf, subScope, signAll, isDraft, papersMissing, plansImport, plansGuess, bidLines,
   requestPlans, planReqAct, planReqsFor, notifyPlanRequests, subReqView, planReqContacts, prOpen, plansCount };   /* patch PLANREQ */   /* patch SYS2: + the Q&A save, the sub view, plans · patch SUBBIDS: + subScope / signAll / isDraft (the sub portal's 📋 Jobs to bid) */
 exports._hub.bidmanual = { bmRole, bmAccount, bmCustomer, bidParts, bidManual, bidInvite, bmInviteSend, bmLinkSignup, bmQuotePo, bidManualEdit, bidManualWithdraw, bidManualGone, bmGone };   /* patch BIDMANUAL */
