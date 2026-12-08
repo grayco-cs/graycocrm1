@@ -211,8 +211,8 @@ let cell = CA.cell(P('C3'), { contract: 0 }, E, U, ue), all = flat(cell);
 const est = all.find(n => n.p && n.p['data-gc-ca-est']);
 ok(est && est.p.style.color === '#2563eb' && /Est\. \$41,000\.00/.test(txt(est)) && /not counted/.test(txt(cell)), 'an estimating job: "Est. $41,000.00" in blue, "preliminary — not counted"', txt(cell));
 cell = CA.cell(P('R4'), { contract: 0 }, E, U, ue); all = flat(cell);
-const det = all.find(n => n.t === 'details' && n.p['data-gc-ca-unsure']), why = all.find(n => n.p && n.p['data-gc-ca-why']);
-ok(det && all.some(n => n.t === 'summary' && /❓ check contract amount — open the file/.test(txt(n))) && why && /Sample R4 CDI Contract SIGNED\.pdf — it is a picture of the pages/.test(txt(why)), '"❓ check contract amount" opens on a tap and says why (the file and the reason)', txt(cell));
+const det = all.find(n => n.p && n.p['data-gc-ca-unsure']), why = all.find(n => n.p && n.p['data-gc-ca-why']);   /* patch CAMT2: the reason is on screen (no tap needed) */
+ok(det && all.some(n => n.p && n.p['data-gc-ca-reason'] && /❓ Scanned paper/.test(txt(n))) && why && /Sample R4 CDI Contract SIGNED\.pdf/.test(txt(why)), '"❓ Scanned paper …" says why on screen (the file and the reason)', txt(cell));
 let stopped = false; det && det.p.onClick({ stopPropagation: () => { stopped = true; } });
 ok(stopped, 'tapping it does not open the job row');
 cell = CA.cell(P('C1'), { contract: 30000 }, E, U, ue);
