@@ -11,9 +11,11 @@
    too, filed as STAFF-ONLY "Bid forms" (category 'bidform', vis 'staff'): Owners, the office, estimators and the PM assigned to
    that lead see them; subs NEVER do (the sub portal / bid hub drop anything vis 'staff' or category 'bidform').
 
-   Logins: ONLY from Netlify environment variables — PLANROOM_<KEY>_USER and PLANROOM_<KEY>_PASS (KEY = MR, A2H, RKA, BARGE, or
-   any other site with PLANROOM_<KEY>_URL = its sign-in page). Never in a file, never logged, never sent to the browser (status()
-   gives the variable NAMES and set / not set only), never in an error message (scrub()).
+   Logins: entered in the CRM (patch PPLOGIN, _lib/pplogin.js — server-only, encrypted; handed in as env.rooms = { custom, saved,
+   meta, logins }) or, as a fallback, Netlify environment variables PLANROOM_<KEY>_USER and PLANROOM_<KEY>_PASS (KEY = MR, A2H, RKA,
+   BARGE, a plan room added in the CRM, or any other site with PLANROOM_<KEY>_URL = its sign-in page). A login saved in the CRM wins.
+   Never in a file, never logged, never sent to the browser (status() gives set / not set, where it is from and a masked login only),
+   never in an error message (scrub()).
 
    What it does on a plan room (politely: our user agent, robots.txt Disallow and Crawl-delay obeyed (at most 10 s), one request
    at a time with a pause, a time budget, it stops at the first error):
@@ -66,7 +68,10 @@ function absUrl(href, base){ try { return new URL(String(href).replace(/&amp;/g,
 function hostOf(u){ try { return low(new URL(u).hostname); } catch (e) { return ''; } }
 function pathOf(u){ try { const x = new URL(u); return x.pathname + x.search; } catch (e) { return '/'; } }
 function sha256(b){ return crypto.createHash('sha256').update(b).digest('hex'); }
-function envOf(deps){ const e = deps && deps.env; return typeof e === 'function' ? e : k => s(process.env[k]); }
+function envOf(deps){ const e = deps && deps.env; if (typeof e === 'function') return e; const f = k => s(process.env[k]); if (deps && deps.rooms) f.rooms = deps.rooms; return f; }
+/* patch PPLOGIN: the plan rooms and logins saved in the CRM ride on the env function (env.rooms) */
+function roomsOf(env){ const r = env && env.rooms; return r && typeof r === 'object' ? r : null; }
+function hostRe(hosts){ const hs = arr(hosts).map(h => low(h).replace(/^www\./, '')).filter(h => /^[a-z0-9.-]+$/.test(h)); return hs.length ? new RegExp('(^|\\.)(' + hs.map(h => h.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')$', 'i') : null; }
 function nowIso(deps){ return new Date(deps && deps.now ? deps.now() : Date.now()).toISOString(); }
 
 /* ── the plan rooms (built in + any PLANROOM_<KEY>_URL) ──────────────────────── */
@@ -80,12 +85,26 @@ function sites(env){
     const h = hostOf(u).replace(/^www\./, ''); if (!h) return;
     out.push({ key, name: h + ' plan room', hosts: new RegExp('(^|\\.)' + h.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$', 'i'), login: u, kind: 'generic' });
   });
+  const R = roomsOf(env);   /* patch PPLOGIN: plan rooms added in the CRM (its sign-in page + the hosts of its links) */
+  if (R) arr(R.custom).forEach(c => { const key = s(c.key).toUpperCase(); if (!/^[A-Z0-9]{1,20}$/.test(key) || out.some(x => x.key === key)) return; const u = s(c.login); if (!/^https:\/\//i.test(u)) return;
+    const re = hostRe([hostOf(u)].concat(arr(c.hosts))); if (!re) return; out.push({ key, name: s(c.name) || hostOf(u) + ' plan room', hosts: re, login: u, kind: s(c.kind) === 'repro' ? 'repro' : 'generic', custom: true }); });
   return out.map(x => Object.assign(x, { userVar: 'PLANROOM_' + x.key + '_USER', passVar: 'PLANROOM_' + x.key + '_PASS', urlVar: 'PLANROOM_' + x.key + '_URL' }));
 }
 function siteFor(url, env){ const h = hostOf(url); if (!h) return null; return sites(env).find(x => x.hosts.test(h)) || null; }
-function credsOf(site, env){ env = typeof env === 'function' ? env : envOf({ env }); const u = env(site.userVar), p = env(site.passVar); return u && p ? { user: u, pass: p } : null; }
-/* the names of the variables and whether they are set — never a value */
-function status(env){ env = typeof env === 'function' ? env : envOf({ env }); return sites(env).map(x => ({ key: x.key, name: x.name, kind: x.kind, login: x.login, userVar: x.userVar, passVar: x.passVar, urlVar: x.urlVar, set: !!credsOf(x, env), userSet: !!env(x.userVar), passSet: !!env(x.passVar) })); }
+/* patch PPLOGIN: the CRM's saved login first, then Netlify */
+function credsOf(site, env){ env = typeof env === 'function' ? env : envOf({ env }); const R = roomsOf(env), c = R && R.logins && R.logins[site.key];
+  if (c && s(c.user) && s(c.pass)) return { user: s(c.user), pass: s(c.pass), src: 'crm' };
+  const u = env(site.userVar), p = env(site.passVar); return u && p ? { user: u, pass: p, src: 'env' } : null; }
+/* where the login is from — without decrypting it ('crm' | 'env' | '') */
+function srcOf(site, env){ const R = roomsOf(env); if (R && ((R.logins && R.logins[site.key]) || (R.saved && R.saved[site.key] && !(R.bad && R.bad[site.key])))) return 'crm'; return env(site.userVar) && env(site.passVar) ? 'env' : ''; }
+/* set / not set, where from, the masked login (CRM) and the variable names — never a value */
+function status(env){ env = typeof env === 'function' ? env : envOf({ env }); const R = roomsOf(env);
+  return sites(env).map(x => { const m = (R && R.meta && R.meta[x.key]) || {}, src = srcOf(x, env);
+    return { key: x.key, name: x.name, kind: x.kind, login: x.login, custom: !!x.custom, userVar: x.userVar, passVar: x.passVar, urlVar: x.urlVar, set: !!src, src, envSet: !!(env(x.userVar) && env(x.passVar)),
+      userSet: !!env(x.userVar), passSet: !!env(x.passVar), saved: !!(R && R.saved && R.saved[x.key]), unreadable: !!(R && R.bad && R.bad[x.key]),
+      userMask: R && R.saved && R.saved[x.key] ? s(m.userMask) : '', savedAt: s(m.savedAt), savedBy: s(m.savedBy), test: m.test || null }; }); }
+/* how to fix a refused login: where it came from */
+function fixHint(site, src){ return src === 'crm' ? 'check the login saved in 📐 Plan rooms' : 'check ' + site.userVar + ' / ' + site.passVar; }
 
 /* ── sorting a file ────────────────────────────────────────────────────────── */
 const OUT_RE = /\b(plan ?holders?|planholders?|bidders?['’]? ?lists?|bid(der)?s? lists?|plan ?holder lists?|prospective bidders|sign[- ]?in sheets?|sign[- ]?in|attendance (sheet|list|roster)|attendees?|bid submissions?|submission (page|form|portal)|submit (your |a )?bids?|upload|bid tab(ulation)?s?|bid results?|bid opening results|apparent low bidder|plan ?room (registration|order)|order form|print order)\b/i;
@@ -208,10 +227,11 @@ function loginBody(form, cred){
   return p.toString();
 }
 function scrub(msg, cred){ msg = s(msg); if (cred) [cred.user, cred.pass, encodeURIComponent(cred.user), encodeURIComponent(cred.pass)].forEach(v => { if (v && v.length > 1) msg = msg.split(v).join('***'); }); return msg; }
-function needs(site){ return 'Needs login — add ' + site.userVar + ' and ' + site.passVar + ' on Netlify (Site configuration → Environment variables), then 🔄 Check for new plans.'; }
+function needs(site){ return 'Needs login — add it in 📐 Plan rooms (⚙ Admin settings, or Leads → 📐 Plan rooms), or ' + site.userVar + ' and ' + site.passVar + ' on Netlify, then 🔄 Check for new plans.'; }
 async function login(S){
   const site = S.site, cred = credsOf(site, S.env);
   if (!cred) return { state: 'needs-login', msg: needs(site) };
+  S.credSrc = cred.src;
   const done = (state, msg) => { S.state = state; return { state, msg: scrub(msg, cred) }; };
   let origin = ''; try { origin = new URL(site.login).origin; } catch (e) { return done('error', 'The sign-in address for ' + site.name + ' is not right (' + site.urlVar + ').'); }
   const R = await robotsFor(S, origin);
@@ -226,11 +246,11 @@ async function login(S){
   if (!R.allows(pathOf(action)) && !/login|sign|auth|session/i.test(pathOf(action))) return done('error', site.name + '’s robots.txt does not allow the sign-in page — stopped.');
   const r = await req(S, action, { method: 'POST', body, referer: page.finalUrl });
   if (r.status === 429) return done('error', site.name + ' asked us to slow down (429) — stopped.');
-  if (!r.ok) return done(r.status === 401 || r.status === 403 || r.status === 422 ? 'badlogin' : 'error', r.status === 401 || r.status === 403 || r.status === 422 ? site.name + ' did not accept the sign-in — check ' + site.userVar + ' / ' + site.passVar + '.' : 'Signing in to ' + site.name + ' failed (' + (r.status || r.why) + ').');
+  if (!r.ok) return done(r.status === 401 || r.status === 403 || r.status === 422 ? 'badlogin' : 'error', r.status === 401 || r.status === 403 || r.status === 422 ? site.name + ' did not accept the sign-in — ' + fixHint(site, cred.src) + '.' : 'Signing in to ' + site.name + ' failed (' + (r.status || r.why) + ').');
   const t = String(r.text || '');
   if (CAPTCHA_RE.test(t.slice(0, 40000))) return done('captcha', 'Captcha — needs a person: ' + site.name + ' asked for an "are you human?" check after sign-in.');
   if (TWOFA_RE.test(textOf(t).slice(0, 20000))) return done('twofa', 'Two-step code — needs a person: ' + site.name + ' asked for a code sent to the account. The CRM does not answer those.');
-  if (passwordForm(t)) return done('badlogin', site.name + ' did not accept the sign-in — check ' + site.userVar + ' / ' + site.passVar + '.');
+  if (passwordForm(t)) return done('badlogin', site.name + ' did not accept the sign-in — ' + fixHint(site, cred.src) + '.');
   S.loggedIn = true;
   return done('ok', 'Signed in to ' + site.name + ' ✓');
 }
@@ -276,7 +296,7 @@ function wallOf(r, S){
   if (r.status === 429) return { state: 'error', stop: true, msg: S.site.name + ' asked us to slow down (429) — stopped; the next run tries again.' };
   if (!r.ok) return { state: 'error', stop: true, msg: S.site.name + ' answered ' + (r.status || r.why) + ' — stopped.' };
   if (CAPTCHA_RE.test(t.slice(0, 30000)) && !/project-name|file-\d/.test(t)) return { state: 'captcha', stop: true, msg: 'Captcha — needs a person: ' + S.site.name + ' shows an "are you human?" check.' };
-  if (passwordForm(t) && textOf(t).length < 4000) return { state: 'badlogin', stop: true, msg: S.site.name + ' sent us back to its sign-in page — check ' + S.site.userVar + ' / ' + S.site.passVar + '.' };
+  if (passwordForm(t) && textOf(t).length < 4000) return { state: 'badlogin', stop: true, msg: S.site.name + ' sent us back to its sign-in page — ' + fixHint(S.site, S.credSrc) + '.' };
   return null;
 }
 async function listProject(S, url){
@@ -450,4 +470,4 @@ function canSeeStaff(who, item){
 }
 function visibleFiles(files, who, item){ const ok = canSeeStaff(who, item); return arr(files).filter(f => ok || !isStaffOnly(f)); }
 
-module.exports = { sites, siteFor, status, credsOf, classify, labelOf, robotsAll, pickup, login, listProject, parseRows, parseLinks, mailLinks, isPlanMail, refOf, matchLead, fromMail, canSeeStaff, visibleFiles, isStaffOnly, scrub, LIM, _t: { session, req, loginBody, passwordForm, sheetOf, addendumOf, fetchOne, normT } };
+module.exports = { sites, siteFor, status, credsOf, srcOf, fixHint, needs, classify, labelOf, robotsAll, pickup, login, listProject, parseRows, parseLinks, mailLinks, isPlanMail, refOf, matchLead, fromMail, canSeeStaff, visibleFiles, isStaffOnly, scrub, LIM, _t: { session, req, loginBody, passwordForm, sheetOf, addendumOf, fetchOne, normT } };

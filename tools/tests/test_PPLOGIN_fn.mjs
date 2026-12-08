@@ -1,0 +1,288 @@
+// test_PPLOGIN_fn.mjs <build-dir> — patch PPLOGIN, node only (owner 12/8: "These should go in CRM same way everything else does, same alerts
+// etc."; later: PMs / executives / the office add plan rooms from Leads too, estimators ask). Offline: a made-up plan room served by a fake
+// fetch, an in-memory database, made-up logins. Nothing reaches the network; no real account.
+//   A. the store (_lib/pplogin.js): AES-256-GCM, HKDF key from a server-only secret, bound to the plan room; only gc_lead_inbox_kv
+//      (never gc_kv / gc_admin_kv); "Needs the SQL run" when that table is missing; a masked login; a changed secret → "enter it again"
+//   B. planpick.js: the CRM login wins over Netlify; a plan room added in the CRM is recognised by its hosts; the fix hint names the CRM
+//   C. bid-inbox ?planpick=1: save / Test sign-in / remove; roles (Owner, Executive, office, PM add + test; only Owners / executives
+//      change or remove; an estimator asks → a To-Do; other staff 403); the password in NO answer, log line, kv row, console line
+//   D. a new plan room from a lead → the pickup runs for that lead and the open leads on it → "📐 Plans in" to the bid's estimator
+//   E. the alerts (_lib/ppalert.js): to the right roles, once per event, a plan room's trouble once per day to the Owners, the question
+//      to office + estimators; the estimator only for his own bid; quiet hours / weekends held by the job-message rules (no texts)
+import path from 'path'; import crypto from 'crypto'; import { createRequire } from 'module';
+const require = createRequire(import.meta.url);
+const BUILD = path.resolve(process.argv[2] || '.');
+const R = []; const ok = (n, c, i) => { R.push(!!c); console.log((c ? 'PASS ' : 'FAIL ') + n + (i !== undefined && !c ? '  ' + JSON.stringify(i).slice(0, 900) : '')); };
+const USER = 'pplogin-user@example.test', PASS = 'Pp-L0gin-S3cret-zq', ENVUSER = 'pp-env-user@example.test', ENVPASS = 'pp-ENV-pass-41', NEWPASS = 'Pp-N3w-pass-77', BAD = 'not-the-pass-9';
+const SECRETS = [PASS, ENVPASS, NEWPASS, BAD, encodeURIComponent(PASS)];
+const leaks = txt => SECRETS.filter(x => String(txt).includes(x));
+
+Object.assign(process.env, { SUPABASE_URL: 'https://sb.test', SUPABASE_SERVICE_ROLE_KEY: 'sb_secret_test_service_key_0123456789', ANTHROPIC_API_KEY: '', PLANS_FETCH: '0', BID_PORTAL_DRAFTS: '0', BID_ALERTS_OFF: '1', LEAD_HOLD: '0', URL: '', DEPLOY_PRIME_URL: '', CRM_URL: 'https://crm.grayco-cs.com' });
+delete process.env.PLANROOM_ENC_KEY;
+
+/* ── a fake plan room (MR-like) and a made-up "Acme" one; each accepts only its own login ── */
+function pdf(tag){ const b = Buffer.alloc(1500, 0x20); b.write('%PDF-1.4\n% ' + tag + '\n'); return b; }
+function resp(status, body, type, extra){
+  const buf = Buffer.isBuffer(body) ? body : Buffer.from(String(body || '')), hs = Object.assign({ 'content-type': type || 'text/html; charset=utf-8' }, (extra && extra.headers) || {}), cookies = (extra && extra.cookies) || [];
+  return { ok: status >= 200 && status < 300, status, headers: { get: k => { k = String(k).toLowerCase(); if (k === 'set-cookie') return cookies.join(', '); if (k === 'content-length') return String(buf.length); return hs[k] || ''; }, getSetCookie: () => cookies.slice() },
+    arrayBuffer: async () => buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.length), text: async () => buf.toString('utf8'), json: async () => JSON.parse(buf.toString('utf8') || 'null') };
+}
+const LOGIN = cap => '<html><body><form method="POST" action="/auth/login"><input type="hidden" name="_token" value="t1"><input type="email" name="email"><input type="password" name="password">' + (cap ? '<div class="g-recaptcha" data-sitekey="x"></div>' : '') + '<button>Login</button></form></body></html>';
+const row = (id, name) => '<tr class="file file-' + id + '"><td>' + name + '</td><td>1 MB</td><td><a class="download" href="/projects/11447/files/' + id + '/download">Download</a></td></tr>';
+const tab = rows => '<html><body><div class="project-name">P</div><table>' + rows + '</table><a href="/auth/logout">Log out</a></body></html>';
+const SITE = { pass: PASS, user: USER, captcha: false, addenda: [] };
+const CALLS = [];
+async function planFetch(u, o){
+  o = o || {}; u = String(u); const url = new URL(u), m = (o.method || 'GET').toUpperCase(), ck = String((o.headers || {}).Cookie || ''); CALLS.push({ u, m, body: o.body || '' });
+  if (!/(^|\.)(mrplanroom\.com|plans\.acme-repro\.test|bid\.acme-repro\.test)$/.test(url.hostname)) throw new Error('NETWORK ' + u);
+  const p = url.pathname;
+  if (p === '/robots.txt') return resp(200, 'User-agent: *\nAllow: /\n', 'text/plain');
+  if (/\/(auth\/)?login$/.test(p) && m === 'GET') return resp(200, LOGIN(SITE.captcha), null, { cookies: ['session=anon; path=/'] });
+  if (/\/(auth\/)?login$/.test(p) && m === 'POST') { const b = new URLSearchParams(o.body || ''); if (b.get('email') === SITE.user && b.get('password') === SITE.pass) return resp(302, '', null, { headers: { location: '/dashboard' }, cookies: ['session=auth-ok; path=/'] }); return resp(200, LOGIN(false)); }
+  if (!/session=auth-ok/.test(ck)) return resp(302, '', null, { headers: { location: '/auth/login' } });
+  if (p === '/dashboard') return resp(200, '<html><body>Hi <a href="/auth/logout">Log out</a></body></html>');
+  const t = /^\/projects\/11447\/(plans|specs|addenda|details)\//.exec(p);
+  if (t) { if (t[1] === 'plans') return resp(200, tab(row(5001, 'A1.01 Floor Plan.pdf') + row(5002, 'A2.01 Elevations.pdf'))); if (t[1] === 'specs') return resp(200, tab(row(5101, 'Project Manual.pdf')));
+    if (t[1] === 'addenda') return resp(200, tab(SITE.addenda.map(n => row(5200 + n, 'Addendum ' + n + ' - Revised A1.01.pdf')).join(''))); return resp(200, '<html><body><div class="project-name">P</div></body></html>'); }
+  if (/^\/p\/77/.test(p)) return resp(200, '<html><body><h2>Plans</h2><a href="https://bid.acme-repro.test/dl/S-101.pdf">S-101 Foundation Plan.pdf</a><a href="/auth/logout">Log out</a></body></html>');
+  const d = /\/(files\/(\d+)\/download|dl\/(.+))$/.exec(p); if (d) return resp(200, pdf('f' + p), 'application/pdf');
+  return resp(404, 'nf');
+}
+
+/* ── A. the store ── */
+const LG = require(path.join(BUILD, 'netlify/functions/_lib/pplogin.js'));
+const PP = require(path.join(BUILD, 'netlify/functions/_lib/planpick.js'));
+{
+  const enc = LG._t.seal('MR', { user: USER, pass: PASS });
+  ok('A1 sealed with AES-256-GCM (a 12-byte IV, a tag, a key id); neither the login nor the password readable in it', enc.alg === 'AES-256-GCM' && Buffer.from(enc.iv, 'base64').length === 12 && enc.tag && enc.kid && !JSON.stringify(enc).includes(PASS) && !JSON.stringify(enc).includes(USER), enc);
+  const back = LG._t.unseal('MR', enc);
+  ok('A2 opens again only on the server, only for the same plan room (the plan room is bound in: MR\'s box does not open as A2H)', back && back.pass === PASS && back.user === USER && LG._t.unseal('A2H', enc) === null);
+  const e2 = LG._t.seal('MR', { user: USER, pass: PASS });
+  ok('A3 a fresh IV every time (two saves of the same login differ)', e2.iv !== enc.iv && e2.ct !== enc.ct);
+  const src = require('fs').readFileSync(path.join(BUILD, 'netlify/functions/_lib/pplogin.js'), 'utf8');
+  ok('A4 the key: HKDF-SHA256 from a server-only secret (PLANROOM_ENC_KEY, else the Supabase service key) with a fixed info string', /hkdfSync\('sha256'/.test(src) && /grayco planroom logins v1/.test(src) && /PLANROOM_ENC_KEY/.test(src) && /SUPABASE_SERVICE_ROLE_KEY/.test(src));
+  const keep = process.env.SUPABASE_SERVICE_ROLE_KEY; process.env.SUPABASE_SERVICE_ROLE_KEY = 'a-different-service-key-0000000000';
+  ok('A5 a different server secret → the saved login cannot be opened (no guess)', LG._t.unseal('MR', enc) === null); process.env.SUPABASE_SERVICE_ROLE_KEY = keep;
+  ok('A6 the login shown masked: the first 2 characters and the domain', LG.mask('jordan.smith@acme.test') === 'jo…@acme.test' && LG.mask('abcdef') === 'ab…');
+  ok('A7 the store is the service-only table gc_lead_inbox_kv, key srv_planroom_logins — the code never names gc_kv or gc_admin_kv', LG.TABLE === 'gc_lead_inbox_kv' && !/['"`]gc_kv['"`]|gc_admin_kv['"`]|\/gc_kv\?/.test(src.replace(/\/\*[\s\S]*?\*\//g, '')));
+}
+
+/* ── the in-memory database (gc_lead_inbox_kv / gc_kv / gc_admin_kv) ── */
+const T = { gc_lead_inbox_kv: {}, gc_kv: {}, gc_admin_kv: {} }, SENT = [], DBCALLS = [];
+let NOSQL = false;
+const put = (tb, k, v) => { T[tb][k] = { key: k, value: v, updated_at: new Date(Date.now() + Math.random() * 1000).toISOString() }; };
+const jsr = (st, v) => resp(st, JSON.stringify(v), 'application/json');
+globalThis.fetch = async (u, o) => {
+  o = o || {}; const m = (o.method || 'GET').toUpperCase(); u = String(u);
+  if (/api\.resend\.com|api\.twilio\.com|api\.anthropic\.com|fcm\.googleapis|push/.test(u)) { SENT.push(u); return jsr(500, {}); }
+  const mm = /^https:\/\/sb\.test\/rest\/v1\/([a-z_]+)(?:\?(.*))?$/.exec(u);
+  if (mm) {
+    const tb = mm[1], q = new URLSearchParams(mm[2] || ''); DBCALLS.push({ tb, m, body: o.body || '' });
+    if (tb === 'gc_lead_inbox_kv' && NOSQL) return resp(404, '{"code":"PGRST205","message":"Could not find the table in the schema cache"}', 'application/json');
+    if (!T[tb]) return jsr(200, []);
+    if (m === 'GET') { const k = q.get('key') || ''; if (/^eq\./.test(k)) { const r = T[tb][k.slice(3)]; return jsr(200, r ? [r] : []); } if (/^in\./.test(k)) { const ks = k.slice(4, -1).split(',').map(x => x.replace(/^"|"$/g, '')); return jsr(200, ks.map(x => T[tb][x]).filter(Boolean)); } return jsr(200, []); }
+    if (m === 'POST') { const b = JSON.parse(o.body); (Array.isArray(b) ? b : [b]).forEach(x => { if (/ignore-duplicates/.test(String((o.headers || {}).Prefer)) && T[tb][x.key]) return; put(tb, x.key, x.value); }); return jsr(201, ''); }
+    if (m === 'PATCH') { const k = (q.get('key') || '').slice(3), at = (q.get('updated_at') || '').slice(3); const r = T[tb][k]; if (!r || (at && r.updated_at !== at)) return jsr(200, []); const b = JSON.parse(o.body); put(tb, k, b.value); return jsr(200, [T[tb][k]]); }
+  }
+  if (/sb\.test/.test(u)) return jsr(200, []);
+  return planFetch(u, o);
+};
+const logs = []; const cl = console.log, ce = console.error, cw = console.warn;
+const cap = (f) => (...a) => { logs.push(a.map(x => typeof x === 'string' ? x : JSON.stringify(x)).join(' ')); f(...a); };
+console.log = cap(cl); console.error = cap(ce); console.warn = cap(cw);
+
+/* the people list (gc_kv "users", the CRM's own) — roles only, no names of real people */
+const USERS = [
+  { id: 'u1', name: 'Owner One', email: 'owner1@grayco-cs.com', role: 'Admin', payType: 'owner', title: 'Owner 1', active: true },
+  { id: 'u2', name: 'Exec One', email: 'exec1@grayco-cs.com', role: 'Admin', adminTier: 'executive', title: 'Executive', active: true },
+  { id: 'u3', name: 'Office A', email: 'office1@grayco-cs.com', role: 'Office', title: 'Office Manager', active: true },
+  { id: 'u4', name: 'PM A', email: 'pm1@grayco-cs.com', role: 'Project Manager', title: 'Project Manager', active: true },
+  { id: 'u5', name: 'Estimator A', email: 'est1@grayco-cs.com', role: 'Estimator', title: 'Senior Estimator', active: true },
+  { id: 'u6', name: 'Estimator B', email: 'est2@grayco-cs.com', role: 'Estimator', title: 'Estimator', active: true },
+  { id: 'u7', name: 'Field A', email: 'field1@grayco-cs.com', role: 'Field', title: 'Crew Lead', active: true },
+  { id: 'u8', name: 'PM B', email: 'pm2@grayco-cs.com', role: 'Project Manager', title: 'Project Manager', active: true }];
+put('gc_kv', 'users', JSON.stringify(USERS));
+put('gc_kv', 'gc_job_messages', '[]'); put('gc_kv', 'gc_office_tasks', '[]');
+
+const BI = require(path.join(BUILD, 'netlify/functions/bid-inbox.js'));
+const PA = require(path.join(BUILD, 'netlify/functions/_lib/ppalert.js'));
+const JM = require(path.join(BUILD, 'netlify/functions/_lib/jobmsgnotify.js'));
+BI._fetch = planFetch; BI._sleep = async () => {}; BI._now = () => Date.parse('2026-12-08T15:00:00Z');
+const STORE = {}; BI._storeFile = async (buf, type, name) => { const h = crypto.createHash('sha256').update(buf).digest('hex'); STORE[h] = name; return { ref: 'sb:crm-files/' + h + '.pdf', hash: h, stored: true }; };
+BI._test.resetKvTable();
+BI._test.ppUsers = async () => USERS;
+/* the alerts: the real ppalert + jobmsgnotify, with the post / To-Do / push / text recorded */
+const POSTS = [], TODOS = [], PUSH = [], TEXT = [];
+let CLOCK = Date.parse('2026-12-08T16:00:00Z');   /* Tue 10 AM Central */
+PA._D.now = () => CLOCK; PA._D.people = async () => USERS; PA._D.owners = async () => ['owner1@grayco-cs.com'];
+PA._D.post = async m => { if (POSTS.some(x => x.id === m.id)) return { ok: true, unchanged: true }; POSTS.push(m); return { ok: true }; };
+PA._D.todo = async t => { if (TODOS.some(x => x.id === t.id)) return { ok: true, unchanged: true }; TODOS.push(t); return { ok: true }; };
+const SQ = require(path.join(BUILD, 'netlify/functions/_lib/staffquiet.js'));
+Object.assign(JM._D, { now: () => CLOCK, data: async () => ({ users: USERS, projects: [] }), away: async () => ({}), quiet: async ms => SQ.quiet(ms, SQ.DEF),
+  push: async (emails, payload, opts) => { const q = SQ.quiet(CLOCK, SQ.DEF) && !(opts && opts.emergency); PUSH.push({ emails, payload, held: q }); return q ? { to: [], held: emails } : { to: emails }; },
+  text: async o => { const q = SQ.quiet(CLOCK, SQ.DEF, 'emp') && !o.emergency; TEXT.push({ only: o.only, text: o.text, held: q, emergency: o.emergency }); return q ? { to: [], skipped: { held: o.only } } : { to: o.only }; } });
+const JST = {}; JM._D.stateCas = async f => { const v = f(JSON.parse(JSON.stringify(JST))); if (v !== undefined) { Object.keys(JST).forEach(k => delete JST[k]); Object.assign(JST, v); } return true; };
+
+let WHO = null; BI._test.staffAuth = async () => WHO;
+const AS = { owner: { ok: true, email: 'owner1@grayco-cs.com', name: 'Owner One', admin: true, role: 'admin' }, exec: { ok: true, email: 'exec1@grayco-cs.com', name: 'Exec One', admin: true, exec: true, role: 'admin' },
+  office: { ok: true, email: 'office1@grayco-cs.com', name: 'Office A', admin: false, office: true, role: 'staff' }, pm: { ok: true, email: 'pm1@grayco-cs.com', name: 'PM A', admin: false, office: false, role: 'pm' },
+  est: { ok: true, email: 'est1@grayco-cs.com', name: 'Estimator A', admin: false, office: false, role: 'staff' }, field: { ok: true, email: 'field1@grayco-cs.com', name: 'Field A', admin: false, office: false, role: 'staff' } };
+put('gc_kv', 'gc_staff_placeholder', '1');
+const ANSWERS = [];
+const call = async (who, method, q, body) => { WHO = AS[who]; const r = await BI.handler({ httpMethod: method, queryStringParameters: Object.assign({ planpick: '1' }, q || {}), headers: { origin: 'https://crm.grayco-cs.com', authorization: 'Bearer x' }, body: body ? JSON.stringify(body) : '' }); ANSWERS.push(r.body); return { code: r.statusCode, j: JSON.parse(r.body || '{}'), raw: r.body }; };
+const kv = k => { const r = T.gc_lead_inbox_kv[k]; return r ? r.value : null; };
+/* estimators come from gc_staff (isEstimator) in bid-inbox: route that read through the people list */
+const MR_URL = 'https://www.mrplanroom.com/projects/11447/details/student-center';
+put('gc_lead_inbox_kv', 'gc_lead_inbox', [
+  { id: 'LI-a', title: 'Student Center Updates', status: 'new', rev: 1, bidDue: '2026-12-20', estimator: 'Estimator A', estimatorEmail: 'est1@grayco-cs.com', pmEmail: 'pm1@grayco-cs.com', receivedAt: '2026-12-01T10:00:00Z', plansLinks: [{ url: MR_URL }] },
+  { id: 'LI-acme1', title: 'Acme Clinic Reroof', status: 'new', rev: 1, bidDue: '2026-12-22', estimatorEmail: 'est2@grayco-cs.com', receivedAt: '2026-12-02T10:00:00Z', plansLinks: [{ url: 'https://bid.acme-repro.test/p/77' }] },
+  { id: 'LI-acme2', title: 'Acme Library', status: 'new', rev: 1, bidDue: '2026-12-23', receivedAt: '2026-12-02T10:00:00Z', plansLinks: [{ url: 'https://bid.acme-repro.test/p/77' }] }]);
+
+/* ── B. planpick: CRM login over Netlify, a CRM plan room ── */
+{
+  const E = k => ({ PLANROOM_MR_USER: ENVUSER, PLANROOM_MR_PASS: ENVPASS })[k] || '';
+  E.rooms = { custom: [{ key: 'ACME', name: 'Acme plan room', login: 'https://plans.acme-repro.test/login', hosts: ['bid.acme-repro.test'] }], saved: { MR: true, ACME: true }, meta: {}, logins: { MR: { user: USER, pass: PASS }, ACME: { user: USER, pass: PASS } } };
+  const mr = PP.sites(E).find(x => x.key === 'MR');
+  ok('B1 a login saved in the CRM wins over the Netlify one', PP.credsOf(mr, E).pass === PASS && PP.credsOf(mr, E).src === 'crm' && PP.credsOf(mr, k => E(k)).pass === ENVPASS);
+  ok('B2 a plan room added in the CRM is known by its sign-in host and by the lead link\'s host', PP.siteFor('https://bid.acme-repro.test/p/77', E).key === 'ACME' && PP.siteFor('https://plans.acme-repro.test/x', E).key === 'ACME');
+  CALLS.length = 0; SITE.pass = PASS;
+  const r = await PP.pickup({ id: 'x', plansLinks: [{ url: MR_URL }] }, { fetch: planFetch, env: E, storeFile: BI._storeFile, sleep: async () => {}, pauseMs: 0, now: BI._now });
+  ok('B3 the pickup signs in with the CRM login (Netlify\'s is never sent)', r.state === 'ok' && r.files.length === 3 && !CALLS.some(c => c.body.includes(encodeURIComponent(ENVPASS))), [r.state, r.msg]);
+  SITE.pass = 'other';
+  const r2 = await PP.pickup({ id: 'x', plansLinks: [{ url: MR_URL }] }, { fetch: planFetch, env: E, storeFile: BI._storeFile, sleep: async () => {}, pauseMs: 0, now: BI._now });
+  ok('B4 refused → "check the login saved in 📐 Plan rooms" (not the Netlify names); no value in the message', r2.state === 'badlogin' && /saved in 📐 Plan rooms/.test(r2.msg) && !leaks(JSON.stringify(r2)).length, r2.msg);
+  SITE.pass = PASS;
+  const st = PP.status(Object.assign(k => E(k), { rooms: { custom: E.rooms.custom, saved: E.rooms.saved, meta: { MR: { userMask: 'pp…@example.test', savedAt: '2026-12-08T15:00:00Z', savedBy: 'Office Manager' } } } }));
+  ok('B5 status: where the login is from, masked, saved by a title — never a value', st.find(x => x.key === 'MR').src === 'crm' && st.find(x => x.key === 'MR').userMask === 'pp…@example.test' && !leaks(JSON.stringify(st)).length && !JSON.stringify(st).includes(USER));
+}
+
+/* ── C. the page's actions ── */
+let g = await call('field', 'GET', { admin: '1' });
+ok('C1 other staff (not Owner / executive / office / PM / estimator) do not see the plan-room logins (403)', g.code === 403, g);
+let a = await call('owner', 'GET', { admin: '1' });
+ok('C2 an Owner sees every plan room (MR, A2H, RKA, Barge) and may add, change, test', a.code === 200 && ['MR', 'A2H', 'RKA', 'BARGE'].every(k => a.j.sites.some(x => x.key === k)) && a.j.can.add && a.j.can.change && a.j.can.test && !a.j.can.request, a.j.can);
+let s1 = await call('office', 'POST', {}, { op: 'login.save', key: 'MR', user: USER, pass: PASS });
+ok('C3 the office adds the MR login (none before): saved, the answer carries the masked login and "by Office Manager" — no password', s1.code === 200 && s1.j.site && s1.j.site.src === 'crm' && s1.j.site.userMask === 'pp…@example.test' && s1.j.site.savedBy === 'Office Manager' && !leaks(s1.raw).length && !s1.raw.includes(USER), s1.j);
+const rec = kv('srv_planroom_logins');
+ok('C4 stored in gc_lead_inbox_kv srv_planroom_logins, encrypted (AES-256-GCM) — the password / login not in the row', rec && rec.sites.MR.enc && rec.sites.MR.enc.alg === 'AES-256-GCM' && !leaks(JSON.stringify(rec)).length && !JSON.stringify(rec).includes(USER), rec && Object.keys(rec.sites));
+ok('C5 nothing about it in gc_kv or gc_admin_kv (the tables a browser can read)', !leaks(JSON.stringify(T.gc_kv)).length && !JSON.stringify(T.gc_kv).includes('srv_planroom') && !Object.keys(T.gc_admin_kv).length && !DBCALLS.some(c => (c.tb === 'gc_kv' || c.tb === 'gc_admin_kv') && /planroom_logins|enc/.test(c.body)));
+ok('C6 the log says who (title) added which plan room — no value', rec.log.length === 1 && rec.log[0].op === 'added' && rec.log[0].key === 'MR' && rec.log[0].by === 'Office Manager' && !leaks(JSON.stringify(rec.log)).length);
+let s2 = await call('office', 'POST', {}, { op: 'login.save', key: 'MR', user: USER, pass: NEWPASS });
+ok('C7 the office may not CHANGE a saved login (403: Owners and executives)', s2.code === 403 && /Owners and executives/.test(s2.j.error), s2);
+let s3 = await call('pm', 'POST', {}, { op: 'login.save', key: 'MR', user: USER, pass: NEWPASS });
+ok('C8 … nor a PM (403)', s3.code === 403);
+let t1 = await call('pm', 'POST', {}, { op: 'login.test', key: 'MR' });
+ok('C9 a PM may Test sign-in: "✓ Signed in to MR Plan Room" — and the result is kept on the plan room', t1.code === 200 && t1.j.state === 'ok' && /✓ Signed in to MR Plan Room/.test(t1.j.msg) && kv('srv_planroom_logins').sites.MR.test.state === 'ok', t1.j);
+let s4 = await call('exec', 'POST', {}, { op: 'login.save', key: 'MR', user: USER, pass: BAD });
+ok('C10 an Executive may change it', s4.code === 200 && s4.j.was === 'changed', s4.j);
+let t2 = await call('owner', 'POST', {}, { op: 'login.test', key: 'MR' });
+ok('C11 Test sign-in with a wrong password: "did not accept"', t2.j.state === 'badlogin' && /did not accept/.test(t2.j.msg) && !leaks(t2.raw).length, t2.j);
+SITE.captcha = true; let t3 = await call('owner', 'POST', {}, { op: 'login.test', key: 'MR' }); SITE.captcha = false;
+ok('C12 Test sign-in at a captcha: "needs a person (captcha/code)"', t3.j.state === 'captcha' && /needs a person \(captcha\/code\)/.test(t3.j.msg), t3.j);
+await call('owner', 'POST', {}, { op: 'login.save', key: 'MR', user: USER, pass: PASS });
+let rm0 = await call('office', 'POST', {}, { op: 'login.remove', key: 'MR' });
+ok('C13 the office may not remove a saved login (403)', rm0.code === 403);
+let e1 = await call('est', 'POST', {}, { op: 'login.save', key: 'A2H', user: USER, pass: PASS });
+ok('C14 an estimator may not save a login (403) — he asks instead', e1.code === 403 && /ask/i.test(e1.j.error), e1);
+let f1 = await call('field', 'POST', {}, { op: 'login.save', key: 'A2H', user: USER, pass: PASS });
+ok('C15 other staff may not save one (403)', f1.code === 403);
+let ae = await call('est', 'GET', { admin: '1' });
+ok('C16 the estimator sees the list with "ask" only (no add / change / test)', ae.code === 200 && ae.j.can.request && !ae.j.can.add && !ae.j.can.change && !ae.j.can.test && !ae.j.log.length, ae.j.can);
+const nT = TODOS.length;
+let rq = await call('est', 'POST', {}, { op: 'room.request', id: 'LI-acme1', siteName: 'Acme Repro', url: 'https://bid.acme-repro.test/p/77' });
+const rqT = TODOS.slice(nT).find(x => x.ppKind === 'request');
+ok('C17 the estimator asks → a To-Do "📐 Add plan room Acme Repro for Acme Clinic Reroof" for the office and the Owners', rq.code === 200 && rqT && /Add plan room Acme Repro for Acme Clinic Reroof/.test(rqT.label) && rqT.assignees.includes('office1@grayco-cs.com') && rqT.assignees.includes('owner1@grayco-cs.com') && !rqT.assignees.includes('est1@grayco-cs.com'), rqT);
+let rq2 = await call('est', 'POST', {}, { op: 'room.request', id: 'LI-acme1', siteName: 'Acme Repro', url: 'https://bid.acme-repro.test/p/77' });
+ok('C18 asking again is the same To-Do (no duplicate)', rq2.j.dup === true && TODOS.filter(x => x.ppKind === 'request').length === 1);
+const lg0 = await call('owner', 'GET', { id: 'LI-acme1' });
+ok('C19 the lead whose link is a plan room the CRM does not know: "＋ Add this plan room" filled in from the link (name, sign-in page)', lg0.j.addRoom && !lg0.j.addRoom.known && lg0.j.addRoom.host === 'bid.acme-repro.test' && /^https:\/\/bid\.acme-repro\.test\//.test(lg0.j.addRoom.login) && lg0.j.can.add, lg0.j.addRoom);
+const lgE = await call('est', 'GET', { id: 'LI-acme1' });
+ok('C20 … for an estimator the same lead says ask (request), not add', lgE.j.addRoom && lgE.j.can.request && !lgE.j.can.add);
+let bad = await call('pm', 'POST', {}, { op: 'login.save', url: 'http://10.0.0.5/login', name: 'x', user: USER, pass: PASS });
+ok('C21 a sign-in page that is not https on a public host is refused', bad.code === 400, bad.j);
+
+/* ── D. a PM adds the new plan room from the lead → the pickup runs, alerts go ── */
+{
+  const nP = POSTS.length, nC = CALLS.length;
+  const d = await call('pm', 'POST', {}, { op: 'login.save', id: 'LI-acme1', name: 'Acme Repro plan room', url: 'https://plans.acme-repro.test/login', leadUrl: 'https://bid.acme-repro.test/p/77', user: USER, pass: PASS, title: 'Acme Clinic Reroof' });
+  ok('D1 a PM adds a NEW plan room from the lead: saved with a key, "added here", by Project Manager', d.code === 200 && d.j.site && d.j.site.custom && d.j.site.src === 'crm' && d.j.site.savedBy === 'Project Manager' && !leaks(d.raw).length, d.j);
+  ok('D2 … the pickup ran right away for that lead AND the other open lead on the same plan room', d.j.pickup && d.j.pickup.leads === 2 && kv(BI._test.ppKey('LI-acme1')) && kv(BI._test.ppKey('LI-acme1')).files.some(f => /S-101/.test(f.name)), d.j.pickup);
+  const pin = POSTS.slice(nP).filter(p => p.pp.kind === 'plans');
+  const toEst2 = pin.find(p => p.tags.includes('est2@grayco-cs.com'));
+  ok('D3 "📐 Plans in for Acme Clinic Reroof — 1 sheet, 0 specs" to its estimator only (not the other estimator)', toEst2 && /📐 Plans in for Acme Clinic Reroof — 1 sheet, 0 specs/.test(toEst2.text) && toEst2.tags.length === 1, pin.map(p => [p.text, p.tags]));
+  const unas = pin.find(p => /Acme Library/.test(p.text));
+  ok('D4 the unassigned lead (Acme Library) → the Owners + the office', unas && unas.tags.includes('owner1@grayco-cs.com') && unas.tags.includes('office1@grayco-cs.com') && !unas.tags.some(e => /^est/.test(e)), unas && unas.tags);
+  ok('D5 the push + text went through the job-message rules (a weekday morning: sent, not held)', PUSH.some(p => p.emails.includes('est2@grayco-cs.com') && !p.held) && TEXT.some(t => t.only.includes('est2@grayco-cs.com') && !t.held && !t.emergency), [PUSH.slice(-2), TEXT.slice(-2)]);
+  ok('D6 the sign-in carried the password to the plan room\'s own sign-in form only', CALLS.slice(nC).filter(c => c.body.includes(encodeURIComponent(PASS))).every(c => /\/login$/.test(c.u) && c.m === 'POST'));
+}
+
+/* ── E. alerts ── */
+{
+  /* the MR lead: first pickup → plans in (not an addendum alert); the nightly finds Addendum 1 → estimator + PM */
+  SITE.addenda = [];
+  /* the office saved the MR login in C3 → the open MR lead was picked up then */
+  const p1 = POSTS.filter(p => p.pp.kind === 'plans' && /Student Center Updates/.test(p.text));
+  ok('E1 saving the MR login pulled the MR lead\'s plans → "📐 Plans in for Student Center Updates — 2 sheets, 1 spec" to Estimator A only', p1.length === 1 && /2 sheets, 1 spec\b/.test(p1[0].text) && JSON.stringify(p1[0].tags) === '["est1@grayco-cs.com"]', p1.map(p => [p.text, p.tags]));
+  const n0 = POSTS.length;
+  await BI._test.planPickRun(['LI-a'], { by: 'test', budgetMs: 60000 });
+  ok('E2 the same lead again (nothing new) → no alert', POSTS.length === n0);
+  SITE.addenda = [1]; CLOCK = Date.parse('2026-12-09T11:15:00Z');   /* 5:15 AM Central — the nightly run */
+  const n1 = POSTS.length, t1n = TEXT.length;
+  await BI._test.planPickNightly({ budgetMs: 60000 });
+  const add = POSTS.slice(n1).filter(p => p.pp.kind === 'addendum');
+  ok('E3 nightly: a new addendum → "📐 Addendum 1 for Student Center Updates" to the estimator AND the PM', add.length === 1 && /📐 Addendum 1 for Student Center Updates/.test(add[0].text) && add[0].tags.includes('est1@grayco-cs.com') && add[0].tags.includes('pm1@grayco-cs.com') && add[0].tags.length === 2, add.map(p => [p.text, p.tags]));
+  ok('E4 … at 5:15 AM it is held by the quiet hours (the text waits until 7 AM; the 🔔 post is there)', TEXT.slice(t1n).every(t => t.held) && TEXT.slice(t1n).length >= 1, TEXT.slice(t1n));
+  await BI._test.planPickNightly({ budgetMs: 60000 });
+  ok('E5 the next night: Addendum 1 again → no second alert', POSTS.slice(n1).filter(p => p.pp.kind === 'addendum').length === 1);
+  /* a plan room refuses the login for two leads the same day → ONE Owners alert + To-Do */
+  CLOCK = Date.parse('2026-12-09T16:00:00Z');
+  const rec2 = kv('srv_planroom_logins'); const n2 = POSTS.length, td2 = TODOS.length;
+  SITE.pass = 'changed-on-the-site';
+  await BI._test.planPickRun(['LI-acme1', 'LI-acme2'], { by: 'test', budgetMs: 60000 });
+  await BI._test.planPickRun(['LI-acme2'], { by: 'test', budgetMs: 60000 });
+  const sp = POSTS.slice(n2).filter(p => p.pp.kind === 'site');
+  ok('E6 sign-in refused on two leads of one plan room → ONE alert to the Owners that day, with a To-Do', sp.length === 1 && JSON.stringify(sp[0].tags) === '["owner1@grayco-cs.com"]' && /did not accept/.test(sp[0].text) && TODOS.slice(td2).filter(t => t.ppKind === 'site').length === 1, sp.map(p => [p.text, p.tags]));
+  ok('E7 … and the message names no value', !leaks(JSON.stringify(POSTS) + JSON.stringify(TODOS) + JSON.stringify(TEXT) + JSON.stringify(PUSH)).length);
+  CLOCK = Date.parse('2026-12-10T16:00:00Z');
+  await BI._test.planPickRun(['LI-acme2'], { by: 'test', budgetMs: 60000 });
+  ok('E8 the next day it is told again (once)', POSTS.filter(p => p.pp.kind === 'site' && /Acme/.test(p.text)).length === 2, [kv('gc_planpick').leads['LI-acme2'], POSTS.filter(p => p.pp.kind === 'site').map(p => p.text)]);
+  SITE.pass = PASS;
+  /* a weekend: in-app only (the text and the push wait for Monday) */
+  CLOCK = Date.parse('2026-12-12T17:00:00Z');   /* Saturday 11 AM Central */
+  const t3n = TEXT.length;
+  const ev = await PA.notify({ kind: 'addendum', item: { id: 'LI-a', title: 'Student Center Updates', estimatorEmail: 'est1@grayco-cs.com', pmEmail: 'pm1@grayco-cs.com' }, n: 2, count: 1 });
+  ok('E9 Saturday: the addendum alert is posted (🔔) but no text goes out (held for the week)', ev.sent && ev.post && TEXT.slice(t3n).length >= 1 && TEXT.slice(t3n).every(t => t.held && !t.emergency), TEXT.slice(t3n));
+  /* the unsure e-mail → office + estimators, in the normal list */
+  CLOCK = Date.parse('2026-12-08T16:30:00Z');
+  const n4 = POSTS.length;
+  await BI._test.planPickMail({ subject: 'Plans available: Acme Something', text: 'Plans are now available. Download documents.', html: '<a href="https://files.example-arch.test/Drawings.pdf">Download Drawings</a>', from: { email: 'x@example.test' } }, []);
+  const q = POSTS.slice(n4).find(p => p.pp.kind === 'question');
+  ok('E10 an unsure plan e-mail → "📐 Which lead are these plans for?" to the office and the estimators (not PMs / field)', q && ['office1@grayco-cs.com', 'est1@grayco-cs.com', 'est2@grayco-cs.com'].every(e => q.tags.includes(e)) && !q.tags.some(e => /^(pm|field|owner)/.test(e)), q && q.tags);
+  /* recipients, pure */
+  const P = { users: USERS, owners: ['owner1@grayco-cs.com'] };
+  ok('E11 a held bid (Suggested — waiting) → the Owners + the office, not the suggested estimator', JSON.stringify(PA.recipients({ kind: 'plans', item: { id: 'x', estimatorEmail: 'est1@grayco-cs.com', hold: { state: 'held' } } }, P).sort()) === JSON.stringify(['office1@grayco-cs.com', 'owner1@grayco-cs.com']));
+  ok('E12 the estimator who checked for plans himself is not told of his own pull', (await PA.notify({ kind: 'plans', item: { id: 'LI-self', title: 'Self', estimatorEmail: 'est1@grayco-cs.com' }, files: [{ hash: 'zz' }], sheets: 1, specs: 0 }, { email: 'est1@grayco-cs.com' })).to.length === 0);
+}
+
+/* ── C (end). remove; no SQL ── */
+let rm = await call('owner', 'POST', {}, { op: 'login.remove', key: 'MR' });
+const rec3 = kv('srv_planroom_logins');
+ok('C22 an Owner removes the MR login: the encrypted login is wiped, the entry kept (removed, by Owner 1)', rm.code === 200 && !rec3.sites.MR.enc && rec3.sites.MR.removedBy === 'Owner 1' && rec3.log.some(l => l.op === 'removed' && l.key === 'MR'), rec3.sites.MR);
+process.env.PLANROOM_MR_USER = ENVUSER; process.env.PLANROOM_MR_PASS = ENVPASS;
+const aE = await call('owner', 'GET', { admin: '1' });
+ok('C23 with no CRM login, the Netlify one is the fallback (shown as "on Netlify", no value)', aE.j.sites.find(x => x.key === 'MR').src === 'env' && !leaks(aE.raw).length);
+delete process.env.PLANROOM_MR_USER; delete process.env.PLANROOM_MR_PASS;
+NOSQL = true; BI._test.resetKvTable();
+const ns = await call('owner', 'POST', {}, { op: 'login.save', key: 'A2H', user: USER, pass: PASS });
+ok('C24 the service-only table missing → "Needs the SQL run: docs/lead-inbox.sql" and NOTHING saved anywhere', ns.code === 503 && /Needs the SQL run/.test(ns.j.error) && !leaks(JSON.stringify(T)).length, ns.j);
+NOSQL = false; BI._test.resetKvTable();
+
+/* ── secrets, everywhere ── */
+ok('S1 no API answer ever carried a password (or the full login)', !ANSWERS.some(b => leaks(b).length || b.includes(USER)), ANSWERS.filter(b => leaks(b).length).map(b => b.slice(0, 200)));
+ok('S2 no console line carried a password', !leaks(logs.join('\n')).length);
+ok('S3 no kv row in any table carries a password', !leaks(JSON.stringify(T)).length);
+ok('S4 no alert / To-Do / push / text carried one', !leaks(JSON.stringify([POSTS, TODOS, PUSH, TEXT])).length);
+ok('S5 nothing went out by e-mail / text provider / AI', SENT.length === 0, SENT);
+console.log = cl; console.error = ce; console.warn = cw;
+const pass = R.filter(Boolean).length; console.log('\n' + pass + ' / ' + R.length + ' passed');
+process.exit(pass === R.length ? 0 : 1);

@@ -237,8 +237,10 @@ let FIRST = null;
   ok('G13 nightly: the open Jackson State bid is checked; the bid that closed 12/1 and the BuildingConnected one are not', ni.open === 1 && ni.checked === 1 && !urls.some(u => /11001|buildingconnected/.test(u)), [ni, urls.slice(0, 5)]);
   const PS = require(path.join(BUILD, 'netlify/functions/planpick-scheduled.js'));
   PS._now = () => Date.parse('2026-12-08T20:41:00Z'); const s1 = JSON.parse((await PS.handler()).body);
-  PS._now = () => Date.parse('2026-12-08T09:41:00Z'); const s2 = JSON.parse((await PS.handler()).body);
-  ok('G14 the schedule acts only at 3 AM Central (09:41 UTC in December), outside business hours', /not 3 AM/.test(s1.skipped) && s2.ok && s2.report && s2.report.open === 1, [s1, s2]);
+  PS._now = () => Date.parse('2026-12-08T10:15:00Z'); const s0 = JSON.parse((await PS.handler()).body);   /* 4:15 AM CST */
+  PS._now = () => Date.parse('2026-12-08T11:15:00Z'); const s2 = JSON.parse((await PS.handler()).body);   /* 5:15 AM CST */
+  PS._now = () => Date.parse('2026-07-08T11:15:00Z'); const s3 = JSON.parse((await PS.handler()).body);   /* 6:15 AM CDT */
+  ok('G14 the schedule acts only at about 5:15 AM Central (11:15 UTC in December, 10:15 UTC in summer)', /not 5 AM/.test(s1.skipped) && /not 5 AM/.test(s0.skipped) && /not 5 AM/.test(s3.skipped) && s2.ok && s2.report && s2.report.open === 1, [s1, s0, s2, s3]);
   process.env.PLANPICK_OFF = '1'; const off = await BI._test.planPickNightly({}); delete process.env.PLANPICK_OFF;
   ok('G15 PLANPICK_OFF=1 turns it off', off.off === true);
   /* secrets */

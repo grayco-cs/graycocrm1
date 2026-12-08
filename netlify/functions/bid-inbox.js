@@ -1724,7 +1724,10 @@ async function planRoomAuto(added, opt){
     try { const r = await planRoomRun({ id: it.id, url: PRL().autoUrl(it) }, 'Plan room (automatic)', { budgetMs: 20000 }); if (r && r.ok) out.read++; } catch (e) { out.error = s(e && e.message); }
   }
   /* patch PLANPICK: then the plans themselves, where GrayCo has a login for that plan room */
-  try { const E = k => env(k), ids = want.filter(x => { const so = ppSiteOf(x, E); return so && PPL().credsOf(so, E); }).map(x => x.id); if (ids.length) out.plans = await planPickRun(ids, { by: 'Plan pickup (new lead)', budgetMs: 300000 }); } catch (e) { out.plansError = s(e && e.message); }
+  try { const E = await ppEnv(false), ids = want.filter(x => { const so = ppSiteOf(x, E); return so && PPL().srcOf(so, E); }).map(x => x.id); if (ids.length) out.plans = await planPickRun(ids, { by: 'Plan pickup (new lead)', budgetMs: 300000 });
+    /* patch PPLOGIN: a new lead from a plan room the CRM has no login for → the Owners (one per plan room per day) */
+    for (const x of want) { const so = ppSiteOf(x, E); if (so && !PPL().srcOf(so, E)) { try { await PPA().notify({ kind: 'site', item: x, siteKey: so.key, siteName: so.name, state: 'needs-login', msg: 'no login saved — a new lead (' + s(x.title).slice(0, 80) + ') is on this plan room. Add the login in 📐 Plan rooms so its plans come in by themselves.' }); } catch (e) {} } }
+  } catch (e) { out.plansError = s(e && e.message); }
   return out;
 }
 
@@ -1733,12 +1736,19 @@ async function planRoomAuto(added, opt){
    GrayCo's OWN plan-room login (Netlify env PLANROOM_<KEY>_USER / _PASS only) and forwarded plan-room e-mails. Bid forms come too,
    STAFF ONLY (vis 'staff', category 'bidform'). Stored: the files in crm-files (storeFile), their list in gc_planpick_f_<item id>,
    the per-lead status / owner notes / lead questions in gc_planpick, a small summary on the item (item.planPick) for the CRM.
-   When: a new plan-room lead (after the 📐 plan room read), the nightly run (planpick-scheduled.js, ~3:40 AM Central) for open
+   When: a new plan-room lead (after the 📐 plan room read), the nightly run (planpick-scheduled.js, ~5:15 AM Central) for open
    bids until the bid due date passes, a person's 🔄 Check for new plans, and a plan-room e-mail to bids@. PLANPICK_OFF=1 = off. */
 const KV_PP = 'gc_planpick';
 function PPL(){ return require('./_lib/planpick.js'); }
 function ppKey(id){ return 'gc_planpick_f_' + s(id).replace(/[^A-Za-z0-9_.:-]/g, '_').slice(0, 90); }
 function ppDeps(extra){ return Object.assign({ fetch: exports._fetch || fetch, env: k => env(k), now: exports._now, storeFile: exports._storeFile || storeFile, sleep: exports._sleep, pauseMs: exports._ppPauseMs }, extra || {}); }
+/* patch PPLOGIN: the logins saved in the CRM (_lib/pplogin.js — server-only, encrypted) ride on the env function as env.rooms;
+   decrypt only for a sign-in. The table missing / unreadable → Netlify only (nothing is saved anywhere else). */
+function PPLG(){ return require('./_lib/pplogin.js'); }
+function PPA(){ return require('./_lib/ppalert.js'); }
+async function ppEnv(decrypt){ const E = k => env(k); try { const L = await PPLG().load(); if (L.ok) E.rooms = PPLG().rooms(L.rec, { decrypt: !!decrypt, check: !decrypt }); else E.roomsWhy = L.why; } catch (e) { E.roomsWhy = 'Could not read the plan-room logins.'; } return E; }
+/* the plan-pickup alerts for one lead's result (never stops the pickup) */
+async function ppAlerts(it, r, prev, sender){ const out = []; try { for (const ev of PPA().eventsOf(it, r, prev)) { try { out.push(await PPA().notify(ev, sender)); } catch (e) {} } } catch (e) {} return out; }
 function ppSiteOf(it, E){ for (const u of arr(it && it.plansLinks).map(l => s(l && l.url)).concat(arr(it && it.gcs).map(g => s(g && g.link)))) { const st = PPL().siteFor(u, E); if (st) return st; } return null; }
 async function ppStore(id){ const v = await kvGet(ppKey(id)); return v && typeof v === 'object' ? v : { files: [], listed: [] }; }
 function ppCentralDay(ms){ try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(ms)); } catch (e) { return new Date(ms).toISOString().slice(0, 10); } }
@@ -1762,7 +1772,7 @@ async function ppSave(itemId, r, by, extra){
 /* the leads with a plan room the CRM can sign in to: pickup, one site session per run */
 async function planPickRun(ids, opt){
   opt = opt || {}; if (env('PLANPICK_OFF') === '1') return { off: true };
-  const items = arr(await kvGet(KV)), out = { checked: 0, added: 0, states: {} }, deps = ppDeps({ budgetMs: opt.budgetMs || 600000, by: s(opt.by) || 'Plan pickup' }); deps.sessions = {};
+  const items = arr(await kvGet(KV)), out = { checked: 0, added: 0, states: {} }, deps = ppDeps({ budgetMs: opt.budgetMs || 600000, by: s(opt.by) || 'Plan pickup', env: opt.env || await ppEnv(true) }); deps.sessions = {};
   for (const id of arr(ids).map(s).slice(0, 40)) {
     let it = items.find(x => x && x.id === id) || (opt.pseudo && opt.pseudo[id]);
     if (!it) continue;
@@ -1770,6 +1780,7 @@ async function planPickRun(ids, opt){
     const r = await PPL().pickup(it, Object.assign(deps, { have, url: opt.url || undefined }));
     if (r.state === 'none') { out.states[id] = 'none'; continue; }
     await ppSave(id, r, deps.by, { title: s(it.title) });
+    if (opt.alerts !== false) await ppAlerts(it, r, have, opt.sender);   /* patch PPLOGIN: 📐 Plans in / Addendum N / the plan room needs an Owner */
     out.checked++; out.added += arr(r.files).length; out.states[id] = r.state;
   }
   return out;
@@ -1777,12 +1788,12 @@ async function planPickRun(ids, opt){
 /* the nightly look for new addenda: open bids, bid date not passed, a plan room with a login */
 async function planPickNightly(opt){
   opt = opt || {}; if (env('PLANPICK_OFF') === '1') return { off: true };
-  const now = exports._now ? exports._now() : Date.now(), today = ppCentralDay(now), E = k => env(k);
+  const now = exports._now ? exports._now() : Date.now(), today = ppCentralDay(now), E = await ppEnv(true);   /* patch PPLOGIN: the CRM's logins first */
   const items = arr(await kvGet(KV)).filter(x => x && x.id && !x.stub && /^(new|imported)$/.test(s(x.status)));
   const due = items.filter(x => { const d = s(x.bidDue).slice(0, 10); if (/^\d{4}-\d{2}-\d{2}$/.test(d)) return d >= today; return now - Date.parse(s(x.receivedAt) || 0) < 45 * 864e5; })
     .filter(x => { const so = ppSiteOf(x, E); return so && PPL().credsOf(so, E); })
     .slice(0, +env('PLANPICK_NIGHTLY_MAX') || 25);
-  const r = await planPickRun(due.map(x => x.id), { by: 'Plan pickup (nightly)', budgetMs: opt.budgetMs || 780000 });
+  const r = await planPickRun(due.map(x => x.id), { by: 'Plan pickup (nightly)', budgetMs: opt.budgetMs || 780000, env: E });
   return Object.assign({ open: due.length }, r);
 }
 /* a plan-room e-mail to bids@ → its plan links onto the matching lead, or a question */
@@ -1794,12 +1805,14 @@ async function planPickMail(mail, results){
   if (!m.item) {
     const q = { id: 'ppq' + Date.now().toString(36) + crypto.randomBytes(2).toString('hex'), at: nowIso(), subject: s(mail.subject).slice(0, 200), from: low(mail.from && mail.from.email), links: links.slice(0, 15), ref: { projects: ref.projects, bidNumber: ref.bidNumber, title: ref.title }, candidates: arr(m.candidates), state: 'open' };
     await kvCas(KV_PP, v => { v = v && typeof v === 'object' ? v : {}; v.questions = arr(v.questions).concat([q]).slice(-100); return v; });
+    try { await PPA().notify({ kind: 'question', qid: q.id, subject: q.subject }); } catch (e) {}   /* patch PPLOGIN: the office + the estimators hear it the normal way too */
     try { await require('./portal.js')._core.officeTodo('planpick_' + q.id, '📐 Which lead are these plans for? ' + q.subject.slice(0, 120), 'A plan-room e-mail with plan links reached bids@, and the CRM is not sure which lead it belongs to' + (q.candidates.length ? ' (maybe: ' + q.candidates.map(c => c.title).join(' · ') + ')' : '') + '. Pick the lead in ⚙ Admin settings → 📐 Plan rooms → Questions (office / estimator); the plans are fetched then.'); } catch (e) {}
     return { question: q.id, candidates: q.candidates.length };
   }
   const have = arr((await ppStore(m.item.id)).files);
-  const r = await PPL().fromMail(mail, m.item, ppDeps({ have, by: 'Plan pickup (e-mail)', budgetMs: 600000 }));
+  const r = await PPL().fromMail(mail, m.item, ppDeps({ have, by: 'Plan pickup (e-mail)', budgetMs: 600000, env: await ppEnv(true) }));
   const st = await ppSave(m.item.id, Object.assign({ site: '', siteKey: '' }, r), 'Plan pickup (e-mail)', { title: s(m.item.title), via: 'e-mail' });
+  await ppAlerts(m.item, r, have);   /* patch PPLOGIN */
   return { itemId: m.item.id, how: m.how, added: arr(r.files).length, state: st && st.state };
 }
 async function ppWho(who){ const w = Object.assign({}, who); if (!w.admin && !w.office) w.estimator = await isEstimator(w.email); return w; }
@@ -1807,21 +1820,26 @@ function ppMayCheck(w, it){ return !!(w.admin || w.office || (it && low(it.estim
 async function planPickApi(event, qs, C){
   const who0 = await (exports._test.staffAuth || staffAuth)(event); if (!who0.ok) return J(who0.code, { error: who0.error }, C);
   if (!dbReady()) return J(500, { error: 'Supabase is not configured on Netlify.' }, C);
-  const who = await ppWho(who0), P = PPL(), E = k => env(k);
+  const who = await ppWho(who0), P = PPL(), E = await ppEnv(false);   /* patch PPLOGIN: + the CRM's plan rooms (never decrypted here) */
   const pp = (await kvGet(KV_PP)) || {};
+  const R = await ppRole(who), can = ppCan(R); if (R.estimator && !who.admin && !who.office) who.estimator = true;   /* patch PPLOGIN (the people list's Estimator role too) */
   if (event.httpMethod === 'GET') {
     if (qs.admin) {
-      if (!(who.admin || who.office || who.estimator)) return J(403, { error: 'Owners, the office and estimators only.' }, C);
-      return J(200, { ok: true, sites: P.status(E), notes: who.admin ? arr(pp.notes).filter(n => n.state === 'open') : [], questions: arr(pp.questions).filter(q => q.state === 'open'), leads: Object.keys(pp.leads || {}).slice(0, 200).map(k => Object.assign({ id: k }, pp.leads[k])) }, C);
+      if (!(who.admin || who.office || who.estimator || R.pm)) return J(403, { error: 'Owners, executives, the office, PMs and estimators only.' }, C);
+      let log = []; if (can.change) { try { const L = await PPLG().load(); if (L.ok) log = PPLG().logOf(L.rec); } catch (e) {} }
+      return J(200, { ok: true, sites: ppSitesView(P.status(E)), can, roomsWhy: s(E.roomsWhy), log, notes: who.admin ? arr(pp.notes).filter(n => n.state === 'open') : [], questions: arr(pp.questions).filter(q => q.state === 'open'), leads: Object.keys(pp.leads || {}).slice(0, 200).map(k => Object.assign({ id: k }, pp.leads[k])) }, C);
     }
     const id = s(qs.id).slice(0, 100); if (!id) return J(400, { error: 'Which lead?' }, C);
     const it = arr(await kvGet(KV)).find(x => x && x.id === id) || null, st = await ppStore(id);
     const so = it ? ppSiteOf(it, E) : (s(qs.url) ? P.siteFor(s(qs.url), E) : null);
+    const src = so ? P.srcOf(so, E) : '';
     return J(200, { ok: true, id, files: P.visibleFiles(st.files, who, it), hidden: arr(st.files).length - P.visibleFiles(st.files, who, it).length, listed: arr(st.listed).slice(0, 200), status: (pp.leads || {})[id] || null,
-      site: so ? { key: so.key, name: so.name, userVar: so.userVar, passVar: so.passVar, set: !!P.credsOf(so, E) } : null, canCheck: ppMayCheck(who, it), notes: who.admin ? arr(pp.notes).filter(n => n.state === 'open' && n.itemId === id) : [] }, C);
+      site: so ? { key: so.key, name: so.name, userVar: so.userVar, passVar: so.passVar, set: !!src, src } : null, canCheck: ppMayCheck(who, it), notes: who.admin ? arr(pp.notes).filter(n => n.state === 'open' && n.itemId === id) : [],
+      can, addRoom: !src ? ppSuggest(it, s(qs.url), so) : null }, C);
   }
   let b; try { b = JSON.parse(rawBody(event) || '{}'); } catch (e) { return J(400, { error: 'Not JSON.' }, C); }
   const op = s(b.op), by = s(who.name) || who.email;
+  if (/^(login\.|room\.)/.test(op)) return ppLoginApi(op, b, who, R, can, C);   /* patch PPLOGIN */
   if (op === 'check') {
     const id = s(b.id).slice(0, 100); let it = arr(await kvGet(KV)).find(x => x && x.id === id) || null, pseudo = null;
     if (!it && s(b.leadId) && /^https:\/\//.test(s(b.url))) { const pid = 'crm:' + s(b.leadId).slice(0, 80); it = { id: pid, title: s(b.title).slice(0, 200), plansLinks: [{ url: s(b.url) }] }; pseudo = { [pid]: it }; }
@@ -1829,7 +1847,7 @@ async function planPickApi(event, qs, C){
     if (!ppMayCheck(who, it)) return J(403, { error: 'Owners, the office and the bid’s estimator check for new plans.' }, C);
     if (!(await prBudget('hand'))) return J(429, { error: 'Plan rooms were opened 60 times in the last hour — try again in a while.' }, C);
     if (b.inline !== true && !pseudo && await handOff(JSON.stringify({ type: 'planpick.run', ids: [it.id], by }))) { await ppSave(it.id, { state: 'running', msg: '⏳ Checking the plan room…', site: s(((pp.leads || {})[it.id] || {}).site) }, by); return J(202, { ok: true, started: true, id: it.id }, C); }
-    const r = await planPickRun([it.id], { by, budgetMs: 20000, pseudo });
+    const r = await planPickRun([it.id], { by, budgetMs: 20000, pseudo, sender: who });
     return J(200, { ok: true, result: r, status: ((await kvGet(KV_PP)) || {}).leads ? ((await kvGet(KV_PP)).leads || {})[it.id] : null }, C);
   }
   if (op === 'answer') {
@@ -1839,14 +1857,110 @@ async function planPickApi(event, qs, C){
     await kvCas(KV_PP, v => { v = v && typeof v === 'object' ? v : {}; const x = arr(v.questions).find(y => y && y.id === q.id); if (!x) return undefined; x.state = it ? 'answered' : 'dismissed'; x.itemId = it ? it.id : ''; x.by = by; x.answeredAt = nowIso(); return v; });
     if (!it) return J(200, { ok: true, dismissed: true }, C);
     const mail = { subject: q.subject, text: '', html: arr(q.links).map(l => '<a href="' + s(l.url).replace(/"/g, '&quot;') + '">' + s(l.text).replace(/[<>]/g, '') + '</a>').join(' ') };
-    const r = await PPL().fromMail(mail, it, ppDeps({ have: arr((await ppStore(it.id)).files), by: by + ' (e-mail answer)', budgetMs: 20000 }));
+    const have0 = arr((await ppStore(it.id)).files);
+    const r = await PPL().fromMail(mail, it, ppDeps({ have: have0, by: by + ' (e-mail answer)', budgetMs: 20000, env: await ppEnv(true) }));
     const st = await ppSave(it.id, r, by, { title: s(it.title), via: 'e-mail' });
+    await ppAlerts(it, r, have0, who);   /* patch PPLOGIN */
     return J(200, { ok: true, added: arr(r.files).length, status: st }, C);
   }
   if (op === 'note') {
     if (!who.admin) return J(403, { error: 'Owners only.' }, C);
     let hit = null; await kvCas(KV_PP, v => { v = v && typeof v === 'object' ? v : {}; const n = arr(v.notes).find(x => x && x.id === s(b.id)); if (!n) return undefined; n.state = b.done ? 'done' : 'dismissed'; n.by = by; n.doneAt = nowIso(); hit = n; return v; });
     return hit ? J(200, { ok: true, note: hit }, C) : J(404, { error: 'No such note.' }, C);
+  }
+  return J(400, { error: 'Unknown action.' }, C);
+}
+
+/* ── patch PPLOGIN: plan-room logins entered in the CRM (owner 12/8: "These should go in CRM same way everything else does, same alerts etc.")
+   Who (by role, never a name): ADD a plan room / a login for a plan room that has none, and Test sign-in — Owners, executives, the office,
+   PMs; CHANGE or REMOVE a saved login — Owners and executives; an estimator ASKS (a To-Do for the office / Owners). The password goes to
+   _lib/pplogin.js (encrypted, server-only) and never comes back: answers carry set / not set, where from, a masked login, "saved <date> by
+   <title>". A new plan room / login → a pickup right away for that lead and the open leads on the same plan room. */
+async function ppRole(who){
+  const r = { owner: !!who.admin && !who.exec, exec: !!who.admin && !!who.exec, office: !!who.office, pm: /^(pm|project ?manager|apm|senior ?pm)/i.test(s(who.role)), estimator: !!who.estimator, title: '' };
+  let u = null; try { u = arr((await (exports._test.ppUsers || (async () => arr((await require('./portal.js')._core.kvRead(['users'])).users)))())).find(x => x && low(x.email) === low(who.email)) || null; } catch (e) { u = null; }
+  if (u && !r.pm) { try { const PE = require('./_lib/people.js'); r.pm = PE.isPm(u) || PE.isApm(u); } catch (e) {} }
+  if (u && !r.estimator) r.estimator = /estimat/i.test([u.role, u.profile, u.title].map(s).join(' '));
+  r.title = s(u && (u.title || u.jobTitle)).replace(/\s+/g, ' ').slice(0, 60) || (r.owner ? 'Owner' : r.exec ? 'Executive' : r.office ? 'Office' : r.pm ? 'Project Manager' : r.estimator ? 'Estimator' : 'Staff');
+  return r;
+}
+function ppCan(R){ const add = R.owner || R.exec || R.office || R.pm; return { add, test: add, change: R.owner || R.exec, request: !add }; }
+/* the page's view of the plan rooms: no variable values, no login, no password */
+function ppSitesView(list){ return arr(list).map(x => ({ key: x.key, name: x.name, kind: x.kind, login: x.login, custom: !!x.custom, set: !!x.set, src: x.src, envSet: !!x.envSet, saved: !!x.saved, unreadable: !!x.unreadable, userMask: x.userMask, savedAt: x.savedAt, savedBy: x.savedBy, test: x.test ? { state: s(x.test.state), msg: s(x.test.msg), at: s(x.test.at) } : null, userVar: x.userVar, passVar: x.passVar, urlVar: x.urlVar, userSet: !!x.userSet, passSet: !!x.passSet })); }
+function ppHostOk(h){ return /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(h) && !/^(localhost|.*\.local|.*\.internal|.*\.localdomain)$/.test(h) && !/^\d+\.\d+\.\d+\.\d+$/.test(h) && !/(^|\.)grayco-cs\.com$|(^|\.)supabase\.co$|(^|\.)netlify\.app$/.test(h); }
+function ppUrlOk(u){ try { const x = new URL(s(u)); return x.protocol === 'https:' && !x.username && !x.password && ppHostOk(low(x.hostname)) ? x : null; } catch (e) { return null; } }
+/* "＋ Add this plan room": the name and sign-in page from the lead's link (the person can change both) */
+function ppSuggest(it, url, so){
+  if (so) return { known: true, key: so.key, name: so.name, login: so.login };
+  const links = arr(it && it.plansLinks).map(l => s(l && l.url)).concat(arr(it && it.gcs).map(g => s(g && g.link))).concat([s(it && it.planRoom && it.planRoom.url), s(url)]);
+  for (const u of links) { const x = ppUrlOk(u); if (!x) continue; const h = low(x.hostname).replace(/^www\./, ''); if (/buildingconnected|planhub|isqft|constructconnect|bidclerk|sam\.gov|dodge/.test(h)) continue;
+    const repro = PRL().classify(u); return { known: false, key: '', name: h + ' plan room', login: x.origin + (repro && repro.ok && repro.kind === 'repro' ? '/auth/login' : '/'), host: h, from: x.origin + x.pathname.slice(0, 120) }; }
+  return null;
+}
+/* the open leads on one plan room (to pick up right after its login is saved) */
+async function ppLeadsOn(key, E, firstId){
+  const today = ppCentralDay(exports._now ? exports._now() : Date.now());
+  const ids = arr(await kvGet(KV)).filter(x => x && x.id && !x.stub && /^(new|imported)$/.test(s(x.status)) && !(/^\d{4}-\d{2}-\d{2}$/.test(s(x.bidDue).slice(0, 10)) && s(x.bidDue).slice(0, 10) < today))
+    .filter(x => { const so = ppSiteOf(x, E); return so && so.key === key; }).map(x => x.id);
+  if (firstId && ids.indexOf(firstId) > 0) { ids.splice(ids.indexOf(firstId), 1); ids.unshift(firstId); }
+  return ids.slice(0, 25);
+}
+async function ppLoginApi(op, b, who, R, can, C){
+  const P = PPL(), L = PPLG(), me = { email: who.email, title: R.title };
+  if (op === 'room.request') {
+    if (!(can.request || can.add)) return J(403, { error: 'Staff only.' }, C);
+    const id = s(b.id).slice(0, 100), it = id ? arr(await kvGet(KV)).find(x => x && x.id === id) : null;
+    const item = it || { id: s(b.leadId) ? 'crm:' + s(b.leadId).slice(0, 80) : '', leadId: s(b.leadId).slice(0, 80), title: s(b.title).slice(0, 200) };
+    const x = ppUrlOk(b.url), siteName = s(b.siteName).slice(0, 80) || (x ? low(x.hostname).replace(/^www\./, '') : '');
+    if (!siteName) return J(400, { error: 'Which plan room?' }, C);
+    const r = await PPA().notify({ kind: 'request', item, siteKey: s(b.key).toUpperCase() || (x ? low(x.hostname) : siteName), siteName, url: x ? x.href : '', byTitle: R.title }, who);
+    return J(200, { ok: true, asked: !!r.sent || !!r.dup, dup: !!r.dup }, C);
+  }
+  const E = await ppEnv(false); if (E.roomsWhy && op !== 'login.test') return J(503, { error: E.roomsWhy }, C);
+  const all = P.sites(E);
+  if (op === 'login.save') {
+    if (!can.add) return J(403, { error: can.request ? 'Estimators ask for a plan room (📐 Ask the office to add it); Owners, executives, the office and PMs add them.' : 'Not allowed.' }, C);
+    const user = s(b.user), pass = typeof b.pass === 'string' ? b.pass : '';
+    if (!user || !pass) return J(400, { error: 'Enter the login and the password.' }, C);
+    let site = s(b.key) ? all.find(x => x.key === s(b.key).toUpperCase()) : null, custom = null;
+    if (!site) {
+      const x = ppUrlOk(b.url); if (!x) return J(400, { error: 'The sign-in page must be an https:// address of the plan room.' }, C);
+      const lx = ppUrlOk(b.leadUrl), host = low(x.hostname).replace(/^www\./, ''), lhost = lx ? low(lx.hostname).replace(/^www\./, '') : '';
+      site = P.siteFor(x.href, E) || (lx ? P.siteFor(lx.href, E) : null);
+      if (!site) { const key = L.keyFor(host, all.map(y => y.key)); const repro = lx ? PRL().classify(lx.href) : null;
+        custom = { custom: true, name: s(b.name).replace(/[<>]/g, '').slice(0, 80) || host + ' plan room', login: x.href, hosts: [host].concat(lhost && lhost !== host ? [lhost] : []), kind: repro && repro.ok && repro.kind === 'repro' ? 'repro' : 'generic' };
+        site = { key, name: custom.name }; }
+    }
+    const src = site.userVar ? P.srcOf(site, E) : '';
+    if (src && !can.change) return J(403, { error: 'A login is already saved for ' + site.name + '. Owners and executives change or remove it.' }, C);
+    const sv = await L.save(site.key, custom, user, pass, me);
+    if (!sv.ok) return J(sv.code || (/SQL/.test(sv.why) ? 503 : 400), { error: sv.why }, C);
+    /* the plans: this lead and every open lead on the same plan room, right away (alerts as usual) */
+    const E2 = await ppEnv(false), id = s(b.id).slice(0, 100), ids = await ppLeadsOn(site.key, E2, id);
+    let started = 0, pseudo = null;
+    if (!ids.length && s(b.leadId) && ppUrlOk(b.leadUrl)) { const pid = 'crm:' + s(b.leadId).slice(0, 80); pseudo = { [pid]: { id: pid, leadId: s(b.leadId).slice(0, 80), title: s(b.title).slice(0, 200), plansLinks: [{ url: ppUrlOk(b.leadUrl).href }] } }; }
+    if (ids.length && await handOff(JSON.stringify({ type: 'planpick.run', ids, by: s(who.name) || who.email }))) started = ids.length;
+    else if (ids.length || pseudo) { try { const rr = await planPickRun(ids.length ? ids.slice(0, 3) : Object.keys(pseudo), { by: s(who.name) || who.email, budgetMs: 20000, pseudo, sender: null }); started = rr.checked || 0; } catch (e) {} }
+    const row = ppSitesView(P.status(E2)).find(x => x.key === site.key) || null;
+    return J(200, { ok: true, key: site.key, was: sv.was, site: row, pickup: { leads: ids.length || (pseudo ? 1 : 0), started } }, C);
+  }
+  if (op === 'login.remove') {
+    if (!can.change) return J(403, { error: 'Owners and executives remove a saved login.' }, C);
+    const key = s(b.key).toUpperCase(); if (!/^[A-Z0-9]{1,20}$/.test(key)) return J(400, { error: 'Which plan room?' }, C);
+    const rm = await L.remove(key, me); if (!rm.ok) return J(rm.code || 400, { error: rm.why }, C);
+    const E2 = await ppEnv(false), row = ppSitesView(P.status(E2)).find(x => x.key === key) || null;
+    return J(200, { ok: true, key, site: row, envStill: !!(row && row.envSet) }, C);
+  }
+  if (op === 'login.test') {
+    if (!can.test) return J(403, { error: 'Owners, executives, the office and PMs test a plan-room sign-in.' }, C);
+    const key = s(b.key).toUpperCase(), E3 = await ppEnv(true), site = P.sites(E3).find(x => x.key === key);
+    if (!site) return J(404, { error: 'No such plan room.' }, C);
+    if (!P.credsOf(site, E3)) return J(200, { ok: true, key, state: 'needs-login', msg: 'No login saved for ' + site.name + ' yet.' }, C);
+    if (!(await prBudget('hand'))) return J(429, { error: 'Plan rooms were opened 60 times in the last hour — try again in a while.' }, C);
+    let lg; try { const S = P._t.session(site, ppDeps({ env: E3 })); lg = await P.login(S); } catch (e) { lg = { state: 'error', msg: 'The sign-in could not be tried just now.' }; }
+    const st = s(lg.state), msg = st === 'ok' ? '✓ Signed in to ' + site.name : st === 'badlogin' ? site.name + ' did not accept the sign-in — check the login and password.' : st === 'captcha' || st === 'twofa' ? site.name + ' needs a person (captcha/code) — the CRM cannot get past that.' : s(lg.msg) || 'The sign-in did not work.';
+    try { await L.noteTest(key, st, msg, me); } catch (e) {}
+    return J(200, { ok: true, key, state: st, msg }, C);
   }
   return J(400, { error: 'Unknown action.' }, C);
 }
@@ -1873,7 +1987,8 @@ async function staffAuth(event){
   const admin = require('./_lib/staff-role.js').isAdmin({ role, email }, admins);   /* patch AUTHFIX: one rule — an owner counts as an admin */
   /* patch OFFICEFULL: who.office — the office works every part of the CRM (_lib/office-access.js; data, never a name) */
   let office = false; if (!admin && srow) { try { office = await require('./_lib/office-access.js').isOffice(email, { row: srow }); } catch (e) { office = false; } }
-  return { ok: true, email, name, role, admin, office };
+  const exec = !!(srow && low(srow.admin_tier) === 'executive');   /* patch PPLOGIN: an Executive (admin tier) — not an Owner */
+  return { ok: true, email, name, role, admin, office, exec };
 }
 
 /* patch LEADS: a lead typed into the CRM (no inbox item) → the item shape the bid portal adapter reads */

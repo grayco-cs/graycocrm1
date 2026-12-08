@@ -1,0 +1,212 @@
+<script id="gc-patch-pplogin">
+/* PPLOGIN (owner 12/8): "These should go in CRM same way everything else does, same alerts etc." — the plan-room logins are entered
+   in the CRM, not on Netlify.
+   - ⚙ Admin settings → 📐 Plan rooms AND Leads → 📐 Plan rooms (the same list, inline — no popup): every plan room (MR Plan Room, A2H,
+     RKA, Barge, the ones added here) with its login: "✅ Login saved · jo…@example.com · saved 12/8 by <title>", Test sign-in
+     (✓ / did not accept / needs a person (captcha/code)), ＋ Add a plan room (its sign-in page), Change, Remove.
+   - On a lead's 📐 Plans: a link from a plan room the CRM does not know, or one with no login → "＋ Add this plan room" (the name and
+     sign-in page filled in from the link) — Save runs the pickup for that lead and the other open leads on that plan room.
+   - Who (by role): add a plan room / a login, Test sign-in — Owners, executives, the office, PMs; change or remove a saved login —
+     Owners and executives; an estimator asks ("📐 Ask the office to add it" → a To-Do for the office / Owners).
+   - The password is typed, sent once to the server (bid-inbox ?planpick=1, op login.save) and the box is emptied; it is never shown
+     again, never kept by the page, never sent back. Server: _lib/pplogin.js (server-only table, AES-256-GCM).
+   Console: _gcPPLogin.state()  _gcPPLogin.load() */
+(function(W){
+'use strict';
+if (W.__GC_PATCH_PPLOGIN__) return; W.__GC_PATCH_PPLOGIN__ = true;
+var D = W.document;
+var ST = W.__GC_NATIVE_SETTIMEOUT__ || W.__GC_RAW_SETTIMEOUT__ || W.setTimeout, RI = W.__GC_NATIVE_SETINTERVAL__ || W.__GC_RAW_SETINTERVAL__ || W.setInterval;
+function later(f, ms){ return ST.call(W, f, ms || 0); }
+function s(v){ return v == null ? '' : String(v).trim(); }
+function arr(v){ return Array.isArray(v) ? v : []; }
+function esc(v){ return s(v).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function warn(e){ try { console.warn('[GC PPLOGIN]', e && e.message || e); } catch (x) {} }
+function toast(m, bad){ try { if (W._gcSys && W._gcSys.toast) return W._gcSys.toast(m, bad); if (W._gcToast) W._gcToast(m); } catch (e) {} }
+function crm(){ return W._crm || {}; }
+function md(t){ try { var d = new Date(t); return isNaN(d) ? '' : (d.getMonth() + 1) + '/' + d.getDate(); } catch (e) { return ''; } }
+function api(q, body){
+  return W.fetch('/.netlify/functions/bid-inbox?planpick=1' + (q || ''), { method: body ? 'POST' : 'GET', headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined, cache: 'no-store' })
+    .then(function(r){ return r.json().catch(function(){ return {}; }).then(function(j){ j = j || {}; j.__status = r.status; if (!r.ok && !j.error) j.error = 'The server answered ' + r.status; return j; }); },
+      function(e){ return { error: 'Cannot reach the server (' + s(e && e.message) + ').', __status: 0 }; });
+}
+var CSS = '.gcppl{margin:8px 0;padding:10px 12px;border:1px solid #c7d2fe;border-radius:10px;background:#f8faff;font-size:13px;color:#1e293b;max-width:100%;box-sizing:border-box}'
+  + '.gcppl .hd{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:6px}.gcppl .hd b{font-size:14px}.gcppl .sp{flex:1}'
+  + '.gcppl .mut{color:#64748b;font-size:12px}.gcppl .rm{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;padding:7px 0;border-top:1px solid #e2e8f0}.gcppl .rm .nm{font-weight:700;min-width:150px}'
+  + '.gcppl .rm .lg{flex:1 1 220px;min-width:0;overflow-wrap:anywhere}.gcppl .rm .bt{display:flex;gap:6px;flex-wrap:wrap}'
+  + '.gcppl button{font:inherit;font-size:12px;padding:5px 10px;border-radius:8px;border:1px solid #94a3b8;background:#fff;cursor:pointer;min-height:32px}.gcppl button.pri{background:#4f46e5;color:#fff;border-color:#4f46e5}.gcppl button.dan{border-color:#dc2626;color:#b91c1c}.gcppl button[disabled]{opacity:.55;cursor:default}'
+  + '.gcppl .ok{color:#166534}.gcppl .bad{color:#991b1b}.gcppl .warn{color:#92400e}.gcppl .pill{font-size:11px;padding:1px 7px;border-radius:999px;background:#e2e8f0;margin-left:4px}'
+  + '.gcppl form{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:6px 8px;width:100%;margin:6px 0 2px;padding:8px;border:1px dashed #a5b4fc;border-radius:8px;background:#fff;box-sizing:border-box}'
+  + '.gcppl form label{display:flex;flex-direction:column;font-size:11px;color:#475569;gap:2px;min-width:0}.gcppl form input{font:inherit;font-size:13px;padding:6px 8px;border:1px solid #cbd5e1;border-radius:6px;min-width:0;width:100%;box-sizing:border-box}'
+  + '.gcppl form .act{grid-column:1/-1;display:flex;gap:6px;flex-wrap:wrap;align-items:center}.gcppl details{margin-top:6px}.gcppl details li{font-size:12px;margin:2px 0}'
+  + '@media (max-width:640px){.gcppl .rm .nm{min-width:0;width:100%}.gcppl{padding:8px}}';
+function css(){ if (D.getElementById('gcppl-css')) return; var st = D.createElement('style'); st.id = 'gcppl-css'; st.setAttribute('data-gc-keep', '1'); st.textContent = CSS; D.head.appendChild(st); }
+
+/* ── the plan room list (the same in ⚙ Admin settings and on Leads) ── */
+var LIST = { v: null, t: 0, loading: false }, UI = { form: '', rmArm: '', busy: '' };
+function load(force){
+  if (LIST.loading || (!force && LIST.v && Date.now() - LIST.t < 60000)) return Promise.resolve(LIST.v);
+  LIST.loading = true;
+  return api('&admin=1').then(function(j){ LIST.loading = false; LIST.t = Date.now(); if (j.__status === 401 || j.__status === 403) LIST.v = { no: true, error: j.error }; else if (!j.error) LIST.v = j; else if (!LIST.v) LIST.v = { error: j.error }; repaint(); return LIST.v; });
+}
+function loginLine(x){
+  var t = '';
+  if (x.src === 'crm') t = '<span class="ok">✅ Login saved</span> · ' + esc(x.userMask) + (x.savedAt ? ' · saved ' + esc(md(x.savedAt)) + (x.savedBy ? ' by ' + esc(x.savedBy) : '') : '');
+  else if (x.src === 'env') t = '<span class="ok">✅ Login on Netlify</span> <span class="mut">(' + esc(x.userVar) + ')</span>';
+  else if (x.unreadable) t = '<span class="bad">⚠ The saved login cannot be read (the server key changed) — enter it again</span>';
+  else t = '<span class="mut">— no login yet</span>';
+  if (x.test && x.test.state) t += ' <span class="pill ' + (x.test.state === 'ok' ? 'ok' : x.test.state === 'captcha' || x.test.state === 'twofa' ? 'warn' : 'bad') + '">' + esc(x.test.state === 'ok' ? '✓ signed in ' + md(x.test.at) : x.test.msg) + '</span>';
+  return t;
+}
+function formHtml(id, o){
+  o = o || {};
+  return '<form data-gcppl-form="' + esc(id) + '" autocomplete="off" onsubmit="return false">'
+    + (o.newRoom ? '<label>Plan room name<input name="name" maxlength="80" value="' + esc(o.name) + '" placeholder="e.g. Acme Reprographics plan room"></label><label>Sign-in page (https://…)<input name="url" inputmode="url" maxlength="300" value="' + esc(o.login) + '" placeholder="https://…/login"></label>' : '')
+    + '<label>Login<input name="user" maxlength="200" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="the account e-mail / user name"></label>'
+    + '<label>Password<input name="pass" type="password" maxlength="300" autocomplete="new-password" placeholder="password"></label>'
+    + '<div class="act"><button type="button" class="pri" data-gcppl="save" data-id="' + esc(id) + '">Save</button><button type="button" data-gcppl="cancel">Cancel</button>'
+    + '<span class="mut">Kept on the server, locked (encrypted). The password is never shown again.</span></div></form>';
+}
+function askHtml(id, o){
+  o = o || {};
+  return '<form data-gcppl-form="' + esc(id) + '" autocomplete="off" onsubmit="return false"><label>Plan room<input name="siteName" maxlength="80" value="' + esc(o.name) + '"></label><label>Its address (https://…)<input name="url" maxlength="300" value="' + esc(o.login) + '"></label>'
+    + '<div class="act"><button type="button" class="pri" data-gcppl="ask" data-id="' + esc(id) + '">📐 Ask the office to add it</button><button type="button" data-gcppl="cancel">Cancel</button><span class="mut">The office / Owners get a To-Do.</span></div></form>';
+}
+function listHtml(where){
+  var j = LIST.v;
+  if (!j) return '<div class="mut">Loading the plan rooms…</div>';
+  if (j.no) return '<div class="mut">' + esc(j.error || 'Not for this sign-in.') + '</div>';
+  if (j.error && !j.sites) return '<div class="bad">' + esc(j.error) + '</div>';
+  var c = j.can || {}, h = '';
+  h += '<div class="mut">The CRM signs in to a plan room with GrayCo’s own account and brings in the plans, specs and addenda (never plan holder lists or submission pages; it never submits or registers). Logins are kept on the server, locked; a password is never shown again or sent to a browser. New plans and addenda are looked for every day at about 5:15 AM Central (texts wait until 7 AM).' + (j.roomsWhy ? ' <b class="bad">' + esc(j.roomsWhy) + '</b>' : '') + '</div>';
+  arr(j.sites).forEach(function(x){
+    var id = where + ':' + x.key, bt = '';
+    if (x.set && c.test) bt += '<button type="button" data-gcppl="test" data-key="' + esc(x.key) + '"' + (UI.busy === 'test:' + x.key ? ' disabled' : '') + '>' + (UI.busy === 'test:' + x.key ? '⏳ Signing in…' : 'Test sign-in') + '</button>';
+    if (!x.set && !x.saved && c.add) bt += '<button type="button" class="pri" data-gcppl="open" data-id="' + esc(id) + '">＋ Add login</button>';
+    if ((x.saved || x.src === 'env') && c.change) bt += '<button type="button" data-gcppl="open" data-id="' + esc(id) + '">' + (x.saved ? 'Change' : 'Save in the CRM') + '</button>';
+    if (x.saved && c.change) bt += '<button type="button" class="dan" data-gcppl="remove" data-key="' + esc(x.key) + '">' + (UI.rmArm === x.key ? 'Tap again to remove' : 'Remove') + '</button>';
+    if (!x.set && c.request) bt += '<button type="button" data-gcppl="openask" data-id="' + esc(id) + '">📐 Ask the office to add it</button>';
+    h += '<div class="rm" data-gcppl-site="' + esc(x.key) + '"><div class="nm">' + esc(x.name) + (x.custom ? ' <span class="pill">added here</span>' : '') + '<div class="mut" style="font-weight:400;overflow-wrap:anywhere">' + esc(s(x.login).replace(/^https:\/\//, '')) + '</div></div><div class="lg">' + loginLine(x) + '</div><div class="bt">' + bt + '</div>'
+      + (UI.form === id ? formHtml(id, {}) : UI.form === 'ask:' + id ? askHtml(id, { name: x.name, login: x.login }) : '') + '</div>';
+  });
+  var nid = where + ':new';
+  if (c.add) h += '<div class="rm"><button type="button" class="pri" data-gcppl="open" data-id="' + esc(nid) + '">＋ Add a plan room</button><span class="mut">its sign-in page, the login and the password</span>' + (UI.form === nid ? formHtml(nid, { newRoom: true }) : '') + '</div>';
+  else if (c.request) h += '<div class="rm"><button type="button" data-gcppl="openask" data-id="' + esc(nid) + '">📐 Ask for a plan room</button>' + (UI.form === 'ask:' + nid ? askHtml(nid, {}) : '') + '</div>';
+  var lg = arr(j.log); if (lg.length) h += '<details><summary class="mut">Who changed the logins (' + lg.length + ')</summary><ul>' + lg.map(function(l){ return '<li>' + esc(md(l.at)) + ' — ' + esc(l.by) + ' ' + esc(l.op) + ' · ' + esc(l.site || l.key) + (l.result ? ' (' + esc(l.result) + ')' : '') + '</li>'; }).join('') + '</ul></details>';
+  return h;
+}
+function val(form, n){ var i = form && form.querySelector('[name="' + n + '"]'); return i ? s(i.value) : ''; }
+function wipe(form){ try { arr([].slice.call(form.querySelectorAll('input'))).forEach(function(i){ i.value = ''; }); } catch (e) {} }
+/* one click handler for every copy of the list (and the lead's card) */
+function onClick(ev){
+  var t = ev.target.closest ? ev.target.closest('[data-gcppl]') : null; if (!t) return;
+  ev.preventDefault(); ev.stopPropagation();
+  var k = t.getAttribute('data-gcppl'), id = t.getAttribute('data-id') || '', key = t.getAttribute('data-key') || '';
+  if (k === 'open') { UI.form = UI.form === id ? '' : id; UI.rmArm = ''; repaint(); return focusForm(id); }
+  if (k === 'openask') { UI.form = UI.form === 'ask:' + id ? '' : 'ask:' + id; repaint(); return; }
+  if (k === 'cancel') { var f0 = t.closest('form'); if (f0) wipe(f0); UI.form = ''; repaint(); return; }
+  if (k === 'remove') { if (UI.rmArm !== key) { UI.rmArm = key; repaint(); later(function(){ if (UI.rmArm === key) { UI.rmArm = ''; repaint(); } }, 6000); return; }
+    UI.rmArm = ''; t.disabled = true; return api('', { op: 'login.remove', key: key }).then(function(j){ if (j.error) return toast('📐 ' + j.error, true); toast('📐 Login removed' + (j.envStill ? ' — the Netlify login is still used' : '')); load(true); }); }
+  if (k === 'test') { UI.busy = 'test:' + key; repaint(); return api('', { op: 'login.test', key: key }).then(function(j){ UI.busy = ''; toast('📐 ' + (j.error || j.msg), !!j.error || j.state !== 'ok'); load(true); }); }
+  if (k === 'save') return save(t, id);
+  if (k === 'ask') { var fa = t.closest('form'), ctx = LEAD.ctx || {}; t.disabled = true;
+    return api('', { op: 'room.request', siteName: val(fa, 'siteName'), url: val(fa, 'url'), key: s(id.split(':')[1]) === 'new' || s(id.split(':')[1]) === 'lead' ? '' : s(id.split(':')[1]), id: /^lead/.test(id) && !/^crm:/.test(ctx.id) ? ctx.id : '', leadId: /^lead/.test(id) ? ctx.leadId : '', title: /^lead/.test(id) ? ctx.title : '' })
+      .then(function(j){ t.disabled = false; if (j.error) return toast('📐 ' + j.error, true); UI.form = ''; toast(j.dup ? '📐 Already asked' : '📐 Asked — the office / Owners have a To-Do'); repaint(); }); }
+}
+function focusForm(id){ later(function(){ try { var f = D.querySelector('[data-gcppl-form="' + id.replace(/"/g, '') + '"] input'); if (f) f.focus(); } catch (e) {} }, 30); }
+function save(btn, id){
+  var form = btn.closest('form'); if (!form) return;
+  var parts = id.split(':'), where = parts[0], key = parts.slice(1).join(':'), ctx = where === 'lead' ? (LEAD.ctx || {}) : {};
+  var body = { op: 'login.save', user: val(form, 'user'), pass: (form.querySelector('[name="pass"]') || {}).value || '' };
+  if (key === 'new' || key === 'lead') { body.name = val(form, 'name'); body.url = val(form, 'url'); } else body.key = key;
+  if (where === 'lead') { body.id = /^crm:/.test(ctx.id) ? '' : ctx.id; body.leadId = ctx.leadId; body.leadUrl = ctx.url; body.title = ctx.title; }
+  if (!body.user || !body.pass) return toast('📐 Enter the login and the password.', true);
+  btn.disabled = true; btn.textContent = '⏳ Saving…';
+  var p = api('', body); wipe(form); body.pass = ''; body = null;   /* the password leaves the page once and is not kept */
+  p.then(function(j){
+    if (j.error) { btn.disabled = false; btn.textContent = 'Save'; toast('📐 ' + j.error, true); return; }
+    UI.form = ''; toast('📐 Saved' + (j.pickup && j.pickup.leads ? ' — checking ' + j.pickup.leads + ' lead' + (j.pickup.leads === 1 ? '' : 's') + ' for plans' : '') + '. Test sign-in to make sure.');
+    load(true); if (LEAD.ctx) { LEAD.v = null; leadLoad(true); try { W._gcPlanPick && W._gcPlanPick.load(LEAD.ctx.id); } catch (e) {} }
+  });
+}
+function paintBox(box, where){
+  css(); box.classList.add('gcppl');
+  if (!box.__gcppl) { box.__gcppl = 1; box.addEventListener('click', onClick); }
+  var h = listHtml(where);
+  if (UI.form && box.querySelector('form') && box.__h && box.__form === UI.form) return;   /* never wipe a form someone is typing in */
+  if (box.__h !== h) { box.__h = h; box.__form = UI.form; box.innerHTML = h; }
+}
+function repaint(){ arr([].slice.call(D.querySelectorAll('[data-gcppl-list]'))).forEach(function(b){ paintBox(b, b.getAttribute('data-gcppl-list')); }); paintLead(); }
+
+/* ── ⚙ Admin settings → 📐 Plan rooms: the list on top; the Netlify-only table of PLANPICK is hidden ── */
+function admBox(){ var r = D.querySelector('.gcpp tr[data-ppsite]'); if (!r) return null; var box = r.closest('.gcpp'); return box && !box.closest('#gcppl-leads') ? box : null; }
+function paintAdm(){
+  var box = admBox(); if (!box) return;
+  var tb = box.querySelector('tr[data-ppsite]').closest('table');
+  if (tb && tb.style.display !== 'none') { tb.style.display = 'none'; [tb.previousElementSibling, tb.nextElementSibling].forEach(function(e){ if (e && e.classList.contains('mut')) e.style.display = 'none'; }); }
+  var mine = box.querySelector('#gcppl-adm');
+  if (!mine) { mine = D.createElement('div'); mine.id = 'gcppl-adm'; mine.setAttribute('data-gcppl-list', 'adm'); box.insertBefore(mine, box.firstChild); load(); }
+  paintBox(mine, 'adm');
+}
+
+/* ── Leads → 📐 Plan rooms (a button in the Leads bar; the list opens inline under it) ── */
+var LEADS = { open: false };
+function paintLeads(){
+  var hub = D.getElementById('gc-leads-hub'), top = hub && hub.getClientRects().length ? hub.querySelector('.gclu-top') : null;
+  if (!top) return;
+  if (!top.querySelector('[data-gcppl-leads]')) { var b = D.createElement('button'); b.type = 'button'; b.className = 'gclu-btn'; b.setAttribute('data-gcppl-leads', '1'); b.setAttribute('aria-expanded', String(LEADS.open)); b.textContent = '📐 Plan rooms';
+    var nw = top.querySelector('[data-gcl-new]'); if (nw) top.insertBefore(b, nw); else top.appendChild(b);
+    b.addEventListener('click', function(e){ e.preventDefault(); LEADS.open = !LEADS.open; b.setAttribute('aria-expanded', String(LEADS.open)); if (LEADS.open) load(true); paintLeads(); }); }
+  var p = D.getElementById('gcppl-leads');
+  if (!LEADS.open) { if (p) p.remove(); return; }
+  if (!p) { p = D.createElement('section'); p.id = 'gcppl-leads'; p.className = 'gcppl'; p.setAttribute('data-gc-keep', '1');
+    p.innerHTML = '<div class="hd"><b>📐 Plan rooms</b><span class="sp"></span><button type="button" data-gcppl-close>✕ Close</button></div><div data-gcppl-list="leads"></div>';
+    p.querySelector('[data-gcppl-close]').addEventListener('click', function(e){ e.preventDefault(); LEADS.open = false; var bb = D.querySelector('[data-gcppl-leads]'); if (bb) bb.setAttribute('aria-expanded', 'false'); paintLeads(); }); }
+  if (p.previousElementSibling !== top || p.parentNode !== top.parentNode) top.parentNode.insertBefore(p, top.nextSibling);
+  paintBox(p.querySelector('[data-gcppl-list]'), 'leads');
+}
+
+/* ── on a lead's 📐 Plans: "＋ Add this plan room" ── */
+var LEAD = { ctx: null, v: null, t: 0, id: '' };
+function allLeads(){ var a = arr(crm().leads); try { var k = W._gcLeadsHubKit && W._gcLeadsHubKit.all && W._gcLeadsHubKit.all(); if (arr(k).length) a = arr(k).concat(a); } catch (e) {} return a; }
+function openLeadId(){ try { var u = W._gcLeadsHub && W._gcLeadsHub.ui && W._gcLeadsHub.ui(); return s(u && u.open); } catch (e) { return ''; } }
+function linkOf(l){ var ls = arr(l && l.plansLinks).map(function(x){ return s(x && x.url); }).concat([s(l && l.plansLink)]).filter(function(u){ return /^https:\/\//.test(u); }); try { var pr = W._gcPlanRoom && W._gcPlanRoom.of(l); if (pr && s(pr.url)) ls.unshift(s(pr.url)); } catch (e) {} return ls[0] || ''; }
+function leadCtx(){
+  var lid = openLeadId(); if (!lid) return null; var l = allLeads().filter(function(x){ return x && s(x.id) === lid; })[0]; if (!l) return null;
+  var ib = ''; try { ib = typeof W._gcOwnInboxId === 'function' ? s(W._gcOwnInboxId(l)) : s(l.inboxId); } catch (e) { ib = s(l.inboxId); }
+  return { id: ib || ('crm:' + lid), leadId: lid, url: linkOf(l), title: s(l.name || l.title) };
+}
+function leadLoad(force){
+  var c = LEAD.ctx; if (!c) return;
+  if (!force && LEAD.id === c.id && (LEAD.v || LEAD.loading) && Date.now() - LEAD.t < 60000) return;
+  LEAD.id = c.id; LEAD.loading = true; LEAD.t = Date.now();
+  api('&id=' + encodeURIComponent(c.id) + (c.url ? '&url=' + encodeURIComponent(c.url) : '')).then(function(j){ LEAD.loading = false; if (LEAD.id !== c.id) return; LEAD.v = j; paintLead(); });
+}
+function leadHtml(j){
+  var a = j && j.addRoom, c = (j && j.can) || {}; if (!a) return '';
+  var id = 'lead:' + (a.known ? a.key : 'lead'), h = '<div class="hd"><b>📐 ' + esc(a.known ? a.name + ' — no login yet' : 'This plan room is new to the CRM') + '</b></div>';
+  if (c.add) { h += '<div class="mut">' + (a.known ? 'Add GrayCo’s login and the plans come in by themselves.' : 'Add it (its sign-in page, GrayCo’s login) and the plans come in by themselves — for this lead and every open lead on it.') + '</div>';
+    h += UI.form === id ? formHtml(id, { newRoom: !a.known, name: a.name, login: a.login }) : '<button type="button" class="pri" data-gcppl="open" data-id="' + esc(id) + '">＋ ' + (a.known ? 'Add the login' : 'Add this plan room') + '</button>'; }
+  else if (c.request) h += UI.form === 'ask:' + id ? askHtml(id, { name: a.name, login: a.login }) : '<button type="button" data-gcppl="openask" data-id="' + esc(id) + '">📐 Ask the office to add it</button>';
+  else return '';
+  return h;
+}
+function paintLead(){
+  var card = D.getElementById('gcpp-lead'), old = D.getElementById('gcppl-lead');
+  if (!card || !card.isConnected) { if (old) old.remove(); LEAD.ctx = null; return; }
+  var c = leadCtx(); if (!c) { if (old) old.remove(); return; }
+  if (!LEAD.ctx || LEAD.ctx.id !== c.id) { LEAD.ctx = c; LEAD.v = null; UI.form = /^(ask:)?lead:/.test(UI.form) ? '' : UI.form; }
+  leadLoad(false);
+  var h = LEAD.v ? leadHtml(LEAD.v) : '';
+  var stEl = card.querySelector('[data-ppstatus]'); if (h && stEl && /PLANROOM_/.test(stEl.textContent)) stEl.textContent = 'Needs login — add it below';   /* the Netlify wording of PLANPICK */
+  if (!h) { if (old) old.remove(); return; }
+  css();
+  if (!old) { old = D.createElement('section'); old.id = 'gcppl-lead'; old.className = 'gcppl'; old.setAttribute('data-gc-keep', '1'); old.addEventListener('click', onClick); }
+  if (!(UI.form && old.querySelector('form')) && old.__h !== h) { old.__h = h; old.innerHTML = h; }
+  if (old.previousElementSibling !== card) card.parentNode.insertBefore(old, card.nextSibling);
+}
+
+RI.call(W, function(){ if (D.hidden) return; try { paintAdm(); } catch (e) { warn(e); } try { paintLeads(); } catch (e) { warn(e); } try { paintLead(); } catch (e) { warn(e); } }, 1200);
+W._gcPPLogin = { state: function(){ return { list: !!LIST.v, sites: LIST.v && arr(LIST.v.sites).length, can: LIST.v && LIST.v.can, adm: !!D.getElementById('gcppl-adm'), leads: !!D.getElementById('gcppl-leads'), lead: !!D.getElementById('gcppl-lead'), form: UI.form }; }, load: function(){ return load(true); }, listHtml: listHtml, leadHtml: leadHtml, _ui: UI, _list: LIST };
+try { console.log('[GC] patch PPLOGIN: 📐 plan-room logins in the CRM (⚙ Admin settings / Leads → 📐 Plan rooms, ＋ Add this plan room) — _gcPPLogin.state()'); } catch (e) {}
+})(window);
+</script>

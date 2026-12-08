@@ -86,9 +86,11 @@
   schedule = "17 12 * * *"   # owner 10/26: once every morning (~7:17 AM Central in CDT, 6:17 AM in CST); "Check now" still runs it on demand
 
 # 📐 Plan pickup (patch PLANPICK, _lib/planpick.js): new plans / addenda on open plan-room bids until the bid date passes, with
-# GrayCo's own plan-room login (Netlify env PLANROOM_<KEY>_USER / _PASS only). 08:41 / 09:41 UTC — only the run at 3 AM Central acts.
+# GrayCo's own plan-room login (saved in the CRM's 📐 Plan rooms — patch PPLOGIN — else Netlify PLANROOM_<KEY>_USER / _PASS), and the
+# plan rooms' open-for-bid project lists (new bid leads, as BuildingConnected invites are). Owner 12/8: about 5:15 AM Central every day —
+# 10:15 / 11:15 UTC, only the run in the 5 AM Central hour acts (CDT or CST); texts wait until 7 AM (quiet hours).
 [functions."planpick-scheduled"]
-  schedule = "41 8,9 * * *"
+  schedule = "15 10,11 * * *"
 
 # Leads (patch LA): every 10 minutes — "⏰ Bid due in 1 hour" (and "Bid due TODAY" at 8 AM Central when only
 # the date is known), new RoofScout leads, a new-lead e-mail that failed, and the bid-portal drafts that waited
