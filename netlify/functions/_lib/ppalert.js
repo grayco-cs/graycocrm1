@@ -66,6 +66,7 @@ function recipients(ev, P){
   if (ev.kind === 'site') return owners;
   if (ev.kind === 'question') return uniq(office.concat(users.filter(isEstimator).map(u => u.email)));
   if (ev.kind === 'request') return uniq(office.concat(owners));
+  if (ev.kind === 'ready') return heldOrUnassigned(it) ? uniq(owners.concat(office)) : uniq(owners.concat([est].filter(known)));   /* 📢 Ready to post: the Owners + the bid's estimator (unassigned / held: the Owners + the office) */
   return [];
 }
 function keyOf(ev, now){
@@ -75,6 +76,7 @@ function keyOf(ev, now){
   if (ev.kind === 'site') return 'site|' + s(ev.siteKey) + '|' + centralDay(now);
   if (ev.kind === 'question') return 'q|' + s(ev.qid);
   if (ev.kind === 'request') return 'req|' + low(ev.siteKey || ev.siteName) + '|' + s(it.id);
+  if (ev.kind === 'ready') return 'ready|' + s(it.id) + '|' + s(ev.mode) + (ev.mode === 'addendum' ? '|' + hash(arr(ev.refs).slice().sort().join(',')).slice(0, 16) : '');
   return '';
 }
 function leadName(it){ return clip(s(it.title) || s(it.name) || 'a bid lead', 90); }
@@ -99,6 +101,10 @@ function textOf(ev){
   if (ev.kind === 'site') return { head: '📐 ' + clip(ev.siteName, 60) + ' needs an Owner', body: '📐 ' + clip(ev.siteName, 60) + ': ' + clip(ev.msg, 200) + (it.id ? ' (first seen on ' + nm + ')' : '') + ' — ⚙ Admin settings → 📐 Plan rooms.' };
   if (ev.kind === 'question') return { head: '📐 Which lead are these plans for?', body: '📐 Which lead are these plans for? ' + clip(ev.subject, 120) + ' — pick it in 📐 Plan rooms → Questions.' };
   if (ev.kind === 'request') return { head: '📐 Add plan room ' + clip(ev.siteName, 60) + ' for ' + nm, body: '📐 Add plan room ' + clip(ev.siteName, 60) + ' for ' + nm + (ev.url ? ' (' + clip(ev.url, 90) + ')' : '') + ' — asked by the ' + clip(ev.byTitle || 'estimator', 40) + '. Leads → 📐 Plan rooms → ＋ Add a plan room.' };
+  if (ev.kind === 'ready') { const c = obj(ev.counts), n = (+c.plans || 0) + (+c.addenda || 0), sp = +c.specs || 0;
+    const what = n + ' plan' + (n === 1 ? '' : 's') + ', ' + sp + ' spec' + (sp === 1 ? '' : 's');
+    if (ev.mode === 'addendum') return { head: '📢 New for the bid portal: ' + nm, body: '📢 New for the bid portal: ' + nm + ' — ' + what + ' to add to the posted bid job (as an addendum). ✅ Approvals → 📢 Post / ✏️ Review / ✕ Not for portal.' };
+    return { head: '📢 Ready to post: ' + nm, body: '📢 Ready to post: ' + nm + ' — ' + what + '. ✅ Approvals → 📢 Post / ✏️ Review / ✕ Not for portal.' }; }
   return { head: '📐 Plan pickup', body: '📐 Plan pickup' };
 }
 const TODO_KINDS = { site: 1, request: 1 };

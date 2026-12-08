@@ -9,6 +9,8 @@
 //   D. a new plan room from a lead → the pickup runs for that lead and the open leads on it → "📐 Plans in" to the bid's estimator
 //   L. GrayCo's signed-in plan-room project lists → bid leads the BuildingConnected way (one lead, the same alert path, plans pulled;
 //      seen again / from BC / dismissed / already on the bid portal → nothing new; quiet hours; once a day in the afternoon too)
+//   P. 📢 Ready to post: one bid portal draft per lead (prefilled, bid forms never), told once; 📢 Post through bid-hub postjob; a posted job
+//      gets the new addenda only (bid-hub addendum), never a second job; ✕ Not for portal stays dismissed
 //   E. the alerts (_lib/ppalert.js): to the right roles, once per event, a plan room's trouble once per day to the Owners, the question
 //      to office + estimators; the estimator only for his own bid; quiet hours / weekends held by the job-message rules (no texts)
 import path from 'path'; import crypto from 'crypto'; import { createRequire } from 'module';
@@ -341,6 +343,96 @@ ok('C21 a sign-in page that is not https on a public host is refused', bad.code 
   ok('L11 the list parser also reads a table-row layout (name, bid date / time, project #) and the next page link', P2.projects.length === 1 && P2.projects[0].title === 'Hill Park Pavilion' && P2.projects[0].due === '2027-01-05T14:00' && P2.projects[0].number === '2026-118' && P2.next === 'https://www.mrplanroom.com/projects?page=2', P2);
   ok('L12 the project list was read signed in, politely (robots.txt first)', LISTED.length >= 5 && CALLS.some(c => /mrplanroom\.com\/robots\.txt/.test(c.u)));
   BA.make = mk0; BI._now = now0; CLOCK = Date.parse('2026-12-08T16:00:00Z');
+}
+
+/* ── P. 📢 Ready to post: one bid portal draft per lead once its plans are in (the real bid-hub postjob / addendum, an in-memory bid site) ── */
+{
+  function arr(v){ return Array.isArray(v) ? v : []; }
+  const SP = {}, SPW = [];
+  const g0 = globalThis.fetch;
+  globalThis.fetch = async (u, o) => {
+    u = String(u); o = o || {}; const m = (o.method || 'GET').toUpperCase();
+    const mm = /^https:\/\/sb\.test\/rest\/v1\/sp_rows(?:\?(.*))?$/.exec(u);
+    if (mm) {
+      const q = new URLSearchParams(mm[1] || '');
+      if (m === 'POST') { arr(JSON.parse(o.body || '[]')).forEach(r => { SP[r.key || (r.collection + '/' + r.id)] = Object.assign({}, r, { key: r.key || (r.collection + '/' + r.id) }); SPW.push(r); }); return jsr(201, ''); }
+      if (m === 'DELETE') return jsr(204, '');
+      let rows = Object.values(SP);
+      for (const [k, v] of q.entries()) { if (/^(select|order|limit|on_conflict)$/.test(k)) continue;
+        if (/^eq\./.test(v)) rows = rows.filter(r => String(r[k] == null ? '' : r[k]) === v.slice(3));
+        else if (/^in\./.test(v)) { const vs = v.slice(4, -1).split(',').map(x => x.replace(/^"|"$/g, '')); rows = rows.filter(r => vs.includes(String(r[k]))); } }
+      return jsr(200, rows);
+    }
+    return g0(u, o);
+  };
+  const PFILES = { 30020: { add: [] }, 30021: { add: [] }, 30022: { add: [] } };
+  const pf1 = planFetch;
+  planFetch = async (u, o) => {
+    const url = new URL(String(u)), ck = String(((o || {}).headers || {}).Cookie || '');
+    const pm = /^\/projects\/(3002\d)\/(plans|specs|addenda|details)\//.exec(url.pathname);
+    if (url.hostname === 'www.mrplanroom.com' && /session=auth-ok/.test(ck) && pm) { const P = PFILES[pm[1]] || { add: [] }, b = +pm[1] * 10;
+      if (pm[2] === 'plans') return resp(200, tab(row(b + 1, 'A1.01 Floor Plan.pdf') + row(b + 2, 'A2.01 Roof Plan.pdf')));
+      if (pm[2] === 'specs') return resp(200, tab(row(b + 3, 'Project Manual.pdf') + row(b + 4, 'Bid Form.pdf')));
+      if (pm[2] === 'addenda') return resp(200, tab(P.add.map(n => row(b + 10 + n, 'Addendum ' + n + ' - Revised Roof Plan.pdf')).join('')));
+      return resp(200, '<html><body><div class="project-name">P</div></body></html>'); }
+    return pf1(u, o);
+  };
+  BI._fetch = planFetch;
+  CLOCK = Date.parse('2026-12-08T16:00:00Z'); const now0 = BI._now; BI._now = () => CLOCK;
+  const L0 = arr(kv('gc_lead_inbox'));
+  const mk = (id, n, title, addr) => ({ id, title, status: 'imported', leadId: 'L-' + id, rev: 1, bidDue: '2026-12-28T14:00', address: addr || '', city: 'Memphis', state: 'TN', estimator: 'Estimator A', estimatorEmail: 'est1@grayco-cs.com', type: 'commercial', receivedAt: '2026-12-05T10:00:00Z', plansLinks: [{ url: 'https://www.mrplanroom.com/projects/' + n + '/details/p-' + n, label: 'Open on MR Plan Room' }] });
+  put('gc_lead_inbox_kv', 'gc_lead_inbox', L0.concat([mk('LI-rdy1', 30020, 'Northgate Clinic Reroof', '100 Main St'), mk('LI-rdy2', 30021, 'Southgate Depot', '5 Dock Rd'), mk('LI-rdy3', 30022, 'Westgate Library', '77 Oak Ave')]));
+  const readyAs = async who => (await call(who, 'GET', { ready: '1' })).j;
+  const n0 = POSTS.length;
+  await BI._test.planPickRun(['LI-rdy1'], { by: 'test', budgetMs: 60000 });
+  let est = await readyAs('est');
+  const d1 = arr(est.drafts).find(d => d.id === 'LI-rdy1');
+  const rdyPosts = () => POSTS.filter(p => p.pp.kind === 'ready' && /Northgate/.test(p.text));
+  ok('P1 plans in → ONE draft on ✅ Approvals: "📢 Ready to post: Northgate Clinic Reroof — 2 plans, 1 spec" (the bid form is not in it), prefilled (our due, subs one business day before, plan-room link)', d1 && d1.title === '📢 Ready to post: Northgate Clinic Reroof — 2 plans, 1 spec' && !d1.files.some(f => /Bid Form/.test(f.name)) && d1.body.ourDue === '2026-12-28' && d1.body.due === '2026-12-25' && d1.body.links[0].url === 'https://www.mrplanroom.com/projects/30020/details/p-30020' && d1.canPost, d1);
+  ok('P2 … told once the normal way: to the Owners and the bid’s estimator', rdyPosts().length === 1 && JSON.stringify(rdyPosts()[0].tags.slice().sort()) === JSON.stringify(['est1@grayco-cs.com', 'owner1@grayco-cs.com']), rdyPosts().map(p => [p.text, p.tags]));
+  PFILES[30020].add = [1];
+  await BI._test.planPickRun(['LI-rdy1'], { by: 'test', budgetMs: 60000 });
+  est = await readyAs('est');
+  ok('P3 a re-run (Addendum 1 came) updates the same draft — still one, no second alert', arr(est.drafts).filter(d => d.id === 'LI-rdy1').length === 1 && est.drafts.find(d => d.id === 'LI-rdy1').counts.addenda === 1 && rdyPosts().length === 1, est.drafts);
+  const o2 = await readyAs('office');
+  ok('P4 the office does not see an assigned bid’s draft; another estimator gets 403 / nothing', !arr(o2.drafts).some(d => d.id === 'LI-rdy1'));
+  const pr = await call('est', 'POST', {}, { op: 'ready.post', id: 'LI-rdy1' });
+  const jobs1 = Object.values(SP).filter(r => r.collection === 'jobs');
+  const job1 = jobs1[0] && jobs1[0].data, plans1 = arr((Object.values(SP).find(r => r.collection === 'plans') || {}).data && Object.values(SP).find(r => r.collection === 'plans').data.items);
+  ok('P5 📢 Post → bid-hub postjob: ONE bid job, linked to the lead, the plans / spec / addendum copied — never the bid form', pr.code === 200 && pr.j.mode === 'post' && jobs1.length === 1 && job1.crmLeadId === 'L-LI-rdy1' && job1.title === 'Northgate Clinic Reroof' && plans1.length === 4 && !plans1.some(f => /Bid Form/.test(f.name)) && !JSON.stringify(SPW).includes('Bid Form'), [pr.j, jobs1.length, plans1.map(f => f.name)]);
+  await BI._test.planPickRun(['LI-rdy1'], { by: 'test', budgetMs: 60000 });
+  est = await readyAs('est');
+  ok('P6 posted → off ✅ Approvals; a re-run with nothing new brings nothing back', !arr(est.drafts).some(d => d.id === 'LI-rdy1'), est.drafts);
+  PFILES[30020].add = [1, 2]; const nr = rdyPosts().length;
+  await BI._test.planPickRun(['LI-rdy1'], { by: 'test', budgetMs: 60000 });
+  est = await readyAs('est'); const d6 = arr(est.drafts).find(d => d.id === 'LI-rdy1');
+  ok('P7 the job is already posted → only the NEW addendum (1 file) as "📢 New for the bid portal", told once', d6 && d6.mode === 'addendum' && d6.files.length === 1 && /Addendum 2/.test(d6.files[0].name) && POSTS.filter(p => p.pp.kind === 'ready' && /New for the bid portal: Northgate/.test(p.text)).length === 1, d6);
+  const pa = await call('est', 'POST', {}, { op: 'ready.post', id: 'LI-rdy1' });
+  const job1b = Object.values(SP).filter(r => r.collection === 'jobs');
+  ok('P8 📢 Post → bid-hub addendum on that job (Addendum 2, its one file); never a second job', pa.code === 200 && pa.j.mode === 'addendum' && job1b.length === 1 && arr(job1b[0].data.addenda).length === 1 && job1b[0].data.addenda[0].num === 2 && job1b[0].data.addenda[0].files.length === 1, [pa.j, job1b.map(r => r.data.addenda)]);
+  /* ✕ Not for portal stays dismissed */
+  await BI._test.planPickRun(['LI-rdy2'], { by: 'test', budgetMs: 60000 });
+  const own = await readyAs('owner');
+  const dm = await call('owner', 'POST', {}, { op: 'ready.dismiss', id: 'LI-rdy2' });
+  PFILES[30021].add = [1]; const nd = POSTS.filter(p => p.pp.kind === 'ready' && /Southgate/.test(p.text)).length;
+  await BI._test.planPickRun(['LI-rdy2'], { by: 'test', budgetMs: 60000 });
+  const own2 = await readyAs('owner'), rec = kv('gc_portal_ready').drafts['LI-rdy2'];
+  ok('P9 ✕ Not for portal → dismissed and logged (by Owner 1); a later pull (Addendum 1) never brings it back, no alert', arr(own.drafts).some(d => d.id === 'LI-rdy2') && dm.code === 200 && !arr(own2.drafts).some(d => d.id === 'LI-rdy2') && rec.state === 'dismissed' && rec.dismissedBy === 'Owner 1' && POSTS.filter(p => p.pp.kind === 'ready' && /Southgate/.test(p.text)).length === nd, rec);
+  /* a job made on the bid site first (same title + street address) → no second post: the new files only, as an addendum */
+  SP['jobs/j_site1'] = { key: 'jobs/j_site1', collection: 'jobs', id: 'j_site1', job_id: 'j_site1', data: { id: 'j_site1', title: 'Westgate Library', address: '77 Oak Ave, Memphis, TN', status: 'open', crmFileRefs: [] } };
+  await BI._test.planPickRun(['LI-rdy3'], { by: 'test', budgetMs: 60000 });
+  const d9 = arr((await readyAs('est')).drafts).find(d => d.id === 'LI-rdy3');
+  ok('P10 the same job already on the bid portal (bsfill: title + street address) → an addendum draft for that job, never a second post', d9 && d9.mode === 'addendum' && d9.jobId === 'j_site1', d9);
+  /* ✏️ Review: posted through the 📢 Put on bid portal form (here: a job with only one of the pulled files) → done; the rest come back as an addendum draft */
+  put('gc_lead_inbox_kv', 'gc_lead_inbox', arr(kv('gc_lead_inbox')).concat([mk('LI-rdy4', 30023, 'Eastgate Fire Hall', '9 Pine St')]));
+  await BI._test.planPickRun(['LI-rdy4'], { by: 'test', budgetMs: 60000 });
+  const f4 = arr(kv(BI._test.ppKey('LI-rdy4')).files).filter(f => /A1\.01/.test(f.name))[0];
+  SP['jobs/j_form4'] = { key: 'jobs/j_form4', collection: 'jobs', id: 'j_form4', job_id: 'j_form4', data: { id: 'j_form4', title: 'Eastgate Fire Hall', status: 'open', crmLeadId: 'L-LI-rdy4', crmFileRefs: [f4.ref] } };
+  const dn = await call('est', 'POST', {}, { op: 'ready.done', id: 'LI-rdy4', jobId: 'j_form4' });
+  const d4 = arr((await readyAs('est')).drafts).find(d => d.id === 'LI-rdy4');
+  ok('P12 ✏️ Review → posted through the form → done; the pulled plans the form did not carry come back once as an addendum for that job', dn.code === 200 && d4 && d4.mode === 'addendum' && d4.jobId === 'j_form4' && d4.files.length === 2 && !d4.files.some(f => /A1\.01/.test(f.name)), [dn.j, d4]);
+  ok('P11 no password / login in any draft or bid job', !leaks(JSON.stringify(SP) + JSON.stringify(T.gc_lead_inbox_kv.gc_portal_ready || {})).length && !JSON.stringify(T.gc_lead_inbox_kv.gc_portal_ready || {}).includes(USER));
+  globalThis.fetch = g0; BI._now = now0; CLOCK = Date.parse('2026-12-08T16:00:00Z');
 }
 
 /* ── C (end). remove; no SQL ── */

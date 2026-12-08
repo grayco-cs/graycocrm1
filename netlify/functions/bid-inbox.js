@@ -1752,6 +1752,17 @@ async function ppAlerts(it, r, prev, sender){ const out = []; try { for (const e
 function ppSiteOf(it, E){ for (const u of arr(it && it.plansLinks).map(l => s(l && l.url)).concat(arr(it && it.gcs).map(g => s(g && g.link)))) { const st = PPL().siteFor(u, E); if (st) return st; } return null; }
 async function ppStore(id){ const v = await kvGet(ppKey(id)); return v && typeof v === 'object' ? v : { files: [], listed: [] }; }
 function ppCentralDay(ms){ try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(ms)); } catch (e) { return new Date(ms).toISOString().slice(0, 10); } }
+/* patch PPLOGIN: 📢 Ready to post (_lib/ppready.js) — one bid portal draft per lead once its plans are in; bid-hub's own postjob / addendum */
+function PPR(){ return require('./_lib/ppready.js'); }
+function ppReadyCtx(){
+  return { get: () => kvGet(PPR().KEY), cas: f => kvCas(PPR().KEY, f), files: async id => arr((await ppStore(id)).files), jobs: ppPortalJobs,
+    users: async () => { try { return arr(await (exports._test.ppUsers || (async () => arr((await require('./portal.js')._core.kvRead(['users'])).users)))()); } catch (e) { return []; } },
+    notify: ev => PPA().notify(ev), postjob: (w, b) => (exports._test.ppOps || require('./bid-hub.js')._ops).postjob(w, b), addendum: (w, b) => (exports._test.ppOps || require('./bid-hub.js')._ops).addendum(w, b),
+    copy: f => (exports._test.ppCopy || portalApi()._copyFile)(f), now: () => (exports._now ? exports._now() : Date.now()) };
+}
+/* ✏️ Review posted it through the 📢 Put on bid portal form → done; any pulled plan the form did not carry comes back as "📢 New for the bid portal" (addendum) */
+async function ppReadyDone(id, jobId, RR, X){ const r = await PPR().done(id, jobId, RR, X); if (r && r.ok && !r.unchanged) { try { const it = arr(await kvGet(KV)).find(x => x && x.id === id); if (it) r.after = (await PPR().refresh(it, X)).state; } catch (e) {} } return r; }
+async function ppReady(it, r){ if (!it || !arr(r && r.files).length || env('PLANPICK_READY_OFF') === '1') return null; try { return await PPR().refresh(it, ppReadyCtx()); } catch (e) { return { error: s(e && e.message).slice(0, 160) }; } }
 /* one result → the file list, the status, the owner's note, the item's summary */
 async function ppSave(itemId, r, by, extra){
   itemId = s(itemId); if (!itemId || !r) return null;
@@ -1781,6 +1792,7 @@ async function planPickRun(ids, opt){
     if (r.state === 'none') { out.states[id] = 'none'; continue; }
     await ppSave(id, r, deps.by, { title: s(it.title) });
     if (opt.alerts !== false) await ppAlerts(it, r, have, opt.sender);   /* patch PPLOGIN: 📐 Plans in / Addendum N / the plan room needs an Owner */
+    if (opt.ready !== false) { const rd = await ppReady(it, r); if (rd) { out.ready = out.ready || {}; out.ready[id] = rd.state || rd.error; } }   /* patch PPLOGIN: 📢 Ready to post */
     out.checked++; out.added += arr(r.files).length; out.states[id] = r.state;
   }
   return out;
@@ -1826,7 +1838,7 @@ function ppKnownLead(items, site, p){
 }
 async function ppPortalJobs(){
   if (exports._test && exports._test.ppJobs) return arr(await exports._test.ppJobs());
-  try { const r = await (exports._fetch || fetch)(sbUrl() + '/rest/v1/sp_rows?collection=eq.jobs&select=job_id,data&limit=2000', { headers: svcH() }); if (!r.ok) return null; return arr(await r.json()).map(x => Object.assign({ id: s(x && x.job_id) }, (x && x.data) || {})); } catch (e) { return null; }
+  try { const r = await sb('sp_rows?collection=eq.jobs&select=job_id,data&limit=2000'); if (!r.ok) return null; return arr(await r.json()).map(x => Object.assign({ id: s(x && x.job_id) }, (x && x.data) || {})); } catch (e) { return null; }
 }
 function ppOnPortal(jobs, rec, p){
   const pk = ppProjKey(p.url);
@@ -1937,6 +1949,8 @@ async function planPickApi(event, qs, C){
   const pp = (await kvGet(KV_PP)) || {};
   const R = await ppRole(who), can = ppCan(R); if (R.estimator && !who.admin && !who.office) who.estimator = true;   /* patch PPLOGIN (the people list's Estimator role too) */
   if (event.httpMethod === 'GET') {
+    if (qs.ready) { if (!(R.owner || R.exec || R.office || R.estimator)) return J(403, { error: 'Owners, executives, the office and estimators only.' }, C);   /* patch PPLOGIN: 📢 Ready to post */
+      try { return J(200, { ok: true, drafts: await PPR().list(Object.assign({}, R, { email: who.email, name: who.name }), ppReadyCtx()) }, C); } catch (e) { return J(500, { error: 'Could not read the drafts.' }, C); } }
     if (qs.admin) {
       if (!(who.admin || who.office || who.estimator || R.pm)) return J(403, { error: 'Owners, executives, the office, PMs and estimators only.' }, C);
       let log = []; if (can.change) { try { const L = await PPLG().load(); if (L.ok) log = PPLG().logOf(L.rec); } catch (e) {} }
@@ -1953,6 +1967,11 @@ async function planPickApi(event, qs, C){
   let b; try { b = JSON.parse(rawBody(event) || '{}'); } catch (e) { return J(400, { error: 'Not JSON.' }, C); }
   const op = s(b.op), by = s(who.name) || who.email;
   if (/^(login\.|room\.)/.test(op)) return ppLoginApi(op, b, who, R, can, C);   /* patch PPLOGIN */
+  if (/^ready\./.test(op)) {   /* patch PPLOGIN: 📢 Ready to post — 📢 Post / ✕ Not for portal / ✏️ Review posted */
+    const RR = Object.assign({}, R, { email: who.email, name: who.name }), id = s(b.id).slice(0, 100), X = ppReadyCtx();
+    const r = op === 'ready.post' ? await PPR().post(id, RR, X) : op === 'ready.dismiss' ? await PPR().dismiss(id, RR, X) : op === 'ready.done' ? await ppReadyDone(id, s(b.jobId).slice(0, 120), RR, X) : { code: 400, error: 'Unknown action.' };
+    return r && r.code ? J(r.code, { error: r.error }, C) : J(200, r || { ok: true }, C);
+  }
   if (op === 'check') {
     const id = s(b.id).slice(0, 100); let it = arr(await kvGet(KV)).find(x => x && x.id === id) || null, pseudo = null;
     if (!it && s(b.leadId) && /^https:\/\//.test(s(b.url))) { const pid = 'crm:' + s(b.leadId).slice(0, 80); it = { id: pid, title: s(b.title).slice(0, 200), plansLinks: [{ url: s(b.url) }] }; pseudo = { [pid]: it }; }

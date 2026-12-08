@@ -23,10 +23,14 @@ const SITES = () => [
   { key: 'RKA', name: 'RKA Plan Room', login: 'https://www.rkaplanroom.build/auth/login', set: true, src: 'env', userVar: 'PLANROOM_RKA_USER', passVar: 'PLANROOM_RKA_PASS' },
   { key: 'BARGE', name: 'Barge Design plan room', login: 'https://bidding.bargedesign.com/auth/login', set: false, src: '', userVar: 'PLANROOM_BARGE_USER', passVar: 'PLANROOM_BARGE_PASS' }];
 const POSTS = []; let ROLE = 'owner';
+const GONE = {}, READY = [{ id: 'LI-rdyui', state: 'open', mode: 'post', title: '📢 Ready to post: Lakeside Clinic Reroof — 3 plans, 1 spec', leadTitle: 'Lakeside Clinic Reroof', leadId: 'LPP1', jobId: '', bidDue: '2026-12-28T14:00',
+  counts: { plans: 3, specs: 1, addenda: 0 }, files: [], body: {}, updatedAt: new Date().toISOString(), canPost: true },
+  { id: 'LI-rdyui2', state: 'open', mode: 'post', title: '📢 Ready to post: Harbor Depot — 1 plan, 0 specs', leadTitle: 'Harbor Depot', leadId: 'LPP2', jobId: '', bidDue: '', counts: { plans: 1, specs: 0, addenda: 0 }, files: [], body: {}, updatedAt: new Date().toISOString(), canPost: true }];
 const CAN = () => ROLE === 'owner' ? { add: true, change: true, test: true, request: false } : { add: false, change: false, test: false, request: true };
 onFn('bid-inbox', async ({ query, body, method }) => {
   if (!query.planpick) return { ok: true, items: [], lite: true, leads: [] };
   if (method === 'GET') {
+    if (query.ready) return { ok: true, drafts: READY.filter(d => !GONE[d.id]) };
     if (query.admin) return { ok: true, sites: SITES(), can: CAN(), log: ROLE === 'owner' ? [{ at: '2026-12-08T15:00:00Z', op: 'added', key: 'MR', by: 'Office Manager' }] : [], notes: [], questions: [], leads: [] };
     return { ok: true, id: query.id, files: [], hidden: 0, listed: [], status: null, site: null, canCheck: ROLE === 'owner', notes: [], can: CAN(), addRoom: { known: false, key: '', name: 'bid.acme-repro.test plan room', login: 'https://bid.acme-repro.test/', host: 'bid.acme-repro.test' } };
   }
@@ -35,6 +39,8 @@ onFn('bid-inbox', async ({ query, body, method }) => {
   if (body.op === 'login.save') return { ok: true, key: body.key || 'ACME', was: 'added', site: { key: 'ACME', set: true, src: 'crm' }, pickup: { leads: 2, started: 2 } };
   if (body.op === 'login.remove') return { ok: true, key: body.key };
   if (body.op === 'room.request') return { ok: true, asked: true };
+  if (body.op === 'ready.post') { GONE[body.id] = 1; return { ok: true, mode: 'post', jobId: 'j_ui1', created: true, files: 4 }; }
+  if (body.op === 'ready.dismiss') { GONE[body.id] = 1; return { ok: true }; }
   return { ok: true };
 });
 const wait = async (c, f, arg, ms = 20000) => { const t0 = Date.now(); let v; while (Date.now() - t0 < ms) { v = await c.ev(f, arg).catch(() => null); if (v) return v; await sleep(300); } return v; };
@@ -94,13 +100,34 @@ const pre = await wait(C, () => { const f = document.querySelector('#gcppl-lead 
 ok('3b the form is filled in from the link: "bid.acme-repro.test plan room", https://bid.acme-repro.test/', !!pre && pre.name === 'bid.acme-repro.test plan room' && pre.url === 'https://bid.acme-repro.test/', pre);
 await typeIn(C, '#gcppl-lead form [name="url"]', 'https://plans.acme-repro.test/login'); await typeIn(C, '#gcppl-lead form [name="user"]', USER); await typeIn(C, '#gcppl-lead form [name="pass"]', PASS);
 const n3 = POSTS.length;
-await C.ev(() => document.querySelector('#gcppl-lead [data-gcppl="save"]').click()); await sleep(1500);
+await C.ev(() => document.querySelector('#gcppl-lead [data-gcppl="save"]').click());
+for (let i = 0; i < 40 && !POSTS.slice(n3).some(p => p.op === 'login.save'); i++) await sleep(250);   /* a busy machine: wait for the save, not a fixed time */
+await sleep(800);
 const sp3 = POSTS.slice(n3).find(p => p.op === 'login.save');
 ok('3c Save sends the plan room with the lead (its id and link) so its plans are fetched right away', !!sp3 && sp3.leadId === 'LPP1' && sp3.leadUrl === 'https://bid.acme-repro.test/p/77' && sp3.url === 'https://plans.acme-repro.test/login' && !sp3.key, sp3 && Object.assign({}, sp3, { pass: '…' }));
 ok('3d the password is nowhere in the page afterwards', await noPass(C));
 const W1 = await C.page().evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
 ok('3e no popups were used (no alert / confirm / prompt); no page errors', C.dialogs.length === 0 && C.errs.length === 0, { d: C.dialogs, e: C.errs.slice(0, 3) });
 await C.close();
+
+/* 5. ✅ Approvals: "📢 Ready to post" rows (🏗 Bid portal) — 📢 Post / ✕ Not for portal, no popup */
+{
+  const A = await computer(OWNER, { build: BUILD });
+  await signIn(A, OWNER, 15000); await sleep(5000);
+  await A.ev(() => { try { window._gcPPLogin.readyLoad(); } catch (e) {} }); await sleep(1500);
+  const rows = await wait(A, () => { const r = window._gcPPLogin && window._gcPPLogin.readyRows(); return r && r.length ? r.map(x => ({ key: x.key, src: x.src, title: x.title, a: x.approve && x.approve.l, e: x.edit && x.edit.l, d: x.doc && x.doc.l })) : null; });
+  ok('5a the drafts are ✅ Approvals rows under 🏗 Bid portal: "📢 Ready to post: Lakeside Clinic Reroof — 3 plans, 1 spec" with 📢 Post / ✏️ Review / ✕ Not for portal', !!rows && rows.length === 2 && rows[0].src === 'bp' && rows[0].title === '📢 Ready to post: Lakeside Clinic Reroof — 3 plans, 1 spec' && rows[0].a === '📢 Post' && rows[0].e === '✏️ Review' && rows[0].d === '✕ Not for portal', rows);
+  await A.ev(() => { try { window._setView('approvals'); } catch (e) {} }); await sleep(2500);
+  const seen = await wait(A, () => /Ready to post: Lakeside Clinic Reroof/.test(document.body.innerText || '') ? true : null, null, 12000);
+  ok('5b … shown on the ✅ Approvals page', !!seen);
+  const n5 = POSTS.length;
+  await A.ev(() => { const r = window._gcPPLogin.readyRows().find(x => /Lakeside/.test(x.title)); return r.approve.f(); }); await sleep(1500);
+  await A.ev(() => { const r = window._gcPPLogin.readyRows().find(x => /Harbor/.test(x.title)); return r.doc.f(); }); await sleep(1500);
+  const ops = POSTS.slice(n5).map(p => p.op + ':' + p.id);
+  ok('5c 📢 Post sends ready.post; ✕ Not for portal sends ready.dismiss; both rows leave the list', ops.includes('ready.post:LI-rdyui') && ops.includes('ready.dismiss:LI-rdyui2') && (await A.ev(() => window._gcPPLogin.readyRows().length)) === 0, ops);
+  ok('5d no popups, no page errors (Approvals)', A.dialogs.length === 0 && A.errs.length === 0, { d: A.dialogs, e: A.errs.slice(0, 3) });
+  await A.close();
+}
 
 /* 4. an estimator (phone width) — the server's answer ("can") decides the buttons; the harness's estimator account has no Leads view,
       so the phone run signs in as the Owner while the fake server answers as it does for an estimator */

@@ -272432,8 +272432,47 @@ function paintLead(){
   if (old.previousElementSibling !== card) card.parentNode.insertBefore(old, card.nextSibling);
 }
 
+/* ── 📢 Ready to post (✅ Approvals, under 🏗 Bid portal): the server's drafts (_lib/ppready.js) as rows — 📢 Post / ✏️ Review / ✕ Not for portal ── */
+var RDY = { v: null, t: 0, loading: false, busy: {} };
+function rdyLoad(force){
+  if (RDY.loading || (!force && Date.now() - RDY.t < 120000)) return;
+  RDY.loading = true; RDY.t = Date.now();
+  api('&ready=1').then(function(j){ RDY.loading = false; if (j && j.ok) { var was = JSON.stringify(RDY.v); RDY.v = arr(j.drafts); if (was !== JSON.stringify(RDY.v)) { try { if (W._gcApprovalsRefresh) W._gcApprovalsRefresh(); } catch (e) {} } } else if (!RDY.v) RDY.v = []; });
+}
+function rdyAct(op, d){
+  if (RDY.busy[d.id]) return RDY.busy[d.id];
+  toast(op === 'ready.post' ? '⏳ Putting “' + d.leadTitle + '” on the bid portal…' : '⏳ Saving…');
+  return (RDY.busy[d.id] = api('', { op: op, id: d.id }).then(function(j){ delete RDY.busy[d.id];
+    if (j.error) { toast(j.error, true); return j; }
+    toast(op === 'ready.dismiss' ? '✕ Not for the portal — ' + d.leadTitle : j.mode === 'addendum' ? '📎 Added to the bid job as Addendum ' + (j.addendum || '') : '📢 On the bid portal (🔒 private — invite subs from 🏗 Bid portal)' + (j.files ? ' · ' + j.files + ' file(s)' : ''));
+    RDY.v = arr(RDY.v).filter(function(x){ return x.id !== d.id; }); RDY.t = 0; rdyLoad(true);
+    try { if (W._gcApprovalsRefresh) W._gcApprovalsRefresh(); } catch (e) {}
+    return j; }));
+}
+function rdyReview(d){
+  var BP = W._gcBidPost;
+  if (!BP || !BP.open || !d.leadId) { try { location.hash = '#leads&lead=' + encodeURIComponent(d.leadId || ''); } catch (e) {} return; }
+  Promise.resolve(BP.open({ leadId: d.leadId })).then(function(){
+    var iv = RI.call(W, function(){ if (D.getElementById('gcbp-modal')) return; clearInterval(iv);
+      Promise.resolve(BP.jobs ? BP.jobs(true) : []).then(function(list){ var j = arr(list).filter(function(x){ return x && !x.deleted && s(x.crmLeadId) === s(d.leadId); })[0];
+        if (j) api('', { op: 'ready.done', id: d.id, jobId: j.id }).then(function(){ RDY.t = 0; rdyLoad(true); }); }); }, 1500);
+  }, warn);
+}
+function rdyRows(){
+  rdyLoad(false);
+  return arr(RDY.v).map(function(d){
+    var review = { l: '✏️ Review', f: function(){ rdyReview(d); } };
+    return { key: 'bp:ready:' + d.id, id: d.id, src: 'bp', group: 'bp', kind: 'bid_ready', kindL: d.mode === 'addendum' ? 'New for the bid portal' : 'Ready to post', icon: '📢', title: d.title,
+      pid: '', job: s(d.jobTitle || d.leadTitle), pm: '', step: 'admin', waits: 'an Owner or the bid’s estimator', since: Date.parse(d.updatedAt || d.createdAt) || 0, clock: '', amount: 0, mine: true, escalated: false,
+      chain: (d.mode === 'addendum' ? 'already on the bid portal — the new files go up as an addendum' : 'plans pulled from the plan room · bid forms stay staff only') + (d.bidDue ? ' · our bid due ' + s(d.bidDue).slice(0, 10) : ''),
+      approve: d.canPost ? { l: d.mode === 'addendum' ? '📢 Post addendum' : '📢 Post', f: function(){ return rdyAct('ready.post', d); } } : review,
+      edit: d.canPost && d.mode !== 'addendum' ? review : null, open: null, doc: { l: '✕ Not for portal', f: function(){ return rdyAct('ready.dismiss', d); } } };
+  });
+}
+W._gcApxExtra = arr(W._gcApxExtra); W._gcApxExtra.push(rdyRows);
+
 RI.call(W, function(){ if (D.hidden) return; try { paintAdm(); } catch (e) { warn(e); } try { paintLeads(); } catch (e) { warn(e); } try { paintLead(); } catch (e) { warn(e); } }, 1200);
-W._gcPPLogin = { state: function(){ return { list: !!LIST.v, sites: LIST.v && arr(LIST.v.sites).length, can: LIST.v && LIST.v.can, adm: !!D.getElementById('gcppl-adm'), leads: !!D.getElementById('gcppl-leads'), lead: !!D.getElementById('gcppl-lead'), form: UI.form }; }, load: function(){ return load(true); }, listHtml: listHtml, leadHtml: leadHtml, _ui: UI, _list: LIST };
+W._gcPPLogin = { ready: function(){ return arr(RDY.v); }, readyRows: rdyRows, readyLoad: function(){ RDY.t = 0; rdyLoad(true); }, state: function(){ return { list: !!LIST.v, sites: LIST.v && arr(LIST.v.sites).length, can: LIST.v && LIST.v.can, adm: !!D.getElementById('gcppl-adm'), leads: !!D.getElementById('gcppl-leads'), lead: !!D.getElementById('gcppl-lead'), form: UI.form }; }, load: function(){ return load(true); }, listHtml: listHtml, leadHtml: leadHtml, _ui: UI, _list: LIST };
 try { console.log('[GC] patch PPLOGIN: 📐 plan-room logins in the CRM (⚙ Admin settings / Leads → 📐 Plan rooms, ＋ Add this plan room) — _gcPPLogin.state()'); } catch (e) {}
 })(window);
 </script>
