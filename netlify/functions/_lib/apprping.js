@@ -208,6 +208,7 @@ async function run1(opts){
   const remindHour = (!quietNow || wkndOnly) && cN.hour === REMIND_H, remindDue = remindHour && Object.keys(st.seen).some(function(e){ return st.remind[e] !== cN.ymd; });
   if (!opts.force && sg && st.sig === sg && !anyPending && !sumDue && !remindDue && now - (Date.parse(st.at) || 0) < FULL_MS) { let mo = null; if (!quietNow) { try { mo = await SQ().flush({ now: now }); } catch (e) {} } return { ok: true, unchanged: true, morning: mo }; }
   const g = await gather(now), first = !st.at, iso = new Date(now).toISOString();
+  let OW = {}; try { OW = await SQ().owners(); } catch (e) { OW = {}; }   /* QUIET6: the Owner tier */
   const rep = { ok: true, first: first, people: 0, sent: [], held: [] };
   const live = {};
   const gapped = function(e){ const l = Date.parse(st.last[e]) || 0; return l <= now && now - l < GAP_MS; };
@@ -235,7 +236,8 @@ async function run1(opts){
       }
     }
     if (fresh.length && !reminded) {
-      const hold = (quietNow && !fresh.some(urgent)) ? 'quiet hours' : (gapped(e) ? 'bundling' : '');
+      const qE = quietNow || SQ().quietFor(now, QS, e, OW);   /* QUIET6: an employee's quiet starts at 6 PM (an Owner's at 9 PM) */
+      const hold = (qE && !fresh.some(urgent)) ? 'quiet hours' : (gapped(e) ? 'bundling' : '');
       if (hold) rep.held.push({ email: e, n: fresh.length, why: hold });
       else {
         const d = await deliver(e, fresh, g.base);

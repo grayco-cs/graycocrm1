@@ -43,7 +43,7 @@ const _D = {
     try { const r = await L().sb('gc_staff?select=email,name,role,active,profile,mkt_active'); if (r && r.ok) staff = arr(await r.json()); } catch (e) {}
     return { users: users, staff: staff };
   },
-  quiet: async function(ms){ const SQ = require('./staffquiet.js'); return SQ.quiet(ms, await SQ.settings()); },
+  quiet: async function(ms){ const SQ = require('./staffquiet.js'); return SQ.quiet(ms, await SQ.settings(), 'emp'); },   /* QUIET6: the Marketing Manager is an employee — quiet from 6 PM */
   optouts: function(){ return require('./smsalert.js')._D.optouts(); },
   sms: function(to10, body){ return require('./smsalert.js')._D.send(to10, body, undefined, 'staff'); },
   push: function(emails, payload, opts){ return require('./staffpush.js').send(emails, payload, opts); },

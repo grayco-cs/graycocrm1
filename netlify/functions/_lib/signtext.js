@@ -6,7 +6,7 @@
    staff_text_alerts switch, the staff quiet hours):
      "GrayCo: ✍️ Pat Sample signed the contract “Roof replacement” for Sample Roof — it's in the CRM. Contract $18,400.00. Open: …"
    WHEN (owner rule: no weekend notifications except emergencies):
-     · Monday–Friday outside the staff quiet hours (_lib/staffquiet.js, default 9 PM – 7 AM) → at once;
+     · Monday–Friday outside the staff quiet hours (_lib/staffquiet.js — QUIET6: from 6 PM for an employee PM, 9 PM for an Owner; to 7 AM) → at once;
      · a weekend (Saturday, Sunday) and Monday before 8 AM → held to Monday 8:00 AM Central;
      · a weekday night → held to the end of the quiet hours (7 AM) the next weekday — Friday night goes to Monday 8 AM.
    A held text waits in gc_kv "gc_sign_pm_texts" (one row per signature: status held → sent; rows are never removed — archive, never
@@ -27,7 +27,7 @@ const _deps = {
   notify: o => require('./smsalert.js').notify(o),
   kvListUpdate: (k, f) => core().kvListUpdate(k, f),
   kvListRead: async k => { const c = core(); const r = c.kvListRead ? await c.kvListRead(k) : null; return r ? r.list : []; },
-  quiet: async ms => { try { const SQ = require('./staffquiet.js'); return SQ.quiet(ms, await SQ.settings()); } catch (e) { return false; } }
+  quiet: async (ms, email) => { try { const SQ = require('./staffquiet.js'); return email ? SQ.quietFor(ms, await SQ.settings(), email, await SQ.owners()) : SQ.quiet(ms, await SQ.settings()); } catch (e) { return false; } }   /* QUIET6: by the PM's tier (an employee from 6 PM) */
 };
 
 /* Central wall clock */
@@ -39,16 +39,16 @@ function wall(ms){
   } catch (e) { const d = new Date(ms - 6 * 3600e3); return { wd: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][d.getUTCDay()], h: d.getUTCHours(), m: d.getUTCMinutes() }; }
 }
 /* may a PM "signed" text go now? a weekday, outside the quiet hours, and never Monday before 8 AM (the weekend's hold ends at 8) */
-async function okAt(ms){
+async function okAt(ms, email){
   const w = wall(ms);
   if (w.wd === 'Sat' || w.wd === 'Sun') return false;
   if (w.wd === 'Mon' && w.h < 8) return false;
-  return !(await _deps.quiet(ms));
+  return !(await _deps.quiet(ms, email));
 }
 /* the first moment from ms on when it may go (15-minute steps on the hour grid, at most 5 days ahead) */
-async function nextOk(ms){
+async function nextOk(ms, email){
   let t = Math.ceil(ms / 900e3) * 900e3;
-  for (let i = 0; i < 5 * 96; i++, t += 900e3) if (await okAt(t)) return t;
+  for (let i = 0; i < 5 * 96; i++, t += 900e3) if (await okAt(t, email)) return t;
   return t;
 }
 function textOf(o){
@@ -70,8 +70,8 @@ async function pmSigned(o){
   if (!s(o.id) || !s(o.pid)) return { skipped: 'bad request' };
   const now = _deps.now(), at = new Date(now).toISOString();
   const row = { id: 'sgt_' + s(o.id).replace(/[^A-Za-z0-9_.:-]/g, '').slice(0, 80), pid: s(o.pid), email: em, pmName: clip(o.pm.name, 60), text: textOf(o), at, status: 'held' };
-  const goNow = await okAt(now);
-  if (!goNow) row.dueAt = new Date(await nextOk(now)).toISOString();
+  const goNow = await okAt(now, em);
+  if (!goNow) row.dueAt = new Date(await nextOk(now, em)).toISOString();
   let fresh = false;
   const w = await _deps.kvListUpdate(KEY, function(l){
     if (l.some(x => s(x.id) === row.id)) { fresh = false; return null; }   /* one text per signature, ever */
