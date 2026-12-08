@@ -280,7 +280,7 @@ function liteItem(x){
   ['id', 'status', 'rev', 'title', 'source', 'sourceKind', 'type', 'origin', 'websiteLead', 'websiteForm', 'address', 'city', 'state', 'zip', 'bidDue', 'bidDueWas', 'preBid', 'preBidLocation', 'preBidMandatory',
    'bidNumber', 'gc', 'owner', 'scope', 'estValue', 'contact', 'pm', 'pmEmail', 'estimator', 'estimatorEmail', 'pid', 'leadId', 'hold', 'flag', 'addendumCount', 'needsReview', 'rawRef', 'portal',
    'bidRole', 'bidRoleWhy', 'dueToCompany', 'dueToContact', 'dueToEmail', 'dueToPhone', 'submitMethod', 'submitWhere', 'dueSnippet', 'receivedAt', 'updatedAt', 'importedAt', 'assignedBy', 'assignedAt',
-   'autoAssignedAt', 'leadExtra', 'alsoOn', 'questionsDue', 'planRoom'].forEach(k => { if (x[k] !== undefined && x[k] !== null && x[k] !== '') o[k] = x[k]; });
+   'autoAssignedAt', 'leadExtra', 'alsoOn', 'questionsDue', 'planRoom', 'planPick'].forEach(k => { if (x[k] !== undefined && x[k] !== null && x[k] !== '') o[k] = x[k]; });
   o.trades = arr(x.trades).slice(0, 40); o.notes = arr(x.notes).slice(-8);   /* patch BIDMERGE: 40 trades (was 12) */
   if (arr(x.gcs).length) o.gcs = arr(x.gcs).slice(0, 40);   /* patch BIDMERGE: every GC on the project */
   if (arr(x.history).length) o.history = arr(x.history).slice(-20);   /* patch BIDMERGE: the quiet "+1 GC" lines */
@@ -1343,7 +1343,8 @@ async function radiusGate(leads, settings){
     await kvCas(KV, v => { let items = arr(v); results.length = 0; recs.forEach(r => { const o = upsert(items, r); items = o.items; results.push({ action: o.action, id: o.id, title: r.title, sooner: o.sooner }); });   /* patch BIDMERGE: + sooner */ stored2 = items; return items; });
   } catch (e) { return { status: 503, body: { ok: false, error: 'GrayCo could not store this yet (' + (e && e.message) + ') — retry.' } }; }
   const after = await afterStore(results, stored2, { group: true });   /* one e-mail → one alert, listing every new lead it brought */
-  return { status: 200, body: { ok: true, leads: results, read: ai.ok, files: stored.length, skipped: mail.skipped, portal: after.portal, alerts: after.alerts, sooner: after.sooner } };   /* patch BIDMERGE: + sooner */
+  let plans = null; try { plans = await planPickMail(mail, results); } catch (e) { plans = { error: s(e && e.message).slice(0, 160) }; }   /* patch PLANPICK: a plan-room e-mail's plan links → the lead */
+  return { status: 200, body: { ok: true, leads: results, read: ai.ok, files: stored.length, skipped: mail.skipped, portal: after.portal, alerts: after.alerts, sooner: after.sooner, plans: plans || undefined } };   /* patch BIDMERGE: + sooner */
 }
 
 /* ── after the inbox changed: the bid portal draft and the admins' alert (LD2, LA) ─
@@ -1714,7 +1715,132 @@ async function planRoomAuto(added, opt){
     if (!(await prBudget('auto'))) { out.skipped++; out.why = 'hourly limit'; continue; }
     try { const r = await planRoomRun({ id: it.id, url: PRL().autoUrl(it) }, 'Plan room (automatic)', { budgetMs: 20000 }); if (r && r.ok) out.read++; } catch (e) { out.error = s(e && e.message); }
   }
+  /* patch PLANPICK: then the plans themselves, where GrayCo has a login for that plan room */
+  try { const E = k => env(k), ids = want.filter(x => { const so = ppSiteOf(x, E); return so && PPL().credsOf(so, E); }).map(x => x.id); if (ids.length) out.plans = await planPickRun(ids, { by: 'Plan pickup (new lead)', budgetMs: 300000 }); } catch (e) { out.plansError = s(e && e.message); }
   return out;
+}
+
+/* ── patch PLANPICK: 📐 plans from the plan rooms (_lib/planpick.js) ──────────────────────────────────────────────────
+   Owner (12/8): the plans (drawings, specs, addenda) of a bid lead from MR / A2H / other plan rooms, without adding them by hand:
+   GrayCo's OWN plan-room login (Netlify env PLANROOM_<KEY>_USER / _PASS only) and forwarded plan-room e-mails. Bid forms come too,
+   STAFF ONLY (vis 'staff', category 'bidform'). Stored: the files in crm-files (storeFile), their list in gc_planpick_f_<item id>,
+   the per-lead status / owner notes / lead questions in gc_planpick, a small summary on the item (item.planPick) for the CRM.
+   When: a new plan-room lead (after the 📐 plan room read), the nightly run (planpick-scheduled.js, ~3:40 AM Central) for open
+   bids until the bid due date passes, a person's 🔄 Check for new plans, and a plan-room e-mail to bids@. PLANPICK_OFF=1 = off. */
+const KV_PP = 'gc_planpick';
+function PPL(){ return require('./_lib/planpick.js'); }
+function ppKey(id){ return 'gc_planpick_f_' + s(id).replace(/[^A-Za-z0-9_.:-]/g, '_').slice(0, 90); }
+function ppDeps(extra){ return Object.assign({ fetch: exports._fetch || fetch, env: k => env(k), now: exports._now, storeFile: exports._storeFile || storeFile, sleep: exports._sleep, pauseMs: exports._ppPauseMs }, extra || {}); }
+function ppSiteOf(it, E){ for (const u of arr(it && it.plansLinks).map(l => s(l && l.url)).concat(arr(it && it.gcs).map(g => s(g && g.link)))) { const st = PPL().siteFor(u, E); if (st) return st; } return null; }
+async function ppStore(id){ const v = await kvGet(ppKey(id)); return v && typeof v === 'object' ? v : { files: [], listed: [] }; }
+function ppCentralDay(ms){ try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(ms)); } catch (e) { return new Date(ms).toISOString().slice(0, 10); } }
+/* one result → the file list, the status, the owner's note, the item's summary */
+async function ppSave(itemId, r, by, extra){
+  itemId = s(itemId); if (!itemId || !r) return null;
+  let files = [];
+  await kvCas(ppKey(itemId), v => { v = v && typeof v === 'object' ? v : {}; const have = arr(v.files);
+    arr(r.files).forEach(f => { if (!have.some(h => (f.hash && h.hash === f.hash) || (f.remote && h.remote === f.remote && !f.linkOnly))) have.push(f); });
+    v.files = have.slice(-800);
+    if (arr(r.listed).length || r.state === 'ok') { const keep = {}; v.listed = arr(r.listed).concat(arr(v.listed)).filter(x => { const k = low(x && x.name) + '|' + low(x && x.section); if (!x || keep[k] || v.files.some(f => low(f.name) === low(x.name))) return false; keep[k] = 1; return true; }).slice(0, 300); }
+    files = v.files; return v; });
+  const st = { state: s(r.state), msg: s(r.msg).slice(0, 300), site: s(r.site), siteKey: s(r.siteKey), at: nowIso(), by: s(by), added: arr(r.files).length, n: files.filter(f => !f.linkOnly).length, forms: files.filter(f => PPL().isStaffOnly(f)).length, addenda: files.reduce((m, f) => Math.max(m, +f.addendum || 0), 0), url: s(r.url), via: s(extra && extra.via) };
+  await kvCas(KV_PP, v => { v = v && typeof v === 'object' ? v : {}; v.leads = v.leads && typeof v.leads === 'object' ? v.leads : {}; v.leads[itemId] = st;
+    const ks = Object.keys(v.leads).sort((a, b) => s(v.leads[b].at).localeCompare(s(v.leads[a].at))); ks.slice(1500).forEach(k => { delete v.leads[k]; });
+    if (r.ownerNote) { v.notes = arr(v.notes); const k = r.ownerNote.siteKey + '|' + s(r.ownerNote.url); if (!v.notes.some(n => n.key === k && n.state === 'open')) v.notes.push(Object.assign({ id: 'ppn' + Date.now().toString(36) + crypto.randomBytes(2).toString('hex'), key: k, itemId, title: s(extra && extra.title).slice(0, 160), at: nowIso(), state: 'open' }, r.ownerNote)); v.notes = v.notes.slice(-100); }
+    return v; });
+  if (!/^crm:/.test(itemId)) { try { await kvCas(KV, v => { const list = arr(v); const x = list.find(y => y && y.id === itemId); if (!x) return undefined; x.planPick = { state: st.state, msg: st.msg, site: st.site, n: st.n, forms: st.forms, addenda: st.addenda, at: st.at }; return list; }); } catch (e) {} }
+  return st;
+}
+/* the leads with a plan room the CRM can sign in to: pickup, one site session per run */
+async function planPickRun(ids, opt){
+  opt = opt || {}; if (env('PLANPICK_OFF') === '1') return { off: true };
+  const items = arr(await kvGet(KV)), out = { checked: 0, added: 0, states: {} }, deps = ppDeps({ budgetMs: opt.budgetMs || 600000, by: s(opt.by) || 'Plan pickup' }); deps.sessions = {};
+  for (const id of arr(ids).map(s).slice(0, 40)) {
+    let it = items.find(x => x && x.id === id) || (opt.pseudo && opt.pseudo[id]);
+    if (!it) continue;
+    const have = arr((await ppStore(id)).files);
+    const r = await PPL().pickup(it, Object.assign(deps, { have, url: opt.url || undefined }));
+    if (r.state === 'none') { out.states[id] = 'none'; continue; }
+    await ppSave(id, r, deps.by, { title: s(it.title) });
+    out.checked++; out.added += arr(r.files).length; out.states[id] = r.state;
+  }
+  return out;
+}
+/* the nightly look for new addenda: open bids, bid date not passed, a plan room with a login */
+async function planPickNightly(opt){
+  opt = opt || {}; if (env('PLANPICK_OFF') === '1') return { off: true };
+  const now = exports._now ? exports._now() : Date.now(), today = ppCentralDay(now), E = k => env(k);
+  const items = arr(await kvGet(KV)).filter(x => x && x.id && !x.stub && /^(new|imported)$/.test(s(x.status)));
+  const due = items.filter(x => { const d = s(x.bidDue).slice(0, 10); if (/^\d{4}-\d{2}-\d{2}$/.test(d)) return d >= today; return now - Date.parse(s(x.receivedAt) || 0) < 45 * 864e5; })
+    .filter(x => { const so = ppSiteOf(x, E); return so && PPL().credsOf(so, E); })
+    .slice(0, +env('PLANPICK_NIGHTLY_MAX') || 25);
+  const r = await planPickRun(due.map(x => x.id), { by: 'Plan pickup (nightly)', budgetMs: opt.budgetMs || 780000 });
+  return Object.assign({ open: due.length }, r);
+}
+/* a plan-room e-mail to bids@ → its plan links onto the matching lead, or a question */
+async function planPickMail(mail, results){
+  if (env('PLANPICK_OFF') === '1' || !PPL().isPlanMail(mail)) return null;
+  const items = arr(await kvGet(KV)), ref = PPL().refOf(mail), own = arr(results).map(r => r && r.id).filter(Boolean);
+  const m = PPL().matchLead(items, ref, { normTitle, ownItemId: own.length === 1 ? own[0] : '' });
+  const links = PPL().mailLinks(mail);
+  if (!m.item) {
+    const q = { id: 'ppq' + Date.now().toString(36) + crypto.randomBytes(2).toString('hex'), at: nowIso(), subject: s(mail.subject).slice(0, 200), from: low(mail.from && mail.from.email), links: links.slice(0, 15), ref: { projects: ref.projects, bidNumber: ref.bidNumber, title: ref.title }, candidates: arr(m.candidates), state: 'open' };
+    await kvCas(KV_PP, v => { v = v && typeof v === 'object' ? v : {}; v.questions = arr(v.questions).concat([q]).slice(-100); return v; });
+    try { await require('./portal.js')._core.officeTodo('planpick_' + q.id, '📐 Which lead are these plans for? ' + q.subject.slice(0, 120), 'A plan-room e-mail with plan links reached bids@, and the CRM is not sure which lead it belongs to' + (q.candidates.length ? ' (maybe: ' + q.candidates.map(c => c.title).join(' · ') + ')' : '') + '. Pick the lead in ⚙ Admin settings → 📐 Plan rooms → Questions (office / estimator); the plans are fetched then.'); } catch (e) {}
+    return { question: q.id, candidates: q.candidates.length };
+  }
+  const have = arr((await ppStore(m.item.id)).files);
+  const r = await PPL().fromMail(mail, m.item, ppDeps({ have, by: 'Plan pickup (e-mail)', budgetMs: 600000 }));
+  const st = await ppSave(m.item.id, Object.assign({ site: '', siteKey: '' }, r), 'Plan pickup (e-mail)', { title: s(m.item.title), via: 'e-mail' });
+  return { itemId: m.item.id, how: m.how, added: arr(r.files).length, state: st && st.state };
+}
+async function ppWho(who){ const w = Object.assign({}, who); if (!w.admin && !w.office) w.estimator = await isEstimator(w.email); return w; }
+function ppMayCheck(w, it){ return !!(w.admin || w.office || (it && low(it.estimatorEmail) === low(w.email)) || (w.estimator && !(it && s(it.estimatorEmail)))); }
+async function planPickApi(event, qs, C){
+  const who0 = await (exports._test.staffAuth || staffAuth)(event); if (!who0.ok) return J(who0.code, { error: who0.error }, C);
+  if (!dbReady()) return J(500, { error: 'Supabase is not configured on Netlify.' }, C);
+  const who = await ppWho(who0), P = PPL(), E = k => env(k);
+  const pp = (await kvGet(KV_PP)) || {};
+  if (event.httpMethod === 'GET') {
+    if (qs.admin) {
+      if (!(who.admin || who.office || who.estimator)) return J(403, { error: 'Owners, the office and estimators only.' }, C);
+      return J(200, { ok: true, sites: P.status(E), notes: who.admin ? arr(pp.notes).filter(n => n.state === 'open') : [], questions: arr(pp.questions).filter(q => q.state === 'open'), leads: Object.keys(pp.leads || {}).slice(0, 200).map(k => Object.assign({ id: k }, pp.leads[k])) }, C);
+    }
+    const id = s(qs.id).slice(0, 100); if (!id) return J(400, { error: 'Which lead?' }, C);
+    const it = arr(await kvGet(KV)).find(x => x && x.id === id) || null, st = await ppStore(id);
+    const so = it ? ppSiteOf(it, E) : (s(qs.url) ? P.siteFor(s(qs.url), E) : null);
+    return J(200, { ok: true, id, files: P.visibleFiles(st.files, who, it), hidden: arr(st.files).length - P.visibleFiles(st.files, who, it).length, listed: arr(st.listed).slice(0, 200), status: (pp.leads || {})[id] || null,
+      site: so ? { key: so.key, name: so.name, userVar: so.userVar, passVar: so.passVar, set: !!P.credsOf(so, E) } : null, canCheck: ppMayCheck(who, it), notes: who.admin ? arr(pp.notes).filter(n => n.state === 'open' && n.itemId === id) : [] }, C);
+  }
+  let b; try { b = JSON.parse(rawBody(event) || '{}'); } catch (e) { return J(400, { error: 'Not JSON.' }, C); }
+  const op = s(b.op), by = s(who.name) || who.email;
+  if (op === 'check') {
+    const id = s(b.id).slice(0, 100); let it = arr(await kvGet(KV)).find(x => x && x.id === id) || null, pseudo = null;
+    if (!it && s(b.leadId) && /^https:\/\//.test(s(b.url))) { const pid = 'crm:' + s(b.leadId).slice(0, 80); it = { id: pid, title: s(b.title).slice(0, 200), plansLinks: [{ url: s(b.url) }] }; pseudo = { [pid]: it }; }
+    if (!it) return J(404, { error: 'No Lead Inbox record for this lead (and no plan room link given).' }, C);
+    if (!ppMayCheck(who, it)) return J(403, { error: 'Owners, the office and the bid’s estimator check for new plans.' }, C);
+    if (!(await prBudget('hand'))) return J(429, { error: 'Plan rooms were opened 60 times in the last hour — try again in a while.' }, C);
+    if (b.inline !== true && !pseudo && await handOff(JSON.stringify({ type: 'planpick.run', ids: [it.id], by }))) { await ppSave(it.id, { state: 'running', msg: '⏳ Checking the plan room…', site: s(((pp.leads || {})[it.id] || {}).site) }, by); return J(202, { ok: true, started: true, id: it.id }, C); }
+    const r = await planPickRun([it.id], { by, budgetMs: 20000, pseudo });
+    return J(200, { ok: true, result: r, status: ((await kvGet(KV_PP)) || {}).leads ? ((await kvGet(KV_PP)).leads || {})[it.id] : null }, C);
+  }
+  if (op === 'answer') {
+    if (!(who.admin || who.office || who.estimator)) return J(403, { error: 'The office or an estimator picks the lead.' }, C);
+    const q = arr(pp.questions).find(x => x && x.id === s(b.qid)); if (!q || q.state !== 'open') return J(404, { error: 'That question is answered already.' }, C);
+    const it = s(b.itemId) ? arr(await kvGet(KV)).find(x => x && x.id === s(b.itemId)) : null;
+    await kvCas(KV_PP, v => { v = v && typeof v === 'object' ? v : {}; const x = arr(v.questions).find(y => y && y.id === q.id); if (!x) return undefined; x.state = it ? 'answered' : 'dismissed'; x.itemId = it ? it.id : ''; x.by = by; x.answeredAt = nowIso(); return v; });
+    if (!it) return J(200, { ok: true, dismissed: true }, C);
+    const mail = { subject: q.subject, text: '', html: arr(q.links).map(l => '<a href="' + s(l.url).replace(/"/g, '&quot;') + '">' + s(l.text).replace(/[<>]/g, '') + '</a>').join(' ') };
+    const r = await PPL().fromMail(mail, it, ppDeps({ have: arr((await ppStore(it.id)).files), by: by + ' (e-mail answer)', budgetMs: 20000 }));
+    const st = await ppSave(it.id, r, by, { title: s(it.title), via: 'e-mail' });
+    return J(200, { ok: true, added: arr(r.files).length, status: st }, C);
+  }
+  if (op === 'note') {
+    if (!who.admin) return J(403, { error: 'Owners only.' }, C);
+    let hit = null; await kvCas(KV_PP, v => { v = v && typeof v === 'object' ? v : {}; const n = arr(v.notes).find(x => x && x.id === s(b.id)); if (!n) return undefined; n.state = b.done ? 'done' : 'dismissed'; n.by = by; n.doneAt = nowIso(); hit = n; return v; });
+    return hit ? J(200, { ok: true, note: hit }, C) : J(404, { error: 'No such note.' }, C);
+  }
+  return J(400, { error: 'Unknown action.' }, C);
 }
 
 /* ── staff sign-in (same check as every CRM function) ──────────────────────── */
@@ -2205,6 +2331,7 @@ exports.handler = async function(event){
   /* patch PLANROOM: 📐 plan room details — GET ?planroom=1&key=item:<id>|lead:<id>|job:<id> (the last read) ·
      POST ?planroom=1 { op: 'read', id | leadId | jobId(s), url?, text?, file?: { name, data (base64 PDF) } } · { op: 'save', …, fields, checklist } ·
      { op: 'check', url } (public or sign-in only, nothing fetched). Staff only. */
+  if (qs.planpick && (event.httpMethod === 'GET' || event.httpMethod === 'POST')) return planPickApi(event, qs, C);   /* patch PLANPICK: 📐 Plans */
   if (qs.planroom && (event.httpMethod === 'GET' || event.httpMethod === 'POST')) {
     const who = await (exports._test.staffAuth || staffAuth)(event); if (!who.ok) return J(who.code, { error: who.error }, C);
     if (!dbReady()) return J(500, { error: 'Supabase is not configured on Netlify.' }, C);
@@ -2349,6 +2476,8 @@ exports.backgroundHandler = async function(event){
   if (evt && evt.type === 'subbid.read') { try { const out = await require('./_lib/emailbidread.js').drain(arr(evt.ids), { kvGet, kvCas, KEY: KV_SUBBIDS, force: evt.force === true, by: s(evt.by) }); console.log('[bid-inbox] ' + JSON.stringify({ subBidRead: out.map(o => o.status || 'skipped') })); return J(200, { ok: true }); } catch (e) { console.error('[bid-inbox] e-mailed bid file read failed: ' + s(e && e.message)); return J(500, { error: 'read failed' }); } }   /* patch MAILQUOTE */
   if (evt && evt.type === 'planroom.auto') { try { const ids = arr(evt.ids).map(s).slice(0, 5), items = arr(await kvGet(KV)).filter(x => x && ids.indexOf(x.id) >= 0); const r = await planRoomAuto(items, { inline: true }); console.log('[bid-inbox] ' + JSON.stringify({ planRoomAuto: r })); return J(200, r); } catch (e) { console.error('[bid-inbox] plan room auto read failed: ' + s(e && e.message)); return J(500, { error: 'plan room auto read failed' }); } }   /* patch PLANROOM */
   if (evt && evt.type === 'planroom.read') { try { const r = await planRoomRun(evt.b || {}, s(evt.by) || 'staff', { budgetMs: 120000 }); if (!r.ok) await prRemember([prKey(evt.b || {})], { state: 'error', why: s(r.error) }); console.log('[bid-inbox] ' + JSON.stringify({ planRoom: prKey(evt.b || {}), ok: !!r.ok })); return J(200, { ok: !!r.ok }); } catch (e) { await prRemember([prKey(evt.b || {})], { state: 'error', why: s(e && e.message).slice(0, 160) }); console.error('[bid-inbox] plan room read failed: ' + s(e && e.message)); return J(500, { error: 'plan room read failed' }); } }   /* patch PLANROOM */
+  if (evt && evt.type === 'planpick.run') { try { const r = await planPickRun(arr(evt.ids).map(s).slice(0, 40), { by: s(evt.by) || 'Plan pickup', budgetMs: 780000 }); console.log('[bid-inbox] ' + JSON.stringify({ planPick: r.states, added: r.added })); return J(200, r); } catch (e) { console.error('[bid-inbox] plan pickup failed: ' + s(e && e.message).slice(0, 160)); return J(500, { error: 'plan pickup failed' }); } }   /* patch PLANPICK */
+  if (evt && evt.type === 'planpick.nightly') { try { const r = await planPickNightly({ budgetMs: 780000 }); console.log('[bid-inbox] ' + JSON.stringify({ planPickNightly: { open: r.open, checked: r.checked, added: r.added } })); return J(200, r); } catch (e) { console.error('[bid-inbox] nightly plan pickup failed: ' + s(e && e.message).slice(0, 160)); return J(500, { error: 'nightly plan pickup failed' }); } }   /* patch PLANPICK */
   if (evt && evt.type === 'watch.run') { try { const out = await require('./bid-watch.js').runAll({ only: s(evt.source), by: s(evt.by) }); console.log('[bid-inbox] ' + JSON.stringify({ inbox: 'bid watcher', source: s(evt.source) || 'all', ok: !!(out && out.ok !== false) })); return J(200, out); } catch (e) { console.error('[bid-inbox] watcher failed: ' + (e && e.message)); return J(500, { error: 'watcher failed' }); } }
   const t0 = Date.now(), r = await processEvent(evt, { rerun: !!(evt && evt.rerun) });
   (r.status >= 500 ? console.error : console.log)(logLine(evt, r, Date.now() - t0));   /* patch MAILFIX: ONE line per e-mail, always — the outcome and why */
@@ -2366,3 +2495,5 @@ exports._test.processEvent = processEvent;
 exports._test.planRoomRun = planRoomRun; exports._test.planRoomAuto = planRoomAuto; exports._test.prBudget = prBudget; exports._test.KV_PR = KV_PR;   /* patch PLANROOM */
 exports._test.outcomeOf = outcomeOf; exports._test.logLine = logLine; exports._test.KV_RECV = KV_RECV;   /* patch MAILFIX */
 exports._test.estimateMail = estimateMail; exports._test.forEstimates = forEstimates;   /* patch ESTIN: tests */   /* patch MAILC: tests */
+exports._test.planPickRun = planPickRun; exports._test.planPickNightly = planPickNightly; exports._test.planPickMail = planPickMail; exports._test.KV_PP = KV_PP; exports._test.ppKey = ppKey;   /* patch PLANPICK */
+exports._lib.planPickNightly = planPickNightly;

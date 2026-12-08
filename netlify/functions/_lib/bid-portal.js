@@ -176,7 +176,7 @@ function make(d){
       const known = {}; have.concat(haveSpecs).forEach(x => { if (x && x.fileRef) known[x.fileRef.replace(/^.*\/([0-9a-f]{8,24})-.*$/, '$1')] = 1; });
       const copied = [], failed = [];
       for (const f of arr(item.files)) {
-        if (!f || !f.ref || f.kind === 'email') continue;
+        if (!f || !f.ref || f.kind === 'email' || f.vis === 'staff' || String(f.category || '').toLowerCase() === 'bidform') continue;   /* patch PLANPICK: staff-only bid forms are never copied to the bid portal */
         const key = s(f.hash || '').slice(0, 24); if (key && known[key]) continue;
         const c = await copyFile(f); if (!c) continue;
         if (c.fileRef) { copied.push(c); known[key] = 1; } else failed.push(c);

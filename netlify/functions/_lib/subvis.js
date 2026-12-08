@@ -48,6 +48,7 @@ function planSetLink(item){
 }
 function visible(item, kind){
   if (!item || typeof item !== 'object') return false;
+  if (item.vis === 'staff' || String(item.category || '').toLowerCase() === 'bidform') return false;   /* patch PLANPICK: staff-only bid forms never reach a sub */
   if (kind === 'link') return item.subsVisible !== false && planSetLink(item);   /* patch NOLINKS (owner 11/24): no tick opens a plan room / solicitation link to subs (a 'hidden' tick still hides) */
   if (item.subsVisible === true) return true;
   if (item.subsVisible === false) return false;

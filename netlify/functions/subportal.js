@@ -125,7 +125,7 @@ function subPlans(items, job){
   return arr(items).filter(function(f){
     const m = meta.find(function(x){ return s(x.name) === s(f.name); });
     const flag = m && typeof m.subsVisible === 'boolean' ? m.subsVisible : f.subsVisible;
-    return SV().visible(Object.assign({}, f, { subsVisible: flag, category: s(f.category) || s(m && m.category) }), 'plan');
+    return SV().visible(Object.assign({}, f, { subsVisible: flag, category: s(f.category) || s(m && m.category), vis: s(f.vis) || s(m && m.vis) }), 'plan');   /* patch PLANPICK: + vis 'staff' (bid forms) */
   });
 }
 // What a subcontractor may change on their own profile. Never role, approval, e-mail or the CRM link.
