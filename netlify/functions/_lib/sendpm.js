@@ -146,7 +146,7 @@ async function send(d, who){
 
   /* the other "assigned" paths: told it was sent (no second text / "Assigned to you" for this lead and person) */
   try { await A._D.kvCas(A.SKEY, v => { const st = obj(v); st.lsaPmTx = Object.assign({}, obj(st.lsaPmTx)); [inboxId, crmId].filter(Boolean).forEach(k => { st.lsaPmTx[k] = { pm: em, at, via: 'sendpm' }; }); return st; }); } catch (e) {}
-  try { await A._D.kvCas('gc_lead_inbox_alerts', v => { const st = obj(v); st.assigned = Object.assign({}, obj(st.assigned)); st.assigned[crmId + '|' + em] = at; return st; }); } catch (e) {}
+  try { await A._D.kvCas('gc_lead_inbox_alerts', v => { const st = obj(v); st.assigned = Object.assign({}, obj(st.assigned)); st.assigned[crmId + '|' + em] = at; st.asgText = Object.assign({}, obj(st.asgText)); st.asgText[crmId] = { e: em, at, texted: true, via: 'sendpm' }; return st; }); } catch (e) {}   /* ASGTEXT: its own text — not a second one */
 
   /* the text */
   const cell = await A.cellOf(em), noCell = !cell;

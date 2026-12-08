@@ -1760,7 +1760,7 @@ function applyAct(items, b, who){
   let it = items.find(x => x && x.id === id);
   if (!it) return { err: 'no such lead in the inbox' };
   if (op === 'imported') { if (it.status === 'new') it.status = 'imported'; it.leadId = s(b.leadId) || it.leadId; it.importedAt = it.importedAt || t; it.importedRev = it.rev; }
-  else if (op === 'assigned') { if (it.status === 'new') it.status = 'imported'; if (s(b.as) === 'estimator') { it.estimator = s(b.pm).slice(0, 80); it.estimatorEmail = low(b.email).slice(0, 120); if (it.pm && low(it.pm) === low(it.estimator)) { it.pm = ''; it.pmEmail = ''; } } else it.pm = s(b.pm).slice(0, 80); it.assignedBy = who.email; it.assignedAt = t; if (it.hold && it.hold.state === 'held') it.hold = Object.assign({}, it.hold, { state: low(b.pm) === low(it.hold.name) ? 'approved' : 'manual', doneAt: t, doneBy: who.email }); }   /* patch LEADHOLD */   /* patch BIDROLE: on a bid the pick is the estimator */
+  else if (op === 'assigned') { if (it.status === 'new') it.status = 'imported'; if (s(b.as) === 'estimator') { it.estimator = s(b.pm).slice(0, 80); it.estimatorEmail = low(b.email).slice(0, 120); if (it.pm && low(it.pm) === low(it.estimator)) { it.pm = ''; it.pmEmail = ''; } } else it.pm = s(b.pm).slice(0, 80); it.assignedBy = who.email; it.assignedAt = t; if (it.hold && it.hold.state === 'held') it.hold = Object.assign({}, it.hold, { state: low(b.pm) === low(it.hold.name) ? 'approved' : 'released by assignment', to: s(b.pm).slice(0, 80), doneAt: t, doneBy: who.email }); }   /* ASGTEXT: a person picked someone else — the hold ends, released by that assignment */   /* patch LEADHOLD */   /* patch BIDROLE: on a bid the pick is the estimator */
   else if (op === 'job') { it.pid = s(b.pid); it.jobAt = t; if (it.status === 'new') it.status = 'imported'; }
   else if (op === 'dismissed') { it.status = 'dismissed'; it.reason = s(b.reason).slice(0, 300) || 'Not interested'; it.by = who.email; it.dismissedAt = t; }
   else if (op === 'merged') {
@@ -2233,7 +2233,14 @@ exports.handler = async function(event){
     const who = await staffAuth(event); if (!who.ok) return J(who.code, { error: who.error }, C);
     let b; try { b = JSON.parse(rawBody(event) || '{}'); } catch (e) { return J(400, { error: 'Not JSON.' }, C); }
     const lead = b && b.lead; if (!lead || !s(lead.id)) return J(400, { error: 'No lead.' }, C);
-    try { const r = await alertsApi().notifyAssigned(lead, { by: who.email, byName: who.name }); return J(200, Object.assign({ ok: true }, r), C); } catch (e) { return J(503, { error: s(e && e.message) }, C); }
+    /* ASGTEXT: a person's own assignment (b.manual): the Lead Inbox item's hold ends ("released by assignment", who / when), and the assignee is texted */
+    const manual = b.manual === true && !/^auto\b/i.test(s(lead.assignedBy));
+    if (manual && s(lead.inboxId)) { try { await kvCas(KV, v => { const list = arr(v); const x = list.find(y => y && y.id === s(lead.inboxId)); if (!x || !x.hold || x.hold.state !== 'held') return undefined;
+      const est = !!s(lead.estimator) && !s(lead.pm), nm = s(est ? lead.estimator : lead.pm).slice(0, 80), at = nowIso(); if (!nm) return undefined;
+      if (!x.pm && !x.estimator) { if (est) { x.estimator = nm; x.estimatorEmail = low(lead.estimatorEmail).slice(0, 120); } else { x.pm = nm; x.pmEmail = low(lead.pmEmail).slice(0, 120); } x.assignedBy = s(lead.assignedBy) || who.email; x.assignedAt = s(lead.assignedAt) || at; }
+      x.hold = Object.assign({}, x.hold, { state: 'released by assignment', to: nm, doneAt: at, doneBy: s(who.name) || who.email }); if (x.status === 'new') x.status = 'imported';
+      x.rev = (x.rev || 1) + 1; x.updatedAt = at; return list; }); } catch (e) {} }
+    try { const r = await alertsApi().notifyAssigned(lead, { by: who.email, byName: who.name, manual }); return J(200, Object.assign({ ok: true }, r), C); } catch (e) { return J(503, { error: s(e && e.message) }, C); }
   }
   if (qs.act || qs.settings || qs.watch || qs.boards || qs.testread) {
     const who = await staffAuth(event); if (!who.ok) return J(who.code, { error: who.error }, C);

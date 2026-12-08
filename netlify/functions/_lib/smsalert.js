@@ -114,7 +114,7 @@ const _D = {
         x.rev = (x.rev || 1) + 1; x.updatedAt = at; out.assigned = Object.assign({}, x);
       }
       out.inbox = true; return l; }); } catch (e) {}
-    if (out.assigned) { try { out.notified = await L().alertsApi().notifyAssigned(Object.assign({}, out.assigned, { id: s(out.assigned.leadId) || ('LEADIN-' + s(out.assigned.id).replace(/^LI-/, '')) }), { by: s(d.byEmail) }); } catch (e) { out.notified = { error: s(e && e.message) }; } out.assigned = true; }
+    if (out.assigned) { try { out.notified = await L().alertsApi().notifyAssigned(Object.assign({}, out.assigned, { id: s(out.assigned.leadId) || ('LEADIN-' + s(out.assigned.id).replace(/^LI-/, '')) }), { by: s(d.byEmail), manual: true }   /* ASGTEXT: a person's text command */); } catch (e) { out.notified = { error: s(e && e.message) }; } out.assigned = true; }
     try { const C = core(), row = { id: s(d.leadId), isLsa: d.isLsa !== false, notes: s(d.notes).slice(0, 600), noAnswer: !!d.noAnswer, good: !!d.good, reason: s(d.reason), by: s(d.by), byEmail: s(d.byEmail), at, code: s(d.code), name: s(d.name), phone: s(d.phone), pm: d.pm ? s(d.pm.name) : '', pmEmail: d.pm ? low(d.pm.email) : '' };
       const has = l => l.some(x => x && s(x.id) === row.id && x.at === at);
       const w = await C.kvListUpdate('gc_lsa_decisions', l => ({ list: l.filter(x => x && s(x.id) !== row.id).concat([row]).slice(-500), check: has })); out.list = !!(w && w.ok); } catch (e) {}
@@ -138,7 +138,7 @@ const _D = {
       x.rev = (x.rev || 1) + 1; x.updatedAt = at; it = Object.assign({}, x); out.inbox = true; return l; }); } catch (e) {}
     try { const row = { id: s(d.leadId), sent: true, pm: s(d.pm.name), pmEmail: low(d.pm.email), notes: s(d.notes).slice(0, 600), by: s(d.by), byEmail: s(d.byEmail), at, code: s(d.code), name: s(d.name), phone: s(d.phone) };
       const w = await core().kvListUpdate('gc_lsa_decisions', l => ({ list: l.filter(x => x && !(s(x.id) === row.id && x.sent)).concat([row]).slice(-500), check: l2 => l2.some(x => x && s(x.id) === row.id && x.at === at) })); out.list = !!(w && w.ok); } catch (e) {}
-    if (it) { try { out.notified = await L().alertsApi().notifyAssigned(Object.assign({}, it, { id: s(it.leadId) || ('LEADIN-' + s(it.id).replace(/^LI-/, '')) }), { by: s(d.byEmail) }); } catch (e) {} }
+    if (it) { try { out.notified = await L().alertsApi().notifyAssigned(Object.assign({}, it, { id: s(it.leadId) || ('LEADIN-' + s(it.id).replace(/^LI-/, '')) }), { by: s(d.byEmail), manual: true }); } catch (e) {} }
     return out;
   },
   /* LSAFLOW2 (owner 11/19): the lead inbox item (read only) */
@@ -519,7 +519,7 @@ async function notify(o){
     /* NOTIFYPROF: a row switched off (chosen) = nobody; an "assigned" text needs "New leads assigned to me" (on by default for a PM /
        an Estimator; a person / an admin may turn it off) */
     const effE = e => sl[e] ? effOf(set, sl[e]) : (set.people[e] || null);   /* a lead given to them: the role default counts (an old card row "off" was not a choice); anything else: a row "off" = nobody, as before */
-    only.forEach(e => { if (!R[e] && sl[e] && sl[e].phone) { const sp = set.people[e], ef = effE(e); if (!sp || sp.on !== false || (o.type === 'assigned' && ef && ef.onAssigned)) R[e] = { key: e, email: e, phone: phone10((sp && sp.phone) || sl[e].phone).length === 10 ? phone10((sp && sp.phone) || sl[e].phone) : sl[e].phone, p: Object.assign({ on: true, newAll: true, name: sl[e].name }, sp || {}) }; } });
+    only.forEach(e => { if (!R[e] && sl[e] && sl[e].phone) { const sp = set.people[e], ef = effE(e); if (!sp || sp.on !== false || (o.type === 'assigned' && ef && ef.onAssigned) || (o.force && o.type === 'assigned')) R[e] = { key: e, email: e, phone: phone10((sp && sp.phone) || sl[e].phone).length === 10 ? phone10((sp && sp.phone) || sl[e].phone) : sl[e].phone, p: Object.assign({ on: true, newAll: true, name: sl[e].name }, sp || {}) }; } });
     want = Object.keys(R).filter(e => only.indexOf(e) >= 0);
     if (o.type === 'assigned') want = want.filter(e => { const sp = set.people[e] || {}; if (NP().chosenOff(sp, 't:on', sp.on) || NP().chosenOff(sp, 't:newMine', sp.newMine)) { (out.skipped.off = out.skipped.off || []).push(e); return false; } return true; });
     /* NOTIFYPROF: a lead-kind text (o.kind: lsa / resi / bids / emerg) — also everyone whose switch for that kind (or "all new leads") is on;
@@ -575,7 +575,7 @@ async function notify(o){
       const sqNow = sqFor(e);   /* QUIET6 */
       if (!o.emergency && !lsaNow && (sqNow || (quietNow(p, t, hours) && !(morning && (o.type === 'lead' || o.lsa) && !(!p.qOff && inQuiet(p, t)))))) {
         if (o.hold || o.type === 'lead' || sqNow) { const l = Array.isArray(st.held[e]) ? st.held[e] : []; const body0 = typeof o.body === 'function' ? o.body(0, { newbie: true, email: e }) : o.text;
-          if (l.length < 25 && !l.some(x => x.text === o.text)) l.push({ at, text: clip(o.text, 200), body: clip(body0, 600), link: s(o.link), kind: s(o.type), lsa: o.lsa || null, from: (o.type === 'lead' || o.lsa) ? 'lead' : 'alert', sq: o.sqOnly ? true : undefined });   /* patch JOBMSG: sq = sent once the staff quiet hours end (7 AM) */ st.held[e] = l; skip.held.push(e); }
+          if (l.length < 25 && !l.some(x => x.text === o.text)) l.push({ at, text: clip(o.text, 200), body: clip(body0, 600), link: s(o.link), kind: s(o.type), lsa: o.lsa || null, from: (o.type === 'lead' || o.lsa) ? 'lead' : 'alert', sq: o.sqOnly ? true : undefined, leadId: o.force && !o.lsa ? s(o.leadId) || undefined : undefined });   /* ASGTEXT: leadId — the 7 AM send goes on the lead too */   /* patch JOBMSG: sq = sent once the staff quiet hours end (7 AM) */ st.held[e] = l; skip.held.push(e); }
         else skip.quiet.push(e);
         return;
       }
@@ -660,7 +660,9 @@ async function flushHeld(){
       let r = null; try { r = await sendL(p.phone, s(x.body || x.text).slice(0, 600), leadNum(), undefined, { who: p.name, leadId: s(x.lsa && x.lsa.leadId), code: s(x.lsa && x.lsa.code), type: 'lead', overnight: true }); } catch (e2) {}
       if (r && r.ok) { out.sent++; if (x.lsa && (!x.lsa.adminsOnly || lsaAdmins().indexOf(low(e)) >= 0)) { const ph = p.phone; await _D.kvCas(SKEY, v => { const st = loadState(v); const l0 = arr(st.lsa[ph]), was = l0.find(y => y.leadId === x.lsa.leadId), l = l0.filter(y => y.leadId !== x.lsa.leadId); l.push(Object.assign({}, x.lsa, { at: new Date(now()).toISOString() }, was && was.done && !('done' in x.lsa) ? { done: was.done } : {})); st.lsa[ph] = l.slice(-12); return st; }).catch(() => {}); } }
     }
-    const sysOk = sys.filter(x => x.kind !== 'system' || p.system);   /* QUIET: every held alert (a system one only for whoever wants those) */
+    for (const x of sys.filter(y => y.leadId && y.kind === 'assigned' && y.body)) {   /* ASGTEXT: the assignee's held text, as itself, on the lead's activity */
+      try { const r = await sendL(p.phone, s(x.body).slice(0, 600), fromNum(), undefined, { who: p.name, leadId: s(x.leadId), type: 'assigned', overnight: true }); if (r && r.ok) out.sent++; } catch (e2) {} }
+    const sysOk = sys.filter(x => !(x.leadId && x.kind === 'assigned' && x.body)).filter(x => x.kind !== 'system' || p.system);   /* QUIET: every held alert (a system one only for whoever wants those) */
     if (sysOk.length) { const sys2 = sysOk; const text = sys2.length === 1 ? sys2[0].text : sys2.length + ' overnight alerts: ' + sys2.map(x => x.text).join(' · ');
       try { const r = await sendL(p.phone, compose(0, text, sys2[0] && sys2[0].link), fromNum()); if (r && r.ok) out.sent++; } catch (e2) {} }
   }
@@ -1503,12 +1505,40 @@ async function assigned(x, raw, ctx){
   ctx = ctx || {}; const em = low(x && x.assigneeEmail);
   let noCell = false; if (em) { try { noCell = !(await cellOf(em)); } catch (e) { noCell = false; } }
   let r;
-  if (ctx.coBid) {
+  if (ctx.manual) r = await asgText(x, raw, ctx);   /* ASGTEXT: a person's assignment — the assignee's text, whoever it is */
+  else if (ctx.coBid) {
     let on = false; try { const set = await load(), pp = await _D.people(), sx = staffList(pp).find(y => y.email === em); on = !!(sx && effOf(set, sx).on && effOf(set, sx).bids); } catch (e) { on = false; }
     r = on ? await notify({ type: 'assigned', text: 'bid invitation (you are the second person on it): ' + clip(x.title, 60), link: site() + '/#leads', only: [em], mine: [em], thread: 'lead:' + s(x.key || x.id) + ':co', leadId: s(x.key || x.id), hold: true })
       : { sent: 0, skipped: 'second person on a commercial bid — their commercial bid texts are off' };
   } else r = await assigned0(x, raw);
   return noCell ? Object.assign({}, r || {}, { noCell: true, noCellName: s(x.assignee) }) : r;
+}
+/* ASGTEXT (owner 12/8: "When I assign leads to people the PM should get a text for new lead"): a lead a PERSON assigned (the CRM's Leads
+   table / lead page / Lead Inbox, a text command, co-assign) → the assignee's own text by their CRM cell, whoever it is (an Owner too):
+   "GrayCo: new lead assigned to you — <title, city, bid due> — open: <link>". A Google LSA / customer lead keeps its own fuller PM text
+   (pmAssignText / pmLeadText). Staff quiet hours (QUIET6: employees 6 PM–7 AM, Owners 9 PM–7 AM, the weekend rule) hold it to 7 AM; the
+   held text is on the lead's activity ("⏳ … held until 7 AM") and the 7 AM send too. A person / an admin who chose "Assigned to me" off
+   is not texted. Once per assignment: bid-alerts.js notifyAssigned decides (st.asgText). */
+function asgLine(x, raw){
+  const l = obj(raw), city = s(x.city || l.city) || (/,\s*([^,\d][^,]*?)\s*,\s*[A-Z]{2}\b/.exec(s(l.address)) || [])[1] || '';
+  let due = s(x.bidDue || l.bidDue); if (due) { try { due = require('./bid-due.js').fmtDue(due); } catch (e) {} }
+  const link = lwLink(s(x.key || x.id));
+  const head = 'GrayCo: new lead assigned to you' + (x.co ? ' (you are the second person on it)' : '') + ' — ', tail = (due ? ' — bid due ' + clip(due, 40) : '') + ' — open: ' + link;
+  const room = Math.max(20, MAX - head.length - tail.length - (city ? city.length + 2 : 0));
+  return head + clip(s(x.title) || 'New lead', Math.min(70, room)) + (city ? ', ' + clip(city, 30) : '') + tail;
+}
+async function asgText(x, raw, ctx){
+  const em = low(x && x.assigneeEmail); if (!em) return { sent: 0, skipped: 'no e-mail' };
+  let y = null; try { const key = s(x.key || x.id), iid = /^LEADIN-/.test(key) ? 'LI-' + key.slice(7) : key;
+    y = arr(await _D.kvGet('gc_lead_inbox')).find(z => z && (s(z.id) === iid || s(z.id) === key)) || null; } catch (e) {}
+  if (!ctx.coBid) {
+    const lw = Object.assign({}, obj(y), obj(raw)); if (!s(lw.id)) lw.id = s(x.key || x.id);
+    if ((y && isLsaLead(y, y)) || LWc().isCustomer(lw)) return assigned0(x, raw);   /* their own fuller PM text (once per lead and PM) */
+  }
+  const text = asgLine(Object.assign({}, x, { co: !!ctx.coBid }), raw), leadId = s(x.key || x.id);
+  const r = await notify({ type: 'assigned', text, body: () => text, link: site() + '/#leads', only: [em], mine: [em], force: true, thread: 'lead:' + leadId + ':asg:' + em, leadId, hold: true, sqOnly: true });
+  if (r && r.skipped && Array.isArray(r.skipped.held) && r.skipped.held.indexOf(em) >= 0) await tlog({ dir: 'out', held: true, who: s(x.assignee), email: em, leadId, type: 'assigned', text, kind: 'staff' });   /* the lead's activity: "⏳ text held until 7 AM" */
+  return r;
 }
 async function assigned0(x, raw){
   /* LSAFLOW2 (owner 11/19: "when we assign it, it's sent to the PM"): a Google LSA lead given to a PM — any way (GOOD <code> <PM> by text,
