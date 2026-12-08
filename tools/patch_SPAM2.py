@@ -8,6 +8,10 @@ don't see them"; a website "Free estimate" that was a $49.99-a-month website off
   2. Leads → 🧹 Sales & spam shows a COUNT of what was screened out (sales pitches, job seekers — kept, never deleted) and, folded
      away, the newest 60 with the reason and "✅ Actually a lead" (the normal new-lead flow and alerts then). Nobody is told about
      a screened item; the Leads chip is unchanged.
+  3. the CRM page's own copy of a screened lead: after each Lead Inbox load (once, admin / office desks, never on a stale copy), a CRM
+     lead whose Lead Inbox item the Sales & spam filter took (incl. the 12/8 backfill) is archived the way "✕ Not a lead" does it
+     (tools/spam2_ld2.js — reason kept, _fe-stamped, never deleted, saved through the Leads hub's patchLead); "Actually a lead" puts
+     it back. No new timers.
 Every anchor must occur exactly once; a re-run prints "already patched".
 Usage: python3 tools/patch_SPAM2.py [index.html]
 """
@@ -41,12 +45,24 @@ EDITS = [
      "      + ((+o.screenedN || 0) ? '<details style=\"margin-top:10px\" data-gcsb-scr=\"1\"><summary style=\"cursor:pointer;color:#475569\">🔒 Screened out: <b>' + (+o.screenedN) + '</b> (sales pitches / job seekers — kept with the reason, nobody was told)</summary>'   " + MARK + "\n"
      "        + arr(o.screened).map(function(x){ return itemHtml(x, false).replace('>✅ Not spam → make lead<', '>✅ Actually a lead<').replace('data-a=\"dismiss\">Dismiss (keep as spam)', 'data-a=\"dismiss\">Dismiss'); }).join('') + '</details>' : '');"),
 ]
+# 3. the CRM page's own copy of a screened lead (owner: "We shouldn't see these leads ever"): after each Lead Inbox load, once, on an
+#    admin / office desk — tools/spam2_ld2.js, placed in the Lead Inbox script (gc-patch-ld2) right before importItems
+LD2 = open(os.path.join(HERE, 'spam2_ld2.js'), encoding='utf-8').read().rstrip('\n')
+assert '</script' not in LD2.lower() and LD2.count('window._gcSpam2 = ') == 1
+EDITS += [
+    ("function importItems(healing){\n", LD2 + "\nfunction importItems(healing){\n"),
+    ("/* patch INBOXCHEAP */ var sig = S.items.map(function(x){ return x ? (x.id + ':' + x.status + ':' + (x.updatedAt || x.receivedAt || '')) : ''; }).join('|');",
+     "/* patch INBOXCHEAP */ var sig = S.items.map(function(x){ return x ? (x.id + ':' + x.status + ':' + (x.updatedAt || x.receivedAt || '')) : ''; }).join('|');\n"
+     "    S.screened = arr(j.screened); sig += '#' + S.screened.map(function(x){ return x.id; }).join('|');   " + MARK),
+    ("    return hydrated().then(importItems).then(function(){ return readList('_setLeads'); });",
+     "    return hydrated().then(importItems).then(spam2Sync).then(function(){ return readList('_setLeads'); });   " + MARK),
+]
 for old, new in EDITS:
-    if src.count(new) == 1 and src.count(old) == 0: continue
+    if src.count(new) == 1: continue
     assert src.count(old) == 1, ('anchor count', old[:70], src.count(old))
     src = src.replace(old, new); changed.append('ui')
 if not changed:
     print('already patched'); sys.exit(0)
-assert src.count(MARK) - lib[la:lb].count(MARK) == 3, ('marker count', src.count(MARK))
+assert src.count(MARK) - lib[la:lb].count(MARK) - LD2.count(MARK) == 5, ('marker count', src.count(MARK))
 open(P, 'w', encoding='utf-8').write(src)
 print('patched', P, '(' + ', '.join(sorted(set(changed))) + ')')
