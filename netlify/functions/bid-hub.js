@@ -351,6 +351,33 @@ async function postjob(who, b){
     if (Object.keys(d).length > 1) { try { det = await details(who, d); } catch (e) { det = { code: 500, error: s(e && e.message) }; } } }
   return Object.assign({ ok: true, jobId: job.id, created: isNew, linkedExisting: !!adopted, visibility: vis, files: copied.length, notCopied: failed, role }, det ? (det.code ? { detailsError: s(det.error) } : { details: arr(det.changed), notice: det.notice }) : {});
 }
+/* ── patch BSPMAPPR (owner 12/8: "show PM approvals from bid site in CRM approvals too"): a PM picked on the bid site by someone who is not
+   an Owner (patch BSFILL: job.pmPending) is a card on the CRM's ✅ Approvals. Owners only (by role, 403 otherwise).
+     GET  ?pmpicks=1                                     → { picks, decided }  (_lib/bspmappr.js list: who, for which job, picked by whom;
+                                                           the decisions of the last 14 days so the CRM closes its own card for the same pick)
+     POST { op:'pmpick', jobId, act:'approve'|'other'|'decline', pm:{ name, email }, pendingAt }
+                                                         → the bid job: the PM set (or the pick cleared), pmDecided, its log; the answer
+                                                           names the linked CRM lead / job — the CRM page then assigns it through the
+                                                           Leads page's normal assign (the one ASGTEXT text, quiet hours) and logs it there */
+function BSPM(){ return require('./_lib/bspmappr.js'); }
+async function pmPeople(){ let staff = [], users = []; try { staff = await SP.staffList(); } catch (e) {} try { users = arr((await crmLists()).users); } catch (e) {} return { staff, users }; }
+async function pmPicks(who){
+  if (!who.admin) return { code: 403, error: 'Only an Owner approves the PM.' };
+  const rows = (await SP.listRows([SP.eq('collection', 'jobs')])).map(r => r.data || {}), pp = await pmPeople();
+  return Object.assign({ ok: true }, BSPM().list(rows, pp.staff, pp.users, Date.now()));
+}
+async function pmPick(who, b){
+  if (!who.admin) return { code: 403, error: 'Only an Owner approves, changes or declines the PM.' };
+  const job = await jobRow(b.jobId); if (!job) return { code: 404, error: 'No such bid job.' };
+  const act = s(b.act), pp = await pmPeople();
+  if (act === 'other' && !(b.pm && (s(b.pm.email) || s(b.pm.name)))) return { code: 400, error: 'Pick the PM.' };
+  const r = BSPM().decide(job, act, { who: { email: who.email, name: s(who.name) }, pm: b.pm && typeof b.pm === 'object' ? { name: s(b.pm.name).slice(0, 120), email: low(b.pm.email).slice(0, 160) } : null,
+    pendingAt: s(b.pendingAt), staff: pp.staff, users: pp.users, at: nowIso(), via: 'crm' });
+  if (r.code) return Object.assign({ code: r.code, error: r.error }, r.already ? { already: true } : {});
+  await SP.upsertRows([SP.rowFor('jobs', r.job)], who.email);
+  const j = r.job;
+  return { ok: true, act, jobId: s(j.id), job: { id: s(j.id), title: s(j.title), crmLeadId: s(j.crmLeadId), crmProjectId: s(j.crmProjectId), crmEstId: s(j.crmEstId) }, pm: r.pm, picker: r.picker, pending: { name: r.pending.pm.name, email: r.pending.pm.email, at: s(r.pending.at) }, decided: j.pmDecided };
+}
 const PF_KEYS = ['projectType', 'ownerGc', 'showOwnerGc', 'questionsDue', 'startDate', 'duration', 'bidInstructions', 'siteWalk', 'requirements', 'alternates', 'unitPrices', 'bidForm', 'contacts', 'internalNotes'];
 async function unpost(who, b){
   const job = await jobRow(b.jobId); if (!job) return { code: 404, error: 'No such bid job.' };
@@ -1408,6 +1435,7 @@ exports.handler = async function(event){
         const all = await SP.matReqsOpen();
         return J(200, { ok: true, requests: all.filter(x => who.admin || (x.pmEmail && x.pmEmail === low(who.email))), me: { email: who.email, admin: !!who.admin } }, C);
       }
+      if (q.pmpicks) { const r = await pmPicks(who); return r.code ? J(r.code, { error: r.error }, C) : J(200, r, C); }   /* patch BSPMAPPR: PM picks waiting on an Owner (bid site) */
       if (q.subs) { if (!who.canInvite) return J(403, { error: 'Only an admin, an estimator or the office invites subs.' }, C); return J(200, { ok: true, subs: await subsList(s(q.job)) }, C); }
       return J(400, { error: 'What do you want?' }, C);
     }
@@ -1426,6 +1454,7 @@ exports.handler = async function(event){
     else if (b.op === 'sweep') r = await sweep(who);
     else if (b.op === 'link') r = await link(who, b);   /* patch BIDEST */
     else if (b.op === 'postjob') r = await postjob(who, b);
+    else if (b.op === 'pmpick') r = await pmPick(who, b);   /* patch BSPMAPPR: ✅ Approve / 👤 Pick another / ✕ Decline a bid-site PM pick (Owners) */
     else if (b.op === 'filevis') r = await fileVis(who, b);   /* patch BIDFORM: 🔒 staff only / 👁 show to subs on one file */   /* patch BIDPOST: 📢 Put on bid portal */
     else if (b.op === 'unpost') r = await unpost(who, b);
     else if (b.op === 'cleanup') r = await cleanup(who, b);
@@ -1448,12 +1477,12 @@ exports.handler = async function(event){
     else if (b.op === 'resort') r = await resort(who, b);   /* patch PLANREQ-I */   /* patch PLANREQ-E: ⏸ Close bidding / ▶ Reopen */
     else if (b.op === 'duplicate') r = await duplicate(who, b);   /* patch PLANREQ-E: 📋 Duplicate */
     else return J(400, { error: 'Unknown action.' }, C);
-    return r.code ? J(r.code, Object.assign({ error: r.error }, r.duplicate ? { duplicate: true, existingId: r.existingId, existingTitle: r.existingTitle } : {}), C) : J(200, r, C);   /* patch BSFILL: + the job it duplicates */
+    return r.code ? J(r.code, Object.assign({ error: r.error }, r.duplicate ? { duplicate: true, existingId: r.existingId, existingTitle: r.existingTitle } : {}, r.already ? { already: true } : {}), C) : J(200, r, C);   /* patch BSFILL: + the job it duplicates · patch BSPMAPPR: + already decided */
   } catch (e) {
     return J(e.status || 502, { error: e.status ? e.message : 'The bid portal could not be reached: ' + s(e && e.message) }, C);
   }
 };
-exports._test = { fileVis, portalCheck, seesForms, visPick, tagJob, manageView, noticeMail, noteToJob, emailRows, awardsByJob, applied, awSel, awCrm, addendum, addendumEdit, subReply, canAnswer, bidRead, scopeAsk, scopeReview, readOut, papersSum, postjob, unpost, cleanup, postedView, posterRole, autoAdded, postedOnPurpose, validDay, jobsList, sentScope, awardMail, notSelectedMail, mailGate, pmOf, link, fileOut, amountOf, subBids, subsList, jobsList, invite, visibility, award, sweep, inviteMail, whoIs, archive, restore, manageView, audience, noticeMail, planreq, details, dueChanged, bidding, duplicate, subNotice, tradesPicked, resort, resortCount };
+exports._test = { pmPicks, pmPick, fileVis, portalCheck, seesForms, visPick, tagJob, manageView, noticeMail, noteToJob, emailRows, awardsByJob, applied, awSel, awCrm, addendum, addendumEdit, subReply, canAnswer, bidRead, scopeAsk, scopeReview, readOut, papersSum, postjob, unpost, cleanup, postedView, posterRole, autoAdded, postedOnPurpose, validDay, jobsList, sentScope, awardMail, notSelectedMail, mailGate, pmOf, link, fileOut, amountOf, subBids, subsList, jobsList, invite, visibility, award, sweep, inviteMail, whoIs, archive, restore, manageView, audience, noticeMail, planreq, details, dueChanged, bidding, duplicate, subNotice, tradesPicked, resort, resortCount };
 /* patch LOGOALL (owner 10/23: "should have our logo on it"): every customer / sub / GC e-mail this file sends
    straight to Resend gets the GrayCo shell (centered logo, office line, licenses). Internal @grayco-cs.com mail is untouched. */
 try { require('./_lib/brand.js').installResend(); } catch (e) {}

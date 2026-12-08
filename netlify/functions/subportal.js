@@ -1034,7 +1034,9 @@ async function saveCollection(who, key, upsert, del, ctx){
           PO_FIELDS.forEach(function(k){ if (old && old[k] !== undefined) rec[k] = old[k]; else delete rec[k]; });
           /* patch BSFILL: "Use this" on the new-job form → this bid job IS that CRM lead / job / estimate (bidpo.js gives it that PO) */
           const bl = bsf.links[rec.id]; if (bl) { if (bl.pid) Object.assign(rec, { crmProjectId: bl.pid, crmProjectAuto: 'bid-site', crmProjectAt: new Date().toISOString(), crmProjectBy: who.email }); if (bl.leadId) rec.crmLeadId = bl.leadId; if (bl.estId) rec.crmEstId = bl.estId; if (!bl.pid && bl.po && !s(rec.poNumber)) { rec.poNumber = bl.po; rec.poSource = 'crm'; } rec.crmLinkedVia = 'bid-site'; }
-          bsfPm(rec, old, bsf.pmRule[rec.id], who); delete rec._pmName;
+          if (old) { rec._pmSaw = !!(rec.pmDecided && old.pmDecided && s(rec.pmDecided.at) === s(old.pmDecided.at));   /* patch BSPMAPPR: did this page load the job after the PM was decided? */
+            ['pmDecided', 'pmDeclined'].forEach(function(k){ if (old[k] !== undefined) rec[k] = old[k]; else delete rec[k]; }); }   /* … they are the server's own (a page never writes them) */
+          bsfPm(rec, old, bsf.pmRule[rec.id], who); delete rec._pmName; delete rec._pmSaw;
           if (poD && arr(poD.projects).length && !isGone(rec)) { const pr = BPO().apply(rec, poD, { jobs: poAll.concat(rows.map(function(x){ return x.data; })), by: who.email }); Object.keys(rec).forEach(function(k){ if (!(k in pr.job)) delete rec[k]; }); Object.assign(rec, pr.job); }
           /* the site walk / questions deadline set on ✎ Edit Job Details: kept clean; subs who can see the job hear through the same
              automatic update as 📂 Manage → Details (on the bid site at once, the e-mail waits on ✅ Approvals) */
@@ -2587,13 +2589,15 @@ async function bsfPrep(who, upsert, existing, all, ctx){
   }
   return out;
 }
+function BSPM(){ return require('./_lib/bspmappr.js'); }   /* patch BSPMAPPR */
 function bsfPm(rec, old, rule, who){
   if (!rule) return;
   const had = old ? s(old.pmId) : rule.crmPmId, pend = old && old.pmPending && s(old.pmPending.id) ? old.pmPending : null;
   const asked = !old && rec.pmPending && typeof rec.pmPending === 'object' ? s(rec.pmPending.id) : '';   /* the page's own "waiting" (a new job) */
   let want = s(rec.pmId); if (asked && (!want || want === had)) want = asked;
   delete rec.pmPending;
-  if (rule.owner) { if (want && want !== had) { rec.pmId = want; return; } rec.pmId = want || had; if (pend) rec.pmPending = pend; return; }   /* an Owner's pick is the PM (picking the one waiting approves it) */
+  if (old && !rec._pmSaw && BSPM().staleSame(old, want)) { rec.pmId = had; if (pend) rec.pmPending = pend; return; }   /* patch BSPMAPPR: a page loaded before the PM was decided saves the PM it had — not a new pick */
+  if (rule.owner) { if (want && want !== had) { if (pend) BSPM().ownerPick(rec, old, want, who); rec.pmId = want; return; } rec.pmId = want || had; if (pend) rec.pmPending = pend; return; }   /* an Owner's pick is the PM (picking the one waiting approves it) · patch BSPMAPPR: the decision is kept (pmDecided) — the CRM's ✅ Approvals card closes */
   rec.pmId = had;
   if (!want || want === had) { if (pend) rec.pmPending = pend; return; }
   if (pend && want === s(pend.id)) { rec.pmPending = pend; return; }
@@ -3774,3 +3778,4 @@ Object.assign(exports._hub, { addendumNum, sfTell, sfDone, sfPing, sfPid, dueOve
    straight to Resend gets the GrayCo shell (centered logo, office line, licenses). Internal @grayco-cs.com mail is untouched. */
 try { require('./_lib/brand.js').installResend(); } catch (e) {}
 Object.assign(exports._hub, { crmMatch, crmFiles, bsfPrep, bsfCacheClear: function(){ bsfCache = null; } });   /* patch BSFILL */
+Object.assign(exports._hub, { staffList, staffId, crmUsers });   /* patch BSPMAPPR: bid-hub's PM picks (who a bid-site staff id is) */
