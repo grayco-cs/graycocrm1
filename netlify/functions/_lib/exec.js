@@ -35,6 +35,7 @@
      audit(t, action, target, detail) · hold(t, kind, target, count, payload) · approvedRecently(email, kind)
      massGate(who, kind, n) · exportGate(who, what) · alertOwners(text) · owners() · list()
      setTier(by, body) · lock(email, by, how) · unlock(email, by) · smsLock(phone, body, send) · textsGate(who, qs, method)
+     lockOut(email, how, opt) · unlockOut(email) — the full lock / unlock for ANY person (patch TERMINATE)
      staffGate(who, action, body, staffRows) — for staff-admin.js (Team access) */
 'use strict';
 const crypto = require('crypto');
@@ -279,6 +280,39 @@ function letGo(u){ return !!u && (GONE.test(s(u.status)) || u.terminated === tru
 /* 🔒 lock an Executive: Team access off at once (gc_staff active false — every staff check and the database refuse them),
    every session revoked, sign-in banned (no new session), their API codes / portal sessions / Google connection off;
    recorded and texted to the Owners. how: 'admin' | 'sms' | 'terminated' */
+/* patch TERMINATE: the full lock for ANY person (an Executive's 🔒 Lock and an Owner's "TERMINATE <name>" text both use it):
+   Team access off (gc_staff active false — the row is kept, never deleted), sign-in banned, every session ended, their API
+   codes / portal sessions / Google connection off. Works before docs/executive-role.sql: a missing column or function is skipped
+   and named in notDone. strict: a failed Team access change stops here (the Executive path). */
+async function lockOut(email, how, opt){
+  email = low(email); opt = opt || {}; how = s(how) || 'admin';
+  const notDone = [], row = await rowOf(email);
+  let staffOff = false;
+  if (row) {
+    const at = row.exec_locked_at || nowIso();
+    let r = await patchStaff(email, { active: false, exec_locked_at: at, exec_lock_how: how });
+    if (!r.ok && r.status === 409) r = await patchStaff(email, { active: false, exec_locked_at: at });
+    if (!r.ok && r.status === 409 && !opt.strict) r = await patchStaff(email, { active: false });
+    if (!r.ok) { if (opt.strict) return r; notDone.push('Team access could not be turned off (' + s(r.error).slice(0, 80) + ')'); }
+    else staffOff = true;
+  } else notDone.push('no Team access sign-in on file');
+  const banned = await banAuth(email, true); if (!banned) notDone.push('the sign-in could not be banned (no sign-in found, or the sign-in service did not answer)');
+  const cut = await cutTokens(email, how); if (cut.sessions < 0) notDone.push('open sessions could not be ended (run docs/executive-role.sql)');
+  return { ok: true, email, row, staffOff, banned, cut, notDone };
+}
+/* back on: Team access and sign-in (API codes, portal sessions and the Google connection stay off: an Owner re-issues them) */
+async function unlockOut(email){
+  email = low(email); const notDone = [];
+  let r = await patchStaff(email, { active: true, exec_locked_at: null, exec_lock_how: null });
+  if (!r.ok && r.status === 409) r = await patchStaff(email, { active: true, exec_locked_at: null });
+  if (!r.ok && r.status === 409) r = await patchStaff(email, { active: true });
+  if (!r.ok) notDone.push('Team access could not be turned back on (' + s(r.error).slice(0, 80) + ')');
+  const unbanned = await banAuth(email, false); if (!unbanned) notDone.push('the sign-in ban could not be lifted');
+  return { ok: r.ok, staffOn: r.ok, unbanned, notDone, error: r.ok ? '' : r.error, status: r.status };
+}
+/* 🔒 lock an Executive: Team access off at once (gc_staff active false — every staff check and the database refuse them),
+   every session revoked, sign-in banned (no new session), their API codes / portal sessions / Google connection off;
+   recorded and texted to the Owners. how: 'admin' | 'sms' | 'terminated' */
 async function lock(email, byWho, how){
   email = low(email);
   const me = byWho && byWho.email ? await who2t(byWho) : { owner: !!(byWho && (byWho.ownerSms || byWho.system)), email: low(byWho && byWho.email) };
@@ -286,11 +320,9 @@ async function lock(email, byWho, how){
   const row = await rowOf(email); const t = tierOf(Object.assign({}, row || {}, { active: true }));
   if (!row || !t.exec) return { ok: false, status: 400, error: 'Only an Executive can be locked this way (Owners are never locked by the CRM).' };
   how = s(how) || 'admin';
-  let r = await patchStaff(email, { active: false, exec_locked_at: row.exec_locked_at || nowIso(), exec_lock_how: how });
-  if (!r.ok && r.status === 409) r = await patchStaff(email, { active: false, exec_locked_at: row.exec_locked_at || nowIso() });
-  if (!r.ok) return r;
-  const banned = await banAuth(email, true);
-  const cut = await cutTokens(email, how);
+  const L = await lockOut(email, how, { strict: true });
+  if (!L.ok) return L;
+  const banned = L.banned, cut = L.cut;
   try { await _D.sb('gc_exec_audit', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ actor_email: low(me.email) || (how === 'sms' ? 'owner-sms' : 'system'), action: 'lock', target: email, cnt: 0, detail: Object.assign({ how, banned }, cut) }) }); } catch (e) {}
   const what = 'Team access off, signed out everywhere' + (cut.codes ? ', ' + cut.codes + ' API code' + (cut.codes === 1 ? '' : 's') + ' turned off' : '') + (cut.portal ? ', portal sessions ended' : '') + (cut.google ? ', Google connection removed' : '');
   await alertOwners(label(t) + ' was LOCKED' + (how === 'sms' ? ' by text' : how === 'terminated' ? ' (terminated)' : '') + ': ' + what + '. Unlock in ⚙ Admin → 👑 Owners & Executives (codes and connections stay off until an Owner re-issues them).').catch(() => {});
@@ -363,4 +395,4 @@ async function staffGate(who, action, body, rows){
   await audit(t, 'team:' + action, targets.join(',').slice(0, 200), {});
   return null;
 }
-module.exports = { GRANTS, GRANT_LABEL, LIMIT, WINDOW_MIN, MASS_MAX, tierOf, tierFor, forget, can, gate, ownerOnly, isOwner, audit, hold, approvedRecently, massGate, exportGate, owners, alertOwners, list, setTier, lock, unlock, lockTerminated, letGo, cutTokens, smsLock, textsGate, staffGate, label, _D };
+module.exports = { lockOut, unlockOut, rowOf, staffRows, GRANTS, GRANT_LABEL, LIMIT, WINDOW_MIN, MASS_MAX, tierOf, tierFor, forget, can, gate, ownerOnly, isOwner, audit, hold, approvedRecently, massGate, exportGate, owners, alertOwners, list, setTier, lock, unlock, lockTerminated, letGo, cutTokens, smsLock, textsGate, staffGate, label, _D };

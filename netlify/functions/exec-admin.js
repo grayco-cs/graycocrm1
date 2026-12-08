@@ -13,6 +13,8 @@
 //        within the hour) or turn it down
 //   POST { action:'export', what }              (any staff) — the CRM asks before an export: Owners yes; an Executive only
 //        with the Export switch (and the Owners get a text); others as before (the screen decides)
+//   GET  ?action=toassign  (Owners)     → patch TERMINATE: { open: [...], recent, terminations, people } — work of staff terminated by text
+//   POST { action:'term-assign', id, email }   (Owners) — give one item on the 📥 To assign list to that active person
 // Needs docs/executive-role.sql for anything to change; before it, every admin is an Owner and the list says so.
 'use strict';
 require('./_lib/pause').install();   /* patch PAUSE: data-entry mode — every outbound send is checked here first */
@@ -109,6 +111,7 @@ exports.handler = async function(event){
         try { const r = await E._D.sb('gc_exec_holds?select=id,at,actor_email,actor_code,actor_title,kind,target,cnt,status,decided_by,decided_at&order=at.desc&limit=200'); if (r.ok) holds = arr(await r.json()); } catch (e) {}
         return J(200, { ok: true, audit, holds });
       }
+      if (a === 'toassign') { if (!me.owner) return J(403, { ok: false, error: 'Only an Owner sees the To assign list.' }); return J(200, Object.assign({ ok: true }, await require('./_lib/terminate.js').list())); }   /* patch TERMINATE */
       return J(400, { ok: false, error: 'Unknown action.' });
     }
     if (event.httpMethod !== 'POST') return J(405, { ok: false, error: 'Method not allowed' });
@@ -118,6 +121,7 @@ exports.handler = async function(event){
     if (b.action === 'lock') { const r = await E.lock(b.email, who, 'admin'); return J(r.ok ? 200 : (r.status || 400), r); }
     /* the people list was saved with someone's status changed: lock any Executive it marks terminated (the server reads the list itself — nothing in the request decides who) */
     if (b.action === 'terminated') { if (!me.admin) return J(403, { ok: false, error: 'Only an admin can do this.' }); const r = await E.lockTerminated(); return J(200, Object.assign({ ok: true }, r)); }
+    if (b.action === 'term-assign') { if (!me.owner) return J(403, { ok: false, error: 'Only an Owner assigns this work.' }); const r = await require('./_lib/terminate.js').assign(who.email, String(b.id || ''), String(b.email || '')); return J(r.ok ? 200 : (r.status || 400), r); }   /* patch TERMINATE */
     if (b.action === 'unlock') { const r = await E.unlock(b.email, who); return J(r.ok ? 200 : (r.status || 400), r); }
     if (b.action === 'decide') {
       if (!me.owner) return J(403, { ok: false, error: 'Only an Owner decides a held change.' });
