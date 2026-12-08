@@ -159,8 +159,9 @@ ok(eq(added, ['GC', '_gcPos', '__GC_PATCH_POSACCESS__', '__GC_POSCORE__'].sort()
 ok(eq(Object.keys(W0.GC).sort(), ['can', 'caps', 'isOwnerTier', 'position', 'scope']), 'GC gets only can / caps / position / scope / isOwnerTier');
 
 section('G. zero behavior change: nothing reads it yet');
-const outside = HTML.replace(/<script id="gc-patch-posaccess">[\s\S]*?<\/script>/, '');
-ok(!/\bGC\.(can|caps|position|scope|isOwnerTier)\s*\(/.test(outside) && !/_gcPos\b|__GC_POSCORE__/.test(outside), 'no other code calls GC.can / _gcPos');
+/* patch MYSCOPE (owner 12/8, "my work only") is the first reader: its block reads GC.position / GC.scope to hide other people's work on screen */
+const outside = HTML.replace(/<script id="gc-patch-posaccess">[\s\S]*?<\/script>/, '').replace(/<script id="gc-patch-myscope">[\s\S]*?<\/script>/, '');
+ok(!/\bGC\.(can|caps|position|scope|isOwnerTier)\s*\(/.test(outside) && !/_gcPos\b|__GC_POSCORE__/.test(outside), 'no other code calls GC.can / _gcPos (MYSCOPE\'s block is the one reader)');
 const users = fs.readdirSync(WT + '/netlify/functions').filter(n => /\.js$/.test(n)).filter(n => /_lib\/access\.js|positions-core/.test(fs.readFileSync(WT + '/netlify/functions/' + n, 'utf8')));
 ok(users.length === 0, 'no Netlify function requires access.js yet (Phase 2)', users);
 

@@ -169871,6 +169871,7 @@ function drawMessages(){
   var q = low(MSGQ), un = function(p){ try { return typeof W._gcJobMsgUnread === 'function' ? W._gcJobMsgUnread(p.id) || 0 : 0; } catch (e) { return 0; } };
   var role = effRole(), list = projects().filter(function(p){ return !q || low([p.name, p.client, p.address, p.autoPO].join(' ')).indexOf(q) >= 0; });
   if (role === 'Project Manager') list = list.filter(samePM);
+  else { try { if (W._gcMyScope && W._gcMyScope.on()) list = W._gcMyScope.jobs(list); } catch (e) {} }   /* patch MYSCOPE: an Estimator / field person — their own jobs' conversations */
   try { if (W._gcCo && W._gcCo.passJob) list = list.filter(function(p){ return W._gcCo.passJob(p); }); } catch (e) {}   /* patch LEADCO2 (owner 11/12, Mitigation picked: "shouldn't have messages"): only the picked company's jobs */
   list.sort(function(a, b){ return un(b) - un(a) || ((W._gcJobMsgLast ? W._gcJobMsgLast(b.id) : 0) - (W._gcJobMsgLast ? W._gcJobMsgLast(a.id) : 0)) || s(a.name).localeCompare(s(b.name)); });
   var html = list.slice(0, 80).map(function(p){ var n = un(p); return '<button type="button" class="row" data-pid="' + esc(p.id) + '"><span>' + (W._gcJobLabel ? W._gcJobLabel(p, { html: true }) : '<b>' + esc(p.name || p.address) + '</b>') + '<div class="m">' + esc([p.client ? 'Customer: ' + p.client : '', p.pm ? 'PM ' + p.pm : ''].filter(Boolean).join(' · ')) + '</div></span>' + (n ? '<span class="un">' + n + '</span>' : '') + '</button>'; }).join('') || '<div class="gc-rp-empty">No jobs match.</div>';
@@ -184490,10 +184491,14 @@ function scopeForLabel(label, name, email){
   var x = low(label);
   if (/\badmin|owner/.test(x)) return { kind: 'all', why: 'admin' };
   if (/office/.test(x)) return { kind: 'all', why: 'office' };
-  if (/estimat/.test(x)) return { kind: 'bids', why: 'estimator' };
-  if (/insur|mitig/.test(x)) return { kind: 'insurance', why: 'insurance profile' };
-  if (/roof/.test(x)) return { kind: 'roofing', why: 'roofing profile' };
   var R = W._gcLeadRoles || {}, is = function(h){ return !!h && ((email && low(h.email) === low(email)) || (name && low(h.name) === low(name))); };
+  /* patch MYSCOPE (owner 12/8: "he should only get his jobs he's bidding on"): an Estimator — the bids assigned to him; only the Senior
+     Estimator seat (every commercial bid routes to him) sees every bid. An insurance PM — his own leads unless he holds the Senior
+     Insurance PM seat. The Mitigation profile keeps the insurance / restoration leads. (_lib/lead-roles.js scopeFor: the same.) */
+  if (/estimat/.test(x)) { try { if (R.holder && is(R.holder('bid'))) return { kind: 'bids', why: 'Senior Estimator' }; } catch (e) {} return { kind: 'mine', why: 'estimator — assigned to me' }; }
+  if (/mitig/.test(x)) return { kind: 'insurance', why: 'mitigation profile' };
+  if (/insur/.test(x)) { try { if (R.holder && is(R.holder('insurance'))) return { kind: 'insurance', why: 'Senior Insurance PM' }; } catch (e) {} return { kind: 'mine', why: 'insurance PM — assigned to me' }; }
+  if (/roof/.test(x)) return { kind: 'roofing', why: 'roofing profile' };
   try { if (R.holder && is(R.holder('insurance'))) return { kind: 'insurance', why: 'Senior Insurance PM' }; } catch (e) {}
   try { if (R.holder && is(R.holder('roofing'))) return { kind: 'roofing', why: 'Senior Roofing PM' }; } catch (e) {}
   return { kind: 'mine', why: 'assigned to me' };
@@ -289721,5 +289726,104 @@ function install(){
 if (D.readyState === 'loading') D.addEventListener('DOMContentLoaded', function(){ ST.call(W, install, 0); }); else ST.call(W, install, 0);
 W._gcTermUI = { render: render, reload: load };
 try { console.log('[GC] 📥 To assign (patch TERMINATE) — _gcTermUI'); } catch (e) {}
+})(window);
+</script>
+<script id="gc-patch-myscope">
+/* __GC_PATCH_MYSCOPE__ — patch MYSCOPE (owner 12/8: "Estimator shouldn't get messages for other people's jobs; he should only get his
+   jobs he's bidding on, that's it. Everyone's pages need to be specific for their business, not everyone's.").
+   HIDE ON SCREEN (owner decision: the server lock is a later project). Who is scoped, by POSITION (GC.position(), patch POSACCESS —
+   the same derive() the server's _lib/myscope.js uses), never by a name:
+     estimator family  Estimator, Senior Estimator
+     pm family         Project Manager, Senior PM, Assistant PM, Insurance PM, Senior Insurance PM
+     field family      Superintendent, Field Supervisor / Foreman / Crew Lead, Field Technician / Laborer, Environmental Technician
+   Never scoped: Owners and Executives (admin), the office, the Mitigation Manager (jobs: company), the Marketing Manager, an unknown
+   role. An admin's 👁 View as follows the role viewed.
+   What a scoped person sees by default (no "everyone's" switch unless their position's job scope is all / company):
+     • 📐 Estimates — the estimates on their own jobs (the Projects screen's own test, window._gcProjScope), on their own leads,
+       or that they wrote / are the estimator of (templates stay);
+     • 💬 Messages — the conversations of their own jobs (a PM: as before; an Estimator / field person: no longer every job);
+     • 📅 Schedule (estimators) — the items of their own jobs, items naming them, items with no job;
+     • ◈ Leads (patch LROLEVIEW's scope, edited in place) — an Estimator: the bids assigned to him (only the Senior Estimator seat sees
+       every bid); an insurance PM: his own leads unless he holds the Senior Insurance PM seat.
+   Projects already follow window._gcProjVisible (PM / APM / superintendent / estimator: their own jobs) — unchanged.
+   API: window._gcMyScope = { on(), family(), jobs(list), jobIds(), estMine(e), schedMine(r), state() } */
+(function(W){
+'use strict';
+if (W.__GC_PATCH_MYSCOPE__) return; W.__GC_PATCH_MYSCOPE__ = true;
+var ST = W.__GC_NATIVE_SETTIMEOUT__ || W.__GC_RAW_SETTIMEOUT__ || W.setTimeout;
+function later(f, ms){ return ST.call(W, f, ms || 0); }
+function s(v){ return v == null ? '' : String(v).trim(); }
+function low(v){ return s(v).toLowerCase(); }
+function arr(v){ return Array.isArray(v) ? v : []; }
+var FAM = { estimator: 'estimator', senior_estimator: 'estimator', pm: 'pm', senior_pm: 'pm', apm: 'pm', insurance_pm: 'pm', senior_insurance_pm: 'pm',
+  superintendent: 'field', field_supervisor: 'field', field_tech: 'field', env_tech: 'field' };
+/* the role-profile labels (patch RP / 👁 View as) */
+var ROLE_FAM = { 'estimator': 'estimator', 'project manager': 'pm', 'assistant pm': 'pm', 'insurance': 'pm', 'superintendent': 'field', 'field supervisor': 'field' };
+function realAdmin(){ try { return !!(W.__GC_AUTH__ && W.__GC_AUTH__.isAdmin && W.__GC_AUTH__.isAdmin()); } catch (e) { return false; } }
+function officeFull(){ try { return !!(W._gcIsOfficeFull && W._gcIsOfficeFull()); } catch (e) { return false; } }
+function vasLabel(){ try { return W._gcVAS && W._gcVAS.active() ? s(W._gcVAS.label()) : ''; } catch (e) { return ''; } }
+function family(){
+  var va = vasLabel(); if (va) return ROLE_FAM[low(va)] || '';
+  if (realAdmin() || officeFull()) return '';
+  var id = '', jobs = '';
+  try { var p = W.GC && typeof W.GC.position === 'function' ? W.GC.position() : null; id = s(p && p.id); jobs = W.GC && typeof W.GC.scope === 'function' ? s(W.GC.scope('jobs')) : ''; } catch (e) {}
+  if (id === 'owner' || id === 'executive' || /^office/.test(id) || id === 'mitigation_manager' || id === 'marketing_manager') return '';
+  if (FAM[id]) return jobs === 'all' || jobs === 'company' ? '' : FAM[id];
+  var r = ''; try { r = low(W._gcRP && W._gcRP.role && W._gcRP.role()); } catch (e) {}
+  return ROLE_FAM[r] || '';
+}
+function on(){ return !!family(); }
+function viewer(){ try { return (W._gcProjViewer && W._gcProjViewer()) || W._gcMeNow || null; } catch (e) { return W._gcMeNow || null; } }
+function sameMe(v){ var me = viewer(); v = low(v); return !!v && !!me && (v === low(me.name) || v === low(me.email)); }
+function projects(){ return arr(W._crm && W._crm.projects); }
+var IDS = { at: 0, v: null };
+function jobIds(){
+  if (IDS.v && Date.now() - IDS.at < 1500) return IDS.v;
+  var m = {}; try { (W._gcProjScope ? W._gcProjScope(projects()) : []).forEach(function(p){ if (p && p.id) m[String(p.id)] = 1; }); } catch (e) {}
+  IDS = { at: Date.now(), v: m }; return m;
+}
+function jobs(list){ list = arr(list); if (!on()) return list; var m = jobIds(); return list.filter(function(p){ return p && m[String(p.id)]; }); }
+function leadMine(id){
+  id = s(id); if (!id) return false;
+  var l = arr(W._crm && W._crm.leads).filter(function(x){ return x && (s(x.id) === id || s(x.inboxId) === id); })[0]; if (!l) return false;
+  try { return !W._gcLeadScope || !!W._gcLeadScope.has(l); } catch (e) { return false; }
+}
+function estMine(e){
+  if (!e) return false;
+  if (e.isTemplate) return true;
+  if ([e.estimator, e.estimatorEmail, e.estimatorName, e.createdBy, e.by, e.preparedBy, e.author].some(sameMe)) return true;
+  var pid = s(e.pid || e.projectId || e.jobId); if (pid && jobIds()[pid]) return true;
+  return leadMine(e.leadId || e.lead);
+}
+function schedMine(r){
+  if (!r) return false;
+  var pid = s(r.pid != null && r.pid !== '' ? r.pid : (r.projectId || r.jobId));
+  if (!pid) return true;
+  if (jobIds()[pid]) return true;
+  var who = [r.assignee, r.who, r.person, r.by, r.createdBy, r.owner, r.staff, r.email].concat(arr(r.crew), arr(r.people), arr(r.assignees));
+  return who.some(function(x){ return sameMe(x && typeof x === 'object' ? (x.email || x.name) : x); });
+}
+
+/* 📐 Estimates: the list is grouped by job right before the table draws it — filter it first */
+(function wrapEst(){
+  var f = W._gcGroupEstimatesByJob; if (typeof f !== 'function') { later(wrapEst, 500); return; }
+  if (f.__myscope) return;
+  var w = function(list){ try { if (on()) list = arr(list).filter(estMine); } catch (e) {} return f.call(this, list); };
+  Object.keys(f).forEach(function(k){ w[k] = f[k]; }); w.__myscope = 1; W._gcGroupEstimatesByJob = w;
+})();
+/* 📅 Schedule (the estimator family): their jobs' items, items naming them, items with no job */
+(function wrapSched(n){
+  var V = W._gcSchedVisible; if (typeof V !== 'function') { if ((n || 0) < 40) later(function(){ wrapSched((n || 0) + 1); }, 500); return; }
+  if (V.__myscope) return;
+  var V2 = function(list){
+    var out = V.apply(this, arguments);
+    try { if (family() !== 'estimator' || !Array.isArray(out)) return out; return out.filter(schedMine); } catch (e) { return out; }
+  };
+  Object.keys(V).forEach(function(k){ V2[k] = V[k]; }); V2.__myscope = 1; W._gcSchedVisible = V2;
+})();
+
+W._gcMyScope = { on: on, family: family, jobs: jobs, jobIds: jobIds, estMine: estMine, schedMine: schedMine,
+  state: function(){ return { family: family(), jobs: Object.keys(jobIds()).length }; } };
+try { console.log('[GC] 🎯 My work only (patch MYSCOPE) — _gcMyScope.state()'); } catch (e) {}
 })(window);
 </script>

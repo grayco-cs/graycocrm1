@@ -127,8 +127,8 @@ try {
     const hidS = ['SB9', 'SB10'].filter(x => !SCH.includes(x));
     ok(Array.isArray(r.bidDates) && r.bidDates.every(x => WANT[who].some(id => x.startsWith('bid:' + id + ':'))) && WANT[who].filter(id => id !== 'B0').every(id => r.bidDates.some(x => x.startsWith('bid:' + id + ':'))),
       who + ': bid dates on the calendar (⏰ Bid due, 🚶 site walk …) = the bids this role sees in the app', r.bidDates);
-    ok(Array.isArray(r.sched) && hidS.every(x => !r.sched.includes(x)) && r.sched.every(x => !/^bid:/.test(x) || WANT[who].some(id => x.startsWith('bid:' + id + ':'))) && (who === 'office' || r.sched.includes('SR1')),
-      who + ': Home Today strip / 📅 My Schedule day + week: no entry from a hidden bid, the job work stays', r.sched);
+    ok(Array.isArray(r.sched) && hidS.every(x => !r.sched.includes(x)) && r.sched.every(x => !/^bid:/.test(x) || WANT[who].some(id => x.startsWith('bid:' + id + ':'))) && (who === 'office' || (who === 'est' ? !r.sched.includes('SR1') : r.sched.includes('SR1'))),
+      who + ': Home Today strip / 📅 My Schedule day + week: no entry from a hidden bid, the job work stays (MYSCOPE 12/8: an Estimator no longer sees another PM\'s job work)', r.sched);
     if (who === 'est') ok(Array.isArray(r.sched) && r.sched.includes('SB9') && r.sched.includes('SB10'), 'estimator: the bid entries stay on his schedule', r.sched);
     if (who === 'admin') ok(Array.isArray(r.sched) && r.sched.includes('SB10') && !r.sched.includes('SB9'), 'admin: the Priority 10 bid\'s site walk shows, the Priority 9 bid\'s "Bid due" does not', r.sched);
     ok(typeof r.next === 'string' && !hidS.includes(r.next), who + ': 🚗 Next stop is never a hidden bid entry', r.next);
