@@ -145,6 +145,28 @@ const BID = (id, o) => Object.assign({ id, title: 'Clinic interior reno — plan
   ok(!toPh(O1).length, 'an automatic assignment (assignedBy "Auto · …") keeps the old rule — not a person\'s assignment', toPh(O1).map(x => x.Body));
   ok(SMS.every(x => [O1, O2, PAT, OFF, EST].some(p => String(x.To).endsWith(p))), 'nothing ever went to a customer');
 
+  console.log('E. bids never go to a PM by themselves (owner 12/8); the roofing manager is a suggestion');
+  const LR = require(path.join(SRC, '_lib/lead-roles.js'));
+  world(); T = CT('08', '13:31');
+  setKv('gc_team_settings', { leadRoles: { roofingMgr: { email: EM.pat, name: 'Pat Miller' } } });
+  setKv('gc_lead_inbox', [BID('LI-e1', { title: 'Office building reroof — plan room', type: 'Commercial', leadKind: 'Commercial', status: 'new' }), BID('LI-e2', { title: 'Clinic interior reno — plan room', status: 'new' })]);
+  const re = await BI._lib.routeLead('LI-e1'), rn = await BI._lib.routeLead('LI-e2');
+  const e1 = item('LI-e1'), e2 = item('LI-e2');
+  ok(e1 && !e1.pm && !(e1.coAssignees || []).length && ((e1.hold && e1.hold.field === 'estimator' && e1.hold.email === EM.est) || e1.estimatorEmail === EM.est), 'a commercial ROOFING bid: routed to the estimator only — no Senior Roofing PM added automatically', { e1, re });
+  ok(e2 && !e2.pm && !(e2.coAssignees || []).length && ((e2.hold && e2.hold.field === 'estimator') || e2.estimator), 'a non-roofing bid: the estimator only', { e2, rn });
+  ok(LR.coRole(e1, 'bid') === '' && LR.coSuggest(e1, 'bid') === 'roofing' && LR.coSuggest(e2, 'bid') === '' && LR.coSuggest({ type: 'Residential', title: 'roof' }, 'roofing') === '', 'coRole is never automatic; coSuggest names the roofing manager for a roofing bid only', [LR.coRole(e1, 'bid'), LR.coSuggest(e1, 'bid')]);
+  ok(!SMS.length, 'nobody texted by the routing (the PM is not told until a person sends it)', SMS.map(x => [x.To, x.Body]));
+  /* the Owner taps "➕ Send to roofing manager": the CRM adds him as the second person (by them) and reports it with manual */
+  T = CT('08', '13:40');
+  const co = { name: 'Pat Miller', email: EM.pat, role: 'roofing', label: 'Senior Roofing PM', at: iso(T), by: 'Ann Owner' };
+  const e1l = Object.assign({}, e1, { id: 'LEADIN-e1', inboxId: 'LI-e1', name: 'Office building reroof', estimator: 'Eddie Est', estimatorEmail: EM.est, coAssignees: [co] });
+  r = await notify(Object.assign({}, e1l, { pm: 'Pat Miller', pmEmail: EM.pat, estimator: '', estimatorEmail: '', assignedAt: co.at, assignedBy: 'Ann Owner' }));
+  ok(toPh(PAT).length === 1 && /new lead assigned to you \(you are the second person on it\) — Office building reroof/.test(toPh(PAT)[0].Body), 'sent via the suggestion → the roofing manager is texted (as the second person)', toPh(PAT).map(x => x.Body));
+  r = await notify(Object.assign({}, e1l, { assignedAt: iso(T), assignedBy: 'Ann Owner' }));
+  ok(!toPh(EST).length || toPh(EST).length === 1, 'the estimator\'s own record is separate from the second person\'s', toPh(EST).map(x => x.Body));
+  r = await notify(Object.assign({}, e1l, { pm: 'Pat Miller', pmEmail: EM.pat, estimator: '', estimatorEmail: '', assignedAt: co.at, assignedBy: 'Ann Owner' }));
+  ok(toPh(PAT).length === 1, 'reported again → no second text to him');
+
   console.log((fail ? 'FAILED' : 'ALL PASSED') + ' — ' + pass + ' passed, ' + fail + ' failed');
   process.exit(fail ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });

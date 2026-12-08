@@ -59,7 +59,12 @@ function classify(l, isBid){
    that is about a roof (storm / water + roof) — they get its alerts and reminders too */
 /* patch SPAMROLE (owner 10/23: "he shouldn't get any of those unless they are roofing"): only a commercial ROOFING bid
    adds the Senior Roofing PM; an insurance / restoration lead stays the Senior Insurance PM's alone */
-function coRole(l, kind){ return kind === 'bid' && roofBid(l) ? 'roofing' : ''; }
+/* ASGTEXT (owner 12/8: "These commercial bids [roofing] don't go auto to [the Senior Roofing PM], they auto to estimator. No bids auto to
+   any PM, only estimators. It will default suggestion for admin to send to roofing manager but no auto."): nothing adds a second person
+   by itself any more — coRole is '' for every lead; coSuggest names the role the CRM SUGGESTS to an Owner / the office for a commercial
+   roofing bid (one tap adds them; then they get the normal assignment text). Co-assignments already on leads stay. */
+function coRole(l, kind){ return ''; }
+function coSuggest(l, kind){ return kind === 'bid' && roofBid(l) ? 'roofing' : ''; }
 /* a bid that IS roofing work: its type says roofing, its title / subject names a roof job (not rooftop units, roof
    drains, hatches…), or every trade / bid package it asks for is roofing. "Roof" somewhere in a whole-building
    invite does not make it a roofing bid. */
@@ -140,4 +145,4 @@ function inScope(l, scope, person, isBid){
   if (scope === 'roofing') return k === 'roofing' || (k === 'bid' ? roofBid(l) : isRoofing(l));   /* patch SPAMROLE: a bid only when it is a roofing bid */
   return false;
 }
-module.exports = { ROLES, insProgram, classify, coRole, isRoofing, roofBid, coList, holder, state, roleSetting, scopeFor, inScope, assignedTo, TEAM_KEY: 'gc_team_settings' };
+module.exports = { ROLES, insProgram, classify, coRole, coSuggest, isRoofing, roofBid, coList, holder, state, roleSetting, scopeFor, inScope, assignedTo, TEAM_KEY: 'gc_team_settings' };

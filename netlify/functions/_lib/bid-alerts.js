@@ -751,22 +751,23 @@ function make(d){
        = the last person the lead was given to ({ e, texted }). Reassigned to someone else → that person is texted; the same person again
        (a re-import re-stamping assignedAt, a second computer, a re-render) → nothing. The automatic paths keep their once-per-person rule. */
     const manual = o.manual === true, asgAt = s(lead.assignedAt);
+    /* NOTIFYPROF: the second person on a commercial bid (the CRM tells them with pm = them) is not its owner — a commercial-bid notice for them */
+    const coBid = !!(lead && arr(require('./lead-roles.js').coList(lead)).some(c => c && low(c.email) === x.assigneeEmail) && low(lead.estimatorEmail) !== x.assigneeEmail && isBidLead(lead));
+    const ak = coBid ? x.key + '|co' : x.key;   /* ASGTEXT: the second person's text has its own record (never the estimator's) */
     await kvCas(KA, v => { const st = loadState(v); st.assigned = st.assigned || {}; st.asgText = st.asgText && typeof st.asgText === 'object' ? st.asgText : {};
-      const last = st.asgText[x.key];
+      const last = st.asgText[ak];
       if (manual) {
         if (last && last.e === x.assigneeEmail && last.texted) return undefined;
         if (!last && st.assigned[k] && isFinite(Date.parse(st.assigned[k])) && !(Date.parse(asgAt) > Date.parse(st.assigned[k]) + 5000)) return undefined;   /* before ASGTEXT: told already for this assignment */
       } else if (st.assigned[k]) return undefined;
-      st.assigned[k] = nowIso(); st.asgText[x.key] = { e: x.assigneeEmail, at: nowIso(), asgAt, texted: manual, manual: manual || undefined }; claim = true;
+      st.assigned[k] = nowIso(); st.asgText[ak] = { e: x.assigneeEmail, at: nowIso(), asgAt, texted: manual, manual: manual || undefined }; claim = true;
       const cut = Date.now() - 60 * 864e5; Object.keys(st.asgText).forEach(id => { if (!(Date.parse((st.asgText[id] || {}).at) > cut)) delete st.asgText[id]; });
       return st; });
     if (!claim) { let nc = false; try { nc = !(await require('./smsalert.js').cellOf(x.assigneeEmail)); } catch (e) {} return { sent: 0, already: true, noCell: nc || undefined, noCellName: nc ? x.assignee : undefined }; }   /* NOTIFYPROF: the page still says "no cell" */
-    /* NOTIFYPROF: the second person on a commercial bid (the CRM tells them with pm = them) is not its owner — a commercial-bid notice for them */
-    const coBid = !!(lead && arr(require('./lead-roles.js').coList(lead)).some(c => c && low(c.email) === x.assigneeEmail) && low(lead.estimatorEmail) !== x.assigneeEmail && isBidLead(lead));
     let cell = null; try { cell = await require('./smsalert.js').assigned(x, lead, { coBid, manual }); } catch (e) {}
     /* ASGTEXT: what the text did (sent / held to 7 AM / not) — a manual assignment that could not text (no cell) may be tried again */
     { const texted = !!(cell && (cell.sent > 0 || (cell.skipped && arr(cell.skipped.held).length) || cell.already || cell.held));
-      if (texted !== manual) await kvCas(KA, v => { const st = loadState(v); const r0 = st.asgText && st.asgText[x.key]; if (!r0 || r0.e !== x.assigneeEmail) return undefined; r0.texted = texted; return st; }).catch(() => {}); }   /* patch SMSALERT */   /* LEADWATCH: + the lead, for the PM's GrayCo lead text */   /* TEXTFIRST: the text first — texted → no e-mail too */
+      if (texted !== manual) await kvCas(KA, v => { const st = loadState(v); const r0 = st.asgText && st.asgText[ak]; if (!r0 || r0.e !== x.assigneeEmail) return undefined; r0.texted = texted; return st; }).catch(() => {}); }   /* patch SMSALERT */   /* LEADWATCH: + the lead, for the PM's GrayCo lead text */   /* TEXTFIRST: the text first — texted → no e-mail too */
     const r = await deliver(mailAssigned(x), null, [x.assigneeEmail], cell && Array.isArray(cell.to) ? cell.to : [], coBid ? { kind: 'bids' } : { kind: 'assigned', assigned: [x.assigneeEmail] });   /* NOTIFYPROF */
     if (!r.ok) await kvCas(KA, v => { const st = loadState(v); if (st.assigned) delete st.assigned[k]; return st; }).catch(() => {});
     try { await require('./smsalert.js').lsaPmText(lead, x); } catch (e) {}   /* CUSTTEXT2: "a PM will reach out shortly" (lead_good_text, ON; the PM's name only with lead_good_text_pm) */   /* NOCUSTTEXT (owner 11/19): off unless switched on */   /* patch LSAFLOW: the LSA customer gets the PM's name and number */

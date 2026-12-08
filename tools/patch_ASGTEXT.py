@@ -26,6 +26,13 @@ This page:
      it had just added, so an item history holding a line twice — or re-imports racing — appended it again) never append an
      entry whose (type, text, at) is already there; every write of the leads list (window._setLeads) and the lead panel drop
      exact duplicates; a pass every 30 s cleans the list on screen. Only exact duplicates; history is otherwise untouched.
+  6. NO AUTOMATIC PM ON A BID (owner 12/8: "These commercial bids [roofing] don't go auto to [the Senior Roofing PM], they auto to
+     estimator. No bids auto to any PM, only estimators. It will default suggestion for admin to send to roofing manager but no
+     auto."): the page's lead roles (copy of _lib/lead-roles.js) — coRole is '' (the Leads routing pass no longer adds the Senior
+     Roofing PM as a second person); coSuggest names it. The lead panel of a commercial ROOFING bid shows an Owner / the office
+     "💡 Suggested: send to the roofing manager <name>?" with ➕ Send to roofing manager (one tap: added as the second person, on
+     the activity; the watcher reports it and the server texts them). Nothing is added or texted until a person taps it.
+     Residential / insurance routing is unchanged; co-assignments already on leads stay.
 Each anchor must occur exactly once; a re-run prints "already patched".
 """
 import os, sys
@@ -78,6 +85,16 @@ once("""(x.type === 'assigned' ? '📱 texted ' + (nm || 'the PM') + ' (lead ass
 once("""arr(it.history).forEach(function(h){ if (h && s(h.text) && !have[s(h.at) + '|' + s(h.text)]) act.push(""",
      """arr(it.history).forEach(function(h){ if (h && s(h.text) && !have[s(h.at) + '|' + s(h.text)] && (have[s(h.at) + '|' + s(h.text)] = 1)) act.push(""",
      'bidmerge fromItem')
+
+# 6. lead roles: no automatic second person on a bid; the roofing manager is a suggestion in the lead panel
+once("""function lrCoRole(l, kind){ return kind === 'bid' && lrRoofBid(l) ? 'roofing' : ''; }""",
+     """function lrCoRole(l, kind){ return ''; }   /* ASGTEXT (owner 12/8): no bid goes to a PM by itself — the roofing manager is a suggestion (lrCoSuggest) */
+function lrCoSuggest(l, kind){ return kind === 'bid' && lrRoofBid(l) ? 'roofing' : ''; }""",
+     'lead roles coRole')
+once("""coRole: lrCoRole,""", """coRole: lrCoRole, coSuggest: lrCoSuggest,""", 'lead roles api')
+once("""(W._gcLeadHold ? W._gcLeadHold.drawer(l) : '') /* patch LEADHOLD */""",
+     """(W._gcLeadHold ? W._gcLeadHold.drawer(l) : '') /* patch LEADHOLD */ + (W._gcAsgText && W._gcAsgText.coBox ? W._gcAsgText.coBox(l) : '') /* ASGTEXT */""",
+     'drawer suggestion')
 
 BLOCK = r"""<script id="gc-patch-asgtext">
 /* __GC_PATCH_ASGTEXT__ — a lead a person assigns: the hold ends, the assignee is texted, no duplicate activity (owner 12/8).
@@ -213,8 +230,43 @@ function scan(){
   p.then(function(){ BUSY = false; }, function(){ BUSY = false; });
 }
 
+/* ── the roofing manager on a commercial roofing bid: a suggestion for an Owner / the office, never automatic ── */
+function canAsg(){
+  try { if (W._gcVAS && W._gcVAS.active && W._gcVAS.active()) return false; } catch (e) {}
+  try { if (W.__GC_AUTH__ && W.__GC_AUTH__.isAdmin && W.__GC_AUTH__.isAdmin()) return true; } catch (e) {}
+  try { if (typeof W._gcIsOfficeFull === 'function' && W._gcIsOfficeFull()) return true; } catch (e) {}
+  var u = meUser(); return !!(u && (/^admin$/i.test(s(u.role)) || low(u.payType) === 'owner'));
+}
+function coSug(l){
+  var LR = W._gcLeadRoles; if (!l || !LR || !LR.coSuggest || !LR.holder || closed(l)) return null;
+  var k = ''; try { k = LR.classify(l); } catch (e) { return null; } if (LR.coSuggest(l, k) !== 'roofing') return null;
+  var p = null; try { p = LR.holder('roofing'); } catch (e) {} if (!p || !s(p.name)) return null;
+  if (low(p.name) === low(l.pm || l.estimator)) return null;
+  if (arr(l.coAssignees).some(function(c){ return c && ((p.email && low(c.email) === low(p.email)) || low(c.name) === low(p.name)); })) return null;
+  return p;
+}
+function escH(v){ return s(v).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function coBox(l){
+  var p = coSug(l); if (!p || !canAsg()) return '';
+  return '<div class="note" data-asg-cobox style="margin:0 0 8px;padding:8px 10px;border-radius:8px;background:#eff6ff;color:#1e3a8a;border:1px solid #bfdbfe">💡 <b>Suggested: send to the roofing manager ' + escH(p.name) + '</b>' + (p.label ? ' (' + escH(p.label) + ')' : '') + '? A roofing bid stays with the estimator; nothing is sent until you choose.'
+    + ' <button type="button" class="gcl-mv" data-asg-co="' + escH(l.id) + '" style="margin-left:6px;min-height:36px">➕ Send to roofing manager</button></div>';
+}
+function coAdd(id){
+  if (!canAsg()) return Promise.resolve(false);
+  var K = W._gcLeadsHubKit; if (!K || !K.setLeads) return Promise.resolve(false);
+  var me = myName() || myEmail(), at = nowIso(), who = null;
+  return Promise.resolve(K.setLeads(function(list){ var ch = false; var out = list.map(function(x){ if (!x || s(x.id) !== s(id)) return x; var p = coSug(x); if (!p) return x; who = p;
+    var y = Object.assign({}, x); y.coAssignees = arr(x.coAssignees).concat([{ name: s(p.name), email: low(p.email) || emailOfName(p.name), role: 'roofing', label: s(p.label), at: at, by: me }]);
+    var a = arr(x.activity).slice(); a.push({ type: 'assign', text: '➕ Sent to the ' + (s(p.label) || 'roofing manager') + ' ' + s(p.name) + ' (roofing bid — the estimator keeps it)', at: at, by: me }); y.activity = a.slice(-200); y.updatedAt = at; ch = true; return y; });
+    return ch ? out : null; })).then(function(ok){
+      LOG.push({ at: nowIso(), coAdd: id, ok: !!ok, to: who && who.name });
+      if (ok) { ST.call(W, scan, 300); try { if (W._gcLeadsHub && W._gcLeadsHub.open) W._gcLeadsHub.open(id); } catch (e) {} }
+      return !!ok; }, function(){ return false; });
+}
+D.addEventListener && D.addEventListener('click', function(ev){ var b = ev.target && ev.target.closest ? ev.target.closest('[data-asg-co]') : null; if (!b) return; ev.preventDefault(); ev.stopPropagation(); b.disabled = true; coAdd(b.getAttribute('data-asg-co')); }, true);
+
 W._gcActUniq = uniq;
-W._gcAsgText = { stamp: stamp, scan: scan, uniq: uniq, clean: clean, log: function(){ return LOG.slice(-50); } };
+W._gcAsgText = { stamp: stamp, scan: scan, uniq: uniq, clean: clean, coBox: coBox, coSuggest: coSug, coAdd: coAdd, log: function(){ return LOG.slice(-50); } };
 wrapSetter(); SI.call(W, wrapSetter, 1500);
 SI.call(W, scan, 4000);
 SI.call(W, cleanNow, 30000); ST.call(W, cleanNow, 8000);

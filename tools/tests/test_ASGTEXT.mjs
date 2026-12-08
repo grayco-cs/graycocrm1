@@ -10,7 +10,9 @@
 //      · the patch is idempotent ("already patched")
 //   B. the CRM (offline harness): a held commercial plan-room lead with 5× "Assigned to" and 3× "+1 GC" duplicates → the panel shows
 //      one of each; assigned in the lead panel → saved with the hold released, the person's e-mail, ONE "Assigned to" entry, reported
-//      with manual: true; a held text in the text log → "⏳ text to <name> held until 7 AM (quiet hours)" on the lead.
+//      with manual: true; a held text in the text log → "⏳ text to <name> held until 7 AM (quiet hours)" on the lead; a commercial
+//      roofing bid: the routing pass adds no PM, the Owner sees "💡 Suggested: send to the roofing manager", one tap adds him (by the
+//      Owner) and reports him once with manual: true (the server texts him).
 // Usage: node tools/tests/test_ASGTEXT.mjs <dir with index.html>   (GC_HARNESS = the offline harness_N.mjs; GC_NO_BROWSER=1 → A only)
 import fs from 'fs'; import path from 'path'; import vm from 'vm'; import os from 'os'; import { execFileSync } from 'child_process'; import { pathToFileURL, fileURLToPath } from 'url';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -126,7 +128,9 @@ const ago = m => new Date(Date.now() - m * 60e3).toISOString();
 const T1 = ago(50), T2 = ago(45);
 const DUPS = [].concat(Array.from({ length: 5 }, () => ({ type: 'assign', text: 'Assigned to Somebody', at: T1, by: 'Admin' })), Array.from({ length: 3 }, () => ({ type: 'bidmerge', text: '+1 GC: Sample GC', at: T2, by: 'Lead Inbox' })));
 const bhold = { k: 'bid', field: 'estimator', label: 'Senior Estimator', name: ACCOUNTS[Object.keys(ACCOUNTS).find(e => /^sbiffle@/.test(e))].name, email: Object.keys(ACCOUNTS).find(e => /^sbiffle@/.test(e)), state: 'held', at: ago(60), until: new Date(Date.now() + 4 * 3600e3).toISOString() };
-cset('leads', [{ id: 'L_bid', name: 'Demo Clinic Interior Reno', stage: 'New Lead', status: 'new', type: 'Commercial Reno', leadKind: 'Commercial', source: 'MR plan room', city: 'Bartlett', createdAt: ago(60), updatedAt: ago(60), hold: bhold, activity: DUPS }]);
+cset('gc_team_settings', { leadRoles: { roofingMgr: { email: PMEM, name: PMN } } });
+const ESTEM = Object.keys(ACCOUNTS).find(e => /^sbiffle@/.test(e));
+cset('leads', [{ id: 'L_roof', name: 'Demo Warehouse Reroof', stage: 'New Lead', status: 'new', type: 'Commercial', leadKind: 'Commercial', source: 'MR plan room', createdAt: ago(30), updatedAt: ago(30), estimator: ACCOUNTS[ESTEM].name, estimatorEmail: ESTEM, assignedBy: 'Auto · Senior Estimator', assignedAt: ago(30), activity: [] }, { id: 'L_bid', name: 'Demo Clinic Interior Reno', stage: 'New Lead', status: 'new', type: 'Commercial Reno', leadKind: 'Commercial', source: 'MR plan room', city: 'Bartlett', createdAt: ago(60), updatedAt: ago(60), hold: bhold, activity: DUPS }]);
 cset('gc_text_log', [{ id: 'Theld1', dir: 'out', held: true, who: PMN, email: PMEM, leadId: 'L_bid', type: 'assigned', at: ago(40), text: 'GrayCo: new lead assigned to you — Demo Clinic Interior Reno, Bartlett — open: crm.grayco-cs.com/#leads&lead=L_bid' }]);
 const lead = id => { let v = cget('leads'); if (typeof v === 'string') try { v = JSON.parse(v); } catch (e) {} return (Array.isArray(v) ? v : []).find(l => l && l.id === id) || null; };
 const NOT = [];
@@ -155,6 +159,23 @@ try {
   ok(mine.length <= 3, 'not reported over and over (the panel + the watcher at most)', mine.length);
   const held = await waitFor(cpu, () => { const l = ((window._crm && window._crm.leads) || []).find(y => y && y.id === 'L_bid'); return l && (l.activity || []).some(a => /held until 7 AM \(quiet hours\)/.test(a.text)) ? (l.activity || []).filter(a => /held until 7 AM/.test(a.text)).map(a => a.text) : null; }, null, 60000);
   ok(held && held.length === 1 && new RegExp('⏳ text to ' + PMN + ' held until 7 AM \\(quiet hours\\)').test(held[0]), 'a held text in the text log → "⏳ text to <name> held until 7 AM (quiet hours)" on the lead', held);
+  /* owner 12/8: no bid goes to a PM by itself; the roofing manager is a suggestion */
+  await p.evaluate(() => window._gcLeadsHub.autoAssign(true)); await sleep(4000);
+  const r0 = lead('L_roof');
+  ok(r0 && !(r0.coAssignees || []).length && !r0.pm, 'the Leads routing pass adds no Senior Roofing PM to a commercial roofing bid', r0 && { co: r0.coAssignees, pm: r0.pm });
+  await p.evaluate(() => window._gcLeadsHub.open('L_roof'));
+  const box = await waitFor(cpu, () => { const b = document.querySelector('#gcl-drawer [data-asg-cobox]'); return b ? b.textContent : null; }, null, 15000);
+  ok(box && new RegExp('Suggested: send to the roofing manager ' + PMN).test(box) && /Send to roofing manager/.test(box), 'the Owner sees "💡 Suggested: send to the roofing manager <name>?" with ➕ Send to roofing manager', box);
+  const n0 = NOT.length;
+  await p.click('#gcl-drawer [data-asg-co="L_roof"]');
+  let r1 = null; for (let i = 0; i < 60 && !(r1 && (r1.coAssignees || []).length); i++) { await sleep(400); r1 = lead('L_roof'); }
+  const c1 = r1 && (r1.coAssignees || [])[0];
+  ok(c1 && c1.name === PMN && low(c1.email) === PMEM && c1.by && c1.role === 'roofing' && r1.estimator === ACCOUNTS[ESTEM].name, 'one tap → the roofing manager is the second person (by the Owner); the estimator keeps the bid', r1 && { co: r1.coAssignees, est: r1.estimator });
+  ok((r1.activity || []).filter(a => /Sent to the .*roofing/i.test(a.text) || new RegExp('Sent to the .*' + PMN).test(a.text)).length === 1, 'one "➕ Sent to the … (roofing bid)" entry', (r1.activity || []).map(a => a.text));
+  await waitFor(cpu, () => 1, null, 100); for (let i = 0; i < 30 && !NOT.slice(n0).some(b => b && b.lead && b.lead.id === 'L_roof'); i++) await sleep(400);
+  const cr = NOT.slice(n0).filter(b => b && b.lead && b.lead.id === 'L_roof');
+  ok(cr.length === 1 && cr[0].manual === true && cr[0].lead.pm === PMN && low(cr[0].lead.pmEmail) === PMEM && !cr[0].lead.estimator, 'reported once with manual: true as the person to text (the server texts him)', cr.map(b => ({ m: b.manual, pm: b.lead.pm, est: b.lead.estimator })));
+  ok(!(await p.evaluate(() => !!document.querySelector('#gcl-drawer [data-asg-cobox]'))), 'the suggestion is gone once he is on it');
   ok(!cpu.errs.length, 'no page errors', cpu.errs.slice(0, 5));
 } catch (e) { fail++; console.log('  ✗ FAIL crashed: ' + (e && e.stack || e)); }
 try { await cpu.close(); } catch (e) {}

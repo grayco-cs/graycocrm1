@@ -180461,7 +180461,8 @@ function lrNotIns(l){ return l.isInsurance === false || l.insuranceClaim === fal
 /* the second person: the Senior Roofing PM on a commercial roofing bid and on a storm / water lead about a roof */
 /* patch SPAMROLE (owner 10/23): only a commercial ROOFING bid adds the Senior Roofing PM (same as _lib/lead-roles.js);
    an insurance / restoration lead stays the Senior Insurance PM's alone */
-function lrCoRole(l, kind){ return kind === 'bid' && lrRoofBid(l) ? 'roofing' : ''; }
+function lrCoRole(l, kind){ return ''; }   /* ASGTEXT (owner 12/8): no bid goes to a PM by itself — the roofing manager is a suggestion (lrCoSuggest) */
+function lrCoSuggest(l, kind){ return kind === 'bid' && lrRoofBid(l) ? 'roofing' : ''; }
 var LR_ROOF_EXCL = /\broof\s?-?top\s+(units?|equipment|hvac|mechanical|chillers?)|\brtus?\b|\broof\s+(drains?|hatch(es)?|access|ladders?|curbs?|penetrations?|screens?)/ig, LR_ROOF_TRADE = /roof|shingle|gutter/i;
 function lrRoofBid(l){
   if (!l) return false;
@@ -180494,7 +180495,7 @@ function setLeadRole(kind, key){
 }
 W._gcLeadRoles = {
   text: lrText,   /* patch LCLEAN: the lead's words, for the Leads hub's type filter */
-  ROLES: LR_ROLES, classify: lrClassify, coRole: lrCoRole, isRoofing: lrIsRoofing, roofBid: lrRoofBid, coList: lrCoList, holder: lrHolder,   /* patch SPAMROLE: roofBid, coList */ state: lrState, set: setLeadRole,
+  ROLES: LR_ROLES, classify: lrClassify, coRole: lrCoRole, coSuggest: lrCoSuggest, isRoofing: lrIsRoofing, roofBid: lrRoofBid, coList: lrCoList, holder: lrHolder,   /* patch SPAMROLE: roofBid, coList */ state: lrState, set: setLeadRole,
   /* a lead whose person is the role holder its type routes to — an automatic assignment, not an "Assign this lead" */
   autoOk: function(l){ var k = lrClassify(l), h = k ? lrHolder(k) : null; if (!h || !l) return false; return low(k === 'bid' ? l.estimator : l.pm) === low(h.name) && !(k === 'bid' && s(l.pm)); },
   /* the role holder may reassign the leads of their area */
@@ -185944,7 +185945,7 @@ function drawerHtml0(l){
     + (l.lostReason ? '<div class="note">Lost because: ' + esc(l.lostReason) + '</div>' : '')
     + '</section>'
     /* assign */
-    + '<section><h4>' + ((window._gcBidRole && window._gcBidRole.isBid(l)) ? '📐 Estimator' : '👤 Assigned to') + '</h4>' + ((window._gcBidRole && window._gcBidRole.isBid(l)) ? window._gcBidRole.drawerNote(l) : '') + (W._gcLeadHold ? W._gcLeadHold.drawer(l) : '') /* patch LEADHOLD */ +   /* patch BIDROLE */ ((W._gcLeadRoles && W._gcLeadRoles.coList ? W._gcLeadRoles.coList(l) : arr(l.coAssignees)).length ? '<div class="note" style="margin:0 0 6px">Also on it: ' + (W._gcLeadRoles && W._gcLeadRoles.coList ? W._gcLeadRoles.coList(l) : arr(l.coAssignees)).map(   /* patch SPAMROLE */function(c){ return esc(s(c.name)) + (c.label ? ' (' + esc(c.label) + ')' : ''); }).join(', ') + '</div>' : '') + '<div class="row"><select data-d="assign" aria-label="Assign"' + (adm || canAssignAll() || isEstimatorMe() || amEstimator() || (W._gcLeadRoles && W._gcLeadRoles.mine && W._gcLeadRoles.mine(l)) /* patch HOT1; HOT2: an admin's View as Estimator; the lead role holder in their area */ ? '' : ' disabled') + '><option value="">' + (a ? esc(a) : '— Unassigned —') + '</option>' + ppl.map(function(n){ var ld = loadOf(n); return '<option value="' + esc(n) + '">' + esc(n) + ' — ' + ld.jobs + ' jobs · ' + ld.leads + ' leads</option>'; }).join('') + '</select>' + (adm || canAssignAll() || isEstimatorMe() ? '' : '<span class="note">An admin, the office or the estimator assigns leads.</span>') + '</div><div class="note">The numbers are each person\'s open jobs and open leads, so work gets spread fairly.</div></section>'
+    + '<section><h4>' + ((window._gcBidRole && window._gcBidRole.isBid(l)) ? '📐 Estimator' : '👤 Assigned to') + '</h4>' + ((window._gcBidRole && window._gcBidRole.isBid(l)) ? window._gcBidRole.drawerNote(l) : '') + (W._gcLeadHold ? W._gcLeadHold.drawer(l) : '') /* patch LEADHOLD */ + (W._gcAsgText && W._gcAsgText.coBox ? W._gcAsgText.coBox(l) : '') /* ASGTEXT */ +   /* patch BIDROLE */ ((W._gcLeadRoles && W._gcLeadRoles.coList ? W._gcLeadRoles.coList(l) : arr(l.coAssignees)).length ? '<div class="note" style="margin:0 0 6px">Also on it: ' + (W._gcLeadRoles && W._gcLeadRoles.coList ? W._gcLeadRoles.coList(l) : arr(l.coAssignees)).map(   /* patch SPAMROLE */function(c){ return esc(s(c.name)) + (c.label ? ' (' + esc(c.label) + ')' : ''); }).join(', ') + '</div>' : '') + '<div class="row"><select data-d="assign" aria-label="Assign"' + (adm || canAssignAll() || isEstimatorMe() || amEstimator() || (W._gcLeadRoles && W._gcLeadRoles.mine && W._gcLeadRoles.mine(l)) /* patch HOT1; HOT2: an admin's View as Estimator; the lead role holder in their area */ ? '' : ' disabled') + '><option value="">' + (a ? esc(a) : '— Unassigned —') + '</option>' + ppl.map(function(n){ var ld = loadOf(n); return '<option value="' + esc(n) + '">' + esc(n) + ' — ' + ld.jobs + ' jobs · ' + ld.leads + ' leads</option>'; }).join('') + '</select>' + (adm || canAssignAll() || isEstimatorMe() ? '' : '<span class="note">An admin, the office or the estimator assigns leads.</span>') + '</div><div class="note">The numbers are each person\'s open jobs and open leads, so work gets spread fairly.</div></section>'
     /* contact */
     + '<section><h4>Contact</h4><div class="kv">' + esc(c.name || '—') + (c.phone ? ' · ' + esc(c.phone) : '') + (c.email ? ' · ' + esc(c.email) : '') + '</div><div class="row">'
     + (c.phone ? '<a class="b" style="text-decoration:none;display:inline-block;padding:9px 11px;border:1px solid #d6d3ea;border-radius:8px;font:700 13px Arial;color:#241968" data-d="log" data-k="call" href="tel:' + esc(c.phone.replace(/[^0-9+]/g, '')) + '">📞 Call</a><a class="b" style="text-decoration:none;display:inline-block;padding:9px 11px;border:1px solid #d6d3ea;border-radius:8px;font:700 13px Arial;color:#241968" data-d="log" data-k="text" href="sms:' + esc(c.phone.replace(/[^0-9+]/g, '')) + '">💬 Text</a>' : '')
@@ -289857,8 +289858,43 @@ function scan(){
   p.then(function(){ BUSY = false; }, function(){ BUSY = false; });
 }
 
+/* ── the roofing manager on a commercial roofing bid: a suggestion for an Owner / the office, never automatic ── */
+function canAsg(){
+  try { if (W._gcVAS && W._gcVAS.active && W._gcVAS.active()) return false; } catch (e) {}
+  try { if (W.__GC_AUTH__ && W.__GC_AUTH__.isAdmin && W.__GC_AUTH__.isAdmin()) return true; } catch (e) {}
+  try { if (typeof W._gcIsOfficeFull === 'function' && W._gcIsOfficeFull()) return true; } catch (e) {}
+  var u = meUser(); return !!(u && (/^admin$/i.test(s(u.role)) || low(u.payType) === 'owner'));
+}
+function coSug(l){
+  var LR = W._gcLeadRoles; if (!l || !LR || !LR.coSuggest || !LR.holder || closed(l)) return null;
+  var k = ''; try { k = LR.classify(l); } catch (e) { return null; } if (LR.coSuggest(l, k) !== 'roofing') return null;
+  var p = null; try { p = LR.holder('roofing'); } catch (e) {} if (!p || !s(p.name)) return null;
+  if (low(p.name) === low(l.pm || l.estimator)) return null;
+  if (arr(l.coAssignees).some(function(c){ return c && ((p.email && low(c.email) === low(p.email)) || low(c.name) === low(p.name)); })) return null;
+  return p;
+}
+function escH(v){ return s(v).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function coBox(l){
+  var p = coSug(l); if (!p || !canAsg()) return '';
+  return '<div class="note" data-asg-cobox style="margin:0 0 8px;padding:8px 10px;border-radius:8px;background:#eff6ff;color:#1e3a8a;border:1px solid #bfdbfe">💡 <b>Suggested: send to the roofing manager ' + escH(p.name) + '</b>' + (p.label ? ' (' + escH(p.label) + ')' : '') + '? A roofing bid stays with the estimator; nothing is sent until you choose.'
+    + ' <button type="button" class="gcl-mv" data-asg-co="' + escH(l.id) + '" style="margin-left:6px;min-height:36px">➕ Send to roofing manager</button></div>';
+}
+function coAdd(id){
+  if (!canAsg()) return Promise.resolve(false);
+  var K = W._gcLeadsHubKit; if (!K || !K.setLeads) return Promise.resolve(false);
+  var me = myName() || myEmail(), at = nowIso(), who = null;
+  return Promise.resolve(K.setLeads(function(list){ var ch = false; var out = list.map(function(x){ if (!x || s(x.id) !== s(id)) return x; var p = coSug(x); if (!p) return x; who = p;
+    var y = Object.assign({}, x); y.coAssignees = arr(x.coAssignees).concat([{ name: s(p.name), email: low(p.email) || emailOfName(p.name), role: 'roofing', label: s(p.label), at: at, by: me }]);
+    var a = arr(x.activity).slice(); a.push({ type: 'assign', text: '➕ Sent to the ' + (s(p.label) || 'roofing manager') + ' ' + s(p.name) + ' (roofing bid — the estimator keeps it)', at: at, by: me }); y.activity = a.slice(-200); y.updatedAt = at; ch = true; return y; });
+    return ch ? out : null; })).then(function(ok){
+      LOG.push({ at: nowIso(), coAdd: id, ok: !!ok, to: who && who.name });
+      if (ok) { ST.call(W, scan, 300); try { if (W._gcLeadsHub && W._gcLeadsHub.open) W._gcLeadsHub.open(id); } catch (e) {} }
+      return !!ok; }, function(){ return false; });
+}
+D.addEventListener && D.addEventListener('click', function(ev){ var b = ev.target && ev.target.closest ? ev.target.closest('[data-asg-co]') : null; if (!b) return; ev.preventDefault(); ev.stopPropagation(); b.disabled = true; coAdd(b.getAttribute('data-asg-co')); }, true);
+
 W._gcActUniq = uniq;
-W._gcAsgText = { stamp: stamp, scan: scan, uniq: uniq, clean: clean, log: function(){ return LOG.slice(-50); } };
+W._gcAsgText = { stamp: stamp, scan: scan, uniq: uniq, clean: clean, coBox: coBox, coSuggest: coSug, coAdd: coAdd, log: function(){ return LOG.slice(-50); } };
 wrapSetter(); SI.call(W, wrapSetter, 1500);
 SI.call(W, scan, 4000);
 SI.call(W, cleanNow, 30000); ST.call(W, cleanNow, 8000);
