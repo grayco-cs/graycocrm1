@@ -443,6 +443,7 @@ async function inboundSms(p){
   if (STOP.test(body)) { await stateCas(st => { st.optout[ph] = at; return true; }); return { optout: true }; }
   try { if (await require('./_lib/salesguard.js').def().blocked({ phone: ph }, { via: 'sms', text: body })) return { blocked: true }; } catch (e) {}   /* patch SALESBLOCK: a blocked number — no reply, lead or alert (logged, counted) */
   try { const lk = await require('./_lib/exec.js').smsLock(ph, body, (to, t) => sendSms(to, t)); if (lk) return Object.assign({ execLock: true }, lk); } catch (e) {}   /* patch EXEC: "LOCK <code>" from an Owner's cell locks that Executive */
+  try { const tm = await require('./_lib/terminate.js').smsTerminate(ph, body, (to, t) => require('./_lib/custquiet.js').run('staff', () => sendSms(to, t)), s(p.MessageSid || p.SmsSid)); if (tm) return Object.assign({ terminate: true }, tm); } catch (e) {}   /* patch TERMINATE: "TERMINATE <name>" / "UNDO <code>" from an Owner's cell */
   try { const sa = await SA().staffInbound(ph, body, s(p.MessageSid || p.SmsSid)); if (sa) return Object.assign({ cellAlerts: true }, sa); } catch (e) {}   /* patch SMSALERT: a staff cell in the alerts table — a reply to the last alert, never a lead */
   if (START.test(body)) { await stateCas(st => { delete st.optout[ph]; return true; }); return { optin: true }; }
   try { await SA().lsaCustomer(ph, body); } catch (e) {}   /* patch LSAFLOW: a Google LSA lead's YES to the qualify text (the normal path goes on) */
