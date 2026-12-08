@@ -184,7 +184,9 @@ try {
   const pastLocal = await A.ev(ids => window._crm.projects.filter(p => ids.includes(p.id)).map(p => ({ id: p.id, st: p.status, c: p.contract, est: p.estValue, log: (p.contractLog || []).length, reads: !!p.contractDocReads })), PAST_IDS);
   ok(pastLocal.every(x => !x.log && !x.reads && x.est === undefined) && !GREEN_RX.test(pastLocal.find(x => x.id === 'O9').st) && pastLocal.find(x => x.id === 'O8').st === 'active', '8 and on the page: nothing logged, no paper of a past job read', pastLocal);
   ok(!GETS[crypto.createHash('sha256').update(pdfOf('Agreement', ['Contract Sum: $88,000.00'])).digest('hex')], '8 a past job\'s paper is not even downloaded');
+  await A.ev(() => { window.__GC_CAMT2_OFF__ = true; });   /* the server reader (CAMT2, its own test) still has papers queued a few per run: not this check */
   const projBefore = JSON.stringify(cget('projects')), again = await A.ev(() => window._gcCAmt.run());
+  await A.ev(() => { window.__GC_CAMT2_OFF__ = false; });
   await sleep(2500);
   ok(Array.isArray(again) && again.length === 0 && JSON.stringify(cget('projects')) === projBefore, 'running it again changes nothing (no job written)', again);
   const g0 = JSON.stringify(GETS); await A.ev(() => window._gcCAmt.run()); ok(JSON.stringify(GETS) === g0, 'and fetches no file again (each paper read once, kept on the job)');
