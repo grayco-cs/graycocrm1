@@ -102,6 +102,7 @@ var P3 = (function(){
   }
 
   /* ── what counts as "the tap did something" ── */
+  var P3MO = W.MutationObserver;   /* EVE1207 taps: the browser's own observer — the governor installed later delays (and pauses) its callbacks 1.5-3 s */
   var cur = null, mo = null, pd = null, lastScroll = -1e9, lastNav = -1e9, lastDlg = -1e9, lastHide = -1e9, lastFocus = -1e9;
   function control(t){
     for (var el = t, i = 0; el && el.nodeType === 1 && i < 8; el = el.parentElement, i++) {
@@ -148,7 +149,8 @@ var P3 = (function(){
     for (var i = 0; i < list.length; i++) if (visMut(list[i])) { c.change = now(); try { var m = list[i], el = m.target.nodeType === 1 ? m.target : m.target.parentElement; var an = m.addedNodes && m.addedNodes[0]; c.why = (c.why ? c.why + ', then ' : '') + m.type + (m.attributeName ? ' ' + m.attributeName : '') + ' ' + cpath(an && an.nodeType === 1 ? an : el); } catch (e) {} finish(c); return; }
   }
   function arm(){
-    try { if (!mo) mo = new W.MutationObserver(onMut); mo.observe(D.body || D.documentElement, { subtree: true, childList: true, attributes: true, characterData: true, attributeOldValue: true }); } catch (e) {}
+    try { if (!mo) mo = new (P3MO || W.MutationObserver)(onMut);   /* EVE1207 taps */
+          mo.observe(D.body || D.documentElement, { subtree: true, childList: true, attributes: true, characterData: true, attributeOldValue: true }); } catch (e) {}
   }
   function disarm(){ try { if (mo) { mo.takeRecords(); mo.disconnect(); } } catch (e) {} }
   function alive(c){
@@ -288,6 +290,10 @@ var P3 = (function(){
       if (off) return r;
       try { r.taps = { since: TN.since, taps: TN.taps, dead: TN.dead, slow: TN.slow, deadBy: DEAD, slowBy: SLOW };
         r.saves = SAVE; r.savesOk = OKN; r.waits = waits(); } catch (e) {}
+      try {   /* EVE1207 slow: the speed watch's entries over 1 s since this report began (what froze: its kind and the first words of its code) */
+        var t0s = Date.parse(TN.since) || 0, sl = W._gcSpeedLog && typeof W._gcSpeedLog.list === 'function' ? W._gcSpeedLog.list() : [];
+        r.slowFn = sl.filter(function(x){ return x && x.ms >= 1000 && x.at >= t0s && x.kind !== 'long task'; }).slice(0, 8).map(function(x){ return { at: new Date(x.at).toISOString(), ms: x.ms, kind: s(x.kind).slice(0, 20), what: s(x.what).replace(/\S+@\S+/g, '@').slice(0, 120) }; });
+      } catch (e) {}
       return r;
     }
   };

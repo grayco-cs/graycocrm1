@@ -126,7 +126,16 @@ async function medOp(who, body, deps){
   const R = await rulesOf(deps);
   if (op === 'status') { const v = await kv(deps, K_STATUS); return { code: 200, out: { ok: true, status: obj(v) } }; }
   let store;
-  try { store = obj(await deps.medGet()); } catch (e) { return { code: 503, out: { ok: false, error: String(e && e.message || e) } }; }
+  try { store = obj(await deps.medGet()); } catch (e) {
+    const msg = String(e && e.message || e);
+    /* EVE1207: the private medical table not made yet (docs/envcomp-medical.sql): the read-only questions every computer asks
+       ("my records", the removals list) are answered "nothing yet", not 503 each time; a change still says to run the SQL */
+    if (/envcomp-medical\.sql/.test(msg)) {
+      if (op === 'mine') return { code: 200, out: { ok: true, rec: view({}, R, t), mine: true, notReady: msg } };
+      if (op === 'removals' && priv) return { code: 200, out: { ok: true, removals: [], rules: R.removal, notReady: msg } };
+    }
+    return { code: 503, out: { ok: false, error: msg } };
+  }
   store.people = obj(store.people);
   const save = async function(){ store.v = 1; store.updatedAt = nowIso(); await deps.medPut(store); await publish(store, R, deps); };
   if (op === 'mine') {

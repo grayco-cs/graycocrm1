@@ -3675,6 +3675,8 @@ function load(why){
      early save held for them (H.held) loads them at once, so it is sent. */
   var ph = false; try { ph = /iPhone|iPod|Android.+Mobile|Windows Phone/i.test(String(navigator.userAgent || '')) || document.documentElement.classList.contains('_fieldmode'); } catch (e) {}
   if (ph && H.held.some(function(x){ var fg = W.__gcFG, k = String(x[2]).replace(/__(chunk\d+|manifest)$/, ''); return !(fg && typeof fg.isHeld === 'function' && fg.isHeld(k)); })) { load('a save waited for them'); return; }
+  /* EVE1207 held: a desktop too — a save held for them loads them (5 s after the first held save; it waited for the Estimates screen or 75 s idle) */
+  if (!ph && H.held.length && now - H.held[0][0] >= 5000) { load('a save waited for them'); return; }
   if (now - H.t0 > (ph ? 600000 : 75000) && now - H.lastInput > 20000) { load('idle'); return; }
   NST.call(W, watch, 1000);
 })();
@@ -4677,6 +4679,7 @@ var P3 = (function(){
   }
 
   /* ── what counts as "the tap did something" ── */
+  var P3MO = W.MutationObserver;   /* EVE1207 taps: the browser's own observer — the governor installed later delays (and pauses) its callbacks 1.5-3 s */
   var cur = null, mo = null, pd = null, lastScroll = -1e9, lastNav = -1e9, lastDlg = -1e9, lastHide = -1e9, lastFocus = -1e9;
   function control(t){
     for (var el = t, i = 0; el && el.nodeType === 1 && i < 8; el = el.parentElement, i++) {
@@ -4723,7 +4726,8 @@ var P3 = (function(){
     for (var i = 0; i < list.length; i++) if (visMut(list[i])) { c.change = now(); try { var m = list[i], el = m.target.nodeType === 1 ? m.target : m.target.parentElement; var an = m.addedNodes && m.addedNodes[0]; c.why = (c.why ? c.why + ', then ' : '') + m.type + (m.attributeName ? ' ' + m.attributeName : '') + ' ' + cpath(an && an.nodeType === 1 ? an : el); } catch (e) {} finish(c); return; }
   }
   function arm(){
-    try { if (!mo) mo = new W.MutationObserver(onMut); mo.observe(D.body || D.documentElement, { subtree: true, childList: true, attributes: true, characterData: true, attributeOldValue: true }); } catch (e) {}
+    try { if (!mo) mo = new (P3MO || W.MutationObserver)(onMut);   /* EVE1207 taps */
+          mo.observe(D.body || D.documentElement, { subtree: true, childList: true, attributes: true, characterData: true, attributeOldValue: true }); } catch (e) {}
   }
   function disarm(){ try { if (mo) { mo.takeRecords(); mo.disconnect(); } } catch (e) {} }
   function alive(c){
@@ -4863,6 +4867,10 @@ var P3 = (function(){
       if (off) return r;
       try { r.taps = { since: TN.since, taps: TN.taps, dead: TN.dead, slow: TN.slow, deadBy: DEAD, slowBy: SLOW };
         r.saves = SAVE; r.savesOk = OKN; r.waits = waits(); } catch (e) {}
+      try {   /* EVE1207 slow: the speed watch's entries over 1 s since this report began (what froze: its kind and the first words of its code) */
+        var t0s = Date.parse(TN.since) || 0, sl = W._gcSpeedLog && typeof W._gcSpeedLog.list === 'function' ? W._gcSpeedLog.list() : [];
+        r.slowFn = sl.filter(function(x){ return x && x.ms >= 1000 && x.at >= t0s && x.kind !== 'long task'; }).slice(0, 8).map(function(x){ return { at: new Date(x.at).toISOString(), ms: x.ms, kind: s(x.kind).slice(0, 20), what: s(x.what).replace(/\S+@\S+/g, '@').slice(0, 120) }; });
+      } catch (e) {}
       return r;
     }
   };
@@ -5161,6 +5169,16 @@ function withAuth(input, init, force){
   return o;
 }
 function offlineError(){ return Promise.reject(new TypeError('Failed to fetch (GrayCo: not signed in)')); }
+/* EVE1207 fn */ /* our functions answer staff only: with no session a call waits for the sign-in (the CRM reloads once signed in),
+   except the doors the sign-in screen itself uses and a call that brings its own Authorization */
+var FN_OPEN = { bootwatch: 1, 'problem-report': 1, 'password-reset': 1, 'mkt-public': 1, go: 1, 'track-call': 1, 'website-intake': 1, 'news-unsubscribe': 1 };
+function fnWaitsForSignIn(u, input, init){
+  if (S && S.access_token) return false;
+  var name = ''; try { name = new URL(u, location.href).pathname.split('/')[3] || ''; } catch (e) { return false; }
+  if (!name || FN_OPEN[name]) return false;
+  try { var h = new Headers((init && init.headers) || (input && typeof input === 'object' && !(input instanceof URL) && input.headers) || undefined); if (h.has('Authorization')) return false; } catch (e) {}
+  return true;
+}
 
 /* patch SYNCPERF: A SAVE THE CLOUD ALREADY HOLDS IS NOT SENT AGAIN.
    Two computers open on the realistic data (nobody typing): the second one was busy 14 of every 20
@@ -5378,8 +5396,9 @@ function gcFetch(input, init){
     });
   }
   if (kind === 'fn' && S && S.access_token) {
-    return ensureFresh().then(function(){ return S ? nativeFetch(input, withAuth(input, init, false)) : nativeFetch(input, init); });
+    return ensureFresh().then(function(){ return S ? nativeFetch(input, withAuth(input, init, false)) : gcFetch(input, init); });   /* EVE1207 fn: signed out meanwhile -> the rule below */
   }
+  if (kind === 'fn' && fnWaitsForSignIn(u, input, init)) return whenUsable(init && init.signal).then(function(){ return gcFetch(input, init); });   /* EVE1207 fn */
   return nativeFetch(input, init);
 }
 gcFetch.__gcAuth = true;
@@ -54974,6 +54993,10 @@ window._gcPushAll = async function(force){
       var _skB = _gcsvBad[_k];   /* SAVEKEEP: refused -> its back-off; stopped -> only "Try again" (or a forced push) */
       if(_skB && _skB.refused && !force && !_skB.retry && (_skB.stopped || Date.now() < (_skB.nextAt || 0))){ if(!_skB.stopped){ try{ if(_spWritten) _spWritten[_k] = 1; }catch(e){} _gcsvArm(_skB.nextAt - Date.now()); } continue; }
       var _v = await idbGet(_k);
+      if(_gcsvBad[_k] && (_v === null || _v === undefined || (Array.isArray(_v) && _v.length === 0))){   /* EVE1207 unsent: nothing here to send */
+        var _sx = window.__GC_SEC2, _sa = null; try{ _sa = _sx && _sx.access ? _sx.access() : null; }catch(e){}
+        if(_v === null || _v === undefined || (_sa && _sa.known && _sx.can && !_sx.can(_k, 'write', _sa))){ _gcsvOk(_k); try{ console.log('[GC Sync] "' + _k + '": nothing on this computer to send — no longer waiting.'); }catch(e){} }
+      }
       if(_v === null || _v === undefined) continue;
       if(Array.isArray(_v) && _v.length === 0) continue;
       // Skip anything byte-identical to what we last sent up.
