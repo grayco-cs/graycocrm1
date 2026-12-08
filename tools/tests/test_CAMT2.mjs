@@ -216,7 +216,7 @@ try {
   ok(CRC.filter(x => x === 'DK3' || x === 'DK4').length <= 2 && new Set(CRC).size === CRC.length, 'each paper goes to the server once', CRC);
   await A.ev(() => document.querySelector('[data-gc-ca="K2"] [data-gc-ca-usec]').click());
   ok(await until(A, () => +(window._crm.projects.find(x => x.id === 'K2') || {}).contract === 27500 ? 1 : 0, null, 15000), 'K2 ✅ Use it → Contract $27,500.00');
-  ok((await jobOf(A, 'K2')).log.includes('signed'), 'K2: logged in contractLog', await jobOf(A, 'K2'));
+  ok(await until(A, () => ((window._crm.projects.find(x => x.id === 'K2') || {}).contractLog || []).some(x => x.how === 'signed') ? 1 : 0, null, 15000), 'K2: logged in contractLog', await jobOf(A, 'K2'));
   await A.ev(() => [...document.querySelectorAll('[data-gc-ca="K3"] [data-gc-ca-usec]')].find(b => /55,000/.test(b.textContent)).click());
   ok(await until(A, () => +(window._crm.projects.find(x => x.id === 'K3') || {}).contract === 55000 ? 1 : 0, null, 15000), 'K3: picking $55,000.00 → the contract');
   await A.ev(() => document.querySelector('[data-gc-ca="K2"] [data-gc-ca-undo]').click());

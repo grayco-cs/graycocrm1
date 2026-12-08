@@ -277860,13 +277860,15 @@ async function srvJob(p, docs, budget){
     var d = L[i], r0 = reads[s(d.id)];
     if (!srvCan(d)) { got[s(d.id)] = Object.assign({}, r0, { sv: { st: 'skip', why: 'not a PDF or a picture', at: nowIso() } }); n++; continue; }
     var prev = SV.done[s(d.ref)];
-    if (prev) { got[s(d.id)] = prev; n++; continue; }   /* this paper was already sent from this computer: never twice */
+    if (prev) { got[s(d.id)] = await prev; n++; continue; }   /* this paper was already sent from this computer (or is on its way): never twice */
     if (budget.srv != null) budget.srv--;
-    got[s(d.id)] = SV.done[s(d.ref)] = await srvRead(d, r0); n++;
+    got[s(d.id)] = await (SV.done[s(d.ref)] = srvRead(d, r0)); n++;
   }
   if (!n) return 0;
-  var q = projById(p.id) || p;
-  await patchJob(s(p.id), { contractDocReads: Object.assign({}, q.contractDocReads || {}, got) }, 'papers read for the contract (server)');
+  var q = projById(p.id) || p, now = (q && q.contractDocReads) || {};
+  Object.keys(got).forEach(function(k){ var c = now[k]; if (c && (c.via === 'ok' || c.via === 'typed' || c.via === 'post' || s(c.at) !== s(reads[k] && reads[k].at))) delete got[k]; });   /* a newer answer (confirmed / typed / read again meanwhile) is kept */
+  if (!Object.keys(got).length) return 0;
+  await patchJob(s(p.id), { contractDocReads: Object.assign({}, now, got) }, 'papers read for the contract (server)');
   return n;
 }
 
