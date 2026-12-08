@@ -85,7 +85,7 @@ function autoOpened(j){ try { return require('./_lib/bid-portal.js').autoOpened(
 function isGone(j){ return !!j && (low(j.status) === 'archived' || !!j.archivedAt); }
 /* patch SYS2: what a sub sees of a bid job — trade scopes of their own trades only (all of them when they gave no trade),
    published addenda without GrayCo's sending details, never the CRM's posting log */
-function subJobView(j, trades){
+function subJobView(j, trades, planItems){
   const v = Object.assign({}, j);
   delete v.log; delete v.archivedFrom; delete v.scopeAsks; delete v.scopeReview;   /* patch SUBSIMPLE: staff only (who was asked about what) */
   delete v._po; delete v.poHistory; delete v.poNoMatch; delete v.poNoMatchBy; delete v.poNoMatchAt; delete v.crmProjectAuto; delete v.crmProjectAt; delete v.crmProjectBy; delete v.poAssignedAt;   /* patch BIDPO: staff only */
@@ -103,12 +103,16 @@ function subJobView(j, trades){
   const V = SV(), hidLinks = arr(v.plansLinks).filter(function(l){ return !V.visible(l, 'link'); });
   if (Array.isArray(v.plansLinks)) v.plansLinks = V.list(v.plansLinks, 'link');
   if (Array.isArray(v.plans)) v.plans = V.list(v.plans, 'plan');
+  /* patch BIDFORM: the job's plan list is a copy by name — a file the plan list (plans:<job>) keeps from subs (🔒 vis / category there) goes too */
+  if (Array.isArray(v.plans) && Array.isArray(planItems)) { const okN = {}, all = {}; planItems.forEach(function(f){ if (f) all[s(f.name)] = 1; }); subPlans(planItems, j).forEach(function(f){ okN[s(f.name)] = 1; });
+    v.plans = v.plans.filter(function(m){ return !all[s(m && m.name)] || okN[s(m && m.name)]; }); }
   if (Array.isArray(v.specDocs)) v.specDocs = V.list(v.specDocs, 'spec');
   if (Array.isArray(v.scopeDocs)) v.scopeDocs = V.list(v.scopeDocs, 'scope');
   if (Array.isArray(v.tradeScopes)) v.tradeScopes = v.tradeScopes.map(function(ts){ return Array.isArray(ts.files) ? Object.assign({}, ts, { files: V.list(ts.files, 'scope') }) : ts; });
   if (Array.isArray(v.addenda)) v.addenda = v.addenda.map(function(a){ return Array.isArray(a.files) ? Object.assign({}, a, { files: V.list(a.files, 'addendum') }) : a; });
   if (v.notes) v.notes = V.notesFor(v.notes, hidLinks.concat(s(j.sourceLink) && !arr(v.plansLinks).some(function(l){ return s(l.url) === s(j.sourceLink); }) ? [{ url: j.sourceLink }] : []));
   delete v.sourceLink; delete v.leadInbox; delete v._estAuto;
+  delete v.planRoom; delete v.planRoomSet;   /* patch BIDFORM: the 📐 plan room read (its document list — bid forms among them — and snippets) is staff only */
   /* patch BIDSITE3 (owner 11/20: "never show GrayCo pricing to subs/suppliers"): no GrayCo price / cost / margin field on a job ever leaves */
   GC_PRICE_FIELDS.forEach(function(k){ delete v[k]; }); delete v.resultMailed; delete v.dueReminderAt;
   if (v.materialList) v.materialList = noPrices(v.materialList);
@@ -125,8 +129,79 @@ function subPlans(items, job){
   return arr(items).filter(function(f){
     const m = meta.find(function(x){ return s(x.name) === s(f.name); });
     const flag = m && typeof m.subsVisible === 'boolean' ? m.subsVisible : f.subsVisible;
-    return SV().visible(Object.assign({}, f, { subsVisible: flag, category: s(f.category) || s(m && m.category) }), 'plan');
+    return SV().visible(Object.assign({}, f, { subsVisible: flag, category: s(f.category) || s(m && m.category), vis: s(f.vis) || s(m && m.vis) }), 'plan');   /* patch BIDFORM: + 🔒 staff only (a bid form) */
   });
+}
+/* patch BIDFORM (owner 12/8: "only admin and estimators can see [bid forms], and PMs can see when assigned"): GrayCo staff on the bid site —
+   Owners / executives / the office / estimators (gc_staff role or the CRM people list's role, never a name) see every file; anyone else
+   (a PM, a superintendent …) sees a job's staff-only files only when they are on that job (its PM / estimator / poster / contact). */
+function BFL(){ return require('./_lib/bidform.js'); }
+async function planItemsFor(ids){ const out = {}; if (!ids.length) return out; try { (await listRows([eq('collection', 'plans'), inList('id', ids)])).forEach(function(r){ out[s(r.id)] = arr(r.data && r.data.items); }); } catch (e) {} return out; }
+async function staffRolesOf(who, ctx){
+  if (ctx && ctx.bfRoles) return ctx.bfRoles;
+  const u = (await crmUsers().catch(function(){ return []; })).find(function(x){ return x && low(x.email) === low(who.email); }) || null;
+  const r = BFL().rolesOf(s(who.staff && who.staff.role), u);
+  if (ctx) ctx.bfRoles = r;
+  return r;
+}
+function onJob(job, email){
+  const e = low(email), c = (job && job.contacts) || {};
+  return !!e && [job && job.pmEmail, job && job.postedBy, job && job.estimatorEmail, job && job.createdBy, c.pmEmail, c.estEmail, job && job.pmPending && job.pmPending.email].some(function(x){ return low(x) === e; });
+}
+async function staffSeesForms(who, job, ctx){
+  if (!who || !who.isAdmin) return false;
+  const r = await staffRolesOf(who, ctx);
+  return BFL().staffMaySee(Object.assign({}, r, { assigned: onJob(job, who.email) }));
+}
+/* a job's files without the staff-only ones (what a sub — or staff not on that job — gets) */
+function noStaffFiles(j){
+  const B = BFL(), v = Object.assign({}, j);
+  if (Array.isArray(v.plans)) v.plans = v.plans.filter(function(f){ return !B.staffOnly(f, 'plan'); });
+  if (Array.isArray(v.specDocs)) v.specDocs = v.specDocs.filter(function(f){ return !B.staffOnly(f, 'spec'); });
+  if (Array.isArray(v.scopeDocs)) v.scopeDocs = v.scopeDocs.filter(function(f){ return !B.staffOnly(f, 'scope'); });
+  if (Array.isArray(v.tradeScopes)) v.tradeScopes = v.tradeScopes.map(function(ts){ return ts && Array.isArray(ts.files) ? Object.assign({}, ts, { files: ts.files.filter(function(f){ return !B.staffOnly(f, 'scope'); }) }) : ts; });
+  if (Array.isArray(v.addenda)) v.addenda = v.addenda.map(function(a){ return a && Array.isArray(a.files) ? Object.assign({}, a, { files: a.files.filter(function(f){ return !B.staffOnly(f, 'addendum'); }) }) : a; });
+  if (Array.isArray(v.plansLinks)) v.plansLinks = v.plansLinks.filter(function(l){ return !B.staffOnly(l, 'link'); });
+  return v;
+}
+/* patch BIDFORM: a save by someone who was given the list without its staff-only files puts those files back (archive, never purge) */
+function keepStaffItems(list, old, kind, job){
+  const B = BFL(), meta = arr(job && job.plans), have = {}; arr(list).forEach(function(f){ if (f) have[s(f.fileRef) || 'n:' + s(f.name)] = 1; });
+  const back = arr(old).filter(function(f){ if (!f || have[s(f.fileRef) || 'n:' + s(f.name)]) return false; const m = meta.find(function(x){ return s(x.name) === s(f.name); }) || {};
+    return B.staffOnly(Object.assign({}, f, { category: s(f.category) || s(m.category), vis: s(f.vis) || s(m.vis) }), kind); });
+  return arr(list).concat(back);
+}
+function keepStaffJobFiles(rec, old){
+  if (Array.isArray(old.plans)) rec.plans = keepStaffItems(rec.plans, old.plans, 'plan', old);
+  if (Array.isArray(old.specDocs) && Array.isArray(rec.specDocs)) rec.specDocs = keepStaffItems(rec.specDocs, old.specDocs, 'spec', null);
+  if (Array.isArray(old.scopeDocs) && Array.isArray(rec.scopeDocs)) rec.scopeDocs = keepStaffItems(rec.scopeDocs, old.scopeDocs, 'scope', null);
+  arr(old.tradeScopes).forEach(function(ots){ const ts = arr(rec.tradeScopes).find(function(x){ return x && s(x.id) === s(ots.id); }); if (ts) ts.files = keepStaffItems(ts.files, ots.files, 'scope', null); });
+  arr(old.addenda).forEach(function(oa){ const a = arr(rec.addenda).find(function(x){ return x && Number(x.num) === Number(oa.num); }); if (a) a.files = keepStaffItems(a.files, oa.files, 'addendum', null); });
+  if (Array.isArray(old.plansLinks) && Array.isArray(rec.plansLinks)) rec.plansLinks = keepStaffItems(rec.plansLinks, old.plansLinks, 'link', null);
+}
+function planItemsNoStaff(items, job){ const meta = arr(job && job.plans); return arr(items).filter(function(f){ const m = meta.find(function(x){ return s(x.name) === s(f && f.name); }); return f && !BFL().staffOnly(Object.assign({}, f, { category: s(f.category) || s(m && m.category), vis: s(f.vis) || s(m && m.vis) }), 'plan'); }); }
+/* patch BIDFORM: a direct "give me this file's link" — only a file the person may open; anything else (a bid form to a sub) is 404 */
+async function fileUrl(who, body, ctx){
+  const jobId = s(body.jobId), ref = s(body.fileRef);
+  if (!okId(jobId) || !ref || /\.\./.test(ref)) throw Fail(404, 'No such file.');
+  let job = null, items = [];
+  if (who.isAdmin) { const jr = await getRow('jobs', jobId); if (!jr) throw Fail(404, 'No such file.'); job = jr.data; items = await plansOf(jobId); }
+  else {
+    needSub(who, true);
+    const sc = ctx.scope || (ctx.scope = await subScope(who));
+    if (!sc.jobs[jobId]) throw Fail(404, 'No such file.');
+    job = sc.jobs[jobId].data;
+  }
+  let list;
+  if (who.isAdmin) list = (await staffSeesForms(who, job, ctx)) ? BFL().filesOf(job, items).map(function(x){ return x.f; }) : BFL().filesOf(noStaffFiles(job), planItemsNoStaff(items, job)).filter(function(x){ return !BFL().staffOnly(x.f, x.kind); }).map(function(x){ return x.f; });
+  else { const tr = who.profile && Array.isArray(who.profile.trades) ? who.profile.trades : []; const v = who.isSupplier ? supplierJobView(job) : subJobView(job, tr);
+    list = subPlans(await plansOf(jobId), job).concat(BFL().filesOf(Object.assign({}, v, { plans: [] }), []).map(function(x){ return x.f; })); }
+  const f = list.find(function(x){ return x && s(x.fileRef) === ref; });
+  if (!f) throw Fail(404, 'No such file.');
+  const one = { name: s(f.name), type: s(f.type), fileRef: ref };
+  await signAll(one);
+  if (!/^https:\/\//.test(s(one.dataUrl))) throw Fail(404, 'No such file.');
+  return { ok: true, file: { name: one.name, type: one.type, url: one.dataUrl } };
 }
 // What a subcontractor may change on their own profile. Never role, approval, e-mail or the CRM link.
 const SUB_PROFILE_FIELDS = ['name', 'phone', 'contactTitle', 'company', 'dbaName', 'businessAddress', 'businessCity',
@@ -602,8 +677,8 @@ async function supplierScope(who){
   return { me: me, jobs: visible, biddable: {}, quotable: quotable, invites: invites, myBids: [], myQuotes: mine, supplier: true };
 }
 /* what a supplier sees of a job: the sub view without the trades' labour scopes / bid form, plus the material list */
-function supplierJobView(j){
-  const v = subJobView(j, []);
+function supplierJobView(j, planItems){
+  const v = subJobView(j, [], planItems);
   delete v.bidForm; delete v.bidLines; delete v.bidResultsSharing;   /* patch SUPSCOPE (owner 11/24, ABC's Tom: "unable to download … the scope of work attachments" — "all suppliers should see everything"): the trades' scopes of work and their files stay, so a supplier can quote the materials; never the bid form lines, anyone's bid or a price */
   v.materialList = noPrices(j.materialList);   /* patch BIDSITE3: never a price */
   return v;
@@ -739,7 +814,9 @@ async function loadKey(who, key, ctx){
       if (key === 'jobs') {   /* patch BIDPO: the CRM's PO on every job (+ what an admin needs to link one) */
         const list = (await listRows([eq('collection', 'jobs')])).map(function(r){ return r.data; });
         const ps = await poSync(list, { by: who.email });
-        return estFill(ps.jobs.map(function(j){ return poView(j, j && ps.info[j.id], ps.data); }), ctx);   /* patch BIDEST */
+        const vw = [];   /* patch BIDFORM: staff not on a job (a PM …) get it without its staff-only files */
+        for (const j of ps.jobs) { const pv = poView(j, j && ps.info[j.id], ps.data); vw.push(j && !(await staffSeesForms(who, j, ctx)) ? noStaffFiles(pv) : pv); }
+        return estFill(vw, ctx);   /* patch BIDEST */
       }
       const all = (await listRows([eq('collection', key)])).map(function(r){ return r.data; }).filter(function(d){ return !((key === 'bids' || key === 'mquotes') && bmGone(d)); });   /* patch MANUALBID: a withdrawn manual bid is kept (archived), listed only under Withdrawn */
       return key === 'bids' ? embMerge(all) : all;   /* patch BIDSITEOK: + the bids e-mailed to bids@ (staff only) */
@@ -754,13 +831,15 @@ async function loadKey(who, key, ctx){
     if (key === 'mquotes') return sc.supplier ? sc.myQuotes.filter(function(r){ return !bmGone(r.data); }).map(function(r){ return BPT().subView(r.data, 'mquotes'); }) : [];   /* patch BIDMANUAL: which lines were accepted, no GrayCo names */   /* patch SUPPLIER: their own quotes only */
     if (key === 'jobs' && sc.supplier) {   /* patch SUPPLIER */
       const ps = await poSync(Object.keys(sc.jobs).map(function(id){ return sc.jobs[id].data; }), { noAssign: true, by: 'bidpo-sync' });
-      return (await estFill(ps.jobs, ctx)).map(function(j){ const v = supplierJobView(j); v.quotable = !!sc.quotable[j.id]; return v; });
+      const pi = await planItemsFor(Object.keys(sc.jobs));   /* patch BIDFORM */
+      return (await estFill(ps.jobs, ctx)).map(function(j){ const v = supplierJobView(j, pi[j.id]); v.quotable = !!sc.quotable[j.id]; return v; });
     }
     if (key === 'bids' && sc.supplier) return [];
     if (key === 'jobs') { const tr = who.profile && Array.isArray(who.profile.trades) ? who.profile.trades : [];   /* patch SYS2 */
       const ps = await poSync(Object.keys(sc.jobs).map(function(id){ return sc.jobs[id].data; }), { noAssign: true, by: 'bidpo-sync' });   /* patch BIDPO: the CRM's PO (never a new one from a sub's load) */
+      const pi = await planItemsFor(Object.keys(sc.jobs));   /* patch BIDFORM: the plan list's own 🔒 marks */
       return withSupplierMaterials((await estFill(ps.jobs, ctx)).map(function(j){   /* patch BIDEST: the Senior Estimator next to the PM · patch BIDSITE3: + supplier materials */
-        const v = subJobView(j, tr);
+        const v = subJobView(j, tr, pi[j.id]);
         if (dueOver(j)) { v.pastDue = true; if (sc.late && sc.late[j.id]) v.lateBid = true; else v.biddingClosed = true; }   /* patch SUBFLOW · LATEBID: past due → a ⏰ late bid when it is on their list, else "Bidding is closed" (the server refuses it too) */
         if (ps.data && !(v.siteWalk && v.siteWalk.date)) { try { const w = BPO().crmSiteWalk(j, ps.data); if (w) v.siteWalk = { date: w.date, time: w.time, location: w.location, mandatory: w.mandatory }; } catch (e) {} }   /* the CRM's site walk when the bid site has none */
         return v;
@@ -780,7 +859,8 @@ async function loadKey(who, key, ctx){
       const ids = Object.keys(sc.jobs); if (!ids.length) return [];
       return (await listRows([eq('collection', 'questions'), inList('job_id', ids)])).map(function(r){ return r.data; })
         .filter(function(q){ return q.userId === sc.me || (q.visibility === 'public' && s(q.answer)); })
-        .map(function(q){ return q.userId === sc.me ? pick(q, QUESTION_FIELDS.concat(['userId'])) : Object.assign(pick(q, QUESTION_FIELDS), { userId: '', mine: false, attachments: [] }); });   /* the asker's own files could show who they are */
+        .map(function(q){ return q.userId === sc.me ? pick(q, QUESTION_FIELDS.concat(['userId'])) : Object.assign(pick(q, QUESTION_FIELDS), { userId: '', mine: false, attachments: [] }); })   /* the asker's own files could show who they are */
+        .map(function(q){ return Array.isArray(q.answerAttachments) ? Object.assign(q, { answerAttachments: BFL().forSubs(q.answerAttachments, '') }) : q; });   /* patch BIDFORM: a bid form attached to an answer stays GrayCo's */
     }
     return [];   // estimates, activity, links: GrayCo only
   }
@@ -788,6 +868,7 @@ async function loadKey(who, key, ctx){
     if (!who.isAdmin) { const sc = ctx.scope || (ctx.scope = await subScope(who)); if (!sc.jobs[parts[1]]) return [];
       const r0 = await getRow('plans', parts[1]); return r0 ? subPlans(r0.data.items, sc.jobs[parts[1]].data) : []; }   /* patch BIDVIS */
     const r = await getRow('plans', parts[1]);
+    if (r) { const jr = await getRow('jobs', parts[1]).catch(function(){ return null; }); if (jr && !(await staffSeesForms(who, jr.data, ctx))) return planItemsNoStaff(r.data.items, jr.data); }   /* patch BIDFORM */
     return r ? arr(r.data.items) : [];
   }
   if (head === 'subdocs' && parts.length === 2) {
@@ -857,6 +938,8 @@ async function saveCollection(who, key, upsert, del, ctx){
   }
   const notes = [];   // e-mails to send after the save
   let rows = [], dropKeys = [];
+  const bfHide = {};   /* patch BIDFORM: the jobs this staff member was given without their staff-only files */
+  if (who.isAdmin && key === 'jobs') { for (const id of Object.keys(existing)) { try { if (!(await staffSeesForms(who, existing[id].data, ctx))) bfHide[id] = true; } catch (e) {} } }
 
   if (who.isAdmin) {
     if (key === 'users') {
@@ -922,6 +1005,7 @@ async function saveCollection(who, key, upsert, del, ctx){
       } else upsert.forEach(function(rec){
         if (key === 'jobs') {   /* patch LD2: a draft stays a draft until "Publish to bid portal" */
           const old = existing[rec.id] && existing[rec.id].data;
+          if (old && bfHide[rec.id]) keepStaffJobFiles(rec, old);   /* patch BIDFORM: staff who were not shown a job's bid forms never save them away */
           const publish = rec._publish === true; delete rec._publish;
           if (old) ['leadInbox', 'specDocs', 'sourceLink', 'createdBy', 'createdByName', 'createdAt', 'resultMailed', 'dueReminderAt', 'dueSetAt', 'dueSetBy', 'dueSetVia', 'dueNotify', 'dueAutoAt'].forEach(function(k){ if (rec[k] === undefined && old[k] !== undefined) rec[k] = old[k]; });   /* + patch BIDSITE3: the e-mail stamps */
           /* patch BIDDUE: the page saves the WHOLE job it loaded (up to a minute old). Its due date is the one it loaded (_baseDue) but the job's
@@ -1157,7 +1241,9 @@ async function saveKeyed(who, key, value, ctx){
   let row = null;
   if (head === 'plans' && parts.length === 2 && okId(parts[1])) {
     if (!who.isAdmin) throw Fail(403, 'GrayCo staff only.');
-    row = { collection: 'plans', id: parts[1], job_id: parts[1], data: { items: arr(value) } };
+    let items = arr(value);
+    try { const jr = await getRow('jobs', parts[1]); if (jr && !(await staffSeesForms(who, jr.data, ctx))) items = keepStaffItems(items, arr(((await getRow('plans', parts[1])) || { data: {} }).data.items), 'plan', jr.data); } catch (e) {}   /* patch BIDFORM: never dropped by someone who could not see them */
+    row = { collection: 'plans', id: parts[1], job_id: parts[1], data: { items: items } };
     ctx.afterSave = function(){ return notifyPlanRequests(parts[1]); };   /* plans saved in the bid site: whoever asked hears */
   } else if (head === 'subdocs' && parts.length === 2 && okId(parts[1])) {
     if (!who.isAdmin) { needSub(who, false); if (parts[1] !== who.profile.id) throw Fail(403, 'Not your documents.'); }
@@ -1819,7 +1905,7 @@ function prNeeds(v){ return Array.from(new Set((Array.isArray(v) ? v : []).map(l
 function prOpen(q){ return !!q && s(q.status) !== 'closed' && !s(q.closedAt) && !s(q.notifiedAt); }
 function prWhat(q, es){ const n = prNeeds(q && q.needs); return (n.length ? n : ['plans']).map(function(k){ return (es ? PR_NEEDS_ES : PR_NEEDS)[k]; }).join(', '); }
 function prAsk(q){ const n = prNeeds(q && q.needs); return !n.length || n.indexOf('plans') > -1 ? 'plans' : 'more info'; }
-function plansCount(job, items){ const V = SV(); return arr(items).length + arr(job && job.plansLinks).filter(function(l){ return /^https?:\/\//i.test(s(l && l.url)) && V.visible(l, 'link'); }).length; }   /* patch NOLINKS: only a link a sub can open is "plans posted" */
+function plansCount(job, items){ const V = SV(); return subPlans(items, job).length +   /* patch BIDFORM: a bid form alone is not "plans posted" */ arr(job && job.plansLinks).filter(function(l){ return /^https?:\/\//i.test(s(l && l.url)) && V.visible(l, 'link'); }).length; }   /* patch NOLINKS: only a link a sub can open is "plans posted" */
 function crmUrl(){ const v = s(process.env.CRM_URL).replace(/\/$/, ''); return (/^https:\/\//.test(v) ? v : 'https://crm.grayco-cs.com') + '/'; }
 /* what a sub sees of their own request (never who else asked) */
 function subReqView(q){ return q ? { jobId: s(q.jobId), at: s(q.at), needs: prNeeds(q.needs).length ? prNeeds(q.needs) : ['plans'], note: s(q.note), status: prOpen(q) ? 'open' : 'closed',
@@ -2086,7 +2172,7 @@ function zipBuild(files){
 async function plansZip(who, body, ctx){
   const jobId = s(body.jobId); if (!okId(jobId)) throw Fail(400, 'Pick a job.');
   let job = null, items = [];
-  if (who.isAdmin) { const jr = await getRow('jobs', jobId); if (!jr) throw Fail(404, 'No such bid job.'); job = jr.data; items = await plansOf(jobId); }
+  if (who.isAdmin) { const jr = await getRow('jobs', jobId); if (!jr) throw Fail(404, 'No such bid job.'); job = jr.data; items = await plansOf(jobId); if (!(await staffSeesForms(who, job, ctx))) items = planItemsNoStaff(items, job); }   /* patch BIDFORM */
   else {
     needSub(who, true);
     const sc = ctx.scope || (ctx.scope = await subScope(who));
@@ -3500,7 +3586,8 @@ exports.handler = async function (event) {
       if (action === 'bid-intent') { try { return J(200, await BI.setIntent(who, sc, s(body.jobId), body.intent, 'bidsite')); } catch (e) { return J(e.status || 500, { error: e.message }); } }
       return J(200, Object.assign({ ok: true }, await BI.stateOf(who.profile.id, Object.keys(sc.jobs))));
     }
-    if (action === 'plans-zip') return J(200, await plansZip(who, body, ctx));   /* patch SUBFLOW: ⬇ All plans (ZIP) */
+    if (action === 'plans-zip') return J(200, await plansZip(who, body, ctx));
+    if (action === 'file-url') return J(200, await fileUrl(who, body, ctx));   /* patch BIDFORM: one file's link — 404 for a file the person may not open */   /* patch SUBFLOW: ⬇ All plans (ZIP) */
     if (action === 'addendum-post') {   /* patch SUBFLOW: 📎 Post addendum on the bid site — the CRM's own rule and code (bid-hub op addendum: who may, the number, the e-mail on ✅ Approvals / held in ⏸) */
       if (!who.isAdmin) return J(403, { error: 'GrayCo staff only.' });
       const BH = require('./bid-hub.js')._test, bw = await BH.whoIs(event);
@@ -3581,6 +3668,7 @@ exports._hub = { appTip: appTip, autoOpened: autoOpened, crmPapersOf: function()
 exports._hub.bidmanual = { bmRole, bmAccount, bmCustomer, bidParts, bidManual, bidInvite, bmInviteSend, bmLinkSignup, bmQuotePo, bidManualEdit, bidManualWithdraw, bidManualGone, bmGone };   /* patch BIDMANUAL */
 exports._hub.tradeFit = tradeFit; exports._hub.jobTrades = jobTrades;   /* patch TRADEVIS */
 Object.assign(exports._hub, { sfEmails, embRecords, embItems });   /* patch BIDNOTE */
+Object.assign(exports._hub, { fileUrl, noStaffFiles, staffSeesForms, planItemsNoStaff });   /* patch BIDFORM */
 Object.assign(exports._hub, { addendumNum, sfTell, sfDone, sfPing, sfPid, dueOver, dueAt, onTheirList, plansZip, zipBuild, planReqAct, toCrmThread, crmSubFor });   /* patch SUBFLOW */
 /* patch LOGOALL (owner 10/23: "should have our logo on it"): every customer / sub / GC e-mail this file sends
    straight to Resend gets the GrayCo shell (centered logo, office line, licenses). Internal @grayco-cs.com mail is untouched. */

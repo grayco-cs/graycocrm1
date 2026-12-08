@@ -29,8 +29,13 @@ async function onApproved(item, now){
   const m = (item && item.meta) || {};
   const to = arr(m.to).filter(function(x){ return x && SP.okEmail(s(x.email).toLowerCase()); });
   let n = 0;
+  /* patch BIDFORM (owner 12/8): an addendum e-mail written before the bid-form rule (still waiting on ✅ Approvals) never names a staff-only file */
+  let hide = [];
+  if (s(m.what) === 'addendum') { try { const BF = require('./bidform.js'), row = await SP.getRow('jobs', s(m.jobId)), a = arr(row && row.data && row.data.addenda).find(function(x){ return x && String(x.num) === String(m.ref); });
+    hide = arr(a && a.files).filter(function(f){ return BF.staffOnly(f, 'addendum'); }).map(function(f){ return s(f.name); }); } catch (e) { hide = []; } }
+  const scrub = function(L){ if (!hide.length || !L) return L; const BF = require('./bidform.js'); return Object.assign({}, L, { html: BF.scrubHtml(L.html, hide) }); };
   for (const x of to) {
-    const L = x.lang === 'es' && m.es && m.es.subject ? m.es : m.en;
+    const L = scrub(x.lang === 'es' && m.es && m.es.subject ? m.es : m.en);
     try { if (await SP.sendMail(s(x.email).toLowerCase(), s(L.subject), s(L.html))) n++; } catch (e) {}
   }
   await mark(SP, s(m.jobId), s(m.what), s(m.ref), { status: 'sent', sentAt: now || new Date().toISOString(), n: n });

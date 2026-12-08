@@ -194,12 +194,73 @@ async function posterRole(who, ref, job){
   return '';
 }
 function cleanLinks(v){ return arr(v).filter(x => x && /^https?:\/\/\S+$/i.test(s(x.url))).map(x => ({ url: s(x.url).slice(0, 1000), label: s(x.label).slice(0, 120) || 'Plans' })).slice(0, 20); }
+/* patch BIDFORM (owner 12/8): bid forms are staff only. Who among staff sees them: Owners, executives, the office, estimators — and a PM (or
+   anyone else) only when on that lead / job (posterRole 'pm' / 'poster'). By role, never a name. The 🔒 / 👁 toggle: Owners / estimators. */
+function BFM(){ return require('./_lib/bidform.js'); }
+async function seesForms(who, job, role){
+  const r = BFM().rolesOf(s(who.role), null);
+  if (BFM().staffMaySee({ admin: who.admin || r.admin, exec: r.exec, office: who.office || r.office, estimator: who.estimator || r.estimator })) return true;
+  const pr = role !== undefined ? role : await posterRole(who, {}, job).catch(() => '');
+  return pr === 'pm' || pr === 'poster';
+}
+function canVis(who){ return BFM().canToggle({ admin: who.admin, estimator: who.estimator }); }
+/* a file's 🔒 / 👁 picked on the 📢 Put on bid portal form (only an Owner's / estimator's counts; the rule decides otherwise) */
+function visPick(who, f, name, job){
+  const v = low(f && f.vis); if ((v !== 'staff' && v !== 'subs') || (v === 'subs' && !canVis(who))) return {};   /* 🔒 from anyone (safer); 👁 only from an Owner / estimator */
+  logTo(job, who, (v === 'staff' ? '🔒 Staff only: ' : '👁 Shown to subs: ') + s(name) + ' (on the bid portal form)');
+  return { vis: v, visBy: who.email, visAt: nowIso() };
+}
+/* a file as staff see it: + its category and whether subs get it (the 🔒 badge) */
+function fileTag(f, kind){ const st = BFM().state(f, kind); return Object.assign({}, f, { cat: st.cat, staffOnly: st.staff, unsure: st.unsure, visSet: st.set, why: st.why }); }
+function tagJob(job, see){
+  const one = (l, k) => arr(l).map(f => fileTag(f, k)).filter(f => see || !f.staffOnly);
+  const j = Object.assign({}, job);
+  if (Array.isArray(j.tradeScopes)) j.tradeScopes = j.tradeScopes.map(ts => ts && Array.isArray(ts.files) ? Object.assign({}, ts, { files: one(ts.files, 'scope') }) : ts);
+  if (Array.isArray(j.addenda)) j.addenda = j.addenda.map(a => a && Array.isArray(a.files) ? Object.assign({}, a, { files: one(a.files, 'addendum') }) : a);
+  if (Array.isArray(j.plansLinks)) j.plansLinks = one(j.plansLinks, 'link');
+  return j;
+}
+function planMeta(job){ const m = {}; arr(job && job.plans).forEach(x => { if (x && s(x.name)) m[s(x.name)] = x; }); return m; }
+function planWithMeta(p, meta){ const m = meta[s(p && p.name)] || {}; return Object.assign({}, p, { category: s(p.category) || s(m.category), vis: s(p.vis) || s(m.vis) }); }
+/* 🔒 / 👁 on a file already on the bid job — Owners / estimators; logged on the job; archived never purged (only the mark changes) */
+async function fileVis(who, b){
+  if (!canVis(who)) return { code: 403, error: 'Only an Owner or an estimator changes who sees a file.' };
+  const job = await jobRow(b.jobId); if (!job) return { code: 404, error: 'No such bid job.' };
+  const v = low(b.vis); if (v !== 'staff' && v !== 'subs' && v !== '') return { code: 400, error: 'Pick staff only or show to subs.' };
+  const ref = s(b.fileRef), nm = s(b.name), hit = f => f && ((ref && s(f.fileRef) === ref) || (!ref && nm && s(f.name) === nm));
+  const set = f => { if (v) { f.vis = v; f.visBy = who.email; f.visAt = nowIso(); } else { delete f.vis; f.visBy = who.email; f.visAt = nowIso(); } };
+  let found = null, items = null;
+  items = await SP.plansOf(job.id).catch(() => []);
+  items.forEach(f => { if (hit(f)) { set(f); found = found || f; } });
+  arr(job.plans).forEach(m => { if (m && found && s(m.name) === s(found.name)) { if (v) m.vis = v; else delete m.vis; } else if (m && !found && nm && s(m.name) === nm) { if (v) m.vis = v; else delete m.vis; found = m; } });
+  arr(job.tradeScopes).forEach(ts => arr(ts && ts.files).forEach(f => { if (hit(f)) { set(f); found = found || f; } }));
+  arr(job.addenda).forEach(a => arr(a && a.files).forEach(f => { if (hit(f)) { set(f); found = found || f; } }));
+  ['specDocs', 'scopeDocs'].forEach(k => arr(job[k]).forEach(f => { if (hit(f)) { set(f); found = found || f; } }));
+  if (!found) return { code: 404, error: 'That file is not on the job.' };
+  logTo(job, who, (v === 'staff' ? '🔒 Staff only: ' : v === 'subs' ? '👁 Shown to subs: ' : '↺ Back to the bid-form rule: ') + s(found.name));
+  await SP.upsertRows([SP.rowFor('jobs', Object.assign(job, { updatedAt: nowIso() }))].concat(items.length ? [{ collection: 'plans', id: job.id, job_id: job.id, data: { items } }] : []), who.email);
+  return { ok: true, file: fileTag(Object.assign({}, found, { vis: v || undefined }), 'plan') };
+}
+/* 🔒 Portal check (read only): every job on the portal now with a file subs no longer get (a bid form), so the owner sees what changed */
+async function portalCheck(){
+  const rows = await SP.listRows([SP.eq('collection', 'jobs')]).catch(() => []);
+  const plans = await SP.listRows([SP.eq('collection', 'plans')]).catch(() => []), pi = {}; plans.forEach(r => { pi[s(r.id)] = arr(r.data && r.data.items); });
+  const out = [];
+  rows.forEach(r => { const j = r.data || {}; if (!j.id || j.draft === true || low(j.status) === 'draft' || GONE.test(s(j.status)) || j.archivedAt) return;
+    let auto = false; try { auto = BPX.autoOpened(j); } catch (e) {} if (auto) return;
+    const hid = BFM().filesOf(j, pi[s(j.id)] || []).map(x => ({ x, st: BFM().state(x.f, x.kind) })).filter(y => y.st.staff)
+      .map(y => ({ name: s(y.x.f.name || y.x.f.label), where: y.x.where, fileRef: s(y.x.f.fileRef), unsure: y.st.unsure, why: y.st.why || (y.st.set === 'staff' ? 'marked staff only' : '') }));
+    if (hid.length) out.push({ id: s(j.id), title: s(j.title), visibility: s(j.visibility) || 'public', due: s(j.bidDueDate), files: hid }); });
+  out.sort((a, b) => a.title.localeCompare(b.title));
+  return { ok: true, at: nowIso(), jobs: out, files: out.reduce((n, j) => n + j.files.length, 0) };
+}
 async function postedView(who, jobId){
   const job = await jobRow(jobId); if (!job) return { code: 404, error: 'No such bid job.' };
-  if (!(await posterRole(who, {}, job))) return { code: 403, error: 'Only an admin, an estimator or the job\'s PM sees this.' };
-  const pl = await SP.plansOf(job.id).catch(() => []);
+  const pr0 = await posterRole(who, {}, job); if (!pr0) return { code: 403, error: 'Only an admin, an estimator or the job\'s PM sees this.' };
+  const see = await seesForms(who, job, pr0), meta = planMeta(job);   /* patch BIDFORM */
+  const pl = (await SP.plansOf(job.id).catch(() => [])).map(p => fileTag(planWithMeta(p, meta), 'plan')).filter(p => see || !p.staffOnly);
   return { ok: true, job: { id: job.id, title: s(job.title), address: s(job.address), due: validDay(job.bidDueDate), dueTime: s(job.bidDueTime), ourDue: validDay(job.ourDue), ourDueTime: s(job.ourDueTime), visibility: job.draft === true ? 'draft' : s(job.visibility) || 'public',
-    trades: tradesPicked(job) ? tradeSplit(job.tradesSought) : [], tradesSuggested: tradesPicked(job) ? [] : tradeSplit(job.tradesSought), scope: s(job.scope), specs: s(job.specifications),   /* patch PLANREQ-H */ links: arr(job.plansLinks), files: pl.map(f => ({ name: s(f.name) })), crmFileRefs: arr(job.crmFileRefs),
+    trades: tradesPicked(job) ? tradeSplit(job.tradesSought) : [], tradesSuggested: tradesPicked(job) ? [] : tradeSplit(job.tradesSought), scope: s(job.scope), specs: s(job.specifications),   /* patch PLANREQ-H */ links: arr(job.plansLinks), files: pl.map(f => ({ name: s(f.name), fileRef: s(f.fileRef), cat: f.cat, staffOnly: f.staffOnly, unsure: f.unsure, visSet: f.visSet })), canVis: canVis(who), crmFileRefs: arr(job.crmFileRefs),
     archived: GONE.test(s(job.status)), postedBy: s(job.postedBy), postedAt: s(job.postedAt), crmProjectId: s(job.crmProjectId), crmLeadId: s(job.crmLeadId),
     /* patch PORTFORM: the same details 📂 Manage edits — the one "put on the portal" form shows and changes them too (staff only) */
     projectType: s(job.projectType), ownerGc: s(job.ownerGc), showOwnerGc: job.showOwnerGc === true, questionsDue: validDay(job.questionsDue), startDate: validDay(job.startDate), duration: s(job.duration),
@@ -254,14 +315,14 @@ async function postjob(who, b){
   for (const f of want) {
     let c = null; try { c = await L.portalApi()._copyFile({ ref: s(f.ref), name: s(f.name).slice(0, 160) || 'file', type: s(f.type), size: Number(f.size) || 0, kind: 'plans' }); } catch (e) { c = { name: s(f.name), why: s(e && e.message) }; }
     if (c && c.fileRef) { const g = require('./_lib/tradeguess.js').guess(c.name, '');   /* patch PLANREQ-C: sorted by trade from the name (a scope file also goes on its trade) */
-      copied.push({ name: c.name, size: c.size, type: c.type, fileRef: c.fileRef, category: g.kind === 'specs' ? 'Specs' : g.kind === 'scope' ? 'Scope' : s(f.category).slice(0, 60) || 'Plans', trades: g.trades, kind: g.kind, at, by: who.email }); had[s(f.ref)] = 1; } else failed.push({ name: s(f.name), why: s(c && c.why) || 'not copied' });
+      copied.push(Object.assign({ name: c.name, size: c.size, type: c.type, fileRef: c.fileRef, category: low(f.category) === 'bidform' ? 'bidform' : g.kind === 'specs' ? 'Specs' : g.kind === 'scope' ? 'Scope' : s(f.category).slice(0, 60) || 'Plans', trades: g.trades, kind: g.kind, at, by: who.email }, visPick(who, f, c.name, job))); had[s(f.ref)] = 1; } else failed.push({ name: s(f.name), why: s(c && c.why) || 'not copied' });
   }
   job.crmFileRefs = Object.keys(had).slice(0, 200);
   let pl0 = null; if (copied.length) { pl0 = await SP.plansOf(job.id).catch(() => []);   /* patch QAA: the job record lists its plans too (job.plans — what the bid site shows a sub; it said "No plans yet") */
-    job.plans = pl0.concat(copied).map(x => ({ name: s(x.name), size: x.size || 0, type: s(x.type), category: s(x.category), version: s(x.version), date: s(x.date), current: !!x.current, trades: arr(x.trades).length ? x.trades : undefined }));
+    job.plans = pl0.concat(copied).map(x => ({ name: s(x.name), size: x.size || 0, type: s(x.type), category: s(x.category), version: s(x.version), date: s(x.date), current: !!x.current, trades: arr(x.trades).length ? x.trades : undefined, vis: s(x.vis) || undefined }));   /* patch BIDFORM: + vis */
     copied.filter(x => x.kind === 'scope' && arr(x.trades).length).forEach(x => x.trades.forEach(tr => {   /* patch PLANREQ-C */
       let ts = arr(job.tradeScopes).find(y => low(y.trade) === low(tr)); if (!ts) { ts = { id: 'ts_' + crypto.randomBytes(4).toString('hex'), trade: tr, scope: '', files: [] }; job.tradeScopes = arr(job.tradeScopes).concat([ts]); }
-      ts.files = arr(ts.files); if (!ts.files.some(f => f.fileRef === x.fileRef)) ts.files.push({ name: x.name, size: x.size, type: x.type, fileRef: x.fileRef, at, by: who.email }); })); }
+      ts.files = arr(ts.files); if (!ts.files.some(f => f.fileRef === x.fileRef)) ts.files.push(Object.assign({ name: x.name, size: x.size, type: x.type, fileRef: x.fileRef, at, by: who.email }, x.vis ? { vis: x.vis } : {}, x.category === 'bidform' ? { category: 'bidform' } : {})); })); }   /* patch BIDFORM: + its 🔒 */
   logTo(job, who, (isNew ? '📢 Put on the bid portal' : wasGone ? '📢 Back on the bid portal' : '📢 Bid portal job changed') + ' (' + (vis === 'public' ? '🌐 public' : '🔒 private, invited subs only') + ')' + (trades.length ? ' · trades: ' + trades.join(', ') : '') + (copied.length ? ' · ' + copied.length + ' file(s)' : ''));
   /* patch BIDPO: the bid job's PO is its CRM job's (matched / assigned the CRM's way when it has none) */
   try { const pd = await SP.poData(); if (arr(pd.projects).length) { const all = (await SP.listRows([SP.eq('collection', 'jobs')])).map(r => r.data || {}).filter(x => x.id !== job.id);
@@ -821,8 +882,9 @@ async function audience(job){
 }
 function inTrade(x, trade){ const t = low(trade); return !t || x.trades.some(m => { m = low(m); return m.indexOf(t) > -1 || t.indexOf(m) > -1; }); }
 
-async function manageView(jobId){
-  const job = await jobRow(jobId); if (!job) return { code: 404, error: 'No such bid job.' };
+async function manageView(jobId, who){
+  const job0 = await jobRow(jobId); if (!job0) return { code: 404, error: 'No such bid job.' };
+  const see = who ? await seesForms(who, job0) : true, meta = planMeta(job0), job = tagJob(job0, see);   /* patch BIDFORM: 🔒 badges; staff not on the job don't get bid forms */
   const [plans, qs, acks, act, aud] = await Promise.all([SP.plansOf(job.id).catch(() => []),
     SP.listRows([SP.eq('collection', 'questions'), SP.eq('job_id', job.id)]).catch(() => []),
     SP.listRows([SP.eq('collection', 'acks'), SP.eq('job_id', job.id)]).catch(() => []),
@@ -838,7 +900,8 @@ async function manageView(jobId){
       bidInstructions: s(job.bidInstructions), requirements: job.requirements || {}, alternates: arr([]).concat(job.alternates || []), unitPrices: arr([]).concat(job.unitPrices || []), bidForm: arr(job.bidForm), contacts: job.contacts || {},
       internalNotes: s(job.internalNotes), ourDue: validDay(job.ourDue), ourDueTime: s(job.ourDueTime), crmLeadId: s(job.crmLeadId), crmProjectId: s(job.crmProjectId), crmProjectName: s(job.crmProjectName), biddingClosed: !!job.biddingClosed, pmName: s(job.pmName), pmEmail: s(job.pmEmail), status: s(job.status),
       planRoom: job.planRoom || null, sourceLink: s(job.sourceLink), dueNotify: job.dueNotify ? { from: s(job.dueNotify.from), to: s(job.dueNotify.to), at: s(job.dueNotify.at) } : null },   /* patch BIDDUE: 🔔 Notify bidders of new date */   /* patch PLANROOM: 📐 plan room details (staff only — this view is never a sub's) */
-    plans: plans.map(p => ({ name: s(p.name), size: p.size || 0, type: s(p.type), fileRef: s(p.fileRef), category: s(p.category), version: s(p.version), date: s(p.date), current: !!p.current, at: s(p.at), by: s(p.by), trades: arr(p.trades) })),
+    plans: plans.map(p => fileTag(planWithMeta(p, meta), 'plan')).filter(p => see || !p.staffOnly).map(p => ({ name: s(p.name), size: p.size || 0, type: s(p.type), fileRef: s(p.fileRef), category: s(p.category), version: s(p.version), date: s(p.date), current: !!p.current, at: s(p.at), by: s(p.by), trades: arr(p.trades),
+      cat: p.cat, staffOnly: p.staffOnly, unsure: p.unsure, visSet: p.visSet, why: p.why })), canVis: who ? canVis(who) : false,   /* patch BIDFORM */
     questions: qs.map(r => r.data || {}).sort((a, b) => s(b.at).localeCompare(s(a.at))),
     acks: acks.map(r => r.data || {}), activity: act.map(r => r.data || {}).sort((a, b) => s(b.at).localeCompare(s(a.at))).slice(0, 200),
     audience: aud.map(x => ({ email: x.email, name: x.name, company: x.company, trades: x.trades, how: x.how, account: !!x.userId, lang: x.lang })) };
@@ -875,7 +938,7 @@ async function plans(who, b){
   }
   await SP.upsertRows([{ collection: 'plans', id: job.id, job_id: job.id, data: { items: list } }], who.email);
   if (Array.isArray(b.trades) && !b.remove) { it.trades = b.trades.map(x => s(x).slice(0, 60)).filter(Boolean).slice(0, 8); if (b.kind === 'specs' || b.kind === 'plans') it.category = b.kind === 'specs' ? 'Specs' : (it.category === 'Specs' ? 'Plans' : it.category); }   /* patch PLANREQ-C: re-file a plan / spec by trade */
-  job.plans = list.map(x => ({ name: x.name, size: x.size, type: x.type, category: x.category, version: x.version || '', date: x.date || '', current: !!x.current, trades: arr(x.trades).length ? x.trades : undefined }));   /* what the bid site lists */
+  job.plans = list.map(x => ({ name: x.name, size: x.size, type: x.type, category: x.category, version: x.version || '', date: x.date || '', current: !!x.current, trades: arr(x.trades).length ? x.trades : undefined, vis: s(x.vis) || undefined }));   /* what the bid site lists · patch BIDFORM: + vis */
   logTo(job, who, (b.remove ? '🗑 Plan removed: ' : b.current ? '⭐ Marked current: ' : '✏️ Plan changed: ') + s(it.name) + (it.version ? ' (' + it.version + ')' : ''));
   await saveJob(job, who);
   return { ok: true };
@@ -907,7 +970,7 @@ function noticeMail(job, what, o, es){
     const upd = !!s(o.updatedAt);   /* patch ADDEDIT: an edited addendum says "updated" and asks for a new acknowledgement */
     const subject = (es ? 'Adenda #' : 'Addendum #') + o.num + (upd ? (es ? ' actualizada' : ' updated') : '') + ' — ' + title + (tag ? ' — ' + tag : '') + (o.dueTo ? (es ? ' · fecha límite cambiada' : ' · due date changed') : '');
     const lines = [(upd ? (es ? 'GrayCo actualizó la <b>adenda #' : 'GrayCo updated <b>addendum #') : (es ? 'GrayCo publicó la <b>adenda #' : 'GrayCo posted <b>addendum #')) + o.num + '</b> ' + (es ? 'para ' : 'for ') + '<b>' + SP.esc(title) + '</b>' + (o.title ? ': ' + SP.esc(o.title) : '') + '.',
-      due, o.text ? SP.esc(s(o.text).slice(0, 1500)).replace(/\n/g, '<br>') : '', arr(o.files).length ? (es ? 'Archivos en el sitio de licitaciones: ' : 'Files on the bid site: ') + arr(o.files).map(f => SP.esc(f.name)).join(', ') : '',
+      due, o.text ? SP.esc(s(o.text).slice(0, 1500)).replace(/\n/g, '<br>') : '', (o = Object.assign({}, o, { files: BFM().forSubs(arr(o.files), 'addendum') })) && arr(o.files).length ?   /* patch BIDFORM: never a bid form's name */ (es ? 'Archivos en el sitio de licitaciones: ' : 'Files on the bid site: ') + arr(o.files).map(f => SP.esc(f.name)).join(', ') : '',
       upd ? (es ? 'Entre al sitio y marque otra vez <b>Acuso recibo de la adenda</b>.' : 'Open the job on the bid site and tap <b>Acknowledge addendum #' + o.num + '</b> again.')
         : es ? 'Entre al sitio y marque <b>Acuso recibo de la adenda</b>.' : 'Open the job on the bid site and tap <b>Acknowledge addendum #' + o.num + '</b>.'];
     return { subject: subject.slice(0, 240), html: SP.mailHtml(es ? 'Adenda #' + o.num : 'Addendum #' + o.num, lines.filter(Boolean), { href: link, label: es ? 'Ver la adenda' : 'See the addendum' }) };
@@ -1185,7 +1248,7 @@ async function resort(who, b){
     if (picked && !sought.some(t => low(t) === low(tr))) sought.push(tr);
   }));
   if (picked) job.tradesSought = sought.join(', ');
-  job.plans = keep.map(x => ({ name: x.name, size: x.size, type: x.type, category: x.category, version: x.version || '', date: x.date || '', current: !!x.current, trades: arr(x.trades).length ? x.trades : undefined }));
+  job.plans = keep.map(x => ({ name: x.name, size: x.size, type: x.type, category: x.category, version: x.version || '', date: x.date || '', current: !!x.current, trades: arr(x.trades).length ? x.trades : undefined, vis: s(x.vis) || undefined }));   /* patch BIDFORM: + vis */
   await SP.upsertRows([{ collection: 'plans', id: job.id, job_id: job.id, data: { items: keep } }], who.email);
   logTo(job, who, '📝 Sorted: ' + moved.map(x => s(x.f.name) + ' → ' + x.trades.join(', ') + ' scope').concat(relabeled.map(n => n + ' → Scope — all subs')).join(' · '));
   await saveJob(job, who);
@@ -1324,8 +1387,9 @@ exports.handler = async function(event){
         const jr = await jobRow(jobId).catch(() => null);
         return J(200, { ok: true, jobId, bids: await subBids(jobId), sent: await sentScope(jobId), scopeReview: (jr && jr.scopeReview) || {}, scopeAsks: arr(jr && jr.scopeAsks).slice(-100) }, C);   /* patch BIDSCOPE: + the scope GrayCo sent · patch SUBSIMPLE: + reviewed lines, asks */
       }
+      if (q.portalcheck) { if (!who.admin && !who.estimator) return J(403, { error: 'Only an Owner or an estimator sees this.' }, C); return J(200, await portalCheck(), C); }   /* patch BIDFORM: 🔒 Portal check (read only) */
       if (q.posted) { const r = await postedView(who, s(q.posted)); return r.code ? J(r.code, { error: r.error }, C) : J(200, r, C); }   /* patch BIDPOST */
-      if (q.manage) { if (!who.canInvite && !(await posterRole(who, {}, await jobRow(s(q.manage)))))  return J(403, { error: 'Only an admin, an estimator or the office manages a bid job.' }, C); const r = await manageView(s(q.manage)); return r.code ? J(r.code, { error: r.error }, C) : J(200, r, C); }   /* patch SYS2 */
+      if (q.manage) { if (!who.canInvite && !(await posterRole(who, {}, await jobRow(s(q.manage)))))  return J(403, { error: 'Only an admin, an estimator or the office manages a bid job.' }, C); const r = await manageView(s(q.manage), who); return r.code ? J(r.code, { error: r.error }, C) : J(200, r, C); }   /* patch SYS2 */
       if (q.matreqs) {   /* patch BIDSITE3 F: the subs' "Request more materials" waiting — an admin sees every one, a PM those of their jobs */
         const all = await SP.matReqsOpen();
         return J(200, { ok: true, requests: all.filter(x => who.admin || (x.pmEmail && x.pmEmail === low(who.email))), me: { email: who.email, admin: !!who.admin } }, C);
@@ -1347,7 +1411,8 @@ exports.handler = async function(event){
     else if (b.op === 'signuplink') r = who.canInvite ? await require('./_lib/bidinvite.js').signupLink(Object.assign({}, b, { by: who.email })) : { code: 403, error: 'Only an admin, an estimator or the office sends sign-up links.' };   /* patch BIDINVITE: 📨 Send sign-up link */
     else if (b.op === 'sweep') r = await sweep(who);
     else if (b.op === 'link') r = await link(who, b);   /* patch BIDEST */
-    else if (b.op === 'postjob') r = await postjob(who, b);   /* patch BIDPOST: 📢 Put on bid portal */
+    else if (b.op === 'postjob') r = await postjob(who, b);
+    else if (b.op === 'filevis') r = await fileVis(who, b);   /* patch BIDFORM: 🔒 staff only / 👁 show to subs on one file */   /* patch BIDPOST: 📢 Put on bid portal */
     else if (b.op === 'unpost') r = await unpost(who, b);
     else if (b.op === 'cleanup') r = await cleanup(who, b);
     else if (b.op === 'archive') r = await archive(who, b);   /* patch SYS2 */
@@ -1374,7 +1439,7 @@ exports.handler = async function(event){
     return J(e.status || 502, { error: e.status ? e.message : 'The bid portal could not be reached: ' + s(e && e.message) }, C);
   }
 };
-exports._test = { noteToJob, emailRows, awardsByJob, applied, awSel, awCrm, addendum, addendumEdit, subReply, canAnswer, bidRead, scopeAsk, scopeReview, readOut, papersSum, postjob, unpost, cleanup, postedView, posterRole, autoAdded, postedOnPurpose, validDay, jobsList, sentScope, awardMail, notSelectedMail, mailGate, pmOf, link, fileOut, amountOf, subBids, subsList, jobsList, invite, visibility, award, sweep, inviteMail, whoIs, archive, restore, manageView, audience, noticeMail, planreq, details, dueChanged, bidding, duplicate, subNotice, tradesPicked, resort, resortCount };
+exports._test = { fileVis, portalCheck, seesForms, visPick, tagJob, manageView, noticeMail, noteToJob, emailRows, awardsByJob, applied, awSel, awCrm, addendum, addendumEdit, subReply, canAnswer, bidRead, scopeAsk, scopeReview, readOut, papersSum, postjob, unpost, cleanup, postedView, posterRole, autoAdded, postedOnPurpose, validDay, jobsList, sentScope, awardMail, notSelectedMail, mailGate, pmOf, link, fileOut, amountOf, subBids, subsList, jobsList, invite, visibility, award, sweep, inviteMail, whoIs, archive, restore, manageView, audience, noticeMail, planreq, details, dueChanged, bidding, duplicate, subNotice, tradesPicked, resort, resortCount };
 /* patch LOGOALL (owner 10/23: "should have our logo on it"): every customer / sub / GC e-mail this file sends
    straight to Resend gets the GrayCo shell (centered logo, office line, licenses). Internal @grayco-cs.com mail is untouched. */
 try { require('./_lib/brand.js').installResend(); } catch (e) {}

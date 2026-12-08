@@ -2053,10 +2053,10 @@ async function pBidJobs(sub){
   sc.myBids.forEach(function(r){ if (s(r.user_id) === s(c.profile.id)) mine[s(r.job_id)] = r.data || {}; });
   let bnT = {}; try { bnT = await require('./_lib/bidnote.js').portalMine(c.who, sc, mine); } catch (e) { bnT = {}; }   /* patch BIDNOTE: GrayCo's notes on their bid; their e-mailed bid shows as theirs */
   const ids = Object.keys(sc.jobs);
-  const plans = {};
+  const plans = {}, planRaw = {};   /* patch BIDFORM */
   if (ids.length) {
     const H2 = HUB(), rows = await H2.listRows([H2.eq('collection', 'plans'), H2.inList('id', ids)]);
-    const items = {}; rows.forEach(function(r){ items[s(r.id)] = H2.subPlans(r.data && r.data.items, sc.jobs[s(r.id)] && sc.jobs[s(r.id)].data).slice(0, 60).map(function(f){ return { name: clip(f.name, 160) || 'Plan', category: clip(f.category, 60), type: clip(f.type, 60), fileRef: s(f.fileRef) }; }).filter(function(f){ return f.fileRef; }); });
+    const items = {}; rows.forEach(function(r){ planRaw[s(r.id)] = (r.data && r.data.items) || []; items[s(r.id)] = H2.subPlans(r.data && r.data.items, sc.jobs[s(r.id)] && sc.jobs[s(r.id)].data).slice(0, 60).map(function(f){ return { name: clip(f.name, 160) || 'Plan', category: clip(f.category, 60), type: clip(f.type, 60), fileRef: s(f.fileRef) }; }).filter(function(f){ return f.fileRef; }); });
     try { await H2.signAll(items); } catch (e) {}
     Object.keys(items).forEach(function(id){ plans[id] = items[id].map(function(f){ return /^https:\/\//.test(s(f.dataUrl)) ? { name: f.name, category: f.category, type: f.type, url: f.dataUrl } : null; }).filter(Boolean); });
   }
@@ -2079,7 +2079,7 @@ async function pBidJobs(sub){
   const signQ = [];   /* patch PLANREQ-C: trade scope files to sign */
   const reqs = {};   /* patch PLANREQ: their own 📩 requests only */
   if (ids.length) { try { (await HUB().listRows([HUB().eq('collection', 'planreqs'), HUB().eq('user_id', s(c.profile.id))])).forEach(function(r){ reqs[s(r.job_id)] = HUB().subReqView(r.data); }); } catch (e) {} }
-  const views = {}; ids.forEach(function(id){ views[id] = HUB().subJobView(sc.jobs[id].data || {}, trades); if (arr(views[id].tradeScopes).some(function(x){ return arr(x.files).length; })) signQ.push(views[id].tradeScopes); if (arr(views[id].addenda).length) signQ.push(views[id].addenda); });   /* patch SUBFLOW: + the published addenda's files */
+  const views = {}; ids.forEach(function(id){ views[id] = HUB().subJobView(sc.jobs[id].data || {}, trades, planRaw[id]);   /* patch BIDFORM: + the plan list's 🔒 marks */ if (arr(views[id].tradeScopes).some(function(x){ return arr(x.files).length; })) signQ.push(views[id].tradeScopes); if (arr(views[id].addenda).length) signQ.push(views[id].addenda); });   /* patch SUBFLOW: + the published addenda's files */
   if (signQ.length) { try { await HUB().signAll(signQ); } catch (e) {} }   /* patch PLANREQ-C: their trades' scope files, as 8-hour links */
   let bst = { notes: [], intents: {} }; try { bst = await require('./_lib/bidintent.js').stateOf(c.profile.id, ids); } catch (e) {}   /* patch BIDREMIND2 */
   const jobs = ids.map(function(id){

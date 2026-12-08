@@ -132,7 +132,8 @@ function make(d){
     return out.join('\n').slice(0, 6000);
   }
   function keepVis(list, old){ if (!Array.isArray(list)) return list; const by = {}; arr(old).forEach(x => { if (x && typeof x.subsVisible === 'boolean') by[s(x.name)] = x.subsVisible; });
-    return arr(list).map(x => x && (s(x.name) in by) && typeof x.subsVisible !== 'boolean' ? Object.assign({}, x, { subsVisible: by[s(x.name)] }) : x); }
+    const bv = {}; arr(old).forEach(x => { if (x && /^(staff|subs)$/.test(s(x.vis))) bv[s(x.name)] = s(x.vis); });   /* patch BIDFORM: a person's 🔒 / 👁 stays too */
+    return arr(list).map(x => x && (s(x.name) in by) && typeof x.subsVisible !== 'boolean' ? Object.assign({}, x, { subsVisible: by[s(x.name)] }) : x).map(x => x && (s(x.name) in bv) && !s(x.vis) ? Object.assign({}, x, { vis: bv[s(x.name)] }) : x); }
   function jobRecord(item, prev, plansMeta, specs){
     const dd = due(item);
     const base = prev || { id: jobIdFor(item), poNumber: '', projectId: '', pmId: '', estimatorId: '', bidResultsSharing: 'private', tradeScopes: [], scopeDocs: [],
