@@ -76,8 +76,11 @@ async function send(emails, payload, opts){
   if (!opts.noAway) { try { to = AW().redirect(to, await AW().activeNow()); } catch (e) {} }
   to = to.filter(function(e, i, a){ return a.indexOf(e) === i; });
   const out = { sent: 0, to: [], none: [], failed: 0 };
-  /* QUIET (owner: 9 PM – 7 AM only call-outs / emergencies): anything else is held for the 7 AM bundle (_lib/staffquiet.js) */
-  if (!opts.noQuiet && !opts.emergency && to.length) { const SQ = require('./staffquiet.js'); if (!SQ.emergency(payload) && await SQ.isQuiet()) { await SQ.hold(to, { kind: 'push', title: payload && payload.title, body: payload && payload.body, url: payload && (payload.url || payload.link) }); return Object.assign(out, { held: to.slice(), why: 'quiet hours — held until ' + require('./staffquiet.js').DEF.to + ' AM' }); } }
+  /* QUIET (owner: 9 PM – 7 AM only call-outs / emergencies): anything else is held for the 7 AM bundle (_lib/staffquiet.js)
+     QUIET6 (owner 12/8): by tier — an employee's from 6 PM, an Owner's from 9 PM */
+  if (!opts.noQuiet && !opts.emergency && to.length) { const SQ = require('./staffquiet.js'); if (!SQ.emergency(payload)) { const sp = await SQ.split(to);
+    if (sp.quiet.length) { await SQ.hold(sp.quiet, { kind: 'push', title: payload && payload.title, body: payload && payload.body, url: payload && (payload.url || payload.link) }); out.held = sp.quiet.slice(); to = sp.go; }
+    if (!to.length) return Object.assign(out, { why: 'quiet hours — held until ' + SQ.DEF.to + ' AM' }); } }
   const K = keys(); if (!K) return Object.assign(out, { none: to.slice(), why: 'phone push is not set up (VAPID keys missing in Netlify)' });
   const obj = { title: s(payload && payload.title).slice(0, 120) || 'GrayCo CRM', body: s(payload && payload.body).slice(0, 240), url: s(payload && (payload.url || payload.link)).slice(0, 600), tag: s(payload && payload.tag).slice(0, 60) || 'gc-staff' };
   if (payload && typeof payload.count === 'number') obj.count = payload.count;
@@ -114,7 +117,7 @@ function compat(){
       let obj = {}; try { obj = typeof payload === 'string' ? JSON.parse(payload) : (payload || {}); } catch (e) { obj = { body: s(payload) }; }
       if (!obj.url && obj.link) obj.url = obj.link;
       const SQ = require('./staffquiet.js');   /* QUIET: held for the 7 AM bundle unless it is an emergency / call-out */
-      if (!SQ.emergency(obj) && await SQ.isQuiet()) { const e = await emailOfEndpoint(sub.endpoint); if (e) { await SQ.hold([e], { kind: 'push', title: obj.title, body: obj.body, url: obj.url }); return { statusCode: 202, held: true }; } }
+      if (!SQ.emergency(obj)) { const e = await emailOfEndpoint(sub.endpoint); if (e && await SQ.isQuietFor(e)) { await SQ.hold([e], { kind: 'push', title: obj.title, body: obj.body, url: obj.url }); return { statusCode: 202, held: true }; } }   /* QUIET6: by the person's tier */
       const r = await sendOne(sub, obj, K);
       if (!r.ok || r.paused) { const er = new Error('push failed ' + r.status); er.statusCode = r.status; throw er; }
       return { statusCode: r.status };

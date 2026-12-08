@@ -105,7 +105,9 @@ const _D = {
     try { const idx = await CP.load(); return { text: !!(ph && idx && idx.phone && idx.phone[phone10(ph)]), email: !!(em && idx && idx.email && idx.email[low(em)]) }; } catch (e) { return { text: false, email: false }; }
   },
   sendText: async (ph, body, tag, ctx) => SA().sendC(ph, body, tag, ctx),
-  staffText: async (ph, body) => SA()._D.send(phone10(ph), body, s(process.env.TWILIO_FROM), 'staff'),
+  /* QUIET6: inside that person's staff quiet hours (an employee from 6 PM, an Owner from 9 PM) it waits for 7 AM (smsalert.staffDirect) */
+  staffText: async (ph, body, o) => { o = o || {}; if (!o.email) return SA()._D.send(phone10(ph), body, s(process.env.TWILIO_FROM), 'staff');
+    return SA().staffDirect(phone10(ph), body, { email: o.email, text: o.text, link: o.link, from: s(process.env.TWILIO_FROM) || undefined }); },
   sendMail: async (msg, tag) => {
     const key = s(process.env.RESEND_API_KEY); if (!key) return { ok: false, why: 'e-mail is not set up' };
     if (/^(1|true)$/i.test(s(process.env.PORTAL_MAIL_OFF))) return { ok: false, why: 'customer e-mail is off (PORTAL_MAIL_OFF)' };
@@ -671,7 +673,8 @@ async function handleReply(ph, body, at, hooks){
   const msg = (a.name || 'A customer') + ' replied about the ' + (a.hasTime ? timeLabel(a.time) + ' ' : '') + whenLabel(a.date, '') + ' appointment: \'' + clip(body, 300) + '\' — call them: ' + tidy(ph);
   let pmText = { ok: false, why: 'no work phone on file' };
   const to = phone10(who && who.phone) || phone10(pm && pm.phone);
-  if (to) { try { const r = await _D.staffText(to, 'GrayCo: ' + msg); pmText = { ok: !!(r && r.ok), to: tidy(to), name: who.name } ; } catch (e) { pmText = { ok: false, why: s(e && e.message) }; } }
+  const toEm = phone10(who && who.phone) ? low(who && (who.userEmail || who.email)) : low(pm && (pm.userEmail || pm.email));   /* QUIET6: whose quiet hours */
+  if (to) { try { const r = await _D.staffText(to, 'GrayCo: ' + msg, { email: toEm, text: msg }); pmText = { ok: !!(r && r.ok), to: tidy(to), name: who.name, held: !!(r && r.held) || undefined } ; } catch (e) { pmText = { ok: false, why: s(e && e.message) }; } }
   await change(s2 => { const x = s2.appts[a.id]; if (!x) return undefined; x.reply = { at: atIso, text: words, pmTexted: !!pmText.ok, to: s(who && who.name) }; const e = s2.cust[x.custId]; if (e) { e.log = Array.isArray(e.log) ? e.log : []; logC(e, '⚠ Customer replied about the ' + when + ' appointment: "' + clip(body, 120) + '"' + (pmText.ok ? ' — ' + who.name + ' texted' : '')); } return true; });
   await _D.jobMsg({ id: 'WELREPLY_' + a.id + '_' + t.toString(36), pid: s(a.pid), leadId: s(a.leadId) || undefined, authorId: 'sms:' + ph, authorName: '📱 ' + (a.name || tidy(ph)) + ' (text)', text: '⚠ Customer replied about the ' + when + ' appointment: "' + words + '"', at: atIso, source: 'sms', channel: 'sms', dir: 'in', smsFrom: ph, urgent: true, urgency: 'asap', tags: who && who.userEmail ? [who.userEmail] : [] }).catch(() => {});
   if (a.pid) await _D.comms(s(a.pid), { id: 'welreply_' + a.id + '_' + t.toString(36), kind: 'text', dir: 'in', at: atIso, from: tidy(ph), fromName: a.name, text: s(body) });

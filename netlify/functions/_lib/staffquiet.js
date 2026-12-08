@@ -10,22 +10,52 @@
        notification: one push "🌙 N overnight: …" (or, with no phone, one staff e-mail listing them), plus — when e-mails were held —
        one staff e-mail carrying them all. _lib/apprping.js folds that person's new approvals into the same push.
    Staff texts (_lib/smsalert.js) keep their own overnight list (held there, sent at 7 AM / when the office opens).
-   Tests: D.now. */
+   QUIET6 (owner 12/8: "No texts after 6 PM for any employees unless emergency; admin can get them up to 9 PM for their company"):
+   the window starts by TIER — employees (everyone not Owner tier, Executives included) at fromEmp (default 6 PM), Owners
+   (_lib/owners.js admins(): an active admin who is not an Executive — by role, never a name) at from (default 9 PM); the morning
+   end (to, 7 AM) and the Saturday / Sunday rules are shared. GrayCo's companies (Construction / Mitigation / Environmental) have the
+   same Owners, so "their company" = every GrayCo message. quiet(ms, set) with no tier = the Owners' window (the staff e-mails,
+   which the rule does not cover, keep it); quiet(ms, set, 'emp' | 'owner') / quietFor(ms, set, email, owners) per person.
+   Tests: D.now, D.owners. */
 'use strict';
 const KEY = 'gc_staff_quiet', HELD = 'gc_staff_quiet_held';
-const DEF = { on: true, from: 21, to: 7, sat: true, sun: true };   /* QUIETSAT (owner 11/22): "I shouldn't get any on Saturdays unless emergencies" — all of Saturday is quiet; QUIETSUN (owner 11/23): "Sundays quiet too" */
-const D = { now: function(){ return Date.now(); } };
+const DEF = { on: true, from: 21, fromEmp: 18, to: 7, sat: true, sun: true };   /* QUIET6: from = Owners, fromEmp = employees */   /* QUIETSAT (owner 11/22): "I shouldn't get any on Saturdays unless emergencies" — all of Saturday is quiet; QUIETSUN (owner 11/23): "Sundays quiet too" */
+const D = {
+  now: function(){ return Date.now(); },
+  /* QUIET6: the Owner-tier e-mails { email: true } (the people list + gc_staff, as smsalert reads them) */
+  owners: async function(){ const P = await require('./smsalert.js')._D.people(); const m = {}; require('./owners.js').admins(P && P.users, P && P.staff).forEach(function(x){ m[low(x.email)] = true; }); return m; }
+};
 function s(v){ return v == null ? '' : String(v).trim(); }
 function low(v){ return s(v).toLowerCase(); }
 function obj(v){ if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { v = null; } } return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; }
 function hourOk(v, d){ const n = parseInt(v, 10); return isFinite(n) && n >= 0 && n <= 23 ? n : d; }
-function clean(v){ v = obj(v); return { on: v.on !== false, from: hourOk(v.from, DEF.from), to: hourOk(v.to, DEF.to), sat: v.sat !== false, sun: v.sun !== false }; }
+function clean(v){ v = obj(v); return { on: v.on !== false, from: hourOk(v.from, DEF.from), fromEmp: hourOk(v.fromEmp, DEF.fromEmp), to: hourOk(v.to, DEF.to), sat: v.sat !== false, sun: v.sun !== false }; }
 function core(){ return require('../portal.js')._core; }
 function hourC(ms){ try { return parseInt(new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', hour: 'numeric', hour12: false }).format(new Date(ms)), 10) % 24; } catch (e) { return new Date(ms - 6 * 3600e3).getUTCHours(); } }
 /* pure: inside the window? */
 function dayC(ms){ try { return new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', weekday: 'short' }).format(new Date(ms)); } catch (e) { return ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][new Date(ms - 6 * 3600e3).getUTCDay()]; } }
-function quiet(ms, set){ set = set || DEF; if (set.on === false) return false; const wd = (set.sat !== false || set.sun !== false) ? dayC(ms) : ''; if ((set.sat !== false && wd === 'Sat') || (set.sun !== false && wd === 'Sun')) return true;   /* QUIETSAT + QUIETSUN */
-  if (set.from === set.to) return false; const h = hourC(ms); return set.from > set.to ? (h >= set.from || h < set.to) : (h >= set.from && h < set.to); }
+function quiet(ms, set, tier){ set = set || DEF; if (set.on === false) return false; const wd = (set.sat !== false || set.sun !== false) ? dayC(ms) : ''; if ((set.sat !== false && wd === 'Sat') || (set.sun !== false && wd === 'Sun')) return true;   /* QUIETSAT + QUIETSUN */
+  const from = tier === 'emp' ? hourOk(set.fromEmp, DEF.fromEmp) : set.from;   /* QUIET6: employees from 6 PM, Owners (and no tier) from 9 PM */
+  if (from === set.to) return false; const h = hourC(ms); return from > set.to ? (h >= from || h < set.to) : (h >= from && h < set.to); }
+/* QUIET6: this person's tier → 'owner' | 'emp' (owners = { email: true } from owners()) */
+function tierOf(email, owners){ return owners && owners[low(email)] ? 'owner' : 'emp'; }
+function quietFor(ms, set, email, owners){ return quiet(ms, set, tierOf(email, owners)); }
+/* the Owner-tier map, cached a minute; it cannot be read → {} (everyone an employee: the earlier, stricter window) */
+let OCACHE = null;
+async function owners(){
+  if (OCACHE && Date.now() - OCACHE.at < 60e3) return OCACHE.v;
+  let v = {}; try { v = (await D.owners()) || {}; } catch (e) { v = {}; }
+  OCACHE = { at: Date.now(), v: v }; return v;
+}
+/* is it quiet now for this person (by their tier)? */
+function X(){ return module.exports; }   /* tests may swap settings / owners on the module */
+async function isQuietFor(email, ms){ return quietFor(ms == null ? D.now() : ms, await X().settings(), email, await X().owners()); }
+/* split people into { quiet: [...], go: [...] } by their tier */
+async function split(emails, ms){
+  const t = ms == null ? D.now() : ms, set = await X().settings(), ow = await X().owners(), out = { quiet: [], go: [] };
+  (Array.isArray(emails) ? emails : [emails]).forEach(function(e){ (quietFor(t, set, e, ow) ? out.quiet : out.go).push(e); });
+  return out;
+}
 /* pure: is this an emergency / call-out (always goes)? */
 function emergency(o){
   o = o || {};
@@ -38,6 +68,7 @@ async function settings(force){
   if (!force && CACHE && Date.now() - CACHE.at < 60e3) return CACHE.v;
   /* no row = the default (9 PM → 7 AM); the setting cannot be READ (database down) = not quiet, as before this patch —
      a notification that goes at night is better than one that is lost */
+  /* QUIET6: a row saved before 12/8 has no fromEmp → the 6 PM default */
   let v = DEF; try { v = clean((await core().kvRead([KEY]))[KEY]); } catch (e) { v = Object.assign(clean(null), { on: false, unread: true }); }
   CACHE = { at: Date.now(), v: v }; return v;
 }
@@ -63,11 +94,12 @@ async function hold(emails, rec){
 }
 /* take (and remove) what is held for these people → { email: [recs] } */
 async function take(emails){
-  const want = emails ? (Array.isArray(emails) ? emails : [emails]).map(low) : null, out = {};
+  const fn = typeof emails === 'function' ? emails : null;   /* QUIET6: or a test (email) → take it */
+  const want = emails && !fn ? (Array.isArray(emails) ? emails : [emails]).map(low) : null, out = {};
   const r = await core().kvListUpdate(HELD, function(l){
     Object.keys(out).forEach(function(k){ delete out[k]; });
     const keep = [];
-    l.forEach(function(x){ if (x && (!want || want.indexOf(low(x.email)) >= 0)) (out[low(x.email)] = out[low(x.email)] || []).push(x); else keep.push(x); });
+    l.forEach(function(x){ if (x && (fn ? fn(low(x.email)) : (!want || want.indexOf(low(x.email)) >= 0))) (out[low(x.email)] = out[low(x.email)] || []).push(x); else keep.push(x); });
     if (keep.length === l.length) return null;
     return { list: keep, check: function(l2){ return l2.length <= keep.length + 50; } };
   });
@@ -80,8 +112,10 @@ function lines(recs){ return (recs || []).map(function(x){ return s(x.title || x
 async function flush(opts){
   opts = opts || {};
   const now = opts.now == null ? D.now() : opts.now;
-  if (await isQuiet(now)) return { ok: true, quiet: true };
-  const got = await take(null), rep = { ok: true, people: 0, pushed: 0, mailed: 0 };
+  const set = await X().settings();
+  if (quiet(now, set, 'owner') && quiet(now, set, 'emp')) return { ok: true, quiet: true };
+  const ow = await X().owners();   /* QUIET6: between 6 and 9 PM an Owner's may go, an employee's waits for 7 AM */
+  const got = await take(function(e){ return !quietFor(now, set, e, ow); }), rep = { ok: true, people: 0, pushed: 0, mailed: 0 };
   for (const e of Object.keys(got)) { rep.people++; const d = await deliver(e, got[e], [], opts.base); rep.pushed += d.pushed; rep.mailed += d.mailed; }
   return rep;
 }
@@ -100,7 +134,7 @@ async function deliver(email, recs, approvals, base){
   if (p && Array.isArray(p.to) && p.to.indexOf(low(email)) >= 0) { out.pushed = 1; out.how = 'push'; }
   const mails = (recs || []).filter(function(x){ return x.kind === 'mail' && s(x.html); });
   if (mails.length || !out.pushed) {
-    const html = A.shell(mails.length === 1 && !out.pushed ? s(mails[0].subject) : '🌙 From overnight (held 9 PM – 7 AM): ' + n,
+    const html = A.shell(mails.length === 1 && !out.pushed ? s(mails[0].subject) : '🌙 From overnight (held until 7 AM): ' + n,
       (out.pushed ? '' : '<ul style="padding-left:18px">' + all.slice(0, 60).map(function(t){ return '<li>' + A.esc(t) + '</li>'; }).join('') + '</ul><p><a href="' + A.esc(base + '/#apx=mine') + '">Open my approvals</a></p>') +
       mails.map(function(m){ return '<hr style="border:none;border-top:1px solid #E2DCCD;margin:14px 0"><div style="font-weight:bold;margin-bottom:6px">' + A.esc(m.subject) + '</div>' + m.html; }).join(''));
     const subj = mails.length === 1 && !out.pushed && n === 1 ? s(mails[0].subject) : '🌙 ' + n + ' from overnight — GrayCo CRM';
@@ -109,5 +143,5 @@ async function deliver(email, recs, approvals, base){
   }
   return out;
 }
-function _reset(){ CACHE = null; }
-module.exports = { KEY, HELD, DEF, D, clean, quiet, emergency, settings, save, isQuiet, hold, take, flush, deliver, _reset };
+function _reset(){ CACHE = null; OCACHE = null; }
+module.exports = { KEY, HELD, DEF, D, clean, quiet, tierOf, quietFor, owners, isQuietFor, split, emergency, settings, save, isQuiet, hold, take, flush, deliver, _reset };

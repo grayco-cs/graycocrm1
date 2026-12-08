@@ -131,14 +131,17 @@ async function act(body, who){
     const p = await SP().send(want, { title: title, body: text, url: url, tag: 'gc-' + (kind || 'notice') }, { emergency: emergency });
     let texted = [];
     const none = arr(p.none).filter(function(e){ return arr(p.to).indexOf(e) < 0; });
-    if (!p.held && none.length && body.quiet !== true) { try { const r = await require('./_lib/smsalert.js').notify({ type: 'system', emergency: emergency, only: none, text: title + (text ? ': ' + text : ''), link: url, thread: 'notice:' + (kind || 'x') }); texted = arr(r && r.to); } catch (e) {} }
+    if (none.length && body.quiet !== true) { try { const r = await require('./_lib/smsalert.js').notify({ type: 'system', emergency: emergency, only: none, text: title + (text ? ': ' + text : ''), link: url, thread: 'notice:' + (kind || 'x') }); texted = arr(r && r.to); } catch (e) {} }
     return { status: 200, out: { ok: true, to: want, pushed: arr(p.to), held: arr(p.held), texted: texted } };
   }
   if (op === 'quiet') {
     if (!admin) return { status: 403, out: { ok: false, error: 'Admins only.' } };
+    const SQ = require('./_lib/staffquiet.js');
     const f = parseInt(body.from, 10), t = parseInt(body.to, 10);
-    if (!(f >= 0 && f <= 23) || !(t >= 0 && t <= 23)) return { status: 400, out: { ok: false, error: 'Pick the hours (0–23).' } };
-    return { status: 200, out: { ok: true, quiet: await require('./_lib/staffquiet.js').save({ on: body.on !== false, from: f, to: t }, who.email) } };
+    /* QUIET6: fromEmp = when the employees' quiet starts (Owners: from); not sent (an older screen) → the saved one stays */
+    const fe = body.fromEmp == null || body.fromEmp === '' ? (await SQ.settings(true)).fromEmp : parseInt(body.fromEmp, 10);
+    if (!(f >= 0 && f <= 23) || !(t >= 0 && t <= 23) || !(fe >= 0 && fe <= 23)) return { status: 400, out: { ok: false, error: 'Pick the hours (0–23).' } };
+    return { status: 200, out: { ok: true, quiet: await SQ.save({ on: body.on !== false, from: f, fromEmp: fe, to: t }, who.email) } };
   }
   if (op === 'ping') { if (!admin) return { status: 403, out: { ok: false, error: 'Admins only.' } }; return { status: 200, out: await PG().run({ force: true }) }; }
   return { status: 400, out: { ok: false, error: 'Bad request' } };

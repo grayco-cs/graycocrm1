@@ -392,6 +392,31 @@ async function welcome(email, by){
   return r && r.ok ? { ok: true, to: tidy(ph), text: body } : { ok: false, why: s(r && (r.why || r.error)) || 'Twilio did not send it', to: tidy(ph) };
 }
 
+/* QUIET6 (owner 12/8: "No texts after 6 PM for any employees unless emergency; admin can get them up to 9 PM"): a proactive text
+   to one staff cell outside notify() (e.g. _lib/welcome.js: a customer answered an appointment text → the person coming / the PM).
+   Inside that person's staff quiet window (_lib/staffquiet.js, by tier: an employee from 6 PM, an Owner from 9 PM, to 7 AM) it is
+   HELD on the person's overnight list (sq: sent by flushHeld once their window is over) — { ok: true, held: true }; else it goes now.
+   Only the night window counts here (nw: this path went at once on a weekend before 12/8, and a Saturday appointment reply must not
+   wait for Monday): held at night, sent at 7 AM on any day.
+   o = { email, text (without "GrayCo: "), link, emergency, ctx }. A direct answer to a staff member's own text command does not come
+   here (sendL) — they texted us, we answer at any hour. */
+async function staffDirect(ph, body, o){
+  o = o || {}; const e = low(o.email), t = now();
+  if (!o.emergency && e) {
+    let q = false; try { const SQ = require('./staffquiet.js'), pp = await _D.people(), ow = {};
+      require('./owners.js').admins(arr(pp && pp.users), arr(pp && pp.staff)).forEach(x => { ow[low(x.email)] = true; });
+      q = SQ.quietFor(t, Object.assign({}, await SQ.settings(), { sat: false, sun: false }), e, ow); } catch (er) { q = false; }
+    if (q) {
+      const at = new Date(t).toISOString(), text = clip(s(o.text) || s(body).replace(/^GrayCo:\s*/, ''), 280);
+      let ok = false; await _D.kvCas(SKEY, v => { const st = loadState(v); const l = Array.isArray(st.held[e]) ? st.held[e] : [];
+        if (l.length < 25 && !l.some(x => x.text === text)) l.push({ at, text, body: clip(body, 600), link: s(o.link), kind: 'staff', from: 'alert', sq: true, nw: true, ph: phone10(ph), fromN: s(o.from) });
+        st.held[e] = l; ok = true; return st; }).catch(() => { ok = false; });
+      if (ok) return { ok: true, held: true, until: '7 AM' };
+    }
+  }
+  return sendL(ph, body, o.from || fromNum(), 'staff', Object.assign({ kind: 'staff', email: e }, o.ctx || {}));
+}
+
 /* ── quiet hours (Central) ── */
 function centralHour(ms){
   try { return parseInt(new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', hour: 'numeric', hour12: false }).format(new Date(ms)), 10) % 24; }
@@ -527,7 +552,11 @@ async function notify(o){
   /* QUIET (owner 11/16: "From 9 [PM] – 6 [AM] only call-outs and emergency notifications go through; all else wait until 7 AM"):
      inside the staff quiet window (_lib/staffquiet.js, default 9 PM → 7 AM, an admin setting) every non-emergency text is HELD
      (sent by flushHeld once the window is over), not dropped */
-  let sqNow = false; if (!o.emergency) { try { const SQ = require('./staffquiet.js'); sqNow = SQ.quiet(t, await SQ.settings()); } catch (e) { sqNow = false; } }
+  /* QUIET6 (owner 12/8: "No texts after 6 PM for any employees unless emergency; admin can get them up to 9 PM"): the window is per
+     person by tier — an employee (everyone not Owner tier, Executives included) from 6 PM, an Owner (owners.js admins()) from 9 PM */
+  let sqFor = () => false; if (!o.emergency) { try { const SQ = require('./staffquiet.js'), sqSet = await SQ.settings(), ow = {};
+    require('./owners.js').admins(arr(pp.users), arr(pp.staff)).forEach(x => { ow[low(x.email)] = true; });
+    sqFor = e => SQ.quietFor(t, sqSet, e, ow); } catch (e) { sqFor = () => false; } }
   /* LSAHOLD (owner 11/19: "After hours Google texts should wait until 7am too, only emergencies text after hours"; supersedes LSA247):
      every non-emergency lead text — Google LSA too — outside the 📞 Call order open hours waits and goes out at 7:00 AM Central on the next
      open day (flushHeld, one bundled text when there are several). ⚡ Automations "LSA after-hours: hold to 7 AM" (lsa_hold_7am, ON) OFF →
@@ -543,6 +572,7 @@ async function notify(o){
       if (opt[p.phone]) { skip.optout.push(e); return; }
       /* OVERNIGHT (owner 11/10: "I don't want texts after hours unless emergency … we get the 7 AM texts the next morning for overnight leads"):
          every lead text (LSA too) waits outside business hours / quiet hours and goes out when the office opens; emergencies go now */
+      const sqNow = sqFor(e);   /* QUIET6 */
       if (!o.emergency && !lsaNow && (sqNow || (quietNow(p, t, hours) && !(morning && (o.type === 'lead' || o.lsa) && !(!p.qOff && inQuiet(p, t)))))) {
         if (o.hold || o.type === 'lead' || sqNow) { const l = Array.isArray(st.held[e]) ? st.held[e] : []; const body0 = typeof o.body === 'function' ? o.body(0, { newbie: true, email: e }) : o.text;
           if (l.length < 25 && !l.some(x => x.text === o.text)) l.push({ at, text: clip(o.text, 200), body: clip(body0, 600), link: s(o.link), kind: s(o.type), lsa: o.lsa || null, from: (o.type === 'lead' || o.lsa) ? 'lead' : 'alert', sq: o.sqOnly ? true : undefined });   /* patch JOBMSG: sq = sent once the staff quiet hours end (7 AM) */ st.held[e] = l; skip.held.push(e); }
@@ -591,25 +621,32 @@ async function flushHeld(){
   let held = {};
   let hours = null; try { hours = await _D.hours(); } catch (e) { hours = null; }
   /* OVERNIGHT: held lead texts go when the office opens (business hours) and the person's own quiet window is over */
-  let sqNow = false; try { const SQ = require('./staffquiet.js'); sqNow = SQ.quiet(t, await SQ.settings()); } catch (e) { sqNow = false; }   /* QUIET: nothing before 7 AM */
+  let sqFor = () => false, sqNight = () => false; try { const SQ = require('./staffquiet.js'), sqSet = await SQ.settings(), ow = {};   /* QUIET: nothing before 7 AM (QUIET6: by the person's tier) */
+    require('./owners.js').admins(arr(pp.users), arr(pp.staff)).forEach(x => { ow[low(x.email)] = true; });
+    const nSet = Object.assign({}, sqSet, { sat: false, sun: false });
+    sqFor = e => SQ.quietFor(t, sqSet, e, ow); sqNight = e => SQ.quietFor(t, nSet, e, ow); } catch (e) { sqFor = () => false; sqNight = () => false; }
   /* patch JOBMSG: an item marked sq (a team message on a job) waits only for the staff quiet hours (and the person's own window), not
      for business hours; its person may have no 📱 Text alerts row — their CRM cell is used (a row switched off = nobody) */
   const SL = {}; staffList(pp).forEach(x => { SL[x.email] = x; });
   const sqP = e => { if (R[e]) return R[e]; const x = SL[e], sp = set.people[e]; return x && x.phone && (!sp || sp.on !== false) ? { on: true, name: x.name, phone: x.phone } : null; };
   const morning = hours ? sevenOk(t, hours) : false;   /* LSAHOLD: lead texts go at 7:00 AM on an open day */
-  await _D.kvCas(SKEY, v => { const st = loadState(v); held = {}; Object.keys(st.held).forEach(e => { if (sqNow) return;
-    const p = R[e], ps = sqP(e), l = arr(st.held[e]);
+  await _D.kvCas(SKEY, v => { const st = loadState(v); held = {}; Object.keys(st.held).forEach(e => { const qAll = sqFor(e), qN = sqNight(e); if (qAll && qN) return;
+    const p = R[e], ps = sqP(e), l = arr(st.held[e]).filter(x => !(x.nw ? qN : qAll));   /* QUIET6: nw = only the night window (staffDirect) */
     const open = p ? !quietNow(p, t, hours) : false, leadOk = p ? (open || (morning && !(!p.qOff && inQuiet(p, t)))) : false, sqOk = !!ps && !(!ps.qOff && inQuiet(ps, t));
-    const go = l.filter(x => x.sq ? sqOk : (x.from === 'lead' ? leadOk : open)), keep = l.filter(x => go.indexOf(x) < 0);
-    if (go.length) { held[e] = go; if (keep.length) st.held[e] = keep; else delete st.held[e]; if (!R[e] && ps) R[e] = ps; } });
+    const go = l.filter(x => x.ph ? true : x.sq ? sqOk : (x.from === 'lead' ? leadOk : open));   /* QUIET6: a staffDirect text (ph) goes to its own number */
+    const keep = arr(st.held[e]).filter(x => go.indexOf(x) < 0);   /* QUIET6: what is still quiet stays held too */
+    if (go.length) { held[e] = go; if (keep.length) st.held[e] = keep; else delete st.held[e]; if (!R[e]) R[e] = ps || { name: e, phone: '' }; } });
     return Object.keys(held).length ? st : undefined; });
   const out = { sent: 0 };
   if (!Object.keys(held).length) return out;
   if (!(await require('./automations.js').isOn('staff_text_alerts'))) return Object.assign(out, { held: 'staff_text_alerts' });   /* patch AUTOPANEL (staff texts go in data-entry mode) */
   const opt = await _D.optouts();
   for (const e of Object.keys(held)) {
-    const p = R[e]; if (opt[p.phone]) continue;
-    const all = arr(held[e]), leadsH = all.filter(x => x.from === 'lead'), sys = all.filter(x => x.from !== 'lead');
+    const p = R[e];
+    for (const x of arr(held[e]).filter(y => y.ph)) {   /* QUIET6: staffDirect — the same text, to the number it was meant for */
+      if (opt[x.ph]) continue; try { const r = await sendL(x.ph, s(x.body || x.text).slice(0, 600), s(x.fromN) || fromNum(), 'staff', { kind: 'staff', email: e, overnight: true }); if (r && r.ok) out.sent++; } catch (e2) {} }
+    if (!p.phone || opt[p.phone]) continue;
+    const all = arr(held[e]).filter(y => !y.ph), leadsH = all.filter(x => x.from === 'lead'), sys = all.filter(x => x.from !== 'lead');
     /* OVERNIGHT: each overnight lead as its own text (the same text it would have been, with its reply code), oldest first
        LSAHOLD (owner 11/19): several → ONE bundled text (a line per lead with its code; one reply answers them all: "BAD K7Q2, GOOD ABCD Pat") */
     const bundles = leadsH.length > 1 ? bundleTexts(leadsH) : null;
@@ -2090,3 +2127,4 @@ async function lsaAgeCheck(){
 const _r = { lsaCode, isLsaLead, arrivedOf, mdhOf, lastNote, tidy, site, pmByName, staffList, sendStaff: (ph, body) => sendL(ph, body, leadNum()) };
 module.exports = { _r, lsaPhoneTxt, lsaRecLink, fitMax, viewSettings, personView, savePerson, cellOf, welcome, effOf, ownerEmails, lsaUnmarkedText, escClose,custFrom, sendC, jobReady, lsaQualifiedG, goodLadder, escStart, pmAppt, LSA_DISPUTE_WINDOW_H, LSA_WARN_LEFT_H, lsaEscTick, goodCust, pmLeadText, speedText, bidDueText, pmAssignText, lsaBad, lsaDisputed, lsaMark, lsaMine, lsaAgeCheck, _lsaQualified: lsaQualified, loadOwners, lsaAdmins, lsaFollowUp, lsaIntake, lsaAssign, lsaPms, lsaDefaultPm, lsaSetDefaultPm, lsaList, sevenOk, bundleTexts, lsaCallBits, HOLD_KEY, emqArm, emqSend, emqOnCustomer, emqDue, _emqText: emqText, lsaCustOf, webAsk, _findJob: findJob, apptText, lsaVetted, jobNote, lsaAsk, lsaCustomer, lsaPmText, _lsaCode: lsaCode, _lsaParseMulti: lsaParseMulti, _isLsaLead: isLsaLead, _lsaReply: lsaReply, _D: _D, _isSubBid: isSubBid, ROLE_MIT, DEFAULT_PEOPLE, resolve, mitigationHolders, leadText, KEY, SKEY, TYPES, RATE_MS, REPLY_MS, settings, cleanPerson, staffList, load, save, notify, flushHeld, staffInbound, isStaffPhone, inboundText, missedCall, leads, assigned, approvals, textable, system,
   inQuiet, quietNow, centralHour, compose, wants, _D };
+module.exports.staffDirect = staffDirect;   /* QUIET6 (kept off the export line above: other patches edit it) */

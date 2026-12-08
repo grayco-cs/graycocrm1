@@ -261,8 +261,12 @@ const run = async () => { save(); P.reset(); return W.tick({}); };
   ok(jobMsgs().some(x => x.pid === 'P-old' && /✓ Confirmed/.test(x.text)), '… and on the job\'s messages');
   T = CT('2027-01-30 06:45');
   rr = await W.handleReply('9015557100', "Can't make it, can we do Monday?", iso(T));
+  /* QUIET6 (owner 12/8: "No texts after 6 PM for any employees unless emergency"): 6:45 AM is inside an employee's quiet hours
+     (6 PM → 7 AM), so the PM's text waits for 7:00 AM — on a Saturday too (this path keeps its weekend behaviour: only the night) */
+  ok(rr.handled && rr.replied && !smsTo('9015552003').length && rr.pmText && rr.pmText.held, '6:45 AM (employee quiet hours): Pat\'s text is held for 7 AM', { rr, SMS });
+  T = CT('2027-01-30 07:00'); await SA.flushHeld();
   const pmt = (smsTo('9015552003')[0] || {}).Body || '';
-  ok(rr.handled && rr.replied && smsTo('9015552003').length === 1 && /Ellen Oldham replied about the 7:30 AM Sat 1\/30 appointment: 'Can't make it, can we do Monday\?' — call them: \(901\) 555-7100/.test(pmt), 'anything else → Pat texted at once on his work number (a Saturday too)', pmt);
+  ok(smsTo('9015552003').length === 1 && /Ellen Oldham replied about the 7:30 AM Sat 1\/30 appointment: 'Can't make it, can we do Monday\?' — call them: \(901\) 555-7100/.test(pmt), 'anything else → Pat texted on his work number at 7:00 AM (a Saturday too)', pmt);
   ok(!smsTo('9015557100').length, 'never an automatic reply to the customer', SMS);
   ok(jobMsgs().some(x => x.pid === 'P-old' && /⚠ Customer replied/.test(x.text) && x.urgent), '⚠ Customer replied on the job\'s messages', jobMsgs().slice(-2));
   const fl = await W.apptFlags(); ok(fl.flags['S-sat'] && fl.flags['S-sat'].replied, 'the schedule item shows ⚠ Customer replied', fl.flags['S-sat']);

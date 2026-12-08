@@ -5,7 +5,7 @@
    · @Office → everybody in the office ROLE (same address once)
    · only GrayCo staff addresses; a 📱 Text alerts row switched off → no text
    · 🌙 quiet hours (9 PM – 7 AM): held — the push for the 7 AM bundle, the text sent by the first alerts run after 7 AM (even on a
-     Saturday, when the office is closed); a 6:30 PM message goes at once; a 🚨 message goes at night
+     Saturday, when the office is closed); a 6:30 PM message goes at once to an Owner, waits for 7 AM for an employee (QUIET6); a 🚨 message goes at night
    · 🏖 Away: an away admin gets nothing, the cover does; the cover is not told when the cover wrote it
    · throttle: one per person per job per 5 minutes, the next says "(+N more)"; the same message id is never sent twice
    · the text: "GrayCo: Wesley on Outdoor Entertainment Area (C846): <message, clipped> crm.test/?jobmsg=<job>" ≤ 300
@@ -201,10 +201,15 @@ await t('a 🚨 message still goes on a Sunday afternoon', async () => {
   await go({ text: '🚨 roof leaking into the kitchen', tags: [] });
   assert.deepStrictEqual(texted(), ['9015550103']);
 });
-await t('a team message at 6:30 PM (after business hours, before quiet hours) goes at once', async () => {
+/* QUIET6 (owner 12/8: "No texts after 6 PM for any employees unless emergency; admin can get them up to 9 PM"): 6:30 PM was
+   "before quiet hours" for everyone; now an employee's (the PM's) text waits for 7 AM and an Owner's still goes at once */
+await t('a team message at 6:30 PM (after business hours): an employee\'s text waits for 7 AM, an Owner\'s goes at once', async () => {
   rig({ now: EVE });
   const r = await go({ text: 'Running late tomorrow' });
-  assert.deepStrictEqual(texted(), ['9015550103']); assert.ok(!r.quiet);
+  assert.deepStrictEqual(texted(), []); assert.ok(r.to.some(x => x.email === PAT && x.textHeld), JSON.stringify(r.to));
+  rig({ now: EVE });
+  await go({ text: 'Running late tomorrow', tags: ['U1'] });
+  assert.deepStrictEqual(texted(), ['9015550101']);
 });
 await t('a 🚨 message goes through the quiet hours', async () => {
   rig({ now: NIGHT });
