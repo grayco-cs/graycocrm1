@@ -277768,7 +277768,7 @@ try { console.log('[GC] ✍️ Needs signing on jobs + "customer signed" cards (
    It runs on the computer of an admin, the office or a PM (by role): once when the CRM has loaded, and again when the Projects list
    or a job page is drawn after the jobs or their papers changed. No timer reaches the cloud; each paper is fetched once (the
    answer is kept on the job: contractDocReads).
-   Console: _gcCAmt.run(), .plan(job), .read(text), .state() ── */
+   Console: _gcCAmt.run(), .plan(job), .read(text), .state(), .camt2.srv() (patch CAMT2) ── */
 (function(){
 'use strict';
 var W = window, D = document;
@@ -277891,13 +277891,13 @@ function docAt(d){ return s(d && (d.signedAt || d.uploadedAt || d.savedAt || d.c
    some had no words at all (pictures of the pages). Now the words come from the server (doc-post 'text': fonts decoded, a scan read by
    the existing reader there when it is set up) and the reader knows more wording — still never a guess. RV: a paper an older reader
    was not sure of is read again once. ── */
-/*CAREADER*/ var RV = 2;
+/*CAREADER*/ var RV = 3;   /* patch CAMT2: 3 — every older "not sure" is read again once by the reader below */
 function needRead(r){ return !r || (!!r.u && r.via !== 'post' && (+r.v || 1) < RV); }
 var LABELS = [
   /* 1 · the contract's own sum */
-  /\b(?:original\s+|adjusted\s+|revised\s+)?(?:sub-?\s?)?contract\s+(?:sum|price|amount|total|value)\b|\btotal\s+(?:sub-?\s?)?(?:contract|agreement)(?:\s+(?:sum|price|amount|value))?\b|\bamount\s+of\s+(?:the\s+|this\s+)?(?:sub-?\s?)?(?:contract|agreement)\b|\bguaranteed\s+maximum\s+price\b|\bGMP\b|\blump\s+sum(?:\s+(?:price|amount|of))?\b|\bstipulated\s+sum\b|\b(?:firm\s+)?fixed\s+(?:price|sum)\b|\bagreed\s+(?:upon\s+)?(?:price|sum|amount)\b|\btotal\s+compensation\b|\bcompensation\s+(?:of|not\s+to\s+exceed|shall\s+not\s+exceed)\b|\b(?:the\s+)?(?:total\s+)?sum\s+of\b/i,
+  /\b(?:original\s+|adjusted\s+|revised\s+)?(?:sub-?\s?)?contract\s+(?:sum|price|amount|total|value)\b|\btotal\s+(?:sub-?\s?)?(?:contract|agreement)(?:\s+(?:sum|price|amount|value))?\b|\bamount\s+of\s+(?:the\s+|this\s+)?(?:sub-?\s?)?(?:contract|agreement)\b|\bguaranteed\s+maximum\s+price\b|\bGMP\b|\blump\s+sum(?:\s+(?:price|amount|of))?\b|\bstipulated\s+sum\b|\b(?:firm\s+)?fixed\s+(?:price|sum)\b|\bagreed\s+(?:upon\s+)?(?:price|sum|amount)\b|\btotal\s+compensation\b|\bcompensation\s+(?:of|not\s+to\s+exceed|shall\s+not\s+exceed)\b|\b(?:the\s+)?(?:total\s+)?sum\s+of\b|\bagreement\s+(?:price|sum|amount|total)\b|\bcontract\s+total\b|\bprice\s+for\s+the\s+(?:work|project)\b/i,   /* + CAMT2 */
   /* 2 · a proposal's / quote's / estimate's total */
-  /\b(?:proposal|estimate|bid|quote|quotation|project|job|award)\s+(?:total|amount|price|sum)\b|\bamount\s+of\s+(?:the\s+)?award\b|\btotal\s+(?:proposal|estimated?(?:\s+[a-z]+)?\s+cost|estimate|base\s+bid|bid|quote|quotation|price|project(?:\s+(?:cost|price|investment|amount))?|investment|amount|cost|due\s+at\s+signing|po|purchase\s+order|job)(?:\s+(?:amount|value|total|price))?\b|\bproject\s+investment\b|\bbase\s+bid\b|\bgrand\s+total\b|\bpurchase\s+order\s+(?:total|amount|value)\b|\bpo\s+(?:total|amount|value)\b|\bnot\s+to\s+exceed\b/i,
+  /\b(?:proposal|estimate|bid|quote|quotation|project|job|award)\s+(?:total|amount|price|sum)\b|\bamount\s+of\s+(?:the\s+)?award\b|\btotal\s+(?:proposal|estimated?(?:\s+[a-z]+)?\s+cost|estimate|base\s+bid|bid|quote|quotation|price|project(?:\s+(?:cost|price|investment|amount))?|investment|amount|cost|due\s+at\s+signing|po|purchase\s+order|job)(?:\s+(?:amount|value|total|price))?\b|\bproject\s+investment\b|\bbase\s+bid\b|\bgrand\s+total\b|\bpurchase\s+order\s+(?:total|amount|value)\b|\bpo\s+(?:total|amount|value)\b|\bnot\s+to\s+exceed\b|\btotal\s+(?:amount\s+)?due\b|\bbase\s+price\b|\b(?:shall|will|agrees?\s+to)\s+pay\s+(?:to\s+)?(?:the\s+)?(?:sub-?\s?)?contractor\b/i,   /* + CAMT2 */
   /* 3 · "Total" on a totals block */
   /^\s*total\b|\btotal\s*:|\btotal\s*\$/i
 ];
@@ -277937,7 +277937,7 @@ function colPair(lines, i){
   if (!n || k < 2) return null;   /* one label alone: its amount is on the next line (the flow) */
   if (n > k) return { skip: true };
   var first = b - n + 1;   /* the amounts belong to the last labels of the block; the lines above them must be headings, not totals */
-  for (var x = a; x < first; x++) if (LABELS.some(function(L){ return L.test(lines[x]); }) || BAD.test(lines[x])) return { skip: true };
+  for (var x = a; x < first; x++) if ((LABELS.some(function(L){ return L.test(lines[x]); }) && !isHeadLine(lines[x])) || BAD.test(lines[x])) return { skip: true };   /* CAMT2: a heading line */
   if (i < first) return { skip: true };
   return { line: lines[b + 1 + (i - first)] };
 }
@@ -277945,20 +277945,20 @@ function colPair(lines, i){
 function garbled(t){ if (t.length < 300) return false; var w = t.match(/\b(?:the|and|of|to|for|this|shall|be|in|by|with|or|is|on|all|any|total|contract|amount|price|work|date)\b/gi) || []; return w.length < 3; }
 var SIG_RX = /\/s\/\s*\S|\b(?:[Ss]igned|[Aa]ccepted|[Aa]pproved)\s+(?:[Aa]nd\s+[Aa]greed\s+)?[Bb]y\s*:?\s*(?:\/s\/\s*)?[A-Z][a-z]|\b(?:digitally|electronically)\s+signed\b|\bsigned\s+in\s+the\s+customer\s+portal\b/;
 var SENT = /(?:[a-z]{2}|\d)[.;]\s+(?=[A-Z§(])/;
-function readText(text){
+function readText(text, jo){   /* CAMT2: jo = the second look (the words as one text: tiers 1–2 only) */
   var t = String(text || ''), sig = SIG_RX.test(t);
   var lines = t.split(/\n+/).map(function(l){ return l.replace(/\s+/g, ' ').trim(); }).filter(Boolean);
   if (!lines.length || !/[a-z]{3}/i.test(t)) return { unsure: true, why: 'no text in the file (a scan?)', sig: false };
   if (garbled(t)) return { unsure: true, why: 'the words in the file could not be read', sig: false };
-  var tiers = [[], [], []], odd = 0, amb = 0;
+  var tiers = [[], [], []], odd = 0, amb = 0, oddV = [];
   lines.forEach(function(l, i){
-    for (var k = 0; k < LABELS.length; k++) {
+    for (var k = 0; k < (jo ? 2 : LABELS.length); k++) {
       var rx = new RegExp(LABELS[k].source, 'gi'), m, got = false, guard = 0;
       while ((m = rx.exec(l)) && guard++ < 50) {   /* every label on the line (a PDF can come out as one long line) */
         if (!m[0]) { rx.lastIndex++; continue; }
         var pre = l.slice(0, m.index), cut = Math.max(pre.lastIndexOf('§'), pre.lastIndexOf('. '), pre.lastIndexOf('; '), m.index - 80, 0);   /* the clause the label is in */
         var head = l.slice(cut, m.index + m[0].length);
-        if (BAD.test(head)) continue;
+        if (BAD.test(head.replace(/\b(?:shall|will|to)\s+be\s+paid\b/gi, ' '))) continue;   /* CAMT2: "the Contractor shall be paid the sum of" */
         var cp = colPair(lines, i), tail;
         if (cp && cp.skip) { amb++; continue; }
         if (cp) tail = cp.line;
@@ -277985,25 +277985,27 @@ function readText(text){
         var ms = moneyAt(tail);
         if (ms.length && ms[0].skip) continue;   /* "$500 per day" — a rate, not this total */
         var good = ms.filter(function(x){ return !x.skip; }), v = null;
-        var wv = good.length ? wordsNum(tail.slice(0, good[0].i)) : wordsNum(tail);
-        if (good.length && wv == null && /^\s*\(/.test(tail.slice(good[0].end))) wv = wordsNum(tail.slice(good[0].end, good[0].end + 300));   /* "$12,300.00 (Twelve Thousand Three Hundred Dollars)" */
-        if (good.length) { v = good[0].v; if (wv != null && Math.abs(wv - v) > 0.5) { odd++; continue; } }
-        else if (wv != null && wv >= 100) v = wv;
+        if (payTooEarly(m, tail, ms)) continue;   /* CAMT2: "shall pay the Contractor a deposit of $X" is not the total */
+        var wq = good.length ? wordsNear(tail, good[0]) : wordsClean(tail);   /* CAMT2: only words right next to the figure that make one clean number */
+        if (good.length) { v = good[0].v; if (wq && !wordsAgree(wq, v)) { odd++; oddV.push(wordsVOf(wq), v); continue; } }
+        else if (wq && wq.v >= 100) v = r2(wq.v);
         else continue;
         tiers[k].push({ v: v, label: m[0].replace(/\s+/g, ' ').trim(), weak: k === 0 && WEAK.test(m[0] + l.slice(m.index + m[0].length, m.index + m[0].length + 14)) }); got = true;
       }
       if (got) return;
     }
   });
-  if (odd) return { unsure: true, why: 'the amount in words and in figures differ', sig: sig };
+  if (odd) return { unsure: true, why: 'the amount in words and in figures differ', sig: sig, cands: oddV.filter(function(x, i, a){ return a.indexOf(x) === i; }).slice(0, 4) };
   for (var k = 0; k < tiers.length; k++) {
     var L = tiers[k]; if (!L.length) continue;
     if (L.some(function(x){ return !x.weak; })) L = L.filter(function(x){ return !x.weak; });   /* the original sum, not the one with the change orders in it */
     var dist = {}; L.forEach(function(x){ if (!dist[x.v.toFixed(2)]) dist[x.v.toFixed(2)] = x; });
     var keys = Object.keys(dist);
     if (keys.length === 1) return { amount: dist[keys[0]].v, label: dist[keys[0]].label, conf: 3 - k, sig: sig };
-    return { unsure: true, why: keys.length + ' different amounts for "' + L[0].label + '"', sig: sig };
+    return { unsure: true, why: keys.length + ' different amounts for "' + L[0].label + '"', sig: sig, cands: keys.map(Number).slice(0, 4) };
   }
+  if (jo) return { unsure: true, why: 'no labelled total in the file', sig: sig };
+  if (lines.length > 1) { var jr = readText(lines.join(' '), 1); if (!jr.unsure) return jr; }   /* CAMT2: a label wrapped onto the next line ("the Contract\nSum shall be …") */
   if (amb) return { unsure: true, why: 'the totals could not be matched to their amounts', sig: sig };   /* a totals block in two columns that does not line up: never a guess */
   /* no label: the largest amount in the paper when it stands on one of its last lines (a total at the foot of a table / the page) */
   var all = [], foot = [];
@@ -278087,7 +278089,7 @@ function signedSources(p, docs, reads){
     if (s(d.source) === 'portal-signature' || s(d.signRequestId) || s(d.source) === 'estin-signed') return;   /* the portal's own signed copy: the signature above already counts it · FIELDPASTE: a signed upload counts as its estimate */
     var rd = reads[s(d.id)] || null;
     if (!(docSignedMark(d) || (rd && rd.sig))) return;
-    out.push({ kind: 'doc', docId: s(d.id), file: docName(d), amount: rd && !rd.u && rd.a > 0 ? rd.a : null, unsure: !!(rd && rd.u), why: rd && rd.w, unread: !rd, at: docAt(d), by: s(d.signedBy || d.by || d.uploadedBy), via: rd && rd.via === 'post' ? 'post' : '' });
+    out.push({ kind: 'doc', docId: s(d.id), file: docName(d), amount: rd && !rd.u && rd.a > 0 ? rd.a : null, unsure: !!(rd && rd.u), why: rd && rd.w, unread: !rd, at: docAt(d), by: s(d.signedBy || d.by || d.uploadedBy), via: rd && rd.via === 'post' ? 'post' : '', rd: rd || null });   /* + CAMT2: rd */
   });
   out = out.filter(function(x){ return !skipped(p, x); });
   /* the same paper twice (the portal's signed copy + the request): one */
@@ -278220,12 +278222,12 @@ async function apply(p, o, by){
 /* read the job's unread base papers (once each; kept on the job) */
 async function readJob(p, docs, budget){
   var o = plan(p, docs), L = o.unread || [], got = {}, n = 0;
-  if (!budget.bf) L = L.filter(function(d){ return isNewEvent(docAt(d)); });   /* papers from before the release: only in a backfill batch (an admin's computer) */
+  if (!budget.bf) L = L.filter(function(d){ return isNewEvent(docAt(d)) || !!((p.contractDocReads || {})[s(d.id)]); });   /* CAMT2: or a paper read before (read again once) */   /* papers from before the release: only in a backfill batch (an admin's computer) */
   if (!L.length || o.act === 'dead') return 0;
   for (var i = 0; i < L.length && budget.left > 0; i++) {
     var d = L[i]; budget.left--;
     try { var ev = estRead(d), ft = ev ? null : await fetchTextV(d), r = ev || readText(ft.t), via = ev ? 'est' : ft.via;   /* patch CAREADER */
-      got[s(d.id)] = r.unsure ? { u: 1, w: s(r.why).slice(0, 80), sig: r.sig ? 1 : 0, at: nowIso(), v: RV, via: via } : { a: r.amount, l: s(r.label).slice(0, 40), c: r.conf, sig: r.sig ? 1 : 0, at: nowIso(), v: RV, via: via }; n++; }
+      got[s(d.id)] = r.unsure ? { u: 1, w: s(r.why).slice(0, 80), sig: r.sig ? 1 : 0, at: nowIso(), v: RV, via: via, cs: r.cands && r.cands.length ? r.cands.slice(0, 4) : undefined } : { a: r.amount, l: s(r.label).slice(0, 40), c: r.conf, sig: r.sig ? 1 : 0, at: nowIso(), v: RV, via: via }; n++; }
     catch (e) { warn(e); got[s(d.id)] = { u: 1, w: 'could not be fetched', at: nowIso(), retry: 1, v: RV }; n++; }
   }
   if (!n) return 0;
@@ -278249,11 +278251,12 @@ async function run(o){
   S.busy = true; S.runs++; var out = [];
   try {
     var docs = arr(await docsList()).filter(function(d){ return d && d.deleted !== true && d._deleted !== true; });
-    var budget = { left: o.reads != null ? o.reads : 30 }, by = o.by || myName();
+    var budget = { left: o.reads != null ? o.reads : 30, srv: o.srv != null ? o.srv : SRV_RUN }, by = o.by || myName();   /* + CAMT2: srv */
     var jobs = arr(crm().projects).filter(function(p){ return p && p.id != null && !isDead(p); });
     for (var i = 0; i < jobs.length; i++) {
       var p = projById(jobs[i].id); if (!p) continue;
       try { if (budget.left > 0) await readJob(p, docs, budget); } catch (e) { S.errs++; warn(e); }
+      try { if (budget.srv > 0 && SV.left > 0) await srvJob(projById(jobs[i].id) || p, docs, budget); } catch (e) { S.errs++; warn(e); }   /* CAMT2: the server, a few papers per run */
       p = projById(jobs[i].id) || p;
       var pl = plan(p, docs);
       if (pl.act === 'fill' || pl.act === 'green' || pl.act === 'estimate' || pl.act === 'activate') {   /* + patch CAREADER */
@@ -278314,11 +278317,13 @@ async function backfill(opt){
         }
       } finally { S.busy = false; }
       BF.read += n; BF.batches++;
+      while (S.busy) await wait(300);   /* CAMT2 */
       await run({ reads: 0, by: myName() });
       BF.counts = bfCounts(liveDocs(await docsList())); BF.sum = sumLine(BF.counts); paintBF();
       if (!n) break;   /* nothing could be read: stop (never loop) */
       await wait(opt.pause != null ? opt.pause : PAUSE);
     }
+    while (S.busy) await wait(300);   /* CAMT2 */
     await run({ reads: 0, by: myName() });
   } catch (e) { S.errs++; warn(e); }
   finally {
@@ -278409,12 +278414,13 @@ async function markSigned(pid){
   return ok;
 }
 async function undo(pid){
-  var p = projById(pid); if (!p || !isAdmin()) return false;
-  var L = logOf(p), i = L.length - 1; while (i >= 0 && (L[i].undone || !/^(signed|signed-no-amount|used|estimate|backfill|activated)$/.test(L[i].how))) i--;   /* + patch CAREADER */
+  var p = projById(pid); if (!p) return false; var lf0 = lastFill(p); if (!(isAdmin() || (lf0 && lf0.how === 'typed' && isStaffMoney()))) return false;   /* CAMT2: who typed it may undo it */
+  var L = logOf(p), i = L.length - 1; while (i >= 0 && (L[i].undone || !/^(signed|signed-no-amount|used|estimate|backfill|activated|typed)$/.test(L[i].how))) i--;   /* + patch CAREADER */
   if (i < 0) return false;
   var x = L[i], at = nowIso(), by = myName(), patch = {};
   L = L.slice(); L[i] = Object.assign({}, x, { undone: { at: at, by: by } });
   if (x.how === 'estimate') { patch.estValue = x.was.estValue || 0; patch.estimateFrom = null; }
+  else if (x.how === 'typed') patch = undoTyped(p, x, at);   /* CAMT2 */
   else {
     patch.contract = x.was.contract; patch.contractFrom = x.was.contractFrom || { cleared: at };   /* not null: a sync never brings the undone one back */
     if (x.was.status && PIPE.test(x.was.status)) { patch.contractSignedAt = s(x.was.contractSignedAt); patch.soldAt = s(x.was.soldAt); patch.contractStatus = s(x.was.contractStatus); }
@@ -278474,7 +278480,7 @@ function ovPanel(pid, anchor){
 }
 
 /* ── what the Projects list shows (React: e = the jsx runtime, u = the theme) ── */
-function lastFill(p){ var L = logOf(p); for (var i = L.length - 1; i >= 0; i--) { if (L[i].how === 'undo') return null; if (!L[i].undone && /^(signed|signed-no-amount|used|estimate|backfill|activated)$/.test(L[i].how)) return L[i]; } return null; }   /* + patch CAREADER */
+function lastFill(p){ var L = logOf(p); for (var i = L.length - 1; i >= 0; i--) { if (L[i].how === 'undo') return null; if (!L[i].undone && /^(signed|signed-no-amount|used|estimate|backfill|activated|typed)$/.test(L[i].how)) return L[i]; } return null; }   /* + CAMT2: typed */   /* + patch CAREADER */
 function btn(e, label, title, fn, attr){
   var pr = { type: 'button', title: title, style: { background: 'none', border: '1px solid #cbd5e1', borderRadius: 4, padding: '0 5px', margin: '2px 3px 0 0', fontSize: 10, cursor: 'pointer', color: '#334155', lineHeight: '16px' },
     onClick: function(ev){ try { ev.stopPropagation(); ev.preventDefault(); } catch (x) {} fn(); } };
@@ -278512,9 +278518,7 @@ function cell(jt, at, e, u, ue){
     kids.push(btn(e, '✅ Use', 'Use ' + money(o.top.amount) + ' from ' + o.top.file, function(){ use(p.id); }, { 'data-gc-ca-use': '1' }));
     kids.push(btn(e, 'Keep', 'Keep the typed contract', function(){ keep(p.id); }, { 'data-gc-ca-keep': '1' }));
   }
-  if (o.unsure) kids.push(e.jsxs('details', { 'data-gc-ca-unsure': '1', onClick: function(ev){ try { ev.stopPropagation(); } catch (x) {} }, style: { fontSize: 10, color: '#b45309' }, children: [   /* patch CAREADER: a tap says why (not only a hover title) */
-    e.jsx('summary', { style: { cursor: 'pointer' }, title: s(o.unsure.file) + ': ' + s(o.unsure.why), children: '❓ check contract amount — open the file' }),
-    e.jsx('div', { 'data-gc-ca-why': '1', style: { color: '#475569', fontSize: 10, lineHeight: '13px', whiteSpace: 'normal', maxWidth: 240, marginTop: 2 }, children: whyLine(o.unsure) }) ] }));
+  if (o.unsure && !(c > 0)) kids.push(unsureBox(e, p, o.unsure));   /* patch CAMT2: the reason on screen, ✅ Use it, Enter amount */
   if (o.hint === 'add' && !(c > 0) && !o.unsure && !isPipe(p)) {   /* a hint only: nothing is changed by itself */
     kids.push(e.jsx('div', { 'data-gc-ca-hint': '1', style: { fontSize: 10, color: '#b45309' }, title: 'No contract amount on this job — upload the signed contract or type the amount on the job', children: '❓ add contract amount' }));
     if (isStaffMoney() && W._gcPostDoc && typeof W._gcPostDoc.open === 'function') kids.push(btn(e, '📄 Upload', 'Put the signed contract on this job (its total becomes the contract)', function(){ try { W._gcPostDoc.open({ pid: p.id }); } catch (x) { warn(x); } }, { 'data-gc-ca-up': '1' }));
@@ -278523,7 +278527,7 @@ function cell(jt, at, e, u, ue){
   if (o.ovr) kids.push(e.jsx('div', { 'data-gc-ca-ovr': o.ovr.state, style: { fontSize: 9, color: grey }, title: 'Set by ' + s(o.ovr.by) + ' ' + s(o.ovr.at).slice(0, 10), children: o.ovr.state === 'signed' ? '🔒 signed (admin)' : '🔒 preliminary (admin)' }));
   if (isAdmin()) kids.push(btn(e, '⚙', 'Contract override (admin): signed / preliminary, set or clear the contract', function(){ try { var el = D.querySelector('[data-gc-ca="' + s(p.id) + '"] [data-gc-ca-ov]'); ovPanel(p.id, el || D.body); } catch (x) { warn(x); } }, { 'data-gc-ca-ov': '1' }));
   var lf = lastFill(p);
-  if (lf && isAdmin()) kids.push(btn(e, '↩ Undo', 'Undo: ' + (lf.how === 'estimate' ? 'estimate ' : 'contract ') + 'set by ' + s(lf.by) + ' ' + s(lf.at).slice(0, 10) + (lf.src && lf.src.file ? ' from ' + lf.src.file : ''), function(){ undo(p.id); }, { 'data-gc-ca-undo': '1' }));
+  if (lf && (isAdmin() || (lf.how === 'typed' && isStaffMoney()))) kids.push(btn(e, '↩ Undo', 'Undo: ' + (lf.how === 'estimate' ? 'estimate ' : 'contract ') + 'set by ' + s(lf.by) + ' ' + s(lf.at).slice(0, 10) + (lf.src && lf.src.file ? ' from ' + lf.src.file : ''), function(){ undo(p.id); }, { 'data-gc-ca-undo': '1' }));
   return e.jsx('span', { 'data-gc-ca': s(p.id), children: kids });
 }
 /* patch CAREADER: why the amount could not be read, in the office's words */
@@ -278550,8 +278554,217 @@ function autoMoved(p, to){
   var c = p.contractSigned && Date.parse(p.contractSigned.at) > t0 && low2 === 'active';
   return !!(a || b || c);
 }
+/* ── patch CAMT2 (owner 12/8, the Projects list: "—" and "❓ check contract amount — open the file" on several jobs: "why aren't these
+   reading and working"). The papers were plain words: the reader is stricter about what is an amount in words (only words that make
+   one clean number, right next to their figure, count — anything else is ignored, never a "words and figures differ"), knows more
+   contract wording ("Agreement Price", "Total Due", "the price for the Work", "Owner shall pay Contractor $X", a label wrapped onto
+   the next line, a heading over a "Total Contract Price:" cell), and RV 3 reads every older "not sure" again once.
+   What it still cannot decide goes ONCE to the server (contract-read: the existing AI helper, the file fetched there) — a few papers
+   per run, at most SRV_MAX per session, when the list is drawn (no timer). Its answer fills the contract only when it passes every
+   check there (confident, the quoted words contain that exact amount, the amount is in the paper's words, words = figures) and the
+   quote here contains it too; otherwise the list shows the candidate: "❓ $X? (from <file>, page N: '…') — Use it / Enter amount".
+   The reason is on screen in plain words (not only a hover), with ✅ Use it and an inline Enter amount (admin / office / PM by role):
+   logged in contractLog, ↩ Undo. ── */
+var FN_READ = '/.netlify/functions/contract-read', SRV_RUN = 3, SRV_MAX = 12, SRV_RETRY = 6 * 3600e3;
+var SV = { left: SRV_MAX, pend: {}, calls: 0, done: {} };
+/* a strict amount in words: the tokens must make one clean number ("one hundred eighty-one thousand two hundred forty-one") */
+var W_UNIT = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9 };
+var W_TEEN = { ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19 };
+var W_TENS = { twenty: 20, thirty: 30, forty: 40, fourty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90, ninty: 90 };
+var W_SCALE = { thousand: 1e3, million: 1e6 };
+function hasK(o, k){ return Object.prototype.hasOwnProperty.call(o, k); }
+function isWTok(x){ return hasK(W_UNIT, x) || hasK(W_TEEN, x) || hasK(W_TENS, x) || x === 'hundred' || hasK(W_SCALE, x); }
+function wordsVal(toks){
+  var total = 0, seg = 0, last = '', scale = Infinity, any = false;
+  for (var i = 0; i < toks.length; i++) {
+    var x = toks[i];
+    if (x === 'and') { if (!any || i === toks.length - 1) return null; continue; }
+    if (hasK(W_UNIT, x)) { if (last === 'unit' || last === 'teen') return null; seg += W_UNIT[x]; last = 'unit'; }
+    else if (hasK(W_TEEN, x)) { if (last === 'unit' || last === 'teen' || last === 'tens') return null; seg += W_TEEN[x]; last = 'teen'; }
+    else if (hasK(W_TENS, x)) { if (last === 'unit' || last === 'teen' || last === 'tens') return null; seg += W_TENS[x]; last = 'tens'; }
+    else if (x === 'hundred') { if (!(seg > 0 && seg < 100) || last === 'tens') return null; seg *= 100; last = 'hundred'; }
+    else if (hasK(W_SCALE, x)) { if (!(seg > 0) || W_SCALE[x] >= scale) return null; total += seg * W_SCALE[x]; scale = W_SCALE[x]; seg = 0; last = 'scale'; }
+    else return null;
+    any = true;
+  }
+  return any ? total + seg : null;
+}
+function wtoks(t){ return low(t).replace(/[^a-z\s-]/g, ' ').split(/[\s-]+/).filter(Boolean); }
+/* the cents written after "Dollars": "and 21/100", "and No/100", "and Twenty-One Cents" → { c, len } */
+function centsAfter(t){
+  var m = /^\s*(?:and\s+)?(\d{1,2}|no|zero)\s*\/\s*100(?:ths)?\b/i.exec(t); if (m) return { c: /^\d/.test(m[1]) ? +m[1] : 0, len: m[0].length };
+  m = /^\s*and\s+([a-z][a-z\s-]{0,30}?)\s+cents?\b/i.exec(t);
+  if (m) { var cv = /^(no|zero)$/i.test(m[1].trim()) ? 0 : wordsVal(wtoks(m[1])); if (cv != null && cv < 100) return { c: cv, len: m[0].length }; }
+  return null;
+}
+/* the words that end at "Dollars" (seg = the text up to and including its "Dollars"): { v, cents } or null (not one clean number,
+   or a word stuck to them — "eigh ty-one" from a PDF that split a word) */
+var W_BEFORE = /^(?:be|of|is|are|sum|price|amount|total|the|pay|paid|for|to|at|contract|agreement|equal|exceed|cost|value|investment|bid|compensation|fee|quote|proposal|due|maximum|only|usd|in|sub|subcontract|lump|stipulated|fixed|amounting|by|sum:|was|shall|will)$/i;
+function wordsBeforeDollars(pre){
+  var cents = null, cm = /\s+and\s+(\d{1,2}|no|zero)\s*\/\s*100\s*(?:ths)?\s*$/i.exec(pre);
+  if (cm) { cents = /^\d/.test(cm[1]) ? +cm[1] : 0; pre = pre.slice(0, cm.index); }
+  var re = /[A-Za-z]+/g, mm, words = [];
+  while ((mm = re.exec(pre))) words.push({ w: mm[0].toLowerCase(), i: mm.index, e: mm.index + mm[0].length });
+  var k = words.length; while (k > 0 && (isWTok(words[k - 1].w) || words[k - 1].w === 'and')) k--;
+  var ws = words.slice(k); while (ws.length && ws[0].w === 'and') ws.shift();
+  if (!ws.length) return null;
+  /* nothing but spaces, hyphens and commas between the words, and the words end at "Dollars" */
+  for (var j = 1; j < ws.length; j++) if (!/^[\s,-]*$/.test(pre.slice(ws[j - 1].e, ws[j].i))) return null;
+  if (!/^[\s,]*$/.test(pre.slice(ws[ws.length - 1].e))) return null;
+  var lead = pre.slice(0, ws[0].i);
+  if (/[A-Za-z]$/.test(lead)) return null;   /* stuck to a letter */
+  var lt = lead.replace(/\s+$/, '');
+  if (lt && !/[:(\[$,]$/.test(lt)) { var lm = /([A-Za-z]+)["'“”]*$/.exec(lt); if (!lm || !W_BEFORE.test(lm[1])) return null; }   /* "eigh ty-one thousand": a split word, not the amount's start */
+  var v = wordsVal(ws.map(function(x){ return x.w; })); if (v == null) return null;
+  return { v: v, cents: cents };
+}
+/* the amount in words written right next to a figure: before it ("… Dollars ($X)") or after it ("$X (… Dollars)") → { v, cents } */
+var W_GLUE = /^\s*(?:(?:lawful\s+money\s+of\s+the\s+united\s+states|u\.?\s?s\.?|only|exactly)[\s.,]*)*[,;:]?\s*\(?\s*(?:\$|usd)?\s*$/i;
+function wordsNear(tail, fig){
+  var before = tail.slice(Math.max(0, fig.i - 420), fig.i), out = null;
+  var dm, last = null, rx = /\bdollars?\b/gi; while ((dm = rx.exec(before))) last = dm;
+  if (last) {
+    var after = before.slice(last.index + last[0].length), ca = centsAfter(after), rest = ca ? after.slice(ca.len) : after;
+    if (W_GLUE.test(rest)) { var w = wordsBeforeDollars(before.slice(0, last.index)); if (w) out = { v: w.v, cents: w.cents != null ? w.cents : (ca ? ca.c : null) }; }
+  }
+  if (out) return out;
+  var tl = tail.slice(fig.end, fig.end + 420), om = /^\s*\)?\s*[(\[,–—-]\s*/.exec(tl);
+  if (!om) return null;
+  var body = tl.slice(om[0].length), d2 = /\bdollars?\b/i.exec(body); if (!d2 || d2.index > 300) return null;
+  var head = body.slice(0, d2.index);
+  if (!/^\s*[A-Za-z]/.test(head)) return null;
+  var w2 = wordsBeforeDollars(' ' + head); if (!w2) return null;
+  var lead2 = head.replace(/^\s+/, '').split(/[\s-]+/)[0].toLowerCase(); if (!isWTok(lead2)) return null;   /* the words start the parenthesis */
+  var ca2 = centsAfter(body.slice(d2.index + d2[0].length));
+  return { v: w2.v, cents: w2.cents != null ? w2.cents : (ca2 ? ca2.c : null) };
+}
+/* an amount in words with no figure (the tail after a label) */
+function wordsClean(tail){
+  var dm = /\bdollars?\b/i.exec(tail); if (!dm) return null;
+  var w = wordsBeforeDollars(tail.slice(0, dm.index)); if (!w) return null;
+  var ca = w.cents == null ? centsAfter(tail.slice(dm.index + dm[0].length)) : null;
+  return { v: r2(w.v + (w.cents != null ? w.cents : (ca ? ca.c : 0)) / 100), cents: true };
+}
+function wordsVOf(w){ return r2(w.v + (w.cents ? w.cents / 100 : 0)); }
+/* the words agree with the figure (no cents in words: the whole dollars) */
+function wordsAgree(w, v){ var wv = wordsVOf(w); if (w.cents != null) return Math.abs(wv - v) < 0.005; return Math.abs(wv - Math.floor(v + 1e-9)) < 0.005 || Math.abs(wv - v) < 0.005; }
+function isHeadLine(l){ return !/[a-z]/.test(l) || /^(?:article|section|§|part)\b|^\d+(?:\.\d+)*\s*[—–.)-]\s*\S/i.test(l); }
+function payTooEarly(m, tail, ms){ return /\bpay\b/i.test(m[0]) && BAD.test(ms.length ? tail.slice(0, ms[0].i) : tail.slice(0, 160)); }
+
+/* ── the server ── */
+function srvCan(d){ return !!d && /^sb:crm-files\/[0-9a-f]{64}\.(pdf|jpe?g|png|webp)$/i.test(s(d.ref)); }
+function srvWant(r){
+  if (!r || !r.u || r.via === 'post' || r.via === 'est' || W.__GC_CAMT2_OFF__ || SV.left <= 0) return false;
+  if (!r.sv) return true;
+  return /^(nokey|err)$/.test(s(r.sv.st)) && Date.now() - ts(r.sv.at) > SRV_RETRY;   /* the reader was not set up / did not answer: tried again later */
+}
+function quoteHas(q, a){ var t = s(q), m, rx = /\d[\d,]*(?:\.\d{1,2})?/g; a = r2(a); while ((m = rx.exec(t))) { if (Math.abs(num(m[0]) - a) < 0.005) return true; } return false; }
+async function srvRead(d, rec){
+  var id = s(d.id); SV.pend[id] = 1; SV.left--; SV.calls++;
+  var out = Object.assign({}, rec), at = nowIso();
+  try {
+    var r = await W.fetch(FN_READ, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ref: s(d.ref), name: docName(d) }) });
+    var j = null; try { j = await r.json(); } catch (e) { j = null; }
+    var rd = j && j.ok && j.read && typeof j.read === 'object' ? j.read : null;
+    if (!rd) { out.sv = { st: 'err', why: s(j && j.error).slice(0, 80) || ('no answer' + (r && r.status ? ' (' + r.status + ')' : '')), at: at }; return out; }
+    var a = r2(rd.amount), x = { date: s(rd.date).slice(0, 40), parties: arr(rd.parties).slice(0, 3).map(function(v){ return s(v).slice(0, 60); }), alts: arr(rd.alternates).slice(0, 4).map(function(v){ return { d: s(v && v.d).slice(0, 50), a: r2(v && v.a) || null, acc: v && typeof v.accepted === 'boolean' ? v.accepted : null }; }) };
+    var q = s(rd.quote).replace(/\s+/g, ' ').slice(0, 200), pg = +rd.page > 0 ? Math.round(+rd.page) : null;
+    if (s(rd.state) === 'nokey') out.sv = { st: 'nokey', why: 'server reader not set up', at: at };
+    else if (s(rd.state) === 'ok' && a > 0 && quoteHas(q, a)) return { a: a, l: 'read on the server', c: 2, sig: (rec.sig || rd.signed === true) ? 1 : 0, at: at, v: RV, via: 'ai', w0: s(rec.w).slice(0, 60), sv: { st: 'ok', a: a, q: q, pg: pg, at: at, x: x } };
+    else if (a > 0) out.sv = { st: 'cand', a: a, q: q, pg: pg, why: s(rd.why).slice(0, 100), at: at, x: x };
+    else out.sv = { st: 'none', why: s(rd.why).slice(0, 100) || 'no total found', at: at };
+    if (rd.scan === true && !/no text/.test(s(out.w))) out.scan = 1;
+  } catch (e) { warn(e); out.sv = { st: 'err', why: 'could not reach the server', at: at }; }
+  finally { delete SV.pend[id]; }
+  return out;
+}
+/* the server pass of one job: its signed papers the reader here was not sure of (a few per run) */
+async function srvJob(p, docs, budget){
+  var o = plan(p, docs); if (o.top || !o.unsure) return 0;   /* only a job whose signed papers give no amount */
+  var reads = (p && p.contractDocReads) || {}, got = {}, n = 0, mine = jobDocs(docs, p.id);
+  var L = arr(o.signed).filter(function(x){ return x.unsure && s(x.docId) && srvWant(reads[s(x.docId)]); })
+    .map(function(x){ return mine.filter(function(d){ return s(d.id) === s(x.docId); })[0]; }).filter(Boolean);
+  for (var i = 0; i < L.length && SV.left > 0 && (budget.srv == null || budget.srv > 0); i++) {
+    var d = L[i], r0 = reads[s(d.id)];
+    if (!srvCan(d)) { got[s(d.id)] = Object.assign({}, r0, { sv: { st: 'skip', why: 'not a PDF or a picture', at: nowIso() } }); n++; continue; }
+    var prev = SV.done[s(d.ref)];
+    if (prev) { got[s(d.id)] = await prev; n++; continue; }   /* this paper was already sent from this computer (or is on its way): never twice */
+    if (budget.srv != null) budget.srv--;
+    got[s(d.id)] = await (SV.done[s(d.ref)] = srvRead(d, r0)); n++;
+  }
+  if (!n) return 0;
+  var q = projById(p.id) || p, now = (q && q.contractDocReads) || {};
+  Object.keys(got).forEach(function(k){ var c = now[k]; if (c && (c.via === 'ok' || c.via === 'typed' || c.via === 'post' || s(c.at) !== s(reads[k] && reads[k].at))) delete got[k]; });   /* a newer answer (confirmed / typed / read again meanwhile) is kept */
+  if (!Object.keys(got).length) return 0;
+  await patchJob(s(p.id), { contractDocReads: Object.assign({}, now, got) }, 'papers read for the contract (server)');
+  return n;
+}
+
+/* ── the answers: ✅ Use it (a candidate), Enter amount ── */
+function unsureDoc(p, docId){ var o = plan(p, docsNow()); return arr(o.signed).filter(function(x){ return x.unsure && s(x.docId) === s(docId); })[0] || null; }
+async function useCand(pid, docId, amount){
+  var p = projById(pid); if (!p || !isStaffMoney() || !(num(amount) > 0) || !s(docId)) return false;
+  var rd0 = (p.contractDocReads || {})[s(docId)] || {}, got = {}, by = myName();
+  got[s(docId)] = { a: r2(amount), l: 'confirmed by ' + by, c: 3, sig: 1, at: nowIso(), v: RV, via: 'ok', by: by, w0: s(rd0.w).slice(0, 60), sv: rd0.sv || null };
+  var ok = await patchJob(pid, { contractDocReads: Object.assign({}, p.contractDocReads || {}, got) }, 'contract amount confirmed (' + money(amount) + ')');
+  if (!ok) return false;
+  PLANS = {}; S.sig = '';
+  if (S.busy) { S.again = true; return true; }
+  await run({ reads: 0, by: by });
+  return true;
+}
+async function enterAmt(pid, docId, val){
+  var p = projById(pid), v = r2(val); if (!p || !isStaffMoney() || !(v > 0) || isDead(p)) return false;
+  var u = docId ? unsureDoc(p, docId) : null, by = myName();
+  var src = u ? { kind: 'doc', docId: s(u.docId), file: s(u.file), amount: v, at: s(u.at), by: s(u.by) } : { kind: 'typed', file: 'typed on the Projects list', amount: v };
+  var e = entry(p, 'typed', src, { contract: v, status: s(p.status) }, by);
+  e.wasTyped = s(p.contractTypedAt) || null; e.wasFrom = p.contractFrom || null;
+  var patch = { contract: v, contractTypedAt: e.at, contractKeep: null, contractLog: logOf(p).concat([e]) };
+  if (u) { var rd0 = (p.contractDocReads || {})[s(u.docId)] || {}, got = {}; e.wasRead = rd0; got[s(u.docId)] = { a: v, l: 'typed by ' + by, c: 3, sig: 1, at: e.at, v: RV, via: 'typed', by: by, w0: s(rd0.w).slice(0, 60), sv: rd0.sv || null }; patch.contractDocReads = Object.assign({}, p.contractDocReads || {}, got); }
+  var ok = await patchJob(pid, patch, 'Contract ' + money(v) + ' typed' + (u ? ' (' + s(u.file) + ')' : ''));
+  if (ok) { PLANS = {}; S.sig = ''; kick(); }
+  return ok;
+}
+/* ↩ Undo of a typed amount: the contract, the typed mark and the paper's read as they were (the paper is not skipped) */
+function undoTyped(p, x, at){
+  var patch = { contract: x.was.contract, contractTypedAt: x.wasTyped || null, contractFrom: x.wasFrom || (p.contractFrom ? { cleared: at } : null) };
+  if (x.src && x.src.docId && x.wasRead) { var got = {}; got[s(x.src.docId)] = x.wasRead; patch.contractDocReads = Object.assign({}, p.contractDocReads || {}, got); }
+  return patch;
+}
+
+/* ── what the list shows for a paper the reader is not sure of: the reason in plain words, on screen ── */
+function clipS(v, n){ var t = s(v).replace(/\s+/g, ' '); return t.length > n ? t.slice(0, n - 1) + '…' : t; }
+function unsureView(u){
+  var rd = (u && u.rd) || {}, sv = rd.sv || {}, w = s(rd.w || (u && u.why)), file = s(u && u.file) || 'the signed paper';
+  var scan = /no text|scan/i.test(w) || rd.scan === 1, kind = scan ? 'Scanned paper' : 'Hard-to-read paper', cs = arr(rd.cs).filter(function(v){ return num(v) > 0; });
+  if (sv.st === 'cand' && num(sv.a) > 0) return { k: 'cand', cands: [r2(sv.a)], line: '❓ ' + money(sv.a) + '? (from ' + clipS(file, 60) + (sv.pg ? ', page ' + sv.pg : '') + (sv.q ? ": '" + clipS(sv.q, 90) + "'" : '') + ')' };
+  if (cs.length >= 2) return { k: 'two', cands: cs.slice(0, 3).map(r2), line: '❓ Two different totals in the file: ' + cs.slice(0, 3).map(money).join(' or ') + ' — pick one' };
+  if (SV.pend[s(u && u.docId)] || srvWant(rd)) return { k: 'reading', cands: [], line: '❓ ' + kind + ' — reading it…' };
+  if (sv.st === 'nokey') return { k: 'nokey', cands: [], line: '❓ ' + kind + ' — server reader not set up — enter it' };
+  if (scan) return { k: 'scan', cands: [], line: '❓ Scanned paper — no total could be read — enter it' };
+  if (/could not be fetched/.test(w)) return { k: 'open', cands: [], line: '❓ The file could not be opened — enter it' };
+  if (/words and in figures/.test(w)) return { k: 'words', cands: [], line: '❓ The amount in words and in figures differ — enter it' };
+  if (/no labelled total/.test(w) || sv.st === 'none') return { k: 'none', cands: [], line: '❓ No total found — enter it' };
+  return { k: 'other', cands: [], line: '❓ Amount not clear — enter it' };
+}
+function unsureBox(e, p, u){
+  var v = unsureView(u), kids = [], pid = p.id, docId = s(u.docId), money2 = isStaffMoney();
+  var stop = function(ev){ try { ev.stopPropagation(); } catch (x) {} };
+  kids.push(e.jsx('div', { 'data-gc-ca-reason': v.k, style: { fontWeight: 600 }, children: v.line }));
+  kids.push(e.jsx('div', { 'data-gc-ca-why': '1', style: { color: '#475569', fontSize: 10, lineHeight: '13px' }, children: '📄 ' + clipS(u.file, 70) }));
+  if (money2) {
+    v.cands.forEach(function(c){ kids.push(btn(e, v.cands.length === 1 ? '✅ Use it' : '✅ ' + money(c), 'Use ' + money(c) + ' from ' + s(u.file) + ' as the contract', function(){ useCand(pid, docId, c); }, { 'data-gc-ca-usec': String(c) })); });
+    var go = function(ev){ stop(ev); try { var box = ev.target.closest('[data-gc-ca-enter]'), inp = box && box.querySelector('input'); if (inp && r2(inp.value) > 0) { var val = inp.value; inp.value = ''; enterAmt(pid, docId, val); } else if (inp) inp.focus(); } catch (x) { warn(x); } };
+    kids.push(e.jsxs('span', { 'data-gc-ca-enter': '1', style: { display: 'inline-flex', gap: 3, alignItems: 'center', marginTop: 2, flexWrap: 'wrap' }, children: [
+      e.jsx('input', { type: 'text', inputMode: 'decimal', placeholder: 'Enter amount', 'aria-label': 'Contract amount for ' + s(p.name), onClick: stop, onKeyDown: function(ev){ stop(ev); if (ev.key === 'Enter') go(ev); },
+        style: { width: 92, maxWidth: '100%', fontSize: 12, padding: '1px 4px', border: '1px solid #cbd5e1', borderRadius: 4, color: '#1f2937', background: '#fff' } }),
+      e.jsx('button', { type: 'button', 'data-gc-ca-set': '1', title: 'Set this as the contract (logged; ↩ Undo)', onClick: go, style: { background: '#fff', border: '1px solid #cbd5e1', borderRadius: 4, padding: '0 6px', fontSize: 11, cursor: 'pointer', color: '#334155', lineHeight: '18px' }, children: 'Set' }) ] }));
+  }
+  return e.jsxs('div', { 'data-gc-ca-unsure': '1', onClick: stop, title: s(u.file) + ': ' + s(u.why), style: { fontSize: 11, color: '#b45309', whiteSpace: 'normal', maxWidth: 260, lineHeight: '14px', marginTop: 2, overflowWrap: 'anywhere' }, children: kids });
+}
 W._gcCAmt = { RV: RV, needRead: needRead, words: wordsNum, why: whyLine, run: run,   /* + patch CAREADER */ override: override, since: function(){ return SINCE; }, isNewJob: isNewJob, plan: function(p, docs){ return plan(p, docs || docsNow()); }, read: readText, cell: cell, breakdown: breakdown, use: use, keep: keep, undo: undo, markSigned: markSigned,
   typed: isTyped, counts: counts, kind: docKind, signedMark: docSignedMark, kick: kick, autoMoved: autoMoved, posted: posted, backfill: backfill, bf: function(){ return Object.assign({}, BF); }, panel: function(){ paintBF(true); }, wide: wide, state: function(){ return { busy: S.busy, runs: S.runs, last: S.last, errs: S.errs, lastRun: S.lastRun, docs: S.docs }; } };
+W._gcCAmt.camt2 = { view: unsureView, use: useCand, enter: enterAmt, wordsNear: wordsNear, wordsVal: wordsVal, srv: function(){ return { left: SV.left, calls: SV.calls, pend: Object.keys(SV.pend) }; } };   /* patch CAMT2 */
 })();
 </script>
 <script id="gc-patch-fieldpaste">

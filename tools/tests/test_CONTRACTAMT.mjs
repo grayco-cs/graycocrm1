@@ -11,7 +11,7 @@
 //   4  a change order signed in the real portal (desktop) adds to the contract and the P&L; an unsigned one does not
 //   5  bid numbers (our bid, a typed number on a bidding job) never count
 //   6  a typed contract wins; the signed papers saying more → "📄 Signed total $X — use it?" → ✅ Use
-//   7  a signed PDF with no readable amount → "❓ check contract amount — open the file"
+//   7  a signed PDF with no readable amount → "❓ Scanned paper …" (patch CAMT2: the reason on screen)
 //   8  old data on staff load: a signed job not green → green + Contract; only an estimate → Est.; lost / cancelled / archived
 //      untouched; running it again changes nothing
 //   9  admin ↩ Undo → the previous stage and value come back (and stay)
@@ -184,7 +184,9 @@ try {
   const pastLocal = await A.ev(ids => window._crm.projects.filter(p => ids.includes(p.id)).map(p => ({ id: p.id, st: p.status, c: p.contract, est: p.estValue, log: (p.contractLog || []).length, reads: !!p.contractDocReads })), PAST_IDS);
   ok(pastLocal.every(x => !x.log && !x.reads && x.est === undefined) && !GREEN_RX.test(pastLocal.find(x => x.id === 'O9').st) && pastLocal.find(x => x.id === 'O8').st === 'active', '8 and on the page: nothing logged, no paper of a past job read', pastLocal);
   ok(!GETS[crypto.createHash('sha256').update(pdfOf('Agreement', ['Contract Sum: $88,000.00'])).digest('hex')], '8 a past job\'s paper is not even downloaded');
+  await A.ev(() => { window.__GC_CAMT2_OFF__ = true; });   /* the server reader (CAMT2, its own test) still has papers queued a few per run: not this check */
   const projBefore = JSON.stringify(cget('projects')), again = await A.ev(() => window._gcCAmt.run());
+  await A.ev(() => { window.__GC_CAMT2_OFF__ = false; });
   await sleep(2500);
   ok(Array.isArray(again) && again.length === 0 && JSON.stringify(cget('projects')) === projBefore, 'running it again changes nothing (no job written)', again);
   const g0 = JSON.stringify(GETS); await A.ev(() => window._gcCAmt.run()); ok(JSON.stringify(GETS) === g0, 'and fetches no file again (each paper read once, kept on the job)');
@@ -206,8 +208,8 @@ try {
   const c9 = await cellOf(A, 'O9');
   ok(c9 && /Est\. \$15,000\.00/.test(c9.t) && /preliminary/.test(c9.t), 'a past bidding job shows its estimate in grey (display only)', c9);
   console.log('7. an unreadable signed paper');
-  const c7 = await until(A, () => { const c = document.querySelector('[data-gc-ca="J7"]'); return c && /❓ check contract amount — open the file/.test(c.innerText) ? c.innerText.replace(/\s+/g, ' ') : null; });
-  ok(!!c7, '7 J7 (a signed contract with no text): "❓ check contract amount — open the file", no number guessed', c7 || await A.ev(() => { const p = window._crm.projects.find(x => x.id === 'J7'); const o = window._gcCAmt.plan(p); const c = document.querySelector('[data-gc-ca="J7"]'); return { st: p.status, reads: p.contractDocReads, act: o.act, unsure: o.unsure, sig: o.signed, cell: c && c.innerText, view: !!document.querySelector('[data-gc-ca]') }; }));
+  const c7 = await until(A, () => { const c = document.querySelector('[data-gc-ca="J7"]'); return c && /❓ Scanned paper/.test(c.innerText) ? c.innerText.replace(/\s+/g, ' ') : null; });
+  ok(!!c7, '7 J7 (a signed contract with no text): "❓ Scanned paper …" (patch CAMT2: the reason on screen), no number guessed', c7 || await A.ev(() => { const p = window._crm.projects.find(x => x.id === 'J7'); const o = window._gcCAmt.plan(p); const c = document.querySelector('[data-gc-ca="J7"]'); return { st: p.status, reads: p.contractDocReads, act: o.act, unsure: o.unsure, sig: o.signed, cell: c && c.innerText, view: !!document.querySelector('[data-gc-ca]') }; }));
   ok(!+(await job(A, 'J7')).contract, '7 J7: Contract not set');
 
   console.log('6. a typed contract wins');
@@ -275,7 +277,7 @@ try {
   ok(+b1.contract === 50000 && cb1 && /Signed total \$52,000\.00 — use it\?/.test(cb1.t), '12 a typed $50,000 is kept; the signed $52,000 paper asks "Signed total $52,000.00 — use it?"', [b1, cb1]);
   ok(!+b2.contract && !b2.from, '12 an unsigned proposal on a past job is never the contract', b2);
   const cb3 = await cellOf(A, 'B3');
-  ok(!+b3.contract && cb3 && /❓ check contract amount/.test(cb3.t), '12 a signed scan with no text: "❓ check contract amount"', [b3, cb3]);
+  ok(!+b3.contract && cb3 && /❓ Scanned paper/.test(cb3.t), '12 a signed scan with no text: "❓ Scanned paper …" (patch CAMT2)', [b3, cb3]);
   const pastLeft = JSON.stringify(cget('projects').filter(p => ['O9', 'O5', 'J10', 'J11', 'J12'].includes(p.id)).map(p => [p.id, p.contract, p.estValue, (p.contractLog || []).length]));
   ok(pastLeft === JSON.stringify(JSON.parse(PAST_SEED).filter(j => ['O9', 'O5', 'J10', 'J11', 'J12'].includes(j[0][1])).map(j => { const o = Object.fromEntries(j); return [o.id, o.contract === null ? undefined : o.contract, o.estValue === null ? undefined : o.estValue, (o.contractLog || []).length]; })), '12 bids (bidding), lost, archived and cancelled jobs are untouched', pastLeft);
   ok(notGreened(cget('projects')), '12 and no bid was turned green');
