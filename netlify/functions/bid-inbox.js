@@ -931,8 +931,9 @@ async function portalJobs(){
 }
 async function subBidMailTo(rec, est, head){
   const key = env('RESEND_API_KEY'); if (!key) return { ok: false, why: 'RESEND_API_KEY is not set' };
-  let to = Array.from(new Set([head && head.email, est && est.email].map(low).filter(Boolean)));   /* patch BIDSEND: the Lead Estimator always */
-  if (!to.length) { try { to = await alertsApi().recipients([]); } catch (e) {} }
+  /* patch MYSCOPE (owner 12/8): the bid's OWN estimator only (no longer "the Lead Estimator always", BIDSEND); a sub bid on no one's bid → owners + office */
+  let to = Array.from(new Set([est && est.email].map(low).filter(Boolean)));
+  if (!to.length) { let o = []; try { o = await require('./_lib/owners.js').emails(); } catch (e) {} let f = []; try { f = await alertsApi().recipients([]); } catch (e) {} to = Array.from(new Set(arr(o).concat(arr(f)).map(low).filter(Boolean))); }
   if (!to.length) return { ok: false, why: 'nobody to tell' };
   const site = (env('CRM_URL') || 'https://crm.grayco-cs.com').replace(/\/$/, '');
   const who = rec.sub.company ? rec.sub.company + ' (' + rec.sub.name + ')' : rec.sub.name;
@@ -1029,7 +1030,7 @@ async function unsortedBidsMail(mail0){
   for (const f of mail.files) { const st = await storeFile(f.buf, f.type, f.name); files.push({ name: f.name, type: f.type, size: f.size, ref: st.ref, stored: st.stored }); }
   const rec = { id, at: nowIso(), kind: 'unsorted', status: 'unsorted', sub: SB.subName(mail), subject: s(mail.subject).slice(0, 240), text: s(mail.text).replace(/\n>.*$/s, '').slice(0, 3000),
     files, jobId: '', jobTitle: '', leadId: '', match: '', estimator: '' };
-  try { const d = await estimatorOf(); if (d.email) rec.estimator = low(d.email); } catch (e) {}   /* the unsorted list belongs to the Lead Estimator */
+  /* patch MYSCOPE (owner 12/8): an unsorted sub bid is on no estimator's bid → no estimator (the owners / office sort it), not the Senior Estimator seat */
   await kvCas(KV_SUBBIDS, v => arr(v).filter(x => x && x.id !== id).concat([rec]).slice(-500));
   return { ok: true, id, unsorted: true };
 }
@@ -1043,11 +1044,10 @@ async function subBidFromEmail(mail0){
   const m = SB.matchJobNoted(mail, jobs);   /* patch MAILQUOTE: the job GrayCo's own note names comes first */
   const files = [];
   for (const f of mail.files) { const st = await storeFile(f.buf, f.type, f.name); files.push({ name: f.name, type: f.type, size: f.size, ref: st.ref, stored: st.stored }); }
-  /* the job's own estimator (its Lead Inbox item), else the Senior Estimator */
+  /* the job's own estimator (its Lead Inbox item); none → nobody's (MYSCOPE: the owners / office are told, not the Senior Estimator) */
   let est = null;
   if (m && m.job.leadId) { const it = arr(await kvGet(KV)).find(x => x && x.id === m.job.leadId); if (it && low(it.estimatorEmail)) est = { name: s(it.estimator), email: low(it.estimatorEmail) }; }
-  let head = null; try { const d = await estimatorOf(); if (d.email) head = { name: d.name, email: low(d.email) }; } catch (e) {}   /* patch BIDSEND: the Lead Estimator */
-  if (!est) est = head;
+  const head = null;   /* MYSCOPE: no Senior-seat copy */
   const rec = { id, at: nowIso(), sub: SB.subName(mail), subject: s(mail.subject).slice(0, 240), text: s(mail.text).replace(/\n>.*$/s, '').slice(0, 3000),
     files, jobId: m ? m.job.id : '', jobTitle: m ? m.job.title : '', leadId: m ? m.job.leadId : '', match: m ? m.why.join(', ') : '', estimator: est ? est.email : '', status: m ? 'matched' : 'unmatched' };
   if (mail.fwdBy) rec.fwdBy = mail.fwdBy;   /* patch BIDSITEOK: who on staff forwarded it (shown as "✉ forwarded by …") */

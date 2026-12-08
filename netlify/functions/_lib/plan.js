@@ -125,7 +125,6 @@ function build(src, opts){
   const leads = arr(src.leads).filter(function(l){ return l && l.id && !leadClosed(l); });
   const invoices = arr(src.invoices).length ? arr(src.invoices) : arr(src.invs);
   const out = {};
-  const headEst = low(opts.headEstimator);
 
   team.forEach(function(me){
     const R = me.roles, items = [], seen = {};
@@ -230,8 +229,9 @@ function build(src, opts){
 
     /* estimator: bids due soon (priority, then due), bids missing info, sub bids, results to chase */
     if (R.estimator) {
-      const isHead = headEst && headEst === me.email;
-      const mineBids = leads.filter(function(l){ return isBid(l) && (leadWho(l).some(function(w){ return samePerson(w, me); }) || (isHead && !leadWho(l).length)); });
+      /* patch MYSCOPE (owner 12/8): every estimator — the Senior Estimator too — gets only the bids assigned to HIM; a bid nobody is on
+         (held / unassigned) is for the owners and the office to assign, not the Senior Estimator seat */
+      const mineBids = leads.filter(function(l){ return isBid(l) && leadWho(l).some(function(w){ return samePerson(w, me); }); });
       mineBids.filter(function(l){ const d = ymd(l.bidDue); return d && d >= day && d <= soon && !/submitted/i.test(s(l.stage || l.bidStatus)); })
         .sort(function(a, b){ return (num(b.priority) - num(a.priority)) || (ymd(a.bidDue) < ymd(b.bidDue) ? -1 : 1); })
         .forEach(function(l){ add('bid:' + s(l.id), 'leads', '📐 Bid due ' + ymd(l.bidDue) + (s(l.bidDue).length > 10 ? ' ' + s(l.bidDue).slice(11, 16) : '') + (num(l.priority) ? ' · P' + num(l.priority) : '') + ' — ' + leadTitle(l) + (l.dueToCompany ? ' (to ' + clip(l.dueToCompany, 30) + ')' : ''), { lead: s(l.id) }); });
@@ -239,8 +239,8 @@ function build(src, opts){
         .forEach(function(l){ add('bidinfo:' + s(l.id), 'leads', '⚠️ Add the ' + (!ymd(l.bidDue) ? 'bid due date' : 'company it is due to') + ' — ' + leadTitle(l), { lead: s(l.id) }); });
       mineBids.filter(function(l){ return /submitted/i.test(s(l.stage || l.bidStatus)) && ymd(l.bidDue) && ymd(l.bidDue) <= weekAgo; }).slice(0, 10)
         .forEach(function(l){ add('bidres:' + s(l.id), 'leads', '🏆 Ask for the bid results — ' + leadTitle(l), { lead: s(l.id) }); });
-      const sb = arr(src.gc_sub_bids_email).filter(function(x){ return x && (x.status === 'unmatched' || x.status === 'matched'); });
-      if (sb.length && (isHead || !headEst)) add('subbids:' + day, 'leads', '📨 ' + sb.length + ' sub bid' + (sb.length > 1 ? 's' : '') + ' to review (Leads → 📨 Sub bids)', { tab: 'leads' });
+      const sb = arr(src.gc_sub_bids_email).filter(function(x){ return x && (x.status === 'unmatched' || x.status === 'matched') && low(x.estimator) === me.email; });   /* MYSCOPE: sub bids on his own bids */
+      if (sb.length) add('subbids:' + day, 'leads', '📨 ' + sb.length + ' sub bid' + (sb.length > 1 ? 's' : '') + ' to review (Leads → 📨 Sub bids)', { tab: 'leads' });
     }
 
     /* insurance / mitigation: closeouts with something open, equipment on site too long */
@@ -273,6 +273,8 @@ function build(src, opts){
         .sort(function(a, b){ return ymd(a.dueDate || a.due) < ymd(b.dueDate || b.due) ? -1 : 1; }).slice(0, 12)
         .forEach(function(i){ const p = jobBy[pidOf(i)] || {}; add('ar:' + invNo(i), 'money', '💵 Overdue invoice #' + invNo(i) + ' — ' + (jobTag(p) || clip(i.client || i.customer, 40)) + (me.money ? ' · ' + money(invBal(i)) + ' open since ' + ymd(i.dueDate || i.due) : ''), pidOf(i) ? { pid: pidOf(i) } : { tab: 'invoices' }); });
       const uo = arr(src.gc_orders).filter(function(o){ return o && !o.deleted && o.status === 'unmatched'; });
+      const usb = arr(src.gc_sub_bids_email).filter(function(x){ return x && (x.status === 'unmatched' || x.status === 'matched' || x.status === 'unsorted') && !low(x.estimator); });   /* MYSCOPE: sub bids on no one's bid → the owners / office */
+      if (usb.length) add('subbids:' + day, 'leads', '📨 ' + usb.length + ' sub bid' + (usb.length > 1 ? 's' : '') + ' on no estimator\'s bid to sort (Leads → 📨 Sub bids)', { tab: 'leads' });
       if (uo.length && R.office) add('orders:' + day, 'office', '🚚 ' + uo.length + ' supplier order' + (uo.length > 1 ? 's' : '') + ' to match to a job', { tab: 'todo' });
     }
 

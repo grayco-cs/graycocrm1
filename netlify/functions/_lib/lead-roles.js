@@ -117,11 +117,12 @@ function scopeFor(person, team, users){
   const roles = p.roles || {};
   if (roles.admin || /\badmin|owner/.test(x)) return 'all';
   if (roles.office || /office/.test(x)) return 'all';
-  /* MYSCOPE (owner 12/8: "he should only get his jobs he's bidding on"): an Estimator sees the bids assigned to him; only the Senior
-     Estimator (the lead-role seat — every commercial bid routes to him) sees every bid. An insurance PM: his own leads unless he holds
-     the Senior Insurance PM seat. The Mitigation Manager keeps the insurance / restoration leads (jobs: company). */
+  /* MYSCOPE (owner 12/8: "he should only get his jobs he's bidding on"): every Estimator — the Senior Estimator seat too — sees only the
+     bids assigned to him (a held / unassigned bid is for the owners / office to assign; a LEADHOLD suggestion is not an assignment).
+     An insurance PM: his own leads unless he holds the Senior Insurance PM seat. The Mitigation Manager keeps the insurance /
+     restoration leads (jobs: company). */
   const is = h => !!h && ((me && low(h.email) === me) || (nm && low(h.name) === nm));
-  if (roles.estimator || /estimat/.test(x)) return (roles.seniorEstimator || p.seniorEstimator === true) ? 'bids' : 'mine';
+  if (roles.estimator || /estimat/.test(x)) return 'mine';
   if (roles.mitigation || /mitig/.test(x)) return 'insurance';
   if (roles.insurance || /insur/.test(x)) return is(holder('insurance', team, users)) ? 'insurance' : 'mine';
   if (/roof/.test(x)) return 'roofing';

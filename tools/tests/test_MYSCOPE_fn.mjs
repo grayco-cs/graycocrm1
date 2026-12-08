@@ -7,8 +7,11 @@
 //   C. bidDueText: the bid's own estimator only; a PM bidding it → that PM; nobody on it → the Owners (never "every estimator").
 //   D. e-mail (notifyprefs mailKeep / filterScope): lead / bid e-mails from the lead-alert list only when the person is named; their
 //      approvals / messages always; Owners / office unchanged.
-//   E. _lib/lead-roles.js scopeFor: an Estimator → his own leads (the Senior Estimator seat → every bid); an insurance PM → his own
-//      unless the Senior Insurance PM seat; Mitigation → insurance; admin / office → all.
+//   E. _lib/lead-roles.js scopeFor: every Estimator → his own leads (the Senior Estimator seat too — coordinator 12/8); an insurance PM
+//      → his own unless the Senior Insurance PM seat; Mitigation → insurance; admin / office → all.
+//   F. bids@ replies (_lib/bid-replies.js whoFor): the bid's own estimator / PM — the Senior Estimator only on his own bid; a bid nobody
+//      is assigned to (held / unsorted) → the owners + the office, never the Senior Estimator seat.
+//   G. the daily plan (_lib/plan.js): the Senior Estimator gets only his own bids / sub bids; unassigned ones are the owners' / office's.
 // Usage: node tools/tests/test_MYSCOPE_fn.mjs [worktree]
 import { createRequire } from 'module';
 import path from 'path';
@@ -120,12 +123,40 @@ const SCOPED = ['est1', 'est2', 'pm1', 'pm2', 'sup', 'fore', 'crew'];
 
   console.log('E. lead-roles scopeFor (the Leads screen\'s rule on the server)');
   ok(LR.scopeFor({ role: 'Estimator', email: E('est1') }, {}, USERS) === 'mine', 'an Estimator → his own leads');
-  ok(LR.scopeFor({ role: 'Estimator', email: E('est1'), seniorEstimator: true }, {}, USERS) === 'bids', 'the Senior Estimator seat → every bid');
+  ok(LR.scopeFor({ role: 'Estimator', email: E('est1'), seniorEstimator: true }, {}, USERS) === 'mine' && LR.scopeFor({ role: 'Senior Estimator', email: E('est1') }, {}, USERS) === 'mine',
+    'the Senior Estimator seat → still only his own bids (not every bid)');
   const team = { leadRoles: { insurancePm: { email: E('pm2'), name: 'Person pm2' } } };
   ok(LR.scopeFor({ profile: 'insurance', email: E('pm1'), name: 'Person pm1' }, team, USERS) === 'mine' && LR.scopeFor({ profile: 'insurance', email: E('pm2'), name: 'Person pm2' }, team, USERS) === 'insurance',
     'an insurance PM → his own; the Senior Insurance PM seat → insurance');
   ok(LR.scopeFor({ role: 'Mitigation Manager' }, {}, USERS) === 'insurance' && LR.scopeFor({ role: 'admin' }, {}, USERS) === 'all' && LR.scopeFor({ role: 'Office Manager' }, {}, USERS) === 'all' && LR.scopeFor({ role: 'Project Manager', email: E('pm1') }, {}, USERS) === 'mine',
     'Mitigation → insurance; admin / office → all; a PM → his own');
+
+  console.log('F. bids@ replies — the bid\'s own people; nobody on it → owners + office (never the Senior Estimator seat)');
+  const BR = require(path.join(FN, '_lib/bid-replies.js')).make({ env: k => process.env[k] || '', s: v => v == null ? '' : String(v).trim(), low: v => (v == null ? '' : String(v)).trim().toLowerCase(),
+    arr: v => Array.isArray(v) ? v : [], nowIso: () => new Date(DAY).toISOString(), sb: async () => ({ ok: false, json: async () => [] }),
+    estimatorOf: async () => ({ name: 'Person est1', email: E('est1') }), recipients: async () => [E('office')] });
+  const ctx = { users: USERS, leads: [], bidders: {} }, em = l => l.map(x => x.email).sort();
+  let w = await BR.whoFor({ id: 'L1', estimator: 'Person est1', estimatorEmail: E('est1') }, ctx);
+  ok(eq(em(w), [E('est1')]), 'the Senior Estimator\'s own bid → him only', em(w));
+  w = await BR.whoFor({ id: 'L2', estimator: 'Person est2', estimatorEmail: E('est2') }, ctx);
+  ok(eq(em(w), [E('est2')]), 'Estimator 2\'s bid → Estimator 2 only — no Senior-seat copy', em(w));
+  w = await BR.whoFor({ id: 'L3', hold: { state: 'held', name: 'Person est1', email: E('est1'), field: 'estimator', label: 'Senior Estimator' } }, ctx);
+  ok(em(w).indexOf(E('est1')) < 0 && em(w).indexOf(E('est2')) < 0 && [E('own1'), E('own2'), E('office')].every(e => em(w).indexOf(e) >= 0),
+    'a held bid ("Suggested: … assigns at 5 PM") / unassigned → the owners + office, not the suggested Senior Estimator', em(w));
+
+  console.log('G. the daily plan — the Senior Estimator gets only his own bids');
+  const PL = require(path.join(FN, '_lib/plan.js'));
+  const src = { users: USERS.map(u => Object.assign({}, u, { name: u.name })), leads: [
+      { id: 'B1', name: 'His bid', leadKind: 'commercial', estimator: 'Person est1', bidDue: '2026-12-09' },
+      { id: 'B2', name: 'Held bid', leadKind: 'commercial', bidDue: '2026-12-09', hold: { state: 'held', name: 'Person est1', email: E('est1') } },
+      { id: 'B3', name: 'Other bid', leadKind: 'commercial', estimator: 'Person est2', bidDue: '2026-12-09' }],
+    gc_sub_bids_email: [{ id: 'S1', status: 'matched', estimator: E('est1') }, { id: 'S2', status: 'unsorted', estimator: '' }, { id: 'S3', status: 'matched', estimator: E('est2') }] };
+  const built = PL.build(src, { now: DAY, day: '2026-12-08', owners: [E('own1'), E('own2')], headEstimator: E('est1') });
+  const it = k => ((built.plans[E(k)] || {}).items || []).map(x => x.key);
+  ok(it('est1').indexOf('bid:B1') >= 0 && it('est1').indexOf('bid:B2') < 0 && it('est1').indexOf('bid:B3') < 0, 'Senior Estimator: his bid, not the held / unassigned one or Estimator 2\'s', it('est1'));
+  const sbl = k => ((built.plans[E(k)] || {}).items || []).filter(x => /^subbids:/.test(x.key)).map(x => x.label).join(' | ');
+  ok(/\b1 sub bid\b/.test(sbl('est1')) && /\b1 sub bid\b/.test(sbl('est2')), 'sub bids: each estimator only his own (1 each)', [sbl('est1'), sbl('est2')]);
+  ok(/no estimator/.test(sbl('own1')) && /no estimator/.test(sbl('office')), 'the unsorted sub bid → the owners / office to sort', [sbl('own1'), sbl('office')]);
 
   console.log('\nMYSCOPE_fn ' + pass + '/' + (pass + fail));
   process.exit(fail ? 1 : 0);

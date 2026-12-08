@@ -33,10 +33,10 @@ OLD1 = """  if (/estimat/.test(x)) return { kind: 'bids', why: 'estimator' };
   var R = W._gcLeadRoles || {}, is = function(h){ return !!h && ((email && low(h.email) === low(email)) || (name && low(h.name) === low(name))); };
 """
 NEW1 = """  var R = W._gcLeadRoles || {}, is = function(h){ return !!h && ((email && low(h.email) === low(email)) || (name && low(h.name) === low(name))); };
-  /* patch MYSCOPE (owner 12/8: "he should only get his jobs he's bidding on"): an Estimator — the bids assigned to him; only the Senior
-     Estimator seat (every commercial bid routes to him) sees every bid. An insurance PM — his own leads unless he holds the Senior
+  /* patch MYSCOPE (owner 12/8: "he should only get his jobs he's bidding on"): every Estimator — the Senior Estimator seat too — the
+     bids assigned to him (a held / unassigned bid is for the owners / office to assign). An insurance PM — his own leads unless he holds the Senior
      Insurance PM seat. The Mitigation profile keeps the insurance / restoration leads. (_lib/lead-roles.js scopeFor: the same.) */
-  if (/estimat/.test(x)) { try { if (R.holder && is(R.holder('bid'))) return { kind: 'bids', why: 'Senior Estimator' }; } catch (e) {} return { kind: 'mine', why: 'estimator — assigned to me' }; }
+  if (/estimat/.test(x)) return { kind: 'mine', why: 'estimator — assigned to me' };
   if (/mitig/.test(x)) return { kind: 'insurance', why: 'mitigation profile' };
   if (/insur/.test(x)) { try { if (R.holder && is(R.holder('insurance'))) return { kind: 'insurance', why: 'Senior Insurance PM' }; } catch (e) {} return { kind: 'mine', why: 'insurance PM — assigned to me' }; }
   if (/roof/.test(x)) return { kind: 'roofing', why: 'roofing profile' };

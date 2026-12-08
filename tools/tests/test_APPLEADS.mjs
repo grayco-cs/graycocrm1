@@ -105,7 +105,7 @@ const same = (a, b) => JSON.stringify(ours(a)) === JSON.stringify([...b].sort())
 
 try {
   /* ════ on an iPhone (the app) ════ */
-  const WANT = { est: ['B10', 'B9', 'B0'], admin: ['B10'], pm: [], office: [] };
+  const WANT = { est: ['B10', 'B9'], admin: ['B10'], pm: [], office: [] };   /* MYSCOPE (coordinator 12/8): the only Estimator holds the Senior Estimator seat and still sees only the bids assigned to him — B0 (nobody's) is the Owners' to assign */
   for (const [who, email, rule] of [['est', EST, 'all'], ['admin', NICK, 'p10'], ['pm', PM, 'none'], ['office', OFFICE, 'none']]) {
     console.log('B. ' + who + ' on an iPhone');
     const c = await boot(email, who.toUpperCase() + '-PH', true);
@@ -149,20 +149,20 @@ try {
       ok(await c.ev(() => window._gcAppLeadRule({ role: 'Senior Estimator' }) === 'all' && window._gcAppLeadRule({ role: 'Superintendent' }) === 'none' && window._gcAppLeadRule({ role: 'Office Manager' }) === 'none' && window._gcAppLeadRule({ role: 'Admin' }) === 'p10'),
         'the rule by role: Senior Estimator all · Superintendent / Office none · Admin P10');
     }
-    if (who === 'est') { const h = await openHidden(c, 'B0'); ok(!h.note && h.drawer, 'estimator: any bid opens in the app', h); }
+    if (who === 'est') { const h = await openHidden(c, 'B10'); ok(!h.note && h.drawer, 'estimator: his bid opens in the app', h); }
     ok(!c.dialogs.length, who + ': no pop-ups', c.dialogs);
     ok(!c.errs.filter(e => !/ResizeObserver/.test(e)).length, who + ': no page errors', c.errs.slice(0, 4));
     await c.close();
   }
 
   /* ════ on a computer (the desktop CRM: unchanged) ════ */
-  const DESK = { est: ['B10', 'B9', 'B0'], admin: ['B10', 'B9', 'B0'], pm: ['B10', 'B9', 'B0'], office: ['B10', 'B9', 'B0'] };
+  const DESK = { est: ['B10', 'B9'] /* MYSCOPE: his own bids, the Senior Estimator seat too */, admin: ['B10', 'B9', 'B0'], pm: ['B10', 'B9', 'B0'], office: ['B10', 'B9', 'B0'] };
   for (const [who, email] of [['est', EST], ['admin', NICK], ['pm', PM], ['office', OFFICE]]) {
     console.log('B. ' + who + ' on a computer');
     const c = await boot(email, who.toUpperCase() + '-PC', false);
     const r = await read(c);
     ok(r.view === false && r.rule === 'desk' && r.key === 'desk', who + ': the desktop is not the app', { view: r.view, rule: r.rule });
-    ok(same(ours(r.visible).filter(id => BIDS.includes(id)), DESK[who]), who + ': desktop Leads list keeps every bid as before', r.visible);
+    ok(same(ours(r.visible).filter(id => BIDS.includes(id)), DESK[who]), who + ': desktop Leads list keeps every bid as before (an Estimator: his own — MYSCOPE)', r.visible);
     ok(ALLIDS.every(id => r.ok.includes(id)), who + ': _gcAppLeadOk hides nothing on the desktop', r.ok);
     if (who === 'admin') {
       ok(typeof r.week === 'object' && r.week.ids.includes('B9') && r.week.ids.includes('B0') && r.week.bids.includes('B9'), 'admin desktop: This week counts the bids as before', r.week);

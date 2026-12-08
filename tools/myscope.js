@@ -12,8 +12,8 @@
        or that they wrote / are the estimator of (templates stay);
      • 💬 Messages — the conversations of their own jobs (a PM: as before; an Estimator / field person: no longer every job);
      • 📅 Schedule (estimators) — the items of their own jobs, items naming them, items with no job;
-     • ◈ Leads (patch LROLEVIEW's scope, edited in place) — an Estimator: the bids assigned to him (only the Senior Estimator seat sees
-       every bid); an insurance PM: his own leads unless he holds the Senior Insurance PM seat.
+     • ◈ Leads (patch LROLEVIEW's scope, edited in place) — every Estimator (the Senior Estimator seat too): only the bids assigned to
+       him — a held / unassigned bid is for the owners / office; an insurance PM: his own leads unless he holds the Senior Insurance PM seat.
    Projects already follow window._gcProjVisible (PM / APM / superintendent / estimator: their own jobs) — unchanged.
    API: window._gcMyScope = { on(), family(), jobs(list), jobIds(), estMine(e), schedMine(r), state() } */
 (function(W){
@@ -89,6 +89,24 @@ function schedMine(r){
     try { if (family() !== 'estimator' || !Array.isArray(out)) return out; return out.filter(schedMine); } catch (e) { return out; }
   };
   Object.keys(V).forEach(function(k){ V2[k] = V[k]; }); V2.__myscope = 1; W._gcSchedVisible = V2;
+})();
+/* 📱 the app's bid filter (APPLEADS _gcAppLeadOk: the Leads list, This week, the 🧲 sheet, the calendar's bid entries): an Estimator —
+   the Senior Estimator seat too (coordinator 12/8) — only the bids assigned to him (◈ Leads' own test); a non-bid / the desktop: as before */
+(function wrapAppOk(n){
+  var F = W._gcAppLeadOk; if (typeof F !== 'function') { if ((n || 0) < 40) later(function(){ wrapAppOk((n || 0) + 1); }, 500); return; }
+  if (F.__myscope) return;
+  var busy = false;
+  var F2 = function(l, u){
+    var ok = F.apply(this, arguments);
+    if (busy) return ok;
+    busy = true;
+    try {
+      if (!ok || u || family() !== 'estimator') return ok;
+      if (F(l, { role: 'Superintendent' }) !== false) return ok;   /* not a bid in the app (or the desktop): unchanged */
+      var LS = W._gcLeadScope; return LS && typeof LS.has === 'function' ? !!LS.has(l) : ok;
+    } catch (e) { return ok; } finally { busy = false; }
+  };
+  Object.keys(F).forEach(function(k){ F2[k] = F[k]; }); F2.__myscope = 1; W._gcAppLeadOk = F2;
 })();
 
 W._gcMyScope = { on: on, family: family, jobs: jobs, jobIds: jobIds, estMine: estMine, schedMine: schedMine,

@@ -6,6 +6,8 @@
 //      his jobs' items + items with no job; Projects — the job he estimated; 💬 Messages — that job's conversation only.
 //   C. a PM signed in: family "pm"; Leads — his own; Estimates — his job's; 💬 Messages — his job (as before).
 //   D. an Owner: everything (every lead, estimate, schedule item, job conversation).
+//   E. the only Estimator (so the default Senior Estimator seat, coordinator 12/8): still only the bids assigned to him — not the
+//      unassigned bid, not one LEADHOLD merely suggests him for ("Suggested: …, assigns at 5 PM"); those are the Owners' to assign.
 // Usage: node tools/tests/test_MYSCOPE.mjs <dir with index.html>   (GC_HARNESS = the offline harness_N.mjs)
 import { pathToFileURL } from 'url';
 import fs from 'fs'; import path from 'path'; import { execFileSync } from 'child_process';
@@ -54,7 +56,10 @@ const ESTS = [
   { id: 'MS_E3', name: 'Delta draft', estimator: 'Demo Estimator', savedAt: at, total: 3000 },
   { id: 'MS_E4', name: 'Omega draft', by: 'Other Estimator', savedAt: at, total: 4000 }];
 const SCHED = [{ id: 'MS_S1', pid: 'MS_J1', title: 'Alpha walk', date: due }, { id: 'MS_S2', pid: 'MS_J2', title: 'Beta walk', date: due }, { id: 'MS_S3', title: 'Company meeting', date: due }];
-async function look(A){
+/* signed in and loaded (a busy machine can take far longer than a fixed sleep; the CRM reloads once after the gate) */
+async function ready(A){ await sleep(3000); await H.waitFor(A, () => !!(window._gcMyScope && window._setView && window._crm && (window._crm.projects || []).some(p => /^MS_J/.test(p.id))), null, 120000); await sleep(1500); }
+async function look(A){ for (let i = 0; ; i++) { try { return await look1(A); } catch (e) { if (i >= 2 || !/context was destroyed|navigation/i.test(String(e && e.message))) throw e; await ready(A); } } }   /* a late reload after sign-in */
+async function look1(A){
   await A.ev(() => window._setView('leads')); await sleep(2000);
   return A.ev(([E, S]) => {
     const ids = (window._gcLeadScope && window._gcLeadScope.visible()) || [];
@@ -73,7 +78,7 @@ async function msgs(A){
 console.log('B. an Estimator');
 seed();
 let A = await H.computer(EST, { build: BUILD }); const errs = []; A.page().on('pageerror', e => errs.push(String(e.message).slice(0, 200)));
-await H.signIn(A, EST, 20000); await sleep(5000);
+await H.signIn(A, EST, 20000); await ready(A);
 let v = await look(A);
 ok(v.fam === 'estimator', 'scoped as the estimator family (by position)', v.fam);
 ok(eq(v.leads, ['MS_L1']), 'Leads: only the bid assigned to him — not another estimator\'s, not the unassigned bid', v.leads);
@@ -94,7 +99,7 @@ await A.close();
 console.log('C. a PM');
 seed();
 A = await H.computer(PM, { build: BUILD }); const errs2 = []; A.page().on('pageerror', e => errs2.push(String(e.message).slice(0, 200)));
-await H.signIn(A, PM, 20000); await sleep(5000);
+await H.signIn(A, PM, 20000); await ready(A);
 v = await look(A);
 ok(v.fam === 'pm', 'scoped as the pm family', v.fam);
 ok(eq(v.leads, ['MS_L4']), 'Leads: his own lead only', v.leads);
@@ -109,7 +114,7 @@ await A.close();
 console.log('D. an Owner');
 seed();
 A = await H.computer(OWNER, { build: BUILD }); const errs3 = []; A.page().on('pageerror', e => errs3.push(String(e.message).slice(0, 200)));
-await H.signIn(A, OWNER, 20000); await sleep(5000);
+await H.signIn(A, OWNER, 20000); await ready(A);
 v = await look(A);
 ok(v.fam === '', 'not scoped', v.fam);
 ok(eq(v.leads, ['MS_L1', 'MS_L2', 'MS_L3', 'MS_L4']), 'Leads: every lead', v.leads);
@@ -125,6 +130,29 @@ ok(vas.fam === 'estimator', 'View as Estimator: scoped like an estimator', vas);
 await A.ev(() => window._gcVAS.set('')); await sleep(800);
 ok(await A.ev(() => window._gcMyScope.family()) === '', 'Back to Admin: everything again');
 ok(!errs3.length, 'no page errors (owner)', errs3);
+await A.close();
+
+console.log('E. the only Estimator (the default Senior Estimator seat)');
+seed();
+H.cset('users', H.cget ? H.cget('users').filter(u => u.id !== 'u-est2') : [
+  { id: 'u-wesley', name: 'Wesley Johnson', email: OWNER, role: 'Admin', payType: 'owner', active: true },
+  { id: 'u-sbiffle', name: 'Demo Estimator', email: EST, role: 'Estimator', active: true },
+  { id: 'u-pm', name: 'Demo PM', email: PM, role: 'Project Manager', active: true },
+  { id: 'u-pm2', name: 'Other PM', email: 'pm2@grayco-cs.com', role: 'Project Manager', active: true }]);
+{ const L = (id, o) => Object.assign({ id, stage: 'New Lead', createdAt: at, updatedAt: at }, o);
+  H.cset('leads', [
+    L('MS_L1', { client: 'Lead One Bid', name: 'County office bid (GC: Demo Builders)', gc: 'Demo Builders', bidDue: due, leadKind: 'Commercial', estimator: 'Demo Estimator', estimatorEmail: EST }),
+    L('MS_L3', { client: 'Lead Three Bid', name: 'School gym bid (GC: Demo Builders)', gc: 'Demo Builders', bidDue: due, leadKind: 'Commercial' }),
+    L('MS_L5', { client: 'Lead Five Bid', name: 'Library bid (GC: Demo Builders)', gc: 'Demo Builders', bidDue: due, leadKind: 'Commercial', leadRole: 'bid',
+      hold: { state: 'held', field: 'estimator', name: 'Demo Estimator', email: EST, label: 'Senior Estimator', k: 'bid', until: new Date(Date.now() + 6 * 36e5).toISOString() } })]); }
+A = await H.computer(EST, { build: BUILD }); const errs4 = []; A.page().on('pageerror', e => errs4.push(String(e.message).slice(0, 200)));
+await H.signIn(A, EST, 20000); await ready(A);
+v = await look(A);
+const seat = await A.ev(e => { try { const h = window._gcLeadRoles && window._gcLeadRoles.holder('bid'); return h ? String(h.email || '').toLowerCase() === String(e).toLowerCase() : null; } catch (x) { return 'err'; } }, EST);
+ok(seat !== false, 'he holds the Senior Estimator seat (the only Estimator)', seat);
+ok(v.fam === 'estimator', 'scoped as the estimator family', v.fam);
+ok(eq(v.leads, ['MS_L1']), 'Leads: only the bid assigned to him — not the unassigned bid, not the held bid that merely suggests him', v.leads);
+ok(!errs4.length, 'no page errors (Senior Estimator)', errs4);
 await A.close();
 
 console.log('\nMYSCOPE ' + pass + '/' + (pass + fail));

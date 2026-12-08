@@ -1847,9 +1847,9 @@ async function planReqContacts(job){
   else if (s(job.estimatorId)) { try { const r = await getRow('users', s(job.estimatorId)); if (r && r.data && r.data.role === 'admin') { esE = low(r.email || r.data.email); esN = s(r.data.name); } } catch (e) {} }
   if (!okEmail(esE)) { const u = byName(s(lead && lead.estimator) || s(proj && proj.estimator)); if (u) { esE = low(u.email); esN = s(u.name); } else if (okEmail(low(lead && lead.estimatorEmail))) esE = low(lead.estimatorEmail); }
   add(esE, esN, 'Estimator');
-  /* nobody set: the poster → the Senior Estimator (Owner setup) → the office */
+  /* nobody set: the poster → the office. patch MYSCOPE (owner 12/8): no longer the Senior Estimator seat — a bid job nobody is
+     assigned to is for the owners / office to assign; the Senior Estimator hears only about bids assigned to him */
   if (!out.length && !/^(auto|lead-inbox)$/.test(s(job.postedBy))) add(job.postedBy, job.postedByName, 'Posted it');
-  if (!out.length) { try { add(await defaultEstimatorEmail(true), '', 'Estimator'); } catch (e) {} }
   if (!out.length) add(process.env.SUBPORTAL_NOTIFY || OFFICE, 'Office', 'Office');
   out.forEach(function(c){
     const u = users.find(function(x){ return low(x.email) === c.email; }) || byName(c.name);
