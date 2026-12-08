@@ -157,6 +157,14 @@ function make(d){
     return j;
   }
 
+  async function dupJob(item){
+    try {
+      const r = await fetch(sbUrl() + '/rest/v1/sp_rows?select=key,data&collection=eq.jobs', { headers: H() });
+      if (!r.ok) return null;
+      const jobs = arr(await r.json().catch(() => [])).map(x => x && x.data).filter(Boolean);
+      return require('./bsfill.js').dupOf({ title: s(item.title), address: where(item) }, jobs);
+    } catch (e) { return null; }
+  }
   async function queue(item, why){
     await kvCas(KQ, v => { const q = arr(v).filter(x => x && x.id !== item.id); q.push({ id: item.id, at: nowIso(), why: s(why).slice(0, 200) }); return q.slice(-500); });
     return { ok: true, state: 'queued', jobId: jobIdFor(item), why };
@@ -167,9 +175,13 @@ function make(d){
     const st = await status();
     if (st.off) return { ok: false, state: 'off', why: st.why };
     if (!st.ready) return queue(item, st.why);
-    const jobId = (item.portal && item.portal.jobId) || jobIdFor(item);
+    let jobId = (item.portal && item.portal.jobId) || jobIdFor(item);
     try {
-      const prevRow = await getRow('jobs/' + jobId);
+      let prevRow = await getRow('jobs/' + jobId);
+      /* patch BSFILL: the same job already on the bid portal (made on the bid site first, or posted from the CRM) → that job, never a second
+         one; a job the Lead Inbox did not make is never rewritten from the inbox item */
+      if (!prevRow && !(item.portal && item.portal.jobId)) { const d = await dupJob(item); if (d) return { ok: true, state: 'linked', jobId: d.id, files: 0 }; }
+      if (prevRow && prevRow.data && !(prevRow.data.leadInbox && s(prevRow.data.leadInbox.id) === s(item.id)) && s(prevRow.data.createdBy) !== 'lead-inbox') return { ok: true, state: 'linked', jobId, files: 0 };
       const prev = prevRow && prevRow.data;
       if (!prev && item.portal && item.portal.jobId && /draft|published/.test(s(item.portal.state))) return { ok: true, state: 'removed', jobId };   /* an admin deleted it in the portal: not brought back */
       const plansRow = await getRow('plans/' + jobId);
@@ -210,6 +222,7 @@ function make(d){
     if (!row) return { ok: false, code: 404, error: 'The draft is not in the bid portal.' };
     const job = Object.assign({}, row.data);
     if (job.draft === false && job.visibility === 'public') return { ok: true, state: 'published', jobId: r.jobId, already: true };
+    if (r.state === 'linked' && job.draft !== true) return { ok: true, state: 'published', jobId: r.jobId, already: true, linked: true };   /* patch BSFILL: already on the portal (a person put it there) */
     if (!job.bidDueDate) return { ok: false, code: 400, error: 'Add a bid due date first (the bid portal needs one): open the job in the bid portal, or wait for an e-mail with the date.' };
     Object.assign(job, { status: 'open', visibility: 'public', draft: false, publishedAt: nowIso(), publishedBy: s(who && who.email) || 'admin', updatedAt: nowIso() });
     await putRows([{ collection: 'jobs', id: r.jobId, job_id: r.jobId, data: job }]);
@@ -250,6 +263,7 @@ function make(d){
     const row = await getRow('jobs/' + r.jobId);
     if (!row) return { ok: false, code: 404, error: 'The bid job is not in the sub bid portal.' };
     const job = Object.assign({}, row.data);
+    if (r.state === 'linked') return { ok: true, jobId: r.jobId, state: job.draft === false ? (job.visibility === 'public' ? 'public' : 'private') : 'draft', visibility: job.visibility, files: 0, already: true, linked: true };   /* patch BSFILL: that job is already on the bid portal — changed there, not from here */
     if (o.scope != null) {
       const sm = /^(claude|manual|estimate|xactimate)$/.test(s(o.scopeMode)) ? s(o.scopeMode) : 'manual';
       job.scope = (sm === 'manual' ? s(o.scope) : noPrices(o.scope)).slice(0, 20000);   /* Claude, estimate and Xactimate scopes are cleaned of prices here too */ job.scopeMode = sm; job.crmScope = true;

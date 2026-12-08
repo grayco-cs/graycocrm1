@@ -974,6 +974,7 @@ async function saveCollection(who, key, upsert, del, ctx){
     } else {
       let poD = null, poAll = [];   /* patch BIDPO: the CRM's lists for the PO of the jobs being saved */
       if (key === 'jobs' && upsert.length) { try { poD = await poData(); poAll = (await listRows([eq('collection', 'jobs')])).map(function(r){ return r.data || {}; }); } catch (e) { poD = null; } }
+      const bsf = key === 'jobs' && upsert.length ? await bsfPrep(who, upsert, existing, poAll, ctx) : { links: {}, pmRule: {} };   /* patch BSFILL: no second job; "Use this" links the CRM record */
       if (key === 'questions') {
         const jobNums = {};
         for (const rec0 of upsert) {
@@ -1031,6 +1032,9 @@ async function saveCollection(who, key, upsert, del, ctx){
           delete rec._estAuto;
           delete rec._po; const detailsSave = rec._detailsSave === true || typeof rec._detailsSave === 'number'; delete rec._detailsSave;
           PO_FIELDS.forEach(function(k){ if (old && old[k] !== undefined) rec[k] = old[k]; else delete rec[k]; });
+          /* patch BSFILL: "Use this" on the new-job form → this bid job IS that CRM lead / job / estimate (bidpo.js gives it that PO) */
+          const bl = bsf.links[rec.id]; if (bl) { if (bl.pid) Object.assign(rec, { crmProjectId: bl.pid, crmProjectAuto: 'bid-site', crmProjectAt: new Date().toISOString(), crmProjectBy: who.email }); if (bl.leadId) rec.crmLeadId = bl.leadId; if (bl.estId) rec.crmEstId = bl.estId; if (!bl.pid && bl.po && !s(rec.poNumber)) { rec.poNumber = bl.po; rec.poSource = 'crm'; } rec.crmLinkedVia = 'bid-site'; }
+          bsfPm(rec, old, bsf.pmRule[rec.id], who); delete rec._pmName;
           if (poD && arr(poD.projects).length && !isGone(rec)) { const pr = BPO().apply(rec, poD, { jobs: poAll.concat(rows.map(function(x){ return x.data; })), by: who.email }); Object.keys(rec).forEach(function(k){ if (!(k in pr.job)) delete rec[k]; }); Object.assign(rec, pr.job); }
           /* the site walk / questions deadline set on ✎ Edit Job Details: kept clean; subs who can see the job hear through the same
              automatic update as 📂 Manage → Details (on the bid site at once, the e-mail waits on ✅ Approvals) */
@@ -2502,6 +2506,100 @@ async function poCands(who, body){
   const data = await poData(), jobs = (await listRows([eq('collection', 'jobs')])).map(function(x){ return x.data || {}; });
   return { ok: true, cands: BPO().search(r.data, data, s(body.q).slice(0, 80), { jobs: jobs }) };
 }
+/* ── patch BSFILL (owner 12/8, on the bid site's new-job form: "I assume all info will be automatically put into here soon … make sure no
+   duplicate info"): _lib/bsfill.js has the rules. GrayCo staff only.
+     crm-match  { title, address }  → the CRM's open leads / CRM jobs / estimates that fit what is typed (each with the form's fields from
+                the CRM, its files, its link and its bid job if it is already on the portal) + bid jobs already on the bid site
+     crm-files  { jobId, refs }     → the linked CRM record's files copied to the bid site (once each); a bid form stays staff only
+     the jobs save: a NEW job that is the same as an open bid job (the same CRM link, or the same title + street address) is refused with
+                that job's id (409, existingId); a job saved with _crmLink { pid, leadId, estId } (the form's "Use this") is linked to that
+                CRM record — its PO is that CRM job's / lead's (bidpo.js), never a new CRM job; on a CRM-linked job a PM picked by anyone
+                who is not an Owner waits as pmPending (the PORTFORM rule), never the PM until an Owner picks it ── */
+function BSF(){ return require('./_lib/bsfill.js'); }
+const BSF_KEYS = ['projects', 'leads', 'estimates', 'projectDocs', 'users', 'gc_tombstones', 'gc_deleted_projects'];
+let bsfCache = null;
+async function bsfData(){ if (bsfCache && Date.now() - bsfCache.at < 30e3) return bsfCache.data; const data = await kvRead(BSF_KEYS); bsfCache = { at: Date.now(), data: data }; return data; }
+async function bsfOwner(who, ctx){ try { return !!(await staffRolesOf(who, ctx)).admin; } catch (e) { return false; } }
+async function crmMatch(who, body, ctx){
+  if (!who.isAdmin) throw Fail(403, 'GrayCo staff only.');
+  const q = { title: s(body.title).slice(0, 200), address: s(body.address).slice(0, 240) };
+  if (q.title.length < 4 && q.address.length < 4) return { ok: true, crm: [], portal: [] };
+  const [data, rows] = await Promise.all([bsfData(), listRows([eq('collection', 'jobs')])]);
+  const jobs = rows.map(function(r){ return r.data || {}; }), m = BSF().match(q, data, jobs);
+  let dup = null;   /* body.check: the save's own test (the same rule the save refuses with) */
+  if (body.check) { const lk = body.link && typeof body.link === 'object' ? body.link : null, c = lk ? BSF().recordOf(lk, data) : null, L = c ? BSF().linkOf(c, data) : {};
+    dup = BSF().dupOf({ title: q.title, address: q.address, crmProjectId: L.pid, crmLeadId: L.leadId, crmEstId: L.estId }, jobs); }
+  return { ok: true, crm: m.crm, portal: m.portal, dup: dup, me: { owner: await bsfOwner(who, ctx) } };
+}
+async function crmFiles(who, body){
+  if (!who.isAdmin) throw Fail(403, 'GrayCo staff only.');
+  const r = await getRow('jobs', s(body.jobId)); if (!r) throw Fail(404, 'No such bid job.');
+  const job = Object.assign({}, r.data), data = await bsfData();
+  const c = BSF().recordOf({ pid: job.crmProjectId, leadId: job.crmLeadId, estId: job.crmEstId }, data);
+  if (!c) throw Fail(409, 'This bid job is not linked to a CRM lead or job.');
+  const allowed = {}; BSF().filesOf(c, data).forEach(function(f){ allowed[f.ref] = f; });
+  const strs = function(v){ return Array.isArray(v) ? v.filter(function(x){ return typeof x === 'string'; }) : []; };   /* arr() here keeps objects only */
+  const had = {}; strs(job.crmFileRefs).forEach(function(x){ had[x] = 1; });
+  const want = strs(body.refs).map(s).filter(function(x){ return allowed[x] && !had[x]; }).slice(0, 30), copied = [], failed = [], at = new Date().toISOString();
+  for (const ref of want) {
+    const f = allowed[ref]; let cp = null;
+    try { cp = await require('./bid-inbox.js')._lib.portalApi()._copyFile({ ref: ref, name: f.name, type: f.type, size: f.size, kind: 'plans' }); } catch (e) { cp = { why: s(e && e.message) }; }
+    if (cp && cp.fileRef) { had[ref] = 1; copied.push(Object.assign({ name: cp.name, size: cp.size, type: cp.type, fileRef: cp.fileRef, category: f.category === 'bidform' ? 'bidform' : (s(f.category).slice(0, 60) || 'Plans'), at: at, by: who.email }, f.vis ? { vis: f.vis } : {}, f.category === 'bidform' && !f.vis ? { vis: 'staff' } : {})); }
+    else failed.push({ name: f.name, why: s(cp && cp.why) || 'not copied' });
+  }
+  if (!copied.length) return { ok: true, files: 0, notCopied: failed };
+  const items = (await plansOf(job.id).catch(function(){ return []; })).concat(copied);
+  job.plans = arr(job.plans).concat(copied.map(function(x){ return { name: x.name, size: x.size || 0, type: s(x.type), category: s(x.category), vis: s(x.vis) || undefined }; }));
+  job.crmFileRefs = Object.keys(had).slice(0, 200);
+  job.log = arr(job.log).concat([{ at: at, by: s(who.profile && who.profile.name) || who.email, what: '📎 ' + copied.length + ' file(s) from the CRM' + (copied.some(function(x){ return x.category === 'bidform'; }) ? ' (bid forms 🔒 staff only)' : '') }]).slice(-300);
+  job.updatedAt = at;
+  await upsertRows([rowFor('jobs', job), { collection: 'plans', id: job.id, job_id: job.id, data: { items: items } }], who.email);
+  try { await notifyPlanRequests(job.id); } catch (e) {}
+  return { ok: true, files: copied.length, notCopied: failed };
+}
+/* the jobs save: what BSFILL needs before the records are written (async) → { links, pm } ; a duplicate new job throws 409 */
+async function bsfPrep(who, upsert, existing, all, ctx){
+  const out = { links: {}, pmRule: {} };
+  const fresh = upsert.filter(function(x){ return !existing[x.id]; });
+  const linked = upsert.filter(function(x){ const o = existing[x.id] && existing[x.id].data; return (x._crmLink && typeof x._crmLink === 'object') || (o && s(o.crmLinkedVia) === 'bid-site'); });
+  if (!fresh.length && !linked.length) return out;
+  const jobs = all && all.length ? all : (await listRows([eq('collection', 'jobs')])).map(function(r){ return r.data || {}; });
+  const data = linked.length ? await bsfData() : null;
+  const owner = linked.length ? await bsfOwner(who, ctx) : true;
+  for (const rec of upsert) {
+    const old = existing[rec.id] && existing[rec.id].data, lk = rec._crmLink && typeof rec._crmLink === 'object' ? rec._crmLink : null;
+    delete rec._crmLink;
+    let L = null;
+    if (lk && data) { const c = BSF().recordOf({ pid: s(lk.pid), leadId: s(lk.leadId), estId: s(lk.estId) }, data);
+      if (!c) throw Fail(404, 'That CRM lead / job is not there any more — pick it again.');
+      if (!old || !(s(old.crmProjectId) || s(old.crmLeadId) || s(old.crmEstId))) { L = BSF().linkOf(c, data); out.links[rec.id] = Object.assign({ po: L.pid ? '' : s(BSF().fill(c, data).po) }, L); } }   /* a lead's own PO (no CRM job yet) stays its PO */
+    if (!old) {   /* never a second bid job for the same thing */
+      const probe = Object.assign({}, rec, L ? { crmProjectId: L.pid, crmLeadId: L.leadId, crmEstId: L.estId } : {});
+      const d = BSF().dupOf(probe, jobs.filter(function(j){ return s(j.id) !== s(rec.id); }));
+      if (d) { const e = Fail(409, 'Already on the bid portal: “' + d.title + '” — open it instead of posting it again.'); e.extra = { duplicate: true, existingId: d.id, existingTitle: d.title }; throw e; }
+    }
+    /* the PM on a CRM-linked job: an Owner's pick stands; anyone else's waits for an Owner (pmPending) */
+    const isLinked = !!(L || (old && s(old.crmLinkedVia) === 'bid-site'));   /* the jobs made through "Use this" (others work as before) */
+    if (isLinked && data) {
+      let crmPm = null; try { const c = BSF().recordOf(L || { pid: s(old && old.crmProjectId), leadId: s(rec.crmLeadId || (old && old.crmLeadId)), estId: s(rec.crmEstId || (old && old.crmEstId)) }, data); crmPm = c ? BSF().fill(c, data).pm || null : null; } catch (e) {}
+      out.pmRule[rec.id] = { owner: owner, crmPmId: crmPm && okEmail(low(crmPm.email)) ? staffId(low(crmPm.email)) : '', crmPm: crmPm };
+    }
+  }
+  return out;
+}
+function bsfPm(rec, old, rule, who){
+  if (!rule) return;
+  const had = old ? s(old.pmId) : rule.crmPmId, pend = old && old.pmPending && s(old.pmPending.id) ? old.pmPending : null;
+  const asked = !old && rec.pmPending && typeof rec.pmPending === 'object' ? s(rec.pmPending.id) : '';   /* the page's own "waiting" (a new job) */
+  let want = s(rec.pmId); if (asked && (!want || want === had)) want = asked;
+  delete rec.pmPending;
+  if (rule.owner) { if (want && want !== had) { rec.pmId = want; return; } rec.pmId = want || had; if (pend) rec.pmPending = pend; return; }   /* an Owner's pick is the PM (picking the one waiting approves it) */
+  rec.pmId = had;
+  if (!want || want === had) { if (pend) rec.pmPending = pend; return; }
+  if (pend && want === s(pend.id)) { rec.pmPending = pend; return; }
+  rec.pmPending = { id: want, name: s(rec._pmName).slice(0, 120), by: who.email, byName: s(who.profile && who.profile.name), at: new Date().toISOString(), via: 'bid-site' };
+  rec.log = arr(rec.log).concat([{ at: rec.pmPending.at, by: s(who.profile && who.profile.name) || who.email, what: '👷 PM picked' + (rec.pmPending.name ? ': ' + rec.pmPending.name : '') + ' — waiting for Owner approval' }]).slice(-300);
+}
 // Deleted in the CRM: the tombstone map ("<list>:<id>") or the older gc_deleted_<list> lists.
 function deletedTest(data){
   const tomb = (data.gc_tombstones && typeof data.gc_tombstones === 'object' && !Array.isArray(data.gc_tombstones)) ? data.gc_tombstones : {};
@@ -3638,6 +3736,8 @@ exports.handler = async function (event) {
     if (action === 'matreq') return J(200, await matReq(who, body, ctx));       /* patch BIDSITE3 F: "Request more materials" */
     if (action === 'po-link') return J(200, await poLink(who, body));   /* patch BIDPO: 🔗 Link to CRM job / Change link */
     if (action === 'po-cands') return J(200, await poCands(who, body));
+    if (action === 'crm-match') return J(200, await crmMatch(who, body, ctx));   /* patch BSFILL: the new-job form's "Matches in the CRM" */
+    if (action === 'crm-files') return J(200, await crmFiles(who, body));   /* patch BSFILL: the linked CRM record's files → this bid job */
     if (action === 'crm-vendors') {   /* patch SUPPLIER: the CRM's vendors, for linking a supplier account */
       if (!who.isAdmin) return J(403, { error: 'GrayCo staff only.' });
       return J(200, { vendors: await crmVendors() });
@@ -3654,7 +3754,7 @@ exports.handler = async function (event) {
     }
     return J(400, { error: 'Unknown action.' });
   } catch (e) {
-    if (e.status) return J(e.status, { error: e.message });
+    if (e.status) return J(e.status, Object.assign({ error: e.message }, e.extra && typeof e.extra === 'object' ? e.extra : {}));   /* patch BSFILL: + existingId on a duplicate */
     console.error('[subportal]', action, e);
     return J(500, { error: 'Something went wrong. Try again, or call GrayCo ' + OFFICE_PHONE + '.' });
   }
@@ -3673,3 +3773,4 @@ Object.assign(exports._hub, { addendumNum, sfTell, sfDone, sfPing, sfPid, dueOve
 /* patch LOGOALL (owner 10/23: "should have our logo on it"): every customer / sub / GC e-mail this file sends
    straight to Resend gets the GrayCo shell (centered logo, office line, licenses). Internal @grayco-cs.com mail is untouched. */
 try { require('./_lib/brand.js').installResend(); } catch (e) {}
+Object.assign(exports._hub, { crmMatch, crmFiles, bsfPrep, bsfCacheClear: function(){ bsfCache = null; } });   /* patch BSFILL */

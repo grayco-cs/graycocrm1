@@ -17,6 +17,7 @@ import { EMBEDDED, COMPANY as CFG_COMPANY, PORTAL_URL } from './config.js';
 import logoUrl from './grayco-logo.png';
 import MeasureTool, { MeasureFromPortal, canMeasure } from './Measure.jsx';   // patch MEASURE
 import { BnStaff, BnBadge, BnSubBanner, BnBell } from './BidNotes.jsx';   // patch BIDNOTE
+import { CrmMatches, CrmExtras, applyFill, staffIdOf } from './BsFill.jsx';   // patch BSFILL: the new-job form fills from the CRM, never a second job
 import '../../invite-fit.js';   // patch BIDINVITE2: window._gcInviteFit — the same invitee / trade rules as the server and the CRM
 
 /* ============================================================
@@ -1744,7 +1745,7 @@ function BidApp() {
                 subDocs={subDocs} setSubDocs={setSubDocs}
                 bids={bids} jobs={jobs} showToast={showToast} />}
               {view === 'addJob' && <AddJob t={t} jobs={jobs} setJobs={setJobs}
-                user={user} users={users} showToast={showToast} setView={setView} />}
+                user={user} users={users} showToast={showToast} setView={setView} onOpen={setActiveJob} />}
               {view === 'allBids' && <AllBids t={t} bids={bids} jobs={jobs}
                 users={users} onOpen={setActiveJob} />}
               {view === 'estimating' && <EstimatingTab t={t} estimates={estimates}
@@ -2620,10 +2621,10 @@ function JobTrades({ t, job, user, max }) {
 /* patch BIDPO (owner 11/19: "Should auto-fill in POs, match or use the job's PO. Always have the same PO throughout, but shouldn't have to
    enter one here."): the PO is the CRM's — the server matches / assigns it (netlify/functions/_lib/bidpo.js); here it is only shown, and an
    admin can 🔗 link the job to a CRM job when the server is not sure (or change the link). */
-const PO_KEYS = ['poNumber', 'poSource', 'crmProjectId', 'crmProjectName', '_po'];
+const PO_KEYS = ['poNumber', 'poSource', 'crmProjectId', 'crmProjectName', '_po', 'crmLeadId', 'crmEstId', 'crmLinkedVia', 'pmPending'];   /* + patch BSFILL: the CRM link the save made */
 function mergePo(setJobs, fresh) {
   const by = {}; (fresh || []).forEach(f => { if (f && f.id) by[f.id] = f; });
-  setJobs(js => js.map(j => { const f = by[j.id]; if (!f) return j; const o = { ...j }; PO_KEYS.forEach(k => { if (f[k] === undefined) delete o[k]; else o[k] = f[k]; }); return o; }));
+  setJobs(js => js.map(j => { const f = by[j.id]; if (!f) return j; const o = { ...j }; PO_KEYS.forEach(k => { if (f[k] === undefined) delete o[k]; else o[k] = f[k]; }); if (o._crmLink) { delete o._crmLink; delete o._pmName; if (f.pmId !== undefined) o.pmId = f.pmId; } return o; }));
 }
 /* after a save: the server's PO for these jobs (it was matched / assigned when the save reached the server) */
 async function refreshPo(setJobs, ids) {
@@ -4966,7 +4967,7 @@ function TradeScopesEditor({ t, tradeScopes, setTradeScopes, showToast }) {
 /* ============================================================
    ADD JOB — with AI plan analysis
    ============================================================ */
-function AddJob({ t, jobs, setJobs, user, users, showToast, setView }) {
+function AddJob({ t, jobs, setJobs, user, users, showToast, setView, onOpen }) {
   const [form, setForm] = useState({
     title: '', address: '', bidDueDate: '', pmId: user.id, estimatorId: (seniorEstimatorOf(users) || user).id,   /* patch BIDEST: a new (commercial) bid job → the Senior Estimator */
    
@@ -4981,6 +4982,33 @@ function AddJob({ t, jobs, setJobs, user, users, showToast, setView }) {
   const [analyzing, setAnalyzing] = useState(false);
   const [aiResult, setAiResult] = useState(null);
   const fileRef = useRef();
+  /* patch BSFILL: "Matches in the CRM" → Use this (link + fill), Already on the portal → open it */
+  const [link, setLink] = useState(null);          // { kind, id, title, pid, leadId, estId, crmPm, pmPending }
+  const [crmFiles, setCrmFiles] = useState([]);    // the linked record's CRM files (ticked → copied on save)
+  const [me, setMe] = useState({ owner: false });
+  const [dup, setDup] = useState(null);            // the job this one would duplicate { id, title }
+  const [tradesSugg, setTradesSugg] = useState([]);
+  const [saving, setSaving] = useState(false);
+  const isStaff = user && user.role === 'admin';
+  function openJob(id) {
+    const j = (jobs || []).find(x => x.id === id);
+    if (j && onOpen) { onOpen(j); return; }
+    showToast('That job is on the bid portal — find it in the jobs list.', 'error');
+    setView('jobs');
+  }
+  function useCrm(c) {
+    const f = c.fill || {};
+    setForm(fm => applyFill(fm, f, users));
+    setLink({ kind: c.kind, id: c.id, title: c.title, pid: c.link.pid, leadId: c.link.leadId, estId: c.link.estId, crmPm: f.pm || null, pmPending: f.pmPending ? f.pmPending.name : '' });
+    setCrmFiles((c.files || []).map(x => ({ ...x, on: true })));
+    setTradesSugg(f.tradesSuggested || []);
+    setDup(null);
+    showToast('Filled from the CRM — check it, then Save.');
+  }
+  function unlink() { setLink(null); setCrmFiles([]); setTradesSugg([]); }
+  const crmPmId = link ? staffIdOf(users, link.crmPm) : '';
+  const pmPick = (users || []).find(u => u.id === form.pmId);
+  const pmWaits = !!(link && !me.owner && form.pmId && form.pmId !== crmPmId);   /* the PORTFORM rule: not an Owner → waits for an Owner */
 
   async function handleFiles(e) {
     const files = Array.from(e.target.files);
@@ -5055,7 +5083,14 @@ function AddJob({ t, jobs, setJobs, user, users, showToast, setView }) {
     }
   }
 
-  function save() {
+  async function save() {
+    if (saving) return;
+    /* patch BSFILL: never a second job — the server's own test first (the save refuses one as well) */
+    if (isStaff && String(form.title || '').trim()) {
+      setSaving(true);
+      try { const r = await api('crm-match', { title: form.title, address: form.address, check: true, link: link ? { pid: link.pid, leadId: link.leadId, estId: link.estId } : null }); if (r && r.dup) { setDup(r.dup); setSaving(false); return; } } catch (e) { /* the save still checks */ }
+      setSaving(false);
+    }
     try {
       if (!form.title) { showToast('Project title is required.', 'error'); return; }
       if (!form.bidDueDate) { showToast('Bid due date is required.', 'error'); return; }
@@ -5070,9 +5105,24 @@ function AddJob({ t, jobs, setJobs, user, users, showToast, setView }) {
         createdBy: user.id, createdByName: user.name,
         createdAt: new Date().toISOString(),
       };
+      /* patch BSFILL: the CRM record it is (the server links it — the same lead / job / PO); the extra details only when they came from it */
+      ['ourDue', 'ourDueTime', 'questionsDue', 'siteWalk', 'ownerGc', 'projectType', 'requirements', 'plansLinks', 'startDate', 'duration', 'bidDueTime'].forEach(k => { if (job[k] === '' || job[k] == null) delete job[k]; });
+      if (link) {
+        job._crmLink = { pid: link.pid || '', leadId: link.leadId || '', estId: link.estId || '' };
+        job.crmLinkedVia = 'bid-site';
+        if (pmWaits) { job.pmPending = { id: form.pmId, name: (pmPick && pmPick.name) || '', by: user.email || '', at: new Date().toISOString(), via: 'bid-site' }; job.pmId = crmPmId; job._pmName = (pmPick && pmPick.name) || ''; }
+      }
+      const refs = link ? crmFiles.filter(f => f.on !== false).map(f => f.ref) : [];
       setJobs([job, ...jobs]);
-      showToast('Job added. The PO comes from the CRM in a moment.');
-      refreshPo(setJobs, [job.id]);
+      showToast(link ? 'Job added and linked to the CRM — its PO comes from the CRM in a moment.' : 'Job added. The PO comes from the CRM in a moment.');
+      (async () => {
+        if (refs.length) {
+          const wait = ms => new Promise(r => setTimeout(r, ms));
+          await wait(300); for (let i = 0; i < 80 && savesPending(); i++) await wait(250);
+          try { const r = await api('crm-files', { jobId: job.id, refs }); if (r && r.files) showToast(r.files + ' file(s) from the CRM added to the job.'); } catch (e) { showToast('The CRM files were not copied: ' + (e.message || 'try again from the job'), 'error'); }
+        }
+        refreshPo(setJobs, [job.id]);
+      })();
       setView('jobs');
     } catch (err) {
       console.error('Save failed:', err);
@@ -5144,6 +5194,14 @@ function AddJob({ t, jobs, setJobs, user, users, showToast, setView }) {
               onChange={e => setForm({ ...form, bidDueDate: e.target.value })} />
           </Field>
         </div>
+        {/* patch BSFILL: Matches in the CRM (staff only) + what came from it */}
+        {isStaff && <CrmMatches title={form.title} address={form.address} linked={link} styles={styles} onUse={useCrm} onOpen={openJob} onMe={setMe} />}
+        {dup && <div data-bsfill-dup={dup.id} style={{ background: '#FEF3C7', color: '#92400E', border: '1px solid #FCD34D', borderRadius: 10, padding: '10px 12px', marginBottom: 16, display: 'grid', gap: 8 }}>
+          <div>Already on the portal: <b>{dup.title}</b>. It is not posted a second time.</div>
+          <button type="button" data-bsfill-dupopen={dup.id} onClick={() => openJob(dup.id)} style={{ border: `1px solid ${styles.accent}`, background: '#fff', borderRadius: 8, padding: '8px 12px', fontWeight: 700, cursor: 'pointer', minHeight: 40 }}>Already on the portal — open it</button>
+        </div>}
+        {isStaff && <CrmExtras form={form} setForm={setForm} files={crmFiles} setFiles={setCrmFiles} link={link} styles={styles} inputStyle={inputStyle} onUnlink={unlink}
+          pmPending={pmWaits ? ((pmPick && pmPick.name) || 'the PM picked') : (link && link.pmPending) || ''} />}
         {/* CRM linking — PO auto-generates here if empty; CRM merges on this identifier */}
         <div style={{
           background: styles.surface, padding: '14px 16px', borderRadius: styles.radius,
@@ -5252,6 +5310,12 @@ function AddJob({ t, jobs, setJobs, user, users, showToast, setView }) {
               placeholder="e.g. Drywall, framing, insulation"
               onChange={e => setForm({ ...form, tradesSought: e.target.value })} />
             <div style={{ fontSize: 11, color: styles.text3, marginTop: 4, lineHeight: 1.4 }}>{t.tradesSoughtHint}</div>
+            {tradesSugg.length > 0 && <div data-bsfill-trades="1" style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 6 }}>
+              <span style={{ fontSize: 11, color: styles.text2 }}>💡 From the CRM (tap to add):</span>
+              {tradesSugg.filter(tr => !String(form.tradesSought || '').toLowerCase().split(/\s*,\s*/).includes(tr.toLowerCase())).map(tr => (
+                <button key={tr} type="button" data-bsfill-trade={tr} onClick={() => setForm(fm => ({ ...fm, tradesSought: [fm.tradesSought, tr].filter(x => String(x || '').trim()).join(', ') }))}
+                  style={{ border: `1px dashed ${styles.borderDk}`, background: '#fff', borderRadius: 999, padding: '4px 10px', fontSize: 12, cursor: 'pointer' }}>＋ {tr}</button>))}
+            </div>}
           </Field>
         </div>
 

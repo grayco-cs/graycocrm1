@@ -271,10 +271,23 @@ async function postjob(who, b){
   const pid = s(b.pid).slice(0, 120), leadId = s(b.leadId).slice(0, 120), estId = s(b.estId).slice(0, 120);
   let job = s(b.jobId) ? await jobRow(b.jobId) : null;
   if (s(b.jobId) && !job) return { code: 404, error: 'No such bid job.' };
-  if (!job && (pid || leadId)) {
-    const hit = (await SP.listRows([SP.eq('collection', 'jobs')])).map(r => r.data || {}).filter(j => (pid && s(j.crmProjectId) === pid) || (leadId && s(j.crmLeadId) === leadId))
-      .sort((x, y) => (GONE.test(s(x.status)) - GONE.test(s(y.status))) || s(y.updatedAt).localeCompare(s(x.updatedAt)))[0];
+  let adopted = null;
+  if (!job) {
+    const all = (await SP.listRows([SP.eq('collection', 'jobs')])).map(r => r.data || {});
+    const hit = (pid || leadId) ? all.filter(j => (pid && s(j.crmProjectId) === pid) || (leadId && s(j.crmLeadId) === leadId))
+      .sort((x, y) => (GONE.test(s(x.status)) - GONE.test(s(y.status))) || s(y.updatedAt).localeCompare(s(x.updatedAt)))[0] : null;
     if (hit) job = Object.assign({}, hit);
+    /* patch BSFILL: never a second bid job for the same thing. An open bid job with the same title + street address (made on the bid site
+       first, or posted before): a post FOR a CRM lead / job / estimate that it is not linked elsewhere → that job (linked now, no second
+       CRM job or PO); otherwise refused with its id */
+    else {
+      const d = require('./_lib/bsfill.js').dupOf({ title: s(b.title), address: s(b.address) }, all);
+      if (d) {
+        const clash = (pid && d.crmProjectId && d.crmProjectId !== pid) || (leadId && d.crmLeadId && d.crmLeadId !== leadId) || (estId && d.crmEstId && d.crmEstId !== estId);
+        if ((pid || leadId || estId) && !clash) { job = Object.assign({}, all.find(j => s(j.id) === d.id)); adopted = d; }
+        else return { code: 409, error: 'Already on the bid portal: “' + d.title + '” — open it (🏗 Bid portal) instead of posting it again.', duplicate: true, existingId: d.id, existingTitle: d.title };
+      }
+    }
   }
   const role = await posterRole(who, { pid, leadId }, job);
   if (!role) return { code: 403, error: 'Only an admin, an estimator, or the PM of this job puts it on the bid portal.' };
@@ -323,6 +336,7 @@ async function postjob(who, b){
     copied.filter(x => x.kind === 'scope' && arr(x.trades).length).forEach(x => x.trades.forEach(tr => {   /* patch PLANREQ-C */
       let ts = arr(job.tradeScopes).find(y => low(y.trade) === low(tr)); if (!ts) { ts = { id: 'ts_' + crypto.randomBytes(4).toString('hex'), trade: tr, scope: '', files: [] }; job.tradeScopes = arr(job.tradeScopes).concat([ts]); }
       ts.files = arr(ts.files); if (!ts.files.some(f => f.fileRef === x.fileRef)) ts.files.push(Object.assign({ name: x.name, size: x.size, type: x.type, fileRef: x.fileRef, at, by: who.email }, x.vis ? { vis: x.vis } : {}, x.category === 'bidform' ? { category: 'bidform' } : {})); })); }   /* patch BIDFORM: + its 🔒 */
+  if (adopted) logTo(job, who, '🔗 Linked to the CRM ' + (pid ? 'job' : estId && !leadId ? 'estimate' : 'lead') + ' — this bid job was already on the bid portal (no second job)');   /* patch BSFILL */
   logTo(job, who, (isNew ? '📢 Put on the bid portal' : wasGone ? '📢 Back on the bid portal' : '📢 Bid portal job changed') + ' (' + (vis === 'public' ? '🌐 public' : '🔒 private, invited subs only') + ')' + (trades.length ? ' · trades: ' + trades.join(', ') : '') + (copied.length ? ' · ' + copied.length + ' file(s)' : ''));
   /* patch BIDPO: the bid job's PO is its CRM job's (matched / assigned the CRM's way when it has none) */
   try { const pd = await SP.poData(); if (arr(pd.projects).length) { const all = (await SP.listRows([SP.eq('collection', 'jobs')])).map(r => r.data || {}).filter(x => x.id !== job.id);
@@ -335,7 +349,7 @@ async function postjob(who, b){
   let det = null; if (b.details && typeof b.details === 'object') { const d = { jobId: job.id };
     PF_KEYS.forEach(k => { if (b.details[k] !== undefined) d[k] = b.details[k]; });
     if (Object.keys(d).length > 1) { try { det = await details(who, d); } catch (e) { det = { code: 500, error: s(e && e.message) }; } } }
-  return Object.assign({ ok: true, jobId: job.id, created: isNew, visibility: vis, files: copied.length, notCopied: failed, role }, det ? (det.code ? { detailsError: s(det.error) } : { details: arr(det.changed), notice: det.notice }) : {});
+  return Object.assign({ ok: true, jobId: job.id, created: isNew, linkedExisting: !!adopted, visibility: vis, files: copied.length, notCopied: failed, role }, det ? (det.code ? { detailsError: s(det.error) } : { details: arr(det.changed), notice: det.notice }) : {});
 }
 const PF_KEYS = ['projectType', 'ownerGc', 'showOwnerGc', 'questionsDue', 'startDate', 'duration', 'bidInstructions', 'siteWalk', 'requirements', 'alternates', 'unitPrices', 'bidForm', 'contacts', 'internalNotes'];
 async function unpost(who, b){
@@ -1434,7 +1448,7 @@ exports.handler = async function(event){
     else if (b.op === 'resort') r = await resort(who, b);   /* patch PLANREQ-I */   /* patch PLANREQ-E: ⏸ Close bidding / ▶ Reopen */
     else if (b.op === 'duplicate') r = await duplicate(who, b);   /* patch PLANREQ-E: 📋 Duplicate */
     else return J(400, { error: 'Unknown action.' }, C);
-    return r.code ? J(r.code, { error: r.error }, C) : J(200, r, C);
+    return r.code ? J(r.code, Object.assign({ error: r.error }, r.duplicate ? { duplicate: true, existingId: r.existingId, existingTitle: r.existingTitle } : {}), C) : J(200, r, C);   /* patch BSFILL: + the job it duplicates */
   } catch (e) {
     return J(e.status || 502, { error: e.status ? e.message : 'The bid portal could not be reached: ' + s(e && e.message) }, C);
   }
