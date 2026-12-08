@@ -296,6 +296,18 @@ async function fileLead(f, extra){
   const id = L().itemId('website|' + sid);
   const cust = extra.customer === undefined ? await findCustomer(f) : extra.customer;
   const src = extra.source || SOURCE;
+  /* patch SPAM2 (owner 12/8: "We shouldn't see these leads ever, you should be screening these leads so we don't see them"): every
+     source that files a lead here (Google LSA, CallRail, the marketing forms, claims@ …) is screened BEFORE the Lead Inbox item is
+     written and before anyone is told — a pitch / job seeker / sub waits in Leads → 🧹 Sales & spam with the reason ("Actually a lead"
+     files it then, with the normal alerts). Skipped: a path that screened it already (extra.screened), a "not spam" re-file, an existing
+     customer, a portal / referral member, sign-ups. A screen that fails files the lead (a real customer is never dropped). */
+  const ex0s = extra.leadExtra || {};
+  if (!extra.screened && ex0s.notSpam !== true && !cust && !extra.partner && !/^(careers|referral|partner|magnet)$/.test(s(f.type)) && env('SPAM2_FILE_OFF') !== '1'
+    && !/^(Customer referral|Portal request|Referral\b|Warranty|Seasonal)/i.test(src) && !ex0s.referralProgram) {
+    let sg = '';
+    try { sg = await require('./_lib/salesguard.js').def().screenLead(f, { via: 'lead', refile: { f: Object.assign({}, f, { token: '', turnstile: '', resume: null }), extra: Object.assign({}, extra, { screened: true }) } }); } catch (e) { sg = ''; }
+    if (sg) return { id: '', rec: null, action: 'screened', screened: sg, customer: null };
+  }
   const notes = [T.label + ' — ' + (extra.how || 'from the website form') + ', ' + at.slice(0, 16).replace('T', ' ') + ' UTC.'].concat(details(f));
   if (cust) notes.push('EXISTING CUSTOMER (same ' + cust.by + ')' + (cust.job ? ': ' + cust.job + (cust.pm ? ' — PM ' + cust.pm : '') : cust.client ? ': ' + cust.client : '') + '.');
   arr(extra.notes).forEach(n => notes.push(n));
@@ -623,7 +635,7 @@ exports.handler = async function(event){
       if (f.smsJob && ph10.length === 10) smsPatch.smsConsent = { status: 'yes', at: smsAt, via: 'intake', phone: ph10 };
       if (f.smsOffers && ph10.length === 10) smsPatch.smsMarketing = { status: 'yes', at: smsAt, via: 'intake', phone: ph10 };
       notes.push('Texts: job texts ' + (smsPatch.smsConsent ? 'YES (ticked on the roof-price form)' : 'not agreed') + '; offers ' + (smsPatch.smsMarketing ? 'YES (ticked)' : 'not agreed') + '.');
-      const lead = await fileLead(f, Object.assign({}, refExtra, { roofQuote: rq, notes: notes.concat(refExtra.notes || []), patch: smsPatch }));
+      const lead = await fileLead(f, Object.assign({}, refExtra, { roofQuote: rq, notes: notes.concat(refExtra.notes || []), patch: smsPatch, screened: true }));   /* patch SPAM2: screened above (screenForm) */
       try { const SC = require('./_lib/smsconsent.js'); if (smsPatch.smsConsent) await SC.record(smsPatch.smsConsent, [f.phone]); if (smsPatch.smsMarketing) await SC.record(smsPatch.smsMarketing, [f.phone], 'marketing'); } catch (e) {}
       await refNote(lead);
       await Promise.all([alertLead(lead.rec), autoReply(f, lead.id, { priceText })]);
@@ -647,7 +659,7 @@ exports.handler = async function(event){
       return J(event, 200, { ok: true, received: true, kind: 'magnet', leadId: g.id, file: GUIDES[f.guide] || GUIDES.storm, message: 'Thank you! Your guide is downloading now. You will also get GrayCo News — unsubscribe any time.' });
     }
     let partner = null; if (f.attrib && f.attrib.ref) { try { partner = await require('./_lib/mkt2.js').partnerFor(f.attrib.ref); } catch (e) {} }   /* patch MKT2 */
-    const lead = await fileLead(f, partner ? Object.assign({}, refExtra, { partner: partner }) : refExtra);
+    const lead = await fileLead(f, Object.assign({}, refExtra, partner ? { partner: partner } : {}, { screened: true }));   /* patch SPAM2: screened above (screenForm) */
     await refNote(lead);
     if (lead.action === 'added') await Promise.all([alertLead(lead.rec), autoReply(f, lead.id)]);
     return J(event, 200, { ok: true, received: true, kind: 'lead', leadId: lead.id, existingCustomer: !!lead.customer, duplicate: lead.action !== 'added',
@@ -794,7 +806,7 @@ exports.fromEmail = async function(mail){
   }
   if (f.type === 'roofprice') f.type = 'estimate';
   const sid = crypto.createHash('sha256').update('leads@|' + (s(mail.messageId) || s(mail.id) || (low(f.email) + '|' + f.phone + '|' + s(mail.subject) + '|' + s(mail.date)))).digest('hex').slice(0, 24);
-  const r = await fileLead(f, { sid, source: lsa ? 'Google LSA' : MAIL_SOURCE, leadExtra: lsa ? Object.assign({ mkSource: 'Google Ads', leadSource: 'Google LSA', lsaCheck: 'pending', lsaLink: lsaLinkOf(s(mail.html) + ' ' + text) }, lsaMore, /phone (call|lead)|call lead|called (you|your business)|missed (a )?call|new call|answered call/i.test(s(mail.subject) + ' ' + text.slice(0, 2000)) ? { lsaCall: true } : {}) : undefined   /* LSACALL: Google's "phone lead" e-mail */ /* LSACHECK */, how: 'from an e-mail to leads@grayco-cs.com' + (s(mail.subject) ? ' ("' + clip(mail.subject, 80) + '")' : ''), notes: mail.rawRef ? ['The e-mail is kept on the lead (Lead Inbox).'] : [] });
+  const r = await fileLead(f, { sid, screened: true /* patch SPAM2: screenForm above */, source: lsa ? 'Google LSA' : MAIL_SOURCE, leadExtra: lsa ? Object.assign({ mkSource: 'Google Ads', leadSource: 'Google LSA', lsaCheck: 'pending', lsaLink: lsaLinkOf(s(mail.html) + ' ' + text) }, lsaMore, /phone (call|lead)|call lead|called (you|your business)|missed (a )?call|new call|answered call/i.test(s(mail.subject) + ' ' + text.slice(0, 2000)) ? { lsaCall: true } : {}) : undefined   /* LSACALL: Google's "phone lead" e-mail */ /* LSACHECK */, how: 'from an e-mail to leads@grayco-cs.com' + (s(mail.subject) ? ' ("' + clip(mail.subject, 80) + '")' : ''), notes: mail.rawRef ? ['The e-mail is kept on the lead (Lead Inbox).'] : [] });
   const alerts = r.action === 'added' ? await alertLead(r.rec) : { skipped: r.action };
   return { ok: true, lead: r.id, action: r.action, alerts, type: f.type };
 };

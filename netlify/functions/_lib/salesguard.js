@@ -54,7 +54,22 @@ var SG_STRONG = [
   ['"interested in the offer"', /\binterested\s+in\s+(the|my|our|this)\s+(offer|deal|program|proposal)\b|\b(the|my|our)\s+offer\s+(i|we)\s+(sent|mentioned|made)\b/i],
   ['"set it up for free / test it out"', /\bset\s+(it|this|that|everything|you|it\s+all)\s+up\s+(for\s+)?(free|at\s+no\s+(cost|charge))\b|\b(test|try)\s+it\s+out\b|\bfree\s+(setup|set[\s-]up|onboarding|trial)\b/i],
   ['staffing / recruiting', /\b(staffing|recruiting|recruitment)\s+(agency|agencies|firm|company|services|solutions)\b|\btemp(orary)?\s+(labor|workers|staff)\s+(for|to)\s+your\b/i],
-  ['customer financing program', /\b(offer|provide)\s+(your\s+)?(customers|clients|homeowners)\s+financing\b|\b(customer|consumer|homeowner|contractor)\s+financing\s+(program|platform|solution|partner)s?\b/i]
+  ['customer financing program', /\b(offer|provide)\s+(your\s+)?(customers|clients|homeowners)\s+financing\b|\b(customer|consumer|homeowner|contractor)\s+financing\s+(program|platform|solution|partner)s?\b/i],
+  /* patch SPAM2 (owner 12/8, a website "Free estimate" that was a $49.99-a-month website offer: "We shouldn't see these leads ever, you
+     should be screening these leads so we don't see them") — someone offering a service TO GrayCo, not asking for work at a property */
+  ['monthly price offer ("$49 a month")', /\$\s?\d[\d,]*(\.\d{1,2})?\s*(\/\s*(mo|mon|month)\b|(a|per|each|every|\/)\s*month\b|monthly\b|a\s+mo\b)|\b(just|only)\s+\$\s?\d[\d,]*(\.\d{1,2})?\s+(a|per)\s+(month|week)\b/i],
+  ['website companies / packages', /\bwebsite\s+(compan(y|ies)|agenc(y|ies)|firms?|builders?|packages?|plans?|hosting|services|guys)\b|\bmost\s+[\w\s-]{0,30}\b(companies|agencies|firms|guys)\s+(will\s+|would\s+)?(charge|pitch|ask|want)\b/i],
+  ['"reply YES"', /\b(reply|respond|text|answer)\s+(back\s+)?(with\s+)?["'“‘]\s*(yes|y|interested)\s*["'”’]|\b(reply|respond|text)\s+(back\s+)?yes\s+(to\s+(get|start|claim|this|me|us|[\w.+-]+@)|and\s+(we|i)\b|if\s+(you\x27re|you\s+are)\s+interested)/i],
+  ['"we\x27ll build it" (a website / app for you)', /\btell\s+(us|me)\s+to\s+(build|start|set\s+it\s+up|go\s+ahead)\b|\b(build|design|launch|redo|rebuild|create|make)\s+(you\s+)?(a\s+|your\s+|the\s+)?(new\s+|custom\s+|modern\s+|professional\s+|mobile[\s-]friendly\s+)?(website|web\s*site|landing\s+page|mobile\s+app|online\s+store)\b/i],
+  ['app / software / answering service pitch', /\b(our|my)\s+(app|software|platform|tool|crm|system|service)\s+(helps?|lets?|can\s+help|will\s+help|automatically|handles?)\b|\bcrm\s+(for|built\s+for|made\s+for)\s+(contractors|roofers|construction)\b|\banswering\s+service\b|\bnever\s+miss\s+(another\s+|a\s+)?(call|lead|customer|job)s?\b/i],
+  ['loan / credit / card-rate offer', /\bequipment\s+(financing|loans?|leasing)\b|\bcash\s+advance\b|\bline\s+of\s+credit\s+(up\s+to|of)\b|\b(approved|qualify|qualified)\s+for\s+(up\s+to\s+)?\$\s?\d|\b(lower|cut|reduce|slash)\s+(your\s+)?(credit\s+card\s+|card\s+|processing\s+|merchant\s+)?(rates|fees|processing\s+costs)\b|\bcredit\s+card\s+(rates|fees)\b|\bloan\s+offer\b/i],
+  ['staffing / offshore team', /\b(offshore|overseas|remote)\s+(team|staff|workers|assistants?|talent)\b|\bdedicated\s+(virtual\s+)?(assistants?|team\s+members?)\b|\bhire\s+(a|an|your\s+own)\s+(virtual|remote)\b/i],
+  ['guest post / backlinks', /\bguest\s+posts?\b|\bback[\s-]?links?\b|\bsponsored\s+(posts?|articles?|content)\b|\blink\s+(building|insertion|exchange)\b|\bdomain\s+authority\b/i],
+  ['domain / listing renewal notice', /\bdomain\s+(name\s+)?(registration|renewal|expir\w*|services?)\b|\bdomain\s+(is\s+)?(about\s+to\s+|going\s+to\s+)?expir\w*|\b(business\s+)?(directory|listing)\s+(renewal|registration|subscription|expir\w*)\b|\bfinal\s+notice\b[^.]{0,60}\b(domain|listing|directory)\b/i],
+  ['leads for sale', /\b(exclusive|qualified|pre[\s-]?qualified|verified|shared|ready[\s-]to[\s-]buy)\s+(roofing\s+|construction\s+|contractor\s+|home\s*owner\s+|remodel(ing)?\s+|insurance\s+|storm\s+)?(leads|appointments)\b|\bsell(ing)?\s+(you\s+)?(roofing\s+|construction\s+)?leads\b/i],
+  ['price per lead', /\$\s?\d[\d,]*(\.\d{1,2})?\s*(per|a|each|\/)\s*(lead|appointment)\b|\b(per|each)\s+(lead|appointment)\b/i],
+  ['pitch opener: "I noticed your website / you\x27re not ranking"', /\bi\s+(noticed|saw|see)\s+(that\s+)?(you\s+(are|\x27re)\s+not|you\s+aren\x27t|your\s+(website|site|web\s*site|google|listing|online|business\s+(isn\x27t|is\s+not)))/i],
+  ['ads / review management', /\b(manage|run|set\s+up|launch|handle)\s+(your\s+)?(google|facebook|meta|instagram|ppc|online|social(\s+media)?)\s+ads\b|\b(google|facebook|meta)\s+ads\s+(management|manager|campaigns?\s+for\s+you|expert)\b|\breputation\s+management\b|\bmore\s+(5|five)[\s-]star\s+reviews\b/i]
 ];
 var SG_WEAK = [
   ['"can we connect"', /\b(can|could|may)\s+we\s+connect\b|\blet\x27?s\s+connect\b|\bhappy\s+to\s+connect\b/i],
@@ -70,8 +85,18 @@ var SG_WEAK = [
   ['"share my findings / show you how I can help"', /\bshare\s+(my|our|the)\s+(findings|ideas|thoughts|audit|report|analysis)\b|\bshow\s+you\s+how\s+(i|we)\s+(can|could)\s+help\b|\bget\s+you\s+(results|more)\b|\bturn\s+things\s+around\b|\bpresent\s+your\s+brand\b/i],
   /* patch SUBPITCH */
   ['chaser: "checking in one more time"', /\bjust\s+(checking|following)\s+(in|up)\s+(one\s+(more|last|final)\s+time|again\s+to\s+see\s+if\s+you)\b|\bone\s+(more|last|final)\s+(time|follow[\s-]?up)\b[^.]{0,40}\b(interested|offer)\b/i],
-  ['"close more projects / decide if you…"', /\bclose\s+(a\s+few|more|some)\s+(projects|deals|jobs|sales)\b|\bdecide\s+if\s+(you|it)\b/i]
+  ['"close more projects / decide if you…"', /\bclose\s+(a\s+few|more|some)\s+(projects|deals|jobs|sales)\b|\bdecide\s+if\s+(you|it)\b/i],
+  /* patch SPAM2 */
+  ['"no obligation / cancel anytime"', /\bno[\s-]+obligation\b|\bno\s+strings\s+attached\b|\bcancel\s+any\s*time\b|\bno\s+(setup|set[\s-]up|upfront)\s+fees?\b/i],
+  ['"are you the owner?"', /\b(are\s+you|is\s+this)\s+the\s+(business\s+)?owner\b|\b(speak|talk)\s+(with|to)\s+the\s+(business\s+)?owner\b|\bwho\s+(handles|is\s+in\s+charge\s+of)\s+(your\s+)?(marketing|website|advertising|payroll|hiring)\b/i],
+  ['offers us a service ("we offer / we sell")', /\b(we|i)\s+(offer|provide|sell|specialize\s+in)\b|\b(we|i)\s+can\s+get\s+you\s+(to|on|ranked|more|results|listed)\b/i],
+  ['"prices start at / renew now"', /\bprices?\s+start(ing)?\s+at\b|\bstarting\s+at\s+(just\s+|only\s+)?\$|\brenew\s+(now|today)\b|\bact\s+now\b|\bfraction\s+of\s+the\s+cost\b/i],
+  ['"I can help you get / grow…"', /\b(i|we)\s+(can|could|will|\x27ll)\s+help\s+(you|your\s+(business|company|team))\s+(get|grow|scale|win|land|book|save|increase|stand\s+out)\b|\bhelp\s+(you\s+)?(grow|scale)\s+your\s+(business|company)\b/i]
 ];
+/* patch SPAM2: a job seeker (not a customer; never a lead) — "are you hiring", "looking for a job", "my résumé" */
+var SG_JOB = /\b(are\s+you|you\s+guys|y\x27?all)\s+(currently\s+|still\s+)?hiring\b|\b(any|have\s+any)\s+(job\s+)?(openings|positions\s+(open|available))\b|\blooking\s+for\s+(a\s+)?(job|employment|full[\s-]time\s+work|part[\s-]time\s+work)\b|\b(my|attached\s+(is\s+)?my)\s+(resume|résumé|cv)\b|\bapply\s+for\s+(a|the|any)\s+(job|position|opening)\b|\bbuscando\s+trabajo\b|\b(need|want)\s+(a\s+)?job\b/i;
+/* a property of their own, in their own words: never a job seeker */
+var SG_MINE = /\bmy\s+(house|home|roof|property|ceiling|basement|kitchen|bathroom|attic|garage|building|business\s+roof)\b|\b(mi\s+casa|mi\s+techo)\b/i;
 /* a customer's own need (water, a leak, the roof, a claim, an estimate, my house …): a pitch must be much clearer then */
 var SG_NEED = /\b(water|leak(s|ing|ed)?|roof(s|ing)?|storm|hail|wind\s+damage|tree|fire|smoke|flood(ed|ing)?|pipe|burst|mou?ld|insurance|claim|adjuster|estimate|inspection|repair|damage|ceiling|gutters?|siding|shingles?|project|bids?|renovat\w*|remodel\w*|building|sq\s*ft|square\s+feet)\b|\bmy\s+(house|home|roof|property|ceiling|basement|kitchen|bathroom|attic|garage)\b/i;
 /* an adjuster / a carrier / a claim: never a pitch on its own */
@@ -84,22 +109,35 @@ var SG_ENV_NOT = /\b(mosquito|pest|weed|noise|tax|nuisance|odou?r|dust|rodent|ve
 var SG_DOMAIN = /(seo|market|leads?|digital|media|growth|agency|funding|capital|ventures|outreach|automation)[\w-]*\.[a-z]{2,}$/i;
 function sgStr(v){ return v == null ? '' : String(v); }
 /* → '' (not sales) or the reasons, e.g. "AI agent / AI receptionist; SEO (score 9)" */
-function sgWhy(text, sender){
-  var t = sgStr(text), snd = sender && typeof sender === 'object' ? sender : { email: sgStr(sender) };
-  if (!t.replace(/\s+/g, '')) return '';
-  if (SG_ENV.test(t.replace(SG_ENV_NOT, ' '))) return '';   /* patch LEADBOTH: abatement / mold work is kept */
-  for (var tq = 0; tq < SG_TEMPLATE.length; tq++) if (SG_TEMPLATE[tq][1].test(t)) return SG_TEMPLATE[tq][0] + ' (score 9)';   /* patch PITCH2 */
+/* patch SPAM2: the score itself → { hit, unsure, score, strong, need, why } — unsure: not a pitch by the rules, but close enough that the AI
+   helper is asked (server only; the page just shows the rules' answer) */
+function sgScore(text, sender){
+  var t = sgStr(text), snd = sender && typeof sender === 'object' ? sender : { email: sgStr(sender) }, none = { hit: false, unsure: false, score: 0, strong: 0, need: false, why: '' };
+  if (!t.replace(/\s+/g, '')) return none;
+  if (SG_ENV.test(t.replace(SG_ENV_NOT, ' '))) return none;   /* patch LEADBOTH: abatement / mold work is kept */
+  for (var tq = 0; tq < SG_TEMPLATE.length; tq++) if (SG_TEMPLATE[tq][1].test(t)) return { hit: true, unsure: false, score: 9, strong: 3, need: false, why: SG_TEMPLATE[tq][0] + ' (score 9)' };   /* patch PITCH2 */
   var why = [], score = 0, strong = 0, i;
   for (i = 0; i < SG_STRONG.length; i++) if (SG_STRONG[i][1].test(t)) { why.push(SG_STRONG[i][0]); score += 3; strong++; }
   for (i = 0; i < SG_WEAK.length; i++) if (SG_WEAK[i][1].test(t)) { why.push(SG_WEAK[i][0]); score += 1; }
   var em = sgStr(snd.email).toLowerCase(), dom = em.indexOf('@') > 0 ? em.slice(em.indexOf('@') + 1) : '';
   if (dom && SG_DOMAIN.test(dom)) { why.push('sales-sounding e-mail domain'); score += 1; }
   if (sgStr(snd.company) && SG_WEAK[1][1].test(t)) score += 1;   /* a company typed on a homeowner form + "I'm X from Y" */
+  /* patch SPAM2: "reply to <another address>" — the message asks for answers at an e-mail that is not the sender's own */
+  var mails = t.match(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g) || [], other = false;
+  for (i = 0; i < mails.length; i++) { var md = mails[i].toLowerCase().slice(mails[i].indexOf('@') + 1); if (md !== dom && !/(^|\.)grayco-cs\.com$/.test(md)) other = true; }
+  if (other && /\b(reply|respond|write|e-?mail|contact|reach)\b/i.test(t)) { why.push('asks for replies at another e-mail'); score += 1; }
   if (SG_TRUST.test(t)) score -= 3;
   var need = SG_NEED.test(t.replace(/grayco\s+construction(\s+services)?/ig, ' '));
+  /* patch SPAM2: no property address and no work of their own named (a form with an address field left empty) */
+  if (snd.address === '' && !need && score > 0) { why.push('no property address or work named'); score += 1; }
   var hit = need ? (strong >= 1 && score >= 6) : (score >= 4 && (strong >= 1 || score >= 5));
-  return hit ? why.join('; ') + ' (score ' + score + ')' : '';
+  var unsure = !hit && (need ? (strong >= 1 && score >= 3) : (strong >= 1 || score >= 2));
+  return { hit: hit, unsure: unsure, score: score, strong: strong, need: need, why: why.length ? why.join('; ') + ' (score ' + score + ')' : '' };
 }
+function sgWhy(text, sender){ var r = sgScore(text, sender); return r.hit ? r.why : ''; }
+/* patch SPAM2: '' or why it is someone looking for a job (never when they name a property of their own) */
+function sgJobWhy(text){ var t = sgStr(text); if (!t || SG_MINE.test(t) || SG_TRUST.test(t) || SG_BIDINV_J.test(t)) return ''; var m = t.match(SG_JOB); return m ? 'job seeker ("' + m[0].replace(/\s+/g, ' ').slice(0, 40) + '")' : ''; }
+var SG_BIDINV_J = /\binvit\w*\s+(you\s+)?(to\s+)?bid\b|\bbid\s+invit\w*|\brequest\s+for\s+(proposals?|quotes?|bids?)\b/i;
 function sgIsSales(text, sender){ return !!sgWhy(text, sender); }
 /* patch SUBPITCH (owner 11/19: a steel sub's "if you have any steel jobs coming up, we'd be glad to help" came as a NEW LEAD text):
    a sub / supplier looking for work is WANTED but is no customer lead — it goes to Leads → 🤝 Subs & suppliers (CRM only:
@@ -131,6 +169,7 @@ function sgClass(text, sender){
     if (sub) return { kind: 'sub', why: sub };
   }
   var w = sgWhy(t, sender);
+  if (!w) { var jw = sgJobWhy(t); if (jw) return { kind: 'job', why: jw }; }   /* patch SPAM2 */
   return { kind: w ? 'sales' : '', why: w };
 }
 /* patch SPAMGIB — a bot's random-letter form (owner 11/02, a 10:45 AM "NEW LEAD: IOwirBRUMGvsiaemuM … aElwvnTekCEguDEsBXoSmdl
@@ -264,6 +303,47 @@ function cleanStore(v){
 }
 const BID_KIND = /commercial|government|bid/i;
 
+/* ── patch SPAM2: the uncertain middle band → the AI helper (_lib/ai.js ask), one short question:
+   a customer asking for construction / restoration / environmental work, someone SELLING to GrayCo, a job seeker, or a sub / supplier?
+   Only "selling" (or "job seeker" / "sub / supplier") with HIGH confidence takes it off the leads; anything else stays a normal lead —
+   a real customer is never dropped. No ANTHROPIC_API_KEY (or SPAM2_AI_OFF=1) → the rules alone. Answers are remembered per text
+   (one call per message, even when two paths ask). ── */
+const AI_TOOL = { name: 'lead_screen', description: 'How to treat one inbound message sent to a construction company.',
+  input_schema: { type: 'object', properties: {
+    kind: { type: 'string', enum: ['customer', 'selling', 'job_seeker', 'sub_supplier', 'other'], description: 'customer = asks GrayCo for construction / roofing / restoration / environmental work or a bid; selling = offers GrayCo a product or service (marketing, website, software, leads, financing, staffing …); job_seeker = wants a job at GrayCo; sub_supplier = a trade sub / supplier asking to bid on or work on GrayCo projects' },
+    confidence: { type: 'string', enum: ['high', 'medium', 'low'] },
+    reason: { type: 'string', description: 'One short sentence.' } }, required: ['kind', 'confidence', 'reason'] } };
+const AI_SYS = 'You screen messages that arrive through the website form, e-mail, texts and calls of a construction, roofing, restoration and environmental company. Decide who wrote it. When in doubt, answer customer with low confidence: a real customer must never be screened out. Call the lead_screen tool.';
+const AI_MEMO = new Map();
+function aiOn(){ if (s(process.env.SPAM2_AI_OFF) === '1') return false; if (typeof module.exports._ai === 'function') return true; try { return require('./ai.js').ready(); } catch (e) { return false; } }
+async function aiJudge(text, sender){
+  const t = clip(text, 2500); if (!t || !aiOn()) return null;
+  const k = crypto.createHash('sha256').update(t).digest('hex').slice(0, 24);
+  if (AI_MEMO.has(k)) { const m = AI_MEMO.get(k); if (!m.none) return m; if (Date.now() - m.at < 600000) return null; }   /* no answer (slow / down): not asked again for 10 minutes — one wait per message */
+  const ask = typeof module.exports._ai === 'function' ? module.exports._ai : require('./ai.js').ask;
+  let r = null;
+  /* a hard 6-second limit of its own (a website form must answer in time): no answer → no verdict → a normal lead */
+  const lim = Math.max(500, parseInt(s(process.env.SPAM2_AI_MS) || '6000', 10) || 6000); let tm = null;
+  try { r = await Promise.race([ask({ system: AI_SYS, tool: AI_TOOL, maxTokens: 400, timeoutMs: lim, effort: 'low',
+    content: [{ type: 'text', text: 'Sender e-mail domain: ' + (domainOf(obj(sender).email) || 'none') + '\nThe message (between the lines):\n-----\n' + t + '\n-----\nWho wrote it? Use the lead_screen tool.' }] }),
+    new Promise(res => { tm = setTimeout(() => res(null), lim); })]); } catch (e) { r = null; } finally { if (tm) clearTimeout(tm); }
+  const o = r && r.ok ? obj(r.out) : null;
+  const v = o && /^(customer|selling|job_seeker|sub_supplier|other)$/.test(s(o.kind)) ? { kind: s(o.kind), confidence: low(o.confidence), reason: clip(o.reason, 200) } : null;
+  AI_MEMO.set(k, v || { none: true, at: Date.now() }); if (AI_MEMO.size > 500) AI_MEMO.delete(AI_MEMO.keys().next().value);
+  return v;
+}
+/* the rules, then (only when unsure) the AI helper → { kind: 'sales' | 'sub' | 'job' | '', why, ai? } */
+async function judge(text, sender, o){
+  const c = sgClass(text, sender); if (c.kind) return c;
+  const sc = sgScore(text, sender); if (!sc.unsure || (o && o.ai === false)) return c;   /* ai: false — a live call (no waiting on the AI) */
+  const v = await aiJudge(text, sender); if (!v || v.confidence !== 'high') return c;
+  const tail = ' — ' + (v.reason || 'no reason given') + (sc.why ? ' [rules: ' + sc.why + ']' : '');
+  if (v.kind === 'selling') return { kind: 'sales', why: 'AI check: selling to us' + tail, ai: v };
+  if (v.kind === 'job_seeker') return { kind: 'job', why: 'job seeker (AI check)' + tail, ai: v };
+  if (v.kind === 'sub_supplier') return { kind: 'sub', why: 'AI check: a sub / supplier' + tail, ai: v };
+  return c;
+}
+
 /* the storage side: d = { kvGet, kvCas, now } (defaults: the lead inbox table through bid-inbox.js) */
 function make(d){
   d = d || {};
@@ -311,13 +391,15 @@ function make(d){
     if (allowed(await blockList(), who)) return '';
     let why = s(x.why), kind = s(x.kind);
     if (!why && x.bot !== false) { why = sgBotWhy({ name: x.name, message: x.text, email: who.email }); if (why) kind = 'bot'; }   /* patch SPAMGIB: a bot's random letters */
-    if (!why) { const c = sgClass(x.text, { email: who.email, company: x.company }); why = c.why; kind = c.kind; }
+    if (!why) { const c = await judge(x.text, { email: who.email, company: x.company, address: x.address }, { ai: x.ai }); why = c.why; kind = c.kind; }   /* patch SPAM2: + the AI helper when unsure */
     if (!why) return '';
     if (!kind) kind = why === SG_BOT_WHY ? 'bot' : 'sales';
+    if (kind === 'job' && !/^job seeker/.test(why)) why = 'job seeker: ' + why;   /* patch SPAM2 */
     const id = 'SG-' + crypto.createHash('sha256').update([x.via, who.phone, who.email, s(x.id), s(x.text).slice(0, 400)].join('|')).digest('hex').slice(0, 16);
     const item = { id, at: iso(), via: s(x.via) || 'lead', kind, why: clip(why, 300), phone: who.phone, email: who.email, name: clip(x.name, 80), company: clip(x.company, 80), text: clip(x.text, 3000),
       page: clip(x.page, 200), leadId: s(x.leadId), refile: x.refile || null, status: kind === 'sub' ? 'sub' : 'held' };
-    if (kind === 'sales') item.hidden = true;
+    if (kind === 'sales' || kind === 'job') item.hidden = true;   /* patch SPAM2: a job seeker is kept the same way (the count + the 🔒 list) */
+    if (x.later) item.later = s(x.later);
     await record({ decision: kind === 'sub' ? 'sub' : 'sales', via: item.via, phone: item.phone, email: item.email, why, id, text: x.text }, item);
     return kind === 'sub' ? 'sub / supplier: ' + why : why;
   }
@@ -331,7 +413,8 @@ function make(d){
     const text = [f.message, f.company && f.type !== 'commercial' ? 'Company: ' + f.company : ''].filter(Boolean).join('\n');
     /* patch SPAMGIB: random letters in the name / message / location / company → held as a bot, never a lead */
     const bot = sgBotWhy({ name: f.name, message: f.message, location: [f.address, f.city, f.state].filter(Boolean).join(', '), company: f.company, email: f.email || o.from });
-    return hold({ via: o.via, phone: f.phone, email: f.email || o.from, name: f.name, company: f.company, text, page: f.page, refile: o.refile || null, why: bot, bot: false });
+    return hold({ via: o.via, phone: f.phone, email: f.email || o.from, name: f.name, company: f.company, text, page: f.page, refile: o.refile || null, why: bot, bot: false,
+      address: /^(estimate|storm|roofprice)$/.test(s(f.type)) ? [f.address, f.city, f.zip].map(s).join('') : undefined });   /* patch SPAM2: a homeowner form with no address */
   }
   /* a text, or what a caller said: → '' or the reason */
   async function screenText(x){
@@ -355,18 +438,31 @@ function make(d){
       const bot = sgBotWhy({ name: who.name, message: ownText(it), location: [it.address, it.city, it.state].map(s).filter(Boolean).join(', '), company: who.company, email: who.email });
       const le2 = obj(it.leadExtra), board = /bids@|bid\s*board|planhub|buildingconnected|isqft/i.test(s(it.source)) || !!(s(it.gc) || s(it.bidRole || le2.bidRole) || s(it.bidDue) || s(it.origin) === 'watch');
       if (!bot && board) continue;   /* a bid invitation is never a pitch */
-      const c = bot ? { kind: 'bot', why: bot } : sgClass(ownText(it), who), w = c.why;   /* patch SUBPITCH: a sub / supplier → 🤝 Subs & suppliers */
+      const c = bot ? { kind: 'bot', why: bot } : await judge(ownText(it), who), w = c.why;   /* patch SUBPITCH: a sub / supplier → 🤝 Subs & suppliers; patch SPAM2: + the AI helper when unsure */
       /* patch SUBSEEK (owner 11/19: a drafting sub's "if you have any steel jobs coming up, we'd be glad to help" sent as the website's
          "Commercial bid inquiry" went to the estimator and his speed-to-lead texts): a commercial / government inquiry is no sales pitch,
          but a sub / supplier looking for work is still one, whichever form or source it came through */
       if (!bot && BID_KIND.test(s(it.type || it.leadKind)) && c.kind !== 'sub') continue;
       if (!w) continue;
-      const tag = bot ? bot : (c.kind === 'sub' ? 'sub / supplier: ' : 'sales: ') + w;
+      const tag = bot ? bot : (c.kind === 'sub' ? 'sub / supplier: ' : c.kind === 'job' ? '' : 'sales: ') + w;
       await hold({ via: 'lead', phone: who.phone, email: who.email, name: who.name, company: who.company, text: ownText(it), leadId: s(it.id), why: w, kind: c.kind });
       drop.push(s(it.id)); why[s(it.id)] = tag;
       if (o.inboxKey) { try { await kvCas(o.inboxKey, v => { const l = arr(v), x = l.find(y => y && s(y.id) === s(it.id)); if (!x || x.status === 'dismissed') return undefined; x.status = 'dismissed'; x.dismissedBy = 'Sales & spam filter'; x.dismissReason = clip(tag, 200); x.updatedAt = iso(); return l; }); } catch (e) {} }
     }
     return { drop, why };
+  }
+  /* patch SPAM2: website-intake fileLead asks this BEFORE a Lead Inbox item is written (every source that files a lead: Google LSA,
+     CallRail, the marketing forms, claims@ …): '' (file it) or why it was kept in 🧹 Sales & spam instead */
+  async function screenLead(f, o){
+    f = obj(f); o = obj(o);
+    const who = { phone: f.phone, email: f.email };
+    const b = await blocked(who, { via: o.via || 'lead', text: f.message }); if (b) return b;
+    const text = [f.message, f.company && f.type !== 'commercial' ? 'Company: ' + f.company : ''].filter(Boolean).join('\n');
+    if (!s(text)) return '';
+    const bot = sgBotWhy({ name: f.name, message: f.message, location: [f.address, f.city, f.state].filter(Boolean).join(', '), company: f.company, email: f.email });
+    const c = bot ? { kind: 'bot', why: bot } : await judge(text, { email: low(f.email), company: f.company });
+    if (!c.kind) return '';
+    return hold({ via: o.via || 'lead', phone: f.phone, email: f.email, name: f.name, company: f.company, text, page: f.page, refile: o.refile || null, why: c.why, kind: c.kind, bot: false });
   }
   /* ── the admin side (salesblock.js) ── */
   async function store(){ let v = null; try { v = await kvGet(SKEY); } catch (e) {} return cleanStore(v); }
@@ -401,7 +497,7 @@ function make(d){
     if (item) await record({ decision: status === 'lead' ? 'not-spam' : status, via: 'crm', phone: item.phone, email: item.email, id: item.id, why: status + ' by ' + low(by) });
     return item;
   }
-  return { blockList, blocked, hold, record, screenForm, screenText, screenLeads, store, block, unblock, allow, setStatus };
+  return { blockList, blocked, hold, record, screenForm, screenText, screenLeads, screenLead, judge, store, block, unblock, allow, setStatus };
 }
 let DEF = null;
 function def(){ return DEF || (DEF = make()); }
@@ -412,5 +508,6 @@ module.exports = {
   cleanBlock, blockedBy, allowed, cleanStore, blockLink, sig, sigOk, make, def, BKEY, SKEY, _reset,
   RULES: { SG_STRONG, SG_WEAK, SG_NEED, SG_TRUST, SG_DOMAIN, SG_SUB, SG_BIDINV },
   classify: sgClass, subWhy: sgSubWhy,   /* patch SUBPITCH */
-  botWhy: sgBotWhy, BOT_WHY: SG_BOT_WHY   /* patch SPAMGIB */
+  botWhy: sgBotWhy, BOT_WHY: SG_BOT_WHY,   /* patch SPAMGIB */
+  score: sgScore, jobWhy: sgJobWhy, judge, aiJudge, _aiMemo: AI_MEMO   /* patch SPAM2 (tests set exports._ai to a fake ask()) */
 };
