@@ -17,6 +17,7 @@
    ========================================================================== */
 'use strict';
 function s(v){ return v == null ? '' : String(v).trim(); }
+function BF(){ return require('./bidform.js'); }
 const HIDE = /\b(solicitations?|invitations?(\s+(to|for)\s+bids?)?|invite\s+to\s+bid|itb|ifb|rfp|rfq|rfb|bid\s*forms?|proposal\s*forms?|forms?\s+of\s+(bid|proposal)|notices?\s+(to|of)\s+(bidders|contractors|bid|solicitation)|notice\s*&\s*documents|bid\s+notices?|advertisement(\s+for\s+bids)?|legal\s+notices?|instructions?\s+to\s+bidders|bid\s+bonds?|bidders?'?\s+(list|registration)|bid\s+tabulations?|bid\s+invite)\b/i;
 const PLANWORD = /\b(plans?|drawings?|sheets?|blueprints?|addend\w*|specs?|specifications?|project\s+manual|scopes?)\b/i;
 const BOARD = /^(government|buildingconnected|bid\s*board)$/i;
@@ -48,7 +49,11 @@ function planSetLink(item){
 }
 function visible(item, kind){
   if (!item || typeof item !== 'object') return false;
-  if (item.vis === 'staff' || String(item.category || '').toLowerCase() === 'bidform') return false;   /* patch PLANPICK: staff-only bid forms never reach a sub */
+  /* patch BIDFORM (owner 12/8: "subs never see bid forms, only scopes, addendums and plans"): a bid form / a file marked staff only is
+     never a sub's — not with an old "Visible to subs" tick either (_lib/bidform.js → /bidform-vis.js). Checked at read time: every job
+     already on the portal is covered with nothing re-posted. An Owner / estimator's "show to subs" (vis 'subs') is the only way back. */
+  if (BF().staffOnly(item, kind)) return false;
+  if (String(item.vis || '').toLowerCase() === 'subs' && kind !== 'link') return true;
   if (kind === 'link') return item.subsVisible !== false && planSetLink(item);   /* patch NOLINKS (owner 11/24): no tick opens a plan room / solicitation link to subs (a 'hidden' tick still hides) */
   if (item.subsVisible === true) return true;
   if (item.subsVisible === false) return false;
