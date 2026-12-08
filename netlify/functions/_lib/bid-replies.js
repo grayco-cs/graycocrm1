@@ -194,16 +194,21 @@ function make(d){
 
   /* ── who is told ── */
   function emailOfName(ctx, name){ const u = ctx.users.find(x => x && low(x.name) === low(name)); return u ? low(u.email) : ''; }
-  /* owner 10/22: "bids@ replies go automatically to the Senior Estimator" — the Senior Estimator ALWAYS (_lib/estimator.js),
-     plus the lead's own estimator / PM when that is someone else */
+  /* patch MYSCOPE (owner 12/8: "Estimator … should only get his jobs he's bidding on"): a reply goes to the lead's OWN estimator /
+     PM / APM — the Senior Estimator too only when the bid is assigned to him (no longer "the Senior Estimator ALWAYS", owner 10/22).
+     A bid nobody is assigned to (held / unsorted) → the owners (Owner 1 / Owner 2 by role) + the office (Leads ⚙ alert list). */
   const OK_EMAIL = /^[^@\s]+@[^@\s]+\.[a-z]{2,}$/;
   async function whoFor(lead, ctx){
     const out = [];
-    try { const e = typeof d.estimatorOf === 'function' ? await d.estimatorOf() : null; if (e && OK_EMAIL.test(low(e.email))) out.push({ name: s(e.name), email: low(e.email), head: true }); } catch (e) {}
     [[s(lead.pm), low(lead.pmEmail)], [s(lead.estimator), low(lead.estimatorEmail)], [s(lead.apm), low(lead.apmEmail)]].forEach(p => {
       const em = p[1] || emailOfName(ctx, p[0]);
       if ((p[0] || p[1]) && OK_EMAIL.test(em) && !out.some(x => x.email === em)) out.push({ name: p[0], email: em });
     });
+    if (!out.length) {   /* MYSCOPE: nobody assigned → owners + office, never the Senior Estimator seat */
+      let own = []; try { own = require('./owners.js').emailsNow(arr(ctx && ctx.users)); } catch (e) {}
+      let off = []; try { if (typeof d.recipients === 'function') off = arr(await d.recipients([])).map(low); } catch (e) {}
+      own.concat(off).map(low).filter(em => OK_EMAIL.test(em)).forEach(em => { if (!out.some(x => x.email === em)) out.push({ name: '', email: em, unassigned: true }); });
+    }
     return out;
   }
   function leadLink(id){ return site() + '/#leads&lead=' + encodeURIComponent(s(id)); }
@@ -293,7 +298,7 @@ function make(d){
     return { ok: true, id, leadId: entry.leadId, bidderId: entry.bidderId, gc: entry.gc, how: hit.how, urgent: entry.urgent, reasons: entry.reasons, dueChange: entry.dueChange, files: files.length, told };
   }
 
-  return { handle, match, classify, context, biddersOf, alertMail, KEY, LABEL };
+  return { handle, match, classify, context, biddersOf, alertMail, whoFor /* MYSCOPE: tests */, KEY, LABEL };
 }
 module.exports = { make, KEY, RULES };
 /* patch LOGOALL (owner 10/23: "should have our logo on it"): every customer / sub / GC e-mail this file sends

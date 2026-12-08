@@ -8,7 +8,7 @@
    Owner 11/12: "on bid portal if I don't have plans have where sub can request plans or more info and it emails and messages the PM or estimator".
    · a sub's 📩 request → ONE e-mail to the job's PM + estimator (staff only — it goes while ⏸ data-entry mode is on), a 💬 Job Messages post
      naming them (notify list → 🔔 For you), a To-Do "📩 <Sub> asked for plans — <job>" with them as assignees
-   · fallbacks: no PM / estimator → the poster → the Senior Estimator → office@
+   · fallbacks: no PM / estimator → the poster → office@ (MYSCOPE: not the Senior Estimator seat)
    · one open request per sub per job; a sub not approved / a job not open to them / a closed job → refused; an admin can't "request"
    · plans added (a 🔗 link via bid-hub op plans, a plan file, 📢 postjob) → the request closes, its To-Do is done, the sub gets a bid-site notice,
      the "Plans are now posted" e-mail is HELD while ⏸ is on and sent on a later look; a request on a job that already had plans is not closed by the sweep

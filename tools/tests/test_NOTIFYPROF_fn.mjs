@@ -192,7 +192,9 @@ const patch = (email, p, who) => SA.savePerson(email, p, who || { email: EM.o1, 
   await patch(EM.est, { text: { bids: true } }, { email: EM.est });
   SMS.length = 0; T += 5 * 60e3;
   await SA.leads([{ id: 'LI-pb2', key: 'LI-pb2', title: 'Fire station roof', source: 'City of Bartlett', type: 'Government', leadKind: 'Government', owner: 'City of Bartlett', bidRole: 'prime', bidDue: '2026-12-11T14:00', contact: {} }], { 'LI-pb2': { id: 'LI-pb2', bidRole: 'prime', source: 'City of Bartlett', origin: 'watch', type: 'Government' } }, () => false);
-  ok(toPh(EST).some(x => /PRIME BID/.test(x.Body)) && !toPh(PAT).length, 'the estimator turns on "Commercial leads / bid invitations" text → he gets the prime bid text too', SMS.map(x => [x.To, x.Body.slice(0, 40)]));
+  /* MYSCOPE (owner 12/8: "Estimator shouldn't get messages for other people's jobs … only his jobs he's bidding on"): a switch no longer
+     adds a company-wide bid he is not on — the Owners assign it; once it is his, the bid's own texts reach him */
+  ok(!toPh(EST).length && toPh(O1).some(x => /PRIME BID/.test(x.Body)) && !toPh(PAT).length, 'the estimator turns on "Commercial leads / bid invitations" text → still no text for a bid he is not on (MYSCOPE); the owners have it', SMS.map(x => [x.To, x.Body.slice(0, 40)]));
 
   console.log('6. approvals routing: today\'s rule by default; the profile moves a queue');
   world(); T = TUE10;

@@ -286,7 +286,11 @@ function make(d){
     const tx = (Array.isArray(texted) ? texted : []).map(low);
     let to = (only ? Array.from(new Set(arr(only).map(low).filter(Boolean))) : (await recipients(extra)).filter(x => x !== 'office@grayco-cs.com')).filter(x => tx.indexOf(x) < 0);   /* LEADROUTE2 (owner 11/9): lead / bid e-mails never go to office@ — the routed estimator / PM gets them */   /* TEXTFIRST */
     let prefDropped = [];
-    if (pk && pk.kind && to.length) { try { const f = await require('./notifyprefs.js').filterMail(to, pk.kind, pk); to = f.keep; prefDropped = f.dropped; } catch (e) {} }   /* NOTIFYPROF */
+    /* MYSCOPE (owner 12/8): an Estimator / PM / field person on the lead-alert list gets only the leads / bids that are theirs — the people
+       this call names (extra / only: the assignee, the co-assignee, the on-call list); never the company-wide copy */
+    const theirs = [].concat(arr(extra), arr(only), arr(pk && pk.theirs)).map(low).filter(Boolean);
+    if (to.length) { try { const f = await require('./notifyprefs.js').filterScope(to, Object.assign({}, pk || {}, { theirs }), pk && pk.kind); to = f.keep; prefDropped = f.dropped; } catch (e) {} }
+    if (pk && pk.kind && to.length) { try { const f = await require('./notifyprefs.js').filterMail(to, pk.kind, Object.assign({}, pk, { theirs })); to = f.keep; prefDropped = prefDropped.concat(f.dropped); } catch (e) {} }   /* NOTIFYPROF */
     if (prefDropped.length && !to.length) return { ok: true, why: 'their notification settings (no e-mail of this kind)', to, pushed: 0, prefDropped };
     if (only && !to.length && tx.length) return { ok: true, why: 'sent by text', to, texted: tx, pushed: 0 };   /* TEXTFIRST: everyone got it by text */
     /* QUIET (owner 11/16: "From 9 [PM] – 6 [AM] only call-outs and emergency notifications go through; all else wait until 7 AM"): a

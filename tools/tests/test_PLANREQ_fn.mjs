@@ -2,7 +2,7 @@
    Owner 11/12: "on bid portal if I don't have plans have where sub can request plans or more info and it emails and messages the PM or estimator".
    · a sub's 📩 request → ONE e-mail to the job's PM + estimator (staff only — it goes while ⏸ data-entry mode is on), a 💬 Job Messages post
      naming them (notify list → 🔔 For you), a To-Do "📩 <Sub> asked for plans — <job>" with them as assignees
-   · fallbacks: no PM / estimator → the poster → the Senior Estimator → office@
+   · fallbacks: no PM / estimator → the poster → office@ (MYSCOPE: never the Senior Estimator seat for a job nobody is on)
    · one open request per sub per job; a sub not approved / a job not open to them / a closed job → refused; an admin can't "request"
    · plans added (a 🔗 link via bid-hub op plans, a plan file, 📢 postjob) → the request closes, its To-Do is done, the sub gets a bid-site notice,
      the "Plans are now posted" e-mail is HELD while ⏸ is on and sent on a later look; a request on a job that already had plans is not closed by the sweep
@@ -120,16 +120,17 @@ await t('only approved subs, only jobs open to them for bids; "Other" needs a no
   await no(() => ask(SUB2, 'j_lead', ['other'], ''), /Write what you need/);
   await no(() => HUBX.requestPlans({ isAdmin: true, email: 'wjohnson@grayco-cs.com', profile: {} }, { jobId: 'j_noplans' }, {}), /for subcontractors/);
 });
-await t('who hears: the CRM lead\'s PM + estimator; no one set → the poster; nobody at all → the Senior Estimator, else the office (To-Do, no e-mail)', async () => {
+await t('who hears: the CRM lead\'s PM + estimator; no one set → the poster; nobody at all → the office (To-Do, no e-mail) — not the Senior Estimator (MYSCOPE)', async () => {
   MAIL.length = 0;
   await ask(SUB, 'j_lead', ['specs'], ''); eq(MAIL[0].to.slice().sort(), ['gestimator@grayco-cs.com', 'lleadpm@grayco-cs.com'], 'lead');
   eq(kvList('gc_job_messages').find(x => x.planReqId === 'j_lead__u_sam').pid, 'L1', 'the lead\'s thread');
   yes(/asked for more info/.test(MAIL[0].subject), 'specs only → "more info": ' + MAIL[0].subject);
   await ask(SUB, 'j_poster', ['plans'], ''); eq(MAIL[1].to, ['wjohnson@grayco-cs.com'], 'poster');
-  await ask(SUB, 'j_nobody', ['plans'], ''); eq(MAIL[2].to, ['gestimator@grayco-cs.com'], 'the Senior Estimator (the one person with the Estimator role)');
+  await ask(SUB, 'j_nobody', ['plans'], ''); eq(MAIL.length, 2, 'nobody on the job → no e-mail to the Senior Estimator (the one person with the Estimator role): the office (MYSCOPE)');
+  yes((kvList('gc_office_tasks') || []).some(x => x.planReqId === 'j_nobody__u_sam' && (x.assignees || []).indexOf('office@grayco-cs.com') > -1), 'the office To-Do (Senior Estimator seat held): ' + JSON.stringify((kvList('gc_office_tasks') || []).map(x => [x.planReqId, x.assignees])));
   eq(kvList('gc_job_messages').find(x => x.planReqId === 'j_nobody__u_sam').pid, 'bidjob:j_nobody', 'no CRM job / lead → the bid job\'s own thread');
   STAFF = STAFF.filter(x => !/estimat/.test(x.profile || '')); KV.users = KV.users.filter(u => u.role !== 'Estimator');
-  await ask(SUB2, 'j_nobody', ['plans'], ''); eq(MAIL.length, 3, 'no estimator at all → the office: its To-Do + 🔔 post, no e-mail (patch OFFICEMAIL)');
+  await ask(SUB2, 'j_nobody', ['plans'], ''); eq(MAIL.length, 2, 'no estimator at all → the office: its To-Do + 🔔 post, no e-mail (patch OFFICEMAIL)');
   yes((kvList('gc_office_tasks') || []).some(x => x.planReqId === 'j_nobody__u_otto' && (x.assignees || []).indexOf('office@grayco-cs.com') > -1), 'the office To-Do: ' + JSON.stringify((kvList('gc_office_tasks') || []).map(x => [x.planReqId, x.assignees])));
   STAFF.push({ email: 'gestimator@grayco-cs.com', name: 'Gus Estimator', role: 'staff', profile: 'estimator', active: true }); KV.users.push({ id: 'U_est', name: 'Gus Estimator', email: 'gestimator@grayco-cs.com', role: 'Estimator', active: true });
 });

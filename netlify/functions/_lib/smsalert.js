@@ -534,6 +534,11 @@ async function notify(o){
   }
   /* LEADWATCH: people found by role who are not on the staff list (e.g. the marketing manager on another domain) — their own cell */
   arr(o.direct).forEach(d => { const e = low(d.email) || ('direct:' + phone10(d.phone)), ph = phone10(d.phone); if (ph.length !== 10) return; if (!R[e]) R[e] = { key: e, email: e, phone: ph, p: { on: true, name: s(d.name) } }; if (want.indexOf(e) < 0) want.push(e); });
+  /* MYSCOPE (owner 12/8: "Estimator shouldn't get messages for other people's jobs … only his jobs he's bidding on"): an Estimator /
+     PM / superintendent / field person (by position, _lib/myscope.js) gets only what is theirs — named by the caller (mine / only /
+     direct) or an emergency (not estimators). What a switch added company-wide (All new leads, the bids / resi / LSA kinds, every
+     customer text, sub texts, missed calls) is dropped for them. Owners, Executives, the office: as before. */
+  try { const MS = require('./myscope.js'), f = MS.filterWant(want, o, MS.index(pp, ownerEmails())); if (f.dropped.length) { want = f.keep; out.skipped.scope = f.dropped; } } catch (e) {}
   /* AWAY: an admin on 🏖 Away gets no text alerts — an alert meant only for them goes to their cover (an "any admin" one: the
      other admin is on it already); an emergency still reaches them (safety) */
   if (!o.emergency) { try { const AW = require('./away.js'), am = await AW.activeNow(now()); if (Object.keys(am).length) {
@@ -773,7 +778,7 @@ async function missedCall(o){
 /* patch SUBALERT (owner 10/29: "I don't want to see any sub leads in the GrayCo text for [the owners] — his prime leads and
    website leads, ads, Facebook etc., but no sub for a big GC commercial lead; all that goes directly to Glenn"):
    a bid where GrayCo would be a SUB to a GC (the server's prime / sub call, or a GC named on a bid-board invite with no
-   call made) texts only the estimator(s): the lead's assignee if that is an estimator, else every active estimator. */
+   call made) texts only the estimator(s): the lead's assignee if that is an estimator (MYSCOPE 12/8: else the assignee, else the Owners). */
 const BID_BOARDS = /buildingconnected|planhub|isqft|smartbid|bidclerk|constructconnect|procore|pantera|bluebook|dodge|bid ?board/i;
 function isSubBid(r, x){
   const role = low(r.bidRole || x.bidRole || obj(r.leadExtra).bidRole);
@@ -787,7 +792,13 @@ async function estimatorsFor(r, x){
   const est = arr(pp.users).filter(u => staffEmail(low(u.email)) && isActiveUser(u) && /estimat/i.test(s(u.role) + ' ' + s(u.title) + ' ' + s(u.profile))).map(u => low(u.email));
   const mine = [x.assigneeEmail, r.estimatorEmail, x.estimatorEmail].map(low).filter(Boolean);
   const hit = mine.filter(e => est.indexOf(e) >= 0);
-  return hit.length ? hit : est;
+  /* MYSCOPE (owner 12/8): never "every active estimator" any more — the bid's own estimator; else whoever the bid is assigned to
+     (a PM bidding it); nobody on it → the Owners (by role), who assign it (no "open for any estimator to claim" setting exists) */
+  if (hit.length) return hit;
+  const staffMine = mine.filter(e => staffEmail(e)).filter((e, i, l) => l.indexOf(e) === i);
+  if (staffMine.length) return staffMine;
+  await loadOwners(pp);
+  return lsaAdmins();
 }
 /* new leads (bid-alerts.js notifyNew): mine = entries, raw = the raw items by id, isEm(x) */
 function leadPhone(raw, x){ const r = raw || {}, le = obj(r.leadExtra), c = obj(r.contact || x.contact); return phone10(le.smsFrom || r.smsFrom || (le.missedCall || le.textMessage || r.missedCall || r.textMessage ? (r.phone || c.phone) : '')); }
@@ -1563,7 +1574,7 @@ async function assigned0(x, raw){
                  CRM: <link>", by the PM's CRM cell, once per lead and PM (staff quiet hours: held to 7 AM; an emergency goes at once)
    speedText   — the speed-to-lead clock (bid-alerts.js speedToLead): no PM 4 h / 24 h → the owners "👤 Assign …"; the PM has not marked
                  it contacted 24 h after it was assigned → the PM "⏰ Reach out …"; 48 h → the owners "⚠️ <PM> has not contacted …"
-   bidDueText  — a bid invite's own due reminders (1 hour / today / tomorrow) → the Estimator role only
+   bidDueText  — a bid invite's own due reminders (1 hour / today / tomorrow) → the bid's own estimator (MYSCOPE: nobody on it → the Owners)
    Staff only (the owners by role, the lead's PM, the estimators). Nothing here ever texts a customer. */
 function lwLink(id){ id = s(id); return site().replace(/^https?:\/\//, '') + '/#leads&lead=' + encodeURIComponent(/^LI-/.test(id) ? 'LEADIN-' + id.slice(3) : id); }
 /* LEADWATCH (owner 11/19): "the link in the PM's texts should point to the job once it exists, else the lead" — #job=<id> opens the job (phone

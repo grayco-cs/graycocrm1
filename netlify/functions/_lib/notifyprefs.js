@@ -114,6 +114,7 @@ function build(set, pp, owners){
     role: e => { e = low(e); const u = byE[e]; return u ? roleOf(u, roleOfE[e], own.indexOf(e) >= 0) : (own.indexOf(e) >= 0 ? 'owner' : 'other'); },
     row: e => obj(set && set.people && set.people[low(e)]),
     eff: e => effective(obj(set && set.people && set.people[low(e)]), W.role(e), neverSaved) };
+  let SC = null; W.scope = e => { if (!SC) { try { SC = require('./myscope.js').index({ users, staff }, own); } catch (er) { SC = {}; } } return SC[low(e)] || null; };   /* MYSCOPE */
   return W;
 }
 /* e-mail: keep an address for this kind? ctx = { assigned: [emails the lead is assigned to], always: [never filtered] }.
@@ -122,6 +123,9 @@ function mailKeep(W, email, kind, ctx){
   email = low(email); ctx = ctx || {};
   if (!staffEmail(email) || /^office@/.test(email)) return true;
   if ((ctx.always || []).map(low).indexOf(email) >= 0) return true;
+  /* MYSCOPE (owner 12/8): an Estimator / PM / field person gets a lead / bid e-mail only about what is theirs (the caller named them:
+     ctx.theirs / assigned / co) — never because they are on the lead-alert address list; their own approvals / messages as before */
+  try { if (W.scope && !require('./myscope.js').mailOk(W.scope(email), email, kind, ctx)) return false; } catch (er) {}
   const e = W.eff(email), m = e.mail || {};
   if ((ctx.assigned || []).map(low).indexOf(email) >= 0) return !!m.assigned;
   if (kind === 'assigned') return !!m.assigned;
@@ -132,6 +136,14 @@ async function filterMail(list, kind, ctx){
   const l = (list || []).map(low).filter(Boolean); if (!l.length) return { keep: l, dropped: [] };
   let W = null; try { W = await world(); } catch (e) { return { keep: l, dropped: [] }; }
   const keep = [], dropped = []; l.forEach(e => { (mailKeep(W, e, kind, ctx) ? keep : dropped).push(e); });
+  return { keep, dropped };
+}
+/* MYSCOPE: only the scope rule (no 🔔 switch) — for a lead / bid e-mail sent without a kind. ctx.theirs = the people the caller named */
+async function filterScope(list, ctx, kind){
+  const l = (list || []).map(low).filter(Boolean); if (!l.length) return { keep: l, dropped: [] };
+  let W = null; try { W = await world(); } catch (e) { return { keep: l, dropped: [] }; }
+  const MS = require('./myscope.js'), keep = [], dropped = [];
+  l.forEach(e => { (!staffEmail(e) || MS.mailOk(W.scope(e), e, s(kind), ctx || {}) ? keep : dropped).push(e); });
   return { keep, dropped };
 }
 /* approval duties: who handles queue `id`, from today's default list. Explicit ✓ adds, explicit ✗ removes. */
@@ -171,4 +183,4 @@ function applyPatch(cur, patch, o){
   row.set = set; row.v = 2; row._fe = s(o.at) || new Date().toISOString(); if (o.by) row._by = low(o.by);
   return row;
 }
-module.exports = { KINDS, DUTIES, TEXT_BOOL, MAIL_KINDS, ROLE_LABEL, roleOf, defaults, effective, chosen, chosenOff, world, build, mailKeep, filterMail, dutyList, pmDuty, duties, dutyDefault, dutiesOf, applyPatch, staffEmail };
+module.exports = { KINDS, DUTIES, TEXT_BOOL, MAIL_KINDS, ROLE_LABEL, roleOf, defaults, effective, chosen, chosenOff, world, build, mailKeep, filterMail, filterScope, dutyList, pmDuty, duties, dutyDefault, dutiesOf, applyPatch, staffEmail };
