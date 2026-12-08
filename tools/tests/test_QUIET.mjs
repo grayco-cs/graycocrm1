@@ -19,10 +19,10 @@ ok((page0.match(/<script id="gc-patch-quiet">/g) || []).length === 1, 'the patch
 /* LSGUARD was the 1st script when QUIET went in (11/23). Since then BILLMATCH 2609a5b (11/24), LSFULL 28e890b (12/1), SYNCCPU 721408d and
    GREETCO 20f62b8 deliberately put their own early scripts ahead of it; none of them is a desk script QUIET tags. So: QUIET still comes
    right before RESUME, and only those named early scripts (none on QUIET's list) come before it. */
-{ const iq = scripts.indexOf('<script id="gc-patch-quiet">'), EARLY = ['<script src="greetname.js">', '<script id="gc-patch-synccpu-early">', '<script id="gc-patch-lsguard">', '<script id="gc-patch-lsfull">', '<script id="gc-patch-billmatch">'];
+{ const iq = scripts.indexOf('<script id="gc-patch-quiet">'), EARLY = ['<script src="greetname.js">', '<script id="gc-patch-synccpu-early">', '<script id="gc-patch-lsguard">', '<script id="gc-patch-lsfull">', '<script id="gc-patch-matchok">', '<script id="gc-patch-billmatch">'];   /* MATCHOK (12/8): the one certain-match rule, right before BILLMATCH which calls it */
   const qlist = (/var LIST = \{\}; (\[[^\]]*\])/.exec(page0) || [])[1] || '[]', listed = JSON.parse(qlist).map(k => '<script id="gc-patch-' + k + '">');
   ok(iq > 0 && scripts[iq + 1] === '<script id="gc-patch-resume">' && scripts.slice(0, iq).every(t => EARLY.includes(t)) && !scripts.slice(0, iq).some(t => listed.includes(t)) && listed.every(t => !scripts.includes(t) || scripts.indexOf(t) > iq),
-    'it comes right before RESUME; only the named early scripts (LSGUARD, LSFULL, BILLMATCH, SYNCCPU, greetname — none QUIET tags) come before it', scripts.slice(0, iq + 2)); }
+    'it comes right before RESUME; only the named early scripts (LSGUARD, LSFULL, MATCHOK, BILLMATCH, SYNCCPU, greetname — none QUIET tags) come before it', scripts.slice(0, iq + 2)); }
 { const tmp = path.join(os.tmpdir(), 'quiet_idem_' + process.pid + '.html'); fs.writeFileSync(tmp, page0);
   const out = execFileSync('python3', [path.join(build, 'tools', 'patch_QUIET.py'), tmp]).toString(); ok(/already applied/.test(out) && fs.readFileSync(tmp, 'utf8') === page0, 'the patch is idempotent'); fs.unlinkSync(tmp); }
 ok(/anc\.nextSibling\.id === 'gc-to-strip'/.test(page0) && /VC_TTL = 6 \* 3600e3/.test(page0), 'the LEADWATCH card / time-off strip fix and STORECUT 6 h are in');

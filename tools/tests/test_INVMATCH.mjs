@@ -80,7 +80,7 @@ ok(!pidOf('IV_V221'), 'one PO on 3 jobs: the bill gets no job by itself', live.I
 ok(!pidOf('IV_CLAIR'), 'two jobs at the same address: the bill gets no job by itself', live.IV_CLAIR);
 ok(pidOf('IV_LOST') !== 'PJ_LOST', 'a lost job is never picked by the finder', live.IV_LOST);
 ok(pidOf('IV_K101') === 'PJ_ONE', 'the PO of exactly one job still puts the bill on it', live.IV_K101);
-ok(pidOf('IV_ADDR') === 'PJ_ONE', 'the street address of exactly one job ("88 Hollis Road" = 88 Hollis Rd) still puts the bill on it', live.IV_ADDR);
+ok(!pidOf('IV_ADDR'), 'MATCHOK (owner 12/8 "no guessing to match"): the street address of exactly one job ("88 Hollis Road" = 88 Hollis Rd) is a likely job the office approves — never filed by itself', live.IV_ADDR);
 ok(!pidOf('IV_CUST1'), 'INVLINK (owner 11/19): the customer\'s name alone is a suggestion, never a link — even when it has ONE job', live.IV_CUST1);
 ok(/address 88 Hollis/.test((live.IV_ADDR || {}).why) || /PO K101/.test((live.IV_K101 || {}).why), 'an automatic link by the job finder says why (autoLinkWhy)', [live.IV_K101, live.IV_ADDR]);
 const jobIds = new Set(PROJECTS.map(p => p.id));
@@ -95,7 +95,7 @@ const pure = await A.ev(() => { const J = window._crm.projects; const f = (inv) 
     orphans: window._gcOrphanPOs().map(o => o.po), subRoute: (function(){ const m = window._gcMatchSubInvoice({ type: 'sub', sub: 'X', desc: 'Evan Sample gutters 8901 Clair Douwie Cove' }); return { pid: m.pid || '', certain: !!m.jobCertain, guess: m.jobGuess || '', amb: !!m.jobAmbiguous }; })(),
     subOne: (function(){ const m = window._gcMatchSubInvoice({ type: 'sub', sub: 'X', desc: 'labor', po: 'K101' }); return m.pid || ''; })() }; });
 ok(pure.office === '' && pure.poDup === '' && pure.lostAddr === '', '_gcJobForInvoice: "office" in the text, a PO on 3 jobs, a lost job\'s address → no job', pure);
-ok(pure.givenTypo === 'PJ_GF' && pure.poOne === 'PJ_ONE' && pure.clientMismatch === 'PJ_ONE', '_gcJobForInvoice: the address with "Avenue", "PO# K-101", the full job name on an invoice to another customer → the one job', pure);
+ok(pure.givenTypo === '' && pure.poOne === 'PJ_ONE' && pure.clientMismatch === 'PJ_ONE', '_gcJobForInvoice: "PO# K-101", the full job name on an invoice to another customer → the one job; the address with "Avenue" alone → none (MATCHOK: a likely job only)', pure);
 ok(pure.orphans.indexOf('V221') < 0, 'a PO that 3 jobs carry is not reported as "PO with no job"', pure.orphans);
 ok(!pure.subRoute.certain && !pure.subRoute.pid, 'the sub-invoice router: two jobs at one address → not certain, no job (a guess for the office at most)', pure.subRoute);
 ok(pure.subOne === 'PJ_ONE', 'the sub-invoice router: the PO of one job is still certain', pure.subOne);

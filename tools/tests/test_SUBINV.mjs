@@ -103,9 +103,9 @@ await t('pay rule: in by Wednesday → Friday of the following week; Thursday �
 });
 
 const S = store();
-await t('.docx invoice by address → route book, job P1, sub S1, pay date, retainage from the subcontract', async () => {
+await t('.docx invoice by address → 🧾 Match this invoice with job P1 suggested (MATCHOK: an address alone is never booked — the office approves it), sub S1, pay date, retainage from the subcontract', async () => {
   const r = await MM.fromEmail(mail({ subject: '8382 Laurett Cove Invoice', files: [{ name: 'Ridgeline Roofing 8382 Laurett.docx', type: 'application/octet-stream', size: DOCX.length, buf: DOCX }] }), 'sub_invoice', S.deps());
-  assert.strictEqual(r.route, 'book', r.why);
+  assert.strictEqual(r.route, 'match', r.why);
   const rec = S.kv.gc_mail_money[0];
   assert.strictEqual(rec.si.job.pid, 'P1'); assert.strictEqual(rec.si.sub.id, 'S1'); assert.strictEqual(rec.si.read.total, 10750); assert.strictEqual(rec.si.read.invoiceNumber, 'RR-2041');
   assert.strictEqual(rec.si.payDate, '2026-11-10');   /* Net 15 from 10/26 is later than the rule's 11/06 */
@@ -114,16 +114,16 @@ await t('.docx invoice by address → route book, job P1, sub S1, pay date, reta
   assert.ok(rec.files[0].sha && /wordprocessingml/.test(rec.files[0].type));
 });
 const PDF2 = pdf(['DELTA GUTTER CO', 'Invoice No: 5531', 'Date: 10/27/2026', 'Project: 123 Senatobia Dr, Hernando MS', 'Seamless gutters 140 lf   $2,480.00', 'Total Due: $2,480.00']);
-await t('PDF invoice by address (text layer) → book on P2; the AI reader is used when it is on', async () => {
+await t('PDF invoice by address (text layer) → P2 suggested (MATCHOK: match, not booked); the AI reader is used when it is on', async () => {
   const r = await MM.fromEmail(mail({ from: { email: 'office@deltagutter.test', name: 'Delta Gutter' }, subject: '123 Senatobia Dr Invoice', files: [{ name: 'inv5531.pdf', type: 'application/pdf', size: PDF2.length, buf: PDF2 }] }), 'sub_invoice', S.deps());
-  assert.strictEqual(r.route, 'book', r.why);
+  assert.strictEqual(r.route, 'match', r.why);
   const rec = S.kv.gc_mail_money.find(x => x.si && x.si.read.invoiceNumber === '5531'); assert.strictEqual(rec.si.job.pid, 'P2'); assert.strictEqual(rec.si.sub.id, 'S2'); assert.strictEqual(rec.si.payDate, '2026-10-30');
   /* the same PDF through the AI path (mocked): a PDF document block is sent */
   let sent = null;
   const ai = { ready: () => true, ask: async o => { sent = o; return { ok: true, out: { isInvoice: true, weOwe: true, vendor: 'Delta Gutter Co', invoiceNumber: '5532', invoiceDate: '2026-10-27', jobAddress: '123 Senatobia Drive, Hernando MS', total: 990 } }; } };
   const S2 = store();
   const r2 = await MM.fromEmail(mail({ from: { email: 'office@deltagutter.test', name: 'Delta Gutter' }, subject: 'Invoice', files: [{ name: 'scan.pdf', type: 'application/pdf', size: 10, buf: Buffer.from('%PDF-1.4 scanned') }] }), 'sub_invoice', S2.deps({ ai }));
-  assert.strictEqual(sent.content[0].type, 'document'); assert.strictEqual(r2.route, 'book', r2.why); assert.strictEqual(S2.kv.gc_mail_money[0].si.read.total, 990);
+  assert.strictEqual(sent.content[0].type, 'document'); assert.strictEqual(r2.route, 'match', r2.why); assert.strictEqual(S2.kv.gc_mail_money[0].si.read.total, 990);
 });
 await t('duplicate: the same sub + invoice # again → dup (never booked twice); the same file again → already', async () => {
   const D2 = docx(['RIDGELINE ROOFING', 'Invoice #: RR-2041', 'Job Site: 8382 Laurett Cove', 'Total Due: $10,750.00']);
@@ -144,30 +144,30 @@ await t('low confidence (two Oakview Ln jobs, no house number) → match with th
   assert.ok(rec.si.top.length >= 2 && rec.si.top.length <= 3); assert.ok(rec.si.top.every(j => /Oakview/.test(j.address)));
   const D4 = docx(['Fresh Paint LLC', 'Invoice # FP-1', 'Job: 4410 Oakview Ln', 'Amount Due: $1,200.00']);
   const r4 = await MM.fromEmail(mail({ from: { email: 'bill@freshpaint.test', name: 'Fresh Paint' }, subject: 'Invoice', files: [{ name: 'fp.docx', type: '', size: D4.length, buf: D4 }] }), 'sub_invoice', S.deps());
-  assert.strictEqual(r4.route, 'match'); assert.match(r4.why, /sub is not on/); assert.strictEqual(S.kv.gc_mail_money.find(x => x.si && x.si.read.invoiceNumber === 'FP-1').si.job.pid, 'P3');
+  assert.strictEqual(r4.route, 'match'); assert.match(r4.why, /sub is not on|not certain/); assert.strictEqual(S.kv.gc_mail_money.find(x => x.si && x.si.read.invoiceNumber === 'FP-1').si.job.pid, 'P3');
 });
 await t('forwarded by a GrayCo person → the sub is the forwarded From:', async () => {
   const D5 = docx(['Invoice #: RR-2050', 'Job Site: 8382 Laurett Cove', 'Total Due: $640.00']);
   const r = await MM.fromEmail(mail({ from: { email: 'wjohnson@grayco-cs.com', name: 'W Johnson' }, subject: 'Fwd: 8382 Laurett Cove Invoice',
     text: 'see below\n\n---------- Forwarded message ---------\nFrom: Casey Ortiz <casey@ridgelineroof.test>\nDate: Mon, Oct 26, 2026\nSubject: 8382 Laurett Cove Invoice\nTo: office@grayco-cs.com\n',
     files: [{ name: 'Ridgeline RR-2050.docx', type: '', size: D5.length, buf: D5 }] }), 'sub_invoice', S.deps());
-  assert.strictEqual(r.route, 'book', r.why);
+  assert.strictEqual(r.route, 'match', r.why);   /* MATCHOK: by the address → the office approves it */
   const rec = S.kv.gc_mail_money.find(x => x.si && x.si.read.invoiceNumber === 'RR-2050');
   assert.strictEqual(rec.forwardedBy, 'wjohnson@grayco-cs.com'); assert.strictEqual(rec.from, 'casey@ridgelineroof.test'); assert.strictEqual(rec.si.sub.id, 'S1');
 });
 await t('a Google Docs link (public export) and an invoice typed in the e-mail body; an unreadable link → link', async () => {
   const f0 = async url => ({ ok: /1AAAAAAAAAAAAAAAAAAAAAAAA/.test(url), headers: { get: () => 'text/plain' }, arrayBuffer: async () => Buffer.from('Delta Gutter Co\nInvoice # 6001\n123 Senatobia Dr\nTotal Due: $300.00') });
   const r = await MM.fromEmail(mail({ from: { email: 'office@deltagutter.test', name: 'Delta' }, subject: 'Invoice', text: 'Here it is https://docs.google.com/document/d/1AAAAAAAAAAAAAAAAAAAAAAAA/edit?usp=sharing' }), 'sub_invoice', S.deps({ fetch: f0 }));
-  assert.strictEqual(r.route, 'book', r.why); assert.strictEqual(S.kv.gc_mail_money.find(x => x.si && x.si.read.invoiceNumber === '6001').si.read.total, 300);
+  assert.strictEqual(r.route, 'match', r.why); assert.strictEqual(S.kv.gc_mail_money.find(x => x.si && x.si.read.invoiceNumber === '6001').si.read.total, 300);
   const r2 = await MM.fromEmail(mail({ from: { email: 'office@deltagutter.test', name: 'Delta' }, subject: 'Invoice', text: 'Invoice https://docs.google.com/spreadsheets/d/1BBBBBBBBBBBBBBBBBBBBBBBBB/edit' }), 'sub_invoice', S.deps({ fetch: f0 }));
   assert.strictEqual(r2.route, 'link');
   const r3 = await MM.fromEmail(mail({ from: { email: 'office@deltagutter.test', name: 'Delta' }, subject: 'Invoice 7002 — 123 Senatobia Dr', text: 'Invoice # 7002\nGutter repair at 123 Senatobia Dr\nAmount due: $185.00\nThanks' }), 'sub_invoice', S.deps());
-  assert.strictEqual(r3.route, 'book', r3.why);
+  assert.strictEqual(r3.route, 'match', r3.why);
 });
 await t('Excel invoice → read', async () => {
   const X = xlsx([['Delta Gutter Co'], ['Invoice #', 'X-9'], ['Job', '123 Senatobia Dr'], ['Total Due', '$410.00']]);
   const r = await MM.fromEmail(mail({ from: { email: 'office@deltagutter.test', name: 'Delta' }, subject: 'Invoice', files: [{ name: 'x9.xlsx', type: '', size: X.length, buf: X }] }), 'sub_invoice', S.deps());
-  assert.strictEqual(r.route, 'book', r.why);
+  assert.strictEqual(r.route, 'match', r.why); assert.strictEqual(S.kv.gc_mail_money.find(x => x.si && x.si.read.invoiceNumber === 'X-9').si.read.total, 410);
 });
 
 /* ── the office@ mailbox reader (mocked Gmail) ── */
@@ -188,7 +188,7 @@ await t('office@ mailbox: an invoice is queued, read with its attachment, filed 
   const portalPath = require.resolve(FN + '/portal.js');
   require.cache[portalPath] = { id: portalPath, filename: portalPath, loaded: true, exports: { _core: Object.assign({}, core, { kvRead: async () => JSON.parse(JSON.stringify(DATA)) }) } };
   const out = await MB.drain({ gmail: G, core, storeFile: S4.deps().storeFile });
-  assert.strictEqual(out.read, 1); assert.strictEqual(out.filed[0].route, 'book', JSON.stringify(out));
+  assert.strictEqual(out.read, 1); assert.strictEqual(out.filed[0].route, 'match', JSON.stringify(out));   /* MATCHOK: by the address → the office approves it */
   assert.strictEqual(kvq.gc_mail_money.length, 1); assert.strictEqual(kvq.gc_mail_money[0].via, 'office@grayco-cs.com mailbox');
   /* the same e-mail also reached invoices@in → already */
   const r = await MM.fromEmail(mail({ messageId: '<same-1@ridgeline>', subject: '8382 Laurett Cove Invoice', files: [{ name: 'Central.docx', type: '', size: DOCX.length, buf: DOCX }] }), 'sub_invoice', S4.deps());
@@ -244,7 +244,8 @@ if (m) {
     vm.runInNewContext(m[1], Object.assign(W, { window: W, document: W.document, localStorage: W.localStorage, Date, JSON, Math, Promise, String, Object, Array, isFinite, parseFloat, parseInt, RegExp }));
     return { W, inv, exp };
   }
-  const book = recs.find(x => x.si && x.si.read.invoiceNumber === 'RR-2041');
+  /* MATCHOK: an address alone no longer books it — the page half is checked on the same e-mail as if its job were certain (its PO on it) */
+  const book = JSON.parse(JSON.stringify(recs.find(x => x.si && x.si.read.invoiceNumber === 'RR-2041'))); book.si.route = 'book'; book.si.certain = true; book.si.why = '';
   await t('page: a "book" e-mail → received sub invoice on P1 + ONE pending cost row; the pay date and retainage on it', () => {
     const { W, inv, exp } = page({ name: 'Olive Office', role: 'Office' });
     const r = W._gcSubInv.take(book, { invoices: [], expenses: [] });

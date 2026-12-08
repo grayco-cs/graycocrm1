@@ -118,12 +118,12 @@ const SI = require(FN + '/_lib/subinv.js');
 const JOURNAL = { 'x-grayco-journal': '1' };   /* production: Google's routing rule stamps the whole message, the group's copy too */
 
 console.log('MAILFIX');
-await t('"600 W. Church St." = "600 West Church Street" (W./West, St./Street) and the job match is certain', () => {
+await t('"600 W. Church St." = "600 West Church Street" (W./West, St./Street) and that job is the best match (MATCHOK: an address alone is never certain — the office approves it)', () => {
   const a = SI.addrParts('600 W. Church St.'), b = SI.addrParts('600 West Church Street, Collierville, TN 38017');
   assert.ok(a && b); assert.strictEqual(a.key, b.key); assert.strictEqual(a.key, '600 church st');
   assert.strictEqual(SI.findAddress('', "Bestway Floor and Tile Test: Invoice INV55001 - 600 W. Church St."), '600 W. Church St');
   const m = SI.matchJob(DATA.projects, { jobAddress: '600 W. Church St.', hay: '' }, []);
-  assert.strictEqual(m.best.pid, 'P600'); assert.ok(m.certain, JSON.stringify(m));
+  assert.strictEqual(m.best.pid, 'P600'); assert.ok(!m.certain, JSON.stringify(m));
 });
 await t('ROOT CAUSE: the forwarded invoice with the routing rule\'s X-GrayCo-Journal header is a sub invoice, not a history copy', async () => {
   const W = world({ headers: JOURNAL });
@@ -133,10 +133,10 @@ await t('ROOT CAUSE: the forwarded invoice with the routing rule\'s X-GrayCo-Jou
   const rec = mm[0];
   assert.strictEqual(rec.kind, 'sub_invoice'); assert.strictEqual(rec.forwardedBy, 'office@grayco-cs.com'); assert.strictEqual(rec.from, 'billing@bestwayfloor.test');
   assert.strictEqual(rec.files.length, 1); assert.strictEqual(rec.files[0].name, FILE_NAME);
-  assert.strictEqual(rec.si.route, 'book', rec.si.why); assert.strictEqual(rec.si.job.pid, 'P600'); assert.strictEqual(rec.si.sub.id, 'S9'); assert.strictEqual(rec.si.read.total, 3150);
+  assert.strictEqual(rec.si.route, 'match', rec.si.why); assert.strictEqual(rec.si.job.pid, 'P600');   /* MATCHOK: suggested, the office approves */ assert.strictEqual(rec.si.sub.id, 'S9'); assert.strictEqual(rec.si.read.total, 3150);
   /* ONE log line, with the outcome */
   assert.strictEqual(r.logs.length, 1, JSON.stringify(r.logs)); const L = JSON.parse(r.logs[0].replace(/^\[bid-inbox\] /, ''));
-  assert.strictEqual(L.inbox, 'invoices'); assert.strictEqual(L.stored, true); assert.match(L.outcome, /saved: sub invoice on job Church St Flooring/);
+  assert.strictEqual(L.inbox, 'invoices'); assert.strictEqual(L.stored, true); assert.match(L.outcome, /waiting to match: the job is not certain \(best \d+%: .*600 W\. Church St/);
   /* 📬 Mail received (the inbox's private table, not gc_kv) */
   const recv = W.kv(BI._test.KV_RECV, 'gc_lead_inbox_kv'); assert.strictEqual(recv.length, 1); assert.strictEqual(recv[0].inbox, 'invoices'); assert.strictEqual(recv[0].stored, true);
   assert.strictEqual(W.kv(BI._test.KV_RECV), null, 'never in gc_kv (the anon key reads that)');
@@ -181,7 +181,7 @@ await t('re-forward of the same PDF: blocked as "same file" only while the first
   assert.strictEqual(r.body.already, true); assert.ok(r.body.sameFileAs); assert.strictEqual(W.kv('gc_mail_money').length, 1);
   W.tables.gc_kv.gc_mail_money_done = { key: 'gc_mail_money_done', value: { [r.body.sameFileAs]: { done: true, skip: true, at: '2026-10-27T21:30:00Z' } }, updated_at: 'x' };
   r = await again();
-  assert.ok(!r.body.already, JSON.stringify(r.body)); assert.strictEqual(W.kv('gc_mail_money').length, 2); assert.strictEqual(r.body.route, 'book', r.body.why);
+  assert.ok(!r.body.already, JSON.stringify(r.body)); assert.strictEqual(W.kv('gc_mail_money').length, 2); assert.strictEqual(r.body.route, 'match', r.body.why);
 });
 await t('↻ Run again (?mailrecv=1): office only; a dropped invoice is read again from Resend and stored', async () => {
   const W = world({ headers: JOURNAL });
@@ -193,7 +193,7 @@ await t('↻ Run again (?mailrecv=1): office only; a dropped invoice is read aga
   r = await handler(W, { queryStringParameters: { mailrecv: '1' }, headers: { authorization: 'Bearer tok-office' } });
   assert.strictEqual(r.status, 200); assert.strictEqual(r.body.rows.length, 1);
   r = await handler(W, { httpMethod: 'POST', queryStringParameters: { mailrecv: '1' }, headers: { authorization: 'Bearer tok-office' }, body: JSON.stringify({ op: 'rerun', id: W.EMAIL_ID }) });
-  assert.strictEqual(r.status, 200, JSON.stringify(r.body)); assert.match(r.body.outcome, /saved: sub invoice on job Church St Flooring/);
+  assert.strictEqual(r.status, 200, JSON.stringify(r.body)); assert.match(r.body.outcome, /waiting to match: the job is not certain \(best \d+%: .*600 W\. Church St/);
   assert.strictEqual(W.kv('gc_mail_money').length, 1);
   const row = W.kv(BI._test.KV_RECV, 'gc_lead_inbox_kv').find(x => x.id === W.EMAIL_ID); assert.strictEqual(row.stored, true); assert.strictEqual(row.reruns, 1);
   assert.strictEqual(r.logs.length, 1);

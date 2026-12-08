@@ -112,7 +112,7 @@ let T = await table(p);
 ok(T.r.length === 7 && T.x.length === 1 && /Payment Thank You/.test(T.x[0]), 'review table: 7 lines to import (5 charges, the refund, the interest), the payment listed but left out', T);
 const R = re => T.r.find(x => re.test(x.d)) || {};
 ok(R(/LOWE/).job === 'P1' && /PO A101/.test(R(/LOWE/).why), 'job suggestion: "PO A101" in the memo → the PO\'s job', R(/LOWE/));
-ok(R(/ABC SUPPLY 8382 LAURETT COVE/).job === 'P1' && /8382 Laurett/.test(R(/ABC SUPPLY/).why), 'job suggestion: the two-line merchant\'s address → the open job there', R(/ABC SUPPLY/));
+ok(R(/ABC SUPPLY 8382 LAURETT COVE/).job === '' && /^maybe: .*8382 Laurett/.test(R(/ABC SUPPLY/).why), 'job suggestion: the two-line merchant\'s address → "maybe" the open job there (MATCHOK: not placed — the office approves it)', R(/ABC SUPPLY/));
 ok(R(/FACEBK/).cat === 'Advertising/Marketing' && R(/HOME DEPOT #6620 MEMPHIS/).cat === 'Materials', 'categories: FACEBK → Advertising/Marketing, Home Depot → Materials', [R(/FACEBK/), R(/HOME DEPOT #6620 MEMPHIS/)]);
 ok(/−\$45\.10/.test(R(/RETURN/).amt) && R(/INTEREST/).cat === 'Interest', 'the refund shows as −$45.10; the interest charge is Interest', [R(/RETURN/), R(/INTEREST/)]);
 ok(T.okTxt && !T.warn && /2,000\.00/.test(T.totals) && /2,674\.24/.test(T.totals), 'totals with the statement\'s own previous → new balance: ✓ matches', T.totals);
@@ -121,7 +121,7 @@ await p.click('.gc-money-imp [data-c="go"]');
 ok(await waitFor(A, () => /6 charges added · 1 refunds/.test((document.querySelector('.gc-money-imp [data-c="done"]') || {}).textContent || ''), null, 30000), 'Import → "✓ 6 charges added · 1 refunds / credits"', await p.evaluate(() => (document.querySelector('.gc-money-imp [data-c="prev"]') || {}).textContent));
 await sleep(800);
 const ex1 = await p.evaluate(() => { const ex = window._crm.expenses; const f = re => ex.find(e => re.test(e.vendor || e.desc || '')) || {}; return { n: ex.filter(e => !e.deleted).length, lowes: f(/LOWE/).pid, abc: f(/ABC SUPPLY/).pid, refund: ex.filter(e => e.amt < 0).map(e => [e.amt, e.cardId ? 'card' : '']), cardIds: [...new Set(ex.filter(e => e.cardId).map(e => e.cardId))].length }; });
-ok(ex1.n === n0 + 7 && ex1.lowes === 'P1' && ex1.abc === 'P1' && ex1.refund.length === 1 && ex1.refund[0][0] === -45.1, '7 expenses added on their jobs (the refund −$45.10)', ex1);
+ok(ex1.n === n0 + 7 && ex1.lowes === 'P1' && !ex1.abc && ex1.refund.length === 1 && ex1.refund[0][0] === -45.1, '7 expenses added — the PO one on its job, the address "maybe" waits for the office (the refund −$45.10)', ex1);
 await closeX(p);
 
 /* 3. the same PDF again → every line already in */

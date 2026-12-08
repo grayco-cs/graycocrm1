@@ -116,7 +116,7 @@ await H.waitFor(A, () => !!(window._crm && window._setView && window._gcAcctSimp
 await H.sleep(2500);
 await A.ev(() => window._setView('taxcenter'));
 await H.waitFor(A, () => !!document.querySelector('#gas-bar [data-gas="upload"]') && !!document.getElementById('gas-panel'), null, 30000);
-await A.page().click('#gas-bar [data-gas="needs"]').catch(() => {});
+await A.ev(() => window._gcAcctSimple.open('needs'));   /* patch MATCHOK: ✅ Match & approve replaced the Needs a match button; the list is still under More tools */
 
 console.log('A. Accounting reads the money mailbox');
 const rowsOf = () => A.ev(() => [...document.querySelectorAll('#gas-needs [data-gam]')].map(r => ({ k: r.getAttribute('data-gam'), t: r.innerText.replace(/\s+/g, ' ').slice(0, 300), put: [...r.querySelectorAll('[data-gam-do="put"]')].map(b => b.textContent) })));

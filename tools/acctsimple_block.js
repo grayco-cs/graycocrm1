@@ -144,6 +144,13 @@ function exactSubset(target, items){
 }
 /* ── the confidence tier of one planned importer row ── */
 var HIGH = 70;
+/* patch MATCHOK (owner 12/8: "no guessing to match"): a row is applied by itself only when its job is CERTAIN — its job number / PO,
+   an exact QuickBooks invoice #, the invoice it pays, a rule the office approved, or a person's pick. A job name, the customer's only
+   job, a learned name → job or a remembered memo waits as a question with that job suggested. A payment: only when it names its invoice. */
+var SURE_HOW = /^(po|qbnum|jobnum|invnum|invoice|approved|picked|manual)$/;
+function sure(row){ return !!row.picked || SURE_HOW.test(s(row.match && row.match.how)); }
+function poKey(v){ return s(v).toUpperCase().replace(/[^A-Z0-9]/g, ''); }
+function payNum(row){ var rec = row.rec || {}, t = row.payRow ? row.payRow.rec : row.target; if (!t) return false; var tn = [t.num, t.invNum, t.qbNum].map(poKey).filter(Boolean), ref = poKey(rec.invRef), n = poKey(rec.num); return (!!ref && tn.indexOf(ref) >= 0) || (!!n && tn.indexOf(n) >= 0); }
 function tier(row, o){
   o = o || {}; var a = row.action, rec = row.rec || {}, conf = num(row.match && row.match.conf);
   if (a === 'same' || a === 'dup') return { t: 'have' };
@@ -151,6 +158,7 @@ function tier(row, o){
   var past = function(pid){ return !!pid && typeof o.pastJob === 'function' && o.pastJob(pid); };
   if (a === 'pay' || a === 'billpay') {
     if (a === 'pay' && row.reflected) return { t: 'auto' };   /* already counted from the Invoice List: only remembers it */
+    if (a === 'pay' && !row.picked && !payNum(row)) return { t: 'need', why: 'the payment names no invoice number — which invoice is it for?' };   /* patch MATCHOK */
     if (a === 'pay' && row.payRow && !row.target) {   /* pays an invoice made from this same file */
       var pr = row.payRow.rec || {}, prOpen = pr.open != null ? num(pr.open) : num(pr.amount);
       if (c(rec.amount) > c(prOpen)) return { t: 'need', why: 'the payment is more than invoice #' + s(pr.num) + ' owes' };
@@ -163,13 +171,13 @@ function tier(row, o){
     return { t: 'auto' };
   }
   if (a === 'update') {
-    if (row.set && row.set.pid && conf < HIGH && !row.picked) return { t: 'auto', dropPid: true, why: 'the job is not certain' };
+    if (row.set && row.set.pid && !sure(row)) return { t: 'auto', dropPid: true, why: 'the job is not certain' };   /* patch MATCHOK (was: conf < HIGH) */
     return { t: 'auto' };
   }
   if (a === 'new') {
     if (row.make === 'income') return { t: 'need', why: 'a payment with no open invoice to put it on' };
     if (!row.pid) return { t: 'need', why: s(row.match && row.match.why) || 'no job found' };
-    if (conf < HIGH && !row.picked) return { t: 'need', why: 'not sure of the job (' + s(row.match && row.match.why) + ')' };
+    if (!sure(row)) return { t: 'need', why: 'not sure of the job (' + s(row.match && row.match.why) + ')' };   /* patch MATCHOK (was: conf < HIGH) */
     if (past(row.pid)) return { t: 'need', why: 'the job is closed / past — check it first' };
     return { t: 'auto' };
   }

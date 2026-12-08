@@ -377,11 +377,12 @@ function jobFor(l, X, bill){
   if (addrTxt && X.QB && X.QB.addrHit) {
     var nums = nk(addrTxt).split(' ').filter(function(w){ return /^\d{1,6}[a-z]?$/.test(w); }).map(function(w){ return w.replace(/[a-z]$/, ''); }), hits = [];
     nums.forEach(function(n){ (X.byNum[n] || []).forEach(function(J){ if (hits.indexOf(J) < 0 && X.QB.addrHit(addrTxt, J.addr)) hits.push(J); }); });
-    if (hits.length) { var la = liveFirst(hits); if (la.length === 1) return take(la[0], 'address', 'the address ' + s(la[0].address).split(',')[0]); la.slice(0, 3).forEach(function(J){ cand(J, 'the address ' + s(J.address).split(',')[0], 88); }); }
+    if (hits.length) { var la = liveFirst(hits); if (la.length === 1 && !W._gcMatchOk) return take(la[0], 'address', 'the address ' + s(la[0].address).split(',')[0]); la.slice(0, 3).forEach(function(J){ cand(J, 'the address ' + s(J.address).split(',')[0] + (W._gcMatchOk ? ' (a likely job, not certain — check it)' : ''), 88); }); }   /* patch MATCHOK: an address is never certain */
   }
   /* c. a person put the same ship-to / PO / memo on a job on an earlier statement */
   var mk2 = memKeys(X, l);
   for (var k = 0; k < mk2.length; k++) { var m = X.mem[mk2[k]]; if (m && X.byId[m.pid] && !X.byId[m.pid].lost && mk2[k].indexOf('memo:') === 0 && !bmOk(l, X.byId[m.pid])) { cand(X.byId[m.pid], 'a person put this memo on this job before (no PO / address / customer on the line — check it)', 85); continue; }   /* BILLMATCH */
+    if (m && X.byId[m.pid] && !X.byId[m.pid].lost && W._gcMatchOk && mk2[k].indexOf('ship:') === 0) { cand(X.byId[m.pid], 'a person put this ship-to on this job on an earlier statement (not certain — check it)', 86); continue; }   /* patch MATCHOK */
     if (m && X.byId[m.pid] && !X.byId[m.pid].lost) return take(X.byId[m.pid], 'remembered', 'a person put ' + (mk2[k].split(':')[0] === 'ship' ? 'this ship-to' : mk2[k].split(':')[0] === 'po' ? 'this PO' : 'this memo') + ' on this job (statement ' + (m.stmt || '—') + ')'); }
   /* d. the memo / job name / customer */
   var txt = [l.memo, l.shipTo].filter(function(x){ return s(x); }).join(' · ');

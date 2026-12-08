@@ -1,8 +1,8 @@
 /* patch MONEY tests: node tools/tests/test_MONEYMAIL.mjs — made-up subs, suppliers and jobs only.
    Owner 10/30: "make sure invoices to clients and from subs go directly into invoices from email/crm when they send them to my emails".
    · a sub invoice e-mail with the CRM PO → the right sub and the PO's job (even when its text also names another job's address)
-   · no PO, the job-site address matches → that job
-   · no PO, no address, the sub has exactly ONE open job → that job
+   · no PO, the job-site address matches → that job suggested (patch MATCHOK: never booked by an address alone)
+   · no PO, no address, the sub has exactly ONE open job → that job suggested (patch MATCHOK)
    · an unknown sender with nothing to place it → "match" (the office's 📥 Needs a job list), never lost
    · a duplicate (same sub + invoice #, already in ▥ Invoices / came in before) → "dup"; the same e-mail twice is kept once
    · a supplier bill → payee "supplier" (an Expense on the job, not a sub invoice), and a supplier duplicate in Expenses is caught
@@ -74,16 +74,16 @@ await t('"PO A101" only in the e-mail body still places it', async () => {
   const r = await MM.fromEmail(mail({ subject: 'Invoice 88', text: 'Attached is our invoice for PO# A101. Thanks', files: [file('inv88.pdf', ['RIDGELINE ROOFING', 'Invoice No: 88', 'Total Due: $1,200.00'])] }), 'sub_invoice', S.deps());
   assert.strictEqual(r.route, 'book', r.why); assert.strictEqual(r.jobId, 'P1');
 });
-await t('no PO, the job-site address matches → that job', async () => {
+await t('no PO, the job-site address matches → that job suggested (MATCHOK, owner 12/8 "no guessing to match": the office approves it)', async () => {
   const S = store(DATA());
   const r = await MM.fromEmail(mail({ subject: 'Invoice', files: [file('invoice.pdf', ['RIDGELINE ROOFING', 'Invoice #: RR-3002', 'Job: 8382 Laurett Cv, Cordova', 'Total Due: $2,500.00'])] }), 'sub_invoice', S.deps());
-  assert.strictEqual(r.route, 'book', r.why); assert.strictEqual(r.jobId, 'P1');
-  assert.strictEqual(S.kv.gc_mail_money[0].si.jobBy, 'match');
+  assert.strictEqual(r.route, 'match', r.why); assert.strictEqual(r.jobId, 'P1');
+  assert.strictEqual(S.kv.gc_mail_money[0].si.certain, false);
 });
-await t('no PO, no address: the sub\'s only OPEN job (its sub list) → that job; a finished job does not count', async () => {
+await t('no PO, no address: the sub\'s only OPEN job (its sub list) → that job suggested, not booked (MATCHOK); a finished job does not count', async () => {
   const S = store(DATA());
   const r = await MM.fromEmail(mail({ from: { email: 'office@deltagutter.test', name: 'Delta Gutter Co' }, subject: 'Invoice 5531', files: [file('5531.pdf', ['DELTA GUTTER CO', 'Invoice No: 5531', 'Seamless gutters   $2,480.00', 'Total Due: $2,480.00'])] }), 'sub_invoice', S.deps());
-  assert.strictEqual(r.route, 'book', r.why); assert.strictEqual(r.jobId, 'P3'); assert.strictEqual(S.kv.gc_mail_money[0].si.jobBy, 'sub');
+  assert.strictEqual(r.route, 'match', r.why); assert.strictEqual(r.jobId, 'P3'); assert.strictEqual(S.kv.gc_mail_money[0].si.certain, false);
 });
 await t('an unknown sender with nothing to place it → "match" (📥 Needs a job), kept with its file — never lost', async () => {
   const S = store(DATA());
@@ -124,7 +124,7 @@ await t('QuickBooks\' copy of GrayCo\'s own invoice → a client invoice (never 
   const d = DATA(); const S = store(d);
   const qb = o => mail(Object.assign({ from: { email: 'quickbooks@notification.intuit.com', name: 'GrayCo Construction Services' }, subject: 'Invoice 1043 from GrayCo Construction Services LLC' }, o));
   const r = await MM.fromEmail(qb({ files: [file('Invoice_1043.pdf', ['GrayCo Construction Services', 'INVOICE', 'Invoice #: 1043', 'Bill to: Lou Brent', 'Job: 123 Senatobia Dr, Hernando MS', 'Total Due: $4,800.00'])] }), 'sub_invoice', S.deps());
-  assert.strictEqual(r.kind, 'client_invoice'); assert.strictEqual(r.route, 'book', r.why); assert.strictEqual(r.jobId, 'P2');
+  assert.strictEqual(r.kind, 'client_invoice'); assert.strictEqual(r.route, 'match', r.why); assert.strictEqual(r.jobId, 'P2');   /* MATCHOK: by the address / customer → suggested, the office approves it */
   assert.strictEqual(S.kv.gc_mail_money[0].si.payee, 'client');
   const d2 = DATA(); d2.invs = [{ id: 'C1', type: 'client', invNum: '1044', amt: 100, pid: 'P2' }]; const S2 = store(d2);
   const r2 = await MM.fromEmail(qb({ subject: 'Invoice 1044 from GrayCo Construction Services LLC', files: [file('Invoice_1044.pdf', ['GrayCo Construction Services', 'Invoice #: 1044', 'Total Due: $100.00'])] }), 'sub_invoice', S2.deps());

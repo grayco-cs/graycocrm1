@@ -45,11 +45,11 @@ const L1 = ['R&D DEMO BUILDERS LLC', 'Invoice #: 1530', MEMO, 'Total Due: $8,500
 
 ok('A0 addrVs: same / other / none (a city only) / no street on the bill', typeof SI.addrVs === 'function' && SI.addrVs('418 Maplecrest rd', CAMPUS) === 'same' && SI.addrVs('418 Maplecrest rd', OTHER) === 'other' && SI.addrVs('418 Maplecrest rd', ARMORY) === 'none' && SI.addrVs('Demoville TN', ARMORY) === '');
 let x = await run([ARMORY, CAMPUS, OTHER], L1);
-ok('A1 the bill names 418 Maplecrest Rd: the job AT that address, not the sub\'s only open job (city-only "Demoville TN")', x.r.route === 'book' && x.r.jobId === 'P_CAMPUS' && x.si.certain, { route: x.r.route, job: x.r.jobId, why: x.r.why, top: x.si && x.si.top });
+ok('A1 the bill names 418 Maplecrest Rd: the job AT that address is suggested (MATCHOK: the office approves it — an address is never certain), not the sub\'s only open job (city-only "Demoville TN")', x.r.route === 'match' && x.r.jobId === 'P_CAMPUS' && !x.si.certain && x.si.top[0].pid === 'P_CAMPUS', { route: x.r.route, job: x.r.jobId, why: x.r.why, top: x.si && x.si.top });
 x = await run([ARMORY, OTHER], L1);
 ok('A2 the Maplecrest job is not in the CRM: the sub\'s only open job (a city only) is a suggestion, never placed → 🧾 Match this invoice', x.r.route === 'match' && !x.si.certain && x.si.top.some(t => t.pid === 'P_ARMORY' && t.conf <= 60), { route: x.r.route, why: x.r.why, top: x.si && x.si.top });
 x = await run([ARMORY, CAMPUS, OTHER], ['R&D DEMO BUILDERS LLC', 'Invoice #: 1531', 'Ref X901', MEMO, 'Total Due: $2,000.00']);
-ok('A3 a bare "X901" in the text + the street address of another job → the address wins', x.r.route === 'book' && x.r.jobId === 'P_CAMPUS', { route: x.r.route, job: x.r.jobId, why: x.r.why });
+ok('A3 a bare "X901" in the text + the street address of another job → the address wins (suggested; MATCHOK: not booked)', x.r.route === 'match' && x.r.jobId === 'P_CAMPUS', { route: x.r.route, job: x.r.jobId, why: x.r.why });
 const contra = Object.assign({}, ARMORY, { address: '900 Cedar Ln, Demoville, TN', subs: [] });
 x = await run([contra, OTHER], ['R&D DEMO BUILDERS LLC', 'Invoice #: 1532', 'Ref X901', MEMO, 'Total Due: $2,000.00']);
 ok('A4 contradicting evidence: a bare "X901" but the bill\'s street is not that job\'s → its confidence drops, → 🧾 Match this invoice', x.r.route === 'match' && !(x.si.top || []).some(t => t.pid === 'P_ARMORY' && t.conf > 60), { route: x.r.route, why: x.r.why, top: x.si && x.si.top });

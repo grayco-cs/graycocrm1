@@ -47,6 +47,9 @@ const needs = A => A.ev(() => window._gcAcctSimple.needs().map(x => ({ id: x.id,
 const autos = A => A.ev(() => window._gcAcctSimple.auto().map(x => ({ id: x.id, title: x.title, why: x.why, pid: x.pid, ref: x.ref, created: x.created, rec: x.rec })));
 const byNum = (L, n) => L.filter(x => String(x.invNum) === String(n));
 const live = x => x && !x.deleted && !x.archived;
+/* patch MATCHOK (owner 12/8: "CRM should do it but office will approve things that have questions — no guessing to match"): a row matched
+   only by an address, a customer / job name or a learned name waits with its likely job; the office approves it (✓ Confirm). */
+async function approveSug(A, re, pid){ const N = await needs(A); const n = N.find(x => re.test(x.title)); if (!n) return { ok: false, error: 'no question for ' + re, titles: N.map(x => x.title) }; const r = await A.ev(([id, pid]) => window._gcAcctSimple.confirm(id, { pid }), [n.id, pid]); await H.waitFor(A, id => !window._gcAcctSimple.needs().some(x => x.id === id), n.id, 8000).catch(() => {}); await H.sleep(1500); return Object.assign({ sug: n.sug && n.sug.pid, why: n.why }, r || {}); }
 
 seed();
 /* the office reads the money mailbox through bid-inbox (as on the live site) */
@@ -56,25 +59,25 @@ const A = await H.computer('office', { build: BUILD });
 await H.signIn(A, OFFICE, 60000);
 await openAcct(A);
 /* ACCTHOME: clicking Accounting opens its home page (summary cards + tabs), not Needs a match */
-const home = await A.ev(vis => { const v = eval(vis); return { open: document.getElementById('gck-root').classList.contains('gas-open'), tabs: v('#gck-root .gck-tabs .gck-tab').length, needs: !!document.querySelector('#gas-needs'), bar: v('#gas-bar [data-gas]').length }; }, vis.toString());
-ok(home.open && home.tabs > 0 && !home.needs && home.bar === 6, 'H1 Accounting opens on its home page (cards and tabs showing); Needs a match waits behind its button', home);
+const home = await A.ev(vis => { const v = eval(vis); return { open: document.getElementById('gck-root').classList.contains('gas-open'), tabs: v('#gck-root .gck-tabs .gck-tab').length, needs: !!document.querySelector('#gas-needs'), bar: v('#gas-bar [data-gas]').length, mok: v('#gas-bar #mok-btn').length }; }, vis.toString());
+ok(home.open && home.tabs > 0 && !home.needs && home.bar === 5 && home.mok === 1, 'H1 Accounting opens on its home page (cards and tabs showing); the questions wait behind ✅ Match & approve (patch MATCHOK: it replaces the Needs a match button)', home);
 /* the rest of this test checks the closed (simple) layout: this person closes More tools, then opens Needs a match */
 await A.page().click('#gas-bar [data-gas="more"]'); await H.sleep(400);
-await A.page().click('#gas-bar [data-gas="needs"]'); await H.sleep(400);
+await A.ev(() => window._gcAcctSimple.open('needs')); await H.sleep(400);   /* MATCHOK: the old list is under More tools → "Needs a match (old list)" */
 const lay = await A.ev(vis => {
   const v = eval(vis);
-  return { bar: v('#gas-bar [data-gas]'), tabs: v('#gck-root .gck-tabs .gck-tab'), more: v('#gas-more button'), lump: v('#gck-root .gc-lumpbar button'),
+  return { bar: v('#gas-bar [data-gas]'), mok: v('#gas-bar #mok-btn'), tabs: v('#gck-root .gck-tabs .gck-tab'), more: v('#gas-more button'), lump: v('#gck-root .gc-lumpbar button'),
     tools: v('#gck-root .gck-tools > button, #gck-root .gck-tools > label, #gck-root .gck-tools > a, #gck-root .gck-tools [data-mn], #gck-root [data-ss-open], #gck-root .gc-bulkdrop-btn'),
-    other: v('#gck-root button').filter(t => !/^(⬆ Upload from QuickBooks|Needs a match|Money in \/ Payments|Invoices|Bills|More tools)/.test(t)), key: Object.keys(localStorage).filter(k => /^gc_acct_more_/.test(k)) };
+    other: v('#gck-root button').filter(t => !/^(⬆ Upload from QuickBooks|✅ Match & approve|Needs a match|Money in \/ Payments|Invoices|Bills|More tools)/.test(t)), key: Object.keys(localStorage).filter(k => /^gc_acct_more_/.test(k)) };
 }, vis.toString());
-ok(lay.bar.length === 6 && /Upload from QuickBooks/.test(lay.bar[0]) && /^Needs a match/.test(lay.bar[1]) && lay.bar[2] === 'Money in / Payments' && lay.bar[3] === 'Invoices' && lay.bar[4] === 'Bills' && /More tools ▾/.test(lay.bar[5]), 'L1 the top shows only: ⬆ Upload from QuickBooks · Needs a match (N) · Money in / Payments · Invoices · Bills · More tools ▾', lay.bar);
+ok(lay.bar.length === 5 && /Upload from QuickBooks/.test(lay.bar[0]) && lay.bar[1] === 'Money in / Payments' && lay.bar[2] === 'Invoices' && lay.bar[3] === 'Bills' && /More tools ▾/.test(lay.bar[4]) && lay.mok.length === 1 && /✅ Match & approve/.test(lay.mok[0]), 'L1 the top shows only: ⬆ Upload from QuickBooks · ✅ Match & approve (N) · Money in / Payments · Invoices · Bills · More tools ▾ (patch MATCHOK: ✅ Match & approve replaces Needs a match)', lay);
 ok(!lay.tabs.length && !lay.more.length && !lay.lump.length && !lay.tools.length, 'L2 everything else is folded under More tools (tabs, card / bank import, statements, bulk drop, lump-sum bar)', lay);
 ok(lay.other.length <= 4 && !lay.other.some(t => /Money coming in|Collections|Job profit|Profit & loss/.test(t)), 'L3 the summary cards wait under More tools too — the closed screen is the review lists (Needs a match / Auto-matched)', lay.other);
 ok(await A.ev(() => !!document.querySelector('#gas-needs [data-gas-tab="needs"].on')), 'L3b Needs a match is what the office sees first');
 if (SHOTS) await A.page().screenshot({ path: SHOTS + '/1_office_closed.png' });
 await A.page().click('#gas-bar [data-gas="more"]'); await H.sleep(500);
 const opened = await A.ev(vis => { const v = eval(vis); return { tabs: v('#gck-root .gck-tabs .gck-tab').length, more: v('#gas-more button'), lumpDupStmt: v('#gck-root .gc-lumpbar [data-ss-open]').length, lumpFlags: v('#gck-root .gc-lumpbar [data-lump="flags"]').length, toolStmt: v('#gck-root .gck-tools [data-ss-open]').length, key: localStorage.getItem('gc_acct_more_office@grayco-cs.com'), t: document.querySelector('[data-gas="more"]').textContent }; }, vis.toString());
-ok(opened.tabs >= 5 && opened.more.length === 5 && opened.key === '1' && /▴/.test(opened.t), 'L4 More tools opens: the old tabs + Auto-matched (review), QuickBooks ↔ CRM, import with preview, Supplier statements, Statement e-mails — remembered for this person', opened);
+ok(opened.tabs >= 5 && opened.more.length === 6 && opened.more.some(t => /Needs a match \(old list\)/.test(t)) && opened.key === '1' && /▴/.test(opened.t), 'L4 More tools opens: the old tabs + Auto-matched (review), QuickBooks ↔ CRM, import with preview, Supplier statements, Statement e-mails — remembered for this person', opened);
 ok(opened.toolStmt === 1 && opened.lumpDupStmt === 0 && opened.lumpFlags === 0, 'L5 duplicate buttons removed: one "🧾 Supplier statement" (the lump-sum bar\'s copy hidden), the old flags pop-up button folded into Needs a match', opened);
 if (SHOTS) await A.page().screenshot({ path: SHOTS + '/2_office_more.png' });
 await A.page().reload(); await openAcct(A);
@@ -84,14 +87,16 @@ ok(await A.ev(() => localStorage.getItem('gc_acct_more_office@grayco-cs.com') ==
 
 await A.page().click('#gas-bar [data-gas="money"]'); await H.sleep(600);
 const money = await A.ev(() => { const b = document.getElementById('gck-body'), t = document.querySelector('#gck-root .gck-tab.on'); return { tab: t && t.getAttribute('data-tab'), body: !!b && getComputedStyle(b).display !== 'none' && b.getBoundingClientRect().height > 20 }; });
-await A.page().click('#gas-bar [data-gas="needs"]'); await H.sleep(600);
+await A.ev(() => window._gcAcctSimple.open('needs')); await H.sleep(600);
 const back2 = await A.ev(() => { const b = document.getElementById('gck-body'); return { body: getComputedStyle(b).display !== 'none', needs: !!document.querySelector('#gas-needs') }; });
 ok(money.tab === 'k_in' && money.body && !back2.body && back2.needs, 'L8 Money in / Payments opens the money-in list; Needs a match brings the review lists back', { money, back2 });
 console.log('U. QuickBooks files, one upload button');
 let L = await upload(A, 'invoice_list.csv', FX('invoice_list.csv'));
+ok(!L.error && L.auto >= 1 && L.need === 3, 'U1 Invoice List: #1042 (its QuickBooks #) matched by itself; #1044 (an address), #1045 (a customer) and #1046 (nobody known) wait — nothing guessed (MATCHOK)', { auto: L.auto, need: L.need, have: L.have, err: L.error });
+const ap44 = await approveSug(A, /1044/, 'PJ2'), ap45 = await approveSug(A, /1045/, 'PJ4');
+ok(ap44.sug === 'PJ2' && ap45.sug === 'PJ4' && ap44.ok !== false && ap45.ok !== false, 'U1b each waits with its likely job suggested (Lee Bath by the address, Ann Lake Deck by the customer); the office approves them', { ap44, ap45 });
 let I = await invs(A);
 const i1044 = byNum(I, '1044')[0], i1045 = byNum(I, '1045')[0], i1042 = I.find(x => x.id === 'I1');
-ok(!L.error && L.auto >= 3 && L.need === 1, 'U1 Invoice List: 3 matched by itself, 1 waits', { auto: L.auto, need: L.need, have: L.have, err: L.error });
 ok(i1044 && i1044.pid === 'PJ2' && i1045 && i1045.pid === 'PJ4' && i1042.openBalance === 3000 && i1042.amountPaid === 2000 && i1042.qbListPaid === 2000, 'U2 #1044 → Lee Bath (the address in the memo), #1045 → Ann Lake Deck (the customer), #1042 open balance $3,000 (paid $2,000)', { i1044: i1044 && i1044.pid, i1045: i1045 && i1045.pid, i1042: [i1042.openBalance, i1042.amountPaid, i1042.qbListPaid] });
 let N = await needs(A);
 ok(N.some(x => /1046/.test(x.title) && /Zed Unknown/.test(x.title)), 'U3 #1046 (a customer nobody knows) waits in Needs a match — not guessed', N.map(x => x.title));
@@ -116,11 +121,13 @@ N = await needs(A);
 ok(!L.error && L.kind === 'aging' && L.have === 3 && L.need === 1 && N.some(x => x.src === 'aging' && /Kim Past — QuickBooks says they owe \$4,000\.00, the CRM says \$0\.00/.test(x.title)), 'U9 A/R Aging Summary: Lee, Pat and Ann agree with QuickBooks; Kim Past (a 2025 QuickBooks invoice the CRM counts as paid by its date) is flagged, not changed', { L, aging: N.filter(x => x.src === 'aging').map(x => x.title) });
 L = await upload(A, 'bill_list.csv', FX('bill_list.csv'));
 I = await invs(A); N = await needs(A);
+const ap720 = await approveSug(A, /2345720/, 'PJ4'); I = await invs(A); N = await needs(A);
 const b720 = byNum(I, '2345720')[0];
-ok(!L.error && b720 && b720.pid === 'PJ4' && byNum(I, '2345678').length === 1 && N.some(x => /DP-77/.test(x.title)), 'U10 Bill List: #2345720 → Ann Lake Deck (5 Shore Rd), #2345678 already in the CRM (not doubled), DP-77 (no job named) waits', { b720: b720 && b720.pid, dup: byNum(I, '2345678').length, L: { auto: L.auto, need: L.need, have: L.have } });
+ok(!L.error && L.need === 2 && ap720.sug === 'PJ4' && b720 && b720.pid === 'PJ4' && byNum(I, '2345678').length === 1 && N.some(x => /DP-77/.test(x.title)), 'U10 Bill List: #2345720 waits with Ann Lake Deck suggested (5 Shore Rd — an address, MATCHOK) and the office approves it, #2345678 already in the CRM (not doubled), DP-77 (no job named) waits', { b720: b720 && b720.pid, dup: byNum(I, '2345678').length, L: { auto: L.auto, need: L.need, have: L.have } });
 L = await upload(A, 'QB_Invoice_1047.pdf', pdfOf(QB_INV));
+const ap47 = await approveSug(A, /1047/, 'PJ1');
 I = await invs(A);
-ok(!L.error && byNum(I, '1047').length === 1 && byNum(I, '1047')[0].pid === 'PJ1' && byNum(I, '1047')[0].amt === 1200, 'U11 a QuickBooks invoice PDF → #1047 $1,200 on Demo Kitchen Remodel (100 Demo St)', { L, inv: byNum(I, '1047') });
+ok(!L.error && L.need === 1 && ap47.sug === 'PJ1' && byNum(I, '1047').length === 1 && byNum(I, '1047')[0].pid === 'PJ1' && byNum(I, '1047')[0].amt === 1200, 'U11 a QuickBooks invoice PDF → #1047 $1,200, Demo Kitchen Remodel suggested (100 Demo St) and approved', { L, inv: byNum(I, '1047') });
 L = await upload(A, 'QB_Invoice_1047.pdf', pdfOf(QB_INV));
 ok(byNum(await invs(A), '1047').length === 1, 'U12 the same invoice PDF again → still one #1047');
 if (SHOTS) { await A.ev(() => window._gcAcctSimple.open('needs')); await H.sleep(300); await A.page().screenshot({ path: SHOTS + '/3_needs.png', fullPage: true }); }
@@ -134,30 +141,40 @@ I = await invs(A); N = await needs(A);
 ok(byNum(I, '1046').length === 1 && byNum(I, '1046')[0].pid === 'PJ2' && !N.some(x => x.id === n1046.id), 'N1 picking the job for #1046 links it (made on Lee Bath) and it leaves Needs a match', { inv: byNum(I, '1046').map(x => x.pid), left: !N.some(x => x.id === n1046.id) });
 const csv2 = 'Demo Builders LLC\nInvoice List\nDecember 2026\n\nDate,Transaction type,No.,Customer full name,Memo/Description,Due date,Amount,Open balance\n12/01/2026,Invoice,1048,Zed Unknown Person,,12/31/2026,300.00,300.00\n';
 L = await upload(A, 'invoice_list_dec.csv', csv2);
-I = await invs(A);
-ok(L.auto === 1 && byNum(I, '1048')[0] && byNum(I, '1048')[0].pid === 'PJ2', 'N2 learned: the next invoice for that customer goes to the same job by itself', { L: { auto: L.auto, need: L.need }, pid: byNum(I, '1048').map(x => x.pid) });
-let AU = await autos(A);
-const a1048 = AU.find(x => /1048/.test(x.title));
-ok(a1048 && /you put Zed Unknown Person on this job before/.test(a1048.why), 'N3 it is listed under ✓ Auto-matched (review) with its reason', a1048);
-await A.ev(() => window._gcAcctSimple.open('auto')); await H.sleep(300);
-await A.page().selectOption('[data-auto="' + a1048.id + '"] select[data-gas-pick="fix"]', 'PJ4'); await H.sleep(1800);
-I = await invs(A);
-const all1048 = byNum(I, '1048');
-ok(all1048.filter(live).length === 1 && all1048.filter(live)[0].pid === 'PJ4' && all1048.some(x => x.archived && x.deleted && x.id === a1048.ref.id), '✎ N4 Fix → the wrong one archived (kept, not deleted), #1048 now on Ann Lake Deck', all1048.map(x => [x.id, x.pid, !!x.archived]));
-L = await upload(A, 'invoice_list_dec2.csv', csv2.replace('1048', '1049').replace('300.00,300.00', '320.00,320.00'));
-I = await invs(A);
-ok(byNum(I, '1049')[0] && byNum(I, '1049')[0].pid === 'PJ4', 'N5 the fix is learned: the next one goes to Ann Lake Deck', byNum(I, '1049').map(x => x.pid));
-AU = await autos(A);
-const a720 = AU.find(x => /2345720/.test(x.title));
-await A.ev(() => window._gcAcctSimple.open('auto')); await H.sleep(300);
-await A.page().click('[data-auto="' + a720.id + '"] [data-gas-do="undo"]'); await H.sleep(1500);
 I = await invs(A); N = await needs(A);
-const u720 = byNum(I, '2345720'), back = N.find(x => /2345720/.test(x.title));
-ok(u720.length === 1 && u720[0].archived && u720[0].deleted && back && back.sug && back.sug.pid === 'PJ4', 'N6 ↩ Undo: the bill is archived (still there, never deleted) and back in Needs a match with its suggestion', { u720: u720.map(x => [x.id, !!x.archived]), back });
+const n1048 = N.find(x => /1048/.test(x.title));
+ok(L.auto === 0 && L.need === 1 && !byNum(I, '1048').length && n1048 && n1048.sug && n1048.sug.pid === 'PJ2', 'N2 learned: the next invoice for that customer waits with the same job suggested — a learned name is never filed by itself (MATCHOK)', { L: { auto: L.auto, need: L.need }, n1048 });
+await A.ev(() => window._gcAcctSimple.open('needs')); await H.sleep(300);
+await A.page().click('[data-need="' + n1048.id + '"] [data-gas-do="confirm"]'); await H.sleep(1500);
+I = await invs(A);
+ok(byNum(I, '1048').filter(live).length === 1 && byNum(I, '1048').filter(live)[0].pid === 'PJ2', 'N3 ✓ Confirm puts #1048 on Lee Bath', byNum(I, '1048').map(x => x.pid));
+const csvPO = (n, memo, amt) => csv2.replace('1048', n).replace('Zed Unknown Person,,', 'Zed Unknown Person,' + memo + ',').replace('300.00,300.00', amt + ',' + amt);
+L = await upload(A, 'invoice_list_dec2.csv', csvPO('1049', 'Bath extra B202', '310.00'));
+I = await invs(A);
+let AU = await autos(A);
+const a1049 = AU.find(x => /1049/.test(x.title));
+ok(L.auto === 1 && byNum(I, '1049')[0] && byNum(I, '1049')[0].pid === 'PJ2' && a1049 && /B202/.test(a1049.why), 'N3b the job number written on it (B202) → filed by itself, listed under ✓ Auto-matched (review) with its reason', { L: { auto: L.auto, need: L.need }, a1049 });
+await A.ev(() => window._gcAcctSimple.open('auto')); await H.sleep(300);
+await A.page().selectOption('[data-auto="' + a1049.id + '"] select[data-gas-pick="fix"]', 'PJ4'); await H.sleep(1800);
+I = await invs(A);
+const all1049 = byNum(I, '1049');
+ok(all1049.filter(live).length === 1 && all1049.filter(live)[0].pid === 'PJ4' && all1049.some(x => x.archived && x.deleted && x.id === a1049.ref.id), '✎ N4 Fix → the wrong one archived (kept, not deleted), #1049 now on Ann Lake Deck', all1049.map(x => [x.id, x.pid, !!x.archived]));
+L = await upload(A, 'invoice_list_dec3.csv', csvPO('1050', '', '320.00'));
+N = await needs(A);
+const n1050 = N.find(x => /1050/.test(x.title));
+ok(L.auto === 0 && n1050 && n1050.sug && n1050.sug.pid === 'PJ4', 'N5 the fix is learned: the next one waits with Ann Lake Deck suggested', { L: { auto: L.auto, need: L.need }, n1050 });
+L = await upload(A, 'invoice_list_dec4.csv', csvPO('1051', 'Deck rail D404', '330.00'));
+AU = await autos(A);
+const a1051 = AU.find(x => /1051/.test(x.title));
+await A.ev(() => window._gcAcctSimple.open('auto')); await H.sleep(300);
+await A.page().click('[data-auto="' + a1051.id + '"] [data-gas-do="undo"]'); await H.sleep(1500);
+I = await invs(A); N = await needs(A);
+const u1051 = byNum(I, '1051'), back = N.find(x => /1051/.test(x.title));
+ok(u1051.length === 1 && u1051[0].archived && u1051[0].deleted && back && back.sug && back.sug.pid === 'PJ4', 'N6 ↩ Undo: the invoice is archived (still there, never deleted) and back in Needs a match with its suggestion', { u1051: u1051.map(x => [x.id, !!x.archived]), back });
 await A.ev(() => window._gcAcctSimple.open('needs')); await H.sleep(300);
 await A.page().click('[data-need="' + back.id + '"] [data-gas-do="confirm"]'); await H.sleep(1500);
 I = await invs(A); N = await needs(A);
-ok(byNum(I, '2345720').filter(live).length === 1 && byNum(I, '2345720').filter(live)[0].pid === 'PJ4' && !N.some(x => x.id === back.id), 'N7 ✓ Confirm links it again (one live bill on Ann Lake Deck) and it leaves the list', byNum(I, '2345720').map(x => [x.id, x.pid, !!x.archived]));
+ok(byNum(I, '1051').filter(live).length === 1 && byNum(I, '1051').filter(live)[0].pid === 'PJ4' && !N.some(x => x.id === back.id), 'N7 ✓ Confirm links it again (one live invoice on Ann Lake Deck) and it leaves the list', byNum(I, '1051').map(x => [x.id, x.pid, !!x.archived]));
 const nOver = N.find(x => /9,999/.test(x.title));
 const rc = await A.ev(id => window._gcAcctSimple.confirm(id, { inv: 'I1' }), nOver.id);
 ok(!rc.ok && /more than/.test(rc.error) && (await invs(A)).find(x => x.id === 'I1').amountPaid === 2000, 'N8 even when picked by hand, a payment above what the invoice owes is refused (inline message, nothing changed)', rc);
@@ -232,7 +249,7 @@ const B = await H.computer('admin', { build: BUILD });
 await H.signIn(B, ADMIN, 60000);
 await openAcct(B);
 const adm = await B.ev(vis => { const v = eval(vis); return { bar: v('#gas-bar [data-gas]'), tabs: v('#gck-root .gck-tabs .gck-tab').length }; }, vis.toString());
-ok(adm.bar.length === 6 && adm.tabs > 0, 'Z2 the admin sees the same top bar, opening on the Accounting home page (their own More tools choice is separate)', adm);
+ok(adm.bar.length === 5 && adm.tabs > 0, 'Z2 the admin sees the same top bar, opening on the Accounting home page (their own More tools choice is separate)', adm);
 await B.ev(() => window._gcAcctSimple.open('senders')); await H.sleep(400);
 const sendUi = await B.ev(() => ({ box: !!document.getElementById('gas-senders'), addr: /invoices@grayco-cs\.com/.test(document.getElementById('gas-panel').innerText) }));
 const adSend = await B.ev(() => window._gcAcctSimple.setSenders([{ email: 'ar@lumber.example.test', vendor: 'Demo Lumber Yard' }]));
