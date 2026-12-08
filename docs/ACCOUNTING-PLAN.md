@@ -447,7 +447,7 @@ The owner's rule: *signing in for the day is clocking in; logging out is clockin
 | Clock out | A deliberate **Log out** (the button says "Log out and clock out"), or a tap on **Clock out** | `logout` / `button` |
 | Break | **Start break / End break** buttons, or a text "lunch" / "back from lunch" | `button` / `text` |
 | Text in / out | A text from the employee's **own cell** to the GrayCo text line (8.2b) | `text` |
-| Correction | "I forgot, clocked out at 4" (text) or "Fix a punch" (page) → a request the PM / office approves | `correction` (with who approved) |
+| Late report | "I clocked in at 8 AM" (text) or "Fix a punch" (page): accepted automatically if a little late and under the monthly limit; otherwise a request the PM / office approves | `self_report` / `correction` (with who approved) |
 | Office entry | The office answers a missed-punch question | `office` (with who and why) |
 
 **Never a clock-out:** a session that expires, closing the app or browser, the phone going to sleep, losing signal, a
@@ -463,6 +463,23 @@ time becomes a correction request, not a punch.
 
 **Times:** a punch's time is always the **server's received time** (sign-in, button, or the moment the text arrived), never
 a time the person types. A typed time only ever creates a correction request.
+
+**Late self-reported punches (owner 12/8):** "People that forget to clock in and text late can say 'I clocked in at 8 AM' and
+it will count if they do it a little late or forget — it happens. Once they do that too many times, flag it."
+- A late report ("I clocked in at 8", "started at 7:30", "clocked out at 4", or "Fix a punch" on the page) is **accepted
+  automatically** when all of these hold (each a setting): it is for **today** (or last night's open shift); the reported
+  time is **no more than 3 hours** before the report arrives; it is **not earlier than the person's scheduled start**
+  (minus 15 min) and does not overlap another shift; and the person is **under the limit** below. The punch is saved with
+  source `self_report`, the typed time, and the arrival time, and the reply confirms it: "Got it — clocked in 8:00 AM at
+  <job>. (Late report 2 of 3 this month.)"
+- Anything outside those rules (another day, earlier than the schedule, too long ago, overlaps) is a **correction request**
+  the PM / office approves — never a guessed time.
+- **Flag:** late reports are counted per person over a rolling 30 days (setting, default **3**). From the 4th the report is
+  still recorded but goes to the PM / office as a question instead of auto-accepting, and a **⚑ Late punches** flag shows on
+  the person's timesheet, the weekly PM approval and the office payroll questions ("4 late clock-in reports in 30 days").
+  The Owners see the flag count in the payroll summary. Nothing is texted to the person about the flag automatically.
+- Every self-report stays in the punch history (typed time, arrival time, who approved), and the ADP export marks nothing
+  differently — only approved times are paid.
 
 ### 8.2b Clocking by text
 
