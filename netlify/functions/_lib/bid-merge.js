@@ -338,7 +338,7 @@ function mergeLeads(keeper, others, o){
   if (due && !keeper.bidDueManual && due !== s(k.bidDue)) { if (s(k.bidDue)) k.bidDueWas = s(k.bidDue); k.bidDue = due; }
   var first = Math.min.apply(null, all.map(function(l){ return received(l) || 9e15; }));
   if (first < 9e15 && first < (received(keeper) || 9e15)) k.receivedAt = new Date(first).toISOString();
-  k.activity = uniq([].concat.apply([], all.map(function(l){ return arr(l.activity); })), function(a){ return s(a.at) + '|' + s(a.type) + '|' + s(a.text); }).sort(function(a, b){ return tms(a.at) - tms(b.at); });
+  k.activity = uniq([].concat.apply([], all.map(function(l){ return arr(l.activity); })), function(a){ var t = Date.parse(s(a.at)); return (isFinite(t) ? Math.floor(t / 1000) : s(a.at)) + '|' + s(a.type) + '|' + s(a.text) + '|' + s(a.by); /* PRIODUP */ }).sort(function(a, b){ return tms(a.at) - tms(b.at); });
   k.activity.push({ type: 'bidmerge', at: at, by: by, text: '🔗 Merged ' + others.length + ' duplicate bid lead' + (others.length === 1 ? '' : 's') + ' for this project: ' + others.map(function(l){ return gcLine(seedGcs(l)[0]); }).join('; ') + ' — the copies are in 🗑 Recently deleted' });
   k.activity = k.activity.slice(-200);
   k.mergedFrom = uniq(arr(keeper.mergedFrom).concat(others.map(function(l){ return l.id; })));
