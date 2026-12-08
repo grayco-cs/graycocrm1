@@ -17,6 +17,19 @@
         as an admin's assign, logged as by the Marketing Manager); BAD / junk / dispute → refused ("read-only").
    Rated = lsaRatedAt, or qualified in Google (lsaGoogleOkAt), or disputed in Google. Once rated nobody is nagged.
    Who is the Marketing Manager: by profile (mmmsg.managers), never a name.
+   LSADUE (owner 12/8): Google's deadline = arrival + 48 h (smsalert LSA_DISPUTE_WINDOW_H). While a lead is NOT rated (isRated) and not
+   closed, counted back from the deadline (the same 10-minute tick — no other timer):
+     · 8, 6, 4 and 2 h before → the lead's PM ("rate it in Google LSA — due <time>", reply RATED <code>); not when there is no PM, the PM is
+       an Owner (Owners have their own step) or not on the staff list (customer data never to subs);
+     · 4 h before → the Owners (Owner tier, by role: lsaAdmins). This replaces LEADWATCH's 8-h-left owners' text (smsalert lsaAgeCheck now
+       warns at 4 h and leaves an unrated lead's owners' text to this step; its office To-Do stays). A BAD lead whose dispute ladder already
+       reached the Owners skips this step (and the ladder skips its owners' text once they had this one);
+     · 1 h before → everyone: the PM, the office role, the Marketing Manager (if active), the Owners — one text per person.
+     Any day incl. weekends; not emergencies. Owner 12/8 "no texts after 6 PM for employees, admins [Owners] up to 9 PM": an employee step
+     that would land 6 PM–7 AM Central goes at 5:30 PM Central before it; an Owner step that would land 9 PM–7 AM at 8:30 PM (earlier, never
+     later). Sent directly to the cell (so the staff quiet-hours hold never delays it), e-mail when there is no cell. Each audience (employees /
+     Owners) keeps its last step on the lead (lsaDue, claimed by kvCas before sending): never repeated; a missed sweep sends only the latest due
+     step, not a backlog. Redacted like the turn: the code, call time, the caller's last 4 — no customer name, e-mail or address.
    ========================================================================== */
 'use strict';
 const TURN_MS = 24 * 3600e3, LATE_MS = 120 * 3600e3, KEY = 'gc_lsa_rate', TODO = 'LSARATE_';
@@ -126,6 +139,11 @@ async function tick(){
   if (s(process.env.SMS_ALERTS_OFF) === '1') return Object.assign(out, { off: true });
   const items = (await SA()._D.inboxAll()).filter(x => x && !x.stub && R().isLsaLead(x, x));
   out.checked = items.length;
+  await turnTick(t, items, out);
+  try { out.deadline = await dueTick(t, items); } catch (e) { out.deadline = { error: s(e && e.message) }; }   /* LSADUE */
+  return out;
+}
+async function turnTick(t, items, out){
   const due = items.filter(x => { const a = R().arrivedOf(x); return a && t - a >= TURN_MS && t - a < LATE_MS && !isRated(x) && !closedLead(x) && !obj(x.lsaRateTurn).at; });
   out.due = due.length; if (!due.length) return out;
   if (!(await openNow(t))) return Object.assign(out, { waits: 'daytime hours (night → 7 AM Central, weekends included)' });
@@ -148,17 +166,82 @@ async function tick(){
   return out;
 }
 async function deliver(m, text, x, c){
-  const r = { via: '', ok: false };
-  if (!c.turns) return Object.assign(r, { skipped: 'off (Admin → 📱 Text alerts: "Marketing Manager gets LSA rating turns")' });
+  if (!c.turns) return { via: '', ok: false, skipped: 'off (Admin → 📱 Text alerts: "Marketing Manager gets LSA rating turns")' };
+  return sendTo({ email: m.email, phone: m.cell }, text, x, 'Marketing Manager', 'lsa_rate', '⭐ Rate Google LSA lead ' + R().lsaCode(x.id) + ' in the Google LSA app');
+}
+/* one person: a text to their cell (not opted out), else an e-mail */
+async function sendTo(p, text, x, who, type, subject){
+  const r = { via: '', ok: false }, ph = d10(p.phone);
   let opt = {}; try { opt = obj(await SA()._D.optouts()); } catch (e) {}
-  if (m.cell && !opt[m.cell]) {
-    let a = null; try { a = await SA()._D.send(m.cell, text, s(process.env.TWILIO_FROM_ALERTS) || s(process.env.TWILIO_FROM), 'staff'); } catch (e) { a = { ok: false }; }
-    try { await SA()._D.textLog({ id: 'TR' + _D.now().toString(36) + Math.random().toString(36).slice(2, 6), at: new Date(_D.now()).toISOString(), dir: 'out', phone: m.cell, text, kind: 'staff', who: 'Marketing Manager', leadId: s(x.id), code: R().lsaCode(x.id), type: 'lsa_rate' }); } catch (e) {}
+  if (ph.length === 10 && !opt[ph]) {
+    let a = null; try { a = await SA()._D.send(ph, text, s(process.env.TWILIO_FROM_ALERTS) || s(process.env.TWILIO_FROM), 'staff'); } catch (e) { a = { ok: false }; }
+    try { await SA()._D.textLog({ id: 'TR' + _D.now().toString(36) + Math.random().toString(36).slice(2, 6), at: new Date(_D.now()).toISOString(), dir: 'out', phone: ph, text, kind: 'staff', who, leadId: s(x.id), code: R().lsaCode(x.id), type }); } catch (e) {}
     if (a && a.ok !== false && !a.error) return Object.assign(r, { via: 'text', ok: true });
   }
+  if (!low(p.email)) return Object.assign(r, { skipped: 'no cell, no e-mail' });
   const html = '<p>' + text.replace(/^GrayCo: /, '').replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch])) + '</p><p>Mark it rated in the CRM (📞 Google calls → ⭐ Rated in Google ✓) or reply to a GrayCo text with RATED ' + R().lsaCode(x.id) + '.</p>';
-  let mr = null; try { mr = await _D.mail([m.email], '⭐ Rate Google LSA lead ' + R().lsaCode(x.id) + ' in the Google LSA app', html); } catch (e) { mr = { ok: false }; }
+  let mr = null; try { mr = await _D.mail([low(p.email)], subject, html); } catch (e) { mr = { ok: false }; }
   return Object.assign(r, { via: 'email', ok: !!(mr && mr.ok) });
+}
+
+/* ── LSADUE (owner 12/8): the deadline reminders (see the header) ── */
+const H = 3600e3;
+const DUE_STEPS = { emp: [['h8', 8], ['h6', 6], ['h4', 4], ['h2', 2], ['h1', 1]], own: [['h4', 4], ['h1', 1]] };
+/* owner 12/8: employees get no texts 6 PM–7 AM (→ 5:30 PM before), the Owners none 9 PM–7 AM (→ 8:30 PM before) — Central time */
+const DUE_QUIET = { emp: { from: 18 * 60, to: 7 * 60, at: 17 * 60 + 30 }, own: { from: 21 * 60, to: 7 * 60, at: 20 * 60 + 30 } };
+function ctMin(t){ try { const p = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(t)), g = k => Number((p.find(x => x.type === k) || {}).value || 0); return g('hour') * 60 + g('minute'); }
+  catch (e) { const d = new Date(t - 6 * H); return d.getUTCHours() * 60 + d.getUTCMinutes(); } }
+function sendAtOf(t0, q){
+  const m = ctMin(t0); if (m >= q.to && m < q.from) return t0;
+  const c = t0 - ((m - q.at + 1440) % 1440) * 60e3;   /* the last <q.at> at or before t0 */
+  return c - ((((ctMin(c) - q.at) % 1440) + 2160) % 1440 - 720) * 60e3;   /* a DST change in between: land on q.at all the same */
+}
+function dueOf(x){ const a = R().arrivedOf(x); return a ? a + SA().LSA_DISPUTE_WINDOW_H * H : 0; }
+/* the latest step of this audience whose send time has come (null: none yet, or the deadline passed) */
+function duePick(x, aud, t){ const due = dueOf(x); if (!due || t >= due) return null; let p = null;
+  DUE_STEPS[aud].forEach((st, i) => { const at = sendAtOf(due - st[1] * H, DUE_QUIET[aud]); if (at <= t) p = { i, id: st[0], left: st[1], due, at }; }); return p; }
+function dueSentIdx(x, aud){ const v = obj(obj(obj(x).lsaDue)[aud]); return DUE_STEPS[aud].findIndex(st => st[0] === s(v.step)); }
+function dueNeed(x, t){ if (isRated(x) || closedLead(x)) return null; const o = {};
+  ['emp', 'own'].forEach(aud => { const p = duePick(x, aud, t); if (p && p.i > dueSentIdx(x, aud)) o[aud] = p; }); return Object.keys(o).length ? o : null; }
+function dueText(x, p, aud){
+  const b = leadBits(x, { fullPhone: false }), pm = s(x.pm).split(/\s+/)[0];
+  return 'GrayCo: ⏰ ' + (p.id === 'h1' ? 'LAST REMINDER — ' : '') + 'Google LSA lead ' + b.code + ' is not rated yet (' + [b.when ? 'call ' + b.when : '', 'caller ' + b.caller].filter(Boolean).join(' · ')
+    + (aud === 'own' ? (pm ? ' · PM ' + pm : ' · no PM yet') : '') + '): ⭐ rate it in Google LSA — due ' + R().mdhOf(p.due) + '. Reply RATED ' + b.code + ' when done.';
+}
+async function dueTick(t, items){
+  const out = { sent: [] };
+  const want = {}; items.forEach(x => { if (dueNeed(x, t)) want[s(x.id)] = 1; });
+  if (!Object.keys(want).length) return out;
+  const mine = [];
+  await SA()._D.kvCas('gc_lead_inbox', v => { const l = arr(v); mine.length = 0; const at = new Date(t).toISOString();
+    l.forEach(x => { if (!x || !want[s(x.id)]) return; const n = dueNeed(x, t); if (!n) return; x.lsaDue = Object.assign({}, obj(x.lsaDue));
+      Object.keys(n).forEach(aud => { x.lsaDue[aud] = { step: n[aud].id, at }; }); mine.push({ x: Object.assign({}, x), n }); });
+    return mine.length ? l : undefined; }).catch(() => {});
+  if (!mine.length) return out;
+  const pp = await SA()._D.people(); try { await SA().loadOwners(pp); } catch (e) {}
+  const owners = SA().lsaAdmins().map(low), sl = {}; R().staffList(pp).forEach(p => { sl[p.email] = p; });
+  let office = []; try { office = R().officeEmails(pp); } catch (e) {}
+  const mgrs = await managers(pp);
+  for (const { x, n } of mine) {
+    for (const aud of Object.keys(n)) {
+      const p = n[aud], r = { id: s(x.id), code: R().lsaCode(x.id), aud, step: p.id, to: [] }, ppl = [], seenE = {}, seenP = {};
+      const add = (e, phone, role) => { e = low(e); const ph = d10(phone); if (e && seenE[e]) return; if (aud === 'emp' && e && owners.indexOf(e) >= 0) return;   /* an Owner gets the Owners' step (their own hours) */
+        if (ph.length === 10 && seenP[ph]) return;
+        if (e) seenE[e] = 1; if (ph.length === 10) seenP[ph] = 1; ppl.push({ email: e, phone: ph, role }); };
+      if (aud === 'emp') {
+        const pmE = low(x.pmEmail); if (pmE && sl[pmE]) add(pmE, sl[pmE].phone, 'pm');   /* staff only: customer data never to a sub */
+        if (p.id === 'h1') { office.forEach(e => add(e, (sl[e] || {}).phone, 'office')); mgrs.forEach(m => add(m.email, m.cell, 'marketing')); }
+      } else {
+        let skip = ''; if (p.id === 'h4') { try { const e = await SA().escAt(x.id, 'bad'); if (e && e.step >= 3) skip = 'the BAD dispute ladder already reached the Owners'; } catch (er) {} }
+        if (skip) r.skipped = skip; else owners.forEach(e => add(e, (sl[e] || {}).phone, 'owner'));
+      }
+      if (!ppl.length && !r.skipped) r.nobody = true;
+      const text = dueText(x, p, aud);
+      for (const q of ppl) r.to.push(Object.assign({ role: q.role, email: q.email }, await sendTo(q, text, x, q.role === 'pm' ? 'PM' : q.role, 'lsa_due', '⏰ Rate Google LSA lead ' + r.code + ' — due ' + R().mdhOf(p.due))));
+      out.sent.push(r);
+    }
+  }
+  return out;
 }
 
 /* ── a text from the Marketing Manager's cell (smsalert staffInbound, first) → null when it is not about an LSA lead ── */
@@ -211,4 +294,4 @@ function redactRow(x, c){
     intake: x.intake ? { rating: s(obj(x.intake).rating), by: s(obj(x.intake).by), at: s(obj(x.intake).at), action: s(obj(x.intake).action), pm: s(obj(x.intake).pm) } : null };
   return out;
 }
-module.exports = { redactRow, _isAdmin: isAdminEmail, _D, KEY, TURN_MS, managers, cfg, cfgOf, isRated, todo, markRated, staffText, tick, mmInbound, turnText, leadBits, noNames, cityOf };
+module.exports = { dueTick, dueText, sendAtOf, DUE_STEPS, DUE_QUIET, closedLead, redactRow, _isAdmin: isAdminEmail, _D, KEY, TURN_MS, managers, cfg, cfgOf, isRated, todo, markRated, staffText, tick, mmInbound, turnText, leadBits, noNames, cityOf };

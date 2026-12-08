@@ -1868,7 +1868,9 @@ async function pmAssignText(pm, o){
    with less than LSA_WARN_LEFT_H left → the owners (at once, even after hours — the urgent exception to the 7 AM hold) + an office To-Do.
    A BAD lead's dispute goes up a ladder, 1 hour apart: the PM (assigned) → the office role → the marketing role → the owners; each gets the
    GrayCo text with the Google dispute link; the first "Disputed" closes it for everyone. A step with nobody (no cell on file) is skipped. */
-const LSA_DISPUTE_WINDOW_H = 48, LSA_WARN_LEFT_H = 8, LSA_ESC_STEP_MS = 3600e3;
+/* LSADUE (owner 12/8): the owners' warning moved from 8 h left to 4 h left; for a lead not rated in Google it is lsarate.js's 4-h Owners'
+   step (owner hours: 9 PM–7 AM → 8:30 PM) — lsaAgeCheck keeps only its office To-Do then, so the Owners never get two */
+const LSA_DISPUTE_WINDOW_H = 48, LSA_WARN_LEFT_H = 4, LSA_ESC_STEP_MS = 3600e3;
 const ESC_STEPS = ['pm', 'office', 'marketing', 'owners'];
 function roleDirect(pp, rx){ return arr(pp.users).filter(u => u && isActiveUser(u) && rx.test([u.role, u.title, u.profile].map(s).join(' ')) && phone10(u.cell || u.mobile || u.phone || u.cellPhone).length === 10)
   .map(u => ({ email: low(u.email), phone: phone10(u.cell || u.mobile || u.phone || u.cellPhone), name: s(u.name) })); }
@@ -1883,6 +1885,7 @@ async function escSend(leadId, step, e){
   /* REPLYOFF (owner 11/24: "I don't care what an estimator does I shouldn't get these alerts and definitely not at 9pm"): the
      "has not answered the lead text" ladder never reaches the owners — it ends with the office / marketing steps */
   if (obj(e).kind === 'reply' && step === 'owners') return { nobody: true, why: 'owners are not told about a PM reply (owner 11/24)' };
+  if ((obj(e).kind || 'bad') === 'bad' && step === 'owners' && s(obj(obj(obj(e.item).lsaDue).own).step)) return { nobody: true, why: 'the Owners had the Google LSA deadline text (LSADUE)' };
   if (obj(e).kind === 'good' && step === 'owners') return { nobody: true, why: 'the Google rating step is never the admins\' (LSAMM: after 24 h the Marketing Manager, or the admins only when there is none)' };
   if (obj(e).kind === 'good' && step === 'pm') { try { if (await RATE()._isAdmin(obj(e.item).pmEmail)) return { nobody: true, why: 'the PM is an admin — the office has the rating step' }; } catch (er) {} }
   /* MKTNOTEXT (owner 11/24: "why does marketing get the lead text, marketing can get MESSAGE IN CRM WHEN A LEAD IS MARKED BAD FROM LSA BUT
@@ -1931,6 +1934,7 @@ async function escStart(leadId, kind, e, o){
   await _D.kvCas(SKEY, v => { const st = loadState(v); st.lsaEsc = obj(st.lsaEsc); if (st.lsaEsc[key]) st.lsaEsc[key].step = Math.min(step, ESC_STEPS.length - 1); return st; }).catch(() => {});
   return { started: true, step: ESC_STEPS[Math.min(step, ESC_STEPS.length - 1)], res };
 }
+async function escAt(leadId, kind){ let e = null; await _D.kvCas(SKEY, v => { const st = loadState(v); e = obj(st.lsaEsc)[escKey(leadId, kind)] || null; return undefined; }).catch(() => {}); return e; }   /* LSADUE */
 async function escClose(leadId, kind){ const key = escKey(leadId, kind); await _D.kvCas(SKEY, v => { const st = loadState(v); st.lsaEsc = obj(st.lsaEsc); if (!st.lsaEsc[key] || st.lsaEsc[key].closed) return undefined; st.lsaEsc[key].closed = true; return st; }).catch(() => {}); }
 async function lsaEscTick(){
   const t = now(), out = { sent: [] }; let due = [];
@@ -2076,6 +2080,8 @@ async function lsaAgeCheck(){
     const text = 'GrayCo: ⏰ URGENT — Google LSA lead ' + code + ' ' + nm + (ph.length === 10 ? ' ' + tidy(ph) : '') + ' is not qualified (' + state + ') and Google\'s ' + LSA_DISPUTE_WINDOW_H + '-hour window ends in about ' + left + ' h (' + last + '). '
       + (chk === 'bad' ? 'Dispute it: ' + link + ' then reply DISPUTED ' + code + '.' : 'Reply GOOD ' + code + ' <PM>, or BAD ' + code + ' + why and dispute it: ' + link);
     const r = { id, code };
+    let unrated = false; try { unrated = !RATE().isRated(x) && !RATE().closedLead(x); } catch (e) { unrated = false; }
+    if (unrated) r.text = { skipped: 'not rated in Google — the Owners\' 4-h deadline text is lsarate.js\'s (LSADUE), not a second one here' }; else
     if (mmOn && /^(good|pm_good)$/.test(chk)) r.text = { skipped: 'only the Google rating is missing — the Marketing Manager has it (LSAMM), not the admins' }; else
     try { r.text = await notify({ type: 'lead', text, body: () => text, link: site() + '/#leads', only: lsaAdmins(), thread: 'lsa:' + id + ':w48', emergency: true, lsa: { leadId: id, code, name: nm, phone: ph, link, said: '', em: false, isLsa: true, fu: true, label: 'Google LSA lead', codeOnly: true, adminsOnly: true } }); } catch (e) { r.text = { error: s(e && e.message) }; }   /* emergency: goes now, day or night */
     try { r.todo = await _D.officeTask({ id: 'LSA25_' + id, kind: 'lsa_25', leadId: id, code, due: new Date(endMs).toISOString().slice(0, 10),
@@ -2087,6 +2093,6 @@ async function lsaAgeCheck(){
 }
 
 /* LSAMM: helpers for _lib/lsarate.js */
-const _r = { lsaCode, isLsaLead, arrivedOf, mdhOf, lastNote, tidy, site, pmByName, staffList, sendStaff: (ph, body) => sendL(ph, body, leadNum()) };
-module.exports = { _r, lsaPhoneTxt, lsaRecLink, fitMax, viewSettings, personView, savePerson, cellOf, welcome, effOf, ownerEmails, lsaUnmarkedText, escClose,custFrom, sendC, jobReady, lsaQualifiedG, goodLadder, escStart, pmAppt, LSA_DISPUTE_WINDOW_H, LSA_WARN_LEFT_H, lsaEscTick, goodCust, pmLeadText, speedText, bidDueText, pmAssignText, lsaBad, lsaDisputed, lsaMark, lsaMine, lsaAgeCheck, _lsaQualified: lsaQualified, loadOwners, lsaAdmins, lsaFollowUp, lsaIntake, lsaAssign, lsaPms, lsaDefaultPm, lsaSetDefaultPm, lsaList, sevenOk, bundleTexts, lsaCallBits, HOLD_KEY, emqArm, emqSend, emqOnCustomer, emqDue, _emqText: emqText, lsaCustOf, webAsk, _findJob: findJob, apptText, lsaVetted, jobNote, lsaAsk, lsaCustomer, lsaPmText, _lsaCode: lsaCode, _lsaParseMulti: lsaParseMulti, _isLsaLead: isLsaLead, _lsaReply: lsaReply, _D: _D, _isSubBid: isSubBid, ROLE_MIT, DEFAULT_PEOPLE, resolve, mitigationHolders, leadText, KEY, SKEY, TYPES, RATE_MS, REPLY_MS, settings, cleanPerson, staffList, load, save, notify, flushHeld, staffInbound, isStaffPhone, inboundText, missedCall, leads, assigned, approvals, textable, system,
+const _r = { lsaCode, isLsaLead, arrivedOf, mdhOf, lastNote, tidy, site, pmByName, staffList, officeEmails, sendStaff: (ph, body) => sendL(ph, body, leadNum()) };
+module.exports = { _r, escAt, lsaPhoneTxt, lsaRecLink, fitMax, viewSettings, personView, savePerson, cellOf, welcome, effOf, ownerEmails, lsaUnmarkedText, escClose,custFrom, sendC, jobReady, lsaQualifiedG, goodLadder, escStart, pmAppt, LSA_DISPUTE_WINDOW_H, LSA_WARN_LEFT_H, lsaEscTick, goodCust, pmLeadText, speedText, bidDueText, pmAssignText, lsaBad, lsaDisputed, lsaMark, lsaMine, lsaAgeCheck, _lsaQualified: lsaQualified, loadOwners, lsaAdmins, lsaFollowUp, lsaIntake, lsaAssign, lsaPms, lsaDefaultPm, lsaSetDefaultPm, lsaList, sevenOk, bundleTexts, lsaCallBits, HOLD_KEY, emqArm, emqSend, emqOnCustomer, emqDue, _emqText: emqText, lsaCustOf, webAsk, _findJob: findJob, apptText, lsaVetted, jobNote, lsaAsk, lsaCustomer, lsaPmText, _lsaCode: lsaCode, _lsaParseMulti: lsaParseMulti, _isLsaLead: isLsaLead, _lsaReply: lsaReply, _D: _D, _isSubBid: isSubBid, ROLE_MIT, DEFAULT_PEOPLE, resolve, mitigationHolders, leadText, KEY, SKEY, TYPES, RATE_MS, REPLY_MS, settings, cleanPerson, staffList, load, save, notify, flushHeld, staffInbound, isStaffPhone, inboundText, missedCall, leads, assigned, approvals, textable, system,
   inQuiet, quietNow, centralHour, compose, wants, _D };

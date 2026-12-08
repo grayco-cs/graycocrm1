@@ -186,8 +186,8 @@ const ALL_CUST = [];
   const L3 = lead('LI-f3', 2); await arrive(L3); await txt(O1, 'GOOD ' + SA._lsaCode('LI-f3') + ' Pat'); SMS.length = 0;
   T = DAY + 61 * 60e3; let es6 = await SA.lsaEscTick();
   ok(toPh(OFF).some(x => /Pat Miller has not answered the lead text for/.test(x.Body)) && !toPh(O1).length, 'no reply in 1 hour → the reply ladder: the office role is told', { es6, sms: SMS.map(x => [x.To, x.Body]) });
-  T = DAY + 41 * 3600e3; let a = await SA.lsaAgeCheck();
-  ok(a.alerted.some(x => x.id === 'LI-f3') && !SA._lsaQualified(item('LI-f3')), 'Pat never answered → NOT good: the 48-hour alert fires (8 h left)', a);
+  T = DAY + 45 * 3600e3; let a = await SA.lsaAgeCheck();
+  ok(a.alerted.some(x => x.id === 'LI-f3') && !SA._lsaQualified(item('LI-f3')), 'Pat never answered → NOT good: the 48-hour alert fires (4 h left — LSADUE 12/8, was 8 h)', a);
   SMS.length = 0; T = DAY + 24 * 3600e3;   /* Fri 10 AM: in hours (the 48-hour check above ran at 2 AM Sat on the clock; the mocks keep no order) */
   r = await api('tok-pat', 'POST', { lsamark: '1' }, { leadId: 'LI-f3', verdict: 'good' });
   ok(r.ok && item('LI-f3').lsaCheck === 'good' && item('LI-f3').pm === 'Pat Miller' && item('LI-f3').pmReplyAt, 'Pat\'s 👍 Good in the app: saved, he stays the PM, it counts as his reply', { r, x: item('LI-f3') });
@@ -230,21 +230,26 @@ const ALL_CUST = [];
     ok(mt2 && mt2.done && task('LSAMKT_LI-f11').done, 'disputed → the marketing To-Dos close too', [mt2, task('LSAMKT_LI-f11')]); }
   console.log('7. Google\'s 48 hours (LEADWATCH: replaces day 25 / 30)');
   world(); SMS.length = 0;
-  ok(SA.LSA_DISPUTE_WINDOW_H === 48 && SA.LSA_WARN_LEFT_H === 8, 'LSA_DISPUTE_WINDOW_H = 48, warn with 8 h left (constants)');
+  ok(SA.LSA_DISPUTE_WINDOW_H === 48 && SA.LSA_WARN_LEFT_H === 4, 'LSA_DISPUTE_WINDOW_H = 48, warn with 4 h left (constants; LSADUE 12/8, was 8)');
   const D0 = Date.parse('2026-12-15T04:00:00Z');   /* Mon 10 PM Central — after hours */
   const H1 = 3600e3, old = (id, n, hours, o) => { T = D0 - hours * H1; const L = lead(id, n, o); return L; };
-  const A = old('LI-a', 3, 41), B = old('LI-b', 4, 42, { lsaCheck: 'bad', lsaReason: 'spam' }),
-    C = old('LI-c', 5, 43, { lsaCheck: 'bad', lsaDisputedAt: iso(D0 - 20 * H1) }), Dd = old('LI-d', 6, 41, { lsaCheck: 'good', lsaGoogleOkAt: iso(D0 - 30 * H1) }), E = old('LI-e', 7, 20), F = old('LI-f', 0, 49);
-  B.leadExtra.lsaCheck = 'bad'; C.leadExtra.lsaCheck = 'bad';
-  setKv('gc_lead_inbox', [A, B, C, Dd, E, F]); T = D0;
+  /* LSADUE (owner 12/8): the window check warns at 4 h left (was 8 h); a lead not RATED in Google gets the Owners' deadline text from
+     lsarate.js (their 9 PM cut-off → 8:30 PM), so here only its To-Do — the URGENT text is left for a rated-but-not-qualified lead (G) */
+  const A = old('LI-a', 3, 45), B = old('LI-b', 4, 46, { lsaCheck: 'bad', lsaReason: 'spam' }),
+    C = old('LI-c', 5, 47, { lsaCheck: 'bad', lsaDisputedAt: iso(D0 - 20 * H1) }), Dd = old('LI-d', 6, 45, { lsaCheck: 'good', lsaGoogleOkAt: iso(D0 - 30 * H1) }), E = old('LI-e', 7, 20), F = old('LI-f', 0, 49),
+    G = old('LI-g', 1, 45, { lsaCheck: 'bad', lsaReason: 'spam', lsaRatedAt: iso(D0 - 30 * H1) });
+  B.leadExtra.lsaCheck = 'bad'; C.leadExtra.lsaCheck = 'bad'; G.leadExtra.lsaCheck = 'bad';
+  setKv('gc_lead_inbox', [A, B, C, Dd, E, F, G]); T = D0;
   a = await SA.lsaAgeCheck();
-  ok(a.alerted.map(x => x.id).sort().join() === 'LI-a,LI-b', 'less than 8 h of the 48 left and not qualified: no PM (A), BAD not disputed (B); disputed (C), good + qualified in Google (D), 20 h (E), past 48 h (F) → none', a);
-  ok([O1, O2].every(ph => toPh(ph).length === 2) && toPh(O1).some(x => new RegExp('⏰ URGENT — Google LSA lead ' + SA._lsaCode('LI-a') + ' Cus Tomer3 .*not qualified \\(no PM yet\\) and Google\'s 48-hour window ends in about 7 h').test(x.Body)) && toPh(O1).some(x => /BAD, not disputed yet.*Dispute it: https:\/\/c\.gle\/DEMOLINK4/.test(x.Body)), 'after hours (10 PM): the owners are texted at once anyway (the urgent exception to the 7 AM hold)', SMS.map(x => [x.To, x.Body]));
+  ok(a.alerted.map(x => x.id).sort().join() === 'LI-a,LI-b,LI-g', 'less than 4 h of the 48 left and not qualified: no PM (A), BAD not disputed (B, G); disputed (C), good + qualified in Google (D), 20 h (E), past 48 h (F) → none', a);
+  ok([O1, O2].every(ph => toPh(ph).length === 1) && toPh(O1).some(x => /⏰ URGENT — Google LSA lead .* Cus Tomer1 .*BAD, not disputed yet.*window ends in about 3 h.*Dispute it: https:\/\/c\.gle\/DEMOLINK1/.test(x.Body)) && !SMS.some(x => /URGENT.*Cus Tomer[34]/.test(x.Body)), 'after hours (10 PM): the owners are texted at once for the rated-but-not-disputed lead (G); the unrated ones (A, B) are lsarate.js\'s', SMS.map(x => [x.To, x.Body]));
+  SMS.length = 0; const LRT = await require(path.join(SRC, '_lib/lsarate.js')).tick();
+  ok([O1, O2].every(ph => toPh(ph).filter(x => /LAST REMINDER — Google LSA lead/.test(x.Body)).length === 2) && !SMS.some(x => /Cus Tomer|555-7/.test(x.Body)), 'the unrated A and B: the Owners\' deadline text (their 4-h and 1-h steps fall after 9 PM → 8:30 PM, so only the latest), one per lead, redacted', { d: LRT.deadline, sms: SMS.map(x => [x.To, x.Body]) });
   ok(task('LSA25_LI-a') && task('LSA25_LI-b') && (task('LSA25_LI-a').assignees || []).includes('office') && /qualify by .*\(48 h\)/.test(task('LSA25_LI-a').label), 'the office To-Dos', tasks());
   SMS.length = 0; T += 600e3; a = await SA.lsaAgeCheck();
   ok(!a.alerted.length && SMS.length === 0, 'once: the next run sends nothing', { a, sms: SMS });
-  r = await txt(O1, 'GOOD ' + SA._lsaCode('LI-a') + ' Pat');
-  ok(r && r.good && task('LSA25_LI-a').done, 'marked good → its To-Do closes', { r, t: task('LSA25_LI-a') });
+  r = await api('tok-o1', 'POST', { lsaassign: '1' }, { leadId: 'LI-a', pmEmail: EM.pat });   /* LSADUE: no URGENT text for the unrated A any more to reply GOOD to — assigned in the CRM */
+  ok(r && r.ok && task('LSA25_LI-a').done, 'marked good (assigned to a PM) → its To-Do closes', { r, t: task('LSA25_LI-a') });
   ok(/lsaAgeCheck\(\)/.test(require('fs').readFileSync(path.join(SRC, '_lib/bid-alerts.js'), 'utf8')) && /lsaEscTick\(\)/.test(require('fs').readFileSync(path.join(SRC, '_lib/bid-alerts.js'), 'utf8')), 'the 10-minute lead check (bid-alerts remind) runs the window check and the ladder');
 
   console.log('8. who may');

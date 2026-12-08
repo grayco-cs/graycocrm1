@@ -10,6 +10,9 @@
 //   6. the switch "Marketing Manager gets LSA rating turns" off → nothing goes to him
 //   7. admins: never the rating step while there is a Marketing Manager (GOOD ladder, 24 h turn); no Marketing Manager → the admins get the turn
 //   8. "LSA lead default when not assigned": Admin (Owner 2, default) / Office
+//   9. LSADUE (owner 12/8): due = arrival + 48 h, not rated → the PM at 8/6/4/2 h, the Owners at 4 h (LEADWATCH's 8-h owners' text gone),
+//      everyone at 1 h (one text a person); employees never 6 PM–7 AM (→ 5:30 PM), Owners never 9 PM–7 AM (→ 8:30 PM); weekends count;
+//      a missed sweep sends only the latest step; rated → nothing; SMS_ALERTS_OFF stops it
 import { createRequire } from 'module';
 import path from 'path';
 const require = createRequire(import.meta.url);
@@ -244,6 +247,111 @@ const PRIV = /Zelda|Quixote|zelda\.q|12 Elm|555-7\d{3}|9015557\d{3}/;
   ok(r.__code === 403, 'the Marketing Manager cannot change it', r);
   const BI = require(path.join(SRC, 'bid-inbox.js'));
   ok(typeof BI === 'object', 'bid-inbox loads (its 5 PM default reads lsaDefaultPm)');
+
+  console.log('9. LSADUE (owner 12/8): Google\'s deadline (arrival + 48 h) — reminders while the lead is not rated');
+  const due = ph => toPh(ph).filter(x => /⏰ .*Google LSA lead .* is not rated yet/.test(x.Body));
+  const dueAll = () => SMS.filter(x => /⏰ .*Google LSA lead .* is not rated yet/.test(x.Body));
+  const ALL = [PAT, OFF, MMC, O1, O2];
+  const counts = () => ALL.map(ph => due(ph).length).join(',');
+  ok(SA.LSA_WARN_LEFT_H === 4 && SA.LSA_DISPUTE_WINDOW_H === 48, 'the owners\' warning is at 4 h left of Google\'s 48 (was 8)', SA.LSA_WARN_LEFT_H);
+  /* A: a weekday lead, every step in the daytime */
+  world(); T = Date.parse('2026-11-19T00:02:00Z');   /* Wed 11/18 ~6 PM Central → due Fri 11/20 ~6 PM */
+  await arrive(lead('LI-d1', 0)); await api('tok-o1', 'POST', { lsaassign: '1' }, { leadId: 'LI-d1', pmEmail: EM.pat });
+  const cd1 = SA._lsaCode('LI-d1'), DUE1 = SA._r.arrivedOf(item('LI-d1')) + 48 * H;
+  SMS.length = 0; T = DUE1 - 8 * H - 600e3; k = await LR.tick();
+  ok(!dueAll().length, 'before 8 h left: no deadline text', dueAll());
+  T = DUE1 - 8 * H + 300e3; k = await LR.tick(); let a = await SA.lsaAgeCheck();
+  const pb = (due(PAT)[0] || {}).Body || '';
+  ok(counts() === '1,0,0,0,0', '8 h left → the PM only', { c: counts(), d: k.deadline });
+  ok(pb.includes(cd1) && /rate it in Google LSA — due 11\/20/.test(pb) && pb.includes('Reply RATED ' + cd1) && /caller …7001/.test(pb) && !PRIV.test(pb), 'the PM\'s text: code, "rate it in Google LSA — due <time>", RATED <code>, last 4 only', pb);
+  ok(!toPh(O1).length && !toPh(O2).length && !a.alerted.length, 'no 8-h owners\' text any more (LEADWATCH warns at 4 h now)', { a, sms: SMS.map(x => [x.To, x.Body.slice(0, 60)]) });
+  T += 600e3; await LR.tick();
+  ok(counts() === '1,0,0,0,0', 'the next sweep: not repeated', counts());
+  T = DUE1 - 6 * H + 300e3; await LR.tick();
+  ok(counts() === '2,0,0,0,0', '6 h left → the PM', counts());
+  T = DUE1 - 4 * H + 300e3; SMS.length = 0; k = await LR.tick(); a = await SA.lsaAgeCheck();
+  ok(counts() === '1,0,0,1,1', '4 h left → the PM + the Owners (one each)', { c: counts(), d: k.deadline });
+  ok(/PM Pat/.test((due(O1)[0] || {}).Body || '') && !PRIV.test(dueAll().map(x => x.Body).join(' ')), 'the Owners\' text names the PM, no customer data', due(O1));
+  ok(a.alerted.some(x => x.id === 'LI-d1' && x.text && /LSADUE/.test(x.text.skipped || '')) && task('LSA25_LI-d1') && !SMS.some(x => /URGENT/.test(x.Body)), 'LEADWATCH at 4 h: its To-Do stays, no second owners\' text', { a, sms: SMS.map(x => [x.To, x.Body.slice(0, 60)]) });
+  T = DUE1 - 2 * H + 300e3; SMS.length = 0; await LR.tick();
+  ok(counts() === '1,0,0,0,0', '2 h left → the PM only', counts());
+  T = DUE1 - 1 * H + 300e3; SMS.length = 0; await LR.tick();
+  ok(counts() === '1,1,1,1,1' && dueAll().every(x => /LAST REMINDER/.test(x.Body)), '1 h left → everyone: PM, office, Marketing Manager, Owners — one each', { c: counts(), sms: dueAll().map(x => [x.To, x.Body]) });
+  ok(!PRIV.test(dueAll().map(x => x.Body).join(' ')), 'no customer name / address / e-mail / full number in any of them');
+  T = DUE1 + 300e3; SMS.length = 0; await LR.tick();
+  ok(!dueAll().length, 'after the deadline: nothing', dueAll());
+  /* B: a missed sweep → only the latest step; one text per person (the PM is also the office); no cell → e-mail */
+  world(); T = Date.parse('2026-11-19T00:02:00Z'); noMmCell();
+  await arrive(lead('LI-d2', 1)); await api('tok-o1', 'POST', { lsaassign: '1' }, { leadId: 'LI-d2', pmEmail: EM.off });
+  const DUE2 = SA._r.arrivedOf(item('LI-d2')) + 48 * H; SMS.length = 0; MAIL.length = 0;
+  T = DUE2 - 1 * H + 300e3; k = await LR.tick();
+  ok(counts() === '0,1,0,1,1' && dueAll().every(x => /LAST REMINDER/.test(x.Body)), 'first sweep at 1 h left: only the latest step (no 8/6/4/2 backlog); the office PM gets one text', { c: counts(), sms: dueAll().map(x => [x.To, x.Body]) });
+  const dm = MAIL.filter(m => /⏰ Rate Google LSA lead/.test(m.subject || ''));
+  ok(dm.length === 1 && dm[0].to[0] === EM.mm && !PRIV.test(dm[0].html), 'the Marketing Manager has no cell → one e-mail (redacted)', MAIL.map(m => [m.to, m.subject]));
+  T += 600e3; SMS.length = 0; await LR.tick();
+  ok(!dueAll().length, 'and nothing again', dueAll());
+  /* C: the PM is an Owner → no PM step */
+  world(); T = Date.parse('2026-11-19T00:02:00Z');
+  await arrive(lead('LI-d3', 2)); await api('tok-o2', 'POST', { lsaassign: '1' }, { leadId: 'LI-d3', pmEmail: EM.o1 });
+  const DUE3 = SA._r.arrivedOf(item('LI-d3')) + 48 * H; SMS.length = 0;
+  T = DUE3 - 8 * H + 300e3; await LR.tick();
+  ok(!dueAll().length, 'the PM is an Owner → no PM texts (Owners have their own step)', dueAll());
+  T = DUE3 - 1 * H + 300e3; await LR.tick();
+  ok(counts() === '0,1,1,1,1', 'at 1 h: the Owner-PM gets one text (the Owners\' one)', counts());
+  /* D: weekend + night: due Sat 11/21 ~11 PM Central */
+  world(); T = Date.parse('2026-11-20T05:02:00Z');
+  await arrive(lead('LI-d4', 3)); await api('tok-o1', 'POST', { lsaassign: '1' }, { leadId: 'LI-d4', pmEmail: EM.pat });
+  const DUE4 = SA._r.arrivedOf(item('LI-d4')) + 48 * H; SMS.length = 0;
+  const ct = (hm) => Date.parse('2026-11-21T' + hm + ':00-06:00');
+  T = ct('15:05'); await LR.tick();
+  ok(counts() === '1,0,0,0,0', 'Saturday 3 PM (8 h left): the PM — weekends count', counts());
+  T = ct('17:05'); await LR.tick();
+  ok(counts() === '2,0,0,0,0', 'Saturday 5 PM (6 h left): the PM', counts());
+  T = ct('17:25'); await LR.tick();
+  ok(counts() === '2,0,0,0,0', '5:25 PM: nothing yet', counts());
+  T = ct('17:31'); k = await LR.tick();
+  ok(counts() === '3,1,1,0,0' && /LAST REMINDER/.test(due(PAT)[2].Body) && /due 11\/21, 11:0\d PM/.test(due(PAT)[2].Body), 'employees\' 4/2/1-h steps would land after 6 PM → at 5:30 PM, only the latest (the 1-h one: PM, office, Marketing Manager)', { c: counts(), d: k.deadline, b: due(PAT).map(x => x.Body) });
+  T = ct('19:05'); await LR.tick();
+  ok(counts() === '3,1,1,1,1' && !/LAST/.test(due(O1)[0].Body), '~7 PM (4 h left): the Owners (they may get texts until 9 PM)', counts());
+  T = ct('20:31'); await LR.tick();
+  ok(counts() === '3,1,1,2,2' && /LAST REMINDER/.test(due(O1)[1].Body), 'the Owners\' 1-h step (~10 PM) → 8:30 PM', counts());
+  T = ct('22:05'); await LR.tick(); T = DUE4 - 600e3; await LR.tick();
+  ok(counts() === '3,1,1,2,2', 'nothing after that (no night texts)', counts());
+  ok(LR.sendAtOf(Date.parse('2026-11-21T03:00:00-06:00'), LR.DUE_QUIET.emp) === Date.parse('2026-11-20T17:30:00-06:00') && LR.sendAtOf(Date.parse('2026-11-21T06:59:00-06:00'), LR.DUE_QUIET.own) === Date.parse('2026-11-20T20:30:00-06:00')
+    && LR.sendAtOf(Date.parse('2026-11-21T07:00:00-06:00'), LR.DUE_QUIET.emp) === Date.parse('2026-11-21T07:00:00-06:00') && LR.sendAtOf(Date.parse('2026-11-21T18:00:00-06:00'), LR.DUE_QUIET.emp) === Date.parse('2026-11-21T17:30:00-06:00')
+    && LR.sendAtOf(Date.parse('2026-11-01T03:00:00-06:00'), LR.DUE_QUIET.emp) === Date.parse('2026-10-31T17:30:00-05:00'), 'night rule: an early-morning step → 5:30 PM (8:30 PM Owners) the evening before; 7 AM stays; across the DST change too');
+  /* E: no PM, then rated → nothing more */
+  world(); T = Date.parse('2026-11-19T00:02:00Z');
+  await arrive(lead('LI-d5', 4)); const cd5 = SA._lsaCode('LI-d5');
+  const DUE5 = SA._r.arrivedOf(item('LI-d5')) + 48 * H; SMS.length = 0;
+  T = DUE5 - 8 * H + 300e3; await LR.tick();
+  ok(!dueAll().length, 'no PM assigned → no PM step', dueAll());
+  T = DUE5 - 4 * H + 300e3; await LR.tick();
+  ok(counts() === '0,0,0,1,1' && /no PM yet/.test(due(O1)[0].Body), '4 h: the Owners ("no PM yet")', counts());
+  r = await txt(O1, 'RATED ' + cd5);
+  ok(r && r.rated === true, 'an Owner texts RATED <code>', r);
+  SMS.length = 0; T = DUE5 - 2 * H + 300e3; await LR.tick(); T = DUE5 - 1 * H + 300e3; await LR.tick();
+  ok(!dueAll().length, 'rated → no more deadline texts to anyone', dueAll());
+  /* G: a BAD lead's dispute ladder and the Owners' 4-h text — never both */
+  const ladderOwners = () => [O1, O2].map(ph => toPh(ph).filter(x => /still needs disputing/.test(x.Body)).length).join(',');
+  const badAt = async (id, n, hoursBefore) => { world(); T = Date.parse('2026-11-19T00:02:00Z'); await arrive(lead(id, n)); const D = SA._r.arrivedOf(item(id)) + 48 * H;
+    T = D - hoursBefore * H; await api('tok-o1', 'POST', { lsaassign: '1' }, { leadId: id, pmEmail: EM.pat }); await txt(PAT, 'BAD ' + SA._lsaCode(id) + ' spam caller'); SMS.length = 0; return D; };
+  const DUE7 = await badAt('LI-d7', 0, 5);
+  ok(chk('LI-d7') === 'bad', 'the PM marked it BAD', item('LI-d7'));
+  for (let i = 0; i < 4; i++) { T += H; await SA.lsaEscTick(); if (T >= DUE7 - 4 * H) await LR.tick(); }
+  ok(counts().split(',').slice(3).join() === '2,2' && ladderOwners() === '0,0', 'the Owners had the 4-h deadline text (then the 1-h one) → the dispute ladder\'s owners\' step (2 h left) is skipped', { c: counts(), l: ladderOwners(), sms: SMS.map(x => [x.To, x.Body.slice(0, 70)]) });
+  const DUE8 = await badAt('LI-d8', 1, 9);
+  for (let i = 0; i < 4; i++) { T += H; await SA.lsaEscTick(); }
+  ok(ladderOwners() === '1,1', 'the ladder reached the Owners first (6 h left)', ladderOwners());
+  T = DUE8 - 4 * H + 300e3; k = await LR.tick();
+  ok(counts().split(',').slice(3).join() === '0,0' && k.deadline.sent.some(x => x.aud === 'own' && /ladder/.test(x.skipped || '')), '→ no Owners\' 4-h text on top', { c: counts(), d: k.deadline });
+  T = DUE8 - 1 * H + 300e3; await LR.tick();
+  ok(counts().split(',').slice(3).join() === '1,1', 'the 1-h last reminder still goes to them', counts());
+  /* F: SMS_ALERTS_OFF */
+  world(); T = Date.parse('2026-11-19T00:02:00Z'); await arrive(lead('LI-d6', 5));
+  const DUE6 = SA._r.arrivedOf(item('LI-d6')) + 48 * H; SMS.length = 0; MAIL.length = 0;
+  process.env.SMS_ALERTS_OFF = '1'; T = DUE6 - 1 * H + 300e3; k = await LR.tick(); delete process.env.SMS_ALERTS_OFF;
+  ok(k.off && !dueAll().length && !MAIL.length, 'SMS_ALERTS_OFF=1 → nothing', k);
 
   const allMm = SMS.filter(x => String(x.To).endsWith(MMC)).map(x => x.Body).join('\n');
   ok(!PRIV.test(allMm), 'nothing sent to the Marketing Manager in this test carries a customer name / address / e-mail / full number', allMm.slice(0, 400));
