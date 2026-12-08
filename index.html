@@ -271917,6 +271917,187 @@ W._gcPlanRoom = {
 try { console.log('[GC] patch PLANROOM: 📐 Plan room details on the lead and the bid job — _gcPlanRoom.state()'); } catch (e) {}
 })(window);
 </script>
+<script id="gc-patch-planpick">
+/* PLANPICK (owner 12/8): "How can we get the plans on these websites [plan rooms] to be in here — plans only, I don't want bid
+   submissions etc. I do want these plans. How do I do that without manually adding?"
+   - 📐 Plans: a section on the lead (Leads → the lead's panel, under 📐 Plan room details) and on the bid job (🏗 Bid portal → 📂 Manage →
+     📝 Details): the drawings, specs and addenda the CRM picked up from the plan room (GrayCo's own login, set on Netlify) or from a
+     forwarded plan-room e-mail — by sheet / section, with the site and the date; "Addendum N" flagged; the files it did NOT download
+     ("open in plan room"); the status ("Signed in to MR Plan Room ✓", "Needs login — add PLANROOM_MR_USER / PLANROOM_MR_PASS on Netlify",
+     "Captcha — needs a person"); 🔄 Check for new plans (Owners, the office, the bid's estimator).
+   - 🔒 Bid forms (bid / proposal forms, schedule of values, bid bond, prequal): staff only — Owners, the office, estimators and the
+     assigned PM (the server leaves them out for anyone else); never on the bid portal for subs.
+   - ⚙ Admin settings → 📐 Plan rooms: each plan room and whether its login is set (the NAMES of the Netlify variables only — never a
+     value), the leads waiting for "which lead is this?" (office / estimators pick), and the Owner's notes ("Register GrayCo as plan
+     holder on <site>?" — the CRM never registers by itself).
+   Server: bid-inbox ?planpick=1 → _lib/planpick.js. Console: _gcPlanPick.state()  _gcPlanPick.load(id)  _gcPlanPick.admin() */
+(function(W){
+'use strict';
+if (W.__GC_PATCH_PLANPICK__) return; W.__GC_PATCH_PLANPICK__ = true;
+var D = W.document;
+var ST = W.__GC_NATIVE_SETTIMEOUT__ || W.__GC_RAW_SETTIMEOUT__ || W.setTimeout, RI = W.__GC_NATIVE_SETINTERVAL__ || W.__GC_RAW_SETINTERVAL__ || W.setInterval;
+function later(f, ms){ return ST.call(W, f, ms || 0); }
+function s(v){ return v == null ? '' : String(v).trim(); }
+function low(v){ return s(v).toLowerCase(); }
+function arr(v){ return Array.isArray(v) ? v : []; }
+function esc(v){ return s(v).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function warn(e){ try { console.warn('[GC PLANPICK]', e && e.message || e); } catch (x) {} }
+function toast(m, bad){ try { if (W._gcSys && W._gcSys.toast) return W._gcSys.toast(m, bad); if (W._gcToast) W._gcToast(m); } catch (e) {} }
+function crm(){ return W._crm || {}; }
+function when(t){ try { return t ? new Date(t).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : ''; } catch (e) { return ''; } }
+function mb(n){ n = +n || 0; return n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : n ? Math.max(1, Math.round(n / 1024)) + ' KB' : ''; }
+function api(q, body){
+  return W.fetch('/.netlify/functions/bid-inbox?planpick=1' + (q || ''), { method: body ? 'POST' : 'GET', headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined, cache: 'no-store' })
+    .then(function(r){ return r.json().catch(function(){ return {}; }).then(function(j){ j = j || {}; j.__status = r.status; if (!r.ok && !j.error) j.error = 'The server answered ' + r.status; return j; }); },
+      function(e){ return { error: 'Cannot reach the server (' + s(e && e.message) + ').', __status: 0 }; });
+}
+var CSS = '.gcpp{margin:10px 0;padding:10px 12px;border:1px solid #c7d2fe;border-radius:10px;background:#f8faff;font-size:13px;color:#1e293b}'
+  + '.gcpp .h{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:6px}.gcpp .h b{font-size:14px}.gcpp .st{font-size:12px;padding:2px 8px;border-radius:999px;background:#e2e8f0}'
+  + '.gcpp .st.ok{background:#dcfce7;color:#166534}.gcpp .st.bad{background:#fee2e2;color:#991b1b}.gcpp .st.warn{background:#fef3c7;color:#92400e}'
+  + '.gcpp button{font:inherit;font-size:12px;padding:4px 10px;border-radius:8px;border:1px solid #94a3b8;background:#fff;cursor:pointer}.gcpp button.pri{background:#4f46e5;color:#fff;border-color:#4f46e5}'
+  + '.gcpp .grp{margin-top:6px}.gcpp .grp>div.t{font-weight:700;margin:4px 0}.gcpp ul{margin:0;padding-left:16px}.gcpp li{margin:2px 0}.gcpp li a{color:#1d4ed8;cursor:pointer;text-decoration:none}'
+  + '.gcpp .mut{color:#64748b;font-size:12px}.gcpp .add{background:#fde68a;border-radius:6px;padding:0 6px;font-size:11px;font-weight:700;margin-right:4px}.gcpp .lock{background:#fee2e2;border-radius:6px;padding:0 6px;font-size:11px;margin-right:4px}'
+  + '.gcpp .note{margin-top:6px;padding:6px 8px;border-radius:8px;background:#fff7ed;border:1px solid #fed7aa}';
+function css(){ if (D.getElementById('gcpp-css')) return; var st = D.createElement('style'); st.id = 'gcpp-css'; st.setAttribute('data-gc-keep', '1'); st.textContent = CSS; D.head.appendChild(st); }
+
+/* ── the data, per lead (cached a minute; polled while a check runs) ── */
+var DATA = {}, BUSY = {};
+function load(id, force){
+  id = s(id); if (!id) return Promise.resolve(null);
+  var d = DATA[id]; if (!force && d && (Date.now() - d.t < 60000 || d.loading)) return Promise.resolve(d.v);
+  DATA[id] = Object.assign({}, d || {}, { loading: true, t: (d && d.t) || 0 });
+  var q = '&id=' + encodeURIComponent(id) + (DATA[id].url ? '&url=' + encodeURIComponent(DATA[id].url) : '');
+  return api(q).then(function(j){ DATA[id] = { v: j, t: Date.now(), url: DATA[id].url }; later(paint, 10); return j; });
+}
+function statusOf(j){
+  var st = (j && j.status) || null, site = j && j.site;
+  if (st && st.state === 'running') return { c: 'warn', t: '⏳ Checking the plan room…' };
+  if (site && !site.set && (!st || st.state === 'needs-login' || !st.state)) return { c: 'bad', t: 'Needs login — add ' + site.userVar + ' / ' + site.passVar + ' on Netlify' };
+  if (st && st.state === 'ok') return { c: 'ok', t: s(st.msg) || ('Signed in to ' + s(st.site) + ' ✓') };
+  if (st && st.state === 'partial') return { c: 'warn', t: s(st.msg) };
+  if (st && st.state === 'captcha') return { c: 'bad', t: 'Captcha — needs a person' };
+  if (st && st.state === 'twofa') return { c: 'bad', t: 'Two-step code — needs a person' };
+  if (st && st.state === 'planholder') return { c: 'warn', t: 'Plan holders only — an Owner decides' };
+  if (st && st.state) return { c: 'bad', t: s(st.msg) || st.state };
+  if (site && site.set) return { c: '', t: site.name + ': login set — not checked yet' };
+  return { c: '', t: 'No plan room login for this lead’s link' };
+}
+var KIND = [['plans', '📐 Plans'], ['specs', '📘 Specifications'], ['addenda', '📎 Addenda'], ['bidform', '🔒 Bid forms (staff only)']];
+function fileLi(f){
+  var meta = [f.site, when(f.at), mb(f.size), f.via === 'e-mail' ? 'from e-mail' : ''].filter(Boolean).join(' · ');
+  var pre = (+f.addendum ? '<span class="add">Addendum ' + (+f.addendum) + '</span>' : '') + (f.vis === 'staff' ? '<span class="lock">staff only</span>' : '');
+  if (f.linkOnly) return '<li>' + pre + '<a data-ppopen-url="' + esc(f.page) + '">' + esc(f.label || f.name) + '</a> <span class="mut">— ' + esc(f.why || 'open in plan room') + (meta ? ' · ' + esc(meta) : '') + '</span></li>';
+  return '<li>' + pre + '<a data-ppref="' + esc(f.ref) + '" data-ppname="' + esc(f.name) + '">' + esc(f.label || f.name) + '</a> <span class="mut">' + esc(meta) + '</span></li>';
+}
+function cardHtml(id, j){
+  var st = statusOf(j), files = arr(j && j.files), canCheck = !!(j && j.canCheck);
+  var h = '<div class="h"><b>📐 Plans</b><span class="st ' + st.c + '" data-ppstatus>' + esc(st.t) + '</span>'
+    + (canCheck ? '<button type="button" class="pri" data-pp="check"' + (BUSY[id] ? ' disabled' : '') + '>' + (BUSY[id] ? '⏳ Checking…' : '🔄 Check for new plans') + '</button>' : '') + '</div>';
+  if (j && j.error) h += '<div class="mut">' + esc(j.error) + '</div>';
+  if (!files.length) h += '<div class="mut" data-ppnone>No plan files yet.' + (j && j.site && j.site.set ? '' : ' Plans arrive by themselves once the plan room’s login is on Netlify, or when a plan-room e-mail is forwarded to bids@grayco-cs.com.') + '</div>';
+  KIND.forEach(function(k){ var g = files.filter(function(f){ return (f.category === 'bidform' ? 'bidform' : f.kind) === k[0]; });
+    if (k[0] === 'addenda') g.sort(function(a, b){ return (+a.addendum || 0) - (+b.addendum || 0); });
+    else g.sort(function(a, b){ return s(a.sheet || a.name).localeCompare(s(b.sheet || b.name), undefined, { numeric: true }); });
+    if (g.length) h += '<div class="grp" data-ppgrp="' + k[0] + '"><div class="t">' + k[1] + ' (' + g.length + ')</div><ul>' + g.map(fileLi).join('') + '</ul></div>'; });
+  var ls = arr(j && j.listed);
+  if (ls.length) h += '<details class="grp" data-pplisted><summary class="mut">' + ls.length + ' not downloaded — open in plan room</summary><ul>' + ls.map(function(x){ return '<li>' + (x.page ? '<a data-ppopen-url="' + esc(x.page) + '">' + esc(x.name) + '</a>' : esc(x.name)) + ' <span class="mut">' + esc([x.section, x.why].filter(Boolean).join(' — ')) + '</span></li>'; }).join('') + '</ul></details>';
+  arr(j && j.notes).forEach(function(n){ h += '<div class="note" data-ppnote="' + esc(n.id) + '">👑 <b>' + esc(n.text) + '</b> <span class="mut">The CRM never registers by itself.</span><div style="margin-top:4px;display:flex;gap:6px;flex-wrap:wrap"><button type="button" data-ppopen-url="' + esc(n.url) + '">Open in ' + esc(n.site) + '</button><button type="button" data-pp="notedone" data-id="' + esc(n.id) + '">Registered — check again</button><button type="button" data-pp="notex" data-id="' + esc(n.id) + '">Not this one</button></div></div>'; });
+  if (j && j.hidden) h += '<div class="mut">' + j.hidden + ' staff-only bid form' + (j.hidden === 1 ? '' : 's') + ' — for Owners, the office, estimators and the assigned PM.</div>';
+  return h;
+}
+function check(id, ctx){
+  if (BUSY[id]) return; BUSY[id] = true; paint();
+  var body = { op: 'check', id: /^crm:/.test(id) ? '' : id, leadId: ctx.leadId || '', url: ctx.url || '', title: ctx.title || '' };
+  api('', body).then(function(j){
+    if (j.error) { BUSY[id] = false; toast('📐 ' + j.error, true); paint(); return; }
+    if (j.__status === 202) { poll(id, 0); return; }
+    BUSY[id] = false; load(id, true).then(function(v){ var st = statusOf(v); toast('📐 ' + st.t, st.c === 'bad'); });
+  });
+}
+function poll(id, n){ later(function(){ load(id, true).then(function(v){ var st = v && v.status; if (st && st.state === 'running' && n < 45) return poll(id, n + 1); BUSY[id] = false; paint(); toast('📐 ' + statusOf(v).t); }); }, n < 3 ? 3000 : 5000); }
+function onClick(ev, ctxOf){
+  var t = ev.target.closest ? ev.target.closest('[data-pp],[data-ppref],[data-ppopen-url]') : null; if (!t) return;
+  var ctx = ctxOf(); if (!ctx) return; ev.preventDefault(); ev.stopPropagation();
+  if (t.hasAttribute('data-ppref')) { try { W._gcOpenRef(t.getAttribute('data-ppref'), t.getAttribute('data-ppname')); } catch (e) { warn(e); } return; }
+  if (t.hasAttribute('data-ppopen-url')) { var u = t.getAttribute('data-ppopen-url'); if (/^https:\/\//.test(u)) W.open(u, '_blank', 'noopener'); return; }
+  var k = t.getAttribute('data-pp');
+  if (k === 'check') return check(ctx.id, ctx);
+  if (k === 'notedone' || k === 'notex') return api('', { op: 'note', id: t.getAttribute('data-id'), done: k === 'notedone' }).then(function(j){ if (j.error) return toast('📐 ' + j.error, true); if (k === 'notedone') check(ctx.id, ctx); else load(ctx.id, true); });
+}
+
+/* ── where: the lead's panel and the bid job's details ── */
+function allLeads(){ var a = arr(crm().leads); try { var k = W._gcLeadsHubKit && W._gcLeadsHubKit.all && W._gcLeadsHubKit.all(); if (arr(k).length) a = arr(k).concat(a); } catch (e) {} return a; }
+function lead(id){ id = s(id); return id ? allLeads().filter(function(l){ return l && s(l.id) === id; })[0] || null : null; }
+function openLeadId(){ try { var u = W._gcLeadsHub && W._gcLeadsHub.ui && W._gcLeadsHub.ui(); return s(u && u.open); } catch (e) { return ''; } }
+function linkOf(l){ var ls = arr(l && l.plansLinks).map(function(x){ return s(x && x.url); }).concat([s(l && l.plansLink)]).filter(function(u){ return /^https:\/\//.test(u); }); try { var pr = W._gcPlanRoom && W._gcPlanRoom.of(l); if (pr && s(pr.url)) ls.unshift(s(pr.url)); } catch (e) {} return ls[0] || ''; }
+function bidish(l){ return !!(l && (s(l.inboxId) || linkOf(l) || (l.leadExtra && l.leadExtra.planRoom) || /plan ?room|bid|government|commercial/i.test(s(l.source) + ' ' + s(l.leadKind) + ' ' + s(l.type)))); }
+function leadCtx(){
+  var lid = openLeadId(), l = lead(lid); if (!l) return null;
+  var ib = ''; try { ib = typeof W._gcOwnInboxId === 'function' ? s(W._gcOwnInboxId(l)) : s(l.inboxId); } catch (e) { ib = s(l.inboxId); }
+  return { id: ib || ('crm:' + lid), leadId: lid, url: linkOf(l), title: s(l.name || l.title), l: l };
+}
+function jobCtx(){
+  var st = null; try { st = W._gcSys2 && W._gcSys2.state && W._gcSys2.state(); } catch (e) {} if (!st || !st.jobId) return null;
+  var j = null; try { j = W._gcSys2.job && W._gcSys2.job(); } catch (e) {} if (!j || s(j.id) !== s(st.jobId)) return null;
+  var l = s(j.crmLeadId) ? lead(j.crmLeadId) : null, ib = s(j.leadId) || (l ? s(l.inboxId) : '');
+  if (!ib && !l) return null;
+  return { id: ib || ('crm:' + s(l.id)), leadId: l ? s(l.id) : '', url: l ? linkOf(l) : '', title: s(j.title) };
+}
+function place(boxId, host, after, ctx, ctxOf){
+  var old = D.getElementById(boxId);
+  if (!host || !ctx) { if (old) old.remove(); return; }
+  if (DATA[ctx.id] == null) { DATA[ctx.id] = { t: 0, url: ctx.url }; }
+  if (!DATA[ctx.id].url && ctx.url) DATA[ctx.id].url = ctx.url;
+  load(ctx.id);
+  var j = DATA[ctx.id] && DATA[ctx.id].v; var h = j ? cardHtml(ctx.id, j) : '<div class="h"><b>📐 Plans</b><span class="mut">loading…</span></div>';
+  if (old && old.__h === h && host.contains(old)) return;
+  css();
+  if (!old) { old = D.createElement('section'); old.id = boxId; old.className = 'gcpp'; old.setAttribute('data-gc-keep', '1'); old.addEventListener('click', function(ev){ onClick(ev, ctxOf); }); }
+  old.__h = h; old.innerHTML = h;
+  if (!host.contains(old)) { if (after && after.parentNode && host.contains(after)) after.parentNode.insertBefore(old, after.nextSibling); else host.insertBefore(old, host.firstChild); }
+}
+function paintLead(){ var d = D.getElementById('gcl-drawer'); var on = d && d.isConnected && getComputedStyle(d).display !== 'none'; var c = on ? leadCtx() : null; if (c && !bidish(c.l)) c = null; place('gcpp-lead', on ? (d.querySelector('.gcl-body, [data-gcl-body]') || d) : null, D.getElementById('gcpr-lead'), c, leadCtx); }
+function paintJob(){ var host = D.querySelector('#gcsys2 [data-details]'); place('gcpp-job', host, D.getElementById('gcpr-job'), host ? jobCtx() : null, jobCtx); }
+function paint(){ try { paintLead(); } catch (e) { warn(e); } try { paintJob(); } catch (e) { warn(e); } }
+RI.call(W, function(){ if (!D.hidden) paint(); }, 1100);
+
+/* ── ⚙ Admin settings → 📐 Plan rooms ── */
+var ADM = { v: null, t: 0, no: false };
+function admLoad(force){ if (ADM.no || (!force && Date.now() - ADM.t < 600000)) return Promise.resolve(ADM.v); ADM.t = Date.now(); return api('&admin=1').then(function(j){ if (j.__status === 403 || j.__status === 401) { ADM.no = j.__status === 403; return null; } if (!j.error) ADM.v = j; return ADM.v; }); }
+function admHtml(j){
+  if (!j) return '<div class="mut">Loading… (Owners, the office and estimators)</div>';
+  var h = '<div class="mut" style="margin-bottom:6px">The CRM signs in to a plan room with GrayCo’s own account only where its login is on Netlify (Site configuration → Environment variables). Values are never shown here, saved in the CRM or sent to a browser. It downloads plans, specs and addenda (and bid forms, staff only); never plan holder lists, sign-in sheets or submission pages; it never submits, uploads or registers.</div>';
+  h += '<table style="width:100%;border-collapse:collapse;font-size:12px"><tr><th align="left">Plan room</th><th align="left">Netlify variables</th><th align="left">Login</th></tr>' + arr(j.sites).map(function(x){ return '<tr data-ppsite="' + esc(x.key) + '"><td>' + esc(x.name) + '</td><td><code>' + esc(x.userVar) + '</code> · <code>' + esc(x.passVar) + '</code>' + (x.kind === 'generic' ? ' · <code>' + esc(x.urlVar) + '</code>' : '') + '</td><td>' + (x.set ? '✅ set' : '— not set' + (x.userSet || x.passSet ? ' (one of the two is missing)' : '')) + '</td></tr>'; }).join('') + '</table>';
+  h += '<div class="mut" style="margin-top:4px">Another plan room: add <code>PLANROOM_&lt;NAME&gt;_URL</code> (its sign-in page), <code>PLANROOM_&lt;NAME&gt;_USER</code> and <code>PLANROOM_&lt;NAME&gt;_PASS</code>.</div>';
+  var qs = arr(j.questions);
+  h += '<div class="grp"><div class="t">❓ Which lead? (' + qs.length + ')</div>' + (qs.length ? qs.map(function(q){ return '<div class="note" data-ppq="' + esc(q.id) + '"><b>' + esc(q.subject) + '</b> <span class="mut">' + esc(when(q.at)) + '</span><div style="margin-top:4px;display:flex;gap:6px;flex-wrap:wrap">' + arr(q.candidates).map(function(c){ return '<button type="button" data-ppans="' + esc(q.id) + '" data-item="' + esc(c.id) + '">' + esc(c.title) + '</button>'; }).join('') + '<button type="button" data-ppans="' + esc(q.id) + '" data-item="">None of these</button></div></div>'; }).join('') : '<div class="mut">None waiting.</div>') + '</div>';
+  var ns = arr(j.notes); if (ns.length) h += '<div class="grp"><div class="t">👑 For an Owner (' + ns.length + ')</div>' + ns.map(function(n){ return '<div class="note">' + esc(n.text) + ' — ' + esc(n.title) + ' <button type="button" data-ppopen-url="' + esc(n.url) + '">Open</button> <button type="button" data-ppnotex="' + esc(n.id) + '">Done</button></div>'; }).join('') + '</div>';
+  return h;
+}
+function admRender(box){
+  css(); box.classList.add('gcpp'); box.innerHTML = admHtml(ADM.v);
+  if (!box.__pp) { box.__pp = 1; box.addEventListener('click', function(ev){
+    var t = ev.target.closest ? ev.target.closest('[data-ppans],[data-ppnotex],[data-ppopen-url]') : null; if (!t) return; ev.preventDefault();
+    if (t.hasAttribute('data-ppopen-url')) { var u = t.getAttribute('data-ppopen-url'); if (/^https:\/\//.test(u)) W.open(u, '_blank', 'noopener'); return; }
+    var p = t.hasAttribute('data-ppans') ? api('', { op: 'answer', qid: t.getAttribute('data-ppans'), itemId: t.getAttribute('data-item') }) : api('', { op: 'note', id: t.getAttribute('data-ppnotex'), done: true });
+    t.disabled = true; p.then(function(j){ if (j.error) toast('📐 ' + j.error, true); else toast(j.added != null ? '📐 ' + j.added + ' plan file(s) added to the lead' : '📐 Done'); admLoad(true).then(function(){ admRender(box); }); });
+  }); }
+  admLoad(true).then(function(){ box.innerHTML = admHtml(ADM.v); });
+}
+var tries = 0;
+(function addSec(){ if (typeof W._gcAdmAddSection === 'function') { W._gcAdmAddSection({ id: 'planpick', after: 'leads', ic: '📐', t: 'Plan rooms', d: 'GrayCo’s plan-room logins (set on Netlify), plan e-mails waiting for a lead, plan-holder questions', render: admRender, count: function(){ var j = ADM.v; return j ? arr(j.sites).filter(function(x){ return x.set; }).length + ' signed in' + (arr(j.questions).length ? ' · ' + arr(j.questions).length + ' question' + (arr(j.questions).length === 1 ? '' : 's') : '') : ''; } }); return; } if (++tries < 40) later(addSec, 1500); })();
+
+/* ── To-Do: "which lead?" for the office / estimators, plan-holder notes for the Owners ── */
+W._gcTodoExt = Array.isArray(W._gcTodoExt) ? W._gcTodoExt : [];
+W._gcTodoExt.push(function(){ try { if (!ADM.v) { admLoad(); return []; } var out = [];
+  arr(ADM.v.questions).forEach(function(q){ out.push({ key: 'planpick:q:' + q.id, cat: 'leads', prio: 'med', due: s(q.at).slice(0, 10), pid: '', title: '📐 Which lead are these plans for? ' + s(q.subject), sub: 'Pick it in ⚙ Admin settings → 📐 Plan rooms', vis: 'company', act: { l: 'Pick the lead', f: function(){ try { W._gcAdmOpen ? W._gcAdmOpen('planpick') : W.location.hash = '#gc-adm-hub'; } catch (e) {} } } }); });
+  arr(ADM.v.notes).forEach(function(n){ out.push({ key: 'planpick:n:' + n.id, cat: 'leads', prio: 'med', due: s(n.at).slice(0, 10), pid: '', title: '👑 ' + s(n.text) + ' — ' + s(n.title), sub: 'Plan pickup stopped: the plan room keeps the files for plan holders', vis: 'company', act: { l: 'Open the plan room', f: function(){ if (/^https:\/\//.test(s(n.url))) W.open(n.url, '_blank', 'noopener'); } } }); });
+  return out; } catch (e) { warn(e); return []; } });
+
+W._gcPlanPick = { state: function(){ return { card: !!D.getElementById('gcpp-lead'), jobCard: !!D.getElementById('gcpp-job'), data: Object.keys(DATA), admin: !!ADM.v }; }, load: function(id){ return load(id, true); }, admin: function(){ return admLoad(true); }, paint: paint, statusOf: statusOf, cardHtml: cardHtml };
+try { console.log('[GC] patch PLANPICK: 📐 Plans on the lead and the bid job, ⚙ Admin settings → 📐 Plan rooms — _gcPlanPick.state()'); } catch (e) {}
+})(window);
+</script>
 <script id="gc-patch-projtbl">
 /* __GC_PATCH_PROJTBL__ — desk tables (owner 11/20, Projects list): "put the message bubble under and make the project name
    bigger spot" + "let me be able to make my columns however wide I want for each one".
