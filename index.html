@@ -184717,7 +184717,7 @@ function setPriority(id, p){
   if (!l0 || !canPrio(l0)) { toast('Only an admin (or the estimator, on a bid) sets the priority'); return Promise.resolve(false); }
   if (prioOf(l0) === p) return Promise.resolve(true);
   var at = nowIso();
-  return patchLead(id, function(l){ var was = prioOf(l); l.priority = p; l.prioritySetAt = at; l.prioritySetBy = myName() || myEmail(); logAct(l, 'priority', 'Priority ' + (was ? was + ' → ' : '') + p); })
+  return patchLead(id, function(l){ var was = prioOf(l); if (was === p) return; /* PRIODUP: the same number again → no line */ l.priority = p; l.prioritySetAt = at; l.prioritySetBy = myName() || myEmail(); logAct(l, 'priority', 'Priority ' + (was ? was + ' → ' : '') + p); })
     .then(function(ok){ toast(ok ? '⭐ Priority ' + p : 'Could not save — try again'); if (ok) { HUB_SIG = ''; redraw(); try { var pushed = LEADS_NOW; later(function(){ if (typeof W._supaUpsertNow === 'function' && Array.isArray(pushed)) W._supaUpsertNow('leads', pushed); }, 300); } catch (e) {} } return ok; });   /* patch HOT2c: a priority is one click — to the cloud now, not when the drawer closes */
 }
 function dueSort(l){ var t = dueMs(l); return isFinite(t) ? t : 9e15; }
@@ -184962,12 +184962,12 @@ function patchLead0(id, fn2){
   return setLeads(function(list){
     var i = -1; list.forEach(function(l, k){ if (l && l.id === id) i = k; });
     if (i < 0) { var shown = rawLeads0().filter(function(x){ return x && x.id === id; })[0]; if (!shown) return null; list.push(shown); i = list.length - 1; }   /* patch LEADSTICK: a lead on screen but not in the live list is saved onto it */
-    var l = Object.assign({}, list[i]); if (fn2(l) === false) return null; l.updatedAt = nowIso(); list[i] = l; LEADS_NOW = list; LEADS_SIG = '';
+    var l = Object.assign({}, list[i]); if (fn2(l) === false) return null; l.updatedAt = nowIso(); if (W._gcPrioDup && Array.isArray(l.activity)) l.activity = W._gcPrioDup.uniq(l.activity); /* PRIODUP */ list[i] = l; LEADS_NOW = list; LEADS_SIG = '';
     try { var cl = W._crm && W._crm.leads; if (Array.isArray(cl)) W._crm.leads = cl.map(function(x){ return x && x.id === id ? l : x; }); } catch (e) {}   /* patch LEADSTICK */
     return list;
   });
 }
-function logAct(l, type, text){ var a = arr(l.activity).slice(), e = { type: type, text: s(text).slice(0, 500), at: nowIso(), by: myName() || myEmail() }; if (a.some(function(x){ return x && s(x.type) === e.type && s(x.text) === e.text && s(x.at) === e.at; })) return; a.push(e); l.activity = a.slice(-200); }   /* ASGTEXT: never the same entry twice */
+function logAct(l, type, text){ var a = arr(l.activity).slice(), e = { type: type, text: s(text).slice(0, 500), at: nowIso(), by: myName() || myEmail() }; var K = typeof W === 'object' && W ? W._gcActKey : null, ek = K ? K(e) : ''; if (a.some(function(x){ return x && (ek ? K(x) === ek : s(x.type) === e.type && s(x.text) === e.text && s(x.at) === e.at); })) return; /* PRIODUP */ a.push(e); l.activity = a.slice(-200); }   /* ASGTEXT: never the same entry twice */
 
 /* ── the UI state ─────────────────────────────────────────────────────────── */
 /* patch HOT2: each person (and an admin's "View as Estimator") keeps their own view; an estimator starts on 📐 Bids */
@@ -186284,12 +186284,13 @@ function drawerHtml0(l){
   var tl = [];
   arr(l.stageHistory).forEach(function(h){ tl.push({ at: h.at, t: '➡️ ' + s(h.from) + ' → ' + s(h.to), by: h.by }); });
   llEntries(l).forEach(function(m){ tl.push({ at: m.at, html: llHtml(l, c, m), by: m.dir === 'out' ? s(m.from && (m.from.name || m.from.email)) : '' }); });   /* patch LEADLOG */
-  (W._gcActUniq ? W._gcActUniq(l.activity) : arr(l.activity)).forEach(function(h){ if (llHideTap(l, h)) return; tl.push({ at: h.at, t: ({ call: '📞', text: '💬', email: '✉️', assign: '👤', note: '📝', portal: '🏗', priority: '⭐' }[h.type] || '•') + ' ' + s(h.text || h.type), by: h.by }); });
+  (W._gcPrioDup ? arr(l.activity) /* PRIODUP: folded below, with ×N */ : W._gcActUniq ? W._gcActUniq(l.activity) : arr(l.activity)).forEach(function(h){ if (llHideTap(l, h)) return; tl.push({ at: h.at, t: ({ call: '📞', text: '💬', email: '✉️', assign: '👤', note: '📝', portal: '🏗', priority: '⭐' }[h.type] || '•') + ' ' + s(h.text || h.type), by: h.by }); });
   arr(l.calls).concat(arr(l.followUps)).forEach(function(h){ if (h) tl.push({ at: h.at || h.date, t: '📞 ' + s(h.note || h.text || h.result || 'Call'), by: h.by }); });
   if (l.contactedAt) tl.push({ at: l.contactedAt, t: '✅ Contacted', by: l.contactedBy });
   if (born(l)) tl.push({ at: new Date(born(l)).toISOString(), t: '🆕 Came in from ' + srcOf(l), by: '' });
   arr(it.notes).slice(-5).forEach(function(n){ tl.push({ at: it.updatedAt || it.at, t: '📥 ' + s(n).slice(0, 160), by: 'Lead Inbox' }); });
   tl.sort(function(x, y){ return s(y.at).localeCompare(s(x.at)); });
+  if (W._gcPrioDup) tl = W._gcPrioDup.fold(tl);   /* PRIODUP: the same line (text, second, person) once */
   var ppl = people();
   var pst = p && p.jobId && !(typeof W._gcBidJobGone === 'function' && W._gcBidJobGone(p.jobId)) ? s(p.state || p.visibility) : '';
   if (pst && typeof W._gcBidPortalOn === 'function' && W._gcBidPortalOn(p) === 'draft') pst = 'draft';   /* patch BIDAUTO: the old automatic opening is a draft */   /* patch QAA: archived / deleted on the bid portal → "Not on the portal yet" */
@@ -186350,7 +186351,7 @@ function drawerHtml0(l){
     /* estimate / job */
     + '<section><h4>📐 Estimate & job</h4><div class="row">' + (est ? '<button type="button" class="b" data-d="openest">Open estimate: ' + esc(s(est.name || est.title || 'estimate').slice(0, 40)) + '</button>' : '<span class="note">No estimate yet.</span>') + '<button type="button" class="b" data-d="estimates">📐 Estimates</button><button type="button" class="b" data-estin="upload" data-lead="' + esc(l.id) + '">📤 Upload estimate</button><button type="button" class="b" data-estin="draft" data-lead="' + esc(l.id) + '">✨ Draft estimate</button><button type="button" class="b" data-estin="measure" data-lead="' + esc(l.id) + '">📏 Measurements & notes</button><button type="button" class="b pri" data-d="convert">🚀 Convert to job</button></div></section>'
     /* activity */
-    + '<section><h4>🕘 Activity</h4><ul class="tl">' + (tl.length ? tl.slice(0, 40).map(function(h){ return '<li>' + (h.html || esc(h.t)) + ' <i>' + (h.at ? esc(new Date(h.at).toLocaleString()) : '') + (h.by ? ' · ' + esc(h.by) : '') + '</i></li>'; }).join('') : '<li>Nothing yet.</li>') + '</ul></section>';
+    + '<section><h4>🕘 Activity</h4><ul class="tl">' + (tl.length ? tl.slice(0, 40).map(function(h){ return '<li>' + (h.html || esc(h.t)) + (h.n > 1 ? ' <span class="gcl-xn" data-gcl-xn="' + h.n + '" title="The same line was saved ' + h.n + ' times — shown once" style="font:700 11px Arial;color:#475569;background:#e2e8f0;border-radius:8px;padding:0 6px">×' + h.n + '</span>' : '') /* PRIODUP */ + ' <i>' + (h.at ? esc(new Date(h.at).toLocaleString()) : '') + (h.by ? ' · ' + esc(h.by) : '') + '</i></li>'; }).join('') : '<li>Nothing yet.</li>') + '</ul></section>';
 }
 function openDrawer(id){
   var l = leads().filter(function(x){ return x.id === id; })[0]; if (!l) return;
@@ -188091,7 +188092,7 @@ function setLeads(mut){
 function patchLead(id, fn2){
   return setLeads(function(list){
     var i = -1; list.forEach(function(l, k){ if (l && s(l.id) === s(id)) i = k; }); if (i < 0) return null;
-    var l = Object.assign({}, list[i]); if (fn2(l) === false) return null; l.updatedAt = nowIso(); list[i] = l; return list;
+    var l = Object.assign({}, list[i]); if (fn2(l) === false) return null; l.updatedAt = nowIso(); if (W._gcPrioDup && Array.isArray(l.activity)) l.activity = W._gcPrioDup.uniq(l.activity); /* PRIODUP */ list[i] = l; return list;
   });
 }
 var STAGES = ['New Lead', 'Contacted', 'Site Visit', 'Estimate Sent', 'Negotiating', 'Won', 'Lost'];
@@ -195879,7 +195880,7 @@ function mergeInto(list, keeperId, ids, by, at){
   });
   if (notes.length) { if ('notes' in keep || !('note' in keep)) keep.notes = notes.join('\n'); else keep.note = notes.join('\n'); }
   var all = [keep].concat(others);
-  keep.activity = uniqBy([].concat.apply([], all.map(function(l){ return arr(l.activity); })), function(a){ return s(a.at) + '|' + s(a.type) + '|' + s(a.text); }).sort(function(a, b){ return tms(a.at) - tms(b.at); }).slice(-200);
+  keep.activity = uniqBy([].concat.apply([], all.map(function(l){ return arr(l.activity); })), function(a){ var t = Date.parse(s(a.at)); return (isFinite(t) ? Math.floor(t / 1000) : s(a.at)) + '|' + s(a.type) + '|' + s(a.text) + '|' + s(a.by); /* PRIODUP */ }).sort(function(a, b){ return tms(a.at) - tms(b.at); }).slice(-200);
   ['files', 'plansLinks', 'contacts', 'estimates', 'stageHistory', 'coAssignees'].forEach(function(f){
     var merged = uniqBy([].concat.apply([], all.map(function(l){ return arr(l[f]); })), function(x){ return typeof x === 'object' ? s(x.ref || x.url || x.id || x.email || x.name) || JSON.stringify(x) : s(x); });
     if (merged.length) keep[f] = merged;
@@ -196466,7 +196467,7 @@ function mergeLeads(keeper, others, o){
   if (due && !keeper.bidDueManual && due !== s(k.bidDue)) { if (s(k.bidDue)) k.bidDueWas = s(k.bidDue); k.bidDue = due; }
   var first = Math.min.apply(null, all.map(function(l){ return received(l) || 9e15; }));
   if (first < 9e15 && first < (received(keeper) || 9e15)) k.receivedAt = new Date(first).toISOString();
-  k.activity = uniq([].concat.apply([], all.map(function(l){ return arr(l.activity); })), function(a){ return s(a.at) + '|' + s(a.type) + '|' + s(a.text); }).sort(function(a, b){ return tms(a.at) - tms(b.at); });
+  k.activity = uniq([].concat.apply([], all.map(function(l){ return arr(l.activity); })), function(a){ var t = Date.parse(s(a.at)); return (isFinite(t) ? Math.floor(t / 1000) : s(a.at)) + '|' + s(a.type) + '|' + s(a.text) + '|' + s(a.by); /* PRIODUP */ }).sort(function(a, b){ return tms(a.at) - tms(b.at); });
   k.activity.push({ type: 'bidmerge', at: at, by: by, text: '🔗 Merged ' + others.length + ' duplicate bid lead' + (others.length === 1 ? '' : 's') + ' for this project: ' + others.map(function(l){ return gcLine(seedGcs(l)[0]); }).join('; ') + ' — the copies are in 🗑 Recently deleted' });
   k.activity = k.activity.slice(-200);
   k.mergedFrom = uniq(arr(keeper.mergedFrom).concat(others.map(function(l){ return l.id; })));
@@ -291599,6 +291600,33 @@ W._gcTermUI = { render: render, reload: load };
 try { console.log('[GC] 📥 To assign (patch TERMINATE) — _gcTermUI'); } catch (e) {}
 })(window);
 </script>
+<script id="gc-patch-priodup">
+/* __GC_PATCH_PRIODUP__ — the same activity line is stored and shown once (owner 12/8: "⭐ Priority 10" ×13, one second).
+   See tools/patch_PRIODUP.py. One key for an activity entry: type + text + the second of its time + who.
+   API: window._gcActKey(entry) → key ('' without a time) · window._gcPrioDup = { key, sec, uniq(list), fold(timeline) } */
+(function(W){
+'use strict';
+if (W.__GC_PATCH_PRIODUP__) return; W.__GC_PATCH_PRIODUP__ = true;
+function s(v){ return v == null ? '' : String(v).trim(); }
+function sec(at){ var t = Date.parse(s(at)); return isFinite(t) ? String(Math.floor(t / 1000)) : s(at); }
+function key(a){ return a && typeof a === 'object' && s(a.at) ? s(a.type) + '\u0001' + s(a.text) + '\u0001' + sec(a.at) + '\u0001' + s(a.by) : ''; }
+/* the first of each key, order kept; entries without a time stay */
+function uniq(list){ if (!Array.isArray(list)) return []; var seen = {}, out = []; list.forEach(function(a){ var k = key(a); if (k) { if (seen[k]) return; seen[k] = 1; } out.push(a); }); return out.length === list.length ? list : out; }
+/* timeline rows { at, t | html, by } → one row per (what is shown, second, who), n = how many */
+function fold(tl){
+  if (!Array.isArray(tl)) return tl; var by = {}, out = [];
+  tl.forEach(function(r){
+    if (!r) return;
+    var k = s(r.at) ? (r.html != null && r.html !== '' ? 'h' + r.html : 't' + s(r.t)) + '\u0001' + sec(r.at) + '\u0001' + s(r.by) : '';
+    if (k && by[k]) { by[k].n = (by[k].n || 1) + 1; return; }
+    var c = Object.assign({}, r); if (k) by[k] = c; out.push(c);
+  });
+  return out;
+}
+W._gcActKey = key;
+W._gcPrioDup = { key: key, sec: sec, uniq: uniq, fold: fold };
+})(window);
+</script>
 <script id="gc-patch-asgtext">
 /* __GC_PATCH_ASGTEXT__ — a lead a person assigns: the hold ends, the assignee is texted, no duplicate activity (owner 12/8).
    See tools/patch_ASGTEXT.py. Server: bid-inbox.js ?notify=1 { lead, manual: true } → _lib/bid-alerts.js notifyAssigned →
@@ -291629,7 +291657,7 @@ function emailOfName(n){
 
 /* ── duplicate activity: one entry per (type, text, at) ── */
 var SEEN = typeof WeakMap === 'function' ? new WeakMap() : null;
-function actKey(a){ return a && typeof a === 'object' && s(a.at) ? s(a.type) + '\u0001' + s(a.text) + '\u0001' + s(a.at) : ''; }
+function actKey(a){ if (W._gcActKey) return W._gcActKey(a); /* PRIODUP */ return a && typeof a === 'object' && s(a.at) ? s(a.type) + '\u0001' + s(a.text) + '\u0001' + s(a.at) : ''; }
 function uniq(list){
   if (!Array.isArray(list)) return arr(list);
   if (SEEN && SEEN.has(list)) return SEEN.get(list);
