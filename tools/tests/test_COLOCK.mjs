@@ -1,7 +1,7 @@
 // test_COLOCK.mjs <build-dir> — owner 11/12: "let office and marketing switch between companies … office will be the master CRM for
 // office; we will have an office manager for each company with all different emails". Who may switch companies: admins / the owner,
-// the master office login, Marketing, anyone with no companies on their record (everyone today) and anyone whose companies list 2+;
-// only a person whose record names exactly ONE company is locked to it. Made-up people only.
+// the master office login, Marketing, an Office person with no companies set, and anyone whose companies list 2+. Patch COACCESS
+// (owner 12/9): no companies on the record = Construction only (locked, no switch); one company = locked to it. Made-up people only.
 import { computer, signIn, sleep, cset, resetCloud } from '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs';
 const R = []; const ok = (n, c, i) => { R.push(!!c); console.log((c ? 'PASS ' : 'FAIL ') + n + (i !== undefined ? '  ' + JSON.stringify(i).slice(0, 400) : '')); };
 resetCloud(); const at = new Date().toISOString();
@@ -18,13 +18,13 @@ cset('projects', [{ id: 'C1', name: 'Conzz Alpha', client: 'Conzz Client', contr
 cset('leads', [{ id: 'L1', client: 'Conzz Kitchen', name: 'Conzz Kitchen', type: 'Residential Reno', scope: 'Kitchen remodel', stage: 'New', createdAt: at, updatedAt: at }]);
 const errs = [];
 async function as(email){ const A = await computer(email, { build: process.argv[2] }); A.page().on('pageerror', e => errs.push(String(e.message).slice(0, 200))); await signIn(A, email, 15000); await sleep(6000); return A; }
-/* a PM with no companies on the record (everyone today): not locked — switches to Mitigation and sees its job */
+/* a PM with no companies on the record: Construction only (patch COACCESS) — picking Mitigation is ignored, no Mitigation job */
 let A = await as('sbiffle@grayco-cs.com');
 await A.ev(() => window._gcCo.setFilter('mitigation')); await sleep(1000);
 let lg = await A.ev(() => ({ f: window._gcCo.filter(), can: window._gcCo.canSwitch(), cos: window._gcCo.myCos() }));
 await A.ev(() => window._setView('projects')); await sleep(3500);
 let t0 = await A.ev(() => document.body.innerText);
-ok('a legacy PM (no companies on the record) can still switch: Mitigation picked, the Mitigation job shows', lg.f === 'mitigation' && lg.can && lg.cos.length === 3 && /Mitzz Beta/.test(t0) && !/Conzz Alpha/.test(t0), { lg, t: t0.split('\n').filter(l => /zz/.test(l)).slice(0, 8) });
+ok('a legacy PM (no companies on the record) is Construction only: Mitigation ignored, no Mitigation job (patch COACCESS)', lg.f === 'construction' && !lg.can && lg.cos.join() === 'construction' && !/Mitzz Beta/.test(t0) && /Conzz Alpha/.test(t0), { lg, t: t0.split('\n').filter(l => /zz/.test(l)).slice(0, 8) });
 await A.ev(() => window._gcCo.setFilter('all')); await sleep(500); await A.b.close();
 /* a Mitigation person by ROLE (no companies on the record): locked to Mitigation, the same as patch QAB's pick */
 cset('users', USERS(MITTECH));
@@ -44,8 +44,8 @@ ok('…switching to Construction is ignored', await A.ev(() => window._gcCo.filt
 await A.ev(() => window._setView('projects')); await sleep(3500);
 let t = await A.ev(() => document.body.innerText);
 ok('…the Projects list has Mitzz Beta and no Construction job', /Mitzz Beta/.test(t) && !/Conzz Alpha/.test(t), t.split('\n').filter(l => /zz/.test(l)).slice(0, 6));
-const sw = await A.ev(async () => { const b = document.querySelector('[data-gc-co-brand],[data-co-menu]'); const txt = b ? b.textContent : ''; if (b) b.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })); await new Promise(r => setTimeout(r, 500)); return { txt, menu: !!document.getElementById('gc-co-pop') }; });
-ok('…the company switch shows Mitigation with no ▾ and opens no menu', /Mitigation/.test(sw.txt) && !/▾/.test(sw.txt) && !sw.menu, sw);
+const sw = await A.ev(async () => { const b = document.querySelector('[data-gc-co-brand],[data-co-menu]'); const txt = b ? b.textContent : ''; if (b) b.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })); await new Promise(r => setTimeout(r, 500)); const p = document.getElementById('gc-co-pop'); return { txt, menu: !!p, cos: p ? p.querySelectorAll('[data-co-f]').length : 0, set: !!(p && p.querySelector('[data-co-set]')) }; });
+ok('…the company switch shows Mitigation with no ▾; its menu has no company to switch to and no Company settings (patch COACCESS)', /Mitigation/.test(sw.txt) && !/▾/.test(sw.txt) && !sw.cos && !sw.set, sw);
 await A.b.close();
 /* the master office login: may switch */
 A = await as('office@grayco-cs.com');
