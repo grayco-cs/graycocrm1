@@ -17,6 +17,8 @@
 //   POST {action:'orders'}                             → gc_orders
 //   POST {action:'order-assign', id, pid}              → an unmatched order gets its job (+ the Site Book delivery)
 //   POST {action:'rate-sub', pid, subId, subName, rating 1-5, note}  → gc_sub_ratings (the sub scorecard)
+//   POST {action:'permit-assign', id, pid | dismiss:true}  → patch PERMITMAIL: an unmatched permit-office notice gets its job (admins,
+//                                                          the office, PMs — by role); a failed inspection then makes the PM's To-Do
 'use strict';
 require('./_lib/pause').install();   /* patch PAUSE: data-entry mode — every outbound send is checked here first */
 const crypto = require('crypto');
@@ -49,7 +51,7 @@ async function staff(event){
   try {
     const r = await fetch(url + '/rest/v1/gc_staff?select=email,name,role,active&email=eq.' + encodeURIComponent(email), { headers: C.keyHeaders(C.svcKey()) });
     const row = r.ok ? ((await r.json()) || [])[0] : null;
-    if (row && row.active !== false) return { ok: true, email: email, name: s(row.name) || email.split('@')[0], admin: require('./_lib/staff-role.js').isAdmin({ role: row.role, email: email }) };   /* patch AUTHFIX */
+    if (row && row.active !== false) return { ok: true, email: email, name: s(row.name) || email.split('@')[0], role: s(row.role), admin: require('./_lib/staff-role.js').isAdmin({ role: row.role, email: email }) };   /* patch AUTHFIX */
   } catch (e) {}
   return { ok: false, code: 403, error: 'This account is not on the GrayCo staff list.' };
 }
@@ -178,6 +180,11 @@ async function staffAction(event, headers, body, action){
     if (!r.ok) return reply(503, headers, { ok: false, error: 'Could not save — try again.' });
     let sb = false; if (rec && !rec.deleted) { try { sb = await ORD.sitebookDelivery(rec); } catch (e) {} }
     return reply(200, headers, { ok: true, sitebook: sb });
+  }
+  if (action === 'permit-assign') {   /* patch PERMITMAIL — by role, never by name */
+    if (!(who.admin || /admin|owner|office|project manager|\bp\.?m\b|\bapm\b/i.test(s(who.role)))) return reply(403, headers, { ok: false, error: 'Permit notices are for admins, the office and PMs.' });
+    const r = await require('./_lib/permitmail.js').assign(body.id, body.pid, who.name, body.dismiss === true);
+    return reply(r.ok ? 200 : (r.code || 503), headers, r.ok ? { ok: true, pid: r.pid, todo: r.todo || null } : { ok: false, error: r.error });
   }
   if (action === 'rate-sub') {
     const rating = Math.round(Number(body.rating)); if (!(rating >= 1 && rating <= 5)) return reply(400, headers, { ok: false, error: 'Pick 1 to 5 stars.' });
