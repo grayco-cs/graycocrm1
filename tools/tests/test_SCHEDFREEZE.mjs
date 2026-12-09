@@ -201,7 +201,8 @@ try {
   await p.route(/rest\/v1\/gc_kv/, r => r.request().method() === 'GET' ? r.fallback() : r.abort('failed'));
   await nk.ev(() => window._gcPmField.saveSched([{ id: 'SCHnet', pid: 'P3', title: 'Saved while the network dropped', date: new Date().toLocaleDateString('en-CA'), time: '3:00 PM', assignee: 'Nick Gray', type: 'work', scope: 'company', by: 'Nick Gray', updatedAt: new Date().toISOString() }], []));
   /* FIELDQUIET: the header no longer shows the words — the state is still kept (data-k / _gcField.sync()) */
-  const waitPill = await H.waitFor(nk, () => { const e = document.getElementById('gc-fh-sync'); return e && e.getAttribute('data-k') === 'wait' ? (e.hasAttribute('data-quiet') ? window._gcField.sync().t : e.textContent) : ''; }, null, 40000);
+  /* NOSAVEPILL: no pill in the header at all — the state is read from _gcField.sync() */
+  const waitPill = await H.waitFor(nk, () => { const e = document.getElementById('gc-fh-sync'); if (!e && window._gcNoSavePill) { const s = window._gcField.sync(); return s.k === 'wait' ? s.t : ''; } return e && e.getAttribute('data-k') === 'wait' ? (e.hasAttribute('data-quiet') ? window._gcField.sync().t : e.textContent) : ''; }, null, 40000);
   ok(/Saved on phone, sending/.test(waitPill || ''), 'the upload fails: "⏳ Saved on phone, sending…"', waitPill);
   const tabs = await tapAt(nk, '#gc-fh-tabs [data-t="ra-sched"]');
   ok(tabs === 'ok' && (await shown(nk)).sheets.some(x => /^sched\|/.test(x)), 'while it is "sending…" the screen still works (📅 My Schedule opens)');
@@ -209,7 +210,7 @@ try {
   await p.unroute(/rest\/v1\/gc_kv/);
   await nk.ev(() => window.dispatchEvent(new Event('online')));
   const sent = await (async () => { const t0 = Date.now(); while (Date.now() - t0 < 30000) { if ((H.cget('schedule') || []).some(x => x && x.id === 'SCHnet')) return true; await sleep(500); } return false; })();
-  const pill2 = await H.waitFor(nk, () => { const e = document.getElementById('gc-fh-sync'); return e && e.getAttribute('data-k') === 'ok' ? (e.hasAttribute('data-quiet') ? window._gcField.sync().t : e.textContent) : ''; }, null, 20000);
+  const pill2 = await H.waitFor(nk, () => { const e = document.getElementById('gc-fh-sync'); if (!e && window._gcNoSavePill) { const s = window._gcField.sync(); return s.k === 'ok' ? s.t : ''; } return e && e.getAttribute('data-k') === 'ok' ? (e.hasAttribute('data-quiet') ? window._gcField.sync().t : e.textContent) : ''; }, null, 20000);   /* NOSAVEPILL */
   ok(sent && /All sent/.test(pill2 || ''), 'back online → sent by itself → "✓ All sent"', { sent, pill2, log: await nk.ev(() => window._gcSF.log()) });
 
   /* ════ 5. a blank Home → a retry card ════ */

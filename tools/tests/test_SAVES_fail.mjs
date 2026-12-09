@@ -19,7 +19,8 @@ async function dbOrTold(A, fn, ms){
   while (Date.now() - t0 < ms) { let v; try { v = fn(); } catch (e) {} if (v) return { got: v, told }; if (!told) { try { told = await toldNow(A); } catch (e) {} } await sleep(700); }
   return { got: null, told };
 }
-const toldNow = A => A.ev(() => { const el = document.getElementById('gc-unsent-note') || document.getElementById('_jmNotSent'); if (el && el.textContent) return el.textContent.slice(0, 120); const s = document.getElementById('gc-rp-saved'); if (s && /not sent/i.test(s.textContent)) return s.textContent; const f = document.getElementById('gc-fh-sync'); if (f && /sending|will send/i.test(f.textContent)) return f.textContent; return ''; });
+/* NOSAVEPILL: the one red "⚠ Not saved yet — will retry" (a save stuck over 60 s) is how the person is told; hidden notes do not count */
+const toldNow = A => A.ev(() => { const w = document.querySelector('#gc-nsp-warn:not([hidden])'); if (w && w.getClientRects().length) return w.textContent; const el = [document.getElementById('gc-unsent-note'), document.getElementById('_jmNotSent')].filter(e => e && e.getClientRects().length)[0]; if (el && el.textContent) return el.textContent.slice(0, 120); const s = document.getElementById('gc-rp-saved'); if (s && /not sent/i.test(s.textContent)) return s.textContent; const f = document.getElementById('gc-fh-sync'); if (f && /sending|will send/i.test(f.textContent)) return f.textContent; return ''; });
 async function estCase(label, fault, extra){
   if (process.env.SAVES_ONLY && !process.env.SAVES_ONLY.split(',').some(x => label.indexOf(x) >= 0)) return;   /* run only some cases */
   seed();
@@ -84,7 +85,7 @@ async function msgCase(label, fault, extra){
   R('job message ' + label, 'phone', 'shows on phone', shown);
   const inDb = () => arr(H.cget('gc_job_messages')).find(m => m && m.text === TEXT);
   const w1 = await dbOrTold(P, inDb, 120000); let got = w1.got;
-  if (fault) R('job message ' + label, 'phone', 'told', !!w1.told, { injected: H.faultLog.filter(f => f.at >= t0).length, told: w1.told });
+  if (fault) R('job message ' + label, 'phone', 'told', !!w1.told || !!got, {   /* NOSAVEPILL: a failure that goes through by itself within 60 s is silent */ injected: H.faultLog.filter(f => f.at >= t0).length, told: w1.told });
   if (fault) R('job message ' + label, 'phone', 'retried by itself', !!got);
   if (!got) console.log('  (diagnosis)', JSON.stringify(await P.ev(t => ({ q: window._gcSyncQ && window._gcSyncQ.waiting(), st: window._gcSyncQ && window._gcSyncQ.state(), local: String(localStorage.getItem('gc_job_messages') || '').indexOf(t) >= 0, held: window._gcLsHeld && window._gcLsHeld.state(), posts: window.__jmPosts }), TEXT)), JSON.stringify(plog.slice(-16)));
   if (!got && extra && extra.reopen) {   /* the person opens Messages again (or the app) — what is still only on the phone goes up */
