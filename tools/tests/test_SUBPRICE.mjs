@@ -41,7 +41,7 @@ DB.gc_staff.push({ email: OWN, name: 'Demo Owner', role: 'admin', active: true }
 putRow('users', 'st_own', { id: 'st_own', email: OWN, name: 'Demo Owner', role: 'admin', approved: true, company: 'GrayCo Construction Services', phone: '901-555-0199', authUserId: 'auth-own' }, { user_id: 'st_own', email: OWN });
 ACC[OWN] = { pw: 'Own-Pass-1', id: 'auth-own' }; ACC[SUPT] = { pw: 'Sup-Pass-1', id: 'auth-supt' };
 const subRow = (id, email, extra) => putRow('users', id, Object.assign({ id, role: 'sub', approved: true, email, emailVerifiedAt: ago(500), createdAt: ago(900), authUserId: 'auth-' + id }, extra), { user_id: id, email });
-subRow('u_a', SUBA, { name: 'Dana Demo', company: 'Demo Drywall LLC', phone: '901-555-0142', businessCity: 'Memphis', businessState: 'TN', trades: ['Drywall', 'Framing'], description: DESC_A, pricesUpdatedAt: T1,
+subRow('u_a', SUBA, { name: 'Dana Demo', company: 'Demo Drywall LLC', phone: '901-555-0142', businessCity: 'Memphis', businessState: 'TN', trades: ['Drywall', 'Framing'], description: DESC_A, serviceAreas: ['shelby', 'desoto'], serviceArea: 'Shelby County, DeSoto County', pricesUpdatedAt: T1,
   prices: [{ id: 'pa1', trade: 'Drywall', item: 'Hang & finish drywall (level 4)', unit: 'sq ft', price: 1.85, call: false, notes: 'Labor only · $1,500 minimum', createdAt: T0, updatedAt: T0 },
     { id: 'pa2', trade: 'Framing', item: 'Metal stud framing', unit: 'LF', price: 6.5, call: false, notes: 'Includes track and studs', createdAt: T0, updatedAt: T1 },
     { id: 'pa3', trade: 'Drywall', item: 'Patch & repair', unit: 'each', price: null, call: true, notes: 'Depends on size', createdAt: T0, updatedAt: T0 }] });
@@ -152,7 +152,7 @@ try {
   const c4 = await W.bidsCtx(browser, BUILD, F, 'desktop', HI);
   const C = await page(c4, 'sub-c');
   await W.bidsLogin(C, SUBC, 'Sub-Pass-C1'); await C.waitForSelector('[data-nav="jobs"]', { timeout: 30000 }); await sleep(1500);
-  ok('4a an existing sub with no description / prices: the banner "Add a short description and your prices" on the job list', !!(await C.$('[data-sp-banner]')) && /Add a short description and your prices/.test(await body(C)));
+  ok('4a an existing sub with no description / area / prices: the banner "Add a short description, your service area and your prices" on the job list (SUBTRADES: a sub approved before this release gets the banner, not the gate)', !!(await C.$('[data-sp-banner]')) && /Add a short description, your service area and your prices/.test(await body(C)) && !(await C.$('[data-finish-profile]')));
   await shot(C, 'a2_joblist_with_banner_AFTER', false);
   await C.click('[data-sp-banner-go]'); await sleep(1500);
   ok('4b "Add them now" → My Documents, the profile card open for editing', !!(await C.$('[data-sp-profile] [data-sp-desc]')));

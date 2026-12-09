@@ -1,6 +1,6 @@
 // IFC import (Revit, ArchiCAD, Vectorworks, Tekla …), with web-ifc (MPL-2.0, vendor/web-ifc, loaded only when needed).
 // Two results from one file:
-//  1. the model itself as a reference in 3D: its real geometry and colours, storey by storey (js/refmodel.js);
+//  1. the model itself as a reference in 3D: its real geometry and colors, storey by storey (js/refmodel.js);
 //  2. a PlanBuilder plan per storey so the estimate works: IfcWall / IfcWallStandardCase → walls (centerline,
 //     thickness, height), IfcDoor / IfcWindow → openings on their host wall (size from OverallWidth / Height),
 //     IfcSpace → rooms (name, outline, area from its quantities), IfcSlab → floor area check, IfcStair → stairs.

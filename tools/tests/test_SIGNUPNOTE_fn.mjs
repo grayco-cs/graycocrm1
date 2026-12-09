@@ -18,7 +18,7 @@ global.fetch = async (url, o = {}) => {
 };
 const SP = require(BUILD + '/netlify/functions/subportal.js');
 const R = []; const t = (n, c, i) => { R.push(!!c); console.log((c ? 'PASS ' : 'FAIL ') + n + (i !== undefined ? '  ' + JSON.stringify(i).slice(0, 200) : '')); };
-const r = await SP.handler({ httpMethod: 'POST', headers: { 'x-nf-client-connection-ip': '5.5.5.5' }, body: JSON.stringify({ action: 'register', email: 'john@sub.example', password: 'Strong-Pass-123', profile: { name: 'John Doe', company: 'John Drywall LLC', phone: '9015550000', trades: ['Drywall'] } }) });
+const r = await SP.handler({ httpMethod: 'POST', headers: { 'x-nf-client-connection-ip': '5.5.5.5' }, body: JSON.stringify({ action: 'register', email: 'john@sub.example', password: 'Strong-Pass-123', profile: { description: 'We do this trade on commercial and multifamily jobs around Memphis, crew of six.', serviceArea: 'Shelby County', name: 'John Doe', company: 'John Drywall LLC', phone: '9015550000', trades: ['Drywall'] } }) });
 const b = JSON.parse(r.body || '{}');
 /* SIGNUPVERIFY (owner 11/23): the office hears of a sign-up only once its e-mail is confirmed — the test taps the confirm link */
 { const cm = sent.find(m => /signup-confirm=/.test(m.html || '')); const tok = cm ? decodeURIComponent(/signup-confirm=([A-Za-z0-9_%-]+)/.exec(cm.html)[1]) : '';

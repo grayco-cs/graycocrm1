@@ -215,7 +215,7 @@ export function parseDXF(text) {
   emit(top, (x, y) => ({ x, y }), 0, null);
   return { segs, texts, arcs, circles, dims, units, layers: [...new Set(segs.map(s => s.layer))] };
 }
-// An arc through three points (drawing units): centre, radius, sweep, the two ends and the middle.
+// An arc through three points (drawing units): center, radius, sweep, the two ends and the middle.
 function arc3(p0, pm, p1, layer) {
   const ax = p0.x, ay = p0.y, bx = pm.x, by = pm.y, cx = p1.x, cy = p1.y;
   const d = 2 * (ax * (by - cy) + bx * (cy - ay) + cx * (ay - by));
@@ -250,8 +250,8 @@ export function dxfDimensionUnits(dxf, parseLen) {
 }
 
 /**
- * Door swings: a quarter-circle arc (ARC, or a bulged polyline) whose centre sits on a wall is a door: the
- * hinge at the centre, the leaf as wide as the radius, swinging to the side the arc bulges to.
+ * Door swings: a quarter-circle arc (ARC, or a bulged polyline) whose center sits on a wall is a door: the
+ * hinge at the center, the leaf as wide as the radius, swinging to the side the arc bulges to.
  * Updates the matching opening (type, width, hinge, swing) or adds a door where the wall has no gap.
  * walls / openings in feet (plan, y down); arcs in drawing units. Returns how many swings were used.
  */

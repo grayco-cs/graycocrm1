@@ -662,10 +662,10 @@ function simplePdf(lines){
   const f2 = add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>');
   const pagesId = objs.length + 1; objs.push(null);
   const kids = [];
-  /* patch LOGO: the colour logo at the left (50 pt = 0.7 in), name / address · phone / licenses beside it, a rule under it; pages 2+ carry the company name at the foot */
+  /* patch LOGO: the color logo at the left (50 pt = 0.7 in), name / address · phone / licenses beside it, a rule under it; pages 2+ carry the company name at the foot */
   const LG = require('./logo-wide.js'), logoBin = Buffer.from(LG.b64, 'base64').toString('latin1'), BRd = require('./brand.js').BRAND;
   const logoObj = add('<< /Type /XObject /Subtype /Image /Width ' + LG.w + ' /Height ' + LG.h + ' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ' + logoBin.length + ' >>\nstream\n' + logoBin + '\nendstream');
-  /* patch LOGO2: centered (the 10/22 rule): the logo at the top centre, the name, address . phone . web and the licenses centered under it */
+  /* patch LOGO2: centered (the 10/22 rule): the logo at the top center, the name, address . phone . web and the licenses centered under it */
   const WD = require('./invoice-pdf.js').width, ctr = function(t, size, bold, yy, col){ return 'BT /' + (bold ? 'F2' : 'F1') + ' ' + size + ' Tf ' + col + ' rg ' + ((612 - WD(t, size, bold)) / 2).toFixed(1) + ' ' + yy + ' Td ' + pdfText(t) + ' Tj ET'; };
   const head1 = ['q 83 0 0 50 264.5 718 cm /Im1 Do Q',
     ctr(BRd.name, 15, true, 702, '0.06 0.14 0.25'),
