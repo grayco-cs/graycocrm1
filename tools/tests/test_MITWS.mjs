@@ -92,7 +92,7 @@ await A.ev(() => document.querySelector('#gc-mws-sheet [data-mws-x]').click());
 /* dashboard */
 await A.ev(() => window._setView('dashboard')); await sleep(3500);
 const dc = await A.ev(() => { const d = document.getElementById('gc-mws-dash'); if (!d) return null; const c = k => { const x = [...d.querySelectorAll('[data-mws-card]')].filter(y => y.querySelector('.l').textContent.includes(k))[0]; return x ? x.querySelector('b').textContent : null; };
-  const kpi = [...document.querySelectorAll('#root main div, #root main span')].find(x => !x.closest('#gc-mws-dash') && /^REVENUE \(BILLED\)$/i.test((x.innerText || '').trim()));
+  const kpi = [...document.querySelectorAll('#root main div, #root main span')].find(x => !x.closest('#gc-mws-dash') && /^(REVENUE \(BILLED\)|BILLED \(INVOICES SENT\))$/i.test((x.innerText || '').trim()));
   return { losses: c('Active water losses'), due: c('Readings due today'), eq: c('Equipment on jobs'), days: c('Drying days'), claims: c('Claims waiting'), em: c('Emergencies'), meet: /1 adjuster meeting this week/.test(d.innerText), above: !!kpi && !!(d.compareDocumentPosition(kpi) & 4) }; });
 ok('Mitigation Dashboard: its own cards on top (above the money boxes) — 2 active water losses, drying day 3, 1 reading due, 5 pieces of equipment, the adjuster meeting this week, 1 emergency call', dc && dc.losses === '2' && dc.days === '3' && dc.due === '1' && dc.eq === '5' && dc.meet && dc.em === '1' && dc.above, dc);
 await hiDpi(A, 1440, 1000);

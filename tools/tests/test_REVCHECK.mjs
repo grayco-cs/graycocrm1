@@ -21,7 +21,7 @@ try {
   await H.sleep(5000);
   const r = await d.ev(() => {
     const b = document.querySelector('[data-revcheck]'); if (!b) return null;
-    const tile = b.parentElement, lab = [...tile.querySelectorAll('div,span')].find(e => /^revenue \(billed\)$/i.test(e.textContent.trim()));
+    const tile = b.parentElement, lab = [...tile.querySelectorAll('div,span')].find(e => /^(revenue \(billed\)|billed \(invoices sent\))$/i.test(e.textContent.trim()));
     const val = [...tile.children].map(e => e.textContent.trim()).find(t => /^\$[\d,]+\.\d\d$/.test(t));
     return { line: b.textContent, title: b.title, color: b.style.color, val, lab: !!lab, calc: window._gcRevCheck ? window._gcRevCheck(2026) : null };
   });
