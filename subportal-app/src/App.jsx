@@ -2112,6 +2112,15 @@ function AuthScreen({ t, lang, setLang, mode, setMode, onLogin, showToast }) {
 
   async function handleRegister(force = false) {
     setError('');
+    /* patch SUBREORDER (owner): an e-mail that already has an account gets "already has an account" → [Reset password] [Request a new
+       account] FIRST — before the required fields, the password, the service area or any other check on this form */
+    const emailNow = String(form.email || '').trim();
+    if (!reacct && !force && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(emailNow) && exists !== emailNow.toLowerCase()) {
+      setBusy(true);
+      try { await api('register', { email: emailNow, check: true }, { anonymous: true }); }
+      catch (e) { if (e.code === 'exists') { setBusy(false); setExists(emailNow.toLowerCase()); setResetNote(null); return; } }   /* offline / too many tries: the form's own checks and the server still answer */
+      setBusy(false);
+    } else if (!reacct && exists && exists === emailNow.toLowerCase()) { return; }   /* the choice is already showing for this e-mail */
     // Basic required fields
     const tradesList = Object.keys(form.tradesPicked || {}).filter(k => form.tradesPicked[k]).concat(form.trades.split(/[,;\n]+/).map(s => s.trim()).filter(Boolean)).slice(0, 30);
     if (!form.password || !form.name || !form.email || !form.company || !form.phone || !form.businessCity || !form.businessState || !tradesList.length) {
@@ -2123,8 +2132,10 @@ function AuthScreen({ t, lang, setLang, mode, setMode, onLogin, showToast }) {
     if (form.password.length < 8) {
       setError(Ls('Password must be at least 8 characters.', 'La contraseña debe tener al menos 8 caracteres.')); return;
     }
-    { setSpShowErr(true); const spE = spSignupErr(spDesc, spRows, spTerms, form.acctType); if (spE) { setError(spE); return; } }   /* patch SUBPRICE */
-    if (!areaHas(suArea)) { setSpShowErr(true); setError(Ls('Pick where you work (at least one service area, or "Will travel").', 'Escoja dónde trabaja (al menos un área de servicio, o "Viajo").')); return; }   /* patch SUBTRADES: required */
+    /* patch SUBREORDER: a "Request a new account" carries the contact (name, phone, company, city, trades) for the owner to approve —
+       the company description, prices and service area stay on the account it replaces, so they are not asked for here */
+    if (!reacct) { setSpShowErr(true); const spE = spSignupErr(spDesc, spRows, spTerms, form.acctType); if (spE) { setError(spE); return; } }   /* patch SUBPRICE */
+    if (!reacct && !areaHas(suArea)) { setSpShowErr(true); setError(Ls('Pick where you work (at least one service area, or "Will travel").', 'Escoja dónde trabaja (al menos un área de servicio, o "Viajo").')); return; }   /* patch SUBTRADES: required */
     const papersDocs = signupDocs(papers, t);   /* patch SIGNUPPAPERS */
     if (papersDocs.missingExp.length) { setError(t.ppExpNeed + papersDocs.missingExp.join(', ')); return; }
     const profileData = {

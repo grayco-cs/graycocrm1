@@ -101469,7 +101469,10 @@ window._gcNormalizeInvoice = function(inv){
   }
 
   // 2. somebody clicked "sent" — today is the day it went out
-  if(st==='sent' && !window._gcInvSentDate(inv)) inv.sentDate=today();
+  if(st==='sent' && !window._gcInvSentDate(inv)){   /* patch DUEKEEP */
+    var _dkD=String(inv.date||inv.invoiceDate||'').slice(0,10), _dkH=String(inv.due||inv.dueDate||'').slice(0,10);
+    inv.sentDate=(/^\d{4}-\d{2}-\d{2}$/.test(_dkD) && _dkD<today() && /^\d{4}-\d{2}-\d{2}$/.test(_dkH) && _dkH>_dkD) ? _dkD : today();
+  }
 
   // 3. somebody just clicked "draft" — pull the sent date and due date back off.
   //    Only when a person actually clicked it. A stale 'draft' on an invoice

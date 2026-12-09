@@ -12,6 +12,7 @@
 //
 // PUBLIC (no sign-in; rate limited per address):
 //   POST {action:'register', email, password, profile, invite, job, force} → a new sub sign-in
+//   POST {action:'register', email, check: true} → 409 code 'exists' when the e-mail has an account, else { exists: false } (patch SUBREORDER)
 //   POST {action:'invite-info', invite, job}                                → the invited email + job title
 // SIGNED IN:
 //   POST {action:'me'}                              → who am I (profile, role)
@@ -1371,6 +1372,13 @@ async function register(body){
   const email = low(body.email), pw = String(body.password || '');
   const p = (body.profile && typeof body.profile === 'object') ? body.profile : {};
   if (!okEmail(email)) throw Fail(400, 'Please enter a valid e-mail address.');
+  /* patch SUBREORDER (owner): an e-mail that already has an account gets "already has an account" → [Reset password] [Request a new
+     account] FIRST — before the password, the name / company, the service area or any other check on the form */
+  const users = await listRows([eq('collection', 'users')]);
+  { const ux = users.find(function(r){ return low(r.email) === email; });
+    if (ux && svUnconfirmed(ux.data)) { if (body.check === true) return { ok: true, exists: false }; return svResend(email, { text: true }); }   /* SIGNUPVERIFY: not confirmed yet → a fresh link to that mailbox (same answer) */
+    if (ux) { const ex = Fail(409, 'This e-mail already has an account.'); ex.extra = { code: 'exists' }; throw ex; } }   /* patch SUBREACCT: the bid site offers [Reset password] [Request a new account] */
+  if (body.check === true) return { ok: true, exists: false };   /* patch SUBREORDER: the bid-site form asks this first (no account made, nothing sent) */
   if (pw.length < 8) throw Fail(400, 'The password must be at least 8 characters.');
   if (!s(p.name) || !s(p.company)) throw Fail(400, 'Please fill all required fields (marked with *).');
   /* patch SUBPRICE (owner 12/9): what the company does (required on the sign-up form — spForm) and their prices (optional), checked before
@@ -1385,11 +1393,6 @@ async function register(body){
   const spC = SP().cleanProfile({ description: p.description, prices: p.prices, deliveryFee: p.deliveryFee, minOrder: p.minOrder }, {}, { now: spNow, needDesc: true, by: email });
   if (spC.errors.length) throw Fail(400, spC.errors.join(' '));
   if (await staffByEmail(email)) throw Fail(409, 'That is a GrayCo staff e-mail. Sign in with your CRM password instead.');
-  const users = await listRows([eq('collection', 'users')]);
-  { const ux = users.find(function(r){ return low(r.email) === email; });
-    if (ux && svUnconfirmed(ux.data)) return svResend(email, { text: true });   /* SIGNUPVERIFY: not confirmed yet → a fresh link to that mailbox (same answer) */
-    if (ux) { const ex = Fail(409, 'This e-mail already has an account.'); ex.extra = { code: 'exists' }; throw ex; } }   /* patch SUBREACCT: the bid site offers [Reset password] [Request a new account] */
-  if (spC.errors.length) throw Fail(400, spC.errors.join(' '));   /* patch SUBREACCT: after "already has an account" (that answer first) */
   /* patch PORTALTEAM: a business e-mail on an approved company's domain joins that company at once (its access, its jobs); a free-mail
      sign-up naming an approved company asks to join it (the office decides in 🔐 Sub portal accounts) and keeps its own sign-up meanwhile */
   let teamRows = []; try { teamRows = await TEAM().all(); } catch (e) { teamRows = []; }
@@ -3730,7 +3733,7 @@ exports.handler = async function (event) {
   const action = s(body.action);
   try {
     if (action === 'register') {
-      if (limited(ipOf(event), 12)) return J(429, { error: 'Too many tries. Wait a few minutes and try again.' });
+      if (limited(ipOf(event), 24)) return J(429, { error: 'Too many tries. Wait a few minutes and try again.' });   /* SUBREORDER: the form's e-mail check is a 2nd call per tap (was 12) */
       return J(200, await register(body));
     }
     if (action === 'signup-confirm') {   /* SIGNUPVERIFY */

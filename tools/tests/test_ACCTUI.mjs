@@ -97,7 +97,7 @@ console.log('R. every old tool reachable');
 /* spies: the functions the old buttons call */
 await A.ev(() => {
   window.__calls = [];
-  const spy = (o, k, n) => { if (o && typeof o[k] === 'function') { o[k] = function(){ window.__calls.push(n); }; } };
+  const spy = (o, k, n) => { if (o && typeof o[k] === 'function') { o[k] = function(){ window.__calls.push(n); }; o[k].__qbcsv = true; } };   /* __qbcsv: QBCSV's hook re-wraps an unmarked _gcOpenQbCsvImport (the real button opens its sheet picker) and would replace the spy */
   spy(window._gcQbCheck, 'open', 'qbcheck'); spy(window, '_gcOpenQbCsvImport', 'qbpreview'); spy(window._gcSupStmt, 'open', 'stmts'); spy(window, '_gcOpenOverhead', 'overhead');
   spy(window.gcExpCenter, 'open', 'expcenter'); spy(window._gcVendorAcct, 'list', 'accts'); spy(window._gcVendorAcct, 'week', 'week');
   window.print = () => window.__calls.push('print');
