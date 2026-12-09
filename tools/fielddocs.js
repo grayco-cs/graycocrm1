@@ -342,7 +342,7 @@ function newEstimate(pid){
   toast('The Estimate Builder is not on this phone yet.'); return false;
 }
 var NE_TILE = '<button type="button" class="gc-pmf-t" data-gcne="home"><span class="e">📐</span><span class="l">New estimate</span><small>Builder · your template</small></button>';
-function neTile(){ try { if (W._gcPhoneEst && W._gcPhoneEst.want()) return NE_TILE.replace('Builder · your template', 'Your template → portal'); } catch (e) {} return NE_TILE; }   /*PHONEEST*/
+function neTile(){ try { if (W._gcPhoneEst && W._gcPhoneEst.want()) return NE_TILE.replace('Builder · your template', W._gcQuickEst && W._gcQuickEst.want() ? 'Template · type · save' : 'Your template → portal');   /* QUICKEST */ } catch (e) {} return NE_TILE; }   /*PHONEEST*/
 function wrapHome(){
   var f = W._gcRaFieldTop; if (typeof f !== 'function' || f.__gcFD) return;
   var w = function(a, h0, kit){

@@ -161,7 +161,7 @@ try {
 
   /* ── D: the Senior PM on an iPhone ── */
   console.log('D. a Senior PM on an iPhone');
-  const IPHONE = () => { try { Object.defineProperty(navigator, 'userAgent', { get: () => 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1' }); } catch (e) {} };
+  const IPHONE = () => { try { localStorage.setItem('gc_quickest_off', '1'); } catch (e) {} /* patch QUICKEST took the phone estimate door; this suite keeps checking PHONEEST's sheet / the phone builder behind QUICKEST's kill switch (test_QUICKEST covers the quick form) */ try { Object.defineProperty(navigator, 'userAgent', { get: () => 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1' }); } catch (e) {} };
   const P = await H.computer('PM', { build: BUILD, mobile: true, init: IPHONE }); W.push(P);
   await H.signIn(P, PMX, 9000);
   await H.waitFor(P, () => !!document.querySelector('#_gcJobPick.gc-fh'), null, 45000);

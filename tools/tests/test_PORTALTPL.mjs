@@ -53,7 +53,7 @@ const PORTAL = [];
 H.onFn('portal', ({ body }) => { PORTAL.push(body); if (body && body.action === 'create') return { ok: true, url: URL2 }; return { ok: true }; });
 H.onFn('portal-sign', () => ({ ok: true, items: [] }));
 async function comp(name, email, mobile, dir){
-  const A = await H.computer(name, { build: dir || build, mobile, viewport: mobile ? undefined : { width: 1280, height: 900 } });
+  const A = await H.computer(name, { build: dir || build, mobile, viewport: mobile ? undefined : { width: 1280, height: 900 }, init: mobile ? [() => { try { localStorage.setItem('gc_quickest_off', '1'); } catch (e) {} /* patch QUICKEST took the phone estimate door; this suite keeps checking PHONEEST's sheet / the phone builder behind QUICKEST's kill switch (test_QUICKEST covers the quick form) */ }] : [] });
   await A.ctx.route(/html2pdf/, r => fs.existsSync(H2P) ? r.fulfill({ path: H2P, contentType: 'text/javascript' }) : r.abort());
   await H.signIn(A, email, 9000);
   await H.waitFor(A, d => !!((window._gcEstTpl || d) && window._gcEstPdf && window._gcEstin && (window._crm && window._crm.projects || []).length >= 3 && (window._crm.users || []).length >= 3), !!dir, 60000);
