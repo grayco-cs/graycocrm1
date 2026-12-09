@@ -53,7 +53,7 @@ try {
   ok(shown, '"My Approvals" lists the 5 waiting sub invoices with a job badge each');
   const card = id => c.ev(id => { const r = document.querySelector('[data-sub="' + id + '"]'); if (!r) return null; const y = r.querySelector('._pcSubY'), sel = r.querySelector('[data-jm-sel]');
     return { text: r.innerText.replace(/\s+/g, ' ').trim(), badge: (r.querySelector('.gc-jm-badge') || {}).textContent || '', state: (r.querySelector('.gc-jm-badge') || { getAttribute: () => '' }).getAttribute('data-jm-state'),
-      approveOff: !!(y && y.disabled), sel: sel ? sel.value : null, opts: sel ? [...sel.options].map(o => o.value).filter(Boolean).slice(0, 4) : [] }; }, id);
+      approveOff: !!(y && y.disabled), sel: sel ? sel.value : null, opts: sel ? [...sel.options].map(o => o.value).filter(v => v && !/^__/.test(v)).slice(0, 4) : [] }; }, id);
   let k1 = await card('SIQ1'), k2 = await card('SIQ2'), k3 = await card('SIQ3'), k4 = await card('SIQ4'), k5 = await card('SIQ5');
   ok(k1 && k1.state === 'conflict' && /Job doesn't match the invoice address — pick the job/.test(k1.text) && /214 Lakeview Rd/.test(k1.text) && !/✓ matched/.test(k1.text), 'bill #1530 on the wrong job: "⚠ Job doesn\'t match the invoice address — pick the job" (no "✓ matched")', k1);
   ok(k1 && k1.approveOff && k2 && k2.state === 'conflict' && k2.approveOff, 'both wrong-job bills: Approve is held', { k1: k1 && k1.approveOff, k2: k2 && k2.state });
