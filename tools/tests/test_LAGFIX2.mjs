@@ -19,6 +19,8 @@ const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..',
 function baseRef(){ try { const c = execFileSync('git', ['-C', ROOT, 'log', '-n1', '--diff-filter=A', '--format=%H', '--', 'tools/patch_LAGFIX2.py'], { encoding: 'utf8' }).trim(); if (c) return c + '^'; } catch (e) {} return 'HEAD'; }
 const T = fs.readFileSync(path.join(build, 'index.html'), 'utf8');
 let baseHtml = null; try { baseHtml = execFileSync('git', ['-C', ROOT, 'show', baseRef() + ':index.html'], { encoding: 'utf8', maxBuffer: 256 << 20 }); } catch (e) {}
+/* after a merge into a newer main, the commit before the patch is an OLD main: BASE_HTML=<file> compares against the merged code without this patch instead */
+if (process.env.BASE_HTML) { try { baseHtml = fs.readFileSync(process.env.BASE_HTML, 'utf8'); } catch (e) { baseHtml = null; } }
 if (baseHtml && baseHtml.includes('/*LAGFIX2*/')) baseHtml = null;
 
 /* ── A. node ── */
