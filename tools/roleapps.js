@@ -670,7 +670,7 @@ function css(){
     '.gc-fh .gc-ra-allbtn{display:block;width:100%;background:#fff;border:1px solid #bfdbfe;color:#1d4ed8;border-radius:12px;padding:12px;font:800 14px Inter,sans-serif;cursor:pointer;margin-bottom:12px}',
     '#gc-fh-tabs[data-n="4"] button{flex:1}',
     '.gc-fh-sheet .gc-ra-n{margin-left:6px}',
-    /* a crew member on a computer: GrayCo Field, centred */
+    /* a crew member on a computer: GrayCo Field, centered */
     'html.gc-ra-field #_gcAppTabs,html.gc-ra-field #_gcApprovalsBtn,html.gc-ra-field #_gcDeskBtn,html.gc-ra-field #_jpDesk,html.gc-ra-field #_fhDesk,html.gc-ra-field ._fmToggleBtn{display:none!important}',
     'html.gc-ra-field #gc-fh-tabs{display:flex!important;left:50%!important;right:auto!important;transform:translateX(-50%);width:100%;max-width:430px;border-radius:0}',
     'html.gc-ra-field #_gcJobPick.gc-fh .fh-wrap{max-width:760px;margin:0 auto;padding-bottom:120px}html.gc-ra-field #_gcJobPick.gc-fh .fh-top{padding-left:max(14px,calc(50% - 380px));padding-right:max(14px,calc(50% - 380px))}',

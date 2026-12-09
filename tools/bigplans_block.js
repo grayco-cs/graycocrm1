@@ -446,7 +446,7 @@ function paint(force){
 function openArc(){ S.open.arc = true; paint(true); var x = D.querySelector('#gc-bp-card [data-bp-arc]'); if (x && x.scrollIntoView) x.scrollIntoView({ block: 'nearest' }); }
 /* ── patch BPBTNS: the job's top button row (📄 Generate Proposal · 📝 Word Doc · 📢 Put on bid portal · ✏️ Edit Project) gets
    ⬆ Upload plan set and 📦 Archive job (admins / the office) after ✏️ Edit Project, and every button there — and ✉️ E-mail next to the PO — one size:
-   36 px high, 13 px bold, 8 px corners, centred (each keeps its own colours and what it does); on a phone the row wraps under the title. ── */
+   36 px high, 13 px bold, 8 px corners, centered (each keeps its own colors and what it does); on a phone the row wraps under the title. ── */
 var TOPCSS = '.gc-jobhead .gc-toprow{display:flex!important;flex-wrap:wrap!important;gap:6px!important;align-items:center!important;justify-content:flex-end!important;margin-top:4px}'
   + '.gc-jobhead .gc-toprow>button,.gc-jobhead .gc-toprow>label,.gc-jobhead .gc-toprow>a,.gc-jobhead ._gcJobMailBtn{display:inline-flex!important;align-items:center!important;justify-content:center!important;gap:5px;box-sizing:border-box!important;height:36px!important;min-height:36px!important;max-height:36px!important;padding:0 12px!important;margin:0!important;font:700 13px/1.1 Inter,-apple-system,system-ui,Arial,sans-serif!important;border-radius:8px!important;white-space:nowrap!important;vertical-align:middle!important;align-self:center!important;cursor:pointer;text-decoration:none}'
   + '.gc-jobhead ._gcJobMailBtn{margin:6px 0!important}'

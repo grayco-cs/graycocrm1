@@ -187,7 +187,7 @@ function settle(){
       }
     }
     var sec = card.querySelector('._gcAp2Sec');
-    /* the approval centre redraws its whole card when the count changes (after every decision): that wiped the customer e-mails,
+    /* the approval center redraws its whole card when the count changes (after every decision): that wiped the customer e-mails,
        and patch AP2 put them back up to a second later — the list vanished and came back. The same list goes back at once, where
        it was (AP2 then updates it in place, as for any change) */
     if (!sec && KEEP.sec && KEEP.page === p && !KEEP.sec.isConnected) {

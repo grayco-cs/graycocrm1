@@ -2,7 +2,7 @@
    reading the contracts and prices in them to then make that the contract number on project here").
    Two numbers on a job, never mixed:
      · ESTIMATE (estValue) — an estimate / proposal / our bid / a sub bid that nobody signed. The job stays in its estimating or bidding
-       stage (the existing colours), the Projects list shows "preliminary" and a grey "Est. $X". Never in the Contract column, Profit,
+       stage (the existing colors), the Projects list shows "preliminary" and a grey "Est. $X". Never in the Contract column, Profit,
        P&L, revenue, backlog or any accounting total.
      · CONTRACT — only once a BINDING paper exists: the customer signed and returned it in the customer portal, a PM / any staff member
        put the signed paper on the job (file named signed / executed, or a signature on the paper), or marked the estimate signed

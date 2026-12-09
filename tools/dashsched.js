@@ -10,7 +10,7 @@
    2. The alerts grid (Budget Alerts + sub insurance) goes BELOW Active jobs.
    3. The insurance card is "Sub insurance — expired / expiring": expired rows in red with "expired", soonest / most overdue
       first, suppliers left out (patch SUPPLIERPAY's rule: isSub === false or type supplier / vendor / material). Its rows
-      (and anything other patches put on them, e.g. ✉) stay the React rows; only their order, colour and a tag change.
+      (and anything other patches put on them, e.g. ✉) stay the React rows; only their order, color and a tag change.
    How: nothing in the React bundle changes and no React-owned node is moved. The dashboard's root div becomes a flex column
    and the grid + everything after it get CSS order 1 (the jobs card keeps 0), so React's own inserts / removes keep working.
    Mutation observers (childList only, no subtree) on the dashboard root, its parent, the grid and the insurance card run the
@@ -259,7 +259,7 @@ function css(){
 function schedCard(like){
   var c = D.getElementById('gc-dsched');
   if (!c) { S.sig = ''; c = D.createElement('div'); c.id = 'gc-dsched'; c.setAttribute('data-gc-keep', '1'); c.setAttribute('data-gcnav-ignore', '1'); c.setAttribute('role', 'region'); c.setAttribute('aria-label', 'Schedule'); }
-  /* the dashboard's own card look (theme colours), from the jobs card when there is one */
+  /* the dashboard's own card look (theme colors), from the jobs card when there is one */
   if (like && like.style) {
     var want = ['background', 'border', 'border-radius', 'box-shadow'].map(function(k){ var v = like.style.getPropertyValue(k); return v ? k + ':' + v : ''; }).filter(Boolean).join(';');
     if (c.getAttribute('data-look') !== want) { c.setAttribute('data-look', want); c.style.cssText = want; c.style.borderLeft = '3px solid #2563eb'; }

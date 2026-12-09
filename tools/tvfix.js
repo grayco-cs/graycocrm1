@@ -242,7 +242,7 @@ function paint(){
      ⚪ White          — OFFICETV's own look
      ⛳ Golf           — famous golf courses (freely licensed Commons photos put in by tools/golf_photos.py: img/tv/golf,
                           golf.json, CREDITS.txt), a different course with every slide, the course, the author and the
-                          licence in the caption; until the photos are in, a plain green look
+                          license in the caption; until the photos are in, a plain green look
      🌲 National parks — 12 public-domain NPS photos (img/tv/parks, CREDITS.txt), a new one every 2 minutes, the park named
                           in a small caption; the numbers sit on dark panels so they stay readable
      📷 Office photos  — the back office TV's own album (⚙ Admin → 📺 TVs → 📷 Office photos; any admin adds / removes)
@@ -258,7 +258,7 @@ var PARKS = [['grsm-fall', 'Great Smoky Mountains National Park'], ['yell', 'Yel
   ['grte', 'Grand Teton National Park'], ['romo', 'Rocky Mountain National Park'], ['brca', 'Bryce Canyon National Park'], ['mora', 'Mount Rainier National Park']];
 /* ⛳ Golf: famous courses, freely licensed photos from Wikimedia Commons (public domain, CC0, CC BY, CC BY-SA), put in by
    tools/golf_photos.py: img/tv/golf/*.jpg + golf.json [{ f, course, detail, author, lic, page }] + CREDITS.txt. Read once, the
-   first time the look is used; the caption names the course and credits the author and licence on screen. No golf.json yet:
+   first time the look is used; the caption names the course and credits the author and license on screen. No golf.json yet:
    a plain green look (no stripes). */
 var GOLF = [], GOLFST = 0;
 function golfLoad(){
