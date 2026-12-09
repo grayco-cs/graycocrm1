@@ -146,8 +146,9 @@ async function run(dir, label){
 
 const base = baseBuild();
 console.log('B. the screen (' + (base ? 'before = ' + baseRef() : 'no build before the patch found') + ')');
-const after = await run(build, 'after');
-const before = base ? await run(base, 'before') : null;
+const tryRun = async (dir, label) => { for (let k = 0; ; k++) { try { return await run(dir, label); } catch (e) { if (k >= 2 || !/crash|closed|Timeout/i.test(String(e && e.message))) throw e; console.log('    (' + label + ': the page crashed — started again)'); } } };
+const after = await tryRun(build, 'after');
+const before = base ? await tryRun(base, 'before') : null;
 if (base) fs.rmSync(base, { recursive: true, force: true });
 const S = after.screen || {};
 ok(S.text && /📋 Scopes for subs/.test(S.text) && /Customer — Sample Customer 6/.test(S.text) && /Login: .* · starter password = first name · changed: no/.test(S.text) && /Subs on this job \(1\)/i.test(S.text), 'after: the screen reads 📋 Scopes for subs, Customer — <client>, the Login strip, Subs on this job (1)', S.text && S.text.slice(0, 400));

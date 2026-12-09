@@ -119,12 +119,13 @@ function wrapList(name){
 function wrapOm(){
   var f = W.buildTodoItems; if (typeof f !== 'function' || f.__qbf) return;
   var g = function(){
-    var l = f.apply(this, arguments);
+    var l = f.apply(this, arguments), byPid = null;   /*LAGFIX2*/
     try {
       if (Array.isArray(l)) return l.filter(function(it){
         if (!it || s(it.tag) !== 'Invoice' || !/^Overdue invoice/i.test(s(it.text))) return true;
         var amt = parseFloat(String(s(it.text).split('$')[1] || '').replace(/,/g, '')) || 0;
-        var hit = invs().filter(function(i){ return i && s(i.pid) === s(it.pid) && Math.abs((parseFloat(i.amt) || 0) - amt) < 1; });
+        if (!byPid) { byPid = Object.create(null); invs().forEach(function(i){ if (i) { var k = s(i.pid); (byPid[k] = byPid[k] || []).push(i); } }); }   /*LAGFIX2*/ /* the invoices by job, once per call */
+        var hit = (byPid[s(it.pid)] || []).filter(function(i){ return i && s(i.pid) === s(it.pid) && Math.abs((parseFloat(i.amt) || 0) - amt) < 1; });
         return !hit.length || hit.some(function(i){ return !silent(i); });
       });
     } catch (e) {}
