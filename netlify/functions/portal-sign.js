@@ -781,8 +781,13 @@ exports.handler = async function(event){
   if (!row || row.revoked === true) { noteBad(ip); return notActive(headers, t0); }
   if (row.preview) { body.preview = true; if (action !== 'view') return reply(403, headers, { ok: false, preview: true, error: 'Preview — only the customer can sign or send a referral.' }); }
   const pid = s(row.project_id);
+  let pdA = null;   /* patch PORTALDEF: Admin, Portal defaults: the sign buttons / PM contact for THIS person (a link = the customer) */
+  try { const C = core(), d0 = await C.crmData(false), p0 = C.findProject(d0, pid); if (p0) pdA = (await require('./_lib/portaldef.js').forEvent(C, event, d0, p0, body)).a; } catch (e) { pdA = null; }
   try {
-    if (action === 'view') { const v = await view(pid); return v ? reply(200, headers, v) : notActive(headers, t0); }
+    let paperEst = ''; try { const C = core(), ps0 = require('./_lib/portaldef.js').PD.paperSel(C.findProject(await C.crmData(false), pid)); if (ps0.off.proposal) paperEst = ps0.estId; } catch (e) { paperEst = ''; }   /* patch PORTALDEF add-on: the proposal switched off on the job's 📄 Paperwork */
+    if (paperEst && (action === 'sign' || action === 'decline')) { try { const l0 = await core().kvListRead(KEY), it0 = arr(l0 && l0.list).find(function(x){ return s(x.id) === s(body.id); }); if (it0 && it0.kind === 'estimate' && s(it0.refId) === paperEst) return reply(404, headers, { ok: false, error: 'That paper is not in your portal.' }); } catch (e) {} }
+    if (action === 'view') { const v = await view(pid); if (v && paperEst) v.items = arr(v.items).filter(function(x){ return !(x.kind === 'estimate' && s(x.refId) === paperEst); }); if (v && pdA && !pdA.sign) { v.items = []; v.off = true; } if (v && pdA && !pdA.pmContact) v.pm = { name: '', phone: '' }; return v ? reply(200, headers, v) : notActive(headers, t0); }
+    if (pdA && !pdA.sign && (action === 'sign' || action === 'decline')) return reply(403, headers, { ok: false, error: 'Signing is not on your portal. Please call GrayCo ' + OFFICE_PHONE + '.' });
     if (body.preview === true) return reply(403, headers, { ok: false, error: 'Preview — only the customer can sign or send a referral.' });
     if (tooManyWrites(row.token)) return reply(429, headers, { ok: false, error: 'Too many tries. Please call GrayCo ' + OFFICE_PHONE + '.' });
     const r = action === 'sign' ? await sign(event, pid, body) : action === 'decline' ? await decline(event, pid, body) : await refer(event, pid, body);

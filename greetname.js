@@ -153,6 +153,21 @@ function forLogin(p, customers, isMe, members, opt){
   return { kind: pr.kind, greet: greetName(o, opt), label: pr.label };
 }
 
+/* patch COSTARTER (owner 12/9): the portal's starter password. User name = their e-mail (or mobile number, as before); starter
+   password = the first word of the COMPANY name for a company customer / GC ("Moser Construction, LLC" → "Moser"; a leading "The" is
+   skipped), else the person's first name (as before). Case never matters and punctuation is dropped (portal-access.js starterOf).
+   legacy = the first-name word the portal gave before this change: it still opens an account that never chose its own password, so
+   no one who was told "your first name" is locked out. Nothing is stored: the word is worked out from the job at sign-in.
+   starter(p, customers) → { word, co, legacy } */
+function starterWord(n){ var w = s(n).replace(/[^A-Za-z0-9'\- ]/g, ' ').split(/\s+/).filter(Boolean); if (w.length > 1 && /^the$/i.test(w[0])) w.shift(); return (w[0] || '').replace(/^['-]+|['-]+$/g, ''); }
+function starter(p, customers){
+  p = p || {}; var list = arr(customers), cl = low(p.client);
+  var c = list.find(function(x){ return x && cl && low(x.name || x.company) === cl; }) || {};
+  var legacy = s(c.firstName || p.clientFirstName || p.client || c.name).split(/\s+/)[0].replace(/[^A-Za-z0-9'-]/g, '');
+  var pr = parts(input(p, list)), co = pr.kind === 'company' || pr.kind === 'contact' ? starterWord(pr.company) : '';
+  return co ? { word: co, co: true, legacy: legacy } : { word: legacy, co: false, legacy: legacy };
+}
+greetName.starter = starter; greetName.starterWord = starterWord;
 greetName.parts = parts; greetName.label = label; greetName.isCompany = isCompany; greetName.hasEntity = hasEntity; greetName.firstWord = firstWord;
 greetName.input = input; greetName.custOf = custOf; greetName.hi = hi; greetName.who = who; greetName.forLogin = forLogin; greetName.keysOf = keysOf;
 greetName.greetName = greetName;

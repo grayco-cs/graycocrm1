@@ -573,6 +573,13 @@ function portalStyle(data, p){
   if (COMMERCIAL_TYPE.test(s(p.type || p.jobType)) && GC_NAME.test(nm)) return { gc: true, why: 'a commercial job for a contractor' };
   return { gc: false, why: '' };
 }
+/* patch PORTALDEF: who is looking and what they may see (netlify/functions/_lib/portaldef.js + /portaldef-core.js). A staff preview
+   (👁 Customer view) sees what the customer sees, or — with body.viewAs — what one kind of person sees. */
+function PDL(){ return require('./_lib/portaldef.js'); }
+async function pdOf(data, p, row, body){
+  if (row && row.preview) { const L = PDL(), b = L.baseOf(exports._core, data, p), va = s(body && body.viewAs); const kind = L.PD.KIND_KEYS.indexOf(va) > -1 ? va : b.kind; return { kind: kind, a: L.PD.allows(await L.load(false), p, kind) }; }
+  return PDL().forRow(exports._core, data, p, row || {});
+}
 /* ── patch PORTALSEE: what the customer's portal shows (netlify/functions/_lib/portalshow.js) — the company switch
    (gc_portal_settings.plans, default OFF), residential vs commercial, a GC job, and the job's own switches (job.portalShow) ── */
 function PS(){ return require('./_lib/portalshow.js'); }
@@ -994,14 +1001,15 @@ async function buildView(data, p, opts){
   const users = arr(data.users), customers = arr(data.customers);
   const invoices = listOf(data, ['invs', 'invoices']).filter(function(r){ return invOfProject(r, p) && isCustomerInvoice(r); });   /* invoices: not gated (owner, 10/24) */
   const cos = listOf(data, ['cos', 'changeOrders']).filter(function(r){ return pidOf(r) === pid && /approv|sign|accept/.test(low(r.status)) && r.deleted !== true; });
-  const rawEsts = arr(data.estimates).filter(function(e){ return proposalShown(e, pid, p); });
+  const paperSel = PDL().PD.paperSel(p);   /* patch PORTALDEF add-on: the job's 📄 Paperwork "In portal" switches — a paper switched off is never sent (no link is made for it) */
+  const rawEsts = arr(data.estimates).filter(function(e){ return proposalShown(e, pid, p) && !(paperSel.off.proposal && s(e.id) === paperSel.estId); });
   const rawEst = {}; rawEsts.forEach(function(e){ rawEst[s(e.id)] = 1; });
   const ests = rawEsts.filter(function(e){ return gateAllows(G, p, gateKeyOf('e', e), e, gatePend, { type: 'e', title: s(e.name) || 'Proposal', refId: s(e.id) }); });   /* patch PORTALGATE */
   const shownEst = {}; ests.forEach(function(e){ shownEst[s(e.id)] = 1; });
   const ins = isInsJob(p) || (p.isInsurance !== false && !!insClaim(data, pid));   /* patch INSP; patch BB2: a job with a claim (gc_claims) is an insurance job */
   const estPick = {}; rawEsts.forEach(function(e){ const c = chooseEstPdf(e, estPdfsOf(data, e, pid)); if (c) estPick[s(e.id)] = s(c.id); });   /* patch CUSTPORTAL */
   let vLeadIds = []; try { vLeadIds = VP().leadIdsOf(data, p); } catch (e) { vLeadIds = []; }   /* patch VISITPORTAL */
-  const pdocs0 = arr(data.projectDocs).filter(function(d){ return ins ? insDocShown(d, pid, rawEst) : docShown(d, pid, rawEst) || (vLeadIds.length && VP().leadReport(d, vLeadIds)); })   /* patch VISITPORTAL: + the first visit's reports filed on the lead */
+  const pdocs0 = arr(data.projectDocs).filter(function(d){ return !(s(d.paperId) && paperSel.off[s(d.paperId)]); }).filter(function(d){ return ins ? insDocShown(d, pid, rawEst) : docShown(d, pid, rawEst) || (vLeadIds.length && VP().leadReport(d, vLeadIds)); })   /* patch VISITPORTAL: + the first visit's reports filed on the lead */
     .filter(function(d){ const ek = s(d.estimateId); return !(ek && rawEst[ek] && estPick[ek] && d.source !== 'portal-signature' && d.sentPdf !== true && /\.pdf$/i.test(s(d.ref)) && s(d.id) !== estPick[ek]); })   /* never both: only the chosen estimate PDF */
     .filter(function(d){ const ek = s(d.estimateId); if (ek && rawEst[ek]) return !!shownEst[ek] || gateAllows(G, p, gateKeyOf('d', d), d, null, null);   /* an estimate's own PDF follows the estimate's approval */
       return gateAllows(G, p, gateKeyOf('d', d), d, gatePend, { type: 'd', title: s(d.name) || 'Document', refId: s(d.id) }); });
@@ -1079,7 +1087,7 @@ async function buildView(data, p, opts){
     if (!u) return;
     if (d.internal === true || d.portalNever === true) return;   /* patch ESTPDF: never an internal paper */
     addDoc({ kind: 'file', note: clip(d.portalNote, 200) || undefined, title: clip(DV().portalTitle(PSEC().cleanTitle(d.portalTitleText || d.name || 'Document') + (d.supersededBy ? ' (superseded)' : ''), dver.of(d.id)), 90),   /* patch PORTALFIX3: the clean title (display only) */   /* patch PORTALDOCS: "— v2 (new)" / "— Signed <date>" */ date: ymd(d.uploadedAt || d.uploaded || d.savedAt), superseded: d.supersededBy ? true : undefined,   /* patch ESTPDF: an older sent version stays, marked */
-      type: fileType(d.type + ' ' + d.name), url: u }, d);
+      type: fileType(d.type + ' ' + d.name), url: u, paper: s(d.paperId) ? clip(d.paperId, 20) : undefined }, d);   /* patch PORTALDEF add-on: a 📄 Paperwork paper */
   });
   /* the papers behind approved change orders and customer invoices (when a PDF is attached) */
   cos.forEach(function(c){ arr(c.files).forEach(function(f, i){ const u = signed[f.ref]; if (u) addDoc({ kind: 'file', secKind: 'change_order', title: clip('Change order — ' + (c.desc || c.title || '') , 90), date: ymd(c.date || c.savedAt), type: fileType(f.type + ' ' + f.name), url: u }, { name: s(f.name), ref: s(f.ref), docKind: 'change_order' }); }); });
@@ -1123,7 +1131,8 @@ async function buildView(data, p, opts){
       invoices: invOut, payments: payments, paid: paid, due: due,
       finalInvoice: invOut.filter(function(x){ return x.isFinal; }).slice(-1)[0] || null },
     posts: posts.map(function(x){ return { id: clip(x.id, 40), at: s(x.at).slice(0, 25), by: firstName(x.by), text: clip(x.text, 2000),
-      photos: arr(x.files).map(function(f){ return signed[f.ref] || ''; }).filter(Boolean).slice(0, 12) }; }),
+      photos: arr(x.files).map(function(f){ return signed[f.ref] || ''; }).filter(Boolean).slice(0, 12),
+      weekly: x.src === 'weekly_update' || /^pp_aq_appr_weekly_/.test(s(x.id)) ? true : undefined }; }),   /* patch PORTALDEF: 📰 the weekly update is its own row in 🌐 Portal defaults */
     docs: docs.slice(0, 60),
     estimates: await estPortalCards(data, p, ests, signed),   /* patch ESTPDF: the Estimate card — the same estimate the PDF was made from */
     companyCam: { url: '', linked: !!ccId },          /* patch U2: the portal never links to CompanyCam */
@@ -3102,15 +3111,17 @@ const PORTAL_HOST = 'portal.grayco-cs.com';
 /* ── patch CUSTPORTAL (owner 11/02): the starter password stays the customer's first name — and every invite / e-mail / text
    that carries the portal link says it plainly: "Your password is your first name: <First> (you can change it after you sign
    in)". <First> is the word portal-access.js starterOf() accepts (the customer record's first name, else the job's client). ── */
+/* patch COSTARTER (owner 12/9): a company customer / GC → the first word of the company name (greetname.js starter()). starterFirst
+   returns '' or { word, co } (prints as the word) — every sentence below says which it is. */
 function starterFirst(data, p){
-  const custs = arr(data && data.customers);
-  const c = custs.find(function(x){ return s(p && p.client) && low(x.name || x.company) === low(p.client); }) || {};
-  return s(c.firstName || (p && p.clientFirstName) || (p && p.client) || c.name).split(/\s+/)[0].replace(/[^A-Za-z0-9'-]/g, '');
+  const st = require('./_lib/greetname.js').G.starter(p, arr(data && data.customers));
+  return st.word ? { word: st.word, co: st.co, toString: function(){ return st.word; } } : '';
 }
-function pwSentence(first){ return first ? 'Your password is your first name: ' + first + ' (you can change it after you sign in).' : ''; }
+const PW_SAID = /Your password is (your first name|the first word of your company name)/;
+function pwSentence(first){ return first ? (first.co ? 'Your password is the first word of your company name: ' : 'Your password is your first name: ') + s(first) + ' (you can change it after you sign in).' : ''; }
 function withPwLine(html, first){
   html = s(html);
-  if (!first || /Your password is your first name/.test(html)) return html;
+  if (!first || PW_SAID.test(html)) return html;
   const i = html.indexOf(LINK_PH); if (i < 0) return html;
   const line = '<p style="font-size:14px;line-height:1.5;background:#F6F3EC;border-radius:8px;padding:10px 12px;color:#14202E">Sign in any time at <b>' + PORTAL_HOST + '</b> with your e-mail or mobile number. ' + esc(pwSentence(first)) + '</p>';
   const j = html.indexOf('</p>', i), k = html.indexOf('</div>', i);
@@ -3128,7 +3139,7 @@ function linkMailHtml(v, link, first){
     '<p style="font-size:15px;line-height:1.5">Thank you for choosing GrayCo! This is your <b>GrayCo Portal</b>, your own private project page. See your project\u2019s progress and updates from ' + esc(v.pm.name || 'your Project Manager') + ', job photos, every document (proposal, contract, change orders, invoices, warranty) and your payments, all in one place, on your phone or computer. Nothing to download: the button opens it, and your phone remembers you after that (you can also add it to your home screen like an app).</p>'   /* patch CUSTPORTAL: it said "No app or password needed" next to the password line below */ +
     '<p style="text-align:center;margin:22px 0"><a href="' + esc(link) + '" style="background:#D4A017;color:#0F1D2F;font-weight:bold;text-decoration:none;padding:13px 22px;border-radius:10px;display:inline-block">Open my GrayCo Portal</a></p>' +
     /* 33.151: the login too (owner rule): user name = this e-mail, starter password = the first name */
-    '<p style="font-size:14px;line-height:1.5;background:#F6F3EC;border-radius:8px;padding:10px 12px">Or sign in at <b>' + esc(PORTAL_HOST) + '</b> · E-mail: <b>' + esc(v.customer.email) + '</b> · ' + (first ? 'Your password is your first name: <b>' + esc(first) + '</b> (you can change it after you sign in).' : 'Password: <b>your first name</b> (you can change it after you sign in).') + '</p>' +   /* patch CUSTPORTAL */
+    '<p style="font-size:14px;line-height:1.5;background:#F6F3EC;border-radius:8px;padding:10px 12px">Or sign in at <b>' + esc(PORTAL_HOST) + '</b> · E-mail: <b>' + esc(v.customer.email) + '</b> · ' + (first ? (first.co ? 'Your password is the first word of your company name: <b>' : 'Your password is your first name: <b>') + esc(first) + '</b> (you can change it after you sign in).' : 'Password: <b>your first name</b> (you can change it after you sign in).') + '</p>' +   /* patch CUSTPORTAL */
     '<p style="font-size:14px;line-height:1.5;background:#F6F3EC;border-radius:8px;padding:10px 12px">📲 Tip: add it to your phone\'s home screen and it works like an app — iPhone: Share → Add to Home Screen; Android: ⋮ → Install app.</p>' +   /* patch A2HS: the home-screen tip */
     '<p style="font-size:13px;color:#55626F">Keep this e-mail — the button is your personal link and always opens your portal (' + PORTAL_HOST + '). Questions? Call us at ' + OFFICE_PHONE + '.</p></div></div>';
 }
@@ -3394,7 +3405,7 @@ async function autaiText(item){
   const sm = (item.meta || {}).sms;
   if (!sm || !s(sm.to)) return;
   let body = clip(sm.text || item.text, 600);
-  if (body.indexOf(LINK_PH) >= 0) { const f1 = await firstForPid(item.jobId); if (f1 && !/Your password is your first name/.test(body)) body = clip(body + ' ' + pwSentence(f1), 900);   /* patch CUSTPORTAL */ let tok = ''; try { tok = await createFor(item.jobId, 'approved: ' + item.kind); } catch (e) {} body = body.split(LINK_PH).join(tok ? linkFor(null, tok) : ''); }
+  if (body.indexOf(LINK_PH) >= 0) { const f1 = await firstForPid(item.jobId); if (f1 && !PW_SAID.test(body)) body = clip(body + ' ' + pwSentence(f1), 900);   /* patch CUSTPORTAL */ let tok = ''; try { tok = await createFor(item.jobId, 'approved: ' + item.kind); } catch (e) {} body = body.split(LINK_PH).join(tok ? linkFor(null, tok) : ''); }
   let t; try { t = await sendText(s(sm.to), body); } catch (e) { t = { ok: false, skipped: 'error' }; }
   item.meta.smsResult = t && t.ok ? 'sent' : 'not sent (' + (t && t.skipped || 'no provider') + ')';
 }
@@ -3733,6 +3744,7 @@ exports.handler = async function (event) {
   }
   if (action === 'photos') {
     try { if ((await portalShowFor(data, p)).photos === false) return reply(200, headers, { ok: true, photos: [], expiresIn: SIGN_SECS }); } catch (e) {}   /* patch PORTALSEE: the Photos tab is hidden on this job */
+    try { if (!(await pdOf(data, p, row, body)).a.photos) return reply(200, headers, { ok: true, photos: [], expiresIn: SIGN_SECS }); } catch (e) {}   /* patch PORTALDEF: this person may not see photos */
     const recs = await grayCoRecords();
     /* patch VISITPORTAL (owner 12/04): every CompanyCam project of the job — its link, ccMoreIds, and the projects of the lead it
        came from (the first visit) — and the lead's GrayCo Photos, as soon as the portal is opened; 🔒 staff only never */
@@ -3763,11 +3775,13 @@ exports.handler = async function (event) {
     catch (e) { return reply(503, headers, { ok: false, error: 'We could not load that just now.' }); }
   }
   if (action === 'crew') {   /* patch SUBCONTACT: the "Your crew" card (op state) / "Request your trade contacts" (op request) */
+    try { if (!(await pdOf(data, p, row, body)).a.subNames) return reply(200, headers, { ok: true, off: true, crew: [] }); } catch (e) {}   /* patch PORTALDEF: no sub / crew names for this person */
     try { const cr = await subcLib().portal(exports._core, data, p, body, {}); return reply(cr.code || 200, headers, cr.body); }
     catch (e) { return reply(503, headers, { ok: false, error: 'We could not load that just now. Please try again, or call GrayCo ' + OFFICE_PHONE + '.' }); }
   }
   if (action === 'invoice') {   /* patch AP2: one of this job's invoices as a PDF (never a draft, never another job's) */
     try { if ((await portalShowFor(data, p)).pay === false) return reply(404, headers, { ok: false, error: 'That invoice is not in your portal.' }); } catch (e) {}   /* patch PORTALSEE: Payments hidden */
+    try { if (!(await pdOf(data, p, row, body)).a.doc_invoice) return reply(404, headers, { ok: false, error: 'That invoice is not in your portal.' }); } catch (e) {}   /* patch PORTALDEF */
     const r = listOf(data, ['invs', 'invoices']).find(function(x){ return s(x.id) === s(body.id) && invOfProject(x, p) && isCustomerInvoice(x); });
     if (!r) return reply(404, headers, { ok: false, error: 'That invoice is not in your portal.' });
     /* patch CUSTPORTAL (owner 11/02: "I want 1 invoice … the blue animated screen should be my invoice"): the CRM's own invoice
@@ -3782,6 +3796,14 @@ exports.handler = async function (event) {
   try { showApply(view, await portalShowFor(data, p)); } catch (e) { showApply(view, PS().resolve(p, { gc: view.variant === 'gc', commercial: true, plansOn: false })); }   /* patch PORTALSEE: what this customer sees (a hidden section is never sent) */
   try { view.super = view.show && view.show.super ? PS().superOf(p, data.users) : null; } catch (e) { view.super = null; }   /* patch PORTALSEE: 👷 Your Superintendent — name, work phone, work e-mail only */
   try { view.payNow = view.show && view.show.pay === false ? null : await require('./_lib/portalpay.js').viewInfo(data, p, view, { preview: body.preview === true }); } catch (e) { view.payNow = null; }   /* patch PORTALPAY: 💳 Pay now per open invoice (card / bank) — or "Pay by check or call us" when no processor is set up */
+  try {   /* patch PORTALDEF: ⚙ Admin → 🌐 Portal defaults — what THIS person (homeowner, GC, property manager, adjuster, invited, team) may see; taken out here, never sent */
+    const pd = await pdOf(data, p, row, body);
+    if (pd.a.logs) { let lg = data.logs; if (!Array.isArray(lg)) { try { lg = arr((await kvRead(['logs'])).logs); } catch (e) { lg = []; } }
+      const names = arr(p.subs).map(function(r){ return s(r && (r.name || r.sub || r.company)); }).concat(listOf(data, ['subs', 'vendors']).map(function(r){ return s(r && (r.name || r.company)); }));
+      view.dailyLogs = PDL().PD.logsFor(lg, p.id, names, 14); }
+    if (pd.kind === PDL().baseOf(exports._core, data, p).kind) pd.a._paperOn = PDL().PD.paperSel(p).on;   /* the customer: a paper switched ON on the job shows even where the default hides its kind */
+    PDL().PD.applyView(view, pd.a); view.viewer = pd.kind;
+  } catch (e) { try { PDL().PD.scrubNever(view); } catch (x) {} }
   /* when was it last opened (at most once every 10 minutes per link) */
   const last = row.last_viewed_at ? Date.parse(row.last_viewed_at) : 0;
   if (row.token && body.preview !== true && (!last || Date.now() - last > 10 * 60e3)) {   /* patch INSP: a staff preview is not a visit */
@@ -3806,6 +3828,7 @@ Object.assign(exports._core, { cpreviewRow: cpreviewRow,   /* patch PORTALFIX2 *
 Object.assign(exports._core, { esc: esc, isOffice: isOffice, kvListUpdate: kvListUpdate, queueApproval: queueApproval, AQ_KEY: AQ_KEY, approvalAction: approvalAction });   /* patch SUBCONTACT */
 Object.assign(exports._core, { autoApproveDue: autoApproveDue, autoRemind: autoRemind, autoCfgState: autoCfgState });   /* patch AUTOAPPROVE */
 Object.assign(exports._core, { COMMON_CARRIERS: COMMON_CARRIERS });
+Object.assign(exports._core, { pdOf: pdOf, custRecOf: custRecOf });   /* patch PORTALDEF */
 Object.assign(exports._core, { portalSteps: portalSteps, portalStyle: portalStyle, clientIsCompany: clientIsCompany, GC_STAGES: GC_STAGES, portalShowFor: portalShowFor, showApply: showApply, settingsGet: settingsGet, custStages: custStages, custStageName: custStageName });   /* patch PORTALSEE: portalShowFor / showApply */   /* patch GCPORTAL */   /* patch PORTALREQ: never a carrier in a portal request answer */
 /* patch ESTPDF: every approval that carries an estimate (the proposal e-mail, the "please sign" e-mail, "Put in the customer
    portal") goes out only with its PDF in the CRM, and what went out is recorded (gc_kv gc_est_sent) — _lib/estpdf.js.

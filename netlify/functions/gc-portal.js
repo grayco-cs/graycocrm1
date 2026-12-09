@@ -152,7 +152,13 @@ exports.handler = async function(event){
       if (!row) return notActive();
       const data = await C.crmData(false), p = C.findProject(data, row.pid);
       if (!p) return notActive();
-      if (action === 'gc-view') { const v = await G.gcView(data, p); if (b.preview !== true) await G.touchLink(row.token); return reply(200, headers, v); }
+      /* patch PORTALDEF: ⚙ Admin → 🌐 Portal defaults — the 🏗 GC column (a job's own cells first); taken out here, never sent */
+      const PDL = require('./_lib/portaldef.js'), pdA = PDL.PD.allows(await PDL.load(false), p, 'gc');
+      if (action === 'gc-view') { const v = PDL.PD.applyGcView(await G.gcView(data, p), pdA); if (b.preview !== true) await G.touchLink(row.token); return reply(200, headers, v); }
+      if (action === 'gc-photos' && !pdA.photos) return reply(200, headers, { ok: true, photos: [] });
+      if (action === 'gc-payapp-file' && !pdA.doc_invoice) return reply(404, headers, { ok: false, error: 'That pay app has no PDF.' });
+      if (action === 'gc-doc' && !pdA.doc_insurance) return reply(404, headers, { ok: false, error: 'That document is not available.' });
+      if ((action === 'gc-approve-pay' && !pdA.doc_invoice) || ((action === 'gc-co-request' || action === 'gc-co-sign') && !(pdA.doc_co && (action !== 'gc-co-sign' || pdA.sign))) || (action === 'gc-rfi-answer' && !pdA.messages)) return reply(403, headers, { ok: false, error: 'That is not on your portal. Please call GrayCo ' + C.OFFICE_PHONE + '.' });
       if (action === 'gc-photos') {
         const recs = await C.grayCoRecords();
         const cc = await C.ccCustomerPhotos(p, recs, 'customer');   /* patch CCPHOTOS2: CompanyCam photos only once "Customer can see" was clicked (older ones as before) */
