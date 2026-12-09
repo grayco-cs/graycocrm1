@@ -119,7 +119,7 @@ r = await server(INV('Job: 123 Demo St, Memphis TN 38117\nRough-in plumbing'));
 ok(r.route === 'book' && r.job.pid === 'P_KIT' && r.assignSub === 'address' && r.jobBy === 'address' && /added from this invoice/.test(r.job.why), 'C2 the exact street address, the sub not on the job → booked + assignSub "address"', { route: r.route, why: r.why, job: r.job, a: r.assignSub });
 const KIT2 = Object.assign({}, KIT, { subs: [{ id: 'x', subId: 'S7', name: SUBX.name, status: 'Awarded' }] });
 r = await server(INV('Job: 123 Demo St, Memphis TN 38117\nRough-in plumbing'), [KIT2, BATH]);
-ok(r.route === 'match' && !r.assignSub, 'C3 the sub already on the job: the address alone stays a 🧾 Match (as before — the office approves)', { route: r.route, a: r.assignSub });
+ok(r.route === 'book' && !r.assignSub, 'C3 the sub already on the job: the exact address books it on that job (JOBMATCH, owner 12/9); nobody added', { route: r.route, a: r.assignSub });
 r = await server(INV('PO #: T501\nRough-in plumbing'), [KIT2, BATH]);
 ok(r.route === 'book' && !r.assignSub, 'C4 the sub already on the job + the PO → booked, nobody added', { route: r.route, a: r.assignSub });
 r = await server(INV('Job: 125 Demo St, Memphis TN 38117\nRough-in plumbing'));

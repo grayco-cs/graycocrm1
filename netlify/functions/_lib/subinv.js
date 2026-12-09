@@ -688,7 +688,11 @@ async function analyze(mail, files, deps){
           job = Object.assign(sc, { conf: Math.max(96, sc.conf), why: 'the job address ' + jobAddr(xp) + ' (exact) — ' + s(sub.name) + ' was not on the job yet: added from this invoice' });
           jm.top = [job].concat(arr(jm.top).filter(function(x){ return x.pid !== job.pid; })).slice(0, 3); jm.certain = true; how = 'address'; route = 'book'; why = '';
         }
-        if (route === 'book' && job && s(job.pid) === ex.pid) assignSub = ex.by;
+        if (route === 'book' && job && s(job.pid) === ex.pid) {
+          assignSub = ex.by;
+          /* JOBMATCH books an exact address itself: still say the sub was added from this invoice */
+          if (!/added from this invoice/.test(s(job.why))) job = Object.assign({}, job, { why: s(job.why) + ' — ' + s(sub.name) + ' was not on the job yet: added from this invoice' });
+        }
       }
     }
   } catch (e) { assignSub = ''; }
