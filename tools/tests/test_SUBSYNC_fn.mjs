@@ -32,7 +32,7 @@ const ev = (body, tok, extra) => Object.assign({ httpMethod: 'POST', headers: Ob
 const call = async (F, body, tok) => { const r = await F.handler(ev(body, tok)); let j = {}; try { j = JSON.parse(r.body); } catch (e) {} return { status: r.statusCode, j }; };
 
 /* ── 1. the marker on the save paths ── */
-const reg = await call(SP, { action: 'register', email: 'nina@newtile.test', password: 'sample-pass-123', force: true, profile: { name: 'Nina New', company: 'New Tile Works LLC', phone: '(901) 555-0411', contactTitle: 'Owner',
+const reg = await call(SP, { action: 'register', email: 'nina@newtile.test', password: 'sample-pass-123', force: true, profile: { description: 'We do this trade on commercial and multifamily jobs around Memphis, crew of six.', serviceArea: 'Shelby County', name: 'Nina New', company: 'New Tile Works LLC', phone: '(901) 555-0411', contactTitle: 'Owner',
   businessAddress: '41 Sample Rd', businessCity: 'Memphis', businessState: 'TN', businessZip: '38104', trades: ['Tile', 'Flooring'], serviceArea: 'Memphis metro, North MS', licenseNumbers: 'TN 4411', website: 'newtile.test', yearsInBusiness: 7, numEmployees: 9 } });
 const sig1 = W.H.cget('gc_portal_subs_sig');
 const nina = (DB.sp_rows.find(r => r.collection === 'users' && r.email === 'nina@newtile.test') || {}).data || {};

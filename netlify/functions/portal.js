@@ -655,7 +655,7 @@ function stageOf(p, ctx){
 function methodOf(x){
   const t = low([x.method, x.payMethod, x.type, x.note, x.memo, x.ref].filter(function(v){ return typeof v === 'string'; }).join(' '));
   if (/cash/.test(t)) return 'Cash';
-  if (/check|chk|cheque|#\s*\d/.test(t)) return 'Check';
+  if (/check|chk|check|#\s*\d/.test(t)) return 'Check';
   return 'Payment';
 }
 function carrierWords(p){
@@ -1117,7 +1117,7 @@ async function buildView(data, p, opts){
       address: clip(p.address || p.jobAddress || cust.address, 160),
       phone: clip(p.clientPhone || p.customerPhone || p.phone || cust.phone, 40),
       email: clip(p.clientEmail || p.customerEmail || p.email || cust.email, 120) },
-    job: { name: clip(p.name, 90), address: clip(p.address || p.jobAddress, 160), po: clip(p.autoPO || p.po, 20), stage: stage, stageName: STAGES[stage], stages: STAGES, steps: custSteps(p, schedNow, users), estDone: custTimeline(p, schedNow, users).estDone, color: SYN().jobColor(p.id) },   /* patch SCHEDSYNC: + estimated completion, the job's colour */   /* patch PORTALSCHED: + the posted schedule rows */
+    job: { name: clip(p.name, 90), address: clip(p.address || p.jobAddress, 160), po: clip(p.autoPO || p.po, 20), stage: stage, stageName: STAGES[stage], stages: STAGES, steps: custSteps(p, schedNow, users), estDone: custTimeline(p, schedNow, users).estDone, color: SYN().jobColor(p.id) },   /* patch SCHEDSYNC: + estimated completion, the job's color */   /* patch PORTALSCHED: + the posted schedule rows */
     pm: { name: clip(pmName, 60), phone: clip(pmUser.phone || pmUser.cell || pmUser.mobile || '', 40), email: clip(pmUser.email || '', 120) },
     money: { contract: contract, changeOrders: cos.map(function(c){ return { title: clip(c.desc || c.description || c.title || c.name || 'Change order', 120), amount: money(num(c.amt != null ? c.amt : (c.amount != null ? c.amount : c.total))), date: ymd(c.date || c.approvedDate || c.savedAt) }; }),
       invoices: invOut, payments: payments, paid: paid, due: due,

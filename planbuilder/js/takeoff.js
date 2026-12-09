@@ -60,7 +60,7 @@ export function roundQty(q, unit) {
   }
 }
 
-// Openings that sit on a room edge (their centre within reach of the edge line).
+// Openings that sit on a room edge (their center within reach of the edge line).
 function openingsOnRoom(room, level) {
   const out = [];
   level.openings.forEach(o => {

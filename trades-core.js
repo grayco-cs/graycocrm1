@@ -1,0 +1,337 @@
+/* ============================================================================
+   GrayCo — THE trade list (one master list, grouped, English + Spanish).   /trades-core.js
+   patch SUBTRADES (owner 12/9: the sign-up's trade buttons had grown into a messy list — every word a sub ever typed was a button:
+   "Cmu", "Shingle roof", "GAF and OC Roofing", "Cementious wa", "Site seleants", "WOOD", "Atlas", "5 tool", "Insurance claims" …).
+   ONE file for the bid site (subportal-app imports it → window._gcTrades), the server (netlify/functions/_lib/trades.js requires it)
+   and the CRM page (index.html loads /trades-core.js, patch SUBTRADES).
+
+   The lists below are DATA (no code branches per word):
+     GROUPS      the master trades by group — what the sign-up / My Profile / the CRM Subs filter show as buttons
+     SUPPLY      the supplier section (what a supplier sells)
+     ALIASES     every value people typed before → its master trade(s) (review: true = the owner should check this one)
+     NON_TRADES  typed values that are not trades → the right field (services tag, service area) or the review list
+     SERVICES    the services tags GrayCo knows      AREAS   the service-area counties / cities / regions GrayCo knows
+   What staff decide later (✅ Approvals → "New trade typed") is the vocab: { added: [trade], aliases: { norm: [id] }, ignored: { key },
+   services: [tag], areas: [name], serviceAliases, areaAliases } — kept by the server (sp_rows trade-vocab/vocab), never purged.
+
+   A sub's typed text is never rewritten: canon() reads it and says which master trade(s) it means. Matching (job lists, invites,
+   filters, the CRM suggestions) compares master trades — and the old word rules still apply on top, so nobody loses a job.
+
+   norm(v)                → the comparison form ("ALL Waterproofing (below grade" → "all waterproofing below grade")
+   split(v)               → typed text / a list → the single values
+   canonOne(v, vocab)     → { typed, norm, ids, services, areas, status: master|alias|nontrade|approved|ignored|unknown, review, note }
+   canon(list, vocab)     → { ids, labels, services, areas, unknown: [typed], review: [typed], items }
+   label(id, lang, vocab) → the trade's name ('' when unknown)       es(name, vocab) → the Spanish name of a master trade / alias
+   groups(vocab, kind)    → [{ id, en, es, supply, trades: [{ id, en, es }] }] (kind 'supplier' → the supplier section first)
+   chips(vocab, kind)     → every master trade's English name, in group order (the old flat list)
+   same(a, b, vocab)      → true when the two lists share a master trade
+   areaCheck(text, vocab) → { known: [], unknown: [] }            serviceCheck(list, vocab) → { known: [], unknown: [] }
+   reportRows()           → every alias / non-trade → its master trade (the owner's mapping report)
+   ========================================================================== */
+(function(root){
+'use strict';
+const s = v => (v == null ? '' : String(v)).trim();
+const arr = v => Array.isArray(v) ? v : [];
+function norm(v){ return s(v).toLowerCase().replace(/&/g, ' and ').replace(/\+/g, ' and ').replace(/[^a-z0-9]+/g, ' ').replace(/\s+/g, ' ').trim(); }
+function split(v){
+  const out = [];
+  (Array.isArray(v) ? v : [v]).forEach(x => { if (typeof x !== 'string' && typeof x !== 'number') return;
+    String(x).replace(/\ba\s*\/\s*c\b/ig, 'AC').split(/\s*[,;\n|\/]\s*/).forEach(y => { y = s(y); if (y) out.push(y.slice(0, 80)); }); });
+  return out;
+}
+
+/* ── the master list ── */
+const GROUPS = [
+  { id: 'site', en: 'Site work', es: 'Obra exterior y terreno', trades: [
+    ['excavating', 'Excavating', 'Excavación'], ['grading', 'Grading', 'Nivelación de terreno'], ['erosion', 'Erosion control', 'Control de erosión'],
+    ['storm', 'Storm drain', 'Drenaje pluvial'], ['sewer', 'Sewer & utilities', 'Alcantarillado y servicios'], ['landscaping', 'Landscaping', 'Jardinería'],
+    ['fencing', 'Fencing & decks', 'Cercas y terrazas'] ] },
+  { id: 'concrete', en: 'Concrete & masonry', es: 'Concreto y albañilería', trades: [
+    ['concrete', 'Concrete', 'Concreto'], ['masonry', 'Masonry (CMU / brick)', 'Albañilería (block / ladrillo)'] ] },
+  { id: 'structure', en: 'Structure', es: 'Estructura', trades: [
+    ['framing', 'Framing (wood)', 'Armazón de madera'], ['metal-framing', 'Metal framing', 'Estructura metálica'], ['trusses', 'Wood trusses', 'Armaduras de madera'] ] },
+  { id: 'roofing', en: 'Roofing', es: 'Techos', trades: [
+    ['shingle', 'Shingle roofing', 'Techos de teja asfáltica'], ['tpo', 'TPO roofing', 'Techos TPO'], ['epdm', 'EPDM roofing', 'Techos EPDM'],
+    ['metal-roof', 'Metal roofing', 'Techos de metal'], ['gutters', 'Gutters', 'Canaletas'] ] },
+  { id: 'exterior', en: 'Exterior', es: 'Exterior', trades: [
+    ['vinyl-siding', 'Vinyl siding', 'Revestimiento de vinilo'], ['fiber-cement', 'Fiber cement siding', 'Revestimiento de fibrocemento'],
+    ['lp-smartside', 'LP SmartSide siding', 'Revestimiento LP SmartSide'], ['windows-doors', 'Windows & doors', 'Ventanas y puertas'] ] },
+  { id: 'waterproofing', en: 'Waterproofing & sealants', es: 'Impermeabilización y selladores', trades: [
+    ['below-grade', 'Below-grade waterproofing', 'Impermeabilización bajo nivel'], ['air-barrier', 'Air barriers', 'Barreras de aire'],
+    ['sealants', 'Caulking & sealants', 'Calafateo y selladores'], ['traffic-coating', 'Traffic coatings', 'Recubrimientos para tráfico'],
+    ['cementitious', 'Cementitious waterproofing', 'Impermeabilización cementosa'] ] },
+  { id: 'mep', en: 'MEP', es: 'MEP (instalaciones)', trades: [
+    ['electrical', 'Electrical', 'Electricidad'], ['plumbing', 'Plumbing', 'Plomería'], ['hvac', 'HVAC', 'HVAC (climatización)'] ] },
+  { id: 'interior', en: 'Interior', es: 'Interiores', trades: [
+    ['insulation', 'Insulation', 'Aislamiento'], ['drywall', 'Drywall', 'Tablaroca'], ['ceilings', 'Acoustic ceilings', 'Plafones acústicos'],
+    ['paint', 'Paint', 'Pintura'], ['flooring', 'Flooring', 'Pisos'], ['epoxy', 'Epoxy floors', 'Pisos epóxicos'], ['tile', 'Tile', 'Azulejo'],
+    ['cabinets', 'Cabinets', 'Gabinetes'] ] },
+  { id: 'restoration', en: 'Restoration', es: 'Restauración', trades: [
+    ['mitigation', 'Mitigation', 'Mitigación'], ['abatement', 'Abatement', 'Remoción de materiales peligrosos'], ['cleaning', 'Cleaning', 'Limpieza'],
+    ['demolition', 'Demolition', 'Demolición'] ] },
+  { id: 'labor', en: 'General labor', es: 'Mano de obra general', trades: [
+    ['general-labor', 'General labor & maintenance', 'Mano de obra general y mantenimiento'] ] },
+  { id: 'engineering', en: 'Engineering', es: 'Ingeniería', trades: [
+    ['engineering', 'Engineering', 'Ingeniería'] ] }
+];
+const SUPPLY = { id: 'supply', en: 'Suppliers — what you sell', es: 'Proveedores — lo que vende', supply: true, trades: [
+  ['sup-lumber', 'Lumber & building materials', 'Madera y materiales de construcción'], ['sup-roofing', 'Roofing materials', 'Materiales para techos'],
+  ['sup-cabinets', 'Cabinets & countertops', 'Gabinetes y encimeras'], ['sup-windows', 'Windows & doors (supply)', 'Ventanas y puertas (suministro)'],
+  ['sup-flooring', 'Flooring & tile materials', 'Materiales de pisos y azulejo'], ['sup-drywall', 'Drywall & insulation supplies', 'Suministros de tablaroca y aislamiento'],
+  ['sup-paint', 'Paint & coatings', 'Pintura y recubrimientos'], ['sup-concrete', 'Concrete & masonry supplies', 'Suministros de concreto y albañilería'],
+  ['sup-plumbing', 'Plumbing supplies', 'Suministros de plomería'], ['sup-electrical', 'Electrical supplies', 'Suministros eléctricos'],
+  ['sup-hvac', 'HVAC equipment & supplies', 'Equipos y suministros de HVAC'], ['sup-siding', 'Siding & exterior materials', 'Revestimiento y materiales exteriores'],
+  ['sup-waterproofing', 'Waterproofing & sealant supplies', 'Suministros de impermeabilización y selladores'] ] };
+
+/* ── what people typed before → master trade(s). A string = one trade; an array = several; { ids, review, note } = check this one ── */
+const ALIASES = {
+  /* site work */
+  'excavating': 'excavating', 'excavation': 'excavating', 'excavator': 'excavating', 'earthwork': 'excavating', 'dirt work': 'excavating',
+  'site work': ['excavating', 'grading'], 'sitework': ['excavating', 'grading'], 'site prep': ['excavating', 'grading'],
+  'grading': 'grading', 'erosion control': 'erosion', 'erosion': 'erosion', 'silt fence': 'erosion', 'swppp': 'erosion',
+  'storm drain': 'storm', 'storm drainage': 'storm', 'storm sewer': 'storm', 'drainage': 'storm',
+  'sewer': 'sewer', 'utilities': 'sewer', 'sewer and utilities': 'sewer', 'water and sewer': 'sewer', 'underground utilities': 'sewer',
+  'landscaping': 'landscaping', 'landscape': 'landscaping', 'lawn care': 'landscaping', 'irrigation': 'landscaping',
+  'fencing': 'fencing', 'fence': 'fencing', 'fences': 'fencing', 'decks': 'fencing', 'deck': 'fencing', 'decking': 'fencing', 'fencing and decks': 'fencing',
+  /* concrete & masonry */
+  'concrete': 'concrete', 'flatwork': 'concrete', 'concrete flatwork': 'concrete', 'foundations': 'concrete', 'cement': 'concrete',
+  'masonry': 'masonry', 'cmu': 'masonry', 'block': 'masonry', 'brick': 'masonry', 'stone': 'masonry', 'masonry cmu brick': 'masonry', 'brick and block': 'masonry',
+  'concrete and masonry': ['concrete', 'masonry'],
+  /* structure */
+  'framing': 'framing', 'wood': 'framing', 'wood framing': 'framing', 'framing wood': 'framing', 'rough carpentry': 'framing', 'carpentry': 'framing', 'framer': 'framing',
+  'metal framing': 'metal-framing', 'metal studs': 'metal-framing', 'metal stud framing': 'metal-framing', 'light gauge framing': 'metal-framing',
+  'trusses': 'trusses', 'wood trusses': 'trusses', 'truss': 'trusses',
+  /* roofing */
+  'roofing': { ids: ['shingle'], review: true, note: 'a plain "Roofing" — most of these subs do shingles; the owner should confirm' },
+  'roof': { ids: ['shingle'], review: true, note: 'a plain "Roof" — shingles assumed' },
+  'shingle roofing': 'shingle', 'shingle roof': 'shingle', 'shingles': 'shingle', 'shingle': 'shingle', 'asphalt shingles': 'shingle',
+  'gaf and oc roofing': 'shingle', 'gaf': 'shingle', 'owens corning': 'shingle', 'oc roofing': 'shingle',
+  'atlas': { ids: ['shingle'], review: true, note: 'a shingle brand typed as a trade' },
+  'tpo': 'tpo', 'tpo roofing': 'tpo', 'epdm': 'epdm', 'epdm roofing': 'epdm', 'metal roofing': 'metal-roof', 'metal roof': 'metal-roof', 'standing seam': 'metal-roof',
+  'gutters': 'gutters', 'gutter': 'gutters', 'seamless gutters': 'gutters',
+  /* exterior */
+  'siding': { ids: ['vinyl-siding'], review: true, note: 'a plain "Siding" — vinyl assumed' },
+  'vinyl siding': 'vinyl-siding', 'siding vinyl': 'vinyl-siding', 'fiber cement': 'fiber-cement', 'fiber cement siding': 'fiber-cement', 'hardie': 'fiber-cement', 'hardie board': 'fiber-cement', 'hardieplank': 'fiber-cement',
+  'lp smartside': 'lp-smartside', 'smartside': 'lp-smartside', 'lp siding': 'lp-smartside',
+  'windows and doors': 'windows-doors', 'windows': 'windows-doors', 'window': 'windows-doors', 'doors': 'windows-doors', 'door': 'windows-doors', 'storefront': 'windows-doors', 'glazing': 'windows-doors',
+  /* waterproofing & sealants */
+  'waterproofing': { ids: ['below-grade'], review: true, note: 'a plain "Waterproofing" — below grade assumed' },
+  'all waterproofing below grade': 'below-grade', 'all waterproofing below grade waterproofing': 'below-grade', 'below grade waterproofing': 'below-grade', 'below grade': 'below-grade', 'foundation waterproofing': 'below-grade',
+  'air barrier': 'air-barrier', 'air barriers': 'air-barrier', 'weather barrier': 'air-barrier', 'vapor barrier': 'air-barrier',
+  'caulking': 'sealants', 'caulk': 'sealants', 'sealants': 'sealants', 'sealant': 'sealants', 'caulking and sealants': 'sealants', 'site sealants': 'sealants', 'site seleants': 'sealants', 'joint sealants': 'sealants',
+  'traffic coating': 'traffic-coating', 'traffic coatings': 'traffic-coating', 'deck coating': 'traffic-coating', 'deck coatings': 'traffic-coating',
+  'cementitious waterproofing': 'cementitious', 'cementitious': 'cementitious', 'cementious wa': 'cementitious', 'cementious waterproofing': 'cementitious', 'cementious': 'cementitious',
+  /* MEP */
+  'electrical': 'electrical', 'electric': 'electrical', 'electrician': 'electrical', 'low voltage': 'electrical',
+  'plumbing': 'plumbing', 'plumber': 'plumbing',
+  'hvac': 'hvac', 'mechanical': 'hvac', 'heating and air': 'hvac', 'heat and air': 'hvac', 'ac': 'hvac', 'ductwork': 'hvac',
+  /* interior */
+  'insulation': 'insulation', 'spray foam': 'insulation', 'drywall': 'drywall', 'sheetrock': 'drywall', 'gypsum': 'drywall', 'drywall and finish': 'drywall',
+  'ceilings': 'ceilings', 'ceiling': 'ceilings', 'acoustic ceilings': 'ceilings', 'acoustical ceilings': 'ceilings', 'act': 'ceilings', 'drop ceilings': 'ceilings',
+  'paint': 'paint', 'painting': 'paint', 'painter': 'paint', 'painters': 'paint', 'interior paint': 'paint', 'exterior paint': 'paint', 'coatings': 'paint',
+  'flooring': 'flooring', 'floors': 'flooring', 'floor': 'flooring', 'carpet': 'flooring', 'lvp': 'flooring', 'lvt': 'flooring', 'hardwood': 'flooring', 'vinyl flooring': 'flooring',
+  'epoxy': 'epoxy', 'epoxy floors': 'epoxy', 'epoxy flooring': 'epoxy', 'epoxy floor': 'epoxy',
+  'tile': 'tile', 'tiles': 'tile', 'ceramic tile': 'tile',
+  'cabinets': 'cabinets', 'cabinet': 'cabinets', 'millwork': 'cabinets', 'casework': 'cabinets', 'countertops': 'cabinets', 'cabinets and countertops': 'cabinets', 'finish carpentry': 'cabinets',
+  /* restoration */
+  'mitigation': 'mitigation', 'water mitigation': 'mitigation', 'mold remediation': 'mitigation', 'water damage': 'mitigation', 'restoration': 'mitigation',
+  'abatement': 'abatement', 'asbestos abatement': 'abatement', 'asbestos': 'abatement', 'lead abatement': 'abatement',
+  'cleaning': 'cleaning', 'final clean': 'cleaning', 'janitorial': 'cleaning', 'construction cleaning': 'cleaning', 'pressure washing': 'cleaning',
+  'demolition': 'demolition', 'demo': 'demolition', 'selective demolition': 'demolition',
+  /* general labor, engineering */
+  'general labor': 'general-labor', 'labor': 'general-labor', 'laborers': 'general-labor', 'maintenance': 'general-labor', 'handyman': 'general-labor', 'general labor and maintenance': 'general-labor',
+  'engineering': 'engineering', 'engineer': 'engineering', 'civil engineering': 'engineering', 'structural engineering': 'engineering',
+  /* suppliers */
+  'lumber': 'sup-lumber', 'building materials': 'sup-lumber', 'lumber and building materials': 'sup-lumber', 'roofing materials': 'sup-roofing', 'roofing supply': 'sup-roofing',
+  'cabinets and countertops supply': 'sup-cabinets', 'hvac equipment': 'sup-hvac', 'hvac equipment and supplies': 'sup-hvac', 'hvac supplies': 'sup-hvac',
+  'plumbing supplies': 'sup-plumbing', 'plumbing supply': 'sup-plumbing', 'electrical supplies': 'sup-electrical', 'electrical supply': 'sup-electrical',
+  'paint supplies': 'sup-paint', 'paint and coatings': 'sup-paint', 'drywall supplies': 'sup-drywall', 'insulation supplies': 'sup-drywall', 'flooring materials': 'sup-flooring',
+  'concrete supplies': 'sup-concrete', 'ready mix': 'sup-concrete', 'siding materials': 'sup-siding'
+};
+/* ── typed values that are not trades: where they go instead ── */
+const NON_TRADES = {
+  'insurance': { services: ['Insurance claims'], note: 'not a trade — the "Insurance claims" services tag' },
+  'insurance claims': { services: ['Insurance claims'], note: 'not a trade — the "Insurance claims" services tag' },
+  'insurance work': { services: ['Insurance claims'], note: 'not a trade — the "Insurance claims" services tag' },
+  'maintenance nashville': { ids: ['general-labor'], areas: ['Nashville'], note: 'trade General labor & maintenance + service area Nashville' },
+  'building owner': { review: true, note: 'not a trade — a building owner (owner review)' },
+  'gc': { review: true, note: 'not a trade — a general contractor (owner review)' },
+  'general contractor': { review: true, note: 'not a trade — a general contractor (owner review)' },
+  'independent': { review: true, note: 'not a trade — unclear (owner review)' },
+  '5 tool': { review: true, note: 'unclear — "5 tool" (owner review)' },
+  'subcontractor': { review: true, note: 'not a trade' }, 'sub': { review: true, note: 'not a trade' }, 'other': { review: true, note: 'not a trade' }, 'vendor': { review: true, note: 'not a trade' }
+};
+const SERVICES = ['Insurance claims', 'Emergency service (24/7)', 'Commercial', 'Residential', 'Multifamily', 'Design-build', 'Warranty work'];
+/* ── service areas (owner 12/9: "a proper picker"): chips grouped by state + "Will travel (miles from city)". places = the counties /
+   cities each one covers (job matching reads them; a typed place finds its area here) ── */
+const AREA_GROUPS = [
+  { id: 'tn', en: 'Tennessee', es: 'Tennessee', areas: [
+    ['memphis-metro', 'Memphis metro (all)', 'Área de Memphis (toda)', 'shelby fayette tipton desoto marshall tunica crittenden memphis bartlett germantown collierville cordova arlington lakeland millington atoka covington munford oakland somerville brighton southaven olive branch horn lake hernando west memphis marion holly springs byhalia'],
+    ['shelby', 'Shelby County', 'Condado de Shelby', 'shelby memphis bartlett germantown collierville cordova arlington lakeland millington'],
+    ['fayette', 'Fayette County', 'Condado de Fayette', 'fayette oakland somerville rossville piperton'],
+    ['tipton', 'Tipton County', 'Condado de Tipton', 'tipton covington atoka munford brighton'],
+    ['west-tn', 'West Tennessee', 'Oeste de Tennessee', 'shelby fayette tipton madison haywood lauderdale dyer gibson hardeman mcnairy henderson chester crockett obion carroll memphis bartlett germantown collierville cordova arlington lakeland millington atoka covington munford oakland somerville jackson brownsville dyersburg humboldt milan union city ripley bolivar selmer'],
+    ['jackson-tn', 'Jackson, TN (Madison County)', 'Jackson, TN (Condado de Madison)', 'madison jackson'],
+    ['nashville-metro', 'Nashville metro', 'Área de Nashville', 'davidson williamson rutherford wilson sumner nashville franklin brentwood murfreesboro smyrna hendersonville gallatin lebanon mt juliet mount juliet nolensville antioch'],
+    ['statewide-tn', 'Statewide TN', 'Todo Tennessee', 'state:tn'] ] },
+  { id: 'ms', en: 'Mississippi', es: 'Misisipi', areas: [
+    ['desoto', 'DeSoto County', 'Condado de DeSoto', 'desoto southaven olive branch horn lake hernando'],
+    ['marshall-ms', 'Marshall County (MS)', 'Condado de Marshall (MS)', 'marshall holly springs byhalia'],
+    ['tunica', 'Tunica County', 'Condado de Tunica', 'tunica'],
+    ['north-ms', 'North Mississippi', 'Norte de Misisipi', 'desoto marshall tunica tate panola lafayette lee benton union pontotoc alcorn tippah southaven olive branch horn lake hernando holly springs oxford tupelo senatobia batesville corinth new albany'],
+    ['statewide-ms', 'Statewide MS', 'Todo Misisipi', 'state:ms'] ] },
+  { id: 'ar', en: 'Arkansas', es: 'Arkansas', areas: [
+    ['crittenden', 'Crittenden County', 'Condado de Crittenden', 'crittenden west memphis marion earle'],
+    ['east-ar', 'East Arkansas', 'Este de Arkansas', 'crittenden mississippi craighead poinsett cross st francis lee phillips west memphis marion jonesboro blytheville forrest city wynne osceola'],
+    ['statewide-ar', 'Statewide AR', 'Todo Arkansas', 'state:ar'] ] }
+];
+const AREA_BY = {}, AREA_LIST = [];
+AREA_GROUPS.forEach(g => g.areas.forEach(a => { const r = { id: a[0], en: a[1], es: a[2], state: g.id, places: a[3].split(' ').length ? placesOf(a[3]) : [] }; AREA_BY[r.id] = r; AREA_LIST.push(r); }));
+function placesOf(txt){
+  /* two-word places first (olive branch, horn lake, west memphis, …) */
+  const multi = ['olive branch', 'horn lake', 'west memphis', 'holly springs', 'union city', 'new albany', 'mt juliet', 'mount juliet', 'st francis', 'forrest city'];
+  let rest = ' ' + txt + ' '; const out = [];
+  multi.forEach(m => { if (rest.indexOf(' ' + m + ' ') > -1) { out.push(m); rest = rest.split(' ' + m + ' ').join(' '); } });
+  return out.concat(rest.split(' ').filter(Boolean));
+}
+const AREAS = AREA_LIST.map(a => a.en).concat(['Mid-South', 'Nationwide', 'Anywhere']);
+/* typed words that mean an area (old free text: "Shelby county", "DeSoto", "Memphis", "Mid-South", "TN" …) — data */
+const AREA_ALIASES = { 'mid south': 'memphis-metro', 'midsouth': 'memphis-metro', 'greater memphis': 'memphis-metro', 'memphis metro': 'memphis-metro', 'memphis area': 'memphis-metro', 'memphis': 'shelby',
+  'tn': 'statewide-tn', 'tennessee': 'statewide-tn', 'all of tennessee': 'statewide-tn', 'ms': 'statewide-ms', 'mississippi state': 'statewide-ms', 'ar': 'statewide-ar', 'arkansas': 'statewide-ar',
+  'west tn': 'west-tn', 'jackson': 'jackson-tn', 'jackson tn': 'jackson-tn', 'nashville': 'nashville-metro', 'middle tennessee': 'nashville-metro', 'middle tn': 'nashville-metro',
+  'north ms': 'north-ms', 'n ms': 'north-ms', 'east ar': 'east-ar', 'ne arkansas': 'east-ar', 'northeast arkansas': 'east-ar', 'marshall': 'marshall-ms',
+  'nationwide': '*', 'anywhere': '*', 'all': '*', 'statewide': '*' };
+/* the old typo rules (TRADESPELL) — a typo still finds its trade */
+const TYPOS = [['cocnrete', 'concrete'], ['concret', 'concrete'], ['conrete', 'concrete'], ['masonary', 'masonry'], ['masonery', 'masonry'], ['drywal', 'drywall'], ['roffing', 'roofing'],
+  ['plumming', 'plumbing'], ['electical', 'electrical'], ['carpentary', 'carpentry'], ['paintng', 'painting'], ['flooing', 'flooring'], ['seleants', 'sealants'], ['cementious', 'cementitious']];
+
+/* ── lookups ── */
+const TRADES = [], BY = {};
+GROUPS.concat([SUPPLY]).forEach(g => g.trades.forEach(t => { const r = { id: t[0], en: t[1], es: t[2], group: g.id, supply: !!g.supply }; TRADES.push(r); BY[r.id] = r; }));
+function vocabOf(v){ v = v && typeof v === 'object' ? v : {};
+  return { added: arr(v.added).filter(x => x && s(x.id) && s(x.en)), aliases: v.aliases && typeof v.aliases === 'object' ? v.aliases : {}, ignored: v.ignored && typeof v.ignored === 'object' ? v.ignored : {},
+    services: arr(v.services).map(s).filter(Boolean), areas: arr(v.areas).map(s).filter(Boolean), serviceAliases: v.serviceAliases || {}, areaAliases: v.areaAliases || {} }; }
+function byId(id, vocab){ if (BY[id]) return BY[id]; const a = vocabOf(vocab).added.filter(x => s(x.id) === s(id))[0]; return a ? { id: s(a.id), en: s(a.en), es: s(a.es) || s(a.en), group: s(a.group) || 'added', added: true } : null; }
+const LABEL = {}; TRADES.forEach(t => { LABEL[norm(t.en)] = t.id; LABEL[norm(t.es)] = t.id; });
+function idsOf(x){ if (!x) return null; if (typeof x === 'string') return { ids: [x] }; if (Array.isArray(x)) return { ids: x.slice() }; return { ids: arr(x.ids).slice(), review: !!x.review, note: s(x.note) }; }
+function look(k, V){
+  if (!k) return null;
+  if (LABEL[k]) return { ids: [LABEL[k]], status: 'master' };
+  const ad = V.added.filter(x => norm(x.en) === k || (s(x.es) && norm(x.es) === k))[0]; if (ad) return { ids: [s(ad.id)], status: 'approved' };
+  if (ALIASES[k]) return Object.assign({ status: 'alias' }, idsOf(ALIASES[k]));
+  if (V.aliases[k]) { const a = V.aliases[k]; return { ids: arr(a.ids || a).map(s).filter(Boolean), status: 'approved' }; }
+  if (NON_TRADES[k]) { const n = NON_TRADES[k]; return { ids: arr(n.ids).slice(), services: arr(n.services).slice(), areas: arr(n.areas).slice(), review: !!n.review, note: s(n.note), status: 'nontrade' }; }
+  return null;
+}
+function fixTypos(k){ let v = ' ' + k + ' '; TYPOS.forEach(p => { v = v.split(' ' + p[0] + ' ').join(' ' + p[1] + ' '); }); return v.trim(); }
+function canonOne(v, vocab){
+  const V = vocabOf(vocab), typed = s(v), k = norm(typed);
+  const base = { typed: typed, norm: k, ids: [], services: [], areas: [], status: 'unknown', review: false, note: '' };
+  if (!k) return base;
+  if (V.ignored['trade|' + k]) return Object.assign(base, { status: 'ignored' });
+  const tries = [k, fixTypos(k)];
+  [k, fixTypos(k)].forEach(x => { if (/s$/.test(x)) tries.push(x.replace(/s$/, '')); else tries.push(x + 's'); });
+  tries.push(k.replace(/^(all|commercial|residential|interior|exterior|new|general)\s+/, ''));
+  tries.push(k.replace(/\s+(work|works|services?|contractors?|contracting|company|installation|installs?|repairs?|sub|subs)$/, ''));
+  for (const t of tries) { const r = look(t, V); if (r) return Object.assign(base, { services: [], areas: [] }, r, { ids: arr(r.ids).filter(id => byId(id, V)), typed: typed, norm: k }); }
+  return base;
+}
+function canon(list, vocab){
+  const out = { ids: [], labels: [], services: [], areas: [], unknown: [], review: [], items: [] }, add = (a, x) => { if (x && a.indexOf(x) < 0) a.push(x); };
+  split(list).forEach(v => { const c = canonOne(v, vocab); out.items.push(c);
+    c.ids.forEach(id => add(out.ids, id)); arr(c.services).forEach(x => add(out.services, x)); arr(c.areas).forEach(x => add(out.areas, x));
+    if (c.status === 'unknown') add(out.unknown, c.typed); if (c.review) add(out.review, c.typed); });
+  out.labels = out.ids.map(id => label(id, 'en', vocab)).filter(Boolean);
+  return out;
+}
+function label(id, lang, vocab){ const t = byId(id, vocab); return t ? (lang === 'es' ? t.es || t.en : t.en) : ''; }
+function es(name, vocab){ const c = canonOne(name, vocab); return c.ids.length && c.status !== 'unknown' ? c.ids.map(id => label(id, 'es', vocab)).join(', ') : ''; }
+function groups(vocab, kind){
+  const V = vocabOf(vocab), G = GROUPS.map(g => ({ id: g.id, en: g.en, es: g.es, supply: false, trades: g.trades.map(t => ({ id: t[0], en: t[1], es: t[2] })) }));
+  const more = { id: 'added', en: 'More trades', es: 'Más oficios', supply: false, trades: [] };
+  V.added.forEach(a => { const g = G.filter(x => x.id === s(a.group))[0] || (s(a.group) === 'supply' ? null : more); const t = { id: s(a.id), en: s(a.en), es: s(a.es) || s(a.en) };
+    if (g) g.trades.push(t); else if (s(a.group) === 'supply') (more.sup = more.sup || []).push(t); });
+  const sup = { id: SUPPLY.id, en: SUPPLY.en, es: SUPPLY.es, supply: true, trades: SUPPLY.trades.map(t => ({ id: t[0], en: t[1], es: t[2] })).concat(more.sup || []) };
+  const list = G.concat(more.trades.length ? [{ id: more.id, en: more.en, es: more.es, supply: false, trades: more.trades }] : []);
+  /* a supplier: what they sell first; a subcontractor: the trades only (no supplier section); staff / no kind: everything */
+  return kind === 'supplier' ? [sup].concat(list) : kind === 'sub' ? list : list.concat([sup]);
+}
+function chips(vocab, kind){ const out = []; groups(vocab, kind).forEach(g => g.trades.forEach(t => out.push(t.en))); return out; }
+function same(a, b, vocab){ const x = canon(a, vocab).ids; if (!x.length) return false; const y = canon(b, vocab).ids; return x.some(id => y.indexOf(id) > -1); }
+/* the areas a typed text means: { ids, known (labels), unknown (typed pieces), travel: { miles, from } | null } */
+function areaById(id, vocab){ if (AREA_BY[id]) return AREA_BY[id]; const a = arr(vocabOf(vocab).areas).filter(x => x && typeof x === 'object' && s(x.id) === s(id))[0]; return a ? { id: s(a.id), en: s(a.en), es: s(a.es) || s(a.en), state: s(a.state) || 'added', places: placesOf(norm(a.places || a.en)) } : null; }
+function areaLabel(id, lang, vocab){ if (id === '*') return lang === 'es' ? 'Cualquier lugar' : 'Anywhere'; const a = areaById(id, vocab); return a ? (lang === 'es' ? a.es : a.en) : ''; }
+function areaOne(k, V){
+  if (!k) return null;
+  const L = AREA_LIST.concat(arr(V.areas).filter(x => x && typeof x === 'object' && s(x.id)).map(x => areaById(x.id, V)).filter(Boolean));
+  for (const a of L) if (norm(a.en) === k || norm(a.es) === k || a.id === k) return a.id;
+  if (AREA_ALIASES[k]) return AREA_ALIASES[k];
+  if (V.areaAliases && V.areaAliases[k]) return s(V.areaAliases[k]);
+  const hits = L.filter(a => a.places.indexOf(k) > -1).sort((x, y) => x.places.length - y.places.length);
+  return hits.length ? hits[0].id : null;
+}
+function areaCanon(text, vocab){
+  const V = vocabOf(vocab), out = { ids: [], known: [], unknown: [], travel: null };
+  let txt = Array.isArray(text) ? text.join(', ') : s(text);
+  const tm = /(?:will\s+travel|travel|within)\D{0,20}?(\d{1,4})\s*(?:mi|miles?|millas?)\b(?:\s*(?:of|from|de|desde)\s+([A-Za-z .'-]{2,40}))?/i.exec(txt);
+  if (tm) { out.travel = { miles: Math.min(2000, parseInt(tm[1], 10) || 0), from: s(tm[2]).replace(/[.\s]+$/, '') }; txt = txt.replace(tm[0], ' '); }
+  split(txt.replace(/\band\b|\by\b/gi, ',')).forEach(p => {
+    const k0 = norm(p); if (!k0 || V.ignored['area|' + k0]) return;
+    const k1 = k0.replace(/\s+(county|co|counties|cnty|city|area|metro|tn|ms|ar)$/, '').replace(/^(all of|city of|greater|condado de)\s+/, '').trim();
+    const id = areaOne(k0, V) || areaOne(k1, V) || areaOne(k1.replace(/\s+(county|co|city)$/, ''), V);
+    if (id) { if (out.ids.indexOf(id) < 0) out.ids.push(id); } else if (out.unknown.indexOf(p) < 0) out.unknown.push(p);
+  });
+  out.known = out.ids.map(id => areaLabel(id, 'en', V)).filter(Boolean);
+  return out;
+}
+function areaCheck(text, vocab){ const c = areaCanon(text, vocab); return { known: c.known, unknown: c.unknown, ids: c.ids, travel: c.travel }; }
+function areaGroups(vocab){
+  const V = vocabOf(vocab), G = AREA_GROUPS.map(g => ({ id: g.id, en: g.en, es: g.es, areas: g.areas.map(a => ({ id: a[0], en: a[1], es: a[2] })) }));
+  arr(V.areas).forEach(a => { if (!a || typeof a !== 'object' || !s(a.id)) return; const g = G.filter(x => x.id === s(a.state))[0] || G[0]; g.areas.push({ id: s(a.id), en: s(a.en), es: s(a.es) || s(a.en) }); });
+  return G;
+}
+/* the sub's areas from the profile (serviceAreas ids + the typed text, the travel radius) */
+function profileAreas(p, vocab){
+  p = p || {};
+  const c = areaCanon(s(p.serviceArea), vocab), ids = arr(p.serviceAreas).map(s).filter(x => x === '*' || areaById(x, vocab));
+  c.ids.forEach(x => { if (ids.indexOf(x) < 0) ids.push(x); });
+  const miles = parseInt(p.travelMiles, 10) || (c.travel && c.travel.miles) || 0, from = s(p.travelFrom) || (c.travel && c.travel.from) || s(p.businessCity);
+  return { ids: ids, travel: miles ? { miles: miles, from: from } : null, typed: c.unknown };
+}
+function hasArea(p, vocab){ const a = profileAreas(p, vocab); return !!(a.ids.length || a.travel || a.typed.length); }
+/* where a job is → 'in' (their area covers it) | 'out' | 'unknown' (no location on the job, or no area on the sub). Never excludes anyone:
+   the job list / invite list rank and flag with it. */
+const ST_RX = /\b(tn|tennessee|ms|mississippi|ar|arkansas)\b(?:\s*\d{5}(?:-\d{4})?)?\s*$/;
+function jobPlace(job){
+  job = job || {};
+  const txt = norm([job.address, job.jobAddress, job.siteAddress, job.location, job.city, job.county, job.state, job.zip].filter(x => typeof x === 'string' || typeof x === 'number').join(' , '));
+  let st = norm(job.state); const m = ST_RX.exec(norm([job.address, job.location, job.city, job.state].filter(x => typeof x === 'string').join(' ')));
+  if (!/^(tn|ms|ar)$/.test(st)) st = m ? ({ tennessee: 'tn', mississippi: 'ms', arkansas: 'ar' }[m[1]] || m[1]) : '';
+  return { text: txt, state: st };
+}
+function areaFit(job, profile, vocab){
+  const J = jobPlace(job); if (!J.text) return 'unknown';
+  const A = profileAreas(profile, vocab); if (!A.ids.length && !A.travel) return 'unknown';
+  if (A.ids.indexOf('*') > -1) return 'in';
+  const t = ' ' + J.text + ' ';
+  for (const id of A.ids) { const a = areaById(id, vocab); if (!a) continue;
+    for (const pl of a.places) { if (/^state:/.test(pl)) { if (J.state === pl.slice(6)) return 'in'; } else if (t.indexOf(' ' + pl + ' ') > -1) return 'in'; } }
+  if (A.travel) { const f = norm(A.travel.from); if (f && t.indexOf(' ' + f + ' ') > -1) return 'in';
+    if (A.travel.miles >= 150 && J.state && J.state === norm(profile && profile.businessState)) return 'in'; }
+  return 'out';
+}
+function serviceCheck(list, vocab){
+  const V = vocabOf(vocab), known = [], unknown = [], K = {}; SERVICES.concat(V.services).forEach(x => { K[norm(x)] = x; }); Object.keys(V.serviceAliases || {}).forEach(k => { K[k] = s(V.serviceAliases[k]); });
+  split(list).forEach(p => { const k = norm(p); if (!k || V.ignored['service|' + k]) return; if (K[k]) { if (known.indexOf(K[k]) < 0) known.push(K[k]); } else if (unknown.indexOf(p) < 0) unknown.push(p); });
+  return { known, unknown };
+}
+function reportRows(){
+  const rows = [];
+  Object.keys(ALIASES).forEach(k => { const r = idsOf(ALIASES[k]); rows.push({ typed: k, to: r.ids.map(id => BY[id].en), where: 'trade', unsure: !!r.review, note: s(r.note) }); });
+  Object.keys(NON_TRADES).forEach(k => { const n = NON_TRADES[k]; rows.push({ typed: k, to: arr(n.ids).map(id => BY[id].en), services: arr(n.services), areas: arr(n.areas), where: 'not a trade', unsure: !!n.review, note: s(n.note) }); });
+  return rows;
+}
+const API = { GROUPS, SUPPLY, ALIASES, NON_TRADES, SERVICES, AREAS, AREA_GROUPS, AREA_ALIASES, AREA_LIST, areaById, areaLabel, areaCanon, areaGroups, profileAreas, hasArea, jobPlace, areaFit, TRADES, norm, split, canonOne, canon, label, es, groups, chips, same, areaCheck, serviceCheck, reportRows, byId, vocabOf };
+if (typeof module !== 'undefined' && module.exports) module.exports = API;
+if (root) root._gcTrades = API;
+})(typeof window !== 'undefined' ? window : null);

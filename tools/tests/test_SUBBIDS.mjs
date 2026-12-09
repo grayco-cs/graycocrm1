@@ -403,7 +403,7 @@ if (chromium) {
   const text = p => p.evaluate(() => document.body.innerText);
   async function fillForm(p, o){
     const v = Object.assign({ company: 'Sample Stucco & Drywall LLC', name: 'Sam Newman', email: 'Sam@SampleStucco.test', phone: '901-555-0170', city: 'Memphis', state: 'tn', crew: '6',
-      tradeOther: 'Stucco', area: 'Shelby, DeSoto', pw: 'sample-pass-1', pw2: 'sample-pass-1' }, o || {});
+      tradeOther: 'Stucco', area: 'Shelby, DeSoto', desc: 'We do this trade on commercial and multifamily jobs around Memphis, crew of six.', pw: 'sample-pass-1', pw2: 'sample-pass-1' }, o || {});
     for (const k of Object.keys(v)) await p.fill('#su_' + k, v[k]);
     if (!(o && 'tradeOther' in o) && !(await p.$('[data-su-trade="Drywall"].on'))) await p.click('[data-su-trade="Drywall"]');
   }
@@ -465,7 +465,7 @@ if (chromium) {
       await p.click('#suGo'); await p.waitForSelector('#signupDone', { timeout: 15000 });
       const b = SPREQ.filter(x => x.action === 'register').pop();
       eq([b.email, b.password, b.force, b.invite], ['sam@samplestucco.test', 'sample-pass-1', undefined, undefined]);
-      eq(b.profile, { name: 'Sam Newman', company: 'Sample Stucco & Drywall LLC', phone: '901-555-0170', trades: ['Drywall', 'Stucco'], businessCity: 'Memphis', businessState: 'TN', serviceArea: 'Shelby, DeSoto', numEmployees: '6', lang: 'en',
+      eq(b.profile, { name: 'Sam Newman', company: 'Sample Stucco & Drywall LLC', phone: '901-555-0170', trades: ['Drywall', 'Stucco'], businessCity: 'Memphis', businessState: 'TN', serviceAreas: [], description: 'We do this trade on commercial and multifamily jobs around Memphis, crew of six.', spForm: true, serviceArea: 'Shelby, DeSoto', numEmployees: '6', lang: 'en',   /* patch SUBTRADES: + the area picker (none tapped here — typed) and the description */
         papersClaimed: { w9: false, gl: false, wc: false, wcExempt: false } });
       const tx = await text(p); yes(/GrayCo reviews new accounts \(usually the same day\)\. We’ll e-mail you when you’re approved\. Then sign in here with your e-mail\./.test(tx), tx.slice(0, 400));
       eq(await p.$eval('#signupDone', x => x.getAttribute('data-approved')), '0');

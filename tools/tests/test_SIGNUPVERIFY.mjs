@@ -73,7 +73,7 @@ const SPF = require(path.join(BUILD, 'netlify/functions/subportal.js'));
 const SA = require(path.join(BUILD, 'netlify/functions/sub-accounts.js'));
 let IPN = 0; const ipNext = () => '10.9.' + (IPN++ % 250) + '.' + (1 + (IPN >> 8) % 200);
 const call = async (fn, body, headers) => { try { PA._core._reset(); } catch (e) {} const r = await fn.handler({ httpMethod: 'POST', headers: Object.assign({ origin: 'https://portal.test', 'x-nf-client-connection-ip': ipNext() }, headers || {}), body: JSON.stringify(body) }); let j = {}; try { j = JSON.parse(r.body); } catch (e) {} return { st: r.statusCode, b: j }; };
-const reg = (email, extra, profile) => call(SPF, Object.assign({ action: 'register', email, password: 'Good-Pass-1111', profile: Object.assign({ name: 'Sam Signup', company: 'Co ' + email.split('@')[1], phone: '901-555-0' + (100 + (IPN % 800)) }, profile || {}) }, extra || {}));
+const reg = (email, extra, profile) => call(SPF, Object.assign({ action: 'register', email, password: 'Good-Pass-1111', profile: Object.assign({ description: 'We do this trade on commercial and multifamily jobs around Memphis, crew of six.', serviceArea: 'Shelby County', name: 'Sam Signup', company: 'Co ' + email.split('@')[1], phone: '901-555-0' + (100 + (IPN % 800)) }, profile || {}) }, extra || {}));
 const pw = (email, password) => call(PA, { action: 'signin-password', email, password: password || 'Good-Pass-1111' });
 const bid = (email, action, body) => { const t = 'tok-' + sha(email).slice(0, 8); TOK[t] = email; return call(SPF, Object.assign({ action }, body || {}), { authorization: 'Bearer ' + t }); };
 const prof = e => (T.sp_rows.find(r => r.collection === 'users' && r.email === e) || {}).data;
