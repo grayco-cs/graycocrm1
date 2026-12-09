@@ -1359,7 +1359,8 @@ async function register(body){
   const users = await listRows([eq('collection', 'users')]);
   { const ux = users.find(function(r){ return low(r.email) === email; });
     if (ux && svUnconfirmed(ux.data)) return svResend(email, { text: true });   /* SIGNUPVERIFY: not confirmed yet → a fresh link to that mailbox (same answer) */
-    if (ux) throw Fail(409, 'That e-mail already has a portal account. Sign in, or use "Forgot password".'); }
+    if (ux) { const ex = Fail(409, 'This e-mail already has an account.'); ex.extra = { code: 'exists' }; throw ex; } }   /* patch SUBREACCT: the bid site offers [Reset password] [Request a new account] */
+  if (spC.errors.length) throw Fail(400, spC.errors.join(' '));   /* patch SUBREACCT: after "already has an account" (that answer first) */
   /* patch PORTALTEAM: a business e-mail on an approved company's domain joins that company at once (its access, its jobs); a free-mail
      sign-up naming an approved company asks to join it (the office decides in 🔐 Sub portal accounts) and keeps its own sign-up meanwhile */
   let teamRows = []; try { teamRows = await TEAM().all(); } catch (e) { teamRows = []; }
@@ -1493,7 +1494,7 @@ const SV_CODE_BAD = 'That code is not right or has run out. Check the text from 
 function svCodeHash(id, code){ return crypto.createHmac('sha256', s(process.env.SUPABASE_SERVICE_KEY) || 'gc-signup-code').update('svcode:' + s(id) + ':' + s(code)).digest('hex'); }
 function svCodeIssue(prof){
   const CT = require('./_lib/codetext.js');
-  if (!prof || !prof.emailVerify || !CT.ready() || !CT.cell(prof.phone)) { if (prof && prof.emailVerify) { delete prof.emailVerify.codeHash; delete prof.emailVerify.codeExp; delete prof.emailVerify.codeTries; } return ''; }
+  if (!prof || !prof.emailVerify || prof.reacctId || !CT.ready() || !CT.cell(prof.phone)) {   /* patch SUBREACCT: a new account an owner approved confirms by the e-mailed link only (the phone on a request is whatever was typed) */ if (prof && prof.emailVerify) { delete prof.emailVerify.codeHash; delete prof.emailVerify.codeExp; delete prof.emailVerify.codeTries; } return ''; }
   const code = String(crypto.randomInt(0, 1e6)).padStart(6, '0');
   Object.assign(prof.emailVerify, { codeHash: svCodeHash(prof.id, code), codeExp: new Date(Date.now() + SV_CODE_MIN * 60e3).toISOString(), codeTries: 0 });
   return code;
@@ -1538,7 +1539,7 @@ async function svConfirmRow(u, via){   /* patch LATECODE: the confirm itself —
   if (oc.inviteId) { try { const ir0 = await getRow('invites', oc.inviteId), ir = ir0 && ir0.data && ir0.data.archivedAt ? null : ir0; bmInv = ir && ir.data;   /* patch BIDINVITE2: a removed invite is no link */ if (ir && ir.data && !ir.data.usedAt) await upsertRows([rowFor('invites', Object.assign({}, ir.data, { usedAt: now, usedBy: prof.id }))], low(prof.email)); } catch (e) {} }
   try { await bmLinkSignup(prof, bmInv); } catch (e) {}   /* patch BIDMANUAL: the confirmed e-mail → the bids GrayCo entered for it */
   if (prof.wantsJoin && prof.wantsJoin.companyId) { try { const c = await getRow('users', prof.wantsJoin.companyId); if (c && c.data) await TEAM().add(TEAM().keySub(c.data.id), { name: prof.name, email: prof.email, phone: prof.phone }, { email: prof.email, name: s(prof.name), role: 'signup' }, { kind: 'sub', companyName: c.data.company, status: 'requested', via: 'request', primary: { email: c.data.email, phone: c.data.phone } }); } catch (e) {} }
-  try { await notify({ kind: 'registered', user: prof }); } catch (e) { console.warn('[subportal] mail', e.message); }   /* the office's card / e-mail only now */
+  if (!prof.reacctId) { try { await notify({ kind: 'registered', user: prof }); } catch (e) { console.warn('[subportal] mail', e.message); } }   /* the office's card / e-mail only now · patch SUBREACCT: not for a new account an owner already approved */
   return prof;
 }
 /* patch PORTALTAPS: the confirm pages' link was written with bare \" inside the page script's "…" string — a syntax error, so
@@ -3697,6 +3698,11 @@ exports.handler = async function (event) {
       if (limited(ipOf(event), 20)) return J(429, { error: 'Please wait a minute before asking for another e-mail.' });
       return J(200, await resetPassword(body));
     }
+    if (action === 'reacct-request' || action === 'reacct-status') {   /* patch SUBREACCT: "Request a new account" (an owner approves) and its answer */
+      if (limited(ipOf(event), action === 'reacct-request' ? 8 : 60)) return J(429, { error: 'Too many tries. Wait a few minutes and try again.' });
+      const RA = require('./_lib/subreacct.js');
+      return J(200, action === 'reacct-request' ? await RA.request(body) : await RA.status(body));
+    }
     if (action === 'trade-list') {   /* patch SIGNUPPAPERS: the sign-up's trade buttons — GrayCo's list + the trades of the CRM's subs */
       if (limited(ipOf(event), 60)) return J(429, { error: 'Too many tries.' });
       return J(200, await tradeList(s(body.kind) === 'supplier' ? 'supplier' : s(body.kind) === 'sub' ? 'sub' : ''));   /* patch SUBTRADES: the master list (grouped) + the service areas */
@@ -3734,7 +3740,11 @@ exports.handler = async function (event) {
     if (action === 'me') {
       if (!who.profile) return J(200, { user: null, error: 'This sign-in has no subcontractor portal account. Register first, or call GrayCo ' + OFFICE_PHONE + '.' });
       const fin = !who.isAdmin && stMustFinish(who.profile) ? stMissing(who.profile) : [];   /* patch SUBTRADES: the "Finish your profile" step */
-      return J(200, { user: who.profile, role: who.isAdmin ? 'admin' : (who.isSupplier ? 'supplier' : 'sub'), team: who.member ? { member: who.member.name, email: who.member.email } : undefined, finish: fin.length ? { missing: fin } : undefined });   /* patch PORTALTEAM */
+      /* patch BIDUPD (owner: "don't show 'a new bid site is ready' for anyone but me"): owner: true only for GrayCo staff in the Owner
+         tier (_lib/exec.js — gc_staff role admin, not an Executive; by role, never a name). Subs / suppliers are never Owners. */
+      let bidOwner = false;
+      if (who.isAdmin) { try { bidOwner = !!(await require('./_lib/exec.js').isOwner(who)); } catch (e) { bidOwner = false; } }
+      return J(200, { user: who.profile, role: who.isAdmin ? 'admin' : (who.isSupplier ? 'supplier' : 'sub'), owner: bidOwner, team: who.member ? { member: who.member.name, email: who.member.email } : undefined, finish: fin.length ? { missing: fin } : undefined });   /* patch PORTALTEAM · SUBTRADES · BIDUPD */
     }
     needSub(who, false);
     if (action === 'subprice-hist') {   /* patch SUBPRICE: the archived (changed / removed) prices — the sub's own; staff by role (Owners / executives / office / estimators / PMs) */
@@ -3876,7 +3886,7 @@ exports.handler = async function (event) {
 };
 /* patch SYS: the CRM's 🏗 Bid portal tab (bid-hub.js) works on the same rows with the same helpers — one copy of each */
 exports._docver = { myWork: function(pr){ return myWork(pr); } };   /* patch PORTALDOCS: tests */
-exports._sv = { svUnconfirmed, svConfirm, svResend, SV_MSG, svConfirmCode };   /* + patch LATECODE */   /* SIGNUPVERIFY: portal-access / sub-accounts / tests */
+exports._sv = { svUnconfirmed, svConfirm, svResend, SV_MSG, svConfirmCode, svUrl };   /* patch SUBREACCT: + svUrl */   /* + patch LATECODE */   /* SIGNUPVERIFY: portal-access / sub-accounts / tests */
 exports._subprice = { spMay, spStrip, SP_FIELDS };   /* patch SUBPRICE: tests */
 exports._papers = { paperToken, paperUser, cleanPaper, signupPapers, signupUpload, PAPER_TYPES };   /* patch SIGNUPPAPERS: tests */
 /* patch BIDES: the jobs a translation may read — the person's own (a sub's / supplier's list; any job for staff), each as a SUB sees it

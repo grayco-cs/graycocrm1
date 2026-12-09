@@ -359,6 +359,22 @@ async function teamSet(body, who){
   return Object.assign({ ok: true, team: await teamOf(data, prof) }, res);
 }
 function PAcore(){ return require('./portal-access.js')._core; }
+/* ═══ patch SUBREACCT: "Request a new account" — the pending requests, each with the old account next to it ═══ */
+async function reacctList(who){
+  const RA = require('./_lib/subreacct.js'), reqs = await RA.list();
+  if (!reqs.length) return { ok: true, requests: [], canDecide: !!who.admin };
+  const docs = await papersAll(), bidsBy = {};
+  try { (await SP().listRows([SP().eq('collection', 'bids')])).forEach(function(r){ const u = s(r.user_id || (r.data && r.data.userId)); const d = r.data || {}; if (u && d.draft !== true && d.deleted !== true) bidsBy[u] = (bidsBy[u] || 0) + 1; }); } catch (e) {}
+  const out = [];
+  for (const r of reqs) {
+    const row = await SP().getRow('users', s(r.oldId)).catch(function(){ return null; }), p = row && row.data;
+    const a = p ? await authUser(p.authUserId).catch(function(){ return null; }) : null;
+    out.push(Object.assign(RA.view(r), { old: p ? { id: s(p.id), company: s(p.company), name: s(p.name), trades: (Array.isArray(p.trades) ? p.trades : []).map(s).filter(Boolean).slice(0, 12),
+      status: statusOf(p, a, false), lastSignInAt: a ? a.lastSignInAt : '', hasLogin: !!a, createdAt: s(p.createdAt), papers: papersOut(docs[s(p.id)]), bids: bidsBy[s(p.id)] || 0,
+      signinOff: p.signinDisabled === true, crmSubId: s(p.crmSubId) } : null }));
+  }
+  return { ok: true, requests: out, canDecide: !!who.admin };
+}
 /* ═══ end patch PORTALTEAM ═══ */
 
 async function act(action, body, who, event){
@@ -394,8 +410,12 @@ async function act(action, body, who, event){
     await audit(who, 'delete', { id: 'auth:' + a.id, email: a.email }, 'sign-in without a profile deleted');
     return { ok: true, deleted: true };
   }
-  if (action === 'get') { const g = await getOne(body.id); const tm = await teamOf(g.data, g.profile); delete g.data; return Object.assign({ ok: true, account: g.row, canEdit: !!who.admin }, { profile: g.profile, auth: g.auth, sessions: g.sessions, portalLastSeen: g.portalLastSeen, papers: g.papers, team: tm, teamEdit: !!(who.admin || who.office) }); }   /* patch PORTALTEAM: + team */
+  if (action === 'get') { const g = await getOne(body.id); const tm = await teamOf(g.data, g.profile); delete g.data; g.reacct = await require('./_lib/subreacct.js').ofProfile(g.profile.id).catch(function(){ return []; });   /* patch SUBREACCT */ return Object.assign({ ok: true, account: g.row, canEdit: !!who.admin, reacct: g.reacct }, { profile: g.profile, auth: g.auth, sessions: g.sessions, portalLastSeen: g.portalLastSeen, papers: g.papers, team: tm, teamEdit: !!(who.admin || who.office) }); }   /* patch PORTALTEAM: + team */
   if (action === 'team-set') return teamSet(body, who);   /* patch PORTALTEAM */
+  if (action === 'reacct-list') return reacctList(who);   /* patch SUBREACCT: ✅ Approvals cards (owners decide; the office looks) */
+  if (action === 'reacct-decide') { needAdmin(who); const RA = require('./_lib/subreacct.js'), out = await RA.decide(who, body);
+    if (!out.already) { const v = out.request || {}; await audit(who, out.status === 'approved' ? 'new account approved' : 'new account denied', { id: v.oldId, company: v.request && v.request.company }, out.status === 'approved' ? 'old sign-in archived (kept), new sign-in made with the same e-mail; account record, papers and bids kept · "Your new account is ready" ' + (out.mailed ? 'e-mailed' : 'NOT e-mailed (they see it on the bid site)') : 'request not approved'); }
+    return out; }
   if (action === 'verify-resend') {   /* SIGNUPVERIFY: owners and the office re-send the confirm link (it goes only to the sign-up's own e-mail) */
     const prof = await profileOf(body.id);
     if (!SP_SV().svUnconfirmed(prof)) return { ok: true, already: true };
@@ -530,7 +550,7 @@ exports.handler = async function(event){
     }
     if (!who.admin && !who.office) return reply(403, { ok: false, error: 'Only an owner (Owner 1 or Owner 2) — or the office, to look — opens sub portal accounts.' });
     const out = await act(action, body, who, event);
-    if (['list', 'log', 'crm-subs', 'get', 'crm-feed', 'doc-link'].indexOf(action) < 0) { try { await PS().mark('account'); } catch (e) {} }   /* patch PORTALSUBS: the CRM's Subs list catches the change */
+    if (['list', 'log', 'crm-subs', 'get', 'crm-feed', 'doc-link', 'reacct-list'].indexOf(action) < 0) { try { await PS().mark('account'); } catch (e) {} }   /* patch PORTALSUBS: the CRM's Subs list catches the change */
     return reply(200, out);
   } catch (e) {
     if (e && e.status) return reply(e.status, { ok: false, error: e.message });
