@@ -260,7 +260,7 @@ try {
   await PH.page().click('#gc-mo .grp[data-g="VMO2"] [data-a="draft"]');
   const cmp2 = await waitFor(PH, () => { const o = document.getElementById('_gcComposeOv'); return o ? { to: o.querySelector('._cmTo').value, subj: o.querySelector('._cmSubj').value, body: o.querySelector('._cmBody').value } : null; }, null, 10000);
   ok(cmp2 && cmp2.to === 'sales@samplebuild.test' && cmp2.subj === 'Material quote / order — 9 Elm Ave — GrayCo' && /Please place this order/.test(cmp2.body) && /2x4x8 SPF stud — 10 ea/.test(cmp2.body) && !/Deck screws/.test(cmp2.body) && !/Lee Client/.test(cmp2.body), 'phone: the compose box for Sample Building Supply (an order; only HIS materials; no customer name)', cmp2);
-  const po2 = /PO: ([A-Z]{1,2}\d{3})/.exec((cmp2 && cmp2.body) || '');
+  const po2 = /PO: ([A-Z]{1,2}\d{3,4})/.exec((cmp2 && cmp2.body) || '');
   const p2 = await waitFor(PH, () => { const p = (window._crm.projects || []).find(x => x.id === 'P2'); return p && p.autoPO ? p.autoPO : ''; }, null, 8000);
   ok(po2 && p2 === po2[1], 'the job\'s PO (made the CRM\'s own way — letter + 3 digits — when it had none) is in the e-mail', { po2: po2 && po2[1], p2 });
   await shot(PH, 'D2_phone_compose');

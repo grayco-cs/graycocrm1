@@ -18,7 +18,8 @@ const R = []; const ok = (n, c, i) => { R.push(!!c); console.log((c ? 'PASS ' : 
 W.install();
 const F = W.fns(BUILD), SPH = F.sp._hub, Hb = F.hub._test;
 const B = require(path.join(BUILD, 'netlify/functions/_lib/bidpo.js'));
-const PO_RE = /^[A-Z]\d{3}$/;
+const PO_RE = /^[A-Z]\d{4}$/;   /* patch CLIENTFIX: new POs are a letter + 4 digits */
+const PO_ANY = /^[A-Z]{1,2}\d{3,4}$/;
 
 /* ── A. the rules ── */
 ok('A1 "2817 Los Gatos Ct" = "2817 Los Gatos Court, Memphis, TN 38117" (number + name, Ct = Court)', B.sameStreet('2817 Los Gatos Ct', '2817 Los Gatos Court, Memphis, TN 38117'));
@@ -26,10 +27,10 @@ ok('A2 no suffix on one side still matches; another number / another suffix does
 ok('A3 an address with no street number never matches', !B.street('Los Gatos Ct') && !B.sameStreet('Los Gatos Ct', 'Los Gatos Ct'));
 ok('A4 the city: the part after the street; a state is not a city', B.cityOf({}, '9 Oak Rd, Germantown, TN 38138') === 'germantown' && B.cityOf({ city: 'Memphis' }) === 'memphis' && B.cityOf({}, '9 Oak Rd, TN') === '');
 { const seq = [0, 0, 0, 0, 0.5, 0.5]; let i = 0; const rnd = () => seq[i++ % seq.length];
-  const po = B.nextPO({ projects: [{ id: 'x', autoPO: 'A100' }], leads: [] }, [], rnd);
-  ok('A5 the CRM\'s numbering: a letter + 3 digits, never one a CRM job already has (A100 taken → the next try)', po === 'N550', po); }
+  const po = B.nextPO({ projects: [{ id: 'x', autoPO: 'A1000' }], leads: [] }, [], rnd);
+  ok('A5 the CRM\'s numbering: a letter + 4 digits, never one a CRM job already has (A1000 taken → the next try)', po === 'N5500', po); }
 { const po = B.nextPO({ projects: [{ id: 'x', autoPO: 'A100' }], leads: [{ id: 'l', jobPO: 'B200' }] }, [{ poNumber: 'C300' }]);
-  ok('A6 … any random one is A–Z + 100–999', PO_RE.test(po) && !['A100', 'B200', 'C300'].includes(po), po); }
+  ok('A6 … any random one is A–Z + 1000–9999', PO_RE.test(po) && !['A100', 'B200', 'C300'].includes(po), po); }
 
 /* ── the made-up CRM and bid site ── */
 const now = new Date().toISOString(), DAY = n => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
@@ -79,7 +80,7 @@ ok('B5 … "Re-roof" vs "Reroof" is not the same title → ambiguous, no PO', !J
 ok('B6 no street number: same title + same city → G500', J.J_CITY.poNumber === 'G500' && J.J_CITY._po.how === 'title+city', J.J_CITY._po);
 ok('B7 the bid job\'s CRM lead became a CRM job → its PO L123', J.J_LEAD.poNumber === 'L123' && J.J_LEAD._po.how === 'lead' && J.J_LEAD.crmProjectId === 'P_LEAD', J.J_LEAD._po);
 const newPo = J.J_NONE.poNumber;
-ok('B8 no CRM job at all → a new PO the CRM\'s way (letter + 3 digits), not any CRM job\'s, saved', PO_RE.test(newPo) && J.J_NONE.poSource === 'assigned' && !PROJECTS.some(p => p.autoPO === newPo) && stored('J_NONE').poNumber === newPo, J.J_NONE);
+ok('B8 no CRM job at all → a new PO the CRM\'s way (letter + 4 digits), not any CRM job\'s, saved', PO_RE.test(newPo) && J.J_NONE.poSource === 'assigned' && !PROJECTS.some(p => p.autoPO === newPo) && stored('J_NONE').poNumber === newPo, J.J_NONE);
 const lead2Po = J.J_LEAD2.poNumber;
 ok('B9 a lead with no CRM job yet → its own PO too (assigned), lead remembered', PO_RE.test(lead2Po) && J.J_LEAD2.poSource === 'assigned' && J.J_LEAD2._po.lead === 'LD2' && lead2Po !== newPo, J.J_LEAD2);
 ok('B10 a PO given on the bid site long ago with no CRM job is kept (subs may have it)', J.J_LEGACY.poNumber === 'PO-2026-0001' && J.J_LEGACY.poSource === 'bid-site', J.J_LEGACY);
