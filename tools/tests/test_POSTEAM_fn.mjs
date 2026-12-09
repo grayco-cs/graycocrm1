@@ -279,8 +279,10 @@ section('D. ➕ Add a person');
   try { require(LIB + 'estimator.js')._reset(); } catch (e) {}
   const rl = await BI._lib.routeLead('LI-new');
   const it = (TB.gc_kv.find(x => x.key === 'gc_lead_inbox').value || []).find(x => x.id === 'LI-new');
-  const to = it && (it.estimatorEmail || (it.hold && it.hold.email));
-  ok(to === 'ed3@grayco-cs.com' && !it.pm, 'bid-inbox: a new bid with 3 estimators and no seat → the least-busy estimator (no PM)', { rl, it });
+  const to = it && it.hold && it.hold.email;
+  /* LEADSADM (owner 12/9: "All leads go through admin"): the least-busy estimator is only SUGGESTED — never assigned, and never released at
+     5 PM (the 5 PM lead-estimator rule needs ONE lead estimator: a seat or the only estimator, never "spread") */
+  ok(to === 'ed3@grayco-cs.com' && !it.pm && !it.estimator && !it.estimatorEmail && it.hold.adminOnly === true && !it.hold.autoEst && !it.hold.until, 'bid-inbox: a new bid with 3 estimators and no seat → the least-busy estimator is suggested only (not assigned, no 5 PM release, no PM)', { rl, it });
 
   /* TERMINATE with 2 PMs on one job: only that one comes off; the job goes on the Owners' To assign list; UNDO gives it back */
   const TM = require(LIB + 'terminate.js');

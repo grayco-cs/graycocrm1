@@ -120,13 +120,13 @@ const inbox = () => DB.gc_lead_inbox_kv.get('gc_lead_inbox').value, it = id => i
 let NOW = WED10; BI._now = () => NOW;
 await L.routeLead('LI-roof');
 let x = it('LI-roof');
-ok(x.hold && x.hold.state === 'held' && x.hold.name === 'Ray Roofer' && !x.pm && x.hold.until === '2026-10-28T22:00:00.000Z', 'routeLead: a roofing lead at 10 AM is HELD for Ray Roofer until 5:00 PM, not assigned', x.hold);
+ok(x.hold && x.hold.state === 'held' && x.hold.name === 'Ray Roofer' && !x.pm && x.hold.adminOnly === true && !x.hold.until, 'routeLead: a roofing lead → Ray Roofer is only SUGGESTED (LEADSADM 12/9: no deadline — an Owner assigns), not assigned', x.hold);
 NOW = WED19; await L.routeLead('LI-late');
-ok(it('LI-late').hold && it('LI-late').hold.until === '2026-10-29T22:00:00.000Z' && !it('LI-late').pm, 'routeLead after 5 PM → held until 5:00 PM the next work day', it('LI-late').hold);
+ok(it('LI-late').hold && it('LI-late').hold.state === 'held' && !it('LI-late').hold.until && !it('LI-late').pm, 'routeLead after 5 PM → a suggestion too (LEADSADM: no 5 PM deadline)', it('LI-late').hold);
 NOW = SAT; await L.routeLead('LI-wknd');
-ok(it('LI-wknd').hold && it('LI-wknd').hold.until === '2026-11-02T23:00:00.000Z', 'routeLead on Saturday → held until 5:00 PM Monday', it('LI-wknd').hold);
+ok(it('LI-wknd').hold && it('LI-wknd').hold.state === 'held' && !it('LI-wknd').hold.until && !it('LI-wknd').pm, 'routeLead on Saturday → a suggestion (LEADSADM)', it('LI-wknd').hold);
 NOW = WED10; await L.routeLead('LI-emerg');
-ok(!it('LI-emerg').hold && it('LI-emerg').pm === 'Ina Insurance', 'an emergency water lead is NOT held: assigned to the Senior Insurance PM at once', { pm: it('LI-emerg').pm, hold: it('LI-emerg').hold });
+ok(!it('LI-emerg').pm && (!it('LI-emerg').hold || (it('LI-emerg').hold.state === 'held' && it('LI-emerg').hold.adminOnly)), 'LEADSADM: an emergency water lead is not assigned by itself either (the Senior Insurance PM at most suggested; the call chain pages on call)', { pm: it('LI-emerg').pm, hold: it('LI-emerg').hold });
 await L.routeLead('LI-appr'); await L.routeLead('LI-re');
 /* the CRM: an admin approved one and picked someone else for the other (the CRM's copies in gc_kv "leads") */
 put('gc_kv', 'leads', [
@@ -140,17 +140,17 @@ ok(out.holds && !out.holds.error && out.holds.assigned.length === 0 && !it('LI-r
 ok(it('LI-appr').hold.state === 'approved' && it('LI-re').hold.state === 'manual' && it('LI-re').pm === 'Pat PM', 'the admin’s approve / reassign in the CRM ends the server hold (the reassigned one goes to Pat PM, not the suggestion)', { a: it('LI-appr').hold.state, r: it('LI-re').hold.state, pm: it('LI-re').pm });
 /* patch AUTOPANEL: "5 PM lead auto-assign" is an ⚡ Automations switch, OFF by default — then nothing is assigned */
 { const AUTO = require(F('_lib/automations.js')); put('gc_kv', 'gc_automations', { lead_auto_assign: false }); AUTO._t.reset(); NOW = CT('2026-10-28T22:05:00Z');   /* LEADAUTO (11/9): ON by default now — this checks the switch turned OFF */
-  const o0 = await BA.run(); ok(!it('LI-roof').pm && it('LI-roof').hold.state === 'held' && o0.holds && o0.holds.held && o0.holds.held.held === 'lead_auto_assign', '⚡ 5 PM lead auto-assign turned OFF: at 5:05 PM nothing is assigned, it stays "Suggested", held', o0.holds);
+  const o0 = await BA.run(); ok(!it('LI-roof').pm && it('LI-roof').hold.state === 'held' && o0.holds && !(o0.holds.assigned || []).length, '⚡ 5 PM lead auto-assign turned OFF: at 5:05 PM nothing is assigned, it stays "Suggested", held', o0.holds);
   put('gc_kv', 'gc_automations', AUTO.before()); AUTO._t.reset(); }   /* switched ON ("Turn on everything I had before") for the checks below */
 MAIL.length = 0; NOW = CT('2026-10-28T22:05:00Z');   /* 5:05 PM */
 out = await BA.run();
 x = it('LI-roof');
-ok(x.pm === 'Ray Roofer' && x.pmEmail === 'ray@grayco-cs.com' && x.hold.state === 'auto' && /Auto/.test(x.assignedBy) && x.rev > 1, 'the run at 5:05 PM (fake clock): nobody acted → assigned to the suggested Ray Roofer', { pm: x.pm, by: x.assignedBy, hold: x.hold && x.hold.state });
+ok(!x.pm && x.hold.state === 'held', 'LEADSADM: the run at 5:05 PM (fake clock): nobody acted → still unassigned, Ray Roofer only suggested (an Owner assigns)', { pm: x.pm, by: x.assignedBy, hold: x.hold && x.hold.state });
 ok(!it('LI-late').pm && it('LI-late').hold.state === 'held', '…the after-hours one waits for tomorrow 5 PM');
 const toRay = MAIL.filter(m => arr(m.to).includes('ray@grayco-cs.com'));
-ok(toRay.length >= 1 && toRay.some(m => /assign/i.test(m.subject)), 'Ray gets the normal "assigned to you" notice', MAIL.map(m => ({ to: m.to, s: m.subject })));
+ok(!toRay.some(m => /assign/i.test(m.subject)), 'LEADSADM: Ray gets no "assigned to you" (nothing was assigned)', MAIL.map(m => ({ to: m.to, s: m.subject })));
 ok(!MAIL.some(m => arr(m.to).includes('pat@grayco-cs.com')), 'nobody is told about the leads the admins already handled');
-ok(out.holds.crmOnly === 1, 'a CRM-only held lead past its deadline: its notice goes out from the server too', out.holds);
+ok(!out.holds.crmOnly, 'LEADSADM: a CRM-only PM suggestion is never released by the clock (no notice)', out.holds);
 const n0 = MAIL.length; out = await BA.run();
 ok(MAIL.length === n0 && out.holds.assigned.length === 0, 'the next run sends nothing twice', { before: n0, after: MAIL.length });
 function arr(v){ return Array.isArray(v) ? v : []; }

@@ -339,15 +339,15 @@ async function warrAccept(code, note){
   const rec = { id: id, title: ('Warranty check-up — ' + (o.name || o.email) + (street ? ' — ' + street : '')).slice(0, 200), source: 'Warranty check-up offer', sourceKind: 'warranty', sourceRef: o.end,
     type: 'residential', address: s(p.address), city: '', state: '', zip: '', bidDue: '', scope: clip('Past customer accepted the free check-up before their GrayCo warranty ends (' + o.end + '). Job: ' + s(p.name || o.title) + (note ? '\nThey wrote: ' + s(note) : ''), 600),
     gc: '', owner: '', bidNumber: '', contact: { name: s(o.name), email: o.email, phone: s(p.clientPhone || p.customerPhone || p.phone) }, plansLinks: [], files: [], emails: [], emailIds: [],
-    notes: ['Accepted the warranty check-up offer ' + at.slice(0, 16).replace('T', ' ') + ' UTC.', pm ? 'Assigned to ' + (pm.name || 'the PM') + (low(pm.name) === low(o.pm || p.pm) ? ' (the original PM).' : ' (the original PM is no longer here).') : 'No active PM for this customer — assign a PM.'],
-    origin: 'website', websiteLead: true, pm: pm ? s(pm.name) : '', assignedBy: pm ? 'Warranty check-up (original PM)' : '', assignedAt: pm ? at : '',
-    leadExtra: { websiteLead: true, warrantyCheck: true, warrantyEnd: o.end, existingCustomer: true, customerPid: s(o.pid), leadSource: 'Warranty check-up offer', owner: 'GrayCo', grayCoLead: true, contactName: s(o.name), receivedAt: at, unassigned: !pm, pm: pm ? s(pm.name) : '' },
+    notes: ['Accepted the warranty check-up offer ' + at.slice(0, 16).replace('T', ' ') + ' UTC.', pm ? 'Suggested: ' + (pm.name || 'the PM') + (low(pm.name) === low(o.pm || p.pm) ? ' (the original PM)' : ' (the original PM is no longer here)') + ' — an Owner assigns it.' : 'No active PM for this customer — an Owner assigns a PM.'],
+    origin: 'website', websiteLead: true, pm: '', hold: pm ? require('./leadsadm.js').suggestion({ field: 'pm', name: pm.name, email: pm.email, label: 'Original PM', k: 'warranty' }, Date.now(), 'the customer’s original PM') : undefined,   /* LEADSADM (owner 12/9): suggested, never assigned by itself */
+    leadExtra: { websiteLead: true, warrantyCheck: true, warrantyEnd: o.end, existingCustomer: true, customerPid: s(o.pid), leadSource: 'Warranty check-up offer', owner: 'GrayCo', grayCoLead: true, contactName: s(o.name), receivedAt: at, unassigned: true, suggestedPm: pm ? s(pm.name) : '' },
     needsReview: false, dueUnknown: false };
   let action = '';
   await L().kvCas(L().KV, function(v){ const r = L().upsert(arr(v), rec); action = r.action; return r.items; });
   await cas(K.WARR, function(v){ const y = obj(v); y.offers = obj(y.offers); if (!y.offers[code]) return undefined; y.offers[code].acceptedAt = at; y.offers[code].leadId = id; return y; });
   if (action === 'added') {
-    try { await L().alertsApi().notifyNew([Object.assign({}, rec, { pmEmail: pm ? low(pm.email) : '', detail: ['Warranty check-up — past customer', rec.contact.phone, rec.contact.email].filter(Boolean).join(' · ') })], { source: 'Warranty check-up offer' }); } catch (e) {}
+    try { await L().alertsApi().notifyNew([Object.assign({}, rec, { pmEmail: '', detail: ['Warranty check-up — past customer', rec.contact.phone, rec.contact.email].filter(Boolean).join(' · ') })], { source: 'Warranty check-up offer' }); } catch (e) {}
   }
   return { ok: true, first: firstName(o.name) };
 }

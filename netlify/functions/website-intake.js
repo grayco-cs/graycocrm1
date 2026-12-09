@@ -837,9 +837,9 @@ exports.fromReferral = async function(o){
   const sid = crypto.createHash('sha256').update('referral|' + s(o.referrerPid) + '|' + low(f.email) + '|' + phone10(f.phone) + '|' + low(f.name) + '|' + at.slice(0, 10)).digest('hex').slice(0, 24);
   const r = await fileLead(f, { sid, source: REF_SOURCE + ' — ' + clip(o.referrer, 80), how: 'referred by ' + clip(o.referrer, 80) + ' (' + clip(o.referrerJob, 80) + ') in their GrayCo Portal',
     notes: ['REFERRED BY: ' + clip(o.referrer, 80) + (o.referrerEmail ? ' (' + low(o.referrerEmail) + ')' : '') + ' — job ' + clip(o.referrerJob, 80) + '. Thank them for the referral (referral program).'],
-    leadExtra: { websiteLead: false, websiteForm: '', referral: true, referredBy: clip(o.referrer, 80), referrerPid: s(o.referrerPid), referrerJob: clip(o.referrerJob, 120), leadSource: REF_SOURCE, unassigned: !pm },
+    leadExtra: { websiteLead: false, websiteForm: '', referral: true, referredBy: clip(o.referrer, 80), referrerPid: s(o.referrerPid), referrerJob: clip(o.referrerJob, 120), leadSource: REF_SOURCE, unassigned: true },
     patch: Object.assign({ origin: 'referral', sourceKind: 'referral', websiteLead: false, websiteForm: '', title: ('Referral — ' + f.name + (s(f.address) ? ' — ' + s(f.address).split(',')[0] : '') + ' (from ' + clip(o.referrer, 60) + ')').slice(0, 200) },
-      pm ? { pm: pm.name, pmEmail: low(pm.email), assignedAt: at, assignedBy: 'Customer portal referral (the customer\'s PM)' } : {}) });
+      pm ? { hold: require('./_lib/leadsadm.js').suggestion({ field: 'pm', name: pm.name, email: pm.email, label: 'Customer’s PM', k: 'referral' }, Date.now(), 'the referring customer’s PM') } : {}) });   /* LEADSADM (owner 12/9): suggested, an Owner assigns */
   return { ok: true, id: r.id, action: r.action };
 };
 

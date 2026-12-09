@@ -97,7 +97,7 @@ async function three(){ await web('W1', 'Jo Smith', '9015550111'); await web('W2
   t += 31 * 864e5; sent.length = 0;
   await web('W9', 'Old Timer', '9015550218');
   b = (to(WES)[0] || {}).body || '';
-  ok(new RegExp('^GrayCo: GrayCo website lead ' + code('W9') + ' from \\(901\\) 555-0218 Old Timer\\. crm\\.test/#leads&lead=W9 Reply GOOD ' + code('W9') + ' / BAD ' + code('W9') + '\\.$').test(b), 'after 30 days: no how-to, the short hint stays', b);
+  ok(new RegExp('^GrayCo: GrayCo website lead ' + code('W9') + ' from \\(901\\) 555-0218 Old Timer\\. crm\\.test/#leads&lead=W9 Reply GOOD ' + code('W9') + ' / BAD ' + code('W9') + '\\.( Assign: reply ' + code('W9') + ' \\+ number — .*\\.)?$').test(b), 'after 30 days: no how-to, the short hint stays', b);
   /* SEND → the PM's text */
   sent.length = 0;
   let r = await txt(WES, 'SEND ' + code('W9') + ' Steven');

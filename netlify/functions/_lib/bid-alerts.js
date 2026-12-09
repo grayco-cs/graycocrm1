@@ -370,11 +370,12 @@ function make(d){
           assignees: plan.lead && plan.lead.name ? [plan.lead.name] : [], office: true, prio: 'urgent', urgency: 'asap', kind: 'emergency_lead', due: at.slice(0, 10), addedBy: 'Emergency lead', addedAt: at, createdAt: at, updatedAt: at, done: false }]), check: l2 => l2.some(t => t && t.id === tid) });
       } catch (e) {}
       if (pri) { try { await kvCas('gc_lead_inbox', v => { const l = arr(v), it = l.find(y => y && s(y.id) === s(x.id)); if (!it || it.priorityCustomer) return undefined; it.priorityCustomer = true; it.priorityPid = s(pri.pid); if (s(it.title).indexOf(STAR) !== 0) it.title = STAR + s(it.title); return l; }); } catch (e) {} }
-      /* the lead itself: to the on-call PM when nobody picked it, or the lead roles only gave it to the Senior Insurance PM */
+      /* LEADSADM (owner 12/9: "All leads go through admin"): the on-call person is only SUGGESTED on the lead (the call chain above / emergcall
+         pages them as before); an Owner assigns it (text or CRM) */
       if (plan.lead && plan.lead.why === 'on call') {
         try { await kvCas('gc_lead_inbox', v => { const l = arr(v), it = l.find(y => y && s(y.id) === s(x.id)); if (!it) return undefined;
-          if (it.pm && !(ins && low(it.pmEmail) === ins.email) && low(it.pmEmail) !== plan.lead.email) return undefined; if (low(it.pmEmail) === plan.lead.email) return undefined;
-          it.pm = plan.lead.name; it.pmEmail = plan.lead.email; it.assignedBy = 'Auto · on call (emergency)'; it.assignedAt = nowIso(); it.emergency = true; return l; }); } catch (e) {}
+          if (it.pm || it.estimator) return undefined; if (it.hold && it.hold.state === 'held' && low(it.hold.email) === plan.lead.email) return undefined;
+          it.hold = require('./leadsadm.js').suggestion({ field: 'pm', name: plan.lead.name, email: plan.lead.email, label: 'On call', k: 'emergency' }, Date.now(), 'on call this week (emergency)'); it.emergency = true; return l; }); } catch (e) {}
       }
       out.n++; out.sent = (out.sent || 0) + (r.ok ? 1 : 0); out.pushed = (out.pushed || 0) + (r.pushed || 0);
     }
@@ -853,6 +854,14 @@ function make(d){
     const text = subject + '\n\n' + x.title + (who ? '\n' + who : '') + (x.address ? '\n' + x.address : '') + '\n\nOpen Leads: ' + site() + '/#leads';
     return { area: 'area:Leads', leadKey: x.key, replyTo: s(x.email || (x.contact || {}).email), subject, html, text, push: { title: subject.slice(0, 100), body: (x.title + (who ? ' — ' + who : '')).slice(0, 180), tag: 'lead-stl-' + kind + '-' + x.key } };
   }
+  /* LEADSADM: the in-CRM "assign this lead" To-Do (Owners + the office; closed by the LWASG_ sweep once it has a person) */
+  async function unasgTodo(x){
+    const SA = require('./smsalert.js'); let owners = []; try { owners = (await SA.loadOwners()).map(o => low(o.email)).filter(Boolean); } catch (e) {}
+    const raw = x.raw || {}, h = raw.hold && raw.hold.state === 'held' ? raw.hold : null;
+    return SA._D.officeTask({ id: 'LWASG_' + s(x.key), kind: 'lead_assign', leadId: s(x.key), pid: '', assignees: owners.concat(['office']), prio: 'high', addedBy: 'Leads — not assigned',
+      label: '👤 Assign this lead: ' + s(x.title).slice(0, 80) + ' — no one on it yet',
+      note: 'New leads are assigned by an Owner (or the office) — from the lead text or Leads → Assign ▾.' + (h ? ' Suggested: ' + s(h.name) + (h.label ? ' (' + s(h.label) + ')' : '') + ' — not applied.' : '') });
+  }
   function speedCandidates(leads, items, tombs, moved){
     const out = [], haveInbox = {}, have = {}, gone = moved && typeof moved === 'object' ? moved : {};   /* patch SPAM2: moved to 🧹 Sales & spam */
     arr(leads).forEach(l => { if (l && l.id) { have[l.id] = 1; if (l.inboxId) haveInbox[l.inboxId] = 1; } });
@@ -1014,6 +1023,15 @@ function make(d){
       /* LEADWATCH (owner 11/19): the TEXT first — no PM 4 h / 24 h → the owners (Owner 1 / Owner 2, by role); not contacted 24 h after it was
          assigned → the PM; 48 h → the owners. The e-mail as before (unassigned: the alert list; 4 h / 24 h: the PM; 48 h: the PM and the list),
          never to whoever got the text */
+      /* LEADSADM (owner 12/9): "not assigned yet" is in the CRM only — one "👤 Assign this lead" To-Do for the Owners and the office (the
+         Owners' badge counts it); no text, no e-mail, no push. The lead's own new-lead text already carried the assign choices. */
+      if (w.kind === 'unasg' || w.kind === 'unasg24') {
+        let todo = null; try { todo = await unasgTodo(x); } catch (e) { todo = { error: s(e && e.message) }; }
+        const okT = !!(todo && todo.ok);
+        out.list.push({ key: x.key, kind: w.kind, ok: okT, crmOnly: true }); if (okT) out.sent++; else out.failed++;
+        await kvCas(KA, v => { const st = loadState(v); if (!okT) delete st.reminded[stlKey(x, w.kind)]; else { st.lwasg = st.lwasg || {}; st.lwasg[x.key] = st.lwasg[x.key] || nowIso(); } return st; }).catch(() => {});
+        continue;
+      }
       let cell = null; if (w.kind !== 'pm4') { try { cell = await require('./smsalert.js').speedText(w.kind, x); } catch (e) { cell = { error: s(e && e.message) }; } }
       const tx = cell && Array.isArray(cell.to) ? cell.to : [];
       const spk = { kind: 'resi', assigned: [x.assigneeEmail].filter(Boolean) };   /* NOTIFYPROF */
