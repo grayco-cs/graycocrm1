@@ -12,6 +12,8 @@
 //   9. routing: PM → no PM: estimator → neither: the Owners by role (never the office)
 //  10. quiet hours: an employee at 7 PM → held, an Owner → sent; 7 AM → one bundled text with both codes; emergency words go at once
 //  11. codes unique, never a lead-text code; the code alphabet never looks like a job note ("S251")
+// PORTALTEXT2 / PORTALPO: this file runs the RANDOM-code path (the sample jobs' POs are taken off); the PO code, the office / Owner
+// escalation and "no PM or estimator → the office first" are in test_PORTALTEXT2_fn.mjs.
 import path from 'path'; import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const build = path.resolve(process.argv[2] || '.');
@@ -22,6 +24,7 @@ const S = W.S;
 Object.assign(process.env, { TWILIO_FROM: '+19015550999', CRM_URL: 'https://crm.grayco-cs.com' });
 ['TWILIO_FROM_ALERTS', 'SMS_ALERTS_OFF', 'OWNER_EMAILS'].forEach(k => { delete process.env[k]; });
 W.seedSample({ photos: 4, crmDocs: false }); W.resetCaches();
+{ const l = W.get('projects'); l.forEach(p => { delete p.autoPO; }); W.put('projects', l); W.resetCaches(); }   /* PORTALPO: no PO → the random code (this file) */
 const TOK = { 'x-portal-token': S.link }, PMH = { Authorization: 'Bearer good-pm' };
 const PM = '9015550142', ADM = '9015550199', EST = '9015550177', OFF = '9015550166', STRANGER = '9015550400';
 /* made-up staff: + an estimator and an office person */
@@ -37,7 +40,8 @@ Object.assign(SA._D, { now: () => T, kvGet: async k => kv[k], kvCas: (k, f) => c
   paused: async () => false, optouts: async () => ({}), consentNo: async () => false, hours: async () => null, people: async () => ({ users: W.get('users'), staff: [] }), textLog: async () => true });
 const ownersMap = () => { const m = {}; require(FN + '/_lib/owners.js').admins(W.get('users'), []).forEach(x => { m[x.email] = true; }); return m; };
 Object.assign(PT._D, { now: () => T, kvCas: cas('gc_portal_text'), autoOn: async () => true, lsaCodes: async () => ({}), projects: async () => W.get('projects'),
-  quietFn: async () => (e, ms) => SQ.quietFor(ms, SQ.DEF, e, ownersMap()) });
+  quietFn: async () => (e, ms) => SQ.quietFor(ms, SQ.DEF, e, ownersMap()),
+  todo: async () => true, todoDone: async () => ({ ok: true }), notice: async () => true, noticeDrop: async () => true, push: async to => ({ to }), answeredSince: async () => false });
 Object.assign(J._D, { now: () => T, away: async () => ({}), quiet: async () => false, push: async (to, p) => { pushes.push({ to, p }); return { to }; }, text: async o => { plain.push(o); return { to: o.only }; }, stateCas: cas('jm') });
 const to = ph => sent.filter(x => x.to === ph);
 const rows = () => (W.TABLES.gc_portal_msg || []);
@@ -61,7 +65,7 @@ await later(40e3);
 let b = (to(PM)[0] || {}).body || '';
 const C1 = codeIn(b);
 ok(to(PM).length === 1 && PT.CODE_RE.test(C1), 'after ~100 s: ONE text to the PM with a code', sent);
-ok(/^GrayCo: 💬 Sample \(portal\) · Sample Customer — Roof & Kitchen \(S1001\): "Will the crew need the side gate open\?" Reply [A-Z0-9]{4} \+ your answer to post it in the portal\.$/.test(b), 'the text names the customer and the job, shows the message and the code', b);
+ok(/^GrayCo: 💬 Sample \(portal\) · Sample Customer — Roof & Kitchen: "Will the crew need the side gate open\?" Reply [A-Z0-9]{4} \+ your answer to post it in the portal\.$/.test(b), 'the text names the customer and the job, shows the message and the code', b);
 console.log('    PM TEXT: ' + b);
 ok(to(PM)[0].from === '+19015550999', 'from the GrayCo Text number (TWILIO_FROM)', to(PM)[0]);
 ok(!plain.length && pushes.length === 1 && pushes[0].to.includes(S.pm.email), 'the push as before; no second (plain) staff text', { plain, pushes });
@@ -100,7 +104,7 @@ for (const [f, want] of forms) {
 }
 for (const [f, want] of forms.slice(0, 5)) { reset(); n0 = rows().length; r = await txt(PM, f); last = rows().slice(-1)[0] || {};
   ok(r && r.portal === 'posted' && rows().length === n0 + 1 && last.text === want, 'posted: "' + f + '"', { r, last }); }
-ok(!PT.tokens('S251 note roof done').length && !PT.tokens('see you at 2pm').length, 'a job note "S251" or "2pm" is never a code');
+ok(PT.tokens('S251 note roof done').every(x => x.po) && !PT.tokens('see you at 2pm').length, 'a job note "S251" reads as a PO (never a random code); "2pm" is no code');
 
 console.log('5. no code, one thread → posted');
 reset(); n0 = rows().length;
@@ -138,14 +142,14 @@ r = await txt(PM, C1 + ' are you still there?');
 ok(r && r.portal === 'refused' && rows().length === n0 && /is not an open portal code for you \(codes last 14 days\)/.test((to(PM)[0] || {}).body), 'after 14 days the code no longer works', { r, sent });
 T = keep;
 
-console.log('9. routing: no PM → the estimator; neither → the Owners (by role)');
+console.log('9. routing: no PM → the estimator; neither → nobody texted at once (the office in the CRM first — PORTALTEXT2)');
 reset(); Object.keys(kv).forEach(k => { delete kv[k]; });
 setJob(S.pid, { pm: '', estimator: 'Eli Estimator' });
 await cmsg('Who is my contact?'); await later(100e3);
 ok(to(EST).length === 1 && !to(PM).length && PT.CODE_RE.test(codeIn(to(EST)[0].body)), 'no PM → the estimator gets the coded text', sent);
 reset(); setJob(S.pid, { pm: '', estimator: undefined });
 await cmsg('Anyone there?'); await later(100e3);
-ok(to(ADM).length === 1 && !to(PM).length && !to(EST).length && !to(OFF).length && !sent.some(x => /office@/.test(x.to)), 'no PM, no estimator → the Owners by role (never the office)', sent);
+ok(!sent.length, 'no PM, no estimator → no text at once (the office step in the CRM; Owners 24 h later)', sent);
 setJob(S.pid, { pm: S.pm.name });
 
 console.log('10. quiet hours');
@@ -153,10 +157,6 @@ reset(); Object.keys(kv).forEach(k => { delete kv[k]; });
 T = AT('2026-12-10T01:00:00Z');   /* 7 PM Central */
 await cmsg('Can you come earlier?'); await later(100e3);
 ok(!to(PM).length, '7 PM: the PM (employee) gets nothing — held', sent);
-setJob(S.other, { pm: '' }); W.resetCaches();
-await PA._portalpol.custMsgNotify(proj(S.other), 'MOTHER2', 'Deck question'); await later(100e3);
-ok(to(ADM).length === 1, '7 PM: an Owner still gets it (until 9 PM)', sent);
-setJob(S.other, { pm: S.pm.name });
 await PA._portalpol.custMsgNotify(proj(S.other), 'MOTHER3', 'Also the railing'); await later(100e3);
 T = AT('2026-12-10T12:30:00Z'); await PT.flush();
 ok(!to(PM).length, '6:30 AM: still held');
@@ -171,7 +171,7 @@ ok(to(PM).length === 1 && /leaking/.test(to(PM)[0].body), 'emergency words ("lea
 
 console.log('11. codes');
 const st0 = PT.loadState(kv.gc_portal_text), codes = Object.keys(st0.codes);
-ok(codes.length >= 3 && codes.every(c => PT.CODE_RE.test(c)) && new Set(codes).size === codes.length, 'every open conversation has its own code', codes);
+ok(codes.length >= 2 && codes.every(c => PT.CODE_RE.test(c)) && new Set(codes).size === codes.length, 'every open conversation has its own code', codes);
 ok(!/[IL O0]/.test(codes.join('')), 'no I / L / O / 0 in codes');
 
 console.log('\n' + pass + ' passed, ' + fail + ' failed');

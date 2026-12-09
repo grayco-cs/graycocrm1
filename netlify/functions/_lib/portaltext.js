@@ -6,10 +6,9 @@
    customer, the message and a short reply code; the PM answers by text with that code and the answer posts in the job's portal
    thread as from him ("g1fg- yes Mrs smith we will be there thursday").
 
-   Who gets the text: the people _lib/jobmsgnotify.js picks for a customer's portal message — by job assignment only (no @tags
-   from the customer): the job's PM → no PM: the job's estimator → neither: the Owners (by role, _lib/owners.js; never the office
-   mailbox). 🏖 Away: their cover. Phone: their 📱 Text alerts row, else the cell on their CRM people record (a row switched off =
-   no text — the staff text alert rule).
+   Who gets the text (PORTALTEXT2): the job's PM AND its estimator(s), by job assignment only (no @tags from the customer). Nobody
+   assigned → no text at once: the office in the CRM at once, then the Owners 24 h later (the escalation below). 🏖 Away: their
+   cover. Phone: their 📱 Text alerts row, else the cell on their CRM people record (a row switched off = no text).
 
    The text:  GrayCo: 💬 Jane Sample (portal) · Sample Roof (C846): "Will the crew need the side gate open?" Reply G1FG + your answer to post it in the portal.
      · one CODE per person per job thread (letter digit letter letter: G1FG), unique among every code still on file (and never
@@ -35,16 +34,36 @@
      · no code: when nothing else took the text (the 30-minute reply window, lead codes, job notes …) and this phone has exactly
        ONE portal thread texted in the last 24 hours → posted there; two or more → "Which one? Start your reply with the code,
        e.g. G1FG your message".
-   State: gc_lead_inbox_kv "gc_portal_text" { codes, pend, held, seen }. Tests: tools/tests/test_PORTALTEXT_fn.mjs swap _D.
+   PO CODE (patch PORTALPO, owner 12/9) — the reply code is the job's PO as staff see it (a letter + 3-4 digits, e.g. Q032), when exactly
+   one live job has it; a job with no PO keeps the random code. "Q032 answer", "q032- …", "Q032: …", "PO Q032 …", "#Q032 …", "… Q032".
+   A PO-led text goes to the portal only while that thread is live (the customer is waiting, or a text / reply on it in the last 30 min),
+   and only from the phone it was texted to or staff assigned to the job; "Q032 note …" and everything else stays a job note (JOBNOTE).
+   A PO that is also an open lead-text code on the sender's phone wins only for staff assigned to the job.
+   ESCALATION (patch PORTALTEXT2, owner 12/9) — a customer message nobody on staff has answered in that job's portal thread (by text
+   code or in the CRM: any GrayCo-side message in the thread after it):
+     at once     → the job's PM AND estimator(s), by assignment, the coded text above (nobody assigned → the office step at once);
+     24 h        → the OFFICE (by role: office / office manager), IN THE CRM ONLY — an Office To-Do "💬 Customer waiting 24h — <customer>
+                   · <job>: "<msg>"" with 💬 Open thread, a message on their profile (gc_adm_msgs, the CRM's 📣 inbox) and a CRM
+                   notification (staffpush: the bell / push). NEVER a text to the office;
+     48 h        → the OWNERS (by role, _lib/owners.js): the coded text from GrayCo Text (their quiet hours: until 9 PM, then 7 AM)
+                   + the same in-CRM message and notification (no PM / estimator: 24 h after the office step);
+     a reply     → stops it: the pending steps are dropped, the To-Do is closed, the profile messages are taken back and an Owner text
+                   still waiting (bundle / quiet hours) is not sent.
+   The clocks run through the night and the weekend; only texts wait for the quiet hours. One notice per step per thread (claimed
+   in the state before anything is sent). The 2-minute x10 run (flush) moves the clocks.
+   State: gc_lead_inbox_kv "gc_portal_text" { codes, pend, held, seen, wait }. Tests: tools/tests/test_PORTALTEXT_fn.mjs swap _D.
    ========================================================================== */
 'use strict';
 const KEY = 'gc_portal_text';
 const BUNDLE_MS = 90 * 1000;
 const CODE_MS = 14 * 864e5;
 const NOCODE_MS = 24 * 3600e3;
+const STEP_MS = 24 * 3600e3, WAIT_KEEP_MS = 14 * 864e5;   /* PORTALTEXT2 */
 const KEEP_MS = 30 * 864e5;
 const LET = 'ABCDEFGHJKMNPQRSTUVWXYZ', DIG = '123456789';
 const CODE_RE = /^[A-HJKMNP-Z][1-9][A-HJKMNP-Z]{2}$/;
+const PO_RE = /^[A-Z]\d{3,4}$/;   /* PORTALPO: the job's PO as staff see it (Q032, K1234) — never the random shape (its 3rd character is a letter) */
+const PO_LIVE_MS = 30 * 60e3;
 const MAX1 = 480, MAXB = 600;
 
 function s(v){ return v == null ? '' : String(v).trim(); }
@@ -76,12 +95,24 @@ const _D = {
     const out = {}; try { await require('../bid-inbox.js')._lib.kvCas(SA().SKEY, v => { const l = obj(obj(v).lsa); Object.keys(l).forEach(k => arr(l[k]).forEach(x => { if (s(x.code)) out[s(x.code).toUpperCase()] = 1; })); return undefined; }); } catch (e) {}
     return out;
   },
-  emergency: text => { try { return !!require('./smsroute.js').topics(text).emergency; } catch (e) { return false; } }
+  lsaFor: async ph => { const out = {}; try { await require('../bid-inbox.js')._lib.kvCas(SA().SKEY, v => { arr(obj(obj(v).lsa)[ph]).forEach(x => { if (s(x.code)) out[s(x.code).toUpperCase()] = 1; }); return undefined; }); } catch (e) {} return out; },   /* PORTALPO */
+  emergency: text => { try { return !!require('./smsroute.js').topics(text).emergency; } catch (e) { return false; } },
+  /* PORTALTEXT2: the escalation's in-CRM channels (never a text to the office) */
+  owners: async () => arr(await SA().loadOwners()),                 /* Owner 1 / Owner 2 by role (every active admin while a slot is unset) */
+  todo: (id, label, note, extra) => require('../portal.js')._core.officeTodo(id, label, note, extra),
+  todoDone: (ids, why) => SA()._D.tasksDone(ids, why),
+  notice: async rec => { const C = require('../portal.js')._core, has = l => l.some(x => x && s(x.id) === rec.id);
+    const r = await C.kvListUpdate('gc_adm_msgs', l => has(l) ? null : { list: [rec].concat(l).slice(0, 2000), check: has }); return !!(r && r.ok); },
+  noticeDrop: async ids => { if (!ids.length) return true; const C = require('../portal.js')._core, want = {}; ids.forEach(i => { want[i] = 1; });
+    const r = await C.kvListUpdate('gc_adm_msgs', l => l.some(x => x && want[s(x.id)]) ? { list: l.filter(x => !(x && want[s(x.id)])), check: l2 => !l2.some(x => x && want[s(x.id)]) } : null); return !!(r && r.ok); },
+  push: (emails, payload) => require('./staffpush.js').send(emails, payload, { noAway: true }),
+  answeredSince: async (pid, iso) => { try { return !!(await require('../portal-access.js')._core.gcSince(pid, iso)); } catch (e) { return false; } }
 };
 
 function loadState(v){
   const st = obj(v), t = _D.now();
-  ['codes', 'pend', 'held', 'seen'].forEach(k => { st[k] = obj(st[k]); });
+  ['codes', 'pend', 'held', 'seen', 'wait'].forEach(k => { st[k] = obj(st[k]); });
+  Object.keys(st.wait).forEach(k => { if (t - Date.parse(s(st.wait[k].since) || 0) > WAIT_KEEP_MS) delete st.wait[k]; });   /* PORTALTEXT2 */
   Object.keys(st.codes).forEach(c => { const x = st.codes[c]; if (!x || t - Date.parse(s(x.last || x.at) || 0) > KEEP_MS) delete st.codes[c]; });
   Object.keys(st.pend).forEach(k => { if (t - +st.pend[k].first > 3 * 864e5) delete st.pend[k]; });
   Object.keys(st.held).forEach(e => { st.held[e] = arr(st.held[e]).filter(x => t - Date.parse(s(x.at) || 0) < 4 * 864e5); if (!st.held[e].length) delete st.held[e]; });
@@ -106,13 +137,13 @@ function quoteAll(msgs, room){
 }
 function head(x){ return clip(s(x.cust) || 'Customer', 30) + ' (portal) · ' + clip(s(x.job) || 'a job', 44); }
 function textOne(x){
-  const pre = 'GrayCo: 💬 ' + head(x) + ': ', tail = ' Reply ' + x.code + ' + your answer to post it in the portal.';
+  const pre = 'GrayCo: ' + (x.late ? '⏰ No answer in ' + x.late + ' — ' : '') + '💬 ' + head(x) + ': ', tail = ' Reply ' + x.code + ' + your answer to post it in the portal.';
   return pre + quoteAll(x.msgs, MAX1 - pre.length - tail.length) + tail;
 }
 /* several threads for one person → bundled texts (a line per thread with its code), each ≤ MAXB */
 function textBundle(items, held){
   const top = 'GrayCo: ' + items.length + ' portal messages' + (held ? ' (held overnight)' : '') + ':', end = '\nReply with the code + your answer to post it in the portal.';
-  const lines = items.map(x => '\n' + x.code + ' ' + head(x) + ': ' + quoteAll(x.msgs, 150));
+  const lines = items.map(x => '\n' + x.code + ' ' + (x.late ? '⏰ ' + x.late + ' ' : '') + head(x) + ': ' + quoteAll(x.msgs, 150));
   const out = []; let cur = top;
   lines.forEach(l => { if ((cur + l + end).length > MAXB && cur !== top) { out.push(cur + end); cur = 'GrayCo (more):'; } cur += l; });
   out.push(cur + end);
@@ -122,36 +153,58 @@ const WHICH = 'Which one? Start your reply with the code, e.g. ';
 
 /* ── a customer's portal message → queued for the people it tells ──
    o = { pid, msgId, text, to: [{ email, name }], customer, job } → { ok, queued: [emails], noPhone: [emails], emergency, flushed } */
+/* the people's cells: their 📱 Text alerts row (switched off = none), else the CRM people record → { want: [{ email, name, phone }], noPhone } */
+async function phonesOf(list){
+  let pp = {}, set = { people: {} }; try { pp = await _D.people(); } catch (e) {} try { set = (await _D.alertSet()) || set; } catch (e) {}
+  const sl = {}; SA()._r.staffList(pp).forEach(x => { sl[x.email] = x; });
+  const want = [], noPhone = [];
+  arr(list).forEach(r => { const e = low(r.email); if (!e || want.some(w => w.email === e) || noPhone.indexOf(e) >= 0) return;
+    const sp = obj(obj(set.people)[e]), ph = sp.on === false ? '' : phone10(sp.phone || (sl[e] && sl[e].phone));
+    if (ph.length !== 10) { noPhone.push(e); return; }
+    want.push({ email: e, name: s(r.name) || (sl[e] && sl[e].name) || e, phone: ph }); });
+  return { want, noPhone };
+}
+/* a text waiting to go (one per person per job thread; its code kept) — inside a kvCas */
+function addPend(st, w, pid, msgs, o, avoid, t){
+  const at = new Date(t).toISOString(), k = w.email + '|' + pid;
+  let p = st.pend[k];
+  if (!p) {
+    const po = PO_RE.test(s(o.po).toUpperCase()) ? s(o.po).toUpperCase() : '';   /* PORTALPO: the job's PO is the code (else a random one) */
+    let code = Object.keys(st.codes).find(c => { const x = st.codes[c]; return x.email === w.email && x.pid === pid && open(x, t) && (po ? x.code === po : !x.po); });
+    if (!code) { code = po ? 'PO:' + po + ':' + w.email : newCode(st, avoid); st.codes[code] = { code: po || code, po: !!po, email: w.email, name: w.name, pid, phone: w.phone, at, last: '', cust: s(o.customer), job: s(o.job) }; }
+    p = st.pend[k] = { key: k, email: w.email, pid, code, msgs: [], first: t, due: t + (o.now ? 0 : BUNDLE_MS) };
+  }
+  const c = st.codes[p.code]; if (c) { c.phone = w.phone; c.name = w.name; c.cust = s(o.customer) || c.cust; c.job = s(o.job) || c.job; }
+  msgs.forEach(m => { if (!p.msgs.some(x => x.id === m.id)) p.msgs.push(m); }); p.msgs = p.msgs.slice(-8);
+  if (o.emergency) { p.emergency = true; p.due = t; }
+  if (o.esc) { p.esc = o.esc; p.late = o.late; p.due = Math.min(+p.due, t); }
+  return p;
+}
+
+/* ── a customer's portal message → queued for the people it tells + the escalation clock (PORTALTEXT2) ──
+   o = { pid, msgId, text, to: [{ email, name }], noAssign, customer, job } → { ok, queued: [emails], noPhone: [emails], emergency, flushed } */
 async function queue(o){
   o = o || {};
   const pid = s(o.pid), text = s(o.text).slice(0, 1200), t = _D.now(), at = new Date(t).toISOString();
   if (!pid || !text) return { ok: false, error: 'nothing to send' };
-  let pp = {}, set = { people: {} }; try { pp = await _D.people(); } catch (e) {} try { set = (await _D.alertSet()) || set; } catch (e) {}
-  const sl = {}; SA()._r.staffList(pp).forEach(x => { sl[x.email] = x; });
   const out = { ok: true, queued: [], noPhone: [], emergency: _D.emergency(text) };
-  const want = [];
-  arr(o.to).forEach(r => { const e = low(r.email); if (!e || want.some(w => w.email === e)) return;
-    const sp = obj(obj(set.people)[e]), ph = sp.on === false ? '' : phone10(sp.phone || (sl[e] && sl[e].phone));
-    if (ph.length !== 10) { out.noPhone.push(e); return; }
-    want.push({ email: e, name: s(r.name) || (sl[e] && sl[e].name) || e, phone: ph }); });
-  if (!want.length) return out;
-  const avoid = await _D.lsaCodes();
-  const mk = s(o.msgId) || ('X' + t);
+  const po = PO_RE.test(s(o.po).toUpperCase()) ? s(o.po).toUpperCase() : '';
+  const ph = await phonesOf(o.to), want = ph.want; out.noPhone = ph.noPhone;
+  const avoid = want.length ? await _D.lsaCodes() : {};
+  const mk = s(o.msgId) || ('X' + t), msg = { id: mk, text, at };
+  const noAssign = o.noAssign != null ? !!o.noAssign : !arr(o.to).length;
   await _D.kvCas(v => {
     const st = loadState(v); out.queued = [];
-    want.forEach(w => {
-      const k = w.email + '|' + pid, sk = k + '|' + mk;
+    /* PORTALTEXT2: the thread now waits for a staff answer (the clock starts at the first unanswered message) */
+    let w = st.wait[pid];
+    if (!w) w = st.wait[pid] = { pid, since: at, step: 0, noAssign, msgs: [], cust: s(o.customer), job: s(o.job), po };
+    if (!w.msgs.some(x => x.id === mk)) w.msgs = w.msgs.concat([msg]).slice(-8);
+    w.cust = s(o.customer) || w.cust; w.job = s(o.job) || w.job;
+    want.forEach(x => {
+      const sk = x.email + '|' + pid + '|' + mk;
       if (st.seen[sk]) return; st.seen[sk] = at;
-      let p = st.pend[k];
-      if (!p) {
-        let code = Object.keys(st.codes).find(c => { const x = st.codes[c]; return x.email === w.email && x.pid === pid && open(x, t); });
-        if (!code) { code = newCode(st, avoid); st.codes[code] = { code, email: w.email, name: w.name, pid, phone: w.phone, at, last: '', cust: s(o.customer), job: s(o.job) }; }
-        p = st.pend[k] = { key: k, email: w.email, pid, code, msgs: [], first: t, due: t + BUNDLE_MS };
-      }
-      const c = st.codes[p.code]; if (c) { c.phone = w.phone; c.name = w.name; c.cust = s(o.customer) || c.cust; c.job = s(o.job) || c.job; }
-      p.msgs.push({ id: mk, text, at }); p.msgs = p.msgs.slice(-8);
-      if (out.emergency) { p.emergency = true; p.due = t; }
-      out.queued.push(w.email);
+      addPend(st, x, pid, [msg], { customer: o.customer, job: o.job, po, emergency: out.emergency }, avoid, t);
+      out.queued.push(x.email);
     });
     return st;
   });
@@ -159,8 +212,82 @@ async function queue(o){
   return out;
 }
 
+/* ── PORTALTEXT2: the escalation ── */
+function officeDue(w){ return Date.parse(w.since) + (w.noAssign ? 0 : STEP_MS); }
+function ownersDue(w){ return Date.parse(w.since) + (w.noAssign ? STEP_MS : 2 * STEP_MS); }
+function lastMsg(w){ const l = arr(w.msgs); return l.length ? s(l[l.length - 1].text) : ''; }
+function waitLine(w, hrs){ return '💬 Customer waiting ' + hrs + ' — ' + clip(s(w.cust) || 'Customer', 30) + ' · ' + clip(s(w.job) || 'a job', 50) + ': "' + clip(lastMsg(w), 120) + '"'; }
+function sinceKey(w){ return s(w.since).replace(/[^0-9]/g, '').slice(0, 14); }
+/* the office by ROLE (office / office manager) — active staff, never a name; never texted */
+function officeOf(pp){
+  const out = [], role = {}; arr(pp && pp.staff).forEach(r => { if (r && r.email) role[low(r.email)] = { role: s(r.role), off: r.active === false }; });
+  arr(pp && pp.users).forEach(u => { const e = low(u && u.email); if (!/^[a-z0-9._%+-]+@(in\.)?grayco-cs\.com$/.test(e) || (role[e] && role[e].off)) return;
+    let act = true; try { act = require('./people.js').isActive(u); } catch (er) { act = u.active !== false && !u.departed; } if (!act) return;
+    if ((/\boffice\b/i.test(s(u.role)) || /\boffice\b/i.test(s(role[e] && role[e].role))) && !out.some(x => x.email === e)) out.push({ email: e, name: s(u.name) || e, id: s(u.id) }); });
+  return out;
+}
+async function inApp(w, who, step, hrs, line){
+  const at = new Date(_D.now()).toISOString(), link = site() + '/?portaled=' + encodeURIComponent(w.pid), id = 'AM_ptw_' + w.pid + '_' + sinceKey(w) + '_' + step;
+  const text = line + '\nNobody has answered it in the portal yet. Open the thread: ' + link + (step === 'office' ? '\nAnswer there (💬 Send in the portal) — the PM is still on it.' : '');
+  let n = false; try { n = await _D.notice({ id, at, by: 'portal', byName: 'Customer portal', subject: line.slice(0, 140), text, to: { mode: 'people', label: step === 'office' ? 'Office' : 'Owners' },
+    recipients: who.map(x => ({ id: s(x.id), name: s(x.name), email: low(x.email) })), channels: ['crm'], readBy: {}, kind: 'portal_wait', pid: w.pid, link }); } catch (e) { n = false; }
+  let pu = null; try { pu = await _D.push(who.map(x => low(x.email)), { title: '💬 Customer waiting ' + hrs, body: clip(line.replace(/^💬 Customer waiting [^—]*— /, ''), 200), url: link, tag: 'ptw-' + w.pid }); } catch (e) { pu = null; }
+  return { id, notice: n, pushed: pu && Array.isArray(pu.to) ? pu.to : [] };
+}
+async function tick(){
+  const t = _D.now(), out = { office: [], owners: [], answered: [] };
+  let peek = null; await _D.kvCas(v => { peek = loadState(v); return undefined; });
+  const due = Object.keys(peek.wait).map(k => peek.wait[k]).filter(w => (+w.step < 1 && t >= officeDue(w)) || (+w.step < 2 && t >= ownersDue(w)));
+  for (const w0 of due) {
+    if (await _D.answeredSince(w0.pid, w0.since)) { await answered(w0.pid, 'answered in the portal'); out.answered.push(w0.pid); continue; }
+    let step = '', w = null;
+    await _D.kvCas(v => { const st = loadState(v), x = st.wait[w0.pid]; step = ''; w = null; if (!x || x.since !== w0.since) return undefined;
+      if (+x.step < 1 && t >= officeDue(x)) { x.step = 1; x.officeAt = new Date(t).toISOString(); step = 'office'; }
+      else if (+x.step < 2 && t >= ownersDue(x)) { x.step = 2; x.ownersAt = new Date(t).toISOString(); step = 'owners'; }
+      else return undefined;
+      w = JSON.parse(JSON.stringify(x)); return st; });   /* claimed: one notice per step per thread */
+    if (!step) continue;
+    let pp = {}; try { pp = await _D.people(); } catch (e) {}
+    if (step === 'office') {
+      const hrs = w.noAssign ? '(no PM or estimator)' : '24h', line = waitLine(w, hrs), todoId = 'PTWAIT_' + w.pid + '_' + sinceKey(w);
+      const office = officeOf(pp);
+      let td = false; try { td = await _D.todo(todoId, line, 'Nobody on staff has answered this portal message' + (w.noAssign ? ' (the job has no PM or estimator).' : ' in 24 hours.') + ' Open the thread and answer in the portal — the Owners hear about it 24 hours from now if it is still waiting.', { kind: 'portal_wait', pid: w.pid, assignees: ['office'], prio: 'high', addedBy: 'Customer portal' }); } catch (e) { td = false; }
+      const ia = office.length ? await inApp(w, office, 'office', hrs, line) : { id: '', notice: false, pushed: [] };
+      await _D.kvCas(v => { const st = loadState(v), x = st.wait[w.pid]; if (!x) return undefined; x.todoId = todoId; x.notes = (Array.isArray(x.notes) ? x.notes : []).concat(ia.id ? [ia.id] : []).filter((a, i, l) => typeof a === 'string' && l.indexOf(a) === i); return st; }).catch(() => {});
+      out.office.push({ pid: w.pid, todo: td, to: office.map(x => x.email), notice: ia.notice, pushed: ia.pushed });
+    } else {
+      const hrs = w.noAssign ? '24h' : '48h', line = waitLine(w, hrs);
+      let owners = []; try { owners = await _D.owners(); } catch (e) { owners = []; }
+      const ph = await phonesOf(owners), avoid = ph.want.length ? await _D.lsaCodes() : {};
+      await _D.kvCas(v => { const st = loadState(v); if (!st.wait[w.pid]) return undefined;
+        ph.want.forEach(x => addPend(st, x, w.pid, arr(w.msgs), { customer: w.cust, job: w.job, po: w.po, esc: 'owners', late: hrs.replace('h', ' h'), now: true }, avoid, t)); return st; });
+      const ia = owners.length ? await inApp(w, owners, 'owners', hrs, line) : { id: '', notice: false, pushed: [] };
+      await _D.kvCas(v => { const st = loadState(v), x = st.wait[w.pid]; if (!x) return undefined; x.notes = (Array.isArray(x.notes) ? x.notes : []).concat(ia.id ? [ia.id] : []).filter((a, i, l) => typeof a === 'string' && l.indexOf(a) === i); return st; }).catch(() => {});
+      out.owners.push({ pid: w.pid, texted: ph.want.map(x => x.email), noPhone: ph.noPhone, notice: ia.notice, pushed: ia.pushed });
+    }
+  }
+  return out;
+}
+/* a staff answer in the job's portal thread (portal-access msgInsert: party c, GrayCo side — in the CRM or by text code) → the
+   escalation stops: the clock is cleared, the office To-Do closed, the profile messages taken back, an Owner text not yet sent dropped */
+async function answered(pid, why){
+  pid = s(pid); if (!pid) return { stopped: false };
+  let w = null;
+  await _D.kvCas(v => { const st = loadState(v); w = st.wait[pid] || null; let ch = !!w; delete st.wait[pid];
+    Object.keys(st.pend).forEach(k => { const p = st.pend[k]; if (p.pid === pid && p.esc) { delete st.pend[k]; ch = true; } });
+    Object.keys(st.held).forEach(e => { const l = arr(st.held[e]), k2 = l.filter(x => !(x.pid === pid && x.esc)); if (k2.length !== l.length) { ch = true; if (k2.length) st.held[e] = k2; else delete st.held[e]; } });
+    return ch ? st : undefined; });
+  if (!w) return { stopped: false };
+  const out = { stopped: true, step: +w.step || 0 };
+  if (w.todoId) { try { out.todo = await _D.todoDone([w.todoId], clip(why || 'answered in the portal', 100)); } catch (e) {} }
+  const ids = (Array.isArray(w.notes) ? w.notes : []).filter(i => typeof i === 'string');
+  if (ids.length) { try { out.notices = await _D.noticeDrop(ids); } catch (e) {} }
+  return out;
+}
+
 /* ── what is due: send it, or hold it for the quiet hours; held bundles go once the person's quiet window is over ── */
 async function flush(){
+  let esc = null; try { esc = await tick(); } catch (e) { esc = { error: s(e && e.message) }; }   /* PORTALTEXT2: the escalation clocks first */
   const t = _D.now(), at = new Date(t).toISOString();
   let quiet = () => false; try { quiet = await _D.quietFn(); } catch (e) { quiet = () => false; }
   let on = true; try { on = await _D.autoOn(); } catch (e) { on = true; }
@@ -169,48 +296,50 @@ async function flush(){
   const emails = {}; Object.keys(peek.pend).forEach(k => { emails[peek.pend[k].email] = 1; }); Object.keys(peek.held).forEach(e => { emails[e] = 1; });
   const q = {}, qq = e => { if (!(e in q)) { try { q[e] = !!quiet(e, t); } catch (er) { q[e] = false; } } return q[e]; };
   Object.keys(emails).forEach(qq);
-  if (!on) return { sent: 0, off: 'staff_text_alerts' };
+  if (!on) return { sent: 0, off: 'staff_text_alerts', esc };
   await _D.kvCas(v => {
-    const st = loadState(v); Object.keys(go).forEach(k => { delete go[k]; });
+    const st = loadState(v); Object.keys(go).forEach(k => { delete go[k]; }); let moved = false;
     Object.keys(st.pend).forEach(k => {
       const p = st.pend[k]; if (+p.due > t) return;
       const c = st.codes[p.code]; delete st.pend[k]; if (!c) return;
-      const item = { code: p.code, pid: p.pid, cust: c.cust, job: c.job, phone: c.phone, msgs: p.msgs, at, emergency: !!p.emergency };
-      if (!p.emergency && qq(p.email)) { const l = arr(st.held[p.email]), same = l.find(x => x.code === p.code);
-        if (same) same.msgs = arr(same.msgs).concat(p.msgs).slice(-8); else l.push(item); st.held[p.email] = l.slice(-25); return; }
+      const item = { code: c.code || p.code, ck: p.code, pid: p.pid, cust: c.cust, job: c.job, phone: c.phone, msgs: p.msgs, at, emergency: !!p.emergency, esc: p.esc || '', late: p.late || '' };
+      if (!p.emergency && qq(p.email)) { const l = arr(st.held[p.email]), same = l.find(x => (x.ck || x.code) === p.code);
+        if (same) same.msgs = arr(same.msgs).concat(p.msgs).slice(-8); else l.push(item); st.held[p.email] = l.slice(-25); moved = true; return; }
       (go[p.email] = go[p.email] || { now: [], held: [] }).now.push(item);
     });
     Object.keys(st.held).forEach(e => { if (!qq(e)) { (go[e] = go[e] || { now: [], held: [] }).held = arr(st.held[e]); delete st.held[e]; } });
-    return Object.keys(go).length ? st : undefined;
+    return Object.keys(go).length || moved ? st : undefined;   /* a text only put on hold is saved too */
   });
-  const out = { sent: 0, held: Object.keys(q).filter(e => q[e]).length, texts: [] };
+  const out = { sent: 0, held: Object.keys(q).filter(e => q[e]).length, texts: [], esc };
   if (!Object.keys(go).length) return out;
   let opt = {}; try { opt = (await _D.optouts()) || {}; } catch (e) { opt = {}; }
   const sentCodes = [], back = [];
   for (const e of Object.keys(go)) {
     const g = go[e], all = g.held.concat(g.now); if (!all.length) continue;
-    const ph2 = phone10(all[all.length - 1].phone || (peek.codes[all[0].code] || {}).phone); if (ph2.length !== 10 || opt[ph2]) continue;
+    const ph2 = phone10(all[all.length - 1].phone || (peek.codes[all[0].ck || all[0].code] || {}).phone); if (ph2.length !== 10 || opt[ph2]) continue;
     const bodies = all.length === 1 ? [textOne(all[0])] : textBundle(all, !!g.held.length);
     let ok = false;
     for (const b of bodies) { let r = null; try { r = await _D.send(ph2, b); } catch (er) { r = null; } if (r && r.ok) { ok = true; out.sent++; out.texts.push({ to: ph2, email: e, body: b }); } }
-    if (ok) all.forEach(x => sentCodes.push(x.code)); else back.push({ e, all });
+    if (ok) all.forEach(x => sentCodes.push(x.ck || x.code)); else back.push({ e, all });
   }
   if (sentCodes.length || back.length) await _D.kvCas(v => {
     const st = loadState(v);
     sentCodes.forEach(c => { if (st.codes[c]) st.codes[c].last = at; });
-    back.forEach(b => { b.all.forEach(x => { const c = st.codes[x.code]; if (!c) return; const k = c.email + '|' + c.pid; const p = st.pend[k];
-      if (p) p.msgs = x.msgs.concat(p.msgs).slice(-8); else st.pend[k] = { key: k, email: c.email, pid: c.pid, code: x.code, msgs: x.msgs, first: t, due: t + 120e3, emergency: x.emergency }; }); });
+    back.forEach(b => { b.all.forEach(x => { const ck = x.ck || x.code, c = st.codes[ck]; if (!c) return; const k = c.email + '|' + c.pid; const p = st.pend[k];
+      if (p) p.msgs = x.msgs.concat(p.msgs).slice(-8); else st.pend[k] = { key: k, email: c.email, pid: c.pid, code: ck, msgs: x.msgs, first: t, due: t + 120e3, emergency: x.emergency, esc: x.esc, late: x.late }; }); });
     return st;
   });
   return out;
 }
 
 /* ── the reply ── */
+/* the code-shaped words: the random code (G1FG) or a PO (Q032, K1234 — also "PO Q032", "PO# Q032", "#Q032") */
 function tokens(body){
-  const out = [], rx = /(^|[\s"'(\[])([A-Za-z][1-9][A-Za-z]{2})(?=$|[\s\-–—:.,;!?)\]"'])/g; let m;
-  while ((m = rx.exec(s(body)))) out.push({ code: m[2].toUpperCase(), at: m.index + m[1].length, len: m[2].length });
+  const out = [], rx = /(^|[\s"'(\[])((?:po\s*#?\s*|#\s*)?)([A-Za-z][1-9][A-Za-z]{2}|[A-Za-z]\d{3,4})(?=$|[\s\-–—:.,;!?)\]"'])/gi; let m;
+  while ((m = rx.exec(s(body)))) { const c = m[3].toUpperCase(); out.push({ code: c, po: PO_RE.test(c), at: m.index + m[1].length, len: m[2].length + m[3].length }); }
   return out;
 }
+function entries(st, code){ return Object.keys(st.codes).map(k => Object.assign({ ck: k }, st.codes[k])).filter(x => x.code === code); }
 /* the answer = the text without the code (and the "-" / ":" right after it) */
 function answerOf(body, tk){
   const b = s(body), before = b.slice(0, tk.at).replace(/[\s\-–—:,;"'“‘(\[]+$/, ''), after = b.slice(tk.at + tk.len).replace(/^["'”’)\]\s\-–—:.,;!]+/, '');
@@ -229,7 +358,7 @@ function assigned(p, email, users){
 async function claims(ph, body){
   ph = phone10(ph); let st = null; await _D.kvCas(v => { st = loadState(v); return undefined; });
   const t = _D.now();
-  if (tokens(body).some(x => st.codes[x.code])) return true;
+  if (tokens(body).some(x => entries(st, x.code).some(y => open(y, t)))) return true;
   return Object.keys(st.codes).some(c => st.codes[c].phone === ph && open(st.codes[c], t));
 }
 /* who = { email, name } (a staff phone, smsalert decided); o.noCode = this is the last stop for the text (nothing else took it)
@@ -238,34 +367,57 @@ async function inbound(ph, body, who, o){
   o = o || {}; ph = phone10(ph); who = who || {};
   const t = _D.now(), at = new Date(t).toISOString(), email = low(who.email);
   let st = null; await _D.kvCas(v => { st = loadState(v); return undefined; });
-  const tk = tokens(body).find(x => st.codes[x.code]);
   const say = async b => { try { await _D.send(ph, b); } catch (e) {} };
-  let code = '', text = '';
+  let code = '', text = '', ck = '';
+  let users = null, projs = null; const isAssigned = async pid => { try { if (!users) users = arr((await _D.people()).users); if (!projs) projs = await _D.projects(); return assigned(projs.find(p => p && s(p.id) === pid), email, users); } catch (e) { return false; } };
+  let tk = null;
+  for (const x of tokens(body)) {
+    const es = entries(st, x.code); if (!es.length) continue;
+    if (!x.po) { tk = x; break; }   /* the random code: ours whenever it is on file */
+    /* PORTALPO: a PO is ours only while that job's portal thread is live — a customer message still waiting for a staff answer, or a
+       text / answer on it in the last 30 minutes. Anything else ("S251 roof done", an Owner's note on any job) goes on to the
+       job-note path as before; "Q032 note …" is always a job note. */
+    if (/^\s*note\b/i.test(s(body).slice(x.at + x.len).replace(/^[\s\-–—:.,;!]+/, ''))) return null;
+    const live = es.filter(y => open(y, t) && (st.wait[y.pid] || t - Date.parse(s(y.last) || 0) <= PO_LIVE_MS || t - Date.parse(s(y.replied) || 0) <= PO_LIVE_MS));
+    if (!live.length) return null;
+    const mine = live.find(y => y.phone === ph);
+    /* an open lead-text (LSA) code on this phone that reads like this PO: the PO wins only for staff ASSIGNED to the job */
+    let lsaClash = false; try { lsaClash = !!(await _D.lsaFor(ph))[x.code]; } catch (e) { lsaClash = false; }
+    let pick = null;
+    if (mine && !lsaClash) pick = mine;
+    else for (const y of live) { if (await isAssigned(y.pid)) { pick = mine && mine.pid === y.pid ? mine : y; break; } }
+    if (!pick) return null;   /* not this sender's thread: nothing about it is said here (the job-note path answers "not one of your jobs") */
+    tk = x; ck = pick.ck; break;
+  }
   if (tk) {
-    code = tk.code; const x = st.codes[code];
-    let ok = x.phone === ph && open(x, t);
-    if (!ok && open(x, t) && email) { try { const pp = await _D.people(), pr = await _D.projects(); ok = assigned(pr.find(p => p && s(p.id) === x.pid), email, pp && pp.users); } catch (e) { ok = false; } }
-    if (!ok) { await say('GrayCo: ' + code + ' is not an open portal code for you (codes last 14 days) — nothing was sent. Answer in the CRM instead.'); return { handled: true, staff: email, portal: 'refused', code }; }
+    code = tk.code;
+    if (!ck) {   /* the random code */
+      const x = entries(st, code)[0]; ck = x.ck;
+      let ok = x.phone === ph && open(x, t);
+      if (!ok && open(x, t) && email) ok = await isAssigned(x.pid);
+      if (!ok) { await say('GrayCo: ' + code + ' is not an open portal code for you (codes last 14 days) — nothing was sent. Answer in the CRM instead.'); return { handled: true, staff: email, portal: 'refused', code }; }
+    }
     text = answerOf(body, tk);
   } else {
     if (!o.noCode) return null;
-    if (tokens(body).some(x => x.at === s(body).search(/\S/))) return null;   /* it starts with some other code (a lead code …): not ours */
-    const mine = Object.keys(st.codes).map(c => st.codes[c]).filter(x => x.phone === ph && open(x, t) && x.last && t - Date.parse(x.last) <= NOCODE_MS)
+    if (tokens(body).some(x => x.at === s(body).search(/\S/))) return null;   /* it starts with some other code (a lead code, a job PO …): not ours */
+    const mine = Object.keys(st.codes).map(c => Object.assign({ ck: c }, st.codes[c])).filter(x => x.phone === ph && open(x, t) && x.last && t - Date.parse(x.last) <= NOCODE_MS)
       .sort((a, b) => Date.parse(b.last) - Date.parse(a.last));
-    const pids = mine.map(x => x.pid).filter((p, i, a) => a.indexOf(p) === i);
-    if (!pids.length) return null;
-    if (pids.length > 1) { await say('GrayCo: ' + WHICH + mine[0].code + ' your message (' + mine.slice(0, 4).map(x => x.code + ' ' + clip(x.job, 22)).join(', ') + '). Nothing was sent.'); return { handled: true, staff: email, portal: 'which' }; }
-    code = mine[0].code; text = s(body);
+    const one = mine.filter((x, i) => mine.findIndex(y => y.pid === x.pid) === i);
+    if (!one.length) return null;
+    if (one.length > 1) { await say('GrayCo: ' + WHICH + one[0].code + ' your message (' + one.slice(0, 4).map(x => x.code + ' ' + clip(x.job, 22)).join(', ') + '). Nothing was sent.'); return { handled: true, staff: email, portal: 'which' }; }
+    code = one[0].code; ck = one[0].ck; text = s(body);
   }
   if (!text) { await say('GrayCo: add your answer after the code, e.g. ' + code + ' your message. Nothing was sent.'); return { handled: true, staff: email, portal: 'empty', code }; }
-  const x = st.codes[code];
-  let users = []; try { users = arr((await _D.people()).users); } catch (e) {}
+  const x = st.codes[ck];
+  try { if (!users) users = arr((await _D.people()).users); } catch (e) { users = []; }
   const u = users.find(y => low(y.email) === email), author = s(u && u.name).replace(/\s+[—–-]+\s+\d+\s+jobs?\b.*$/, '') || s(who.name) || 'GrayCo';
   let id = null; try { id = await _D.post(x.pid, author, text.slice(0, 4000)); } catch (e) { id = null; }
   if (!id) { await say('GrayCo: that answer could not be posted in the portal — nothing was sent. Try again or answer in the CRM.'); return { handled: true, staff: email, portal: 'failed', code, pid: x.pid }; }
-  await _D.kvCas(v => { const st2 = loadState(v); const c = st2.codes[code]; if (c) { c.replied = at; c.repliedBy = email; } return st2; }).catch(() => {});
+  await _D.kvCas(v => { const st2 = loadState(v); const c = st2.codes[ck]; if (c) { c.replied = at; c.repliedBy = email; } return st2; }).catch(() => {});
+  try { await answered(x.pid, 'answered by text (' + (author || email) + ')'); } catch (e) {}   /* PORTALTEXT2: the escalation stops (msgInsert does it too) */
   await say('GrayCo: ✓ Sent to ' + clip(s(x.cust) || 'the customer', 30) + ' in the portal');
   return { handled: true, staff: email, portal: 'posted', pid: x.pid, code, msg: id };
 }
 
-module.exports = { KEY, BUNDLE_MS, CODE_MS, NOCODE_MS, CODE_RE, WHICH, _D, queue, flush, inbound, claims, tokens, answerOf, assigned, textOne, textBundle, loadState };
+module.exports = { PO_RE, STEP_MS, tick, answered, officeOf, KEY, BUNDLE_MS, CODE_MS, NOCODE_MS, CODE_RE, WHICH, _D, queue, flush, inbound, claims, tokens, answerOf, assigned, textOne, textBundle, loadState };

@@ -40,8 +40,7 @@ const _D = {
   text: function(o){ return require('./smsalert.js').notify(o); },
   stateCas: function(f){ return require('../bid-inbox.js')._lib.kvCas(STATE, f); },
   /* patch PORTALTEXT: a customer's portal message → the coded text (_lib/portaltext.js) instead of the plain staff text alert */
-  portalText: function(o){ return require('./portaltext.js').queue(o); },
-  owners: async function(){ return require('./smsalert.js').loadOwners(); }   /* Owner 1 / Owner 2 by role (_lib/owners.js), never the office mailbox */
+  portalText: function(o){ return require('./portaltext.js').queue(o); }
 };
 
 /* ── people (the same rules as the page's patch JOBMENTION) ── */
@@ -89,6 +88,24 @@ function fallback(p, staff){
   if (ee || (en && !/^office$/i.test(en))) { const u = (ee && staff.filter(function(x){ return low(x.email) === ee; })[0]) || (en ? userBy(staff, en) : null); if (u) return { list: [{ email: low(u.email), name: clean(u.name) }], why: 'estimator' }; }
   return { list: staff.filter(isOwner).map(function(u){ return { email: low(u.email), name: clean(u.name) }; }), why: 'owner' };
 }
+/* patch PORTALTEXT2: a customer's portal message → the job's PM AND estimator(s), by assignment only (nobody → [] : the escalation's
+   office step comes at once, _lib/portaltext.js) */
+function assignedTo(p, staff){
+  const out = [], add = function(u, why){ if (!u) return; const e = low(u.email); if (!e || out.some(function(x){ return x.email === e; })) return; out.push({ email: e, name: clean(u.name), why: why }); };
+  const byE = function(e){ e = low(e); return e ? staff.filter(function(x){ return low(x.email) === e; })[0] || null : null; };
+  const byV = function(v){ if (v && typeof v === 'object') return byE(v.email) || (clean(v.name) && !/^office$/i.test(clean(v.name)) ? userBy(staff, v.name) : null); const n = clean(v); return !n || /^office$/i.test(n) ? null : (/@/.test(n) ? byE(n) : userBy(staff, n)); };
+  if (!p) return out;
+  add(byV(p.pm) || byE(p.pmEmail || p.projectManagerEmail), 'pm');
+  add(byE(p.estimatorEmail) || byV(p.estimator || p.estimatorName), 'estimator');
+  (Array.isArray(p.estimators) ? p.estimators : []).forEach(function(x){ add(byV(x), 'estimator'); });
+  return out;
+}
+/* patch PORTALPO: the job's PO as staff see it (letter + 3–4 digits) when exactly one live job has it ('' → the random code) */
+function poOf(p, projects){
+  const po = s(p && (p.autoPO || p.po || p.poNumber)).toUpperCase(); if (!/^[A-Z]\d{3,4}$/.test(po)) return '';
+  const live = arr(projects).filter(function(x){ return x && x.id && x.deleted !== true && !x.archived && !x.tombstoned && [x.autoPO, x.po, x.poNumber].some(function(v){ return s(v).toUpperCase() === po; }); });
+  return live.length === 1 && s(live[0].id) === s(p.id) ? po : '';
+}
 /* pure: who this message tells → { list: [{ email, name, why }], why } (sender out) */
 function recipients(b, data, sender){
   const staff = staffOf(data.users), me = low(sender && sender.email);
@@ -121,8 +138,8 @@ async function run(who, b){
   const sname = first(clean(su && su.name) || sender.name || sender.email.split('@')[0]) || 'Someone';
   const portal = b.portal && typeof b.portal === 'object' ? b.portal : null;   /* patch PORTALTEXT: a customer's portal message */
   /* PORTALTEXT: by job assignment only (a customer's "@…" picks nobody): PM → estimator → the Owners by role */
-  const R = portal ? (function(){ const f = fallback(project(data, pid), staffOf(data.users)); return { list: f.list.map(function(x){ return Object.assign(x, { why: f.why }); }), why: f.why }; })() : recipients({ pid: pid, text: msg, tags: b.tags }, data, sender);
-  if (portal && R.why === 'owner') { try { const ow = arr(await _D.owners()); if (ow.length) R.list = ow.map(function(x){ return { email: low(x.email), name: s(x.name), why: 'owner' }; }); } catch (e) {} }
+  /* PORTALTEXT2: PM + estimator(s); nobody assigned → nobody at once (the office in the CRM, then the Owners — _lib/portaltext.js) */
+  const R = portal ? (function(){ const l = assignedTo(project(data, pid), staffOf(data.users)); return { list: l, why: l.length ? 'assigned' : 'none' }; })() : recipients({ pid: pid, text: msg, tags: b.tags }, data, sender);
   const out = { ok: true, why: R.why, to: [], skipped: { notStaff: [], sender: false } };
   let want = R.list.filter(function(x){ if (staffEmail(x.email)) return true; out.skipped.notStaff.push(x.name || x.email); return false; });
   const nameOf = {}; want.forEach(function(x){ nameOf[x.email] = x.name; });
@@ -140,11 +157,12 @@ async function run(who, b){
     }
   } catch (e) {}
   emails = emails.filter(function(e, i, a){ return e && e !== sender.email && a.indexOf(e) === i; });
-  if (!emails.length) return out;
-  /* PORTALTEXT: the coded text — its own bundling (~2 min) and quiet-hours hold, so not behind the 5-minute push throttle */
+  /* PORTALTEXT: the coded text — its own bundling (~2 min) and quiet-hours hold, so not behind the 5-minute push throttle;
+     PORTALTEXT2: always called (it starts the thread's escalation clock, also when nobody is assigned) */
   let ptx = null;
-  if (portal) { try { ptx = await _D.portalText({ pid: pid, msgId: msgId, text: s(portal.text) || msg, customer: s(portal.customer), job: jobLabel(project(data, pid), pid), to: emails.map(function(e){ return { email: e, name: nameOf[e] || e }; }) }); } catch (e) { ptx = { ok: false, error: s(e && e.message) }; }
+  if (portal) { try { ptx = await _D.portalText({ pid: pid, msgId: msgId, text: s(portal.text) || msg, customer: s(portal.customer), job: jobLabel(project(data, pid), pid), po: poOf(project(data, pid), data.projects), noAssign: !R.list.length, to: emails.map(function(e){ return { email: e, name: nameOf[e] || e }; }) }); } catch (e) { ptx = { ok: false, error: s(e && e.message) }; }
     out.portalText = ptx; }
+  if (!emails.length) return out;
   /* throttle: one per person per job thread per 5 minutes; a message id is never notified twice */
   const go = [], thr = [], more = {};
   try {
@@ -195,4 +213,4 @@ async function run(who, b){
   go.forEach(function(e){ const r = res[e]; if (!r.pushed && !r.texted && !r.held) r.noPhone = true; out.to.push(r); });
   return out;
 }
-module.exports = { STATE, THROTTLE_MS, _D, recipients, mentions, jobLabel, textBody, run, isOffice, isOwner };
+module.exports = { poOf, assignedTo, STATE, THROTTLE_MS, _D, recipients, mentions, jobLabel, textBody, run, isOffice, isOwner };
