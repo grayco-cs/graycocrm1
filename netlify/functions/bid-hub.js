@@ -864,6 +864,16 @@ async function sweep(who){
    approved sub when the job is public); an e-mail about it always waits on ✅ Approvals and is held in ⏸ Data-entry mode. */
 const sinceIso = () => nowIso();
 function logTo(job, who, what){ job.log = arr(job.log).concat([{ at: sinceIso(), by: s(who && (who.name || who.email)) || 'staff', what: s(what).slice(0, 300) }]).slice(-300); }
+/* EVE1208 (owner's Leads, 2x POST bid-hub 404): ?lead=crm:<id> named the Lead Inbox-style id (jobIdFor), but a CRM lead put on the bid portal
+   (op postjob) has its own id and crmLeadId — so the lead drawer's ✉️ Invite / 📂 Manage carried a job that does not exist. The lead's real job:
+   crm:<id> → crmLeadId; an inbox id → leadId / leadInbox.id; open before archived, newest first. None → the page says "not a bid job yet". */
+async function leadJob(lead){
+  lead = s(lead); if (!lead) return null;
+  const crm = /^crm:/.test(lead) ? lead.slice(4) : '';
+  const all = (await SP.listRows([SP.eq('collection', 'jobs')])).map(r => r.data || {});
+  return all.filter(j => j && s(j.id) && (crm ? s(j.crmLeadId) === crm : (s(j.leadId) === lead || s(j.leadInbox && j.leadInbox.id) === lead)))
+    .sort((x, y) => (GONE.test(s(x.status)) - GONE.test(s(y.status))) || s(y.updatedAt).localeCompare(s(x.updatedAt)))[0] || null;
+}
 async function jobRow(jobId){ const r = s(jobId) && await SP.getRow('jobs', s(jobId)); return r && r.data ? Object.assign({}, r.data) : null; }
 async function saveJob(job, who){ job.updatedAt = nowIso(); await SP.upsertRows([SP.rowFor('jobs', job)], s(who && who.email) || 'bid-hub'); }
 
@@ -1424,9 +1434,10 @@ exports.handler = async function(event){
       }
       if (q.jobs) return J(200, { ok: true, jobs: await jobsList(), me: { email: who.email, admin: who.admin, estimator: who.estimator, office: who.office, canInvite: who.canInvite, canPublic: who.canPublic } }, C);
       if (q.subbids || q.lead) {
-        const jobId = s(q.subbids) || L.portalApi().jobIdFor({ id: s(q.lead) });
-        const jr = await jobRow(jobId).catch(() => null);
-        return J(200, { ok: true, jobId, bids: await subBids(jobId), sent: await sentScope(jobId), scopeReview: (jr && jr.scopeReview) || {}, scopeAsks: arr(jr && jr.scopeAsks).slice(-100) }, C);   /* patch BIDSCOPE: + the scope GrayCo sent · patch SUBSIMPLE: + reviewed lines, asks */
+        let jobId = s(q.subbids) || L.portalApi().jobIdFor({ id: s(q.lead) });
+        let jr = await jobRow(jobId).catch(() => null);
+        if (!jr && !s(q.subbids)) { const hit = await leadJob(s(q.lead)).catch(() => null); if (hit) { jobId = s(hit.id); jr = hit; } }   /* EVE1208: the lead's REAL bid job */
+        return J(200, { ok: true, jobId, job: !!jr, bids: await subBids(jobId), sent: await sentScope(jobId), scopeReview: (jr && jr.scopeReview) || {}, scopeAsks: arr(jr && jr.scopeAsks).slice(-100) }, C);   /* patch BIDSCOPE: + the scope GrayCo sent · patch SUBSIMPLE: + reviewed lines, asks · EVE1208: job = is it a bid job yet */
       }
       if (q.portalcheck) { if (!who.admin && !who.estimator) return J(403, { error: 'Only an Owner or an estimator sees this.' }, C); return J(200, await portalCheck(), C); }   /* patch BIDFORM: 🔒 Portal check (read only) */
       if (q.posted) { const r = await postedView(who, s(q.posted)); return r.code ? J(r.code, { error: r.error }, C) : J(200, r, C); }   /* patch BIDPOST */

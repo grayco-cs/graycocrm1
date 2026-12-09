@@ -24,17 +24,21 @@ const PREFIX = 'gc_bootrep_';
 function s(v){ return v == null ? '' : String(v); }
 function hdr(event, name){ const h = (event && event.headers) || {}; const k = Object.keys(h).find(x => x.toLowerCase() === name); return k ? s(h[k]) : ''; }
 function origins(){ return (process.env.SITE_ORIGIN || GC_DEFAULT_ORIGINS).split(',').map(x => x.trim().replace(/\/$/, '')).filter(Boolean); }
+/* EVE1208 (an estimator's PC: bootwatch 403): the CRM's own two addresses always count, whatever SITE_ORIGIN lists (a SITE_ORIGIN with only
+   one of them refused the other), and so does any https address of grayco-cs.com (www., a new CRM name) */
+function crmOrigins(){ return origins().concat(GC_DEFAULT_ORIGINS.split(',')).map(x => x.trim().replace(/\/$/, '')).filter(Boolean); }
 function cors(event){
   const allowed = origins(), o = hdr(event, 'origin').replace(/\/$/, '');
-  return { 'Access-Control-Allow-Origin': allowed.indexOf(o) > -1 ? o : allowed[0], 'Vary': 'Origin', 'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+  return { 'Access-Control-Allow-Origin': allowed.indexOf(o) > -1 || (o && o !== 'null' && originOk(event)) ? o : allowed[0], 'Vary': 'Origin', 'Access-Control-Allow-Headers': 'Content-Type, Authorization',
     'Access-Control-Allow-Methods': 'POST, OPTIONS', 'Content-Type': 'application/json', 'Cache-Control': 'no-store' };
 }
 /* a browser call must come from the CRM's own site (or a deploy preview of it); a call with no Origin (a tool) is allowed */
 function originOk(event){
   const o = hdr(event, 'origin').replace(/\/$/, '');
   if (!o || o === 'null') return true;
-  if (origins().indexOf(o) > -1) return true;
+  if (crmOrigins().indexOf(o) > -1) return true;
   if (/^https:\/\/[a-z0-9-]+--graycocrm1\.netlify\.app$/i.test(o)) return true;
+  if (/^https:\/\/([a-z0-9-]+\.)*grayco-cs\.com$/i.test(o)) return true;   /* EVE1208 */
   for (const k of ['URL', 'DEPLOY_URL', 'DEPLOY_PRIME_URL']) { const u = s(process.env[k]).replace(/\/$/, ''); if (u && u === o) return true; }
   return false;
 }
@@ -100,6 +104,16 @@ async function signedEmail(event){
   } catch (e) { return ''; }
 }
 
+/* EVE1208: a signed-in member of staff (active gc_staff row) — '' for anyone else */
+async function staffEmail(event){
+  const e = await signedEmail(event); if (!e || !svcKey()) return '';
+  try {
+    const r = await fetch(sbUrl() + '/rest/v1/gc_staff?select=email,active&email=eq.' + encodeURIComponent(e), { headers: svcHeaders() });
+    if (!r.ok) return '';
+    const rows = await r.json(); const row = Array.isArray(rows) && rows[0];
+    return row && row.active !== false ? e : '';
+  } catch (x) { return ''; }
+}
 async function kvGet(key){
   const r = await fetch(sbUrl() + '/rest/v1/gc_kv?select=value,updated_at&key=eq.' + encodeURIComponent(key), { headers: svcHeaders() });
   if (!r.ok) throw new Error('gc_kv read answered ' + r.status);
@@ -128,7 +142,9 @@ exports.handler = async function(event){
   const J = (code, body) => ({ statusCode: code, headers, body: JSON.stringify(body) });
   if (event.httpMethod === 'OPTIONS') return { statusCode: 200, headers, body: '' };
   if (event.httpMethod !== 'POST') return J(405, { error: 'POST only' });
-  if (!originOk(event)) return J(403, { error: 'Not from the CRM' });
+  /* EVE1208: an address not on the list still lands when the call carries a signed-in STAFF member's token (checked with Supabase + gc_staff) */
+  let preEmail = null;
+  if (!originOk(event)) { preEmail = await staffEmail(event); if (!preEmail) return J(403, { error: 'Not from the CRM' }); }
   let raw = s(event.body);
   if (event.isBase64Encoded) { if (raw.length > MAX_BYTES * 1.4) return J(413, { error: 'Too big' }); try { raw = Buffer.from(raw, 'base64').toString('utf8'); } catch (e) { return J(400, { error: 'Bad body' }); } }
   if (Buffer.byteLength(raw, 'utf8') > MAX_BYTES) return J(413, { error: 'Too big (8 KB at most)' });
@@ -162,7 +178,7 @@ exports.handler = async function(event){
   if (!cur) {
     try { if (await recentDevices() >= NEW_DEV_MAX) return J(429, { error: 'Too many devices today' }); } catch (e) {}
   }
-  const email = await signedEmail(event);
+  const email = preEmail || await signedEmail(event);
 
   const boots = (cur && Array.isArray(cur.boots) ? cur.boots : []).filter(x => x && x.id);
   [prevBoot, boot].forEach(b => {
@@ -185,4 +201,4 @@ exports.handler = async function(event){
   if (MEM.size > 5000) MEM.clear();
   return J(200, { ok: true });
 };
-exports._test = { cleanBoot, scrub, originOk, MEM, LIMITS: { MAX_BYTES, KEEP, MIN_GAP, SAME_GAP, SAME_MAX, DAY_MAX, NEW_DEV_MAX } };
+exports._test = { cleanBoot, scrub, originOk, staffEmail, MEM, LIMITS: { MAX_BYTES, KEEP, MIN_GAP, SAME_GAP, SAME_MAX, DAY_MAX, NEW_DEV_MAX } };

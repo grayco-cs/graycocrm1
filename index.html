@@ -5350,13 +5350,18 @@ function pushTokenToClients(){
   var t = S && S.access_token;
   clients.forEach(function(c){ try { if (c && c.realtime && c.realtime.setAuth) c.realtime.setAuth(t || ANON); } catch (e) {} });
 }
-function authPost(path, body, token){
+function authPost(path, body, token, cap){
   var h = { apikey: ANON, 'Content-Type': 'application/json' };
   if (token) h.Authorization = 'Bearer ' + token;
-  return nativeFetch(SB_URL + '/auth/v1/' + path, { method: 'POST', headers: h, body: JSON.stringify(body || {}) })
-    .then(function(r){ return r.text().then(function(t){ var j = null; try { j = JSON.parse(t); } catch (e) {} return { ok: r.ok, status: r.status, json: j || {} }; }); },
-          function(){ return { ok: false, status: 0, net: true, json: {} }; });
+  /* EVE1208 cap */ /* cap (ms): a request still unanswered then is given up (an iPhone waking the app can leave one hanging for good) */
+  var o = { method: 'POST', headers: h, body: JSON.stringify(body || {}) }, ac = null, tm = null;
+  if (cap > 0 && typeof AbortController === 'function') { ac = new AbortController(); o.signal = ac.signal; tm = nST(function(){ try { ac.abort(); } catch (e) {} }, cap); }
+  var end = function(){ if (tm) { nCT(tm); tm = null; } };
+  var net = function(){ end(); return { ok: false, status: 0, net: true, timeout: !!(ac && ac.signal.aborted), json: {} }; };
+  return nativeFetch(SB_URL + '/auth/v1/' + path, o)
+    .then(function(r){ return r.text().then(function(t){ end(); var j = null; try { j = JSON.parse(t); } catch (e) {} return { ok: r.ok, status: r.status, json: j || {} }; }, net); }, net);
 }
+var RENEW_CAP = 6000;   /* EVE1208 cap: the sign-in renewal's hard limit per try */
 
 var refreshing = null, refreshTimer = null;
 function scheduleRefresh(){
@@ -5375,7 +5380,9 @@ function refresh(){
         S = disk; pushTokenToClients(); scheduleRefresh(); if (mode !== 'online') setMode('online'); return true;
       }
       if (!S) return false;
-      var r = await authPost('token?grant_type=refresh_token', { refresh_token: S.refresh_token });
+      var r = await authPost('token?grant_type=refresh_token', { refresh_token: S.refresh_token }, null, RENEW_CAP);   /* EVE1208 cap */
+      if (r.timeout && S) r = await authPost('token?grant_type=refresh_token', { refresh_token: S.refresh_token }, null, RENEW_CAP);   /* one more try, a fresh request */
+      if (!S) return false;
       if (r.ok && r.json.access_token) {
         S = fromAuth(r.json, S); store(S); pushTokenToClients(); scheduleRefresh();
         if (needsChange()) { if (!pwBox) showMustChange(null, ''); }   /* patch PWRESET */
@@ -5945,6 +5952,11 @@ window.addEventListener('storage', function(e){
   }
 });
 
+/* EVE1208 cap: working from this computer's copy after a renewal that did not answer → renewed again at once when the connection is back
+   or the app comes back to the front (events only; the 60 s retry stays as it was) */
+function renewAgain(){ try { if (S && mode === 'offline' && !refreshing && navigator.onLine !== false && document.visibilityState !== 'hidden') { if (refreshTimer) { nCT(refreshTimer); refreshTimer = null; } refresh(); } } catch (e) {} }
+window.addEventListener('online', renewAgain);
+document.addEventListener('visibilitychange', renewAgain);
 /* ── 4. idle sign-out, never over unsaved words ────────────────────────── */
 var lastWrite = 0;
 function touch(force){
@@ -176851,7 +176863,14 @@ var H = 3600e3, ESC_MS = 24 * H;
 /* ── the data ─────────────────────────────────────────────────────────────── */
 function crm(){ return W._crm || {}; }
 function projects(){ return arr(crm().projects); }
-function proj(pid){ pid = s(pid); if (!pid) return null; return projects().filter(function(p){ return p && s(p.id) === pid; })[0] || null; }
+/* EVE1208 apx */ /* the job by id: an index made once per jobs list (rebuilt when the list or its length changes); a hit is checked against
+   the list itself, so a job replaced in place is never answered stale — the same first match as before */
+var PIX = { a: null, n: -1, m: null };
+function proj(pid){ pid = s(pid); if (!pid) return null; var a = projects();
+  if (PIX.a !== a || PIX.n !== a.length) { var m = Object.create(null); for (var i = 0; i < a.length; i++) { var k = a[i] && s(a[i].id); if (k && !(k in m)) m[k] = i; } PIX = { a: a, n: a.length, m: m }; }
+  var j = PIX.m[pid]; if (j !== undefined && a[j] && s(a[j].id) === pid) return a[j];
+  if (j !== undefined) PIX.a = null;   /* changed in place: made again next time */
+  return a.filter(function(p){ return p && s(p.id) === pid; })[0] || null; }
 function jobLine(p, fallback){
   if (!p) return s(fallback);
   if (W._gcJobLabel) return W._gcJobLabel(p);
@@ -189630,6 +189649,11 @@ function onClick(ev){
   }
   if (a === 'bids') return openBids(job);
   if (a === 'lbids') return openBids(job, t.getAttribute('data-lead'));
+  if (a === 'invite' && !job) {   /* EVE1208 lead: not a bid job yet — 📢 Put on bid portal (the subs ticked there are invited when it posts) */
+    var lo0 = ''; try { lo0 = s(W._gcLeadsHub && W._gcLeadsHub.ui && W._gcLeadsHub.ui().open); } catch (e) {}
+    if (lo0 && W._gcBidPost && W._gcBidPost.open) { W._gcBidPost.open({ leadId: lo0 }); toast('Not on the bid portal yet — 📢 put it on here and tick the subs to invite (they are invited when it posts)'); return; }
+    return toast('Put it on the bid portal first (📢 Put on bid portal), then invite.', true);
+  }
   if (a === 'invite') { if (!BP.jobs) BP.jobs = []; if (!arr(BP.jobs).some(function(j){ return j.id === job; }) && t.getAttribute('data-title')) BP.jobs.push({ id: job, title: t.getAttribute('data-title'), visibility: '' }); return openInvite(job); }
   if (a === 'public' || a === 'private') return setVis(job, a);
   if (a === 'togvis') return setVis(job, t.getAttribute('data-to'), true);   /* patch PLANREQ-A */
@@ -189702,7 +189726,7 @@ function drawerTick(){
     fn('bid-hub?lead=' + encodeURIComponent(key)).then(function(r){
       var list = arr(r.bids);
       LSB.html = '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b>📨 Sub bids (' + list.length + ')</b><span class="mut">✉️ bids@ · 🏗 bid portal · 🔨 sub portal</span>'
-        + (canInvite() ? '<button type="button" class="b" data-sys="manage" data-job="' + esc(r.jobId) + '">📂 Manage</button><button type="button" class="b" data-sys="invite" data-job="' + esc(r.jobId) + '" data-title="' + esc(k.title) + '">✉️ Invite subs</button>' : '')
+        + (canInvite() ? (r.job === false ? '' : '<button type="button" class="b" data-sys="manage" data-job="' + esc(r.jobId) + '">📂 Manage</button>') + '<button type="button" class="b" data-sys="invite" data-job="' + esc(r.job === false ? '' : r.jobId) + '" data-title="' + esc(k.title) + '">✉️ Invite subs</button>' : '')   /* EVE1208 lead: not a bid job yet → no job id (no call that can only 404) */
         + '<button type="button" class="b" data-sys="lbids" data-job="' + esc(r.jobId) + '" data-lead="' + esc(key) + '">Compare by trade</button></div>' + bidsTable(list, r.jobId);
       LSB.at = Date.now();
     }, function(e){ LSB.html = '<div class="mut">📨 Sub bids: ' + esc(e.message) + '</div>'; })
