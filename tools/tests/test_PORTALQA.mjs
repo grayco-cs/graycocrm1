@@ -472,8 +472,11 @@ async function partB(){
     await A.ev(() => window._setView('projects'));
     await until(() => document.querySelectorAll('[data-gc-ca]').length >= 2, null, 20000);
     await A.ev(() => { const b = [...document.querySelectorAll('button')].find(x => /^All\b/.test(x.textContent.trim()) && x.offsetParent); if (b) b.click(); });
-    const cell = await until(() => { const c = document.querySelector('[data-gc-ca="PQA1"]'); return c && /\$14,250\.00/.test(c.innerText) ? { t: c.innerText.replace(/\s+/g, ' '), col: getComputedStyle(c.querySelector('b,strong,span') || c).color } : null; }, null, 30000);
-    ok(cell && /📄 from/.test(cell.t), 'B1 Projects list: Contract $14,250.00 "📄 from" the signed paper (CAREADER\'s green contract)', cell);
+    const cell = await until(() => { const c = document.querySelector('[data-gc-ca="PQA1"]'); const v = c && c.querySelector('[data-gc-ca-v="1"]'); return c && v && /\$14,250\.00/.test(c.innerText) ? { t: c.innerText.replace(/\s+/g, ' '), title: v.getAttribute('title') || '', open: v.getAttribute('data-gc-ca-open') } : null; }, null, 30000);
+    await A.ev(() => { const v = document.querySelector('[data-gc-ca="PQA1"] [data-gc-ca-v="1"]'); if (v) v.click(); });
+    const vw = await until(() => { const v = document.getElementById('gc-viewer'); return v ? v.innerText.slice(0, 80) : null; }, null, 15000);
+    await A.ev(() => { const b = document.querySelector('#gc-viewer [data-gv="back"]'); if (b) b.click(); });
+    ok(cell && !/📄 from/.test(cell.t) && !!vw, 'B1 Projects list: Contract $14,250.00 — no "from" line (patch PROJCLEAN); a tap opens the signed paper in the document viewer', { cell, vw });
     const todo = W.get('gc_office_tasks') || [];
     ok(todo.some(t => /^✍️ Quinn Sample signed the estimate/.test(t.label) && !t.done) && JSON.stringify(H.cget('gc_office_tasks') || []).includes('Quinn Sample signed'), 'B1 the office To-Do "✍️ Quinn Sample signed the estimate …" is in the CRM\'s cloud', todo.map(t => t.label));
 

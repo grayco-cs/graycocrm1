@@ -102,7 +102,7 @@ function jobMoney(d, p){
   const client = inv.filter(isClientInv), subs = inv.filter(isSubInv);
   const exp = d.expenses.filter(r => pidOf(r) === pid && !/denied|rejected|void/.test(low(r.status)));
   const cos = d.cos.filter(c => pidOf(c) === pid);
-  const contract = num(p.contract), coApprovedAmt = cos.filter(coApproved).reduce((t, c) => t + coAmt(c), 0);
+  const contract = require('./contract-rule.js').acctContract(p) /* patch PROJCLEAN: an estimate is not a contract */, coApprovedAmt = cos.filter(coApproved).reduce((t, c) => t + coAmt(c), 0);
   const invoiced = client.reduce((t, r) => t + invAmt(r), 0), open = client.reduce((t, r) => t + invBal(r), 0);
   const costs = exp.reduce((t, r) => t + num(r.amt != null ? r.amt : r.amount), 0) + subs.reduce((t, r) => t + invAmt(r), 0);
   const value = contract + coApprovedAmt;
@@ -181,7 +181,7 @@ T.money_by_period = function(d, a){
     } else if (isSubInv(r)) { const di = invDate(r); if (inRange(di, from, to)) g(keyFor(di, pidOf(r), '')).costs += invAmt(r); }
   });
   d.expenses.forEach(r => { const di = ymd(r.date); if (inRange(di, from, to) && !/denied|rejected|void/.test(low(r.status))) g(keyFor(di, pidOf(r), '')).costs += num(r.amt != null ? r.amt : r.amount); });
-  d.jobs.forEach(p => { const di = ymd(p.contractDate || p.signedDate || p.startDate); if (num(p.contract) > 0 && inRange(di, from, to) && !isBidding(p)) { const x = g(keyFor(di, s(p.id), p.client)); x.newContracts += num(p.contract); x.jobsSold++; } });
+  d.jobs.forEach(p => { const di = ymd(p.contractDate || p.signedDate || p.startDate); if (require('./contract-rule.js').acctContract(p) > 0 && inRange(di, from, to) && !isBidding(p)) { const x = g(keyFor(di, s(p.id), p.client)); x.newContracts += require('./contract-rule.js').acctContract(p) /* patch PROJCLEAN */; x.jobsSold++; } });
   const rows = Object.keys(groups).sort().map(k => { const x = groups[k]; return { group: k, invoiced: r2(x.invoiced), collected: r2(x.collected), costs: r2(x.costs), grossProfit: r2(x.invoiced - x.costs), marginPct: x.invoiced > 0 ? Math.round((x.invoiced - x.costs) / x.invoiced * 1000) / 10 : null, newContracts: r2(x.newContracts), jobsSold: x.jobsSold }; });
   const tot = rows.reduce((t, x) => { ['invoiced', 'collected', 'costs', 'newContracts', 'jobsSold'].forEach(k => { t[k] = r2((t[k] || 0) + x[k]); }); return t; }, {});
   tot.grossProfit = r2((tot.invoiced || 0) - (tot.costs || 0));

@@ -210,7 +210,8 @@ try {
   const k4 = await until(A, () => { const c = document.querySelector('[data-gc-ca="K4"]'); return c && /No total found/.test(c.innerText) ? c.innerText.replace(/\s+/g, ' ') : null; });   /* the server's turn comes on a later run (3 papers per run) */
   ok(k4 && /❓ No total found — enter it/.test(k4), 'K4 (no total in the words): "❓ No total found — enter it"', k4);
   const k5 = await until(A, () => { const p = window._crm.projects.find(x => x.id === 'K5'); return p && +p.contract === 33000 ? 1 : 0; });
-  ok(!!k5 && /from Sample K5 Contract SIGNED\.pdf/.test(await cellT(A, 'K5')), 'K5 (a scan the server read and checked): Contract $33,000.00 by itself, from the file', await cellT(A, 'K5'));
+  const k5t = await A.ev(() => { const v = document.querySelector('[data-gc-ca="K5"] [data-gc-ca-v="1"]'); return v ? v.getAttribute('title') || '' : null; });
+  ok(!!k5 && /Sample K5 Contract SIGNED\.pdf/.test(k5t) && !/from Sample K5/.test(await cellT(A, 'K5')), 'K5 (a scan the server read and checked): Contract $33,000.00 by itself, the file in its title (patch PROJCLEAN: no "from" line)', { cell: await cellT(A, 'K5'), title: k5t });
   const hover = await A.ev(() => [...document.querySelectorAll('[data-gc-ca-reason]')].every(e => e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden'));
   ok(hover, 'the reasons are on screen (not only a hover title)');
   ok(CRC.filter(x => x === 'DK3' || x === 'DK4').length <= 2 && new Set(CRC).size === CRC.length, 'each paper goes to the server once', CRC);

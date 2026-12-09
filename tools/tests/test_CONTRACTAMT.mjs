@@ -190,7 +190,7 @@ try {
   await sleep(2500);
   ok(Array.isArray(again) && again.length === 0 && JSON.stringify(cget('projects')) === projBefore, 'running it again changes nothing (no job written)', again);
   const g0 = JSON.stringify(GETS); await A.ev(() => window._gcCAmt.run()); ok(JSON.stringify(GETS) === g0, 'and fetches no file again (each paper read once, kept on the job)');
-  ok(await A.ev(() => window._gcAcctContract('O5') === 25000), '8 a past bidding job keeps the money it counted before (old P&L untouched: $25,000 as before)');
+  ok(await A.ev(() => window._gcAcctContract('O5') === 0 && +window._crm.projects.find(p => p.id === 'O5').contract === 25000), '8 a past bidding job: its $25,000 stays on file but is not counted — an estimate until active with a signed contract (patch PROJCLEAN, owner 12/9)');
 
   console.log('1/5. the Projects list (desktop)');
   await projectsList(A);
@@ -242,7 +242,7 @@ try {
   ok(L.jobPnl === 0, 'leak 7 (job P&L): the bidding job\'s typed $30,000 is not revenue', L);
   ok(L.cc && L.cc.estValue === 7777 && !('contract' in L.cc), 'leak 6 (CompanyCam info): an estimate total goes to the estimate, never the contract', L.cc);
   const healthWant = await A.ev(() => window._crm.projects.reduce((a, p) => a + window._gcAcctContract(p), 0));
-  ok(L.health != null && Number(L.health.replace(/,/g, '')) === healthWant && healthWant === 50000 + 123456 + 25000 + 50000 + 33000, 'leak 1 (data health revenue): the new bidding job\'s $30,000 and the cancelled $40,000 are out (the past job\'s $25,000 stays as before)', [L.health, healthWant]);
+  ok(L.health != null && Number(L.health.replace(/,/g, '')) === healthWant && healthWant === 50000 + 123456 + 50000 + 33000, 'leak 1 (data health revenue): the bidding jobs\' $30,000 and $25,000 (patch PROJCLEAN) and the cancelled $40,000 are out', [L.health, healthWant]);
   const SITES = [
     ['leak 2 (a person\'s contract total, PM cards)', 'patch CONTRACTAMT leak 2'], ['leak 3 (campaign revenue)', 'patch CONTRACTAMT leak 3'],
     ['leak 4 (lead platform revenue)', 'patch CONTRACTAMT leak 4'], ['leak 5 (payments page contract total)', 'patch CONTRACTAMT leak 5'],
@@ -344,8 +344,8 @@ try {
   const j3 = await until(P, () => { const p = window._crm.projects.find(x => x.id === 'J3'); return p && +p.contract === 75000 && p.status === 'active' ? 1 : 0; }, null, 60000);
   const s3 = await job(P, 'J3');
   ok(j3 && /Upload Contract - SIGNED/.test(s3.from) && s3.log.includes('signed'), '3 J3 turned green by itself, Contract $75,000.00 from the PDF, logged (who, when, which paper)', s3);
-  const c3 = await until(P, () => { const c = document.querySelector('[data-gc-ca="J3"]'); return c && /\$75,000\.00/.test(c.innerText) && /📄 from/.test(c.innerText) ? c.innerText.replace(/\s+/g, ' ') : null; });
-  ok(c3 && /📄 from Sample Upload Contract - SIGNED\.pdf/.test(c3), '3 iPhone Projects list: $75,000.00 "📄 from Sample Upload Contract - SIGNED.pdf"', c3);
+  const c3 = await until(P, () => { const c = document.querySelector('[data-gc-ca="J3"]'); const v = c && c.querySelector('[data-gc-ca-v="1"]'); return c && /\$75,000\.00/.test(c.innerText) && v && /Upload Contract/.test(v.getAttribute('title') || '') ? c.innerText.replace(/\s+/g, ' ') + ' | title: ' + v.getAttribute('title') : null; });   /* patch PROJCLEAN: the paper in the title, not on the list */
+  ok(c3 && /title: .*Sample Upload Contract - SIGNED\.pdf/.test(c3) && !/from Sample Upload/.test(c3.split(' | ')[0]), '3 iPhone Projects list: $75,000.00, "Sample Upload Contract - SIGNED.pdf" in its title (no "from" line — patch PROJCLEAN)', c3);
   ok(!(await P.ev(() => !!document.querySelector('[data-gc-ca-undo]'))), 'a PM sees no ↩ Undo (admin only)');
   const sw = await P.ev(() => document.documentElement.scrollWidth <= window.innerWidth + 1 || !!document.querySelector('[data-gc-ca]').closest('[style*="overflow"]'));
   ok(sw, 'iPhone width: the page does not scroll sideways (the list scrolls inside its own box)');
@@ -437,7 +437,8 @@ try {
   const b2r = await until(N2, () => { const b = window._gcCAmt.bf(); return b.started && !b.running && b.at ? b : null; }, null, 60000);
   ok(b2r && b2r.read === 0 && BFH.length >= 4 && JSON.stringify(BFH.map(h => GETS[h])) === g2, '12b the admin\'s first load runs the backfill by itself — every paper already read, nothing downloaded again', b2r);
   await sleep(2000);
-  ok(JSON.stringify(cget('projects').map(p => [p.id, p.contract, p.status])) === before, '12b and no job changed');
+  const after12 = cget('projects').map(p => [p.id, p.contract, p.status]), b12 = JSON.parse(before);
+  ok(JSON.stringify(after12) === before, '12b and no job changed', after12.filter((x, i) => JSON.stringify(x) !== JSON.stringify(b12[i])).concat(['was'], b12.filter((x, i) => JSON.stringify(x) !== JSON.stringify(after12[i]))));
 } catch (e) { fail++; console.log('  ✗ FAIL threw ' + (e && e.stack || e)); }
 
 for (const X of [A, P, N2]) if (X) {
