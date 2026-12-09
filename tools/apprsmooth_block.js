@@ -48,7 +48,8 @@ function el(tag, cls, t){ var e = D.createElement(tag); if (cls) e.className = c
 function escalated(x){
   if (!x || x.status !== 'waiting' || x.step !== 'admin') return false;
   if (x.escalated) return true;
-  var t = Date.parse(s(x.adminAt || x.stepAt || x.createdAt)); return !!t && Date.now() - t >= 24 * 3600e3;
+  var pa = (x.approvals || []).filter(function(a){ return a && a.step === 'pm'; }).slice(-1)[0];   /* patch APPRCLEAR: when it reached the admins (the server's clock) */
+  var t = Date.parse(s(x.adminSince || (pa && pa.at) || x.createdAt)); return !!t && Date.now() - t >= 24 * 3600e3;
 }
 var LEADK = /lead|applicant/;
 function leadName(x){
