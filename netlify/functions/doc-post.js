@@ -30,23 +30,26 @@ async function fileBuf(ref){
   const h = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(k) ? { apikey: k, Authorization: 'Bearer ' + k } : { apikey: k };
   try { const r = await fetch(url + '/storage/v1/object/crm-files/' + m[1] + '.' + m[2], { headers: h }); if (!r.ok) return null; return { buf: Buffer.from(await r.arrayBuffer()), ext: m[2] }; } catch (e) { return null; }
 }
-const TEXT_TOOL = { name: 'paper_text', description: 'The words printed on this construction paper.', input_schema: { type: 'object', properties: { text: { type: 'string', description: 'the printed words, in reading order, as plain text' } }, required: ['text'] } };
+const TEXT_TOOL = { name: 'paper_text', description: 'The words printed on this construction paper.', input_schema: { type: 'object', properties: { text: { type: 'string', description: 'the printed words, in reading order, as plain text' },
+  signature: { type: 'string', enum: ['yes', 'no', 'unclear'], description: 'is a HANDWRITTEN / drawn signature (ink) written on a signature line of this paper? yes = clearly a signature; no = the signature lines are blank (or there are none); unclear = you cannot tell. A printed or typed name is not a signature.' } }, required: ['text'] } };   /* + patch SIGNBOTH: signature */
 async function textOf(buf, ext, mime){
   const isPdf = ext === 'pdf' || /pdf/.test(s(mime));
   let t = isPdf ? require('./_lib/pdftext.js').text(buf, { maxChars: 20000 }) : '';
   let via = t ? 'pdf' : '';
+  let hand = '';   /* patch SIGNBOTH */
   const img = /^(jpe?g|png|webp|gif)$/.test(ext) || /^image\/(jpeg|png|webp|gif)$/.test(s(mime));
   if (!t && (isPdf || img)) {   /* a scan or a photo (an Office file is filed by its name and where it was posted from): the existing AI reader (the same key sub-doc-read.js uses) — off → nothing is guessed */
     try {
       const AI = require('./_lib/ai.js');
       if (AI.ready() && buf.length < 15 * 1048576) {
         const media = isPdf ? 'application/pdf' : (/png/.test(ext) ? 'image/png' : 'image/jpeg');
-        const r = await AI.ask({ tool: TEXT_TOOL, maxTokens: 3000, effort: 'low', timeoutMs: 25000, content: [{ type: isPdf ? 'document' : 'image', source: { type: 'base64', media_type: media, data: buf.toString('base64') } }, { type: 'text', text: 'Give the printed words of this paper exactly as printed (no guessing) with the paper_text tool.' }] });
+        const r = await AI.ask({ tool: TEXT_TOOL, maxTokens: 3000, effort: 'low', timeoutMs: 25000, content: [{ type: isPdf ? 'document' : 'image', source: { type: 'base64', media_type: media, data: buf.toString('base64') } }, { type: 'text', text: 'Give the printed words of this paper exactly as printed (no guessing) with the paper_text tool, and say whether a handwritten signature is written on a signature line (signature: yes / no / unclear).' }] });
         if (r.ok && r.out && s(r.out.text)) { t = s(r.out.text).slice(0, 20000); via = 'ai'; }
+        if (r.ok && r.out && /^(yes|no|unclear)$/.test(s(r.out.signature))) hand = s(r.out.signature);   /* patch SIGNBOTH: the ink signature the words cannot show */
       }
     } catch (e) {}
   }
-  return { text: t, via: via };
+  return { text: t, via: via, hand: hand };
 }
 /* one paper: its words → what it is, whose job, which sub — and (patch DOCFILL) what a contract / PO / signed proposal / change order states */
 async function readOne(it, b, data, getBuf){
@@ -58,7 +61,7 @@ async function readOne(it, b, data, getBuf){
   const M = DP.match(P, data, { pid: b.pid, subId: b.subId, text: tx.text + '\n' + s(it.name), audience: b.audience });
   let fill = null;
   try { if (M.audience !== 'sub') fill = DP.extract(tx.text, it.name, P); } catch (e) { fill = null; }   /* a sub's change order / work order is never the customer's contract */
-  return { ref: s(it.ref), name: clip(it.name, 140), ok: true, via: tx.via, read: { po: P.po, address: P.address, claim: P.claim, sub: P.names.sub, kind: P.kind, amount: P.amount, date: P.date, signed: P.signed, lien: P.lien, fill: fill, schedule: P.kind === 'schedule' ? DP.extractSchedule(tx.text, it.name) : undefined }, match: M };   /* patch SCHEDSYNC: read.schedule — the CRM's window._gcSchedFromDoc puts it on the job's schedule */
+  return { ref: s(it.ref), name: clip(it.name, 140), ok: true, via: tx.via, read: { po: P.po, address: P.address, claim: P.claim, sub: P.names.sub, kind: P.kind, amount: P.amount, date: P.date, signed: P.signed, handSig: tx.hand || '', lien: P.lien, fill: fill, schedule: P.kind === 'schedule' ? DP.extractSchedule(tx.text, it.name) : undefined }, match: M };   /* patch SCHEDSYNC: read.schedule — the CRM's window._gcSchedFromDoc puts it on the job's schedule */
 }
 exports.handler = async function(event){
   event = event || {};

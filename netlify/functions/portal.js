@@ -823,6 +823,9 @@ function gateExempt(p, key, rec){
      source 'portal-signature') is theirs already — never gated (the gate's rule: "Not gated: … the papers the customer signs").
      Before, it waited on ✅ Approvals as "Put in the customer portal" and was missing from the customer's Documents. */
   if (s(rec.source) === 'portal-signature' && s(rec.signRequestId) && rec.deleted !== true && rec.portalShare !== false) return true;
+  /* patch SIGNBOTH: the customer's HAND-SIGNED copy a PM posted in the job's documents (read as signed, or the PM said ✓ Yes) is theirs
+     the same way — in their Documents at once; "Hidden" (portalShare false), internal / sub papers and a ✕ on ✅ Approvals keep it out */
+  if (rec.portalShare === true && rec.internal !== true && rec.portalNever !== true && rec.hideFromCustomer !== true && !s(rec.subOnly) && require('./_lib/papersigned.js').isPaperCopy(rec)) { const g1 = GATE_LAST, e1 = g1 && g1.ok ? g1.map[key] : null; if (!(e1 && /rejected|recorded/.test(s(e1.st)))) return true; }
   const tag = low([rec.kind, rec.docType, rec.tmpl, rec.template, rec.genKind, rec.portalAuto].filter(function(v){ return typeof v === 'string'; }).join(' '));
   const isWa = /\bwork_auth\b/.test(tag) || /work[\s_-]*auth/i.test(s(rec.name) + ' ' + s(rec.cat));
   if (!isWa) return false;
@@ -3212,6 +3215,7 @@ function noticeItems(data, p){
   arr(data.projectDocs).filter(function(d){ return (insJ ? insDocShown(d, pid, shownEst) : docShown(d, pid, shownEst)) && gateAllows(null, p, gateKeyOf('d', d), d); }).forEach(function(d){   /* patch PORTALGATE */
     if (d.estimateId && shownEst[s(d.estimateId)]) return;               /* the estimate already counts */
     if (d.noNotice === true) return;                                       /* patch GDOCS */
+    if (s(d.signedVia) === 'paper') return;                                /* patch SIGNBOTH: the customer's own hand-signed copy — never announced */
     if (VP().visitReport(d)) return;                                       /* patch VISITPORTAL: portal content only — no "new in your portal" e-mail */
     if (/final invoice|\binvoice/i.test(s(d.name) + ' ' + s(d.cat)) && !/proposal/i.test(s(d.cat))) return;
     if (!(d.portalShare === true && /customer portal/i.test(s(d.cat))) && !NOTIFY_DOC.test(s(d.cat) + ' ' + s(d.name)) && !(insJ && insGroupOf(d))) return;
