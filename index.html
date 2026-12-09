@@ -152943,6 +152943,7 @@ function srcStored(out){
       else if (t.kind === 'job_contact') o.act = { l: '📇 Fill them in', f: function(){ call('_gcJobContactSheet'); } };   /* JOBCONTACT */
       else if (t.kind === 'sub_confirm') o.act = { l: '👷 Confirm them', f: function(){ call('_gcSubConfirmSheet'); } };   /* SUBCONFIRM */
       else if (t.kind === 'portal_signup_match' && t.signupId) o.act = { l: '🔗 Match to jobs…', f: function(){ call('_gcPortalSignupMatch', s(t.signupId)); } };   /* PORTALJOBS */
+      else if (t.kind === 'portal_wait' && t.pid) o.act = { l: '💬 Open thread', f: function(){ if (W._gcPortalEd && typeof W._gcPortalEd.open === 'function') { try { W._gcPortalEd.open(s(t.pid)); return; } catch (e) {} } if (!call('_navToJob', s(t.pid))) call('_gcOpenJobProfile', s(t.pid)); } };   /* patch PORTALTEXT2: a customer waiting 24h — the portal thread */
       else if (t.kind === 'scope_review') o.act = { l: '📋 Open the scope', f: function(){ call('_gcScopeReviewOpen', id); } };   /* SCOPEVER */
       else if (t.kind === 'paid_before') o.act = { l: '✓ Review & mark paid', f: function(){ call('_gcPaidBeforeSheet'); } };   /* PAIDBEFORE */
       else if (t.kind === 'lsa_check') o.act = { l: '🔎 Decide', f: function(){ call('_gcLsaDecide', id); } };   /* LSACHECK */
