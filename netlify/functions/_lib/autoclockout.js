@@ -51,6 +51,7 @@ function wall(t){
 }
 function addDays(ymd, n){ const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s(ymd)); if (!m) return ''; return new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]) + n * 864e5).toISOString().slice(0, 10); }
 function toMin(hm){ const m = /^(\d{1,2}):(\d{2})/.exec(s(hm)); return m ? (+m[1]) * 60 + (+m[2]) : NaN; }
+function roundUpHalf(min){ return Math.min(1439, (Math.floor(min / 30) + 1) * 30); }
 function hmOf(min){ min = Math.max(0, Math.min(1439, Math.round(min))); return pad(Math.floor(min / 60)) + ':' + pad(min % 60); }
 function ampm(hm){ const v = toMin(hm); if (!isFinite(v)) return s(hm); const h = Math.floor(v / 60), m = v % 60; return ((h % 12) || 12) + ':' + pad(m) + ' ' + (h < 12 ? 'AM' : 'PM'); }
 function dayLabel(ymd){ try { return new Date(ymd + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'short', month: 'numeric', day: 'numeric', timeZone: 'UTC' }); } catch (e) { return ymd; } }
@@ -171,7 +172,7 @@ function make(deps){
     if (last == null) return { skip: 'no-activity' };
     if (day === today && nowMin - last < D.idleMin) return { skip: 'active' };
     const inMin = toMin(e.actualIn || e.clockIn);
-    const out = Math.max(last, END_MIN, isFinite(inMin) ? inMin : 0);
+    const out = Math.max(roundUpHalf(last), isFinite(inMin) ? inMin : 0);   /* owner 12/9: last CRM activity rounded UP to the next half hour (4:10 → 4:30, 4:30 → 5:00) */
     return { out: hmOf(out), last: hmOf(last) };
   }
 
@@ -188,7 +189,7 @@ function make(deps){
         const id = 'autoout_' + r.date + '_' + s(r.id).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40);
         const task = { id: id, kind: 'auto_clockout', label: '⏱ You were clocked out automatically at ' + ampm(r.out) + ' — fix it if that\'s wrong',
           note: dayLabel(r.date) + ': you were still clocked in after 5 PM with no CRM activity for ' + (r.idleMin || DEF_IDLE) + ' minutes, so the time clock clocked you out at ' + ampm(r.out) +
-            (r.last && r.last !== r.out ? ' (your last CRM activity was ' + ampm(r.last) + '; an automatic clock-out is never before 5 PM)' : ' (your last CRM activity)') + '. If that is wrong, tell the office the right time — they fix it in 🕐 Timesheets.',
+            (r.last && r.last !== r.out ? ' (your last CRM activity was ' + ampm(r.last) + ', rounded up to the next half hour)' : '') + '. If that is wrong, tell the office the right time — they fix it in 🕐 Timesheets.',
           assignees: [r.email], assignee: r.name, forUser: r.email, personal: true, shared: false, due: today, addedBy: 'CRM (automatic)', addedAt: at, createdAt: at, updatedAt: at, done: false, entryId: r.id, entryDate: r.date };
         let okT = false; try { const x = await deps.todo(task); okT = !!(x && x.ok); } catch (e) {}
         if (!okT) continue;
@@ -267,4 +268,4 @@ function make(deps){
   return { run: run, load: load, decide: decide };
 }
 
-module.exports = { make: make, logKey: logKey, wall: wall, isHourly: isHourly, idleMinOf: idleMinOf, lastActMin: lastActMin, actKey: actKey, tcSlug: tcSlug, ampm: ampm, addDays: addDays, WHY: WHY, LOG_KEY: LOG_KEY, DEF_IDLE: DEF_IDLE };
+module.exports = { roundUpHalf: roundUpHalf, make: make, logKey: logKey, wall: wall, isHourly: isHourly, idleMinOf: idleMinOf, lastActMin: lastActMin, actKey: actKey, tcSlug: tcSlug, ampm: ampm, addDays: addDays, WHY: WHY, LOG_KEY: LOG_KEY, DEF_IDLE: DEF_IDLE };
