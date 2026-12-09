@@ -234,7 +234,7 @@ try {
   await S.fill('input[type=email]', OFFE); await S.fill('input[type=password]', 'Off-Pass-1111'); await S.press('input[type=password]', 'Enter');
   ok('F2 a turned-off account → "This account is turned off. Please call GrayCo" (not "do not match")', !!(await until(async () => /This account is turned off/.test(await body(S)), 10000)));
   await S.fill('input[type=email]', UNC); await S.fill('input[type=password]', 'Unc-Pass-1111'); await S.press('input[type=password]', 'Enter');
-  ok('F3 a sign-up not confirmed yet → "Check your e-mail to confirm it"', !!(await until(async () => /Check your e-mail to confirm/.test(await body(S)), 10000)));
+  ok('F3 a sign-up not confirmed yet → "Check your e-mail to confirm it"', !!(await until(async () => /Check your e-mail to confirm|Confirm your sign-up/.test(await body(S)), 10000)));   /* LATECODE renamed the wait screen "✉️ Confirm your sign-up" */
   await S.reload();
   ok('F4 … and after a reload the sign-in screen (the refused sign-in is not kept — no "Reconnecting…" forever)', !!(await S.waitForSelector('input[type=email]', { timeout: 15000 }).catch(() => null)) && !/Reconnecting/i.test(await body(S)));
   ok('Z1 no page errors (bid site)', errs.length === 0, errs);
