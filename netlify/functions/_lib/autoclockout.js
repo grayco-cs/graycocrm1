@@ -27,12 +27,17 @@
      never purged).
    WHEN: the entries are looked at from 5 PM to midnight and 6–7 AM (yesterday's left-overs); the notes 6 AM – noon.
    SWITCH: ⚡ Automations "auto_clockout" (default ON, owner 12/9). OFF → "held: would have done N", nothing changes.
+   TEXT CLOCK-OUT (patch TEXTOUT, owner 12/9 — _lib/textclockout.js): an hourly person who texted "out" / "out 5" to the GrayCo
+     Text number has outByText: true on the entry and a row in "gc_text_clockout_log_<yyyy-mm>". Their word beats this file:
+     an entry clocked out by text is never auto clocked out, never "put back" to an auto time, and gets no morning note; a
+     stale page writing over it is put back to the texted time (at most 5 times). Only an office edit (manual) beats it.
    ============================================================================ */
 'use strict';
 const TZ = 'America/Chicago';
-const LOG_KEY = 'gc_auto_clockout_log', TS_KEY = 'timesheets', TC_PFX = 'gc_timeclock_', ACT_PFX = 'gc_activity_';
+const LOG_KEY = 'gc_auto_clockout_log', TEXT_LOG = 'gc_text_clockout_log', TS_KEY = 'timesheets', TC_PFX = 'gc_timeclock_', ACT_PFX = 'gc_activity_';
 const END_MIN = 17 * 60, DEF_IDLE = 30, NOTE_HM = '06:00', NOTE_END = '12:00', MAX_RESTORE = 5;
 function logKey(day){ return LOG_KEY + '_' + s(day).slice(0, 7); }   /* one row a month: small to read every 2 minutes */
+function textLogKey(day){ return TEXT_LOG + '_' + s(day).slice(0, 7); }   /* patch TEXTOUT: the clock-outs texted in (archived, never purged) */
 const WHY = 'auto clock-out (left after 5 PM)';
 const NOT_HOURLY = { salary: 1, owner: 1, owner_draw: 1, commission: 1, salary_commission: 1, overhead_split: 1, revenue_pct: 1, custom: 1, day_rate: 1 };
 
@@ -176,8 +181,9 @@ function make(deps){
     return { out: hmOf(out), last: hmOf(last) };
   }
 
-  async function logRead(days){
-    const keys = []; days.forEach(function(d){ const k = logKey(d); if (keys.indexOf(k) < 0) keys.push(k); });
+  async function logRead(days, keyOf){
+    keyOf = keyOf || logKey;
+    const keys = []; days.forEach(function(d){ const k = keyOf(d); if (keys.indexOf(k) < 0) keys.push(k); });
     let out = []; for (const k of keys) out = out.concat(arr(await deps.logGet(k)));
     return out;
   }
@@ -198,17 +204,45 @@ function make(deps){
       }
     }
   }
+  /* patch TEXTOUT: a texted clock-out written over (a page left open from before saved its own copy) → put back, at most 5 times;
+     the office's edit stands (the row is closed as superseded "office") */
+  async function textGuard(D, texted, at, rep){
+    rep.textChecked = 0; rep.textRestored = 0;
+    for (const rec of texted) {
+      const copies = []; D.lists.forEach(function(L){ L.list.forEach(function(x){ if (x && s(x.id) === s(rec.id)) copies.push(x); }); });
+      if (!copies.length) continue;
+      rep.textChecked++;
+      const office = copies.some(function(x){ return x.manual; });
+      const off = copies.some(function(x){ return !(x.outByText && s(x.clockOut) === rec.out); });
+      if (!office && !off) continue;
+      if (!office && (+rec.restored || 0) >= MAX_RESTORE) continue;
+      if (!office) {
+        const where = await apply(D, s(rec.id), function(e){ if (e.manual || (e.outByText && s(e.clockOut) === rec.out)) return false;
+          Object.assign(e, { clockOut: rec.out, outByText: true, outTextAt: rec.at, autoOut: false, updatedAt: at, savedAt: at });
+          if (rec.autoWas && !e.autoOutWas) e.autoOutWas = rec.autoWas; return true; });
+        if (where.length) rep.textRestored++;
+      }
+      await deps.logCas(textLogKey(rec.date), function(v){ const l = arr(v); l.forEach(function(r){ if (r.id === rec.id && r.date === rec.date) {
+        if (office) { r.superseded = 'office'; r.supersededAt = at; } else { r.restored = (+r.restored || 0) + 1; r.restoredAt = at; } } }); return l; });
+    }
+  }
   async function run(opt){
     opt = opt || {};
     const t = nowMs(), w = wall(t), today = w.day, yday = addDays(today, -1), at = nowIso();
     const rep = { ok: true, at: w.day + ' ' + w.hm, checked: 0, out: 0, active: 0, noActivity: 0, restored: 0, kept: 0, notes: 0 };
-    if (!(w.min >= END_MIN || (w.hm >= NOTE_HM && w.hm < '07:00') || opt.always)) { await notes(w, today, at, rep); rep.idle = true; return rep; }
+    const inWin = w.min >= END_MIN || (w.hm >= NOTE_HM && w.hm < '07:00') || !!opt.always;
+    /* patch TEXTOUT: today's / yesterday's clock-outs texted in (one small row a month) */
+    const texted = (await logRead([today, yday], textLogKey)).filter(function(r){ return r && r.id && !r.superseded && (r.date === today || r.date === yday); });
+    const byText = {}; texted.forEach(function(r){ byText[s(r.id)] = r; });
+    if (!inWin && !texted.length) { await notes(w, today, at, rep); rep.idle = true; return rep; }
     const D = await load();
     rep.idleMin = D.idleMin; if (D.tsChunked) rep.timesheetsChunked = true;
+    if (texted.length) await textGuard(D, texted, at, rep);
+    if (!inWin) { await notes(w, today, at, rep); rep.idle = true; return rep; }
     /* 1. open entries of hourly people */
     const due = [];
     for (const L of D.lists) for (const e of L.list) {
-      if (!isOpen(e)) continue;
+      if (!isOpen(e) || e.outByText || byText[s(e.id)]) continue;   /* patch TEXTOUT: their texted clock-out stands (textGuard puts it back) */
       const person = ownerOf(L, L.key, e, D.hourly); if (!person) continue;
       rep.checked++;
       const d = await decide(D, e, person, today, w.min);
@@ -225,6 +259,7 @@ function make(deps){
       const copies = []; D.lists.forEach(function(L){ L.list.forEach(function(x){ if (x && s(x.id) === rec.id) copies.push(x); }); });
       if (!copies.length) continue;
       if (copies.some(function(x){ return x.manual; })) { fix.push({ rec: rec, kind: 'office' }); continue; }   /* the office changed it: theirs stands, no note */
+      if (byText[s(rec.id)] || copies.some(function(x){ return x.outByText; })) { fix.push({ rec: rec, kind: 'text' }); continue; }   /* patch TEXTOUT: they texted their clock-out: theirs stands, no note */
       const e = copies.filter(function(x){ return s(x.clockOut) && s(x.clockOut) !== rec.out; })
         .sort(function(a, b){ return s(b.updatedAt) < s(a.updatedAt) ? -1 : 1; })[0];
       if (!e) continue;                                                     /* open → step 1; ours → fine */
@@ -238,7 +273,7 @@ function make(deps){
       return rep;
     }
     for (const x of due) {
-      const ch = function(e){ if (!isOpen(e)) return false;
+      const ch = function(e){ if (!isOpen(e) || e.outByText) return false;
         Object.assign(e, { clockOut: x.out, autoOut: true, autoOutWhy: WHY, autoOutLast: x.last, autoOutAt: at, autoOutIdleMin: D.idleMin, updatedAt: at, savedAt: at }); return true; };
       const where = await apply(D, x.id, ch);
       if (!where.length) continue;
@@ -252,7 +287,7 @@ function make(deps){
     }
     for (const f of fix) {
       if (f.kind === 'restore') {
-        const where = await apply(D, f.rec.id, function(e){ if (e.manual || s(e.clockOut) === f.rec.out) return false;
+        const where = await apply(D, f.rec.id, function(e){ if (e.manual || e.outByText || s(e.clockOut) === f.rec.out) return false;
           Object.assign(e, { clockOut: f.rec.out, autoOut: true, autoOutWhy: WHY, autoOutLast: f.rec.last, updatedAt: at, savedAt: at }); return true; });
         if (where.length) rep.restored++;
         await deps.logCas(logKey(f.rec.date), function(v){ const l = arr(v); l.forEach(function(r){ if (r.id === f.rec.id && r.date === f.rec.date) { r.restored = (+r.restored || 0) + 1; r.restoredAt = at; } }); return l; });
@@ -265,7 +300,7 @@ function make(deps){
     await notes(w, today, at, rep);
     return rep;
   }
-  return { run: run, load: load, decide: decide };
+  return { run: run, load: load, decide: decide, apply: apply, ownerOf: ownerOf, logRead: logRead };
 }
 
-module.exports = { roundUpHalf: roundUpHalf, make: make, logKey: logKey, wall: wall, isHourly: isHourly, idleMinOf: idleMinOf, lastActMin: lastActMin, actKey: actKey, tcSlug: tcSlug, ampm: ampm, addDays: addDays, WHY: WHY, LOG_KEY: LOG_KEY, DEF_IDLE: DEF_IDLE };
+module.exports = { textLogKey: textLogKey, TEXT_LOG: TEXT_LOG, isOpen: isOpen, toMin: toMin, hmOf: hmOf, TS_KEY: TS_KEY, MAX_RESTORE: MAX_RESTORE, roundUpHalf: roundUpHalf, make: make, logKey: logKey, wall: wall, isHourly: isHourly, idleMinOf: idleMinOf, lastActMin: lastActMin, actKey: actKey, tcSlug: tcSlug, ampm: ampm, addDays: addDays, WHY: WHY, LOG_KEY: LOG_KEY, DEF_IDLE: DEF_IDLE };
