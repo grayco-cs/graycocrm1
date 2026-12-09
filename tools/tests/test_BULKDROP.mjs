@@ -252,6 +252,7 @@ ok(await ev(A.c, () => !!document.getElementById('gc-bulkdrop-acct')), 'Accounti
 /* ── the mixed batch of 30 (a, b, c, d, duplicates) — mid-batch screenshot, then the summary ── */
 aiDelay = 700;
 const lt0 = await ev(A.c, () => performance.now());
+await ev(A.c, () => window._gcAcctUI && window._gcAcctUI.reveal('#gc-bulkdrop-acct'));   /* ACCTUI: in the ➕ Add menu on a desktop */
 await A.p.click('#gc-bulkdrop-acct');
 await dropFiles(A.c, files);
 await waitEv(A.c, () => { const s = window._gcBulkDrop.summary(); return s.files === 30 && s.left > 5 && s.left < 25; }, null, 120000);
