@@ -1,3 +1,4 @@
+// (JOBPAGE2 12/9: only the signed contract is REQUIRED — a signed proposal / estimate counts — so the To-Do lists only "signed contract")
 // test_SETUPTO.mjs <build-dir> — patch SETUPTO (owner 12/8, admin phone: "Stop sending admin these. This goes to PM or office, and
 // admin is PM — don't send to him."). Made-up people and jobs only; nothing leaves this computer (offline harness, Chromium).
 //   A. an Owner marks two jobs approved on his own computer: no dialog of any kind, no strip; ONE "Finish job setup: <job> — missing:
@@ -21,11 +22,11 @@ cset('users', [{ id: 'u1', name: 'Owner Alpha', email: OWA, role: 'Admin', payTy
   { id: 'u4', name: 'Demo PM', email: PMA, role: 'Project Manager', active: true },
   { id: 'u5', name: 'Demo Estimator', email: 'sbiffle@grayco-cs.com', role: 'Estimator', active: true }]);
 const J = (id, name, pm) => ({ id, name, client: name + ' Client', pm, status: 'bidding', contract: 48000, address: '12 Test Cove, Memphis, TN', companyId: 'construction', createdAt: at, updatedAt: at });
-cset('projects', [J('PS1', 'Testcove Kitchen', 'Demo PM'), J('PS2', 'Testcove Roof', 'Owner Alpha'), J('PS3', 'Testcove Porch', 'Demo PM')]);
+cset('projects', [J('PS1', 'Testcove Kitchen', 'Demo PM'), J('PS2', 'Testcove Roof', 'Owner Alpha'), J('PS3', 'Testcove Porch', 'Demo PM'), J('PS4', 'Testcove Deck', 'Demo PM')]);
 cset('gc_office_tasks', []);
 const tasks = () => { let v = cget('gc_office_tasks'); if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { v = []; } } return (Array.isArray(v) ? v : []).filter(t => t && t.setupTo); };
 const byId = id => tasks().filter(t => t.id === 'SETUPTO_' + id);
-const ready = c => waitFor(c, () => (window._crm && window._crm.projects || []).length >= 3 && (window._crm.users || []).length >= 5 && !!window._gcSetupTo && !!window._gcSetupTo.check && typeof window._gcxPatchJob === 'function', null, 60000);
+const ready = c => waitFor(c, () => (window._crm && window._crm.projects || []).length >= 4 && (window._crm.users || []).length >= 5 && !!window._gcSetupTo && !!window._gcSetupTo.check && typeof window._gcxPatchJob === 'function', null, 60000);
 const approve = async (c, pid, patch) => {   /* a real tap on the page (this person, here), then the job's own edit path, then the check */
   await c.page().mouse.click(5, 5).catch(() => {});
   await c.ev(a => window._gcxPatchJob(a.pid, a.patch, 'test'), { pid, patch: patch || { status: 'approved' } });
@@ -44,8 +45,8 @@ ok('Owner approves two jobs: no dialog of any kind (no confirm / alert)', O.dial
 ok('…and no strip on the Owner\'s screen', !(await O.ev(() => !!document.getElementById('gc-setupto-strip'))));
 await sleep(3000);
 let t1 = byId('PS1'), t2 = byId('PS2');
-ok('the PM\'s job: ONE To-Do "Finish job setup: Testcove Kitchen — missing: start date", for the PM only', t1.length === 1 && t1[0].label === 'Finish job setup: Testcove Kitchen — missing: start date' && JSON.stringify(t1[0].assignees) === JSON.stringify([PMA]) && t1[0].kind === 'given' && t1[0].pid === 'PS1', t1);
-ok('the Owner-PM job → the office, never an Owner', t2.length === 1 && t2[0].assignees.includes(OFF) && !t2[0].assignees.some(a => a === OWA || a === OWB) && /Testcove Roof — missing: start date/.test(t2[0].label), t2);
+ok('the PM\'s job: ONE To-Do "Finish job setup: Testcove Kitchen — missing: signed contract", for the PM only', t1.length === 1 && t1[0].label === 'Finish job setup: Testcove Kitchen — missing: signed contract' && JSON.stringify(t1[0].assignees) === JSON.stringify([PMA]) && t1[0].kind === 'given' && t1[0].pid === 'PS1', t1);
+ok('the Owner-PM job → the office, never an Owner', t2.length === 1 && t2[0].assignees.includes(OFF) && !t2[0].assignees.some(a => a === OWA || a === OWB) && /Testcove Roof — missing: signed contract/.test(t2[0].label), t2);
 ok('no To-Do of this kind names an Owner', tasks().every(t => !t.assignees.some(a => a === OWA || a === OWB) && !/owner/i.test(t.assignee)), tasks().map(t => [t.id, t.assignees, t.assignee]));
 const again = await O.ev(() => { const p = window._crm.projects.find(x => x.id === 'PS1'); return window._gcSetupTo.onApproved(p, 'approved', {}).to; });
 await sleep(2500);
@@ -55,26 +56,32 @@ ok('the Owner\'s To-Do: none of them', rows.length === 0, rows);
 ok('…and no notice card for the Owner', !/Finish job setup/.test(await card(O)));
 ok('the Owner saw no dialog the whole time', O.dialogs.length === 0, O.dialogs);
 
+/* JOBPAGE2: a job whose proposal is already signed → nothing required is missing → no To-Do */
+await O.ev(() => { const L = window._crm.estimates || (window._crm.estimates = []); L.push({ id: 'ES4', pid: 'PS4', name: 'Testcove Deck proposal', kind: 'proposal', status: 'Signed', signedAt: new Date().toISOString(), totalCharge: 9000 }); });
+await O.ev(() => { const p = window._crm.projects.find(x => x.id === 'PS4'); return window._gcSetupTo.onApproved(p, 'approved', {}); });
+await sleep(2500);
+ok('a job whose proposal is signed: no "Finish job setup" To-Do (nothing required is missing)', byId('PS4').length === 0, byId('PS4'));
+
 /* B. the PM, phone */
 const P = await computer('pm', { build, mobile: true });
 await signIn(P, PMA, 12000); await ready(P); await sleep(5000);
 /* the To-Do list comes down on load and then once a minute (patch APPLAG): wait for it, as his phone would */
 await waitFor(P, () => /SETUPTO_PS1/.test(localStorage.getItem('gc_office_tasks') || ''), null, 80000);
 rows = await todoRows(P, 'Testcove Kitchen');
-ok('the PM\'s To-Do: "Finish job setup: Testcove Kitchen — missing: start date" with Open job', rows.length === 1 && /Finish job setup: Testcove Kitchen — missing: start date/.test(rows[0].t) && /Open job/.test(rows[0].act), { rows, t: byId('PS1'), p: await P.ev(() => (window._crm.projects.find(x => x.id === 'PS1') || {}).status), find: await P.ev(() => window._gcTD2.find('Finish').map(x => [x.title, x.visible])), ls: await P.ev(() => (localStorage.getItem('gc_office_tasks') || '').slice(0, 300)) });
+ok('the PM\'s To-Do: "Finish job setup: Testcove Kitchen — missing: signed contract" with Open job', rows.length === 1 && /Finish job setup: Testcove Kitchen — missing: signed contract/.test(rows[0].t) && /Open job/.test(rows[0].act), { rows, t: byId('PS1'), p: await P.ev(() => (window._crm.projects.find(x => x.id === 'PS1') || {}).status), find: await P.ev(() => window._gcTD2.find('Finish').map(x => [x.title, x.visible])), ls: await P.ev(() => (localStorage.getItem('gc_office_tasks') || '').slice(0, 300)) });
 ok('…and the in-app notice card', /New To-Do from GrayCo/.test(await card(P)) && /Testcove Kitchen/.test(await card(P)), await card(P));
 await approve(P, 'PS3');
 const st = await P.ev(() => { const x = document.getElementById('gc-setupto-strip'); return x ? { t: x.innerText.replace(/\s+/g, ' '), open: !!x.querySelector('[data-sto-open]'), w: document.documentElement.scrollWidth <= window.innerWidth + 1 } : null; });
-ok('the PM approves his own job here → the inline strip "Job approved — finish setup: start date [Open job]"', st && /Job approved — finish setup: start date/.test(st.t) && st.open && /Open job/.test(st.t), st);
+ok('the PM approves his own job here → the inline strip "Job approved — finish setup: signed contract [Open job]"', st && /Job approved — finish setup: signed contract/.test(st.t) && st.open && /Open job/.test(st.t), st);
 ok('…no sideways scroll on the phone', st && st.w, st);
 ok('…no dialog on the PM\'s phone', P.dialogs.length === 0, P.dialogs);
 await sleep(3000);
 let t3 = byId('PS3');
 ok('…his job\'s To-Do is his and already seen (the strip told him; no second card)', t3.length === 1 && t3[0].assignees[0] === PMA && !!t3[0].seenAt, t3);
-await P.ev(() => window._gcxPatchJob('PS1', { startDate: '2027-01-11' }, 'test')); await sleep(800);
+await P.ev(() => window._gcxPatchJob('PS1', { contractSigned: true }, 'test')); await sleep(800);
 await P.ev(() => window._gcSetupTo.sweep()); await sleep(3000);
 t1 = byId('PS1');
-ok('the PM sets the start date → the To-Do completes itself ("setup finished")', t1.length === 1 && t1[0].done === true && t1[0].autoDone === 'setup finished', t1);
+ok('the contract is signed → the To-Do completes itself ("setup finished")', t1.length === 1 && t1[0].done === true && t1[0].autoDone === 'setup finished', t1);
 rows = await todoRows(P, 'Testcove Kitchen');
 ok('…and it is off his To-Do', rows.length === 0, rows);
 ok('the PM never saw a dialog', P.dialogs.length === 0, P.dialogs);
@@ -84,7 +91,7 @@ const F = await computer('office', { build });
 await signIn(F, OFF, 12000); await ready(F); await sleep(5000);
 await waitFor(F, () => /SETUPTO_PS2/.test(localStorage.getItem('gc_office_tasks') || ''), null, 80000);
 rows = await todoRows(F, 'Finish job setup: Testcove Roof');
-ok('the office\'s To-Do: "Finish job setup: Testcove Roof — missing: start date"', rows.length === 1 && /Finish job setup: Testcove Roof/.test(rows[0].t), rows);
+ok('the office\'s To-Do: "Finish job setup: Testcove Roof — missing: signed contract"', rows.length === 1 && /Finish job setup: Testcove Roof/.test(rows[0].t), rows);
 await F.ev(() => window._gcxPatchJob('PS2', { pm: 'Demo PM' }, 'test')); await sleep(800);
 await F.ev(() => window._gcSetupTo.sweep()); await sleep(3000);
 t2 = byId('PS2');
