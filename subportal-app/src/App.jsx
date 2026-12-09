@@ -19,6 +19,7 @@ import MeasureTool, { MeasureFromPortal, canMeasure } from './Measure.jsx';   //
 import { BnStaff, BnBadge, BnSubBanner, BnBell } from './BidNotes.jsx';   // patch BIDNOTE
 import { CrmMatches, CrmExtras, applyFill, staffIdOf } from './BsFill.jsx';   // patch BSFILL: the new-job form fills from the CRM, never a second job
 import { setCurLang, curLang, dloc, fmtDate, fmtDateTime, Tx, txOf, tradeName, tradeDict, projectTypeName, useTxStore, useStaticLang, statusName } from './i18n.jsx';   // patch BIDES: Spanish dates, lists and GrayCo's typed words
+import { SpDesc, SpPrices, SpProfileCard, SpBanner, SpStaffBar, SpStaffBox, SpEstimateRefs, spFilter, spSignupErr, spRowsOut, spTermsOut, spBlankRow } from './SubPrice.jsx';   // patch SUBPRICE: what a sub does + their prices
 import '../../invite-fit.js';   // patch BIDINVITE2: window._gcInviteFit — the same invitee / trade rules as the server and the CRM
 /* patch BIDES: Ls('English', 'Español') — the words of a screen in the language picked (the T dictionary is for the shared ones) */
 const Ls = (en, es) => curLang() === 'es' ? es : en;
@@ -1212,6 +1213,9 @@ function ChangePasswordModal({ t, user, onPasswordChanged, onClose, mode = 'volu
    ============================================================ */
 /* 33.151: a customer's portal link opened on the bid site goes to the GrayCo Portal (the code stays after the #) */
 (function(){ try { const m = /(?:^#|&)t=([A-Za-z0-9_-]{43})(?:&|$)/.exec(window.location.hash || ''); if (m && !EMBEDDED) window.location.replace(PORTAL_URL + '/#t=' + m[1]); } catch (e) { /* ignore */ } })();
+/* patch SUBPRICE: the banner's "Not now" is kept on the profile (spBannerOffAt) and on this device */
+function spBannerHidden(){ try { return localStorage.getItem('gc_sp_banner_off') === '1'; } catch (e) { return false; } }
+function spBannerHide(){ try { localStorage.setItem('gc_sp_banner_off', '1'); } catch (e) { /* ignore */ } }
 function savedLang(){ try { const v = localStorage.getItem('gc_lang'); return v === 'es' ? 'es' : 'en'; } catch (e) { return 'en'; } }
 
 /* patch MEASURE: bids.grayco-cs.com/#measure=<ticket> — a CRM job's plan opened from portal.grayco-cs.com (no bid-site sign-in) */
@@ -1742,6 +1746,9 @@ function BidApp() {
             <>
               {view === 'jobs' && user && (user.role === 'sub' || user.role === 'supplier') && !(user.trades || []).filter(Boolean).length && !impersonatedFrom &&
                 <TradeNeed t={t} showToast={showToast} onSave={tr => { setUsers(users.map(u => u.id === user.id ? { ...u, trades: tr } : u)); setUser({ ...user, trades: tr }); }} />}   {/* patch TRADENEED */}
+              {view === 'jobs' && user && (user.role === 'sub' || user.role === 'supplier') && !impersonatedFrom && !spBannerHidden() &&
+                <SpBanner user={user} onGo={() => { setView('mySettings'); setTimeout(() => { try { const el = document.getElementById('sp-profile'); if (el) { el.scrollIntoView({ block: 'start' }); const b = el.querySelector('[data-sp-edit]'); if (b) b.click(); } } catch (e) { /* ignore */ } }, 400); }}
+                  onDismiss={() => { const at = new Date().toISOString(); spBannerHide(); setUsers(users.map(u => u.id === user.id ? { ...u, spBannerOffAt: at } : u)); setUser({ ...user, spBannerOffAt: at }); }} />}   {/* patch SUBPRICE: one-time, dismissible */}
               {view === 'jobs' && <JobList t={t} jobs={jobs} user={user} users={users}
                 invites={invites} onOpen={setActiveJob} bids={bids} />}
               {view === 'myBids' && <MyBids t={t} bids={bids} jobs={jobs} user={user}
@@ -2009,6 +2016,11 @@ function AuthScreen({ t, lang, setLang, mode, setMode, onLogin, showToast }) {
     // Trades performed (freeform for now, could be multi-select later)
     trades: '',
   });
+  /* patch SUBPRICE: what the company does (required) + their prices (optional) */
+  const [spDesc, setSpDesc] = useState('');
+  const [spRows, setSpRows] = useState(() => [spBlankRow('', 'sub')]);
+  const [spTerms, setSpTerms] = useState({ deliveryFee: '', minOrder: '' });
+  const [spShowErr, setSpShowErr] = useState(false);
   const [duplicateWarning, setDuplicateWarning] = useState(null);  // { matches: [{company, dbaName, reasons}] } or null
   const [papers, setPapers] = useState({ w9c: '', w9: null, glc: '', gl: null, glExp: '', wcc: '', wc: null, wcExp: '', lics: [{ state: '', type: '', number: '', exp: '', file: null }] });   /* patch SIGNUPPAPERS */
   const [showPw, setShowPw] = useState(false);
@@ -2054,6 +2066,7 @@ function AuthScreen({ t, lang, setLang, mode, setMode, onLogin, showToast }) {
     if (form.password.length < 8) {
       setError(Ls('Password must be at least 8 characters.', 'La contraseña debe tener al menos 8 caracteres.')); return;
     }
+    { setSpShowErr(true); const spE = spSignupErr(spDesc, spRows, spTerms, form.acctType); if (spE) { setError(spE); return; } }   /* patch SUBPRICE */
     const papersDocs = signupDocs(papers, t);   /* patch SIGNUPPAPERS */
     if (papersDocs.missingExp.length) { setError(t.ppExpNeed + papersDocs.missingExp.join(', ')); return; }
     const profileData = {
@@ -2062,6 +2075,8 @@ function AuthScreen({ t, lang, setLang, mode, setMode, onLogin, showToast }) {
       numEmployees: form.numEmployees, serviceArea: form.serviceArea,
       trades: tradesList, lang, papersClaimed: papersDocs.claimed,
       acctType: form.acctType === 'supplier' ? 'supplier' : 'sub',   /* patch SUPPLIER */
+      spForm: true, description: spDesc, prices: spRowsOut(spRows).map(r => form.acctType === 'supplier' ? { ...r, trade: '' } : r),   /* patch SUBPRICE */
+      ...(form.acctType === 'supplier' ? spTermsOut(spTerms) : {}),
     };
     setBusy(true);
     let result;
@@ -2270,6 +2285,10 @@ function AuthScreen({ t, lang, setLang, mode, setMode, onLogin, showToast }) {
               <Field label={t.serviceArea + ' (' + (t.optional || 'optional') + ')'}>
                 <input style={inputStyle} data-su="area" value={form.serviceArea} placeholder="Shelby, DeSoto, Fayette…" onChange={e => setForm({ ...form, serviceArea: e.target.value })} />
               </Field>
+              {/* patch SUBPRICE (owner 12/9): what the company does (required) + their prices (optional) */}
+              <SpDesc value={spDesc} onChange={v => { setSpDesc(v); if (error) setError(''); }} kind={form.acctType} showErr={spShowErr} />
+              <SpPrices rows={spRows} setRows={setSpRows} kind={form.acctType} showErr={spShowErr} terms={spTerms} setTerms={setSpTerms}
+                trades={Object.keys(form.tradesPicked || {}).filter(k => form.tradesPicked[k]).concat(String(form.trades || '').split(/[,;\n]+/).map(x => x.trim()).filter(Boolean))} />
               <Field label={t.password + ' *'}>
                 {/* patch SUPW (owner 11/20: a sub signed up, then "password doesn't match") — show/hide + no phone strong-password swap */}
                 <div style={{ position: 'relative' }}>
@@ -5991,16 +6010,18 @@ function ProfileBox({ u, users, setUsers, showToast, to }) {
   );
 }
 function ApprovedSuppliers({ t, users, setUsers, subDocs, showToast }) {
-  const list = users.filter(u => u.role === 'supplier' && u.approved);
+  const [spF, setSpF] = useState({ q: '', trade: '', has: false });   /* patch SUBPRICE */
+  const listAll = users.filter(u => u.role === 'supplier' && u.approved), list = spFilter(listAll, spF);
   const [vendors, setVendors] = useState(null), [work, setWork] = useState(null);
   useEffect(() => { api('crm-vendors').then(r => setVendors(r.vendors || [])).catch(() => setVendors([])); }, []);
   function link(id, vid) { setUsers(users.map(u => u.id === id ? { ...u, crmVendorId: vid || null } : u)); showToast(vid ? Ls('Linked to the CRM vendor.', 'Vinculado al proveedor del CRM.') : Ls('CRM link removed.', 'Vínculo con el CRM quitado.')); }
   function revoke(id) { if (!confirm(Ls('Revoke access for this supplier?', '¿Quitar el acceso a este proveedor?'))) return; setUsers(users.map(u => u.id === id ? { ...u, approved: false } : u)); showToast(Ls('Access revoked', 'Acceso quitado')); }
   if (work) return (<div><Btn variant="ghost" size="sm" icon={ChevronLeft} onClick={() => setWork(null)} style={{ marginBottom: 20 }}>{t.back}</Btn><SupplierWork t={t} user={work} asAdmin /></div>);
-  if (!list.length) return <EmptyState icon={Building2} message="No approved suppliers yet." />;
+  if (!listAll.length) return <EmptyState icon={Building2} message="No approved suppliers yet." />;
   return (
     <div>
       <SectionHeader icon={Building2} title={t.approvedSuppliers} count={list.length} />
+      <SpStaffBar users={listAll} f={spF} setF={setSpF} />
       <div style={{ display: 'grid', gap: 10, gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))' }}>
         {list.map(u => {
           /* a likely match by e-mail or tax ID (last 4) — staff confirm it; never linked by itself */
@@ -6015,6 +6036,7 @@ function ApprovedSuppliers({ t, users, setUsers, subDocs, showToast }) {
               <div style={{ fontSize: 14, marginTop: 4 }}>{u.name}</div>
               <div style={{ fontSize: 12, color: styles.text2, marginTop: 6, marginBottom: 8 }}>{u.email}{u.phone ? ' · ' + u.phone : ''}</div>
               {u.trades?.length > 0 && <div style={{ marginTop: 8, display: 'flex', gap: 4, flexWrap: 'wrap' }}>{u.trades.map(tr => <Badge key={tr} color={styles.blue}>{tradeSpell(tr)}</Badge>)}</div>}
+              <SpStaffBox u={u} />   {/* patch SUBPRICE */}
               <Field label={t.crmVendor}>
                 <select style={{ ...inputStyle, marginTop: 4 }} data-crm-vendor={u.id} value={u.crmVendorId || ''} onChange={e => link(u.id, e.target.value)}>
                   <option value="">{vendors === null ? Ls('Loading…', 'Cargando…') : Ls('Not linked — pick the CRM vendor', 'Sin vincular — elija el proveedor del CRM')}</option>
@@ -6152,7 +6174,8 @@ function PendingSubs({ t, users, setUsers, showToast }) {
    APPROVED SUBS (admin)
    ============================================================ */
 function ApprovedSubs({ t, users, setUsers, subDocs, showToast }) {
-  const approved = users.filter(u => u.role === 'sub' && u.approved);
+  const [spF, setSpF] = useState({ q: '', trade: '', has: false });   /* patch SUBPRICE: trade / has prices / search */
+  const approvedAll = users.filter(u => u.role === 'sub' && u.approved), approved = spFilter(approvedAll, spF);
   const [viewingDocs, setViewingDocs] = useState(null);  // user whose docs we're viewing
   const [viewingWork, setViewingWork] = useState(null);  // user whose CRM work & pay we're viewing
   const [crmSubs, setCrmSubs] = useState(null);          // the CRM's subcontractor list, for linking
@@ -6175,7 +6198,7 @@ function ApprovedSubs({ t, users, setUsers, subDocs, showToast }) {
     );
   }
 
-  if (approved.length === 0) {
+  if (approvedAll.length === 0) {
     return <EmptyState icon={Users} message="No approved subcontractors yet." />;
   }
   function revoke(id) {
@@ -6236,6 +6259,7 @@ function ApprovedSubs({ t, users, setUsers, subDocs, showToast }) {
   return (
     <div>
       <SectionHeader icon={Users} title={t.approvedSubs} count={approved.length} />
+      <SpStaffBar users={approvedAll} f={spF} setF={setSpF} />
       <div style={{ display: 'grid', gap: 10, gridTemplateColumns: 'repeat(auto-fill, minmax(340px, 1fr))' }}>
         {approved.map(u => {
           const check = hasCurrentRequired(u.id, subDocs || {});
@@ -6255,6 +6279,7 @@ function ApprovedSubs({ t, users, setUsers, subDocs, showToast }) {
                   {u.trades.map(tr => <Badge key={tr} color={styles.blue}>{tradeSpell(tr)}</Badge>)}
                 </div>
               )}
+              <SpStaffBox u={u} />   {/* patch SUBPRICE */}
               <Field label="CRM record (jobs, pay, 1099)">
                 <select style={{ ...inputStyle, marginTop: 4 }} value={u.crmSubId || ''}
                   onChange={e => linkCrm(u.id, e.target.value)}>
@@ -6925,6 +6950,7 @@ function SubSettings({ t, user, subDocs, setSubDocs, bids, jobs, showToast, onSa
     <div>
       <SectionHeader icon={Settings} title={t.mySettings} count={docs.length} />
       {(user.role === 'sub' || user.role === 'supplier') && onSaveProfile && <CompanyProfileCard t={t} user={user} onSave={onSaveProfile} showToast={showToast} />}
+      {(user.role === 'sub' || user.role === 'supplier') && onSaveProfile && <SpProfileCard user={user} onSave={onSaveProfile} showToast={showToast} />}   {/* patch SUBPRICE */}
       {(user.role === 'sub' || user.role === 'supplier') && a2hsAvailable() && (   /* patch A2HS: the permanent link in My Settings */
         <div id="bids-a2-settings" style={{ marginBottom: 18, padding: '12px 14px', border: `1px dashed ${styles.border}`, borderRadius: styles.radius, background: '#fff', display: 'flex', gap: 10, alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', fontSize: 14 }}>
           <span>{A2T[t === T.es ? 'es' : 'en'].why}</span>
@@ -8898,6 +8924,7 @@ function EstimateBuilder({ t, estimate, job, bids, users, estimates, setEstimate
 
         {/* LEFT — line items table */}
         <div>
+          <SpEstimateRefs job={job} users={users} />   {/* patch SUBPRICE: the subs' prices as a reference (source + date) — never filled in */}
           <Card>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
               <h3 style={{ ...sectionTitleStyle, margin: 0 }}>

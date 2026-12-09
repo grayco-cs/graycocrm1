@@ -43,7 +43,7 @@ try {
   await S.click('[data-acct="supplier"]');
   await S.fill('[data-su="company"]', 'Demo Supply Co'); await S.fill('[data-su="name"]', 'Sam Supply'); await S.fill('[data-su="email"]', 'sales@supply.test');
   await S.fill('[data-su="phone"]', '901-555-0199'); await S.fill('[data-su="city"]', 'Memphis'); await S.fill('[data-su="state"]', 'TN');
-  await S.fill('[data-su="tradeOther"]', 'HVAC equipment'); await S.fill('[data-su="pw"]', 'Supply-Pass-1');
+  await S.fill('[data-su="tradeOther"]', 'HVAC equipment'); await S.fill('[data-su="pw"]', 'Supply-Pass-1'); if (await S.$('[data-sp-desc]')) await S.fill('[data-sp-desc]', 'We are a made-up demo company for this test. We do the trade picked above on commercial jobs around Memphis.');   /* patch SUBPRICE: "What your company does" is required */
   await shot(S, 'supplier_signup');
   await S.locator('button:has-text("Request Access")').last().click();
   ok('3 the account: role supplier, approved at once (BIDSITE3: supplier sign-ups need no approval)', await until(() => rowsOf('users').some(r => r.email === 'sales@supply.test' && r.data.role === 'supplier' && r.data.approved === true)), rowsOf('users').map(r => r.email + ':' + r.data.role));

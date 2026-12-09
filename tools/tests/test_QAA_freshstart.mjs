@@ -257,7 +257,7 @@ await N.waitForSelector('text=Request Access', { timeout: 30000 }); await N.clic
 await N.waitForSelector('[data-su="company"]', { timeout: 15000 });
 await N.fill('[data-su="company"]', 'Nova Demo Electric LLC'); await N.fill('[data-su="name"]', 'Nova Sample'); await N.fill('[data-su="email"]', 'nova@novaelectric.test'); await N.fill('[data-su="phone"]', '901-555-0199');
 await N.fill('[data-su="city"]', 'Bartlett'); await N.fill('[data-su="state"]', 'TN'); await N.fill('[data-su="crew"]', '5');
-await N.click('[data-su-trade="Electrical"]').catch(() => {}); await N.fill('[data-su="area"]', 'Shelby county'); await N.fill('[data-su="pw"]', 'Nova-Pass-123');
+await N.click('[data-su-trade="Electrical"]').catch(() => {}); await N.fill('[data-su="area"]', 'Shelby county'); await N.fill('[data-su="pw"]', 'Nova-Pass-123'); if (await N.$('[data-sp-desc]')) await N.fill('[data-sp-desc]', 'We are a made-up demo company for this test. We do the trade picked above on commercial jobs around Memphis.');   /* patch SUBPRICE: "What your company does" is required */
 await N.check('[data-pp="w9_later"]').catch(() => {}); await N.check('[data-pp="gl_later"]').catch(() => {}); await N.check('[data-pp="wc_later"]').catch(() => {});
 await N.click('button:has-text("Request Access") >> nth=-1').catch(() => {});
 await sleep(5000);

@@ -144,7 +144,7 @@ await P.b.close().catch(() => {});
 const M = await computer('pm@grayco-cs.com', { build: BUILD });
 await signIn(M, 'pm@grayco-cs.com', 15000);
 const fm = FEEDS.length; await sleep(9000);
-const pmBtn = (await waitOn(M, () => window._gcPortalSub && window._crm ? (window._gcPortalSub.button() || 'EMPTY') : null, null, 30000)) === 'EMPTY' ? '' : 'x';
+const pmBtn = (await waitOn(M, () => window._gcPortalSub && window._crm ? (/data-gcps-run/.test(window._gcPortalSub.button()) ? 'BTN' : 'EMPTY')   /* patch SUBPRICE: a PM may see 💲 Sub prices — never ↻ Bring in */ : null, null, 30000)) === 'EMPTY' ? '' : 'x';
 ok('7 a PM: no "Bring in portal subs" button, and the sync does not read the portal accounts on their computer', pmBtn === '' && FEEDS.length === fm, { pmBtn, f: FEEDS.length - fm });
 await M.b.close().catch(() => {});
 const n = R.filter(Boolean).length; console.log('SUBSYNC_PORTAL ' + n + '/' + R.length); process.exit(n === R.length ? 0 : 1);

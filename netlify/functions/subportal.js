@@ -206,7 +206,34 @@ async function fileUrl(who, body, ctx){
 // What a subcontractor may change on their own profile. Never role, approval, e-mail or the CRM link.
 const SUB_PROFILE_FIELDS = ['name', 'phone', 'contactTitle', 'company', 'dbaName', 'businessAddress', 'businessCity',
   'businessState', 'businessZip', 'website', 'yearsInBusiness', 'numEmployees', 'unionAffiliation', 'serviceArea',
-  'licenseNumbers', 'einLast4', 'trades', 'suggestPasswordChange', 'lang'];
+  'licenseNumbers', 'einLast4', 'trades', 'suggestPasswordChange', 'lang',
+  'description', 'prices', 'deliveryFee', 'minOrder', 'spBannerOffAt'];   /* patch SUBPRICE: what they do + their prices (checked by _lib/subprice.js before saving) */
+/* patch SUBPRICE: the parts of a profile only the sub writes; staff saves keep them, and only staff by role (Owners / executives / office /
+   estimators / PMs) get the prices */
+const SP_FIELDS = ['description', 'prices', 'pricesUpdatedAt', 'deliveryFee', 'minOrder', 'spBannerOffAt'];
+const SP_PRICE_FIELDS = ['prices', 'pricesUpdatedAt', 'deliveryFee', 'minOrder'];
+function SP(){ return require('./_lib/subprice.js'); }
+async function spMay(who, ctx){
+  if (!who || !who.isAdmin) return false;
+  if (ctx && ctx.spMay !== undefined) return ctx.spMay;
+  let ok = false;
+  try {
+    ok = SP().mayFromRoles(await staffRolesOf(who, ctx));
+    if (!ok) { const u = (await crmUsers().catch(function(){ return []; })).find(function(x){ return x && low(x.email) === low(who.email); }) || {};
+      const p = require('./_lib/myscope.js').person(u, { email: low(who.email), role: s(who.staff && who.staff.role) }, (process.env.OWNER_EMAILS || '').split(','));
+      ok = SP().mayFromRoles({ preset: s(p && p.preset) }); }
+  } catch (e) { ok = false; }
+  if (ctx) ctx.spMay = ok;
+  return ok;
+}
+function spStrip(u){ if (!u || (u.role !== 'sub' && u.role !== 'supplier')) return u; const o = Object.assign({}, u); SP_PRICE_FIELDS.forEach(function(k){ delete o[k]; }); return o; }
+/* an old price (changed / removed) → sp_rows "subprice-hist" (the profile's id): archived, never purged */
+async function spArchive(id, items, by){
+  if (!items || !items.length) return;
+  const old = await getRow('subprice-hist', id);
+  const list = arr(old && old.data && old.data.items).concat(items);
+  await upsertRows([{ collection: 'subprice-hist', id: id, user_id: id, data: { items: list } }], by || 'subprice');
+}
 // What a sub sees of a pre-bid question (never another sub's name or company).
 const QUESTION_FIELDS = ['id', 'jobId', 'body', 'attachments', 'at', 'answer', 'answerAttachments', 'answeredAt', 'visibility', 'num'];
 // What a subcontractor sees of a GrayCo person (the PM / estimator on a job).
@@ -810,7 +837,8 @@ async function loadKey(who, key, ctx){
   if (COLLECTIONS.indexOf(key) > -1) {
     if (who.isAdmin) {
       if (key === 'users') { const us = await staffUsers(), se = await seniorEst(ctx);   /* patch BIDEST: who the Senior Estimator is (the edit form's default) */
-        return us.map(function(u){ return se.id && u && u.id === se.id && u.role === 'admin' ? Object.assign({}, u, { seniorEstimator: true }) : u; }); }
+        const may = await spMay(who, ctx);   /* patch SUBPRICE: a sub's prices only for Owners / executives / office / estimators / PMs */
+        return us.map(function(u){ return se.id && u && u.id === se.id && u.role === 'admin' ? Object.assign({}, u, { seniorEstimator: true }) : u; }).map(function(u){ return may ? u : spStrip(u); }); }
       if (key === 'jobs') {   /* patch BIDPO: the CRM's PO on every job (+ what an admin needs to link one) */
         const list = (await listRows([eq('collection', 'jobs')])).map(function(r){ return r.data; });
         const ps = await poSync(list, { by: who.email });
@@ -961,6 +989,7 @@ async function saveCollection(who, key, upsert, del, ctx){
           if (mv === 'supplier' && old.approved === true) rec.approved = true;
         } else if (old) rec.roleHistory = old.roleHistory;
         if (old) { rec.authUserId = old.authUserId; rec.createdAt = old.createdAt || rec.createdAt; }
+        if (old) SP_FIELDS.forEach(function(k){ if (old[k] !== undefined) rec[k] = old[k]; else delete rec[k]; });   /* patch SUBPRICE: only the sub writes their description / prices */
         if (old) ['signinDisabled', 'signinDisabledAt', 'signinDisabledBy', 'signedOutAt', 'signedOutBy', 'tempPasswordAt', 'tempPasswordBy'].forEach(function(k){ if (old[k] !== undefined) rec[k] = old[k]; else delete rec[k]; });   /* patch SUBACCT: only Admin → 🔐 Sub portal accounts sets these */
         if ((rec.role === 'sub' || rec.role === 'supplier') && rec.approved === true && old && old.approved !== true) notes.push({ kind: 'approved', user: rec });
         rows.push(rowFor('users', rec));
@@ -1087,9 +1116,16 @@ async function saveCollection(who, key, upsert, del, ctx){
     const p = who.profile, me = p.id;
     const sc = key === 'users' ? null : (ctx.scope || (ctx.scope = await subScope(who)));
     if (key === 'users') {
-      upsert.filter(function(x){ return x.id === me; }).forEach(function(x){
-        rows.push(rowFor('users', Object.assign({}, p, pick(x, SUB_PROFILE_FIELDS), { updatedAt: new Date().toISOString() })));
-      });
+      for (const x of upsert.filter(function(x){ return x.id === me; })) {
+        const now = new Date().toISOString(), mine = pick(x, SUB_PROFILE_FIELDS);
+        /* patch SUBPRICE: the description / prices are checked here (plain text, limits, dollars ≥ 0); an old price is archived */
+        const c = SP().cleanProfile(mine, p, { now: now, by: who.email });
+        if (c.errors.length) throw Fail(400, c.errors.join(' '));
+        ['description', 'prices', 'deliveryFee', 'minOrder'].forEach(function(k){ delete mine[k]; });
+        if (mine.spBannerOffAt !== undefined) mine.spBannerOffAt = s(mine.spBannerOffAt).slice(0, 30) || (p.spBannerOffAt || undefined);
+        await spArchive(me, c.archived, who.email);
+        rows.push(rowFor('users', Object.assign({}, p, mine, c.patch, { updatedAt: now })));
+      }
     } else if (key === 'bids' && who.isSupplier) {
       if (upsert.length) throw Fail(403, 'Suppliers send material quotes, not labour bids.');   /* patch SUPPLIER */
     } else if (key === 'mquotes') {   /* patch SUPPLIER: a supplier's material quote — only on a job open for material quotes */
@@ -1301,6 +1337,11 @@ async function register(body){
   if (!okEmail(email)) throw Fail(400, 'Please enter a valid e-mail address.');
   if (pw.length < 8) throw Fail(400, 'The password must be at least 8 characters.');
   if (!s(p.name) || !s(p.company)) throw Fail(400, 'Please fill all required fields (marked with *).');
+  /* patch SUBPRICE (owner 12/9): what the company does (required on the sign-up form — spForm) and their prices (optional), checked before
+     anything is made. A caller without the form's flag (an old open page) may leave the description out; the banner asks them for it. */
+  const spNow = new Date().toISOString();
+  const spC = SP().cleanProfile({ description: p.description, prices: p.prices, deliveryFee: p.deliveryFee, minOrder: p.minOrder }, {}, { now: spNow, needDesc: p.spForm === true, by: email });
+  if (spC.errors.length) throw Fail(400, spC.errors.join(' '));
   if (await staffByEmail(email)) throw Fail(409, 'That is a GrayCo staff e-mail. Sign in with your CRM password instead.');
   const users = await listRows([eq('collection', 'users')]);
   { const ux = users.find(function(r){ return low(r.email) === email; });
@@ -1371,6 +1412,7 @@ async function register(body){
     papersClaimed: (function(c){ c = c && typeof c === 'object' ? c : {}; return { w9: c.w9 === true, gl: c.gl === true, wc: c.wc === true, wcExempt: c.wcExempt === true, at: new Date().toISOString() }; })(p.papersClaimed),
     createdAt: new Date().toISOString()
   };
+  ['description', 'prices', 'pricesUpdatedAt'].concat(p.acctType === 'supplier' ? ['deliveryFee', 'minOrder'] : []).forEach(function(k){ if (spC.patch[k] !== undefined && spC.patch[k] !== null && spC.patch[k] !== '' && !(Array.isArray(spC.patch[k]) && !spC.patch[k].length)) profile[k] = spC.patch[k]; });   /* patch SUBPRICE */
   if (tmatch.ask) profile.wantsJoin = { companyId: s(tmatch.ask.id), company: clip(tmatch.ask.company, 120), at: profile.createdAt };   /* patch PORTALTEAM */
   /* SIGNUPVERIFY (owner 11/23: "Yes subs should confirm their email"): only the invite link e-mailed to THIS address proves the mailbox;
      every other sign-up is held — no approval, no invited job, no papers token, no office card — until the confirm link is used */
@@ -3642,6 +3684,13 @@ exports.handler = async function (event) {
       return J(200, { user: who.profile, role: who.isAdmin ? 'admin' : (who.isSupplier ? 'supplier' : 'sub'), team: who.member ? { member: who.member.name, email: who.member.email } : undefined });   /* patch PORTALTEAM */
     }
     needSub(who, false);
+    if (action === 'subprice-hist') {   /* patch SUBPRICE: the archived (changed / removed) prices — the sub's own; staff by role (Owners / executives / office / estimators / PMs) */
+      const id = who.isAdmin ? s(body.id) : s(who.profile && who.profile.id);
+      if (who.isAdmin && !(await spMay(who, ctx))) return J(403, { error: 'Sub prices are for Owners, executives, the office, estimators and PMs.' });
+      if (!okId(id)) return J(400, { error: 'Which sub?' });
+      const h = await getRow('subprice-hist', id);
+      return J(200, { ok: true, items: arr(h && h.data && h.data.items).slice(-300) });
+    }
     if (action === 'bid-note') return J(200, await require('./_lib/bidnote.js').act(who, body));
     if (action === 'translate') return J(200, await require('./_lib/bides.js').translate(body, { who: who, jobsFor: function(ids){ return bidesJobs(who, ids, ctx); },   /* patch BIDES: the bid site in Spanish — staff-typed words, once per text, cached */
       questions: function(){ return loadKey(who, 'questions', ctx); }, messages: function(){ return loadKey(who, 'messages', ctx); }, listRows: listRows, eq: eq, inList: inList, upsertRows: upsertRows }));   /* patch BIDNOTE: 💬 comment / ask the sub on a bid, the sub's reply */
@@ -3768,6 +3817,7 @@ exports.handler = async function (event) {
 /* patch SYS: the CRM's 🏗 Bid portal tab (bid-hub.js) works on the same rows with the same helpers — one copy of each */
 exports._docver = { myWork: function(pr){ return myWork(pr); } };   /* patch PORTALDOCS: tests */
 exports._sv = { svUnconfirmed, svConfirm, svResend, SV_MSG, svConfirmCode };   /* + patch LATECODE */   /* SIGNUPVERIFY: portal-access / sub-accounts / tests */
+exports._subprice = { spMay, spStrip, SP_FIELDS };   /* patch SUBPRICE: tests */
 exports._papers = { paperToken, paperUser, cleanPaper, signupPapers, signupUpload, PAPER_TYPES };   /* patch SIGNUPPAPERS: tests */
 /* patch BIDES: the jobs a translation may read — the person's own (a sub's / supplier's list; any job for staff), each as a SUB sees it
    (subJobView / supplierJobView); never a draft or a removed job */

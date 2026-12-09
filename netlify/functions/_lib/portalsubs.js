@@ -56,8 +56,16 @@ function feedOf(inp){
       signupAt: s(p.createdAt) || (a ? s(a.createdAt) : ''), approvedAt: s(p.bidsApprovedAt), lastSignInAt: a ? s(a.lastSignInAt) : '',
       emailUnconfirmed: p.emailUnverified === true && !s(p.emailVerifiedAt),
       bids: +(inp.bids || {})[id] || 0, quotes: +(inp.quotes || {})[id] || 0, team: team,
-      docs: arr((inp.docs || {})[id]).slice(0, 60).map(docOut) };
+      docs: arr((inp.docs || {})[id]).slice(0, 60).map(docOut), ...spOut(p) };
   });
+}
+/* patch SUBPRICE: what they do + their current prices (no history) → the CRM's sub / vendor record (rec.portal); only when they have some */
+function spOut(p){
+  const SPC = require('./subprice.js'), o = {};
+  const d = SPC.plain(p.description, SPC.LIM.descMax, true); if (d) o.description = d;
+  const rows = SPC.feedRows(p.prices); if (rows.length) { o.prices = rows; o.pricesUpdatedAt = s(p.pricesUpdatedAt).slice(0, 30) || SPC.lastUpdated(rows); }
+  ['deliveryFee', 'minOrder'].forEach(function(k){ if (typeof p[k] === 'number' && isFinite(p[k]) && p[k] >= 0) o[k] = p[k]; });
+  return o;
 }
 /* the marker: { at, v } only — the CRM reads nothing else from it */
 async function mark(why){

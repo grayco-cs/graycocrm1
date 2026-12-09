@@ -126,7 +126,17 @@ function cmpv(k, v){ return k === 'phone' ? phone10(v) || low(v) : k === 'email'
 function addrFull(a){ return [s(a.address), s(a.city), [s(a.state), s(a.zip)].filter(Boolean).join(' ')].filter(Boolean).join(', '); }
 function tradesOfA(a){ var seen = {}; return arr(a.trades).map(s).filter(function(t){ return t && !seen[low(t)] && (seen[low(t)] = 1); }); }
 function docsNewest(docs, kind){ return arr(docs).filter(function(d){ return d && d.kind === kind && !d.rejected; }).sort(function(x, y){ return s(y.exp || y.at).localeCompare(s(x.exp || x.at)); })[0] || null; }
-function portalBlock(a){
+function portalBlock(a){ return spBlock(portalBlock0(a), a); }
+/* patch SUBPRICE: what they do + their prices (the portal's current list, no history) → rec.portal; only when the portal has them
+   (shown to staff by role on the sub's page — Owners / executives / office / estimators / PMs; never to a customer or another sub) */
+function spBlock(b, a){
+  var d = s(s(a.description).replace(/<[^>]*>/g, ' ').replace(/[<>]/g, '')).slice(0, 1000); if (d) b.description = d;
+  var rows = arr(a.prices).slice(0, 100).map(function(r){ return { trade: s(r.trade).slice(0, 60), item: s(r.item).slice(0, 120), unit: s(r.unit).slice(0, 20), price: typeof r.price === 'number' && isFinite(r.price) && r.price >= 0 ? r.price : null, call: r.call === true, notes: s(r.notes).slice(0, 300), updatedAt: s(r.updatedAt).slice(0, 30) }; });
+  if (rows.length) { b.prices = rows; b.pricesUpdatedAt = s(a.pricesUpdatedAt).slice(0, 30); }
+  ['deliveryFee', 'minOrder'].forEach(function(k){ if (typeof a[k] === 'number' && isFinite(a[k]) && a[k] >= 0) b[k] = a[k]; });
+  return b;
+}
+function portalBlock0(a){
   return { userId: s(a.portalUserId), role: a.role === 'supplier' ? 'supplier' : 'sub', status: s(a.status) || 'pending', signupAt: s(a.signupAt), approvedAt: s(a.approvedAt), lastSignInAt: s(a.lastSignInAt),
     bids: +a.bids || 0, quotes: +a.quotes || 0, emailUnconfirmed: a.emailUnconfirmed === true, yearsInBusiness: a.yearsInBusiness || null, numEmployees: a.numEmployees || null,
     docs: arr(a.docs).map(function(d){ return { id: s(d.id), kind: s(d.kind), type: s(d.type), label: s(d.label), name: s(d.name), exp: s(d.exp), at: s(d.at), exempt: d.exempt === true || undefined, rejected: d.rejected === true || undefined, file: d.file !== false }; }),
