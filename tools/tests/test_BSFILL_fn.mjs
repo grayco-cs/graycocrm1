@@ -82,7 +82,7 @@ const want = { title: 'Demo Oak Court Clinic', address: '2817 Demo Oaks Ct, Memp
 const bad = Object.keys(want).filter(k => f[k] !== want[k]).map(k => [k, f[k]]);
 ok('B1 Use this: title, address, our due + time, sub due time, GrayCo\'s role, owner / GC, project type, scope, questions due, project #, the lead\'s PO', !bad.length, bad);
 ok('B2 the sub due date is the CRM\'s rule (1 business day before ours)', f.bidDueDate === BS.subDue(DAY(10)) && f.bidDueDate < DAY(10), f.bidDueDate);
-ok('B3 estimator + PM as staff (name + e-mail); trades only suggested', f.estimator && f.estimator.email === EST && f.pm && f.pm.email === PM && JSON.stringify(f.tradesSuggested) === '["Painting","Drywall"]', [f.estimator, f.pm, f.tradesSuggested]);
+ok('B3 estimator + PM as staff (name + e-mail); trades only suggested', f.estimator && f.estimator.email === EST && f.pm && f.pm.email === PM && JSON.stringify(f.tradesSuggested) === '["Paint","Drywall"]', [f.estimator, f.pm, f.tradesSuggested]);
 ok('B4 site walk, requirements, plan links (+ the plan room)', f.siteWalk && f.siteWalk.date === DAY(4) && f.siteWalk.time === '09:30' && f.siteWalk.location === 'Main lobby' && f.siteWalk.mandatory === true
   && f.requirements.bond === true && f.requirements.prevailingWage === true && f.plansLinks.length === 2 && f.plansLinks.some(l => l.label === 'Plan room'), [f.siteWalk, f.requirements, f.plansLinks]);
 ok('B5 files: the lead\'s plan files (never an e-mail), a bid form keeps category bidform', c1.files.length === 3 && c1.files.find(x => x.name === 'Bid Form.pdf').category === 'bidform' && !c1.files.some(x => /eml/.test(x.name)), c1.files);

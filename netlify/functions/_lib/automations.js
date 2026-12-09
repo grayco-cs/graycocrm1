@@ -70,7 +70,7 @@ var ROWS = [
   /* ── staff alerts ── */
   ['bid_alerts_staff', 'staff', 'B', 0, 1, 'server', 'Bid-due and speed-to-lead alerts', '"Bid due in 1 h / today / tomorrow", "assign this lead", "reach out", RoofScout lead mail.'],
   ['data_check', 'staff', 'B', 0, 1, 'server', 'Nightly data check', 'Keeps ONE Office To-Do of missing data; 7 AM alert to admins and office.'],
-  ['company_docs_expiry', 'staff', 'B', 0, 1, 'server', 'Company documents expiring', 'COI, W-9 or licence expiring: admins e-mailed and an Office To-Do.'],
+  ['company_docs_expiry', 'staff', 'B', 0, 1, 'server', 'Company documents expiring', 'COI, W-9 or license expiring: admins e-mailed and an Office To-Do.'],
   ['field_dispatch', 'staff', 'B', 0, 1, 'server', '7 AM field dispatch', 'E-mail and push to each superintendent with today’s jobs.'],
   ['field_staff_nudges', 'staff', 'B', 0, 1, 'server', 'Mortgage-check and warranty-ticket nudges', 'The PM is nudged about a stuck mortgage check; admins about a ticket unanswered 48 h.'],
   ['x10_vehicle', 'staff', 'B', 0, 1, 'server', 'Vehicle reminders', 'Oil, registration and insurance reminders to the driver.'],
@@ -130,6 +130,7 @@ var ROWS = [
   ['lien_waiver_requests', 'sub', 'A', 0, 0, 'both', 'Lien waiver requests', 'Waiver requests to subs (first needs approval, later ones go by themselves).'],
   ['coi_requests', 'sub', 'A', 0, 1, 'server', 'Paper expiry reminders to subs (COI / WC / license / W-9)', 'Owner 12/4: 30 and 15 days before a dated paper runs out the sub sees a notice in their portal ("Your COI expires on <date> — upload the new one"), no e-mail. 7 days before, only if no new paper was uploaded: ONE text to the sub’s cell with a one-tap upload link (STOP honoured; no cell → one e-mail instead), weekdays only. An upload stops it all. Skips archived / merged subs. Sub send: goes in data-entry mode. Staff see a To-Do per paper.'],   /* patch PAPERS1 (owner 11/20: "we keep up with dates, send reminders etc.") */   /* patch AUTOIDEAS B */
   ['w9_requests', 'sub', 'C', 0, 0, 'server', 'W-9 requests', 'W-9 requests put on ✅ Approvals.'],
+  ['sub_doc_expiry', 'sub', 'A', 0, 1, 'server', 'Sub document expiry e-mails (COI / WC / license / W-9)', 'Owner 12/9: a sub or supplier whose insurance, workers’ comp, license or W-9 runs out gets an e-mail 30, 14, 3 and 0 days before, then weekly while it stays expired (English or Spanish), with a link to upload the new one on the bid portal; the bid portal shows a banner until it is fixed. One e-mail per sub per day, weekdays 8 AM–5 PM. Stops when a new paper is approved. Sub send: goes in data-entry mode. Staff: never texted — a line on the sub record, the expired list on Subs, and a To-Do for the PM and office when a sub with an expired COI is on an active job.'],   /* patch SUBAUTO */
   /* ── record changes (C) ── */
   ['price_index_monthly', 'rec', 'C', 0, 0, 'server', 'Monthly price update (PPI)', 'On the 3rd, moves every Products price by the national Producer Price Index change.'],
   ['companycam_new_jobs', 'rec', 'C', 0, 0, 'both', 'CompanyCam "make new jobs"', 'A new 2026+ CompanyCam project becomes a Bidding job with its PM. This is how PM jobs arrive from CompanyCam — while it is OFF, new projects wait on the review list.'],

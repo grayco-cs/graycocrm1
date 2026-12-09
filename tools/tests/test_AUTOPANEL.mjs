@@ -88,13 +88,13 @@ const MUST_ON = ['missed_call_textback', 'call_chain', 'emergency_line', 'oncall
   /* owner decisions since: LSA 7 AM hold (710eff0, 11/19), the lead qualify / "PM will reach out" texts (CUSTTEXT2 57191f3, 11/19), sub paper
      expiry reminders (PAPERS1 35089bc 11/20, AUTOIDEAS d73190c 12/4), the customer welcome (52b9b1d, 12/4); WKSTALE: the approval pings and
      the permit scan got their own switch (ON = as before) */
-  'lsa_hold_7am', 'lead_qualify_text', 'lead_good_text', 'coi_requests', 'customer_welcome', 'approval_pings', 'permit_watch'];
+  'lsa_hold_7am', 'lead_qualify_text', 'lead_good_text', 'coi_requests', 'customer_welcome', 'approval_pings', 'permit_watch', 'sub_doc_expiry'];   /* SUBAUTO (owner 12/9) */
 ok(MUST_ON.every(k => D[k] === true), 'ON by default: safety, lead intake, sync / backups, CompanyCam read / photos, mail index, staff alerts, the 7 AM release, approved posts', MUST_ON.filter(k => D[k] !== true));
 const MUST_OFF = ['price_index_monthly', 'companycam_new_jobs', 'invoice_autopost', 'expense_autopost', 'progress_autodraw', 'legacy_progress_billing', 'legacy_autoflag_notes', 'job_stages', 'auto_100', 'closeout_autopilot',
   'commission_sweep', 'mailed_invoice_booking', 'dup_invoice_delete', 'x10_code_wipe', 'ms_tax_add', 'approval_escalation', 'weekly_update', 'maint_plans', 'referral_credits', 'monthly_statements',
   'final_invoice_reminders', 'estimate_followups', 'appt_confirmations', 'we_need_reminders', 'one_year_note', 'adjuster_followups', 'lien_waiver_requests', 'bid_result_emails', 'sub_schedule_texts', 'sub_firstday_text'];
 ok(MUST_OFF.every(k => D[k] === false), 'OFF by default: every automation the owner listed (price update, auto-posts, draws, stages, closeout, commission, booking, deletes, wipes, tax, assign, escalation, queueing, reminders, sub texts …)', MUST_OFF.filter(k => D[k] !== false));
-const ON_AC = ['cust_release', 'scheduled_posts', 'lead_auto_assign', 'bid_watch', 'bid_portal_drafts', 'lsa_hold_7am', 'lead_qualify_text', 'lead_good_text', 'coi_requests', 'customer_welcome'];   /* LEADAUTO / BIDWATCHON / BPDRAFTSON (owner 11/9), LSA hold + CUSTTEXT2 (11/19), PAPERS1 (11/20), customer welcome (12/4) */
+const ON_AC = ['cust_release', 'scheduled_posts', 'lead_auto_assign', 'bid_watch', 'bid_portal_drafts', 'lsa_hold_7am', 'lead_qualify_text', 'lead_good_text', 'coi_requests', 'customer_welcome', 'sub_doc_expiry'];   /* LEADAUTO / BIDWATCHON / BPDRAFTSON (owner 11/9), LSA hold + CUSTTEXT2 (11/19), PAPERS1 (11/20), customer welcome (12/4) */
 ok(L.filter(a => (a.effect === 'A' || a.effect === 'C') && !a.critical && a.defaultOn).map(a => a.key).sort().join() === ON_AC.slice().sort().join(),
   'no other customer send or record change is ON by default (the 7 AM release, approved posts, and exactly the ones the owner switched on)', L.filter(a => (a.effect === 'A' || a.effect === 'C') && !a.critical && a.defaultOn).map(a => a.key));
 ok(L.filter(a => a.group === 'safety').every(a => a.critical && a.defaultOn), 'safety items are critical (locked ON in the panel)');

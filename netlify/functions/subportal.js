@@ -20,6 +20,7 @@
 //   POST {action:'save', key, value}                → replace one record (plans:<job>, subdocs:<user> …)
 //   POST {action:'upload', name, type, size}        → a one-time upload link into the private bucket
 //   POST {action:'my-work'}                         → (sub) jobs, pay and 1099 / insurance info from the CRM
+//   POST {action:'doc-expiry'}                      → (sub / supplier) patch SUBAUTO: their papers running out / expired (the banner)
 //   POST {action:'crm-subs'}                        → (staff) the CRM's subcontractor list, for linking
 //   POST {action:'invite-groups', op, …}            → (staff) patch INVGROUPS: saved invite groups (get / save / archive)
 //   POST {action:'po-link', jobId, projectId}       → (staff) patch BIDPO: link the bid job to a CRM job (its PO); '__none' = own PO, '' = match again
@@ -207,7 +208,8 @@ async function fileUrl(who, body, ctx){
 const SUB_PROFILE_FIELDS = ['name', 'phone', 'contactTitle', 'company', 'dbaName', 'businessAddress', 'businessCity',
   'businessState', 'businessZip', 'website', 'yearsInBusiness', 'numEmployees', 'unionAffiliation', 'serviceArea',
   'licenseNumbers', 'einLast4', 'trades', 'suggestPasswordChange', 'lang',
-  'description', 'prices', 'deliveryFee', 'minOrder', 'spBannerOffAt'];   /* patch SUBPRICE: what they do + their prices (checked by _lib/subprice.js before saving) */
+  'description', 'prices', 'deliveryFee', 'minOrder', 'spBannerOffAt',
+  'serviceAreas', 'travelMiles', 'travelFrom', 'services'];   /* patch SUBTRADES: the service-area picker + the services tags (cleaned by stApply) */   /* patch SUBPRICE: what they do + their prices (checked by _lib/subprice.js before saving) */
 /* patch SUBPRICE: the parts of a profile only the sub writes; staff saves keep them, and only staff by role (Owners / executives / office /
    estimators / PMs) get the prices */
 const SP_FIELDS = ['description', 'prices', 'pricesUpdatedAt', 'deliveryFee', 'minOrder', 'spBannerOffAt'];
@@ -553,7 +555,7 @@ async function whoAmI(event){
     profile = Object.assign({}, profile, { authUserId: t.uid });
     await upsertRows([rowFor('users', profile)], t.email);
   }
-  /* patch SUPPLIER: a supplier signs in the same way (isSub: the same account paths); isSupplier keeps the sub-only parts (labour bids,
+  /* patch SUPPLIER: a supplier signs in the same way (isSub: the same account paths); isSupplier keeps the sub-only parts (labor bids,
      COI papers) away from them and gives them material quotes + their POs / bills */
   return { email: t.email, uid: t.uid, staff: null, profile: profile, isAdmin: false, isSub: true, isSupplier: profile.role === 'supplier', approved: profile.approved === true };
 }
@@ -600,7 +602,8 @@ function tradeOne(a, b){ if (a === b || (a.length > 3 && b.indexOf(a) > -1) || (
 function tradeFit(j, profile){
   const want = jobTrades(j); if (!want.length) return true;
   const mine = tvList((Array.isArray(profile && profile.trades) ? profile.trades : []).concat([s(profile && profile.trade)]).filter(Boolean)); if (!mine.length) return true;
-  return want.some(function(w){ return mine.some(function(m){ return tradeOne(w, m); }); });
+  if (want.some(function(w){ return mine.some(function(m){ return tradeOne(w, m); }); })) return true;
+  try { return TRC().same(jobTrades(j), mine, TRV()._vc ? TRV()._vc() : {}); } catch (e) { return false; }   /* patch SUBTRADES: the same master trade ("Cmu" = "Masonry (CMU / brick)") */
 }
 /* ── what a subcontractor may see ─────────────────────────────────────────── */
 async function subScope(who){
@@ -672,9 +675,9 @@ async function onTheirList(me, rows){
 /* ── patch SUPPLIER (owner 11/19: "Vendors, not subs, should also be able to have a portal and see these jobs for bid and their own jobs
    too. Basically a sub portal but for suppliers.") ── a supplier account (users row role 'supplier', signed up / approved like a sub):
    · sees only the jobs an admin opened for MATERIAL quotes (job.suppliersCanQuote, public or invited, open, not a draft) and the jobs
-     they already quoted — the plans / specs / addenda subs see (_lib/subvis.js), the job's material list, never the trades' labour scopes,
+     they already quoted — the plans / specs / addenda subs see (_lib/subvis.js), the job's material list, never the trades' labor scopes,
      the bid form lines or anyone else's quote;
-   · sends material quotes (mquotes: line items, lead time, valid until, notes, files) — never a labour bid; no COI needed (a W-9 helps);
+   · sends material quotes (mquotes: line items, lead time, valid until, notes, files) — never a labor bid; no COI needed (a W-9 helps);
    · sees their own POs (gc_kv gc_supplier_pos, sent ones) and supplier bills (invs type 'supplier') from the CRM, read-only, once GrayCo
      linked the account to the CRM vendor (crmVendorId; Suppliers → CRM record, a likely match by e-mail or tax ID offered). */
 async function supplierScope(who){
@@ -694,7 +697,7 @@ async function supplierScope(who){
       if (autoOpened(j) && !quoted.has(r.id)) return;   /* patch BIDAUTO: the Lead Inbox opened it, no person put it on the portal → not on the portal */
       /* patch SUPALL (owner 11/24: "all suppliers should see everything … every job … just the ones on the portal"): an approved supplier sees
          every job ON THE PORTAL — public or private, the 🧱 box ticked or not, open or closed (a closed one can't be quoted). Never a draft,
-         a job no person put on the portal, or a deleted one. Still never the labour scopes, bid lines or anyone's bids (supplierJobView). */
+         a job no person put on the portal, or a deleted one. Still never the labor scopes, bid lines or anyone's bids (supplierJobView). */
       const canSee = true;
       const open = CLOSED.indexOf(low(j.status)) < 0;
       visible[r.id] = r;
@@ -703,7 +706,7 @@ async function supplierScope(who){
   }
   return { me: me, jobs: visible, biddable: {}, quotable: quotable, invites: invites, myBids: [], myQuotes: mine, supplier: true };
 }
-/* what a supplier sees of a job: the sub view without the trades' labour scopes / bid form, plus the material list */
+/* what a supplier sees of a job: the sub view without the trades' labor scopes / bid form, plus the material list */
 function supplierJobView(j, planItems){
   const v = subJobView(j, [], planItems);
   delete v.bidForm; delete v.bidLines; delete v.bidResultsSharing;   /* patch SUPSCOPE (owner 11/24, ABC's Tom: "unable to download … the scope of work attachments" — "all suppliers should see everything"): the trades' scopes of work and their files stay, so a supplier can quote the materials; never the bid form lines, anyone's bid or a price */
@@ -868,6 +871,7 @@ async function loadKey(who, key, ctx){
       const pi = await planItemsFor(Object.keys(sc.jobs));   /* patch BIDFORM: the plan list's own 🔒 marks */
       return withSupplierMaterials((await estFill(ps.jobs, ctx)).map(function(j){   /* patch BIDEST: the Senior Estimator next to the PM · patch BIDSITE3: + supplier materials */
         const v = subJobView(j, tr, pi[j.id]);
+        try { const af = TRC().areaFit(j, who.profile, TRV()._vc()); if (af !== 'unknown') v.areaFit = af; } catch (e) {}   /* patch SUBTRADES: 📍 in / outside their service area (ranked, never hidden) */
         if (dueOver(j)) { v.pastDue = true; if (sc.late && sc.late[j.id]) v.lateBid = true; else v.biddingClosed = true; }   /* patch SUBFLOW · LATEBID: past due → a ⏰ late bid when it is on their list, else "Bidding is closed" (the server refuses it too) */
         if (ps.data && !(v.siteWalk && v.siteWalk.date)) { try { const w = BPO().crmSiteWalk(j, ps.data); if (w) v.siteWalk = { date: w.date, time: w.time, location: w.location, mandatory: w.mandatory }; } catch (e) {} }   /* the CRM's site walk when the bid site has none */
         return v;
@@ -991,7 +995,8 @@ async function saveCollection(who, key, upsert, del, ctx){
         if (old) { rec.authUserId = old.authUserId; rec.createdAt = old.createdAt || rec.createdAt; }
         if (old) SP_FIELDS.forEach(function(k){ if (old[k] !== undefined) rec[k] = old[k]; else delete rec[k]; });   /* patch SUBPRICE: only the sub writes their description / prices */
         if (old) ['signinDisabled', 'signinDisabledAt', 'signinDisabledBy', 'signedOutAt', 'signedOutBy', 'tempPasswordAt', 'tempPasswordBy'].forEach(function(k){ if (old[k] !== undefined) rec[k] = old[k]; else delete rec[k]; });   /* patch SUBACCT: only Admin → 🔐 Sub portal accounts sets these */
-        if ((rec.role === 'sub' || rec.role === 'supplier') && rec.approved === true && old && old.approved !== true) notes.push({ kind: 'approved', user: rec });
+        if ((rec.role === 'sub' || rec.role === 'supplier') && rec.approved === true && old && old.approved !== true) { notes.push({ kind: 'approved', user: rec }); rec.mustFinish = true; rec.mustFinishAt = new Date().toISOString(); }   /* patch SUBTRADES: approved from now on → "Finish your profile" when the description / service area is missing */
+        else if (old && old.mustFinish !== undefined) { rec.mustFinish = old.mustFinish; rec.mustFinishAt = old.mustFinishAt; }
         rows.push(rowFor('users', rec));
       }
       for (const id of del) {
@@ -1124,10 +1129,13 @@ async function saveCollection(who, key, upsert, del, ctx){
         ['description', 'prices', 'deliveryFee', 'minOrder'].forEach(function(k){ delete mine[k]; });
         if (mine.spBannerOffAt !== undefined) mine.spBannerOffAt = s(mine.spBannerOffAt).slice(0, 30) || (p.spBannerOffAt || undefined);
         await spArchive(me, c.archived, who.email);
-        rows.push(rowFor('users', Object.assign({}, p, mine, c.patch, { updatedAt: now })));
+        const nx = stApply(Object.assign({}, p, mine, c.patch, { updatedAt: now }), p, who.email);   /* patch SUBTRADES: areas / services cleaned, the old typed trades archived */
+        if (stMustFinish(p) && !stMissing(nx).length) { nx.finishedAt = now; }
+        rows.push(rowFor('users', nx));
+        ctx.stQueue = nx;
       }
     } else if (key === 'bids' && who.isSupplier) {
-      if (upsert.length) throw Fail(403, 'Suppliers send material quotes, not labour bids.');   /* patch SUPPLIER */
+      if (upsert.length) throw Fail(403, 'Suppliers send material quotes, not labor bids.');   /* patch SUPPLIER */
     } else if (key === 'mquotes') {   /* patch SUPPLIER: a supplier's material quote — only on a job open for material quotes */
       if (!who.isSupplier) { if (upsert.length) throw Fail(403, 'Material quotes are for supplier accounts.'); }
       else for (const x of upsert) {
@@ -1340,7 +1348,13 @@ async function register(body){
   /* patch SUBPRICE (owner 12/9): what the company does (required on the sign-up form — spForm) and their prices (optional), checked before
      anything is made. A caller without the form's flag (an old open page) may leave the description out; the banner asks them for it. */
   const spNow = new Date().toISOString();
-  const spC = SP().cleanProfile({ description: p.description, prices: p.prices, deliveryFee: p.deliveryFee, minOrder: p.minOrder }, {}, { now: spNow, needDesc: p.spForm === true, by: email });
+  /* patch SUBTRADES (owner 12/9: "required means required"): the description AND a service area on EVERY sign-up path — an old page
+     without those boxes gets this message inline (its error line), never a silent failure */
+  { const miss = stMissing({ description: p.description, serviceArea: p.serviceArea, serviceAreas: p.serviceAreas, travelMiles: p.travelMiles });
+    if (miss.length) { const e = Fail(400, (p.lang === 'es' ? 'Escriba ' + miss.map(function(x){ return x === 'description' ? '"Qué hace su compañía"' : 'su área de servicio (dónde trabaja)'; }).join(' y ') + ' — son obligatorios. Luego toque Crear cuenta otra vez.'
+      : 'Please fill in ' + miss.map(function(x){ return x === 'description' ? '"What your company does"' : 'your service area (where you work)'; }).join(' and ') + ' — they are required. Then tap Create account again.'));
+      e.extra = { code: 'profile_required', missing: miss }; throw e; } }
+  const spC = SP().cleanProfile({ description: p.description, prices: p.prices, deliveryFee: p.deliveryFee, minOrder: p.minOrder }, {}, { now: spNow, needDesc: true, by: email });
   if (spC.errors.length) throw Fail(400, spC.errors.join(' '));
   if (await staffByEmail(email)) throw Fail(409, 'That is a GrayCo staff e-mail. Sign in with your CRM password instead.');
   const users = await listRows([eq('collection', 'users')]);
@@ -1412,6 +1426,9 @@ async function register(body){
     papersClaimed: (function(c){ c = c && typeof c === 'object' ? c : {}; return { w9: c.w9 === true, gl: c.gl === true, wc: c.wc === true, wcExempt: c.wcExempt === true, at: new Date().toISOString() }; })(p.papersClaimed),
     createdAt: new Date().toISOString()
   };
+  ['serviceAreas', 'travelMiles', 'travelFrom', 'services'].forEach(function(k){ if (p[k] !== undefined) profile[k] = p[k]; });   /* patch SUBTRADES */
+  stApply(profile, null, email);
+  if (profile.approved === true) { profile.mustFinish = true; profile.mustFinishAt = profile.createdAt; }   /* patch SUBTRADES: approved from this release on */
   ['description', 'prices', 'pricesUpdatedAt'].concat(p.acctType === 'supplier' ? ['deliveryFee', 'minOrder'] : []).forEach(function(k){ if (spC.patch[k] !== undefined && spC.patch[k] !== null && spC.patch[k] !== '' && !(Array.isArray(spC.patch[k]) && !spC.patch[k].length)) profile[k] = spC.patch[k]; });   /* patch SUBPRICE */
   if (tmatch.ask) profile.wantsJoin = { companyId: s(tmatch.ask.id), company: clip(tmatch.ask.company, 120), at: profile.createdAt };   /* patch PORTALTEAM */
   /* SIGNUPVERIFY (owner 11/23: "Yes subs should confirm their email"): only the invite link e-mailed to THIS address proves the mailbox;
@@ -1423,6 +1440,7 @@ async function register(body){
   try { await upsertRows([rowFor('users', profile)], email); }
   catch (e) { if (profile.authUserId) await deleteAuthUser(profile.authUserId); throw e; }
   await PSUBS().mark('signup');   /* patch PORTALSUBS: a new sign-up → the CRM's Subs list within seconds */
+  await TRV().queueFrom(profile);   /* patch SUBTRADES: a typed trade / area nobody knows → ✅ Approvals (the office) */
   if (svTok) { const sent = await svMail(profile, svTok); await svText(profile, svCode); return { ok: true, approved: false, verify: true, sent: !!sent, message: SV_MSG }; }   /* SIGNUPVERIFY · LATECODE: + the code by GrayCo text */
   if (tmatch.ask) { try { await TEAM().add(TEAM().keySub(tmatch.ask.id), { name: p.name, email: email, phone: p.phone }, { email: email, name: s(p.name), role: 'signup' }, { kind: 'sub', companyName: tmatch.ask.company, status: 'requested', via: 'request', primary: { email: tmatch.ask.email, phone: tmatch.ask.phone } }); } catch (e) { console.warn('[subportal] join request', e.message); } }
   if (invited) await upsertRows([rowFor('invites', Object.assign({}, inv.data, { usedAt: new Date().toISOString(), usedBy: profile.id }))], email);
@@ -1584,16 +1602,49 @@ let tradeCache = null;
 /* patch TRADESPELL */
 const TRADE_TYPOS = [[/\bcocnrete\b/gi, 'concrete'], [/\bconcret\b/gi, 'concrete'], [/\bconrete\b/gi, 'concrete'], [/\bmasonary\b/gi, 'masonry'], [/\bmasonery\b/gi, 'masonry'], [/\bdrywal\b/gi, 'drywall'], [/\broffing\b/gi, 'roofing'], [/\bplumming\b/gi, 'plumbing'], [/\belectical\b/gi, 'electrical'], [/\bcarpentary\b/gi, 'carpentry'], [/\bpaintng\b/gi, 'painting'], [/\bflooing\b/gi, 'flooring']];
 function tradeSpell(x){ let v = String(x == null ? '' : x); TRADE_TYPOS.forEach(function(p){ v = v.replace(p[0], function(m){ return m[0] === m[0].toUpperCase() ? p[1][0].toUpperCase() + p[1].slice(1) : p[1]; }); }); return v; }
-async function tradeList(){
-  if (tradeCache && Date.now() - tradeCache.at < 600e3) return tradeCache.v;
-  const seen = {}, out = [];
-  let extra = []; try { extra = crmSubList(await crmData()).map(function(x){ return s(x && (x.trade || x.cat2)); }); } catch (e) { extra = []; }
-  /* patch TRADEGROW (owner 11/25: "if a sub adds a trade then make sure that trade is a choice for future subs too"): every trade a sub /
-     supplier account typed (sign-up "other", ✎ Edit) joins the buttons — spelling fixed, one button per trade */
-  try { (await listRows([eq('collection', 'users')])).forEach(function(r){ const d = r.data || {}; if ((d.role === 'sub' || d.role === 'supplier') && d.bidsRevoked !== true) (Array.isArray(d.trades) ? d.trades : String(d.trades || '').split(',')).forEach(function(x){ if (typeof x === 'string') extra.push(s(x)); }); }); } catch (e) {}
-  BASE_TRADES.concat(extra.join(',').split(/[,;\/]/)).forEach(function(x){ x = tradeSpell(s(x)); const k = low(x); if (!x || seen[k] || x.length > 40 || /^(subcontractor|sub|other|vendor)$/i.test(x)) return; seen[k] = 1; out.push(x.charAt(0).toUpperCase() + x.slice(1)); });
-  tradeCache = { at: Date.now(), v: out.slice(0, 150) };   /* TRADEGROW: room for the trades subs add (was 40) */
-  return tradeCache.v;
+/* ── patch SUBTRADES (owner 12/9): ONE master trade list (/trades-core.js) — grouped, English + Spanish. A trade a sub types ("Other")
+   stays on the sub but is NOT a button for everyone: it waits in ✅ Approvals (_lib/tradereview.js: Map / Add / Ignore). TRADEGROW
+   (every typed trade became a button) is replaced by that. */
+function TRC(){ return require('./_lib/trades.js'); }
+function TRV(){ return require('./_lib/tradereview.js'); }
+async function tradeList(kind){
+  const V = await TRV().vocab().catch(function(){ return {}; });
+  /* the vocab without who decided (the page only needs the words) */
+  const slim = { added: arr(V.added).map(function(x){ return { id: s(x.id), en: s(x.en), es: s(x.es), group: s(x.group) }; }), aliases: {}, ignored: {}, services: sa(V.services).map(s), serviceAliases: V.serviceAliases || {},
+    areas: arr(V.areas).filter(function(x){ return x && typeof x === 'object'; }).map(function(x){ return { id: s(x.id), en: s(x.en), es: s(x.es), state: s(x.state), places: s(x.places) }; }), areaAliases: V.areaAliases || {} };
+  Object.keys(V.aliases || {}).forEach(function(k){ const a = V.aliases[k]; slim.aliases[k] = { ids: arr(a && a.ids || a).map(s) }; });
+  Object.keys(V.ignored || {}).forEach(function(k){ slim.ignored[k] = true; });
+  return { trades: TRC().chips(V, kind), groups: TRC().groups(V, kind), areas: TRC().areaGroups(V), vocab: slim };
+}
+/* the profile's service-area picker / services tags / old typed trades, cleaned — and what a non-trade typed as a trade means
+   ("Insurance claims" → the services tag; "Maintenance Nashville" → + Nashville metro) */
+function sa(v){ return Array.isArray(v) ? v : []; }   /* patch SUBTRADES: a plain list (arr() keeps only objects) */
+function stApply(nx, old, by){
+  const T = TRC(), V = (function(){ try { return TRV()._vc ? TRV()._vc() : {}; } catch (e) { return {}; } })();
+  if (nx.serviceAreas !== undefined) nx.serviceAreas = sa(nx.serviceAreas).map(s).filter(function(x, i, a){ return (x === '*' || T.areaById(x, V)) && a.indexOf(x) === i; }).slice(0, 40);
+  if (nx.travelMiles !== undefined) { const m = parseInt(nx.travelMiles, 10); if (m > 0) nx.travelMiles = Math.min(2000, m); else delete nx.travelMiles; }
+  if (nx.travelFrom !== undefined) nx.travelFrom = clip(nx.travelFrom, 60);
+  if (nx.services !== undefined) nx.services = sa(nx.services).map(function(x){ return clip(x, 60); }).filter(Boolean).slice(0, 20);
+  nx.serviceArea = clip(nx.serviceArea, 400);
+  const c = T.canon(sa(nx.trades), V);
+  if (c.services.length) nx.services = sa(nx.services).concat(c.services.filter(function(x){ return sa(nx.services).indexOf(x) < 0; }));
+  c.areas.forEach(function(a){ const ac = T.areaCanon(a, V); ac.ids.forEach(function(id){ nx.serviceAreas = sa(nx.serviceAreas); if (nx.serviceAreas.indexOf(id) < 0) nx.serviceAreas.push(id); }); });
+  if (!s(nx.serviceArea) && sa(nx.serviceAreas).length) nx.serviceArea = stAreaText(nx);
+  /* the old typed trades are kept (archived, never purged) when a save drops them */
+  if (old && Array.isArray(old.trades)) { const now = new Date().toISOString(), keep = sa(nx.trades).map(low);
+    const gone = old.trades.filter(function(x){ return typeof x === 'string' && s(x) && keep.indexOf(low(x)) < 0; });
+    if (gone.length) nx.tradesArchive = sa(old.tradesArchive).concat(gone.map(function(x){ return { v: clip(x, 80), at: now, by: low(by) }; })); else if (old.tradesArchive) nx.tradesArchive = old.tradesArchive; }
+  return nx;
+}
+function stAreaText(p){ const T = TRC(); return sa(p.serviceAreas).map(function(id){ return T.areaLabel(id, 'en'); }).filter(Boolean).concat(p.travelMiles ? ['within ' + p.travelMiles + ' miles of ' + (s(p.travelFrom) || s(p.businessCity) || 'our city')] : []).join(', ').slice(0, 400); }
+function stMissing(p){ const out = []; if (!s(p && p.description)) out.push('description'); if (!TRC().hasArea(p || {})) out.push('serviceArea'); return out; }
+/* only a sub approved from this release on (mustFinish set at approval) is held; already-approved subs keep the dismissible banner */
+function stMustFinish(p){ return !!p && p.mustFinish === true && p.approved === true && (p.role === 'sub' || p.role === 'supplier'); }
+function stGate(who){
+  if (!who || who.isAdmin || !who.profile || !stMustFinish(who.profile)) return;
+  const miss = stMissing(who.profile); if (!miss.length) return;
+  const e = Fail(428, 'Finish your profile first: ' + miss.map(function(x){ return x === 'description' ? 'what your company does' : 'your service area'; }).join(' and ') + '. Open My Profile → Finish your profile.');
+  e.extra = { code: 'finish_profile', missing: miss }; throw e;
 }
 const PAPER_TYPES = ['w9', 'insurance_general', 'insurance_workers_comp', 'license', 'other'];
 function paperSig(id, exp){ return crypto.createHmac('sha256', 'signup-papers|' + (svcKey() || 'dev')).update(id + '.' + exp).digest('hex').slice(0, 32); }
@@ -1650,7 +1701,7 @@ function appTip(es){ return es ? 'Consejo: agréguelo a la pantalla de inicio de
 function mailHtml(title, lines, button, tip){
   return '<div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;color:#0F172A">' +
     /* patch MAILHEAD (owner 11/23: "I don't want it to say GrayCo Bids, I want that to be more white and navy and look better, not faded"):
-       a white header with the full-colour logo (its own white box — phones' dark mode can't wash it out) and a solid navy bar under it */
+       a white header with the full-color logo (its own white box — phones' dark mode can't wash it out) and a solid navy bar under it */
     '<div style="background:#ffffff;padding:16px 20px 12px;text-align:center;border-bottom:6px solid #0F1D2F"><img src="' + esc((String(process.env.LOGO_BASE_URL || '').trim() || 'https://crm.grayco-cs.com').replace(/\/$/, '') + '/grayco-logo-wide.jpg') + '" alt="GrayCo Construction Services" width="200" style="display:block;margin:0 auto;border:0;max-width:200px;height:auto"></div>' +
     '<div style="padding:20px;border:1px solid #EDE9E0;border-top:0"><h2 style="margin:0 0 12px;font-size:18px">' + esc(title) + '</h2>' +
     lines.map(function(l){ return '<p style="margin:0 0 10px;line-height:1.5">' + l + '</p>'; }).join('') +
@@ -2940,8 +2991,10 @@ async function invitePickDir(who, body){
   const data = await crmData(), raw = {}; crmSubList(data).forEach(function(r){ if (s(r.id)) raw[s(r.id)] = r; });
   const subs = (await crmSubs()).filter(function(c){ return c.flag !== 'dnu' && !IV().blocked(Object.assign({}, raw[c.id] || {}, { email: c.email, name: c.name, company: c.company, trade: c.trade })); }).map(function(c){   /* patch BIDINVITE2: no permit office / rental vendor */
     const r = raw[c.id] || {}, tr = (Array.isArray(r.trades) ? r.trades : []).map(s).filter(Boolean);
-    return { id: c.id, name: c.name, company: c.company, trade: c.trade, trades: tr.length ? tr.slice(0, 12) : c.trade ? [c.trade] : [], flag: c.flag, email: c.email, contacts: ipPeople(r) };
-  });
+    const pa = r.portal && typeof r.portal === 'object' ? r.portal : {};   /* patch SUBTRADES: 📍 their service area vs where the job is (rank / flag — nobody is dropped) */
+    let area = 'unknown'; try { area = TRC().areaFit(job, { serviceArea: s(r.serviceArea || r.area || pa.serviceArea), serviceAreas: sa(pa.serviceAreas) }, TRV()._vc()); } catch (e) {}
+    return { id: c.id, name: c.name, company: c.company, trade: c.trade, trades: tr.length ? tr.slice(0, 12) : c.trade ? [c.trade] : [], flag: c.flag, email: c.email, contacts: ipPeople(r), area: area };
+  }).sort(function(a, b){ const o = { 'in': 0, unknown: 1, out: 2 }; return o[a.area] - o[b.area]; });
   const onJob = {};
   (await listRows([eq('collection', 'bids'), eq('job_id', s(job.id))])).forEach(function(x){ const d = x.data || {}; if (bmGone(d)) return; [d.userEmail, d.contactEmail].forEach(function(e){ if (okEmail(low(e))) onJob[low(e)] = 1; }); });
   return { ok: true, subs: subs, onJob: Object.keys(onJob), role: pr.role };
@@ -3647,7 +3700,7 @@ exports.handler = async function (event) {
     }
     if (action === 'trade-list') {   /* patch SIGNUPPAPERS: the sign-up's trade buttons — GrayCo's list + the trades of the CRM's subs */
       if (limited(ipOf(event), 60)) return J(429, { error: 'Too many tries.' });
-      return J(200, { trades: await tradeList() });
+      return J(200, await tradeList(s(body.kind) === 'supplier' ? 'supplier' : s(body.kind) === 'sub' ? 'sub' : ''));   /* patch SUBTRADES: the master list (grouped) + the service areas */
     }
     if (action === 'signup-upload' || action === 'signup-papers') {   /* patch SIGNUPPAPERS */
       if (limited(ipOf(event), 60)) return J(429, { error: 'Too many tries. Wait a few minutes and try again.' });
@@ -3681,7 +3734,8 @@ exports.handler = async function (event) {
     }
     if (action === 'me') {
       if (!who.profile) return J(200, { user: null, error: 'This sign-in has no subcontractor portal account. Register first, or call GrayCo ' + OFFICE_PHONE + '.' });
-      return J(200, { user: who.profile, role: who.isAdmin ? 'admin' : (who.isSupplier ? 'supplier' : 'sub'), team: who.member ? { member: who.member.name, email: who.member.email } : undefined });   /* patch PORTALTEAM */
+      const fin = !who.isAdmin && stMustFinish(who.profile) ? stMissing(who.profile) : [];   /* patch SUBTRADES: the "Finish your profile" step */
+      return J(200, { user: who.profile, role: who.isAdmin ? 'admin' : (who.isSupplier ? 'supplier' : 'sub'), team: who.member ? { member: who.member.name, email: who.member.email } : undefined, finish: fin.length ? { missing: fin } : undefined });   /* patch PORTALTEAM */
     }
     needSub(who, false);
     if (action === 'subprice-hist') {   /* patch SUBPRICE: the archived (changed / removed) prices — the sub's own; staff by role (Owners / executives / office / estimators / PMs) */
@@ -3696,17 +3750,23 @@ exports.handler = async function (event) {
       questions: function(){ return loadKey(who, 'questions', ctx); }, messages: function(){ return loadKey(who, 'messages', ctx); }, listRows: listRows, eq: eq, inList: inList, upsertRows: upsertRows }));   /* patch BIDNOTE: 💬 comment / ask the sub on a bid, the sub's reply */
     if (action === 'load') {
       const keys = Array.isArray(body.keys) ? body.keys.map(s).filter(Boolean).slice(0, 40) : [];
+      /* patch SUBTRADES: no job list / bids until the profile is finished — only job keys asked → 428 finish_profile; mixed with the
+         profile keys → those keys come back empty with the same code (the profile still loads, so the step can show) */
+      const stJob = function(k){ return /^(jobs|bids|mquotes|invites|questions|estimates|messages|activity|acks|links)$/.test(k); };
+      let stHeld = null; try { stGate(who); } catch (e) { if (keys.every(stJob)) throw e; stHeld = e.extra; }
       const data = {};
       for (const k of keys) {
+        if (stHeld && stJob(k)) { data[k] = []; continue; }
         if (!who.isAdmin && !who.approved && !/^subdocs:|^users$/.test(k)) { data[k] = COLLECTIONS.indexOf(k) > -1 ? [] : null; continue; }
         data[k] = await loadKey(who, k, ctx);
       }
-      if (keys.indexOf('jobs') > -1) await sweepPlanRequests();
-      return J(200, { data: await signAll(data) });
+      if (keys.indexOf('jobs') > -1 && !stHeld) await sweepPlanRequests();
+      return J(200, Object.assign({ data: await signAll(data) }, stHeld || {}));
     }
     if (action === 'save') {
       const key = s(body.key);
-      if (COLLECTIONS.indexOf(key) > -1) return J(200, await saveCollection(who, key, body.upsert, body.del, ctx));
+      if (['bids', 'mquotes', 'questions', 'acks', 'estimates'].indexOf(key) > -1) stGate(who);   /* patch SUBTRADES: "Finish your profile" first */
+      if (COLLECTIONS.indexOf(key) > -1) { const out = await saveCollection(who, key, body.upsert, body.del, ctx); if (ctx.stQueue) await TRV().queueFrom(ctx.stQueue); return J(200, out); }
       if (KEYED.indexOf(key.split(':')[0]) > -1) { const out = await saveKeyed(who, key, body.value === undefined ? null : body.value, ctx); if (ctx.afterSave) { try { await ctx.afterSave(); } catch (e) { console.warn('[subportal] plans ready', e.message); } } return J(200, out); }
       return J(400, { error: 'Unknown record: ' + key });
     }
@@ -3728,6 +3788,7 @@ exports.handler = async function (event) {
       if (!who.isAdmin) return J(403, { error: 'GrayCo staff only.' });
       return J(200, await plansImport(who, body));
     }
+    if (['request-plans', 'bid-intent', 'plans-zip', 'file-url', 'bid-note', 'my-work'].indexOf(action) > -1) stGate(who);   /* patch SUBTRADES */
     if (action === 'request-plans') return J(200, await requestPlans(who, body, ctx));
     /* patch BIDREMIND2: ✋ I'm bidding / 🚫 Not bidding, and the sub's own bid-due reminders (🔔) */
     if (action === 'bid-intent' || action === 'my-bidstate' || action === 'notes-read') {
@@ -3769,6 +3830,12 @@ exports.handler = async function (event) {
     }
     if (action === 'paperwait-send') { if (who.isAdmin || !who.isSub || who.isSupplier) return J(403, { error: 'Subcontractors only.' }); needSub(who, true);   /* patch DENYNOTE: 📨 Send my bid (the kept draft, the same save + papers check) */
       return J(200, await require('./_lib/paperwait.js').send(who, who.profile, s(body.jobId), Object.assign(pwDeps(who.profile.id, who.profile), { save: function(up){ return saveCollection(who, 'bids', up, [], ctx); } }))); }
+    if (action === 'doc-expiry') {   /* patch SUBAUTO (owner 12/9): "Your insurance expires on <date> — upload the new one" — the signed-in sub's / supplier's own papers */
+      const PA = require('./portal-access.js')._acct, SA = require('./_lib/subauto.js');
+      return J(200, await SA.forBidSite(who, { crmData: function(){ return PA.crmData(); }, crmSubOf: PA.crmSubOf, getRow: getRow,
+        pending: async function(ids){ const r = await fetch(sbUrl() + '/rest/v1/gc_sub_event?select=sub_id,data&kind=eq.paper&applied_at=is.null&sub_id=in.(' + ids.map(function(x){ return '"' + String(x).replace(/"/g, '') + '"'; }).join(',') + ')', { headers: H() });
+          const o = {}; if (!r.ok) return o; (await r.json() || []).forEach(function(e){ const k = s(e && e.data && e.data.paper); if (k) { o[s(e.sub_id)] = o[s(e.sub_id)] || {}; o[s(e.sub_id)][k] = s(e.data.exp).slice(0, 10) || 'yes'; } }); return o; } }));
+    }
     if (action === 'paper-notes' || action === 'paper-typed') return J(200, await require('./_lib/denynote.js').bidSite(who, body, action, Object.assign({ getRow: getRow }, who.profile && !who.isAdmin ? pwDeps(who.profile.id, who.profile) : {})));   /* patch DENYNOTE: ⚠ a COI / W-9 GrayCo denied + ✍ Enter it by hand (the signed-in sub's own company only) */
     if (action === 'takeoffs') return J(200, await takeoffsAct(who, body));   /* patch MEASURE */
     if (action === 'invite-send') return J(200, await inviteSend(who, body));

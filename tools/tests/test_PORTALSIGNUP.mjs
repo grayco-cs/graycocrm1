@@ -328,8 +328,8 @@ let LINK = '';
 
 /* ═══ 10. Sub / Supplier → the existing sign-up ═══ */
 {
-  const sub = await call(SPF, { action: 'register', email: 'new.sub@newframing.test', password: 'Good-Pass-1111', profile: { name: 'Nia New', company: 'New Framing Co', phone: '901-555-0444', trades: ['Framing'] } });
-  const sup = await call(SPF, { action: 'register', email: 'new.supplier@newlumber.test', password: 'Good-Pass-1111', profile: { name: 'Sol Supply', company: 'New Lumber Yard', phone: '901-555-0555', trades: ['Lumber'], acctType: 'supplier' } });
+  const sub = await call(SPF, { action: 'register', email: 'new.sub@newframing.test', password: 'Good-Pass-1111', profile: { description: 'We do this trade on commercial and multifamily jobs around Memphis, crew of six.', serviceArea: 'Shelby County', name: 'Nia New', company: 'New Framing Co', phone: '901-555-0444', trades: ['Framing'] } });
+  const sup = await call(SPF, { action: 'register', email: 'new.supplier@newlumber.test', password: 'Good-Pass-1111', profile: { description: 'We do this trade on commercial and multifamily jobs around Memphis, crew of six.', serviceArea: 'Shelby County', name: 'Sol Supply', company: 'New Lumber Yard', phone: '901-555-0555', trades: ['Lumber'], acctType: 'supplier' } });
   const pf = e => (T.sp_rows.find(r => r.collection === 'users' && r.email === e) || {}).data || {};
   ok('10 Subcontractor → the bid site\'s register: a sub account, held until its e-mail is confirmed (SIGNUPVERIFY)', sub.st === 200 && sub.b.verify === true && pf('new.sub@newframing.test').role === 'sub' && pf('new.sub@newframing.test').emailUnverified === true, sub);
   ok('10 Supplier → the same register as a SUPPLIER account (acctType), held until confirmed', sup.st === 200 && sup.b.verify === true && pf('new.supplier@newlumber.test').role === 'supplier' && pf('new.supplier@newlumber.test').emailUnverified === true, sup);
@@ -500,7 +500,7 @@ if (!NO_BROWSER) {
     ok('B ' + tag + ': 🧱 Supplier → the same form as a supplier sign-up', /Supplier sign-up/.test(await txt(o, '#signupBox h2')));
     const SE = 'supplier.' + tag + '@newlumber.test';
     await o.fill('#su_company', tag === 'phone' ? 'Pine Lumber Yard' : 'Oak Supply House'); await o.fill('#su_name', 'Sam Supplier'); await o.fill('#su_email', SE); await o.fill('#su_phone', tag === 'phone' ? '901-555-0123' : '901-555-0124'); await o.fill('#su_city', 'Memphis'); await o.fill('#su_state', 'TN');
-    await o.fill('#su_tradeOther', 'Lumber'); await o.fill('#su_pw', 'Good-Pass-1111'); await o.fill('#su_pw2', 'Good-Pass-1111'); await o.check('#su_agree');
+    await o.fill('#su_tradeOther', 'Lumber'); await o.fill('#su_area', 'Shelby County'); await o.fill('#su_desc', 'We sell lumber and building materials with jobsite delivery around Memphis.'); await o.fill('#su_pw', 'Good-Pass-1111'); await o.fill('#su_pw2', 'Good-Pass-1111'); await o.check('#su_agree');
     REQ.length = 0; await o.click('#suGo');
     await o.waitForSelector('#svCheck', { timeout: 20000 });
     const rq = REQ.find(x => x.action === 'register');

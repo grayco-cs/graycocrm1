@@ -155,7 +155,7 @@ let pendTok = '';
 {
   await P.goto('https://portal.test/'); await P.waitForSelector('#siSignup', { timeout: 20000 });
   await P.click('#siSignup'); await P.waitForSelector('#signupBox', { timeout: 15000 });
-  const v = { company: 'Sample New Paint LLC', name: 'John Sample', email: 'John@SampleNewPaint.test', phone: '901-555-0177', city: 'Memphis', state: 'tn', pw: PW, pw2: PW };
+  const v = { company: 'Sample New Paint LLC', name: 'John Sample', email: 'John@SampleNewPaint.test', phone: '901-555-0177', city: 'Memphis', state: 'tn', area: 'Shelby County', desc: 'We do this trade on commercial and multifamily jobs around Memphis, crew of six.', pw: PW, pw2: PW };
   for (const k of Object.keys(v)) await P.fill('#su_' + k, v[k]);
   await P.click('[data-su-trade="Paint"]'); await P.check('#pp_w9_later'); await P.check('#su_agree');
   await P.click('#suGo');
@@ -292,7 +292,7 @@ let pendTok = '';
 /* ─── 7b. approved while the page is closed: the next open (whoami) upgrades ─── */
 {
   const e2 = 'maria@samplenewtile.test', pw2 = 'Maria-Pass-22';
-  const r = await spf('register', { email: e2, password: pw2, profile: { name: 'Maria Sample', company: 'Sample New Tile LLC', phone: '901-555-0123', trades: ['Tile'], lang: 'es' } });
+  const r = await spf('register', { email: e2, password: pw2, profile: { description: 'We do this trade on commercial and multifamily jobs around Memphis, crew of six.', serviceArea: 'Shelby County', name: 'Maria Sample', company: 'Sample New Tile LLC', phone: '901-555-0123', trades: ['Tile'], lang: 'es' } });
   const s1 = await pa('signin-password', { email: e2, password: pw2 });
   ok('7b a bid-site / portal sign-up (Spanish) signs in → pending', r.status === 200 && s1.status === 200 && s1.data.kind === 'pending' && s1.data.lang === 'es', [r.data, s1.data]);
   await approve(profOf(e2).id, true); reset();
@@ -308,7 +308,7 @@ let pendTok = '';
 /* ─── 8. denied ─── */
 {
   const e3 = 'dan@samplenewdeny.test', pw3 = 'Dan-Pass-333';
-  await spf('register', { email: e3, password: pw3, profile: { name: 'Dan Sample', company: 'Sample Deny LLC', phone: '901-555-0133', trades: ['Paint'] } });
+  await spf('register', { email: e3, password: pw3, profile: { description: 'We do this trade on commercial and multifamily jobs around Memphis, crew of six.', serviceArea: 'Shelby County', name: 'Dan Sample', company: 'Sample Deny LLC', phone: '901-555-0133', trades: ['Paint'] } });
   const s1 = await pa('signin-password', { email: e3, password: pw3 });
   const C4 = await portalCtx(); const P4 = await newPage(C4);
   await P4.addInitScript(([s]) => { localStorage.setItem('gc_portal_s', s); }, [s1.data.session]); await P4.goto('https://portal.test/');
@@ -326,7 +326,7 @@ let pendTok = '';
   ok('8 a wrong password for a denied account → still just "don\'t match"', s3.status === 401 && /don't match/.test(s3.data.error));
   /* the bid site's own Deny removes the profile */
   const e4 = 'gone@samplenewgone.test';
-  await spf('register', { email: e4, password: 'Gone-Pass-44', profile: { name: 'Gina Sample', company: 'Sample Gone LLC', phone: '901-555-0144', trades: ['Paint'] } });
+  await spf('register', { email: e4, password: 'Gone-Pass-44', profile: { description: 'We do this trade on commercial and multifamily jobs around Memphis, crew of six.', serviceArea: 'Shelby County', name: 'Gina Sample', company: 'Sample Gone LLC', phone: '901-555-0144', trades: ['Paint'] } });
   const g1 = await pa('signin-password', { email: e4, password: 'Gone-Pass-44' });
   T.sp_rows = T.sp_rows.filter(r => !(r.collection === 'users' && r.email === e4));
   const g2 = await pa('whoami', {}, { 'x-portal-session': g1.data.session });
@@ -337,7 +337,7 @@ let pendTok = '';
 /* ─── 9. the e-mail is also a customer's with their own password ─── */
 {
   T.gc_portal_login.push({ login: 'e:casey@samplepaint.test', pw_hash: PA._core.pwHash('Customer-Own-1'), changed: true });
-  await spf('register', { email: 'casey@samplepaint.test', password: 'Casey-Sub-Pass-1', profile: { name: 'Casey Sample', company: 'Sample Casey Paint', phone: '901-555-0155', trades: ['Paint'] } });
+  await spf('register', { email: 'casey@samplepaint.test', password: 'Casey-Sub-Pass-1', profile: { description: 'We do this trade on commercial and multifamily jobs around Memphis, crew of six.', serviceArea: 'Shelby County', name: 'Casey Sample', company: 'Sample Casey Paint', phone: '901-555-0155', trades: ['Paint'] } });
   const a = await pa('signin-password', { email: 'casey@samplepaint.test', password: 'Casey-Sub-Pass-1' });
   const b = await pa('signin-password', { email: 'casey@samplepaint.test', password: 'Customer-Own-1' });
   ok('9 an e-mail that is also a customer\'s (own password saved): the SUB password signs in (pending) — was "don\'t match"', a.status === 200 && a.data.kind === 'pending', a.data);
@@ -349,7 +349,7 @@ await C.close();
 {
   const SBH = 'ieeonhpfahmwwecizdut.supabase.co';
   const e5 = 'wait@samplenewbid.test', pw5 = 'Wait-Pass-55';
-  await spf('register', { email: e5, password: pw5, profile: { name: 'Walt Sample', company: 'Sample Wait Bids LLC', phone: '901-555-0166', trades: ['Paint'] } });
+  await spf('register', { email: e5, password: pw5, profile: { description: 'We do this trade on commercial and multifamily jobs around Memphis, crew of six.', serviceArea: 'Shelby County', name: 'Walt Sample', company: 'Sample Wait Bids LLC', phone: '901-555-0166', trades: ['Paint'] } });
   const ctx = await browser.newContext({ serviceWorkers: 'block', viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   await ctx.route('**/*', async r => {
     const rq = r.request(), u = new URL(rq.url());

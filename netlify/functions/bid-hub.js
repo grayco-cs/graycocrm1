@@ -183,6 +183,7 @@ async function crmLists(){ if (CRMC && Date.now() - CRMC.at < 30000) return CRMC
 async function posterRole(who, ref, job){
   if (who.admin) return 'admin';
   if (who.estimator) return 'estimator';
+  if (who.office) return 'office';   /* patch SUBAUTO (owner 12/9): the office posts / edits bid-portal jobs too (a ready draft, 📢 Put on bid portal, Manage) */
   if (job && (low(job.postedBy) === who.email || low(job.pmEmail) === who.email)) return 'poster';
   const d = await crmLists(), me = arr(d.users).find(u => u && low(u.email) === who.email);
   const names = [low(me && me.name), low(who.name), who.email].filter(Boolean);
@@ -190,7 +191,7 @@ async function posterRole(who, ref, job){
   const p = pid && arr(d.projects).find(x => x && s(x.id) === pid);
   if (p && (names.indexOf(low(p.pm)) > -1 || low(p.pmEmail) === who.email)) return 'pm';
   const l = leadId && arr(d.leads).find(x => x && s(x.id) === leadId);
-  if (l && (names.indexOf(low(l.pm)) > -1 || names.indexOf(low(l.estimator)) > -1 || low(l.pmEmail) === who.email)) return 'pm';
+  if (l && (names.indexOf(low(l.pm)) > -1 || names.indexOf(low(l.estimator)) > -1 || low(l.pmEmail) === who.email || low(l.estimatorEmail) === who.email)) return 'pm';   /* patch SUBAUTO: + the bid's estimator by e-mail */
   return '';
 }
 function cleanLinks(v){ return arr(v).filter(x => x && /^https?:\/\/\S+$/i.test(s(x.url))).map(x => ({ url: s(x.url).slice(0, 1000), label: s(x.label).slice(0, 120) || 'Plans' })).slice(0, 20); }
@@ -290,7 +291,7 @@ async function postjob(who, b){
     }
   }
   const role = await posterRole(who, { pid, leadId }, job);
-  if (!role) return { code: 403, error: 'Only an admin, an estimator, or the PM of this job puts it on the bid portal.' };
+  if (!role) return { code: 403, error: 'Only an Owner, the office, an estimator, or the PM of this job puts it on the bid portal.' };
   const title = s(b.title).slice(0, 200); if (!title) return { code: 400, error: 'Give the job a title.' };
   const keep = (k, v) => b[k] === undefined && job ? v : undefined;   /* a field not sent keeps what the job has */
   const vis = s(b.visibility) === 'public' ? 'public' : 'private', due = b.due === undefined && job ? validDay(job.bidDueDate) : validDay(b.due);

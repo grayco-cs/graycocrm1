@@ -19,6 +19,7 @@ import MeasureTool, { MeasureFromPortal, canMeasure } from './Measure.jsx';   //
 import { BnStaff, BnBadge, BnSubBanner, BnBell } from './BidNotes.jsx';   // patch BIDNOTE
 import { CrmMatches, CrmExtras, applyFill, staffIdOf } from './BsFill.jsx';   // patch BSFILL: the new-job form fills from the CRM, never a second job
 import { setCurLang, curLang, dloc, fmtDate, fmtDateTime, Tx, txOf, tradeName, tradeDict, projectTypeName, useTxStore, useStaticLang, statusName } from './i18n.jsx';   // patch BIDES: Spanish dates, lists and GrayCo's typed words
+import { TradeChips as StTradeChips, AreaPicker, areaHas, areaOut, areaFrom, tradesPickedFrom, tradesOut, FinishProfile, finishMissing, AreaFlag, TC as stTC } from './SubTrades.jsx';   // patch SUBTRADES: the master trade list, the service-area picker, "Finish your profile"
 import { SpDesc, SpPrices, SpProfileCard, SpBanner, SpStaffBar, SpStaffBox, SpEstimateRefs, spFilter, spSignupErr, spRowsOut, spTermsOut, spBlankRow } from './SubPrice.jsx';   // patch SUBPRICE: what a sub does + their prices
 import '../../invite-fit.js';   // patch BIDINVITE2: window._gcInviteFit — the same invitee / trade rules as the server and the CRM
 /* patch BIDES: Ls('English', 'Español') — the words of a screen in the language picked (the T dictionary is for the shared ones) */
@@ -160,9 +161,9 @@ const T = {
     plansAsked: 'Request sent — we will e-mail you when the plans are ready.', plansAskedNote: 'Plans requested — we will e-mail you as soon as they are here.', plansReadyNote: 'The plans are ready (we e-mailed you).',
     plansRequestedBy: 'Plans requested by {n} sub(s)', plansAllTold: 'all told', uploadPlansZip: 'Upload plans, specs or scopes', plansUploading: 'Uploading…', plansZipHint: 'Any file — PDF, Word, Excel, PowerPoint, pictures, DWG, or a ZIP (unpacked; folders become categories) — up to 50 MB each. Each file is sorted by trade: a scope goes on its trade, a sheet like E-101 is linked to Electrical.',
     plansUploaded: '{n} plan file(s) added.', plansTold: '{n} sub(s) e-mailed that the plans are ready.', plansSkipped: 'left out',
-    acctTypeQ: 'I am signing up as', acctSub: 'Subcontractor (labour)', acctSupplier: 'Supplier / vendor (materials)', supplierL: 'Supplier',
+    acctTypeQ: 'I am signing up as', acctSub: 'Subcontractor (labor)', acctSupplier: 'Supplier / vendor (materials)', supplierL: 'Supplier',
     materialsTap: 'Materials you supply — tap all that fit', myQuotes: 'My Quotes', approvedSuppliers: 'Suppliers', materialList: 'Materials to quote',
-    suppliersCanQuote: 'Suppliers can quote (materials)', suppliersHint: 'Approved suppliers see this job, its plans and the material list below, and send a material quote. They never see labour scopes or bids.',
+    suppliersCanQuote: 'Suppliers can quote (materials)', suppliersHint: 'Approved suppliers see this job, its plans and the material list below, and send a material quote. They never see labor scopes or bids.',
     /* patch BIDSITE3 */ bidMail: 'Bid site e-mails', bidMailHint: 'The e-mails the bid site sends to subs and suppliers. Each one has its own switch. They go out in data-entry mode too (they are not customer e-mails); never a price.', bidMailSaved: 'Saved', inviteAs: 'Inviting a', inviteSub: 'Subcontractor', inviteSupplier: 'Supplier', inviteMailed: 'Invite e-mailed', inviteNotMailed: 'Invite added (the invite e-mail is switched off) — copy the link to share.', inviteSend: 'Invite', inviteCompany: 'Company name (type to search)', inviteHint2: 'They get the e-mail "GrayCo invited you to bid" at once, with their sign-in link (or a sign-up link that approves them for this job).', mailedL: 'e-mailed', showSupMat: 'Show supplier materials to subs while bidding', showSupMatHint: 'Subs then see the suppliers\' materials, specs and quantities on this job (never a price). Once the job is WON they see them anyway.', supMat: 'Supplier materials (no prices)', specL: 'Spec / model', mqDocs: 'Your files, specs and quotes', mqDocsHint: 'Attach your quote PDF, spec sheets or cut sheets — any file up to 50 MB.', matListSub: 'Materials for this job', reqMat: 'Request more materials', reqItem: 'Material', reqQty: 'Quantity', reqUnit: 'Unit', reqReason: 'Why is it needed?', reqSend: 'Send the request', reqSent: 'Request sent to the job\'s PM', reqMine: 'Your material requests', reqStatus: { pending: 'Waiting for the PM', approved: 'Approved', declined: 'Declined' }, reqNone: 'No requests yet.',
     mqTitle: 'Material quote', mqEnter: 'Send a material quote', mqDesc: 'Item', mqQty: 'Qty', mqUnit: 'Unit', mqPrice: 'Unit price', mqAddLine: '+ Add a line',
     mqLead: 'Lead time', mqValid: 'Valid until', mqNotes: 'Notes', mqTax: 'Tax', mqFreight: 'Freight / delivery', mqSubtotal: 'Subtotal', mqTotal: 'Total',
@@ -859,16 +860,8 @@ const SU_TRADES = ['Drywall', 'Paint', 'Framing', 'Flooring', 'Tile', 'Roofing',
 /* patch TRADESPELL */
 const TRADE_TYPOS = [[/\bcocnrete\b/gi, 'concrete'], [/\bconcret\b/gi, 'concrete'], [/\bconrete\b/gi, 'concrete'], [/\bmasonary\b/gi, 'masonry'], [/\bmasonery\b/gi, 'masonry'], [/\bdrywal\b/gi, 'drywall'], [/\broffing\b/gi, 'roofing'], [/\bplumming\b/gi, 'plumbing'], [/\belectical\b/gi, 'electrical'], [/\bcarpentary\b/gi, 'carpentry'], [/\bpaintng\b/gi, 'painting'], [/\bflooing\b/gi, 'flooring']];
 function tradeSpell(x){ let v = String(x == null ? '' : x); TRADE_TYPOS.forEach(function(p){ v = v.replace(p[0], function(m){ return m[0] === m[0].toUpperCase() ? p[1][0].toUpperCase() + p[1].slice(1) : p[1]; }); }); return v; }
-function TradeChips({ picked, onChange }) {
-  const [list, setList] = useState(SU_TRADES);
-  useEffect(() => { let off = false; api('trade-list', {}, { anonymous: true }).then(r => { if (!off && r && Array.isArray(r.trades) && r.trades.length) setList(r.trades); }).catch(() => {}); return () => { off = true; }; }, []);
-  return (
-    <div data-su="trades" style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-      {list.map(tr => <button key={tr} type="button" data-su-trade={tr} aria-pressed={!!picked[tr]} onClick={() => onChange({ ...picked, [tr]: !picked[tr] })}
-        style={{ border: `1px solid ${picked[tr] ? styles.navy : styles.border}`, background: picked[tr] ? styles.navy : '#fff', color: picked[tr] ? '#fff' : styles.text, borderRadius: 999, padding: '6px 12px', fontSize: 13, fontWeight: 600, cursor: 'pointer' }}>{tradeDict(tr) || tr}</button>)}
-    </div>
-  );
-}
+/* patch SUBTRADES: ONE grouped master list (/trades-core.js) — was GrayCo's list + every word a sub ever typed */
+function TradeChips({ picked, onChange, kind }) { return <StTradeChips picked={picked} onChange={onChange} kind={kind} />; }
 const ACCEPT_DOCS = 'application/pdf,image/*,.heic,.heif,.doc,.docx,.rtf,.odt,.txt,.pages';
 /* patch PLANREQ-B (owner 11/12: "make sure I can add all types of files"): every common type on a bid job — 50 MB each, bigger → a 🔗 link */
 const ACCEPT_ALL = '.pdf,.png,.jpg,.jpeg,.gif,.webp,.heic,.heif,.tif,.tiff,.bmp,.doc,.docx,.xls,.xlsx,.xlsm,.csv,.ppt,.pptx,.txt,.rtf,.dwg,.dxf,.dwf,.zip,.msg,.eml,.odt,.ods,.pages,application/pdf,image/*';   /* patch SUBFLOW: + .msg / .eml / .odt / .ods / .pages (an addendum is often an e-mail) */
@@ -1261,6 +1254,9 @@ function BidApp() {
     setTimeout(() => setToast(null), kind === 'error' ? 10000 : 3500);
   };
   /* patch BIDREMIND2 · LATEBID (after loading / showToast exist) */
+  /* patch SUBAUTO: the expiry e-mail's link (?go=docs&paper=<type>) opens My Documents on that paper once they are signed in */
+  const docsWanted = useRef((() => { try { const q = new URLSearchParams(window.location.search); return q.get('go') === 'docs' ? (q.get('paper') || 'insurance_general') : ''; } catch (e) { return ''; } })());
+  useEffect(() => { const ty = docsWanted.current; if (!ty || !user || loading || user.role === 'admin') return; docsWanted.current = ''; setDocOpen(/^(w9|insurance_general|insurance_workers_comp|license)$/.test(ty) ? ty : 'insurance_general'); setActiveJob(null); setView('mySettings'); }, [user, loading]);
   useEffect(() => { const id = openWanted.current; if (!id) return; const j = jobs.find(x => x.id === id); if (j) { openWanted.current = ''; setActiveJob(j); }
     else if (!loading && user) { openWanted.current = ''; showToast(t.jobNotFound, 'error'); } }, [jobs, loading, user]);   /* patch LATEBID: a job they may not see (a past-due one they never had) → "not found" */
 
@@ -1524,6 +1520,7 @@ function BidApp() {
 
   const isSupplier = user.role === 'supplier';   /* patch SUPPLIER */
   const pendingApproval = (user.role === 'sub' || isSupplier) && !user.approved;
+  const finishGate = !impersonatedFrom && finishMissing(user).length > 0;   /* patch SUBTRADES: approved from this release on + no description / service area → "Finish your profile" first */
   const navTabs = pendingApproval ? [
     { id: 'mySettings', label: t.mySettings, icon: Settings },
   ] : isAdmin ? [
@@ -1727,10 +1724,14 @@ function BidApp() {
         {user.role === 'sub' && !impersonatedFrom && <DeniedPapers t={t} docsKey={(subDocs[user.id] || []).map(d => d.id + (d.rejected ? 'x' : '')).join(',')} showToast={showToast}
           onBidSent={() => { api('load', { keys: ['bids'] }).then(r => { if (r && r.data && Array.isArray(r.data.bids)) { rememberLoaded(['bids'], r.data); setBids(r.data.bids); } }).catch(() => {}); }}
           onUpload={ty => { setDocOpen(ty); setActiveJob(null); setView('mySettings'); try { window.scrollTo(0, 0); } catch (e) { /* ignore */ } }} />}   {/* patch DENYNOTE */}
+        {(user.role === 'sub' || user.role === 'supplier') && !impersonatedFrom && <DocExpiry lang={lang} docsKey={(subDocs[user.id] || []).map(d => d.id + (d.rejected ? 'x' : '')).join(',')}
+          onUpload={ty => { setDocOpen(ty); setActiveJob(null); setView('mySettings'); try { window.scrollTo(0, 0); } catch (e) { /* ignore */ } }} />}   {/* patch SUBAUTO */}
         {!impersonatedFrom && <BidsA2hs lang={lang} user={user} />}   {/* patch A2HS */}
         {/* MAIN CONTENT */}
         <main className="main-pad" style={{ flex: 1, maxWidth: 1280, margin: '0 auto', padding: '40px 28px', width: '100%' }}>
-          {activeJob ? (
+          {finishGate ? (
+            <FinishProfile user={user} showToast={showToast} onDone={u2 => { setUser(u2); setUsers(users.map(x => x.id === u2.id ? { ...x, ...u2 } : x)); showToast(Ls('Thanks — your profile is finished.', 'Gracias — su perfil está completo.')); try { window.location.reload(); } catch (e) { /* ignore */ } }} />
+          ) : activeJob ? (
             <JobDetail t={t} job={activeJob} user={user} bids={bids} setBids={setBids}
               onBack={() => setActiveJob(null)} showToast={showToast}
               jobs={jobs} setJobs={setJobs} users={users} subDocs={subDocs}
@@ -2018,6 +2019,7 @@ function AuthScreen({ t, lang, setLang, mode, setMode, onLogin, showToast }) {
   });
   /* patch SUBPRICE: what the company does (required) + their prices (optional) */
   const [spDesc, setSpDesc] = useState('');
+  const [suArea, setSuArea] = useState({ ids: [], miles: '', from: '', travel: false, other: '' });   /* patch SUBTRADES: the service-area picker (required) */
   const [spRows, setSpRows] = useState(() => [spBlankRow('', 'sub')]);
   const [spTerms, setSpTerms] = useState({ deliveryFee: '', minOrder: '' });
   const [spShowErr, setSpShowErr] = useState(false);
@@ -2067,12 +2069,13 @@ function AuthScreen({ t, lang, setLang, mode, setMode, onLogin, showToast }) {
       setError(Ls('Password must be at least 8 characters.', 'La contraseña debe tener al menos 8 caracteres.')); return;
     }
     { setSpShowErr(true); const spE = spSignupErr(spDesc, spRows, spTerms, form.acctType); if (spE) { setError(spE); return; } }   /* patch SUBPRICE */
+    if (!areaHas(suArea)) { setSpShowErr(true); setError(Ls('Pick where you work (at least one service area, or "Will travel").', 'Escoja dónde trabaja (al menos un área de servicio, o "Viajo").')); return; }   /* patch SUBTRADES: required */
     const papersDocs = signupDocs(papers, t);   /* patch SIGNUPPAPERS */
     if (papersDocs.missingExp.length) { setError(t.ppExpNeed + papersDocs.missingExp.join(', ')); return; }
     const profileData = {
       name: form.name, phone: form.phone, company: form.company,
       businessCity: form.businessCity, businessState: form.businessState,
-      numEmployees: form.numEmployees, serviceArea: form.serviceArea,
+      numEmployees: form.numEmployees, ...areaOut(suArea, form.businessCity),   /* patch SUBTRADES */
       trades: tradesList, lang, papersClaimed: papersDocs.claimed,
       acctType: form.acctType === 'supplier' ? 'supplier' : 'sub',   /* patch SUPPLIER */
       spForm: true, description: spDesc, prices: spRowsOut(spRows).map(r => form.acctType === 'supplier' ? { ...r, trade: '' } : r),   /* patch SUBPRICE */
@@ -2279,12 +2282,10 @@ function AuthScreen({ t, lang, setLang, mode, setMode, onLogin, showToast }) {
                 <Field label={t.crewSize || Ls('Crew size', 'Tamaño de la cuadrilla')}><input style={inputStyle} type="number" min="1" data-su="crew" value={form.numEmployees} onChange={e => setForm({ ...form, numEmployees: e.target.value })} /></Field>
               </div>
               <Field label={(form.acctType === 'supplier' ? t.materialsTap : (t.tradesTap || Ls('Your trade(s) — tap all that fit', 'Su(s) oficio(s) — toque todos los que apliquen'))) + ' *'}>
-                <TradeChips picked={form.tradesPicked || {}} onChange={tp => setForm({ ...form, tradesPicked: tp })} />
+                <TradeChips picked={form.tradesPicked || {}} kind={form.acctType} onChange={tp => setForm({ ...form, tradesPicked: tp })} />
                 <input style={{ ...inputStyle, marginTop: 6 }} data-su="tradeOther" placeholder={t.tradeOther || 'Other trade(s) — type them here'} value={form.trades} onChange={e => setForm({ ...form, trades: e.target.value })} />
               </Field>
-              <Field label={t.serviceArea + ' (' + (t.optional || 'optional') + ')'}>
-                <input style={inputStyle} data-su="area" value={form.serviceArea} placeholder="Shelby, DeSoto, Fayette…" onChange={e => setForm({ ...form, serviceArea: e.target.value })} />
-              </Field>
+              <AreaPicker value={suArea} onChange={v => { setSuArea(v); if (error) setError(''); }} city={form.businessCity} showErr={spShowErr} required />   {/* patch SUBTRADES: required, a picker */}
               {/* patch SUBPRICE (owner 12/9): what the company does (required) + their prices (optional) */}
               <SpDesc value={spDesc} onChange={v => { setSpDesc(v); if (error) setError(''); }} kind={form.acctType} showErr={spShowErr} />
               <SpPrices rows={spRows} setRows={setSpRows} kind={form.acctType} showErr={spShowErr} terms={spTerms} setTerms={setSpTerms}
@@ -2638,10 +2639,11 @@ function jobPastDue(j) {
 /* patch PLANREQ-T (owner 11/12: "need to put what trades we are bidding on some places"): the job's trades as chips; a sub's own trades
    are highlighted ("Your trade: Drywall") */
 function tradeList(v){ return String(v || '').split(/\s*[,;\/]\s*/).map(x => x.trim()).filter(Boolean); }
-function tradeMine(trade, mine){ const a = String(trade).toLowerCase(); return (mine || []).some(m => { const b = String(m || '').toLowerCase().trim(); return b && (a.indexOf(b) > -1 || b.indexOf(a) > -1); }); }
+function tradeMine(trade, mine){ const a = String(trade).toLowerCase(); try { const T = stTC(); if (T && T.same([trade], mine || [], window._gcTradesVocab)) return true; } catch (e) { /* ignore */ }   /* patch SUBTRADES: the same master trade */
+  return (mine || []).some(m => { const b = String(m || '').toLowerCase().trim(); return b && (a.indexOf(b) > -1 || b.indexOf(a) > -1); }); }
 function JobTrades({ t, job, user, max }) {
   useTxStore();   // patch BIDES: re-draw when a free-typed trade's Spanish arrives
-  const list = tradeList(job.tradesSought); if (!list.length) return null;
+  const list = tradeList(job.tradesSought); if (!list.length) return job.areaFit ? <div style={{ marginTop: 4 }}><AreaFlag fit={job.areaFit} short /></div> : null;   /* patch SUBTRADES */
   const mine = user && user.role === 'sub' ? (user.trades || []) : [];
   const hit = list.filter(x => tradeMine(x, mine)), shown = max ? list.slice(0, max) : list;
   return (
@@ -2649,6 +2651,7 @@ function JobTrades({ t, job, user, max }) {
       {hit.length > 0 && <span data-your-trade="1" style={{ fontSize: 11, fontWeight: 800, color: '#fff', background: styles.green, padding: '2px 8px', borderRadius: 999 }}>✓ {t.yourTrade || 'Your trade'}: {hit.map(x => tradeName(x, job.id)).join(', ')}</span>}
       {shown.map(x => <span key={x} data-trade-chip={x} style={{ fontSize: 11, fontWeight: 700, padding: '2px 8px', borderRadius: 999, border: `1px solid ${tradeMine(x, mine) ? styles.green : styles.border}`, background: tradeMine(x, mine) ? '#ECFDF5' : '#fff', color: styles.text }}>{tradeName(x, job.id)}</span>)}
       {max && list.length > max && <span style={{ fontSize: 11, color: styles.text2 }}>+{list.length - max}</span>}
+      <AreaFlag fit={job.areaFit} short />   {/* patch SUBTRADES: 📍 in / outside their service area — flagged, never hidden */}
     </div>);
 }
 /* patch BIDPO (owner 11/19: "Should auto-fill in POs, match or use the job's PO. Always have the same PO throughout, but shouldn't have to
@@ -5948,10 +5951,10 @@ function ProfileBox({ u, users, setUsers, showToast, to }) {
   /* patch SUBEDIT: ✎ Edit the company and what they do */
   const [ed, setEd] = useState(null);
   function startEdit() {
-    const all = Array.isArray(u.trades) ? u.trades.filter(Boolean).map(tradeSpell) : [];   /* TRADESPELL: saving fixes the spelling */
+    const pf = tradesPickedFrom(Array.isArray(u.trades) ? u.trades.filter(Boolean) : []);   /* patch SUBTRADES: on the master list; the rest stays typed */
     setEd({ company: u.company || '', dbaName: u.dbaName || '', name: u.name || '', contactTitle: u.contactTitle || '', phone: u.phone || '',
       businessAddress: u.businessAddress || '', businessCity: u.businessCity || '', businessState: u.businessState || '', businessZip: u.businessZip || '',
-      website: u.website || '', licenseNumbers: u.licenseNumbers || u.license || '', picked: Object.fromEntries(all.map(x => [x, true])), other: '' });
+      website: u.website || '', licenseNumbers: u.licenseNumbers || u.license || '', picked: pf.picked, other: pf.other });
   }
   function saveEdit() {
     const trades = Object.keys(ed.picked).filter(k => ed.picked[k]).concat(ed.other.split(/[,;\n]+/).map(x => x.trim()).filter(Boolean)).filter((x, i, a) => a.indexOf(x) === i).slice(0, 30);
@@ -6000,7 +6003,7 @@ function ProfileBox({ u, users, setUsers, showToast, to }) {
           <Btn size="sm" variant="secondary" data-subedit-open={u.id} onClick={startEdit}>{Ls('✎ Edit', '✎ Editar')}</Btn>
           {!ask ? <Btn size="sm" variant="ghost" data-move={to} onClick={() => setAsk(true)}>{to === 'supplier' ? Ls('🧱 Move to supplier', '🧱 Pasar a proveedor') : Ls('🔨 Move to subcontractor', '🔨 Pasar a subcontratista')}</Btn>
             : <div data-move-ask={to} style={{ fontSize: 13 }}>
-                {to === 'supplier' ? Ls('Move ' + (u.company || u.name) + ' to Suppliers? They will see the jobs open for material quotes and send quotes, not labour bids.', '¿Pasar a ' + (u.company || u.name) + ' a Proveedores? Verán los trabajos abiertos para cotizar materiales y enviarán cotizaciones, no ofertas de mano de obra.') : Ls('Move ' + (u.company || u.name) + ' back to Subcontractors? They will see jobs to bid on for their trades.', '¿Regresar a ' + (u.company || u.name) + ' a Subcontratistas? Verán los trabajos para ofertar de sus oficios.')}
+                {to === 'supplier' ? Ls('Move ' + (u.company || u.name) + ' to Suppliers? They will see the jobs open for material quotes and send quotes, not labor bids.', '¿Pasar a ' + (u.company || u.name) + ' a Proveedores? Verán los trabajos abiertos para cotizar materiales y enviarán cotizaciones, no ofertas de mano de obra.') : Ls('Move ' + (u.company || u.name) + ' back to Subcontractors? They will see jobs to bid on for their trades.', '¿Regresar a ' + (u.company || u.name) + ' a Subcontratistas? Verán los trabajos para ofertar de sus oficios.')}
                 <div style={{ display: 'flex', gap: 6, marginTop: 6 }}><Btn size="sm" data-move-yes={to} onClick={move}>{Ls('Yes, move', 'Sí, pasar')}</Btn><Btn size="sm" variant="ghost" onClick={() => setAsk(false)}>{Ls('Cancel', 'Cancelar')}</Btn></div>
               </div>}
         </div>
@@ -6675,6 +6678,8 @@ function CompanyProfileCard({ t, user, onSave, showToast }) {
   };
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState(fromUser);
+  const [cpTr, setCpTr] = useState(() => tradesPickedFrom(user.trades));   /* patch SUBTRADES */
+  const [cpArea, setCpArea] = useState(() => areaFrom(user));
   const set = k => e => setForm({ ...form, [k]: e.target.value });
   function save() {
     if (!form.name.trim() || !form.company.trim()) { showToast(Ls('Name and company are required.', 'El nombre y la compañía son obligatorios.'), 'error'); return; }
@@ -6683,7 +6688,7 @@ function CompanyProfileCard({ t, user, onSave, showToast }) {
       businessState: form.businessState.toUpperCase().slice(0, 2),
       yearsInBusiness: form.yearsInBusiness ? parseInt(form.yearsInBusiness, 10) || null : null,
       numEmployees: form.numEmployees ? parseInt(form.numEmployees, 10) || null : null,
-      trades: form.trades.split(',').map(x => x.trim()).filter(Boolean),
+      trades: tradesOut(cpTr.picked, cpTr.other), ...areaOut(cpArea, form.businessCity),   /* patch SUBTRADES */
     });
     setOpen(false);
     showToast(t.contactSaved || 'Saved.');
@@ -6699,7 +6704,7 @@ function CompanyProfileCard({ t, user, onSave, showToast }) {
             {user.trades?.length > 0 && <><br />{t === T.es ? 'Oficios' : 'Trades'}: {user.trades.map(x => tradeDict(x) || x).join(', ')}</>}
           </div>
         </div>
-        {!open && <Btn size="sm" variant="ghost" icon={Edit3} onClick={() => { setForm(fromUser()); setOpen(true); }}>{t === T.es ? 'Editar perfil' : 'Edit profile'}</Btn>}
+        {!open && <Btn size="sm" variant="ghost" icon={Edit3} onClick={() => { setForm(fromUser()); setCpTr(tradesPickedFrom(user.trades)); setCpArea(areaFrom(user)); setOpen(true); }}>{t === T.es ? 'Editar perfil' : 'Edit profile'}</Btn>}
       </div>
       {open && (
         <div style={{ marginTop: 14 }}>
@@ -6714,12 +6719,18 @@ function CompanyProfileCard({ t, user, onSave, showToast }) {
             <Field label={t.businessCity}><input style={inputStyle} value={form.businessCity} onChange={set('businessCity')} /></Field>
             <Field label={t.businessState}><input style={inputStyle} maxLength={2} value={form.businessState} onChange={set('businessState')} /></Field>
             <Field label={t.businessZip}><input style={inputStyle} maxLength={10} value={form.businessZip} onChange={set('businessZip')} /></Field>
-            <Field label={t.tradesPerformed}><input style={inputStyle} value={form.trades} onChange={set('trades')} /></Field>
-            <Field label={t.serviceArea}><input style={inputStyle} value={form.serviceArea} onChange={set('serviceArea')} /></Field>
+
             <Field label={t.licenseNumbers}><input style={inputStyle} value={form.licenseNumbers} onChange={set('licenseNumbers')} /></Field>
             <Field label={t.yearsInBusiness}><input style={inputStyle} type="number" min="0" value={form.yearsInBusiness} onChange={set('yearsInBusiness')} /></Field>
             <Field label={t.numEmployees}><input style={inputStyle} type="number" min="0" value={form.numEmployees} onChange={set('numEmployees')} /></Field>
           </div>
+          {/* patch SUBTRADES: the trades on the master list + the service-area picker */}
+          <div data-cp-trades="1" style={{ margin: '12px 0' }}>
+            <div style={{ fontSize: 12, fontWeight: 600, color: styles.text2, marginBottom: 6 }}>{t.tradesPerformed}</div>
+            <TradeChips picked={cpTr.picked} kind={user.role === 'supplier' ? 'supplier' : 'sub'} onChange={pk => setCpTr({ ...cpTr, picked: pk })} />
+            <input style={{ ...inputStyle, marginTop: 6 }} data-cp="tradeOther" placeholder={t.tradeOther || 'Other trade(s) — type them here'} value={cpTr.other} onChange={e => setCpTr({ ...cpTr, other: e.target.value })} />
+          </div>
+          <AreaPicker value={cpArea} onChange={setCpArea} city={form.businessCity} />
           <div style={{ fontSize: 12, color: styles.text2, marginBottom: 10 }}>{Ls('To change the e-mail you sign in with, call GrayCo at 901-585-0944.', 'Para cambiar el e-mail con el que entra, llame a GrayCo al 901-585-0944.')}</div>
           <div style={{ display: 'flex', gap: 8 }}>
             <Btn size="sm" icon={Check} onClick={save}>{t.save}</Btn>
@@ -6859,6 +6870,48 @@ function DeniedPapers({ t, docsKey, onUpload, showToast, onBidSent }) {
             {W.ok.replace('{p}', pw(w.paper)).replace('{m}', w.tinMasked ? ' (' + w.tinMasked + ')' : '')}
           </div>
         ))}
+      </div>
+    </div>
+  );
+}
+
+/* ============================================================
+   patch SUBAUTO (owner 12/9) — "Your insurance expires on <date> — upload the new one": a banner at the top (not a popup) for each
+   paper (insurance, workers' comp, license, W-9) that runs out within 30 days or has run out, with an Upload button (My Documents, that
+   paper). It stays until GrayCo approves a newer one; a new one waiting for GrayCo says so. An expired paper the bids check already
+   shows above (DeniedPapers) is not shown twice. Server: subportal.js 'doc-expiry' → netlify/functions/_lib/subauto.js. Loads when the
+   page opens and after a document is saved — no timer.
+   ============================================================ */
+const DX_W = {
+  en: { coi: 'insurance', wc: 'workers’ comp insurance', license: 'contractor license', w9: 'W-9',
+    soon: 'Your {p} expires on {d} — upload the new one', late: 'Your {p} expired on {d} — upload the new one', today: 'Your {p} expires today — upload the new one',
+    wait: 'GrayCo has your new {p} — they are checking it. Your {p} on file expires on {d}.', up: 'Upload' },
+  es: { coi: 'seguro', wc: 'seguro de compensación al trabajador', license: 'licencia de contratista', w9: 'W-9',
+    soon: 'Su {p} vence el {d} — suba el nuevo', late: 'Su {p} venció el {d} — suba el nuevo', today: 'Su {p} vence hoy — suba el nuevo',
+    wait: 'GrayCo recibió su nuevo {p} — lo están revisando. Su {p} en archivo vence el {d}.', up: 'Subir' },
+};
+function dxDate(v, es) { if (!v) return ''; const d = new Date(String(v).slice(0, 10) + 'T12:00:00'); return isNaN(d) ? '' : d.toLocaleDateString(es ? 'es-US' : 'en-US', { month: 'long', day: 'numeric', year: 'numeric' }); }
+function DocExpiry({ lang, docsKey, onUpload }) {
+  const es = lang === 'es', W = DX_W[es ? 'es' : 'en'];
+  const [items, setItems] = useState([]);
+  const papers = usePaperState();
+  useEffect(() => { let off = false; api('doc-expiry', {}).then(r => { if (!off && r && Array.isArray(r.items)) setItems(r.items); }).catch(() => {}); return () => { off = true; }; }, [docsKey]);
+  const shown = items.filter(x => !(x.state === 'expired' && Array.isArray(papers) && papers.some(p => p && p.key === x.paper && p.state === 'expired')));
+  if (!shown.length) return null;
+  return (
+    <div id="bids-doc-expiry" data-doc-expiry="1" style={{ background: '#FFFBEB', borderBottom: '2px solid #F59E0B', padding: '12px 16px' }}>
+      <div style={{ maxWidth: 1280, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 8 }}>
+        {shown.map(x => {
+          const p = W[x.paper] || x.paper, d = dxDate(x.exp, es);
+          const line = (x.state === 'pending' ? W.wait : x.state === 'expired' ? W.late : x.days === 0 ? W.today : W.soon).split('{p}').join(p).replace('{d}', d);
+          return (
+            <div key={x.paper} data-doc-exp={x.paper} data-doc-state={x.state} role={x.state === 'expired' ? 'alert' : undefined}
+              style={{ background: '#fff', border: `1px solid ${x.state === 'expired' ? '#FCA5A5' : '#FCD34D'}`, borderRadius: styles.radius, padding: '10px 14px', display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+              <div style={{ flex: '1 1 240px', fontWeight: 700, fontSize: 15, lineHeight: 1.35, color: x.state === 'expired' ? styles.red : x.state === 'pending' ? styles.text : '#92400E' }}>{line}</div>
+              {x.state !== 'pending' && <Btn data-doc-up={x.type} style={{ color: '#1f2937' }} onClick={() => onUpload(x.type)}>{W.up}</Btn>}
+            </div>
+          );
+        })}
       </div>
     </div>
   );
@@ -7274,8 +7327,10 @@ function InviteBulk({ t, job, invites, setInvites, users, showToast, crmDir, loa
       igTrades(x.trades).forEach(tr => { if (!o.trades.some(y => y.toLowerCase() === tr.toLowerCase())) o.trades.push(tr); });
       if (x.kind === 'supplier') o.kind = 'supplier'; if (x.flag === 'dnu' || (x.flag === 'preferred' && o.flag !== 'dnu')) o.flag = x.flag;
       if (!o.blocked) o.blocked = ivBlocked({ email: e, name: x.name, company: x.company, trades: igTrades(x.trades), noInvite: x.noInvite }); };   /* patch BIDINVITE2 */
-    (users || []).forEach(u => { if (u && (u.role === 'sub' || u.role === 'supplier')) put(u.email, { name: u.name, company: u.company, trades: Array.isArray(u.trades) ? u.trades : u.trade, kind: u.role }); });
+    (users || []).forEach(u => { if (u && (u.role === 'sub' || u.role === 'supplier')) { put(u.email, { name: u.name, company: u.company, trades: Array.isArray(u.trades) ? u.trades : u.trade, kind: u.role });
+      try { const T = stTC(), o = m[String(u.email || '').toLowerCase().trim()]; if (T && o) { const f = T.areaFit(job, u, window._gcTradesVocab); if (f === 'in' || !o.area) o.area = f; } } catch (e) { /* ignore */ } } });   /* patch SUBTRADES: 📍 their service area vs the job */
     (crmDir || []).forEach(c => put(c.email, { name: c.name, company: c.company || c.name, trades: c.trade, flag: c.flag, noInvite: c.noInvite }));
+    (crmDir || []).forEach(c => { const o = m[String(c.email || '').toLowerCase().trim()]; if (o && c.area && c.area !== 'unknown' && o.area !== 'in') o.area = c.area; });
     Object.keys(recent).forEach(e => { const i = recent[e].inv; put(e, { company: i.company, kind: i.as === 'supplier' ? 'supplier' : 'sub' }); });
     (groups || []).forEach(g => (g.members || []).forEach(x => put(x.email, { name: x.name, company: x.company })));
     return m;
@@ -7289,7 +7344,8 @@ function InviteBulk({ t, job, invites, setInvites, users, showToast, crmDir, loa
     const s = q.trim().toLowerCase();
     let l = ofKind.filter(x => (!s || [x.company, x.name, x.email, x.trades.join(' ')].join(' ').toLowerCase().includes(s)) && (!trade || igTradeHit(x.trades, [trade])));
     if (view === 'recent') return l.filter(x => recent[x.email]).sort((a, b) => recent[b.email].at - recent[a.email].at);
-    return l.sort((a, b) => (a.flag === 'preferred' ? 0 : 1) - (b.flag === 'preferred' ? 0 : 1) || label(a).localeCompare(label(b)));
+    const ar = x => (x.area === 'in' ? 0 : x.area === 'out' ? 2 : 1);   /* patch SUBTRADES: in their service area first, outside last — nobody dropped */
+    return l.sort((a, b) => (a.flag === 'preferred' ? 0 : 1) - (b.flag === 'preferred' ? 0 : 1) || ar(a) - ar(b) || label(a).localeCompare(label(b)));
   }, [ofKind, q, trade, view, recent]);
   const byTrade = React.useMemo(() => {   /* grouped by trade (its first trade); ⭐ Preferred first inside each */
     if (view === 'recent') return [['🕘 ' + (t.igRecent || 'Recent invitees'), shown]];
@@ -7411,7 +7467,7 @@ function InviteBulk({ t, job, invites, setInvites, users, showToast, crmDir, loa
                     <label key={x.email} data-ig-row={x.email} data-ig-invited={inv ? '1' : undefined} style={{ display: 'flex', gap: 8, alignItems: 'center', padding: '7px 10px', borderTop: `1px solid ${styles.border}`, cursor: inv ? 'default' : 'pointer', opacity: inv ? 0.5 : 1, fontSize: 13 }}>
                       <input type="checkbox" data-ig-check={x.email} checked={on} disabled={!!inv} onChange={() => toggle(x)} style={{ width: 18, height: 18, flex: '0 0 auto' }} />
                       <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                        <strong>{x.flag === 'preferred' ? '⭐ ' : ''}{label(x)}</strong>
+                        <strong>{x.flag === 'preferred' ? '⭐ ' : ''}{label(x)}</strong> <AreaFlag fit={x.area} short />
                         <span style={{ color: styles.text2, fontSize: 12 }}> · {x.email}{x.trades.length > 1 ? ' · ' + x.trades.join(', ') : ''}{view === 'recent' && recent[x.email] ? ' · 🕘 ' + new Date(recent[x.email].at).toLocaleDateString(dloc()) : ''}</span>
                       </span>
                       {inv && <span style={{ fontSize: 11, color: styles.green, fontWeight: 700, flex: '0 0 auto' }}>{t.igInvitedL || 'Invited'}</span>}

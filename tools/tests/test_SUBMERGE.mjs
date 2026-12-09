@@ -55,9 +55,9 @@ const CRM0 = [
     files: [{ id: 'of1', kind: 'other', label: 'Other price sheet', name: 'other-prices.pdf', ref: 'sb:crm-files/' + H64('d') + '.pdf' }] }];
 W.H.cset('vendors', CRM0); W.H.cset('subs', []);
 {
-  const reg = await call(SP, { action: 'register', email: 'office@abroofing.test', password: 'sample-pass-123', force: true, profile: { name: 'Andy Best', company: "America's Best Roofing LLC", phone: '(901) 555-0101', trades: ['Roofing', 'Gutters'], businessCity: 'Memphis', businessState: 'TN' } });
-  const reg2 = await call(SP, { action: 'register', email: 'cr.office@centralroofco.test', password: 'sample-pass-123', force: true, profile: { name: 'Carl Central', company: 'Central Roofing Co', phone: '(901) 555-0299', trades: ['Roofing'] } });
-  const reg3 = await call(SP, { action: 'register', email: 'ot@otherroof.test', password: 'sample-pass-123', force: true, profile: { name: 'Otto Other', company: 'Other Roofing Co', phone: '901-555-0909', trades: ['Roofing'] } });
+  const reg = await call(SP, { action: 'register', email: 'office@abroofing.test', password: 'sample-pass-123', force: true, profile: { description: 'We do this trade on commercial and multifamily jobs around Memphis, crew of six.', serviceArea: 'Shelby County', name: 'Andy Best', company: "America's Best Roofing LLC", phone: '(901) 555-0101', trades: ['Roofing', 'Gutters'], businessCity: 'Memphis', businessState: 'TN' } });
+  const reg2 = await call(SP, { action: 'register', email: 'cr.office@centralroofco.test', password: 'sample-pass-123', force: true, profile: { description: 'We do this trade on commercial and multifamily jobs around Memphis, crew of six.', serviceArea: 'Shelby County', name: 'Carl Central', company: 'Central Roofing Co', phone: '(901) 555-0299', trades: ['Roofing'] } });
+  const reg3 = await call(SP, { action: 'register', email: 'ot@otherroof.test', password: 'sample-pass-123', force: true, profile: { description: 'We do this trade on commercial and multifamily jobs around Memphis, crew of six.', serviceArea: 'Shelby County', name: 'Otto Other', company: 'Other Roofing Co', phone: '901-555-0909', trades: ['Roofing'] } });
   const ab = verify('office@abroofing.test'), ot = verify('ot@otherroof.test'); verify('cr.office@centralroofco.test');
   TOK['tk-ab'] = 'office@abroofing.test'; TOK['tk-ot'] = 'ot@otherroof.test';
   const fd = await call(SA, { action: 'crm-feed' }, 'tk-owner');

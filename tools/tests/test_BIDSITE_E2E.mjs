@@ -132,7 +132,7 @@ async function journey(browser, kind, S){
   ok(L + 'B3 the link opens Request Access with the job named and the e-mail filled in', /Belltower Club/i.test(await body(P)) && (await P.inputValue('[data-su="email"]')) === S.email);
   await P.fill('[data-su="company"]', S.company); await P.fill('[data-su="name"]', S.name); await P.fill('[data-su="phone"]', S.phone);
   await P.fill('[data-su="city"]', 'Memphis'); await P.fill('[data-su="state"]', 'tn');
-  await P.click('[data-su-trade="' + S.trade + '"]'); await P.fill('[data-su="pw"]', S.pw); if (await P.$('[data-sp-desc]')) await P.fill('[data-sp-desc]', 'We are a made-up demo company for this test. We do the trade picked above on commercial jobs around Memphis.');   /* patch SUBPRICE: "What your company does" is required */
+  await P.click('[data-su-trade="' + S.trade + '"]'); await P.fill('[data-su="pw"]', S.pw); if (await P.$('[data-su-area="shelby"]')) await P.click('[data-su-area="shelby"]');   /* patch SUBTRADES: the service area is required */ if (await P.$('[data-sp-desc]')) await P.fill('[data-sp-desc]', 'We are a made-up demo company for this test. We do the trade picked above on commercial jobs around Memphis.');   /* patch SUBPRICE: "What your company does" is required */
   if (S.papers) {
     await P.check('[data-pp="w9_upload"]'); await P.setInputFiles('[data-pp="w9"]', { name: 'w9.pdf', mimeType: 'application/pdf', buffer: W.PDF('W9') });
     await P.check('[data-pp="gl_upload"]'); await P.setInputFiles('[data-pp="gl"]', { name: 'gl-coi.pdf', mimeType: 'application/pdf', buffer: W.PDF('GL') }); await P.fill('[data-pp="gle"]', DAY(300));
@@ -254,7 +254,7 @@ try {
   await P.waitForSelector('button[role=tab]', { timeout: 20000 });
   await P.click('button[role=tab]:has-text("Request Access")');
   await P.fill('[data-su="company"]', 'Self Start Masonry'); await P.fill('[data-su="name"]', 'Sal Stone'); await P.fill('[data-su="email"]', 'sal@selfstart.test'); await P.fill('[data-su="phone"]', '9015550144');
-  await P.fill('[data-su="city"]', 'Bartlett'); await P.fill('[data-su="state"]', 'TN'); await P.fill('[data-su="tradeOther"]', 'Masonry'); await P.fill('[data-su="pw"]', 'Mason-Pass-1'); if (await P.$('[data-sp-desc]')) await P.fill('[data-sp-desc]', 'We are a made-up demo company for this test. We do the trade picked above on commercial jobs around Memphis.');   /* patch SUBPRICE: "What your company does" is required */
+  await P.fill('[data-su="city"]', 'Bartlett'); await P.fill('[data-su="state"]', 'TN'); await P.fill('[data-su="tradeOther"]', 'Masonry'); await P.fill('[data-su="pw"]', 'Mason-Pass-1'); if (await P.$('[data-su-area="shelby"]')) await P.click('[data-su-area="shelby"]');   /* patch SUBTRADES */ if (await P.$('[data-sp-desc]')) await P.fill('[data-sp-desc]', 'We are a made-up demo company for this test. We do the trade picked above on commercial jobs around Memphis.');   /* patch SUBPRICE: "What your company does" is required */
   await P.click('button:has-text("Request Access") >> nth=-1');
   await P.waitForSelector('#sv-code', { timeout: 20000 });
   const sms = await until(() => SMS.find(x => /5550144/.test(x.To) && /\d{6}/.test(x.Body)));

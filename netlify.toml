@@ -173,6 +173,11 @@
 [functions."care11-scheduled"]
   schedule = "35 14 * * *"
 
+# patch SUBAUTO (owner 12/9): sub document expiry e-mails (30 / 14 / 3 / 0 days, weekly after) and the PM / office To-Do —
+# weekdays, hourly; the run itself keeps to 8 AM–5 PM Central and one e-mail per sub per day
+[functions."sub-doc-expiry-scheduled"]
+  schedule = "50 14-22 * * 1-5"
+
 # patch AUTO13: CRM health e-mail (the 1st, Central) + mitigation equipment-on-site reminder (daily)
 # Monthly marketing report (patch AGY, docs/AGENCY-PORTAL.md): the 1st at 8 AM Central (13:05 / 14:05 UTC, only the
 # run that is 8 AM in Memphis sends). Last month's leads, jobs won and spend by source, to the admins, the agency and
@@ -471,6 +476,14 @@
 [[redirects]]
   from = "https://portal.grayco-cs.com/portal-team.js"
   to = "/portal-team.js"
+  status = 200
+  force = true
+
+# patch SUBTRADES: portal.html loads /trades-core.js (the master trade list + service areas for the sign-up) — before the catch-all below,
+# which would answer it with the portal page ("Unexpected token '<'")
+[[redirects]]
+  from = "https://portal.grayco-cs.com/trades-core.js"
+  to = "/trades-core.js"
   status = 200
   force = true
 
