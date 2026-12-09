@@ -167,6 +167,16 @@ async function fromEmail(mail, kind, deps){
       } else if (!pf.pid && !sure && !(rec.si && rec.si.route === 'dup')) pgFlag = true;
     } catch (e) {}
   }
+  /* patch SUPPLIERS: a supplier's mail (Home Depot, Lowe's, Farrell-Calhoun, Ferguson, Sherwin-Williams, ABC … or a domain the office added on
+     🏪 Supplier accounts) is tagged: invoice / statement / order / receipt, invoice #, amount, date, PO, job name, ship-to (never GrayCo's own
+     office), how it was paid (charge / card …1234 / cash / check / unknown) and what could not be read (rec.sup.look). Never stops the intake. */
+  try {
+    const SUP = require('./suppliers.js');
+    let accts = {}; try { accts = deps.supAccounts ? (await deps.supAccounts()) || {} : {}; } catch (e) { accts = {}; }
+    let ftx = ''; for (const f of keep) { const k = SI().kindOf(f.name, f.type); if (/^(pdf|csv|txt)$/.test(k)) { try { ftx += '\n' + s(SI().textOf(f.buf, k)); } catch (e) {} } if (ftx.length > 60000) break; }
+    const t = SUP.tag(mail, { accounts: SUP.accounts(accts), kind: kind === 'statement' ? 'statement' : kind === 'receipt' ? 'receipt' : '', read: rec.si && rec.si.read, fileText: ftx.slice(0, 60000), at: rec.at });
+    if (t) { if (kind === 'statement' && t.balance == null && rec.stmt && rec.stmt.total != null) t.balance = rec.stmt.total; rec.sup = t; }
+  } catch (e) {}
   /* patch INVMAIL: the same invoice already came in another way (invoices@ and the owners' / office@'s mailbox) → noted on that one */
   if (rec.si && !deps.rerun) { const twin = sameInvoice(list, rec, done); if (twin) { await noteCame(deps, s(twin.id), cameTo, via0, mid0); return { ok: true, kind: kind, id: s(twin.id), already: true, sameInvoiceAs: s(twin.id), cameTo: cameTo }; } }
   const has = function(l){ return l.some(function(x){ return x && s(x.id) === id; }); };
