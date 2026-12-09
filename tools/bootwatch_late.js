@@ -69,13 +69,14 @@
   /* Tap to update: this site's caches emptied, its old service workers removed (the AWAY rule: never /crm-push-sw.js, the
      phone notifications — it has no cache and no fetch handler), then ONE reload. At most once per 10 minutes. */
   var updating = false;
+  var bust = function(v){ try { var L0 = W.location, p = s(L0.pathname); if (p !== '/' && p !== '/index.html') return ''; var q = s(L0.search).replace(/([?&])gcv=[^&]*(&|$)/, function(m, a, b){ return b ? a : ''; }).replace(/[?&]$/, ''); return p + q + (q ? '&' : '?') + 'gcv=' + encodeURIComponent(s(v) || String(Date.now())) + (L0.hash || ''); } catch (e) { return ''; } };   /* patch STALEAPP: the same page with ?gcv=<live build> (the STALEAPP block takes it off the address again) */
   updateImpl = function(){
     var last = +get(HEAL_K) || 0;
     if (updating || (last && Date.now() - last < 10 * 60e3)) {
       try { var b = D.getElementById('gc-bw-update-btn'); if (b) b.textContent = 'Just updated — if this stays, close the app and open it again.'; } catch (e) {}
       return false;
     }
-    updating = true; set(HEAL_K, String(Date.now())); B.heal = ms(); B.p.heal = 1; dirty = true; send('update');
+    updating = true; set(HEAL_K, String(Date.now())); set('gc_bw_heal_for', s(LIVE.v));   /* patch STALEAPP: one automatic update per live build */ B.heal = ms(); B.p.heal = 1; dirty = true; send('update');
     try { var b2 = D.getElementById('gc-bw-update-btn'); if (b2) b2.textContent = 'Updating…'; } catch (e) {}
     var jobs = [];
     try { if (NAV.serviceWorker && NAV.serviceWorker.getRegistrations) jobs.push(NAV.serviceWorker.getRegistrations().then(function(rs){
@@ -86,6 +87,7 @@
     var go = false, reload = function(){
       if (go) return; go = true;
       W.__GC_USER_WANTS_RELOAD__ = true;   /* a person asked: the CRM's reload guard lets it through */
+      try { var bu = bust(LIVE.v); if (bu) { W.location.replace(bu); return; } } catch (e) {}   /* patch STALEAPP: a new address (?gcv=) — no cache can answer with the old page */
       try { if (typeof W._gcReloadNow === 'function') W._gcReloadNow(); else W.location.reload(); } catch (e) { try { W.location.reload(); } catch (x) {} }
     };
     Promise.all(jobs).then(reload, reload); NST.call(W, reload, 2500);
@@ -318,7 +320,8 @@
       problem('old');
       /* the banner: a cached / service-worker copy, an app back from the background, or the sign-in screen (the CRM's own
          update bar cannot show over it); a fresh page while signed in gets the CRM's own bar (same update) */
-      if (!recent) autoUpdate();   /* AUTOUPD: no bar, no button — the update runs by itself */
+      var once = !!healed && get('gc_bw_heal_for') === live;   /* patch STALEAPP: this live build was tried once already — the bar, not another reload */
+      if (once) { B.old.once = 1; if (!recent) banner(live); } else if (!recent) autoUpdate();   /* AUTOUPD: no bar, no button — the update runs by itself */
       return true;
     });
   };

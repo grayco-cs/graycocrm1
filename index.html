@@ -2023,13 +2023,14 @@ try {
     } catch (e) {}
   };
   var updating = false;
+  var bust = function(v){ try { var L0 = W.location, p = s(L0.pathname); if (p !== '/' && p !== '/index.html') return ''; var q = s(L0.search).replace(/([?&])gcv=[^&]*(&|$)/, function(m, a, b){ return b ? a : ''; }).replace(/[?&]$/, ''); return p + q + (q ? '&' : '?') + 'gcv=' + encodeURIComponent(s(v) || String(Date.now())) + (L0.hash || ''); } catch (e) { return ''; } };   /* patch STALEAPP: the same page with ?gcv=<live build> (the STALEAPP block takes it off the address again) */
   updateImpl = function(){
     var last = +get(HEAL_K) || 0;
     if (updating || (last && Date.now() - last < 10 * 60e3)) {
       try { var b = D.getElementById('gc-bw-update-btn'); if (b) b.textContent = 'Just updated — if this stays, close the app and open it again.'; } catch (e) {}
       return false;
     }
-    updating = true; set(HEAL_K, String(Date.now())); B.heal = ms(); B.p.heal = 1; dirty = true; send('update');
+    updating = true; set(HEAL_K, String(Date.now())); set('gc_bw_heal_for', s(LIVE.v));   /* patch STALEAPP: one automatic update per live build */ B.heal = ms(); B.p.heal = 1; dirty = true; send('update');
     try { var b2 = D.getElementById('gc-bw-update-btn'); if (b2) b2.textContent = 'Updating…'; } catch (e) {}
     var jobs = [];
     try { if (NAV.serviceWorker && NAV.serviceWorker.getRegistrations) jobs.push(NAV.serviceWorker.getRegistrations().then(function(rs){
@@ -2040,6 +2041,7 @@ try {
     var go = false, reload = function(){
       if (go) return; go = true;
       W.__GC_USER_WANTS_RELOAD__ = true;   /* a person asked: the CRM's reload guard lets it through */
+      try { var bu = bust(LIVE.v); if (bu) { W.location.replace(bu); return; } } catch (e) {}   /* patch STALEAPP: a new address (?gcv=) — no cache can answer with the old page */
       try { if (typeof W._gcReloadNow === 'function') W._gcReloadNow(); else W.location.reload(); } catch (e) { try { W.location.reload(); } catch (x) {} }
     };
     Promise.all(jobs).then(reload, reload); NST.call(W, reload, 2500);
@@ -2244,7 +2246,8 @@ try {
       B.old = { mine: mine, live: live, src: src || (resumed ? 'resumed' : 'network'), t: ms() };
       if (recent) B.old.afterUpdate = Math.round((Date.now() - healed) / 1000) + ' s after Tap to update';
       problem('old');
-      if (!recent) autoUpdate();   /* AUTOUPD: no bar, no button — the update runs by itself */
+      var once = !!healed && get('gc_bw_heal_for') === live;   /* patch STALEAPP: this live build was tried once already — the bar, not another reload */
+      if (once) { B.old.once = 1; if (!recent) banner(live); } else if (!recent) autoUpdate();   /* AUTOUPD: no bar, no button — the update runs by itself */
       return true;
     });
   };
@@ -9116,7 +9119,7 @@ W.__GC_STATUSFIX__ = { isTerm:isTerm, norm:norm, sig:sig, stampChanged:stampChan
   firstYear:firstYear, jobYearOf:jobYearOf, stats:function(){ return Object.assign({}, stats); }, _last:LAST };
 })(window);
 </script>
-<!-- GrayCo CRM Build: 33.478-2026-12-09-r153 -->
+<!-- GrayCo CRM Build: 33.479-2026-12-09-r154 -->
 <script>
 /* ===== PERFORMANCE GOVERNOR (must run first) — tames dozens of timers + observers ===== */
 (function(){
@@ -10091,7 +10094,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   window.GC.isUserActive = function(){ return window.__GC_IS_ACTIVE__; };
 
   console.log("[GC] Conservative perf guards active.");
-  console.log("[GC] Build 33.478-2026-12-09-r153");
+  console.log("[GC] Build 33.479-2026-12-09-r154");
   console.log("[GC] Paid-to-date badges DISABLED — use 💎 → 💰 Project Payments.");
 })();
 
@@ -10139,7 +10142,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   // This used to do parseInt("33.1-2026-07-10-v71") -> 33 and compare it against
   // a unix timestamp, so the test was always false and the update bar NEVER
   // appeared. Anyone leaving the CRM open kept running an old build forever.
-  var BUILD_ID = "33.478-2026-12-09-r153"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
+  var BUILD_ID = "33.479-2026-12-09-r154"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
   window.__GC_BUILD_ID__ = BUILD_ID;
   try{ localStorage.setItem('gc_build_id', BUILD_ID); }catch(e){}
 
@@ -49899,6 +49902,170 @@ function toast(msg,color){
 // When a lead/project status changes to Won/Active/Approved, auto-check
 // for missing setup items and prompt to complete them.
 
+/* patch SETUPTO (owner 12/8): the job-setup To-Do goes to the job's PM (not an Owner) or the office — never to an Owner, never a popup */
+(function(W){
+  var OT = 'gc_office_tasks', WON = /^(active|approved|won)$/, D = W.document, lastInput = 0;
+  function s(v){ return v == null ? '' : String(v).trim(); }
+  function low(v){ return s(v).toLowerCase(); }
+  function arr(v){ return Array.isArray(v) ? v.filter(function(x){ return x && typeof x === 'object'; }) : []; }
+  function esc(v){ return String(v == null ? '' : v).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function nowIso(){ return new Date().toISOString(); }
+  function today(){ var d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+  function vas(){ try { return !!(W._gcVAS && W._gcVAS.active && W._gcVAS.active()); } catch (e) { return false; } }
+  function authEmail(){ try { var A = W.__GC_AUTH__, e = A && A.email && A.email(); return low(e); } catch (e) { return ''; } }
+  function users(){ return arr(W._crm && W._crm.users); }
+  function projects(){ return arr(W._crm && W._crm.projects); }
+  function proj(pid){ pid = s(pid); return projects().filter(function(p){ return s(p.id) === pid; })[0] || null; }
+  function jobName(p){ return s(p && (p.name || p.address || p.client)) || 'Job'; }
+  function live(u){ return !!u && u.active !== false && !u.departed && !/disabled|inactive|terminated/i.test(s(u.status)); }
+  function userOf(n){ n = low(n); if (!n) return null; return users().filter(function(u){ return low(u.email) === n || low(u.name) === n; })[0] || null; }
+  function isExec(u){ try { return low(u && u.adminTier) === 'executive' || !!(W._gcIsExecEmail && W._gcIsExecEmail(u && u.email)); } catch (e) { return false; } }
+  /* an Owner: the Admin / owner role (an Executive is an admin, not an Owner); the shared office account never is */
+  function isOwnerU(u){
+    if (!u || isExec(u) || /^office@/.test(low(u.email))) return false;
+    if (/^(admin|owner)$/.test(low(u.role)) || low(u.payType) === 'owner') return true;
+    try { return !!(u.email && W._gcIsOwnerEmail && W._gcIsOwnerEmail(u.email)); } catch (e) { return false; }
+  }
+  function meUser(){ try { if (typeof W._gcMeUser === 'function') { var u = W._gcMeUser(); if (u && (u.name || u.email)) return u; } } catch (e) {} return userOf(authEmail()); }
+  function myKeys(){ var u = meUser() || {}, k = [authEmail(), low(u.email), low(u.name)]; return k.filter(function(x, i){ return x && k.indexOf(x) === i; }); }
+  function iAmOwner(){
+    try { if (W.__GC_AUTH__ && typeof W.__GC_AUTH__.isOwner === 'function' && W.__GC_AUTH__.isOwner()) return true; } catch (e) {}
+    var u = meUser(); return !!u && isOwnerU(u);
+  }
+  function officeRole(u){
+    var r = low(u.role), t = low(u.title || u.jobTitle);
+    return /^office( manager| admin)?$/.test(r) || /office manager/.test(t) || (isExec(u) && /office/.test(low(u.execTitle) + ' ' + t)) || /^office@/.test(low(u.email));
+  }
+  function office(){
+    var keys = [], names = [];
+    users().forEach(function(u){ if (!live(u) || isOwnerU(u) || !officeRole(u)) return; var k = low(u.email) || low(u.name); if (k && keys.indexOf(k) < 0) { keys.push(k); names.push(s(u.name) || k); } });
+    if (keys.indexOf('office@grayco-cs.com') < 0) { keys.push('office@grayco-cs.com'); names.push('Office'); }
+    return { to: 'office', keys: keys, name: 'the office' };
+  }
+  /* who finishes the setup: the PM (on the staff list, not an Owner), else the office */
+  function route(p){
+    var u = userOf(p && (p.pm || p.projectManager));
+    if (u && live(u) && !isOwnerU(u)) return { to: 'pm', keys: [low(u.email) || low(u.name)], name: s(u.name) || s(u.email) };
+    return office();
+  }
+  function missing(p){
+    var m = [];
+    if (!s(p.pm || p.projectManager)) m.push('PM assignment');
+    if (!s(p.startDate)) m.push('start date');
+    if (!p.contract || parseFloat(p.contract) === 0) m.push('contract value');
+    if (!s(p.address)) m.push('property address');
+    return m;
+  }
+  function label(p, m){ return ('Finish job setup: ' + jobName(p) + ' — missing: ' + m.join(', ')).slice(0, 220); }
+  function rid(pid){ return 'SETUPTO_' + s(pid); }
+  function list(){ try { var l = JSON.parse(localStorage.getItem(OT) || '[]'); return Array.isArray(l) ? l.filter(function(x){ return x && typeof x === 'object'; }) : []; } catch (e) { return []; } }
+  function save(l){
+    if (vas()) return false;   /* "View as" is a preview: nothing is written */
+    try { localStorage.setItem(OT, JSON.stringify(l)); } catch (e) { return false; }
+    try { if (W._gcApplySync) W._gcApplySync(OT, l); } catch (e) {}
+    try { if (typeof W._gcOfficeTasksPush === 'function') W._gcOfficeTasksPush(); else if (typeof W._supaUpsertNow === 'function') W._supaUpsertNow(OT, JSON.stringify(l)); } catch (e) {}
+    try { if (W._gcTD2 && W._gcTD2.paint) W._gcTD2.paint(); } catch (e) {}
+    return true;
+  }
+  function same(a, b){ return arr2(a).join('|') === arr2(b).join('|'); }
+  function arr2(v){ return (Array.isArray(v) ? v : []).map(low).filter(Boolean).sort(); }
+  /* one per job: create it, or bring the open / finished one up to date */
+  function upsert(p, m, why){
+    if (vas() || !p || !s(p.id)) return null;
+    var l = list(), id = rid(p.id), r = route(p), at = nowIso(), t = l.filter(function(x){ return s(x.id) === id; })[0];
+    if (!t) {
+      t = { id: id, kind: 'given', setupTo: true, label: label(p, m), givenNote: 'job just approved — open it and fill these in', note: '', addedBy: 'GrayCo CRM', addedByEmail: '',
+        addedAt: at, updatedAt: at, done: false, assignees: r.keys.slice(0, 12), assignee: r.name, personal: false, shared: false, self: false, prio: 'high', due: today(),
+        pid: s(p.id), linkName: jobName(p), setupMissing: m.slice(), setupWhy: why || '' };
+      l.push(t);
+    } else {
+      var open = !t.done && !t.deleted;
+      if (open && t.label === label(p, m) && same(t.assignees, r.keys)) return t;
+      if (!open) { t.done = false; t.doneAt = ''; t.doneBy = ''; t.deleted = false; delete t.autoDone; t.seenAt = ''; t.addedAt = at; t.due = today(); }
+      if (!same(t.assignees, r.keys)) t.seenAt = '';
+      t.label = label(p, m); t.setupMissing = m.slice(); t.assignees = r.keys.slice(0, 12); t.assignee = r.name; t.linkName = jobName(p); t.updatedAt = at; t.setupWhy = why || t.setupWhy || '';
+    }
+    save(l); return t;
+  }
+  function markSeen(id){ var l = list(), hit = false; l.forEach(function(t){ if (s(t.id) === s(id) && !t.seenAt) { t.seenAt = nowIso(); t.seenBy = s((meUser() || {}).name); t.updatedAt = t.seenAt; hit = true; } }); if (hit) save(l); }
+  /* the open ones follow their job: done when nothing is missing (or the job is no longer approved), relabelled, re-routed */
+  function sweep(){
+    if (vas() || !authEmail() || !projects().length) return 0;
+    var l = list(), at = nowIso(), n = 0;
+    l.forEach(function(t){
+      if (!t || !t.setupTo || t.done || t.deleted) return;
+      var p = proj(t.pid); if (!p) return;   /* not on this computer's list (another company / not mine): leave it */
+      var why = '';
+      if (p.deleted || p.archived) why = 'the job was archived';
+      else if (!WON.test(low(p.status))) why = 'the job is ' + (s(p.status) || 'no longer approved');
+      else {
+        var m = missing(p), r = route(p);
+        if (!m.length) why = 'setup finished';
+        else {
+          if (t.label !== label(p, m)) { t.label = label(p, m); t.setupMissing = m; t.updatedAt = at; n++; }
+          if (!same(t.assignees, r.keys)) { t.assignees = r.keys.slice(0, 12); t.assignee = r.name; t.seenAt = ''; t.updatedAt = at; n++; }
+        }
+      }
+      if (why) { t.done = true; t.doneAt = at; t.updatedAt = at; t.autoDone = why; t.doneBy = 'Auto (job setup)'; n++; }
+    });
+    if (n) save(l);
+    return n;
+  }
+  /* the inline strip for the person it is for, when they approved it here (no popup; closes itself) */
+  var stripT = null;
+  function strip(p, m){
+    var el = D.getElementById('gc-setupto-strip');
+    if (!el) {
+      el = D.createElement('div'); el.id = 'gc-setupto-strip'; el.setAttribute('data-gc-keep', '1'); el.setAttribute('role', 'status');
+      el.style.cssText = 'position:fixed;left:12px;right:12px;bottom:78px;margin:0 auto;max-width:560px;box-sizing:border-box;z-index:9998;display:flex;align-items:center;gap:8px;flex-wrap:wrap;'
+        + 'background:#f0fdf4;color:#1f2937;border:1px solid #86efac;border-left:4px solid #16a34a;border-radius:10px;padding:9px 12px;font:600 13px/1.35 inherit;font-family:inherit;box-shadow:0 4px 14px rgba(0,0,0,.18)';
+      D.body.appendChild(el);
+      el.addEventListener('click', function(e){
+        var b = e.target.closest && e.target.closest('button'); if (!b) return;
+        var pid = el.getAttribute('data-pid'); el.remove();
+        if (b.hasAttribute('data-sto-open')) { try { if (typeof W._navToJob === 'function') W._navToJob(pid); else if (typeof W._gcOpenJobProfile === 'function') W._gcOpenJobProfile(pid); } catch (x) {} }
+      });
+    }
+    el.setAttribute('data-pid', s(p.id));
+    el.innerHTML = '<span style="flex:1;min-width:0;overflow-wrap:anywhere">✅ Job approved — finish setup: <b>' + esc(m.join(', ')) + '</b> <span style="color:#4b5563;font-weight:500">· ' + esc(jobName(p)) + '</span></span>'
+      + '<button type="button" data-sto-open style="background:#16a34a;color:#fff;border:none;border-radius:7px;padding:6px 12px;font-weight:800;cursor:pointer;font-family:inherit">Open job</button>'
+      + '<button type="button" data-sto-x aria-label="Close" style="background:transparent;color:#4b5563;border:none;font-size:16px;cursor:pointer;padding:2px 6px">✕</button>';
+    if (stripT) clearTimeout(stripT);
+    stripT = setTimeout(function(){ var x = D.getElementById('gc-setupto-strip'); if (x) x.remove(); }, 25000);
+    return el;
+  }
+  /* a job just moved to active / approved / won (seen by this computer). o.auto: the CRM moved it (the customer signed) */
+  function onApproved(p, curr, o){
+    o = o || {};
+    var m = missing(p), r = route(p), mineHere = !iAmOwner() && r.keys.some(function(k){ return myKeys().indexOf(k) >= 0; });
+    var local = !o.auto && (Date.now() - lastInput < 45000) && !D.hidden;   /* this person did it here, just now */
+    var out = { missing: m, to: r.to, keys: r.keys.slice(), strip: false, rec: null };
+    if (!m.length) return out;
+    out.rec = upsert(p, m, o.auto ? 'moved by the CRM (' + curr + ')' : 'marked ' + curr);
+    if (local && mineHere) { strip(p, m); out.strip = true; if (out.rec) markSeen(out.rec.id); }
+    return out;
+  }
+  function touch(){ lastInput = Date.now(); }
+  try { ['pointerdown', 'keydown', 'touchstart'].forEach(function(ev){ D.addEventListener(ev, touch, true); }); } catch (e) {}
+  setInterval(function(){ try { sweep(); } catch (e) {} }, 30000);
+  setTimeout(function(){ try { sweep(); } catch (e) {} }, 12000);
+  /* a one-tap offer in the same inline strip (no popup): text, button label, what the button does */
+  function offer(text, btn, fn){
+    var el = D.getElementById('gc-setupto-offer'); if (el) el.remove();
+    el = D.createElement('div'); el.id = 'gc-setupto-offer'; el.setAttribute('data-gc-keep', '1'); el.setAttribute('role', 'status');
+    el.style.cssText = 'position:fixed;left:12px;right:12px;bottom:130px;margin:0 auto;max-width:560px;box-sizing:border-box;z-index:9998;display:flex;align-items:center;gap:8px;flex-wrap:wrap;'
+      + 'background:#f0fdf4;color:#1f2937;border:1px solid #86efac;border-left:4px solid #16a34a;border-radius:10px;padding:9px 12px;font-weight:600;font-size:13px;font-family:inherit;box-shadow:0 4px 14px rgba(0,0,0,.18)';
+    el.innerHTML = '<span style="flex:1;min-width:0;overflow-wrap:anywhere">' + esc(text) + '</span>'
+      + '<button type="button" data-sto-go style="background:#16a34a;color:#fff;border:none;border-radius:7px;padding:6px 12px;font-weight:800;cursor:pointer;font-family:inherit">' + esc(btn) + '</button>'
+      + '<button type="button" data-sto-x aria-label="Close" style="background:transparent;color:#4b5563;border:none;font-size:16px;cursor:pointer;padding:2px 6px">✕</button>';
+    el.addEventListener('click', function(e){ var b = e.target.closest && e.target.closest('button'); if (!b) return; el.remove(); if (b.hasAttribute('data-sto-go')) { try { fn(); } catch (x) {} } });
+    D.body.appendChild(el);
+    setTimeout(function(){ if (el.parentNode) el.remove(); }, 25000);
+    return el;
+  }
+  W._gcSetupTo = { onApproved: onApproved, route: route, missing: missing, sweep: sweep, strip: strip, offer: offer, office: office, isOwnerUser: isOwnerU, iAmOwner: iAmOwner, touch: touch, rid: rid };
+})(window);
+
 var _lastProjectStatuses = {};
 
 async function checkWonJobSetup(){
@@ -49912,28 +50079,16 @@ async function checkWonJobSetup(){
     // Detect transition to won/active/approved
     var _auto = Array.isArray(p.statusLog) && p.statusLog.length && p.statusLog[p.statusLog.length-1].by === 'auto' && p.statusLog[p.statusLog.length-1].to === curr;   /* STATUSAUTO: no pop-up for a move the CRM made by itself */
     if(!_auto && window._gcCAmt && window._gcCAmt.autoMoved(p, curr)) _auto = true;   /* patch CONTRACTAMT */
+    var _won = ['active','approved','won'], _fresh = prev && prev !== curr && _won.includes(curr) && _won.indexOf(prev) < 0;
+    if(_fresh && _auto){ try { if (window._gcSetupTo) window._gcSetupTo.onApproved(p, curr, { auto: true }); } catch(e) {} }   /* patch SETUPTO: the customer's signature (a move the CRM made) still routes the setup To-Do — no strip */
     if(prev && prev !== curr && ['active','approved','won'].includes(curr) && !_auto){
-      // Check what's missing
-      var missing = [];
-      if(!p.pm) missing.push('PM assignment');
-      if(!p.startDate) missing.push('start date');
-      if(!p.contract || parseFloat(p.contract)===0) missing.push('contract value');
-      if(!p.address) missing.push('property address');
-
-      if(missing.length > 0){
-        setTimeout(function(){
-          var go = confirm('🎉 "'+p.name+'" marked as '+curr.toUpperCase()+'!\n\nMissing setup items:\n• '+missing.join('\n• ')+'\n\nOpen project to complete setup now?');
-          if(go){   /* OPENJOBFIX (owner 11/9: "clicked it and it didn't open the job"): open the job itself */
-            try { if (typeof window._navToJob === 'function') { window._navToJob(p.id); return; } } catch(e) {}
-            if(window._setView){ window._setView('projects'); setTimeout(function(){ try { if (typeof window._navToJob === 'function') window._navToJob(p.id); } catch(e) {} },600); }
-          }
-        },800);
-      } else {
-        toast('✅ "'+p.name+'" is '+curr+' and fully set up!','#16a34a');
-      }
+      /* patch SETUPTO (owner 12/8: "Stop sending admin these. This goes to PM or office"): no blocking popup — ONE "Finish job setup" To-Do for the
+         job's PM (not an Owner) or the office, never an Owner; the person it is for, approving here, gets an inline strip */
+      if(_fresh){ try { if (window._gcSetupTo) window._gcSetupTo.onApproved(p, curr, {}); } catch(e) {} }
 
       // Auto-create PM scope checklist if not exists
       setTimeout(async function(){
+        try { if (window._gcSetupTo && window._gcSetupTo.iAmOwner()) return; } catch(e) {}   /* patch SETUPTO: not an Owner's */
         var pmScopes = await idb('gcPMScope') || {};
         if(!pmScopes[p.id]){
           // Will be auto-created when PM opens the field panel — just flag it
@@ -49952,6 +50107,10 @@ async function checkWonJobSetup(){
 
 // Poll for status changes every 30 seconds
 setInterval(checkWonJobSetup, 30000);
+/* patch SETUPTO: after a tap here, look again soon (one at a time) */
+(function(){ var t = null; function soon(){ if (t) return; t = setTimeout(function(){ t = null; checkWonJobSetup().catch(function(){}); }, 1500); }
+  try { document.addEventListener('pointerup', soon, true); document.addEventListener('keyup', soon, true); } catch(e) {}
+  if (window._gcSetupTo) window._gcSetupTo.check = checkWonJobSetup; })();
 setTimeout(async function(){
   var projects = await idb('projects'); if(!Array.isArray(projects)) projects = [];
   projects.forEach(function(p){ _lastProjectStatuses[p.id] = (p.status||'').toLowerCase(); });
@@ -50450,7 +50609,7 @@ var _estObs = new MutationObserver(function(){ if(window.__GC_IS_TYPING__ || win
             Array.from(document.querySelectorAll('select')).find(function(s){ return s === sel; });
           // Show prompt to generate contract
           setTimeout(function(){
-            if(window.gcDocLib && confirm('✅ Estimate approved!\n\nAuto-generate the client contract now?\n(Pre-filled with job info from the estimate)')){
+            if(window.gcDocLib && window._gcSetupTo && window._gcSetupTo.offer) window._gcSetupTo.offer('✅ Estimate approved — make the client contract now? (pre-filled from the estimate)', '📄 Make contract', function(){   /* patch SETUPTO: an inline strip, not a popup */
               // Find the pid from CRM state — look for active project
               var pid = '';
               if(window._crm && window._crm.estimates){
@@ -50466,7 +50625,7 @@ var _estObs = new MutationObserver(function(){ if(window.__GC_IS_TYPING__ || win
                 var contractBtn = btns.find(function(b){ return b.textContent.includes('Generate Filled') && b.closest && b.closest('.gc-dl-card') && b.closest('.gc-dl-card').textContent.includes('Contract'); });
                 if(contractBtn) contractBtn.click();
               }, 800);
-            }
+            });   /* patch SETUPTO */
           }, 2000);
         }, 500);
       }
@@ -223490,6 +223649,7 @@ function openSched0(o){
   h += '<div class="gc-pmf-bar"><div class="gc-pmf-seg"><button type="button" data-pmf-a="v" data-v="day"' + (SV.view === 'day' ? ' class="on"' : '') + '>Day</button><button type="button" data-pmf-a="v" data-v="week"' + (SV.view === 'week' ? ' class="on"' : '') + '>Week</button></div>' +
     (seesAll() ? '<div class="gc-pmf-seg"><button type="button" data-pmf-a="w" data-v="mine"' + (SV.who !== 'all' ? ' class="on"' : '') + '>Mine</button><button type="button" data-pmf-a="w" data-v="all"' + (SV.who === 'all' ? ' class="on"' : '') + '>Everyone</button></div>' : '') +
     '<div class="gc-pmf-nav"><button type="button" data-pmf-a="prev" aria-label="Earlier">‹</button><button type="button" data-pmf-a="today">Today</button><button type="button" data-pmf-a="next" aria-label="Later">›</button></div></div>';
+  try { if (W._gcDriveMode && W._gcDriveMode.schedHtml) h += W._gcDriveMode.schedHtml(); } catch (e) { warn(e); }   /* patch STALEAPP: 🚗 Drive mode on / off, 🗺 Route */
   var days = SV.view === 'week' ? [0, 1, 2, 3, 4, 5, 6].map(function(i){ return addDays(a, i); }) : [a];
   days.forEach(function(d){
     var I = L.filter(function(x){ return dayOf(x) === d; });
@@ -225495,30 +225655,42 @@ function leadsSheet(){
 /* ── the admin's phone: 🚗 Drive mode (Next stop · Call · Voice note · Approvals) + ☑ To-dos / 🧲 Leads on Home ── */
 function tmin(t){ var m = /(\d{1,2})(?::(\d\d))?\s*([ap])?/i.exec(s(t)); if (!m) return 24 * 60; var h = +m[1] % 12, mi = +(m[2] || 0); if (m[3] && /p/i.test(m[3])) h += 12; else if (!m[3] && +m[1] === 12) h = 12; return h * 60 + mi; }
 function nextStop(){
+  if (W._gcDriveMode && W._gcDriveMode.next) { try { return W._gcDriveMode.next(); } catch (e) { warn(e); return null; } }   /* patch STALEAPP: only my own stops and my plan, never a passed one */
   var t = ymdLocal(), now = new Date(), nm = now.getHours() * 60 + now.getMinutes();
   var L = arr(C2().schedule).filter(function(x){ return dayOf(x.date || x.start) === t && !x.done && !x.deleted && !/cancel/i.test(s(x.status)) && (typeof W._gcAppSchedOk !== 'function' || W._gcAppSchedOk(x)) /* APPLEADS */; })
     .map(function(x){ return { x: x, m: tmin(x.time || x.startTime), p: proj(x.pid) }; }).sort(function(a, b){ return a.m - b.m; });
-  var up = L.filter(function(r){ return r.m >= nm - 60; }); return (up.length ? up : L)[0] || null;
+  var up = L.filter(function(r){ return r.m >= nm - 30; }); return up[0] || null;   /* patch STALEAPP: never the first stop of the day once it passed */
 }
 function driveHtml(){
   var ns = nextStop(), p = ns && ns.p, ad = s(p && (p.address || p.jobAddress)) || s(ns && ns.x.address), c = p ? custOf(p) : null, tel = p ? telOf(custPhone(p, c)) : '';
-  var lab = ns ? s(ns.x.time || ns.x.startTime) + ' · ' + s((p && (p.name || p.client)) || ns.x.title) : 'No more stops today';
-  var tc = tdCounts(), tdn = tc ? (tc.over || 0) + (tc.today || 0) : 0, ldn = leadsOf().length;   /* APPRLAG */
+  var lab = ns ? [s(ns.x.time || ns.x.startTime), s((p && (p.name || p.client)) || ns.x.title)].filter(Boolean).join(' · ') : 'No more stops today — Plan tomorrow ›';   /* patch STALEAPP */
+  var tc = tdCountsM(), tdn = tc ? (tc.over || 0) + (tc.today || 0) : 0, ldn = leadsN();   /* APPRLAG */   /* patch STALEAPP: the counts kept between paints */
   var appr = 0; try { var bdg = D.getElementById('gc-fh-badge'); appr = bdg ? parseInt(bdg.textContent, 10) || 0 : 0; } catch (e) {}
-  return '<div class="h">🚗 Drive mode</div><div class="g">' +
+  return '<div class="h">🚗 Drive mode<button type="button" class="gc-drv-x" data-fs-dr="hide" aria-label="Hide Drive mode">✕ Hide</button></div><div class="g">' +   /* patch STALEAPP */
     (ad ? '<a class="go" href="' + esc(mapUrl(ad)) + '" target="_blank" rel="noopener" data-fs-dr="next">🧭 Next stop<small>' + esc(lab) + '</small></a>' : '<button type="button" class="dis" data-fs-dr="next">🧭 Next stop<small>' + esc(lab) + '</small></button>') +
     (tel ? '<a href="tel:' + tel + '" data-fs-dr="call">📞 Call<small>' + esc(s(p.client) || fmtPhone(tel)) + '</small></a>' : '<button type="button" class="dis" data-fs-dr="call">📞 Call<small>' + (ns ? 'No phone on the job' : 'No stop to call') + '</small></button>') +
     '<button type="button" data-ra-a="speak" data-fs-dr="voice">🎤 Voice note<small>Say it — it goes in the CRM</small></button>' +
     '<button type="button" data-fs-dr="appr">✅ Approvals<small>' + (appr ? appr + ' waiting' : 'Nothing waiting') + '</small></button></div>' +
-    '<div class="g g2"><button type="button" data-fs-dr="todo">☑ To-dos<small>' + (tdn ? tdn + ' due now' : 'Big list') + '</small></button><button type="button" data-fs-dr="leads">🧲 Leads<small>' + ldn + ' open</small></button></div>';
+    '<div class="g g2"><button type="button" data-fs-dr="todo">☑ To-dos<small>' + (tdn ? tdn + ' due now' : 'Big list') + '</small></button><button type="button" data-fs-dr="leads">🧲 Leads<small>' + ldn + ' open</small></button>' + (W._gcDriveMode ? W._gcDriveMode.routeTile() : '') + '</div>';
 }
+/* patch STALEAPP: Drive mode off (the default) — ☑ To-dos and 🧲 Leads stay on the admin Home as two small rows (✅ Approvals is in the bar) */
+function offHtml(){ var tc = tdCountsM(), tdn = tc ? (tc.over || 0) + (tc.today || 0) : 0; return '<div class="g g2"><button type="button" data-fs-dr="todo">☑ To-dos<small>' + (tdn ? tdn + ' due now' : 'Big list') + '</small></button><button type="button" data-fs-dr="leads">🧲 Leads<small>' + leadsN() + ' open</small></button></div>'; }
+/* patch STALEAPP (lag): the open-leads count is worked out again only when the leads list or the filter changed (it was every paint) */
+var LDN = { l: null, n: 0, f: '', at: 0 };
+function leadsN(){ var L = null; try { L = C2().leads; } catch (e) {} var len = Array.isArray(L) ? L.length : -1; if (LDN.l === L && LDN.len === len && LDN.f === LDV.f && Date.now() - LDN.at < 60000) return LDN.n; LDN.n = leadsOf().length; LDN.l = L; LDN.len = len; LDN.f = LDV.f; LDN.at = Date.now(); return LDN.n; }
+/* patch STALEAPP (lag, the biggest Home cost in the profile): the To-Do counts (with the whole approval set) were worked out on every paint — now at most every 10 s, and at once when the approvals change */
+var TDC = { at: 0, v: null };
+function tdCountsM(){ var t = Date.now(); if (TDC.v && t - TDC.at < 10000 && t >= TDC.at) return TDC.v; TDC.v = tdCounts(); TDC.at = t; return TDC.v; }
+W.addEventListener('gc-approvals-changed', function(){ TDC.at = 0; LDN.at = 0; });
+function drivePh(){ return phone() && !off() && !!(W._gcDriveMode && W._gcDriveMode.on()); }
 function adminHome(){
   var wrap = D.querySelector('#_gcJobPick.gc-fh .fh-wrap'); if (!wrap) return;
   if (wrap.querySelector(':scope > .gc-fs-drive') && covered()) return;   /* APPRLAG: a full-screen page is over the Home — drawn again when it closes */
-  var box = wrap.querySelector(':scope > .gc-fs-drive'), h = driveHtml();
+  var dOn = !W._gcDriveMode || W._gcDriveMode.on(), box = wrap.querySelector(':scope > .gc-fs-drive'), h = dOn ? driveHtml() : (adminPh() ? offHtml() : '');   /* patch STALEAPP */
+  if (!h) { if (box) box.remove(); return; }
   if (!box) { box = D.createElement('div'); box.className = 'gc-fs-drive'; box.setAttribute('data-fs-drive', '1'); wrap.insertBefore(box, wrap.firstChild); B2.drive++; }
   else if (box !== wrap.firstElementChild) wrap.insertBefore(box, wrap.firstChild);
-  if (box.__h !== h) { box.innerHTML = h; box.__h = h; }
+  if (box.__h !== h) { box.innerHTML = h; box.__h = h; box.classList.toggle('gc-drv-off', !dOn); }
 }
 /* ☰ More in groups: People · Money · Tools · Settings — the same buttons (moved, so every tool and its tap stay), nothing removed */
 var GRP = [['people', '👥 People', /^(m-team|m-train|oncall|calllead|callscript|mmmsg|gql)$/], ['money', '💵 Money', /^(m-money|m-reports|match|quickest|claims)$/],
@@ -225558,7 +225730,9 @@ function thumbBack(){
 }
 function paintB(){
   css2(); wrapMsgs();
-  if (adminPh()) { try { adminHome(); } catch (e) { warn(e); } try { moreGroup(); } catch (e) { warn(e); } }
+  if (adminPh() || drivePh()) { try { adminHome(); } catch (e) { warn(e); } }   /* patch STALEAPP: Drive mode for whoever turned it on */
+  if (adminPh()) { try { moreGroup(); } catch (e) { warn(e); } }
+  try { if (W._gcDriveMode && phone() && !off()) W._gcDriveMode.paint(); } catch (e) { warn(e); }   /* ☰ More → ⚙ Settings: 🚗 Drive mode on Home */
   try { thumbBack(); } catch (e) { warn(e); }
 }
 /* the taps: the admin's 🚗 row; ☑ To-dos (Home ➕ More, PM and admin) → the phone list. On the WINDOW, capturing: before the CRM's
@@ -225567,8 +225741,9 @@ W.addEventListener('click', function(e){
   var t = e.target; if (!t || !t.closest || off() || !phone()) return;
   var stop = function(){ e.preventDefault(); e.stopPropagation(); if (e.stopImmediatePropagation) e.stopImmediatePropagation(); };
   var dr = t.closest('.gc-fs-drive [data-fs-dr]');
-  if (dr && adminPh()) {
+  if (dr && (adminPh() || drivePh())) {
     var k = dr.getAttribute('data-fs-dr');
+    if (k === 'hide' || k === 'route' || (k === 'next' && dr.classList.contains('dis'))) { stop(); if (W._gcDriveMode) W._gcDriveMode.tap(k); return; }   /* patch STALEAPP: ✕ Hide · 🗺 Route · Plan tomorrow › */
     if (k === 'todo') { stop(); todoSheet(); return; }
     if (k === 'leads') { stop(); leadsSheet(); return; }
     if (k === 'appr') { stop(); var ab = D.querySelector('#gc-fh-tabs [data-t="appr"]'); if (ab) ab.click(); return; }
@@ -293139,4 +293314,462 @@ W._gcMatchOkUI = { open: open, close: close, draw: draw, paint: paint, questions
   state: function(){ return { S: S, UI: UI }; }, canUse: canUse, count: count };
 try { console.log('[GC] ✅ Match & approve — one certain-match rule, the office answers the rest (patch MATCHOK)'); } catch (e) {}
 })(typeof window !== 'undefined' ? window : globalThis, typeof document !== 'undefined' ? document : null);
+</script>
+<script id="gc-patch-staleapp">
+/* patch STALEAPP (owner 12/8 9:25 PM, iPhone home-screen app: "Lagging bad here and how do I turn off drive mode").
+   1. An old copy updates itself within one open / resume: on load, pageshow, visibilitychange (visible) and online — events only,
+      no timer — /version.txt (no-store) is compared with this build (BOOTWATCH does the update: "Updating…" strip, a cache-busting
+      reload once per live build); the service worker is asked to look for a new version of itself; ?gcv= (the cache-busting
+      mark) is taken off the address; the service worker's "which build are you?" (gcBuildQ) is answered, so it can reload an old
+      page left in the background on an iPhone (pages from before this patch cannot answer).
+   2. 🚗 Drive mode is OFF by default for everyone and per person (saved in the cloud, gc_kv "gc_drive_prefs_<e-mail>", so it follows
+      the person to every device; this phone keeps a copy). Switched on in 📅 My Schedule (top of the day), off with ✕ Hide on its
+      heading or ☰ More → ⚙ Settings. Off: Home keeps ☑ To-dos and 🧲 Leads as two small rows (✅ Approvals is in the bottom bar).
+   3. 🗺 Route: today · the rest of this week · next Monday (Sat / Sun only when something is on them or "+ weekend"). Each day:
+      my own appointments (fixed times, ticked), my own active jobs suggested with a reason, ＋ Add a stop; the ticked stops in order
+      (appointments by time, the rest slotted in by distance, nearest-neighbour on the jobs' stored map points — no routing service);
+      🧭 Start route opens Apple Maps (iPhone) or Google Maps with every stop; "Move to ▸" another day; "📅 Add to schedule" puts a
+      stop on the schedule through My Schedule's own add (the normal rules), once. Nothing goes to customers or crew.
+   Next stop / Call: only the person's own stops (My Schedule's own rule) and their plan — never another person's appointment, never
+   a stop that has already passed. _gcDriveMode.state() */
+(function(){
+'use strict';
+var W = window, D = document;
+if (W._gcDriveMode) return;
+var ST = W.__GC_NATIVE_SETTIMEOUT__ || W.__GC_RAW_SETTIMEOUT__ || W.setTimeout;
+var NF = W.__GC_NATIVE_FETCH__ || W.fetch;
+function later(f, ms){ return ST.call(W, f, ms || 0); }
+function s(v){ return v == null ? '' : String(v).trim(); }
+function low(v){ return s(v).toLowerCase(); }
+function arr(v){ return Array.isArray(v) ? v.filter(function(x){ return x && typeof x === 'object'; }) : []; }
+function esc(v){ return s(v).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function lsGet(k){ try { return W.localStorage.getItem(k); } catch (e) { return null; } }
+function lsSet(k, v){ try { W.localStorage.setItem(k, v); } catch (e) {} }
+function warn(e){ try { console.warn('[GC STALEAPP]', e && e.message || e); } catch (x) {} }
+var S = { checks: 0, upd: 0, swUpd: 0, saves: 0, loads: 0, homes: 0, routes: 0, maps: [], last: '' };
+
+/* ═════ 1. the build: an old copy updates itself when it is opened or comes back to the front ═════ */
+try {
+  var q = W.location.search || '';
+  if (/[?&]gcv=/.test(q) && W.history && W.history.replaceState) {
+    var nq = q.replace(/([?&])gcv=[^&]*(&|$)/, function(m, a, b){ return b ? a : ''; }).replace(/[?&]$/, '');
+    W.history.replaceState(W.history.state, '', W.location.pathname + nq + W.location.hash);
+  }
+} catch (e) {}
+var lastLook = 0, lastSw = 0;
+function look(why){
+  var t = Date.now(); if (t - lastLook < 5000) return; lastLook = t; S.checks++; S.last = why;
+  try { var BW = W._gcBootWatch; if (BW && typeof BW.check === 'function') BW.check(true); } catch (e) { warn(e); }
+  /* the service worker: a new version of itself (an 8 KB file, no-cache), at most every 30 min */
+  if (t - lastSw > 30 * 60e3) { lastSw = t; try { var N = W.navigator; if (N.serviceWorker && N.serviceWorker.getRegistration) N.serviceWorker.getRegistration('/').then(function(r){ if (r && r.update) { S.swUpd++; return r.update(); } }).catch(function(){}); } catch (e) {} }
+}
+try {
+  D.addEventListener('visibilitychange', function(){ if (D.visibilityState === 'visible') look('visible'); });
+  W.addEventListener('pageshow', function(e){ if (e && e.persisted) look('pageshow'); });
+  W.addEventListener('online', function(){ look('online'); });
+  W.addEventListener('focus', function(){ if (D.visibilityState === 'visible') look('focus'); });
+} catch (e) {}
+/* the service worker asks every open page "which build are you?" after it updated itself */
+try {
+  var SWC = W.navigator.serviceWorker;
+  if (SWC) {
+    SWC.addEventListener('message', function(e){ var d = e && e.data || {}; if (d.gcBuildQ) { try { (e.source || SWC.controller).postMessage({ gcBuildA: s(W.__GC_BUILD_ID__), visible: D.visibilityState }); } catch (x) {} } });
+    if (SWC.startMessages) SWC.startMessages();
+  }
+} catch (e) {}
+
+/* ═════ 2. who, the data ═════ */
+function C(){ return W._crm || {}; }
+function myEmail(){ try { return low(W.__GC_AUTH__ && W.__GC_AUTH__.email && W.__GC_AUTH__.email()); } catch (e) { return ''; } }
+function me(){ var e = myEmail(); return arr(C().users).filter(function(u){ return low(u.email) === e; })[0] || W._gcMeNow || {}; }
+function myName(){ return s(me().name); }
+function phone(){ var w = Math.min(W.innerWidth || 9999, (W.screen && W.screen.width) || 9999); return w > 0 && w <= 600; }
+function proj(pid){ pid = s(pid); return pid ? arr(C().projects).filter(function(p){ return s(p.id) === pid; })[0] || null : null; }
+function leadsAll(){ var l = arr(W.__gcLeadsLive); if (!l.length) l = arr(C().leads); return l; }
+function ymd(d){ return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
+function today(){ return ymd(new Date()); }
+function addDays(a, n){ var p = a.split('-'); var d = new Date(+p[0], +p[1] - 1, +p[2] + n); return ymd(d); }
+function dow(a){ var p = a.split('-'); return new Date(+p[0], +p[1] - 1, +p[2]).getDay(); }
+var DN = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+function dayLbl(a, t0){ return a === t0 ? 'Today' : DN[dow(a)]; }
+function dayOfX(x){ var v = s(x && (x.date || x.start || x.startDate)); var t = /^\d{4}-\d\d-\d\d/.test(v) ? 0 : Date.parse(v); return t ? ymd(new Date(t)) : v.slice(0, 10); }
+function tmin(t){ var m = /(\d{1,2})(?::(\d\d))?\s*([ap])?/i.exec(s(t)); if (!m) return -1; var h = +m[1] % 12, mi = +(m[2] || 0); if (m[3] && /p/i.test(m[3])) h += 12; else if (!m[3]) h = +m[1] === 12 ? 12 : +m[1]; return h * 60 + mi; }
+function nowMin(){ var d = new Date(); return d.getHours() * 60 + d.getMinutes(); }
+var PASSED = 30;   /* an appointment is "passed" 30 min after its time */
+function ll(o){
+  if (!o) return null;
+  var n = function(a, b){ a = +a; b = +b; return isFinite(a) && isFinite(b) && a && b && Math.abs(a) <= 90 && Math.abs(b) <= 180 ? { lat: a, lng: b } : null; };
+  return n(o.geoLat, o.geoLng) || n(o.lat, o.lng) || n(o.lat, o.lon) || n(o.latitude, o.longitude) || (o.geo && n(o.geo.lat, o.geo.lng)) || null;
+}
+function miles(a, b){ var R = 3958.8, r = Math.PI / 180, dLa = (b.lat - a.lat) * r, dLn = (b.lng - a.lng) * r, x = Math.sin(dLa / 2) * Math.sin(dLa / 2) + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dLn / 2) * Math.sin(dLn / 2); return 2 * R * Math.asin(Math.min(1, Math.sqrt(x))); }
+function addrOf(p){ return s(p && (p.address || p.jobAddress || p.propertyAddress)); }
+function doneJob(p){ return !p || p.deleted || p.archived || /complete|closed|cancel|lost|dead|archiv|warranty|paid in full/i.test(s(p.status || p.stage)); }
+function sameName(a, b){ var x = low(a).replace(/[^a-z]/g, ''), y = low(b).replace(/[^a-z]/g, ''); return !!x && x === y; }
+
+/* my own appointments on a day — My Schedule's own rule (PMFIELD: mine(a, b, false) = the items I am the assignee / crew of) */
+function myItems(a){
+  var ids = null;
+  try { var F = W._gcPmField; if (F && typeof F.mine === 'function') ids = F.mine(a, a, false); } catch (e) { warn(e); }
+  var L = arr(C().schedule), out = [];
+  if (ids) { var want = {}; ids.forEach(function(i){ want[s(i)] = 1; }); out = L.filter(function(x){ return want[s(x.id)]; }); }
+  else { var nm = myName(), em = myEmail(); out = L.filter(function(x){ return dayOfX(x) === a && ((nm && (sameName(x.assignee, nm) || arr(x.crew).some(function(c){ return sameName(c.name || c, nm); }))) || (em && low(x.assigneeEmail) === em)); }); }
+  return out.filter(function(x){ return dayOfX(x) === a && !x.done && x.deleted !== true && !/cancel/i.test(s(x.status)) && !/^(off|pto|sick|timeoff|time off)$/i.test(s(x.type)); });
+}
+/* my own active jobs: PM / APM / super / crew on the job, by name or e-mail */
+function myJobs(){
+  var nm = myName(), em = myEmail();
+  return arr(C().projects).filter(function(p){
+    if (doneJob(p)) return false;
+    if (!/active|progress|underway|started|production|scheduled/i.test(s(p.status || 'active'))) return false;
+    var who = [p.pm, p.projectManager, p.apm, p.superintendent, p.super].concat(arr(p.crew).map(function(c){ return c.name; })).concat(Array.isArray(p.crew) ? p.crew.filter(function(c){ return typeof c === 'string'; }) : []);
+    return (nm && who.some(function(v){ return sameName(v, nm); })) || (em && [p.pmEmail, p.apmEmail, p.superEmail].map(low).indexOf(em) >= 0);
+  });
+}
+function lastVisit(pid, before){ var mx = ''; arr(C().schedule).forEach(function(x){ if (s(x.pid) === pid && !x.deleted) { var d = dayOfX(x); if (d < before && d > mx) mx = d; } }); return mx; }
+function daysBetween(a, b){ var p = a.split('-'), q = b.split('-'); return Math.round((new Date(+q[0], +q[1] - 1, +q[2]) - new Date(+p[0], +p[1] - 1, +p[2])) / 864e5); }
+function jobWhy(p, day){
+  var pid = s(p.id), due = 0, bits = [];
+  var insp = [p.inspectionDate, p.nextInspection, p.inspectionDue].map(function(v){ return s(v).slice(0, 10); });
+  if (insp.indexOf(day) >= 0) { due = 3; bits.push('Inspection due'); }
+  else if (arr(C().inspections || W._gcInspections).some(function(i){ return s(i.pid) === pid && s(i.date || i.due).slice(0, 10) === day && !/pass|done|complete/i.test(s(i.status || i.result)); })) { due = 3; bits.push('Inspection due'); }
+  var punch = arr(p.punch || p.punchList).filter(function(x){ return !x.done && !x.completed && !/done|complete|closed/i.test(s(x.status)); }).length || (+p.punchOpen || 0);
+  if (punch) { due = Math.max(due, 2); bits.push('Punch open' + (punch > 1 ? ' (' + punch + ')' : '')); }
+  var lv = lastVisit(pid, day), n = lv ? daysBetween(lv, day) : -1;
+  if (!bits.length) bits.push('Active' + (n >= 0 ? ' — last visit ' + (n === 0 ? 'today' : n === 1 ? 'yesterday' : n + ' days ago') : ''));
+  return { why: bits.join(' · '), due: due, gap: n < 0 ? 999 : n };
+}
+
+/* ═════ 3. the person's own settings: Drive mode on / off and the planned days (cloud + this phone) ═════ */
+var KEYP = 'gc_drive_prefs_', LOCAL = 'gc_drive_prefs_v1:';
+var PR = { email: '', doc: null, cloudAt: 0, busy: false, saveT: null };
+function blank(){ return { v: 1, drive: false, days: {}, at: '' }; }
+function keyOf(em){ return KEYP + em.replace(/[^a-z0-9]+/g, '_'); }
+function prune(doc){ var t = today(); Object.keys(doc.days || {}).forEach(function(d){ if (d < t) delete doc.days[d]; }); return doc; }   /* past days drop off; today and later stay */
+function prefs(){
+  var em = myEmail();
+  if (PR.email !== em || !PR.doc) { PR.email = em; PR.doc = null; var raw = em ? lsGet(LOCAL + em) : null; try { PR.doc = raw ? JSON.parse(raw) : null; } catch (e) { PR.doc = null; } if (!PR.doc || typeof PR.doc !== 'object') PR.doc = blank(); if (!PR.doc.days) PR.doc.days = {}; prune(PR.doc); if (em) cloudLoad(); }
+  return PR.doc;
+}
+function creds(){ return { u: s(lsGet('grayco_sb_url') || 'https://ieeonhpfahmwwecizdut.supabase.co').replace(/\/$/, ''), k: s(lsGet('grayco_sb_key')) }; }
+function cloudLoad(force){
+  var em = PR.email, c = creds(); if (!em || !c.k || PR.busy || (!force && Date.now() - PR.cloudAt < 10 * 60e3)) return;
+  PR.busy = true; PR.cloudAt = Date.now(); S.loads++;
+  NF.call(W, c.u + '/rest/v1/gc_kv?select=value,updated_at&key=eq.' + encodeURIComponent(keyOf(em)), { headers: { apikey: c.k, Authorization: 'Bearer ' + c.k }, cache: 'no-store' })
+    .then(function(r){ return r.ok ? r.json() : []; }).then(function(rows){
+      PR.busy = false; if (PR.email !== em) return;
+      var v = rows && rows[0] ? rows[0].value : null; if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { v = null; } }
+      if (!v || typeof v !== 'object' || !(s(v.at) > s(PR.doc && PR.doc.at))) return;
+      if (!v.days) v.days = {}; PR.doc = prune(v); lsSet(LOCAL + em, JSON.stringify(PR.doc)); repaint();
+    }, function(){ PR.busy = false; });
+}
+function save(){
+  var em = PR.email, doc = PR.doc; if (!em || !doc) return;
+  doc.at = new Date().toISOString(); prune(doc); lsSet(LOCAL + em, JSON.stringify(doc)); S.saves++;
+  if (PR.saveT) return;
+  PR.saveT = later(function(){
+    PR.saveT = null; var c = creds(); if (!c.k || PR.email !== em) return;
+    NF.call(W, c.u + '/rest/v1/gc_kv?on_conflict=key', { method: 'POST', headers: { apikey: c.k, Authorization: 'Bearer ' + c.k, 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates,return=minimal' },
+      body: JSON.stringify({ key: keyOf(em), value: JSON.stringify(PR.doc), updated_at: new Date().toISOString() }) }).catch(function(){});
+  }, 700);
+}
+try { D.addEventListener('visibilitychange', function(){ if (D.visibilityState === 'visible' && PR.email) cloudLoad(); }); } catch (e) {}
+function driveOn(){ return myEmail() ? prefs().drive === true : false; }
+function setDrive(v){ var p = prefs(); p.drive = !!v; save(); repaint(); return p.drive; }
+function repaint(){
+  try { if (W._gcFieldSimple && W._gcFieldSimple.paint) W._gcFieldSimple.paint(); } catch (e) { warn(e); }
+  paintSchedSw(); paintMore();
+  var o = D.getElementById('gc-route'); if (o) drawRoute(o);
+}
+
+/* ═════ 4. the stops of a day ═════ */
+function stopOfItem(x){ var p = proj(x.pid), m = tmin(x.time || x.startTime), g = ll(x) || ll(p); return { k: 'a:' + s(x.id), kind: 'appt', id: s(x.id), pid: s(x.pid), label: s(x.title) || s(p && (p.name || p.client)) || 'Appointment', sub: s(p && (p.client || p.name)), addr: s(x.address) || addrOf(p), time: s(x.time || x.startTime), m: m, lat: g ? g.lat : null, lng: g ? g.lng : null, on: true, sched: s(x.id) }; }
+function stopOfJob(p, day){ var w = jobWhy(p, day), g = ll(p); return { k: 'j:' + s(p.id), kind: 'job', pid: s(p.id), label: s(p.name || p.client) || 'Job', sub: s(p.client), addr: addrOf(p), why: w.why, due: w.due, gap: w.gap, lat: g ? g.lat : null, lng: g ? g.lng : null, on: false }; }
+function plan(day){ var p = prefs(); return p.days[day] || null; }
+/* the day as shown: the saved plan (if the person touched the day) + today's appointments + the suggestions (unticked) */
+function stopsOf(day, noSug){
+  var pl = plan(day), saved = pl ? arr(pl.stops) : [], byK = {}, out = [];
+  saved.forEach(function(x){ byK[x.k] = x; });
+  myItems(day).forEach(function(x){ var st = stopOfItem(x), sv = byK[st.k]; if (sv) { st.on = sv.on !== false; } out.push(st); delete byK[st.k]; });
+  saved.forEach(function(x){ if (byK[x.k] && x.kind !== 'appt' && !x.gone) { var p = x.pid ? proj(x.pid) : null, g = ll(x) || ll(p); var c = Object.assign({}, x, { lat: g ? g.lat : null, lng: g ? g.lng : null }); if (p && c.kind === 'job') c.why = jobWhy(p, day).why; out.push(c); delete byK[x.k]; } });
+  var have = {}; out.forEach(function(x){ have[x.k] = 1; if (x.pid) have['j:' + x.pid] = 1; });
+  if (noSug) return out;   /* the route alone (Next stop, the tile): the suggestions are not needed */
+  var gone = {}; saved.forEach(function(x){ if (x.gone) gone[x.k] = 1; });
+  myJobs().map(function(p){ return stopOfJob(p, day); }).filter(function(x){ return !have[x.k] && !gone[x.k]; })
+    .sort(function(a, b){ return (b.due - a.due) || (b.gap - a.gap) || (a.label < b.label ? -1 : 1); }).slice(0, 12).forEach(function(x){ out.push(x); });
+  return out;
+}
+/* the order: appointments (fixed times) keep their time order; the other ticked stops are slotted in by distance (cheapest
+   insertion, nearest-neighbour first); a stop with no map point keeps the order it was added in, after the rest */
+function order(list, start){
+  var on = list.filter(function(x){ return x.on; });
+  var fixed = on.filter(function(x){ return x.kind === 'appt'; }).sort(function(a, b){ return (a.m < 0 ? 1e4 : a.m) - (b.m < 0 ? 1e4 : b.m); });
+  var flex = on.filter(function(x){ return x.kind !== 'appt'; }), withLL = flex.filter(function(x){ return x.lat != null; }), noLL = flex.filter(function(x){ return x.lat == null; });
+  var seq = fixed.slice(), S0 = start && start.lat != null ? start : null;
+  var pt = function(i){ for (var j = i; j >= 0; j--) if (seq[j] && seq[j].lat != null) return seq[j]; return S0; };
+  var nxt = function(i){ for (var j = i; j < seq.length; j++) if (seq[j].lat != null) return seq[j]; return null; };
+  /* the greedy order the flexible stops are placed in: nearest to the start first */
+  var from = S0 || pt(seq.length - 1) || withLL[0] || null, left = withLL.slice(), greedy = [];
+  while (left.length) { var bi = 0, bd = 1e12; for (var i = 0; i < left.length; i++) { var d = from ? miles(from, left[i]) : i; if (d < bd) { bd = d; bi = i; } } from = left[bi]; greedy.push(left.splice(bi, 1)[0]); }
+  greedy.forEach(function(f){
+    var best = seq.length, cost = 1e12;
+    for (var i = 0; i <= seq.length; i++) {
+      var a = pt(i - 1), b = nxt(i);
+      var c = (a ? miles(a, f) : 0) + (b ? miles(f, b) - (a ? miles(a, b) : 0) : 0);
+      if (!a && !b) c = 0;
+      if (c < cost - 1e-9) { cost = c; best = i; }
+    }
+    seq.splice(best, 0, f);
+  });
+  return seq.concat(noLL);
+}
+/* the stops still ahead today (appointments 30 min past their time are passed; a stop before a passed one is behind) */
+function ahead(seq, day){
+  if (day !== today()) return seq.slice();
+  var nm = nowMin(), last = -1;
+  seq.forEach(function(x, i){ if (x.kind === 'appt' && x.m >= 0 && x.m + PASSED < nm) last = i; });
+  return seq.slice(last + 1).filter(function(x){ return !(x.kind === 'appt' && x.m >= 0 && x.m + PASSED < nm); });
+}
+var GEO = { me: null, day: '' };
+/* the route of a day, kept until the schedule / the jobs / my plan / the minute change (Home is painted often: lag) */
+var IDS = new WeakMap(), IDN = 0, RM = { k: '', v: null };
+function oid(x){ if (!x || typeof x !== 'object') return String(x); var n = IDS.get(x); if (!n) { n = ++IDN; IDS.set(x, n); } return n; }
+function routeOf(day){
+  var c = C(), k = [day, oid(c.schedule), arr(c.schedule).length, oid(c.projects), arr(c.projects).length, PR.doc && PR.doc.at, PR.email, Math.floor(Date.now() / 60000), GEO.day, GEO.me && GEO.me.lat].join('|');
+  if (RM.k === k) return RM.v;
+  var v = order(stopsOf(day, true), GEO.day === day ? GEO.me : null); RM = { k: k, v: v }; return v;
+}
+/* 🧭 Next stop: the first of my own stops still ahead today — the plan, else my own appointments; never another person's, never a passed one */
+function next(){
+  if (!myEmail()) return null;
+  var t = today(), A = ahead(routeOf(t), t)[0];
+  if (!A) return null;
+  var p = A.pid ? proj(A.pid) : null;
+  var x = A.kind === 'appt' ? (arr(C().schedule).filter(function(y){ return s(y.id) === A.id; })[0] || {}) : { time: '', title: A.label, address: A.addr };
+  return { x: x, m: A.m, p: p, stop: A };
+}
+
+/* ═════ 5. the maps link: Apple Maps on an iPhone / iPad, Google Maps elsewhere; long routes in legs ═════ */
+function isApple(){ var u = W.navigator.userAgent || ''; return /iPhone|iPad|iPod/.test(u) || (/Macintosh/.test(u) && (W.navigator.maxTouchPoints || 0) > 1); }
+function where(x){ return x.lat != null && !x.addr ? x.lat + ',' + x.lng : (x.addr || (x.lat != null ? x.lat + ',' + x.lng : '')); }
+var LEG = 9;   /* points per link (start + stops); the next leg starts where the last one ended */
+function mapLinks(seq, start, apple){
+  var pts = seq.map(where).filter(Boolean);
+  if (start && start.lat != null) pts.unshift(start.lat + ',' + start.lng);
+  if (pts.length < 2 && !(pts.length === 1)) return [];
+  if (pts.length === 1) pts.unshift('');   /* one stop: from where the phone is */
+  var legs = [];
+  for (var i = 0; i < pts.length - 1; i += LEG - 1) legs.push(pts.slice(i, Math.min(pts.length, i + LEG)));
+  return legs.map(function(L){
+    var o = L[0], rest = L.slice(1), e = encodeURIComponent;
+    if (apple) return 'https://maps.apple.com/?' + (o ? 'saddr=' + e(o) + '&' : '') + 'daddr=' + rest.map(e).join('+to:') + '&dirflg=d';
+    var dest = rest[rest.length - 1], wp = rest.slice(0, -1);
+    return 'https://www.google.com/maps/dir/?api=1' + (o ? '&origin=' + e(o) : '') + '&destination=' + e(dest) + (wp.length ? '&waypoints=' + wp.map(e).join('%7C') : '') + '&travelmode=driving';
+  });
+}
+
+/* ═════ 6. the day tabs: today, the rest of this week, next Monday (Sat / Sun only with something on them, or + weekend) ═════ */
+var RV = { day: '', weekend: false, q: '' };
+function tabs(){
+  var t = today(), d0 = dow(t), out = [t];
+  var toSun = d0 === 0 ? 0 : 7 - d0;
+  for (var i = 1; i <= toSun; i++) out.push(addDays(t, i));
+  var mon = addDays(t, d0 === 0 ? 1 : 8 - d0); if (out.indexOf(mon) < 0) out.push(mon);
+  return out.filter(function(d){
+    var wd = dow(d); if (d === t || (wd !== 0 && wd !== 6) || RV.weekend) return true;
+    return myItems(d).length > 0 || !!(plan(d) && arr(plan(d).stops).some(function(x){ return x.on && !x.gone; }));
+  });
+}
+function touch(day, list){
+  var p = prefs();
+  p.days[day] = { stops: list.filter(function(x){ return x.on || x.kind !== 'job' || x.gone; }).map(function(x){ return { k: x.k, kind: x.kind, id: x.id || '', pid: x.pid || '', label: x.label, sub: x.sub || '', addr: x.addr || '', time: x.time || '', m: x.m == null ? -1 : x.m, lat: x.lat, lng: x.lng, on: !!x.on, gone: x.gone ? 1 : 0, sched: x.sched || '', why: x.why || '' }; }), at: new Date().toISOString() };
+  save();
+}
+
+/* ═════ 7. the 🗺 Route page ═════ */
+function css(){
+  if (D.getElementById('gc-route-css')) return;
+  var st = D.createElement('style'); st.id = 'gc-route-css';
+  st.textContent = [
+    '#gc-route{position:fixed;left:0;right:0;top:0;bottom:var(--gc-fs-bar,0px);z-index:2147483200;background:#f8fafc;color:#111827;display:flex;flex-direction:column;font:15px/1.35 Inter,-apple-system,Arial,sans-serif;padding-top:env(safe-area-inset-top,0px);max-width:560px;margin:0 auto}#gc-route *{box-sizing:border-box}',
+    '#gc-route .hd{display:flex;align-items:center;gap:8px;padding:10px 12px;background:#fff;border-bottom:1px solid #e5e7eb}#gc-route .hd b{flex:1;font-size:18px}',
+    '#gc-route .hd button,#gc-route .bk{min-height:44px;padding:0 14px;border-radius:12px;border:1px solid #d1d5db;background:#fff;font:700 15px Inter,Arial,sans-serif;color:#111827}',
+    '#gc-route .tabs{flex:0 0 auto;display:flex;gap:6px;overflow-x:auto;overflow-y:hidden;padding:8px 12px;background:#fff;border-bottom:1px solid #e5e7eb}',
+    '#gc-route .tabs button{flex:0 0 auto;min-height:44px;min-width:56px;padding:4px 10px;border-radius:12px;border:1px solid #d1d5db;background:#fff;font:700 14px Inter,Arial,sans-serif;color:#111827}',
+    '#gc-route .tabs button small{display:block;font:500 11px Inter,Arial,sans-serif;color:#6b7280}#gc-route .tabs button[aria-pressed="true"]{background:#15803d;border-color:#15803d;color:#fff}#gc-route .tabs button[aria-pressed="true"] small{color:#dcfce7}',
+    '#gc-route .hd{flex:0 0 auto}#gc-route .bd{flex:1 1 auto;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;padding:10px 12px 16px}',
+    '#gc-route .k{font-size:12px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;color:#374151;margin:12px 2px 6px}',
+    '#gc-route .st{display:flex;gap:10px;align-items:flex-start;background:#fff;border:1px solid #e5e7eb;border-radius:14px;padding:10px;margin-bottom:8px}',
+    '#gc-route .st input[type=checkbox]{-webkit-appearance:none;appearance:none;width:28px;height:28px;min-height:0;margin:2px 0 0;padding:0;flex:0 0 auto;border:2px solid #9ca3af;border-radius:8px;background:#fff center/18px no-repeat}#gc-route .st .t{flex:1;min-width:0}',
+    '#gc-route .st input[type=checkbox]:checked{background-color:#15803d;border-color:#15803d;background-image:url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 16 16%27%3E%3Cpath d=%27M3 8.5l3 3 7-7%27 fill=%27none%27 stroke=%27white%27 stroke-width=%272.4%27/%3E%3C/svg%3E")}',
+    '#gc-route .st .n{display:inline-block;min-width:22px;height:22px;border-radius:11px;background:#15803d;color:#fff;font:800 12px/22px Inter,Arial,sans-serif;text-align:center;margin-right:4px}',
+    '#gc-route .st small{display:block;color:#4b5563;font-size:13px}#gc-route .st .nl{color:#b45309}#gc-route .st .acts{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}',
+    '#gc-route .st .acts button,#gc-route .st .acts select{min-height:36px;padding:0 10px;border-radius:10px;border:1px solid #d1d5db;background:#fff;font:600 13px Inter,Arial,sans-serif;color:#111827}',
+    '#gc-route .st .on{color:#15803d;font-weight:700;font-size:13px;align-self:center}',
+    '#gc-route .add{display:flex;gap:6px}#gc-route .add input{flex:1;min-height:44px;font-size:16px;padding:0 10px;border-radius:12px;border:1px solid #d1d5db}',
+    '#gc-route .hit{display:block;width:100%;text-align:left;min-height:44px;margin-top:6px;padding:6px 10px;border-radius:12px;border:1px solid #e5e7eb;background:#fff;font:600 14px Inter,Arial,sans-serif;color:#111827}',
+    '#gc-route .ft{flex:0 0 auto;background:#fff;border-bottom:1px solid #e5e7eb;padding:8px 12px;display:flex;flex-wrap:wrap;gap:8px}#gc-route .tabs button[aria-pressed="true"] small{color:#ecfdf5!important}',
+    '#gc-route .ft a,#gc-route .ft button{flex:1 1 40%;display:flex;align-items:center;justify-content:center;min-height:50px;border-radius:14px;border:1px solid #d1d5db;background:#fff;color:#111827;font:800 15px Inter,Arial,sans-serif;text-decoration:none}',
+    '#gc-route .ft a.go{background:#15803d;border-color:#15803d;color:#fff}#gc-route .ft .dis{opacity:.5}#gc-route .note{color:#4b5563;font-size:13px;margin:6px 2px}',
+    '.gc-fs-drive .h .gc-drv-x{float:right;min-height:32px;padding:0 10px;margin-top:-6px;border-radius:10px;border:1px solid #d1d5db;background:#fff;color:#374151;font:700 12px Inter,Arial,sans-serif;text-transform:none;letter-spacing:0}',
+    '.gc-fs-drive .g>.gc-drv-rt{grid-column:1 / -1;min-height:56px}',
+    '.gc-fs-drive.gc-drv-off .g2{margin-top:0}.gc-fs-drive.gc-drv-off .g>*{min-height:48px;flex-direction:row;align-items:center;justify-content:space-between;gap:8px}',
+    '.gc-drv-sw{display:flex;align-items:center;gap:8px;margin:0 0 10px;padding:8px 10px;border:1px solid #d1d5db;border-radius:14px;background:#fff;color:#111827;font:700 15px Inter,-apple-system,Arial,sans-serif}',
+    '.gc-drv-sw span{flex:1}.gc-drv-sw button{min-height:40px;padding:0 12px;border-radius:12px;border:1px solid #d1d5db;background:#fff;color:#111827;font:700 14px Inter,Arial,sans-serif}.gc-drv-sw button[aria-pressed="true"]{background:#15803d;border-color:#15803d;color:#fff}',
+    '.gc-drv-more{display:flex;align-items:center;justify-content:space-between;width:100%}'
+  ].join('');
+  (D.head || D.documentElement).appendChild(st);
+}
+function hm(m){ if (m < 0) return ''; var h = Math.floor(m / 60), mi = m % 60; return ((h + 11) % 12 + 1) + ':' + ('0' + mi).slice(-2) + ' ' + (h < 12 ? 'AM' : 'PM'); }
+function openRoute(day){
+  if (!myEmail()) return null; css();
+  var t = today(); RV.day = day && day >= t ? day : (RV.day && RV.day >= t ? RV.day : t);
+  if (tabs().indexOf(RV.day) < 0 && dow(RV.day) % 6 === 0) RV.weekend = true;
+  var o = D.getElementById('gc-route');
+  if (!o) {
+    o = D.createElement('div'); o.id = 'gc-route'; o.className = 'gc-route'; o.setAttribute('role', 'region'); o.setAttribute('aria-label', 'Route'); o.setAttribute('data-gc-keep', '1');
+    o.addEventListener('click', onRouteClick); o.addEventListener('change', onRouteChange); o.addEventListener('input', onRouteInput);
+    D.body.appendChild(o); S.routes++;
+  }
+  drawRoute(o); return o;
+}
+function drawRoute(o){
+  var t = today(), day = RV.day < t ? (RV.day = t) : RV.day, T = tabs();
+  if (T.indexOf(day) < 0) { RV.day = day = t; }
+  var list = stopsOf(day), seq = order(list, GEO.day === day ? GEO.me : null), rest = ahead(seq, day), sug = list.filter(function(x){ return !x.on; });
+  var num = {}; seq.forEach(function(x, i){ num[x.k] = i + 1; });
+  var others = T.filter(function(d){ return d !== day; });
+  var row = function(x){
+    var isA = x.kind === 'appt', past = day === t && isA && x.m >= 0 && x.m + PASSED < nowMin();
+    var lines = [isA ? (x.time ? '🕘 ' + x.time : '🕘 no time') + (past ? ' · passed' : '') : '', x.why || '', x.addr ? '📍 ' + x.addr : ''].filter(Boolean);
+    var acts = '';
+    if (x.on || !isA) {
+      if (!isA && others.length) acts += '<select data-r-move="' + esc(x.k) + '" aria-label="Move to another day"><option value="">Move to ▸</option>' + others.map(function(d){ return '<option value="' + d + '">' + dayLbl(d, t) + ' ' + d.slice(5).replace('-', '/') + '</option>'; }).join('') + '</select>';
+      if (isA || x.sched) acts += '<span class="on">📅 On schedule</span>';
+      else if (x.on) acts += '<button type="button" data-r-sched="' + esc(x.k) + '">📅 Add to schedule</button>';
+      if (x.kind === 'stop' || x.kind === 'addr' || x.kind === 'lead' || (x.kind === 'job' && x.added)) acts += '<button type="button" data-r-del="' + esc(x.k) + '">✕ Remove</button>';
+    }
+    return '<label class="st" data-r-k="' + esc(x.k) + '"><input type="checkbox" data-r-on="' + esc(x.k) + '"' + (x.on ? ' checked' : '') + '><span class="t">' + (x.on && num[x.k] ? '<span class="n">' + num[x.k] + '</span>' : '') + '<b>' + esc(x.label) + '</b>' +
+      (x.sub && x.sub !== x.label ? ' <small style="display:inline">· ' + esc(x.sub) + '</small>' : '') + lines.map(function(l){ return '<small>' + esc(l) + '</small>'; }).join('') +
+      (x.lat == null ? '<small class="nl">📍 no map location</small>' : '') + (acts ? '<span class="acts">' + acts + '</span>' : '') + '</span></label>';
+  };
+  var links = mapLinks(rest, GEO.day === day ? GEO.me : null, isApple());
+  var FT = '<div class="ft">' + (links.length ? links.map(function(u, i){ return '<a class="go" href="' + esc(u) + '" target="_blank" rel="noopener" data-r-go="' + i + '">🧭 Start route' + (links.length > 1 ? ' · leg ' + (i + 1) + ' of ' + links.length : '') + '</a>'; }).join('') : '<button type="button" class="dis" data-r-none>🧭 Start route</button>') +
+    '<button type="button" data-r-here>' + (GEO.day === day && GEO.me ? '📍 Starting where I am' : '📍 Start from where I am') + '</button></div>';
+  var h = '<div class="hd"><b>🗺 ' + (day === t ? 'Today\'s route' : 'Route · ' + DN[dow(day)] + ' ' + day.slice(5).replace('-', '/')) + '</b><button type="button" data-r-x>‹ Back</button></div>' +
+    '<div class="tabs" role="tablist">' + T.map(function(d){ return '<button type="button" role="tab" data-r-day="' + d + '" aria-pressed="' + (d === day) + '">' + dayLbl(d, t) + '<small>' + d.slice(5).replace('-', '/') + '</small></button>'; }).join('') +
+    (RV.weekend ? '' : '<button type="button" data-r-wknd>+ weekend</button>') + '</div>' + FT + '<div class="bd">' +
+    '<div class="k">Route (' + seq.length + ')</div>' + (seq.length ? seq.map(row).join('') : '<div class="note">Nothing ticked yet — tick the stops for this day below.</div>') +
+    (sug.length ? '<div class="k">Suggested — my active jobs</div>' + sug.map(row).join('') : '') +
+    '<div class="k">＋ Add a stop</div><div class="add"><input type="search" data-r-q placeholder="Job, customer or address" value="' + esc(RV.q) + '" autocomplete="off"></div><div data-r-hits>' + hitsHtml(RV.q) + '</div>' +
+    '<div class="note">This plan is yours: it is not on the schedule and nobody is told. 📅 Add to schedule puts one stop on it.</div></div>';
+  var bd = o.querySelector('.bd'), sc = bd ? bd.scrollTop : 0, f = D.activeElement && D.activeElement.hasAttribute && D.activeElement.hasAttribute('data-r-q');
+  o.innerHTML = h; o.setAttribute('data-r-cur', day); o.__seq = seq; o.__list = list;
+  var b2 = o.querySelector('.bd'); if (b2 && sc) b2.scrollTop = sc;
+  if (f) { var qi = o.querySelector('[data-r-q]'); if (qi) { qi.focus(); try { qi.setSelectionRange(qi.value.length, qi.value.length); } catch (e) {} } }
+}
+function hitsOf(q){
+  q = low(q); if (q.length < 2) return [];
+  var out = [];
+  arr(C().projects).forEach(function(p){ if (out.length < 8 && !p.deleted && [p.name, p.client, p.address, p.po, p.autoPO].some(function(v){ return low(v).indexOf(q) >= 0; })) out.push({ k: 'j:' + s(p.id), kind: 'job', added: 1, pid: s(p.id), label: s(p.name || p.client), sub: s(p.client), addr: addrOf(p) }); });
+  leadsAll().forEach(function(l){ if (out.length < 12 && !l.archived && !l.deleted && (typeof W._gcAppLeadOk !== 'function' || W._gcAppLeadOk(l)) && [l.client, l.name, l.address].some(function(v){ return low(v).indexOf(q) >= 0; })) { var g = ll(l); out.push({ k: 'l:' + s(l.id), kind: 'lead', leadId: s(l.id), label: s(l.client || l.name) || 'Lead', addr: s(l.address || l.jobAddress), lat: g ? g.lat : null, lng: g ? g.lng : null }); } });
+  if (/\d/.test(q) && q.length >= 6) out.push({ k: 'x:' + q.replace(/[^a-z0-9]+/g, '-').slice(0, 60), kind: 'addr', label: s(RV.q), addr: s(RV.q) });
+  return out;
+}
+function hitsHtml(q){ return hitsOf(q).map(function(x, i){ return '<button type="button" class="hit" data-r-hit="' + i + '">' + (x.kind === 'addr' ? '📍 Use this address: ' : x.kind === 'lead' ? '🧲 ' : '🏗 ') + esc(x.label) + (x.addr && x.kind !== 'addr' ? ' <small>· ' + esc(x.addr) + '</small>' : '') + '</button>'; }).join(''); }
+function cur(o){ return arr(o.__list).map(function(x){ return Object.assign({}, x); }); }
+function onRouteInput(e){ var t = e.target; if (!t || !t.hasAttribute || !t.hasAttribute('data-r-q')) return; RV.q = t.value; var hb = D.querySelector('#gc-route [data-r-hits]'); if (hb) hb.innerHTML = hitsHtml(RV.q); }
+function onRouteChange(e){
+  var t = e.target, o = D.getElementById('gc-route'); if (!t || !o) return; var day = RV.day;
+  var k = t.getAttribute('data-r-on');
+  if (k) { var L = cur(o); L.forEach(function(x){ if (x.k === k) x.on = !!t.checked; }); touch(day, L); drawRoute(o); return; }
+  var mv = t.getAttribute('data-r-move');
+  if (mv && t.value) {
+    var to = t.value, L2 = cur(o), x = L2.filter(function(y){ return y.k === mv; })[0]; if (!x) return;
+    x.gone = 1; x.on = false; touch(day, L2);
+    var L3 = stopsOf(to).filter(function(y){ return y.k !== mv; }); var c = Object.assign({}, x, { gone: 0, on: true, added: 1 }); L3.push(c); touch(to, L3);
+    toast('Moved to ' + dayLbl(to, today()) + ' ' + to.slice(5).replace('-', '/') + '.'); drawRoute(o);
+  }
+}
+function onRouteClick(e){
+  var t = e.target, o = D.getElementById('gc-route'); if (!t || !t.closest || !o) return;
+  if (t.closest('[data-r-x]')) { o.remove(); repaint(); return; }
+  var d = t.closest('[data-r-day]'); if (d) { RV.day = d.getAttribute('data-r-day'); RV.q = ''; drawRoute(o); return; }
+  if (t.closest('[data-r-wknd]')) { RV.weekend = true; drawRoute(o); return; }
+  if (t.closest('[data-r-none]')) { toast('Tick at least one stop with an address first.'); return; }
+  var go = t.closest('[data-r-go]'); if (go) { S.maps.push(go.getAttribute('href')); return; }
+  if (t.closest('[data-r-here]')) {
+    var N = W.navigator; if (!N.geolocation) { toast('This phone does not share its location.'); return; }
+    var day0 = RV.day;
+    N.geolocation.getCurrentPosition(function(p){ GEO.me = { lat: p.coords.latitude, lng: p.coords.longitude }; GEO.day = day0; var o2 = D.getElementById('gc-route'); if (o2) drawRoute(o2); },
+      function(){ toast('No location — the route starts at its first stop.'); }, { enableHighAccuracy: false, timeout: 10000, maximumAge: 300000 });
+    return;
+  }
+  var hit = t.closest('[data-r-hit]');
+  if (hit) { var x = hitsOf(RV.q)[+hit.getAttribute('data-r-hit')]; if (!x) return; var L = cur(o).filter(function(y){ return y.k !== x.k; }); if (x.pid) { var p = proj(x.pid), g = ll(p); x.lat = g ? g.lat : null; x.lng = g ? g.lng : null; } x.on = true; L.push(x); RV.q = ''; touch(RV.day, L); drawRoute(o); return; }
+  var del = t.closest('[data-r-del]'); if (del) { e.preventDefault(); var k = del.getAttribute('data-r-del'), L2 = cur(o); L2.forEach(function(y){ if (y.k === k) { y.gone = 1; y.on = false; } }); touch(RV.day, L2); drawRoute(o); return; }
+  var sc = t.closest('[data-r-sched]'); if (sc) { e.preventDefault(); addToSched(o, sc.getAttribute('data-r-sched'), sc); return; }
+  if (t.closest('.acts')) e.preventDefault();   /* a tap on the row's buttons does not tick / untick the row */
+}
+/* 📅 Add to schedule: My Schedule's own add (PMFIELD addAppt — the same checks and save as its form), once per stop */
+var SCHED_BUSY = {};
+function addToSched(o, k, btn){
+  var day = RV.day, L = cur(o), x = L.filter(function(y){ return y.k === k; })[0]; if (!x || x.sched || SCHED_BUSY[day + k]) return;
+  var F = W._gcPmField; if (!F || typeof F.addAppt !== 'function') { toast('The schedule is not ready on this phone yet — try again in a moment.'); return; }
+  var w = x.pid ? 'j:' + x.pid : x.leadId ? 'l:' + x.leadId : '';
+  if (!w) { toast('Only a job or a lead can go on the schedule — use 📅 New appointment in My Schedule for an address.'); return; }
+  SCHED_BUSY[day + k] = 1; if (btn) { btn.disabled = true; btn.textContent = 'Adding…'; }
+  F.addAppt({ with: w, date: day, time: '', ak: 'Site visit', notes: '🗺 From my route', source: 'GrayCo Field · Route' }).then(function(r){
+    delete SCHED_BUSY[day + k];
+    if (r && r.ok) { var L2 = cur(D.getElementById('gc-route') || o); L2.forEach(function(y){ if (y.k === k) y.sched = s(r.rec && r.rec.id) || 'yes'; }); touch(day, L2); toast('📅 On the schedule.'); }
+    else toast(s(r && r.error) || 'Not added — try again.');
+    var o2 = D.getElementById('gc-route'); if (o2) drawRoute(o2);
+  }, function(e){ delete SCHED_BUSY[day + k]; warn(e); toast('Not added — try again.'); var o2 = D.getElementById('gc-route'); if (o2) drawRoute(o2); });
+}
+function toast(m){
+  try { if (typeof W._gcToast === 'function') return W._gcToast(m); } catch (e) {}
+  try { var t = D.createElement('div'); t.setAttribute('role', 'status'); t.setAttribute('data-gc-keep', '1'); t.textContent = m; t.style.cssText = 'position:fixed;left:50%;bottom:calc(96px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:#1f2937;color:#fff;padding:10px 16px;border-radius:12px;z-index:2147483000;font:600 14px Inter,Arial,sans-serif;max-width:88vw;text-align:center'; D.body.appendChild(t); later(function(){ try { t.remove(); } catch (e) {} }, 3200); } catch (e) {}
+}
+
+/* ═════ 8. the switches: 📅 My Schedule (top of the day), ☰ More → ⚙ Settings, ✕ Hide on the Drive mode heading ═════ */
+function swHtml(){ var on = driveOn(); return '<span>🚗 Drive mode</span><button type="button" data-gc-drive="toggle" aria-pressed="' + on + '">' + (on ? 'On' : 'Off') + '</button><button type="button" data-gc-drive="route">🗺 Route ›</button>'; }
+function schedHtml(){ if (!myEmail()) return ''; css(); return '<div class="gc-drv-sw" data-gc-drive-sw>' + swHtml() + '</div>'; }
+function paintSchedSw(){ Array.prototype.forEach.call(D.querySelectorAll('[data-gc-drive-sw]'), function(b){ var h = swHtml(); if (b.__h !== h) { b.innerHTML = h; b.__h = h; } }); }
+function moreRow(){ var on = driveOn(); return '<span class="gc-drv-more"><span>🚗 Drive mode on Home</span><b>' + (on ? 'On' : 'Off') + '</b></span>'; }
+function paintMore(){
+  if (!myEmail()) return;
+  Array.prototype.forEach.call(D.querySelectorAll('.gc-fh-sheet[data-ra-more] .pick'), function(pk){
+    var b = pk.querySelector('[data-gc-drive="more"]');
+    if (!b) { css(); b = D.createElement('button'); b.type = 'button'; b.className = 'gc-fm-r'; b.setAttribute('data-gc-drive', 'more'); }
+    var grp = pk.querySelector('[data-fs-grp="settings"]'), host = grp || pk;
+    if (b.parentNode !== host) host.appendChild(b);
+    var h = moreRow(); if (b.__h !== h) { b.innerHTML = h; b.__h = h; b.setAttribute('aria-pressed', String(driveOn())); }
+  });
+}
+try {
+  D.addEventListener('click', function(e){
+    var t = e.target, b = t && t.closest ? t.closest('[data-gc-drive]') : null; if (!b) return;
+    e.preventDefault(); e.stopPropagation(); if (e.stopImmediatePropagation) e.stopImmediatePropagation();
+    var a = b.getAttribute('data-gc-drive');
+    if (a === 'toggle') { var v = setDrive(!driveOn()); if (v) openRoute(today()); return; }
+    if (a === 'more') { setDrive(!driveOn()); return; }
+    if (a === 'route') { openRoute(today()); return; }
+  }, true);
+} catch (e) {}
+
+/* FIELDSIMPLE calls these: the Home tiles' taps (✕ Hide, 🗺 Route, "Plan tomorrow ›") */
+function tap(k){
+  if (k === 'hide') { setDrive(false); toast('🚗 Drive mode is off — turn it on again in 📅 My Schedule or ☰ More → ⚙ Settings.'); return; }
+  if (k === 'route') { openRoute(today()); return; }
+  if (k === 'next') { var T = tabs(); openRoute(T[1] || addDays(today(), 1)); return; }   /* "No more stops today — Plan tomorrow ›" */
+}
+function routeTile(){ var t = today(), seq = ahead(routeOf(t), t); return '<button type="button" class="gc-drv-rt" data-fs-dr="route">🗺 Today\'s route<small>' + (seq.length ? seq.length + ' stop' + (seq.length === 1 ? '' : 's') + ' left' : 'Plan today · this week') + '</small></button>'; }
+
+W._gcDriveMode = {
+  on: driveOn, set: setDrive, next: next, tap: tap, routeTile: routeTile, schedHtml: schedHtml, paint: function(){ paintMore(); paintSchedSw(); },
+  open: openRoute, look: look,
+  _t: { order: order, ahead: ahead, mapLinks: mapLinks, tabs: tabs, stopsOf: stopsOf, myItems: myItems, myJobs: myJobs, prefs: prefs, key: function(){ return keyOf(myEmail()); }, cloudLoad: function(){ cloudLoad(true); }, reset: function(){ PR.doc = null; PR.email = ''; PR.cloudAt = 0; }, isApple: isApple, today: today, addDays: addDays, geo: GEO, rv: RV },
+  state: function(){ return { on: driveOn(), email: !!myEmail(), checks: S.checks, swUpd: S.swUpd, saves: S.saves, loads: S.loads, routes: S.routes, maps: S.maps.slice(-5), last: S.last, days: Object.keys((PR.doc || {}).days || {}) }; }
+};
+try { console.log('[GC] 🚗 Drive mode off by default, per person · 🗺 Route · an old copy updates on open / resume (patch STALEAPP) — _gcDriveMode.state()'); } catch (e) {}
+})();
 </script>

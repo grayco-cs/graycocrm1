@@ -1272,30 +1272,42 @@ function leadsSheet(){
 /* ── the admin's phone: 🚗 Drive mode (Next stop · Call · Voice note · Approvals) + ☑ To-dos / 🧲 Leads on Home ── */
 function tmin(t){ var m = /(\d{1,2})(?::(\d\d))?\s*([ap])?/i.exec(s(t)); if (!m) return 24 * 60; var h = +m[1] % 12, mi = +(m[2] || 0); if (m[3] && /p/i.test(m[3])) h += 12; else if (!m[3] && +m[1] === 12) h = 12; return h * 60 + mi; }
 function nextStop(){
+  if (W._gcDriveMode && W._gcDriveMode.next) { try { return W._gcDriveMode.next(); } catch (e) { warn(e); return null; } }   /* patch STALEAPP: only my own stops and my plan, never a passed one */
   var t = ymdLocal(), now = new Date(), nm = now.getHours() * 60 + now.getMinutes();
   var L = arr(C2().schedule).filter(function(x){ return dayOf(x.date || x.start) === t && !x.done && !x.deleted && !/cancel/i.test(s(x.status)) && (typeof W._gcAppSchedOk !== 'function' || W._gcAppSchedOk(x)) /* APPLEADS */; })
     .map(function(x){ return { x: x, m: tmin(x.time || x.startTime), p: proj(x.pid) }; }).sort(function(a, b){ return a.m - b.m; });
-  var up = L.filter(function(r){ return r.m >= nm - 60; }); return (up.length ? up : L)[0] || null;
+  var up = L.filter(function(r){ return r.m >= nm - 30; }); return up[0] || null;   /* patch STALEAPP: never the first stop of the day once it passed */
 }
 function driveHtml(){
   var ns = nextStop(), p = ns && ns.p, ad = s(p && (p.address || p.jobAddress)) || s(ns && ns.x.address), c = p ? custOf(p) : null, tel = p ? telOf(custPhone(p, c)) : '';
-  var lab = ns ? s(ns.x.time || ns.x.startTime) + ' · ' + s((p && (p.name || p.client)) || ns.x.title) : 'No more stops today';
-  var tc = tdCounts(), tdn = tc ? (tc.over || 0) + (tc.today || 0) : 0, ldn = leadsOf().length;   /* APPRLAG */
+  var lab = ns ? [s(ns.x.time || ns.x.startTime), s((p && (p.name || p.client)) || ns.x.title)].filter(Boolean).join(' · ') : 'No more stops today — Plan tomorrow ›';   /* patch STALEAPP */
+  var tc = tdCountsM(), tdn = tc ? (tc.over || 0) + (tc.today || 0) : 0, ldn = leadsN();   /* APPRLAG */   /* patch STALEAPP: the counts kept between paints */
   var appr = 0; try { var bdg = D.getElementById('gc-fh-badge'); appr = bdg ? parseInt(bdg.textContent, 10) || 0 : 0; } catch (e) {}
-  return '<div class="h">🚗 Drive mode</div><div class="g">' +
+  return '<div class="h">🚗 Drive mode<button type="button" class="gc-drv-x" data-fs-dr="hide" aria-label="Hide Drive mode">✕ Hide</button></div><div class="g">' +   /* patch STALEAPP */
     (ad ? '<a class="go" href="' + esc(mapUrl(ad)) + '" target="_blank" rel="noopener" data-fs-dr="next">🧭 Next stop<small>' + esc(lab) + '</small></a>' : '<button type="button" class="dis" data-fs-dr="next">🧭 Next stop<small>' + esc(lab) + '</small></button>') +
     (tel ? '<a href="tel:' + tel + '" data-fs-dr="call">📞 Call<small>' + esc(s(p.client) || fmtPhone(tel)) + '</small></a>' : '<button type="button" class="dis" data-fs-dr="call">📞 Call<small>' + (ns ? 'No phone on the job' : 'No stop to call') + '</small></button>') +
     '<button type="button" data-ra-a="speak" data-fs-dr="voice">🎤 Voice note<small>Say it — it goes in the CRM</small></button>' +
     '<button type="button" data-fs-dr="appr">✅ Approvals<small>' + (appr ? appr + ' waiting' : 'Nothing waiting') + '</small></button></div>' +
-    '<div class="g g2"><button type="button" data-fs-dr="todo">☑ To-dos<small>' + (tdn ? tdn + ' due now' : 'Big list') + '</small></button><button type="button" data-fs-dr="leads">🧲 Leads<small>' + ldn + ' open</small></button></div>';
+    '<div class="g g2"><button type="button" data-fs-dr="todo">☑ To-dos<small>' + (tdn ? tdn + ' due now' : 'Big list') + '</small></button><button type="button" data-fs-dr="leads">🧲 Leads<small>' + ldn + ' open</small></button>' + (W._gcDriveMode ? W._gcDriveMode.routeTile() : '') + '</div>';
 }
+/* patch STALEAPP: Drive mode off (the default) — ☑ To-dos and 🧲 Leads stay on the admin Home as two small rows (✅ Approvals is in the bar) */
+function offHtml(){ var tc = tdCountsM(), tdn = tc ? (tc.over || 0) + (tc.today || 0) : 0; return '<div class="g g2"><button type="button" data-fs-dr="todo">☑ To-dos<small>' + (tdn ? tdn + ' due now' : 'Big list') + '</small></button><button type="button" data-fs-dr="leads">🧲 Leads<small>' + leadsN() + ' open</small></button></div>'; }
+/* patch STALEAPP (lag): the open-leads count is worked out again only when the leads list or the filter changed (it was every paint) */
+var LDN = { l: null, n: 0, f: '', at: 0 };
+function leadsN(){ var L = null; try { L = C2().leads; } catch (e) {} var len = Array.isArray(L) ? L.length : -1; if (LDN.l === L && LDN.len === len && LDN.f === LDV.f && Date.now() - LDN.at < 60000) return LDN.n; LDN.n = leadsOf().length; LDN.l = L; LDN.len = len; LDN.f = LDV.f; LDN.at = Date.now(); return LDN.n; }
+/* patch STALEAPP (lag, the biggest Home cost in the profile): the To-Do counts (with the whole approval set) were worked out on every paint — now at most every 10 s, and at once when the approvals change */
+var TDC = { at: 0, v: null };
+function tdCountsM(){ var t = Date.now(); if (TDC.v && t - TDC.at < 10000 && t >= TDC.at) return TDC.v; TDC.v = tdCounts(); TDC.at = t; return TDC.v; }
+W.addEventListener('gc-approvals-changed', function(){ TDC.at = 0; LDN.at = 0; });
+function drivePh(){ return phone() && !off() && !!(W._gcDriveMode && W._gcDriveMode.on()); }
 function adminHome(){
   var wrap = D.querySelector('#_gcJobPick.gc-fh .fh-wrap'); if (!wrap) return;
   if (wrap.querySelector(':scope > .gc-fs-drive') && covered()) return;   /* APPRLAG: a full-screen page is over the Home — drawn again when it closes */
-  var box = wrap.querySelector(':scope > .gc-fs-drive'), h = driveHtml();
+  var dOn = !W._gcDriveMode || W._gcDriveMode.on(), box = wrap.querySelector(':scope > .gc-fs-drive'), h = dOn ? driveHtml() : (adminPh() ? offHtml() : '');   /* patch STALEAPP */
+  if (!h) { if (box) box.remove(); return; }
   if (!box) { box = D.createElement('div'); box.className = 'gc-fs-drive'; box.setAttribute('data-fs-drive', '1'); wrap.insertBefore(box, wrap.firstChild); B2.drive++; }
   else if (box !== wrap.firstElementChild) wrap.insertBefore(box, wrap.firstChild);
-  if (box.__h !== h) { box.innerHTML = h; box.__h = h; }
+  if (box.__h !== h) { box.innerHTML = h; box.__h = h; box.classList.toggle('gc-drv-off', !dOn); }
 }
 /* ☰ More in groups: People · Money · Tools · Settings — the same buttons (moved, so every tool and its tap stay), nothing removed */
 var GRP = [['people', '👥 People', /^(m-team|m-train|oncall|calllead|callscript|mmmsg|gql)$/], ['money', '💵 Money', /^(m-money|m-reports|match|quickest|claims)$/],
@@ -1335,7 +1347,9 @@ function thumbBack(){
 }
 function paintB(){
   css2(); wrapMsgs();
-  if (adminPh()) { try { adminHome(); } catch (e) { warn(e); } try { moreGroup(); } catch (e) { warn(e); } }
+  if (adminPh() || drivePh()) { try { adminHome(); } catch (e) { warn(e); } }   /* patch STALEAPP: Drive mode for whoever turned it on */
+  if (adminPh()) { try { moreGroup(); } catch (e) { warn(e); } }
+  try { if (W._gcDriveMode && phone() && !off()) W._gcDriveMode.paint(); } catch (e) { warn(e); }   /* ☰ More → ⚙ Settings: 🚗 Drive mode on Home */
   try { thumbBack(); } catch (e) { warn(e); }
 }
 /* the taps: the admin's 🚗 row; ☑ To-dos (Home ➕ More, PM and admin) → the phone list. On the WINDOW, capturing: before the CRM's
@@ -1344,8 +1358,9 @@ W.addEventListener('click', function(e){
   var t = e.target; if (!t || !t.closest || off() || !phone()) return;
   var stop = function(){ e.preventDefault(); e.stopPropagation(); if (e.stopImmediatePropagation) e.stopImmediatePropagation(); };
   var dr = t.closest('.gc-fs-drive [data-fs-dr]');
-  if (dr && adminPh()) {
+  if (dr && (adminPh() || drivePh())) {
     var k = dr.getAttribute('data-fs-dr');
+    if (k === 'hide' || k === 'route' || (k === 'next' && dr.classList.contains('dis'))) { stop(); if (W._gcDriveMode) W._gcDriveMode.tap(k); return; }   /* patch STALEAPP: ✕ Hide · 🗺 Route · Plan tomorrow › */
     if (k === 'todo') { stop(); todoSheet(); return; }
     if (k === 'leads') { stop(); leadsSheet(); return; }
     if (k === 'appr') { stop(); var ab = D.querySelector('#gc-fh-tabs [data-t="appr"]'); if (ab) ab.click(); return; }
