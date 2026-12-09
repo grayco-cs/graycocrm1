@@ -246,12 +246,23 @@ export function SpProfileCard({ user, onSave, showToast }) {
 }
 
 /* ── the one-time banner for an existing sub / supplier ── */
+/* patch SUBUX: the banner names only what is still missing — a sub who gave the description and the area at sign-up was asked for all three */
+function spBannerTitle(user, L) {
+  const es = L === W.es, u = user || {};
+  const miss = [];
+  if (!String(u.description || '').trim()) miss.push(es ? 'una descripción corta' : 'a short description');
+  if (!String(u.serviceArea || '').trim() && !(Array.isArray(u.serviceAreas) && u.serviceAreas.length) && !(u.travelMiles > 0)) miss.push(es ? 'su área de servicio' : 'your service area');
+  if (!(Array.isArray(u.prices) && u.prices.length)) miss.push(es ? 'sus precios' : 'your prices');
+  if (miss.length === 3) return L.banner;
+  if (miss.length === 1 && /prices|precios/.test(miss[0])) return es ? '💲 Agregue sus precios (opcional)' : '💲 Add your prices (optional)';
+  return '📝 ' + (es ? 'Agregue ' : 'Add ') + miss.join(es ? ' y ' : ' and ');
+}
 export function SpBanner({ user, onGo, onDismiss }) {
   const L = spW(), s = SP();
   if (!s || !s.needsNudge(user)) return null;
   return (
     <div id="sp-banner" data-sp-banner="1" role="status" style={{ background: C.goldSoft, border: `1px solid ${C.gold}`, borderRadius: 12, padding: '12px 14px', marginBottom: 16, display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap', fontFamily: C.font }}>
-      <div style={{ flex: '1 1 260px' }}><div style={{ fontWeight: 800, color: C.navy, fontSize: 14 }}>{L.banner}</div><div style={{ fontSize: 13, color: C.text, marginTop: 2 }}>{L.bannerBody}</div></div>
+      <div style={{ flex: '1 1 260px' }}><div style={{ fontWeight: 800, color: C.navy, fontSize: 14 }}>{spBannerTitle(user, L)}</div><div style={{ fontSize: 13, color: C.text, marginTop: 2 }}>{L.bannerBody}</div></div>
       <button type="button" data-sp-banner-go="1" onClick={onGo} style={btn(true)}>{L.bannerGo}</button>
       <button type="button" data-sp-banner-no="1" onClick={onDismiss} style={btn(false)}>{L.bannerNo}</button>
     </div>

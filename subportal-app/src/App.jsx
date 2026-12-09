@@ -871,20 +871,22 @@ const ALL_RE = /\.(pdf|png|jpe?g|gif|webp|heic|heif|tiff?|bmp|docx?|xlsx?|xlsm|c
 /* patch SUBFLOW: "Addendum 2.pdf" / "ADD-01 …" / "Addendum #3" → its number (0: an addendum, no number); null: not an addendum (the server's addendumNum) */
 function addendumNum(n) { const w = String(n || '').replace(/\.[A-Za-z0-9]{1,5}$/, '').replace(/_+/g, ' '); const m = /\baddend(?:um|a)\b\s*(?:no\.?|number|#)?\s*0*(\d{1,2})\b/i.exec(w) || /(?:^|[^A-Za-z])add\s*[-#.]?\s*0*(\d{1,2})(?:\b|[^0-9])/i.exec(w); if (m) return parseInt(m[1], 10); return /\baddend(?:um|a)\b/i.test(w) ? 0 : null; }
 function SignupPapers({ t, papers, setPapers, w9Only }) {
+  const [pickErr, setPickErr] = useState(null);
   const pick = async (key, e, i) => {
     const f = e.target.files && e.target.files[0];
     try {
       const v = await readPicked(f);
       if (i == null) setPapers(p => ({ ...p, [key]: v }));
       else setPapers(p => ({ ...p, lics: p.lics.map((l, j) => j === i ? { ...l, file: v } : l) }));
-    } catch (err) { alert((f && f.name) + ': ' + err.message); e.target.value = ''; }
+    } catch (err) { setPickErr({ k: key, msg: (f && f.name) + ': ' + err.message }); e.target.value = ''; return; }   /* patch SUBUX: said inline, not a browser pop-up */
+    setPickErr(null);
   };
   const setLic = (k, v) => setPapers(p => ({ ...p, lics: p.lics.map((l, j) => j === 0 ? { ...l, [k]: v } : l) }));
   const Row = ({ k, label, exp, exempt }) => {
     const c = papers[k + 'c'];
     const opt = (v, txt) => (
-      <label style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 13, minHeight: 30 }}>
-        <input type="radio" name={'pp_' + k} data-pp={k + '_' + v} checked={c === v} onChange={() => setPapers(p => ({ ...p, [k + 'c']: v }))} /> {txt}
+      <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 14, minHeight: 40, cursor: 'pointer' }}>
+        <input type="radio" style={{ width: 20, height: 20 }} name={'pp_' + k} data-pp={k + '_' + v} checked={c === v} onChange={() => setPapers(p => ({ ...p, [k + 'c']: v }))} /> {txt}
       </label>);
     return (
       <div data-pp-row={k} style={{ padding: '8px 0', borderTop: `1px dashed ${styles.border}` }}>
@@ -894,6 +896,7 @@ function SignupPapers({ t, papers, setPapers, w9Only }) {
         </div>
         {(c === 'upload' || c === 'exempt') && <div style={{ display: 'grid', gridTemplateColumns: exp && c === 'upload' ? '1fr 160px' : '1fr', gap: 8, marginTop: 6 }}>
           <input type="file" accept={ACCEPT_DOCS} data-pp={k} onChange={e => pick(k, e)} />
+          {pickErr && pickErr.k === k && <div data-pp-err={k} role="alert" style={{ color: styles.red, fontSize: 13, fontWeight: 600 }}>{pickErr.msg}</div>}
           {exp && c === 'upload' && <input style={inputStyle} type="date" title={t.ppExp} aria-label={t.ppExp} data-pp={k + 'e'} value={papers[k + 'Exp']} onChange={e => setPapers(p => ({ ...p, [k + 'Exp']: e.target.value }))} />}
         </div>}
       </div>
@@ -915,6 +918,7 @@ function SignupPapers({ t, papers, setPapers, w9Only }) {
           <input style={inputStyle} placeholder={t.ppLicNum} value={l.number || ''} onChange={e => setLic('number', e.target.value)} />
         </div>
         <input type="file" accept={ACCEPT_DOCS} style={{ marginTop: 6 }} data-pp="lic" onChange={e => pick('lic', e, 0)} />
+        {pickErr && pickErr.k === 'lic' && <div data-pp-err="lic" role="alert" style={{ color: styles.red, fontSize: 13, fontWeight: 600 }}>{pickErr.msg}</div>}
       </div>}
     </div>
   );
@@ -1238,6 +1242,7 @@ function BidApp() {
   const [showChangePassword, setShowChangePassword] = useState(false);
   const [view, setView] = useState('jobs');
   const [activeJob, setActiveJob] = useState(null);
+  const rcPapers = usePaperState();   /* patch SUBUX: the server's papers check (DeniedPapers loads it) for "Your next steps" */
   /* patch BIDPOST: the open job follows the job list (plans just uploaded, a plan link just added show at once) */
   useEffect(() => { setActiveJob(prev => prev ? (jobs.find(j => j.id === prev.id) || prev) : prev); }, [jobs]);
   /* patch BIDREMIND2: a reminder e-mail's link (?open=<job id>) opens that job once the list is loaded */
@@ -1517,7 +1522,16 @@ function BidApp() {
 
   const isSupplier = user.role === 'supplier';   /* patch SUPPLIER */
   const pendingApproval = (user.role === 'sub' || isSupplier) && !user.approved;
-  const finishGate = !impersonatedFrom && finishMissing(user).length > 0;   /* patch SUBTRADES: approved from this release on + no description / service area → "Finish your profile" first */
+  const finishGate = !impersonatedFrom && finishMissing(user).length > 0;
+  /* patch SUBUX: the "Your next steps" card (Open Jobs / My Documents) and where its buttons go */
+  const rcHere = user.role === 'sub' && !impersonatedFrom && !finishGate && !activeJob && (view === 'jobs' || view === 'mySettings');
+  const rcOn = rcHere && rcShowing(user, subDocs[user.id], rcPapers);
+  const rcGo = (what, ty) => {
+    setActiveJob(null);
+    if (what === 'doc') { setDocOpen(ty); setView('mySettings'); setTimeout(() => { try { const el = document.querySelector('[data-doc-type="1"]'); if (el) el.scrollIntoView({ block: 'center' }); else window.scrollTo(0, 0); } catch (e) { /* ignore */ } }, 250); return; }
+    if (view === 'jobs' && document.querySelector('[data-tradeneed]')) { try { document.querySelector('[data-tradeneed]').scrollIntoView({ block: 'start' }); } catch (e) { /* ignore */ } return; }
+    setView('mySettings'); setTimeout(() => { try { const b = document.querySelector('[data-cp-edit="1"]'); if (b) { b.scrollIntoView({ block: 'center' }); b.click(); } } catch (e) { /* ignore */ } }, 250);
+  };   /* patch SUBTRADES: approved from this release on + no description / service area → "Finish your profile" first */
   const navTabs = pendingApproval ? [
     { id: 'mySettings', label: t.mySettings, icon: Settings },
   ] : isAdmin ? [
@@ -1713,12 +1727,13 @@ function BidApp() {
           <div id="portal-card" style={{ background: styles.navy, color: '#fff', padding: '10px 28px', fontSize: 13, lineHeight: 1.5 }}>
             <div style={{ maxWidth: 1280, margin: '0 auto', display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
               <span>{t.portalCard}</span>
-              <a href={PORTAL_URL + '/'} style={{ color: styles.accent, fontWeight: 700 }}>{t.portalOpen}</a>
+              <a href={PORTAL_URL + '/'} style={{ color: styles.accent, fontWeight: 700, display: 'inline-block', padding: '10px 0' }}>{t.portalOpen}</a>
             </div>
           </div>
         )}
 
         {user.role === 'sub' && !impersonatedFrom && <DeniedPapers t={t} docsKey={(subDocs[user.id] || []).map(d => d.id + (d.rejected ? 'x' : '')).join(',')} showToast={showToast}
+          quietMissing={rcOn} quietWarn={rcHere}
           onBidSent={() => { api('load', { keys: ['bids'] }).then(r => { if (r && r.data && Array.isArray(r.data.bids)) { rememberLoaded(['bids'], r.data); setBids(r.data.bids); } }).catch(() => {}); }}
           onUpload={ty => { setDocOpen(ty); setActiveJob(null); setView('mySettings'); try { window.scrollTo(0, 0); } catch (e) { /* ignore */ } }} />}   {/* patch DENYNOTE */}
         {!impersonatedFrom && <BidsA2hs lang={lang} user={user} />}   {/* patch A2HS */}
@@ -1740,9 +1755,10 @@ function BidApp() {
               setView={v => { setActiveJob(null); setView(v); }} />   /* patch BIDSITEOK: "My Documents" from a job's bid form opened nothing (the job stayed on screen) */
           ) : (
             <>
+              {rcHere && <ReadyChecklist key={'rc-' + user.id} t={t} user={user} docs={subDocs[user.id]} pending={pendingApproval} onGo={rcGo} />}   {/* patch SUBUX */}
               {view === 'jobs' && user && (user.role === 'sub' || user.role === 'supplier') && !(user.trades || []).filter(Boolean).length && !impersonatedFrom &&
                 <TradeNeed t={t} showToast={showToast} onSave={tr => { setUsers(users.map(u => u.id === user.id ? { ...u, trades: tr } : u)); setUser({ ...user, trades: tr }); }} />}   {/* patch TRADENEED */}
-              {view === 'jobs' && user && (user.role === 'sub' || user.role === 'supplier') && !impersonatedFrom && !spBannerHidden() &&
+              {view === 'jobs' && user && (user.role === 'sub' || user.role === 'supplier') && !impersonatedFrom && !spBannerHidden() && !rcOn &&
                 <SpBanner user={user} onGo={() => { setView('mySettings'); setTimeout(() => { try { const el = document.getElementById('sp-profile'); if (el) { el.scrollIntoView({ block: 'start' }); const b = el.querySelector('[data-sp-edit]'); if (b) b.click(); } } catch (e) { /* ignore */ } }, 400); }}
                   onDismiss={() => { const at = new Date().toISOString(); spBannerHide(); setUsers(users.map(u => u.id === user.id ? { ...u, spBannerOffAt: at } : u)); setUser({ ...user, spBannerOffAt: at }); }} />}   {/* patch SUBPRICE: one-time, dismissible */}
               {view === 'jobs' && <JobList t={t} jobs={jobs} user={user} users={users}
@@ -1799,9 +1815,9 @@ function BidApp() {
                 <div>© {new Date().getFullYear()} GrayCo Construction Services, LLC</div>
                 <div>{t.licenses}</div>
                 <div style={{ lineHeight: 1.5 }}>
-                  {t.bidsEmailedTo}{' '}
-                  <span style={{ color: styles.text }}>{t === T.es ? 'el Gerente de Proyecto del trabajo' : 'the Project Manager listed on the job'}</span>
-                  {' '}{t === T.es ? 'y' : 'and'}{' '}
+                  {/* patch SUBUX: bids and questions are sent right here (it said to e-mail them) */}
+                  {(user.role === 'sub' || user.role === 'supplier') ? (t === T.es ? 'Envíe su oferta y sus preguntas aquí, en cada trabajo — le llegan al Gerente de Proyecto. ¿Ayuda? ' : 'Send your bid and your questions right here on each job — they go to the job\'s Project Manager. Help? ')
+                    : <>{t.bidsEmailedTo}{' '}<span style={{ color: styles.text }}>{t === T.es ? 'el Gerente de Proyecto del trabajo' : 'the Project Manager listed on the job'}</span>{' '}{t === T.es ? 'y' : 'and'}{' '}</>}
                   <a href={`mailto:${COMPANY.officeEmail}`} style={{
                     color: styles.accent, textDecoration: 'none', fontWeight: 600,
                   }}>
@@ -2054,6 +2070,9 @@ function AuthScreen({ t, lang, setLang, mode, setMode, onLogin, showToast }) {
     const result = await authSignIn(form.username.trim(), form.password);
     setBusy(false);
     if (result.error === 'invalid') { setError(t.invalidLogin); setBadPw(true); return; }
+    /* patch SUBUX: "not confirmed yet" said 'Tap "Resend link"' with no such button — now the confirm screen (the texted code + Resend) */
+    if (result.error === 'unconfirmed' || /Check your e-mail|not confirmed/i.test(String(result.message || ''))) {
+      setForm({ ...form, email: form.username.trim() }); setSvMsg(''); setSvWait({ email: form.username.trim().toLowerCase(), cell: true }); return; }
     if (result.error) { setError(result.message || (Ls('Sign in failed: ', 'No se pudo iniciar sesión: ') + result.error)); return; }
     await saveHeldPapers(result.user, form.username);   /* patch REDFIX */
     onLogin(result.user);
@@ -4588,8 +4607,8 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
                 docs={bidDocs} setDocs={setBidDocs} showToast={showToast} />
               {user.role === 'sub' && (wcEx || (Array.isArray(srvPapers) ? srvPapers.some(p => p.key === 'wc') : missingPapers(user.id, subDocs, t).some(x => x.indexOf(t.docInsWC) === 0))) && (
                 <div data-bid-wc="1" style={{ background: '#FFFBEB', border: '1px solid #FCD34D', padding: '8px 12px', borderRadius: 6, fontSize: 13, marginBottom: 10, lineHeight: 1.45 }}>
-                  <label style={{ display: 'flex', gap: 8, alignItems: 'flex-start', cursor: 'pointer', fontWeight: 600 }}>
-                    <input type="checkbox" data-bid-wcexempt="1" checked={wcEx} onChange={e => { setWcEx(e.target.checked); setBidErr(''); }} style={{ marginTop: 3 }} />
+                  <label style={{ display: 'flex', gap: 10, alignItems: 'center', cursor: 'pointer', fontWeight: 600, minHeight: 40 }}>
+                    <input type="checkbox" data-bid-wcexempt="1" checked={wcEx} onChange={e => { setWcEx(e.target.checked); setBidErr(''); }} style={{ width: 22, height: 22, flex: '0 0 22px' }} />
                     {t === T.es ? 'Estoy exento de compensación de trabajadores (dueño único, sin empleados)' : 'I\'m exempt from workers\' comp (sole proprietor, no employees)'}
                   </label>
                   <div style={{ marginTop: 6, display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', color: '#92400E', fontSize: 12 }}>
@@ -4970,13 +4989,13 @@ function AttachmentList({ t, label, hint, docs, setDocs, accept, showToast }) {
                   <span style={{ color: styles.text2, flexShrink: 0 }}>({sizeLabel})</span>
                 </span>
                 <div style={{ display: 'flex', gap: 4 }}>
-                  <button onClick={() => downloadDoc(doc)} title="Download"
-                    style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: styles.text2, padding: 4 }}>
-                    <Download size={14} />
+                  <button type="button" onClick={() => downloadDoc(doc)} title="Download" aria-label={Ls('Download', 'Descargar')}
+                    style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: styles.text2, padding: 4, minWidth: 40, minHeight: 40 }}>
+                    <Download size={16} />
                   </button>
-                  <button onClick={() => removeDoc(doc.id)} title="Remove"
-                    style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: styles.red, padding: 4 }}>
-                    <X size={14} />
+                  <button type="button" onClick={() => removeDoc(doc.id)} title="Remove" aria-label={Ls('Remove', 'Quitar')}
+                    style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: styles.red, padding: 4, minWidth: 40, minHeight: 40 }}>
+                    <X size={16} />
                   </button>
                 </div>
               </div>
@@ -6300,7 +6319,7 @@ function ApprovedSubs({ t, users, setUsers, subDocs, showToast }) {
                   </div>
                   <div style={{ fontSize: 12, color: styles.text2, marginBottom: 10 }}>
                     {doc.fromCrm && <span data-doc-crm="1" style={{ fontWeight: 700, color: styles.green }}>{Ls('✓ On file with GrayCo •', '✓ En archivo con GrayCo •')} </span>}{doc.fileName}{doc.fileSize ? <> • {(doc.fileSize / 1024).toFixed(0)} KB</> : null}
-                    {doc.expirationDate && <> • {t === T.es ? 'Vence' : 'Expires'} {new Date(doc.expirationDate).toLocaleDateString(dloc())}</>}
+                    {doc.expirationDate && <> • {t === T.es ? 'Vence' : 'Expires'} {new Date(String(doc.expirationDate).length === 10 ? doc.expirationDate + 'T12:00:00' : doc.expirationDate).toLocaleDateString(dloc())}</>}   {/* patch SUBUX: a plain date read as UTC showed the day before in Memphis */}
                   </div>
                   {st.kind === 'rejected' && <div style={{ fontSize: 13, color: styles.red, fontWeight: 600, marginBottom: 10 }}>{/\b(upload|enter)\b/i.test(st.reason) ? t.docRejectedWhy.split(':')[0] + ': ' + st.reason : t.docRejectedWhy.replace('{r}', st.reason)}</div>}
                   <Btn size="sm" icon={Download} onClick={() => downloadDoc(doc)}>{Ls('View File', 'Ver archivo')}</Btn>
@@ -6704,6 +6723,97 @@ function AdminLinks({ t, links, setLinks, showToast }) {
    ============================================================ */
 /* Company profile — what GrayCo has on file for this subcontractor; they keep it current. */
 /* patch TRADENEED: an account with no trade picks one here (the sign-up's chips) — shown until they do */
+/* patch SUBUX (owner 12/9: "I had a lot of new subs sign up today. Make sure they can use every aspect of this easily"): a new sub's
+   "what to do next" on Open Jobs and My Documents — ① Trades · ② W-9 · ③ Insurance (COI) → "✅ You're ready to bid". Each open step has
+   ONE button that goes straight to it. The papers follow the server's check (the CRM's papers count; workers' comp only when GrayCo
+   requires it — otherwise an optional line), falling back to the sub's own My Documents until it loads. A COI / WC expiring within 30
+   days shows here too ("upload the new one"). Portal-first: nothing is e-mailed. While open, the red "missing" cards above stay quiet
+   (this card says the same thing, once). */
+const RC_DAYS = 30;
+function rcKey(id) { return 'gc_bids_ready_ok_' + id; }
+function rcSeen(id) { try { return localStorage.getItem(rcKey(id)) === '1'; } catch (e) { return false; } }
+function rcState(user, docs, papers) {
+  const today = new Date().toISOString().slice(0, 10);
+  const mine = (docs || []).filter(d => d && !d.rejected);
+  const local = ty => mine.some(d => d.type === ty && (!d.expirationDate || String(d.expirationDate).slice(0, 10) >= today));
+  const srv = Array.isArray(papers) ? papers : null;
+  const has = (key, ty) => srv ? !srv.some(p => p.key === key && !p.warn) : local(ty);
+  const wc = srv ? srv.find(p => p.key === 'wc') : null;
+  const st = { trades: (user.trades || []).filter(Boolean).length > 0, w9: has('w9', 'w9'), glOk: has('coi', 'insurance_general'), coi: has('coi', 'insurance_general') && !(wc && !wc.warn), wcOptional: !!(wc && wc.warn), wcNeed: !!(wc && !wc.warn) };
+  st.done = [st.trades, st.w9, st.coi].filter(Boolean).length;
+  st.ready = st.done === 3;
+  const soonTo = new Date(Date.now() + RC_DAYS * 864e5).toISOString().slice(0, 10);
+  st.soon = ['insurance_general', 'insurance_workers_comp'].map(ty => {
+    const exps = mine.filter(d => d.type === ty && d.expirationDate).map(d => String(d.expirationDate).slice(0, 10)).sort();
+    const best = exps[exps.length - 1];
+    return best && best >= today && best <= soonTo ? { type: ty, exp: best } : null;
+  }).filter(Boolean);
+  return st;
+}
+function rcShowing(user, docs, papers) {   /* the card is up and some step is still open (BidApp quiets the duplicate "missing" cards) */
+  if (!user || user.role !== 'sub') return false;
+  return !rcState(user, docs, papers).ready;
+}
+function ReadyChecklist({ t, user, docs, pending, onGo }) {
+  const papers = usePaperState();
+  const [seen, setSeen] = useState(() => rcSeen(user.id));
+  if (!user || user.role !== 'sub') return null;
+  const es = t === T.es;
+  const st = rcState(user, docs, papers);
+  const day = d => { try { return new Date(d + 'T12:00:00').toLocaleDateString(dloc()); } catch (e) { return d; } };
+  const soon = st.soon.map(x => (
+    <div key={x.type} data-ready-expiring={x.type} role="status" style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', background: '#FFFBEB', border: '1px solid #FCD34D', borderRadius: 8, padding: '10px 12px', marginTop: 10, fontSize: 14, color: '#92400E', fontWeight: 600 }}>
+      <span style={{ flex: '1 1 220px' }}>⏰ {(x.type === 'insurance_general' ? (es ? 'Su COI de responsabilidad general' : 'Your general liability COI') : (es ? 'Su certificado de compensación de trabajadores' : 'Your workers\' comp certificate')) + (es ? ' vence el ' : ' expires ') + day(x.exp) + (es ? ' — suba el nuevo antes para que sus ofertas sigan pasando.' : ' — upload the new one before then so your bids keep going through.')}</span>
+      <Btn size="sm" data-ready-go={'renew-' + x.type} onClick={() => onGo('doc', x.type)} style={{ minHeight: 44 }}>📷 {es ? 'Subir el nuevo' : 'Upload the new one'}</Btn>
+    </div>));
+  if (st.ready && (seen || pending)) {
+    if (pending) return (
+      <div data-ready="waiting" role="status" style={{ background: styles.greenSoft, border: `1px solid ${styles.green}`, borderRadius: 10, padding: '12px 14px', marginBottom: 16, fontSize: 14, color: '#065F46', lineHeight: 1.45 }}>
+        <b>✓ {es ? 'Oficios · W-9 · Seguro — todo listo.' : 'Trades · W-9 · Insurance — all done.'}</b> {es ? 'Podrá ver y licitar trabajos en cuanto GrayCo apruebe su cuenta. No tiene que hacer nada más.' : 'You can see and bid jobs as soon as GrayCo approves your account. Nothing else to do.'}
+        {soon}
+      </div>);
+    return soon.length ? <div data-ready="expiring" style={{ marginBottom: 16 }}>{soon}</div> : null;
+  }
+  if (st.ready) return (
+    <div data-ready="ready" role="status" style={{ background: styles.greenSoft, border: `1px solid ${styles.green}`, borderRadius: 10, padding: '14px 16px', marginBottom: 16, color: '#065F46', lineHeight: 1.45 }}>
+      <div style={{ fontWeight: 800, fontSize: 17 }}>✅ {es ? '¡Listo para licitar!' : 'You\'re ready to bid'}</div>
+      <div style={{ fontSize: 14, marginTop: 4 }}>{es ? 'Oficios ✓ · W-9 ✓ · Seguro ✓. Abra un trabajo abajo, vea los planos y toque "Enviar oferta". Las preguntas van en "Pregúntele a GrayCo" dentro del trabajo.' : 'Trades ✓ · W-9 ✓ · Insurance ✓. Open a job below, look at the plans and tap "Submit Bid". Questions go in "Ask GrayCo a question" on the job.'}</div>
+      {st.wcOptional && <div data-ready-wc="1" style={{ fontSize: 13, marginTop: 6 }}>{es ? 'Compensación de trabajadores: solo si tiene empleados — súbala, o su exención, en Mis Documentos (opcional).' : 'Workers\' comp: only if you have employees — upload it, or your exemption, in My Documents (optional).'}</div>}
+      {soon}
+      <button type="button" data-ready-ok="1" onClick={() => { try { localStorage.setItem(rcKey(user.id), '1'); } catch (e) { /* ignore */ } setSeen(true); }}
+        style={{ marginTop: 10, minHeight: 44, padding: '8px 18px', borderRadius: 8, border: `1px solid ${styles.green}`, background: '#fff', color: '#065F46', fontWeight: 700, fontSize: 14, cursor: 'pointer', fontFamily: styles.fontBody }}>{es ? 'Entendido' : 'Got it'}</button>
+    </div>);
+  const rows = [
+    { k: 'trades', ok: st.trades, label: es ? 'Sus oficios' : 'Your trades', why: es ? 'Así le mostramos los trabajos de su oficio.' : 'So we show you the jobs for your work.', btn: es ? 'Escoger oficios' : 'Pick my trades', go: () => onGo('trades') },
+    { k: 'w9', ok: st.w9, label: 'W-9', why: es ? 'Una foto con el teléfono o un PDF sirve.' : 'A phone photo or a PDF is fine.', btn: es ? '📷 Subir W-9' : '📷 Upload W-9', go: () => onGo('doc', 'w9') },
+    { k: 'coi', ok: st.coi, label: es ? 'Seguro (COI de responsabilidad general)' : 'Insurance (general liability COI)' + (st.wcNeed ? ' + workers\' comp' : ''),
+      why: es ? 'El certificado de su agente de seguros — con la fecha de vencimiento.' : 'The certificate from your insurance agent — with its expiration date.', btn: es ? '📷 Subir COI' : '📷 Upload COI',
+      go: () => onGo('doc', st.glOk && st.wcNeed ? 'insurance_workers_comp' : 'insurance_general') },
+  ];
+  return (
+    <div data-ready="steps" data-ready-done={st.done} style={{ background: '#fff', border: `2px solid ${styles.accent}`, borderRadius: 12, padding: '14px 16px', marginBottom: 16, lineHeight: 1.45 }}>
+      <div style={{ fontWeight: 800, fontSize: 17, color: styles.text }}>{es ? 'Sus próximos pasos' : 'Your next steps'} <span style={{ fontWeight: 600, fontSize: 14, color: styles.text2 }}>· {st.done} {es ? 'de 3 listos' : 'of 3 done'}</span></div>
+      <div style={{ fontSize: 14, color: styles.text2, marginTop: 2 }}>{pending
+        ? (es ? 'GrayCo está revisando su cuenta. Mientras tanto, termine estos pasos — así puede licitar en cuanto lo aprueben.' : 'GrayCo is reviewing your account. Meanwhile, finish these steps — then you can bid as soon as you are approved.')
+        : (es ? 'Termine estos 3 pasos para poder enviar ofertas.' : 'Finish these 3 steps so your bids can go through.')}</div>
+      <div style={{ marginTop: 10 }}>
+        {rows.map((r, i) => (
+          <div key={r.k} data-ready-step={r.k} data-ready-ok={r.ok ? '1' : '0'} style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', padding: '10px 0', borderTop: i ? `1px solid ${styles.border}` : 'none' }}>
+            <span aria-hidden="true" style={{ width: 30, height: 30, flex: '0 0 30px', borderRadius: '50%', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800, fontSize: 15,
+              background: r.ok ? styles.green : '#fff', color: r.ok ? '#fff' : styles.text2, border: `2px solid ${r.ok ? styles.green : styles.border}` }}>{r.ok ? '✓' : i + 1}</span>
+            <div style={{ flex: '1 1 180px' }}>
+              <div style={{ fontWeight: 700, fontSize: 15, color: r.ok ? '#065F46' : styles.text }}>{r.label}{r.ok ? (es ? ' — listo' : ' — done') : ''}</div>
+              {!r.ok && <div style={{ fontSize: 13, color: styles.text2 }}>{r.why}</div>}
+            </div>
+            {!r.ok && <Btn size="sm" data-ready-go={r.k} onClick={r.go} style={{ minHeight: 44 }}>{r.btn}</Btn>}
+          </div>
+        ))}
+      </div>
+      {st.wcOptional && <div data-ready-wc="1" style={{ fontSize: 13, color: styles.text2, marginTop: 6 }}>{es ? 'Compensación de trabajadores: solo si tiene empleados — súbala, o su exención, en Mis Documentos (opcional).' : 'Workers\' comp: only if you have employees — upload it, or your exemption, in My Documents (optional).'}</div>}
+      {soon}
+    </div>
+  );
+}
 function TradeNeed({ t, onSave, showToast }) {
   const es = t === T.es;
   const [picked, setPicked] = useState({});
@@ -6758,7 +6868,7 @@ function CompanyProfileCard({ t, user, onSave, showToast }) {
             {user.trades?.length > 0 && <><br />{t === T.es ? 'Oficios' : 'Trades'}: {user.trades.map(x => tradeDict(x) || x).join(', ')}</>}
           </div>
         </div>
-        {!open && <Btn size="sm" variant="ghost" icon={Edit3} onClick={() => { setForm(fromUser()); setCpTr(tradesPickedFrom(user.trades)); setCpArea(areaFrom(user)); setOpen(true); }}>{t === T.es ? 'Editar perfil' : 'Edit profile'}</Btn>}
+        {!open && <Btn size="sm" variant="ghost" icon={Edit3} data-cp-edit="1" onClick={() => { setForm(fromUser()); setCpTr(tradesPickedFrom(user.trades)); setCpArea(areaFrom(user)); setOpen(true); }}>{t === T.es ? 'Editar perfil' : 'Edit profile'}</Btn>}
       </div>
       {open && (
         <div style={{ marginTop: 14 }}>
@@ -6868,7 +6978,9 @@ function usePaperState() {
   useEffect(() => { const f = () => { try { setP(window.__gcPapers || null); } catch (e) { /* ignore */ } }; window.addEventListener('gc-papers-state', f); return () => window.removeEventListener('gc-papers-state', f); }, []);
   return p;
 }
-function DeniedPapers({ t, docsKey, onUpload, showToast, onBidSent }) {
+function DeniedPapers({ t, docsKey, onUpload, showToast, onBidSent, quietMissing, quietWarn }) {
+  /* patch SUBUX: on Open Jobs / My Documents "Your next steps" says what is missing once; the optional workers'-comp note lives there and in My Documents */
+  const shown = p => !(p.state === 'missing' && (quietMissing || (quietWarn && p.warn)));
   const W = DN_W[t === T.es ? 'es' : 'en'];
   const [d, setD] = useState({ notices: [], waiting: [], papers: [], bidsWaiting: [] });
   const [open, setOpen] = useState('');
@@ -6876,7 +6988,7 @@ function DeniedPapers({ t, docsKey, onUpload, showToast, onBidSent }) {
   const [busy, setBusy] = useState('');
   useEffect(() => { let off = false; api('paper-notes', {}).then(r => { if (!off && r) { setD({ notices: r.notices || [], waiting: r.waiting || [], papers: r.papers || [], bidsWaiting: r.bidsWaiting || [] }); pwPublish(r.papers || []); } }).catch(() => {}); return () => { off = true; }; }, [docsKey, n]);
   useEffect(() => { const f = () => setN(x => x + 1); window.addEventListener('gc-papers-refresh', f); return () => window.removeEventListener('gc-papers-refresh', f); }, []);   /* a bid refused for papers: show it now (no timer) */
-  if (!d.notices.length && !d.waiting.length && !d.papers.length && !d.bidsWaiting.length) return null;
+  if (!d.notices.length && !d.waiting.length && !d.papers.filter(shown).length && !d.bidsWaiting.length) return null;
   const pw = p => p === 'w9' ? 'W-9' : 'COI';
   const docType = k => k === 'w9' ? 'w9' : k === 'wc' ? 'insurance_workers_comp' : 'insurance_general';
   const pname = k => k === 'w9' ? 'W-9' : k === 'wc' ? (t === T.es ? 'compensación de trabajadores' : 'workers\' comp') : 'COI';
@@ -6902,7 +7014,7 @@ function DeniedPapers({ t, docsKey, onUpload, showToast, onBidSent }) {
               onDone={r => { setOpen(''); showToast(W.ok.replace('{p}', pw(x.paper)).replace('{m}', r && r.tinMasked ? ' (' + r.tinMasked + ')' : '')); setN(n + 1); }} />}
           </div>
         ))}
-        {d.papers.map(p => (
+        {d.papers.filter(shown).map(p => (   /* patch SUBUX: "Your next steps" says it once */
           <div key={'p' + p.key} data-paper-need={p.key} data-paper-state={p.state} role={p.warn ? undefined : 'alert'} style={{ background: p.warn ? '#FFFBEB' : '#fff', border: `1px solid ${p.warn ? '#FCD34D' : '#FCA5A5'}`, borderRadius: styles.radius, padding: '12px 14px' }}>
             <div style={{ fontWeight: 700, color: p.warn ? '#92400E' : styles.red, fontSize: p.warn ? 14 : 15, lineHeight: 1.35 }} data-paper-warn={p.warn ? '1' : undefined}>{p.warn ? W.pWarn : (p.state === 'missing' ? W.pMissing : p.state === 'denied' ? W.pDenied : W.pExpired).replace('{p}', pname(p.key)).replace('{d}', dnDate(p.exp))}</div>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 10 }}>
@@ -6980,8 +7092,9 @@ function SubSettings({ t, user, subDocs, setSubDocs, bids, jobs, showToast, onSa
     showToast(Ls('Document saved.', 'Documento guardado.'));
   }
 
+  const [delAsk, setDelAsk] = useState('');   /* patch SUBUX: delete asks inline ("Delete it? Yes · Keep"), no browser pop-up */
   async function removeDoc(id) {
-    if (!confirm(t.confirmDelete)) return;
+    setDelAsk('');
     const newDocs = docs.filter(d => d.id !== id);
     try { await saveSubDocs(user.id, newDocs); } catch (e) { showToast((e && e.message) || Ls('Not saved. Try again.', 'No se guardó. Intente de nuevo.'), 'error'); return; }
     setSubDocs({ ...subDocs, [user.id]: newDocs });
@@ -6993,6 +7106,14 @@ function SubSettings({ t, user, subDocs, setSubDocs, bids, jobs, showToast, onSa
   }
 
   const check = hasCurrentRequired(user.id, subDocs);
+  /* patch SUBUX: the status box follows the server's papers check (as the bid does): EVERY paper that stops a bid is named (it named only the
+     first), and workers' comp is "only if you have employees" unless GrayCo requires it (it said "required" while bids went through) */
+  const ssPapers = usePaperState();
+  const ssLbl = k => docTypeLabel(k === 'w9' ? 'w9' : k === 'coi' ? 'insurance_general' : 'insurance_workers_comp', t);
+  const ssBad = Array.isArray(ssPapers)
+    ? ssPapers.filter(p => !p.warn).map(p => ssLbl(p.key) + (p.state === 'expired' ? ' (' + Ls('expired', 'vencido') + ')' : p.state === 'denied' ? ' (' + Ls('not accepted — upload a clearer copy', 'no aceptado — suba una copia más clara') + ')' : ''))
+    : missingPapers(user.id, subDocs, t).filter(x => x.indexOf(docTypeLabel('insurance_workers_comp', t)) !== 0);
+  const ssWcReq = Array.isArray(ssPapers) && ssPapers.some(p => p.key === 'wc' && !p.warn);
 
   // Compute portal stats for this sub — bids, acceptance, wins
   const myBids = (bids || []).filter(b => b.userId === user.id);
@@ -7084,8 +7205,8 @@ function SubSettings({ t, user, subDocs, setSubDocs, bids, jobs, showToast, onSa
         <div data-supplier-docs="1" style={{ background: '#EFF6FF', border: '1px solid #BFDBFE', borderRadius: 6, padding: '12px 16px', marginBottom: 16, fontSize: 13, color: '#1E3A8A' }}>
           {t.supDocsNote}
         </div>
-      ) : check.ok ? (
-        <div style={{
+      ) : !ssBad.length ? (
+        <div data-docs-ok="1" style={{
           background: '#D1FAE5', border: '1px solid #6EE7B7', borderRadius: 6,
           padding: '12px 16px', marginBottom: 16, fontSize: 13, color: '#065F46',
           display: 'flex', alignItems: 'center', gap: 8,
@@ -7098,9 +7219,7 @@ function SubSettings({ t, user, subDocs, setSubDocs, bids, jobs, showToast, onSa
           padding: '12px 16px', marginBottom: 16, fontSize: 13, color: styles.red,
           display: 'flex', alignItems: 'center', gap: 8,
         }}>
-          <AlertCircle size={16} /> <strong>{t.docsMissing}</strong>
-          <span>— {check.missing && `${Ls('Missing', 'Falta')}: ${docTypeLabel(check.missing, t)}`}
-          {check.expired && `${Ls('Expired', 'Vencido')}: ${docTypeLabel(check.expired, t)}`}</span>
+          <AlertCircle size={16} style={{ flex: '0 0 16px' }} /> <span data-docs-missing="1"><strong>{Ls('Needed before your bids go through:', 'Falta para que sus ofertas pasen:')}</strong> {ssBad.join(', ')}</span>
         </div>
       )}
 
@@ -7109,7 +7228,8 @@ function SubSettings({ t, user, subDocs, setSubDocs, bids, jobs, showToast, onSa
         background: '#FEF3C7', border: '1px solid #FCD34D', borderRadius: 6,
         padding: '10px 14px', marginBottom: 16, fontSize: 12, color: '#92400E',
       }}>
-        <strong>{t.docsRequired}</strong> {REQUIRED_DOC_TYPES.map(typeId => docTypeLabel(typeId, t)).join(', ')}
+        <strong>{t.docsRequired}</strong> {(ssWcReq ? REQUIRED_DOC_TYPES : ['w9', 'insurance_general']).map(typeId => docTypeLabel(typeId, t)).join(', ')}
+        {!ssWcReq && <span data-docs-wcnote="1"> · {Ls('Workers\' comp: only if you have employees (or upload your exemption).', 'Compensación de trabajadores: solo si tiene empleados (o suba su exención).')}</span>}
       </div>}
 
       {!adding && (
@@ -7190,12 +7310,15 @@ function SubSettings({ t, user, subDocs, setSubDocs, bids, jobs, showToast, onSa
                 </div>
                 <div style={{ fontSize: 12, color: styles.text2, marginBottom: 10 }}>
                   {doc.fromCrm && <span data-doc-crm="1" style={{ fontWeight: 700, color: styles.green }}>{Ls('✓ On file with GrayCo •', '✓ En archivo con GrayCo •')} </span>}{doc.fileName}{doc.fileSize ? <> • {(doc.fileSize / 1024).toFixed(0)} KB</> : null}
-                  {doc.expirationDate && <> • {t === T.es ? 'Vence' : 'Expires'} {new Date(doc.expirationDate).toLocaleDateString(dloc())}</>}
+                  {doc.expirationDate && <> • {t === T.es ? 'Vence' : 'Expires'} {new Date(String(doc.expirationDate).length === 10 ? doc.expirationDate + 'T12:00:00' : doc.expirationDate).toLocaleDateString(dloc())}</>}   {/* patch SUBUX: a plain date read as UTC showed the day before in Memphis */}
                 </div>
                 {st.kind === 'rejected' && <div style={{ fontSize: 13, color: styles.red, fontWeight: 600, marginBottom: 10 }}>{/\b(upload|enter)\b/i.test(st.reason) ? t.docRejectedWhy.split(':')[0] + ': ' + st.reason : t.docRejectedWhy.replace('{r}', st.reason)}</div>}
                 <div style={{ display: 'flex', gap: 6 }}>
                   {doc.dataUrl && <Btn size="sm" icon={Download} onClick={() => downloadDoc(doc)}>{Ls('View', 'Ver')}</Btn>}
-                  {!doc.fromCrm && <Btn size="sm" variant="ghost" icon={Trash2} onClick={() => removeDoc(doc.id)}>{t.delete}</Btn>}
+                  {!doc.fromCrm && delAsk !== doc.id && <Btn size="sm" variant="ghost" icon={Trash2} data-doc-del={doc.id} onClick={() => setDelAsk(doc.id)}>{t.delete}</Btn>}
+                  {!doc.fromCrm && delAsk === doc.id && <span data-doc-delask={doc.id} style={{ display: 'inline-flex', gap: 6, alignItems: 'center', flexWrap: 'wrap', fontSize: 13, fontWeight: 600 }}>{Ls('Delete it?', '¿Eliminarlo?')}
+                    <Btn size="sm" variant="danger" data-doc-delyes={doc.id} onClick={() => removeDoc(doc.id)}>{Ls('Yes, delete', 'Sí, eliminar')}</Btn>
+                    <Btn size="sm" variant="ghost" onClick={() => setDelAsk('')}>{Ls('Keep it', 'Conservar')}</Btn></span>}
                 </div>
               </Card>
             );
@@ -8130,10 +8253,10 @@ function MessagesPanel({ t, job, user, users, messages, setMessages, isAdmin, sh
               ...inputStyle, minHeight: 44, resize: 'vertical', flex: 1,
               fontFamily: 'inherit', fontSize: 13,
             }}
-              placeholder={t.typeMessage} value={draft}
+              placeholder={t.typeMessage} value={draft} data-msg="draft"
               onChange={e => setDraft(e.target.value)}
               onKeyDown={e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) send(); }} />
-            <Btn icon={Send} onClick={send} disabled={!draft.trim()}>{t.sendMessage}</Btn>
+            <Btn icon={Send} data-msg="send" onClick={send} disabled={!draft.trim()}>{t.sendMessage}</Btn>
           </div>
         </div>
       )}
