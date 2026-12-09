@@ -17,6 +17,12 @@ import { SB_URL, SB_ANON, API_URL } from './config.js';
 
 const KEY = 'gc_auth_v1';
 
+/* patch BIDUPD: index.html's "newer version" check shows its bar only to an Owner (the server's me → owner, by role); everyone
+   else gets the new version silently when they leave the page. */
+function markOwner(me) {
+  try { window.__gcBidOwner = !!(me && me.user && me.role === 'admin' && me.owner === true); window.dispatchEvent(new Event('gc-bid-owner')); } catch (e) { /* ignore */ }
+}
+
 function low(v) { return String(v == null ? '' : v).trim().toLowerCase(); }
 
 function load() {
@@ -229,6 +235,7 @@ export async function signIn(email, password) {
   store(fromAuth(r.json, null));
   try {
     const me = await api('me');
+    markOwner(me);
     if (!me.user) { store(null); return { error: 'no_profile', message: me.error }; }
     return { user: me.user };
   } catch (e) {
@@ -259,6 +266,7 @@ export async function inviteInfo(invite, job) {
 export async function signOut() {
   const s = load();
   store(null);
+  markOwner(null);
   if (s) authPost('logout?scope=local', {}, s.access_token);
 }
 
@@ -336,6 +344,7 @@ export async function getCurrentUser() {
   if (!load()) return null;
   try {
     const me = await api('me');
+    markOwner(me);
     return me.user || null;
   } catch (e) {
     // patch SUBSESS: signed out only when the sign-in itself was refused (the refresh token, or a just-renewed token);
