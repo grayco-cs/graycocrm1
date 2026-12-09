@@ -135,4 +135,4 @@ function bestJob(f){
   }
   return { jm: pick.jm, pick: pick.t, cands: C.list, jobName: C.jobName, tpl: tpl, vendorKey: key };
 }
-module.exports = { candidates, bestJob, template, vendorKey, zipOf, labelsIn };
+module.exports = { candidates, bestJob, template, vendorKey, zipOf, labelsIn, ours };   /* patch SUBSCOPE: + ours (GrayCo's own addresses) */

@@ -150434,6 +150434,7 @@ async function fileEvents(events){
       })(ev, d, nm, pid);
     }
     for (var sk in subCh) { try { await changeSub(sk, subCh[sk]); } catch (_sc) {} }   /* patch SUP1099 */
+    try { if (invs.length && window._gcSubScope && window._gcSubScope.dropDupInvs) invs = window._gcSubScope.dropDupInvs(invs, onProj, activity); } catch (_dd) {}   /* patch SUBSCOPE: never booked twice */
     if (invs.length) await addToList('invs', invs, '_setInvoices');
     if (docs.length) await addToList('projectDocs', docs, '_setProjectDocs');
     if (logs.length) await addToList('logs', logs, null);
@@ -150559,6 +150560,7 @@ function hub(pid, back){
       h += '<div class="gcsub-cta"><button type="button" class="gcsub-btn" data-act="link">🔗 Portal link' + (lk ? (lk.viewed ? ' · opened ' + ago(lk.viewed) : ' · not opened yet') : ' · none yet') + '</button>' +
         '<button type="button" class="gcsub-btn" data-act="scope">🧾 ' + (mine ? 'Edit scope' : 'Create scope') + '</button><button type="button" class="gcsub-btn" data-act="co">➕ Change order</button><button type="button" class="gcsub-btn" data-act="punch">☑ Punch item</button>' +
         (fl.length ? '<button type="button" class="gcsub-btn" data-act="files">📁 Files (' + fl.length + ')</button>' : '') + '</div>';
+      try { if (window._gcSubScope) h += window._gcSubScope.cardHtml(pid, r, sb); } catch (e) {}   /* patch SUBSCOPE: 📋 Portal scope */
       h += '<label class="gcsub-chk"><input type="checkbox" data-act="custok"' + (p.subCustomerContact === true ? ' checked' : '') + '> This sub may see the customer\'s phone / e-mail</label></section>';
     });
     h += '<div class="gcsub-cta"><button type="button" class="gcsub-btn" data-act="add-sub">➕ Add a sub to this job</button><button type="button" class="gcsub-btn" data-act="site">📍 Site notes (gate, parking, hours…)</button>' + (window._gcScopeFiles ? '<button type="button" class="gcsub-btn" data-act="scope-files">📎 Add scope files' + (window._gcScopeFiles.docs(pid).length ? ' (' + window._gcScopeFiles.docs(pid).length + ' on the job)' : '') + '</button>' : '') + '</div>';
@@ -150782,11 +150784,12 @@ function filesSheet(pid, sb, back){
 function addSubSheet(pid, back){
   var sh = sheet('gcsub-add', '➕ Add a sub to this job', back);
   var all = subsList();
-  sh.body.innerHTML = '<input type="search" class="gcsub-inp" data-sco-sel="as-sub" placeholder="Type a company, a person or a trade…" aria-label="Search subs" autocomplete="off">' + '<select class="gcsub-inp" id="as-sub">' + all.map(function(r){ return '<option value="' + esc(r.id) + '">' + esc(r.name + (r.trade ? ' — ' + r.trade : '')) + '</option>'; }).join('') + '</select><label class="gcsub-fld">Trade<input class="gcsub-inp" id="as-trade"></label><button type="button" class="gcsub-btn g" id="as-go">Add</button>';
+  sh.body.innerHTML = '<input type="search" class="gcsub-inp" data-sco-sel="as-sub" placeholder="Type a company, a person or a trade…" aria-label="Search subs" autocomplete="off">' + '<select class="gcsub-inp" id="as-sub">' + all.map(function(r){ return '<option value="' + esc(r.id) + '">' + esc(r.name + (r.trade ? ' — ' + r.trade : '')) + '</option>'; }).join('') + '</select><label class="gcsub-fld">Trade<input class="gcsub-inp" id="as-trade"></label><div id="gcss-add-host"></div><button type="button" class="gcsub-btn g" id="as-go">Add</button>';
+  try { if (window._gcSubScope) window._gcSubScope.mountAdd(sh.body, pid); } catch (e) {}   /* patch SUBSCOPE: their scope on this job */
   sh.body.querySelector('#as-go').onclick = function(){
     var sb = all.find(function(r){ return r.id === sh.body.querySelector('#as-sub').value; }); if (!sb) return;
     var tr0 = sh.body.querySelector('#as-trade').value, res0 = '';   /* patch SUBJOBS: the one row (window._gcSubJobs.applyAdd) */
-    var o = {}; o[pid] = function(q){ if (window._gcSubJobs) { res0 = window._gcSubJobs.applyAdd(q, sb, tr0, { via: 'job subs sheet', by: me() }); try { if (window._gcSubCo) window._gcSubCo.rowContact(q, sb, sh.body); } catch (e) {} return; } q.subs = Array.isArray(q.subs) ? q.subs.slice() : []; if (rowIndex(q, sb.id, sb.name) > -1) return; q.subs.push({ id: 'PSB' + Date.now().toString(36), subId: sb.id, name: sb.name, trade: sh.body.querySelector('#as-trade').value || sb.trade || '', bidAmt: '', status: 'Awarded', w9: !!sb.w9, insured: !!sb.coi, addedBy: me(), addedDate: today() }); };
+    var o = {}; o[pid] = function(q){ if (window._gcSubJobs) { res0 = window._gcSubJobs.applyAdd(q, sb, tr0, { via: 'job subs sheet', by: me() }); try { if (window._gcSubCo) window._gcSubCo.rowContact(q, sb, sh.body); } catch (e) {} try { if (window._gcSubScope) window._gcSubScope.applyFromHost(q, sb, sh.body); } catch (e) {} /* patch SUBSCOPE */ return; } q.subs = Array.isArray(q.subs) ? q.subs.slice() : []; if (rowIndex(q, sb.id, sb.name) > -1) return; q.subs.push({ id: 'PSB' + Date.now().toString(36), subId: sb.id, name: sb.name, trade: sh.body.querySelector('#as-trade').value || sb.trade || '', bidAmt: '', status: 'Awarded', w9: !!sb.w9, insured: !!sb.coi, addedBy: me(), addedDate: today() }); };
     saveProjects(o, { person: true }).then(function(){ toast(res0 === 'already' ? sb.name + ' is already on this job' : sb.name + ' added'); sh.close(); if (window._gcSubJobs && res0 !== 'already') window._gcSubJobs.added(pid, sb.id); });
   };
   return sh;
@@ -150830,7 +150833,7 @@ function rowHtml(p){
   var noContact = !s(p.clientEmail || p.email) && !s(p.clientPhone || p.phone);
   return '<button type="button" class="gcsub-open" data-act="open-hub">👷 Subs & portal messages' + (u.total ? ' <span class="gcsub-badge">' + u.total + '</span>' : '') + '</button>' +
     '<span class="gcsub-muted">' + rows.length + ' sub' + (rows.length === 1 ? '' : 's') + (u.customer ? ' · ' + u.customer + ' from the customer' : '') + (inv ? ' · ' + inv + ' sub invoice' + (inv === 1 ? '' : 's') + ' waiting' : '') + (w ? ' · ' + w + ' scope' + (w === 1 ? '' : 's') + ' to approve' : '') + '</span>' +
-    (noContact ? '<span class="gcsub-warn">Add an e-mail or mobile number to give this customer a portal login</span>' : '');
+    (noContact ? '<span class="gcsub-warn">Add an e-mail or mobile number to give this customer a portal login</span>' : '') + (window._gcSubScope ? window._gcSubScope.promptHtml(p.id) : '');   /* patch SUBSCOPE: waiting sub invoices */
 }
 function jobPageRoot(main, op){
   var bs = main.getElementsByTagName('button');
@@ -291445,7 +291448,7 @@ function addToJob(pid, subId, trade, o){
   var sb = subById(subId); if (!sb) { toast('That sub is not in the Subs list.', true); return Promise.resolve(null); }
   if (!proj(pid)) { toast('That job is not loaded yet.', true); return Promise.resolve(null); }
   var res = null; o = Object.assign({ via: 'sub profile', by: me() }, o || {});
-  return save(pid, function(q){ res = applyAdd(q, sb, trade, o); }).then(function(ok){
+  return save(pid, function(q){ res = applyAdd(q, sb, trade, o); try { if (o.scope && W._gcSubScope) W._gcSubScope.apply(q, sb, o.scope, o.by); } catch (e) {} /* patch SUBSCOPE */ }).then(function(ok){
     if (!ok) return null;
     log('add', { pid: pid, subId: subId, res: res, via: o.via });
     if (res === 'added' || res === 'restored') added(pid, subId);
@@ -291539,7 +291542,7 @@ function profileHtml(w){
   J.on.forEach(function(j){
     h += '<div class="gcsj-job" data-gcsj-job="' + esc(j.pid) + '"><button type="button" class="gcsj-open" data-gcsj="open" data-pid="' + esc(j.pid) + '">' + esc(j.name) + (j.po ? ' · PO ' + esc(j.po) : '') + (j.address ? '<span class="gcsj-muted"> · ' + esc(j.address) + '</span>' : '') + '</button>'
       + '<span class="gcsj-muted">' + esc([j.trade, j.status].filter(Boolean).join(' · ')) + '</span>'
-      + (staff ? '<button type="button" class="gcsj-btn r" data-gcsj="remove" data-pid="' + esc(j.pid) + '">Remove from job</button>' : '') + '</div>';
+      + (staff && W._gcSubScope ? W._gcSubScope.profileBtn(j.pid, id) : '') + (staff ? '<button type="button" class="gcsj-btn r" data-gcsj="remove" data-pid="' + esc(j.pid) + '">Remove from job</button>' : '') + '</div>';   /* patch SUBSCOPE: 📋 Scope */
   });
   if (staff) h += '<div class="gcsj-cta"><button type="button" class="gcsj-btn g" data-gcsj="add">➕ Add to a job</button></div>';
   var U = staff ? untiedFor(sb) : [];
@@ -291566,7 +291569,7 @@ function pickJobSheet(subId){
   var sh = sheet('gcsj-pick', '➕ Add ' + (sb.name || 'this sub') + ' to a job');
   sh.el.setAttribute('data-gcsj-sheet', 'pick');
   var chosen = '';
-  sh.body.innerHTML = '<input class="gcsj-inp" id="gcsj-q" placeholder="Search jobs — name, PO or address" autocomplete="off"><label class="gcsj-muted">Trade<input class="gcsj-inp" id="gcsj-trade" value="' + esc(sb.trade || '') + '"></label><div id="gcsj-list"></div><div class="gcsj-cta"><button type="button" class="gcsj-btn g" id="gcsj-go" disabled>Add to job</button></div>';
+  sh.body.innerHTML = '<input class="gcsj-inp" id="gcsj-q" placeholder="Search jobs — name, PO or address" autocomplete="off"><label class="gcsj-muted">Trade<input class="gcsj-inp" id="gcsj-trade" value="' + esc(sb.trade || '') + '"></label><div id="gcsj-list"></div><div id="gcss-host"></div><div class="gcsj-cta"><button type="button" class="gcsj-btn g" id="gcsj-go" disabled>Add to job</button></div>';
   var q = sh.body.querySelector('#gcsj-q'), list = sh.body.querySelector('#gcsj-list'), go = sh.body.querySelector('#gcsj-go');
   function paint(){
     var t = low(q.value), on = {}; jobsOf(subId).on.forEach(function(j){ on[j.pid] = 1; });
@@ -291575,11 +291578,11 @@ function pickJobSheet(subId){
     go.disabled = !chosen;
   }
   q.addEventListener('input', paint);
-  list.addEventListener('click', function(e){ var b = e.target.closest('[data-pid]'); if (!b || b.disabled) return; chosen = b.getAttribute('data-pid'); paint(); });
+  list.addEventListener('click', function(e){ var b = e.target.closest('[data-pid]'); if (!b || b.disabled) return; chosen = b.getAttribute('data-pid'); paint(); try { if (W._gcSubScope) W._gcSubScope.mountPick(sh.body, chosen, subId); } catch (x) {} /* patch SUBSCOPE */ });
   go.addEventListener('click', function(){
     if (!chosen) return; go.disabled = true;
     var p = proj(chosen);
-    addToJob(chosen, subId, sh.body.querySelector('#gcsj-trade').value, { via: 'sub profile' }).then(function(res){
+    addToJob(chosen, subId, sh.body.querySelector('#gcsj-trade').value, { via: 'sub profile', scope: W._gcSubScope ? W._gcSubScope.pickValue(sh.body) : null }).then(function(res){
       if (!res) { go.disabled = false; return; }
       toast(res === 'already' ? (sb.name + ' is already on ' + (p && p.name || 'that job')) : (sb.name + ' added to ' + (p && p.name || 'the job') + ' — it shows in their portal'));
       sh.el.remove(); repaintProfiles();

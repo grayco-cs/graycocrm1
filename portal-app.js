@@ -17,7 +17,7 @@ var L = {
     overview: 'Overview', scope: 'Scope', cos: 'Change orders', photos: 'Photos', progress: 'Progress', punch: 'Punch list', invoices: 'Invoices', messages: 'Messages',
     address: 'Address', maps: 'Open in Maps', po: 'PO#', dates: 'Dates', schedule: 'Your days on the schedule', site: 'Site notes', gate: 'Gate code', parking: 'Parking', hours: 'Work hours', dumpster: 'Dumpster', power: 'Power', water: 'Water', notes: 'Notes', none: '—',
     pm: 'Your Project Manager', call: 'Call', text: 'Text', email: 'E-mail', office: 'GrayCo office', customer: 'Customer',
-    scopeUpd: '🔄 Scope updated — what changed', chAdded: 'Added', chRemoved: 'Taken out', chChanged: 'Changed',
+    scopeUpd: '🔄 Scope updated — what changed', chAdded: 'Added', chRemoved: 'Taken out', chChanged: 'Changed', asTitle: 'Your part of this job', asJob: 'Entire job', asPart: 'Your scope', asJobTxt: 'GrayCo assigned you the entire job.', asPartTxt: '{n} line items in {t} trade(s) — only these are yours on this job.', asPrice: 'Your agreed price (your bid)',
     version: 'Version', date: 'Date', area: 'Area', desc: 'Work', qty: 'Qty', unit: 'Unit', meas: 'Measurement', included: 'Included', excluded: 'Not included', matGc: 'Material GrayCo provides', matSub: 'Material you provide',
     files: 'Plans, drawings and specs', open: 'Open', yourTotal: 'Your total for this scope', coTotal: 'Amount of this change order', accept: '✍️ Review & sign', acceptScope: '✍️ Review & sign', ask: 'Ask a question', accepted: 'Signed',
     signTitle: 'Sign', signAgreeScope: 'I agree to do this scope of work for {amt} as written above (sub agreement with GrayCo Construction Services, version {v}).', signAgreeCo: 'I agree to this change order for {amt} as written above (version {v}).',
@@ -46,7 +46,7 @@ var L = {
     overview: 'Resumen', scope: 'Alcance', cos: 'Órdenes de cambio', photos: 'Fotos', progress: 'Avance', punch: 'Lista final', invoices: 'Facturas', messages: 'Mensajes',
     address: 'Dirección', maps: 'Abrir en Mapas', po: 'PO#', dates: 'Fechas', schedule: 'Sus días en el calendario', site: 'Notas del sitio', gate: 'Código del portón', parking: 'Estacionamiento', hours: 'Horario de trabajo', dumpster: 'Contenedor de basura', power: 'Electricidad', water: 'Agua', notes: 'Notas', none: '—',
     pm: 'Su Gerente de Proyecto', call: 'Llamar', text: 'Mensaje de texto', email: 'Correo', office: 'Oficina de GrayCo', customer: 'Cliente',
-    scopeUpd: '🔄 Alcance actualizado — qué cambió', chAdded: 'Agregado', chRemoved: 'Quitado', chChanged: 'Cambiado', version: 'Versión', date: 'Fecha', area: 'Área', desc: 'Trabajo', qty: 'Cant.', unit: 'Unidad', meas: 'Medida', included: 'Incluido', excluded: 'No incluido', matGc: 'Material que pone GrayCo', matSub: 'Material que pone usted',
+    scopeUpd: '🔄 Alcance actualizado — qué cambió', chAdded: 'Agregado', chRemoved: 'Quitado', chChanged: 'Cambiado', asTitle: 'Su parte de este trabajo', asJob: 'Trabajo completo', asPart: 'Su alcance', asJobTxt: 'GrayCo le asignó el trabajo completo.', asPartTxt: '{n} partidas en {t} oficio(s) — solo estas son suyas en este trabajo.', asPrice: 'Su precio acordado (su oferta)', version: 'Versión', date: 'Fecha', area: 'Área', desc: 'Trabajo', qty: 'Cant.', unit: 'Unidad', meas: 'Medida', included: 'Incluido', excluded: 'No incluido', matGc: 'Material que pone GrayCo', matSub: 'Material que pone usted',
     files: 'Planos, dibujos y especificaciones', open: 'Abrir', yourTotal: 'Su total por este alcance', coTotal: 'Monto de esta orden de cambio', accept: '✍️ Revisar y firmar', acceptScope: '✍️ Revisar y firmar', ask: 'Hacer una pregunta', accepted: 'Firmado',
     signTitle: 'Firmar', signAgreeScope: 'Acepto hacer este alcance de trabajo por {amt} como está escrito arriba (acuerdo de subcontrato con GrayCo Construction Services, versión {v}).', signAgreeCo: 'Acepto esta orden de cambio por {amt} como está escrita arriba (versión {v}).',
     signName: 'Su nombre completo', signDraw: 'Dibuje su firma (o déjela en blanco y firme con su nombre escrito):', signClear: 'Borrar firma', signBtn: 'Firmar', signNeedName: 'Por favor escriba su nombre completo.', signNeedAgree: 'Por favor marque la casilla para aceptar.', signedBy: 'Firmado por {n}', signing: 'Firmando…', asked: 'Pregunta enviada — su gerente contestará en Mensajes',
@@ -1499,8 +1499,18 @@ function docsCard(){
   return h('section', { class: 'card', 'data-subdocs': '1' }, [h('h2', { text: t('jobDocs') })].concat(docs.length ? docs.map(function(f){ return h('div', { class: 'doc' }, [h('span', { text: /pdf/.test(f.type) ? '📄' : /image/.test(f.type) ? '🖼️' : '📎' }), h('span', { class: 'grow', text: f.name }), h('button', { type: 'button', class: 'btn', 'data-subdoc': f.name, text: t('open'), on: { click: function(){ viewer(f); } } }), measureBtn(pid, f)]); }) : [h('div', { class: 'empty', text: t('noDocs') })]));
 }
 /* Scope tab: the scope(s) → the change orders (a section under it, with their sign buttons) → plans & documents (→ on the phone, 📂 everything else on the job) */
+/* patch SUBSCOPE (owner 12/9): what GrayCo assigned this sub on the job — Entire job, or their lines grouped by trade (words, qty, unit;
+   never GrayCo's prices; the only amount is the sub's own agreed bid when there is one) */
+function assignedCard(a){
+  var kids = [h('div', { class: 'row' }, [h('h2', { text: '📋 ' + t('asTitle') }), pill(a.mode === 'job' ? t('asJob') : t('asPart'), 'ok')]),
+    h('div', { class: 'muted', text: (a.mode === 'job' ? t('asJobTxt') : t('asPartTxt', { n: a.count, t: a.groups.length })) + (a.updated ? ' · ' + dt(a.updated) : '') })];
+  (a.groups || []).forEach(function(g){ kids.push(h('div', { class: 'box', 'data-as-trade': g.trade }, [h('b', { text: g.trade })].concat(g.lines.map(function(l){ var q = [l.qty === '' || l.qty == null ? '' : String(l.qty), l.unit].filter(Boolean).join(' '); return h('div', { class: 'as-line' }, [h('span', { text: '• ' + l.desc }), q ? h('span', { class: 'muted', text: ' — ' + q }) : null]); })))); });
+  if (a.price) kids.push(h('div', { class: 'row total' }, [h('span', { class: 'muted', text: t('asPrice') }), h('b', { text: usd(a.price) })]));
+  var c = card(null, kids, 'scope'); c.setAttribute('data-assigned', a.mode); return c;
+}
 function scopePane(wide){
   var out = JOB.scopes.length ? JOB.scopes.map(scopeCard) : [card(t('scope'), [h('div', { class: 'empty', text: t('noScope') })])];
+  if (JOB.assigned) out.unshift(assignedCard(JOB.assigned));   /* patch SUBSCOPE */
   out.push(h('div', { class: 'ss-sec', id: 'jobCos', 'data-cos': String(JOB.cos.length) }, [h('h2', { text: '➕ ' + t('cos') + (JOB.cos.length ? ' (' + JOB.cos.length + ')' : '') })]
     .concat(JOB.cos.length ? JOB.cos.map(scopeCard) : [card(null, [h('div', { class: 'empty', text: t('shNoCo') })])])));
   out.push(docsCard());

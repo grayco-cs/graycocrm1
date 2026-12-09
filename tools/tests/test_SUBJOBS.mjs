@@ -284,7 +284,7 @@ ok('B4 the 💎 project hub\'s "+ Add Sub" opens the 👷 add sheet (no prompts)
 await P.selectOption('#gcsub-add #as-sub', SUB3.id); await P.fill('#gcsub-add #as-trade', 'Electrical');
 await A.ev(() => document.querySelector('#as-go').click());
 const tabRow = await HN.waitFor(A, pid => { const p = window._crm.projects.find(x => x.id === pid); return p && (p.subs || []).find(r => r.subId === 'SUBdemo3'); }, J7.id, 10000);
-const shape = r => r && JSON.stringify(Object.keys(r).sort()) + '|' + [r.subId, r.name, r.trade, r.status, r.w9, r.insured, r.addedVia].join('|');
+const shape = r => r && JSON.stringify(Object.keys(r).filter(k => k !== 'scope' && k !== 'scopeLog').sort()) + '|'   /* SUBSCOPE: a row added with the scope picker also carries its scope */ + [r.subId, r.name, r.trade, r.status, r.w9, r.insured, r.addedVia].join('|');
 ok('B4 the project hub tab add and the 👷 add produce the same row (same fields, tied by subId)', !!hubRow && !!tabRow && shape(hubRow) === shape(tabRow), [hubRow, tabRow]);
 await A.ev(() => { const e = document.getElementById('gcsub-add'); if (e) e.remove(); const h = document.getElementById('gc-projhub-root'); if (h) h.remove(); });
 /* the 💎 hub's old browser-only list: migrated on read */
