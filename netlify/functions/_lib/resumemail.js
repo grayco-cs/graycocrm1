@@ -223,7 +223,7 @@ function typeOfFile(f){
   return t && t !== 'application/octet-stream' ? t : (BY[ext] || 'application/octet-stream');
 }
 
-/* ── 4. the notice: 🔔 For you in the CRM, to whoever 🔔 Who gets alerts names for hiring (default: the office) ── */
+/* ── 4. the notice: 🔔 For you in the CRM, to whoever 🔔 Who gets alerts names for hiring (default: Owner 2, the office while Owner 2 is not set) ── */
 async function people(){
   let users = [], st = [];
   try { users = arr((await core().kvRead(['users'])).users); } catch (e) {}

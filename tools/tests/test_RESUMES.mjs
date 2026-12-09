@@ -181,7 +181,7 @@ console.log('E. wiring');
   ok(/evt\.type === 'resume\.pull'[^\n]*resumemail\.js'\)\.drain/.test(BIs), 'the background function runs the drain');
   const R = require(path.join(FNS, '_lib/route.js'));
   const k = R.kindOf('hiring_resume');
-  ok(k && k.def === 'office' && R.route('hiring_resume', { office: ['office@grayco-cs.com'] }).to.join() === 'office@grayco-cs.com', 'the route table: hiring_resume → the office by default (changeable in 🔔 Who gets alerts)');
+  ok(k && k.def === 'owner2' && R.route('hiring_resume', { office: ['office@grayco-cs.com'], owners: [{ slot: 1, email: 'o1@grayco-cs.com' }, { slot: 2, email: 'o2@grayco-cs.com' }] }).to.join() === 'o2@grayco-cs.com' && R.route('hiring_resume', { office: ['office@grayco-cs.com'] }).to.join() === 'office@grayco-cs.com', 'the route table: hiring_resume → Owner 2 by default (owner 12/9; the office while Owner 2 is not set; changeable in 🔔 Who gets alerts)');
   const src = fs.readFileSync(path.join(FNS, '_lib/resumemail.js'), 'utf8');
   ok(!/sendMail|sendText|resend|twilio|pushTo/i.test(src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '')), 'resumemail.js has no way to send an e-mail, a text or a push');
   /* the real sync with a fake Gmail: one mailbox, one Indeed notice → queued */

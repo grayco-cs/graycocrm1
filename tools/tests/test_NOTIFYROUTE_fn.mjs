@@ -52,7 +52,7 @@ const reset = () => { SET = null; delete TOLD.v; R._reset(); PREFS_OFF = []; MAI
   const ctx = { owners: OWN, office: [EM.off], job: [EM.pm, EM.est] };
   const exp = {
     sub_signup: [EM.off], supplier_signup: [EM.off], sub_bid: [EM.pm, EM.est], sub_question: [EM.pm, EM.est], sub_message: [EM.pm, EM.est], plan_pickup: [EM.pm, EM.est],
-    warranty: [EM.pm, EM.est], portal_message: [EM.pm, EM.est], selection: [EM.pm, EM.est], signature: [EM.pm, EM.est], planroom: [EM.off], hiring_resume: [EM.off],
+    warranty: [EM.pm, EM.est], portal_message: [EM.pm, EM.est], selection: [EM.pm, EM.est], signature: [EM.pm, EM.est], planroom: [EM.off], hiring_resume: [EM.o2],
     report_owner_weekly: [EM.o1], report_scheduled: [EM.o1], report_health: [EM.o1], report_price_index: [EM.o1], report_marketing: [EM.o1],
     emergency: [], approval_owner: [], big_money: [EM.o2]
   };
@@ -64,7 +64,7 @@ const reset = () => { SET = null; delete TOLD.v; R._reset(); PREFS_OFF = []; MAI
 
   console.log('2. the Owners: nothing by e-mail / push except emergency (unchanged), the owner-approval digest and big money');
   const ownerKinds = R.KINDS.filter(k => { const r = R.route(k.id, Object.assign({}, ctx, { amount: 100 })); return r.to.some(e => e === EM.o1 || e === EM.o2) || r.push.some(e => e === EM.o1 || e === EM.o2); }).map(k => k.id);
-  ok(ownerKinds.every(k => /^report_/.test(k)) && ownerKinds.filter(k => /^report_/.test(k)).length === 5, 'below the big-money amount: an Owner is only on the report e-mails (Owner 1)', ownerKinds);
+  ok(ownerKinds.every(k => /^report_/.test(k) || k === 'hiring_resume') && ownerKinds.filter(k => /^report_/.test(k)).length === 5, 'below the big-money amount: an Owner is only on the report e-mails (Owner 1) and the in-CRM résumé notice (owner 12/9: résumés → Owner 2)', ownerKinds);
   ok(R.KINDS.filter(k => /^report_/.test(k.id)).every(k => { const r = R.route(k.id, ctx); return r.to.join() === EM.o1 && r.push.join() === EM.o1; }), 'reports → Owner 1 only (Owner 2 reads them in the CRM)');
   ok(R.route('emergency', Object.assign({ keep: [EM.o1, EM.off] }, ctx)).target === 'keep' && R.route('emergency', Object.assign({ keep: [EM.o1, EM.off] }, ctx)).to.length === 2, 'emergency: the current emergency routing (keep), not changeable', R.route('emergency', Object.assign({ keep: [EM.o1, EM.off] }, ctx)));
   ok(R.clean({ targets: { emergency: 'crm' } }).targets.emergency === undefined, 'an emergency target cannot be changed from the settings');

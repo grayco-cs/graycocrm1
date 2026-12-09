@@ -64,7 +64,7 @@ const KINDS = [
   { id: 'portal_message', group: 'One job', label: 'Customer portal: documents / items sent in', def: 'job', opts: JOB_OPTS, pref: 'routed', area: 'Portal' },
   { id: 'selection', group: 'One job', label: 'Customer selections', def: 'job', opts: JOB_OPTS, pref: 'routed', area: 'Portal' },
   { id: 'signature', group: 'One job', label: 'Customer signed (contract / change order)', def: 'job', opts: JOB_OPTS, pref: 'routed', area: 'Portal' },
-  { id: 'hiring_resume', group: 'Office', label: 'Job application / résumé e-mailed in (in the CRM only — 🔔 For you, never e-mail)', def: 'office', opts: ['office', 'owner1', 'owner2', 'owners', 'crm'], area: 'Hiring' },   /* patch RESUMES */
+  { id: 'hiring_resume', group: 'Office', label: 'Job application / résumé e-mailed in (in the CRM only — 🔔 For you, never e-mail)', def: 'owner2', opts: ['office', 'owner1', 'owner2', 'owners', 'crm'], area: 'Hiring' },   /* patch RESUMES */
   { id: 'planroom', group: 'Office', label: 'Plan room needs a login fixed / a new plan room asked for', def: 'office', opts: ['office', 'owner1', 'owner2', 'owners', 'crm'], area: 'Bids' },
   { id: 'report_owner_weekly', group: 'Reports', label: 'Friday owner update', def: 'owner1', opts: REPORT_OPTS, area: 'Reports' },
   { id: 'report_scheduled', group: 'Reports', label: 'Scheduled reports (daily / weekly scorecard)', def: 'owner1', opts: REPORT_OPTS, area: 'Reports' },
