@@ -114,6 +114,9 @@ async function authGet(id){
 }
 /* patch OWNANS (owner 12/9): "Your new GrayCo account is ready" is a warm welcome to GrayCo — what the bid site is and how to use it
    (find bids, W-9 / COI, trades and service areas, send a bid, the takeoff tool, how GrayCo reaches them), short and phone-sized.
+   patch WELCOME2 (owner 12/9): + "Once you're awarded a job" — the GrayCo Portal (portal.grayco-cs.com, same password) holds all their
+   active jobs: invoices + payment status, sign / download sub agreements, change orders, lien waivers (signed copies kept), scope /
+   plans / schedule, messages with the PM. Only what the portal really has (no pay applications — subs invoice; pay apps are the customer's).
    White and gold, no navy. Pure: welcomeHtml(o) → the HTML (o: { name, email, url, es, logo, address, phone }). */
 function welcomeHtml(o){
   o = o || {};
@@ -131,6 +134,9 @@ function welcomeHtml(o){
       ['🛠️', 'Escoja especialidades y zonas', 'En <b>Mis Documentos → Editar perfil</b>, para que le lleguen los trabajos correctos.'],
       ['💲', 'Envíe una oferta', 'Abra un trabajo, ponga su precio y toque <b>Enviar</b>.'],
       ['📏', 'Mida en los planos', 'La herramienta <b>Medir</b> toma medidas en los planos — sin imprimir.']],
+    wonT: 'Cuando gane un trabajo', won: 'Todos sus trabajos activos con GrayCo están en un solo lugar: su Portal GrayCo, <b>portal.grayco-cs.com</b> (la misma contraseña). Ahí puede:',
+    wonL: ['Enviar facturas y ver cómo va cada pago', 'Firmar y descargar acuerdos de subcontrato, órdenes de cambio y renuncias de gravamen (lien waivers) — sus copias firmadas se quedan ahí',
+      'Ver el alcance, los planos y su calendario de cada trabajo', 'Mandar mensajes a su PM'],
     reachT: 'Cómo le hablamos', reach: 'GrayCo le escribe por el portal. Solo le mandamos correo cuando algo es urgente — revise el portal seguido.',
     help: '¿Preguntas? Llame a GrayCo al <a href="tel:' + phone.replace(/\D/g, '') + '" style="color:#1F2328;font-weight:700">' + E(phone) + '</a>. Si usted no pidió esta cuenta, llámenos.'
   } : {
@@ -145,6 +151,9 @@ function welcomeHtml(o){
       ['🛠️', 'Set your trades and service areas', 'In <b>My Documents → Edit profile</b>, so the right jobs find you.'],
       ['💲', 'Send a bid', 'Open a job, put in your price and tap <b>Submit</b>.'],
       ['📏', 'Measure on the plans', 'The <b>Measure</b> tool does takeoffs right on the plans — no printing.']],
+    wonT: 'Once you\'re awarded a job', won: 'All your active jobs with GrayCo live in one place: your GrayCo Portal, <b>portal.grayco-cs.com</b> (same password). There you can:',
+    wonL: ['Send invoices and see where each payment stands', 'Sign and download subcontract agreements, change orders and lien waivers — your signed copies stay there',
+      'See the scope, plans and your schedule for each job', 'Message your PM'],
     reachT: 'How we reach you', reach: 'GrayCo messages you in the portal. We e-mail only when something is urgent — so check the portal often.',
     help: 'Questions? Call GrayCo at <a href="tel:' + phone.replace(/\D/g, '') + '" style="color:#1F2328;font-weight:700">' + E(phone) + '</a>. If you did not ask for this account, call us.'
   };
@@ -162,6 +171,8 @@ function welcomeHtml(o){
     + '<p style="margin:6px 0 0;font-size:13px;line-height:1.45;color:#5E5E5E;text-align:center">' + E(T.btnNote) + '</p></td></tr>'
     + '<tr><td style="padding:18px 20px 0"><h2 style="margin:0 0 6px;font-size:17px;color:#1F2328">' + E(T.whatT) + '</h2><p style="margin:0;font-size:15px;line-height:1.5">' + T.what + '</p></td></tr>'
     + '<tr><td style="padding:16px 20px 0"><h2 style="margin:0 0 2px;font-size:17px;color:#1F2328">' + E(T.howT) + '</h2><table role="presentation" width="100%" cellpadding="0" cellspacing="0">' + T.steps.map(step).join('') + '</table></td></tr>'
+    + '<tr><td style="padding:16px 20px 0"><h2 style="margin:0 0 6px;font-size:17px;color:#1F2328">🏆 ' + E(T.wonT) + '</h2><p style="margin:0 0 4px;font-size:15px;line-height:1.5">' + T.won + '</p><table role="presentation" width="100%" cellpadding="0" cellspacing="0">'
+    + T.wonL.map(function(x){ return '<tr><td style="width:22px;vertical-align:top;padding:4px 0;font-size:15px;line-height:1.45;color:#B8860B;font-weight:700">✓</td><td style="vertical-align:top;padding:4px 0;font-size:15px;line-height:1.45;color:#1F2328">' + E(x) + '</td></tr>'; }).join('') + '</table></td></tr>'
     + '<tr><td style="padding:14px 20px 0"><div style="background:#FBF3DC;border-left:4px solid #D4A017;border-radius:8px;padding:12px 14px"><b style="font-size:15px">💬 ' + E(T.reachT) + '</b><p style="margin:4px 0 0;font-size:14px;line-height:1.5">' + E(T.reach) + '</p></div></td></tr>'
     + '<tr><td style="padding:16px 20px 20px"><p style="margin:0 0 14px;font-size:14px;line-height:1.5">' + T.help + '</p>'
     + '<p style="margin:0;font-size:15px;line-height:1.5">' + (es ? '¡Gusto en trabajar con usted!<br>— El equipo de GrayCo' : 'Glad to have you with us!<br>— The GrayCo team') + '</p></td></tr>'
