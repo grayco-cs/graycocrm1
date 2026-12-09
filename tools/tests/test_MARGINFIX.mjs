@@ -25,9 +25,9 @@ await add('c2', 75000); s = await st(); ok('cost exactly $375k -> still 25%', pc
 await add('c3', 1); s = await st(); ok('cost $375,001 -> 20%', pct(s.jm) === 20, s);
 await p.evaluate(() => { lines.pop(); renderLines(); renderSummary(); }); await sleep(300); s = await st(); ok('back under -> 25% (follows cost only)', pct(s.jm) === 25, s);
 await fresh(); await setType('Residential'); await add('r', 10000); s = await st();
-ok('residential 30%', s.jm === 'mat' && s.margin === 30 && s.rule === 'Default margin: Residential → 30%', s);
+ok('residential 40% (owner 12/9 target, patch ESTTYPES)', pct(s.jm) === 40 && s.margin === 40 && s.rule === 'Default margin: Residential → 40%', s);
 await fresh(); await setType('Insurance'); await add('i', 800000); s = await st();
-ok('insurance 30%', s.jm === 'mat' && s.margin === 30 && s.rule === 'Default margin: Insurance → 30%', s);
+ok('insurance 40% (owner 12/9 target, patch ESTTYPES)', pct(s.jm) === 40 && s.margin === 40 && s.rule === 'Default margin: Insurance → 40%', s);
 
 /* 2. drywall hang labor at the zone's Default margin = the job margin */
 await fresh(); await setType('Commercial');
