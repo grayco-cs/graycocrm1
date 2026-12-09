@@ -35,6 +35,7 @@ const wait = async (c, f, arg, ms = 25000) => { const t0 = Date.now(); let v; wh
 const A = await computer(OFF, { build: BUILD }); const errs = []; A.page().on('pageerror', e => errs.push(String(e.message).slice(0, 200)));
 let dialogs = 0; A.page().on('dialog', d => { dialogs++; d.dismiss().catch(() => {}); });
 await routes(A, OFF); await signIn(A, OFF, 15000); await sleep(7000);
+await wait(A, () => !!window._gcSubTrades, null, 120000);   /* the late patches can take longer than 7 s on a busy machine */
 await A.ev(() => { window._gcSubTrades.refresh(); if (window._gcBpAppr) window._gcBpAppr.refresh(); }); await sleep(1500);
 await A.ev(() => window._setView('approvals'));
 const rows = await wait(A, () => { const l = [...document.querySelectorAll('.apx-row[data-k^="st:"]')].map(r => r.getAttribute('data-k') + '|' + r.textContent.slice(0, 200)); return l.length >= 2 ? l : null; }, null, 40000);
@@ -43,7 +44,7 @@ if (SHOTS) await A.page().screenshot({ path: SHOTS + '/subtrades_c1_crm_approval
 await A.ev(() => [...document.querySelectorAll('.apx-row[data-k="st:trade_aa11"] button')].find(b => /Decide/.test(b.textContent)).click());
 const sh = await wait(A, () => { const m = document.getElementById('gcst-sheet'); return m ? m.innerText : null; }, null, 8000);
 const opts = await A.ev(() => { const s = document.querySelector('#gcst-sheet [data-gcst-to]'); return s ? [...s.querySelectorAll('optgroup')].map(g => g.label) : []; });
-ok('1b 🧰 Decide → the sheet: who typed it, Map to existing ▾ (the master list grouped: Site work … Engineering), Add as new trade, Ignore (keeps the text)', !!sh && /Demo Wall Art LLC/.test(sh) && /Map to existing/.test(sh) && /Add as new trade/.test(sh) && /Ignore/.test(sh) && /keeps the text on the sub/.test(sh) && opts.length >= 10, { sh, opts });
+ok('1b 🧰 Decide → the sheet: who typed it, Map to existing ▾ (the master list grouped: Site & civil … Specialty & restoration), Add as new trade, Ignore (keeps the text)', !!sh && /Demo Wall Art LLC/.test(sh) && /Map to existing/.test(sh) && /Add as new trade/.test(sh) && /Ignore/.test(sh) && /keeps the text on the sub/.test(sh) && opts.length === 7 && opts[0] === 'Site & civil',   /* patch SITETRADES: six groups + Suppliers */ { sh, opts });
 if (SHOTS) await A.page().screenshot({ path: SHOTS + '/subtrades_c2_crm_decide_sheet.png' });
 await A.ev(() => { const s = document.querySelector('#gcst-sheet [data-gcst-to]'); s.value = 'stucco'; if (s.value !== 'stucco') s.value = 'plaster'; if (!s.value) s.selectedIndex = 1; });
 const pickedTo = await A.ev(() => document.querySelector('#gcst-sheet [data-gcst-to]').value);

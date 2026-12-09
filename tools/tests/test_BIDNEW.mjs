@@ -87,11 +87,11 @@ const err = () => A.ev(() => document.querySelector('#gcnb [data-nb-err]').textC
 await save(); await sleep(200); ok('B3 no title → "Give the job a title."', /title/.test(await err()) && !HUB.posts.length);
 await A.ev(() => { document.querySelector('#gcnb [data-nb="title"]').value = 'Sample Warehouse — roof'; }); await save(); await sleep(200);
 ok('B3 no trade → "Pick at least one trade"', /trade/.test(await err()) && !HUB.posts.length);
-await A.ev(() => { [...document.querySelectorAll('#gcnb [data-nb-a="trade"]')].find(b => b.textContent === 'Roofing').click(); document.querySelector('#gcnb [data-nb="trade"]').value = 'Sheet metal'; document.querySelector('#gcnb [data-nb-a="addtrade"]').click(); });
+await A.ev(() => { [...document.querySelectorAll('#gcnb [data-nb-a="trade"]')].find(b => b.textContent === 'Shingle roofing').click(); document.querySelector('#gcnb [data-nb="trade"]').value = 'Sheet metal';   /* patch SITETRADES: the master list's chip */ document.querySelector('#gcnb [data-nb-a="addtrade"]').click(); });
 await A.ev(() => document.querySelector('#gcnb input[name="gcnb-vis"][value="public"]').click()); await save(); await sleep(200);
 ok('B3 🌐 Public with no due date → stopped', /due date/.test(await err()) && !HUB.posts.length);
 const kept = await A.ev(() => ({ t: document.querySelector('#gcnb [data-nb="title"]').value, tr: window._gcNewBidJob.state().trades.sort().join() }));
-ok('B3 what was typed is kept after adding a trade (title, Roofing + Sheet metal)', kept.t === 'Sample Warehouse — roof' && kept.tr === 'Roofing,Sheet metal', kept);
+ok('B3 what was typed is kept after adding a trade (title, Shingle roofing + Sheet metal)', kept.t === 'Sample Warehouse — roof' && kept.tr === 'Sheet metal,Shingle roofing', kept);
 /* link: a job already on the bid portal → not overwritten */
 await A.ev(() => { const q = document.querySelector('#gcnb [data-nb="q"]'); q.value = 'T102'; q.dispatchEvent(new Event('input', { bubbles: true })); });
 const h1 = await wait(A, () => [...document.querySelectorAll('#gcnb [data-nb-hits] button')].map(b => b.textContent));
@@ -113,7 +113,7 @@ await shot(A, 'bidnew_01_form_desk');
 await save();
 await wait(A, () => !document.getElementById('gcnb'));
 const ps = HUB.posts[0] || {};
-ok('B6 📢 posts through bid-hub op postjob: title, address, 🌐 public, trades, due + time, scope, the Dropbox link, linked to the lead', ps.op === 'postjob' && !ps.jobId && ps.title === 'Sample Warehouse — roof' && /22 Test Ln/.test(ps.address) && ps.visibility === 'public' && ps.trades.sort().join() === 'Roofing,Sheet metal'
+ok('B6 📢 posts through bid-hub op postjob: title, address, 🌐 public, trades, due + time, scope, the Dropbox link, linked to the lead', ps.op === 'postjob' && !ps.jobId && ps.title === 'Sample Warehouse — roof' && /22 Test Ln/.test(ps.address) && ps.visibility === 'public' && ps.trades.sort().join() === 'Sheet metal,Shingle roofing'
   && ps.due === due && ps.dueTime === '14:00' && /12,000 SF/.test(ps.scope) && ps.links.length === 1 && ps.links[0].url === 'https://www.dropbox.com/sample-plans' && ps.leadId === 'L1' && !ps.pid && ps.files.length === 0, ps);
 const mg = await wait(A, () => window._gcSys2 && window._gcSys2.state().jobId === 'J_new1' && window._gcSys2.state());
 ok('B6 then its 📂 Manage sheet opens (invite subs)', !!mg, mg);

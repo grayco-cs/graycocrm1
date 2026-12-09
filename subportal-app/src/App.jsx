@@ -7513,6 +7513,11 @@ function InviteBulk({ t, job, invites, setInvites, users, showToast, crmDir, loa
   const usable = x => x.flag !== 'dnu' && !x.blocked && !invitedHere[x.email];
   const ofKind = React.useMemo(() => Object.values(pool).filter(x => x.flag !== 'dnu' && !x.blocked && x.kind === kind), [pool, kind]);   /* patch BIDINVITE2: no permit office / rental vendor */
   const allTrades = React.useMemo(() => { const m = {}; ofKind.forEach(x => x.trades.forEach(tr => { m[tr.toLowerCase()] = m[tr.toLowerCase()] || tr; })); return Object.values(m).sort((a, b) => a.localeCompare(b)); }, [ofKind]);
+  /* patch SITETRADES: the trade filter is the ONE master list (/trades-core.js), grouped (Site & civil · Structure · …); a typed trade that maps to no master trade stays under "Other (typed)" */
+  const tradeGroups = React.useMemo(() => { const T = stTC(); if (!T) return null; const V = window._gcTradesVocab || null;
+    const G = T.groups(V, kind === 'supplier' ? 'supplier' : 'sub').map(g => ({ id: g.id, label: curLang() === 'es' ? g.es : g.en, trades: g.trades.map(x => x.en) }));
+    const other = allTrades.filter(tr => !T.canonOne(tr, V).ids.length);
+    return other.length ? G.concat([{ id: 'typed', label: curLang() === 'es' ? 'Otros (escritos)' : 'Other (typed)', trades: other }]) : G; }, [allTrades, kind]);
   const jobTrades = tradeList(job.tradesSought || job.trades);
   const shown = React.useMemo(() => {
     const s = q.trim().toLowerCase();
@@ -7626,7 +7631,7 @@ function InviteBulk({ t, job, invites, setInvites, users, showToast, crmDir, loa
             <input data-ig-q="1" value={q} onChange={e => { setQ(e.target.value); }} placeholder={t.igSearch || 'Search name, e-mail, trade'} style={{ ...inputStyle, padding: '7px 10px', fontSize: 16, flex: '2 1 160px', width: 'auto', minWidth: 0 }} />
             <select data-ig-trade="1" value={trade} onChange={e => { setTrade(e.target.value); if (view === 'recent') setView(''); }} style={{ ...inputStyle, padding: '7px 8px', fontSize: 14, flex: '1 1 120px', width: 'auto', minWidth: 0 }}>
               <option value="">{t.igAnyTrade || 'Every trade'}</option>
-              {allTrades.map(tr => <option key={tr} value={tr}>{tr}</option>)}
+              {tradeGroups ? tradeGroups.map(g => <optgroup key={g.id} label={g.label} data-ig-tgroup={g.id}>{g.trades.map(tr => <option key={tr} value={tr}>{tr}</option>)}</optgroup>) : allTrades.map(tr => <option key={tr} value={tr}>{tr}</option>)}
             </select>
           </div>
           {note && <div data-ig-note="1" style={{ fontSize: 12, color: styles.red, marginBottom: 6 }}>{note}</div>}

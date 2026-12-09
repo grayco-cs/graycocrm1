@@ -134,7 +134,7 @@ putRow('users', 'u_grow', { id: 'u_grow', role: 'sub', approved: true, email: 'g
 r = await call('', { action: 'trade-list' });
 const TL = (r.b && r.b.trades) || [];
 const TLS = ((await call('', { action: 'trade-list', kind: 'supplier' })).b || {}).trades || [];
-ok('27 SUBTRADES: the master list has Erosion control and Storm drain (what that sub typed maps to them); a typed "Stucco art" is not a button; the supplier list has HVAC equipment', r.code === 200 && TL.includes('Erosion control') && TL.includes('Storm drain') && !TL.some(x => /stucco art/i.test(x)) && TLS.some(x => /hvac equipment/i.test(x)), [TL, TLS]);
+ok('27 SUBTRADES: the master list has Erosion control and Civil & underground utilities (what that sub typed maps to them); a typed "Stucco art" is not a button; the supplier list has HVAC equipment', r.code === 200 && TL.includes('Erosion control') && TL.includes('Civil & underground utilities')   /* patch SITETRADES: Storm drain is under Civil */ && !TL.some(x => /stucco art/i.test(x)) && TLS.some(x => /hvac equipment/i.test(x)), [TL, TLS]);
 const TCO = require(path.join(BUILD, 'trades-core.js'));
 ok('28 TRADESPELL: "Cocnrete and masonry" maps to Concrete + Masonry, never offered as the typo', TCO.canonOne('Cocnrete and masonry').ids.join() === 'concrete,masonry' && !TL.some(x => /cocnrete/i.test(x)), TL);
 const fails = R.filter(x => !x).length;

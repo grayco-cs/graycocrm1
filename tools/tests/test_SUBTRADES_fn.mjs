@@ -36,7 +36,7 @@ const ids = v => T.canonOne(v).ids.join('+');
 /* ── A. the alias data ── */
 const MAP = [['Painting', 'paint'], ['Cmu', 'masonry'], ['Shingle roof', 'shingle'], ['Shingles', 'shingle'], ['GAF and OC Roofing', 'shingle'], ['Cementious wa', 'cementitious'],
   ['ALL Waterproofing (below grade', 'below-grade'], ['Site seleants', 'sealants'], ['WOOD', 'framing'], ['Atlas', 'shingle'], ['Concrete and masonry', 'concrete+masonry'], ['Windows', 'windows-doors'],
-  ['Cocnrete and masonry', 'concrete+masonry'], ['Erosion Control', 'erosion'], ['Storm Drain', 'storm'], ['TPO Roofing', 'tpo'], ['Sheetrock', 'drywall'], ['Heating & Air', 'hvac']];
+  ['Cocnrete and masonry', 'concrete+masonry'], ['Erosion Control', 'erosion'], ['Storm Drain', 'civil'], ['TPO Roofing', 'tpo'], ['Sheetrock', 'drywall'], ['Heating & Air', 'hvac']];
 const bad = MAP.filter(m => ids(m[0]) !== m[1]).map(m => m[0] + '→' + ids(m[0]));
 ok('A1 every old typed value maps to its master trade (Painting → Paint, Cmu → Masonry, GAF and OC Roofing → Shingle roofing, …)', !bad.length, bad);
 ok('A2 unsure ones are flagged for the owner (Atlas, plain "Roofing"); "5 tool" is unclear → review, no trade', T.canonOne('Atlas').review && T.canonOne('Roofing').review && T.canonOne('5 tool').review && !T.canonOne('5 tool').ids.length);
@@ -69,7 +69,7 @@ job('J_HVAC', { tradesSought: 'HVAC', address: '1 Demo Ave, Memphis, TN' });
 /* ── B. trade-list ── */
 const tl = await call(null, { action: 'trade-list' });
 const L = tl.j.trades || [];
-ok('B1 trade-list: the grouped master list (Site work … Engineering + Suppliers), every group with English + Spanish', tl.code === 200 && tl.j.groups.length >= 12 && tl.j.groups[0].id === 'site' && tl.j.groups.every(g => g.en && g.es && g.trades.every(t => t.en && t.es)) && tl.j.groups.some(g => g.supply), tl.j.groups && tl.j.groups.map(g => g.id));
+ok('B1 trade-list: the grouped master list (Site & civil … Specialty & restoration + Suppliers), every group with English + Spanish', tl.code === 200 && tl.j.groups.length === 7 && tl.j.groups[0].id === 'site'   /* patch SITETRADES: six groups + Suppliers */ && tl.j.groups.every(g => g.en && g.es && g.trades.every(t => t.en && t.es)) && tl.j.groups.some(g => g.supply), tl.j.groups && tl.j.groups.map(g => g.id));
 ok('B2 typed trades are NOT buttons ("Painting", "Cmu", "GAF and OC Roofing" are not on the list; Paint / Masonry / Shingle roofing are)', !L.includes('Painting') && !L.includes('Cmu') && !L.some(x => /gaf/i.test(x)) && L.includes('Paint') && L.includes('Masonry (CMU / brick)') && L.includes('Shingle roofing'), L);
 const tls = await call(null, { action: 'trade-list', kind: 'supplier' });
 const tlb = await call(null, { action: 'trade-list', kind: 'sub' });
@@ -121,7 +121,7 @@ await reg('new4@demo.test', { description: DESC, serviceArea: 'Shelby', trades: 
 const ia = items().find(x => x.norm === 'pressure grouting'), ig = items().find(x => x.norm === 'glass blocks art');
 const da = await crm(TEXE, { action: 'trades-decide', id: ia.id, op: 'add', label: 'Pressure grouting', labelEs: 'Inyección de lechada', group: 'concrete' });
 const tl2 = await call(null, { action: 'trade-list' });
-ok('E8 an executive → Add as new trade: it joins the master list (its group, English + Spanish) for everyone; logged as exec', da.code === 200 && tl2.j.trades.includes('Pressure grouting') && tl2.j.groups.find(g => g.id === 'concrete').trades.some(t => t.en === 'Pressure grouting' && t.es === 'Inyección de lechada') && rowData('trade-review/' + ia.id).decided.as === 'exec', [da.j, tl2.j.groups && tl2.j.groups.find(g => g.id === 'concrete')]);
+ok('E8 an executive → Add as new trade: it joins the master list (its group, English + Spanish) for everyone; logged as exec', da.code === 200 && tl2.j.trades.includes('Pressure grouting') && tl2.j.groups.find(g => g.id === 'structure').trades.some(t => t.en === 'Pressure grouting' && t.es === 'Inyección de lechada') && rowData('trade-review/' + ia.id).decided.as === 'exec', [da.j, tl2.j.groups && tl2.j.groups.find(g => g.id === 'concrete')]);
 const di = await crm(TOWN, { action: 'trades-decide', id: ig.id, op: 'ignore' });
 const u4 = rowsOf('users').find(r => r.email === 'new4@demo.test').data;
 ok('E9 an Owner → Ignore: never a button, the text stays on the sub, never purged (the item kept, status ignored)', di.code === 200 && !(await call(null, { action: 'trade-list' })).j.trades.some(x => /glass blocks/i.test(x)) && u4.trades.includes('Glass blocks art') && rowData('trade-review/' + ig.id).status === 'ignored' && T.canonOne('Glass blocks art', rowData('trade-vocab/vocab')).status === 'ignored');

@@ -191111,7 +191111,8 @@ function saveDetails(btn){
    Specs (by trade), scopes go on that trade's scope (📝 Scope tab) where only that trade's subs see them. */
 var ACCEPT_ALL = '.pdf,.png,.jpg,.jpeg,.gif,.webp,.heic,.heif,.tif,.tiff,.bmp,.doc,.docx,.xls,.xlsx,.xlsm,.csv,.ppt,.pptx,.txt,.rtf,.dwg,.dxf,.dwf,.zip';
 var ALL_RE = /\.(pdf|png|jpe?g|gif|webp|heic|heif|tiff?|bmp|docx?|xlsx?|xlsm|csv|pptx?|txt|rtf|dwg|dxf|dwf|zip)$/i;
-var TICON = { Electrical: '⚡', Plumbing: '🚿', HVAC: '❄️', Roofing: '🏠', Drywall: '🧱', Paint: '🎨', Flooring: '🪵', Tile: '🔲', Concrete: '🏗', Masonry: '🧱', Framing: '🪚', 'Fire protection': '🔥', Landscaping: '🌳', Demolition: '🔨', 'Windows & Doors': '🚪', Cabinets: '🗄', Insulation: '🧶', Ceilings: '⬜' };
+var TICON = { 'Sitework & earthwork': '🚜', 'Clearing & tree removal': '🌲', 'Civil & underground utilities': '🚧', 'Paving & asphalt': '🛣', 'Structural steel & misc. metals': '🏗', 'Glass & storefronts': '🪟', 'Elevators': '🛗', 'Low voltage & data': '🔌', 'Fencing & decks': '🚧',   /* patch SITETRADES */
+  Electrical: '⚡', Plumbing: '🚿', HVAC: '❄️', Roofing: '🏠', Drywall: '🧱', Paint: '🎨', Flooring: '🪵', Tile: '🔲', Concrete: '🏗', Masonry: '🧱', Framing: '🪚', 'Fire protection': '🔥', Landscaping: '🌳', Demolition: '🔨', 'Windows & Doors': '🚪', Cabinets: '🗄', Insulation: '🧶', Ceilings: '⬜' };
 function tIcon(t){ return TICON[t] || '🔧'; }
 function tradeOpts(){ var l = []; try { l = W._gcBidPost && W._gcBidPost.trades ? arr(W._gcBidPost.trades()).slice() : []; } catch (e) {}   /* patch PLANREQ-H: the standard list (bidpost) */ if (!l.length) l = ['Demolition', 'Framing', 'Drywall', 'Paint', 'Flooring', 'Tile', 'Roofing', 'Siding', 'Gutters', 'Windows & Doors', 'Insulation', 'Ceilings', 'Cabinets', 'Concrete', 'Masonry', 'Electrical', 'Plumbing', 'HVAC', 'Fire protection', 'Landscaping', 'Mitigation', 'Abatement', 'Cleaning'];
   tradesOf(job()).concat(DT ? DT.trades : []).forEach(function(t){ if (t && !l.some(function(x){ return low(x) === low(t); })) l.push(t); }); return l; }
@@ -250062,10 +250063,28 @@ function postedFor(c){
 /* ── the CRM's trades ── */
 var TRADES = ['Demolition', 'Framing', 'Drywall', 'Paint', 'Flooring', 'Tile', 'Roofing', 'Siding', 'Gutters', 'Windows & Doors', 'Insulation', 'Ceilings', 'Cabinets', 'Concrete', 'Masonry',
   'Electrical', 'Plumbing', 'HVAC', 'Fire protection', 'Landscaping', 'Mitigation', 'Abatement', 'Cleaning'];
+/* patch SITETRADES (owner 12/9: "site work, civil, dirt work … clearing trees"): the chips are the ONE master list (/trades-core.js —
+   the bid site's sign-up, the server and the CRM Subs filter read the same file), grouped; TRADES above is only the fallback */
+function tradeGroups(){
+  var T = W._gcTrades;
+  try { if (T && T.groups) { var G = arr(T.groups(W._gcTradesVocab || null, 'sub')).map(function(g){ return { id: s(g.id), en: s(g.en), trades: arr(g.trades).map(function(t){ return s(t && t.en); }).filter(Boolean) }; }).filter(function(g){ return g.trades.length; }); if (G.length) return G; } } catch (e) { warn(e); }
+  return [{ id: 'all', en: '', trades: TRADES.slice() }];
+}
 function tradeList(){   /* patch PLANREQ-H (owner 11/12: a messy list — "shingle roof", "5 tool", "cmu"…): the CRM's standard trades only (a job's own
      typed trades are added where it is shown) — no longer every word typed on a vendor / sub record */
   var seen = {}, out = [];
-  TRADES.forEach(function(t){ t = s(t); var k = low(t); if (!t || seen[k]) return; seen[k] = 1; out.push(t); });
+  tradeGroups().forEach(function(g){ g.trades.forEach(function(t){ t = s(t); var k = low(t); if (!t || seen[k]) return; seen[k] = 1; out.push(t); }); });
+  return out;
+}
+/* list = every trade to show (the master list + the job's own); chip(t) → that button's HTML. Grouped; the job's own typed trades under "On this job" */
+function tradeChips(list, chip){
+  var seen = {}, out = '';
+  tradeGroups().forEach(function(g){
+    var ts = g.trades.filter(function(t){ var k = low(t); if (seen[k]) return false; seen[k] = 1; return true; });
+    if (ts.length) out += '<div class="gctg" data-trade-group="' + esc(g.id) + '">' + (g.en ? '<div class="gctg-h">' + esc(g.en) + '</div>' : '') + '<div class="chips">' + ts.map(chip).join('') + '</div></div>';
+  });
+  var rest = arr(list).filter(function(t){ t = s(t); if (!t || seen[low(t)]) return false; seen[low(t)] = 1; return true; });
+  if (rest.length) out += '<div class="gctg" data-trade-group="job"><div class="gctg-h">On this job</div><div class="chips">' + rest.map(chip).join('') + '</div></div>';
   return out;
 }
 /* the job's files (CRM file storage) and links to share */
@@ -250119,6 +250138,7 @@ function css(){
     + '#gcbp-modal .box{background:#fff;border-radius:14px;max-width:760px;width:100%;padding:18px;box-shadow:0 18px 50px rgba(0,0,0,.25);box-sizing:border-box}#gcbp-modal h3{margin:0 0 4px;font-size:19px}'
     + '#gcbp-modal label.f{display:block;font-weight:700;font-size:13px;margin:12px 0 4px}#gcbp-modal input[type=text],#gcbp-modal input[type=date],#gcbp-modal input[type=time],#gcbp-modal textarea{width:100%;box-sizing:border-box;border:1px solid #d6d1e6;border-radius:8px;padding:8px 10px;font:inherit}'
     + '#gcbp-modal .vis{display:flex;gap:8px;flex-wrap:wrap}#gcbp-modal .vis label{flex:1;min-width:220px;border:2px solid #e7e3f2;border-radius:10px;padding:10px;cursor:pointer}#gcbp-modal .vis label.on{border-color:#d4a017;background:#fffbeb}'
+    + '#gcbp-modal .gctg-wrap{gap:8px}#gcbp-modal .gctg{flex:1 1 100%;min-width:0}#gcbp-modal .gctg-h{font-size:11px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:#6b6787;margin:2px 0 4px}'   /* patch SITETRADES: trade groups */
     + '#gcbp-modal .chips{display:flex;flex-wrap:wrap;gap:6px}#gcbp-modal .chip{border:1px solid #d6d1e6;background:#fff;border-radius:999px;padding:5px 11px;cursor:pointer;font:600 12.5px system-ui}#gcbp-modal .chip.on{background:#241968;color:#fff;border-color:#241968}'
     + '#gcbp-modal .row2{display:grid;grid-template-columns:1fr 1fr;gap:10px}#gcbp-modal .files{border:1px solid #eeeaf6;border-radius:10px;max-height:180px;overflow:auto}#gcbp-modal .files label{display:flex;gap:8px;padding:6px 10px;border-bottom:1px solid #f4f2fa;font-size:13px}'
     + '#gcbp-modal .bar{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}#gcbp-modal button.b{border:1px solid #d6d1e6;background:#fff;border-radius:8px;padding:8px 14px;font-weight:700;cursor:pointer}#gcbp-modal button.pri{background:#241968;color:#fff;border-color:#241968}#gcbp-modal button.red{color:#b91c1c}'
@@ -250270,7 +250290,7 @@ function draw(pj, jl){
     + '<div data-bp-inv></div>'   /* patch BIDINVITE2: ✉️ Invite subs — private AND public */
     + '<label class="f" for="gcbp-title">Job title <span class="gcpf-req" title="Required">*</span></label><input type="text" id="gcbp-title" maxlength="200" value="' + esc(title) + '">'
     + '<label class="f">Trades we need priced <span class="gcpf-req" title="Required">*</span></label>' + (sugg.length ? '<div class="mut" data-bp-suggested>💡 Suggested from the invite (tap to add): </div><div class="chips" data-bp-sugg>' + sugg.map(function(t){ return '<button type="button" class="chip" data-bp="trade" data-t="' + esc(t) + '" style="border-style:dashed">💡 ' + esc(t) + '</button>'; }).join('') + '</div>' : '')
-    + '<div class="chips" data-bp-trades>' + tl.map(function(t){ return '<button type="button" class="chip' + (UI.trades[t] ? ' on' : '') + '" data-bp="trade" data-t="' + esc(t) + '">' + esc(t) + '</button>'; }).join('') + '</div>'
+    + '<div class="chips gctg-wrap" data-bp-trades>' + tradeChips(tl, function(t){ return '<button type="button" class="chip' + (UI.trades[t] ? ' on' : '') + '" data-bp="trade" data-t="' + esc(t) + '">' + esc(t) + '</button>'; }) + '</div>'   /* patch SITETRADES: grouped */
     + '<div style="display:flex;gap:6px;margin-top:6px"><input type="text" id="gcbp-trade" placeholder="Another trade (e.g. Exterior paint)" maxlength="40"><button type="button" class="b" data-bp="addtrade">＋ Add</button></div>'
     + '<div class="row2"><div><label class="f" for="gcbp-due">Sub bid due date <span class="mut">(what subs see — <span class="gcpf-req">*</span> for 🌐 Public)</span></label><input type="date" id="gcbp-due" value="' + esc(due) + '"> <input type="time" id="gcbp-duet" value="' + esc(dueT) + '" style="width:110px">'
       + (UI.ourOld ? '<div class="mut" data-bp-ourold style="color:#b45309">⚠ The lead\'s bid date (' + esc(md(UI.ourOld)) + ') has passed, so it was left out — set the sub due date here and update the lead\'s bid date.</div>' : '')   /* patch BIDPLANS */
@@ -250581,7 +250601,7 @@ function bulkPost(ids){
   }); }, Promise.resolve()).then(function(){ toast('📢 ' + done + ' on the bid portal (🔒 private)' + (skip ? ' · ' + skip + ' already there' : '') + (fail.length ? ' · not posted: ' + fail.slice(0, 2).join('; ') : ''), !!fail.length && !done); jobs(true); });
 }
 D.addEventListener('click', function(ev){ var b = ev.target && ev.target.closest && ev.target.closest('[data-gclu-bp]'); if (!b) return; ev.preventDefault(); ev.stopPropagation(); if (ev.stopImmediatePropagation) ev.stopImmediatePropagation(); open({ leadId: b.getAttribute('data-gclu-bp') }); }, true);
-W._gcBidPost = { ctx: ctxOf, upload: upload, filesUI: function(){ return UI.files.slice(); }, bulk: bulkPost, canBulk: function(){ return isAdmin() || isEst(); }, open: open, close: close, canPost: function(c){ return canPost(ctxOf(c)); }, jobs: jobs, paint: paint, todo: function(){ QA.at = 0; return todoItems(); }, trades: tradeList,
+W._gcBidPost = { ctx: ctxOf, upload: upload, filesUI: function(){ return UI.files.slice(); }, bulk: bulkPost, canBulk: function(){ return isAdmin() || isEst(); }, open: open, close: close, canPost: function(c){ return canPost(ctxOf(c)); }, jobs: jobs, paint: paint, todo: function(){ QA.at = 0; return todoItems(); }, trades: tradeList, tradeGroups: tradeGroups, tradeChips: tradeChips,   /* patch SITETRADES */
   state: function(){ return { jobs: JOBS.list ? JOBS.list.length : null, at: JOBS.at, admin: isAdmin(), est: isEst(), me: myEmail(), name: myName(), ticks: TICK }; } };
 try { console.log('[GC] patch BIDPOST: 📢 Put on bid portal (estimate / job / lead; admin, estimator, the job\'s PM) — nothing goes on by itself — _gcBidPost.state()'); } catch (e) {}
 })(window);
@@ -278794,6 +278814,7 @@ function may(){
 /* ── the form ── */
 var TRADES0 = ['Demolition', 'Framing', 'Drywall', 'Paint', 'Flooring', 'Tile', 'Roofing', 'Siding', 'Gutters', 'Windows & Doors', 'Insulation', 'Ceilings', 'Cabinets', 'Concrete', 'Masonry', 'Electrical', 'Plumbing', 'HVAC', 'Fire protection', 'Landscaping', 'Mitigation', 'Abatement', 'Cleaning'];
 function tradeList(){ var B = BPo(); try { var l = B && B.trades && B.trades(); if (arr(l).length) return l; } catch (e) {} return TRADES0.slice(); }
+function tradeChips(tl, chip){ var B = BPo(); try { if (B && B.tradeChips) return B.tradeChips(tl, chip); } catch (e) { warn(e); } return tl.map(chip).join(''); }   /* patch SITETRADES: grouped, the master list */
 var F = { open: false, vis: 'private', trades: {}, link: null, files: [], links: [], busy: false, q: '', existing: null };
 function fresh(){ F = { open: false, vis: 'private', trades: {}, link: null, files: [], links: [], busy: false, q: '', existing: null }; }
 function css(){
@@ -278803,6 +278824,7 @@ function css(){
     + '#gcnb h3{margin:0;font-size:18px}#gcnb .hd{display:flex;justify-content:space-between;gap:8px;align-items:center}#gcnb label.f{display:block;font-weight:700;font-size:13px;margin:12px 0 4px}'
     + '#gcnb input[type=text],#gcnb input[type=search],#gcnb input[type=url],#gcnb input[type=date],#gcnb input[type=time],#gcnb textarea{width:100%;box-sizing:border-box;border:1px solid #d6d1e6;border-radius:8px;padding:8px 10px;font:inherit;background:#fff;min-height:40px}'
     + '#gcnb .g2{display:grid;grid-template-columns:2fr 1fr 1fr;gap:10px}#gcnb .vis{display:flex;gap:8px;flex-wrap:wrap}#gcnb .vis label{flex:1;min-width:200px;border:2px solid #e7e3f2;border-radius:10px;padding:8px 10px;cursor:pointer;background:#fff}#gcnb .vis label.on{border-color:#d4a017;background:#fffbeb}'
+    + '#gcnb .gctg-wrap{gap:8px}#gcnb .gctg{flex:1 1 100%;min-width:0}#gcnb .gctg-h{font-size:11px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:#6b6787;margin:2px 0 4px}'   /* patch SITETRADES: trade groups */
     + '#gcnb .chips{display:flex;flex-wrap:wrap;gap:6px}#gcnb .chip{border:1px solid #d6d1e6;background:#fff;border-radius:999px;padding:6px 11px;cursor:pointer;font:600 12.5px system-ui;min-height:32px}#gcnb .chip.on{background:#241968;color:#fff;border-color:#241968}'
     + '#gcnb .row{display:flex;gap:6px;flex-wrap:wrap;align-items:center}#gcnb .row>input{flex:1;min-width:160px}#gcnb .hits{border:1px solid #eeeaf6;border-radius:10px;background:#fff;margin-top:4px;max-height:240px;overflow:auto}'
     + '#gcnb .hits button{display:block;width:100%;text-align:left;border:0;border-bottom:1px solid #f4f2fa;background:#fff;padding:8px 10px;cursor:pointer;font:inherit}#gcnb .hits button:hover{background:#f7f5fc}'
@@ -278848,7 +278870,7 @@ function draw(){
     + '<div class="g2"><div><label class="f" for="gcnb-addr">Site address</label><input type="text" id="gcnb-addr" data-nb="address" maxlength="240" placeholder="Street, city, state"></div>'
     + '<div><label class="f" for="gcnb-due">Bid due <span class="mut">(subs — <span class="gcpf-req">*</span> 🌐)</span></label><input type="date" id="gcnb-due" data-nb="due"></div>'
     + '<div><label class="f" for="gcnb-duet">Time</label><input type="time" id="gcnb-duet" data-nb="dueTime"></div></div>'
-    + '<label class="f">Trades we need priced <span class="gcpf-req" title="Required">*</span></label><div class="chips" data-nb-trades>' + tl.map(function(t){ return '<button type="button" class="chip' + (F.trades[t] ? ' on' : '') + '" data-nb-a="trade" data-t="' + esc(t) + '">' + esc(t) + '</button>'; }).join('') + '</div>'
+    + '<label class="f">Trades we need priced <span class="gcpf-req" title="Required">*</span></label><div class="chips gctg-wrap" data-nb-trades>' + tradeChips(tl, function(t){ return '<button type="button" class="chip' + (F.trades[t] ? ' on' : '') + '" data-nb-a="trade" data-t="' + esc(t) + '">' + esc(t) + '</button>'; }) + '</div>'
     + '<div class="row" style="margin-top:6px"><input type="text" data-nb="trade" placeholder="Another trade (e.g. Exterior paint)" maxlength="40" aria-label="Another trade"><button type="button" class="b" data-nb-a="addtrade">＋ Add</button></div>'
     + '<label class="f" for="gcnb-scope">Scope / notes for bidders</label><textarea id="gcnb-scope" data-nb="scope" rows="4" maxlength="20000" placeholder="e.g. 2,500 SF exterior repaint: wash, scrape, prime bare wood, 2 coats. Walk-through Tue 9 AM."></textarea>'
     + '<label class="f">Link to a CRM lead or job <span class="mut">(optional' + (pmOnly ? ' — as a PM, pick one of your own' : '') + ')</span></label>'
