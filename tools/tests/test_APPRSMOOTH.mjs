@@ -277,6 +277,36 @@ try {
       ok(!c.errs.length, 'no page errors', c.errs.slice(0, 3));
       const st = await c.ev(() => window.__gcApprSmooth && window.__gcApprSmooth.state());
       console.log('    state: ' + JSON.stringify(st));
+
+      /* E. "↩ Back to approvals" (patch AP4's #apx-back): a slim light bar at the top of the screen it opened, never over anything */
+      console.log('E. back to approvals');
+      const bk = await c.ev(async () => {
+        const wait = ms => new Promise(r => setTimeout(r, ms));
+        const ov = document.createElement('div'); ov.id = 'as-test-screen';
+        ov.style.cssText = 'position:fixed;inset:0;z-index:100100;background:#fff;overflow:auto;display:flex;flex-direction:column';
+        ov.innerHTML = '<div style="padding:12px 16px;font:800 18px sans-serif">Demo Job 1</div><div style="display:flex;gap:6px;padding:0 16px"><button class="chip">Tag A</button><button class="chip">Tag B</button></div><div style="flex:1;min-height:1200px"></div><textarea placeholder="Message" style="margin:0 16px 90px;height:60px"></textarea>';
+        document.body.appendChild(ov); await wait(50);
+        const b = document.createElement('button'); b.id = 'apx-back'; b.type = 'button'; b.setAttribute('data-gc-keep', '1'); b.textContent = '↩ Back to approvals'; document.body.appendChild(b);
+        for (let i = 0; i < 30 && !b.classList.contains('gc-as-bk'); i++) await wait(100); await wait(100);
+        const r = b.getBoundingClientRect(), cs = getComputedStyle(b);
+        const first = [...b.parentElement.children].filter(e => e !== b && !e.classList.contains('gc-pu-bar') && e.getBoundingClientRect().height).every(e => e.getBoundingClientRect().top >= r.bottom - 1);
+        const hits = [...ov.querySelectorAll('button, textarea, input')].filter(e => e !== b).map(e => e.getBoundingClientRect()).filter(q => !(q.bottom <= r.top || q.top >= r.bottom || q.right <= r.left || q.left >= r.right)).length;
+        ov.scrollTop = 400; await wait(50); const rs = b.getBoundingClientRect(); const hdb = [...b.parentElement.querySelectorAll(':scope > .gc-pu-bar')].map(h => h.getBoundingClientRect().bottom)[0] || 0; const stickOk = rs.top >= hdb - 1 && rs.top < 200;
+        const ta = ov.querySelector('textarea'); ta.scrollIntoView({ block: 'end' }); await wait(50); const tr = ta.getBoundingClientRect(); const br = b.getBoundingClientRect();
+        const nx = b.nextElementSibling ? b.nextElementSibling.getBoundingClientRect() : { top: 1e9 }; const out = { inScreen: ov.contains(b), first, underHead: [...b.parentElement.querySelectorAll(':scope > .gc-pu-bar')].every(h => h.getBoundingClientRect().bottom <= r.top + 1), above: r.bottom <= nx.top + 1, top: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height), pos: cs.position, bg: cs.backgroundColor, hits, stickTop: Math.round(rs.top), stickOk, taOverlap: !(tr.bottom <= br.top || tr.top >= br.bottom) };
+        const ov2 = document.createElement('div'); ov2.style.cssText = 'position:fixed;inset:0;z-index:100200;background:#fff'; document.body.appendChild(ov2); await wait(500);
+        out.goneAfterNext = !document.getElementById('apx-back'); ov2.remove(); ov.remove();
+        const b2 = document.createElement('button'); b2.id = 'apx-back'; b2.type = 'button'; b2.textContent = '↩ Back to approvals'; document.body.appendChild(b2); await wait(100);
+        const ov3 = document.createElement('div'); ov3.style.cssText = 'position:fixed;inset:0;z-index:100100;background:#fff'; ov3.innerHTML = '<div style="height:2000px"></div>';
+        out.second = { placed: b2.classList.contains('gc-as-bk'), pos: getComputedStyle(b2).position };
+        document.querySelector('[data-pt-tab]') && document.querySelector('[data-pt-tab]').dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+        await wait(200); out.goneAfterTab = !document.getElementById('apx-back'); const left = document.getElementById('apx-back'); if (left) left.remove();
+        return out;
+      });
+      ok(bk.inScreen && bk.first && bk.underHead && bk.pos === 'sticky' && bk.w >= 380 && bk.h >= 44 && bk.h <= 60 && bk.top < 200, '"↩ Back to approvals" is a slim full-width bar at the top of the screen it opened (not a floating pill)', bk);
+      ok(bk.hits === 0 && !bk.taOverlap && bk.stickOk, 'it covers no button or text box (the tag chips, the message box), and stays at the top while the screen scrolls', bk);
+      ok(/rgb\(240, 253, 244\)/.test(bk.bg), 'light green, not navy', bk.bg);
+      ok(bk.goneAfterNext && bk.second.placed && bk.goneAfterTab, 'it goes away by itself when the person moves on (another screen opened on top; a tab tapped)', bk);
     }
     await c.close(); OPEN.pop();
   }

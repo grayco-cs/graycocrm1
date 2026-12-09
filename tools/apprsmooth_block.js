@@ -344,7 +344,80 @@ var CSS = (function(){
 })();
 function css(){ if (D.getElementById('gc-apprsmooth-css')) return; var st = D.createElement('style'); st.id = 'gc-apprsmooth-css'; st.textContent = CSS; (D.head || H).appendChild(st); }
 css();
+/* 4. "↩ BACK TO APPROVALS" (patch AP4's #apx-back, owner 12/9: the floating dark pill "is in the way" — it covered the job message
+   box, the tag chips, the Accounting page). The same button (its tap still goes back to the approvals, AP4's own code) becomes a
+   slim light bar at the TOP of the screen it opened — the first thing in that screen, in the flow, so it pushes the screen down
+   instead of covering anything — and it goes away by itself once the person moves on (another screen, a tab, that screen closed). */
+var BK = { el: null, host: null, at: 0 };
+function vis(e){ try { if (!e || !e.isConnected) return false; var r = e.getBoundingClientRect(); var cs = getComputedStyle(e); return r.width > 0 && r.height > 0 && cs.display !== 'none' && cs.visibility !== 'hidden'; } catch (x) { return false; } }
+function bigFixed(k){
+  try {
+    if (!k || k.id === 'apx-back' || /^(SCRIPT|STYLE|LINK)$/.test(k.tagName)) return false;
+    var cs = getComputedStyle(k); if (cs.position !== 'fixed' || cs.display === 'none' || cs.visibility === 'hidden') return false;
+    var r = k.getBoundingClientRect(); return r.width >= W.innerWidth * 0.8 && r.height >= W.innerHeight * 0.6;
+  } catch (e) { return false; }
+}
+function scroller(e, stop){
+  for (var n = e; n && n !== stop && n !== D.body; n = n.parentElement) {
+    try { var o = getComputedStyle(n).overflowY; if ((o === 'auto' || o === 'scroll') && n.scrollHeight > n.clientHeight + 4) return n; } catch (x) {}
+  }
+  return null;
+}
+function bkClear(){ var b = BK.el; BK.el = BK.host = null; if (b && b.isConnected) b.remove(); }
+function bkPlace(b){
+  if (b.__gcAsPlaced) return; b.__gcAsPlaced = 1;
+  /* the screen it opened: the newest full-screen layer on top, else whatever is under the top of the screen */
+  var host = null, kids = D.body.children;
+  for (var i = kids.length - 1; i >= 0 && !host; i--) if (kids[i] !== b && bigFixed(kids[i])) host = kids[i];
+  var top = 0; try { top = parseFloat(getComputedStyle(H).getPropertyValue('--gc-sat')) || 0; } catch (e) {}
+  var under = null; try { b.style.display = 'none'; under = D.elementFromPoint(W.innerWidth / 2, top + 72); b.style.display = ''; } catch (e) {}
+  if (!host && under) { host = under; while (host.parentElement && host.parentElement !== D.body) host = host.parentElement; }
+  if (!host || host === b) { b.classList.add('gc-as-bk', 'gc-as-bk-top'); D.body.insertBefore(b, D.body.firstChild); BK.el = b; BK.host = D.body; BK.at = Date.now(); return; }
+  var into = (under && host.contains(under) && scroller(under, host)) || host;
+  /* the phone page's own white header stays the header: the bar goes right under it */
+  var hd = into === host ? host.querySelector(':scope > .gc-pu-bar, :scope > [data-gc-pu-head]') : null;
+  b.classList.add('gc-as-bk');
+  into.insertBefore(b, hd ? hd.nextSibling : into.firstChild);
+  BK.el = b; BK.host = host; BK.at = Date.now();
+  bkUnder(); ST.call(W, bkUnder, 300); ST.call(W, bkUnder, 1200);
+}
+/* under the phone page's header (patch PHONEUI: it is the page's last child, drawn first with flex order -1, and sticks at the
+   top): drawn right after it, and sticking just below it */
+function bkUnder(){
+  var b = BK.el; if (!b || !b.parentElement) return;
+  var hd = b.parentElement.querySelector(':scope > .gc-pu-bar');
+  b.classList.toggle('gc-as-bk-o', !!(hd && hd.compareDocumentPosition(b) & 4));
+  var t = hd ? Math.round(hd.getBoundingClientRect().height) : 0; b.style.setProperty('top', t + 'px', 'important');
+}
+function bkCheck(){
+  var b = D.getElementById('apx-back');
+  if (b && b !== BK.el) { BK.el = null; bkPlace(b); return; }
+  if (!BK.el) return;
+  if (!BK.el.isConnected) { BK.el = BK.host = null; return; }
+  /* moved on: the screen it opened is gone or hidden, or another full screen was opened on top of it */
+  if (BK.host !== D.body && !vis(BK.host)) return bkClear();
+  var kids = D.body.children;
+  for (var i = kids.length - 1; i >= 0; i--) { var k = kids[i]; if (k === BK.host) break; if (bigFixed(k) && !k.contains(BK.el) && Date.now() - BK.at > 300) return bkClear(); }
+}
+try { new MO(function(){ bkCheck(); }).observe(D.body || H, { childList: true }); } catch (e) { warn(e); }
+D.addEventListener('click', function(ev){
+  var t = ev.target; if (!BK.el || !t || !t.closest || t.closest('#apx-back')) return;
+  /* a tab, the ‹ back of a screen, or the main menu: the person is going somewhere else */
+  var nv = t.closest('[data-pt-tab], .gc-pt-bar, #gc-pt-bar, .gc-pu-back, [data-gc-pu-back], .gc-pu-tabs, #gc-fh-tabs, nav, [data-view], .sidebar, #sidebar');
+  if (nv && !(BK.host && BK.host !== D.body && BK.host.contains(nv))) { ST.call(W, bkClear, 0); return; }
+  ST.call(W, bkCheck, 450);
+}, true);
+W.addEventListener('popstate', function(){ ST.call(W, bkCheck, 300); });
+W.addEventListener('hashchange', function(){ ST.call(W, bkCheck, 300); });
+bkCheck();
+CSS += '#apx-back.gc-as-bk{position:sticky!important;top:0!important;left:auto!important;right:auto!important;bottom:auto!important;transform:none!important;' +
+  'display:flex!important;align-items:center;width:100%!important;max-width:none!important;box-sizing:border-box;min-height:44px;margin:0!important;padding:0 16px!important;' +
+  'background:#f0fdf4!important;color:#166534!important;border:none!important;border-bottom:1px solid #bbf7d0!important;border-radius:0!important;box-shadow:none!important;' +
+  'font:700 15px Inter,-apple-system,Arial,sans-serif!important;text-align:left;cursor:pointer;z-index:5!important;flex:none!important;animation:none!important}' +
+  '#apx-back.gc-as-bk-o{order:-1!important}' +
+  '#apx-back.gc-as-bk-top{padding-top:var(--gc-sat,env(safe-area-inset-top,0px))!important;min-height:calc(44px + var(--gc-sat,env(safe-area-inset-top,0px)))}';
+try { var cst = D.getElementById('gc-apprsmooth-css'); if (cst) cst.textContent = CSS; } catch (e) {}
 S.state = function(){ return { on: !!page(), settles: S.settles, kept: S.kept, cards: S.cards, decided: S.decided, undone: S.undone, committed: S.committed, errs: S.errs, pending: Object.keys(PEND).map(function(k){ return k + ':' + PEND[k].op + ':' + PEND[k].phase; }) }; };
-S.settle = run; S.undo = undo; S.commitAll = commitAll;
+S.settle = run; S.undo = undo; S.commitAll = commitAll; S.back = function(){ return { on: !!BK.el, host: BK.host && (BK.host.id || BK.host.className || BK.host.tagName) }; };
 try { console.log('[GC] patch APPRSMOOTH: the phone Approvals page — no jumps, compact cards, answer in place with ↩ Undo'); } catch (e) {}
 })(window, document);
