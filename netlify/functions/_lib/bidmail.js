@@ -56,19 +56,19 @@ function trade(fn){ try { return require('./custquiet.js').run('trade', fn); } c
 /* ── the templates (EN / ES) ── */
 function tag(job){ return [s(job.poNumber), s(job.address)].filter(Boolean).join(' · '); }
 function title(job){ return s(job.title) || 'GrayCo project'; }
-function inviteMail(job, link, es, supplier, hasAccount){
+function inviteMail(job, link, es, supplier, hasAccount, contactLine){   /* patch BIDCONTACT: + who to call / e-mail while bidding (the estimator, never the PM) */
   const H = SP(), t = title(job), due = s(job.bidDueDate) ? s(job.bidDueDate).slice(0, 10) + (s(job.bidDueTime) ? ' ' + s(job.bidDueTime) : '') : '';
   const subject = (es ? 'GrayCo le invitó a ofertar: ' : 'GrayCo invited you to bid: ') + t;
   const lines = es ? [
     'GrayCo Construction Services le invita a ' + (supplier ? 'cotizar los materiales de ' : 'ofertar en ') + '<b>' + H.esc(t) + '</b>' + (s(job.address) ? ' (' + H.esc(job.address) + ')' : '') + '.',
     due ? 'Fecha límite: <b>' + H.esc(due) + '</b>.' : '',
     supplier ? 'La lista de materiales y los planos están en el sitio de licitaciones de GrayCo.' : (s(job.tradesSought) ? 'Oficios: ' + H.esc(job.tradesSought) + '. ' : '') + 'Los planos, el alcance y las especificaciones están en el sitio de licitaciones de GrayCo.',
-    hasAccount ? 'Entre con su correo y su contraseña.' : 'Si todavía no tiene cuenta, el enlace la crea ya ligada a este trabajo.'
+    hasAccount ? 'Entre con su correo y su contraseña.' : 'Si todavía no tiene cuenta, el enlace la crea ya ligada a este trabajo.', contactLine || ''
   ] : [
     'GrayCo Construction Services invites you to ' + (supplier ? 'quote the materials for ' : 'bid ') + '<b>' + H.esc(t) + '</b>' + (s(job.address) ? ' (' + H.esc(job.address) + ')' : '') + '.',
     due ? 'Due: <b>' + H.esc(due) + '</b>.' : '',
     supplier ? 'The material list and the plans are on the GrayCo bid site.' : (s(job.tradesSought) ? 'Trades: ' + H.esc(job.tradesSought) + '. ' : '') + 'Plans, scopes and specs are on the GrayCo bid site.',
-    hasAccount ? 'Sign in with your e-mail and password.' : 'No account yet? The link makes one already linked to this job.'
+    hasAccount ? 'Sign in with your e-mail and password.' : 'No account yet? The link makes one already linked to this job.', contactLine || ''
   ];
   return { subject: subject.slice(0, 240), html: H.mailHtml(es ? 'Invitación a ofertar' : 'Invitation to bid', lines.filter(Boolean), { href: link, label: hasAccount ? (es ? 'Entrar y ver el trabajo' : 'Sign in and see the job') : (es ? 'Crear mi cuenta y ver el trabajo' : 'Sign up and see the job') }, H.appTip ? H.appTip(es) : '') };   /* patch A2HS */
 }

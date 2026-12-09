@@ -536,6 +536,7 @@ async function subsList(jobId){
     if (!SP.okEmail(c.email) || seen[c.email]) return; seen[c.email] = 1;
     if (c.flag === 'dnu') return;   /* ⛔ Do not use: never offered */
     const u = us.find(x => low(x.email) === c.email) || linkOf[s(c.id)], rr = rawById[c.id] || {};
+    if (c.pending && !(u && u.role === 'sub' && u.approved)) { seen[c.email] = 0; return; }   /* patch SUBAPPR: a sign-up GrayCo has not approved (pending / denied / archived) is never offered */
     const noInvite = IV.blocked(Object.assign({}, rr, { email: c.email, name: c.name, company: c.company || s(rr.company), trade: c.trade }));   /* patch BIDINVITE2: stays in the lists, never offered / bulk-invited */
     out.push({ noInvite: noInvite || undefined, email: c.email, name: c.name, company: c.company || (u && u.company) || '', trade: c.trade || (u && arr(u.trades)[0]) || '', trades: uniqTrades(arr(u && u.trades).concat(s(c.trade).split(/\s*[,;\/]\s*/))),
       flag: c.flag, grade: c.grade, score: c.score, lang: langOf(u, rr), onBidSite: !!(u && u.approved), invited: !!invited[c.email], invitedCount: invN[c.email] || 0, crmId: s(c.id), portalUserId: s(u && u.id), papers: arr(u && u.papersCrm).slice(0, 20),   /* patch SIGNUPPAPERS */
@@ -561,18 +562,18 @@ function tradeHit(sub, trades){
   if (!trades.length) return false;
   return IV.tradeHit(arr(sub.trades).concat([sub.trade]), trades);
 }
-function inviteMail(job, link, es){
+function inviteMail(job, link, es, contactLine){   /* patch BIDCONTACT: + the estimator (never the PM) while bidding */
   const title = s(job.title) || 'GrayCo job', due = s(job.bidDueDate) ? (s(job.bidDueDate) + (s(job.bidDueTime) ? ' ' + s(job.bidDueTime) : '')) : '';
   const tag = [s(job.poNumber), s(job.address)].filter(Boolean).join(' · ');
   const subject = (es ? 'Invitación a licitar — ' : 'Invitation to bid — ') + title + (tag ? ' — ' + tag : '') + (due ? (es ? ' · vence ' : ' · due ') + due : '');
   const lines = es ? [
     'GrayCo Construction Services le invita a licitar <b>' + SP.esc(title) + '</b>' + (s(job.address) ? ' (' + SP.esc(job.address) + ')' : '') + '.',
     due ? 'Fecha límite de la oferta: <b>' + SP.esc(due) + '</b>.' : '', s(job.tradesSought) ? 'Oficios: ' + SP.esc(job.tradesSought) : '',
-    'Los planos, el alcance y el formulario de oferta están en el sitio de licitaciones de GrayCo. Si todavía no tiene cuenta, el enlace la crea ya ligada a este trabajo.'
+    'Los planos, el alcance y el formulario de oferta están en el sitio de licitaciones de GrayCo. Si todavía no tiene cuenta, el enlace la crea ya ligada a este trabajo.', contactLine || ''
   ] : [
     'GrayCo Construction Services invites you to bid <b>' + SP.esc(title) + '</b>' + (s(job.address) ? ' (' + SP.esc(job.address) + ')' : '') + '.',
     due ? 'Bids are due <b>' + SP.esc(due) + '</b>.' : '', s(job.tradesSought) ? 'Trades: ' + SP.esc(job.tradesSought) : '',
-    'Plans, scope and the bid form are on the GrayCo bid site. No account yet? The link makes one already linked to this job.'
+    'Plans, scope and the bid form are on the GrayCo bid site. No account yet? The link makes one already linked to this job.', contactLine || ''
   ];
   return { subject: subject.slice(0, 240), html: SP.mailHtml(es ? 'Invitación a licitar' : 'Invitation to bid', lines.filter(Boolean), { href: link, label: es ? 'Ver el trabajo y licitar' : 'See the job and bid' }, SP.appTip ? SP.appTip(es) : '') };   /* patch A2HS */
 }
@@ -613,7 +614,8 @@ async function invite(who, b){
     if (!sw.invite) break;
     const isEs = x.t.lang === 'es'; if (isEs) es++;
     const link = SP.PORTAL_ORIGIN + '/?invite=' + x.inv.token + '&job=' + encodeURIComponent(jobId);
-    const m = inviteMail(job, link, isEs);
+    let cl = ''; try { cl = SP.bidContactLine(await SP.bidContactFor(job), isEs); } catch (e) { cl = ''; }   /* patch BIDCONTACT */
+    const m = inviteMail(job, link, isEs, cl);
     m.subject = ((isEs ? 'GrayCo le invitó a ofertar: ' : 'GrayCo invited you to bid: ') + (s(job.title) || 'GrayCo project')).slice(0, 240);   /* patch BIDINVITE: the owner's subject */
     /* patch BIDINVITE: a sub e-mail, not a customer send — tagged 'trade', so ⏸ data-entry mode lets it go (and it is logged with every send) */
     try { if (await require('./_lib/bidinvite.js').sendMail(x.t.email, m)) { mailed++; x.inv.mailedAt = nowIso(); } } catch (e) {}
@@ -942,7 +944,8 @@ async function manageView(jobId, who){
     SP.listRows([SP.eq('collection', 'activity'), SP.eq('job_id', job.id)]).catch(() => []), audience(job)]);
   let paused = false; try { paused = await require('./_lib/pause').isPaused(); } catch (e) { paused = true; }
   let reqs = []; try { reqs = await SP.planReqsFor(job.id); } catch (e) { reqs = []; }   /* patch PLANREQ: 📩 the subs' plan / info requests (staff only) */
-  return { ok: true, paused, resort: resortCount(plans), planreqs: reqs.map(q => ({ id: s(q.id), company: s(q.company), name: s(q.name), phone: s(q.phone), email: s(q.email), trade: s(q.trade), needs: arr(q.needs).length ? q.needs : ['plans'], note: s(q.note), at: s(q.at),
+  let subPlans; try { subPlans = SP.plansCount(job0, plans); } catch (e) { subPlans = undefined; }   /* patch BIDPLANS: plan files + plan links a sub can see (0 → 📐 No plans uploaded yet) */
+  return { ok: true, paused, subPlans, resort: resortCount(plans), planreqs: reqs.map(q => ({ id: s(q.id), company: s(q.company), name: s(q.name), phone: s(q.phone), email: s(q.email), trade: s(q.trade), needs: arr(q.needs).length ? q.needs : ['plans'], note: s(q.note), at: s(q.at),
       open: SP.prOpen(q), closedHow: s(q.closedHow) || (s(q.notifiedAt) ? 'plans' : ''), closedAt: s(q.closedAt), closedBy: s(q.closedBy), reply: s(q.reply), repliedByName: s(q.repliedByName), sentNote: s(q.sentNote), notifiedAt: s(q.notifiedAt), mailHeld: !!q.mailHeld, replyMail: s(q.replyMail), to: arr(q.to).map(x => ({ name: s(x.name), roles: arr(x.roles) })) })),
     job: { id: job.id, title: s(job.title), address: s(job.address), po: s(job.poNumber), due: s(job.bidDueDate), dueTime: s(job.bidDueTime),
       visibility: job.draft === true ? 'draft' : s(job.visibility) || 'public', deleted: GONE.test(s(job.status)), trades: tradesPicked(job) ? s(job.tradesSought) : '', tradesSuggested: tradesPicked(job) ? '' : s(job.tradesSought),   /* patch PLANREQ-H */ scope: s(job.scope),

@@ -74,7 +74,7 @@ ok('A6 ✎ Edit Job Details save (explicit) stores the Senior Estimator on the j
 r = await call('tk-sub', { action: 'load', keys: ['users', 'jobs', 'plans:J1'] });
 ok('S0 sub load 200', r.code === 200, r);
 const SJ = r.b.data.jobs.find(j => j.id === 'J1'), est = r.b.data.users.find(u => u.id === SJ.estimatorId), pm = r.b.data.users.find(u => u.id === SJ.pmId);
-ok('S1 the sub sees the estimator (Est Beta) with phone + e-mail next to the PM', est && est.name === 'Est Beta' && est.phone === '901-555-0122' && est.email === 'estb@grayco-cs.com' && pm && pm.phone === '901-555-0100', { est, pm });
+ok('S1 the sub sees the estimator (Est Beta) with phone + e-mail — and no PM while the job is bid (patch BIDCONTACT)', est && est.name === 'Est Beta' && est.phone === '901-555-0122' && est.email === 'estb@grayco-cs.com' && !pm && !SJ.pmId && !SJ.pmEmail, { est, pm, pmId: SJ.pmId });
 ok('S2 no solicitation link; the plan link is there; NOLINKS (owner 11/24): the ticked BuildingConnected link is NOT (no tick opens a bid board to subs)', SJ.plansLinks.map(l => l.label).join('|') === 'Plans', SJ.plansLinks);
 ok('S3 plans: no Invitation to Bid, no Bid Form, not the one ticked hidden; M-101 + Addendum 1', SJ.plans.map(p => p.name).join('|') === 'M-101 HVAC Plan.pdf|Addendum 1.pdf', SJ.plans);
 ok('S4 plans:J1 (the files) the same two', r.b.data['plans:J1'].map(p => p.name).join('|') === 'M-101 HVAC Plan.pdf|Addendum 1.pdf', r.b.data['plans:J1']);

@@ -85,7 +85,7 @@ try {
   await S.click('h3:has-text("Auditorium HVAC Demo")');
   await S.waitForSelector('[data-contact-email]', { timeout: 10000 }).catch(() => {});
   const c = await S.evaluate(() => ({ txt: document.body.innerText, mails: [...document.querySelectorAll('[data-contact-email]')].map(x => x.textContent), tels: [...document.querySelectorAll('a[href^="tel:"]')].map(x => x.textContent.trim()) }));
-  ok('9 the sub sees the PM and the estimator (Est Beta): phones + e-mails side by side', c.mails.includes('owner@grayco-cs.com') && c.mails.includes('estb@grayco-cs.com') && c.tels.some(x => /901-555-0122/.test(x)) && c.tels.some(x => /901-555-0100/.test(x)) && /Est Beta/.test(c.txt), { mails: c.mails, tels: c.tels });
+  ok('9 the sub sees the estimator (Est Beta) phone + e-mail — and no PM while the job is bid (patch BIDCONTACT)', !c.mails.includes('owner@grayco-cs.com') && c.mails.includes('estb@grayco-cs.com') && c.tels.some(x => /901-555-0122/.test(x)) && !c.tels.some(x => /901-555-0100/.test(x)) && /Est Beta/.test(c.txt), { mails: c.mails, tels: c.tels });
   await shot(S, 'bidest_sub_contacts');
   const html = await S.content();
   ok('10 the sub: no "Solicitation & documents" link, no invitation to bid, the URL nowhere on the page', !/Solicitation/.test(c.txt) && !/Invitation to Bid/.test(c.txt) && html.indexOf(SOL) < 0);
