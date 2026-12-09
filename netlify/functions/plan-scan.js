@@ -1,0 +1,338 @@
+// netlify/functions/plan-scan.js — patch PLANSCAN: 🏛 Planning pipeline (owner 12/9: "Can we scan city planning commissions every week for
+// what jobs are being planned and going through the steps. I want to do anything within 150 miles of Memphis, Little Rock and Nashville.")
+// The pieces: _lib/planscan.js (jurisdictions, extraction, the step history and merging), _lib/planscan-adapters.js (one reader per agenda
+// platform), plan-scan-scheduled.js (Sunday early morning, netlify.toml) → plan-scan-background.js (the slow part, ≤ 13 min a pass; the
+// week's queue continues on the next Sunday pass). This file: the run itself and the CRM's calls. It has no schedule (a scheduled
+// function cannot be called by its URL in production).
+//
+// STAFF (CRM sign-in + gc_staff; admins, the office and estimators — by role, never a name), POST {action, …}:
+//   list                               → { items, counts, status, canEdit }
+//   coverage                           → { rows (every jurisdiction in the radius: platform, last scan, error), totals }
+//   set-state {key, state: 'lead'|'archived'|'new', leadId?}
+//   source-set {id, platform, url, client?, viewId?, off?}   (admins / office) an agenda address for a jurisdiction
+//   run                                (admins / office) hands a pass to plan-scan-background
+// Caps (env, optional): PLANSCAN_MAX_PLACES (per pass, 90), PLANSCAN_MAX_DOCS (per pass, 160), PLANSCAN_MAX_AI (AI reads per pass, 40),
+// PLANSCAN_WEEK_AI (per week, 150), PLANSCAN_MAX_PDF_MB (8). PLANSCAN_OFF=1 stops the weekly run. The AI reads only with
+// ANTHROPIC_API_KEY; without it the plain reader (_lib/planscan.js heuristic) still finds the projects in well-written agenda items.
+// NEVER contacts anyone (no e-mail / text / call to an applicant, engineer or city). Reads only public pages: robots.txt is honoured,
+// one request at a time per site with a pause, a generic client name, no personal details in any header.
+'use strict';
+require('./_lib/pause').install();   /* patch PAUSE */
+const crypto = require('crypto');
+const PS = require('./_lib/planscan.js');
+const AD = require('./_lib/planscan-adapters.js');
+const { K, s, low, arr, obj, clip } = PS;
+const UA = 'Mozilla/5.0 (compatible; agenda-reader/1.0; read-only)';
+const GC_DEFAULT_ORIGINS = 'https://graycocrm1.netlify.app,https://crm.grayco-cs.com';
+function inbox(){ return require('./bid-inbox.js'); }
+function core(){ return require('./portal.js')._core; }
+/* everything that reaches outside goes through D (the tests swap it) */
+const D = {
+  fetch: (u, o) => fetch(u, o),
+  kvGet: k => inbox()._lib.kvGet(k),
+  kvCas: (k, f) => inbox()._lib.kvCas(k, f),
+  staffAuth: e => inbox()._test.staffAuth(e),
+  isEstimator: async e => { try { const r = await inbox()._lib.sb('gc_staff?select=profile,role,title&email=eq.' + encodeURIComponent(low(e))); if (!r.ok) return false; const row = arr(await r.json())[0]; return !!row && /estimat/i.test([row.profile, row.role, row.title].map(s).join(' ')); } catch (x) { return false; } },
+  env: k => (process.env[k] == null ? '' : String(process.env[k]).trim()),
+  now: () => Date.now(),
+  sleep: ms => new Promise(r => setTimeout(r, ms)),
+  ai: opts => require('./_lib/ai.js').ask(opts),
+  aiReady: () => require('./_lib/ai.js').ready(),
+  pdfText: (buf, o) => require('./_lib/pdftext.js').text(buf, o),
+  users: async () => arr((await core().kvRead(['users'])).users),
+  post: async msg => { const has = l => l.some(m => m && s(m.id) === msg.id); return core().kvListUpdate('gc_job_messages', l => has(l) ? null : { list: l.concat([msg]), check: has }); },
+  routing: async () => require('./_lib/route.js').settings(),
+  once: key => require('./_lib/route.js').once(key),
+  autoOn: async () => { try { return await require('./_lib/automations.js').isOn('planning_scan'); } catch (e) { return true; } },
+  kick: async why => kickBackground(why)
+};
+function nowIso(){ return new Date(D.now()).toISOString(); }
+function day(ms){ return new Date(ms).toISOString().slice(0, 10); }
+function capN(k, d){ const n = parseInt(D.env(k), 10); return isFinite(n) && n > 0 ? n : d; }
+
+/* ── fetching, politely ── */
+function newCtx(opts){
+  const robots = {}, last = {}, stats = { requests: 0, bytes: 0, blocked: 0 };
+  const robotsAllows = require('./bid-watch.js')._test.robotsAllows;
+  async function raw(url, o){
+    const host = new URL(url).host, wait = (last[host] || 0) + (opts.gapMs == null ? 1500 : opts.gapMs) - D.now();
+    if (wait > 0) await D.sleep(wait);
+    last[host] = D.now(); stats.requests++;
+    let ctl = null, timer = null; try { ctl = new AbortController(); timer = setTimeout(() => { try { ctl.abort(); } catch (e) {} }, o.ms || 20000); } catch (e) {}
+    try {
+      const r = await D.fetch(url, { headers: { 'User-Agent': UA, Accept: o.json ? 'application/json' : 'text/html,application/pdf,application/xml;q=0.9,*/*;q=0.5' }, redirect: 'follow', signal: ctl ? ctl.signal : undefined });
+      const len = +((r.headers && r.headers.get && r.headers.get('content-length')) || 0), max = capN('PLANSCAN_MAX_PDF_MB', 8) * 1048576;
+      if (len > max) return { status: r.status, tooBig: true };
+      const buf = Buffer.from(await r.arrayBuffer()); stats.bytes += buf.length;
+      if (buf.length > max) return { status: r.status, tooBig: true };
+      const out = { status: r.status, buf, ct: s(r.headers && r.headers.get && r.headers.get('content-type')) };
+      if (o.json) { try { out.json = JSON.parse(buf.toString('utf8')); } catch (e) { out.json = null; } }
+      else if (!o.bin) out.text = buf.toString('utf8');
+      return out;
+    } catch (e) { return { status: 0, why: e && e.name === 'AbortError' ? 'timed out' : 'unreachable' }; }
+    finally { if (timer) clearTimeout(timer); }
+  }
+  async function get(url, o){
+    o = o || {};
+    let u; try { u = new URL(url); } catch (e) { return { status: 0, why: 'bad address' }; }
+    if (u.protocol !== 'https:' && u.protocol !== 'http:') return { status: 0, why: 'bad address' };
+    if (!/(^|\.)api\.civicclerk\.com$|^webapi\.legistar\.com$/.test(u.host)) {   /* the two public APIs publish no robots.txt for their API hosts */
+      if (robots[u.host] === undefined) { const r = await raw(u.origin + '/robots.txt', { ms: 10000 }); robots[u.host] = r.status === 200 && /user-agent/i.test(s(r.text)) ? s(r.text) : ''; }
+      if (!robotsAllows(robots[u.host], u.pathname + u.search)) { stats.blocked++; return { status: 0, robots: true, why: 'robots.txt asks robots not to read it' }; }
+    }
+    return raw(url, o);
+  }
+  return { get, stats };
+}
+
+/* ── one document → projects ── */
+function textOf(r){
+  if (!r || !r.buf) return '';
+  if (r.buf.slice(0, 5).toString('latin1') === '%PDF-') return D.pdfText(r.buf, { maxChars: 250000 }) || '';
+  return AD.htmlText(r.buf.toString('utf8')).slice(0, 250000);
+}
+async function extract(items, meta, budget){
+  const cand = items.filter(t => PS.candidate(t.text || t)).slice(0, 60);
+  if (!cand.length) return { projects: [], ai: false };
+  const texts = cand.map(t => clip(t.text || t, 2400));
+  let projects = null, ai = false;
+  if (budget.ai > 0 && D.aiReady()) {
+    let chunk = [], size = 0; const chunks = [];
+    texts.forEach((t, i) => { if (size + t.length > 22000 && chunk.length) { chunks.push(chunk); chunk = []; size = 0; } chunk.push(i); size += t.length; });
+    if (chunk.length) chunks.push(chunk);
+    projects = [];
+    for (const ch of chunks) {
+      if (budget.ai <= 0) { projects = null; break; }
+      budget.ai--; budget.aiUsed++;
+      const its = ch.map(i => texts[i]);
+      const r = await D.ai({ system: PS.AI_SYSTEM, content: [{ type: 'text', text: PS.aiPrompt(meta, its) }], tool: PS.AI_TOOL, maxTokens: 6000, timeoutMs: 60000 });
+      if (!r || !r.ok || !r.out) { projects = null; break; }
+      ai = true;
+      PS.fromAi(r.out, its, meta).forEach(p => { const k = ch[Math.max(0, (Math.round(+(arr(obj(r.out).projects).find(x => s(x.name) === p.name) || {}).item) || 1) - 1)]; p._i = k; projects.push(p); });
+    }
+  }
+  if (!projects) { ai = false; projects = []; cand.forEach((t, i) => { const p = PS.heuristic(t.text || t, { kind: meta.kind, caseNo: t.caseNo }); if (p) { p._i = i; projects.push(p); } }); }
+  projects.forEach(p => { const it = cand[p._i] || {}; p.url = s(it.url) || meta.url; if (!arr(p.caseNos).length && it.caseNo) p.caseNos = [it.caseNo]; delete p._i; });
+  return { projects, ai };
+}
+
+/* ── one pass ── */
+async function run(opts){
+  opts = opts || {};
+  const t0 = D.now(), deadline = t0 + (opts.budgetMs || 25000), week = PS.weekId(t0);
+  let mine = false, st0 = {};
+  await D.kvCas(K.STATUS, v => { v = obj(v); st0 = JSON.parse(JSON.stringify(v)); if (v.running && D.now() - Date.parse(v.running.at) < 20 * 60e3) return undefined; v.running = { at: nowIso(), by: s(opts.by) || 'schedule' }; mine = true; return v; });
+  if (!mine) return { ok: false, busy: true, error: 'A planning scan is running right now.' };
+  const overrides = obj(await D.kvGet(K.SOURCES));
+  const cov = PS.coverage(overrides), byId = {}; cov.forEach(p => { byId[p.id] = p; });
+  let queue = st0.week === week && Array.isArray(st0.queue) ? st0.queue.filter(id => byId[id] && byId[id].covered) : null;
+  if (!queue || opts.fresh) queue = cov.filter(p => p.covered).sort((a, b) => b.pop - a.pop).map(p => p.id);
+  if (opts.only) queue = arr(opts.only).filter(id => byId[id] && byId[id].covered);
+  const prevPlaces = obj(st0.places), cache = obj(await D.kvGet(K.CACHE));
+  const weekAiUsed = st0.week === week ? (+st0.weekAi || 0) : 0;
+  const budget = { ai: Math.max(0, Math.min(capN('PLANSCAN_MAX_AI', 40), capN('PLANSCAN_WEEK_AI', 150) - weekAiUsed)), aiUsed: 0, docs: capN('PLANSCAN_MAX_DOCS', 160) };
+  const ctx = newCtx({ gapMs: opts.gapMs });
+  const found = [], placeOut = {}, cacheNew = {}, maxPlaces = capN('PLANSCAN_MAX_PLACES', 90);
+  let n = 0, docsRead = 0;
+  while (queue.length && n < maxPlaces && budget.docs > 0 && D.now() < deadline - 20000) {
+    const id = queue.shift(), p = byId[id]; n++;
+    const first = !prevPlaces[id] || !prevPlaces[id].at;
+    const win = { from: day(t0 - (first ? 35 : 21) * 864e5), to: day(t0 + 45 * 864e5) };
+    const out = { at: nowIso(), platform: p.src.platform, docs: 0, read: 0, projects: 0, ok: true, error: '' };
+    try {
+      const docs = (await AD.list(p.src, p, Object.assign({ get: ctx.get, maxEvents: 10 }, win))).sort((a, b) => s(b.date).localeCompare(s(a.date))).slice(0, 8);
+      out.docs = docs.length;
+      for (const d of docs) {
+        if (budget.docs <= 0 || D.now() > deadline - 15000) { out.partial = true; break; }
+        const meta = { placeName: p.name, st: p.st, body: d.body, date: d.date, kind: d.kind, url: d.url };
+        let items = [], h = '';
+        if (Array.isArray(d.items) && !d.fetch) { h = PS.sha(s(d.hashBasis) || JSON.stringify(d.items)); items = d.items; }
+        else {
+          const ck = d.fetch, c0 = obj(cache[ck]);
+          if (c0.h && c0.final && opts.reread !== true) continue;   /* a final document read before: never again */
+          const r = await ctx.get(d.fetch, { bin: true }); budget.docs--;
+          if (r.robots) { out.error = 'robots.txt asks robots not to read ' + new URL(d.fetch).host; continue; }
+          if (r.tooBig) { out.error = 'a document over the size cap was skipped'; continue; }
+          if (r.status !== 200 || !r.buf) { out.error = 'a document answered ' + (r.status || r.why || 'nothing'); continue; }
+          h = PS.sha(r.buf);
+          if (c0.h === h && opts.reread !== true) { cacheNew[ck] = Object.assign({}, c0, { seen: nowIso() }); continue; }   /* unchanged since last read */
+          const text = textOf(r);
+          if (!text) { cacheNew[ck] = { h, at: nowIso(), n: 0, why: 'no text (scanned?)', final: d.kind === 'minutes' }; out.error = out.error || 'a document had no text to read (a scanned PDF)'; continue; }
+          items = PS.splitItems(text).map(t => ({ text: t }));
+        }
+        const ck = d.fetch || d.id;
+        if (!d.fetch && obj(cache[ck]).h === h && opts.reread !== true) { cacheNew[ck] = Object.assign({}, obj(cache[ck]), { seen: nowIso() }); continue; }
+        if (!d.fetch) budget.docs--;
+        docsRead++; out.read++;
+        const ex = await extract(items, meta, budget);
+        ex.projects.forEach(x => { found.push(Object.assign(x, { place: p.id, placeName: p.name, county: p.kind === 'county' ? p.name : '', st: p.st, metro: p.metro, mi: p.mi, lat: p.lat, lon: p.lon, body: d.body, date: d.date, kind: d.kind, docTitle: d.title, url: x.url || d.url })); });
+        out.projects += ex.projects.length;
+        cacheNew[ck] = { h, at: nowIso(), n: ex.projects.length, ai: ex.ai, final: d.kind === 'minutes' };
+      }
+    } catch (e) { out.ok = false; out.error = clip(e && e.message || e, 160); }
+    placeOut[id] = out;
+  }
+  /* save: the projects (merged), the cache, the status */
+  let added = [], updated = [];
+  try {
+    await D.kvCas(K.PROJECTS, cur => { const m = PS.merge(cur, found, nowIso()); added = m.added; updated = m.updated; return (m.added.length || m.updated.length) ? m.list : undefined; });
+  } catch (e) { return finish({ error: 'Could not save the projects (' + clip(e && e.message || e, 100) + ')' }); }
+  try { await D.kvCas(K.CACHE, cur => { const c = Object.assign(obj(cur), cacheNew); const ks = Object.keys(c); if (ks.length > PS.CACHE_KEEP) ks.sort((a, b) => s(c[a].seen || c[a].at).localeCompare(s(c[b].seen || c[b].at))).slice(0, ks.length - PS.CACHE_KEEP).forEach(k => { delete c[k]; }); return c; }); } catch (e) {}
+  return finish({});
+  async function finish(extra){
+    const done = queue.length === 0;
+    let status = null, notice = null;
+    await D.kvCas(K.STATUS, v => {
+      v = obj(v);
+      if (v.week !== week) { v.week = week; v.weekAi = 0; v.weekAdded = []; v.weekUpdated = 0; }
+      v.queue = queue; v.places = Object.assign(obj(v.places), placeOut); v.weekAi = (+v.weekAi || 0) + budget.aiUsed;
+      v.weekAdded = arr(v.weekAdded).concat(added).slice(-500); v.weekUpdated = (+v.weekUpdated || 0) + updated.length;
+      const runRec = { at: nowIso(), by: s(opts.by) || 'schedule', places: Object.keys(placeOut).length, docs: docsRead, requests: ctx.stats.requests, mb: Math.round(ctx.stats.bytes / 1048576 * 10) / 10, ai: budget.aiUsed, added: added.length, updated: updated.length, errors: Object.keys(placeOut).filter(k => placeOut[k].error).length, left: queue.length, ms: D.now() - t0 };
+      if (extra.error) runRec.error = extra.error;
+      v.runs = arr(v.runs).concat([runRec]).slice(-12); v.lastRun = runRec.at; delete v.running; status = v; return v;
+    });
+    if (!extra.error && (done || opts.final)) { try { notice = await weeklyNotice(status, week); } catch (e) { notice = { error: clip(e && e.message, 100) }; } }
+    if (notice && (notice.sent || notice.dup)) { try { await D.kvCas(K.STATUS, v => { v = obj(v); v.noticeWeek = week; return v; }); } catch (e) {} }
+    return { ok: !extra.error, error: extra.error || '', places: Object.keys(placeOut).length, docs: docsRead, ai: budget.aiUsed, added: added.length, updated: updated.length, left: queue.length, notice, stats: ctx.stats };
+  }
+}
+
+/* ── the one in-CRM notice per week (🔔 For you; never e-mail / text) ── */
+async function weeklyNotice(status, week){
+  const keys = arr(status.weekAdded);
+  if (!(await D.once('planscan|' + week))) return { sent: false, dup: true };
+  const users = arr(await D.users()).filter(u => u && u.active !== false && !u.terminated && /@/.test(s(u.email)));
+  const SR = require('./_lib/staff-role.js');
+  const estimators = users.filter(u => /estimat/i.test([u.role, u.profile, u.title].map(s).join(' '))).map(u => low(u.email));
+  const admins = users.filter(u => SR.isAdminRole(u.role)).map(u => low(u.email));
+  const office = users.filter(u => /\boffice\b/i.test([u.role, u.profile, u.title].map(s).join(' '))).map(u => low(u.email));
+  const R = require('./_lib/route.js');
+  let set = null; try { set = await D.routing(); } catch (e) {}
+  const r = R.route('planning_scan', { settings: set, estimators, admins, office: office.length ? office : [R.OFFICE_BOX] });
+  const to = arr(r.crm);
+  if (!to.length) return { sent: false, why: 'nobody to tell (' + r.target + ')' };
+  const projects = arr(await D.kvGet(K.PROJECTS)), mine = projects.filter(p => keys.indexOf(p.key) >= 0);
+  const big = mine.slice().sort((a, b) => score(b) - score(a)).slice(0, 6);
+  const by = {}; mine.forEach(p => { const m = { memphis: 'Memphis', littlerock: 'Little Rock', nashville: 'Nashville' }[p.metro] || p.metro; by[m] = (by[m] || 0) + 1; });
+  const text = '🏛 Planning scan, week of ' + week + ': ' + mine.length + ' new project' + (mine.length === 1 ? '' : 's') + (Object.keys(by).length ? ' (' + Object.keys(by).map(k => k + ' ' + by[k]).join(', ') + ')' : '') + ', ' + (+status.weekUpdated || 0) + ' moved a step.'
+    + (big.length ? ' Biggest: ' + big.map(p => clip(p.name, 60) + ' — ' + p.placeName + ', ' + p.st + (PS.sizeLine(p.size) ? ' (' + PS.sizeLine(p.size) + ')' : '')).join('; ') + '.' : '') + ' Leads → 🏛 Planning pipeline.';
+  const byE = {}; users.forEach(u => { byE[low(u.email)] = u; });
+  const notify = to.map(e => ({ id: s(byE[e] && byE[e].id), e, n: s(byE[e] && byE[e].name) || e.split('@')[0], why: 'mention' }));
+  const msg = { id: 'M_PS_' + PS.sha('planscan|' + week).slice(0, 16), pid: 'planscan:weekly', authorId: 'planscan', authorName: '🏛 Planning scan', text: clip(text, 1500), tags: to.slice(), mentions: notify.map(x => ({ id: x.id, e: x.e, n: x.n })), notify, at: nowIso(), source: 'planscan', ps: { week, added: mine.length, updated: +status.weekUpdated || 0 } };
+  const pr = await D.post(msg);
+  return { sent: !!(pr && pr.ok !== false), to, via: r.via, text: msg.text };
+}
+function score(p){ const z = obj(p.size); return (+z.sqft || 0) / 1000 + (+z.units || 0) * 2 + (+z.acres || 0) * 3 + (p.type === 'commercial' || p.type === 'industrial' ? 20 : 0); }
+
+/* ── the background hand-off (signed) ── */
+function sig(ts){ return crypto.createHmac('sha256', 'planscan-handoff:' + (D.env('SUPABASE_SERVICE_KEY') || D.env('SUPABASE_SERVICE_ROLE_KEY'))).update(String(ts), 'utf8').digest('hex'); }
+function handoffOk(headers){
+  const h = {}; Object.keys(obj(headers)).forEach(k => { h[k.toLowerCase()] = s(headers[k]); });
+  const ts = h['x-ps-ts'], sg = h['x-ps-sig'];
+  if (!ts || !sg || !/^\d{10,16}$/.test(ts) || Math.abs(Date.now() - +ts) > 120000 || !(D.env('SUPABASE_SERVICE_KEY') || D.env('SUPABASE_SERVICE_ROLE_KEY'))) return false;
+  const a = Buffer.from(sg), b = Buffer.from(sig(ts)); if (a.length !== b.length) return false;
+  try { return crypto.timingSafeEqual(a, b); } catch (e) { return false; }
+}
+async function kickBackground(body){
+  const base = (D.env('URL') || D.env('DEPLOY_PRIME_URL') || D.env('DEPLOY_URL')).replace(/\/$/, '');
+  if (!base || !(D.env('SUPABASE_SERVICE_KEY') || D.env('SUPABASE_SERVICE_ROLE_KEY'))) return false;
+  const ts = String(Date.now());
+  try { const r = await fetch(base + '/.netlify/functions/plan-scan-background', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-ps-ts': ts, 'x-ps-sig': sig(ts) }, body: JSON.stringify(obj(body)) }); return r.status === 202 || r.ok; } catch (e) { return false; }
+}
+async function backgroundHandler(event){
+  if (!event || event.httpMethod !== 'POST' || !handoffOk(event.headers || {})) return { statusCode: 401, body: JSON.stringify({ error: 'Not from the planning scan.' }) };
+  let b = {}; try { b = JSON.parse(event.body || '{}') || {}; } catch (e) {}
+  const r = await run({ by: s(b.by) || 'schedule', budgetMs: 13 * 60e3, final: b.final === true, fresh: b.fresh === true, only: Array.isArray(b.only) ? b.only.slice(0, 20) : null });
+  try { console.log('[plan-scan] ' + JSON.stringify({ ok: r.ok, places: r.places, docs: r.docs, ai: r.ai, added: r.added, updated: r.updated, left: r.left, error: r.error, notice: r.notice && { sent: r.notice.sent, via: r.notice.via } })); } catch (e) {}
+  return { statusCode: 200, body: JSON.stringify({ ok: r.ok }) };
+}
+
+/* ── the CRM's calls ── */
+function hdr(event, name){ const h = (event && event.headers) || {}; const k = Object.keys(h).find(x => x.toLowerCase() === name); return k ? String(h[k] == null ? '' : h[k]) : ''; }
+function cors(event){
+  const allowed = (process.env.SITE_ORIGIN || GC_DEFAULT_ORIGINS).split(',').map(x => x.trim().replace(/\/$/, '')).filter(Boolean);
+  const origin = hdr(event, 'origin').replace(/\/$/, '');
+  return { 'Access-Control-Allow-Origin': allowed.indexOf(origin) > -1 ? origin : allowed[0], Vary: 'Origin', 'Access-Control-Allow-Headers': 'Content-Type, Authorization', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
+}
+function reply(code, headers, o){ return { statusCode: code, headers, body: JSON.stringify(o) }; }
+async function roleOf(who){
+  if (who.admin === true) return 'admin';
+  if (who.office === true || /\boffice\b/i.test(s(who.role))) return 'office';
+  if (/estimat/i.test(s(who.role)) || await D.isEstimator(who.email)) return 'estimator';
+  return '';
+}
+function coverageRows(st, overrides){
+  const pl = obj(obj(st).places);
+  return PS.coverage(overrides).map(p => { const x = obj(pl[p.id]); return { id: p.id, name: p.name, kind: p.kind, st: p.st, pop: p.pop, metro: p.metro, mi: p.mi,
+    platform: p.src ? p.src.platform : '', url: p.src ? (p.src.url || '') : '', client: p.src ? p.src.client : '', manual: !!(p.src && p.src.manual), covered: p.covered, off: p.off,
+    why: p.covered ? '' : p.src ? (PS.PLATFORMS[p.src.platform] || p.src.platform) + ' is not read yet (needs a browser)' : 'No online agenda found yet',
+    at: s(x.at), ok: x.ok !== false, error: s(x.error), docs: +x.docs || 0, read: +x.read || 0, projects: +x.projects || 0 }; });
+}
+async function staffAction(body, who, headers){
+  const action = s(body.action), role = await roleOf(who), canEdit = role === 'admin' || role === 'office';
+  if (!role) return reply(403, headers, { ok: false, error: 'The planning pipeline is for the admins, the office and the estimators.' });
+  if (action === 'list') {
+    const [items, st] = await Promise.all([D.kvGet(K.PROJECTS), D.kvGet(K.STATUS)]);
+    const all = arr(items), counts = { new: 0, lead: 0, archived: 0 }; all.forEach(x => { counts[x.state] = (counts[x.state] || 0) + 1; });
+    const S = obj(st);
+    return reply(200, headers, { ok: true, items: all, counts, canEdit, role, metros: PS.places().metros.map(m => ({ key: m.key, name: m.name })),
+      status: { week: S.week, lastRun: S.lastRun, running: !!S.running, left: arr(S.queue).length, runs: arr(S.runs).slice(-6), weekAdded: arr(S.weekAdded).length, weekUpdated: +S.weekUpdated || 0 }, aiReady: D.aiReady() });
+  }
+  if (action === 'coverage') {
+    const [st, ov] = await Promise.all([D.kvGet(K.STATUS), D.kvGet(K.SOURCES)]);
+    const rows = coverageRows(st, ov), t = { inRadius: rows.length, covered: 0, uncovered: 0, cities: 0, counties: 0, byPlatform: {}, scanned: 0, errors: 0 };
+    rows.forEach(r => { if (r.covered) { t.covered++; t.byPlatform[r.platform] = (t.byPlatform[r.platform] || 0) + 1; } else t.uncovered++; t[r.kind === 'county' ? 'counties' : 'cities']++; if (r.at) t.scanned++; if (r.error) t.errors++; });
+    return reply(200, headers, { ok: true, rows, totals: t, platforms: PS.PLATFORMS, canEdit });
+  }
+  if (action === 'set-state') {
+    const key = s(body.key), state = s(body.state);
+    if (!key || ['lead', 'archived', 'new'].indexOf(state) < 0) return reply(400, headers, { ok: false, error: 'Bad request' });
+    let item = null;
+    await D.kvCas(K.PROJECTS, cur => { const l = arr(cur), x = l.find(y => y && y.key === key); if (!x) return undefined;
+      x.state = state; x.stateBy = clip(who.name || who.email, 80); x.stateAt = nowIso(); if (state === 'lead' && s(body.leadId)) x.leadId = clip(body.leadId, 80); if (state === 'new') delete x.leadId; item = x; return l; });
+    if (!item) return reply(404, headers, { ok: false, error: 'That project is not on the list any more.' });
+    return reply(200, headers, { ok: true, item });
+  }
+  if (action === 'source-set') {
+    if (!canEdit) return reply(403, headers, { ok: false, error: 'Only an admin or the office can change the agenda sources.' });
+    const id = s(body.id), p = PS.places().places.find(x => x.id === id); if (!p) return reply(400, headers, { ok: false, error: 'Unknown jurisdiction.' });
+    const platform = s(body.platform), url = s(body.url), off = body.off === true;
+    let rec;
+    if (off) rec = { off: true };
+    else if (!platform && !url) rec = null;   /* back to the built-in source */
+    else {
+      if (!PS.PLATFORMS[platform]) return reply(400, headers, { ok: false, error: 'Pick the agenda platform.' });
+      let u = null; try { u = new URL(url); } catch (e) {}
+      if (!u || u.protocol !== 'https:') return reply(400, headers, { ok: false, error: 'The agenda address must start with https://' });
+      let client = clip(body.client, 60).toLowerCase().replace(/[^a-z0-9/-]/g, '');
+      if (!client) { const m = /^([a-z0-9-]+)\.(legistar|primegov|municodemeetings|granicus)\.com$/i.exec(u.host) || /^([a-z0-9-]+)\.(?:portal|api)\.civicclerk\.com$/i.exec(u.host); if (m) client = low(m[1]); }
+      const viewId = s(body.viewId) || (/view_id=(\d+)/.exec(url) || [])[1] || '';
+      if (['legistar', 'civicclerk', 'primegov', 'municode', 'granicus'].indexOf(platform) >= 0 && !client) return reply(400, headers, { ok: false, error: 'That address does not name the ' + PS.PLATFORMS[platform] + ' site.' });
+      rec = { platform, url: u.href, client, viewId, by: clip(who.name || who.email, 80), at: nowIso() };
+    }
+    await D.kvCas(K.SOURCES, cur => { const c = obj(cur); if (rec) c[id] = rec; else delete c[id]; return c; });
+    return reply(200, headers, { ok: true, id, source: rec });
+  }
+  if (action === 'run') {
+    if (!canEdit) return reply(403, headers, { ok: false, error: 'Only an admin or the office can start a scan.' });
+    const ok = await D.kick({ by: s(who.email) || 'staff', only: Array.isArray(body.only) ? body.only.slice(0, 20) : null });
+    return reply(ok ? 200 : 503, headers, ok ? { ok: true, started: true } : { ok: false, error: 'Could not start the scan (the server is missing its settings).' });
+  }
+  return reply(400, headers, { ok: false, error: 'Bad request' });
+}
+exports.handler = async function(event){
+  event = event || {};
+  const headers = Object.assign(cors(event), { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex, nofollow' });
+  if (event.httpMethod === 'OPTIONS') return { statusCode: 200, headers, body: '' };
+  try {
+    if (event.httpMethod !== 'POST') return reply(405, headers, { ok: false, error: 'Method not allowed' });
+    if (String(event.body || '').length > 200000) return reply(413, headers, { ok: false, error: 'Too big' });
+    let body = {}; try { body = JSON.parse(event.body || '{}') || {}; } catch (e) { return reply(400, headers, { ok: false, error: 'Bad request' }); }
+    const who = await D.staffAuth(event); if (!who || !who.ok) return reply((who && who.code) || 401, headers, { ok: false, error: (who && who.error) || 'Sign in first.' });
+    return await staffAction(body, who, headers);
+  } catch (e) { return reply(500, headers, { ok: false, error: 'Something went wrong: ' + clip(e && e.message || e, 120) }); }
+};
+exports.run = run;
+exports.backgroundHandler = backgroundHandler;
+exports.kickBackground = kickBackground;
+exports._test = { D, run, extract, weeklyNotice, handoffOk, sig, coverageRows, staffAction, newCtx, textOf, roleOf };

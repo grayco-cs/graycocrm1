@@ -92,6 +92,11 @@
 [functions."planpick-scheduled"]
   schedule = "15 10,11 * * *"
 
+# 🏛 Planning pipeline (patch PLANSCAN, plan-scan.js): Sundays 08:23–12:23 UTC (about 2–7 AM Central) — five passes of the weekly
+# planning-commission / zoning / council agenda scan (each hands ≤ 13 min to plan-scan-background); the last one sends the in-CRM notice.
+[functions."plan-scan-scheduled"]
+  schedule = "23 8-12 * * 0"
+
 # patch OWNWEEK: the Owners' 📅 Friday update — Fridays 7:12 AM Central (the function acts only in the 7 AM Central hour)
 [functions."owner-weekly-scheduled"]
   schedule = "12 12,13 * * 5"
