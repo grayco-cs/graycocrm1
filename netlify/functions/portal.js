@@ -2446,6 +2446,59 @@ async function supplierPoQueue(body, who){
 const NOSEND_NO = /^(portal_publish|sub_contact|announcement|refcredit|refgift)$|^preq_/;
 function noSendOk(it){ const k = s(it && it.kind); return !!k && !NOSEND_NO.test(k) && !mktLib().isMktKind(k); }
 function nsWhen(iso){ try { return new Date(iso).toLocaleString('en-US', { timeZone: 'America/Chicago', month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }); } catch (e) { return s(iso); } }
+/* patch APPRCLEAR (owner 12/9, Owner 2's screen: "I already cleared these this is in nicks"): ONE decision closes an approval for
+   everyone. An item that is no longer waiting is final here (every decision op re-checks status 'waiting' inside the list update,
+   so a second tap, a stale card or a replayed decision never sends twice); its answer says who handled it and when (out.already),
+   and the copies the 24-hour escalation made (the office To-Do "appr_esc_<id>", the gc_appr_notices lines) are closed with it. */
+function apprDecidedInfo(x){
+  if (!x || x.status === 'waiting') return null;
+  const ap = (Array.isArray(x.approvals) ? x.approvals : []).slice(-1)[0] || {};
+  const st = s(x.status);
+  const by = st === 'sent' ? s(x.sentBy) || s(ap.by) : st === 'rejected' ? s(x.rejectedBy) : st === 'recorded' ? s(x.noSendBy) || s(x.recordedBy) || s(ap.by)
+    : st === 'scheduled' ? s(x.scheduledBy) || s(ap.by) : s(ap.by);
+  const at = st === 'sent' ? s(x.sentAt) : st === 'rejected' ? s(x.rejectedAt) : st === 'recorded' ? s(x.noSendAt) || s(x.recordedAt) : st === 'scheduled' ? s(x.scheduledAt) : '';
+  return { status: st, by: by, role: s(ap.role), at: at || s(ap.at) || s(x.updatedAt) };
+}
+function apprAlreadySay(d){
+  if (!d) return '';
+  const what = d.status === 'rejected' ? 'not approved' : d.status === 'recorded' ? 'approved without sending' : d.status === 'scheduled' ? 'approved (goes out at 7:00 AM)' : d.status === 'sending' ? 'being sent' : d.status === 'sent' ? 'approved and sent' : s(d.status);
+  return 'Already handled' + (d.by ? ' by ' + d.by + (d.role && d.role !== 'auto' ? ' (' + d.role + ')' : '') : '') + (d.at ? ' at ' + nsWhen(d.at) : '') + ' — ' + what + '.';
+}
+/* the escalation's copies of decided items: the office To-Do done, the notices marked closed (one write each, only when something is open) */
+async function apprCloseCopies(items){
+  const done = {}; (items || []).forEach(function(x){ const d = apprDecidedInfo(x); if (d) done[s(x.id)] = d; });
+  const ids = Object.keys(done); if (!ids.length) return { tasks: 0, notices: 0 };
+  const now = new Date().toISOString(); let nt = 0, nn = 0;
+  try {
+    const r = await kvListUpdate('gc_office_tasks', function(l){
+      let ch = 0;
+      l.forEach(function(t){ const m = /^appr_esc_(.+)$/.exec(s(t && t.id)); if (!m || !done[m[1]] || t.done || t.completed) return;
+        const d = done[m[1]]; t.done = true; t.doneAt = now; t.doneBy = d.by || 'Approvals'; t.updatedAt = now; t.closedBy = 'approval decided'; t.note = s(t.note) + (s(t.note) ? ' ' : '') + '(' + apprAlreadySay(d) + ')'; ch++; });
+      nt = ch; return ch ? { list: l, check: function(l2){ return l2.every(function(t){ const m = /^appr_esc_(.+)$/.exec(s(t && t.id)); return !m || !done[m[1]] || t.done || t.completed; }); } } : null;
+    });
+    if (!r.ok) nt = 0;
+  } catch (e) { nt = 0; }
+  try {
+    const r2 = await kvListUpdate('gc_appr_notices', function(l){
+      let ch = 0;
+      l.forEach(function(n){ if (!n || n.closed || !done[s(n.itemId)]) return; n.closed = now; n.closedBy = done[s(n.itemId)].by || ''; ch++; });
+      nn = ch; return ch ? { list: l, check: function(l2){ return l2.every(function(n){ return !n || n.closed || !done[s(n.itemId)]; }); } } : null;
+    });
+    if (!r2.ok) nn = 0;
+  } catch (e) { nn = 0; }
+  return { tasks: nt, notices: nn };
+}
+/* after every approval answer: a decided item closes its copies; a decision on an item someone already decided answers who / when */
+const APPR_DECIDE_OPS = { approve: 1, reject: 1, record: 1, sendnow: 1 };
+async function apprAfter(body, a){
+  try {
+    const op = s(body && body.op), out = a && a.out;
+    if (!out || !APPR_DECIDE_OPS[op]) return;
+    const x = out.item && typeof out.item === 'object' ? out.item : null, d = apprDecidedInfo(x);
+    if (!out.ok && d && (a.status === 409 || a.status === 200)) { out.already = d; out.error = apprAlreadySay(d); }
+    if (d && d.status !== 'sending') await apprCloseCopies([x]);
+  } catch (e) {}
+}
 async function approveNoSend(it0, body, me, o){
   if (!noSendOk(it0)) return { status: 400, out: { ok: false, error: 'Nothing is sent when this one is approved — use ✅ Approve.' } };
   const now = o.now, st0 = Array.isArray(it0.steps) ? it0.steps : [], last = o.admin || o.office || st0.indexOf(it0.step) >= st0.length - 1;
@@ -2604,7 +2657,7 @@ async function approvalAction(body, who){
     const nowR = new Date().toISOString();
     const rr = await kvListUpdate(AQ_KEY, function(l){ const x = l.find(function(y){ return s(y.id) === id; }); if (!x || x.status !== 'rejected') return null;
       x.denials = (Array.isArray(x.denials) ? x.denials : []).concat([{ by: x.rejectedBy, email: x.rejectedEmail, at: x.rejectedAt, reason: x.reason }]).slice(-20);
-      x.status = 'waiting'; x.step = (Array.isArray(x.steps) && x.steps[0]) || 'pm'; x.resubmittedAt = nowR; x.resubmittedBy = low(who.email); x.updatedAt = nowR;
+      x.status = 'waiting'; x.step = (Array.isArray(x.steps) && x.steps[0]) || 'pm'; x.resubmittedAt = nowR; if (x.escalated) { x.escalatedBefore = x.escalated; delete x.escalated; } if (x.step === 'admin') x.adminSince = nowR;   /* patch APPRCLEAR: a fresh look starts a fresh 24 h — never "admins didn't answer" at once */ x.resubmittedBy = low(who.email); x.updatedAt = nowR;
       return { list: l, check: function(l2){ const z = l2.find(function(y){ return s(y.id) === id; }); return !!(z && z.resubmittedAt === nowR); }, result: x }; });
     return { status: rr && rr.ok ? 200 : 409, out: { ok: !!(rr && rr.ok), item: rr && rr.result } };
   }
@@ -2637,7 +2690,7 @@ async function approvalAction(body, who){
     const atT = new Date().toISOString(), byT = s(myName) || low(who.email);
     const rt = await kvListUpdate(AQ_KEY, function(l){ const x = l.find(function(y){ return s(y.id) === id; }); if (!x || x.status !== 'waiting') return { list: null, result: x };
       const was = { pm: s(x.pm), pmEmail: s(x.pmEmail), step: s(x.step), steps: Array.isArray(x.steps) ? x.steps.slice() : [] };
-      x.pm = s(pmT.name); x.pmEmail = low(pmT.email); x.steps = stepsFor(x.kind, { name: x.pm, email: x.pmEmail }); x.step = x.steps[0]; if (x.step === 'admin') x.adminSince = atT;
+      x.pm = s(pmT.name); x.pmEmail = low(pmT.email); x.steps = stepsFor(x.kind, { name: x.pm, email: x.pmEmail }); x.step = x.steps[0]; if (x.step === 'admin') x.adminSince = atT; if (x.escalated) { x.escalatedBefore = x.escalated; delete x.escalated; }   /* patch APPRCLEAR: it starts over at the PM */
       x.sentToPm = { name: x.pm, email: x.pmEmail, by: byT, byEmail: low(who.email), role: admin ? 'admin' : 'office', at: atT, was: was };
       x.log = arr(x.log).concat([{ at: atT, by: byT, what: '👷 Sent to ' + x.pm + ' (PM) — waits on them now' }]).slice(-30); x.updatedAt = atT;
       return { list: l, check: function(l2){ const z = l2.find(function(y){ return s(y.id) === id; }); return !!(z && z.sentToPm && z.sentToPm.at === atT); }, result: x }; });
@@ -2914,6 +2967,45 @@ async function escalateDue(opts){
     return { list: l.concat(add).slice(-300), check: function(l2){ return add.every(function(n){ return l2.some(function(m){ return m && m.id === n.id; }); }); } };
   });
   return { ok: true, escalated: fresh.length, ids: fresh.map(function(x){ return s(x.id); }), office: office, admins: admins };
+}
+/* patch APPRCLEAR: the 15-minute approvals run (approval-escalate.js) tidies what a decision left behind — no new timer, nothing sent:
+   1. an escalation's office To-Do ("⏫ Approve: …", id appr_esc_<id>) and its notices close once the item is decided (or gone);
+   2. a "✕ Don't approve" an admin gave in ✅ Approvals (its "↩ Fix and resend" To-Do is open, task._deny) whose reject never
+      reached this list (the page closed / the phone lost signal before it went) is recorded now, as that admin, through the same
+      reject as the button — so the card stops showing as waiting on every other screen. Only an active admin's deny, only within
+      30 days, only when the item was not sent back for another look after it (resubmittedAt) — never a send. */
+async function apprSweep(opts){
+  opts = opts || {};
+  const nowMs = opts.now ? +new Date(opts.now) : Date.now(), out = { ok: true, closed: 0, denies: 0 };
+  const cur = await kvListRead(AQ_KEY); if (!cur) return { ok: false, error: 'approvals list unreadable' };
+  const ot = await kvListRead('gc_office_tasks'); if (!ot) return { ok: false, error: 'office to-do unreadable' };
+  const byId = {}; cur.list.forEach(function(x){ if (x && x.id != null) byId[s(x.id)] = x; });
+  const at = new Date(nowMs).toISOString(), close = [];
+  ot.list.forEach(function(t){
+    const m = /^appr_esc_(.+)$/.exec(s(t && t.id)); if (!m || t.done || t.completed) return;
+    const x = byId[m[1]];
+    if (!x) close.push({ id: m[1], status: 'removed', approvals: [], updatedAt: at });
+    else if (x.status !== 'waiting') close.push(x);
+  });
+  try {   /* notices of decided items that have no To-Do (an admins' notice) */
+    const nv = await kvListRead('gc_appr_notices');
+    if (nv) nv.list.forEach(function(n){ const x = n && !n.closed && byId[s(n.itemId)]; if (x && x.status !== 'waiting' && close.indexOf(x) < 0) close.push(x); });
+  } catch (e) {}
+  if (close.length) { const c = await apprCloseCopies(close); out.closed = c.tasks + c.notices; }
+  /* 2. lost denies */
+  const denies = ot.list.filter(function(t){ const d = t && t._deny; return d && !t.done && !t.completed && s(d.src) === 'queue' && s(d.id) && byId[s(d.id)] && byId[s(d.id)].status === 'waiting'
+    && nowMs - Date.parse(d.at || 0) < 30 * 864e5 && Date.parse(d.at || 0) > Date.parse(byId[s(d.id)].resubmittedAt || byId[s(d.id)].createdAt || 0); });
+  if (denies.length) {
+    let users = []; try { users = arr((await crmData(false)).users); } catch (e) { users = []; }
+    for (const t of denies) {
+      const d = t._deny, by = low(d.by);
+      const u = users.find(function(z){ return z && z.active !== false && (low(z.name) === by || low(z.email) === by) && (/^admin$/i.test(s(z.role)) || low(z.payType) === 'owner'); });
+      if (!u || !/@/.test(s(u.email))) continue;
+      const body = { op: 'reject', id: s(d.id), reason: clip((s(d.reason) ? s(d.reason) + ' ' : '') + '(not approved in ✅ Approvals by ' + s(u.name) + ', ' + nsWhen(d.at) + ')', 500) };
+      try { const a = await approvalAction(body, { email: low(u.email), name: s(u.name), role: 'admin', admin: true }); await apprAfter(body, a); if (a.out && a.out.ok) out.denies++; } catch (e) {}
+    }
+  }
+  return out;
 }
 /* ── patch AUTOAPPROVE (owner 12/2: "Feb 1 let's start doing automatically after 24 hours with no approval by admin or office").
    _lib/autoappr.js holds the rules (start date, hours, the weekday 8 AM–6 PM Central shift, what never goes by itself).
@@ -3732,7 +3824,7 @@ exports.handler = async function (event) {
       catch (e) { return reply(500, headers, { ok: false, error: 'The trade contacts hit a problem: ' + clip(e && e.message || e, 120) }); }
     }
     if (action === 'approval') {
-      try { const a = await approvalAction(body, who); return reply(a.status, headers, a.out); }
+      try { const a = await approvalAction(body, who); await apprAfter(body, a); return reply(a.status, headers, a.out); }
       catch (e) { return reply(500, headers, { ok: false, error: 'The approval hit a problem: ' + clip(e && e.message || e, 120) }); }
     }
     if (action === 'portal-docs') {   /* patch PORTALFIX3: the job's portal documents exactly as the customer sees them (number, section, title,
@@ -3921,7 +4013,7 @@ function welcomeOf(data, p, row){
 exports._a2hs = { linkMailHtml: linkMailHtml };   /* patch A2HS: tests (the home-screen tip in the portal link e-mail) */
 exports._core = { verDocs: verDocs, docVerOf: docVerOf,   /* patch PORTALDOCS */
   starterFirst: starterFirst, pwSentence: pwSentence, withPwLine: withPwLine, firstForPid: firstForPid, seniorPm: async function(){ let d = {}; try { d = await crmData(true); } catch (e) {} return PEOPLE().seniorPm(d.users, d.gc_senior_pm); }, people: PEOPLE, JA: JA, jaAllows: jaAllows, pmByName: async function(name){ const n = s(name); if (!n) return null; let d = {}; try { d = await crmData(true); } catch (e) {} return pmOf(d, { pm: n }); }, officeTodo: officeTodo, taskListOf: taskListOf, kvListUpdate: kvListUpdate, queueApproval: queueApproval, gateScan: gateScan, gateState: gateState, gateGet: gateGet, gateAllows: gateAllows, staffLiveDoc: staffLiveDoc, gateKeyOf: gateKeyOf, gateSet: gateSet, GATE_KEY: GATE_KEY, _gateReset: function(){ GATE_LAST = null; GATE_AT = 0; }, approvalAction: approvalAction, aqMerge: aqMerge, AQ_KEY: AQ_KEY, LINK_PH: LINK_PH, notifyDocs: notifyDocs, notifyAll: notifyAll, noticeItems: noticeItems, sendLink: sendLink, settingsGet: settingsGet, warrantyOf: warrantyOf, buildView: buildView, runReminders: runReminders, stageOf: stageOf, gdocInfo: gdocInfo, ccIdOf: ccIdOf,
-  newToken: newToken, grayCoPhotos: grayCoPhotos, escalateDue: escalateDue, escalatedOrDue: escalatedOrDue, ESC_MS: ESC_MS, PORTAL_ESC_MS: PORTAL_ESC_MS, portalSide: portalSide, approvedReminder: approvedReminder, aqSend: aqSend, replyToFor: replyToFor, invoiceDoc: invoiceDoc, invoicePdf: invoicePdf, invNumber: invNumber, invCustStatus: invCustStatus,
+  newToken: newToken, grayCoPhotos: grayCoPhotos, escalateDue: escalateDue, apprSweep: apprSweep, apprCloseCopies: apprCloseCopies, apprDecidedInfo: apprDecidedInfo, apprAlreadySay: apprAlreadySay, apprAfter: apprAfter, escalatedOrDue: escalatedOrDue, ESC_MS: ESC_MS, PORTAL_ESC_MS: PORTAL_ESC_MS, portalSide: portalSide, approvedReminder: approvedReminder, aqSend: aqSend, replyToFor: replyToFor, invoiceDoc: invoiceDoc, invoicePdf: invoicePdf, invNumber: invNumber, invCustStatus: invCustStatus,
   queueInvoiceMail: queueInvoiceMail, queueNewInvoices: queueNewInvoices, invMailWanted: invMailWanted, news: function(){ return newsLib(); }, STAGES: STAGES, NOT_ACTIVE: NOT_ACTIVE, _reset: function(){ kvCache = null; photoCache.clear(); hits.clear(); GATE_LAST = null; GATE_AT = 0; } };
 Object.assign(exports._core, { docShown: docShown, staffLiveDoc: staffLiveDoc, insDocShown: insDocShown, sizeOnlyReview: sizeOnlyReview, reviewHides: reviewHides });   /* patch PORTALFIX */
 /* patch AUTAI */
