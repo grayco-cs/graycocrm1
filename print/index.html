@@ -38,4 +38,21 @@ footer{text-align:center;color:var(--muted);font-size:12px;padding:10px 16px 30p
 <section id="checks-and-balances-sheet"><div class="im"><img src="thumbs/checks-and-balances-sheet-1.jpg" alt="Checks &amp; Balances sheet — page 1" loading="lazy"></div><div><h2>Checks &amp; Balances sheet</h2><p class="m">Letter 8.5 × 11 in portrait · 1 page · Posted on site from day 1 to closeout</p><p><b>OFFICE</b> <a href="checks-and-balances-sheet.pdf">checks-and-balances-sheet.pdf</a><br>Letter paper · Portrait · Single-sided · 100% / Actual size (no “Fit to page”)</p></div></section>
 </main>
 <footer>Questions about a file: (901) 585-0944 · office@grayco-cs.com</footer>
+<script src="/gc-address.js"></script>
+<script>/* patch ADDRDATE: until the move day these are the 4007 Broadway files; from the move day (the Owner's date in Admin → Company address)
+   the page links the copies with the new address in next/ by itself. tools/addr_switch.py later copies them over these. */
+(function(){
+  function moved(){ try { var A = window._gcCompanyAddress, c = A.config(); return !!(c.switchOn && c.next && c.next !== c.current && A() === c.next && c.next.indexOf("Ferguson") > -1); } catch (e) { return false; } }
+  function go(){
+    if (!moved() || document.documentElement.getAttribute('data-gc-switched') === '1') return;
+    Array.prototype.forEach.call(document.querySelectorAll('a[href$=".pdf"], img[src^="thumbs/"]'), function(e){
+      var k = e.tagName === 'A' ? 'href' : 'src', v = e.getAttribute(k) || '';
+      if (v && !/^(next\/|https?:|\/|\.\.)/.test(v)) e.setAttribute(k, 'next/' + v);
+    });
+    document.documentElement.setAttribute('data-gc-switched', '1');
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', go); else go();
+  setTimeout(go, 2500); setTimeout(go, 8000);
+})();
+</script>
 </body></html>

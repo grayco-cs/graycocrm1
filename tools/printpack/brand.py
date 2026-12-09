@@ -11,12 +11,30 @@ from qr import QR
 HERE = os.path.dirname(os.path.abspath(__file__))
 BUILD = os.path.join(HERE, '_build')
 
+# ---------------------------------------------------------------- the office address (patch ADDRDATE)
+# Owner 12/9: "we do NOT move until the END OF JANUARY 2027". The pack is built twice: print/ (the address of today)
+# and print/next/ (the new address): PRINTPACK_ADDR=now|next picks one; by default the Central-time day decides.
+ADDRS = {'now': ('4007 Broadway Rd', 'Bartlett, TN 38135'), 'next': ('5792 Ferguson Rd', 'Bartlett, TN 38134')}
+MOVE_DAY = os.environ.get('GC_MOVE_DAY', '2027-02-01')
+
+
+def _central_today():
+    import datetime
+    try:
+        from zoneinfo import ZoneInfo
+        return datetime.datetime.now(ZoneInfo('America/Chicago')).date().isoformat()
+    except Exception:
+        return (datetime.datetime.utcnow() - datetime.timedelta(hours=6)).date().isoformat()
+
+
+ADDR = ADDRS[os.environ.get('PRINTPACK_ADDR') or ('next' if _central_today() >= MOVE_DAY else 'now')]
+
 # ---------------------------------------------------------------- facts (sourced)
 CO = {
     'name': 'GrayCo Construction Services',
     'legal': 'GrayCo Construction Services, LLC',
-    'addr1': '5792 Ferguson Rd',  # owner 12/9: "our address is actually 5792" (not 4007 Broadway / 5796)
-    'addr2': 'Bartlett, TN 38134',
+    'addr1': ADDR[0],   # patch ADDRDATE: 4007 Broadway Rd until the move (2027-02-01), then 5792 Ferguson Rd
+    'addr2': ADDR[1],
     'phone': '(901) 585-0944',
     'phone_tel': '+19015850944',
     'emergency': '(901) 692-7255',          # FAQ packet + warranty docs "EMERGENCY"

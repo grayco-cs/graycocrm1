@@ -36,7 +36,7 @@
         phone: '(901) 585-0944',
         email: 'wjohnson@grayco-cs.com',
         website: 'www.grayco-cs.com',
-        address: (typeof window !== 'undefined' && window._gcCompanyAddress ? window._gcCompanyAddress() : '5792 Ferguson Rd, Bartlett, TN 38134'),   // patch ADDR5792 (owner 12/9): the fallback when gc-address.js is not loaded
+        address: (typeof window !== 'undefined' && window._gcCompanyAddress ? window._gcCompanyAddress() : '4007 Broadway Rd, Bartlett, TN 38135'),   // patch ADDRDATE (owner 12/9): the fallback when gc-address.js is not loaded (4007 Broadway until the move, 2027-02-01)
         licTN: '',
         licAR: '',
         licMS: '',
