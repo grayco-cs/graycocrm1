@@ -6,6 +6,8 @@
 //   · the 1st of the month (8 AM Central): 💵 a statement for every customer with an open balance → ✅ Approvals
 //     (PM, then an admin; it goes from billing@ once approved), balances over 60 days → an Office To-Do to call;
 //     📊 each person's own "My data" statement by e-mail
+//   · ⏱ after 5 PM Central: hourly staff still clocked in with no CRM activity for 30 min → clocked out at their last
+//     activity, marked "auto clock-out (left after 5 PM)" (patch STAYIN, _lib/autoclockout.js); a To-Do of their own next morning
 // X10_OFF=1 stops all of it.
 'use strict';
 require('./_lib/pause').install();   /* patch PAUSE: data-entry mode — every outbound send is checked here first */
@@ -124,6 +126,15 @@ async function myDataMonthly(data){
   return sent;
 }
 
+/* ── ⏱ auto clock-out (patch STAYIN, _lib/autoclockout.js) ── */
+function autoClockOut(){
+  const AUTO = require('./_lib/automations.js');
+  return require('./_lib/autoclockout.js').make({ now: now, sb: L().sb, logGet: L().kvGet, logCas: L().kvCas,
+    isOn: function(){ return AUTO.isOn('auto_clockout'); }, held: function(n, sample){ return AUTO.held('auto_clockout', n, sample); },
+    todo: function(task){ const has = function(l){ return l.some(function(x){ return x && s(x.id) === task.id; }); };
+      return C().kvListUpdate('gc_office_tasks', function(l){ return has(l) ? null : { list: l.concat([task]), check: has }; }); } }).run();
+}
+
 async function run(){
   if (s(process.env.X10_OFF) === '1') return { off: true };
   const out = {};
@@ -142,6 +153,10 @@ async function run(){
   try { out.emergcall = (await AUTO.gate('emergency_line')) || await require('./missed-call.js')._test.EC().tick(); } catch (e) { out.emergcallError = s(e && e.message); }
   /* patch PORTALTEXT: customer portal messages → the PM's coded text (~2-minute bundle; held for the quiet hours, out after 7 AM) */
   try { out.portalText = await require('./_lib/portaltext.js').flush(); } catch (e) { out.portalTextError = s(e && e.message); }
+  /* patch STAYIN (owner 12/9): an hourly person still clocked in after 5 PM Central with no CRM activity for N minutes
+     (Payroll → Settings, default 30) is clocked out at their last activity, marked "auto clock-out (left after 5 PM)";
+     a To-Do of their own the next morning. Nothing is texted or e-mailed. ⚡ switch: auto_clockout. */
+  try { out.autoClockOut = await autoClockOut(); } catch (e) { out.autoClockOutError = s(e && e.message); }
   const w = X.wall(now());
   if (w.hm >= '07:00') {
     try { out.daily = await once('daily:' + w.day, async function(){ const d = await getData(); return { fleet: (await AUTO.gate('x10_vehicle')) || await fleetDaily(d), codesWiped: (await AUTO.gate('x10_code_wipe', function(){ return codesWipeCount(d); })) || await codesWipe(d) }; }); } catch (e) { out.dailyError = s(e && e.message); }
@@ -152,7 +167,7 @@ async function run(){
   return out;
 }
 exports.handler = async function(){ const r = await run(); return { statusCode: 200, body: JSON.stringify(r) }; };
-exports._test = { run: run, statementsMonthly: statementsMonthly, fleetDaily: fleetDaily, codesWipe: codesWipe, myDataMonthly: myDataMonthly, statementHtml: statementHtml };
+exports._test = { run: run, autoClockOut: autoClockOut, statementsMonthly: statementsMonthly, fleetDaily: fleetDaily, codesWipe: codesWipe, myDataMonthly: myDataMonthly, statementHtml: statementHtml };
 /* patch LOGOALL (owner 10/23: "should have our logo on it"): every customer / sub / GC e-mail this file sends
    straight to Resend gets the GrayCo shell (centered logo, office line, licenses). Internal @grayco-cs.com mail is untouched. */
 try { require('./_lib/brand.js').installResend(); } catch (e) {}

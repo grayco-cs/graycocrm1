@@ -3622,6 +3622,7 @@ var ROWS = [
   ['bid_watch', 'rec', 'C', 0, 1, 'server', 'Public bid watch', 'Reads public bid listings; makes CRM leads and draft bid-portal jobs.'],   /* BIDWATCHON (owner 11/9: are we scanning all public bid websites) */
   ['bid_portal_drafts', 'rec', 'C', 0, 1, 'server', 'Bid-portal drafts', 'Creates the draft bid-portal jobs that waited for the portal.'],   /* BPDRAFTSON (owner 11/9: yes turn on bid portal drafts) */
   ['x10_code_wipe', 'rec', 'C', 0, 0, 'server', 'Access-code wipe', 'Deletes the stored door / gate codes of closed jobs.'],
+  ['auto_clockout', 'rec', 'C', 0, 1, 'server', 'Auto clock-out after 5 PM', 'An hourly person still clocked in after 5 PM Central with no CRM activity for 30 minutes (Payroll → Settings) is clocked out at their last activity, marked "auto clock-out (left after 5 PM)"; a To-Do of their own the next morning. Never texts or e-mails.'],   /* STAYIN (owner 12/9) */
   ['invoice_autopost', 'rec', 'C', 0, 0, 'page', 'Invoice 1-day auto-post', 'A client draft waiting 24 h is approved by itself → sent (shows in the portal).'],
   ['expense_autopost', 'rec', 'C', 0, 0, 'page', 'Expense 5-day auto-post', 'Matched expenses are posted to the job P&L after 5 days; unmatched ones escalated.'],
   ['progress_autodraw', 'rec', 'C', 0, 0, 'page', 'Progress-slider auto-draw', 'Dragging progress past a draw milestone makes a draw invoice.'],
@@ -5349,8 +5350,9 @@ html.gcl-leads:not(.gcl-classic-ok) #gcx-ldel-bar { display: none !important; }
       it too, so the AI, e-mail and QuickBooks doors answer only staff.
    3. Signed in once on this computer and the internet is down: the CRM opens
       from this computer's copy and says "offline". Never signed in: no entry.
-   4. Idle for 8 hours (gc_idle_hours to change) → signed out — but NEVER while
-      words typed and not saved are on screen (the screen-hold rule).
+   4. __GC_PATCH_STAYIN__ STAYIN (owner 12/9: "Keep employees signed in always field and app"): no idle
+      sign-out. A person is signed out only by Sign out, by an admin (Lock / TERMINATE / Sign out
+      everywhere / off the staff list) or when the sign-in service says the sign-in really ended.
    This block runs before every other script, so nothing can talk to the
    database before it is in place.
    ════════════════════════════════════════════════════════════════════════════ */
@@ -5421,7 +5423,7 @@ function authPost(path, body, token, cap){
 }
 var RENEW_CAP = 6000;   /* EVE1208 cap: the sign-in renewal's hard limit per try */
 
-var refreshing = null, refreshTimer = null;
+var refreshing = null, refreshTimer = null, refuseN = 0;   /* STAYIN: refusals in a row (tried again before signing out) */
 function scheduleRefresh(){
   if (refreshTimer) nCT(refreshTimer);
   if (!S) return;
@@ -5442,7 +5444,7 @@ function refresh(){
       if (r.timeout && S) r = await authPost('token?grant_type=refresh_token', { refresh_token: S.refresh_token }, null, RENEW_CAP);   /* one more try, a fresh request */
       if (!S) return false;
       if (r.ok && r.json.access_token) {
-        S = fromAuth(r.json, S); store(S); pushTokenToClients(); scheduleRefresh();
+        S = fromAuth(r.json, S); store(S); pushTokenToClients(); scheduleRefresh(); refuseN = 0;   /* STAYIN */
         if (needsChange()) { if (!pwBox) showMustChange(null, ''); }   /* patch PWRESET */
         else if (mode !== 'online') setMode('online');
         return true;
@@ -5452,7 +5454,19 @@ function refresh(){
         refreshTimer = nST(function(){ refresh(); }, 60e3);
         return false;
       }
-      /* the sign-in was refused (revoked, banned, password changed) */
+      /* the sign-in was refused. STAYIN: only a refusal that means it really ended (banned, every session revoked —
+         TERMINATE / Lock / Sign out everywhere —, the user gone, the service's own time-box) signs out at once. Anything
+         else (a token another tab or the phone's wake-up already used, an odd answer on the way) is tried again —
+         another tab's newer sign-in is adopted at the top of refresh() — working from this device's copy meanwhile. */
+      var why = low(r.json.error_code || '') + ' ' + low(r.json.code || '') + ' ' + low(r.json.error_description || r.json.msg || r.json.message || r.json.error || '');
+      var ended = /banned|session_not_found|refresh_token_not_found|user_not_found|session_expired|not found|revoked|expired/.test(why);
+      if (!ended && refuseN < 4) {
+        refuseN++;
+        if (mode === 'online') setMode('offline');
+        refreshTimer = nST(function(){ refresh(); }, [3e3, 15e3, 45e3, 120e3][refuseN - 1]);
+        return false;
+      }
+      refuseN = 0;
       lock('Your sign-in has ended. Please sign in again.');
       return false;
     } finally { refreshing = null; }
@@ -6012,10 +6026,12 @@ window.addEventListener('storage', function(e){
 
 /* EVE1208 cap: working from this computer's copy after a renewal that did not answer → renewed again at once when the connection is back
    or the app comes back to the front (events only; the 60 s retry stays as it was) */
-function renewAgain(){ try { if (S && mode === 'offline' && !refreshing && navigator.onLine !== false && document.visibilityState !== 'hidden') { if (refreshTimer) { nCT(refreshTimer); refreshTimer = null; } refresh(); } } catch (e) {} }
+/* STAYIN: also when the sign-in is about to run out (or did) while the device slept — renewed now, not at the next request */
+function renewAgain(){ try { if (S && (mode === 'offline' || S.expires_at * 1000 - now() < 120e3) && !refreshing && navigator.onLine !== false && document.visibilityState !== 'hidden') { if (refreshTimer) { nCT(refreshTimer); refreshTimer = null; } refresh(); } } catch (e) {} }
 window.addEventListener('online', renewAgain);
+window.addEventListener('pageshow', renewAgain);   /* STAYIN: a page restored from the back-forward cache */
 document.addEventListener('visibilitychange', renewAgain);
-/* ── 4. idle sign-out, never over unsaved words ────────────────────────── */
+/* ── 4. use (touch) — STAYIN: kept for RoofScout and the record; it no longer signs anyone out ── */
 var lastWrite = 0;
 function touch(force){
   lastActive = now();
@@ -6035,7 +6051,7 @@ nSI(function(){
   if (!S) return;
   /* work in the RoofScout tab (its own page in a frame) is use too: it records it under the same key */
   try { var la2 = parseInt(localStorage.getItem(ACT), 10); if (la2 > lastActive && la2 <= now()) lastActive = la2; } catch (e) {}
-  if (now() - lastActive > idleMs() && !holdsScreen()) lock('Signed out after ' + Math.round(idleMs() / 3600e3 * 10) / 10 + ' hours without use. Sign in to carry on — nothing was lost.');
+  /* STAYIN: no idle sign-out (was: "Signed out after 8 hours without use" — 30 days for the Marketing Manager) */
 }, 60e3);
 
 /* ── 3. offline badge ──────────────────────────────────────────────────── */
@@ -6505,7 +6521,7 @@ nSI(pwKeep, 400);
 
 function boot(){
   if (!S) { setMode('none'); showGate(''); return; }
-  if (now() - lastActive > idleMs()) { lock('Signed out after ' + Math.round(idleMs() / 3600e3 * 10) / 10 + ' hours without use.'); return; }
+  /* STAYIN: no idle sign-out when the CRM opens (was: "Signed out after 8 hours without use") */
   scheduleRefresh();
   if (S.expires_at * 1000 - now() > 90e3) {
     if (needsChange()) { showMustChange(null, ''); return; }   /* patch PWRESET */
@@ -89776,7 +89792,7 @@ window._gcForceFixSchedule = async function(silent){
           +'<td style="padding:6px 8px;">'+(r.user||'')+'</td>'
           +'<td style="padding:6px 8px;">'+r.date+(r.emergency?' <span data-ts-em="1" title="Emergency call-out (after hours) — paid 1.5×" style="background:#7f1d1d;color:#fff;border-radius:5px;padding:1px 5px;font-size:10px;font-weight:700;">🚨 Emergency 1.5×</span>':'')+'</td>'   /* patch PAYEM */
           +'<td style="padding:6px 8px;">'+(r.clockIn||'—')+(r.actualIn&&r.actualIn!==r.clockIn?' <span style="color:#7f93ad;font-size:10px;">(in '+r.actualIn+')</span>':'')+'</td>'
-          +'<td style="padding:6px 8px;">'+(r.clockOut||'—')+'</td>'
+          +'<td style="padding:6px 8px;">'+(r.clockOut||'—')+(r.autoOut?' <span data-ts-auto="1" title="'+('No CRM activity for '+(r.autoOutIdleMin||30)+' minutes after 5 PM'+(r.autoOutLast?' (last activity '+r.autoOutLast+')':'')+' — clocked out by the CRM. Edit to fix.').replace(/"/g,'&quot;')+'" style="background:#fef3c7;color:#92400e;border:1px solid #f59e0b;border-radius:5px;padding:1px 5px;font-size:10px;font-weight:700;white-space:nowrap;">⏱ auto clock-out (left after 5 PM)'+(r.manual?' · edited':'')+'</span>':'')+'</td>'   /* patch STAYIN */
           +'<td style="padding:6px 8px;text-align:right;">'+h.toFixed(2)+(r.code==='training'?' <span title="Growth training / class (optional, after hours): paid at the class rate, counts toward overtime" style="background:#3b2f0b;color:#fde68a;border-radius:6px;padding:1px 5px;font-size:10px;">🎯 $'+_clRate()+'/h</span>':r.code==='reqclass'?' <span title="A required class: paid at the class rate, counts toward overtime" style="background:#0b3b2a;color:#bbf7d0;border-radius:6px;padding:1px 5px;font-size:10px;">📘 class $'+_clRate()+'/h</span>':r.code==='crmtrain'?' <span title="CRM training for their current job: paid at the regular rate, counts toward overtime" style="background:#0b3b2a;color:#bbf7d0;border-radius:6px;padding:1px 5px;font-size:10px;">📘 paid training</span>':'')+'</td>'
           +(editable?('<td style="padding:6px 8px;text-align:right;white-space:nowrap;">'
              +'<button class="_tsEm" data-id="'+r.id+'" title="Mark / unmark as an emergency call-out (after hours) — paid 1.5×" style="background:'+(r.emergency?'#7f1d1d':'#26466b')+';color:#fff;border:none;border-radius:5px;padding:4px 8px;cursor:pointer;font-size:11px;margin-right:4px;">🚨</button>'   /* patch PAYEM */
@@ -92399,6 +92415,7 @@ async function renderSettings(body){
       +row('companyName','Company name on stubs',s.companyName,'')
       +row('companyAddr','Company address on stubs',s.companyAddr,'')
       +row('ein','EIN',s.ein,'Shown on pay stubs')
+      +row('autoOutIdleMin','Auto clock-out: minutes idle after 5 PM',(s.autoOutIdleMin>0?s.autoOutIdleMin:30),'Hourly staff still clocked in after 5 PM Central with no CRM activity this many minutes are clocked out at their last activity (marked auto clock-out; 10–240, default 30)')   /* patch STAYIN */
       +(function(){ var sc=window._gcPayScheduleFrom(s), cur=sc.weekStartDay+'|'+sc.payLagDays;   /* patch PAYWEEK: one company pay schedule */
           var opts=[['4|2','Work week Thursday–Wednesday, paid that Friday (default)'],['1|5','Work week Monday–Sunday, paid the Friday after']];
           if(!opts.some(function(o){ return o[0]===cur; })) opts.push([cur, sc.label]);
