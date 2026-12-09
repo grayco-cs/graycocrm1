@@ -57,6 +57,9 @@ async function fromEmail(mail, deps){
   const now = new Date().toISOString();
   const rec = Object.assign({ id: orderId(mail), at: now, subject: s(mail.subject).slice(0, 200), from: s(mail.from && mail.from.email).slice(0, 120), pid: m.pid, matchedBy: m.by,
     status: m.pid ? 'matched' : 'unmatched', text: s(mail.text).slice(0, 4000) }, o);
+  /* patch SUPPLIERS: the supplier account it is from (🏪 Supplier accounts — order ↔ invoice ↔ ticket) */
+  try { const SUP = require('./suppliers.js'); let ac = {}; try { ac = C.kvRead ? ((await C.kvRead(['gc_supplier_accounts'])) || {}).gc_supplier_accounts || {} : {}; } catch (e) { ac = {}; }
+    const t = SUP.tag(mail, { accounts: SUP.accounts(ac), kind: 'order', at: now }); if (t) rec.sup = t; } catch (e) {}
   const has = function(l){ return l.some(function(x){ return s(x.id) === rec.id; }); };
   const w = await C.kvListUpdate(KEY, function(l){ return has(l) ? null : { list: l.concat([rec]).slice(-1500), check: has }; });
   if (!w.ok) throw new Error('could not save the order (' + (w.error || 'busy') + ')');
