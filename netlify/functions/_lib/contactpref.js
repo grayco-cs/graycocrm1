@@ -63,9 +63,10 @@ const _D = {
 /* ── the index: who is off ── */
 let cache = { at: 0, idx: null };
 function index(v){
-  const idx = { email: {}, phone: {} };
+  const idx = { email: {}, phone: {}, reach: {} };
   Object.keys(obj(v.people)).forEach(function(k){
     const p = obj(v.people[k]), who = { key: k, name: s(p.name) || 'this person', kind: s(p.kind) };
+    if (p.reach && typeof p.reach === 'object') idx.reach[k] = { ch: arr(p.reach.ch).filter(function(c){ return c === 'text' || c === 'email' || c === 'portal'; }), by: s(p.reach.by), byName: s(p.reach.byName), at: s(p.reach.at), phones: arr(p.phones), emails: arr(p.emails) };   /* patch CUSTREACH: "how they want to hear from us" */
     if (obj(p.email).off === true) arr(p.emails).forEach(function(e){ const a = low(e); if (okEmail(a) && !STAFF.test(a)) idx.email[a] = who; });
     if (obj(p.text).off === true) arr(p.phones).forEach(function(x){ const d = ph10(x); if (d) idx.phone[d] = who; });
   });
@@ -74,7 +75,7 @@ function index(v){
 async function load(force){
   if (!force && cache.idx && _D.now() - cache.at < CACHE_MS) return cache.idx;
   try { const r = await _D.read(); cache = { at: _D.now(), idx: index(r.v) }; }
-  catch (e) { try { console.log('[contactpref] the no-e-mail / no-text list could not be read — sends go as usual'); } catch (e2) {} cache = { at: _D.now(), idx: { email: {}, phone: {} } }; }
+  catch (e) { try { console.log('[contactpref] the no-e-mail / no-text list could not be read — sends go as usual'); } catch (e2) {} cache = { at: _D.now(), idx: { email: {}, phone: {}, reach: {} } }; }
   return cache.idx;
 }
 function reset(){ cache = { at: 0, idx: null }; }
@@ -183,10 +184,13 @@ async function update(fn){
   throw new Error('Someone else changed the list at the same moment — try again.');
 }
 function pkey(kind, id){ return (/^(customer|lead|contact|job)$/.test(s(kind)) ? s(kind) : 'customer') + ':' + s(id).replace(/[^A-Za-z0-9_:.@-]+/g, '_').slice(0, 120); }
-/* o: { kind, id, name, emails[], phones[], what: 'email'|'text', off: bool } */
+/* o: { kind, id, name, emails[], phones[], what: 'email'|'text', off: bool }
+   patch CUSTREACH: or { …, what: 'reach', ch: [] (not set) | ['portal'] | ['text'] | ['email'] | ['text','email'] } — "how they want to hear from us"
+   ([] = Portal, the default). Same entry, same history (who / when), same compare-and-set. */
 async function set(o, who){
   o = o || {};
   if (!s(o.id)) return { ok: false, error: 'Which person?' };
+  if (o.what === 'reach') return setReach(o, who);
   if (o.what !== 'email' && o.what !== 'text') return { ok: false, error: 'E-mail or texts?' };
   if (typeof o.off !== 'boolean') return { ok: false, error: 'On or off?' };
   const k = pkey(o.kind, o.id), at = new Date(_D.now()).toISOString(), by = low(who && who.email), byName = s(who && who.name);
@@ -202,6 +206,22 @@ async function set(o, who){
   });
   return { ok: true, key: k, person: v.people[k] };
 }
+async function setReach(o, who){
+  if (!Array.isArray(o.ch) || o.ch.some(function(c){ return c !== 'text' && c !== 'email' && c !== 'portal'; })) return { ok: false, error: 'Portal, Text, E-mail, or Text + E-mail?' };
+  let ch = ['text', 'email'].filter(function(c){ return o.ch.indexOf(c) >= 0; });
+  if (!ch.length && o.ch.indexOf('portal') >= 0) ch = ['portal'];   /* Portal chosen ([] = not set: Portal, the default) */
+  const k = pkey(o.kind, o.id), at = new Date(_D.now()).toISOString(), by = low(who && who.email), byName = s(who && who.name);
+  const emails = addrs(o.emails).filter(function(a){ return !STAFF.test(a); }).slice(0, 10), phones = arr(o.phones).map(ph10).filter(Boolean).slice(0, 10);
+  const v = await update(function(v){
+    const p = obj(v.people[k]);
+    p.kind = s(o.kind) || 'customer'; p.id = s(o.id); p.name = s(o.name).slice(0, 120) || s(p.name);
+    p.emails = Array.from(new Set(arr(p.emails).concat(emails))); p.phones = Array.from(new Set(arr(p.phones).concat(phones)));
+    p.reach = { ch: ch, by: by, byName: byName, at: at };
+    p.history = arr(p.history).concat([{ what: 'reach', ch: ch, by: by, byName: byName, at: at }]).slice(-200);
+    v.people[k] = p; return v;
+  });
+  return { ok: true, key: k, person: v.people[k] };
+}
 async function list(){ const r = await _D.read(); return obj(obj(r.v).people); }
 
-module.exports = { KEY, load, reset, check, guard, checkItem, gate, allow, allowed, set, list, pkey, sayOff, contactOffAnswer, index, _D };
+module.exports = { KEY, load, reset, check, guard, checkItem, gate, allow, allowed, set, setReach, list, pkey, sayOff, contactOffAnswer, index, _D };

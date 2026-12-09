@@ -474,18 +474,28 @@ async function needsRun(t){
     const r0 = Object.assign({}, obj(rem[pid])), batch = rOldest || oldest;
     if (r0.batch !== batch) { r0.batch = batch; delete r0.s1; delete r0.s2; delete r0.approved; delete r0.todo; }
     const m = needsMail(p, rOpen.map(function(x){ return { label: s(x.label) || NEED_KINDS[x.kind], note: s(x.note) }; }));
-    if (rOpen.length && rAgeD >= 3 && !r0.s1 && okEmail(email)) {
+    /* patch CUSTREACH: active on the portal → a portal post + push; else their setting; none set → a short text (a nudge) */
+    let rr = null; if (rOpen.length && rAgeD >= 3) { try { rr = await require('./custreach.js').routeFor(data, p, 'we_need', { email: okEmail(email) ? email : '' }); } catch (e) { rr = null; } }
+    const alt = !!(rr && /^(portal|text|both)$/.test(rr.route));
+    const rItems = rOpen.map(function(x){ return s(x.label) || NEED_KINDS[x.kind]; }).filter(Boolean);
+    if (rOpen.length && rAgeD >= 3 && !r0.s1 && (okEmail(email) || alt)) {
       const ok = await C.queueApproval({ id: 'appr_cneeds_' + pid + '_' + batch.slice(0, 10), kind: 'cneeds_remind', title: '📎 Reminder to ' + (s(p.client) || email) + ': ' + rOpen.length + ' insurance item' + (rOpen.length === 1 ? '' : 's') + ' we still need',
-        pid: pid, jobName: s(p.name), pm: pmU, to: email, channel: 'email', subject: m.subject, html: m.html, meta: { cneeds: true, pid: pid, batch: batch, sourceAt: rOldest, note: 'The first reminder for the “We need from you” items. Approve it once: the day-7 reminder then goes by itself (same text, the items still open).' } });
+        pid: pid, jobName: s(p.name), pm: pmU, to: email, channel: 'email', subject: m.subject, html: m.html, meta: { cneeds: true, pid: pid, batch: batch, sourceAt: rOldest, items: rItems, note: 'The first reminder for the “We need from you” items. Approve it once: the day-7 reminder then goes by itself (same text, the items still open).' } });
       if (ok) { r0.s1 = nowIso(); out.queued++; }
     }
-    if (rOpen.length && rAgeD >= 7 && r0.approved && !r0.s2 && okEmail(email)) {
+    if (rOpen.length && rAgeD >= 7 && r0.approved && !r0.s2 && alt && rr.route !== 'both') {   /* patch CUSTREACH: day 7 by the portal / a text */
+      const CRL = require('./custreach.js'), wd = CRL.words('we_need', { job: s(p.name), items: rItems });
+      const rr2 = await GL().auto('cneeds_remind', () => GL().withSource(rOldest, () => CRL.deliver(rr, { pid: pid, kind: 'we_need', id: 'cneeds_' + pid + '_' + batch.slice(0, 10) + '_7', post: wd.post, text: wd.text }), 'request'), { pid: pid, jobName: s(p.name), sourceAt: rOldest });
+      if (rr2 && rr2.ok) { r0.s2 = nowIso(); out.sent++; }
+    }
+    if (rOpen.length && rAgeD >= 7 && r0.approved && !r0.s2 && okEmail(email) && !(alt && rr.route !== 'both')) {
       let html = m.html;
       try { const tok = await C.createFor(pid, 'needs reminder'); html = html.split('{{PORTAL_LINK}}').join(esc(C.linkFor(null, tok))); } catch (e) { html = html.split('{{PORTAL_LINK}}').join(esc(portalBase() + '/')); }
       try { html = await require('./brand.js').shellFor(html, { email: pmU && pmU.email, name: pmU && pmU.name }); } catch (e) {}
       let subj = m.subject; try { subj = C.withJob(subj, p); } catch (e) {}
-      const rr = await GL().auto('cneeds_remind', () => GL().withSource(rOldest, () => resend({ from: 'GrayCo Construction Services Portal <portal@grayco-cs.com>', reply_to: C.replyToFor ? C.replyToFor(pmU && pmU.email, 'portal') : replyTo(), to: [email], subject: subj, html: html, headers: { 'X-GrayCo-CRM': 'customer-needs-reminder' } }), 'request'), { pid: pid, jobName: s(p.name), sourceAt: rOldest });   /* patch GOLIVE2 JANUARY: a card in January */
-      if (rr.ok) { r0.s2 = nowIso(); out.sent++; }
+      const rr7 = await GL().auto('cneeds_remind', () => GL().withSource(rOldest, () => resend({ from: 'GrayCo Construction Services Portal <portal@grayco-cs.com>', reply_to: C.replyToFor ? C.replyToFor(pmU && pmU.email, 'portal') : replyTo(), to: [email], subject: subj, html: html, headers: { 'X-GrayCo-CRM': 'customer-needs-reminder' } }), 'request'), { pid: pid, jobName: s(p.name), sourceAt: rOldest });   /* patch GOLIVE2 JANUARY: a card in January */
+      if (rr && rr.route === 'both') { try { const CRL = require('./custreach.js'); await GL().auto('cneeds_remind', () => GL().withSource(rOldest, () => CRL.deliver(Object.assign({}, rr, { route: 'text' }), { pid: pid, kind: 'we_need', text: CRL.words('we_need', { job: s(p.name), items: rItems }).text }), 'request'), { pid: pid, jobName: s(p.name), sourceAt: rOldest }); } catch (e) {} }   /* patch CUSTREACH: Text + E-mail */
+      if (rr7.ok) { r0.s2 = nowIso(); out.sent++; }
     }
     if (ageD >= 7 && !r0.todo) {
       const ok = await todoAdd({ id: 'CNEEDS_' + pid, kind: 'cust_needs', pid: pid, assignees: pmU && pmU.name ? [pmU.name] : [], prio: 'normal',

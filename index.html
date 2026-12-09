@@ -148809,6 +148809,7 @@ function hub(pid, back){
     /* customer */
     h += '<section class="gcsub-card"><div class="gcsub-row2"><b>Customer — ' + esc(p.client || '—') + '</b><button type="button" class="gcsub-btn g" data-act="cust-msgs">💬 Messages' + (u.customer ? ' <span class="gcsub-badge">' + u.customer + '</span>' : '') + '</button></div>';
     h += contactBtns(p.client, p.clientPhone || p.phone, p.clientEmail || p.email);
+    try { if (window._gcCustReach) h += window._gcCustReach.jobSlot(p); } catch (e) {}   /* patch CUSTREACH: how they want to hear from us */
     if (loginInfo) {
       h += '<div class="gcsub-note" data-act="login-card">' + (loginInfo.loginWorks ? 'Login: <b>' + esc(loginInfo.email || loginInfo.phone) + '</b>' + (loginInfo.email && loginInfo.phone ? ' or <b>' + esc(loginInfo.phone) + '</b>' : '') + ' · starter password = first name · changed: <b>' + (loginInfo.changed ? 'yes' : 'no') + '</b>' : '⚠ ' + esc(loginInfo.why)) + '</div>';
       h += '<div class="gcsub-cta">' + (loginInfo.loginWorks ? '<button type="button" class="gcsub-btn" data-act="welcome">📨 Welcome note (link + login)</button>' : '') + (ST.admin && loginInfo.changed ? '<button type="button" class="gcsub-btn" data-act="reset-pw">Reset to first name</button>' : '') + '</div>';
@@ -285996,7 +285997,7 @@ function pkey(kind, id){ return (/^(customer|lead|contact|job)$/.test(s(kind)) ?
 function load(force){
   if (CP.busy) return CP.busy;
   if (CP.loaded && !force) return Promise.resolve(CP);
-  CP.busy = api('contact-pref').then(function(j){ CP.people = j.people || {}; CP.canEdit = !!j.canEdit; CP.loaded = true; CP.busy = null; paintAll(); return CP; }, function(){ CP.loaded = true; CP.busy = null; return CP; });
+  CP.busy = api('contact-pref').then(function(j){ CP.people = j.people || {}; CP.canEdit = !!j.canEdit; CP.canReach = !!j.canReach; /* patch CUSTREACH */ CP.loaded = true; CP.busy = null; paintAll(); return CP; }, function(){ CP.loaded = true; CP.busy = null; return CP; });
   return CP.busy;
 }
 /* what is off for this person: their own entry, or any entry with the same e-mail / phone */
@@ -286020,10 +286021,11 @@ function inner(o){
     var last = (own.history || []).filter(function(x){ return x && (x.what === 'email' || x.what === 'text'); }).slice(-1)[0];
     if (last) h += '<span class="w" data-gccp-last>' + esc((last.what === 'email' ? 'E-mail' : 'Texts') + ' turned ' + (last.off ? 'off' : 'back on') + ' by ' + s(last.byName || last.by) + ' · ' + when(last.at)) + '</span>';
   }
+  if (W._gcCustReach) { try { h += W._gcCustReach.html(o, CP, when); } catch (e) {} }   /* patch CUSTREACH: how they want to hear from us */
   return h;
 }
-function attrs(o){ return ['kind', 'id', 'name', 'email', 'phone'].map(function(k){ return ' data-gccp-' + k + '="' + esc(o[k] || '') + '"'; }).join(''); }
-function ctx(el){ var o = {}; ['kind', 'id', 'name', 'email', 'phone'].forEach(function(k){ o[k] = el.getAttribute('data-gccp-' + k) || ''; }); return o; }
+function attrs(o){ return ['kind', 'id', 'name', 'email', 'phone', 'pid'].map(function(k){ return ' data-gccp-' + k + '="' + esc(o[k] || '') + '"'; }).join(''); }
+function ctx(el){ var o = {}; ['kind', 'id', 'name', 'email', 'phone', 'pid'].forEach(function(k){ o[k] = el.getAttribute('data-gccp-' + k) || ''; }); return o; }
 function slot(o){
   css(); o = o || {}; if (!s(o.id)) return '';
   if (!CP.loaded) load();
@@ -293295,4 +293297,100 @@ W._gcMatchOkUI = { open: open, close: close, draw: draw, paint: paint, questions
   state: function(){ return { S: S, UI: UI }; }, canUse: canUse, count: count };
 try { console.log('[GC] ✅ Match & approve — one certain-match rule, the office answers the rest (patch MATCHOK)'); } catch (e) {}
 })(typeof window !== 'undefined' ? window : globalThis, typeof document !== 'undefined' ? document : null);
+</script>
+<script id="gc-patch-custreach">
+/* patch CUSTREACH (owner 12/9) — "📣 How they want to hear from us" + "Goes by" on ✅ Approvals. Server: _lib/custreach.js. */
+(function(W, D){
+'use strict';
+if (!W || !D || W.__GC_CUSTREACH__) return; W.__GC_CUSTREACH__ = true;
+function s(v){ return v == null ? '' : String(v).trim(); }
+function low(v){ return s(v).toLowerCase(); }
+function arr(v){ return Array.isArray(v) ? v : []; }
+function esc(v){ return String(v == null ? '' : v).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function norm(ch){ ch = arr(ch).map(low); var c = ['text', 'email'].filter(function(x){ return ch.indexOf(x) >= 0; }); return c.length ? c : (ch.indexOf('portal') >= 0 ? ['portal'] : []); }
+function label(ch){ ch = norm(ch); return !ch.length ? 'Portal (default)' : ch[0] === 'portal' ? 'Portal' : ch.length === 2 ? 'Text + E-mail' : ch[0] === 'text' ? 'Text' : 'E-mail'; }
+var OPTS = [['', 'Portal (default — not set)'], ['portal', 'Portal'], ['text', 'Text'], ['email', 'E-mail'], ['text,email', 'Text + E-mail']];
+function pkey(kind, id){ return (/^(customer|lead|contact|job)$/.test(s(kind)) ? s(kind) : 'customer') + ':' + s(id).replace(/[^A-Za-z0-9_:.@-]+/g, '_').slice(0, 120); }
+var CSS = '.gccr{display:flex;flex-wrap:wrap;gap:6px;align-items:center;flex-basis:100%;margin-top:2px;padding:6px 8px;border:1px solid #bbf7d0;background:#f0fdf4;border-radius:10px;box-sizing:border-box;max-width:100%;color:#14532d}'
+  + '.gccr b{font-weight:800}.gccr label{border-color:#86efac!important}.gccr .w{color:#3f6212!important}'
+  + '.gccr-chip{display:inline-block;font:700 11.5px/1.3 Inter,-apple-system,Arial,sans-serif;border-radius:999px;padding:2px 8px;border:1px solid #99f6e4;background:#f0fdfa;color:#115e59}'
+  + '.gccr-chip[data-gccr-route="text"],.gccr-chip[data-gccr-route="both"]{border-color:#fde68a;background:#fffbeb;color:#92400e}.gccr-chip[data-gccr-route="email"]{border-color:#e2e8f0;background:#f8fafc;color:#334155}';
+function css(){ if (D.getElementById('gccr-css')) return; var st = D.createElement('style'); st.id = 'gccr-css'; st.textContent = CSS; (D.head || D.documentElement).appendChild(st); }
+
+/* the setting inside the 🔕 slot (patch OWNERDEC C calls this from its inner()) */
+function html(o, CP, when){
+  o = o || {}; if (!/^(customer|job|lead)$/.test(s(o.kind)) || !s(o.id)) return '';
+  css();
+  var own = (CP && CP.people && CP.people[pkey(o.kind, o.id)]) || {}, rc = own.reach || null, ch = norm(rc && rc.ch);
+  var h = '<div class="gccr" data-gccr><span>📣 How they want to hear from us: <b data-gccr-now>' + esc(label(ch)) + '</b></span>';
+  if (CP && (CP.canReach || CP.canEdit)) {
+    var cur = ch.join(',');
+    h += '<select data-gccr-sel aria-label="How they want to hear from us" style="min-height:28px;border:1px solid #86efac;border-radius:8px;background:#fff;color:#14532d;font:12px Inter,Arial,sans-serif;max-width:100%">'
+      + OPTS.map(function(x){ return '<option value="' + x[0] + '"' + (x[0] === cur ? ' selected' : '') + '>' + esc(x[1]) + '</option>'; }).join('') + '</select>';
+  }
+  h += '<span class="w">Portal (or not set and active on the portal: signed in within 30 days, or app notifications on) → portal post + app push only, except the final past-due notice. Not set and not active → e-mail for invoices, a text for short nudges.</span>';
+  if (rc && (rc.byName || rc.by)) h += '<span class="w" data-gccr-last>Changed by ' + esc(s(rc.byName || rc.by)) + (rc.at ? ' · ' + esc(typeof when === 'function' ? when(rc.at) : rc.at) : '') + '</span>';
+  return h + '</div>';
+}
+/* the job's 👷 Subs & portal → Customer card */
+function crmData(){ return W._crm || {}; }
+function jobSlot(p){
+  if (!p || !W._gcContactPref) return '';
+  var nm = low(p.client || p.customer || p.clientName);
+  var c = arr(crmData().customers).filter(function(x){ return x && x.deleted !== true && ((s(x.id) && s(x.id) === s(p.customerId)) || (nm && low(x.name || x.company) === nm)); })[0] || null;
+  var kind = c || s(p.client) ? 'customer' : 'job', id = c ? s(c.id || c.name || c.company) : (s(p.client) || s(p.id));
+  return W._gcContactPref.slot({ kind: kind, id: id, name: s(p.client) || (c && s(c.name)), email: s(p.clientEmail || p.customerEmail || p.email || (c && c.email)), phone: s(p.clientPhone || p.customerPhone || p.phone || (c && c.phone)), pid: s(p.id) });
+}
+function token(){
+  var A = W.__GC_AUTH__;
+  if (!A || typeof A.fresh !== 'function') return Promise.reject(new Error('Sign in to the CRM first.'));
+  return Promise.resolve(A.fresh()).then(function(x){ if (!x || !x.access_token) throw new Error('Sign in to the CRM first.'); return x.access_token; });
+}
+function post(body){
+  return token().then(function(t){ return W.fetch('/.netlify/functions/contact-pref', { method: 'POST', cache: 'no-store', headers: { Authorization: 'Bearer ' + t, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); })
+    .then(function(r){ return r.text().then(function(x){ var j = {}; try { j = JSON.parse(x); } catch (e) { j = { error: 'The server answered ' + r.status + '.' }; } if (!r.ok || j.ok === false) throw new Error(j.error || ('The server answered ' + r.status + '.')); return j; }); });
+}
+D.addEventListener('change', function(ev){
+  var t = ev.target; if (!t || !t.getAttribute || !t.hasAttribute('data-gccr-sel')) return;
+  var box = t.closest('[data-gccp]'), wrap = t.closest('[data-gccr]'); if (!box || !wrap) return;
+  var a = function(k){ return box.getAttribute('data-gccp-' + k) || ''; };
+  var was = t.getAttribute('data-gccr-was'); if (was == null) { var so = t.querySelector('option[selected]'); was = so ? so.value : ''; }
+  var ch = s(t.value) ? s(t.value).split(',') : [];
+  t.disabled = true;
+  var now = wrap.querySelector('[data-gccr-now]'); if (now) now.textContent = label(ch) + ' — saving…';
+  post({ kind: a('kind'), id: a('id'), name: a('name'), emails: a('email') ? [a('email')] : [], phones: a('phone') ? [a('phone')] : [], pid: a('pid'), what: 'reach', ch: ch }).then(function(j){
+    var CP = W._gcContactPref && W._gcContactPref._cp; if (CP && j.key) CP.people[j.key] = j.person;
+    if (W._gcContactPref) W._gcContactPref.paint();
+  }, function(e){
+    t.disabled = false; t.value = was;   /* back as it was */
+    if (now) now.textContent = 'Not saved — ' + e.message;
+  });
+}, true);
+
+/* ✅ Approvals: "📣 Goes by: …" on every card the server shaped (meta.reach) */
+function rawOf(r){
+  if (r && r.__raw) return r.__raw;
+  if (!r || (r.src && r.src !== 'queue')) return null;
+  try { var c = W._gcCustApprovals ? W._gcCustApprovals() : null; return arr(c && c.all).filter(function(x){ return x && s(x.id) === s(r.id); })[0] || null; } catch (e) { return null; }
+}
+function chip(x){
+  var rc = x && x.meta && x.meta.reach; if (!rc || !s(rc.label)) return '';
+  css();
+  return '<span class="gccr-chip" data-gccr-route="' + esc(s(rc.route)) + '" title="' + esc(s(rc.why)) + '">📣 Goes by: ' + esc(s(rc.label)) + '</span>';
+}
+function wrapChip(){
+  var orig = W._gcApprovalChip;
+  if (typeof orig !== 'function' || orig.__gccr) return !!(orig && orig.__gccr);
+  var g = function(r){
+    var h = orig.apply(this, arguments);
+    try { var c = chip(rawOf(r)); if (c) h = /<\/div>\s*$/.test(s(h)) ? s(h).replace(/<\/div>\s*$/, c + '</div>') : s(h) + '<div class="gcao-line">' + c + '</div>'; } catch (e) {}
+    return h;
+  };
+  g.__gccr = true; W._gcApprovalChip = g; return true;
+}
+if (!wrapChip()) W._gcApprovalChip = function(r){ var c = ''; try { c = chip(rawOf(r)); } catch (e) {} return c ? '<div class="gcao-line">' + c + '</div>' : ''; };
+
+W._gcCustReach = { html: html, jobSlot: jobSlot, label: label, chip: chip, rawOf: rawOf };
+try { console.log('[GC] 📣 how customers hear from us + "Goes by" on Approvals (patch CUSTREACH)'); } catch (e) {}
+})(typeof window !== 'undefined' ? window : null, typeof document !== 'undefined' ? document : null);
 </script>

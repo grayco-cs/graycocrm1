@@ -87,6 +87,8 @@ await t('1 the invite says the starter password plainly (owner 11/02): the porta
   const PM = { authorization: 'Bearer good-pm' };
   const SENT = 'Your password is your first name: Sample (you can change it after you sign in).';
   { const pj = W.get('projects'); pj[0].created = new Date(Date.now()).toISOString().slice(0, 10); pj[0].createdAt = new Date(Date.now()).toISOString(); W.put('projects', pj); W.resetCaches(); }   /* a NEW job gets the invite */
+  /* patch CUSTREACH (owner 12/9): the invite goes only to a customer who has never signed in — this world signed in above, so forget that here */
+  (W.TABLES.gc_portal || []).forEach(r => { delete r.last_viewed_at; }); Object.keys(W.KV).filter(k => /^gc_portal_app__/.test(k)).forEach(k => { delete W.KV[k]; });
   /* patch AUTOPANEL (live main): the AUTOMATIC new-job invite is the ⚡ switch portal_invite_email (default OFF) — held while OFF;
      a person's deliberate send (approving the invite on ✅ Approvals) is never held by it */
   let AUTO = null; try { AUTO = require(W.FNDIR + '/_lib/automations.js'); } catch (e) { AUTO = null; }

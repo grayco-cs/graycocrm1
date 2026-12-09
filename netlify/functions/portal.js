@@ -110,7 +110,8 @@ const crypto = require('crypto');
 const JA = require('./_lib/job-auto.js');   /* patch JA: the job's automations (project.auto) */
 function AM(){ return require('./_lib/apmail.js'); }   /* patch APEMAILS: money mail TO accounts payable, the client in CC */
 function CQ(){ return require('./_lib/custquiet.js'); }   /* patch CUSTQUIET: customer quiet hours 7 PM–7 AM Central */
-function GL(){ return require('./_lib/golive.js'); }   /* patch GOLIVE2: the go-live cutoff — nothing dated before it is e-mailed / texted */
+function GL(){ return require('./_lib/golive.js'); }
+function CR(){ return require('./_lib/custreach.js'); }   /* patch CUSTREACH: how the customer hears from us — portal (active), text or e-mail */   /* patch GOLIVE2: the go-live cutoff — nothing dated before it is e-mailed / texted */
 function VP(){ return require('./_lib/visitportal.js'); }   /* patch VISITPORTAL: the first visit (the job's lead, every CompanyCam project, 🔒 staff only) */
 /* patch CUSTQUIET: an approved item that goes to a customer / sub / GC waits for 7 AM in the window; a staff-only one does not */
 const CQ_STAFF_KINDS = { announcement: 1, preq_change: 1, preq_project: 1 };   /* patch PORTALREQ: a portal request's own card is staff-only (its reply / decline note is held) */
@@ -1979,7 +1980,10 @@ async function queueInvoiceMail(invId, who, opts){
     return { status: 200, out: { ok: true, id: qid, already: true } };
   const view = await buildView(data, p);
   const to = s(view.customer.email) || AM().firstTo(data, p, '');   /* patch APEMAILS: or the account's accounts payable */
-  if (!/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(to)) return { status: 200, out: { ok: false, noEmail: true, error: 'No customer e-mail on this job.' } };
+  if (!/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(to)) {   /* patch CUSTREACH: no e-mail is fine when it goes to the portal (active) or by text */
+    let rr = null; try { rr = await CR().routeFor(data, p, 'invoice'); } catch (e) { rr = null; }
+    if (!rr || !/^(portal|text)$/.test(rr.route)) return { status: 200, out: { ok: false, noEmail: true, error: 'No customer e-mail on this job.' } };
+  }
   const doc = invoiceDoc(data, p, r);
   const title = 'Invoice #' + doc.number + ' ' + usd(doc.total) + ' to ' + (doc.client || to);
   const q = await queueApproval({ id: qid, kind: 'invoice', pid: s(p.id), jobName: p.name, pm: pmOf(data, p), to: to, title: title,
@@ -2100,7 +2104,22 @@ async function queueApproval(o){
     const off = jp ? JA.blockedKind(jp, o.kind, jaAdmin(d)) : '';
     if (off) { try { console.log('[portal] not queued, ' + off + ' is off for job ' + s(o.pid) + ': ' + s(o.kind)); } catch (e) {} return true; }
   }
-  if (o && AM().isMoneyKind(o.kind) && o.channel !== 'sms' && (o.pid || (o.meta && o.meta.customer))) {   /* patch APEMAILS */
+  /* patch CUSTREACH: a customer card (invoice, final invoice / reminder, past-due, we-need, thank-you, portal invite) goes the way
+     the customer is reached — active on the portal → a portal post + app push; else their setting (text / e-mail / both). The card
+     says which (meta.reach.label). An invite to someone who already signs in to the portal is not queued at all. */
+  let reachR = null, reachW = null;
+  if (o && o.pid && CR().CARD_KIND[s(o.kind)] && !(o.meta && o.meta.reach)) {
+    try {
+      const d = await crmData(false), jp = findProject(d, o.pid), m0 = o.meta || {}, rk = s(o.kind) === 'payment_reminder' && m0.final === true ? 'past_due_final' : CR().CARD_KIND[s(o.kind)];   /* the last past-due step is important: it goes even to a portal customer */
+      if (jp) {
+        reachR = await CR().routeFor(d, jp, rk, { email: o.channel === 'sms' ? '' : o.to, phone: o.channel === 'sms' ? o.to : '' });
+        reachW = CR().words(rk, { job: s(jp.name || o.jobName), number: s(m0.invoiceNumber), amount: m0.balance != null ? m0.balance : m0.amount, items: m0.items, review: m0.reviewUrl,
+          text: o.channel === 'sms' ? htmlText(o.html) : '', pw: rk === 'portal_invite' ? pwSentence(starterFirst(d, jp)) : '' });
+      }
+    } catch (e) { reachR = null; }
+    if (reachR && reachR.route === 'none') { try { console.log('[portal] not queued (' + s(o.kind) + '): ' + reachR.why); } catch (e) {} return true; }
+  }
+  if (o && AM().isMoneyKind(o.kind) && o.channel !== 'sms' && !(reachR && /^(portal|text)$/.test(reachR.route)) && (o.pid || (o.meta && o.meta.customer))) {   /* patch APEMAILS */
     try { const d = await crmData(false), jp = o.pid ? findProject(d, o.pid) : null, cu = jp ? null : AM().custOf(d, null, o.meta && o.meta.customer); if (jp || cu) o = AM().addressItem(d, jp, o, cu); } catch (e) {}
   }
   const now = new Date().toISOString();
@@ -2119,6 +2138,7 @@ async function queueApproval(o){
   if (!item.priority) item.priority = /^(urgent|high|normal|low)$/.test(s(o.priority)) ? s(o.priority) : 'normal';
   if (!item.urgency) item.urgency = /^(urgent|high|normal|low)$/.test(s(o.urgency)) ? s(o.urgency) : item.priority;
   if (item.step === 'admin') item.adminSince = now;   /* patch AP4: when it reached the admin step */
+  if (reachR) { try { CR().shapeItem(item, reachR, reachW, textHtml); } catch (e) {} }   /* patch CUSTREACH */
   const has = function(l){ return l.some(function(x){ return s(x.id) === item.id; }); };
   const r = await kvListUpdate(AQ_KEY, function(l){ return has(l) ? null : { list: l.concat([item]), check: has }; });
   return r.ok;
@@ -2177,6 +2197,27 @@ async function glCustText(item){
   let r; try { r = await SA.sendC(ph, body, 'customer', { kind: 'customer', pid: s(item.jobId) }); } catch (e) { r = { ok: false, why: s(e && e.message) }; }
   return r && r.ok ? { ok: true, via: 'text' } : { ok: false, error: 'The text did not go out (' + s((r && (r.why || r.status)) || 'no answer') + ').' };
 }
+/* patch CUSTREACH: send an approved card the way its customer is reached (meta.reach, set when it was queued) */
+async function reachSend(item, now){
+  const rc = item.meta.reach, k = CR().CARD_KIND[s(item.kind)];
+  let res, token = '';
+  if (rc.route === 'portal') res = await CR().postPortal(item.jobId, s(item.editedBy) && s(item.text) ? s(item.text) : (s(rc.post) || s(item.text)), k, item.id);
+  else {
+    let body = s(item.text);
+    if (body.indexOf(LINK_PH) >= 0) { try { token = await createFor(item.jobId, 'approved: ' + item.kind); } catch (e) { return { ok: false, error: 'Could not make the portal link.' }; } body = body.split(LINK_PH).join(linkFor(null, token)); }
+    res = await glCustText(Object.assign({}, item, { text: body }));
+  }
+  if (!res || !res.ok) return { ok: false, contactOff: res && res.contactOff, error: s(res && (res.error || res.why)) || 'Not sent.' };
+  const m = item.meta || {}, via = rc.route === 'portal' ? 'portal' : 'text';
+  try {   /* the same records the e-mail path keeps (the 15-day reminders follow a final invoice; the invite counts as sent) */
+    if (item.kind === 'invoice' && m.isFinal && m.invoiceId) await fetch(sbUrl() + '/rest/v1/gc_portal_mail?on_conflict=invoice_id', { method: 'POST', headers: H({ Prefer: 'resolution=merge-duplicates,return=minimal' }),
+      body: JSON.stringify({ invoice_id: s(m.invoiceId), project_id: s(item.jobId), first_sent_at: now, last_reminder_at: now, last_result: 'sent (' + via + ')' }) });
+    if (item.kind === 'portal_link' && token) await fetch(sbUrl() + '/rest/v1/gc_portal?token=eq.' + encodeURIComponent(token), { method: 'PATCH', headers: H({ Prefer: 'return=minimal' }), body: JSON.stringify({ sent_at: now, sent_via: via }) });
+    if (item.kind === 'final_invoice' && m.invoiceId) await patchMail(m.invoiceId, { first_sent_at: now, last_reminder_at: now, last_result: 'sent (' + via + ')' });
+    if (item.kind === 'final_reminder' && m.invoiceId) await patchMail(m.invoiceId, { reminders: num(m.reminders) || 1, last_reminder_at: now, last_result: 'reminded (' + via + ')' });
+  } catch (e) {}
+  return rc.route === 'portal' ? { ok: true, posted: true, via: 'portal', push: res.push || null } : { ok: true, via: 'text' };
+}
 async function aqSend(item, now){
   /* patch GOLIVE2 JANUARY: a time-sensitive card (an appointment notice, the 1-hour reminder) past its deadline is never sent late */
   const exp = Date.parse(s(item && item.meta && item.meta.expiresAt));
@@ -2220,6 +2261,8 @@ async function aqSend0(item, now){
   if (item.kind === 'cneeds_remind') { try { await require('./_lib/care11.js').needsApproved(item); } catch (e) {} }   /* patch AUTO11: the first "We need from you" reminder was approved — it goes out below; day 7 then goes by itself */
   if (item.kind === 'winback') return require('./_lib/winback.js').onApproved(item, now);   /* patch AUTO6: lost-lead check-ins, one e-mail each from news@ */   /* patch MKT: approved → posts / sends at its time (mkt-scheduled.js) */
   if (item.kind === 'maint_invoice') return require('./portal-plus.js').maintInvoiceSend(item, now);   /* patch X9: the yearly maintenance-plan invoice, with its PDF */
+  /* patch CUSTREACH: a card shaped for the portal (active customer) or for a text goes that way — never e-mailed */
+  if (item && item.meta && item.meta.reach && /^(portal|text)$/.test(s(item.meta.reach.route)) && CR().CARD_KIND[s(item.kind)]) return reachSend(item, now);
   /* patch AUTAI: a weekly update / a voice note's portal post goes on the customer's portal page when approved
      (then its e-mail, if it has one); a staff announcement goes to the company messages */
   if (AUTAI_POST[item.kind]) { const pr = await autaiPost(item, now); if (!pr.ok) return pr;
@@ -2308,6 +2351,10 @@ async function aqSend0(item, now){
     res = { ok: r.ok, status: r.status };
   } catch (e) { res = { ok: false }; }
   if (!res.ok) return { ok: false, error: 'The e-mail did not go out (' + (res.status || 'no answer') + ').' };
+  if (item.meta && item.meta.reach && item.meta.reach.alsoText && s(item.meta.reach.alsoText.to)) {   /* patch CUSTREACH: Text + E-mail — the short text too */
+    try { const at = item.meta.reach.alsoText; let body = s(at.text); if (body.indexOf(LINK_PH) >= 0) { let tk = token; if (!tk) { try { tk = await createFor(item.jobId, 'approved: ' + item.kind); } catch (e) {} } body = body.split(LINK_PH).join(tk ? linkFor(null, tk) : PORTAL_HOST); }
+      const tr = await glCustText(Object.assign({}, item, { to: at.to, text: body })); item.meta.reach.textResult = tr.ok ? 'sent' : s(tr.error); } catch (e) {}
+  }
   if (AUTAI_POST[item.kind]) await autaiText(item);   /* patch AUTAI: the job's text switch */
   const m = item.meta || {};
   try {   /* patch AP2: a FINAL invoice e-mailed this way is the first final-invoice e-mail: the 15-day reminders follow */
@@ -2497,7 +2544,10 @@ async function approvalAction(body, who){
     const cell = phone10(tyView.customer.phone), review = JA.reviewLinkFor(p, jaAdmin(data), REVIEW_URL) || '';
     const to = s(p.clientEmail || p.customerEmail || p.email);
     const okMail = /^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(to);
-    if (!cell && !okMail) return { status: 200, out: { ok: false, noEmail: true, error: 'No customer cell or e-mail on this job.' } };
+    if (!cell && !okMail) {   /* patch CUSTREACH: an active portal customer still gets the thank-you in the portal */
+      let rr = null; try { rr = await CR().routeFor(data, p, 'thank_you'); } catch (e) { rr = null; }
+      if (!rr || rr.route !== 'portal') return { status: 200, out: { ok: false, noEmail: true, error: 'No customer cell or e-mail on this job.' } };
+    }
     const qid = 'appr_thanks_' + pid, pmT = pmOf(data, p);
     const meta = { by: who.email, sourceAt: new Date(paidAt).toISOString(), reviewUrl: review };
     let q;
@@ -3000,7 +3050,13 @@ async function runReminders(opts){
       const view = await buildView(data, p);
       const to = s(view.customer.email) || AM().firstTo(data, p, '');   /* patch APEMAILS */
       const okEmail = /^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(to);
-      if (okEmail && s(process.env.RESEND_API_KEY) && !mailOff() && approvalNeeded(first ? 'final_invoice' : 'final_reminder')) {
+      /* patch CUSTREACH: active on the portal → a portal post + push; else their setting (text / e-mail / both) */
+      const rk = first ? 'final_invoice' : 'final_reminder';
+      let rr = null; try { rr = await CR().routeFor(data, p, rk, { email: okEmail ? to : '' }); } catch (e) { rr = null; }
+      const alt = !!(rr && /^(portal|text)$/.test(rr.route));
+      const rw = CR().words(rk, { job: s(view.job.name || p.name), amount: view.money && view.money.due });
+      const rDeliver = function(emailFn){ return CR().deliver(rr, { pid: pid, kind: rk, id: 'final_' + invId + '_' + nowIso.slice(0, 10), post: rw.post, text: rw.text, email: emailFn }); };
+      if ((alt || (okEmail && s(process.env.RESEND_API_KEY) && !mailOff())) && approvalNeeded(first ? 'final_invoice' : 'final_reminder')) {
         /* owner rule: the PM approves, then an admin; it waits on the approvals list (gc_approval_queue) */
         if (prev && /rejected/.test(s(prev.last_result)) && prev.last_reminder_at && now - new Date(prev.last_reminder_at) < REMIND_EVERY) { report.skipped++; continue; }
         if (await aqOpenFor(function(x){ return s((x.meta || {}).invoiceId) === invId; })) { report.skipped++; continue; }   /* already waiting */
@@ -3011,7 +3067,7 @@ async function runReminders(opts){
           const tpl = await approvedReminder(invId);
           if (tpl) {
             if (!(await claim(invId, pid, prev, nowIso))) { report.skipped++; continue; }
-            const sent = await GL().auto('final_reminder', function(){ return sendApprovedReminder(tpl, pid); }, { pid: pid, jobName: s(tpl.jobName), sourceAt: tpl.sentAt });   /* patch GOLIVE2 JANUARY: a card in January */
+            const sent = await GL().auto('final_reminder', function(){ return rr ? rDeliver(function(){ return sendApprovedReminder(tpl, pid); }) : sendApprovedReminder(tpl, pid); }, { pid: pid, jobName: s(tpl.jobName), sourceAt: tpl.sentAt });   /* patch CUSTREACH */   /* patch GOLIVE2 JANUARY: a card in January */
             if (sent.ok) {
               await patchMail(invId, { reminders: num(prev.reminders) + 1, last_result: 'reminded (auto, approved text)' });
               report.reminded++; report.autoReminders = (report.autoReminders || 0) + 1;
@@ -3029,6 +3085,13 @@ async function runReminders(opts){
           meta: { invoiceId: invId, invoiceNumber: s(fi.number), amount: money(view.money.due), reminders: n, sourceAt: isFinite(invSourceAt(inv)) ? new Date(invSourceAt(inv)).toISOString() : '' } });
         await patchMail(invId, { todo_at: nowIso, last_result: 'approval' });
         report.approvals = (report.approvals || 0) + 1;
+        continue;
+      }
+      if (alt) {   /* patch CUSTREACH: no approval needed and it goes to the portal / by text — no e-mail */
+        if (!(await claim(invId, pid, prev, nowIso))) { report.skipped++; continue; }
+        const rs = await GL().withSource(invSourceAt(inv), function(){ return rDeliver(null); }, 'invoice');
+        if (rs && rs.ok) { await patchMail(invId, first ? { first_sent_at: nowIso, last_result: 'sent (' + rr.route + ')' } : { reminders: num(prev.reminders) + 1, last_result: 'reminded (' + rr.route + ')' }); if (first) report.sent++; else report.reminded++; report.details.push({ project: pid, invoice: invId, kind: first ? 'first' : 'reminder', via: rr.route }); }
+        else await patchMail(invId, { last_reminder_at: prev ? prev.last_reminder_at : null, last_result: 'failed (' + rr.route + ')' });
         continue;
       }
       if (!okEmail || !s(process.env.RESEND_API_KEY) || mailOff() || needsApproval()) {
@@ -3050,6 +3113,7 @@ async function runReminders(opts){
       const subject = first ? 'Your final invoice from GrayCo — ' + (view.job.name || 'your job') : 'Friendly reminder: your GrayCo invoice — ' + (view.job.name || 'your job');
       let res;
       try { res = await sendMail(to, withJob(subject, p), mailHtml(first ? 'first' : 'reminder', view, link)); } catch (e) { res = { ok: false }; }
+      if (res.ok && rr && rr.route === 'both') { try { await CR().deliver(Object.assign({}, rr, { route: 'text' }), { pid: pid, kind: rk, text: rw.text }); } catch (e) {} }   /* patch CUSTREACH: Text + E-mail */
       if (res.ok) {
         await patchMail(invId, first ? { first_sent_at: nowIso, last_result: 'sent' } : { reminders: num(prev.reminders) + 1, last_result: 'reminded' });
         if (first) report.sent++; else report.reminded++;
@@ -3154,13 +3218,25 @@ async function sendLink(pid, event, who){
   const link = linkFor(event, token);
   const to = s(view.customer.email);
   const okEmail = /^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(to);
-  if (!okEmail || !s(process.env.RESEND_API_KEY) || mailOff() || approvalNeeded('portal_link')) {
+  /* patch CUSTREACH: the invite goes only while the customer has never signed in, the way they want (a text invite if they prefer text) */
+  let ir = null; try { ir = await CR().routeFor(data, p, 'portal_invite', { email: okEmail ? to : '' }); } catch (e) { ir = null; }
+  if (ir && ir.route === 'none') return { ok: true, skipped: 'already signs in to the portal — no invite' };
+  if (ir && ir.route === 'text' && !approvalNeeded('portal_link')) {
+    const nowT = new Date(now).toISOString();
+    const c0 = await fetch(sbUrl() + '/rest/v1/gc_portal?token=eq.' + encodeURIComponent(token) + '&sent_at=is.null', { method: 'PATCH', headers: H({ Prefer: 'return=representation' }), body: JSON.stringify({ sent_at: nowT, sent_via: 'text' }) });
+    const g0 = c0.ok ? await c0.json().catch(function(){ return []; }) : [];
+    if (!Array.isArray(g0) || g0.length !== 1) return { ok: true, already: true };
+    const tx = await CR().sendText(ir.phone, CR().words('portal_invite', { job: s(view.job.name || p.name), pw: pwSentence(starterFirst(data, p)) }).text.split(LINK_PH).join(link), pid);
+    if (!tx.ok) { await fetch(sbUrl() + '/rest/v1/gc_portal?token=eq.' + encodeURIComponent(token), { method: 'PATCH', headers: H({ Prefer: 'return=minimal' }), body: JSON.stringify({ sent_at: null, sent_via: null }) }); return { ok: false, retry: true, error: 'The text did not go out (' + s(tx.why) + ').' }; }
+    return { ok: true, sent: 'text', sentAt: nowT };
+  }
+  if ((!okEmail && !(ir && ir.route === 'text')) || !s(process.env.RESEND_API_KEY) || mailOff() || approvalNeeded('portal_link')) {
     if (row.link_todo_at) return { ok: true, todo: true, approval: needsApproval(), already: true };
     const c = await fetch(sbUrl() + '/rest/v1/gc_portal?token=eq.' + encodeURIComponent(token) + '&link_todo_at=is.null', { method: 'PATCH', headers: H({ Prefer: 'return=representation' }), body: JSON.stringify({ link_todo_at: new Date(now).toISOString() }) });
     const got = c.ok ? await c.json().catch(function(){ return []; }) : [];
     if (!Array.isArray(got) || got.length !== 1) return { ok: true, todo: true, already: true };
     const name = view.customer.name || p.client || 'the customer';
-    const apprL = okEmail && s(process.env.RESEND_API_KEY) && !mailOff();
+    const apprL = (okEmail || !!(ir && ir.route === 'text')) && s(process.env.RESEND_API_KEY) && !mailOff();   /* patch CUSTREACH: a text invite needs no e-mail */
     if (apprL) {
       const q = await queueApproval({ id: 'appr_link_' + pid, kind: 'portal_link', pid: pid, jobName: p.name, pm: pmOf(data, p), to: to,
         subject: 'Your GrayCo project page — ' + (view.job.name || 'your job'), html: linkMailHtml(view, LINK_PH, starterFirst(data, p)), attachments: [], meta: {} });
@@ -3185,7 +3261,8 @@ async function sendLink(pid, event, who){
     return { ok: false, retry: true, error: 'The e-mail did not go out (' + (res.status || 'no answer') + ').' };
   }
   let via = 'email';
-  if (st.text) { const tx = await sendText(view.customer.phone, 'GrayCo: your GrayCo Portal (progress, photos, documents, payments) ' + link + (starterFirst(data, p) ? ' — ' + pwSentence(starterFirst(data, p)) : ''));   /* patch CUSTPORTAL */ if (tx.ok) via = 'email+text'; }
+  if (ir && ir.route === 'both') { const tb = await CR().sendText(ir.phone, CR().words('portal_invite', { job: s(view.job.name || p.name), pw: pwSentence(starterFirst(data, p)) }).text.split(LINK_PH).join(link), pid); if (tb.ok) via = 'email+text'; }   /* patch CUSTREACH */
+  else if (st.text) { const tx = await sendText(view.customer.phone, 'GrayCo: your GrayCo Portal (progress, photos, documents, payments) ' + link + (starterFirst(data, p) ? ' — ' + pwSentence(starterFirst(data, p)) : ''));   /* patch CUSTPORTAL */ if (tx.ok) via = 'email+text'; }
   return { ok: true, sent: via, sentAt: nowIso };
 }
 
@@ -3804,6 +3881,7 @@ Object.assign(exports._core, { cpreviewRow: cpreviewRow,   /* patch PORTALFIX2 *
   gcStaffAuth: gcStaffAuth, signRefs: signRefs, tokenRow: tokenRow, sessionRow: sessionRow, ccPhotos: ccPhotos, ccHidden: ccHidden, ccCustomerPhotos: ccCustomerPhotos, grayCoRecords: grayCoRecords, withJob: withJob, jobTag: jobTag, pushTo: pushTo, ipOf: ipOf, limited: limited, noteBad: noteBad, gcCors: gcCors, gcHeader: gcHeader, adminEmails: adminEmails, officeEmails: officeEmails, listOf: listOf, TOKEN_RE: TOKEN_RE, OFFICE_PHONE: OFFICE_PHONE, MIN_FAIL_MS: MIN_FAIL_MS, SIGN_SECS: SIGN_SECS });
 /* patch INSP */
 Object.assign(exports._core, { esc: esc, isOffice: isOffice, kvListUpdate: kvListUpdate, queueApproval: queueApproval, AQ_KEY: AQ_KEY, approvalAction: approvalAction });   /* patch SUBCONTACT */
+Object.assign(exports._core, { sendMail: sendMail, reachSend: reachSend, sendLink: sendLink });   /* patch CUSTREACH (sendLink: tests) */
 Object.assign(exports._core, { autoApproveDue: autoApproveDue, autoRemind: autoRemind, autoCfgState: autoCfgState });   /* patch AUTOAPPROVE */
 Object.assign(exports._core, { COMMON_CARRIERS: COMMON_CARRIERS });
 Object.assign(exports._core, { portalSteps: portalSteps, portalStyle: portalStyle, clientIsCompany: clientIsCompany, GC_STAGES: GC_STAGES, portalShowFor: portalShowFor, showApply: showApply, settingsGet: settingsGet, custStages: custStages, custStageName: custStageName });   /* patch PORTALSEE: portalShowFor / showApply */   /* patch GCPORTAL */   /* patch PORTALREQ: never a carrier in a portal request answer */

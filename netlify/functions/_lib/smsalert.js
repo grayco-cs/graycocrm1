@@ -142,6 +142,7 @@ const _D = {
     return out;
   },
   /* LSAFLOW2 (owner 11/19): the lead inbox item (read only) */
+  reachSave: async (o, who) => require('./contactpref.js').set(o, who),   /* patch CUSTREACH: the customer's reply PORTAL / TEXT / EMAIL */
   inboxLead: async id => { try { return arr(await _D.kvGet('gc_lead_inbox')).find(y => y && s(y.id) === s(id)) || null; } catch (e) { return null; } },
   /* patch LEADRISK: the CRM lead of a Lead Inbox item an owner ✕ Cleared on 🚨 Leads at risk (and nothing new since) → true */
   leadCleared: async id => { try { id = s(id); const crm = /^LI-/.test(id) ? 'LEADIN-' + id.slice(3) : id; const d = await core().kvRead(['leads']);
@@ -1369,6 +1370,46 @@ async function pmByName(q){
    4. the PM is assigned → the customer gets "Your GrayCo project manager is <PM> — <phone>. They will be calling you shortly."
       (once per lead; not for a lead marked BAD) and the PM gets the normal assigned alert + the 4 h / 24 h reach-out reminders. */
 const YES = /^\s*(y|yes|yeah|yep|yup|confirm(ed)?|correct|real|si|sí|👍|ok(ay)?)\b/i;
+/* patch CUSTREACH (owner 12/9): the first lead text asks how they want to be kept updated; the answer is their setting (_lib/custreach.js) */
+const REACH_ASK = 'How should we keep you updated? Reply PORTAL (our customer app), TEXT, or EMAIL.';
+const FIRST_MAX = 480;
+/* the parts in order; optional ones (opt: 1, 2 … — 1 goes first) are dropped until it fits */
+function fitFirst(parts){
+  let use = parts.slice();
+  const join = l => l.map(x => x.t).filter(Boolean).join('');
+  while (join(use).length > FIRST_MAX) { let i = -1; use.forEach((x, k) => { if (x.opt && (i < 0 || Number(x.opt) < Number(use[i].opt))) i = k; }); if (i < 0) break; use.splice(i, 1); }
+  return join(use).slice(0, FIRST_MAX);
+}
+const REACH_RE = /^\s*(?:(?:y|yes|yeah|yep|yup|ok(?:ay)?|si|sí|confirm(?:ed)?|correct)(?=[\s,.!:;-]|$)[\s,.!:;-]*)?(portal|text|texto|e-?mail|correo)\b([\s\S]*)$/i;
+function parseReach(body){
+  const m = REACH_RE.exec(s(body)); if (!m) return null;
+  const w = low(m[1]), rest = s(m[2]);
+  const em = low((/[^\s@<>,;:"]+@[^\s@<>,;:"]+\.[a-z]{2,}/i.exec(rest) || [])[0] || '');
+  if (rest.replace(em, '').replace(/[\s,.!:;-]+/g, ' ').trim().length > 30) return null;   /* a longer message is not a choice — it goes on as a normal reply */
+  return { ch: w === 'portal' ? 'portal' : /^texto?$/.test(w) ? 'text' : 'email', email: /^[^@\s]+@[^@\s]+\.[a-z]{2,}$/.test(em) ? em : '', es: /^(texto|correo)$/.test(w) || /^\s*s[ií]\b/i.test(s(body)) };
+}
+/* the customer answered PORTAL / TEXT / EMAIL (+ an address) — saved as their setting (who: "customer reply"), answered once per choice */
+async function reachReply(ph, body){
+  ph = phone10(ph); if (ph.length !== 10) return null;
+  const pr = parseReach(body); if (!pr) return null;
+  let rec = null; await _D.kvCas(SKEY, v => { rec = loadState(v).lsaCust[ph] || null; return undefined; }).catch(() => {});
+  if (!rec || !rec.leadId || now() - Date.parse(rec.at || 0) > 30 * 864e5) return null;
+  const same = r => !!(r && r.ch === pr.ch && (pr.ch !== 'email' || !pr.email || r.email === pr.email));
+  if (same(rec.reach)) return { reach: pr.ch, already: true };
+  let claim = false; const at = new Date(now()).toISOString();
+  await _D.kvCas(SKEY, v => { const st = loadState(v); const r = st.lsaCust[ph]; claim = false; if (!r || same(r.reach)) return undefined; r.reach = { ch: pr.ch, email: pr.email, at }; claim = true; return st; }).catch(() => {});
+  if (!claim) return { reach: pr.ch, already: true };
+  let lead = null; try { lead = await _D.inboxLead(rec.leadId); } catch (e) {}
+  const lc = obj(obj(lead).contact), leadEm = low(lc.email || obj(lead).email || obj(obj(lead).leadExtra).email);
+  const email = pr.email || (/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/.test(leadEm) ? leadEm : '');
+  let saved = null; try { saved = await _D.reachSave({ kind: 'lead', id: rec.leadId, name: rec.name, phones: [ph], emails: email ? [email] : [], what: 'reach', ch: [pr.ch] }, { email: 'customer reply', name: 'customer reply' }); } catch (e) { saved = { ok: false }; }
+  const say = pr.es ? { portal: 'el portal de GrayCo (nuestra app para clientes)', text: 'mensajes de texto', email: 'correo electrónico' } : { portal: 'the GrayCo Portal (our customer app)', text: 'text', email: 'e-mail' };
+  const ask = pr.ch === 'email' && !email;
+  const msg = pr.es ? 'Entendido — usaremos ' + say[pr.ch] + '.' + (ask ? ' ¿A qué correo electrónico le escribimos? Responda CORREO y su dirección.' : '')
+    : 'Got it — we\'ll use ' + say[pr.ch] + '.' + (ask ? ' What e-mail address should we use? Reply EMAIL and your address.' : '');
+  let ack = null; try { ack = await sendC(ph, msg, 'customer', { kind: 'customer', leadId: s(rec.leadId) }); } catch (e) {}
+  return { reach: pr.ch, email: email || undefined, askedEmail: ask || undefined, saved: !!(saved && saved.ok), acked: !!(ack && ack.ok) };
+}
 function firstOf(n){ const f = s(n).split(/\s+/)[0]; return /^(unknown|customer|lead|google)$/i.test(f) ? '' : f; }
 /* WEBTEXT (owner 11/10: "website leads can have the auto text too"): a website lead with a cell gets one text from the GrayCo number right
    away — daytime: we got it, someone calls shortly, reply with details / photos; 7 PM – 7 AM: the office is closed, we call in the morning
@@ -1387,9 +1428,10 @@ async function webAsk(ph, o){
   let body;
   if (night) { const wd = new Date(now() + 6 * 3600e3).toLocaleDateString('en-US', { timeZone: 'America/Chicago', weekday: 'short' });
     body = 'Hi' + (f ? ' ' + f : '') + ', this is GrayCo Construction Services. We got your request from our website' + about + '. Our office is closed now — we\'ll call you ' + (/^(Sat|Sun)/.test(wd) ? 'on Monday morning' : 'in the morning') + '. To help us get ready, reply with what you need help with (roof, water damage, remodel…) and the property address. If water is coming in or it\'s an emergency, reply EMERGENCY. Reply STOP to opt out.'; }
-  else body = 'Hi' + (f ? ' ' + f : '') + ', this is GrayCo Construction Services. We got your request from our website' + about + ' — someone from our team will call you shortly. Reply here with any details or photos that help. Reply STOP to opt out.';
+  else body = fitFirst([{ t: 'Hi' + (f ? ' ' + f : '') + ', this is GrayCo Construction Services. We got your request from our website' }, { t: about, opt: 1 }, { t: ' — someone from our team will call you shortly.' },
+    { t: ' Reply here with any details or photos that help.', opt: 2 }, { t: ' ' + REACH_ASK }, { t: ' Reply STOP to opt out.' }]);   /* patch CUSTREACH: + how they want updates (480 max, optional parts trimmed first) */
   /* patch GOLIVE2 JANUARY: in January the lead's first text is a ✅ Approvals card (an emergency still goes — tagged emergency) */
-  const r = await require('./golive.js').auto('lead_qualify_text', () => sendC(ph, body.slice(0, 480), o.em ? 'emergency' : 'customer', { kind: 'customer', leadId: s(o.leadId) }), { jobName: clip(o.name, 60), key: s(o.leadId) });   /* CUSTTEXT2: the customer quiet hours hold it */
+  const r = await require('./golive.js').auto('lead_qualify_text', () => sendC(ph, body.slice(0, FIRST_MAX), o.em ? 'emergency' : 'customer', { kind: 'customer', leadId: s(o.leadId) }), { jobName: clip(o.name, 60), key: s(o.leadId) });   /* CUSTTEXT2: the customer quiet hours hold it */
   return { sent: !!(r && r.ok), night, january: r && r.january || undefined };
 }
 async function lsaAsk(ph, o){
@@ -1415,8 +1457,9 @@ async function lsaAsk(ph, o){
     await _D.kvCas(SKEY, v => { const st = loadState(v); if (st.lsaCust[ph]) st.lsaCust[ph].stage = 'night'; return st; }).catch(() => {});
     return { sent: !!(rn && rn.ok), night: true };
   }
-  const body = 'Hi' + (f ? ' ' + f : '') + ', this is GrayCo Construction Services. We received your request through Google' + (svc ? ' about ' + svc.toLowerCase() : '') + '. Reply YES to confirm you\'d like a call and a GrayCo project manager will reach out to you shortly. Reply STOP to opt out.';   /* CUSTTEXT2: no PM name / number promised */
-  const r = await require('./golive.js').auto('lead_qualify_text', () => sendC(ph, body.slice(0, 320), o.em ? 'emergency' : 'customer'), { jobName: clip(o.name, 60), key: s(o.leadId) });   /* patch GOLIVE2 JANUARY: a card in January (an emergency still goes) */
+  const body = fitFirst([{ t: 'Hi' + (f ? ' ' + f : '') + ', this is GrayCo Construction Services. We received your request through Google' }, { t: svc ? ' about ' + svc.toLowerCase() : '', opt: 1 },
+    { t: '. Reply YES to confirm you\'d like a call and a GrayCo project manager will reach out to you shortly.' }, { t: ' ' + REACH_ASK }, { t: ' Reply STOP to opt out.' }]);   /* CUSTTEXT2: no PM name / number promised */   /* patch CUSTREACH: + how they want updates */
+  const r = await require('./golive.js').auto('lead_qualify_text', () => sendC(ph, body.slice(0, FIRST_MAX), o.em ? 'emergency' : 'customer'), { jobName: clip(o.name, 60), key: s(o.leadId) });   /* patch GOLIVE2 JANUARY: a card in January (an emergency still goes) */
   return { sent: !!(r && r.ok), held: !!(r && r.held), january: r && r.january || undefined };
 }
 /* a text from a customer (missed-call.js, before the normal path): their YES to the qualify text. Never stops the normal path. */
@@ -2172,6 +2215,6 @@ async function lsaAgeCheck(){
 
 /* LSAMM: helpers for _lib/lsarate.js */
 const _r = { lsaCode, isLsaLead, arrivedOf, mdhOf, lastNote, tidy, site, pmByName, staffList, officeEmails, sendStaff: (ph, body) => sendL(ph, body, leadNum()) };
-module.exports = { _r, escAt, lsaPhoneTxt, lsaRecLink, fitMax, viewSettings, personView, savePerson, cellOf, welcome, effOf, ownerEmails, lsaUnmarkedText, escClose,custFrom, sendC, jobReady, lsaQualifiedG, goodLadder, escStart, pmAppt, LSA_DISPUTE_WINDOW_H, LSA_WARN_LEFT_H, lsaEscTick, goodCust, pmLeadText, speedText, bidDueText, pmAssignText, lsaBad, lsaDisputed, lsaMark, lsaMine, lsaAgeCheck, _lsaQualified: lsaQualified, loadOwners, lsaAdmins, lsaFollowUp, lsaIntake, lsaAssign, lsaPms, lsaDefaultPm, lsaSetDefaultPm, lsaList, sevenOk, bundleTexts, lsaCallBits, HOLD_KEY, emqArm, emqSend, emqOnCustomer, emqDue, _emqText: emqText, lsaCustOf, webAsk, _findJob: findJob, apptText, lsaVetted, jobNote, lsaAsk, lsaCustomer, lsaPmText, _lsaCode: lsaCode, _lsaParseMulti: lsaParseMulti, _isLsaLead: isLsaLead, _lsaReply: lsaReply, _D: _D, _isSubBid: isSubBid, ROLE_MIT, DEFAULT_PEOPLE, resolve, mitigationHolders, leadText, KEY, SKEY, TYPES, RATE_MS, REPLY_MS, settings, cleanPerson, staffList, load, save, notify, flushHeld, staffInbound, isStaffPhone, inboundText, missedCall, leads, assigned, approvals, textable, system,
+module.exports = { _r, escAt, lsaPhoneTxt, lsaRecLink, fitMax, viewSettings, personView, savePerson, cellOf, welcome, effOf, ownerEmails, lsaUnmarkedText, escClose,custFrom, sendC, jobReady, lsaQualifiedG, goodLadder, escStart, pmAppt, LSA_DISPUTE_WINDOW_H, LSA_WARN_LEFT_H, lsaEscTick, goodCust, pmLeadText, speedText, bidDueText, pmAssignText, lsaBad, lsaDisputed, lsaMark, lsaMine, lsaAgeCheck, _lsaQualified: lsaQualified, loadOwners, lsaAdmins, lsaFollowUp, lsaIntake, lsaAssign, lsaPms, lsaDefaultPm, lsaSetDefaultPm, lsaList, sevenOk, bundleTexts, lsaCallBits, HOLD_KEY, emqArm, emqSend, emqOnCustomer, emqDue, _emqText: emqText, lsaCustOf, webAsk, reachReply, parseReach, fitFirst, REACH_ASK, _findJob: findJob, apptText, lsaVetted, jobNote, lsaAsk, lsaCustomer, lsaPmText, _lsaCode: lsaCode, _lsaParseMulti: lsaParseMulti, _isLsaLead: isLsaLead, _lsaReply: lsaReply, _D: _D, _isSubBid: isSubBid, ROLE_MIT, DEFAULT_PEOPLE, resolve, mitigationHolders, leadText, KEY, SKEY, TYPES, RATE_MS, REPLY_MS, settings, cleanPerson, staffList, load, save, notify, flushHeld, staffInbound, isStaffPhone, inboundText, missedCall, leads, assigned, approvals, textable, system,
   inQuiet, quietNow, centralHour, compose, wants, _D };
 module.exports.staffDirect = staffDirect;   /* QUIET6 (kept off the export line above: other patches edit it) */
