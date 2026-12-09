@@ -18,7 +18,7 @@ require('./_lib/pause').install();   /* patch PAUSE: data-entry mode — every o
 const A = require('./_lib/auto-common.js');
 const PARTS = [
   { key: 'ar', lib: './_lib/auto-ar.js', when: function(c){ return c.hour >= 7 && c.hour < 13; }, marker: function(c){ return 'ar:' + c.ymd; } },
-  { key: 'pay', lib: './_lib/auto-pay.js', when: function(c){ return c.wd === 'Thu' && c.hour >= 10 && c.hour < 16; }, marker: function(c){ return 'pay:' + c.ymd; } },
+  { key: 'pay', lib: './_lib/auto-pay.js', when: function(c){ return /^(Mon|Tue|Wed|Thu|Fri)$/.test(c.wd) && c.hour >= 10 && c.hour < 16; }, marker: function(c){ return 'pay:' + c.ymd; } },   /* patch OWNANS: the business day before the pay date (Thursday, or earlier when payday moves for a holiday) — auto-pay.js decides */
   { key: 'lien', lib: './_lib/lien.js', when: function(){ return true; }, marker: null },
   { key: 'digest', lib: './_lib/auto-digest.js', when: function(c){ return c.wd !== 'Sun' && c.hour >= 7 && c.hour < 12; }, marker: function(c){ return 'digest:' + c.ymd; } },
   { key: 'score', lib: './_lib/auto-score.js', when: function(c){ return c.wd === 'Mon' && c.hour >= 7 && c.hour < 12; }, marker: function(c){ return 'score:' + c.ymd; } },

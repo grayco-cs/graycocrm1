@@ -947,7 +947,11 @@ async function passwordSignin(body, ip){
     const good = cl.row && cl.row.pw_hash ? pwOk(password, cl.row.pw_hash) : (cl.starters.indexOf(starterOf(password)) > -1 && starterOf(password).length > 0 && low(password).replace(/\s+/g, '') === starterOf(password));
     if (good) {
       await lockClear(keys);
-      return { ok: true, kind: 'customer', starter: !(cl.row && cl.row.changed), session: await sessionCreate('customer', hmac(id.key), null, cl.links, body.app === true ? APP_DAYS : 0) };
+      /* patch OWNANS (owner 12/9): a password GrayCo gave (the starter — first name / first word of the company — or one staff reset
+         back to it) must be changed at the first sign-in: mustChange → the portal shows "Set your own password" before anything else.
+         A password the person made themselves (c-password: after a sign-up, a team invite, a sign-in code or this step) never is. */
+      const must = !(cl.row && cl.row.pw_hash);
+      return { ok: true, kind: 'customer', starter: !(cl.row && cl.row.changed), mustChange: must, session: await sessionCreate('customer', hmac(id.key), null, cl.links, body.app === true ? APP_DAYS : 0) };
     }
   }
   if (email) {   /* patch SUBPEND: the sub's own (bid-site) password is checked too when the e-mail is also a customer's with a saved password (was skipped → "don't match") */

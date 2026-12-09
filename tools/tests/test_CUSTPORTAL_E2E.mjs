@@ -59,7 +59,7 @@ let SESS = '';
 await t('1 first sign-in: e-mail + starter password (first name) → a customer session; a wrong password is refused', async () => {
   const bad = await call('portal-access', { action: 'signin-password', email: S.customer.email, password: 'nope' }); assert.ok(!bad.data.ok && bad.status === 401, JSON.stringify(bad.data));
   const r = await call('portal-access', { action: 'signin-password', email: S.customer.email, password: 'Sample' });
-  assert.ok(r.data.ok && r.data.kind === 'customer' && r.data.starter === true && r.data.session, JSON.stringify(r.data)); SESS = r.data.session;
+  assert.ok(r.data.ok && r.data.kind === 'customer' && r.data.starter === true && r.data.mustChange === true && r.data.session, JSON.stringify(r.data)); SESS = r.data.session;   /* OWNANS: GrayCo's starting password → set your own first */
   const j = await call('portal-access', { action: 'c-jobs' }, { 'x-portal-session': SESS }); assert.deepStrictEqual(j.data.jobs.map(x => x.id), [S.pid]);
 });
 await t('1 remembered: a browser sign-in lasts 30 days on that phone; the installed app (owner: "keeps password and sign in") a year, renewed at every open', async () => {
@@ -81,7 +81,7 @@ await t('1 forgot password: "Send me a code" e-mails a 6-digit code (also at nig
   const v = await call('portal-access', { action: 'signin-verify', who: S.customer.email, code }); assert.ok(v.data.ok && v.data.kind === 'customer', JSON.stringify(v.data));
   W.setDay();
   const pw = await call('portal-access', { action: 'c-password', password: 'Maple-Street-77' }, { 'x-portal-session': v.data.session }); assert.ok(pw.data.ok, JSON.stringify(pw.data));
-  const again = await call('portal-access', { action: 'signin-password', email: S.customer.email, password: 'Maple-Street-77' }); assert.ok(again.data.ok && again.data.starter === false, JSON.stringify(again.data));
+  const again = await call('portal-access', { action: 'signin-password', email: S.customer.email, password: 'Maple-Street-77' }); assert.ok(again.data.ok && again.data.starter === false && again.data.mustChange === false, JSON.stringify(again.data));   /* OWNANS: their own password → never forced */
 });
 await t('1 the invite says the starter password plainly (owner 11/02): the portal link e-mail (approval), a link e-mail sent after approval, the PM\'s welcome text, a follow-up — quiet hours kept', async () => {
   const PM = { authorization: 'Bearer good-pm' };
@@ -425,7 +425,12 @@ if (!process.argv.includes('--no-browser')) {
       await pg.click('#siForgot'); await pg.waitForSelector('#siWho'); await pg.fill('#siWho', S.customer.email); await pg.click('#siSend'); await pg.waitForSelector('#siCode'); await shot(pg, kind + '_02_forgot_code');
       await pg.click('#siBack').catch(() => {}); await pg.goto(srv.ORIGIN + '/'); await pg.waitForSelector('#siLogin');
       await pg.fill('#siEmail', S.customer.email); await pg.fill('#siPw', 'Sample'); await pg.click('#siLogin');
-      await pg.waitForSelector('#track', { timeout: 20000 }); assert.ok(await pg.$('#ownPwCard'), '"Make your own password" offered');
+      /* patch OWNANS (owner 12/9): GrayCo's starting password → the inline "Set your own password" step first — no pop-up, no skip */
+      await pg.waitForSelector('#setPwStep', { timeout: 20000 }); assert.ok(!(await pg.$('#track')) && !(await pg.$('#ownPwLater')), 'nothing else until it is saved, and no "Not now"');
+      await pg.reload(); await pg.waitForSelector('#setPwStep', { timeout: 20000 }); await shot(pg, kind + '_01b_set_own_password');
+      await pg.fill('#spNew', 'Sample'); await pg.fill('#spNew2', 'Sample'); await pg.click('#spSave'); assert.ok(/at least 8/.test(await pg.textContent('#spErr')), 'too short');
+      await pg.fill('#spNew', 'Birch-Lane-' + kind); await pg.fill('#spNew2', 'Birch-Lane-' + kind); await pg.click('#spSave');
+      await pg.waitForSelector('#track', { timeout: 20000 }); assert.ok(!(await pg.$('#ownPwCard')), 'saved → home (no optional card either)');
       await pg.reload(); await pg.waitForSelector('#track', { timeout: 20000 }); assert.ok(!(await pg.$('#signinBox')), 'still signed in after a reload');
       const p2 = await ctx.newPage(); watch(p2, kind); await p2.goto(srv.ORIGIN + '/'); await p2.waitForSelector('#track', { timeout: 20000 }); await p2.close();
       const ls = await pg.evaluate(() => Object.keys(localStorage).map(k => k + '=' + localStorage.getItem(k)).join(' ')); assert.ok(!/Sample\b(?!-)/.test(ls.replace(/gc_portal_s=\S+/, '')), 'no password kept in the browser storage');

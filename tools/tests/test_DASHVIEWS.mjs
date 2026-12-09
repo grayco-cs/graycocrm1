@@ -142,6 +142,9 @@ try {
   const Te = await tabsOf(E);
   ok(Te.join('|') === 'This year|Year vs year|Active jobs|Pipeline|Finished', 'executive: the 5 Owner tabs, none of the Owner-only ones', Te);
   ok(await E.ev(() => window._gcDashViews.compute('cash', new Date().getFullYear(), window._gcDashViews.role()).denied === true && window._gcDashViews.role() === 'exec'), 'executive: the code refuses the Owner-only numbers too');
+  C = await cards(E);   /* patch OWNANS (owner 12/9): the company "Spent" is for Owners only — an executive does not see it (nor Profit = Collected − Spent) */
+  ok(!C.some(c => /^(Spent|Profit|Margin)/.test(c.label)) && C.some(c => /^Collected/.test(c.label)) && await E.ev(() => window._gcSeeSpent() === false), 'executive: no Spent / Profit on This year (Owners only, OWNANS)', C);
+  ok(await E.ev(() => { const R = window._gcDashViews.compute('yoy', new Date().getFullYear(), 'exec'); return !R.table.some(t => /^(Spent|Profit)/.test(t.label)) && R.noSpent === true && !Object.keys(R.lists).some(k => /spent/.test(k)); }), 'executive: Year vs year without the Spent / Profit rows or their lists');
   await shot(E, 'exec_thisyear'); await E.close();
 
   /* ── office ── */
@@ -170,7 +173,8 @@ try {
   await clickTab(P, 'Estimating'); C = await cardsMatch(P, 'Estimating'); ok(val(C, /^Bidding/) === 250000 && val(C, /^Bids due/) === 250000, 'PM Estimating: their bid and its due date', C); await shot(P, 'pm_estimating');
   await clickTab(P, 'Finished'); C = await cardsMatch(P, 'PM Finished'); ok(val(C, /^Finished/) === 30000 && val(C, /^Lost/) === 60000, 'PM Finished: Oak Kitchen finished, Pine Street lost', C); await shot(P, 'pm_finished');
   await clickTab(P, 'My year'); C = await cardsMatch(P, 'My year');
-  ok(val(C, new RegExp('^Collected \\(cash in\\) ' + Y)) === 60000 && val(C, new RegExp('^Spent \\(job costs\\) ' + Y)) === 38000, 'PM My year: collected $60,000 and spent $38,000 on their jobs (J4 is not theirs)', C); await shot(P, 'pm_myyear');
+  ok(val(C, new RegExp('^Collected \\(cash in\\) ' + Y)) === 60000 && !C.some(c => /^(Spent|Profit|Margin)/.test(c.label)), 'PM My year: collected $60,000 on their jobs (J4 is not theirs); no Spent / Profit (Owners only, OWNANS)', C); await shot(P, 'pm_myyear');
+  ok(await P.ev(() => window._gcSeeSpent() === false && ![...document.querySelectorAll('#gc-dashviews .dv-bar.s')].length), 'PM: no Spent bars either');
   await setYear(P, Y1); C = await cards(P); ok(val(C, new RegExp('^Collected \\(cash in\\) ' + Y1)) === 25000 && val(C, new RegExp('^Collected \\(cash in\\) ' + Y)) === 60000, 'PM My year ' + Y1 + ': J1 again, with ' + Y1 + '\'s $25,000 (and ' + Y + ' beside it)', C);
   ok(!P.errs.length && !P.dialogs.length, 'PM: no page errors, no popups', { errs: P.errs, dialogs: P.dialogs });
   await P.close();

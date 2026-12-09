@@ -18,7 +18,7 @@
 //                                          "Forgot password?", patch RESETMAIL) from portal@grayco-cs.com
 //   set-password  { id, password? | generate:true, mustChange? } → sets it on the Supabase sign-in (admin API); generated →
 //                                          the answer carries it ONCE (never stored, never logged); every old sign-in ends;
-//                                          mustChange → the bid site asks them to pick their own (profile suggestPasswordChange)
+//                                          always mustChange (patch OWNANS) → the bid site's "Set your own password" step (profile suggestPasswordChange)
 //   approve   { id, approve: true|false }→ the same s-bids-approve as Subs → 🔨 Bid site requests (portal-access.js)
 //   disable / enable { id }              → Supabase ban (no password sign-in anywhere) + profile.signinDisabled (the bid site's
 //                                          server refuses the account) + the CRM sub in gc_kv gc_sub_signin_off (the sub portal
@@ -451,7 +451,7 @@ async function act(action, body, who, event){
     const gen = body.generate === true, pw = gen ? genPassword() : checkPassword(body.password);
     await authPut(prof.authUserId, { password: pw });
     const now = new Date().toISOString();
-    const next = Object.assign({}, prof, { suggestPasswordChange: body.mustChange !== false, tempPasswordAt: now, tempPasswordBy: who.email, signedOutAt: now, signedOutBy: who.email });
+    const next = Object.assign({}, prof, { suggestPasswordChange: true /* patch OWNANS (owner 12/9): a password staff set is always changed at the first sign-in — no opt-out */, tempPasswordAt: now, tempPasswordBy: who.email, signedOutAt: now, signedOutBy: who.email });
     await saveProfile(next, who);
     let ended = 0; try { ended = await endSessions(await PA().crmData(true), prof); } catch (e) {}
     await audit(who, 'set-password', prof, (gen ? 'temporary password generated' : 'temporary password typed by staff') + (next.suggestPasswordChange ? ' · asked to change it' : '') + ' · old sign-ins ended');

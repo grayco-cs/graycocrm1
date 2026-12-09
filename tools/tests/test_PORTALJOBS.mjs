@@ -8,6 +8,8 @@ import path from 'path';
 import fs from 'fs';
 import assert from 'assert';
 import * as W from './custportal_world.mjs';
+/* patch OWNANS: the starter password → "Set your own password" first (owner 12/9) */
+async function setOwn(pg){ if (!(await pg.$('#setPwStep'))) return; await pg.fill('#spNew', 'Own-Pass-2468'); await pg.fill('#spNew2', 'Own-Pass-2468'); await pg.click('#spSave'); await pg.waitForSelector('.jobrow, #track', { timeout: 25000 }); }
 W.fullClock();   /* the world's Monday Nov 2 noon Central for new Date() too: the schedule window (SCHEDSYNC: today … +14 days) and the papers are read on that day, not the real one */
 const OUT = process.argv[2] || '';
 if (OUT) fs.mkdirSync(OUT, { recursive: true });
@@ -72,7 +74,7 @@ for (const kind of ['desktop', 'phone']) {
   const pg = await c2.newPage();
   pg.on('pageerror', e => ERRS.push(kind + ' pageerror: ' + e.message));
   await signIn(pg, EMAIL, 'Sample');
-  await pg.waitForSelector('.jobrow, #track, #ownPwCard', { timeout: 25000 }); await sleep(1500);
+  await pg.waitForSelector('.jobrow, #track, #ownPwCard, #setPwStep', { timeout: 25000 }); await setOwn(pg); await sleep(1500);
   /* the starter password may show "Make your own password" first — the list is behind it? */
   const rows = await pg.$$eval('.jobrow[data-job]', els => els.map(e => e.getAttribute('data-job') + '|' + e.innerText.replace(/\s+/g, ' ')));
   ok(rows.length === 5, kind + ': one login lists all 5 jobs (' + rows.map(r => r.split('|')[1]).join('; ') + ')');
@@ -109,7 +111,7 @@ for (const kind of ['desktop', 'phone']) {
   seed();
   const c3 = await W.context(browser, 'phone'); const pg = await c3.newPage();
   await signIn(pg, 'other@demo.test', 'Other');
-  await pg.waitForSelector('.jobrow, #track, #ownPwCard', { timeout: 25000 }); await sleep(1500);
+  await pg.waitForSelector('.jobrow, #track, #ownPwCard, #setPwStep', { timeout: 25000 }); await setOwn(pg); await sleep(1500);
   const t = await pg.innerText('body');
   ok(!/Brinkley|Clarendon|De Valls|Des Arc|Phillips/.test(t), 'other customer sees none of the Head Start jobs');
   ok(/Other Customer - Office/.test(t), 'other customer sees their own job');

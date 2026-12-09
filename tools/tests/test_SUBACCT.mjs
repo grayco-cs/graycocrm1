@@ -189,7 +189,7 @@ const SECRETS = /SECRETHASH|encrypted_password|RECOVERYSECRET|identit|refresh_to
   r = await sa('tok-admin', { action: 'set-password', id: 'u_sam', password: 'short1' }); ok('N7 a typed password that is too short → 400', r.st === 400, r);
   r = await sa('tok-admin', { action: 'set-password', id: 'u_sam', password: 'lettersonly' }); ok('N7 a typed password with no number → 400', r.st === 400, r);
   r = await sa('tok-admin', { action: 'set-password', id: 'u_sam', password: 'Typed-Pass-77', mustChange: false });
-  ok('N7 a typed password is set; the answer does not echo it; "ask to change" off', r.st === 200 && !('password' in r.b) && AUTH.find(a => a.id === 'auth-sam').pw === 'Typed-Pass-77' && prof('u_sam').suggestPasswordChange === false, r.b);
+  ok('N7 a typed password is set; the answer does not echo it; "change it at the first sign-in" stays ON (owner 12/9, OWNANS: no opt-out)', r.st === 200 && !('password' in r.b) && AUTH.find(a => a.id === 'auth-sam').pw === 'Typed-Pass-77' && prof('u_sam').suggestPasswordChange === true && r.b.mustChange === true, r.b);
 
   /* disable / enable — honored by the bid site and every door of the sub portal */
   addSession(SUB1.id);

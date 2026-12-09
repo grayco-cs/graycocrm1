@@ -112,12 +112,67 @@ async function authGet(id){
   if (!r.ok) return null;
   return r.json().catch(function(){ return null; });
 }
+/* patch OWNANS (owner 12/9): "Your new GrayCo account is ready" is a warm welcome to GrayCo — what the bid site is and how to use it
+   (find bids, W-9 / COI, trades and service areas, send a bid, the takeoff tool, how GrayCo reaches them), short and phone-sized.
+   White and gold, no navy. Pure: welcomeHtml(o) → the HTML (o: { name, email, url, es, logo, address, phone }). */
+function welcomeHtml(o){
+  o = o || {};
+  const E = function(v){ return s(v).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
+  const es = o.es === true, first = s(o.name).split(/\s+/)[0], phone = s(o.phone) || OFFICE_PHONE;
+  const T = es ? {
+    pre: 'Su cuenta nueva de GrayCo está lista. Confirme su correo y entre.',
+    hi: '¡Bienvenido a GrayCo' + (first ? ', ' + E(first) : '') + '!',
+    lead: 'Aprobamos su cuenta nueva para <b>' + E(o.email) + '</b>. Sus trabajos, ofertas y papeles siguen en ella.',
+    btn: 'Confirmar y entrar', btnNote: 'El enlace sirve una vez, por 3 días. Luego entre con la contraseña que eligió.',
+    whatT: 'Qué es el sitio de ofertas', what: '<b>bids.grayco-cs.com</b> es donde GrayCo publica los trabajos para ofertar: planos, alcance y fechas en un solo lugar.',
+    howT: 'Cómo empezar',
+    steps: [['🔎', 'Encuentre ofertas', 'En <b>Trabajos Abiertos</b> están los trabajos de sus especialidades y su zona.'],
+      ['📄', 'Suba su W-9 y COI', 'En <b>Mis Documentos</b>. Los necesitamos antes de darle trabajo.'],
+      ['🛠️', 'Escoja especialidades y zonas', 'En <b>Mis Documentos → Editar perfil</b>, para que le lleguen los trabajos correctos.'],
+      ['💲', 'Envíe una oferta', 'Abra un trabajo, ponga su precio y toque <b>Enviar</b>.'],
+      ['📏', 'Mida en los planos', 'La herramienta <b>Medir</b> toma medidas en los planos — sin imprimir.']],
+    reachT: 'Cómo le hablamos', reach: 'GrayCo le escribe por el portal. Solo le mandamos correo cuando algo es urgente — revise el portal seguido.',
+    help: '¿Preguntas? Llame a GrayCo al <a href="tel:' + phone.replace(/\D/g, '') + '" style="color:#1F2328;font-weight:700">' + E(phone) + '</a>. Si usted no pidió esta cuenta, llámenos.'
+  } : {
+    pre: 'Your new GrayCo account is ready. Confirm your e-mail and sign in.',
+    hi: 'Welcome to GrayCo' + (first ? ', ' + E(first) : '') + '!',
+    lead: 'Your new account for <b>' + E(o.email) + '</b> is approved. Your jobs, bids and papers are all still on it.',
+    btn: 'Confirm and sign in', btnNote: 'The link works once, for 3 days. Then sign in with the password you chose.',
+    whatT: 'What the bid site is', what: '<b>bids.grayco-cs.com</b> is where GrayCo posts jobs out for bid — plans, scope and due dates in one place.',
+    howT: 'How to get going',
+    steps: [['🔎', 'Find bids', '<b>Open Jobs</b> shows the jobs that fit your trades and area.'],
+      ['📄', 'Upload your W-9 and COI', 'In <b>My Documents</b>. We need them before we can give you work.'],
+      ['🛠️', 'Set your trades and service areas', 'In <b>My Documents → Edit profile</b>, so the right jobs find you.'],
+      ['💲', 'Send a bid', 'Open a job, put in your price and tap <b>Submit</b>.'],
+      ['📏', 'Measure on the plans', 'The <b>Measure</b> tool does takeoffs right on the plans — no printing.']],
+    reachT: 'How we reach you', reach: 'GrayCo messages you in the portal. We e-mail only when something is urgent — so check the portal often.',
+    help: 'Questions? Call GrayCo at <a href="tel:' + phone.replace(/\D/g, '') + '" style="color:#1F2328;font-weight:700">' + E(phone) + '</a>. If you did not ask for this account, call us.'
+  };
+  const logo = s(o.logo) || 'https://crm.grayco-cs.com/grayco-logo-wide.jpg';
+  const step = function(x){ return '<tr><td style="width:34px;vertical-align:top;padding:8px 0;font-size:20px;line-height:24px">' + x[0] + '</td><td style="vertical-align:top;padding:8px 0;font-size:15px;line-height:1.45;color:#1F2328"><b>' + x[1] + '</b><br><span style="color:#4B4B4B">' + x[2] + '</span></td></tr>'; };
+  return '<!doctype html><html lang="' + (es ? 'es' : 'en') + '"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><title>' + E(es ? 'Su cuenta nueva de GrayCo está lista' : 'Your new GrayCo account is ready') + '</title></head>'
+    + '<body style="margin:0;padding:0;background:#F6F3EC;-webkit-text-size-adjust:100%">'
+    + '<div style="display:none;max-height:0;overflow:hidden;opacity:0">' + E(T.pre) + '</div>'
+    + '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#F6F3EC"><tr><td align="center" style="padding:16px 10px">'
+    + '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#FFFFFF;border-radius:14px;overflow:hidden;font-family:Arial,Helvetica,sans-serif;color:#1F2328">'
+    + '<tr><td style="padding:18px 20px 14px;text-align:center;border-bottom:5px solid #D4A017"><img src="' + E(logo) + '" alt="GrayCo Construction Services" width="180" style="display:block;margin:0 auto;border:0;max-width:180px;height:auto"></td></tr>'
+    + '<tr><td style="padding:22px 20px 6px"><h1 style="margin:0 0 10px;font-size:23px;line-height:1.25;color:#1F2328">' + T.hi + '</h1>'
+    + '<p style="margin:0 0 16px;font-size:15px;line-height:1.5">' + T.lead + '</p>'
+    + '<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:2px 0 6px"><a href="' + E(o.url) + '" style="display:block;background:#D4A017;color:#1F2328;padding:15px 18px;border-radius:12px;text-decoration:none;font-weight:700;font-size:17px;text-align:center">' + E(T.btn) + '</a></td></tr></table>'
+    + '<p style="margin:6px 0 0;font-size:13px;line-height:1.45;color:#5E5E5E;text-align:center">' + E(T.btnNote) + '</p></td></tr>'
+    + '<tr><td style="padding:18px 20px 0"><h2 style="margin:0 0 6px;font-size:17px;color:#1F2328">' + E(T.whatT) + '</h2><p style="margin:0;font-size:15px;line-height:1.5">' + T.what + '</p></td></tr>'
+    + '<tr><td style="padding:16px 20px 0"><h2 style="margin:0 0 2px;font-size:17px;color:#1F2328">' + E(T.howT) + '</h2><table role="presentation" width="100%" cellpadding="0" cellspacing="0">' + T.steps.map(step).join('') + '</table></td></tr>'
+    + '<tr><td style="padding:14px 20px 0"><div style="background:#FBF3DC;border-left:4px solid #D4A017;border-radius:8px;padding:12px 14px"><b style="font-size:15px">💬 ' + E(T.reachT) + '</b><p style="margin:4px 0 0;font-size:14px;line-height:1.5">' + E(T.reach) + '</p></div></td></tr>'
+    + '<tr><td style="padding:16px 20px 20px"><p style="margin:0 0 14px;font-size:14px;line-height:1.5">' + T.help + '</p>'
+    + '<p style="margin:0;font-size:15px;line-height:1.5">' + (es ? '¡Gusto en trabajar con usted!<br>— El equipo de GrayCo' : 'Glad to have you with us!<br>— The GrayCo team') + '</p></td></tr>'
+    + '<tr><td style="padding:12px 20px;background:#FAF8F3;border-top:1px solid #EDE9E0;font-size:12px;line-height:1.5;color:#6B6B6B;text-align:center">GrayCo Construction Services, LLC' + (s(o.address) ? ' · ' + E(o.address) : '') + ' · ' + E(phone) + '</td></tr>'
+    + '</table></td></tr></table></body></html>';
+}
 async function readyMail(prof, token){
   const H2 = SP(), es = prof.lang === 'es', url = SV().svUrl(token);
-  const html = H2.mailHtml(es ? 'Su cuenta nueva está lista' : 'Your new account is ready', es
-    ? ['Hola ' + H2.esc(s(prof.name).split(' ')[0]) + ',', 'GrayCo aprobó su cuenta nueva para ' + H2.esc(prof.email) + '. Sus trabajos, licitaciones y papeles siguen en ella.', 'Toque el botón para confirmar su correo; luego entre en bids.grayco-cs.com con la contraseña que eligió. El enlace sirve una vez, por 3 días.', 'Si usted no lo pidió, llame a GrayCo ' + OFFICE_PHONE + '.']
-    : ['Hi ' + H2.esc(s(prof.name).split(' ')[0] || 'there') + ',', 'GrayCo approved your new account for ' + H2.esc(prof.email) + '. Your jobs, bids and papers are all still on it.', 'Tap the button to confirm your e-mail, then sign in at bids.grayco-cs.com with the password you chose. The link works once, for 3 days.', 'If you did not ask for this, call GrayCo ' + OFFICE_PHONE + '.'],
-    { href: url, label: es ? 'Confirmar y entrar' : 'Confirm and sign in' });
+  let address = ''; try { address = require('./brand.js').companyAddress(); } catch (e) {}
+  const html = welcomeHtml({ name: prof.name, email: prof.email, url: url, es: es, address: address,
+    logo: (String(process.env.LOGO_BASE_URL || '').trim() || 'https://crm.grayco-cs.com').replace(/\/$/, '') + '/grayco-logo-wide.jpg' });
   try { return await require('./custquiet.js').run('reply', function(){ return H2.sendMail(low(prof.email), es ? 'Su cuenta nueva de GrayCo está lista' : 'Your new GrayCo account is ready', html); }); } catch (e) { return false; }
 }
 /* decide { requestId, approve: bool, note? } by an owner → { ok, status, … } */
@@ -172,4 +227,4 @@ async function decide(who, body){
   const sent = await readyMail(next, v.token);
   return { ok: true, status: 'approved', mailed: !!sent, archivedId: arch.id, request: view(r) };
 }
-module.exports = { COLL, ARCH, ARCH_DOMAIN, request, status, list, ofProfile, decide, view, seal, unseal };
+module.exports = { COLL, ARCH, ARCH_DOMAIN, request, status, list, ofProfile, decide, view, seal, unseal, welcomeHtml };

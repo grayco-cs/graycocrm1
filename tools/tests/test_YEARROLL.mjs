@@ -65,7 +65,7 @@ const MC = require(path.join(FN, '_lib/mkt-content.js'));
 ok(MC.weekKey(RealDate.parse(T.d31)) === '2026-12-28' && MC.weekKey(RealDate.parse(T.j1)) === '2026-12-28' && MC.weekKey(RealDate.parse(T.j4)) === '2027-01-04', 'F13 marketing week keys (Monday date) do not split at the new year');
 ok(PR.lastMonth(RealDate.parse(T.j1 )).key === '2026-12' && PR.lastMonth(RealDate.parse(T.j15)).key === '2026-12', 'F14 "last month" on Jan 1 / Jan 15 2027 is December 2026', PR.lastMonth(RealDate.parse(T.j1)));
 const AP = require(path.join(FN, '_lib/auto-pay.js'));
-ok(AP.isPayday('2027-01-01'), 'F15 Friday Jan 1 2027 is a payday (weekly Friday payroll) — and a bank holiday (owner decision: pay Thu Dec 31?)');
+ok(AP.isPayday('2026-12-31') && !AP.isPayday('2027-01-01'), 'F15 Friday Jan 1 2027 is a bank holiday → paid Thursday Dec 31 (owner 12/9, OWNANS)');
 const MI = require(path.join(FN, 'money-intake.js'))._test;
 ok(MI.isoDay('2027-01-01T02:30:00Z') === '2026-12-31' && MI.isoDay('2027-01-01T07:00:00Z') === '2027-01-01' && MI.isoDay('2026-12-31') === '2026-12-31',
   'F16 money in at 8:30 PM Dec 31 Central (02:30 UTC Jan 1) is booked on 2026-12-31', [MI.isoDay('2027-01-01T02:30:00Z')]);

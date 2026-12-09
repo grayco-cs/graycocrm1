@@ -1110,6 +1110,47 @@ function AskBtn({ q, yes, onYes, children, ...rest }) {
   if (asking) return <AskInline q={q} yes={yes} onYes={() => { setAsking(false); onYes(); }} onNo={() => setAsking(false)} />;
   return <Btn {...rest} onClick={() => setAsking(true)}>{children}</Btn>;
 }
+/* patch OWNANS (owner 12/9): a password GrayCo gave (staff set it — 🔐 Sub portal accounts → temporary password) is changed at the
+   first sign-in: this full-page step, before anything else. No pop-up, no "Keep it for now", no other screen until it is saved; it
+   comes back after a reload until it is. The flag (profile suggestPasswordChange) is set only by staff; a password the sub made
+   (sign-up, invite link, "Forgot password") never has it. */
+function SetOwnPasswordStep({ user, onDone, onSignOut }) {
+  const [next, setNext] = React.useState('');
+  const [again, setAgain] = React.useState('');
+  const [busy, setBusy] = React.useState(false);
+  const [err, setErr] = React.useState('');
+  async function save() {
+    setErr('');
+    if (next.length < 8) { setErr(Ls('Use at least 8 characters.', 'Use 8 caracteres o más.')); return; }
+    if (next !== again) { setErr(Ls('The two passwords do not match.', 'Las dos contraseñas no son iguales.')); return; }
+    setBusy(true);
+    if (await checkPassword(user.email, next)) { setBusy(false); setErr(Ls('Pick a password that is not the one GrayCo gave you.', 'Escoja una contraseña distinta a la que GrayCo le dio.')); return; }
+    const r = await authChangePw(next);
+    if (r.error) { setBusy(false); setErr(Ls('The password was not saved: ', 'No se guardó la contraseña: ') + r.error); return; }
+    setBusy(false);
+    onDone();
+  }
+  return (
+    <div data-setpw-step="1" style={{ minHeight: '100vh', background: styles.cream, fontFamily: styles.fontBody, color: styles.text, padding: '32px 16px', boxSizing: 'border-box' }}>
+      <div style={{ maxWidth: 440, margin: '0 auto', background: '#fff', borderRadius: styles.radiusLg, padding: 24, boxShadow: styles.shadowSm, borderTop: `4px solid ${styles.accent}` }}>
+        <GrayCoLogo size="sm" style={{ marginBottom: 14 }} />
+        <h2 style={{ fontSize: 20, fontWeight: 700, margin: '0 0 6px', color: styles.text }}>{Ls('Set your own password', 'Cree su propia contraseña')}</h2>
+        <p style={{ fontSize: 14, color: styles.text2, lineHeight: 1.5, margin: '0 0 16px' }}>{Ls('You signed in with a password GrayCo gave you. Before you go on, pick your own — 8 or more characters. You will use it from now on, here and on portal.grayco-cs.com.', 'Entró con una contraseña que GrayCo le dio. Antes de seguir, escoja la suya — 8 caracteres o más. La usará de ahora en adelante, aquí y en portal.grayco-cs.com.')}</p>
+        <Field label={Ls('New password', 'Contraseña nueva')}>
+          <input type="password" data-setpw-new="1" style={inputStyle} value={next} onChange={e => setNext(e.target.value)} autoFocus autoComplete="new-password" />
+        </Field>
+        <Field label={Ls('Type it again', 'Escríbala otra vez')}>
+          <input type="password" data-setpw-again="1" style={inputStyle} value={again} onChange={e => setAgain(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') save(); }} autoComplete="new-password" />
+        </Field>
+        {err && <div role="alert" data-setpw-err="1" style={{ color: styles.red, fontSize: 13, fontWeight: 600, margin: '4px 0 10px' }}>{err}</div>}
+        <Btn icon={Check} data-setpw-save="1" onClick={save} disabled={busy} style={{ width: '100%', justifyContent: 'center' }}>{busy ? Ls('Saving…', 'Guardando…') : Ls('Save and continue', 'Guardar y seguir')}</Btn>
+        <div style={{ marginTop: 14, textAlign: 'center' }}>
+          <button type="button" data-setpw-signout="1" onClick={onSignOut} style={{ background: 'transparent', border: 'none', color: styles.text2, fontSize: 13, cursor: 'pointer', textDecoration: 'underline' }}>{Ls('Sign out', 'Salir')}</button>
+        </div>
+      </div>
+    </div>
+  );
+}
 function ChangePasswordModal({ t, user, onPasswordChanged, onClose, mode = 'voluntary', showToast }) {
   // mode: 'voluntary' (from header button) | 'suggestion' (soft prompt on default password) | 'forced' (blocking)
   const [current, setCurrent] = React.useState('');
@@ -1536,6 +1577,23 @@ function BidApp() {
     );
   }
 
+  // patch OWNANS: GrayCo's password → "Set your own password" first (never while an admin previews as a sub)
+  if (user.suggestPasswordChange === true && !impersonatedFrom) {
+    return (
+      <>
+        <style>{fontImport}</style>
+        <SetOwnPasswordStep user={user}
+          onDone={() => {
+            setUsers(users.map(u => u.id === user.id ? { ...u, suggestPasswordChange: false } : u));
+            setUser({ ...user, suggestPasswordChange: false });
+            showToast(t.passwordUpdated);
+          }}
+          onSignOut={async () => { await authSignOut(); setUser(null); setImpersonatedFrom(null); setView('jobs'); setActiveJob(null); }} />
+        {toastEl}
+      </>
+    );
+  }
+
   // ============ MAIN SHELL ============
   const isAdmin = user.role === 'admin';
 
@@ -1657,10 +1715,10 @@ function BidApp() {
           </div>
 
           {/* Change Password modal — voluntary from header OR soft suggestion when default password */}
-          {(showChangePassword || user.suggestPasswordChange) && !impersonatedFrom && (
+          {showChangePassword && !impersonatedFrom && (   /* patch OWNANS: no "suggestion" pop-up any more — the step above */
             <ChangePasswordModal
               t={t} user={user}
-              mode={showChangePassword === 'recovery' ? 'recovery' : showChangePassword ? 'voluntary' : 'suggestion'}
+              mode={showChangePassword === 'recovery' ? 'recovery' : 'voluntary'}
               showToast={showToast}
               onPasswordChanged={(newPw) => {
                 // Update both the users list AND the current user state atomically
