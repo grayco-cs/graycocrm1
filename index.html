@@ -12131,7 +12131,7 @@ body{background:#ffffff !important;color:#000000 !important;}
       <table style="width:100%;border-collapse:collapse;margin:8px 0 14px;font-size:10px;"><thead><tr style="background:#0f1d2f;color:#fff;"><th style="padding:5px 10px;text-align:left;font-size:8px;">ITEM</th><th style="padding:5px 10px;text-align:left;font-size:8px;">COVERAGE</th><th style="padding:5px 10px;text-align:left;font-size:8px;">DETAILS</th></tr></thead><tbody>${U}</tbody></table>
       <div class="st">How to Reach Us</div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:8px 0 14px;">
-        <div class="card" style="border-left:3px solid #2563eb;"><div style="font-size:9px;font-weight:700;color:#2563eb;margin-bottom:4px;">CONTACT US</div><div style="font-size:10px;line-height:1.7;"><b>${window._gcRN?_gcRN("owner1"):"Owner 1"}</b><br>(901) 585-0944<br>${window._gcRoleHolders?_gcRoleHolders.email("owner1"):""}<br><b style="display:inline-block;margin-top:6px;">${window._gcRN?_gcRN("owner2"):"Owner 2"}</b><br>(901) 585-0944<br>${window._gcRoleHolders?_gcRoleHolders.email("owner2"):""}<br><b style="display:inline-block;margin-top:6px;">Office</b><br>${g.companyEmail||"office@grayco-cs.com"}<br>${g.companyWebsite||"grayco-cs.com"}<br>${g.companyAddress||"Bartlett, TN"}${g.pm?('<br><b style="display:inline-block;margin-top:6px;">Your Project Manager</b><br>'+H(g.pm)+(g.pmPhone?('<br>'+g.pmPhone):'')+(g.pmEmail?('<br>'+g.pmEmail):'')):''}</div></div>
+        <div class="card" style="border-left:3px solid #2563eb;"><div style="font-size:9px;font-weight:700;color:#2563eb;margin-bottom:4px;">CONTACT US</div><div style="font-size:10px;line-height:1.7;"><b>${window._gcRN?_gcRN("owner1"):"Owner 1"}</b><br>(901) 585-0944<br>${window._gcRoleHolders?_gcRoleHolders.email("owner1"):""}<br><b style="display:inline-block;margin-top:6px;">${window._gcRN?_gcRN("owner2"):"Owner 2"}</b><br>(901) 585-0944<br>${window._gcRoleHolders?_gcRoleHolders.email("owner2"):""}<br><b style="display:inline-block;margin-top:6px;">Office</b><br>${g.companyEmail||"office@grayco-cs.com"}<br>${g.companyWebsite||"grayco-cs.com"}<br>${g.companyAddress||(window._gcCompanyAddress?window._gcCompanyAddress():"5792 Ferguson Rd, Bartlett, TN 38134")}${g.pm?('<br><b style="display:inline-block;margin-top:6px;">Your Project Manager</b><br>'+H(g.pm)+(g.pmPhone?('<br>'+g.pmPhone):'')+(g.pmEmail?('<br>'+g.pmEmail):'')):''}</div></div>
         <div class="card" style="border-left:3px solid #7c3aed;"><div style="font-size:9px;font-weight:700;color:#7c3aed;margin-bottom:4px;">YOUR PROJECT MANAGER</div><div style="font-size:10px;line-height:1.7;">${H(g.pm)}<br>${g.pmPhone}<br>${g.pmEmail}<br>Available Mon–Fri 7am–6pm<br>Text anytime for quick questions</div></div>
       </div>
       <div class="card" style="border:1px solid #2563eb;background:#eff6ff;">
@@ -151545,7 +151545,8 @@ function brandHtml(h){
   var out = h.replace(LIC_FULL, '\u0001').replace(LIC_MS, '\u0001').split('\u0001').join(B.licenses)
     .replace(/P\.?\s*O\.?\s*Box\s*341804,?\s*Bartlett,?\s*TN\s*38184/gi, B.address)
     .replace(/\b(40(?:07|14)) Broadway Rd\.,/g, '$1 Broadway Rd,')
-    .replace(/\b40(?:07|14) Broadway Rd,? Bartlett,? TN 38135/g, B.address);   /* patch ADDR2: a saved paper shows today's address */
+    .replace(/\b40(?:07|14) Broadway Rd,? Bartlett,? TN 38135/g, B.address)   /* patch ADDR2: a saved paper shows today's address */
+    .replace(/\b5796(\s+)Ferguson\b/g, '5792$1Ferguson');   /* patch ADDR5792 */ /* the owner 12/9: the address is 5792, never 5796 */
   return out;
 }
 function wrapWindowDoc(w){
@@ -181578,6 +181579,18 @@ function seedRec(x, now, old){
   r.items = x.items.map(function(l, k){ return { id: x.id + '_' + k, label: l, done: !!(had[low(l)] || had[low(l).replace(/to leads@.*\)$/, 'to bids@)')] || had[low(l).replace('accounts@grayco-cs.com', 'replies@grayco-cs.com')]) }; });
   return r;
 }
+/* patch ADDR5792: a to-do (label, note, checklist step) that still names the old number reads 5792 (owner 12/9) */
+function addrFixTasks(l){
+  var RX = /\b5796(\s+)Ferguson\b/g, n = 0;
+  function fx(v){ return typeof v === 'string' && RX.test(v) ? (RX.lastIndex = 0, v.replace(RX, '5792$1Ferguson')) : (RX.lastIndex = 0, v); }
+  arr(l).forEach(function(t){
+    if (!t || typeof t !== 'object') return; var ch = false;
+    ['label', 'note', 'notes', 'title'].forEach(function(k){ var v = fx(t[k]); if (v !== t[k]) { t[k] = v; ch = true; } });
+    arr(t.items).forEach(function(i){ if (i && typeof i === 'object') { var v = fx(i.label); if (v !== i.label) { i.label = v; ch = true; } } });
+    if (ch) { t.updatedAt = nowIso(); n++; }
+  });
+  return n;
+}
 function seed(){
   if (!isAdmin() || !users().length) return 0;
   var l = tasks(), by = {}, now = nowIso(), n = 0;
@@ -181591,6 +181604,7 @@ function seed(){
   /* the old "BuildingConnected + PlanHub" seed is a step of "Sign up for the bid boards" now */
   var bo = by.adm_seed_boards_v1; if (bo && !bo.done && !bo.deleted && !bo.mergedInto) { bo.done = true; bo.mergedInto = 'adm_seed_govbids_v1'; bo.doneBy = 'Admin (setup)'; bo.updatedAt = now; n++; }
   if (dueAddressTodo(l, true)) n++;
+  n += addrFixTasks(l);
   if (n) saveTasks(l);
   return n;
 }
@@ -239160,7 +239174,7 @@ function passJob(p){ var f = filter(); if (f === 'all') return true; return ofJo
 function pass(x, kind){ var f = filter(); if (f === 'all') return true; var c = kind === 'job' ? ofJob(x) : kind === 'lead' ? ofLead(x) : kind === 'inv' ? ofInv(x) : of(x); return c === f || (kind === 'lead' && passLead(x, f)); }   /* patch LEADBOTH */
 function badge(id, small){ var c = get(id); return '<span class="gc-co-b" data-co="' + esc(c.id) + '" style="display:inline-flex;align-items:center;gap:3px;padding:' + (small ? '0 6px' : '1px 8px') + ';border-radius:999px;font:700 ' + (small ? '10.5px' : '11.5px') + '/1.6 Inter,Arial,sans-serif;color:#fff;background:' + esc(c.color) + ';white-space:nowrap">' + esc(c.icon) + ' ' + esc(c.short) + '</span>'; }
 /* a company's letterhead lines (documents): name, address, phone, license, EIN */
-function letterhead(id){ var c = get(id), a = c.address; if (!a && c.id === 'construction') { try { a = W._gcCompanyAddress ? W._gcCompanyAddress() : ''; } catch (e) {} } return { legal: c.legal, short: c.short, address: a, phone: c.phone, email: c.email, license: c.license, ein: c.ein, logo: c.logo || '/portal-logo.png', prefix: c.prefix }; }
+function letterhead(id){ var c = get(id), a = String(c.address || '').replace(/\b5796(\s+)Ferguson\b/g, '5792$1Ferguson'); /* patch ADDR5792: every company falls back to the office address */ if (!a) { try { a = W._gcCompanyAddress ? W._gcCompanyAddress() : ''; } catch (e) {} } return { legal: c.legal, short: c.short, address: a, phone: c.phone, email: c.email, license: c.license, ein: c.ein, logo: c.logo || '/portal-logo.png', prefix: c.prefix }; }
 var paints = [];
 function paintAll(){ paints.forEach(function(f){ try { f(); } catch (e) {} }); }
 W._gcCo = { userCos: userCos, userIn: userIn, canSwitch: canSwitch, myCos: myCos, allCos: allCos, leadView: leadView, leadCos: leadCos, passLead: passLead, bothChip: bothChip, gcBid: gcBid, ENV_RE: ENV_RE, leadsAll: leadsAll, setLeadsAll: setLeadsAll, list: list, get: get, valid: valid, of: of, ofJob: ofJob, ofLead: ofLead, ofInv: ofInv, jobById: jobById, byType: byType,

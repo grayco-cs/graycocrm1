@@ -8,7 +8,7 @@ Merge fields (the library fills them): {customer} {gc} {job_name} {job_address} 
 import json, re
 
 GCO = 'GrayCo Construction Services, LLC'
-ADDR = '4007 Broadway Rd, Bartlett, TN 38135'
+ADDR = '5792 Ferguson Rd, Bartlett, TN 38134'
 PHONE = '(901) 585-0944'
 EMERGENCY_PHONE = '(901) 582-8255'   # patch CUSTPORTAL (owner 11/02): the 24/7 emergency line; PHONE stays the office
 EMAIL = 'office@grayco-cs.com'

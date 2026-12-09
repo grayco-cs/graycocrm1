@@ -113,7 +113,7 @@ Updated 2026-10-15. Anything marked **YOU** is waiting on you, Wesley. Claude re
 - Clean data reviewed with you: bogus jobs removed, lost invoices recovered, your decisions on each disputed invoice
 
 ## Company address move (patch ADDR2)
-- GrayCo is at **4007 Broadway Rd, Bartlett, TN 38135** until the switch date, then **4014 Broadway Rd**.
+- GrayCo is at **5792 Ferguson Rd, Bartlett, TN 38134** (owner 12/9: "our address is actually 5792"; the Broadway Rd addresses and 5796 are old).
   One setting: ⚙ Admin → 🏢 Company address (current, new, switch date; default 2026-10-29, Central time).
   E-mails, PDFs, the portal, website forms, flyers, marketing copy and the CRM switch by themselves that day.
 - **Printed materials** (cards, yard signs, truck wraps, letterhead, the print pack in docs/): print them

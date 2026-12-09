@@ -29,7 +29,7 @@ A lead-generation tool for GrayCo Construction Services (commercial roofing, Mem
 - Phone: (901) 585-0944
 - Email: wjohnson@grayco-cs.com
 - Website: www.grayco-cs.com
-- Address: 4014 Broadway Road, Bartlett, TN 38135
+- Address: 5792 Ferguson Rd, Bartlett, TN 38134
 - Licensed in **Tennessee, Arkansas and Mississippi** (license # fields are placeholders: fill in the real numbers in Settings). Every flyer and proposal lists all three.
 - Insurance line: "Licensed · Bonded · Fully Insured"
 - Logo: navy "GRAYCO CONSTRUCTION SERVICES" (the uploaded JPG). App embeds a white version for dark/colored headers and a navy version for white backgrounds, both transparent (no white box).
