@@ -201,7 +201,7 @@ async function gcView(data, p, opts){
     job: { name: v.job.name, po: v.job.po, address: v.job.address, stage: v.job.stage, stageName: v.job.stageName, steps: (C.portalSteps ? C.portalSteps(p, schedRows) : v.job.steps) },   /* patch PORTALSCHED: the plan steps only — the GC portal lists the schedule rows itself (schedule) */
     pm: v.pm,
     schedule: (await scheduleOf(p.id)).filter(function(x){ return p.portalInspections !== false || !x.insp; }).map(function(x){ return { title: x.title, date: x.date, end: x.end }; }),   /* patch INSPECT2: the job's switch hides its inspection items too */
-    updates: arr(v.posts).map(function(x){ return { at: x.at, by: x.by, text: x.text, photos: x.photos }; }),
+    updates: arr(v.posts).map(function(x){ return { at: x.at, by: x.by, text: x.text, photos: x.photos, weekly: x.weekly }; }),   /* patch PORTALDEF: + weekly (its own row in 🌐 Portal defaults) */
     payapps: arr(st.payapps).filter(function(x){ return x.status !== 'void' && x.status !== 'draft' && x.status !== 'waiting'; }).map(payOut),
     cos: arr(st.cos).filter(function(x){ return x.status !== 'void' && x.status !== 'pricing' && !(x.preqId && x.status === 'requested' && !opts.staff); }).map(coOut),   /* patch PORTALREQ: a request from the page shows under My requests until it is priced */
     rfis: arr(st.rfis).filter(function(x){ return x.status !== 'void' && x.status !== 'draft'; }).map(rfiOut),

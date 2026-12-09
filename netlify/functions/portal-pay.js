@@ -63,6 +63,8 @@ exports.handler = async function(event){
   const ctx = { pid: s(row.project_id), ip: ip, preview: !!row.preview || body.preview === true };
   try {
     if (action === 'status') { const r = await PP.status(ctx, body); return reply(r.status, headers, r.out); }
+    try { const d0 = await C.crmData(false), p0 = C.findProject(d0, ctx.pid); const pa = p0 ? (await require('./_lib/portaldef.js').forEvent(C, event, d0, p0, body)).a : null;   /* patch PORTALDEF: the pay buttons for THIS person */
+      if (pa && !(pa.pay && (pa.doc_invoice || pa.money))) return reply(403, headers, { ok: false, error: 'Paying online is not on your portal. ' + PP.CHECK_SAY }); } catch (e) {}
     if (ctx.preview) return reply(403, headers, { ok: false, preview: true, error: 'This is a preview — only the customer can pay from their own portal.' });
     if (tooManyWrites(s(row.token) || ctx.pid)) return reply(429, headers, { ok: false, error: 'Too many tries. Please call GrayCo ' + C.OFFICE_PHONE + '.' });
     const r = await PP.checkout(ctx, body); return reply(r.status, headers, r.out);

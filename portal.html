@@ -111,7 +111,8 @@ li.todo{color:#6B7682}
    the testimonial ask, referral gifts, the residential warranty block, "Request a new project" */
 /* patch PORTALSEE: the job's "What the customer sees" switches (V.show — the server also leaves out what is hidden) */
 body.ps-off-plans #gcpp-maint,body.ps-off-heard #gcpp-heard,body.ps-off-myhome #gcph-home,body.ps-off-review #gcph-testi,body.ps-off-review #gcReview,body.ps-off-referral #gcRefCard,body.ps-off-referral #gcrefer,body.ps-off-project #gcpr-project,
-body.ps-off-pay #tabs button[data-tab="pay"],body.ps-off-photos #tabs button[data-tab="photos"],body.ps-off-photos #gp-open,body.ps-off-docs #tabs button[data-tab="docs"]{display:none!important}
+body.ps-off-pay #tabs button[data-tab="pay"],body.ps-off-photos #tabs button[data-tab="photos"],body.ps-off-photos #gp-open,body.ps-off-docs #tabs button[data-tab="docs"],body.ps-off-msgs #tabs button[data-tab="msgs"],body.ps-off-msgs #gcNewQGo{display:none!important}
+#gcLogs .lg{padding:8px 0;border-top:1px solid #eef1f4}#gcLogs .lg:first-of-type{border-top:none}#gcLogs .lg b{display:block;font-size:13px}#gcLogs .lg span{font-size:14px;line-height:1.45}
 /* patch PORTALSEE (owner 11/27: "should be at the bottom, and schedule should be at the top"): Home — 📅 Your schedule first (right
    after the job header), the asks last: How did you hear about us, GrayCo Care, referral, review / testimonial */
 #main > .jobbar{order:-3}#gcSched{order:-2}
@@ -332,8 +333,8 @@ var S = {
     device: 'Confirm this phone', deviceNote: 'The first time this link opens on a new phone or computer, we send a 6-digit code to {to}.', deviceSend: 'Send the code', remember: 'This phone is remembered after that.',
     notActive: 'This link is not active — call GrayCo ' + OFFICE, msgPh: 'Write a message to your GrayCo team', send: 'Send', noMsgs: 'No messages yet. Write to your Project Manager here.', you: 'You', read: 'Read', sentM: 'Sent',
     yourTeam: 'your GrayCo team', loadFail: 'We could not load your job just now. Check your signal and try again, or call GrayCo ' + OFFICE + '.', photosAll: 'Every photo of your job', seeAll: 'See your job photos',
-    allProjects: '‹ All projects', emailL: 'E-mail or mobile number', pwL: 'Password', pwHint: 'New here? Your password is your first name.', forgot: 'Forgot password? E-mail me a code', sendReset: '📧 E-mail me a reset link', back2: '‹ Back to sign in',
-    ownPw: 'Make your own password', ownPwNote: 'You signed in with your first name. You can pick your own password (8 or more characters) — or keep using your first name.', newPw: 'New password', savePw: 'Save password', later: 'Not now', pwSaved: 'Your password is saved.', signupBtn: 'New subcontractor? Create your account' },
+    allProjects: '‹ All projects', emailL: 'E-mail or mobile number', pwL: 'Password', pwHint: 'New here? Your password is your first name — for a company, the first word of the company name.', forgot: 'Forgot password? E-mail me a code', sendReset: '📧 E-mail me a reset link', back2: '‹ Back to sign in',
+    ownPw: 'Make your own password', ownPwNote: 'You signed in with your starter password. You can pick your own password (8 or more characters) — or keep using the starter one.', newPw: 'New password', savePw: 'Save password', later: 'Not now', pwSaved: 'Your password is saved.', signupBtn: 'New subcontractor? Create your account' },
   es: { title: 'Portal GrayCo', welcome: 'Bienvenido a su Portal GrayCo', openLink: 'Entre con su correo (o número de celular) y contraseña — o abra el enlace que le enviamos.', who: 'Correo o número de celular', sendCode: 'Enviarme un código',
     codeNote: 'Enviamos un código de 6 dígitos al correo que tenemos de usted (los mensajes de texto llegarán pronto). Sirve por 10 minutos.', codeSent: 'Si eso está en el archivo de GrayCo, le llega un código de 6 dígitos (o, para una cuenta nueva de subcontratista, un enlace para elegir una contraseña nueva). Revise su correo.',
     code: 'Código de 6 dígitos', signIn: 'Entrar', other: 'Usar otro correo o número', resend: 'Enviar un código nuevo', badCode: 'Ese código no es correcto o ya venció. Pida uno nuevo.', wait: 'Demasiados intentos. Espere unos minutos.',
@@ -341,8 +342,8 @@ var S = {
     device: 'Confirme este teléfono', deviceNote: 'La primera vez que este enlace se abre en un teléfono o computadora nueva, enviamos un código de 6 dígitos a {to}.', deviceSend: 'Enviar el código', remember: 'Después, este teléfono queda recordado.',
     notActive: 'Este enlace no está activo — llame a GrayCo ' + OFFICE, msgPh: 'Escriba un mensaje a su equipo de GrayCo', send: 'Enviar', noMsgs: 'Todavía no hay mensajes. Escríbale a su Gerente de Proyecto aquí.', you: 'Usted', read: 'Leído', sentM: 'Enviado',
     yourTeam: 'su equipo de GrayCo', loadFail: 'No pudimos cargar su trabajo. Revise su señal e intente otra vez, o llame a GrayCo ' + OFFICE + '.', photosAll: 'Todas las fotos de su trabajo', seeAll: 'Ver las fotos de su trabajo',
-    allProjects: '‹ Todos los proyectos', emailL: 'Correo o número de celular', pwL: 'Contraseña', pwHint: '¿Primera vez? Su contraseña es su primer nombre.', forgot: '¿Olvidó la contraseña? Envíenme un código', sendReset: '📧 Envíenme un enlace para cambiarla', back2: '‹ Volver a entrar',
-    ownPw: 'Cree su propia contraseña', ownPwNote: 'Entró con su primer nombre. Puede escoger su propia contraseña (8 caracteres o más) — o seguir usando su primer nombre.', newPw: 'Contraseña nueva', savePw: 'Guardar contraseña', later: 'Ahora no', pwSaved: 'Su contraseña quedó guardada.', signupBtn: '¿Subcontratista nuevo? Cree su cuenta' }
+    allProjects: '‹ Todos los proyectos', emailL: 'Correo o número de celular', pwL: 'Contraseña', pwHint: '¿Primera vez? Su contraseña es su primer nombre — para una empresa, la primera palabra del nombre de la empresa.', forgot: '¿Olvidó la contraseña? Envíenme un código', sendReset: '📧 Envíenme un enlace para cambiarla', back2: '‹ Volver a entrar',
+    ownPw: 'Cree su propia contraseña', ownPwNote: 'Entró con su contraseña inicial. Puede escoger su propia contraseña (8 caracteres o más) — o seguir usando la inicial.', newPw: 'Contraseña nueva', savePw: 'Guardar contraseña', later: 'Ahora no', pwSaved: 'Su contraseña quedó guardada.', signupBtn: '¿Subcontratista nuevo? Cree su cuenta' }
 };
 var LANG = 'en';
 try { LANG = localStorage.getItem('gc_lang') === 'es' ? 'es' : 'en'; } catch (e) {}
@@ -746,7 +747,7 @@ function loadView(){
     /* patch GCPORTAL: a company client is greeted by its name ("A & B Construction Co., Inc. — your project", never "Hi A") */
     $('hi').textContent = (LANG === 'es' ? 'Hola ' : 'Hi ') + ((LANG === 'es' ? c.greetEs : c.greet) || c.firstName || (c.company && c.name ? c.name : (LANG === 'es' ? '' : 'there'))) + (LANG === 'es' ? ' — su proyecto' : ' — your project');   /* patch GREETCO: the server's greeting for WHO signed in ("Hi Maria" / "Hi Head Start team"), never a split company name */
     try { document.body.classList.toggle('gc-variant', V.variant === 'gc'); } catch (e) {}   /* patch GCPORTAL: the GC (we are the sub) portal */
-    try { var SHW = V.show || {}; ['plans', 'heard', 'review', 'referral', 'project', 'myhome', 'super', 'pay', 'photos', 'docs', 'checklist', 'updates', 'needs', 'choices'].forEach(function(k){ document.body.classList.toggle('ps-off-' + k, SHW[k] === false); });
+    try { var SHW = V.show || {}; ['plans', 'heard', 'review', 'referral', 'project', 'myhome', 'super', 'pay', 'photos', 'docs', 'checklist', 'updates', 'needs', 'choices', 'msgs'].forEach(function(k){ document.body.classList.toggle('ps-off-' + k, SHW[k] === false); });   /* patch PORTALDEF: + msgs (⚙ Admin → 🌐 Portal defaults) */
       document.body.classList.toggle('ps-com', SHW.commercial === true); if (SHW[TAB] === false && /^(pay|photos|docs)$/.test(TAB)) TAB = 'home'; } catch (e) {}   /* patch PORTALSEE: what this customer sees; ps-com = "property" words */
     $('jobName').textContent = j.name || 'Your project';
     $('jobSub').textContent = [j.address, j.po ? 'Job ' + j.po : ''].filter(Boolean).join(' · ');
@@ -1003,6 +1004,12 @@ function visitCard(){
   if (!(V.show && V.show.photos === false)) kids.push(h('button', { type: 'button', class: 'btn', style: 'margin-top:10px', on: { click: function(){ go('photos'); } }, text: es ? '📷 Ver las fotos de la visita' : '📷 See the photos from the visit' }));
   return h('section', { class: 'card', id: 'gcVisit' }, kids);
 }
+/* patch PORTALDEF: 📒 Daily log — only when ⚙ Admin → 🌐 Portal defaults lets this person see it (the server sends date, work, weather only) */
+function logsCard(){
+  var L = Array.isArray(V.dailyLogs) ? V.dailyLogs : []; if (!L.length) return null;
+  var es = LANG === 'es';
+  return card(es ? '📒 Bitácora diaria' : '📒 Daily log', L.slice(0, 7).map(function(x){ return h('div', { class: 'lg' }, [h('b', { text: x.date + (x.weather ? ' · ' + x.weather : '') }), h('span', { text: x.work })]); }), 'gcLogs');
+}
 function home(){
   var ch = chCard();
   var tr0 = V.insurance ? (ch ? [ch] : insHome()) : [tracker()].concat(ch ? [ch] : []);   /* patch INSP: an insurance job shows its claim instead of the job steps */
@@ -1015,8 +1022,8 @@ function home(){
   if (nq) ec = [nq].concat(ec);
   var sc = V.insurance ? null : schedCard();   /* patch PORTALSEE: 📅 Your schedule at the top */
   var woc = woCard(); if (woc) ed = [woc].concat(ed);   /* patch ACCTJOB: 🧰 Work orders (an account's running list) */
-  if (wide()) return [sc, ownPwCard()].concat(ec, V.insurance ? tr0 : (ch ? [ch] : []).concat(icd ? [icd] : [], pmc ? [pmc] : []), ed, [updates(), photosButton(), reviewCard()]);   /* patch INSPECT2: + icd */
-  return [sc, ownPwCard()].concat(ec, tr0, ed, [updates(), pmCard(), superCard(), photosButton(), reviewCard(), infoCard()]);   /* PORTALSEE: + 👷 Superintendent */
+  if (wide()) return [sc, ownPwCard()].concat(ec, V.insurance ? tr0 : (ch ? [ch] : []).concat(icd ? [icd] : [], pmc ? [pmc] : []), ed, [updates(), logsCard(), photosButton(), reviewCard()]);   /* PORTALDEF: + 📒 Daily log */   /* patch INSPECT2: + icd */
+  return [sc, ownPwCard()].concat(ec, tr0, ed, [updates(), logsCard(), pmCard(), superCard(), photosButton(), reviewCard(), infoCard()]);   /* PORTALSEE: + 👷 Superintendent */   /* PORTALDEF: + 📒 Daily log */
 }
 
 /* ── PHOTOS: GrayCo Photos of this job only ── */

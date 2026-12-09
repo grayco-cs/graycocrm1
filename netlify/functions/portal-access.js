@@ -845,7 +845,9 @@ async function signinVerify(body){
 
 /* ── e-mail + password ──────────────────────────────────────────────────────────
    Customers (owner, 20 Oct 2026): user name = the e-mail on the job, starter password = their FIRST NAME
-   (case and spaces don't matter). Only a scrypt fingerprint is ever stored, and only once they choose their
+   (case and spaces don't matter). patch COSTARTER (owner 12/9): for a company customer / GC the starter is the first word of the
+   COMPANY name (greetname.js starter(); "Moser Construction, LLC" → moser); the first name still opens an account that never chose
+   its own password (nobody is reset); an account with its own password keeps it. Only a scrypt fingerprint is ever stored, and only once they choose their
    own password; until then the starter is checked against the job's customer name. Wrong tries never lock anyone out (patch PWNOLOCK, owner 11/13 — it
    was 5 wrong → 15 minutes locked); after many, the answer only slows a little. The login works only while the
    job's portal link is on. Subs: their bid-site account (Supabase sign-in), and only while their link is on. */
@@ -902,8 +904,8 @@ async function customerLogin(data, id){
   liveProjects(data).forEach(function(p){
     if (!live.has(s(p.id))) return;
     const c = custs.find(function(x){ return low(x.name || x.company) === low(p.client) && s(p.client); }) || {};
-    const st = starterOf(c.firstName || p.clientFirstName || p.client || c.name);
-    if (st && names.indexOf(st) < 0) names.push(st);
+    const sw = require('./_lib/greetname.js').G.starter(p, custs);   /* patch COSTARTER: the company word (new) + the first name (as before) */
+    [starterOf(sw.word), starterOf(sw.legacy || c.firstName || p.clientFirstName || p.client || c.name)].forEach(function(st){ if (st && names.indexOf(st) < 0) names.push(st); });
   });
   /* a customer with an e-mail AND a phone has one login: their own password is kept under each of them */
   const rows = await dbGet('gc_portal_login', 'select=login,pw_hash,changed&login=' + eq(id.key));
@@ -2272,20 +2274,35 @@ function cSched2w(data, projects){
     return { from: today, items: items.slice(0, 80), est: est, jobs: projects.filter(function(p){ return items.some(function(x){ return x.pid === s(p.id); }) || est.some(function(x){ return x.pid === s(p.id); }); }).map(function(p){ return { pid: s(p.id), job: s(p.name), color: SY().jobColor(p.id) }; }) };
   } catch (e) { return null; }
 }
+/* patch PORTALDEF: what the person asking may see on this job (Admin, Portal defaults); event null = a staff preview */
+async function pdAllows(data, p, event, body){
+  const C = require('./portal.js')._core;
+  if (!event) return C.pdOf(data, p, { preview: true }, body);
+  let ident = null;
+  if (!TOKEN_RE.test(s(gcHeader(event, 'x-portal-token')))) { try { const ss = await sessionOf(gcHeader(event, 'x-portal-session')); ident = ss && ss.ident || null; } catch (e) { ident = null; } }
+  return C.pdOf(data, p, { ident: ident }, body);
+}
 async function customerAction(action, body, pids, event){
   const data = await crmData(false);
   const projects = liveProjects(data).filter(function(p){ return pids.indexOf(s(p.id)) > -1; });
   if (action === 'c-jobs') {
+    let schedP = projects; try { const ok = []; for (const p of projects) { if ((await pdAllows(data, p, event, body)).a.schedule) ok.push(p); } schedP = ok; } catch (e) { schedP = projects; }   /* patch PORTALDEF: a job whose schedule this person may not see is left out of the 2-week list */
     const unread = await unreadFor(projects.map(function(p){ return s(p.id); }), 'c');
     let qs = {}; try { qs = await questionsFor(projects.map(function(p){ return s(p.id); })); } catch (e) { qs = {}; }   /* patch PORTALPOL: "💬 1 new question from GrayCo" */
-    return { ok: true, kind: 'customer', jobs: projects.map(function(p){ return { id: s(p.id), name: s(p.name), address: s(p.address), unread: unread[s(p.id)] || 0, questions: qs[s(p.id)] || 0, color: SY().jobColor(p.id) }; }), sched2w: cSched2w(data, projects) };   /* patch SCHEDSYNC: + the combined 2-week schedule, each job's color */
+    return { ok: true, kind: 'customer', jobs: projects.map(function(p){ return { id: s(p.id), name: s(p.name), address: s(p.address), unread: unread[s(p.id)] || 0, questions: qs[s(p.id)] || 0, color: SY().jobColor(p.id) }; }), sched2w: cSched2w(data, schedP) };   /* patch SCHEDSYNC: + the combined 2-week schedule, each job's color */
   }
   const pid = s(body.projectId) || (projects.length === 1 ? s(projects[0].id) : '');
   const p = projects.find(function(x){ return s(x.id) === pid; });
   if (!p) throw Fail(404, NOT_ACTIVE);
+  if (action === 'c-msgs' || action === 'c-send' || action === 'c-sched-req') {   /* patch PORTALDEF: messages / schedule this person may not see */
+    let pa = null; try { pa = (await pdAllows(data, p, event, body)).a; } catch (e) { pa = null; }
+    if (pa && action === 'c-msgs' && !pa.messages) return { ok: true, off: true, messages: [], pm: null };
+    if (pa && action === 'c-send' && !pa.messages) throw Fail(403, 'Messages are not on your portal. Please call GrayCo ' + OFFICE_PHONE + '.');
+    if (pa && action === 'c-sched-req' && !pa.schedule) throw Fail(403, 'The schedule is not on your portal. Please call GrayCo ' + OFFICE_PHONE + '.');
+  }
   if (action === 'c-sched-req') { if (body.preview === true) throw Fail(400, 'This is a preview.'); return SY().customer(p, body, syDeps(data)); }   /* patch SCHEDSYNC: a date change is a request to the PM, never an edit */
   if (action === 'c-msgs') { const th = await threadOut(p.id, 'c', 'them', body.preview === true);   /* a staff preview (patch INSP) does not mark anything read */
-  th.pm = pmOf(data, p); return th; }
+  th.pm = pmOf(data, p); try { if (!(await pdAllows(data, p, event, body)).a.pmContact) th.pm = null; } catch (e) {} return th; }   /* patch PORTALDEF: no PM contact for this person */
   if (action === 'c-send') {
     if (body.preview === true) throw Fail(400, 'This is a preview — messages are sent from the customer\'s own portal.');
     const text = clip(body.text, 4000); if (!text) throw Fail(400, 'Type a message.');
@@ -2515,7 +2532,8 @@ async function staffAction(action, body, who){
     const c = custs.find(function(x){ return low(x.name || x.company) === low(p.client) && s(p.client); }) || {};
     const email = okEmail(low(p.clientEmail || p.email || c.email)) ? low(p.clientEmail || p.email || c.email) : '';
     const phone = phone10(p.clientPhone || p.phone || c.phone);
-    const first = starterOf(c.firstName || p.clientFirstName || p.client || c.name);
+    const sw = require('./_lib/greetname.js').G.starter(p, custs);   /* patch COSTARTER */
+    const first = starterOf(sw.word);
     const keys = [email ? 'e:' + email : '', phone ? 'p:' + phone : ''].filter(Boolean);
     const linkRow = (await dbGet('gc_portal', 'select=token,sent_at,sent_via,last_viewed_at&revoked=eq.false&project_id=' + eq(p.id) + '&limit=1'))[0];   /* patch SUBJOBS: + sent / opened */
     if (body.op === 'reset') {
@@ -2524,14 +2542,13 @@ async function staffAction(action, body, who){
     }
     const rows = keys.length ? await dbGet('gc_portal_login', 'select=login,changed,updated_at&login=' + inq(keys)) : [];
     const ch = rows.find(function(x){ return x.changed; });
-    const out = { ok: true, email: email, phone: phone, hasFirstName: !!first, linkOn: !!linkRow, changed: !!ch, changedAt: ch ? ch.updated_at : null,
+    const out = { ok: true, email: email, phone: phone, hasFirstName: !!first, starterCo: !!(first && sw.co), starterSays: first ? (sw.co ? 'first word of company name' : 'first name') : '', linkOn: !!linkRow, changed: !!ch, changedAt: ch ? ch.updated_at : null,
       loginWorks: !!(keys.length && first && linkRow), text: textReady(), sentAt: linkRow ? linkRow.sent_at || null : null, sentVia: linkRow ? s(linkRow.sent_via) : '', viewedAt: linkRow ? linkRow.last_viewed_at || null : null,   /* patch SUBJOBS: sent / opened */
-      why: !keys.length ? 'Add an e-mail or mobile number to give this customer a portal login.' : (!first ? 'No customer first name on the job — only the link works.' : (!linkRow ? 'The portal link is off, so the login is off too.' : '')) };
+      why: !keys.length ? 'Add an e-mail or mobile number to give this customer a portal login.' : (!first ? 'No customer first name or company name on the job — only the link works.' : (!linkRow ? 'The portal link is off, so the login is off too.' : '')) };
     if (body.op === 'welcome' && linkRow) {
       /* the welcome note (the PM's click is the approval): by text when Twilio is set up, else from the PM's own phone */
       const link = portalBase() + '/#t=' + linkRow.token;
-      const firstName = s(p.client).split(/\s+/)[0];
-      const msg = 'Hi ' + require('./_lib/greetname.js').greet(data, p) + ', this is GrayCo. Your project page: ' + link + ' — or sign in at ' + portalBase().replace(/^https:\/\//, '') + ' · ' + (phone && !email ? 'Phone: ' + phone : 'E-mail: ' + email) + (ch ? ' · Password: the one you chose' : ' · Your password is your first name: ' + (firstName.replace(/[^A-Za-z0-9'-]/g, '') || first || 'your first name') + ' (you can change it after you sign in).');   /* patch CUSTPORTAL (owner 11/02) */
+      const msg = 'Hi ' + require('./_lib/greetname.js').greet(data, p) + ', this is GrayCo. Your project page: ' + link + ' — or sign in at ' + portalBase().replace(/^https:\/\//, '') + ' · ' + (phone && !email ? 'Phone: ' + phone : 'E-mail: ' + email) + (ch ? ' · Password: the one you chose' : sw.co ? ' · Your password is the first word of your company name: ' + sw.word + ' (you can change it after you sign in).' : ' · Your password is your first name: ' + (sw.word || first || 'your first name') + ' (you can change it after you sign in).');   /* patch CUSTPORTAL (owner 11/02); patch COSTARTER: a company → its first word */
       out.message = msg;
       let smsNo = false; try { const SC = require('./_lib/smsconsent.js'); smsNo = SC.statusFor({ projects: [p] }, phone, await SC.registry()) === 'no' || (await SC.live(phone)) === 'no'; } catch (e) {}   /* patch SMSCONSENT: declined → the PM sends it from their own phone */
       if (phone && textReady() && !smsNo && body.via !== 'pm-phone') { let pk = null; try { pk = await require('./_lib/smsalert.js').custFrom(phone); } catch (e) {}   /* patch LOCALNUMS: the PM's welcome goes out on the customer's local number */
