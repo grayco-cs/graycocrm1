@@ -1691,7 +1691,8 @@ async function sessionRow(sessTok, pid){
   if (!q.ok) return null;
   const live = (await q.json()) || [];
   const hit = live.find(function(x){ return String(x.project_id) === String(pid); }) || (!pid && live.length === 1 ? live[0] : null);
-  if (hit) hit.ident = ses.ident || null;   /* patch GREETCO: who signed in (portal-access.js: an HMAC of their e-mail / phone) */
+  if (hit) hit.ident = ses.ident || null;
+  if (hit) hit.jobs = live.length;   /* patch PORTALWELCOME: how many jobs this sign-in opens */   /* patch GREETCO: who signed in (portal-access.js: an HMAC of their e-mail / phone) */
   return hit;
 }
 /* patch PORTALFIX2: the staff preview of a customer's portal (#cp=, portal-access s-cust-preview: a 15-minute "cpreview" session tied
@@ -3889,6 +3890,7 @@ exports.handler = async function (event) {
     if (pd.kind === PDL().baseOf(exports._core, data, p).kind) pd.a._paperOn = PDL().PD.paperSel(p).on;   /* the customer: a paper switched ON on the job shows even where the default hides its kind */
     PDL().PD.applyView(view, pd.a); view.viewer = pd.kind;
   } catch (e) { try { PDL().PD.scrubNever(view); } catch (x) {} }
+  try { view.welcome = view.viewer === 'ins' || view.viewer === 'guest' ? null : welcomeOf(data, p, row); } catch (e) { view.welcome = null; }   /* patch PORTALWELCOME: 👋 the Home welcome card — the kind is decided HERE */
   /* when was it last opened (at most once every 10 minutes per link) */
   const last = row.last_viewed_at ? Date.parse(row.last_viewed_at) : 0;
   if (row.token && body.preview !== true && (!last || Date.now() - last > 10 * 60e3)) {   /* patch INSP: a staff preview is not a visit */
@@ -3897,6 +3899,24 @@ exports.handler = async function (event) {
   return reply(200, headers, view);
 };
 
+/* patch PORTALWELCOME (owner 12/9, preview): "👋 Welcome to your GrayCo portal" on the portal Home, worded for the customer's
+   KIND — the same rules as the welcome e-mail (_lib/welcome.js custKind: 'homeowner' | 'insurance' | 'pm' | 'gc' | '' unknown).
+   The page never decides the kind. Sent: the kind, how many of this customer's jobs we have (a property manager's "all your
+   properties"), and a one-way key for "Got it" on that device — no name, no contact, nothing staff-only, no sub. */
+function welcomeOf(data, p, row){
+  const WL = require('./_lib/welcome.js');
+  let c = null; try { c = WL._t.customerOf(data, 'job', p); } catch (e) { c = null; }
+  const kind = WL.custKind(c, p, null) || '';
+  const del = {}; arr(data.gc_deleted_projects).forEach(function(x){ del[s(x)] = 1; });
+  const cid = s(p.customerId || p.custId) || s(c && c.cust && c.cust.id), em = low(p.clientEmail || p.customerEmail);
+  const jobs = arr(data.projects).filter(function(x){
+    if (!x || del[s(x.id)] || x.deleted === true) return false;
+    if (s(x.id) === s(p.id)) return true;
+    return (!!cid && s(x.customerId || x.custId) === cid) || (!!em && low(x.clientEmail || x.customerEmail) === em);
+  }).length;
+  const key = crypto.createHash('sha256').update('pwelcome|' + (cid || em || s(p.id))).digest('hex').slice(0, 16);
+  return { kind: kind, jobs: Math.max(1, jobs, Number(row && row.jobs) || 0), key: key };
+}
 /* for portal-reminders.js and the tests */
 exports._a2hs = { linkMailHtml: linkMailHtml };   /* patch A2HS: tests (the home-screen tip in the portal link e-mail) */
 exports._core = { verDocs: verDocs, docVerOf: docVerOf,   /* patch PORTALDOCS */

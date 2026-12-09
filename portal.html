@@ -394,7 +394,10 @@ window.GCAppOpen = {
   }
 };
 try { var appS0 = localStorage.getItem('gc_portal_app') || ''; if (APPMODE && appS0 && !/(?:^#|&)t=/.test(location.hash || '')) { session = appS0; token = ''; localStorage.setItem('gc_portal_s', appS0); localStorage.removeItem('gc_portal_t'); } } catch (e) {}
-window.GCPortalMain = { cur: function(){ return { variant: V && V.variant || 'home', pid: PID, tab: TAB, shown: !!V && !window.GCPartner, session: session, token: token, preview: PREVIEW, app: APPMODE }; }, go: function(t){ if (V && !window.GCPartner) go(t); } };
+window.GCPortalMain = { cur: function(){ return { variant: V && V.variant || 'home', pid: PID, tab: TAB, shown: !!V && !window.GCPartner, session: session, token: token, preview: PREVIEW, app: APPMODE,
+  /* patch PORTALWELCOME: what the 👋 welcome card (portal-welcome.js) reads — the kind is the server's (V.welcome), never decided here */
+  welcome: V && V.welcome || null, pm: V && V.pm ? { name: V.pm.name || '', phone: V.pm.phone || '' } : null, show: V && V.show || null, payOnline: !!(V && V.payNow && V.payNow.on),
+  insurance: !!(V && V.insurance), jobs: JOBS ? JOBS.length : 0, lang: LANG }; }, go: function(t){ if (V && !window.GCPartner) go(t); } };
 /* patch PUBSWEEP: the job being shown, for the add-on cards below (their pid() reads window.PID). PID lives inside this function, so window.PID
    was always empty: a customer with two or more jobs (a property manager) got "This link is not active" (404) from every add-on card. */
 try { Object.defineProperty(window, 'PID', { configurable: true, get: function(){ return PID; } }); } catch (e) {}
@@ -2363,6 +2366,7 @@ window._gcPortalWt = { reload: load, data: function(){ return D; } };
 <script src="/portal-plus.js" defer></script>
 <script src="/portal-home.js" defer></script>
 <script src="/portal-needs.js" defer></script>
+<script src="/portal-welcome.js" defer></script>   <!-- patch PORTALWELCOME: 👋 Welcome to your GrayCo portal (worded by customer kind) -->
 <script src="/portal-req.js" defer></script>   <!-- patch PORTALREQ: ➕ Request a change · 🏗 Request a new project · My requests (customers, property managers, GCs) -->
 <script src="/portal-team.js" defer></script>   <!-- patch PORTALTEAM: 👥 My team (GC / commercial) · Household (homeowners) — the people of the customer's account -->
 <script src="/portal-pwa.js" defer></script>   <!-- patch PORTALAPP: "Make GrayCo Portal an app?", the numbers, notifications -->
