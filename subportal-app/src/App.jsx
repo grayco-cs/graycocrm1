@@ -1275,6 +1275,9 @@ function BidApp() {
     setTimeout(() => setToast(null), kind === 'error' ? 10000 : 3500);
   };
   /* patch BIDREMIND2 · LATEBID (after loading / showToast exist) */
+  /* patch SUBAUTO: the expiry e-mail's link (?go=docs&paper=<type>) opens My Documents on that paper once they are signed in */
+  const docsWanted = useRef((() => { try { const q = new URLSearchParams(window.location.search); return q.get('go') === 'docs' ? (q.get('paper') || 'insurance_general') : ''; } catch (e) { return ''; } })());
+  useEffect(() => { const ty = docsWanted.current; if (!ty || !user || loading || user.role === 'admin') return; docsWanted.current = ''; setDocOpen(/^(w9|insurance_general|insurance_workers_comp|license)$/.test(ty) ? ty : 'insurance_general'); setActiveJob(null); setView('mySettings'); }, [user, loading]);
   useEffect(() => { const id = openWanted.current; if (!id) return; const j = jobs.find(x => x.id === id); if (j) { openWanted.current = ''; setActiveJob(j); }
     else if (!loading && user) { openWanted.current = ''; showToast(t.jobNotFound, 'error'); } }, [jobs, loading, user]);   /* patch LATEBID: a job they may not see (a past-due one they never had) → "not found" */
 
@@ -1752,6 +1755,8 @@ function BidApp() {
           quietMissing={rcOn} quietWarn={rcHere}
           onBidSent={() => { api('load', { keys: ['bids'] }).then(r => { if (r && r.data && Array.isArray(r.data.bids)) { rememberLoaded(['bids'], r.data); setBids(r.data.bids); } }).catch(() => {}); }}
           onUpload={ty => { setDocOpen(ty); setActiveJob(null); setView('mySettings'); try { window.scrollTo(0, 0); } catch (e) { /* ignore */ } }} />}   {/* patch DENYNOTE */}
+        {(user.role === 'sub' || user.role === 'supplier') && !impersonatedFrom && <DocExpiry lang={lang} docsKey={(subDocs[user.id] || []).map(d => d.id + (d.rejected ? 'x' : '')).join(',')}
+          onUpload={ty => { setDocOpen(ty); setActiveJob(null); setView('mySettings'); try { window.scrollTo(0, 0); } catch (e) { /* ignore */ } }} />}   {/* patch SUBAUTO */}
         {!impersonatedFrom && <BidsA2hs lang={lang} user={user} />}   {/* patch A2HS */}
         {/* MAIN CONTENT */}
         <main className="main-pad" style={{ flex: 1, maxWidth: 1280, margin: '0 auto', padding: '40px 28px', width: '100%' }}>
@@ -2517,7 +2522,7 @@ function brLoad(force) { if (!force && Date.now() - BRS.at < 30000) return Promi
 function useBidState(on) { const [v, setV] = useState(BRS.v); useEffect(() => { BRS.subs.add(setV); if (on) brLoad(); return () => { BRS.subs.delete(setV); }; }, [on]); return v; }
 function BidReminders({ t, user, jobs, onOpen }) {
   const st = useBidState(user.role !== 'admin');
-  const list = (st.notes || []).filter(n => !n.readAt && (jobs || []).some(j => j.id === n.jobId));
+  const list = (st.notes || []).filter(n => !n.readAt && (!n.jobId || (jobs || []).some(j => j.id === n.jobId)));   /* patch SUBQUIET: every sub notice lands here — job-less ones (papers, payment) too */
   if (user.role === 'admin' || !list.length) return null;
   async function dismiss(n) { try { await api('notes-read', { ids: [n.id] }); brSet({ ...BRS.v, notes: BRS.v.notes.map(x => x.id === n.id ? { ...x, readAt: new Date().toISOString() } : x) }); } catch (e) { /* stays */ } }
   return (
@@ -2526,7 +2531,7 @@ function BidReminders({ t, user, jobs, onOpen }) {
       {list.map(n => (
         <div key={n.id} data-bidreminder={n.id} style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', padding: '10px 12px', borderRadius: 8, background: '#FFFBEB', borderLeft: '4px solid #D97706' }}>
           <div style={{ flex: '1 1 200px' }}><b>{n.title}</b><div style={{ fontSize: 13, color: styles.text2 }}>{n.body}</div></div>
-          <Btn size="sm" data-bidreminder-open={n.id} onClick={() => { const j = jobs.find(x => x.id === n.jobId); if (j) onOpen(j); }}>{t.brOpen}</Btn>
+          {(n.jobId || n.link) && <Btn size="sm" data-bidreminder-open={n.id} onClick={() => { const j = n.jobId && jobs.find(x => x.id === n.jobId); if (j) onOpen(j); else if (n.link) { try { const u = new URL(n.link, window.location.origin); if (u.origin === window.location.origin) window.location.assign(u.pathname + u.search); } catch (e) { /* stays */ } } }}>{t.brOpen}</Btn>}
           <Btn size="sm" variant="ghost" data-bidreminder-x={n.id} onClick={() => dismiss(n)}>{t.brDismiss}</Btn>
         </div>
       ))}
@@ -7075,6 +7080,48 @@ function DeniedPapers({ t, docsKey, onUpload, showToast, onBidSent, quietMissing
             {W.ok.replace('{p}', pw(w.paper)).replace('{m}', w.tinMasked ? ' (' + w.tinMasked + ')' : '')}
           </div>
         ))}
+      </div>
+    </div>
+  );
+}
+
+/* ============================================================
+   patch SUBAUTO (owner 12/9) — "Your insurance expires on <date> — upload the new one": a banner at the top (not a popup) for each
+   paper (insurance, workers' comp, license, W-9) that runs out within 30 days or has run out, with an Upload button (My Documents, that
+   paper). It stays until GrayCo approves a newer one; a new one waiting for GrayCo says so. An expired paper the bids check already
+   shows above (DeniedPapers) is not shown twice. Server: subportal.js 'doc-expiry' → netlify/functions/_lib/subauto.js. Loads when the
+   page opens and after a document is saved — no timer.
+   ============================================================ */
+const DX_W = {
+  en: { coi: 'insurance', wc: 'workers’ comp insurance', license: 'contractor license', w9: 'W-9',
+    soon: 'Your {p} expires on {d} — upload the new one', late: 'Your {p} expired on {d} — upload the new one', today: 'Your {p} expires today — upload the new one',
+    wait: 'GrayCo has your new {p} — they are checking it. Your {p} on file expires on {d}.', up: 'Upload' },
+  es: { coi: 'seguro', wc: 'seguro de compensación al trabajador', license: 'licencia de contratista', w9: 'W-9',
+    soon: 'Su {p} vence el {d} — suba el nuevo', late: 'Su {p} venció el {d} — suba el nuevo', today: 'Su {p} vence hoy — suba el nuevo',
+    wait: 'GrayCo recibió su nuevo {p} — lo están revisando. Su {p} en archivo vence el {d}.', up: 'Subir' },
+};
+function dxDate(v, es) { if (!v) return ''; const d = new Date(String(v).slice(0, 10) + 'T12:00:00'); return isNaN(d) ? '' : d.toLocaleDateString(es ? 'es-US' : 'en-US', { month: 'long', day: 'numeric', year: 'numeric' }); }
+function DocExpiry({ lang, docsKey, onUpload }) {
+  const es = lang === 'es', W = DX_W[es ? 'es' : 'en'];
+  const [items, setItems] = useState([]);
+  const papers = usePaperState();
+  useEffect(() => { let off = false; api('doc-expiry', {}).then(r => { if (!off && r && Array.isArray(r.items)) setItems(r.items); }).catch(() => {}); return () => { off = true; }; }, [docsKey]);
+  const shown = items.filter(x => !(x.state === 'expired' && Array.isArray(papers) && papers.some(p => p && p.key === x.paper && p.state === 'expired')));
+  if (!shown.length) return null;
+  return (
+    <div id="bids-doc-expiry" data-doc-expiry="1" style={{ background: '#FFFBEB', borderBottom: '2px solid #F59E0B', padding: '12px 16px' }}>
+      <div style={{ maxWidth: 1280, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 8 }}>
+        {shown.map(x => {
+          const p = W[x.paper] || x.paper, d = dxDate(x.exp, es);
+          const line = (x.state === 'pending' ? W.wait : x.state === 'expired' ? W.late : x.days === 0 ? W.today : W.soon).split('{p}').join(p).replace('{d}', d);
+          return (
+            <div key={x.paper} data-doc-exp={x.paper} data-doc-state={x.state} role={x.state === 'expired' ? 'alert' : undefined}
+              style={{ background: '#fff', border: `1px solid ${x.state === 'expired' ? '#FCA5A5' : '#FCD34D'}`, borderRadius: styles.radius, padding: '10px 14px', display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+              <div style={{ flex: '1 1 240px', fontWeight: 700, fontSize: 15, lineHeight: 1.35, color: x.state === 'expired' ? styles.red : x.state === 'pending' ? styles.text : '#92400E' }}>{line}</div>
+              {x.state !== 'pending' && <Btn data-doc-up={x.type} style={{ color: '#1f2937' }} onClick={() => onUpload(x.type)}>{W.up}</Btn>}
+            </div>
+          );
+        })}
       </div>
     </div>
   );

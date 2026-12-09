@@ -207,7 +207,7 @@ async function staff(body, who, me, deps){
   if (op === 'move') {
     const es = hit.lang === 'es';
     const words = (es ? '📅 GrayCo le pide mover "' : '📅 GrayCo asks you to move "') + hit.task + '" (' + datesLine(hit) + '): ' + text + (es ? ' — cámbielo en Mi horario para este trabajo.' : ' — change it under "My schedule for this job".');
-    await deps.msgInsert(hit.pid, 's:' + hit.subId, 'gc', me, words, []);
+    await deps.msgInsert(hit.pid, 's:' + hit.subId, 'gc', me, words, [], { kind: 'schedule_change', ctx: { workAt: /^\d{4}-\d{2}-\d{2}/.test(String(hit.start || hit.date || '')) ? String(hit.start || hit.date).slice(0, 10) + 'T13:00:00Z' : '' } });   /* patch SUBQUIET: a move asked for work within 72 h is urgent */
   }
   return { ok: true, entry: Object.assign(out(hit, today), { subId: s(hit.subId), subName: s(hit.subName), job: s(hit.job), v: Number(hit.v) || 1, dayV: hit.dayV || {} }) };
 }

@@ -232,17 +232,24 @@ async function coiRun(t){
     let mailed = false, texted = false;
     /* patch AUTOIDEAS B: ONE message — a text to the cell; an e-mail only when there is no cell (or it texted STOP) or the text did not go */
     const canText = !!x.phone && !optouts[x.phone] && !optouts['+1' + x.phone] && !optouts['1' + x.phone];
-    if (canText) { try { const r = await trade(function(){ return DEPS && DEPS.text ? DEPS.text(x.phone, m.text) : require('./smsalert.js').sendC(x.phone, m.text, 'trade', { who: x.name, kind: 'paper-reminder' }); }); texted = !!(r && r.ok); } catch (e) {} }
-    if (!texted && x.email) { const r = await trade(function(){ return DEPS && DEPS.mail ? DEPS.mail(x.email, m.subject, m.html) : resend({ from: 'GrayCo Construction Services Portal <portal@grayco-cs.com>', to: [x.email], reply_to: replyTo(), subject: m.subject, html: m.html }); }); mailed = !!(r && r.ok); }
-    if (!mailed && !texted) { out.failed++; continue; }
-    out.sent++; if (mailed) out.mailed++; if (texted) out.texted++;
+    /* patch SUBQUIET: through the sub-notice gate — the portal already shows "expires on <date>" (pHome); a paper that has not run out yet is
+       portal-only (paper_expiring), one that has run out is urgent (paper_expired). Still ONE message: a text, else the e-mail. */
+    const minDays = Math.min.apply(null, items.map(function(i){ return i.days; })), SN = require('./subnotify.js'), kind = minDays <= 0 ? 'paper_expired' : 'paper_expiring';
+    const textFn = function(p2, b2){ return trade(function(){ return DEPS && DEPS.text ? DEPS.text(p2, b2) : require('./smsalert.js').sendC(p2, b2, 'trade', { who: x.name, kind: 'paper-reminder' }); }); };
+    const mailFn = function(to, sj, h){ return trade(function(){ return DEPS && DEPS.mail ? DEPS.mail(to, sj, h) : resend({ from: 'GrayCo Construction Services Portal <portal@grayco-cs.com>', to: [to], reply_to: replyTo(), subject: sj, html: h }); }).then(function(r){ return !!(r && r.ok); }); };
+    let gate = null;
+    if (canText) { try { gate = await SN.send({ kind: kind, ctx: { days: minDays }, portalDone: true, subId: x.subId, phone: x.phone, text: m.text, sendText: textFn, ref: 'coi|' + x.subId }); texted = gate.text === 'sent'; } catch (e) {} }
+    if (!texted && x.email && !(gate && gate.text === 'queued')) { try { gate = await SN.send({ kind: kind, ctx: { days: minDays }, portalDone: true, subId: x.subId, to: x.email, subject: m.subject, html: m.html, send: mailFn, ref: 'coi|' + x.subId }); mailed = gate.mail === 'sent'; } catch (e) {} }
+    if (!mailed && !texted && !(gate && SN.handled(gate))) { out.failed++; continue; }
+    if (!mailed && !texted) out.portalOnly = (out.portalOnly || 0) + 1;
+    if (mailed || texted) out.sent++; if (mailed) out.mailed++; if (texted) out.texted++;
     const at = nowIso();
     items.forEach(function(i){ doneKeys[i.key] = { at: at, paper: i.paper, exp: i.exp, stage: i.stage, to: x.email, phone: x.phone ? '…' + x.phone.slice(-4) : '', mailed: mailed, texted: texted }; });
     for (const i of items) {
       const pre = i.paper === 'coi' ? 'COI' : i.paper === 'wc' ? 'WC' : i.paper === 'w9' ? 'W9' : 'LIC';
       const label = '🛡 ' + i.tag + ' ' + (i.days < 0 ? 'expired' : 'expiring') + ': ' + x.name + ' — ' + i.exp;
       if (await todoAdd({ id: pre + '_REQ_' + x.subId + '_' + i.exp, kind: 'coi_request', label: label, prio: i.days <= 7 ? 'high' : 'normal',
-        note: x.name + ' was reminded (' + [mailed ? 'e-mail' : '', texted ? 'text' : ''].filter(Boolean).join(' + ') + ') to upload the renewed ' + i.label + ' (' + (i.days < 0 ? 'expired ' + niceDay(i.exp) : 'runs out ' + niceDay(i.exp)) + '). They upload it in the portal; confirm it in ✅ Approvals (📄 COI / W-9 to confirm). This ticks itself off when a newer date is on file.',
+        note: x.name + ' was reminded (' + ([mailed ? 'e-mail' : '', texted ? 'text' : ''].filter(Boolean).join(' + ') || 'a notice in their portal') + ') to upload the renewed ' + i.label + ' (' + (i.days < 0 ? 'expired ' + niceDay(i.exp) : 'runs out ' + niceDay(i.exp)) + '). They upload it in the portal; confirm it in ✅ Approvals (📄 COI / W-9 to confirm). This ticks itself off when a newer date is on file.',
         subId: x.subId, link: crmBase() + '/#vendors' })) out.todos++;
     }
   }

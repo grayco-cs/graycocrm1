@@ -316,7 +316,7 @@ async function resetLink(prof){
     ? ['GrayCo le envía un enlace para elegir una contraseña nueva para ' + H2.esc(email) + ' (bids.grayco-cs.com y el portal de GrayCo).', 'Toque el botón para elegir una contraseña nueva. El enlace sirve una sola vez.', '¿Preguntas? Llame a GrayCo ' + OFFICE_PHONE + '.']
     : ['GrayCo sent you a link to choose a new password for ' + H2.esc(email) + ' (bids.grayco-cs.com and the GrayCo Portal).', 'Tap the button to choose a new password. The link works once.', 'Questions? Call GrayCo ' + OFFICE_PHONE + '.'],
     { href: link, label: es ? 'Elegir una contraseña nueva' : 'Choose a new password' });
-  const ok = await require('./_lib/custquiet.js').run('reply', function(){ return H2.sendMail(email, subj, html); });
+  const ok = await require('./_lib/subnotify.js').mail('password_reset', email, subj, html, { send: function(t2, sj, h){ return require('./_lib/custquiet.js').run('reply', function(){ return H2.sendMail(t2, sj, h); }); } });   /* patch SUBQUIET: transactional — always sent */
   if (!ok) throw Fail(502, 'The e-mail could not be sent (is e-mail set up / data-entry mode on?). Use "Set a temporary password" and tell them by phone.');
   return true;
 }

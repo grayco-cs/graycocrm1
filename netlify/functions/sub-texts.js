@@ -76,6 +76,13 @@ async function alertPm(rec, words, how, data){
   return out;
 }
 
+/* patch SUBQUIET: the sub-notice gate (_lib/subnotify.js) for the schedule texts */
+async function SNurgent(kind){ try { const SN = require('./_lib/subnotify.js'); return SN.urgent(kind, {}, await SN.settings()); } catch (e) { return true; } }
+async function SNtext(kind, phone, text, from, ref){
+  let g = null;
+  try { g = await require('./_lib/subnotify.js').send({ kind: kind, phone: phone, text: text, portalDone: true, ref: ref, sendText: (p2, b2) => MC().sendSms(p2, b2, from) }); } catch (e) { return MC().sendSms(phone, text, from); }
+  return g.text === 'sent' || g.text === 'queued' ? { ok: true, queued: g.text === 'queued' } : { ok: false, why: 'sub notices: ' + g.text };
+}
 /* ── the clock ── */
 async function run(opts){
   opts = opts || {};
@@ -97,6 +104,14 @@ async function run(opts){
     if (isPaused) { out.skipped.push(d.key + ': data-entry mode'); continue; }
     if (optout[d.rec.phone]) { out.skipped.push(d.key + ': STOP'); continue; }
     if (!U.quietOk(d.kind, now())) { out.skipped.push(d.key + ': quiet hours'); continue; }
+    /* patch SUBQUIET: a schedule reminder is portal-only unless the Owner put it on 📬 Urgent for subs — it lands in the sub's portal thread
+       for the job (no text), marked 'portal' so the PM gets no "hasn't confirmed" alert for a text that never went */
+    if (!(await SNurgent('schedule_reminder'))) {
+      let mineP = false;
+      await patchState(st2 => { const r = st2.rows[d.key] = Object.assign({}, d.rec, st2.rows[d.key] || {}); const f = d.kind === 'evening' ? 'eveAt' : 'mornAt'; if (r[f]) return undefined; r[f] = nowIso(); if (!r.status) r.status = 'portal'; mineP = true; return true; });
+      if (mineP) { try { await require('./portal-access.js')._core.msgInsert(s(d.rec.pid), 's:' + s(d.rec.subId), 'gc', 'GrayCo', '📅 ' + d.text, [], { notify: false }); } catch (e) {} out.portal = (out.portal || 0) + 1; }
+      continue;
+    }
     if (!MC().ready()) { out.skipped.push(d.key + ': texting not set up'); continue; }
     /* mark first (a second run at the same moment then finds it taken), send, and undo the mark if Twilio said no */
     let mine = false;
@@ -104,7 +119,7 @@ async function run(opts){
     if (!mine) continue;
     /* patch SMSROUTE: from the Subs number (TWILIO_FROM_SUBS / Admin → 💬 Our numbers), else the default */
     let subFrom = ''; try { const S0 = require('./_lib/sms.js'); subFrom = require('./_lib/smsroute.js').fromFor('subs', S0.settings(await L().kvGet(S0.SETTINGS_KEY)), env); } catch (e) {}
-    const r = await MC().sendSms(d.rec.phone, d.text, subFrom);
+    const r = await SNtext('schedule_reminder', d.rec.phone, d.text, subFrom, 'subtxt|' + d.key + '|' + d.kind);   /* patch SUBQUIET: quiet hours / one text a day */
     if (r.ok) {
       out.sent++;
       const mid = 'SUBTO_' + crypto.createHash('sha1').update(d.key + '|' + d.kind).digest('hex').slice(0, 16), has = l => l.some(x => x && s(x.id) === mid);
@@ -141,7 +156,8 @@ async function firstDayRun(opts){
   if (!list.length) return out;
   if (!(await require('./_lib/automations.js').isOn('sub_firstday_text'))) return Object.assign(out, await require('./_lib/automations.js').held('sub_firstday_text', list.length, list.map(d => s(d.sub)).slice(0, 3)));   /* patch AUTOPANEL */
   if (await paused()) { out.skipped.push('data-entry mode'); return out; }
-  if (!MC().ready()) { out.skipped.push('texting not set up'); return out; }
+  const fdUrgent = await SNurgent('schedule_reminder');   /* patch SUBQUIET: the first-day text is a schedule reminder — portal-only unless urgent */
+  if (fdUrgent && !MC().ready()) { out.skipped.push('texting not set up'); return out; }
   let optout = {}; try { optout = (await MC().stateGet()).optout || {}; } catch (e) { out.skipped.push('STOP list unreadable'); return out; }   /* fail closed */
   for (const d of list) {
     if (optout[d.phone]) { out.skipped.push(d.key + ': STOP'); continue; }
@@ -149,8 +165,9 @@ async function firstDayRun(opts){
     await L().kvCas(FIRST_KEY, v => { const x = v && typeof v === 'object' && v.sent ? v : { sent: {} }; const prev = x.sent[d.key]; if (prev && prev.day === d.day) return undefined; x.sent[d.key] = { day: d.day, at: nowIso(), prev: prev ? prev.day : undefined }; mine = true; return x; });
     if (!mine) continue;
     const text = SW().firstText(Object.assign({}, d, { link: await portalLink(d.subId) }));
+    if (!fdUrgent) { try { await require('./portal-access.js')._core.msgInsert(s(d.pid), 's:' + s(d.subId), 'gc', 'GrayCo', '👷 ' + text, [], { notify: false }); } catch (e) {} out.portal = (out.portal || 0) + 1; continue; }   /* patch SUBQUIET */
     let subFrom = ''; try { const S0 = require('./_lib/sms.js'); subFrom = require('./_lib/smsroute.js').fromFor('subs', S0.settings(await L().kvGet(S0.SETTINGS_KEY)), env); } catch (e) {}
-    const r = await MC().sendSms(d.phone, text, subFrom);
+    const r = await SNtext('schedule_reminder', d.phone, text, subFrom, 'firstday|' + d.key + '|' + d.day);
     if (r && r.ok) {
       out.sent++;
       const mid = 'SUBFD_' + crypto.createHash('sha1').update(d.key + '|' + d.day).digest('hex').slice(0, 16), has = l => l.some(x => x && s(x.id) === mid);

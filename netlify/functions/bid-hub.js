@@ -183,6 +183,7 @@ async function crmLists(){ if (CRMC && Date.now() - CRMC.at < 30000) return CRMC
 async function posterRole(who, ref, job){
   if (who.admin) return 'admin';
   if (who.estimator) return 'estimator';
+  if (who.office) return 'office';   /* patch SUBAUTO (owner 12/9): the office posts / edits bid-portal jobs too (a ready draft, 📢 Put on bid portal, Manage) */
   if (job && (low(job.postedBy) === who.email || low(job.pmEmail) === who.email)) return 'poster';
   const d = await crmLists(), me = arr(d.users).find(u => u && low(u.email) === who.email);
   const names = [low(me && me.name), low(who.name), who.email].filter(Boolean);
@@ -190,7 +191,7 @@ async function posterRole(who, ref, job){
   const p = pid && arr(d.projects).find(x => x && s(x.id) === pid);
   if (p && (names.indexOf(low(p.pm)) > -1 || low(p.pmEmail) === who.email)) return 'pm';
   const l = leadId && arr(d.leads).find(x => x && s(x.id) === leadId);
-  if (l && (names.indexOf(low(l.pm)) > -1 || names.indexOf(low(l.estimator)) > -1 || low(l.pmEmail) === who.email)) return 'pm';
+  if (l && (names.indexOf(low(l.pm)) > -1 || names.indexOf(low(l.estimator)) > -1 || low(l.pmEmail) === who.email || low(l.estimatorEmail) === who.email)) return 'pm';   /* patch SUBAUTO: + the bid's estimator by e-mail */
   return '';
 }
 function cleanLinks(v){ return arr(v).filter(x => x && /^https?:\/\/\S+$/i.test(s(x.url))).map(x => ({ url: s(x.url).slice(0, 1000), label: s(x.label).slice(0, 120) || 'Plans' })).slice(0, 20); }
@@ -290,7 +291,7 @@ async function postjob(who, b){
     }
   }
   const role = await posterRole(who, { pid, leadId }, job);
-  if (!role) return { code: 403, error: 'Only an admin, an estimator, or the PM of this job puts it on the bid portal.' };
+  if (!role) return { code: 403, error: 'Only an Owner, the office, an estimator, or the PM of this job puts it on the bid portal.' };
   const title = s(b.title).slice(0, 200); if (!title) return { code: 400, error: 'Give the job a title.' };
   const keep = (k, v) => b[k] === undefined && job ? v : undefined;   /* a field not sent keeps what the job has */
   const vis = s(b.visibility) === 'public' ? 'public' : 'private', due = b.due === undefined && job ? validDay(job.bidDueDate) : validDay(b.due);
@@ -437,9 +438,11 @@ async function scopeAsk(who, b){
   const text = s(b.text).slice(0, 1500) || (es ? 'GrayCo: en su oferta para ' + title + ' no vemos "' + item + '"' + (b.kind === 'exc' ? ' (la excluye)' : '') + '. ¿Lo incluye? Confirme o mande su oferta revisada (PDF) en bids.grayco-cs.com. Gracias.'
     : 'GrayCo: on your bid for ' + title + ' we do not see "' + item + '"' + (b.kind === 'exc' ? ' (your bid excludes it)' : '') + '. Is it included? Please confirm or send your revised bid (PDF) at bids.grayco-cs.com. Thank you.');
   const out = { ok: true, mail: false, text: false, message: text };
-  if (SP.okEmail(low(bid.email))) out.mail = await sendOne(low(bid.email), { subject: (es ? 'Pregunta sobre su oferta — ' : 'Question on your bid — ') + title, html: SP.mailHtml(es ? 'Pregunta sobre su oferta' : 'Question on your bid', [text], { href: 'https://bids.grayco-cs.com/', label: es ? 'Abrir mi oferta' : 'Open my bid' }) });
+  if (SP.okEmail(low(bid.email))) out.mail = await sendOne(low(bid.email), { subject: (es ? 'Pregunta sobre su oferta — ' : 'Question on your bid — ') + title, html: SP.mailHtml(es ? 'Pregunta sobre su oferta' : 'Question on your bid', [text], { href: 'https://bids.grayco-cs.com/', label: es ? 'Abrir mi oferta' : 'Open my bid' }) }, 'bid_note', { jobId: s(job.id), lang: es ? 'es' : 'en', ref: 'scopeask|' + s(bid.id) + '|' + item });
   const ph = s(bid.phone).replace(/\D/g, '').slice(-10);
-  if (ph.length === 10 && process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN && process.env.TWILIO_FROM) {
+  /* patch SUBQUIET: a text only when the gate says the notice is urgent (a question on their bid is portal-only by default) */
+  let textOk = false; try { textOk = (await require('./_lib/subnotify.js').settings()).kinds.bid_note === true && !require('./_lib/subnotify.js').quiet(Date.now(), await require('./_lib/subnotify.js').settings()); } catch (e) { textOk = false; }
+  if (textOk && ph.length === 10 && process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN && process.env.TWILIO_FROM) {
     try { const r = await require('./_lib/bidmail.js').trade(() => fetch('https://api.twilio.com/2010-04-01/Accounts/' + encodeURIComponent(process.env.TWILIO_ACCOUNT_SID) + '/Messages.json', { method: 'POST',
       headers: { Authorization: 'Basic ' + Buffer.from(process.env.TWILIO_ACCOUNT_SID + ':' + process.env.TWILIO_AUTH_TOKEN).toString('base64'), 'Content-Type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({ To: '+1' + ph, From: process.env.TWILIO_FROM, Body: text.slice(0, 600) }).toString() })); out.text = !!(r && r.ok); } catch (e) {}
@@ -618,7 +621,7 @@ async function invite(who, b){
     const m = inviteMail(job, link, isEs, cl);
     m.subject = ((isEs ? 'GrayCo le invitó a ofertar: ' : 'GrayCo invited you to bid: ') + (s(job.title) || 'GrayCo project')).slice(0, 240);   /* patch BIDINVITE: the owner's subject */
     /* patch BIDINVITE: a sub e-mail, not a customer send — tagged 'trade', so ⏸ data-entry mode lets it go (and it is logged with every send) */
-    try { if (await require('./_lib/bidinvite.js').sendMail(x.t.email, m)) { mailed++; x.inv.mailedAt = nowIso(); } } catch (e) {}
+    try { if (await require('./_lib/bidinvite.js').sendMail(x.t.email, m, { jobId: jobId, lang: isEs ? 'es' : 'en' })) { mailed++; x.inv.mailedAt = nowIso(); } } catch (e) {}   /* patch SUBQUIET: a sub we picked → urgent */
   }
   try { const st = sent.filter(x => x.inv.mailedAt).map(x => SP.rowFor('invites', x.inv)); if (st.length) await SP.upsertRows(st, who.email); } catch (e) {}
   return { ok: true, invited: rows.length, mailed, spanish: es, to: sent.length, visibility: job.draft ? 'draft' : (job.visibility || 'public'), mailOff: !sw.invite };
@@ -703,7 +706,7 @@ async function mailGate(trade){
   try { if (await require('./_lib/pause').isPaused()) return 'data-entry mode is on — nothing goes out'; } catch (e) { return 'data-entry mode could not be checked — nothing goes out'; }
   return '';
 }
-async function sendOne(to, m){ try { return !!(await require('./_lib/bidmail.js').trade(() => SP.sendMail(to, m.subject, m.html))); } catch (e) { return false; } }   /* patch BIDSITE3: tagged 'trade' */
+async function sendOne(to, m, kind, o){ o = o || {}; try { return !!(await require('./_lib/subnotify.js').mail(kind || 'bid_update', to, m.subject, m.html, Object.assign({ send: (t2, sj, h) => require('./_lib/bidmail.js').trade(() => SP.sendMail(t2, sj, h)) }, o))); } catch (e) { return false; } }   /* patch BIDSITE3: tagged 'trade' · patch SUBQUIET: through the sub-notice gate (portal always, e-mail only when urgent) */
 
 /* ── patch AWARDSUB (owner 12/3: "add awarded subs to the job automatically"; "we can accept bids, but that doesn't mean award —
    when we win the job, it will automatically award the selected bid") ───────────────────────────────────────────────────────
@@ -769,7 +772,7 @@ async function award(who, b){
     if (!(await require('./_lib/bidmail.js').cfg()).accepted) return { sent: false, skipped: 'switched off (Admin → 📧 Bid site e-mails → Your bid / quote was accepted)' };   /* patch BIDSITE3 */
     const gate = await mailGate(true); if (gate) return { sent: false, skipped: gate };
     const es = (await langFor(email)) === 'es', m = awardMail({ job, trade, amount, pm, exclusions, po: awardPo }, es);
-    const ok = await sendOne(low(email), m);
+    const ok = await sendOne(low(email), m, 'award', { jobId: s(job.id), lang: es ? 'es' : 'en', ref: 'award|' + s(job.id) + '|' + low(trade) });   /* patch SUBQUIET: urgent */
     return ok ? { sent: true, to: low(email), lang: es ? 'es' : 'en', mailedAt: at } : { sent: false, skipped: 'the e-mail could not be sent' };
   }
   let awardedTrade = '', awardedEmail = '';
@@ -843,7 +846,7 @@ async function award(who, b){
       const seen = {}; if (awardedEmail) seen[awardedEmail] = 1;
       for (const x of list) {
         const e = low(x.email); if (!SP.okEmail(e) || seen[e]) continue; seen[e] = 1;
-        if (await sendOne(e, notSelectedMail({ job, trade }, x.lang === 'es'))) out.others.mailed++;
+        if (await sendOne(e, notSelectedMail({ job, trade }, x.lang === 'es'), 'not_awarded', { jobId: s(job.id), lang: x.lang === 'es' ? 'es' : 'en', ref: 'notsel|' + s(job.id) + '|' + tr })) out.others.mailed++;
       }
     }
   }
@@ -1041,7 +1044,7 @@ async function queueNotice(who, job, what, ref, o, to){
   const core = (exports._core || require('./portal.js')._core);
   const ok = await core.queueApproval({ id, kind: 'bp_notice', title: (what === 'addendum' ? 'Addendum #' + ref : 'Update') + ' to ' + to.length + ' sub' + (to.length === 1 ? '' : 's') + ' — ' + s(job.title),
     pid: '', jobName: s(job.title), to: to.length + ' sub' + (to.length === 1 ? '' : 's') + ' (one e-mail each)', subject: en.subject, html: en.html,
-    meta: { jobId: job.id, what, ref: String(ref), to: to.map(x => ({ email: x.email, lang: x.lang })), en, es, by: who.email } });
+    meta: { jobId: job.id, what, ref: String(ref), to: to.map(x => ({ email: x.email, lang: x.lang })), en, es, by: who.email, dueChanged: what === 'addendum' ? !!s(o.dueTo) : /bid due date|bidding is closed/i.test(s(o.body)) } });   /* patch SUBQUIET: for the sub-notice gate */
   return ok ? { status: 'waiting', apprId: id, n: to.length, at: nowIso() } : { status: 'error', why: 'could not reach ✅ Approvals', n: to.length };
 }
 

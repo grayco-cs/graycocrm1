@@ -209,11 +209,13 @@ MAIL.length = 0;
 W.H.cset('gc_automation_pause', { on: true, why: 'data entry (test)' });   /* trade e-mails go in data-entry mode too */
 let dr = await BM.dueReminders({ today: TODAY });
 const to = e => MAIL.filter(m => [].concat(m.to).includes(e));
-ok('R3 3 days before: ✋ bidding, opened, asked for plans, the supplier who opened it (quotes open) and the Spanish sub get "Bid due in 3 days" — in data-entry mode too', [E.yes, E.view, E.plans, E.sup].every(e => to(e).some(m => m.subject === 'Bid due in 3 days: Reminder Three Day Demo')) && to(E.es).some(m => /vence en 3 días: Reminder Three Day Demo/.test(m.subject)), { dr, mails: MAIL.map(m => [m.to, m.subject]) });
+/* SUBQUIET (owner 12/9): 3 days out is not urgent → the 🔔 portal notice only, no e-mail */
+const d3u = (dr.list || []).filter(x => x.jobId === 'JR3' && x.step === 'd3').map(x => x.userId);
+ok('R3 3 days before: ✋ bidding, opened, asked for plans, the supplier who opened it (quotes open) and the Spanish sub get a "Bid due in 3 days" 🔔 portal notice (SUBQUIET: no e-mail) — in data-entry mode too', ['u_yes', 'u_view', 'u_plans', 'u_sup', 'u_es'].every(u => d3u.includes(u)) && !MAIL.some(m => /Three Day Demo/.test(m.subject)), { dr, mails: MAIL.map(m => [m.to, m.subject]) });
 ok('R4 never the sub who already bid, the one who said 🚫 Not bidding, or one who never showed interest', !to(E.bid).length && !to(E.no).length && !to(E.none).length, MAIL.map(m => [m.to, m.subject]));
-const m3 = to(E.yes)[0] || { html: '' };
-ok('R5 the e-mail has the due date + time and a link straight to the job', m3.html.includes(D3 + ' 14:00') && /\?open=JR3/.test(m3.html), m3.html.slice(0, 400));
-ok('R6 the due day: "Bid due today" to the sub who opened JR0', to(E.view).some(m => m.subject === 'Bid due today: Reminder Due Today Demo'), to(E.view).map(m => m.subject));
+const m3 = (rowsOf('duenotes').find(r => r.data.jobId === 'JR3' && r.data.userId === 'u_yes') || { data: {} }).data;
+ok('R5 the notice has the due date + time', String(m3.body || '').includes(D3) && /14:00/.test(String(m3.body || '')), m3);
+ok('R6 the due day: "Bid due today" 🔔 to the sub who opened JR0 (only opened, not bidding → portal only)', (dr.list || []).some(x => x.jobId === 'JR0' && x.userId === 'u_view' && x.step === 'd0') && !to(E.view).length, { dr, m: to(E.view).map(m => m.subject) });
 ok('R7 nothing for a draft, ⏸ bidding-closed, closed or deleted job, or one due in 5 days', !MAIL.some(m => /Draft Demo|Closed Bidding|Closed Job|Deleted Demo|Five Day/.test(m.subject)), MAIL.map(m => m.subject));
 const nNotes = rowsOf('duenotes').length, nMail = MAIL.length;
 dr = await BM.dueReminders({ today: TODAY });
@@ -242,10 +244,10 @@ ok('R12 sub portal: opening a job logs a view; 🚫 Not bidding is saved; a job 
   ok('R12b LATEBID: every logged view (bid site and sub portal) has its time, set by the server', vw.length > 0 && vw.every(r => { const x = Date.parse(r.data.at); return x > t0 - 3600e3 && x <= t0 + 1000; }), vw.map(r => r.data.at)); }
 /* a moved due date starts over */
 putRow('jobs', 'JR3', Object.assign({}, rowData('jobs/JR3'), { bidDueDate: BM.addDays(TODAY, 4) }), { job_id: 'JR3' });
-const n0 = MAIL.length; await BM.dueReminders({ today: TODAY });
-ok('R13 due date moved to 4 days out: nothing today', MAIL.length === n0);
-await BM.dueReminders({ today: BM.addDays(TODAY, 1) });
-ok('R14 the next morning (3 days before the NEW date): "Bid due in 3 days" again to the same people (the step follows the date)', to(E.yes).filter(m => /Three Day Demo/.test(m.subject)).length === 2 && to(E.view).filter(m => /Three Day Demo/.test(m.subject)).length === 2 && !to(E.bid).length, MAIL.slice(n0).map(m => [m.to, m.subject]));
+const n0 = MAIL.length, k0 = rowsOf('duenotes').length; await BM.dueReminders({ today: TODAY });
+ok('R13 due date moved to 4 days out: nothing today', MAIL.length === n0 && rowsOf('duenotes').length === k0);
+const dr14 = await BM.dueReminders({ today: BM.addDays(TODAY, 1) });
+ok('R14 the next morning (3 days before the NEW date): "Bid due in 3 days" 🔔 again to the same people (the step follows the date)', ['u_yes', 'u_view'].every(u => (dr14.list || []).some(x => x.jobId === 'JR3' && x.userId === u)) && !(dr14.list || []).some(x => x.userId === 'u_bid') && MAIL.length === n0, { dr14, m: MAIL.slice(n0).map(m => [m.to, m.subject]) });
 /* the switch */
 let sw = await bid(OWN, 'bidmail-cfg', { op: 'get' });
 ok('R15 📧 Bid site e-mails: "Bid due reminders" is a switch, ON by default', sw.code === 200 && sw.j.switches.dueSoon === true && (sw.j.list || []).some(x => x.k === 'dueSoon'), sw.raw.slice(0, 400));

@@ -471,6 +471,16 @@ async function sendMail(to, subject, html){
 /* texting: Twilio, once TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN and TWILIO_FROM are set on Netlify (A2P 10DLC
    registration first). Until then nothing is texted from here: the CRM offers "Text from my phone" instead. */
 function textReady(){ return !!(s(process.env.TWILIO_ACCOUNT_SID) && s(process.env.TWILIO_AUTH_TOKEN) && s(process.env.TWILIO_FROM)) && !mailOff(); }
+/* patch SUBQUIET: a notice to a CRM sub through the sub-notice gate (_lib/subnotify.js) — it is already in their portal (thread / job);
+   the e-mail only when urgent. SNmail → true when it went now; SNmailR → { ok } like sendMail */
+async function SNmail(kind, sub, pid, subj, html, ref){ const r = await SNmailR(kind, sub, pid, ref, sub && sub.email, subj, html); return !!(r && r.ok); }
+async function SNmailR(kind, sub, pid, ref, to, subj, html){
+  try {
+    const r = await require('./_lib/subnotify.js').send({ kind: kind, to: low(to), subject: subj, html: html, portalDone: true, subId: s(sub && sub.id), jobId: s(pid), ref: s(ref), lang: lang(sub && sub.lang),
+      send: function(t2, sj, h){ return require('./_lib/custquiet.js').run('trade', () => sendMail(t2, sj, h)).then(function(x){ return !!(x && x.ok); }); } });
+    return { ok: r.mail === 'sent', gate: r.mail, why: r.why };
+  } catch (e) { return { ok: false, error: s(e && e.message) }; }
+}
 async function sendText(to, body, from){   /* patch LOCALNUMS: from = the customer's local number (welcome text), else TWILIO_FROM */
   const p = phone10(to);
   if (!textReady()) return { ok: false, skipped: 'text-not-set-up' };
@@ -2083,7 +2093,7 @@ async function pBidJobs(sub){
   if (ids.length) { try { (await HUB().listRows([HUB().eq('collection', 'planreqs'), HUB().eq('user_id', s(c.profile.id))])).forEach(function(r){ reqs[s(r.job_id)] = HUB().subReqView(r.data); }); } catch (e) {} }
   const views = {}; ids.forEach(function(id){ views[id] = HUB().subJobView(sc.jobs[id].data || {}, trades, planRaw[id]);   /* patch BIDFORM: + the plan list's 🔒 marks */ if (arr(views[id].tradeScopes).some(function(x){ return arr(x.files).length; })) signQ.push(views[id].tradeScopes); if (arr(views[id].addenda).length) signQ.push(views[id].addenda); });   /* patch SUBFLOW: + the published addenda's files */
   if (signQ.length) { try { await HUB().signAll(signQ); } catch (e) {} }   /* patch PLANREQ-C: their trades' scope files, as 8-hour links */
-  let bst = { notes: [], intents: {} }; try { bst = await require('./_lib/bidintent.js').stateOf(c.profile.id, ids); } catch (e) {}   /* patch BIDREMIND2 */
+  let bst = { notes: [], intents: {} }; try { bst = await require('./_lib/bidintent.js').stateOf(c.profile.id, ids, low(c.profile.email)); } catch (e) {}   /* patch BIDREMIND2 */
   const jobs = ids.map(function(id){
     const j = views[id], b = mine[id] || null, open = !!sc.biddable[id];
     return { id: s(id), title: clip(j.title, 200) || 'Bid job', address: clip(j.address, 240), bidDueDate: ymd(j.bidDueDate), bidDueTime: /^\d{2}:\d{2}$/.test(s(j.bidDueTime)) ? s(j.bidDueTime) : '', tradesSought: clip(tradesOf(j.tradesSought), 300),
@@ -2099,7 +2109,7 @@ async function pBidJobs(sub){
   });
   jobs.forEach(function(j){ if (bnT[j.id]) j.bidNotes = bnT[j.id]; if (j.myBid && mine[j.id] && mine[j.id].emailed) j.myBid.emailed = true; });   /* patch BIDNOTE */
   jobs.sort(function(a, b){ return (b.canBid ? 1 : 0) - (a.canBid ? 1 : 0) || (b.invited ? 1 : 0) - (a.invited ? 1 : 0) || (a.bidDueDate || '9').localeCompare(b.bidDueDate || '9'); });
-  return { ok: true, linked: true, approved: true, url: bidsBase(), docs: docs, jobs: jobs.slice(0, 60), reminders: bst.notes.filter(function(n){ return !n.readAt && ids.indexOf(n.jobId) > -1; }).slice(0, 10), me: { company: clip(c.profile.company, 160), name: clip(c.profile.name, 120), phone: clip(c.profile.phone, 40), email: low(c.profile.email), trades: (Array.isArray(c.profile.trades) ? c.profile.trades : []).map(function(x){ return clip(x, 60); }).slice(0, 20) } };   /* patch PLANREQ: the request form shows who it is from; PLANREQ-T: their trades ("Your trade") */
+  return { ok: true, linked: true, approved: true, url: bidsBase(), docs: docs, jobs: jobs.slice(0, 60), reminders: bst.notes.filter(function(n){ return !n.readAt && (!n.jobId || ids.indexOf(n.jobId) > -1); }).slice(0, 10),   /* patch SUBQUIET: + job-less notices */ me: { company: clip(c.profile.company, 160), name: clip(c.profile.name, 120), phone: clip(c.profile.phone, 40), email: low(c.profile.email), trades: (Array.isArray(c.profile.trades) ? c.profile.trades : []).map(function(x){ return clip(x, 60); }).slice(0, 20) } };   /* patch PLANREQ: the request form shows who it is from; PLANREQ-T: their trades ("Your trade") */
 }
 function detailsOut(j){
   const r = j.requirements || {}, w = j.siteWalk || {}, c = j.contacts || {};
@@ -2187,7 +2197,7 @@ async function pBidIntent(sub, action, body){
   const c = await bidCtx(sub);
   if (!c.linked) throw Fail(403, 'Join GrayCo bids first (📋 Jobs to bid on Home).');
   if (!c.approved) throw Fail(403, 'Your company is waiting for GrayCo to approve it for bids.');
-  if (action === 'p-bid-note-read') return BI.markRead(c.profile.id, body.ids);
+  if (action === 'p-bid-note-read') return BI.markRead(c.profile.id, body.ids, low(c.profile.email));
   const jobId = bidJobId(body.jobId); if (!jobId) throw Fail(400, 'Pick a job.');
   if (action === 'p-bid-view') return BI.logView(c.who, c.sc, jobId, 'portal');
   try { return await BI.setIntent(c.who, c.sc, jobId, body.intent, 'portal'); } catch (e) { throw Fail(e.status || 500, e.message); }
@@ -2235,7 +2245,7 @@ async function msgInsert(pid, party, side, author, text, files, opt){
   await dbPost('gc_portal_msg', { id: id, project_id: s(pid), party: party, side: side, author: clip(author, 80), text: clip(text, 4000),
     files: (files || []).map(function(f){ return { ref: s(f.ref), name: clip(f.name, 120), type: s(f.type) }; }).filter(function(f){ return refPath(f.ref); }) });
   /* patch SUBTHREAD: a sub's thread → the job's 💬 Messages (tagged with the sub) + a notice to the sub when GrayCo wrote */
-  if (/^s:/.test(s(party))) { try { await require('./_lib/subthread.js').after(subThreadDeps(), { id: id, pid: s(pid), subId: s(party).slice(2), side: side, author: author, text: text, files: (files || []).map(function(f){ return { name: clip(f && f.name, 120) }; }), notify: !(opt && opt.notify === false), tell: opt && Array.isArray(opt.tell) ? opt.tell.slice(0, 10) : undefined }); } catch (e) {} }   /* patch SUBFLOW: + tell (who the 💬 post names) */
+  if (/^s:/.test(s(party))) { try { await require('./_lib/subthread.js').after(subThreadDeps(), { id: id, pid: s(pid), subId: s(party).slice(2), side: side, author: author, text: text, files: (files || []).map(function(f){ return { name: clip(f && f.name, 120) }; }), notify: !(opt && opt.notify === false), tell: opt && Array.isArray(opt.tell) ? opt.tell.slice(0, 10) : undefined, kind: opt && opt.kind, ctx: opt && opt.ctx }); } catch (e) {} }   /* patch SUBQUIET: + the notice kind / facts for the sub-notice gate */   /* patch SUBFLOW: + tell (who the 💬 post names) */
   return id;
 }
 function subThreadDeps(){ return { teamCc: teamCcSub, portalBase: portalBase, core: function(){ return require('./portal.js')._core; }, crmData: crmData, subById: subById, jobTagOf: jobTagOf, subLinkCreate: subLinkCreate, linkFor: linkFor, sendMail: sendMail, sendText: sendText, textReady: textReady, mailHtml: mailHtml, dbGet: dbGet, okEmail: okEmail, phone10: phone10 }; }
@@ -2425,11 +2435,13 @@ async function staffAction(action, body, who){
       const co = x.kind === 'co', tag = jobTagOf(data, x.project_id);   /* patch AUTO6: sign it in the portal; the job in the subject */
       const subj = (co ? L.coSignSubj : L.scopeSubj) + clip(x.title, 80) + (tag ? ' — ' + tag : '');
       /* patch SUBSIMPLE: a paper to sign is a SUB send, not a customer send — tagged 'trade' so ⏸ data-entry mode lets it go */
-      mailed = (await require('./_lib/custquiet.js').run('trade', () => sendMail(sub.email, subj, mailHtml(subj, co ? L.coSignBody : L.scopeBody, '', { href: linkFor(link.token), label: L.scopeBtn })))).ok;
+      /* patch SUBQUIET: through the sub-notice gate — it is already in their portal thread (above); the e-mail only when urgent */
+      mailed = await SNmail('scope_sent', sub, x.project_id, subj, mailHtml(subj, co ? L.coSignBody : L.scopeBody, '', { href: linkFor(link.token), label: L.scopeBtn }), 'scope|' + s(x.id) + '|' + x.version);
     }
     /* patch SUBSIMPLE (owner 11/20: "all documents that we send them to sign make sure they are notified of them"): a text too */
     let texted = false;
-    if (textReady() && phone10(sub.phone)) {
+    let scopeUrgent = false; try { const SN = require('./_lib/subnotify.js'); scopeUrgent = SN.urgent('scope_sent', {}, await SN.settings()) && !SN.quiet(Date.now(), await SN.settings()); } catch (e) {}   /* patch SUBQUIET: a text only when urgent */
+    if (scopeUrgent && textReady() && phone10(sub.phone)) {
       try { const link2 = await subLinkCreate(sub.id, sub.name, me), es = lang(sub.lang) === 'es', tag2 = jobTagOf(data, x.project_id);
         const msg = 'GrayCo: ' + (es ? (x.kind === 'co' ? 'orden de cambio para firmar' : 'acuerdo para firmar') : (x.kind === 'co' ? 'change order to sign' : 'sub agreement to sign')) + ' — ' + clip(x.title, 60) + (tag2 ? ' (' + clip(tag2, 40) + ')' : '') + '. ' + (es ? 'Ábralo aquí: ' : 'Open it here: ') + linkFor(link2.token);
         texted = !!(await require('./_lib/custquiet.js').run('trade', () => sendText(phone10(sub.phone), msg))).ok; } catch (e) {}
@@ -2485,7 +2497,7 @@ async function staffAction(action, body, who){
     const link = await subLinkCreate(sid, sub.name, me);
     const es = lang(sub.lang) === 'es';
     const subj = (es ? 'Lo agregaron a ' : 'You\'ve been added to ') + clip(tag || 'a GrayCo job', 90);
-    const res = await require('./_lib/custquiet.js').run('trade', () => sendMail(to, subj, mailHtml(subj, es ? 'GrayCo lo agregó a este trabajo. Ábralo en su portal para ver el alcance, las fechas y los mensajes.' : 'GrayCo added you to this job. Open it in your portal for the scope, dates and messages.', '', { href: linkFor(link.token) + '&job=' + encodeURIComponent(pid), label: es ? 'Abrir el trabajo' : 'Open the job' })));
+    const res = await SNmailR('scope_sent', sub, pid, 'added|' + sid + '|' + pid, to, subj, mailHtml(subj, es ? 'GrayCo lo agregó a este trabajo. Ábralo en su portal para ver el alcance, las fechas y los mensajes.' : 'GrayCo added you to this job. Open it in your portal for the scope, dates and messages.', '', { href: linkFor(link.token) + '&job=' + encodeURIComponent(pid), label: es ? 'Abrir el trabajo' : 'Open the job' }));
     return { ok: true, sent: !!(res && res.ok) };
   }
   if (action === 's-link-send') {

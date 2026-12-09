@@ -49,7 +49,12 @@ function link(inv, hasAccount, supplier){
 }
 async function accounts(){ const out = {}; (await SP().listRows([SP().eq('collection', 'users')])).forEach(r => { const d = r.data || {}; if (d.role === 'sub' || d.role === 'supplier') out[low(r.email)] = d; }); return out; }
 function newInvite(jobId, email, by, via){ return { id: 'i_' + Date.now().toString(36) + crypto.randomBytes(4).toString('hex'), jobId, email: low(email), token: crypto.randomBytes(16).toString('hex'), createdAt: new Date().toISOString(), createdBy: s(by), via: via }; }
-async function sendMail(to, m){ let ok = false; try { ok = !!(await trade(() => SP().sendMail(to, m.subject, m.html))); } catch (e) { ok = false; } return ok; }
+/* patch SUBQUIET: through the sub-notice gate — an invite to a sub GrayCo picked is urgent (e-mail + the portal); o = { jobId, kind, ctx } */
+async function sendMail(to, m, o){
+  o = o || {}; let ok = false;
+  try { ok = await require('./subnotify.js').mail(o.kind || 'bid_invite', to, m.subject, m.html, { jobId: s(o.jobId), ctx: Object.assign({ picked: true }, o.ctx || {}), lang: o.lang, send: function(t2, sj, h){ return trade(() => SP().sendMail(t2, sj, h)); } }); } catch (e) { ok = false; }
+  return ok;
+}
 
 /* 📨 Send sign-up link — one sub, by e-mail and / or text. o = { email, phone, name, lang, as, via: ['email','sms'], by } */
 async function signupLink(o, deps){
@@ -72,7 +77,7 @@ async function signupLink(o, deps){
     if (opt[ph]) out.textWhy = 'that number texted STOP — no text';
     else {
       const body = (es ? 'GrayCo: le invitamos al sitio de licitaciones de GrayCo. Cree su cuenta (queda aprobada): ' : 'GrayCo: you are invited to the GrayCo bid site. Make your account (it is approved): ') + url + (es ? ' Responda STOP para no recibir más.' : ' Reply STOP to opt out.');
-      let r = null; try { r = deps.sendText ? await deps.sendText(ph, body) : await SA.sendC(ph, body, 'trade', { who: s(o.name) || key, kind: 'signup-link' }); } catch (e) { r = { ok: false, error: s(e && e.message) }; }
+      let r = null, g = null; try { g = await require('./subnotify.js').send({ kind: 'bid_invite', phone: ph, text: body, ctx: { picked: true }, portalDone: true, sendText: function(p2, b2){ return deps.sendText ? deps.sendText(p2, b2) : SA.sendC(p2, b2, 'trade', { who: s(o.name) || key, kind: 'signup-link' }); } }); r = { ok: g.text === 'sent', why: g.text === 'queued' ? 'quiet hours / one text a day — it goes in the morning' : '' }; } catch (e) { r = { ok: false, error: s(e && e.message) }; }   /* patch SUBQUIET */
       out.texted = !!(r && r.ok); if (out.texted) inv.textedAt = new Date().toISOString(); else out.textWhy = s(r && (r.error || r.why)) || 'the text could not be sent';
     }
   }

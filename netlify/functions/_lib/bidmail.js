@@ -111,9 +111,11 @@ function addendumMail(job, a, es){
   return { subject: subject.slice(0, 240), html: H.mailHtml(es ? 'Adenda publicada' : 'Addendum posted', lines, { href: H.PORTAL_ORIGIN + '/', label: es ? 'Ver la adenda' : 'See the addendum' }) };
 }
 /* one e-mail per person (nobody sees who else got it) → the count sent */
-async function sendEach(list, make){
+/* patch SUBQUIET: every one through the sub-notice gate (_lib/subnotify.js) — the portal always, the e-mail only when urgent */
+function SN(){ return require('./subnotify.js'); }
+async function sendEach(list, make, kind, ctxOf, jobId){
   const H = SP(); let n = 0;
-  for (const x of list) { try { const m = make(x); if (await trade(function(){ return H.sendMail(x.email, m.subject, m.html); })) n++; } catch (e) {} }
+  for (const x of list) { try { const m = make(x); if (await SN().mail(kind || 'bid_update', x.email, m.subject, m.html, { jobId: s(jobId), lang: x.es ? 'es' : 'en', ctx: ctxOf ? ctxOf(x) : {}, send: function(to, sj, h){ return trade(function(){ return H.sendMail(to, sj, h); }); } })) n++; } catch (e) {} }
   return n;
 }
 /* the people who bid / quoted on a job (their e-mail, language, accepted or not) */
@@ -126,6 +128,16 @@ async function biddersOf(jobId){
   (await H.listRows([H.eq('collection', 'mquotes'), H.eq('job_id', jobId)])).forEach(function(r){ const d = r.data || {}; add(d, d.status === 'accepted' || d.status === 'partial'); });   /* patch BIDMANUAL: + partly accepted */
   return Object.keys(out).map(function(k){ return out[k]; });
 }
+/* patch SUBQUIET: the e-mails of the subs BIDDING a job — said ✋ I'm bidding, or already bid / quoted → { email: true } */
+async function biddingSet(jobId){
+  const H = SP(), out = {}, users = {};
+  try {
+    (await H.listRows([H.eq('collection', 'users')])).forEach(function(r){ users[s(r.id)] = low(r.data && r.data.email); });
+    (await H.listRows([H.eq('collection', 'intents'), H.eq('job_id', jobId)])).forEach(function(r){ const d = r.data || {}; if (d.intent === 'yes') { const e = low(d.userEmail) || users[s(d.userId || r.user_id)]; if (e) out[e] = true; } });
+    (await biddersOf(jobId)).forEach(function(x){ out[x.email] = true; });
+  } catch (e) {}
+  return out;
+}
 async function langOf(email){
   const H = SP(); try { const r = (await H.listRows([H.eq('collection', 'users'), H.eq('email', s(email).toLowerCase())]))[0]; return r && r.data && r.data.lang === 'es'; } catch (e) { return false; }
 }
@@ -135,12 +147,12 @@ async function result(job, kind){
   if (kind === 'won' && !c.wonNotUsed) return { sent: 0, off: true };
   if (kind === 'lost' && !c.lost) return { sent: 0, off: true };
   const list = (await biddersOf(job.id)).filter(function(x){ return kind === 'lost' || !x.accepted; });
-  return { sent: await sendEach(list, function(x){ return kind === 'won' ? wonNotUsedMail(job, x.es) : lostMail(job, x.es); }) };
+  return { sent: await sendEach(list, function(x){ return kind === 'won' ? wonNotUsedMail(job, x.es) : lostMail(job, x.es); }, 'not_awarded', null, job.id) };
 }
 async function accepted(job, email, quote, extra){
   const c = await cfg(); if (!c.accepted) return { sent: false, off: true };
   const es = await langOf(email), m = acceptedMail(job, quote, es, extra);   /* patch BIDMANUAL: + the accepted parts */
-  const ok = await trade(function(){ return SP().sendMail(email, m.subject, m.html); });
+  const ok = await SN().mail('award', email, m.subject, m.html, { jobId: s(job.id), lang: es ? 'es' : 'en', ref: 'award|' + s(job.id), send: function(to, sj, h){ return trade(function(){ return SP().sendMail(to, sj, h); }); } });   /* patch SUBQUIET: urgent */
   return { sent: !!ok };
 }
 async function addendum(job, a){
@@ -148,7 +160,8 @@ async function addendum(job, a){
   const H = SP(), seen = {}, list = [];
   (await H.listRows([H.eq('collection', 'invites'), H.eq('job_id', job.id)])).forEach(function(r){ const e = s(r.email).toLowerCase(); if (H.okEmail(e) && !seen[e]) { seen[e] = 1; list.push({ email: e, es: false }); } });
   (await biddersOf(job.id)).forEach(function(x){ if (!seen[x.email]) { seen[x.email] = 1; list.push(x); } });
-  return { sent: await sendEach(list, function(x){ return addendumMail(job, a, x.es); }) };
+  const bidding = await biddingSet(job.id);
+  return { sent: await sendEach(list, function(x){ return addendumMail(job, a, x.es); }, 'addendum', function(x){ return { bidding: !!bidding[x.email], scopeChanged: true, dueChanged: !!s(a && a.dueTo) }; }, job.id) };
 }
 /* patch BIDREMIND2: the scheduled run (bid-alerts.js, mornings Central) — "Bid due in 3 days" / "Bid due today" to the interested subs and
    suppliers of every open job due in 3 days / today (see the dueSoon switch above). Each reminder is a 'duenotes' row (sp_rows) keyed
@@ -161,6 +174,13 @@ function noteText(job, step, es){
   const t = title(job), due = dueKey(job);
   if (es) return { title: (step === 'd0' ? 'La oferta vence hoy: ' : 'La oferta vence en 3 días: ') + t, body: 'Fecha límite: ' + due + '.' };
   return { title: (step === 'd0' ? 'Bid due today: ' : 'Bid due in 3 days: ') + t, body: 'Due ' + due + '.' };
+}
+/* patch SUBQUIET: when the bid is due (Central; no time → 5 PM) as ms, or null */
+function dueAtMs(job){
+  const d = s(job && job.bidDueDate).slice(0, 10); if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return null;
+  const tm = /^(\d{1,2}):(\d{2})/.exec(s(job.bidDueTime)); const h = tm ? +tm[1] : 17, mi = tm ? +tm[2] : 0;
+  try { const S = require('./custquiet.js'); if (S.atCentral) return S.atCentral(+d.slice(0, 4), +d.slice(5, 7), +d.slice(8, 10), h) + mi * 60e3; } catch (e) {}
+  return Date.parse(d + 'T' + String(h).padStart(2, '0') + ':' + String(mi).padStart(2, '0') + ':00-06:00');
 }
 function jobLink(job){ return SP().PORTAL_ORIGIN + '/?open=' + encodeURIComponent(s(job.id)); }
 function dueSoonMail(job, step, es, supplier){
@@ -204,7 +224,11 @@ async function dueReminders(opts){
       const id = (s(j.id) + '__' + uid + '__' + step + '__' + dk).replace(/[^A-Za-z0-9_.:-]+/g, '-').slice(0, 180);
       if (had[id]) continue;
       const es = u.lang === 'es', m = dueSoonMail(j, step, es, u.role === 'supplier'), nt = noteText(j, step, es);
-      let mailed = false; try { mailed = !!(await trade(function(){ return H.sendMail(low(u.email), m.subject, m.html); })); } catch (e) { mailed = false; }
+      /* patch SUBQUIET: this row is the 🔔 notice; the e-mail only when it is urgent (due within 24 h, they said ✋ I'm bidding, no bid yet) */
+      const dueAt = dueAtMs(j);
+      let mailed = false; try { mailed = !!(await SN().mail('bid_due', low(u.email), m.subject, m.html, { portalDone: true, jobId: s(j.id), userId: uid, lang: es ? 'es' : 'en',
+        ctx: { bidding: want1[uid] === 'bidding', submitted: false, hoursLeft: dueAt == null ? (step === 'd0' ? 12 : 72) : (dueAt - Date.now()) / 3600e3 },
+        send: function(to, sj, h){ return trade(function(){ return H.sendMail(to, sj, h); }); } })); } catch (e) { mailed = false; }
       const rec = { id: id, jobId: s(j.id), userId: uid, email: low(u.email), step: step, due: dk, why: want1[uid], title: nt.title, body: nt.body, at: new Date().toISOString(), mailed: mailed, readAt: '' };
       await H.upsertRows([H.rowFor('duenotes', rec)], 'bid-alerts');
       notes++; if (mailed) sent++; out.push({ jobId: rec.jobId, userId: uid, step: step, mailed: mailed });
@@ -212,4 +236,4 @@ async function dueReminders(opts){
   }
   return { sent: sent, notes: notes, jobs: jobs.length, list: out.slice(0, 50) };
 }
-module.exports = { LIST, DEFAULTS, cfg, save, clean, trade, inviteMail, acceptedMail, wonNotUsedMail, lostMail, addendumMail, dueSoonMail, noteText, chiDay, addDays, result, accepted, addendum, dueReminders, biddersOf };
+module.exports = { biddingSet, LIST, DEFAULTS, cfg, save, clean, trade, inviteMail, acceptedMail, wonNotUsedMail, lostMail, addendumMail, dueSoonMail, noteText, chiDay, addDays, result, accepted, addendum, dueReminders, biddersOf };

@@ -160,11 +160,15 @@ async function tellSub(b, job, note, who){
         'Reply to this e-mail, or on the bid site' + (sub.account ? ' (or your sub portal)' : '') + '. To change your bid, tap "Update my bid".'];
     if (!sub.account) lines.push(es ? 'Todavía no tiene cuenta: el botón la crea ya ligada a este trabajo.' : 'No account yet? The button makes one, already linked to this job.');
     const subject = (es ? 'GrayCo tiene una pregunta sobre su oferta — ' : 'GrayCo has a question about your bid — ') + title.slice(0, 120) + ' [Bid #' + tok + ']';
-    try { out.mail = await sendMailTo(sub.email, subject, H().mailHtml(es ? 'Nota sobre su oferta' : 'A note on your bid', lines, { href: href, label: label })); } catch (e) { out.mail = false; }
-    if (!out.mail) out.why.push('e-mail not sent');
+    /* patch SUBQUIET: through the sub-notice gate — the 🔔 above is the portal notice; the e-mail only when urgent (or no account to see it) */
+    try { const g = await require('./subnotify.js').send({ kind: 'bid_note', to: sub.email, subject: subject, html: H().mailHtml(es ? 'Nota sobre su oferta' : 'A note on your bid', lines, { href: href, label: label }), portalDone: !!(sub.userId && out.notice), userId: s(sub.userId), jobId: s(job && job.id), ref: 'bidnote|' + s(note.id || at), lang: es ? 'es' : 'en', send: sendMailTo });
+      out.mail = g.mail === 'sent'; if (g.mail === 'portal') out.why.push('e-mail: portal only (not urgent)'); else if (g.mail === 'queued') out.why.push('e-mail: waits for the morning'); } catch (e) { out.mail = false; }
+    if (!out.mail && !out.why.length) out.why.push('e-mail not sent');
   }
   const ph = s(sub.phone).replace(/\D/g, '').replace(/^1(?=\d{10}$)/, '');
-  if (ph.length === 10 && process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN && process.env.TWILIO_FROM) {
+  let bnUrgent = false; try { const SN = require('./subnotify.js'), st = await SN.settings(); bnUrgent = SN.urgent('bid_note', {}, st) && !SN.quiet(Date.now(), st); } catch (e) {}   /* patch SUBQUIET: a text only when urgent */
+  if (ph.length === 10 && !bnUrgent) out.why.push('text: portal only (not urgent)');
+  else if (ph.length === 10 && process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN && process.env.TWILIO_FROM) {
     const SA = require('./smsalert.js'); let opt = {}; try { opt = await SA._D.optouts(); } catch (e) { opt = {}; }
     if (opt[ph]) out.why.push('that number texted STOP — no text');
     else {
