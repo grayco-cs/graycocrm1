@@ -187,7 +187,8 @@ var LEGACY = {
 var DERIVES_AS = { executive: 'owner', senior_pm: 'pm', senior_estimator: 'estimator', senior_insurance_pm: 'insurance_pm', roofing_manager: 'pm', bookkeeper: 'office_manager', sales_canvasser: 'staff' };
 /* notifyprefs.roleOf() for that person (the test checks it) */
 var NP_ROLE = { owner: 'owner', executive: 'admin', office_manager: 'office', office: 'office', bookkeeper: 'office', pm: 'pm', senior_pm: 'pm', apm: 'pm',
-  roofing_manager: 'pm', insurance_pm: 'pm', senior_insurance_pm: 'pm', estimator: 'estimator', senior_estimator: 'estimator' };
+  roofing_manager: 'pm', insurance_pm: 'pm', senior_insurance_pm: 'pm', estimator: 'estimator', senior_estimator: 'estimator',
+  superintendent: 'super', mitigation_manager: 'mitigation', marketing_manager: 'marketing' };   /* OWNWEEK: their own defaults */
 
 /* ── alerts: the kinds of _lib/notifyprefs.js KINDS (the test checks they are the same, in order) ── */
 var ALERT_KINDS = [
@@ -211,8 +212,10 @@ var LEVELS = [
   { id: 'off', label: '— Off', d: 'nothing of this kind (things assigned to them still show in their lists)' }
 ];
 /* today's notifyprefs.defaults(role, false) (the test checks they are equal) */
-var NP_TEXT = { pm: { on: true, newMine: true }, estimator: { on: true, newMine: true }, owner: { emerg: true, newAll: true } };
-var NP_MAIL_SOME = { pm: ['assigned', 'approvals', 'routed'], estimator: ['approvals', 'routed'] };
+var NP_TEXT = { pm: { on: true, newMine: true }, estimator: { on: true, newMine: true }, owner: { newAll: true },   /* OWNWEEK: no emergency default for Owners */
+  super: { on: true, newMine: true }, mitigation: { on: true, newMine: true, emerg: true }, marketing: {} };
+var NP_MAIL_SOME = { pm: ['assigned', 'approvals', 'routed'], estimator: ['approvals', 'routed'], super: ['assigned', 'approvals', 'routed'],
+  mitigation: ['assigned', 'emerg', 'approvals', 'routed'], marketing: ['approvals', 'routed'] };
 function npRoleOf(id){ return NP_ROLE[id] || 'other'; }
 function alertDefaults(presetId){
   var role = npRoleOf(presetId), tx = NP_TEXT[role] || {}, some = NP_MAIL_SOME[role], out = {};

@@ -49,7 +49,7 @@ exports.handler = async function(event){
     if (event.httpMethod === 'POST') {
       let b = {}; try { b = JSON.parse(event.body || '{}') || {}; } catch (e) { return reply(400, headers, { ok: false, error: 'Bad request' }); }
       if (b.act !== 'send') return reply(400, headers, { ok: false, error: 'Unknown request.' });
-      const r = await H.send(); return reply(r.ok ? 200 : 502, headers, r);
+      const r = await H.send(null, { manualTo: who.email }); return reply(r.ok ? 200 : 502, headers, r);   /* OWNWEEK: "Send now" → the person who pressed it */
     }
     if (event.httpMethod !== 'GET') return reply(405, headers, { ok: false, error: 'Method not allowed' });
     return reply(200, headers, Object.assign({ ok: true }, await H.report()));

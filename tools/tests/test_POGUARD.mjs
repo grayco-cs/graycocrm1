@@ -149,8 +149,10 @@ let AL1;
   AL1 = (r.d.made || [])[0] || {};
   const t = tasks(), tOff = t.find(x => x.id === 'poguard_' + AL1.id) || {}, tPm = t.find(x => x.id === 'poguard_pm_' + AL1.id) || {};
   ok('A3 a crew receipt with NO PO → one alert with the suggestion (Demo Bath B, on that job that day)', r.st === 200 && r.d.ok && AL1.sug && AL1.sug[0].pid === 'PB2' && AL1.status === 'open' && alerts().length === 1, r.d);
-  ok('A4 admin + office: an office To-Do "🧾 No PO — Carl Crew, $42.50, Home Depot, <date>" (with the suggestion) + a phone push to both',
-    /^🧾 No PO — Carl Crew, \$42\.50, Home Depot, \d+\/\d+$/.test(tOff.label) && /Suggested: Demo Bath B \(PO B314\) — on that job that day/.test(tOff.note) && !tOff.done && pushesTo('wjohnson@grayco-cs.com', /No PO — Carl Crew/).length === 1 && pushesTo('olive@grayco-cs.com', /No PO — Carl Crew/).length === 1, { tOff, PUSHES });
+  /* OWNWEEK (owner 12/9: routine alerts → in the CRM for the office; none to the Owners): BEFORE a push to the admin (the Owner) + the
+     office → AFTER the office only */
+  ok('A4 office: an office To-Do "🧾 No PO — Carl Crew, $42.50, Home Depot, <date>" (with the suggestion) + a phone push to the office (not the Owner — OWNWEEK)',
+    /^🧾 No PO — Carl Crew, \$42\.50, Home Depot, \d+\/\d+$/.test(tOff.label) && /Suggested: Demo Bath B \(PO B314\) — on that job that day/.test(tOff.note) && !tOff.done && pushesTo('wjohnson@grayco-cs.com', /No PO — Carl Crew/).length === 0 && pushesTo('olive@grayco-cs.com', /No PO — Carl Crew/).length === 1, { tOff, PUSHES });
   ok('A5 the suggested job\'s PM (Sam Biffle) gets the same: their own To-Do (assigned to them) + a push "No PO for an expense"', tPm.assignees && tPm.assignees[0] === 'sbiffle@grayco-cs.com' && /Carl Crew/.test(tPm.label) && pushesTo('sbiffle@grayco-cs.com', /No PO for an expense/).length === 1, tPm);
   ok('A6 the person who sent it (Carl) gets "🧾 Add the PO for this receipt" on his phone', pushesTo('carl@grayco-cs.com', /Add the PO for this receipt/).length === 1, PUSHES.filter(p => p.to === 'carl@grayco-cs.com'));
   const again = await staff('olive@grayco-cs.com', { op: 'flag', items: [crewItem('EXP1')] });

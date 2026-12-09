@@ -434,8 +434,10 @@ function paint(force){
     var a = anchor(); if (!a) return;
     if (!el) { el = D.createElement('div'); el.id = 'gc-bp-card'; el.setAttribute('data-gc-keep', '1'); el.setAttribute('data-pid', pid);
       el.style.cssText = 'margin:8px 0;background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:10px 12px;font:13px Inter,-apple-system,Arial,sans-serif;color:#0f172a;max-width:100%;box-sizing:border-box;overflow-wrap:anywhere'; }
-    var placed = a.before ? el.nextElementSibling === a.before : el.previousElementSibling === a.after;
-    if (!placed) { if (a.before) a.before.parentNode.insertBefore(el, a.before); else a.after.parentNode.insertBefore(el, a.after.nextSibling); }
+    /* JOBTOP3: this desk card goes into Job tools (#gc-job-widgets), never between the summary strip and the tab bar */
+    var back = null; Array.prototype.forEach.call(D.querySelectorAll('main button'), function(b){ if (!back && /^\s*←\s*All Projects\s*$/.test(b.textContent || '')) back = b; }); var jbox = back && typeof W._gcJobBox === 'function' ? W._gcJobBox(back) : null;
+    var placed = jbox ? el.parentNode === jbox : a.before ? el.nextElementSibling === a.before : el.previousElementSibling === a.after;
+    if (!placed) { if (jbox) jbox.appendChild(el); else if (a.before) a.before.parentNode.insertBefore(el, a.before); else a.after.parentNode.insertBefore(el, a.after.nextSibling); }
     var html = render(pid), sig = pid + '|' + html.length + '|' + html.slice(0, 60) + html.slice(-200) + JSON.stringify(Object.keys(S.ups));
     if (!force && el.__sig === sig && el.getAttribute('data-pid') === pid) return;
     if (force || el.__html !== html) { el.innerHTML = html; el.__html = html; wire(el, pid); }

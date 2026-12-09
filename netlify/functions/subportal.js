@@ -2401,7 +2401,10 @@ async function notify(n){
     /* patch LATEBID: a late bid (or a change after the due date) is told the same way, marked ⏰ Late bid */
     const lt = b.late ? (n.lateEdit ? '⏰ Late bid — changed their bid after the due date' : '⏰ Late bid — sent after the due date') : '';
     try { await sfTell(n.job, { kind: 'bid', id: b.id, userId: b.userId, company: b.userCompany, name: b.userName, via: b.via === 'portal' ? 'sub portal' : 'bid site', what: (lt ? (n.lateEdit ? 'changed their bid' : 'sent a ⏰ Late bid') : 'sent a bid') + (s(b.trade) ? ' for ' + s(b.trade) : '') + (lt ? ' after the due date' + (n.lateEdit ? ' (⏰ Late bid)' : '') : ''), body: '', hint: 'Compare it in 🏗 Bid portal → 📨 Bids.', contacts: sfC, stamp: n.lateEdit ? s(b.lateChangedAt) : '' }); } catch (e) {}
-    return sendMail(await sfEmails(n.job, sfC), (lt ? '⏰ Late bid — ' : 'New bid — ') + s(n.job.title) + ' — ' + b.userCompany,
+    /* OWNWEEK (owner 12/9: "Estimators KEEP e-mail only for … sub bids received on their bid — batched"): the bid's Estimator gets it in his
+       batched e-mail (_lib/estmail.js (c)); the PM / poster keep their e-mail as before. No price in the batch line. */
+    let estQ = ''; for (const c of sfC) { if (c.roles.indexOf('Estimator') < 0) continue; try { const q = await require('./_lib/estmail.js').add({ id: 'sub:' + s(b.id) + ':' + s(b.lateChangedAt || b.lateAt || ''), kind: 'subbid', est: c.email, bid: s(n.job.crmLeadId) || s(n.job.id), title: s(n.job.title), line: (lt ? lt + ' — ' : 'Bid in') + (s(b.trade) ? ' for ' + s(b.trade) : ''), who: s(b.userCompany), due: s(n.job.bidDueDate).slice(0, 10) }); if (q && q.est) estQ = c.email; } catch (e) {} }
+    return sendMail((await sfEmails(n.job, sfC)).filter(function(e){ return !estQ || low(e) !== estQ; }), (lt ? '⏰ Late bid — ' : 'New bid — ') + s(n.job.title) + ' — ' + b.userCompany,
       mailHtml((lt ? '⏰ Late bid on ' : 'New bid on ') + s(n.job.title), [
         lt ? '<b>' + esc(lt) + '</b> (due ' + esc(s(n.job.bidDueDate) + (s(n.job.bidDueTime) ? ' ' + s(n.job.bidDueTime) : '')) + ').' : '',
         '<b>' + esc(b.userCompany) + '</b> (' + esc(b.userName) + ') bid <b>$' + num(b.amount).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + '</b>.',

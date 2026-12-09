@@ -99,6 +99,12 @@ require(path.join(FN, '_lib/pause.js')).install();
 const portal = require(path.join(FN, 'portal.js')), C = portal._core;
 const PG = require(path.join(FN, '_lib/apprping.js')), AW = require(path.join(FN, '_lib/away.js')), SP = require(path.join(FN, '_lib/staffpush.js')), VAC = require(path.join(FN, '_lib/vacation.js'));
 const AWAY = require(path.join(FN, 'appr-away.js'));
+/* OWNWEEK (owner 12/9: "no approval texts or pushes to Owners" — unless the Owner's own 🔔 opt-in): Wes and Nick are the Owners (Admin,
+   not the Executive tier), so this file — about who gets an approval push and the 🏖 Away cover — has both of them CHOOSE "Approvals
+   waiting" (and the "CRM approvals" duty, which now defaults to the office) on their own 🔔 profile; the push / cover rules checked below are unchanged. (Without the opt-in an Owner gets nothing:
+   test_OWNWEEK_fn.mjs part 9.) */
+{ const SAx = require(path.join(FN, '_lib/smsalert.js')), kg0 = SAx._D.kvGet, OPT = { on: true, approvals: true, appr: { feed: true }, set: ['t:approvals', 'a:feed'] };
+  SAx._D.kvGet = async k => k === 'gc_sms_alerts' ? { at: '2026-12-01T00:00:00Z', people: { [W]: OPT, [N]: OPT } } : kg0(k); }
 const who = e => { const u = USERS.find(x => x.email === e); return { ok: true, email: e, name: u.name, role: u.role === 'Admin' ? 'admin' : /Office/.test(u.role) ? 'office' : 'staff', admin: u.role === 'Admin' }; };
 const act = (e, body) => AWAY._act(body, who(e));
 const TEXTS = [];

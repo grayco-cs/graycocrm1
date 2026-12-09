@@ -144,7 +144,7 @@ Headlines:
 Descriptions:
 - Kitchens, baths, whole-home renovations and attic conversions. Free detailed estimate. (86)
 - Site-built cabinetry, custom tile, beams for open layouts. Licensed TN GC #85034. (81)
-- Based on Ferguson Rd in Bartlett. Serving Memphis, Germantown and Collierville. (79)
+- Based in Bartlett, TN. Serving Memphis, Germantown and Collierville. (66)   <!-- ADDRDATE: no street until the move (Broadway Rd now, Ferguson Rd from 2027-02-01) -->
 
 ### Town ad groups (optional, once the above has data)
 

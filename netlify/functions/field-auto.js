@@ -178,13 +178,21 @@ async function runMortgage(o){
     FA.mtgChecks(c, now).forEach(function(k){
       if (!k.stuck) return;
       const last = s((f.mtg || {})[k.id]); if (last && FA.days(last, c0.ymd) < FA.MTG_REMIND_DAYS) return;
-      const pmU = C.pmOf(data, p), to = pmU && okEmail(pmU.email) ? pmU.email : owners(data)[0];
+      /* OWNWEEK (owner 12/9): no PM → an Office To-Do (in the CRM), never an Owner's e-mail */
+      const pmU = C.pmOf(data, p), to = pmU && okEmail(pmU.email) ? pmU.email : 'office';
       (byPm[to] = byPm[to] || []).push({ c: c, p: p, k: k });
     });
   }
   for (const to of Object.keys(byPm)) {
     const l = byPm[to], key = 'mtg|' + to + '|' + c0.ymd;
     if (!(await claimOnce(key))) continue;
+    if (to === 'office') {
+      const lines = l.map(function(x){ return s(x.p.name || x.c.insured) + ' — ' + FA.money0(x.k.amount) + ': ' + x.k.stageName + ' for ' + x.k.daysStill + ' days' + (x.c.mortgageCo ? ' · ' + x.c.mortgageCo : ''); });
+      const r0 = await require('./_lib/ownweek.js').officeTodo('mtg_' + c0.ymd, '🏦 Mortgage checks stuck (no PM): ' + l.map(function(x){ return s(x.p.name || x.c.insured); }).join(' · ').slice(0, 140), { note: lines.join('\n') + '\nCall the mortgage company (loss draft department), then move each one on the claim (🛡 Insurance → the claim → 🏁 Closeout).', link: site() + '/#insurance', kind: 'mortgage' });
+      if (!(r0 && r0.ok !== false)) { await unclaim(key); continue; }
+      for (const x of l) await followPut(x.c.id, function(f){ f.mtg = f.mtg || {}; f.mtg[x.k.id] = c0.ymd; });
+      rep.sent++; continue;
+    }
     const subject = require('./_lib/mailtag.js').tag('🏦 Mortgage checks stuck: ' + l.map(function(x){ return s(x.p.name || x.c.insured); }).join(' · ').slice(0, 140), [to], 'area:Insurance');
     const html = frame('GrayCo — insurance checks waiting on the mortgage company', '<p>These checks have not moved for ' + FA.MTG_REMIND_DAYS + ' days or more. Call the mortgage company (loss draft department), then move each one on the claim (🛡 Insurance → the claim → 🏁 Closeout).</p><ul>' +
       l.map(function(x){ return '<li><b>' + esc(x.p.name || x.c.insured) + '</b> — ' + esc(FA.money0(x.k.amount)) + (x.k.checkNo ? ' (check ' + esc(x.k.checkNo) + ')' : '') + ': <b>' + esc(x.k.stageName) + '</b> for ' + x.k.daysStill + ' days' + (x.c.mortgageCo ? ' · ' + esc(x.c.mortgageCo) + (x.c.loanNumber ? ' loan ' + esc(x.c.loanNumber) : '') : '') + '</li>'; }).join('') + '</ul>' +
@@ -202,10 +210,16 @@ async function runTickets(){
   const now = D.now(), t = await C.kvListRead(TICKETS); if (!t) return { sent: 0 };
   const late = t.list.filter(function(x){ return !x.deleted && FA.ticketState(x, now).late; });
   if (!late.length) return { sent: 0 };
-  const data = await C.crmData(false), to = owners(data); let sent = 0;
+  /* OWNWEEK (owner 12/9: "warranty … no e-mail to Owners; in the CRM for the office or PM"): the job's PM gets the e-mail + push; the office
+     gets an Office To-Do (always); the Owners see it in the Friday update (and the 48 h stuck text if the To-Do sits) */
+  const data = await C.crmData(false); let sent = 0;
   for (const x of late) {
     const k = 'ticket48|' + x.id; if (!(await claimOnce(k))) continue;
     const p = C.findProject(data, x.pid) || { name: x.job, address: x.address, autoPO: x.po };
+    const pmU = C.findProject(data, x.pid) ? C.pmOf(data, p) : null, to = pmU && okEmail(pmU.email) ? [low(pmU.email)] : [];
+    const td = await require('./_lib/ownweek.js').officeTodo('warranty48_' + x.id, '⏰ Warranty ticket not answered in 48 h: ' + clip(x.job, 60), { note: clip(x.text, 400) + (x.pm ? '\nPM: ' + x.pm : '') + '\nCall the customer, then answer the ticket in To-Do.', link: site() + '/#todo', kind: 'warranty', prio: 'high' });
+    try { await require('./_lib/ownweek.js').stash('warranty', 'Warranty ticket waited 48 h', [clip(x.job, 80)]); } catch (e) {}
+    if (!to.length) { if (td && td.ok === false) { await unclaim(k); continue; } sent++; continue; }
     const subject = require('./_lib/mailtag.js').tag(C.withJob('⏰ Warranty ticket not answered in 48 hours' + (x.pm ? ' (PM ' + x.pm + ')' : ''), p), to, 'area:Warranty');
     const html = frame('GrayCo — a customer has waited 48 hours', '<p><b>' + esc(x.job) + '</b>' + (x.address ? ' · ' + esc(x.address) : '') + '</p><p style="white-space:pre-wrap">' + esc(x.text) + '</p><p>Reported ' + esc(new Date(x.createdAt).toLocaleString('en-US', { timeZone: TZ })) + ' through the customer portal. ' + (x.pm ? 'PM: ' + esc(x.pm) + '. ' : 'No PM on the job. ') + (x.inWarranty === false ? 'Out of warranty.' : 'In warranty.') + '</p>' +
       '<p><a href="' + site() + '/#todo" style="background:#d4a017;color:#1b1640;padding:10px 16px;border-radius:6px;text-decoration:none;font-weight:700">Open To-Do</a></p>');

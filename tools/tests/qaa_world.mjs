@@ -4,6 +4,15 @@
 import fs from 'fs'; import path from 'path'; import crypto from 'crypto';
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
+/* patch ADDRDATE: the root files netlify.toml serves on bids.grayco-cs.com (from = "https://bids.grayco-cs.com/x" → to = "/x", 200) */
+const BIDS_ROOT_BY = {};
+function bidsRoot(BUILD){
+  if (BIDS_ROOT_BY[BUILD]) return BIDS_ROOT_BY[BUILD];
+  const BIDS_ROOT = BIDS_ROOT_BY[BUILD] = new Set();
+  try { const toml = fs.readFileSync(path.join(BUILD, 'netlify.toml'), 'utf8'); const rx = /from = "https:\/\/bids\.grayco-cs\.com(\/[^"*]+)"\s*\n\s*to = "(\/[^"]+)"\s*\n\s*status = 200/g; let m; while ((m = rx.exec(toml))) if (m[1] === m[2]) BIDS_ROOT.add(m[1]); } catch (e) {}
+  return BIDS_ROOT;
+}
+
 export const HARNESS = '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs';
 const H = await import(HARNESS);
 export const SBH = 'ieeonhpfahmwwecizdut.supabase.co';
@@ -127,6 +136,8 @@ export async function bidsCtx(browser, BUILD, F, kind, extra){   /* extra: more 
     if (u.host !== 'bids.test') return r.abort('blockedbyclient');
     if (u.pathname === '/.netlify/functions/subportal') { const resp = await callFn(F.sp, rq, 'https://bids.test'); return r.fulfill({ status: resp.statusCode, contentType: 'application/json', body: resp.body }); }
     if (u.pathname === '/.netlify/functions/gdrive') return r.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true,"configured":false}' });
+    /* netlify.toml: the few files bids.grayco-cs.com serves from the site root (legal pages, mkt-pages.css, gc-address.js …) */
+    if (bidsRoot(BUILD).has(u.pathname)) return r.fulfill({ path: path.join(BUILD, decodeURIComponent(u.pathname).slice(1)) });
     const f = path.join(BUILD, 'subportal', u.pathname === '/' ? 'index.html' : decodeURIComponent(u.pathname));
     if (fs.existsSync(f) && fs.statSync(f).isFile()) return r.fulfill({ path: f });
     return r.fulfill({ path: path.join(BUILD, 'subportal/index.html'), contentType: 'text/html' });

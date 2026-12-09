@@ -134,7 +134,7 @@ async function run(){
     if (open.length && !(await AUTO.isOn('oncall_paging'))) out.oncall = await AUTO.held('oncall_paging', open.length, []);   /* patch AUTOPANEL: safety switch (default ON) */
     else if (open.length) {
       const d = await getData();
-      out.oncall = await OC.make({ env: function(k){ return s(process.env[k]); }, kvGet: L().kvGet, kvCas: L().kvCas, now: exports._now, push: function(to, p){ return C().pushTo(to, p); } }).escalate(C().adminEmails(d));
+      out.oncall = await OC.make({ env: function(k){ return s(process.env[k]); }, kvGet: L().kvGet, kvCas: L().kvCas, now: exports._now, push: function(to, p){ return C().pushTo(to, p); } }).escalate(C().adminEmails(d), C().officeEmails(d));   /* OWNWEEK: the office first, the Owners last */
     }
   } catch (e) { out.oncallError = s(e && e.message); }
   /* patch EMERGCALL: an emergency nobody acknowledged in 15 min → the CRM phones on call, then the 📞 Call order */

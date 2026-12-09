@@ -208,10 +208,13 @@ async function tellSub(deps, a, text){
   try { await deps.msgInsert(pid, 's:' + a.by.subId, 'gc', 'GrayCo office', text, []); return true; } catch (e) { return false; }
 }
 
+/* OWNWEEK (owner 12/9: "no-PO … no e-mail / push to Owners; in the CRM for the office"): the Owner tier is taken off the admins' push (the
+   Executive tier keeps it); the To-Do is in the CRM; an Owner's OWN receipt still reaches them (own work) */
+function noOwners(data, list){ let own = []; try { own = require('./ownweek.js').ownerTier(data && data.users, data && (data.gc_staff || data.staff)); } catch (e) { own = []; } return (list || []).filter(function(e){ return own.indexOf(low(e)) < 0; }); }
 /* a new alert → the notices (one each), or the person's daily digest past N */
 async function notify(deps, a, dgN){
   const data = deps.data || {}, at = new Date(nowMs(deps)).toISOString(), core = deps.core || {};
-  let office = [], admins = []; try { office = core.officeEmails(data) || []; } catch (e) {} try { admins = core.adminEmails(data) || []; } catch (e) {}
+  let office = [], admins = []; try { office = core.officeEmails(data) || []; } catch (e) {} try { admins = noOwners(data, core.adminEmails(data) || []); } catch (e) {}
   const pm = pmFor(a, data, core), N = digestN(), out = { tasks: [], push: 0, sub: false, mode: dgN > N ? 'digest' : 'single' };
   const staffKind = a.by.kind !== 'sub' && a.by.kind !== 'unknown';
   if (dgN <= N) {
@@ -241,7 +244,7 @@ async function digest(deps, st, dk){
   const note = 'Daily digest (more than ' + digestN() + ' from one person in a day):\n' + open.map(function(a){ return '• ' + money(a.amt) + ' ' + (a.vendor || '') + ' ' + niceDay(a.date) + ' — ' + sugLine(a); }).join('\n') + '\nCRM → To-Do → 🧾 No PO.';
   await todo(deps, taskOf(id, label, note, any, at));
   if (!g.pushed) {
-    let office = [], admins = []; try { office = core.officeEmails(data) || []; } catch (e) {} try { admins = core.adminEmails(data) || []; } catch (e) {}
+    let office = [], admins = []; try { office = core.officeEmails(data) || []; } catch (e) {} try { admins = noOwners(data, core.adminEmails(data) || []); } catch (e) {}
     await push(deps, office.concat(admins), { title: '🧾 No PO — ' + who, body: 'More than ' + digestN() + ' receipts without a PO today — one daily list in To-Do.', tag: 'poguard-dg-' + hash(dk, 12) });
     if (any.by.email && any.by.kind !== 'sub') await push(deps, [any.by.email], { title: '🧾 Add the POs for your receipts', body: open.length + ' more receipts today have no PO — open GrayCo Field → 🧾 Add PO.', tag: 'poguard-dgme-' + hash(dk, 12) });
     g.pushed = at;

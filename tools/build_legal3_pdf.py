@@ -52,7 +52,7 @@ sQ = S('q', fontName='San', fontSize=8.6, leading=11, spaceAfter=3, leftIndent=1
 
 MERGE = {'customer': '[Customer name]', 'gc': '[General contractor / owner]', 'job_name': '[Job name]', 'job_address': '[Job address]', 'po': '[PO / job #]', 'date': '[Date]',
          'contract_amount': '[Contract amount]', 'pm': '[Project manager]', 'office_phone': '(901) 585-0944', 'billing_email': 'billing@grayco-cs.com',
-         'license': 'TN #85034 BCB · AR #0486990627 · MS #27769', 'company_address': '5792 Ferguson Rd, Bartlett, TN 38134'}
+         'license': 'TN #85034 BCB · AR #0486990627 · MS #27769', 'company_address': __import__('gc_addr').company_address()}   # patch ADDRDATE: the office of the day
 def fmt(t, merge=True):
     t = sanitize(t)
     if merge: t = re.sub(r'\{([a-z_]+)\}', lambda m: MERGE.get(m.group(1), m.group(0)), t)

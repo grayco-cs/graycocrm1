@@ -15,7 +15,7 @@ const F = { bidDue: D + 'T14:00', bidBond: '5%', bonds: ['A bid bond or certifie
   preBid: { date: addDays(D, -5), time: '10:00', place: 'Demo State Univ. Bldg 12, Room 101', mandatory: true },
   delivery: 'Sealed bid, opened publicly; delivered to 100 Demo Plaza, Suite 2, Jackson, MS', questionsDue: addDays(D, -4) + 'T17:00',
   prequal: ['Bidders must be pre-qualified with the Owner (statement of qualifications) by ' + new Date(addDays(D, -6) + 'T12:00:00Z').toLocaleString('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' }) + '.'] };
-const lead = { id: 'L_BOND', name: 'Demo State Univ. Lab Renovation', stage: 'Bidding', bidDue: F.bidDue, estimator: 'Demo Estimator', estimatorEmail: 'est@grayco-cs.com', dueToCompany: 'Demo State Univ.', bidRole: 'prime',
+const lead = { id: 'L_BOND', name: 'Demo State Univ. Lab Renovation', stage: 'Bidding', priority: 10 /* BIDTEXTP10: texts are Priority 10 only */, bidDue: F.bidDue, estimator: 'Demo Estimator', estimatorEmail: 'est@grayco-cs.com', dueToCompany: 'Demo State Univ.', bidRole: 'prime',
   leadExtra: { planRoom: { fields: F, checklist: PR.checklist(F, []) } } };
 const OWNERS = [{ slot: 1, email: 'owner1@grayco-cs.com', name: 'Demo Owner One' }, { slot: 2, email: 'owner2@grayco-cs.com', name: 'Demo Owner Two' }];
 let STORE = {}, NOW = 0; const TEXTS = [], TODOS = [];

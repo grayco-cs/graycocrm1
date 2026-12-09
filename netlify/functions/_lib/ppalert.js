@@ -45,6 +45,7 @@ const _D = {
   post: async msg => { const has = l => l.some(m => m && s(m.id) === msg.id); return core().kvListUpdate('gc_job_messages', l => has(l) ? null : { list: l.concat([msg]), check: has }); },
   todo: async task => { const has = l => l.some(t => t && s(t.id) === task.id); return core().kvListUpdate('gc_office_tasks', l => has(l) ? null : { list: l.concat([task]), check: has }); },
   ping: (who, b) => JMN().run(who, b),
+  estMail: item => require('./estmail.js').add(item),   /* OWNWEEK */
   stateCas: f => require('../bid-inbox.js')._lib.kvCas(STATE, f)
 };
 
@@ -132,6 +133,10 @@ async function notify(ev, sender){
   const notifyL = to.map(e => ({ id: s(byE[e] && byE[e].id), e, n: nameOf(e), why: 'mention' }));
   const msg = { id: mid, pid, authorId: 'planpick', authorName: '📐 Plan pickup', text: T.body, tags: to.slice(), mentions: notifyL.map(x => ({ id: x.id, e: x.e, n: x.n })), notify: notifyL, at, source: 'planpick', pp: { kind: ev.kind, key } };
   try { out.post = !!(await _D.post(msg) || {}).ok; } catch (e) { out.post = false; }
+  /* OWNWEEK (owner 12/9): an addendum / plan revision → the bid's Estimator also gets it in his batched e-mail (_lib/estmail.js — dropped
+     when he has opened this post in the CRM first) */
+  if (ev.kind === 'addendum' && !heldOrUnassigned(obj(ev.item)) && to.indexOf(low(obj(ev.item).estimatorEmail)) >= 0) {
+    try { out.estMail = await _D.estMail({ id: 'pp:' + key, kind: 'addendum', est: low(obj(ev.item).estimatorEmail), bid: s(obj(ev.item).leadId) || s(obj(ev.item).id), title: leadName(obj(ev.item)), line: T.head, who: clip(ev.site, 40), due: s(obj(ev.item).bidDue).slice(0, 10), msgId: mid }); } catch (e) { out.estMail = { error: s(e && e.message) }; } }
   if (TODO_KINDS[ev.kind]) {
     const tid = 'pp_' + hash(key).slice(0, 18);
     const task = { id: tid, kind: 'planpick', ppKind: ev.kind, label: T.body.slice(0, 220), note: ev.kind === 'site' ? 'Plan pickup stopped on this plan room. ⚙ Admin settings → 📐 Plan rooms: fix the login (Test sign-in), or register as plan holder yourself. The CRM never registers by itself.' : 'Add it: Leads → 📐 Plan rooms → ＋ Add a plan room (its sign-in page, the login and the password), then Test sign-in. The plans are fetched right after.',

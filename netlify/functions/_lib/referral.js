@@ -194,7 +194,10 @@ async function referralLead(m, o, how){
 async function mailAdmins(subject, lines){
   const key = env('RESEND_API_KEY'); if (!key) return false;
   let to = []; try { to = await L().alertsApi().recipients(); } catch (e) {}
-  if (!to.length) return false;
+  /* OWNWEEK (owner 12/9: "referral … no e-mail to Owners; summarized in the Friday update"): the alert list without the Owner tier, and an
+     Office To-Do (in the CRM) */
+  try { to = (await require('./ownweek.js').routine('referral', to, { title: subject, lines: lines.slice(0, 4), todo: { id: 'referral_' + require('crypto').createHash('sha1').update(subject).digest('hex').slice(0, 14), label: subject, note: lines.join('\n'), prio: 'low' } })).to; } catch (e) {}
+  if (!to.length) return true;
   const site = (env('CRM_URL') || 'https://crm.grayco-cs.com').replace(/\/$/, '');
   const html = '<div style="font:14px Arial;color:#1b1640;max-width:640px"><div style="background:#241968;color:#fff;padding:14px 18px;font-weight:700;font-size:16px">' + esc(subject) + '</div><div style="padding:6px 18px 18px">'
     + lines.map(function(l){ return '<p>' + esc(l) + '</p>'; }).join('') + '<p><a href="' + esc(site) + '/#marketing" style="background:#d4a017;color:#1b1640;padding:10px 16px;border-radius:6px;text-decoration:none;font-weight:700">Open Marketing → 🎁 Referral program</a></p></div></div>';
@@ -212,7 +215,7 @@ async function mailMember(to, subject, html, text, cc){
     return r.ok ? { ok: true } : { ok: false, why: 'Resend ' + r.status };
   } catch (e) { return { ok: false, why: 'Resend unreachable' }; }
 }
-const FOOT = '<p style="font-size:12px;color:#666">GrayCo Construction Services · ' + require('./brand.js').companyAddress() + ' · ' + OFFICE + ' · office@grayco-cs.com</p>';
+function FOOT(){ return '<p style="font-size:12px;color:#666">GrayCo Construction Services · ' + require('./brand.js').companyAddress() + ' · ' + OFFICE + ' · office@grayco-cs.com</p>'; }   /* patch ADDRDATE: the office of the day (not of the cold start) */
 function paras(t){ return s(t) ? '<p style="font-size:15px;line-height:1.55">' + s(t).split(/\n{2,}/).map(esc).join('</p><p style="font-size:15px;line-height:1.55">').replace(/\n/g, '<br>') + '</p>' : ''; }
 /* the credit e-mail (a member earned credit) */
 function creditHtml(o){
@@ -222,7 +225,7 @@ function creditHtml(o){
     + '<div style="padding:0 24px;font-size:30px;font-weight:700;font-family:Georgia,serif">+' + esc(money(o.amount)) + ' GrayCo credit</div>'
     + '<div style="padding:8px 24px 22px;font-size:14px;color:#e6e3f5;line-height:1.6">' + (o.balance != null ? 'Your credit balance: <b style="color:#fff">' + esc(money(o.balance)) + '</b><br>' : '')
     + 'Credits stack and never expire. Put them toward any GrayCo work — maintenance, roofs, kitchens, bathrooms, floors, remodels or new construction — or turn them into a one-time gift code for family and friends. Just ask your Project Manager, or see it in your GrayCo customer portal.</div>'
-    + '</div>' + FOOT + '</div>';
+    + '</div>' + FOOT() + '</div>';
 }
 /* a one-time gift code */
 function cardHtml(o){
@@ -233,7 +236,7 @@ function cardHtml(o){
     + '<div style="padding:8px 24px 0;font-size:14px;color:#e6e3f5">Good for ' + esc(money(o.amount)) + ' toward work by GrayCo Construction Services. One-time use.</div>'
     + '<div style="margin:18px 24px;padding:14px;border:2px dashed #d4a017;border-radius:10px;text-align:center;font:700 24px/1.2 Consolas,Menlo,monospace;letter-spacing:2px;color:#fff">' + esc(o.code) + '</div>'
     + '<div style="padding:0 24px 22px;font-size:12px;color:#c9c5e3;line-height:1.5">No expiration. Valid for anyone — use it yourself or give it to family and friends. The full value is used at once; once it is used, the code no longer works. Give the code to your GrayCo Project Manager or enter it in your GrayCo customer portal. Questions: ' + OFFICE + '.</div>'
-    + '</div>' + FOOT + '</div>';
+    + '</div>' + FOOT() + '</div>';
 }
 /* what an approver typed above the card (the approval shows the e-mail as text: intro, then the card) */
 function introFromText(t){ return s(String(t || '').split(/\n*[ \t]*GrayCo (?:Construction Services|Referral Program)[ \t]*\n+[ \t]*(?:Gift code ·|\+\$)/)[0]); }

@@ -5,7 +5,8 @@
    the website (website/, built into a temp folder with build-pages.mjs) and the CRM's public pages on local servers. Nothing goes out:
    every other host is answered locally, the website's lead form goes to a stub of the CRM's website-intake, a payment stops at the
    processor's address (no payment company is called). Made-up data only.
-     N  static: public pages / the website / the landing pages show 5792 Ferguson Rd (never 4007 Broadway / 5796 Ferguson); customer
+     N  static: public pages / the website / the landing pages show 4007 Broadway Rd until the move day (patch ADDRDATE: 2027-02-01,
+        then 5792 Ferguson Rd by themselves; tools/addr_switch.py flips the static text); customer
         links are portal.grayco-cs.com
      P  the customer portal, one customer kind each — homeowner (residential), insurance job + its adjuster on the customer's team,
         property manager (two commercial jobs), Spanish: sign in (e-mail + starter password, mobile + password, "Forgot password?" code),
@@ -32,7 +33,14 @@ let passed = 0, failed = 0; const T0 = Date.now();
 const TONLY = process.env.PUBSWEEP_T ? new RegExp(process.env.PUBSWEEP_T) : null;
 async function t(name, fn){ if (TONLY && !TONLY.test(name)) return; const t1 = Date.now(); try { await fn(); passed++; console.log('  ✓ ' + name + ' (' + ((Date.now() - t1) / 1000).toFixed(1) + ' s)'); } catch (e) { failed++; console.error('  ✗ ' + name + '\n' + String(e && e.stack || e).split('\n').slice(0, 6).join('\n')); } }
 const R = W.ROOT, rd = f => fs.readFileSync(path.join(R, f), 'utf8');
-const OLD = /4007 Broadway|5796 Ferguson|Broadway R(?:oa)?d,? Bartlett|Bartlett,? TN 38135/;
+/* patch ADDRDATE (owner 12/9: "we do NOT move until the END OF JANUARY 2027"): the office of the day — 4007 Broadway before 2027-02-01
+   (Central time), 5792 Ferguson from it. STATIC = the text written in the files (today's office until tools/addr_switch.py runs). */
+const DAY = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+const MOVED = DAY >= '2027-02-01';
+const BROADWAY = /4007 Broadway|Broadway R(?:oa)?d,? Bartlett|Bartlett,? TN 38135/, FERGUSON = /5792 Ferguson|Ferguson R(?:oa)?d,? Bartlett|Bartlett,? TN 38134/;
+const OLD = new RegExp('5796 Ferguson|' + (MOVED ? BROADWAY : FERGUSON).source);   /* on a page: never the other office */
+const WANT = MOVED ? /5792 Ferguson/ : /4007 Broadway/, WANTS = MOVED ? '5792 Ferguson' : '4007 Broadway';
+const STATIC_OLD = new RegExp('5796 Ferguson|' + FERGUSON.source);
 const IPHONE_UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -41,22 +49,26 @@ console.log('NODE');
 const PUBLIC_PAGES = ['portal.html', 'portal-terms.html', 'privacy.html', 'terms.html', 'sms-consent.html', 'sub-privacy.html', 'sub-terms.html', 'esign-consent.html',
   'roofcheck.html', 'coupon.html', 'giveaway.html', 'partner.html', 'celebrate.html', 'cancel-notice.html', 'report.html', 'print/index.html'];
 const PORTAL_JS = fs.readdirSync(R).filter(f => /^portal-[a-z]+\.js$/.test(f) && f !== 'portal-sw.js');
-await t('N the public pages, the portal scripts and gc-address.js say 5792 Ferguson Rd (never 4007 Broadway / 5796 Ferguson)', async () => {
+await t('N the public pages and the portal scripts are written with 4007 Broadway Rd (never 5792 / 5796 Ferguson); gc-address.js: 4007 now, 5792 from 2027-02-01', async () => {
   const bad = [];
-  for (const f of PUBLIC_PAGES.concat(PORTAL_JS)) { if (!fs.existsSync(path.join(R, f))) continue; const m = OLD.exec(rd(f)); if (m) bad.push(f + ': …' + rd(f).slice(Math.max(0, m.index - 40), m.index + 40).replace(/\s+/g, ' ') + '…'); }
-  const def = /var DEF = \{ current: '([^']+)', next: '([^']+)'/.exec(rd('gc-address.js')); assert.ok(def && /^5792 Ferguson Rd, Bartlett, TN 38134$/.test(def[1]) && /^5792 Ferguson/.test(def[2]), 'gc-address.js defaults: ' + (def && def.slice(1)));
+  for (const f of PUBLIC_PAGES.concat(PORTAL_JS)) { if (!fs.existsSync(path.join(R, f))) continue; const m = STATIC_OLD.exec(rd(f)); if (m) bad.push(f + ': …' + rd(f).slice(Math.max(0, m.index - 40), m.index + 40).replace(/\s+/g, ' ') + '…'); }
+  const def = /var DEF = \{ current: '([^']+)', next: '([^']+)'/.exec(rd('gc-address.js')); assert.ok(def && def[1] === '4007 Broadway Rd, Bartlett, TN 38135' && def[2] === '5792 Ferguson Rd, Bartlett, TN 38134' && /switchOn: '2027-02-01'/.test(rd('gc-address.js')), 'gc-address.js defaults: ' + (def && def.slice(1)));
   assert.deepStrictEqual(bad, []);
 });
-await t('N the website: its built-in content, its address for Google (JSON-LD), every landing page and the page titles say 5792 Ferguson Rd; old saved content is shown with the new address', async () => {
+await t('N the website: its built-in content, its address for Google (JSON-LD), the landing pages and the page titles are written with 4007 Broadway; saved content shows the office of the day', async () => {
   const html = rd('website/index.html');
-  const scrub = html.replace(/function fixOldAddress[\s\S]*?\n\}/, '');
-  const m = OLD.exec(scrub); assert.ok(!m, 'website/index.html: …' + (m ? scrub.slice(m.index - 60, m.index + 40) : ''));
-  assert.ok(/"streetAddress": "5792 Ferguson Road"[^}]*"postalCode": "38134"/.test(html), 'JSON-LD address');
-  assert.ok(/fixOldAddress\(data\)/.test(html), 'saved content goes through fixOldAddress');
-  const fn = new Function(/function fixOldAddress[\s\S]*?\n\}/.exec(html)[0] + '; return fixOldAddress;')();
+  const scrub = html.replace(/function fixOldAddress[\s\S]*?\n\}/, '').replace(/\/\* patch ADDRDATE[\s\S]*?\nconst DEFAULT_CONTENT = /, '').replace(/\/\* patch PUBSWEEP → ADDRDATE[^\n]*\n[^\n]*\n/, '');
+  const m = STATIC_OLD.exec(scrub); assert.ok(!m, 'website/index.html: …' + (m ? scrub.slice(m.index - 60, m.index + 40) : ''));
+  assert.ok(/"streetAddress": "4007 Broadway Road"[^}]*"postalCode": "38135"/.test(html), 'JSON-LD address');
+  assert.ok(/fixOldAddress\(Object\.assign\(JSON\.parse\(JSON\.stringify\(DEFAULT_CONTENT\)\), data\)\)/.test(html), 'saved content goes through fixOldAddress');
+  const office = /const GC_OFFICE = [\s\S]*?\n\}\n/.exec(html)[0];
+  const fn = new Function(office + /function fixOldAddress[\s\S]*?\n\}/.exec(html)[0] + '; return fixOldAddress;')();
   const out = fn({ contact: { address: '4007 Broadway Road, Bartlett, TN 38135' }, footer: { license: 'Licensed — 4007 Broadway Rd, Bartlett, TN 38135' }, locations: [{ copy: 'GrayCo is headquartered on Broadway Road in Bartlett. Together…' }], other: '5796 Ferguson Rd, Bartlett, TN 38134', keep: 'Broadway Ave job in Memphis' });
-  assert.deepStrictEqual(out, { contact: { address: '5792 Ferguson Road, Bartlett, TN 38134' }, footer: { license: 'Licensed — 5792 Ferguson Road, Bartlett, TN 38134' }, locations: [{ copy: 'GrayCo is headquartered on Ferguson Road in Bartlett. Together…' }], other: '5792 Ferguson Road, Bartlett, TN 38134', keep: 'Broadway Ave job in Memphis' });
-  const lp = rd('website/landing/pages.mjs'); assert.ok(!OLD.test(lp) && !/headquartered on Broadway/.test(lp), 'landing/pages.mjs');
+  const O = MOVED ? '5792 Ferguson Road' : '4007 Broadway Road', Z = MOVED ? '38134' : '38135', RD = MOVED ? 'Ferguson Road' : 'Broadway Road';
+  assert.deepStrictEqual(out, { contact: { address: O + ', Bartlett, TN ' + Z }, footer: { license: 'Licensed — ' + O + ', Bartlett, TN ' + Z }, locations: [{ copy: 'GrayCo is headquartered on ' + RD + ' in Bartlett. Together…' }], other: O + ', Bartlett, TN ' + Z, keep: 'Broadway Ave job in Memphis' });
+  const out2 = fn({ a: '5792 Ferguson Rd, Bartlett, TN 38134', b: 'GrayCo is headquartered on Ferguson Road in Bartlett.' });
+  assert.deepStrictEqual(out2, { a: O + ', Bartlett, TN ' + Z, b: 'GrayCo is headquartered on ' + RD + ' in Bartlett.' }, 'content saved with 5792 shows the office of the day');
+  const lp = rd('website/landing/pages.mjs'); assert.ok(!STATIC_OLD.test(lp.replace(/^\/\/ patch ADDRDATE.*$/m, '')) && /import \{ office \} from '\.\/office\.mjs'/.test(lp) && /headquartered on \$\{OFFICE\.road\}/.test(lp), 'landing/pages.mjs: the office of the build day');
 });
 await t('N customer links: the portal\'s own pages and the website point customers at portal.grayco-cs.com (never the CRM address or a netlify.app copy)', async () => {
   const bad = [];
@@ -419,7 +431,7 @@ if (!ONLY || ONLY === 'web') {
   };
   const webOk = (u, st) => st === 404 && (/^\/(data\/content\.json|\.netlify\/functions\/get-content)/.test(u.pathname) || /favicon/.test(u.pathname) || u.pathname === '/this-page-does-not-exist');
   for (const kind of ['phone', 'desktop']) {
-    await t('W website (' + kind + '): ' + pages.length + ' pages + the 404 page load clean, every same-site link opens, the address is 5792 Ferguson', async () => {
+    await t('W website (' + kind + '): ' + pages.length + ' pages + the 404 page load clean, every same-site link opens, the address is the office of the day (' + WANTS + ')', async () => {
       const ctx = await newCtx(kind, { route: webRoute }), pg = await watched(ctx, webOk);
       const probs = [];
       try {
@@ -429,7 +441,7 @@ if (!ONLY || ONLY === 'web') {
           try { await linksOk(pg, p); } catch (e) { pr.push(String(e.message).split('\n')[0]); }
           const txt = await pg.evaluate(() => document.body.innerText);
           if (OLD.test(txt)) pr.push('OLD ADDRESS on the page');
-          if (p !== '/this-page-does-not-exist' && !/5792 Ferguson/.test(txt + await pg.content())) pr.push('no 5792 Ferguson address');
+          if (p !== '/this-page-does-not-exist' && !WANT.test(txt + await pg.content())) pr.push('no ' + WANTS + ' address');
           if (pr.length) probs.push(p + ': ' + pr.join(' · '));
         }
       } finally { await ctx.close(); }
@@ -471,17 +483,18 @@ if (!ONLY || ONLY === 'web') {
       await sleep(800); await must(pg, kind, 'landing sent');
     } finally { await ctx.close(); }
   });
-  await t('W content saved in the website editor before the move (4007 Broadway) is shown with 5792 Ferguson on every part of the page (desktop)', async () => {
+  await t('W content saved in the website editor with the other office (' + (MOVED ? '4007 Broadway' : '5792 Ferguson') + ') is shown with ' + WANTS + ' on every part of the page (desktop)', async () => {
     const live = JSON.parse(fs.readFileSync(path.join(dir, 'index.html'), 'utf8').match(/const DEFAULT_CONTENT = (\{[\s\S]*?\});\n/)[1]);
-    live.contact.address = '4007 Broadway Road, Bartlett, TN 38135'; live.footer.license = 'Licensed General Contractor in Tennessee (#85034), Arkansas & Mississippi — 4007 Broadway Road, Bartlett, TN 38135';
-    live.locations[0].copy = 'GrayCo is headquartered on Broadway Road in Bartlett. Together we can grow communities.';
+    const other = MOVED ? '4007 Broadway Road' : '5792 Ferguson Road', otherZ = MOVED ? '38135' : '38134', otherRd = MOVED ? 'Broadway Road' : 'Ferguson Road';
+    live.contact.address = other + ', Bartlett, TN ' + otherZ; live.footer.license = 'Licensed General Contractor in Tennessee (#85034), Arkansas & Mississippi — ' + other + ', Bartlett, TN ' + otherZ;
+    live.locations[0].copy = 'GrayCo is headquartered on ' + otherRd + ' in Bartlett. Together we can grow communities.';
     const ctx = await newCtx('desktop', { route: async (r, u, rq) => webRoute(r, u, rq) }), pg = await watched(ctx, webOk);
     await pg.route('**/.netlify/functions/get-content', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(live) }));
     try {
       for (const p of ['/', '/company', '/contact']) {
         await pg.goto(site.ORIGIN + p, { waitUntil: 'load' }); await sleep(600);
         const txt = await pg.evaluate(() => document.body.innerText);
-        assert.ok(!OLD.test(txt) && !/headquartered on Broadway/.test(txt) && /5792 Ferguson/.test(txt), p + ': ' + (OLD.exec(txt) || ['no 5792'])[0]);
+        assert.ok(!OLD.test(txt) && !new RegExp('headquartered on ' + (MOVED ? 'Broadway' : 'Ferguson')).test(txt) && WANT.test(txt), p + ': ' + (OLD.exec(txt) || ['no ' + WANTS])[0]);
       }
       await must(pg, 'desktop', 'web saved content');
     } finally { await ctx.close(); }
@@ -498,7 +511,7 @@ if (!ONLY || ONLY === 'pages') {
     'roofcheck.html', 'coupon.html', 'giveaway.html', 'partner.html', 'celebrate.html'];
   const okFail = (u, st) => /\/\.netlify\/functions\//.test(u.pathname) && st < 500 || /favicon/.test(u.pathname);
   for (const kind of ['phone', 'desktop']) {
-    await t('C public CRM pages (' + kind + '): ' + LIST.length + ' pages load clean, links open, 5792 Ferguson; their forms stop when empty and send to their own function', async () => {
+    await t('C public CRM pages (' + kind + '): ' + LIST.length + ' pages load clean, links open, the office of the day; their forms stop when empty and send to their own function', async () => {
       seed('home');
       const ctx = await newCtx(kind, { route: pageRoute }), pg = await watched(ctx, okFail);
       pg.on('request', q => { if (q.method() === 'POST' && /\.netlify\/functions\//.test(q.url())) SENT.push({ fn: q.url().split('/').pop().split('?')[0], body: q.postData() || '' }); });

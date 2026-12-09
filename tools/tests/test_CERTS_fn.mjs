@@ -26,7 +26,8 @@ kv.gc_certs = { list: [
 const r = await G.certRun(data);
 ok(r.reminded === 4 && r.mailed, 'four reminders (30 days, IICRC tech 90 days, apply-by passed, expired); none at 60 days for a 30-day item, later, no date or archived (' + JSON.stringify(r) + ')');
 const m = mails[mails.length - 1];
-ok(!!m && m.to.includes('office@grayco-cs.com') && m.to.includes('owner@grayco-cs.com') && /EXPIRED/.test(m.html) && /renewal due NOW/.test(m.html) && /fee \$300|fee 300/.test(m.html), 'e-mail to admins + office with expired, due-now and the fee');
+/* OWNWEEK (owner 12/9: "Routine e-mails: none to Owners — in the CRM + the Friday update"): BEFORE the Owner was on this e-mail → AFTER the office only */
+ok(!!m && m.to.includes('office@grayco-cs.com') && !m.to.includes('owner@grayco-cs.com') && /EXPIRED/.test(m.html) && /renewal due NOW/.test(m.html) && /fee \$300|fee 300/.test(m.html), 'e-mail to the office (not the Owner — OWNWEEK) with expired, due-now and the fee');
 const t = tasks.find(x => /^GCP_CERTS_/.test(x.id));
 ok(!!t && t.prio === 'high' && /EPA RRP firm/.test(t.label), 'Office To-Do added, high priority');
 const r2 = await G.certRun(data);

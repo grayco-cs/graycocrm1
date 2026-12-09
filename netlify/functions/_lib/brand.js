@@ -10,7 +10,7 @@
 const BRAND = {
   name: 'GrayCo Construction Services',
   legalName: 'GrayCo Construction Services, LLC',
-  city: 'Bartlett', state: 'TN', zip: '38135',
+  city: 'Bartlett', state: 'TN',
   phone: '(901) 585-0944', phoneTel: '+19015850944',
   email: 'office@grayco-cs.com',
   web: 'https://grayco-cs.com',
@@ -32,14 +32,32 @@ function s(v){ return v == null ? '' : String(v).trim(); }
    to 4014"). ONE setting, gc_kv "gc_company_address" { current, next, switchOn (YYYY-MM-DD, Central) }, edited in
    ⚙ Admin → 🏢 Company address. Before switchOn every output shows `current`, on and after it `next`. Until the setting
    is read (or with no database) the defaults below apply. BRAND.address / BRAND.street follow it everywhere. */
-const ADDRESS_DEFAULTS = { current: '5792 Ferguson Rd, Bartlett, TN 38134', next: '5792 Ferguson Rd, Bartlett, TN 38134', switchOn: '' };
+/* patch ADDRDATE (owner 12/9: "we do NOT move until the END OF JANUARY 2027"): until the move day every output shows
+   4007 Broadway Rd; from the move day on (Central time, default 2027-02-01) 5792 Ferguson Rd — by itself, no deploy.
+   The setting is Owner-only: company-address.js saves it with v: 2 and a signature (HMAC with the service key). A value
+   without that signature (an older save, a hand edit in gc_kv) is ignored and the defaults apply. */
+const ADDRESS_OLD = '4007 Broadway Rd, Bartlett, TN 38135';
+const ADDRESS_NEW = '5792 Ferguson Rd, Bartlett, TN 38134';
+const ADDRESS_DEFAULTS = { current: ADDRESS_OLD, next: ADDRESS_NEW, switchOn: '2027-02-01' };
+const ADDRESS_KEY = 'gc_company_address';
 let addrSetting = null, addrAt = 0, addrBusy = null;
 function centralDay(d){
   try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d || new Date()); }
   catch (e) { return new Date((d || new Date()).getTime() - 6 * 3600e3).toISOString().slice(0, 10); }
 }
+function svcKey(){ return s(process.env.SUPABASE_SERVICE_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY); }
+/* the signature on a saved setting: only a server function holding the service key can make it */
+function addressSig(v){
+  const k = svcKey(); if (!k || !v) return '';
+  return require('crypto').createHmac('sha256', 'gc_company_address|' + k).update(['2', s(v.current), s(v.next), s(v.switchOn)].join('\n')).digest('hex');
+}
+function addressSigned(v){
+  if (!v || typeof v !== 'object' || +v.v < 2 || !s(v.sig)) return false;
+  const want = addressSig(v); if (!want || want.length !== s(v.sig).length) return false;
+  try { return require('crypto').timingSafeEqual(Buffer.from(want), Buffer.from(s(v.sig))); } catch (e) { return false; }
+}
 function addressConfig(){
-  const c = Object.assign({}, ADDRESS_DEFAULTS);
+  const c = Object.assign({}, ADDRESS_DEFAULTS, { v: 2 });
   const v = addrSetting || {};
   if (s(v.current)) c.current = s(v.current);
   if (s(v.next)) c.next = s(v.next);
@@ -54,22 +72,33 @@ function companyAddress(when){
   if (!c.next || !c.switchOn) return c.current;
   return centralDay(when ? new Date(when) : new Date()) >= c.switchOn ? c.next : c.current;
 }
-/* patch ADDR5792 (owner 12/9: "didn't I say our address is actually 5792"): text written with the old number (an e-mail queued
-   before 12/4, a saved paper) reads 5792. The old number stays a recognised alias only in shipto.js (bill matching). */
-function fixOldAddress(v){ return typeof v === 'string' && /\b5796\s+Ferguson\b/.test(v) ? v.replace(/\b5796(\s+)Ferguson\b/g, '5792$1Ferguson') : v; }
+/* every way GrayCo's office has been written, old and new ("4007 Broadway Rd, Bartlett, TN 38135", "5792 Ferguson Road, Bartlett TN 38134" …) */
+const ANY_OFFICE = /\b(?:40(?:07|14)\s+Broadway|579[26]\s+Ferguson)\s+R(?:oa)?d\b\.?,?\s+Bartlett,?\s+TN\s+3813[45]\b/g;
+/* patch ADDR5792 → ADDRDATE: text written with another office address (an e-mail queued earlier, a saved paper) shows the
+   address of the day. The old numbers stay recognised aliases in shipto.js (bill matching). */
+function fixOldAddress(v, when){
+  if (typeof v !== 'string') return v;
+  let out = v;
+  if (/\b579[6]\s+Ferguson\b/.test(out)) out = out.replace(/\b579[6](\s+)Ferguson\b/g, '5792$1Ferguson');
+  ANY_OFFICE.lastIndex = 0;
+  if (ANY_OFFICE.test(out)) { ANY_OFFICE.lastIndex = 0; const a = companyAddress(when); out = out.replace(ANY_OFFICE, a); }
+  ANY_OFFICE.lastIndex = 0;
+  return out;
+}
 function companyStreet(when){ return companyAddress(when).split(',')[0].trim(); }
 function refreshAddress(){
-  const svc = s(process.env.SUPABASE_SERVICE_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY);
+  const svc = svcKey();
   if (!svc || typeof fetch !== 'function') { addrAt = Date.now(); return Promise.resolve(addressConfig()); }
   const base = s(process.env.SUPABASE_URL || 'https://ieeonhpfahmwwecizdut.supabase.co').replace(/\/$/, '');
   const H = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(svc) ? { apikey: svc, Authorization: 'Bearer ' + svc } : { apikey: svc };
   addrBusy = fetch(base + '/rest/v1/gc_kv?select=value&key=eq.gc_company_address', { headers: H }).then(function(r){ return r.ok ? r.json() : null; }).then(function(rows){
-    if (Array.isArray(rows)) { let v = rows[0] ? rows[0].value : null; if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { v = null; } } addrSetting = v && typeof v === 'object' ? v : null; }
+    if (Array.isArray(rows)) { let v = rows[0] ? rows[0].value : null; if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { v = null; } } addrSetting = addressSigned(v) ? v : null; }   /* patch ADDRDATE: only the Owner's signed save counts */
   }).catch(function(){}).then(function(){ addrAt = Date.now(); addrBusy = null; return addressConfig(); });
   return addrBusy;
 }
 Object.defineProperty(BRAND, 'address', { enumerable: true, get: function(){ return companyAddress(); } });
 Object.defineProperty(BRAND, 'street', { enumerable: true, get: function(){ return companyStreet(); } });
+Object.defineProperty(BRAND, 'zip', { enumerable: true, get: function(){ const m = /(\d{5})\s*$/.exec(companyAddress()); return m ? m[1] : ''; } });   /* patch ADDRDATE: 38135 now, 38134 after the move */
 /* patch OWNERDEC (owner 12/4: "our tax ID is already all over the proposals"): GrayCo's TIN as every proposal / estimate header
    prints it (index.html window._gcDocHeader({ tin: true }), ESTSKIN; cobrand.js takes it off co-branded copies). ONE server copy
    for GrayCo's own W-9 (_lib/w9auto.js). Not enumerable: never spread into a page, an e-mail or a log by accident. */
@@ -221,5 +250,6 @@ function installResend(){
 }
 module.exports = { BRAND: BRAND, installResend: installResend, legalText: legalText, legalFooterHtml: legalFooterHtml, shell: shell, shellFor: shellFor, isShelled: isShelled, signatureHtml: signatureHtml, senderFor: senderFor, senderFromUsers: senderFromUsers, cleanSender: cleanSender,
   logoUrl: logoUrl, logoColorUrl: logoColorUrl, siteBase: siteBase, niceTel: niceTel, companyAddress: companyAddress, companyStreet: companyStreet, fixOldAddress: fixOldAddress, addressConfig: addressConfig, refreshAddress: refreshAddress, ADDRESS_DEFAULTS: ADDRESS_DEFAULTS,
+  ADDRESS_OLD: ADDRESS_OLD, ADDRESS_NEW: ADDRESS_NEW, ADDRESS_KEY: ADDRESS_KEY, addressSig: addressSig, addressSigned: addressSigned, centralDay: centralDay,
   billingEmail: billingEmail, billingFrom: billingFrom, isMoneyKind: isMoneyKind, directLines: directLines,
   _setAddress: function(v){ addrSetting = v; addrAt = Date.now(); }, _reset: function(){ usersCache = null; addrSetting = null; addrAt = 0; } };

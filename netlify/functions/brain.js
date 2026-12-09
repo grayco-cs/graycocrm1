@@ -97,7 +97,7 @@ function model(){ return (process.env.BRAIN_MODEL || 'claude-opus-5-5').trim(); 
 function core(){ return require('./portal.js')._core; }
 function s(v){ return v == null ? '' : String(v).trim(); }
 
-const FALLBACK_RULES = `GrayCo Construction Services, LLC — licensed GC and specialty contractor in TN, AR and MS (${require('./_lib/brand.js').companyAddress()}; office 901-585-0944).
+const FALLBACK_RULES = `GrayCo Construction Services, LLC — licensed GC and specialty contractor in TN, AR and MS ({{GC_ADDR}}; office 901-585-0944).
 Owner 1 (an owner, Admin role): business strategy and financials. Owner 2 (an owner, Admin role): sales and client relationships. The estimator (whoever has the Estimator role): estimating. Who holds each role is in the CRM's people list.
 Top 3 priorities: cash flow, scheduling, estimating fast and correctly.
 Estimating: 1.5x on materials (1.3x floor, Owner 1 or Owner 2 approval), 1.5x on labor always.
@@ -138,7 +138,7 @@ How to work:
 - Drafting (customer e-mails, change-order text, proposals from estimates, job summaries, weekly owner reports, scope write-ups): look the job / estimate up first, then write the draft in plain text ready to paste. Customer-facing text is warm, plain and professional; never promise dates or prices the records do not support.
 - You are READ-ONLY. To create anything (a to-do, a customer e-mail for approval, a lead, an appointment) call propose_action. It only shows the person a preview; it happens when they tap "Do it". Never say it is done — say it is ready for their tap. A customer e-mail always goes through ✅ Approvals.
 - GrayCo's rules (from the owner):
-${FALLBACK_RULES}
+${FALLBACK_RULES.replace('{{GC_ADDR}}', require('./_lib/brand.js').companyAddress())}
 ${files ? '\n## Business Brain files (Brain Manager)\n' + files : ''}`;
 }
 

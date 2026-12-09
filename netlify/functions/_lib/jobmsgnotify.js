@@ -77,10 +77,13 @@ function mentions(b, staff){
   return out;
 }
 function project(data, pid){ return arr(data.projects).filter(function(p){ return s(p.id) === s(pid); })[0] || null; }
-/* nobody tagged → the job's PM; no PM (or "Office") → the owners */
+/* nobody tagged → the job's PM; OWNWEEK (owner 12/9): no PM → the job's estimator; neither (or "Office") → the owners, as before */
 function fallback(p, staff){
   const n = clean(p && p.pm);
   if (n && !/^office$/i.test(n)) { const u = userBy(staff, n); if (u) return { list: [{ email: low(u.email), name: clean(u.name) }], why: 'pm' }; }
+  const pe = low(p && (p.pmEmail || p.projectManagerEmail)); if (pe) { const u = staff.filter(function(x){ return low(x.email) === pe; })[0]; if (u) return { list: [{ email: pe, name: clean(u.name) }], why: 'pm' }; }
+  const en = clean(p && (p.estimator || p.estimatorName)), ee = low(p && p.estimatorEmail);
+  if (ee || (en && !/^office$/i.test(en))) { const u = (ee && staff.filter(function(x){ return low(x.email) === ee; })[0]) || (en ? userBy(staff, en) : null); if (u) return { list: [{ email: low(u.email), name: clean(u.name) }], why: 'estimator' }; }
   return { list: staff.filter(isOwner).map(function(u){ return { email: low(u.email), name: clean(u.name) }; }), why: 'owner' };
 }
 /* pure: who this message tells → { list: [{ email, name, why }], why } (sender out) */

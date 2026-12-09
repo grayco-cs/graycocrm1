@@ -1,7 +1,7 @@
 /* netlify/functions/_lib/auto-pay.js — patch AUTO-PAY, the server's half. The payroll draft itself is made on
    Thursday from 6 AM by the CRM (index.html, gc-patch-auto-pay), with the CRM's own payroll engine. At 10 AM Thursday
    this checks that the draft for tomorrow's payday is there; when it is not (no admin / office computer had the CRM
-   open), the office gets a to-do and the admins and office a phone push and an e-mail. Staff only, never a payment.
+   open), the office gets a to-do (OWNWEEK 12/9: the To-Do only — no push, no e-mail; in the Owners' Friday update). Staff only, never a payment.
    Paydays: EVERY Friday — payroll is weekly (owner 10/24, patch AUTO-PAYWEEK); there is no anchor any more, so the
    old PAYROLL_ANCHOR setting is not read. The CRM's own running draft (status draft, auto) is not a draft on
    Approvals, so it does not count.
@@ -28,8 +28,9 @@ async function run(opts){
   const label = '💵 Payroll for ' + PD.wdName(payday) + ' ' + payday + ' is not drafted yet' + (f.moved ? ' (moved from ' + f.nominal + ' — ' + f.why + ')' : '');
   const note = 'Open the CRM on an office or admin computer: it calculates the draft by itself (or press 💵 Payroll → Calculate payroll). Then an admin approves each check.';
   await A.todo('autopay_missing_' + payday, label, { note: note, due: c.ymd, by: 'CRM (' + PD.wdName(c.ymd) + ' payroll, the day before pay day)' });
-  let pushed = 0; try { const p = await C.pushTo(admins.concat(office), { title: label, body: note, tag: 'gc-autopay-' + payday }); pushed = p.sent || 0; } catch (e) {}
-  const mail = await A.staffMail(admins.concat(office), label, A.shell(label, '<p>' + A.esc(note) + '</p><p><a href="' + A.crmBase() + '/#payroll">Open the CRM</a></p>'), { now: now });   /* QUIET: the run's clock */
-  return { ok: true, payday: payday, missing: true, pushed: pushed, mailed: !!mail.ok };
+  /* OWNWEEK (owner 12/9: "Payroll / owner-setup To-Dos stay in-app To-Dos only (no push or text) and are listed in the Friday update"):
+     the To-Do above is the whole alert — no phone push, no e-mail (the admins and the office see it in the CRM) */
+  try { await require('./ownweek.js').stash('payroll', label, [note]); } catch (e) {}
+  return { ok: true, payday: payday, missing: true, pushed: 0, mailed: false, crmOnly: true, seen: admins.length + office.length };
 }
 module.exports = { run, isPayday };

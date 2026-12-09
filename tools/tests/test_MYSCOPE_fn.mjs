@@ -104,11 +104,11 @@ const SCOPED = ['est1', 'est2', 'pm1', 'pm2', 'sup', 'fore', 'crew'];
   ok(who(r).indexOf('pm2') >= 0 && who(r).indexOf('pm1') < 0 && who(r).indexOf('crew') < 0, 'PM 2\'s lead: PM 2, not PM 1 / crew', who(r));
 
   console.log('C. bidDueText (a prime bid\'s due reminder)');
-  r = rig(); await SA.bidDueText('today', { id: 'B7', key: 'B7', title: 'City Hall', bidRole: 'prime', bidDue: '2026-12-08T17:00', estimatorEmail: E('est1'), assigneeEmail: E('est1') });
+  r = rig(); await SA.bidDueText('today', { id: 'B7', key: 'B7', title: 'City Hall', bidRole: 'prime', prio: 10 /* BIDTEXTP10 */, bidDue: '2026-12-08T17:00', estimatorEmail: E('est1'), assigneeEmail: E('est1') });
   ok(eq(who(r), ['est1']), 'the bid\'s own estimator only (not every estimator)', who(r));
-  r = rig(); await SA.bidDueText('today', { id: 'B8', key: 'B8', title: 'School', bidRole: 'prime', bidDue: '2026-12-08T17:00', assigneeEmail: E('pm1') });
+  r = rig(); await SA.bidDueText('today', { id: 'B8', key: 'B8', title: 'School', bidRole: 'prime', prio: 10, bidDue: '2026-12-08T17:00', assigneeEmail: E('pm1') });
   ok(eq(who(r), ['pm1']), 'a PM bidding it → that PM', who(r));
-  r = rig(); await SA.bidDueText('today', { id: 'B9', key: 'B9', title: 'County', bidRole: 'prime', bidDue: '2026-12-08T17:00' });
+  r = rig(); await SA.bidDueText('today', { id: 'B9', key: 'B9', title: 'County', bidRole: 'prime', prio: 10, bidDue: '2026-12-08T17:00' });
   ok(eq(who(r), ['own1', 'own2']), 'nobody on it → the Owners (they assign it), never every estimator', who(r));
 
   console.log('D. e-mail');

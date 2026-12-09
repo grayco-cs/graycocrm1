@@ -934,15 +934,14 @@ async function portalJobs(){
   const H = svcH(), get = async q => { try { const r = await (exports._fetch || fetch)(sbUrl() + '/rest/v1/sp_rows?' + q, { headers: H }); return r.ok ? arr(await r.json()) : []; } catch (e) { return []; } };
   const [jobs, invites] = await Promise.all([get('collection=eq.jobs&select=job_id,data&limit=1000'), get('collection=eq.invites&select=job_id,email&limit=5000')]);
   const inv = {}; invites.forEach(r => { if (r && r.job_id) (inv[r.job_id] = inv[r.job_id] || []).push(low(r.email)); });
-  return jobs.map(r => { const d = (r && r.data) || {}; return { id: s(r.job_id || d.id), title: s(d.title), po: s(d.poNumber || d.po), address: s(d.address), leadId: s(d.leadInbox && d.leadInbox.id), invited: inv[r.job_id] || [], status: s(d.status) }; })
+  return jobs.map(r => { const d = (r && r.data) || {}; return { id: s(r.job_id || d.id), title: s(d.title), po: s(d.poNumber || d.po), address: s(d.address), leadId: s(d.leadInbox && d.leadInbox.id), invited: inv[r.job_id] || [], status: s(d.status), raw: d }; })   /* BIDNOTIFY: raw = the job as the bid site keeps it (its PM / estimator) */
     .filter(j => j.id && !/^(deleted|archived)$/i.test(j.status));
 }
-async function subBidMailTo(rec, est, head){
+async function subBidMailTo(rec, contacts){
   const key = env('RESEND_API_KEY'); if (!key) return { ok: false, why: 'RESEND_API_KEY is not set' };
-  /* patch MYSCOPE (owner 12/8): the bid's OWN estimator only (no longer "the Lead Estimator always", BIDSEND); a sub bid on no one's bid → owners + office */
-  let to = Array.from(new Set([est && est.email].map(low).filter(Boolean)));
-  if (!to.length) { let o = []; try { o = await require('./_lib/owners.js').emails(); } catch (e) {} let f = []; try { f = await alertsApi().recipients([]); } catch (e) {} to = Array.from(new Set(arr(o).concat(arr(f)).map(low).filter(Boolean))); }
-  if (!to.length) return { ok: false, why: 'nobody to tell' };
+  /* patch BIDNOTIFY (owner 12/9: 3 copies of one unmatched "Sub bid received" — his inbox, the office mailbox and the other Owner's, all
+     in his Gmail): ONLY the bid job's PM + estimator(s), by assignment (_lib/bidnotify.js); a matched job nobody is on → the Owners; no job → no e-mail (the
+     CRM's 📨 Sub bids and the To-Do show it). Was: the estimator, else every Owner + the alert list (office@) in one e-mail. */
   const site = (env('CRM_URL') || 'https://crm.grayco-cs.com').replace(/\/$/, '');
   const who = rec.sub.company ? rec.sub.company + ' (' + rec.sub.name + ')' : rec.sub.name;
   const subject = rec.jobId ? 'Sub bid received: ' + who + ' — ' + rec.jobTitle : 'Sub bid received (no matching bid job): ' + who + ' — ' + s(rec.subject).slice(0, 80);
@@ -953,11 +952,29 @@ async function subBidMailTo(rec, est, head){
     + (rec.text ? '<blockquote style="border-left:3px solid #ddd;margin:8px 0;padding:4px 10px;color:#333">' + esc(rec.text.slice(0, 1200)).replace(/\n/g, '<br>') + '</blockquote>' : '')
     + '<p><a href="' + esc(site) + '/#leads" style="background:#d4a017;color:#1b1640;padding:10px 16px;border-radius:6px;text-decoration:none;font-weight:700">Open Sub bids in the CRM</a></p>'
     + '<p style="color:#777;font-size:12px">Hit Reply to answer the sub. Sent to the estimator (the Estimator role / Leads ⚙ Senior Estimator).</p></div></div>';
-  try {
-    const r = await (exports._fetch || fetch)('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ from: env('SUB_BID_FROM') || 'GrayCo Bids <bids@grayco-cs.com>', to, reply_to: rec.sub.email || undefined, subject: require('./_lib/mailtag.js').tag(subject, to, 'area:Bids'), html, headers: { 'X-GrayCo-CRM': 'sub-bid' } }) });
-    return { ok: r.ok, to, why: r.ok ? '' : 'Resend answered ' + r.status };
-  } catch (e) { return { ok: false, why: 'Resend unreachable' }; }
+  const BN = require('./_lib/bidnotify.js'), SQ = require('./_lib/staffquiet.js'), MT = require('./_lib/mailtag.js');
+  const from = env('SUB_BID_FROM') || 'GrayCo Bids <bids@grayco-cs.com>';
+  /* never a shared mailbox: the office (role mailbox / the bid-site and leads@ forward settings), the address this comes from, and the Email Center's groups / aliases */
+  const shared = [require('./_lib/owners.js').ROLE_MAILBOX, env('SUBPORTAL_NOTIFY'), env('LEADS_FWD_TO'), (/<([^>]+)>/.exec(from) || [0, from])[1]].join(',').split(',').map(low).filter(Boolean);
+  const send = async to => {
+    try {
+      const r = await (exports._fetch || fetch)('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ from, to: [to], reply_to: rec.sub.email || undefined, subject: MT.tag(subject, [to], 'area:Bids'), html, headers: { 'X-GrayCo-CRM': 'sub-bid' } }) });
+      return { ok: r.ok, why: r.ok ? '' : 'Resend answered ' + r.status };
+    } catch (e) { return { ok: false, why: 'Resend unreachable' }; }
+  };
+  const out = await BN.notify(rec, contacts, { kvCas, shared, now: () => (exports._now ? exports._now() : Date.now()),
+    owners: async () => {   /* BIDNOTIFY (owner 12/9, amended): a matched job nobody is on → the Owners by role (OWNER_EMAILS, else Owner 1 / Owner 2, else every active admin; never an Executive) */
+      const OW = require('./_lib/owners.js'); let users = [], staff = [], saved = null;
+      try { const k = await require('./portal.js')._core.kvRead(['users', OW.KEY]); users = arr(k.users); saved = k[OW.KEY] || null; } catch (e) {}
+      try { const r = await sb('gc_staff?select=email,name,role,active,admin_tier'); if (r && r.ok) staff = arr(await r.json()); } catch (e) {}
+      return OW.emailsNow(users, staff, saved).map(e => { const u = users.find(x => low(x && x.email) === low(e)) || {}; return { email: low(e), name: s(u.name), id: s(u.id) }; });
+    },
+    center: async () => { const r = await kvReadGcKv(require('./_lib/mailcenter.js').SET_KEY); return require('./_lib/mailcenter.js').settings(r && r.ok ? r.v : null); },
+    quiet: async e => !SQ.emergency({ subject }) && await SQ.isQuietFor(e, exports._now ? exports._now() : null),   /* 🌙 by the person's tier */
+    hold: async e => { const h = await SQ.hold([e], { kind: 'mail', title: MT.tag(subject, [e], 'area:Bids'), subject: MT.tag(subject, [e], 'area:Bids'), html }); if (!h || !h.held) throw new Error('not held'); },
+    send });
+  return { ok: out.ok, to: arr(out.to).concat(arr(out.held)), held: arr(out.held), already: out.already || [], why: out.why || out.none || '' };
 }
 /* ── patch BIDSEND: what a bids@ e-mail is ──────────────────────────────────────
    (a) a GC's reply to one of our bids (a "Bidding to" contact / our subject) · (b) a sub bid (a sub we know, or "our
@@ -1053,17 +1070,20 @@ async function subBidFromEmail(mail0){
   const files = [];
   for (const f of mail.files) { const st = await storeFile(f.buf, f.type, f.name); files.push({ name: f.name, type: f.type, size: f.size, ref: st.ref, stored: st.stored }); }
   /* the job's own estimator (its Lead Inbox item); none → nobody's (MYSCOPE: the owners / office are told, not the Senior Estimator) */
-  let est = null;
-  if (m && m.job.leadId) { const it = arr(await kvGet(KV)).find(x => x && x.id === m.job.leadId); if (it && low(it.estimatorEmail)) est = { name: s(it.estimator), email: low(it.estimatorEmail) }; }
-  const head = null;   /* MYSCOPE: no Senior-seat copy */
+  let est = null; const contacts = [];
+  if (m && m.job.leadId) { const it = arr(await kvGet(KV)).find(x => x && x.id === m.job.leadId); if (it && low(it.estimatorEmail)) est = { name: s(it.estimator), email: low(it.estimatorEmail) };
+    if (it && low(it.pmEmail)) contacts.push({ email: low(it.pmEmail), name: s(it.pm), roles: ['PM'] }); if (est) contacts.push({ email: est.email, name: est.name, roles: ['Estimator'] }); }
+  /* patch BIDNOTIFY: + the bid job's own PM / estimator (the bid site's job, the CRM lead / project it is linked to) — by assignment only */
+  if (m) { try { arr(await require('./subportal.js')._hub.planReqContacts(m.job.raw || {})).forEach(c => { if (c && arr(c.roles).some(r => r === 'PM' || r === 'Estimator')) contacts.push(c); }); } catch (e) {} }
+  if (!est) { const ce = contacts.find(c => arr(c.roles).indexOf('Estimator') >= 0); if (ce) est = { name: s(ce.name), email: low(ce.email) }; }   /* his To-Do shows it */
   const rec = { id, at: nowIso(), sub: SB.subName(mail), subject: s(mail.subject).slice(0, 240), text: s(mail.text).replace(/\n>.*$/s, '').slice(0, 3000),
     files, jobId: m ? m.job.id : '', jobTitle: m ? m.job.title : '', leadId: m ? m.job.leadId : '', match: m ? m.why.join(', ') : '', estimator: est ? est.email : '', status: m ? 'matched' : 'unmatched' };
   if (mail.fwdBy) rec.fwdBy = mail.fwdBy;   /* patch BIDSITEOK: who on staff forwarded it (shown as "✉ forwarded by …") */
   if (s(mail0.messageId)) rec.mid = s(mail0.messageId).slice(0, 300);   /* patch MAILQUOTE: a later staff reply in this thread finds it */
   if (arr(mail.staffNotes).length) rec.staffNotes = mail.staffNotes.map(n => ({ at: nowIso(), by: n.by, text: s(n.text).slice(0, 1500), via: 'forward' })).filter(n => n.text);   /* patch MAILQUOTE: GrayCo's words — staff only */
   await kvCas(KV_SUBBIDS, v => arr(v).filter(x => x && x.id !== id).concat([rec]).slice(-500));
-  const told = await subBidMailTo(rec, est, head);
-  try { await kvCas(KV_SUBBIDS, v => { const l = arr(v); const x = l.find(y => y && y.id === id); if (!x) return undefined; x.told = { ok: told.ok, to: told.to || [], why: told.why || '' }; return l; }); } catch (e) {}
+  const told = await subBidMailTo(rec, contacts);
+  try { await kvCas(KV_SUBBIDS, v => { const l = arr(v); const x = l.find(y => y && y.id === id); if (!x) return undefined; x.told = { ok: told.ok, to: told.to || [], held: told.held || [], already: told.already || [], why: told.why || '' }; return l; }); } catch (e) {}
   if (rec.jobId && arr(rec.staffNotes).length) { try { await require('./bid-hub.js')._test.noteToJob(rec.jobId, rec.staffNotes, rec); } catch (e) {} }   /* patch MAILQUOTE: the note on the job (staff only) */
   /* patch MAILQUOTE: no price in the body + a PDF / picture / document → the document reader reads it (background) */
   try { const EBR = require('./_lib/emailbidread.js'); if (EBR.needs(rec)) await EBR.queue([rec], { kvCas, KEY: KV_SUBBIDS, handOff: o => handOff(JSON.stringify(o)) }); } catch (e) {}

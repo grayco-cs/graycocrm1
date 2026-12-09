@@ -5,7 +5,14 @@
 // to PAGE_TITLES and PAGE_DESC in index.html and to netlify.toml and sitemap.xml.
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 
-const html = readFileSync('index.html', 'utf8');
+import { officeText } from './landing/office.mjs';
+/* patch ADDRDATE: the built pages show the office of the build day (4007 Broadway Road until 2027-02-01, then 5792 Ferguson Road);
+   index.html switches by itself in the browser too. */
+const html = (() => { let h = readFileSync('index.html', 'utf8'); const o = officeText('4007 Broadway Road'), zip = o.startsWith('5792') ? '38134' : '38135';
+  /* only the content (DEFAULT_CONTENT, PAGE_DESC) and Google's address (JSON-LD) — never the code that switches in the browser */
+  const part = (from, to) => { const i = h.indexOf(from); if (i < 0) throw new Error('index.html is missing ' + from); const j = h.indexOf(to, i + from.length); h = h.slice(0, i) + officeText(h.slice(i, j)) + h.slice(j); };
+  part('const DEFAULT_CONTENT = ', '\n'); part('const PAGE_DESC = {', '\n};');
+  return h.replace(/"streetAddress": "[^"]*"/, '"streetAddress": "' + o + '"').replace(/"postalCode": "\d{5}"/, '"postalCode": "' + zip + '"'); })();
 const grab = name => {
   const m = html.match(new RegExp('const ' + name + ' = (\\{[\\s\\S]*?\\n?\\});'));
   if (!m) throw new Error(name + ' not found in index.html');
