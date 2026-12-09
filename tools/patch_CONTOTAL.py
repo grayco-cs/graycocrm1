@@ -252,15 +252,14 @@ rep('{l:"Contracted",v:ue(_contracted)},',
 rep('var _d=String(N.recvDate||N.date||"");if(_d&&parseInt(_d.slice(0,4),10)!==_yr)return;if(!y&&',
     'var _d=String(N.date||N.recvDate||"");' + MARK + 'if(_d&&parseInt(_d.slice(0,4),10)!==_yr)return;if(!y&&')
 
-# 4b. Billed tile: the shared rule (invoice date, Accounting's counting) — the old sum stays as the fallback
-rep('We=(function(){/* 33.129 (audit): Revenue is what has been BILLED',
-    'We=window._gcYearMoney?window._gcYearMoney.billed(_cBa,_yr,y?null:_allMyJobs)' + MARK + ':(function(){/* 33.129 (audit): Revenue is what has been BILLED')
+# 4b. Billed tile: the shared rule (invoice date, Accounting's counting) as _billedY — the old sum (We) stays as the fallback,
+#     and "We=(function(){" stays as it is (patch PROJCLEAN looks for it)
 
 # 5. Collected (cash in) — the headline income; profit from cash in
 rep('return _s;})(),B=_cEa.filter(',
-    'return _s;})(),_cash=window._gcYearMoney?window._gcYearMoney.collected(_cBa,_yr,y?null:_allMyJobs):We,B=_cEa.filter(')
+    'return _s;})(),_billedY=window._gcYearMoney?window._gcYearMoney.billed(_cBa,_yr,y?null:_allMyJobs)' + MARK + ':We,_cash=window._gcYearMoney?window._gcYearMoney.collected(_cBa,_yr,y?null:_allMyJobs):We,B=_cEa.filter(')
 rep('{l:"Revenue (billed)",v:ue(We)},',
-    '{l:"Collected (cash in)",v:ue(_cash)},{l:"Billed (invoices sent)",v:ue(We)},')
+    '{l:"Collected (cash in)",v:ue(_cash)},{l:"Billed (invoices sent)",v:ue(_billedY)},')
 rep('{l:"Gross Profit",v:ue(We-U),c:We-U>=0?u.grn:u.red},{l:"Gross Margin",v:(We>0?(Math.round((We-U)/We*1000)/10)+"%":"—"),c:We-U>=0?u.grn:u.red}',
     '{l:"Gross Profit",v:ue(_cash-U),c:_cash-U>=0?u.grn:u.red},{l:"Gross Margin",v:(_cash>0?(Math.round((_cash-U)/_cash*1000)/10)+"%":"—"),c:_cash-U>=0?u.grn:u.red}')
 

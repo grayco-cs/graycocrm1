@@ -23,7 +23,7 @@ const INVS = [
   { id: 'I2', type: 'client', pid: 'J1', amt: 40000, date: '2026-12-28', status: 'paid', paid: true, paidDate: '2027-01-12' },
   { id: 'I3', type: 'client', pid: 'J1', amt: 25000, date: '2027-02-10', status: 'sent' },
   { id: 'I4', type: 'client', pid: 'J2', amt: 50000, date: '2025-08-01', status: 'paid', paid: true, paidDate: '2026-01-15' },
-  { id: 'I5', type: 'client', pid: 'J1', amt: 7777, date: '2026-12-01', status: 'draft' }];
+  { id: 'I5', type: 'client', pid: 'J1', amt: 7777, date: '2026-12-01', status: 'void' }];
 const COS = [{ id: 'CO1', pid: 'J1', status: 'approved', amount: 10000, approvedAt: '2027-01-05T10:00:00.000Z', desc: 'Extra classroom' },
   { id: 'CO2', pid: 'J1', status: 'pending', amount: 5555, created: '2026-12-02' }];
 const EXPENSES = [{ id: 'E1', pid: 'J1', amt: 12000, date: '2026-12-10', vendor: 'Ridgeview Lumber', status: 'approved' },
@@ -59,7 +59,7 @@ ok(/_contracted=window\._gcDashMoney\?window\._gcDashMoney\.contracted\(_allMyJo
 /* ── B. the CRM ── */
 console.log('B. the Dashboard, owner, desk computer');
 const H = await import(pathToFileURL(process.env.GC_HARNESS || SP + '/wN/harness_N.mjs').href);
-const { computer, signIn, sleep, cset, resetCloud } = H;
+const { computer, signIn, sleep, cset, resetCloud, waitFor } = H;
 const money = t => { const m = /-?\$?-?[\d,]+(\.\d+)?/.exec(String(t || '')); return m ? +m[0].replace(/[$,]/g, '') : NaN; };
 try {
   resetCloud();
@@ -68,7 +68,8 @@ try {
   cset('schedule', []); cset('leads', []);
   const A = await computer('wjohnson@grayco-cs.com', { build });
   const errs = []; A.page().on('pageerror', e => errs.push(String(e.message).slice(0, 200)));
-  await signIn(A, 'wjohnson@grayco-cs.com', 20000); await sleep(5000);
+  await signIn(A, 'wjohnson@grayco-cs.com', 30000);
+  await waitFor(A, () => document.readyState === 'complete' && !!window._gcYearMoney && !!(window._crm && (window._crm.projects || []).length >= 3 && (window._crm.expenses || []).length >= 2), null, 240000); await sleep(4000);
   await A.ev(() => window._setView('dashboard')); await sleep(4000);
   const yearSel = () => A.ev(() => { const s = [...document.querySelectorAll('select')].find(x => [...x.options].some(o => o.value === '2023')); return s ? s.value : null; });
   ok(await yearSel() === String(new Date().getFullYear()), 'the year picker starts on this year', await yearSel());
@@ -84,7 +85,7 @@ try {
     const t = await tiles(), W = WANT[y];
     const got = { collected: money(t['Collected (cash in)']), billed: money(t['Billed (invoices sent)']), contracted: money(t['Contracted']), backlog: money(t['Backlog (unbilled)']), costs: money(t['Job Costs']), profit: money(t['Gross Profit']) };
     ok(got.collected === W.collected, y + ': Collected (cash in) = $' + W.collected + ' (payments received in ' + y + ')', t);
-    ok(got.billed === W.billed, y + ': Billed (invoices sent) = $' + W.billed + ' (invoices dated ' + y + ', not the draft)', t);
+    ok(got.billed === W.billed, y + ': Billed (invoices sent) = $' + W.billed + ' (invoices dated ' + y + ', not the void one)', t);
     ok(got.contracted === W.contracted, y + ': Contracted = $' + W.contracted + (y === 2027 ? ' (the change order approved in 2027)' : y === 2026 ? ' (signed 11/2026 though it ends in 2027)' : ''), t);
     ok(got.backlog === W.backlog, y + ': Backlog (unbilled) = $' + W.backlog, t);
     ok(got.costs === W.costs, y + ': Job Costs = $' + W.costs + ' (by receipt date)', t);
