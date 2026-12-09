@@ -165,7 +165,7 @@ function autoAdded(j, k){
   return fromLead && !postedOnPurpose(j) && !(k.plans - (k.leadPlans || 0)) && !k.bids && !k.invites && !k.questions && !arr(j.specDocs).filter(f => !leadFile(f)).length;
 }
 async function cleanup(who, b){
-  if (!who.admin) return { code: 403, error: 'Only an admin cleans up the bid portal.' };
+  if (!who.admin && !who.office) return { code: 403, error: 'Only an admin or the office cleans up the bid portal.' };   /* patch OWN1209: the one-time clean-up runs for the office too (archives, never deletes) */
   const [jobs, invites, bids, plans, qs] = await Promise.all([SP.listRows([SP.eq('collection', 'jobs')]), SP.listRows([SP.eq('collection', 'invites')]).catch(() => []),
     SP.listRows([SP.eq('collection', 'bids')]).catch(() => []), SP.listRows([SP.eq('collection', 'plans')]).catch(() => []), SP.listRows([SP.eq('collection', 'questions')]).catch(() => [])]);
   const c = counts(invites, bids, arr(await L.kvGet(T.KV_SUBBIDS).catch(() => [])), plans, qs);
@@ -175,7 +175,7 @@ async function cleanup(who, b){
   todo.forEach(j => { j.archivedFrom = { status: s(j.status), visibility: s(j.visibility), draft: j.draft === true }; Object.assign(j, { status: 'archived', archivedAt: at, archivedBy: who.email, archivedReason: 'auto' });
     logTo(j, who, '🗄 Archived by "Clean up auto-added jobs" (auto-added, never posted, no plans / bids / invites)'); j.updatedAt = at; });
   if (todo.length) await SP.upsertRows(todo.map(j => SP.rowFor('jobs', j)), who.email);
-  return { ok: true, archived: todo.length };
+  return { ok: true, archived: todo.length, ids: todo.map(j => j.id) };   /* patch OWN1209: the ids, for ↩ Undo (op restore) */
 }
 /* who may put a job on the bid portal: an admin, an estimator, or the PM of that job / lead (and whoever posted it, for changes) */
 let CRMC = null;
