@@ -2587,7 +2587,9 @@ exports.handler = async function(event){
       const MQ = require('./_lib/mailquote.js'), SBX = require('./_lib/subbids.js');
       try { await require('./_lib/emailbidread.js').queue(raw.filter(x => x && x.kind !== 'unsorted'), { kvCas, KEY: KV_SUBBIDS, handOff: o => handOff(JSON.stringify(o)) }); } catch (e) {}
       const list = raw.slice(-200).reverse().map(x => { if (!x || typeof x !== 'object') return x; try { const y = SBX.fixRec(x), v = MQ.view(x); return Object.assign({}, x, { sub: y.sub, fwdBy: y.fwdBy || x.fwdBy, own: v.own, quote: MQ.crmView(v) }); } catch (e) { return x; } });
-      let jobs = []; try { jobs = (await portalJobs()).map(j => ({ id: j.id, title: j.title, po: j.po })); } catch (e) {}
+      let pj = []; try { pj = await portalJobs(); } catch (e) {}
+      const jobs = pj.map(j => ({ id: j.id, title: j.title, po: j.po }));
+      try { const BS = require('./_lib/bidshow.js'); list.forEach((x, i) => { if (x && typeof x === 'object' && !x.own && !s(x.jobId)) list[i] = BS.place(x, pj); }); } catch (e) {}   /* patch BIDSHOW: exactly named → on that bid job (read only) */
       return J(200, { ok: true, items: list, jobs, unmatched: list.filter(x => x && x.status === 'unmatched').length, unsorted: list.filter(x => x && x.status === 'unsorted').length }, C);
     }
     let b; try { b = JSON.parse(rawBody(event) || '{}'); } catch (e) { return J(400, { error: 'Not JSON.' }, C); }

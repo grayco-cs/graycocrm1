@@ -129,7 +129,7 @@ try {
   await until(() => C.ev(() => typeof window._gcSubBids === 'function'), 30000);
   await C.ev(() => window._gcSubBids());
   const pk = await until(() => C.ev(id => { const sel = document.querySelector('#gc-sb-pop select[data-sbj="' + id + '"]'); return sel ? { first: sel.options[0].text, fwd: (document.querySelector('#gc-sb-pop [data-sb-fwd="' + id + '"]') || {}).textContent || '' } : null; }, e4.id), 20000);
-  ok('18 CRM 📨 Sub bids: the unmatched forwarded bid shows "✉ forwarded by Demo Owner" and a one-tap "Put on bid job →" picker', !!pk && pk.first === 'Put on bid job →' && /forwarded by Demo Owner/.test(pk.fwd), pk);
+  ok('18 CRM 📨 Sub bids: the unmatched forwarded bid shows "✉ forwarded by Demo Owner" and a one-tap "Attach to bid…" picker', !!pk && pk.first === 'Attach to bid…' && /forwarded by Demo Owner/.test(pk.fwd), pk);
   await C.ev(([id, job]) => { const sel = document.querySelector('#gc-sb-pop select[data-sbj="' + id + '"]'); sel.value = job; sel.dispatchEvent(new Event('change', { bubbles: true })); }, [e4.id, BT]);
   ok('19 picked → it is on the Belltower job', !!(await until(() => (byFrom('una@democoncrete.test') || {}).jobId === BT)), byFrom('una@democoncrete.test'));
   const sl3 = ((await call(OT, { action: 'load', keys: ['bids'] })).b.data || {}).bids || [];

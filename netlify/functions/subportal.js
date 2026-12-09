@@ -876,6 +876,8 @@ async function loadKey(who, key, ctx){
         const ps = await poSync(list, { by: who.email });
         const vw = [];   /* patch BIDFORM: staff not on a job (a PM …) get it without its staff-only files */
         for (const j of ps.jobs) { const pv = poView(j, j && ps.info[j.id], ps.data); vw.push(j && !(await staffSeesForms(who, j, ctx)) ? noStaffFiles(pv) : pv); }
+        /* patch BIDSHOW: the same bid posted twice (same lead / exact PO) — each job names its twins; the page lists the bids of all of them */
+        try { const tw = require('./_lib/bidshow.js').twins(list); vw.forEach(function(j){ if (j && tw[j.id]) j.sameBid = tw[j.id].map(function(id){ const o = list.find(function(x){ return x && x.id === id; }) || {}; return { id: id, title: s(o.title), status: s(o.status) }; }); }); } catch (e) {}
         return estFill(vw, ctx);   /* patch BIDEST */
       }
       const all = (await listRows([eq('collection', key)])).map(function(r){ return r.data; }).filter(function(d){ return !((key === 'bids' || key === 'mquotes') && bmGone(d)); });   /* patch MANUALBID: a withdrawn manual bid is kept (archived), listed only under Withdrawn */
@@ -3465,7 +3467,11 @@ async function bidInvite(who, b){
    and shows as Selected in the CRM's 📨 Bids. Nothing here e-mails or texts the sub, and a sub never loads these (staff only). */
 const EMB_STATE = ['partState', 'acceptLog', 'accept', 'accepted', 'rejected', 'partial', 'acceptedAmount', 'acceptedAt', 'acceptedBy', 'rejectedAt', 'rejectedBy', 'decidedAt', 'decidedBy', 'fileAmounts'];
 function embLib(){ const BI = require('./bid-inbox.js'); return { kvGet: BI._lib.kvGet, kvCas: BI._lib.kvCas, KEY: BI._test.KV_SUBBIDS }; }
-async function embItems(){ try { const L = embLib(), SBX = require('./_lib/subbids.js'); return arr(await L.kvGet(L.KEY)).filter(function(x){ return x && s(x.id) && s(x.jobId) && x.kind !== 'unsorted' && !SBX.isOwnRec(x); }); } catch (e) { return []; } }   /* patch MAILQUOTE: GrayCo's own mail is never a bid */
+async function embItems(){ try { const L = embLib(), SBX = require('./_lib/subbids.js');
+  let raw = arr(await L.kvGet(L.KEY)).filter(function(x){ return x && s(x.id) && x.kind !== 'unsorted' && !SBX.isOwnRec(x); });
+  /* patch BIDSHOW: an e-mailed bid with no job that names ONE bid job exactly (its id, PO, full name, street address) is on it — read at load time, nothing written */
+  if (raw.some(function(x){ return !s(x.jobId); })) { let jobs = []; try { jobs = (await listRows([eq('collection', 'jobs')])).map(function(r){ return r.data || {}; }); } catch (e) { jobs = []; } raw = require('./_lib/bidshow.js').placeAll(raw, jobs); }
+  return raw.filter(function(x){ return s(x.jobId); }); } catch (e) { return []; } }   /* patch MAILQUOTE: GrayCo's own mail is never a bid */
 /* patch MAILQUOTE: the e-mailed bid read at load time (_lib/mailquote.js) for ONE job — its own job, or another job one of its lines names
    (an e-mail pricing several jobs: "<id>~j-<job>") */
 function embMQ(){ return require('./_lib/mailquote.js'); }
