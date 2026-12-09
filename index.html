@@ -12603,7 +12603,7 @@ return"Other"},[Gs,__i0]=ce.useState([]),_i=(v)=>__i0(p=>{const r=typeof v==="fu
       return;
     }
   }catch(_e){}
-  du.add(k);x.current[k](_vv);setTimeout(function(){du.delete(k)},1000)}}}catch(e){}},[]),ce.useEffect(()=>{if(!(!c||!f)){if(!window.supabase){console.warn("Supabase JS not loaded");return}m("connecting");try{const{createClient:g}=window.supabase;ol=g(c,f,{realtime:{params:{eventsPerSecond:10}}}),ol.from("app_data").select("key",{count:"exact",head:!0}).then(({error:H,count:_})=>{if(H){window._cloudOK=!1;m("error"),console.error("Supabase connection error:",H);return}window._cloudOK=!0;m("connected"),_===0?(console.log("Cloud empty — pushing local data..."),Gx.forEach(async Q=>{const y=await sl(Q,null);y!==null&&(Array.isArray(y)?y.length>0:Object.keys(y).length>0)&&Kx(Q,y)})):ol.from("app_data").select("key,value").then(({data:Q})=>{Q&&Q.length>0&&Q.forEach(({key:y,value:T})=>{if(window._isDirty&&window._isDirty(y)){Gx.has(y)&&sl(y,null).then(function(lv){(lv!=null&&(!Array.isArray(lv)||lv.length>0))&&Kx(y,lv)});return;}if((Array.isArray(T)&&T.length===0)||(T&&typeof T==="object"&&!Array.isArray(T)&&Object.keys(T).length===0))return;x.current[y]&&(du.add(y),x.current[y](window._syncVal?window._syncVal(y,T):T),td(y,window._syncVal?window._syncVal(y,T):T)),(y==="priceEdits"||y==="customProducts")&&sl("priceEdits",{}).then(L=>{sl("customProducts",[]).then(Y=>{const We=y==="priceEdits"?T:L,B=y==="customProducts"?T:Y,U=ll.map(Z=>We[Z.id]!==void 0?{...Z,cost:We[Z.id]}:Z);Ia([...U,...B])})})})})});const te=ol.channel("grayco-sync").on("postgres_changes",{event:"*",schema:"public",table:"app_data"},H=>{try{if(H.eventType==="DELETE")return;const{key:_,value:Q}=H.new;if(window._isDirty&&window._isDirty(_))return;if((Array.isArray(Q)&&Q.length===0)||(Q&&typeof Q==="object"&&!Array.isArray(Q)&&Object.keys(Q).length===0))return;if(window._gcSyncSafe&&!window._gcSyncSafe(_,Q))return;try{window.__gcRTLast=window.__gcRTLast||{};var __rtj=JSON.stringify(Q);if(window.__gcRTLast[_]===__rtj)return;window.__gcRTLast[_]=__rtj;}catch(__e){}du.add(_),(function(){try{if(window._gcApplyTombstoneFilter)Q=window._gcApplyTombstoneFilter(_,Q);}catch(__tf){}})(),x.current[_]&&(((window._gcHoldAnyRerender&&window._gcHoldAnyRerender())||((_==="projects"||_==="invs"||_==="schedule")&&window._gcHoldProjectsRerender&&window._gcHoldProjectsRerender()))?window._gcDeferApply(_,Q,function(v){x.current[_]&&(x.current[_](v),td(_,v));}):(x.current[_](Q),td(_,Q))),(_==="priceEdits"||_==="customProducts")&&sl("priceEdits",{}).then(y=>{sl("customProducts",[]).then(T=>{const L=_==="priceEdits"?Q:y,Y=_==="customProducts"?Q:T,We=ll.map(B=>L[B.id]!==void 0?{...B,cost:L[B.id]}:B);Ia([...We,...Y])})})}catch(_err){}}).subscribe();return()=>{te.unsubscribe(),ol=null}}catch(g){m("error"),console.error("Supabase init error:",g)}}},[c,f]);const se=ce.useCallback(g=>{Fe(g),setTimeout(()=>Fe(null),3e3)},[]),mu=g=>{var te;return n&&((te=Ux[window._gcRoleOf?window._gcRoleOf(n):n.role])==null?void 0:te.includes(g))},sr=n,yi=(n==null?void 0:(window._gcRoleOf?window._gcRoleOf(n):n.role))==="Admin"&&s?An.find(g=>g.id===s&&g.role!=="Admin"):null,vo=yi||n,Xi=g=>{document.activeElement&&document.activeElement.blur&&document.activeElement.blur();D(g),Ae(null),Pe(null),Et("")},yo=g=>{const te=Wt.find(H=>H.id===g);return(te==null?void 0:te.autoPO)||""},ec=()=>Wt.map(g=>({v:g.id,l:`${g.name}${g.autoPO?" ("+g.autoPO+")":""}`})),ko=g=>[{v:"",l:g||"Select..."},...ec()],or=({pid:g,big:te})=>{const H=yo(g);return H?e.jsxs("span",{onClick:/* patch JOBLINK */_=>{window._gcJobLink?window._gcJobLink(g,_):(_.stopPropagation(),navigator.clipboard.writeText(H).then(()=>se("PO "+H+" copied")).catch(()=>{}))},onContextMenu:_=>{_.preventDefault(),_.stopPropagation();try{navigator.clipboard.writeText(H).then(()=>se("PO "+H+" copied")).catch(()=>{})}catch(_c){}},role:"link",className:"gc-jobpo","data-gc-joblink":g,title:"Open the job \u00b7 right-click (or press and hold) to copy PO "+H,style:{fontFamily:"monospace",padding:te?"4px 10px":"2px 7px",borderRadius:4,background:"#2563eb15",color:"#2563eb",fontSize:te?13:10,fontWeight:800,whiteSpace:"nowrap",border:"1px solid #2563eb30",cursor:"pointer"},children:["PO: ",H]}):null},xr={k:"po",l:"PO#",r:g=>{const te=g.po||yo(g.pid);return te?e.jsx("b",{onClick:()=>{navigator.clipboard.writeText(te).then(()=>se("PO "+te+" copied")).catch(()=>{})},title:"Click to copy "+te,style:{fontFamily:"monospace",color:"#2563eb",fontSize:12,background:"#2563eb10",padding:"2px 6px",borderRadius:3,border:"1px solid #2563eb25",cursor:"pointer"},children:te}):e.jsx("span",{style:{color:u.tx3},children:"—"})}},Dr={k:"proj",l:"Project",r:g=>{const te=Wt.find(H=>H.id===g.pid);return te?e.jsxs("span",{children:[/* patch JOBLINK */e.jsx("span",{className:"gc-joblink",role:"link",title:"Open the job","data-gc-joblink":g.pid,onClick:function(_jl){window._gcJobLink&&window._gcJobLink(g.pid,_jl)},children:te.name})," ",e.jsx(__gcStable("or",or),{pid:g.pid})]}):"—"}},Wi=ce.useMemo(()=>{const g=new Map;return Ot.forEach(te=>{te.name&&g.set(te.name.toLowerCase(),{...te,source:"db"})}),Wt.forEach(te=>{if(!te.client)return;const H=te.client.toLowerCase();if(!g.has(H))g.set(H,{id:$t("CUS"),name:te.client,phone:te.clientPhone||"",email:te.clientEmail||"",address:te.address||"",company:"",type:"homeowner",gcInfo:{pm:"",pmPhone:"",pmEmail:"",billingContact:"",billingEmail:"",billingPhone:"",billingAddress:"",payTerms:""},notes:"",created:te.created||Lt(),by:te.pm||"",source:"project"});else{const _=g.get(H);!_.phone&&te.clientPhone&&(_.phone=te.clientPhone),!_.email&&te.clientEmail&&(_.email=te.clientEmail),!_.address&&te.address&&(_.address=te.address)}}),rr.forEach(te=>{if(!te.client)return;const H=te.client.toLowerCase();g.has(H)||g.set(H,{id:$t("CUS"),name:te.client,phone:te.phone||"",email:te.email||"",address:te.address||"",company:"",type:"homeowner",gcInfo:{pm:"",pmPhone:"",pmEmail:"",billingContact:"",billingEmail:"",billingPhone:"",billingAddress:"",payTerms:""},notes:"",created:te.created||Lt(),by:"",source:"lead"})}),Array.from(g.values()).sort((te,H)=>te.name.localeCompare(H.name))},[Ot,Wt,rr]),So=g=>{Jt(te=>{const H=te.findIndex(_=>_.id===g.id||_.name.toLowerCase()===g.name.toLowerCase());if(H>=0){const _=[...te];return _[H]={..._[H],...g},_}return[...te,{...g,id:g.id||$t("CUS"),created:g.created||Lt()}]})},os="cl-gccust",Nf=g=>Wi.find(te=>te.name.toLowerCase()===(g==null?void 0:g.toLowerCase())),Po=(g,te,H,_)=>e.jsxs("div",{style:{position:"relative"},children:[e.jsx("input",{list:os,style:{...R,width:"100%"},value:g||"",placeholder:_||"Type or select customer",onChange:Q=>{te(Q.target.value);const y=Nf(Q.target.value);y&&H&&H(y)}}),e.jsx("datalist",{id:os,children:Wi.map(Q=>e.jsxs("option",{value:Q.name,children:[Q.name,Q.phone?" — "+Q.phone:"",Q.company?" ("+Q.company+")":""]},"n:"+String(Q.name||"").toLowerCase()/* patch JSDL: a stable key (derived customers get a new random id on every recompute) */))})]}),bo=Bf,[Hf,fl]=ce.useState(!1),[Ds,tc]=ce.useState(null),Ks={"Residential Reno":{label:"Residential Renovation",inclusions:["All materials, labor & subcontractor work as described in scope","Project management from start to finish by your dedicated PM","All required building permits & inspections","Daily job site cleanup & final professional cleaning","Dumpster rental & debris haul-off","Photo documentation throughout the project via CompanyCam","1-year workmanship warranty on all labor (manufacturer warranties on materials are separate)","Manufacturer warranties on all materials (see warranty page)"],exclusions:["Structural modifications beyond scope described","Appliance purchases (unless specified in scope)","Unforeseen conditions behind walls/floors (addressed via Change Order)","Landscaping, exterior work, or HVAC modifications (unless specified)"],commPromise:["Daily photo updates in your GrayCo customer portal — view your project anytime","Same-day response to all calls, texts, and emails","Immediate notification of any schedule changes or issues","Pre-construction meeting before Day 1 to review everything"],schedNotes:["Schedule is weather-dependent — rain days may extend timeline.","Customer selections must be finalized before rough-in to avoid delays.","Daily work hours: Monday–Friday, 8:00 AM – 5:00 PM.","Daily progress photos in your GrayCo customer portal at any time."],payNotes:["This proposal is valid for 30 days from the date above.","Payment terms: Net 30 from invoice date unless otherwise agreed in writing.","Unpaid balances accrue a late charge of 1.5% per month (18% annual percentage rate) on the past-due balance, or the maximum rate allowed by law, whichever is less.","Changes to scope documented via written Change Order — approved before work begins.","Unforeseen conditions (rot, mold, structural) communicated immediately with options.","We accept check, ACH, Zelle, or credit card (3% CC processing fee applies).","Final walkthrough with PM before final payment is due."],contract:`CONSTRUCTION AGREEMENT
+  du.add(k);x.current[k](_vv);setTimeout(function(){du.delete(k)},1000)}}}catch(e){}},[]),ce.useEffect(()=>{if(!(!c||!f)){if(!window.supabase){console.warn("Supabase JS not loaded");return}m("connecting");try{const{createClient:g}=window.supabase;ol=g(c,f,{realtime:{params:{eventsPerSecond:10}}}),ol.from("app_data").select("key",{count:"exact",head:!0}).then(({error:H,count:_})=>{if(H){window._cloudOK=!1;m("error"),console.error("Supabase connection error:",H);return}window._cloudOK=!0;m("connected"),_===0?(console.log("Cloud empty — pushing local data..."),Gx.forEach(async Q=>{const y=await sl(Q,null);y!==null&&(Array.isArray(y)?y.length>0:Object.keys(y).length>0)&&Kx(Q,y)})):ol.from("app_data").select("key,value").then(({data:Q})=>{Q&&Q.length>0&&Q.forEach(({key:y,value:T})=>{if(window._isDirty&&window._isDirty(y)){Gx.has(y)&&sl(y,null).then(function(lv){(lv!=null&&(!Array.isArray(lv)||lv.length>0))&&Kx(y,lv)});return;}if((Array.isArray(T)&&T.length===0)||(T&&typeof T==="object"&&!Array.isArray(T)&&Object.keys(T).length===0))return;x.current[y]&&(du.add(y),x.current[y](window._syncVal?window._syncVal(y,T):T),td(y,window._syncVal?window._syncVal(y,T):T)),(y==="priceEdits"||y==="customProducts")&&sl("priceEdits",{}).then(L=>{sl("customProducts",[]).then(Y=>{const We=y==="priceEdits"?T:L,B=y==="customProducts"?T:Y,U=ll.map(Z=>We[Z.id]!==void 0?{...Z,cost:We[Z.id]}:Z);Ia([...U,...B])})})})})});const te=ol.channel("grayco-sync").on("postgres_changes",{event:"*",schema:"public",table:"app_data"},H=>{try{if(H.eventType==="DELETE")return;const{key:_,value:Q}=H.new;if(window._isDirty&&window._isDirty(_))return;if((Array.isArray(Q)&&Q.length===0)||(Q&&typeof Q==="object"&&!Array.isArray(Q)&&Object.keys(Q).length===0))return;if(window._gcSyncSafe&&!window._gcSyncSafe(_,Q))return;try{window.__gcRTLast=window.__gcRTLast||{};var __rtj=JSON.stringify(Q);if(window.__gcRTLast[_]===__rtj)return;window.__gcRTLast[_]=__rtj;}catch(__e){}du.add(_),(function(){try{if(window._gcApplyTombstoneFilter)Q=window._gcApplyTombstoneFilter(_,Q);}catch(__tf){}})(),x.current[_]&&(((window._gcHoldAnyRerender&&window._gcHoldAnyRerender())||((_==="projects"||_==="invs"||_==="schedule")&&window._gcHoldProjectsRerender&&window._gcHoldProjectsRerender()))?window._gcDeferApply(_,Q,function(v){x.current[_]&&(x.current[_](v),td(_,v));}):(x.current[_](Q),td(_,Q))),(_==="priceEdits"||_==="customProducts")&&sl("priceEdits",{}).then(y=>{sl("customProducts",[]).then(T=>{const L=_==="priceEdits"?Q:y,Y=_==="customProducts"?Q:T,We=ll.map(B=>L[B.id]!==void 0?{...B,cost:L[B.id]}:B);Ia([...We,...Y])})})}catch(_err){}}).subscribe();return()=>{te.unsubscribe(),ol=null}}catch(g){m("error"),console.error("Supabase init error:",g)}}},[c,f]);const se=ce.useCallback(g=>{Fe(g),setTimeout(()=>Fe(null),3e3)},[]),mu=g=>{var te;return n&&((te=Ux[window._gcRoleOf?window._gcRoleOf(n):n.role])==null?void 0:te.includes(g))},sr=n,yi=(n==null?void 0:(window._gcRoleOf?window._gcRoleOf(n):n.role))==="Admin"&&s?An.find(g=>g.id===s&&g.role!=="Admin"):null,vo=(window._gcVAApp=yi||null,yi||n)/* patch COACCESS */,Xi=g=>{document.activeElement&&document.activeElement.blur&&document.activeElement.blur();D(g),Ae(null),Pe(null),Et("")},yo=g=>{const te=Wt.find(H=>H.id===g);return(te==null?void 0:te.autoPO)||""},ec=()=>Wt.map(g=>({v:g.id,l:`${g.name}${g.autoPO?" ("+g.autoPO+")":""}`})),ko=g=>[{v:"",l:g||"Select..."},...ec()],or=({pid:g,big:te})=>{const H=yo(g);return H?e.jsxs("span",{onClick:/* patch JOBLINK */_=>{window._gcJobLink?window._gcJobLink(g,_):(_.stopPropagation(),navigator.clipboard.writeText(H).then(()=>se("PO "+H+" copied")).catch(()=>{}))},onContextMenu:_=>{_.preventDefault(),_.stopPropagation();try{navigator.clipboard.writeText(H).then(()=>se("PO "+H+" copied")).catch(()=>{})}catch(_c){}},role:"link",className:"gc-jobpo","data-gc-joblink":g,title:"Open the job \u00b7 right-click (or press and hold) to copy PO "+H,style:{fontFamily:"monospace",padding:te?"4px 10px":"2px 7px",borderRadius:4,background:"#2563eb15",color:"#2563eb",fontSize:te?13:10,fontWeight:800,whiteSpace:"nowrap",border:"1px solid #2563eb30",cursor:"pointer"},children:["PO: ",H]}):null},xr={k:"po",l:"PO#",r:g=>{const te=g.po||yo(g.pid);return te?e.jsx("b",{onClick:()=>{navigator.clipboard.writeText(te).then(()=>se("PO "+te+" copied")).catch(()=>{})},title:"Click to copy "+te,style:{fontFamily:"monospace",color:"#2563eb",fontSize:12,background:"#2563eb10",padding:"2px 6px",borderRadius:3,border:"1px solid #2563eb25",cursor:"pointer"},children:te}):e.jsx("span",{style:{color:u.tx3},children:"—"})}},Dr={k:"proj",l:"Project",r:g=>{const te=Wt.find(H=>H.id===g.pid);return te?e.jsxs("span",{children:[/* patch JOBLINK */e.jsx("span",{className:"gc-joblink",role:"link",title:"Open the job","data-gc-joblink":g.pid,onClick:function(_jl){window._gcJobLink&&window._gcJobLink(g.pid,_jl)},children:te.name})," ",e.jsx(__gcStable("or",or),{pid:g.pid})]}):"—"}},Wi=ce.useMemo(()=>{const g=new Map;return Ot.forEach(te=>{te.name&&g.set(te.name.toLowerCase(),{...te,source:"db"})}),Wt.forEach(te=>{if(!te.client)return;const H=te.client.toLowerCase();if(!g.has(H))g.set(H,{id:$t("CUS"),name:te.client,phone:te.clientPhone||"",email:te.clientEmail||"",address:te.address||"",company:"",type:"homeowner",gcInfo:{pm:"",pmPhone:"",pmEmail:"",billingContact:"",billingEmail:"",billingPhone:"",billingAddress:"",payTerms:""},notes:"",created:te.created||Lt(),by:te.pm||"",source:"project"});else{const _=g.get(H);!_.phone&&te.clientPhone&&(_.phone=te.clientPhone),!_.email&&te.clientEmail&&(_.email=te.clientEmail),!_.address&&te.address&&(_.address=te.address)}}),rr.forEach(te=>{if(!te.client)return;const H=te.client.toLowerCase();g.has(H)||g.set(H,{id:$t("CUS"),name:te.client,phone:te.phone||"",email:te.email||"",address:te.address||"",company:"",type:"homeowner",gcInfo:{pm:"",pmPhone:"",pmEmail:"",billingContact:"",billingEmail:"",billingPhone:"",billingAddress:"",payTerms:""},notes:"",created:te.created||Lt(),by:"",source:"lead"})}),Array.from(g.values()).sort((te,H)=>te.name.localeCompare(H.name))},[Ot,Wt,rr]),So=g=>{Jt(te=>{const H=te.findIndex(_=>_.id===g.id||_.name.toLowerCase()===g.name.toLowerCase());if(H>=0){const _=[...te];return _[H]={..._[H],...g},_}return[...te,{...g,id:g.id||$t("CUS"),created:g.created||Lt()}]})},os="cl-gccust",Nf=g=>Wi.find(te=>te.name.toLowerCase()===(g==null?void 0:g.toLowerCase())),Po=(g,te,H,_)=>e.jsxs("div",{style:{position:"relative"},children:[e.jsx("input",{list:os,style:{...R,width:"100%"},value:g||"",placeholder:_||"Type or select customer",onChange:Q=>{te(Q.target.value);const y=Nf(Q.target.value);y&&H&&H(y)}}),e.jsx("datalist",{id:os,children:Wi.map(Q=>e.jsxs("option",{value:Q.name,children:[Q.name,Q.phone?" — "+Q.phone:"",Q.company?" ("+Q.company+")":""]},"n:"+String(Q.name||"").toLowerCase()/* patch JSDL: a stable key (derived customers get a new random id on every recompute) */))})]}),bo=Bf,[Hf,fl]=ce.useState(!1),[Ds,tc]=ce.useState(null),Ks={"Residential Reno":{label:"Residential Renovation",inclusions:["All materials, labor & subcontractor work as described in scope","Project management from start to finish by your dedicated PM","All required building permits & inspections","Daily job site cleanup & final professional cleaning","Dumpster rental & debris haul-off","Photo documentation throughout the project via CompanyCam","1-year workmanship warranty on all labor (manufacturer warranties on materials are separate)","Manufacturer warranties on all materials (see warranty page)"],exclusions:["Structural modifications beyond scope described","Appliance purchases (unless specified in scope)","Unforeseen conditions behind walls/floors (addressed via Change Order)","Landscaping, exterior work, or HVAC modifications (unless specified)"],commPromise:["Daily photo updates in your GrayCo customer portal — view your project anytime","Same-day response to all calls, texts, and emails","Immediate notification of any schedule changes or issues","Pre-construction meeting before Day 1 to review everything"],schedNotes:["Schedule is weather-dependent — rain days may extend timeline.","Customer selections must be finalized before rough-in to avoid delays.","Daily work hours: Monday–Friday, 8:00 AM – 5:00 PM.","Daily progress photos in your GrayCo customer portal at any time."],payNotes:["This proposal is valid for 30 days from the date above.","Payment terms: Net 30 from invoice date unless otherwise agreed in writing.","Unpaid balances accrue a late charge of 1.5% per month (18% annual percentage rate) on the past-due balance, or the maximum rate allowed by law, whichever is less.","Changes to scope documented via written Change Order — approved before work begins.","Unforeseen conditions (rot, mold, structural) communicated immediately with options.","We accept check, ACH, Zelle, or credit card (3% CC processing fee applies).","Final walkthrough with PM before final payment is due."],contract:`CONSTRUCTION AGREEMENT
 
 This Agreement is entered into on the date signed below between GrayCo Construction Services, LLC ("GrayCo" or "Contractor") and the Client(s) identified above ("Owner") for the construction work described in the Scope of Work at the Project Address above.
 
@@ -242191,7 +242191,7 @@ function merged(v){
   return DEF.map(function(d){ var x = Object.assign({}, d, saved[d.id] || {}); x.id = d.id; if (x.id === 'environmental' && /\uD83C\uDF3F/.test(String(x.icon || ''))) x.icon = '☢️'; return x; });   /* owner 11/12: Environmental is ☢️ (hazmat), not a leaf — also over a saved copy */
 }
 function load(){ if (CFG) return CFG; var v = null; try { v = JSON.parse(localStorage.getItem(LK) || 'null'); } catch (e) {} CFG = merged(v); return CFG; }
-function list(){ return load().slice(); }
+function list(){ var m = seen(); return load().filter(function(c){ return m.indexOf(c.id) > -1; }); }   /* patch COACCESS: only the companies this person may see */
 function get(id){ var l = load(); for (var i = 0; i < l.length; i++) if (l[i].id === id) return l[i]; return l[0]; }
 function valid(id){ return DEF.some(function(d){ return d.id === id; }); }
 /* the cloud copy (gc_kv) — read on load, written by an admin */
@@ -242204,6 +242204,7 @@ function pull(){
       if (v && Array.isArray(v.list)) { try { localStorage.setItem(LK, JSON.stringify(v)); } catch (e) {} CFG = merged(v); paintAll(); } return v; }).catch(function(){ return null; });
 }
 function save(listIn){
+  if (!canEdit()) return Promise.resolve(false);   /* patch COACCESS: company settings are an admin's (by role), never while viewing as someone */
   var v = { list: listIn.map(function(c){ var o = {}; ['id', 'legal', 'short', 'ein', 'license', 'logo', 'phone', 'email', 'address', 'prefix', 'color', 'icon'].forEach(function(k){ o[k] = s(c[k]).trim(); }); if (c.marketing && typeof c.marketing === 'object') o.marketing = c.marketing; return o; }), v: 1, updatedAt: new Date().toISOString() };   /* patch COTRAIN: + marketing (each company's own on / off and accounts) */
   try { localStorage.setItem(LK, JSON.stringify(v)); } catch (e) {} CFG = merged(v); paintAll();
   var c = creds(); if (!c.u || !c.k || !W.fetch) return Promise.resolve(false);
@@ -242290,7 +242291,8 @@ function userCos(u){ var l = ownList(u); if (l.length) return ALLCO.filter(funct
 function userIn(u, co){ return userCos(u).indexOf(co) > -1; }
 var ME = { at: 0, v: null };
 function meInfo(){
-  var now = Date.now(); if (now - ME.at < 1000) return ME.v; ME.at = now; ME.v = null;
+  var now = Date.now(), va = vaInfo(), vk = va ? va.key : ''; if (now - ME.at < 1000 && ME.k === vk) return ME.v; ME.at = now; ME.k = vk; ME.v = null;
+  if (va) { ME.v = vaMe(va.u); return ME.v; }   /* patch COACCESS: a "View as" preview reads the viewed person, never the admin */
   try {
     var A = W.__GC_AUTH__, em = low(A && A.email ? A.email() : ''); if (!em) return null;
     var us = arr(W._crm && W._crm.users), u = null;
@@ -242304,30 +242306,56 @@ function meInfo(){
    = may switch among those (and All). */
 /* … and a Mitigation / Environmental person by their ROLE (no companies on the record: patch QAB reads their pick the same way) */
 function roleCo(){ try { var k = W._gcMitWS && typeof W._gcMitWS.kind === 'function' ? s(W._gcMitWS.kind()) : ''; return k && !/^dual/.test(k) ? (k.indexOf('mit') === 0 ? 'mitigation' : 'environmental') : ''; } catch (e) { return ''; } }   /* patch CERTROLE: dual = 2 companies (ownList) */
-function privileged(m){ return !!(m.admin || (m.u && low(m.u.payType) === 'owner') || m.mkt || (m.office && /^office@/.test(m.email))); }
-function canSwitch(){
-  var m = meInfo(); if (!m) return true;   /* not signed in yet: nothing to lock */
-  var n = ownList(m.u).length;
-  if (n === 1) return privileged(m);
-  if (n === 0 && m.rc) return privileged(m);
-  return true;
+function privileged(m){ return !!(m.admin || (m.u && allCos(m.u)) || m.mkt || (m.office && /^office@/.test(m.email))); }
+/* patch COACCESS (owner 12/9: "this pm doesnt have access to mit or env company only emplyees with access can see theres other
+   comapnies on this button and cant edit company settings"): the companies this person may SEE — by role and their record, never
+   by name. Admins / owners / the master office login / Marketing: all. Their record's companies when set. Nothing set: their
+   company by role (Mitigation / Environmental), an Office person all, everyone else Construction (the default company) only. */
+function seen(){
+  var m = meInfo(); if (!m) return ALLCO.slice();   /* not signed in yet: nothing to read */
+  if (privileged(m)) return ALLCO.slice();
+  var own = ownList(m.u); if (own.length) return ALLCO.filter(function(c){ return own.indexOf(c) > -1; });
+  if (m.rc) return [m.rc];
+  if (m.office) return ALLCO.slice();
+  return ['construction'];
 }
-function lockedCo(){ var m = meInfo(), own = ownList(m && m.u); if (!own.length && m && m.rc) return m.rc; return userCos(m && m.u)[0]; }
+function full(){ return seen().length >= ALLCO.length; }
+function canEdit(){ var m = meInfo(); return !!m && !m.va && !!m.admin; }   /* company settings: an admin (gc_staff role), not in a View-as */
+/* the person a View-as preview stands for: the 💎 menu's profile preview (window._gcVAS) or Employees → 👁 View App */
+function vaInfo(){
+  try { var V = W._gcVAS; if (V && typeof V.active === 'function' && V.active()) { var p = typeof W._gcVASUser === 'function' ? W._gcVASUser(null) : null; p = p || { role: s(V.role()), email: '' }; return { u: p, key: 'vas|' + s(V.label()) + '|' + s(p.id) + '|' + low(p.email) }; } } catch (e) {}
+  try { var a = W._gcVAApp; if (a && typeof a === 'object' && W.__GC_AUTH__ && W.__GC_AUTH__.isAdmin && W.__GC_AUTH__.isAdmin()) return { u: a, key: 'app|' + s(a.id) }; } catch (e) {}
+  return null;
+}
+function vaMe(u){ var r = s(u.role) + ' ' + s(u.title), rc = '';
+  if (!dualRole(u) && !/^admin$/i.test(s(u.role))) rc = /mitigation|drying|water\s*tech/i.test(r) ? 'mitigation' : /environment|abatement|asbestos|lead\s*(paint|abate)/i.test(r) ? 'environmental' : '';
+  return { u: u, email: low(u.email), admin: /^admin$/i.test(s(u.role)), office: /^office/i.test(s(u.role)) || /^office@/.test(low(u.email)), mkt: /marketing/i.test(s(u.role)), rc: rc, va: true }; }
+function canSwitch(){ return seen().length > 1; }   /* patch COACCESS: 2+ companies to see */
+function lockedCo(){ return seen()[0]; }   /* patch COACCESS */
 /* the companies this person may pick (2+ on their record: those; otherwise every company) */
-function myCos(){ var m = meInfo(), own = ownList(m && m.u); return own.length >= 2 && !(m.admin || low(m.u.payType) === 'owner' || m.mkt || (m.office && /^office@/.test(m.email))) ? ALLCO.filter(function(c){ return own.indexOf(c) > -1; }) : ALLCO.slice(); }
-function filter(){ if (!canSwitch()) return lockedCo(); try { var f = localStorage.getItem(FK) || 'all'; var m = meInfo(); if (m && dualRole(m.u) && !ownList0(m.u).length && !privileged(m)) return f === 'environmental' ? 'environmental' : 'mitigation';   /* patch CERTROLE: dual — one of the two */
+function myCos(){ return seen(); }   /* patch COACCESS */
+function myCos0(){ var m = meInfo(), own = ownList(m && m.u); return own.length >= 2 && !(m.admin || low(m.u.payType) === 'owner' || m.mkt || (m.office && /^office@/.test(m.email))) ? ALLCO.filter(function(c){ return own.indexOf(c) > -1; }) : ALLCO.slice(); }
+function filter(){ if (FO) return FO; if (!canSwitch()) return lockedCo(); try { var f = localStorage.getItem(FK) || 'all'; var m = meInfo(); if (m && dualRole(m.u) && !ownList0(m.u).length && !privileged(m)) return f === 'environmental' ? 'environmental' : 'mitigation';   /* patch CERTROLE: dual — one of the two */
   if (f !== 'all' && valid(f) && myCos().indexOf(f) < 0) return 'all'; return f === 'all' || valid(f) ? f : 'all'; } catch (e) { return 'all'; } }
 function ownList0(u){ return u ? arr(u.companies).filter(valid) : []; }
 function setFilter(f){ if (!canSwitch()) f = lockedCo(); else if (f !== 'all' && valid(f) && myCos().indexOf(f) < 0) f = 'all'; try { localStorage.setItem(FK, f === 'all' || valid(f) ? f : 'all'); } catch (e) {} paintAll(); try { W.dispatchEvent(new CustomEvent('gc-co-filter', { detail: filter() })); } catch (e) {} }
 /* a job shared with a company (job.sharedWith: ['environmental']) shows in that company's lists and photos — its money stays with its own company */
 function passJob(p){ var f = filter(); if (f === 'all') return true; return ofJob(p) === f || arr(p && p.sharedWith).indexOf(f) > -1; }
 function pass(x, kind){ var f = filter(); if (f === 'all') return true; var c = kind === 'job' ? ofJob(x) : kind === 'lead' ? ofLead(x) : kind === 'inv' ? ofInv(x) : of(x); return c === f || (kind === 'lead' && passLead(x, f)); }   /* patch LEADBOTH */
-function badge(id, small){ var c = get(id); return '<span class="gc-co-b" data-co="' + esc(c.id) + '" style="display:inline-flex;align-items:center;gap:3px;padding:' + (small ? '0 6px' : '1px 8px') + ';border-radius:999px;font:700 ' + (small ? '10.5px' : '11.5px') + '/1.6 Inter,Arial,sans-serif;color:#fff;background:' + esc(c.color) + ';white-space:nowrap">' + esc(c.icon) + ' ' + esc(c.short) + '</span>'; }
+function badge(id, small){ var c = get(id); if (!FO && seen().indexOf(c.id) < 0) return '';   /* patch COACCESS: no chip of a company this person is not in */ return '<span class="gc-co-b" data-co="' + esc(c.id) + '" style="display:inline-flex;align-items:center;gap:3px;padding:' + (small ? '0 6px' : '1px 8px') + ';border-radius:999px;font:700 ' + (small ? '10.5px' : '11.5px') + '/1.6 Inter,Arial,sans-serif;color:#fff;background:' + esc(c.color) + ';white-space:nowrap">' + esc(c.icon) + ' ' + esc(c.short) + '</span>'; }
 /* a company's letterhead lines (documents): name, address, phone, license, EIN */
 function letterhead(id){ var c = get(id), a = String(c.address || '').replace(/\b5796(\s+)Ferguson\b/g, '5792$1Ferguson'); /* patch ADDR5792: every company falls back to the office address */ try { if (a && W._gcCompanyAddress && W._gcCompanyAddress.rewrite) a = W._gcCompanyAddress.rewrite(a); } catch (e) {}   /* patch ADDRDATE */ if (!a) { try { a = W._gcCompanyAddress ? W._gcCompanyAddress() : ''; } catch (e) {} } return { legal: c.legal, short: c.short, address: a, phone: c.phone, email: c.email, license: c.license, ein: c.ein, logo: c.logo || '/portal-logo.png', prefix: c.prefix }; }
+/* patch COACCESS: "All companies" for someone in 2 companies = THEIR two — a check runs once per company of theirs */
+var FO = null;
+function part(){ return !FO && filter() === 'all' && !full(); }
+function under(co, fn, self, a){ var o = FO; FO = co; try { return fn.apply(self, a); } finally { FO = o; } }
+function scoped(fn){ if (typeof fn !== 'function' || fn.__coScoped) return fn; var g = function(){ if (!part()) return fn.apply(this, arguments); var m = seen(); for (var i = 0; i < m.length; i++) if (under(m[i], fn, this, arguments)) return true; return false; }; g.__coScoped = 1; return g; }
+function scopedList(fn){ if (typeof fn !== 'function' || fn.__coScoped) return fn; var g = function(list){ if (!part() || !Array.isArray(list)) return fn.apply(this, arguments); var self = this, m = seen(), rest = [].slice.call(arguments, 1); return list.filter(function(x){ return m.some(function(c){ var r = under(c, fn, self, [[x]].concat(rest)); return Array.isArray(r) && r.length > 0; }); }); }; g.__coScoped = 1; return g; }
+pass = scoped(pass); passJob = scoped(passJob); passLead = scoped(passLead);
 var paints = [];
 function paintAll(){ paints.forEach(function(f){ try { f(); } catch (e) {} }); }
 W._gcCo = { userCos: userCos, userIn: userIn, canSwitch: canSwitch, myCos: myCos, allCos: allCos, leadView: leadView, leadCos: leadCos, passLead: passLead, bothChip: bothChip, gcBid: gcBid, ENV_RE: ENV_RE, leadsAll: leadsAll, setLeadsAll: setLeadsAll, list: list, get: get, valid: valid, of: of, ofJob: ofJob, ofLead: ofLead, ofInv: ofInv, jobById: jobById, byType: byType,
+  mine: seen, full: full, part: part, scoped: scoped, scopedList: scopedList, canEdit: canEdit, listAll: function(){ return load().slice(); }, viewer: function(){ var m = meInfo(); return m ? m.u : null; },   /* patch COACCESS */
   filter: filter, setFilter: setFilter, pass: pass, passJob: passJob, badge: badge, letterhead: letterhead, save: save, pull: pull, onPaint: function(f){ paints.push(f); }, DEF: DEF };
 if (D.readyState === 'loading') D.addEventListener('DOMContentLoaded', function(){ setTimeout(pull, 1500); }); else setTimeout(pull, 1500);
 })(window);
@@ -242349,15 +242377,15 @@ W._gcCoViews = VIEWS;
 function cur(){ var f = C.filter(); return f === 'all' ? null : C.get(f); }
 function btnHtml(){
   var c = cur();
-  return '<button type="button" data-co-menu aria-haspopup="menu" aria-expanded="' + (!!D.getElementById('gc-co-pop')) + '" title="Switch company" style="display:inline-flex;align-items:center;gap:6px;height:34px;padding:0 12px;border-radius:10px;border:2px solid ' + (c ? esc(c.color) : '#94a3b8') + ';background:' + (c ? esc(c.color) : '#fff') + ';color:' + (c ? '#fff' : '#0f172a') + ';font:800 13px Inter,Arial,sans-serif;cursor:pointer;white-space:nowrap;flex:0 0 auto">'
+  return '<button type="button" data-co-menu aria-haspopup="menu" aria-expanded="' + (!!D.getElementById('gc-co-pop')) + '" title="' + (C.canSwitch() ? 'Switch company' : 'Menu') + '" style="display:inline-flex;align-items:center;gap:6px;height:34px;padding:0 12px;border-radius:10px;border:2px solid ' + (c ? esc(c.color) : '#94a3b8') + ';background:' + (c ? esc(c.color) : '#fff') + ';color:' + (c ? '#fff' : '#0f172a') + ';font:800 13px Inter,Arial,sans-serif;cursor:pointer;white-space:nowrap;flex:0 0 auto">'
     + (c ? esc(c.icon + ' ' + c.short) : '🏢 All companies') + (C.canSwitch() ? ' <span aria-hidden="true" style="font-size:10px">▾</span>' : '') + '</button>';   /* patch COLEAK2: a person locked to their company has no menu */
 }
 function popHtml(){
-  var f = C.filter(), h = '<div style="font:700 11px Inter,Arial,sans-serif;color:#64748b;letter-spacing:.06em;text-transform:uppercase;padding:4px 10px 6px">Switch company</div>';
+  var f = C.filter(), sw = C.canSwitch(), h = sw ? '<div style="font:700 11px Inter,Arial,sans-serif;color:#64748b;letter-spacing:.06em;text-transform:uppercase;padding:4px 10px 6px">Switch company</div>' : '';   /* patch COACCESS: one company → no switch section at all */
   var mine = C.myCos ? C.myCos() : null;   /* patch COLEAK2: someone in 2+ companies picks among theirs */
-  [{ id: 'all', icon: '🏢', short: 'All companies', legal: 'Everything — every company\'s jobs, leads and money', color: '#334155' }].concat(C.list().filter(function(c){ return !mine || mine.indexOf(c.id) > -1; })).forEach(function(c){ var on = f === c.id;
+  (sw ? [{ id: 'all', icon: '🏢', short: 'All companies', legal: C.full && !C.full() ? 'Your companies together — their jobs, leads and money' : 'Everything — every company\'s jobs, leads and money', color: '#334155' }].concat(C.list().filter(function(c){ return !mine || mine.indexOf(c.id) > -1; })) : []).forEach(function(c){ var on = f === c.id;
     h += '<button type="button" role="menuitemradio" aria-checked="' + on + '" data-co-f="' + esc(c.id) + '" style="display:flex;align-items:center;gap:10px;width:100%;text-align:left;border:0;border-left:4px solid ' + esc(c.color) + ';background:' + (on ? '#f1f5f9' : '#fff') + ';padding:9px 12px;margin:2px 0;border-radius:8px;cursor:pointer;font:14px Inter,Arial,sans-serif;color:#0f172a"><span style="font-size:18px">' + esc(c.icon) + '</span><span><b>' + esc(c.short) + '</b>' + (on ? ' ✓' : '') + '<br><span style="font-size:12px;color:#64748b">' + esc(c.legal) + '</span></span></button>'; });
-  if (admin()) h += '<button type="button" data-co-set style="width:100%;text-align:left;border:0;border-top:1px solid #e2e8f0;background:#fff;padding:9px 12px;margin-top:4px;cursor:pointer;font:700 13px Inter,Arial,sans-serif;color:#0f172a">⚙ Company settings — names, EINs, licenses</button>';
+  if (C.canEdit && C.canEdit()) h += '<button type="button" data-co-set style="width:100%;text-align:left;border:0;border-top:1px solid #e2e8f0;background:#fff;padding:9px 12px;margin-top:4px;cursor:pointer;font:700 13px Inter,Arial,sans-serif;color:#0f172a">⚙ Company settings — names, EINs, licenses</button>';
   /* TABSEDIT: the tabs editor and the old ⚙ Settings panel, for everyone (each person's own tabs) */
   if (W.gcNavSettings && typeof W.gcNavSettings.open === 'function') h += '<button type="button" data-co-tabs style="width:100%;text-align:left;border:0;border-top:1px solid #e2e8f0;background:#fff;padding:9px 12px;margin-top:4px;cursor:pointer;font:700 13px Inter,Arial,sans-serif;color:#0f172a">🗂 Edit my tabs — show, hide, order</button>';
   if (W.gcSettings && typeof W.gcSettings.open === 'function') h += '<button type="button" data-co-gear style="width:100%;text-align:left;border:0;background:#fff;padding:9px 12px;cursor:pointer;font:700 13px Inter,Arial,sans-serif;color:#0f172a">⚙ Settings</button>';
@@ -242377,11 +242405,11 @@ function brand(){
   if (BR.a && BR.a.isConnected && BR.sub && BR.sub.isConnected) return BR;
   BR.a = null; BR.sub = null;
   var as = D.querySelectorAll('a'); for (var i = 0; i < as.length; i++) { var a = as[i], r = a.getBoundingClientRect(); if (r.left > 320 || r.top > 140 || !/GrayCo/.test(a.textContent || '')) continue;
-    var ds = a.querySelectorAll('div,span'); for (var k = 0; k < ds.length; k++) { var d = ds[k]; if (d.children.length === 0 && /^\s*(Construction|Mitigation|Environmental|All companies)(\s*▾)?\s*$/i.test(d.textContent || '')) { BR.a = a; BR.sub = d; a.setAttribute('data-gc-co-brand', '1'); a.setAttribute('title', 'Switch company'); a.setAttribute('aria-haspopup', 'menu'); return BR; } } }
+    var ds = a.querySelectorAll('div,span'); for (var k = 0; k < ds.length; k++) { var d = ds[k]; if (d.children.length === 0 && /^\s*(Construction|Mitigation|Environmental|All companies)(\s*▾)?\s*$/i.test(d.textContent || '')) { BR.a = a; BR.sub = d; a.setAttribute('data-gc-co-brand', '1'); a.setAttribute('title', C.canSwitch() ? 'Switch company' : 'Menu'); a.setAttribute('aria-haspopup', 'menu'); return BR; } } }
   return BR;
 }
 function paintBrand(){ var b = brand(); if (!b.sub) return false;
-  try { var img = b.a.querySelector('img'); if (img) { if (!img.getAttribute('data-co-src0')) img.setAttribute('data-co-src0', img.getAttribute('src') || ''); var cc = cur(), want0 = cc && cc.logo && cc.logo !== '/portal-logo.png' ? cc.logo : img.getAttribute('data-co-src0'); if (want0 && img.getAttribute('src') !== want0) img.setAttribute('src', want0); } } catch (e) {}   /* the company's own logo in the corner */ var c = cur(), want = (c ? c.short : 'All companies') + (C.canSwitch() ? ' ▾' : '');   /* patch COLEAK2: no ▾ when locked */ if (b.sub.textContent !== want) b.sub.textContent = want; b.sub.style.color = c ? c.color === '#1d4ed8' ? '#93c5fd' : c.color === '#0e7490' ? '#67e8f9' : '#86efac' : ''; var r = b.a.getBoundingClientRect(); return r.width > 0 && r.height > 0; }
+  try { var img = b.a.querySelector('img'); if (img) { if (!img.getAttribute('data-co-src0')) img.setAttribute('data-co-src0', img.getAttribute('src') || ''); var cc = cur(), want0 = cc && cc.logo && cc.logo !== '/portal-logo.png' ? cc.logo : img.getAttribute('data-co-src0'); if (want0 && img.getAttribute('src') !== want0) img.setAttribute('src', want0); } } catch (e) {}   /* the company's own logo in the corner */ var c = cur(), want = (c ? c.short : 'All companies') + (C.canSwitch() ? ' ▾' : ''); var _tt = C.canSwitch() ? 'Switch company' : 'Menu'; if (b.a.getAttribute('title') !== _tt) b.a.setAttribute('title', _tt);   /* patch COACCESS */   /* patch COLEAK2: no ▾ when locked */ if (b.sub.textContent !== want) b.sub.textContent = want; b.sub.style.color = c ? c.color === '#1d4ed8' ? '#93c5fd' : c.color === '#0e7490' ? '#67e8f9' : '#86efac' : ''; var r = b.a.getBoundingClientRect(); return r.width > 0 && r.height > 0; }
 /* the colored strip under the top bar when one company is picked — so it is obvious whose CRM this is */
 function paint(){
   try {
@@ -242406,7 +242434,7 @@ C.onPaint(paint);
 /* ⚙ Companies */
 var F = [['legal', 'Legal name'], ['short', 'Short name (menus, chips)'], ['ein', 'EIN (XX-XXXXXXX)'], ['address', 'Address'], ['phone', 'Phone'], ['email', 'E-mail'], ['license', 'License # (contractor / state firm certs)'], ['prefix', 'Invoice # prefix'], ['logo', 'Logo (URL or /path)'], ['color', 'Color']];
 function openSettings(){
-  if (!admin()) return;
+  if (!(C.canEdit && C.canEdit())) { var o0 = D.getElementById('gc-co-modal'); if (o0) o0.remove(); return; }   /* patch COACCESS: the settings window refuses anyone but an admin (by role) */
   var old = D.getElementById('gc-co-modal'); if (old) old.remove();
   var ov = D.createElement('div'); ov.id = 'gc-co-modal'; ov.setAttribute('data-gc-keep', '1'); ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-label', 'Companies');
   ov.style.cssText = 'position:fixed;inset:0;z-index:99990;background:rgba(15,23,42,.55);display:flex;align-items:flex-start;justify-content:center;overflow:auto;padding:24px 12px';
@@ -242421,7 +242449,7 @@ function openSettings(){
 D.addEventListener('click', function(e){
   var t = e.target && e.target.closest ? e.target.closest('[data-co-menu],[data-gc-co-brand],[data-co-f],[data-co-set],[data-co-tabs],[data-co-gear],[data-co-x],[data-co-save]') : null;
   if (!t) { if (D.getElementById('gc-co-pop') && !(e.target.closest && e.target.closest('#gc-co-pop'))) closePop(); return; }
-  if ((t.hasAttribute('data-co-menu') || t.hasAttribute('data-gc-co-brand')) && !C.canSwitch()) { closePop(); return; }   /* patch COLEAK2: locked to their own company */
+  if ((t.hasAttribute('data-co-menu') || t.hasAttribute('data-gc-co-brand')) && !C.canSwitch() && !popHtml()) { closePop(); return; }   /* patch COACCESS: one company → the menu still has Edit my tabs / Settings */   /* patch COLEAK2: locked to their own company */
   if (t.hasAttribute('data-co-menu') || t.hasAttribute('data-gc-co-brand')) { e.preventDefault(); e.stopPropagation(); if (D.getElementById('gc-co-pop')) closePop(); else openPop(t); paint(); return; }
   if (t.hasAttribute('data-co-f')) { e.preventDefault(); e.stopPropagation(); closePop(); C.setFilter(t.getAttribute('data-co-f')); return; }
   if (t.hasAttribute('data-co-set')) { e.preventDefault(); e.stopPropagation(); closePop(); openSettings(); return; }
@@ -242430,6 +242458,7 @@ D.addEventListener('click', function(e){
   var ov = D.getElementById('gc-co-modal'); if (!ov) return;
   if (t.hasAttribute('data-co-x') || t === ov) { ov.remove(); return; }
   if (t.hasAttribute('data-co-save')) {
+    if (!(C.canEdit && C.canEdit())) { ov.remove(); return; }   /* patch COACCESS */
     var list = C.list().map(function(c){ var card = ov.querySelector('[data-co-card="' + c.id + '"]'), o = Object.assign({}, c); if (card) card.querySelectorAll('[data-co-k]').forEach(function(i){ o[i.getAttribute('data-co-k')] = s(i.value).trim(); }); if (!o.short) o.short = c.short; if (!o.legal) o.legal = c.legal; return o; });
     var bad = list.filter(function(c){ return c.ein && !/^\d{2}-?\d{7}$/.test(c.ein); });
     var msg = ov.querySelector('[data-co-msg]');
@@ -242449,10 +242478,11 @@ C.openSettings = openSettings;
 (function(W){
 'use strict';
 var C = W._gcCo; if (!C) return;
-function on(){ return C.filter() !== 'all'; }
+function on(){ return C.filter() !== 'all' || !!(C.part && C.part()); }
+function inF(co){ var f = C.filter(); return f === 'all' ? (C.mine ? C.mine() : []).indexOf(co) > -1 : co === f; }   /* patch COACCESS */
 function rowCo(r){ if (!r) return 'construction'; if (C.valid(r.companyId)) return r.companyId; var pid = r.pid || r.projectId || r.jobId; var j = pid ? C.jobById(pid) : null; return j ? C.ofJob(j) : 'construction'; }
-function keep(list){ if (!on() || !Array.isArray(list)) return list; var f = C.filter(); return list.filter(function(r){ return rowCo(r) === f; }); }
-W._gcCoOwnJobs = function(list){ if (!on() || !Array.isArray(list)) return list; var f = C.filter(); return list.filter(function(p){ return C.ofJob(p) === f; }); };   /* money: only the jobs it owns */
+function keep(list){ if (!on() || !Array.isArray(list)) return list; return list.filter(function(r){ return inF(rowCo(r)); }); }
+W._gcCoOwnJobs = function(list){ if (!on() || !Array.isArray(list)) return list; return list.filter(function(p){ return inF(C.ofJob(p)); }); };   /* money: only the jobs it owns */
 W._gcCoJobs = function(list){ if (!on() || !Array.isArray(list)) return list; return list.filter(function(p){ return C.passJob(p); }); };
 var tries = 0;
 (function wire(){
@@ -242464,7 +242494,7 @@ var tries = 0;
     var p0 = W._gcCompanyPnL;
     W._gcCompanyPnL = async function(){
       var d = await p0.apply(this, arguments); if (!on() || !d || !Array.isArray(d.jobs)) return d;
-      var f = C.filter(), jobs = d.jobs.filter(function(r){ var j = C.jobById(r.pid); return j ? C.ofJob(j) === f : f === 'construction'; });
+      var f = C.filter(), jobs = d.jobs.filter(function(r){ var j = C.jobById(r.pid); return inF(j ? C.ofJob(j) : 'construction'); });
       var t = { revenue: 0, collected: 0, stillOwed: 0, msTax: 0, costs: 0, commission: 0, profit: 0 };
       jobs.forEach(function(r){ t.revenue += r.revenue || 0; t.collected += r.collected || 0; t.stillOwed += r.stillOwed || 0; t.msTax += r.msTax || 0; t.costs += (r.costs && r.costs.total) || 0; t.commission += r.commission || 0; t.profit += r.profit || 0; });
       Object.keys(t).forEach(function(k){ t[k] = Math.round(t[k] * 100) / 100; });
@@ -242510,8 +242540,8 @@ function stamp(kind){
   if (V.__co) return;
   var V2 = function(list){
     var out = V.apply(this, arguments);
-    try { var f = C.filter(); if (f === 'all' || !Array.isArray(out)) return out;
-      return out.filter(function(x){ if (!x) return false; var pid = x.pid || x.projectId || x.jobId; if (pid) { var j = C.jobById(pid); return j ? (C.passJob ? C.passJob(j) : C.ofJob(j) === f) : f === 'construction'; } return x.scope === 'personal' || f === 'construction'; });
+    try { var f = C.filter(); if ((f === 'all' && !(C.part && C.part())) || !Array.isArray(out)) return out;
+      return out.filter(function(x){ if (!x) return false; var pid = x.pid || x.projectId || x.jobId; if (pid) { var j = C.jobById(pid); return j ? (C.passJob ? C.passJob(j) : C.ofJob(j) === f) : inF('construction'); } return x.scope === 'personal' || inF('construction'); });
     } catch (e) { return out; }
   };
   Object.keys(V).forEach(function(k){ V2[k] = V[k]; }); V2.__co = 1; W._gcSchedVisible = V2;
@@ -244374,9 +244404,9 @@ function title(co){
 function canSwitch(){ try { return !W._gcCo || !W._gcCo.canSwitch || !!W._gcCo.canSwitch(); } catch (e) { return false; } }
 function offHtml(){
   var cs = []; try { cs = arr(W._gcCo && W._gcCo.list && W._gcCo.list()).filter(function(c){ return c && MIT_ENV.indexOf(c.id) >= 0; }); } catch (e) {}
-  var names = cs.length ? cs.map(function(c){ return esc(c.icon + ' ' + c.short); }).join(' and ') : 'Mitigation and Environmental';
+  var names = cs.length ? cs.map(function(c){ return esc(c.icon + ' ' + c.short); }).join(' and ') : '';   /* patch COACCESS: window._gcCo.list() is the person's own companies */
   return '<div class="gcsds" data-sds-off="construction"><div style="font-size:24px;font-weight:800;margin:0 0 2px">🧪 Materials &amp; SDS</div>'
-    + '<p class="sub">Materials, safety data sheets, the dilution calculator and the customer\'s materials sign-off are for ' + names + ' jobs — not Construction.</p>'
+    + (names ? '<p class="sub">Materials, safety data sheets, the dilution calculator and the customer\'s materials sign-off are for ' + names + ' jobs — not Construction.</p>' : '<p class="sub">Materials, safety data sheets and the dilution calculator are not used on Construction jobs.</p>')
     + (canSwitch() ? '<div class="chips"><button type="button" class="gcsds-btn pr" data-sds="coall">🏢 Show All companies</button>'
       + cs.map(function(c){ return ' <button type="button" class="gcsds-btn" data-sds="co" data-sds-co="' + esc(c.id) + '">' + esc(c.icon + ' ' + c.short) + '</button>'; }).join('') + '</div>' : '')
     + '</div>';
@@ -254300,7 +254330,8 @@ function esc(v){ return s(v).replace(/[&<>"']/g, function(c){ return { '&': '&am
 function crm(){ return W._crm || {}; }
 /* ── people (their companies: window._gcCo.userCos / userIn, in the company core) ── */
 var userCos = C.userCos, allCos = C.allCos;
-function passUser(u){ var f = C.filter(); return f === 'all' || userCos(u).indexOf(f) > -1; }
+function passUser0(u){ var f = C.filter(); return f === 'all' || userCos(u).indexOf(f) > -1; }
+var passUser = C.scoped ? C.scoped(passUser0) : passUser0;   /* patch COACCESS: a 2-company "All" = their two */
 function users(){ return arr(crm().users); }
 function userByKey(k){ var k0 = s(k).trim(); k = low(k); if (!k) return null; var l = users(); for (var i = 0; i < l.length; i++) { var u = l[i]; if (u && (s(u.id) === k0 || low(u.email) === k || low(u.name) === k)) return u; } return null; }
 function passName(n){ var u = userByKey(n); return !u || passUser(u); }   /* a name that is not a user (a sub, "Office") is not a person to hide */
@@ -254308,7 +254339,7 @@ C.passUser = passUser; C.passName = passName;
 W._gcCoUsers = function(list){ return C.filter() === 'all' || !Array.isArray(list) ? list : list.filter(function(u){ return u && passUser(u); }); };
 W._gcCoUserChips = function(u, e){
   if (C.filter() !== 'all' || !e || !e.jsx) return null;
-  return e.jsx('span', { 'data-co-uchips': s(u && u.id), style: { display: 'inline-flex', gap: 3, marginLeft: 4 }, children: userCos(u).map(function(id){ var c = C.get(id); return e.jsx('span', { key: id, title: c.legal, style: { padding: '0 6px', borderRadius: 999, background: c.color, color: '#fff', font: '700 10px/1.6 Inter,Arial,sans-serif', whiteSpace: 'nowrap' }, children: c.icon + ' ' + c.short }, id); }) });
+  return e.jsx('span', { 'data-co-uchips': s(u && u.id), style: { display: 'inline-flex', gap: 3, marginLeft: 4 }, children: userCos(u).filter(function(id){ return !C.mine || C.mine().indexOf(id) > -1; }).map(function(id){ var c = C.get(id); return e.jsx('span', { key: id, title: c.legal, style: { padding: '0 6px', borderRadius: 999, background: c.color, color: '#fff', font: '700 10px/1.6 Inter,Arial,sans-serif', whiteSpace: 'nowrap' }, children: c.icon + ' ' + c.short }, id); }) });
 };
 /* Admin → an employee's page: 🏢 Companies boxes */
 function admin(){ try { return !!(W.__GC_AUTH__ && W.__GC_AUTH__.isAdmin && W.__GC_AUTH__.isAdmin()); } catch (e) { return false; } }
@@ -254361,6 +254392,7 @@ W._gcCoCust = function(c){
   if (!hit) arr(crm().leads).forEach(function(l){ if (!l || hit) return; if ((n && (low(l.client) === n || low(l.name) === n)) || (id && s(l.customerId) === id)) { any = true; if (C.passLead ? C.passLead(l, f) : C.ofLead(l) === f) hit = true; } });   /* patch LEADBOTH */
   return hit || (!any && f === 'construction');
 };
+if (C.scoped) { W._gcCoItem = C.scoped(W._gcCoItem); W._gcCoCust = C.scoped(W._gcCoCust); W._gcCoRecs = C.scopedList(W._gcCoRecs); W._gcCoUsers = C.scopedList(W._gcCoUsers); }   /* patch COACCESS */
 /* ── drop-downs: people and jobs of the picked company only (the one already chosen stays) ── */
 var MAP = { src: null, psrc: null, u: {}, p: {} };
 function maps(){
@@ -254371,16 +254403,17 @@ function maps(){
   if (MAP.esrc !== E) { MAP.esrc = E; MAP.e = {}; E.forEach(function(x){ if (x && x.id != null && !MAP.p[s(x.id)]) MAP.e[s(x.id)] = x; }); }
   return MAP;
 }
-function estOk(x){ if (C.valid(x.companyId)) return x.companyId === C.filter(); var pid = s(x.pid || x.projectId || x.jobId || x.projId); return pid ? pidOk(pid) : C.filter() === 'construction'; }
+var estOk = function(x){ return (C.scoped ? C.scoped(estOk0) : estOk0)(x); };   /* patch COACCESS */
+function estOk0(x){ if (C.valid(x.companyId)) return x.companyId === C.filter(); var pid = s(x.pid || x.projectId || x.jobId || x.projId); return pid ? pidOk(pid) : C.filter() === 'construction'; }
 function optUser(o, M){ var v = low(o.value), t = low(o.textContent); return M.id[s(o.value)] || M.u[v] || M.u[t] || M.u[t.split(/\s+[(·—|-]\s*|\s*\(/)[0]] || null; }
 function paintSelects(){
-  var f = C.filter(), M = maps(), sels = D.querySelectorAll('select');
+  var f = C.filter(), pt = !!(C.part && C.part()), M = maps(), sels = D.querySelectorAll('select');
   for (var i = 0; i < sels.length; i++) {
     var sel = sels[i]; if (sel.hasAttribute('data-gc-co-skip') || sel.closest('#gc-co-pop,#gc-co-modal')) continue;
     var ops = sel.options; if (!ops || ops.length > 3000) continue;
     for (var k = 0; k < ops.length; k++) {
       var o = ops[k], hide = false;
-      if (f !== 'all' && !o.selected && o.value) {
+      if ((f !== 'all' || pt) && !o.selected && o.value) {
         var p = M.p[s(o.value)], es = !p && M.e[s(o.value)]; if (p) hide = !C.passJob(p);
         else if (es) hide = !estOk(es);
         else { var u = optUser(o, M); if (u) hide = !passUser(u); }
