@@ -62,6 +62,10 @@
    record matched to the job (PO, address, name), the Site Book delivery, the job schedule, the portal's "Materials
    arriving". Mail for bids@ and leads@ is handled exactly as before.
 
+   permitmail@ (patch PERMITMAIL): the permit office's notices (inspection results, permit issued, plan review comments,
+   permit expiring) — an org-wide Google content-compliance rule ALSO delivers them to permitmail@in.grayco-cs.com. Wherever one lands here it goes to _lib/permitmail.js: onto its job's 🏛 Permits (by permit #,
+   else the address), a failed inspection → the job PM's To-Do; no job → the office's "Permit notices to put on a job".
+
    DOORS
      POST /.netlify/functions/bid-inbox            Resend webhook (signed)
      GET  ?ping=1                                  alive check, says nothing secret
@@ -1195,6 +1199,20 @@ async function processEventCore(evt, opts){
       try { return { status: 200, body: Object.assign({ inbox: 'leadlog' }, await LLG.fromBcc(mail, lt)) }; }
       catch (e) { return { status: 503, body: { ok: false, inbox: 'leadlog', error: 'The lead\'s e-mail log could not store this yet — retry.' } }; }
     } }
+  /* patch PERMITMAIL: a permit-office notice (inspection result, permit issued, plan review comments, permit expiring) — the
+     org-wide Google rule's copy to permitmail@in.grayco-cs.com, a forward, or one that reached permits@ / leads@ / bids@ / orders@ →
+     onto its job's 🏛 Permits (_lib/permitmail.js); never a lead, a bid or an order. An e-mail-history copy is filed there AND read
+     here (below). Mail for permitmail@ that is not a notice (the rule copies a little more than it needs) is let go, unread. */
+  { let jr0 = false; try { jr0 = require('./_lib/comms.js').isJournal(mail, data, recipients(mail, data)); } catch (e) {}
+    const mk1 = require('./_lib/money-mail.js').kindOf(recipients(mail, data), mail.headers);   /* receipts@ / invoices@ mail stays theirs */
+    if (!jr0 && !mk1 && require('./_lib/permitmail.js').isNotice(mail)) {
+      const own1 = ownOrAuto(mail); if (own1) return { status: 200, body: { ok: true, ignored: own1 } };
+      if (!dbReady()) return { status: 503, body: { ok: false, error: 'database not configured' } };
+      try { return { status: 200, body: Object.assign({ inbox: 'permit-notices' }, await require('./_lib/permitmail.js').fromEmail(mail)) }; }
+      catch (e) { return { status: 503, body: { ok: false, inbox: 'permit-notices', error: 'GrayCo could not keep this permit notice yet (' + s(e && e.message).slice(0, 120) + ') — retry.' } }; }
+    }
+    if (!jr0 && require('./_lib/permitmail.js').forPermits(recipients(mail, data))) return { status: 200, body: { ok: true, inbox: 'permit-notices', ignored: 'not a permit-office notice' } };
+  }
   /* patch PERMITS2: a reply to the MSCCE permit-list request (reply-to permits@in.grayco-cs.com) → an Office To-Do "import it" */
   if (require('./_lib/permit-records.js').isReplyMail(recipients(mail, data))) {
     if (ownOrAuto(mail)) return { status: 200, body: { ok: true, ignored: ownOrAuto(mail) } };
@@ -1223,7 +1241,9 @@ async function processEventCore(evt, opts){
     const jr = await CM.fromJournal(mail);
     /* patch LEADLOG: the same copy, to / from a lead's e-mail address → on that lead's Notes & activity too (the lead's replies) */
     let ll = null; try { ll = await require('./_lib/leadlog.js').fromHistory(mail); } catch (e) { ll = null; }
-    return { status: 200, body: Object.assign({ inbox: 'history' }, jr, br ? { bidReply: br } : {}, im ? { invmail: im } : {}, ll && ll.stored ? { leadlog: { stored: true, added: ll.added } } : {}) }; } }
+    /* patch PERMITMAIL: the history copy of a permit-office notice (to the person who pulled the permit) goes on its job's 🏛 Permits too */
+    let pn = null; if (!ownOrAuto(mail)) { try { const PMX = require('./_lib/permitmail.js'); if (PMX.isNotice(mail)) pn = await PMX.fromEmail(mail); } catch (e) { pn = { error: s(e && e.message).slice(0, 120) }; } }
+    return { status: 200, body: Object.assign({ inbox: 'history' }, jr, br ? { bidReply: br } : {}, im ? { invmail: im } : {}, ll && ll.stored ? { leadlog: { stored: true, added: ll.added } } : {}, pn ? { permitNotice: pn } : {}) }; } }
   catch (e) { return { status: 503, body: { ok: false, error: 'The e-mail history could not store this yet (' + (e && e.message) + ') — retry.' } }; }
   /* patch OWNERTODO: receipts@ / invoices@ — a receipt or a sub's invoice for the CRM (never a lead, a bid or an order) */
   { const MM = require('./_lib/money-mail.js');
