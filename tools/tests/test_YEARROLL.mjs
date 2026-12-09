@@ -71,7 +71,7 @@ ok(MI.isoDay('2027-01-01T02:30:00Z') === '2026-12-31' && MI.isoDay('2027-01-01T0
   'F16 money in at 8:30 PM Dec 31 Central (02:30 UTC Jan 1) is booked on 2026-12-31', [MI.isoDay('2027-01-01T02:30:00Z')]);
 const BP = require(path.join(FN, '_lib/bidpo.js'));
 { const data = { projects: [], leads: [] }, seen = {}; let dup = 0; for (let i = 0; i < 300; i++) { const po = BP.nextPO(data, []); if (seen[po]) dup++; seen[po] = 1; data.projects.push({ id: 'P' + i, autoPO: po }); }
-  ok(!dup && Object.keys(seen).every(p => /^[A-Z][A-Z]?\d{3}$/.test(p)), 'F17 PO numbers (letter + 3 digits, no year in them) stay unique across 300 jobs made over the turn'); }
+  ok(!dup && Object.keys(seen).every(p => /^[A-Z][A-Z]?\d{4}$/.test(p)), 'F17 PO numbers (letter + 4 digits since PO4, no year in them) stay unique across 300 jobs made over the turn'); }
 
 /* ════════ B. the page ════════ */
 console.log('B. the page on a moved clock');

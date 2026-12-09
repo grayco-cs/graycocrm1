@@ -237946,7 +237946,7 @@ D.addEventListener('click', function(e){
   var b = e.target && e.target.closest ? e.target.closest('#gc-js [data-jp2-postsel]') : null; if (!b) return;
   var c = D.getElementById('gc-js'), pid = c && c.getAttribute('data-pid'), p = pid && (W._crm && W._crm.projects || []).find(function(x){ return x && String(x.id) === String(pid); }); if (!p) return;
   e.preventDefault();
-  try { var r = W._gcPortalDef && typeof W._gcPortalDef.postSelected === 'function' ? W._gcPortalDef.postSelected(p) : W._gcPortalDoc.post(p); if (r && r.then) { b.disabled = true; r.then(function(){ b.disabled = false; }, function(){ b.disabled = false; }); } } catch (x) {}
+  try { var r = W._gcPortalDef && typeof W._gcPortalDef.postSelected === 'function' ? W._gcPortalDef.postSelected(String(p.id)) : W._gcPortalDoc.post(p); /* patch R157FIX */ if (r && r.then) { b.disabled = true; r.then(function(){ b.disabled = false; }, function(){ b.disabled = false; }); } } catch (x) {}
 }, true);
 /* 🧭 a suggested step → ✕ Not needed (written on the job like a tick, as "not needed") */
 D.addEventListener('click', function(e){

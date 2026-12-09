@@ -109,12 +109,12 @@ try {
   ok(J.papers.length >= 4 && !dup.length && J.papers.includes('co') && J.papers.includes('warranty') && J.other, 'each paper once on the page (change order, warranty on their steps; Notice of Cancellation under 📎 Other papers)', J.papers);
   ok(J.dlall === 1 && J.prall === 1 && /portal/i.test(J.st || ''), '⬇ Download all / 🖨 Print all once, with the portal status', J);
   /* the portal-defaults branch's switch + "Put selected in portal" are used when present (a stand-in here; nothing is posted) */
-  const PDX = await A.ev(async () => { const calls = []; window._gcPortalDoc = { isOn: () => false, set: () => {}, item: () => null, post: p => { calls.push(p.id); },
+  const PDX = await A.ev(async () => { const calls = [], realDef = window._gcPortalDef, realDoc = window._gcPortalDoc; window._gcPortalDef = undefined; window._gcPortalDoc = { isOn: () => false, set: () => {}, item: () => null, post: p => { calls.push(p.id); },
       renderSwitch: (p, k) => '<label class="pdsw-stub" data-k="' + k + '"><input type="checkbox"> In portal</label>' };
     window._gcJobSteps.repaint && window._gcJobSteps.repaint(); await new Promise(r => setTimeout(r, 2500));
     const c = document.getElementById('gc-js'), sw = [...c.querySelectorAll('.pdsw-stub')].map(x => x.getAttribute('data-k'));
     const hb = c.querySelectorAll('[data-jp2-postsel]'); if (hb[0]) hb[0].click();
-    const r = { sw, head: hb.length, calls: calls.slice() }; delete window._gcPortalDoc; window._gcJobSteps.repaint && window._gcJobSteps.repaint(); return r; });
+    const r = { sw, head: hb.length, calls: calls.slice() }; window._gcPortalDoc = realDoc; window._gcPortalDef = realDef; if (!realDoc) delete window._gcPortalDoc; window._gcJobSteps.repaint && window._gcJobSteps.repaint(); return r; });
   ok(PDX.sw.includes('proposal') && PDX.sw.includes('co') && PDX.sw.length === new Set(PDX.sw).size && PDX.head === 1 && PDX.calls.length === 1, 'the portal-defaults "In portal" switch sits on each paper row once, and "📲 Put selected in portal" once in the header (feature-detected)', PDX);
   /* Open a paper from its row (ESTFLOW's own handler) */
   await A.ev(() => document.querySelector('#gc-js [data-step="r1"] [data-gcef-a="open"]').click());
