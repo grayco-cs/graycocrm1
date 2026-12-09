@@ -40,11 +40,11 @@ await wait(A, () => ['PHUD', 'PENV', 'PRRP'].every(id => { const p = window._crm
 const K = await A.ev(() => window._crm.projects.find(p => p.id === 'PHUD').jobDocs.items.map(x => x.k));
 ok('A1 the HUD job got the HUD papers by itself (HUD 01–05, Lead 12 occupant copy, Lead 15 evaluation) + the RRP ones', ['gcb_hud_01', 'gcb_hud_02', 'gcb_hud_03', 'gcb_hud_04', 'gcb_hud_05', 'gcb_lead_12', 'gcb_lead_15', 'gcb_lead_01', 'gcb_lead_08'].every(k => K.includes(k)), K);
 await A.ev(() => { if (window._navToJob) window._navToJob('PHUD'); else if (window._openJobDetail) window._openJobDetail(window._crm.projects.find(p => p.id === 'PHUD')); });
-let card = await wait(A, () => { const c = document.getElementById('gc-jd'); return c && c.getAttribute('data-pid') === 'PHUD' && c.innerText; }, null, 20000);
-if (!card) { await A.ev(() => { window._gcOpenProject = { id: 'PHUD' }; }); card = await wait(A, () => { const c = document.getElementById('gc-jd'); return c && c.innerText; }, null, 8000); }
+let card = await wait(A, () => { const c = document.getElementById('gc-js'); return c && c.getAttribute('data-pid') === 'PHUD' && c.innerText; }, null, 20000);
+if (!card) { await A.ev(() => { window._gcOpenProject = { id: 'PHUD' }; }); card = await wait(A, () => { const c = document.getElementById('gc-js'); return c && c.innerText; }, null, 8000); }
 ok('A2 the job card: "📑 N papers to send · N overdue", 🏛 EPA / HUD facts, HUD 02 OVERDUE with the rule, → occupants', card && /📑 \d+ papers to send/.test(card) && /overdue|past the suggested date/.test(card) && /EPA \/ HUD facts/.test(card) && /HUD 02[\s\S]*(OVERDUE — was due|Suggested by \d+\/\d+ — not sent yet)[\s\S]*35\.125\(b\)\(1\)/.test(card) && /→ Occupants \/ tenants/.test(card), card && card.slice(0, 900));
-await A.ev(() => { const c = document.getElementById('gc-jd'); if (c) c.scrollIntoView({ block: 'start' }); }); await sleep(300); await shot(A, 'A2-card');
-await A.ev(() => { const b = document.querySelector('#gc-jd [data-jk="gcb_hud_02"] [data-ep="menu"]'); if (b) b.click(); });
+await A.ev(() => { const c = document.getElementById('gc-js'); if (c) c.scrollIntoView({ block: 'start' }); }); await sleep(300); await shot(A, 'A2-card');
+await A.ev(() => { const b = document.querySelector('#gc-js [data-jk="gcb_hud_02"] [data-ep="menu"]'); if (b) b.click(); });
 let sheet = await wait(A, () => { const o = document.getElementById('gc-ep-sheet'); return o && o.innerText; }, null, 6000);
 ok('A3 📤 Send… → 👤 portal / ✉️ e-mail / 📱 text / 📤 share / 👁 open, to the occupant (Tess)', sheet && /portal/i.test(sheet) && /E-mail/.test(sheet) && /Text a link/.test(sheet) && /Share from this phone/.test(sheet) && /Tess/.test(sheet), sheet);
 await shot(A, 'A3-send');
@@ -52,7 +52,7 @@ await A.ev(() => document.querySelector('#gc-ep-sheet [data-ep-ch="email"]').cli
 const q = await wait(A, () => window.__x, null, 100).catch(() => null) || await (async () => { for (let i = 0; i < 40 && !QUEUED.length; i++) await sleep(250); return QUEUED[QUEUED.length - 1]; })();
 ok('A4 ✉️ → ✅ Approvals: kind document, e-mail, recipient = the occupant, the filled paper (company letterhead body)', q && q.kind === 'document' && q.channel === 'email' && q.recipient === 'occupant' && q.projectId === 'PHUD' && /NOTICE OF LEAD HAZARD REDUCTION/.test(q.html) && /Tess/.test(q.html), q && Object.assign({}, q, { html: (q.html || '').slice(0, 200) }));
 const lg = await wait(A, () => { const p = window._crm.projects.find(x => x.id === 'PHUD'); return (p.jobDocs.log || []).find(e => e.k === 'gcb_hud_02' && e.act === 'sent') || null; }, null, 6000);
-const rowTxt = await wait(A, () => { const r = document.querySelector('#gc-jd [data-jk="gcb_hud_02"]'); return r && /Sent/.test(r.innerText) && r.innerText; }, null, 8000);
+const rowTxt = await wait(A, () => { const r = document.querySelector('#gc-js [data-jk="gcb_hud_02"]'); return r && /Sent/.test(r.innerText) && r.innerText; }, null, 8000);
 ok('A5 the send is logged on the paper (who / when / how / levels version) and HUD 02 shows 📤 Sent', lg && lg.by && lg.at && /Approvals/.test(lg.via) && lg.levels && rowTxt, { lg, rowTxt });
 const html1 = await A.ev(() => window._gcDocLib.render('gcb_hud_02', 'PHUD').then(r => r && r.page));
 ok('A6 HUD 02 opens filled in: customer, address, year built not needed, completion + due dates, no "{…}" left', html1 && /Client PHUD/.test(html1) && /PHUD Demo St/.test(html1) && !/\{[a-z_]+\}/.test(html1), html1 && html1.slice(0, 300));

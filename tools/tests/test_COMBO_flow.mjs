@@ -117,7 +117,7 @@ await sect('a desk', async () => {
   const K = await A.ev(() => window._crm.projects.find(p => p.id === 'PRRP').jobDocs.items.map(x => x.k));
   ok('a1 the RRP job got its papers by itself (Lead 01 🔒, Lead 03, Lead 08, Lead 11 + the construction set)', ['gcb_lead_01', 'gcb_lead_03', 'gcb_lead_08', 'gcb_lead_11', 'gcb_contract'].every(k => K.includes(k)) && new Set(K).size === K.length, K);
   await A.ev(() => window._navToJob('PRRP'));
-  const card = await wait(A, () => { const c = document.getElementById('gc-jd'); return c && c.getAttribute('data-pid') === 'PRRP' && /papers? to send/.test(c.innerText) && c.innerText; }, null, 20000);
+  const card = await wait(A, () => { const c = document.getElementById('gc-js'); return c && c.getAttribute('data-pid') === 'PRRP' && /papers? to send/.test(c.innerText) && c.innerText; }, null, 20000);
   const nTo = card && +(/📑 (\d+) papers? to send/.exec(card) || [])[1];
   ok('a2 the desk job page: "📑 N papers to send" on the 📑 Paperwork card', nTo > 0, card && card.slice(0, 500));
   await shot(A, 'a2_desk_card');

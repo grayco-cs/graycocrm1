@@ -67,61 +67,7 @@ function esc(v){ return s(v).replace(/[&<>"']/g, function(c){ return { '&': '&am
 function proj(pid){ return arr(W._crm && W._crm.projects).filter(function(p){ return p && s(p.id) === s(pid); })[0] || null; }
 function field(){ return D.documentElement.classList.contains('_fieldmode'); }
 
-/* ══ B. required / suggested — the one helper ══ */
-var REQ_STEP = { c1: 1, r1: 1 }, REQ_DOC = { gcb_contract: 1 };
-function isRequired(x){
-  if (!x) return false;
-  if (Array.isArray(x)) return !!REQ_STEP[x[0]];   /* 🧭 step: [id, when, what, paper, who] */
-  return !!REQ_DOC[s(x.doc)];                      /* 📑 paper */
-}
-/* what may count as "missing" anywhere: the signed contract — and the papers the law / the office hold the start for */
-function counts(x){ return isRequired(x) || (!Array.isArray(x) && !!x && !!(x.gate || x.hold || x.xr)); }
-function estsOf(pid){
-  var L = arr(W._crm && W._crm.estimates); if (!L.length && Array.isArray(W._gcEstimatesState)) L = W._gcEstimatesState;
-  return L.filter(function(e){ return e && s(e.pid || e.projectId) === s(pid) && e.deleted !== true && e._isDraft !== true; });
-}
-function sentEst(e){ return !!(e.sentPdf || arr(e.sentPdfs).length || s(e.sentAt) || s(e.sentDate) || s(e.portalPostedAt) || s(e._sentAt)); }
-function estSigned(e){
-  var st = low(e.status || e.clientStatus);
-  return e.customerSigned === true || e.signed === true || !!s(e.signedAt) || !!s(e.esignedAt) || !!s(e.contractSignedAt) || !!s(e.acceptedAt)
-    || low(e.contractStatus) === 'signed' || /^(signed|accepted|won)$/.test(st) || (st === 'approved' && sentEst(e));
-}
-function isProposal(e){ return /proposal/i.test([e.kind, e.type, e.docType, e.name, e.title].map(s).join(' ')); }
-var signedHooks = [];   /* fn(job, 'contract') → { signed, via, txt } */
-function contractSigned(p){
-  if (!p) return { signed: false };
-  if (p.contractSigned === true || s(p.contractSignedAt) || s(p.contractUrl) || s(p.contractFile) || p.contractTypedAt || low(p.jobStage) === 'signed' || (p.autoDocs && p.autoDocs.contract))
-    return { signed: true, via: 'contract', txt: 'signed contract' };
-  try { var J = W._gcJobDocs, st = J && J.paperState ? J.paperState(p, 'gcb_contract') : null; if (st && st.done && !st.sent && !st.na) return { signed: true, via: 'paper', txt: 'signed contract' }; } catch (e) {}
-  for (var hi = 0; hi < signedHooks.length; hi++) { try { var hr = signedHooks[hi](p, 'contract'); if (hr && hr.signed) return { signed: true, via: hr.via || 'contract', txt: hr.txt || 'signed contract' }; } catch (e) {} }   /* a shared signed-state function (another patch) plugs in here */
-  var E = estsOf(p.id).filter(estSigned);
-  if (E.length) return { signed: true, via: isProposal(E[0]) ? 'proposal' : 'estimate', txt: isProposal(E[0]) ? 'signed proposal' : 'signed estimate' };
-  var docs = arr(W._crm && W._crm.projectDocs).filter(function(d){ return d && s(d.pid || d.projectId) === s(p.id) && !d.deleted; });
-  for (var i = 0; i < docs.length; i++) {
-    var d = docs[i], t = [d.cat, d.category, d.name, d.title, d.filename].map(s).join(' ');
-    if (/unsigned|draft|template/i.test(t)) continue;
-    if (/signed/i.test(t) && /proposal/i.test(t)) return { signed: true, via: 'proposal', txt: 'signed proposal' };
-    if (/signed/i.test(t) && /estimate/i.test(t)) return { signed: true, via: 'estimate', txt: 'signed estimate' };
-    if (/contract|agreement/i.test(t) && (d.signed === true || s(d.signedAt) || /signed/i.test(t))) return { signed: true, via: 'contract', txt: 'signed contract' };
-  }
-  return { signed: false };
-}
-function emergency(p){ try { return !!(W._gcJobDocs && W._gcJobDocs.emergency && W._gcJobDocs.emergency(p)); } catch (e) { return false; } }
-/* the REQUIRED items still missing (the "Finish job setup" To-Do, the ➡ Next line): only the signed contract */
-function missing(p){ if (!p || emergency(p)) return []; return contractSigned(p).signed ? [] : ['signed contract']; }
-/* 📑 the agreement row: ✓ from a signed proposal / estimate (the paper's own state wins when there is one) */
-function jdState(p, x){
-  if (!isRequired(x)) return null;
-  var c = contractSigned(p); if (!c.signed || c.via === 'paper') return null;
-  return { done: true, older: true, txt: '✓ ' + c.txt };
-}
-function jdHead(p, items){
-  var req = arr(items).filter(isRequired), opt = arr(items).length - req.length, c = req.length ? contractSigned(p) : null;
-  return ' <span class="m" data-jp2-req="' + (req.length ? (c.signed ? 'ok' : 'missing') : 'none') + '">· '
-    + (req.length ? (c.signed ? '<b style="color:#166534">✓ Signed contract</b>' + (c.via === 'proposal' || c.via === 'estimate' ? ' (' + esc(c.txt) + ')' : '') : '<b style="color:#b91c1c">Required: signed contract</b>') + ' · ' : '')
-    + opt + ' optional tool' + (opt === 1 ? '' : 's') + '</span>';
-}
-W._gcSetupReq = { isRequired: isRequired, counts: counts, contractSigned: contractSigned, missing: missing, jdState: jdState, jdHead: jdHead, estSigned: estSigned, signedHooks: signedHooks };
+/* (B. the required / suggested helper — window._gcSetupReq — is in <script id="gc-patch-jobpage2-req">, early in the page: SETUPTO uses it) */
 
 /* 🧭 📲 Put selected in portal (header, once): the portal-defaults branch posts the papers switched on — only on this tap */
 D.addEventListener('click', function(e){
@@ -150,6 +96,16 @@ function css(){
     + '.gcjp2-aa{display:flex;gap:8px;align-items:center;margin-top:8px}.gcjp2-aa button{border:1px solid #cbd5e1;background:#fff;border-radius:8px;padding:6px 12px;font:700 13px Inter,Arial,sans-serif;cursor:pointer;min-height:34px}.gcjp2-aa button.pri{background:' + ACC + ';border-color:' + ACC + ';color:#fff}'
     + '.gc-js .jp2-ph{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;border:1px solid #eef2f7;border-radius:10px;padding:6px 8px;margin:6px 0}.gc-js .jp2-ph .gcef-st{flex:1 0 100%;margin:0}.gc-js .jp2-pha{display:flex;gap:6px;flex-wrap:wrap;margin-left:auto}'
     + '.gc-js .jp2-pb{display:inline-flex;gap:4px;flex-wrap:wrap;margin-right:4px}.gc-js .jp2-who select{font:600 12px Inter,Arial,sans-serif;border:1px solid #cbd5e1;border-radius:6px;padding:1px 4px;background:#fff;color:#0f172a}'
+    + '.gc-js .jp2-jd,.gc-js .jp2-alt{display:flex;flex-wrap:wrap;align-items:center;gap:5px 8px;margin:4px 0 0;font-size:12.5px}.gc-js .jp2-alt{color:#475569}'
+    + '.gc-js .jp2-jd .ok{color:#166534;font-weight:700}.gc-js .jp2-jd .due,.gc-js .tag{color:#475569;font-size:12px}.gc-js .jp2-jd .bad{color:#b91c1c;font-weight:800}'
+    + '.gc-js .nf{color:#92400e;background:#fffbeb;border:1px solid #fde68a;border-radius:6px;padding:1px 7px;font-size:12px;font-weight:700}.gc-js .lock{color:#991b1b;background:#fef2f2;border:1px solid #fca5a5;border-radius:6px;padding:1px 7px;font-size:11.5px;font-weight:700}'
+    + '.gc-js .em{background:#ecfeff;border:1px solid #a5f3fc;color:#155e75;border-radius:8px;padding:6px 9px;margin:6px 0;font-size:12.5px}'
+    + '.gc-js button.g{background:#166534;color:#fff;border-color:#166534}'
+    + '.gc-js .jp2-da{display:inline-block;margin:4px 6px 0 0;font-size:12.5px;color:#334155}'
+    + '.gc-js .jp2-gate{background:#fef2f2;border:1px solid #fca5a5;color:#991b1b;border-radius:8px;padding:8px 10px;margin:6px 0;font-size:13px}'
+    + '.gc-js .jp2-jdh,.gc-js .jp2-dah{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;border:1px solid #eef2f7;border-radius:10px;background:#fafafa;padding:6px 10px;margin:6px 0}.gc-js .jp2-jdh>.em,.gc-js .jp2-jdh>div{flex:1 1 100%}'
+    + '.gc-js .jp2-sec{font-weight:800;font-size:11.5px;color:' + ACC + ';margin:8px 0 2px;text-transform:uppercase;letter-spacing:.03em}'
+    + '.gc-js .st.old{opacity:.65}'
     + '.gc-js .jp2-inp{display:inline-block;margin-left:6px;font:700 11px Inter,Arial,sans-serif;color:#166534;background:#ecfdf5;border:1px solid #a7f3d0;border-radius:999px;padding:0 7px}'
     + '#gc-job-widgets .gcja-bar,#gc-job-widgets .gcsp-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;background:#fff;border:1px solid #e2e8f0;border-left:4px solid ' + ACC + ';border-radius:10px;padding:8px 12px;margin:0 0 10px;color:#0f172a;font:13px Inter,Arial,sans-serif}'
     + '#gc-job-widgets .gcja-bar{justify-content:space-between}#gc-job-widgets .gcja-bar>span{flex:1 1 300px;min-width:0}#gc-job-widgets .gcsp-bar>b,#gc-job-widgets .gcsp-bar>span:first-child{margin-right:4px}'
@@ -366,11 +322,101 @@ W._gcJp2Auto = function(pid, bar){
   });
   return true;
 };
+/* the desk job page draws every paper in 🧭 Steps & papers (JOBDOCS / DOCAUTO stop drawing their own desk cards) */
+W._gcJp2Merged = function(p){ return !field() && !!(W._gcJobSteps && W._gcJobSteps.repaint); };
+/* a second tap instead of a yes/no popup: the first tap says what will happen, the second does it (6 s) */
+W._gcJp2Arm = function(b, txt){
+  if (!b) return false;
+  if (b.getAttribute('data-jp2-armed') === '1') { b.removeAttribute('data-jp2-armed'); return true; }
+  var was = b.textContent; b.setAttribute('data-jp2-armed', '1'); b.textContent = txt || 'Tap again to confirm';
+  ST.call(W, function(){ if (b.getAttribute('data-jp2-armed') === '1') { b.removeAttribute('data-jp2-armed'); b.textContent = was; } }, 6000);
+  return false;
+};
+/* ✏️ Edit Project: the outside GC portal (the GC's own site) — a plain field, kept on the job (gcPortalOutside); the 🏗 GC portal data stays */
+W._gcJp2GcField = function(e, re, z, De, R){
+  try {
+    if (!e || !re || !z) return null;
+    return e.jsx(re, { l: 'Outside GC portal — link / login (if the job has one)', children: e.jsx('input', { 'data-jp2-gcout': '1', style: R, value: z.gcPortalOutside || '',
+      onChange: function(G){ var v = G.target.value; De(function(St){ return Object.assign({}, St, { gcPortalOutside: v }); }); }, placeholder: 'https://… · user name (never a password)' }) });
+  } catch (x) { return null; }
+};
 W._gcJp2 = { paint: paint, groups: function(){ return GROUPS.map(function(g){ return g.k; }); }, groupOf: groupOf };
 })(window);
 </script>
 """.replace('__ACC__', ACC)
 
+REQMOD = r"""<script id="gc-patch-jobpage2-req">
+/* patch JOBPAGE2 (tools/patch_JOBPAGE2.py) — the job setup checklist's one helper, early in the page (the "Finish job setup" To-Do
+   below uses it as soon as a job is approved): ONLY the signed contract is required — a signed proposal / estimate counts. */
+(function(W){
+'use strict';
+if (W._gcSetupReq) return;
+function s(v){ return v == null ? '' : String(v).trim(); }
+function low(v){ return s(v).toLowerCase(); }
+function arr(v){ return Array.isArray(v) ? v : []; }
+function esc(v){ return s(v).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+/* ══ B. required / suggested — the one helper ══ */
+var REQ_STEP = { c1: 1, r1: 1 }, REQ_DOC = { gcb_contract: 1 };
+function isRequired(x){
+  if (!x) return false;
+  if (Array.isArray(x)) return !!REQ_STEP[x[0]];   /* 🧭 step: [id, when, what, paper, who] */
+  return !!REQ_DOC[s(x.doc)];                      /* 📑 paper */
+}
+/* what may count as "missing" anywhere: the signed contract — and the papers the law / the office hold the start for */
+function counts(x){ return isRequired(x) || (!Array.isArray(x) && !!x && !!(x.gate || x.hold || x.xr)); }
+function estsOf(pid){
+  var L = arr(W._crm && W._crm.estimates); if (!L.length && Array.isArray(W._gcEstimatesState)) L = W._gcEstimatesState;
+  return L.filter(function(e){ return e && s(e.pid || e.projectId) === s(pid) && e.deleted !== true && e._isDraft !== true; });
+}
+function sentEst(e){ return !!(e.sentPdf || arr(e.sentPdfs).length || s(e.sentAt) || s(e.sentDate) || s(e.portalPostedAt) || s(e._sentAt)); }
+function estSigned(e){
+  var st = low(e.status || e.clientStatus);
+  return e.customerSigned === true || e.signed === true || !!s(e.signedAt) || !!s(e.esignedAt) || !!s(e.contractSignedAt) || !!s(e.acceptedAt)
+    || low(e.contractStatus) === 'signed' || /^(signed|accepted|won)$/.test(st) || (st === 'approved' && sentEst(e));
+}
+function isProposal(e){ return /proposal/i.test([e.kind, e.type, e.docType, e.name, e.title].map(s).join(' ')); }
+var signedHooks = [];   /* fn(job, 'contract') → { signed, via, txt } */
+function contractSigned(p){
+  if (!p) return { signed: false };
+  if (p.contractSigned === true || s(p.contractSignedAt) || s(p.contractUrl) || s(p.contractFile) || p.contractTypedAt || low(p.jobStage) === 'signed' || (p.autoDocs && p.autoDocs.contract))
+    return { signed: true, via: 'contract', txt: 'signed contract' };
+  try { var J = W._gcJobDocs, st = J && J.paperState ? J.paperState(p, 'gcb_contract') : null; if (st && st.done && !st.sent && !st.na) return { signed: true, via: 'paper', txt: 'signed contract' }; } catch (e) {}
+  for (var hi = 0; hi < signedHooks.length; hi++) { try { var hr = signedHooks[hi](p, 'contract'); if (hr && hr.signed) return { signed: true, via: hr.via || 'contract', txt: hr.txt || 'signed contract' }; } catch (e) {} }   /* a shared signed-state function (another patch) plugs in here */
+  var E = estsOf(p.id).filter(estSigned);
+  if (E.length) return { signed: true, via: isProposal(E[0]) ? 'proposal' : 'estimate', txt: isProposal(E[0]) ? 'signed proposal' : 'signed estimate' };
+  var docs = arr(W._crm && W._crm.projectDocs).filter(function(d){ return d && s(d.pid || d.projectId) === s(p.id) && !d.deleted; });
+  for (var i = 0; i < docs.length; i++) {
+    var d = docs[i], t = [d.cat, d.category, d.name, d.title, d.filename].map(s).join(' ');
+    if (/unsigned|draft|template/i.test(t)) continue;
+    if (/signed/i.test(t) && /proposal/i.test(t)) return { signed: true, via: 'proposal', txt: 'signed proposal' };
+    if (/signed/i.test(t) && /estimate/i.test(t)) return { signed: true, via: 'estimate', txt: 'signed estimate' };
+    if (/contract|agreement/i.test(t) && (d.signed === true || s(d.signedAt) || /signed/i.test(t))) return { signed: true, via: 'contract', txt: 'signed contract' };
+  }
+  return { signed: false };
+}
+function emergency(p){ try { return !!(W._gcJobDocs && W._gcJobDocs.emergency && W._gcJobDocs.emergency(p)); } catch (e) { return false; } }
+/* the REQUIRED items still missing (the "Finish job setup" To-Do, the ➡ Next line): only the signed contract */
+function missing(p){ if (!p || emergency(p)) return []; return contractSigned(p).signed ? [] : ['signed contract']; }
+/* 📑 the agreement row: ✓ from a signed proposal / estimate (the paper's own state wins when there is one) */
+function jdState(p, x){
+  if (!isRequired(x)) return null;
+  var c = contractSigned(p); if (!c.signed || c.via === 'paper') return null;
+  return { done: true, older: true, txt: '✓ ' + c.txt };
+}
+function jdHead(p, items){
+  var req = arr(items).filter(isRequired), opt = arr(items).length - req.length, c = req.length ? contractSigned(p) : null;
+  return ' <span class="m" data-jp2-req="' + (req.length ? (c.signed ? 'ok' : 'missing') : 'none') + '">· '
+    + (req.length ? (c.signed ? '<b style="color:#166534">✓ Signed contract</b>' + (c.via === 'proposal' || c.via === 'estimate' ? ' (' + esc(c.txt) + ')' : '') : '<b style="color:#b91c1c">Required: signed contract</b>') + ' · ' : '')
+    + opt + ' optional tool' + (opt === 1 ? '' : 's') + '</span>';
+}
+W._gcSetupReq = { isRequired: isRequired, counts: counts, contractSigned: contractSigned, missing: missing, jdState: jdState, jdHead: jdHead, estSigned: estSigned, signedHooks: signedHooks };
+})(window);
+</script>
+"""
+# the helper, before SETUPTO (its first user)
+AUTOI = src.index('// GrayCo CRM — Automation Suite\n// #13  Won Job Auto-Setup'); assert src.count('// GrayCo CRM — Automation Suite\n// #13  Won Job Auto-Setup') == 1
+AUTOS = src.rindex('<script>', 0, AUTOI); assert AUTOI - AUTOS < 200
+src = src[:AUTOS] + REQMOD + src[AUTOS:]
 # ── the helper + the layout, before 🧭 JOBSTEPS ──
 rep('<script id="gc-patch-jobsteps">', MODULE + '<script id="gc-patch-jobsteps">')
 
@@ -413,40 +459,96 @@ function inPortal(p, x, d){
   try { if (d && d.id === 'proposal') on = /In the customer.s portal|Signed by the customer/.test(stat()); else if (x && x[3] && W._gcJobDocs && W._gcJobDocs.paperState) { var st = W._gcJobDocs.paperState(p, x[3]); on = !!(st && st.sent); } } catch (e) {}
   return on ? ' <span class="jp2-inp" data-js-inportal="1">📲 In portal</span>' : '';
 }
-function row(p, x, sug, d){
-  var ok = stepDone(p, x);
-  return '<div class="st' + (ok ? ' done' : '') + (sug ? ' sug' : ' req') + '" data-step="' + esc(x[0]) + '"' + (d ? ' data-paper="' + esc(d.id) + '"' : '') + '><input type="checkbox" data-js-done' + (ok ? ' checked' : '') + (ok && ok.auto ? ' disabled title="Ticked by itself"' : '') + ' aria-label="Done"><div><div class="w">' + esc(x[1]) + (sug ? ' <span class="sugt">Suggested</span>' : ' <span class="reqt">Required</span>') + '</div><div class="x">' + esc(x[2]) + (d ? ' <span class="m">· 📄 ' + esc(d.name) + '</span>' : '') + '</div><div class="m">' + whoSel(p, x[0], x[4]) + (ok ? ' · ✓ ' + (ok.na ? 'not needed' + (ok.by ? ' (' + esc(ok.by) + ')' : '') : ok.auto ? esc(ok.auto) + ' (by itself)' : esc(ok.by) + ' ' + esc(nice(ok.at))) : '') + inPortal(p, x, d) + '</div>'
-    + (d ? pBtns(d) : x[3] ? '<button type="button" data-js-doc="' + esc(x[3]) + '">📄 Open the paper</button>' : '') + (x[3] === 'gcb_lead_01' ? ' <a href="/epa-renovate-right.pdf" target="_blank" rel="noopener" style="display:inline-block;border:1px solid #cbd5e1;border-radius:7px;padding:3px 9px;font:600 12px Inter,Arial,sans-serif;color:#0f172a;text-decoration:none;margin-top:3px">📘 EPA pamphlet (print / give)</a>' : '')   /* EPAPAM */
+/* patch JOBPAGE2 (owner: "don't duplicate"): every paper of the job in ONE list — 📄 ESTFLOW's filled papers, 📑 the job-type papers
+   (JOBDOCS: state · 📤 Send · ✓ Done · N/A), ✍️ the e-sign papers (DOCAUTO: status · ✍️ Send to sign). A paper sits on its step's row;
+   the rest under 📎 Other papers. The key is the paper's library key (gcb_…); ESTFLOW's change order / warranty ARE those papers. */
+var SAME = { co: 'gcb_change_order', warranty: 'gcb_warranty' };
+function jdM(p){ try { var J = W._gcJobDocs; return J && J.deskParts ? J.deskParts(p) : null; } catch (e) { return null; } }
+function daM(p){ try { var A = W._gcDocAuto; return A && A.view ? A.view(p) : null; } catch (e) { return null; } }
+function jdWants(p){ var M = jdM(p); return !!(M && (M.wants || M.items.length)); }
+function daOn(p){ try { return !!(W._gcDocAuto && W._gcDocAuto.active && W._gcDocAuto.active(p)); } catch (e) { return false; } }
+function nt(t){ return s(t).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(); }
+function hsh(t){ t = String(t || ''); var h = 5381; for (var i = 0; i < t.length; i++) h = ((h << 5) + h + t.charCodeAt(i)) | 0; return (h >>> 0).toString(36) + ':' + t.length; }
+function mSig(p){ var a = ''; try { if (W._gcJobDocs && W._gcJobDocs.html) a = hsh(W._gcJobDocs.html(p)); } catch (e) {} var A = daM(p); return a + '|' + (A ? A.sig : ''); }
+function daBits(p, A, b){
+  if (!A || !b) return '';
+  var st = A.stOf(b);
+  return '<span class="jp2-da" data-daid="' + esc(b.id) + '">✍️ ' + (st.txt ? esc(st.txt) : 'e-sign') + '</span>' + (!st.req ? '<button type="button" data-da-one="' + esc(b.id) + '" title="Puts it in the customer\'s portal to e-sign">✍️ Send to sign</button>' : '');
+}
+function jdBits(P, x, withTitle, noOpen, jkHere){
+  return '<span class="jp2-jd"' + (jkHere ? ' data-jk="' + esc(x.k) + '"' : '') + '>' + (withTitle ? '📄 <span data-ptitle="1">' + esc(x.label) + '</span> ' : '') + P.badges.replace(/<span class="(reqt|sugt)">[^<]*<\/span>/g, '') + ' ' + P.state + (noOpen ? '' : P.open) + P.acts + '</span>';
+}
+function row(p, x, sug, B, M, A){
+  var ok = stepDone(p, x), d = B.d, jx = B.x, db = B.b, P = jx && M ? M.parts(jx) : null;
+  var title = d ? d.name : jx ? jx.label : db ? db.name : '', showT = title && nt(x[2]).indexOf(nt(title)) < 0;
+  var alt = d && jx && SAME[d.id] !== (s(jx.doc) || s(jx.k));   /* the proposal on the contract step, and the agreement too: both, each named once */
+  var keys = [].concat(d ? ['ef:' + d.id] : [], jx ? [s(jx.doc) || s(jx.k)] : [], db ? [db.id] : []).filter(function(v, i, a){ return a.indexOf(v) === i; });
+  return '<div class="st' + (ok ? ' done' : '') + (sug ? ' sug' : ' req') + '" data-step="' + esc(x[0]) + '"' + (d ? ' data-paper="' + esc(d.id) + '"' : '') + ' data-pks="' + esc(keys.join(' ')) + '"' + (P && !alt ? ' data-jk="' + esc(jx.k) + '"' : '') + '><input type="checkbox" data-js-done' + (ok ? ' checked' : '') + (ok && ok.auto ? ' disabled title="Ticked by itself"' : '') + ' aria-label="Done"><div><div class="w">' + esc(x[1]) + (sug ? ' <span class="sugt">Suggested</span>' : ' <span class="reqt">Required</span>') + '</div><div class="x">' + esc(x[2]) + (showT ? ' <span class="m">· 📄 <span data-ptitle="1">' + esc(title) + '</span></span>' : '') + '</div><div class="m">' + whoSel(p, x[0], x[4]) + (ok ? ' · ✓ ' + (ok.na ? 'not needed' + (ok.by ? ' (' + esc(ok.by) + ')' : '') : ok.auto ? esc(ok.auto) + ' (by itself)' : esc(ok.by) + ' ' + esc(nice(ok.at))) : '') + inPortal(p, x, d) + (P && !alt ? ' ' + P.tag.replace(/^<div class="tag">/, '<span class="tag">').replace(/<\/div>/, '</span>') : '') + '</div>'
+    + (d ? pBtns(d) : jx ? '' : x[3] ? '<button type="button" data-js-doc="' + esc(x[3]) + '">📄 Open the paper</button>' : '') + (x[3] === 'gcb_lead_01' ? ' <a href="/epa-renovate-right.pdf" target="_blank" rel="noopener" style="display:inline-block;border:1px solid #cbd5e1;border-radius:7px;padding:3px 9px;font:600 12px Inter,Arial,sans-serif;color:#0f172a;text-decoration:none;margin-top:3px">📘 EPA pamphlet (print / give)</a>' : '')   /* EPAPAM */
+    + (P ? (alt ? '<div class="jp2-alt" data-jk="' + esc(jx.k) + '">· or ' + jdBits(P, jx, true, false) + ' ' + P.tag.replace(/^<div class="tag">/, '<span class="tag">').replace(/<\/div>/, '</span>') + '</div>' : jdBits(P, jx, false, !!d)) : '')
+    + daBits(p, A, db)
     + hooks(W._gcPaperRowHooks, { p: p, pid: s(p.id), stepId: x[0], docId: d ? d.id : s(x[3]), doc: d || null })
     + (sug && !ok ? ' <button type="button" data-js-na>✕ Not needed</button>' : '') + '</div></div>';
 }
+/* a paper that is not a step: 📎 Other papers */
+function orow(p, B, M, A){
+  var d = B.d, jx = B.x, db = B.b, P = jx && M ? M.parts(jx) : null, key = jx ? (s(jx.doc) || s(jx.k)) : d ? 'ef:' + d.id : db.id;
+  var title = d ? d.name : jx ? jx.label : db.name, req = !!(P && (P.rq && W._gcSetupReq || P.legal));
+  var keys = [].concat(d ? ['ef:' + d.id] : [], jx ? [s(jx.doc) || s(jx.k)] : [], db ? [db.id] : []).filter(function(v, i, a){ return a.indexOf(v) === i; });
+  return '<div class="st ' + (req ? 'req' : 'sug') + (P && P.cls ? P.cls : '') + '"' + (d ? ' data-paper="' + esc(d.id) + '"' : '') + ' data-pks="' + esc(keys.join(' ')) + '"' + (jx ? ' data-jk="' + esc(jx.k) + '"' : '') + '><span></span><div><div class="x"><span data-ptitle="1">' + esc(title) + '</span>' + (P ? P.badges : ' <span class="sugt">Suggested</span>') + '</div>'
+    + '<div class="m">' + whoSel(p, 'doc:' + (d ? d.id : key), d && d.sign || db ? 'Customer signs' : 'Customer') + inPortal(p, null, d) + (P ? ' ' + P.tag.replace(/^<div class="tag">/, '<span class="tag">').replace(/<\/div>/, '</span>') : '') + '</div>'
+    + (d ? pBtns(d) : '') + (P ? jdBits(P, jx, false, !!d) : '') + daBits(p, A, db)
+    + hooks(W._gcPaperRowHooks, { p: p, pid: s(p.id), stepId: '', docId: d ? d.id : key, doc: d || null }) + '</div></div>';
+}
 function html(p){
-  var K = kinds(p), k = pk(p), used = {}, h = '<h4>🧭 Steps & papers</h4><div class="m">What to do, which paper, and who it goes to — in order. Papers open filled in with this job. Only the signed contract is required (a signed proposal or estimate counts); the rest are optional tools.</div>';
+  var K = kinds(p), k = pk(p), M = jdM(p), A = daM(p), used = {}, h = '<h4>🧭 Steps & papers</h4><div class="m">What to do, which paper, and who it goes to — in order. Each paper is here once: on its step, or under 📎 Other papers. Only the signed contract is required (a signed proposal or estimate counts); the rest are optional tools.</div>';
+  try { if (W._gcJobDocs && W._gcJobDocs.css) W._gcJobDocs.css(); } catch (e) {}
+  /* the papers by key */
+  var JI = {}, JO = [], JD = {}; (M ? M.items : []).forEach(function(x){ var kk = s(x.k) || s(x.doc), dk = s(x.doc) || kk; if (!kk || JI[kk]) return; JI[kk] = x; JO.push(kk); (JD[dk] = JD[dk] || []).push(kk); });
+  var AI = {}, AO = []; (A ? A.list.concat(A.more) : []).forEach(function(b){ if (b && b.id && !AI[b.id]) { AI[b.id] = b; AO.push(b.id); } });
+  var EO = k ? k.docs.slice() : [];
+  var take = function(key, kk){ var B = { x: null, b: null, d: null }; if (!kk && key) kk = (JD[key] || []).filter(function(z){ return !used['jd:' + z]; })[0]; if (kk && JI[kk] && !used['jd:' + kk]) { B.x = JI[kk]; used['jd:' + kk] = 1; key = s(B.x.doc) || key; } if (key && AI[key] && !used['da:' + key]) { B.b = AI[key]; used['da:' + key] = 1; }
+    if (key) EO.forEach(function(d){ if (!B.d && SAME[d.id] === key && !used['ef:' + d.id]) { B.d = d; used['ef:' + d.id] = 1; } }); return B; };
+  /* the header: ✍️ e-sign gate, 📄 the packet, 📑 job-type papers, ✍️ e-sign papers */
+  if (A && A.missing.length) h += '<div class="jp2-gate"><b>⛔ This job cannot start</b>' + A.gateNote + ' until these are in the customer\'s hands (portal, e-mail or signed): ' + A.missing.map(function(z){ return esc(z.name) + ' <button type="button" data-da-hand="' + esc(z.id) + '">✓ Given in person</button>'; }).join(' · ') + '</div>';
   if (k) {   /* the packet's header, once: ⬇ Download all · 🖨 Print all · the portal status (📤 Put in portal) */
     var c = W._gcJp2Card, mm = c && c.querySelector('.m'), lic = c && c.querySelector('[data-gcef-lic]');
     h += '<div class="jp2-ph" data-jp2-papers="1"><span class="m">📄 ' + (mm ? mm.innerHTML : esc(k.est.name || 'Estimate')) + '</span><span class="jp2-pha"><button type="button" data-gcef-a="dlall">⬇ Download all</button><button type="button" data-gcef-a="prall">🖨 Print all</button>' + (W._gcPortalDef && typeof W._gcPortalDef.postSelected === 'function' || W._gcPortalDoc && typeof W._gcPortalDoc.post === 'function' ? '<button type="button" data-jp2-postsel="1">📲 Put selected in portal</button>' : '') + hooks(W._gcPaperHeadHooks, { p: p, pid: s(p.id), docs: k.docs }) + '</span>'
       + '<div class="gcef-st" data-gcef-st>' + (stat() || '…') + '</div>' + (lic ? lic.outerHTML : '') + '</div>';
   }
-  var dFor = function(x){ if (!k) return null; var d = k.docs.filter(function(z){ return PMAP[z.id] && PMAP[z.id][x[0]] && !used[z.id]; })[0]; if (d) used[d.id] = 1; return d || null; };
+  if (M && (M.items.length || M.wants)) h += '<div class="jp2-jdh" data-jp2-jdh="1"><span class="m">📑 Job-type papers' + (M.tyLabel ? ' · ' + esc(M.tyLabel) : '') + M.head + ' · nothing goes out by itself — 📤 Send is your click' + M.edit + '</span>' + M.top + (M.items.length ? '' : '<div class="m">No paperwork for this job type yet — set the job type (water, fire, mold, asbestos, lead, construction …).</div>') + '</div>';
+  if (A && (A.list.length || A.more.length)) h += '<div class="jp2-dah" data-jp2-dah="1"><span class="m">✍️ E-sign papers · ' + A.signed + '/' + A.list.length + ' signed · at most ' + A.MAX + ', to the customer\'s portal (the customer gets one e-mail) · ' + (A.auto ? 'this job sends them by itself' : 'older job: tap to send') + '</span>' + (A.waiting ? '<button type="button" data-da-go>✍️ Send ' + A.waiting + ' paper' + (A.waiting === 1 ? '' : 's') + ' to sign</button>' : '') + '</div>';
+  var dFor = function(x){ var B = take(s(x[3])); if (!B.d && k) { var d = k.docs.filter(function(z){ return PMAP[z.id] && PMAP[z.id][x[0]] && !used['ef:' + z.id]; })[0]; if (d) { B.d = d; used['ef:' + d.id] = 1; if (!B.x && SAME[d.id]) { var t2 = take(SAME[d.id]); B.x = t2.x; B.b = B.b || t2.b; } } } return B; };
   K.forEach(function(kk){
     var l = stepsFor(kk, p), req = l.filter(isReq), sug = l.filter(function(x){ return !isReq(x); }), rd = req.filter(function(x){ return stepDone(p, x); }).length, nx = nextOf(p, l), ns = nx ? null : nextSug(p, l);   /* patch DOCSTEPS + JOBPAGE2 */
     h += '<details' + (req.length && rd < req.length ? ' open' : '') + '><summary>' + esc(PLAY[kk][0]) + (req.length ? ' · required ' + rd + '/' + req.length : ' · optional tools') + '</summary>'
       + '<div class="m" data-js-next="' + esc(nx ? nx[0] : '') + '" data-js-sug="' + esc(ns ? ns[0] : '') + '" style="' + (nx ? 'font-weight:700;color:#0f766e;' : 'color:#64748b;') + 'margin:2px 0 4px">'
       + (nx ? '➡ Next: ' + esc(nx[2]) + ' (' + esc(nx[1]) + ')' : ns ? 'Suggested: ' + esc(ns[2]) : req.length ? '✓ Signed contract — nothing else is required' : '') + '</div>';
-    req.forEach(function(x){ h += row(p, x, false, dFor(x)); });
-    if (sug.length) { var sh = sug.map(function(x){ return row(p, x, true, dFor(x)); }).join(''); h += '<details class="jp2-opt"><summary>Optional tools ▾ (' + sug.length + ')</summary>' + sh + '</details>'; }
+    req.forEach(function(x){ h += row(p, x, false, dFor(x), M, A); });
+    if (sug.length) { var sh = sug.map(function(x){ return row(p, x, true, dFor(x), M, A); }).join(''); h += '<details class="jp2-opt"><summary>Optional tools ▾ (' + sug.length + ')</summary>' + sh + '</details>'; }
     h += '</details>';
   });
-  var rest = k ? k.docs.filter(function(d){ return !used[d.id]; }) : [];
-  if (rest.length) h += '<details open class="jp2-other"><summary>📎 Other papers (' + rest.length + ')</summary>' + rest.map(function(d){
-    return '<div class="st sug" data-paper="' + esc(d.id) + '"><span></span><div><div class="x">' + esc(d.name) + ' <span class="sugt">Suggested</span></div><div class="m">' + whoSel(p, 'doc:' + d.id, d.sign ? 'Customer signs' : 'Customer') + inPortal(p, null, d) + '</div>' + pBtns(d) + hooks(W._gcPaperRowHooks, { p: p, pid: s(p.id), stepId: '', docId: d.id, doc: d }) + '</div></div>'; }).join('') + '</details>';
+  /* 📎 Other papers: job-type papers by when (the ones the law / office made required stay in sight; plain ones under Optional tools), then the rest */
+  var oh = '', n = 0, WN = (M && M.WHEN) || { before: 'Before work starts', during: 'During the job', after: 'At completion' };
+  ['before', 'during', 'after'].forEach(function(w){
+    var main = '', opt = '', no = 0;
+    JO.forEach(function(kk){ var x = JI[kk]; if (used['jd:' + kk] || x.when !== w) return; var B = take(s(x.doc) || kk, kk), P = M.parts(x), r = orow(p, B, M, A); n++; if (P.sg) { opt += r; no++; } else main += r; });
+    if (main || opt) oh += '<div class="jp2-sec">' + esc(WN[w] || w) + '</div>' + main + (opt ? '<details class="jp2-opt"><summary>Optional tools ▾ (' + no + ')</summary>' + opt + '</details>' : '');
+  });
+  var rest = '';
+  JO.forEach(function(kk){ if (!used['jd:' + kk]) { var B = take(s(JI[kk].doc) || kk, kk); rest += orow(p, B, M, A); n++; } });
+  EO.forEach(function(d){ if (used['ef:' + d.id]) return; used['ef:' + d.id] = 1; var B = { d: d, x: null, b: null }; if (SAME[d.id]) { var t3 = take(SAME[d.id]); B.x = t3.x; B.b = t3.b; } rest += orow(p, B, M, A); n++; });
+  AO.forEach(function(id){ if (used['da:' + id]) return; used['da:' + id] = 1; rest += orow(p, { d: null, x: null, b: AI[id] }, M, A); n++; });
+  if (rest) oh += (oh ? '<div class="jp2-sec">More papers for this job</div>' : '') + rest;
+  if (n) h += '<details open class="jp2-other"><summary>📎 Other papers (' + n + ')</summary>' + oh + '</details>';
+  if (M && M.bottom) h += M.bottom;
   return h;
 }"""
 src = src[:i] + NEW_HTML + src[j:]
 rep("    if (!p || !kinds(p).length) { if (cur) cur.remove(); return; }",
-    "    if (!p || (!kinds(p).length && !pk(p))) { if (cur) cur.remove(); return; }   /* patch JOBPAGE2: the job's papers show here too */")
+    "    if (!p || (!kinds(p).length && !pk(p) && !jdWants(p) && !daOn(p))) { if (cur) cur.remove(); return; }   /* patch JOBPAGE2: every paper of the job shows here */")
 rep("    var sig = JSON.stringify([p.id, kinds(p), p.steps || {}, kinds(p).map(function(k){ return doneIds(p, k).join(','); })]);",
-    "    var sig = JSON.stringify([p.id, kinds(p), p.steps || {}, kinds(p).map(function(k){ return doneIds(p, k).join(','); }), jp2Sig(p)]);   /* patch JOBPAGE2: + papers / who / portal status */")
+    "    var sig = JSON.stringify([p.id, kinds(p), p.steps || {}, kinds(p).map(function(k){ return doneIds(p, k).join(','); }), jp2Sig(p), mSig(p)]);   /* patch JOBPAGE2: + papers / who / portal status / job-type + e-sign papers */")
 rep_in('<script id="gc-patch-jobsteps">', '</script>', "    cur.setAttribute('data-pid', p.id); cur.setAttribute('data-sig', sig); cur.innerHTML = html(p);",
     "    cur.setAttribute('data-pid', p.id); cur.setAttribute('data-gcef', p.id); cur.setAttribute('data-sig', sig); cur.innerHTML = html(p);   /* patch JOBPAGE2: data-gcef — ESTFLOW's own buttons work here */", 1)
 rep("SI.call(W, paint, 1400);\nW._gcJobSteps = {", "SI.call(W, paint, 1400);\nW._gcJobSteps = { repaint: function(){ var c = D.getElementById('gc-js'); if (c) c.setAttribute('data-sig', ''); paint(); },   /* patch JOBPAGE2 */")
@@ -518,5 +620,120 @@ rep("""setTimeout(async function(){
   projects.forEach(function(p){ if (!(p.id in _lastProjectStatuses)) _lastProjectStatuses[p.id] = (p.status||'').toLowerCase(); });
   if (!projects.length && (seedStatuses.n = (seedStatuses.n || 0) + 1) < 30) setTimeout(seedStatuses, 2000);   /* patch JOBPAGE2: the list was not in yet */
 }, 2000);""")
+
+# ══ JOBPAGE2 part 2 (owner: "don't duplicate"): the 📑 Paperwork list (JOBDOCS) and the ✍️ Customer papers card (DOCAUTO) are drawn
+#    INSIDE 🧭 Steps & papers on the desk — each paper once (its step row, or 📎 Other papers), every function on that row.
+#    JOBDOCS / DOCAUTO keep their data, timers and click handlers; they only stop drawing their own cards on the desk.
+
+# ── 📑 JOBDOCS: one row's parts (state / Open / actions) as a function, and the card's top / bottom for the merged view ──
+OLD_LOOP = """    L.forEach(function(x){
+      var st = stateOfItem(p, x) || (W._gcSetupReq ? W._gcSetupReq.jdState(p, x) : null), lock = x.gate && !em && !x.stale && !given(p, x);
+      var __rq = !W._gcSetupReq || W._gcSetupReq.isRequired(x), __sg = w === 'before' && !__rq && !(x.la || x.ep || x.gate || x.xr || x.hold || x.due || (EP && EP.meta && (EP.meta(x) || {}).due));   /* patch JOBPAGE2: a plain suggested paper */
+      if (__sg) nS++; var __row = '';
+"""
+i = src.index(OLD_LOOP); assert src.count(OLD_LOOP) == 1
+j = src.index("      if (__sg) sug += __row; else h += __row;\n    });\n", i)
+body = src[i + len(OLD_LOOP):j]
+# body = the "var due = …;" line + the "__row += …;" statement (as patched above)
+due_line, row_stmt = body.split('\n', 1)
+assert due_line.strip().startswith('var due = '), due_line[:40]
+assert row_stmt.lstrip().startswith("__row += '<div class=\"r'"), row_stmt[:60]
+# pieces of the row statement
+def cut(a, b):
+    ia = row_stmt.index(a); ib = row_stmt.index(b, ia) if b else len(row_stmt)
+    return row_stmt[ia:ib]
+BADGES = cut("(W._gcSetupReq && __rq ?", "\n        + '<div class=\"tag\">")
+TAG = cut("'<div class=\"tag\">", " + '</div>'\n        + '<div class=\"b\">'")
+STATE = cut("(st ? '<span class=\"' + (st.sent ? 'due' : 'ok') + '\">' + esc(st.txt) + '</span>' : due)", "\n        + (x.needsForm ?")
+OPEN = cut("(x.needsForm ? (office() ?", "\n        + (x.doc === 'gcb_pay_app' ? (st")
+ACTS = cut("(x.doc === 'gcb_pay_app' ? (st", "\n        + '</div></div>';")
+# strip the trailing line comments inside ACTS (they end at a newline) so it can sit in one expression
+import re
+ACTS = re.sub(r"   /\*[^\n]*?\*/", "", ACTS)
+BADGES = BADGES.rstrip()
+NEW_LOOP = """    L.forEach(function(x){
+      var P = itemParts(p, x, w, em, start); if (P.sg) nS++;   /* patch JOBPAGE2: the row's parts (also drawn in 🧭 Steps & papers) */
+      var __row = '<div class="r' + P.cls + '" data-jk="' + esc(x.k) + '"><div class="l"><b>' + esc(x.label) + '</b>' + P.badges + P.tag + '</div><div class="b">' + P.state + P.open + P.acts + '</div></div>';
+      if (P.sg) sug += __row; else h += __row;
+    });
+"""
+src = src[:i] + NEW_LOOP + src[j + len("      if (__sg) sug += __row; else h += __row;\n    });\n"):]
+PARTS = """/* patch JOBPAGE2: one paper's parts — the 📑 card's row and the same paper on its 🧭 Steps & papers row */
+function itemParts(p, x, w, em, start){
+  var st = stateOfItem(p, x) || (W._gcSetupReq ? W._gcSetupReq.jdState(p, x) : null), lock = x.gate && !em && !x.stale && !given(p, x);
+  var __rq = !W._gcSetupReq || W._gcSetupReq.isRequired(x), __sg = w === 'before' && !__rq && !(x.la || x.ep || x.gate || x.xr || x.hold || x.due || (EP && EP.meta && (EP.meta(x) || {}).due));
+""" + "  " + due_line.strip() + """
+  return { st: st, rq: __rq, sg: __sg, lock: lock, legal: !!(x.la || x.ep || x.gate || x.xr || x.hold), cls: (x.stale ? ' old' : '') + (__sg ? ' jp2-sug' : ''),
+    badges: """ + BADGES + """,
+    tag: """ + TAG + """,
+    state: """ + STATE + """,
+    open: """ + OPEN + """,
+    acts: """ + ACTS + """ };
+}
+/* patch JOBPAGE2: the card's top and bottom (header, ＋ add, EPA / HUD summary, emergency notes, history) for 🧭 Steps & papers */
+function deskParts(p){
+  if (!p) return null;
+  var J = jd(p), saved = !!J.items, items = saved ? arr(J.items) : want(p).items, ty = saved ? arr(J.types) : types(p), em = emergency(p), start = s(p.startDate).slice(0, 10), top = '', bottom = '';
+  try { if (W._gcJobReq && W._gcJobReq.cardAdd) top += W._gcJobReq.cardAdd(p); } catch (e) {}
+  try { if (W._gcEpaHud && W._gcEpaHud.cardTop) top += W._gcEpaHud.cardTop(p, items); } catch (e) {}
+  if (em) top += '<div class="em">🚨 Emergency mitigation job — these papers are due, but they never hold the job back.</div>';
+  var ef = em && company(p) !== 'environmental' ? envFound(p) : []; if (ef.length) top += '<div class="em" style="background:#fff7ed;border-color:#fed7aa;color:#9a3412">☣️ ' + esc(ef.join(' / ')) + ' found on this emergency job — GrayCo Environmental needs to get involved (a To-Do is on the office list). The work here is not held back.</div>';
+  if (!saved && items.length) top += '<div class="em" style="background:#f8fafc;border-color:#e2e8f0;color:#334155">This job does not have its paperwork list yet. <button type="button" data-jd="add" class="g">＋ Add this paperwork to the job</button></div>';
+  try { if (W._gcJobReq && W._gcJobReq.cardBottom) bottom += W._gcJobReq.cardBottom(p); } catch (e) {}
+  return { items: items, saved: saved, em: em, start: start, WHEN: WHEN, tyLabel: ty.length ? rowsLabel(ty) : '', top: top, bottom: bottom,
+    head: W._gcSetupReq ? W._gcSetupReq.jdHead(p, items) : '', edit: admin() ? ' <button type="button" data-jd="edit" style="min-height:28px;padding:2px 8px">✏️ Edit the table</button>' : '',
+    wants: !!(J.items || types(p).length || (W._gcJobReq && W._gcJobReq.canAdd && W._gcJobReq.canAdd(p))),
+    parts: function(x){ return itemParts(p, x, x.when, em, start); } };
+}
+"""
+rep("function rowsLabel(keys){ var rows = table().types;", PARTS + "function rowsLabel(keys){ var rows = table().types;")
+rep("W._gcJobDocs = { stateOfItem: stateOfItem,", "W._gcJobDocs = { deskParts: deskParts, itemParts: itemParts,   /* patch JOBPAGE2 */ stateOfItem: stateOfItem,")
+# the desk card is drawn in 🧭 Steps & papers (the field card #gc-jd-f stays)
+rep("    signedRefresh(p.id); syncSigned(p);\n    var back = findBack(); if (!back || typeof W._gcJobBox !== 'function') return;\n    var box = W._gcJobBox(back); if (!box) return; css();\n    var body = html(p);",
+    "    signedRefresh(p.id); syncSigned(p);\n    var back = findBack(); if (!back || typeof W._gcJobBox !== 'function') return;\n    var box = W._gcJobBox(back); if (!box) return; css();\n"
+    "    if (W._gcJp2Merged && W._gcJp2Merged(p)) { if (cur) cur.remove(); return; }   /* patch JOBPAGE2: drawn in 🧭 Steps & papers (one list of papers) */\n    var body = html(p);")
+rep("e.target.closest('#gc-jd [data-jd], #gc-jd-f [data-jd]') : null; if (!b) return;",
+    "e.target.closest('#gc-jd [data-jd], #gc-jd-f [data-jd], #gc-js [data-jd]') : null; if (!b) return;   /* patch JOBPAGE2: + 🧭 Steps & papers */")
+rep("var c = b.closest('#gc-jd, #gc-jd-f'), pid = c && c.getAttribute('data-pid')",
+    "var c = b.closest('#gc-jd, #gc-jd-f, #gc-js'), pid = c && c.getAttribute('data-pid')")
+rep("if (op && op.id && D.getElementById('gc-jd')) portalLog(proj(op.id));",
+    "if (op && op.id && (D.getElementById('gc-jd') || D.getElementById('gc-js'))) portalLog(proj(op.id));   /* patch JOBPAGE2 */")
+
+# ── ✍️ DOCAUTO: its papers' state for 🧭 Steps & papers; no own card on the desk; its buttons work there (no popups there) ──
+rep("    var sig = JSON.stringify([p.id, missing(p), list.map(function(b){ return b.id; }), more.map(function(b){ return b.id; }), reqs.map(function(r){ return r.id + r.status + r.inPortal; }), sent]);\n",
+    "    var sig = JSON.stringify([p.id, missing(p), list.map(function(b){ return b.id; }), more.map(function(b){ return b.id; }), reqs.map(function(r){ return r.id + r.status + r.inPortal; }), sent]);\n"
+    "    if (W._gcJp2Merged && W._gcJp2Merged(p)) { if (cur) cur.remove(); if (MSIG[p.id] !== sig) { MSIG[p.id] = sig; try { if (W._gcJobSteps && W._gcJobSteps.repaint) W._gcJobSteps.repaint(); } catch (e) {} } return; }   /* patch JOBPAGE2: drawn in 🧭 Steps & papers */\n")
+VIEW = """/* patch JOBPAGE2: the ✍️ papers' state, for 🧭 Steps & papers (the same words as the card) */
+var MSIG = {};
+function view(p){
+  if (!p || !active(p)) return null;
+  var c = PAPERS[p.id] || {}, l = LISTS[p.id] || {}, list = c.list || [], more = c.more || [], reqs = l.items || [], sent = (p.docAuto && p.docAuto.sent) || {};
+  var rq = function(b){ return reqs.find(function(r){ return r.kind === 'doc' && s(r.refId) === 'dl_' + b.id && r.status !== 'void'; }); };
+  var inList = function(b){ return list.some(function(z){ return z.id === b.id; }); };
+  var stOf = function(b){ var r = rq(b);
+    if (inList(b)) return { req: !!r, signed: !!(r && r.status === 'signed'), txt: !r ? (sent[b.id] ? '⏳ sending…' : '— not sent yet') : r.status === 'signed' ? '✅ Signed' + (r.signed && r.signed.name ? ' by ' + s(r.signed.name) : '') : r.status === 'declined' ? '⚠️ Declined' : r.inPortal ? '📬 In the portal — waiting to sign' : '⏳ waiting' };
+    return { req: !!r, signed: !!(r && r.status === 'signed'), txt: r ? (r.status === 'signed' ? '✅ Signed' : '📬 In the portal') : '' }; };
+  var mz = missing(p).map(function(id){ var b = byId(id); return { id: id, name: b ? b.name : id }; });
+  return { list: list, more: more, stOf: stOf, inList: inList, missing: mz, gateNote: mz.length ? gateNote(p) : '', MAX: MAX,
+    waiting: list.filter(function(b){ return !rq(b); }).length, signed: list.filter(function(b){ var r = rq(b); return r && r.status === 'signed'; }).length,
+    auto: !!(started(p) || (p.docAuto && p.docAuto.on)), sig: JSON.stringify([list.map(function(b){ return b.id; }), more.map(function(b){ return b.id; }), reqs.map(function(r){ return r.id + r.status + r.inPortal; }), sent, mz.map(function(z){ return z.id; })]) };
+}
+"""
+rep("D.addEventListener('click', function(e){\n  var hb = e.target && e.target.closest ? e.target.closest('#gc-da [data-da-hand]') : null;\n  if (hb) { var hid = hb.getAttribute('data-da-hand'), hp = D.getElementById('gc-da').getAttribute('data-pid'), hbn = byId(hid);\n    if (W.confirm('Mark \"",
+    VIEW + "D.addEventListener('click', function(e){\n  var hb = e.target && e.target.closest ? e.target.closest('#gc-da [data-da-hand], #gc-js [data-da-hand]') : null;   /* patch JOBPAGE2: + 🧭 Steps & papers */\n"
+    "  if (hb) { var hid = hb.getAttribute('data-da-hand'), hp = hb.closest('#gc-da, #gc-js').getAttribute('data-pid'), hbn = byId(hid);\n"
+    "    var __ok = hb.closest('#gc-js') && W._gcJp2Arm ? W._gcJp2Arm(hb, '✓ Yes — given in person (keep the signed copy)') : null; if (__ok === false) return;   /* patch JOBPAGE2: a second tap, no popup */\n"
+    "    if (__ok || W.confirm('Mark \"")
+rep("  var b = e.target && e.target.closest ? e.target.closest('#gc-da [data-da-go], #gc-da [data-da-one]') : null; if (!b) return;\n  var pid = D.getElementById('gc-da').getAttribute('data-pid'), one = b.getAttribute('data-da-one');\n  if (paused()) { W.alert('⏸ Data-entry mode is on — nothing is sent.'); return; }",
+    "  var b = e.target && e.target.closest ? e.target.closest('#gc-da [data-da-go], #gc-da [data-da-one], #gc-js [data-da-go], #gc-js [data-da-one]') : null; if (!b) return;   /* patch JOBPAGE2: + 🧭 Steps & papers */\n"
+    "  var pid = b.closest('#gc-da, #gc-js').getAttribute('data-pid'), one = b.getAttribute('data-da-one');\n"
+    "  if (paused()) { try { if (W._gcSys && W._gcSys.toast) W._gcSys.toast('⏸ Data-entry mode is on — nothing is sent.', true); else W.alert('⏸ Data-entry mode is on — nothing is sent.'); } catch (er) {} return; }   /* patch JOBPAGE2: a note, not a popup */")
+rep("W._gcDocAuto = { gate: gate,", "W._gcDocAuto = { view: view,   /* patch JOBPAGE2 */ gate: gate,")
+
+# ── ✏️ Edit Project: a small plain field for an outside GC portal (the GC's own site: link / user name — never a password) ──
+rep("window._gcAMJobPanel?window._gcAMJobPanel(e,re,z,De):null/* patch APEMAILS */,",
+    "window._gcAMJobPanel?window._gcAMJobPanel(e,re,z,De):null/* patch APEMAILS */,window._gcJp2GcField?window._gcJp2GcField(e,re,z,De,R):null/* patch JOBPAGE2 */,")
+rep("          'moreClientEmails',\n", "          'moreClientEmails',\n          /* patch JOBPAGE2: the outside GC portal (link / login) on ✏️ Edit Project */\n          'gcPortalOutside',\n")
+
 open(path, 'w', encoding='utf-8').write(src)
 print('JOBPAGE2: patched')

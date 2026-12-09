@@ -86,12 +86,12 @@ try {
     const roofUnderTitle = [...root.children].indexOf(document.querySelector('section.gcrm')) >= 0;
     const half = w => document.querySelector('#gc-jp2-portals [data-jp2-half="' + w + '"]');
     return { ys, maxOther: Math.max(...others), minOther: Math.min(...others), roofUnderTitle, cust: half('cust') && half('cust').innerText.replace(/\s+/g, ' ').slice(0, 3000), need: (document.querySelector('#gc-jp2-portals [data-jp2-need]') || {}).textContent, sub: half('sub') && half('sub').innerText.replace(/\s+/g, ' ').slice(0, 300),
-      gcefDesk: !!document.querySelector('main section.gcef'), roofOpen: document.getElementById('gc-jp2-measure').open, roofBg: getComputedStyle(document.querySelector('#gc-jp2-measure section.gcrm [data-rm="measure"]') || document.body).backgroundColor };
+      gcefDesk: !!document.querySelector('main section.gcef') || !!document.getElementById('gc-jd') || !!document.getElementById('gc-da'), roofOpen: document.getElementById('gc-jp2-measure').open, roofBg: getComputedStyle(document.querySelector('#gc-jp2-measure section.gcrm [data-rm="measure"]') || document.body).backgroundColor };
   });
   ok(L.ys.js < L.ys.auto && L.ys.auto < L.ys.portals && L.ys.portals < L.ys.tools && L.ys.tools <= L.minOther && L.ys.measure > L.maxOther, 'JOB TOOLS order: Steps & papers → Customer automations → Portals → Job tools … Measure / Plans last', L);
   ok(/Customer portal/i.test(L.cust) && /Requested from customer/.test(L.cust) && /1 waiting on the customer/.test(L.need || '') && /Sub portal/i.test(L.sub) && /Subs & portal messages/.test(L.sub), '🔗 Portals: customer half (📎 requested, 1 waiting) beside the sub half', L);
   ok(!L.roofUnderTitle && L.roofOpen && L.roofBg !== 'rgb(180, 83, 9)', '🏠 Roof from address: not under the job title; in 📏 Measure / Plans (open on a roofing job), not orange', L);
-  ok(!L.gcefDesk, 'no separate 📄 Paperwork card on the desk job page', L);
+  ok(!L.gcefDesk, 'no separate 📄 Paperwork card, 📑 Paperwork list or ✍️ Customer papers card on the desk job page', L);
 
   /* Steps & papers */
   await H.waitFor(A, () => /portal/i.test((document.querySelector('#gc-js [data-gcef-st]') || {}).textContent || ''), null, 20000);
@@ -130,9 +130,37 @@ try {
   await A.ev(() => { const L = window._crm.estimates || window._gcEstimatesState; const e = L.find(x => x.id === 'EJR'); e.status = 'Signed'; e.signedAt = new Date().toISOString(); });
   ok(await H.waitFor(A, () => { const c = document.querySelector('#gc-js [data-step="r1"]'), n = document.querySelector('#gc-js [data-js-next]'); return c && c.classList.contains('done') && /signed estimate/.test(c.innerText) && n && !/➡ Next/.test(n.textContent) && /^Suggested: /.test(n.textContent); }, null, 15000),
     'a signed estimate ticks "Contract signed" by itself; the Next line goes quiet ("Suggested: …")', await A.ev(() => ({ r1: (document.querySelector('#gc-js [data-step="r1"]') || {}).innerText, n: (document.querySelector('#gc-js [data-js-next]') || {}).textContent })));
-  await H.waitFor(A, () => { const c = document.getElementById('gc-jd'); return !c || /Signed contract/.test(c.querySelector('h4').innerText); }, null, 30000);
-  const jd = await A.ev(() => { const c = document.getElementById('gc-jd'); return c ? { h: c.querySelector('h4').innerText, opt: !!c.querySelector('details.jp2-opt'), permit: !!c.querySelector('details.jp2-opt [data-jk="gcb_permit_auth"]'), err: window.__gcJdErr || '' } : null; });
-  ok(!jd || (/Signed contract/.test(jd.h) && /optional tools?/.test(jd.h) && !/of \d+ done/.test(jd.h)), '📑 the paperwork list counts only the signed contract (no "0 of 9 done")', jd);
+  await H.waitFor(A, () => /Signed contract/.test((document.querySelector('#gc-js [data-jp2-jdh]') || {}).textContent || ''), null, 30000);
+  const jd = await A.ev(() => { const c = document.querySelector('#gc-js [data-jp2-jdh]'); return c ? { h: c.textContent, err: window.__gcJdErr || '' } : null; });
+  ok(jd && /Signed contract/.test(jd.h) && /optional tools?/.test(jd.h) && !/of \d+ done/.test(jd.h), '📑 the job-type papers line (in Steps & papers) counts only the signed contract (no "0 of 9 done")', jd);
+
+  /* ONE list of papers: every paper of the job (📄 filled papers, 📑 job-type papers, ✍️ e-sign papers) on exactly one row; no title twice on the page */
+  await H.waitFor(A, () => { const v = window._gcDocAuto && window._gcDocAuto.view(window._crm.projects.find(x => x.id === 'PJR')); return v && v.list.length + v.more.length > 0 && document.querySelector('#gc-js [data-pks~="gcb_roof_preinstall"]'); }, null, 30000);
+  const U = await A.ev(() => {
+    const p = window._crm.projects.find(x => x.id === 'PJR'), M = window._gcJobDocs.deskParts(p), V = window._gcDocAuto.view(p), K = window._gcEstFlow.packet(p.id);
+    const keys = [...new Set([].concat(M.items.map(x => x.doc || x.k), V.list.concat(V.more).map(b => b.id), K ? K.docs.map(d => 'ef:' + d.id) : []))];
+    const SAME = { 'ef:co': 'gcb_change_order', 'ef:warranty': 'gcb_warranty' };
+    const rows = [...document.querySelectorAll('#gc-js [data-pks]')];
+    const where = keys.map(k => [k, rows.filter(r => r.getAttribute('data-pks').split(' ').includes(k)).length]);
+    const titles = [...document.querySelectorAll('#gc-js [data-ptitle]')].map(e => e.textContent.trim().toLowerCase());
+    const dupT = titles.filter((x, i) => titles.indexOf(x) !== i);
+    const names = [].concat(M.items.map(x => x.label), V.list.concat(V.more).map(b => b.name), K ? K.docs.map(d => d.name) : []).map(x => x.trim().toLowerCase());
+    const main = (document.querySelector('main').textContent || '').toLowerCase(), js = (document.getElementById('gc-js').textContent || '').toLowerCase();
+    const cnt = (h, n) => h.split(n).length - 1;
+    const outside = [...new Set(names)].filter(n => cnt(main, n) - cnt(js, n) > 0);
+    const twice = [...new Set(names)].filter(n => cnt(js, n) > 1);
+    const dead = rows.filter(r => !r.querySelector('button')).map(r => r.getAttribute('data-pks'));
+    return { n: keys.length, where: where.filter(w => w[1] !== 1), dupT, outside, twice, dead, same: Object.keys(SAME).map(k => rows.filter(r => r.getAttribute('data-pks').split(' ').includes(k) && r.getAttribute('data-pks').split(' ').includes(SAME[k])).length) };
+  });
+  ok(U.n >= 12 && !U.where.length, 'every paper of the job is on exactly one row (' + U.n + ' papers: filled, job-type, e-sign)', U);
+  ok(!U.dupT.length && !U.twice.length && !U.outside.length, 'no paper title twice on the desk job page, and none outside 🧭 Steps & papers', U);
+  ok(!U.dead.length && U.same.every(n => n === 1), 'each paper row has its buttons; the filled change order / warranty sit with their job-type paper (one row each)', U);
+  /* the functions stay on the row: 📑 N/A (JOBDOCS), ✍️ Send to sign (DOCAUTO) */
+  const F = await A.ev(() => { const r = document.querySelector('#gc-js [data-pks~="gcb_scope"]'), e = document.querySelector('#gc-js [data-pks~="gcb_roof_preinstall"]'), s2 = document.querySelector('#gc-js [data-pks~="gcb_site_policy"]');
+    return { na: !!(r && r.querySelector('[data-jd="na"]')), send: !!(r && r.querySelector('[data-jd="send"], [data-jd="ep"]')), esign: !!(e && e.querySelector('.jp2-da')), one: !!(s2 && s2.querySelector('[data-da-one]')), go: document.querySelectorAll('#gc-js [data-da-go]').length, r3: !!(e && e.getAttribute('data-step') === 'r3') }; });
+  ok(F.na && F.send && F.esign && F.one && F.go <= 1 && F.r3, '📑 📤 Send / N/A and ✍️ e-sign status / Send to sign are on the paper\'s own row (the pre-install paper on its step)', F);
+  await A.ev(() => document.querySelector('#gc-js [data-pks~="gcb_scope"] [data-jd="na"]').click());
+  ok(await H.waitFor(A, () => { const p = window._crm.projects.find(x => x.id === 'PJR'), J = window._gcJobDocs; return !!J.stateOfItem(p, J.findItem(p, 'gcb_scope')); }, null, 15000), '…📑 N/A on that row is saved on the job (JOBDOCS\' own action)');
 
   /* 📎 Requested from customer: inline */
   await A.ev(() => document.querySelector('#gc-jp2-portals .gca11-jobbar [data-a11="needs"]').click());
@@ -184,6 +212,14 @@ try {
     await A.ev(() => { document.querySelectorAll('main, main *').forEach(e => { if (e.scrollTop) e.scrollTop = 0; }); });
     const shot = await cdp.send('Page.captureScreenshot', { format: 'png' }); fs.writeFileSync(SHOT, Buffer.from(shot.data, 'base64')); console.log('  (screenshot ' + SHOT + ')');
   }
+  /* ✏️ Edit Project: a small plain field for an outside GC portal (link / login), saved on the job */
+  await A.ev(() => { const b = [...document.querySelectorAll('main button')].find(x => /✏️ Edit Project/.test(x.textContent)); if (b) b.click(); });
+  const gin = await H.waitFor(A, () => !!document.querySelector('input[data-jp2-gcout]'), null, 10000);
+  if (gin) {
+    await A.page().fill('input[data-jp2-gcout]', 'https://gc-site.example.com · user demo.pm');
+    await A.ev(() => { let n = document.querySelector('input[data-jp2-gcout]'), b = null; while (n && !b) { n = n.parentElement; b = n && [...n.querySelectorAll('button')].find(x => /^\s*(💾\s*)?Save( Changes)?\s*$/.test(x.textContent)); } if (b) b.click(); });
+  }
+  ok(gin && await H.waitFor(A, () => (window._crm.projects.find(x => x.id === 'PJR') || {}).gcPortalOutside === 'https://gc-site.example.com · user demo.pm', null, 10000), '✏️ Edit Project has a plain "Outside GC portal — link / login" field, saved on the job', gin);
   ok(A.dialogs.length === 0, 'no dialogs', A.dialogs);
   ok(A.errs.filter(e => !/ResizeObserver/.test(e)).length === 0, 'no page errors', A.errs);
 } catch (e) { fail++; console.log('  ✗ FAIL crashed: ' + (e && e.stack || e)); }

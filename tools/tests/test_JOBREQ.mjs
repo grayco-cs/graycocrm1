@@ -40,10 +40,10 @@ const DOC = await A.ev(() => { const p = window._crm.projects.find(x => x.id ===
   const pref = L.find(b => b.id === 'gcb_hoa_ack') || L.find(b => b.id === 'gcb_antimicrobial_consent') || L[0]; return pref ? { id: pref.id, name: pref.name } : null; });
 ok('A1 a library customer paper to add (not on the job by itself)', !!DOC, DOC);
 await A.ev(() => { if (window._navToJob) window._navToJob('PJ'); });
-let bar = await waitOn(A, () => { const c = document.getElementById('gc-jd'); return c && c.getAttribute('data-pid') === 'PJ' && c.querySelector('[data-jd="xadd"]') && c.innerText; }, null, 20000);
-if (!bar) { await A.ev(() => { window._gcOpenProject = { id: 'PJ' }; }); bar = await waitOn(A, () => { const c = document.getElementById('gc-jd'); return c && c.querySelector('[data-jd="xadd"]') && c.innerText; }, null, 8000); }
+let bar = await waitOn(A, () => { const c = document.getElementById('gc-js'); return c && c.getAttribute('data-pid') === 'PJ' && c.querySelector('[data-jd="xadd"]') && c.innerText; }, null, 20000);
+if (!bar) { await A.ev(() => { window._gcOpenProject = { id: 'PJ' }; }); bar = await waitOn(A, () => { const c = document.getElementById('gc-js'); return c && c.querySelector('[data-jd="xadd"]') && c.innerText; }, null, 8000); }
 ok('A2 the job\'s 📑 Paperwork card has "＋ Add a required paper to this job" for the office', bar && /Add a required paper to this job/.test(bar), bar && bar.slice(0, 400));
-await A.ev(() => document.querySelector('#gc-jd [data-jd="xadd"]').click());
+await A.ev(() => document.querySelector('#gc-js [data-jd="xadd"]').click());
 const sh = await waitOn(A, () => { const o = document.getElementById('gc-xr-sheet'); return o && o.querySelector('[data-xr="doc"] option') && { txt: o.innerText, hold: !!o.querySelector('[data-xr="hold"]'), type: !!o.querySelector('[data-xr="allType"]'), groups: [...o.querySelectorAll('[data-xr="doc"] optgroup')].map(g => g.label) }; }, null, 8000);
 ok('A3 the sheet: 📚 library (with the EPA / HUD forms and the job-type papers) / 📁 upload / ✍️ fill-out item, who, due, the hold; no "every new job type" box for the office', sh && /Library/.test(sh.txt) && /Upload/.test(sh.txt) && /Fill-out item/.test(sh.txt) && /Who fills it out or signs it/.test(sh.txt) && /When it is due/.test(sh.txt) && sh.hold && !sh.type && sh.groups.some(g => /EPA \/ HUD/.test(g)) && sh.groups.some(g => /Job-type/.test(g)), sh);
 await shot(A, 'A3-add-sheet');
@@ -55,9 +55,9 @@ const jA = await waitOn(A, () => { const p = window._crm.projects.find(x => x.id
 const rA = jA && jA.extra.find(x => x.doc === DOC.id), iA = jA && rA && jA.items.find(x => x.k === rA.k);
 ok('A4 saved on the job only (project.jobDocs.extra): the library form, the customer signs, before the start, 🔒 Start job waits; who added it / when / why', rA && rA.kind === 'lib' && rA.party === 'customer' && rA.act === 'sign' && rA.due === 'start' && rA.hold === 'start' && rA.addedBy === 'Office Demo' && rA.addedRole === 'office' && rA.addedAt && /HOA/.test(rA.why) && iA && iA.gate === true && iA.to === 'owner' && iA.doc === DOC.id && (jA.log || []).some(e => e.k === rA.k && e.act === 'added' && e.by === 'Office Demo' && /HOA/.test(e.why)), { rA, iA });
 ok('A5 the type table is untouched (per-job only)', cget('gc_jobdocs_table') === undefined && await A.ev(() => !JSON.stringify(window._gcJobDocs.table()).includes('fromXr')));
-const card = await waitOn(A, k => { const r = document.querySelector('#gc-jd [data-jk="' + k + '"]'); return r && /Added by Office Demo/.test(r.innerText) && /Start job waits for it/.test(r.innerText) && document.getElementById('gc-jd').innerText; }, rA && rA.k, 8000);
-ok('A6 the card: the paper with 🔒, "Added by Office Demo (office)", 📤 Send…, and it counts in "📑 N papers to send"', card && /📑 \d+ papers? to send/.test(card) && await A.ev(k => !!document.querySelector('#gc-jd [data-jk="' + k + '"] [data-ep="menu"]'), rA.k), card && card.slice(0, 700));
-await A.ev(() => { const c = document.getElementById('gc-jd'); if (c) c.scrollIntoView({ block: 'start' }); }); await sleep(300); await shot(A, 'A6-card');
+const card = await waitOn(A, k => { const r = document.querySelector('#gc-js [data-jk="' + k + '"]'); return r && /Added by Office Demo/.test(r.innerText) && /Start job waits for it/.test(r.innerText) && document.getElementById('gc-js').innerText; }, rA && rA.k, 8000);
+ok('A6 the card: the paper with 🔒, "Added by Office Demo (office)", 📤 Send…, and it counts in "📑 N papers to send"', card && /📑 \d+ papers? to send/.test(card) && await A.ev(k => !!document.querySelector('#gc-js [data-jk="' + k + '"] [data-ep="menu"]'), rA.k), card && card.slice(0, 700));
+await A.ev(() => { const c = document.getElementById('gc-js'); if (c) c.scrollIntoView({ block: 'start' }); }); await sleep(300); await shot(A, 'A6-card');
 const libHtml = await A.ev(d => window._gcDocLib.render(d, 'PJ').then(r => r && r.page), DOC.id);
 ok('A7 the library form opens filled in from the job (customer, address) with the company letterhead', libHtml && /Client PJ/.test(libHtml) && /PJ Demo St/.test(libHtml) && /data-gc-logo|grayco-logo|data:image/.test(libHtml) && !/\{[a-z_]+\}/.test(libHtml), libHtml && libHtml.slice(0, 200));
 const typeTry = await A.ev(() => { const r = window._gcJobReq.add('PK', { kind: 'fill', label: 'Office try type', party: 'pm', act: 'fill', due: 'start', allType: true, typeKey: 'construction' }); return { ok: r.ok, typeError: r.typeError || '', k: r.k }; });
@@ -159,16 +159,16 @@ await C.ev(() => window._gcEpaHud.sweep());
 const tk = await waitOn(C, k => { const l = JSON.parse(localStorage.getItem('gc_office_tasks') || '[]'); const a = l.find(t => t.id === 'EPAHUD_POV_' + k), b = l.find(t => t.id === 'EPAHUD_ESC_POV_' + k); return a && b && { a, b }; }, ovk, 10000);
 ok('C1 past its date → a To-Do for the job\'s PM ("suggested by … not sent yet") and, 5 business days later, the office (+ admins) (PAPERS)', tk && tk.a.assignee === 'Demo PM' && /(OVERDUE|suggested by .* not sent yet)/.test(tk.a.label) && /Roof deck inspection photos/.test(tk.a.label) && tk.b.assignee === 'Office' && /(days late|business days)/.test(tk.b.label), tk);
 await C.ev(() => { if (window._navToJob) window._navToJob('PJ'); });
-await waitOn(C, () => { const c = document.getElementById('gc-jd'); return c && c.getAttribute('data-pid') === 'PJ'; }, null, 15000) || await C.ev(() => { window._gcOpenProject = { id: 'PJ' }; });
-await waitOn(C, k => document.querySelector('#gc-jd [data-jk="' + k + '"] [data-jd="xrm"]'), up.k, 15000);
+await waitOn(C, () => { const c = document.getElementById('gc-js'); return c && c.getAttribute('data-pid') === 'PJ'; }, null, 15000) || await C.ev(() => { window._gcOpenProject = { id: 'PJ' }; });
+await waitOn(C, k => document.querySelector('#gc-js [data-jk="' + k + '"] [data-jd="xrm"]'), up.k, 15000);
 await C.ev(() => { window.prompt = () => 'the crew signs the company plan instead'; });
-await C.ev(k => document.querySelector('#gc-jd [data-jk="' + k + '"] [data-jd="xrm"]').click(), up.k);
+await C.ev(k => document.querySelector('#gc-js [data-jk="' + k + '"] [data-jd="xrm"]').click(), up.k);
 const arch = await waitOn(C, k => { const p = window._crm.projects.find(x => x.id === 'PJ'); const r = (p.jobDocs.extra || []).find(x => x.k === k); return r && r.removed && JSON.parse(JSON.stringify({ r, inItems: p.jobDocs.items.some(i => i.k === k), log: (p.jobDocs.log || []).filter(e => e.k === k).map(e => e.act) })); }, up.k, 8000);
-const hist = await waitOn(C, () => { const d = document.querySelector('#gc-jd [data-xr-hist]'); return d && /Site safety plan/.test(d.textContent) && d.textContent; }, null, 8000);   /* the card repaints after the archive */
+const hist = await waitOn(C, () => { const d = document.querySelector('#gc-js [data-xr-hist]'); return d && /Site safety plan/.test(d.textContent) && d.textContent; }, null, 8000);   /* the card repaints after the archive */
 ok('C2 removal archives the paper: who / when / why, off the list, the record + its log kept, shown under 🗄 Removed papers', arch && arch.r.removed.by === 'Wesley Johnson' && arch.r.removed.role === 'admin' && arch.r.removed.at && /company plan/.test(arch.r.removed.why) && !arch.inItems && arch.log.includes('added') && arch.log.includes('removed') && arch.r.fileRef && hist && /Site safety plan/.test(hist) && /Gate code/.test(hist), { arch, hist });
-await C.ev(() => { const d = document.querySelector('#gc-jd [data-xr-hist]'); if (d) { d.open = true; d.scrollIntoView({ block: 'center' }); } }); await sleep(300); await shot(C, 'C2-history');
+await C.ev(() => { const d = document.querySelector('#gc-js [data-xr-hist]'); if (d) { d.open = true; d.scrollIntoView({ block: 'center' }); } }); await sleep(300); await shot(C, 'C2-history');
 /* every new <type> job — admins */
-await C.ev(() => document.querySelector('#gc-jd [data-jd="xadd"]').click());
+await C.ev(() => document.querySelector('#gc-js [data-jd="xadd"]').click());
 const sC = await waitOn(C, () => { const o = document.getElementById('gc-xr-sheet'); return o && o.querySelector('[data-xr="allType"]') && o.querySelector('[data-xr="typeKey"]').value; }, null, 6000);
 ok('C3 the admin\'s sheet has "Also add this to every new <job type> job" (the job\'s type picked)', sC === 'construction', sC);
 await C.ev(() => { const o = document.getElementById('gc-xr-sheet'), g = n => o.querySelector('[data-xr="' + n + '"]'); o.querySelector('[data-xr-kind="fill"]').click(); g('note').value = 'Photos of the finished cabinets, every room'; g('label').value = 'Finish photos (every room)'; g('party').value = 'pm'; g('act').value = 'fill'; g('due').value = 'atdone'; g('allType').checked = true; o.querySelector('[data-xr-save]').click(); });

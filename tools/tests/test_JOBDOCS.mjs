@@ -125,17 +125,17 @@ await closeGate();
 ok('C6 a construction job is never stopped (its papers are not gates)', P5 && await pct('PPLAIN') === 10 && !await A.ev(() => !!document.getElementById('gc-la3-gate')));
 /* ═══ D ═══ */
 await A.ev(() => { if (window._navToJob) window._navToJob('PF'); else if (window._openJobDetail) window._openJobDetail(window._crm.projects.find(p => p.id === 'PF')); });
-let card = await wait(() => { const c = document.getElementById('gc-jd'); return c && c.getAttribute('data-pid') === 'PF' && c.innerText; }, null, 20000);
-if (!card) { await A.ev(() => { window._gcOpenProject = { id: 'PF' }; }); card = await wait(() => { const c = document.getElementById('gc-jd'); return c && c.innerText; }, null, 8000); }
-ok('D1 the job page shows 📑 Paperwork with Before / During / At completion', /📑 Paperwork for this job/.test(card || '') && /Before work starts/i.test(card) && /During the job/i.test(card) && /At completion/i.test(card), (card || '').slice(0, 400));
+let card = await wait(() => { const c = document.getElementById('gc-js'); return c && c.getAttribute('data-pid') === 'PF' && c.querySelector('[data-jp2-jdh]') && c.textContent; }, null, 20000);   /* JOBPAGE2: the 📑 papers are drawn in 🧭 Steps & papers */
+if (!card) { await A.ev(() => { window._gcOpenProject = { id: 'PF' }; }); card = await wait(() => { const c = document.getElementById('gc-js'); return c && c.innerText; }, null, 8000); }
+ok('D1 the job page shows 📑 Paperwork with Before / During / At completion', /📑 (Paperwork for this job|Job-type papers)/.test(card || '') && /Before work starts/i.test(card) && /During the job/i.test(card) && /At completion/i.test(card), (card || '').slice(0, 400));
 ok('D1 …every fire paper has its form now (no "needs a form"); the emergency note', !/needs a form — upload yours/.test(card) && /Smoke \/ odor cleaning completion/i.test(card) && /Emergency mitigation job/.test(card), (card || '').slice(0, 600));
 const cardA = await A.ev(() => window._gcJobDocs.html(window._crm.projects.find(p => p.id === 'PA2')));
 ok('D2 an asbestos job\'s card marks Asbestos 01 "🔒 Start job waits for it" until given', /🔒 Start job waits for it/.test(await A.ev(() => window._gcJobDocs.html(window._crm.projects.find(p => p.id === 'PLA')))) && !/Emergency mitigation/.test(cardA));
 const allCards = await A.ev(() => window._crm.projects.filter(p => p.jobDocs).map(p => window._gcJobDocs.html(p)).join(' '));
 ok('D3 no insurance carrier names and no sub portal on the cards', !/state farm|allstate|geico|usaa|progressive|nationwide|farmers|liberty mutual|travelers|sub ?portal|subcontractor portal/i.test(allCards));
-await A.ev(() => { const c = document.getElementById('gc-jd'); if (c) c.scrollIntoView({ block: 'start' }); }); await sleep(400);
+await A.ev(() => { const c = document.getElementById('gc-js'); if (c) c.scrollIntoView({ block: 'start' }); }); await sleep(400);
 await shot(A, 'd1_card');
-await A.ev(() => { const c = document.getElementById('gc-jd'); const b = c && c.querySelector('[data-jk="gcb_fire_work_auth"] [data-jd="open"]'); if (b) b.click(); });
+await A.ev(() => { const c = document.getElementById('gc-js'); const b = c && c.querySelector('[data-jk="gcb_fire_work_auth"] [data-jd="open"]'); if (b) b.click(); });
 await sleep(1500);
 await A.ev(() => { const b = [...document.querySelectorAll('button')].find(x => /‹ Back/.test(x.textContent || '') && x.offsetParent); if (b) b.click(); });
 await A.ev(() => { window.__zzPause = window._gcPause; window._gcPause = { state: () => ({ paused: true }) }; });
