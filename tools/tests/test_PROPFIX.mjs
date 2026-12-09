@@ -171,7 +171,7 @@ try {
   ok(A.errs.length === 0, 'no page errors on the desk', A.errs.slice(0, 3));
 
   console.log('6. GrayCo Field: 📅 New appointment makes the new lead; no ➕ New lead tile');
-  const IPHONE = () => { try { Object.defineProperty(navigator, 'userAgent', { get: () => 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1' }); } catch (e) {} };
+  const IPHONE = () => { try { localStorage.setItem('gc_quickest_off', '1'); } catch (e) {} /* patch QUICKEST took the phone estimate door; this suite keeps checking PHONEEST's sheet / the phone builder behind QUICKEST's kill switch (test_QUICKEST covers the quick form) */ try { Object.defineProperty(navigator, 'userAgent', { get: () => 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1' }); } catch (e) {} };
   const F = await H.computer('PM', { build, mobile: true, init: IPHONE }); OPEN.push(F);
   await H.signIn(F, PM, 9000);
   await H.waitFor(F, () => !!document.querySelector('#_gcJobPick .gc-pmf') && (window._crm && window._crm.leads || []).length >= 1, null, 60000);
