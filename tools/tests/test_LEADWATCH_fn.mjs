@@ -205,7 +205,7 @@ const BARTLETT = { id: 'LI-a3dfebd4', title: 'Generator-Animal Shelter', source:
   console.log('4. a bid invite\'s due reminder');
   world(); T = Date.parse('2026-12-03T19:00:00Z');   /* Thu Dec 3, 1:00 PM Central — the bid is due 2:00 PM */
   const A5 = BI._lib.alertsApi(); await A5.loadPeople(USERS);
-  const BD1 = Object.assign({}, BARTLETT, { id: 'LEADIN-b1', name: BARTLETT.title, createdAt: iso(T - 20 * 864e5), estimator: 'Eddie Est', estimatorEmail: EM.est, dueToCompany: 'City of Bartlett', submitMethod: 'sealed' });
+  const BD1 = Object.assign({}, BARTLETT, { id: 'LEADIN-b1', name: BARTLETT.title, createdAt: iso(T - 20 * 864e5), estimator: 'Eddie Est', estimatorEmail: EM.est, dueToCompany: 'City of Bartlett', submitMethod: 'sealed', priority: 10 /* BIDTEXTP10: texts are Priority 10 only */ });
   const rr = await A5.remind({ leads: [BD1], items: [], tombs: {}, users: USERS });
   const bt = (toPh(EST)[0] || {}).Body || '';
   ok(/^GrayCo ⏰ BID DUE IN 1 HOUR: Generator-Animal Shelter — .* to City of Bartlett/.test(bt) && !toPh(O1).length && !toPh(O2).length, 'due in 1 hour → the estimator\'s text, not the owners', { bt, rr: rr && rr.list, sms: SMS });
