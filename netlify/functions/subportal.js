@@ -3740,7 +3740,11 @@ exports.handler = async function (event) {
     if (action === 'me') {
       if (!who.profile) return J(200, { user: null, error: 'This sign-in has no subcontractor portal account. Register first, or call GrayCo ' + OFFICE_PHONE + '.' });
       const fin = !who.isAdmin && stMustFinish(who.profile) ? stMissing(who.profile) : [];   /* patch SUBTRADES: the "Finish your profile" step */
-      return J(200, { user: who.profile, role: who.isAdmin ? 'admin' : (who.isSupplier ? 'supplier' : 'sub'), team: who.member ? { member: who.member.name, email: who.member.email } : undefined, finish: fin.length ? { missing: fin } : undefined });   /* patch PORTALTEAM */
+      /* patch BIDUPD (owner: "don't show 'a new bid site is ready' for anyone but me"): owner: true only for GrayCo staff in the Owner
+         tier (_lib/exec.js — gc_staff role admin, not an Executive; by role, never a name). Subs / suppliers are never Owners. */
+      let bidOwner = false;
+      if (who.isAdmin) { try { bidOwner = !!(await require('./_lib/exec.js').isOwner(who)); } catch (e) { bidOwner = false; } }
+      return J(200, { user: who.profile, role: who.isAdmin ? 'admin' : (who.isSupplier ? 'supplier' : 'sub'), owner: bidOwner, team: who.member ? { member: who.member.name, email: who.member.email } : undefined, finish: fin.length ? { missing: fin } : undefined });   /* patch PORTALTEAM · SUBTRADES · BIDUPD */
     }
     needSub(who, false);
     if (action === 'subprice-hist') {   /* patch SUBPRICE: the archived (changed / removed) prices — the sub's own; staff by role (Owners / executives / office / estimators / PMs) */
