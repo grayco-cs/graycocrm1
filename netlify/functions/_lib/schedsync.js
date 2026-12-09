@@ -147,6 +147,8 @@ const MSG = {
     mine: 'Ese día no es suyo.', past: 'Ese día ya pasó — mándele un mensaje a su PM.', dup: 'Ya mandó un cambio para este día — su PM lo tiene.', busy: 'El calendario de GrayCo estaba ocupado — intente otra vez.' }
 };
 function msg(L, k){ return (MSG[L === 'es' ? 'es' : 'en'][k]) || MSG.en[k] || k; }
+/* patch SUBQUIET: when the work starts (a { date, time? } slot → ISO, Central ~7 AM when no time) — for the sub-notice gate's 72-hour rule */
+function workAtOf(slot){ const d = s(slot && slot.date).slice(0, 10); if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return ''; return d + 'T13:00:00Z'; }
 function isWeekend(today){ const w = new Date(s(today) + 'T12:00:00Z').getUTCDay(); return w === 0 || w === 6; }
 
 /* the To-Do for the PM (one per request; urgent on a Strict job's "can't be there") */
@@ -347,7 +349,7 @@ async function staff(body, who, me, deps){
   const es = cur.lang === 'es', dd = to ? md(to.date) + (to.end && to.end !== to.date ? '–' + md(to.end) : '') : '';
   const words = op === 'decline' ? (es ? '📅 GrayCo no aprobó el cambio de "' : '📅 GrayCo did not approve the change to "') + cur.title + '" (' + md(cur.from.date) + (es ? '): ' : '): ') + note + (es ? ' — el día se queda igual.' : ' — the day stays as it was.')
     : (es ? '📅 GrayCo aprobó: "' : '📅 GrayCo approved: "') + cur.title + '" ' + (es ? 'ahora es ' : 'is now ') + dd + '.' + (note ? ' ' + note : '');
-  try { if (cur.by === 'customer') await deps.msgInsert(cur.pid, 'c', 'gc', me, words, []); else if (cur.subId) await deps.msgInsert(cur.pid, 's:' + cur.subId, 'gc', me, words, [], { notify: !isWeekend(today) }); } catch (e) {}
+  try { if (cur.by === 'customer') await deps.msgInsert(cur.pid, 'c', 'gc', me, words, []); else if (cur.subId) await deps.msgInsert(cur.pid, 's:' + cur.subId, 'gc', me, words, [], { notify: !isWeekend(today), kind: 'schedule_change', ctx: { workAt: workAtOf(op === 'decline' || !to || s(cur.from && cur.from.date) < s(to.date) ? cur.from : to) } }); } catch (e) {}   /* patch SUBQUIET: urgent only for work within 72 h */
   /* a customer-visible date moved → the PM gets a one-tap "Tell the customer" draft (never sent by itself) */
   let names = []; try { const dp = deps.data || {}, pj = arr(dp.projects).find(function(j){ return s(j.id) === s(cur.pid); }) || {}; names = otherNames(pj, dp, {}); } catch (e) {}
   const custDraft = op !== 'decline' && cur.by !== 'customer' && moved && custVisible(moved) ? 'Schedule update: ' + neutral(moved.title, names) + ' is now ' + dd + '.' : '';   /* never a sub's name */

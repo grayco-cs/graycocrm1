@@ -3557,12 +3557,12 @@ var ROWS = [
   ['expense_job_autofill', 'rec', 'C', 0, 0, 'page', 'Put card charges on a job by PO in the memo', 'Every minute (every 5 s while the CRM loads) an expense on no job whose memo carries exactly one job\'s PO is put on that job. OFF: nothing moves; the job\'s Expenses tab lists it under "🔗 Unmatched expenses" to link with one tap.'],
   ['supplier_po_drafts', 'rec', 'C', 0, 0, 'page', 'Supplier order drafts', 'After an estimate or its job is signed, drafts one purchase order per supplier from its material lines and puts each PO e-mail on ✅ Approvals. OFF: nothing in the background; "🚚 Draft supplier orders" still makes them.'],
   /* ── sub sends (A) ── */
-  ['sub_schedule_texts', 'sub', 'A', 0, 0, 'server', 'Sub schedule texts', '6 PM the evening before and about 1 h before each start.'],
-  ['sub_firstday_text', 'sub', 'A', 0, 0, 'server', 'Sub first-day text', 'A sub’s first-day text with the portal link.'],
+  ['sub_schedule_texts', 'sub', 'A', 0, 0, 'server', 'Sub schedule texts', '6 PM the evening before and about 1 h before each start. SUBQUIET (owner 12/9): through 📬 Urgent for subs — portal-only (the sub’s job thread) unless “Schedule reminder” is ticked there; never 6 PM–7 AM.'],
+  ['sub_firstday_text', 'sub', 'A', 0, 0, 'server', 'Sub first-day text', 'A sub’s first-day text with the portal link. SUBQUIET (owner 12/9): through 📬 Urgent for subs — portal-only unless “Schedule reminder” is ticked there.'],
   ['lien_waiver_requests', 'sub', 'A', 0, 0, 'both', 'Lien waiver requests', 'Waiver requests to subs (first needs approval, later ones go by themselves).'],
-  ['coi_requests', 'sub', 'A', 0, 1, 'server', 'Paper expiry reminders to subs (COI / WC / license / W-9)', 'Owner 12/4: 30 and 15 days before a dated paper runs out the sub sees a notice in their portal ("Your COI expires on <date> — upload the new one"), no e-mail. 7 days before, only if no new paper was uploaded: ONE text to the sub’s cell with a one-tap upload link (STOP honoured; no cell → one e-mail instead), weekdays only. An upload stops it all. Skips archived / merged subs. Sub send: goes in data-entry mode. Staff see a To-Do per paper.'],   /* patch PAPERS1 (owner 11/20: "we keep up with dates, send reminders etc.") */   /* patch AUTOIDEAS B */
+  ['coi_requests', 'sub', 'A', 0, 1, 'server', 'Paper expiry reminders to subs (COI / WC / license / W-9)', 'Owner 12/4: 30 and 15 days before a dated paper runs out the sub sees a notice in their portal ("Your COI expires on <date> — upload the new one"), no e-mail. 7 days before, only if no new paper was uploaded: ONE text to the sub’s cell with a one-tap upload link (STOP honoured; no cell → one e-mail instead), weekdays only. An upload stops it all. Skips archived / merged subs. Sub send: goes in data-entry mode. Staff see a To-Do per paper. SUBQUIET (owner 12/9): through 📬 Urgent for subs — the 7-day text is portal-only now (not run out yet).'],   /* patch PAPERS1 (owner 11/20: "we keep up with dates, send reminders etc.") */   /* patch AUTOIDEAS B */
   ['w9_requests', 'sub', 'C', 0, 0, 'server', 'W-9 requests', 'W-9 requests put on ✅ Approvals.'],
-  ['sub_doc_expiry', 'sub', 'A', 0, 1, 'server', 'Sub document expiry e-mails (COI / WC / license / W-9)', 'Owner 12/9: a sub or supplier whose insurance, workers’ comp, license or W-9 runs out gets an e-mail 30, 14, 3 and 0 days before, then weekly while it stays expired (English or Spanish), with a link to upload the new one on the bid portal; the bid portal shows a banner until it is fixed. One e-mail per sub per day, weekdays 8 AM–5 PM. Stops when a new paper is approved. Sub send: goes in data-entry mode. Staff: never texted — a line on the sub record, the expired list on Subs, and a To-Do for the PM and office when a sub with an expired COI is on an active job.'],   /* patch SUBAUTO */
+  ['sub_doc_expiry', 'sub', 'A', 0, 1, 'server', 'Sub document expiry e-mails (COI / WC / license / W-9)', 'Owner 12/9: a sub or supplier whose insurance, workers’ comp, license or W-9 runs out gets an e-mail 30, 14, 3 and 0 days before, then weekly while it stays expired (English or Spanish), with a link to upload the new one on the bid portal; the bid portal shows a banner until it is fixed. One e-mail per sub per day, weekdays 8 AM–5 PM. Stops when a new paper is approved. Sub send: goes in data-entry mode. Staff: never texted — a line on the sub record, the expired list on Subs, and a To-Do for the PM and office when a sub with an expired COI is on an active job. SUBQUIET (owner 12/9): through 📬 Urgent for subs — “expiring in N days” is in the sub’s portal only; the e-mail goes once the paper has actually run out.'],   /* patch SUBAUTO */
   /* ── record changes (C) ── */
   ['price_index_monthly', 'rec', 'C', 0, 0, 'server', 'Monthly price update (PPI)', 'On the 3rd, moves every Products price by the national Producer Price Index change.'],
   ['companycam_new_jobs', 'rec', 'C', 0, 0, 'both', 'CompanyCam "make new jobs"', 'A new 2026+ CompanyCam project becomes a Bidding job with its PM. This is how PM jobs arrive from CompanyCam — while it is OFF, new projects wait on the review list.'],
@@ -192148,6 +192148,79 @@ function addSection(){
 if (!addSection()) { var tries = 0, iv = RI.call(W, function(){ if (addSection() || ++tries > 120) clearInterval(iv); }, 500); }
 W._gcAutoPanel = { open: open, render: render };
 try { console.log('[GC] ⚡ Automations panel (patch AUTOPANEL): _gcAutoPanel.open()'); } catch (e) {}
+})();
+</script>
+<script id="gc-patch-subquiet">
+/* __GC_PATCH_SUBQUIET__ — ⚙ Admin → 📬 Urgent for subs (owner 12/9: "Don't send a bunch of e-mails to subs. They use the portal — don't
+   bombard their e-mail, just when it's urgent."). Every automatic sub / supplier notice lands in the sub's portal; the ones ticked here
+   (and only when their rule is met) also go by e-mail / text — at most one a day per sub, no texts in quiet hours. Owner / executive only
+   change it (by role; the server checks too). The rules: netlify/functions/_lib/subnotify.js. API: window._gcSubQuiet = { render(box) } */
+(function(){
+'use strict';
+if (window.__GC_PATCH_SUBQUIET__) return; window.__GC_PATCH_SUBQUIET__ = true;
+var W = window, D = document;
+var ST = W.__GC_NATIVE_SETTIMEOUT__ || W.__GC_RAW_SETTIMEOUT__ || W.setTimeout;
+var RI = W.__GC_NATIVE_SETINTERVAL__ || W.__GC_RAW_SETINTERVAL__ || W.setInterval;
+function s(v){ return v == null ? '' : String(v).trim(); }
+function esc(v){ return s(v).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function isAdmin(){ try { return !!(W.__GC_AUTH__ && W.__GC_AUTH__.isAdmin && W.__GC_AUTH__.isAdmin()); } catch (e) { return false; } }
+function F(){ return typeof W.__GC_AUTH_FETCH__ === 'function' ? W.__GC_AUTH_FETCH__ : W.fetch; }
+function call(body){
+  var p; try { p = F().call(W, '/.netlify/functions/automations', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); } catch (e) { p = Promise.reject(e); }
+  return Promise.resolve(p).then(function(r){ return r.text().then(function(t){ var o = {}; try { o = JSON.parse(t); } catch (e) { o = { error: t.slice(0, 200) }; } o.__status = r.status; return o; }); }, function(){ return { error: 'Cannot reach the server right now.', __status: 0 }; });
+}
+var V = null;
+function css(){
+  if (D.getElementById('gcsq-css')) return;
+  var st = D.createElement('style'); st.id = 'gcsq-css';
+  st.textContent = '.gcsq{font:14px Inter,sans-serif;color:#1f2937}.gcsq h4{margin:16px 0 6px;font-size:15px}.gcsq-note{background:#fffbeb;border:1px solid #fde68a;border-radius:10px;padding:10px 12px;font-size:13px;color:#78350f;margin:8px 0}' +
+    '.gcsq-row{display:flex;gap:10px;align-items:flex-start;padding:8px 6px;border-bottom:1px solid #eef2f7}.gcsq-main{flex:1;min-width:0}.gcsq-name{font-weight:700}.gcsq-rule{color:#475569;font-size:12.5px;margin-top:2px}' +
+    '.gcsq-sw{display:inline-flex;align-items:center;gap:6px;font-weight:700;font-size:12px;white-space:nowrap;cursor:pointer}.gcsq-sw input{width:18px;height:18px;cursor:pointer}.gcsq-on{color:#166534}.gcsq-off{color:#6b7280}' +
+    '.gcsq-bar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:10px 0}.gcsq-bar select{padding:4px 6px;border-radius:6px;border:1px solid #cbd5e1}.gcsq-save{border:none;border-radius:8px;padding:8px 14px;font:700 13px Inter,sans-serif;cursor:pointer;background:#16a34a;color:#fff}' +
+    '.gcsq-st{font-size:12.5px;margin-left:6px}.gcsq-meta{color:#64748b;font-size:12px}.gcsq-tag{display:inline-block;padding:1px 7px;border-radius:999px;font-size:10.5px;font-weight:700;background:#ecfdf5;color:#166534;margin-left:6px}';
+  (D.head || D.documentElement).appendChild(st);
+}
+function hours(sel){ var o = ''; for (var h = 0; h < 24; h++) { var l = h === 0 ? '12 AM' : h < 12 ? h + ' AM' : h === 12 ? '12 PM' : (h - 12) + ' PM'; o += '<option value="' + h + '"' + (h === sel ? ' selected' : '') + '>' + l + '</option>'; } return o; }
+function paint(box, msg, bad){
+  var v = V, adm = isAdmin() && v.admin !== false, dis = adm ? '' : ' disabled';
+  var groups = []; v.kinds.forEach(function(k){ if (groups.indexOf(k.group) < 0) groups.push(k.group); });
+  var html = '<div class="gcsq"><div class="gcsq-note"><b>Every notice to a sub or supplier is always in their portal</b> (bids.grayco-cs.com 🔔 and the sub portal). Only the ones ticked here also go by <b>e-mail / text</b> — and only when the rule next to them is met. At most ' + v.cap + ' e-mail a day per sub (more wait for the next morning, in one e-mail); no texts in quiet hours.</div>' +
+    (adm ? '' : '<div class="gcsq-meta" style="margin:6px 0">You can see this list; only an Owner or an executive changes it.</div>');
+  groups.forEach(function(g){
+    html += '<h4>' + esc(g) + '</h4>' + v.kinds.filter(function(k){ return k.group === g; }).map(function(k){
+      return '<div class="gcsq-row" data-gcsq-kind="' + esc(k.kind) + '"><div class="gcsq-main"><div class="gcsq-name">' + esc(k.label) + (k.dflt ? '<span class="gcsq-tag">urgent by default</span>' : '') + '</div><div class="gcsq-rule">' + esc(k.rule) + '</div></div>' +
+        '<label class="gcsq-sw ' + (k.on ? 'gcsq-on' : 'gcsq-off') + '"><input type="checkbox" data-gcsq-sw="' + esc(k.kind) + '"' + (k.on ? ' checked' : '') + dis + '> ' + (k.on ? 'E-mail / text' : 'Portal only') + '</label></div>';
+    }).join('');
+  });
+  html += '<h4>Always sent</h4><div class="gcsq-meta">Password reset, sign-up and sign-in codes, "you are approved", a coworker\'s join link — the person just asked for them.</div>' +
+    '<h4>Quiet hours and the daily limit</h4><div class="gcsq-bar">No texts (and no morning digest) from <select data-gcsq-f="quietFrom"' + dis + '>' + hours(v.quietFrom) + '</select> to <select data-gcsq-f="quietTo"' + dis + '>' + hours(v.quietTo) + '</select> (Central) · at most ' +
+    '<select data-gcsq-f="cap"' + dis + '>' + [1, 2, 3].map(function(n){ return '<option value="' + n + '"' + (n === v.cap ? ' selected' : '') + '>' + n + '</option>'; }).join('') + '</select> e-mail a day per sub</div>' +
+    '<label class="gcsq-sw" style="font-weight:600"><input type="checkbox" data-gcsq-f="noPortalMail"' + (v.noPortalMail ? ' checked' : '') + dis + '> Someone with no portal account at all still gets the e-mail (the portal cannot reach them)</label>' +
+    (adm ? '<div class="gcsq-bar"><button type="button" class="gcsq-save" data-gcsq-save="1">Save</button><span class="gcsq-st" data-gcsq-st style="color:' + (bad ? '#b91c1c' : '#166534') + '">' + esc(msg || '') + '</span></div>' : '') +
+    '<div class="gcsq-meta">' + (v.setBy ? 'Last changed by ' + esc(v.setBy) + (v.setAt ? ' · ' + esc(new Date(v.setAt).toLocaleString()) : '') + ' · ' : '') + (v.waiting ? v.waiting + ' waiting for the morning e-mail' : 'nothing waiting') + '</div></div>';
+  box.innerHTML = html;
+  box.onchange = function(ev){ var k = ev.target && ev.target.getAttribute && ev.target.getAttribute('data-gcsq-sw'); if (!k) return; var lab = ev.target.parentNode; lab.className = 'gcsq-sw ' + (ev.target.checked ? 'gcsq-on' : 'gcsq-off'); lab.lastChild.nodeValue = ev.target.checked ? ' E-mail / text' : ' Portal only'; };
+  box.onclick = function(ev){
+    if (!(ev.target && ev.target.getAttribute && ev.target.getAttribute('data-gcsq-save')) || !adm) return;
+    var kinds = {}; Array.prototype.forEach.call(box.querySelectorAll('[data-gcsq-sw]'), function(c){ kinds[c.getAttribute('data-gcsq-sw')] = !!c.checked; });
+    var f = function(n){ return box.querySelector('[data-gcsq-f="' + n + '"]'); };
+    var save = { kinds: kinds, quietFrom: +f('quietFrom').value, quietTo: +f('quietTo').value, cap: +f('cap').value, noPortalMail: !!f('noPortalMail').checked };
+    ev.target.disabled = true; var st = box.querySelector('[data-gcsq-st]'); if (st) st.textContent = 'Saving…';
+    call({ op: 'suburgent', save: save }).then(function(o){ if (o && o.__status === 200 && o.kinds) { V = o; paint(box, '✓ Saved — it applies to the next notice.'); } else paint(box, 'Not saved: ' + ((o && o.error) || (o && o.__status)), true); });
+  };
+}
+function render(box){
+  css(); box.innerHTML = '<div class="gcsq">Loading…</div>';
+  call({ op: 'suburgent' }).then(function(o){ if (o && o.__status === 200 && o.kinds) { V = o; paint(box); } else box.innerHTML = '<div class="gcsq gcsq-note">Could not read it: ' + esc((o && o.error) || (o && o.__status)) + '</div>'; });
+}
+function addSection(){
+  if (typeof W._gcAdmAddSection !== 'function') return false;
+  W._gcAdmAddSection({ id: 'suburgent', after: 'automations', ic: '📬', t: 'Urgent for subs', d: 'Sub notices are in their portal; only the urgent ones also go by e-mail / text (one a day, no texts 6 PM – 7 AM)', render: render,
+    count: function(){ return V ? V.kinds.filter(function(k){ return k.on; }).length + ' urgent' : ''; } });
+  return true;
+}
+if (!addSection()) { var tries = 0, iv = RI.call(W, function(){ if (addSection() || ++tries > 120) clearInterval(iv); }, 500); }
+W._gcSubQuiet = { render: render };
 })();
 </script>
 <script src="legal2.js"></script>   <!-- LEGAL2-patch -->

@@ -90,7 +90,18 @@ async function contacted(email){
   const C = A.core(), q = await C.kvListRead(C.AQ_KEY);
   return !!(q && q.list.some(function(x){ return x && x.kind === KIND && x.status === 'sent' && low(x.to) === low(email); }));
 }
+/* patch SUBQUIET: the waiver request goes through the sub-notice gate (kind lien_waiver — on the urgent list by default: its private link is
+   in the e-mail only, and the sub is not paid without it). Quiet hours / the one-a-day cap → it waits for the morning bundle (same link). */
 async function sendNow(w, html){
+  if (await A.paused()) return { ok: false, error: 'Data-entry mode is on — nothing is sent to subs.' };
+  let g = null;
+  try { g = await require('./subnotify.js').send({ kind: 'lien_waiver', to: w.subEmail, subject: clip('Lien waiver to sign — ' + (w.jobName || 'GrayCo job') + ' (' + usd(w.amount) + ')', 200), html: require('./brand.js').shell(html, { sender: false }),
+    portalDone: true, ref: 'lien|' + s(w.id), send: async function(){ const r = await sendRaw(w, html); return !!(r && r.ok); } }); } catch (e) { return sendRaw(w, html); }
+  if (g.mail === 'sent' || g.mail === 'queued') return { ok: true, queued: g.mail === 'queued' || undefined };
+  if (g.mail === 'portal') return { ok: false, error: 'Not sent: lien waivers are off the 📬 Urgent for subs list (the link is only in this e-mail).' };
+  return { ok: false, error: 'The e-mail did not go out.' };
+}
+async function sendRaw(w, html){
   if (await A.paused()) return { ok: false, error: 'Data-entry mode is on — nothing is sent to subs.' };
   const key = s(process.env.RESEND_API_KEY); if (!key || s(process.env.PORTAL_MAIL_OFF) === '1') return { ok: false, error: 'E-mail is not set up (RESEND_API_KEY).' };
   try {

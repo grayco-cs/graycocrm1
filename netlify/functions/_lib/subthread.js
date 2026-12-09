@@ -38,10 +38,18 @@ async function after(d, o){
       const es = /^es/i.test(s(sub.lang));
       const subj = (es ? 'Nuevo mensaje de GrayCo' : 'New message from GrayCo') + (tag ? ' — ' + tag : '');
       const body = clip(o.text, 300) || (es ? 'GrayCo le envió un archivo.' : 'GrayCo sent you a file.');
-      if (d.okEmail(s(sub.email))) { const r = await d.sendMail(s(sub.email), subj, d.mailHtml(subj, body, '', { href: url, label: es ? 'Abrir el trabajo en mi portal' : 'Open the job in my portal' })); out.notified = !!(r && r.ok); out.mail = r; }
-      if (d.teamCc) { try { const cc = (await d.teamCc(s(o.subId))).filter(e => e !== String(sub.email || '').toLowerCase()); const home = (d.portalBase ? d.portalBase() : '') + '/';   /* patch PORTALTEAM: coworkers who turned "Notify me" on (a sign-in link, never the company's link code) */
-        for (const e of cc) await d.sendMail(e, subj, d.mailHtml(subj, body, '', { href: home, label: es ? 'Abrir mi portal' : 'Open my portal' })); out.team = cc.length; } catch (e) {} }
-      if (d.textReady() && d.phone10(sub.phone)) { const t = await d.sendText(d.phone10(sub.phone), 'GrayCo' + (tag ? ' — ' + tag : '') + ': ' + clip(o.text, 120) + ' ' + url); out.texted = !!(t && t.ok); }
+      /* patch SUBQUIET: the message is in their portal thread already — the e-mail / text only when the sub-notice gate says it is urgent
+         (o.kind: 'message' by default; 'schedule_change' with ctx.workAt within 72 h is) */
+      const SN = require('./subnotify.js'), kind = s(o.kind) || 'message', ctx = o.ctx || {};
+      const mailFn = function(to, sj, h){ return Promise.resolve(d.sendMail(to, sj, h)).then(function(r){ return !!(r && r.ok); }); };
+      const ph = d.textReady() ? d.phone10(sub.phone) : '';
+      const g = await SN.send({ kind: kind, ctx: ctx, portalDone: true, subId: s(o.subId), jobId: s(o.pid), ref: 'thread|' + s(o.id), lang: es ? 'es' : 'en',
+        to: d.okEmail(s(sub.email)) ? s(sub.email) : '', subject: subj, html: d.mailHtml(subj, body, '', { href: url, label: es ? 'Abrir el trabajo en mi portal' : 'Open the job in my portal' }), send: mailFn,
+        phone: ph, text: ph ? 'GrayCo' + (tag ? ' — ' + tag : '') + ': ' + clip(o.text, 120) + ' ' + url : '', sendText: function(p2, b2){ return d.sendText(p2, b2); } });
+      out.gate = { mail: g.mail, text: g.text, why: g.why };
+      out.notified = g.mail === 'sent'; out.texted = g.text === 'sent';
+      if (d.teamCc && g.urgent) { try { const cc = (await d.teamCc(s(o.subId))).filter(e => e !== String(sub.email || '').toLowerCase()); const home = (d.portalBase ? d.portalBase() : '') + '/';   /* patch PORTALTEAM: coworkers who turned "Notify me" on (a sign-in link, never the company's link code) */
+        for (const e of cc) await SN.send({ kind: kind, ctx: ctx, portalDone: true, subId: s(o.subId), jobId: s(o.pid), ref: 'thread|' + s(o.id), to: e, subject: subj, html: d.mailHtml(subj, body, '', { href: home, label: es ? 'Abrir mi portal' : 'Open my portal' }), send: mailFn }); out.team = cc.length; } catch (e) {} }
     } catch (e) { out.notifyError = s(e && e.message); }
   }
   return out;

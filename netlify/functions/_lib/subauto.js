@@ -222,6 +222,7 @@ function defaults(){
       return o;
     },
     send: async function(to, subject, html){ return HUB().sendMail(to, subject, html); },
+    gate: function(n){ return require('./subnotify.js').send(n); },   /* patch SUBQUIET */
     isOn: function(k){ return require('./automations.js').isOn(k); },
     held: function(k, n, sample){ return require('./automations.js').held(k, n, sample); },
     todos: async function(items, keepIds, subIds){
@@ -258,15 +259,19 @@ async function run(deps){
   const today = todayCentral(t), done = {}, lastMail = {}, log = {};
   for (const x of list2) {
     const m = mail(x);
-    let ok = false; try { ok = !!(await subdoc(function(){ return D.send(x.email, m.subject, m.html); })); } catch (e) { ok = false; }
-    if (!ok) { out.failed++; continue; }
-    out.sent++;
+    /* patch SUBQUIET: through the sub-notice gate — the bid site's banner already says it (portal); the e-mail only once a paper has
+       actually run out (paper_expired, urgent); "expiring in N days" stays portal-only. Either way the step is done. */
+    const minDays = Math.min.apply(null, x.items.map(function(i){ return i.days; }));
+    let g = null; try { g = await D.gate({ kind: minDays <= 0 ? 'paper_expired' : 'paper_expiring', ctx: { days: minDays }, to: x.email, subject: m.subject, html: m.html, link: m.link, portalDone: true, subId: x.subId, userId: x.bidId, lang: x.lang,
+      ref: 'subauto|' + x.items.map(function(i){ return i.dkey; }).join(','), send: function(to, sj, h){ return subdoc(function(){ return D.send(to, sj, h); }); } }); } catch (e) { g = null; }
+    if (!g || !require('./subnotify.js').handled(g)) { out.failed++; continue; }
+    if (g.mail === 'sent') out.sent++; else if (g.mail === 'queued') out.queued = (out.queued || 0) + 1; else out.portalOnly = (out.portalOnly || 0) + 1;
     const at = new Date(t).toISOString();
-    lastMail[x.key] = today;
+    if (g.mail === 'sent' || g.mail === 'queued') lastMail[x.key] = today;
     x.items.forEach(function(i){ done[i.dkey] = { at: at, paper: i.paper, exp: i.exp, step: i.step }; });
-    log[x.key] = { at: at, to: x.email.replace(/^(.).*@/, '$1…@'), lang: x.lang, papers: x.items.map(function(i){ return { paper: i.paper, exp: i.exp, step: i.step }; }) };
+    log[x.key] = { at: at, to: x.email.replace(/^(.).*@/, '$1…@'), lang: x.lang, how: g.mail === 'sent' ? 'e-mail' : g.mail === 'queued' ? 'e-mail (morning)' : 'portal', papers: x.items.map(function(i){ return { paper: i.paper, exp: i.exp, step: i.step }; }) };
   }
-  if (out.sent) {
+  if (Object.keys(done).length) {
     await D.cas(function(v){
       const y = obj(v); y.done = Object.assign(obj(y.done), done); y.lastMail = Object.assign(obj(y.lastMail), lastMail); y.log = obj(y.log);
       Object.keys(log).forEach(function(k){ y.log[k] = arr(y.log[k]).concat([log[k]]).slice(-12); });

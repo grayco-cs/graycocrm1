@@ -127,10 +127,14 @@ async function notify(p, job, P, d){
   if (s(p.email) && d.sendMail) {
     const html = d.mailHtml ? d.mailHtml('Your bid needs your papers', [line.replace(/ Upload it here: \S+$/, '.'), 'Your bid is kept as a draft — once your papers are on file, send it with one tap on the bid site.'], { href: link, label: 'Upload my papers' })
       : '<p>' + line + '</p>';
-    out.mailed = !!(await CQ.run('subdoc', function(){ return d.sendMail(s(p.email), 'GrayCo: your bid needs a valid ' + papersList(P), html); }));
+    /* patch SUBQUIET: through the sub-notice gate — the bid site shows the refusal and the waiting draft (portal); e-mail only when urgent */
+    const g = await require('./subnotify.js').send({ kind: 'paper_request', to: s(p.email), subject: 'GrayCo: your bid needs a valid ' + papersList(P), html: html, portalDone: true, jobId: s(job.id), userId: s(p.id), ref: 'paperwait|' + s(job.id),
+      send: function(to, sj, h){ return CQ.run('subdoc', function(){ return d.sendMail(to, sj, h); }); } });
+    out.mailed = g.mail === 'sent'; out.gate = g.mail;
   }
   const ph = s(p.phone).replace(/\D/g, '').replace(/^1(\d{10})$/, '$1');
-  if (ph.length === 10) {
+  let textUrgent = false; try { const SN = require('./subnotify.js'), st = await SN.settings(); textUrgent = SN.urgent('paper_request', {}, st) && !SN.quiet(Date.now(), st); } catch (e) {}   /* patch SUBQUIET */
+  if (ph.length === 10 && textUrgent) {
     const MC = require('../missed-call.js')._test;
     let stop = null; try { stop = (await MC.stateGet()).optout || {}; } catch (e) { stop = null; }
     if (stop && !stop[ph]) { try { const r = await CQ.run('subdoc', function(){ return MC.sendSms(ph, line + ' — GrayCo'); }); out.texted = !!(r && r.ok); } catch (e) {} }

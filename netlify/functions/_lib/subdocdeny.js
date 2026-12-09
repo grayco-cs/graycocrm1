@@ -67,12 +67,17 @@ async function reject(body, who, deps){
   const mail = low(sub.email);
   if (okEmail(mail) && deps.sendMail) {
     try {
-      out.mailed = !!(await deps.sendMail(mail, 'GrayCo: please upload a new ' + (kind === 'w9' ? 'W-9' : 'insurance certificate'),
-        '<p>Hi ' + esc(name) + ',</p><p>' + esc(line) + '</p>' + (where ? '<p><a href="' + esc(where) + '">Upload it here</a></p>' : '') + '<p>Questions? Reply to this e-mail or call the office.</p>'));
+      /* patch SUBQUIET: through the sub-notice gate — the bid site / sub portal shows "Rejected: <reason>" (portal); e-mail only when urgent */
+      const g = await require('./subnotify.js').send({ kind: 'paper_denied', to: mail, subject: 'GrayCo: please upload a new ' + (kind === 'w9' ? 'W-9' : 'insurance certificate'),
+        html: '<p>Hi ' + esc(name) + ',</p><p>' + esc(line) + '</p>' + (where ? '<p><a href="' + esc(where) + '">Upload it here</a></p>' : '') + '<p>Questions? Reply to this e-mail or call the office.</p>',
+        portalDone: true, subId: subId, ref: 'deny|' + subId + '|' + clip(body.fileId || file, 60), send: function(to, sj, h){ return deps.sendMail(to, sj, h); } });
+      out.mailed = g.mail === 'sent'; if (g.mail === 'portal') out.why.push('e-mail: portal only (not urgent)');
     } catch (e) { out.why.push('mail: ' + clip(e && e.message, 80)); }
   } else out.why.push('no e-mail on the sub');
   const ph = phone10(sub.cell || sub.mobile || sub.phone);
-  if (ph.length === 10 && deps.sendSms) {
+  let txtUrgent = false; try { const SN = require('./subnotify.js'), st = await SN.settings(); txtUrgent = SN.urgent('paper_denied', {}, st) && !SN.quiet(deps.now ? deps.now() : Date.now(), st); } catch (e) {}   /* patch SUBQUIET */
+  if (ph.length === 10 && deps.sendSms && !txtUrgent) out.why.push('text: portal only (not urgent)');
+  else if (ph.length === 10 && deps.sendSms) {
     let stop = {}; try { stop = (await deps.optout()) || {}; } catch (e) { stop = null; }
     if (!stop) out.why.push('STOP list unreadable — not texted');
     else if (stop[ph]) out.why.push('texts: STOP');

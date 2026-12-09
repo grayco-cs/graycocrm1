@@ -676,3 +676,8 @@
   included_files = ["w9/GrayCo-W-9-4ad8a7807c2d45df.pdf"]
 [functions."portal"]
   included_files = ["w9/GrayCo-W-9-4ad8a7807c2d45df.pdf"]
+
+# patch SUBQUIET: sub notices that waited (quiet hours 6 PM – 7 AM Central, or the one-e-mail-a-day cap) go in one bundled
+# e-mail / text per sub; hourly — the run itself sends nothing in quiet hours
+[functions."sub-notify-scheduled"]
+  schedule = "7 * * * *"

@@ -135,6 +135,24 @@ exports.handler = async function(event){
       return J(200, { ok: true, n: ok.length });
     } catch (e) { return J(502, { error: 'Could not record it: ' + s(e && e.message) }); }
   }
+  /* patch SUBQUIET (owner 12/9: "Don't send a bunch of e-mails to subs … just when it's urgent"): ⚙ Admin → 📬 Urgent for subs — the list of
+     sub notices that also go by e-mail / text (everything else stays in the sub's portal), quiet hours and the one-a-day cap. Any staff member
+     reads it (never an address); only an Owner / executive (the admin role) changes it. */
+  if (body.op === 'suburgent') {
+    const SN = require('./_lib/subnotify.js'), adm = require('./_lib/staff-role.js').isAdmin(who);
+    try {
+      if (body.save && typeof body.save === 'object') {
+        if (!adm) return J(403, { error: 'Only an Owner or an executive changes what is urgent for subs.' });
+        const cur = await SN.settings(true), sv = body.save, next = { kinds: Object.assign({}, cur.kinds), quietFrom: cur.quietFrom, quietTo: cur.quietTo, cap: cur.cap, noPortalMail: cur.noPortalMail };
+        if (sv.kinds && typeof sv.kinds === 'object') Object.keys(sv.kinds).forEach(function(k){ if (SN.BY[k]) next.kinds[k] = sv.kinds[k] === true; });
+        ['quietFrom', 'quietTo'].forEach(function(k){ if (sv[k] != null && sv[k] !== '') { const n = parseInt(sv[k], 10); if (n >= 0 && n <= 23) next[k] = n; } });
+        if (sv.cap != null) { const c = parseInt(sv.cap, 10); if (c >= 1 && c <= 5) next.cap = c; }
+        if (typeof sv.noPortalMail === 'boolean') next.noPortalMail = sv.noPortalMail;
+        await SN.save(next, who.email);
+      }
+      return J(200, Object.assign({ ok: true, admin: adm }, await SN.view()));
+    } catch (e) { return J(502, { error: 'Could not read / save the sub notice settings: ' + s(e && e.message) }); }
+  }
   /* patch PORTALPOL: the go-live card (Admin → ⚡ Automations) — anyone on staff sees it; only an admin changes the date / cancels / undoes */
   if (body.op === 'golive') {
     const GL = require('./_lib/golive.js'), sub = s(body.sub || 'view');

@@ -2428,7 +2428,7 @@ function brLoad(force) { if (!force && Date.now() - BRS.at < 30000) return Promi
 function useBidState(on) { const [v, setV] = useState(BRS.v); useEffect(() => { BRS.subs.add(setV); if (on) brLoad(); return () => { BRS.subs.delete(setV); }; }, [on]); return v; }
 function BidReminders({ t, user, jobs, onOpen }) {
   const st = useBidState(user.role !== 'admin');
-  const list = (st.notes || []).filter(n => !n.readAt && (jobs || []).some(j => j.id === n.jobId));
+  const list = (st.notes || []).filter(n => !n.readAt && (!n.jobId || (jobs || []).some(j => j.id === n.jobId)));   /* patch SUBQUIET: every sub notice lands here — job-less ones (papers, payment) too */
   if (user.role === 'admin' || !list.length) return null;
   async function dismiss(n) { try { await api('notes-read', { ids: [n.id] }); brSet({ ...BRS.v, notes: BRS.v.notes.map(x => x.id === n.id ? { ...x, readAt: new Date().toISOString() } : x) }); } catch (e) { /* stays */ } }
   return (
@@ -2437,7 +2437,7 @@ function BidReminders({ t, user, jobs, onOpen }) {
       {list.map(n => (
         <div key={n.id} data-bidreminder={n.id} style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', padding: '10px 12px', borderRadius: 8, background: '#FFFBEB', borderLeft: '4px solid #D97706' }}>
           <div style={{ flex: '1 1 200px' }}><b>{n.title}</b><div style={{ fontSize: 13, color: styles.text2 }}>{n.body}</div></div>
-          <Btn size="sm" data-bidreminder-open={n.id} onClick={() => { const j = jobs.find(x => x.id === n.jobId); if (j) onOpen(j); }}>{t.brOpen}</Btn>
+          {(n.jobId || n.link) && <Btn size="sm" data-bidreminder-open={n.id} onClick={() => { const j = n.jobId && jobs.find(x => x.id === n.jobId); if (j) onOpen(j); else if (n.link) { try { const u = new URL(n.link, window.location.origin); if (u.origin === window.location.origin) window.location.assign(u.pathname + u.search); } catch (e) { /* stays */ } } }}>{t.brOpen}</Btn>}
           <Btn size="sm" variant="ghost" data-bidreminder-x={n.id} onClick={() => dismiss(n)}>{t.brDismiss}</Btn>
         </div>
       ))}

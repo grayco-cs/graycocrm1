@@ -20,6 +20,10 @@ globalThis.Date = FakeDate;
 const BUILD = path.resolve(process.argv[2] || '.'), FN = path.join(BUILD, 'netlify/functions');
 const R = []; const ok = (n, c, i) => { R.push(!!c); console.log((c ? 'PASS ' : 'FAIL ') + n + (i !== undefined && !c ? '  ' + JSON.stringify(i).slice(0, 900) : '')); };
 const SA = require(FN + '/_lib/subauto.js');
+/* patch SUBQUIET: the sub-notice gate on in-memory fakes (the Owner's default urgent list; nothing read from or written to a database) */
+const SN = require(FN + '/_lib/subnotify.js'), SNS = { st: null, portal: [] }; let SNT = Date.parse('2026-12-09T16:00:00Z');
+Object.assign(SN._D, { now: () => SNT, readSettings: async () => null, state: async () => SNS.st, account: async () => null, portal: async r => { SNS.portal.push(r); return true; },
+  cas: async fn => { const v = fn(SNS.st == null ? null : JSON.parse(JSON.stringify(SNS.st))); if (v !== undefined) SNS.st = v; return { ok: true }; } });
 const T0 = Date.parse('2026-12-09T16:00:00Z');
 const day = (n, t) => new Date((t || T0) + n * 864e5).toISOString().slice(0, 10);
 
@@ -70,7 +74,7 @@ const bidUsers = [{ id: 'bsup', role: 'supplier', approved: true, email: 'bidonl
   { id: 'badmin', role: 'admin', email: 'staff@grayco-cs.com' }];
 const subdocs = { bsup: [{ type: 'license', expirationDate: day(14) }], bspend: [{ type: 'insurance_general', expirationDate: day(380), uploadedAt: new Date(T0 - 2 * 864e5).toISOString() }] };
 function mk(opts){
-  opts = opts || {};
+  opts = opts || {}; SNT = opts.t || T0;
   const S = { state: opts.state || {}, sent: [], todos: [], held: [], on: opts.on !== false };
   const deps = {
     now: () => opts.t || T0,
@@ -87,8 +91,9 @@ function mk(opts){
 }
 let W1 = mk(), r1 = await SA.run(W1.deps);
 const to = W1.S.sent.map(x => x.to).sort();
-ok('B1 e-mailed: 30 days, Spanish WC week 1, two papers (one e-mail), supplier at 14 days, the bid-site-only supplier — nobody else',
-  to.join() === ['bidonly@demo.test', 'onjob@demo.test', 'pintores@demo.test', 'supply@demo.test', 'thirty@demo.test', 'two@demo.test'].sort().join(), { to, r1 });
+ok('B1 SUBQUIET: e-mailed only once a paper has RUN OUT — Spanish WC week 1, two papers (license on the day + COI), On Job Framing; nobody else',
+  to.join() === ['onjob@demo.test', 'pintores@demo.test', 'two@demo.test'].sort().join(), { to, r1 });
+ok('B1b SUBQUIET: "expiring in 30 / 14 days" (Thirty Drywall, the supplier, the bid-site-only supplier) → portal only (the banner), the step still done once', r1.portalOnly === 3 && W1.S.state.log.S30 && W1.S.state.log.S30[0].how === 'portal', r1);
 ok('B2 never a customer record, a merged duplicate, a sub with no e-mail, a date 31 days out, or staff', !to.some(e => /cust@|merged@|far@|grayco-cs/.test(e)));
 ok('B3 a new COI uploaded on the bid site (waiting for GrayCo) → no e-mail to that sub', !to.includes('pending@demo.test'));
 ok('B4 the older coi_requests run already reminded a sub today → no second message that day', !to.includes('texted@demo.test'));
@@ -96,18 +101,18 @@ const two = W1.S.sent.filter(x => x.to === 'two@demo.test');
 ok('B5 ONE e-mail per sub per day — both papers in it (license on the day first, then the COI in 3 days)', two.length === 1 && /expires on December 9, 2026/.test(two[0].subject) && /\(\+1 more\)/.test(two[0].subject) && /Your insurance expires on December 12, 2026/.test(two[0].html), two.map(x => x.subject));
 const es = W1.S.sent.find(x => x.to === 'pintores@demo.test');
 ok('B6 Spanish for a Spanish-speaking sub: "su seguro de compensación al trabajador venció el 2 de diciembre de 2026 — suba el nuevo"', es && /venció el 2 de diciembre de 2026/.test(es.subject) && /suba el nuevo/.test(es.subject) && /Subir el nuevo/.test(es.html), es && es.subject);
-const th = W1.S.sent.find(x => x.to === 'thirty@demo.test');
+const th = SA.mail({ name: 'Thirty Drywall LLC', lang: 'en', items: [{ paper: 'coi', type: 'insurance_general', label: 'insurance', exp: day(30), days: 30 }] });
 ok('B7 the e-mail links to the bid portal\'s My Documents on that paper', th && th.html.includes('https://bids.grayco-cs.com/?go=docs&amp;paper=insurance_general') && /Your insurance expires on January 8, 2027/.test(th.html), th && th.html.slice(0, 300));
 ok('B8 no navy in the e-mail; no model names', W1.S.sent.every(x => !/#0F1D2F|#140665|navy/i.test(x.html) && !/claude|gpt|opus|sonnet/i.test(x.html)));
 ok('B9 every send is tagged \'subdoc\' (a sub\'s papers — the pause rule for denied COIs)', W1.S.sent.length > 0 && W1.S.sent.every(x => x.tag === 'subdoc'), W1.S.sent.map(x => x.tag));
 const st1 = W1.S.state;
-ok('B10 the log per sub for the CRM line (step, paper, date; the address masked) and today\'s mark', st1.log && st1.log.S30 && st1.log.S30[0].papers[0].step === 'd30' && st1.log.S30[0].to === 't…@demo.test' && st1.lastMail.S30 === '2026-12-09', st1.log && st1.log.S30);
+ok('B10 the log per sub for the CRM line (step, paper, date, how; the address masked) and today\'s mark (only for an e-mail that went)', st1.log && st1.log.S30 && st1.log.S30[0].papers[0].step === 'd30' && st1.log.S30[0].to === 't…@demo.test' && st1.log.S30[0].how === 'portal' && !st1.lastMail.S30 && st1.lastMail.SES === '2026-12-09', st1.log && st1.log.S30);
 let W2 = mk({ state: st1 }); await SA.run(W2.deps);
 ok('B11 a second run the same day sends nothing', W2.S.sent.length === 0, W2.S.sent.map(x => x.to));
 let W3 = mk({ state: st1, t: T0 + 864e5 }); await SA.run(W3.deps);
-ok('B12 the next day: each step once — only what is newly due goes (Far Out reaches 30 days; On Job Framing\'s third expired week)', W3.S.sent.map(x => x.to).sort().join() === 'far@demo.test,onjob@demo.test', W3.S.sent.map(x => x.to + ' ' + x.subject));
+ok('B12 the next day: each step once — only what is newly due (On Job Framing\'s third expired week e-mailed; Far Out reaching 30 days is portal only)', W3.S.sent.map(x => x.to).sort().join() === 'onjob@demo.test' && W3.S.state.log.S31 && W3.S.state.log.S31[0].how === 'portal', W3.S.sent.map(x => x.to + ' ' + x.subject));
 let W4 = mk({ state: st1, t: T0 + 16 * 864e5 }); await SA.run(W4.deps);
-ok('B13 16 days later: the 14-day step for Thirty Drywall, week 3 for the Spanish sub', W4.S.sent.some(x => x.to === 'thirty@demo.test' && /expires on January 8/.test(x.subject)) && W4.S.sent.some(x => x.to === 'pintores@demo.test'), W4.S.sent.map(x => x.to));
+ok('B13 16 days later: week 3 for the Spanish sub by e-mail; the 14-day step for Thirty Drywall in the portal only', !W4.S.sent.some(x => x.to === 'thirty@demo.test') && W4.S.sent.some(x => x.to === 'pintores@demo.test') && W4.S.state.log.S30.slice(-1)[0].papers[0].step === 'd14', W4.S.sent.map(x => x.to));
 let W5 = mk({ on: false }); const r5 = await SA.run(W5.deps);
 ok('B14 ⚡ switch OFF: nothing sent, "held: would have done 6" recorded', W5.S.sent.length === 0 && W5.S.held.length === 1 && W5.S.held[0].k === 'sub_doc_expiry' && W5.S.held[0].n === 6 && r5.held === 6, W5.S.held);
 let W6 = mk({ t: Date.parse('2026-12-09T12:30:00Z') }); const r6 = await SA.run(W6.deps);

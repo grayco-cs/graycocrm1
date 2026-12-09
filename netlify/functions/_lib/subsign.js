@@ -62,6 +62,16 @@ function mailHtml(rec, link){
     '<p>Sign in (or use the sign-in link GrayCo sent you) and the paper opens. After you sign, your signed copy is in the portal to download any time.</p>' +
     '<p style="font-size:13px;color:#55626F">Questions? Reply to this e-mail or call the office at 901-585-0944.</p>');
 }
+/* patch SUBQUIET: an automatic notice through the sub-notice gate — the paper is in their portal already; the e-mail only when urgent */
+async function gateMail(to, subject, html, kind){
+  let g = null;
+  try { g = await require('./subnotify.js').send({ kind: kind || 'sign_request', to: to, subject: subject, html: html, portalDone: true, ref: 'subsign|' + subject,
+    send: async function(t2, sj, h){ const r = await sendMail(t2, sj, h); return !!(r && r.ok); } }); } catch (e) { return { ok: false, error: s(e && e.message) }; }
+  if (g.mail === 'sent') return { ok: true };
+  if (g.mail === 'queued') return { ok: true, queued: true };
+  if (g.mail === 'portal') return { ok: false, portal: true, error: 'In their portal — no e-mail (not on the urgent list).' };
+  return { ok: false, error: 'The e-mail did not go out.' };
+}
 async function sendMail(to, subject, html){
   if (await A.paused()) return { ok: false, held: 'paused', error: 'Data-entry mode is on — nothing is sent to subs.' };
   const key = s(process.env.RESEND_API_KEY); if (!key || s(process.env.PORTAL_MAIL_OFF) === '1') return { ok: false, error: 'E-mail is not set up (RESEND_API_KEY).' };
@@ -87,6 +97,8 @@ async function notify(rec){
     return { state: 'no_email' };
   }
   if (await A.paused()) return { state: 'held_paused' };
+  /* patch SUBQUIET: not urgent → it waits in their portal only (no e-mail, no first-contact approval) */
+  try { const SN = require('./subnotify.js'); if (!SN.urgent('sign_request', {}, await SN.settings())) return { state: 'portal', at: new Date().toISOString() }; } catch (e) {}
   if (rec.urgent !== true && weekend()) return { state: 'held_weekend' };
   const link = deepLink(rec), html = mailHtml(rec, link), subject = rec.label + ' to sign — ' + (rec.jobName || 'GrayCo job') + (rec.amount ? ' (' + usd(rec.amount) + ')' : '');
   if (!(await contacted(rec.subEmail))) {
@@ -97,8 +109,8 @@ async function notify(rec){
       meta: { subSignId: rec.id, sub: rec.sub, by: s(rec.by) || 'CRM' } });
     return { state: ok ? 'waiting_approval' : 'error' };
   }
-  const sent = await sendMail(rec.subEmail, subject, html);
-  return sent.ok ? { state: 'sent', at: new Date().toISOString() } : { state: sent.held ? 'held_paused' : 'error', error: sent.error };
+  const sent = await gateMail(rec.subEmail, subject, html, 'sign_request');   /* patch SUBQUIET */
+  return sent.ok ? { state: 'sent', at: new Date().toISOString(), queued: sent.queued || undefined } : sent.portal ? { state: 'portal', at: new Date().toISOString() } : { state: sent.held ? 'held_paused' : 'error', error: sent.error };
 }
 /* ✅ Approvals approved the first paper to a sub: send it (portal.js approvalAction) */
 async function onApproved(item){
@@ -233,7 +245,7 @@ async function afterSign(rec, name){
     await A.todo('subsign_done_' + rec.id, '✅ ' + rec.sub + ' signed: ' + rec.title + ' — ' + (rec.jobName || 'job'), { pid: rec.pid, email: pm && pm.email, name: pm && pm.name, by: 'Sub portal', prio: 'normal',
       note: 'Signed in the GrayCo Portal by ' + name + '. The signed copy is on the job’s documents (the CRM files it) and in the sub’s portal.' });
   } catch (e) {}
-  try { if (okEmail(rec.subEmail) && !(await A.paused())) await sendMail(rec.subEmail, 'Signed — ' + rec.title, A.shell('✅ Signed', '<p>Thank you — <b>' + esc(rec.title) + '</b> for <b>' + esc(rec.jobName) + '</b> is signed.</p><p>Your signed copy is in your GrayCo Portal (✍️ Papers → ⬇ Download signed copy) any time.</p>')); } catch (e) {}
+  try { if (okEmail(rec.subEmail) && !(await A.paused())) await gateMail(rec.subEmail, 'Signed — ' + rec.title, A.shell('✅ Signed', '<p>Thank you — <b>' + esc(rec.title) + '</b> for <b>' + esc(rec.jobName) + '</b> is signed.</p><p>Your signed copy is in your GrayCo Portal (✍️ Papers → ⬇ Download signed copy) any time.</p>')); } catch (e) {}
 }
 /* ⬇ the signed copy (or the paper itself) — this sub's own only */
 async function fileRef(sub, id, which){

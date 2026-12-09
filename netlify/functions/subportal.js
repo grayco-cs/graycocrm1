@@ -1466,7 +1466,7 @@ async function svMail(prof, token){   /* tagged 'trade': a sub's own sign-up mai
     ? ['Hola ' + esc(s(prof.name).split(' ')[0]) + ',', 'Usted creó una cuenta de GrayCo con ' + esc(prof.email) + '. Toque el botón para confirmar que es su correo.', 'El enlace sirve una vez, por 24 horas. Si usted no se registró, ignore este correo.', 'Su correo y contraseña sirven en los dos sitios de GrayCo: el Portal (portal.grayco-cs.com) y el sitio de licitaciones (<a href="https://bids.grayco-cs.com">bids.grayco-cs.com</a>) — la misma cuenta.']   /* patch BIDSSAME */
     : ['Hi ' + esc(s(prof.name).split(' ')[0] || 'there') + ',', 'You signed up for GrayCo with ' + esc(prof.email) + '. Tap the button to confirm it is your e-mail.', 'The link works once, for 24 hours. If you did not sign up, ignore this e-mail — nothing happens.', 'Your e-mail and password work on both GrayCo sites: the Portal (portal.grayco-cs.com) and the bid site (<a href="https://bids.grayco-cs.com">bids.grayco-cs.com</a>) — one sign-in for both.'],   /* patch BIDSSAME */
     { href: svUrl(token), label: es ? 'Confirmar mi correo' : 'Confirm my e-mail' });
-  try { return await require('./_lib/custquiet.js').run('trade', function(){ return sendMail(low(prof.email), es ? 'Confirme su correo para GrayCo' : 'Confirm your e-mail for GrayCo', html); }); } catch (e) { return false; }
+  try { return await SNm('signup_confirm', low(prof.email), null, es ? 'Confirme su correo para GrayCo' : 'Confirm your e-mail for GrayCo', html); }   /* patch SUBQUIET: transactional — always sent */ catch (e) { return false; }
 }
 const SV_SEEN = new Map();
 async function svResend(email, opt){   /* patch LATECODE: opt.text — the person asked (sign-up again / Resend); staff's resend never texts */
@@ -1587,7 +1587,7 @@ async function teamConfirmMail(m, token){
   if (!m || !token || !okEmail(low(m.email))) return false;
   const html = mailHtml('Confirm your e-mail', ['Hi ' + esc(s(m.name).split(' ')[0] || 'there') + ',', 'You signed up for the GrayCo portal with ' + esc(m.email) + '. Tap the button to confirm it is your e-mail and join <b>' + esc(m.companyName) + '</b>\'s team.',
     'The link works once, for 24 hours. If you did not sign up, ignore this e-mail — nothing happens.'], { href: teamConfirmUrl(token), label: 'Confirm my e-mail' });
-  try { return await require('./_lib/custquiet.js').run('trade', function(){ return sendMail(low(m.email), 'Confirm your e-mail to join ' + s(m.companyName) + ' on GrayCo', html); }); } catch (e) { return false; }
+  try { return await SNm('team_join', low(m.email), null, 'Confirm your e-mail to join ' + s(m.companyName) + ' on GrayCo', html); }   /* patch SUBQUIET: transactional */ catch (e) { return false; }
 }
 /* the link's page: one button that POSTs the code (a mail scanner opening the link confirms nothing) */
 function teamConfirmPage(token){
@@ -1709,6 +1709,10 @@ function mailHtml(title, lines, button, tip){
     (tip ? '<p style="margin:16px 0 0;font-size:14px;line-height:1.5;background:#F6F3EC;border-radius:8px;padding:10px 12px">📲 ' + esc(tip) + '</p>' : '') +
     '<p style="margin:18px 0 0;font-size:12px;color:#64748B">GrayCo Construction Services, LLC · ' + require('./_lib/brand.js').companyAddress() + ' · ' + OFFICE_PHONE + '</p></div></div>';
 }
+/* patch SUBQUIET: a notice to a sub / supplier goes through the sub-notice gate (_lib/subnotify.js): the portal always, the e-mail only when
+   urgent. SNm → true when an e-mail went out now; SNh → true when it is handled (sent, waiting for the morning, or kept in the portal) */
+function SNm(kind, to, o, subject, html){ return require('./_lib/subnotify.js').mail(kind, to, subject, html, Object.assign({ send: function(t2, sj, h){ return require('./_lib/custquiet.js').run('trade', function(){ return sendMail(t2, sj, h); }); } }, o || {})); }
+async function SNh(kind, to, o, subject, html){ const SN = require('./_lib/subnotify.js'); return SN.handled(await SN.send(Object.assign({ kind: kind, to: to, subject: subject, html: html, send: function(t2, sj, h){ return require('./_lib/custquiet.js').run('trade', function(){ return sendMail(t2, sj, h); }); } }, o || {}))); }
 async function sendMail(to, subject, html){
   const key = s(process.env.RESEND_API_KEY);
   to = (Array.isArray(to) ? to : [to]).map(low).filter(okEmail);
@@ -1751,7 +1755,7 @@ async function resetPassword(body){
     ? ['Alguien (esperamos que usted) pidió cambiar la contraseña de ' + esc(email) + ' en bids.grayco-cs.com.', 'Toque el botón para elegir una contraseña nueva. El enlace sirve una sola vez.', 'Si no lo pidió, ignore este correo.']
     : ['Someone (hopefully you) asked to reset the password for ' + esc(email) + ' on bids.grayco-cs.com.', 'Tap the button to choose a new password. The link works once.', 'If you did not ask, you can ignore this e-mail.'],
     { href: link, label: es ? 'Elegir una contraseña nueva' : 'Choose a new password' });
-  const ok = await require('./_lib/custquiet.js').run('reply', function(){ return sendMail(email, subj, html); });
+  const ok = await require('./_lib/subnotify.js').mail('password_reset', email, subj, html, { send: function(t2, sj, h){ return require('./_lib/custquiet.js').run('reply', function(){ return sendMail(t2, sj, h); }); } });   /* patch SUBQUIET: transactional */
   if (!ok) throw Fail(502, 'The e-mail could not be sent. Call GrayCo ' + OFFICE_PHONE + '.');
   return { ok: true, sent: true };
 }
@@ -2131,7 +2135,7 @@ async function planReqAct(who, body){
     await upsertRows([prNotice(q, job, (es ? 'GrayCo contestó su pedido (' : 'GrayCo answered your request (') + prWhat(q, es) + '): ' + text)], by);
     let mail = 'off';
     if (await mailPaused()) mail = 'held';   /* it goes to a sub: ⏸ data-entry mode holds it (they see it on the bid site) */
-    else { try { mail = (await sendMail(q.email, (es ? 'Respuesta de GrayCo — ' : 'GrayCo answered your request — ') + s(job.title), mailHtml(es ? 'Respuesta a su pedido' : 'Answer to your request',
+    else { try { mail = (await SNm('qa_answer', q.email, { portalDone: true, jobId: s(job.id) }, (es ? 'Respuesta de GrayCo — ' : 'GrayCo answered your request — ') + s(job.title), mailHtml(es ? 'Respuesta a su pedido' : 'Answer to your request',
       [(es ? 'Hola ' : 'Hi ') + esc(q.name) + ',', (es ? 'Usted pidió <b>' : 'You asked for <b>') + esc(prWhat(q, es)) + '</b> ' + (es ? 'en ' : 'on ') + '<b>' + esc(job.title) + '</b>.', esc(text).replace(/\n/g, '<br>')],
       { href: PORTAL_ORIGIN + '/', label: es ? 'Abrir el sitio de licitaciones' : 'Open the bid site' }))) ? 'sent' : 'off'; } catch (e) { mail = 'off'; } }
     row.data.replyMail = mail; await upsertRows([row], by);
@@ -2169,7 +2173,7 @@ async function notifyPlanRequests(jobId){
   let n = 0;
   for (const r of due) {
     const q = r.data, es = q.lang === 'es', link = PORTAL_ORIGIN + '/';
-    const ok = await sendMail(q.email, (es ? 'Los planos están publicados — ' : 'Plans are now posted for ') + title,
+    const ok = await SNh('plans_posted', q.email, { jobId: s(jobId), userId: s(r.user_id), lang: q.lang, ref: 'plans|' + s(r.id) }, (es ? 'Los planos están publicados — ' : 'Plans are now posted for ') + title,
       mailHtml(es ? 'Los planos están publicados' : 'Plans are now posted',
         es ? ['Hola ' + esc(q.name || '') + ',', 'Los planos de <b>' + esc(title) + '</b> ya están en el sitio de licitaciones de GrayCo.', 'Entre en ' + esc(link.replace(/^https:\/\//, '').replace(/\/$/, '')) + ' (o en su Portal GrayCo → 📋 Trabajos para licitar) para verlos y enviar su oferta.']
            : ['Hi ' + esc(q.name || '') + ',', 'The plans for <b>' + esc(title) + '</b> are now posted on the GrayCo bid site.', 'Sign in at ' + esc(link.replace(/^https:\/\//, '').replace(/\/$/, '')) + ' (or your GrayCo Portal → 📋 Jobs to bid) to see them and send your bid.'],
@@ -2337,6 +2341,7 @@ async function notify(n){
   }
   if (n.kind === '__approved_inner') {
     /* 33.151: in the sub's language; the address is the bid site */
+    const sendMail = function(to, sj, h){ return SNm('account_approved', to, null, sj, h); };   /* patch SUBQUIET: "you are approved" answers their own sign-up — transactional */
     if (n.user.lang === 'es') return sendMail(n.user.email, 'Ya puede entrar en bids.grayco-cs.com',
       mailHtml('Bienvenido, ' + s(n.user.name).split(' ')[0], [
         'GrayCo Construction Services aprobó a <b>' + esc(n.user.company) + '</b> para el sitio de licitaciones de GrayCo.',
@@ -2401,7 +2406,7 @@ async function notify(n){
     let n2 = 0;
     for (const e of emails) {
       const u = users.find(function(r){ return low(r.email) === e; }); const es = u && u.data.lang === 'es';
-      const ok = await sendMail(e, (es ? 'Aclaración de licitación Q' : 'Bid clarification Q') + (q.num || '') + ' — ' + title,
+      const ok = await SNm('qa_answer', e, { jobId: s(q.jobId), lang: es ? 'es' : 'en', ref: 'qa|' + s(q.id) }, (es ? 'Aclaración de licitación Q' : 'Bid clarification Q') + (q.num || '') + ' — ' + title,
         mailHtml((es ? 'Pregunta y respuesta Q' : 'Question and answer Q') + (q.num || '') + ' — ' + title, [
           '<b>' + (es ? 'Pregunta' : 'Question') + ':</b> ' + esc(s(q.body).slice(0, 1500)).replace(/\n/g, '<br>'),
           '<b>' + (es ? 'Respuesta de GrayCo' : "GrayCo's answer") + ':</b> ' + esc(s(q.answer).slice(0, 3000)).replace(/\n/g, '<br>'),
@@ -2415,7 +2420,7 @@ async function notify(n){
     const sub = await getRow('users', s(n.msg.recipientSubId));
     if (!sub || sub.data.role !== 'sub') return false;
     const teamCc = await TEAM().notifyList(TEAM().keySub(sub.id));   /* patch PORTALTEAM: + the coworkers who turned "Notify me" on */
-    return sendMail([sub.email].concat(teamCc), 'New message from GrayCo', mailHtml('You have a new message from GrayCo',
+    return SNm('message', [sub.email].concat(teamCc), { portalDone: true, jobId: s(n.msg.jobId), ref: 'msg|' + s(n.msg.id) }, 'New message from GrayCo', mailHtml('You have a new message from GrayCo',
       [esc(s(n.msg.senderName)) + ' wrote:', esc(s(n.msg.body).slice(0, 1500)).replace(/\n/g, '<br>')], { href: portalLink(), label: 'Read and reply' }));
   }
   return false;
@@ -2902,7 +2907,7 @@ async function inviteSend(who, body){
     if (sw.invite) {
       const link = acct ? PORTAL_ORIGIN + '/' : PORTAL_ORIGIN + '/?invite=' + inv.token + '&job=' + encodeURIComponent(jobId) + (sup ? '&as=supplier' : '');
       const m = BM.inviteMail(jr.data, link, !!(acct && acct.lang === 'es'), sup, !!acct);
-      let ok = false; try { ok = !!(await BM.trade(function(){ return sendMail(e, m.subject, m.html); })); } catch (x) { ok = false; }
+      let ok = false; try { ok = !!(await require('./_lib/bidinvite.js').sendMail(e, m, { jobId: jobId, lang: acct && acct.lang === 'es' ? 'es' : 'en' })); } catch (x) { ok = false; }   /* patch SUBQUIET: a sub we picked → urgent (the gate) */
       if (ok) { mailed++; inv.mailedAt = at; inv.mailedBy = who.email; }
     }
     rows.push(rowFor('invites', inv)); out.push(pick(inv, ['id', 'jobId', 'email', 'company', 'token', 'createdAt', 'createdBy', 'as', 'mailedAt', 'usedAt', 'usedBy']));
@@ -3361,7 +3366,7 @@ async function bmInviteSend(who, kind, rec, job){
   const BMl = require('./_lib/bidmail.js'); let sw = {}; try { sw = await BMl.cfg(); } catch (e) { sw = { invite: true }; }
   let sent = false, why = '';
   if (sw.invite === false) why = 'switched off (Admin → 📧 Bid site e-mails → Invitation to bid)';
-  else { const m = BMl.inviteMail(job, BI.link(inv, false, supplier), false, supplier, false); try { sent = !!(await BI.sendMail(email, m)); } catch (e) { sent = false; } if (!sent) why = 'the e-mail could not be sent'; }
+  else { const m = BMl.inviteMail(job, BI.link(inv, false, supplier), false, supplier, false); try { sent = !!(await BI.sendMail(email, m, { jobId: s(job.id) })); } catch (e) { sent = false; } if (!sent) why = 'the e-mail could not be sent'; }
   if (sent) { inv.mailedAt = at; inv.mailedBy = who.email; delete inv.heldAt; }
   inv.sends = arr(inv.sends).concat([{ at: at, by: who.email, email: sent }]).slice(-20);
   await upsertRows([rowFor('invites', inv)], who.email);
@@ -3795,10 +3800,10 @@ exports.handler = async function (event) {
       if (who.isAdmin) return J(200, { ok: true, notes: [], intents: {} });
       if (!who.profile || !who.approved) return J(403, { error: 'Your account is waiting for GrayCo to approve it.' });
       const BI = require('./_lib/bidintent.js');
-      if (action === 'notes-read') return J(200, await BI.markRead(who.profile.id, body.ids));
+      if (action === 'notes-read') return J(200, await BI.markRead(who.profile.id, body.ids, low(who.profile.email || who.email)));   /* patch SUBQUIET: + notices kept by e-mail */
       const sc = await subScope(who);
       if (action === 'bid-intent') { try { return J(200, await BI.setIntent(who, sc, s(body.jobId), body.intent, 'bidsite')); } catch (e) { return J(e.status || 500, { error: e.message }); } }
-      return J(200, Object.assign({ ok: true }, await BI.stateOf(who.profile.id, Object.keys(sc.jobs))));
+      return J(200, Object.assign({ ok: true }, await BI.stateOf(who.profile.id, Object.keys(sc.jobs), low(who.profile.email || who.email))));
     }
     if (action === 'plans-zip') return J(200, await plansZip(who, body, ctx));
     if (action === 'file-url') return J(200, await fileUrl(who, body, ctx));   /* patch BIDFORM: one file's link — 404 for a file the person may not open */   /* patch SUBFLOW: ⬇ All plans (ZIP) */
