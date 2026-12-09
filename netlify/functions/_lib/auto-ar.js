@@ -1,6 +1,7 @@
 /* netlify/functions/_lib/auto-ar.js — patch AUTO-AR: past-due reminders for deposit, draw and change-order invoices.
    Every morning (auto-wins.js, the first run after 7 AM Central) each client invoice that is NOT the final invoice
-   (the final invoice has its own reminders, portal-reminders.js) and is 7, 15 or 30 days past its due date gets ONE
+   (the final invoice has its own reminders, portal-reminders.js) and is 7, 15 or 30 days past its due date (COMMERCIAL jobs: 30, 60 or 90 —
+   patch CUSTREACH, owner 12/9) gets ONE
    polite reminder drafted on the approvals list — from billing@, with the invoice PDF (made fresh, so it shows the
    balance still open) and the customer's portal link. EVERY reminder waits there: nothing is ever sent by itself.
    The office (or Owner 1 / Owner 2) approves. At 45 days past due the job's PM gets a to-do to call the customer.
@@ -12,6 +13,13 @@
 const A = require('./auto-common.js');
 const { s, low, num, usd, arr, ymd, esc, clip, pidOf, okEmail, daysBetween } = A;
 const STAGES = [7, 15, 30], CALL_DAYS = 45;
+/* patch CUSTREACH (owner 12/9): residential and insurance jobs 7 / 15 / 30 days (as before); COMMERCIAL jobs 30 / 60 / 90 days. Commercial =
+   the job's type (p.type / p.jobType: commercial, industrial, tenant / TI, government, municipal, new construction — the same words the CRM's
+   commercial margin / GC-portal logic reads) or the job's isCommercial / commercial flag. The last step is the FINAL notice (meta.final):
+   it goes even to a customer on Portal (by e-mail / their text setting); the earlier ones go to the portal when they are active on it. */
+const STAGES_COM = [30, 60, 90];
+function isCommercialJob(p){ return !!p && (p.isCommercial === true || p.commercial === true || /commercial|industrial|tenant|\bti\b|government|municipal|new construction/i.test(s(p.type) + ' ' + s(p.jobType))); }
+function stagesFor(p){ return isCommercialJob(p) ? STAGES_COM : STAGES; }
 const KIND = 'payment_reminder';
 function GL(){ return require('./golive.js'); }   /* patch GOLIVE2: the go-live cutoff */
 function isFinal(r){ return r.isFinal === true || r.final === true || /^final/i.test(s(r.drawType)) || /^final/i.test(s(r.draw)); }
@@ -30,7 +38,7 @@ function custEmail(data, p){
   try { return require('./apmail.js').firstTo(data, p, ''); } catch (e) { return ''; }   /* patch APEMAILS: or the account's accounts payable */
 }
 function first(name){ const t = s(name).split(/\s+/)[0]; return t && !/^(the|mr|mrs|ms|dr)\.?$/i.test(t) ? t : ''; }
-function stageFor(days){ let st = 0; STAGES.forEach(function(x){ if (days >= x) st = x; }); return st; }
+function stageFor(days, stages){ let st = 0; (stages || STAGES).forEach(function(x){ if (days >= x) st = x; }); return st; }
 function letter(stage, o){
   const lines = {
     7: 'This is a friendly reminder that invoice #' + esc(o.number) + ' for ' + esc(o.job) + ' was due on ' + esc(o.due) + '. If you have already sent payment, thank you, and please disregard this note.',
@@ -68,6 +76,7 @@ async function run(opts){
     const due = ymd(r.dueDate || r.due); if (!due) continue;
     const days = daysBetween(due, today); if (days < STAGES[0]) continue;
     const p = pidOf(r) ? C.findProject(data, pidOf(r)) : null; if (!p) { rep.skipped++; continue; }
+    const stages = stagesFor(p);   /* patch CUSTREACH: commercial 30 / 60 / 90 */
     if (/lost|dead|cancel/.test(low(p.status))) continue;
     if (p.portalRemindersPaused === true || historyJob(p)) { rep.paused++; continue; }
     try { if (require('./invlink.js').notCounted(r, p)) { rep.skipped++; continue; } } catch (e) {}   /* INVLINK: a past job's CRM-made draw is not money owed — no reminder */
@@ -77,17 +86,21 @@ async function run(opts){
     if (days >= CALL_DAYS) {
       const made = await A.todo('arcall_' + invId, '📞 Call ' + (client || 'the customer') + ' about invoice #' + number + ' — ' + days + ' days past due, ' + usd(bal) + ' open',
         { email: pm && pm.email, name: pm && pm.name, pid: p.id, due: today, by: 'CRM (past-due invoices)',
-          note: (p.name ? s(p.name) + ' · ' : '') + 'Reminders went out at 7, 15 and 30 days. A call usually settles it.' });
+          note: (p.name ? s(p.name) + ' · ' : '') + (days >= stages[stages.length - 1] ? 'Reminders went out at ' + stages.slice(0, -1).join(', ') + ' and ' + stages[stages.length - 1] + ' days. ' : 'Reminders go out at ' + stages.join(' / ') + ' days. ') + 'A call usually settles it.' });
       if (made) rep.calls++;
     }
     /* patch GOLIVE2: an invoice made (or dated) before the go-live cutoff is never reminded by e-mail — the PM's call To-Do above stays */
     const srcAt = GL().earliest(r.createdAt, r.created, r.savedAt, r.date || r.invoiceDate || r.invDate);
     if (GL().isOld(srcAt, now)) { rep.beforeGoLive = (rep.beforeGoLive || 0) + 1; continue; }
-    const stage = A.num(stageFor(days)); if (!stage) continue;
+    const stage = A.num(stageFor(days, stages)); if (!stage) continue;
+    const step = stages.indexOf(stage), last = step === stages.length - 1;   /* patch CUSTREACH: the wording / subject follow the step (1st, 2nd, final) */
     const qid = 'appr_arrem_' + invId + '_' + stage;
     if (ids[qid] || waitingFor[invId]) { rep.skipped++; continue; }
     const to = custEmail(data, p);
-    if (!to) {
+    /* patch CUSTREACH: with no e-mail on file the reminder still goes when the customer is active on the portal or takes texts
+       (portal.js queueApproval shapes the card: "Portal (active)" / "Text" / "E-mail") */
+    let reachAlt = false; if (!to) { try { const rr = await require('./custreach.js').routeFor(data, p, 'past_due'); reachAlt = !!(rr && /^(portal|text)$/.test(rr.route)); } catch (e) { reachAlt = false; } }
+    if (!to && !reachAlt) {
       if (await A.todo('arrem_noemail_' + invId, '⏰ Invoice #' + number + ' is ' + days + ' days past due — no customer e-mail on file', { pid: p.id, by: 'CRM (past-due invoices)',
         note: (p.name || '') + ' · ' + usd(bal) + ' open. Add the customer e-mail on the job, or remind them by phone.' })) rep.noEmail++;
       continue;
@@ -95,11 +108,11 @@ async function run(opts){
     const o = { number: number, job: s(p.name) || 'your project', due: due, days: days, balance: bal, paid: Math.max(0, amt - bal), client: client, greet: require('./greetname.js').hi(p, data && data.customers), pm: pm && pm.name };
     const ok = await C.queueApproval({ id: qid, kind: KIND, pid: s(p.id), jobName: p.name, pm: null, officeOk: true, to: to,
       title: '⏰ Payment reminder (' + days + ' days late) — invoice #' + number + ' ' + usd(bal) + ' to ' + (client || to),
-      subject: (stage >= 30 ? 'Past due: ' : stage >= 15 ? 'Second reminder: ' : 'Friendly reminder: ') + 'GrayCo invoice #' + number + ' — ' + usd(bal),
-      html: letter(stage, o), attachments: [{ name: 'GrayCo Invoice ' + number + '.pdf', kind: 'pdf', invoiceId: invId }],
-      meta: { invoiceId: invId, invoiceNumber: number, stage: stage, daysLate: days, balance: bal, pmName: pm ? pm.name : '', by: 'auto-ar', sourceAt: isFinite(srcAt) ? new Date(srcAt).toISOString() : '' } });
+      subject: (last ? 'Past due: ' : step >= 1 ? 'Second reminder: ' : 'Friendly reminder: ') + 'GrayCo invoice #' + number + ' — ' + usd(bal),
+      html: letter(STAGES[step], o), attachments: [{ name: 'GrayCo Invoice ' + number + '.pdf', kind: 'pdf', invoiceId: invId }],
+      meta: { invoiceId: invId, invoiceNumber: number, stage: stage, step: step + 1, final: last, cadence: stages.join('/'), commercial: isCommercialJob(p), daysLate: days, balance: bal, pmName: pm ? pm.name : '', by: 'auto-ar', sourceAt: isFinite(srcAt) ? new Date(srcAt).toISOString() : '' } });
     if (ok) { rep.queued++; ids[qid] = 1; waitingFor[invId] = 1; }
   }
   return rep;
 }
-module.exports = { run, stageFor, letter, docMade, STAGES, CALL_DAYS, KIND };
+module.exports = { run, stageFor, stagesFor, isCommercialJob, letter, docMade, STAGES, STAGES_COM, CALL_DAYS, KIND };
