@@ -244,8 +244,10 @@ const patch = (email, p, who) => SA.savePerson(email, p, who || { email: EM.o1, 
   ok(lt1 && lt1.Body.indexOf(SA._lsaCode('LI-c1')) > 0 && /Reply GOOD/.test(lt1.Body), 'the code and the GOOD / BAD hint stay (the excerpt is what gets shortened)', lt1 && lt1.Body);
   ok(lt2 && /no number yet — open lead/.test(lt2.Body) && /▶ Google LSA: https:\/\/ads\.google\.com\/localservices\/lead\/1234567890/.test(lt2.Body) && lt2.Body.length <= 300, 'no number → "no number yet — open lead" + the lead\'s Google LSA page, ≤ 300', lt2 && [lt2.Body.length, lt2.Body]);
   SMS.length = 0;
-  const un = await SA.lsaUnmarkedText(item('LI-c1')); const ub = (toPh(O1)[0] || {}).Body || '';
-  ok(/📞 \(901\) 555-7001/.test(ub) && /&rec=1/.test(ub) && ub.length <= 300, 'the 5 PM "not marked yet" reminder: the number + the recording link, ≤ 300', [ub.length, ub]);
+  /* OWNWEEK (owner 12/9: "LSA reminders → in-CRM only"): the 5 PM "not marked yet" reminder was a text to the Owners (number + recording
+     link); it is now the office's "⭐ Mark Google call" To-Do (LSAUNM_<lead>) with the number and the CRM lead link — no text */
+  const un = await SA.lsaUnmarkedText(item('LI-c1')); const ut = (getKv('gc_office_tasks') || []).find(x => x.id === 'LSAUNM_LI-c1') || {};
+  ok(!SMS.length && un.crmOnly && /\(901\) 555-7001/.test(ut.label || '') && /#leads&lead=\w/.test(ut.note || ''), 'the 5 PM "not marked yet" reminder: no text — the office To-Do with the number + the CRM lead link', [un, ut]);
   SMS.length = 0;
   await SA.pmAssignText({ name: 'Pat Miller', email: EM.pat }, { leadId: 'LI-c2', by: 'Ann Owner', notes: LONG });
   const pb = (toPh(PAT)[0] || {}).Body || '';

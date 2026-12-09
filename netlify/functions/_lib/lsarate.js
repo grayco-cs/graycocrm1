@@ -30,6 +30,10 @@
      later). Sent directly to the cell (so the staff quiet-hours hold never delays it), e-mail when there is no cell. Each audience (employees /
      Owners) keeps its last step on the lead (lsaDue, claimed by kvCas before sending): never repeated; a missed sweep sends only the latest due
      step, not a backlog. Redacted like the turn: the code, call time, the caller's last 4 — no customer name, e-mail or address.
+   OWNWEEK (owner 12/9: "Office gets NO texts for now" · "LSA reminders … in-CRM only for the office. Owners get no text for them"):
+     the Owners' 4 h / 1 h steps send nothing; the 1 h step texts the PM + the Marketing Manager only (not the office); with no Marketing
+     Manager the 24 h turn is the office's LSARATE_ To-Do (raised to high), never an admin text. Not handled in 48 h → the Owners'
+     once-a-day "N items stuck 48 h" text (ownweek.js stuckTick).
    ========================================================================== */
 'use strict';
 const TURN_MS = 24 * 3600e3, LATE_MS = 120 * 3600e3, KEY = 'gc_lsa_rate', TODO = 'LSARATE_';
@@ -152,9 +156,11 @@ async function turnTick(t, items, out){
   await SA()._D.kvCas('gc_lead_inbox', v => { const l = arr(v); mine.length = 0; l.forEach(x => { if (!x || !want[s(x.id)] || obj(x.lsaRateTurn).at || isRated(x)) return; x.lsaRateTurn = { at: new Date(t).toISOString(), to }; mine.push(Object.assign({}, x)); }); return mine.length ? l : undefined; }).catch(() => {});
   for (const x of mine) {
     const r = { id: s(x.id), code: R().lsaCode(x.id), to };
-    if (to === 'admins') {   /* no Marketing Manager: the admins have it (the only time admins get the rating step) */
-      const text = turnText(x, { fullPhone: true }, 'admins');
-      try { r.res = await SA().notify({ type: 'lead', text, body: () => text, link: R().site() + '/#leads', only: SA().lsaAdmins(), thread: 'lsa:' + s(x.id) + ':rate', leadId: s(x.id), hold: true, sqOnly: true }); } catch (e) { r.error = s(e && e.message); }
+    if (to === 'admins') {   /* no Marketing Manager: OWNWEEK (owner 12/9: "Office gets NO texts … Owners get no text for them") — no text to
+                                the admins any more; the office's "⭐ Rate it in Google LSA" To-Do (LSARATE_<lead>) stays open and goes up to "high";
+                                not handled in 48 h → the Owners' once-a-day stuck text (ownweek.js) */
+      r.res = { sent: 0, to: [], crmOnly: true };
+      try { await _D.core().kvListUpdate('gc_office_tasks', l => { const tk = l.find(y => y && y.id === TODO + s(x.id) && !y.done); if (!tk || tk.prio === 'high') return null; tk.prio = 'high'; tk.ownRoute = true; tk.updatedAt = new Date(t).toISOString(); return { list: l, check: l2 => l2.some(y => y && y.id === TODO + s(x.id) && y.prio === 'high') }; }); } catch (e) {}
     } else {
       const text = turnText(x, c, 'mm');
       r.mm = [];
@@ -220,7 +226,6 @@ async function dueTick(t, items){
   if (!mine.length) return out;
   const pp = await SA()._D.people(); try { await SA().loadOwners(pp); } catch (e) {}
   const owners = SA().lsaAdmins().map(low), sl = {}; R().staffList(pp).forEach(p => { sl[p.email] = p; });
-  let office = []; try { office = R().officeEmails(pp); } catch (e) {}
   const mgrs = await managers(pp);
   for (const { x, n } of mine) {
     for (const aud of Object.keys(n)) {
@@ -230,10 +235,11 @@ async function dueTick(t, items){
         if (e) seenE[e] = 1; if (ph.length === 10) seenP[ph] = 1; ppl.push({ email: e, phone: ph, role }); };
       if (aud === 'emp') {
         const pmE = low(x.pmEmail); if (pmE && sl[pmE]) add(pmE, sl[pmE].phone, 'pm');   /* staff only: customer data never to a sub */
-        if (p.id === 'h1') { office.forEach(e => add(e, (sl[e] || {}).phone, 'office')); mgrs.forEach(m => add(m.email, m.cell, 'marketing')); }
+        if (p.id === 'h1') { mgrs.forEach(m => add(m.email, m.cell, 'marketing')); }   /* OWNWEEK (owner 12/9): the office gets no text — it has the LSARATE_ To-Do */
       } else {
-        let skip = ''; if (p.id === 'h4') { try { const e = await SA().escAt(x.id, 'bad'); if (e && e.step >= 3) skip = 'the BAD dispute ladder already reached the Owners'; } catch (er) {} }
-        if (skip) r.skipped = skip; else owners.forEach(e => add(e, (sl[e] || {}).phone, 'owner'));
+        /* an Owner's own work still reaches them: the lead's PM is an Owner → that Owner only (the Owners' hours) */
+        const pmO = low(x.pmEmail); if (pmO && owners.indexOf(pmO) >= 0) add(pmO, (sl[pmO] || {}).phone, 'pm');
+        else r.skipped = 'the Owners get no LSA reminder text (OWNWEEK 12/9) — the office To-Do; the 48 h stuck text if nobody handles it';
       }
       if (!ppl.length && !r.skipped) r.nobody = true;
       const text = dueText(x, p, aud);

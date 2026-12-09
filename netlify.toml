@@ -92,6 +92,14 @@
 [functions."planpick-scheduled"]
   schedule = "15 10,11 * * *"
 
+# patch OWNWEEK: the Owners' 📅 Friday update — Fridays 7:12 AM Central (the function acts only in the 7 AM Central hour)
+[functions."owner-weekly-scheduled"]
+  schedule = "12 12,13 * * 5"
+
+# patch OWNWEEK: "N items stuck 48 h" — one text a day to the Owners, about 10:40 AM Central (acts only in the 10 AM Central hour)
+[functions."owner-stuck-scheduled"]
+  schedule = "40 15,16 * * *"
+
 # Leads (patch LA): every 10 minutes — "⏰ Bid due in 1 hour" (and "Bid due TODAY" at 8 AM Central when only
 # the date is known), new RoofScout leads, a new-lead e-mail that failed, and the bid-portal drafts that waited
 # for the portal. New leads from bids@, the bid watchers and the website are e-mailed the moment they arrive.

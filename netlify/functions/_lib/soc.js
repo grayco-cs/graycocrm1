@@ -432,7 +432,10 @@ async function stageHint(doc, data){
 }
 async function mailAdmins(data, subject, html){
   const key = env('RESEND_API_KEY'); if (!key) return 0;
-  const to = adminEmailsOf(data).filter(function(e, i, a){ return /@grayco-cs\.com$/.test(e) && a.indexOf(e) === i; });
+  let to = adminEmailsOf(data).filter(function(e, i, a){ return /@grayco-cs\.com$/.test(e) && a.indexOf(e) === i; });
+  /* OWNWEEK (owner 12/9: "routine e-mails: no e-mail to Owners … summarized in the Friday update"): the weekly social digest goes to the
+     admins who are not Owners; the Owners get its lines in the Friday update */
+  try { to = (await require('./ownweek.js').routine('social', to, { title: subject, html: html })).to; } catch (e) {}
   let n = 0;
   for (const e of to) {
     try { const r = await fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' }, body: JSON.stringify({ from: 'GrayCo Marketing <news@grayco-cs.com>', to: [e], subject: subject, html: html }) }); if (r.ok) n++; } catch (x) {}

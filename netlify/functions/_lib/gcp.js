@@ -544,7 +544,10 @@ async function complianceRun(data){
     due.push({ d: d, step: step, days: days });
   });
   if (!due.length) return { reminded: 0 };
-  const to = Array.from(new Set((await staffEmails(data, 'admins')).concat(await staffEmails(data, 'office'))));   /* patch COMPANYDOCS: admins + office */
+  let to = Array.from(new Set((await staffEmails(data, 'admins')).concat(await staffEmails(data, 'office'))));   /* patch COMPANYDOCS: admins + office */
+  /* OWNWEEK (owner 12/9: "docs expiring … no e-mail to Owners; in the CRM"): the Owner tier is taken off (the office + the Executive tier keep
+     the e-mail and the To-Do below); the Owners see it in the Friday update */
+  try { to = (await require('./ownweek.js').routine('docs', to, { title: 'Company documents to renew', lines: due.map(function(x){ return x.d.title + ' — ' + (x.days < 0 ? 'expired ' : 'runs out ') + x.d.expires; }) })).to; } catch (e) {}
   const rows = due.map(function(x){ return '<li><b>' + esc(x.d.title) + '</b> (' + esc(DOC_KINDS[x.d.kind] || 'document') + ') — ' + (x.days < 0 ? '<b style="color:#b91c1c">expired ' + esc(x.d.expires) + '</b>' : 'runs out <b>' + esc(x.d.expires) + '</b> (' + x.days + ' day' + (x.days === 1 ? '' : 's') + ')') + '</li>'; }).join('');
   const r = await mailStaff(to, '📄 Company document' + (due.length === 1 ? '' : 's') + ' to renew: ' + due.map(function(x){ return x.d.title; }).join(', '),
     para('These company documents are about to run out (or have). GCs see them on their project pages, so upload the renewed one in the CRM: <b>Admin → 📄 Company documents</b>. A renewed COI is then sent to every active GC contact (after your approval).') + '<ul>' + rows + '</ul>', 'compliance');
@@ -582,7 +585,8 @@ async function certRun(data){
   const line = function(x){ const c = x.c; return esc(s(c.name)) + ' — ' + esc(who(c)) + (s(c.number) ? ' #' + esc(s(c.number)) : '') + ': ' +
     (x.step === 'expired' ? '<b style="color:#b91c1c">EXPIRED ' + esc(ymd(c.expires)) + '</b>' : x.step === 'applyby' ? '<b style="color:#b45309">renewal due NOW</b> (expires ' + esc(ymd(c.expires)) + ')' : 'apply by <b>' + esc(x.applyBy) + '</b> (' + x.daysToApply + ' days) · expires ' + esc(ymd(c.expires))) +
     (s(c.fee) ? ' · fee ' + esc(s(c.fee)) : '') + (s(c.requirements) ? '<br><span style="color:#55626F">Needs: ' + esc(s(c.requirements)) + '</span>' : ''); };
-  const to = Array.from(new Set((await staffEmails(data, 'admins')).concat(await staffEmails(data, 'office'))));
+  let to = Array.from(new Set((await staffEmails(data, 'admins')).concat(await staffEmails(data, 'office'))));
+  try { to = (await require('./ownweek.js').route('docs', to, (data && data.users) || [], (data && (data.gc_staff || data.staff)) || [])).to; } catch (e) {}   /* OWNWEEK: no e-mail to the Owners */
   const r = await mailStaff(to, '📜 Certification renewal' + (due.length === 1 ? '' : 's') + ': ' + due.map(function(x){ return x.c.name; }).join(', '),
     para('These certifications and licenses need attention. Renew them, log the payment and enter the new expiration date in the CRM: <b>Forms &amp; Docs → 🎓 Training → 📜 Certifications</b>.') + '<ul>' + due.map(function(x){ return '<li style="margin-bottom:6px">' + line(x) + '</li>'; }).join('') + '</ul>', 'certifications');
   await todo({ id: 'GCP_CERTS_' + today, label: '📜 Renew: ' + due.map(function(x){ return x.c.name + ' (' + who(x.c) + ')'; }).join(', '),

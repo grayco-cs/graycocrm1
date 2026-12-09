@@ -110,8 +110,11 @@ const crmCopy = it => Object.assign({ id: 'LEADIN-' + it.id.slice(3), inboxId: i
   ok(!held.pm && held.hold.state === 'held', 'a held Google lead is not given to its suggested PM either', held);
   ok(!toPh(PAT).length, 'the suggested PM gets no text', toPh(PAT).map(x => x.Body));
   const code = SA._lsaCode('LI-a62a91ac75182360'), rem = SMS.filter(x => /not marked yet/.test(x.Body));
-  ok(rem.length && rem.every(x => /^GrayCo: Google LSA call [A-Z0-9]{4} not marked yet — mark 👍 Good or 👎 Bad: crm\.grayco-cs\.com\/#leads&lead=LEADIN-/.test(x.Body)), 'the reminder: "Google LSA call <code> not marked yet — mark 👍 Good or 👎 Bad: <link>"', rem.map(x => x.Body));
-  ok(toPh(O1).some(x => x.Body.indexOf(code) > 0 && /not marked yet/.test(x.Body)) && toPh(O2).some(x => x.Body.indexOf(code) > 0 && /not marked yet/.test(x.Body)), 'it goes to the people who mark Google leads (the owners, by role)', SMS.map(x => [x.To, x.Body.slice(0, 70)]));
+  /* OWNWEEK (owner 12/9: "LSA reminders → in-CRM only"): BEFORE a "not marked yet" text to the owners → AFTER the office's
+     "⭐ Mark Google call <code> — 👍 Good or 👎 Bad" To-Do (LSAUNM_<lead>), no text */
+  const umt = (getKv('gc_office_tasks') || []).find(x => x.id === 'LSAUNM_LI-a62a91ac75182360') || {};
+  ok(!rem.length && /^⭐ Mark Google call [A-Z0-9]{4}/.test(umt.label || '') && /👍 Good or 👎 Bad/.test(umt.label || '') && /#leads&lead=LEADIN-/.test(umt.note || ''), 'the reminder: the office To-Do "⭐ Mark Google call <code> — 👍 Good or 👎 Bad" + the link; no text (OWNWEEK)', { rem: rem.map(x => x.Body), umt });
+  ok(umt.label && umt.label.indexOf(code) > 0 && JSON.stringify(umt.assignees) === '["office"]' && !toPh(O1).some(x => /not marked yet/.test(x.Body)) && !toPh(O2).some(x => /not marked yet/.test(x.Body)), 'it is the office\'s (by role) — not texted to the owners (OWNWEEK)', SMS.map(x => [x.To, x.Body.slice(0, 70)]));
   ok(a62.lwRemind && a62.lwRemind.at && held.lwRemind && held.lwRemind.at, 'each reminder is claimed on its lead (once per lead)', [a62.lwRemind, held.lwRemind]);
   ok(w1.pm === 'Ben Owner' && w1.lwSent && w1.lwSent.how === '5pm' && w1.hold.state === 'auto', 'the website lead → sent to the default PM (Owner 2), stamped lwSent', w1);
   const wt = (toPh(O2).find(x => /Cus Tomer1/.test(x.Body)) || {}).Body || '';
@@ -155,7 +158,8 @@ const crmCopy = it => Object.assign({ id: 'LEADIN-' + it.id.slice(3), inboxId: i
   ok(!SMS.length, 'Sunday → nothing');
   T = MON('2026-11-30T13:05:00Z');   /* Mon 7:05 AM */
   let wm = await BI._lib.defaultAssign([]);
-  ok(SMS.some(x => /not marked yet/.test(x.Body)) && item('LI-fri1').lwRemind && !item('LI-fri1').pm, 'Monday 7:05 AM → the one reminder', { wm, sms: SMS.map(x => x.Body.slice(0, 60)) });
+  /* OWNWEEK: the reminder is the office To-Do now (no text) */
+  ok(!SMS.length && (getKv('gc_office_tasks') || []).some(x => x.id === 'LSAUNM_LI-fri1') && item('LI-fri1').lwRemind && !item('LI-fri1').pm, 'Monday 7:05 AM → the one reminder (the office To-Do, OWNWEEK)', { wm, sms: SMS.map(x => x.Body.slice(0, 60)) });
   const n5 = SMS.length; T += 3 * H; await BI._lib.defaultAssign([]);
   ok(SMS.length === n5, 'later Monday → not again');
 

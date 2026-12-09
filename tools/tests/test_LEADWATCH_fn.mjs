@@ -148,16 +148,20 @@ const BARTLETT = { id: 'LI-a3dfebd4', title: 'Generator-Animal Shelter', source:
   ok(!SMS.length, '3:59 → nothing', SMS);
   T += 60e3; let s2 = await A.speedToLead(src(), T);
   const a1 = toPh(O1).map(x => x.Body), a2 = toPh(O2).map(x => x.Body);
-  ok(a1.length === 2 && a2.length === 2 && a1.every(b => /^GrayCo: 👤 assign /.test(b) && /has no PM/.test(b)), '4 h, no PM → both owners texted "👤 assign …" (the website lead and the phone lead the office typed in)', { a1, s2 });
-  ok(a1.some(b => /Phone call lead .*Jo Johnson/.test(b)) && a1.some(b => /Reply GOOD [A-Z0-9]{4} <PM>/.test(b)), 'the phone lead is on the clock too; an inbox lead says "Reply GOOD <code> <PM>"', a1);
+  /* OWNWEEK (owner 12/9: "speed-to-lead assign at 4 h → an Office To-Do only"): BEFORE both owners were texted "👤 assign …" → AFTER
+     no text; the office's "👤 Assign a PM" To-Do for each (the website lead and the phone lead the office typed in) */
+  const as4 = (getKv('gc_office_tasks') || []).filter(x => /^LWASG_/.test(x.id));
+  ok(!a1.length && !a2.length && as4.length === 2 && as4.every(x => /^👤 Assign a PM: /.test(x.label) && !x.done && JSON.stringify(x.assignees) === '["office"]'), '4 h, no PM → no text to the owners; an office To-Do "👤 Assign a PM" for each (OWNWEEK)', { a1, s2, as4 });
+  ok(as4.some(x => x.id === 'LWASG_LEADph1' && /Johnson/.test(x.label)) && as4.some(x => x.id === 'LWASG_LEADIN-w1' && /[A-Z0-9]{4}\)/.test(x.label)), 'the phone lead is on the clock too; the inbox lead\'s To-Do carries its code', as4.map(x => x.label));
   ok(!toPh(EST).length && !toPh(PAT).length && !SMS.some(x => /Generator/.test(x.Body)), 'the bid invite is not on the clock', SMS.map(x => x.Body.slice(0, 50)));
   SMS.length = 0; T += 10 * 60e3; await A.speedToLead(src(), T);
   ok(!SMS.length, 'once (the next 10-minute run sends nothing)');
   T = THU10 + 24 * H; await A.speedToLead(src(), T);
   const of24 = toPh(OFF).map(x => x.Body), ot = (getKv('gc_office_tasks') || []).filter(x => /^LWASG_/.test(x.id));
-  ok(!toPh(O1).length && of24.length === 2 && of24.every(b => /^GrayCo: 👤 please assign .*came in 24 h ago and the owners have not given it to a PM/.test(b)), 'owner decision: 24 h and the owners have not assigned it → the OFFICE role is texted', { of24, o1: toPh(O1) });
+  /* OWNWEEK (owner 12/9: "Office gets NO texts"): BEFORE the office role was texted at 24 h → AFTER the same To-Do, raised to high */
+  ok(!toPh(O1).length && !of24.length && ot.every(x => x.prio === 'high'), '24 h and nobody has assigned it → no text to the office or the owners; the To-Do goes to high (OWNWEEK)', { of24, o1: toPh(O1), ot });
   ok(ot.length === 2 && ot.every(x => /^👤 Assign a PM: / .test(x.label) && !x.done), '… and gets an office To-Do "👤 Assign a PM" for each', ot);
-  ok(of24.some(b => /Reply GOOD [A-Z0-9]{4} <PM>/.test(b)), 'the office can answer GOOD <code> <PM> like an owner (inbox lead)', of24);
+  ok(ot.length === 2, 'still one To-Do per lead (not a second one at 24 h)', ot.map(x => x.id));
   SMS.length = 0;
   /* assigned to Pat (in the CRM) → Pat's GrayCo lead text, once */
   T = THU10 + 25 * H; W1 = Object.assign({}, W1, { pm: 'Pat Miller', pmEmail: EM.pat, assignedAt: iso(T), assignedBy: 'Ann Owner' }); PH1 = Object.assign({}, PH1, { contactedAt: iso(T), stage: 'Contacted' });
@@ -184,7 +188,8 @@ const BARTLETT = { id: 'LI-a3dfebd4', title: 'Generator-Animal Shelter', source:
   T += 4 * H; await A2.speedToLead(srcQ(), T);
   ok(!SMS.length, 'quiet hours: 10 PM → nothing', SMS);
   T = Date.parse('2026-11-20T13:10:00Z'); await A2.speedToLead(srcQ(), T);
-  ok(toPh(O1).length === 1 && /👤 assign/.test(toPh(O1)[0].Body), '7:10 AM → the owners get it', SMS);
+  /* OWNWEEK: BEFORE the owners' 7:10 AM text → AFTER no text; the office To-Do */
+  ok(!SMS.length && (getKv('gc_office_tasks') || []).some(x => x.id === 'LWASG_LEADIN-q1'), 'next morning → no text; the office has the "👤 Assign a PM" To-Do (OWNWEEK)', SMS);
   /* LSA: the owner's GOOD while assigning still reminds the PM; the PM's own 👍 does not */
   world(); T = THU10; const A3 = BI._lib.alertsApi(); await A3.loadPeople(USERS);
   let LS1 = { id: 'LEADIN-ls1', inboxId: 'LI-ls1', name: 'Google LSA call', source: 'Google LSA', stage: 'New Lead', contactName: 'Lou Sa', phone: '(901) 555-7005', createdAt: iso(T), pm: 'Pat Miller', pmEmail: EM.pat, assignedAt: iso(T), lsaCheck: 'good', lsaDecidedBy: 'Ann Owner (text)', lsaVia: 'text' };
@@ -197,7 +202,8 @@ const BARTLETT = { id: 'LI-a3dfebd4', title: 'Generator-Animal Shelter', source:
   world(); T = THU10; setKv('gc_automation_pause', { on: true, at: iso(T) }); const A4 = BI._lib.alertsApi(); await A4.loadPeople(USERS);
   const D1 = web('LEADIN-d1', 4, { inboxId: 'LI-d1' });
   await A4.speedToLead({ leads: [D1] }, T + 60e3); T += 4 * H; await A4.speedToLead({ leads: [D1] }, T);
-  ok(toPh(O1).length === 1, '⏸ data-entry mode on → the owners\' "assign" text still goes (staff only)', SMS);
+  /* OWNWEEK: the 4 h "assign" step is an office To-Do now (no text) — it is made in data-entry mode too */
+  ok(!toPh(O1).length && (getKv('gc_office_tasks') || []).some(x => x.id === 'LWASG_LEADIN-d1'), '⏸ data-entry mode on → the office\'s "assign" To-Do is still made (OWNWEEK: no owners\' text)', SMS);
   ok(/staff/.test(require('fs').readFileSync(path.join(SRC, '_lib/pause.js'), 'utf8')) && !custOther().length, 'data-entry mode lets staff-tagged texts through; the customer texts are only the switched ones (and pause.js blocks those)');
 
   console.log('4. a bid invite\'s due reminder');
@@ -228,7 +234,7 @@ const BARTLETT = { id: 'LI-a3dfebd4', title: 'Generator-Animal Shelter', source:
   /* patch LEADMAKE (owner 11/30: "yes good Google lsa until marked good or bad"): an unmarked Google lead is never given to a PM at 5 PM — one reminder instead */
   ok(!it9.pm && it9.hold.state === 'held' && it9.lwRemind && it9.lwRemind.at, 'LEADMAKE: the held Google lead (not marked) → nobody; one "not marked yet" reminder', it9);
   ok(!ib.find(x => x.id === BARTLETT.id).pm && !ib.find(x => x.id === 'LI-em1').pm && !ib.find(x => x.id === 'LI-crm1').pm, 'the bid, the emergency and the lead the CRM already assigned are left alone', ib.map(x => [x.id, x.pm]));
-  ok(/^GrayCo: new lead sent to you — open to review and make it a lead: .*GrayCo website lead [A-Z0-9]{4}: Cus Tomer5 📞 \(901\) 555-/.test((toPh(O2).find(x => /Cus Tomer5/.test(x.Body)) || {}).Body || '') && !toPh(PAT).length && toPh(O1).some(x => /^GrayCo: Google LSA call [A-Z0-9]{4} not marked yet — mark 👍 Good or 👎 Bad:/.test(x.Body)), 'LEADMAKE: Owner 2 gets "new lead sent to you — open to review and make it a lead"; Pat nothing; the owners the Google reminder', SMS.map(x => [x.To, x.Body.slice(0, 80)]));
+  ok(/^GrayCo: new lead sent to you — open to review and make it a lead: .*GrayCo website lead [A-Z0-9]{4}: Cus Tomer5 📞 \(901\) 555-/.test((toPh(O2).find(x => /Cus Tomer5/.test(x.Body)) || {}).Body || '') && !toPh(PAT).length && !toPh(O1).some(x => /not marked yet/.test(x.Body)) && (getKv('gc_office_tasks') || []).some(x => x.id === 'LSAUNM_LI-ls9' && /⭐ Mark Google call/.test(x.label)), 'LEADMAKE: Owner 2 (the default PM — his own lead) gets "new lead sent to you — open to review and make it a lead"; Pat nothing; the Google reminder is the office To-Do (OWNWEEK: not texted to the owners)', SMS.map(x => [x.To, x.Body.slice(0, 80)]));
   SMS.length = 0; let d3 = await BI._lib.defaultAssign(crm);
   ok(!d3.assigned && !SMS.length, 'the next run: nothing again');
 
@@ -251,7 +257,8 @@ const BARTLETT = { id: 'LI-a3dfebd4', title: 'Generator-Animal Shelter', source:
   ok(/^GrayCo: GrayCo website lead [A-Z0-9]{4} for you/.test((toPh(PAT)[0] || {}).Body || '') && /#leads&lead=LEADIN-p1/.test(toPh(PAT)[0].Body), 'Pat\'s lead text links the lead (no job yet)', toPh(PAT).map(x => x.Body));
   SA._D.portalLink = async pid => pid === 'PRJp1' ? 'https://portal.test/#t=tokp1' : '';   /* the portal-link maker (gc_portal) — stubbed */
   SMS.length = 0; T += 61 * 60e3; await SA.lsaEscTick();
-  ok(toPh(OFF).some(x => /Pat Miller has not answered the lead text for [A-Z0-9]{4} Hal Roof/.test(x.Body)), 'owner rule: the PM must reply — no reply in 1 hour → the office role is told (the reply ladder)', SMS.map(x => [x.To, x.Body]));
+  /* OWNWEEK (owner 12/9: "Office gets NO texts"): BEFORE a text to the office role → AFTER the office To-Do */
+  ok(!toPh(OFF).length && (getKv('gc_office_tasks') || []).some(x => x.id === 'LSAESC_reply_LI-p1' && /Pat Miller has not answered the lead text for [A-Z0-9]{4} Hal Roof/.test(x.label) && !x.done), 'owner rule: the PM must reply — no reply in 1 hour → the office role is told (the reply ladder: its To-Do, OWNWEEK — no text)', { sms: SMS.map(x => [x.To, x.Body]) });
   SMS.length = 0; T += 60 * 60e3;
   let pn = await SA.staffInbound(PAT, 'talked to her, wants a new roof, insurance claim w/ State Farm, meet Tue 2pm', 'SMp1');
   const it8 = getKv('gc_lead_inbox').find(x => x.id === 'LI-p1'), dec8 = (getKv('gc_lsa_decisions') || []).find(d => d.id === 'LI-p1');
@@ -283,7 +290,8 @@ const BARTLETT = { id: 'LI-a3dfebd4', title: 'Generator-Animal Shelter', source:
   pn = await SA.staffInbound(PAT, 'called him, real roof leak, he wants a quote', 'SMg1');
   ok(toPh(PAT).some(x => /✅ GOOD lead: Gus Good .*mark it qualified in Google: https:\/\/c\.gle\/DEMOG1 Then tap crm\.grayco-cs\.com\/#leads&lead=LEADIN-g1&gq=1 or reply QUALIFIED/.test(x.Body)) && ![O1, O2].some(ph => toPh(ph).some(x => /GOOD lead: Gus Good/.test(x.Body))), 'LSAMM (12/7): his reply = GOOD → Pat (not the owners) gets "GOOD lead … mark it qualified in Google" + the Google link + the tap link', SMS.map(x => [x.To, x.Body.slice(0, 90)]));
   SMS.length = 0; T += 61 * 60e3; await SA.lsaEscTick();
-  ok(toPh(OFF).some(x => /✅ GOOD lead: Gus Good/.test(x.Body)), '1 hour later, not marked → the office role', SMS.map(x => [x.To, x.Body.slice(0, 80)]));
+  /* OWNWEEK: BEFORE a text to the office role → AFTER the office To-Do */
+  ok(!toPh(OFF).length && (getKv('gc_office_tasks') || []).some(x => x.id === 'LSAESC_good_LI-g1' && /Rate GOOD lead [A-Z0-9]{4} Gus Good/.test(x.label)), '1 hour later, not marked → the office role (its To-Do, OWNWEEK — no text)', { sms: SMS.map(x => [x.To, x.Body.slice(0, 80)]) });
   let q = await SA.lsaMark({ leadId: 'LI-g1', verdict: 'qualified' }, { name: 'Olive Office', email: EM.off, office: true });
   ok(q && q.ok && getKv('gc_lead_inbox')[0].lsaGoogleOkAt && SA._lsaQualified(getKv('gc_lead_inbox')[0]), 'the tap link (?lsamark verdict qualified) → marked qualified in Google for everyone', q);
   SMS.length = 0; T += 3 * 61 * 60e3; await SA.lsaEscTick(); await SA.lsaEscTick(); await SA.lsaEscTick();

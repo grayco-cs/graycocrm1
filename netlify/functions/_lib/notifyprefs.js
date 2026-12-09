@@ -65,17 +65,27 @@ function roleOf(u, staffRole, isOwner){
   if (isOwner || low(u.payType) === 'owner') return 'owner';
   if (/^admin$/i.test(s(u.role)) || /^admin$/i.test(s(staffRole))) return 'admin';
   if (/estimat/i.test(t)) return 'estimator';
+  /* OWNWEEK (owner 12/9): the Superintendent, the Mitigation Manager and the Marketing Manager get their position's defaults, not "every
+     e-mail list" (they were 'other') */
+  if (/superintendent|(^|\s)super(\s|$)/i.test(t)) return 'super';
+  if (/mitigation/i.test(t)) return 'mitigation';
+  if (/marketing/i.test(t)) return 'marketing';
   if (/office|admin\s*assist|reception/i.test(t)) return 'office';
   if (/project\s*manager|\bpm\b|\bapm\b/i.test(t)) return 'pm';
   return 'other';
 }
-const ROLE_LABEL = { owner: 'Owner / admin', admin: 'Admin', office: 'Office', pm: 'Project Manager', estimator: 'Estimator', other: 'Other' };
+const ROLE_LABEL = { owner: 'Owner / admin', admin: 'Admin', office: 'Office', pm: 'Project Manager', estimator: 'Estimator', super: 'Superintendent', mitigation: 'Mitigation Manager', marketing: 'Marketing Manager', other: 'Other' };
 /* defaults(role, neverSaved) → { text: {}, mail: {} } */
 function defaults(role, neverSaved){
   const allMail = {}; MAIL_KINDS.forEach(k => { allMail[k] = true; });
   if (role === 'pm') return { text: { on: true, newMine: true }, mail: { assigned: true, approvals: true, routed: true } };
   if (role === 'estimator') return { text: { on: true, newMine: true }, mail: { approvals: true, routed: true } };   /* owner 12/1: "stop giving the notifications to [the estimator's] emails for leads — they go in his CRM and notify him there, we don't want to double it": lead / bid-invitation e-mails OFF (the CRM lead list / To-Dos / alerts carry them); his profile can turn any back on */   /* bid invitations by E-MAIL; the PRIME BID text stays the owners' (LEADWATCH owner decision 11/19) unless the estimator / an admin turns it on */
-  if (role === 'owner') return { text: neverSaved ? { on: true, emerg: true, newAll: true } : {}, mail: allMail };
+  if (role === 'super') return { text: { on: true, newMine: true }, mail: { assigned: true, approvals: true, routed: true } };   /* OWNWEEK */
+  if (role === 'mitigation') return { text: { on: true, newMine: true, emerg: true }, mail: { assigned: true, emerg: true, approvals: true, routed: true } };   /* OWNWEEK: emergencies are his */
+  if (role === 'marketing') return { text: {}, mail: { approvals: true, routed: true } };   /* OWNWEEK: MKTNOTEXT — the CRM; no lead e-mails */
+  /* OWNWEEK (owner 12/9): the Owners keep every new-lead text; the emergency default is gone (in the CRM for them — reached only at the end
+     of the on-call escalation) */
+  if (role === 'owner') return { text: neverSaved ? { on: true, newAll: true } : {}, mail: allMail };
   return { text: {}, mail: allMail };   /* admin, office, other: as before — the lists decide */
 }
 function chosen(row, key){ return !!(row && Array.isArray(row.set) && row.set.indexOf(key) >= 0); }

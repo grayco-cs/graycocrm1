@@ -235,7 +235,10 @@ const api = (tok, method, qs, body) => TX.handler({ httpMethod: method, headers:
   r = await api('tok-office', 'POST', { lsaintake: '1' }, { leadId: 'LI-in1', rating: 'bad', desc: 'selling SEO', action: 'pm', pmEmail: 'pat@grayco-cs.com' });
   const xb = inbox().find(x => x.id === 'LI-in1'), tb = tasks().find(t => t.id === 'LSADISPUTE_LI-in1');
   ok(r.ok && xb.lsaCheck === 'bad' && !xb.pm && tb && !tb.done && /^⚖️ Bad lead per .* — confirm and dispute by 11\/21, 10:59 AM: /.test(tb.label), 'office 👎 → BAD, not assigned, the dispute To-Do (LEADWATCH: Google\'s 48 hours from the call: 11/21 10:59 AM)', { xb, t: tasks() });
-  ok(toPh(WES).some(x => /BAD lead [A-Z0-9]{4} .*selling SEO.*pick the reason: https:\/\/ads\.google\.com\/localservices\/leads/.test(x.Body)) && toPh(NICK).length === 1, 'LEADWATCH ladder: no PM, no office / marketing cell on file → the owners get the dispute link (the first step with someone)', staffSms().map(x => x.Body));
+  /* OWNWEEK (owner 12/9: the dispute ladder → in-CRM only; Owners get no text): BEFORE no PM / no office cell → the owners were texted the
+     dispute link → AFTER no text to the owners; the office's "⚖️ Dispute BAD lead" To-Do carries the link */
+  const eb7 = tasks().find(t => t.id === 'LSAESC_bad_LI-in1') || {};
+  ok(!toPh(WES).length && !toPh(NICK).length && /Dispute BAD lead [A-Z0-9]{4}/.test(eb7.label || '') && /selling SEO/.test(eb7.note || '') && /https:\/\/ads\.google\.com\/localservices\/leads/.test(eb7.note || ''), 'LEADWATCH ladder: no PM → the office\'s dispute To-Do with the link; no text to the owners (OWNWEEK)', { sms: staffSms().map(x => x.Body), eb7 });
   /* an admin assigns from the Leads page */
   world(); T = Date.parse('2026-11-19T17:30:00Z'); setKv('gc_lead_inbox', [L7()]);
   r = await api('tok-wes', 'POST', { lsaassign: '1' }, { leadId: 'LI-in1', pmEmail: 'nthomas@grayco-cs.com' });

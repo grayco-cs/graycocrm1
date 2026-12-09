@@ -201,8 +201,11 @@ async function morning(core, opts){
   if (!full.needInfo) { await saveReport(core, full, null); return { ok: true, needInfo: 0, sent: 0, skipped: 'every job has what its stage needs' }; }
   if (!(await A.once('datafull:' + c.ymd))) return { skipped: 'done already', needInfo: full.needInfo };
   let users = {}; try { users = await core.crmData(true); } catch (e) { users = data; }
-  const to = core.adminEmails(users).concat(core.officeEmails(users)).map(low).filter(A.staffEmail).filter(function(e, i, a){ return a.indexOf(e) === i; });
+  let to = core.adminEmails(users).concat(core.officeEmails(users)).map(low).filter(A.staffEmail).filter(function(e, i, a){ return a.indexOf(e) === i; });
   const prefs = await prefsOf(core), base = A.crmBase(), text = alertText(full), html = alertHtml(full, base);
+  /* OWNWEEK (owner 12/9): no e-mail / push to the Owners — the office (and the Executive tier) keep it, the in-app alert below is the
+     notice; the Owners see it in the Friday update */
+  try { to = (await require('./ownweek.js').routine('datacheck', to, { title: text, lines: full.top.slice(0, 5).map(function(t){ return t.label + ' (' + t.count + ')'; }) })).to; } catch (e) {}
   const rep = { ok: true, needInfo: full.needInfo, to: to, mailed: 0, pushed: 0, off: [] };
   for (const email of to) {
     const pf = prefs[email] || {};

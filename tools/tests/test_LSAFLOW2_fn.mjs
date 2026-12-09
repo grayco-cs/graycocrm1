@@ -145,9 +145,13 @@ const ALL_CUST = [];
   SMS.length = 0; T += 30 * 60e3; let es = await SA.lsaEscTick();
   ok(!SMS.length, 'ladder: nothing before the hour', es);
   T += 31 * 60e3; es = await SA.lsaEscTick();
-  ok(toPh(OFF).length === 1 && new RegExp('BAD lead ' + c1 + ' Cus Tomer0 \\(selling solar panels, per Pat Miller\\).*https://ads\\.google\\.com/lsa/DEMOLINK0\\?authuser=ann\\.owner.*DISPUTED ' + c1).test(toPh(OFF)[0].Body) && !toPh(O1).length, 'ladder step 2 (1 hour later): the office role gets the dispute link', SMS.map(x => [x.To, x.Body]));
+  /* OWNWEEK (owner 12/9: "Office gets NO texts" · the dispute ladder → in-CRM only): BEFORE a text to the office role with the dispute
+     link → AFTER the office's "⚖️ Dispute BAD lead" To-Do with the link */
+  const eb = task('LSAESC_bad_LI-f1') || {};
+  ok(!SMS.length && !eb.done && new RegExp('Dispute BAD lead ' + c1 + ' Cus Tomer0').test(eb.label || '') && /selling solar panels/.test(eb.note || '') && /https:\/\/ads\.google\.com\/lsa\/DEMOLINK0/.test(eb.note || ''), 'ladder step 2 (1 hour later): the office role gets the dispute link (its To-Do, OWNWEEK — no text)', { eb, sms: SMS.map(x => [x.To, x.Body]) });
   SMS.length = 0; T += 61 * 60e3; es = await SA.lsaEscTick();
-  ok(toPh(O1).length === 1 && toPh(O2).length === 1 && /BAD lead .*https:\/\/ads\.google\.com\/lsa\/DEMOLINK0\?authuser=ann\.owner/.test(toPh(O1)[0].Body), 'ladder: marketing has nobody with a cell → the owners (an hour after the office)', { es, sms: SMS.map(x => [x.To, x.Body]) });
+  /* OWNWEEK: BEFORE the ladder ended with a text to the owners → AFTER nothing to the owners (the office To-Do stays; the 48 h stuck text) */
+  ok(!toPh(O1).length && !toPh(O2).length && !SMS.length, 'ladder: the owners\' step sends nothing (OWNWEEK)', { es, sms: SMS.map(x => [x.To, x.Body]) });
 
   console.log('4. Disputed in Google ✓ closes it for everyone');
   SMS.length = 0; T += 600e3;
@@ -185,7 +189,8 @@ const ALL_CUST = [];
   world(); T = DAY; SMS.length = 0;
   const L3 = lead('LI-f3', 2); await arrive(L3); await txt(O1, 'GOOD ' + SA._lsaCode('LI-f3') + ' Pat'); SMS.length = 0;
   T = DAY + 61 * 60e3; let es6 = await SA.lsaEscTick();
-  ok(toPh(OFF).some(x => /Pat Miller has not answered the lead text for/.test(x.Body)) && !toPh(O1).length, 'no reply in 1 hour → the reply ladder: the office role is told', { es6, sms: SMS.map(x => [x.To, x.Body]) });
+  /* OWNWEEK: BEFORE a text to the office role → AFTER its To-Do */
+  ok(!toPh(OFF).length && !toPh(O1).length && /Pat Miller has not answered the lead text for/.test((task('LSAESC_reply_LI-f3') || {}).label || ''), 'no reply in 1 hour → the reply ladder: the office role is told (its To-Do, OWNWEEK — no text)', { es6, sms: SMS.map(x => [x.To, x.Body]) });
   T = DAY + 45 * 3600e3; let a = await SA.lsaAgeCheck();
   ok(a.alerted.some(x => x.id === 'LI-f3') && !SA._lsaQualified(item('LI-f3')), 'Pat never answered → NOT good: the 48-hour alert fires (4 h left — LSADUE 12/8, was 8 h)', a);
   SMS.length = 0; T = DAY + 24 * 3600e3;   /* Fri 10 AM: in hours (the 48-hour check above ran at 2 AM Sat on the clock; the mocks keep no order) */
@@ -202,14 +207,16 @@ const ALL_CUST = [];
   const L9 = lead('LI-f9', 6); await arrive(L9); await txt(O1, 'GOOD ' + SA._lsaCode('LI-f9') + ' Pat'); SMS.length = 0;
   const notAns = ph => toPh(ph).filter(x => /has not answered the lead text/.test(x.Body));
   for (let h = 1; h <= 6; h++) { T = DAY + h * 61 * 60e3; await SA.lsaEscTick(); }   /* Thu 11 AM → 4 PM, open hours: every step it can take */
-  ok(notAns(OFF).length >= 1, 'REPLYOFF: the office still gets "Pat Miller has not answered" in open hours', SMS.map(x => [x.To, x.Body.slice(0, 60)]));
+  /* OWNWEEK: BEFORE the office's text → AFTER its To-Do */
+  ok(!notAns(OFF).length && /Pat Miller has not answered/.test((task('LSAESC_reply_LI-f9') || {}).label || ''), 'REPLYOFF: the office still gets "Pat Miller has not answered" in open hours (its To-Do, OWNWEEK — no text)', SMS.map(x => [x.To, x.Body.slice(0, 60)]));
   ok(!notAns(O1).length && !notAns(O2).length, 'REPLYOFF: the owners never get "has not answered" (the ladder ends before them)', SMS.map(x => [x.To, x.Body.slice(0, 60)]));
   world(); T = Date.parse('2026-11-23T23:30:00Z'); SMS.length = 0;   /* Mon 5:30 PM Central — assigned just before closing */
   const L10 = lead('LI-f10', 7); await arrive(L10); await txt(O1, 'GOOD ' + SA._lsaCode('LI-f10') + ' Pat');
   SMS.length = 0; T += 61 * 60e3; let e10 = await SA.lsaEscTick(); T += 2 * 3600e3; e10 = await SA.lsaEscTick();   /* 6:31 PM, 8:31 PM: closed */
-  ok(!SMS.some(x => /has not answered the lead text/.test(x.Body)), 'REPLYOFF: after hours (6:31 PM, 8:31 PM) no "has not answered" text to anyone', { e10, sms: SMS.map(x => [x.To, x.Body.slice(0, 60)]) });
+  ok(!SMS.some(x => /has not answered the lead text/.test(x.Body)) && !task('LSAESC_reply_LI-f10'), 'REPLYOFF: after hours (6:31 PM, 8:31 PM) no "has not answered" text to anyone (and no office To-Do yet)', { e10, sms: SMS.map(x => [x.To, x.Body.slice(0, 60)]) });
   T = Date.parse('2026-11-24T13:05:00Z'); e10 = await SA.lsaEscTick();   /* Tue 7:05 AM: open again → the office step goes */
-  ok(notAns(OFF).length === 1 && !notAns(O1).length && !notAns(O2).length, 'REPLYOFF: the next morning (open hours) the office step goes, not the owners', { e10, sms: SMS.map(x => [x.To, x.Body.slice(0, 60)]) });
+  /* OWNWEEK: the office step is its To-Do now */
+  ok(!notAns(OFF).length && task('LSAESC_reply_LI-f10') && !notAns(O1).length && !notAns(O2).length, 'REPLYOFF: the next morning (open hours) the office step goes (its To-Do, OWNWEEK), not the owners', { e10, sms: SMS.map(x => [x.To, x.Body.slice(0, 60)]) });
   console.log('6c. MKTNOTEXT (owner 11/24): marketing never gets a lead text — a BAD lead is a To-Do in the CRM for marketing');
   { world(); const MKT = '9015552006', MKE = 'mia.mkt@grayco-cs.com';
     setKv('users', (getKv('users') || []).concat([{ id: 'u-mkt', name: 'Mia Marketing', email: MKE, role: 'Marketing', cell: MKT, active: true }]));
@@ -218,16 +225,17 @@ const ALL_CUST = [];
     T += 3600e3; await txt(PAT, 'BAD ' + cB + ' wrong area');
     for (let h = 1; h <= 3; h++) { T += 61 * 60e3; await SA.lsaEscTick(); }
     ok(!toPh(MKT).length, 'MKTNOTEXT: BAD lead ladder — marketing gets no text', SMS.map(x => [x.To, x.Body.slice(0, 50)]));
-    const mc = task('LSAMKT_LI-f11');
-    ok(mc && !mc.done && (mc.assignees || []).includes(MKE) && /Google LSA call came in/.test(mc.label) && mc.prio === 'low', 'LSAMKT (owner 11/24): every Google LSA call → a To-Do in the CRM for marketing (no text)', mc);
+    /* OWNWEEK (owner 12/9: "remove the LSAMKT To-Do"): BEFORE every Google LSA call made a marketing To-Do → AFTER none (marketing's turn is lsarate's 24 h step) */
+    ok(!task('LSAMKT_LI-f11'), 'LSAMKT removed (OWNWEEK): no "Google LSA call came in" To-Do for marketing', task('LSAMKT_LI-f11'));
     const mt = task('LSABADMKT_LI-f11');
     ok(mt && !mt.done && (mt.assignees || []).includes(MKE) && /Bad Google LSA lead/.test(mt.label), 'MKTNOTEXT: marketing gets a To-Do in the CRM for the BAD lead', mt);
-    ok(toPh(O1).some(x => /BAD lead/.test(x.Body)), 'the BAD ladder still reaches the owners after the office', SMS.map(x => [x.To, x.Body.slice(0, 50)]));
+    /* OWNWEEK: BEFORE the BAD ladder reached the owners after the office → AFTER it never texts the owners */
+    ok(!toPh(O1).some(x => /BAD lead/.test(x.Body)) && !toPh(O2).some(x => /BAD lead/.test(x.Body)), 'the BAD ladder no longer reaches the owners (OWNWEEK)', SMS.map(x => [x.To, x.Body.slice(0, 50)]));
     const LR = lead('LI-f12', 4); await arrive(LR); await txt(O1, 'GOOD ' + SA._lsaCode('LI-f12') + ' Pat'); SMS.length = 0;
     for (let h = 1; h <= 4; h++) { T += 61 * 60e3; await SA.lsaEscTick(); }
     ok(!toPh(MKT).length && !task('LSABADMKT_LI-f12'), 'MKTNOTEXT: "has not answered" — nothing to marketing', SMS.map(x => [x.To, x.Body.slice(0, 50)]));
     SMS.length = 0; await txt(PAT, 'DISPUTED ' + cB); const mt2 = task('LSABADMKT_LI-f11');
-    ok(mt2 && mt2.done && task('LSAMKT_LI-f11').done, 'disputed → the marketing To-Dos close too', [mt2, task('LSAMKT_LI-f11')]); }
+    ok(mt2 && mt2.done && task('LSAESC_bad_LI-f11').done, 'disputed → the marketing To-Do (and the office\'s ladder To-Do) close too', [mt2, task('LSAESC_bad_LI-f11')]); }
   console.log('7. Google\'s 48 hours (LEADWATCH: replaces day 25 / 30)');
   world(); SMS.length = 0;
   ok(SA.LSA_DISPUTE_WINDOW_H === 48 && SA.LSA_WARN_LEFT_H === 4, 'LSA_DISPUTE_WINDOW_H = 48, warn with 4 h left (constants; LSADUE 12/8, was 8)');
@@ -242,9 +250,12 @@ const ALL_CUST = [];
   setKv('gc_lead_inbox', [A, B, C, Dd, E, F, G]); T = D0;
   a = await SA.lsaAgeCheck();
   ok(a.alerted.map(x => x.id).sort().join() === 'LI-a,LI-b,LI-g', 'less than 4 h of the 48 left and not qualified: no PM (A), BAD not disputed (B, G); disputed (C), good + qualified in Google (D), 20 h (E), past 48 h (F) → none', a);
-  ok([O1, O2].every(ph => toPh(ph).length === 1) && toPh(O1).some(x => /⏰ URGENT — Google LSA lead .* Cus Tomer1 .*BAD, not disputed yet.*window ends in about 3 h.*Dispute it: https:\/\/c\.gle\/DEMOLINK1/.test(x.Body)) && !SMS.some(x => /URGENT.*Cus Tomer[34]/.test(x.Body)), 'after hours (10 PM): the owners are texted at once for the rated-but-not-disputed lead (G); the unrated ones (A, B) are lsarate.js\'s', SMS.map(x => [x.To, x.Body]));
+  /* OWNWEEK (owner 12/9: "the 25-day / window items → in-CRM only"): BEFORE an URGENT text to the owners for G (at once, after hours)
+     → AFTER no text; the office's "⏰ qualify by" To-Do for each (A, B, G) */
+  ok(![O1, O2].some(ph => toPh(ph).length) && !SMS.some(x => /URGENT/.test(x.Body)) && task('LSA25_LI-g') && !task('LSA25_LI-g').done, 'after hours (10 PM): no URGENT text to the owners for the rated-but-not-disputed lead (G) — its office To-Do (OWNWEEK)', { sms: SMS.map(x => [x.To, x.Body]), g: task('LSA25_LI-g') });
   SMS.length = 0; const LRT = await require(path.join(SRC, '_lib/lsarate.js')).tick();
-  ok([O1, O2].every(ph => toPh(ph).filter(x => /LAST REMINDER — Google LSA lead/.test(x.Body)).length === 2) && !SMS.some(x => /Cus Tomer|555-7/.test(x.Body)), 'the unrated A and B: the Owners\' deadline text (their 4-h and 1-h steps fall after 9 PM → 8:30 PM, so only the latest), one per lead, redacted', { d: LRT.deadline, sms: SMS.map(x => [x.To, x.Body]) });
+  /* OWNWEEK: BEFORE the Owners' LAST REMINDER text for A and B → AFTER none (the step is recorded, CRM only) */
+  ok(![O1, O2].some(ph => toPh(ph).length) && LRT.deadline.sent.filter(x => x.aud === 'own' && x.step === 'h1' && /OWNWEEK/.test(x.skipped || '')).length === 2 && !SMS.some(x => /Cus Tomer|555-7/.test(x.Body)), 'the unrated A and B: the Owners\' deadline step (only the latest, h1) sends no text (OWNWEEK), one record per lead', { d: LRT.deadline, sms: SMS.map(x => [x.To, x.Body]) });
   ok(task('LSA25_LI-a') && task('LSA25_LI-b') && (task('LSA25_LI-a').assignees || []).includes('office') && /qualify by .*\(48 h\)/.test(task('LSA25_LI-a').label), 'the office To-Dos', tasks());
   SMS.length = 0; T += 600e3; a = await SA.lsaAgeCheck();
   ok(!a.alerted.length && SMS.length === 0, 'once: the next run sends nothing', { a, sms: SMS });

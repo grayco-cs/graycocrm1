@@ -298,7 +298,10 @@ async function run(opts){
   }
   if (out.held.length) {
     const site = (process.env.CRM_URL || 'https://crm.grayco-cs.com').replace(/\/$/, '');
-    out.mail = await sendMail(out.held, adminEmails(data.users), site);
+    /* OWNWEEK (owner 12/9: "routine e-mails: no e-mail to Owners … summarized in the Friday update"): the admins without the Owner tier */
+    let to = adminEmails(data.users);
+    try { to = (await require('./_lib/ownweek.js').routine('priceindex', to, { title: out.held.length + ' material price change' + (out.held.length === 1 ? '' : 's') + ' held for review', lines: out.held.slice(0, 6).map(function(h){ return h.label + ' ' + pct(h.factor); }) })).to; } catch (e) {}
+    out.mail = to.length ? await sendMail(out.held, to, site) : { sent: 0, why: 'the Owners have it in the Friday update' };
     if (state.last) state.last.mail = out.mail.sent ? 'sent' : out.mail.why;
   }
   await kv.put('gc_price_index', state);

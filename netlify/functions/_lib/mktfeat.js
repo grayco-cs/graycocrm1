@@ -362,7 +362,13 @@ async function sendMail(to, subject, html){
 }
 async function sendReport(o){
   o = o || {};
-  const R = await reportData(o.month), to = o.to || await reportTo();
+  const R = await reportData(o.month); let to = o.to || await reportTo();
+  /* OWNWEEK (owner 12/9: "routine e-mails: no e-mail to Owners … summarized in the Friday update"): the monthly run's DEFAULT list (Owner 1)
+     loses the Owner tier and the numbers go into the Friday update; a list an admin picked (⚙ the report's "Send to") is a choice and stays;
+     "Send now" goes to whoever pressed it */
+  if (!o.to) { let picked = false; try { picked = !!(await stateGet()).report.to; } catch (e) { picked = false; }
+    if (!picked) { try { to = (await require('./ownweek.js').routine('marketing', to, { title: 'Marketing — ' + R.label, html: reportHtml(R) })).to; } catch (e) {}
+      if (!to.length) return { month: R.month, ok: true, to: [], friday: true }; } }
   const r = await sendMail(to, 'GrayCo marketing — ' + R.label + (o.now ? ' (so far)' : ''), reportHtml(R));
   return Object.assign({ month: R.month }, r);
 }

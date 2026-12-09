@@ -57,7 +57,8 @@ const START = /^\s*(start|unstop)\s*[.!]*\s*$/i;
 const ROLE_MIT = 'role:mitigation';
 const DEFAULT_PEOPLE = {};   /* OWNERROLE: the owners are added at run time (defaultPeople) — no e-mail here */
 DEFAULT_PEOPLE[ROLE_MIT] = { on: true, name: 'Mitigation manager', emerg: true, qOff: true };
-function defaultPeople(){ const o = {}; OWN.forEach(x => { o[x.email] = { on: true, name: x.name, emerg: true, newAll: true }; }); o[ROLE_MIT] = DEFAULT_PEOPLE[ROLE_MIT]; return o; }
+/* OWNWEEK (owner 12/9): the Owners keep every new-lead text; no emergency default any more (in the CRM; on call / the Mitigation Manager first) */
+function defaultPeople(){ const o = {}; OWN.forEach(x => { o[x.email] = { on: true, name: x.name, newAll: true }; }); o[ROLE_MIT] = DEFAULT_PEOPLE[ROLE_MIT]; return o; }
 
 function s(v){ return v == null ? '' : String(v).trim(); }
 function low(v){ return s(v).toLowerCase(); }
@@ -120,6 +121,7 @@ const _D = {
       const w = await C.kvListUpdate('gc_lsa_decisions', l => ({ list: l.filter(x => x && s(x.id) !== row.id).concat([row]).slice(-500), check: has })); out.list = !!(w && w.ok); } catch (e) {}
     if (d.noAnswer) { try { out.todo = await core().officeTodo('LSACALLBACK_' + s(d.leadId) + '_' + at.slice(0, 10), '📞 Call back ' + clip(d.name || tidy(d.phone), 40) + (d.phone ? ' ' + tidy(d.phone) : '') + ' (Google LSA — no answer)',
       s(d.by) + ' texted NO ANSWER' + (d.reason ? ' (' + s(d.reason) + ')' : '') + '. Not a bad lead — call again, then mark it 👍 / 👎 on the lead (or text GOOD / BAD ' + s(d.code) + ').'); } catch (e) {} return out; }
+    try { await _D.tasksDone(['LSAUNM_' + s(d.leadId)], 'marked ' + (d.good ? 'good' : 'bad') + ' by ' + s(d.by)); } catch (e) {}   /* OWNWEEK: the 5 PM "mark it" Office To-Do */
     if (d.good) { try { await _D.tasksDone(['LSA25_' + s(d.leadId)], 'marked good by ' + s(d.by)); } catch (e) {} }   /* LSAFLOW2: qualified */
     if (!d.good && d.isLsa !== false && !d.noTodo) { try { const by = new Date(_D.now() + LSA_DISPUTE_WINDOW_H * 3600e3), byS = mdhOf(+by);   /* LEADWATCH: Google's 48 hours */
       out.todo = await core().officeTodo('LSADISPUTE_' + s(d.leadId), '⚖️ Dispute ' + clip(d.name || tidy(d.phone), 40) + ' (Google LSA) in Google Ads by ' + byS,
@@ -163,7 +165,10 @@ const _D = {
   },
   /* LSAFLOW2: an office To-Do (once per id; a closed one with the same id is opened again) */
   officeTask: async o => { const at = new Date(_D.now()).toISOString(); let added = false;
-    const w = await core().kvListUpdate('gc_office_tasks', l => { const cur = l.find(x => x && x.id === o.id); if (cur && !cur.done) return null;
+    const w = await core().kvListUpdate('gc_office_tasks', l => { const cur = l.find(x => x && x.id === o.id);
+      /* OWNWEEK: o.raise — an open one is kept (not added twice) but goes up to o.prio / o.label (the 24 h "assign a PM" step) */
+      if (cur && !cur.done && o.raise && (cur.prio !== o.prio || cur.label !== o.label)) { cur.prio = o.prio; cur.label = o.label; cur.updatedAt = at; return { list: l, check: l2 => l2.some(x => x && x.id === o.id && x.prio === o.prio) }; }
+      if (cur && !cur.done) return null;
       added = true; const item = Object.assign({ assignees: ['office'], prio: 'high', addedBy: 'Google LSA', addedAt: at, updatedAt: at, done: false }, o);
       return { list: cur ? l.map(x => x === cur ? item : x) : l.concat([item]), check: l2 => l2.some(x => x && x.id === o.id && !x.done) }; });
     return { ok: !!(w && w.ok), added }; },
@@ -541,7 +546,7 @@ async function notify(o){
   try { const MS = require('./myscope.js'), f = MS.filterWant(want, o, MS.index(pp, ownerEmails())); if (f.dropped.length) { want = f.keep; out.skipped.scope = f.dropped; } } catch (e) {}
   /* AWAY: an admin on 🏖 Away gets no text alerts — an alert meant only for them goes to their cover (an "any admin" one: the
      other admin is on it already); an emergency still reaches them (safety) */
-  if (!o.emergency) { try { const AW = require('./away.js'), am = await AW.activeNow(now()); if (Object.keys(am).length) {
+  if (!o.emergency && !o.noAway) { try { const AW = require('./away.js'), am = await AW.activeNow(now()); if (Object.keys(am).length) {   /* OWNWEEK: noAway — the Owners' own stuck / Friday texts never go to a cover */
     const sl = {}; staffList(pp).forEach(x => { sl[x.email] = x; });
     want = AW.redirect(want, am);
     want.forEach(e => { if (!R[e] && sl[e] && sl[e].phone) { const sp = set.people[e]; if (!sp || sp.on !== false) R[e] = { key: e, email: e, phone: sl[e].phone, p: Object.assign({ on: true, name: sl[e].name }, sp || {}) }; } });
@@ -836,14 +841,8 @@ async function leads(list, raw, isEm){
        push) at the same moment; nothing waits on it. After hours the text waits for 7:00 AM (notify: LSAHOLD). */
     if (lsaL) { try { out.push({ rate: await RATE().todo(s(x.id), {}) }); } catch (e) {} }   /* LSAMM: "⭐ Rate it in Google LSA" — the office first (the PM joins when assigned); the Marketing Manager gets nothing now */
     if (lsaL) { try { out.push({ intake: await _D.intakeTodo({ leadId: s(x.id), code: lsaCode(x.id), name: clip(name, 60), phone: callPh, said: clip(s(msg).replace(/\s+/g, ' '), 200), em: !!em }) }); } catch (e) { out.push({ intakeError: s(e && e.message) }); } }
-    /* LSAMKT (owner 11/24: "google lsa calls need to notify marketing manager too when they come in on his crm"): every Google LSA call →
-       one To-Do in the CRM for the marketing people (by role) — in the CRM only: no text, no phone push (MKTNOTEXT) */
-    if (lsaL) { try { let pp = {}; try { pp = await _D.people(); } catch (er) {}
-      const mk = arr(pp.users).filter(u => u && isActiveUser(u) && /marketing/i.test([u.role, u.title, u.profile].map(s).join(' ')) && low(u.email)).map(u => low(u.email));
-      if (mk.length) out.push({ mkt: await _D.officeTask({ id: 'LSAMKT_' + s(x.id), kind: 'lsa_mkt', leadId: s(x.id), code: lsaCode(x.id), assignees: mk, prio: 'low', personal: false,
-        label: (em ? '🚨 ' : '') + '📞 Google LSA call came in ' + lsaCode(x.id) + ': ' + clip(name, 40) + (callPh.length === 10 ? ' ' + tidy(callPh) : ''),
-        note: 'For marketing: a Google Local Services call just came in.' + (s(msg) ? ' ' + clip(s(msg).replace(/\s+/g, ' '), 200) : '') + ' Mark it 👍 Good (send to a PM) or 👎 Bad in Leads → 📞 Google calls if you know — the owners and the office have it.' }) });
-    } catch (e) { out.push({ mktError: s(e && e.message) }); } }
+    /* LSAMKT (owner 11/24) → OWNWEEK (owner 12/9): no Marketing Manager To-Do at call time any more — lsarate's rule wins: marketing
+       only gets its turn after 24 h (lsarate turnTick). The office + the PM have the call. */
     if (lwK !== 'sub' && (lsaL || (!em && !only && (cust || !bidLike(r, x))))) {   /* SUBSEEK: never a sub / supplier · LSATEXT: owner 11/10 — Google LSA leads to the owners' cells; they text back GOOD or BAD */
       const code = lsaCode(x.id), who = clip(name, 40) + (callPh.length === 10 ? ' ' + tidy(callPh) : '');
       /* LSAWORD (owner 11/10: "google lsa lead from 9016927255 wesley says blah blah blah, reply with if the lead is good and who is the PM") */
@@ -1609,39 +1608,33 @@ async function pmLeadText(pm, lead, o){
 /* patch LEADMAKE (owner 11/30: "yes good Google lsa until marked good or bad"): a Google LSA lead still not marked 👍 / 👎 at its 5 PM point
    (bid-inbox.js lsaRemind — once per lead, work days only) → the people who mark Google leads: the owners (by role) + the office role. Never
    the PM, never marketing (MKTNOTEXT), never a customer. Business / quiet hours as every lead text (held to the next open morning). */
+/* OWNWEEK (owner 12/9: "LSA reminders … become in-CRM only for the office. Owners get no text for them"): the 5 PM point is now ONE
+   Office To-Do "⭐ Mark Google call <code>" (LSAUNM_<lead>, in the CRM) — no text to the owners or the office. Not handled in 48 h →
+   the Owners' once-a-day "N items stuck 48 h" text (ownweek.js). */
 async function lsaUnmarkedText(x){
   x = obj(x); const leadId = s(x.id); if (!leadId) return { skipped: 'no lead' };
-  await loadOwners();
-  let pp = {}; try { pp = await _D.people(); } catch (e) { pp = {}; }
-  const only = lsaAdmins().concat(officeEmails(pp)).map(low).filter((e, i, a) => e && a.indexOf(e) === i);
-  if (!only.length) return { skipped: 'nobody marks Google leads' };
   const c = obj(x.contact), code = lsaCode(leadId), ph = phone10(c.phone), nm = clip(s(c.name).replace(/^Google LSA caller.*$/i, ''), 30);
-  const text = fitMax(['GrayCo: Google LSA call ' + code + ' not marked yet — mark 👍 Good or 👎 Bad: ' + crmLink(leadId), ' 📞 ' + lsaPhoneTxt(ph) + lsaRecTxt(lsaRecLink(x, x)), ' (or reply GOOD ' + code + ' / BAD ' + code + ' <why>)'], [nm ? ' · ' + nm : '', '', '']);   /* LSACALLLINK: the number + the recording / Google LSA link */
-  return notify({ type: 'lead', text, body: () => text, link: site() + '/#leads', only, thread: 'lsa:' + leadId + ':unmarked', leadId, hold: true,
-    lsa: { leadId, code, name: nm || 'Google caller', phone: ph, link: lsaLinkOf(x), said: '', em: false, isLsa: true, fu: true, label: 'Google LSA lead', codeOnly: true, adminsOnly: false } });
+  let todo = null; try { todo = await _D.officeTask({ id: 'LSAUNM_' + leadId, kind: 'lsa_unmarked', leadId, code, ownRoute: true, prio: 'normal', addedBy: 'Google LSA',
+    label: '⭐ Mark Google call ' + code + (nm ? ' · ' + nm : '') + (ph.length === 10 ? ' ' + tidy(ph) : '') + ' — 👍 Good or 👎 Bad',
+    note: 'This Google LSA call is still not marked. Leads → 📞 Google calls → 👍 Good (send to a PM) or 👎 Bad (why). ' + crmLink(leadId) }); } catch (e) { todo = { error: s(e && e.message) }; }
+  return { sent: 0, to: [], todo, crmOnly: true };
 }
 async function speedText(kind, x){
   x = obj(x); const owners = await loadOwners(), l = obj(x.raw), w = lwWho(Object.assign({}, l, { name: s(l.name || x.title) })), label = leadLabel(l, l), id = s(x.key || l.id);
   const link = lwLink(id), code = s(l.inboxId) ? lsaCode(s(l.inboxId)) : '', ago = LWc().ago(Math.max(0, (now() - (/^pm/.test(kind) ? (isFinite(x.asgAt) ? x.asgAt : x.born) : x.born)) / 3600000));
   let text, only;
-  if (kind === 'unasg24') {   /* LEADWATCH (owner 11/19): the owners have not assigned it in 24 h → the OFFICE role assigns (a text + an office To-Do) */
-    let pp = {}; try { pp = await _D.people(); } catch (e) {}
-    only = officeEmails(pp);
-    text = 'GrayCo: 👤 please assign ' + label + (code ? ' ' + code : '') + ' — ' + w.line + ' came in ' + ago + ' ago and the owners have not given it to a PM.' + (code ? ' Reply GOOD ' + code + ' <PM> to assign, or' : '') + ' pick the PM on the lead: ' + link;
-    let todo = null; try { todo = await _D.officeTask({ id: 'LWASG_' + id, kind: 'lead_assign', leadId: id, pid: '', label: '👤 Assign a PM: ' + w.nm + ' (' + label + ') — no PM 24 h after it came in', note: 'The owners have not assigned this lead. Pick the PM on the lead (Leads → the lead → PM); the PM gets the GrayCo lead text.', addedBy: 'Leads at risk' }); } catch (e) { todo = { error: s(e && e.message) }; }
-    if (!only.length) return { skipped: 'no office', todo };
-    const r0 = await notify({ type: 'lead', text, body: () => text, link: site() + '/#leads', only, thread: 'stl:' + kind + ':' + id, leadId: id, hold: true, sqOnly: true,
-      lsa: code ? { leadId: s(l.inboxId), code, name: w.nm, phone: w.ph, link: '', said: '', em: false, isLsa: false, fu: true, label, codeOnly: true, adminsOnly: false, officeAssign: true } : undefined });
-    return Object.assign(r0 || {}, { todo });
+  /* OWNWEEK (owner 12/9: "speed-to-lead assign at 4 h → an Office To-Do only, no text to anyone"): no PM 4 h / 24 h after it came in →
+     ONE "👤 Assign a PM" Office To-Do (LWASG_<lead>, in the CRM — no text to the owners or the office, no e-mail); closed once a PM is on it.
+     Not handled in 48 h → the Owners' once-a-day "N items stuck 48 h" text (ownweek.js stuckTick). */
+  if (kind === 'unasg24' || kind === 'unasg') {
+    let sug = kind === 'unasg' ? (obj(l.hold).state === 'held' ? s(obj(l.hold).name) : '') || s(x.suggest) : '';   /* patch PITCH2: never the word "false" */
+    if (/^(false|true|null|undefined)$/i.test(sug) || LWc().lsaUnmarked(Object.assign({}, obj(l.leadExtra), l))) sug = '';
+    let todo = null; try { todo = await _D.officeTask({ id: 'LWASG_' + id, kind: 'lead_assign', leadId: id, pid: '', ownRoute: true, prio: kind === 'unasg24' ? 'high' : 'normal', raise: kind === 'unasg24',
+      label: '👤 Assign a PM: ' + w.nm + ' (' + label + (code ? ' ' + code : '') + ') — no PM ' + (kind === 'unasg24' ? '24 h' : ago) + ' after it came in',
+      note: 'Nobody has given this lead to a PM yet. Pick the PM on the lead (Leads → the lead → PM); the PM gets the GrayCo lead text.' + (sug ? ' Suggested: ' + clip(sug, 24) + '.' : ''), addedBy: 'Leads at risk' }); } catch (e) { todo = { error: s(e && e.message) }; }
+    return { sent: 0, to: [], todo, crmOnly: true };
   }
-  if (kind === 'unasg') {
-    let sug = (obj(l.hold).state === 'held' ? s(obj(l.hold).name) : '') || s(x.suggest);   /* patch PITCH2: never the word "false" */
-    if (/^(false|true|null|undefined)$/i.test(sug)) sug = '';
-    if (LWc().lsaUnmarked(Object.assign({}, obj(l.leadExtra), l))) sug = '';   /* patch LEADMAKE: an unmarked Google lead goes to nobody at 5 PM */
-    else if (!sug && s(l.inboxId)) { try { if (await require('./automations.js').isOn('lead_auto_assign')) { const d = await lsaDefaultPm(); if (d) sug = s(d.name); } } catch (e) {} }   /* the 5 PM default assign (bid-inbox.js) */
-    text = 'GrayCo: 👤 assign ' + label + (code ? ' ' + code : '') + ' — ' + w.line + ' came in ' + ago + ' ago and has no PM.' + (sug ? ' It goes to ' + clip(sug, 24) + ' at 5 PM unless you pick someone.' : '') + (code ? ' Reply GOOD ' + code + ' <PM> to assign.' : '') + ' ' + link;
-    only = owners.map(o => o.email);
-  } else if (kind === 'pm24') {
+  if (kind === 'pm24') {
     text = 'GrayCo: ⏰ reach out — ' + label + (code ? ' ' + code : '') + ' ' + w.line + ' was given to you ' + ago + ' ago and is not marked contacted. Call them, then tap ✅ Contacted' + (LWc().isLsa(l) && code ? ' (or reply BAD ' + code + ' <why> if it is not a real lead)' : '') + ': ' + link;
     only = [low(x.assigneeEmail)];
   } else if (kind === 'pm48') {
@@ -1980,6 +1973,18 @@ async function escSend(leadId, step, e){
       note: 'Reason (paste into Google\'s dispute form): "' + (s(e.why) || 'no reason given') + '"' + (e.by ? ' — ' + s(e.by) : '') + (e.at ? ', ' + mdhOf(Date.parse(e.at) || now()) : '') + '.\nFor marketing: a Google LSA lead was marked BAD. Dispute in Google: ' + s(e.link) + (e.dueS ? ' — by ' + s(e.dueS) : '') + '. Nothing to text; the office disputes it.' }); } catch (er) { r = null; }
     return { inapp: true, todo: r };
   }
+  /* OWNWEEK (owner 12/9: "Office gets NO texts for now" · "LSA reminders, the dispute ladder … in-CRM only for the office. Owners get no
+     text for them"): the office step is ONE Office To-Do (LSAESC_<kind>_<lead>, closed with the ladder); the owners' step sends nothing
+     (an Office To-Do nobody handled for 48 h reaches the Owners as the once-a-day "N items stuck 48 h" text, ownweek.js). The PM's own
+     step is still his text. */
+  if (step === 'owners') return { nobody: true, why: 'the Owners get no ladder text (OWNWEEK 12/9) — the 48 h stuck text covers it' };
+  if (step === 'office') {
+    const kind0 = obj(e).kind || 'bad', who0 = clip(s(e.name), 40) + (phone10(e.phone).length === 10 ? ' ' + tidy(e.phone) : ''), pmN0 = clip(s(obj(e.item).pm) || s(e.pmName) || 'the PM', 24);
+    const label = kind0 === 'good' ? '⭐ Rate GOOD lead ' + s(e.code) + ' ' + who0 + ' in Google LSA' : kind0 === 'reply' ? '⏰ ' + pmN0 + ' has not answered the lead text for ' + s(e.code) + ' ' + who0 : '⚖️ Dispute BAD lead ' + s(e.code) + ' ' + who0 + ' in Google' + (e.dueS ? ' by ' + s(e.dueS) : '');
+    const note = kind0 === 'good' ? 'Mark it qualified in Google: ' + s(e.link) + ' — then ' + gqLink(leadId) + '.' : kind0 === 'reply' ? 'Call the PM, or mark the lead GOOD (pick the PM) / BAD (why): ' + lwLink(leadId) : 'Reason: "' + (s(e.why) || 'no reason given') + '"' + (e.by ? ' — ' + s(e.by) : '') + '. Pick the reason in Google: ' + s(e.link) + ' Then mark it disputed on the lead (or text DISPUTED ' + s(e.code) + ').';
+    let r = null; try { r = await _D.officeTask({ id: 'LSAESC_' + kind0 + '_' + s(leadId), kind: 'lsa_esc', escKind: kind0, leadId: s(leadId), code: s(e.code), ownRoute: true, prio: kind0 === 'bad' ? 'high' : 'normal', label, note, addedBy: 'Google LSA' }); } catch (er) { r = { error: s(er && er.message) }; }
+    return { inapp: true, todo: r, sent: 0, to: [] };
+  }
   const tg = await escTargets(step, e.item || {});
   { let pp = {}; try { pp = await _D.people(); } catch (er) {} let set = { people: {} }; try { set = await load(); } catch (er) {} const cell = {};   /* a step with nobody who has a cell on file is skipped */
     staffList(pp).forEach(x => { if (x.phone) cell[x.email] = 1; }); Object.keys(set.people || {}).forEach(k => { if (set.people[k] && set.people[k].phone) cell[k] = 1; });
@@ -2013,7 +2018,8 @@ async function escStart(leadId, kind, e, o){
   return { started: true, step: ESC_STEPS[Math.min(step, ESC_STEPS.length - 1)], res };
 }
 async function escAt(leadId, kind){ let e = null; await _D.kvCas(SKEY, v => { const st = loadState(v); e = obj(st.lsaEsc)[escKey(leadId, kind)] || null; return undefined; }).catch(() => {}); return e; }   /* LSADUE */
-async function escClose(leadId, kind){ const key = escKey(leadId, kind); await _D.kvCas(SKEY, v => { const st = loadState(v); st.lsaEsc = obj(st.lsaEsc); if (!st.lsaEsc[key] || st.lsaEsc[key].closed) return undefined; st.lsaEsc[key].closed = true; return st; }).catch(() => {}); }
+async function escClose(leadId, kind){ const key = escKey(leadId, kind); await _D.kvCas(SKEY, v => { const st = loadState(v); st.lsaEsc = obj(st.lsaEsc); if (!st.lsaEsc[key] || st.lsaEsc[key].closed) return undefined; st.lsaEsc[key].closed = true; return st; }).catch(() => {}); 
+  try { await _D.tasksDone(['LSAESC_' + (kind || 'bad') + '_' + s(leadId)], 'closed (' + (kind || 'bad') + ')'); } catch (e) {} }   /* OWNWEEK: the office step's To-Do */
 async function lsaEscTick(){
   const t = now(), out = { sent: [] }; let due = [];
   await _D.kvCas(SKEY, v => { const st = loadState(v); st.lsaEsc = obj(st.lsaEsc); due = Object.keys(st.lsaEsc).map(k => Object.assign({ leadId: k.split('|')[0], key: k, kind: k.split('|')[1] || 'bad' }, st.lsaEsc[k], { key: k })).filter(e => !e.closed && e.step < ESC_STEPS.length - 1 && t - Date.parse(e.last || 0) >= LSA_ESC_STEP_MS); return undefined; }).catch(() => { due = []; });
@@ -2028,6 +2034,7 @@ async function lsaEscTick(){
     if (!done && e.kind === 'reply' && ESC_STEPS[e.step + 1] === 'owners') done = true;   /* REPLYOFF: nobody after marketing */
     if (!done) { while (++step < ESC_STEPS.length) { res = await escSend(e.leadId, ESC_STEPS[step], Object.assign({}, e, { item: x || {} })); if (!(res && res.nobody)) break; } }
     await _D.kvCas(SKEY, v => { const st = loadState(v); st.lsaEsc = obj(st.lsaEsc); const c = st.lsaEsc[e.key]; if (!c) return undefined; if (done) c.closed = true; else { c.step = Math.min(step, ESC_STEPS.length - 1); c.last = new Date(t).toISOString(); } return st; }).catch(() => {});
+    if (done) { try { await _D.tasksDone(['LSAESC_' + (e.kind || 'bad') + '_' + e.leadId], 'closed'); } catch (er) {} }   /* OWNWEEK: the office step's To-Do */
     out.sent.push({ leadId: e.leadId, kind: e.kind, step: done ? 'closed' : ESC_STEPS[Math.min(step, ESC_STEPS.length - 1)] });
   }
   return out;
@@ -2098,7 +2105,7 @@ async function lsaDisputed(o){
   if (!r.item) return Object.assign(out, { ok: false, error: 'Lead not found.' });
   if (!r.already) {
     const crm = 'LEADIN-' + leadId.replace(/^LI-/, '');
-    try { out.closed = await _D.tasksDone(['LSADISPUTE_' + leadId, 'LSABADMKT_' + leadId, 'LSAMKT_' + leadId, 'LSA25_' + leadId, 'LSAIN_' + leadId, 'LSACHECK_' + leadId, 'LSADISPUTE_' + crm, 'LSADISPUTE2_' + crm], 'disputed in Google by ' + byName); } catch (e) {}
+    try { out.closed = await _D.tasksDone(['LSADISPUTE_' + leadId, 'LSAESC_bad_' + leadId, 'LSABADMKT_' + leadId, 'LSAMKT_' + leadId, 'LSA25_' + leadId, 'LSAIN_' + leadId, 'LSACHECK_' + leadId, 'LSADISPUTE_' + crm, 'LSADISPUTE2_' + crm], 'disputed in Google by ' + byName); } catch (e) {}
     await _D.kvCas(SKEY, v => { const st = loadState(v); lsaMarkDone(st, leadId, 'disputed'); st.lsaEsc = obj(st.lsaEsc); if (st.lsaEsc[leadId]) st.lsaEsc[leadId].closed = true; return st; }).catch(() => {});   /* LEADWATCH: the ladder stops */
   }
   if (o.via === 'text' && phone10(o.ph).length === 10) { try { out.conf = await sendL(o.ph, 'GrayCo: ' + code + ' ' + nm + (r.already ? ' was already marked disputed in Google (' + s(x.lsaDisputedBy) + ').' : ' marked ✓ disputed in Google — closed for everyone.'), leadNum(), undefined, { who: byName, leadId, code, type: 'lead' }); } catch (e) {} }
@@ -2150,19 +2157,14 @@ async function lsaAgeCheck(){
   out.checked = items.length; if (!due.length) return out;
   let mine = [];
   await _D.kvCas(SKEY, v => { const st = loadState(v); mine = due.filter(x => !st.lsa25[s(x.id)]); mine.forEach(x => { st.lsa25[s(x.id)] = { at: new Date(t).toISOString() }; }); return mine.length ? st : undefined; }).catch(() => { mine = []; });
-  let mmOn = false; try { mmOn = (await RATE().managers()).length > 0; } catch (e) { mmOn = false; }   /* LSAMM */
   for (const x of mine) {
     const id = s(x.id), code = lsaCode(id), c = obj(x.contact), ph = phone10(c.phone), nm = clip(s(c.name) || 'Google LSA caller', 40), link = lsaLinkOf(x), endMs = arrivedOf(x) + W, last = mdhOf(endMs);
     const left = Math.max(1, Math.round((endMs - t) / 3600e3));
     const chk = low(x.lsaCheck || obj(x.leadExtra).lsaCheck), state = chk === 'bad' ? 'BAD, not disputed yet' : chk === 'no_answer' ? 'no answer yet' : s(x.pm) ? 'not marked' : 'no PM yet';
-    const text = 'GrayCo: ⏰ URGENT — Google LSA lead ' + code + ' ' + nm + (ph.length === 10 ? ' ' + tidy(ph) : '') + ' is not qualified (' + state + ') and Google\'s ' + LSA_DISPUTE_WINDOW_H + '-hour window ends in about ' + left + ' h (' + last + '). '
-      + (chk === 'bad' ? 'Dispute it: ' + link + ' then reply DISPUTED ' + code + '.' : 'Reply GOOD ' + code + ' <PM>, or BAD ' + code + ' + why and dispute it: ' + link);
     const r = { id, code };
-    let unrated = false; try { unrated = !RATE().isRated(x) && !RATE().closedLead(x); } catch (e) { unrated = false; }
-    if (unrated) r.text = { skipped: 'not rated in Google — the Owners\' 4-h deadline text is lsarate.js\'s (LSADUE), not a second one here' }; else
-    if (mmOn && /^(good|pm_good)$/.test(chk)) r.text = { skipped: 'only the Google rating is missing — the Marketing Manager has it (LSAMM), not the admins' }; else
-    try { r.text = await notify({ type: 'lead', text, body: () => text, link: site() + '/#leads', only: lsaAdmins(), thread: 'lsa:' + id + ':w48', emergency: true, lsa: { leadId: id, code, name: nm, phone: ph, link, said: '', em: false, isLsa: true, fu: true, label: 'Google LSA lead', codeOnly: true, adminsOnly: true } }); } catch (e) { r.text = { error: s(e && e.message) }; }   /* emergency: goes now, day or night */
-    try { r.todo = await _D.officeTask({ id: 'LSA25_' + id, kind: 'lsa_25', leadId: id, code, due: new Date(endMs).toISOString().slice(0, 10),
+    /* OWNWEEK (owner 12/9: "the 25-day items become in-CRM only for the office. Owners get no text for them"): the Office To-Do below only */
+    r.text = { skipped: 'in the CRM only (OWNWEEK 12/9): the office To-Do; the Owners get the 48 h stuck text if nobody handles it' };
+    try { r.todo = await _D.officeTask({ id: 'LSA25_' + id, kind: 'lsa_25', ownRoute: true, leadId: id, code, due: new Date(endMs).toISOString().slice(0, 10),
       label: '⏰ Google LSA lead — qualify by ' + last + ' (' + LSA_DISPUTE_WINDOW_H + ' h): ' + nm + (ph.length === 10 ? ' ' + tidy(ph) : '') + ' (' + code + ', ' + state + ')',
       note: 'Google allows ' + LSA_DISPUTE_WINDOW_H + ' hours. Good → assign a PM (GOOD ' + code + ' <PM>). Not a real lead → dispute it in Google: ' + link + ', then tap ✓ Disputed in Google on the lead.' }); } catch (e) { r.todo = { error: s(e && e.message) }; }
     out.alerted.push(r);

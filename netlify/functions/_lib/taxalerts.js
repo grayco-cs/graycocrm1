@@ -79,6 +79,12 @@ async function run(opts){
   }
   const base = A.crmBase(), nameOf = {};
   arr(data.users).forEach(function(u){ if (u && staffEmail(u.email)) nameOf[low(u.email)] = s(u.name); });
+  /* OWNWEEK (owner 12/9: "routine e-mails: no e-mail to Owners … in the CRM … summarized in the Friday update"): an Owner gets no tax
+     e-mail / push / text — the tax To-Do + 🧾 Taxes card are in the CRM and the deadlines are in the Friday update; the office gets no text */
+  if (Object.keys(box).length) { let keep = Object.keys(box); try { const all = {}; Object.keys(box).forEach(function(e){ box[e].forEach(function(a){ all[a.title] = 1; }); });
+    keep = (await require('./ownweek.js').routine('tax', keep, { title: Object.keys(all).length + ' tax deadline' + (Object.keys(all).length === 1 ? '' : 's'), lines: Object.keys(all).slice(0, 8) })).to; } catch (e) {}
+    Object.keys(box).forEach(function(e){ if (keep.indexOf(low(e)) < 0) { rep.owners = (rep.owners || []).concat([e]); delete box[e]; } }); }
+  const offc = {}; people.office.forEach(function(e){ offc[low(e)] = 1; });
   for (const email of Object.keys(box)) {
     const l = box[email]; rep.to[email] = l.map(function(a){ return a.title; });
     const over = l.filter(function(a){ return a.stage === 'over'; }).length;
@@ -88,7 +94,7 @@ async function run(opts){
       '<p>When it is paid, open the CRM and tap <b>✓ Paid</b> on the To-Do (or the 🧾 Taxes card) — date, amount, confirmation # and the receipt. ' + (over ? 'An overdue one is sent again every morning until then.' : '') + '</p>' +
       '<p><a href="' + esc(base + '/#taxes') + '" style="color:#0F1D2F;font-weight:bold">Open the tax calendar</a></p>' +
       '<p style="font-size:12px;color:#55626F">' + esc(T.CPA_NOTE) + '</p>');
-    try {   /* a text only for people with "Approvals waiting for me" texts on — quiet / business hours apply (never at night); data-entry mode: none */
+    if (!offc[low(email)]) try {   /* a text only for people with "Approvals waiting for me" texts on — quiet / business hours apply (never at night); data-entry mode: none */
       const t = await require('./smsalert.js').notify({ type: 'approvals', text: l.length === 1 ? l[0].title.replace(/^🧾\s*/, '') : l.length + ' tax deadlines need you' + (over ? ' (' + over + ' overdue)' : '') + '.', link: base + '/#taxes', thread: 'tax', mine: [email], daily: true });
       rep.texted += (t && t.sent) || 0; if (t && t.sent) continue;   /* TEXTFIRST: texted → no e-mail / push too */
     } catch (e) {}

@@ -194,7 +194,10 @@ async function referralLead(m, o, how){
 async function mailAdmins(subject, lines){
   const key = env('RESEND_API_KEY'); if (!key) return false;
   let to = []; try { to = await L().alertsApi().recipients(); } catch (e) {}
-  if (!to.length) return false;
+  /* OWNWEEK (owner 12/9: "referral … no e-mail to Owners; summarized in the Friday update"): the alert list without the Owner tier, and an
+     Office To-Do (in the CRM) */
+  try { to = (await require('./ownweek.js').routine('referral', to, { title: subject, lines: lines.slice(0, 4), todo: { id: 'referral_' + require('crypto').createHash('sha1').update(subject).digest('hex').slice(0, 14), label: subject, note: lines.join('\n'), prio: 'low' } })).to; } catch (e) {}
+  if (!to.length) return true;
   const site = (env('CRM_URL') || 'https://crm.grayco-cs.com').replace(/\/$/, '');
   const html = '<div style="font:14px Arial;color:#1b1640;max-width:640px"><div style="background:#241968;color:#fff;padding:14px 18px;font-weight:700;font-size:16px">' + esc(subject) + '</div><div style="padding:6px 18px 18px">'
     + lines.map(function(l){ return '<p>' + esc(l) + '</p>'; }).join('') + '<p><a href="' + esc(site) + '/#marketing" style="background:#d4a017;color:#1b1640;padding:10px 16px;border-radius:6px;text-decoration:none;font-weight:700">Open Marketing → 🎁 Referral program</a></p></div></div>';
