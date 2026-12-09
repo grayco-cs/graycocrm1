@@ -11,6 +11,17 @@
   Permissions-Policy: camera=(self), microphone=(self), geolocation=(self), payment=(), usb=()
   Content-Security-Policy: frame-ancestors 'self'; object-src 'none'; base-uri 'self'
 
+# patch STALEAPP: the CRM page, its build number and its service worker are never kept by a browser or a proxy (an iPhone home-screen
+# app opened a days-old copy). The site-wide no-cache above already asks for a check each time; these say it outright.
+/
+  Cache-Control: no-cache, no-store, must-revalidate
+/index.html
+  Cache-Control: no-cache, no-store, must-revalidate
+/version.txt
+  Cache-Control: no-store, max-age=0
+/crm-push-sw.js
+  Cache-Control: no-cache, no-store, must-revalidate
+
 # patch CUSTPORTAL: the portal app's manifest with its own type (it was application/octet-stream)
 /portal.webmanifest
   Content-Type: application/manifest+json

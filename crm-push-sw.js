@@ -20,7 +20,26 @@
 'use strict';
 var SHELL = 'gc-crm-shell-v1', PAGE = '/index.html', META = '/__gc_shell_meta';
 self.addEventListener('install', function(){ self.skipWaiting(); });
-self.addEventListener('activate', function(e){ e.waitUntil(self.clients.claim()); });
+self.addEventListener('activate', function(e){ e.waitUntil(self.clients.claim().then(rescue)); });
+/* patch STALEAPP (owner's iPhone ran r136 for days: a home-screen app is resumed, not reloaded, and a page from before AUTOUPD
+   never reloads by itself): once this worker is new, it asks every open CRM page which build it is (gcBuildQ → gcBuildA). A page
+   from this patch on answers (and updates itself). An iPhone / iPad page left in the BACKGROUND that does not answer in 4 s is from
+   an old build: it is reloaded (it opens on the current build when the person comes back). A page on the screen is never touched. */
+var answered = {};
+function rescue(){
+  var ua = (self.navigator && self.navigator.userAgent) || '';
+  if (!/iPhone|iPad|iPod/.test(ua)) return;
+  return self.clients.matchAll({ type: 'window' }).then(function(list){
+    var mine = list.filter(function(c){ try { var u = new URL(c.url); return u.origin === self.location.origin && (u.pathname === '/' || u.pathname === '/index.html'); } catch (x) { return false; } });
+    mine.forEach(function(c){ try { c.postMessage({ gcBuildQ: 1 }); } catch (x) {} });
+    return new Promise(function(res){ setTimeout(res, 4000); }).then(function(){
+      return Promise.all(mine.map(function(c){
+        if (answered[c.id] || c.visibilityState !== 'hidden' || !c.navigate) return null;
+        return c.navigate(c.url).catch(function(){});
+      }));
+    });
+  }).catch(function(){});
+}
 function sameSite(u){ try { var x = new URL(u || '/', self.location.origin); return x.origin === self.location.origin ? x.href : self.location.origin + '/'; } catch (e) { return self.location.origin + '/'; } }
 self.addEventListener('push', function(e){
   var d = {}; try { d = e.data ? e.data.json() : {}; } catch (x) { d = { body: e.data ? String(e.data.text()).slice(0, 200) : '' }; }
@@ -55,10 +74,12 @@ function liveBuild(wait){
     }, function(){ if (!done) { done = true; clearTimeout(t); res(''); } });
   });
 }
+/* patch STALEAPP: the page from the network, revalidated ("no-cache") — never the browser's HTTP cache's old copy */
+function fresh(req){ try { return fetch(req, { cache: 'no-cache' }); } catch (x) { return fetch(req); } }
 function netFirst(req, wait){
   return new Promise(function(res, rej){
     var done = false, t = wait ? setTimeout(function(){ if (!done) { done = true; rej(new Error('no answer in ' + wait + ' ms')); } }, wait) : 0;
-    fetch(req).then(function(r){ if (done) return; done = true; clearTimeout(t); res(r); }, function(e){ if (done) return; done = true; clearTimeout(t); rej(e); });
+    fresh(req).then(function(r){ if (done) return; done = true; clearTimeout(t); res(r); }, function(e){ if (done) return; done = true; clearTimeout(t); rej(e); });
   });
 }
 self.addEventListener('fetch', function(e){
@@ -96,6 +117,7 @@ self.addEventListener('fetch', function(e){
 });
 self.addEventListener('message', function(e){
   var d = e.data || {}, src = e.source;
+  if (d.gcBuildA !== undefined) { try { if (src && src.id) answered[src.id] = String(d.gcBuildA || '?'); } catch (x) {} return; }   /* patch STALEAPP */
   if (d.gcShellQ) { try { src && src.postMessage({ gcShellA: served[src.id] || { from: 'unknown' } }); } catch (x) {} return; }
   if (d.gcShellOff) {   /* this device turned the saved copy off: empty it, remember "off" */
     e.waitUntil(caches.delete(SHELL).then(function(){ return caches.open(SHELL); }).then(function(c){
