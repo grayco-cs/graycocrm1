@@ -6,7 +6,7 @@
 //   3  an estimate matching an existing bidding job → linked (Est. $ set), never a second job; contract untouched
 //   4  an estimate matching a lost job → the lost job untouched, nothing made; a real-work job: contract / status untouched
 //   5  contract / P&L: the new job counts nothing in the P&L; the active job's contract unchanged
-//   6  the Owner sees it on Projects (Estimating pill); 🤝 tap → Negotiating, no dialog; tap again → cleared
+//   6  the Owner sees it on Projects (no duplicate Estimating pill, no 🤝 / ↩ chips); 🤝 Negotiating on the job page, no dialog; tap again → cleared
 //   7  a new priced estimate saved now (live) → its job made by itself; a sent estimate → "📤 Bid sent"
 //   8  ↩ Undo → archived (never deleted, still in the cloud list); a re-run does not revive it; re-runs make no duplicates
 //   9  the cloud copy holds the jobs; no page errors, no blocking dialogs
@@ -94,22 +94,27 @@ try {
 
   console.log('6. the Owner sees it on Projects');
   await A.ev(() => { window._setView('projects'); });
-  await waitFor(A, () => document.querySelectorAll('[data-gc-ep]').length >= 1, null, 20000);
+  await waitFor(A, () => document.querySelectorAll('[data-gc-ca]').length >= 1, null, 20000);
   await A.ev(() => { const b = [...document.querySelectorAll('button')].find(x => /^(Pipeline|Bidding)\b/.test(x.textContent.trim()) && x.offsetParent); if (b) b.click(); });
   await sleep(800);
-  const row = await A.ev(id => { const c = document.querySelector('[data-gc-ep="' + id + '"]'); if (!c) return null; const tr = c.closest('tr') || c.parentElement; return { text: tr.innerText.replace(/\s+/g, ' ').slice(0, 300), est: !!c.querySelector('[data-gc-ep-est]'), btn: !!c.querySelector('[data-gc-ep-negbtn]'), undo: !!c.querySelector('[data-gc-ep-undo]') }; }, C.id);
-  ok(row && /Demo Clinic Remodel/.test(row.text) && row.est, 'the job row on Projects with the "Estimating" pill', row);
-  ok(row && row.btn && row.undo, 'the 🤝 and ↩ buttons are there for the Owner', row);
+  /* patch PROJCLEAN (owner 12/9: "doubling up and whats the handshake dont like it"): no "Estimating" pill beside ESTIMATING, no 🤝 / ↩ chips on the list */
+  const row = await waitFor(A, id => { const c = document.querySelector('[data-gc-ca="' + id + '"]'); if (!c) return null; const tr = c.closest('tr') || c.parentElement; return { text: tr.innerText.replace(/\s+/g, ' ').slice(0, 300), est: !!tr.querySelector('[data-gc-ep-est]'), btn: !!tr.querySelector('[data-gc-ep-negbtn]'), undo: !!tr.querySelector('[data-gc-ep-undo]') }; }, C.id, 15000);
+  ok(row && /Demo Clinic Remodel/.test(row.text) && !row.est, 'the job row on Projects, ESTIMATING once (no second "Estimating" pill)', row);
+  ok(row && !row.btn && !row.undo && !/🤝/.test(row.text), 'no 🤝 / ↩ chips on the list (patch PROJCLEAN)', row);
   const dlg0 = A.dialogs.length;
-  await A.page().click('[data-gc-ep="' + C.id + '"] [data-gc-ep-negbtn]').catch(() => {});
+  await A.ev(id => { window._gcOpenProject = { id }; window._navToJob(id); }, C.id);
+  await waitFor(A, () => !!document.querySelector('[data-gc-ep-stage]'), null, 20000);
+  await A.page().click('[data-gc-ep-stage]').catch(() => {});
   await waitFor(A, id => ((window._crm.projects || []).find(p => p.id === id) || {}).bidStage === 'negotiating', C.id, 10000);
-  ok((await jobsNamed(A, 'Demo Clinic Remodel'))[0].bidStage === 'negotiating', '🤝 one tap → Negotiating');
-  await waitFor(A, id => !!document.querySelector('[data-gc-ep="' + id + '"] [data-gc-ep-neg]'), C.id, 10000);
-  ok(await A.ev(id => !!document.querySelector('[data-gc-ep="' + id + '"] [data-gc-ep-neg]'), C.id), 'the row shows "🤝 Negotiating"');
-  await A.page().click('[data-gc-ep="' + C.id + '"] [data-gc-ep-neg]').catch(() => {});
+  ok((await jobsNamed(A, 'Demo Clinic Remodel'))[0].bidStage === 'negotiating', '🤝 one tap on the job page (Bid stage) → Negotiating');
+  await waitFor(A, () => { const b = document.querySelector('[data-gc-ep-stage]'); return b && b.getAttribute('data-gc-ep-stage') === 'negotiating'; }, null, 10000);
+  ok(await A.ev(() => { const b = document.querySelector('[data-gc-ep-stage]'); return !!b && b.getAttribute('data-gc-ep-stage') === 'negotiating'; }), 'the job page shows "Negotiating"');
+  await A.page().click('[data-gc-ep-stage]').catch(() => {});
   await waitFor(A, id => ((window._crm.projects || []).find(p => p.id === id) || {}).bidStage === '', C.id, 10000);
   ok((await jobsNamed(A, 'Demo Clinic Remodel'))[0].bidStage === '', 'tap again → cleared');
   ok(A.dialogs.length === dlg0, 'no pop-up for the 🤝 tap', A.dialogs.slice(dlg0));
+  await A.ev(() => { const bt = [...document.querySelectorAll('main button, #root button')].find(x => /← All Projects/.test(x.textContent || '')); if (bt) bt.click(); window._setView('projects'); });
+  await sleep(800);
 
   console.log('7. live: a new priced estimate saved now → its job by itself; a sent one → Bid sent');
   await A.ev(() => {
@@ -125,7 +130,7 @@ try {
   ok(await waitFor(A, id => !!document.querySelector('[data-gc-ep="' + id + '"] [data-gc-ep-sent]'), S[0] && S[0].id, 10000), 'the row shows "📤 Bid sent"');
 
   console.log('8. ↩ Undo archives; re-runs do not revive or double');
-  await A.page().click('[data-gc-ep="' + C.id + '"] [data-gc-ep-undo]').catch(() => {});
+  await A.ev(id => window._gcEstPipe.undo(id), C.id);   /* patch PROJCLEAN: ↩ Undo is in 💎 → 🧾 Jobs made from estimates, not on the list */
   await waitFor(A, id => ((window._crm.projects || []).find(p => p.id === id) || {}).archived === true, C.id, 10000);
   let U = await jobsNamed(A, 'Demo Clinic Remodel');
   ok(U.length === 1 && U[0].archived && !U[0].deleted, '↩ Undo → archived, not deleted', U);

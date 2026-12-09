@@ -48,7 +48,7 @@ function build(data, extra, today){
   const q = arr(extra.gc_approval_queue).filter(function(x){ return x.status === 'waiting'; }).length;
   const subs = arr(extra.gc_sub_approvals).filter(function(a){ return a.status === 'pending_pm'; }).length;
   const runs = arr(extra.payrollRuns).filter(function(r){ return r.status === 'pending' || r.status === 'draft'; });
-  return { from: from, to: to, newLeads: newLeads.length, bySrc: bySrc, bids: bids, wins: wins, newJobs: newJobs.length, newJobsValue: newJobs.reduce(function(t, p){ return t + num(p.contract || p.contractAmount); }, 0),
+  return { from: from, to: to, newLeads: newLeads.length, bySrc: bySrc, bids: bids, wins: wins, newJobs: newJobs.length, newJobsValue: newJobs.reduce(function(t, p){ return t + require('./contract-rule.js').acctContract(p); }, 0) /* patch PROJCLEAN */,
     collected: collected, ar: ar, arTotal: ar.current + ar.d30 + ar.d60 + ar.d90 + ar.d90p, risk: risk, approvals: q, subInvoices: subs,
     payroll: runs.map(function(r){ return { payDate: s(r.payDate), status: s(r.status), checks: arr(r.lines).filter(function(L){ return L.status !== 'denied'; }).length, gross: num(r.totals && r.totals.gross), net: num(r.totals && r.totals.net), auto: r.auto === true }; }) };
 }

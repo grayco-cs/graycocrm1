@@ -144,7 +144,8 @@ try {
   const row = await H.waitFor(a, () => { const tr = [...document.querySelectorAll('#root table tbody tr')].find(r => /CO Job - Sample/.test(r.innerText)); return tr ? tr.innerText.replace(/\s+/g, ' ') : null; }, null, 15000);
   ok(row && /\$55,000\.00/.test(row) && /incl\. \$5,000\.00 in change orders/.test(row), 'Projects list: CO Job $55,000.00 "incl. $5,000.00 in change orders" (pending / declined / deleted not counted)', row);
   const row1 = await a.ev(() => { const tr = [...document.querySelectorAll('#root table tbody tr')].find(r => /Brinkley - Sample/.test(r.innerText)); return tr ? tr.innerText.replace(/\s+/g, ' ') : ''; });
-  ok(/\$123,456\.00/.test(row1) && /📄 from CDI Contract - Brinkley/.test(row1) && !/in change orders/.test(row1), 'Projects list: Brinkley $123,456.00 "📄 from CDI Contract …" (no change orders)', row1);
+  const tt1 = await a.ev(() => { const tr = [...document.querySelectorAll('#root table tbody tr')].find(r => /Brinkley - Sample/.test(r.innerText)); const v = tr && tr.querySelector('[data-gc-ca-v="1"]'); return v ? v.getAttribute('title') || '' : ''; });
+  ok(/\$123,456\.00/.test(row1) && !/from CDI Contract/.test(row1) && /CDI Contract - Brinkley/.test(tt1) && !/in change orders/.test(row1), 'Projects list: Brinkley $123,456.00, the paper in its title only (patch PROJCLEAN: no "from" line), no change orders', { row1, tt1 });
   await go('P4');
   const tile = await H.waitFor(a, () => { const h = document.querySelector('[data-gc-tile-hint]'); return h ? h.parentElement.innerText.replace(/\s+/g, ' ') : null; }, null, 10000);
   ok(tile && /\$55,000\.00/.test(tile) && /Contract \$50,000\.00 \+ CO#1 \$5,000\.00 = \$55,000\.00/.test(tile), 'P4 job tile: $55,000.00 "Contract $50,000.00 + CO#1 $5,000.00 = $55,000.00" (CONTRACTAMT breakdown)', tile);

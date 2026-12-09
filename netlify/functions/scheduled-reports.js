@@ -152,7 +152,7 @@ exports.handler = async function(event) {
   const totalBilled = weekInvs.reduce(function(s,i){return s+(parseFloat(i.amt)||0);},0);
   const totalCollected = weekCollected.reduce(function(s,i){return s+(parseFloat(i.amt)||0);},0);
   const totalExpenses = expenses.filter(function(e){return (e.date||'') >= weekAgoStr;}).reduce(function(s,e){return s+(parseFloat(e.amt)||0);},0);
-  const totalRevenue = projects.filter(function(p){return ['active','approved','completed'].includes((p.status||'').toLowerCase());}).reduce(function(s,p){return s+(parseFloat(p.contract)||0);},0);
+  const totalRevenue = projects.reduce(function(s,p){return s+require('./_lib/contract-rule.js').acctContract(p);},0);   /* patch PROJCLEAN: real work with a signed contract only */
 
   // ── Pending action items the owners should know about (from data we can see) ──
   const actionItems = [];

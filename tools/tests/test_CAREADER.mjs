@@ -189,7 +189,7 @@ ok(fetchCalls.length === f0, 'running again reads nothing again', fetchCalls.len
 console.log('E. a job moved to active by hand');
 await CA.run({ reads: 30 });
 const lg = id => (P(id).contractLog || []).map(x => x.how);
-ok(+P('A1').contract === 20000 && P('A1').contractFrom.kind === 'activated' && lg('A1').includes('activated') && W._gcAcctContract(P('A1')) === 20000, 'A1: moved to active by a person, estimate $20,000 → the contract is $20,000 (logged, counted)', { c: P('A1').contract, log: lg('A1') });
+ok(+P('A1').contract === 20000 && P('A1').contractFrom.kind === 'activated' && lg('A1').includes('activated') && W._gcAcctContract(P('A1')) === 0, 'A1: moved to active by a person, estimate $20,000 → $20,000 on file (logged) but not counted until a contract is signed (patch PROJCLEAN, owner 12/9)', { c: P('A1').contract, log: lg('A1') });
 ok(!+P('A2').contract && !lg('A2').includes('activated'), 'A2: a move the CRM made itself (a portal signature) → not this way', P('A2').contract);
 ok(+P('A3').contract === 25000 && !lg('A3').includes('activated'), 'A3: a typed contract is never changed', P('A3').contract);
 ok(+P('A4').contract === 26000 && !lg('A4').includes('activated'), 'A4: a signed paper on the job decides ($26,000), not the estimate', P('A4').contract);
