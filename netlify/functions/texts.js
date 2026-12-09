@@ -348,7 +348,9 @@ exports.handler = async function(event){
         const r = await SA.welcome(target, who.email); return J(200, r, C);
       }
       if (m === 'POST') { const r = await SA.savePerson(target, b.patch || {}, { email: low(who.email), admin: !!who.admin, office: !!who.office }); if (!r.ok) return J(r.code || 400, r, C); }
-      const v = await SA.personView(target); if (!v) return J(404, { ok: false, error: 'Not an active staff member.' }, C);
+      let v = await SA.personView(target); if (!v) return J(404, { ok: false, error: 'Not an active staff member.' }, C);
+      /* PHONESAVE: a cell that is only in the alerts settings goes onto the CRM record (the person, an owner or the office — by role) */
+      if (v.cell && v.cell.alerts && !v.cell.crm && (self || boss)) { try { await SA.usersPhone(target, v.cell.alerts, who.email); v = (await SA.personView(target)) || v; } catch (e) {} }
       return J(200, Object.assign({ ok: true, canAppr: !!who.admin, canEdit: self || boss, canWelcome: !!who.admin, self }, v), C);
     }
     /* patch SMSALERT: Admin → 📱 Text alerts to cell phones (admins) — gc_lead_inbox_kv "gc_sms_alerts" */
@@ -356,7 +358,10 @@ exports.handler = async function(event){
       if (!(who.admin || who.office)) return J(403, { ok: false, error: 'Only an admin or the office can change the text alerts.' }, C);   /* patch OFFICEFULL */
       const SA = require('./_lib/smsalert.js');
       if (m === 'GET') {
-        const pp = await SA._D.people(), staff = SA.staffList(pp), set = await SA.load();
+        let pp = await SA._D.people(), staff = SA.staffList(pp); const set = await SA.load();
+        /* PHONESAVE: cells saved here before (alerts settings only) are copied onto the CRM records once (owners / the office) */
+        { let healed = 0; for (const x of staff) { const ph = String((set.people[x.email] || {}).phone || '').replace(/\D/g, '').slice(-10); if (!x.phone && ph.length === 10) { try { const r = await SA.usersPhone(x.email, ph, who.email); if (r && r.changed) healed++; } catch (e) {} } }
+          if (healed) { pp = await SA._D.people(); staff = SA.staffList(pp); } }
         const roles = [{ key: SA.ROLE_MIT, name: 'Mitigation manager', holders: SA.mitigationHolders(pp).map(x => ({ name: x.name, email: x.email, phone: x.phone })) }];
         let paused = true; try { paused = await require('./_lib/pause').isPaused(); } catch (e) {}
         let mmv = { count: 0, cell: 0 }; try { const mg = await require('./_lib/lsarate.js').managers(pp); mmv = { count: mg.length, cell: mg.filter(x => x.cell).length }; } catch (e) {}   /* LSAMM: the Marketing Manager row (by profile; title only) */

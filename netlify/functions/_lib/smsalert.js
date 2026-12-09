@@ -86,6 +86,12 @@ const _D = {
   paused: async () => { try { return await require('./pause').isPaused(); } catch (e) { return true; } },
   optouts: async () => { try { const st = await MC().stateGet(); return st && st.optout && typeof st.optout === 'object' ? st.optout : {}; } catch (e) { return {}; } },
   consentNo: async ph => { try { return (await require('./smsconsent.js').live(ph)) === 'no'; } catch (e) { return false; } },
+  /* PHONESAVE: the person's CRM record (gc_kv "users", field `phone`) — the ONE place a staff phone lives; every reader reads it */
+  usersPhone: async (email, ph, by) => {
+    const T = require('./terminate.js')._t, at = new Date(_D.now()).toISOString(), v = ph ? tidy(ph) : '';
+    return T.updateRecs('users', r => { if (low(r.email) !== email || r.deleted === true) return null; if (phone10(r.phone) === ph && s(r.phoneAt)) return { info: 'same' };
+      return { rec: Object.assign({}, r, { phone: v, phoneAt: at, updatedAt: at }), info: 'set' }; });
+  },
   people: async () => {   /* the CRM's people list + gc_staff (role) */
     let users = [], staff = [];
     try { users = arr((await core().kvRead(['users'])).users); } catch (e) {}
@@ -263,7 +269,8 @@ function staffList(pp){
   const by = {}, owners = ownerEmails();
   arr(pp.users).forEach(u => {
     const e = low(u.email); if (!staffEmail(e) || !isActiveUser(u)) return;
-    by[e] = { email: e, name: s(u.name) || e, phone: phone10(u.cell || u.mobile || u.phone || u.cellPhone), admin: /^admin$/i.test(s(u.role)) || low(u.payType) === 'owner', u };
+    const ph0 = phone10(u.phone || u.cell || u.mobile || u.cellPhone), prev = by[e];   /* PHONESAVE: `phone` (what every editor writes) first; two records of one e-mail (a built-in "Office" default beside the real one) — the one WITH a number counts */
+    by[e] = { email: e, name: s(u.name) || e, phone: (ph0.length === 10 || !prev) ? ph0 : prev.phone, admin: /^admin$/i.test(s(u.role)) || low(u.payType) === 'owner' || !!(prev && prev.admin), u };
   });
   arr(pp.staff).forEach(r => {
     const e = low(r.email); if (!staffEmail(e)) return;
@@ -340,8 +347,15 @@ async function save(v, by){
     });
     outSet = { people, by: low(by), at, mm: obj(v).mm ? mmCfg(obj(v).mm) : mmCfg(base.mm) }; return outSet;   /* LSAMM */
   });
+  /* PHONESAVE: a cell typed on the 📱 card is the person's CRM phone too (an empty box = "follow the CRM record": never a clear) */
+  for (const e of Object.keys(set.people)) {
+    if (e === ROLE_MIT) continue; const ph = phone10(obj(obj(obj(v).people)[e]).phone), x = list.find(y => y.email === e);
+    if (ph.length === 10 && x && x.phone !== ph) { try { await usersPhone(e, ph, by); } catch (er) {} }
+  }
   return outSet;
 }
+/* PHONESAVE: write one person's phone onto their CRM record (gc_kv "users") → { ok, changed } */
+async function usersPhone(email, ph, by){ email = low(email); ph = phone10(ph); if (!staffEmail(email) || (ph && ph.length !== 10)) return { ok: false }; return _D.usersPhone(email, ph, low(by)); }
 /* NOTIFYPROF: one person's row changed from their profile (a person: their own switches; an admin: anyone's, + the approval duties).
    who = { email, admin, office }. Never the whole list. → { ok, row, eff } */
 async function savePerson(email, patch, who){
@@ -361,6 +375,7 @@ async function savePerson(email, patch, who){
     people[email] = row;
     return { people, by: low(who.email), at };
   });
+  if (phone10(p0.phone).length === 10 && phone10(p0.phone) !== x.phone) { try { await usersPhone(email, p0.phone, who.email); } catch (e) {} }   /* PHONESAVE: the CRM record too */
   const set = await load();
   return { ok: true, row, eff: effOf(set, x), stale };
 }
@@ -2174,4 +2189,5 @@ async function lsaAgeCheck(){
 const _r = { lsaCode, isLsaLead, arrivedOf, mdhOf, lastNote, tidy, site, pmByName, staffList, officeEmails, sendStaff: (ph, body) => sendL(ph, body, leadNum()) };
 module.exports = { _r, escAt, lsaPhoneTxt, lsaRecLink, fitMax, viewSettings, personView, savePerson, cellOf, welcome, effOf, ownerEmails, lsaUnmarkedText, escClose,custFrom, sendC, jobReady, lsaQualifiedG, goodLadder, escStart, pmAppt, LSA_DISPUTE_WINDOW_H, LSA_WARN_LEFT_H, lsaEscTick, goodCust, pmLeadText, speedText, bidDueText, pmAssignText, lsaBad, lsaDisputed, lsaMark, lsaMine, lsaAgeCheck, _lsaQualified: lsaQualified, loadOwners, lsaAdmins, lsaFollowUp, lsaIntake, lsaAssign, lsaPms, lsaDefaultPm, lsaSetDefaultPm, lsaList, sevenOk, bundleTexts, lsaCallBits, HOLD_KEY, emqArm, emqSend, emqOnCustomer, emqDue, _emqText: emqText, lsaCustOf, webAsk, _findJob: findJob, apptText, lsaVetted, jobNote, lsaAsk, lsaCustomer, lsaPmText, _lsaCode: lsaCode, _lsaParseMulti: lsaParseMulti, _isLsaLead: isLsaLead, _lsaReply: lsaReply, _D: _D, _isSubBid: isSubBid, ROLE_MIT, DEFAULT_PEOPLE, resolve, mitigationHolders, leadText, KEY, SKEY, TYPES, RATE_MS, REPLY_MS, settings, cleanPerson, staffList, load, save, notify, flushHeld, staffInbound, isStaffPhone, inboundText, missedCall, leads, assigned, approvals, textable, system,
   inQuiet, quietNow, centralHour, compose, wants, _D };
-module.exports.staffDirect = staffDirect;   /* QUIET6 (kept off the export line above: other patches edit it) */
+module.exports.staffDirect = staffDirect;
+module.exports.usersPhone = usersPhone;   /* PHONESAVE */   /* QUIET6 (kept off the export line above: other patches edit it) */
