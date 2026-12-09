@@ -2029,6 +2029,26 @@ function AuthScreen({ t, lang, setLang, mode, setMode, onLogin, showToast }) {
   const [verifyResent, setVerifyResent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [badPw, setBadPw] = useState(false);   /* patch SELFRESET: a wrong password offers "E-mail me a reset link" right there */
+  /* patch SUBREACCT: the sign-up's e-mail already has an account → [Reset password] [Request a new account] (inline, no popup);
+     the request's answer is shown here (the request's own id + key stay in this browser) */
+  const RA_KEY = 'gc_reacct_v1';
+  const [exists, setExists] = useState('');        // the e-mail that already has an account
+  const [reacct, setReacct] = useState(false);     // filling the form as "Request a new account"
+  const [resetNote, setResetNote] = useState(null); // { ok, msg }
+  const [raStatus, setRaStatus] = useState(null);   // { status, message }
+  function raLoad() { try { const j = JSON.parse(localStorage.getItem(RA_KEY) || 'null'); return j && j.id && j.key ? j : null; } catch (e) { return null; } }
+  function raForget() { try { localStorage.removeItem(RA_KEY); } catch (e) { /* ignore */ } setRaStatus(null); }
+  useEffect(() => {
+    const ra = raLoad(); if (!ra) return;
+    api('reacct-status', { requestId: ra.id, key: ra.key }, { anonymous: true }).then(r => { if (r && r.ok) setRaStatus({ status: r.status, message: r.message || '' }); else raForget(); }, () => { /* offline: try on the next visit */ });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  async function resetFromExists() {
+    setResetNote(null); setBusy(true);
+    const r = await requestPasswordReset(exists);
+    setBusy(false);
+    setResetNote(r.error ? { ok: false, msg: r.error } : { ok: true, msg: Ls('We e-mailed a link to choose a new password. It works once — check your inbox (and spam), tap it, and pick a new password.', 'Le enviamos un enlace para elegir una contraseña nueva. Sirve una vez — revise su correo (y spam), tóquelo y elija una contraseña nueva.') });
+  }
 
   async function handleLogin() {
     setError('');
@@ -2079,6 +2099,16 @@ function AuthScreen({ t, lang, setLang, mode, setMode, onLogin, showToast }) {
       ...(form.acctType === 'supplier' ? spTermsOut(spTerms) : {}),
     };
     setBusy(true);
+    if (reacct) {   /* patch SUBREACCT: no account yet — a request an owner approves */
+      try {
+        const rr = await api('reacct-request', { email: form.email, password: form.password, profile: profileData }, { anonymous: true });
+        try { localStorage.setItem(RA_KEY, JSON.stringify({ id: rr.requestId, key: rr.key, email: String(form.email || '').trim().toLowerCase() })); } catch (e) { /* this browser cannot keep it: GrayCo still decides */ }
+        setRaStatus({ status: 'pending', message: '' }); setReacct(false); setExists(''); setResetNote(null);
+        setForm(f => ({ ...f, password: '' })); setMode('login');
+      } catch (e) { setError(e.message || Ls('The request did not go through. Try again.', 'La solicitud no se envió. Intente otra vez.')); }
+      setBusy(false);
+      return;
+    }
     let result;
     try {
       result = await authSignUp(form.email, form.password, profileData, {
@@ -2086,6 +2116,7 @@ function AuthScreen({ t, lang, setLang, mode, setMode, onLogin, showToast }) {
       });
     } catch (e) {
       setBusy(false);
+      if (e.code === 'exists') { setExists(String(form.email || '').trim().toLowerCase()); setResetNote(null); return; }   /* patch SUBREACCT */
       setError(e.message || Ls('Sign up failed.', 'No se pudo registrar.'));
       return;
     }
@@ -2207,6 +2238,17 @@ function AuthScreen({ t, lang, setLang, mode, setMode, onLogin, showToast }) {
               )}
             </div>
           )}
+          {raStatus && (   /* patch SUBREACCT: the answer to "Request a new account" — portal-first */
+            <div data-reacct-status={raStatus.status} role="status" style={{ background: raStatus.status === 'denied' ? '#FEE2E2' : raStatus.status === 'approved' ? '#ECFDF5' : '#FFFBEB', color: raStatus.status === 'denied' ? styles.red : raStatus.status === 'approved' ? '#065F46' : styles.text,
+              border: `1px solid ${raStatus.status === 'denied' ? '#FCA5A5' : raStatus.status === 'approved' ? '#6EE7B7' : styles.accent}`, borderRadius: 6, padding: '12px 14px', marginBottom: 18, fontSize: 13, lineHeight: 1.5 }}>
+              {raStatus.status === 'approved' ? (<><div style={{ fontWeight: 800 }}>✅ {Ls('Your new account is ready', 'Su cuenta nueva está lista')}</div><div>{Ls('Tap the link in the e-mail GrayCo sent you to confirm it, then sign in with the e-mail and the password you chose. Your jobs, bids and papers are still on it.', 'Toque el enlace del correo que le envió GrayCo para confirmarla y luego entre con su e-mail y la contraseña que eligió. Sus trabajos, licitaciones y papeles siguen en ella.')}</div></>)
+                : raStatus.status === 'denied' ? (<div style={{ fontWeight: 700 }}>{Ls('Request not approved — call the office 901-585-0944.', 'Solicitud no aprobada — llame a la oficina 901-585-0944.')}</div>)
+                : (<><div style={{ fontWeight: 800 }}>⏳ {Ls('Your new-account request is waiting for GrayCo', 'Su solicitud de cuenta nueva espera a GrayCo')}</div><div>{Ls('An owner looks at it (usually the same day). Come back to this page to see the answer.', 'Un dueño la revisa (normalmente el mismo día). Vuelva a esta página para ver la respuesta.')}</div></>)}
+              {raStatus.status !== 'pending' && (
+                <button type="button" data-reacct-ok="1" onClick={raForget} style={{ marginTop: 8, padding: '6px 12px', borderRadius: 6, border: '1px solid currentColor', background: '#fff', color: 'inherit', fontWeight: 700, cursor: 'pointer', fontFamily: styles.fontBody }}>{Ls('OK', 'Entendido')}</button>
+              )}
+            </div>
+          )}
           <div style={{ display: 'flex', gap: 8, marginBottom: 24, borderBottom: `1px solid ${styles.border}` }}>
             <button type="button" role="tab" aria-selected={mode === 'login'} onClick={() => { setMode('login'); setError(''); }} style={{
               flex: 1, padding: '12px 0', background: 'transparent', border: 'none', cursor: 'pointer',
@@ -2270,7 +2312,7 @@ function AuthScreen({ t, lang, setLang, mode, setMode, onLogin, showToast }) {
                 <Field label={t.fullName + ' *'}><input style={inputStyle} data-su="name" value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} /></Field>
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-                <Field label={t.email + ' *'}><input style={inputStyle} type="email" data-su="email" value={form.email} onChange={e => setForm({ ...form, email: e.target.value })} /></Field>
+                <Field label={t.email + ' *'}><input style={inputStyle} type="email" data-su="email" value={form.email} onChange={e => { setForm({ ...form, email: e.target.value }); if (exists) { setExists(''); setReacct(false); setResetNote(null); } }} /></Field>
                 <Field label={(t.cellPhone || t.phone) + ' *'}><input style={inputStyle} type="tel" data-su="phone" value={form.phone} onChange={e => setForm({ ...form, phone: e.target.value })} /></Field>
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: '2fr 70px 1fr', gap: 12 }}>
@@ -2325,6 +2367,23 @@ function AuthScreen({ t, lang, setLang, mode, setMode, onLogin, showToast }) {
               <AlertCircle size={16} /> {error}
             </div>
           )}
+          {mode === 'register' && exists && !reacct && (   /* patch SUBREACCT: inline, no popup */
+            <div data-reacct-exists="1" role="status" style={{ background: '#FFFBEB', border: `1px solid ${styles.accent}`, borderRadius: 6, padding: '12px 14px', marginBottom: 16, fontSize: 13, lineHeight: 1.5, color: styles.text }}>
+              <div style={{ fontWeight: 800, marginBottom: 8 }}>{Ls('This e-mail already has an account.', 'Este e-mail ya tiene una cuenta.')}</div>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <button type="button" data-reacct-reset="1" disabled={busy} onClick={resetFromExists} style={{ flex: '1 1 160px', minHeight: 44, padding: '8px 12px', borderRadius: 6, border: 'none', background: styles.accent, color: '#fff', fontWeight: 800, cursor: 'pointer', fontFamily: styles.fontBody }}>{Ls('Reset password', 'Cambiar la contraseña')}</button>
+                <button type="button" data-reacct-start="1" disabled={busy} onClick={() => { setReacct(true); setError(''); setResetNote(null); }} style={{ flex: '1 1 160px', minHeight: 44, padding: '8px 12px', borderRadius: 6, border: `1px solid ${styles.accentDk}`, background: '#fff', color: styles.accentDk, fontWeight: 800, cursor: 'pointer', fontFamily: styles.fontBody }}>{Ls('Request a new account', 'Pedir una cuenta nueva')}</button>
+              </div>
+              {resetNote && <div data-reacct-resetnote={resetNote.ok ? 'ok' : 'err'} style={{ marginTop: 8, color: resetNote.ok ? '#065F46' : styles.red, fontWeight: 600 }}>{resetNote.msg}</div>}
+            </div>
+          )}
+          {mode === 'register' && reacct && (
+            <div data-reacct-mode="1" role="status" style={{ background: '#EFF6FF', border: '1px solid #93C5FD', borderRadius: 6, padding: '12px 14px', marginBottom: 16, fontSize: 13, lineHeight: 1.5, color: styles.text }}>
+              <div style={{ fontWeight: 800 }}>{Ls('Request a new account for ', 'Pedir una cuenta nueva para ')}{exists || form.email}</div>
+              <div>{Ls('Check the form above and tap "Send request". A GrayCo owner approves it; then your old sign-in is retired and you sign in with the password you chose here. Your jobs, bids and papers stay on your account.', 'Revise el formulario y toque "Enviar solicitud". Un dueño de GrayCo la aprueba; luego su acceso viejo se retira y usted entra con la contraseña que eligió aquí. Sus trabajos, licitaciones y papeles siguen en su cuenta.')}</div>
+              <button type="button" data-reacct-cancel="1" onClick={() => setReacct(false)} style={{ marginTop: 6, background: 'transparent', border: 'none', color: styles.accentDk, fontWeight: 700, cursor: 'pointer', padding: 0, fontFamily: styles.fontBody }}>{Ls('← Back', '← Volver')}</button>
+            </div>
+          )}
           {mode === 'login' && badPw && form.username.includes('@') && (
             <button type="button" data-selfreset="1" disabled={busy} onClick={() => { setBadPw(false); handleForgot(); }} style={{
               width: '100%', padding: '12px 14px', marginBottom: 16, borderRadius: 8, border: 'none', cursor: 'pointer',
@@ -2335,7 +2394,7 @@ function AuthScreen({ t, lang, setLang, mode, setMode, onLogin, showToast }) {
           <Btn size="lg" style={{ width: '100%', justifyContent: 'center' }} disabled={busy}
             onClick={mode === 'login' ? handleLogin : mode === 'forgot' ? handleForgot : () => handleRegister(false)}>
             {busy ? <Loader2 size={16} className="spin" /> : null}
-            {mode === 'login' ? t.login : mode === 'forgot' ? Ls('Send the link', 'Enviar el enlace') : t.register}
+            {mode === 'login' ? t.login : mode === 'forgot' ? Ls('Send the link', 'Enviar el enlace') : reacct ? Ls('Send request', 'Enviar solicitud') : t.register}
           </Btn>
           {mode !== 'register' && (
             <div style={{ textAlign: 'center', marginTop: 14 }}>
