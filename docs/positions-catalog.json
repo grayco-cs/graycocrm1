@@ -961,10 +961,8 @@
     "jobs.close",
     "jobs.create",
     "jobs.edit",
-    "jobs.team.assign",
     "jobs.view",
     "leads.create",
-    "leads.reassign.area",
     "leads.view",
     "maint.sell",
     "messages.customer",
@@ -979,10 +977,10 @@
     "ui.field"
    ],
    "scope": {
-    "leads": "team",
-    "jobs": "team",
-    "money": "team",
-    "people": "team"
+    "leads": "own",
+    "jobs": "own",
+    "money": "own",
+    "people": "own"
    },
    "slots_eligible": [
     "senior_pm"

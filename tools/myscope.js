@@ -11,7 +11,7 @@
      • 📐 Estimates — the estimates on their own jobs (the Projects screen's own test, window._gcProjScope), on their own leads,
        or that they wrote / are the estimator of (templates stay);
      • 💬 Messages — the conversations of their own jobs (a PM: as before; an Estimator / field person: no longer every job);
-     • 📅 Schedule (estimators) — the items of their own jobs, items naming them, items with no job;
+     • 📅 Schedule (estimators; since OWN1209 12/9 PMs, Senior PMs, Superintendents / Foremen too) — the items of their own jobs, items naming them, items with no job;
      • ◈ Leads (patch LROLEVIEW's scope, edited in place) — every Estimator (the Senior Estimator seat too): only the bids assigned to
        him — a held / unassigned bid is for the owners / office; an insurance PM: his own leads unless he holds the Senior Insurance PM seat.
    Projects already follow window._gcProjVisible (PM / APM / superintendent / estimator: their own jobs) — unchanged.
@@ -80,13 +80,28 @@ function schedMine(r){
   var w = function(list){ try { if (on()) list = arr(list).filter(estMine); } catch (e) {} return f.call(this, list); };
   Object.keys(f).forEach(function(k){ w[k] = f[k]; }); w.__myscope = 1; W._gcGroupEstimatesByJob = w;
 })();
-/* 📅 Schedule (the estimator family): their jobs' items, items naming them, items with no job */
+/* 📅 Schedule: their jobs' items, items naming them, items with no job — the estimator family, and (patch OWN1209, owner 12/9: "pms can
+   only see their jobs on schedule") the PM family (Senior PM included) and the Superintendent / Field Supervisor (Foreman) too: the earlier
+   "a PM sees every job to plan crews" exception is gone. Owners, Executives, the office: everything (family() is ''). */
+function schedScoped(){
+  var f = family(); if (f === 'estimator' || f === 'pm') return true; if (f !== 'field') return false;
+  if (vasLabel()) return true;   /* View as Superintendent / Field Supervisor */
+  var id = ''; try { var p = W.GC && typeof W.GC.position === 'function' ? W.GC.position() : null; id = s(p && p.id); } catch (e) {}
+  return id ? (id === 'superintendent' || id === 'field_supervisor') : true;
+}
+var SCHED_C = typeof WeakMap === 'function' ? new WeakMap() : null;
 (function wrapSched(n){
   var V = W._gcSchedVisible; if (typeof V !== 'function') { if ((n || 0) < 40) later(function(){ wrapSched((n || 0) + 1); }, 500); return; }
   if (V.__myscope) return;
   var V2 = function(list){
     var out = V.apply(this, arguments);
-    try { if (family() !== 'estimator' || !Array.isArray(out)) return out; return out.filter(schedMine); } catch (e) { return out; }
+    try {
+      if (!Array.isArray(out) || !schedScoped()) return out;
+      var me = viewer(), key = Object.keys(jobIds()).join(',') + '|' + low(me && me.name) + '|' + low(me && me.email) + '|' + family();
+      var c = SCHED_C && SCHED_C.get(out); if (c && c.key === key) return c.val;   /* the same answer for the same list: the screens' caches hold */
+      var val = out.filter(schedMine); if (SCHED_C) SCHED_C.set(out, { key: key, val: val });
+      return val;
+    } catch (e) { return out; }
   };
   Object.keys(V).forEach(function(k){ V2[k] = V[k]; }); V2.__myscope = 1; W._gcSchedVisible = V2;
 })();

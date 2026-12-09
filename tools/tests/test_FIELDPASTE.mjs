@@ -47,7 +47,7 @@ if (SP) {
   ok(C('Total $5,000', { signed: true }).signed === true, 'the uploader picked ✍️ Signed contract → signed');
   ok(C('Work to start on 12/15/2026. Signed by: Sample Customer').start === '2026-12-15', 'the start date written on it', C('Work to start on 12/15/2026. Signed by: Sample Customer'));
 }
-ok(T.includes("['paste', '📋', 'Paste a text → new job'") && T.includes("pastejob:  { ic: '📋'") && T.includes("data-e=\"signed\""), 'the 📋 tile (PM / admin homes, estimator / office homes) and ✍️ Signed contract are in');
+ok(!T.includes("['paste', '📋', 'Paste a text → new job'") && !/est:\s*\['pastejob'/.test(T) && T.includes("data-e=\"signed\""), 'no 📋 Paste a text Home button (OWN1209 12/9: it lives in the estimate builder) and ✍️ Signed contract is in');
 ok(T.includes("make: function(){ return libDoc('gcb_change_order')(e, p); }"), '📄 Paperwork\'s Change Order form is made with its job');
 
 /* ── B–F: the CRM ── */

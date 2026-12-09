@@ -142,7 +142,10 @@ exports.handler = async function (event) {
   if (!isScheduled(event)) {
     const who = await gcStaffAuth(event);
     if (!who.ok) return { statusCode: who.statusCode, headers, body: JSON.stringify({ error: who.error }) };
-    if (!require('./_lib/staff-role.js').isAdmin(who)) return { statusCode: 403, headers, body: JSON.stringify({ error: 'Admins only.' }) };
+    let rq0 = {}; try { rq0 = JSON.parse(event.body || '{}') || {}; } catch (e) {}
+    const SR0 = require('./_lib/staff-role.js');
+    /* patch OWN1209: the one-time ↩ Restore priorities (read-only leadkeep) also runs for the office */
+    if (!SR0.isAdmin(who) && !(rq0.action === 'leadkeep' && SR0.isOfficeOrAdmin(who))) return { statusCode: 403, headers, body: JSON.stringify({ error: 'Admins only.' }) };
   }
   if (!svcKey()) return { statusCode: 500, headers, body: JSON.stringify({ error: 'SUPABASE_SERVICE_KEY not set.' }) };
   /* SYNC-A history: POST {"action":"history","nights":10} from a signed-in ADMIN (checked above) returns the job

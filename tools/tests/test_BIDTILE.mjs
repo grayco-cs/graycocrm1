@@ -39,7 +39,7 @@ try {
   console.log('    admin tiles: ' + JSON.stringify(T));
   const B = await big(a); console.log('    admin big tiles: ' + JSON.stringify(B));
   /* FIELDPASTE edcd725 (12/4) put 📋 Paste a text first, so the clock slot (right after 🧾 Snap a receipt) moved from 6th to 7th */
-  ok(B[0] === 'Paste a text → new job' && B.filter(t => t === 'Bid portal').length === 1 && B.indexOf('Bid portal') === B.indexOf('Snap a receipt') + 1 && !B.some(t => /Clock/.test(t)), 'admin (BIDTILE2): the big 🏗 Bid portal tile is where ⏱ Clock in was (right after 🧾 Snap a receipt; 📋 Paste first, FIELDPASTE)', B);
+  ok(!B.includes('Paste a text → new job') /* OWN1209 12/9: 📋 Paste a text lives in the estimate builder */ && B.filter(t => t === 'Bid portal').length === 1 && B.indexOf('Bid portal') === B.indexOf('Snap a receipt') + 1 && !B.some(t => /Clock/.test(t)), 'admin (BIDTILE2): the big 🏗 Bid portal tile is where ⏱ Clock in was (right after 🧾 Snap a receipt; no 📋 Paste tile, OWN1209)', B);
   ok(!T.some(t => /Bid portal/.test(t)), 'admin: no second, small Bid portal tile', T);
   const e0 = a.errs.length;
   const b = a.page().locator('#_gcJobPick .gc-pmf-q .gc-pmf-t', { hasText: 'Bid portal' }).first();

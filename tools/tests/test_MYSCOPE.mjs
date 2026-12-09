@@ -105,7 +105,7 @@ ok(v.fam === 'pm', 'scoped as the pm family', v.fam);
 ok(eq(v.leads, ['MS_L4']), 'Leads: his own lead only', v.leads);
 ok(eq(v.ests, ['MS_E2']), 'Estimates: his job\'s estimate only', v.ests);
 ok(eq(v.jobs, ['MS_J2']), 'Projects: his job (as before)', v.jobs);
-ok(eq(v.sched, ['MS_S1', 'MS_S2', 'MS_S3']), 'Schedule: unchanged for a PM (crew / sub planning across jobs — reported, not changed)', v.sched);
+ok(eq(v.sched, ['MS_S2', 'MS_S3']), 'Schedule: his job\'s item and the no-job item (OWN1209, owner 12/9: "pms can only see their jobs on schedule")', v.sched);
 const mP = await msgs(A);
 ok(eq(mP, ['MS_J2']), 'Messages: his job only (as before)', mP);
 ok(!errs2.length, 'no page errors (PM)', errs2);
