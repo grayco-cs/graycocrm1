@@ -176,7 +176,8 @@ try {
   ok(b1.keys.join() === 'appr,jobs,home,ra-sched,more', 'PM bar: ✅ Approvals · My Jobs · 🏠 Home · 📅 My Schedule · More', b1);
   ok(await pm.ev(() => { const b = document.createElement('div'); b.id = 'gcp-banner'; document.body.appendChild(b); const h = getComputedStyle(b).display === 'none'; b.remove(); return h; }), 'the ⏸ Data-entry mode pill is not shown on the phone');
   ok(b1.apprFirst && b1.apprBadge, 'PM: ✅ Approvals is bottom-left and keeps its count badge', b1);
-  ok(b1.homeIdx === 2 && b1.homeE >= 56 && b1.homeE > b1.otherE + 20 && b1.homeIc === '🏠', 'PM: 🏠 Home is the big middle button', b1);
+  const psBar = await pm.ev(() => !!(window.__GC_PATCH_PHONESIMPLE__ || document.getElementById('gc-ps-early-css')) && !document.documentElement.classList.contains('gc-ps-off'));   /* patch PHONESIMPLE: Home in line with the other tabs */
+  ok(b1.homeIdx === 2 && b1.homeIc === '🏠' && (psBar ? Math.abs(b1.homeE - b1.otherE) <= 4 : (b1.homeE >= 56 && b1.homeE > b1.otherE + 20)), psBar ? 'PM: 🏠 Home is the middle tab, in line with the others (PHONESIMPLE compact bar)' : 'PM: 🏠 Home is the big middle button', b1);
   const d1 = await dash(pm);
   console.log('    PM home: ' + JSON.stringify({ secs: d1 && d1.secs, today: d1 && d1.today, quick: d1 && d1.quick, extra: d1 && d1.extra, nums: d1 && d1.nums }));
   ok(d1 && d1.app === 'pm', 'PM: 🏠 Home is the dashboard', d1);
@@ -248,7 +249,9 @@ try {
   const ap2 = await until(() => cloudSched().find(x => ap && x.id === ap.id && x.date === ymd(3)));
   ok(ap2 && ap2.date === ymd(3) && ap2.time === '1:15 PM' && ap2.leadId === 'L1', 'moved: the same item, the new date and time in the database', ap2);
   await pm.ev(() => window._gcPmField.item('SCHc')); await sleep(400);
-  await tap(pm, '.gc-pmf-sheet [data-pmf-a="cancel"]'); await sleep(1500);
+  await tap(pm, '.gc-pmf-sheet [data-pmf-a="cancel"]'); await sleep(400);
+  if (await pm.ev(() => !!document.querySelector('.gc-pmf-sheet [data-pmf-a="cancel"].gc-ps-arm'))) { await tap(pm, '.gc-pmf-sheet [data-pmf-a="cancel"]'); }   /* patch PHONESIMPLE: 🗑 Cancel = a second tap */
+  await sleep(1500);
   ok(await until(() => !cloudSched().some(x => x.id === 'SCHc')), 'cancelled: the walkthrough is off the schedule in the database');
 
   // 🛠 Schedule work — a sub, 4 work days on my job
@@ -294,6 +297,7 @@ try {
   let taps = 0;
   await tap(pm, '.gc-pmf [data-pmf-a="update"]'); taps++;
   if (await pm.ev(() => !!document.querySelector('.gc-ra-sheet [data-pj="P2"]'))) { await tap(pm, '.gc-ra-sheet [data-pj="P2"]'); taps++; }
+  else if (await pm.ev(() => !!document.querySelector('#gc-ps-page [data-ps-all] [data-ps-job="P2"]'))) { await tap(pm, '#gc-ps-page [data-ps-all] [data-ps-job="P2"]'); taps++; await sleep(500); }   /* patch PHONESIMPLE's job page */
   ok(await pm.ev(() => !!document.querySelector('.gc-pmf-sheet[data-pmf-sheet="update"]')), 'Update job: the one screen opens (stage · % · note · photo · next step)');
   await pm.page().selectOption('.gc-pmf-sheet [data-f="stage"]', 'Punch List');
   await pm.page().fill('.gc-pmf-sheet [data-f="note"]', 'Shingles done, gutters next');
@@ -355,7 +359,7 @@ try {
   console.log('B. Nick (admin) on an iPhone');
   const nk = await phone(NICK, 'NICK');
   const b2 = await readBar(nk);
-  ok(b2.keys.join() === 'appr,jobs,home,ra-sched,more' && b2.apprBadge && b2.homeIdx === 2 && b2.homeE >= 56, 'Nick bar: ✅ Approvals (count) · Jobs · 🏠 Home (big, middle) · 📅 My Schedule · More', b2);
+  ok(b2.keys.join() === 'appr,jobs,home,ra-sched,more' && b2.apprBadge && b2.homeIdx === 2 && (psBar ? Math.abs(b2.homeE - b2.otherE) <= 4 : b2.homeE >= 56), 'Nick bar: ✅ Approvals (count) · Jobs · 🏠 Home (big, middle) · 📅 My Schedule · More', b2);
   const d2 = await dash(nk);
   console.log('    Nick home: ' + JSON.stringify({ secs: d2 && d2.secs, today: d2 && d2.today, extra: d2 && d2.extra, nums: d2 && d2.nums }));
   ok(d2 && d2.app === 'admin' && d2.today.includes('SCHa') && d2.today.includes('SCHb'), 'Nick Today: the company\'s day (every job)', d2 && d2.today);
@@ -433,7 +437,7 @@ try {
   console.log('B. Mitigation PM on an iPhone');
   const mp = await phone(MITPM, 'MITPM');
   const b5 = await readBar(mp);
-  ok(b5.keys.join() === 'ra-claims,jobs,home,ra-sched,more' && b5.homeIdx === 2 && b5.homeE >= 56, 'Mitigation PM bar: 💧 Drying · Jobs · 🏠 Home (big, middle) · 📅 My Schedule · More', b5);
+  ok(b5.keys.join() === 'ra-claims,jobs,home,ra-sched,more' && b5.homeIdx === 2 && (psBar ? Math.abs(b5.homeE - b5.otherE) <= 4 : b5.homeE >= 56), 'Mitigation PM bar: 💧 Drying · Jobs · 🏠 Home (big, middle) · 📅 My Schedule · More', b5);
   const d5 = await dash(mp);
   console.log('    Mitigation home: ' + JSON.stringify({ secs: d5 && d5.secs, today: d5 && d5.today, extra: d5 && d5.extra, nums: d5 && d5.nums }));
   ok(d5 && d5.app === 'mit' && d5.quick.join() === 'appt,work,update,photo,receipt,clock,sched', 'Mitigation PM: the same Home dashboard and quick actions', d5 && { app: d5.app, q: d5.quick });
@@ -455,6 +459,7 @@ try {
   ok(mw && mw.companyId === 'mitigation' && mw.assignee === 'Molly Tech', 'Mitigation work is saved with the job\'s company (Mitigation) and the crew', mw);
   await home(mp); await tap(mp, '.gc-pmf [data-pmf-a="update"]');
   if (await mp.ev(() => !!document.querySelector('.gc-ra-sheet [data-pj="M1"]'))) await tap(mp, '.gc-ra-sheet [data-pj="M1"]');
+  else if (await mp.ev(() => !!document.querySelector('#gc-ps-page [data-ps-all] [data-ps-job="M1"]'))) { await tap(mp, '#gc-ps-page [data-ps-all] [data-ps-job="M1"]'); await sleep(500); }   /* patch PHONESIMPLE's job page */
   await mp.page().fill('.gc-pmf-sheet [data-f="note"]', 'Day 3 readings down');
   await tap(mp, '.gc-pmf-sheet [data-pmf-a="usave"]'); await sleep(2500);
   const m1 = (await until(() => (proj1('M1').updates || []).length ? proj1('M1') : null)) || proj1('M1');
@@ -516,6 +521,7 @@ try {
   ok(ew.includes('SCHe') && !ew.includes('SCHm') && !ew.some(id => /^SCH[abc]$/.test(id)), 'Environmental My Schedule: the Environmental job only', ew);
   await home(ep); await tap(ep, '.gc-pmf [data-pmf-a="update"]');
   if (await ep.ev(() => !!document.querySelector('.gc-ra-sheet [data-pj="E1"]'))) await tap(ep, '.gc-ra-sheet [data-pj="E1"]');
+  else if (await ep.ev(() => !!document.querySelector('#gc-ps-page [data-ps-all] [data-ps-job="E1"]'))) { await tap(ep, '#gc-ps-page [data-ps-all] [data-ps-job="E1"]'); await sleep(500); }   /* patch PHONESIMPLE's job page */
   const hz = await ep.ev(() => { try { return (window._gcHazGate.missing((window._crm.projects || []).find(p => p.id === 'E1')) || []).length; } catch (e) { return -1; } });
   await ep.page().selectOption('.gc-pmf-sheet [data-f="stage"]', 'Active');
   await tap(ep, '.gc-pmf-sheet [data-pmf-a="usave"]'); await sleep(1500);
