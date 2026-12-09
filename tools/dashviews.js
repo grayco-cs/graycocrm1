@@ -74,11 +74,12 @@ function invsAll(){
   try { if (W._gcCo && W._gcCo.filter() !== 'all') a = a.filter(function(i){ return W._gcCo.pass(i, 'inv'); }); } catch (e) {}
   return a;
 }
-function costPid(e){ var p = e && e.pid; if (p && typeof p === 'object' && p.job) return s(p.job.id); return p === '__overhead__' ? '' : s(p); }
-function costAmt(e){ var a = num(e.amt != null ? e.amt : e.amount); if (a < 0 && e.__reg && !/refund|credit|return|rebate/i.test(s(e.category) + ' ' + s(e.desc))) a = -a; return a; }
-function costOn(e){ return day(e.date) || day(e.recvDate); }
+function costPid(e){ var M = DM(); if (M && M.costPid) return M.costPid(e); var p = e && e.pid; if (p && typeof p === 'object' && p.job) return s(p.job.id); return p === '__overhead__' ? '' : s(p); }
+function costAmt(e){ var M = DM(); if (M && M.costAmt) return M.costAmt(e); var a = num(e.amt != null ? e.amt : e.amount); if (a < 0 && e.__reg && !/refund|credit|return|rebate/i.test(s(e.category) + ' ' + s(e.desc))) a = -a; return a; }
+function costOn(e){ var M = DM(); if (M && M.costOn) return M.costOn(e); return day(e.date) || day(e.recvDate) || today(); }
 function costRows(all){
-  var r = null; try { if (W._gcSpendRows) r = W._gcSpendRows(all ? {} : { jobsOnly: true }); } catch (e) {}
+  var r = null, M = DM();
+  try { if (!all && M && M.jobCostRows) r = M.jobCostRows(); else if (W._gcSpendRows) r = W._gcSpendRows(all ? {} : { jobsOnly: true }); } catch (e) {}
   if (!r) r = arr(crm().expenses).filter(function(e){ return e && (all || costPid(e)) && !/denied/i.test(s(e.status)); });
   return r;
 }

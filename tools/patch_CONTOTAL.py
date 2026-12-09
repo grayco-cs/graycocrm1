@@ -90,34 +90,109 @@ function coAmt(c){ return num(c.amt != null ? c.amt : c.amount); }
 function approvedCOs(ids){
   return changeOrders().filter(function(c){ return c && ids[String(c.pid)] && c.deleted !== true && !c._filed && low(c.status) === 'approved'; });
 }
-function invOn(i){ return day(i.date) || day(i.recvDate) || day(i.sentDate) || day(i.created); }
+/* ── THE YEAR RULES (owner 12/9: "just make it consistent") — one place for every screen:
+     Contracted = signed in the year (+ approved change orders by approval date) · Billed = invoice date ·
+     Collected = payment date · Job costs = receipt date · Backlog = signed open work not billed by the year end.
+   Invoices and costs follow Accounting's counting rules (window._gcAcctRules) when the page has them: the same invoices once, the
+   same receipts, the same once-counted costs. An undated row counts on today (as Accounting's ranges do). */
+function RU(){ var R = W._gcAcctRules; return R && typeof R.receipts === 'function' && typeof R.invoiceCounts === 'function' ? R : null; }
+function todayIso(){ var d = W.__GC_DV_TODAY__ ? null : new Date(); return W.__GC_DV_TODAY__ || (d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0')); }
+function invAmt(i){ return num(i.amt != null ? i.amt : i.amount); }
+function invOn(i){ var R = RU(); if (R) { var d = day(R.invDate(i)); if (d) return d; } return day(i.date) || day(i.recvDate) || day(i.sentDate) || day(i.created); }
 function gone(i){
   try { if (W._gcIsTombstoned && (W._gcIsTombstoned('invs', i.id) || W._gcIsTombstoned('invoices', i.id))) return true; } catch (e) {}
   try { if (W._gcIsFolded && W._gcIsFolded('invs', i.id)) return true; } catch (e) {}
   return false;
 }
+function invCounts(i){
+  if (!i) return false;
+  var R = RU(); if (R) return !!R.invoiceCounts(i);
+  if (!(i.type === 'client' || i.type === 'customer') || /^(draft|void|denied|cancell?ed)$/.test(low(i.status)) || i.needsReview === true || gone(i)) return false;
+  return invAmt(i) !== 0;
+}
+/* every counted client invoice once: the same id once, then the same identity (job | amount | day) once */
+function clientInvoices(invs){
+  var seen = {};
+  return arr(invs).filter(function(i){
+    if (!invCounts(i)) return false;
+    if (i.id) { if (seen[i.id]) return false; seen[i.id] = 1; }
+    var ck = 'c:' + (W._gcInvIdKey ? W._gcInvIdKey(i) : (String(i.pid || '') + '|' + invAmt(i).toFixed(2) + '|' + invOn(i)));
+    if (seen[ck]) return false; seen[ck] = 1; return true;
+  });
+}
+/* money received on one invoice, each payment on its own date (Accounting's receipts) */
+function paidOf(i){
+  var R = RU(), out;
+  if (R) out = arr(R.receipts(i)).map(function(x){ return { on: day(x.date) || invOn(i) || todayIso(), amount: num(x.amount) }; });
+  else {
+    var P = arr(i.payments);
+    if (P.length) out = P.map(function(q){ return { on: day(q.date) || day(q.paidDate) || day(i.paidDate) || invOn(i) || todayIso(), amount: num(q.amount != null ? q.amount : q.amt) }; });
+    else {
+      var a = invAmt(i), c = 0;
+      if (low(i.status) === 'paid' || i.paid === true) c = a;
+      else if (num(i.amountPaid) > 0) c = Math.min(num(i.amountPaid), a);
+      out = c ? [{ on: day(i.paidDate) || invOn(i) || todayIso(), amount: c }] : [];
+    }
+  }
+  return out.filter(function(q){ return Math.abs(q.amount) > 0.004; });
+}
+function inPeriod(d, year, month){ return d.slice(0, 4) === String(year) && (!month || +d.slice(5, 7) === +month); }
+function idsOf(jobs){ if (!jobs) return null; var m = {}; arr(jobs).forEach(function(p){ if (p && p.id) m[String(p.id)] = 1; }); return m; }
+function billed(invs, year, ids, month){
+  var t = 0, rows = [];
+  clientInvoices(invs).forEach(function(i){
+    if (ids && !ids[String(i.pid)]) return;
+    var d = invOn(i) || todayIso(); if (!inPeriod(d, year, month)) return;
+    t += invAmt(i); rows.push({ id: i.id, pid: i.pid, on: d, amount: invAmt(i) });
+  });
+  return { total: r2(t), rows: rows };
+}
+function collected(invs, year, ids, month){
+  var t = 0, rows = [];
+  clientInvoices(invs).forEach(function(i){
+    if (ids && !ids[String(i.pid)]) return;
+    paidOf(i).forEach(function(q){ if (inPeriod(q.on, year, month)) { t += q.amount; rows.push({ id: i.id, pid: i.pid, on: q.on, amount: q.amount }); } });
+  });
+  return { total: r2(t), rows: rows };
+}
+/* job costs on their receipt date: the once-counting cost engine (window._gcSpendRows), costs on jobs only */
+function costPid(e){ var p = e && e.pid; if (p && typeof p === 'object' && p.job) return String(p.job.id || ''); return p === '__overhead__' ? '' : String(p == null ? '' : p).trim(); }
+function costAmt(e){ var R = W._gcAcctRules; if (R && R.costAmount) return num(R.costAmount(e)); var a = num(e.amt != null ? e.amt : e.amount); if (a < 0 && e.__reg && !/refund|credit|return|rebate/i.test(String(e.category || '') + ' ' + String(e.desc || ''))) a = -a; return a; }
+function costOn(e){ var R = W._gcAcctRules; return day(R && R.costDate ? R.costDate(e) : (e.date || e.recvDate)) || todayIso(); }
+function jobCostRows(){
+  var r = null; try { if (W._gcSpendRows) r = W._gcSpendRows({ jobsOnly: true }); } catch (e) {}
+  if (!r) r = arr(W._crm && W._crm.expenses).filter(function(e){ return e && costPid(e) && !/denied/i.test(String(e.status || '')); });
+  return r;
+}
+function costs(year, ids, month){
+  var t = 0, rows = [];
+  jobCostRows().forEach(function(e){
+    var pid = costPid(e); if (!pid || (ids && !ids[pid])) return;
+    var d = costOn(e); if (year != null && !inPeriod(d, year, month)) return;
+    t += costAmt(e); rows.push({ e: e, pid: pid, on: d, amount: r2(costAmt(e)) });
+  });
+  return { total: r2(t), rows: rows };
+}
 function billedByJob(invs, ids, end){
-  var out = {}, seen = {};
-  arr(invs).forEach(function(i){
-    if (!i || i.type !== 'client' || !ids[String(i.pid)] || BILLED_OUT.test(low(i.status)) || i.needsReview === true) return;
-    if (i.id) { if (seen[i.id]) return; seen[i.id] = 1; }
-    if (gone(i)) return;
-    var d = invOn(i); if (d && d > end) return;
-    out[i.pid] = (out[i.pid] || 0) + num(i.amt != null ? i.amt : i.amount);
+  var out = {};
+  clientInvoices(invs).forEach(function(i){
+    if (!ids[String(i.pid)]) return;
+    var d = invOn(i) || todayIso(); if (d > end) return;
+    out[i.pid] = (out[i.pid] || 0) + invAmt(i);
   });
   return out;
 }
 function r2(x){ return Math.round(x * 100) / 100; }
 
 /* jobs: the jobs in view (company / person), NOT cut by year. year: the picked year. */
-function contracted(jobs, year){
-  var y = String(year), t = 0, ids = {}, rows = [];
+function contracted(jobs, year, month){
+  var t = 0, ids = {}, rows = [];
   arr(jobs).forEach(function(p){
     if (!counts(p)) return; ids[String(p.id)] = 1;
     var s = signedOn(p);
-    if (s.date.slice(0, 4) === y) { t += value(p); rows.push({ id: p.id, kind: 'contract', on: s.date, from: s.from, amount: value(p) }); }
+    if (s.date && inPeriod(s.date, year, month)) { t += value(p); rows.push({ id: p.id, kind: 'contract', on: s.date, from: s.from, amount: value(p) }); }
   });
-  approvedCOs(ids).forEach(function(c){ var d = coOn(c); if (d.slice(0, 4) === y) { t += coAmt(c); rows.push({ id: c.pid, kind: 'change order', on: d, amount: coAmt(c) }); } });
+  approvedCOs(ids).forEach(function(c){ var d = coOn(c); if (d && inPeriod(d, year, month)) { t += coAmt(c); rows.push({ id: c.pid, kind: 'change order', on: d, amount: coAmt(c) }); } });
   return { total: r2(t), rows: rows };
 }
 function backlog(jobs, year, invs){
@@ -129,46 +204,33 @@ function backlog(jobs, year, invs){
     ids[String(p.id)] = 1; open.push(p);
   });
   var cos = {}; approvedCOs(ids).forEach(function(c){ var d = coOn(c); if (d && d > end) return; cos[c.pid] = (cos[c.pid] || 0) + coAmt(c); });
-  var billed = billedByJob(invs, ids, end), t = 0, rows = [];
+  var bj = billedByJob(invs, ids, end), t = 0, rows = [];
   open.forEach(function(p){
-    var left = value(p) + (cos[p.id] || 0) - (billed[p.id] || 0);
-    if (left > 0.005) { t += left; rows.push({ id: p.id, contract: value(p), changeOrders: cos[p.id] || 0, billed: billed[p.id] || 0, left: r2(left) }); }
+    var left = value(p) + (cos[p.id] || 0) - (bj[p.id] || 0);
+    if (left > 0.005) { t += left; rows.push({ id: p.id, contract: value(p), changeOrders: cos[p.id] || 0, billed: bj[p.id] || 0, left: r2(left) }); }
   });
   return { total: r2(t), rows: rows };
 }
-/* cash in: payments received in the year. ids: the jobs in view (null = every invoice) */
-function paidOf(i){
-  var P = arr(i.payments).filter(function(q){ return q && num(q.amount != null ? q.amount : q.amt) !== 0; });
-  if (P.length) return P.map(function(q){ return { on: day(q.date) || day(q.at) || day(i.paidDate) || invOn(i), amount: num(q.amount != null ? q.amount : q.amt) }; });
-  var got = num(i.amountPaid);
-  if (got > 0) return [{ on: day(i.paidDate) || invOn(i), amount: got }];
-  if (low(i.status) === 'paid' || i.paid === true) return [{ on: day(i.paidDate) || invOn(i), amount: num(i.amt != null ? i.amt : i.amount) }];
-  return [];
-}
-function collected(invs, year, ids){
-  var y = String(year), t = 0, seen = {}, rows = [];
-  arr(invs).forEach(function(i){
-    if (!i || i.type !== 'client' || /^(draft|void|denied|cancell?ed)$/.test(low(i.status)) || i.needsReview === true) return;
-    if (ids && !ids[String(i.pid)]) return;
-    if (i.id) { if (seen[i.id]) return; seen[i.id] = 1; }
-    if (gone(i)) return;
-    paidOf(i).forEach(function(q){ if (q.on.slice(0, 4) === y) { t += q.amount; rows.push({ id: i.id, pid: i.pid, on: q.on, amount: q.amount }); } });
-  });
-  return { total: r2(t), rows: rows };
-}
-function idsOf(jobs){ if (!jobs) return null; var m = {}; arr(jobs).forEach(function(p){ if (p && p.id) m[String(p.id)] = 1; }); return m; }
-W._gcDashMoney = {
-  collected: function(invs, year, jobs){ try { return collected(invs, year, idsOf(jobs)).total; } catch (e) { return 0; } },
-  contracted: function(jobs, year){ try { return contracted(jobs, year).total; } catch (e) { return 0; } },
-  backlog: function(jobs, year, invs){ try { return backlog(jobs, year, invs).total; } catch (e) { return 0; } },
-  why: function(jobs, year, invs, all){ return { collected: collected(invs, year, all ? null : idsOf(jobs)), contracted: contracted(jobs, year), backlog: backlog(jobs, year, invs) }; },
-  signedOn: signedOn, invOn: invOn, paidOf: paidOf, num: num, day: day, counts: counts, value: value, finishedBy: finishedBy,
-  clientInvoices: function(invs){ var seen = {}; return arr(invs).filter(function(i){
-    if (!i || i.type !== 'client' || /^(draft|void|denied|cancell?ed)$/.test(low(i.status)) || i.needsReview === true) return false;
-    if (i.id) { if (seen[i.id]) return false; seen[i.id] = 1; } return !gone(i); }); },
-  collectedRows: function(invs, year, jobs){ return collected(invs, year, idsOf(jobs)).rows; },
-  contractedRows: function(jobs, year){ return contracted(jobs, year).rows; },
-  backlogRows: function(jobs, year, invs){ return backlog(jobs, year, invs).rows; },
+function invList(invs){ if (invs) return invs; var c = W._crm || {}; return arr(c.invoices).length ? c.invoices : arr(c.invs); }
+function safe(f, d){ try { return f(); } catch (e) { try { console.warn('[GC] year rules', e); } catch (x) {} return d; } }
+W._gcYearMoney = W._gcDashMoney = {
+  /* totals — invs: an invoice list (null = the CRM's), jobs: the jobs in view (null = every job), month 1-12 (optional) */
+  contracted: function(jobs, year, month){ return safe(function(){ return contracted(jobs, year, month).total; }, 0); },
+  billed: function(invs, year, jobs, month){ return safe(function(){ return billed(invList(invs), year, idsOf(jobs), month).total; }, 0); },
+  collected: function(invs, year, jobs, month){ return safe(function(){ return collected(invList(invs), year, idsOf(jobs), month).total; }, 0); },
+  costs: function(year, jobs, month){ return safe(function(){ return costs(year, idsOf(jobs), month).total; }, 0); },
+  backlog: function(jobs, year, invs){ return safe(function(){ return backlog(jobs, year, invList(invs)).total; }, 0); },
+  collectedByYear: function(invs){ var o = {}; safe(function(){ clientInvoices(invList(invs)).forEach(function(i){ paidOf(i).forEach(function(q){ var y = q.on.slice(0, 4); o[y] = r2((o[y] || 0) + q.amount); }); }); }); return o; },
+  /* the rows behind each number */
+  contractedRows: function(jobs, year, month){ return contracted(jobs, year, month).rows; },
+  billedRows: function(invs, year, jobs, month){ return billed(invList(invs), year, idsOf(jobs), month).rows; },
+  collectedRows: function(invs, year, jobs, month){ return collected(invList(invs), year, idsOf(jobs), month).rows; },
+  costRows: function(year, jobs, month){ return costs(year, idsOf(jobs), month).rows; },
+  backlogRows: function(jobs, year, invs){ return backlog(jobs, year, invList(invs)).rows; },
+  why: function(jobs, year, invs, all){ invs = invList(invs); var ids = all ? null : idsOf(jobs); return { contracted: contracted(jobs, year), billed: billed(invs, year, ids), collected: collected(invs, year, ids), costs: costs(year, ids), backlog: backlog(jobs, year, invs) }; },
+  /* the pieces */
+  signedOn: signedOn, invOn: invOn, paidOf: paidOf, num: num, day: day, counts: counts, value: value, finishedBy: finishedBy, clientInvoices: clientInvoices,
+  costPid: costPid, costAmt: costAmt, costOn: costOn, jobCostRows: jobCostRows,
   approvedCOs: function(jobs){ return approvedCOs(idsOf(jobs) || {}); }, coOn: coOn, coAmt: coAmt
 };
 })();
@@ -190,9 +252,13 @@ rep('{l:"Contracted",v:ue(_contracted)},',
 rep('var _d=String(N.recvDate||N.date||"");if(_d&&parseInt(_d.slice(0,4),10)!==_yr)return;if(!y&&',
     'var _d=String(N.date||N.recvDate||"");' + MARK + 'if(_d&&parseInt(_d.slice(0,4),10)!==_yr)return;if(!y&&')
 
+# 4b. Billed tile: the shared rule (invoice date, Accounting's counting) — the old sum stays as the fallback
+rep('We=(function(){/* 33.129 (audit): Revenue is what has been BILLED',
+    'We=window._gcYearMoney?window._gcYearMoney.billed(_cBa,_yr,y?null:_allMyJobs)' + MARK + ':(function(){/* 33.129 (audit): Revenue is what has been BILLED')
+
 # 5. Collected (cash in) — the headline income; profit from cash in
 rep('return _s;})(),B=_cEa.filter(',
-    'return _s;})(),_cash=window._gcDashMoney?window._gcDashMoney.collected(_cBa,_yr,y?null:_allMyJobs):We,B=_cEa.filter(')
+    'return _s;})(),_cash=window._gcYearMoney?window._gcYearMoney.collected(_cBa,_yr,y?null:_allMyJobs):We,B=_cEa.filter(')
 rep('{l:"Revenue (billed)",v:ue(We)},',
     '{l:"Collected (cash in)",v:ue(_cash)},{l:"Billed (invoices sent)",v:ue(We)},')
 rep('{l:"Gross Profit",v:ue(We-U),c:We-U>=0?u.grn:u.red},{l:"Gross Margin",v:(We>0?(Math.round((We-U)/We*1000)/10)+"%":"—"),c:We-U>=0?u.grn:u.red}',
