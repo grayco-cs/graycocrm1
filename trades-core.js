@@ -40,40 +40,49 @@ function split(v){
   return out;
 }
 
-/* ── the master list ── */
+/* ── the master list ──
+   patch SITETRADES (owner 12/9: "Shouldn't site work, civil, dirt work etc. be on here, not just landscaping — clearing trees etc."):
+   the commercial / site trades added and the list regrouped into SIX groups so the chips are not one long wall:
+   Site & civil · Structure · Exterior · Interior · MEP · Specialty & restoration (+ the supplier section).
+   New labels never carry a comma or a slash (a job's trades are saved as "A, B" and old readers split on , ; /).
+   Old trade ids stay readable: RETIRED below (Excavating + Grading → Sitework & earthwork; Storm drain + Sewer & utilities → Civil & underground utilities). */
 const GROUPS = [
-  { id: 'site', en: 'Site work', es: 'Obra exterior y terreno', trades: [
-    ['excavating', 'Excavating', 'Excavación'], ['grading', 'Grading', 'Nivelación de terreno'], ['erosion', 'Erosion control', 'Control de erosión'],
-    ['storm', 'Storm drain', 'Drenaje pluvial'], ['sewer', 'Sewer & utilities', 'Alcantarillado y servicios'], ['landscaping', 'Landscaping', 'Jardinería'],
-    ['fencing', 'Fencing & decks', 'Cercas y terrazas'] ] },
-  { id: 'concrete', en: 'Concrete & masonry', es: 'Concreto y albañilería', trades: [
-    ['concrete', 'Concrete', 'Concreto'], ['masonry', 'Masonry (CMU / brick)', 'Albañilería (block / ladrillo)'] ] },
+  { id: 'site', en: 'Site & civil', es: 'Terreno y obra civil', trades: [
+    ['clearing', 'Clearing & tree removal', 'Desmonte y remoción de árboles'], ['sitework', 'Sitework & earthwork', 'Movimiento de tierras (excavación y nivelación)'],
+    ['erosion', 'Erosion control', 'Control de erosión'], ['civil', 'Civil & underground utilities', 'Obra civil y servicios subterráneos (agua, drenaje, pluvial)'],
+    ['paving', 'Paving & asphalt', 'Pavimentación y asfalto'], ['fencing', 'Fencing & decks', 'Cercas y terrazas'], ['landscaping', 'Landscaping', 'Jardinería'],
+    ['demolition', 'Demolition', 'Demolición'] ] },
   { id: 'structure', en: 'Structure', es: 'Estructura', trades: [
+    ['concrete', 'Concrete', 'Concreto'], ['masonry', 'Masonry (CMU / brick)', 'Albañilería (block / ladrillo)'],
+    ['steel', 'Structural steel & misc. metals', 'Acero estructural y metales misceláneos'],
     ['framing', 'Framing (wood)', 'Armazón de madera'], ['metal-framing', 'Metal framing', 'Estructura metálica'], ['trusses', 'Wood trusses', 'Armaduras de madera'] ] },
-  { id: 'roofing', en: 'Roofing', es: 'Techos', trades: [
-    ['shingle', 'Shingle roofing', 'Techos de teja asfáltica'], ['tpo', 'TPO roofing', 'Techos TPO'], ['epdm', 'EPDM roofing', 'Techos EPDM'],
-    ['metal-roof', 'Metal roofing', 'Techos de metal'], ['gutters', 'Gutters', 'Canaletas'] ] },
   { id: 'exterior', en: 'Exterior', es: 'Exterior', trades: [
+    ['shingle', 'Shingle roofing', 'Techos de teja asfáltica'], ['tpo', 'TPO roofing', 'Techos TPO'], ['epdm', 'EPDM roofing', 'Techos EPDM'],
+    ['metal-roof', 'Metal roofing', 'Techos de metal'], ['gutters', 'Gutters', 'Canaletas'],
     ['vinyl-siding', 'Vinyl siding', 'Revestimiento de vinilo'], ['fiber-cement', 'Fiber cement siding', 'Revestimiento de fibrocemento'],
-    ['lp-smartside', 'LP SmartSide siding', 'Revestimiento LP SmartSide'], ['windows-doors', 'Windows & doors', 'Ventanas y puertas'] ] },
-  { id: 'waterproofing', en: 'Waterproofing & sealants', es: 'Impermeabilización y selladores', trades: [
+    ['lp-smartside', 'LP SmartSide siding', 'Revestimiento LP SmartSide'], ['windows-doors', 'Windows & doors', 'Ventanas y puertas'],
+    ['glass', 'Glass & storefronts', 'Vidrio y fachadas comerciales'],
     ['below-grade', 'Below-grade waterproofing', 'Impermeabilización bajo nivel'], ['air-barrier', 'Air barriers', 'Barreras de aire'],
     ['sealants', 'Caulking & sealants', 'Calafateo y selladores'], ['traffic-coating', 'Traffic coatings', 'Recubrimientos para tráfico'],
     ['cementitious', 'Cementitious waterproofing', 'Impermeabilización cementosa'] ] },
-  { id: 'mep', en: 'MEP', es: 'MEP (instalaciones)', trades: [
-    ['electrical', 'Electrical', 'Electricidad'], ['plumbing', 'Plumbing', 'Plomería'], ['hvac', 'HVAC', 'HVAC (climatización)'] ] },
   { id: 'interior', en: 'Interior', es: 'Interiores', trades: [
     ['insulation', 'Insulation', 'Aislamiento'], ['drywall', 'Drywall', 'Tablaroca'], ['ceilings', 'Acoustic ceilings', 'Plafones acústicos'],
     ['paint', 'Paint', 'Pintura'], ['flooring', 'Flooring', 'Pisos'], ['epoxy', 'Epoxy floors', 'Pisos epóxicos'], ['tile', 'Tile', 'Azulejo'],
-    ['cabinets', 'Cabinets', 'Gabinetes'] ] },
-  { id: 'restoration', en: 'Restoration', es: 'Restauración', trades: [
+    ['cabinets', 'Cabinets', 'Gabinetes'], ['millwork', 'Finish carpentry & millwork', 'Carpintería de acabados y ebanistería'],
+    ['doors-hardware', 'Doors & hardware', 'Puertas y herrajes'] ] },
+  { id: 'mep', en: 'MEP', es: 'MEP (instalaciones)', trades: [
+    ['electrical', 'Electrical', 'Electricidad'], ['plumbing', 'Plumbing', 'Plomería'], ['hvac', 'HVAC', 'HVAC (climatización)'],
+    ['fire-protection', 'Fire protection', 'Protección contra incendios'], ['low-voltage', 'Low voltage & data', 'Bajo voltaje y datos'],
+    ['elevators', 'Elevators', 'Elevadores'] ] },
+  { id: 'specialty', en: 'Specialty & restoration', es: 'Especialidades y restauración', trades: [
+    ['specialties', 'Specialties (toilet accessories & signage)', 'Especialidades (accesorios de baño y señalización)'],
     ['mitigation', 'Mitigation', 'Mitigación'], ['abatement', 'Abatement', 'Remoción de materiales peligrosos'], ['cleaning', 'Cleaning', 'Limpieza'],
-    ['demolition', 'Demolition', 'Demolición'] ] },
-  { id: 'labor', en: 'General labor', es: 'Mano de obra general', trades: [
-    ['general-labor', 'General labor & maintenance', 'Mano de obra general y mantenimiento'] ] },
-  { id: 'engineering', en: 'Engineering', es: 'Ingeniería', trades: [
-    ['engineering', 'Engineering', 'Ingeniería'] ] }
+    ['general-labor', 'General labor & maintenance', 'Mano de obra general y mantenimiento'], ['engineering', 'Engineering', 'Ingeniería'] ] }
 ];
+/* patch SITETRADES: trade ids that were folded into another one (a vocab mapping or a saved id still reads) */
+const RETIRED = { excavating: 'sitework', grading: 'sitework', storm: 'civil', sewer: 'civil' };
+/* patch SITETRADES: group ids from before the regrouping (a trade the office added keeps its place) */
+const GROUP_ALIAS = { concrete: 'structure', roofing: 'exterior', waterproofing: 'exterior', restoration: 'specialty', labor: 'specialty', engineering: 'specialty' };
 const SUPPLY = { id: 'supply', en: 'Suppliers — what you sell', es: 'Proveedores — lo que vende', supply: true, trades: [
   ['sup-lumber', 'Lumber & building materials', 'Madera y materiales de construcción'], ['sup-roofing', 'Roofing materials', 'Materiales para techos'],
   ['sup-cabinets', 'Cabinets & countertops', 'Gabinetes y encimeras'], ['sup-windows', 'Windows & doors (supply)', 'Ventanas y puertas (suministro)'],
@@ -85,20 +94,33 @@ const SUPPLY = { id: 'supply', en: 'Suppliers — what you sell', es: 'Proveedor
 
 /* ── what people typed before → master trade(s). A string = one trade; an array = several; { ids, review, note } = check this one ── */
 const ALIASES = {
-  /* site work */
-  'excavating': 'excavating', 'excavation': 'excavating', 'excavator': 'excavating', 'earthwork': 'excavating', 'dirt work': 'excavating',
-  'site work': ['excavating', 'grading'], 'sitework': ['excavating', 'grading'], 'site prep': ['excavating', 'grading'],
-  'grading': 'grading', 'erosion control': 'erosion', 'erosion': 'erosion', 'silt fence': 'erosion', 'swppp': 'erosion',
-  'storm drain': 'storm', 'storm drainage': 'storm', 'storm sewer': 'storm', 'drainage': 'storm',
-  'sewer': 'sewer', 'utilities': 'sewer', 'sewer and utilities': 'sewer', 'water and sewer': 'sewer', 'underground utilities': 'sewer',
-  'landscaping': 'landscaping', 'landscape': 'landscaping', 'lawn care': 'landscaping', 'irrigation': 'landscaping',
-  'fencing': 'fencing', 'fence': 'fencing', 'fences': 'fencing', 'decks': 'fencing', 'deck': 'fencing', 'decking': 'fencing', 'fencing and decks': 'fencing',
+  /* site & civil (patch SITETRADES: dirt work, clearing, civil, paving) */
+  'sitework': 'sitework', 'site work': 'sitework', 'site prep': 'sitework', 'site preparation': 'sitework', 'site development': 'sitework', 'sitework and earthwork': 'sitework',
+  'excavating': 'sitework', 'excavation': 'sitework', 'excavator': 'sitework', 'excavating and grading': 'sitework', 'grading and excavation': 'sitework', 'excavation and grading': 'sitework',
+  'earthwork': 'sitework', 'earth work': 'sitework', 'earthmoving': 'sitework', 'earth moving': 'sitework', 'dirt work': 'sitework', 'dirtwork': 'sitework', 'dirt': 'sitework', 'fill dirt': 'sitework',
+  'grading': 'sitework', 'fine grading': 'sitework', 'mass grading': 'sitework', 'trenching': 'sitework', 'backfill': 'sitework', 'skid steer': 'sitework', 'bobcat': 'sitework', 'dozer': 'sitework', 'pad prep': 'sitework', 'building pads': 'sitework',
+  'clearing': 'clearing', 'land clearing': 'clearing', 'lot clearing': 'clearing', 'site clearing': 'clearing', 'clearing and grubbing': 'clearing', 'grubbing': 'clearing', 'brush clearing': 'clearing', 'forestry mulching': 'clearing',
+  'tree removal': 'clearing', 'tree service': 'clearing', 'tree services': 'clearing', 'tree trimming': 'clearing', 'tree work': 'clearing', 'tree': 'clearing', 'trees': 'clearing', 'tree care': 'clearing', 'arborist': 'clearing',
+  'stump grinding': 'clearing', 'stump removal': 'clearing', 'clearing and tree removal': 'clearing',
+  'erosion control': 'erosion', 'erosion': 'erosion', 'silt fence': 'erosion', 'swppp': 'erosion', 'stormwater': 'erosion', 'hydroseeding': 'erosion',
+  'civil': 'civil', 'civil work': 'civil', 'civil construction': 'civil', 'civil site work': ['civil', 'sitework'], 'civil sitework': ['civil', 'sitework'], 'civil and underground utilities': 'civil',
+  'storm drain': 'civil', 'storm drainage': 'civil', 'storm sewer': 'civil', 'storm pipe': 'civil', 'drainage': 'civil',
+  'sewer': 'civil', 'sanitary sewer': 'civil', 'utilities': 'civil', 'sewer and utilities': 'civil', 'water and sewer': 'civil', 'underground utilities': 'civil', 'site utilities': 'civil', 'underground': 'civil',
+  'water line': 'civil', 'water lines': 'civil', 'waterline': 'civil', 'water main': 'civil', 'utility contractor': 'civil', 'pipe laying': 'civil',
+  'paving': 'paving', 'asphalt': 'paving', 'asphalt paving': 'paving', 'paving and asphalt': 'paving', 'blacktop': 'paving', 'sealcoating': 'paving', 'seal coating': 'paving', 'striping': 'paving',
+  'parking lot': 'paving', 'parking lots': 'paving', 'parking lot striping': 'paving', 'pavement marking': 'paving', 'pavement markings': 'paving', 'milling': 'paving',
+  'landscaping': 'landscaping', 'landscape': 'landscaping', 'lawn care': 'landscaping', 'irrigation': 'landscaping', 'sod': 'landscaping',
+  'fencing': 'fencing', 'fence': 'fencing', 'fences': 'fencing', 'decks': 'fencing', 'deck': 'fencing', 'decking': 'fencing', 'fencing and decks': 'fencing', 'chain link': 'fencing', 'chain link fence': 'fencing', 'fencing and gates': 'fencing', 'gates': 'fencing',
   /* concrete & masonry */
   'concrete': 'concrete', 'flatwork': 'concrete', 'concrete flatwork': 'concrete', 'foundations': 'concrete', 'cement': 'concrete',
   'masonry': 'masonry', 'cmu': 'masonry', 'block': 'masonry', 'brick': 'masonry', 'stone': 'masonry', 'masonry cmu brick': 'masonry', 'brick and block': 'masonry',
   'concrete and masonry': ['concrete', 'masonry'],
   /* structure */
-  'framing': 'framing', 'wood': 'framing', 'wood framing': 'framing', 'framing wood': 'framing', 'rough carpentry': 'framing', 'carpentry': 'framing', 'framer': 'framing',
+  'framing': 'framing', 'wood': 'framing', 'wood framing': 'framing', 'framing wood': 'framing', 'rough carpentry': 'framing', 'framer': 'framing',
+  'carpentry': ['framing', 'millwork'], 'carpenter': ['framing', 'millwork'], 'carpenters': ['framing', 'millwork'],
+  'structural steel': 'steel', 'steel': 'steel', 'misc metals': 'steel', 'misc. metals': 'steel', 'miscellaneous metals': 'steel', 'misc steel': 'steel', 'structural steel and misc metals': 'steel',
+  'steel erection': 'steel', 'steel fabrication': 'steel', 'metal fabrication': 'steel', 'welding': 'steel', 'welder': 'steel', 'ironwork': 'steel', 'iron work': 'steel', 'ironworkers': 'steel',
+  'ornamental iron': 'steel', 'railings': 'steel', 'handrails': 'steel', 'stairs and railings': 'steel', 'bollards': 'steel',
   'metal framing': 'metal-framing', 'metal studs': 'metal-framing', 'metal stud framing': 'metal-framing', 'light gauge framing': 'metal-framing',
   'trusses': 'trusses', 'wood trusses': 'trusses', 'truss': 'trusses',
   /* roofing */
@@ -113,7 +135,8 @@ const ALIASES = {
   'siding': { ids: ['vinyl-siding'], review: true, note: 'a plain "Siding" — vinyl assumed' },
   'vinyl siding': 'vinyl-siding', 'siding vinyl': 'vinyl-siding', 'fiber cement': 'fiber-cement', 'fiber cement siding': 'fiber-cement', 'hardie': 'fiber-cement', 'hardie board': 'fiber-cement', 'hardieplank': 'fiber-cement',
   'lp smartside': 'lp-smartside', 'smartside': 'lp-smartside', 'lp siding': 'lp-smartside',
-  'windows and doors': 'windows-doors', 'windows': 'windows-doors', 'window': 'windows-doors', 'doors': 'windows-doors', 'door': 'windows-doors', 'storefront': 'windows-doors', 'glazing': 'windows-doors',
+  'windows and doors': 'windows-doors', 'windows': 'windows-doors', 'window': 'windows-doors', 'doors': 'windows-doors', 'door': 'windows-doors', 'storefront': ['glass', 'windows-doors'], 'glazing': ['glass', 'windows-doors'],
+  'glass': 'glass', 'glass and storefronts': 'glass', 'storefronts': ['glass', 'windows-doors'], 'glass and glazing': ['glass', 'windows-doors'], 'curtain wall': 'glass', 'curtainwall': 'glass', 'commercial glass': 'glass', 'mirrors': 'glass',
   /* waterproofing & sealants */
   'waterproofing': { ids: ['below-grade'], review: true, note: 'a plain "Waterproofing" — below grade assumed' },
   'all waterproofing below grade': 'below-grade', 'all waterproofing below grade waterproofing': 'below-grade', 'below grade waterproofing': 'below-grade', 'below grade': 'below-grade', 'foundation waterproofing': 'below-grade',
@@ -122,7 +145,11 @@ const ALIASES = {
   'traffic coating': 'traffic-coating', 'traffic coatings': 'traffic-coating', 'deck coating': 'traffic-coating', 'deck coatings': 'traffic-coating',
   'cementitious waterproofing': 'cementitious', 'cementitious': 'cementitious', 'cementious wa': 'cementitious', 'cementious waterproofing': 'cementitious', 'cementious': 'cementitious',
   /* MEP */
-  'electrical': 'electrical', 'electric': 'electrical', 'electrician': 'electrical', 'low voltage': 'electrical',
+  'electrical': 'electrical', 'electric': 'electrical', 'electrician': 'electrical', 'low voltage': ['low-voltage', 'electrical'],
+  'low voltage and data': 'low-voltage', 'data': 'low-voltage', 'data cabling': 'low-voltage', 'structured cabling': 'low-voltage', 'cabling': 'low-voltage', 'security systems': 'low-voltage', 'access control': 'low-voltage',
+  'cctv': 'low-voltage', 'cameras': 'low-voltage', 'audio visual': 'low-voltage', 'av': 'low-voltage', 'telecom': 'low-voltage', 'fiber optic': 'low-voltage',
+  'fire protection': 'fire-protection', 'fire sprinklers': 'fire-protection', 'fire sprinkler': 'fire-protection', 'fire suppression': 'fire-protection', 'fire alarm': ['fire-protection', 'low-voltage'], 'sprinkler fitters': 'fire-protection',
+  'elevator': 'elevators', 'elevators': 'elevators', 'elevator installation': 'elevators', 'conveying': 'elevators', 'escalators': 'elevators', 'wheelchair lifts': 'elevators',
   'plumbing': 'plumbing', 'plumber': 'plumbing',
   'hvac': 'hvac', 'mechanical': 'hvac', 'heating and air': 'hvac', 'heat and air': 'hvac', 'ac': 'hvac', 'ductwork': 'hvac',
   /* interior */
@@ -132,7 +159,12 @@ const ALIASES = {
   'flooring': 'flooring', 'floors': 'flooring', 'floor': 'flooring', 'carpet': 'flooring', 'lvp': 'flooring', 'lvt': 'flooring', 'hardwood': 'flooring', 'vinyl flooring': 'flooring',
   'epoxy': 'epoxy', 'epoxy floors': 'epoxy', 'epoxy flooring': 'epoxy', 'epoxy floor': 'epoxy',
   'tile': 'tile', 'tiles': 'tile', 'ceramic tile': 'tile',
-  'cabinets': 'cabinets', 'cabinet': 'cabinets', 'millwork': 'cabinets', 'casework': 'cabinets', 'countertops': 'cabinets', 'cabinets and countertops': 'cabinets', 'finish carpentry': 'cabinets',
+  'cabinets': 'cabinets', 'cabinet': 'cabinets', 'casework': 'cabinets', 'countertops': 'cabinets', 'cabinets and countertops': 'cabinets',
+  'millwork': ['millwork', 'cabinets'], 'finish carpentry': ['millwork', 'cabinets'], 'trim carpentry': 'millwork', 'architectural millwork': 'millwork', 'finish carpentry and millwork': 'millwork', 'trim work': 'millwork',
+  'doors and hardware': 'doors-hardware', 'door hardware': 'doors-hardware', 'hollow metal': 'doors-hardware', 'hollow metal doors': 'doors-hardware', 'doors frames and hardware': 'doors-hardware',
+  'commercial doors': 'doors-hardware', 'overhead doors': 'doors-hardware', 'hardware': 'doors-hardware',
+  'specialties': 'specialties', 'specialty items': 'specialties', 'toilet accessories': 'specialties', 'toilet partitions': 'specialties', 'bathroom accessories': 'specialties', 'restroom accessories': 'specialties',
+  'signage': 'specialties', 'signs': 'specialties', 'lockers': 'specialties', 'division 10': 'specialties', 'div 10': 'specialties', 'fire extinguishers': 'specialties',
   /* restoration */
   'mitigation': 'mitigation', 'water mitigation': 'mitigation', 'mold remediation': 'mitigation', 'water damage': 'mitigation', 'restoration': 'mitigation',
   'abatement': 'abatement', 'asbestos abatement': 'abatement', 'asbestos': 'abatement', 'lead abatement': 'abatement',
@@ -202,7 +234,7 @@ const AREA_ALIASES = { 'mid south': 'memphis-metro', 'midsouth': 'memphis-metro'
   'north ms': 'north-ms', 'n ms': 'north-ms', 'east ar': 'east-ar', 'ne arkansas': 'east-ar', 'northeast arkansas': 'east-ar', 'marshall': 'marshall-ms',
   'nationwide': '*', 'anywhere': '*', 'all': '*', 'statewide': '*' };
 /* the old typo rules (TRADESPELL) — a typo still finds its trade */
-const TYPOS = [['cocnrete', 'concrete'], ['concret', 'concrete'], ['conrete', 'concrete'], ['masonary', 'masonry'], ['masonery', 'masonry'], ['drywal', 'drywall'], ['roffing', 'roofing'],
+const TYPOS = [['excavtion', 'excavation'], ['excivation', 'excavation'], ['asphault', 'asphalt'], ['ashpalt', 'asphalt'], ['elevater', 'elevator'], ['sprinker', 'sprinkler'], ['cocnrete', 'concrete'], ['concret', 'concrete'], ['conrete', 'concrete'], ['masonary', 'masonry'], ['masonery', 'masonry'], ['drywal', 'drywall'], ['roffing', 'roofing'],
   ['plumming', 'plumbing'], ['electical', 'electrical'], ['carpentary', 'carpentry'], ['paintng', 'painting'], ['flooing', 'flooring'], ['seleants', 'sealants'], ['cementious', 'cementitious']];
 
 /* ── lookups ── */
@@ -211,8 +243,11 @@ GROUPS.concat([SUPPLY]).forEach(g => g.trades.forEach(t => { const r = { id: t[0
 function vocabOf(v){ v = v && typeof v === 'object' ? v : {};
   return { added: arr(v.added).filter(x => x && s(x.id) && s(x.en)), aliases: v.aliases && typeof v.aliases === 'object' ? v.aliases : {}, ignored: v.ignored && typeof v.ignored === 'object' ? v.ignored : {},
     services: arr(v.services).map(s).filter(Boolean), areas: arr(v.areas).map(s).filter(Boolean), serviceAliases: v.serviceAliases || {}, areaAliases: v.areaAliases || {} }; }
-function byId(id, vocab){ if (BY[id]) return BY[id]; const a = vocabOf(vocab).added.filter(x => s(x.id) === s(id))[0]; return a ? { id: s(a.id), en: s(a.en), es: s(a.es) || s(a.en), group: s(a.group) || 'added', added: true } : null; }
+function byId(id, vocab){ if (BY[id]) return BY[id]; if (RETIRED[id]) return BY[RETIRED[id]];   /* patch SITETRADES */
+  const a = vocabOf(vocab).added.filter(x => s(x.id) === s(id))[0]; return a ? { id: s(a.id), en: s(a.en), es: s(a.es) || s(a.en), group: s(a.group) || 'added', added: true } : null; }
 const LABEL = {}; TRADES.forEach(t => { LABEL[norm(t.en)] = t.id; LABEL[norm(t.es)] = t.id; });
+/* patch SITETRADES: a name whose "&" was stripped on the way ("sitework earthwork" — the server's old word list drops it) still finds its trade */
+TRADES.forEach(t => [t.en, t.es].forEach(n => { const k = norm(n).replace(/\b(and|y)\b/g, ' ').replace(/\s+/g, ' ').trim(); if (k && !LABEL[k]) LABEL[k] = t.id; }));
 function idsOf(x){ if (!x) return null; if (typeof x === 'string') return { ids: [x] }; if (Array.isArray(x)) return { ids: x.slice() }; return { ids: arr(x.ids).slice(), review: !!x.review, note: s(x.note) }; }
 function look(k, V){
   if (!k) return null;
@@ -223,6 +258,7 @@ function look(k, V){
   if (NON_TRADES[k]) { const n = NON_TRADES[k]; return { ids: arr(n.ids).slice(), services: arr(n.services).slice(), areas: arr(n.areas).slice(), review: !!n.review, note: s(n.note), status: 'nontrade' }; }
   return null;
 }
+function uniq(a){ return a.filter((x, i) => a.indexOf(x) === i); }
 function fixTypos(k){ let v = ' ' + k + ' '; TYPOS.forEach(p => { v = v.split(' ' + p[0] + ' ').join(' ' + p[1] + ' '); }); return v.trim(); }
 function canonOne(v, vocab){
   const V = vocabOf(vocab), typed = s(v), k = norm(typed);
@@ -233,7 +269,7 @@ function canonOne(v, vocab){
   [k, fixTypos(k)].forEach(x => { if (/s$/.test(x)) tries.push(x.replace(/s$/, '')); else tries.push(x + 's'); });
   tries.push(k.replace(/^(all|commercial|residential|interior|exterior|new|general)\s+/, ''));
   tries.push(k.replace(/\s+(work|works|services?|contractors?|contracting|company|installation|installs?|repairs?|sub|subs)$/, ''));
-  for (const t of tries) { const r = look(t, V); if (r) return Object.assign(base, { services: [], areas: [] }, r, { ids: arr(r.ids).filter(id => byId(id, V)), typed: typed, norm: k }); }
+  for (const t of tries) { const r = look(t, V); if (r) return Object.assign(base, { services: [], areas: [] }, r, { ids: uniq(arr(r.ids).map(id => RETIRED[id] || id).filter(id => byId(id, V))), typed: typed, norm: k }); }   /* patch SITETRADES: a retired id reads as its new trade */
   return base;
 }
 function canon(list, vocab){
@@ -249,7 +285,7 @@ function es(name, vocab){ const c = canonOne(name, vocab); return c.ids.length &
 function groups(vocab, kind){
   const V = vocabOf(vocab), G = GROUPS.map(g => ({ id: g.id, en: g.en, es: g.es, supply: false, trades: g.trades.map(t => ({ id: t[0], en: t[1], es: t[2] })) }));
   const more = { id: 'added', en: 'More trades', es: 'Más oficios', supply: false, trades: [] };
-  V.added.forEach(a => { const g = G.filter(x => x.id === s(a.group))[0] || (s(a.group) === 'supply' ? null : more); const t = { id: s(a.id), en: s(a.en), es: s(a.es) || s(a.en) };
+  V.added.forEach(a => { const gid = GROUP_ALIAS[s(a.group)] || s(a.group); const g = G.filter(x => x.id === gid)[0] || (s(a.group) === 'supply' ? null : more); const t = { id: s(a.id), en: s(a.en), es: s(a.es) || s(a.en) };
     if (g) g.trades.push(t); else if (s(a.group) === 'supply') (more.sup = more.sup || []).push(t); });
   const sup = { id: SUPPLY.id, en: SUPPLY.en, es: SUPPLY.es, supply: true, trades: SUPPLY.trades.map(t => ({ id: t[0], en: t[1], es: t[2] })).concat(more.sup || []) };
   const list = G.concat(more.trades.length ? [{ id: more.id, en: more.en, es: more.es, supply: false, trades: more.trades }] : []);
@@ -331,7 +367,7 @@ function reportRows(){
   Object.keys(NON_TRADES).forEach(k => { const n = NON_TRADES[k]; rows.push({ typed: k, to: arr(n.ids).map(id => BY[id].en), services: arr(n.services), areas: arr(n.areas), where: 'not a trade', unsure: !!n.review, note: s(n.note) }); });
   return rows;
 }
-const API = { GROUPS, SUPPLY, ALIASES, NON_TRADES, SERVICES, AREAS, AREA_GROUPS, AREA_ALIASES, AREA_LIST, areaById, areaLabel, areaCanon, areaGroups, profileAreas, hasArea, jobPlace, areaFit, TRADES, norm, split, canonOne, canon, label, es, groups, chips, same, areaCheck, serviceCheck, reportRows, byId, vocabOf };
+const API = { GROUPS, SUPPLY, RETIRED, GROUP_ALIAS, ALIASES, NON_TRADES, SERVICES, AREAS, AREA_GROUPS, AREA_ALIASES, AREA_LIST, areaById, areaLabel, areaCanon, areaGroups, profileAreas, hasArea, jobPlace, areaFit, TRADES, norm, split, canonOne, canon, label, es, groups, chips, same, areaCheck, serviceCheck, reportRows, byId, vocabOf };
 if (typeof module !== 'undefined' && module.exports) module.exports = API;
 if (root) root._gcTrades = API;
 })(typeof window !== 'undefined' ? window : null);

@@ -54,7 +54,8 @@ const WHY = { gov: 'a government / permit / inspection contact', rental: 'a rent
 /* ── trades ── */
 const STOP = new Set(['and', 'the', 'of', 'a', 'an', 'for', 'to', 'in', 'on', 'with', 'work', 'works', 'service', 'services', 'contractor', 'contractors', 'contracting', 'company', 'co', 'llc', 'inc', 'general', 'gc',
   'sub', 'subs', 'subcontractor', 'repair', 'repairs', 'install', 'installs', 'installation', 'installer', 'installers', 'commercial', 'residential', 'exterior', 'interior', 'new', 'other', 'misc', 'specialty',
-  'system', 'systems', 'supply', 'supplies', 'supplier', 'labor', 'only', 'all', 'trade', 'trades', 'finish', 'finishes', 'light', 'heavy', 'small', 'large']);
+  'system', 'systems', 'supply', 'supplies', 'supplier', 'labor', 'only', 'all', 'trade', 'trades', 'finish', 'finishes', 'light', 'heavy', 'small', 'large',
+  /* patch SITETRADES: modifiers in the new trade names ("Structural steel & misc. metals", "Clearing & tree removal") */ 'structural', 'misc', 'miscellaneous', 'removal', 'underground']);
 const ALIAS = {
   paint: 'paint', painting: 'paint', painter: 'paint', painters: 'paint', coatings: 'paint', coating: 'paint',
   plumbing: 'plumbing', plumber: 'plumbing', plumbers: 'plumbing',
@@ -66,18 +67,19 @@ const ALIAS = {
   tile: 'tile', tiles: 'tile',
   concrete: 'concrete', flatwork: 'concrete', cement: 'concrete',
   masonry: 'masonry', brick: 'masonry', block: 'masonry', stone: 'masonry', cmu: 'masonry', mason: 'masonry',
-  framing: 'framing', framer: 'framing', framers: 'framing', carpentry: 'framing', carpenter: 'framing', carpenters: 'framing',
-  windows: 'windows', window: 'windows', doors: 'windows', door: 'windows', glazing: 'windows', glass: 'windows', storefront: 'windows',
+  framing: 'framing', framer: 'framing', framers: 'framing', carpentry: 'carpentry', carpenter: 'carpentry', carpenters: 'carpentry',   /* patch SITETRADES: carpentry ≠ framing word-wise (the master list still maps "Carpentry" to both) */
+  windows: 'windows', window: 'windows', doors: 'door', door: 'door', glazing: 'glass', glass: 'glass', storefront: 'glass', storefronts: 'glass',   /* patch SITETRADES: Glass & storefronts, Doors & hardware */
   siding: 'siding', gutters: 'gutters', gutter: 'gutters', insulation: 'insulation',
-  cabinets: 'cabinets', cabinet: 'cabinets', millwork: 'cabinets', casework: 'cabinets', countertops: 'cabinets', countertop: 'cabinets',
+  cabinets: 'cabinets', cabinet: 'cabinets', millwork: 'millwork', casework: 'cabinets', countertops: 'cabinets', countertop: 'cabinets',
   demolition: 'demolition', demo: 'demolition',
   landscaping: 'landscaping', landscape: 'landscaping', lawn: 'landscaping', irrigation: 'landscaping',
-  fire: 'fire', sprinkler: 'fire', sprinklers: 'fire',
+  fire: 'fire', sprinkler: 'fire', sprinklers: 'fire', elevator: 'elevator', elevators: 'elevator', voltage: 'lowvoltage',
   abatement: 'abatement', asbestos: 'abatement',
   mitigation: 'mitigation', mold: 'mitigation', remediation: 'mitigation', restoration: 'mitigation',
   cleaning: 'cleaning', janitorial: 'cleaning', ceilings: 'ceilings', ceiling: 'ceilings', act: 'ceilings',
   excavation: 'sitework', grading: 'sitework', sitework: 'sitework', earthwork: 'sitework', dirt: 'sitework', utilities: 'sitework',
-  paving: 'paving', asphalt: 'paving', steel: 'steel', welding: 'steel', iron: 'steel', fencing: 'fence', fence: 'fence'
+  paving: 'paving', asphalt: 'paving', steel: 'steel', welding: 'steel', iron: 'steel', fencing: 'fence', fence: 'fence',
+  /* patch SITETRADES */ metals: 'steel', ironwork: 'steel', blacktop: 'paving', clearing: 'clearing', tree: 'clearing', trees: 'clearing', stump: 'clearing', civil: 'civil', sewer: 'civil'
 };
 function tradeKeys(t){
   const out = new Set(), w = low(t).replace(/heating\s*(?:and|&)\s*air|heat\s*(?:and|&)\s*air/g, ' hvac ').replace(/\ba\s*\/\s*c\b/g, ' hvac ').replace(/[^a-z0-9]+/g, ' ').split(' ').filter(Boolean);

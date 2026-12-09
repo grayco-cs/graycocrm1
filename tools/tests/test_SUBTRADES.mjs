@@ -65,7 +65,7 @@ try {
   await S.click('text=Request Access'); await S.waitForSelector('[data-su-group]', { timeout: 15000 }); await sleep(500);
   const groups = await S.$$eval('[data-su-group]', l => l.map(e => e.getAttribute('data-su-group')));
   const chips = await S.$$eval('[data-su-trade]', l => l.map(e => e.getAttribute('data-su-trade')));
-  ok('1a the trades: ONE grouped master list (Site work → Engineering), every chip a master trade (Paint, Masonry (CMU / brick), Shingle roofing …)', groups[0] === 'site' && ['concrete', 'roofing', 'mep', 'interior', 'labor', 'engineering'].every(g => groups.includes(g)) && chips.includes('Paint') && chips.includes('Masonry (CMU / brick)') && chips.includes('Shingle roofing') && !chips.includes('Painting') && !chips.includes('Cmu'), { groups, n: chips.length });
+  ok('1a the trades: ONE grouped master list (Site & civil → Specialty & restoration), every chip a master trade (Paint, Masonry (CMU / brick), Shingle roofing …)', groups[0] === 'site' && ['structure', 'exterior', 'interior', 'mep', 'specialty'].every(g => groups.includes(g)) && chips.includes('Sitework & earthwork')   /* patch SITETRADES: six groups */ && chips.includes('Paint') && chips.includes('Masonry (CMU / brick)') && chips.includes('Shingle roofing') && !chips.includes('Painting') && !chips.includes('Cmu'), { groups, n: chips.length });
   const areaGroups = await S.$$eval('[data-su-area-group]', l => l.map(e => e.getAttribute('data-su-area-group')));
   const areas = await S.$$eval('[data-su-area]', l => l.map(e => e.textContent));
   ok('1b the service area: chips grouped by state (Memphis metro, Shelby, DeSoto, Fayette, Tipton, Marshall, Crittenden, Tunica, West TN, North MS, East AR, Nashville metro, Jackson TN, statewide TN / MS / AR) + "Will travel"', areaGroups.join() === 'tn,ms,ar'
@@ -109,7 +109,7 @@ try {
   const E = await page(c3, 'signup-es', 'es');
   await E.waitForSelector('input[type=email]', { timeout: 30000 }); await E.click('text=Solicitar Acceso'); await E.waitForSelector('[data-su-group]', { timeout: 15000 }); await sleep(400);
   const esTxt = await body(E);
-  ok('3a Español: groups, trades and areas in Spanish (Obra exterior y terreno, Pintura, Albañilería, Condado de Shelby, Todo Tennessee …)', /Obra exterior y terreno/i.test(esTxt) && /Pintura/.test(esTxt) && /Albañilería/.test(esTxt) && /Condado de Shelby/.test(esTxt) && /Todo Tennessee/.test(esTxt) && !/Shingle roofing|Site work|Will travel|Service area/.test(esTxt), esTxt.match(/Shingle roofing|Site work|Will travel|Service area/) || esTxt.slice(0, 1500));
+  ok('3a Español: groups, trades and areas in Spanish (Terreno y obra civil, Pintura, Albañilería, Condado de Shelby, Todo Tennessee …)', /Terreno y obra civil/i.test(esTxt) && /Pintura/.test(esTxt) && /Albañilería/.test(esTxt) && /Condado de Shelby/.test(esTxt) && /Todo Tennessee/.test(esTxt) && !/Shingle roofing|Site work|Will travel|Service area/.test(esTxt), esTxt.match(/Shingle roofing|Site work|Will travel|Service area/) || esTxt.slice(0, 1500));
   await shot(E, 'a3_signup_phone_es');
   await c3.close();
 

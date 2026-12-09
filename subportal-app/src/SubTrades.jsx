@@ -1,6 +1,6 @@
 /* ============================================================================
    patch SUBTRADES (owner 12/9) — the bid site's side of the master trade list and the service-area picker.
-   · TradeChips: ONE grouped list (Site work · Concrete & masonry · … · Suppliers), English / Spanish names, from /trades-core.js and the
+   · TradeChips: ONE grouped list (Site & civil · Structure · Exterior · Interior · MEP · Specialty & restoration · Suppliers — patch SITETRADES), English / Spanish names, from /trades-core.js and the
      server's trade-list (+ the trades the office added). "Other" typed text is saved on the sub; it waits in ✅ Approvals and is never a
      button for everyone until the office decides.
    · AreaPicker: service-area chips grouped by state (Memphis metro, Shelby, … Statewide TN / MS / AR) + "Will travel ___ miles from

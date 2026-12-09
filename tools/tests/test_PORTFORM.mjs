@@ -232,7 +232,7 @@ await wait(E, () => { if (!document.querySelector('#gcbp-modal [data-pf-root]') 
 const en = await E.ev(() => ({ note: !!document.querySelector('#gcbp-modal [data-pf-pmnote]'), dis: document.getElementById('gcpf-pm').disabled, opts: [...document.querySelectorAll('#gcpf-pm option')].map(o => o.value).filter(Boolean) }));
 ok('D1 the estimator can pick the PM (the PM list), told it goes to an Owner first', en.note && !en.dis && en.opts.includes('PM Demo'), en);
 const inb0 = INBOX.length;
-await E.ev(() => { const p = document.getElementById('gcpf-pm'); p.value = 'PM Demo'; p.dispatchEvent(new Event('change', { bubbles: true })); [...document.querySelectorAll('#gcbp-modal [data-bp="trade"]')].find(b => b.textContent === 'Roofing').click(); document.querySelector('#gcbp-modal [data-bp="post"]').click(); });
+await E.ev(() => { const p = document.getElementById('gcpf-pm'); p.value = 'PM Demo'; p.dispatchEvent(new Event('change', { bubbles: true })); [...document.querySelectorAll('#gcbp-modal [data-bp="trade"]')].find(b => b.textContent === 'Shingle roofing').click();   /* patch SITETRADES */ document.querySelector('#gcbp-modal [data-bp="post"]').click(); });
 await wait(E, () => !document.getElementById('gcbp-modal'), null, 10000);
 const pend = await wait(E, () => { const l = ((window._gcLeadsHubKit && window._gcLeadsHubKit.all().find(x => x.id === 'L2')) || ((window._crm || {}).leads || []).find(x => x.id === 'L2')); return l && l.pmPending ? { pm: l.pm || '', pend: l.pmPending.name, by: l.pmPending.by, act: (l.activity || []).map(a => a.text) } : null; }, null, 10000);
 const pE = HUB.posts[HUB.posts.length - 1] || {};
