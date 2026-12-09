@@ -623,6 +623,34 @@ async function analyze(mail, files, deps){
       if (rp) { job = { pid: s(rp.id), name: s(rp.name), address: jobAddr(rp), po: s(rp.autoPO || rp.po), pm: s(rp.pm || rp.projectManager), conf: 99, why: 'the office\'s remembered rule: ' + MO.ruleText(rr), basis: ['rule'] }; jm.top = [job].concat(arr(jm.top).filter(function(x){ return x.pid !== job.pid; })).slice(0, 3); jm.certain = true; how = 'approved'; }
     } catch (e) {}
   }
+  /* patch JOBMATCH (owner 12/9: "These matches jobs wrong from invoices this can't happen it should be matching from address pos and dates on
+     invoices"): the one matcher (_lib/jobmatch.js) has the last word. A job the invoice's own PO / job street address contradicts is never
+     booked by itself (a remembered rule, a customer name, the sub's only open job included); the ONE job with the invoice's PO or exact
+     street address (house # + street, Rd = Road …, the ZIP agreeing) — or, with neither on it, the ONE job active on its date that has
+     this sub on it — is booked by itself. Not certain → 🧾 Match this invoice with what was found and the candidates. The street is the
+     address the reader / ship-to found (read.jobAddress), never the vendor's letterhead in the text. */
+  try {
+    const JMX = require('./jobmatch.js');
+    const jmOpt = { deleted: data.gc_deleted_projects, ours: s(process.env.GC_OWN_ADDRESSES).split(';').filter(Boolean) };
+    const jdoc = { text: hay, address: s(read.jobAddress), addrOnly: true, po: s(read.po), date: s(read.invoiceDate) || recvDate,
+      subId: sub && sub.conf >= 80 ? s(sub.id) : '', subName: (sub && sub.conf >= 80 && sub.name) || s(read.vendor), vendor: s(read.vendor) || who.name };
+    const jmx = JMX.match(jdoc, data.projects, jmOpt);
+    const jobOf = function(pid, why){ const p = arr(data.projects).find(function(x){ return s(x.id) === s(pid); }); const sc = scoreJob(p, { jobAddress: read.jobAddress, po: read.po, customer: read.customer, hay: hay }); return Object.assign(sc, { conf: Math.max(96, sc.conf), why: why, basis: [jmx.by] }); };
+    read.jobMatch = { by: jmx.certain ? jmx.by : '', why: jmx.why, label: jmx.label, found: jmx.found, noJobAt: jmx.noJobAt };
+    if (jm.certain && job && s(job.pid)) {
+      const c = JMX.check(jdoc, job.pid, data.projects, jmOpt);
+      if (c.state === 'conflict') {
+        const was = Object.assign({}, job, { conf: Math.min(num(job.conf), 60), why: s(job.why) + ' — but ' + c.why });
+        jm.certain = false; how = 'match'; job = was;
+        if (jmx.certain && jmx.pid !== s(was.pid)) { job = jobOf(jmx.pid, jmx.why); jm.certain = true; how = jmx.by; }
+        jm.top = [job].concat(job === was ? [] : [was], arr(jm.top).filter(function(x){ return x.pid !== job.pid && x.pid !== was.pid; })).slice(0, 3);
+      }
+    } else if (!jm.certain && jmx.certain && !jm.twoJobs) {
+      job = job && s(job.pid) === jmx.pid ? Object.assign({}, job, { conf: Math.max(96, num(job.conf)), why: s(job.why).replace(/ — (a likely job|but no PO)[^·]*$/, '') || jmx.why, basis: [jmx.by] }) : jobOf(jmx.pid, jmx.why); jm.certain = true; how = jmx.by;
+      jm.top = [job].concat(arr(jm.top).filter(function(x){ return x.pid !== job.pid; })).slice(0, 3);
+    }
+    if (!jm.certain) arr(jmx.cands).filter(function(c){ return c.score >= 90 || /another house number/.test(c.why); }).forEach(function(c){ if (!arr(jm.top).some(function(x){ return x.pid === c.pid; })) jm.top = arr(jm.top).concat([{ pid: c.pid, name: c.name, address: c.address, po: c.po, conf: Math.min(80, c.score), why: c.why }]).slice(0, 5); });
+  } catch (e) {}
   const pay = payDateFor(recvDate, read);
   const proj = job ? arr(data.projects).find(function(p){ return s(p.id) === job.pid; }) : null;
   /* patch ACCTJOB: an account job (a running list of small jobs) — the work order the invoice / bill names ("WO-3", the unit, its title); none named → it stays on the account */

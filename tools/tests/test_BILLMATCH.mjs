@@ -80,7 +80,7 @@ ok('B1 the sub\'s only open job, nothing of it on the bill → a suggestion, �
 x = await run([KITCHEN, PLAZA], ['Q&Z DEMO PLUMBING LLC', 'Invoice #: 702', 'Rough-in plumbing for Zedd Quinlan', 'Total Due: $3,200.00']);
 ok('B2 the sub\'s only open job AND the customer named on the bill → 🧾 Match this invoice with that job suggested (MATCHOK: not booked)', x.r.route === 'match' && !x.si.certain && (x.si.top || []).some(t => t.pid === 'P_KIT'), { route: x.r.route, why: x.r.why });
 x = await run([KITCHEN, PLAZA], ['Q&Z DEMO PLUMBING LLC', 'Invoice #: 703', 'Job: 123 Demo St, Memphis TN 38117', 'Total Due: $1,000.00']);
-ok('B3 the street address → 🧾 Match this invoice with that job suggested (MATCHOK: was booked)', x.r.route === 'match' && !x.si.certain && (x.si.top || []).some(t => t.pid === 'P_KIT'), { route: x.r.route, why: x.r.why });
+ok('B3 the street address of ONE job → booked on it (JOBMATCH, owner 12/9: "matching from address pos and dates")', x.r.route === 'book' && x.si.certain && x.r.jobId === 'P_KIT', { route: x.r.route, why: x.r.why });
 x = await run([KITCHEN, PLAZA], ['Q&Z DEMO PLUMBING LLC', 'Invoice #: 704', 'PO #: K512', 'Total Due: $900.00']);
 ok('B4 the PO → booked (as before)', x.r.route === 'book' && x.r.jobId === 'P_PLAZA' && x.si.jobBy === 'po', { route: x.r.route, why: x.r.why });
 let jm = SI.matchJob([KITCHEN, PLAZA, OFFICE], { jobAddress: '', po: '', customer: '', hay: 'Harborview Plaza Repaint touch-up work' });

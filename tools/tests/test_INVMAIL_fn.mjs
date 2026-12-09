@@ -48,7 +48,7 @@ await t('an invoice e-mailed to wjohnson@ ONLY (Google\'s copy to invoicecopy@in
   const l = money(); assert.strictEqual(l.length, 1);
   const rec = l[0];
   assert.strictEqual(rec.kind, 'sub_invoice'); assert.strictEqual(rec.via, 'wjohnson@grayco-cs.com (mailbox copy)'); assert.deepStrictEqual(rec.cameTo, ['wjohnson@grayco-cs.com']);
-  assert.strictEqual(rec.files.length, 1); assert.ok(rec.files[0].ref); assert.strictEqual(rec.si.route, 'match', rec.si.why); assert.strictEqual(rec.si.job.pid, 'P1');   /* MATCHOK: by the address → suggested, the office approves */ assert.strictEqual(rec.si.sub.id, 'S1'); assert.strictEqual(rec.si.read.total, 8400);
+  assert.strictEqual(rec.files.length, 1); assert.ok(rec.files[0].ref); assert.strictEqual(rec.si.route, 'book', rec.si.why); assert.strictEqual(rec.si.job.pid, 'P1');   /* JOBMATCH (owner 12/9): the ONE job at the invoice's exact street → booked */ assert.strictEqual(rec.si.sub.id, 'S1'); assert.strictEqual(rec.si.read.total, 8400);
   assert.ok(mailLog().some(x => /invoice \(Owner 1/.test(x.what)), 'the Email Center notes it ' + JSON.stringify(mailLog().map(x => x.what)));   /* NONAMES: the role, not a name */
   const s1 = kv(IM.KV_SEEN, 'gc_lead_inbox_kv'); assert.ok(s1['wjohnson@grayco-cs.com'] && s1['wjohnson@grayco-cs.com'].copy, JSON.stringify(s1));
 });
@@ -186,11 +186,11 @@ await t('SHIPTO: every address with its label — GrayCo\'s own is never the job
   /* before: the reader took the FIRST address (the vendor's) */
   assert.strictEqual(SIx.parseText(SIx.pdfText(ABC), {}).jobAddress, '1234 Industrial Dr');
 });
-await t('SHIPTO: an ABC Supply invoice e-mailed to wjohnson@ → the job by its SHIP TO address, suggested ("matched by the ship to address"; MATCHOK: the office approves it, never booked by an address alone)', async () => {
+await t('SHIPTO: an ABC Supply invoice e-mailed to wjohnson@ → the job by its SHIP TO address ("matched by the ship to address"; JOBMATCH: the one job at that exact street is booked)', async () => {
   const r = await deliver(resend({ envelope: COPY, from: 'ABC Supply AR <ar@abcsupply.test>', toHdr: ['wjohnson@grayco-cs.com'], subject: 'ABC Supply Invoice 7781234', mid: '<abc7781234@abcsupply.test>', text: 'Your invoice is attached.', files: [file('INV_7781234.pdf', ABC)] }));
   assert.strictEqual(r.body.invmail, 'invoice', JSON.stringify(r.body));
   const rec = money().find(x => /7781234/.test(x.subject));
-  assert.strictEqual(rec.si.job.pid, 'P1', JSON.stringify(rec.si.job)); assert.strictEqual(rec.si.route, 'match', rec.si.why); assert.strictEqual(rec.si.payee, 'supplier');
+  assert.strictEqual(rec.si.job.pid, 'P1', JSON.stringify(rec.si.job)); assert.strictEqual(rec.si.route, 'book', rec.si.why);   /* JOBMATCH (owner 12/9): the ONE job at the exact ship-to street (same ZIP) is booked */ assert.strictEqual(rec.si.payee, 'supplier');
   assert.match(rec.si.job.why, /matched by the ship to address 8382 Laurett Cove/); assert.strictEqual(rec.si.shipTo.label, 'ship to');
   assert.ok(rec.si.read.addrs.some(a => a.label === 'ship to') && !rec.si.read.addrs.some(a => /Ferguson/.test(a.address)));
 });
@@ -222,7 +222,7 @@ await t('SHIPTO: a dropped invoice (📥 Drop invoices) is placed by the ship-to
   const kvs = { gc_mail_money: [] };
   const r = await MM.fromDrop([{ id: 'd1', name: 'abc.pdf', type: 'application/pdf', size: ABC.length, ref, sha: SIx.fileHash(ABC), kind: 'supplier_invoice', read: { vendor: 'ABC Supply', invoiceNumber: '7781299', total: 3450 } }],
     { kvListRead: async k => ({ list: kvs[k] || [] }), kvListUpdate: async (k, fn) => { const m = fn(kvs[k] || []); if (m && m.list) kvs[k] = m.list; return { ok: true }; }, crmData: async () => DATA, loadRef: async x => (x === ref ? ABC : null), now: Date.parse('2026-11-12T15:00:00Z') });
-  const si = r.results[0].rec.si; assert.strictEqual(si.job.pid, 'P1', JSON.stringify(si.job)); assert.strictEqual(si.route, 'match', si.why);   /* MATCHOK */ assert.strictEqual(si.shipTo.label, 'ship to');
+  const si = r.results[0].rec.si; assert.strictEqual(si.job.pid, 'P1', JSON.stringify(si.job)); assert.strictEqual(si.route, 'book', si.why);   /* JOBMATCH: the one job at the exact ship-to street */ assert.strictEqual(si.shipTo.label, 'ship to');
 });
 
 console.log(passed + ' passed');
