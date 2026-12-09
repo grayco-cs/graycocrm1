@@ -21,7 +21,8 @@ function info(j0){
   const j = (j0 && j0.raw) || j0 || {};
   return { id: s(j.id || (j0 && j0.id)), title: s(j.title || (j0 && j0.title)), po: s(j.poNumber || j.po || (j0 && j0.po)), address: s(j.address || (j0 && j0.address)),
     leads: [s(j.leadInbox && j.leadInbox.id), s(j.crmLeadId), s(j.leadId), s(j0 && j0.leadId)].filter(Boolean),
-    gone: GONE.test(s(j.status || (j0 && j0.status))) || !!j.deleted || !!j.deletedAt, at: s(j.updatedAt || j.postedAt || j.createdAt) };
+    gone: GONE.test(s(j.status || (j0 && j0.status))) || !!j.deleted || !!j.deletedAt, at: s(j.updatedAt || j.postedAt || j.createdAt),
+    links: arr(j.plansLinks).map(l => linkKey(l && l.url)).filter(k => k.length >= 12) };   /* patch BIDPDF: the plan-room project link */
 }
 /* jobs that are the same bid: the same Lead Inbox / CRM lead, or the same exact PO (union of all three) */
 function twins(jobs){
@@ -35,6 +36,7 @@ function twins(jobs){
   const out = {}; Object.keys(groups).forEach(r => { if (groups[r].length > 1) groups[r].forEach(id => { out[id] = groups[r].filter(x => x !== id); }); });
   return out;   /* { jobId: [its twins' ids] } — only jobs that have a twin */
 }
+function linkKey(u){ return low(u).replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/[?#].*$/, '').replace(/\/+$/, ''); }
 function esc(t){ return t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
 function poHit(po, raw){
   const p = low(po); if (p.length < 3) return false;
@@ -53,6 +55,7 @@ function hitsFor(x, list){
     if ([j.id].concat(j.leads).some(k => k.length >= 6 && new RegExp('(^|[^a-z0-9_])' + esc(low(k)) + '($|[^a-z0-9_])', 'i').test(raw))) why.push('bid id');
     if (j.po && poHit(j.po, raw)) why.push('PO');
     const t = norm(j.title); if (t.trim().split(' ').length >= 2 && t.trim().length >= 8 && nh.indexOf(t) >= 0) why.push('project name');
+    if (j.links.some(k => raw.indexOf(k) >= 0)) why.push('plan room link');   /* patch BIDPDF */
     const sk = streetKey(j.address); if (sk && sk.trim().split(' ').length >= 2 && nh.indexOf(sk) >= 0) why.push('address');
     if (why.length) out.push({ j, why });
   });
@@ -82,4 +85,4 @@ function source(b){
   if (b.manual || b.source === 'manual') { const e = b.enteredBy || {}; const n = s(e.name) || s(e.email) || s(b.enteredByName); return 'Entered by ' + (n || 'GrayCo'); }
   return 'Portal';
 }
-module.exports = { twins, exactJob, place, placeAll, source, _t: { poHit, streetKey, info, norm } };
+module.exports = { twins, exactJob, place, placeAll, source, _t: { poHit, streetKey, info, norm, linkKey } };

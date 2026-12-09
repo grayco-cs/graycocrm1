@@ -989,6 +989,39 @@ async function knownSubs(){
 /* patch MAILQUOTE: the stored sub bid this e-mail answers — In-Reply-To / References (the sub's own Message-ID), else the same subject
    from the same sub (unmatched ones, the last 60 days) */
 function thSubj(t){ return low(t).replace(/^\s*(?:(?:re|fwd?|fw|aw|rv)\s*:\s*)+/i, '').replace(/\s+/g, ' ').trim(); }
+/* ── patch BIDPDF: documents e-mailed to bids@ (plans / specs / a bid form / an addendum / a scope) → the bid job they name EXACTLY
+   (_lib/biddocs.js), else "📎 Unfiled bid documents" (Leads → 📨 Sub bids) with "Attach to bid…". opt.exactOnly: only when certain (a GC's
+   invitation goes on as a lead as before; an outside e-mail nobody sorted stays in Unsorted). Nothing is sent to the sender. */
+const KV_BIDDOCS = 'gc_bid_docs_email';
+async function bidDocsFromEmail(mail0, opt){
+  opt = opt || {};
+  const BD = require('./_lib/biddocs.js'), SB = require('./_lib/subbids.js');
+  const docs = arr(mail0.files).filter(BD.isDoc), big = arr(mail0.skipped).filter(k => k && /25 MB/.test(s(k.why)));
+  if (!docs.length && !big.length) return null;
+  const id = 'sbd_' + itemId('biddocs|' + (mail0.messageId || mail0.id || (mail0.from.email + mail0.subject + mail0.date)));
+  if (arr(await kvGet(KV_BIDDOCS)).some(x => x && x.id === id)) return { ok: true, already: true, id };
+  const m2 = SB.unforward(mail0);
+  let jobs = []; try { jobs = await portalJobs(); } catch (e) {}
+  const m = BD.matchFor(mail0, m2, BD.pdfWords(docs), jobs);
+  if (opt.exactOnly && !m) return null;
+  const files = [];
+  for (const f of docs) { const st = await storeFile(f.buf, f.type, f.name); files.push({ name: f.name, type: f.type, size: f.size, ref: st.ref, stored: st.stored, why: st.why || undefined }); }
+  const se = low(mail0.from.email), sender = s(mail0.from.name) || se;
+  const rec = { id, at: nowIso(), kind: 'docs', from: { email: se, name: s(mail0.from.name) }, orig: m2.fwdBy ? { email: low(m2.from.email), name: s(m2.from.name) } : undefined,
+    subject: s(m2.subject || mail0.subject).slice(0, 240), text: s(m2.text).replace(/\n>.*$/s, '').slice(0, 1500), files, skipped: arr(mail0.skipped).slice(0, 20), tooBig: BD.tooBigNote(mail0.skipped),
+    jobId: '', jobTitle: '', match: '', status: 'unfiled' };
+  if (m && files.some(f => f.ref)) {
+    try { const a = await require('./subportal.js')._hub.bdAttach(m.jobId, files, { id, sender, at: rec.at });
+      Object.assign(rec, { jobId: m.jobId, jobTitle: m.jobTitle, match: m.match, status: 'attached', attachedBy: 'bids@ (exact match)', attached: { files: a.files, already: a.already, notCopied: a.notCopied } }); }
+    catch (e) { rec.attachError = s(e && e.message).slice(0, 160); }
+  } else if (m) Object.assign(rec, { jobId: m.jobId, jobTitle: m.jobTitle, match: m.match, status: 'attached' });   /* only a too-big note: on the job's list */
+  await kvCas(KV_BIDDOCS, v => arr(v).filter(x => x && x.id !== id).concat([rec]).slice(-BD.KEEP));
+  if (rec.status === 'unfiled') {   /* no job → the office's To-Do (NOTIFYROUTE: nobody on a job → the office); never the sender */
+    try { await require('./portal.js')._core.officeTodo('biddocs_' + id, '📎 Bid documents e-mailed to bids@ — attach them to a bid · ' + s(sender).slice(0, 60) + ': ' + s(rec.subject).slice(0, 100),
+      files.length + ' file(s) came to bids@ and no bid job is named exactly. CRM → Leads → 📨 Sub bids → 📎 Unfiled bid documents → Attach to bid…' + (rec.tooBig ? ' ' + rec.tooBig : '')); } catch (e) {}
+  }
+  return { ok: true, id, docs: files.length, jobId: rec.jobId, attached: rec.status === 'attached', unfiled: rec.status === 'unfiled', tooBig: rec.tooBig };
+}
 async function threadHit(mail, m2){
   const H = mail.headers || {}, refs = (s(H['in-reply-to']) + ' ' + s(H['references'])).match(/<[^>]+>/g) || [];
   const list = arr(await kvGet(KV_SUBBIDS)).filter(x => x && x.kind !== 'unsorted' && !/^sbu_/.test(s(x.id)));
@@ -1035,6 +1068,7 @@ async function bidsKind(mail){
   /* patch MAILQUOTE (owner 12/3: "the pdfs from pro source i just forwarded and i don't see them in the bids"): a staff forward of an
      outside sender (a sub's or a supplier's quote) is a sub bid unless it is from a bid board — before, the forwarded text (often our
      own quoted request: "please quote…", "bids due…") read as an invitation or a GC's reply and it never reached the bids */
+  if (fwd && SB.isStaffEmail(mail.from.email) && !ansReq(m2.subject) && require('./_lib/biddocs.js').looksLikeDocs(mail, m2)) return { kind: 'docs' };   /* patch BIDPDF: a staff forward of a job's plans / specs (no price) → the bid job's documents, never a sub bid */
   if (fwd && (ansReq(m2.subject) || !SB.isInviteForBids({ from: m2.from, subject: m2.subject, text: '' }, boardOf))) return { kind: 'sub' };
   const isSub = await knownSubs(), ctx = await R.context();
   /* a sub answering OUR bid / quote request ("RE: Bid Request – …") is a sub bid, never a GC's reply */
@@ -1065,7 +1099,8 @@ async function subBidFromEmail(mail0){
   if (have.some(x => x && x.id === id)) return { ok: true, already: true, id };
   const mail = SB.unforward(mail0);   /* patch BIDSITEOK: a staff forward → the original sender is the bidder */
   const jobs = await portalJobs();
-  const m = SB.matchJobNoted(mail, jobs);   /* patch MAILQUOTE: the job GrayCo's own note names comes first */
+  let m = SB.matchJobNoted(mail, jobs);   /* patch MAILQUOTE: the job GrayCo's own note names comes first */
+  if (!m) { try { const BD = require('./_lib/biddocs.js'), x = BD.matchFor(mail0, mail, BD.pdfWords(mail.files), jobs), j = x && jobs.find(y => y.id === x.jobId); if (j) m = { job: j, why: [x.match] }; } catch (e) {} }   /* patch BIDPDF: the bid PDF's own words — exact only */
   const files = [];
   for (const f of mail.files) { const st = await storeFile(f.buf, f.type, f.name); files.push({ name: f.name, type: f.type, size: f.size, ref: st.ref, stored: st.stored }); }
   /* the job's own estimator (its Lead Inbox item); none → nobody's (MYSCOPE: the owners / office are told, not the Senior Estimator) */
@@ -1291,20 +1326,28 @@ async function processEventCore(evt, opts){
     return { status: 200, body: { ok: true, notice: true, account: true, officeFwd: fw, forYou: fy } };
   }
   if (!mail.files.length && !mail.text) return { status: 200, body: { ok: true, ignored: 'empty e-mail' } };
+  let bidDocsOut = null;   /* patch BIDPDF */
   if (toBids && !viaLeads) {   /* patch BIDSEND (+ LEADROUTE) */
     { let bn = null; try { bn = await require('./_lib/bidnote.js').fromMail(mail); } catch (e) { bn = null; } if (bn && bn.ok) return { status: 200, body: Object.assign({ inbox: 'bid-note' }, bn) }; }   /* patch BIDNOTE: a sub's e-mail reply to GrayCo's note ("[Bid #…]") → their answer on that bid */
     let k;
     try { k = await bidsKind(mail); } catch (e) { return { status: 503, body: { ok: false, error: 'GrayCo could not sort this bids@ e-mail yet (' + (e && e.message) + ') — retry.' } }; }
     if (k.kind === 'reply') return { status: 200, body: Object.assign({ inbox: 'bid-replies' }, k.r) };
     if (k.kind === 'thread') { try { const r = await staffThread(mail, k.m2, k.x); return { status: 200, body: Object.assign({ inbox: 'sub-bids' }, r) }; } catch (e) { return { status: 503, body: { ok: false, error: 'GrayCo could not file this note yet (' + s(e && e.message).slice(0, 120) + ') — retry.' } }; } }   /* patch MAILQUOTE */
+    /* patch BIDPDF (owner 12/9 "nothing worked when I did it"): GrayCo's own e-mail WITH documents (plans / specs / a bid form) is not thrown
+       away any more — the files go on the bid job it names exactly, else 📎 Unfiled bid documents. A bid request / group mailing to subs is still ignored. */
+    if ((k.kind === 'own' || k.kind === 'docs' || (k.kind === 'unsorted' && k.own)) && !/\bbids\+unsubscribe@/i.test(s(mail.text))) {
+      let bd = null; try { bd = await bidDocsFromEmail(mail); } catch (e) { return { status: 503, body: { ok: false, error: 'GrayCo could not file these bid documents yet (' + s(e && e.message).slice(0, 120) + ') — retry.' } }; }
+      if (bd) return { status: 200, body: Object.assign({ inbox: 'bid-docs' }, bd) };
+    }
     if (k.kind === 'own') return { status: 200, body: { ok: true, ignored: 'GrayCo\'s own e-mail to bids@ (a bid request / mailing / reply) — not a sub bid' } };   /* patch MAILQUOTE */
+    if (k.kind === 'invite' || (k.kind === 'unsorted' && !k.own)) { try { bidDocsOut = await bidDocsFromEmail(mail, { exactOnly: true }); } catch (e) { bidDocsOut = { ok: false, error: s(e && e.message).slice(0, 120) }; } }   /* patch BIDPDF: a GC's documents for a bid job already on the portal → on it */
     if (k.kind === 'sub') subBidMail = true;
     else if (k.kind === 'unsorted') {
       try { const ur = await unsortedBidsMail(mail);
         /* patch BIDSFWD (owner 11/25: "yes for bids to office if CRM can't sort it"): a bids@ e-mail the CRM could not sort also goes to office@
            (the same forward as leads@'s "not a lead": never our own mail, a forward, spam / a pitch or a blocked sender; once per e-mail) */
         let fw = null; if (!ur.already) { try { fw = await leadsFwd(mail, 'bids@', 'the CRM could not sort it'); } catch (e) { fw = { forwarded: false, why: s(e && e.message).slice(0, 80) }; } }
-        return { status: 200, body: Object.assign({ inbox: 'unsorted' }, ur, { officeFwd: fw }) }; }
+        return { status: 200, body: Object.assign({ inbox: 'unsorted' }, ur, { officeFwd: fw }, bidDocsOut ? { bidDocs: bidDocsOut } : {}) }; }
       catch (e) { return { status: 503, body: { ok: false, error: 'GrayCo could not keep this bids@ e-mail yet (' + (e && e.message) + ') — retry.' } }; }
     }
   }
@@ -2578,6 +2621,25 @@ exports.handler = async function(event){
       sam: { ready: !!sk.key, from: sk.from || '', last4: sk.key ? sk.last4 : '', settings: BW.samSettings(settings) }, watch: (await kvGet('gc_bid_watch_status')) || null }, C);
   }
   /* patch EST4: sub bids that came by e-mail to bids@ — the estimator's list (GET), pick the job / mark handled (POST) */
+  /* patch BIDPDF: 📎 bid documents e-mailed to bids@ — GET the list (the newest 100) · POST { op: 'attach', id, jobId } (copies the files onto that
+     bid job, 🔒 GrayCo only until shared) · { op: 'done', id } (nothing to attach). Staff only. */
+  if (qs.biddocs) {
+    const who = await staffAuth(event); if (!who.ok) return J(who.code, { error: who.error }, C);
+    if (event.httpMethod === 'GET') {
+      const list = arr(await kvGet(KV_BIDDOCS)).slice(-100).reverse();
+      let jobs = []; try { jobs = (await portalJobs()).map(j => ({ id: j.id, title: j.title, po: j.po })); } catch (e) {}
+      return J(200, { ok: true, items: list, jobs, unfiled: list.filter(x => x && x.status === 'unfiled').length }, C);
+    }
+    let b; try { b = JSON.parse(rawBody(event) || '{}'); } catch (e) { return J(400, { error: 'Not JSON.' }, C); }
+    const x = arr(await kvGet(KV_BIDDOCS)).find(y => y && y.id === s(b.id)); if (!x) return J(400, { error: 'No such e-mail.' }, C);
+    if (s(b.op) === 'done') { await kvCas(KV_BIDDOCS, v => { const l = arr(v); const y = l.find(z => z && z.id === x.id); if (!y) return undefined; y.status = 'done'; y.doneBy = who.email; y.doneAt = nowIso(); return l; }); return J(200, { ok: true }, C); }
+    if (s(b.op) !== 'attach') return J(400, { error: 'Unknown action.' }, C);
+    const jobId = s(b.jobId).slice(0, 80); if (!jobId) return J(400, { error: 'Pick the bid job.' }, C);
+    let a; try { a = await require('./subportal.js')._hub.bdAttach(jobId, arr(x.files), { id: x.id, sender: s(x.from && (x.from.name || x.from.email)), at: x.at }); } catch (e) { return J(e && e.status === 404 ? 404 : 503, { error: s(e && e.message) || 'Not attached.' }, C); }
+    let out = null;
+    await kvCas(KV_BIDDOCS, v => { const l = arr(v); const y = l.find(z => z && z.id === x.id); if (!y) return undefined; Object.assign(y, { jobId, jobTitle: s(a.jobTitle) || s(b.jobTitle).slice(0, 200), status: 'attached', match: 'attached by ' + who.email, attachedBy: who.email, attachedAt: nowIso(), attached: { files: a.files, already: a.already, notCopied: a.notCopied } }); out = y; return l; });
+    return J(200, { ok: true, item: out, attached: a }, C);
+  }
   if (qs.subbids) {
     const who = await staffAuth(event); if (!who.ok) return J(who.code, { error: who.error }, C);
     if (event.httpMethod === 'GET') {
@@ -2796,7 +2858,7 @@ exports.backgroundHandler = async function(event){
 /* shared with bid-watch.js, and the test harness */
 exports._lib = { leadSigOf, liteList, KV_SIG, routeLead, releaseHolds, defaultAssign, holdPick, env, s, low, arr, nowIso, sha256, sb, sbUrl, svcH, kvRead, kvGet, kvCas, kvPut, upsert, afterStore, flushPortal, portalApi, alertsApi, findMatch, normTitle, normCity, normNum, itemId, isoDay, hhmm, dueOf, guessType, boardOf,
   decodeEntities, htmlToText, DEFAULT_SETTINGS, KV, KV_SET, dbReady, sbKey, estimatorOf, isCommercial };
-exports._test = { radiusGate, miles, bidPath, noticeGate, cleanupPick, CLEANUP_REASON, BF, bidsKind, knownSubs, repliesApi, unsortedBidsMail, fetchPlans, leadItem, isCommercial, estimatorOf, subBidFromEmail, portalJobs, KV_SUBBIDS, svixOk, verified, forBids, forLeads, leadAddrs, forOrders, orderAddrs, otherInbox, ownOrAuto, linksOf, sourceHint, recordsFrom, extract, readMail, processEvent, applyAct, upsert, findMatch, trim, handoffSig, staffAuth, cleanSettings, LEAD_TOOL, afterStore, flushPortal, kvTable, resetKvTable: () => { KVT = null; } };
+exports._test = { bidDocsFromEmail, KV_BIDDOCS, radiusGate, miles, bidPath, noticeGate, cleanupPick, CLEANUP_REASON, BF, bidsKind, knownSubs, repliesApi, unsortedBidsMail, fetchPlans, leadItem, isCommercial, estimatorOf, subBidFromEmail, portalJobs, KV_SUBBIDS, svixOk, verified, forBids, forLeads, leadAddrs, forOrders, orderAddrs, otherInbox, ownOrAuto, linksOf, sourceHint, recordsFrom, extract, readMail, processEvent, applyAct, upsert, findMatch, trim, handoffSig, staffAuth, cleanSettings, LEAD_TOOL, afterStore, flushPortal, kvTable, resetKvTable: () => { KVT = null; } };
 /* patch WEB: website-intake.js keeps an applicant's résumé in crm-files the same way */
 exports._lib.storeFile = storeFile;
 exports._lib.handOffJson = function(obj){ return handOff(JSON.stringify(obj)); };   /* patch SUBINV: mail-all-sync → the office@ mailbox reader in the background */
