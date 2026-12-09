@@ -393,6 +393,9 @@ window.GCAppOpen = {
 };
 try { var appS0 = localStorage.getItem('gc_portal_app') || ''; if (APPMODE && appS0 && !/(?:^#|&)t=/.test(location.hash || '')) { session = appS0; token = ''; localStorage.setItem('gc_portal_s', appS0); localStorage.removeItem('gc_portal_t'); } } catch (e) {}
 window.GCPortalMain = { cur: function(){ return { variant: V && V.variant || 'home', pid: PID, tab: TAB, shown: !!V && !window.GCPartner, session: session, token: token, preview: PREVIEW, app: APPMODE }; }, go: function(t){ if (V && !window.GCPartner) go(t); } };
+/* patch PUBSWEEP: the job being shown, for the add-on cards below (their pid() reads window.PID). PID lives inside this function, so window.PID
+   was always empty: a customer with two or more jobs (a property manager) got "This link is not active" (404) from every add-on card. */
+try { Object.defineProperty(window, 'PID', { configurable: true, get: function(){ return PID; } }); } catch (e) {}
 
 function $(id){ return document.getElementById(id); }
 function h(tag, attrs, kids){
@@ -441,6 +444,8 @@ function paintLang(){
 $('langBtn').addEventListener('click', function(){
   LANG = LANG === 'es' ? 'en' : 'es'; store('gc_lang', LANG); paintLang();
   if (window.GCPartner && window.GCPartner._state && window.GCPartner._state().home) { window.GCPartner.setLang(LANG, true); return; }
+  if (V) { try { var hc = V.customer || {}, hm = $('hi').textContent || '';   /* patch PUBSWEEP: the greeting follows EN / ES too (it stayed "Hola …" in English) */
+    if (/^(Hi|Hola) /.test(hm)) $('hi').textContent = (LANG === 'es' ? 'Hola ' : 'Hi ') + ((LANG === 'es' ? hc.greetEs : hc.greet) || hc.firstName || (hc.company && hc.name ? hc.name : (LANG === 'es' ? '' : 'there'))) + (LANG === 'es' ? ' — su proyecto' : ' — your project'); } catch (e) {} }
   if (V) draw(); else if (JOBS) picker(); else if ($('signinBox')) signin(); else if ($('signupBox')) signup(); else if ($('deviceBox')) deviceScreen(lastDevice); else if ($('pendBox')) startPending();   /* patch SUBPEND */
 });
 $('signOut').addEventListener('click', function(){
