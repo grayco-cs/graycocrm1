@@ -54,6 +54,9 @@ function companyAddress(when){
   if (!c.next || !c.switchOn) return c.current;
   return centralDay(when ? new Date(when) : new Date()) >= c.switchOn ? c.next : c.current;
 }
+/* patch ADDR5792 (owner 12/9: "didn't I say our address is actually 5792"): text written with the old number (an e-mail queued
+   before 12/4, a saved paper) reads 5792. The old number stays a recognised alias only in shipto.js (bill matching). */
+function fixOldAddress(v){ return typeof v === 'string' && /\b5796\s+Ferguson\b/.test(v) ? v.replace(/\b5796(\s+)Ferguson\b/g, '5792$1Ferguson') : v; }
 function companyStreet(when){ return companyAddress(when).split(',')[0].trim(); }
 function refreshAddress(){
   const svc = s(process.env.SUPABASE_SERVICE_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY);
@@ -201,11 +204,14 @@ function installResend(){
       if (String(url) === RESEND && init && typeof init.body === 'string' && /"html"/.test(init.body)) {
         const b = JSON.parse(init.body);
         const to = [].concat(b.to || []).map(low);
+        let ch = false;
+        ['html', 'text', 'subject'].forEach(function(k){ const v = fixOldAddress(b[k]); if (v !== b[k]) { b[k] = v; ch = true; } });   /* patch ADDR5792: a card queued before 12/4 */
         if (b.html && !isShelled(b.html) && to.length && !to.every(function(x){ return /@grayco-cs\.com$/.test(x); })) {
           b.html = shell(b.html, { sender: { name: 'The GrayCo Office', title: 'Office', phone: BRAND.phone, email: BRAND.email } });
           if (typeof b.text === 'string' && b.text && b.text.indexOf(legalText()) < 0) b.text = b.text + '\n\n--\n' + legalText();   /* patch LEGAL3: plain-text part too */
-          init = Object.assign({}, init, { body: JSON.stringify(b) });
+          ch = true;
         }
+        if (ch) init = Object.assign({}, init, { body: JSON.stringify(b) });
       }
     } catch (e) {}
     return orig.call(this, url, init);
@@ -214,6 +220,6 @@ function installResend(){
   g.fetch = w;
 }
 module.exports = { BRAND: BRAND, installResend: installResend, legalText: legalText, legalFooterHtml: legalFooterHtml, shell: shell, shellFor: shellFor, isShelled: isShelled, signatureHtml: signatureHtml, senderFor: senderFor, senderFromUsers: senderFromUsers, cleanSender: cleanSender,
-  logoUrl: logoUrl, logoColorUrl: logoColorUrl, siteBase: siteBase, niceTel: niceTel, companyAddress: companyAddress, companyStreet: companyStreet, addressConfig: addressConfig, refreshAddress: refreshAddress, ADDRESS_DEFAULTS: ADDRESS_DEFAULTS,
+  logoUrl: logoUrl, logoColorUrl: logoColorUrl, siteBase: siteBase, niceTel: niceTel, companyAddress: companyAddress, companyStreet: companyStreet, fixOldAddress: fixOldAddress, addressConfig: addressConfig, refreshAddress: refreshAddress, ADDRESS_DEFAULTS: ADDRESS_DEFAULTS,
   billingEmail: billingEmail, billingFrom: billingFrom, isMoneyKind: isMoneyKind, directLines: directLines,
   _setAddress: function(v){ addrSetting = v; addrAt = Date.now(); }, _reset: function(){ usersCache = null; addrSetting = null; addrAt = 0; } };

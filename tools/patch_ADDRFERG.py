@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Idempotent patch ADDRFERG (owner 10/29: "address for GrayCo is now 5796 Ferguson Road, Bartlett 38134"): every
+"""Idempotent patch ADDRFERG (owner 10/29: GrayCo moved to Ferguson Rd, Bartlett 38134; the number was corrected to 5792
+by r121 and patch ADDR5792, owner 12/9: "our address is actually 5792"): every
 built-in company address (the Broadway Rd defaults, the 38135 company zip, the office map pin) becomes
-5796 Ferguson Rd, Bartlett, TN 38134. Job / customer addresses that happen to be in 38135 are not touched."""
+5792 Ferguson Rd, Bartlett, TN 38134. Job / customer addresses that happen to be in 38135 are not touched."""
 import sys
 p = sys.argv[1] if len(sys.argv) > 1 else 'index.html'
 t = open(p, encoding='utf-8').read()
-NEW = '5796 Ferguson Rd, Bartlett, TN 38134'
+NEW = '5792 Ferguson Rd, Bartlett, TN 38134'
 if "/* patch ADDRFERG */" in t: print('ADDRFERG: already patched'); sys.exit(0)
 n0 = len(t)
 for old in ['4007 Broadway Rd, Bartlett, TN 38135', '4014 Broadway Rd, Bartlett, TN 38135']:

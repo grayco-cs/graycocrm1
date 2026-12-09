@@ -15,8 +15,8 @@ BUILD = os.path.join(HERE, '_build')
 CO = {
     'name': 'GrayCo Construction Services',
     'legal': 'GrayCo Construction Services, LLC',
-    'addr1': '4007 Broadway Rd',  # owner 10/27: print pieces keep the current address
-    'addr2': 'Bartlett, TN 38135',
+    'addr1': '5792 Ferguson Rd',  # owner 12/9: "our address is actually 5792" (not 4007 Broadway / 5796)
+    'addr2': 'Bartlett, TN 38134',
     'phone': '(901) 585-0944',
     'phone_tel': '+19015850944',
     'emergency': '(901) 692-7255',          # FAQ packet + warranty docs "EMERGENCY"
