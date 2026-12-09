@@ -746,7 +746,7 @@ async function supplierWork(profile){
   const jobIds = {}; poOut.forEach(function(x){ if (x.job) jobIds[x.job] = 1; }); bills.forEach(function(x){ if (x.job) jobIds[x.job] = 1; });
   const sum = function(f){ return money(bills.filter(f).reduce(function(t, x){ return t + x.amount; }, 0)); };
   return { linked: true, supplier: true, crm: { name: s(v.name || v.company), email: low(v.email), phone: s(v.phone) },
-    pos: poOut, bills: bills, jobs: Object.keys(jobIds).sort(), totals: { open: sum(function(x){ return x.state === 'open'; }), paidThisYear: sum(function(x){ return x.state === 'paid' && x.paidDate.slice(0, 4) === String(new Date().getFullYear()); }) } };
+    pos: poOut, bills: bills, jobs: Object.keys(jobIds).sort(), totals: { open: sum(function(x){ return x.state === 'open'; }), paidThisYear: sum(function(x){ return x.state === 'paid' && x.paidDate.slice(0, 4) === String(ctYear()); }) } };
 }
 /* the CRM's vendors (not subs) for linking a supplier account — staff only; tax ID last 4 for the "likely match" */
 async function crmVendors(){
@@ -2776,7 +2776,7 @@ async function myWork(profile){
   }).filter(function(iv){ return iv.state !== 'void'; })
     .sort(function(a, b){ return (b.paidDate || b.received).localeCompare(a.paidDate || a.received); });
 
-  const yr = new Date().getFullYear();
+  const yr = ctYear();   /* patch YEARROLL: the Central year (the server clock is UTC — 6 PM Dec 31 is already next year there) */
   const sum = function(f){ return money(invoices.filter(f).reduce(function(t, x){ return t + x.amount; }, 0)); };
   const byYear = {};
   invoices.filter(function(x){ return x.state === 'paid' && x.paidDate; }).forEach(function(x){
@@ -3843,3 +3843,4 @@ Object.assign(exports._hub, { addendumNum, sfTell, sfDone, sfPing, sfPid, dueOve
 try { require('./_lib/brand.js').installResend(); } catch (e) {}
 Object.assign(exports._hub, { crmMatch, crmFiles, bsfPrep, bsfCacheClear: function(){ bsfCache = null; } });   /* patch BSFILL */
 Object.assign(exports._hub, { staffList, staffId, crmUsers });   /* patch BSPMAPPR: bid-hub's PM picks (who a bid-site staff id is) */
+function ctYear(ms){ try { return +new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', year: 'numeric' }).format(new Date(ms == null ? Date.now() : ms)); } catch (e) { return new Date(ms == null ? Date.now() : ms).getUTCFullYear(); } }   /* patch YEARROLL */

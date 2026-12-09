@@ -100,8 +100,11 @@ function titleCase(str){
 }
 function isoDay(v){
   const t = s(v); if (!t) return '';
-  const m = t.match(/^(\d{4})-(\d{2})-(\d{2})/); if (m) return m[0];
-  const d = new Date(t); return isNaN(d) ? '' : d.toISOString().slice(0, 10);
+  const m = t.match(/^(\d{4})-(\d{2})-(\d{2})/); if (m && !/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}.*(Z|[+-]\d{2}:?\d{2})$/i.test(t)) return m[0];   /* patch YEARROLL: a zoned time stamp → its Central day (below) */
+  const d = new Date(t); if (isNaN(d)) return '';
+  /* patch YEARROLL: a time stamp's day is its Central day — money in at 8 PM on Dec 31 is that year's money, not the next */
+  try { const c = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d); if (/^\d{4}-\d{2}-\d{2}$/.test(c)) return c; } catch (e) {}
+  return d.toISOString().slice(0, 10);
 }
 
 /* ── who sent this? one env var per company ────────────────────────────────── */
@@ -347,4 +350,4 @@ exports.handler = async function (event) {
 };
 
 /* exposed for the test harness only */
-exports._test = { readMoney, fingerprint, readQbEvents, qbSignatureOk, whoSent, sources };
+exports._test = { readMoney, fingerprint, readQbEvents, qbSignatureOk, whoSent, sources, isoDay };
