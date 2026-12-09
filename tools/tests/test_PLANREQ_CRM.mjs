@@ -21,7 +21,7 @@ cset('users', [{ id: 'u1', name: 'Wesley Johnson', email: 'wjohnson@grayco-cs.co
 cset('estimates', [{ id: 'E9', name: 'Dorm — base bid', leadId: 'L3', estimator: 'Gus Estimator', status: 'Draft', lines: [{ id: 'x1', desc: 'Framing', cost: 1, qty: 1 }], updatedAt: at, savedAt: at, date: at.slice(0, 10) }]);   /* patch PLANREQ-J */
 cset('leads', [{ id: 'L1', name: 'Sample Clinic Remodel', type: 'Commercial', stage: 'Bidding', bidDue: '2026-11-23T14:00', createdAt: at, updatedAt: at },
   { id: 'L3', name: 'New Female Dormitory', type: 'Commercial', stage: 'Bidding', address: '1 Sample Way', createdAt: at, updatedAt: at },
-  { id: 'L2', name: 'Sample Gym Refresh', type: 'Commercial', stage: 'Bidding', bidDue: '2026-11-30T15:30', address: '9 Sample Rd', createdAt: at, updatedAt: at }]);   /* patch PLANREQ-F: our due dates (a Monday each) */
+  { id: 'L2', name: 'Sample Gym Refresh', type: 'Commercial', stage: 'Bidding', bidDue: '2027-11-29T15:30', address: '9 Sample Rd', createdAt: at, updatedAt: at }]);   /* patch PLANREQ-F: our due dates (a Monday each) */
 cset('projects', [{ id: 'P1', name: 'Sample Clinic Remodel', client: 'Sample Health LLC', address: '100 Sample St', status: 'estimating', autoPO: 'T101', pm: 'Sam Biffle', createdAt: at, updatedAt: at }]);
 /* what subportal.js requestPlans writes (the same shape — test_PLANREQ_fn checks the server side) */
 const MSG = { id: 'M_PR_sample1', pid: 'P1', authorId: 'bidsite:u_sam', authorName: 'Sample Drywall LLC (bid site)', text: '📩 @Sam Biffle @Gus Estimator — Sample Drywall LLC (Sam Sample · 901-555-0141 · sam@sampledrywall.test) asked for plans, site walk / access on the bid portal job "Sample Clinic Remodel": “Need the full set.” Answer in 🏗 Bid portal → 📂 Manage → 💬 Q&A (↩ Reply / ✅ Mark sent), or add the plans there — everyone who asked is told.',
@@ -205,7 +205,7 @@ const sd = await A.ev(() => [window._gcSubDue('2026-11-25T09:00'), window._gcSub
 ok('6 sub due = our due − 1 day, same time; a weekend → the Friday before (Wed 11/25 → Tue 11/24; Mon 11/23 → Fri 11/20; Sun 11/22 → Fri 11/20)', JSON.stringify(sd) === JSON.stringify([{ date: '2026-11-24', time: '09:00' }, { date: '2026-11-20', time: '' }, { date: '2026-11-20', time: '08:00' }]), sd);
 await A.ev(() => window._gcBidPost.open({ leadId: 'L2' })); await wait(A, () => document.querySelector('#gcbp-modal #gcbp-due'));
 const pf = await A.ev(() => ({ due: document.getElementById('gcbp-due').value, t: document.getElementById('gcbp-duet').value, our: (document.querySelector('#gcbp-modal [data-bp-ourdue]') || {}).textContent }));
-ok('6 📢 Put on bid portal from a lead (our due Mon 11/30 15:30): the sub due is prefilled Fri 11/27 15:30 — "Our bid due: 11/30 15:30 — subs due 1 day before our due date"', pf.due === '2026-11-27' && pf.t === '15:30' && /Our bid due: 11\/30 15:30/.test(pf.our) && /1 day before our due date/.test(pf.our), pf);
+ok('6 📢 Put on bid portal from a lead (our due Mon 11/29/2027 15:30 — a date still ahead, patch BIDPLANS): the sub due is prefilled Fri 11/26 15:30 — "Our bid due: 11/29 15:30 — subs due 1 day before our due date"', pf.due === '2027-11-26' && pf.t === '15:30' && /Our bid due: 11\/29 15:30/.test(pf.our) && /1 day before our due date/.test(pf.our), pf);
 await shot(A, 'crm09_put_on_bid_portal_sub_due_prefill');
 await A.ev(() => { const m = document.getElementById('gcbp-modal'); if (m) m.remove(); });
 /* 7. patch PLANREQ-H: an invite's trades are SUGGESTED, never pre-selected; a clean list (no "5 tool" / "shingles"); the 💾 Save footer never covers a field */

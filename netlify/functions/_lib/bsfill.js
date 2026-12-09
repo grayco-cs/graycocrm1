@@ -156,6 +156,7 @@ function fill(c, data){
   set('title', s(e && (e.name || e.projectName)) || s(p && p.name) || s(l && (l.name || l.title)));
   set('address', addrJoin(p && s(p.address || p.jobAddress) ? p : (l || {})) || s(e && e.address));
   const our = ourDueOf(l || p || {}); if (!our.date && day(F.bidDue)) { our.date = day(F.bidDue); our.time = hm(F.bidDue); }
+  if (our.date && our.date < new Date(Date.now() - 864e5).toISOString().slice(0, 10)) { our.date = ''; our.time = ''; }   /* patch BIDPLANS: a bid date that has passed is an old one (e.g. a lead's date from months ago) — never our bid due / the sub due date */
   if (our.date) { set('ourDue', our.date); set('ourDueTime', our.time); set('bidDueDate', subDue(our.date)); set('bidDueTime', our.time); }   /* the CRM's rule: subs due 1 business day before ours */
   const est = s(e && (e.estimator || e.estimatorName)) || s(l && l.estimator) || holdName(l, 'estimator') || s(p && p.estimator);
   set('estimator', person(data, est));

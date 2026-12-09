@@ -145,14 +145,14 @@ const S = await page(D); await login(S, 'sam@sampledrywall.test', 'Sub-Pass-123'
 await openJob(S, 'Sample Clinic Remodel (no plans yet)');
 await S.waitForSelector('[data-planreq-open="big"]', { timeout: 20000 });
 const b1 = await S.evaluate(() => ({ btn: document.querySelector('[data-planreq-open="big"]').textContent, box: document.getElementById('plans-request').innerText }));
-ok('1 a job with no plans: a clear "📩 Request plans / more info" button', /📩 Request plans \/ more info/.test(b1.btn) && /plans are not here yet/i.test(b1.box), b1);
+ok('1 a job with no plans: "📐 Plans coming soon" (patch BIDPLANS) + the "📩 Request plans / more info" button (optional)', /📩 Request plans \/ more info/.test(b1.btn) && /Plans coming soon/.test(b1.box), b1);
 await S.evaluate(() => document.getElementById('plans-request').scrollIntoView({ block: 'center' }));
 await shot(S, 'pr01_bidsite_sub_noplans_button');
 await S.click('[data-planreq-open="big"]');
 await S.waitForSelector('[data-planreq-form]');
 const f1 = await S.evaluate(() => ({ needs: [...document.querySelectorAll('[data-planreq-need]')].map(x => x.getAttribute('data-planreq-need') + (x.checked ? '+' : '')), from: document.querySelector('[data-planreq-from]').textContent }));
-ok('1 the form: ☐ Plans (ticked) ☐ Specs ☐ Site walk / access ☐ Other + note; "From (your profile): Sample Drywall LLC · Sam Sample · 901-555-0141 · sam@…"', f1.needs.join() === 'plans+,specs,sitewalk,other' && /Sample Drywall LLC · Sam Sample · 901-555-0141 · sam@sampledrywall\.test/.test(f1.from), f1);
-await S.click('[data-planreq-need="plans"]'); await S.click('[data-plans="ask"]');
+ok('1 the form: ☐ Plans ☐ Specs ☐ Site walk / access ☐ Other (nothing pre-ticked — patch BIDPLANS) + note; "From (your profile): Sample Drywall LLC · Sam Sample · 901-555-0141 · sam@…"', f1.needs.join() === 'plans,specs,sitewalk,other' && /Sample Drywall LLC · Sam Sample · 901-555-0141 · sam@sampledrywall\.test/.test(f1.from), f1);
+await S.click('[data-plans="ask"]');
 ok('1 nothing ticked → "Tick what you need."', /Tick what you need/.test(await S.textContent('[data-planreq-err]').catch(() => '')));
 await S.click('[data-planreq-need="plans"]'); await S.click('[data-planreq-need="sitewalk"]');
 await S.fill('[data-plans="note"]', 'Need the full set and a walk-through time, please.');

@@ -152,7 +152,7 @@ const T = {
     viewedAt: 'viewed', downloadedAt: 'downloaded',
     lastActivity: 'Last Activity', noActivity: 'No activity yet.',
     markWon: 'Mark Won', markLost: 'Mark Lost', wonJob: 'WON', lostJob: 'LOST',
-    noPlansYet: 'No plans yet.', requestPlans: "Request plans — I'm interested in bidding", plansNoneYet: 'The plans are not here yet. Ask for them and we will e-mail you as soon as they are.', plansNotePh: 'Note for GrayCo (optional) — e.g. your trade or what you need',
+    noPlansYet: 'No plans yet.', requestPlans: "Request plans — I'm interested in bidding", plansNoneYet: 'GrayCo is getting the plans ready — they will show right here. You don\'t need to ask; use the button only if you want a note when they are posted or need something else.', plansSoon: '📐 Plans coming soon', noPlansStaff: 'No plans uploaded yet — add plans (subs see "Plans coming soon").', plansNotePh: 'Note for GrayCo (optional) — e.g. your trade or what you need',
     prBtn: '📩 Request plans / more info', prSmall: '📩 Request more info', prTitle: 'Request plans / more info', prWhat: 'What do you need?', prPlans: 'Plans', prSpecs: 'Specs', prSitewalk: 'Site walk / access', prOther: 'Other',
     prNotePh: 'Note for GrayCo (optional) — e.g. which sheets, your trade, best time for a walk', prFrom: 'From (your profile)', prSend: 'Send request', prCancel: 'Cancel', prPickOne: 'Tick what you need.', prOtherNote: 'Write what you need.',
     prSent: 'Request sent — the job\'s PM / estimator will get back to you.', prOpen: 'Request sent {d}', prWaiting: 'GrayCo\'s PM / estimator has it — you will hear back here and by e-mail.', prPosted: 'Plans are now posted — see them below.',
@@ -480,7 +480,7 @@ const T = {
     viewedAt: 'vio', downloadedAt: 'descargó',
     lastActivity: 'Última Actividad', noActivity: 'Sin actividad aún.',
     markWon: 'Marcar Ganado', markLost: 'Marcar Perdido', wonJob: 'GANADO', lostJob: 'PERDIDO',
-    noPlansYet: 'Todavía no hay planos.', requestPlans: 'Pedir planos — quiero cotizar', plansNoneYet: 'Los planos todavía no están aquí. Pídalos y le enviaremos un correo en cuanto estén.', plansNotePh: 'Nota para GrayCo (opcional) — por ejemplo su oficio o lo que necesita',
+    noPlansYet: 'Todavía no hay planos.', requestPlans: 'Pedir planos — quiero cotizar', plansNoneYet: 'GrayCo está preparando los planos — aparecerán aquí mismo. No necesita pedirlos; use el botón solo si quiere un aviso cuando estén publicados o necesita otra cosa.', plansSoon: '📐 Planos próximamente', noPlansStaff: 'Todavía no se han subido planos — agregue los planos (los subs ven "Planos próximamente").', plansNotePh: 'Nota para GrayCo (opcional) — por ejemplo su oficio o lo que necesita',
     prBtn: '📩 Pedir planos / más información', prSmall: '📩 Pedir más información', prTitle: 'Pedir planos / más información', prWhat: '¿Qué necesita?', prPlans: 'Planos', prSpecs: 'Especificaciones', prSitewalk: 'Visita al sitio / acceso', prOther: 'Otro',
     prNotePh: 'Nota para GrayCo (opcional) — p. ej. qué hojas, su oficio, mejor hora para la visita', prFrom: 'De (su perfil)', prSend: 'Enviar pedido', prCancel: 'Cancelar', prPickOne: 'Marque lo que necesita.', prOtherNote: 'Escriba lo que necesita.',
     prSent: 'Pedido enviado — el gerente / estimador del trabajo le responderá.', prOpen: 'Pedido enviado {d}', prWaiting: 'El gerente / estimador de GrayCo lo tiene — le responderán aquí y por correo.', prPosted: 'Los planos ya están publicados — véalos abajo.',
@@ -2728,9 +2728,27 @@ function PoBox({ t, job, isAdmin, setJobs, showToast }) {
           onClick={() => { const nx = !open; setOpen(nx); if (nx && !cands) search(''); }}>🔗 {job.crmProjectId ? t.poChangeLink : t.poLinkTo}</button>)}
     </div>);
 }
-function BidDetails({ t, job }) {
+/* patch BIDCONTACT (owner 12/9: "changed it, still says the old one"): Bid details → Contacts is built from the job's CURRENT people (pmId /
+   estimatorId → the staff list), never the text saved when it was posted. A saved name that is not the current person is dropped. While the
+   job is bid the server sends a sub no PM at all (the estimator only). */
+function liveContacts(job, users) {
+  const c0 = job.contacts || {}, U = users || [], low = v => String(v || '').trim().toLowerCase();
+  const one = (id, name, phone, email) => {
+    const u = id ? U.find(x => x.id === id) : null;
+    if (u) return { n: u.name || '', p: u.phone || '', e: u.email || '' };
+    if (id || !name) return { n: '', p: '', e: '' };   /* assigned to someone the list does not have → nothing stale */
+    return { n: name, p: phone || '', e: email || '' };
+  };
+  const pmSet = !!(job.pmId || job.pmName || job.pmEmail);
+  let pm = one(job.pmId, c0.pmName, c0.pmPhone, c0.pmEmail);
+  if (!job.pmId && pmSet && pm.n && low(job.pmName) !== low(pm.n) && low(job.pmEmail) !== low(pm.e)) pm = { n: job.pmName || '', p: '', e: job.pmEmail || '' };   /* the job's PM changed */
+  if (!pmSet) pm = { n: '', p: '', e: '' };   /* no PM on the job (a sub's view while bidding) */
+  const es = one(job.estimatorId, c0.estName, c0.estPhone, c0.estEmail);
+  return { pmName: pm.n, pmPhone: pm.p, pmEmail: pm.e, estName: es.n, estPhone: es.p, estEmail: es.e };
+}
+function BidDetails({ t, job, users }) {
   useTxStore();
-  const w = job.siteWalk || {}, r = job.requirements || {}, c = job.contacts || {};
+  const w = job.siteWalk || {}, r = job.requirements || {}, c = liveContacts(job, users);
   const X = v => txOf(v, job.id) || v;   /* patch BIDES: GrayCo's typed words in Spanish when Español is on */
   const req = [r.bond && t.reqBond, r.prevailingWage && t.reqPrevailing, r.certifiedPayroll && t.reqPayroll, r.coi && (t.reqCoi + ([r.coiGl && 'GL ' + r.coiGl, r.coiWc && 'WC ' + r.coiWc, r.coiAuto && 'Auto ' + r.coiAuto].filter(Boolean).length ? ' (' + [r.coiGl && 'GL ' + r.coiGl, r.coiWc && 'WC ' + r.coiWc, r.coiAuto && 'Auto ' + r.coiAuto].filter(Boolean).join(', ') + ')' : '')),
     r.licenses && (t.reqLicenses + (r.licensesText ? ': ' + X(r.licensesText) : '')), r.mbeWbe && ('MBE / WBE' + (r.mbeWbeText ? ': ' + X(r.mbeWbeText) : ''))].filter(Boolean);
@@ -3120,7 +3138,7 @@ function PlansRequests({ t, job, user, isAdmin, showToast, onAdded, onLink, onAd
   const [form, setForm] = useState(false);
   const [err, setErr] = useState('');
   const hasPlans = (job.plans || []).length > 0 || (job.plansLinks || []).length > 0;
-  const [needs, setNeeds] = useState(() => ({ plans: !hasPlans, specs: false, sitewalk: false, other: false }));
+  const [needs, setNeeds] = useState(() => ({ plans: false, specs: false, sitewalk: false, other: false }));   /* patch BIDPLANS: no plans → "Plans coming soon"; asking is optional, nothing pre-ticked */
   const fileRef = useRef(null);
   useEffect(() => {
     let off = false;
@@ -3212,11 +3230,12 @@ function PlansRequests({ t, job, user, isAdmin, showToast, onAdded, onLink, onAd
       </div>);
   }
   return (
-    <div id="plans-request" data-planreq-big="1" style={{ marginBottom: 12, padding: 12, borderRadius: 8, background: '#FFFBEB', border: `1px solid ${styles.accent}` }}>
+    <div id="plans-request" data-planreq-big="1" data-plans-soon="1" style={{ marginBottom: 12, padding: 12, borderRadius: 8, background: '#FFFBEB', border: `1px solid ${styles.accent}` }}>
+      {!mineOpen && <div data-plans-soon-title="1" style={{ fontWeight: 700, fontSize: 15, marginBottom: 4 }}>{t.plansSoon}</div>}
       {status}
       {!mineOpen && !form && <>
         <div style={{ fontSize: 13, margin: status ? '8px 0' : '0 0 8px' }}>{t.plansNoneYet}</div>
-        <Btn data-planreq-open="big" onClick={() => setForm(true)} style={{ width: '100%', justifyContent: 'center' }}>{mine ? t.prAgain : t.prBtn}</Btn>
+        <Btn variant="ghost" size="sm" data-planreq-open="big" onClick={() => setForm(true)}>{mine ? t.prAgain : t.prBtn}</Btn>
       </>}
       {formBox}
     </div>
@@ -3926,7 +3945,8 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
           {/* PROJECT CONTACTS — PM + Estimator, prominent so subs can reach out */}
           {(() => {
             const pm = users.find(u => u.id === job.pmId);
-            const estimator = users.find(u => u.id === job.estimatorId);
+            /* patch BIDCONTACT: while bidding the server leaves the PM out — the estimator is the contact, else GrayCo's office */
+            const estimator = users.find(u => u.id === job.estimatorId) || (job.contactOffice && !pm ? { id: 'office', name: 'GrayCo Construction Services', title: t === T.es ? 'Oficina' : 'Office', phone: '901-585-0944', email: 'office@grayco-cs.com' } : null);
             const samePerson = pm && estimator && pm.id === estimator.id;
             if (!pm && !estimator) return null;
 
@@ -3986,7 +4006,7 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
                 ) : (
                   <>
                     <ContactBlock person={pm} role={t.projectManager} isFirst={true} />
-                    <ContactBlock person={estimator} role={t.estimator} isFirst={false} />
+                    <ContactBlock person={estimator} role={estimator && estimator.id === 'office' ? estimator.title : t.estimator} isFirst={false} />
                   </>
                 )}
               </Card>
@@ -4068,7 +4088,7 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
           )}
 
           {/* patch PLANREQ-E: what GrayCo filled in on 📂 Manage → 📝 Details (never internal notes / the RSVP list — the server leaves them out) */}
-          <BidDetails t={t} job={job} />
+          <BidDetails t={t} job={job} users={users} />
 
           {/* Trade-specific scopes (optional) — one card per trade */}
           {job.tradeScopes && job.tradeScopes.length > 0 && (
@@ -4227,7 +4247,7 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
                 else setJobs(jobs.map(j => j.id === job.id ? { ...j, plans: [...(j.plans || []), ...added] } : j)); }}
               onLink={(link) => { setJobs(jobs.map(j => j.id === job.id ? { ...j, plansLinks: [...(j.plansLinks || []), link] } : j)); }} />
             {(!job.plans || job.plans.length === 0) ? (
-              <div style={{ color: styles.text2, fontSize: 13 }}>{t.noPlansYet}</div>
+              (isAdmin ? <div data-noplans-line="1" style={{ color: (job.plansLinks || []).length ? styles.text2 : '#92400E', fontSize: 13, fontWeight: (job.plansLinks || []).length ? 400 : 700 }}>{(job.plansLinks || []).length ? t.noPlansYet : '📐 ' + t.noPlansStaff}</div> : null)   /* patch BIDPLANS: staff are told plainly; a sub sees "📐 Plans coming soon" in the box above */
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                 {job.plans.map((plan, i) => (
@@ -6180,7 +6200,7 @@ function ApprovedSubs({ t, users, setUsers, subDocs, showToast }) {
   const [viewingWork, setViewingWork] = useState(null);  // user whose CRM work & pay we're viewing
   const [crmSubs, setCrmSubs] = useState(null);          // the CRM's subcontractor list, for linking
   useEffect(() => {
-    api('crm-subs').then(r => setCrmSubs(r.subs || [])).catch(() => setCrmSubs([]));
+    api('crm-subs', { withPending: true }).then(r => setCrmSubs(r.subs || [])).catch(() => setCrmSubs([]));
   }, []);
   function linkCrm(id, crmSubId) {
     setUsers(users.map(u => u.id === id ? { ...u, crmSubId: crmSubId || null } : u));

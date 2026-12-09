@@ -189593,7 +189593,7 @@ function dueCell(j){
   var lbl = j.due ? 'Subs due ' + mdy(j.due) + (j.dueTime ? ' ' + j.dueTime : '') : 'No due date';
   return (ed ? '<button type="button" class="b" data-sys="dueedit" data-job="' + esc(j.id) + '" title="Change the date subs see" style="padding:2px 7px;font-size:12px;white-space:normal;text-align:left;max-width:100%' + (past ? ';color:#b91c1c;border-color:#fca5a5;font-weight:800' : '') + '"' + (past ? ' data-pastdue="1"' : '') + '>' + esc(lbl) + ' ✏️</button>'
       : '<span' + (past ? ' style="color:#b91c1c;font-weight:800" data-pastdue="1"' : '') + '>' + esc(lbl) + '</span>')
-    + (j.ourDue ? '<div class="mut" data-ourdue="' + esc(j.id) + '">Our bid due ' + esc(mdy(j.ourDue) + (j.ourDueTime ? ' ' + j.ourDueTime : '')) + '</div>' : '');
+    + (j.ourDue ? '<div class="mut" data-ourdue="' + esc(j.id) + '">Our bid due ' + esc(mdy(j.ourDue) + (j.ourDueTime ? ' ' + j.ourDueTime : '')) + (j.due && s(j.ourDue).slice(0, 10) < s(j.due).slice(0, 10) ? ' <b data-ourdue-old style="color:#b45309" title="Before the sub due date — an old date? Fix it in 📂 Manage → 📝 Details">⚠ before the subs\' date</b>' : '') + '</div>' : '');   /* patch BIDPLANS */
 }
 function dueEdit(id){
   var td = D.querySelector('#gc-sys-bp-mount [data-sys-duecell="' + id + '"]'); if (!td) return; var j = jobOf(id);
@@ -190068,7 +190068,7 @@ function css(){
   var st = D.createElement('style'); st.id = 'gcsys2-css'; st.setAttribute('data-gc-keep', '1');
   st.textContent = '#gcsys2-shade{position:fixed;inset:0;background:rgba(15,10,40,.35);z-index:100050}'
     + '#gcsys2{position:fixed;top:0;right:0;bottom:0;width:min(820px,100vw);background:#fff;z-index:100060;box-shadow:-10px 0 34px rgba(0,0,0,.2);display:flex;flex-direction:column;font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#1b1640}'
-    + '#gcsys2 .hd{background:#241968;color:#fff;padding:14px 16px;display:flex;gap:10px;align-items:flex-start}#gcsys2 .hd h3{margin:0;font-size:17px;flex:1;min-width:0;word-break:break-word}#gcsys2 .hd .mut{color:#c9c3ea}#gcsys2 .hd button{background:transparent;border:0;color:#fff;font-size:22px;cursor:pointer;min-width:40px;min-height:40px}'
+    + '#gcsys2 .hd{background:#0b4a57;color:#fff;padding:14px 16px;display:flex;gap:10px;align-items:flex-start}#gcsys2 .hd h3{margin:0;font-size:17px;flex:1;min-width:0;word-break:break-word}#gcsys2 .hd .mut{color:#c9c3ea}#gcsys2 .hd button{background:transparent;border:0;color:#fff;font-size:22px;cursor:pointer;min-width:40px;min-height:40px}'
     + '#gcsys2 .tabs{display:flex;gap:4px;flex-wrap:wrap;padding:8px 12px;border-bottom:1px solid #eeeaf6;background:#faf9fe}#gcsys2 .tabs button{border:1px solid #e1dcef;background:#fff;border-radius:999px;padding:6px 11px;font:600 13px system-ui;cursor:pointer;color:#1b1640}#gcsys2 .tabs button.on{background:#241968;color:#fff;border-color:#241968}'
     + '#gcsys2 .bd{flex:1;overflow:auto;padding:14px 16px 40px}#gcsys2 h4{margin:14px 0 6px;font-size:15px}#gcsys2 .mut{color:#6b6787;font-size:12px}'
     + '#gcsys2 .b{border:1px solid #d6d1e6;background:#fff;color:#1b1640;border-radius:8px;padding:6px 11px;font-weight:600;cursor:pointer;font-size:13px}#gcsys2 .b.pri{background:#241968;color:#fff;border-color:#241968}#gcsys2 .b.red{color:#b91c1c}#gcsys2 .b[disabled]{opacity:.5;cursor:default}'
@@ -190127,7 +190127,7 @@ function draw(){
       + '</div>' + (r && !j.deleted ? '<button type="button" data-a="invite" title="The same sub list as 🏗 Bid portal → 👷 Subs" style="flex:none;align-self:flex-start;margin-right:6px;padding:4px 10px;font:700 12px system-ui;min-height:30px;border:1px solid #c9c3ea;border-radius:999px;color:#fff;background:rgba(255,255,255,.08);cursor:pointer">✉️ Invite subs</button>' : '')   /* patch SUBSYNC */
       + '<button type="button" data-a="close" aria-label="Close">✕</button></div>'
       + '<div class="tabs" role="tablist">' + TABS.map(function(t){ return '<button type="button" role="tab" data-a="tab" data-t="' + t[0] + '"' + (M.tab === t[0] ? ' class="on"' : '') + '>' + t[1] + (t[0] === 'qa' && r ? ' (' + arr(r.questions).length + ')' + (openReqs().length ? ' · 📩 ' + openReqs().length : '') : t[0] === 'addenda' && r ? ' (' + arr(j.addenda).length + ')' : '') + '</button>'; }).join('') + '</div>'
-      + '<div class="bd" data-tab="' + M.tab + '">' + (r && r.paused ? '<div class="paused">⏸ Data-entry mode is on: what you post shows on the bid site, but no e-mail goes to a sub (it is held; send it after the pause).</div>' : '')
+      + '<div class="bd" data-tab="' + M.tab + '">' + noPlansBar(r) + (r && r.paused ? '<div class="paused">⏸ Data-entry mode is on: what you post shows on the bid site, but no e-mail goes to a sub (it is held; send it after the pause).</div>' : '')
       + (M.err && !r ? '<div style="color:#b91c1c">' + esc(M.err) + '</div>' : !r ? '<div class="mut">Loading…</div>' : body()) + '</div>'
       + (r && M.tab === 'details' ? '<div class="ft" data-details-foot style="flex:none;border-top:1px solid #e7e3f2;background:#fff;padding:10px 16px;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><button type="button" class="b pri" data-a="dsave">💾 Save details</button><span class="mut">On a job subs can see, what changes for them (due date, site walk, requirements, bid form…) goes to them as one 📣 Update.</span></div>' : '');
   });
@@ -190164,7 +190164,7 @@ function hdrTradesDue(j){
   var tl = tradesOf(j);
   return '<div data-hdr-trades style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap;align-items:center"><span class="mut" style="color:#c9c3ea">Trades we are bidding:</span> ' + chipsHtml(tl) + (!tl.length && s(j.tradesSuggested) ? ' <span class="mut" style="color:#fcd34d" data-hdr-sugg>💡 ' + s(j.tradesSuggested).split(/\s*[,;]\s*/).filter(Boolean).length + ' suggested from the invite — pick them in ✏️ Trades</span>' : '')
     + ' <button type="button" data-a="dtab" data-f="trades" style="font:700 12px system-ui;min-height:26px;min-width:0;padding:2px 10px;border:1px solid #c9c3ea;border-radius:999px;color:#fff;background:rgba(255,255,255,.08)">✏️ Trades</button>'
-    + ' <span class="mut" style="color:#c9c3ea;margin-left:6px" data-hdr-due>⏰ ' + esc(j.due ? 'Subs due ' + j.due + (j.dueTime ? ' ' + j.dueTime : '') : 'No sub due date') + (j.ourDue ? ' · Our bid due ' + j.ourDue + (j.ourDueTime ? ' ' + j.ourDueTime : '') : '') + '</span>'   /* patch PLANREQ-F */
+    + ' <span class="mut" style="color:#c9c3ea;margin-left:6px" data-hdr-due>⏰ ' + esc(j.due ? 'Subs due ' + j.due + (j.dueTime ? ' ' + j.dueTime : '') : 'No sub due date') + (j.ourDue ? ' · Our bid due ' + j.ourDue + (j.ourDueTime ? ' ' + j.ourDueTime : '') : '') + '</span>'   /* patch PLANREQ-F */ + (ourDueOld(j) ? ' <span class="pill warn" data-hdr-ourdue-old title="Our bid can\'t be due before the subs\' bids — fix it in ✏️ Due (📝 Details → Our bid due)">⚠ Our bid due is before the sub due date — an old date?</span>' : '')   /* patch BIDPLANS */
     + ' <button type="button" data-a="dtab" data-f="due" style="font:700 12px system-ui;min-height:26px;min-width:0;padding:2px 10px;border:1px solid #c9c3ea;border-radius:999px;color:#fff;background:rgba(255,255,255,.08)">✏️ Due</button>'
     + (j.dueNotify ? ' <button type="button" data-a="duenotify" data-due-notify="' + esc(j.id) + '" title="The bid due date moved from ' + esc(j.dueNotify.from) + ' to ' + esc(j.dueNotify.to) + ' without telling the subs. This sends them an update (on the bid site now; the e-mail waits on ✅ Approvals)." style="font:700 12px system-ui;min-height:26px;min-width:0;padding:2px 10px;border:1px solid #fcd34d;border-radius:999px;color:#78350f;background:#fef3c7">🔔 Notify bidders of new date</button>' : '')   /* patch BIDDUE */
     + (j.biddingClosed ? ' <span class="pill warn">⏸ bidding closed</span>' : '')
@@ -190301,6 +190301,21 @@ function reviewHtml(){
     + '<table><colgroup><col><col style="width:120px"><col style="width:200px"></colgroup><tbody>' + rows + '</tbody></table>'
     + '<div class="row"><button type="button" class="b pri" data-a="rvsave">💾 Save ' + n + ' file' + (n === 1 ? '' : 's') + ' to the bid job</button><button type="button" class="b" data-a="rvdrop">Cancel</button></div></div>';
 }
+/* patch BIDPLANS v1 */ /* a job with no plans a sub can see → staff are told, on every tab */
+function plansForSubs(r){
+  if (!r) return -1; if (typeof r.subPlans === 'number') return r.subPlans;
+  return arr(r.plans).filter(function(p){ return p && !p.staffOnly; }).length + arr(job().plansLinks).length;
+}
+function noPlansBar(r){
+  var j = job(); if (!r || !j || j.deleted || plansForSubs(r) !== 0) return '';
+  var w = arr(r.planreqs).filter(function(q){ return q && q.open && (!arr(q.needs).length || arr(q.needs).indexOf('plans') > -1); }).length;
+  return '<div data-noplans style="background:#fffbeb;border:1px solid #fcd34d;color:#78350f;border-radius:10px;padding:8px 10px;margin:0 0 10px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">'
+    + '<b>📐 No plans uploaded yet — add plans</b><span style="flex:1;min-width:180px;font-size:13px">Subs see "Plans coming soon" on the bid site.'
+    + (w ? ' <b data-noplans-waiting>' + w + ' sub' + (w === 1 ? ' is' : 's are') + ' waiting for them</b> — adding the plans answers ' + (w === 1 ? 'that request' : 'each request') + ' on the bid site.' : '') + '</span>'
+    + '<button type="button" class="b pri" data-a="pick">＋ Add plans</button>' + (M.tab === 'plans' ? '' : '<button type="button" class="b" data-a="tab" data-t="plans">📐 Plans &amp; specs</button>') + '</div>';
+}
+/* our bid due before the sub due date: an old date (e.g. the lead's bid date from months ago) */
+function ourDueOld(j){ return !!(j && s(j.ourDue) && s(j.due) && s(j.ourDue).slice(0, 10) < s(j.due).slice(0, 10)); }
 function plansHtml(){
   var r = M.data, ps = arr(r.plans), ls = arr(job().plansLinks);
   return reviewHtml() + '<div class="drop" data-for="plans" data-a="pick" tabindex="0">⬆ <b>Drop plans, specs and scopes here</b>, or tap to pick (several at once)<div class="mut">Any file — PDF, Word, Excel, PowerPoint, pictures, DWG / DXF, or a ZIP (unpacked into its sheets) — up to 50 MB a file (bigger: add a 🔗 link below). Each is sorted by trade before you save. They go to the bid site; invited subs download them there.</div></div>'
@@ -245332,7 +245347,7 @@ function paintSheet(){
   } else h += '<div class="note" style="margin-top:10px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:8px 10px">You can look; only an owner (Owner 1 or Owner 2) can reset a password or change this account.</div>';
   if (SH.busy) h += '<div class="w" data-sa-busy style="margin-top:8px">' + esc(SH.busy) + '</div>';
   m.innerHTML = h + '</div>';
-  if (ed && !SH.crmSubs) { SH.crmSubs = []; api('crm-subs', {}).then(function(j){ SH.crmSubs = arr(j.subs); paintSheet(); }, function(){ SH.crmSubs = null; }); }
+  if (ed && !SH.crmSubs) { SH.crmSubs = []; api('crm-subs', { withPending: true }).then(function(j){ SH.crmSubs = arr(j.subs); paintSheet(); }, function(){ SH.crmSubs = null; }); }
 }
 function run(label, action, body, done){
   if (SH.busy) return; SH.busy = label; SH.err = ''; paintSheet();
@@ -247486,7 +247501,7 @@ function create(o){
       + (pendOf(c.p || c.l) ? '<div class="gcpf-pend" data-pf-pmpending>PM: <b>' + esc(pendOf(c.p || c.l).name) + '</b> — waiting for Owner approval</div>' : '')
       + (!isAdmin() ? '<div class="gcpf-mut" data-pf-pmnote>A PM you pick goes to an Owner for approval first — the PM is not told until then.</div>' : '') + '</div></div>'
       + '<div class="gcpf-mut" data-pf-asgnote>' + (c.l || c.p ? 'Saved on the ' + (c.p ? 'job' : 'lead') + ' — the Leads table shows them; the person assigned gets the usual assignment notice.' : 'Link a CRM lead or job to save them on it too.') + '</div>'
-      + chk('showContacts', 'Subs see them as the contacts (staff phone / e-mail only)');
+      + chk('showContacts', 'Subs see the estimator as the contact while bidding (staff phone / e-mail only; the PM shows once the job is won)')   /* patch BIDCONTACT */;
     var dates = '<div class="gcpf-g2"><div>' + lab('Our bid due <span class="gcpf-mut">(to the GC / owner — staff only)</span>', 'gcpf-ourdue') + '<div class="gcpf-row">' + inp('gcpf-ourdue', 'ourDue', 'date') + inp('gcpf-ourduet', 'ourDueTime', 'time', '', ' style="max-width:120px"') + '</div></div>'
       + '<div>' + lab('Questions due by', 'gcpf-qdue') + inp('gcpf-qdue', 'questionsDue', 'date') + '</div></div>'
       + lab('Site walk / pre-bid meeting', 'gcpf-walkd') + '<div class="gcpf-row">' + inp('gcpf-walkd', 'walkDate', 'date') + inp('gcpf-walkt', 'walkTime', 'time', '', ' style="max-width:120px"') + chk('walkMandatory', 'mandatory') + '</div>'
@@ -248357,6 +248372,7 @@ function draw(pj, jl){
   var title = (J && J.title) || s(e && e.name) || s(p && p.name) || s(l && (l.name || l.title)) || '';
   var addr = (J && J.address) || addrJoin(p || l || {}) || s(e && e.address);   /* patch BIDINVITE2: never "England, AR, England, AR" */
   var our = (J && J.ourDue) ? { date: J.ourDue, time: s(J.ourDueTime) } : ourDueOf(l || (e && e.leadId ? lead(e.leadId) : null) || p);   /* patch PLANREQ-F */
+  UI.ourOld = ''; if (!J && our.date) { var td0 = new Date(), today0 = td0.getFullYear() + '-' + ('0' + (td0.getMonth() + 1)).slice(-2) + '-' + ('0' + td0.getDate()).slice(-2); if (our.date < today0) { UI.ourOld = our.date; our = { date: '', time: '' }; } }   /* patch BIDPLANS: a bid date that has passed is an old one — not our bid due */
   var due = (J && J.due) || subDue(our.date), dueT = (J && J.due) ? s(J.dueTime) : our.time;
   UI.our = our;
   var scope = J ? s(J.scope) : scopeText(c), specs = J ? s(J.specs) : '';
@@ -248377,6 +248393,7 @@ function draw(pj, jl){
     + '<div class="chips" data-bp-trades>' + tl.map(function(t){ return '<button type="button" class="chip' + (UI.trades[t] ? ' on' : '') + '" data-bp="trade" data-t="' + esc(t) + '">' + esc(t) + '</button>'; }).join('') + '</div>'
     + '<div style="display:flex;gap:6px;margin-top:6px"><input type="text" id="gcbp-trade" placeholder="Another trade (e.g. Exterior paint)" maxlength="40"><button type="button" class="b" data-bp="addtrade">＋ Add</button></div>'
     + '<div class="row2"><div><label class="f" for="gcbp-due">Sub bid due date <span class="mut">(what subs see — <span class="gcpf-req">*</span> for 🌐 Public)</span></label><input type="date" id="gcbp-due" value="' + esc(due) + '"> <input type="time" id="gcbp-duet" value="' + esc(dueT) + '" style="width:110px">'
+      + (UI.ourOld ? '<div class="mut" data-bp-ourold style="color:#b45309">⚠ The lead\'s bid date (' + esc(md(UI.ourOld)) + ') has passed, so it was left out — set the sub due date here and update the lead\'s bid date.</div>' : '')   /* patch BIDPLANS */
       + (our.date ? '<div class="mut" data-bp-ourdue>Our bid due: <b>' + esc(md(our.date) + (our.time ? ' ' + our.time : '')) + '</b>' + (!(J && J.due) ? ' — subs due 1 day before our due date (a weekend → the Friday before)' : '') + '</div>' : '') + '</div><div><label class="f" for="gcbp-addr">Site address</label><input type="text" id="gcbp-addr" maxlength="240" value="' + esc(addr) + '"></div></div>'
     + '<label class="f" for="gcbp-scope">Scope of work</label><textarea id="gcbp-scope" rows="5" maxlength="20000" placeholder="e.g. 2,500 SF exterior repaint: pressure wash, scrape, prime bare wood, 2 coats SW Duration">' + esc(scope) + '</textarea>'
     + '<label class="f" for="gcbp-specs">Specs / notes for bidders</label><textarea id="gcbp-specs" rows="3" maxlength="20000" placeholder="e.g. Colors: body SW 7036, trim SW 7006. Work hours 8–5, occupied home.">' + esc(specs) + '</textarea>'

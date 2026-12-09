@@ -93,6 +93,23 @@ function subJobView(j, trades, planItems){
   delete v.dueNotify; delete v.dueSetBy; delete v.dueSetVia; delete v.dueAutoAt;   /* patch BIDDUE: staff only (who moved the date, the 🔔 notify mark) */
   delete v.internalNotes; delete v.crmFileRefs; delete v.ourDue; delete v.ourDueTime;   /* patch PLANREQ-F: subs see only the sub due date */ if (!v.showOwnerGc) delete v.ownerGc;   /* patch PLANREQ-E: internal notes never; the owner / GC only when GrayCo ticks "show it" */
   if (v.siteWalk && typeof v.siteWalk === 'object') v.siteWalk = pick(v.siteWalk, ['date', 'time', 'location', 'mandatory']);   /* never the RSVP list */
+  /* patch BIDCONTACT (owner 12/9: "While these jobs are in bidding I don't want them calling PMs … PMs on bid jobs don't win, they're just
+     assigned"): while a job is being bid, a sub gets the ESTIMATOR as the contact — never the PM's name / phone / e-mail; no estimator →
+     GrayCo's office (contactOffice). Once the job is won the PM shows as before. */
+  if (!pmShown(j)) {
+    delete v.pmId; delete v.pmEmail; delete v.pmName; delete v.pmPending; delete v._pmName;
+    if (v.contacts && typeof v.contacts === 'object') v.contacts = pick(v.contacts, ['estName', 'estPhone', 'estEmail']);
+    if (!s(v.estimatorId) && !s(v.contacts && v.contacts.estName)) v.contactOffice = true;
+  }
+  /* patch BIDCONTACT ("changed it, still says the old one"): the contacts saved when it was posted are not the current people — a saved
+     PM / estimator that is no longer the job's is dropped (the job's current PM name / e-mail stands in); read-time only, nothing rewritten */
+  if (v.contacts && typeof v.contacts === 'object') {
+    const c = Object.assign({}, v.contacts);
+    if (s(c.pmName) && (s(j.pmName) || s(j.pmEmail)) && low(c.pmName) !== low(j.pmName) && (!s(c.pmEmail) || low(c.pmEmail) !== low(j.pmEmail))) {
+      if (v.pmId !== undefined || v.pmName !== undefined) { c.pmName = s(j.pmName); c.pmEmail = low(j.pmEmail); c.pmPhone = ''; } else { delete c.pmName; delete c.pmEmail; delete c.pmPhone; } }
+    if (okEmail(low(c.estEmail)) && s(j.estimatorId) && /^st_/.test(s(j.estimatorId)) && staffId(low(c.estEmail)) !== s(j.estimatorId)) { delete c.estName; delete c.estEmail; delete c.estPhone; }
+    v.contacts = c;
+  }
   const mine = (Array.isArray(trades) ? trades : []).map(function(x){ return low(x); }).filter(Boolean);   /* arr() keeps objects only */
   if (Array.isArray(v.tradeScopes) && mine.length) v.tradeScopes = v.tradeScopes.filter(function(ts){ const t = low(ts && ts.trade); return !t || mine.some(function(m){ return t.indexOf(m) > -1 || m.indexOf(t) > -1; }); });
   if (Array.isArray(v.tradeScopes)) v.tradeScopes = v.tradeScopes.map(function(ts){ return pick(ts, ['id', 'trade', 'scope', 'files']); })   /* patch PLANREQ-C: + the trade's scope files */
@@ -123,6 +140,8 @@ const GC_PRICE_FIELDS = ['estValue', 'estimatedValue', 'estimateValue', 'estimat
 /* a dollar amount typed into a list a sub / supplier sees ("4 RTUs @ $9,000") is taken out */
 function noPrices(t){ return s(t).replace(/(@\s*)?\$\s?\d[\d,]*(\.\d+)?(\s*(ea|each|\/\s*\w+))?/gi, '').replace(/[ \t]{2,}/g, ' ').replace(/[ \t]+$/gm, '').slice(0, 20000); }
 function SV(){ return require('./_lib/subvis.js'); }
+/* patch BIDCONTACT: the job is won (the PM is the subs' contact from then on); while bidding / estimating it is not */
+function pmShown(j){ const st = low(j && j.status); return st === 'won' || st === 'awarded' || st === 'active' || st === 'in progress' || !!(j && (j.wonAt || j.awardedAt)); }
 /* patch BIDVIS: a job's plan files a sub may open — the admin's toggle is kept on the job's plan list (job.plans, by name) */
 function subPlans(items, job){
   const meta = arr(job && job.plans);
@@ -2067,7 +2086,7 @@ async function requestPlans(who, body, ctx){
   try { rec.ping = !!(await sfPing(s(crm.pid) || sfPid(job), s(crm.msgId) || ('planreq_' + rec.id), contacts, rec.company + ' (' + (rec.via === 'portal' ? 'sub portal' : 'bid site') + ') on ' + s(job.title), '📩 ' + rec.company + ' asked for ' + prWhat(rec).toLowerCase() + (rec.note ? ': ' + rec.note : ''))).ok; } catch (e) {}
   Object.assign(rec, { msgId: s(crm.msgId), todoId: s(crm.todoId), threadPid: s(crm.pid) });
   await upsertRows([{ collection: 'planreqs', id: id, job_id: jobId, user_id: p.id, email: rec.email, data: rec }], who.email);
-  return { ok: true, request: subReqView(rec), to: contacts.map(function(c){ return { name: c.name, roles: c.roles }; }) };
+  return { ok: true, request: subReqView(rec), to: (pmShown(job) ? contacts : contacts.filter(function(c){ return !(c.roles.length === 1 && c.roles[0] === 'PM'); })).map(function(c){ return { name: c.name, roles: pmShown(job) ? c.roles : c.roles.filter(function(r){ return r !== 'PM'; }) }; }) };   /* patch BIDCONTACT */
 }
 /* GrayCo answers a request (CRM 📂 Manage → 💬 Q&A; bid-hub op planreq checks who may): ↩ reply / ✅ mark sent */
 async function planReqAct(who, body){
@@ -2675,6 +2694,30 @@ function crmSubList(data){
   arr(data.subs).forEach(function(r){ add(r, true); });
   return out;
 }
+/* patch SUBAPPR (owner 12/9: "The Lawn Medic … was never approved"): a CRM Subs record made from a bid-site sign-up carries the account's
+   approval (portal.status: pending / denied / archived …) — it is not a sub GrayCo approved until that reads 'approved'. A record the office
+   added by hand (no portal status) is GrayCo's own. Only approved subs are offered in any invite picker / suggestion / search. */
+function crmSubApproved(r){ const st = low(r && r.portal && r.portal.status); return !st || st === 'approved'; }
+/* patch BIDCONTACT: who a sub calls / e-mails about a job while it is bid — its estimator (the job's contacts, else the estimator's staff
+   profile + CRM people list phone), else GrayCo's office; never the PM. null once the job is won (the PM is the contact then). */
+async function bidContactFor(job){
+  if (!job || pmShown(job)) return null;
+  const c = job.contacts || {};
+  if (s(c.estName)) return { name: s(c.estName), phone: s(c.estPhone), email: low(c.estEmail), role: 'estimator' };
+  let em = low(job.estimatorEmail), name = '';
+  if (!okEmail(em) && s(job.estimatorId)) { try { const st = (await staffList()).find(function(x){ return staffId(x.email) === s(job.estimatorId); }); if (st) { em = low(st.email); name = s(st.name); } } catch (e) {} }
+  if (okEmail(em)) {
+    let u = null; try { u = arr((await kvRead(['users'])).users).find(function(x){ return x && low(x.email) === em; }) || null; } catch (e) {}
+    return { name: name || s(u && u.name) || em.split('@')[0], phone: s(u && (u.phone || u.cell || u.mobile)), email: em, role: 'estimator' };
+  }
+  return { name: 'GrayCo office', phone: OFFICE_PHONE, email: OFFICE, role: 'office' };
+}
+function bidContactLine(c, es){
+  if (!c) return '';
+  const bits = [c.phone, c.email].filter(Boolean).map(esc).join(' · ');
+  return c.role === 'office' ? (es ? '¿Preguntas mientras oferta? Llame o escriba a la oficina de GrayCo: ' : 'Questions while you bid? Call or e-mail the GrayCo office: ') + bits + '.'
+    : (es ? '¿Preguntas mientras oferta? Llame o escriba al estimador, <b>' : 'Questions while you bid? Call or e-mail the estimator, <b>') + esc(c.name) + '</b>' + (bits ? ': ' + bits : '') + '.';
+}
 async function crmSubs(){
   const data = await crmData();
   /* patch AUTO7: each sub's scorecard (0–100 + a letter) — the best first when picking who gets the bid package */
@@ -2682,7 +2725,7 @@ async function crmSubs(){
   const FA = require('./_lib/fa-core.js');
   return crmSubList(data).filter(function(r){ return s(r.id); }).map(function(r){
     let sc = null; try { sc = FA.subScore(r, { schedule: more.schedule, punch: more.punch, tickets: more.gc_warranty_tickets, ratings: more.gc_sub_ratings }); } catch (e) {}
-    return { id: s(r.id), name: s(r.name || r.company), company: s(r.company), email: low(r.email), phone: s(r.phone), trade: s(r.trade || r.cat), score: sc ? sc.score : null, grade: sc ? sc.letter : '', flag: /^(preferred|dnu)$/.test(low(r.subFlag)) ? low(r.subFlag) : '' };
+    return { id: s(r.id), name: s(r.name || r.company), company: s(r.company), email: low(r.email), phone: s(r.phone), trade: s(r.trade || r.cat), score: sc ? sc.score : null, grade: sc ? sc.letter : '', flag: /^(preferred|dnu)$/.test(low(r.subFlag)) ? low(r.subFlag) : '', pending: crmSubApproved(r) ? undefined : (low(r.portal && r.portal.status) || 'pending') };   /* patch SUBAPPR */
   }).sort(function(a, b){ const fw = function(x){ return x.flag === 'preferred' ? 1 : x.flag === 'dnu' ? -1 : 0; };   /* patch DEPTH1: ⭐ Preferred first, ⛔ Do not use last */
     return fw(b) - fw(a) || (b.score == null ? -1 : b.score) - (a.score == null ? -1 : a.score) || a.name.localeCompare(b.name); });
 }
@@ -2850,7 +2893,7 @@ async function inviteSend(who, body){
     const inv = Object.assign({}, have[e] || { id: 'i_' + Date.now().toString(36) + crypto.randomBytes(4).toString('hex'), jobId: jobId, email: e, token: crypto.randomBytes(16).toString('hex'), createdAt: at, createdBy: who.email, via: 'bidsite' }, { as: sup ? 'supplier' : 'sub' }, coName ? { company: coName } : {});
     if (sw.invite) {
       const link = acct ? PORTAL_ORIGIN + '/' : PORTAL_ORIGIN + '/?invite=' + inv.token + '&job=' + encodeURIComponent(jobId) + (sup ? '&as=supplier' : '');
-      const m = BM.inviteMail(jr.data, link, !!(acct && acct.lang === 'es'), sup, !!acct);
+      const m = BM.inviteMail(jr.data, link, !!(acct && acct.lang === 'es'), sup, !!acct, bidContactLine(await bidContactFor(jr.data), !!(acct && acct.lang === 'es')));   /* patch BIDCONTACT */
       let ok = false; try { ok = !!(await BM.trade(function(){ return sendMail(e, m.subject, m.html); })); } catch (x) { ok = false; }
       if (ok) { mailed++; inv.mailedAt = at; inv.mailedBy = who.email; }
     }
@@ -2938,7 +2981,7 @@ async function invitePickDir(who, body){
   const job = await bmJob(body.jobId), pr = await bmRole(who, job);
   if (!pr.can) throw Fail(403, 'Only an admin, an estimator, the office or this job\'s PM can search the sub list — type the e-mail instead.');
   const data = await crmData(), raw = {}; crmSubList(data).forEach(function(r){ if (s(r.id)) raw[s(r.id)] = r; });
-  const subs = (await crmSubs()).filter(function(c){ return c.flag !== 'dnu' && !IV().blocked(Object.assign({}, raw[c.id] || {}, { email: c.email, name: c.name, company: c.company, trade: c.trade })); }).map(function(c){   /* patch BIDINVITE2: no permit office / rental vendor */
+  const subs = (await crmSubs()).filter(function(c){ return c.flag !== 'dnu' && !c.pending && !IV().blocked(Object.assign({}, raw[c.id] || {}, { email: c.email, name: c.name, company: c.company, trade: c.trade })); }).map(function(c){   /* patch BIDINVITE2: no permit office / rental vendor */
     const r = raw[c.id] || {}, tr = (Array.isArray(r.trades) ? r.trades : []).map(s).filter(Boolean);
     return { id: c.id, name: c.name, company: c.company, trade: c.trade, trades: tr.length ? tr.slice(0, 12) : c.trade ? [c.trade] : [], flag: c.flag, email: c.email, contacts: ipPeople(r) };
   });
@@ -3308,7 +3351,7 @@ async function bmInviteSend(who, kind, rec, job){
   const BMl = require('./_lib/bidmail.js'); let sw = {}; try { sw = await BMl.cfg(); } catch (e) { sw = { invite: true }; }
   let sent = false, why = '';
   if (sw.invite === false) why = 'switched off (Admin → 📧 Bid site e-mails → Invitation to bid)';
-  else { const m = BMl.inviteMail(job, BI.link(inv, false, supplier), false, supplier, false); try { sent = !!(await BI.sendMail(email, m)); } catch (e) { sent = false; } if (!sent) why = 'the e-mail could not be sent'; }
+  else { const m = BMl.inviteMail(job, BI.link(inv, false, supplier), false, supplier, false, bidContactLine(await bidContactFor(job), false)); try { sent = !!(await BI.sendMail(email, m)); } catch (e) { sent = false; } if (!sent) why = 'the e-mail could not be sent'; }
   if (sent) { inv.mailedAt = at; inv.mailedBy = who.email; delete inv.heldAt; }
   inv.sends = arr(inv.sends).concat([{ at: at, by: who.email, email: sent }]).slice(-20);
   await upsertRows([rowFor('invites', inv)], who.email);
@@ -3801,7 +3844,7 @@ exports.handler = async function (event) {
       if (!who.isAdmin) return J(403, { error: 'GrayCo staff only.' });
       if (body.contacts) return J(200, await invitePickDir(who, body));   /* patch INVITEPICK: + each sub's contacts, for one job's ✉ Invite subs */
       const raw0 = {}; crmSubList(await crmData()).forEach(function(r){ if (s(r.id)) raw0[s(r.id)] = r; });   /* patch BIDINVITE2: noInvite — the invite pickers leave them out */
-      return J(200, { subs: (await crmSubs()).map(function(c){ const why = IV().blocked(Object.assign({}, raw0[c.id] || {}, { email: c.email, name: c.name, company: c.company, trade: c.trade })); return why ? Object.assign({}, c, { noInvite: why }) : c; }) });
+      return J(200, { subs: (await crmSubs()).filter(function(c){ return !c.pending || body.withPending === true; }).map(function(c){ const why = IV().blocked(Object.assign({}, raw0[c.id] || {}, { email: c.email, name: c.name, company: c.company, trade: c.trade })); return why ? Object.assign({}, c, { noInvite: why }) : c; }) });
     }
     if (action === 'ai-plans') {
       if (!who.isAdmin) return J(403, { error: 'GrayCo staff only.' });
@@ -3832,7 +3875,7 @@ async function bidesJobs(who, ids, ctx){
   return rows.map(function(r){ const id = s(r.id || r.data.id); return { id: id, full: r.data, view: who.isSupplier ? supplierJobView(r.data, pi[id]) : subJobView(r.data, tr, pi[id]) }; });
 }
 exports._hub = { appTip: appTip, autoOpened: autoOpened, crmPapersOf: function(){ return crmPapersOf.apply(null, arguments); }, mergeCrm: mergeCrm, kvListUpd, matReqsOpen, matReqDecide, inviteSend, withSupplierMaterials, noPrices, crmSiteWalkPush, poSync, poData, poView, poLink, poCands, poCacheClear: function(){ poCache = null; kvCache = null; }, kvRead, listRows, eq, inList, getRow, upsertRows, rowFor, crmSubs, crmData, crmSubList, sendMail, mailHtml, esc, okEmail, PORTAL_ORIGIN, saveCollection, isGone, subJobView, subPlans, plansOf, subScope, signAll, isDraft, papersMissing, plansImport, plansGuess, bidLines,
-  requestPlans, planReqAct, planReqsFor, notifyPlanRequests, subReqView, planReqContacts, prOpen, plansCount };   /* patch PLANREQ */   /* patch SYS2: + the Q&A save, the sub view, plans · patch SUBBIDS: + subScope / signAll / isDraft (the sub portal's 📋 Jobs to bid) */
+  requestPlans, planReqAct, planReqsFor, notifyPlanRequests, subReqView, planReqContacts, prOpen, plansCount, pmShown };   /* patch PLANREQ */   /* patch SYS2: + the Q&A save, the sub view, plans · patch SUBBIDS: + subScope / signAll / isDraft (the sub portal's 📋 Jobs to bid) */
 exports._hub.bidmanual = { bmRole, bmAccount, bmCustomer, bidParts, bidManual, bidInvite, bmInviteSend, bmLinkSignup, bmQuotePo, bidManualEdit, bidManualWithdraw, bidManualGone, bmGone };   /* patch BIDMANUAL */
 exports._hub.tradeFit = tradeFit; exports._hub.jobTrades = jobTrades;   /* patch TRADEVIS */
 Object.assign(exports._hub, { sfEmails, embRecords, embItems });   /* patch BIDNOTE */
@@ -3842,4 +3885,4 @@ Object.assign(exports._hub, { addendumNum, sfTell, sfDone, sfPing, sfPid, dueOve
    straight to Resend gets the GrayCo shell (centered logo, office line, licenses). Internal @grayco-cs.com mail is untouched. */
 try { require('./_lib/brand.js').installResend(); } catch (e) {}
 Object.assign(exports._hub, { crmMatch, crmFiles, bsfPrep, bsfCacheClear: function(){ bsfCache = null; } });   /* patch BSFILL */
-Object.assign(exports._hub, { staffList, staffId, crmUsers });   /* patch BSPMAPPR: bid-hub's PM picks (who a bid-site staff id is) */
+Object.assign(exports._hub, { staffList, staffId, crmUsers, crmSubApproved, bidContactFor, bidContactLine, pmShown });   /* patch SUBAPPR */   /* patch BSPMAPPR: bid-hub's PM picks (who a bid-site staff id is) */
