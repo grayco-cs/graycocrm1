@@ -1,6 +1,46 @@
 <!DOCTYPE html>
 <html lang="en">
   <head>
+<script id="gc-patch-phoneperf-early">
+/* __GC_PATCH_PHONEPERF__ (patch PHONEPERF, owner 12/9: "Lots of lags here still on everyone's phone") -- wrappers stop
+   re-wrapping each other. Each add-on below wraps one of these window functions and checks for ITS mark on the top function;
+   the next wrapper hid it, so it wrapped again -- forever (measured: _setView ~25 layers a minute on an idle phone; every
+   tap ran through all of them). Here a MARKED wrapper put over one of these gets the marks of the chain under it, so every
+   add-on sees itself already in and wraps once. A function with no mark (the app's own, a fresh one) is left as it is.
+   Off: localStorage gc_phoneperf_off = '1'. Console: __gcPhonePerf.state() */
+(function(){
+'use strict';
+var W = window; if (W.__gcPhonePerf) return;
+var off = false; try { off = W.localStorage.getItem('gc_phoneperf_off') === '1'; } catch (e) {}
+var S = { off: off, sets: {}, carried: {}, kept: {} };
+W.__gcPhonePerf = { state: function(){ return JSON.parse(JSON.stringify(S)); } };
+if (off) return;
+var NAMES = ['_setView', 'buildTodoItems', '_gcMarkEstimateWinner', '_gcOpenCheckRun', '_gcQueueCommissionForJob', '_gcDedupeRegister',
+  '_gcDedupeSubInvoices', '_gcPurgeZeroRegister', '_gcJobDashboard'];
+function mark(k, x){ return k.length > 2 && k.charCodeAt(0) === 95 && k.charCodeAt(1) === 95 && !!x && (x === true || typeof x === 'number' || typeof x === 'string'); }
+function marked(f){ try { var ks = Object.keys(f); for (var i = 0; i < ks.length; i++) if (mark(ks[i], f[ks[i]])) return true; } catch (e) {} return false; }
+function carry(name, v, old){
+  var n = 0;
+  try { for (var k in old) { var x = old[k]; if (mark(k, x) && !Object.prototype.hasOwnProperty.call(v, k)) { v[k] = x; n++; } } } catch (e) {}
+  if (n) S.carried[name] = (S.carried[name] || 0) + 1;
+}
+NAMES.forEach(function(name){
+  if (Object.prototype.hasOwnProperty.call(W, name)) return;
+  var val;
+  try {
+    Object.defineProperty(W, name, { configurable: true, enumerable: true,
+      get: function(){ return val; },
+      set: function(v){
+        var old = val; val = v; S.sets[name] = (S.sets[name] || 0) + 1;
+        if (typeof v !== 'function' || typeof old !== 'function' || v === old) return;
+        if (marked(v)) { carry(name, v, old); return; }
+        /* (a wrapper that puts its mark on right after: once that line has run) */
+        try { Promise.resolve().then(function(){ if (val === v && marked(v)) carry(name, v, old); }); } catch (e) {}
+      } });
+  } catch (e) {}
+});
+})();
+</script>
 <script id="gc-patch-po4">
 /* __GC_PATCH_PO4__ (patch CLIENTFIX — owner 12/9: "let's do PO as letter and 4 numbers now"): NEW POs are a letter + 4 digits (1000–9999);
    old letter + 3-digit POs stay as they are (never renumbered) and are read everywhere as before. Same rule as netlify/functions/_lib/po4.js.
@@ -1893,6 +1933,15 @@ var PACE = {}; ["roleapps", "ap2", "adm", "plan", "est3", "jobmention", "dataful
   "officefix-mm", "leads", "x10", "auto6", "tabvis", "newproj", "jobfill-punch", "apprnosend", "invlink", "leadwatch", "acctfix2", "phoneui", "timeoff"].forEach(function(k){ PACE['gc-patch-' + k] = 1; });
 PACE['gc-fix-apprset'] = 1;
 var lastIn = Date.now(), IDLE_MS = 3000;
+/* PHONEPERF: a phone (the same test the Field uses; until it is known: an iPhone / Android with touch). Off: gc_phoneperf_off */
+var ppOff = false; try { ppOff = W.localStorage.getItem('gc_phoneperf_off') === '1'; } catch (e) {}
+var ppAt = 0, ppV = false;
+function ppPhone(){
+  if (ppOff) return false;
+  var n = Date.now(); if (n - ppAt < 5000) return ppV; ppAt = n;
+  try { ppV = W._gcDevice && typeof W._gcDevice.phone === 'function' ? !!W._gcDevice.phone() : (/iPhone|iPod|Android.+Mobile/i.test(navigator.userAgent || '') && (navigator.maxTouchPoints || 0) > 0); } catch (e) { ppV = false; }
+  return ppV;
+}
 try { ['pointerdown', 'touchstart', 'keydown', 'wheel', 'input'].forEach(function(t){ W.addEventListener(t, function(e){ if (!e || e.isTrusted !== false) lastIn = Date.now(); }, { capture: true, passive: true }); }); } catch (e) {}
 try { W.addEventListener('click', function(){ lastIn = Date.now(); }, { capture: true, passive: true }); } catch (e) {}   /* a click made by code for a person (a button's .click()) counts too */
 S.paced = {};
@@ -2015,7 +2064,7 @@ function timer(native, repeat){
     var o = typeof fn === 'function' ? owner() : '';
     if (!o) return native.apply(W, arguments);
     var a = Array.prototype.slice.call(arguments), f = fn, gate = repeat && LIST[o] && +ms <= 5000, box = {};
-    var pace = repeat && +ms > 0 && +ms <= 2000 && !!PACE[o], slow = Math.max(3000, 2 * ms), ranAt = 0;   /* SYNCCPU (IDLEPACE) */
+    var pace = repeat && +ms > 0 && +ms <= 2000 && (!!PACE[o] || (pqClass(o) === 'park' && !PQ_KEEP.test(o))), slow = Math.max(3000, 2 * ms), ranAt = 0, own = !!PACE[o];   /* SYNCCPU (IDLEPACE) + PHONEPERF: every add-on's on a phone */
     var pc = PQ.off ? 'keep' : pqClass(o), pb = { o: o, f: f, repeat: repeat, ms: +ms || 0, cls: pc, native: native, a: a, ran: 0 };   /* PBQUIET */
     a[0] = function(){
       if (pc !== 'keep' && PQ.on && pqOn() && !pqEBKeep(o)) {   /* PBQUIET: the 📐 tab is up */
@@ -2023,7 +2072,7 @@ function timer(native, repeat){
         else if (repeat ? pb.ms < 60000 : pb.ms >= 1000) { pb.self = this; pb.args = arguments; if (repeat) pqPark(pb); else { PQ.heldT++; pqHeld.set(pb, pb); } return; }
       }
       if (gate && home()) { held.set(box, { o: o, f: f, self: this, args: arguments }); S.skips[o] = (S.skips[o] || 0) + 1; return; }
-      if (pace) { var pn = Date.now(); if (pn - lastIn > IDLE_MS && pn - ranAt < slow - 50) { S.paced[o] = (S.paced[o] || 0) + 1; return; } ranAt = pn; }
+      if (pace && (own || ppPhone())) { var pn = Date.now(); if (pn - lastIn > IDLE_MS && pn - ranAt < slow - 50) { S.paced[o] = (S.paced[o] || 0) + 1; return; } ranAt = pn; }
       return run(o, f, this, arguments);
     };
     var id = native.apply(W, a); pb.id = id;
@@ -6094,7 +6143,15 @@ var P3 = (function(){
   }
   function onMut(list){
     var c = cur; if (!c || c.done) { disarm(); return; }
-    for (var i = 0; i < list.length; i++) if (visMut(list[i])) { c.change = now(); try { var m = list[i], el = m.target.nodeType === 1 ? m.target : m.target.parentElement; var an = m.addedNodes && m.addedNodes[0]; c.why = (c.why ? c.why + ', then ' : '') + m.type + (m.attributeName ? ' ' + m.attributeName : '') + ' ' + cpath(an && an.nodeType === 1 ? an : el); } catch (e) {} finish(c); return; }
+    /* patch PHONEPERF: judged right after the next frame (the layout is fresh then): reading visibility here made the
+       browser lay the page out in the middle of drawing what the tap opened (100-180 ms a tap on a phone) */
+    (c.q || (c.q = [])).push([list, now()]); if (c.q.length > 400) c.q.shift();
+    if (c.qT) return; c.qT = 1;
+    var go = function(){ if (c.qT !== 1) return; c.qT = 0; var q = c.q; c.q = []; if (!c.done && cur === c) judge(c, q); };
+    try { if (W.requestAnimationFrame && !D.hidden) { W.requestAnimationFrame(function(){ ST.call(W, go, 0); }); ST.call(W, go, 600); } else ST.call(W, go, 0); } catch (e) { go(); }
+  }
+  function judge(c, q){
+    for (var j = 0; j < q.length; j++) { var list = q[j][0]; for (var i = 0; i < list.length; i++) if (visMut(list[i])) { c.change = q[j][1]; try { var m = list[i], el = m.target.nodeType === 1 ? m.target : m.target.parentElement; var an = m.addedNodes && m.addedNodes[0]; c.why = (c.why ? c.why + ', then ' : '') + m.type + (m.attributeName ? ' ' + m.attributeName : '') + ' ' + cpath(an && an.nodeType === 1 ? an : el); } catch (e) {} finish(c); return; } }
   }
   function arm(){
     try { if (!mo) mo = new (P3MO || W.MutationObserver)(onMut);   /* EVE1207 taps */
@@ -7866,7 +7923,7 @@ function purgeHere(){ KEYS.forEach(function(k){ try { rawRemove.call(localStorag
     var f = window.idbSet;
     if (typeof f === 'function' && !f.__gcVault) {
       var g = function(k){ if (IS[k] && !isAdmin()) return Promise.resolve(); return f.apply(this, arguments); };
-      g.__gcVault = true; try { window.idbSet = g; } catch (e) {}
+      try { for (var _k in f) { var _x = f[_k]; if (_k.slice(0, 2) === '__' && (_x === true || typeof _x === 'number' || typeof _x === 'string') && !(Object.prototype.hasOwnProperty.call(g, _k))) g[_k] = _x; } } catch (_e) {} g.__gcVault = true; try { window.idbSet = g; } catch (e) {}   /* PHONEPERF */
     }
     if (++tries < 6) setTimeout(w, 2500 * tries);
   }
@@ -112745,7 +112802,7 @@ window._gcScreenIncoming=screenIncoming;
       }catch(e){}
       return f.call(this, k, v);
     };
-    w.__nodupes=true; w.__raw=f;
+    try { for (var _k in f) { var _x = f[_k]; if (_k.slice(0, 2) === '__' && (_x === true || typeof _x === 'number' || typeof _x === 'string') && !(Object.prototype.hasOwnProperty.call(w, _k))) w[_k] = _x; } } catch (_e) {} w.__nodupes=true; w.__raw=f;   /* PHONEPERF */
     try{ window.idbSet=w; }catch(e){}
   }
   wrap(); setTimeout(wrap, 2000); setInterval(wrap, 5000);
@@ -145349,7 +145406,7 @@ window._gcMarkSaveFn = function(name, what){
       }catch(e){}
       return r;
     };
-    w.__gcEST = true; window.doSave = w;
+    try { for (var _k in f) { var _x = f[_k]; if (_k.slice(0, 2) === '__' && (_x === true || typeof _x === 'number' || typeof _x === 'string') && !(Object.prototype.hasOwnProperty.call(w, _k))) w[_k] = _x; } } catch (_e) {} w.__gcEST = true; window.doSave = w;   /* PHONEPERF: the inner marks stay visible */
   })();
 })();
 
@@ -172434,7 +172491,7 @@ function wrapDoSave(){
     try { var sl = (typeof openSlots !== 'undefined' && typeof activeSlot !== 'undefined') ? openSlots[activeSlot] : null; var id = sl && sl._savedEstId; if (id) { EB.savedId = id; [1500, 5000, 12000].forEach(function(ms){ later(function(){ ensureStick(id); }, ms); }); } } catch (e) { warn(e); }
     return r;
   };
-  w.__rp = true; W.doSave = w;
+  try { for (var _k in f) { var _x = f[_k]; if (_k.slice(0, 2) === '__' && (_x === true || typeof _x === 'number' || typeof _x === 'string') && !(Object.prototype.hasOwnProperty.call(w, _k))) w[_k] = _x; } } catch (_e) {} w.__rp = true; W.doSave = w;   /* PHONEPERF */
 }
 function builderEst(id){ try { return (typeof estimates !== 'undefined' ? estimates : []).filter(function(e){ return e && e.id === id; })[0] || null; } catch (e) { return null; } }
 function ensureStick(id){
@@ -182357,7 +182414,7 @@ function wrapGlobals(){
   if (typeof W.loadEst === 'function' && !W.loadEst.__est3) { var oL = W.loadEst; var wL = function(id){ flush(); intent(); var r = oL.apply(this, arguments); newSess(id); try { var rec = curRec(); if (rec && !rec._pricedAt) rec._pricedAt = rec.firstSavedAt || rec.date || ''; if (rec && rec.pid && M.sess) M.sess.pid = rec.pid; } catch (e) {} later(paintBar, 60); return r; }; wL.__est3 = true; W.loadEst = wL; }
   if (typeof W.addNewSlot === 'function' && !W.addNewSlot.__est3) { var oN = W.addNewSlot; var wN = function(){ flush(); intent(); var r = oN.apply(this, arguments); newSess(''); later(paintBar, 60); return r; }; wN.__est3 = true; W.addNewSlot = wN; }
   /* a save made with the builder's own Save box counts as saved here too (no second save right after it) */
-  if (typeof W.doSave === 'function' && W.doSave.__rp && !W.doSave.__est3) { var oS2 = W.doSave; var wS2 = function(){ var r = oS2.apply(this, arguments); try { if (!W.__GC_EST3_SAVING__ && M.sess) { var sl = bSlot(); if (sl && sl._savedEstId) { M.sess.id = sl._savedEstId; M.sess.versioned[sl._savedEstId] = 1; } M.sess.savedSig = sigNow(); M.sess.lastSig = M.sess.savedSig; } } catch (e) {} return r; }; wS2.__est3 = true; wS2.__rp = true; W.doSave = wS2; }
+  if (typeof W.doSave === 'function' && W.doSave.__rp && !W.doSave.__est3) { var oS2 = W.doSave; var wS2 = function(){ var r = oS2.apply(this, arguments); try { if (!W.__GC_EST3_SAVING__ && M.sess) { var sl = bSlot(); if (sl && sl._savedEstId) { M.sess.id = sl._savedEstId; M.sess.versioned[sl._savedEstId] = 1; } M.sess.savedSig = sigNow(); M.sess.lastSig = M.sess.savedSig; } } catch (e) {} return r; }; try { for (var _k in oS2) { var _x = oS2[_k]; if (_k.slice(0, 2) === '__' && (_x === true || typeof _x === 'number' || typeof _x === 'string') && !(Object.prototype.hasOwnProperty.call(wS2, _k))) wS2[_k] = _x; } } catch (_e) {} wS2.__est3 = true; wS2.__rp = true; W.doSave = wS2; }
   var B = W.gcEstBuilder;
   if (B && B.__rp && !B.__est3) {
     var oO = B.open, oC = B.close;
@@ -222732,10 +222789,11 @@ var STAT0 = null, FIRMED = {};
 function firmTick(){
   if (!canPm()) return 0;
   var now = {}, n = 0; projects().forEach(function(p){ now[s(p.id)] = s(p.status); });
-  var was = STAT0; STAT0 = now;
+  var was = STAT0, TB = null; STAT0 = now;
   projects().forEach(function(p){
     if (!active(p)) return;
-    var rows = sched().filter(function(r){ return pidOf(r) === s(p.id) && r.source === 'sched-doc' && live(r) && isTent(r); }); if (!rows.length) return;
+    if (!TB) { TB = {}; sched().forEach(function(r){ if (r.source === 'sched-doc' && live(r) && isTent(r)) { var k = pidOf(r); (TB[k] || (TB[k] = [])).push(r); } }); }   /* PHONEPERF: once per tick (was the whole schedule per active job) */
+    var rows = TB[s(p.id)] || []; if (!rows.length) return;
     var fk = s(p.id) + '|' + rows.map(function(r){ return r.id; }).join(','); if (FIRMED[fk] && Date.now() - FIRMED[fk] < 120000) return; FIRMED[fk] = Date.now();
     var ids = {}; rows.forEach(function(r){ ids[r.id] = 1; }); var at = nowIso(), by = myName(), files = Array.from(new Set(rows.map(function(r){ return s(r.fromFile); }))).filter(Boolean);
     writeSched(function(l){ return l.map(function(r){ return r && ids[r.id] ? Object.assign({}, r, { tentative: false, scope: 'company', tentShow: false, firmAt: at, firmBy: by, firmWhy: 'the job is active', updatedAt: at }) : r; }); }, 'schedule firm — job active');
@@ -255741,8 +255799,16 @@ function schedule(){ var L = arr(C().schedule); try { if (W._gcSchedVisible) L =
 function itemDays(x){ var a = ymd(x.date || x.start || x.startDate), b = ymd(x.endDateSch || x.end || x.endDate); if (!a) return []; if (!b || b < a || x.groupId) return [a]; return eachDay(a, b, 60); }
 function itemPeople(x){ return namesIn([x.assignee, x.who, x.crew, x.people, x.schedFor].filter(Boolean)); }
 /* a person's work on a day: their schedule items (theirs by name, or on a job they work on), else the open jobs they are on (today only) */
+var JOC = { at: 0, m: {} };   /* patch PHONEPERF: the strip under the Home buttons asked this twice a second (the whole schedule each time) */
 function jobsOn(u, day){
   if (!u) return [];
+  var c = C(), cf = '', t = Date.now(); try { cf = String(W.localStorage.getItem('gc_co_filter') || ''); } catch (e) {}
+  if (JOC.s !== c.schedule || JOC.p !== c.projects || JOC.f !== W._gcSchedVisible || JOC.cf !== cf || !(t - JOC.at < 30000 && t >= JOC.at)) JOC = { s: c.schedule, p: c.projects, f: W._gcSchedVisible, cf: cf, at: t, m: {} };
+  var k = low(u.name) + '|' + low(u.email) + '|' + day, v = JOC.m[k];
+  if (!v) v = JOC.m[k] = jobsOn0(u, day);
+  return v.slice();
+}
+function jobsOn0(u, day){
   var n = low(u.name), e = low(u.email), out = [], seen = {};
   schedule().forEach(function(x){
     if (!x || x.deleted || x.completed && day < today()) return;
@@ -256374,7 +256440,7 @@ function paintAll(){ if (D.hidden) return; try { if (!SNAP.sig && W._crm && Arra
 var lastPull = 0;
 RI.call(W, function(){ paintAll(); if (!D.hidden && authEmail() && Date.now() - lastPull > 20000) { lastPull = Date.now(); pull(); } }, 1000);
 D.addEventListener('visibilitychange', function(){ if (!D.hidden && authEmail()) { lastPull = Date.now(); pull(); } });
-W.addEventListener('gc-co-filter', function(){ var el = D.getElementById('gc-to-schedbar'); if (el) el.__h = ''; later(paintAll, 50); });
+W.addEventListener('gc-co-filter', function(){ JOC = { at: 0, m: {} }; var el = D.getElementById('gc-to-schedbar'); if (el) el.__h = ''; later(paintAll, 50); });
 hookApprovals(); later(hookApprovals, 4000);
 
 W._gcTimeOff = {
@@ -299443,7 +299509,7 @@ function wrapAll(){
   var mw = W._gcMarkEstimateWinner;
   if (typeof mw === 'function' && !mw.__gcMatOrder) { var w2 = function(id){ var r = mw.apply(this, arguments); Promise.resolve(r).then(function(){ later(function(){ if (isSigned(estById(id))) onWin(id, true); }, 800); }, function(){}); return r; }; w2.__gcMatOrder = true; W._gcMarkEstimateWinner = w2; }
   var ds = W.doSave;
-  if (typeof ds === 'function' && !ds.__gcMatOrder) { var w3 = function(){ var r = ds.apply(this, arguments); later(function(){ var id = builderEstId(); if (id) syncDoc(id); }, 1800); return r; }; w3.__gcMatOrder = true; try { W.doSave = w3; } catch (e) {} }
+  if (typeof ds === 'function' && !ds.__gcMatOrder) { var w3 = function(){ var r = ds.apply(this, arguments); later(function(){ var id = builderEstId(); if (id) syncDoc(id); }, 1800); return r; }; try { for (var _k in ds) { var _x = ds[_k]; if (_k.slice(0, 2) === '__' && (_x === true || typeof _x === 'number' || typeof _x === 'string') && !(Object.prototype.hasOwnProperty.call(w3, _k))) w3[_k] = _x; } } catch (_e) {} w3.__gcMatOrder = true; try { W.doSave = w3; } catch (e) {} }
 }
 
 /* ── the staff copy on the job's documents: "Material list — <estimate>" ── */
