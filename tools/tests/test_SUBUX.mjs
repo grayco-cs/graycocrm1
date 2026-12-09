@@ -10,6 +10,7 @@
 //   E. the job (their trade): plans open + ZIP, a question, a bid (typed "12,500" + a PDF) → submitted → My Bids shows it; a message
 //   F. My Work & Pay, delete a paper (asked inline — no pop-up), Change Password, Log Out / in; Forgot password (desktop)
 //   G. EVERY button / tab / link on every page a sub sees (both sizes): no page error, no pop-up, no blank screen, no 404, no broken image
+//   I. GrayCo staff: deny / revoke / make public / delete job ask inline (no browser pop-up)
 //   + no e-mail to the sub beyond confirm / approved / the reset they asked for (portal-first)
 //   + phone screenshots (deviceScaleFactor 2) when a shots dir is given (subux_*.png)
 import path from 'path'; import fs from 'fs'; import crypto from 'crypto'; import { createRequire } from 'module';
@@ -153,7 +154,7 @@ async function journey(kind, S){
   await P.waitForSelector('[data-ready="steps"]', { timeout: 30000 }).catch(() => {});
   const b1 = await body(P);
   ok(L + 'B1 waiting for GrayCo: "Your next steps · 1 of 3 done" (Trades ✓; W-9 and Insurance each with one button) + "GrayCo is reviewing your account"', (await P.getAttribute('[data-ready="steps"]', 'data-ready-done')) === '1' && !!(await P.$('[data-ready-step="trades"][data-ready-ok="1"]')) && !!(await P.$('[data-ready-go="w9"]')) && !!(await P.$('[data-ready-go="coi"]')) && /GrayCo is reviewing your account/.test(b1), b1.slice(0, 1500));
-  ok(L + 'B2 the waiting page: the red "W-9 / COI missing" cards stay quiet (the steps say it once)', !(await P.$('[data-paper-need="w9"]')) && !(await P.$('[data-paper-need="coi"]')));
+  ok(L + 'B2 the waiting page: the red "W-9 / COI missing" cards stay quiet (the steps say it once); no "awarded jobs are in your GrayCo Portal" strip before approval', !(await P.$('[data-paper-need="w9"]')) && !(await P.$('[data-paper-need="coi"]')) && !(await P.$('#portal-card')));
   if (kind === 'phone') {
     await shot(P, '2_waiting_steps_phone');
     await P.click('footer button:has-text("Español")'); await sleep(600);
@@ -169,6 +170,7 @@ async function journey(kind, S){
   await P.reload(); await P.waitForSelector('[data-nav="jobs"]', { timeout: 30000 }); await sleep(1500);
   const b2 = await body(P);
   ok(L + 'C1 first sign-in after approval: Open Jobs with "Your next steps · 1 of 3" at the top, the job for their trade below', !!(await P.$('[data-ready="steps"]')) && /Finish these 3 steps/.test(b2) && /Demo Clinic Repaint/.test(b2) && /Your trade: Paint/.test(b2), b2.slice(0, 1500));
+  ok(L + 'C1b approved: the GrayCo Portal strip shows', !!(await P.$('#portal-card')));
   ok(L + 'C2 one thing at a time: no red "missing" cards, no "Add a short description, your service area …" banner (they gave both at sign-up)', !(await P.$('[data-paper-need="w9"]')) && !(await P.$('[data-sp-banner]')) && !/Add a short description/.test(b2));
   if (kind === 'phone') await shot(P, '4_first_signin_jobs_phone');
   /* the steps' buttons → My Documents on the right paper */
@@ -245,7 +247,9 @@ async function journey(kind, S){
   await vis[0].fill(S.pw); await vis[1].fill(S.pw2); await vis[2].fill(S.pw2);
   await P.click('button:has-text("Change Password") >> nth=-1');
   ok(L + 'F4 Change Password (header) saves the new password', !!(await until(() => ACC[S.email].pw === S.pw2)), ACC[S.email]);
-  await sleep(600); await P.keyboard.press('Escape').catch(() => {});
+  await sleep(600);
+  await P.click('header button:has-text("Change Password")'); await sleep(400); await P.keyboard.press('Escape'); await sleep(400);
+  ok(L + 'F4b the Change Password box closes with Escape', !(await P.$('text=Current Password')));
   await logOut(P);
   await W.bidsLogin(P, S.email, S.pw2);
   ok(L + 'F5 Log Out → sign in with the new password → Open Jobs', !!(await P.waitForSelector('[data-nav="jobs"]', { timeout: 30000 }).catch(() => null)));
@@ -278,6 +282,31 @@ try {
 try {
   await journey('desktop', { email: 'dee@demoroller.test', company: 'Demo Roller Co', name: 'Dee Demo', phone: '901-555-0179', pw: 'Roll-Pass-111', pw2: 'Roll-Pass-222', pw3: 'Roll-Pass-333' });
 } catch (e) { ok('[desktop] journey ran', false, String(e && e.stack || e).slice(0, 900)); }
+/* I. GrayCo staff on the bid site: every "are you sure?" is inline (deny, revoke, make public, delete job) — no browser pop-up */
+try {
+  putRow('users', 'u_pend', { id: 'u_pend', role: 'sub', approved: false, email: 'pend@demopend.test', name: 'Pat Demo', company: 'Demo Pending LLC', emailVerifiedAt: ago(2), createdAt: ago(3), trades: ['Paint'] }, { user_id: 'u_pend', email: 'pend@demopend.test' });
+  putRow('jobs', 'j_priv', { id: 'j_priv', title: 'Demo Private Job', status: 'open', visibility: 'private', draft: false, bidDueDate: DAY(10), tradesSought: 'Paint', pmId: 'st_own', estimatorId: 'st_own', postedAt: ago(5), createdAt: ago(5) }, { job_id: 'j_priv' });
+  const { ctx, p: A } = await newPage(browser, 'desktop', 'owner');
+  await W.bidsLogin(A, OWN, 'Own-Pass-1'); await A.waitForSelector('[data-nav="pending"]', { timeout: 30000 });
+  await A.click('[data-nav="pending"]'); await A.waitForSelector('[data-deny="u_pend"]', { timeout: 15000 });
+  await A.click('[data-deny="u_pend"]');
+  ok('[owner] I1 Deny asks inline ("Deny this request? Yes, deny · Cancel") — nothing removed yet', !!(await A.$('[data-ask-inline]')) && !!rowData('users/u_pend') && dialogs === 0);
+  await A.click('[data-ask-no]'); await sleep(300);
+  ok('[owner] I2 Cancel → the Deny button is back, the request kept', !!(await A.$('[data-deny="u_pend"]')));
+  await A.click('[data-nav="subs"]'); await sleep(800);
+  const rv = A.locator('main button').filter({ hasText: /^Revoke$/ }).first();
+  if (await rv.count()) { await rv.click(); ok('[owner] I3 Revoke asks inline', !!(await A.$('[data-ask-inline]')) && dialogs === 0); await A.click('[data-ask-no]'); }
+  await A.click('[data-nav="jobs"]'); await A.click('h3:has-text("Demo Private Job")'); await A.waitForSelector('[data-vis-toggle]', { timeout: 20000 });
+  await A.click('[data-vis-toggle="public"]');
+  ok('[owner] I4 Private → Public asks inline first (every approved sub will see it)', !!(await A.$('[data-vis-ask] [data-ask-yes]')) && rowData('jobs/j_priv').visibility === 'private' && dialogs === 0);
+  await A.click('[data-vis-ask] [data-ask-yes]');
+  ok('[owner] I5 … Yes → public on the server', !!(await until(() => rowData('jobs/j_priv') && rowData('jobs/j_priv').visibility === 'public')));
+  await A.click('[data-job-del="1"]');
+  ok('[owner] I6 Delete Job asks inline first', !!(await A.$('[data-ask-inline]')) && dialogs === 0);
+  await A.click('[data-ask-yes]');
+  ok('[owner] I7 … Yes → the job is deleted', !!(await until(() => !rowData('jobs/j_priv'))));
+  await ctx.close();
+} catch (e) { ok('[owner] inline confirms ran', false, String(e && e.stack || e).slice(0, 900)); }
 ok('no page errors, no pop-ups (alert / confirm) anywhere', !errs.length && dialogs === 0, errs.slice(0, 12));
 await browser.close();
 const pass = R.filter(Boolean).length;

@@ -1096,6 +1096,20 @@ function GrayCoLogo({ size = 'md', variant = 'navy', style = {} }) {
    - 'suggestion': soft prompt after login when user still has default password, dismissible
    - 'forced': blocking, no dismiss (not currently used but supported for future use)
    ============================================================ */
+/* patch SUBUX (no browser pop-ups, staff included): a button that asks "Sure?" inline — [Yes] [Cancel] next to it — before it acts */
+function AskInline({ q, yes, onYes, onNo }) {
+  return (
+    <span data-ask-inline="1" role="alert" style={{ display: 'inline-flex', gap: 6, alignItems: 'center', flexWrap: 'wrap', fontSize: 13, fontWeight: 600, color: styles.text }}>
+      {q}
+      <Btn size="sm" variant="danger" data-ask-yes="1" onClick={onYes}>{yes || Ls('Yes', 'Sí')}</Btn>
+      <Btn size="sm" variant="ghost" data-ask-no="1" onClick={onNo}>{Ls('Cancel', 'Cancelar')}</Btn>
+    </span>);
+}
+function AskBtn({ q, yes, onYes, children, ...rest }) {
+  const [asking, setAsking] = useState(false);
+  if (asking) return <AskInline q={q} yes={yes} onYes={() => { setAsking(false); onYes(); }} onNo={() => setAsking(false)} />;
+  return <Btn {...rest} onClick={() => setAsking(true)}>{children}</Btn>;
+}
 function ChangePasswordModal({ t, user, onPasswordChanged, onClose, mode = 'voluntary', showToast }) {
   // mode: 'voluntary' (from header button) | 'suggestion' (soft prompt on default password) | 'forced' (blocking)
   const [current, setCurrent] = React.useState('');
@@ -1149,6 +1163,8 @@ function ChangePasswordModal({ t, user, onPasswordChanged, onClose, mode = 'volu
              : mode === 'suggestion' ? t.suggestChangeHint
              : null;
   const canDismiss = mode !== 'forced';
+  /* patch SUBUX: Escape closes it (like a tap outside) */
+  React.useEffect(() => { if (!canDismiss) return undefined; const k = e => { if (e.key === 'Escape') onClose(); }; window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k); }, [canDismiss, onClose]);
 
   return (
     <div style={{
@@ -1723,7 +1739,7 @@ function BidApp() {
             <div style={{ maxWidth: 1280, margin: '0 auto' }}>{user.bidsRevoked ? t.bidsOff : t.pendingBanner}</div>
           </div>
         )}
-        {user.role === 'sub' && !EMBEDDED && (
+        {user.role === 'sub' && !EMBEDDED && !pendingApproval && (   /* patch SUBUX: not while GrayCo has not approved them yet */
           <div id="portal-card" style={{ background: styles.navy, color: '#fff', padding: '10px 28px', fontSize: 13, lineHeight: 1.5 }}>
             <div style={{ maxWidth: 1280, margin: '0 auto', display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
               <span>{t.portalCard}</span>
@@ -3431,8 +3447,8 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
     sdel(draftKey).catch(() => {});
   }
 
+  const [visAsk, setVisAsk] = useState(false);   /* patch SUBUX: "make it public?" asked inline */
   async function deleteJob() {
-    if (!confirm(t.confirmDelete)) return;
     await deletePlansFor(job.id);  // clean up the plans key too
     setJobs(jobs.filter(j => j.id !== job.id));
     setBids(bids.filter(b => b.jobId !== job.id));
@@ -4761,9 +4777,9 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
                 <Btn variant="ghost" icon={Edit3} onClick={startEdit} style={{ justifyContent: 'center' }}>
                   {Ls('Edit Job Details', 'Editar detalles del trabajo')}
                 </Btn>
-                <Btn variant="danger" icon={Trash2} onClick={deleteJob} style={{ justifyContent: 'center' }}>
+                <AskBtn variant="danger" icon={Trash2} data-job-del="1" q={Ls('Delete this job and its plans?', '¿Eliminar este trabajo y sus planos?')} yes={Ls('Yes, delete', 'Sí, eliminar')} onYes={deleteJob} style={{ justifyContent: 'center' }}>
                   {Ls('Delete Job', 'Eliminar trabajo')}
-                </Btn>
+                </AskBtn>
               </div>
               <div style={{
                 marginTop: 16, padding: 12, background: styles.cream, borderRadius: 6,
@@ -4785,12 +4801,15 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
                     onClick={() => {
                       const toPub = job.visibility === 'private';
                       if (toPub && !job.bidDueDate) { showToast(t.draftNeedsDue, 'error'); return; }
-                      if (toPub && !window.confirm(t.visConfirmPublic)) return;
+                      if (toPub && !visAsk) { setVisAsk(true); return; }   /* patch SUBUX: asked inline (below), not a browser pop-up */
+                      setVisAsk(false);
                       setJobs(jobs.map(j => j.id === job.id ? { ...j, visibility: toPub ? 'public' : 'private', updatedAt: new Date().toISOString() } : j));
                       showToast(toPub ? '🌐 ' + t.public : '🔒 ' + t.private);
                     }}
                     style={{ cursor: 'pointer', border: `1px solid ${styles.border}`, background: '#fff', borderRadius: 999, padding: '2px 10px', fontWeight: 700, fontSize: 12 }}>
-                    {job.visibility === 'private' ? `🔒 ${t.private} ⇄` : `🌐 ${t.public} ⇄`}</button>)}</div>
+                    {job.visibility === 'private' ? `🔒 ${t.private} ⇄` : `🌐 ${t.public} ⇄`}</button>)}
+                  {visAsk && job.visibility === 'private' && <div data-vis-ask="1" style={{ marginTop: 6 }}><AskInline q={t.visConfirmPublic} yes={Ls('Yes, make it public', 'Sí, hacerlo público')}
+                    onYes={() => { setVisAsk(false); setJobs(jobs.map(j => j.id === job.id ? { ...j, visibility: 'public', updatedAt: new Date().toISOString() } : j)); showToast('🌐 ' + t.public); }} onNo={() => setVisAsk(false)} /></div>}</div>
               </div>
               {(job.draft === true || job.status === 'draft') && (
                 <div id="draft-panel" style={{ marginTop: 12, padding: 12, border: `2px solid ${styles.accent}`, borderRadius: 8, background: '#FFFBEB', fontSize: 13, lineHeight: 1.5 }}>
@@ -6091,7 +6110,7 @@ function ApprovedSuppliers({ t, users, setUsers, subDocs, showToast }) {
   const [vendors, setVendors] = useState(null), [work, setWork] = useState(null);
   useEffect(() => { api('crm-vendors').then(r => setVendors(r.vendors || [])).catch(() => setVendors([])); }, []);
   function link(id, vid) { setUsers(users.map(u => u.id === id ? { ...u, crmVendorId: vid || null } : u)); showToast(vid ? Ls('Linked to the CRM vendor.', 'Vinculado al proveedor del CRM.') : Ls('CRM link removed.', 'Vínculo con el CRM quitado.')); }
-  function revoke(id) { if (!confirm(Ls('Revoke access for this supplier?', '¿Quitar el acceso a este proveedor?'))) return; setUsers(users.map(u => u.id === id ? { ...u, approved: false } : u)); showToast(Ls('Access revoked', 'Acceso quitado')); }
+  function revoke(id) { setUsers(users.map(u => u.id === id ? { ...u, approved: false } : u)); showToast(Ls('Access revoked', 'Acceso quitado')); }
   if (work) return (<div><Btn variant="ghost" size="sm" icon={ChevronLeft} onClick={() => setWork(null)} style={{ marginBottom: 20 }}>{t.back}</Btn><SupplierWork t={t} user={work} asAdmin /></div>);
   if (!listAll.length) return <EmptyState icon={Building2} message="No approved suppliers yet." />;
   return (
@@ -6124,7 +6143,7 @@ function ApprovedSuppliers({ t, users, setUsers, subDocs, showToast }) {
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                 <ProfileBox u={u} users={users} setUsers={setUsers} showToast={showToast} to="sub" />   {/* SUBEDIT: next to the buttons */}
                 <Btn size="sm" variant="ghost" icon={DollarSign} onClick={() => setWork(u)}>{t.supPos} &amp; {t.supBills}</Btn>
-                <Btn size="sm" variant="ghost" onClick={() => revoke(u.id)}>{Ls('Revoke', 'Quitar acceso')}</Btn>
+                <AskBtn size="sm" variant="ghost" q={Ls('Revoke access for this supplier?', '¿Quitar el acceso a este proveedor?')} yes={Ls('Yes, revoke', 'Sí, quitar')} onYes={() => revoke(u.id)}>{Ls('Revoke', 'Quitar acceso')}</AskBtn>
               </div>
             </Card>);
         })}
@@ -6210,7 +6229,6 @@ function PendingSubs({ t, users, setUsers, showToast }) {
     showToast((users.find(u => u.id === id) || {}).role === 'supplier' ? Ls('Supplier approved', 'Proveedor aprobado') : Ls('Subcontractor approved', 'Subcontratista aprobado'));
   }
   function deny(id) {
-    if (!confirm(t.confirmDelete)) return;
     setUsers(users.filter(u => u.id !== id));
     showToast(Ls('Request denied', 'Solicitud rechazada'));
   }
@@ -6236,7 +6254,7 @@ function PendingSubs({ t, users, setUsers, showToast }) {
               </div>
               <div style={{ display: 'flex', gap: 8 }}>
                 <Btn variant="success" icon={Check} onClick={() => approve(u.id)}>{t.approve}</Btn>
-                <Btn variant="danger" icon={X} onClick={() => deny(u.id)}>{t.deny}</Btn>
+                <AskBtn variant="danger" icon={X} data-deny={u.id} q={Ls('Deny this request?', '¿Rechazar esta solicitud?')} yes={Ls('Yes, deny', 'Sí, rechazar')} onYes={() => deny(u.id)}>{t.deny}</AskBtn>
               </div>
             </div>
           </Card>
@@ -6278,7 +6296,6 @@ function ApprovedSubs({ t, users, setUsers, subDocs, showToast }) {
     return <EmptyState icon={Users} message="No approved subcontractors yet." />;
   }
   function revoke(id) {
-    if (!confirm(Ls('Revoke access for this subcontractor?', '¿Quitar el acceso a este subcontratista?'))) return;
     setUsers(users.map(u => u.id === id ? { ...u, approved: false } : u));
     showToast(Ls('Access revoked', 'Acceso quitado'));
   }
@@ -6387,9 +6404,9 @@ function ApprovedSubs({ t, users, setUsers, subDocs, showToast }) {
                 <Btn size="sm" variant="ghost" icon={DollarSign} onClick={() => setViewingWork(u)}>
                   Work &amp; pay
                 </Btn>
-                <Btn variant="ghost" size="sm" onClick={() => revoke(u.id)}>
+                <AskBtn variant="ghost" size="sm" q={Ls('Revoke access for this subcontractor?', '¿Quitar el acceso a este subcontratista?')} yes={Ls('Yes, revoke', 'Sí, quitar')} onYes={() => revoke(u.id)}>
                   {Ls('Revoke', 'Quitar acceso')}
-                </Btn>
+                </AskBtn>
               </div>
             </Card>
           );
@@ -6622,8 +6639,9 @@ function AdminLinks({ t, links, setLinks, showToast }) {
     showToast(Ls('Link saved', 'Enlace guardado'));
   }
 
+  const [rmAsk, setRmAsk] = useState('');   /* patch SUBUX: asked inline */
   function remove(id) {
-    if (!confirm(t.confirmDelete)) return;
+    setRmAsk('');
     setLinks(links.filter(l => l.id !== id));
   }
 
@@ -6701,11 +6719,12 @@ function AdminLinks({ t, links, setLinks, showToast }) {
                     }}>
                       <ExternalLink size={14} color={styles.accent} /> {l.title}
                     </a>
-                    <button onClick={() => remove(l.id)} style={{
+                    {rmAsk !== l.id && <button type="button" aria-label={Ls('Delete link', 'Eliminar enlace')} onClick={() => setRmAsk(l.id)} style={{
                       background: 'transparent', border: 'none', cursor: 'pointer',
-                      color: styles.text2, padding: 2,
-                    }}><Trash2 size={14} /></button>
+                      color: styles.text2, padding: 4, minWidth: 36, minHeight: 36,
+                    }}><Trash2 size={14} /></button>}
                   </div>
+                  {rmAsk === l.id && <div style={{ marginTop: 6 }}><AskInline q={Ls('Delete this link?', '¿Eliminar este enlace?')} yes={Ls('Yes, delete', 'Sí, eliminar')} onYes={() => remove(l.id)} onNo={() => setRmAsk('')} /></div>}
                   <div style={{ fontSize: 11, color: styles.text2, marginTop: 4, wordBreak: 'break-all' }}>{l.url}</div>
                   {l.notes && <div style={{ fontSize: 12, color: styles.text2, marginTop: 6 }}>{l.notes}</div>}
                 </Card>
@@ -8880,7 +8899,6 @@ function EstimateBuilder({ t, estimate, job, bids, users, estimates, setEstimate
   }
 
   function deleteEstimate() {
-    if (!confirm(Ls('Delete this estimate? This will not un-accept any bids.', '¿Eliminar este estimado? No des-acepta ninguna oferta.'))) return;
     setEstimates(estimates.filter(e => e.id !== estimate.id));
     onBack();
     showToast(Ls('Estimate deleted.', 'Estimado eliminado.'));
@@ -9343,9 +9361,9 @@ function EstimateBuilder({ t, estimate, job, bids, users, estimates, setEstimate
                 <option value="final">{t.statusFinal}</option>
                 <option value="sent">{t.statusSent}</option>
               </select>
-              <Btn variant="danger" size="sm" icon={Trash2} onClick={deleteEstimate}>
+              <AskBtn variant="danger" size="sm" icon={Trash2} q={Ls('Delete this estimate? This will not un-accept any bids.', '¿Eliminar este estimado? No des-acepta ninguna oferta.')} yes={Ls('Yes, delete', 'Sí, eliminar')} onYes={deleteEstimate}>
                 {Ls('Delete Estimate', 'Eliminar estimado')}
-              </Btn>
+              </AskBtn>
             </div>
           </Card>
         </div>
