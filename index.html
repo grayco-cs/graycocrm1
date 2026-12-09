@@ -18728,6 +18728,7 @@ window._ccam={
   // Master Search Bar v2 - deep search across everything
 var bar=document.createElement("div");
 bar.id="_masterSearch";
+bar.setAttribute("data-gc-noac","1");   /* patch SEARCHFIX */   /* never the name autocomplete over the results */
 bar.style.cssText="position:fixed;top:0;left:200px;right:0;z-index:9999;padding:6px 16px;background:#0c1a2a;border-bottom:1px solid #1e3a5f;display:flex;align-items:center;gap:8;transition:left 0.2s";
 
 var inp=document.createElement("input");
@@ -18735,8 +18736,10 @@ inp.type="text";
 inp.placeholder="Search jobs, subs, invoices, customers, POs, addresses...";
 inp.style.cssText="flex:1;padding:8px 14px;font-size:13px;background:#1a2e45;border:1px solid #1e3a5f;border-radius:6px;color:#e8eef5;font-family:inherit;outline:none;box-sizing:border-box";
 bar.appendChild(inp);
+inp._acInit=true;inp.setAttribute("autocomplete","off");inp.setAttribute("aria-label","Search jobs");   /* patch SEARCHFIX */
 
 var results=document.createElement("div");
+results.id="_masterSearchResults";results.setAttribute("role","listbox");   /* patch SEARCHFIX */
 results.style.cssText="position:absolute;top:42px;left:16px;right:16px;background:#1a2e45;border:1px solid #1e3a5f;border-radius:8px;box-shadow:0 8px 32px rgba(0,0,0,0.6);max-height:70vh;overflow-y:auto;display:none;z-index:9999";
 bar.appendChild(results);
 
@@ -18782,6 +18785,29 @@ inp.addEventListener("input",function(){clearTimeout(debounce);debounce=setTimeo
 inp.addEventListener("focus",function(){if(inp.value.length>=2)doSearch()});
 document.addEventListener("click",function(ev){if(!bar.contains(ev.target)){results.style.display="none"}});
 inp.addEventListener("keydown",function(ev){if(ev.key==="Escape"){results.style.display="none";inp.blur()}});
+inp.addEventListener("keydown",function(ev){   /* patch SEARCHFIX */
+  var k=ev.key; if(ev.isComposing||ev.altKey||ev.ctrlKey||ev.metaKey) return;
+  if(k!=="ArrowDown"&&k!=="ArrowUp"&&k!=="Enter") return;
+  if(k==="Enter"&&(results.style.display==="none"||!results.querySelector("[data-idx]"))){ clearTimeout(debounce); doSearch(); }
+  var its=[].slice.call(results.querySelectorAll("[data-idx]")); if(!its.length||results.style.display==="none") return;
+  ev.preventDefault(); ev.stopPropagation();
+  var cur=-1; its.forEach(function(el,i){ if(el.getAttribute("data-gc-sel")==="1") cur=i; });
+  if(k==="Enter"){ openHit(its[cur>=0?cur:0]); return; }
+  cur=k==="ArrowDown"?Math.min(cur+1,its.length-1):Math.max(cur-1,0);
+  its.forEach(function(el,i){ var on=i===cur; el.setAttribute("data-gc-sel",on?"1":"0"); el.setAttribute("aria-selected",on?"true":"false"); el.style.background=on?"#ffffff14":"transparent"; });
+  try{ its[cur].scrollIntoView({block:"nearest"}); }catch(e){}
+});
+/* a press on a result keeps the cursor in the box (no blur, nothing redrawn under it); the click opens it */
+results.addEventListener("mousedown",function(ev){ if(ev.button===0&&ev.target.closest&&ev.target.closest("[data-idx]")) ev.preventDefault(); });
+results.addEventListener("click",function(ev){ var el=ev.target&&ev.target.closest?ev.target.closest("[data-idx]"):null; if(!el) return; ev.preventDefault(); ev.stopPropagation(); openHit(el); });
+function openHit(el){   /* patch SEARCHFIX: a job → its job page; anything else → its tab */
+  var h=(results._gcHits||[])[parseInt(el&&el.getAttribute("data-idx"),10)]; if(!h) return;
+  results.style.display="none"; inp.value=""; try{ inp.blur(); }catch(e){}
+  if(h.pid&&typeof window._navToJob==="function"){ window._navToJob(h.pid); return; }
+  var v=h.tab||({customer:"customers",invoice:"invoices",co:"changeorders",expense:"expenses"})[h.type];
+  if(v&&typeof window._setView==="function") window._setView(v);
+}
+window._gcMasterSearch={search:function(q){ inp.value=String(q||""); doSearch(); return [].map.call(results.querySelectorAll("[data-idx]"),function(x){ var h=(results._gcHits||[])[+x.getAttribute("data-idx")]; return h?{type:h.type,pid:h.pid||"",label:h.label}:null; }).filter(Boolean); }};   /* patch SEARCHFIX */
 
 function doSearch(){
   var q=inp.value.trim().toLowerCase();
@@ -18789,11 +18815,13 @@ function doSearch(){
   var db=loadDB();
   var projects=db.projects||[];
   try{ var _G=window._gcCo; if(_G&&_G.filter()!=="all"&&_G.passJob) projects=projects.filter(function(p){return _G.passJob(p)}); }catch(_e){}   /* QA B6: one company picked → its jobs only (no other company's contract amounts) */
+  var _scoped=false; try{ if(typeof window._gcProjScope==="function"&&!(window._gcProjSeesAll&&window._gcProjSeesAll())){ projects=window._gcProjScope(projects); _scoped=true; } }catch(_e){}   /* patch SEARCHFIX: a PM — the jobs they may open */
+  if(_scoped){ var _ok={}; projects.forEach(function(p){ if(p&&p.id) _ok[p.id]=1; }); ["invoices","changeOrders","expenses"].forEach(function(k){ db[k]=(db[k]||[]).filter(function(x){ return x&&_ok[x.pid]; }); }); }
   var hits=[];
 
   // 1. PROJECTS - search name, client, address, PO, PM, scope, status, phone, email
   projects.forEach(function(p){
-    var txt=[p.name,p.client,p.address,p.autoPO,p.po,p.pm,p.scope,p.phone,p.clientEmail,p.clientPhone,p.status,p.company,(p.contract||"").toString(),p.type].filter(Boolean).join(" ").toLowerCase();
+    if(!p)return;var txt=[p.name,p.client,p.customer,p.address,p.city,p.autoPO,p.po,p.poNum,p.pm,p.scope,p.phone,p.clientEmail,p.clientPhone,p.status,p.company,(p.contract||"").toString(),p.type,(window._gcJobLabel?window._gcJobLabel(p):"")].filter(function(x){return typeof x==="string"||typeof x==="number"}).join(" ").toLowerCase();   /* patch SEARCHFIX */
     if(txt.includes(q)){
       var subs=(p.subs||[]).filter(function(s){return s.status==="In Progress"||s.status==="Awarded"});
       var subList=subs.map(function(s){return s.name+" ("+s.trade+")"}).join(", ");
@@ -18919,42 +18947,7 @@ function doSearch(){
   }).join("");
   results.style.display="block";
 
-  results.onclick=function(ev){
-    var el=ev.target.closest("[data-idx]");
-    if(!el)return;
-    var idx=parseInt(el.dataset.idx);
-    var h=hits[idx];
-    results.style.display="none";
-    inp.value="";
-    // Navigate using sidebar buttons
-    var btns=document.querySelectorAll("aside button, aside div[style]");
-    if(h.pid){
-      // Click Projects tab
-      btns.forEach(function(b){if(b.textContent&&b.textContent.trim().startsWith("Projects"))b.click()});
-      // After small delay, find and click the project row
-      setTimeout(function(){
-        var rows=document.querySelectorAll("tr");
-        rows.forEach(function(r){
-          if(r.textContent&&r.textContent.includes(h.label.split(" — ")[0])){
-            var clickable=r.querySelector("b[style], a, span[style*='cursor']");
-            if(clickable)clickable.click();
-            else r.click();
-          }
-        });
-      },300);
-    }else if(h.tab){
-      var target=h.tab==="subs"?"Sub":"Vendor";
-      btns.forEach(function(b){if(b.textContent&&b.textContent.includes(target))b.click()});
-    }else if(h.type==="customer"){
-      btns.forEach(function(b){if(b.textContent&&b.textContent.includes("Customer"))b.click()});
-    }else if(h.type==="invoice"){
-      btns.forEach(function(b){if(b.textContent&&b.textContent.includes("Invoice"))b.click()});
-    }else if(h.type==="co"){
-      btns.forEach(function(b){if(b.textContent&&b.textContent.includes("Change"))b.click()});
-    }else if(h.type==="expense"){
-      btns.forEach(function(b){if(b.textContent&&b.textContent.includes("Expense"))b.click()});
-    }
-  };
+  results._gcHits=hits; results.onclick=null;   /* patch SEARCHFIX: opened by openHit (click / Enter) */
 }
 
 })();
