@@ -394,6 +394,27 @@ async function voidReq(id, who){
   return { status: 200, out: { ok: true, id: hit.id } };
 }
 
+/* patch SIGNBOTH: the PM posted the customer's HAND-SIGNED copy in the job's documents and the CRM read it as signed (or the PM said
+   "✓ Yes, it is signed") — the open portal request for that paper is marked signed by that copy (signed.via 'paper'), so the portal
+   never asks the customer to sign it again and shows the signed copy. Staff only. Nothing is sent to anyone (no e-mail, no text). */
+async function paperSignedAct(body, who){
+  const PSG = require('./_lib/papersigned.js');
+  const pid = s(body.projectId), key = PSG.keyOf(body.key), ref = s(body.docRef);
+  if (!ID_RE.test(pid)) return { status: 400, out: { ok: false, error: 'Open a job first.' } };
+  if (ref && !refPath(ref)) return { status: 400, out: { ok: false, error: 'Bad file.' } };
+  const amt = num(body.amount), at = new Date().toISOString(), marked = [];
+  const res = await core().kvListUpdate(KEY, function(l){
+    let open = l.filter(function(x){ return s(x.pid) === pid && x.status === 'pending' && PSG.reqKey(x) === key; });
+    if (open.length > 1 && isFinite(amt) && amt > 0) { const same = open.filter(function(x){ return Math.abs(num(x.amount) - amt) < 1; }); if (same.length) open = same; }
+    if (!open.length) return { list: null, result: 'none' };
+    const ids = {}; open.forEach(function(x){ ids[s(x.id)] = 1; marked.push(s(x.id)); });
+    const signed = { via: 'paper', name: 'Signed paper copy', at: at, docRef: ref, docName: clip(body.docName, 140), docId: clip(body.docId, 80), sigId: 'paper_' + clip(body.docId || at, 60), postedBy: clip(s(who.name) || who.email, 80) };
+    return { list: l.map(function(y){ return ids[s(y.id)] ? Object.assign({}, y, { status: 'signed', signed: signed, updatedAt: at }) : y; }), check: function(l2){ return l2.some(function(y){ return ids[s(y.id)] && y.status === 'signed'; }); }, result: 'ok' };
+  });
+  if (!res.ok) return { status: 503, out: { ok: false, error: 'Could not save it just now.' } };
+  return { status: 200, out: { ok: true, marked: res.result === 'ok' ? marked : [] } };
+}
+
 /* ── PUBLIC: the customer's view ── */
 /* LEGAL2-patch: the job's state (TN default, MS / AR from the address) so the portal shows the right Notice of Cancellation */
 function legalState(p){ const a = s(p && (p.state || p.address)); let m; if ((m = /\b(MS|AR|TN)\b\.?,?\s*\d{5}/.exec(a)) || (m = /,\s*(MS|AR|TN)\b/.exec(a))) return m[1]; if (/mississippi/i.test(a)) return 'MS'; if (/arkansas/i.test(a)) return 'AR'; return 'TN'; }
@@ -756,7 +777,7 @@ exports.handler = async function(event){
   if (typeof body !== 'object' || Array.isArray(body)) return reply(400, headers, { ok: false, error: 'Bad request' });
   const action = s(body.action || 'view');
 
-  if (action === 'request' || action === 'request-many' || action === 'list' || action === 'void' || action === 'followups') {
+  if (action === 'request' || action === 'request-many' || action === 'list' || action === 'void' || action === 'followups' || action === 'paper-signed') {   /* + patch SIGNBOTH */
     const who = await gcStaffAuth(event);
     if (!who.ok) return reply(who.statusCode, headers, { ok: false, error: who.error });
     if (!svcKey()) return reply(500, headers, { ok: false, error: 'Server setting missing: SUPABASE_SERVICE_KEY.' });
@@ -765,6 +786,7 @@ exports.handler = async function(event){
       if (action === 'request-many') { const r = await requestMany(body, who); return reply(r.status, headers, r.out); }   /*DOCAUTO*/
       if (action === 'list') { const pid = s(body.projectId); if (!ID_RE.test(pid)) return reply(400, headers, { ok: false, error: 'Open a job first.' }); const r = await listFor(pid); return reply(r.status, headers, r.out); }
       if (action === 'void') { const r = await voidReq(s(body.id), who); return reply(r.status, headers, r.out); }
+      if (action === 'paper-signed') { const r = await paperSignedAct(body, who); return reply(r.status, headers, r.out); }   /* patch SIGNBOTH */
       if (!require('./_lib/staff-role.js').isAdmin(who)) return reply(403, headers, { ok: false, error: 'Admins only.' });
       return reply(200, headers, await runFollowups({}));
     } catch (e) { return reply(500, headers, { ok: false, error: 'Something went wrong: ' + clip(e && e.message || e, 120) }); }
