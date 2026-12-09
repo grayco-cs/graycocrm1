@@ -156,7 +156,7 @@ ok(ALERT_POSTS.length === 1 && Object.keys(ALERT_POSTS[0].settings.people).lengt
 
 console.log('5. no cell → a note after the assignment');
 const note = await A.ev(() => { window._gcNoCellNote({ ok: true, sent: 1, noCell: true, noCellName: 'Demo PM' }, 'Demo PM'); const n = document.querySelector('[data-gc-nocell]'); return n ? n.innerText : ''; });
-ok(/Demo PM has no cell number — add it in their profile to text them/.test(note), 'the note: "Demo PM has no cell number — add it in their profile to text them"', note);
+ok(/Demo PM has no cell number — add it in ⚙ Admin → 👤 Employees → 👁 Profile → 🔔 Notifications → 📱 Cell for texts.* to text them/.test(note), 'the note says where to add it (an owner sees the 📱 Cell for texts place — PHONESAVE)', note);
 ok(!(await A.ev(() => window._gcNoCellNote({ ok: true, sent: 1 }, 'X'))), 'a person with a cell: no note');
 
 console.log('6. no page errors, no popups');
