@@ -24174,6 +24174,16 @@ function set(v){ CUR = v === 'field' || v === 'desk' ? v : ''; }
 /* no view is ever carried over from before: GrayCo Field's "desk view on this phone", the old sticky Field key */
 lsSet(KEY, null); lsSet('gc_phone_desk', null); lsSet('_fieldMode', null);
 function crewApp(){ try { return !!(W._gcRA && W._gcRA.app() === 'crew'); } catch (e) { return false; } }
+/* patch PHONENODESK: a PHONE (not a tablet, not a computer) never gets the Desk — "that's an app" (owner 12/9) */
+function phoneOnly(){
+  if (lsGet('gc_phonenodesk_off') === '1') return false;
+  try { if (W._gcDevice && W._gcDevice.phone) return !!W._gcDevice.phone(); } catch (e) {}
+  if (uaMobile()) return true;
+  var sc = W.screen || {}, sw = Math.min(+sc.width || 9999, +sc.height || 9999);
+  return sw > 0 && sw <= 500 && !computerOS() && !deskPointer();
+}
+var PH = phoneOnly();
+if (PH) html().classList.add('gc-phone-nodesk');
 
 function toast(t){
   var el = D.getElementById('gc-fd-toast'); if (!el) { el = D.createElement('div'); el.id = 'gc-fd-toast'; el.setAttribute('data-gc-keep', '1'); el.setAttribute('data-gcnav-ignore', '1'); D.body.appendChild(el); }
@@ -24205,7 +24215,11 @@ function toField(){
 var last = null;
 function choose(v){
   v = v === 'field' ? 'field' : 'desk';
-  if (v === 'desk' && crewApp() && phone()) { toast('Crews use GrayCo Field.'); return 'crew'; }   /* DEVMODE: only on a phone — on a computer a crew member has the Desk too */
+  if (v === 'desk' && crewApp() && phone()) { toast('Crews use GrayCo Field.'); return 'crew'; }
+  if (v === 'desk' && phoneOnly()) {   /* patch PHONENODESK */
+    set(''); if (!inField()) { try { toField(); } catch (e) { warn(e); } }
+    toast('On a phone GrayCo is the app. The full desk opens on a computer.'); paint(); return 'phone';
+  }   /* DEVMODE: only on a phone — on a computer a crew member has the Desk too */
   set(v);
   var r = v === 'desk' ? toDesk() : toField();
   last = { v: v, r: r, at: Date.now() };
@@ -24229,6 +24243,7 @@ W.addEventListener('click', onClick, true);
 
 /* ── the old Desk / Field button names where it goes ── */
 function paint(){
+  if (PH && !html().classList.contains('gc-phone-nodesk')) html().classList.add('gc-phone-nodesk');   /* patch PHONENODESK */
   var f = inField(), b = D.getElementById('_fmToggle');
   if (b) {
     var tx = f ? '🖥 Desk' : '📱 Field', ti = f ? 'Switch to Desk view' : 'Switch to Field view (GrayCo Field)';
@@ -24241,19 +24256,22 @@ later(paint, 0); later(paint, 1500);
 
 /* GrayCo Field's header button and ☰ More item (patch FIELD asks for them) */
 function headBtn(){ return phone() ? '' : '<button type="button" class="fh-desk" data-gc-view="desk" title="Switch to Desk view">🖥 Desk</button>'; }
-function moreItem(){ return '<button type="button" data-gc-view="desk"><span class="e">🖥</span><span>Desk view<small>The full CRM on this ' + (phone() ? 'phone' : 'device') + ' — 📱 Field brings you back</small></span></button>'; }
+function moreItem(){ if (phoneOnly()) return ''; /* patch PHONENODESK */ return '<button type="button" data-gc-view="desk"><span class="e">🖥</span><span>Desk view<small>The full CRM on this ' + (phone() ? 'phone' : 'device') + ' — 📱 Field brings you back</small></span></button>'; }
 
 (function css(){
   var st = D.createElement('style'); st.id = 'gc-fd-css';
   st.textContent = '.gc-fh .fh-top #gc-fh-sync{margin-left:auto}' +
     '.gc-fh .fh-top .fh-desk{flex:0 0 auto;border:1px solid #bfdbfe;background:#eff6ff;color:#1d4ed8;border-radius:999px;padding:6px 12px;font:800 13px Inter,-apple-system,Segoe UI,sans-serif;cursor:pointer;min-height:0!important;white-space:nowrap}' +
     'html.gc-ra-field #_fmToggle,html.gc-ra-field [data-gc-view]{display:none!important}' +
+    /* patch PHONENODESK */
+    'html.gc-phone-nodesk #_fmToggle,html.gc-phone-nodesk [data-gc-view="desk"],html.gc-phone-nodesk #_jpDesk,html.gc-phone-nodesk #_fhDesk,html.gc-phone-nodesk #_gcDeskBtn,' +
+    'html.gc-phone-nodesk ._mi[data-a="desk"],html.gc-phone-nodesk .gc-fh-sheet [data-s="desk"],html.gc-phone-nodesk #root aside{display:none!important}' +
     '#gc-fd-toast{display:none;position:fixed;left:50%;transform:translateX(-50%);bottom:calc(110px + env(safe-area-inset-bottom,0px));z-index:2147483000;background:#111827;color:#fff;border-radius:12px;padding:12px 16px;font:600 14px Inter,sans-serif;text-align:center;box-shadow:0 8px 24px rgba(0,0,0,.3);max-width:calc(100% - 32px)}';
   (D.head || D.documentElement).appendChild(st);
 })();
 
 W._gcChooseView = choose;
-W._gcView = { phone: phone, pref: pref, set: set, choose: choose, headBtn: headBtn, moreItem: moreItem,
+W._gcView = { phone: phone, phoneOnly: phoneOnly, pref: pref, set: set, choose: choose, headBtn: headBtn, moreItem: moreItem,
   state: function(){ return { phone: phone(), pref: pref(), field: inField(), deskPointer: deskPointer(), screen: [W.screen && W.screen.width, W.screen && W.screen.height], last: last }; } };
 try { console.log('[GC] 🖥📱 Field or Desk: your own choice wins; a computer is a computer (patch FIELDDESK) — _gcView.state()'); } catch (e) {}
 })();
@@ -302132,4 +302150,20 @@ W._gcEstTypes = { TYPES: TYPES, ORDER: ORDER, TOOL: TOOL, keyOf: keyOf, cfg: cfg
   showAll: function(on){ SHOW_ALL = !!on; apply(); return SHOW_ALL; }, bids: BIDS, redraw: redrawOut };
 try { console.log('[GC] 📐 Estimate types: Commercial · Residential · Insurance · Roofing · New construction — own margins, tools, proposals (patch ESTTYPES) — _gcEstTypes.cfg(type)'); } catch (e) {}
 })();
+</script>
+<script id="gc-patch-phonenodesk">
+/* __GC_PATCH_PHONENODESK__ — a phone never shows the Desk: it is the app (owner 12/9).   (patch PHONENODESK, tools/patch_PHONENODESK.py)
+   patch FIELDDESK keeps GrayCo Field on choose('desk') and hides the Desk entries on a phone; here the old field app's switch
+   (window._gcSetFieldMode) is held too: "off" on a phone does nothing. By the device only (patch DEVMODE's _gcDevice.phone()).
+   Kill switch (this device): localStorage gc_phonenodesk_off = "1". */
+(function(W){
+'use strict';
+if (W.__GC_PATCH_PHONENODESK__) return; W.__GC_PATCH_PHONENODESK__ = true;
+try {
+  var V = W._gcView, f = W._gcSetFieldMode;
+  if (!V || typeof V.phoneOnly !== 'function' || typeof f !== 'function' || f.__gcPnd) return;
+  var g = function(on){ if (!on && V.phoneOnly()) return; return f.apply(this, arguments); };
+  g.__gcPnd = true; W._gcSetFieldMode = g;
+} catch (e) { try { console.warn('[GC PHONENODESK]', e && e.message || e); } catch (x) {} }
+})(window);
 </script>
