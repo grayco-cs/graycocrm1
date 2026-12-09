@@ -3,6 +3,7 @@
 //     a staff-set bid-site password is always flagged; a sign-up's own password never is
 //   2 the "Your new GrayCo account is ready" e-mail: a warm welcome — bid site, find bids, W-9 / COI, trades + areas, send a bid,
 //     Measure, portal first / e-mail only when urgent; no navy; phone-sized; Spanish too
+//     WELCOME2: + "Once you're awarded a job" — GrayCo Portal: invoices + payment status, sign/download papers, scope/plans/schedule, PM messages
 //   3 (framing is the page's — test_OWNANS.mjs)
 //   4 payday: weekend / bank holiday → the last business day before; auto-pay checks the business day before that
 //   5 (Spent is the page's — test_OWNANS.mjs)
@@ -29,14 +30,18 @@ const html = RA.welcomeHtml({ name: 'Riley Sample', email: 'riley@sampletrim.tes
 const txt = html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
 for (const w of ['Welcome to GrayCo, Riley!', 'bids.grayco-cs.com', 'Find bids', 'Open Jobs', 'W-9 and COI', 'trades and service areas', 'Send a bid', 'Submit', 'Measure', 'messages you in the portal', 'e-mail only when something is urgent', '901-585-0944'])
   ok(txt.includes(w), '2 says: ' + w);
+ok(html.includes('Once you&#39;re awarded a job'), '2 WELCOME2 heading: Once you\'re awarded a job (apostrophe escaped)');
+for (const w of ['All your active jobs with GrayCo live in one place', 'portal.grayco-cs.com', 'same password', 'Send invoices and see where each payment stands', 'Sign and download subcontract agreements, change orders and lien waivers', 'signed copies stay there', 'scope, plans and your schedule', 'Message your PM'])
+  ok(txt.includes(w), '2 WELCOME2 awarded-job section says: ' + w);
+ok(!/pay app/i.test(txt), '2 WELCOME2 no pay applications claimed (subs invoice; the portal has no sub pay apps)');
 ok(html.includes('signup-confirm=TOKEN1') && /Confirm and sign in/.test(html), '2 the confirm link (button) is there');
 ok(!/#0F1D2F|#140665|#0F172A|#1e3a5f|navy/i.test(html), '2 no navy');
-ok(/max-width:560px/.test(html) && /width=device-width/.test(html) && txt.split(' ').length < 260, '2 short and phone-sized (' + txt.split(' ').length + ' words)');
+ok(/max-width:560px/.test(html) && /width=device-width/.test(html) && txt.split(' ').length < 320, '2 short and phone-sized (' + txt.split(' ').length + ' words)');
 ok(!/Riley Sample<|riley@sampletrim\.test<\/b>.*riley@/.test(html) && /<b>riley@sampletrim\.test<\/b>/.test(html), '2 the e-mail shown once, escaped');
 const hx = RA.welcomeHtml({ name: '<b>x</b>', email: 'a@b.test', url: 'https://x.test/"><script>' });
 ok(!/<script>/.test(hx) && /&lt;b&gt;x/.test(hx), '2 escapes what a person typed');
 const es = RA.welcomeHtml({ name: 'Ana', email: 'a@b.test', url: 'u', es: true });
-ok(/Bienvenido a GrayCo, Ana/.test(es) && /Trabajos Abiertos/.test(es) && /Medir/.test(es), '2 Spanish');
+ok(/Bienvenido a GrayCo, Ana/.test(es) && /Trabajos Abiertos/.test(es) && /Medir/.test(es) && /Cuando gane un trabajo/.test(es) && /Enviar facturas y ver cómo va cada pago/.test(es) && /órdenes de cambio y renuncias de gravamen/.test(es) && /Mandar mensajes a su PM/.test(es) && /misma contraseña/.test(es), '2 Spanish (+ the awarded-job section)');
 ok(/welcomeHtml\(\{ name: prof\.name/.test(read('_lib/subreacct.js')) && /'Your new GrayCo account is ready'/.test(read('_lib/subreacct.js')), '2 readyMail sends it (same subject)');
 
 console.log('4 payday');
