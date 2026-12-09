@@ -1526,6 +1526,7 @@ async function pJob(ctx, pid){
     files: events.filter(function(e){ return e.kind === 'photos'; }).slice(0, 60).map(function(e){ return { at: e.created_at, note: clip((e.data || {}).note, 500),
       files: arr((e.data || {}).files).map(function(f){ return fileOut(f, signed); }).filter(Boolean) }; }),
     invoices: inv, unread: (await unreadFor([s(p.id)], 's:' + sub.id))[s(p.id)] || 0,
+    assigned: SSC().view(arr(p.subs).filter(function(x){ return rowIsSub(x, sub); }), p),   /* patch SUBSCOPE: the sub's OWN scope lines (no GrayCo prices) or null */
     lien: { required: sub.lien === true || p.lienRequired === true },
     docs: await subDocs(data, p, sub),   /* patch SUBPORTAL3: plans / drawings / specs on the job, and files a person shared with subs */
     signPapers: await SSG().forSub(sub, [s(p.id)]).catch(function(){ return []; })   /* patch PORTALDOCS2 */
@@ -1882,6 +1883,7 @@ async function jobPhotos(data, p, sub){
    • documents: the job's plans / drawings / specs (Files & Docs, by category or name) and any file a person shared with subs
      (shareSubs: true); never one marked hideFromSubs, never a proposal, estimate, contract, invoice, insurance / claim paper or price. */
 function SS(){ return require('./_lib/subsafe.js'); }
+function SSC(){ return require('./_lib/subscope.js'); }   /* patch SUBSCOPE */
 function SPH(){ return require('./sub-photos.js')._core; }
 async function allPhotos(ctx, p){
   const kv = await kvRead(['gc_photos']);

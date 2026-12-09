@@ -642,7 +642,29 @@ async function analyze(mail, files, deps){
   else if (!jm.certain && jm.twoJobs) { route = 'match'; why = 'the invoice names two job addresses (' + arr(jm.top).map(function(x){ return s(x.name); }).join(' / ') + ') — pick the job once; the CRM learns where this vendor prints it'; }   /* patch SHIPTO */
   else if (!jm.certain) { route = 'match'; why = job ? 'the job is not certain (best ' + job.conf + '%: ' + job.why + ')' : 'no job matched' + (read.po ? ' (PO "' + read.po + '" is not a CRM job)' : '') + (read.jobAddress ? ' "' + read.jobAddress + '"' : ''); }
   else if (payKind === 'sub' && (!sub || sub.conf < 80)) { route = 'match'; why = 'the sub is not on the CRM\'s sub list' + (read.vendor ? ' ("' + read.vendor + '")' : ''); }
-  return { v: 1, route: route, why: why, src: src, payee: payKind, kind: pmClient ? 'client_invoice' : deps.kind || 'sub_invoice', pmSent: pmClient ? who.email : '', jobBy: jm.certain ? how || 'match' : '', file: used ? { name: s(used.name), kind: used.kind, ref: s(used.ref), link: s(used.link) } : null,
+  /* patch SUBSCOPE (owner 12/9: "Sometimes subs send invoices and I didn't mark them on the job yet for their portal … If that's the case
+     that's a real invoice — mark them on the job and put in portal and receive the invoice, match by address or PO"): a sub's invoice whose
+     job is EXACT — the job's PO (the PO rule above) or ONE job with the very same street address (house number + street, never GrayCo's
+     own address, the ZIP agreeing) — while that sub is NOT on the job: it is booked on that job as usual (pending approval) and the CRM
+     puts the sub on the job (assignSub: 'po' | 'address'; scope "Their trades", else "Entire job"). Not exact → as before (🧾 Match). */
+  let assignSub = '';
+  try {
+    if (payKind === 'sub' && sub && sub.conf >= 80 && read.total > 0 && read.isInvoice && read.weOwe && !dup && (route === 'book' || route === 'match')) {
+      const ex = exactJob(data, read, how, job, jm);
+      const xp = ex ? arr(data.projects).find(function(p){ return s(p.id) === ex.pid; }) : null;
+      const onIt = xp ? arr(xp.subs).some(function(x){ return !/^removed|reject|declin/i.test(s(x.status)) && !s(x.removedAt) && x.deleted !== true && ((s(x.subId) && s(x.subId) === s(sub.id)) || (!s(x.subId) && sameSub(x.name || x.company, sub.name))); })
+        || arr(xp.subAgreements).some(function(x){ return !/void|cancel|reject|declin/i.test(s(x && x.status)) && ((s(x.subId) && s(x.subId) === s(sub.id)) || (!s(x.subId) && sameSub(x.sub || x.name, sub.name))); }) : true;   /* a subcontract on the job = on it */
+      if (xp && !onIt) {
+        if (route === 'match' && ex.by === 'address' && !jm.twoJobs) {
+          const sc = scoreJob(xp, { jobAddress: read.jobAddress, po: read.po, customer: read.customer, hay: '' });
+          job = Object.assign(sc, { conf: Math.max(96, sc.conf), why: 'the job address ' + jobAddr(xp) + ' (exact) — ' + s(sub.name) + ' was not on the job yet: added from this invoice' });
+          jm.top = [job].concat(arr(jm.top).filter(function(x){ return x.pid !== job.pid; })).slice(0, 3); jm.certain = true; how = 'address'; route = 'book'; why = '';
+        }
+        if (route === 'book' && job && s(job.pid) === ex.pid) assignSub = ex.by;
+      }
+    }
+  } catch (e) { assignSub = ''; }
+  return { v: 1, assignSub: assignSub, route: route, why: why, src: src, payee: payKind, kind: pmClient ? 'client_invoice' : deps.kind || 'sub_invoice', pmSent: pmClient ? who.email : '', jobBy: jm.certain ? how || 'match' : '', file: used ? { name: s(used.name), kind: used.kind, ref: s(used.ref), link: s(used.link) } : null,
     read: read, sub: sub ? { id: sub.id, name: sub.name, conf: sub.conf, why: sub.why } : { id: '', name: read.vendor || who.name, conf: 0, why: 'not on the sub list' },
     job: job, top: jm.top, certain: !!jm.certain, dup: dup, recvDate: recvDate, payDate: pay.payDate, ruleDate: pay.ruleDate, payRule: pay.rule, byTerms: pay.byTerms,
     retainagePct: retPct, retainage: retainage, net: r2(read.total - retainage), fromEmail: who.email, fromName: who.name, subject: subject,
@@ -653,6 +675,24 @@ async function analyze(mail, files, deps){
 /* patch PMINV: the job a GrayCo person's own invoice is for — words of 5+ letters from the paper's customer / job address
    (close spellings: one letter off, two for long words) against each open job's name / customer, the sender's jobs first.
    One clear job → it; a tie → none (a person picks). */
+/* patch SUBSCOPE: the EXACT job of a sub's invoice — the PO rule (how 'po', certain), or the one open job with the same street address
+   (house number + street name + suffix, the ZIP agreeing when both have one); GrayCo's own address never counts */
+function ownKeys(){ try { return require('./shipto.js').ours(); } catch (e) { return {}; } }
+function zipIn(t){ const m = /\b(\d{5})(?:-\d{4})?\s*$/.exec(s(t)) || /\b[A-Z]{2}\s+(\d{5})\b/i.exec(s(t)); return m ? m[1] : ''; }
+function sameStreet(a, b){ return !!(a && b && a.num && a.num === b.num && a.name === b.name && (!a.suffix || !b.suffix || a.suffix === b.suffix)); }
+function exactJob(data, read, how, job, jm){
+  if (how === 'po' && jm && jm.certain && job && s(job.pid)) return { by: 'po', pid: s(job.pid) };
+  const a = addrParts(read && read.jobAddress); if (!a || !a.num) return null;
+  if (ownKeys()[a.key]) return null;
+  const z = zipIn(read.jobAddress), dead = {};
+  arr(data && data.gc_deleted_projects).forEach(function(x){ dead[s(x && typeof x === 'object' ? x.id : x)] = 1; });
+  const hits = arr(data && data.projects).filter(function(p){
+    if (p.id == null || dead[s(p.id)] || p.deleted === true || !openJob(p)) return false;
+    const pa = addrParts(jobAddr(p)); if (!sameStreet(a, pa)) return false;
+    const pz = zipIn(jobAddr(p)); return !(z && pz && z !== pz);
+  });
+  return hits.length === 1 ? { by: 'address', pid: s(hits[0].id) } : null;
+}
 function AJ(){ return require('./acctjob.js'); }   /* patch ACCTJOB */
 function pmJob(data, read, who, hay){
   const words = function(t){ return normName(t).split(' ').filter(function(w){ return w.length >= 5 && !/^(apartments?|building|gardens?|street|avenue|suite|memphis|invoice|construction|services|grayco)$/.test(w); }); };
@@ -690,4 +730,4 @@ function clientDup(read, invoices){
 function fileHash(buf){ return crypto.createHash('sha256').update(buf).digest('hex'); }
 module.exports = { STORE_RE, openJob, addrVs, analyze, parseText, docxText, xlsxText, docText, pdfText, csvText, textOf, kindOf, typeFor, unzipEntries, addrParts, findAddress, matchJob, matchSub, scoreJob,
   payRule, payDateFor, centralYmd, findDup, invKey, forwarded, googleLinks, fetchGoogle, retainageFor, aiRead, AI_TOOL, fileHash,
-  poJob, poTokens, subOpenJobs, payeeKind, supplierRows, findExpDup, ownInvoice, clientDup, sameSub, normName, pmJob };   /* patch INVMAIL: + sameSub, normName */
+  poJob, poTokens, subOpenJobs, payeeKind, supplierRows, findExpDup, ownInvoice, clientDup, sameSub, normName, pmJob, exactJob };   /* patch SUBSCOPE: + exactJob */   /* patch INVMAIL: + sameSub, normName */
