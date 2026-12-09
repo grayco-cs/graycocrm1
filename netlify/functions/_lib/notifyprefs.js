@@ -80,8 +80,8 @@ function defaults(role, neverSaved){
 }
 function chosen(row, key){ return !!(row && Array.isArray(row.set) && row.set.indexOf(key) >= 0); }
 /* the effective row: a CHOSEN switch is the person's / admin's; any other switch is the saved value or the role default */
-function effective(row, role, neverSaved){
-  row = obj(row); const d = defaults(role, neverSaved), out = Object.assign({}, row), mail = obj(row.mail), m2 = {};
+function effective(row, role, neverSaved, posD){
+  row = obj(row); const d = posD && posD.text && posD.mail ? posD : defaults(role, neverSaved),   /* POSTEAM: an Owner-edited position's alert table */ out = Object.assign({}, row), mail = obj(row.mail), m2 = {};
   /* the master switch: a saved value stays (an old card row "off" keeps every other alert off, as before); onAssigned — a lead given to
      them — follows the role default unless a person / an admin chose "off" */
   out.on = chosen(row, 't:on') ? !!row.on : (('on' in row) && row.v !== 2 ? !!row.on : !!(row.on || d.text.on));   /* a row this patch wrote (v 2) follows the role until "on" is chosen */
@@ -98,12 +98,17 @@ function chosenOff(row, key, val){ return chosen(row, key) && !val; }
 /* ── the server's view of everyone: needs smsalert (the row store, the people) ── */
 function SA(){ return require('./smsalert.js'); }
 async function world(){
-  const A = SA(); let set = { people: {} }, pp = {};
+  const A = SA(); let set = { people: {} }, pp = {}, pos = null;
   try { set = await A.load(); } catch (e) {}
   try { pp = await A._D.people(); } catch (e) { pp = {}; }
-  return build(set, pp, A.ownerEmails ? A.ownerEmails() : []);
+  try { const PS = require('./positions-store.js'), st = await PS.load(); pos = PS.byEmail(pp, st); } catch (e) { pos = null; }   /* POSTEAM */
+  return build(set, pp, A.ownerEmails ? A.ownerEmails() : [], pos);
 }
-function build(set, pp, owners){
+/* POSTEAM: pos = { email → effective position } (positions-store byEmail). Only a position an Owner EDITED (or a custom one)
+   changes anything: its alert table gives the text / e-mail defaults, its approvals.* capabilities the approval queues.
+   A built-in nobody edited keeps today's role defaults exactly. The person's own 🔔 switches (set) always win. */
+function posOf(pos, e){ const p = pos && pos[low(e)]; return p && (p.custom || p.edited) ? p : null; }
+function build(set, pp, owners, pos){
   const users = arr(pp && pp.users), staff = arr(pp && pp.staff), roleOfE = {}, byE = {};
   staff.forEach(r => { if (r && r.email) roleOfE[low(r.email)] = s(r.role); });
   const own = (owners || []).map(low);
@@ -111,9 +116,16 @@ function build(set, pp, owners){
   staff.forEach(r => { const e = low(r && r.email); if (e && !byE[e]) byE[e] = { email: e, name: s(r.name), role: s(r.role) }; });
   const neverSaved = !!(set && set.defaults);
   const W = { set, users, staff, owners: own, neverSaved,
-    role: e => { e = low(e); const u = byE[e]; return u ? roleOf(u, roleOfE[e], own.indexOf(e) >= 0) : (own.indexOf(e) >= 0 ? 'owner' : 'other'); },
+    role: e => { e = low(e); const u = byE[e];
+      /* POSTEAM: a person GIVEN a position (gc_staff.position_id) has that position's role, whatever the people list says */
+      const p = pos && pos[e]; if (p && p.explicit && own.indexOf(e) < 0) { try { return require('./positions-team.js').npRoleOf(p.base); } catch (er) {} }
+      return u ? roleOf(u, roleOfE[e], own.indexOf(e) >= 0) : (own.indexOf(e) >= 0 ? 'owner' : 'other'); },
     row: e => obj(set && set.people && set.people[low(e)]),
-    eff: e => effective(obj(set && set.people && set.people[low(e)]), W.role(e), neverSaved) };
+    eff: e => { const p = posOf(pos, e); let pd = null; if (p && p.alertsEdited) { try { pd = require('./positions-team.js').npDefaults(p); } catch (er) { pd = null; } }
+      return effective(obj(set && set.people && set.people[low(e)]), W.role(e), neverSaved, pd); },
+    /* POSTEAM: true / false = this person's (edited / custom) position says so for approval queue `id`; null = today's rule */
+    posDuty: (e, id) => { const p = posOf(pos, e); if (!p || id === 'pm') return null; try { return !!require('./positions-team.js').dutiesFor(p)[id]; } catch (er) { return null; } },
+    posPeople: () => Object.keys(pos || {}).filter(e => !!posOf(pos, e)) };
   let SC = null; W.scope = e => { if (!SC) { try { SC = require('./myscope.js').index({ users, staff }, own); } catch (er) { SC = {}; } } return SC[low(e)] || null; };   /* MYSCOPE */
   return W;
 }
@@ -148,7 +160,10 @@ async function filterScope(list, ctx, kind){
 }
 /* approval duties: who handles queue `id`, from today's default list. Explicit ✓ adds, explicit ✗ removes. */
 function dutyList(W, id, base){
-  const out = (base || []).map(low).filter(Boolean).filter(e => { const r = W.row(e); return !(chosen(r, 'a:' + id) && !obj(r.appr)[id]); });
+  const pd = (e) => (W.posDuty ? W.posDuty(e, id) : null);
+  const out = (base || []).map(low).filter(Boolean).filter(e => { const r = W.row(e); if (chosen(r, 'a:' + id)) return !!obj(r.appr)[id]; return pd(e) !== false; });
+  /* POSTEAM: an edited / custom position whose approvals.* capability gives this queue */
+  (W.posPeople ? W.posPeople() : []).forEach(e => { const r = W.row(e); if (!chosen(r, 'a:' + id) && pd(e) === true && out.indexOf(e) < 0 && staffEmail(e)) out.push(e); });
   Object.keys(obj(W.set && W.set.people)).forEach(e => { const r = W.row(e); if (chosen(r, 'a:' + id) && obj(r.appr)[id] && out.indexOf(e) < 0 && staffEmail(e)) out.push(e); });
   return out;
 }
@@ -163,7 +178,7 @@ function dutyDefault(role, id){
   if (d.role === 'pmjob') return true;   /* anyone who is the PM on a job */
   return false;
 }
-function dutiesOf(W, email){ const r = W.row(email), role = W.role(email), out = {}; DUTIES.forEach(d => { out[d.id] = chosen(r, 'a:' + d.id) ? !!obj(r.appr)[d.id] : dutyDefault(role, d.id); }); return out; }
+function dutiesOf(W, email){ const r = W.row(email), role = W.role(email), out = {}; DUTIES.forEach(d => { const pd = W.posDuty ? W.posDuty(email, d.id) : null; out[d.id] = chosen(r, 'a:' + d.id) ? !!obj(r.appr)[d.id] : pd != null ? pd : dutyDefault(role, d.id); }); return out; }
 
 /* one person's row, changed by a person (never the whole list): patch = { on, phone, cust, qOff, qFrom, qTo, text: {}, mail: {}, appr: {} }.
    canAppr: an admin; canSystem: the person is an admin. Returns the new row. */
