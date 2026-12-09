@@ -237932,7 +237932,10 @@ var PRESETS = {
     field_supervisor: { title: "Field Supervisor / Crew Lead", acts_as: "Field Supervisor", scope: {"leads":"own","jobs":"own","money":"own","people":"own"}, slots: ["oncall"], caps: ["customers.view","field.clock","field.dailylog","field.oncall","field.photos","jobs.view","leads.create","messages.customer","messages.route","money.expenses","payroll.own","ui.desk","ui.field"] },
     field_tech: { title: "Field Technician / Laborer", acts_as: "Field Supervisor", scope: {"leads":"own","jobs":"own","money":"own","people":"own"}, slots: ["oncall"], caps: ["field.clock","field.oncall","field.photos","jobs.view","messages.route","payroll.own","ui.field"] },
     env_tech: { title: "Environmental Technician", acts_as: "Field Supervisor", scope: {"leads":"own","jobs":"own","money":"own","people":"own"}, slots: [], caps: ["field.clock","field.dailylog","field.photos","jobs.view","messages.route","payroll.own","ui.field"] },
-    marketing_manager: { title: "Marketing Manager", acts_as: "Marketing Manager", scope: {"leads":"own","jobs":"own","money":"own","people":"own"}, slots: ["lsa_rater"], audience: "restricted", caps: ["approvals.marketing.stage2","leads.lsa.rate","marketing.edit","marketing.experiments","marketing.results","marketing.view","ui.desk","ui.field"] }
+    marketing_manager: { title: "Marketing Manager", acts_as: "Marketing Manager", scope: {"leads":"own","jobs":"own","money":"own","people":"own"}, slots: ["lsa_rater"], audience: "restricted", caps: ["approvals.marketing.stage2","leads.lsa.rate","marketing.edit","marketing.experiments","marketing.results","marketing.view","ui.desk","ui.field"] },
+    roofing_manager: { title: "Roofing Manager", acts_as: "Project Manager", scope: {"leads":"own","jobs":"own","money":"own","people":"own"}, slots: ["senior_roofing_pm"], caps: ["approvals.pmstep","customers.edit","customers.view","estimates.build","estimates.send","estimates.view","field.clock","field.dailylog","field.photos","insurance.claims","jobs.close","jobs.create","jobs.edit","jobs.view","leads.create","leads.view","maint.sell","messages.customer","messages.route","money.commissions.own","money.expenses","money.jobcosts","payroll.own","portal.post","subs.view","ui.desk","ui.field"] },
+    sales_canvasser: { title: "Sales / Canvasser", acts_as: "", scope: {"leads":"own","jobs":"own","money":"own","people":"own"}, slots: [], caps: ["customers.view","field.clock","field.photos","leads.create","messages.customer","messages.route","money.expenses","payroll.own","ui.desk","ui.field"] },
+    bookkeeper: { title: "Bookkeeper", acts_as: "Office", scope: {"leads":"all","jobs":"all","money":"all","people":"all"}, slots: ["office", "approvals.customer", "approvals.costs"], caps: ["approvals.costs","approvals.customer","approvals.marketing.stage2","bids.manage","customers.edit","customers.view","estimates.build","estimates.send","estimates.view","field.clock","field.dailylog","field.photos","insurance.claims","jobs.close","jobs.create","jobs.edit","jobs.team.assign","jobs.view","leads.assign","leads.create","leads.lsa.rate","leads.view","legacy.fullaccess","maint.prices","maint.sell","marketing.edit","marketing.view","messages.customer","messages.route","mitigation.drying","money.accounting","money.bank","money.commissions.all","money.expenses","money.invoices","money.jobcosts","money.margins","payroll.own","payroll.prepare","portal.access","portal.post","portal.publish","pricing.edit","settings.company","subs.manage","subs.taxids","subs.view","team.view","training.manage","ui.desk","ui.field"] }
 };
 var PROFILE_PRESET = { estimator: 'estimator', insurance: 'insurance_pm', mitigation: 'mitigation_manager', 'super': 'superintendent',
   pm: 'pm', apm: 'apm', office: 'office', field: 'field_supervisor', marketing: 'marketing_manager' };
@@ -238059,6 +238062,759 @@ W.GC.isOwnerTier = function(){ try { return cur().tier === 'owner'; } catch (e) 
 W._gcPos = { core: CORE, input: input, derive: function(){ MEMO.v = null; return cur(); }, state: function(){ var d = cur(); return { preset: d.preset, tier: d.tier, caps: d.caps.length, scope: d.scope, slots: d.slots }; } };
 try { console.log('[GC] 🧩 Positions core (patch POSACCESS, phase 1 — read-only) — _gcPos.state()'); } catch (e) {}
 } catch (err) { try { console.warn('[GC POSACCESS] not started', err); } catch (x) {} }
+})(window);
+</script>
+<script id="gc-patch-posteam">
+/* __GC_PATCH_POSTEAM__ — patch POSTEAM: ⚙ Admin → 🧩 Team & positions (Add a person + preview, positions editor, alert table, routing for many people). docs/POSITIONS-PLAN.md phases 4–5; server: netlify/functions/positions.js. */
+(function(W){
+'use strict';
+if (W.__GC_PATCH_POSTEAM__) return; W.__GC_PATCH_POSTEAM__ = true;
+try {
+if (!W.__GC_POSCORE__) throw new Error('positions-core missing (patch POSACCESS)');
+/* ── positions-team.js (begin) ── */
+/* ============================================================================
+   GrayCo — POSITIONS for a growing team (patch POSTEAM, Phases 4–5 of docs/POSITIONS-PLAN.md).
+   netlify/functions/_lib/positions-team.js
+
+   Owner (12/9): "We are hiring new people soon, we need more PMs, estimators etc. Make sure when we add people we can give them
+   roles — what they get, what texts etc. We are growing fast, make sure my CRM has room for us to grow."
+
+   Pure, no I/O. The SAME file runs on the server (require) and in the CRM page (tools/patch_POSTEAM.py copies it in verbatim;
+   tools/tests/test_POSTEAM.mjs checks the two are identical). Titles only, never a person's name or e-mail.
+
+   What a position decides TODAY (behavior-compatible, every check in the CRM keeps its own answer):
+     · WORKS LIKE  — each position stands on one built-in preset (positions-core.js). Giving someone a position writes the
+                     same fields that decide access today (gc_staff role / admin tier / profile / payroll flag, the people
+                     list's role + title + pay type): LEGACY below. So every screen, menu, MYSCOPE (an Estimator sees only
+                     his own bids) and the server checks treat them exactly as that preset, and a second or third PM or
+                     Estimator needs no code change.
+     · ALERTS      — one table, position × alert kind → text / push / in-app / off (+ e-mail on or off). It feeds the
+                     existing notify path (_lib/notifyprefs.js defaults). A built-in position nobody edited keeps today's
+                     defaults exactly; the per-person 🔔 switches (gc_sms_alerts) still win over the table.
+     · APPROVALS   — the approval queues follow the position's approvals.* capabilities (notifyprefs DUTIES defaults).
+     · ROUTING     — the seats (Senior Estimator, Senior Insurance PM, Senior Roofing PM …) stay data; when a seat is empty
+                     or ambiguous, work goes to the least-busy holder of the position (bids), never to a hard-coded person.
+     · CAPABILITIES — kept per position and per person (Owners only, logged). Phase 6 moves the screens to read them; until
+                     then the "works like" preset decides the screens (the preview says so).
+
+   API: PICKER, LEGACY, NP_ROLE, ALERT_KINDS, LEVELS, ROUTING, MODE_DEFAULT,
+        alertDefaults(presetId) → { kind: { level, mail } }
+        effective(cfg, id) → the position (preset + an Owner's edits, or a custom one) | null
+        list(cfg) → every position (built-in first, then custom, archived last)
+        legacyFor(pos) → { role, tier, profile, payroll, peopleRole, payType, restricted }
+        npDefaults(pos) → { text: {}, mail: {} } — the notifyprefs defaults from the alert table
+        dutiesFor(pos) → { cust, admin, pm, costs, payroll, feed } — the approval queues by default
+        preview(pos, o) → what the person gets: tabs, data, approvals, alerts, routing, quiet hours, extras
+        guardEdit(actor, before, after) → '' | the reason it is refused
+        guardAssign(actor, target, pos, extras) → '' | the reason it is refused
+        capsOf(pos, extras) → effective caps        pickLeast(candidates, load) → the least-busy candidate
+   ========================================================================== */
+(function(root){
+'use strict';
+var CORE = (typeof window !== 'undefined' && root === window) ? root.__GC_POSCORE__ : require('./positions-core.js');
+function s(v){ return v == null ? '' : String(v).trim(); }
+function low(v){ return s(v).toLowerCase(); }
+function arr(v){ return Array.isArray(v) ? v : []; }
+function obj(v){ return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; }
+function uniq(a){ var o = {}, out = []; arr(a).forEach(function(x){ x = s(x); if (x && !o[x]) { o[x] = 1; out.push(x); } }); return out; }
+function clone(v){ return JSON.parse(JSON.stringify(v)); }
+
+/* the capability catalog's area + label (docs/positions-catalog.json; the test checks they are the same) */
+var CAP_INFO = {
+  "leads.view": ["Leads", "See leads (within the lead scope)"],
+  "leads.create": ["Leads", "Add a lead by hand"],
+  "leads.assign": ["Leads", "Assign / reassign any lead (Assign this lead)"],
+  "leads.reassign.area": ["Leads", "Reassign leads of my own routing area"],
+  "leads.delete": ["Leads", "Delete or merge leads"],
+  "leads.lsa.rate": ["Leads", "Mark Google LSA leads good / bad"],
+  "leads.inbox.settings": ["Leads", "Lead Inbox settings (Senior Estimator, filters)"],
+  "bids.manage": ["Leads", "Bid boards / bid inbox / sub bids"],
+  "estimates.view": ["Estimating", "See estimates (within the jobs scope)"],
+  "estimates.build": ["Estimating", "Estimate Builder: create / edit estimates"],
+  "estimates.send": ["Estimating", "Send a proposal / estimate (creates its approval)"],
+  "pricing.edit": ["Estimating", "Price book, products, unit prices, margin goals"],
+  "jobs.view": ["Jobs", "See jobs (within the jobs scope)"],
+  "jobs.create": ["Jobs", "Create a job / convert a lead"],
+  "jobs.edit": ["Jobs", "Edit job details, schedule, change orders"],
+  "jobs.team.assign": ["Jobs", "Set PM / APM / superintendent; Reassign open work"],
+  "jobs.close": ["Jobs", "Close / complete a job, closeout"],
+  "insurance.claims": ["Jobs", "Insurance claims workspace (supplements, depreciation, carriers)"],
+  "mitigation.drying": ["Jobs", "Mitigation drying jobs, equipment, readings"],
+  "maint.sell": ["Jobs", "Sell / run maintenance plans"],
+  "maint.prices": ["Jobs", "Maintenance plan prices, snow events"],
+  "ui.desk": ["Field & devices", "May open the Desk (computer) view"],
+  "ui.field": ["Field & devices", "GrayCo Field (phone) view"],
+  "field.clock": ["Field & devices", "Own time clock"],
+  "field.dailylog": ["Field & devices", "Daily log, Site Book, punch, safety, RFIs"],
+  "field.photos": ["Field & devices", "Upload / tag job photos"],
+  "field.oncall": ["Field & devices", "Can be put on the on-call rota"],
+  "customers.view": ["Customers & messages", "Customer list and contact details"],
+  "customers.edit": ["Customers & messages", "Edit customers"],
+  "messages.customer": ["Customers & messages", "Customer / job message threads"],
+  "messages.route": ["Customers & messages", "Send to… (route a message to a person)"],
+  "comms.broadcast": ["Customers & messages", "Staff announcements / company-wide sends"],
+  "phone.callorder": ["Customers & messages", "Call order, greetings, business hours"],
+  "portal.post": ["Portal", "Post updates / photos to a customer portal (via approval)"],
+  "portal.publish": ["Portal", "Publish / approve portal content and links"],
+  "portal.access": ["Portal", "Let portal sign-ups in, portal settings"],
+  "subs.view": ["Subs & vendors", "See subs, COIs, W-9 status"],
+  "subs.manage": ["Subs & vendors", "Onboard subs, request COI / W-9, sub accounts"],
+  "subs.taxids": ["Subs & vendors", "See subs’ full EIN / SSN (gc_tax_ids)"],
+  "money.jobcosts": ["Money", "See job costs and budgets"],
+  "money.margins": ["Money", "See margins, profit, sold values, company totals"],
+  "money.invoices": ["Money", "Create / send invoices, statements, payment reminders"],
+  "money.expenses": ["Money", "Enter expenses / receipts"],
+  "money.accounting": ["Money", "Ledger, cash anchor, accounts, QuickBooks export, overhead"],
+  "money.bank": ["Money", "Bank / ACH details, check runs"],
+  "money.commissions.own": ["Money", "See my own commission"],
+  "money.commissions.all": ["Money", "See / edit everyone’s commission structures"],
+  "payroll.own": ["Payroll", "See my own pay stubs"],
+  "payroll.prepare": ["Payroll", "Timesheets, payroll runs, W-4s (gc_can_payroll)"],
+  "payroll.paychange": ["Payroll", "Pay rates, raises, offer letters, pay templates"],
+  "payroll.view.owner": ["Payroll", "See owners’ own pay and draws"],
+  "approvals.customer": ["Approvals", "Approve customer e-mails / texts / invoices / portal / proposals (office kinds, final)"],
+  "approvals.pmstep": ["Approvals", "The PM step on jobs I manage"],
+  "approvals.costs": ["Approvals", "Job costs after 24 h or with no PM"],
+  "approvals.admin": ["Approvals", "Admin-step approvals (price changes, change orders, staff / money)"],
+  "approvals.payroll": ["Approvals", "Approve payroll runs"],
+  "approvals.feed": ["Approvals", "CRM approvals: time off, sub sign-ups, checks, lead assignments, overrides"],
+  "approvals.marketing.stage2": ["Approvals", "Approve marketing drafts at stage 2"],
+  "approvals.adspend": ["Approvals", "Approve paid ads / referral credits / partner payouts"],
+  "marketing.view": ["Marketing", "Marketing workspace"],
+  "marketing.edit": ["Marketing", "Create posts, pages, campaigns, newsletters"],
+  "marketing.results": ["Marketing", "My leads (results) — redacted lead outcomes"],
+  "marketing.experiments": ["Marketing", "Ideas & experiments board"],
+  "team.view": ["Team & admin", "Employees list incl. private fields (users_private)"],
+  "team.manage": ["Team & admin", "Add / edit / offboard employees"],
+  "access.manage": ["Team & admin", "Team access: sign-ins, temp passwords, assign positions"],
+  "positions.manage": ["Team & admin", "Create / edit positions (never above own caps)"],
+  "slots.manage": ["Team & admin", "Team roles: Senior PM, Senior Estimator, lead roles, APM assists"],
+  "settings.company": ["Team & admin", "Admin settings, companies, branding, document defaults"],
+  "automations.manage": ["Team & admin", "Automations, pause switch, AI tools"],
+  "viewas": ["Team & admin", "View the CRM as another position"],
+  "training.manage": ["Team & admin", "Training items and hiring packets"],
+  "export.bulk": ["Data", "Bulk export (CSV / full lists / backups download)"],
+  "data.delete": ["Data", "Delete / merge records, tombstones"],
+  "data.entry": ["Data", "Data-entry mode (back-dated / bulk entry)"],
+  "data.restore": ["Data", "Restore from in-cloud backups (gc_dailybackup_*)"],
+  "audit.view": ["Data", "See audit trails (reassign log, approvals history, positions history)"],
+  "notify.system": ["Data", "System alerts and health checks"],
+  "owners.manage": ["Owner only", "Make / remove Owners, Owner 1 / Owner 2 seats"],
+  "secrets.view": ["Owner only", "See / change API keys and server settings"],
+  "security.manage": ["Owner only", "Lockdown switches, emergency open, RLS re-runs"],
+  "positions.owner_caps": ["Owner only", "Edit a position that holds owner-only caps; edit the Owner preset"],
+  "audit.purge": ["Owner only", "Delete audit history"],
+  "legacy.admin": ["Legacy bridge", "Acts as today’s admin in code not yet migrated (isAdmin())"],
+  "legacy.fullaccess": ["Legacy bridge", "Acts as today’s full office in code not yet migrated (_gcIsOfficeFull())"]
+};
+/* ── the Add-a-person picker (owner 12/9 list, then the other built-ins) ── */
+var PICKER = [
+  { id: 'owner', label: 'Owner', ownerOnly: true },
+  { id: 'executive', label: 'Executive (General Manager, COO …)', ownerOnly: true },
+  { id: 'office_manager', label: 'Office Manager' },
+  { id: 'pm', label: 'Project Manager' },
+  { id: 'senior_pm', label: 'Senior Project Manager' },
+  { id: 'superintendent', label: 'Field Superintendent / Lead' },
+  { id: 'estimator', label: 'Estimator' },
+  { id: 'senior_estimator', label: 'Senior Estimator' },
+  { id: 'roofing_manager', label: 'Roofing Manager' },
+  { id: 'marketing_manager', label: 'Marketing Manager' },
+  { id: 'sales_canvasser', label: 'Sales / Canvasser' },
+  { id: 'insurance_pm', label: 'Insurance Restoration Manager' },
+  { id: 'bookkeeper', label: 'Bookkeeper' },
+  { id: 'field_tech', label: 'Crew / hourly' },
+  { id: 'office', label: 'Office' },
+  { id: 'apm', label: 'Assistant PM' },
+  { id: 'senior_insurance_pm', label: 'Senior Insurance PM' },
+  { id: 'mitigation_manager', label: 'Mitigation Manager' },
+  { id: 'field_supervisor', label: 'Foreman / Crew Lead' },
+  { id: 'env_tech', label: 'Environmental Technician' }
+];
+
+/* ── the fields that decide access today, per built-in (what "works like" writes) ──
+   role / tier: gc_staff role + admin_tier (exec.js) · profile: gc_staff profile (patch RP) · payroll: gc_staff payroll ·
+   peopleRole / payType: the people list (gc_kv users) role + pay type. The test checks derive(LEGACY) = the preset. */
+var LEGACY = {
+  owner: { role: 'admin', tier: 'owner', profile: '', payroll: false, peopleRole: 'Admin', payType: 'owner' },
+  executive: { role: 'admin', tier: 'executive', profile: '', payroll: false, peopleRole: 'Admin' },
+  office_manager: { role: 'staff', profile: 'office', payroll: true, peopleRole: 'Office Manager' },
+  office: { role: 'staff', profile: 'office', payroll: false, peopleRole: 'Office' },
+  bookkeeper: { role: 'staff', profile: 'office', payroll: true, peopleRole: 'Office' },
+  pm: { role: 'staff', profile: 'pm', payroll: false, peopleRole: 'Project Manager' },
+  senior_pm: { role: 'staff', profile: 'pm', payroll: false, peopleRole: 'Project Manager' },
+  apm: { role: 'staff', profile: 'apm', payroll: false, peopleRole: 'Assistant PM' },
+  roofing_manager: { role: 'staff', profile: 'pm', payroll: false, peopleRole: 'Project Manager' },
+  estimator: { role: 'staff', profile: 'estimator', payroll: false, peopleRole: 'Estimator' },
+  senior_estimator: { role: 'staff', profile: 'estimator', payroll: false, peopleRole: 'Estimator' },
+  insurance_pm: { role: 'staff', profile: 'insurance', payroll: false, peopleRole: 'Insurance' },
+  senior_insurance_pm: { role: 'staff', profile: 'insurance', payroll: false, peopleRole: 'Insurance' },
+  mitigation_manager: { role: 'staff', profile: 'mitigation', payroll: false, peopleRole: 'Mitigation Manager' },
+  superintendent: { role: 'staff', profile: 'super', payroll: false, peopleRole: 'Superintendent' },
+  field_supervisor: { role: 'staff', profile: 'field', payroll: false, peopleRole: 'Field Supervisor' },
+  field_tech: { role: 'staff', profile: '', payroll: false, peopleRole: 'Field Technician' },
+  env_tech: { role: 'staff', profile: '', payroll: false, peopleRole: 'Environmental Technician' },
+  marketing_manager: { role: 'staff', profile: 'marketing', payroll: false, peopleRole: 'Marketing Manager', restricted: true },
+  sales_canvasser: { role: 'staff', profile: '', payroll: false, peopleRole: 'Sales' }
+};
+/* what derive() gives for LEGACY with no seat (the Senior seats, the Roofing seat and the payroll flag are separate data; Phase 1's
+   derive() gives every admin the Owner preset — exec.js splits Owners and Executives by gc_staff.admin_tier) */
+var DERIVES_AS = { executive: 'owner', senior_pm: 'pm', senior_estimator: 'estimator', senior_insurance_pm: 'insurance_pm', roofing_manager: 'pm', bookkeeper: 'office_manager', sales_canvasser: 'staff' };
+/* notifyprefs.roleOf() for that person (the test checks it) */
+var NP_ROLE = { owner: 'owner', executive: 'admin', office_manager: 'office', office: 'office', bookkeeper: 'office', pm: 'pm', senior_pm: 'pm', apm: 'pm',
+  roofing_manager: 'pm', insurance_pm: 'pm', senior_insurance_pm: 'pm', estimator: 'estimator', senior_estimator: 'estimator' };
+
+/* ── alerts: the kinds of _lib/notifyprefs.js KINDS (the test checks they are the same, in order) ── */
+var ALERT_KINDS = [
+  { id: 'assigned', label: 'New leads assigned to me', text: 'newMine' },
+  { id: 'newAll', label: 'All new leads', text: 'newAll' },
+  { id: 'bids', label: 'Commercial leads / bid invitations', text: 'bids' },
+  { id: 'resi', label: 'Residential leads', text: 'resi' },
+  { id: 'lsa', label: 'Google LSA leads (marking good / bad)', text: 'lsa' },
+  { id: 'emerg', label: 'Emergencies', text: 'emerg' },
+  { id: 'cust', label: 'Customer texts', text: 'cust', noMail: true },
+  { id: 'subs', label: 'Sub texts', text: 'subs', noMail: true },
+  { id: 'missed', label: 'Missed calls', text: 'missed' },
+  { id: 'approvals', label: 'Approvals waiting', text: 'approvals' },
+  { id: 'routed', label: 'Messages sent to me', text: '' },
+  { id: 'system', label: 'System alerts (admins only)', text: 'system', noMail: true, admin: true }
+];
+var LEVELS = [
+  { id: 'text', label: '📱 Text', d: 'a text to their cell (+ the phone push and the 🔔 in the CRM)' },
+  { id: 'push', label: '📲 Push', d: 'the phone push and the 🔔 in the CRM, no text' },
+  { id: 'inapp', label: '🔔 In-app', d: 'only the 🔔 in the CRM / GrayCo Field' },
+  { id: 'off', label: '— Off', d: 'nothing of this kind (things assigned to them still show in their lists)' }
+];
+/* today's notifyprefs.defaults(role, false) (the test checks they are equal) */
+var NP_TEXT = { pm: { on: true, newMine: true }, estimator: { on: true, newMine: true }, owner: { emerg: true, newAll: true } };
+var NP_MAIL_SOME = { pm: ['assigned', 'approvals', 'routed'], estimator: ['approvals', 'routed'] };
+function npRoleOf(id){ return NP_ROLE[id] || 'other'; }
+function alertDefaults(presetId){
+  var role = npRoleOf(presetId), tx = NP_TEXT[role] || {}, some = NP_MAIL_SOME[role], out = {};
+  ALERT_KINDS.forEach(function(k){
+    var text = !!(k.text && tx[k.text]);
+    var mail = k.noMail ? false : (some ? some.indexOf(k.id) > -1 : true);
+    out[k.id] = { level: text ? 'text' : (k.id === 'routed' ? 'push' : 'inapp'), mail: mail };
+  });
+  if (role !== 'owner' && role !== 'admin') out.system = { level: 'off', mail: false };
+  return out;
+}
+function cleanAlerts(a, base){
+  var out = clone(base || {}); a = obj(a);
+  ALERT_KINDS.forEach(function(k){
+    var c = obj(a[k.id]); if (!out[k.id]) out[k.id] = { level: 'inapp', mail: false };
+    if (LEVELS.some(function(l){ return l.id === c.level; })) out[k.id].level = c.level;
+    if (typeof c.mail === 'boolean') out[k.id].mail = k.noMail ? false : c.mail;
+    if (k.id === 'routed' && out[k.id].level === 'text') out[k.id].level = 'push';   /* no text of this kind exists */
+  });
+  return out;
+}
+function sameAlerts(a, b){ return ALERT_KINDS.every(function(k){ var x = obj(obj(a)[k.id]), y = obj(obj(b)[k.id]); return x.level === y.level && !!x.mail === !!y.mail; }); }
+
+/* ── routing seats that pick ONE person automatically, and what they do with N people ── */
+var ROUTING = {
+  bid: { label: 'Commercial bids / bid invitations', seat: 'Senior Estimator', positions: ['estimator', 'senior_estimator'],
+    modes: { seat: 'The Senior Estimator seat gets them; no seat (or several estimators and no pick) → the least-busy estimator',
+             spread: 'Always the least-busy estimator (the seat is ignored)' } },
+  insurance: { label: 'Insurance / restoration leads', seat: 'Senior Insurance PM', positions: ['insurance_pm', 'senior_insurance_pm'],
+    modes: { seat: 'The Senior Insurance PM seat gets them; no seat → nobody (an Owner / the office assigns, as today)',
+             spread: 'No seat → the least-busy Insurance Restoration Manager / PM' } },
+  roofing: { label: 'Residential roofing leads', seat: 'Senior Roofing PM', positions: ['roofing_manager'],
+    modes: { seat: 'The Senior Roofing PM seat gets them; no seat → nobody — the CRM suggests a Roofing Manager to an Owner, it never assigns one by itself' } }
+};
+var MODE_DEFAULT = { bid: 'seat', insurance: 'seat', roofing: 'seat' };
+/* the least-busy candidate: fewest open items (load[email]), ties by e-mail (stable, never the order people were added) */
+function pickLeast(cands, load){
+  load = obj(load);
+  var L = arr(cands).filter(function(c){ return c && low(c.email); }).slice();
+  L.sort(function(a, b){ var x = +load[low(a.email)] || 0, y = +load[low(b.email)] || 0; return x - y || (low(a.email) < low(b.email) ? -1 : low(a.email) > low(b.email) ? 1 : 0); });
+  return L[0] || null;
+}
+
+/* ── tabs per "works like" (the menus of patch RP / the phone tab sets; docs/POSITIONS-PLAN.md 4b) ── */
+var TABS = {
+  Admin: { desk: ['Everything (all tabs)'], phone: ['Home', 'Approvals', 'Leads', 'Jobs', 'More'] },
+  Office: { desk: ['Office board', 'Approvals', 'Leads', 'Jobs', 'Customers', 'Invoices', 'Accounting', 'Schedule', '⚙ Admin (no Team access / security)'], phone: ['Approvals', 'To-Do', 'Messages', 'Jobs', 'More'] },
+  'Project Manager': { desk: ['My jobs', 'Leads (mine)', 'Estimates', 'Approvals (PM step)', 'Schedule', 'To-Do', 'Messages'], phone: ['Home (my jobs)', 'Schedule', 'Approvals', 'To-Do', 'More'] },
+  Estimator: { desk: ['Leads (my bids)', '🧮 Estimate Builder', 'Estimates', 'Plans', 'Products'], phone: ['Leads', 'Estimates', 'Photos', 'To-Do', 'More'] },
+  Insurance: { desk: ['🛡️ Insurance home', 'Leads (mine)', 'Projects', 'Estimate Builder'], phone: ['Claims', 'Jobs', 'Photos', 'To-Do', 'More'] },
+  Mitigation: { desk: ['💧 Drying home', 'Equipment', 'Readings due', 'On call'], phone: ['Drying', 'Readings', 'Photos', 'On call', 'More'] },
+  Superintendent: { desk: ['My jobs', 'Schedule', 'Daily logs', 'Site Book'], phone: ['Today', 'Jobs', 'Daily logs', 'Inspections', 'More'] },
+  'Field Supervisor': { desk: ['My jobs', 'Schedule'], phone: ['Today’s job', 'Clock', 'Daily log', 'Photos', 'More'] },
+  'Marketing Manager': { desk: ['📣 Marketing only (his own tabs)', 'Customers'], phone: ['My To-Do', 'Posts', 'Approvals', 'My leads', 'More'] },
+  '': { desk: ['Home', 'Leads (mine)', 'Schedule', 'To-Do', 'Messages'], phone: ['Home', 'Photos', 'Clock', 'More'] }
+};
+TABS['Office Manager'] = TABS.Office;
+
+var SCOPE_TEXT = { own: 'only their own', team: 'their own + their team’s', company: 'their company’s', all: 'everything' };
+var AREA_TEXT = { leads: 'Leads / bids', jobs: 'Jobs', money: 'Money', people: 'People' };
+var APPROVAL_TEXT = {
+  'approvals.admin': 'Admin-step approvals (price changes, change orders, staff / money decisions)',
+  'approvals.customer': 'Customer e-mails & texts, invoices, portal, proposals',
+  'approvals.costs': 'Job costs (sub invoices, expenses) after 24 h or with no PM',
+  'approvals.pmstep': 'The PM step on jobs they manage',
+  'approvals.payroll': 'Payroll runs',
+  'approvals.feed': 'CRM approvals (time off, sub sign-ups, checks, lead assignments …)',
+  'approvals.marketing.stage2': 'Marketing posts (second step)',
+  'approvals.adspend': 'Ad spend'
+};
+/* the approval queues of notifyprefs DUTIES, by capability */
+var DUTY_CAP = { cust: 'approvals.customer', admin: 'approvals.admin', pm: 'approvals.pmstep', costs: 'approvals.costs', payroll: 'approvals.payroll', feed: 'approvals.feed' };
+
+/* the routing / alert jobs a position does (what the CRM sends them, by role — the same rules the server uses) */
+function routesOf(pos){
+  var id = pos.base, c = {}; arr(pos.caps).forEach(function(x){ c[x] = 1; });
+  var r = [];
+  if (pos.tier === 'owner') r.push('Owner texts and calls (📞 Call order, 👑 Owner 1 / Owner 2 when an Owner picks them), the 📥 To assign list, held leads after 5 PM');
+  if (id === 'owner' || id === 'executive') r.push('Commercial roofing bids: the CRM suggests the Roofing Manager to them (one tap, never automatic)');
+  if (/^(estimator|senior_estimator)$/.test(id)) {
+    r.push('Commercial bids / bid invitations assigned to them (Senior Estimator seat, or the least-busy estimator when there is no seat) — never to a PM');
+    r.push('📐 Plans in / addenda for THEIR bids; plan-room questions with the office');
+    r.push('Sees and hears about only his own bids (MYSCOPE)');
+  }
+  if (id === 'senior_estimator') r.push('Can hold the 🧮 Senior Estimator seat (Admin → Team roles); with several estimators the seat decides who gets new bids');
+  if (/^(pm|senior_pm|apm|roofing_manager|insurance_pm|senior_insurance_pm)$/.test(id)) {
+    r.push('Leads and jobs assigned to them, the PM step on their jobs' + (id === 'apm' ? ' (only when APMs may approve)' : ''));
+    r.push('⭐ Rate it in Google LSA for their LSA leads (first 24 h, due reminders before Google’s deadline)');
+  }
+  if (id === 'senior_pm') r.push('Can hold the Senior PM seat: messages with no PM on the job, the 📞 call-order “Senior PM” slot');
+  if (id === 'roofing_manager') r.push('Residential roofing leads (Senior Roofing PM seat); on commercial roofing bids an Owner / the office gets a one-tap suggestion to add them');
+  if (/insurance_pm$/.test(id)) r.push('Insurance / restoration leads (Senior Insurance PM seat); emergencies when nobody is on call');
+  if (id === 'mitigation_manager') r.push('🚨 Emergencies, 📟 On call, the after-hours call order');
+  if (/^(superintendent|field_supervisor|field_tech|env_tech)$/.test(id)) r.push('Jobs and schedule items they are on; 📟 On call when they are on the rota');
+  if (/^(office|office_manager|bookkeeper)$/.test(id)) {
+    r.push('The office To-Do: ⭐ LSA rating (first 24 h), plan-room requests, approved-job setup items, sub sign-ups');
+    r.push('Customer approvals (e-mails, texts, invoices) and job costs after 24 h');
+  }
+  if (id === 'marketing_manager') r.push('⭐ Google LSA rating turn after 24 h (redacted, daytime only); marketing approvals');
+  if (c['payroll.prepare']) r.push('Payroll: prepares the payroll runs');
+  return r;
+}
+
+/* ── one position: a built-in preset + an Owner's edits, or a custom one ──
+   cfg = { edits: { <presetId>: { title?, caps_add: [], caps_remove: [], scope: {}, alerts: {} } },
+           custom: { <id>: { title, base, caps: [], scope: {}, alerts: {}, archived } } } */
+function catOk(c){ return CORE.CAPS.indexOf(c) > -1 && CORE.NEVER_GRANTABLE.indexOf(c) < 0; }
+function scopeOf(a, base){ var out = Object.assign({}, base || { leads: 'own', jobs: 'own', money: 'own', people: 'own' }); a = obj(a);
+  Object.keys(AREA_TEXT).forEach(function(k){ if (SCOPE_TEXT[a[k]]) out[k] = a[k]; }); return out; }
+function effective(cfg, id){
+  cfg = obj(cfg); id = s(id);
+  var P = CORE.preset(id), e, base, caps, out;
+  if (P) {
+    e = obj(obj(cfg.edits)[id]);
+    caps = uniq(P.caps.concat(arr(e.caps_add).filter(catOk))).filter(function(c){ return arr(e.caps_remove).indexOf(c) < 0; }).sort();
+    if (id === 'owner') caps = P.caps.slice();   /* the Owner preset is every power; never edited */
+    out = { id: id, base: id, builtin: true, custom: false, title: s(e.title) || P.title, acts_as: P.acts_as, audience: P.audience || 'staff', caps: caps,
+      scope: scopeOf(e.scope, P.scope), alerts: cleanAlerts(e.alerts, alertDefaults(id)), slots: P.slots.slice(), locked: id === 'owner' || id === 'executive' };
+    out.edited = !!(s(e.title) && s(e.title) !== P.title) || caps.join() !== P.caps.slice().sort().join() || JSON.stringify(out.scope) !== JSON.stringify(P.scope) || !sameAlerts(out.alerts, alertDefaults(id));
+    out.alertsEdited = !sameAlerts(out.alerts, alertDefaults(id));
+  } else {
+    e = obj(obj(cfg.custom)[id]); base = CORE.preset(s(e.base)) ? s(e.base) : '';
+    if (!s(e.title) || !base || base === 'owner') return null;
+    var B = CORE.preset(base);
+    caps = uniq(arr(e.caps).length ? arr(e.caps).filter(catOk) : B.caps.filter(catOk)).sort();
+    out = { id: id, base: base, builtin: false, custom: true, title: s(e.title), acts_as: B.acts_as, audience: B.audience || 'staff', caps: caps,
+      scope: scopeOf(e.scope, B.scope), alerts: cleanAlerts(e.alerts, alertDefaults(base)), slots: B.slots.slice(), locked: false, edited: true, archived: e.archived === true };
+    out.alertsEdited = true;
+  }
+  out.tier = out.base === 'owner' ? 'owner' : out.base === 'executive' ? 'executive' : (out.audience === 'restricted' ? 'restricted' : 'staff');
+  out.legacy = legacyFor(out);
+  return out;
+}
+function list(cfg){
+  var out = Object.keys(CORE.PRESETS).map(function(id){ return effective(cfg, id); });
+  Object.keys(obj(obj(cfg).custom)).forEach(function(id){ var p = effective(cfg, id); if (p) out.push(p); });
+  return out.sort(function(a, b){ return (a.archived ? 1 : 0) - (b.archived ? 1 : 0); });
+}
+/* the fields written for a holder of this position (gc_staff + the people list) */
+function legacyFor(pos){
+  var L = Object.assign({}, LEGACY[pos.base] || { role: 'staff', profile: '', payroll: false, peopleRole: '' });
+  var c = arr(pos.caps);
+  /* the payroll flag follows the payroll capability (gc_staff allows it for an office profile only — the store says so when refused) */
+  if (L.role !== 'admin' && !L.restricted) L.payroll = c.indexOf('payroll.prepare') > -1;
+  L.title = s(pos.title);
+  return L;
+}
+function capsOf(pos, extras){
+  extras = obj(extras);
+  var c = uniq(arr(pos && pos.caps).concat(arr(extras.add).filter(function(x){ return CORE.CAPS.indexOf(x) > -1 && CORE.NEVER_GRANTABLE.indexOf(x) < 0; })));
+  return c.filter(function(x){ return arr(extras.remove).indexOf(x) < 0; }).sort();
+}
+/* notifyprefs: the defaults this position gives { text, mail } (the same shape as notifyprefs.defaults) */
+function npDefaults(pos){
+  var t = {}, m = {}, any = false;
+  ALERT_KINDS.forEach(function(k){
+    var c = obj(obj(pos && pos.alerts)[k.id]);
+    if (k.text && c.level === 'text') { t[k.text] = true; any = true; }
+    if (!k.noMail && c.mail && c.level !== 'off') m[k.id] = true;
+  });
+  if (any) t.on = true;
+  return { text: t, mail: m };
+}
+/* the approval queues this position handles by default (notifyprefs DUTIES) */
+function dutiesFor(pos){ var c = arr(pos && pos.caps), out = {}; Object.keys(DUTY_CAP).forEach(function(d){ out[d] = c.indexOf(DUTY_CAP[d]) > -1; }); return out; }
+
+/* ── what the new person gets (the Add-a-person preview and the Positions list) ── */
+function preview(pos, o){
+  o = obj(o); if (!pos) return null;
+  var caps = capsOf(pos, o.extras), c = {}; caps.forEach(function(x){ c[x] = 1; });
+  var tabs = TABS[pos.acts_as] || TABS[''];
+  var data = Object.keys(AREA_TEXT).map(function(a){ return { area: a, label: AREA_TEXT[a], value: pos.scope[a], text: SCOPE_TEXT[pos.scope[a]] || pos.scope[a] }; });
+  var approvals = Object.keys(APPROVAL_TEXT).filter(function(k){ return c[k]; }).map(function(k){ return APPROVAL_TEXT[k]; });
+  var alerts = ALERT_KINDS.filter(function(k){ return !k.admin || pos.tier === 'owner' || pos.tier === 'executive'; }).map(function(k){
+    var a = obj(pos.alerts[k.id]); return { kind: k.id, label: k.label, level: a.level || 'inapp', mail: !!a.mail }; });
+  var quiet = pos.tier === 'owner' ? 'Texts 7 AM – 9 PM; Saturdays / Sundays held for Monday — emergencies always go through'
+    : 'Texts 7 AM – 6 PM; anything later waits for 7 AM; Saturdays / Sundays held — emergencies always go through';
+  var extras = arr(obj(o.extras).add).filter(function(x){ return CORE.CAPS.indexOf(x) > -1; });
+  return {
+    title: pos.title, base: pos.base, worksLike: (CORE.preset(pos.base) || {}).title || pos.base, tier: pos.tier,
+    access: { admin: !!c['legacy.admin'], office: !!c['legacy.fullaccess'], payroll: !!c['payroll.prepare'], restricted: pos.audience === 'restricted', mySCOPE: /^(own|team)$/.test(pos.scope.leads) && !c['legacy.admin'] && !c['legacy.fullaccess'] },
+    tabs: tabs, data: data, approvals: approvals, alerts: alerts, routes: routesOf(Object.assign({}, pos, { caps: caps })), quiet: quiet,
+    extras: extras, caps: caps.length,
+    note: 'Screens follow “works like ' + ((CORE.preset(pos.base) || {}).title || pos.base) + '” until each screen reads the capabilities (Phase 6). Data hiding is on screen; the server lock is Phase 7b.'
+  };
+}
+
+/* ── guards (docs/POSITIONS-PLAN.md 2.2) ── actor = { email, owner, exec, caps: [], positionId } ── */
+function ownerActor(a){ return !!(a && a.owner); }
+function mayManage(a){ return ownerActor(a) || !!(a && a.exec && arr(a.caps).indexOf('positions.manage') > -1); }
+function guardEdit(actor, before, after){
+  if (!mayManage(actor)) return 'Only an Owner (or an Executive an Owner allowed to manage positions) can change positions.';
+  var id = s((after || before || {}).id);
+  if (id === 'owner') return 'The Owner position is every power; it is never edited.';
+  if (before && before.locked && !ownerActor(actor)) return 'Only an Owner changes the ' + before.title + ' position.';
+  if (s(actor.positionId) && s(actor.positionId) === id && !ownerActor(actor)) return 'Nobody edits the position they hold.';
+  var was = arr(before && before.caps), now = arr(after && after.caps);
+  var added = now.filter(function(c){ return was.indexOf(c) < 0; });
+  if (added.some(function(c){ return CORE.NEVER_GRANTABLE.indexOf(c) > -1; })) return 'That power is never given through a position.';
+  if (!ownerActor(actor)) {
+    var oo = added.filter(function(c){ return CORE.OWNER_ONLY.indexOf(c) > -1 || c === 'legacy.admin'; });
+    if (oo.length) return 'Only an Owner gives owner-only powers (' + oo.join(', ') + ').';
+    var mine = arr(actor.caps), not = added.filter(function(c){ return mine.indexOf(c) < 0; });
+    if (not.length) return 'You can only give powers you have yourself (' + not.slice(0, 4).join(', ') + ').';
+  }
+  if (added.indexOf('legacy.admin') > -1 && after && after.base !== 'executive') return 'Admin powers come with the Executive position (an Owner makes Executives).';
+  return '';
+}
+function guardAssign(actor, target, pos, extras){
+  extras = obj(extras);
+  if (!actor || !(actor.owner || actor.exec)) return 'Only an Owner or an Executive adds people and gives positions.';
+  if (!pos) return 'Pick a position.';
+  if (pos.archived) return 'That position is archived.';
+  if (target && low(target.email) === low(actor.email) && !ownerActor(actor)) return 'Nobody changes their own position.';
+  if (target && target.owner && !ownerActor(actor)) return 'Only an Owner changes an Owner.';
+  if ((pos.tier === 'owner' || pos.tier === 'executive') && !ownerActor(actor)) return 'Only an Owner makes an Owner or an Executive.';
+  if ((arr(extras.add).length || arr(extras.remove).length) && !ownerActor(actor)) return 'Per-person extra powers are for Owners only.';
+  if (arr(extras.add).some(function(c){ return CORE.NEVER_GRANTABLE.indexOf(c) > -1; })) return 'That power is never given to a person.';
+  if (arr(extras.add).indexOf('legacy.admin') > -1) return 'Admin powers come with the Executive position.';
+  return '';
+}
+
+var API = { version: 1, PICKER: PICKER, LEGACY: LEGACY, DERIVES_AS: DERIVES_AS, NP_ROLE: NP_ROLE, ALERT_KINDS: ALERT_KINDS, LEVELS: LEVELS, ROUTING: ROUTING, MODE_DEFAULT: MODE_DEFAULT,
+  CAP_INFO: CAP_INFO, TABS: TABS, APPROVAL_TEXT: APPROVAL_TEXT, DUTY_CAP: DUTY_CAP, SCOPE_TEXT: SCOPE_TEXT,
+  alertDefaults: alertDefaults, cleanAlerts: cleanAlerts, sameAlerts: sameAlerts, effective: effective, list: list, legacyFor: legacyFor, capsOf: capsOf,
+  npDefaults: npDefaults, dutiesFor: dutiesFor, preview: preview, routesOf: routesOf, guardEdit: guardEdit, guardAssign: guardAssign, mayManage: mayManage, pickLeast: pickLeast, npRoleOf: npRoleOf };
+if (typeof window !== 'undefined' && root === window) root.__GC_POSTEAM__ = API;
+if (typeof module !== 'undefined' && module && module.exports) module.exports = API;
+})(typeof window !== 'undefined' ? window : this);
+/* ── positions-team.js (end) ── */
+var T = W.__GC_POSTEAM__, D = W.document, ST = W.__GC_NATIVE_SETTIMEOUT__ || W.setTimeout, SI = W.__GC_NATIVE_SETINTERVAL__ || W.setInterval;
+var FN = '/.netlify/functions/positions';
+function s(v){ return v == null ? '' : String(v).trim(); }
+function low(v){ return s(v).toLowerCase(); }
+function arr(v){ return Array.isArray(v) ? v : []; }
+function esc(v){ return s(v).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function today(){ var d = new Date(); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
+function api(q, body){
+  return W.fetch(FN + (q || ''), { method: body ? 'POST' : 'GET', cache: 'no-store', headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined })
+    .then(function(r){ return r.json().then(function(j){ j = j || {}; if (!r.ok && !j.error) j.error = 'The server answered ' + r.status; j._status = r.status; return j; }, function(){ return { ok: false, error: 'The server answered ' + r.status }; }); },
+          function(e){ return { ok: false, error: 'Could not reach the server (' + s(e && e.message) + ').' }; });
+}
+var LV = {}; T.LEVELS.forEach(function(l){ LV[l.id] = l; });
+var S = { tab: 'add', d: null, loading: false, err: '', box: null, form: { name: '', email: '', cell: '', title: '', position: 'pm', start: today(), pay: 'hourly', extras: [] },
+  result: null, sending: false, edit: '', draft: null, note: '', hist: null, newPos: { title: '', base: 'pm' }, showNew: false, custom: false, pnote: {} };
+
+function css(){
+  if (D.getElementById('gc-posteam-css')) return;
+  var st = D.createElement('style'); st.id = 'gc-posteam-css';
+  st.textContent = '.gpt{font:14px Inter,Arial,sans-serif;color:#1f2937;max-width:100%;box-sizing:border-box}.gpt *{box-sizing:border-box}'
+    + '.gpt h4{margin:14px 0 6px;font-size:15px}.gpt .n{color:#4b5563;font-size:12.5px;line-height:1.45}.gpt .warn{background:#fffbeb;border:1px solid #fcd34d;border-radius:10px;padding:8px 10px;margin:8px 0;font-size:13px}'
+    + '.gpt .bad{background:#fef2f2;border:1px solid #fca5a5;border-radius:10px;padding:8px 10px;margin:8px 0;font-size:13px;color:#991b1b}.gpt .good{background:#ecfdf5;border:1px solid #6ee7b7;border-radius:10px;padding:10px 12px;margin:8px 0;font-size:13.5px}'
+    + '.gpt-tabs{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 10px}.gpt-tab{min-height:38px;padding:0 12px;border-radius:999px;border:1px solid #d1d5db;background:#fff;color:#374151;font:600 13px Inter,Arial,sans-serif;cursor:pointer}'
+    + '.gpt-tab.on{background:#0f766e;border-color:#0f766e;color:#fff}'
+    + '.gpt-grid{display:flex;flex-wrap:wrap;gap:14px;align-items:flex-start}.gpt-col{flex:1 1 320px;min-width:0}'
+    + '.gpt-card{border:1px solid #e5e7eb;border-radius:12px;padding:10px 12px;margin:8px 0;background:#fff;max-width:100%}.gpt-card.pv{background:#f9fafb}'
+    + '.gpt label.f{display:block;font-size:12px;font-weight:700;color:#4b5563;margin:8px 0 3px}'
+    + '.gpt input[type=text],.gpt input[type=email],.gpt input[type=tel],.gpt input[type=date],.gpt select{width:100%;min-height:42px;border:1px solid #d1d5db;border-radius:9px;padding:0 10px;font:15px Inter,Arial,sans-serif;background:#fff;color:#1f2937}'
+    + '.gpt-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.gpt-row>*{flex:1 1 140px;min-width:0}'
+    + '.gpt-b{min-height:42px;padding:0 14px;border-radius:10px;border:1px solid #0f766e;background:#0f766e;color:#fff;font:700 14px Inter,Arial,sans-serif;cursor:pointer}'
+    + '.gpt-b.g{background:#fff;color:#0f766e}.gpt-b.r{background:#fff;color:#b91c1c;border-color:#fca5a5}.gpt-b[disabled]{opacity:.5;cursor:default}'
+    + '.gpt-chip{display:inline-block;padding:2px 8px;border-radius:999px;font-size:11.5px;font-weight:700;background:#f3f4f6;color:#374151;margin:2px 4px 2px 0}.gpt-chip.c{background:#fef3c7;color:#92400e}.gpt-chip.k{background:#e0f2fe;color:#075985}.gpt-chip.l{background:#fee2e2;color:#991b1b}'
+    + '.gpt ul{margin:4px 0 4px 18px;padding:0}.gpt li{margin:2px 0;font-size:13px;line-height:1.4}'
+    + '.gpt table.al{width:100%;border-collapse:collapse;font-size:12.5px}.gpt table.al td,.gpt table.al th{padding:5px 4px;border-top:1px solid #f3f4f6;text-align:left;vertical-align:top}.gpt table.al th{font-size:11px;color:#6b7280;text-transform:uppercase}'
+    + '.gpt .scroll{overflow-x:auto;max-width:100%}.gpt .caps{columns:2 260px;column-gap:16px}.gpt .caps label{display:flex;gap:6px;align-items:flex-start;font-size:13px;margin:3px 0;break-inside:avoid}.gpt .caps .area{font-weight:800;font-size:12px;color:#0f766e;margin:8px 0 2px;break-after:avoid}'
+    + '.gpt .pw{font:700 18px ui-monospace,Menlo,monospace;letter-spacing:1px;background:#fff;border:1px dashed #0f766e;border-radius:8px;padding:6px 10px;display:inline-block;margin:4px 0;user-select:all}'
+    + '@media (max-width:600px){.gpt .caps{columns:1}.gpt-b{width:100%}}';
+  D.head.appendChild(st);
+}
+function me(){ return (S.d && S.d.me) || { owner: false, exec: false, canManage: false, canAdd: false }; }
+function positions(){ return S.d && Array.isArray(S.d.positions) ? S.d.positions : T.list({}).map(function(p){ return Object.assign({}, p, { holders: 0, version: 0 }); }); }
+function posById(id){ var p = positions().filter(function(x){ return x.id === id; })[0]; return p || T.effective({}, id); }
+function load(){
+  S.loading = true; paint();
+  return api('?action=list').then(function(j){ S.loading = false; if (j && j.ok) { S.d = j; S.err = ''; } else S.err = (j && j.error) || 'Could not load.'; paint(); return j; });
+}
+function lvSel(name, cur, dis){ return '<select data-lv="' + esc(name) + '"' + (dis ? ' disabled' : '') + '>' + T.LEVELS.map(function(l){ return '<option value="' + l.id + '"' + (l.id === cur ? ' selected' : '') + '>' + esc(l.label) + '</option>'; }).join('') + '</select>'; }
+
+/* ── the preview: what this person gets ── */
+function previewHtml(pos, extras){
+  var pv = T.preview(pos, { extras: { add: extras || [] } }); if (!pv) return '';
+  var h = '<div class="gpt-card pv" data-preview><div style="font-weight:800;font-size:15px">What ' + (/^[AEIOU]/i.test(pv.title) ? 'an ' : 'a ') + esc(pv.title) + ' gets</div>'
+    + '<div class="n">Works like: <b>' + esc(pv.worksLike) + '</b>' + (pv.tier === 'owner' ? ' · Owner (every power)' : pv.tier === 'executive' ? ' · Executive (admin powers, no owner-only areas unless an Owner turns them on)' : '') + (pv.access.restricted ? ' · Marketing only (never staff data)' : '') + '</div>'
+    + '<h4>🗂 Tabs and pages</h4><div class="n"><b>Desk:</b> ' + pv.tabs.desk.map(esc).join(' · ') + '<br><b>Phone (GrayCo Field):</b> ' + pv.tabs.phone.map(esc).join(' · ') + '</div>'
+    + '<h4>👁 Data they see</h4><ul>' + pv.data.map(function(x){ return '<li>' + esc(x.label) + ': <b>' + esc(x.text) + '</b></li>'; }).join('') + '</ul>'
+    + (pv.access.mySCOPE ? '<div class="n">Only their own work: an Estimator sees only his own bids; a PM his own jobs (hidden on screen today; the server lock comes later).</div>' : '')
+    + '<h4>✅ What they approve</h4>' + (pv.approvals.length ? '<ul>' + pv.approvals.map(function(a){ return '<li>' + esc(a) + '</li>'; }).join('') + '</ul>' : '<div class="n">Nothing to approve.</div>')
+    + '<h4>📱 Texts and alerts</h4><div class="scroll"><table class="al"><tr><th>Alert</th><th>How</th><th>E-mail</th></tr>'
+    + pv.alerts.map(function(a){ return '<tr><td>' + esc(a.label) + '</td><td>' + esc((LV[a.level] || {}).label || a.level) + '</td><td>' + (a.mail ? '✓' : '—') + '</td></tr>'; }).join('') + '</table></div>'
+    + '<div class="n">Each person can still change their own 🔔 switches on their profile; Owners can change the table for the whole position (🧩 Positions).</div>'
+    + '<h4>🔀 Work that goes to them</h4>' + (pv.routes.length ? '<ul>' + pv.routes.map(function(r){ return '<li>' + esc(r) + '</li>'; }).join('') + '</ul>' : '<div class="n">Only what is assigned to them.</div>')
+    + '<h4>🌙 Quiet hours</h4><div class="n">' + esc(pv.quiet) + '</div>'
+    + (pv.extras.length ? '<h4>➕ Extra powers for this person</h4><div>' + pv.extras.map(function(c){ return '<span class="gpt-chip c">' + esc((T.CAP_INFO[c] || [])[1] || c) + '</span>'; }).join('') + '</div>' : '')
+    + '<div class="n" style="margin-top:8px">' + esc(pv.note) + '</div></div>';
+  return h;
+}
+
+/* ── ➕ Add a person ── */
+function pickerHtml(){
+  var M = me(), cur = S.form.position, cust = positions().filter(function(p){ return p.custom && !p.archived; });
+  return '<select data-f="position">' + T.PICKER.map(function(o){ var dis = o.ownerOnly && !M.owner; return '<option value="' + o.id + '"' + (o.id === cur ? ' selected' : '') + (dis ? ' disabled' : '') + '>' + esc(o.label) + (dis ? ' (Owners only)' : '') + '</option>'; }).join('')
+    + (cust.length ? '<optgroup label="Your positions">' + cust.map(function(p){ return '<option value="' + esc(p.id) + '"' + (p.id === cur ? ' selected' : '') + '>' + esc(p.title) + '</option>'; }).join('') + '</optgroup>' : '')
+    + '<option value="__custom"' + (S.custom ? ' selected' : '') + '>Custom… (a new position)</option></select>';
+}
+function extrasHtml(pos){
+  var M = me(); if (!M.owner) return '';
+  var have = {}; arr(pos.caps).forEach(function(c){ have[c] = 1; });
+  var by = {}; Object.keys(T.CAP_INFO).forEach(function(c){ var a = T.CAP_INFO[c][0]; if (have[c] || /^legacy\./.test(c) || T.CAP_INFO[c][0] === 'Owner only') return; (by[a] = by[a] || []).push(c); });
+  return '<details style="margin-top:10px"><summary style="cursor:pointer;font-weight:700">➕ Extra powers for this person (Owners only, logged)</summary><div class="caps">'
+    + Object.keys(by).map(function(a){ return '<div class="area">' + esc(a) + '</div>' + by[a].map(function(c){ return '<label><input type="checkbox" data-x="' + esc(c) + '"' + (S.form.extras.indexOf(c) > -1 ? ' checked' : '') + '> ' + esc(T.CAP_INFO[c][1]) + '</label>'; }).join(''); }).join('') + '</div></details>';
+}
+function addHtml(){
+  var M = me(), F = S.form;
+  if (S.result) {
+    var R = S.result;
+    return '<div class="good" data-added><div style="font-weight:800;font-size:15px">✓ ' + esc(R.person && R.person.name) + ' is on the team as ' + esc(R.position && R.position.title) + '</div>'
+      + (R.tempPassword ? '<div style="margin-top:6px">Their sign-in: <b>' + esc(R.email) + '</b> at crm.grayco-cs.com, temporary password (shown once — give it to them in person or by phone):</div><div class="pw" data-pw>' + esc(R.tempPassword) + '</div><div class="n">At the first sign-in they choose their own password.</div>'
+        : '<div class="n">' + esc(R.note || 'Their sign-in was switched back on.') + '</div>')
+      + (R.tempPassword && R.note ? '<div class="n">' + esc(R.note) + '</div>' : '')
+      + '<div class="gpt-row" style="margin-top:10px"><button type="button" class="gpt-b" data-a="again">➕ Add another person</button><button type="button" class="gpt-b g" data-a="tab" data-t="people">👥 See everyone</button></div></div>';
+  }
+  if (!M.canAdd) return '<div class="warn">Adding people is for the Owners' + (M.exec ? ' (an Owner can turn on 👥 Team access for you in ⚙ Admin → 👑 Owners & Executives)' : '') + '.</div>';
+  var pos = S.custom ? null : posById(F.position);
+  var form = '<div class="gpt-card"><div class="gpt-row"><div><label class="f">Name</label><input type="text" data-f="name" value="' + esc(F.name) + '" autocomplete="off"></div>'
+    + '<div><label class="f">Title (what they are called)</label><input type="text" data-f="title" value="' + esc(F.title) + '" placeholder="' + esc(pos ? pos.title : '') + '"></div></div>'
+    + '<div class="gpt-row"><div><label class="f">Cell</label><input type="tel" data-f="cell" value="' + esc(F.cell) + '" inputmode="tel"></div>'
+    + '<div><label class="f">Work e-mail (their sign-in)</label><input type="email" data-f="email" value="' + esc(F.email) + '" autocomplete="off"></div></div>'
+    + '<label class="f">Position</label>' + pickerHtml()
+    + (S.custom ? customHtml() : '')
+    + '<div class="gpt-row"><div><label class="f">Start date</label><input type="date" data-f="start" value="' + esc(F.start) + '"></div>'
+    + '<div><label class="f">Pay (for the ADP set-up)</label><select data-f="pay">' + (pos && pos.tier === 'owner' ? '<option value="owner" selected>Owner</option>' : '') + '<option value="hourly"' + (F.pay === 'hourly' ? ' selected' : '') + '>Hourly</option><option value="salary"' + (F.pay === 'salary' ? ' selected' : '') + '>Salary</option></select></div></div>'
+    + (pos ? extrasHtml(pos) : '')
+    + (S.err ? '<div class="bad" data-err>' + esc(S.err) + '</div>' : '')
+    + '<div class="gpt-row" style="margin-top:12px"><button type="button" class="gpt-b" data-a="add"' + (S.sending || S.custom ? ' disabled' : '') + '>' + (S.sending ? 'Adding…' : '➕ Add and send the sign-in') + '</button></div>'
+    + '<div class="n" style="margin-top:6px">They get the normal CRM sign-in (a temporary password shown here once; they choose their own at the first sign-in). Pay amounts stay in Payroll.</div></div>';
+  return '<div class="gpt-grid"><div class="gpt-col">' + form + '</div><div class="gpt-col">' + (pos ? previewHtml(pos, F.extras) : '<div class="gpt-card pv n">Make the new position first; its preview shows here.</div>') + '</div></div>';
+}
+function baseSel(cur, attr){
+  var M = me();
+  return '<select ' + attr + '>' + Object.keys(T.LEGACY).filter(function(id){ return id !== 'owner' && (M.owner || id !== 'executive'); }).map(function(id){ var p = T.effective({}, id); return '<option value="' + id + '"' + (id === cur ? ' selected' : '') + '>' + esc(p.title) + '</option>'; }).join('') + '</select>';
+}
+function customHtml(){
+  var M = me();
+  if (!M.canManage) return '<div class="warn">Only an Owner makes new positions (🧩 Positions). Pick the closest one for now.</div>';
+  return '<div class="gpt-card"><div style="font-weight:700">New position</div><div class="gpt-row"><div><label class="f">Title</label><input type="text" data-np="title" value="' + esc(S.newPos.title) + '" placeholder="e.g. Service Manager"></div>'
+    + '<div><label class="f">Works like</label>' + baseSel(S.newPos.base, 'data-np="base"') + '</div></div>'
+    + '<div class="gpt-row" style="margin-top:8px"><button type="button" class="gpt-b" data-a="create">Make this position</button></div><div class="n">It starts with the powers and alerts of the one it works like; change them any time in 🧩 Positions.</div></div>';
+}
+
+/* ── 🧩 Positions ── */
+function badge(p){ return (p.builtin ? '<span class="gpt-chip">built-in</span>' : '<span class="gpt-chip k">custom</span>') + (p.builtin && p.edited ? '<span class="gpt-chip c">changed</span>' : '') + (p.locked ? '<span class="gpt-chip l">🔒 Owners</span>' : '') + (p.archived ? '<span class="gpt-chip">archived</span>' : ''); }
+function capsEditor(p, d){
+  var M = me(), mine = {}; arr(S.d && S.d.me && S.d.me.caps).forEach(function(c){ mine[c] = 1; });
+  var by = {}; Object.keys(T.CAP_INFO).forEach(function(c){ var a = T.CAP_INFO[c][0]; (by[a] = by[a] || []).push(c); });
+  var ro = !canEdit(p);
+  return '<div class="caps">' + Object.keys(by).map(function(a){ return '<div class="area">' + esc(a) + '</div>' + by[a].map(function(c){
+    var never = /^(owners\.manage|secrets\.view|security\.manage|positions\.owner_caps|audit\.purge)$/.test(c), legacy = /^legacy\./.test(c), oo = T.CAP_INFO[c][0] === 'Owner only' || /^(money\.bank|payroll\.view\.owner|data\.restore)$/.test(c);
+    var dis = ro || never || legacy || (oo && !M.owner);
+    return '<label' + (dis ? ' style="color:#9ca3af"' : '') + '><input type="checkbox" data-cap="' + esc(c) + '"' + (d.caps.indexOf(c) > -1 ? ' checked' : '') + (dis ? ' disabled' : '') + '> ' + esc(T.CAP_INFO[c][1]) + (never ? ' 🔒' : oo ? ' 👑' : '') + '</label>'; }).join(''); }).join('') + '</div>';
+}
+function canEdit(p){ var M = me(); if (!M.canManage || p.id === 'owner') return false; if (p.locked && !M.owner) return false; if (!M.owner && M.positionId === p.id) return false; return true; }
+function editorHtml(p){
+  var d = S.draft, ro = !canEdit(p);
+  return '<div class="gpt-card" data-editor="' + esc(p.id) + '"><div style="font-weight:800">Edit: ' + esc(p.title) + '</div>'
+    + (ro ? '<div class="warn">' + (p.id === 'owner' ? 'The Owner position is every power; it is never edited.' : 'Only an Owner changes this position.') + '</div>' : '')
+    + '<label class="f">Title</label><input type="text" data-d="title" value="' + esc(d.title) + '"' + (ro ? ' disabled' : '') + '>'
+    + '<h4>👁 Data they see</h4><div class="gpt-row">' + ['leads', 'jobs', 'money', 'people'].map(function(a){ return '<div><label class="f">' + esc({ leads: 'Leads / bids', jobs: 'Jobs', money: 'Money', people: 'People' }[a]) + '</label><select data-sc="' + a + '"' + (ro ? ' disabled' : '') + '>' + ['own', 'team', 'company', 'all'].map(function(v){ return '<option value="' + v + '"' + (d.scope[a] === v ? ' selected' : '') + '>' + esc(T.SCOPE_TEXT[v]) + '</option>'; }).join('') + '</select></div>'; }).join('') + '</div>'
+    + '<div class="n">Hidden on screen today; the server lock is the next project (Phase 7b).</div>'
+    + '<h4>📱 Texts and alerts for everyone in this position</h4><div class="scroll"><table class="al"><tr><th>Alert</th><th>How</th><th>E-mail</th></tr>'
+    + T.ALERT_KINDS.map(function(k){ var a = d.alerts[k.id] || {}; return '<tr><td>' + esc(k.label) + '</td><td>' + lvSel(k.id, a.level, ro) + '</td><td>' + (k.noMail ? '—' : '<input type="checkbox" data-mail="' + k.id + '"' + (a.mail ? ' checked' : '') + (ro ? ' disabled' : '') + '>') + '</td></tr>'; }).join('') + '</table></div>'
+    + '<h4>🔑 Powers</h4><div class="n">👑 owner-only (an Owner gives them) · 🔒 never through a position. Screens follow “works like” until each screen reads these (Phase 6); the payroll power sets the payroll flag now.</div>' + capsEditor(p, d)
+    + (S.note ? '<div class="' + (/^✓/.test(S.note) ? 'good' : 'bad') + '" data-note>' + esc(S.note) + '</div>' : '')
+    + '<div class="gpt-row" style="margin-top:10px">' + (ro ? '' : '<button type="button" class="gpt-b" data-a="save">Save for everyone in it (' + (p.holders || 0) + ')</button>')
+    + (!ro && p.builtin && p.edited ? '<button type="button" class="gpt-b g" data-a="reset">Reset to default</button>' : '')
+    + (!ro && p.custom ? '<button type="button" class="gpt-b r" data-a="archive">' + (p.archived ? 'Bring back' : 'Archive') + '</button>' : '')
+    + '<button type="button" class="gpt-b g" data-a="close">Close</button></div></div>';
+}
+function positionsHtml(){
+  var M = me(), L = positions();
+  var h = (S.d && !S.d.ready ? '<div class="warn">Run <b>docs/positions.sql</b> in Supabase to save changes to positions. Until then every position is its built-in default (Add a person works already).</div>' : '')
+    + '<div class="n">Changes apply to everyone in the position and are logged (📜 History). New people: ➕ Add a person.</div>';
+  if (M.canManage) h += '<div class="gpt-row" style="margin:8px 0"><button type="button" class="gpt-b g" data-a="shownew">+ New position</button></div>' + (S.showNew ? customHtml() : '');
+  h += L.map(function(p){
+    return '<div class="gpt-card" data-pos="' + esc(p.id) + '"><div class="gpt-row" style="align-items:flex-start"><div style="flex:3 1 220px"><div style="font-weight:800">' + esc(p.title) + '</div><div class="n">Works like ' + esc((T.effective({}, p.base) || {}).title || p.base) + ' · ' + (p.holders || 0) + ' ' + ((p.holders || 0) === 1 ? 'person' : 'people') + '</div><div>' + badge(p) + '</div></div>'
+      + '<div style="flex:1 1 120px;text-align:right"><button type="button" class="gpt-b g" data-a="edit" data-id="' + esc(p.id) + '">' + (canEdit(p) ? 'Edit' : 'View') + '</button></div></div>'
+      + (S.pnote[p.id] ? '<div class="n">' + esc(S.pnote[p.id]) + '</div>' : '') + '</div>' + (S.edit === p.id && S.draft ? editorHtml(p) : '');
+  }).join('');
+  return h;
+}
+/* ── 🔔 the position × alert table ── */
+function alertsHtml(){
+  var L = positions().filter(function(p){ return !p.archived; });
+  return '<div class="n">One row per position (texts: 📱 text · 📲 push · 🔔 in-app · — off; ✉ = e-mail). Change a row in 🧩 Positions → Edit. Each person’s own 🔔 switches still win.</div>'
+    + '<div class="scroll" data-alerts><table class="al"><tr><th>Position</th>' + T.ALERT_KINDS.map(function(k){ return '<th title="' + esc(k.label) + '">' + esc(k.label.replace(/\s*\(.*\)$/, '').slice(0, 18)) + '</th>'; }).join('') + '</tr>'
+    + L.map(function(p){ return '<tr><td><b>' + esc(p.title) + '</b></td>' + T.ALERT_KINDS.map(function(k){ var a = p.alerts[k.id] || {}; return '<td>' + ({ text: '📱', push: '📲', inapp: '🔔', off: '—' }[a.level] || '') + (a.mail ? ' ✉' : '') + '</td>'; }).join('') + '</tr>'; }).join('') + '</table></div>';
+}
+/* ── 🔀 Routing ── */
+function routingHtml(){
+  var M = me(), R = (S.d && S.d.routing) || T.MODE_DEFAULT;
+  return '<div class="n">When the CRM gives a new lead to ONE person by itself, and several people hold the position. Never a person typed into the code.</div>'
+    + Object.keys(T.ROUTING).map(function(k){ var r = T.ROUTING[k];
+      return '<div class="gpt-card" data-route="' + k + '"><div style="font-weight:800">' + esc(r.label) + '</div><div class="n">Seat: ' + esc(r.seat) + ' (⚙ Admin → Team roles)</div>'
+        + Object.keys(r.modes).map(function(m){ return '<label style="display:flex;gap:8px;margin:6px 0;align-items:flex-start;font-size:13px"><input type="radio" name="gpt-r-' + k + '" data-route-mode="' + k + '" value="' + m + '"' + (R[k] === m ? ' checked' : '') + (M.owner && S.d && S.d.ready ? '' : ' disabled') + '> ' + esc(r.modes[m]) + '</label>'; }).join('') + '</div>';
+    }).join('') + (M.owner ? '' : '<div class="n">Owners change these.</div>');
+}
+/* ── 👥 People ── */
+function peopleHtml(){
+  var M = me(), P = arr(S.d && S.d.people);
+  if (!P.length) return '<div class="n">' + (S.loading ? 'Loading…' : 'Nobody on the list yet.') + '</div>';
+  var L = positions().filter(function(p){ return !p.archived; });
+  return P.map(function(x){
+    var opts = L.map(function(p){ var dis = (p.tier === 'owner' || p.tier === 'executive') && !M.owner; return '<option value="' + esc(p.id) + '"' + (p.id === x.position ? ' selected' : '') + (dis ? ' disabled' : '') + '>' + esc(p.title) + '</option>'; }).join('');
+    return '<div class="gpt-card" data-person="' + esc(x.email) + '"><div class="gpt-row"><div style="flex:2 1 200px"><div style="font-weight:700">' + esc(x.name || x.email) + '</div><div class="n">' + esc(x.title || x.positionTitle) + (x.explicit ? '' : ' · from their profile') + (arr(x.extras.add).length ? ' · ' + arr(x.extras.add).length + ' extra' : '') + '</div></div>'
+      + (M.owner || M.exec ? '<div style="flex:2 1 200px"><select data-pp="' + esc(x.email) + '"' + (low(x.email) === low(M.email) && !M.owner ? ' disabled' : '') + '>' + (x.position ? '' : '<option value="" selected>Staff</option>') + opts + '</select></div><div style="flex:0 1 110px"><button type="button" class="gpt-b g" data-a="assign" data-e="' + esc(x.email) + '">Save</button></div>' : '<div>' + esc(x.positionTitle) + '</div>')
+      + '</div>' + (S.pnote['p:' + x.email] ? '<div class="n" data-pnote>' + esc(S.pnote['p:' + x.email]) + '</div>' : '') + '</div>';
+  }).join('');
+}
+function historyHtml(){
+  if (!S.hist) return '<div class="n">Loading…</div>';
+  if (!S.hist.length) return '<div class="n">No changes yet.</div>';
+  return S.hist.map(function(h){ return '<div class="gpt-card"><div style="font-weight:700">' + esc(h.action) + (h.position_id ? ' · ' + esc((posById(h.position_id) || {}).title || h.position_id) : '') + (h.staff_email ? ' · ' + esc(h.staff_email) : '') + '</div><div class="n">' + esc(s(h.at).replace('T', ' ').slice(0, 16)) + ' · by ' + esc(h.actor) + '</div></div>'; }).join('');
+}
+var TABS = [['add', '➕ Add a person'], ['positions', '🧩 Positions'], ['alerts', '🔔 Alerts table'], ['routing', '🔀 Routing'], ['people', '👥 People'], ['history', '📜 History']];
+function paint(){
+  var box = S.box; if (!box || !box.isConnected) return;
+  css();
+  var body = S.tab === 'add' ? addHtml() : S.tab === 'positions' ? positionsHtml() : S.tab === 'alerts' ? alertsHtml() : S.tab === 'routing' ? routingHtml() : S.tab === 'people' ? peopleHtml() : historyHtml();
+  box.innerHTML = '<div class="gpt" data-gpt><div class="gpt-tabs" role="tablist">' + TABS.map(function(t){ return '<button type="button" role="tab" class="gpt-tab' + (S.tab === t[0] ? ' on' : '') + '" data-a="tab" data-t="' + t[0] + '">' + esc(t[1]) + '</button>'; }).join('') + '</div>'
+    + (S.d && !S.d.ready && S.tab === 'add' ? '<div class="n" style="margin-bottom:6px">docs/positions.sql is not run yet: the person gets today’s fields for the position (that is what decides access today); the position itself is kept once it is run.</div>' : '')
+    + (S.err && S.tab !== 'add' ? '<div class="bad">' + esc(S.err) + '</div>' : '') + body + '</div>';
+}
+function draftOf(p){ return { title: p.title, caps: p.caps.slice(), scope: Object.assign({}, p.scope), alerts: JSON.parse(JSON.stringify(p.alerts)) }; }
+function newId(){ return 'USR' + Date.now().toString(36) + Math.floor(Math.random() * 9999).toString(36); }
+/* the people-list record (the same way a hired candidate is added: _setUsers + the sync) */
+function peopleRec(p){
+  if (!p || !p.email) return false;
+  var cur = arr(W._crm && W._crm.users), hit = cur.filter(function(u){ return u && low(u.email) === low(p.email); })[0];
+  var next;
+  if (hit) next = cur.map(function(u){ return u === hit ? Object.assign({}, u, { role: p.role, title: p.title, positionId: p.positionId, active: true, phone: u.phone || p.phone, payType: p.payType || u.payType, hireDate: u.hireDate || p.startDate }) : u; });
+  else next = cur.concat([{ id: newId(), name: p.name, email: p.email, password: '', role: p.role, title: p.title, phone: p.phone, payType: p.payType, active: true, hireDate: p.startDate || today(), positionId: p.positionId, addedFrom: 'positions' }]);
+  try { if (W._setUsers) W._setUsers(function(c){ c = arr(c); var h2 = c.filter(function(u){ return u && low(u.email) === low(p.email); })[0]; var a = h2 ? c.map(function(u){ return u === h2 ? next.filter(function(x){ return low(x.email) === low(p.email); })[0] : u; }) : c.concat(next.filter(function(x){ return low(x.email) === low(p.email); })); if (W._crm) W._crm.users = a; return a; }); else if (W._crm) W._crm.users = next; } catch (e) {}
+  try { if (W._gcApplySync) W._gcApplySync('users', (W._crm && W._crm.users) || next); } catch (e) {}
+  return true;
+}
+function onClick(e){
+  var b = e.target.closest && e.target.closest('[data-a]'); if (!b || !S.box.contains(b)) return;
+  var a = b.getAttribute('data-a');
+  if (a === 'tab') { S.tab = b.getAttribute('data-t'); S.err = ''; if (S.tab === 'history') api('?action=history').then(function(j){ S.hist = arr(j && j.audit); paint(); }); paint(); return; }
+  if (a === 'again') { S.result = null; S.form = { name: '', email: '', cell: '', title: '', position: S.form.position, start: today(), pay: 'hourly', extras: [] }; paint(); return; }
+  if (a === 'add') {
+    var F = S.form;
+    if (!s(F.name)) { S.err = 'Type their name.'; paint(); return; }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s(F.email))) { S.err = 'Type a valid work e-mail (it is their sign-in).'; paint(); return; }
+    S.sending = true; S.err = ''; paint();
+    api('', { action: 'add-person', name: F.name, email: low(F.email), cell: F.cell, title: F.title, position: F.position, startDate: F.start, pay: posById(F.position).tier === 'owner' ? 'owner' : F.pay, extras: { add: F.extras } }).then(function(j){
+      S.sending = false;
+      if (j && j.ok) { S.result = j; peopleRec(j.person); load(); } else S.err = (j && j.error) || 'Not added.';
+      paint();
+    });
+    return;
+  }
+  if (a === 'create') {
+    var np = S.newPos; if (!s(np.title)) { S.err = 'Type the new position’s title.'; S.note = S.err; paint(); return; }
+    api('', { action: 'create', title: np.title, base: np.base }).then(function(j){
+      if (j && j.ok) { S.custom = false; S.showNew = false; S.newPos = { title: '', base: 'pm' }; S.form.position = j.position.id; S.err = ''; S.pnote[j.position.id] = '✓ Made. Edit its powers and alerts any time.'; load(); }
+      else { S.err = (j && j.error) || 'Not made.'; paint(); }
+    });
+    return;
+  }
+  if (a === 'shownew') { S.showNew = !S.showNew; paint(); return; }
+  if (a === 'edit') { var id = b.getAttribute('data-id'); if (S.edit === id) { S.edit = ''; S.draft = null; } else { S.edit = id; S.draft = draftOf(posById(id)); S.note = ''; } paint(); return; }
+  if (a === 'close') { S.edit = ''; S.draft = null; paint(); return; }
+  if (a === 'save' || a === 'reset' || a === 'archive') {
+    var p = posById(S.edit), body = a === 'save' ? { action: 'save', id: p.id, title: S.draft.title, caps: S.draft.caps, scope: S.draft.scope, alerts: S.draft.alerts, version: p.version } : a === 'reset' ? { action: 'reset', id: p.id } : { action: 'archive', id: p.id, on: !p.archived };
+    api('', body).then(function(j){
+      if (j && j.ok) { S.note = '✓ Saved' + (j.synced ? ' — ' + j.synced + ' ' + (j.synced === 1 ? 'person' : 'people') + ' updated' : '') + (arr(j.notes).length ? '. ' + j.notes.join(' ') : '.'); load().then(function(){ var q = posById(p.id); if (q && S.edit) S.draft = draftOf(q); paint(); }); }
+      else { S.note = (j && j.error) || 'Not saved.'; paint(); }
+    });
+    return;
+  }
+  if (a === 'assign') {
+    var em = b.getAttribute('data-e'), sel = S.box.querySelector('select[data-pp="' + em + '"]'), pid = sel && sel.value;
+    if (!pid) { S.pnote['p:' + em] = 'Pick a position.'; paint(); return; }
+    S.pnote['p:' + em] = 'Saving…'; paint();
+    api('', { action: 'assign', email: em, position: pid }).then(function(j){
+      S.pnote['p:' + em] = j && j.ok ? '✓ Now ' + j.position.title + (j.note ? ' — ' + j.note : '') : (j && j.error) || 'Not saved.';
+      if (j && j.ok) { var u = arr(W._crm && W._crm.users).filter(function(x){ return low(x.email) === low(em); })[0]; if (u) peopleRec({ email: em, name: u.name, role: j.legacy.peopleRole, title: u.title || j.position.title, positionId: j.position.id, payType: j.legacy.payType }); load(); } else paint();
+    });
+  }
+}
+function onInput(e){
+  var t = e.target, f = t.getAttribute && t.getAttribute('data-f');
+  if (f) {
+    if (f === 'position') { if (t.value === '__custom') { S.custom = true; } else { S.custom = false; S.form.position = t.value; S.form.extras = []; } paint(); return; }
+    S.form[f] = t.value; if (f === 'pay' || f === 'start') return; if (e.type === 'change') return; return;
+  }
+  var x = t.getAttribute && t.getAttribute('data-x');
+  if (x) { var L = S.form.extras.filter(function(c){ return c !== x; }); if (t.checked) L.push(x); S.form.extras = L; paint(); return; }
+  var np = t.getAttribute && t.getAttribute('data-np'); if (np) { S.newPos[np] = t.value; return; }
+  if (!S.draft) {
+    var rm = t.getAttribute && t.getAttribute('data-route-mode');
+    if (rm && e.type === 'change') api('', { action: 'routing', slot: rm, mode: t.value }).then(function(j){ if (j && j.ok) { S.d.routing = j.routing; S.err = ''; } else S.err = (j && j.error) || 'Not saved.'; paint(); });
+    return;
+  }
+  var d = S.draft;
+  if (t.getAttribute('data-d') === 'title') d.title = t.value;
+  var sc = t.getAttribute('data-sc'); if (sc) d.scope[sc] = t.value;
+  var lv = t.getAttribute('data-lv'); if (lv) { d.alerts[lv] = Object.assign({}, d.alerts[lv], { level: t.value }); }
+  var ml = t.getAttribute('data-mail'); if (ml) { d.alerts[ml] = Object.assign({}, d.alerts[ml], { mail: !!t.checked }); }
+  var cp = t.getAttribute('data-cap'); if (cp) { d.caps = d.caps.filter(function(c){ return c !== cp; }); if (t.checked) d.caps.push(cp); }
+  var rm2 = t.getAttribute('data-route-mode');
+  if (rm2 && e.type === 'change') api('', { action: 'routing', slot: rm2, mode: t.value }).then(function(j){ if (j && j.ok) S.d.routing = j.routing; paint(); });
+}
+function render(box){
+  S.box = box;
+  if (!box.__gpt) { box.__gpt = true; box.addEventListener('click', onClick); box.addEventListener('input', onInput); box.addEventListener('change', onInput); }
+  paint(); load();
+}
+function add(){
+  if (typeof W._gcAdmAddSection !== 'function') return false;
+  W._gcAdmAddSection({ id: 'posteam', after: 'team', ic: '🧩', t: 'Team & positions', d: 'Add a person, what each position gets (pages, data, approvals, texts), routing for many people', render: render,
+    count: function(){ var n = arr(S.d && S.d.people).length; return n ? n + ' people' : 'add a person'; } });
+  return true;
+}
+if (!add()) { var tries = 0, iv = SI.call(W, function(){ tries++; if (add() || tries > 120) clearInterval(iv); }, 1000); }
+W._gcPosTeam = { core: T, state: function(){ return { tab: S.tab, loaded: !!S.d, ready: !!(S.d && S.d.ready), people: arr(S.d && S.d.people).length, err: S.err, result: !!S.result }; }, render: render, open: function(tab){ if (tab) S.tab = tab; paint(); }, preview: function(id, extras){ return T.preview(posById(id), { extras: { add: extras || [] } }); } };
+try { console.log('[GC] 🧩 Team & positions (patch POSTEAM) — _gcPosTeam.state()'); } catch (e) {}
+} catch (err) { try { console.warn('[GC POSTEAM] not started', err); } catch (x) {} }
 })(window);
 </script>
 <script id="gc-patch-multico">
