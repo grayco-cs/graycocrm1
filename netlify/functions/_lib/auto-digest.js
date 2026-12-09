@@ -39,9 +39,16 @@ async function collect(now){
   const add = function(email, it){ email = low(email); if (!staffEmail(email)) return; const l = (box[email] = box[email] || []); if (l.indexOf(it) < 0) l.push(it); };   /* patch APOFFICE: once per person */
   const base = A.crmBase();
   const OK4 = require('./office-kinds.js');
+  /* patch NOTIFYROUTE (owner 12/9, decision 4c): the money items (a sub / supplier invoice, a change order, a payment) with their amount —
+     apprping.js tells the Owners about one at or above the big-money amount (⚙ Settings → 🔔 Who gets alerts) */
+  const money = [], mKeys = {};
+  const moneyAdd = function(it, amt){ const a = A.num(amt); if (!(a > 0) || mKeys[it.key]) return; mKeys[it.key] = 1; it.amt = a; money.push(it); };
+  const moneyKind = function(x){ return require('./ownrules.js').isCoKind(x) || /sub_?inv|supplier|vendor_?bill|bill_?pay|payment|pay_?app|check_?sign|sign_?check|change.?order/i.test(s(x.kind) + ' ' + s(x.type)); };
+  const amtOf = function(x){ const m = x.meta || {}; const l = [m.amount, x.amount, m.total, x.total, m.amt, x.amt]; for (let i = 0; i < l.length; i++) { if (l[i] != null && l[i] !== '' && A.num(l[i]) > 0) return l[i]; } return 0; };
   (cur ? cur.list : []).forEach(function(x){
     if (!x || x.status !== 'waiting') return;
     const it = { key: 'ap2:' + s(x.id), title: s(x.title) || s(x.kind), sub: s(x.jobName), link: base + '/#appr=' + encodeURIComponent(s(x.id)), raw: x };   /* AWAY: key = the CRM's approval key */
+    if (moneyKind(x)) moneyAdd(it, amtOf(x));   /* NOTIFYROUTE */
     const offK = OK4.isOfficeKind(x), adminOnly = OK4.isAdminOnly(x);   /* patch APOFFICE4: a customer-facing kind is the office's own at once, any step; money / permission kinds never */
     if (offK) officeCust.forEach(function(e){ add(e, it); });
     const coK = require('./ownrules.js').isCoKind(x);   /* patch OWNRULES (owner 12/9): a change order is the PM's, else the office's — never an Owner's */
@@ -62,11 +69,13 @@ async function collect(now){
     if (!a || a.status !== 'pending_pm') return;
     const it = { key: 'sub:' + s(a.id || a.invId), title: '👷 Sub invoice ' + usd(a.amt) + ' from ' + (s(a.sub) || 'a sub'), sub: s(a.jobName || a.pmName), link: base + '/#apx=' + encodeURIComponent('sub:' + s(a.id || a.invId)),   /* AWAY: opens that one */ raw: { kind: 'sub_invoice', urgency: a.urgency, createdAt: a.createdAt } };
     jobCost(a.pmName, +a.createdAt || Date.parse(a.createdAt) || 0, it);
+    moneyAdd(it, a.amt);   /* NOTIFYROUTE */
   });
   arr(extra.gc_expense_approvals).forEach(function(a){
     if (!a || (a.status !== 'pending_pm' && a.status !== 'escalated')) return;
     const it = { key: 'exp:' + s(a.expId || a.id), title: '🧾 Job expense ' + usd(a.amount) + (a.payee ? ' — ' + s(a.payee) : ''), sub: s(a.desc || a.pm), link: base + '/#apx=' + encodeURIComponent('exp:' + s(a.expId || a.id)),   /* AWAY */ raw: { kind: 'expense', createdAt: a.enteredAt } };
     jobCost(a.status === 'escalated' ? '' : a.pm, Date.parse(a.enteredAt) || 0, it);
+    moneyAdd(it, a.amount);   /* NOTIFYROUTE: a supplier's bill / job expense */
   });
   arr(extra.payrollRuns).forEach(function(r){
     if (!r || r.status !== 'pending') return;
@@ -79,7 +88,7 @@ async function collect(now){
   let awayMap = {}; try { awayMap = await require('./away.js').activeNow(now); } catch (e) {}
   const routed = Object.keys(awayMap).length ? require('./away.js').routeBox(box, awayMap) : box;
   Object.keys(awayMap).forEach(function(e){ delete opt[e]; });
-  return { box: routed, opt: opt, nameOf: nameOf, base: base, data: data, away: awayMap };
+  return { box: routed, opt: opt, nameOf: nameOf, base: base, data: data, away: awayMap, money: money };
 }
 /* patch SUBPHOTOS: the one line at the top of the digest — how many approvals wait and the link to 📋 Approvals */
 function apprLine(n, base){
@@ -95,8 +104,16 @@ async function run(opts){
   /* OWNWEEK (owner 12/9: "No approval texts or pushes to Owners … no 8 AM reminder"): an Owner (owners.js admins(), by role) gets no
      morning digest — the ✅ Approvals page / badge and the Friday update; the office gets no text (its e-mail digest stays) */
   let own = {}, offc = {}; try { const P = await require('./smsalert.js')._D.people(); require('./owners.js').admins(P && P.users, P && P.staff).forEach(function(x){ own[low(x.email)] = true; }); require('./smsalert.js')._r.officeEmails(P).forEach(function(e){ offc[low(e)] = true; }); } catch (e) { own = {}; }
+  /* patch NOTIFYROUTE (owner 12/9, decision 4b): approvals waiting on an Owner → ONE 7 AM digest (e-mail + push, never a text, never one
+     per item — apprping.js does not ping Owners). ⚙ Settings → 🔔 Who gets alerts → "Approvals waiting on an Owner": digest (default) /
+     in the CRM only. Two Owners' digests: a mailbox read on the other Owner's phone gets one copy (route.js collapse). */
+  let ownDigest = false, ownKeep = {};
+  try { const R = require('./route.js'), set = await R.settings(); ownDigest = R.targetOf('approval_owner', set) === 'digest';
+    if (ownDigest) { let ol = []; try { ol = await require('./smsalert.js').loadOwners(); } catch (e) { ol = []; }
+      R.collapse(Object.keys(box).filter(function(e){ return own[low(e)]; }), { settings: set, owners: ol }, set).forEach(function(e){ ownKeep[low(e)] = true; }); } } catch (e) { ownDigest = false; }
   for (const email of Object.keys(box)) {
-    if (own[low(email)]) { rep.owners = (rep.owners || 0) + 1; continue; }
+    if (own[low(email)] && !(ownDigest && ownKeep[low(email)])) { rep.owners = (rep.owners || 0) + 1; continue; }
+    const isOwn = !!own[low(email)];
     const list = order(box[email], now); rep.people++; rep.items += list.length;
     const optLine = opt[email] ? '<p style="font-size:13px;color:#55626F">👷 ' + opt[email] + ' waiting on PMs — optional for you (✅ Approvals → <b>👷 PM approvals</b>).</p>' : '';   /* patch APOFFICE2 */
     const subject = '✅ ' + list.length + ' approval' + (list.length === 1 ? '' : 's') + ' waiting on you — GrayCo CRM';
@@ -107,7 +124,8 @@ async function run(opts){
       '<p><a href="' + esc(base + '/#todo') + '">Open my approvals</a></p>');
     /* APPRONCE (owner 11/19: "I don't need 3 reminders"): while the 5-minute approval pings are on, the morning reminder is their ONE 8 AM
        "Still waiting on you" text (_lib/apprping.js) — this digest no longer texts; someone who gets texts gets nothing more from it */
-    if (pingsOn()) { let tb = false; try { tb = await require('./smsalert.js').textable(email); } catch (e) { tb = false; } if (tb) { rep.leftToPing = (rep.leftToPing || 0) + 1; continue; } }
+    if (isOwn) { rep.ownerDigests = (rep.ownerDigests || 0) + 1; }   /* NOTIFYROUTE: an Owner's digest is e-mail + push only (no text) */
+    else if (pingsOn()) { let tb = false; try { tb = await require('./smsalert.js').textable(email); } catch (e) { tb = false; } if (tb) { rep.leftToPing = (rep.leftToPing || 0) + 1; continue; } }
     else if (!offc[low(email)]) { let tx = 0; try { const c = await require('./smsalert.js').approvals(email, list.length); tx = c.sent || 0; rep.texted = (rep.texted || 0) + tx; } catch (e) {}   /* patch SMSALERT: one text a day at most */
       if (tx) continue; }   /* TEXTFIRST (owner 11/10: "one or the other … text, not e-mails"): texted → no e-mail / push too */
     const m = await A.staffMail(email, subject, html, { now: now }); if (m.ok) rep.mailed++;   /* QUIET: the run's clock */

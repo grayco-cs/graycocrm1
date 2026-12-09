@@ -121,6 +121,13 @@ async function gather(now, o){
   Object.keys(extra).forEach(function(e){ const l = box[e] = box[e] || []; extra[e].forEach(function(it){ if (!has(l, it)) l.push(it); }); });
   const boxAll = {}; Object.keys(box).forEach(function(e){ boxAll[e] = box[e].slice(); });
   Object.keys(stale).forEach(function(e){ const l = boxAll[e] = boxAll[e] || []; stale[e].forEach(function(it){ if (!has(l, it)) l.push(Object.assign({}, it, { stale: true })); }); });
+  /* patch NOTIFYROUTE (owner 12/9, decision 4c): big money — a sub / supplier invoice, change order or payment at or above the amount in
+     ⚙ Settings → 🔔 Who gets alerts (default $5,000) → the Owners (route.js 'big_money'), once per item, push first, else e-mail (never a
+     text). Below the amount: in the CRM only for an Owner. */
+  try { const R = require('./route.js'), set = await R.settings(); let ol = []; try { ol = await require('./smsalert.js').loadOwners(); } catch (e) { ol = []; }
+    arr(got.money).forEach(function(it0){ const r = R.route('big_money', { settings: set, owners: ol, amount: it0.amt }); if (r.target === 'crm') return;
+      r.push.forEach(function(e){ e = low(e); const l = box[e] = box[e] || [], k = keyOf(it0), have = l.find(function(x){ return x.key === k || ck(x.key) === ck(k); });
+        if (have) { have.big = true; have.bigMail = r.to.indexOf(e) >= 0; } else l.push(Object.assign({}, it0, { key: k, big: true, bigMail: r.to.indexOf(e) >= 0 })); }); }); } catch (e) {}
   /* away: the away person gets nothing; what waited on them alone → their cover (marked coverFor) */
   let map = {}; try { map = await AW().activeNow(now); } catch (e) {}
   const routed = AW().routeBox(box, map), routedAll = AW().routeBox(boxAll, map);
@@ -144,8 +151,8 @@ async function deliver(email, list, base, o){
   if (held.length) { const d = await SQ().deliver(email, held, list.map(function(x){ return { title: x.title + (x.coverFor ? ' (for ' + s(x.coverFor).split(/\s+/)[0] + ')' : ''), url: linkOf(x, base) }; }), base); return { how: d.how, m: m, held: held.length }; }
   const p = await D.push([email], { title: m.title, body: m.body, url: m.url, tag: 'gc-appr', count: m.count });
   if (p && Array.isArray(p.to) && p.to.map(low).indexOf(email) >= 0) return { how: 'push', m: m };
-  if (o.noText) return { how: 'crm', m: m };   /* OWNWEEK: the office — the ✅ Approvals card + badge, no text, no e-mail */
-  let t = null; try { t = await D.text(email, m.remind ? m.title : m.title.replace(/^✅ /, '') + ': ' + m.body, m.url, list.some(urgent)); } catch (e) { t = null; }
+  if (o.noText && !o.mailOk) return { how: 'crm', m: m };   /* OWNWEEK: the office — the ✅ Approvals card + badge, no text, no e-mail */
+  let t = null; if (!o.noText) try { t = await D.text(email, m.remind ? m.title : m.title.replace(/^✅ /, '') + ': ' + m.body, m.url, list.some(urgent)); } catch (e) { t = null; }
   if (t && t.sent) return { how: 'text', m: m };
   const html = A.shell(m.title, '<ul style="padding-left:18px">' + list.slice(0, 30).map(function(x){ return '<li style="margin:4px 0"><a href="' + esc(linkOf(x, base)) + '" style="color:#0F1D2F;font-weight:bold">' + esc(clip(x.title, 140)) + '</a>' + (x.sub ? ' <span style="color:#55626F">— ' + esc(x.sub) + '</span>' : '') + (x.coverFor ? ' <i>(for ' + esc(x.coverFor) + ')</i>' : '') + '</li>'; }).join('') + '</ul><p>Tap one to open it in the CRM (you may be asked to sign in). Nothing is approved from this e-mail.</p><p style="font-size:12px;color:#55626F">Want these on your phone instead? GrayCo Field → the green 🔔 card (or ☰ More → ⚙ Settings → 🔔 Phone notifications).</p>');
   const r = await D.mail(email, m.title + ' — GrayCo CRM', html);
@@ -231,8 +238,11 @@ async function run1(opts){
       if (!was) seen[it.ck] = { at: iso, n: first ? 1 : 0 }; else if (was.gone) delete was.gone; });   /* APPRONCE: back again = not new */
     let fresh = items.filter(function(it){ return !seen[it.ck].n; });
     /* OWNWEEK (owner 12/9): an Owner gets no approval ping and no 8 AM reminder — the ✅ Approvals page / badge and the Friday update */
-    if (obj(g.owners)[e]) { fresh.forEach(function(it){ seen[it.ck].n = 1; seen[it.ck].how = 'crm'; seen[it.ck].sent = iso; }); st.remind[e] = cN.ymd; rep.crm = (rep.crm || []).concat([{ email: e, n: fresh.length }]); fresh = []; }
-    const noText = !!obj(g.office)[e];
+    /* NOTIFYROUTE: … except a big-money item (above), which reaches the Owner once (push, else e-mail) */
+    let bigMail = false;
+    if (obj(g.owners)[e]) { const big = fresh.filter(function(it){ return it.big; }), rest = fresh.filter(function(it){ return !it.big; }); bigMail = big.some(function(it){ return it.bigMail; });
+      rest.forEach(function(it){ seen[it.ck].n = 1; seen[it.ck].how = 'crm'; seen[it.ck].sent = iso; }); st.remind[e] = cN.ymd; if (rest.length) rep.crm = (rep.crm || []).concat([{ email: e, n: rest.length }]); fresh = big; if (big.length) rep.big = (rep.big || []).concat([{ email: e, n: big.length }]); }
+    const noText = !!obj(g.office)[e] || !!obj(g.owners)[e];
     /* APPRONCE: the one morning reminder (what was sent on an earlier day and still waits); new ones due now ride along */
     let reminded = false;
     if (remindHour && st.remind[e] !== cN.ymd && !obj(g.owners)[e]) {
@@ -253,7 +263,7 @@ async function run1(opts){
       const hold = (qE && !fresh.some(urgent)) ? 'quiet hours' : (gapped(e) ? 'bundling' : '');
       if (hold) rep.held.push({ email: e, n: fresh.length, why: hold });
       else {
-        const d = await deliver(e, fresh, g.base, { noText: noText });
+        const d = await deliver(e, fresh, g.base, { noText: noText, mailOk: bigMail });
         fresh.forEach(function(it){ seen[it.ck].n = 1; seen[it.ck].how = d.how; seen[it.ck].sent = iso; });
         st.last[e] = iso; rep.sent.push({ email: e, n: fresh.length, how: d.how, url: d.m.url, title: d.m.title });
       }

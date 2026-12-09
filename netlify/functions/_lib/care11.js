@@ -430,7 +430,8 @@ async function codeToVault(pid, label, code){
   return id;
 }
 async function needsNotifyPm(p, item, pmU, remaining){
-  const to = pmU && okEmail(pmU.email) ? [low(pmU.email)] : (await require('./owners.js').emails()).map(low).filter(okEmail);   /* NONAMES: by role */
+  /* patch NOTIFYROUTE (owner 12/9, decision 2): the job's PM; no PM → the office (_lib/route.js 'portal_message') — never the Owners */
+  const to = (await require('./route.js').routeNow('portal_message', { job: pmU && okEmail(pmU.email) ? [low(pmU.email)] : [] })).to;
   if (!to.length) return false;
   let subj = '📎 ' + s(p.client || p.customer || 'The customer') + ' sent: ' + s(item.label);
   try { subj = core().withJob(subj, p); } catch (e) {}

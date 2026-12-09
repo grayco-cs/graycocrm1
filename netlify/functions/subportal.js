@@ -2332,6 +2332,12 @@ async function plansZip(who, body, ctx){
   return { ok: true, url: url, name: name, files: items.length, size: total };
 }
 function notifyApproved(n){ return notify(Object.assign({}, n, { kind: '__approved_inner' })); }   /* patch SIGNUPNOTE */
+/* patch NOTIFYROUTE (owner 12/9: one alert → ONE right person; _lib/route.js holds the table). A job's alert → the job's PM / estimator
+   (never the poster or the Owners as such); nobody on the job → the office. sfC = planReqContacts(job). */
+function nrJob(sfC){ return (Array.isArray(sfC) ? sfC : []).filter(function(c){ return c && Array.isArray(c.roles) && c.roles.some(function(r){ return r === 'PM' || r === 'Estimator'; }); }).map(function(c){ return low(c.email); }); }
+async function nrRoute(kind, sfC, extra){ return require('./_lib/route.js').routeNow(kind, Object.assign({ job: nrJob(sfC), office: [process.env.SUBPORTAL_NOTIFY || OFFICE] }, extra || {})); }
+/* the contacts the 🔔 post / push go to: the routed people (the office as a contact when it is the office) */
+function nrContacts(sfC, r){ const l = (Array.isArray(sfC) ? sfC : []).filter(function(c){ return c && r.to.indexOf(low(c.email)) >= 0; }); r.to.forEach(function(e){ if (!l.some(function(c){ return low(c.email) === e; })) l.push({ email: e, name: officeBox(e) ? 'Office' : e.split('@')[0], roles: [officeBox(e) ? 'Office' : 'Routed'], crmId: '' }); }); return l; }
 async function notify(n){
   if (n.kind === 'job-result') return require('./_lib/bidmail.js').result(n.job, n.result);   /* patch BIDSITE3 */
   if (n.kind === 'addendum-mail') return require('./_lib/bidmail.js').addendum(n.job, n.add);
@@ -2356,10 +2362,14 @@ async function notify(n){
   }
   if (n.kind === 'registered') {
     const u = n.user;
-    const owners = await ownerEmails();   /* NONAMES: by role */
-    /* patch SIGNUPNOTE (owner 11/13: "make sure we get the approval notification"): a phone notice to the owners too, and the e-mail opens ✅ Approvals in the CRM */
-    try { await pushTo(owners, u.role === 'supplier' ? '🧱 New supplier signed up (approved automatically)' : u.approved ? '🔨 New sub signed up (job invite) — please check' : '🔨 New sub waiting for approval', s(u.company) + (u.trades && u.trades.length ? ' — ' + u.trades.slice(0, 3).join(', ') : '') + ' · open ✅ Approvals'); } catch (e) {}   /* SUBSIGNUP: an invited one too */
-    return sendMail((u.role === 'supplier' ? [process.env.SUBPORTAL_NOTIFY || OFFICE] : []).concat(owners), (u.role === 'supplier' ?   /* patch OFFICEMAIL: a sub's sign-up is a card in ✅ Approvals for the office — only the owners get the e-mail (a supplier's: no card, so the office keeps it) */ '🧱 New supplier — ' : u.approved ? '🔨 Check new sub (job invite) — ' : '🔨 Approve new sub — ') + u.company,
+    /* patch NOTIFYROUTE (owner 12/9, decision 1): a new sub / supplier sign-up → the OFFICE only (e-mail + push; the ✅ Approvals card stays) —
+       no Owner e-mail / push. One sign-up = one notice (ledger gc_notify_told: the same account signing up by two routes is told once). */
+    const R = require('./_lib/route.js'), kind = u.role === 'supplier' ? 'supplier_signup' : 'sub_signup';
+    if (!(await R.once('signup:' + (s(u.id) || low(u.email))))) return false;
+    const rt = await R.routeNow(kind, { office: [process.env.SUBPORTAL_NOTIFY || OFFICE] });
+    if (!rt.to.length) return false;
+    try { await pushTo(rt.push, u.role === 'supplier' ? '🧱 New supplier signed up (approved automatically)' : u.approved ? '🔨 New sub signed up (job invite) — please check' : '🔨 New sub waiting for approval', s(u.company) + (u.trades && u.trades.length ? ' — ' + u.trades.slice(0, 3).join(', ') : '') + ' · open ✅ Approvals'); } catch (e) {}   /* SUBSIGNUP: an invited one too */
+    return sendMail(rt.to, (u.role === 'supplier' ? '🧱 New supplier — ' : u.approved ? '🔨 Check new sub (job invite) — ' : '🔨 Approve new sub — ') + u.company,
       mailHtml(u.role === 'supplier' ? 'New supplier sign-up' : 'New subcontractor sign-up', [
         '<b>' + esc(u.company) + '</b>' + (u.dbaName ? ' (DBA ' + esc(u.dbaName) + ')' : ''),
         esc(u.name) + ' · ' + esc(u.email) + (u.phone ? ' · ' + esc(u.phone) : ''),
@@ -2388,8 +2398,9 @@ async function notify(n){
   if (n.kind === 'new-mquote' && n.job) {   /* patch SUPPLIER */
     const q = n.q;
     const sfC = await planReqContacts(n.job).catch(function(){ return []; });   /* patch SUBFLOW: the PM + estimator hear (🔔 + push / text) */
-    try { await sfTell(n.job, { kind: 'mquote', id: q.id, userId: q.userId, company: q.userCompany, name: q.userName, what: 'sent a material quote (' + q.lines.length + ' line' + (q.lines.length === 1 ? '' : 's') + ')', body: q.leadTime ? 'Lead time: ' + q.leadTime : '', hint: 'See it on the bid site (Suppliers → quotes).', contacts: sfC }); } catch (e) {}
-    return sendMail(await sfEmails(n.job, sfC), 'New material quote — ' + s(n.job.title) + ' — ' + q.userCompany,
+    try { await sfTell(n.job, { kind: 'mquote', id: q.id, userId: q.userId, company: q.userCompany, name: q.userName, what: 'sent a material quote (' + q.lines.length + ' line' + (q.lines.length === 1 ? '' : 's') + ')', body: q.leadTime ? 'Lead time: ' + q.leadTime : '', hint: 'See it on the bid site (Suppliers → quotes).', contacts: nrContacts(sfC, await nrRoute('sub_bid', sfC, { noPrefs: true })) }); } catch (e) {}
+    const rtQ = await nrRoute('sub_bid', sfC);   /* NOTIFYROUTE: the job's PM / estimator, else the office */
+    return sendMail(rtQ.to, 'New material quote — ' + s(n.job.title) + ' — ' + q.userCompany,
       mailHtml('New material quote on ' + s(n.job.title), [
         '<b>' + esc(q.userCompany) + '</b> (' + esc(q.userName) + ') quoted <b>$' + num(q.total).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + '</b> for ' + q.lines.length + ' line(s).',
         q.leadTime ? 'Lead time: ' + esc(q.leadTime) : ''
@@ -2400,11 +2411,12 @@ async function notify(n){
     const sfC = await planReqContacts(n.job).catch(function(){ return []; });   /* patch SUBFLOW: the PM + estimator hear (🔔 + push / text) — never the price in the post */
     /* patch LATEBID: a late bid (or a change after the due date) is told the same way, marked ⏰ Late bid */
     const lt = b.late ? (n.lateEdit ? '⏰ Late bid — changed their bid after the due date' : '⏰ Late bid — sent after the due date') : '';
-    try { await sfTell(n.job, { kind: 'bid', id: b.id, userId: b.userId, company: b.userCompany, name: b.userName, via: b.via === 'portal' ? 'sub portal' : 'bid site', what: (lt ? (n.lateEdit ? 'changed their bid' : 'sent a ⏰ Late bid') : 'sent a bid') + (s(b.trade) ? ' for ' + s(b.trade) : '') + (lt ? ' after the due date' + (n.lateEdit ? ' (⏰ Late bid)' : '') : ''), body: '', hint: 'Compare it in 🏗 Bid portal → 📨 Bids.', contacts: sfC, stamp: n.lateEdit ? s(b.lateChangedAt) : '' }); } catch (e) {}
+    try { await sfTell(n.job, { kind: 'bid', id: b.id, userId: b.userId, company: b.userCompany, name: b.userName, via: b.via === 'portal' ? 'sub portal' : 'bid site', what: (lt ? (n.lateEdit ? 'changed their bid' : 'sent a ⏰ Late bid') : 'sent a bid') + (s(b.trade) ? ' for ' + s(b.trade) : '') + (lt ? ' after the due date' + (n.lateEdit ? ' (⏰ Late bid)' : '') : ''), body: '', hint: 'Compare it in 🏗 Bid portal → 📨 Bids.', stamp: n.lateEdit ? s(b.lateChangedAt) : '', contacts: nrContacts(sfC, await nrRoute('sub_bid', sfC, { noPrefs: true })) }); } catch (e) {}
     /* OWNWEEK (owner 12/9: "Estimators KEEP e-mail only for … sub bids received on their bid — batched"): the bid's Estimator gets it in his
        batched e-mail (_lib/estmail.js (c)); the PM / poster keep their e-mail as before. No price in the batch line. */
     let estQ = ''; for (const c of sfC) { if (c.roles.indexOf('Estimator') < 0) continue; try { const q = await require('./_lib/estmail.js').add({ id: 'sub:' + s(b.id) + ':' + s(b.lateChangedAt || b.lateAt || ''), kind: 'subbid', est: c.email, bid: s(n.job.crmLeadId) || s(n.job.id), title: s(n.job.title), line: (lt ? lt + ' — ' : 'Bid in') + (s(b.trade) ? ' for ' + s(b.trade) : ''), who: s(b.userCompany), due: s(n.job.bidDueDate).slice(0, 10) }); if (q && q.est) estQ = c.email; } catch (e) {} }
-    return sendMail((await sfEmails(n.job, sfC)).filter(function(e){ return !estQ || low(e) !== estQ; }), (lt ? '⏰ Late bid — ' : 'New bid — ') + s(n.job.title) + ' — ' + b.userCompany,
+    const rtB = await nrRoute('sub_bid', sfC);   /* NOTIFYROUTE: the job's PM / estimator, else the office (never the poster / Owners as such) */
+    return sendMail(rtB.to.filter(function(e){ return !estQ || low(e) !== estQ; }), (lt ? '⏰ Late bid — ' : 'New bid — ') + s(n.job.title) + ' — ' + b.userCompany,
       mailHtml((lt ? '⏰ Late bid on ' : 'New bid on ') + s(n.job.title), [
         lt ? '<b>' + esc(lt) + '</b> (due ' + esc(s(n.job.bidDueDate) + (s(n.job.bidDueTime) ? ' ' + s(n.job.bidDueTime) : '')) + ').' : '',
         '<b>' + esc(b.userCompany) + '</b> (' + esc(b.userName) + ') bid <b>$' + num(b.amount).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + '</b>.',
@@ -2416,17 +2428,20 @@ async function notify(n){
     const sfC = await planReqContacts(n.job).catch(function(){ return []; });
     let inCrm = false; try { inCrm = await toCrmThread(n.prof, n.job, m, sfC); } catch (e) { console.warn('[subportal] crm message', e.message); }   /* patch SUBMSG */
     /* patch SUBFLOW: the PM + estimator hear; in the CRM job's sub thread already (SUBMSG) → that post names them, only the push / text here */
-    try { if (inCrm) await sfPing(s(n.job.crmProjectId), 'SPM_' + s(inCrm), sfC, m.senderCompany + ' (bid site) on ' + s(n.job.title), '💬 ' + m.senderCompany + ': ' + m.body);
-      else await sfTell(n.job, { kind: 'message', id: m.id, userId: m.senderId, company: m.senderCompany, name: m.senderName, what: 'sent a message', body: m.body, contacts: sfC }); } catch (e) {}
-    return sendMail(await sfEmails(n.job, sfC), 'Message from ' + m.senderCompany + ' — ' + s(n.job.title),
+    const sfR = nrContacts(sfC, await nrRoute('sub_message', sfC, { noPrefs: true }));   /* NOTIFYROUTE: the job's PM / estimator, else the office */
+    try { if (inCrm) await sfPing(s(n.job.crmProjectId), 'SPM_' + s(inCrm), sfR, m.senderCompany + ' (bid site) on ' + s(n.job.title), '💬 ' + m.senderCompany + ': ' + m.body);
+      else await sfTell(n.job, { kind: 'message', id: m.id, userId: m.senderId, company: m.senderCompany, name: m.senderName, what: 'sent a message', body: m.body, contacts: sfR }); } catch (e) {}
+    const rtM = await nrRoute('sub_message', sfC);   /* NOTIFYROUTE */
+    return sendMail(rtM.to, 'Message from ' + m.senderCompany + ' — ' + s(n.job.title),
       mailHtml('New message on ' + s(n.job.title), ['<b>' + esc(m.senderCompany) + '</b> (' + esc(m.senderName) + ') wrote:', esc(m.body.slice(0, 1500)).replace(/\n/g, '<br>')],
         { href: portalLink(), label: 'Reply in the portal' }));
   }
   if (n.kind === 'new-question' && n.job) {
     const q = n.q;
     const sfC = await planReqContacts(n.job).catch(function(){ return []; });   /* patch SUBFLOW: 🔔 + push / text + a To-Do for the PM + estimator */
-    try { await sfTell(n.job, { kind: 'question', id: q.id, userId: q.userId, company: q.userCompany, name: q.userName, via: q.via === 'portal' ? 'sub portal' : 'bid site', what: 'asked a question', body: q.body, todo: true, contacts: sfC }); } catch (e) {}
-    return sendMail((await sfEmails(n.job, sfC)).concat(await ownerEmails()),
+    try { await sfTell(n.job, { kind: 'question', id: q.id, userId: q.userId, company: q.userCompany, name: q.userName, via: q.via === 'portal' ? 'sub portal' : 'bid site', what: 'asked a question', body: q.body, todo: true, contacts: nrContacts(sfC, await nrRoute('sub_question', sfC, { noPrefs: true })) }); } catch (e) {}
+    const rtQ2 = await nrRoute('sub_question', sfC);   /* NOTIFYROUTE (owner 12/9, decision 2): the job's PM / estimator, else the office — no Owners add-on */
+    return sendMail(rtQ2.to,
       'Bid question — ' + s(n.job.title) + ' — ' + q.userCompany,
       mailHtml('New question on ' + s(n.job.title), ['<b>' + esc(q.userCompany) + '</b> (' + esc(q.userName) + ') asked:', esc(q.body.slice(0, 1500)).replace(/\n/g, '<br>'),
         'Answer it in the CRM (Subs tab → Bid questions, or the field view) or in the bid site: privately, or to all bidders.'], { href: portalLink(), label: 'Answer the question' }));
@@ -3984,3 +3999,4 @@ try { require('./_lib/brand.js').installResend(); } catch (e) {}
 Object.assign(exports._hub, { crmMatch, crmFiles, bsfPrep, bsfCacheClear: function(){ bsfCache = null; } });   /* patch BSFILL */
 Object.assign(exports._hub, { staffList, staffId, crmUsers, crmSubApproved, bidContactFor, bidContactLine, pmShown });   /* patch SUBAPPR */   /* patch BSPMAPPR: bid-hub's PM picks (who a bid-site staff id is) */
 function ctYear(ms){ try { return +new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', year: 'numeric' }).format(new Date(ms == null ? Date.now() : ms)); } catch (e) { return new Date(ms == null ? Date.now() : ms).getUTCFullYear(); } }   /* patch YEARROLL */
+exports._notifyroute = { notify: function(n){ return notify(n); }, nrJob: nrJob, nrContacts: nrContacts };   /* patch NOTIFYROUTE: tests */

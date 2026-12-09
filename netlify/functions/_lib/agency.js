@@ -371,6 +371,9 @@ async function sendReport(o){
   const admins = await adminEmails(), agency = memberList(v).filter(function(m){ return m.active !== false; }).map(function(m){ return m.email; });
   let to = reportRecipients(v, admins.concat(agency));
   if (!o.all) { try { const own = await require('./mktfeat.js').ownerReportRecipients(); to = to.filter(function(e){ return own.indexOf(e) < 0; }); } catch (e) {} }   /* patch MKTFEAT: the admins who get the owner's report (Marketing → 📬) get one marketing e-mail on the 1st, not two */
+  /* patch NOTIFYROUTE (owner 12/9, decision 3): GrayCo people get the marketing report only where ⚙ Settings → 🔔 Who gets alerts sends it
+     (Owner 1 by default, who has the owner's report already); the agency people keep theirs */
+  if (!o.all) { try { const rt = (await require('./route.js').routeNow('report_marketing', {})).to, own = await require('./mktfeat.js').ownerReportRecipients(); to = to.filter(function(e){ return !/@(in\.)?grayco-cs\.com$/.test(e) || (rt.indexOf(e) >= 0 && own.indexOf(e) < 0); }); } catch (e) {} }
   const ok = to.length ? await mail(to, r.subject, r.html) : true;
   await change(function(v){ v.lastReport = { month: r.month, at: nowIso(), to: to, ok: ok }; });
   return { ok: ok, month: r.month, to: to };

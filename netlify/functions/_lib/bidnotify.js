@@ -7,8 +7,8 @@
         An Owner who IS the job's PM or estimator is that PM / estimator and gets it.
      3. No PM yet (common while bidding) → the estimator alone.
      4. No job matched → NO e-mail. The bid waits in the CRM (Leads → 📨 Sub bids, and the To-Do's "sub bid on no estimator's bid to
-        sort"). A MATCHED job with no PM and no estimator (owner 12/9, amended) → the Owners (admins by role, owners.js; one e-mail each),
-        still never the office / office manager / office@.
+        sort"). A MATCHED job with no PM and no estimator → NOTIFYROUTE (owner 12/9): where _lib/route.js sends a job's alert
+        with nobody on it (the office by default), once — never the Owners.
      5. One e-mail per person per bid: addresses are compared after aliases (the Email Center's alias → mailbox, "+tag", the
         in.grayco-cs.com copy), and a ledger (gc_subbid_told) keeps who was already told about the same bid (the same sub, job, subject,
         words and files), so the same bid posted twice, or by two routes, is never e-mailed twice.
@@ -91,9 +91,11 @@ async function notify(rec, contacts, deps){
   let center = null; try { center = deps.center ? await deps.center() : null; } catch (e) { center = null; }
   const bk = book(center, deps.shared);
   let people = pick(contacts, bk);
-  /* a matched job with no PM and no estimator → the Owners (by role), each once; office mailboxes still dropped by pick */
-  if (!people.length && deps.owners) { let o = []; try { o = arr(await deps.owners()); } catch (e) { o = []; } people = pick(o.map(x => ({ email: x && x.email, name: x && x.name, id: x && x.id, roles: ['Owner'] })), bk, ['Owner']); }
-  if (!people.length) return { ok: true, to: [], none: 'no PM, estimator or Owner to tell — shown in the CRM only (Leads → 📨 Sub bids)' };
+  /* patch NOTIFYROUTE (owner 12/9, decision 2: "anything about one job → that job's PM / estimator; none → the office; never the Owners"):
+     a matched job with no PM and no estimator → where _lib/route.js sends a job's alert with nobody on it (the office by default) —
+     no longer the Owners. deps.fallback → [emails] (the routed list; the office mailbox is allowed here, once) */
+  if (!people.length && deps.fallback) { let o = []; try { o = arr(await deps.fallback()); } catch (e) { o = []; } const seen = {}; people = o.map(e => canon(e, bk)).filter(e => e && !seen[e] && (seen[e] = 1)).map(e => ({ email: e, name: '', roles: ['Routed'], id: '' })); }
+  if (!people.length) return { ok: true, to: [], none: 'no PM or estimator on the job and nobody to route it to — shown in the CRM only (Leads → 📨 Sub bids)' };
   const key = bidKey(rec), now = deps.now ? deps.now() : Date.now();
   let mine; try { mine = await claim(deps.kvCas, key, people.map(p => p.email), now); } catch (e) { mine = people.map(p => p.email); }
   const out = { ok: true, to: [], held: [], already: people.map(p => p.email).filter(e => mine.indexOf(e) < 0), people, key }, failed = [];

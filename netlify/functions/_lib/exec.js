@@ -376,10 +376,10 @@ async function smsLock(ph, body, send){
 async function textsGate(who, qs, method){
   qs = qs || {}; if (method !== 'POST' || !who || !who.email) return null;
   if (qs.send || qs.share) return massGate(who, 'text', 1);   /* a customer text: an Executive's mass texting waits for an Owner */
-  if (!(qs.owners || qs.alerts || qs.callchain)) return null;
+  if (!(qs.owners || qs.alerts || qs.callchain || qs.notifyroute)) return null;   /* + patch NOTIFYROUTE: 🔔 Who gets alerts */
   const t = await who2t(who); if (!t.exec) return null;
-  await audit(t, 'refused', qs.owners ? 'owner roles' : qs.alerts ? 'text alerts' : 'call order', {});
-  return { status: 403, error: 'Only an Owner changes who receives the owner alerts (Owner 1 / Owner 2, 📞 Call order, 📱 Text alerts).' };
+  await audit(t, 'refused', qs.owners ? 'owner roles' : qs.alerts ? 'text alerts' : qs.notifyroute ? 'who gets alerts' : 'call order', {});
+  return { status: 403, error: 'Only an Owner changes who receives the owner alerts (Owner 1 / Owner 2, 📞 Call order, 📱 Text alerts, 🔔 Who gets alerts).' };
 }
 /* staff-admin.js (💎 Team access): what an Executive may do there. rows = the gc_staff list. */
 async function staffGate(who, action, body, rows){
