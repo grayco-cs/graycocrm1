@@ -331,7 +331,7 @@ const WORDS = {
     listT: 'What your portal does for you',
     list: [['🏢', 'All your properties, one login', 'Every property and job we do for you, side by side.'], ['🛠️', 'Work orders and status', 'Where each job stands, property by property, with photos.'],
       ['✅', 'Approvals', 'Review and approve estimates and change orders online.'], ['💳', 'Invoices', 'Each invoice by property — see it and pay online.'],
-      ['📄', 'W-9 and certificate of insurance', 'Need our W-9 or a COI for your files? Ask your project manager any time.'], ['📅', 'Appointment and access notices', 'See when we need access to a unit or property, so you can let tenants know.'],
+      ['📄', 'W-9 and certificate of insurance', 'Need our W-9 or a COI for your files? Ask your project manager any time.'],
       ['💬', 'Messages', 'Message your project manager right from the portal.']]
   },
   gc: {
