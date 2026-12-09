@@ -258,6 +258,38 @@
   status = 404
   force = true
 
+# patch PUBSWEEP: the build tools / tests and RoofScout's notes and tests are not web pages (nothing loads them)
+[[redirects]]
+  from = "/tools/*"
+  to = "/404-not-public"
+  status = 404
+  force = true
+[[redirects]]
+  from = "/roofscout/README.md"
+  to = "/404-not-public"
+  status = 404
+  force = true
+[[redirects]]
+  from = "/roofscout/PROJECT-BRIEF.md"
+  to = "/404-not-public"
+  status = 404
+  force = true
+[[redirects]]
+  from = "/roofscout/tests/*"
+  to = "/404-not-public"
+  status = 404
+  force = true
+[[redirects]]
+  from = "https://roofscout.grayco-cs.com/PROJECT-BRIEF.md"
+  to = "/404-not-public"
+  status = 404
+  force = true
+[[redirects]]
+  from = "https://roofscout.grayco-cs.com/tests/*"
+  to = "/404-not-public"
+  status = 404
+  force = true
+
 [[redirects]]
   from = "/RECOVER.js"
   to = "/404-not-public"
