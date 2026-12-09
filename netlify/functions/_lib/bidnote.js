@@ -300,7 +300,7 @@ async function forSub(who, sc, mine){
   if (!me || who.isSupplier) return mine;
   let items = []; try { items = emMineFilter((await emItems()).filter(function(x){ return s(x.jobId) && sc.jobs[s(x.jobId)]; }), await subUsers(), me); } catch (e) { items = []; }
   const revised = {}; mine.forEach(function(b){ if (b && b.revisesEmail) revised[s(b.revisesEmail)] = 1; });
-  const have = {}; mine.forEach(function(b){ if (b && b.jobId) have[s(b.jobId)] = 1; });
+  const have = {}; mine.forEach(function(b){ if (b && b.jobId && !b.coworker) have[s(b.jobId)] = 1; });   /* patch SUBCO: a coworker's bid never hides this person's own e-mailed bid */
   items = items.filter(function(x){ return !revised['em_' + s(x.id)] && !have[s(x.jobId)]; });
   if (!items.length) return mine;
   let recs = []; try { recs = await H().embRecords(items); } catch (e) { recs = []; }

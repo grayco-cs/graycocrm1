@@ -88,9 +88,9 @@ try {
   /* a company with 3 people → tick one */
   await typeQ(A, 'delta');
   await A.waitForSelector('[data-ip-hit="c:SUB_delta"]', { timeout: 15000 });
-  ok('B1 typing a company ("delta") → Delta Drywall Co · Drywall · 👥 3 people — tick who', /Delta Drywall Co.*Drywall.*3 people/.test(await text(A, '[data-ip-hit="c:SUB_delta"]')) && (await A.getAttribute('[data-ip-hit="c:SUB_delta"]', 'data-ip-state')) === 'company');
+  ok('B1 typing a company ("delta") → Delta Drywall Co — 3 people · Drywall (patch SUBCO: the row = all of them; each person under it; tick who ▸)', /Delta Drywall Co — 3 people.*Drywall/.test(await text(A, '[data-ip-hit="c:SUB_delta"]')) && (await A.getAttribute('[data-ip-hit="c:SUB_delta"]', 'data-ip-state')) === 'company');
   if (SHOTS) await A.locator('[data-ip]').screenshot({ path: path.join(SHOTS, 'invitepick_company.png') });
-  await A.click('[data-ip-hit="c:SUB_delta"]');
+  await A.click('[data-ip-tickwho="c:SUB_delta"]');
   await A.waitForSelector('[data-ip-box="c:SUB_delta"]');
   const boxTxt = await text(A, '[data-ip-box="c:SUB_delta"]');
   ok('B2 the company box lists its people with role and 📧 e-mail, none ticked yet; "All at this company"', /Dee Delta.*dee@deltadry\.test/s.test(boxTxt) && /Pat Planner \(PM\).*pat@deltadry\.test/s.test(boxTxt) && /Eve Estimer \(Estimator\)/.test(boxTxt)
@@ -130,7 +130,7 @@ try {
   ok('B12 the list empties; the invited rows show ✉ e-mailed', !(await A.$('[data-ip-tray]')) && /Delta Drywall Co/.test(await text(A, '[data-invite-row="pat@deltadry.test"]')));
 
   /* already invited / on the job: marked, not invited twice */
-  await typeQ(A, 'delta'); await A.waitForSelector('[data-ip-hit="c:SUB_delta"]'); await A.click('[data-ip-hit="c:SUB_delta"]'); await A.waitForSelector('[data-ip-box="c:SUB_delta"]');
+  await typeQ(A, 'delta'); await A.waitForSelector('[data-ip-hit="c:SUB_delta"]'); await A.click('[data-ip-tickwho="c:SUB_delta"]'); await A.waitForSelector('[data-ip-box="c:SUB_delta"]');
   ok('B13 Pat is now marked ✓ invited (tick box off-limits)', (await A.getAttribute('[data-ip-row="pat@deltadry.test"]', 'data-ip-state')) === 'invited' && await A.isDisabled('[data-ip-tick="pat@deltadry.test"]'));
   await A.click('[data-ip-coall]');
   ok('B14 "All at this company" adds only the two not invited yet (Dee, Eve)', (await A.$$eval('[data-ip-sel]', l => l.map(e => e.getAttribute('data-ip-sel')).sort().join())) === 'dee@deltadry.test,eve@deltadry.test');
@@ -191,7 +191,7 @@ try {
   await typeQ(P, 'delta');
   await P.waitForSelector('[data-ip-hit="c:SUB_delta"]', { timeout: 15000 });
   ok('P1 phone: the suggestions fit the screen (no sideways scroll)', await fits(P) && await P.evaluate(() => { const r = document.querySelector('[data-ip-hits]').getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth + 1; }));
-  await P.click('[data-ip-hit="c:SUB_delta"]'); await P.waitForSelector('[data-ip-box="c:SUB_delta"]');
+  await P.click('[data-ip-tickwho="c:SUB_delta"]'); await P.waitForSelector('[data-ip-box="c:SUB_delta"]');
   await P.click('[data-ip-coall]');
   await P.fill('[data-invite-email]', ''); await P.click('[data-ip-trade="Drywall"]'); await P.waitForSelector('[data-ip-box="trade:Drywall"] [data-ip-row]');
   if (SHOTS) await P.screenshot({ path: path.join(SHOTS, 'invitepick_phone.png'), fullPage: false });
