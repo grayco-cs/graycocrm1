@@ -69,7 +69,9 @@ async function queue(kind, step, extra){
   const id = 'a4_' + kind + '_' + step + '_' + (++seq);
   const ok = await C.queueApproval(Object.assign({ id, kind, pid: 'PJ1', jobName: 'Test Reroof', pm: step === 'pm' ? PMREC : null, to: 'customer@example.test', subject: 'Hello from GrayCo', html: '<p>Hi there</p>' }, extra || {}));
   assert.ok(ok, 'queued ' + kind);
-  assert.strictEqual(item(id).step, step, kind + ' starts at ' + step);
+  /* patch OWNRULES (owner 12/9): a change order with no PM starts at the office's step (never an Owner's) */
+  const want = step === 'admin' && /(^|_)(change_?order|co)(_|$)/.test(kind) ? 'office' : step;
+  assert.strictEqual(item(id).step, want, kind + ' starts at ' + want);
   return id;
 }
 function list(){ return JSON.parse(KV[C.AQ_KEY].value); }
@@ -121,7 +123,7 @@ await t('the office approves EVERY customer-facing kind at the admin step at onc
     assert.ok(!item(id).escalated);
     const r = await act(OFFICE_CRM, 'approve', id);
     assert.notStrictEqual(r.status, 403, kind + ': ' + JSON.stringify(r.out));
-    assert.ok(officeApproval(id), kind + ': the office approval is recorded'); assert.strictEqual(officeApproval(id).step, 'admin');
+    assert.ok(officeApproval(id), kind + ': the office approval is recorded'); assert.strictEqual(officeApproval(id).step, /(^|_)(change_?order|co)(_|$)/.test(kind) ? 'office' : 'admin');   /* patch OWNRULES: a no-PM change order is at the office's step */
     assert.ok(!item(id).escalated, kind + ': not marked escalated (it never waited)');
   }
 });

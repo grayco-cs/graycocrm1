@@ -2084,7 +2084,11 @@ function withJob(subject, p){
   const t = [po ? 'PO ' + po : '', has(name) ? '' : name, addr && !has(addr) && low(addr) !== low(name) ? addr : ''].filter(Boolean).join(' \u00b7 ');
   return clip(t ? subject + ' \u2014 ' + t : subject, 240);
 }
-function stepsFor(kind, pm){ return !pm ? ['admin'] : (MONEY_KIND.test(kind) ? ['pm', 'admin'] : ['pm']); }
+function stepsFor(kind, pm){
+  /* patch OWNRULES (owner 12/9): a change order is approved by the job's PM — final, never on to an Owner (an Owner who is the PM keeps
+     it: it is his job); a job with no PM → the office approves it (step 'office', never an Owner's step) */
+  if (require('./_lib/ownrules.js').isCoKind(kind)) return require('./_lib/ownrules.js').coSteps(pm);
+  return !pm ? ['admin'] : (MONEY_KIND.test(kind) ? ['pm', 'admin'] : ['pm']); }
 function htmlText(html){
   return s(String(html || '').replace(/<a [^>]*href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/gi, '$2: $1').replace(/<(br|\/p|\/div|\/li|\/h\d)[^>]*>/gi, '\n').replace(/<li[^>]*>/gi, '• ')
     .replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n'));
