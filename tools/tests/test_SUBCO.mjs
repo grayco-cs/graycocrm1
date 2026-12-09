@@ -122,7 +122,8 @@ let J1, J2;
   ok('F4b the company picked ("Borealis" = both) → 2 invites, 2 e-mails, each to that one person only', r.code === 200 && r.j.invited === 2 && MAIL.length - m0 === 2 && MAIL.slice(m0).map(x => (x.to || []).join()).sort().join('|') === 'jake@borealisdemo.test|mary@borealisdemo.test', r.j);
   const m1 = MAIL.length;
   r = await hubCall(OWNER, 'POST', { op: 'invite', jobId: J2, emails: [jake.email] });
-  ok('F4c a person picked ("Jake") → only Jake is invited and e-mailed', r.j.invited === 1 && MAIL.length - m1 === 1 && (MAIL[m1].to || []).join() === 'jake@borealisdemo.test' && rowsOf('invites').filter(x => x.job_id === J2).map(x => x.email).join() === 'jake@borealisdemo.test', r.j);
+  /* SUBQUIET (r157): at most one non-transactional e-mail per sub per day — Jake was e-mailed in F4b, so this one may wait in the morning digest */
+  ok('F4c a person picked ("Jake") → only Jake is invited and e-mailed (or queued by the SUBQUIET one-a-day cap)', r.j.invited === 1 && ((MAIL.length - m1 === 1 && (MAIL[m1].to || []).join() === 'jake@borealisdemo.test') || (MAIL.length === m1 && r.j.mailed === 0)) && rowsOf('invites').filter(x => x.job_id === J2).map(x => x.email).join() === 'jake@borealisdemo.test', r.j);
 }
 
 /* ═══ F5: the bid site — own login, the company's bids ═══ */

@@ -49995,7 +49995,7 @@ function contractSigned(p){
   if (!p) return { signed: false };
   if (p.contractSigned === true || s(p.contractSignedAt) || s(p.contractUrl) || s(p.contractFile) || p.contractTypedAt || low(p.jobStage) === 'signed' || (p.autoDocs && p.autoDocs.contract))
     return { signed: true, via: 'contract', txt: 'signed contract' };
-  try { var J = W._gcJobDocs, st = J && J.paperState ? J.paperState(p, 'gcb_contract') : null; if (st && st.done && !st.sent && !st.na) return { signed: true, via: 'paper', txt: 'signed contract' }; } catch (e) {}
+  try { var J = W._gcJobDocs, st = J && J.paperState ? J.paperState(p, 'gcb_contract') : null; if (st && st.done && !st.sent && !st.na && st.via !== 'estimate') return { signed: true, via: 'paper', txt: 'signed contract' }; /* patch R157FIX */ } catch (e) {}
   for (var hi = 0; hi < signedHooks.length; hi++) { try { var hr = signedHooks[hi](p, 'contract'); if (hr && hr.signed) return { signed: true, via: hr.via || 'contract', txt: hr.txt || 'signed contract' }; } catch (e) {} }   /* a shared signed-state function (another patch) plugs in here */
   var E = estsOf(p.id).filter(estSigned);
   if (E.length) return { signed: true, via: isProposal(E[0]) ? 'proposal' : 'estimate', txt: isProposal(E[0]) ? 'signed proposal' : 'signed estimate' };
@@ -238425,7 +238425,11 @@ function css(){
 function pk(p){ try { var F = W._gcEstFlow; return F && F.allowed && F.allowed() && F.packet ? F.packet(p.id) : null; } catch (e) { return null; } }
 var PMAP = { proposal: { c1: 1, r1: 1 }, co: { c4: 1 }, warranty: { c8: 1, r8: 1 } };
 var WHO = ['Customer signs', 'Customer', 'PM', 'Office', 'Sub', 'Crew', 'File'];
-function stat(){ var c = W._gcJp2Card, e = c && c.querySelector('[data-gcef-st]'); return e ? e.innerHTML : ''; }
+function stat(){ var c = W._gcJp2Card, e = c && c.querySelector('[data-gcef-st]'); if (!e) return '';   /* patch R157FIX */
+  try { var x = e.cloneNode(true), lab = { 'data-pd-strip-in': 'In the customer’s portal now: ', 'data-pd-strip-hidden': 'Left out (switched off): ', 'data-pd-strip-out': 'Not going in: ' };
+    Object.keys(lab).forEach(function(a){ [].forEach.call(x.querySelectorAll('[' + a + ']'), function(d){ var n = +d.getAttribute(a) || 0; d.textContent = lab[a] + (n ? n + ' paper' + (n === 1 ? '' : 's') + ' (📲 In portal on each row)' : 'none yet'); }); });
+    [].forEach.call(x.querySelectorAll('[data-pd-post]'), function(b){ var d = b.parentNode; if (d && d !== x) d.remove(); else b.remove(); });
+    return x.innerHTML; } catch (err) { return e.innerHTML; } }
 function jp2Sig(p){ var k = pk(p); return [JSON.stringify(p.stepWho || {}), k ? k.est.id + ':' + k.docs.map(function(d){ return d.id; }).join(',') : '', stat(), W._gcJp2Card && W._gcJp2Card.__sig || '', pdSig(p)].join('|'); }
 function pdSig(p){ try { var D2 = W._gcPortalDef; if (D2 && typeof D2.paperSig === 'function') return s(D2.paperSig(p)); var PD = W._gcPortalDoc; if (PD && PD.isOn) return Object.keys(PD_KEYS).map(function(k){ return PD.isOn(p, k) ? 1 : 0; }).join(''); } catch (e) {} return ''; }
 function hooks(L, a){ var h = ''; (Array.isArray(L) ? L : []).forEach(function(f){ try { var r = typeof f === 'function' ? f(a) : ''; if (r) h += r; } catch (e) {} }); return h; }   /* other patches add their per-paper switches here (e.g. In portal) */
