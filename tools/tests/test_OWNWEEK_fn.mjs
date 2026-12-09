@@ -334,6 +334,29 @@ const NAVY = /#0f1d2f|#241968|#1b1640|navy/i;
   ok(sc.some(x => x.kind === 'noreply' && x.id === 'noreply:t1') && sc.some(x => x.kind === 'gc' && /RFI/.test(x.line)) && sc.some(x => x.kind === 'addendum') && !sc.some(x => x.id === 'noreply:t4') && !sc.some(x => x.bid === 'B2'),
     '(a) no reply in 24 business hours, (e) an RFI answer, (b) an addendum e-mail; a thread he answered and a bid not his → nothing', sc);
   ok(!EMX.scanRows(rows, bids, WED9, { 'noreply:t1': 'x' }).some(x => x.id === 'noreply:t1'), 'one reminder per thread');
+  /* owner 12/9: (a) covers EVERY customer on his work — a homeowner on his residential lead, an insurance customer on his estimate — not just GCs */
+  const WK = EMX.workOf({ leads: [{ id: 'B1', title: 'Library re-roof', estimatorEmail: EM.est, bidDue: '2026-12-14', dueToCompany: 'Demo GC Co' },
+      { id: 'R1', title: 'Roof leak — residential', leadKind: 'Residential', estimatorEmail: EM.est, contact: { name: 'Hana Home', email: 'hana.home@example.test' } },
+      { id: 'R2', title: 'Not his', leadKind: 'Residential', estimatorEmail: EM.pat, contact: { email: 'other.home@example.test' } }],
+    estimates: [{ id: 'E7', name: 'Hail claim — siding', estimator: 'Eddie Est', pid: 'P7', client: 'Ian Insured', clientEmail: 'ian.insured@example.test' }],
+    projects: [{ id: 'P7', name: 'Hail claim — siding', customerEmail: 'ian.insured@example.test', insurance: 'Demo Mutual' }] }, est, [{ name: 'Eddie Est', email: EM.est }]);
+  ok(WK.byLead.R1 && WK.byLead.R1.bid === false && !WK.byLead.R2 && WK.byPid.P7 && WK.byEmail['hana.home@example.test'] && WK.byEmail['ian.insured@example.test'] && !WK.byEmail['other.home@example.test'] && !Object.keys(WK.byEmail).some(e => /grayco-cs\.com$/.test(e)),
+    'his work: his bids, his residential leads and his estimates (estimator by name too), keyed by lead, job and the customer\'s e-mail (never a GrayCo address; not other people\'s leads)', Object.keys(WK.byEmail));
+  const rowsC = rows.concat([
+    { id: 'h1', thread: 'th1', lead: '', dir: 'in', from: 'hana.home@example.test', fromName: 'Hana Home', subject: 'Question about the roof estimate', at: iso(MON9) },
+    { id: 'i1', thread: 'ti1', pid: 'P7', dir: 'in', from: 'ian.insured@example.test', fromName: 'Ian Insured', subject: 'Adjuster approved the claim', at: iso(MON9) },
+    { id: 'i2', thread: 'ti2', dir: 'in', from: 'ian.insured@example.test', fromName: 'Ian Insured', subject: 'photos', at: iso(WED9 - 2 * H) },
+    { id: 'o1', thread: 'to1', dir: 'in', from: 'other.home@example.test', subject: 'hello?', at: iso(MON9) }]);
+  const sc2 = EMX.scanRows(rowsC, WK, WED9, {});
+  const hn = sc2.find(x => x.id === 'noreply:th1'), inr = sc2.find(x => x.id === 'noreply:ti1');
+  ok(hn && hn.who === 'Hana Home' && hn.bid === 'R1' && inr && inr.who === 'Ian Insured' && sc2.some(x => x.id === 'noreply:t1'),
+    '(a) a homeowner (residential lead, matched by her e-mail) and an insurance customer (estimate, matched by the job) who got no reply in 24 business hours → "no reply" items, like the GC\'s', sc2.filter(x => x.kind === 'noreply'));
+  ok(!sc2.some(x => x.id === 'noreply:ti2') && !sc2.some(x => x.id === 'noreply:to1') && !sc2.some(x => x.bid === 'R1' && x.kind === 'gc'),
+    'not yet 24 business hours → nothing; a customer on someone else\'s lead → nothing; a homeowner\'s "question" is not a GC question (b / e are bids only)', sc2.map(x => x.id));
+  const CM = EMX.compose([hn, inr]);
+  ok(/Hana Home e-mailed you — no reply yet/.test(CM.html) && /Ian Insured e-mailed you — no reply yet/.test(CM.html) && /2 things on your bids and estimates/.test(CM.subject) && !NAVY.test(CM.html),
+    'the wording: "<customer> e-mailed you — no reply yet"', CM.subject);
+  ok(/Ian Insured e-mailed you — no reply yet: Hail claim — siding/.test(EMX.compose([inr]).subject), 'one item: the subject says it too', EMX.compose([inr]).subject);
   const KV3 = {}, EM3 = []; EMX._D.kvCas = async (k, f) => { const v = f(KV3[k]); if (v !== undefined) KV3[k] = JSON.parse(JSON.stringify(v)); return true; };
   EMX._D.people = async () => PPE; EMX._D.mail = async (to, subj, html) => { EM3.push({ to, subj, html }); return { ok: true }; }; EMX._D.crm = async () => ({ gc_job_messages: [{ id: 'MSG1', readBy: { [EM.est]: 'x' } }] });
   await EMX.queue(sc); await EMX.add({ id: 'sub:1', kind: 'subbid', est: EM.est, bid: 'B1', title: 'Library re-roof', line: 'Bid in for roofing', who: 'Acme Roofing', due: '2026-12-14' });
