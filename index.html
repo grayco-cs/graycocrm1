@@ -9721,7 +9721,7 @@ W.__GC_STATUSFIX__ = { isTerm:isTerm, norm:norm, sig:sig, stampChanged:stampChan
   firstYear:firstYear, jobYearOf:jobYearOf, stats:function(){ return Object.assign({}, stats); }, _last:LAST };
 })(window);
 </script>
-<!-- GrayCo CRM Build: 33.497-2026-12-09-r172 -->
+<!-- GrayCo CRM Build: 33.498-2026-12-09-r173 -->
 <script>
 /* ===== PERFORMANCE GOVERNOR (must run first) — tames dozens of timers + observers ===== */
 (function(){
@@ -9957,10 +9957,10 @@ function wrapTiles(){
   var f = W._gcJobMoneyTiles; if (typeof f !== 'function' || f.__acctfix2) return;
   var w = function(j, kt, ue){
     var t = f.apply(this, arguments);
-    try { var p = j && j.id ? W._gcCostPending(j.id) : null; if (p && p.total && Array.isArray(t)) { var i = t.findIndex(function(x){ return x && x.l === 'Spent'; }); t.splice(i < 0 ? t.length : i + 1, 0, { l: '⏳ Waiting for approval', v: typeof ue === 'function' ? ue(p.total) : money(p.total), c: '#b45309' }); } } catch (e) {}
+    try { var p = j && j.id ? W._gcCostPending(j.id) : null; if (p && p.total && Array.isArray(t) && !t.some(function(x){ return x && x.l === '⏳ Waiting for approval'; })) { var i = t.findIndex(function(x){ return x && x.l === 'Spent'; }); t.splice(i < 0 ? t.length : i + 1, 0, { l: '⏳ Waiting for approval', v: typeof ue === 'function' ? ue(p.total) : money(p.total), c: '#b45309' }); } } catch (e) {}
     return t;
   };
-  w.__acctfix2 = true; W._gcJobMoneyTiles = w;
+  for (var _k in f) { if (_k.slice(0, 2) === '__') w[_k] = f[_k]; } w.__acctfix2 = true; W._gcJobMoneyTiles = w; /* patch TILEDUP */
 }
 RI.call(W, function(){ wrapTiles(); refresh(); }, 2000); ST.call(W, wrapTiles, 500);
 
@@ -10699,7 +10699,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   window.GC.isUserActive = function(){ return window.__GC_IS_ACTIVE__; };
 
   console.log("[GC] Conservative perf guards active.");
-  console.log("[GC] Build 33.497-2026-12-09-r172");
+  console.log("[GC] Build 33.498-2026-12-09-r173");
   console.log("[GC] Paid-to-date badges DISABLED — use 💎 → 💰 Project Payments.");
 })();
 
@@ -10747,7 +10747,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   // This used to do parseInt("33.1-2026-07-10-v71") -> 33 and compare it against
   // a unix timestamp, so the test was always false and the update bar NEVER
   // appeared. Anyone leaving the CRM open kept running an old build forever.
-  var BUILD_ID = "33.497-2026-12-09-r172"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
+  var BUILD_ID = "33.498-2026-12-09-r173"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
   window.__GC_BUILD_ID__ = BUILD_ID;
   try{ localStorage.setItem('gc_build_id', BUILD_ID); }catch(e){}
 
@@ -185353,10 +185353,10 @@ function wrapTiles(){
   var f = W._gcJobMoneyTiles; if (typeof f !== 'function' || f.__or) return;
   var w = function(j, kt, ue, u, canSee){
     var t = f.apply(this, arguments);
-    try { if (canSee && j && j.id && Array.isArray(t)) { JOB.pid = s(j.id); var e = num(j.expectedMargin); t.push({ l: 'Expected margin', v: e > 0 ? e + '%' : 'Not set', h: HINT }); } } catch (e) { warn(e); }
+    try { if (canSee && j && j.id && Array.isArray(t) && !t.some(function(x){ return x && x.l === 'Expected margin'; })) { JOB.pid = s(j.id); var e = num(j.expectedMargin); t.push({ l: 'Expected margin', v: e > 0 ? e + '%' : 'Not set', h: HINT }); } } catch (e) { warn(e); }
     return t;
   };
-  w.__or = true; W._gcJobMoneyTiles = w;
+  for (var _k in f) { if (_k.slice(0, 2) === '__') w[_k] = f[_k]; } w.__or = true; W._gcJobMoneyTiles = w; /* TILEDUP */
 }
 var JOB = { pid: '', sig: '', open: {} };
 function grid(){
@@ -288897,8 +288897,8 @@ function stageTile(j){
 function wrapTiles(){
   if (W.__GC_PROJCLEAN_TILES__) return true;
   var f = W._gcJobMoneyTiles; if (typeof f !== 'function') return false;
-  var w = function(j){ var t = f.apply(this, arguments); try { var x = stageTile(j); if (x && Array.isArray(t)) t.push(x); } catch (e) { warn(e); } return t; };
-  if (f.__acctfix2) w.__acctfix2 = true;   /* ACCTFIX2's wrapper is already inside: it must not wrap twice */
+  var w = function(j){ var t = f.apply(this, arguments); try { var x = stageTile(j); if (x && Array.isArray(t) && !t.some(function(y){ return y && y.l === x.l; })) t.push(x); } catch (e) { warn(e); } return t; };
+  for (var _k in f) { if (_k.slice(0, 2) === '__') w[_k] = f[_k]; }   /* TILEDUP: every inner wrapper's marker stays visible, so nobody wraps twice */
   W._gcJobMoneyTiles = w; W.__GC_PROJCLEAN_TILES__ = true; return true;
 }
 (function tw(n){ if (!wrapTiles() && n < 60) later(function(){ tw(n + 1); }, 500); })(0);
