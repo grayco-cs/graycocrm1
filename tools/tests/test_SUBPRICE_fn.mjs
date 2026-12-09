@@ -61,7 +61,7 @@ putRow('users', 'u_b', { id: 'u_b', role: 'sub', approved: true, email: SUBB, na
 const TA = tokOf(SUBA), TB = tokOf(SUBB), TOWN = tokOf(OWN), TEST = tokOf(EST), TPM = tokOf(PM), TSUP = tokOf(SUP);
 
 /* ── B. sign-up ── */
-const base = (email, extra) => ({ action: 'register', email, password: 'Demo-Pass-123', profile: Object.assign({ name: 'Sam Demo', company: 'Demo ' + email.split('@')[0] + ' LLC', phone: '9015550100', businessCity: 'Memphis', businessState: 'TN', trades: ['Drywall'], acctType: 'sub', spForm: true, description: DESC }, extra || {}), force: true });
+const base = (email, extra) => ({ action: 'register', email, password: 'Demo-Pass-123', profile: Object.assign({ name: 'Sam Demo', company: 'Demo ' + email.split('@')[0] + ' LLC', phone: '9015550100', businessCity: 'Memphis', businessState: 'TN', trades: ['Drywall'], acctType: 'sub', spForm: true, description: DESC, serviceArea: 'Shelby County' }, extra || {}), force: true });
 const n0 = rowsOf('users').length;
 const b1 = await call(null, base('nodesc@demo.test', { description: '' }));
 const b2 = await call(null, base('short@demo.test', { description: 'We do drywall.' }));
@@ -80,7 +80,7 @@ const b7 = await call(null, base('supply@demo.test', { acctType: 'supplier', tra
 const p7 = rowsOf('users').find(r => r.email === 'supply@demo.test');
 ok('B5 a supplier: material prices + delivery fee / minimum order', b7.code === 200 && !!p7 && p7.data.role === 'supplier' && p7.data.prices[0].unit === 'sheet' && p7.data.deliveryFee === 75 && p7.data.minOrder === 500, p7 && p7.data);
 const b8 = await call(null, base('oldpage@demo.test', { spForm: undefined, description: undefined }));
-ok('B6 an old open page (no form flag) may still sign up without one (the banner asks them later)', b8.code === 200 && SPC.needsNudge(rowsOf('users').find(r => r.email === 'oldpage@demo.test').data), b8);
+ok('B6 an old open page (no form flag, no description) is refused with a clear message (SUBTRADES 12/9: required on every path) — nothing made', b8.code === 400 && /What your company does/.test(b8.j.error) && b8.j.code === 'profile_required' && !rowsOf('users').some(r => r.email === 'oldpage@demo.test'), b8);
 
 /* ── C. My Profile (the sub) ── */
 const load = async (tok, keys) => (await call(tok, { action: 'load', keys: keys || ['users'] })).j;

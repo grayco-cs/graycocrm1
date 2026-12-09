@@ -3,7 +3,7 @@
 // diffusers), Plumbing (fixtures, pipes), Electrical (panels, lights), Fire protection (heads), Landscape (trees).
 // project.planLayers = { on: {A: true, S: true, …}, levelMap: {n: levelId}, S: {items, grid, sheets, …}, M: {…}, …,
 //                        sheets: [sheet list], uploads: [...], archive: [...], questions: [...] }
-// Each layer toggles in 2D, 3D and Studio, has its own colour, and its quantities feed the matching Studio system
+// Each layer toggles in 2D, 3D and Studio, has its own color, and its quantities feed the matching Studio system
 // (with no labor invented: the plan-only rates start at 0 for the owner to enter). A system no layer gives
 // stays "figured from the drawing" and is marked "estimated, not from plans".
 // No three.js here (systems.js imports it and runs in Node); the 3D layer is planlayers3d.js.

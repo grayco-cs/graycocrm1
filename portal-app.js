@@ -216,7 +216,7 @@ function lateRow(x, line){
 }
 
 /* ── patch SCHEDSYNC (owner 12/03): "📅 Your schedule on <job>" — one timeline: my days (assigned to me) + the job's key dates
-   (job milestones: start, inspections, deliveries, completion), the job's colour chip, 📌 Strict / 〰 Relaxed banner. On each of
+   (job milestones: start, inspections, deliveries, completion), the job's color chip, 📌 Strict / 〰 Relaxed banner. On each of
    my days: ✓ Confirm · 📅 Propose new date(s) · 🚫 Can't be there (a reason, a new date optional). A proposal never changes the
    schedule by itself — it goes to my PM to approve; the answer shows here and in my messages. No pop-ups. ── */
 Object.assign(L.en, { ssT: '📅 Your schedule on {job}', ssStrict: '📌 Strict dates — hold these days', ssRelaxed: '〰 Relaxed dates — target dates, we\'ll confirm', ssKey: 'Job milestone', ssTent: 'Tentative',
@@ -1833,7 +1833,7 @@ Object.assign(L.en, { suTitle: 'Create your subcontractor account', suWhy: 'For 
   suForce: 'That’s not us — create anyway', suTaken: 'That e-mail already has an account. Sign in with it — or tap “Forgot password? E-mail me a code”.', suSignin: 'Sign in',
   suDoneT: 'Account created', suDone: 'Thanks — GrayCo reviews new accounts (usually the same day). We’ll e-mail you when you’re approved. Then sign in here with your e-mail.',
   suDoneInv: 'Thanks — you came with a GrayCo invite, so your account is approved. Sign in here with your e-mail.', suInvited: 'You’re invited to bid on {j}.', suInvitedAny: 'You’re invited to bid on a GrayCo job.',
-  suName: 'Your name', suCrew: 'Crew size (optional)', suTradeOther: 'Other trade(s) — type them here', suArea: 'Where you work (optional)', suAreaPh: 'Shelby, DeSoto, Fayette counties…',
+  suName: 'Your name', suCrew: 'Crew size (optional)', suTradeOther: 'Other trade(s) — type them here', suArea: 'Service area — where you work', suAreaPh: 'Somewhere else? Type it (GrayCo reviews new ones)', suTravel: 'Will travel', suMilesFrom: 'miles from', suDesc: 'What your company does', suDescHint: '2–5 sentences: the work you do, the kind of jobs, your crew (40 characters at least).', suDescPh: 'Example: We hang and finish drywall on commercial and multifamily jobs around Memphis. Crew of 8 with our own lifts.',
   ppLater: 'I have it — will send later', ppUpload: 'Upload', ppExemptS: 'Exempt (sole proprietor)',
   ppT: '📎 Your papers — optional', ppWhy: 'Upload these now for faster approval — a PDF or a phone photo is fine. With your W-9, general liability and workers’ comp on file, GrayCo can approve you and you can bid right away. No files handy? Tick “I have it — will send later”.',
   ppW9: 'W-9', ppGl: 'General liability certificate (COI)', ppWc: 'Workers’ comp certificate (COI)', ppExp: 'Expiration date', ppExempt: 'Exempt / sole proprietor — upload the TN workers’ comp exemption form instead',
@@ -1849,7 +1849,7 @@ Object.assign(L.es, { suTitle: 'Cree su cuenta de subcontratista', suWhy: 'Para 
   suForce: 'No somos nosotros — crear de todos modos', suTaken: 'Ese correo ya tiene una cuenta. Entre con él — o toque “¿Olvidó la contraseña? Envíenme un código”.', suSignin: 'Entrar',
   suDoneT: 'Cuenta creada', suDone: 'Gracias — GrayCo revisa las cuentas nuevas (normalmente el mismo día). Le enviaremos un correo cuando esté aprobada. Después entre aquí con su correo.',
   suDoneInv: 'Gracias — usted vino con una invitación de GrayCo, así que su cuenta está aprobada. Entre aquí con su correo.', suInvited: 'Está invitado a licitar en {j}.', suInvitedAny: 'Está invitado a licitar en un trabajo de GrayCo.',
-  suName: 'Su nombre', suCrew: 'Tamaño de la cuadrilla (opcional)', suTradeOther: 'Otro(s) oficio(s) — escríbalos aquí', suArea: 'Dónde trabaja (opcional)', suAreaPh: 'Condados de Shelby, DeSoto, Fayette…',
+  suName: 'Su nombre', suCrew: 'Tamaño de la cuadrilla (opcional)', suTradeOther: 'Otro(s) oficio(s) — escríbalos aquí', suArea: 'Área de servicio — dónde trabaja', suAreaPh: '¿Otro lugar? Escríbalo (GrayCo revisa los nuevos)', suTravel: 'Viajo', suMilesFrom: 'millas desde', suDesc: 'Qué hace su compañía', suDescHint: '2–5 oraciones: el trabajo que hace, el tipo de trabajos, su cuadrilla (40 caracteres como mínimo).', suDescPh: 'Ejemplo: Instalamos y terminamos tablaroca en obras comerciales y multifamiliares en Memphis. Cuadrilla de 8 con elevadores propios.',
   ppLater: 'Lo tengo — lo envío después', ppUpload: 'Subir', ppExemptS: 'Exento (propietario único)',
   ppT: '📎 Sus documentos — opcional', ppWhy: 'Súbalos ahora para una aprobación más rápida — un PDF o una foto del celular sirve. Con su W-9, el seguro de responsabilidad general y el de compensación de trabajadores, GrayCo puede aprobarlo y usted puede licitar de inmediato. ¿No los tiene a mano? Marque “Lo tengo — lo envío después”.',
   ppW9: 'W-9', ppGl: 'Certificado de responsabilidad general (COI)', ppWc: 'Certificado de compensación de trabajadores (COI)', ppExp: 'Fecha de vencimiento', ppExempt: 'Exento / propietario único — suba el formulario de exención de TN',
@@ -1866,7 +1866,8 @@ function suCss(){
   var st = document.createElement('style'); st.id = 'gc-signup-css';
   st.textContent = '.card.signup{max-width:680px;margin:0 auto;width:100%}.su-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}@media(min-width:620px){.su-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.su-grid .wide2{grid-column:1/-1}.su-grid.addr{grid-template-columns:minmax(0,1fr) 90px 120px}}' +
     '.su-agree{display:flex;gap:10px;align-items:flex-start;font-size:14px;line-height:1.45}.su-agree input{width:22px;height:22px;flex:0 0 22px;margin:1px 0 0}.su-dup{border:1px solid var(--gold);background:var(--goldBg);border-radius:10px;padding:12px;display:flex;flex-direction:column;gap:8px;font-size:14px}' +
-    '.su-chips{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 6px}.su-chips .chip{border:1px solid var(--line,#d6d3cc);background:#fff;border-radius:999px;padding:7px 12px;font:600 14px inherit;min-height:38px;cursor:pointer}.su-chips .chip.on{background:var(--navy,#0F1D2F);color:#fff;border-color:var(--navy,#0F1D2F)}' +
+    '.su-chips{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 6px}.su-grouped{display:block}.su-group{margin:0 0 6px}.su-gh{font:800 11px inherit;letter-spacing:.04em;text-transform:uppercase;color:#64748b;margin:6px 0 2px}.su-travel{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:4px 0 6px}'
+    + '.su-chips .chip{border:1px solid var(--line,#d6d3cc);background:#fff;border-radius:999px;padding:7px 12px;font:600 14px inherit;min-height:38px;cursor:pointer}.su-chips .chip.on{background:var(--navy,#0F1D2F);color:#fff;border-color:var(--navy,#0F1D2F)}' +
     '.su-papers{border:1px solid var(--line,#e5e7eb);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:10px;margin:0}.su-papers legend{font-weight:700;padding:0 6px}.pp-row{display:flex;flex-direction:column;gap:6px;padding:8px 0;border-top:1px dashed var(--line,#e5e7eb)}' +
     '.pp-row [hidden]{display:none!important}.pp-opts{display:flex;flex-wrap:wrap;gap:6px 14px}.pp-opt{display:flex;gap:6px;align-items:center;font-size:14px;min-height:34px}.pp-opt input{width:20px;height:20px;margin:0}.su-grid.lic{grid-template-columns:70px minmax(0,1fr) minmax(0,1fr)}' +
     '.su-dup ul{margin:0;padding-left:18px}.su-req{color:#8a1c1c}.su-done{display:flex;flex-direction:column;gap:12px;align-items:stretch;text-align:center}.su-done .big{font-size:22px}';
@@ -1910,16 +1911,37 @@ function signup(opts){
   box.appendChild(h('div', { class: 'su-grid addr' }, [fld(t('suCity'), inp('city', { autocomplete: 'address-level2', maxlength: '80' }), '', true), fld(t('suState'), inp('state', { autocomplete: 'address-level1', maxlength: '2', style: 'text-transform:uppercase' }), '', true),
     fld(t('suCrew'), inp('crew', { type: 'number', inputmode: 'numeric', min: '1', max: '999' }))]));
   /* trades: GrayCo's list (the CRM's trades when the server has them) + Other */
-  var chips = h('div', { class: 'su-chips', id: 'suTrades', role: 'group' });
-  function drawChips(list){
-    chips.innerHTML = '';
-    list.forEach(function(tr){ var b = h('button', { type: 'button', class: 'chip' + (TR[tr] ? ' on' : ''), 'data-su-trade': tr, 'aria-pressed': TR[tr] ? 'true' : 'false', text: tr });
-      b.addEventListener('click', function(){ TR[tr] = !TR[tr]; keep.tradesPicked = TR; b.classList.toggle('on', !!TR[tr]); b.setAttribute('aria-pressed', TR[tr] ? 'true' : 'false'); }); chips.appendChild(b); });
-  }
-  drawChips(SU_TRADES);
-  sp({ action: 'trade-list' }).then(function(r){ var l = r && r.data && r.data.trades; if (Array.isArray(l) && l.length) drawChips(l); }, function(){});
+  /* patch SUBTRADES (owner 12/9): GrayCo's ONE master trade list, grouped (Site work · Concrete & masonry · … · Suppliers), English /
+     Spanish (/trades-core.js + the server's trade-list); a typed "Other" waits for the office — never a button for everyone */
+  var chips = h('div', { class: 'su-chips su-grouped', id: 'suTrades', role: 'group' });
+  var TCx = window._gcTrades || null;
+  function chip(tr, label){ var b = h('button', { type: 'button', class: 'chip' + (TR[tr] ? ' on' : ''), 'data-su-trade': tr, 'aria-pressed': TR[tr] ? 'true' : 'false', text: label || tr });
+    b.addEventListener('click', function(){ TR[tr] = !TR[tr]; keep.tradesPicked = TR; b.classList.toggle('on', !!TR[tr]); b.setAttribute('aria-pressed', TR[tr] ? 'true' : 'false'); }); return b; }
+  function drawChips(list){ chips.innerHTML = ''; list.forEach(function(tr){ chips.appendChild(chip(tr)); }); }
+  function drawGroups(groups){ chips.innerHTML = '';
+    groups.forEach(function(g){ var row = h('div', { class: 'su-chips' }); (g.trades || []).forEach(function(x){ row.appendChild(chip(x.en, LANG === 'es' ? x.es : x.en)); });
+      chips.appendChild(h('div', { class: 'su-group', 'data-su-group': g.id }, [h('div', { class: 'su-gh', text: LANG === 'es' ? g.es : g.en }), row])); }); }
+  var kindQ = opts.acctType === 'supplier' ? 'supplier' : 'sub';
+  if (TCx) drawGroups(TCx.groups(null, kindQ)); else drawChips(SU_TRADES);
+  var AREAS = TCx ? TCx.areaGroups(null) : [], AR = keep.areasPicked || {};
+  sp({ action: 'trade-list', kind: kindQ }).then(function(r){ var d = r && r.data; if (d && Array.isArray(d.groups) && d.groups.length) drawGroups(d.groups); else if (d && Array.isArray(d.trades) && d.trades.length) drawChips(d.trades);
+    if (d && Array.isArray(d.areas) && d.areas.length) drawAreas(d.areas); }, function(){});
   box.appendChild(h('div', { class: 'fld' }, [req(t('suTrades')), chips, inp('tradeOther', { placeholder: t('suTradeOther'), maxlength: '120' })]));
-  box.appendChild(fld(t('suArea'), inp('area', { placeholder: t('suAreaPh'), maxlength: '200' })));
+  /* patch SUBTRADES: the service area — required, a picker (chips by state + "Will travel __ miles from <city>" + anything else typed) */
+  var areaBox = h('div', { class: 'su-areas', id: 'suAreas' });
+  function drawAreas(groups){ AREAS = groups; areaBox.innerHTML = '';
+    groups.forEach(function(g){ var row = h('div', { class: 'su-chips' });
+      (g.areas || []).forEach(function(x){ var b = h('button', { type: 'button', class: 'chip' + (AR[x.id] ? ' on' : ''), 'data-su-area': x.id, 'aria-pressed': AR[x.id] ? 'true' : 'false', text: LANG === 'es' ? x.es : x.en });
+        b.addEventListener('click', function(){ AR[x.id] = !AR[x.id]; keep.areasPicked = AR; b.classList.toggle('on', !!AR[x.id]); b.setAttribute('aria-pressed', AR[x.id] ? 'true' : 'false'); }); row.appendChild(b); });
+      areaBox.appendChild(h('div', { class: 'su-group', 'data-su-area-group': g.id }, [h('div', { class: 'su-gh', text: LANG === 'es' ? g.es : g.en }), row])); }); }
+  drawAreas(AREAS);
+  box.appendChild(h('div', { class: 'fld' }, [req(t('suArea')), areaBox,
+    h('div', { class: 'su-travel' }, [h('span', { text: '🚚 ' + t('suTravel') }), inp('miles', { type: 'number', inputmode: 'numeric', min: '1', max: '2000', style: 'width:90px' }), h('span', { text: t('suMilesFrom') }), inp('travelFrom', { maxlength: '60', style: 'width:150px' })]),
+    inp('area', { placeholder: t('suAreaPh'), maxlength: '200' })]));
+  /* patch SUBPRICE / SUBTRADES: what the company does — required on every sign-up */
+  var desc = h('textarea', { class: 'inp', id: 'su_desc', 'data-su': 'description', rows: '4', maxlength: '1000', placeholder: t('suDescPh') }); if (keep.desc) desc.value = keep.desc;
+  desc.addEventListener('input', function(){ keep.desc = desc.value; }); F.desc = desc;
+  box.appendChild(h('label', { class: 'fld' }, [req(t('suDesc')), desc, h('span', { class: 'how', text: t('suDescHint') })]));
   /* the papers */
   var pbox = h('fieldset', { class: 'su-papers', id: 'suPapers' });
   pbox.appendChild(h('legend', { text: t('ppT') }));
@@ -1980,6 +2002,9 @@ function signup(opts){
     var trades = Object.keys(TR).filter(function(k){ return TR[k]; }).concat(v('tradeOther').split(/[,;\n]+/).map(function(x){ return x.trim(); }).filter(Boolean)).slice(0, 30);
     var need = [['company', 'suCompany'], ['name', 'suName'], ['email', 'suEmail'], ['phone', 'suPhone'], ['city', 'suCity'], ['state', 'suState']].filter(function(x){ return !v(x[0]); });
     if (!trades.length) need.push(['tradeOther', 'suTrades']);
+    var areaIds = Object.keys(AR).filter(function(k){ return AR[k]; }), miles = parseInt(v('miles'), 10) || 0;
+    if (!areaIds.length && !miles && !v('area')) need.push(['area', 'suArea']);   /* patch SUBTRADES: required */
+    if (v('desc').length < 40) need.push(['desc', 'suDesc']);
     if (need.length) { err.textContent = t('suNeed', { f: need.map(function(x){ return t(x[1]).replace(/ —.*$/, '').replace(/ \(.*\)$/, ''); }).join(', ') }); F[need[0][0]].focus(); return; }
     if (!/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(v('email'))) { err.textContent = t('suEmailBad'); F.email.focus(); return; }
     if (!/^[A-Za-z]{2}$/.test(v('state'))) { err.textContent = t('suStateBad'); F.state.focus(); return; }
@@ -1990,7 +2015,9 @@ function signup(opts){
     if (picked.big.length) { err.textContent = t('ppBig', { f: picked.big.join(', ') }); return; }
     if (picked.bad.length) { err.textContent = t('ppExpNeed', { f: picked.bad.join(', ') }); return; }
     var body = { action: 'register', email: v('email').toLowerCase(), password: F.pw.value, force: force ? true : undefined,
-      profile: { name: v('name'), company: v('company'), phone: v('phone'), trades: trades, businessCity: v('city'), businessState: v('state').toUpperCase(), serviceArea: v('area'),
+      profile: { name: v('name'), company: v('company'), phone: v('phone'), trades: trades, businessCity: v('city'), businessState: v('state').toUpperCase(),
+        serviceAreas: areaIds, travelMiles: miles || undefined, travelFrom: miles ? (v('travelFrom') || v('city')) : undefined, description: v('desc'), spForm: true,   /* patch SUBTRADES */
+        serviceArea: areaIds.map(function(id){ var a = TCx ? TCx.areaLabel(id, 'en') : id; return a || id; }).concat(miles ? ['within ' + miles + ' miles of ' + (v('travelFrom') || v('city'))] : []).concat(v('area') ? [v('area')] : []).join(', ').slice(0, 400),
         numEmployees: v('crew'), lang: LANG, papersClaimed: picked.claimed, acctType: opts.acctType === 'supplier' ? 'supplier' : undefined } };   /* PORTALSIGNUP: 🧱 Supplier (portal-signup.js) */
     if (opts.invite) { body.invite = opts.invite; body.job = opts.job || ''; }
     busy(go, true);

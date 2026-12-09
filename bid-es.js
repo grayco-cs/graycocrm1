@@ -40,6 +40,8 @@ function trade(name){
   if (TRADES[k]) return TRADES[k];
   if (k.endsWith('s') && TRADES[k.slice(0, -1)]) return TRADES[k.slice(0, -1)];
   if (TRADES[k + 's']) return TRADES[k + 's'];
+  /* patch SUBTRADES: the master list (/trades-core.js) and its aliases ("Cmu" → "Albañilería (block / ladrillo)") */
+  try { const TC = (root && root._gcTrades) || (typeof require === 'function' ? require('./trades-core.js') : null); const v = TC ? TC.es(name, root && root._gcTradesVocab) : ''; if (v) return v; } catch (e) {}
   return '';
 }
 const PTYPES = { commercial: 'Comercial', multifamily: 'Multifamiliar', residential: 'Residencial', insurance: 'Seguros' };

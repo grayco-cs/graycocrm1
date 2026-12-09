@@ -447,7 +447,7 @@ const MAIL = {
 };
 function mailHtml(head, body, big, button, tip){   /* patch A2HS: tip = one small line under the button (the home-screen tip) */
   return '<div style="font-family:Arial,Helvetica,sans-serif;max-width:560px;margin:0 auto;color:#14202E">' +
-    /* patch MAILHEAD (owner 11/23: "more white and navy and look better, not faded"): white header + the full-colour logo + a navy bar with the title */
+    /* patch MAILHEAD (owner 11/23: "more white and navy and look better, not faded"): white header + the full-color logo + a navy bar with the title */
     '<div style="background:#ffffff;padding:16px 20px 12px;border-radius:12px 12px 0 0;text-align:center;border:1px solid #E2DCCD;border-bottom:0">' +
     '<img src="' + esc((String(process.env.LOGO_BASE_URL || '').trim() || 'https://crm.grayco-cs.com').replace(/\/$/, '') + '/grayco-logo-wide.jpg') + '" alt="GrayCo Construction Services" width="200" style="display:block;margin:0 auto;border:0;max-width:200px;height:auto"></div>' +
     '<div style="background:#0F1D2F;color:#ffffff;padding:12px 20px;text-align:center;font-size:18px;font-weight:bold">' + esc(head) + '</div>' +
@@ -2257,7 +2257,7 @@ async function customerPids(event){
   const sess = await sessionOf(gcHeader(event, 'x-portal-session'));
   return sess && sess.kind === 'customer' ? sess.pids : null;
 }
-/* patch SCHEDSYNC (owner 12/03): several jobs → one "📅 Your schedule — next 2 weeks", colour per job, one estimated completion per job */
+/* patch SCHEDSYNC (owner 12/03): several jobs → one "📅 Your schedule — next 2 weeks", color per job, one estimated completion per job */
 function cSched2w(data, projects){
   try {
     const PS = require('./portal.js')._sched, PE = require('./_lib/portaled.js'), today = todayCentral(), items = [], est = [];
@@ -2278,7 +2278,7 @@ async function customerAction(action, body, pids, event){
   if (action === 'c-jobs') {
     const unread = await unreadFor(projects.map(function(p){ return s(p.id); }), 'c');
     let qs = {}; try { qs = await questionsFor(projects.map(function(p){ return s(p.id); })); } catch (e) { qs = {}; }   /* patch PORTALPOL: "💬 1 new question from GrayCo" */
-    return { ok: true, kind: 'customer', jobs: projects.map(function(p){ return { id: s(p.id), name: s(p.name), address: s(p.address), unread: unread[s(p.id)] || 0, questions: qs[s(p.id)] || 0, color: SY().jobColor(p.id) }; }), sched2w: cSched2w(data, projects) };   /* patch SCHEDSYNC: + the combined 2-week schedule, each job's colour */
+    return { ok: true, kind: 'customer', jobs: projects.map(function(p){ return { id: s(p.id), name: s(p.name), address: s(p.address), unread: unread[s(p.id)] || 0, questions: qs[s(p.id)] || 0, color: SY().jobColor(p.id) }; }), sched2w: cSched2w(data, projects) };   /* patch SCHEDSYNC: + the combined 2-week schedule, each job's color */
   }
   const pid = s(body.projectId) || (projects.length === 1 ? s(projects[0].id) : '');
   const p = projects.find(function(x){ return s(x.id) === pid; });
@@ -2346,7 +2346,8 @@ async function staffAction(action, body, who){
       /* owner 11/11: "when accounts are created I want to approve them from admin approvals" — every sub who signed up on the bid site
          (Request Access, or from the sub portal) and is not approved or denied yet */
       .filter(function(u){ return u.role === 'sub' && u.bidsRevoked !== true && (u.approved !== true || vetDue(u)) && !SVF().svUnconfirmed(u); })   /* SIGNUPVERIFY: no card before the e-mail is confirmed */   /* SUBSIGNUP: + joined from an invite, not checked yet */
-      .map(function(u){ return { id: s(u.id), company: s(u.company), name: s(u.name), email: low(u.email), crmSubId: s(u.crmSubId), at: s(u.bidsRequestedAt || u.createdAt), phone: s(u.phone), trades: (Array.isArray(u.trades) ? u.trades : []).map(s).filter(Boolean).slice(0, 6) /* SUBSIGNUP: arr() keeps objects only — the trades (text) were always dropped */, selfSignup: u.bidsRequested !== true, claimed: u.papersClaimed || null, city: s(u.businessCity), state: s(u.businessState), area: s(u.serviceArea), crew: u.numEmployees || null, vet: u.approved === true, invited: !!s(u.invitedJobId) }; }); } catch (e) {}
+      .map(function(u){ return { id: s(u.id), company: s(u.company), name: s(u.name), email: low(u.email), crmSubId: s(u.crmSubId), at: s(u.bidsRequestedAt || u.createdAt), phone: s(u.phone), trades: (Array.isArray(u.trades) ? u.trades : []).map(s).filter(Boolean).slice(0, 6) /* SUBSIGNUP: arr() keeps objects only — the trades (text) were always dropped */, selfSignup: u.bidsRequested !== true, claimed: u.papersClaimed || null, city: s(u.businessCity), state: s(u.businessState), area: s(u.serviceArea), crew: u.numEmployees || null, vet: u.approved === true, invited: !!s(u.invitedJobId),
+        finishMissing: (function(){ const m = []; if (!s(u.description)) m.push('description'); if (!require('./_lib/trades.js').hasArea(u)) m.push('serviceArea'); return m; })() /* patch SUBTRADES: the approval card's "Will be asked to finish" line */ }; }); } catch (e) {}
     try { bidsReq = await withPapers(bidsReq); } catch (e) {}   /* patch SIGNUPPAPERS: 📎 Papers + ⚡ Ready for quick approval */
     return { ok: true, events: events, unread: unread, links: links, waiting: waiting, bids: bidsReq, codes: relays, text: textReady(), admin: isAdmin(who), me: me, at: new Date().toISOString() };
   }
@@ -2496,7 +2497,7 @@ async function staffAction(action, body, who){
     if (body.approve !== false && SVF().svUnconfirmed(r.data)) throw Fail(409, 'This sign-up has not confirmed its e-mail yet — it can be approved once they tap the link (🔐 Sub portal accounts → Resend).');   /* SIGNUPVERIFY */
     const ok = body.approve !== false, now = new Date().toISOString();
     const already = (r.data || {}).approved === true && (r.data || {}).bidsRevoked !== true;   /* SUBSIGNUP: joined from an invite — already in; this is GrayCo's check */
-    const prof = Object.assign({}, r.data, ok ? { approved: true, bidsRevoked: false, bidsApprovedAt: now, bidsApprovedBy: me, vetPending: false, vettedAt: now, vettedBy: me } : { approved: false, bidsRevoked: true, bidsRevokedAt: now, bidsRevokedBy: me, vetPending: false });
+    const prof = Object.assign({}, r.data, ok ? { approved: true, bidsRevoked: false, bidsApprovedAt: now, bidsApprovedBy: me, vetPending: false, vettedAt: now, vettedBy: me, mustFinish: (r.data || {}).mustFinish === true || !already, mustFinishAt: (r.data || {}).mustFinishAt || now } : { approved: false, bidsRevoked: true, bidsRevokedAt: now, bidsRevokedBy: me, vetPending: false });
     await dbPost('sp_rows?on_conflict=key', [{ key: r.key, collection: 'users', id: r.id, user_id: r.id, email: low(prof.email), data: prof, updated_at: now, updated_by: who.email }], 'resolution=merge-duplicates,return=minimal');
     if (ok) {   /* patch BPFAST: the papers copy and the approval e-mail run side by side (the Approve click waited for both, one after the other) */
       const L = MAIL[lang(prof.lang)];

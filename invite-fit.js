@@ -88,9 +88,13 @@ function keysOf(list){ const out = new Set(); (Array.isArray(list) ? list : [lis
 function tradeHit(subTrades, jobTrades){
   const j = keysOf(jobTrades); if (!j.size) return false;
   const m = keysOf(subTrades); for (const k of m) if (j.has(k)) return true;
+  /* patch SUBTRADES: or the same master trade (/trades-core.js: "Atlas" / "GAF and OC Roofing" = Shingle roofing) — only adds matches */
+  try { const TC = (root && root._gcTrades) || (typeof require === 'function' ? require('./trades-core.js') : null); if (TC && TC.same(subTrades, jobTrades, root && root._gcTradesVocab)) return true; } catch (e) {}
   return false;
 }
-const API = { blocked, WHY, tradeKeys, keysOf, tradeHit };
+/* patch SUBTRADES: where the job is vs the sub's service area → 'in' | 'out' | 'unknown' (rank / flag only — never excludes anyone) */
+function areaFit(job, profile){ try { const TC = (root && root._gcTrades) || (typeof require === 'function' ? require('./trades-core.js') : null); return TC ? TC.areaFit(job, profile, root && root._gcTradesVocab) : 'unknown'; } catch (e) { return 'unknown'; } }
+const API = { blocked, WHY, tradeKeys, keysOf, tradeHit, areaFit };
 if (typeof module !== 'undefined' && module.exports) module.exports = API;
 if (root) root._gcInviteFit = API;
 })(typeof window !== 'undefined' ? window : null);

@@ -191,7 +191,7 @@ T.sp_rows = T.sp_rows.filter(r => r.job_id !== 'JL' && r.job_id !== 'JO' && !/^b
 
 /* ═════ B. codes by GrayCo text ═════ */
 console.log('\nB. CODES BY GRAYCO TEXT');
-const signup = (email, phone, extra) => anon(Object.assign({ action: 'register', email, password: 'Good-Pass-123', force: true, profile: { name: 'Demo Person', company: 'Demo Co ' + email.split('@')[0], phone, trades: ['Paint'] } }, extra || {}));
+const signup = (email, phone, extra) => anon(Object.assign({ action: 'register', email, password: 'Good-Pass-123', force: true, profile: { description: 'We do this trade on commercial and multifamily jobs around Memphis, crew of six.', serviceArea: 'Shelby County', name: 'Demo Person', company: 'Demo Co ' + email.split('@')[0], phone, trades: ['Paint'] } }, extra || {}));
 const pf = e => (T.sp_rows.find(r => r.collection === 'users' && r.email === e) || {}).data;
 const smsTo = p => SMS.filter(x => x.To === '+1' + p);
 const codeIn = x => ((/\b(\d{6})\b/.exec(x && x.Body || '') || [])[1]);
