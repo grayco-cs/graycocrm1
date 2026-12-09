@@ -293,6 +293,19 @@ exports.handler = async function(event){
       if (m === 'POST') { const r = await SP.send(b, me); return J(r.ok ? 200 : (r.code || 400), r, C); }
       return J(405, { ok: false, error: 'Method not allowed.' }, C);
     }
+    /* patch NOTIFYROUTE (owner 12/9): ⚙ Settings → 🔔 Who gets alerts — each staff alert kind → ONE target by role (_lib/route.js).
+       GET → the table (kinds, the target now, the options, the big-money amount, who reads which mailbox — by role, never an address);
+       POST { targets: { kind: target }, bigMoney, readers } → saved (service-only kv "gc_notify_routing"). Owners / admins only. */
+    if (qs.notifyroute) {
+      if (!who.admin) return J(403, { ok: false, error: 'Only an Owner or an admin can change who gets alerts.' }, C);
+      const R = require('./_lib/route.js'); let own = []; try { own = await require('./_lib/smsalert.js').loadOwners(); } catch (e) { own = []; }
+      if (m === 'POST') {
+        let b = {}; try { b = JSON.parse(event.body || '{}') || {}; } catch (e) { return J(400, { ok: false, error: 'Not JSON.' }, C); }
+        const set = await R.save(b, who.email);
+        return J(200, Object.assign({ ok: true, saved: true }, R.view(set, own)), C);
+      }
+      return J(200, Object.assign({ ok: true }, R.view(await R.settings(true), own)), C);
+    }
     /* OWNERROLE: Admin → Team roles → Owner 1 / Owner 2 (admins; the server kv "gc_owner_roles", by user id) */
     if (qs.owners) {
       if (!who.admin) return J(403, { ok: false, error: 'Only an admin can set Owner 1 / Owner 2.' }, C);

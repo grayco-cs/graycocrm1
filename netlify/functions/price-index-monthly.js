@@ -301,6 +301,7 @@ async function run(opts){
     /* OWNWEEK (owner 12/9: "routine e-mails: no e-mail to Owners … summarized in the Friday update"): the admins without the Owner tier */
     let to = adminEmails(data.users);
     try { to = (await require('./_lib/ownweek.js').routine('priceindex', to, { title: out.held.length + ' material price change' + (out.held.length === 1 ? '' : 's') + ' held for review', lines: out.held.slice(0, 6).map(function(h){ return h.label + ' ' + pct(h.factor); }) })).to; } catch (e) {}
+    try { to = (await require('./_lib/route.js').routeNow('report_price_index', {})).to; } catch (e) {}   /* patch NOTIFYROUTE (decision 3): a report → Owner 1 only */
     out.mail = to.length ? await sendMail(out.held, to, site) : { sent: 0, why: 'the Owners have it in the Friday update' };
     if (state.last) state.last.mail = out.mail.sent ? 'sent' : out.mail.why;
   }

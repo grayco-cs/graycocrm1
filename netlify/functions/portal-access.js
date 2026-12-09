@@ -1994,8 +1994,11 @@ async function bidsAccept(sub, body){
   }
   await dbPost('sp_rows?on_conflict=key', [{ key: 'users/' + profile.id, collection: 'users', id: profile.id, user_id: profile.id, email: email, data: profile, updated_at: now, updated_by: 'portal' }],
     'resolution=merge-duplicates,return=minimal');
-  await sendMail(await ownerEmails(), 'Bid site request — ' + s(sub.company || sub.name),
-    mailHtml('Approve a company for the bid site', s(sub.company || sub.name) + ' (' + s(sub.trade) + ') asked to bid on GrayCo jobs at bids.grayco-cs.com. Approve or deny it in the CRM: Subs tab → Bid site requests, or the 🔨 Sub Portal tab → Pending Subs.', '', { href: 'https://crm.grayco-cs.com/', label: 'Open the CRM' }));
+  /* patch NOTIFYROUTE (owner 12/9, decision 1): a sub asking for the bid site is a sub sign-up → the OFFICE only (the request card stays in
+     the CRM: Subs tab → Bid site requests); one request = one notice (ledger gc_notify_told) */
+  const NR = require('./_lib/route.js');
+  if (await NR.once('signup:' + (s(profile.id) || email))) { const rt = await NR.routeNow('sub_signup', {}); if (rt.to.length) await sendMail(rt.to, 'Bid site request — ' + s(sub.company || sub.name),
+    mailHtml('Approve a company for the bid site', s(sub.company || sub.name) + ' (' + s(sub.trade) + ') asked to bid on GrayCo jobs at bids.grayco-cs.com. Approve or deny it in the CRM: Subs tab → Bid site requests, or the 🔨 Sub Portal tab → Pending Subs.', '', { href: 'https://crm.grayco-cs.com/', label: 'Open the CRM' })); }
   return { ok: true, state: 'waiting' };
 }
 

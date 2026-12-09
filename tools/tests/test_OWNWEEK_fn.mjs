@@ -282,10 +282,11 @@ const NAVY = /#0f1d2f|#241968|#1b1640|navy/i;
   OW._D.crm = async () => ({}); OW._D.kvRead = async () => ({}); OW._D.tax = async () => null; OW._D.holds = async () => [];
   OW._D.mail = async (to, subj, html) => { SENT.mail.push({ to, subj, html }); return { ok: true }; }; OW._D.push = async (to, p) => { SENT.push.push({ to, p }); return { sent: to.length }; };
   OW._D.text = async o => { SENT.text.push(o); return { sent: 2 }; };
+  OW._D.owners = async () => [{ slot: 1, email: EM.o1 }, { slot: 2, email: EM.o2 }]; OW._D.routing = async () => null;   /* NOTIFYROUTE: by role slot */
   let fr = await OW.run({ now: FRI - 864e5 });
   ok(/not Friday/.test(fr.skipped) && !SENT.mail.length, 'Thursday → nothing', fr);
   fr = await OW.run({ now: FRI });
-  ok(SENT.mail.length === 1 && SENT.mail[0].to.join() === [EM.o1, EM.o2].join() && SENT.push.length === 1 && SENT.text.length === 1 && SENT.text[0].ownerOk && /Your Friday update is ready/.test(SENT.text[0].text), 'Friday → one e-mail + one push + one text to Owner 1 / Owner 2', { fr, SENT: { m: SENT.mail.length, p: SENT.push.length, t: SENT.text.length } });
+  ok(SENT.mail.length === 1 && SENT.mail[0].to.join() === EM.o1 && SENT.push.length === 1 && SENT.text.length === 1 && SENT.text[0].ownerOk && SENT.text[0].only.join() === EM.o1 && /Your Friday update is ready/.test(SENT.text[0].text), 'Friday → one e-mail + one push + one text to Owner 1 only (NOTIFYROUTE: a report → Owner 1; Owner 2 reads the Home card)', { fr, SENT: { m: SENT.mail.length, p: SENT.push.length, t: SENT.text.length } });
   ok((await OW.latest()) && (await OW.latest()).ymd === '2026-12-11', 'the latest is kept for the Home card', await OW.latest());
   fr = await OW.run({ now: FRI + 3600e3 });
   ok(SENT.mail.length === 1 && /already/.test(fr.skipped), 'a second run that Friday sends nothing', fr);

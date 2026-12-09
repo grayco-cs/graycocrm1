@@ -195,7 +195,7 @@ ok('C16 the estimator sees the list with "ask" only (no add / change / test)', a
 const nT = TODOS.length;
 let rq = await call('est', 'POST', {}, { op: 'room.request', id: 'LI-acme1', siteName: 'Acme Repro', url: 'https://bid.acme-repro.test/p/77' });
 const rqT = TODOS.slice(nT).find(x => x.ppKind === 'request');
-ok('C17 the estimator asks → a To-Do "📐 Add plan room Acme Repro for Acme Clinic Reroof" for the office and the Owners', rq.code === 200 && rqT && /Add plan room Acme Repro for Acme Clinic Reroof/.test(rqT.label) && rqT.assignees.includes('office1@grayco-cs.com') && rqT.assignees.includes('owner1@grayco-cs.com') && !rqT.assignees.includes('est1@grayco-cs.com'), rqT);
+ok('C17 the estimator asks → a To-Do "📐 Add plan room Acme Repro for Acme Clinic Reroof" for the office (NOTIFYROUTE: not the Owners)', rq.code === 200 && rqT && /Add plan room Acme Repro for Acme Clinic Reroof/.test(rqT.label) && rqT.assignees.includes('office1@grayco-cs.com') && !rqT.assignees.includes('owner1@grayco-cs.com') && !rqT.assignees.includes('est1@grayco-cs.com'), rqT);
 let rq2 = await call('est', 'POST', {}, { op: 'room.request', id: 'LI-acme1', siteName: 'Acme Repro', url: 'https://bid.acme-repro.test/p/77' });
 ok('C18 asking again is the same To-Do (no duplicate)', rq2.j.dup === true && TODOS.filter(x => x.ppKind === 'request').length === 1);
 const lg0 = await call('owner', 'GET', { id: 'LI-acme1' });
@@ -215,7 +215,7 @@ ok('C21 a sign-in page that is not https on a public host is refused', bad.code 
   const toEst2 = pin.find(p => p.tags.includes('est2@grayco-cs.com'));
   ok('D3 "📐 Plans in for Acme Clinic Reroof — 1 sheet, 0 specs" to its estimator only (not the other estimator)', toEst2 && /📐 Plans in for Acme Clinic Reroof — 1 sheet, 0 specs/.test(toEst2.text) && toEst2.tags.length === 1, pin.map(p => [p.text, p.tags]));
   const unas = pin.find(p => /Acme Library/.test(p.text));
-  ok('D4 the unassigned lead (Acme Library) → the Owners + the office', unas && unas.tags.includes('owner1@grayco-cs.com') && unas.tags.includes('office1@grayco-cs.com') && !unas.tags.some(e => /^est/.test(e)), unas && unas.tags);
+  ok('D4 the unassigned lead (Acme Library) → the office (NOTIFYROUTE: not the Owners)', unas && !unas.tags.includes('owner1@grayco-cs.com') && unas.tags.includes('office1@grayco-cs.com') && !unas.tags.some(e => /^est/.test(e)), unas && unas.tags);
   ok('D5 the push + text went through the job-message rules (a weekday morning: sent, not held)', PUSH.some(p => p.emails.includes('est2@grayco-cs.com') && !p.held) && TEXT.some(t => t.only.includes('est2@grayco-cs.com') && !t.held && !t.emergency), [PUSH.slice(-2), TEXT.slice(-2)]);
   ok('D6 the sign-in carried the password to the plan room\'s own sign-in form only', CALLS.slice(nC).filter(c => c.body.includes(encodeURIComponent(PASS))).every(c => /\/login$/.test(c.u) && c.m === 'POST'));
 }
@@ -245,7 +245,7 @@ ok('C21 a sign-in page that is not https on a public host is refused', bad.code 
   await BI._test.planPickRun(['LI-acme1', 'LI-acme2'], { by: 'test', budgetMs: 60000 });
   await BI._test.planPickRun(['LI-acme2'], { by: 'test', budgetMs: 60000 });
   const sp = POSTS.slice(n2).filter(p => p.pp.kind === 'site');
-  ok('E6 sign-in refused on two leads of one plan room → ONE alert to the Owners that day, with a To-Do', sp.length === 1 && JSON.stringify(sp[0].tags) === '["owner1@grayco-cs.com"]' && /did not accept/.test(sp[0].text) && TODOS.slice(td2).filter(t => t.ppKind === 'site').length === 1, sp.map(p => [p.text, p.tags]));
+  ok('E6 sign-in refused on two leads of one plan room → ONE alert to the office that day (NOTIFYROUTE), with a To-Do', sp.length === 1 && JSON.stringify(sp[0].tags) === '["office1@grayco-cs.com"]' && /did not accept/.test(sp[0].text) && TODOS.slice(td2).filter(t => t.ppKind === 'site').length === 1, sp.map(p => [p.text, p.tags]));
   ok('E7 … and the message names no value', !leaks(JSON.stringify(POSTS) + JSON.stringify(TODOS) + JSON.stringify(TEXT) + JSON.stringify(PUSH)).length);
   CLOCK = Date.parse('2026-12-10T16:00:00Z');
   await BI._test.planPickRun(['LI-acme2'], { by: 'test', budgetMs: 60000 });
@@ -264,7 +264,7 @@ ok('C21 a sign-in page that is not https on a public host is refused', bad.code 
   ok('E10 an unsure plan e-mail → "📐 Which lead are these plans for?" to the office and the estimators (not PMs / field)', q && ['office1@grayco-cs.com', 'est1@grayco-cs.com', 'est2@grayco-cs.com'].every(e => q.tags.includes(e)) && !q.tags.some(e => /^(pm|field|owner)/.test(e)), q && q.tags);
   /* recipients, pure */
   const P = { users: USERS, owners: ['owner1@grayco-cs.com'] };
-  ok('E11 a held bid (Suggested — waiting) → the Owners + the office, not the suggested estimator', JSON.stringify(PA.recipients({ kind: 'plans', item: { id: 'x', estimatorEmail: 'est1@grayco-cs.com', hold: { state: 'held' } } }, P).sort()) === JSON.stringify(['office1@grayco-cs.com', 'owner1@grayco-cs.com']));
+  ok('E11 a held bid (Suggested — waiting) → the office (NOTIFYROUTE: not the Owners), not the suggested estimator', JSON.stringify(PA.recipients({ kind: 'plans', item: { id: 'x', estimatorEmail: 'est1@grayco-cs.com', hold: { state: 'held' } } }, P).sort()) === JSON.stringify(['office1@grayco-cs.com']));
   ok('E12 the estimator who checked for plans himself is not told of his own pull', (await PA.notify({ kind: 'plans', item: { id: 'LI-self', title: 'Self', estimatorEmail: 'est1@grayco-cs.com' }, files: [{ hash: 'zz' }], sheets: 1, specs: 0 }, { email: 'est1@grayco-cs.com' })).to.length === 0);
 }
 
@@ -389,7 +389,7 @@ ok('C21 a sign-in page that is not https on a public host is refused', bad.code 
   const d1 = arr(est.drafts).find(d => d.id === 'LI-rdy1');
   const rdyPosts = () => POSTS.filter(p => p.pp.kind === 'ready' && /Northgate/.test(p.text));
   ok('P1 plans in → ONE draft on ✅ Approvals: "📢 Ready to post: Northgate Clinic Reroof — 2 plans, 1 spec" (the bid form is not in it), prefilled (our due, subs one business day before, plan-room link)', d1 && d1.title === '📢 Ready to post: Northgate Clinic Reroof — 2 plans, 1 spec' && !d1.files.some(f => /Bid Form/.test(f.name)) && d1.body.ourDue === '2026-12-28' && d1.body.due === '2026-12-25' && d1.body.links[0].url === 'https://www.mrplanroom.com/projects/30020/details/p-30020' && d1.canPost, d1);
-  ok('P2 … told once the normal way: to the Owners and the bid’s estimator', rdyPosts().length === 1 && JSON.stringify(rdyPosts()[0].tags.slice().sort()) === JSON.stringify(['est1@grayco-cs.com', 'owner1@grayco-cs.com']), rdyPosts().map(p => [p.text, p.tags]));
+  ok('P2 … told once the normal way: to the bid’s estimator (NOTIFYROUTE: the Owners see it in ✅ Approvals)', rdyPosts().length === 1 && JSON.stringify(rdyPosts()[0].tags.slice().sort()) === JSON.stringify(['est1@grayco-cs.com']), rdyPosts().map(p => [p.text, p.tags]));
   PFILES[30020].add = [1];
   await BI._test.planPickRun(['LI-rdy1'], { by: 'test', budgetMs: 60000 });
   est = await readyAs('est');

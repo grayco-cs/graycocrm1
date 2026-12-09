@@ -85,8 +85,9 @@ function custTicket(t){
 async function notifyPm(t, p, pmU){
   const key = s(process.env.RESEND_API_KEY); if (!key) return false;
   const to = [pmU && pmU.email].filter(function(x){ return /@/.test(s(x)); });
-  const admins = (await require('./_lib/owners.js').emails()).map(low).filter(Boolean);   /* NONAMES: by role */
-  const list = to.length ? to : admins;
+  /* patch NOTIFYROUTE (owner 12/9, decision 2): the job's PM; no PM → the office (_lib/route.js 'warranty') — never the Owners */
+  const list = (await require('./_lib/route.js').routeNow('warranty', { job: to })).to;
+  if (!list.length) return false;
   const subj = require('./_lib/mailtag.js').tag(C.withJob('🛠 Warranty: ' + clip(t.text, 70), p), list, 'area:Warranty');
   const site = (process.env.CRM_URL || 'https://crm.grayco-cs.com').replace(/\/$/, '');
   const html = '<div style="font:14px Arial;color:#1b1640;max-width:600px"><div style="background:#241968;color:#fff;padding:14px 18px;font-weight:700">GrayCo — a customer reported an issue</div><div style="padding:8px 18px">' +

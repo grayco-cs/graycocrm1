@@ -10,12 +10,12 @@
      · a To-Do (✅ the office's To-Do list, gc_office_tasks) where somebody has to DO something (a plan room refused us, an e-mail
        that needs its lead picked, an estimator asking for a plan room).
    Who (by role, never a name; the bid's own people only — MYSCOPE: an estimator hears about HIS bids, nothing company-wide):
-     plans    "📐 Plans in for <lead> — N sheets, M specs"   → the bid's estimator; nobody assigned / held → the Owners + the office
-     addendum "📐 Addendum N for <lead>"                      → the bid's estimator + its PM; nobody assigned / held → Owners + office
-     site     sign-in refused / captcha / two-step code / plan holders only / no login for a lead from that site → the Owners, ONE
-              per plan room per day (not per lead), with a To-Do
+     plans    "📐 Plans in for <lead> — N sheets, M specs"   → the bid's estimator; nobody assigned / held → the office (NOTIFYROUTE)
+     addendum "📐 Addendum N for <lead>"                      → the bid's estimator + its PM; nobody assigned / held → the office
+     site     sign-in refused / captcha / two-step code / plan holders only / no login for a lead from that site → the office
+              (NOTIFYROUTE 'planroom'), ONE per plan room per day (not per lead), with a To-Do
      question "📐 Which lead are these plans for?"           → the office + the estimators (the To-Do bid-inbox already makes)
-     request  "📐 Add plan room <site> for <lead>"            → the office + the Owners, a To-Do (an estimator asked)
+     request  "📐 Add plan room <site> for <lead>"            → the office (NOTIFYROUTE 'planroom'), a To-Do (an estimator asked)
    One alert per event: the event's key is claimed in gc_lead_inbox_kv "gc_planpick_alerts" before anything is sent; the post and the
    ping carry an id made from that key, so a retry never posts or pings twice.
    Tests: tools/tests/test_PPLOGIN_fn.mjs swaps _D (people, owners, post, todo, ping, state, clock).
@@ -41,7 +41,8 @@ function centralDay(ms){ try { return new Intl.DateTimeFormat('en-CA', { timeZon
 const _D = {
   now: () => Date.now(),
   people: async () => arr((await core().kvRead(['users'])).users),
-  owners: async () => require('./owners.js').emails(),
+  owners: async () => { try { return await require('./smsalert.js').loadOwners(); } catch (e) { return []; } },   /* NOTIFYROUTE: the Owner slots */
+  routing: async () => require('./route.js').settings(),
   post: async msg => { const has = l => l.some(m => m && s(m.id) === msg.id); return core().kvListUpdate('gc_job_messages', l => has(l) ? null : { list: l.concat([msg]), check: has }); },
   todo: async task => { const has = l => l.some(t => t && s(t.id) === task.id); return core().kvListUpdate('gc_office_tasks', l => has(l) ? null : { list: l.concat([task]), check: has }); },
   ping: (who, b) => JMN().run(who, b),
@@ -60,14 +61,18 @@ function heldOrUnassigned(item){ const h = obj(item && item.hold); return !staff
 
 /* who an event goes to → [emails] (pure apart from the people / owners lists handed in) */
 function recipients(ev, P){
-  const it = obj(ev.item), users = staff(P.users), owners = uniq((Array.isArray(P.owners) ? P.owners : []).map(x => typeof x === 'string' ? x : s(x && x.email))), office = uniq(users.filter(isOffice).map(u => u.email));
+  /* patch NOTIFYROUTE (owner 12/9, decision 2): a bid's plans / addenda / "ready to post" → the bid's estimator (+ its PM for an addendum);
+     nobody assigned / held → the office (_lib/route.js 'plan_pickup'); a plan room login / a new plan room → the office ('planroom').
+     Never the Owners as such (they see it in the CRM). P.route = the saved routing (route.js clean()), P.owners = the Owner slots. */
+  const it = obj(ev.item), users = staff(P.users), office = uniq(users.filter(isOffice).map(u => u.email));
   const est = low(it.estimatorEmail), pm = low(it.pmEmail), known = e => users.some(u => low(u.email) === e);
-  if (ev.kind === 'plans') return heldOrUnassigned(it) ? uniq(owners.concat(office)) : uniq([est].filter(known));
-  if (ev.kind === 'addendum') { if (heldOrUnassigned(it)) return uniq(owners.concat(office).concat(staffEmail(pm) && known(pm) ? [pm] : [])); return uniq([est, pm].filter(known)); }
-  if (ev.kind === 'site') return owners;
+  const R = require('./route.js'), ctx = { settings: P.route || null, owners: arr(P.owners).map(x => typeof x === 'string' ? null : x).filter(Boolean), office: office.length ? office : [R.OFFICE_BOX], center: P.center || null };
+  const job = l => uniq(R.route('plan_pickup', Object.assign({ job: l }, ctx)).to);
+  if (ev.kind === 'plans') return job(heldOrUnassigned(it) ? [] : [est].filter(known));
+  if (ev.kind === 'addendum') return job(heldOrUnassigned(it) ? [] : [est, pm].filter(known));
+  if (ev.kind === 'ready') return job(heldOrUnassigned(it) ? [] : [est].filter(known));
+  if (ev.kind === 'site' || ev.kind === 'request') return uniq(R.route('planroom', ctx).to);
   if (ev.kind === 'question') return uniq(office.concat(users.filter(isEstimator).map(u => u.email)));
-  if (ev.kind === 'request') return uniq(office.concat(owners));
-  if (ev.kind === 'ready') return heldOrUnassigned(it) ? uniq(owners.concat(office)) : uniq(owners.concat([est].filter(known)));   /* 📢 Ready to post: the Owners + the bid's estimator (unassigned / held: the Owners + the office) */
   return [];
 }
 function keyOf(ev, now){
@@ -123,8 +128,9 @@ async function notify(ev, sender){
   let users = [], owners = [];
   try { users = await _D.people(); } catch (e) { users = []; }
   try { owners = await _D.owners(); } catch (e) { owners = []; }
+  let route = null; try { route = await _D.routing(); } catch (e) { route = null; }   /* NOTIFYROUTE */
   const me = low(sender && sender.email);
-  const to = recipients(ev, { users, owners }).filter(e => e !== me);
+  const to = recipients(ev, { users, owners, route }).filter(e => e !== me);
   const out = { sent: false, key, claimed, to };
   if (!to.length) return out;
   const T = textOf(ev), pid = pidOf(ev), mid = 'M_PP_' + hash(key).slice(0, 16), byE = {};

@@ -545,8 +545,8 @@ async function record(event, row, body, J, kind){
   /* patch PMG: the job's PM (and APM) while active; else the Senior PM, the PMs, then the admins — never a fixed person */
   const P = require('./_lib/people.js');
   const rt = (!pmUser && pmName && okEmail(J.p.pmEmail)) ? { to: [{ email: low(J.p.pmEmail) }], why: 'pm' }
-    : P.route({ pm: pmName, job: J.p, users: J.data.users, senior: J.data.gc_senior_pm, admins: require('./_lib/owners.js').emailsNow(J.data.users) });   /* NONAMES: Owner 1 / Owner 2 by role */
-  const pmTo = rt.to.map(function(x){ return x.email; }).filter(okEmail);
+    : P.route({ pm: pmName, job: J.p, users: J.data.users, senior: J.data.gc_senior_pm, admins: [require('./_lib/route.js').OFFICE_BOX] });   /* patch NOTIFYROUTE (owner 12/9, decision 2): nobody on the job → the office, never the Owners */
+  const pmTo = (await require('./_lib/route.js').routeNow('selection', { job: rt.why === 'pm' || rt.why === 'senior' ? rt.to.map(function(x){ return x.email; }).filter(okEmail) : [] })).to;   /* NOTIFYROUTE: the job's PM (Senior PM for an inactive PM); nobody → the office — not every PM, not the Owners */
   const pmEmail = rt.why === 'pm' || rt.why === 'senior' ? (pmTo[0] || '') : '';   /* the customer's replies: the PM / Senior PM, else replies@ */
   const what = items.map(function(x){ return x.title + ': ' + x.label; }).join('; ');
   const jobName = scrubText(J.p.name, words) || 'the job';

@@ -144,6 +144,8 @@ async function send(rep, o){
   /* OWNWEEK (owner 12/9: "routine e-mails: no e-mail to Owners … summarized in the Friday update"): the monthly run e-mails the admins who
      are not Owners (the Executive tier); the Owners get it in the Friday update. "Send now" in ⚙ Admin still sends to whoever pressed it. */
   if (!o.manualTo) { try { to = (await require('./ownweek.js').routine('health', to, { title: m.subject, lines: rep.items.filter(function(x){ return x.status !== 'green'; }).slice(0, 6).map(function(x){ return DOT[x.status] + ' ' + x.label + ': ' + x.text; }).concat(rep.worst === 'green' ? ['🟢 Everything is running.'] : []) })).to; } catch (e) {}
+    /* patch NOTIFYROUTE (owner 12/9, decision 3): a report e-mail → Owner 1 only (by role slot; ⚙ Settings → 🔔 Who gets alerts) */
+    try { to = (await require('./route.js').routeNow('report_health', {})).to; } catch (e) {}
     if (!to.length) return { ok: true, to: [], subject: m.subject, friday: true }; }
   else to = [low(o.manualTo)].filter(okEmail);
   if (!to.length) return { ok: false, error: 'no admin e-mail' };

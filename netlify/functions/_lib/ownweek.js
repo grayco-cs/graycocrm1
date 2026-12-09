@@ -64,6 +64,7 @@ const _D = {
   kvGet: k => SA()._D.kvGet(k),
   kvCas: (k, f) => SA()._D.kvCas(k, f),
   owners: pp => SA().loadOwners(pp),
+  routing: () => require('./route.js').settings(),   /* NOTIFYROUTE */
   crm: () => core().crmData(true),
   kvRead: keys => core().kvRead(keys),
   tax: async today => { try { return await require('./taxalerts.js').load(today, core()); } catch (e) { return null; } },
@@ -294,7 +295,10 @@ async function run(o){
   if (!mine) return Object.assign(out, { skipped: 'already sent today' });
   const g = await gather(now), m = build(g.src, now), h = html(m);
   await _D.kvCas(KEY, v => { const st = obj(v); st.latest = m; st.sentDay = c.ymd; st.hist = arr(st.hist).concat([{ ymd: m.ymd, needN: m.needN, at: m.at }]).slice(-12); return st; }).catch(() => {});
-  const owners = uniq((await _D.owners(g.pp)).map(x => x && x.email)).filter(staffEmail);
+  /* patch NOTIFYROUTE (owner 12/9, decision 3): the Friday update e-mail / push / text → Owner 1 only (by role slot; ⚙ Settings → 🔔 Who gets
+     alerts can change it). Owner 2 reads it on the Home card in the CRM. */
+  const own0 = arr(await _D.owners(g.pp)); let rset = null; try { rset = await _D.routing(); } catch (e) { rset = null; }
+  const owners = own0.length ? uniq(require('./route.js').route('report_owner_weekly', { settings: rset, owners: own0 }).to).filter(staffEmail) : [];
   out.to = owners; out.needN = m.needN;
   if (!owners.length) return Object.assign(out, { skipped: 'no Owner set' });
   const subject = '📅 Friday update — ' + md(m.from) + ' to ' + md(m.to) + (m.needN ? ' · ' + m.needN + ' need' + (m.needN === 1 ? 's' : '') + ' you' : '');
