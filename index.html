@@ -148843,8 +148843,10 @@ function hub(pid, back){
     });
     h += '<div class="gcsub-cta"><button type="button" class="gcsub-btn" data-act="add-sub">➕ Add a sub to this job</button><button type="button" class="gcsub-btn" data-act="site">📍 Site notes (gate, parking, hours…)</button>' + (window._gcScopeFiles ? '<button type="button" class="gcsub-btn" data-act="scope-files">📎 Add scope files' + (window._gcScopeFiles.docs(pid).length ? ' (' + window._gcScopeFiles.docs(pid).length + ' on the job)' : '') + '</button>' : '') + '</div>';
     /*HUBBIDS*/ var bj = bidJob(); if (bj) h += '<section class="gcsub-card"><div class="gcsub-row2"><b>🏗 Sub bids — ' + esc(bj.title || '') + '</b><span class="gcsub-muted">' + esc(bj.visibility === 'public' ? 'Public' : 'Private') + ' · ' + (bj.invited || 0) + ' invited · ' + (bj.bids || 0) + ' bid' + (bj.bids === 1 ? '' : 's') + '</span></div><div class="gcsub-cta"><button type="button" class="gcsub-btn g" data-act="bid-invite" data-id="' + esc(bj.id) + '">🏗 Invite subs to bid</button><button type="button" class="gcsub-btn" data-act="bid-see" data-id="' + esc(bj.id) + '">See bids (' + (bj.bids || 0) + ') · award</button></div></section>';
-    sh.body.innerHTML = h;
+    if (h === lastH && sh.body.firstChild) return;   /*PORTLAG*/ /* nothing changed: keep the sheet (and what other patches added to it) */
+    lastH = h; sh.body.innerHTML = h;
   }
+  var lastH = null;
   function bidJob(){ try {
     var S = window._gcSys && window._gcSys.bp; if (!S) return null; var L = S.jobs() || [];
     var norm = function(v){ return String(v || '').toLowerCase().replace(/[^a-z0-9]/g, ''); }, nm = norm(p.name);
@@ -149596,13 +149598,25 @@ function saveCustomer(id, change){
   else { try { if (W.idbSet) W.idbSet('customers', list); } catch (e) {} try { if (W._supaUpsert) ST(function(){ W._supaUpsert('customers', list); }, 300); } catch (e) {} }
   return out;
 }
-function customerFor(p){
+/*PORTLAG*/ /* the customer list indexed once (by id: the first row; by normName of name / company: the rows in list order) */
+function custIndex(cs){
+  var ix = { cs: cs, id: Object.create(null), nm: Object.create(null) };
+  cs.forEach(function(c, i){
+    if (!c) return; var k = String(c.id); if (!(k in ix.id)) ix.id[k] = i;
+    var a = normName(c.name); (ix.nm[a] = ix.nm[a] || []).push(i);
+    if (c.company) { var b = normName(c.company); if (b !== a) (ix.nm[b] = ix.nm[b] || []).push(i); }
+  });
+  return ix;
+}
+function customerFor(p, ix){
   if (!p) return null;
-  var cs = customers();
-  if (p.customerId) { var c0 = cs.filter(function(c){ return c && String(c.id) === String(p.customerId); })[0]; if (c0) return c0; }
+  var cs = ix ? ix.cs : customers();
+  if (p.customerId) { var c0 = ix ? (String(p.customerId) in ix.id ? cs[ix.id[String(p.customerId)]] : null) : cs.filter(function(c){ return c && String(c.id) === String(p.customerId); })[0]; if (c0) return c0; }
   var keys = [normName(p.client), normName(p.company), normName(p.customer)].filter(function(k){ return k.length >= 3; });
   if (!keys.length) return null;
-  var hits = cs.filter(function(c){ return c && (keys.indexOf(normName(c.name)) >= 0 || (c.company && keys.indexOf(normName(c.company)) >= 0)); });
+  var hits;
+  if (ix) { var at = {}, il = []; keys.forEach(function(k){ (ix.nm[k] || []).forEach(function(i){ if (!at[i]) { at[i] = 1; il.push(i); } }); }); il.sort(function(a, b){ return a - b; }); hits = il.map(function(i){ return cs[i]; }); }
+  else hits = cs.filter(function(c){ return c && (keys.indexOf(normName(c.name)) >= 0 || (c.company && keys.indexOf(normName(c.company)) >= 0)); });
   return hits.length === 1 ? hits[0] : (hits.filter(function(c){ return c.email || c.phone; })[0] || hits[0] || null);
 }
 
@@ -149902,7 +149916,8 @@ function csync1p(){
   var seen = jget(CS, null), first = !seen; seen = seen || {};
   var byId = {}; cs.forEach(function(c){ if (c && c.id) byId[c.id] = c; });
   var jobsFor = {};
-  ps.forEach(function(p){ if (!openJob(p)) return; var c = customerFor(p); if (c) (jobsFor[c.id] = jobsFor[c.id] || []).push(p); });
+  var cix = custIndex(cs);   /*PORTLAG*/
+  ps.forEach(function(p){ if (!openJob(p)) return; var c = customerFor(p, cix); if (c) (jobsFor[c.id] = jobsFor[c.id] || []).push(p); });
   Object.keys(byId).forEach(function(cid){
     var c = byId[cid], was = seen[cid] || {}, now = { phone: s(c.phone), email: s(c.email) };
     var custAdd = {};
@@ -287821,10 +287836,11 @@ function ymd(d){ return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice
 function plus(day, n){ var m = /^(\d{4})-(\d\d)-(\d\d)/.exec(s(day)); var d = m ? new Date(+m[1], +m[2] - 1, +m[3], 12) : new Date(); d.setDate(d.getDate() + n); return ymd(d); }
 function stampInvoices(){
   if (typeof W._setInvoices !== 'function') return 0;
-  var ch = {};
+  var ch = {}, PX = null;   /*PORTLAG*/ /* the jobs indexed once per pass (the first job with the id, as proj()) */
   arr(C().invoices).forEach(function(iv){
     if (!iv || iv.termsStamp || iv.dueBy || low(iv.type) !== 'client' || /paid|void/i.test(s(iv.status))) return;
-    var p = proj(iv.pid); if (!p || p.payTermsDays == null || !s(p.payTermsAt)) return;
+    if (!PX) { PX = Object.create(null); arr(C().projects).forEach(function(q){ if (q) { var k = s(q.id); if (!(k in PX)) PX[k] = q; } }); }
+    var pk = s(iv.pid), p = pk && pk in PX ? PX[pk] : null; if (!p || p.payTermsDays == null || !s(p.payTermsAt)) return;
     var day = s(iv.date || iv.recvDate || iv.invDate || iv.createdAt).slice(0, 10); if (!day || day < s(p.payTermsAt).slice(0, 10)) return;
     var n = Math.max(0, Math.round(num(p.payTermsDays)));
     ch[iv.id] = { due: plus(day, n), dueDate: plus(day, n), payTerms: s(p.payTerms), payTermsLabel: s(p.payTermsLabel), termsStamp: 'job:' + s(p.payTerms) };
@@ -288117,8 +288133,9 @@ function placeStop(){
       else { var a = D.querySelector('main .gc-jobhead') || D.querySelector('.gc-jobhead'); if (a && a.parentNode && a.nextSibling !== h) a.parentNode.insertBefore(h, a.nextSibling); }
     }
     /* the lists (Projects, Field): a tag on each STOPPED job's row (only once an admin pressed Stop work) */
-    arr(C().projects).forEach(function(q){ if (!q) return; var on = stopped(q);
-      Array.prototype.forEach.call(D.querySelectorAll('[data-pid="' + String(q.id).replace(/"/g, '') + '"]'), function(r){ var tg = r.querySelector('.gcsw-tag'); if (on && !tg) { tg = D.createElement('span'); tg.className = 'gcsw-tag'; tg.textContent = '⛔ Stop work'; tg.title = q.stopWork.draw + ' unpaid (due ' + q.stopWork.due + ')'; (r.querySelector('td,div,span') || r).appendChild(tg); } else if (!on && tg) tg.remove(); }); });
+    var RW = Object.create(null); Array.prototype.forEach.call(D.querySelectorAll('[data-pid]'), function(r){ var k = r.getAttribute('data-pid'); (RW[k] = RW[k] || []).push(r); });   /*PORTLAG*/ /* one scan of the page, grouped by job */
+    arr(C().projects).forEach(function(q){ if (!q) return; var on = stopped(q), qk = String(q.id).replace(/"/g, '');
+      (qk in RW ? RW[qk] : []).forEach(function(r){ var tg = r.querySelector('.gcsw-tag'); if (on && !tg) { tg = D.createElement('span'); tg.className = 'gcsw-tag'; tg.textContent = '⛔ Stop work'; tg.title = q.stopWork.draw + ' unpaid (due ' + q.stopWork.due + ')'; (r.querySelector('td,div,span') || r).appendChild(tg); } else if (!on && tg) tg.remove(); }); });
   } catch (x) { warn(x); }
 }
 function swAct(pid, act, why){
