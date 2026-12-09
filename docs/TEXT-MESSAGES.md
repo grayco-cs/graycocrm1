@@ -32,7 +32,7 @@ The owner asked (10/23): "Can customers text the number for advice? Texts go to 
    | 📝 Free estimate | asks for the address and a good time (a lead for a new number) |
    | 🏠 What we do | restoration first, roofing, remodel, commercial |
    | 🕘 Hours | Mon–Fri 8–5, emergencies 24/7 |
-   | 📍 Address | the office address (5792 Ferguson Rd, Bartlett, TN 38134, from ⚙ Admin → 🏢 Company address) |
+   | 📍 Address | the office address of the day (4007 Broadway Rd, Bartlett, TN 38135 until the move day, then 5792 Ferguson Rd, Bartlett, TN 38134; ⚙ Admin → 🏢 Company address) |
 
    If nothing fits: "Someone from GrayCo will text you back shortly", at most once every 12 hours per number.
    - With `ANTHROPIC_API_KEY` set, a small Claude model may **pick** the closest approved answer. It never writes its own words.
