@@ -327,10 +327,13 @@ function paintJob(){
   var g = grid(), el = D.getElementById('gc-ownrules-job');
   if (!g || !JOB.pid || vas()) { if (el && !g) el.remove(); return; }
   var p = proj(JOB.pid); if (!p) return;
-  if (!el || el.previousElementSibling !== g) {
+  /* JOBTOP3: this desk card goes into Job tools (#gc-job-widgets), never between the summary strip and the tab bar */
+  var back = null; Array.prototype.forEach.call(D.querySelectorAll('main button'), function(b){ if (!back && /^\s*←\s*All Projects\s*$/.test(b.textContent || '')) back = b; }); var jbox = back && typeof W._gcJobBox === 'function' ? W._gcJobBox(back) : null;
+  if (jbox && el && el.parentNode !== jbox) jbox.appendChild(el);
+  if (!el || (jbox ? el.parentNode !== jbox : el.previousElementSibling !== g)) {
     if (el) el.remove(); css();
     el = D.createElement('div'); el.id = 'gc-ownrules-job'; el.setAttribute('data-gc-keep', '1'); el.setAttribute('role', 'region'); el.setAttribute('aria-label', 'Margin and costs to confirm');
-    g.parentNode.insertBefore(el, g.nextSibling); el.addEventListener('click', onClick); JOB.sig = '';
+    if (jbox) jbox.appendChild(el); else g.parentNode.insertBefore(el, g.nextSibling); el.addEventListener('click', onClick); JOB.sig = '';
   }
   if (el.contains(D.activeElement) && D.activeElement && /INPUT/.test(D.activeElement.tagName)) return;   /* never under a person's typing */
   var h = cardHtml(p), k = s(p.id) + '|' + h;
