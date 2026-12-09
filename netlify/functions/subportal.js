@@ -1331,6 +1331,8 @@ async function saveKeyed(who, key, value, ctx){
     const old = await getRow('subdocs', parts[1]);
     value = arr(value).filter(function(d){ return d && !d.fromCrm; });   /* patch PAPERS1: what the CRM has on file is shown, never saved back here */
     if (!who.isAdmin) checkRefs({ items: arr(value) }, old && old.data, who.profile.id);
+    { const CR = require('./_lib/coiread.js'), had0 = {}; arr(old && old.data && old.data.items).forEach(function(d){ if (d && d.id) had0[s(d.id)] = d; });   /* patch COIREAD: a paper's read kept with its seal checked here ("read automatically" vs "typed by sub"); an old paper keeps what it had */
+      value.forEach(function(d){ if (!d || typeof d !== 'object') return; const o = had0[s(d.id)]; if (o && o.docRead) { d.docRead = o.docRead; if (o.expFrom) d.expFrom = o.expFrom; if (s(d.expirationDate).slice(0, 10) !== s(o.expirationDate).slice(0, 10)) { d.docRead = Object.assign({}, o.docRead, { typed: arr(o.docRead.typed).concat(['exp']) }); d.expFrom = d.expirationDate ? 'typed' : ''; } return; } if (!o && (d.docRead || d.expUnknown || d.atSignup)) CR.stamp(d); if (d.expUnknown === true && d.expirationDate) delete d.expUnknown; }); }
     row = { collection: 'subdocs', id: parts[1], user_id: parts[1], data: { items: arr(value) } };
     if (!who.isAdmin) {   /* patch PAPERS1: a new paper → the CRM sub record (the same road as the sub portal's Papers → ✅ Approvals Read & confirm) */
       const had = new Set(arr(old && old.data && old.data.items).map(function(d){ return s(d && d.id); }));
@@ -1696,10 +1698,13 @@ function cleanPaper(x, id){
   const ref = s(x && x.fileRef); if (!type || ref.indexOf('u/' + id + '/') !== 0 || /\.\./.test(ref)) return null;
   const exempt = type === 'insurance_workers_comp' && x.wcExempt === true;
   const exp = day10(x.expirationDate);
-  if ((type === 'insurance_general' || (type === 'insurance_workers_comp' && !exempt)) && !exp) return null;   /* insurance needs its expiration date */
+  if ((type === 'insurance_general' || (type === 'insurance_workers_comp' && !exempt)) && !exp && x.expUnknown !== true) return null;   /* insurance needs its expiration date — patch COIREAD: or "not found on the paper" (GrayCo checks it; the file is never dropped) */
   const o = { id: 'd' + crypto.randomBytes(5).toString('hex'), type: type, label: s(x.label).slice(0, 120), fileName: s(x.fileName).slice(0, 160) || 'file', fileSize: Number(x.fileSize) || 0, fileType: s(x.fileType).slice(0, 80),
     fileRef: ref, expirationDate: exp || null, uploadedAt: new Date().toISOString(), atSignup: true };
   if (exempt) { o.wcExempt = true; o.label = o.label || 'Workers\' comp exemption (sole proprietor)'; }
+  if (!exp && x.expUnknown === true && /^insurance_/.test(type)) o.expUnknown = true;   /* patch COIREAD */
+  if (x.docRead && typeof x.docRead === 'object') { o.docRead = x.docRead; if (Array.isArray(x.docRead.typed)) o.docRead.typed = x.docRead.typed; }
+  require('./_lib/coiread.js').stamp(o);
   if (type === 'license') { o.licState = s(x.licState).toUpperCase().slice(0, 2); o.licType = s(x.licType).slice(0, 80); o.licNumber = s(x.licNumber).slice(0, 60); o.label = o.label || ['License', o.licState, o.licType, o.licNumber].filter(Boolean).join(' '); }
   return o;
 }
@@ -3821,6 +3826,10 @@ exports.handler = async function (event) {
     if (action === 'trade-list') {   /* patch SIGNUPPAPERS: the sign-up's trade buttons — GrayCo's list + the trades of the CRM's subs */
       if (limited(ipOf(event), 60)) return J(429, { error: 'Too many tries.' });
       return J(200, await tradeList(s(body.kind) === 'supplier' ? 'supplier' : s(body.kind) === 'sub' ? 'sub' : ''));   /* patch SUBTRADES: the master list (grouped) + the service areas */
+    }
+    if (action === 'signup-doc-read') {   /* patch COIREAD: a COI / workers' comp exemption picked on the sign-up is read at once (nothing kept; about that file only) */
+      if (limited('docread|' + ipOf(event), 30)) return J(429, { error: 'Too many tries. Wait a few minutes and try again.' });
+      return J(200, await require('./_lib/coiread.js').readUpload(body));
     }
     if (action === 'signup-upload' || action === 'signup-papers') {   /* patch SIGNUPPAPERS */
       if (limited(ipOf(event), 60)) return J(429, { error: 'Too many tries. Wait a few minutes and try again.' });

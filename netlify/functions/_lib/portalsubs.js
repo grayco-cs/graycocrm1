@@ -27,6 +27,7 @@ function docOut(d){
     name: clip(d.fileName, 160), exp: day10(d.expirationDate), at: day10(d.uploadedAt), file: !!s(d.fileRef) };
   if (d.wcExempt === true) o.exempt = true;
   if (d.rejected) o.rejected = true;
+  { const rd = require('./coiread.js').forCrm(d); if (rd) o.read = rd; if (d.expUnknown === true) o.expUnknown = true; }   /* patch COIREAD */
   if (type === 'license') { o.licState = clip(d.licState, 2); o.licType = clip(d.licType, 80); o.licNumber = clip(d.licNumber, 60); }
   return o;
 }

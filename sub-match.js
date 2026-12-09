@@ -455,7 +455,7 @@ function papersOf(rec, portalDocs, o){
   docs.forEach(function(d){
     if (!d) return; var kind = s(d.kind) || PKIND[s(d.type)] || 'other', rej = !!d.rejected;
     if (o.forSub && rej) return;
-    var p = { key: 'p:' + s(d.id), src: 'portal', portalDocId: s(d.id), kind: kind, type: s(d.type) || KTYPE[kind] || 'other', label: s(d.label) || '', name: s(d.name || d.fileName), exp: s(d.exp || d.expirationDate).slice(0, 10), at: s(d.at || d.uploadedAt), rejected: rej || undefined, staffOnly: false };
+    var p = { key: 'p:' + s(d.id), src: 'portal', portalDocId: s(d.id), kind: kind, type: s(d.type) || KTYPE[kind] || 'other', label: s(d.label) || '', name: s(d.name || d.fileName), exp: s(d.exp || d.expirationDate).slice(0, 10), at: s(d.at || d.uploadedAt), rejected: rej || undefined, staffOnly: false, read: d.read && typeof d.read === 'object' ? d.read : undefined, expUnknown: d.expUnknown === true || undefined };   /* patch COIREAD */
     byPd[s(d.id)] = p; out.push(p);
   });
   var seen = {};
@@ -466,8 +466,8 @@ function papersOf(rec, portalDocs, o){
     var kind = s(f.sub) === 'wc' ? 'wc' : s(f.kind) || 'other', nm = s(f.name);
     if (!pd) pd = out.filter(function(p){ return p.src === 'portal' && !p.crmRef && p.kind === kind && low(p.name) && low(p.name) === low(nm) && p.exp === s(f.exp).slice(0, 10); })[0];
     var ref = s(f.ref || (typeof f.data === 'string' && /^sb:/.test(f.data) ? f.data : ''));
-    if (pd) { pd.src = 'both'; pd.crmRef = ref; pd.crmFileId = s(f.id); return; }
-    out.push({ key: 'c:' + g, src: 'crm', crmRef: ref, crmFileId: s(f.id), kind: kind, type: KTYPE[kind] || 'other', label: s(f.label) || s(f.cat) || '', name: nm, exp: s(f.exp).slice(0, 10), at: s(f.date || f.uploadedAt || f.uploaded || f.at), staffOnly: so, rejected: f.rejected ? true : undefined });
+    if (pd) { pd.src = 'both'; pd.crmRef = ref; pd.crmFileId = s(f.id); if (!pd.read && f.read && typeof f.read === 'object') pd.read = f.read; return; }   /* patch COIREAD: + the read */
+    out.push({ key: 'c:' + g, src: 'crm', crmRef: ref, crmFileId: s(f.id), kind: kind, type: KTYPE[kind] || 'other', label: s(f.label) || s(f.cat) || '', name: nm, exp: s(f.exp).slice(0, 10), at: s(f.date || f.uploadedAt || f.uploaded || f.at), staffOnly: so, rejected: f.rejected ? true : undefined, read: f.read && typeof f.read === 'object' ? f.read : undefined });   /* patch COIREAD */
   });
   return out;
 }
