@@ -215,6 +215,19 @@
   status = 200
   force = true
 
+# daily 12/9: /version.txt (the build number, one line, nothing else) answers on the portal and bid-site hosts too, so a release
+# check can see those hosts run the same build as the CRM (it answered with the portal page / the bid site's index.html).
+[[redirects]]
+  from = "https://portal.grayco-cs.com/version.txt"
+  to = "/version.txt"
+  status = 200
+  force = true
+[[redirects]]
+  from = "https://bids.grayco-cs.com/version.txt"
+  to = "/version.txt"
+  status = 200
+  force = true
+
 [[redirects]]
   from = "/lobby"
   to = "/lobby.html"
