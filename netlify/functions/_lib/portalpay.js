@@ -47,6 +47,8 @@ function central(t){ try { return new Date(t).toLocaleString('en-US', { timeZone
 function core(){ return require('../portal.js')._core; }
 function portalOrigin(){ const v = s(process.env.PORTAL_BASE_URL).replace(/\/$/, ''); return /^https:\/\//.test(v) ? v : 'https://portal.grayco-cs.com'; }   /* customer links: portal.grayco-cs.com */
 function sel(){ return require('../selections.js')._sel; }
+function PO(){ return require('./payopts.js'); }   /* patch PAYOPTS: Venmo (allowed jobs only) / check / Stripe on-off, customer-reported payments */
+function mlabel(m){ return (METHODS[m] || PO().MANUAL[m] || {}).label || ''; }
 
 /* ── the processor ── */
 function processor(){
@@ -85,11 +87,14 @@ async function viewInfo(data, p, view, opts){
   const mine = entriesFor(list || [], p.id);
   const crmInv = {};
   arr(data && data.invs).concat(arr(data && data.invoices)).forEach(function(r){ if (r && r.id != null && !crmInv[s(r.id)]) crmInv[s(r.id)] = r; });
-  const isPaused = P ? await paused() : false;
+  let pub = null; try { pub = PO().publicOf(await PO().settings(), p.id); } catch (e) { pub = PO().publicOf(null, null); }   /* patch PAYOPTS: the public parts only; Venmo only on an allowed job */
+  const isPaused = P || pub.venmo ? await paused() : false;
   const money0 = view && view.money ? view.money : null;
   const ins = view && view.insurance && view.insurance.money ? view.insurance.money : null;
-  const out = { on: !!P && !isPaused && !opts.preview, processor: P ? P.name : null, test: P ? !P.live : undefined, methods: P ? Object.keys(METHODS).map(function(k){ return { id: k, label: METHODS[k].label }; }) : [],
-    setup: !P, paused: !!P && isPaused, say: CHECK_SAY, fee: 'none', invoices: {} };
+  const stripeOn = !!P && pub.stripe;
+  const out = { on: stripeOn && !isPaused && !opts.preview, processor: stripeOn ? P.name : null, test: stripeOn ? !P.live : undefined, methods: stripeOn ? Object.keys(METHODS).map(function(k){ return { id: k, label: METHODS[k].label }; }) : [],
+    setup: !P, paused: (stripeOn || !!pub.venmo) && isPaused, say: CHECK_SAY, fee: 'none', invoices: {},
+    venmo: pub.venmo && !isPaused ? { handle: pub.venmo.handle } : null, check: pub.check, phone: OFFICE_PHONE };
   if (!money0) return out;
   /* receipts: signed links to the receipt PDFs (private storage) */
   const refs = mine.map(function(e){ return e.receipt && e.receipt.ref; }).filter(Boolean);
@@ -106,21 +111,30 @@ async function viewInfo(data, p, view, opts){
     }
     const proc = es.filter(function(e){ return e.status === 'processing'; })[0] || null;
     const lastFail = es.filter(function(e){ return e.status === 'failed'; }).sort(function(a, b){ return s(a.updatedAt) < s(b.updatedAt) ? 1 : -1; })[0] || null;
-    const paidList = es.filter(function(e){ return e.status === 'paid'; }).map(function(e){ return { id: s(e.id), amount: money(e.amount), method: (METHODS[e.method] || {}).label || '', at: s(e.paidAt), receipt: e.receipt && signed[e.receipt.ref] ? signed[e.receipt.ref] : '' }; });
+    const paidList = es.filter(function(e){ return e.status === 'paid'; }).map(function(e){ return { id: s(e.id), amount: money(e.amount), method: mlabel(e.method), at: s(e.paidAt), receipt: e.receipt && signed[e.receipt.ref] ? signed[e.receipt.ref] : '', reported: PO().isReport(e) }; });
+    const repList = es.filter(function(e){ return PO().isReport(e) && e.status === 'reported'; }), repSum = money(repList.reduce(function(t, e){ return t + num(e.amount); }, 0));   /* patch PAYOPTS */
+    const notRec = es.filter(function(e){ return PO().isReport(e) && e.status === 'not_received'; }).sort(function(a, b){ return s(a.updatedAt) < s(b.updatedAt) ? 1 : -1; })[0] || null;
     let pay = money(Math.max(0, num(x.balance))), state = 'payable', why = '';
     if (!(pay > 0)) { pay = 0; state = paidList.length ? 'paid-online' : 'paid'; }
     else if (proc) { pay = 0; state = 'processing'; why = 'Your bank payment of ' + usd(proc.amount) + ' is processing — bank payments take a few business days.'; }
     else if (ins && billedToInsurance(r)) { pay = 0; state = 'insurance'; why = 'Your insurance company pays this invoice.'; }
     else if (ins) { pay = money(Math.min(pay, Math.max(0, num(youLeft)))); if (!(pay > 0)) { state = 'insurance'; why = 'Your part (deductible and upgrades) is paid — your insurance company pays the rest.'; } }
+    if (state === 'payable' && repSum > 0 && repSum >= pay - 0.009) { state = 'reported'; why = 'You told us you paid — the office is confirming it.'; }   /* patch PAYOPTS: never paid by a report; no second payment asked */
+    else if (state === 'payable' && repSum > 0) pay = money(pay - repSum);
     if (state === 'payable' && !out.on) { why = CHECK_SAY; }
-    out.invoices[id] = { pay: state === 'payable' ? pay : 0, state: state, why: why, paid: paidList,
+    const open = state === 'payable' ? pay : 0;
+    const vnote = PO().venmoNote(x, p);
+    out.invoices[id] = { pay: open, open: open, state: state, why: why, paid: paidList,
+      venmo: out.venmo && open > 0 ? { url: PO().venmoUrl(out.venmo.handle, open, vnote), amount: open, note: vnote, handle: out.venmo.handle } : null,
+      reported: repList.map(function(e){ return { id: s(e.id), amount: money(e.amount), method: e.method, label: mlabel(e.method), date: s(e.reported && e.reported.date), say: PO().sayOf(e) }; }),
+      notReceived: notRec && !(paidList.length && s(paidList[paidList.length - 1].at) > s(notRec.updatedAt)) ? { id: s(notRec.id), say: PO().sayOf(notRec) } : null,
       failed: lastFail && (!paidList.length || s(lastFail.updatedAt) > s(paidList[paidList.length - 1].at)) ? { at: s(lastFail.updatedAt), say: s(lastFail.failSay) || 'The payment did not go through. Nothing was charged.' } : null };
   });
   if (addPaid > 0) {
     money0.paid = money(num(money0.paid) + addPaid);
     money0.due = money(arr(money0.invoices).reduce(function(t, x){ return t + Math.max(0, num(x.balance)); }, 0));
     mine.filter(function(e){ return e.status === 'paid' && unbooked(e, crmInv[s(e.invId)]); }).forEach(function(e){
-      const row = { date: s(e.paidAt).slice(0, 10), amount: money(e.amount), method: ((METHODS[e.method] || {}).label || 'Online') + ' (online)' };
+      const row = { date: s(e.paidAt).slice(0, 10), amount: money(e.amount), method: METHODS[e.method] ? METHODS[e.method].label + ' (online)' : (mlabel(e.method) || 'Online') };
       if (!Array.isArray(money0.payments)) money0.payments = [];
       money0.payments.push(row);
       if (ins && Array.isArray(ins.payments)) ins.payments.push({ date: row.date, amount: row.amount, from: 'You', method: row.method });
@@ -173,6 +187,7 @@ async function checkout(ctx, body){
   const P = processor();
   if (!P) return { status: 409, out: { ok: false, noProcessor: true, error: 'Online payment is not set up yet. ' + CHECK_SAY } };
   if (await paused()) return { status: 409, out: { ok: false, paused: true, error: 'Online payment is not available right now. ' + CHECK_SAY } };
+  try { if (!PO().publicOf(await PO().settings(), ctx.pid).stripe) return { status: 409, out: { ok: false, noProcessor: true, error: 'Online card payment is not offered right now. ' + CHECK_SAY } }; } catch (e) {}   /* patch PAYOPTS: the Owner turned card / bank off */
   const method = s(body.method); if (!METHODS[method]) return { status: 400, out: { ok: false, error: 'Pick card or bank account.' } };
   const invId = s(body.invoiceId); if (!/^[A-Za-z0-9_.:-]{1,90}$/.test(invId)) return { status: 400, out: { ok: false, error: 'Bad request' } };
   const data = await core().crmData(true), p = core().findProject(data, ctx.pid);
@@ -216,6 +231,21 @@ async function checkout(ctx, body){
   return { status: 200, out: { ok: true, url: url, id: id } };
 }
 
+/* ── PUBLIC (patch PAYOPTS): "I paid with Venmo" / "I mailed a check" — recorded as REPORTED (never paid) + an office To-Do ── */
+async function report(ctx, body){
+  const invId = s(body.invoiceId); if (!/^[A-Za-z0-9_.:-]{1,90}$/.test(invId)) return { status: 400, out: { ok: false, error: 'Bad request' } };
+  const data = await core().crmData(true), p = core().findProject(data, ctx.pid);
+  if (!p) return { status: 404, out: { ok: false, error: core().NOT_ACTIVE } };
+  try { if ((await core().portalShowFor(data, p)).pay === false) return { status: 404, out: { ok: false, error: 'That invoice is not in your portal.' } }; } catch (e) {}
+  const view = await core().buildView(data, p, { noGateQueue: true });
+  const inv = arr(view && view.money && view.money.invoices).find(function(x){ return s(x.id) === invId; });
+  if (!inv) return { status: 404, out: { ok: false, error: 'That invoice is not in your portal.' } };
+  const list = await ledger(); if (!list) return { status: 503, out: { ok: false, error: 'Please try again in a minute, or call us at ' + OFFICE_PHONE + '.' } };
+  const info = await viewInfo(data, p, view, { list: list });
+  if (s(body.method) === 'venmo' && !info.venmo) return { status: 409, out: { ok: false, error: 'Venmo is not offered for this job. Please call us at ' + OFFICE_PHONE + '.' } };
+  return PO().report(ctx, body, p, inv, info.invoices[invId], { pub: { venmo: info.venmo, check: info.check } });
+}
+
 /* ── PUBLIC: what happened to this job's online payments (the return page; never changes anything) ── */
 async function status(ctx, body){
   const list = await ledger(); if (!list) return { status: 503, out: { ok: false, error: 'Please try again in a minute.' } };
@@ -224,8 +254,8 @@ async function status(ctx, body){
   const refs = mine.map(function(e){ return e.receipt && e.receipt.ref; }).filter(Boolean);
   let signed = {}; try { signed = refs.length ? await core().signRefs(refs) : {}; } catch (e) { signed = {}; }
   return { status: 200, out: { ok: true, processor: processor() ? 'stripe' : null, payments: mine.map(function(e){
-    return { id: s(e.id), invId: s(e.invId), invNum: s(e.invNum), amount: money(e.amount), method: (METHODS[e.method] || {}).label || '', status: e.status, at: s(e.createdAt), paidAt: s(e.paidAt),
-      say: e.status === 'paid' ? 'Payment received — thank you!' : e.status === 'processing' ? 'Your bank payment is processing — bank payments take a few business days. We show it here when it clears.'
+    return { id: s(e.id), invId: s(e.invId), invNum: s(e.invNum), amount: money(e.amount), method: mlabel(e.method), status: e.status, at: s(e.createdAt), paidAt: s(e.paidAt),
+      say: PO().isReport(e) ? PO().sayOf(e) : e.status === 'paid' ? 'Payment received — thank you!' : e.status === 'processing' ? 'Your bank payment is processing — bank payments take a few business days. We show it here when it clears.'
         : e.status === 'failed' ? (s(e.failSay) || 'The payment did not go through. Nothing was charged.') : e.status === 'expired' ? 'The payment page closed before paying. Nothing was charged.'
         : e.status === 'review' ? 'We received your payment and are checking it — your Project Manager will confirm.' : 'We are waiting for the card company to confirm your payment.',
       receipt: e.receipt && signed[e.receipt.ref] ? signed[e.receipt.ref] : '' }; }) } };
@@ -303,5 +333,5 @@ async function webhook(raw, sigHeader){
   return { status: 200, out: { ok: true, status: next } };
 }
 
-module.exports = { KEY: KEY, METHODS: METHODS, CHECK_SAY: CHECK_SAY, processor: processor, setupMissing: setupMissing, viewInfo: viewInfo, checkout: checkout, status: status, webhook: webhook,
+module.exports = { KEY: KEY, METHODS: METHODS, CHECK_SAY: CHECK_SAY, processor: processor, setupMissing: setupMissing, viewInfo: viewInfo, checkout: checkout, status: status, webhook: webhook, report: report,
   verifySig: verifySig, billedToInsurance: billedToInsurance, receiptPdf: receiptPdf, form: form, _deps: _deps };
