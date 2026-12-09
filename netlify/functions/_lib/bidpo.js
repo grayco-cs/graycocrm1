@@ -21,7 +21,7 @@
      linked / matched → the CRM job's PO (autoPO || poNumber || po — what the CRM shows as "PO …"); a CRM PO change follows on the
                         next load or save, and the old one is kept in poHistory.
      no CRM job       → the PO already on the bid job stays (one sub may already have it); none → a new one the CRM's own way
-                        (window.nextPO: a letter + 3 digits, e.g. K729, never one a CRM job, lead or other bid job has). The CRM
+                        (window.nextPO: a letter + 4 digits, e.g. K7291 — old 3-digit POs stay, never one a CRM job, lead or other bid job has). The CRM
                         job later made from the lead keeps it (index.html patch BIDPO), and step 2 links them.
    Nobody types a PO on the bid site any more.
    ========================================================================== */
@@ -162,7 +162,7 @@ function resolve(job, data, opts){
   return out;
 }
 
-/* the CRM's numbering (index.html window.nextPO / patch LD2 autoPO): a letter + 3 digits, unique across every CRM job (deleted too),
+/* the CRM's numbering (index.html window.nextPO / patch LD2 autoPO): a letter + 4 digits for new POs (old 3-digit ones kept, patch CLIENTFIX), unique across every CRM job (deleted too),
    lead and bid job */
 function nextPO(data, jobs, rnd){
   const D = prep(data), used = {};
@@ -170,10 +170,7 @@ function nextPO(data, jobs, rnd){
   D.all.forEach(function(p){ [p && p.autoPO, p && p.po, p && p.poNumber].forEach(function(x){ if (poKey(x)) used[poKey(x)] = 1; }); });
   arr(data && data.leads).forEach(function(l){ [l && l.autoPO, l && l.jobPO, l && l.po].forEach(function(x){ if (poKey(x)) used[poKey(x)] = 1; }); });
   arr(jobs).forEach(function(j){ if (poKey(j && j.poNumber)) used[poKey(j.poNumber)] = 1; });
-  const A = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
-  for (let n = 0; n < 5000; n++) { const po = A[Math.floor(rnd() * 26)] + String(Math.floor(100 + rnd() * 900)); if (!used[po]) return po; }
-  for (let n = 0; n < 5000; n++) { const po = A[Math.floor(rnd() * 26)] + A[Math.floor(rnd() * 26)] + String(Math.floor(100 + rnd() * 900)); if (!used[po]) return po; }
-  return 'X' + String(Date.now()).slice(-5);
+  return require('./po4.js').mint(used, rnd);   /* patch CLIENTFIX: new POs are a letter + 4 digits; old 3-digit POs stay as they are */
 }
 
 /* patch BIDDUE (owner 12/2: renamed "Apartment fire" — the bid site showed it, the CRM job header kept "Apartment fire- other buildings"): the

@@ -116,7 +116,7 @@ ok('D3 linked to a CRM job → that job and ITS PO (E404)', r.code === 200 && j2
 fresh();
 r = await call(OT, { action: 'save', key: 'jobs', upsert: [jobRec('j_plain', { title: 'Demo Unmatched Shed', address: '3 Demo Nowhere Rd' })], del: [] });
 const jp = rowData('jobs/j_plain') || {};
-ok('D4 no match, no link → saved as before (no CRM link, its own PO)', r.code === 200 && !jp.crmLeadId && !jp.crmProjectId && !jp.crmLinkedVia && /^[A-Z]{1,2}\d{3}$/.test(jp.poNumber || ''), jp);
+ok('D4 no match, no link → saved as before (no CRM link, its own PO)', r.code === 200 && !jp.crmLeadId && !jp.crmProjectId && !jp.crmLinkedVia && /^[A-Z]{1,2}\d{3,4}$/.test(jp.poNumber || ''), jp);
 fresh();
 r = await call(OT, { action: 'save', key: 'jobs', upsert: [jobRec('j_bad', { title: 'Demo Ghost', _crmLink: { leadId: 'NOPE' } })], del: [] });
 ok('D5 a link to a CRM record that is not there → refused, nothing saved', r.code === 404 && !rowData('jobs/j_bad'), r);

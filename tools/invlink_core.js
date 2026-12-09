@@ -136,7 +136,7 @@ function scoreJob(inv, p, ctx){
 function ctxFor(inv, projects, opts){
   var text = textOf(inv), amap = (opts && opts.amap) || ALIAS;
   /* a PO counts only when the invoice itself carries it: in its text, or typed on a record a person made (not one a job finder copied from the job) */
-  var ex = [], up = text.toUpperCase().match(/\b[A-Z]-?\d{3}\b/g) || [];
+  var ex = [], up = text.toUpperCase().match(/\b[A-Z]-?\d{3,4}\b/g) || [];
   up.forEach(function(x){ ex.push(poN(x)); });
   if (s(inv.po) && !isQB(inv) && !inv.autoLinked && !inv.linkedBy && !inv.autoPO) ex.push(poN(inv.po));
   var qbBilled = null;
