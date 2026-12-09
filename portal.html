@@ -21,6 +21,7 @@
   });
 } catch (e) {} })();</script>
 <script>/* patch PORTALDOCS2: the "Sign in your GrayCo portal" e-mail link (#job=…&sign=<id>) — kept through sign-in, then the paper opens */try{var m=/[#&]sign=([A-Za-z0-9_.:%-]{3,120})/.exec(location.hash||'');if(m)sessionStorage.setItem('gc_sign_go',decodeURIComponent(m[1]));}catch(e){}</script>
+<script src="/trades-core.js"></script>   <!-- patch SUBTRADES: the master trade list + service areas (sign-up) -->
 <script src="/portal-signup.js"></script>   <!-- PORTALSIGNUP: "New here? Sign up" (Customer / Subcontractor / Supplier / Other) -->
 <script>
 /* patch LOGO: the GrayCo header on every document view in the portal (customer portal + sub portal): logo at the left, name, phone, licenses */
@@ -775,9 +776,9 @@ function tracker(){
   return h('section', { class: 'card', id: 'track' }, kids);
 }
 /* patch PORTALSEE: 📅 Your schedule — its own card, at the top of Home (it was inside "Where your job is") */
-/* patch SCHEDSYNC (owner 12/03): "📅 Your job schedule" — the next 2 weeks (+ in progress), the job's colour, a small "Tentative" tag
+/* patch SCHEDSYNC (owner 12/03): "📅 Your job schedule" — the next 2 weeks (+ in progress), the job's color, a small "Tentative" tag
    (Relaxed jobs only — the server decides), one "Estimated completion" line; no list at all when nothing is visible. Several jobs:
-   one combined "📅 Your schedule — next 2 weeks" on the job list, colour + job-name chip per entry, a legend (never colour alone). */
+   one combined "📅 Your schedule — next 2 weeks" on the job list, color + job-name chip per entry, a legend (never color alone). */
 var SCHED2W = null;
 function ssDay(x){ return x ? new Date(x + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : ''; }
 function ssEs(){ return typeof LANG !== 'undefined' && LANG === 'es'; }

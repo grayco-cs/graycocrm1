@@ -153,7 +153,7 @@ function stats(list, trade) {
 }
 function tradesOf(list) { var seen = {}, out = []; arr(list).forEach(function (sb) { arr(sb.prices).forEach(function (r) { var t = plain(r.trade, LIM.trade); if (t && !seen[tradeKey(t)]) { seen[tradeKey(t)] = 1; out.push(t); } }); }); return out.sort(); }
 /* an existing sub / supplier with no description or no prices sees the one-time banner (until they dismiss it) */
-function needsNudge(p) { p = p || {}; if (p.role !== 'sub' && p.role !== 'supplier') return false; if (s(p.spBannerOffAt)) return false; return !s(p.description).trim() || !arr(p.prices).length; }
+function needsNudge(p) { p = p || {}; if (p.role !== 'sub' && p.role !== 'supplier') return false; if (s(p.spBannerOffAt)) return false; return !s(p.description).trim() || !arr(p.prices).length || (!s(p.serviceArea) && !arr(p.serviceAreas).length && !(p.travelMiles > 0)); }   /* patch SUBTRADES: + the service area */
 function usd(n) { return typeof n === 'number' && isFinite(n) ? '$' + n.toLocaleString('en-US', { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 }) : ''; }
 /* what goes to the CRM (sync): the current rows only, plain */
 function feedRows(rows) { return arr(rows).slice(0, LIM.rows).map(function (r) { return { trade: plain(r.trade, LIM.trade), item: plain(r.item, LIM.item), unit: unitOf(r.unit), price: typeof r.price === 'number' && isFinite(r.price) ? r.price : null, call: r.call === true, notes: plain(r.notes, LIM.notes), updatedAt: s(r.updatedAt).slice(0, 30) }; }); }

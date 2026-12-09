@@ -96,11 +96,11 @@ export function findGrid(geom, texts) {
     let best = null, bl = 0;
     const hasDashed = geom.segs.some(s => s.d && Math.min(Math.hypot(s.x1 - c.cx, s.y1 - c.cy), Math.hypot(s.x2 - c.cx, s.y2 - c.cy)) < c.r * 1.6);
     geom.segs.forEach(s => {
-      if (hasDashed && !s.d) return;   // grid lines are centre lines (dash-dot); a dimension line can end at a bubble too
+      if (hasDashed && !s.d) return;   // grid lines are center lines (dash-dot); a dimension line can end at a bubble too
       const L = hyp(s.x2 - s.x1, s.y2 - s.y1); if (L < c.r * 6) return;
       const e = Math.min(hyp(s.x1 - c.cx, s.y1 - c.cy), hyp(s.x2 - c.cx, s.y2 - c.cy));
       if (e > c.r * 1.6) return;
-      // it must point at the bubble's centre
+      // it must point at the bubble's center
       const dx = (s.x2 - s.x1) / L, dy = (s.y2 - s.y1) / L, off = Math.abs((c.cx - s.x1) * -dy + (c.cy - s.y1) * dx);
       if (off > c.r * 0.3) return;
       if (L > bl) { bl = L; best = s; }

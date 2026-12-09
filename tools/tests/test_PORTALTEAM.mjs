@@ -193,7 +193,7 @@ let coreyS = '', coreyId = '';
 {
   const confirmTok = to => { const mm = MAIL.filter(x => (x.to || []).includes(to) && /Confirm your e-mail/.test(x.subject + x.html)).slice(-1)[0]; return mm ? decodeURIComponent((/team-confirm=([A-Za-z0-9_%-]+)/.exec(mm.html) || [])[1] || '') : ''; };
   KV.gc_automation_pause = { on: true }; PAUSE.reset && PAUSE.reset();   /* the confirm e-mail is the sub's own sign-up mail: it goes in data-entry mode too */
-  const r = await call(SPF, { action: 'register', email: DANA, password: 'Dana-Pass-111', profile: { name: 'Dana Domain', company: 'Acme Drywall', phone: '901-555-0111' } });
+  const r = await call(SPF, { action: 'register', email: DANA, password: 'Dana-Pass-111', profile: { description: 'We do this trade on commercial and multifamily jobs around Memphis, crew of six.', serviceArea: 'Shelby County', name: 'Dana Domain', company: 'Acme Drywall', phone: '901-555-0111' } });
   delete KV.gc_automation_pause; PAUSE.reset && PAUSE.reset();
   let row = team().find(m => m.email === DANA);
   ok('4 SECURITY: a sign-up with @acmedrywall.test (an APPROVED company\'s domain, same name) is held as "verify" — NO access yet', r.st === 200 && r.b.ok && r.b.verify === true && r.b.approved === false && r.b.joined === 'Acme Drywall LLC' && row && row.status === 'verify' && row.via === 'domain' && row.company === 'sp:' + P1.id && /^[0-9a-f]{64}$/.test(row.verifyHash) && Date.parse(row.verifyExp) - Date.now() > 23.9 * 3600e3, { r: r.b, row });
@@ -217,37 +217,37 @@ let coreyS = '', coreyId = '';
   const s = await pwSignin(DANA, 'Dana-Pass-111'), me = await bid('tok-dana', 'load', { keys: ['bids'] });
   ok('4 after the confirm they CAN: the company portal with their password, and the company\'s bid on the bid site', s.st === 200 && s.b.kind === 'partner' && me.st === 200 && JSON.stringify(me.b).indexOf('BID1') > -1, { s, me: me.st });
   /* an expired code */
-  const er = await call(SPF, { action: 'register', email: 'eve@acmedrywall.test', password: 'Eve-Pass-1111', profile: { name: 'Eve Expired', company: 'Acme Drywall LLC' } });
+  const er = await call(SPF, { action: 'register', email: 'eve@acmedrywall.test', password: 'Eve-Pass-1111', profile: { description: 'We do this trade on commercial and multifamily jobs around Memphis, crew of six.', serviceArea: 'Shelby County', name: 'Eve Expired', company: 'Acme Drywall LLC' } });
   const etok = confirmTok('eve@acmedrywall.test');
   T.sp_rows.find(x => x.collection === 'team' && x.email === 'eve@acmedrywall.test').data.verifyExp = new Date(Date.now() - 1000).toISOString();
   const ec = await call(SPF, { action: 'team-confirm', token: etok }), es = await pwSignin('eve@acmedrywall.test', 'Eve-Pass-1111');
   ok('4 SECURITY: a code older than 24 hours fails (410) and gives no access', er.st === 200 && er.b.verify && ec.st === 410 && /run out/.test(ec.b.error) && team().find(m => m.email === 'eve@acmedrywall.test').status === 'verify' && es.st === 403, { ec, es: es.st });
-  const er2 = await call(SPF, { action: 'register', email: 'eve@acmedrywall.test', password: 'Eve-Pass-1111', profile: { name: 'Eve Expired', company: 'Acme Drywall LLC' } });
+  const er2 = await call(SPF, { action: 'register', email: 'eve@acmedrywall.test', password: 'Eve-Pass-1111', profile: { description: 'We do this trade on commercial and multifamily jobs around Memphis, crew of six.', serviceArea: 'Shelby County', name: 'Eve Expired', company: 'Acme Drywall LLC' } });
   const etok2 = confirmTok('eve@acmedrywall.test');
   ok('4 … signing up again sends a NEW 24-hour link (the old one stays dead)', er2.st === 200 && er2.b.verify && etok2 && etok2 !== etok && (await call(SPF, { action: 'team-confirm', token: etok })).st === 400, er2.b);
   /* a removed (never-confirmed) sign-up stays refused, even with its link */
   const rmv = await sa('tok-office', { action: 'team-set', id: P1.id, op: 'remove', memberId: team().find(m => m.email === 'eve@acmedrywall.test').id });
   const ec2 = await call(SPF, { action: 'team-confirm', token: etok2 }), es2 = await pwSignin('eve@acmedrywall.test', 'Eve-Pass-1111');
   ok('4 SECURITY: the office removes the unconfirmed sign-up → its link no longer works and sign-in stays refused (record kept)', rmv.st === 200 && ec2.st === 400 && es2.st === 403 && team().find(m => m.email === 'eve@acmedrywall.test').status === 'removed', { rmv: rmv.st, ec2, es2 });
-  const od = await call(SPF, { action: 'register', email: 'odd@acmedrywall.test', password: 'Odd-Pass-1111', profile: { name: 'Odd Name', company: 'Zebra Framing' } });
+  const od = await call(SPF, { action: 'register', email: 'odd@acmedrywall.test', password: 'Odd-Pass-1111', profile: { description: 'We do this trade on commercial and multifamily jobs around Memphis, crew of six.', serviceArea: 'Shelby County', name: 'Odd Name', company: 'Zebra Framing' } });
   await svConfirm('odd@acmedrywall.test');   /* SIGNUPVERIFY: a self sign-up confirms its e-mail first */
   ok('4 the same domain under a DIFFERENT company name is not joined by itself — its own pending sign-up + "wants to join" for the office',
     od.st === 200 && !od.b.joined && team().some(m => m.email === 'odd@acmedrywall.test' && m.status === 'requested') && T.sp_rows.some(x => x.collection === 'users' && x.email === 'odd@acmedrywall.test' && x.data.approved === false), od.b);
   T.sp_rows.find(x => x.key === 'team/' + team().find(m => m.email === 'odd@acmedrywall.test').id).data.status = 'denied';   /* (decided "not this company" — keeps section 5's count at 1) */
-  const unappr = await call(SPF, { action: 'register', email: 'xavier@pendco.test', password: 'Xav-Pass-1111', profile: { name: 'Xav', company: 'Pend Co' } });
+  const unappr = await call(SPF, { action: 'register', email: 'xavier@pendco.test', password: 'Xav-Pass-1111', profile: { description: 'We do this trade on commercial and multifamily jobs around Memphis, crew of six.', serviceArea: 'Shelby County', name: 'Xav', company: 'Pend Co' } });
   T.sp_rows.find(r => r.email === 'xavier@pendco.test').data.approved = false;
-  const r2 = await call(SPF, { action: 'register', email: 'yolanda@pendco.test', password: 'Yol-Pass-1111', profile: { name: 'Yol', company: 'Pend Co 2' } });
+  const r2 = await call(SPF, { action: 'register', email: 'yolanda@pendco.test', password: 'Yol-Pass-1111', profile: { description: 'We do this trade on commercial and multifamily jobs around Memphis, crew of six.', serviceArea: 'Shelby County', name: 'Yol', company: 'Pend Co 2' } });
   ok('4 a domain whose company is NOT approved never auto-joins (a normal pending sign-up)', unappr.st === 200 && r2.st === 200 && !r2.b.joined && !team().some(m => m.email === 'yolanda@pendco.test'), r2.b);
 }
 
 /* ═══ 5. free-mail → its own sign-up + "wants to join" for the office ═══ */
 let fredProf = null;
 {
-  const g = await call(SPF, { action: 'register', email: 'gina.other@gmail.com', password: 'Gina-Pass-111', profile: { name: 'Gina', company: 'Totally Other Co' } });
+  const g = await call(SPF, { action: 'register', email: 'gina.other@gmail.com', password: 'Gina-Pass-111', profile: { description: 'We do this trade on commercial and multifamily jobs around Memphis, crew of six.', serviceArea: 'Shelby County', name: 'Gina', company: 'Totally Other Co' } });
   ok('5 a gmail sign-up for an unrelated company: nothing joins (gmail never matches a domain)', g.st === 200 && !g.b.joined && !team().some(m => m.email === 'gina.other@gmail.com'), g.b);
-  const d = await call(SPF, { action: 'register', email: FRED, password: 'Fred-Pass-111', profile: { name: 'Fred Freemail', company: 'Acme Drywall LLC', phone: '901-555-0112' } });
+  const d = await call(SPF, { action: 'register', email: FRED, password: 'Fred-Pass-111', profile: { description: 'We do this trade on commercial and multifamily jobs around Memphis, crew of six.', serviceArea: 'Shelby County', name: 'Fred Freemail', company: 'Acme Drywall LLC', phone: '901-555-0112' } });
   ok('5 a free-mail sign-up naming Acme first gets the usual "possible duplicate" check', d.st === 200 && Array.isArray(d.b.duplicates) && d.b.duplicates.length >= 1, d.b);
-  const r0 = await call(SPF, { action: 'register', email: FRED, password: 'Fred-Pass-111', force: true, profile: { name: 'Fred Freemail', company: 'Acme Drywall LLC', phone: '901-555-0112' } });
+  const r0 = await call(SPF, { action: 'register', email: FRED, password: 'Fred-Pass-111', force: true, profile: { description: 'We do this trade on commercial and multifamily jobs around Memphis, crew of six.', serviceArea: 'Shelby County', name: 'Fred Freemail', company: 'Acme Drywall LLC', phone: '901-555-0112' } });
   ok('5 SIGNUPVERIFY: before the e-mail confirm there is no "wants to join" yet', r0.st === 200 && r0.b.verify === true && !team().some(m => m.email === FRED), r0.b);
   const r = await svConfirm(FRED);   /* SIGNUPVERIFY */
   fredProf = (T.sp_rows.find(x => x.collection === 'users' && x.email === FRED) || {}).data;

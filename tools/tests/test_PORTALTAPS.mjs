@@ -580,7 +580,7 @@ async function portalApp(){
   /* a sub who signed up (the real sign-up) and waits for approval: a pending session */
   async function seedPending(){
     const email = 'nina@samplenewtile.test', pw = 'Nina-Pass-22';
-    const r = await call('subportal', { action: 'register', email, password: pw, profile: { name: 'Nina Sample', company: 'Sample New Tile LLC', phone: '901-555-0123', trades: ['Tile'], lang: 'en', businessCity: 'Memphis', businessState: 'TN' } });
+    const r = await call('subportal', { action: 'register', email, password: pw, profile: { description: 'We do this trade on commercial and multifamily jobs around Memphis, crew of six.', serviceArea: 'Shelby County', name: 'Nina Sample', company: 'Sample New Tile LLC', phone: '901-555-0123', trades: ['Tile'], lang: 'en', businessCity: 'Memphis', businessState: 'TN' } });
     const tok = confirmToken(email); if (tok) await call('subportal', { action: 'signup-confirm', token: tok });   /* SIGNUPVERIFY: the e-mail is confirmed first */
     const s1 = await call('portal-access', { action: 'signin-password', email, password: pw });
     if (!s1.data.session) throw new Error('no pending session: ' + JSON.stringify([r.data, s1.data]).slice(0, 300));
@@ -625,9 +625,9 @@ async function portalApp(){
     await pg.goto(ORIGIN + '/', { waitUntil: 'domcontentloaded' });
     await step('sign up', 'New subcontractor? Create your account → the form', async () => { await tap('#siSignup'); await pg.waitForSelector('#su_company', { timeout: 15000 }); });
     await step('sign up', 'fill it in + a trade + W-9 later + I agree → Create my account', async () => {
-      const v = { company: 'Sample New Roof LLC', name: 'Otis Sample', email, phone: '901-555-0188', city: 'Memphis', state: 'TN', pw, pw2: pw };
+      const v = { company: 'Sample New Roof LLC', name: 'Otis Sample', email, phone: '901-555-0188', city: 'Memphis', state: 'TN', area: 'Shelby County', desc: 'We do this trade on commercial and multifamily jobs around Memphis, crew of six.', pw, pw2: pw };
       for (const k of Object.keys(v)) if (await pg.$('#su_' + k)) await pg.fill('#su_' + k, v[k]);
-      await tap('[data-su-trade="Roofing"]'); if (await pg.$('#pp_w9_later')) await pg.check('#pp_w9_later'); await pg.check('#su_agree'); await tap('#suGo');
+      await tap('[data-su-trade="Shingle roofing"]'); if (await pg.$('#pp_w9_later')) await pg.check('#pp_w9_later'); await pg.check('#su_agree'); await tap('#suGo');
       await pg.waitForSelector('#svCheck, #pendBox', { timeout: 20000 });
       if (await pg.$('#pendBox')) return 'signed straight in (no e-mail check)';
       return 'SIGNUPVERIFY: "' + (await pg.innerText('#svCheck')).replace(/\s+/g, ' ').slice(0, 80) + '"'; });

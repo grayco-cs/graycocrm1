@@ -1,5 +1,5 @@
 // The plan-set layers in the 3D view (not Studio, which draws them as members of its systems): grid lines and
-// columns, beams, ducts, pipes, fixtures, lights, sprinkler heads, paving — each layer in its own colour, each
+// columns, beams, ducts, pipes, fixtures, lights, sprinkler heads, paving — each layer in its own color, each
 // toggled with the 2D / Studio switch; and a "?" marker over everything not verified yet.
 import * as THREE from 'three';
 import { LAYER_COLOR, layerOn } from './planlayers.js';

@@ -474,6 +474,14 @@
   status = 200
   force = true
 
+# patch SUBTRADES: portal.html loads /trades-core.js (the master trade list + service areas for the sign-up) — before the catch-all below,
+# which would answer it with the portal page ("Unexpected token '<'")
+[[redirects]]
+  from = "https://portal.grayco-cs.com/trades-core.js"
+  to = "/trades-core.js"
+  status = 200
+  force = true
+
 # patch PORTALSIGNUP: portal.html loads portal-signup.js ("New here? Sign up": Customer / Subcontractor / Supplier / Other) — before the catch-all below
 [[redirects]]
   from = "https://portal.grayco-cs.com/portal-signup.js"
