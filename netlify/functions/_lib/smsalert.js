@@ -240,6 +240,7 @@ function now(){ return _D.now(); }
 /* LSAMM: every GOOD / BAD / assignment goes through here — a lead given to a PM puts him on the "⭐ Rate it in Google LSA" To-Do (never an admin) */
 async function decide(d){ const r = await _D.lsaDecide(d); if (d && d.good && d.pm && low(d.pm.email) && d.isLsa !== false) { try { let x = await _D.inboxLead(d.leadId); if (x && !RATE().isRated(x)) await RATE().todo(d.leadId, Object.assign({}, x, { pmEmail: low(d.pm.email) })); } catch (e) {} } return r; }
 function RATE(){ return require('./lsarate.js'); }
+function PTX(){ return require('./portaltext.js'); }   /* patch PORTALTEXT */
 
 /* ── settings ── */
 function cleanPerson(p){
@@ -717,7 +718,7 @@ async function staffInbound(ph, body, sid){   /* TEXTLOG: a staff text in (that 
   const r = await staffInbound0(ph, body, sid);
   if (r && r.multi && Array.isArray(r.results) && r.results.length) {   /* LEADTXT: a several-lead answer is on each lead's activity */
     for (const x of r.results) await tlog({ dir: 'in', phone: phone10(ph), who: s(r.staffName || ''), email: s(r.staff), text: s(body), leadId: s(x.lsa || ''), code: s(x.code), kind: 'staff', result: x.noAnswer ? 'NO ANSWER' : x.good === true ? 'GOOD' : x.good === false ? 'BAD' : '' });
-  } else if (r && r.handled !== false && r.skipped !== 'already handled') await tlog({ dir: 'in', phone: phone10(ph), who: s(r.staffName || ''), email: s(r.staff), text: s(body), leadId: s(r.lsa || ''), pid: s(r.pid || ''), po: s(r.po || ''), kind: 'staff', result: r.lsa ? (r.good === true ? 'GOOD' : r.good === false ? 'BAD' : '') : r.jobNote ? 'job note ' + r.jobNote : r.replied ? 'sent to customer' : '' });
+  } else if (r && r.handled !== false && r.skipped !== 'already handled') await tlog({ dir: 'in', phone: phone10(ph), who: s(r.staffName || ''), email: s(r.staff), text: s(body), leadId: s(r.lsa || ''), pid: s(r.pid || ''), po: s(r.po || ''), kind: 'staff', result: r.lsa ? (r.good === true ? 'GOOD' : r.good === false ? 'BAD' : '') : r.jobNote ? 'job note ' + r.jobNote : r.replied ? 'sent to customer' : r.portal === 'posted' ? 'posted in the portal' : r.portal ? 'portal: ' + r.portal : '' });
   return r;
 }
 async function staffInbound0(ph, body, sid){
@@ -735,8 +736,9 @@ async function staffInbound0(ph, body, sid){
     let held0 = []; await _D.kvCas(SKEY, v => { held0 = arr(loadState(v).lsa[ph]).filter(x => x && x.staffEmail); return undefined; }).catch(() => {});
     if (!held0.length) {   /* JOBNOTE: any active staff cell may text "S251 note…" */
       const sx = (/^\s*#?\s*[A-Za-z]\d{3,5}\b/.test(s(body)) || /^\s*rated\b/i.test(s(body)) ||   /* LSAMM: any staff cell may text RATED <code> */ require('./apptparse.js').KIND.test(s(body)) || require('./esttext.js').looks(s(body))) ? list.find(x => phone10(x.phone) === ph) : null;   /* + APPTTEXT: any staff cell · + ESTFLOW: an estimate by text */
-      if (!sx) return null;
-      byPhone[ph] = { email: sx.email, name: sx.name || '' };
+      let sx2 = sx; if (!sx2) { try { if (await PTX().claims(ph, body)) sx2 = list.find(x => phone10(x.phone) === ph) || null; } catch (e) { sx2 = null; } }   /* PORTALTEXT: a staff cell answering a portal code */
+      if (!sx2) return null;
+      byPhone[ph] = { email: sx2.email, name: sx2.name || '' };
     } else byPhone[ph] = { email: held0[held0.length - 1].staffEmail, name: held0[held0.length - 1].staffName || '' };
   }
   const email = byPhone[ph].email, p = { name: (list.find(x => x.email === email) || {}).name || byPhone[ph].name }, t = now(), at = new Date(t).toISOString();
@@ -745,12 +747,14 @@ async function staffInbound0(ph, body, sid){
   let rep = null, fresh = false;
   await _D.kvCas(SKEY, v => { const st = loadState(v); fresh = false; rep = st.reply[ph] || null; if (sid && st.seen[sid]) return undefined; if (sid) st.seen[sid] = at; fresh = true; return st; });
   if (!fresh) return { handled: true, staff: email, skipped: 'already handled' };
+  try { const pt = await PTX().inbound(ph, body, { email, name: p.name }); if (pt) return pt; } catch (e) {}   /* PORTALTEXT: "G1FG your answer" → the job's portal thread */
   try { const rt = await RATE().staffText(ph, body, { email, name: p.name }); if (rt) return rt; } catch (e) {}   /* LSAMM: RATED <code> → rated in Google, nobody else is reminded */
   try { const jn = await jobNote(ph, body, { email, name: p.name }); if (jn) return jn; } catch (e) {}   /* JOBNOTE: "S251 note…" → that job's notes */
   try { const ap = await apptText(ph, body, { email, name: p.name }); if (ap) return ap; } catch (e) {}   /* APPTTEXT: "appt John Smith thu 2pm" → my schedule */
   try { const et = await estText(ph, body, { email, name: p.name, role: (list.find(x => x.email === email) || {}).role || '' }, sid, !!(rep && rep.to && t - Date.parse(rep.at || 0) <= REPLY_MS)); if (et) return et; } catch (e) {}   /* ESTFLOW: "Sample St re-roof 23 squares at 420 …" → a DRAFT estimate on that job */
   try { const lr = await lsaReply(ph, body, { email, name: p.name, rep: !!(rep && rep.to && t - Date.parse(rep.at || 0) <= REPLY_MS) }); if (lr) return lr; } catch (e) {}   /* LSATEXT: GOOD / BAD for an LSA lead (LEADTXT: rep = a reply window to a customer is open) */
   if (!rep || t - Date.parse(rep.at || 0) > REPLY_MS) {
+    try { const pt = await PTX().inbound(ph, body, { email, name: p.name }, { noCode: true }); if (pt) return pt; } catch (e) {}   /* PORTALTEXT: no code — the one portal thread texted to this phone in the last 24 h (two → "Which one?") */
     /* a short "not sent" note, at most once a day per phone */
     let hint = false;
     await _D.kvCas(SKEY, v => { const st = loadState(v); hint = false; if (st.hint[ph]) return undefined; st.hint[ph] = at; hint = true; return st; }).catch(() => {});

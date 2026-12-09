@@ -1396,7 +1396,8 @@ async function questionsFor(pids){
 const CMN = { run: function(who, b){ return require('./_lib/jobmsgnotify.js').run(who, b); } };
 async function custMsgNotify(p, msgId, text){
   const first = require('./_lib/greetname.js').who(p) || 'The customer';   /* patch GREETCO: "Head Start", never "Head" */
-  return CMN.run({ email: 'customer@portal.invalid', name: first }, { pid: s(p.id), msgId: s(msgId), text: '💬 Portal: ' + clip(text, 1900), head: first + ' (customer portal) on ' + (s(p.name) || 'a job'), link: (s(process.env.CRM_URL) || 'https://crm.grayco-cs.com').replace(/\/$/, '') + '/?portaled=' + encodeURIComponent(s(p.id)) });
+  return CMN.run({ email: 'customer@portal.invalid', name: first }, { pid: s(p.id), msgId: s(msgId), text: '💬 Portal: ' + clip(text, 1900), head: first + ' (customer portal) on ' + (s(p.name) || 'a job'), link: (s(process.env.CRM_URL) || 'https://crm.grayco-cs.com').replace(/\/$/, '') + '/?portaled=' + encodeURIComponent(s(p.id)),
+    portal: { customer: first, text: clip(text, 1200) } });   /* patch PORTALTEXT: the PM's text carries a reply code (_lib/portaltext.js) */
 }
 async function pHome(ctx){
   const sub = ctx.sub, data = ctx.data, pids = ctx.jobs.map(function(p){ return s(p.id); });
@@ -2245,9 +2246,11 @@ async function pBidSave(sub, body){
 
 /* ── messages (customer per job; sub per job + sub) ─────────────────────────── */
 async function msgInsert(pid, party, side, author, text, files, opt){
-  const id = newId('M');
+  const id = newId(opt && opt.via === 'text' ? 'MTX' : 'M');   /* patch PORTALTEXT: a PM's answer by text (the CRM shows "via text") */
   await dbPost('gc_portal_msg', { id: id, project_id: s(pid), party: party, side: side, author: clip(author, 80), text: clip(text, 4000),
     files: (files || []).map(function(f){ return { ref: s(f.ref), name: clip(f.name, 120), type: s(f.type) }; }).filter(function(f){ return refPath(f.ref); }) });
+  /* patch PORTALTEXT2: a GrayCo answer in a customer's thread (the CRM or a text code) stops that thread's escalation (office / Owners) */
+  if (s(party) === 'c' && side === 'gc') { try { await require('./_lib/portaltext.js').answered(s(pid), 'answered in the portal by ' + clip(author, 60)); } catch (e) {} }
   /* patch SUBTHREAD: a sub's thread → the job's 💬 Messages (tagged with the sub) + a notice to the sub when GrayCo wrote */
   if (/^s:/.test(s(party))) { try { await require('./_lib/subthread.js').after(subThreadDeps(), { id: id, pid: s(pid), subId: s(party).slice(2), side: side, author: author, text: text, files: (files || []).map(function(f){ return { name: clip(f && f.name, 120) }; }), notify: !(opt && opt.notify === false), tell: opt && Array.isArray(opt.tell) ? opt.tell.slice(0, 10) : undefined, kind: opt && opt.kind, ctx: opt && opt.ctx }); } catch (e) {} }   /* patch SUBQUIET: + the notice kind / facts for the sub-notice gate */   /* patch SUBFLOW: + tell (who the 💬 post names) */
   return id;
@@ -2262,7 +2265,8 @@ async function threadOut(pid, party, reader, noMark){
   }
   const refs = []; rows.forEach(function(m){ arr(m.files).forEach(function(f){ refs.push(f.ref); }); });
   const signed = await signRefs(refs);
-  return { ok: true, messages: rows.map(function(m){ return { id: m.id, mine: m.side === reader, by: m.side === 'gc' ? (s(m.author) || 'GrayCo') : s(m.author), text: s(m.text), at: m.created_at,
+  return { ok: true, messages: rows.map(function(m){ const tx = /^MTX/.test(s(m.id));   /* patch PORTALTEXT: staff see "(via text)"; the customer sees the PM's name */
+    return { id: m.id, mine: m.side === reader, by: m.side === 'gc' ? (s(m.author) || 'GrayCo') + (tx && reader === 'gc' ? ' (via text)' : '') : s(m.author), via: tx && reader === 'gc' ? 'text' : undefined, text: s(m.text), at: m.created_at,
     read: !!m.read_at, readAt: m.read_at || null, files: arr(m.files).map(function(f){ return fileOut(f, signed); }).filter(Boolean) }; }) };
 }
 
@@ -2862,6 +2866,8 @@ exports.handler = async function (event) {
   }
 };
 exports._core = { msgInsert: function(){ return msgInsert.apply(null, arguments); },   /* patch SUBTXT */
+  /* patch PORTALTEXT2: has GrayCo written in this customer thread after `iso`? (the escalation's check before each step) */
+  gcSince: async function(pid, iso){ const r = await dbGet('gc_portal_msg', 'select=id&project_id=' + eq(pid) + '&party=eq.c&side=eq.gc&created_at=gt.' + encodeURIComponent(s(iso)) + '&limit=1'); return Array.isArray(r) && r.length > 0; },
   subLinkActive: function(){ return subLinkActive.apply(null, arguments); }, portalBase: portalBase, partnerCtx: function(){ return partnerCtx.apply(null, arguments); }, partnerAction: function(){ return partnerAction.apply(null, arguments); }, pJob: function(){ return pJob.apply(null, arguments); }, pHome: function(){ return pHome.apply(null, arguments); },   /* patch SUBPHOTOS */
   _reset: function(){ kvCache = null; hits.clear(); }, payDateFor: payDateFor, sha: sha, hmac: hmac, linkFor: linkFor, cleanScope: cleanScope, crmSubs: crmSubs, pwHash: pwHash, pwOk: pwOk, starterOf: starterOf };
 

@@ -40,6 +40,9 @@ const openOn = async (X, pid) => { for (let k = 0; k < 4; k++) { await X.ev(pid 
   const cond = pid => typeof lines !== 'undefined' && !!document.getElementById('et-strip') && (!pid || ((typeof _gcLinkedProject === 'function' && _gcLinkedProject()) || {}).id === pid);
   const okk = await waitFor(X, cond, pid, 45000);
   if (okk) { await sleep(6000); if (await X.ev(cond, pid).catch(() => false)) return true; } } return false; };
+/* a computer that just signed in gets its job list from the cloud a moment later; the builder is opened for a job only once that
+   job is on its screen (asked before that, the builder finds no such job, and while the builder is busy the CRM holds cloud updates) */
+const jobsIn = (X, pid) => waitFor(X, pid => ((window._crm || {}).projects || []).some(p => p && p.id === pid), pid, 120000);
 const open = async pid => { await waitFor(A, () => !!(window._gcEST3 && window._gcEstTypes), null, 60000);
   await A.ev(() => { const s = document.getElementById('et-strip'); if (s) s.remove(); });
   await openOn(A, pid); };
@@ -221,11 +224,11 @@ ok('estimator: Estimate types read-only, save refused (by role)', ro && ro.dis &
 /* 11. ANY PM (not this job's PM) posts bid items from the estimate; a superintendent cannot */
 const C = await computer('pm2@grayco-cs.com', { build });
 await signIn(C, 'pm2@grayco-cs.com', 15000).catch(() => null); await ready(C);
-await openOn(C, 'pn');
+await jobsIn(C, 'pn'); await openOn(C, 'pn');
 await C.ev(() => { lines.push({ id: 'PMF', desc: 'Roof truss framing', qty: 2400, unit: 'per SF', cost: 3, cat: 'Framing', type: 'labor', mult: 'type' }); renderLines(); renderSummary(); }); await sleep(500);
 /* the PM's builder loads lazily and can come back up once more on a busy machine: keep the job's estimate and the line in place */
 await waitFor(C, () => { if (document.querySelector('[data-bi-sel="Framing"]')) return 1;
-  if (((typeof _gcLinkedProject === 'function' && _gcLinkedProject()) || {}).id !== 'pn') { window._gcEST3.newEst('pn'); return null; }
+  if (((typeof _gcLinkedProject === 'function' && _gcLinkedProject()) || {}).id !== 'pn') { if (Date.now() - (window.__zzReopen || 0) > 15000) { window.__zzReopen = Date.now(); window._gcEST3.newEst('pn'); } return null; }
   if (!lines.some(l => l.id === 'PMF')) lines.push({ id: 'PMF', desc: 'Roof truss framing', qty: 2400, unit: 'per SF', cost: 3, cat: 'Framing', type: 'labor', mult: 'type' });
   renderLines(); renderSummary(); return null; }, null, 90000);
 const n0 = POSTS.length;
@@ -236,7 +239,7 @@ ok('a PM who is not this job’s PM posts its Framing bid item from the estimate
 ok('…but does not pick sub bids on a job that is not theirs (existing rule)', cr.post === true && cr.pick === false, cr);
 const D2 = await computer('super@grayco-cs.com', { build });
 await signIn(D2, 'super@grayco-cs.com', 15000).catch(() => null); await ready(D2);
-await openOn(D2, 'pn'); await waitFor(D2, () => !!document.getElementById('bi-panel'), null, 30000);
+await jobsIn(D2, 'pn'); await openOn(D2, 'pn'); await waitFor(D2, () => !!document.getElementById('bi-panel'), null, 30000);
 await D2.ev(() => { lines.push({ id: 'SPF', desc: 'Stud framing', qty: 10, cost: 3, cat: 'Framing', type: 'labor', mult: 'type' }); renderLines(); }); await sleep(800);
 const sb = await D2.ev(() => ({ btn: !!document.querySelector('[data-bi-post]'), can: window._gcEstTypes.bids.canPost(), r: null }));
 sb.r = await D2.ev(() => window._gcEstTypes.bids.post({ groups: window._gcEstTypes.bids.groups() }).then(r => r));
@@ -246,18 +249,26 @@ ok('a superintendent gets no "Post" button and cannot post bid items (by role)',
 /* the offline harness does not draw this job's page, so a stand-in job header with ✏️ Edit Project is put in <main> (the same anchor the
    bid portal's 📢 Put on bid portal uses) and the job is the open one */
 await A.ev(() => { window._setView('projects'); }); await sleep(1500);
-await A.ev(() => { const m = document.querySelector('main'); const h = document.createElement('div'); h.id = 'zz-jobhead'; h.setAttribute('data-gc-keep', '1'); h.style.display = 'flex';
-  h.innerHTML = '<button type="button">✏️ Edit Project</button>'; m.insertBefore(h, m.firstChild); window._gcOpenProject = (window._crm.projects || []).find(x => x.id === 'pn'); });
+/* the screen can be drawn again meanwhile (the open job reset, <main> redrawn): the stand-in is put back whenever it is gone */
+const standIn = () => { const m = document.querySelector('main'); if (m && !document.getElementById('zz-jobhead')) { const h = document.createElement('div'); h.id = 'zz-jobhead'; h.setAttribute('data-gc-keep', '1'); h.style.display = 'flex';
+  h.innerHTML = '<button type="button">✏️ Edit Project</button>'; m.insertBefore(h, m.firstChild); }
+  if (((window._gcOpenProject || {}).id) !== 'pn') window._gcOpenProject = (window._crm.projects || []).find(x => x.id === 'pn'); return true; };
+await A.ev(standIn);
 const jb = await waitFor(A, () => { const b = document.getElementById('jbi-btn'); return b && { t: b.textContent, prev: (b.previousElementSibling || {}).textContent || '' }; }, null, 30000);
 ok('job page: "📢 Bid items" right after ✏️ Edit Project', jb && jb.t === '📢 Bid items' && /Edit Project/.test(jb.prev), jb);
 if (jb) {
   await A.ev(() => document.getElementById('jbi-btn').click());
-  await waitFor(A, () => document.querySelectorAll('[data-jbi-line]').length, null, 8000);
-  await A.ev(() => { const e = document.querySelector('[data-jbi-est]'); if (e && e.value !== 'EPN') { e.value = 'EPN'; e.dispatchEvent(new Event('change', { bubbles: true })); } });
-  await waitFor(A, () => document.querySelectorAll('[data-jbi-line^="EPN:"]').length === 3, null, 8000);
-  await A.ev(() => { const b = document.querySelector('[data-jbi-trade="Concrete"]'); b.checked = true; b.dispatchEvent(new Event('change', { bubbles: true })); }); await sleep(300);
+  /* the panel is drawn again when the screen repaints on a busy machine: open it again / pick the estimate again until its lines show */
+  await waitFor(A, standIn => { if (document.querySelectorAll('[data-jbi-line^="EPN:"]').length === 3 && document.querySelector('[data-jbi-trade="Concrete"]')) return 1;
+    (new Function('return (' + standIn + ')'))()();
+    const b = document.getElementById('jbi-btn'); if (b && !document.getElementById('jbi-panel')) { b.click(); return null; }
+    const e = document.querySelector('[data-jbi-est]'); if (e && e.value !== 'EPN') { e.value = 'EPN'; e.dispatchEvent(new Event('change', { bubbles: true })); }
+    return null; }, String(standIn), 60000);
+  const tick = await A.ev(() => { const b = document.querySelector('[data-jbi-trade="Concrete"]'); if (!b) return { op: (window._gcOpenProject || {}).id || null, head: !!document.getElementById('zz-jobhead'), btn: !!document.getElementById('jbi-btn'), panel: !!document.getElementById('jbi-panel'), lines: [...document.querySelectorAll('[data-jbi-line]')].map(x => x.getAttribute('data-jbi-line')) };
+    b.checked = true; b.dispatchEvent(new Event('change', { bubbles: true })); return null; }); await sleep(300);
+  if (tick) console.log('job page panel not ready: ' + JSON.stringify(tick));
   const n1 = POSTS.length;
-  await A.ev(() => document.querySelector('[data-jbi-post]').click());
+  await A.ev(() => { const b = document.querySelector('[data-jbi-post]'); b && b.click(); });
   await waitFor(A, () => /On the bid site/.test((document.getElementById('jbi-msg') || {}).textContent || ''), null, 10000);
   const jp = POSTS[n1] || {};
   ok('job page post → only the ticked Concrete line item (this job, its estimate)', POSTS.length === n1 + 1 && jp.pid === 'pn' && jp.estId === 'EPN' && JSON.stringify(jp.trades) === '["Concrete"]' && /Slab on grade 4 in/.test(jp.bidItems[0].scope) && !/Hang drywall|Wall framing/.test(JSON.stringify(jp.bidItems)), jp);

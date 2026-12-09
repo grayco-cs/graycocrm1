@@ -1,5 +1,6 @@
 // netlify/functions/x10-scheduled.js — patch X10, every 2 minutes (netlify.toml):
 //   · 📟 on-call pages nobody accepted in time → the next person on the rotation → every admin
+//   · 💬 customer portal messages → the PM's coded text (patch PORTALTEXT, _lib/portaltext.js): bundled ~2 min, held for quiet hours
 //   · once a day (7 AM Central): 🚚 vehicle reminders (oil / service, registration, insurance) → the driver + the
 //     office To-Do; 🔐 access codes of jobs that closed are wiped
 //   · the 1st of the month (8 AM Central): 💵 a statement for every customer with an open balance → ✅ Approvals
@@ -139,6 +140,8 @@ async function run(){
   } catch (e) { out.oncallError = s(e && e.message); }
   /* patch EMERGCALL: an emergency nobody acknowledged in 15 min → the CRM phones on call, then the 📞 Call order */
   try { out.emergcall = (await AUTO.gate('emergency_line')) || await require('./missed-call.js')._test.EC().tick(); } catch (e) { out.emergcallError = s(e && e.message); }
+  /* patch PORTALTEXT: customer portal messages → the PM's coded text (~2-minute bundle; held for the quiet hours, out after 7 AM) */
+  try { out.portalText = await require('./_lib/portaltext.js').flush(); } catch (e) { out.portalTextError = s(e && e.message); }
   const w = X.wall(now());
   if (w.hm >= '07:00') {
     try { out.daily = await once('daily:' + w.day, async function(){ const d = await getData(); return { fleet: (await AUTO.gate('x10_vehicle')) || await fleetDaily(d), codesWiped: (await AUTO.gate('x10_code_wipe', function(){ return codesWipeCount(d); })) || await codesWipe(d) }; }); } catch (e) { out.dailyError = s(e && e.message); }
