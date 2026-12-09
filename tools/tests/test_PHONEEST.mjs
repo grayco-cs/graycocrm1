@@ -34,7 +34,7 @@ function world(){
 const SIGN = [];
 H.onFn('portal', ({ body }) => (body && body.action === 'create') ? { ok: true, url: URLP.replace('S', 'T') } : { ok: true });
 H.onFn('portal-sign', ({ body }) => { SIGN.push(body); if (body && body.action === 'list') return { ok: true, items: [] }; return { ok: true, made: true, id: 'SR' + SIGN.length, portalOnly: !!(body && body.portalOnly) }; });
-const IPHONE = () => { try { Object.defineProperty(navigator, 'userAgent', { get: () => 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1' }); } catch (e) {} };
+const IPHONE = () => { try { localStorage.setItem('gc_quickest_off', '1'); } catch (e) {} /* patch QUICKEST took the phone door (every role → the quick form); this test keeps PHONEEST's own sheet behind QUICKEST's kill switch */ try { Object.defineProperty(navigator, 'userAgent', { get: () => 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1' }); } catch (e) {} };
 async function comp(name, who, mobile){
   const A = await H.computer(name, mobile ? { build, mobile: true, init: IPHONE } : { build, viewport: { width: 1280, height: 900 } });
   await H.signIn(A, who, 9000);

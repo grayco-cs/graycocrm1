@@ -189,7 +189,12 @@ try {
   await M.ev(() => { window.__ne = []; const E = window._gcEST3; if (E) { const f = E.newEst; E.newEst = function(pid){ window.__ne.push(pid); return f.apply(this, arguments); }; } });
   await M.page().locator('#_gcJobDash [data-gcne="job"]').tap(); await sleep(2500);
   const ne = await M.ev(() => ({ calls: window.__ne, view: !document.getElementById('_gcJobDash'), sel: !!document.getElementById('ej-ptpl'), simple: !!window._gcPhoneEst, sheet: !!document.getElementById('gc-phest'), pid: window._gcPhoneEst && window._gcPhoneEst.state().cur ? window._gcPhoneEst.state().cur.pid : '', tpl: !!document.querySelector('#gc-phest [data-pe-tpl][aria-pressed="true"]') }));
-  if (ne.simple) {   /* patch PHONEEST (owner 12/4): a PM on a phone gets the simple estimate (template → lines → terms → portal), not the builder */
+  const qk = await M.ev(() => window._gcQuickEst && document.getElementById('gc-qe') ? { pid: window._gcQuickEst.state().cur.pid, paper: window._gcQuickEst.state().cur.paper } : null);
+  if (qk) {   /* patch QUICKEST (owner 12/9): every estimating role on a phone gets the quick estimate form for this job, not the builder */
+    ok(qk.pid === 'P1' && !ne.calls.length && !ne.sel, 'on the job (PM phone): opens the quick estimate for THIS job — not the builder (QUICKEST)', { qk, ne });
+    ok(!!qk.paper, 'with the job\'s proposal template picked', qk);
+    await M.ev(() => window._gcQuickEst.close());
+  } else if (ne.simple) {   /* patch PHONEEST (owner 12/4): a PM on a phone gets the simple estimate (template → lines → terms → portal), not the builder */
     ok(ne.sheet && ne.pid === 'P1' && !ne.calls.length && !ne.sel, 'on the job (PM phone): opens the simple estimate for THIS job — not the builder (PHONEEST)', ne);
     ok(ne.tpl, 'with the job\'s proposal template picked', ne);
     await M.ev(() => window._gcPhoneEst.close());

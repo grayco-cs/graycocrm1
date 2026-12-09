@@ -143,7 +143,7 @@ H.onFn('texts', async ({ body, query }) => {
   return { status: r.code, body: r.body };
 });
 H.onFn('voice-intake', () => ({ ok: true, actions: [] }));
-const IPHONE = () => { try { Object.defineProperty(navigator, 'userAgent', { get: () => 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1' }); Object.defineProperty(navigator, 'standalone', { get: () => true }); } catch (e) {} };
+const IPHONE = () => { try { localStorage.setItem('gc_quickest_off', '1'); } catch (e) {} /* patch QUICKEST took the phone estimate door; this suite keeps checking PHONEEST's sheet behind QUICKEST's kill switch (test_QUICKEST covers the quick form) */ try { Object.defineProperty(navigator, 'userAgent', { get: () => 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1' }); Object.defineProperty(navigator, 'standalone', { get: () => true }); } catch (e) {} };
 const c = await H.computer('PM', { build, mobile: true, init: IPHONE });
 const p = c.page();
 /* the file store: the four made-up files by their fingerprints */
