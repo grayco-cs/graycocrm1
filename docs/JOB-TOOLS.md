@@ -14,7 +14,7 @@ Also included:
 - **Bid results (Glenn).** 7 days after a *submitted* bid's due date, if it is still not won or lost, an e-mail from gmiller@ goes to the bid's "due to" e-mail asking for the results.
   - It sends on weekdays, 9 AM–4 PM Central, once per bid.
   - It is Glenn's own e-mail to a GC, not a customer, so it goes straight out without approval.
-  - Replies go to Glenn and to `results+<lead>@in.grayco-cs.com`. The CRM files the answer and shows it on Glenn's Dashboard → **🏆 GC scorecard**, with Mark won / lost buttons. The scorecard also shows win rate by GC, average bid, $ won and a "worth bidding" score.
+  - Replies go to Glenn and to `results+<lead>@in.grayco-cs.com`. The CRM files the answer (gc_bid_results). The Dashboard's 🏆 GC scorecard card was removed (owner 12/9, patch DASHSCOPE); mark the bid won or lost on the lead.
 - **New-hire autopilot.** When a candidate is marked **Hired** in Admin → Hiring, the CRM:
   - makes the offer letter PDF, which waits on ✅ Approvals for an admin;
   - adds office to-dos for the W-4, I-9, direct deposit and policies, plus license and insurance for anyone who drives to jobs;
