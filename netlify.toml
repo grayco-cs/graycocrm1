@@ -511,6 +511,13 @@
   status = 200
   force = true
 
+# patch PORTALWELCOME: portal.html loads portal-welcome.js ("👋 Welcome to your GrayCo portal") — before the catch-all below
+[[redirects]]
+  from = "https://portal.grayco-cs.com/portal-welcome.js"
+  to = "/portal-welcome.js"
+  status = 200
+  force = true
+
 # patch CLAIMHELP: portal.html loads portal-claimhelp.js ("🛡 Your insurance claim") — without this rule the portal host answers it with the page
 [[redirects]]
   from = "https://portal.grayco-cs.com/portal-claimhelp.js"
