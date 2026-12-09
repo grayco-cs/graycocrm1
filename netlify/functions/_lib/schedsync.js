@@ -38,7 +38,7 @@ const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 function md(d){ if (!okDay(d)) return s(d); const x = new Date(d + 'T12:00:00Z'); return DOW[x.getUTCDay()] + ' ' + (x.getUTCMonth() + 1) + '/' + x.getUTCDate(); }
 function hash(t){ let h = 5381; t = String(t); for (let i = 0; i < t.length; i++) h = ((h << 5) + h + t.charCodeAt(i)) | 0; return (h >>> 0).toString(36); }
 
-/* ── the job's colour (stable from its id; readable on white, ≥ 4.5:1; no navy) — the chip with the job's name always shows ── */
+/* ── the job's color (stable from its id; readable on white, ≥ 4.5:1; no navy) — the chip with the job's name always shows ── */
 const PALETTE = ['#0f766e', '#7e22ce', '#b45309', '#be185d', '#15803d', '#b91c1c', '#0e7490', '#4d7c0f', '#a21caf', '#9a3412'];
 function jobColor(pid){ let h = 0; const t = s(pid); for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) >>> 0; return PALETTE[h % PALETTE.length]; }
 

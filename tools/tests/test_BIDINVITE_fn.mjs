@@ -61,13 +61,13 @@ ok('4 a sub with an account already → the sign-in link (no token)', r.b.mailed
 const svConfirm = async (email) => { const C = require('crypto'), row = rowsOf('users').find(x => x.email === email), tok = C.randomBytes(32).toString('base64url');
   row.data.emailVerify = { hash: C.createHash('sha256').update(tok).digest('hex'), exp: new Date(Date.now() + 864e5).toISOString() }; return call('', { action: 'signup-confirm', token: tok }); };
 /* ═══ sign-up: invited → approved ═══ */
-r = await call('', { action: 'register', email: 'new@sub.test', password: 'Sub-Pass-111', profile: { name: 'Nina New', company: 'Newco Paint', acctType: 'sub' } });
+r = await call('', { action: 'register', email: 'new@sub.test', password: 'Sub-Pass-111', profile: { description: 'We do this trade on commercial and multifamily jobs around Memphis, crew of six.', serviceArea: 'Shelby County', name: 'Nina New', company: 'Newco Paint', acctType: 'sub' } });
 const c5 = await svConfirm('new@sub.test');   /* SIGNUPVERIFY: an e-mail-only invite confirms first */
 let u = (rowsOf('users').find(x => x.email === 'new@sub.test') || {}).data || {};
 ok('5 the invited sub signs up (same e-mail, without the link) → once the e-mail is confirmed (SIGNUPVERIFY): approved, linked to the job', r.b.verify === true && c5.b.approved === true && u.approved === true && u.invitedJobId === 'J1' && u.approvedAuto === 'invited', u);
-r = await call('', { action: 'register', email: 'sup@supply.test', password: 'Sup-Pass-222', invite: rowsOf('invites').find(x => x.email === 'sup@supply.test').data.token, job: 'J2', profile: { name: 'Sue Supply', company: 'Supply Co', acctType: 'supplier' } });
+r = await call('', { action: 'register', email: 'sup@supply.test', password: 'Sup-Pass-222', invite: rowsOf('invites').find(x => x.email === 'sup@supply.test').data.token, job: 'J2', profile: { description: 'We do this trade on commercial and multifamily jobs around Memphis, crew of six.', serviceArea: 'Shelby County', name: 'Sue Supply', company: 'Supply Co', acctType: 'supplier' } });
 ok('6 …with the link (token) → approved', r.b.approved === true);
-r = await call('', { action: 'register', email: 'self@sub.test', password: 'Sub-Pass-333', profile: { name: 'Sam Self', company: 'Selfco', acctType: 'sub' } });
+r = await call('', { action: 'register', email: 'self@sub.test', password: 'Sub-Pass-333', profile: { description: 'We do this trade on commercial and multifamily jobs around Memphis, crew of six.', serviceArea: 'Shelby County', name: 'Sam Self', company: 'Selfco', acctType: 'sub' } });
 ok('7 a sub who signs up on their own still waits for an admin', r.b.approved === false);
 
 /* ═══ 📨 Send sign-up link (one sub, no job) ═══ */
@@ -77,9 +77,9 @@ ok('8 📨 Send sign-up link in data-entry mode: the e-mail AND the text from th
 ok('9 the invite row: job "signup", the token in both links, every send logged (mailedAt, textedAt, sends)', inv4.job_id === 'signup' && (t4.Body || '').indexOf(inv4.data.token) > -1 && (m4.html || '').indexOf(inv4.data.token) > -1 && inv4.data.mailedAt && inv4.data.textedAt && inv4.data.sends.length === 1, inv4.data);
 r = await call('', { action: 'invite-info', invite: inv4.data.token, job: 'signup' });
 ok('10 the link opens the sign-up ("the GrayCo bid site")', r.b.ok === true && /GrayCo bid site/.test(r.b.jobTitle) && r.b.email === 'lee@sub.test', r.b);
-r = await call('', { action: 'register', email: 'lee.other@sub.test', password: 'Sub-Pass-444', invite: inv4.data.token, job: 'signup', profile: { name: 'Other Person', company: 'Other Coatings', acctType: 'sub' } });
+r = await call('', { action: 'register', email: 'lee.other@sub.test', password: 'Sub-Pass-444', invite: inv4.data.token, job: 'signup', profile: { description: 'We do this trade on commercial and multifamily jobs around Memphis, crew of six.', serviceArea: 'Shelby County', name: 'Other Person', company: 'Other Coatings', acctType: 'sub' } });
 ok('11 …a different e-mail on the link is not approved by it (the link names the e-mail)', r.b.approved === false);
-r = await call('', { action: 'register', email: 'lee@sub.test', password: 'Sub-Pass-555', invite: inv4.data.token, job: 'signup', profile: { name: 'Lee Link', company: 'Link Drywall', acctType: 'sub' } });
+r = await call('', { action: 'register', email: 'lee@sub.test', password: 'Sub-Pass-555', invite: inv4.data.token, job: 'signup', profile: { description: 'We do this trade on commercial and multifamily jobs around Memphis, crew of six.', serviceArea: 'Shelby County', name: 'Lee Link', company: 'Link Drywall', acctType: 'sub' } });
 u = (rowsOf('users').find(x => x.email === 'lee@sub.test') || {}).data || {};
 ok('12 signing up from the link → approved (no job attached)', r.b.approved === true && u.approvedAuto === 'signup-link' && !u.invitedJobId, u);
 r = await hub(OWNER, { op: 'signuplink', name: 'Text Only', phone: '901-555-0177', via: ['sms'] });

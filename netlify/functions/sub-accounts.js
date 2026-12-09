@@ -521,6 +521,13 @@ exports.handler = async function(event){
   try {
     const who = await staffAuth(event);
     if (!who.ok) return reply(who.statusCode, { ok: false, error: who.error });
+    /* patch SUBTRADES: new typed trades / services tags / service areas — the office decides (Owners and executives may too) */
+    if (action === 'trades-review' || action === 'trades-decide' || action === 'trades-vocab') {
+      const TRV = require('./_lib/tradereview.js');
+      if (action === 'trades-vocab') return reply(200, { ok: true, vocab: await TRV.vocab(true) });
+      if (action === 'trades-review') return reply(200, await TRV.list(who));
+      return reply(200, await TRV.decide(who, body));
+    }
     if (!who.admin && !who.office) return reply(403, { ok: false, error: 'Only an owner (Owner 1 or Owner 2) — or the office, to look — opens sub portal accounts.' });
     const out = await act(action, body, who, event);
     if (['list', 'log', 'crm-subs', 'get', 'crm-feed', 'doc-link'].indexOf(action) < 0) { try { await PS().mark('account'); } catch (e) {} }   /* patch PORTALSUBS: the CRM's Subs list catches the change */

@@ -72,7 +72,7 @@ try {
       && v.q === DAY(7) && v.gc === 'Demo Builders Inc' && v.pt === 'commercial' && v.bond && v.est === SID(EST) && v.pm === SID(PM), v);
   const linked = await A.innerText('[data-bsfill="linked"]');
   ok('1c the link is shown with the CRM files (bid form 🔒 staff only) and the plan link; trades only suggested', /Linked to the CRM lead/.test(linked) && /A-101 Plans/.test(linked) && /Bid Form/.test(linked) && /Staff only/.test(linked) && /drive\.google/.test(linked)
-    && !!(await A.$('[data-bsfill-trade="Painting"]')), linked);
+    && !!(await A.$('[data-bsfill-trade="Paint"]')), linked);
   ok('1d no customer phone / e-mail anywhere on the form', !/901-555-0100|customer@example/.test(await A.evaluate(() => document.body.innerText)));
   await shot(A, '1b_filled');
   const n0 = rowsOf('jobs').length;

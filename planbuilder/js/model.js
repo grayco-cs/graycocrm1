@@ -113,7 +113,7 @@ export function wallsAtPoint(level, p, tol = 0.05) {
   return out;
 }
 
-// Split a wall at fraction t; openings move to whichever half holds their centre.
+// Split a wall at fraction t; openings move to whichever half holds their center.
 export function splitWall(level, w, t) {
   const L = dist(w.a, w.b);
   if (t <= 0.02 || t >= 0.98 || L < 0.5) return null;
@@ -296,7 +296,7 @@ function buildTemplate(id, catalog) {
     b.room('Primary bedroom', 32, 17, 16, 13, 'flr-carpet', 'pnt-int-blue');
     b.room('Primary bath', 48, 17, 12, 7, 'flr-tile-porc', 'pnt-int-white');
     b.room('Walk-in closet', 48, 24, 12, 6, 'flr-carpet', 'pnt-int-white');
-    // items are placed by their centre point
+    // items are placed by their center point
     b.item('cab-base', 25, 1.0, 0, catalog, { w: 8 });
     b.item('cab-wall', 25, 0.5, 0, catalog, { w: 8 });
     b.item('ap-range', 19.75, 1.1, 0, catalog);

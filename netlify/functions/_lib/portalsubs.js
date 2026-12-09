@@ -65,6 +65,12 @@ function spOut(p){
   const d = SPC.plain(p.description, SPC.LIM.descMax, true); if (d) o.description = d;
   const rows = SPC.feedRows(p.prices); if (rows.length) { o.prices = rows; o.pricesUpdatedAt = s(p.pricesUpdatedAt).slice(0, 30) || SPC.lastUpdated(rows); }
   ['deliveryFee', 'minOrder'].forEach(function(k){ if (typeof p[k] === 'number' && isFinite(p[k]) && p[k] >= 0) o[k] = p[k]; });
+  /* patch SUBTRADES: the picked service areas / services tags, and what the "Finish your profile" step will ask for (the approval card's line) */
+  const TR = require('./trades.js');
+  if (Array.isArray(p.serviceAreas) && p.serviceAreas.length) o.serviceAreas = p.serviceAreas.slice(0, 40).map(function(x){ return s(x).slice(0, 60); });
+  if (Array.isArray(p.services) && p.services.length) o.services = p.services.slice(0, 20).map(function(x){ return s(x).slice(0, 60); });
+  const miss = []; if (!o.description) miss.push('description'); if (!TR.hasArea(p)) miss.push('serviceArea');
+  if (miss.length && (p.approved !== true || p.mustFinish === true)) o.finishMissing = miss;
   return o;
 }
 /* the marker: { at, v } only — the CRM reads nothing else from it */

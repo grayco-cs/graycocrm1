@@ -79,7 +79,7 @@ const spf = async (action, body) => { const r = await SPF.handler({ httpMethod: 
 const pa = async (action, body, tok) => { reset(); const r = await PA.handler({ httpMethod: 'POST', headers: { origin: 'https://portal.test', 'x-nf-client-connection-ip': ip(), authorization: 'Bearer ' + tok }, body: JSON.stringify(Object.assign({ action }, body || {})) }); return { status: r.statusCode, data: JSON.parse(r.body || '{}') }; };
 const profOf = e => (T.sp_rows.find(r => r.collection === 'users' && (r.email === e || (r.data || {}).email === e)) || {}).data;
 const bids = async tok => ((await pa('s-sync', {}, tok)).data.bids || []);
-const PROFILE = (co, tr) => ({ name: 'Sam ' + co.split(' ')[0], company: co, phone: '901-555-01' + String(10 + T.sp_rows.length).slice(-2), trades: tr, businessCity: 'Memphis', businessState: 'TN' });
+const PROFILE = (co, tr) => ({ description: 'We do this trade on commercial and multifamily jobs around Memphis, crew of six.', serviceArea: 'Shelby County', name: 'Sam ' + co.split(' ')[0], company: co, phone: '901-555-01' + String(10 + T.sp_rows.length).slice(-2), trades: tr, businessCity: 'Memphis', businessState: 'TN' });
 
 /* 1. self sign-up */
 let m0 = MAILS.length;

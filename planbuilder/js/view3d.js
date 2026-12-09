@@ -494,7 +494,7 @@ export class View3D {
       const ang = Math.atan2(w.b.y - w.a.y, w.b.x - w.a.x);
       const dir = { x: Math.cos(ang), y: Math.sin(ang) };
       const t = w.thickness || 0.5;
-      // colours of each face: +z (local) side = plan right of a->b
+      // colors of each face: +z (local) side = plan right of a->b
       const right = { x: -dir.y, y: dir.x };
       const m = lerp(w.a, w.b, 0.5);
       const side = (sg) => ({ x: m.x + right.x * sg * (t / 2 + 0.5), y: m.y + right.y * sg * (t / 2 + 0.5) });

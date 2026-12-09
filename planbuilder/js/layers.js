@@ -17,7 +17,7 @@ import * as THREE from 'three';
 import { buildSystems, isFixture } from './systems.js';
 import { findProduct } from './catalog.js';
 
-// id, name, short name, inner (drawn inside the walls), opacity in X-ray, colour (for the panel and the pricing)
+// id, name, short name, inner (drawn inside the walls), opacity in X-ray, color (for the panel and the pricing)
 export const LAYERS = [
   { id: 'found', name: 'Foundation', short: 'Foundation', inner: true, xray: 1, color: '#9aa3ad', hint: 'Slab and footings' },
   { id: 'frame', name: 'Framing', short: 'Framing', inner: true, xray: 1, color: '#e0a458', hint: 'Studs, headers, trusses / joists, steel' },

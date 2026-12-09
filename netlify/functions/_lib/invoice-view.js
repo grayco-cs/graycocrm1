@@ -15,7 +15,7 @@
      · ACH bank details (that computer's localStorage) → never sent by the server: the paragraph "available on request" stays;
      · "📷 View Job Photos" (CompanyCam) → not shown: the portal never links to CompanyCam (patch U2);
      · the GrayCo header (window._gcDocHeader, patch LOGO2) → docHeader() below, the same markup; the white logo comes from
-       /img/grayco-logo-white.png (served on the portal host), the colour one (print) is embedded.
+       /img/grayco-logo-white.png (served on the portal host), the color one (print) is embedded.
    Every text from the CRM is HTML-escaped first (the CRM writes it raw into its own window). */
 'use strict';
 const LOGO = require('./logo-wide.js');
@@ -26,7 +26,7 @@ function escObj(o){ const out = {}; Object.keys(o || {}).forEach(function(k){ co
 const NAME = 'GrayCo Construction Services', PHONE = '901-585-0944', WEB = 'grayco-cs.com', LIC = 'TN #85034 BCB · AR #0486990627 · MS #27769';
 const LOGO_RATIO = 420 / 254;
 function coAddr(){ try { return s(require('./brand.js').companyAddress()); } catch (e) { return ''; } }
-function colourLogo(){ const b = LOGO && (LOGO.jpegBase64 || LOGO.b64); return b ? 'data:image/jpeg;base64,' + b : 'https://crm.grayco-cs.com/grayco-logo.jpg'; }
+function colorLogo(){ const b = LOGO && (LOGO.jpegBase64 || LOGO.b64); return b ? 'data:image/jpeg;base64,' + b : 'https://crm.grayco-cs.com/grayco-logo.jpg'; }
 /* index.html W._gcDocHeader (patch LOGO2), the same markup */
 function docHeader(o){
   o = o || {};
@@ -37,7 +37,7 @@ function docHeader(o){
   const WHITE = s(o.whiteLogo) || whiteLogo();
   return (dual ? '<style>.gc-dual img{display:block}.gc-dual .gc-p{display:none}@media print{.gc-dual .gc-d{display:none!important}.gc-dual .gc-p{display:block!important}.gc-dual .gc-t1{color:#0f2440!important;-webkit-text-fill-color:#0f2440!important}.gc-dual .gc-t2{color:#333!important}.gc-dual .gc-t3{color:#555!important}}</style>' : '')
     + '<div data-gc-logo="1" class="gc-doc-head' + (dual ? ' gc-dual' : '') + '" style="font-family:Arial,Helvetica,sans-serif;text-align:center;' + (dk ? 'margin:0;padding:0;' : 'border-bottom:2px solid #241968;padding:0 0 8px;margin:0 0 12px;') + 'page-break-inside:avoid;-webkit-print-color-adjust:exact;print-color-adjust:exact">'
-    + (dual ? img(WHITE, 'gc-d', lw) + img(colourLogo(), 'gc-p', lc) : img(dk ? WHITE : colourLogo(), '', lw))
+    + (dual ? img(WHITE, 'gc-d', lw) + img(colorLogo(), 'gc-p', lc) : img(dk ? WHITE : colorLogo(), '', lw))
     + '<div class="gc-t1" style="font-size:15pt;font-weight:800;line-height:1.3;text-align:center;color:' + (dk ? '#fff' : '#0f2440') + ';letter-spacing:.3px">' + NAME + '</div>'
     + '<div class="gc-t2" style="font-size:9.5pt;font-weight:400;line-height:1.4;text-align:center;color:' + (dk ? '#cfd8e6' : '#333') + '">' + line2 + '</div>'
     + (o.noLicense ? '' : '<div class="gc-t3" style="font-size:8.5pt;font-weight:400;line-height:1.4;text-align:center;color:' + (dk ? '#9fb0c8' : '#555') + '">' + LIC + '</div>') + '</div>';

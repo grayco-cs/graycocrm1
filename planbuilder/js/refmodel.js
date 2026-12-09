@@ -98,7 +98,7 @@ async function loadObject(bundle) {
     throw new Error('Not a 3D model PlanBuilder can show: ' + name);
   } finally { setTimeout(() => Object.values(urls).forEach(u => URL.revokeObjectURL(u)), 20000); }
 }
-/** IFC meshes (world metres) → one group per storey, meshes merged by colour. */
+/** IFC meshes (world metres) → one group per storey, meshes merged by color. */
 export function ifcObject(g) {
   const root = new THREE.Group(); root.userData.ifc = true;
   const byStorey = new Map();

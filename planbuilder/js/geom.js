@@ -112,7 +112,7 @@ export function wallDir(w) {
 // Unit normal (left side of a->b in plan coordinates).
 export function wallNormal(w) { const d = wallDir(w); return { x: d.y, y: -d.x }; }
 
-// An opening sits on a wall at fraction t of the centre line. Its span along the wall in feet.
+// An opening sits on a wall at fraction t of the center line. Its span along the wall in feet.
 export function openingSpan(o, w) {
   const L = wallLength(w);
   const c = o.t * L;

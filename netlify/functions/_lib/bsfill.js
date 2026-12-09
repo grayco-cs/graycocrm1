@@ -168,7 +168,8 @@ function fill(c, data){
   set('projectType', ptype(s(l && (l.type || l.leadKind)) || s(p && p.type)));
   set('scope', scopeOf(e, l, p));
   set('specifications', s(l && l.specs) || s(p && p.specs));
-  const tr = arr(l && l.trades).concat(arr(F.trades)).map(s).filter(Boolean); set('tradesSuggested', tr.filter(function(t, i){ return tr.map(low).indexOf(low(t)) === i; }).slice(0, 20));
+  const tr = [];   /* patch SUBTRADES: suggested on the master trade list ("Painting" → "Paint"); a trade not on it stays as typed */
+  arr(l && l.trades).concat(arr(F.trades)).map(s).filter(Boolean).forEach(function(x){ let c = null; try { c = require('./trades.js').canon([x]); } catch (e) {} if (c && c.labels.length && !c.unknown.length) c.labels.forEach(function(y){ tr.push(y); }); else tr.push(x); }); set('tradesSuggested', tr.filter(function(t, i){ return tr.map(low).indexOf(low(t)) === i; }).slice(0, 20));
   set('siteWalk', walkOf(l, p));
   set('questionsDue', day(l && l.questionsDue) || day(F.questionsDue));
   set('startDate', day((l && l.startDate) || (p && p.startDate))); set('duration', s((l && l.duration) || (p && p.duration)).slice(0, 120));

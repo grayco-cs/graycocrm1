@@ -166,7 +166,7 @@ ok('33b e-mail on → 📨 Invite (a person\'s click) sends it; both tries kept 
 
 /* ═══ sign-up links the manual bid ═══ */
 const tokOf = e => rowsOf('invites').find(x => x.email === e).data.token;
-r = await call('', { action: 'register', email: 'new@deltaplumb.test', password: 'Delta-Pass-1', invite: tokOf('new@deltaplumb.test'), job: 'J1', profile: { name: 'Gus Gas', company: 'Delta Plumbing & Gas', phone: '901-555-0199', businessCity: 'Memphis', businessState: 'TN', trades: ['Plumbing'] } });
+r = await call('', { action: 'register', email: 'new@deltaplumb.test', password: 'Delta-Pass-1', invite: tokOf('new@deltaplumb.test'), job: 'J1', profile: { description: 'We do this trade on commercial and multifamily jobs around Memphis, crew of six.', serviceArea: 'Shelby County', name: 'Gus Gas', company: 'Delta Plumbing & Gas', phone: '901-555-0199', businessCity: 'Memphis', businessState: 'TN', trades: ['Plumbing'] } });
 const du = rowsOf('users').find(x => x.email === 'new@deltaplumb.test');
 const linked = rowData('bids/' + MB.id);
 ok('34 the invited company signs up with the invite link → its manual bid is on the new account (who / when kept)', r.code === 200 && du && linked.userId === du.id && /invite/.test(linked.linkedVia) && linked.source === 'manual' && linked.log.length === 2, { r: r.b, l: linked && [linked.userId, linked.linkedVia] });
@@ -182,7 +182,7 @@ const SPX = require(path.join(FN, 'subportal.js'))._hub.bidmanual;
 r = await call('tk-owner', { action: 'bid-manual', kind: 'bids', jobId: 'J1', company: 'Hot Air HVAC', email: 'hal@hotair.test', trade: 'HVAC', amount: 30000, invite: false });
 const HB = r.b.record;
 ok('37 "invite" unticked → saved, no invite sent', r.code === 200 && !r.b.invite && !MAIL.some(x => (x.to || []).includes('hal@hotair.test')), r.b);
-r = await call('', { action: 'register', email: 'hal@hotair.test', password: 'HotAir-Pass-1', profile: { name: 'Hal Hot', company: 'Hot Air HVAC', phone: '901-555-0177', businessCity: 'Memphis', businessState: 'TN', trades: ['HVAC'] } });
+r = await call('', { action: 'register', email: 'hal@hotair.test', password: 'HotAir-Pass-1', profile: { description: 'We do this trade on commercial and multifamily jobs around Memphis, crew of six.', serviceArea: 'Shelby County', name: 'Hal Hot', company: 'Hot Air HVAC', phone: '901-555-0177', businessCity: 'Memphis', businessState: 'TN', trades: ['HVAC'] } });
 ok('38 a self sign-up (same e-mail) is not linked before the e-mail is confirmed', r.code === 200 && !rowData('bids/' + HB.id).userId, rowData('bids/' + HB.id));
 { const C = require('crypto'), row = rowsOf('users').find(x => x.email === 'hal@hotair.test'), tok = C.randomBytes(32).toString('base64url');
   row.data.emailVerify = { hash: C.createHash('sha256').update(tok).digest('hex'), exp: new Date(Date.now() + 864e5).toISOString() }; await call('', { action: 'signup-confirm', token: tok }); }

@@ -16,7 +16,7 @@ const BRAND = {
   web: 'https://grayco-cs.com',
   licenses: 'TN #85034 BCB · AR #0486990627 · MS #27769',
   logoPath: '/portal-logo.png',                 /* white logo: for dark bands */
-  logoColorPath: '/grayco-logo-wide.jpg',       /* patch LOGO: the colour logo (420 x 254), for white e-mail headers */
+  logoColorPath: '/grayco-logo-wide.jpg',       /* patch LOGO: the color logo (420 x 254), for white e-mail headers */
   reviewUrl: 'https://share.google/quDuhdlL0ckxPLLY3',
   navy: '#0F1D2F', gold: '#D4A017', ink: '#14202E', cream: '#F5F1E8'
 };
@@ -132,8 +132,8 @@ function shell(html, o){
   const inner = bodyOf(html);
   const hasLogo = /portal-logo\.png|grayco-logo/i.test(inner);
   /* patch LOGOALL (owner 10/23: "should have our logo on it"): the logo header is centered, like every printed paper */
-  /* patch LOGO: (owner 10/26: every document carries the logo): the colour logo at the LEFT, 0.7 in tall, GrayCo Construction Services · phone · licenses beside it, on white */
-  /* patch LOGO2 (the 10/22 rule "always center the headers"): the colour logo centered, 0.7 in tall, the name / phone / licenses centered under it */
+  /* patch LOGO: (owner 10/26: every document carries the logo): the color logo at the LEFT, 0.7 in tall, GrayCo Construction Services · phone · licenses beside it, on white */
+  /* patch LOGO2 (the 10/22 rule "always center the headers"): the color logo centered, 0.7 in tall, the name / phone / licenses centered under it */
   const head = hasLogo ? '' : '<tr><td align="center" style="background:#ffffff;padding:14px 24px 10px;border-bottom:4px solid ' + BRAND.gold + ';text-align:center">' +
     '<img src="' + esc(o.logoUrl || logoColorUrl()) + '" alt="' + BRAND.name + '" width="111" height="67" style="display:block;margin:0 auto 6px;width:111px;height:67px;border:0">' +
     '<div style="font-family:Arial,Helvetica,sans-serif;line-height:1.4;text-align:center"><div style="font-size:17px;font-weight:bold;color:' + BRAND.navy + '">' + BRAND.name + '</div>' +

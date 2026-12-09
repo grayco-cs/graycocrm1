@@ -217,8 +217,8 @@ footer{margin-top:64px;padding-top:20px;border-top:1px solid var(--rule);
   <li class="link manual"><span class="step">09</span><span class="what">Sub invoice approved</span><span class="pill p-click">needs a click</span></li>
   <li class="link manual"><span class="step">10</span><span class="what">Approved bill onto the pay list</span><span class="pill p-click">needs a click</span></li>
   <li class="link manual"><span class="step">11</span><span class="what">Supplier bill onto the pay list</span><span class="pill p-click">needs a click</span></li>
-  <li class="link manual"><span class="step">12</span><span class="what">Cheque written</span><span class="pill p-click">needs a click</span></li>
-  <li class="link manual"><span class="step">13</span><span class="what">Cheque posted to the books</span><span class="pill p-click">needs a click</span></li>
+  <li class="link manual"><span class="step">12</span><span class="what">Check written</span><span class="pill p-click">needs a click</span></li>
+  <li class="link manual"><span class="step">13</span><span class="what">Check posted to the books</span><span class="pill p-click">needs a click</span></li>
   <li class="link manual"><span class="step">14</span><span class="what">Payroll withholding recorded</span><span class="pill p-click">needs a click</span></li>
   <li class="link manual"><span class="step">15</span><span class="what">Payroll approved for the week</span><span class="pill p-click">needs a click</span></li>
   <li class="link broken"><span class="step">16</span><span class="what">Profit and loss per job<small>The one number that tells you if a job made money</small></span><span class="pill p-gone">missing</span></li>
@@ -242,7 +242,7 @@ footer{margin-top:64px;padding-top:20px;border-top:1px solid var(--rule);
     <ul>
       <li><code>_gcCommissionsOwed</code> — what each PM is owed right now</li>
       <li><code>_gcCommissionsDueThisRun</code> — what goes in this pay run</li>
-      <li><code>_gcOpenChecksToWrite</code> — a cheques-to-write screen</li>
+      <li><code>_gcOpenChecksToWrite</code> — a checks-to-write screen</li>
       <li><code>_gcOverdueList</code> — overdue scoped to who's looking</li>
       <li><code>_gcCustomerYearTotals</code> — what a customer spent this year</li>
     </ul>
@@ -287,12 +287,12 @@ footer{margin-top:64px;padding-top:20px;border-top:1px solid var(--rule);
 <table>
   <thead><tr><th>Accounting piece</th><th>State</th><th>What it means for you</th></tr></thead>
   <tbody>
-    <tr><td>General ledger / register</td><td class="mono" style="color:var(--good)">present</td><td>Every cheque and payment lands here already</td></tr>
+    <tr><td>General ledger / register</td><td class="mono" style="color:var(--good)">present</td><td>Every check and payment lands here already</td></tr>
     <tr><td>Bank reconciliation</td><td class="mono" style="color:var(--good)">present</td><td>Wired, run by hand</td></tr>
     <tr><td>Money owed to us, aged</td><td class="mono" style="color:var(--good)">present</td><td>Overdue tracking works</td></tr>
     <tr><td>1099s for subs</td><td class="mono" style="color:var(--good)">present</td><td>Sub payment totals are tracked</td></tr>
     <tr><td>Payroll tax &amp; withholding</td><td class="mono" style="color:var(--good)">present</td><td>The strongest part of the system</td></tr>
-    <tr><td>Job costing</td><td class="mono" style="color:var(--good)">present</td><td>Materials, labour, subs per job</td></tr>
+    <tr><td>Job costing</td><td class="mono" style="color:var(--good)">present</td><td>Materials, labor, subs per job</td></tr>
     <tr><td>MS contractor's tax</td><td class="mono" style="color:var(--good)">present</td><td>3.5% off the top before splits</td></tr>
     <tr><td><strong>Profit &amp; loss per job</strong></td><td class="mono" style="color:var(--bad)">missing</td><td>You can't see which jobs made money</td></tr>
     <tr><td><strong>Money we owe, aged</strong></td><td class="mono" style="color:var(--bad)">missing</td><td>No view of what's due to subs and suppliers over time</td></tr>
@@ -315,7 +315,7 @@ footer{margin-top:64px;padding-top:20px;border-top:1px solid var(--rule);
       <li>Commission when a job is collected in full</li>
       <li>Sub invoices matched to jobs by PO</li>
       <li>Sub pay terms stamped on each invoice</li>
-      <li>Friday cheque list into the office to-do</li>
+      <li>Friday check list into the office to-do</li>
       <li>Supplier bills due, into the to-do</li>
       <li>Accounts reconciled</li>
     </ul>
@@ -355,17 +355,17 @@ footer{margin-top:64px;padding-top:20px;border-top:1px solid var(--rule);
   </li>
   <li>
     <h3>Profit and loss per job</h3>
-    <p>Contract, minus MS tax, minus overhead, minus materials, labour, subs and supplier bills — the pieces all already exist and are already being added up for commission. This assembles them into one number per job and a total for the company.</p>
+    <p>Contract, minus MS tax, minus overhead, minus materials, labor, subs and supplier bills — the pieces all already exist and are already being added up for commission. This assembles them into one number per job and a total for the company.</p>
     <span class="tag">the biggest gap against QuickBooks · reuses working code</span>
   </li>
   <li>
     <h3>Wire up what's already built</h3>
-    <p>The commission screens, the cheques-to-write screen, the office manager's home, sub pay terms and the insurance tag all exist and work — they just have no button. This is the cheapest value in the whole list.</p>
+    <p>The commission screens, the checks-to-write screen, the office manager's home, sub pay terms and the insurance tag all exist and work — they just have no button. This is the cheapest value in the whole list.</p>
     <span class="tag">low risk · no new logic</span>
   </li>
   <li>
     <h3>Close the automatic gaps in the chain</h3>
-    <p>Won estimate becomes a job. Approved bill moves onto the pay list by itself. Cheque posts to the books when it's written. Each one removes a click you currently have to remember.</p>
+    <p>Won estimate becomes a job. Approved bill moves onto the pay list by itself. Check posts to the books when it's written. Each one removes a click you currently have to remember.</p>
     <span class="tag">one link at a time, verified between each</span>
   </li>
   <li>
