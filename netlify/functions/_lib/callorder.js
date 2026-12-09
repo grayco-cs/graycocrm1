@@ -36,7 +36,7 @@
    emergency claim and put into leads for the morning, if it is an emergency text or call we will get after hours
    mitigation manager, nick wesley, as order"): business hours (default Mon–Fri 7 AM–6 PM Central, weekends closed,
    holidays) — isOpen(now, settings), also for the SMS alerts' quiet hours. After hours the menu is 1 emergency (rings the
-   AFTER-HOURS order: Mitigation manager → Owner 2 → Owner 1 (by role), editable) · 2 anything else (no ring: a text at once and a lead
+   AFTER-HOURS order: Mitigation manager → On call → Senior PM → Owner 1 → Owner 2 (by role, patch AHORDER), editable) · 2 anything else (no ring: a text at once and a lead
    for the morning) · 3 sales.
    ========================================================================== */
 'use strict';
@@ -53,11 +53,35 @@ const NIGHT_GREETING_OLD = "Thanks for calling GrayCo Construction Services. Our
 const DAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
 const HOURS = { tz: 'America/Chicago', days: { sun: { open: false, start: '07:00', end: '18:00' }, mon: { open: true, start: '07:00', end: '18:00' }, tue: { open: true, start: '07:00', end: '18:00' },
   wed: { open: true, start: '07:00', end: '18:00' }, thu: { open: true, start: '07:00', end: '18:00' }, fri: { open: true, start: '07:00', end: '18:00' }, sat: { open: false, start: '07:00', end: '18:00' } }, holidays: [] };
+/* patch AHORDER (owner-approved after-hours emergency order): a caller who presses 1 after hours — and the 🚨 escalation calls
+   after hours (_lib/emergcall.js) — ring 1 the Mitigation manager, 2 the person on call this week (the on-call foreman / tech),
+   3 the insurance lead manager = the Senior PM (kind 'senior' → gc_kv "gc_senior_pm", people.js seniorPm), 4 Owner 1, 5 Owner 2.
+   All by role, never by name. */
 const NIGHT = { greeting: NIGHT_GREETING, slots: [
-  { id: 'n_oncall', label: 'On call (this week)', on: true, kind: 'oncall', phone: '', person: '' },   /* ONCALLRING (owner 11/11): the on-call foreman / tech rings first */
   { id: 'n_mit', label: 'Mitigation manager', on: true, kind: 'mitigation', phone: '', person: '' },
-  { id: 'n_owner2', label: 'Owner 2', on: true, kind: 'person', phone: '', person: '@owner2' },   /* NONAMES: by role (_lib/owners.js), never a name; owner 11/20: "do owner 2 then 1" */
-  { id: 'n_owner1', label: 'Owner 1', on: true, kind: 'person', phone: '', person: '@owner1' }] };
+  { id: 'n_oncall', label: 'On call (this week)', on: true, kind: 'oncall', phone: '', person: '' },   /* ONCALLRING: the on-call foreman / tech */
+  { id: 'n_senior', label: 'Insurance lead manager (Senior PM)', on: true, kind: 'senior', phone: '', person: '' },
+  { id: 'n_owner1', label: 'Owner 1', on: true, kind: 'person', phone: '', person: '@owner1' },   /* NONAMES: by role (_lib/owners.js), never a name */
+  { id: 'n_owner2', label: 'Owner 2', on: true, kind: 'person', phone: '', person: '@owner2' }] };
+/* patch AHORDER: the previous default after-hours order. A saved order that is still exactly this follows the new default;
+   any order an admin changed is kept as saved. */
+const NIGHT_OLD = [
+  { id: 'n_oncall', label: 'On call (this week)', on: true, kind: 'oncall', phone: '', person: '' },
+  { id: 'n_mit', label: 'Mitigation manager', on: true, kind: 'mitigation', phone: '', person: '' },
+  { id: 'n_owner2', label: 'Owner 2', on: true, kind: 'person', phone: '', person: '@owner2' },
+  { id: 'n_owner1', label: 'Owner 1', on: true, kind: 'person', phone: '', person: '@owner1' }];
+const slotSig = l => JSON.stringify(l.map(x => [x.id, x.label, x.on, x.kind, x.phone, x.person]));
+function isOldNight(slots){ return slotSig(slots) === slotSig(NIGHT_OLD); }
+/* patch AHORDER: an after-hours list without an on-call slot (saved before ONCALLRING) gets one right after the Mitigation manager
+   (first when there is no mitigation slot) */
+const ONCALL_SLOT = { id: 'n_oncall', label: 'On call (this week)', on: true, kind: 'oncall', phone: '', person: '' };
+function withOncall(slots){
+  const l = arr(slots).slice();
+  if (l.some(x => x && x.kind === 'oncall')) return l;
+  const i = l.findIndex(x => x && x.kind === 'mitigation');
+  l.splice(i + 1, 0, Object.assign({}, ONCALL_SLOT));
+  return l;
+}
 const DEFAULTS = {
   on: true, ringSeconds: 15, screen: SCREEN, hours: HOURS, night: NIGHT,
   slots: [
@@ -127,7 +151,7 @@ function clean(v){
   const screen = { on: sc.on !== false, greeting: s(sc.greeting).slice(0, 600) || GREETING, askWhat: sc.askWhat !== false, whisper: sc.whisper !== false, blocked };
   const em = v.emerg && typeof v.emerg === 'object' ? v.emerg : {};   /* patch EMERGCALL: escalation calls after N minutes */
   const nt = v.night && typeof v.night === 'object' ? v.night : {};   /* patch AFTERHOURS */
-  const night = { greeting: (s(nt.greeting) === NIGHT_GREETING_OLD ? '' : s(nt.greeting).slice(0, 600)) || NIGHT_GREETING, slots: Array.isArray(nt.slots) ? cleanSlots(nt.slots) : cleanSlots(NIGHT.slots) };
+  const night = { greeting: (s(nt.greeting) === NIGHT_GREETING_OLD ? '' : s(nt.greeting).slice(0, 600)) || NIGHT_GREETING, slots: Array.isArray(nt.slots) && !isOldNight(cleanSlots(nt.slots)) ? cleanSlots(nt.slots) : cleanSlots(NIGHT.slots) };   /* patch AHORDER: the old default → the new one */
   const out = { on: v.on !== false, ringSeconds: clampInt(v.ringSeconds, 8, 60, 15), slots, screen, hours: cleanHours(v.hours), night, emerg: { on: em.on !== false, minutes: clampInt(em.minutes, 5, 120, 15) } };
   if (s(v.by)) out.by = low(v.by).slice(0, 120);
   if (s(v.at)) out.at = s(v.at).slice(0, 40);
@@ -241,4 +265,4 @@ function choiceOf(p){
 function attestationFailed(p){ return /failed/i.test(s(p && p.StirVerstat)); }
 function isBlocked(cfg, from){ const d = phone10(from); return !!d && arr(cfg && cfg.screen && cfg.screen.blocked).indexOf(d) >= 0; }
 
-module.exports = { isOpen, wall, cleanHours, NIGHT_GREETING, DAYS, KEY, LOG_KEY, GREETING, SCREEN, choiceOf, attestationFailed, isBlocked, MAX_SLOTS, SLOT_IDS, LABELS, KINDS, DEFAULTS, clean, defaults, pinPeople, peopleWithPhones, userPhone, slotNumber, callCtx, resolve, preview, companyPhone, phone10, tidy };
+module.exports = { NIGHT, NIGHT_OLD, isOldNight, withOncall, isOpen, wall, cleanHours, NIGHT_GREETING, DAYS, KEY, LOG_KEY, GREETING, SCREEN, choiceOf, attestationFailed, isBlocked, MAX_SLOTS, SLOT_IDS, LABELS, KINDS, DEFAULTS, clean, defaults, pinPeople, peopleWithPhones, userPhone, slotNumber, callCtx, resolve, preview, companyPhone, phone10, tidy };

@@ -185,6 +185,8 @@ async function callBackTodo(cust, ph, callSid, at, what){
   return { todo: id, saved: !!r.ok, mailed: m.ok };
 }
 
+/* patch AHORDER: "Rang, no answer: Mitigation manager (name), On call (this week) (name), …" */
+function missedLine(l){ return 'Rang, no answer: ' + l.map(x => { const lb = s(x.label), nm = s(x.name); return nm && nm.indexOf(lb) === 0 ? nm : lb + (nm ? ' (' + nm + ')' : ''); }).join(', ') + '.'; }
 /* ── one missed call ── */
 async function missed(p, how, extra){
   extra = extra || {};   /* patch CALLSCREEN: { what } — what the caller said they need */
@@ -239,8 +241,12 @@ async function missed(p, how, extra){
   /* patch AFTERHOURS: an after-hours "1", or what they said sounds like one (water / flood / leak / fire / smoke / tree / storm) → an EMERGENCY lead */
   let emerg = !!extra.emergency; if (!emerg && s(extra.what)) { try { emerg = require('./_lib/emergency.js').isEmergency({ title: s(extra.what), detail: s(extra.what) }); } catch (e) {} }
   if (emerg) out.emergency = true;
+  /* patch AHORDER: each person the call order rang who did not take it, recorded on the lead */
+  const missedBy = (Array.isArray(extra.missed) ? extra.missed : []).filter(x => x && s(x.label)).map(x => ({ label: clip(x.label, 40), name: clip(x.name, 80), at: s(x.at).slice(0, 40), via: 'call order' }));
+  if (missedBy.length) out.missedBy = missedBy;
   const r = await WI().fileLead(f, { sid, screened: true /* patch SPAM2: what they said was screened above */, source: 'Missed call', how: 'a missed call to the GrayCo number', formLabel: 'Missed call', customer: null,
-    title: (emerg ? '🚨 EMERGENCY call — ' : 'Missed call — ') + (who || tidy(ph)) + (city ? ' — ' + city : ''), patch: emerg ? { emergency: true, urgency: 'Emergency' } : undefined, leadExtra: Object.assign({ missedCall: true, callSid }, extra.emergency ? { pressed1: true } : {}, s(extra.what) ? { callerSaid: clip(extra.what, 300) } : {}) });
+    notes: missedBy.length ? [missedLine(missedBy)] : [],
+    title: (emerg ? '🚨 EMERGENCY call — ' : 'Missed call — ') + (who || tidy(ph)) + (city ? ' — ' + city : ''), patch: emerg ? { emergency: true, urgency: 'Emergency' } : undefined, leadExtra: Object.assign({ missedCall: true, callSid }, extra.emergency ? { pressed1: true } : {}, s(extra.what) ? { callerSaid: clip(extra.what, 300) } : {}, missedBy.length ? { missedBy } : {}) });
   out.lead = r.id; out.action = r.action;
   await stateCas(st => { st.owner[ph] = { lead: r.id, at }; return true; }).catch(() => {});
   try { out.textLead = await TL().onMissed({ leadId: r.id, ph, said: s(extra && extra.what), autoText: out.text && out.text.ok ? TEXT : '', callSid, at }); } catch (e) {}   /* patch TEXTLEAD */
@@ -253,6 +259,12 @@ function EC(){
   return require('./_lib/emergcall.js').make({ env, now, kvGet: k => L().kvGet(k), kvCas: (k, f) => L().kvCas(k, f),
     crm: () => core().kvRead(['users', 'gc_senior_pm']), users: async () => { try { return (await core().kvRead(['users'])).users; } catch (e) { return []; } },
     sms: (ph, body) => require('./_lib/custquiet.js').run('staff', () => sendSms(ph, body)),   /* patch CUSTQUIET: to the staff member who accepted — staff, not a customer */
+    onMissed: async (r, who, round) => {   /* patch AHORDER: the person called about this emergency who missed it → on the lead (Lead Inbox item) */
+      const e = { label: clip(who && who.label, 40), name: clip(who && who.name, 80), at: nowIso(), via: 'emergency call', round: round || 1 };
+      await L().kvCas(L().KV, v => { const l = Array.isArray(v) ? v : []; const x = l.find(y => y && ((s(r.leadId) && s(y.id) === s(r.leadId)) || (s(r.leadKey) && s(y.key) === s(r.leadKey)))); if (!x) return undefined;
+        x.leadExtra = Object.assign({}, x.leadExtra && typeof x.leadExtra === 'object' ? x.leadExtra : {}); x.leadExtra.missedBy = arrL(x.leadExtra.missedBy).concat([e]).slice(-40);
+        x.notes = arrL(x.notes).concat(['Emergency call ' + e.at.slice(0, 16).replace('T', ' ') + ' UTC — ' + missedLine([e])]).slice(-200); return l; });
+    },
     ackCtx: async () => {   /* what counts as "someone has it": the Lead Inbox item, the CRM lead, the on-call page, a staff text */
       const o = { inbox: {}, leads: {}, pages: [], lastOut: {}, msgs: [] };
       try { (await L().kvGet(L().KV) || []).forEach(x => { if (x && x.id) o.inbox[s(x.id)] = x; }); } catch (e) {}
@@ -289,7 +301,9 @@ async function logPut(sid, patch){
       v = v && typeof v === 'object' ? v : {}; const l = Array.isArray(v.calls) ? v.calls : [];
       row = l.find(x => x && x.sid === sid);
       if (!row) { row = { sid, at: nowIso() }; l.push(row); }
-      Object.assign(row, patch, { upd: nowIso() });
+      const p0 = Object.assign({}, patch), add = p0.addMissed; delete p0.addMissed;
+      Object.assign(row, p0, { upd: nowIso() });
+      if (add && add.label && !(Array.isArray(row.missed) ? row.missed : []).some(m => m && m.step === add.step)) row.missed = (Array.isArray(row.missed) ? row.missed : []).concat([add]).slice(-20);   /* patch AHORDER: who was rung and missed it (once per step: a Twilio retry adds nothing) */
       v.calls = l.slice(-200); return v;
     });
   } catch (e) {}
@@ -300,12 +314,12 @@ async function orderList(cfg, p, choice, ah){
   let ours = [env('TWILIO_FROM')]; try { const set = SMS().settings(await L().kvGet(SMS().SETTINGS_KEY)); ours = ours.concat(require('./_lib/smsroute.js').numbers(set, env).map(x => x.number)); } catch (e) {}
   const c = JSON.parse(JSON.stringify(cfg));
   if (!c.on) c.slots = [];
-  if (ah) {   /* patch AFTERHOURS: the after-hours emergency order (On call → Mitigation manager → Owner 2 → Owner 1) */
+  if (ah) {   /* patch AFTERHOURS + AHORDER: the after-hours emergency order (Mitigation manager → On call → Senior PM → Owner 1 → Owner 2) */
     c.slots = c.night.slots;
     /* ONCALLRING (owner 11/11: "all on-call foremen / techs get emergency calls directly to their phones when on call"): the person on call
-       this week rings first — also for an order saved before this slot existed */
+       this week always rings — also for an order saved before this slot existed; patch AHORDER: right after the Mitigation manager */
     try { const X = require('./_lib/x10.js'); const o = X.onCallNow(now(), X.oncallCfg(await L().kvGet('gc_x10_oncall'))); if (o) data.oncallNow = { name: s(o.name), email: s(o.email), phone: s(o.phone) }; } catch (e) {}
-    if (!c.slots.some(x => x && x.kind === 'oncall')) c.slots = [{ id: 'n_oncall', label: 'On call (this week)', on: true, kind: 'oncall', phone: '', person: '' }].concat(c.slots);
+    c.slots = CO().withOncall(c.slots);
   }
   else if (choice === '2') {   /* a current customer: their job's PM first, when the caller's number is on a job */
     try { const cust = await WI().findCustomer({ phone: phone10(p.From), email: '' }); const u = cust && cust.pm ? require('./_lib/people.js').findUser(data.users, cust.pm) : null;
@@ -335,7 +349,7 @@ function dialTwiml(cfg, list, i, sid, sayText, c, ah){   /* c = the menu answer,
 async function finishMissed(p, row, how, ah){
   const sid = s(p.CallSid);
   await logPut(sid, { outcome: 'missed' });
-  await missed(p, how, { what: s(row && row.what), emergency: !!ah && s(row && row.choice) === '1' });   /* patch AFTERHOURS: an after-hours "1" is an emergency lead */
+  await missed(p, how, { what: s(row && row.what), emergency: !!ah && s(row && row.choice) === '1', missed: row && Array.isArray(row.missed) ? row.missed : [] });   /* patch AFTERHOURS: an after-hours "1" is an emergency lead; patch AHORDER: who missed it */
   return sayBye();
 }
 async function startRing(cfg, p, row, sayText, c, ah){
@@ -407,8 +421,10 @@ async function callOrder(ev, p, qs){
     if (answered) { await logPut(sid, { outcome: 'answered', by: who ? who.label + (who.name ? ' — ' + who.name : '') : '' }); return twiml('<Hangup/>'); }
     if (['1', '2', 'direct'].indexOf(c) < 0) return twiml('<Hangup/>');   /* never text a caller who did not press 1 or 2 */
     if (/^(completed|canceled)$/i.test(s(p.CallStatus))) return finishMissed(p, row || { choice: c }, 'call order: the caller hung up while it rang', ah);
-    if (step + 1 < list.length) { await logPut(sid, { step: step + 1 }); return dialTwiml(cfg, list, step + 1, sid, '', c, ah); }
-    return finishMissed(p, row || { what: '', choice: c }, 'call order: nobody answered (' + s(p.DialCallStatus || 'no-answer') + ')', ah);
+    const miss = who ? { label: who.label, name: who.name || '', at: nowIso(), step } : null;   /* patch AHORDER: this person was rung and missed it */
+    if (step + 1 < list.length) { await logPut(sid, { step: step + 1, addMissed: miss }); return dialTwiml(cfg, list, step + 1, sid, '', c, ah); }
+    const row2 = await logPut(sid, { addMissed: miss });
+    return finishMissed(p, (row2 && row2.sid ? row2 : null) || row || { what: '', choice: c, missed: miss ? [miss] : [] }, 'call order: nobody answered (' + s(p.DialCallStatus || 'no-answer') + ')', ah);
   }
   return null;
 }

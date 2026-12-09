@@ -184,7 +184,7 @@ try {
   const FS = await pm.ev(() => !!document.querySelector('#_gcJobPick .gc-pmf[data-fs="1"]'));   /* FIELDSIMPLE (owner 12/5): the simple PM Home — Today · 9 big buttons · ➕ More · Needs you */
   if (FS) ok(d1 && d1.quick.join() === 'update,photo,receipt,appt,work,msgs' && await pm.ev(() => ['[data-gcne="home"]', '[data-fs-a="docs"]', '[data-ra-a="speak"]'].every(q => !!document.querySelector('#_gcJobPick .gc-fs-q ' + q)) && !document.querySelector('#_gcJobPick [data-pmf-a="paste"],#_gcJobPick [data-ra-a="paste"]')),
     'PM simple Home: ✏️ Update · 📸 Photos · 🧾 Receipt · 📐 New estimate · 📄 Documents · 📅 Appointment · 🛠 Schedule · 💬 Messages · 🎤 Speak (no 📋 Paste — it lives in 📐 New estimate)', d1 && d1.quick);
-  else ok(d1 && d1.quick.join() === 'paste,appt,work,update,photo,receipt,msgs,sched', 'PM quick actions in order (PROPFIX, owner 12/4: no ➕ New lead on the field Home — 📅 New appointment makes the lead): (FIELDPASTE) 📋 Paste a text → new job · New appointment · Schedule work · Update job · Photo · 🧾 Snap a receipt · 💬 Messages (BIDTILE2: where ⏱ Clock was) · New lead · My Schedule', d1 && d1.quick);
+  else ok(d1 && d1.quick.join() === 'appt,work,update,photo,receipt,msgs,sched', 'PM quick actions in order (PROPFIX, owner 12/4: no ➕ New lead on the field Home — 📅 New appointment makes the lead; OWN1209 12/9: no 📋 Paste a text, it is in the estimate builder): New appointment · Schedule work · Update job · Photo · 🧾 Snap a receipt · 💬 Messages (BIDTILE2: where ⏱ Clock was) · New lead · My Schedule', d1 && d1.quick);
   ok(d1 && d1.quickH >= 72, 'PM: the quick actions are big tap targets (≥ 72 px)', d1 && d1.quickH);
   if (FS) ok(d1 && d1.extra.includes('todo') && await pm.ev(() => !!document.querySelector('#_gcJobPick .gc-fs-more [data-fs-a="log"]')) && !d1.extra.includes('msgs') && !d1.extra.includes('money') && !d1.extra.includes('speak'), 'PM simple Home: 📒 Daily log · ☑ To-dos under ➕ More; no 💬 / 💵 / 🎤 there', d1 && d1.extra);
   else ok(d1 && ['log', 'todo'].every(k => d1.extra.includes(k)) && !d1.extra.includes('punch') && !d1.extra.includes('msgs') && !d1.extra.includes('money'), 'PM: 📒 Daily log · ☑ To-dos on Home; ☐ Punch / 💬 Messages are on the job page, not Home', d1 && d1.extra);
@@ -286,7 +286,8 @@ try {
   const perm = await pm.ev(() => ({ b: window._gcPmField.canEdit('SCHb'), a: window._gcPmField.canEdit('SCHa') }));
   ok(perm.a === true && perm.b === false, 'a PM changes the items on his jobs, not another PM\'s', perm);
   await pm.ev(() => window._gcPmField.item('SCHb')); await sleep(400);
-  ok(await pm.ev(() => !!document.querySelector('.gc-pmf-sheet[data-pmf-sheet="view"]') && !document.querySelector('.gc-pmf-sheet [data-pmf-a="save"]')), 'another PM\'s item opens read-only');
+  /* patch OWN1209 (owner 12/9): a PM sees only his own jobs on the schedule, so another PM's item is not there to open */
+  ok(await pm.ev(() => !document.querySelector('.gc-pmf-sheet[data-pmf-sheet="view"]') && !document.querySelector('.gc-pmf-sheet[data-pmf-sheet="form"]') && !!document.querySelector('.gc-pmf-sheet[data-pmf-sheet="sched"]')), 'another PM\'s item is not on his schedule (patch OWN1209)');
 
   // ✏️ Update job in 3 taps
   await home(pm);
@@ -435,7 +436,7 @@ try {
   ok(b5.keys.join() === 'ra-claims,jobs,home,ra-sched,more' && b5.homeIdx === 2 && b5.homeE >= 56, 'Mitigation PM bar: 💧 Drying · Jobs · 🏠 Home (big, middle) · 📅 My Schedule · More', b5);
   const d5 = await dash(mp);
   console.log('    Mitigation home: ' + JSON.stringify({ secs: d5 && d5.secs, today: d5 && d5.today, extra: d5 && d5.extra, nums: d5 && d5.nums }));
-  ok(d5 && d5.app === 'mit' && d5.quick.join() === 'paste,appt,work,update,photo,receipt,clock,sched', 'Mitigation PM: the same Home dashboard and quick actions', d5 && { app: d5.app, q: d5.quick });
+  ok(d5 && d5.app === 'mit' && d5.quick.join() === 'appt,work,update,photo,receipt,clock,sched', 'Mitigation PM: the same Home dashboard and quick actions', d5 && { app: d5.app, q: d5.quick });
   ok(d5 && ['emerg', 'drying', 'equip', 'tpa'].every(k => d5.extra.includes(k)) && !d5.extra.some(k => /^mws_/.test(k)), 'Mitigation Home: 🚨 Emergency / new losses · 💧 Readings due · 🌀 Equipment out · 📆 TPA dates (the drying tools are on each job page)', d5 && d5.extra);
   const eqN = await mp.ev(() => { const b = document.querySelector('.gc-pmf-x [data-ra-a="equip"] .gc-ra-n'); return b ? +b.textContent : 0; });
   console.log('    Mitigation Home: 🌀 Equipment count badge = ' + eqN + ' (the claims app\'s equipmentOut)');

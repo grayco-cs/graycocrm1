@@ -1600,11 +1600,14 @@ async function lsaRemind(items, now){
 }
 async function routeLead(id){
   const LR = require('./_lib/lead-roles.js');
-  const it = arr(await kvGet(KV)).find(x => x && x.id === id); if (!it || it.pm || it.estimator) return null;
+  const all = arr(await kvGet(KV)), it = all.find(x => x && x.id === id); if (!it || it.pm || it.estimator) return null;
   const k = LR.classify(it, isCommercial); let h = null, field = 'pm', team = null, users = null;
   const roles = async () => { if (!users) { team = await kvGet(LR.TEAM_KEY); users = arr(await kvGet('users')); } };
-  if (k === 'bid') { const est = await estimatorOf(); if (est.email) { h = { name: est.name, email: est.email, label: 'Senior Estimator' }; field = 'estimator'; } }
-  else if (k === 'insurance' || k === 'roofing') { await roles(); h = LR.holder(k, team, users); }
+  /* POSTEAM (_lib/seats.js): the seat as before; several estimators and no seat → the least-busy estimator (never a PM);
+     insurance / roofing with no seat → nobody as before, unless an Owner set "spread" (the least-busy holder of the position) */
+  const SE = require('./_lib/seats.js');
+  if (k === 'bid') { const est = await estimatorOf(); const c = await SE.ctx('bid').catch(() => ({ mode: 'seat' })); const p = SE.bidPick(est, all, c.mode, Date.now()); if (p) { h = { name: p.name, email: p.email, label: p.label }; field = 'estimator'; } }
+  else if (k === 'insurance' || k === 'roofing') { await roles(); const c = await SE.ctx(k).catch(() => ({ mode: 'seat', holders: [] })); h = SE.rolePick(k, LR.holder(k, team, users), c.holders, all, c.mode, Date.now()); if (h) h = { name: h.name, email: h.email, label: h.label }; }
   const at = nowIso(), hd = h ? holdPick(it, { field, name: h.name, email: h.email, label: h.label, k }) : null;   /* patch LEADHOLD: held until 5 PM for an admin */
   const patch = hd ? { hold: hd, leadRole: k } : h ? { assignedBy: 'Auto · ' + h.label, assignedAt: at, autoAssignedAt: at, leadRole: k } : {};
   if (h && !hd) { patch[field] = h.name; patch[field + 'Email'] = h.email; }

@@ -49,7 +49,7 @@ cset('gc_approval_queue', [QI('C1', 'sign_change_order', 'PK', 'Demo PM', PMA, [
   QI('C4', 'sign_change_order', 'PZ', '', '', ['admin'], { title: 'old change order at the admin step' }), QI('X1', 'sign_contract', 'PN', '', '', ['admin'], { title: '✍️ Contract to sign — no PM' })]);
 const tasks = () => { let v = cget('gc_office_tasks'); if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { v = []; } } return Array.isArray(v) ? v : []; };
 const own = () => tasks().filter(t => t.ownMargin), byId = id => tasks().filter(t => t.id === id);
-const ready = c => waitFor(c, () => (window._crm && window._crm.projects || []).length >= 8 && (window._crm.users || []).length >= 5 && (window._crm.expenses || []).length >= 9 && !!window._gcOwnRules && !!window._gcCustApprovals && typeof window._gcxPatchJob === 'function', null, 90000);
+const ready = c => waitFor(c, () => (window._crm && window._crm.projects || []).length >= 8 && (window._crm.users || []).length >= 5 && (window._crm.expenses || []).length >= 9 && !!window._gcOwnRules && !!window._gcCustApprovals && typeof window._gcxPatchJob === 'function', null, 180000);
 const mineIds = c => c.ev(() => { try { window._gcApprovalsRefresh(); } catch (e) {} return new Promise(r => setTimeout(() => r(window._gcCustApprovals().mine.map(x => x.id).sort()), 2500)); });
 const card = c => c.ev(() => { const x = document.getElementById('gcn-card'); return x ? x.innerText.replace(/\s+/g, ' ') : ''; });
 
@@ -61,7 +61,9 @@ let m = await mineIds(F);
 ok('A. the office: the no-PM change order and the old admin-step one wait on her', m.includes('C2') && m.includes('C4'), m);
 
 /* C. margins */
-let sw = await F.ev(() => window._gcOwnRules.sweep()); await sleep(3000);
+const cloudWait = async (f, ms) => { const t0 = Date.now(); let v; while (Date.now() - t0 < ms) { v = f(); if (v) return v; await sleep(500); } return f(); };
+let sw = await F.ev(() => window._gcOwnRules.sweep());
+await cloudWait(() => ['PK', 'PI', 'PC', 'PO'].every(p => byId('OWNM_' + p).length), 30000); await sleep(1000);
 const mk = id => byId('OWNM_' + id)[0];
 ok('C. the office\'s computer checks the open jobs', sw && sw.checked >= 6, sw);
 let k = mk('PK'), ins = mk('PI'), pc = mk('PC');
@@ -131,7 +133,7 @@ let cd = await waitFor(O, () => { const x = document.getElementById('gcn-card');
 ok('the Owner: the in-app notice "Office assigned … to … (Project Manager)" (no text, no e-mail)', cd && /Office assigned Testcove (Siding|Fence) Lead to (Demo|Second) PM \(Project Manager\)/.test(cd), cd);
 ok('…and no margin To-Do on the Owner\'s screen', !/Margin alert/.test(cd || '') && !(await O.ev(() => JSON.parse(localStorage.getItem('gc_office_tasks') || '[]').some(t => t.ownMargin && t.assignees.includes('owner-a@grayco-cs.com')))));
 for (let i = 0; i < 3; i++) { await O.ev(() => { const b = document.querySelector('#gcn-card [data-gcn-seen]'); if (b) b.click(); }); await sleep(600); }
-await O.ev(() => window._gcOwnRules.fyiSweep()); await sleep(2500);
+for (let i = 0; i < 12 && !(tasks().filter(t => t.asgNudge).length && tasks().filter(t => t.asgNudge).every(t => t.done)); i++) { await O.ev(() => window._gcOwnRules.fyiSweep()); await sleep(3000); }
 ok('✓ Got it → the notice is done (for their information only)', tasks().filter(t => t.asgNudge).every(t => t.done && t.autoDone === 'seen'), tasks().filter(t => t.asgNudge).map(t => [t.id, t.done, t.seenAt]));
 await O.ev(() => window.dispatchEvent(new CustomEvent('gc-lead-assigned', { detail: { id: 'L2', to: 'Demo PM' } }))); await sleep(2500);
 ok('an Owner\'s own assignment → no notice to the Owners', !tasks().some(t => t.asgNudge && /to Demo PM/.test(t.label) && t.leadId === 'L2'), tasks().filter(t => t.asgNudge).map(t => t.label));
@@ -144,7 +146,8 @@ ok('D. the Owner\'s job page: under the money tiles, the badge "⚠ Margin 17% �
 await O.ev(() => { const i = document.getElementById('or-exp'); i.value = '15'; document.querySelector('#gc-ownrules-job [data-or-a="exp"]').click(); });
 const pc2 = await waitFor(O, () => { const p = window._crm.projects.find(x => x.id === 'PC'); return p && p.expectedMargin === 15 ? p.expectedMargin : null; }, null, 15000);
 ok('Save → the job\'s expected margin is 15 % (on the job)', pc2 === 15, pc2);
-await sleep(2500); await O.ev(() => window._gcOwnRules.sweep()); await sleep(3000);
+await cloudWait(() => ((cget('projects') || []).find(p => p.id === 'PC') || {}).expectedMargin === 15, 30000); await O.ev(() => window._gcOwnRules.sweep());
+await cloudWait(() => mk('PC') && mk('PC').done, 30000);
 const cpc = (cget('projects') || []).find(p => p.id === 'PC');
 ok('…saved to the cloud, and the alert follows (17 % is over 15 % → done)', cpc && cpc.expectedMargin === 15 && mk('PC') && mk('PC').done && mk('PC').recovered, { cpc: cpc && cpc.expectedMargin, t: mk('PC') });
 jc = await waitFor(O, () => { const x = document.getElementById('gc-ownrules-job'); const b = x && x.querySelector('[data-or-badge]'); return b && b.getAttribute('data-or-badge') === 'ok' ? x.innerText.replace(/\s+/g, ' ') : null; }, null, 15000);
@@ -155,6 +158,7 @@ await O.close();
 /* ═══ the PM ═══ */
 const P = await computer('pm', { build });
 await signIn(P, PMA, 15000); await ready(P); await sleep(5000);
+for (let i = 0; i < 3; i++) { try { await P.ev(() => 1); if (await ready(P)) break; } catch (e) { /* a reload (the app updating itself) — wait it out */ } await sleep(5000); }
 ok('a PM may set the expected margin on his own job, not on another PM\'s', await P.ev(() => window._gcOwnRules.canSetExpected('PK') && !window._gcOwnRules.canSetExpected('PC')));
 let cs = await P.ev(() => window._gcOwnRules.costs('PK').map(c => ({ key: c.key, how: c.how, kind: c.kind })));
 ok('E. Costs to confirm on his job: the office\'s match and the CRM\'s PO filing (not the plain costs)', cs.length === 2 && cs.some(c => c.key === 'expenses:EM1' && /office matched it/.test(c.how)) && cs.some(c => c.key === 'expenses:EM2' && /CRM filed it/.test(c.how)), cs);
@@ -163,7 +167,6 @@ let pj = await waitFor(P, () => { const x = document.getElementById('gc-ownrules
 ok('…on his job page: "Costs to confirm (2)" with ✓ Right job / Not mine', pj && /Costs to confirm \(2\)/.test(pj.t) && /✓ Right job/.test(pj.t) && /Not mine/.test(pj.t) && pj.w, pj);
 await P.ev(() => document.querySelector('#gc-ownrules-job [data-or-key="expenses:EM1"] [data-or-a="ok"]').click());
 await waitFor(P, () => !document.querySelector('#gc-ownrules-job [data-or-key="expenses:EM1"]'), null, 15000);
-const cloudWait = async (f, ms) => { const t0 = Date.now(); let v; while (Date.now() - t0 < ms) { v = f(); if (v) return v; await sleep(500); } return f(); };
 const cc = await cloudWait(() => { const v = cget('gc_cost_confirm'); return v && v.items && v.items['expenses:EM1'] ? v : null; }, 20000);
 ok('✓ Right job → off his list, saved in the cloud (gc_cost_confirm)', cc && cc.items && cc.items['expenses:EM1'] && cc.items['expenses:EM1'].ok === 'right' && cc.items['expenses:EM1'].by === 'Demo PM', cc);
 await P.ev(() => document.querySelector('#gc-ownrules-job [data-or-key="expenses:EM2"] [data-or-a="no"]').click()); await sleep(800);

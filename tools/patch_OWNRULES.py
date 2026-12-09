@@ -81,9 +81,11 @@ rep("""    {key:'gc_co_approvals', label:'Change Order', icon:'±'},
 """, """    /* patch OWNRULES (owner 12/9): change orders are not an Owner's queue (the job's PM / the office) */
 """)
 
-# 2. the 📢 bid portal form: the office's PM pick on a LEAD is assigned at once (an Owner's too, as before)
-rep("""  var out = [], own = isAdmin();""",
-    """  var out = [], own = isAdmin() || (rec.kind === 'L' && (function(){ try { return typeof W._gcIsOfficeFull === 'function' && !!W._gcIsOfficeFull() && !(W._gcVAS && W._gcVAS.active && W._gcVAS.active()); } catch (e) { return false; } })());   """ + C + """: the office assigns leads without an Owner's approval — the Owners get the in-app nudge */""")
+# 2. the 📢 bid portal form: the office's PM pick on a LEAD is assigned at once (an Owner's too, as before);
+#    patch LEADSADM may already let the office set the PM directly — then nothing more to do here
+if 'LEADSADM: the office sets a PM directly' not in src:
+    rep("""  var out = [], own = isAdmin();""",
+        """  var out = [], own = isAdmin() || (rec.kind === 'L' && (function(){ try { return typeof W._gcIsOfficeFull === 'function' && !!W._gcIsOfficeFull() && !(W._gcVAS && W._gcVAS.active && W._gcVAS.active()); } catch (e) { return false; } })());   """ + C + """: the office assigns leads without an Owner's approval — the Owners get the in-app nudge */""")
 
 # 3. patch DEPTH2: its margin To-Do (PM + admins at 20 %) is OWNRULES' alert now (the job's own line; PM + office; never the Owners)
 rep("""      var key = 'dp2:jc:' + r.pid + ':' + (a.kind === 'cat' ? 'cat-' + a.k : 'margin-' + r.target);""",

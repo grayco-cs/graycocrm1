@@ -164,16 +164,16 @@ console.log('EMERGCALL — nobody presses: once more after 10 min, then the admi
   ok(MAIL.some(m => /Nobody answered the emergency calls/.test(m.subject)), 'the admins are e-mailed "nobody answered"', MAIL.map(m => m.subject));
   min(200); await tick(); ok(CALLS.length === 36, 'and nothing more');
 }
-console.log('EMERGCALL — after hours: on call, then Mitigation manager → Nick → Wesley (patch AFTERHOURS)');
+console.log('EMERGCALL — after hours: Mitigation manager → on call → Senior PM → Owner 1 → Owner 2 (patch AFTERHOURS + AHORDER)');
 {
   world({ night: true, mit: true }); await EC().register(lead); min(0); await tick();
   /* PERSIST: each person is called every 2 min for 10 min (6 calls), then the next; people = the order they were called in */
   const walk = async (m0) => { let m = m0; for (let i = 0; i < 300; i++) { const c = CALLS[CALLS.length - 1], n = CALLS.length; await ended(c, 'no-answer'); if (CALLS.length > n) continue; if (rec().state === 'redial') { m += 2; min(m); await tick(); if (CALLS.length === n) break; continue; } break; } return m; };
   const people = () => CALLS.map(c => c.To.slice(2)).filter((x, i, a) => i === 0 || a[i - 1] !== x);
   await walk(0);
-  ok(people().join() === [ONCALL, '9015554444', NICK, WES].join(), '9 PM: on call → Mitigation manager → Nick → Wesley (not the daytime order), each called every 2 min for 10 min', { people: people(), calls: CALLS.length });
+  ok(people().join() === ['9015554444', ONCALL, SENIOR, WES, NICK].join(), '9 PM: Mitigation manager → on call → Senior PM → Owner 1 → Owner 2 (not the daytime order), each called every 2 min for 10 min', { people: people(), calls: CALLS.length });
   world({ night: true }); await EC().register(lead); min(0); await tick(); await walk(0);
-  ok(people().join() === [ONCALL, NICK, WES].join(), 'no mitigation manager yet → skipped', people());
+  ok(people().join() === [ONCALL, SENIOR, WES, NICK].join(), 'no mitigation manager yet → skipped', people());
 }
 console.log('EMERGCALL — signatures');
 {

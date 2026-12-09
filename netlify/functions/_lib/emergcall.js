@@ -9,8 +9,10 @@
    ACKNOWLEDGED it within N minutes (Admin → 📞 Call order → "Emergency escalation calls after [15] min", default on),
    the CRM PHONES people, one at a time (Twilio REST Calls API, from TWILIO_FROM, ~25 s ring each):
      1. this week's on-call person (💧 Mitigation → 📟 On call), then
-     2. the 📞 Call order list, in order (after hours: the after-hours order — Mitigation manager → Owner 2 → Owner 1;
-        anyone already called / with no phone is skipped).
+     2. the 📞 Call order list, in order (anyone already called / with no phone is skipped).
+     patch AHORDER: after hours the owner-approved after-hours order instead — Mitigation manager → On call → Senior PM
+     (insurance lead manager) → Owner 1 → Owner 2 (by role; the saved 🌙 after-hours order, the on-call person always in it,
+     right after the Mitigation manager). Each person who was called and missed it is recorded on the lead (d.onMissed).
    The call says "GrayCo emergency. A customer reported <water damage / a fire / a tree on the house> at <city>, <N>
    minutes ago, and nobody has answered yet. Press 1 to be connected to the customer now. Press 2 to accept and call them
    yourself." 1 → <Dial> the customer (caller ID = the GrayCo number); 2 → accepted, the details go to them by text.
@@ -115,15 +117,26 @@ function make(d){
     return cas(l => { let n = 0; l.forEach(r => { if ((r.leadId === k || r.leadKey === k || r.id === k) && !r.ackAt && !/^(connected|accepted|gaveup)$/.test(r.state)) { r.ackAt = nowIso(); r.ackWhy = s(why) || 'acknowledged'; if (r.state === 'waiting' || r.state === 'retry' || r.state === 'redial') r.state = 'acked'; hist(r, 'acknowledged: ' + r.ackWhy); n++; } }); return n ? { acked: n } : false; }).then(r => r || { acked: 0 });
   }
 
-  /* who to call: this week's on-call person, then the 📞 Call order (no repeats, no empty numbers) */
+  /* who to call: this week's on-call person, then the 📞 Call order (no repeats, no empty numbers);
+     patch AHORDER: after hours the after-hours order, with the on-call person in their place in it */
   async function chainNow(){
     const out = [], seen = {};
     const add = (label, name, ph) => { ph = phone10(ph); if (!ph || seen[ph] || ph === phone10(env('TWILIO_FROM'))) return; seen[ph] = 1; out.push({ label, name: s(name), phone: ph }); };
+    let oc = null;
     try { const X = require('./x10.js'), c = X.oncallCfg(await d.kvGet('gc_x10_oncall')); const o = c.on && c.rotation.length ? X.onCallNow(now(), c) : null;
-      if (o) { let ph = o.phone; if (!phone10(ph)) { try { const u = arr(d.users ? await d.users() : []).find(x => low(x.email) === low(o.email)); if (u) ph = u.phone || u.cell || u.mobile; } catch (e) {} } add('On call', o.name || o.email, ph); } } catch (e) {}
-    try { const CO = require('./callorder.js'); const raw = await d.kvGet(CO.KEY); const cfg = raw && typeof raw === 'object' ? CO.clean(raw) : CO.defaults();
-      if (!CO.isOpen(now(), cfg)) cfg.slots = cfg.night.slots;   /* patch AFTERHOURS: after hours → Mitigation manager → Owner 2 → Owner 1 */
-      const data = d.crm ? await d.crm() : {}; CO.resolve(cfg, data, { ours: [env('TWILIO_FROM')] }).list.forEach(x => add(x.label, x.name, x.number)); } catch (e) {}
+      if (o) { let ph = o.phone; if (!phone10(ph)) { try { const u = arr(d.users ? await d.users() : []).find(x => low(x.email) === low(o.email)); if (u) ph = u.phone || u.cell || u.mobile; } catch (e) {} } oc = { name: s(o.name || o.email), email: s(o.email), phone: s(ph) }; } } catch (e) {}
+    let CO = null, cfg = null;
+    try { CO = require('./callorder.js'); const raw = await d.kvGet(CO.KEY); cfg = raw && typeof raw === 'object' ? CO.clean(raw) : CO.defaults(); } catch (e) { cfg = null; }
+    const ah = !!(cfg && !CO.isOpen(now(), cfg));
+    if (!ah && oc) add('On call', oc.name, oc.phone);   /* business hours: on call first, then the day order (as before) */
+    if (cfg) {
+      try {
+        const data = Object.assign({}, d.crm ? await d.crm() : {});
+        if (ah) { cfg.slots = CO.withOncall(cfg.night.slots); data.oncallNow = oc; }   /* patch AFTERHOURS + AHORDER: Mitigation manager → On call → Senior PM → Owner 1 → Owner 2 */
+        CO.resolve(cfg, data, { ours: [env('TWILIO_FROM')] }).list.forEach(x => add(x.label, x.name, x.number));
+      } catch (e) {}
+    }
+    if (ah && oc) add('On call', oc.name, oc.phone);   /* on call is always called — also when the order could not be read or its on-call line is off (then last) */
     return out;
   }
   /* PERSIST: the emergency text to the person about to be called (once per person) */
@@ -174,6 +187,11 @@ function make(d){
       await cas(l => { const x = l.find(y => y.id === id); if (!x || x.state !== 'calling') return false; x.state = 'redial'; x.redialAt = new Date(Date.parse(x.lastCallAt || nowIso()) + REDIAL_MIN * 60000).toISOString(); hist(x, 'no answer — calling ' + (x.chain[step] ? x.chain[step].label : '') + ' again at ' + x.redialAt.slice(11, 16) + ' UTC'); return true; });
       return { redial: true };
     }
+    /* patch AHORDER: this person's turn ended without a key — recorded (once per round / step) here and on the lead */
+    { const who = arr(r.chain)[step]; let mine = false;
+      if (who) await cas(l => { const x = l.find(y => y.id === id); if (!x || x.state !== 'calling' || x.step !== step || arr(x.missed).some(m => m && m.round === x.round && m.step === step)) return false;
+        x.missed = arr(x.missed).concat([{ at: nowIso(), round: x.round, step, label: s(who.label), name: s(who.name) }]).slice(-40); mine = true; return true; });
+      if (mine && typeof d.onMissed === 'function') { try { await d.onMissed(r, who, r.round); } catch (e) {} } }
     if (step + 1 < arr(r.chain).length) return callStep(id, step + 1, r.round);
     if (r.round < 2) { await cas(l => { const x = l.find(y => y.id === id); if (!x || x.state !== 'calling') return false; x.state = 'retry'; x.retryAt = new Date(now() + RETRY_MIN * 60000).toISOString(); hist(x, 'nobody pressed a key — once more in ' + RETRY_MIN + ' min'); return true; }); return { retry: true }; }
     let mine = false;

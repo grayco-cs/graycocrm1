@@ -184,7 +184,7 @@ section('2. server — owners / recipients / call order follow the people list')
   const dj = JSON.stringify(D || {});
   ok(!!D && /@owner1/.test(dj) && /@owner2/.test(dj), 'call order defaults name roles (@owner1 / @owner2), not people', dj.slice(0, 300));
   const pp = l => (l || []).filter(x => /^@owner/.test(x.person || '')).map(x => x.person).join();
-  ok(D && pp(D.slots) === '@owner2,@owner1' && pp(D.night && D.night.slots) === '@owner2,@owner1', 'call order defaults: Owner 2, then Owner 1 (owner 11/20: "do owner 2 then 1")', [pp(D && D.slots), pp(D && D.night && D.night.slots)]);
+  ok(D && pp(D.slots) === '@owner2,@owner1' && pp(D.night && D.night.slots) === '@owner1,@owner2', 'call order defaults: by day Owner 2, then Owner 1 (owner 11/20: "do owner 2 then 1"); after hours Owner 1, then Owner 2 (AHORDER, owner-approved)', [pp(D && D.slots), pp(D && D.night && D.night.slots)]);
   const TC = require(path.join(WT, 'netlify/functions/_lib/taxcal.js'));
   const tj = JSON.stringify(TC.OWNER_DEFAULTS || TC);
   ok(/Owner 1 — quarterly estimated tax/.test(tj) && /Owner 2 — quarterly estimated tax/.test(tj) && /"owner":"@owner1"/.test(tj) && !/@grayco-cs\.com/.test(tj), 'tax calendar: the owners\' estimated taxes are "Owner 1 / Owner 2" (owner @owner1 / @owner2)', tj.slice(0, 300));
