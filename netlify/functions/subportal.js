@@ -20,6 +20,7 @@
 //   POST {action:'save', key, value}                → replace one record (plans:<job>, subdocs:<user> …)
 //   POST {action:'upload', name, type, size}        → a one-time upload link into the private bucket
 //   POST {action:'my-work'}                         → (sub) jobs, pay and 1099 / insurance info from the CRM
+//   POST {action:'doc-expiry'}                      → (sub / supplier) patch SUBAUTO: their papers running out / expired (the banner)
 //   POST {action:'crm-subs'}                        → (staff) the CRM's subcontractor list, for linking
 //   POST {action:'invite-groups', op, …}            → (staff) patch INVGROUPS: saved invite groups (get / save / archive)
 //   POST {action:'po-link', jobId, projectId}       → (staff) patch BIDPO: link the bid job to a CRM job (its PO); '__none' = own PO, '' = match again
@@ -3829,6 +3830,12 @@ exports.handler = async function (event) {
     }
     if (action === 'paperwait-send') { if (who.isAdmin || !who.isSub || who.isSupplier) return J(403, { error: 'Subcontractors only.' }); needSub(who, true);   /* patch DENYNOTE: 📨 Send my bid (the kept draft, the same save + papers check) */
       return J(200, await require('./_lib/paperwait.js').send(who, who.profile, s(body.jobId), Object.assign(pwDeps(who.profile.id, who.profile), { save: function(up){ return saveCollection(who, 'bids', up, [], ctx); } }))); }
+    if (action === 'doc-expiry') {   /* patch SUBAUTO (owner 12/9): "Your insurance expires on <date> — upload the new one" — the signed-in sub's / supplier's own papers */
+      const PA = require('./portal-access.js')._acct, SA = require('./_lib/subauto.js');
+      return J(200, await SA.forBidSite(who, { crmData: function(){ return PA.crmData(); }, crmSubOf: PA.crmSubOf, getRow: getRow,
+        pending: async function(ids){ const r = await fetch(sbUrl() + '/rest/v1/gc_sub_event?select=sub_id,data&kind=eq.paper&applied_at=is.null&sub_id=in.(' + ids.map(function(x){ return '"' + String(x).replace(/"/g, '') + '"'; }).join(',') + ')', { headers: H() });
+          const o = {}; if (!r.ok) return o; (await r.json() || []).forEach(function(e){ const k = s(e && e.data && e.data.paper); if (k) { o[s(e.sub_id)] = o[s(e.sub_id)] || {}; o[s(e.sub_id)][k] = s(e.data.exp).slice(0, 10) || 'yes'; } }); return o; } }));
+    }
     if (action === 'paper-notes' || action === 'paper-typed') return J(200, await require('./_lib/denynote.js').bidSite(who, body, action, Object.assign({ getRow: getRow }, who.profile && !who.isAdmin ? pwDeps(who.profile.id, who.profile) : {})));   /* patch DENYNOTE: ⚠ a COI / W-9 GrayCo denied + ✍ Enter it by hand (the signed-in sub's own company only) */
     if (action === 'takeoffs') return J(200, await takeoffsAct(who, body));   /* patch MEASURE */
     if (action === 'invite-send') return J(200, await inviteSend(who, body));

@@ -93,8 +93,11 @@ async function refresh(it, ctx){
 }
 
 /* who sees / acts on a draft: Owners / executives all; the bid's estimator; the office when nobody is assigned or it is held */
-function canSee(d, R){ R = obj(R); if (R.owner || R.exec) return true; const unassigned = !s(d.estimatorEmail) || d.held; if (R.estimator && low(R.email) === low(d.estimatorEmail)) return true; return !!(R.office && unassigned); }
-function canPost(d, R){ R = obj(R); return !!(R.owner || R.exec || (R.estimator && low(R.email) === low(d.estimatorEmail))); }
+/* patch SUBAUTO (owner 12/9: "Owners, office, and the estimator on the bid" take a ready draft from there): the office and the bid's estimator
+   (by e-mail, whatever their role says) see, post and edit every draft too. Who is TOLD about a draft is unchanged (_lib/ppalert.js). */
+function bidEst(d, R){ return !!s(R.email) && low(R.email) === low(d.estimatorEmail); }
+function canSee(d, R){ R = obj(R); if (R.owner || R.exec || R.office) return true; return bidEst(d, R); }
+function canPost(d, R){ R = obj(R); return !!(R.owner || R.exec || R.office || bidEst(d, R)); }
 function view(d, R){ return { id: d.id, state: d.state, mode: d.mode, title: '📢 ' + (d.mode === 'addendum' ? 'New for the bid portal' : 'Ready to post') + ': ' + s(d.leadTitle) + ' — ' + label(d.counts), leadTitle: d.leadTitle, leadId: d.leadId, jobId: d.jobId, jobTitle: d.jobTitle,
   bidDue: d.bidDue, counts: d.counts, files: arr(d.files).map(f => ({ name: f.name, kind: f.kind, addendum: f.addendum })), body: d.body, updatedAt: d.updatedAt, createdAt: d.createdAt, canPost: canPost(d, R), estimatorEmail: d.estimatorEmail }; }
 function label(c){ c = obj(c); const n = (+c.plans || 0) + (+c.addenda || 0), sp = +c.specs || 0; return n + ' plan' + (n === 1 ? '' : 's') + ', ' + sp + ' spec' + (sp === 1 ? '' : 's'); }
@@ -105,8 +108,8 @@ async function post(id, R, ctx){
   const v = obj(await ctx.get()), d = obj(obj(v.drafts)[s(id)]);
   if (!d.id) return { code: 404, error: 'That draft is gone.' };
   if (d.state !== 'open') return { code: 409, error: d.state === 'dismissed' ? 'Marked “not for portal”.' : 'Already on the bid portal.' };
-  if (!canPost(d, R)) return { code: 403, error: 'An Owner or the bid’s estimator posts it.' };
-  const who = { ok: true, email: low(R.email), name: s(R.name), admin: !!(R.owner || R.exec), estimator: !!R.estimator, office: !!R.office, canInvite: true };
+  if (!canPost(d, R)) return { code: 403, error: 'An Owner, the office or the bid’s estimator posts it.' };
+  const who = { ok: true, email: low(R.email), name: s(R.name), admin: !!(R.owner || R.exec), estimator: !!R.estimator || bidEst(d, R), office: !!R.office, canInvite: true };   /* patch SUBAUTO: the bid's estimator posts as its estimator */
   let r, refs = arr(d.files).map(f => f.ref);
   if (d.mode === 'addendum') {
     if (!s(d.jobId)) return { code: 409, error: 'The bid job is not there any more.' };

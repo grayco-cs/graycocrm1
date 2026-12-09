@@ -130,7 +130,7 @@ const JST = {}; JM._D.stateCas = async f => { const v = f(JSON.parse(JSON.string
 let WHO = null; BI._test.staffAuth = async () => WHO;
 const AS = { owner: { ok: true, email: 'owner1@grayco-cs.com', name: 'Owner One', admin: true, role: 'admin' }, exec: { ok: true, email: 'exec1@grayco-cs.com', name: 'Exec One', admin: true, exec: true, role: 'admin' },
   office: { ok: true, email: 'office1@grayco-cs.com', name: 'Office A', admin: false, office: true, role: 'staff' }, pm: { ok: true, email: 'pm1@grayco-cs.com', name: 'PM A', admin: false, office: false, role: 'pm' },
-  est: { ok: true, email: 'est1@grayco-cs.com', name: 'Estimator A', admin: false, office: false, role: 'staff' }, field: { ok: true, email: 'field1@grayco-cs.com', name: 'Field A', admin: false, office: false, role: 'staff' } };
+  est: { ok: true, email: 'est1@grayco-cs.com', name: 'Estimator A', admin: false, office: false, role: 'staff' }, est2: { ok: true, email: 'est2@grayco-cs.com', name: 'Estimator B', admin: false, office: false, role: 'staff' }, field: { ok: true, email: 'field1@grayco-cs.com', name: 'Field A', admin: false, office: false, role: 'staff' } };
 put('gc_kv', 'gc_staff_placeholder', '1');
 const ANSWERS = [];
 const call = async (who, method, q, body) => { WHO = AS[who]; const r = await BI.handler({ httpMethod: method, queryStringParameters: Object.assign({ planpick: '1' }, q || {}), headers: { origin: 'https://crm.grayco-cs.com', authorization: 'Bearer x' }, body: body ? JSON.stringify(body) : '' }); ANSWERS.push(r.body); return { code: r.statusCode, j: JSON.parse(r.body || '{}'), raw: r.body }; };
@@ -394,8 +394,8 @@ ok('C21 a sign-in page that is not https on a public host is refused', bad.code 
   await BI._test.planPickRun(['LI-rdy1'], { by: 'test', budgetMs: 60000 });
   est = await readyAs('est');
   ok('P3 a re-run (Addendum 1 came) updates the same draft — still one, no second alert', arr(est.drafts).filter(d => d.id === 'LI-rdy1').length === 1 && est.drafts.find(d => d.id === 'LI-rdy1').counts.addenda === 1 && rdyPosts().length === 1, est.drafts);
-  const o2 = await readyAs('office');
-  ok('P4 the office does not see an assigned bid’s draft; another estimator gets 403 / nothing', !arr(o2.drafts).some(d => d.id === 'LI-rdy1'));
+  const o2 = await readyAs('office'), e2 = await readyAs('est2');
+  ok('P4 the office sees an assigned bid’s draft and may post it (owner 12/9); another estimator sees nothing', arr(o2.drafts).some(d => d.id === 'LI-rdy1' && d.canPost) && !arr(e2.drafts).some(d => d.id === 'LI-rdy1'), [o2.drafts, e2.drafts]);
   const pr = await call('est', 'POST', {}, { op: 'ready.post', id: 'LI-rdy1' });
   const jobs1 = Object.values(SP).filter(r => r.collection === 'jobs');
   const job1 = jobs1[0] && jobs1[0].data, plans1 = arr((Object.values(SP).find(r => r.collection === 'plans') || {}).data && Object.values(SP).find(r => r.collection === 'plans').data.items);

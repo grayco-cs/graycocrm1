@@ -132,6 +132,7 @@ await A.b.close().catch(() => {});
 const P = await computer('wjohnson@grayco-cs.com', { build: BUILD, mobile: true });
 await signIn(P, 'wjohnson@grayco-cs.com', 15000);
 await waitOn(P, () => (window._crm.vendors || []).some(v => v.email === 'nina@newtile.test'), null, 60000);
+await waitOn(P, () => document.readyState === 'complete', null, 60000); /* the phone page finishes loading (every patch's CSS in) before the layout is measured */
 await P.ev(() => window._setView('subs'));
 await waitOn(P, () => !!document.querySelector('table.gc-subcomp'), null, 20000); await sleep(1200);
 const ph = await P.ev(() => { const t = document.querySelector('table.gc-subcomp'), w = t.parentElement; const bad = [];
