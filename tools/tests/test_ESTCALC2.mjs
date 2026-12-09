@@ -10,8 +10,9 @@ await A.ev(()=>{ const t=[...document.querySelectorAll('#gc-est-wrap .tab')].fin
 const set=async(id,v,ev='input')=>A.ev(([id,v,ev])=>{const e=document.getElementById(id); e.value=v; e.dispatchEvent(new Event(ev,{bubbles:true}));},[id,v,ev]);
 // metal, new construction floor SF
 await set('fr-type','metal','change'); await sleep(300);
+await set('fr-labor-opt','sf','change'); await sleep(300);   // FRAMINGPRICE: the default is now $/LF of wall; pick floor SF
 let st=await A.ev(()=>({o:document.getElementById('fr-labor-opt').value, r:document.getElementById('fr-labor-rate').value, fsf:getComputedStyle(document.getElementById('fr-floorsf-wrap')).display}));
-ok('metal keeps New construction $/floor SF, default 5.50, Floor SF shown', st.o==='sf'&&st.r==='5.50'&&st.fsf!=='none', st);
+ok('metal: New construction $/floor SF, default 5.50, Floor SF shown', st.o==='sf'&&st.r==='5.50'&&st.fsf!=='none', st);
 await set('fr-lf','200'); await set('fr-floorsf','3000'); await sleep(300);
 let res=await A.ev(()=>document.getElementById('fr-res').innerText);
 ok('metal: labor = 3,000 floor SF × $5.50 = $16,500', /3,000 floor SF/.test(res)&&/\$16500\.00/.test(res), res.split('\n').filter(l=>/labor/i.test(l)));

@@ -50,6 +50,7 @@ async function whoIs(event){
      counts too — the gc_staff row of an estimator often says only "staff" */
   if (!who.estimator && !who.admin) { try { const d = await crmLists(); const u = arr(d.users).find(x => x && low(x.email) === who.email && x.active !== false); if (u && /estimat/i.test(s(u.role) + ' ' + s(u.profile) + ' ' + s(u.title))) who.estimator = true; } catch (e) {} }
   who.office = /office/.test(prof + ' ' + who.role) || who.email === 'office@grayco-cs.com';
+  who.prof = prof;   /* patch ESTTYPES: the bid-item post reads the profile too */
   who.canInvite = who.admin || who.estimator || who.office;
   who.canPublic = who.admin || who.estimator;
   return who;
@@ -180,6 +181,21 @@ async function cleanup(who, b){
 /* who may put a job on the bid portal: an admin, an estimator, or the PM of that job / lead (and whoever posted it, for changes) */
 let CRMC = null;
 async function crmLists(){ if (CRMC && Date.now() - CRMC.at < 30000) return CRMC.v; let v = {}; try { v = await SP.kvRead(['projects', 'leads', 'users']); } catch (e) { v = {}; } CRMC = { at: Date.now(), v }; return v; }
+/* patch ESTTYPES (owner 12/9: "any PM can post line items / trades for any jobs on the portal as bid items"): posting BID ITEMS (selected
+   scopes of a job, op postjob with bidItems) is open to Owners / executives (admin), the office, estimators and ANY project manager — by role
+   (gc_staff profile / role, or the CRM people list's role / title), never a name, any job. Field roles (superintendent, foreman, crew) are not
+   PMs here. Only this action: the whole-job post, awards and the rest keep posterRole. */
+const PM_RX = /project\s*manager|\bpm\b|\bapm\b|senior\s*pm/i, FIELD_RX = /superintendent|\bsuper\b|foreman|field|crew|laborer|technician|\btech\b|helper/i;
+async function bidItemRole(who){
+  if (who.admin) return 'admin';
+  if (who.estimator) return 'estimator';
+  if (who.office) return 'office';
+  let t = low(s(who.role) + ' ' + s(who.prof));
+  try { const d = await crmLists(); const u = arr(d.users).find(x => x && low(x.email) === who.email && x.active !== false); if (u) t += ' ' + low(s(u.role) + ' ' + s(u.title) + ' ' + s(u.profile)); } catch (e) {}
+  if (PM_RX.test(t) && !(FIELD_RX.test(t) && !/project\s*manager/i.test(t))) return 'pm';
+  return '';
+}
+function cleanBidItems(v){ return arr(v).filter(x => x && s(x.trade)).slice(0, 30).map(x => ({ trade: s(x.trade).slice(0, 60), scope: s(x.scope).slice(0, 6000), lines: Math.max(0, Math.round(Number(x.lines) || 0)) })); }
 async function posterRole(who, ref, job){
   if (who.admin) return 'admin';
   if (who.estimator) return 'estimator';
@@ -290,14 +306,19 @@ async function postjob(who, b){
       }
     }
   }
-  const role = await posterRole(who, { pid, leadId }, job);
-  if (!role) return { code: 403, error: 'Only an Owner, the office, an estimator, or the PM of this job puts it on the bid portal.' };
-  const title = s(b.title).slice(0, 200); if (!title) return { code: 400, error: 'Give the job a title.' };
+  const bidItems = cleanBidItems(b.bidItems), isBI = bidItems.length > 0;   /* patch ESTTYPES */
+  const role = (await posterRole(who, { pid, leadId }, job)) || (isBI ? await bidItemRole(who) : '');
+  if (!role) return { code: 403, error: isBI ? 'Owners, executives, the office, estimators and project managers post bid items.' : 'Only an Owner, the office, an estimator, or the PM of this job puts it on the bid portal.' };
+  const title = (isBI && job && s(job.title)) ? s(job.title) : s(b.title).slice(0, 200); if (!title) return { code: 400, error: 'Give the job a title.' };   /* ESTTYPES: bid items never rename a posted job */
   const keep = (k, v) => b[k] === undefined && job ? v : undefined;   /* a field not sent keeps what the job has */
-  const vis = s(b.visibility) === 'public' ? 'public' : 'private', due = b.due === undefined && job ? validDay(job.bidDueDate) : validDay(b.due);
+  const vis = (isBI && job && b.visibility === undefined) ? (s(job.visibility) === 'public' ? 'public' : 'private') : s(b.visibility) === 'public' ? 'public' : 'private', due = b.due === undefined && job ? validDay(job.bidDueDate) : validDay(b.due);
   if (s(b.due) && !due) return { code: 400, error: 'The bid due date is not a date.' };
   if (vis === 'public' && !due) return { code: 400, error: 'Add a bid due date — a public bid job needs one (or post it private, for invited subs only).' };
-  const trades = Array.from(new Set(arr(b.trades).map(x => s(x).slice(0, 60)).filter(Boolean))).slice(0, 30);
+  let trades = Array.from(new Set(arr(b.trades).map(x => s(x).slice(0, 60)).filter(Boolean))).slice(0, 30);
+  /* patch ESTTYPES: bid items — ONLY the selected scopes go up; a job already on the portal keeps the bid-item trades posted before (adds, never
+     drops a scope subs are pricing) */
+  if (isBI) { const had = job && job.bidItemsPosted ? tradeSplit(job.tradesSought) : []; bidItems.forEach(x => { if (!trades.some(t => low(t) === low(x.trade))) trades.push(x.trade); });
+    had.forEach(t => { if (!trades.some(x => low(x) === low(t))) trades.push(t); }); trades = trades.slice(0, 30); }
   const at = nowIso(), isNew = !job;
   if (!job) job = { id: 'j_' + Date.now().toString(36) + crypto.randomBytes(3).toString('hex'), createdBy: 'crm-post', createdByName: s(who.name) || who.email, createdAt: at,
     tradeScopes: [], scopeDocs: [], specDocs: [], bidResultsSharing: 'private', grayCoRole: 'gc', poNumber: s(b.po).slice(0, 40), pmId: '', estimatorId: '' };
@@ -314,6 +335,12 @@ async function postjob(who, b){
     pmEmail: low(b.pmEmail).slice(0, 160) || s(job.pmEmail), pmName: s(b.pmName).slice(0, 120) || s(job.pmName), plansLinks: links0 !== undefined ? arr(links0) : cleanLinks(b.links), autoPrivate: false, updatedAt: at });
   /* patch PLANREQ-F (owner 11/12): OUR bid due (to the GC / owner — the lead's date, staff only) is kept apart from the SUB due date subs see */
   job.tradesPicked = true;   /* patch PLANREQ-H: a person picked them on the sheet */
+  if (isBI) {   /* patch ESTTYPES: each selected bid item's scope text on its trade; the record of what was posted (staff only) */
+    bidItems.forEach(x => { const ts = arr(job.tradeScopes).find(y => low(y.trade) === low(x.trade)); if (ts && x.scope) ts.scope = x.scope; });
+    const prev = arr(job.bidItemsPosted).filter(y => !bidItems.some(x => low(x.trade) === low(y.trade)));
+    job.bidItemsPosted = prev.concat(bidItems.map(x => ({ trade: x.trade, lines: x.lines, estId, at, by: who.email, role }))).slice(-60);
+    if (!s(job.scope) || job.scopeFromBidItems) { job.scope = 'Bid items: ' + trades.join(', ') + '. See each trade\'s scope.'; job.scopeFromBidItems = true; }
+  }
   if (b.ourDue !== undefined) { job.ourDue = validDay(b.ourDue); job.ourDueTime = job.ourDue && /^\d{2}:\d{2}$/.test(s(b.ourDueTime)) ? s(b.ourDueTime) : ''; }
   /* patch QAA: the bid site lists the job's PM as its contact (job.pmId = their bid-site staff profile, as the bid site's own Add Job picks it);
      the card said "Send bids and questions to: the Project Manager listed on the job" with nobody listed */
@@ -350,7 +377,7 @@ async function postjob(who, b){
   let det = null; if (b.details && typeof b.details === 'object') { const d = { jobId: job.id };
     PF_KEYS.forEach(k => { if (b.details[k] !== undefined) d[k] = b.details[k]; });
     if (Object.keys(d).length > 1) { try { det = await details(who, d); } catch (e) { det = { code: 500, error: s(e && e.message) }; } } }
-  return Object.assign({ ok: true, jobId: job.id, created: isNew, linkedExisting: !!adopted, visibility: vis, files: copied.length, notCopied: failed, role }, det ? (det.code ? { detailsError: s(det.error) } : { details: arr(det.changed), notice: det.notice }) : {});
+  return Object.assign({ ok: true, jobId: job.id, created: isNew, linkedExisting: !!adopted, visibility: vis, files: copied.length, notCopied: failed, role, trades: isBI ? trades : undefined }, det ? (det.code ? { detailsError: s(det.error) } : { details: arr(det.changed), notice: det.notice }) : {});
 }
 /* ── patch BSPMAPPR (owner 12/8: "show PM approvals from bid site in CRM approvals too"): a PM picked on the bid site by someone who is not
    an Owner (patch BSFILL: job.pmPending) is a card on the CRM's ✅ Approvals. Owners only (by role, 403 otherwise).
@@ -1509,7 +1536,7 @@ exports.handler = async function(event){
     return J(e.status || 502, { error: e.status ? e.message : 'The bid portal could not be reached: ' + s(e && e.message) }, C);
   }
 };
-exports._test = { pmPicks, pmPick, fileVis, portalCheck, seesForms, visPick, tagJob, manageView, noticeMail, noteToJob, emailRows, awardsByJob, applied, awSel, awCrm, addendum, addendumEdit, subReply, canAnswer, bidRead, scopeAsk, scopeReview, readOut, papersSum, postjob, unpost, cleanup, postedView, posterRole, autoAdded, postedOnPurpose, validDay, jobsList, sentScope, awardMail, notSelectedMail, mailGate, pmOf, link, fileOut, amountOf, subBids, subsList, jobsList, invite, visibility, award, sweep, inviteMail, whoIs, archive, restore, manageView, audience, noticeMail, planreq, details, dueChanged, bidding, duplicate, subNotice, tradesPicked, resort, resortCount };
+exports._test = { bidItemRole, cleanBidItems, pmPicks, pmPick, fileVis, portalCheck, seesForms, visPick, tagJob, manageView, noticeMail, noteToJob, emailRows, awardsByJob, applied, awSel, awCrm, addendum, addendumEdit, subReply, canAnswer, bidRead, scopeAsk, scopeReview, readOut, papersSum, postjob, unpost, cleanup, postedView, posterRole, autoAdded, postedOnPurpose, validDay, jobsList, sentScope, awardMail, notSelectedMail, mailGate, pmOf, link, fileOut, amountOf, subBids, subsList, jobsList, invite, visibility, award, sweep, inviteMail, whoIs, archive, restore, manageView, audience, noticeMail, planreq, details, dueChanged, bidding, duplicate, subNotice, tradesPicked, resort, resortCount };
 /* patch LOGOALL (owner 10/23: "should have our logo on it"): every customer / sub / GC e-mail this file sends
    straight to Resend gets the GrayCo shell (centered logo, office line, licenses). Internal @grayco-cs.com mail is untouched. */
 try { require('./_lib/brand.js').installResend(); } catch (e) {}
