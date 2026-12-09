@@ -3416,7 +3416,8 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
   const [notesEdit, setNotesEdit] = useState(null);   /* patch NOTESCLEAN */
   const isSupplier = user.role === 'supplier';   /* patch SUPPLIER */
   const myBid = bids.find(b => b.jobId === job.id && b.userId === user.id);
-  const jobBids = bids.filter(b => b.jobId === job.id);
+  /* patch BIDSHOW: the same bid posted twice (same lead / exact PO — the server names the twins, staff only) → one list of its bids */
+  const jobBids = bids.filter(b => onBidJob(b, job));
   const dueI = dueInfo(job.bidDueDate, t);
 
   // Bid form starts from existing bid if there is one, otherwise blank.
@@ -4488,7 +4489,7 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
             </Card>
           )}
           {!isAdmin && !isSupplier && <SubMaterials t={t} job={job} user={user} bids={bids} showToast={showToast} />}
-          {isAdmin && (job.suppliersCanQuote !== false || (mquotes || []).some(q => q.jobId === job.id)) && (
+          {isAdmin && (job.suppliersCanQuote !== false || (mquotes || []).some(q => onBidJob(q, job))) && (
             <MaterialQuotesAdmin t={t} job={job} mquotes={mquotes} setMquotes={setMquotes} showToast={showToast} />
           )}
 
@@ -4520,6 +4521,7 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
                             {curLang() === 'es' ? `${idx + 1}.º` : idx === 0 ? '1ST' : idx === 1 ? '2ND' : idx === 2 ? '3RD' : `${idx + 1}TH`}
                           </span>
                           <div style={{ fontWeight: 700, fontSize: 15 }}>{b.userCompany}</div>
+                          <BidSrc b={b} job={job} />   {/* patch BIDSHOW: Portal · E-mail · Entered by <name> (+ the twin job it is on) */}
                           {b.accepted && !b.partial && <Badge color={styles.green}>✓ {t.accepted}</Badge>}
                           {b.partial && <span data-bid-partial={b.id}><Badge color={styles.green}>✂ {bmLabel(b)}</Badge></span>}
                           {b.rejected && <Badge color={styles.red}>{t.rejected}</Badge>}
@@ -5697,7 +5699,7 @@ function SupplierQuoteForm({ t, job, user, mquotes, setMquotes, showToast }) {
   );
 }
 function MaterialQuotesAdmin({ t, job, mquotes, setMquotes, showToast }) {
-  const qs = (mquotes || []).filter(q => q.jobId === job.id).sort((a, b) => (Number(a.total) || 0) - (Number(b.total) || 0));
+  const qs = (mquotes || []).filter(q => onBidJob(q, job)).sort((a, b) => (Number(a.total) || 0) - (Number(b.total) || 0));
   const [openId, setOpenId] = useState(null);
   /* patch BIDMANUAL: Accept → the inline part picker; Decline with a reason; ＋ Add a quote we got outside the portal; who may (bid-perm) */
   const [pick, setPick] = useState(null);
@@ -5722,6 +5724,7 @@ function MaterialQuotesAdmin({ t, job, mquotes, setMquotes, showToast }) {
         <div key={q.id} data-mq-row={q.id} data-mq-st={st} style={{ border: `1px solid ${st === 'partial' ? '#86EFAC' : styles.border}`, borderRadius: 8, padding: 10, marginBottom: 8, background: styles.cream }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
             <div style={{ cursor: 'pointer' }} onClick={() => setOpenId(openId === q.id ? null : q.id)}>
+              <BidSrc b={q} job={job} />   {/* patch BIDSHOW */}
               <div style={{ fontWeight: 700 }}>{q.userCompany} <span style={{ fontWeight: 400, color: styles.text2, fontSize: 12 }}>· {q.userName}{q.leadTime ? ' · ' + t.mqLead + ': ' + q.leadTime : ''}{q.validUntil ? ' · ' + t.mqValid + ' ' + q.validUntil : ''}</span></div>
               <div data-mq-label={q.id} style={{ fontSize: 12, color: st === 'accepted' || st === 'partial' ? styles.green : st === 'declined' ? styles.red : styles.text2, fontWeight: 700 }}>{lab || (t.mqStatus || {})[st]} · {(q.lines || []).length} line(s)</div>
             </div>
@@ -8674,6 +8677,22 @@ function MqQuote({ b, onPut, showToast }) {
     </div>
   );
 }
+/* patch BIDSHOW: is this bid / quote on this bid job — or on its twin (the same bid posted twice: same lead / exact PO; job.sameBid, staff only) */
+function onBidJob(b, job) { if (!b || !job) return false; if (b.jobId === job.id) return true; return (job.sameBid || []).some(x => x && x.id === b.jobId); }
+function bidSrcText(b) {
+  if (!b) return '';
+  if (b.source === 'email' || b.viaEmail || /^em_/.test(String(b.id || ''))) return Ls('E-mail', 'E-mail');
+  if (b.manual || b.source === 'manual') { const e = b.enteredBy || {}; return Ls('Entered by ', 'Anotada por ') + (e.name || e.email || 'GrayCo'); }
+  return Ls('Portal', 'Portal');
+}
+function BidSrc({ b, job }) {
+  const tw = job && b && b.jobId !== job.id ? (job.sameBid || []).find(x => x && x.id === b.jobId) : null;
+  return (
+    <span data-bid-src={b.id} style={{ fontSize: 11, fontWeight: 700, color: '#4B5563', background: '#F3F4F6', border: '1px solid #E5E7EB', borderRadius: 999, padding: '2px 8px', marginRight: 6, display: 'inline-block' }}>
+      {bidSrcText(b)}{tw ? <span data-bid-twin={b.id}>{Ls(' · on the other posting: ', ' · en la otra publicación: ') + (tw.title || tw.id) + (/^(archived|deleted)$/i.test(tw.status || '') ? Ls(' (deleted)', ' (eliminada)') : '')}</span> : null}
+    </span>
+  );
+}
 function emailBidTag(b) { const f = b && b.fwdBy; return f ? Ls('✉ forwarded by ', '✉ reenviado por ') + (f.name || f.email) : '✉ e-mailed'; }
 function ActivityPanel({ t, job, activity, bids, users, me, canEnter, onPut, onGone, showToast }) {   /* patch MANUALBID: + enter / edit / withdraw bids here */
   const [mbOpen, setMbOpen] = useState('');   /* 'card:<userId>' | 'other' */
@@ -8704,7 +8723,7 @@ function ActivityPanel({ t, job, activity, bids, users, me, canEnter, onPut, onG
   /* patch MANUALBID: every bid on the job — a sub can have more than one (one per trade); a bid with no activity (entered by GrayCo for a
      sub not on the list, or a portal sub who never opened the page) gets its own card */
   const bidsByCard = {};
-  const jobBidsAll = (bids || []).filter(b => b.jobId === job.id && !b.withdrawn);
+  const jobBidsAll = (bids || []).filter(b => onBidJob(b, job) && !b.withdrawn);   /* patch BIDSHOW: + the twin job's bids */
   jobBidsAll.forEach(b => { const k = b.userId && bySub[b.userId] ? b.userId : b.userId ? b.userId : 'm:' + b.id; (bidsByCard[k] = bidsByCard[k] || []).push(b); });
   Object.keys(bidsByCard).forEach(k => { if (bySub[k]) return; const b0 = bidsByCard[k][0];
     bySub[k] = { userId: k, userName: b0.contactName || b0.userName || '', userCompany: b0.userCompany, views: 0, downloads: 0, downloadedPlans: new Set(), firstAt: b0.submittedAt || b0.enteredAt, lastAt: b0.submittedAt || b0.enteredAt || new Date().toISOString(), noActivity: true, onPortal: !!b0.userId }; });

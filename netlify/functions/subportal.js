@@ -876,6 +876,8 @@ async function loadKey(who, key, ctx){
         const ps = await poSync(list, { by: who.email });
         const vw = [];   /* patch BIDFORM: staff not on a job (a PM …) get it without its staff-only files */
         for (const j of ps.jobs) { const pv = poView(j, j && ps.info[j.id], ps.data); vw.push(j && !(await staffSeesForms(who, j, ctx)) ? noStaffFiles(pv) : pv); }
+        /* patch BIDSHOW: the same bid posted twice (same lead / exact PO) — each job names its twins; the page lists the bids of all of them */
+        try { const tw = require('./_lib/bidshow.js').twins(list); vw.forEach(function(j){ if (j && tw[j.id]) j.sameBid = tw[j.id].map(function(id){ const o = list.find(function(x){ return x && x.id === id; }) || {}; return { id: id, title: s(o.title), status: s(o.status) }; }); }); } catch (e) {}
         return estFill(vw, ctx);   /* patch BIDEST */
       }
       const all = (await listRows([eq('collection', key)])).map(function(r){ return r.data; }).filter(function(d){ return !((key === 'bids' || key === 'mquotes') && bmGone(d)); });   /* patch MANUALBID: a withdrawn manual bid is kept (archived), listed only under Withdrawn */
@@ -2242,7 +2244,7 @@ async function sfPing(pid, msgId, contacts, head, text){
   try { return await JMN().run({ email: 'bidsite@portal.invalid', name: head }, { pid: pid, msgId: msgId, text: s(text).slice(0, 1900), tags: contacts.map(function(c){ return c.email; }), head: s(head).slice(0, 140) }); }
   catch (e) { console.warn('[subportal] SUBFLOW ping', e.message); return { ok: false }; }
 }
-const SF_ICON = { question: '❓', message: '💬', bid: '📨', matreq: '🧱', mquote: '🧱', planreq: '📩' };
+const SF_ICON = { question: '❓', message: '💬', bid: '📨', matreq: '🧱', mquote: '🧱', planreq: '📩', doc: '📎' };   /* patch BIDPDF: + doc */
 async function sfTell(job, o){
   /* o = { kind, id, userId, company, name, via ('bid site' | 'sub portal'), what ("asked a question"), body (their words), todo, contacts } */
   if (!job) return {};
@@ -2706,6 +2708,36 @@ async function crmFiles(who, body){
   await upsertRows([rowFor('jobs', job), { collection: 'plans', id: job.id, job_id: job.id, data: { items: items } }], who.email);
   try { await notifyPlanRequests(job.id); } catch (e) {}
   return { ok: true, files: copied.length, notCopied: failed };
+}
+/* patch BIDPDF: documents e-mailed to bids@ (plans / specs / a bid form / an addendum) put on a bid job — copied into the bid site's files,
+   🔒 GrayCo only until staff share them (the plan list's 👁 toggle), "📎 from bids@ <date> by <sender>" on the job's log; each file once
+   (job.crmFileRefs); the job's PM / estimator get the usual in-CRM notice (NOTIFYROUTE: else the office). Nothing goes to the sender.
+   meta = { id, sender, at, via } */
+async function bdAttach(jobId, files, meta){
+  meta = meta || {};
+  const r = await getRow('jobs', s(jobId)); if (!r || !r.data) throw Fail(404, 'No such bid job.');
+  const job = Object.assign({}, r.data), at = new Date().toISOString(), day = s(meta.at || at).slice(0, 10), sender = s(meta.sender) || 'someone';
+  const strs = function(v){ return Array.isArray(v) ? v.filter(function(x){ return typeof x === 'string'; }) : []; };
+  const had = {}; strs(job.crmFileRefs).forEach(function(x){ had[x] = 1; });
+  const copied = [], failed = [], already = [];
+  for (const f of arr(files)) {
+    const ref = s(f.ref); if (!/^sb:crm-files\/[0-9a-f]{64}\.[a-z0-9]{1,8}$/.test(ref)) { failed.push({ name: s(f.name), why: s(f.why) || 'not kept' }); continue; }
+    if (had[ref]) { already.push(s(f.name)); continue; }
+    let cp = null;
+    try { cp = await require('./bid-inbox.js')._lib.portalApi()._copyFile({ ref: ref, name: s(f.name) || 'file.pdf', type: s(f.type), size: Number(f.size) || 0, kind: 'plans' }); } catch (e) { cp = { why: s(e && e.message) }; }
+    if (cp && cp.fileRef) { had[ref] = 1; copied.push({ name: cp.name, size: cp.size, type: cp.type, fileRef: cp.fileRef, category: require('./_lib/biddocs.js').category(f.name), vis: 'staff', date: day, at: at, by: 'bids@ (' + sender + ')', fromEmail: { via: s(meta.via) || 'bids@', at: s(meta.at) || at, by: sender, id: s(meta.id) } }); }
+    else failed.push({ name: s(f.name), why: s(cp && cp.why) || 'not copied' });
+  }
+  if (!copied.length) return { ok: true, files: 0, already: already, notCopied: failed };
+  const items = (await plansOf(job.id).catch(function(){ return []; })).concat(copied);
+  job.plans = arr(job.plans).concat(copied.map(function(x){ return { name: x.name, size: x.size || 0, type: s(x.type), category: s(x.category), date: x.date, vis: 'staff' }; }));
+  job.crmFileRefs = Object.keys(had).slice(0, 200);
+  job.log = arr(job.log).concat([{ at: at, by: 'bids@', what: '📎 ' + copied.length + ' file(s) from bids@ ' + day + ' by ' + sender + ' (🔒 GrayCo only until shared): ' + copied.map(function(x){ return x.name; }).join(', ').slice(0, 400) }]).slice(-300);
+  job.updatedAt = at;
+  await upsertRows([rowFor('jobs', job), { collection: 'plans', id: job.id, job_id: job.id, data: { items: items } }], 'bids@');
+  try { const sfC = await planReqContacts(job).catch(function(){ return []; });
+    await sfTell(job, { kind: 'doc', id: s(meta.id) || at, company: sender, what: 'e-mailed ' + copied.length + ' document' + (copied.length === 1 ? '' : 's') + ' to bids@ (' + copied.map(function(x){ return x.name; }).join(', ').slice(0, 200) + ')', hint: 'They are on the bid job (bid site → the job → Plans & Documents), 🔒 GrayCo only until you share them.', contacts: nrContacts(sfC, await nrRoute('sub_bid', sfC, { noPrefs: true })) }); } catch (e) {}
+  return { ok: true, files: copied.length, already: already, notCopied: failed, jobTitle: s(job.title) };
 }
 /* the jobs save: what BSFILL needs before the records are written (async) → { links, pm } ; a duplicate new job throws 409 */
 async function bsfPrep(who, upsert, existing, all, ctx){
@@ -3465,7 +3497,11 @@ async function bidInvite(who, b){
    and shows as Selected in the CRM's 📨 Bids. Nothing here e-mails or texts the sub, and a sub never loads these (staff only). */
 const EMB_STATE = ['partState', 'acceptLog', 'accept', 'accepted', 'rejected', 'partial', 'acceptedAmount', 'acceptedAt', 'acceptedBy', 'rejectedAt', 'rejectedBy', 'decidedAt', 'decidedBy', 'fileAmounts'];
 function embLib(){ const BI = require('./bid-inbox.js'); return { kvGet: BI._lib.kvGet, kvCas: BI._lib.kvCas, KEY: BI._test.KV_SUBBIDS }; }
-async function embItems(){ try { const L = embLib(), SBX = require('./_lib/subbids.js'); return arr(await L.kvGet(L.KEY)).filter(function(x){ return x && s(x.id) && s(x.jobId) && x.kind !== 'unsorted' && !SBX.isOwnRec(x); }); } catch (e) { return []; } }   /* patch MAILQUOTE: GrayCo's own mail is never a bid */
+async function embItems(){ try { const L = embLib(), SBX = require('./_lib/subbids.js');
+  let raw = arr(await L.kvGet(L.KEY)).filter(function(x){ return x && s(x.id) && x.kind !== 'unsorted' && !SBX.isOwnRec(x); });
+  /* patch BIDSHOW: an e-mailed bid with no job that names ONE bid job exactly (its id, PO, full name, street address) is on it — read at load time, nothing written */
+  if (raw.some(function(x){ return !s(x.jobId); })) { let jobs = []; try { jobs = (await listRows([eq('collection', 'jobs')])).map(function(r){ return r.data || {}; }); } catch (e) { jobs = []; } raw = require('./_lib/bidshow.js').placeAll(raw, jobs); }
+  return raw.filter(function(x){ return s(x.jobId); }); } catch (e) { return []; } }   /* patch MAILQUOTE: GrayCo's own mail is never a bid */
 /* patch MAILQUOTE: the e-mailed bid read at load time (_lib/mailquote.js) for ONE job — its own job, or another job one of its lines names
    (an e-mail pricing several jobs: "<id>~j-<job>") */
 function embMQ(){ return require('./_lib/mailquote.js'); }
@@ -4000,3 +4036,4 @@ Object.assign(exports._hub, { crmMatch, crmFiles, bsfPrep, bsfCacheClear: functi
 Object.assign(exports._hub, { staffList, staffId, crmUsers, crmSubApproved, bidContactFor, bidContactLine, pmShown });   /* patch SUBAPPR */   /* patch BSPMAPPR: bid-hub's PM picks (who a bid-site staff id is) */
 function ctYear(ms){ try { return +new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', year: 'numeric' }).format(new Date(ms == null ? Date.now() : ms)); } catch (e) { return new Date(ms == null ? Date.now() : ms).getUTCFullYear(); } }   /* patch YEARROLL */
 exports._notifyroute = { notify: function(n){ return notify(n); }, nrJob: nrJob, nrContacts: nrContacts };   /* patch NOTIFYROUTE: tests */
+Object.assign(exports._hub, { bdAttach });   /* patch BIDPDF */
