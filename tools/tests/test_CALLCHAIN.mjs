@@ -273,7 +273,7 @@ console.log('AFTERHOURS — closed: 1 emergency rings the after-hours order, 2 t
   NOW = NIGHT; world(chain());
   const p1 = base(), w = await walk(p1, { said: 'water coming through the ceiling' });
   ok(/what happened/.test(w.bodies[1]), '1 → "In a few words, what happened?"', w.bodies[1]);
-  ok(JSON.stringify(w.rung) === JSON.stringify([NICK, WES]), 'after hours 1 → the after-hours order: (Mitigation manager — none yet, skipped) → Nick → Wesley; not the daytime order', w.rung);
+  ok(JSON.stringify(w.rung) === JSON.stringify([SENIOR, WES, NICK]), 'after hours 1 → the after-hours order (AHORDER): (Mitigation manager, On call — none yet, skipped) → Senior PM → Owner 1 → Owner 2; not the daytime order', w.rung);
   ok(SMS.length === 1 && leads().length === 1 && leads()[0].emergency === true && leads()[0].urgency === 'Emergency' && /EMERGENCY/.test(leads()[0].title), 'nobody accepts → one text + an EMERGENCY lead', leads().map(x => ({ t: x.title, e: x.emergency, u: x.urgency })));
   NOW = NIGHT; world(chain());
   setKv('users', getKv('users').concat([{ id: 'u5', name: 'Mia Mitigation', email: 'mia@grayco-cs.com', role: 'Mitigation Manager', phone: '9015554444', active: true }]));
@@ -316,7 +316,7 @@ console.log('CALLCHAIN — Admin → 📞 Call order (texts.js ?callchain=1)');
   process.env.TWILIO_RING_SECONDS = '20';
   TX._now = () => DAY;
   const g = await call('GET'); if (!g.ok) console.log(g);
-  ok(g.openNow === true && g.settings.night.slots.map(x => x.label).join() === 'On call (this week),Mitigation manager,Owner 2,Owner 1' && g.settings.night.slots[2].person === '@owner2' && g.settings.hours.days.sat.open === false, 'the card gets "open now", the after-hours order (On call → Mitigation manager → Owner 2 → Owner 2, by role) and the hours', { o: g.openNow, n: g.settings.night });
+  ok(g.openNow === true && g.settings.night.slots.map(x => x.label).join() === 'Mitigation manager,On call (this week),Insurance lead manager (Senior PM),Owner 1,Owner 2' && g.settings.night.slots[2].kind === 'senior' && g.settings.night.slots[3].person === '@owner1' && g.settings.night.slots[4].person === '@owner2' && g.settings.hours.days.sat.open === false, 'the card gets "open now", the after-hours order (AHORDER: Mitigation manager → On call → Senior PM → Owner 1 → Owner 2, by role) and the hours', { o: g.openNow, n: g.settings.night });
   ok(g.ok && g.saved === false && g.settings.ringSeconds === 20, 'nothing saved: ring seconds start at Netlify TWILIO_RING_SECONDS (20)', g.settings);
   ok(g.settings.slots[1].person === '@owner2' && g.people.length === 4 && g.preview.list.length === 4 && g.preview.wait === 80, 'defaults are roles (@owner2 rings whoever holds Owner 2); 4 ring now (GM empty), a caller waits up to 80 s', g.preview);
   ok(Array.isArray(g.log) && g.log.length === 1 && g.log[0].choice === '3' && /pressed 3/.test(g.log[0].outcome), 'the call log comes back for the card (the sales call)', g.log);
