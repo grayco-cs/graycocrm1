@@ -273728,7 +273728,18 @@ function paintLead(){
 
 /* ── 📢 Ready to post (✅ Approvals, under 🏗 Bid portal): the server's drafts (_lib/ppready.js) as rows — 📢 Post / ✏️ Review / ✕ Not for portal ── */
 var RDY = { v: null, t: 0, loading: false, busy: {} };
+function rdyMayRead(){ /* PPTODO: only the roles the server lets read Ready to post ask for it */
+  try {
+    var S2 = W.__GC_SEC2, a = S2 && typeof S2.access === 'function' ? S2.access() : null;
+    if (!a || !a.known) return true;   /* role not known yet: the server decides */
+    if (a.admin || a.office || a.officeDb) return true;
+    var m = W._gcMeNow || {}, r = '';
+    try { r = typeof W._gcRoleOf === 'function' ? s(W._gcRoleOf(m)) : s(m.role); } catch (e) { r = s(m.role); }
+    return [r, m.role, m.profile, m.title].some(function(x){ return /estimat/i.test(s(x)); });
+  } catch (e) { return true; }
+}
 function rdyLoad(force){
+  if (!rdyMayRead()) { if (!RDY.v) RDY.v = []; return; }
   if (RDY.loading || (!force && Date.now() - RDY.t < 120000)) return;
   RDY.loading = true; RDY.t = Date.now();
   api('&ready=1').then(function(j){ RDY.loading = false; if (j && j.ok) { var was = JSON.stringify(RDY.v); RDY.v = arr(j.drafts); if (was !== JSON.stringify(RDY.v)) { try { if (W._gcApprovalsRefresh) W._gcApprovalsRefresh(); } catch (e) {} } } else if (!RDY.v) RDY.v = []; });
