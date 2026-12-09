@@ -238,20 +238,15 @@ async function phone(){
   await H.signIn(c, OWNER, 6000);
   let s = await waitState(c, s => isField(s) && s.phone === true, 30000);
   ok(isField(s) && s.phone === true && !s.pref, 'phone: the owner opens in GrayCo Field (no choice made)', s);
-  ok(!(await c.ev(() => { const b = document.querySelector('#_gcJobPick .fh-desk'); return b && b.getClientRects().length; })), 'phone: no header Desk button (☰ More has it)');
+  ok(!(await c.ev(() => { const b = document.querySelector('#_gcJobPick .fh-desk'); return b && b.getClientRects().length; })), 'phone: no header Desk button');
+  /* patch PHONENODESK (owner 12/9: "it shouldn't ever be on there that's an app"): a phone never gets the Desk */
   await c.page().locator('#gc-fh-tabs [data-t="more"]').first().tap({ timeout: 4000 }).catch(() => {}); await sleep(700);
-  const t0 = Date.now(); await c.page().locator('.gc-fh-sheet [data-gc-view="desk"]').first().tap({ timeout: 4000 }).catch(() => {});
-  s = await waitState(c, s => !!s && !s.field && !s.fh && s.pref === 'desk', 6000);
-  ok(!!s && !s.field && !s.fh && s.pref === 'desk', `phone: ☰ More → Desk view shows the Desk home (${Date.now() - t0} ms)`, s);
-  const br = await holds(c, s => !!s && !s.field, 5000);
-  ok(!br, 'phone: the Desk holds for this open (GrayCo Field does not come back by itself)', br);
-  const back = await H.waitFor(c, () => !!document.getElementById('gc-fh-backfield'), null, 8000, 300);
-  ok(!!back, 'phone: "📱 Back to GrayCo Field" is offered');
-  await c.page().locator('#gc-fh-backfield').tap({ timeout: 4000 }).catch(() => c.ev(() => document.getElementById('gc-fh-backfield').click()));
-  s = await waitState(c, s => isField(s) && s.pref === 'field', 8000);
-  ok(isField(s), 'phone: Back to GrayCo Field → GrayCo Field', s);
-  await c.ev(() => window._gcChooseView('desk')); await sleep(800);
-  s = await S(c); ok(!!s && !s.field && !s.saved, 'phone: Desk again for this open, nothing saved', s);
+  ok(!(await c.ev(() => !!document.querySelector('.gc-fh-sheet [data-gc-view="desk"]'))), 'phone: ☰ More offers no Desk view (PHONENODESK)');
+  await c.ev(() => document.querySelectorAll('.gc-fh-sheet,._gcSheetOv').forEach(o => o.remove()));
+  const r = await c.ev(() => window._gcChooseView('desk')); await sleep(800);
+  s = await S(c); ok(isField(s) && r === 'phone', 'phone: _gcChooseView("desk") keeps GrayCo Field (PHONENODESK)', { r, s });
+  const br = await holds(c, isField, 3000);
+  ok(!br, 'phone: GrayCo Field holds', br);
   await reload(c);
   s = await waitState(c, isField, 30000);
   ok(isField(s) && !s.pref, 'phone: a reload opens GrayCo Field again (a phone)', s);
