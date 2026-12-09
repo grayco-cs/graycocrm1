@@ -149200,11 +149200,11 @@ function filesSheet(pid, sb, back){
 function addSubSheet(pid, back){
   var sh = sheet('gcsub-add', '➕ Add a sub to this job', back);
   var all = subsList();
-  sh.body.innerHTML = '<select class="gcsub-inp" id="as-sub">' + all.map(function(r){ return '<option value="' + esc(r.id) + '">' + esc(r.name + (r.trade ? ' — ' + r.trade : '')) + '</option>'; }).join('') + '</select><label class="gcsub-fld">Trade<input class="gcsub-inp" id="as-trade"></label><button type="button" class="gcsub-btn g" id="as-go">Add</button>';
+  sh.body.innerHTML = '<input type="search" class="gcsub-inp" data-sco-sel="as-sub" placeholder="Type a company, a person or a trade…" aria-label="Search subs" autocomplete="off">' + '<select class="gcsub-inp" id="as-sub">' + all.map(function(r){ return '<option value="' + esc(r.id) + '">' + esc(r.name + (r.trade ? ' — ' + r.trade : '')) + '</option>'; }).join('') + '</select><label class="gcsub-fld">Trade<input class="gcsub-inp" id="as-trade"></label><button type="button" class="gcsub-btn g" id="as-go">Add</button>';
   sh.body.querySelector('#as-go').onclick = function(){
     var sb = all.find(function(r){ return r.id === sh.body.querySelector('#as-sub').value; }); if (!sb) return;
     var tr0 = sh.body.querySelector('#as-trade').value, res0 = '';   /* patch SUBJOBS: the one row (window._gcSubJobs.applyAdd) */
-    var o = {}; o[pid] = function(q){ if (window._gcSubJobs) { res0 = window._gcSubJobs.applyAdd(q, sb, tr0, { via: 'job subs sheet', by: me() }); return; } q.subs = Array.isArray(q.subs) ? q.subs.slice() : []; if (rowIndex(q, sb.id, sb.name) > -1) return; q.subs.push({ id: 'PSB' + Date.now().toString(36), subId: sb.id, name: sb.name, trade: sh.body.querySelector('#as-trade').value || sb.trade || '', bidAmt: '', status: 'Awarded', w9: !!sb.w9, insured: !!sb.coi, addedBy: me(), addedDate: today() }); };
+    var o = {}; o[pid] = function(q){ if (window._gcSubJobs) { res0 = window._gcSubJobs.applyAdd(q, sb, tr0, { via: 'job subs sheet', by: me() }); try { if (window._gcSubCo) window._gcSubCo.rowContact(q, sb, sh.body); } catch (e) {} return; } q.subs = Array.isArray(q.subs) ? q.subs.slice() : []; if (rowIndex(q, sb.id, sb.name) > -1) return; q.subs.push({ id: 'PSB' + Date.now().toString(36), subId: sb.id, name: sb.name, trade: sh.body.querySelector('#as-trade').value || sb.trade || '', bidAmt: '', status: 'Awarded', w9: !!sb.w9, insured: !!sb.coi, addedBy: me(), addedDate: today() }); };
     saveProjects(o, { person: true }).then(function(){ toast(res0 === 'already' ? sb.name + ' is already on this job' : sb.name + ' added'); sh.close(); if (window._gcSubJobs && res0 !== 'already') window._gcSubJobs.added(pid, sb.id); });
   };
   return sh;
@@ -149477,7 +149477,7 @@ function panelHtml(){
   /* patch VAS2 (owner 10/23): "don't want to see everyone — a pulldown". Pick one sub; that sub's card shows. */
   var pickId = SUBPICK.id && all.some(function(r){ return r.id === SUBPICK.id; }) ? SUBPICK.id : '';
   h += '<div class="gcsub-card" data-sec="pick"><label for="gcsub-pick-q"><b>Find a sub</b></label> <span class="gcsub-muted">' + all.length + ' subs</span>' +
-    '<div class="gcsub-row2" style="gap:8px;flex-wrap:wrap"><input type="search" id="gcsub-pick-q" data-sp="q" placeholder="Type a name or trade…" aria-label="Search subs" style="flex:1;min-width:160px;padding:8px;border:1px solid #cbd5e1;border-radius:8px">' +
+    '<div class="gcsub-row2" style="gap:8px;flex-wrap:wrap"><input type="search" id="gcsub-pick-q" data-sp="q" data-sco-sel="gcsub-pick" placeholder="Type a name or trade…" aria-label="Search subs" style="flex:1;min-width:160px;padding:8px;border:1px solid #cbd5e1;border-radius:8px">' +
     '<select id="gcsub-pick" data-sp="pick" aria-label="Pick a sub" style="flex:2;min-width:200px;padding:8px;border:1px solid #cbd5e1;border-radius:8px"><option value="">— Pick a sub —</option>' +
     all.slice().sort(function(a, b){ return low(a.name).localeCompare(low(b.name)); }).map(function(r){ var un = subStats(r).unread; return '<option value="' + esc(r.id) + '"' + (r.id === pickId ? ' selected' : '') + '>' + esc(r.name) + (r.trade ? ' — ' + esc(r.trade) : '') + (un ? ' (' + un + ' new)' : '') + '</option>'; }).join('') +
     '</select></div></div>';
@@ -190559,8 +190559,8 @@ function drawInvite(){
   b.innerHTML = '<div class="mut">Trades (tap to filter):</div><div class="chips">' + Object.keys(all).sort().map(function(t){ return '<button type="button" class="b' + (INV.trades[t] ? ' on' : '') + '" data-sys="trade" data-t="' + esc(t) + '">' + esc(all[t]) + '</button>'; }).join('') + '</div>'
     /* INVALL: tick / untick everyone shown */
     + (list.filter(function(x){ return !x.invited; }).length ? '<div class="bar" style="margin:6px 0"><button type="button" class="b" data-sys="pickall">☑ Select all shown (' + list.filter(function(x){ return !x.invited; }).length + ')</button>' + (n ? '<button type="button" class="b" data-sys="picknone">☐ Clear (' + n + ')</button>' : '') + '</div>' : '')
-    + '<div class="list">' + (list.length ? list.map(function(x){
-      return '<label class="row"><input type="checkbox" data-sys="pick" data-e="' + esc(x.email) + '"' + (INV.pick[x.email] ? ' checked' : '') + (x.invited ? ' disabled' : '') + '>'
+    + '<div class="list">' + (list.length ? list.map(function(x, xi){
+      return (W._gcSubCo && W._gcSubCo.invHead ? W._gcSubCo.invHead(x, list, xi, INV) : '') + '<label class="row"' + (x.contactOf || (x.coId && xi > 0 && list[xi - 1].coId === x.coId) ? ' style="padding-left:22px"' : '') + '><input type="checkbox" data-sys="pick" data-e="' + esc(x.email) + '"' + (INV.pick[x.email] ? ' checked' : '') + (x.invited ? ' disabled' : '') + '>'
         + '<span style="flex:1"><b>' + (x.flag === 'preferred' ? '⭐ ' : '') + esc(x.company || x.name || x.email) + '</b> <span class="mut">' + esc([x.name !== x.company ? x.name : '', x.email, tradesOf(x).join(', ')].filter(Boolean).join(' · ')) + '</span></span>'
         + (x.lang === 'es' ? '<span class="pill draft" title="Gets the e-mail in Spanish">ES</span>' : '') + (x.grade ? '<span class="pill draft">' + esc(x.grade) + '</span>' : '')
         + (W._gcBpSubs && W._gcBpSubs.chips ? W._gcBpSubs.chips(x) : '')   /* patch SUBSYNC: the same 🏗 bid site / 📨 invited / 📎 papers as 👷 Subs */
@@ -190664,6 +190664,7 @@ function onClick(ev){
   if (a === 'lead') return openLead(t.getAttribute('data-lead'));
   if (a === 'award' || a === 'unaward') return award(t, a === 'award');
   if (a === 'trade') { var k = t.getAttribute('data-t'); if (INV.trades[k]) delete INV.trades[k]; else INV.trades[k] = 1; return drawInvite(); }
+  if (a === 'pickco') { if (W._gcSubCo) W._gcSubCo.invPickCo(INV, s(t.getAttribute('data-keys')).split('|').filter(Boolean)); return drawInvite(); }   /* patch SUBCO */
   if (a === 'pickall') { invShown().forEach(function(x){ if (!x.invited && x.email) INV.pick[x.email] = true; }); return drawInvite(); }   /* INVALL */
   if (a === 'picknone') { INV.pick = {}; return drawInvite(); }   /* INVALL */
   if (a === 'invgo') { var ak = INV.ask; if (!ak) return; return sendInvite(ak.body); }   /* PORTFORM */
@@ -246470,20 +246471,20 @@ function doMerge(cur, pairs, why, manual){
     var main = upd[s(p.main.id)] || p.main, dup = p.dup; if (!main || !dup || gone[s(main.id)] || s(main.id) === s(dup.id)) return;
     if (M.mergedIdsOf(main).indexOf(s(dup.id)) > -1) { if (p.live) gone[s(dup.id)] = 1; return; }   /* already in (an older copy of the duplicate came back): off the list again */
     var e0 = p.heal ? STORE.merges[s(dup.id)] : null;   /* put back: the same note (date, who, why) as the first time */
-    var r = M.mergeSubs(main, dup, e0 ? { at: e0.at, by: e0.by, why: e0.why, auto: e0.auto !== false, stamp: at } : { at: at, by: by, why: s(p.why || why), auto: !manual });
+    var r = M.mergeSubs(main, dup, Object.assign(e0 ? { at: e0.at, by: e0.by, why: e0.why, auto: e0.auto !== false, stamp: at } : { at: at, by: by, why: s(p.why || why), auto: !manual }, { kind: s(p.kind || (e0 && e0.kind)) || undefined }));   /* patch SUBCO */
     upd[s(main.id)] = r.rec; gone[s(dup.id)] = 1; delete upd[s(dup.id)];
     if (e0) { STORE.merges[s(dup.id)] = Object.assign({}, e0, { putBackAt: at }); heals++; return; }
-    STORE.merges[s(dup.id)] = { dup: r.archived, mainId: s(main.id), mainName: nameOf(main), at: at, by: by, why: s(p.why || why), auto: !manual };
+    STORE.merges[s(dup.id)] = { dup: r.archived, mainId: s(main.id), mainName: nameOf(main), at: at, by: by, why: s(p.why || why), auto: !manual, kind: s(p.kind) || undefined };   /* patch SUBCO */
     names.push(nameOf(main) + ' ← ' + nameOf(dup));
   });
   var gk = Object.keys(gone), uk = Object.keys(upd); if (!gk.length && !uk.length) return cur;
   gk.forEach(function(id){ try { W._gcTombstone('vendors', id); W._gcTombstone('subs', id); } catch (e) { warn(e); } });
   try { setList(function(prev){ return arr(prev).filter(function(p){ return !(p && gone[s(p.id)]); }).map(function(p){ return p && upd[s(p.id)] ? upd[s(p.id)] : p; }); }); } catch (e) { warn(e); }
   pushList(); if (names.length || heals) saveStore();
-  if (!manual && why !== 'check') [4000, 8000, 15000, 40000].forEach(function(ms){ later(function(){ run('check'); }, ms); });   /* another save from an older copy of the list in between: put the merge back (local check; writes only if something was lost) */
+  if (why !== 'check') [4000, 8000, 15000, 40000].forEach(function(ms){ later(function(){ run('check'); }, ms); });   /* another save from an older copy of the list in between: put the merge back (local check; writes only if something was lost) */
   try { refsFix(refMap()); } catch (e) { warn(e); }
   LASTRUN = { at: Date.now(), merged: names, why: why || '' };
-  if (names.length) toast('🔗 Merged ' + names.length + ' duplicate sub' + (names.length === 1 ? '' : 's') + ' (nothing lost — Undo on the sub): ' + names.slice(0, 3).join(' · ') + (names.length > 3 ? '…' : ''));
+  if (names.length && !pairs.some(function(p){ return p.kind === 'company'; })) toast('🔗 Merged ' + names.length + ' duplicate sub' + (names.length === 1 ? '' : 's') + ' (nothing lost — Undo on the sub): ' + names.slice(0, 3).join(' · ') + (names.length > 3 ? '…' : ''));
   return arr(cur).filter(function(p){ return !(p && gone[s(p.id)]); }).map(function(p){ return p && upd[s(p.id)] ? upd[s(p.id)] : p; });
 }
 function lostFrom(main, dup){ var M = SM(), have = {}; arr(main.files).forEach(function(f){ have[M.fileSig(f)] = 1; }); return arr(dup.files).some(function(f){ return f && typeof f === 'object' && !have[M.fileSig(f)]; }) || arr(main.portalAliases).indexOf(s(dup.id)) < 0; }
@@ -246517,11 +246518,11 @@ function pairsOf(cur){
 /* what a run would do now, without doing it (tests / a look from the console) */
 function plan(){ if (!SM() || !ready()) return null; var cur = crmList(); return pairsOf(cur).map(function(p){ return { main: s(p.main.id), dup: s(p.dup.id), why: p.why, heal: !!p.heal }; }); }
 function run(why){ try { if (!ready() || !staff()) return null; return fold(crmList(), why || 'load'); } catch (e) { warn(e); return null; } }
-function mergePair(mainId, dupId, why){
+function mergePair(mainId, dupId, why, kind){   /* patch SUBCO: kind 'company' = 🏢 Combine */
   var M = SM(), cur = crmList(), a = byId(cur, mainId), b = byId(cur, dupId); if (!M || !a || !b) return { error: 'That sub is not on this computer.' };
   if (!staff()) return { error: 'Only the office or an owner merges subs.' };
   var main = a, dup = b; if (s(why) !== 'Same sub? → Merge') { var o = [a, b].sort(function(x, y){ return ((/^SBP/.test(s(x.id)) || /^(bid )?portal$/i.test(s(x.source))) ? 1 : 0) - ((/^SBP/.test(s(y.id)) || /^(bid )?portal$/i.test(s(y.source))) ? 1 : 0); }); main = o[0]; dup = o[1]; }
-  doMerge(cur, [{ main: main, dup: dup, why: why || 'staff: Possible duplicate → Merge', live: true }], why, true);
+  doMerge(cur, [{ main: main, dup: dup, why: why || 'staff: Possible duplicate → Merge', live: true, kind: kind === 'company' ? 'company' : '' }], why, true);
   repaint(); return { merged: nameOf(main), into: s(main.id) };
 }
 function notSame(aId, bId){
@@ -246529,6 +246530,13 @@ function notSame(aId, bId){
   var k = [s(aId), s(bId)].sort().join('|'), at = nowIso(); STORE.notSame[k] = { at: at, by: me() }; saveStore();
   try { setList(function(prev){ return arr(prev).map(function(r){ if (!r) return r; var o = s(r.id) === s(aId) ? s(bId) : s(r.id) === s(bId) ? s(aId) : ''; if (!o || arr(r.subNotSame).indexOf(o) > -1) return r; return Object.assign({}, r, { subNotSame: arr(r.subNotSame).concat([o]), updatedAt: at, savedAt: at }); }); }); pushList(); } catch (e) { warn(e); }
   REV = null; repaint(); return { ok: true };
+}
+function keepSplit(mainId, dupId, entry, d0){   /* patch SUBCO: an older copy came back over an ↩ Undo → split again (writes only if it did) */
+  try { var M = SM(), e = STORE.merges[s(dupId)]; if (!M || !M.resplit || !e || !e.undone) return; var cur = crmList(), main = byId(cur, mainId), dup = byId(cur, dupId); if (!main) return;
+    var fx = M.resplit(main, e.dup || d0, entry); var back = !dup && !tomb(dupId); if (!fx && !back) return;   /* deleted on purpose since (a tombstone): left deleted */
+    var at = nowIso(); if (fx) { fx.updatedAt = at; fx.savedAt = at; }
+    setList(function(prev){ prev = arr(prev); var out = prev.map(function(p){ return fx && p && s(p.id) === s(mainId) ? fx : p; }); return !back || out.some(function(p){ return p && s(p.id) === s(dupId); }) ? out : out.concat([Object.assign({}, d0, { updatedAt: at, savedAt: at })]); });
+    pushList(); later(repaint, 50); } catch (x) { warn(x); }
 }
 function undo(mainId, dupId){
   if (!admin()) return Promise.resolve({ error: 'Only an owner / admin can undo a merge.' });
@@ -246542,6 +246550,7 @@ function undo(mainId, dupId){
     try { W._gcClearTombstone('vendors', s(dupId)); W._gcClearTombstone('subs', s(dupId)); } catch (x) { warn(x); }
     setList(function(prev){ prev = arr(prev); var had = prev.some(function(p){ return p && s(p.id) === s(dupId); }); var out = prev.map(function(p){ return p && s(p.id) === s(mainId) ? r.rec : p && s(p.id) === s(dupId) ? r.dup : p; }); return had ? out : out.concat([r.dup]); });
     pushList(); saveStore(); toast('↩ Merge undone — ' + nameOf(r.dup) + ' is its own sub again (it will not be merged with ' + nameOf(r.rec) + ' again).');
+    [3000, 8000, 15000, 40000].forEach(function(ms){ later(function(){ keepSplit(mainId, dupId, entry, r.dup); }, ms); });   /* patch SUBCO */
     later(repaint, 50); return { ok: true, dup: r.dup, rec: r.rec };
   });
 }
@@ -246583,10 +246592,10 @@ function mergesHtml(w){
   var ad = admin();
   return ms.map(function(m){
     var c = arr(m.conflicts);
-    return '<div class="gcsm-mg" data-gcsm-merged="' + esc(m.id) + '"><b>🔗 Merged from ' + esc(m.name || m.id) + ' on ' + esc(day(m.at) || s(m.at).slice(0, 10)) + '</b>'
+    return '<div class="gcsm-mg" data-gcsm-merged="' + esc(m.id) + '"><b>' + (m.kind === 'company' ? '🏢 Combined with ' : '🔗 Merged from ') + esc(m.name || m.id) + ' on ' + esc(day(m.at) || s(m.at).slice(0, 10)) + '</b>'
       + '<div class="gcsm-m">' + (m.auto ? 'Done on its own (the same company: ' + esc(m.why || 'same name') + ')' : 'Merged by staff') + (m.by && m.by !== 'auto' ? ' · on ' + esc(m.by) + '\'s computer' : '') + (m.via ? ' · came along with ' + esc(m.via) : '') + '. Its contacts, papers, bids and portal sign-in are on this record; the old record is archived.</div>'
       + (c.length ? '<div class="gcsm-m" style="margin-top:3px"><b>Different on the two records</b> (this record\'s value kept):' + c.slice(0, 12).map(function(x){ return '<div>' + esc(x.field) + ': kept ' + fval(x.kept) + ' — the other had ' + fval(x.other) + '</div>'; }).join('') + '</div>' : '')
-      + (ad && !m.via ? '<div><button type="button" class="gcsm-b n" data-gcsm-undo="' + esc(m.id) + '" data-gcsm-rec="' + esc(w.id) + '">↩ Undo merge</button></div>' : '') + '</div>';
+      + (ad && !m.via ? '<div><button type="button" class="gcsm-b n" data-gcsm-undo="' + esc(m.id) + '" data-gcsm-rec="' + esc(w.id) + '">' + (m.kind === 'company' ? '↩ Undo / Split' : '↩ Undo merge') + '</button></div>' : '') + '</div>';
   }).join('');
 }
 function cardHtml(v){
@@ -246626,6 +246635,258 @@ D.addEventListener('click', function(ev){
 W._gcSubMerge = { run: run, fold: fold, plan: plan, mergePair: mergePair, notSame: notSame, undo: undo, isMerged: isMerged, resolve: resolve, detailHtml: detailHtml, cardsHtml: cardsHtml,
   review: review, staffOnly: staffOnly, store: function(){ return JSON.parse(JSON.stringify(STORE)); }, last: function(){ return Object.assign({}, LASTRUN); }, loadStore: loadStore };
 W._gcSubResolve = resolve;
+})(window);
+</script>
+<script id="gc-patch-subco">
+/* patch SUBCO (Owner 12/9, looking at the staff "pick subs to send a bid to" search — a short company name showed two rows, two
+   legal names of one company: "This is the same company — 2 people but same company. Send to both. When I say the company, send to both; when I say
+   a first name, send to that one."). The rules are in /sub-match.js (peopleOf / coItems / coSearch / coPlan / mergeSubs kind 'company'); this block:
+     • the sub pickers — typing a company shows ONE company row "<Company> — 2 people" (picking it = every person there with an e-mail) and,
+       indented under it, each person (picking one = just that person); typing a first name or an e-mail finds that person.
+       Sends go to exactly who was picked. Used by: 📢 Put on bid portal → ✉️ Invite subs (search), 🏗 Bid portal → ✉️ Invite subs (the list
+       groups a company's people under one "pick all" row), 📤 Send scope to a sub (search), ➕ Add a sub to this job and 👷 Find a sub
+       (search over the Subs list — a person pick is written on the job row as its contact).
+     • "Looks like the same company — [🏢 Combine] [Not the same]" on the Subs tab and on each sub's page (Owners / the office; inline, no
+       popups) when two records share a company e-mail DOMAIN (never gmail / yahoo / outlook / icloud / hotmail … free mail), a phone, or a
+       very similar name. Nothing is combined on its own: the Owner clicks Combine. Combine = the duplicate rules' merge (gc-patch-submerge:
+       the other record ARCHIVED whole in gc_kv gc_sub_merges, never purged; bids / job links / portal sign-ins follow its id) but both
+       people stay as contacts, and each LEGAL ENTITY keeps its own papers (W-9 / COI / WC / license on rec.entities, its files tagged with
+       its entity name). ↩ Undo / Split puts both records back exactly as they were (admins / owners).
+     • 👥 People and 🏢 Legal entities & their papers on the sub's page.
+     • gc_kv "gc_sub_cos" — the Owner-combined companies (e-mails + bid-site ids) so on the bid site each person signs in with their own
+       login and sees the company's bids (netlify/functions/_lib/subco.js). Written only from a staff computer, only when it changed.
+   window._gcSubCo = { items(), search(items, q), rowsHtml(rows, o), plan(), cardsHtml(), combine(aId, bId), detailHtml(rec), cosOf(), syncCos(),
+     ivHits(...), invHead(...), scopeResults(q), rowContact(q, sb, box) } */
+(function(W){
+'use strict';
+if (W._gcSubCo) return;
+var D = W.document, ST = W.__GC_NATIVE_SETTIMEOUT__ || W.__GC_RAW_SETTIMEOUT__ || W.setTimeout;
+function later(f, ms){ return ST.call(W, f, ms || 0); }
+function s(v){ return v == null ? '' : String(v).trim(); }
+function low(v){ return s(v).toLowerCase(); }
+function arr(v){ return Array.isArray(v) ? v : []; }
+function esc(v){ return s(v).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function warn(e){ try { console.warn('[GC SUBCO]', e && e.message || e); } catch (x) {} }
+function admin(){ try { return !!(W.__GC_AUTH__ && W.__GC_AUTH__.isAdmin && W.__GC_AUTH__.isAdmin()); } catch (e) { return false; } }
+function staff(){ try { if (W._gcIsOfficeFull && W._gcIsOfficeFull()) return true; } catch (e) {} return admin(); }
+function toast(m, bad){ try { if (W._gcToast) return W._gcToast(m, bad); } catch (e) {} try { console.log('[GC SUBCO] ' + m); } catch (e) {} }
+function SM(){ var M = W._gcSubMatch; return M && M.coSearch ? M : null; }
+function MG(){ return W._gcSubMerge || null; }
+function tomb(id){ id = s(id); if (!id) return false; try { return typeof W._gcIsTombstoned === 'function' && !!(W._gcIsTombstoned('vendors', id) || W._gcIsTombstoned('subs', id)); } catch (e) { return false; } }
+function crmList(){ var a = arr(W._crm && W._crm.vendors), b = arr(W._crm && W._crm.subs), seen = {}; return (b === a ? a : a.concat(b)).filter(function(r){ var k = r && r.id != null ? s(r.id) : ''; if (!r || !k || seen[k] || tomb(k)) return false; seen[k] = 1; return true; }); }
+function byId(id){ return crmList().filter(function(r){ return s(r.id) === s(id); })[0] || null; }
+function nameOf(r){ return s(r && (r.name || r.company)) || s(r && r.id); }
+function isSubRec(r){ return !!r && (r.isSub === true || (r.isSub !== false && !!(r.portal || r.bidPortalUserId))); }
+
+var CSS = '.gcsco-hits{border:1px solid #e2e8f0;border-radius:10px;background:#fff;margin-top:4px;max-height:300px;overflow:auto}'
+  + '.gcsco-r{display:block;width:100%;box-sizing:border-box;text-align:left;border:0;border-bottom:1px solid #f1f5f9;background:#fff;padding:8px 10px;cursor:pointer;font:13px/1.4 Inter,Arial,sans-serif;color:#1f2937;overflow-wrap:anywhere;min-height:36px}'
+  + '.gcsco-r:hover{background:#f0fdfa}.gcsco-r.co{background:#f8fafc}.gcsco-r.u{padding-left:28px}.gcsco-r[disabled]{opacity:.6;cursor:default}.gcsco-m{color:#64748b;font-size:12px}'
+  + '.gcsco-tag{display:inline-block;border-radius:999px;padding:0 7px;font:700 10.5px/1.6 Inter,Arial,sans-serif;background:#ccfbf1;color:#115e59;margin-left:4px}'
+  + '.gcsco-box{border:1px solid #cbd5e1;border-left:4px solid #0d9488;border-radius:8px;padding:10px 12px;margin-top:12px;background:#f8fafc;color:#1f2937;font:12.5px/1.45 Inter,Arial,sans-serif}'
+  + '.gcsco-box table{width:100%;border-collapse:collapse;table-layout:fixed;margin-top:4px}.gcsco-box td,.gcsco-box th{padding:5px 6px;border-bottom:1px solid #e2e8f0;text-align:left;vertical-align:top;overflow-wrap:anywhere;font-size:12px}'
+  + '.gcsco-box th{font-size:10px;text-transform:uppercase;color:#64748b}'
+  + '.gcsco-card{border:1px solid #99f6e4;border-left:4px solid #0d9488;background:#f0fdfa;border-radius:8px;padding:8px 10px;margin:8px 0;font:12.5px/1.45 Inter,Arial,sans-serif;color:#1f2937;max-width:760px}'
+  + '.gcsco-b{padding:5px 10px;border:1px solid #0d9488;border-radius:7px;background:#fff;color:#115e59;font:700 12px Inter,Arial,sans-serif;cursor:pointer;min-height:32px;margin:4px 6px 0 0}.gcsco-b.n{border-color:#94a3b8;color:#334155}';
+(function css(){ try { if (D.getElementById('gc-subco-css')) return; var st = D.createElement('style'); st.id = 'gc-subco-css'; st.setAttribute('data-gc-keep', '1'); st.textContent = CSS; (D.head || D.documentElement).appendChild(st); } catch (e) {} })();
+
+/* ── the people of the CRM's subs (cached per list) ── */
+var IC = { n: -1, at: 0, l: [] };
+function items(){
+  var M = SM(); if (!M) return [];
+  var L = crmList(); if (IC.n === L.length && Date.now() - IC.at < 5000) return IC.l;
+  IC = { n: L.length, at: Date.now(), l: M.coItems(L, { filter: isSubRec }) }; return IC.l;
+}
+function search(list, q, o){ var M = SM(); return M ? M.coSearch(list, q, o) : []; }
+/* o: { state(key) → 'done' | 'picked' | '' , attr(row) → extra attributes, max } */
+function rowsHtml(rows, o){
+  o = o || {}; var st = o.state || function(){ return ''; };
+  return rows.map(function(r){
+    if (r.kind === 'co') {
+      var left = r.keys.filter(function(k){ return !st(k); });
+      return '<button type="button" class="gcsco-r co" data-sco-kind="co" data-sco-co="' + esc(r.coId) + '" data-sco-keys="' + esc(r.keys.join('|')) + '"' + (left.length ? '' : ' disabled') + (o.attr ? ' ' + o.attr(r) : '') + '>'
+        + (r.flag === 'preferred' ? '⭐ ' : '') + '<b>' + esc(r.company) + ' — ' + r.n + ' people</b> <span class="gcsco-m">· everyone at this company' + (r.keys.length < r.n ? ' with an e-mail (' + r.keys.length + ')' : '') + (left.length ? '' : ' — all on the list') + '</span></button>';
+    }
+    var x = r.item || {}, state = st(r.key), dis = !r.pickable || state === 'done' || state === 'picked';
+    var bits = [x.name && low(x.name) !== low(r.company) ? '<b>' + esc(x.name) + '</b>' : '', x.role ? esc(x.role) : '', x.email ? esc(x.email) : '📵 no e-mail', arr(x.trades).length ? esc(arr(x.trades).slice(0, 3).join(', ')) : ''].filter(Boolean);
+    return '<button type="button" class="gcsco-r' + (r.under ? ' u' : '') + '" data-sco-kind="person" data-sco-co="' + esc(r.coId) + '" data-sco-keys="' + esc(r.key) + '"' + (dis ? ' disabled' : '') + (o.attr ? ' ' + o.attr(r) : '') + '>'
+      + (r.under ? '↳ ' : (x.flag === 'preferred' ? '⭐ ' : '') + '<b>' + esc(r.company) + '</b> · ') + bits.join(' <span class="gcsco-m">·</span> ')
+      + (state === 'done' ? ' <span class="gcsco-tag">✓ invited</span>' : state === 'picked' ? ' <span class="gcsco-tag">on the list</span>' : '') + '</button>';
+  }).join('');
+}
+function keysOf(btn){ return s(btn && btn.getAttribute('data-sco-keys')).split('|').filter(Boolean); }
+
+/* ── 📢 Put on bid portal → ✉️ Invite subs (BIDINVITE2): the search ── */
+function ivItems(list, label, tradesOf){
+  return list.map(function(x){ var tr = tradesOf(x); return { key: x.email, coId: s(x.coId || x.crmId) || 'e:' + x.email, company: s(x.company || x.name || x.email), aliases: [], name: s(x.person || x.contact || (x.name !== x.company ? x.name : '')), email: x.email, role: s(x.role), trades: tr, coTrades: tr, flag: x.flag || '' }; });
+}
+function ivHits(hb, q, list, I, label, tradesOf){
+  try {
+    if (!SM()) return false;
+    var rows = search(ivItems(list, label, tradesOf), q, { max: 8 });
+    var st = function(k){ var x = list.filter(function(y){ return y.email === k; })[0]; return x && x.invited ? 'done' : I.on[k] ? 'picked' : ''; };
+    hb.style.display = '';
+    hb.innerHTML = rows.length ? rowsHtml(rows, { state: st, attr: function(r){ return r.kind === 'co' ? 'data-iv="addco" data-keys="' + esc(r.keys.filter(function(k){ return !st(k); }).join('|')) + '"' : 'data-iv="add" data-e="' + esc(r.key) + '"'; } })
+      : '<div class="mut" style="padding:8px 10px">No sub matches. (⛔ Do-not-use subs, permit offices and rental vendors are never offered.)</div>';
+    return true;
+  } catch (e) { warn(e); return false; }
+}
+/* ── 🏗 Bid portal → ✉️ Invite subs (the list): a company's people under one "pick all" row ── */
+function invHead(x, list, i, INV){
+  try {
+    var k = s(x.coId); if (!k || (i > 0 && s(list[i - 1].coId) === k)) return '';
+    var g = list.filter(function(y){ return s(y.coId) === k; }); if (g.length < 2) return '';
+    var keys = g.filter(function(y){ return !y.invited && y.email; }).map(function(y){ return y.email; }), all = keys.length && keys.every(function(e){ return INV && INV.pick[e]; });
+    return '<div class="row" data-sco-head="' + esc(k) + '" style="background:#f0fdfa;border-radius:8px"><span style="flex:1"><b>' + esc(x.company || x.name) + ' — ' + g.length + ' people</b> <span class="mut">· the same company</span></span>'
+      + (keys.length ? '<button type="button" class="b" data-sys="pickco" data-keys="' + esc(keys.join('|')) + '">' + (all ? '☐ None of them' : '☑ All ' + keys.length) + '</button>' : '') + '</div>';
+  } catch (e) { warn(e); return ''; }
+}
+function invPickCo(INV, keys){ var all = keys.every(function(e){ return INV.pick[e]; }); keys.forEach(function(e){ if (all) delete INV.pick[e]; else INV.pick[e] = true; }); }
+/* ── 📤 Send scope to a sub (SCOPESEND): results as people ── */
+function scopeResults(q){
+  var rows = search(items(), q, { max: 12, pickable: function(x){ return true; } }), out = [];
+  rows.forEach(function(r){
+    if (r.kind === 'co') { out.push({ head: true, coId: r.coId, name: r.company + ' — ' + r.n + ' people', keys: r.items.map(function(x){ return 'i:' + r.coId + '|' + low(x.email || x.key); }) }); return; }
+    var x = r.item; out.push({ id: s(r.coId), name: r.company + (x.name && low(x.name) !== low(r.company) ? ' · ' + x.name : ''), email: low(x.email), trade: arr(x.trades).join(', '), why: r.under ? 'at ' + r.company : 'Subs list', rank: 9, pemail: r.under || !r.solo ? low(x.email || x.key) : '', person: x.name });   /* one person at a company: the key stays the record's */
+  });
+  return out;
+}
+/* ── a <select> of subs + a search box (➕ Add a sub to this job, 👷 Find a sub): data-sco-sel="<select id>" ── */
+function selHits(inp){
+  var id = s(inp.getAttribute('data-sco-sel')), sel = id ? D.getElementById(id) : null; if (!sel) return;
+  var host = inp.parentNode.querySelector('[data-sco-host="' + id + '"]');
+  if (!host) { host = D.createElement('div'); host.setAttribute('data-sco-host', id); host.className = 'gcsco-hits'; host.style.flexBasis = '100%'; inp.parentNode.insertBefore(host, inp.nextSibling); }
+  var ids = {}; [].forEach.call(sel.options, function(o){ if (o.value) ids[o.value] = 1; });
+  var rows = search(items().filter(function(x){ return ids[x.coId]; }), inp.value, { max: 8, pickable: function(){ return true; } });
+  host.style.display = rows.length || s(inp.value).length >= 2 ? '' : 'none';
+  host.innerHTML = rows.length ? rowsHtml(rows, { attr: function(){ return 'data-sco-for="' + esc(id) + '"'; } }) : (s(inp.value).length >= 2 ? '<div class="gcsco-m" style="padding:8px 10px">No sub matches.</div>' : '');
+}
+function selPick(btn){
+  var id = s(btn.getAttribute('data-sco-for')), sel = D.getElementById(id); if (!sel) return;
+  var co = s(btn.getAttribute('data-sco-co')), kind = btn.getAttribute('data-sco-kind'), key = keysOf(btn)[0], x = kind === 'person' ? items().filter(function(y){ return y.key === key && y.coId === co; })[0] : null;
+  sel.value = co; sel.setAttribute('data-sco-person', x && x.email ? JSON.stringify({ name: x.name, email: x.email, phone: x.phone, role: x.role }) : '');
+  try { sel.dispatchEvent(new Event('change', { bubbles: true })); } catch (e) {}
+  var host = D.querySelector('[data-sco-host="' + id + '"]'), r = byId(co);
+  if (host) host.innerHTML = '<div class="gcsco-m" style="padding:8px 10px" data-sco-chosen="' + esc(co) + '">Picked: <b>' + esc(nameOf(r)) + '</b>' + (x && x.email ? ' — contact <b>' + esc(x.name || x.email) + '</b> (' + esc(x.email) + ')' : ' — the whole company') + '</div>';
+}
+/* ➕ Add a sub to this job: a person pick = that job row's contact (the company stays the sub) */
+function rowContact(q, sb, box){
+  try {
+    var sel = box && box.querySelector('select[data-sco-person]'); if (!sel || s(sel.value) !== s(sb.id)) return;
+    var p = JSON.parse(sel.getAttribute('data-sco-person') || 'null'); if (!p || !p.email) return;
+    arr(q.subs).forEach(function(r){ if (r && s(r.subId) === s(sb.id)) { r.contactName = s(p.name); r.contactEmail = low(p.email); if (s(p.phone)) r.contactPhone = s(p.phone); } });
+  } catch (e) { warn(e); }
+}
+D.addEventListener('input', function(ev){ var t = ev.target; if (t && t.getAttribute && t.hasAttribute('data-sco-sel')) { try { selHits(t); } catch (e) { warn(e); } } }, true);
+D.addEventListener('click', function(ev){
+  var t = ev.target; if (!t || !t.closest) return;
+  var b = t.closest('[data-sco-for]'); if (b) { ev.preventDefault(); selPick(b); return; }
+  b = t.closest('[data-sco-tick]'); if (b) {   /* a "tick all at this company" row in a checkbox list */
+    ev.preventDefault(); var box = b.closest('[data-s="res"]') || b.parentNode, ks = s(b.getAttribute('data-sco-tick')).split('|').filter(Boolean);
+    var ins = ks.map(function(k){ return [].filter.call(box.querySelectorAll('input[data-pick]'), function(i){ return i.getAttribute('data-pick') === k; })[0]; }).filter(Boolean), all = ins.every(function(i){ return i.checked; });
+    ins.forEach(function(i){ if (i.checked === all) i.click(); }); return;
+  }
+  b = t.closest('[data-sco-combine]'); if (b) { ev.preventDefault(); b.disabled = true; combine(b.getAttribute('data-sco-combine'), b.getAttribute('data-sco-other')); return; }
+  b = t.closest('[data-sco-notsame]'); if (b) { ev.preventDefault(); var M = MG(); if (M && M.notSame) M.notSame(b.getAttribute('data-sco-notsame'), b.getAttribute('data-sco-other')); PC = null; repaint(); return; }
+}, false);
+
+/* ── "Looks like the same company" (Owners / the office) ── */
+var PC = null;
+function notSameMap(){ var o = {}; try { var st = MG() && MG().store ? MG().store() : {}; Object.keys(st.notSame || {}).forEach(function(k){ o[k] = 1; }); Object.keys(st.merges || {}).forEach(function(id){ var e = st.merges[id]; if (e && e.undone && e.mainId) o[[s(id), s(e.mainId)].sort().join('|')] = 1; }); } catch (e) {} return o; }
+function plan(){
+  var M = SM(); if (!M || !W._crm) return [];
+  var L = crmList();
+  if (!PC || PC.n !== L.length || Date.now() - PC.at > 15000) { try { PC = { at: Date.now(), n: L.length, l: M.coPlan(L, { notSame: notSameMap(), tomb: tomb }) }; } catch (e) { warn(e); PC = { at: Date.now(), n: L.length, l: [] }; } }
+  var ns = notSameMap(); return PC.l.filter(function(v){ return !ns[v.key] && byId(v.a.id) && byId(v.b.id); });
+}
+function cardHtml(v){
+  return '<div class="gcsco-card" data-sco-card="' + esc(v.key) + '"><b>Looks like the same company</b> — <b>' + esc(nameOf(v.a)) + '</b> and <b>' + esc(nameOf(v.b)) + '</b> <span class="gcsco-m">(' + esc(v.why) + ')</span>'
+    + '<div class="gcsco-m">Combine = one company with both people as contacts. Each legal name keeps its own papers (W-9 / COI), and every bid and job link stays. Nothing is deleted — ↩ Undo / Split puts them back.</div>'
+    + '<button type="button" class="gcsco-b" data-sco-combine="' + esc(s(v.a.id)) + '" data-sco-other="' + esc(s(v.b.id)) + '">🏢 Combine</button><button type="button" class="gcsco-b n" data-sco-notsame="' + esc(s(v.a.id)) + '" data-sco-other="' + esc(s(v.b.id)) + '">Not the same</button></div>';
+}
+function cardsHtml(){ try { if (!staff()) return ''; var L = plan(); if (!L.length) return ''; return '<div data-sco-cards>' + L.slice(0, 8).map(cardHtml).join('') + (L.length > 8 ? '<div class="gcsco-m">… and ' + (L.length - 8) + ' more — each sub\'s page shows its own</div>' : '') + '</div>'; } catch (e) { warn(e); return ''; } }
+function combine(aId, bId){
+  var M = MG(); if (!M || !M.mergePair) return { error: 'not loaded' };
+  if (!staff()) { toast('Only an Owner or the office combines subs.', true); return { error: 'staff only' }; }
+  var a = byId(aId), b = byId(bId); if (!a || !b) { toast('That sub is not on this computer.', true); return { error: 'missing' }; }
+  var r = M.mergePair(s(aId), s(bId), 'Same company → Combine', 'company');
+  if (r && !r.error) { toast('🏢 Combined — ' + nameOf(a) + ' + ' + nameOf(b) + ': one company, both people, each one\'s papers kept (↩ Undo / Split on the sub\'s page).'); PC = null; IC.n = -1; later(syncCos, 1200); later(repaint, 60); }
+  else toast((r && r.error) || 'Could not combine.', true);
+  return r;
+}
+
+/* ── the sub's page: 👥 People + 🏢 Legal entities & their papers ── */
+var FN = { w9: 'W-9', coi: 'COI', wc: 'Workers\' comp', wcExempt: 'WC exempt', insExp: 'COI expires', coiExp: 'COI expires', glExp: 'GL expires', wcExp: 'WC expires', license: 'License', licenseExp: 'License expires', taxId: 'Tax ID', ein: 'EIN', subAgreement: 'Sub agreement', bondLetter: 'Bond letter' };
+function fv(k, v){ if (v === true) return '✓'; if (/^\d{4}-\d{2}-\d{2}/.test(s(v))) return s(v).slice(0, 10); if (/^(taxId|ein|tin|fein)$/.test(k)) return '•••' + s(v).replace(/\D/g, '').slice(-4); return s(v).slice(0, 40); }
+function entityRows(w){
+  var ents = arr(w.entities); if (!ents.length) return '';
+  var own = { id: s(w.id), name: s(w.legalName) || nameOf(w), fields: {} };
+  ['w9', 'coi', 'wc', 'wcExempt', 'insExp', 'wcExp', 'license', 'licenseExp', 'subAgreement'].forEach(function(k){ if (w[k] != null && w[k] !== '' && w[k] !== false) own.fields[k] = w[k]; });
+  var files = arr(w.files).filter(function(f){ return f && typeof f === 'object'; });
+  return '<div style="margin-top:8px" data-sco-entities><b>🏢 Legal entities &amp; their papers</b> <span class="gcsco-m">— one company, each legal name keeps its own W-9 / COI.</span><table><thead><tr><th style="width:32%">Legal name</th><th style="width:38%">On file</th><th style="width:30%">Files</th></tr></thead><tbody>'
+    + [own].concat(ents).map(function(e){
+      var fl = files.filter(function(f){ return e === own ? !s(f.entityId) || s(f.entityId) === s(w.id) : s(f.entityId) === s(e.id); });
+      var on = Object.keys(e.fields || {}).filter(function(k){ return FN[k]; }).map(function(k){ return FN[k] + ' ' + fv(k, e.fields[k]); });
+      return '<tr data-sco-entity="' + esc(e.id) + '"><td>' + esc(e.name) + '</td><td>' + (on.length ? esc(on.join(' · ')) : '<span class="gcsco-m">—</span>') + '</td><td>' + (fl.length ? fl.map(function(f){ return esc(s(f.name) || s(f.label) || 'file'); }).join('<br>') : '<span class="gcsco-m">—</span>') + '</td></tr>';
+    }).join('') + '</tbody></table></div>';
+}
+function detailHtml(w){
+  try {
+    var M = SM(); if (!w || !M || !staff()) return '';
+    var pp = M.peopleOf(w), cards = plan().filter(function(v){ return s(v.a.id) === s(w.id) || s(v.b.id) === s(w.id); }).map(cardHtml).join(''), ents = entityRows(w);
+    if (pp.length < 2 && !cards && !ents) return '';
+    return '<div class="gcsco-box" data-sco-detail="' + esc(w.id) + '">' + cards
+      + (pp.length > 1 ? '<b>👥 People at this company (' + pp.length + ')</b> <span class="gcsco-m">— in any sub picker, the company = all of them, a person = just that one.</span><table><thead><tr><th style="width:26%">Name</th><th style="width:30%">E-mail</th><th style="width:18%">Phone</th><th style="width:26%">Role · trades</th></tr></thead><tbody>'
+        + pp.map(function(p){ return '<tr data-sco-person="' + esc(p.key) + '"><td>' + esc(p.name || '—') + (p.primary ? ' <span class="gcsco-tag">main</span>' : '') + (p.entity && low(p.entity) !== low(nameOf(w)) ? '<div class="gcsco-m">' + esc(p.entity) + '</div>' : '') + '</td><td>' + esc(p.email || '—') + '</td><td>' + esc(p.phone || '—') + '</td><td>' + esc([p.role].concat(arr(p.trades).slice(0, 4)).filter(Boolean).join(' · ') || '—') + '</td></tr>'; }).join('') + '</tbody></table>' : '')
+      + ents + '</div>';
+  } catch (e) { warn(e); return ''; }
+}
+function repaint(){
+  try { var M = MG(); [].forEach.call(D.querySelectorAll('[data-gcsm-host]'), function(h){ var id = h.getAttribute('data-gcsm-host'); if (id === 'cards') { if (M && M.cardsHtml) h.innerHTML = M.cardsHtml(); return; } var r = byId(id); if (r && M && M.detailHtml) h.innerHTML = M.detailHtml(r); }); } catch (e) { warn(e); }
+}
+/* the Subs tab's cards / the sub's page come through gc-patch-submerge's hosts */
+function hook(){
+  var M = MG(); if (!M || M.__sco) return !!(M && M.__sco);
+  var c0 = M.cardsHtml, d0 = M.detailHtml, u0 = M.undo;
+  M.cardsHtml = function(){ return (c0 ? c0.apply(this, arguments) : '') + cardsHtml(); };
+  M.detailHtml = function(w){ return (d0 ? d0.apply(this, arguments) : '') + detailHtml(w); };
+  if (u0) M.undo = function(){ var p = u0.apply(this, arguments); Promise.resolve(p).then(function(){ PC = null; IC.n = -1; later(syncCos, 1200); }); return p; };
+  M.__sco = true; return true;
+}
+
+/* ── gc_kv gc_sub_cos: the Owner-combined companies for the bid site ── */
+function cosOf(){
+  var M = SM(), out = {}; if (!M) return out;
+  crmList().forEach(function(r){
+    if (!arr(r.subMerges).some(function(m){ return m && m.kind === 'company'; })) return;
+    var ids = [s(r.bidPortalUserId), s(r.portal && r.portal.userId)].concat(arr(r.portalUserIds).map(s), Object.keys(r.portalMore || {}), arr(r.entities).map(function(e){ return s(e && e.portalUserId); }), arr(r.subMerges).map(function(m){ return s(m && m.portalUserId); }));
+    var em = M.peopleOf(r).map(function(p){ return p.email; }).concat(arr(r.altEmails).map(low)).filter(function(e){ return e && e.indexOf('@') > 0; });
+    out[s(r.id)] = { name: nameOf(r), emails: em.filter(function(e, i, a){ return a.indexOf(e) === i; }).sort(), userIds: ids.filter(function(x, i, a){ return x && a.indexOf(x) === i; }).sort() };
+  });
+  return out;
+}
+var LASTCOS = null;
+function syncCos(){
+  try {
+    if (!staff() || !W._crm || !SM()) return false;
+    var cos = cosOf(), sig = JSON.stringify(cos);
+    if (LASTCOS == null) { try { LASTCOS = localStorage.getItem('gc_sub_cos_sig'); } catch (e) { LASTCOS = ''; } }
+    if (sig === LASTCOS) return false;
+    LASTCOS = sig; try { localStorage.setItem('gc_sub_cos_sig', sig); } catch (e) {}
+    var v = { v: 1, cos: cos, at: new Date().toISOString() };
+    W.__GC_MANUAL_SAVE__ = true; if (W._supaUpsertNow) W._supaUpsertNow('gc_sub_cos', v); else if (W._supaUpsert) W._supaUpsert('gc_sub_cos', v);
+    later(function(){ try { W.__GC_MANUAL_SAVE__ = false; } catch (e) {} }, 2500);
+    return true;
+  } catch (e) { warn(e); return false; }
+}
+/* a merge put back after an older copy of the list came in (gc-patch-submerge's heal) changes the companies too: a local look every 10 s,
+   written only when it changed (nothing is read from the cloud) */
+/* a 🏢 Combine that an older copy of the list wrote over (a sync that read the list before it): put back now, not at the next load */
+function healCombines(){ var M = MG(); if (!M || !M.plan || !M.run || !M.store) return; var st = M.store() || {}, ids = {}; Object.keys(st.merges || {}).forEach(function(id){ var e = st.merges[id]; if (e && !e.undone && e.kind === 'company') ids[id] = 1; }); if (!Object.keys(ids).length) return;
+  var p = M.plan() || []; if (p.some(function(x){ return x && x.heal && ids[s(x.dup)]; })) M.run('check'); }
+function tick(){ try { healCombines(); } catch (e) { warn(e); } try { syncCos(); } catch (e) { warn(e); } later(tick, 10000); }
+(function start(n){ var ok = hook(); if (ok && W._crm && arr(W._crm.vendors).length && staff()) { later(tick, 4000); return; } if (n < 60) later(function(){ start(n + 1); }, 2000); })(0);
+W._gcSubCo = { items: items, search: search, rowsHtml: rowsHtml, keysOf: keysOf, plan: plan, cardsHtml: cardsHtml, combine: combine, detailHtml: detailHtml, cosOf: cosOf, syncCos: syncCos,
+  ivHits: ivHits, invHead: invHead, invPickCo: invPickCo, scopeResults: scopeResults, rowContact: rowContact, repaint: repaint };
 })(window);
 </script>
 <script id="gc-patch-portalsubs">
@@ -256154,17 +256415,18 @@ function send(id, onDone){
   var sh = sheet('gcss-send', '📤 Send "' + stripLine(d.title) + '" (v' + num(d.version) + ') to a sub');
   sh.onClose = function(){ if (onDone) onDone(); };
   var picked = {}, cands = jobSubs(pid, d.leadId), extra = [], q = '';
-  function ckey(c){ return c.id ? 'i:' + c.id : (c.email ? 'e:' + low(c.email) : 'n:' + norm(c.name)); }
+  function ckey(c){ return c.id ? 'i:' + c.id + (c.pemail ? '|' + c.pemail : '') : (c.email ? 'e:' + low(c.email) : 'n:' + norm(c.name)); }
   /* patch SCOPEFILES2: the subs picked with the scope files are pre-ticked (nothing is sent until Send) */
   arr(d.forSubs).forEach(function(fid){ var r = subsList().find(function(x){ return s(x.id) === s(fid); }); if (!r) return; var c = cands.find(function(y){ return s(y.id) === s(fid); }) || { id: s(r.id), name: s(r.name), email: low(r.email), trade: s(r.trade), why: 'picked with the scope files', rank: 5 }; if (cands.indexOf(c) < 0) cands.push(c); picked[ckey(c)] = c; });
   var me = myEmail();
   var subj = (p ? [p.autoPO ? 'PO ' + p.autoPO : '', s(p.name)].filter(Boolean).join(' · ') + ' — ' : '') + 'Scope of work' + (d.trade ? ' — ' + stripLine(d.trade) : '');
   var msg = 'Hi,\n\nHere is the scope of work' + (p ? ' for ' + s(p.name) + (p.address ? ' (' + s(p.address) + ')' : '') : '') + (d.trade ? ' — ' + stripLine(d.trade) : '') + '. Please look it over and send us your price, or any questions.\n\nThank you,\n' + myName();
   function candRow(c){
+    if (c.head) return '<div class="gcss-sub" data-sco-headrow><button type="button" class="gcss-b" data-sco-tick="' + esc(c.keys.join('|')) + '">🏢 ' + esc(c.name) + ' — tick all</button></div>';   /* patch SUBCO */
     var k = ckey(c), has = !!picked[k];
     return '<div class="gcss-sub"><label><input type="checkbox" data-pick="' + esc(k) + '"' + (has ? ' checked' : '') + '><span><b>' + esc(c.name) + '</b>' + (c.trade ? ' · ' + esc(c.trade) : '') + '<br><span class="gcss-mut">' + esc(c.why || '') + ' · ' + (c.email ? esc(c.email) : 'no e-mail on file') + (c.id ? '' : ' · not in the Subs list (no portal)') + '</span></span></label></div>';
   }
-  function results(){ var n = norm(q); if (!n) return []; return subsList().filter(function(r){ return norm([r.name, r.company, r.trade, r.email].join(' ')).indexOf(n) > -1; }).slice(0, 25).map(function(r){ return { id: s(r.id), name: s(r.name), email: low(r.email), trade: s(r.trade), why: 'Subs list', rank: 9 }; }); }
+  function results(){ var n = norm(q); if (!n) return []; if (W._gcSubCo && W._gcSubCo.scopeResults) { try { return W._gcSubCo.scopeResults(q); } catch (e) {} }   /* patch SUBCO */ return subsList().filter(function(r){ return norm([r.name, r.company, r.trade, r.email].join(' ')).indexOf(n) > -1; }).slice(0, 25).map(function(r){ return { id: s(r.id), name: s(r.name), email: low(r.email), trade: s(r.trade), why: 'Subs list', rank: 9 }; }); }
   function paint(){
     var res = results();
     extra = res;
@@ -256223,7 +256485,7 @@ function deliver(d, who, how, subject, message){
         return fn('send-email', { mode: 'personal', to: c.email, subject: subject, html: (chg ? '<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;color:#14202E;white-space:pre-wrap;background:#eff6ff;border:1px solid #bfdbfe;border-radius:8px;padding:10px;margin-bottom:12px">' + esc(chg) + '</div>' : '') + html, fromName: myName(), attachments: pdf ? [{ filename: pdf.name, content: pdf.base64 }] : [], pid: pid, customer: '', about: 'scope' })
           .then(function(r){ rec(c, 'email', r.ok, r.ok ? (r.data.paused ? 'held — ⏸ data-entry mode' : 'sent') : 'not sent', r.ok ? (pdf ? 'PDF attached' : (how.pdf ? 'no PDF could be made — the scope is in the e-mail' : '')) : (r.data.error || ('error ' + r.status)), { emailId: s(r.data.entry && r.data.entry.id) }); });
       });
-      if (how.portal) chain = chain.then(function(){
+      if (how.portal && !(c.pemail && who.some(function(o2, i2){ return i2 < who.indexOf(c) && s(o2.id) === s(c.id); }))) chain = chain.then(function(){   /* patch SUBCO: two people at one company = one portal post */
         if (!c.id) { rec(c, 'portal', false, 'not sent', 'not in the Subs list — add them there first'); return; }
         if (how.total > 0) {
           var sc = { projectId: pid, subId: c.id, kind: 'scope', title: stripLine(d.title) + (d.trade ? ' — ' + stripLine(d.trade) : ''), lines: arr(d.lines).map(function(l){ return { room: stripLine(l.sec), desc: stripLine(l.desc), qty: l.qty, unit: stripLine(l.unit), meas: stripLine(l.note) }; }),
@@ -279218,7 +279480,7 @@ function create(o){
   function list(){ return arr(I.subs).filter(function(x){ return x && x.email && !x.dupOf && !x.noInvite && x.flag !== 'dnu'; }); }
   function byMail(e){ return list().filter(function(x){ return x.email === e; })[0] || null; }
   function hitTrade(x){ var F = fit(), t = trades(); if (!t.length) return false; return F ? F.tradeHit(tradesOf(x), t) : false; }
-  function label(x){ return s(x.company || x.name || x.email); }
+  function label(x){ var c = s(x.company || x.name || x.email); return x.coId && x.person && low(x.person) !== low(c) && arr(I.subs).some(function(y){ return y !== x && y.coId === x.coId; }) ? c + ' · ' + s(x.person) : c; }   /* patch SUBCO */
   function add(e, why){ if (!e || I.on[e]) return; var x = byMail(e); if (!x || x.invited) return; I.on[e] = why || 'pick'; I.pick[e] = true; }
   function autoStars(){   /* a NEW post: the ⭐ subs in the picked trades come ticked (untick any); never one the person unticked */
     if (!I.fresh) return;
@@ -279258,6 +279520,7 @@ function create(o){
   function showHits(){
     var el = I.el, hb = el && el.querySelector('[data-iv-hits]'); if (!hb) return;
     var q = low(I.q); if (q.length < 2) { hb.style.display = 'none'; hb.innerHTML = ''; return; }
+    if (W._gcSubCo && W._gcSubCo.ivHits && W._gcSubCo.ivHits(hb, I.q, list(), I, label, tradesOf)) return;   /* patch SUBCO: "<Company> — 2 people" + each person */
     var words = q.split(/\s+/).filter(Boolean);
     var l = list().filter(function(x){ var t = low([x.company, x.name, x.email, tradesOf(x).join(' ')].join(' ')); return words.every(function(w){ return t.indexOf(w) > -1; }); })
       .sort(function(a, b){ return (a.flag === 'preferred' ? 0 : 1) - (b.flag === 'preferred' ? 0 : 1) || label(a).localeCompare(label(b)); }).slice(0, 8);
@@ -279273,6 +279536,7 @@ function create(o){
     var b = t.closest('[data-iv]'); if (!b) return;
     var a = b.getAttribute('data-iv'); ev.preventDefault();
     if (a === 'star') { I.star = true; list().forEach(function(x){ if (x.flag === 'preferred') add(x.email, 'star'); }); return draw(); }
+    if (a === 'addco') { s(b.getAttribute('data-keys')).split('|').filter(Boolean).forEach(function(e2){ add(e2, 'pick'); I.touched[e2] = 1; }); I.q = ''; return draw(); }   /* patch SUBCO: the company = all its people */
     if (a === 'add') { var em = b.getAttribute('data-e'); add(em, 'pick'); I.touched[em] = 1; I.q = ''; return draw(); }
     if (a === 'retry') { I.err = ''; return load(); }
   }

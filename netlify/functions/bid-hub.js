@@ -543,7 +543,17 @@ async function subsList(jobId){
     const noInvite = IV.blocked(Object.assign({}, rr, { email: c.email, name: c.name, company: c.company || s(rr.company), trade: c.trade }));   /* patch BIDINVITE2: stays in the lists, never offered / bulk-invited */
     out.push({ noInvite: noInvite || undefined, email: c.email, name: c.name, company: c.company || (u && u.company) || '', trade: c.trade || (u && arr(u.trades)[0]) || '', trades: uniqTrades(arr(u && u.trades).concat(s(c.trade).split(/\s*[,;\/]\s*/))),
       flag: c.flag, grade: c.grade, score: c.score, lang: langOf(u, rr), onBidSite: !!(u && u.approved), invited: !!invited[c.email], invitedCount: invN[c.email] || 0, crmId: s(c.id), portalUserId: s(u && u.id), papers: arr(u && u.papersCrm).slice(0, 20),   /* patch SIGNUPPAPERS */
-      contact: s(rr.contact) || s(u && u.name), phone: s(c.phone || rr.phone), license: s(rr.license || rr.licenseNumbers), pp: papersSum(rr, u && u.papersCrm) });
+      contact: s(rr.contact) || s(u && u.name), phone: s(c.phone || rr.phone), license: s(rr.license || rr.licenseNumbers), pp: papersSum(rr, u && u.papersCrm),
+      coId: s(c.id), person: s(rr.contact || rr.contactName) });
+    /* patch SUBCO (Owner 12/9: "same company — 2 people … send to both; when I say a first name, send to that one"): each other person at this company
+       with an e-mail is its own pickable row (coId = the company) — a company pick is all of them, a person pick is that one e-mail */
+    SM.peopleOf(rr).forEach(p => {
+      const pe = low(p.email); if (!SP.okEmail(pe) || seen[pe]) return; seen[pe] = 1;
+      const pu = us.find(x => low(x.email) === pe), base = out[out.length - 1].email === c.email ? out[out.length - 1] : null;
+      out.push({ noInvite: noInvite || undefined, email: pe, name: p.name || s(pu && pu.name), company: c.company || c.name || '', trade: arr(p.trades)[0] || c.trade || '', trades: uniqTrades(arr(p.trades).length ? p.trades : (base ? base.trades : [])),
+        flag: c.flag, grade: c.grade, score: c.score, lang: langOf(pu, rr), onBidSite: !!(pu && pu.approved), invited: !!invited[pe], invitedCount: invN[pe] || 0, crmId: s(c.id), portalUserId: s(pu && pu.id),
+        contact: p.name, phone: s(p.phone), coId: s(c.id), person: p.name, role: s(p.role), entity: s(p.entity), contactOf: s(c.id), pp: base ? base.pp : papersSum(rr, null) });
+    });
   });
   us.filter(u => u.role === 'sub' && u.approved && SP.okEmail(low(u.email)) && !seen[low(u.email)]).forEach(u => {
     const e = low(u.email); seen[e] = 1; const m = mOf[s(u.id)] || { kind: 'none', cands: [] };

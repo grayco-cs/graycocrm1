@@ -2558,7 +2558,7 @@ function JobList({ t, jobs, user, users, invites, onOpen, bids }) {
   //  - all open PUBLIC jobs
   //  - PRIVATE jobs they were invited to (by email match)
   //  - jobs they already bid on (so they can find them later even if status changes)
-  const bidJobIds = new Set(bids.filter(b => b.userId === user.id).map(b => b.jobId));
+  const bidJobIds = new Set(bids.filter(b => b.userId === user.id || b.coworker).map(b => b.jobId));   /* patch SUBCO: + a coworker's bid (same company) */
   /* patch BIDPOST: archived jobs (deleted in the CRM, auto-added ones cleaned up, taken off the bid portal) are hidden — "Show archived" */
   const [showArch, setShowArch] = useState(false);
   const archN = user.role === 'admin' ? jobs.filter(isArchivedJob).length : 0;
@@ -4595,6 +4595,12 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
                   ${(Number(myBid.amount) || 0).toLocaleString()} {t === T.es ? 'enviada el' : 'submitted'} {new Date(myBid.submittedAt).toLocaleDateString(dloc())}
                 </div>
               )}
+              {!isAdmin && jobBids.filter(b => b.coworker).map(b => (   /* patch SUBCO: a coworker at the same company bid this job — read-only here */
+                <div key={'co' + b.id} data-bid-coworker={b.id} style={{ background: '#F5F3FF', border: '1px solid #DDD6FE', padding: '8px 12px', borderRadius: 6, fontSize: 12, color: styles.text, marginBottom: 12, overflowWrap: 'anywhere' }}>
+                  👥 {Ls('Your company — ' + b.coworker + ' sent a bid', 'Su compañía — ' + b.coworker + ' envió una oferta')}: <b>${(Number(b.amount) || 0).toLocaleString()}</b> · {new Date(b.submittedAt).toLocaleDateString(dloc())}
+                  <span style={{ color: styles.text2 }}> · {Ls('only they can change it', 'solo esa persona puede cambiarla')}</span>
+                </div>
+              ))}
               {myBid && myBid.accept && myBid.accept.state !== 'open' && (   /* patch BIDMANUAL: which parts GrayCo accepted */
                 <div data-mybid-parts={myBid.id} style={{ background: '#F0FDF4', border: '1px solid #86EFAC', padding: '8px 12px', borderRadius: 6, marginBottom: 12, fontSize: 12 }}>
                   <b style={{ color: styles.green }}>{myBid.partial ? (t === T.es ? 'GrayCo aceptó parte de su oferta' : 'GrayCo accepted part of your bid') + ': $' + (Number(myBid.acceptedAmount) || 0).toLocaleString() + (t === T.es ? ' de $' : ' of $') + (Number(myBid.amount) || 0).toLocaleString() : myBid.accepted ? '✓ ' + t.accepted : t.rejected}</b>
@@ -7946,10 +7952,12 @@ function InvitePick({ t, job, invites, setInvites, users, showToast }) {
     const res = [];
     cos.forEach(co => {
       const cn = co.company.toLowerCase();
-      if (cn.includes(ql) || co.trades.some(x => String(x).toLowerCase().includes(ql))) { res.push({ co, p: co.people.length === 1 ? co.people[0] : null, r: cn.startsWith(ql) ? 0 : cn.includes(ql) ? 1 : 2 }); return; }
+      if (cn.includes(ql) || co.trades.some(x => String(x).toLowerCase().includes(ql))) { const r0 = cn.startsWith(ql) ? 0 : cn.includes(ql) ? 1 : 2; res.push({ co, p: co.people.length === 1 ? co.people[0] : null, r: r0 });
+        if (co.people.length > 1) co.people.forEach(p => res.push({ co, p, under: true, r: r0 }));   /* patch SUBCO: "<Company> — 2 people" (all) + each person under it (just that one) */
+        return; }
       co.people.forEach(p => { if ((p.name + ' ' + p.email + ' ' + p.role).toLowerCase().includes(ql)) res.push({ co, p, r: p.name.toLowerCase().startsWith(ql) ? 0 : 1 }); });
     });
-    return res.sort((a, b) => (a.co.flag === 'preferred' ? 0 : 1) - (b.co.flag === 'preferred' ? 0 : 1) || a.r - b.r || a.co.company.localeCompare(b.co.company)).slice(0, 12);
+    return res.sort((a, b) => (a.co.flag === 'preferred' ? 0 : 1) - (b.co.flag === 'preferred' ? 0 : 1) || a.r - b.r || a.co.company.localeCompare(b.co.company) || (a.under ? 1 : 0) - (b.under ? 1 : 0)).slice(0, 24);
   }, [dir, cos, ql]);
   function add(list) {
     const fresh = list.filter(p => p.email && stateOf(p) === 'ok');
@@ -7966,7 +7974,7 @@ function InvitePick({ t, job, invites, setInvites, users, showToast }) {
   }
   function tapHit(h) {
     if (h.p) { const st = stateOf(h.p); if (st === 'ok') { add([h.p]); setQ(''); } else if (st === 'nomail') setNm(m => ({ ...m, [h.p.key]: m[h.p.key] || '' })); return; }
-    setBox({ kind: 'co', key: h.co.key }); setTicks(null);
+    const n = add(h.co.people); setQ(''); if (!n) setMsg(t.ipNoneNew || 'Nobody new to add.');   /* patch SUBCO: the company row = all its people (each person row under it = just that one) */
   }
   function addNoMail(p) {
     const e = ipLow(nm[p.key]);
@@ -8060,12 +8068,13 @@ function InvitePick({ t, job, invites, setInvites, users, showToast }) {
             const st = h.p ? stateOf(h.p) : '', multi = !h.p;
             const usable = multi ? h.co.people.filter(p => stateOf(p) === 'ok').length : 0;
             return (
-              <div key={h.co.key + (h.p ? '|' + h.p.key : '')} style={{ borderBottom: `1px solid ${styles.border}` }}>
+              <div key={h.co.key + (h.p ? '|' + h.p.key : '')} data-ip-under={h.under ? '1' : undefined} style={{ borderBottom: `1px solid ${styles.border}`, paddingLeft: h.under ? 22 : 0 }}>
                 <button type="button" data-ip-hit={h.p ? h.p.key : h.co.key} data-ip-state={multi ? 'company' : st} onClick={() => tapHit(h)}
                   style={{ display: 'flex', gap: 8, justifyContent: 'space-between', alignItems: 'flex-start', width: '100%', textAlign: 'left', padding: '8px 10px', border: 'none', background: st === 'invited' || st === 'onjob' ? styles.cream : '#fff', cursor: st === 'invited' || st === 'onjob' ? 'default' : 'pointer', fontSize: 13 }}>
-                  {multi ? <span style={wrap}><b>{h.co.flag === 'preferred' ? '⭐ ' : ''}{h.co.company}</b><span style={{ color: styles.text2 }}>{h.co.trades.length ? ' · ' + h.co.trades.slice(0, 3).join(', ') : ''} · 👥 {h.co.people.length} {t.ipPeople || 'people'} — {t.ipTick || 'tick who'} ▸</span></span> : person(h.p, true)}
+                  {multi ? <span style={wrap}><b>{h.co.flag === 'preferred' ? '⭐ ' : ''}{h.co.company} — {h.co.people.length} {t.ipPeople || 'people'}</b><span style={{ color: styles.text2 }}>{h.co.trades.length ? ' · ' + h.co.trades.slice(0, 3).join(', ') : ''} · {Ls('everyone at this company', 'todos en esta compañía')}</span></span> : h.under ? <span style={wrap}>↳ {person(h.p, false)}</span> : person(h.p, true)}
                   <span style={{ fontSize: 11, flexShrink: 0 }}>{badge(st) || (multi ? <span style={{ color: styles.text2 }}>{usable} {t.ipCan || 'to invite'}</span> : <span style={{ color: styles.text2 }}>{h.co.src === 'crm' ? Ls('CRM Subs', 'Subs del CRM') : (t.ipSite || 'Bid site')}</span>)}</span>
                 </button>
+                {multi ? <div style={{ padding: '0 10px 6px' }}><button type="button" data-ip-tickwho={h.co.key} onClick={() => { setBox({ kind: 'co', key: h.co.key }); setTicks(null); }} style={pill(false)}>{t.ipTick || 'tick who'} ▸</button></div> : null}
                 {h.p && noMailBox(h.p) ? <div style={{ padding: '0 10px' }}>{noMailBox(h.p)}</div> : null}
               </div>
             );

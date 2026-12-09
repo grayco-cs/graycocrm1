@@ -329,6 +329,8 @@ var SIGF = { files: fileSig, contacts: contactSig, altEmails: low, aliasNames: l
 function mergeSubs(main, dup, o){
   o = o || {}; var at = o.at || new Date().toISOString(), by = s(o.by) || 'auto';
   var m = clone(main), d = clone(dup), was = {}, added = {}, conflicts = [], fe = Object.assign({}, m._fe || {}), dfe = d._fe || {};
+  var coMode = s(o.kind) === 'company', ent = null;   /* patch SUBCO: "the same company — 2 people": each legal entity keeps its own papers */
+  if (coMode) { var cx = coPrep(d, at); d = cx.d; ent = cx.ent; }
   var setK = function(k, v){ if (!(k in was)) was[k] = m[k] === undefined ? null : clone(m[k]); m[k] = v; };
   var addTo = function(k, items, sig){
     sig = SIGF[k] || jsig; var cur = arr(m[k]), have = {}; cur.forEach(function(x){ have[sig(x)] = 1; });
@@ -338,7 +340,7 @@ function mergeSubs(main, dup, o){
   };
   var dName = s(d.name || d.company) || s(d.id);
   Object.keys(d).forEach(function(k){
-    if (NOMERGE[k]) return; var dv = d[k], mv = m[k];
+    if (NOMERGE[k] || (coMode && (ENTF[k] || /^(contact|contactName|contactTitle|title)$/.test(k)))) return;   /* patch SUBCO: their person is a contact, not a conflict */ var dv = d[k], mv = m[k];
     if (emptyV(dv) || (dv === false && TRUEWINS[k])) return;
     if (Array.isArray(dv)) { addTo(k, dv, SIGF[k]); return; }
     if (dv && typeof dv === 'object') { if (emptyV(mv) || (mv && typeof mv === 'object' && !Object.keys(mv).length)) setK(k, dv); else if (jsig(mv) !== jsig(dv) && mv && typeof mv === 'object' && !Array.isArray(mv)) { var o2 = Object.assign({}, dv, mv); if (jsig(o2) !== jsig(mv)) setK(k, o2); } return; }
@@ -370,10 +372,13 @@ function mergeSubs(main, dup, o){
   addTo('portalAliases', al.filter(function(x){ return x && x !== s(m.id); }), s);
   if (low(dName) !== low(m.name)) addTo('aliasNames', [dName], low);
   arr(d.aliasNames).forEach(function(n){ if (low(n) !== low(m.name)) addTo('aliasNames', [n], low); });
+  if (coMode) { var de = low(dup.email); if (okEmail(de) && low(m.email) !== de) addTo('altEmails', [de], low); if (phone10(dup.phone) && phone10(m.phone) !== phone10(dup.phone)) addTo('altPhones', [s(dup.phone)], phoneSig); }   /* the sub portal's sign-in reads these */
+  if (coMode && ent) setK('entities', arr(m.entities).filter(function(x){ return x && s(x.id) !== s(ent.id); }).concat([ent], arr(d.entities).filter(function(x){ return x && s(x.id) && s(x.id) !== s(m.id) && s(x.id) !== s(ent.id); })));
   if (!(m.subMerges)) was.subMerges = null;
-  var entry = { id: s(d.id), name: dName, at: at, by: by, auto: o.auto !== false, why: s(o.why), email: low(d.email), portalUserId: s(d.bidPortalUserId), verified: d.bidPortalLinkVerified === true, hold: d.portalHold === true,
+  var entry = { id: s(d.id), name: dName, kind: coMode ? 'company' : undefined, keys: coMode ? Object.keys(main || {}) : undefined, at: at, by: by, auto: o.auto !== false, why: s(o.why), email: low(d.email), portalUserId: s(d.bidPortalUserId), verified: d.bidPortalLinkVerified === true, hold: d.portalHold === true,
     conflicts: conflicts.slice(0, 40).map(function(c){ return { field: c.field, kept: typeof c.kept === 'object' ? jsig(c.kept).slice(0, 200) : c.kept, other: typeof c.other === 'object' ? jsig(c.other).slice(0, 200) : c.other }; }),
     was: was, added: added };
+  if (coMode) { var nw = {}; Object.keys(was).forEach(function(k){ if (k !== 'subMerges' && k !== 'entities' && !(k in added) && m[k] !== undefined && typeof m[k] !== 'object') nw[k] = m[k]; }); if (Object.keys(nw).length) entry.now = nw; }   /* what the Combine set (resplit puts back the old value while it still says this) */
   arr(d.subMerges).forEach(function(e){ if (e && s(e.id) && mergedIdsOf(m).indexOf(s(e.id)) < 0) { m.subMerges = arr(m.subMerges).concat([Object.assign({}, e, { via: s(d.id) })]); } });   /* its own earlier merges come along */
   m.subMerges = arr(m.subMerges).concat([entry]);
   m.updatedAt = o.stamp || at; m.savedAt = o.stamp || at;
@@ -388,10 +393,56 @@ function undoMerge(main, entry, dup, o){
   Object.keys(m).forEach(function(k){ if (Array.isArray(m[k]) && !m[k].length && !(e.was && k in e.was) && main[k] && main[k].length) delete m[k]; });
   m.subMerges = arr(m.subMerges).filter(function(x){ return x && s(x.id) !== s(e.id) && s(x.via) !== s(e.id); }); if (!m.subMerges.length) delete m.subMerges;
   m.subNotSame = arr(m.subNotSame).concat([s(e.id)]).filter(function(x, i, a){ return a.indexOf(x) === i; });
+  if (e.kind === 'company' && dup) splitPeople(m, dup, e.keys);
   m.updatedAt = at; m.savedAt = at;
   var d = dup ? clone(dup) : null;
   if (d) { ['archived', 'mergedInto', 'mergedIntoName', 'mergedAt', 'mergedBy'].forEach(function(k){ delete d[k]; }); d.subNotSame = arr(d.subNotSame).concat([s(m.id)]).filter(function(x, i, a){ return a.indexOf(x) === i; }); d.updatedAt = at; d.savedAt = at; }
   return { rec: m, dup: d };
+}
+/* patch SUBCO — ↩ Undo / Split of a 🏢 Combine: while the two were one company the bid-site sync may have tied the other company's people to
+   this record (their sign-in as a portal alias, their e-mail / phone as extras, a contact, their portal block). Those go back with their
+   own record; this record's own e-mail / phone / sign-in stay. */
+function splitPeople(m, dup, keys){
+  var own = {}, ownP = {}; [low(m.email)].forEach(function(x){ if (x) own[x] = 1; }); [phone10(m.phone)].forEach(function(x){ if (x) ownP[x] = 1; });
+  var gone = {}, goneP = {}, goneA = {}, goneU = {};
+  emailsOf(dup).forEach(function(x){ if (!own[x]) { gone[x] = 1; goneA[sbpId(x)] = 1; } });
+  phonesOf(dup).forEach(function(x){ if (!ownP[x]) goneP[x] = 1; });
+  [s(dup.bidPortalUserId)].concat(arr(dup.portalUserIds).map(s)).forEach(function(u){ if (u && u !== s(m.bidPortalUserId)) goneU[u] = 1; });
+  goneA[s(dup.id)] = 1; arr(dup.portalAliases).forEach(function(a){ goneA[s(a)] = 1; });
+  var fl = function(k, f){ if (!Array.isArray(m[k])) return; var n = m[k].filter(f); if (n.length === m[k].length) return; if (n.length) m[k] = n; else delete m[k]; };
+  fl('altEmails', function(x){ return !gone[low(x)]; }); if (gone[low(m.altEmail)]) delete m.altEmail;
+  fl('altPhones', function(x){ return !goneP[phone10(x)]; }); if (goneP[phone10(m.altPhone)]) delete m.altPhone;
+  fl('contacts', function(c){ return !(c && (gone[low(c.email)] || (!s(c.email) && goneP[phone10(c.phone)]))); });
+  fl('portalAliases', function(a){ return !goneA[s(a)]; });
+  fl('portalUserIds', function(u){ return !goneU[s(u)]; });
+  if (m.portalMore) { Object.keys(m.portalMore).forEach(function(u){ var b = m.portalMore[u] || {}; if (goneU[u] || gone[low(b.email)]) delete m.portalMore[u]; }); if (!Object.keys(m.portalMore).length) delete m.portalMore; }
+  /* their sign-in became this record's own portal account (this record had none before the Combine): unlinked, and the blanks it filled
+     with the other company's details (its legal name, city …) emptied again; anything this record had before stays */
+  if (!Array.isArray(keys) || keys.indexOf('bidPortalUserId') > -1 || !s(m.bidPortalUserId)) return;
+  var ps = m.portalSays || {}, pb = m.portal || {};
+  if (!(goneU[s(m.bidPortalUserId)] || gone[low(ps.email)] || gone[low(pb.email)])) return;
+  ['bidPortalUserId', 'portal', 'portalSays', 'portalHold', 'bidPortalLinkVerified', 'bidPortalLinkedBy'].forEach(function(k){ if (keys.indexOf(k) < 0) delete m[k]; });
+  var theirs = {}; Object.keys(dup).forEach(function(k){ var v = dup[k]; if (v != null && typeof v !== 'object') theirs[k] = low(v); }); var dn = low(dup.name || dup.company);
+  Object.keys(m).forEach(function(k){ if (keys.indexOf(k) > -1 || k === 'updatedAt' || k === 'savedAt' || k === 'subNotSame') return; var v = m[k];
+    if (v == null || v === '' || (Array.isArray(v) && !v.length)) { delete m[k]; return; }
+    if (typeof v !== 'object' && (theirs[k] === low(v) || ((k === 'company' || k === 'dba') && low(v) === dn))) delete m[k]; });
+}
+/* patch SUBCO — after an ↩ Undo / Split, a save from an older copy of the list (made while the two were one) can bring the other record's
+   papers / people back onto this one: resplit(main, archivedDup, entry) → this record without them again, or null when nothing came back */
+function resplit(m0, dup, e){
+  if (!m0 || !dup) return null; e = e || {};
+  var m = clone(m0), id = s(dup.id), had = {}, dn = low(dup.name || dup.company);
+  arr(e.added && e.added.files).forEach(function(g){ had[g] = 1; });   /* only the files the merge added (one both had stays) */
+  var fl = function(k, f){ if (!Array.isArray(m[k])) return; var n = m[k].filter(f); if (n.length === m[k].length) return; if (n.length) m[k] = n; else delete m[k]; };
+  fl('subMerges', function(x){ return !(x && (s(x.id) === id || s(x.via) === id)); });
+  fl('entities', function(x){ return !(x && s(x.id) === id); });
+  fl('aliasNames', function(x){ return !(low(x) === dn && dn !== low(m.name)); });
+  fl('files', function(f){ return !(f && typeof f === 'object' && (s(f.entityId) === id || had[fileSig(f)])); });
+  Object.keys(e.added || {}).forEach(function(k){ if (k === 'files') return; var sig = SIGF[k] || jsig, gone = {}; arr(e.added[k]).forEach(function(g){ gone[g] = 1; }); fl(k, function(x){ return !gone[sig(x)]; }); });
+  fl('portalAliases', function(x){ return s(x) !== id; });
+  Object.keys(e.now || {}).forEach(function(k){ if (m[k] !== e.now[k] || !e.was || !(k in e.was)) return; var v = e.was[k]; if (v === null || v === undefined) delete m[k]; else m[k] = clone(v); });
+  if (e.kind === 'company') splitPeople(m, dup, e.keys);
+  return JSON.stringify(m) === JSON.stringify(m0) ? null : m;
 }
 /* the one list of a sub's papers */
 var PKIND = { w9: 'w9', insurance_general: 'coi', insurance_workers_comp: 'wc', license: 'license', other: 'other' };
@@ -428,8 +479,144 @@ function resolveName(name, list){
   var n = low(name); if (!n) return null; var L = arr(list).filter(function(r){ return r && s(r.id); });
   return L.filter(function(r){ return low(r.name) === n || low(r.company) === n; })[0] || L.filter(function(r){ return arr(r.aliasNames).map(low).indexOf(n) > -1; })[0] || null;
 }
+/* ── patch SUBCO (Owner 12/9, the staff "pick subs to send a bid to" search: "This is the same company — 2 people but same company. Send
+   to both. When I say the company, send to both; when I say a first name, send to that one."). A sub COMPANY holds several PEOPLE (name, e-mail, phone, role,
+   trades). Same rules for the CRM page and the server:
+     peopleOf(rec)          → [{ key, name, email, phone, role, trades, entity, entityId, primary }] — the main contact + contacts[], once each
+     coPlan(list, opts)     → [{ a, b, why, key }] "Looks like the same company?" — the same company e-mail DOMAIN (never free mail: gmail,
+                              yahoo, outlook, icloud, hotmail …, never GrayCo's own), the same phone, or a very similar name; never a pair the
+                              duplicate rules already handle (dupPlan), one staff said "Not the same", an archived / deleted one. Only ever a
+                              suggestion — the Owner clicks Combine.
+     mergeSubs(main, dup, { kind: 'company' }) → Combine: the duplicate rules' merge (archived, undoable — undoMerge) but each LEGAL ENTITY keeps
+                              its own papers: the other record's W-9 / COI / WC / license fields stay on rec.entities[{ id, name, fields }],
+                              its files are tagged { entity, entityId }, its person becomes a contact (with their trades).
+     coItems(list)          → the CRM's records as pickable people: [{ key, coId, company, aliases, name, email, phone, role, trades, flag, rec }]
+     coSearch(items, q, o)  → the picker's rows: a company match → ONE company row ("<Company> — 2 people": all its people) with each person
+                              indented under it; a person match (a first name, an e-mail) → that person. [{ kind: 'co'|'person', … }] */
+var FREE_MAIL = /^(gmail|googlemail|yahoo|ymail|rocketmail|outlook|hotmail|live|msn|icloud|me|mac|aol|comcast|att|sbcglobal|bellsouth|verizon|charter|cox|earthlink|protonmail|proton|gmx|mail|zoho|yandex|frontier|windstream|centurylink|optonline|juno|netzero)\.[a-z.]+$/;
+function domainOf(e){ e = low(e); var i = e.lastIndexOf('@'); return i > 0 ? e.slice(i + 1) : ''; }
+function freeMail(e){ var d = e.indexOf('@') > -1 ? domainOf(e) : low(e); return !d || FREE_MAIL.test(d) || GC_OWN.test('x@' + d); }
+var ENTF = { w9: 1, w9Date: 1, w9Exp: 1, coi: 1, coiDate: 1, wc: 1, wcExempt: 1, insExp: 1, coiExp: 1, glExp: 1, wcExp: 1, licenseExp: 1, autoInsExp: 1, umbExp: 1, insuranceExp: 1,
+  license: 1, licenses: 1, licenseNumber: 1, licenseNumbers: 1, licState: 1, taxId: 1, ein: 1, tin: 1, fein: 1, legalName: 1, subAgreement: 1, bondLetter: 1, bond: 1, lien: 1, insurer: 1, insuranceCo: 1 };
+function tradeList(v){ var seen = {}; return (Array.isArray(v) ? v : s(v).split(/\s*[,;\/]\s*/)).map(function(x){ return s(x && typeof x === 'object' ? x.trade || x.name : x); }).filter(function(t){ return t && !seen[low(t)] && (seen[low(t)] = 1); }); }
+function tradesOfRec(r){ return tradeList(arr(r && r.trades).concat(tradeList(r && r.trade))); }
+function coPrep(d, at){
+  var dName = s(d.name || d.company) || s(d.id), fields = {};
+  Object.keys(d).forEach(function(k){ if (ENTF[k] && !emptyV(d[k])) fields[k] = clone(d[k]); });
+  var ent = { id: s(d.id), name: s(d.legalName) || dName, fields: fields, email: low(d.email), portalUserId: s(d.bidPortalUserId), at: at };
+  var tag = function(x){ return x && typeof x === 'object' && !s(x.entityId) ? Object.assign({}, x, { entity: dName, entityId: s(d.id) }) : x; };
+  var me = { name: s(d.contact || d.contactName), email: okEmail(low(d.email)) ? low(d.email) : '', phone: s(d.phone), role: s(d.contactTitle), trades: tradesOfRec(d), entity: dName, entityId: s(d.id), source: 'combine', at: at };
+  var cs = (me.name || me.email || phone10(me.phone) ? [me] : []).concat(arr(d.contacts).map(tag));
+  var out = { contacts: cs };   /* contacts first: the e-mail branch below finds its person already there */
+  Object.keys(d).forEach(function(k){ if (k !== 'contacts') out[k] = k === 'files' ? arr(d.files).map(tag) : d[k]; });
+  return { d: out, ent: ent };
+}
+function peopleOf(r){
+  var out = [], idx = {};
+  if (!r) return out;
+  var add = function(p){
+    var e = okEmail(low(p.email)) ? low(p.email) : '', ph = phone10(p.phone), nm = s(p.name).replace(/\s+/g, ' ');
+    if (!e && !ph && !nm) return;
+    var k = e ? 'e:' + e : ph ? 'p:' + ph : 'n:' + low(nm);
+    var o = idx[k] || (!e && nm ? out.filter(function(x){ return low(x.name) === low(nm); })[0] : null) || (e && nm ? out.filter(function(x){ return !x.email && low(x.name) === low(nm); })[0] : null);
+    if (o) { if (!o.name && nm) o.name = nm; if (!o.email && e) { o.email = e; o.key = 'e:' + e; idx[o.key] = o; } if (!o.phone && ph) o.phone = s(p.phone); if (!o.role && s(p.role)) o.role = s(p.role); if (!o.trades.length && p.trades && p.trades.length) o.trades = p.trades; return; }
+    o = { key: k, name: nm, email: e, phone: ph ? s(p.phone) : '', role: s(p.role), trades: arr(p.trades), entity: s(p.entity), entityId: s(p.entityId), primary: !!p.primary };
+    idx[k] = o; out.push(o);
+  };
+  add({ name: r.contact || r.contactName, email: r.email, phone: r.phone, role: r.contactTitle || r.title, trades: [], entity: s(r.legalName || r.name || r.company), entityId: s(r.id), primary: true });
+  if (s(r.contactEmail) && low(r.contactEmail) !== low(r.email)) add({ name: r.contactName || '', email: r.contactEmail, phone: '', role: '' });
+  if (s(r.rep) || s(r.repEmail)) add({ name: r.rep, email: r.repEmail, phone: r.repPhone, role: 'rep' });
+  arr(r.contacts).forEach(function(c){ if (c && typeof c === 'object') add({ name: c.name, email: c.email, phone: c.phone, role: c.role || c.title, trades: tradeList(c.trades || c.trade), entity: c.entity, entityId: c.entityId }); });
+  return out;
+}
+function coNameOf(r){ return s(r && (r.company || r.name)) || s(r && r.name) || s(r && r.id); }
+function coItems(list, o){
+  o = o || {}; var out = [], seen = {};
+  arr(list).forEach(function(r){
+    if (!r || !s(r.id) || seen[s(r.id)] || r.archived === true || s(r.mergedInto)) return; seen[s(r.id)] = 1;
+    if (o.filter && !o.filter(r)) return;
+    var co = s(r.name || r.company) || s(r.id), al = [s(r.company), s(r.dba), s(r.dbaName)].concat(arr(r.aliasNames).map(s), arr(r.entities).map(function(x){ return s(x && x.name); })).filter(function(x){ return x && low(x) !== low(co); });
+    var ct = tradesOfRec(r), flag = /^(preferred|dnu)$/.test(low(r.subFlag)) ? low(r.subFlag) : '';
+    var pp = peopleOf(r); if (!pp.length) pp = [{ key: 'r:' + s(r.id), name: '', email: '', phone: '', role: '', trades: [], primary: true }];
+    pp.forEach(function(p){ out.push({ key: p.email || p.key + '@' + s(r.id), coId: s(r.id), company: co, aliases: al, name: p.name, email: p.email, phone: p.phone, role: p.role, trades: p.trades.length ? p.trades : ct, coTrades: ct, entity: p.entity, primary: p.primary, flag: flag, rec: r }); });
+  });
+  return out;
+}
+function wordsOf(v){ return low(v).replace(/['‘’`]/g, '').replace(/[^a-z0-9@.&]+/g, ' ').split(/\s+/).filter(Boolean); }
+function coSearch(items, q, o){
+  o = o || {}; var W = wordsOf(q).filter(function(w){ return w.length >= 1; }); if (!W.length || low(q).replace(/\s+/g, '').length < (o.min || 2)) return [];
+  var pick = o.pickable || function(x){ return !!x.email; }, max = o.max || 12, groups = [], G = {};
+  arr(items).forEach(function(x){ if (!x) return; var k = s(x.coId) || 'k:' + s(x.key); var g = G[k]; if (!g) { g = G[k] = { coId: k, company: s(x.company), aliases: arr(x.aliases), flag: x.flag || '', items: [] }; groups.push(g); } g.items.push(x); });
+  var inText = function(t, w){ return t.indexOf(w) > -1; };
+  var starts = function(ws, w){ return ws.some(function(x){ return x.indexOf(w) === 0; }); };
+  var hits = [];
+  groups.forEach(function(g){
+    var coT = low([g.company].concat(g.aliases).join(' ')), coW = wordsOf(coT), trT = low(g.items.map(function(x){ return arr(x.coTrades || x.trades).join(' '); }).join(' '));
+    var coHit = W.every(function(w){ return inText(coT, w) || inText(trT, w); });
+    var pHit = g.items.filter(function(x){ var nw = wordsOf(x.name), em = low(x.email), rl = low(x.role) + ' ' + low(arr(x.trades).join(' '));
+      return W.every(function(w){ return starts(nw, w) || (em && em.indexOf(w) === 0) || (w.indexOf('@') > -1 && em.indexOf(w) > -1) || inText(rl, w) || inText(coT, w); }) && !W.every(function(w){ return inText(coT, w); }); });
+    if (coHit) hits.push({ g: g, co: true, r: (coW.some(function(x){ return x.indexOf(W[0]) === 0; }) ? 0 : 1) });
+    else if (pHit.length) hits.push({ g: g, co: false, p: pHit, r: 0 });
+  });
+  hits.sort(function(a, b){ return (a.co ? 0 : 1) - (b.co ? 0 : 1) || (a.g.flag === 'preferred' ? 0 : 1) - (b.g.flag === 'preferred' ? 0 : 1) || a.r - b.r || a.g.company.localeCompare(b.g.company); });
+  var rows = [];
+  hits.slice(0, max).forEach(function(h){
+    var g = h.g, ok = g.items.filter(pick);
+    if (h.co && g.items.length > 1) {
+      rows.push({ kind: 'co', coId: g.coId, company: g.company, label: g.company, n: g.items.length, keys: ok.map(function(x){ return x.key; }), items: g.items, flag: g.flag });
+      g.items.forEach(function(x){ rows.push({ kind: 'person', key: x.key, coId: g.coId, company: g.company, item: x, under: true, pickable: pick(x) }); });
+    } else (h.co ? g.items : h.p).forEach(function(x){ rows.push({ kind: 'person', key: x.key, coId: g.coId, company: g.company, item: x, under: false, solo: g.items.length === 1, pickable: pick(x) }); });
+  });
+  return rows;
+}
+var GENERIC = { roofing: 1, plumbing: 1, electric: 1, electrical: 1, hvac: 1, painting: 1, paint: 1, concrete: 1, drywall: 1, flooring: 1, memphis: 1, mid: 1, south: 1, southern: 1, tn: 1, american: 1, quality: 1, pro: 1, pros: 1, best: 1, first: 1, all: 1, a: 1, j: 1, s: 1, m: 1, and: 1, of: 1,
+  home: 1, homes: 1, general: 1, mechanical: 1, landscaping: 1, lawn: 1, tile: 1, glass: 1, fence: 1, fencing: 1, masonry: 1, cleaning: 1, us: 1, usa: 1, mid_south: 1, tri: 1, state: 1, city: 1, metro: 1, premier: 1, elite: 1, superior: 1, precision: 1, reliable: 1, affordable: 1, custom: 1 };
+function simName(a, b){
+  if (!a || !b || a === b) return false;
+  var fa = a.split(' ')[0], fb = b.split(' ')[0];
+  if (fa !== fb || fa.length < 4 || GENERIC[fa] || /^\d+$/.test(fa)) return false;
+  return similarCo(a, b) || a.indexOf(fa + ' ') === 0 || b.indexOf(fb + ' ') === 0;
+}
+function coRelate(a, b){
+  var why = [];
+  var da = {}, db = {};
+  emailsReal(a).forEach(function(e){ if (!freeMail(e)) da[domainOf(e)] = 1; }); emailsReal(b).forEach(function(e){ if (!freeMail(e)) db[domainOf(e)] = 1; });
+  if (Object.keys(da).some(function(d){ return db[d]; })) why.push('same e-mail domain');
+  var pa = phonesOf(a), pb = phonesOf(b); if (pa.some(function(p){ return pb.indexOf(p) > -1; })) why.push('same phone');
+  var ca = cosOf(a), cb = cosOf(b); if (ca.some(function(x){ return cb.some(function(y){ return x === y || simName(x, y); }); })) why.push('similar name');
+  return why;
+}
+function coPlan(list, opts){
+  opts = opts || {}; var tomb = opts.tomb || function(){ return false; }, ns = opts.notSame || {}, seen = {};
+  var L = arr(list).filter(function(r){ if (!r || !s(r.id) || seen[s(r.id)] || tomb(r.id) || r.archived === true || s(r.mergedInto)) return false; seen[s(r.id)] = 1; return isSubRec(r) || (r.isSub !== false && !!r.portal); });
+  var dp = dupPlan(L, { notSame: ns, tomb: tomb }), skip = {};
+  dp.review.forEach(function(v){ skip[pairKey(v.a.id, v.b.id)] = 1; });
+  dp.groups.forEach(function(g){ var ids = [g.main].concat(g.dups).map(function(r){ return s(r.id); }); ids.forEach(function(x){ ids.forEach(function(y){ if (x < y) skip[pairKey(x, y)] = 1; }); }); });
+  /* candidates by bucket (domain / phone / the first word of the name) — never every pair */
+  var B = {}, put = function(k, r){ (B[k] = B[k] || []).push(r); };
+  L.forEach(function(r){
+    var ks = {};
+    emailsReal(r).forEach(function(e){ if (!freeMail(e)) ks['d:' + domainOf(e)] = 1; });
+    phonesOf(r).forEach(function(p){ ks['p:' + p] = 1; });
+    cosOf(r).forEach(function(c){ var f = c.split(' ')[0]; if (f.length >= 4 && !GENERIC[f]) ks['n:' + f] = 1; });
+    Object.keys(ks).forEach(function(k){ put(k, r); });
+  });
+  var no = function(a, b){ return !!ns[pairKey(a.id, b.id)] || arr(a.subNotSame).indexOf(s(b.id)) > -1 || arr(b.subNotSame).indexOf(s(a.id)) > -1; };
+  var done = {}, out = [];
+  Object.keys(B).forEach(function(k){
+    var g = B[k]; if (g.length < 2 || g.length > 25) return;   /* a bucket of 25+ (a shared office line, a common first word) proves nothing */
+    for (var i = 0; i < g.length; i++) for (var j = i + 1; j < g.length; j++) {
+      var a = g[i], b = g[j], key = pairKey(a.id, b.id); if (done[key] || skip[key]) continue; done[key] = 1;
+      if (no(a, b) || isSubRec(a) !== isSubRec(b)) continue;
+      var why = coRelate(a, b); if (!why.length) continue;
+      out.push({ a: a, b: b, why: why.join(' + '), key: key });
+    }
+  });
+  return out.sort(function(x, y){ return y.why.split('+').length - x.why.split('+').length || coNameOf(x.a).localeCompare(coNameOf(y.a)); });
+}
 var API = { portalApply: portalApply, portalMerge: portalMerge, portalRec: portalRec, portalBlock: portalBlock, match: match, merge: merge, normCo: normCo, phone10: phone10, emailsOf: emailsOf, phonesOf: phonesOf, keyOf: keyOf, sbpId: sbpId, similarCo: similarCo,
-  dupPlan: dupPlan, relate: relate, mergeSubs: mergeSubs, undoMerge: undoMerge, papersOf: papersOf, staffOnly: staffOnly, resolve: resolve, resolveName: resolveName, mergedIdsOf: mergedIdsOf, fileSig: fileSig, pairKey: pairKey };   /* patch SUBMERGE */
+  dupPlan: dupPlan, relate: relate, mergeSubs: mergeSubs, undoMerge: undoMerge, resplit: resplit, papersOf: papersOf, staffOnly: staffOnly, resolve: resolve, resolveName: resolveName, mergedIdsOf: mergedIdsOf, fileSig: fileSig, pairKey: pairKey,   /* patch SUBMERGE */
+  peopleOf: peopleOf, coItems: coItems, coSearch: coSearch, coPlan: coPlan, coRelate: coRelate, freeMail: freeMail, domainOf: domainOf, tradesOfRec: tradesOfRec };   /* patch SUBCO */
 if (typeof module !== 'undefined' && module.exports) module.exports = API;
 if (root) root._gcSubMatch = API;
 })(typeof window !== 'undefined' ? window : null);

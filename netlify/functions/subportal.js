@@ -633,6 +633,15 @@ async function subScope(who){
     listRows([eq('collection', 'invites'), inList('email', Array.from(new Set([low(who.email), low(who.profile.email)].filter(Boolean))))]),   /* patch SUBFLOW: a team member sees the jobs their COMPANY was invited to (was: only invites to their own e-mail) */
     listRows([eq('collection', 'bids'), eq('user_id', me)]).then(function(rs){ return rs.filter(function(r){ return !bmGone(r.data); }); })   /* patch MANUALBID: a withdrawn manual bid is not theirs to see */
   ]);
+  /* patch SUBCO: an Owner-combined company (CRM 🏢 Combine → gc_kv gc_sub_cos): each person signs in with their own login and sees the
+     COMPANY's invites and bids — a coworker's bid read-only (saveCollection keeps its user_id check) */
+  let co = null; try { co = await require('./_lib/subco.js').siblings(who, { kvRead: kvRead, listRows: listRows, eq: eq, inList: inList }); } catch (e) { co = null; }
+  if (co) {
+    const [ci, cb] = await Promise.all([co.emails.length ? listRows([eq('collection', 'invites'), inList('email', co.emails)]).catch(function(){ return []; }) : [],
+      co.userIds.length ? listRows([eq('collection', 'bids'), inList('user_id', co.userIds)]).then(function(rs){ return rs.filter(function(r){ return !bmGone(r.data); }); }).catch(function(){ return []; }) : []]);
+    ci.forEach(function(r){ if (!invites.some(function(x){ return x.key === r.key; })) invites.push(r); });
+    cb.forEach(function(r){ if (!myBids.some(function(x){ return x.key === r.key; })) { r._coworker = true; myBids.push(r); } });
+  }
   const invited = new Set(invites.map(function(r){ return r.job_id; }));
   try { (await require('./_lib/bidnote.js').emailJobsOf(who)).forEach(function(id){ invited.add(id); }); } catch (e) {}   /* patch BIDNOTE: a job their e-mailed bid is on is theirs to see (one login: bid site + sub portal) */
   const bidOn = new Set(myBids.map(function(r){ return r.job_id; }));
@@ -655,7 +664,7 @@ async function subScope(who){
       lateCand.forEach(function(r){ if (!on.has(r.id)) return; visible[r.id] = r; if (!(r.data || {}).biddingClosed) { biddable[r.id] = true; late[r.id] = true; } });
     }
   }
-  return { me: me, jobs: visible, biddable: biddable, late: late, invites: invites, myBids: myBids };
+  return { me: me, jobs: visible, biddable: biddable, late: late, invites: invites, myBids: myBids, company: co ? { name: co.name, people: co.emails.length + 1 } : undefined };
 }
 /* patch LATEBID (owner 11/23: "when jobs are past due they come off our bid list, subs can still send us a bid if they have it on their bid
    list in their portal from invite or they put it on their list to keep up with then they can send a late bid in but if they missed it
@@ -951,7 +960,7 @@ async function loadKey(who, key, ctx){
 // A sub's own bids, plus — only where GrayCo turned on results sharing for that job — their
 // place among the bids (and, for "full", the amounts with no names). Nothing else of anyone else.
 async function bidsWithResults(sc){
-  const mine = sc.myBids.map(function(r){ return BPT().subView(clone(r.data), 'bids'); });   /* patch BIDMANUAL: which parts were accepted, no GrayCo names */
+  const mine = sc.myBids.map(function(r){ const b = BPT().subView(clone(r.data), 'bids'); if (r._coworker || s(r.user_id) !== s(sc.me)) { b.coworker = s(r.data && (r.data.userName || r.data.userEmail)) || 'a coworker'; b.readOnly = true; } return b; });   /* patch BIDMANUAL: which parts were accepted, no GrayCo names · patch SUBCO: a coworker's bid (same company) — read-only */
   const shareJobs = mine.map(function(b){ return sc.jobs[b.jobId] && sc.jobs[b.jobId].data; })
     .filter(function(j){ return j && j.bidResultsSharing && j.bidResultsSharing !== 'private'; })
     .map(function(j){ return j.id; });
