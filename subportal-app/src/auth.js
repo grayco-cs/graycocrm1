@@ -209,6 +209,7 @@ export async function api(action, payload = {}, { anonymous = false, retried = f
   if (!r.ok) {
     const err = new Error(j.error || ('Request failed (' + r.status + ')'));
     err.status = r.status;
+    if (j.code) err.code = j.code;   /* patch SUBREACCT: e.g. 'exists' — the sign-up's e-mail already has an account */
     if (r.status !== 401 && r.status !== 409 && action !== 'client-error' && !(r.status === 403 && /^Your bid can't go through until GrayCo has a valid /.test(String(err.message || '')))) {   /* patch DENYNOTE: a bid kept back for papers is an answer, not a fault */
     reportError('call', { call: action, status: r.status, message: err.message }); err.reported = true; }   /* patch BIDSITEOK */
     if (r.status >= 500 || r.status === 429) err.offline = true;
@@ -221,9 +222,16 @@ export async function api(action, payload = {}, { anonymous = false, retried = f
  * Sign in by email + password. Returns { user } or { error, message }.
  */
 export async function signIn(email, password) {
+  /* patch SUBREACCT (sign-in check): a phone number in the e-mail box was sent to the sign-in service as an "e-mail" and came back as
+     "e-mail and password do not match" — say what to type instead */
+  if (!low(email).includes('@')) return { error: 'not_email', message: 'Sign in with your e-mail address (the one you signed up with), not a phone number or a name.' };
   const r = await authPost('token?grant_type=password', { email: low(email), password });
   if (!(r.ok && r.json.access_token)) {
     if (r.net) return { error: 'unknown', message: 'Could not reach the GrayCo sign-in service. Check the internet connection.' };
+    /* patch SUBREACCT: an account GrayCo turned off (Supabase ban) also said "do not match" — a new password could never help */
+    const why = String(r.json.error_code || r.json.code || '') + ' ' + String(r.json.msg || r.json.error_description || r.json.message || '');
+    if (/banned/i.test(why)) return { error: 'disabled', message: 'This account is turned off. Please call GrayCo 901-585-0944.' };
+    if (/email_not_confirmed|not confirmed/i.test(why)) return { error: 'unconfirmed', message: 'Your e-mail is not confirmed yet. Tap the link in the e-mail from GrayCo, then sign in.' };
     return { error: 'invalid' };
   }
   store(fromAuth(r.json, null));
@@ -232,6 +240,9 @@ export async function signIn(email, password) {
     if (!me.user) { store(null); return { error: 'no_profile', message: me.error }; }
     return { user: me.user };
   } catch (e) {
+    /* patch SUBREACCT: the server refused this account (e-mail not confirmed yet, turned off, …) — the sign-in was kept in the browser,
+       so the next visit said "Reconnecting…" forever; now it is dropped (kept only when GrayCo could not be reached) */
+    if (!e.offline) store(null);
     return { error: 'unknown', message: e.message };
   }
 }
@@ -341,7 +352,7 @@ export async function getCurrentUser() {
     // patch SUBSESS: signed out only when the sign-in itself was refused (the refresh token, or a just-renewed token);
     // no signal / a server hiccup keeps the sign-in — the app says "reconnecting" and tries again.
     if (e.signedOut) return null;
-    if (e.status === 401) { store(null); return null; }
+    if (e.status === 401 || e.status === 403) { store(null); return null; }   /* patch SUBREACCT: 403 = this account may not in (e-mail not confirmed …) — the sign-in screen, never "Reconnecting…" forever */
     e.transient = true;
     throw e;
   }
