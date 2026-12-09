@@ -581,7 +581,7 @@ async function notify(o){
   if (!want.length) return out;
   /* patch AUTOPANEL: staff text alerts are a safety switch (default ON); data-entry mode no longer stops them — they go to
      staff cells, tagged 'staff', which _lib/pause.js lets through */
-  if (!(await require('./automations.js').isOn('staff_text_alerts'))) return Object.assign(out, await require('./automations.js').held('staff_text_alerts', want.length, [s(o.type)]));
+  if (!(await require('./automations.js').isOn('staff_text_alerts'))) return o.dry ? Object.assign(out, { dry: true }) : Object.assign(out, await require('./automations.js').held('staff_text_alerts', want.length, [s(o.type)]));
   const opt = await _D.optouts();
   let hours = null; if (!o.emergency && !o.sqOnly) { try { hours = await _D.hours(); } catch (e) { hours = null; } }   /* patch JOBMSG: sqOnly = only the staff quiet hours (a team message at 6 PM / on a Saturday goes) */
   const t = now(), at = new Date(t).toISOString(), day = centralDay(t), thread = s(o.thread) || o.type;
@@ -601,7 +601,7 @@ async function notify(o){
   const morning = !o.emergency && hours ? sevenOk(t, hours) : false;
   const go = [], skip = { optout: [], quiet: [], rate: [], daily: [], held: [] };
   /* claim each person (rate limit / daily / burst count) — recomputed on every kvCas retry */
-  await _D.kvCas(SKEY, v => {
+  await _D.kvCas(SKEY, v => {   /* BIDTEXTP10: o.dry — who would be texted now (go), nothing written, nothing sent */
     const st = loadState(v); go.length = 0; Object.keys(skip).forEach(k => { skip[k] = []; });
     want.forEach(e => {
       const p = Object.assign({}, R[e].p, { phone: R[e].phone, name: R[e].p.name || e });
@@ -622,9 +622,10 @@ async function notify(o){
       go.push({ email: e, phone: p.phone, name: p.name, more: last ? last.more || 0 : 0, newbie: o.type === 'lead' && t - Date.parse(st.firstLead[e] || at) < HOWTO_MS });
       st.last[k] = { at, more: 0 };
     });
-    return st;
+    return o.dry ? undefined : st;
   });
   Object.keys(skip).forEach(k => { if (skip[k].length) out.skipped[k] = skip[k].slice(); });
+  if (o.dry) return Object.assign(out, { dry: true, to: go.map(g => g.email), skipped: Object.assign({}, out.skipped, { held: undefined }) });
   for (const g of go) {
     const body = typeof o.body === 'function' ? o.body(g.more, g) : compose(g.more, o.text, o.link);
     let r = { ok: false }; try { r = await sendL(g.phone, body, (o.type === 'lead' || o.lsa) ? leadNum() : fromNum(), undefined, { who: g.name, leadId: s((o.lsa && o.lsa.leadId) || (o.replyTo && o.replyTo.leadId) || o.leadId), code: s(o.lsa && o.lsa.code), type: s(o.type) }); } catch (e) { r = { ok: false, why: s(e && e.message) }; }
@@ -1756,7 +1757,11 @@ async function bidDueText(kind, x){
   let due = s(x.bidDue); try { due = require('./bid-due.js').fmtDue(due); } catch (e) {}
   const when = kind === '1h' ? 'IN 1 HOUR' : kind === 'today' ? 'TODAY' : 'TOMORROW', to = s(x.dueToCompany || x.gc);
   const text = 'GrayCo ⏰ BID DUE ' + when + ': ' + clip(s(x.title) || 'bid', 70) + ' — ' + due + (to ? ' to ' + clip(to, 40) : '') + (x.submitMethod ? ' (' + clip(s(x.submitMethod) + (x.submitWhere ? ': ' + s(x.submitWhere) : ''), 40) + ')' : '') + ' ' + lwLink(s(x.key || x.id));
-  return notify({ type: 'lead', text, body: () => text, link: site() + '/#leads', only: est, thread: 'biddue:' + kind + ':' + s(x.key || x.id), leadId: s(x.key || x.id), hold: kind !== '1h', sqOnly: true });
+  /* BIDTEXTP10 (owner 12/9): the text only for a Priority 10 lead (x.prio, read on this run). Otherwise no text — a dry run names who
+     WOULD have been texted, so the e-mail / push skips them exactly as before (no new e-mail); the CRM reminders as before */
+  const p10 = +x.prio === 10;
+  const r = await notify({ type: 'lead', text, body: () => text, link: site() + '/#leads', only: est, thread: 'biddue:' + kind + ':' + s(x.key || x.id), leadId: s(x.key || x.id), hold: kind !== '1h', sqOnly: true, dry: !p10 });
+  return p10 ? r : Object.assign({}, r, { sent: 0, noText: 'priority ' + (+x.prio || 'not set') + ' (texts: Priority 10 only)' });
 }
 /* the morning approvals digest (auto-digest.js) — at most one text a day per person */
 async function approvals(email, n){

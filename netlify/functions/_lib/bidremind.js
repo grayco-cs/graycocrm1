@@ -18,6 +18,9 @@
      · a CRM To-Do (gc_office_tasks) for those people, one per requirement (updated each step).
    It stops for an item when: its box on the bid card's "✅ Bid requirements checklist" is ticked (the lead's planRoom.checklist), its
    To-Do is ticked done, or someone taps "✓ Done" in the text (bid-inbox ?bidremind_done=<signed token>) — or the bid is closed.
+   BIDTEXTP10 (owner 12/9): the TEXT goes only when the bid's lead is Priority 10 (the lead's 1–10 ⭐ priority, read on every run, so a
+   lead raised to 10 later starts getting texts — the step it is in now goes at once). Any other priority, or none → no text; the CRM
+   To-Do is made exactly as before (these reminders never sent an e-mail). Quiet hours and every other gate as before.
    ========================================================================== */
 'use strict';
 const crypto = require('crypto');
@@ -42,6 +45,14 @@ function dateIn(t, ref){
   if (m) { const y = m[3] ? +m[3] : +s(ref).slice(0, 4) || new Date().getFullYear(); return y + '-' + ('0' + MONTHS[low(m[1]).slice(0, 3)]).slice(-2) + '-' + ('0' + m[2]).slice(-2); }
   return '';
 }
+/* BIDTEXTP10: a lead's ⭐ priority 1–10 (0 = none) — the CRM's prioOf, and like PRIOKEEP the last "Priority … N" line when the field was lost */
+function prioOf(l){
+  l = obj(l); const p = Math.round(+l.priority); if (p >= 1 && p <= 10) return p;
+  const a = arr(l.activity).length ? arr(l.activity) : arr(obj(l.leadExtra).activity);
+  for (let i = a.length - 1; i >= 0; i--) { const x = a[i]; if (x && x.type === 'priority') { const m = /(\d+)\s*$/.exec(s(x.text)), n = m ? +m[1] : 0; if (n >= 1 && n <= 10) return n; } }
+  return 0;
+}
+const textOk = b => prioOf(b) === 10;
 function fmt(due){ try { return BD().fmtDue(due); } catch (e) { return due; } }
 
 /* ── what a bid needs: the requirement items with their due (Central wall time) ── */
@@ -83,10 +94,10 @@ function bidsOf(leads, items){
   const closed = x => !x || x.deleted || x._deleted || x.converted || x.notBidding || x.noBid || [x.stage, x.status, x.bidStatus, x.inboxState].some(v => CLOSED.test(s(v)));
   arr(leads).forEach(l => { if (closed(l)) return; const pr = obj(obj(l.leadExtra).planRoom || l.planRoom); if (!Object.keys(pr).length) return;
     out.push({ key: s(l.id), title: s(l.name || l.title), bidDue: s(l.bidDue), preBid: s(l.preBid), preBidLocation: s(l.preBidLocation), preBidMandatory: l.preBidMandatory, questionsDue: s(l.questionsDue),
-      dueToCompany: s(l.dueToCompany || l.gc), submitMethod: s(l.submitMethod), submitWhere: s(l.submitWhere), planRoom: pr, estimator: s(l.estimator || l.pm), estimatorEmail: low(l.estimatorEmail || l.pmEmail), bidRole: low(l.bidRole) }); });
+      dueToCompany: s(l.dueToCompany || l.gc), submitMethod: s(l.submitMethod), submitWhere: s(l.submitWhere), priority: prioOf(l), planRoom: pr, estimator: s(l.estimator || l.pm), estimatorEmail: low(l.estimatorEmail || l.pmEmail), bidRole: low(l.bidRole) }); });
   arr(items).forEach(it => { if (!it || it.stub || haveInbox[it.id] || closed(it) || !it.planRoom) return; const lid = 'LEADIN-' + s(it.id).replace(/^LI-/, ''); if (have[lid]) return;
     out.push({ key: lid, title: s(it.title), bidDue: s(it.bidDue), preBid: s(it.preBid), preBidLocation: s(it.preBidLocation), preBidMandatory: it.preBidMandatory, questionsDue: s(it.questionsDue),
-      dueToCompany: s(it.dueToCompany || it.gc), submitMethod: s(it.submitMethod), submitWhere: s(it.submitWhere), planRoom: it.planRoom, estimator: s(it.estimator || it.pm), estimatorEmail: low(it.estimatorEmail || it.pmEmail), bidRole: low(it.bidRole) }); });
+      dueToCompany: s(it.dueToCompany || it.gc), submitMethod: s(it.submitMethod), submitWhere: s(it.submitWhere), priority: prioOf(it), planRoom: it.planRoom, estimator: s(it.estimator || it.pm), estimatorEmail: low(it.estimatorEmail || it.pmEmail), bidRole: low(it.bidRole) }); });
   return out;
 }
 function emailOf(name, users){ const u = arr(users).find(x => x && low(x.name) === low(name)); return low(u && u.email); }
@@ -105,22 +116,25 @@ async function run(src, deps){
     const key = b.key + '|' + it.kind, tid = 'bidreq_' + key.replace(/[^A-Za-z0-9_-]+/g, '_');
     if (it.done || taskDone[tid]) return;
     const st = stepNow(it.due, t); if (!st) return;
-    want.push({ b, it, key, tid, st, sk: key + '|' + it.due + '|' + st.k });
+    want.push({ b, it, key, tid, st, sk: key + '|' + it.due + '|' + st.k, txt: textOk(b) });
   }));
   let mine = [];
   if (want.length) await kvCas(KEY, v => {
-    const S = Object.assign({ sent: {}, done: {} }, obj(v)); S.sent = obj(S.sent); S.done = obj(S.done);
-    mine = want.filter(x => !S.done[x.key] && !S.sent[x.sk]);
-    mine.forEach(x => { S.sent[x.sk] = new Date(t).toISOString(); });
-    const cut = new Date(t - 60 * 864e5).toISOString(); Object.keys(S.sent).forEach(k => { if (s(S.sent[k]) < cut) delete S.sent[k]; });
+    const S = Object.assign({ sent: {}, done: {} }, obj(v)); S.sent = obj(S.sent); S.done = obj(S.done); S.nt = obj(S.nt);
+    const iso = new Date(t).toISOString();
+    /* BIDTEXTP10: a step claimed with no text (not Priority 10) — S.nt; the lead is Priority 10 now → its text goes (no second To-Do) */
+    mine = want.filter(x => !S.done[x.key] && (!S.sent[x.sk] || (x.txt && S.nt[x.sk]))).map(x => Object.assign({}, x, { todoOk: !S.sent[x.sk] }));
+    mine.forEach(x => { S.sent[x.sk] = S.sent[x.sk] || iso; if (x.txt) delete S.nt[x.sk]; else S.nt[x.sk] = iso; });
+    const cut = new Date(t - 60 * 864e5).toISOString(); Object.keys(S.sent).forEach(k => { if (s(S.sent[k]) < cut) delete S.sent[k]; }); Object.keys(S.nt).forEach(k => { if (!S.sent[k]) delete S.nt[k]; });
     return mine.length ? S : undefined;
   });
   const out = { sent: 0, todos: 0, list: [] };
   /* owner 12/3: reminders for the same bid that go out at the same time are ONE text (a list), not back-to-back texts */
   const groups = [], gi = {};
-  for (const x of mine) {
+  for (const x of mine) {   /* BIDTEXTP10: the people are worked out for every item (the To-Do); only Priority 10 items are texted */
     const est = x.b.estimatorEmail || emailOf(x.b.estimator, pp && pp.users);
     x.to = Array.from(new Set([est].concat(arr(owners).map(o => low(o && o.email))).filter(e => /@(in\.)?grayco-cs\.com$/.test(e))));
+    if (!x.txt) continue;
     const gk = x.b.key + '|' + x.to.slice().sort().join(',');
     if (gi[gk] == null) { gi[gk] = groups.length; groups.push([]); }
     groups[gi[gk]].push(x);
@@ -138,11 +152,17 @@ async function run(src, deps){
     let r = {}; try { r = deps.notify ? await deps.notify({ only: to, text, key: x.key, step: x.st.k, items }) : await SA().notify({ type: 'bidreq', text, body: () => text, link: '', only: to, thread: 'bidreq:' + g.map(y => y.sk).join('~~'), hold: true, sqOnly: true }); } catch (e) { r = { error: s(e && e.message) }; }
     const sentOk = !!(r && (r.sent || (r.skipped && r.skipped.held)));
     for (const y of g) {
-      let td = false; try { td = deps.todo ? await deps.todo(y, to) : await todoUpsert(y, to, pp); } catch (e) { td = false; }
+      let td = false; if (y.todoOk) { try { td = deps.todo ? await deps.todo(y, to) : await todoUpsert(y, to, pp); } catch (e) { td = false; } }
       if (td) out.todos++;
       if (sentOk) out.sent++;
       out.list.push({ key: y.key, step: y.st.k, to, text, sent: r && r.sent, held: !!(r && r.skipped && r.skipped.held), texts: 1, grouped: g.length });
     }
+  }
+  /* BIDTEXTP10: not Priority 10 → no text; the CRM To-Do as before */
+  for (const y of mine.filter(z => !z.txt)) {
+    let td = false; try { td = deps.todo ? await deps.todo(y, y.to) : await todoUpsert(y, y.to, pp); } catch (e) { td = false; }
+    if (td) out.todos++;
+    out.list.push({ key: y.key, step: y.st.k, to: y.to, text: '', sent: 0, noText: 'priority ' + (prioOf(y.b) || 'not set') + ' (texts: Priority 10 only)', texts: 0 });
   }
   return out;
 }
@@ -172,4 +192,4 @@ async function todoClose(tid, by){
   return SP().kvListUpd('gc_office_tasks', l => { const i = l.findIndex(y => y && s(y.id) === tid); if (i < 0 || l[i].done) return null; l[i] = Object.assign({}, l[i], { done: true, doneAt: at, doneBy: s(by) || 'text link', updatedAt: at }); return { list: l }; });
 }
 function keysOf(key){ return s(key).split('~~').filter(Boolean); }
-module.exports = { keysOf, KEY, STEPS, itemsOf, stepNow, bidsOf, run, markDone, doneLink, checkToken, dateIn };
+module.exports = { prioOf, textOk, keysOf, KEY, STEPS, itemsOf, stepNow, bidsOf, run, markDone, doneLink, checkToken, dateIn };

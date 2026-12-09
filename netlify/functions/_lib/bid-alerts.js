@@ -522,13 +522,13 @@ function make(d){
     arr(leads).forEach(l => { if (l && l.id) { have[l.id] = 1; if (l.inboxId) haveInbox[l.inboxId] = 1; } });
     arr(leads).forEach(l => {
       if (!l || !l.id || !s(l.bidDue) || closed(l)) return;
-      out.push(Object.assign(entry(Object.assign({}, l, { key: l.id, title: l.name || l.title, type: l.leadKind || l.type })), { lwBid: LW().isBid(l), bidRole: low(l.bidRole) || (() => { try { return require('./bid-role.js').role(l); } catch (e) { return ''; } })() }));   /* LEADWATCH */
+      out.push(Object.assign(entry(Object.assign({}, l, { key: l.id, title: l.name || l.title, type: l.leadKind || l.type })), { lwBid: LW().isBid(l), prio: require('./bidremind.js').prioOf(l), bidRole: low(l.bidRole) || (() => { try { return require('./bid-role.js').role(l); } catch (e) { return ''; } })() }));   /* LEADWATCH */
     });
     arr(items).forEach(it => {
       if (!it || it.stub || !s(it.bidDue) || haveInbox[it.id]) return;
       const lid = 'LEADIN-' + s(it.id).replace(/^LI-/, '');
       if (have[lid] || (tombs && tombs['leads:' + lid]) || closed(it) || !/^(new|imported)$/.test(s(it.status) || 'new')) return;
-      out.push(Object.assign(entry(Object.assign({}, it, { key: lid })), { lwBid: LW().isBid(Object.assign({}, it.leadExtra || {}, it)), bidRole: low(it.bidRole) || (() => { try { return require('./bid-role.js').role(it); } catch (e) { return ''; } })() }));   /* LEADWATCH */
+      out.push(Object.assign(entry(Object.assign({}, it, { key: lid })), { lwBid: LW().isBid(Object.assign({}, it.leadExtra || {}, it)), prio: require('./bidremind.js').prioOf(it), bidRole: low(it.bidRole) || (() => { try { return require('./bid-role.js').role(it); } catch (e) { return ''; } })() }));   /* LEADWATCH */
     });
     return out;
   }
