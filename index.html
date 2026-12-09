@@ -276044,7 +276044,17 @@ var tries = 0;
 
 /* ── To-Do: "which lead?" for the office / estimators, plan-holder notes for the Owners ── */
 W._gcTodoExt = Array.isArray(W._gcTodoExt) ? W._gcTodoExt : [];
-W._gcTodoExt.push(function(){ try { if (!ADM.v) { admLoad(); return []; } var out = [];
+function ppMayRead(){ /* PPTODO: only the roles the server lets read the plan-room list ask for it */
+  try {
+    var S2 = W.__GC_SEC2, a = S2 && typeof S2.access === 'function' ? S2.access() : null;
+    if (!a || !a.known) return true;   /* role not known yet: the server decides */
+    if (a.admin || a.office || a.officeDb) return true;
+    var m = W._gcMeNow || {}, r = '';
+    try { r = typeof W._gcRoleOf === 'function' ? s(W._gcRoleOf(m)) : s(m.role); } catch (e) { r = s(m.role); }
+    return [r, m.role, m.profile, m.title].some(function(x){ x = s(x).trim(); return /estimat|project ?manager/i.test(x) || /^(a|senior ?)?pm\b/i.test(x); });
+  } catch (e) { return true; }
+}
+W._gcTodoExt.push(function(){ try { if (!ADM.v) { if (ppMayRead()) admLoad(); return []; } var out = [];
   arr(ADM.v.questions).forEach(function(q){ out.push({ key: 'planpick:q:' + q.id, cat: 'leads', prio: 'med', due: s(q.at).slice(0, 10), pid: '', title: '📐 Which lead are these plans for? ' + s(q.subject), sub: 'Pick it in ⚙ Admin settings → 📐 Plan rooms', vis: 'company', act: { l: 'Pick the lead', f: function(){ try { W._gcAdmOpen ? W._gcAdmOpen('planpick') : W.location.hash = '#gc-adm-hub'; } catch (e) {} } } }); });
   arr(ADM.v.notes).forEach(function(n){ out.push({ key: 'planpick:n:' + n.id, cat: 'leads', prio: 'med', due: s(n.at).slice(0, 10), pid: '', title: '👑 ' + s(n.text) + ' — ' + s(n.title), sub: 'Plan pickup stopped: the plan room keeps the files for plan holders', vis: 'company', act: { l: 'Open the plan room', f: function(){ if (/^https:\/\//.test(s(n.url))) W.open(n.url, '_blank', 'noopener'); } } }); });
   return out; } catch (e) { warn(e); return []; } });
@@ -276262,7 +276272,18 @@ function paintLead(){
 
 /* ── 📢 Ready to post (✅ Approvals, under 🏗 Bid portal): the server's drafts (_lib/ppready.js) as rows — 📢 Post / ✏️ Review / ✕ Not for portal ── */
 var RDY = { v: null, t: 0, loading: false, busy: {} };
+function rdyMayRead(){ /* PPTODO: only the roles the server lets read Ready to post ask for it */
+  try {
+    var S2 = W.__GC_SEC2, a = S2 && typeof S2.access === 'function' ? S2.access() : null;
+    if (!a || !a.known) return true;   /* role not known yet: the server decides */
+    if (a.admin || a.office || a.officeDb) return true;
+    var m = W._gcMeNow || {}, r = '';
+    try { r = typeof W._gcRoleOf === 'function' ? s(W._gcRoleOf(m)) : s(m.role); } catch (e) { r = s(m.role); }
+    return [r, m.role, m.profile, m.title].some(function(x){ return /estimat/i.test(s(x)); });
+  } catch (e) { return true; }
+}
 function rdyLoad(force){
+  if (!rdyMayRead()) { if (!RDY.v) RDY.v = []; return; }
   if (RDY.loading || (!force && Date.now() - RDY.t < 120000)) return;
   RDY.loading = true; RDY.t = Date.now();
   api('&ready=1').then(function(j){ RDY.loading = false; if (j && j.ok) { var was = JSON.stringify(RDY.v); RDY.v = arr(j.drafts); if (was !== JSON.stringify(RDY.v)) { try { if (W._gcApprovalsRefresh) W._gcApprovalsRefresh(); } catch (e) {} } } else if (!RDY.v) RDY.v = []; });
