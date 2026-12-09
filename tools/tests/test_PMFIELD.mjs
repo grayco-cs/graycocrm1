@@ -377,7 +377,7 @@ try {
   ok(nv.collected && nv.ar && /Collected/.test(nv.collected.t) && /Owed to us/.test(nv.ar.t), 'Collected / Owed to us open their invoice lists', [nv.collected, nv.ar]);
   ok(nl.every(x => x[1]) && nv.newWeek.n === 2 && nv.close.n === 3 && nv.jobs.n === 5, 'Nick: every This week number opens the list behind it (counts match)', nl);
   // a payroll / commission approval: under Needs you, admin only
-  const PAYSET = () => { window.__gcPmfSet0 = window._gcApprovalSet; window._gcApprovalSet = function(){ var r = window.__gcPmfSet0 ? window.__gcPmfSet0() : null; r = r && typeof r === 'object' ? Object.assign({}, r) : {}; r.groups = Object.assign({}, r.groups || {}, { payroll: [{ id: 'pay:09', title: '09 — commission paid, not earned', sub: 'Demo · $4.00', urgency: 'asap' }] }); return r; }; };
+  const PAYSET = () => { window.__gcPmfSet0 = window._gcApprovalSet; window._gcApprovalSet = function(){ var r = window.__gcPmfSet0 ? window.__gcPmfSet0() : null; r = r && typeof r === 'object' ? Object.assign({}, r) : {}; r.groups = Object.assign({}, r.groups || {}, { payroll: [{ id: 'pay:09', title: '09 — commission paid, not earned', sub: 'Demo · $4.00', urgency: 'asap', at: new Date().toISOString() /* newest: Home shows the first 4 (ASAP, newest first) — the 🔎 PM pay "no pay setup" flags of the demo team come and go with their 8 s / 60 s check */ }] }); return r; }; };
   await nk.ev(PAYSET); await nk.ev(() => { window._gcRA.sync(); }); await home(nk); await sleep(1200);
   const d3 = await dash(nk);
   ok(d3 && /commission paid, not earned/.test(d3.apHtml) && d3.order[2] < d3.order[3], 'Nick: the commission approval is under ⚡ Needs you (above This week, not above everything)', d3 && { ap: d3.apHtml.slice(0, 200), o: d3.order });
