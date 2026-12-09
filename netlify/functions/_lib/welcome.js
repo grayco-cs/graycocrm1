@@ -33,6 +33,9 @@
    TIMING: quiet hours 7 PM–7 AM Central hold everything until 7 AM; Saturday / Sunday hold until Monday 8 AM unless the lead /
      job is marked an emergency. The 1-hour reminder and the PM's reply alert follow the appointment / the reply, not these rules.
      Held items wait in this store and go out on the existing scheduled runs (cust-release every 10 minutes) — no browser timers.
+   WORDING BY KIND (patch CUSTWELCOME, owner 12/9): the welcome text + e-mail say what THIS customer's portal does for them —
+     homeowner · insurance / mitigation / restoration · property manager / landlord / HOA / investor · GC / commercial / business
+     (custKind(); unknown → the generic welcome). Only the words change: when, and to whom, is exactly as above.
    STORE: gc_kv "gc_welcome" (compare-and-set). Done items older than 30 days and past appointments move to
      gc_kv "gc_welcome_archive_<year>" (archive, never purge).
    ========================================================================== */
@@ -44,7 +47,7 @@ const PEND_DAYS = 7, KEEP_DONE_DAYS = 30, MISSING_MS = 9 * MIN;
 const CONFIRM = /^\s*(c|confirm(ed)?|yes|y|yep|yeah|ok(ay)?|👍|👍🏻|👍🏼|👍🏽|👍🏾|👍🏿|sure|i('| a)?ll be there)\s*[.!]*\s*$/i;
 const APPT_WORDS = /appoint|site\s*visit|estimate|inspection|walk\s*-?\s*through|consult|measure|meeting|assessment/i;
 const HOME_T = /home|resid|insur|mitig|restor|water|fire|mold|storm|individual|person|private/i;
-const BIZ_T = /(^|[^a-z])(gc|pm)([^a-z]|$)|general\s*contract|contractor|property|manag|commercial|business|company|corporate|government|municipal|hoa|landlord|investor|builder|developer|church|school/i;
+const BIZ_T = /(^|[^a-z])(gc|pm)([^a-z]|$)|propmgr|general\s*contract|contractor|property|manag|commercial|business|company|corporate|government|municipal|hoa|landlord|investor|builder|developer|church|school/i;
 
 function s(v){ return v == null ? '' : String(v).trim(); }
 function low(v){ return s(v).toLowerCase(); }
@@ -227,6 +230,22 @@ function custType(c, job, lead){
   }
   return '';
 }
+/* patch CUSTWELCOME (owner 12/9): the four kinds of customer the welcome is worded for — 'homeowner', 'insurance'
+   (insurance / mitigation / restoration), 'pm' (property manager / landlord / HOA / investor), 'gc' (GC / commercial /
+   business), or '' (unknown → the generic welcome). It only ever REFINES custType(): homeowner + insurance are 'home',
+   pm + gc are 'biz', '' stays '' — so who gets what, and when (the repeat-customer rule included), never changes. */
+const INS_T = /insur|claim|mitig|restor|water|fire|smoke|flood|mold|storm|hail|dry.?out/;
+const PM_T = /propmgr|propert|prop\s*mgmt|landlord|realt|hoa\b|owners?['’]?\s*assoc|investor|rental|apartment|(?<!construction\s)manag/;
+function custKind(c, job, lead){
+  const base = custType(c, job, lead);
+  if (!base) return '';
+  const cu = (c && c.cust) || {}, ty = low(cu.type || cu.customerType || cu.clientType || cu.category);
+  const recs = [job, lead].filter(Boolean);
+  const words = [ty, low(c && c.name)].concat(recs.map(x => low([x.customerType, x.clientType, x.hiredBy, x.portalStyle, x.jobType, x.type, x.leadKind, x.category].map(s).join(' ')))).join(' | ');
+  if (base === 'biz') return !/general\s*contract|contractor|builder|(^|[^a-z])gc([^a-z]|$)/.test(ty) && (PM_T.test(words) || /(^|[^a-z])pm([^a-z]|$)/.test(ty)) ? 'pm' : 'gc';
+  if (INS_T.test(ty) || recs.some(x => x.isInsurance === true || x.insurance === true || !!s(x.claimNumber) || INS_T.test(low([x.jobType, x.type, x.leadKind, x.category].map(s).join(' '))))) return 'insurance';
+  return 'homeowner';
+}
 /* nothing about this customer predates the arming moment → new */
 function knownBefore(data, c, armedMs, exceptIds){
   if (!c) return true;
@@ -281,13 +300,67 @@ function comingCard(data, row, fallback){
 function personLine(c, withEmail){ return c.name + (c.title ? ' (' + c.title + ')' : '') + (c.phone ? ', ' + c.phone : '') + (withEmail && c.email ? ', ' + c.email : ''); }
 function linkOf(token){ return token ? PORTAL + '/#t=' + token : ''; }
 function apptLine(a){ return whenLabel(a.date, a.time) + (a.address ? ' at ' + a.address : ''); }
+/* patch CUSTWELCOME: what each kind of customer's portal does for them (the welcome text's one line, the e-mail's list).
+   No prices or amounts, ever. */
+const WORDS = {
+  homeowner: {
+    sms: (link, ap) => 'Your project is set up in your GrayCo portal: ' + link + ' — see ' + ap + 'updates, your schedule and photos, sign your estimate and change orders, and pay invoices there.',
+    subject: 'your project portal is ready',
+    lead: 'Thank you for choosing GrayCo. Your project is set up in your <b>GrayCo portal</b> — one place for everything about your job, on your phone or computer.',
+    listT: 'What your portal does for you',
+    list: [['📋', 'Project updates and your schedule', 'See where your project stands and when we are coming.'], ['📸', 'Photos', 'Progress photos from the job, as the work goes.'],
+      ['✍️', 'Your estimate and contract', 'Read and sign online — no printing, no scanning.'], ['🔁', 'Change orders', 'If something changes, you review and approve or sign it before we do it.'],
+      ['💳', 'Invoices', 'See each invoice and pay online.'], ['💬', 'Messages', 'Message your project manager right from the portal.'], ['🗂️', 'Your signed documents', 'Every signed paper stays in one place for you.']]
+  },
+  insurance: {
+    sms: (link, ap) => 'Your project is set up in your GrayCo portal: ' + link + ' — see ' + ap + 'updates, photos, drying reports and claim documents, and sign and pay there. We work with your insurance adjuster.',
+    subject: 'your restoration project portal is ready',
+    lead: 'We are sorry you are dealing with this — and glad you called GrayCo. Your project is set up in your <b>GrayCo portal</b>, so you can follow the work and your claim paperwork in one place.',
+    listT: 'What your portal does for you',
+    list: [['📋', 'Project updates and your schedule', 'See where the work stands and when we are coming.'], ['💧', 'Drying and mitigation reports', 'Moisture readings, drying logs and photos as we go.'],
+      ['📸', 'Photos', 'Before, during and after photos — the ones your adjuster needs too.'], ['📑', 'Scope and claim documents', 'The scope of work and the papers for your claim, kept together.'],
+      ['✍️', 'Estimates, contract and change orders', 'Read, approve and sign online.'], ['💳', 'Invoices', 'See each invoice and pay online.'],
+      ['💬', 'Messages', 'Message your project manager right from the portal.'], ['🏁', 'Certificate of completion', 'When the work is done, your certificate of completion is there for you and your insurance company.']],
+    boxT: '🤝 Working with your insurance company',
+    box: 'We work directly with your insurance company and adjuster on the scope of the work. In general, your insurance pays for the covered, approved work, and you are responsible for your deductible and anything you choose to add that insurance does not cover. Your project manager will go over who pays what with you before the work starts — just ask any time.'
+  },
+  pm: {
+    sms: (link, ap) => 'Your work with GrayCo is in your GrayCo portal: ' + link + ' — see ' + ap + 'status, approvals, invoices and documents for each property, all in one login.',
+    subject: 'your property portal is ready',
+    lead: 'Thank you for working with GrayCo. Your <b>GrayCo portal</b> keeps every property and every job we do for you in one login.',
+    listT: 'What your portal does for you',
+    list: [['🏢', 'All your properties, one login', 'Every property and job we do for you, side by side.'], ['🛠️', 'Work orders and status', 'Where each job stands, property by property, with photos.'],
+      ['✅', 'Approvals', 'Review and approve estimates and change orders online.'], ['💳', 'Invoices', 'Each invoice by property — see it and pay online.'],
+      ['📄', 'W-9 and certificate of insurance', 'Need our W-9 or a COI for your files? Ask your project manager any time.'],
+      ['💬', 'Messages', 'Message your project manager right from the portal.']]
+  },
+  gc: {
+    sms: (link, ap) => 'Your project is set up in your GrayCo portal: ' + link + ' — see ' + ap + 'schedule, documents, change orders, pay apps and invoices, lien waivers, and message our PM there.',
+    subject: 'your project portal is ready',
+    lead: 'Thank you for working with GrayCo. Your <b>GrayCo portal</b> keeps your active projects with us in one place for your team.',
+    listT: 'What your portal does for you',
+    list: [['🏗️', 'Your active projects', 'Every project we have with you, in one place.'], ['📅', 'Schedule', 'Our schedule and progress on each job.'],
+      ['📑', 'Submittals and documents', 'Submittals, plans and project documents, kept together.'], ['🔁', 'Change orders', 'Review, approve and sign change orders online.'],
+      ['💳', 'Pay applications and invoices', 'See each pay app and invoice and where it stands.'], ['✍️', 'Signed contracts', 'Your signed contracts and agreements stay there.'],
+      ['🧾', 'Lien waivers and COIs', 'Lien waivers and certificates of insurance when you need them.'], ['💬', 'Messages', 'Message our project manager right from the portal.']]
+  },
+  '': {
+    sms: (link, ap) => 'Your project is set up in your GrayCo portal: ' + link + ' — see ' + ap + 'updates, photos, documents to sign and invoices there.',
+    subject: '',
+    lead: 'Thank you for choosing GrayCo. Your project is set up in your <b>GrayCo portal</b> — one place for everything about your job.',
+    listT: 'What your portal does for you',
+    list: [['📋', 'Updates and schedule', 'See where your project stands.'], ['📸', 'Photos', 'Photos from the job as the work goes.'],
+      ['✍️', 'Documents to sign', 'Estimates, contracts and change orders — sign online.'], ['💳', 'Invoices', 'See each invoice and pay online.'], ['💬', 'Messages', 'Message your project manager right from the portal.']]
+  }
+};
 function compose(kind, o){
   const pm = o.pm, link = o.link, a = o.appt, who = a ? (a.who || pm) : null, job = clip(o.jobName, 50);
   const stop = ' Reply STOP to opt out.';
   if (kind === 'welcome') {
     let t = 'Welcome to GrayCo! ';
     if (a) t += 'Your appointment: ' + apptLine(a) + ' with ' + personLine(who, false) + '. Reply C to confirm. ';
-    t += link ? 'Your project is set up in your GrayCo portal: ' + link + ' — see your ' + (a ? 'appointment, ' : '') + 'documents and updates there. ' : 'Your GrayCo portal link comes as soon as your project is set up. ';
+    const W = WORDS[o.kind] || WORDS[''];
+    t += link ? W.sms(link, a ? 'your appointment, ' : '') + ' ' : 'Your GrayCo portal link comes as soon as your project is set up. ';
     t += 'Your project manager is ' + personLine(pm, true) + '.' + stop;
     return t;
   }
@@ -299,7 +372,7 @@ function compose(kind, o){
   return '';
 }
 function subjectOf(kind, o){
-  if (kind === 'welcome') return 'Welcome to GrayCo' + (o.jobName ? ' — ' + clip(o.jobName, 60) : '');
+  if (kind === 'welcome') { const w = (WORDS[o.kind] || WORDS['']).subject; return 'Welcome to GrayCo' + (w ? ' — ' + w : '') + (o.jobName ? (w ? ' · ' : ' — ') + clip(o.jobName, 60) : ''); }
   if (kind === 'appt') return 'Your GrayCo appointment — ' + whenLabel(o.appt.date, o.appt.time);
   if (kind === 'appt_update') return 'Updated time: your GrayCo appointment — ' + whenLabel(o.appt.date, o.appt.time);
   if (kind === 'appt_cancel') return 'Cancelled: your GrayCo appointment — ' + whenLabel(o.appt.date, o.appt.time);
@@ -307,20 +380,28 @@ function subjectOf(kind, o){
 }
 /* the e-mail: the portal e-mails' GrayCo header (logo) and card; the same content as the text */
 function logoUrl(){ const v = s(process.env.LOGO_BASE_URL).replace(/\/$/, ''); return (/^https:\/\//.test(v) && !/\/\/crm\./i.test(v) ? v : PORTAL) + '/portal-logo.png'; }
+function companyAddr(){ try { return s(require('./brand.js').companyAddress()); } catch (e) { return ''; } }   /* the address of the day (gc-address) */
 function mailHtml(kind, o){
   const pm = o.pm, a = o.appt, who = a ? (a.who || pm) : null, row = (k, v) => v ? '<tr><td style="padding:4px 10px 4px 0;color:#55626F;vertical-align:top">' + esc(k) + '</td><td style="padding:4px 0"><b>' + esc(v) + '</b></td></tr>' : '';
   const head = kind === 'welcome' ? 'Welcome to GrayCo!' : kind === 'appt_cancel' ? 'Your appointment has been cancelled' : kind === 'appt_update' ? 'Your appointment has a new time' : 'Your GrayCo appointment';
   let body = '<p style="font-size:15px">Hi ' + esc(o.first || 'there') + ',</p>';
-  if (kind === 'welcome') body += '<p style="font-size:15px;line-height:1.5">Thank you for choosing GrayCo. ' + (o.link ? 'Your project is set up in your <b>GrayCo portal</b> — see your ' + (a ? 'appointment, ' : '') + 'documents and updates there.' : 'Your GrayCo portal link comes as soon as your project is set up.') + '</p>';
+  const W = WORDS[o.kind] || WORDS[''];
+  if (kind === 'welcome') body += '<p style="font-size:15px;line-height:1.5">' + (o.link ? W.lead : 'Thank you for choosing GrayCo. Your GrayCo portal link comes as soon as your project is set up.') + '</p>';
   if (a) body += '<table style="font-size:14px;margin:8px 0 12px">' + row('When', whenLabel(a.date, a.time)) + row('Where', a.address) + row('Who is coming', who ? who.name + (who.title ? ' (' + who.title + ')' : '') : '') + row('Phone', who && who.phone) + '</table>' + (kind !== 'appt_cancel' ? '<p style="font-size:14px">Reply C to our text to confirm, or call ' + esc(who && who.phone || tidy(_D.officePhone())) + '.</p>' : '');
   if (o.link && kind !== 'appt_cancel') body += '<p style="text-align:center;margin:22px 0"><a href="' + esc(o.link) + '" style="background:#D4A017;color:#0F1D2F;font-weight:bold;text-decoration:none;padding:13px 22px;border-radius:10px;display:inline-block">Open my GrayCo portal</a></p>';
+  if (kind === 'welcome') {   /* patch CUSTWELCOME: what the portal does for this kind of customer */
+    body += '<h2 style="margin:18px 0 4px;font-size:17px;color:#14202E">' + esc(W.listT) + '</h2><p style="margin:0 0 4px;font-size:14px;color:#55626F">At <b>portal.grayco-cs.com</b>' + (o.link ? ' — the button above signs you in' : '') + ':</p>'
+      + '<table role="presentation" width="100%" cellpadding="0" cellspacing="0">' + W.list.map(x => '<tr><td style="width:30px;vertical-align:top;padding:7px 0;font-size:18px;line-height:22px">' + x[0] + '</td><td style="vertical-align:top;padding:7px 0;font-size:14px;line-height:1.45"><b>' + esc(x[1]) + '</b><br><span style="color:#55626F">' + esc(x[2]) + '</span></td></tr>').join('') + '</table>';
+    if (W.box) body += '<div style="background:#FBF3DC;border-left:4px solid #D4A017;border-radius:8px;padding:12px 14px;margin:14px 0 4px"><b style="font-size:15px">' + esc(W.boxT) + '</b><p style="margin:4px 0 0;font-size:14px;line-height:1.5">' + esc(W.box) + '</p></div>';
+    body += '<div style="background:#FBF3DC;border-left:4px solid #D4A017;border-radius:8px;padding:12px 14px;margin:14px 0 14px"><b style="font-size:15px">💬 How we reach you</b><p style="margin:4px 0 0;font-size:14px;line-height:1.5">Updates and papers to sign are posted in your portal, and your project manager is a call, text or e-mail away.</p></div>';
+  }
   if (kind === 'welcome') body += '<p style="font-size:14px;line-height:1.5;background:#F6F3EC;border-radius:8px;padding:10px 12px">Your project manager: <b>' + esc(pm.name) + '</b>' + (pm.title ? ' (' + esc(pm.title) + ')' : '') + (pm.phone ? ' · ' + esc(pm.phone) : '') + (pm.email ? ' · <a href="mailto:' + esc(pm.email) + '">' + esc(pm.email) + '</a>' : '') + '</p>';
   return '<div style="font-family:Arial,Helvetica,sans-serif;max-width:560px;margin:0 auto;color:#14202E">' +
     '<div style="background:#0F1D2F;color:#fff;padding:18px 20px;border-radius:12px 12px 0 0;text-align:center">' +
     '<img src="' + esc(logoUrl()) + '" alt="GrayCo Construction Services" width="180" style="display:block;margin:0 auto 6px">' +
     '<div style="font-size:18px;font-weight:bold">' + esc(head) + '</div></div>' +
     '<div style="background:#fff;border:1px solid #E2DCCD;border-top:none;padding:20px;border-radius:0 0 12px 12px">' + body +
-    '<p style="font-size:13px;color:#55626F">GrayCo Construction Services · ' + esc(tidy(_D.officePhone())) + '</p></div></div>';
+    '<p style="font-size:13px;color:#55626F">GrayCo Construction Services' + (kind === 'welcome' && companyAddr() ? ' · ' + esc(companyAddr()) : '') + ' · ' + esc(tidy(_D.officePhone())) + '</p></div></div>';
 }
 const SAY = { welcome: '👋 Welcome', appt: '📅 Appointment notice', appt_update: '📅 Updated-time notice', appt_cancel: '📅 Cancellation notice', newproj: '🆕 New-project text', reminder: '⏰ 1-hour reminder' };
 
@@ -598,7 +679,8 @@ async function deliver(it, data){
   const linkJob = wantsLink ? (job || latestJob(data, c || { id: it.custId, phones: [ph].filter(Boolean), emails: [em].filter(Boolean), name: it.name })) : null;
   const link = linkJob ? await linkFor(linkJob.id, it.by || 'auto: welcome') : '';
   if (it.kind === 'newproj' && !link) return { ok: false, skip: false, why: 'the portal link could not be made' };
-  const o = { pm, link, appt, jobName: s((linkJob && (linkJob.name || linkJob.address)) || it.jobName), first: (c && c.first) || s(it.name).split(/\s+/)[0], newProj: !!it.newProj && !!link };
+  const o = { pm, link, appt, jobName: s((linkJob && (linkJob.name || linkJob.address)) || it.jobName), first: (c && c.first) || s(it.name).split(/\s+/)[0], newProj: !!it.newProj && !!link,
+    kind: custKind(c, job || linkJob, lead) };   /* patch CUSTWELCOME: only the wording follows the customer's kind */
   const body = compose(it.kind, o);
   const textOnly = it.kind === 'newproj' || it.kind === 'reminder';
   /* the blocks: STOP, declined, 🔕 switches */
@@ -736,5 +818,5 @@ async function setting(b, who){
 async function covers(pid){ try { const st = (await readState()).st; return Object.keys(st.cust).some(k => { const e = st.cust[k]; const j = obj(e.jobs)[s(pid)]; return !!j && /welcome|newproj/.test(s(j.how)); }); } catch (e) { return false; } }
 
 module.exports = { KEY, PORTAL, tick, sendDue, reminders, handleReply, status, apptFlags, manual, setting, covers, canSend,
-  compose, mailHtml, sendAt, whenLabel, timeLabel, startOf, custType, pmCard, officeCard, isApptRow, isEstimating, isGreen, CONFIRM, linkOf, _D,
+  compose, mailHtml, subjectOf, custKind, WORDS, sendAt, whenLabel, timeLabel, startOf, custType, pmCard, officeCard, isApptRow, isEstimating, isGreen, CONFIRM, linkOf, _D,
   _t: { load, knownBefore, customerOf, weekend, mondayAt8 } };
