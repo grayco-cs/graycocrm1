@@ -1,7 +1,7 @@
 // test_BIDNOTIFY_fn.mjs [worktree] — patch BIDNOTIFY (owner 12/9: 3 copies of one "[GrayCo CRM · Bids] Sub bid received (no matching bid
 // job)" e-mail — his inbox, the office mailbox and the other Owner's mailbox). Who gets the "Sub bid received" e-mail now:
 //   ONLY the bid job's PM + estimator(s), by assignment; never the office or an Owner as such (an Owner who is the PM / estimator gets it);
-//   no PM → the estimator alone; no job / nobody assigned → no e-mail (the CRM shows it); once per person per bid; 🌙 staff quiet hours.
+//   no PM → the estimator alone; a matched job nobody is on → the Owners (one e-mail each, never the office); no job → no e-mail (the CRM shows it); once per person per bid; 🌙 staff quiet hours.
 // Offline: the REAL bid-inbox.js (Resend webhook → processEvent) and subportal.js on an in-memory Supabase; mail captured. Made-up people.
 // Usage: node tools/tests/test_BIDNOTIFY_fn.mjs [worktree]
 import path from 'path'; import { createRequire } from 'module';
@@ -81,7 +81,7 @@ const bids = () => ((LKV.get('gc_sub_bids_email') || {}).value || []);
 const bidOf = e => bids().filter(x => x.sub && x.sub.email === e).slice(-1)[0] || null;
 const sentSince = k => MAIL.slice(k).filter(x => x.headers && x.headers['X-GrayCo-CRM'] === 'sub-bid');
 const toOf = l => l.map(x => x.to.join(',')).sort();
-const NEVER = [E.office, E.own2, E.desk];
+const NEVER = [E.office, E.desk];
 const held = () => { let v = (KV.get(SQ.HELD) || {}).value; if (typeof v === 'string') v = JSON.parse(v); return Array.isArray(v) ? v : []; };
 
 (async () => {
@@ -103,8 +103,10 @@ const held = () => { let v = (KV.get(SQ.HELD) || {}).value; if (typeof v === 'st
   const d = await step('no PM yet → the estimator only', 'Di Demo <di@demoroof.test>', 'Delta Depot Shell PO D404', 'Our price for Delta Depot Shell PO D404 is $31,000.', [E.est]);
   ok(d.b && d.b.estimator === E.est, 'the estimator found on the bid job is on the record (his To-Do lists it)', d.b && d.b.estimator);
   await step('office@ as "PM" + the estimator\'s alias (+tag, in.) → the estimator once', 'Ed Demo <ed@demoglass.test>', 'Echo Elevator Lobby PO E505', 'Our price for Echo Elevator Lobby PO E505 is $5,500.', [E.est]);
-  const f = await step('a job with nobody assigned (posted by the other Owner) → no e-mail', 'Fay Demo <fay@demofence.test>', 'Foxtrot Farm Barn PO F606', 'Our price for Foxtrot Farm Barn PO F606 is $2,200.', []);
+  const f = await step('a matched job with no PM and no estimator → both Owners, one each', 'Fay Demo <fay@demofence.test>', 'Foxtrot Farm Barn PO F606', 'Our price for Foxtrot Farm Barn PO F606 is $2,200.', [E.own1, E.own2]);
   ok(f.b && f.b.jobId === 'j_f' && f.b.status === 'matched' && !f.b.estimator, 'it is still on file (📨 Sub bids), on no estimator\'s list → the To-Do "to sort"', f.b);
+  let k0 = MAIL.length; await mailIn('Fay Demo <fay@demofence.test>', 'Foxtrot Farm Barn PO F606', 'Our price for Foxtrot Farm Barn PO F606 is $2,200.');
+  ok(sentSince(k0).length === 0, 'the same Owners-only bid posted again → no second e-mail to either Owner', toOf(sentSince(k0)));
 
   console.log('B. no match → no e-mail, the CRM shows it');
   const g = await step('no match', 'Gus Demo <gus@demotile.test>', 'tile pricing', 'Our price for the tile is $4,300.\n\nGus Demo\nDemo Tile Co', []);
@@ -116,9 +118,10 @@ const held = () => { let v = (KV.get(SQ.HELD) || {}).value; if (typeof v === 'st
   ok(/to review/.test(sbl(E.est)), 'the estimator\'s own To-Do lists the sub bids on his jobs', sbl(E.est));
   rows.push(['no match: CRM To-Do / 📨 Sub bids', 'shown in-app']);
 
-  console.log('C. never the office or the other Owner; never twice');
+  console.log('C. never the office; the other Owner only where nobody is on the job; never twice');
   const all = MAIL.filter(x => x.headers && x.headers['X-GrayCo-CRM'] === 'sub-bid');
-  ok(all.every(x => x.to.every(t => NEVER.indexOf(t) < 0)), 'no sub-bid e-mail ever went to office@, the office manager or the other Owner', toOf(all));
+  ok(all.every(x => x.to.every(t => NEVER.indexOf(t) < 0)), 'no sub-bid e-mail ever went to office@ or the office manager', toOf(all));
+  ok(all.filter(x => x.to.indexOf(E.own2) >= 0).every(x => /Foxtrot Farm Barn/.test(x.subject)), 'the other Owner (on no job) only on the job nobody is on', all.filter(x => x.to.indexOf(E.own2) >= 0).map(x => x.subject));
   ok(!all.some(x => /no matching bid job/.test(x.subject)), 'no "(no matching bid job)" e-mail at all');
   let k = MAIL.length;
   await mailIn('Ann Demo <ann@demodrywall.test>', 'Alpha Clinic Remodel PO A101 drywall', 'Our price for Alpha Clinic Remodel PO A101 is $18,900.\n\nAnn Demo\nDemo Drywall LLC');
@@ -144,7 +147,10 @@ const held = () => { let v = (KV.get(SQ.HELD) || {}).value; if (typeof v === 'st
   const bk = BN.book({ aliases: [{ address: 'bids@' + D, kind: 'group' }, { address: 'billing@' + D, kind: 'alias', mailbox: E.office }] }, [E.office]);
   const p = BN.pick([{ email: E.pm, roles: ['PM'] }, { email: 'PM1+x@in.' + D, roles: ['Estimator'] }, { email: 'billing@' + D, roles: ['PM'] }, { email: 'bids@' + D, roles: ['Estimator'] }, { email: E.own2, roles: ['Posted it'] }, { email: E.office, roles: ['Office'] }], bk);
   ok(p.length === 1 && p[0].email === E.pm && p[0].roles.join() === 'PM,Estimator', 'pick: alias / +tag / in. → one person; groups, office aliases, "Posted it" / "Office" dropped', p);
-  ok((await BN.notify({ jobId: '' }, [{ email: E.est, roles: ['Estimator'] }], {})).to.length === 0, 'notify: no job → nobody');
+  ok((await BN.notify({ jobId: '' }, [{ email: E.est, roles: ['Estimator'] }], { owners: async () => [{ email: E.own1 }] })).to.length === 0, 'notify: no job → nobody (not even the Owners)');
+  const sent = []; const fk = async (key, f) => { f(null); return { ok: true }; };
+  const o2 = await BN.notify({ jobId: 'jx', sub: { email: 'x@demo.test' }, subject: 'x' }, [], { kvCas: fk, shared: [E.office], owners: async () => [{ email: E.own1 }, { email: 'Owner1+x@in.' + D }, { email: E.office }], send: async e => { sent.push(e); return { ok: true }; } });
+  ok(sent.join() === E.own1 && o2.to.join() === E.own1, 'notify: nobody on the job → the Owners, aliases folded, the office mailbox (owners.js fallback) dropped', sent);
   ok(OUT.length === 0, 'nothing left the in-memory Supabase / caught mailer', OUT);
 
   console.log('\n| case | e-mailed |\n|---|---|\n' + rows.map(r => '| ' + r[0] + ' | ' + r[1] + ' |').join('\n'));

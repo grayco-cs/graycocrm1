@@ -6,8 +6,9 @@
      2. Never the office mailbox, a group / role address (bids@, leads@ …, the Email Center's groups and aliases) or the Owners as such.
         An Owner who IS the job's PM or estimator is that PM / estimator and gets it.
      3. No PM yet (common while bidding) → the estimator alone.
-     4. No job matched, or nobody assigned → NO e-mail. The bid waits in the CRM (Leads → 📨 Sub bids, and the To-Do's "sub bid on no
-        estimator's bid to sort").
+     4. No job matched → NO e-mail. The bid waits in the CRM (Leads → 📨 Sub bids, and the To-Do's "sub bid on no estimator's bid to
+        sort"). A MATCHED job with no PM and no estimator (owner 12/9, amended) → the Owners (admins by role, owners.js; one e-mail each),
+        still never the office / office manager / office@.
      5. One e-mail per person per bid: addresses are compared after aliases (the Email Center's alias → mailbox, "+tag", the
         in.grayco-cs.com copy), and a ledger (gc_subbid_told) keeps who was already told about the same bid (the same sub, job, subject,
         words and files), so the same bid posted twice, or by two routes, is never e-mailed twice.
@@ -44,15 +45,16 @@ function canon(e, bk){
   return e;
 }
 /* the PM / estimator contacts → the people to e-mail, once each, never a shared / role mailbox */
-function pick(contacts, bk){
+function pick(contacts, bk, roles){
+  roles = roles || ROLES;
   const out = [], byE = {}, byId = {};
   arr(contacts).forEach(c => {
-    const roles = arr(c && c.roles).filter(r => ROLES.indexOf(r) >= 0); if (!roles.length) return;
+    const rs = arr(c && c.roles).filter(r => roles.indexOf(r) >= 0); if (!rs.length) return;
     const e = canon(c.email, bk); if (!e || (bk && bk.shared && bk.shared[e])) return;
     const id = s(c.crmId || c.id);
     const have = byE[e] || (id && byId[id]);
-    if (have) { roles.forEach(r => { if (have.roles.indexOf(r) < 0) have.roles.push(r); }); return; }
-    const p = { email: e, name: s(c.name), roles: roles.slice(), id };
+    if (have) { rs.forEach(r => { if (have.roles.indexOf(r) < 0) have.roles.push(r); }); return; }
+    const p = { email: e, name: s(c.name), roles: rs.slice(), id };
     byE[e] = p; if (id) byId[id] = p; out.push(p);
   });
   return out;
@@ -82,13 +84,16 @@ async function release(kvCas, key, emails){
   if (!emails.length) return;
   try { await kvCas(LEDGER, v => arr(v).filter(x => !(x && x.k === key && emails.indexOf(x.e) >= 0))); } catch (e) {}
 }
-/* deps: { kvCas, center: async () => Email Center settings, shared: [role mailboxes], now: () => ms,
+/* deps: { kvCas, center: async () => Email Center settings, shared: [role mailboxes], now: () => ms, owners: async () => [{ email, name, id }],
            quiet: async email → bool, hold: async (email, { subject, html }), send: async (email) → { ok, why } } */
 async function notify(rec, contacts, deps){
   if (!rec || !s(rec.jobId)) return { ok: true, to: [], none: 'no matching bid job — shown in the CRM only (Leads → 📨 Sub bids)' };
   let center = null; try { center = deps.center ? await deps.center() : null; } catch (e) { center = null; }
-  const people = pick(contacts, book(center, deps.shared));
-  if (!people.length) return { ok: true, to: [], none: 'no PM or estimator on the bid job — shown in the CRM only (Leads → 📨 Sub bids)' };
+  const bk = book(center, deps.shared);
+  let people = pick(contacts, bk);
+  /* a matched job with no PM and no estimator → the Owners (by role), each once; office mailboxes still dropped by pick */
+  if (!people.length && deps.owners) { let o = []; try { o = arr(await deps.owners()); } catch (e) { o = []; } people = pick(o.map(x => ({ email: x && x.email, name: x && x.name, id: x && x.id, roles: ['Owner'] })), bk, ['Owner']); }
+  if (!people.length) return { ok: true, to: [], none: 'no PM, estimator or Owner to tell — shown in the CRM only (Leads → 📨 Sub bids)' };
   const key = bidKey(rec), now = deps.now ? deps.now() : Date.now();
   let mine; try { mine = await claim(deps.kvCas, key, people.map(p => p.email), now); } catch (e) { mine = people.map(p => p.email); }
   const out = { ok: true, to: [], held: [], already: people.map(p => p.email).filter(e => mine.indexOf(e) < 0), people, key }, failed = [];

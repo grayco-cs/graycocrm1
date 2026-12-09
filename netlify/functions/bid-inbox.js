@@ -940,7 +940,7 @@ async function portalJobs(){
 async function subBidMailTo(rec, contacts){
   const key = env('RESEND_API_KEY'); if (!key) return { ok: false, why: 'RESEND_API_KEY is not set' };
   /* patch BIDNOTIFY (owner 12/9: 3 copies of one unmatched "Sub bid received" — his inbox, the office mailbox and the other Owner's, all
-     in his Gmail): ONLY the bid job's PM + estimator(s), by assignment (_lib/bidnotify.js); no job / nobody assigned → no e-mail (the
+     in his Gmail): ONLY the bid job's PM + estimator(s), by assignment (_lib/bidnotify.js); a matched job nobody is on → the Owners; no job → no e-mail (the
      CRM's 📨 Sub bids and the To-Do show it). Was: the estimator, else every Owner + the alert list (office@) in one e-mail. */
   const site = (env('CRM_URL') || 'https://crm.grayco-cs.com').replace(/\/$/, '');
   const who = rec.sub.company ? rec.sub.company + ' (' + rec.sub.name + ')' : rec.sub.name;
@@ -964,6 +964,12 @@ async function subBidMailTo(rec, contacts){
     } catch (e) { return { ok: false, why: 'Resend unreachable' }; }
   };
   const out = await BN.notify(rec, contacts, { kvCas, shared, now: () => (exports._now ? exports._now() : Date.now()),
+    owners: async () => {   /* BIDNOTIFY (owner 12/9, amended): a matched job nobody is on → the Owners by role (OWNER_EMAILS, else Owner 1 / Owner 2, else every active admin; never an Executive) */
+      const OW = require('./_lib/owners.js'); let users = [], staff = [], saved = null;
+      try { const k = await require('./portal.js')._core.kvRead(['users', OW.KEY]); users = arr(k.users); saved = k[OW.KEY] || null; } catch (e) {}
+      try { const r = await sb('gc_staff?select=email,name,role,active,admin_tier'); if (r && r.ok) staff = arr(await r.json()); } catch (e) {}
+      return OW.emailsNow(users, staff, saved).map(e => { const u = users.find(x => low(x && x.email) === low(e)) || {}; return { email: low(e), name: s(u.name), id: s(u.id) }; });
+    },
     center: async () => { const r = await kvReadGcKv(require('./_lib/mailcenter.js').SET_KEY); return require('./_lib/mailcenter.js').settings(r && r.ok ? r.v : null); },
     quiet: async e => !SQ.emergency({ subject }) && await SQ.isQuietFor(e, exports._now ? exports._now() : null),   /* 🌙 by the person's tier */
     hold: async e => { const h = await SQ.hold([e], { kind: 'mail', title: MT.tag(subject, [e], 'area:Bids'), subject: MT.tag(subject, [e], 'area:Bids'), html }); if (!h || !h.held) throw new Error('not held'); },
