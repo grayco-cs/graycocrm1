@@ -73,7 +73,8 @@ try {
   ok(!!(await waitFor(A, () => !!document.querySelector('#_gcJobPick.gc-fh .fh-top') && !!document.querySelector('#gc-fh-tabs[data-ra-bar]'), null, 60000)), 'the Field home opens on the iPhone');
   await waitFor(A, () => (window._crm && window._crm.schedule || []).length >= 2 && (window._crm.leads || []).length >= 1, null, 30000);
   await sleep(8000);   /* the start-up redraws and pulls settle */
-  const quiet = await A.ev(() => !!document.querySelector('#gc-fh-sync[data-quiet]'));
+  const quiet = await A.ev(() => !!document.querySelector('#gc-fh-sync[data-quiet]') || !!window._gcNoSavePill);   /* NOSAVEPILL: no pill at all */
+  const nsp = await A.ev(() => !!window._gcNoSavePill);
   console.log('  (build: ' + (quiet ? 'FIELDQUIET' : 'before FIELDQUIET') + ')');
   const h0 = await head(A);
   await shot(A, quiet ? 'after_header' : 'before_header');
@@ -103,29 +104,40 @@ try {
   ok(m1.headShifts === 0, 'no layout shift in the header (CLS of the whole page ' + m1.cls + ')', m1);
 
   console.log('2 · offline: one small ⚠, only past the limit');
-  await A.ev(() => { window.__gcFieldQuietMs = 8000; });
+  await A.ev(() => { window.__gcFieldQuietMs = 8000; window.__gcNoSaveMs = 8000; });   /* NOSAVEPILL: its notice's limit too */
+  const warnVis = () => A.ev(() => { const w = document.querySelector('#gc-nsp-warn:not([hidden])'); if (!w || !w.getClientRects().length) return null; const r = w.getBoundingClientRect(); return { text: w.textContent, w: Math.round(r.width), h: Math.round(r.height), pos: getComputedStyle(w).position }; });
   await A.ctx.setOffline(true); await A.ev(() => window.dispatchEvent(new Event('offline')));
   await startWatch(A);
   await sched(A, 'SCHnet', 'P1', 'Saved while the network was down');
   const pend = await waitFor(A, () => { const s = window._gcField.sync(); return s.k !== 'ok' ? s : null; }, null, 60000);
   ok(!!pend, 'offline is known', pend);
   const e1 = await head(A);
-  ok(e1.icon && e1.icon.vis === 'hidden', 'before the limit nothing shows', e1.icon);
-  const on = await waitFor(A, () => { const s = document.getElementById('gc-fh-sync'); return s && getComputedStyle(s).visibility === 'visible'; }, null, 60000);
+  if (nsp) ok(!e1.icon && !(await warnVis()), 'before the limit nothing shows (NOSAVEPILL: no pill in the header)', e1.icon);   /* NOSAVEPILL */
+  else ok(e1.icon && e1.icon.vis === 'hidden', 'before the limit nothing shows', e1.icon);
+  const on = nsp ? await waitFor(A, () => !!document.querySelector('#gc-nsp-warn:not([hidden])'), null, 60000)   /* NOSAVEPILL: the one red notice */
+    : await waitFor(A, () => { const s = document.getElementById('gc-fh-sync'); return s && getComputedStyle(s).visibility === 'visible'; }, null, 60000);
   const e2 = await head(A);
-  ok(!!on && e2.icon && e2.icon.text === '⚠' && e2.icon.w <= 24 && e2.icon.h <= 24, 'past the limit: one small ⚠ shows', e2.icon);
+  if (nsp) { const wv = await warnVis(); ok(!!on && wv && wv.text === '⚠ Not saved yet — will retry' && wv.pos === 'fixed' && wv.h <= 40, 'past the limit: one small fixed red "⚠ Not saved yet — will retry" (NOSAVEPILL)', wv); }   /* NOSAVEPILL */
+  else ok(!!on && e2.icon && e2.icon.text === '⚠' && e2.icon.w <= 24 && e2.icon.h <= 24, 'past the limit: one small ⚠ shows', e2.icon);
   ok(e2.w === h0.w && e2.h === h0.h && e2.kids === h0.kids, 'the ⚠ takes the same box (nothing in the header moves)', { h0, e2 });
   await shot(A, quiet ? 'after_header_stuck' : 'before_header_stuck');
+  if (nsp) {   /* NOSAVEPILL: no details card — a tap on the notice only tries again, no popup */
+    if (on && !process.env.NOTAP) await p.click('#gc-nsp-warn');
+    await sleep(1500);
+    ok(!A.dialogs.length && !(await A.ev(() => { const d = document.getElementById('gc-fq-info'); return !!d && d.getClientRects().length > 0; })), 'a tap opens no popup (NOSAVEPILL)');
+  } else {
   if (on && !process.env.NOTAP) await p.click('#gc-fh-sync');
   const info = await waitFor(A, () => { const d = document.getElementById('gc-fq-info'); return d && d.getClientRects().length ? d.innerText : ''; }, null, 5000);
   ok(/not sent|kept on this phone/i.test(info || '') && /trying/i.test(info || ''), 'a tap opens the details', info);
   const block = await A.ev(() => { const d = document.getElementById('gc-fq-info'); if (!d) return null; const r = d.getBoundingClientRect(); return { w: Math.round(r.width), h: Math.round(r.height), vw: innerWidth, vh: innerHeight }; });
   ok(!A.dialogs.length && block && block.w < block.vw && block.h < block.vh / 2, 'the details are a small card, not a blocking popup', block);
+  }
   await A.ctx.setOffline(false);
   await A.ev(() => window.dispatchEvent(new Event('online')));
   const back = await sentSoon(A, ['SCHnet']);
   ok(back, 'the network is back: sent (' + back + ' s)');
-  const off = await waitFor(A, () => { const s = document.getElementById('gc-fh-sync'); return s && getComputedStyle(s).visibility === 'hidden' && !document.getElementById('gc-fq-info'); }, null, 45000);
+  const off = nsp ? await waitFor(A, () => !document.querySelector('#gc-nsp-warn:not([hidden])'), null, 45000)   /* NOSAVEPILL */
+    : await waitFor(A, () => { const s = document.getElementById('gc-fh-sync'); return s && getComputedStyle(s).visibility === 'hidden' && !document.getElementById('gc-fq-info'); }, null, 45000);
   ok(!!off, 'the ⚠ (and its details) go away silently');
   const m2 = await stopWatch(A);
   const e3 = await head(A);

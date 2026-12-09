@@ -232,7 +232,7 @@ try {
       return { tt: Math.round(tt), bx, over, under: bx.filter(b => b.b > tt + 0.5).map(b => b.id) };
     });
     await shot(a, 'owner_notes');
-    ok(r.bx.length >= 3, 'notes: the toast, the amber note and the COI / W-9 pill are on screen', r.bx);
+    ok(r.bx.length >= 2, 'notes: the toast and the COI / W-9 pill are on screen (NOSAVEPILL: the amber note is never shown)', r.bx);   /* NOSAVEPILL */
     ok(!r.over.length, 'notes: none overlaps another', r.over);
     ok(!r.under.length, 'notes: all above the bottom bar', r);
     await a.ev(() => document.querySelectorAll('#gc-unsent-note,.gc-away-toast').forEach(e => e.remove()));

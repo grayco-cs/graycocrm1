@@ -56148,6 +56148,7 @@ sbWrite.onDone = function(key, value, ok, status){
        is not "the database did not answer" */
     try{ if(window._gcStaleGate && typeof window._gcStaleGate.stale === 'function' && window._gcStaleGate.stale()) keys = []; }catch(e){}
     try{ if(document.documentElement.classList.contains('_fieldmode')) keys = []; }catch(e){}   /* FIELDQUIET: in Field view the header's ⚠ says it (after 2 min), not this pill */
+    keys = [];   /* NOSAVEPILL: never drawn — the one red "⚠ Not saved yet — will retry" (patch NOSAVEPILL) says it */
     if(!keys.length){ if(el) el.remove(); return; }
     if(!el){ el = document.createElement('div'); el.id = 'gc-unsent-note'; el.setAttribute('role', 'status'); el.setAttribute('data-gcnav-ignore', '1');
       el.style.cssText = 'position:fixed;right:12px;bottom:calc(12px + env(safe-area-inset-bottom,0px));z-index:2147482000;background:#92400e;color:#fff;padding:5px 10px;border-radius:999px;font:600 12px Arial,sans-serif;box-shadow:0 2px 8px rgba(0,0,0,.2);max-width:260px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none;opacity:.9';   /* NOTEFIX (owner 11/19: "blocking buttons"): a small pill bottom-right, the full sentence in its title */   /* never in the way of a button under it (it retries by itself) */
@@ -57491,6 +57492,7 @@ async function initialSync(){
 
 // ── Sync status indicator ────────────────────────────────────────────────
 function showSyncStatus(msg, color){
+  return;   /* NOSAVEPILL: no sync flash */
   var el = document.getElementById('gc-sync-status');
   if(!el){
     el = document.createElement('div');
@@ -214558,7 +214560,7 @@ function render(force){
   render.__ffAt = Date.now();
   lastSig = sig;
   var k = rk(), dt = new Date().toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
-  var h = '<div class="fh-top"><div class="fh-brand"><img class="fh-logo" src="' + esc(fieldLogo(k)) + '" alt="GrayCo"><div style="min-width:0"><div class="fh-h">GrayCo</div><div class="fh-s">' + esc(myName()) + ' · ' + esc(ROLE_NAMES[k] || '') + ' · ' + esc(dt) + '</div></div></div><button type="button" id="gc-fh-sync" data-quiet="1" data-k="' + esc((FQ && FQ.k) || 'ok') + '"' + (FQ && FQ.stuck ? ' data-stuck="1"' : '') + ' aria-label="Saves not sent yet — details" title="Saves not sent yet — tap for details">⚠</button>' + (W._gcView && W._gcView.headBtn ? W._gcView.headBtn() : '') + '</div><div class="fh-wrap">' /* patch FIELDDESK */;
+  var h = '<div class="fh-top"><div class="fh-brand"><img class="fh-logo" src="' + esc(fieldLogo(k)) + '" alt="GrayCo"><div style="min-width:0"><div class="fh-h">GrayCo</div><div class="fh-s">' + esc(myName()) + ' · ' + esc(ROLE_NAMES[k] || '') + ' · ' + esc(dt) + '</div></div></div>' + /* NOSAVEPILL: no save / sync pill in the header */ '' + (W._gcView && W._gcView.headBtn ? W._gcView.headBtn() : '') + '</div><div class="fh-wrap">' /* patch FIELDDESK */;
   h += '<div class="fh-tiles">' + ((W._gcPostDoc && W._gcPostDoc.canPost()) ? ['postfiles'] : []).concat(m.L.tiles).map(function(t){ var x = TILES[t]; return x ? '<button type="button" class="fh-tile ' + x[2] + '" data-fa="tile" data-tile="' + t + '"><span class="e">' + x[0] + '</span>' + esc(x[1]) + '</button>' : ''; }).join('') + '</div>';
   m.L.sections.forEach(function(sec){
     if (sec === 'jobs') {
@@ -215671,6 +215673,7 @@ function show(txt, kind){
 }
 function tick(){
   try {
+    show('', ''); prevWaiting = 0; return;   /* NOSAVEPILL: saves are silent on every screen (the red ⚠ shows a real problem) */
     if (D.documentElement.classList.contains('_fieldmode')) { show('', ''); prevWaiting = 0; return; }   /* FIELDQUIET: Field saves silently (the header's ⚠ says when something is stuck) */
     var q = W._gcSyncQ; if (!q || typeof q.state !== 'function') return;
     var lf = W.__gcLiveFail;   /* patch SCHEDQUIET: the live push could not send a list: say so (it retries on its own) */
@@ -302684,6 +302687,92 @@ W._gcEstTypes = { TYPES: TYPES, ORDER: ORDER, TOOL: TOOL, keyOf: keyOf, cfg: cfg
   linesOf: linesOf, add: addToEstimate, roofCalc: roofCalc, roofFill: roofFill, state: CS, saveType: saveType, settingsCard: settingsCard, mitRates: mitRates,
   showAll: function(on){ SHOW_ALL = !!on; apply(); return SHOW_ALL; }, bids: BIDS, redraw: redrawOut };
 try { console.log('[GC] 📐 Estimate types: Commercial · Residential · Insurance · Roofing · New construction — own margins, tools, proposals (patch ESTTYPES) — _gcEstTypes.cfg(type)'); } catch (e) {}
+})();
+</script>
+<script id="gc-patch-NOSAVEPILL">
+/* __GC_PATCH_NOSAVEPILL__ */
+/* patch NOSAVEPILL (owner 12/9): no "✓ All sent" / "Saving…" pill, no "☁ Sent ✓" note — saves are silent on every screen.
+   One small fixed red "⚠ Not saved yet — will retry" only when a save failed or has waited more than 60 s; it clears by
+   itself once the save is through. The Field header's ❓ sits in a fixed place with a fixed size. */
+(function(){
+'use strict';
+var W = window, D = document; if (W._gcNoSavePill) return;
+var SI = W.__GC_NATIVE_SETINTERVAL__ || W.__GC_REAL_SETINTERVAL__ || W.setInterval;
+var arr = function(x){ return Array.isArray(x) ? x : []; };
+var TXT = '⚠ Not saved yet — will retry';
+(function css(){
+  var st = D.createElement('style'); st.id = 'gc-nsp-css';
+  st.textContent =
+    /* every save / sync status note, whichever patch made it */
+    '#gc-fh-sync,#gc-save-note,#gc-sync-status,#gc-unsent-note,#_jmNotSent,#gc-fq-info{display:none!important}' +
+    /* the Field header: the ❓ has its own fixed spot at the right end; the row keeps room for it */
+    '#_gcJobPick.gc-fh > .fh-top{padding-right:72px!important}' +
+    'html.gc-ra-field #_gcJobPick.gc-fh > .fh-top{padding-right:calc(max(14px,calc(50% - 380px)) + 58px)!important}' +
+    '#_gcJobPick.gc-fh > .fh-top > #gc-rpb-q{position:absolute!important;right:14px!important;left:auto!important;top:auto!important;bottom:12px!important;width:44px!important;height:34px!important;min-width:44px!important;max-width:44px!important;min-height:34px!important;max-height:34px!important;margin:0!important;padding:0!important;box-sizing:border-box;flex:none!important;transform:none!important;transition:none!important;animation:none!important}' +
+    'html.gc-ra-field #_gcJobPick.gc-fh > .fh-top > #gc-rpb-q{right:max(14px,calc(50% - 380px))!important}' +
+    '#_gcJobPick.gc-fh > .fh-top > .fh-desk{margin-left:auto}' +
+    /* the one notice: small, fixed, red, never moves; a tap only tries again (no popup) */
+    '#gc-nsp-warn{position:fixed;left:50%;bottom:calc(16px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:2147482500;background:#b91c1c;color:#fff;font:700 12.5px/1.2 Inter,-apple-system,system-ui,sans-serif;padding:6px 12px;border-radius:999px;white-space:nowrap;box-shadow:0 2px 8px rgba(0,0,0,.25);cursor:pointer;-webkit-tap-highlight-color:transparent;transition:none;animation:none}' +
+    'html._fieldmode #gc-nsp-warn{bottom:calc(150px + env(safe-area-inset-bottom,0px))}' +   /* the phone: above the Field's bottom bar */
+    '#gc-nsp-warn[hidden]{display:none!important}';
+  (D.head || D.documentElement).appendChild(st);
+})();
+var el = null, S = { since: 0, clean: 0, on: false, n: 0, why: [], calm: false };
+function box(){
+  if (el && el.isConnected) return el;
+  el = D.getElementById('gc-nsp-warn');
+  if (!el) { el = D.createElement('div'); el.id = 'gc-nsp-warn'; el.setAttribute('role', 'status'); el.setAttribute('data-gcnav-ignore', '1'); el.hidden = true; el.textContent = TXT;
+    el.addEventListener('click', function(ev){ ev.preventDefault(); ev.stopPropagation(); retry(); }); }
+  if (D.body && el.parentNode !== D.body) D.body.appendChild(el);
+  return el;
+}
+/* what is not in the office database yet: failed uploads, the save queue, uploads still on their way, drying readings,
+   the Site Book, a live push that failed, saves the database refused */
+function pending(){
+  var n = 0, why = [], add = function(k, c){ if (c > 0) { n += c; why.push(k + (c > 1 ? ' ×' + c : '')); } };
+  try { if (W._gcStaleGate && typeof W._gcStaleGate.stale === 'function' && W._gcStaleGate.stale()) { S.why = ['stale copy']; return 0; } } catch (e) {}   /* the stale bar says it */
+  try { if (typeof W._gcUnsent === 'function') add('failed: ' + arr(W._gcUnsent()).map(function(x){ return x && x.key; }).join(','), arr(W._gcUnsent()).length); } catch (e) {}
+  try { if (W._gcSyncQ && typeof W._gcSyncQ.waiting === 'function') add('queue: ' + arr(W._gcSyncQ.waiting()).map(function(x){ return x && x.key; }).join(','), arr(W._gcSyncQ.waiting()).length); } catch (e) {}
+  try { if (typeof W._gcSending === 'function') add('sending: ' + arr(W._gcSending()).map(function(x){ return x && x.key; }).join(','), arr(W._gcSending()).length); } catch (e) {}
+  try { var cs = W._gcClaims && W._gcClaims.status && W._gcClaims.status(); if (cs && cs.dirty && (cs.dirty.claims || cs.dirty.outbox)) add('drying readings', 1); } catch (e) {}
+  try { if (W._gcRP && W._gcRP.site && W._gcRP.site().state().dirty) add('site book', 1); } catch (e) {}
+  try { var lf = W.__gcLiveFail; if (lf && Date.now() - lf.at < 60000) add('live push failed', 1); } catch (e) {}
+  try { if (W._gcSaveKeep && typeof W._gcSaveKeep.list === 'function') add('refused', arr(W._gcSaveKeep.list()).filter(function(x){ return x && x.refused && !x.sent; }).length); } catch (e) {}
+  /* no connection (or requests hang): a list saved on this device that has not been sent yet */
+  try { if (navigator.onLine === false || (W.__gcNet && typeof W.__gcNet.stuck === 'function' && W.__gcNet.stuck())) { var dbg = typeof W._gcSyncDebug === 'function' ? W._gcSyncDebug() : null; if (dbg && Array.isArray(dbg.written) && dbg.written.length) add('offline: ' + dbg.written.join(','), 1); } } catch (e) {}
+  S.why = why;
+  return n;
+}
+/* a tap on the notice: one more try of everything waiting, silently */
+function retry(){
+  try { if (W._gcSaveKeep && typeof W._gcSaveKeep.retry === 'function') W._gcSaveKeep.retry(); } catch (e) {}
+  try { if (typeof W._gcPushAll === 'function') W._gcPushAll(); } catch (e) {}
+  try { if (W._gcSyncQ && typeof W._gcSyncQ.flush === 'function') W._gcSyncQ.flush(); } catch (e) {}
+  try { if (W._gcClaims && typeof W._gcClaims.flush === 'function') W._gcClaims.flush(); } catch (e) {}
+}
+var BOOT = Date.now(), SK = 'gc_nsp_since';
+function limit(){ var v = +W.__gcNoSaveMs; return v > 0 ? v : 60000; }
+/* when the waiting began survives a reload (a save stuck before the reload is still stuck after it) */
+function kept(){ try { var v = +localStorage.getItem(SK); return v > 0 && v <= Date.now() && Date.now() - v < 3600000 ? v : 0; } catch (e) { return 0; } }
+function keep(v){ try { if (v) localStorage.setItem(SK, String(v)); else localStorage.removeItem(SK); } catch (e) {} }
+function check(){
+  var now = Date.now(), n = pending(); S.n = n;
+  if (n > 0) { if (!S.since) { S.since = (!S.calm && kept()) || now; keep(S.since); } S.clean = 0; if (!S.on && now - S.since > limit() && now - BOOT > 10000) S.on = true; }
+  else {
+    S.since = 0; if (!S.clean) S.clean = now;
+    if (now - S.clean >= 3000 && now - BOOT >= 8000) { S.calm = true; keep(0); }   /* calm since this load (its first seconds: the save queue may not be read back yet) */
+    if (S.on && now - S.clean >= 2000) S.on = false;   /* clear once the save is through (2 s calm: no flicker between tries) */
+  }
+  var b = S.on || (el && !el.hidden) ? box() : el;
+  if (b && b.hidden === S.on) b.hidden = !S.on;
+  return state();
+}
+function state(){ return { on: S.on, waiting: S.n, calm: S.calm, what: S.why.slice(), since: S.since ? new Date(S.since).toISOString() : '', limit: limit(), text: S.on ? TXT : '' }; }
+SI.call(W, function(){ try { check(); } catch (e) {} }, 1000);
+try { W.addEventListener('online', function(){ try { check(); } catch (e) {} }); } catch (e) {}
+try { W.addEventListener('pagehide', function(){ try { if (!pending()) keep(0); } catch (e) {} }); } catch (e) {}   /* nothing waiting when the page goes: nothing to carry over */
+W._gcNoSavePill = { check: check, state: state, retry: retry, text: TXT };
+try { console.log('[GC] Saves are silent; one red notice only when a save is stuck over 60 s (patch NOSAVEPILL): _gcNoSavePill.state()'); } catch (e) {}
 })();
 </script>
 <script id="gc-patch-phonenodesk">
