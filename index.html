@@ -50821,11 +50821,11 @@ window.gcAddCO = {
     if(!th) return;
     if(absAmt>2500){
       th.style.background='#fef2f2'; th.style.color='#991b1b';
-      th.innerHTML='Over $2,500: requires <b>owner approval</b> (Owner 1 or Owner 2) AND signatures from <b>PM and customer</b> below.';
+      th.innerHTML='Over $2,500: approved by <b>the job\'s PM</b> (the office when the job has no PM) — signatures from <b>PM and customer</b> below.';   /* patch OWNRULES (owner 12/9) */
       if(sw) sw.style.display='block';
     } else if(absAmt>0){
       th.style.background='#f0fdf4'; th.style.color='#166534';
-      th.innerHTML='Under $2,500: <b>no owner approval required</b> (Owner 1/Owner 2 may still approve). No signatures needed.';
+      th.innerHTML='Under $2,500: approved by <b>the job\'s PM</b> (the office when the job has no PM). No signatures needed.';   /* patch OWNRULES (owner 12/9) */
       if(sw) sw.style.display='none';
     } else {
       th.style.background='#eff6ff'; th.style.color='#1e40af';
@@ -50866,7 +50866,7 @@ window.gcAddCO = {
       reason: reason,
       notes: notes,
       status: status,
-      requiresOwnerApproval: Math.abs(amt)>2500,
+      requiresOwnerApproval: false, approvedBy: _ctx.pm ? 'pm' : 'office',   /* patch OWNRULES (owner 12/9): the job's PM approves, the office when there is no PM */
       ownerApproved: false,
       docLink: window._gcCODocLink||'',
       docName: window._gcCODocName||'',
@@ -58911,7 +58911,7 @@ console.log("[GC] Business Brain components loaded:", !!window.GrayCoBrain, !!wi
   'use strict';
   // Approval queues that are OWNER-ONLY (Owner 1/Owner 2 decide): invoices, change orders, proposals.
   // Expense/sub/PM approvals are NOT owner-only — the assigned PM or any admin (incl. office) handles them.
-  var OWNER_ONLY_KEYS = ['gc_invoice_approvals','gc_co_approvals','gc_changeorder_approvals','gc_outbound_approvals'];
+  var OWNER_ONLY_KEYS = ['gc_invoice_approvals','gc_outbound_approvals'];   /* patch OWNRULES (owner 12/9): change orders are the PM's / the office's, not owner-only */
   // NOTE: Contract signing is NOT owner-only. PMs can get their own jobs' contracts
   // signed themselves — owners may sign too, but it isn't required.
 
@@ -60007,8 +60007,7 @@ console.log("[GC] Business Brain components loaded:", !!window.GrayCoBrain, !!wi
   // Queues that (can) require an owner. Label each for display.
   var QUEUES=[
     {key:'gc_invoice_approvals', label:'Invoice', icon:'🧾'},
-    {key:'gc_co_approvals', label:'Change Order', icon:'±'},
-    {key:'gc_changeorder_approvals', label:'Change Order', icon:'±'},
+    /* patch OWNRULES (owner 12/9): change orders are not an Owner's queue (the job's PM / the office) */
     {key:'gc_outbound_approvals', label:'Outbound message', icon:'✉️'},
     {key:'gc_expense_approvals', label:'Expense', icon:'💵'},
     {key:'gc_sub_approvals', label:'Sub invoice', icon:'👷'},
@@ -136748,7 +136747,7 @@ function officeTakes(x){ return !!(x && officeMe() && officeKind(x)); }
 window._gcApOfficeKind = officeKind; window._gcApAdminOnlyKind = adminOnlyKind; window._gcApOfficeTakes = officeTakes;
 function waitingOnMe(x){
   if(x.status !== 'waiting') return false;
-  if(isAdmin()) return x.step === 'admin' || pmIsMe(x);
+  if(isAdmin()) return (x.step === 'admin' && !(window._gcOwnRulesCore && window._gcOwnRulesCore.isCoKind(x))) || pmIsMe(x);   /* patch OWNRULES (owner 12/9): a change order is the PM's / the office's — an Owner's only as that job's PM */
   return (x.step === 'pm' && pmIsMe(x)) || officeTakes(x);   /* patch APOFFICE2: the office's PM-step items are optional — behind "👷 PM approvals", not in her list */   /* patch APOFFICE4: except her own kinds — hers at once, any step */
 }
 function canAct(x){ return x.status === 'waiting' && (isAdmin() || officeTakes(x) || (x.step === 'pm' && (pmIsMe(x) || (officeMe() && !adminOnlyKind(x))))); }   /* patch APOFFICE4 */
@@ -152728,7 +152727,7 @@ function srcWaiting(out){
   var mine = {}; arr(c.mine).forEach(function(x){ mine[x.id] = 1; });
   arr(c.all).forEach(function(x){
     if (!x || mine[x.id] || /sent|reject|declin|cancel|done|fail|expired|skip/i.test(s(x.status))) return;
-    var who = x.step === 'pm' ? s(x.pm) : 'Owner 1 or Owner 2';
+    var who = x.step === 'pm' ? s(x.pm) : x.step === 'office' ? 'the office' : 'Owner 1 or Owner 2';   /* patch OWNRULES (owner 12/9) */
     out.push(item({ key: 'wait:appr:' + x.id, src: 'wait', thing: 'wait|' + x.id, cat: 'appr', waiting: true, title: (x.title || ((s(x.kind).replace(/_/g, ' ') || 'Approval') + ' — ' + s(x.jobName || x.jobId))),
       sub: 'Waiting on ' + who, pid: s(x.jobId), who: x.step === 'pm' && x.pm ? [x.pm] : [], vis: 'company', waitWho: [who], prio: 'low',
       act: { l: 'Open', f: function(){ call('_gcOpenApprovals'); } } }));
@@ -174009,7 +174008,7 @@ function reqPill(x){
   if (x.status === 'declined') return pill('Not signed', '#991b1b', '#FDE2E2');
   if (x.status === 'void') return pill('Taken back', '#475569', '#E2E8F0');
   var e = x.email;
-  if (e && (e.status === 'waiting' || e.status === 'sending')) return pill('E-mail waiting on ✅ Approvals (' + (e.step === 'admin' ? 'admin' : 'PM') + ')', '#92400e', '#FEF3C7');
+  if (e && (e.status === 'waiting' || e.status === 'sending')) return pill('E-mail waiting on ✅ Approvals (' + (e.step === 'admin' ? 'admin' : e.step === 'office' ? 'the office' : 'PM') /* patch OWNRULES */ + ')', '#92400e', '#FEF3C7');
   if (e && e.status === 'rejected') return pill('E-mail not approved' + (x.inPortal ? ' — in the portal' : ''), '#991b1b', '#FDE2E2');
   return pill(x.inPortal ? 'In the portal — waiting for the customer' : 'Waiting', '#1e3a8a', '#DBEAFE');
 }
@@ -177170,13 +177169,15 @@ function rowQueue(x, mine, now){
   var step = x.status === 'scheduled' ? 'scheduled' : x.status === 'sending' ? 'sending' : x.step === 'pm' ? 'pm' : esc8 ? 'office' : 'admin';   /* patch CUSTQUIET */
   var waits = step === 'scheduled' ? '⏰ Scheduled 7:00 AM' /* patch CUSTQUIET */ : step === 'sending' ? 'Sending now…' : step === 'pm' ? 'PM ' + (s(x.pm) ? s(x.pm) + ' ' : '') + 'or the office' :   /* patch APOFFICE */ step === 'office' ? 'Office — escalated (Owner 1 / Owner 2 did not answer in 24 h)' : 'Owner 1 or Owner 2';
   if (step === 'admin' && ap4Kind(x)) waits = 'Owner 1, Owner 2 or the office';   /* patch APOFFICE4 */
+  var orOff = x.step === 'office' && x.status === 'waiting';   /* patch OWNRULES (owner 12/9): a change order on a job with no PM — the office approves */
+  if (orOff) { step = 'office'; waits = 'the office (no PM on this job)'; }
   if (step === 'pm' && x.sentToPm && s(x.pm)) waits = 'PM ' + s(x.pm) + ' — or the office / Owner 1 / Owner 2';   /* patch APPRPM: sent to a PM from here */
   var clock = step === 'admin' && !ap4Kind(x) ? (function(){ var left = ESC_MS - (now - (Date.parse(x.adminSince || '') || since)); return left > 0 ? 'goes to the office in ' + dur(left) : 'goes to the office now'; })() : '';
   var chain = arr(x.approvals).map(function(a){ return '✓ ' + (a.role === 'pm' || a.step === 'pm' ? 'PM ' : a.role === 'office' ? 'Office ' : '') + s(a.by); }).join(' → ');
   var steps = arr(x.steps), lastStep = steps.indexOf(x.step) >= steps.length - 1 || ap4Takes(x);   /* patch APOFFICE4: her approval is final */
   return { key: 'ap2:' + x.id, id: s(x.id), src: 'queue', kind: s(x.kind), kindL: kindLabel(x.kind), icon: ICON[x.kind] || (x.channel === 'sms' ? '💬' : '✉️'),
     title: s(x.title) || (kindLabel(x.kind) + (x.to ? ' to ' + s(x.to) : '')), pid: s(x.jobId || x.pid), job: jobLine(p, x.jobName), pm: s(x.pm) || s(p && p.pm),
-    step: step, waits: waits, since: since, clock: clock, amount: amt, mine: mine, escalated: step === 'office', chain: chain,
+    step: step, waits: waits, since: since, clock: clock, amount: amt, mine: mine, escalated: step === 'office' && !orOff, chain: chain,
     approve: x.status === 'waiting' && (mine || realAdmin() || ap4Takes(x) || (x.step === 'pm' && isOfficePerson() && !ap4AdminOnly(x))) ? { l: x.kind === 'portal_publish' ? '✅ Approve — put in portal' : (realAdmin() || lastStep) ? '✅ Approve & send' : '✅ Approve → Owner 1 / Owner 2', mode: (x.kind === 'portal_publish' || realAdmin() || lastStep) ? 'confirm' : 'defer', what: x.kind === 'portal_publish' ? 'This puts it in the customer’s portal.' : (realAdmin() || lastStep) ? 'This sends it to ' + (s(x.to) || 'the customer') + '.' : '', f: function(){ return approveQueue(x.id); } } : null,
     open: { l: 'Open / Edit', f: function(){ if (!call('_gcAp2Preview', x.id)) call('_gcOpenApprovals'); } }, edit: editForQueue(x, invId, inv),
     doc: invId ? { l: '🧾 Invoice PDF', f: function(){ call('_gcViewInvoicePDF', invId, s(x.jobId || x.pid)); } } : { l: x.channel === 'sms' ? '💬 The text' : '✉️ The e-mail', f: function(){ if (!call('_gcAp2Preview', x.id)) call('_gcOpenApprovals'); } } };
@@ -183801,6 +183802,485 @@ if (D.readyState === 'loading') D.addEventListener('DOMContentLoaded', start); e
 try { console.log('[GC] Customer + subcontractor profiles (patch DEPTH1): _gcCustomer360(name), _gcSub360(name)'); } catch (e) {}
 })();
 </script>
+<script id="gc-patch-ownrules-core">
+/* netlify/functions/_lib/ownrules.js — patch OWNRULES (the owner's decisions of 12/9). "Owner" = Owner 1 / Owner 2 (owners.js);
+   "office" = the office role. Gated by role, never by a name. The same file runs on the server (require) and on the CRM page
+   (tools/patch_OWNRULES.py inlines it as window._gcOwnRulesCore).
+
+   1. CHANGE ORDERS are approved by the job's PM. They never go to an Owner unless the Owner is the PM on that job.
+        stepsFor(kind, pm): a change-order kind → ['pm'] (the PM's approval is final), no PM → ['office'] (the office approves).
+        isCoKind(kind): sign_change_order (the portal signature request), gcp_co_contract / gcp_co_nudge (a GC change order),
+        sign_co_nudge, co, change_order.
+   2. OFFICE ASSIGNS A LEAD without an Owner's approval; the Owners get a nudge IN THE CRM ONLY (no text, no e-mail):
+        assignNudgeTask(o) → ONE gc_office_tasks record per lead + assignee (kind "given", the NUDGE format, fyi: the in-app card
+        "Office assigned <lead> to <name> (<title>)"; the CRM marks it done once the Owner has seen it).
+        assignNudge(core, o) → the server side of the same (core = require('./portal.js')._core: crmData + kvListUpdate).
+   3. MARGIN ALERTS: insurance jobs under 30 %, every other job under 20 %; a job's own "expected margin %" (expectedMargin on the job)
+        replaces that line when it is set. threshold(job, ins) · marginOf({ revenue, costs, projMargin }) (the CRM's own numbers; no
+        contract or no costs → null, skipped) · decide(prev, margin, line) (alert once; again only after a further 5-point drop, or
+        after it recovered and dropped again).
+   4. THE FRIDAY UPDATE reads fridayLines(gc_office_tasks, sinceIso): the "Office assigned …" lines of the week and the jobs whose
+        margin alert is open ("Needs an Owner").
+*/
+(function(root){
+'use strict';
+function s(v){ return v == null ? '' : String(v).trim(); }
+function low(v){ return s(v).toLowerCase(); }
+function num(v){ if (typeof v === 'number') return isFinite(v) ? v : NaN; var t = s(v).replace(/[$,%\s]/g, ''); if (!t) return NaN; var n = parseFloat(t); return isFinite(n) ? n : NaN; }
+function r1(v){ return Math.round(v * 10) / 10; }
+function arr(v){ if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { return []; } } return Array.isArray(v) ? v.filter(function(x){ return x && typeof x === 'object'; }) : []; }
+
+/* ── 1. change orders ── */
+var CO_RE = /(^|_)(change_?order|co)(_|$)/;
+function isCoKind(x){ var k = low(x && typeof x === 'object' ? x.kind : x); return !!k && CO_RE.test(k); }
+/* pm: the job's PM ({ name, email } or a name) — an Owner who is the PM keeps the PM step (it is his job) */
+function coSteps(pm){ var has = pm && typeof pm === 'object' ? !!(s(pm.name) || s(pm.email)) : !!s(pm); return has ? ['pm'] : ['office']; }
+
+/* ── 3. margins ── */
+var LINE_INS = 30, LINE_STD = 20, REALERT = 5;
+/* the line a job is held to: its own expected margin when set (0 < x < 100), else insurance 30 % / everything else 20 % */
+function threshold(job, isIns){
+  var e = num(job && job.expectedMargin);
+  if (isFinite(e) && e > 0 && e < 100) return { pct: r1(e), why: 'expected', label: 'its expected ' + r1(e) + '%' };
+  return isIns ? { pct: LINE_INS, why: 'insurance', label: 'the ' + LINE_INS + '% insurance line' } : { pct: LINE_STD, why: 'standard', label: 'the ' + LINE_STD + '% line' };
+}
+/* o: { revenue (contract + approved COs), costs (the job's costs so far), projMargin (job costing's projected margin, optional) }
+   → { pct (the lower of actual / projected), actual, projected, which } | null (no contract or no costs: skipped) */
+function marginOf(o){
+  o = o || {};
+  var rev = num(o.revenue), cost = num(o.costs);
+  if (!(rev > 0) || !(cost > 0)) return null;
+  var actual = r1((rev - cost) / rev * 100), pj = num(o.projMargin), out = { actual: actual, projected: isFinite(pj) ? r1(pj) : null, pct: actual, which: 'actual' };
+  if (isFinite(pj) && pj < actual) { out.pct = r1(pj); out.which = 'projected'; }
+  return out;
+}
+/* prev: the job's alert record ({ alertPct, recovered }) or null; m: marginOf(); line: threshold().pct
+   → 'skip' | 'none' | 'alert' (first, or after it recovered) | 'realert' (a further 5-point drop) | 'recover' */
+function decide(prev, m, line){
+  if (!m) return 'skip';
+  var pct = num(m.pct), L = num(line); if (!isFinite(pct) || !isFinite(L)) return 'skip';
+  var live = !!prev && prev.recovered !== true;
+  if (pct >= L) return live ? 'recover' : 'none';
+  if (!live) return 'alert';
+  var at = num(prev.alertPct);
+  return isFinite(at) && pct <= at - REALERT ? 'realert' : 'none';
+}
+function marginLabel(jobName, m, t){
+  return ('Margin alert: ' + (s(jobName) || 'Job') + ' — ' + m.pct + '% ' + (m.which === 'projected' ? 'projected' : 'actual') + ', under ' + t.label).slice(0, 220);
+}
+
+/* ── 2. the Owners' nudge when the office assigns a lead ── */
+function hash(t){ var h = 5381; t = s(t); for (var i = 0; i < t.length; i++) h = ((h << 5) + h + t.charCodeAt(i)) >>> 0; return h.toString(36); }
+function leadName(l){ return s(l && (l.name || l.title || l.company || l.client || l.address)) || 'a lead'; }
+function nudgeId(lead, to){ return 'ASGNUDGE_' + s(lead && lead.id || lead).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 60) + '_' + hash(low(to)); }
+/* o: { lead, to (the assignee's name), toTitle (their title / role), by (who assigned), owners: [e-mail], at } */
+function assignNudgeTask(o){
+  o = o || {};
+  var lead = o.lead || {}, at = s(o.at) || new Date().toISOString(), to = s(o.to), title = s(o.toTitle), who = to ? (title ? to + ' (' + title + ')' : to) : (title || 'someone');
+  return { id: nudgeId(lead, to || title), kind: 'given', fyi: true, asgNudge: true, label: ('Office assigned ' + leadName(lead) + ' to ' + who).slice(0, 220),
+    givenNote: 'for your information — the office assigned it; nothing to approve', note: '', addedBy: s(o.by) || 'the office', addedByEmail: '', addedAt: at, updatedAt: at,
+    done: false, assignees: arr2(o.owners).slice(0, 6), assignee: 'the Owners', personal: false, shared: false, self: false, prio: 'low', due: at.slice(0, 10),
+    leadId: s(lead.id), linkLead: s(lead.id), linkName: leadName(lead), asgTo: to, asgTitle: title, asgBy: s(o.by) };
+}
+function arr2(v){ return (Array.isArray(v) ? v : []).map(low).filter(Boolean).filter(function(x, i, a){ return a.indexOf(x) === i; }); }
+function isExec(u){ return low(u && u.adminTier) === 'executive' || low(u && u.tier) === 'executive'; }
+/* Owners by role: role Admin / owner or pay type owner — never an Executive, never the shared office account */
+function ownerEmails(users){
+  return arr(users).filter(function(u){ return u.active !== false && !u.departed && !isExec(u) && !/^office@/.test(low(u.email)) && (/^(admin|owner)$/.test(low(u.role)) || low(u.payType) === 'owner') && /@/.test(s(u.email)); })
+    .map(function(u){ return low(u.email); }).filter(function(x, i, a){ return a.indexOf(x) === i; });
+}
+/* the server side: core = require('./portal.js')._core. Adds the record once (never twice for the same lead + assignee). */
+async function assignNudge(core, o){
+  o = o || {};
+  var d = {}; try { d = await core.crmData(false); } catch (e) { d = {}; }
+  var users = arr(d.users), u = users.filter(function(x){ return low(x.name) === low(o.to) || (s(o.toEmail) && low(x.email) === low(o.toEmail)); })[0] || null;
+  var rec = assignNudgeTask({ lead: o.lead, to: s(o.to) || s(u && u.name), toTitle: s(o.toTitle) || s(u && (u.title || u.jobTitle || u.role)), by: o.by, owners: o.owners || ownerEmails(users), at: o.at });
+  if (!rec.assignees.length) return { ok: false, error: 'no Owner on the staff list' };
+  var has = function(l){ return l.some(function(t){ return t && s(t.id) === rec.id; }); };
+  var r = await core.kvListUpdate('gc_office_tasks', function(l){ return has(l) ? null : { list: l.concat([rec]), check: has }; });
+  return { ok: !!(r && r.ok !== false), id: rec.id, rec: rec };
+}
+
+/* ── 4. the Friday update ── */
+function fridayLines(tasks, sinceIso){
+  var since = s(sinceIso), L = arr(tasks).filter(function(t){ return !t.deleted; });
+  var assigned = L.filter(function(t){ return t.asgNudge && (!since || s(t.addedAt) >= since); }).sort(function(a, b){ return s(a.addedAt).localeCompare(s(b.addedAt)); })
+    .map(function(t){ return { id: s(t.id), leadId: s(t.leadId), text: s(t.label), at: s(t.addedAt) }; });
+  var needsOwner = L.filter(function(t){ return t.ownMargin && !t.done; }).sort(function(a, b){ return (num(a.alertPct) || 0) - (num(b.alertPct) || 0); })
+    .map(function(t){ return { id: s(t.id), pid: s(t.pid), text: s(t.label), pct: num(t.alertPct), line: num(t.linePct) }; });
+  return { assigned: assigned, needsOwner: needsOwner };
+}
+
+var API = { v: 1, isCoKind: isCoKind, coSteps: coSteps, threshold: threshold, marginOf: marginOf, decide: decide, marginLabel: marginLabel, LINE_INS: LINE_INS, LINE_STD: LINE_STD, REALERT: REALERT,
+  assignNudgeTask: assignNudgeTask, nudgeId: nudgeId, ownerEmails: ownerEmails, assignNudge: assignNudge, fridayLines: fridayLines };
+if (typeof module !== 'undefined' && module.exports) module.exports = API;
+else if (root) root._gcOwnRulesCore = API;
+})(typeof window !== 'undefined' ? window : this);
+</script>
+<script id="gc-patch-ownrules">
+/*__GC_PATCH_OWNRULES__ (the owner's decisions of 12/9). "Owner" = Owner 1 / Owner 2 (by role: Admin / owner, never an Executive); "office" =
+  the office role. Gated by role, never by a name. In the CRM only: no text, no e-mail, no popup. The rules: window._gcOwnRulesCore
+  (netlify/functions/_lib/ownrules.js, inlined above).
+  1. Change orders: the job's PM approves (final); no PM → the office (the server: portal.js stepsFor). Here: an Owner's "waiting on me"
+     never holds a change order unless he is that job's PM; a change order with no PM reads "Waiting on: the office (no PM on this job)".
+  2. The office assigns a lead (no Owner approval) → the Owners get ONE small in-app notice "Office assigned <lead> to <name> (<title>)"
+     (gc_office_tasks, NUDGE's "given" format, fyi: done by itself once seen) — and a line in the Friday update (friday()).
+     Every assign path fires gc-lead-assigned; another path calls window._gcAssignNudge(lead, by, to) itself.
+  3. Margin alerts: insurance under 30 %, every other job under 20 %, or under the job's own "expected margin %" when set (desktop job
+     page, money tiles → the card under them; Owners, the office and the job's PM may set it). The CRM's own numbers: the job page's
+     money (_gcFpMoney.of: contract + approved COs vs costs) and job costing's projected margin (_gcDP2) — the lower one; no contract or
+     no costs → skipped. ONE To-Do per job ("Margin alert: …") for the job's PM (not an Owner) and the office; checked when the numbers
+     change and once a day (the computers that see the books); again only after a further 5-point drop, or after it recovered and
+     dropped again. Owners: a badge on the job and the job in the Friday update's "Needs an Owner" (needsOwner()).
+  4. "Costs to confirm" on a PM's own job: the charges the office matched to it (Match & approve) or the CRM filed to it, and the open
+     Match & approve questions that point at it. ✓ Right job · Not mine (+ a note → a To-Do for the office). gc_kv gc_cost_confirm.
+  API: window._gcOwnRules = { sweep, checkJob, marginNow, line, setExpected, costs, confirm, nudge, friday, needsOwner, state } */
+(function(W, D){
+'use strict';
+if (W.__GC_PATCH_OWNRULES__) return; W.__GC_PATCH_OWNRULES__ = true;
+var R = W._gcOwnRulesCore; if (!R || !D) return;
+var OT = 'gc_office_tasks', CK = 'gc_cost_confirm', DAYK = 'gc_ownrules_day';
+var ST = function(f, ms){ return (W.__GC_NATIVE_SETTIMEOUT__ || W.setTimeout).call(W, f, ms || 0); };
+var SI = function(f, ms){ return (W.__GC_NATIVE_SETINTERVAL__ || W.__GC_RAW_SETINTERVAL__ || W.setInterval).call(W, f, ms); };
+function s(v){ return v == null ? '' : String(v).trim(); }
+function low(v){ return s(v).toLowerCase(); }
+function num(v){ if (typeof v === 'number') return isFinite(v) ? v : 0; var n = parseFloat(s(v).replace(/[$,%\s]/g, '')); return isFinite(n) ? n : 0; }
+function arr(v){ if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { return []; } } return Array.isArray(v) ? v.filter(function(x){ return x && typeof x === 'object'; }) : []; }
+function obj(v){ return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; }
+function esc(v){ return s(v).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function usd(n){ var v = Math.round(num(n)); return (v < 0 ? '-$' : '$') + Math.abs(v).toLocaleString('en-US'); }
+function nowIso(){ return new Date().toISOString(); }
+function today(){ var d = new Date(); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
+function day(v){ var m = /(\d{4}-\d\d-\d\d)/.exec(s(v)); return m ? m[1] : ''; }
+function lsGet(k){ try { return W.localStorage.getItem(k); } catch (e) { return null; } }
+function lsSet(k, v){ try { W.localStorage.setItem(k, v); } catch (e) {} }
+function warn(e){ try { console.warn('[GC OWNRULES]', e && e.message || e); } catch (x) {} }
+function vas(){ try { return !!(W._gcVAS && W._gcVAS.active && W._gcVAS.active()); } catch (e) { return false; } }
+function authEmail(){ try { var A = W.__GC_AUTH__, e = A && A.email && A.email(); return low(e); } catch (e) { return ''; } }
+function crm(){ return W._crm || {}; }
+function users(){ return arr(crm().users); }
+function projects(){ return arr(crm().projects).filter(function(p){ return !p.deleted; }); }
+function proj(pid){ pid = s(pid); return projects().filter(function(p){ return s(p.id) === pid; })[0] || null; }
+function jobName(p){ return s(p && (p.name || p.address || p.client)) || 'Job'; }
+function invoices(){ var a = arr(crm().invs); return a.length ? a : arr(crm().invoices); }
+function live(u){ return !!u && u.active !== false && !u.departed && !/disabled|inactive|terminated/i.test(s(u.status)); }
+function userOf(n){ n = low(n); if (!n) return null; return users().filter(function(u){ return low(u.email) === n || low(u.name) === n; })[0] || null; }
+function SU(){ return W._gcSetupTo || null; }
+function isExec(u){ try { return low(u && u.adminTier) === 'executive' || !!(W._gcIsExecEmail && W._gcIsExecEmail(u && u.email)); } catch (e) { return false; } }
+function isOwnerU(u){
+  var x = SU(); if (x && x.isOwnerUser) return !!x.isOwnerUser(u);
+  if (!u || isExec(u) || /^office@/.test(low(u.email))) return false;
+  return /^(admin|owner)$/.test(low(u.role)) || low(u.payType) === 'owner';
+}
+function meUser(){ try { if (typeof W._gcMeUser === 'function') { var u = W._gcMeUser(); if (u && (u.name || u.email)) return u; } } catch (e) {} return userOf(authEmail()); }
+function myName(){ var u = meUser(); return s(u && u.name) || authEmail().split('@')[0]; }
+function iAmOwner(){ var x = SU(); if (x && x.iAmOwner) return !!x.iAmOwner(); var u = meUser(); return !!u && isOwnerU(u); }
+function iAmAdmin(){ try { return !!(W.__GC_AUTH__ && W.__GC_AUTH__.isAdmin && W.__GC_AUTH__.isAdmin()); } catch (e) { return false; } }
+function officeRole(u){ if (!u || isOwnerU(u)) return false; var r = low(u.role), t = low(u.title || u.jobTitle); return /^office/.test(r) || /office manager/.test(t) || /^office@/.test(low(u.email)); }
+function iAmOffice(){
+  if (iAmOwner() || iAmAdmin()) return false;
+  try { if (typeof W._gcIsOfficeFull === 'function' && W._gcIsOfficeFull()) return true; } catch (e) {}
+  return authEmail() === 'office@grayco-cs.com' || officeRole(meUser());
+}
+function seesBooks(){ try { return typeof W._gcCanSeeMoney === 'function' && !!W._gcCanSeeMoney(); } catch (e) { return false; } }
+function samePerson(a, b){ a = low(a); b = low(b); return !!a && !!b && a === b; }
+function pmOfJob(p){ return s(p && (p.pm || p.projectManager)); }
+function iAmPmOf(p){ var u = meUser() || {}, pm = pmOfJob(p); return !!pm && (samePerson(pm, u.name) || samePerson(pm, u.email) || samePerson(p.pmEmail, authEmail())); }
+function office(){ var x = SU(); if (x && x.office) return x.office(); return { to: 'office', keys: ['office@grayco-cs.com'], name: 'the office' }; }
+function ownerKeys(){ return R.ownerEmails(users().filter(function(u){ return isOwnerU(u) && live(u); })); }
+function insJob(p){ try { if (typeof W._gcIsInsuranceJob === 'function') return !!W._gcIsInsuranceJob(p); } catch (e) {} return p && (p.isInsurance === true || !!s(p.claimNumber)); }
+
+/* ── gc_office_tasks (patch NUDGE's "given" format, as patch SETUPTO writes it) ── */
+function list(){ return arr(lsGet(OT) || '[]'); }
+function save(l){
+  if (vas()) return false;   /* "View as" is a preview: nothing is written */
+  try { W.localStorage.setItem(OT, JSON.stringify(l)); } catch (e) { return false; }
+  try { if (W._gcApplySync) W._gcApplySync(OT, l); } catch (e) {}
+  try { if (typeof W._gcOfficeTasksPush === 'function') W._gcOfficeTasksPush(); else if (typeof W._supaUpsertNow === 'function') W._supaUpsertNow(OT, JSON.stringify(l)); } catch (e) {}
+  try { if (W._gcTD2 && W._gcTD2.paint) W._gcTD2.paint(); } catch (e) {}
+  return true;
+}
+function keysOf(v){ return (Array.isArray(v) ? v : []).map(low).filter(Boolean).sort().join('|'); }
+
+/* ═══ 2 · the Owners' nudge when the office assigns a lead ═══ */
+function leadById(id){ id = s(id); return arr(crm().leads).filter(function(l){ return s(l.id) === id || s(l.inboxId) === id; })[0] || null; }
+function titleOf(u){ return s(u && (u.title || u.jobTitle || u.role)); }
+/* lead: the lead (or its id) · by: who assigned it (a user / name / e-mail; empty = this person) · to: the assignee (name / e-mail) */
+function nudge(lead, by, to){
+  if (vas() || !authEmail()) return null;
+  if (!lead || typeof lead !== 'object') lead = leadById(lead) || (lead ? { id: s(lead) } : null);
+  if (!lead || !s(lead.id)) return null;
+  var who = by && typeof by === 'object' ? by : by ? userOf(by) : null;
+  var office0 = who ? officeRole(who) : (!by && iAmOffice());
+  if (!office0) return null;   /* an Owner's (or anyone else's) own assignment is no news to the Owners */
+  to = s(to) || s(lead.pm || lead.estimator || lead.assignedTo);
+  var tu = userOf(to), owners = ownerKeys(); if (!owners.length) return null;
+  var rec = R.assignNudgeTask({ lead: lead, to: s(tu && tu.name) || to, toTitle: titleOf(tu), by: s(who && who.name) || s(by) || myName(), owners: owners });
+  var l = list(); if (l.some(function(t){ return s(t.id) === rec.id; })) return null;   /* once per lead + assignee */
+  l.push(rec); save(l); return rec;
+}
+W.addEventListener('gc-lead-assigned', function(ev){
+  var d = ev && ev.detail; if (!d || !d.id || !iAmOffice()) return;
+  ST(function(){ try { nudge(d.id, '', d.to); } catch (e) { warn(e); } }, 400);
+});
+/* the notice is for their information: done once the Owner has seen it (✓ Got it / Open on the in-app card) */
+function fyiSweep(){
+  if (vas() || !authEmail()) return 0;
+  var me = [authEmail(), low((meUser() || {}).email)], l = list(), at = nowIso(), n = 0;
+  l.forEach(function(t){ if (t && t.fyi && t.asgNudge && !t.done && t.seenAt && arr2(t.assignees).some(function(k){ return me.indexOf(k) >= 0; })) { t.done = true; t.doneAt = at; t.updatedAt = at; t.autoDone = 'seen'; t.doneBy = s(t.seenBy) || myName(); n++; } });
+  if (n) save(l); return n;
+}
+function arr2(v){ return (Array.isArray(v) ? v : []).map(low).filter(Boolean); }
+
+/* ═══ 3 · margin alerts ═══ */
+function line(p){ return R.threshold(p, insJob(p)); }
+/* the CRM's own numbers: the job page's money (contract + approved COs vs costs) and job costing's projected margin */
+function marginNow(p){
+  if (!p) return null;
+  var rev = 0, cost = 0, pj = null;
+  try { var m = W._gcFpMoney && W._gcFpMoney.of ? W._gcFpMoney.of(p) : null; if (m) { rev = num(m.contract) + num(m.co); cost = num(m.costs); } } catch (e) { warn(e); }
+  try { var r = W._gcDP2 && W._gcDP2.jc && W._gcDP2.jc.compute ? W._gcDP2.jc.compute(p) : null; if (r && r.revenue > 0 && r.projected > 0 && !r.noEstimate) pj = r.projMargin; } catch (e) { warn(e); }
+  return R.marginOf({ revenue: rev, costs: cost, projMargin: pj });
+}
+var OPEN_JOB = /^(active|approved|won|on_hold|in_progress|in progress|scheduled|started|signed)$/;
+function checkable(p){ if (!p || p.archived || /lost|dead|cancel|void|closed|archiv/.test(low(p.status))) return false; try { if (W._gcIsPipelineJob && W._gcIsPipelineJob(p)) return false; } catch (e) {} return OPEN_JOB.test(low(p.status)); }
+function routeOf(p){
+  var u = userOf(pmOfJob(p)), off = office(), keys = off.keys.slice();
+  if (u && live(u) && !isOwnerU(u)) { var k = low(u.email) || low(u.name); if (keys.indexOf(k) < 0) keys.unshift(k); return { keys: keys, name: (s(u.name) || k) + ' and the office' }; }
+  return { keys: keys, name: 'the office' };
+}
+function rid(pid){ return 'OWNM_' + s(pid); }
+/* one job → its To-Do brought up to date in l; returns what happened */
+function checkJob(p, l, at){
+  var own = !l; l = l || list(); at = at || nowIso();
+  var id = rid(p.id), t = l.filter(function(x){ return s(x.id) === id; })[0] || null, m = marginNow(p), L = line(p);
+  var act = !checkable(p) ? (t && !t.done ? 'recover' : 'skip') : R.decide(t, m, L.pct), r = routeOf(p);
+  if (act === 'alert' || act === 'realert') {
+    var lab = R.marginLabel(jobName(p), m, L);
+    if (!t) { t = { id: id, kind: 'given', ownMargin: true, addedBy: 'GrayCo CRM', addedByEmail: '', personal: false, shared: false, self: false, prio: 'high', note: '', pid: s(p.id) }; l.push(t); }
+    Object.assign(t, { label: lab, givenNote: 'open job costing to see where the money went — or set the job’s expected margin %', done: false, doneAt: '', doneBy: '', deleted: false, seenAt: '', addedAt: at, updatedAt: at, due: today(),
+      assignees: r.keys.slice(0, 12), assignee: r.name, linkName: jobName(p), alertPct: m.pct, which: m.which, linePct: L.pct, lineWhy: L.why, recovered: false, ownAt: at });
+    delete t.autoDone;
+  } else if (act === 'recover' && t) {
+    Object.assign(t, { done: true, doneAt: at, updatedAt: at, recovered: true, doneBy: 'Auto (margin)', autoDone: m ? 'margin back to ' + m.pct + '% (' + L.label + ')' : 'the job is closed or has no numbers' });
+  } else if (t && !t.done && keysOf(t.assignees) !== keysOf(r.keys)) { t.assignees = r.keys.slice(0, 12); t.assignee = r.name; t.seenAt = ''; t.updatedAt = at; act = 'moved'; }
+  else if (act !== 'skip') act = 'none';
+  if (own && /alert|recover|moved/.test(act)) save(l);
+  return { act: act, margin: m, line: L, rec: t };
+}
+var SW = { sig: '', at: 0, last: null };
+function sig(){
+  var P = projects(), x = arr(crm().expenses), iv = invoices(), co = arr(crm().changeOrders || crm().cos), sum = 0;
+  x.forEach(function(e){ sum += num(e.amt || e.amount); }); iv.forEach(function(v){ sum += num(v.amt || v.amount); }); co.forEach(function(c){ sum += num(c.amt || c.amount) + (low(c.status) === 'approved' ? 1 : 0); });
+  return [P.length, x.length, iv.length, co.length, Math.round(sum), P.map(function(p){ return s(p.id) + ':' + num(p.contract) + ':' + s(p.expectedMargin) + ':' + s(p.status) + ':' + s(p.pm); }).join(',')].join('|');
+}
+/* the computers that see the books (Owners, the office) check every open job: when the numbers change, and once a day */
+function sweep(force){
+  if (vas() || !authEmail() || !seesBooks() || !projects().length) return null;
+  var g = sig(), d = today();
+  if (!force && g === SW.sig && lsGet(DAYK) === d) return null;
+  SW.sig = g; SW.at = Date.now(); lsSet(DAYK, d);
+  var l = list(), at = nowIso(), out = { alert: 0, realert: 0, recover: 0, moved: 0, checked: 0 };
+  projects().forEach(function(p){ try { var r = checkJob(p, l, at); if (r.act !== 'skip') out.checked++; if (out[r.act] != null && r.act !== 'checked') out[r.act]++; } catch (e) { warn(e); } });
+  /* a job that is gone from the list: its open alert closes */
+  l.forEach(function(t){ if (t && t.ownMargin && !t.done && !proj(t.pid)) { t.done = true; t.doneAt = at; t.updatedAt = at; t.recovered = true; t.autoDone = 'the job is gone'; out.recover++; } });
+  if (out.alert || out.realert || out.recover || out.moved) save(l);
+  SW.last = out; return out;
+}
+function openAlert(pid){ var t = list().filter(function(x){ return s(x.id) === rid(pid); })[0]; return t && t.ownMargin && !t.done && !t.deleted ? t : null; }
+function needsOwner(){ return R.fridayLines(list(), '').needsOwner; }
+/* the Friday update: { assigned: the week's "Office assigned …" lines, needsOwner: the jobs whose margin alert is open } */
+function friday(o){ o = o || {}; var since = s(o.since) || new Date(Date.now() - 7 * 864e5).toISOString(); return R.fridayLines(list(), since); }
+
+/* the expected margin %: Owners, the office and the job's PM (by role) */
+function canSetExpected(p){ if (vas() || !p) return false; return iAmOwner() || iAmAdmin() || iAmOffice() || iAmPmOf(p); }
+function setExpected(pid, v){
+  var p = proj(pid); if (!p) return Promise.resolve({ ok: false, error: 'The job is not on this computer.' });
+  if (!canSetExpected(p)) return Promise.resolve({ ok: false, error: 'Owners, the office and the job’s PM set the expected margin.' });
+  var n = s(v) === '' ? null : num(v);
+  if (n != null && !(n > 0 && n < 100)) return Promise.resolve({ ok: false, error: 'Type a margin between 1 and 99 %, or leave it empty.' });
+  var patch = { expectedMargin: n == null ? null : Math.round(n * 10) / 10, expectedMarginBy: myName(), expectedMarginAt: nowIso() };
+  if (typeof W._gcxPatchJob !== 'function') return Promise.resolve({ ok: false, error: 'Reload the page and try again.' });
+  return Promise.resolve(W._gcxPatchJob(s(pid), patch, 'expected margin')).then(function(){
+    ST(function(){ try { var q = proj(pid); if (q && seesBooks()) checkJob(q); } catch (e) { warn(e); } JOB.sig = ''; }, 600);
+    return { ok: true, expectedMargin: patch.expectedMargin };
+  }, function(e){ return { ok: false, error: s(e && e.message) || 'Not saved — try again.' }; });
+}
+
+/* ═══ 4 · Costs to confirm (a PM's own job) ═══ */
+function sbBase(){ return s(lsGet('grayco_sb_url') || 'https://ieeonhpfahmwwecizdut.supabase.co').replace(/\/$/, ''); }
+function authHdr(k){ var h = { apikey: k }; try { var A = W.__GC_AUTH__, t = A && typeof A.token === 'function' ? A.token() : ''; if (!t && A && typeof A.session === 'function') { var ss = A.session(); t = ss && ss.access_token; } if (typeof t === 'string' && t) h.Authorization = 'Bearer ' + t; } catch (e) {} return h; }
+function kvGet(key){
+  var k = s(lsGet('grayco_sb_key')); if (!k || !W.fetch) return Promise.resolve(undefined);
+  return W.fetch(sbBase() + '/rest/v1/gc_kv?key=eq.' + encodeURIComponent(key) + '&select=value', { headers: authHdr(k), cache: 'no-store' })
+    .then(function(r){ return r && r.ok ? r.json() : undefined; }).then(function(rows){ if (!Array.isArray(rows)) return undefined; var v = rows[0] ? rows[0].value : null; if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) {} } return v; }, function(){ return undefined; });
+}
+function kvPut(key, value){
+  var k = s(lsGet('grayco_sb_key')); if (!k || !W.fetch) return Promise.resolve(false);
+  return W.fetch(sbBase() + '/rest/v1/gc_kv?on_conflict=key', { method: 'POST', headers: Object.assign(authHdr(k), { 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates,return=minimal' }),
+    body: JSON.stringify({ key: key, value: value, updated_at: nowIso() }) }).then(function(r){ return !!(r && r.ok); }, function(){ return false; });
+}
+var CONF = { items: obj(function(){ try { return JSON.parse(lsGet(CK) || '{}'); } catch (e) { return {}; } }()), at: 0, loading: null };
+function merge(a, b){ var o = Object.assign({}, obj(a)); Object.keys(obj(b)).forEach(function(k){ var x = b[k], y = o[k]; if (x && typeof x === 'object' && (!y || s(x.at) >= s(y.at))) o[k] = x; }); return o; }
+function pullConf(force){
+  if (CONF.loading) return CONF.loading;
+  if (!force && Date.now() - CONF.at < 60000) return Promise.resolve(CONF.items);
+  CONF.at = Date.now();
+  CONF.loading = kvGet(CK).then(function(v){ CONF.items = merge(CONF.items, obj(v).items); lsSet(CK, JSON.stringify(CONF.items)); CONF.loading = null; JOB.sig = ''; return CONF.items; }, function(){ CONF.loading = null; return CONF.items; });
+  return CONF.loading;
+}
+function pushConf(key, rec){
+  var o = {}; o[key] = rec; CONF.items = merge(CONF.items, o); lsSet(CK, JSON.stringify(CONF.items));
+  return kvGet(CK).then(function(v){ CONF.items = merge(obj(v).items, CONF.items); lsSet(CK, JSON.stringify(CONF.items)); return kvPut(CK, { items: CONF.items, at: nowIso() }); });
+}
+var COSTY = /^(payment|mpo|cardpayment|income|bill|purchase)$/;
+function amtOf(r){ return num(r.amt != null && r.amt !== '' ? r.amt : r.amount != null ? r.amount : r.total); }
+function whoOf(r){ return s(r.sub || r.vendor || r.payee || r.merchant || r.from) || s(r.desc).slice(0, 40) || 'a cost'; }
+/* filed to the job by the office (Match & approve) or by the CRM itself (a PO / job number, an approved rule …) */
+function howFiled(r){
+  if (r._matchConfirmed === true && s(r.matchedBy)) return 'the office matched it (' + s(r.matchedBy) + ')';
+  if (r.splitGroup && s(r.splitBy)) return 'the office split it across jobs';
+  var w = s(r.postedHow) || (r.autoFiledByPo ? 'by PO ' + s(r.autoFiledByPo) : '') || s(r.jobWhy) || s(r.linkedBy) || s(r.matchWhy);
+  if (r.autoLinked === true || r.autoMatched === true || r.autoFiledByPo || /auto|finder|router|by po|\bpo\b|rule/i.test(w)) return 'the CRM filed it' + (w ? ' — ' + w : '');
+  return '';
+}
+function costs(pid){
+  var p = proj(pid); if (!p) return [];
+  var since = Date.now() - 60 * 864e5, out = [], C = CONF.items;
+  [['expenses', arr(crm().expenses)], ['invs', invoices()]].forEach(function(L){ L[1].forEach(function(r){
+    if (s(r.pid) !== s(pid) || r.deleted || r.archived || /void|denied|rejected|cancel/i.test(s(r.status)) || !amtOf(r)) return;
+    if (L[0] === 'invs' && !/^(sub|supplier)$/i.test(s(r.type))) return;
+    if (L[0] === 'expenses' && (COSTY.test(low(r.type)) || amtOf(r) < 0)) return;
+    var how = howFiled(r); if (!how) return;
+    var t = Date.parse(s(r.matchedAt || r.postedAt || r.splitAt || r.updatedAt || r.createdAt || r.date)); if (isFinite(t) && t < since) return;
+    var key = L[0] + ':' + s(r.id); if (C[key] && s(C[key].pid) === s(pid)) return;
+    out.push({ key: key, kind: 'filed', list: L[0], rid: s(r.id), vendor: whoOf(r), amount: amtOf(r), date: day(r.date || r.recvDate || r.createdAt), memo: s(r.desc || r.description || r.memo).slice(0, 140), how: how });
+  }); });
+  /* the open Match & approve questions that point at this job (its likely jobs) */
+  try {
+    var MO = W._gcMatchOk, Q = W._gcMatchOkUI && W._gcMatchOkUI.questions ? W._gcMatchOkUI.questions() : [];
+    if (MO && Q.length) {
+      var idx = MO.index(projects()), usual = MO.usualMap(crm().expenses, today());
+      Q.forEach(function(it){
+        if (!it || it.owner || it.skipped) return;
+        var d = MO.decide({ vendor: it.vendor, memo: it.memo, desc: it.title, address: it.address, po: it.po, text: [it.address, it.memo, it.klass].join(' \n ') }, { idx: idx, usual: usual });
+        var hit = d.auto && s(d.pid) === s(pid) ? { why: d.why } : arr(d.cands).filter(function(c){ return s(c.pid) === s(pid); })[0];
+        if (!hit) return;
+        var key = 'q:' + s(it.id); if (C[key] && s(C[key].pid) === s(pid)) return;
+        out.push({ key: key, kind: 'waiting', vendor: s(it.vendor) || 'a cost', amount: num(it.amount), date: s(it.date), memo: s(it.memo).slice(0, 140), how: 'waiting on the office — ' + (s(hit.why) || 'it may be this job') });
+      });
+    }
+  } catch (e) { warn(e); }
+  return out.sort(function(a, b){ return s(b.date).localeCompare(s(a.date)); }).slice(0, 30);
+}
+/* ✓ Right job / Not mine (+ a note → the office) — the job's PM (an Owner / the office may answer too) */
+function confirm(pid, key, ok, note){
+  var p = proj(pid); if (!p || vas()) return Promise.resolve({ ok: false, error: 'The job is not on this computer.' });
+  if (!(iAmPmOf(p) || iAmOwner() || iAmOffice() || iAmAdmin())) return Promise.resolve({ ok: false, error: 'The job’s PM confirms its costs.' });
+  var it = costs(pid).filter(function(x){ return x.key === key; })[0]; if (!it) return Promise.resolve({ ok: false, error: 'That cost is not waiting any more.' });
+  note = s(note).slice(0, 500);
+  if (!ok && !note) return Promise.resolve({ ok: false, needNote: true, error: 'Write a short note for the office (which job, or why it is not this one).' });
+  var at = nowIso(), rec = { k: key, pid: s(pid), ok: ok ? 'right' : 'notmine', by: myName(), byEmail: authEmail(), at: at, note: note, vendor: it.vendor, amount: it.amount, kind: it.kind };
+  /* the office hears it in the CRM: "not mine" always; a confirmed question too (she can approve it in Match & approve) */
+  if (!ok || it.kind === 'waiting') {
+    var off = office(), l = list(), id = 'CCONF_' + key.replace(/[^A-Za-z0-9:_-]/g, '').slice(0, 80) + '_' + s(pid);
+    var lab = (ok ? 'PM confirms ' + it.vendor + ' ' + usd(it.amount) + ' is on ' + jobName(p) + ' — approve it in Match & approve' : 'PM says not their job: ' + it.vendor + ' ' + usd(it.amount) + ' on ' + jobName(p) + ' — ' + note).slice(0, 220);
+    var t = l.filter(function(x){ return s(x.id) === id; })[0];
+    if (!t) { t = { id: id, kind: 'given', costConfirm: true, addedBy: myName(), addedByEmail: authEmail(), personal: false, shared: false, self: false, prio: ok ? 'med' : 'high', pid: s(pid) }; l.push(t); }
+    Object.assign(t, { label: lab, givenNote: ok ? 'the PM checked it' : note, note: '', done: false, deleted: false, seenAt: '', addedAt: at, updatedAt: at, due: today(), assignees: off.keys.slice(0, 12), assignee: off.name, linkName: jobName(p), costKey: key });
+    save(l);
+  }
+  JOB.sig = '';
+  return pushConf(key, rec).then(function(){ return { ok: true, rec: rec }; }, function(){ return { ok: true, rec: rec, cloud: false }; });
+}
+
+/* ═══ the desktop job page: under the money tiles ═══ */
+var HINT = 'expected margin ↓';
+function wrapTiles(){
+  var f = W._gcJobMoneyTiles; if (typeof f !== 'function' || f.__or) return;
+  var w = function(j, kt, ue, u, canSee){
+    var t = f.apply(this, arguments);
+    try { if (canSee && j && j.id && Array.isArray(t)) { JOB.pid = s(j.id); var e = num(j.expectedMargin); t.push({ l: 'Expected margin', v: e > 0 ? e + '%' : 'Not set', h: HINT }); } } catch (e) { warn(e); }
+    return t;
+  };
+  w.__or = true; W._gcJobMoneyTiles = w;
+}
+var JOB = { pid: '', sig: '', open: {} };
+function grid(){
+  var hs = D.querySelectorAll('[data-gc-tile-hint]');
+  for (var i = 0; i < hs.length; i++) { var h = hs[i], tile = h.parentElement; if (h.textContent === HINT && tile && tile.firstElementChild && tile.firstElementChild.textContent === 'Expected margin') return tile.parentElement; }
+  return null;
+}
+var CSS = '#gc-ownrules-job{background:#fff;color:#1f2937;border:1px solid #e5e7eb;border-radius:10px;padding:10px 12px;margin:0 0 12px;font:13px/1.4 inherit;font-family:inherit;box-sizing:border-box;max-width:100%}'
+  + '#gc-ownrules-job .or-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:2px 0}'
+  + '#gc-ownrules-job .or-badge{display:inline-block;padding:3px 9px;border-radius:999px;font-weight:800;font-size:12px}'
+  + '#gc-ownrules-job .or-bad{background:#fef3c7;color:#92400e;border:1px solid #fcd34d}#gc-ownrules-job .or-ok{background:#f0fdf4;color:#166534;border:1px solid #bbf7d0}#gc-ownrules-job .or-mut{color:#6b7280;font-size:12px}'
+  + '#gc-ownrules-job input[type=number],#gc-ownrules-job input[type=text]{border:1px solid #d1d5db;border-radius:7px;padding:5px 8px;font:inherit;background:#fff;color:#111827}'
+  + '#gc-ownrules-job button{border:1px solid #d1d5db;background:#f9fafb;color:#111827;border-radius:7px;padding:5px 10px;font:700 12px/1.2 inherit;font-family:inherit;cursor:pointer;min-height:30px}'
+  + '#gc-ownrules-job button.or-pri{background:#16a34a;border-color:#16a34a;color:#fff}'
+  + '#gc-ownrules-job .or-cost{border-top:1px solid #f3f4f6;padding:6px 0;display:flex;flex-wrap:wrap;gap:6px;align-items:center}#gc-ownrules-job .or-cost .or-t{flex:1;min-width:180px;overflow-wrap:anywhere}'
+  + '#gc-ownrules-job h4{margin:8px 0 2px;font-size:13px;color:#111827}';
+function css(){ if (D.getElementById('gc-ownrules-css')) return; var st = D.createElement('style'); st.id = 'gc-ownrules-css'; st.textContent = CSS; D.head.appendChild(st); }
+function cardHtml(p){
+  var m = marginNow(p), L = line(p), al = openAlert(p.id), can = canSetExpected(p), e = num(p.expectedMargin), mine = iAmPmOf(p), h = '';
+  var under = m && m.pct < L.pct;
+  h += '<div class="or-row" data-or="margin">' + (m ? '<span class="or-badge ' + (under ? 'or-bad' : 'or-ok') + '" data-or-badge="' + (under ? 'under' : 'ok') + '">' + (under ? '⚠ ' : '') + 'Margin ' + m.pct + '% ' + (m.which === 'projected' ? 'projected' : 'actual') + (under ? ' — under ' + esc(L.label) : '') + '</span>' : '<span class="or-mut">Margin: not checked yet (no contract or no costs)</span>')
+    + '<span class="or-mut">Line: ' + L.pct + '%' + (L.why === 'expected' ? ' (this job’s expected margin)' : L.why === 'insurance' ? ' (insurance job)' : '') + (al ? ' · alert open for ' + esc(al.assignee || 'the PM and the office') : '') + '</span></div>';
+  h += '<div class="or-row" data-or="expected"><label for="or-exp" style="font-weight:700">Expected margin %</label>'
+    + (can ? '<input type="number" id="or-exp" min="1" max="99" step="0.5" style="width:84px" value="' + (e > 0 ? esc(e) : '') + '" placeholder="' + (insJob(p) ? 30 : 20) + '"><button type="button" class="or-pri" data-or-a="exp">Save</button>'
+      : '<b>' + (e > 0 ? esc(e) + '%' : 'not set') + '</b>')
+    + '<span class="or-mut">Set it when a job is bid at a lower margin (e.g. a commercial job at 18%) — the alert then waits for that number.</span><span class="or-mut" data-or-msg></span></div>';
+  if (mine) {
+    var C = costs(p.id);
+    h += '<h4>Costs to confirm (' + C.length + ')</h4>' + (C.length ? C.map(function(c){
+      var open = JOB.open[c.key];
+      return '<div class="or-cost" data-or-key="' + esc(c.key) + '"><span class="or-t"><b>' + esc(c.vendor) + '</b> ' + usd(c.amount) + (c.date ? ' · ' + esc(c.date) : '') + (c.memo ? ' · ' + esc(c.memo) : '') + '<br><span class="or-mut">' + esc(c.how) + '</span></span>'
+        + (open ? '<input type="text" data-or-note placeholder="Note for the office (which job, or why)" maxlength="500" style="min-width:200px;flex:1"><button type="button" data-or-a="send">Send to the office</button><button type="button" data-or-a="cancel">Cancel</button>'
+          : '<button type="button" class="or-pri" data-or-a="ok">✓ Right job</button><button type="button" data-or-a="no">Not mine</button>') + '</div>';
+    }).join('') : '<div class="or-mut">Nothing to confirm — every cost the office or the CRM put on this job is checked.</div>');
+  }
+  return h;
+}
+function paintJob(){
+  wrapTiles();
+  var g = grid(), el = D.getElementById('gc-ownrules-job');
+  if (!g || !JOB.pid || vas()) { if (el && !g) el.remove(); return; }
+  var p = proj(JOB.pid); if (!p) return;
+  if (!el || el.previousElementSibling !== g) {
+    if (el) el.remove(); css();
+    el = D.createElement('div'); el.id = 'gc-ownrules-job'; el.setAttribute('data-gc-keep', '1'); el.setAttribute('role', 'region'); el.setAttribute('aria-label', 'Margin and costs to confirm');
+    g.parentNode.insertBefore(el, g.nextSibling); el.addEventListener('click', onClick); JOB.sig = '';
+  }
+  if (el.contains(D.activeElement) && D.activeElement && /INPUT/.test(D.activeElement.tagName)) return;   /* never under a person's typing */
+  var h = cardHtml(p), k = s(p.id) + '|' + h;
+  if (JOB.sig === k && el.getAttribute('data-pid') === s(p.id)) return;
+  JOB.sig = k; el.setAttribute('data-pid', s(p.id)); el.innerHTML = h;
+}
+function msg(t, bad){ var m = D.querySelector('#gc-ownrules-job [data-or-msg]'); if (m) { m.textContent = t; m.style.color = bad ? '#b91c1c' : '#166534'; } }
+function onClick(e){
+  var b = e.target.closest && e.target.closest('[data-or-a]'); if (!b) return;
+  var el = D.getElementById('gc-ownrules-job'), pid = el && el.getAttribute('data-pid'), a = b.getAttribute('data-or-a'), row = b.closest('[data-or-key]'), key = row && row.getAttribute('data-or-key');
+  if (a === 'exp') { var v = (el.querySelector('#or-exp') || {}).value; b.disabled = true; setExpected(pid, v).then(function(r){ b.disabled = false; JOB.sig = ''; if (r.ok) { if (D.activeElement && D.activeElement.blur) D.activeElement.blur(); paintJob(); } msg(r.ok ? (r.expectedMargin ? 'Saved — the alert line is ' + r.expectedMargin + '% now.' : 'Cleared — the standard line again.') : r.error, !r.ok); }); return; }
+  if (a === 'ok') { confirm(pid, key, true).then(function(r){ JOB.sig = ''; paintJob(); if (r && !r.ok) msg(r.error, true); }); return; }
+  if (a === 'no') { JOB.open[key] = 1; JOB.sig = ''; paintJob(); var n = row && D.querySelector('#gc-ownrules-job [data-or-key="' + key.replace(/"/g, '') + '"] [data-or-note]'); if (n) n.focus(); return; }
+  if (a === 'cancel') { delete JOB.open[key]; JOB.sig = ''; if (D.activeElement && D.activeElement.blur) D.activeElement.blur(); paintJob(); return; }
+  if (a === 'send') { var nt = row.querySelector('[data-or-note]'); confirm(pid, key, false, nt && nt.value).then(function(r){ if (!r.ok) { if (nt) { nt.placeholder = r.error; nt.style.borderColor = '#b91c1c'; nt.focus(); } return; } delete JOB.open[key]; JOB.sig = ''; if (D.activeElement && D.activeElement.blur) D.activeElement.blur(); paintJob(); }); }
+}
+
+/* ── the loop ── */
+SI(function(){ try { if (!D.hidden) paintJob(); } catch (e) { warn(e); } }, 1500);
+SI(function(){ try { if (!D.hidden) { fyiSweep(); sweep(false); } } catch (e) { warn(e); } }, 60000);
+ST(function(){ try { fyiSweep(); sweep(false); } catch (e) { warn(e); } }, 15000);
+SI(function(){ if (!D.hidden && JOB.pid && D.getElementById('gc-ownrules-job')) pullConf(false); }, 30000);
+ST(function(){ pullConf(true); }, 5000);
+
+W._gcAssignNudge = nudge;
+W._gcOwnRules = { sweep: function(){ return sweep(true); }, checkJob: function(pid){ var p = proj(pid); return p ? checkJob(p) : null; }, marginNow: function(pid){ return marginNow(proj(pid)); }, line: function(pid){ return line(proj(pid)); },
+  setExpected: setExpected, costs: costs, confirm: confirm, nudge: nudge, fyiSweep: fyiSweep, friday: friday, needsOwner: needsOwner, openAlert: openAlert, pullConf: pullConf, paint: function(){ JOB.sig = ''; paintJob(); },
+  canSetExpected: function(pid){ return canSetExpected(proj(pid)); }, isCoKind: R.isCoKind, state: function(){ return { job: JOB.pid, last: SW.last, conf: Object.keys(CONF.items).length }; } };
+try { console.log('[GC] patch OWNRULES: change orders to the PM / office, office lead nudge, margin alerts, costs to confirm — _gcOwnRules'); } catch (e) {}
+})(typeof window !== 'undefined' ? window : globalThis, typeof document !== 'undefined' ? document : null);
+</script>
 <script id="gc-patch-depth2">
 /* __GC_PATCH_DEPTH2__ ════════════════════════════════════════════════════════
    GrayCo — MORE DEPTH: JOB COSTING (Accounting), CREW CAPACITY (Schedule), SUPPLIER PROFILES (Vendors). Patch DEPTH2.
@@ -184428,6 +184908,7 @@ function todoItems(){
   var out = [], t0 = today(), admins = adminNames();
   allCosts(false).forEach(function(r){
     r.alerts.forEach(function(a){
+      if (a.kind === 'margin' && W._gcOwnRules) return;   /* patch OWNRULES (owner 12/9): the margin alert is OWNRULES' (PM + office) */
       var key = 'dp2:jc:' + r.pid + ':' + (a.kind === 'cat' ? 'cat-' + a.k : 'margin-' + r.target);
       var title = '📊 ' + (r.po ? 'PO ' + r.po + ' · ' : '') + r.name + ': ' + a.text;
       var open = function(){ jobDetail(r.pid); };
