@@ -180809,6 +180809,10 @@ function placeJob(){
     if (old.__h !== h) { old.__h = h; old.innerHTML = h; }
     if (dash && D.body.contains(dash)) { var body = dash.querySelector('.gcfp-body') || dash; if (old.parentNode !== body) body.appendChild(old); return; }
     if (!head || !head.parentNode) return;
+    /* ROOFTOP: the desk card goes into Job tools (#gc-job-widgets), never above the summary strip (JOBTOP) */
+    var back = null; Array.prototype.forEach.call(head.parentNode.children, function(c){ if (!back && c.tagName === 'BUTTON' && /^\s*←\s*All Projects\s*$/.test(c.textContent || '')) back = c; });
+    var jbox = back && typeof W._gcJobBox === 'function' ? W._gcJobBox(back) : null;
+    if (jbox) { if (old.parentNode !== jbox) jbox.appendChild(old); return; }
     var ef = D.querySelector('section.gcef[data-gcef]'), after = ef && ef.parentNode === head.parentNode ? ef : (head.nextSibling && head.nextSibling.getAttribute && head.nextSibling.getAttribute('data-gcdu-host') ? head.nextSibling : head);
     if (old.parentNode !== head.parentNode || old.previousSibling !== after) head.parentNode.insertBefore(old, after.nextSibling);
   } catch (x) { warn(x); }
