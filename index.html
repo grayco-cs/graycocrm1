@@ -9819,6 +9819,9 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
       return;
     }
   } catch (e){}
+  /* NORESTORE: the June auto-restore is retired (no backup.json; it would overwrite the browser) */
+  try { localStorage.setItem(FLAG_KEY, BACKUP_ID); } catch (e){}
+  return;
 
   // Check IDB first — don't fetch backup if data already exists
   function checkAndMaybeRestore(){
