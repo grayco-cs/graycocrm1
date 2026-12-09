@@ -291,6 +291,11 @@ function make(d){
     const theirs = [].concat(arr(extra), arr(only), arr(pk && pk.theirs)).map(low).filter(Boolean);
     if (to.length) { try { const f = await require('./notifyprefs.js').filterScope(to, Object.assign({}, pk || {}, { theirs }), pk && pk.kind); to = f.keep; prefDropped = f.dropped; } catch (e) {} }
     if (pk && pk.kind && to.length) { try { const f = await require('./notifyprefs.js').filterMail(to, pk.kind, Object.assign({}, pk, { theirs })); to = f.keep; prefDropped = prefDropped.concat(f.dropped); } catch (e) {} }   /* NOTIFYPROF */
+    /* OWNWEEK (owner 12/9: "Estimators get far fewer e-mails — stop new-lead and new-bid-invite e-mails, LSA lead e-mails, 'new bid' notices
+       for bids they aren't assigned to"): an Estimator (by role) never gets a new-lead / bid / LSA / missed-call e-mail or push unless the
+       call names them (their own bid: extra / only / theirs) — whatever a switch says. "Assigned to you" is its own path (notifyAssigned). */
+    if (pk && /^(bids|resi|lsa|newAll|missed)$/.test(s(pk.kind)) && to.length) { try { const W = await require('./notifyprefs.js').duties();
+      if (W) { const est = to.filter(e => W.role(e) === 'estimator' && theirs.indexOf(low(e)) < 0); if (est.length) { to = to.filter(e => est.indexOf(e) < 0); prefDropped = prefDropped.concat(est); } } } catch (e) {} }
     if (prefDropped.length && !to.length) return { ok: true, why: 'their notification settings (no e-mail of this kind)', to, pushed: 0, prefDropped };
     if (only && !to.length && tx.length) return { ok: true, why: 'sent by text', to, texted: tx, pushed: 0 };   /* TEXTFIRST: everyone got it by text */
     /* QUIET (owner 11/16: "From 9 [PM] – 6 [AM] only call-outs and emergency notifications go through; all else wait until 7 AM"): a
@@ -361,7 +366,13 @@ function make(d){
       m.text = m.subject + '\n\n' + LM().boxText(x.said) + '\n' + [c.name, c.phone, c.email].filter(Boolean).join(' · ') + (x.detail ? '\n' + x.detail : '') + '\n\nOn it: ' + who + '\nOpen it: ' + site() + '/#leads' + (pri ? '\n⭐ PRIORITY CUSTOMER (maintenance plan: ' + pri.plans.join(', ') + ') — Emergency Ready file: ' + site() + '/#maint' : '');
       m.push = { title: ('🚨 Emergency: ' + x.title).slice(0, 100), body: ([c.name, c.phone].filter(Boolean).join(' · ') + (x.detail ? ' — ' + x.detail : '')).slice(0, 180) || 'Call them now', tag: 'lead-emerg-' + x.id };
       m.area = 'area:Leads';
-      const r = await deliver(m, null, px.to.concat([x.assigneeEmail].concat(x.coEmails || [])).filter(Boolean), null, { kind: 'emerg', always: [x.assigneeEmail, plan.lead && plan.lead.email].filter(Boolean) });   /* + whoever the lead roles gave it to */   /* NOTIFYPROF: on call + the assignee always (safety) */
+      /* OWNWEEK (owner 12/9: "Emergency e-mail, push and red To-Do sent to Owners at once → in-app only for Owners; Owners are reached only
+         at the end of escalation"): the Owner tier is taken off the 🚨 e-mail / push (the on-call PM, the office, the Mitigation Manager, the
+         Executive tier keep it); an Owner who is on call / given the lead still gets it (own work). The calls (emergcall.js) are unchanged. */
+      const ownT = (() => { try { return require('./ownweek.js').ownerTier(users, []); } catch (e) { return []; } })(), mineE = [x.assigneeEmail, plan.lead && plan.lead.email].concat(x.coEmails || []).map(low).filter(Boolean);
+      const emTo = px.to.concat([x.assigneeEmail].concat(x.coEmails || [])).filter(Boolean).filter(e => ownT.indexOf(low(e)) < 0 || mineE.indexOf(low(e)) >= 0);
+      out.ownersInApp = (out.ownersInApp || []).concat(px.to.map(low).filter(e => ownT.indexOf(e) >= 0 && mineE.indexOf(e) < 0));
+      const r = await deliver(m, null, emTo, null, { kind: 'emerg', always: [x.assigneeEmail, plan.lead && plan.lead.email].filter(Boolean) });   /* + whoever the lead roles gave it to */   /* NOTIFYPROF: on call + the assignee always (safety) */
       /* the 🔴 ASAP to-do (the on-call PM + the shared office list) */
       try {
         const tid = 'EMERG_' + s(x.key || x.id).replace(/[^A-Za-z0-9_:-]/g, '').slice(0, 80), at = nowIso();
@@ -467,7 +478,10 @@ function make(d){
     const out = { sent: 0, messages: 0 };
     for (const it of mine) {
       const x = Object.assign(entry(it), { gcs: arr(it.gcs) });
-      const r = await deliver(mailSooner(x, s(it.dueWas)), [x.assigneeEmail].concat(x.coEmails || []), null, null, { kind: 'bids', assigned: [x.assigneeEmail].filter(Boolean) });   /* NOTIFYPROF */
+      /* OWNWEEK (owner 12/9): the due date changed on an Estimator's bid → his batched e-mail (_lib/estmail.js (e)), not a separate one */
+      let asg = [x.assigneeEmail].concat(x.coEmails || []).filter(Boolean);
+      try { const q = await require('./estmail.js').add({ id: 'due:' + s(x.key) + ':' + s(x.bidDue), kind: 'gc', est: low(x.assigneeEmail), bid: s(x.key), title: x.title, line: 'Bid due date moved sooner: ' + fmtDue(x.bidDue) + (it.dueWas ? ' (was ' + fmtDue(it.dueWas) + ')' : ''), due: s(x.bidDue).slice(0, 10) }); if (q && q.est) asg = asg.filter(e => low(e) !== low(x.assigneeEmail)); } catch (e) {}
+      const r = await deliver(mailSooner(x, s(it.dueWas)), asg, null, null, { kind: 'bids', assigned: [x.assigneeEmail].filter(Boolean) });   /* NOTIFYPROF */
       out.messages++; if (r.ok) out.sent++; else out.why = r.why;
     }
     return out;
@@ -570,6 +584,7 @@ function make(d){
       }).catch(() => {});
     }
     try { out.nag = await nag(src, t); } catch (e) { out.nag = { error: s(e && e.message) }; }
+    if (env('ESTMAIL_OFF') !== '1') { try { out.estMail = await require('./estmail.js').tick({ now: t }); } catch (e) { out.estMail = { error: s(e && e.message) }; } }   /* OWNWEEK: the estimator's batched e-mail (a, b, c, e) */
     try { out.assigned = await sweepAssigned(src, t); } catch (e) { out.assigned = { error: s(e && e.message) }; }
     try { out.overnight = await require('./smsalert.js').flushHeld(); } catch (e) { out.overnight = { error: s(e && e.message) }; }
     try { out.signedTexts = await require('./signtext.js').flushDue(); } catch (e) { out.signedTexts = { error: s(e && e.message) }; }   /* patch BULKSIGN: "customer signed" PM texts held over a weekend / night */
@@ -1035,7 +1050,9 @@ function make(d){
       let cell = null; if (w.kind !== 'pm4') { try { cell = await require('./smsalert.js').speedText(w.kind, x); } catch (e) { cell = { error: s(e && e.message) }; } }
       const tx = cell && Array.isArray(cell.to) ? cell.to : [];
       const spk = { kind: 'resi', assigned: [x.assigneeEmail].filter(Boolean) };   /* NOTIFYPROF */
-      const r = w.kind === 'pm4' || w.kind === 'pm24' ? await deliver(m, null, [x.assigneeEmail], tx, spk) : w.kind === 'pm48' ? await deliver(m, [x.assigneeEmail], null, tx, spk) : await deliver(m, null, null, tx, spk);
+      /* OWNWEEK (owner 12/9): no PM 4 h / 24 h → an Office To-Do only (speedText) — no e-mail to the alert list, no text to anyone */
+      const asgOnly = /^unasg/.test(w.kind);
+      const r = asgOnly ? { ok: false, to: [], crmOnly: true } : w.kind === 'pm4' || w.kind === 'pm24' ? await deliver(m, null, [x.assigneeEmail], tx, spk) : w.kind === 'pm48' ? await deliver(m, [x.assigneeEmail], null, tx, spk) : await deliver(m, null, null, tx, spk);
       if (cell) r.cell = cell;
       const okAny = r.ok || !!(cell && (cell.sent || (cell.skipped && cell.skipped.held) || (cell.todo && cell.todo.ok)));
       out.list.push({ key: x.key, kind: w.kind, ok: okAny, why: r.why || '', to: r.to, texted: tx });
@@ -1043,7 +1060,7 @@ function make(d){
       await kvCas(KA, v => {
         const st = loadState(v);
         if (!okAny) delete st.reminded[stlKey(x, w.kind)];
-        if (w.kind === 'unasg24' && cell && cell.todo && cell.todo.ok) { st.lwasg = st.lwasg || {}; st.lwasg[x.key] = nowIso(); }   /* LEADWATCH: the office To-Do to close later */   /* the next run tries again */
+        if (/^unasg/.test(w.kind) && cell && cell.todo && cell.todo.ok) { st.lwasg = st.lwasg || {}; st.lwasg[x.key] = nowIso(); }   /* LEADWATCH: the office To-Do to close later */   /* the next run tries again */
         st.last = { at: nowIso(), kind: 'speed-' + w.kind, n: 1, ok: r.ok, why: r.why || '', to: r.to.length, pushed: r.pushed || 0 };
         return st;
       }).catch(() => {});

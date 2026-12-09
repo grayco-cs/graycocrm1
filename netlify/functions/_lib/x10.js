@@ -79,13 +79,16 @@ function isEmergency0(it){
   return EMERG.test(txt);
 }
 /* one page: who has it now, what is due next (dueStep) — pure, the scheduler acts on it */
-function pageNext(pg, t, cfg){
-  cfg = oncallCfg(cfg);
+/* OWNWEEK (owner 12/9: "On-call paging fallback 'all admins' goes to the office first and the Owners last"): o.office → after the rotation
+   the office is paged first ({ office: true }), the admins one step later */
+function pageNext(pg, t, cfg, o){
+  cfg = oncallCfg(cfg); o = o || {};
   if (!pg || pg.acceptedAt || pg.done) return null;
   const last = Date.parse(pg.lastSentAt || pg.createdAt || 0); if (!isFinite(last)) return null;
   if (t - last < cfg.escalateMin * 60e3) return null;
   const next = (pg.step || 0) + 1;
   if (next < arr(pg.chain).length) return { step: next, to: [pg.chain[next]], admins: false };
+  if (o.office && !pg.officeAt && !pg.adminsAt) return { step: next, to: [], admins: false, office: true };
   if (!pg.adminsAt) return { step: next, to: [], admins: true };
   return null;
 }

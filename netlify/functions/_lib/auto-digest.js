@@ -92,7 +92,11 @@ async function run(opts){
   if (c.wd === 'Sun') return { ok: true, skipped: 'Sunday' };
   const got = await collect(now), box = got.box, opt = got.opt, nameOf = got.nameOf, base = got.base;
   const rep = { ok: true, people: 0, mailed: 0, pushed: 0, items: 0 };
+  /* OWNWEEK (owner 12/9: "No approval texts or pushes to Owners … no 8 AM reminder"): an Owner (owners.js admins(), by role) gets no
+     morning digest — the ✅ Approvals page / badge and the Friday update; the office gets no text (its e-mail digest stays) */
+  let own = {}, offc = {}; try { const P = await require('./smsalert.js')._D.people(); require('./owners.js').admins(P && P.users, P && P.staff).forEach(function(x){ own[low(x.email)] = true; }); require('./smsalert.js')._r.officeEmails(P).forEach(function(e){ offc[low(e)] = true; }); } catch (e) { own = {}; }
   for (const email of Object.keys(box)) {
+    if (own[low(email)]) { rep.owners = (rep.owners || 0) + 1; continue; }
     const list = order(box[email], now); rep.people++; rep.items += list.length;
     const optLine = opt[email] ? '<p style="font-size:13px;color:#55626F">👷 ' + opt[email] + ' waiting on PMs — optional for you (✅ Approvals → <b>👷 PM approvals</b>).</p>' : '';   /* patch APOFFICE2 */
     const subject = '✅ ' + list.length + ' approval' + (list.length === 1 ? '' : 's') + ' waiting on you — GrayCo CRM';
@@ -104,7 +108,7 @@ async function run(opts){
     /* APPRONCE (owner 11/19: "I don't need 3 reminders"): while the 5-minute approval pings are on, the morning reminder is their ONE 8 AM
        "Still waiting on you" text (_lib/apprping.js) — this digest no longer texts; someone who gets texts gets nothing more from it */
     if (pingsOn()) { let tb = false; try { tb = await require('./smsalert.js').textable(email); } catch (e) { tb = false; } if (tb) { rep.leftToPing = (rep.leftToPing || 0) + 1; continue; } }
-    else { let tx = 0; try { const c = await require('./smsalert.js').approvals(email, list.length); tx = c.sent || 0; rep.texted = (rep.texted || 0) + tx; } catch (e) {}   /* patch SMSALERT: one text a day at most */
+    else if (!offc[low(email)]) { let tx = 0; try { const c = await require('./smsalert.js').approvals(email, list.length); tx = c.sent || 0; rep.texted = (rep.texted || 0) + tx; } catch (e) {}   /* patch SMSALERT: one text a day at most */
       if (tx) continue; }   /* TEXTFIRST (owner 11/10: "one or the other … text, not e-mails"): texted → no e-mail / push too */
     const m = await A.staffMail(email, subject, html, { now: now }); if (m.ok) rep.mailed++;   /* QUIET: the run's clock */
     try { const p = await C.pushTo([email], { title: subject.replace(' — GrayCo CRM', ''), body: list.slice(0, 3).map(function(x){ return clip(x.title, 60); }).join(' · '), tag: 'gc-digest' }); rep.pushed += p.sent || 0; } catch (e) {}

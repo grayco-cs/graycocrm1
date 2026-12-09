@@ -136,11 +136,17 @@ async function admins(){
   (await require('./owners.js').emails()).map(low).filter(okEmail).forEach(function(e){ out.push(e); });   /* NONAMES: by role */
   return Array.from(new Set(out));
 }
-async function send(rep){
-  rep = rep || await report();
+async function send(rep, o){
+  rep = rep || await report(); o = o || {};
   const key = env('RESEND_API_KEY'); if (!key) return { ok: false, error: 'RESEND_API_KEY is not set' };
-  const to = await admins(); if (!to.length) return { ok: false, error: 'no admin e-mail' };
+  let to = await admins(); if (!to.length) return { ok: false, error: 'no admin e-mail' };
   const m = mail(rep), f = D.fetch || fetch;
+  /* OWNWEEK (owner 12/9: "routine e-mails: no e-mail to Owners … summarized in the Friday update"): the monthly run e-mails the admins who
+     are not Owners (the Executive tier); the Owners get it in the Friday update. "Send now" in ⚙ Admin still sends to whoever pressed it. */
+  if (!o.manualTo) { try { to = (await require('./ownweek.js').routine('health', to, { title: m.subject, lines: rep.items.filter(function(x){ return x.status !== 'green'; }).slice(0, 6).map(function(x){ return DOT[x.status] + ' ' + x.label + ': ' + x.text; }).concat(rep.worst === 'green' ? ['🟢 Everything is running.'] : []) })).to; } catch (e) {}
+    if (!to.length) return { ok: true, to: [], subject: m.subject, friday: true }; }
+  else to = [low(o.manualTo)].filter(okEmail);
+  if (!to.length) return { ok: false, error: 'no admin e-mail' };
   const r = await f('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
     body: JSON.stringify({ from: 'GrayCo CRM <noreply@grayco-cs.com>', to: to, subject: m.subject, html: m.html, text: m.text, headers: { 'X-GrayCo-CRM': 'crm-health' } }) });
   if (r && r.ok) return { ok: true, to: to, subject: m.subject };

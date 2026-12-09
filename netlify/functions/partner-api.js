@@ -198,7 +198,11 @@ async function postBid(key, b){
 async function adminsTo(){ try { return await L().alertsApi().recipients(); } catch (e) { return []; } }
 async function mailAdmins(subject, html, text){
   const key = env('RESEND_API_KEY'); if (!key) return false;
-  const to = await adminsTo(); if (!to.length) return false;
+  let to = await adminsTo(); if (!to.length) return false;
+  /* OWNWEEK (owner 12/9: "partner … no e-mail to Owners"): the alert list without the Owner tier; the approval To-Do is in the CRM already;
+     summarized in the Friday update */
+  try { to = (await require('./_lib/ownweek.js').routine('partner', to, { title: subject, lines: [text.split('\n').slice(2, 4).join(' · ')] })).to; } catch (e) {}
+  if (!to.length) return true;
   try {
     const r = await fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
       body: JSON.stringify({ from: 'GrayCo CRM <noreply@grayco-cs.com>', to, subject: require('./_lib/mailtag.js').tag(subject, to, 'approval'), html, text, headers: { 'X-GrayCo-CRM': 'partner-api' } }) });

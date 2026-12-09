@@ -93,17 +93,19 @@ function make(d){
     return { paged: paged };
   }
   /* every few minutes: no accept in time → the next person; after the rotation → all admins */
-  async function escalate(adminEmails){
-    const c = await cfg(); const t = now();
-    const due = (await pages()).map(function(pg){ return { pg: pg, n: X.pageNext(pg, t, c) }; }).filter(function(x){ return x.n; });
+  /* OWNWEEK (owner 12/9): officeEmails given → after the rotation the office is paged first, then the admins (the Owners last) */
+  async function escalate(adminEmails, officeEmails){
+    const c = await cfg(); const t = now(), offL = (officeEmails || []).map(low).filter(Boolean);
+    const due = (await pages()).map(function(pg){ return { pg: pg, n: X.pageNext(pg, t, c, { office: offL.length > 0 }) }; }).filter(function(x){ return x.n; });
     let sent = 0;
     for (const x of due) {
       let claim = false;
       await pagesCas(function(l){ const p = l.find(function(y){ return y.id === x.pg.id; }); if (!p || p.acceptedAt || (p.step || 0) >= x.n.step) return undefined; claim = true; p.step = x.n.step; p.lastSentAt = nowIso();
+        if (x.n.office) { p.officeAt = nowIso(); p.sent = (p.sent || []).concat([{ at: nowIso(), to: ['office'] }]); } else
         if (x.n.admins) { p.adminsAt = nowIso(); p.sent = (p.sent || []).concat([{ at: nowIso(), to: ['admins'] }]); } else p.sent = (p.sent || []).concat([{ at: nowIso(), to: x.n.to.map(function(y){ return y.email; }) }]); return l; });
       if (!claim) continue;
-      const people = x.n.admins ? (adminEmails || []).map(function(e){ return { email: low(e), name: '' }; }) : x.n.to;
-      if (people.length) { await send(x.pg, people, x.n.admins); sent++; }
+      const people = x.n.office ? offL.map(function(e){ return { email: e, name: '' }; }) : x.n.admins ? (adminEmails || []).map(function(e){ return { email: low(e), name: '' }; }).filter(function(y){ return offL.indexOf(y.email) < 0; }) : x.n.to;
+      if (people.length) { await send(x.pg, people, x.n.admins || x.n.office); sent++; }
     }
     return { sent: sent, open: due.length };
   }
