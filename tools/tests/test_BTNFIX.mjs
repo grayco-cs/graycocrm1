@@ -96,6 +96,7 @@ try {
 
   // 1 · 🧾 This week's supplier checks → ✕
   await go('taxcenter');
+  await A.ev(() => window._gcAcctUI && window._gcAcctUI.go('out')); await sleep(400);   /* ACCTUI: 🧾 / 📒 are Money out's buttons */
   let wk = await until(() => aim(A, '[data-lump="week"]'), 15000);
   if (wk) await tap(A, '[data-lump="week"]'); else await A.ev(() => window._gcVendorAcct.week());
   ok(!!(await until(() => A.ev(() => /This week.s supplier checks/.test((document.getElementById('gc-lump') || {}).innerText || '')), 5000)), '1 🧾 This week\'s supplier checks opens' + (wk ? ' (Accounting button)' : ' (API)'));
@@ -111,13 +112,16 @@ try {
   ok(x5 && x5.hit && !(await A.ev(() => !!document.getElementById('gc-lump'))), '5 📒 Vendor accounts: its ✕ is on top and closes it', x5);
 
   // 4 · 📥 Drop invoices & receipts
+  await A.ev(() => window._gcAcctUI && window._gcAcctUI.reveal('#gc-bulkdrop-acct'));   /* ACCTUI: in the ➕ Add menu */
   const db = await until(() => aim(A, '#gc-bulkdrop-acct'), 12000);
   if (db) await tap(A, '#gc-bulkdrop-acct'); else await A.ev(() => window._gcBulkDrop.open());
   ok(!!(await until(() => A.ev(() => { const c = document.querySelector('.gc-bd-ov .gc-bd-card'); return c && c.getBoundingClientRect().height > 50; }), 5000)), '4 📥 Drop invoices & receipts opens its window' + (db ? ' (Accounting button)' : ' (API)'));
   await A.ev(() => document.querySelectorAll('[role=dialog]').forEach(o => o.remove()));   /* what a page cleaner / the crawler's screen change does */
   await sleep(150);
+  await A.ev(() => window._gcAcctUI && window._gcAcctUI.go('out')); await sleep(300);   /* ACCTUI */
   const v4 = await aim(A, '[data-lump="accts"]');
   ok(v4 && v4.hit, '4 … emptied, it does not cover 📒 Vendor accounts', v4);
+  await A.ev(() => window._gcAcctUI && window._gcAcctUI.reveal('#gc-bulkdrop-acct'));   /* ACCTUI */
   if (db) await tap(A, '#gc-bulkdrop-acct'); else await A.ev(() => window._gcBulkDrop.open());
   ok(!!(await until(() => A.ev(() => !!document.querySelector('.gc-bd-ov .gc-bd-card')), 4000)), '4 … and the button opens it again (it was dead after that)');
   await A.ev(() => window._gcBulkDrop.close()); await sleep(1700);

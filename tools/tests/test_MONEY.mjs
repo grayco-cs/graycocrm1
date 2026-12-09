@@ -58,7 +58,7 @@ else await p.evaluate(() => { const b = [...document.querySelectorAll('aside nav
 ok(await waitFor(A, () => !!document.querySelector('#gc-money-needs'), null, 30000), 'the To-Do shows the 📥 money row (the imports are on Accounting, patch TODOTOP)');   /* patch TODOTOP (owner 11/2): the statement imports live on the Accounting tool row (#gc-money-acct); the To-Do keeps 📥 Needs a job */
 ok(await waitFor(A, () => /Needs a job \(1\)/.test((document.querySelector('#gc-money-needs') || {}).textContent || ''), null, 15000), '📥 Needs a job (1): the Shell charge with no job', await p.evaluate(() => (document.querySelector('#gc-money-needs') || {}).textContent));
 await p.evaluate(() => window._setView('taxcenter')); await waitFor(A, () => !!document.querySelector('#gc-money-acct [data-mn="import"]'), null, 30000);
-await p.click('#gc-money-acct [data-mn="import"]');
+await p.evaluate(() => window._gcAcctUI && window._gcAcctUI.reveal('#gc-money-acct')); await p.click('#gc-money-acct [data-mn="import"]');   /* ACCTUI: in the ➕ Add menu on a desktop */
 await waitFor(A, () => !!document.querySelector('.gc-money-imp textarea'), null, 10000);
 const d1 = day(-6), d2 = day(-5), d3 = day(-4), d4 = day(-3), d5 = day(-2);
 const CHASE = ['Transaction Date,Post Date,Description,Category,Type,Amount,Memo',
@@ -104,7 +104,7 @@ const CAP1 = ['Transaction Date,Posted Date,Card No.,Description,Category,Debit,
   `${d6},${d6},4421,FACEBK *ADS 9QQ,Other Services,150.00,`,
   `${d1},${d1},4421,THE HOME DEPOT #6620,Merchandise,245.10,`,
   `${d6},${d6},4421,CAPITAL ONE AUTOPAY PYMT,Payment/Credit,,500.00`].join('\n');
-await p.click('#gc-money-acct [data-mn="import"]');
+await p.evaluate(() => window._gcAcctUI && window._gcAcctUI.reveal('#gc-money-acct')); await p.click('#gc-money-acct [data-mn="import"]');   /* ACCTUI: in the ➕ Add menu on a desktop */
 await waitFor(A, () => !!document.querySelector('.gc-money-imp textarea'), null, 10000);
 await waitFor(A, () => [...document.querySelectorAll('.gc-money-imp [data-c="card"] option')].some(o => /4421/.test(o.textContent)), null, 10000);
 await p.evaluate(() => { const s = document.querySelector('.gc-money-imp [data-c="card"]'); const o = [...s.options].find(o => /4421/.test(o.textContent)); s.value = o.value; });

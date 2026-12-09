@@ -309,6 +309,7 @@ const acctDoors = (c) => step(c, 'stmt', 'Accounting tool row: 💳 Import card 
     await window.__go('taxcenter');
     const sel = { card: '#gc-money-acct [data-mn="import"]', bank: '#gc-money-acct [data-mn="bank"]', drop: '#gc-bulkdrop-acct' };
     await wait(() => Object.values(sel).every(s => document.querySelector(s)));
+    if (window._gcAcctUI) window._gcAcctUI.reveal(sel.card);   /* ACCTUI: on a desktop they are in the ➕ Add menu of the one header row */
     out.shown = Object.keys(sel).filter(k => { const b = document.querySelector(sel[k]); return !!(b && b.closest('#gck-root .gck-tools') && __vis(b)); });
     for (const k of ['card', 'bank']) {
       const b = document.querySelector(sel[k]); if (!b) continue; b.click();

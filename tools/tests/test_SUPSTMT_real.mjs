@@ -52,6 +52,7 @@ try {
   /* open the panel and type the statement in — measured */
   const t0 = await pg.evaluate(() => { window.__LT = []; return performance.now(); });
   const mark = k => pg.evaluate(k => { (window.__MK = window.__MK || {})[k] = performance.now(); }, k);
+  await pg.evaluate(() => window._gcAcctUI && window._gcAcctUI.reveal('#gc-ss-acct'));   /* ACCTUI: in the ➕ Add menu on a desktop */
   await mark('open'); await pg.click('#gc-ss-acct');
   await H.waitFor(A, () => !!document.querySelector('#gc-ss [data-ss="new"]'), null, 20000);
   await mark('new'); await pg.click('#gc-ss [data-ss="new"]');

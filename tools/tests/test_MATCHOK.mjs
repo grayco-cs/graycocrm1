@@ -134,7 +134,7 @@ const e3 = await exp(A, 'E3');
 ok(e3.overhead === true && e3.notJobCost === true && !e3.pid && e3.ohCategory === 'Office / overhead' && !(await qIds(A)).includes('rec:expenses:E3'), 'Q13 Not a job cost → overhead with its category, off the list', { oh: e3.overhead, cat: e3.ohCategory });
 ok(cats.includes('Office / overhead') && !cats.some(c => /Owner pay|Loan|Transfer/.test(c)), 'Q14 the office does not get the owner-only categories', cats);
 console.log('D. Done by the CRM');
-await A.page().click('#mok .mok-tab[data-mok-tab="done"]'); await H.sleep(300);
+await A.page().click('#acu-msub [data-acu-sub="done"]');   /* ACCTUI: Match's filter row (the screen's own tabs are folded into it on a desktop) */ await H.sleep(300);
 const dn = await A.ev(() => [...document.querySelectorAll('#mok [data-mok-done]')].map(r => ({ id: r.getAttribute('data-mok-done'), t: r.innerText.replace(/\s+/g, ' ') })));
 const d6 = dn.find(x => x.id === 'done:expenses:E6');
 ok(d6 && /Lee Bath/.test(d6.t) && /B202/.test(d6.t) && !dn.some(x => /E1$|E4$|B1$/.test(x.id)), 'O8 Done by the CRM lists what it filed by itself (the PO B202 charge) with why — not what a person approved', dn);
@@ -151,7 +151,7 @@ const sk = await A.ev(id => ({ n: window._gcMatchOkUI.count(), last: [...documen
 ok(sk.n === nBefore - 1 && sk.still && sk.last === firstId, 'Q15 Skip for now → at the end of the list (still asked; just not counted today)', { nBefore, sk, firstId });
 
 console.log('R. Rules');
-await A.page().click('#mok .mok-tab[data-mok-tab="rules"]'); await H.sleep(300);
+await A.page().click('#acu-msub [data-acu-sub="rules"]');   /* ACCTUI */ await H.sleep(300);
 const rid = (await A.ev(() => window._gcMatchOkUI.rules()))[0].id;
 const rrow = await A.ev(() => (document.querySelector('#mok [data-mok-rule]') || {}).innerText || '');
 await clickWait(A, '#mok [data-mok-rule] [data-mok="ruleonoff"]');
@@ -163,7 +163,7 @@ const arch = await A.ev(id => window._gcMatchOkUI.rules().find(r => r.id === id)
 ok(arch && arch.archived === true && Object.keys((H.cget('gc_match_rules') || {}).items || {}).includes(rid), 'R2 Archive → kept (archived, never deleted)', arch);
 
 console.log('P. P&L check');
-await A.page().click('#mok .mok-tab[data-mok-tab="pnl"]'); await H.sleep(300);
+await A.page().click('#acu-msub [data-acu-sub="pnl"]');   /* ACCTUI */ await H.sleep(300);
 const pn = await A.ev(() => { const o = {}; document.querySelectorAll('#mok [data-mok-cnt]').forEach(b => o[b.getAttribute('data-mok-cnt')] = +b.textContent); const row = k => { const r = document.querySelector('#mok [data-mok-line="' + k + '"]'); return r ? [...r.children].map(td => td.innerText.trim()) : []; }; return { o, billed: row('nocost'), dups: row('dups'), uncat: row('uncat'), qb: row('qb'), head: [...document.querySelectorAll('#mok [data-mok-pnl] th')].map(t => t.textContent), clean: !!document.querySelector('[data-mok-clean]'), qn: window._gcMatchOkUI.questions().filter(x => x.kind !== 'check' && x.kind !== 'stmtflag').length }; });
 ok(pn.head.join('|').includes('Construction|Mitigation|Environmental|Company not known|Total'), 'P1 per company (QuickBooks class) and in total', pn.head);
 ok(pn.o.questions === pn.qn && pn.o.questions >= 1, 'P2 unmatched questions counted (' + pn.o.questions + ')', pn);
@@ -172,8 +172,8 @@ ok(pn.o.nocost === 1 && /^1/.test(pn.billed[2]), 'P4 1 billed job with no costs 
 ok(pn.o.dups === 1, 'P5 1 possible duplicate (Paint Place $60, a day apart)', pn.o.dups === 1 ? '' : await A.ev(() => ({ rows: window._gcMatchOkUI.pnl().rows.dups, e: (window._crm.expenses || []).filter(x => /^E[78]$/.test(x.id)) })));
 ok(!pn.clean, 'P6 not "P&L is clean" while things are open');
 if (SHOTS) await A.page().screenshot({ path: SHOTS + '/2_pnl.png', fullPage: false });
-await A.page().click('#mok [data-mok="close"]'); await H.sleep(300);
-ok(await A.ev(() => !document.getElementById('gck-root').classList.contains('mok-on') && !document.querySelector('#mok .mok-tabs')), 'O9 ← Back to Accounting closes it');
+await A.page().click('#acu-nav [data-acu-go="home"]'); await H.sleep(300);   /* ACCTUI: ← Back is the tab bar's 🏠 Home on a desktop */
+ok(await A.ev(() => !document.getElementById('gck-root').classList.contains('mok-on') && !document.querySelector('#mok .mok-tabs')), 'O9 🏠 Home (← Back to Accounting) closes it');
 const office = { dialogs: A.dialogs.filter(d => d.type !== 'beforeunload'), errs: A.errs.filter(e => !/ResizeObserver|Failed to fetch|NetworkError|net::|Load failed/i.test(e)) };
 await A.close();
 

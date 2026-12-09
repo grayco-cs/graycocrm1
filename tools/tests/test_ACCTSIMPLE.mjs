@@ -55,7 +55,9 @@ seed();
 /* the office reads the money mailbox through bid-inbox (as on the live site) */
 H.onFn('bid-inbox', ({ query }) => query.moneymail ? { ok: true, list: H.cget('gc_mail_money') || [], done: H.cget('gc_mail_money_done') || {} } : { ok: true, configured: false, items: [], rows: [], list: [] });
 console.log('L. the simple layout (office)');
-const A = await H.computer('office', { build: BUILD });
+/* patch ACCTUI (owner 12/9): on a desktop Accounting is ONE tab bar (tools/tests/test_ACCTUI.mjs); the simple layout this test checks
+   (⬆ Upload · ✅ Match & approve · … · More tools) is the narrow-screen / phone version — so this computer is a narrow one */
+const A = await H.computer('office', { build: BUILD, viewport: { width: 740, height: 900 } });
 await H.signIn(A, OFFICE, 60000);
 await openAcct(A);
 /* ACCTHOME: clicking Accounting opens its home page (summary cards + tabs), not Needs a match */

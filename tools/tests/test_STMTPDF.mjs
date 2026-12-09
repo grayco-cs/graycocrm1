@@ -103,7 +103,7 @@ ok(scan.error === 'image' && /picture, not text/.test(scan.message) && !(scan.ro
 /* 2. Accounting → 💳 Import card statement → the Chase PDF → review → Import */
 await openAcct(p);
 ok(await waitFor(A, () => !!document.querySelector('#gc-money-acct [data-mn="import"]') && !!document.querySelector('#gc-money-acct [data-mn="bank"]'), null, 40000), 'Accounting shows 💳 Import card statement and 🏦 Import bank statement');
-await p.click('#gc-money-acct [data-mn="import"]');
+await p.evaluate(() => window._gcAcctUI && window._gcAcctUI.reveal('#gc-money-acct')); await p.click('#gc-money-acct [data-mn="import"]');   /* ACCTUI: in the ➕ Add menu on a desktop */
 await waitFor(A, () => !!document.querySelector('.gc-money-imp [data-c="file"]'), null, 10000);
 ok(/\.pdf/.test(await p.getAttribute('.gc-money-imp [data-c="file"]', 'accept')), 'the file button takes a PDF');
 const n0 = await expCount(p);
@@ -125,7 +125,7 @@ ok(ex1.n === n0 + 7 && ex1.lowes === 'P1' && !ex1.abc && ex1.refund.length === 1
 await closeX(p);
 
 /* 3. the same PDF again → every line already in */
-await p.click('#gc-money-acct [data-mn="import"]');
+await p.evaluate(() => window._gcAcctUI && window._gcAcctUI.reveal('#gc-money-acct')); await p.click('#gc-money-acct [data-mn="import"]');   /* ACCTUI: in the ➕ Add menu on a desktop */
 await waitFor(A, () => [...document.querySelectorAll('.gc-money-imp [data-c="card"] option')].some(o => /4421/.test(o.textContent)), null, 15000);
 await loadFile(A, FX + '/chase_card.pdf');
 T = await table(p);
@@ -140,7 +140,7 @@ await closeX(p);
 const capCsv = ['Transaction Date,Posted Date,Card No.,Description,Category,Debit,Credit']
   .concat(EXP.capone_card.rows.map(r => `${r.date},${r.date},9902,"${r.desc}",Other,${r.dir === 'out' ? r.amt.toFixed(2) : ''},${r.dir === 'in' ? r.amt.toFixed(2) : ''}`)).join('\n');
 fs.writeFileSync(FX + '/capone.csv', capCsv);
-await p.click('#gc-money-acct [data-mn="import"]');
+await p.evaluate(() => window._gcAcctUI && window._gcAcctUI.reveal('#gc-money-acct')); await p.click('#gc-money-acct [data-mn="import"]');   /* ACCTUI: in the ➕ Add menu on a desktop */
 await waitFor(A, () => !!document.querySelector('.gc-money-imp [data-c="file"]'), null, 10000);
 await p.fill('.gc-money-imp [data-c="newcard"]', 'Capital One 9902');
 await loadFile(A, FX + '/capone.csv');
@@ -153,7 +153,7 @@ ok(/^✓ 5 charges added · 1 refunds/.test(csvDone), 'the CSV imported: 5 charg
 await sleep(800);
 const n2 = await expCount(p);
 await closeX(p);
-await p.click('#gc-money-acct [data-mn="import"]');
+await p.evaluate(() => window._gcAcctUI && window._gcAcctUI.reveal('#gc-money-acct')); await p.click('#gc-money-acct [data-mn="import"]');   /* ACCTUI: in the ➕ Add menu on a desktop */
 await waitFor(A, () => [...document.querySelectorAll('.gc-money-imp [data-c="card"] option')].some(o => /9902/.test(o.textContent)), null, 15000);
 await loadFile(A, FX + '/capone_card.pdf');
 T = await table(p);
@@ -163,7 +163,7 @@ ok(await expCount(p) === n2, 'CSV + PDF of one statement: not double-counted', {
 await closeX(p);
 
 /* 5. 🏦 Import bank statement (the office, before docs/office-full-access.sql) */
-await p.click('#gc-money-acct [data-mn="bank"]');
+await p.evaluate(() => window._gcAcctUI && window._gcAcctUI.reveal('#gc-money-acct')); await p.click('#gc-money-acct [data-mn="bank"]');   /* ACCTUI: in the ➕ Add menu on a desktop */
 await waitFor(A, () => document.querySelector('.gc-money-imp') && document.querySelector('.gc-money-imp').getAttribute('data-mode') === 'bank', null, 10000);
 const n3 = await expCount(p);
 ok(await loadFile(A, FX + '/firsthorizon_bank.pdf'), 'the First Horizon PDF is read');
@@ -181,7 +181,7 @@ await sleep(600);
 const bx = await p.evaluate(() => window._crm.expenses.filter(e => e.source === 'bank-statement').map(e => ({ ref: e.ref, amt: e.amt, pm: e.payMethod, st: e.status, acct: e.bankAcct })));
 ok(bx.length === 6 && bx.filter(e => e.pm === 'Check' && /^12\d\d$/.test(e.ref)).length === 3 && bx.every(e => e.st === 'paid' && /8832/.test(e.acct)), 'paid expenses with check # and the account', bx);
 await closeX(p);
-await p.click('#gc-money-acct [data-mn="bank"]');
+await p.evaluate(() => window._gcAcctUI && window._gcAcctUI.reveal('#gc-money-acct')); await p.click('#gc-money-acct [data-mn="bank"]');   /* ACCTUI: in the ➕ Add menu on a desktop */
 await waitFor(A, () => !!document.querySelector('.gc-money-imp [data-c="file"]'), null, 10000);
 await loadFile(A, FX + '/firsthorizon_bank.pdf');
 T = await table(p);
