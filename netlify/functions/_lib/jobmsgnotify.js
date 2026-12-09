@@ -38,7 +38,10 @@ const _D = {
   quiet: async function(ms){ const SQ = require('./staffquiet.js'); return SQ.quiet(ms, await SQ.settings()); },
   push: function(emails, payload, opts){ return require('./staffpush.js').send(emails, payload, opts); },
   text: function(o){ return require('./smsalert.js').notify(o); },
-  stateCas: function(f){ return require('../bid-inbox.js')._lib.kvCas(STATE, f); }
+  stateCas: function(f){ return require('../bid-inbox.js')._lib.kvCas(STATE, f); },
+  /* patch PORTALTEXT: a customer's portal message → the coded text (_lib/portaltext.js) instead of the plain staff text alert */
+  portalText: function(o){ return require('./portaltext.js').queue(o); },
+  owners: async function(){ return require('./smsalert.js').loadOwners(); }   /* Owner 1 / Owner 2 by role (_lib/owners.js), never the office mailbox */
 };
 
 /* ── people (the same rules as the page's patch JOBMENTION) ── */
@@ -116,7 +119,10 @@ async function run(who, b){
   const sender = { email: low(who && who.email), name: s(who && who.name) };
   const su = staffOf(data.users).filter(function(u){ return low(u.email) === sender.email; })[0];
   const sname = first(clean(su && su.name) || sender.name || sender.email.split('@')[0]) || 'Someone';
-  const R = recipients({ pid: pid, text: msg, tags: b.tags }, data, sender);
+  const portal = b.portal && typeof b.portal === 'object' ? b.portal : null;   /* patch PORTALTEXT: a customer's portal message */
+  /* PORTALTEXT: by job assignment only (a customer's "@…" picks nobody): PM → estimator → the Owners by role */
+  const R = portal ? (function(){ const f = fallback(project(data, pid), staffOf(data.users)); return { list: f.list.map(function(x){ return Object.assign(x, { why: f.why }); }), why: f.why }; })() : recipients({ pid: pid, text: msg, tags: b.tags }, data, sender);
+  if (portal && R.why === 'owner') { try { const ow = arr(await _D.owners()); if (ow.length) R.list = ow.map(function(x){ return { email: low(x.email), name: s(x.name), why: 'owner' }; }); } catch (e) {} }
   const out = { ok: true, why: R.why, to: [], skipped: { notStaff: [], sender: false } };
   let want = R.list.filter(function(x){ if (staffEmail(x.email)) return true; out.skipped.notStaff.push(x.name || x.email); return false; });
   const nameOf = {}; want.forEach(function(x){ nameOf[x.email] = x.name; });
@@ -135,6 +141,10 @@ async function run(who, b){
   } catch (e) {}
   emails = emails.filter(function(e, i, a){ return e && e !== sender.email && a.indexOf(e) === i; });
   if (!emails.length) return out;
+  /* PORTALTEXT: the coded text — its own bundling (~2 min) and quiet-hours hold, so not behind the 5-minute push throttle */
+  let ptx = null;
+  if (portal) { try { ptx = await _D.portalText({ pid: pid, msgId: msgId, text: s(portal.text) || msg, customer: s(portal.customer), job: jobLabel(project(data, pid), pid), to: emails.map(function(e){ return { email: e, name: nameOf[e] || e }; }) }); } catch (e) { ptx = { ok: false, error: s(e && e.message) }; }
+    out.portalText = ptx; }
   /* throttle: one per person per job thread per 5 minutes; a message id is never notified twice */
   const go = [], thr = [], more = {};
   try {
@@ -171,6 +181,7 @@ async function run(who, b){
     if (P && P.why) out.pushWhy = P.why;
     /* the text to their cell (smsalert holds it inside the quiet hours and sends it after 7 AM) */
     let T = null;
+    if (portal) { T = { to: (ptx && Array.isArray(ptx.queued) ? ptx.queued : []).filter(function(e){ return byMore[m].indexOf(e) >= 0; }) }; } else
     try {
       T = await _D.text({ type: 'jobmsg', only: byMore[m], emergency: emergency, hold: true, sqOnly: true, thread: 'jobmsg:' + pid,
         text: head + ': ' + clip(msg, 160), link: link, body: function(more2){ return textBody((+m || 0) + (more2 || 0), head, msg, link); } });
