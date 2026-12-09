@@ -113,10 +113,9 @@ const crmCopy = it => Object.assign({ id: 'LEADIN-' + it.id.slice(3), inboxId: i
   ok(rem.length && rem.every(x => /^GrayCo: Google LSA call [A-Z0-9]{4} not marked yet — mark 👍 Good or 👎 Bad: crm\.grayco-cs\.com\/#leads&lead=LEADIN-/.test(x.Body)), 'the reminder: "Google LSA call <code> not marked yet — mark 👍 Good or 👎 Bad: <link>"', rem.map(x => x.Body));
   ok(toPh(O1).some(x => x.Body.indexOf(code) > 0 && /not marked yet/.test(x.Body)) && toPh(O2).some(x => x.Body.indexOf(code) > 0 && /not marked yet/.test(x.Body)), 'it goes to the people who mark Google leads (the owners, by role)', SMS.map(x => [x.To, x.Body.slice(0, 70)]));
   ok(a62.lwRemind && a62.lwRemind.at && held.lwRemind && held.lwRemind.at, 'each reminder is claimed on its lead (once per lead)', [a62.lwRemind, held.lwRemind]);
-  ok(w1.pm === 'Ben Owner' && w1.lwSent && w1.lwSent.how === '5pm' && w1.hold.state === 'auto', 'the website lead → sent to the default PM (Owner 2), stamped lwSent', w1);
-  const wt = (toPh(O2).find(x => /Cus Tomer1/.test(x.Body)) || {}).Body || '';
-  ok(/^GrayCo: new lead sent to you — open to review and make it a lead: crm\.grayco-cs\.com\/#leads&lead=LEADIN-w1/.test(wt) && !/ for you/.test(wt) && /Make it a lead/.test(wt), 'the PM\'s text: "GrayCo: new lead sent to you — open to review and make it a lead: <link>" (never "lead for you")', wt);
-  ok(LW.waitState(Object.assign({}, w1.leadExtra, w1)) === 'pm' && LW.waitState(crmCopy(w1)) === 'pm', 'the website lead is "Sent to <PM> — waiting for them" (the inbox item and its CRM copy), not a lead', LW.waitState(crmCopy(w1)));
+  /* LEADSADM (12/9): all leads go through an Owner — no 5 PM default PM any more */
+  ok(!w1.pm && !w1.pmEmail && !w1.lwSent && !(w1.hold && w1.hold.state === 'auto'), 'the website lead → NOT sent to a default PM (LEADSADM: an Owner assigns it)', w1);
+  ok(!toPh(O2).some(x => /new lead sent to you/.test(x.Body)), 'nobody gets "new lead sent to you"', toPh(O2).map(x => x.Body));
   const n1 = SMS.length; T += 10 * 60e3; let d2 = await BI._lib.defaultAssign([]); T += 10 * 60e3; await BI._lib.defaultAssign([]);
   ok(SMS.length === n1 && !item('LI-a62a91ac75182360').pm, 'the next runs (5:11, 5:21 PM): no second reminder, still nobody', { d2, more: SMS.slice(n1).map(x => x.Body) });
 
@@ -166,9 +165,9 @@ const crmCopy = it => Object.assign({ id: 'LEADIN-' + it.id.slice(3), inboxId: i
   T = MON('2026-11-30T23:02:00Z');
   const rh = await BI._lib.releaseHolds([]);
   const h1 = item('LI-h1'), h2 = item('LI-h2');
-  ok(h1.pm === 'Pat Miller' && h1.lwSent && h1.lwSent.how === 'hold' && LW.waitState(Object.assign({}, h1.leadExtra, h1)) === 'pm', 'the held website lead → Pat, "sent — waiting for him", not a lead', { rh, h1 });
+  ok(!h1.pm && h1.hold.state === 'held' && !h1.lwSent, 'LEADSADM: the held website lead stays a suggestion — not given to Pat at its time', { rh, h1 });
   ok(!h2.pm && h2.hold.state === 'held', 'the held Google lead → nobody (waits for 👍 / 👎)', h2);
-  ok(toPh(PAT).some(x => /^GrayCo: new lead sent to you — open to review and make it a lead:/.test(x.Body)) && !toPh(PAT).some(x => /Google LSA lead/.test(x.Body)), 'Pat\'s text: "new lead sent to you — open to review and make it a lead"', toPh(PAT).map(x => x.Body));
+  ok(!toPh(PAT).length, 'Pat gets no text (nothing assigned)', toPh(PAT).map(x => x.Body));
 
   console.log('7. a person\'s own assignment is unchanged');
   world(); SMS.length = 0; T = MON('2026-12-01T15:00:00Z'); const A7 = BI._lib.alertsApi(); await A7.loadPeople(USERS);

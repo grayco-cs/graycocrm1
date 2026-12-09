@@ -780,15 +780,15 @@ async function inspectAccept(code, b){
   const rec = { id: id, title: ('Free roof inspection — ' + (o.name || o.email) + (p.address ? ' — ' + s(p.address).split(',')[0] : '')).slice(0, 200), source: 'Seasonal inspection offer', sourceKind: 'inspection', sourceRef: o.season,
     type: 'residential', address: s(p.address), city: '', state: '', zip: '', bidDue: '', scope: clip('Past customer accepted the ' + o.season.replace('-', ' ') + ' free roof inspection offer. Previous job: ' + s(p.name) + (b && b.note ? '\nThey wrote: ' + s(b.note) : ''), 600),
     gc: '', owner: '', bidNumber: '', contact: { name: s(o.name), email: o.email, phone: s(p.clientPhone || p.customerPhone || p.phone) }, plansLinks: [], files: [], emails: [], emailIds: [],
-    notes: ['Accepted the free inspection offer ' + at.slice(0, 16).replace('T', ' ') + ' UTC.', pmUser ? 'Assigned to the original PM: ' + pmUser.name : 'The original PM is no longer active — assign a PM.'],
-    origin: 'website', websiteLead: true, pm: pmUser ? s(pmUser.name) : '', assignedBy: pmUser ? 'Inspection offer (original PM)' : '', assignedAt: pmUser ? at : '',
-    leadExtra: { websiteLead: true, inspectionOffer: true, season: o.season, existingCustomer: true, customerPid: s(o.pid), leadSource: 'Seasonal inspection offer', owner: 'GrayCo', grayCoLead: true, contactName: s(o.name), receivedAt: at, unassigned: !pmUser, pm: pmUser ? s(pmUser.name) : '' },
+    notes: ['Accepted the free inspection offer ' + at.slice(0, 16).replace('T', ' ') + ' UTC.', pmUser ? 'Suggested: the original PM ' + pmUser.name + ' — an Owner assigns it.' : 'The original PM is no longer active — an Owner assigns a PM.'],
+    origin: 'website', websiteLead: true, pm: '', hold: pmUser ? require('./leadsadm.js').suggestion({ field: 'pm', name: pmUser.name, email: pmUser.email, label: 'Original PM', k: 'inspection' }, Date.now(), 'the customer’s original PM') : undefined,   /* LEADSADM (owner 12/9): suggested, never assigned by itself */
+    leadExtra: { websiteLead: true, inspectionOffer: true, season: o.season, existingCustomer: true, customerPid: s(o.pid), leadSource: 'Seasonal inspection offer', owner: 'GrayCo', grayCoLead: true, contactName: s(o.name), receivedAt: at, unassigned: true, suggestedPm: pmUser ? s(pmUser.name) : '' },
     needsReview: false, dueUnknown: false };
   let action = '';
   await L().kvCas(L().KV, function(v){ const r = L().upsert(arr(v), rec); action = r.action; return r.items; });
   await cas(K_INSP, function(v){ const y = obj(v); y.offers = obj(y.offers); if (!y.offers[code]) return undefined; y.offers[code].acceptedAt = at; y.offers[code].leadId = id; return y; });
   if (action === 'added') {
-    try { await L().alertsApi().notifyNew([Object.assign({}, rec, { pmEmail: pmUser ? low(pmUser.email) : '', detail: ['Free inspection — past customer', rec.contact.phone, rec.contact.email].filter(Boolean).join(' · ') })], { source: 'Seasonal inspection offer' }); } catch (e) {}
+    try { await L().alertsApi().notifyNew([Object.assign({}, rec, { pmEmail: '', detail: ['Free inspection — past customer', rec.contact.phone, rec.contact.email].filter(Boolean).join(' · ') })], { source: 'Seasonal inspection offer' }); } catch (e) {}
   }
   return { ok: true, first: firstName(o.name) };
 }

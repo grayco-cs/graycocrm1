@@ -726,9 +726,9 @@ async function eventSignup(eid, b){
     return { ok: true, id: mine.id, partner: en.id, message: 'You are registered: ' + dayLabel(ev.date) + ' at ' + slotLabel(slot) + '. Lunch is on us — see you there!' };
   }
   const f = { type: 'estimate', name: name, email: email, phone: phone, address: address, city: '', state: '', zip: '', message: 'Free roof check — ' + dayLabel(ev.date) + ' at ' + slotLabel(slot) + (ev.area ? ' (' + s(ev.area) + ')' : ''), company: '', service: 'Free roof check' };
-  const pm = s(ev.pm) ? { pm: s(ev.pm), pmEmail: low(ev.pmEmail), assignedAt: nowIso(), assignedBy: 'Free roof check event' } : {};
+  const pm = s(ev.pm) ? { hold: require('./leadsadm.js').suggestion({ field: 'pm', name: s(ev.pm), email: low(ev.pmEmail), label: 'Event PM', k: 'event' }, Date.now(), 'the PM working this roof-check event') } : {};   /* LEADSADM (owner 12/9): suggested, an Owner assigns */
   const r = await W.fileLead(f, { source: 'Free roof check — ' + (s(ev.title) || s(ev.area) || ev.date), how: 'signed up for the free roof check on ' + ev.date, title: ('Roof check ' + ev.date + ' ' + slotLabel(slot) + ' — ' + name).slice(0, 200),
-    leadExtra: { websiteLead: true, websiteForm: 'Free roof check event', eventId: ev.id, eventSlot: ev.date + 'T' + slot, mkSource: 'Event', howHeard: 'Event', unassigned: !ev.pm }, patch: pm });
+    leadExtra: { websiteLead: true, websiteForm: 'Free roof check event', eventId: ev.id, eventSlot: ev.date + 'T' + slot, mkSource: 'Event', howHeard: 'Event', unassigned: true }, patch: pm });
   await L().kvCas('gc_event_signups', function(v){ const list = arr(v && v[ev.id]); const x = list.find(function(y){ return y.id === mine.id; }); if (!x) return undefined; x.leadId = r.id; return v; }).catch(function(){});
   if (r.action === 'added') { try { await W.alertLead(r.rec); } catch (e) {} }
   return { ok: true, id: mine.id, message: 'You are booked: ' + dayLabel(ev.date) + ' at ' + slotLabel(slot) + '. We will send a reminder the day before.' };

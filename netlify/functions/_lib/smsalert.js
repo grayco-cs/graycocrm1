@@ -141,6 +141,21 @@ const _D = {
     if (it) { try { out.notified = await L().alertsApi().notifyAssigned(Object.assign({}, it, { id: s(it.leadId) || ('LEADIN-' + s(it.id).replace(/^LI-/, '')) }), { by: s(d.byEmail), manual: true }); } catch (e) {} }
     return out;
   },
+  /* LEADSADM (owner 12/9): an Owner's assign reply ("K7Q2 2") → the Lead Inbox item + gc_lsa_decisions (the CRM page) + "assigned to you" */
+  textAssign: async d => {
+    const at = new Date(_D.now()).toISOString(), f = d.field === 'estimator' ? 'estimator' : 'pm', out = { inbox: false, list: false }; let it = null;
+    try { await _D.kvCas('gc_lead_inbox', v => { const l = arr(v); const x = l.find(y => y && s(y.id) === s(d.leadId)); if (!x) return undefined; out.inbox = true;
+      if (s(x[f]) && low(x[f + 'Email']) === low(d.email)) { out.already = true; return undefined; }
+      x[f] = s(d.name); x[f + 'Email'] = low(d.email); x.assignedBy = s(d.by) + ' (text)'; x.assignedAt = at; x.assignConfirmed = true; delete x.autoAssignedAt;
+      if (x.hold && x.hold.state) x.hold = Object.assign({}, x.hold, { state: 'approved', name: s(d.name), email: low(d.email), field: f, doneAt: at, doneBy: s(d.by) + ' (text)' });
+      if (x.status === 'new') x.status = 'imported';
+      x.rev = (x.rev || 1) + 1; x.updatedAt = at; it = Object.assign({}, x); return l; }); } catch (e) {}
+    if (!it) return out;
+    try { const row = { id: s(d.leadId), sent: true, assign: true, field: f, pm: s(d.name), pmEmail: low(d.email), by: s(d.by), byEmail: low(d.byEmail), at, code: s(d.code), name: s(d.lead) };
+      const w = await core().kvListUpdate('gc_lsa_decisions', l => ({ list: l.filter(x => x && !(s(x.id) === row.id && x.sent)).concat([row]).slice(-500), check: l2 => l2.some(x => x && s(x.id) === row.id && x.at === at) })); out.list = !!(w && w.ok); } catch (e) {}
+    try { out.notified = await L().alertsApi().notifyAssigned(Object.assign({}, it, { id: s(it.leadId) || ('LEADIN-' + s(it.id).replace(/^LI-/, '')) }), { by: low(d.byEmail), manual: true }); } catch (e) { out.notified = { error: s(e && e.message) }; }   /* ASGTEXT */
+    return out;
+  },
   /* LSAFLOW2 (owner 11/19): the lead inbox item (read only) */
   inboxLead: async id => { try { return arr(await _D.kvGet('gc_lead_inbox')).find(y => y && s(y.id) === s(id)) || null; } catch (e) { return null; } },
   /* patch LEADRISK: the CRM lead of a Lead Inbox item an owner ✕ Cleared on 🚨 Leads at risk (and nothing new since) → true */
@@ -804,6 +819,7 @@ async function estimatorsFor(r, x){
 function leadPhone(raw, x){ const r = raw || {}, le = obj(r.leadExtra), c = obj(r.contact || x.contact); return phone10(le.smsFrom || r.smsFrom || (le.missedCall || le.textMessage || r.missedCall || r.textMessage ? (r.phone || c.phone) : '')); }
 async function leads(list, raw, isEm){
   const out = []; await loadOwners();   /* OWNERROLE */
+  let ppA = {}; try { ppA = await _D.people(); } catch (e) { ppA = {}; }   /* LEADSADM: the people for the Owners' assign choices */
   for (const x of arr(list)) {
     const r = obj((raw || {})[x.id]), em = !!(isEm && isEm(x)), ph = leadPhone(r, x);
     const c = obj(x.contact || r.contact), name = s(c.name || r.name || obj(r.leadExtra).contactName) || 'Unknown';
@@ -850,17 +866,18 @@ async function leads(list, raw, isEm){
       const det = lsaL ? lsaDetails(r, x) : '';   /* LSAREC: Google's call length + job type (Google Ads API), when known */
       const cb = lsaL ? lsaCallBits(r, x) : { at: '', rec: '', sum: '' };   /* LSADIRECT: the call time, ▶ recording, transcript summary */
       const rl = lsaL ? lsaRecLink(r, x) : null;   /* LSACALLLINK */
+      const am = asgMenu(r, x, ppA, 'pm'), at1 = asgTxt(code, am);   /* LEADSADM (owner 12/9): "Assign: reply <code> + number — 1 = PM R …" */
       const lt = (more, g) => { const head = (em ? '🚨 ' : '') + 'GrayCo: ' + label + ' ' + code + (more ? ' (+' + more + ' more)' : '') + ' from ' + (callPh.length === 10 ? tidy(callPh) + ' ' : '') + clip(name, 40) + (lsaL && callPh.length !== 10 ? ' (no number yet — open lead)' : '') + det,
-          tail = lsaHint(code) + ((!g || g.newbie !== false) ? lsaHowto(code) : ''),   /* HOWTO (owner 11/10): the how-to only in a person's first month · LEADTXT: the short GOOD / BAD + code hint always */ said = s(msg).replace(/\s+/g, ' '), room = MAX - head.length - tail.length - link.length - 10;
+          tail = lsaHint(code) + at1 + ((!g || g.newbie !== false) ? lsaHowto(code) : ''),   /* HOWTO (owner 11/10): the how-to only in a person's first month · LEADTXT: the short GOOD / BAD + code hint always */ said = s(msg).replace(/\s+/g, ' '), room = MAX - head.length - tail.length - link.length - 10;
         const callNote = /call to the office/.test(label) ? (callPh.length === 10 ? ' Missed it? Call them back from your cell.' : ' Google did not send the number: open the LSA app → Leads to call back.') : '';   /* LSACALL (owner 11/10) */   /* LSACALL2 */
         const more2 = (cb.at ? ' Called ' + cb.at + '.' : '') + (cb.sum ? ' 📝 ' + clip(cb.sum, 120) : '') + (cb.rec ? ' ▶ ' + cb.rec : '');   /* LSADIRECT */
         const room2 = room - more2.length;
         if (lsaL) {   /* LSACALLLINK: the phone and the recording / Google LSA link always; the excerpt, the summary, the how-to, the call note go first */
           const said2 = said && !callNote && !cb.sum ? ' says "' + clip(said, 90) + '"' : '', sum2 = cb.sum ? ' 📝 ' + clip(cb.sum, 120) : '', how = (!g || g.newbie !== false) ? lsaHowto(code) : '';
-          return fitMax([head, '.', cb.at ? ' Called ' + cb.at + '.' : '', lsaRecTxt(rl), ' ' + link + lsaHint(code)], [said2, callNote, sum2, '', how]);
+          return fitMax([head, '.', cb.at ? ' Called ' + cb.at + '.' : '', lsaRecTxt(rl), ' ' + link + lsaHint(code) + at1], [said2, callNote, sum2, '', how]);
         }
         return head + (said && !callNote && !cb.sum && room2 > 12 ? ' says "' + clip(said, room2) + '".' : '.') + callNote + more2 + ' ' + link + tail; };   /* LEADLINK */
-      try { out.push(await notify({ type: 'lead', lsa: { leadId: s(x.id), code, name: clip(name, 60), phone: callPh, link: s(obj(r.leadExtra).lsaLink || r.lsaLink), said: clip(s(msg).replace(/\s+/g, ' '), 140), em: !!em, isLsa: lsaL, label }, text: lt(0), body: lt, link, only: lsaAdmins(), kind: em ? 'emerg' : lsaL ? 'lsa' : 'resi', thread: ph ? 'p:' + ph : 'lsa:' + s(x.id), emergency: em }));   /* NOTIFYPROF: kind — the profile switches add / take off people */   /* a texter's lead and their first text collapse into one alert */ } catch (e) { out.push({ error: s(e && e.message) }); }
+      try { out.push(await notify({ type: 'lead', lsa: { leadId: s(x.id), code, name: clip(name, 60), phone: callPh, link: s(obj(r.leadExtra).lsaLink || r.lsaLink), said: clip(s(msg).replace(/\s+/g, ' '), 140), em: !!em, isLsa: lsaL, label, menu: am }, text: lt(0), body: lt, link, only: lsaAdmins(), kind: em ? 'emerg' : lsaL ? 'lsa' : 'resi', thread: ph ? 'p:' + ph : 'lsa:' + s(x.id), emergency: em }));   /* NOTIFYPROF: kind — the profile switches add / take off people */   /* a texter's lead and their first text collapse into one alert */ } catch (e) { out.push({ error: s(e && e.message) }); }
       const custTxt = await require('./automations.js').isOn('lead_qualify_text').catch(() => false);   /* CUSTTEXT2 (owner 11/19): the qualify ask is ON again ("they'll vet our calls better") — its own switch */
       if (custTxt && lsaL && !obj(r.leadExtra).lsaCall) try { out.push({ lsaAsk: await lsaAsk(callPh, { leadId: s(x.id), code, name, em, svc: s(obj(r.leadExtra).service || r.service || x.title) }) }); } catch (e) { out.push({ lsaAskError: s(e && e.message) }); }   /* LSAFLOW */
       else if (custTxt && !lsaL && /website lead/i.test(label) && callPh.length === 10) try { out.push({ webAsk: await webAsk(callPh, { leadId: s(x.id), name, em, svc: s(obj(r.leadExtra).service || r.service || '') }) }); } catch (e) { out.push({ webAskError: s(e && e.message) }); }   /* WEBTEXT */
@@ -874,18 +891,19 @@ async function leads(list, raw, isEm){
       const due = s(x.bidDue || r.bidDue), to = s(x.dueToCompany || r.dueToCompany || r.gc || x.gc || r.owner), where = [s(r.city || x.city), s(r.state || x.state)].filter(Boolean).join(', ');
       let dueS = ''; try { dueS = due ? require('./bid-due.js').fmtDue(due) : ''; } catch (e) { dueS = due; }
       if (bidRole !== 'prime') { out.push({ bid: true, role: bidRole || 'unmarked', crmOnly: true }); continue; }
-      const bcode = lsaCode(x.id);
-      const bt = 'GrayCo PRIME BID ' + bcode + ': ' + clip(s(x.title || r.title || r.name) || 'new bid', 70) + (to ? ' for ' + clip(to, 40) : '') + (where ? ' · ' + clip(where, 30) : '') + (dueS ? ' · due ' + dueS : ' · due date not found — add it') + ' (' + clip(s(r.source || x.source) || 'Lead Inbox', 30) + ') ' + link + lsaHint(bcode);
+      const bcode = lsaCode(x.id), bm = asgMenu(r, x, ppA, 'estimator');   /* LEADSADM: the estimators to assign it to */
+      const bt = 'GrayCo PRIME BID ' + bcode + ': ' + clip(s(x.title || r.title || r.name) || 'new bid', 70) + (to ? ' for ' + clip(to, 40) : '') + (where ? ' · ' + clip(where, 30) : '') + (dueS ? ' · due ' + dueS : ' · due date not found — add it') + ' (' + clip(s(r.source || x.source) || 'Lead Inbox', 30) + ') ' + link + lsaHint(bcode) + asgTxt(bcode, bm);
       try { out.push(Object.assign(await notify({ type: 'lead', kind: 'bids', text: bt, body: () => bt, link, only: only || [], thread: 'bid:' + s(x.key || x.id), leadId: s(x.key || x.id),
-        lsa: { leadId: s(x.id), code: bcode, name: clip(s(x.title || r.title), 60), phone: '', link: '', said: '', em: false, isLsa: false, label: 'prime bid', codeOnly: true, adminsOnly: true } }), { bid: true, role: 'prime' })); } catch (e) { out.push({ error: s(e && e.message) }); }
+        lsa: { leadId: s(x.id), code: bcode, name: clip(s(x.title || r.title), 60), phone: '', link: '', said: '', em: false, isLsa: false, label: 'prime bid', codeOnly: true, adminsOnly: true, menu: bm } }), { bid: true, role: 'prime' })); } catch (e) { out.push({ error: s(e && e.message) }); }
       continue;
     }
     if (lwK === 'sub') { out.push({ sub: true, crmOnly: true }); continue; }   /* patch SUBSEEK: 🤝 Subs & suppliers (the CRM only), never a text */
     const code = only ? '' : lsaCode(x.id), adm = lsaAdmins();
-    const hintFor = g => (code && (!g || !g.email || adm.indexOf(low(g.email)) >= 0)) ? lsaHint(code) : '';
+    const nm0 = code ? asgMenu(r, x, ppA, 'pm') : [];   /* LEADSADM */
+    const hintFor = g => (code && (!g || !g.email || adm.indexOf(low(g.email)) >= 0)) ? lsaHint(code) + asgTxt(code, nm0) : '';
     const body = (more, g) => leadText(head, more, clip(name, 40) + (callPh.length === 10 ? ' ' + tidy(callPh) : ''), msg, tail + hintFor(g));
     const text = body(0);
-    const lsaO = code ? { leadId: s(x.id), code, name: clip(name, 60), phone: callPh, link: '', said: clip(s(msg).replace(/\s+/g, ' '), 140), em: !!em, isLsa: false, label: em ? 'emergency lead' : label, codeOnly: true, adminsOnly: true } : undefined;
+    const lsaO = code ? { leadId: s(x.id), code, name: clip(name, 60), phone: callPh, link: '', said: clip(s(msg).replace(/\s+/g, ' '), 140), em: !!em, isLsa: false, label: em ? 'emergency lead' : label, codeOnly: true, adminsOnly: true, menu: nm0 } : undefined;
     try { out.push(await notify({ type: 'lead', text, body, link, only, lsa: lsaO, thread: ph ? 'p:' + ph : 'lead:' + s(x.key || x.id), mine: [x.assigneeEmail].concat(x.coEmails || []).filter(Boolean), emergency: em,
       replyTo: ph || em ? { phone: ph, pid: '', name, leadId: s(x.id) } : null })); } catch (e) { out.push({ error: s(e && e.message) }); }
   }
@@ -956,6 +974,21 @@ const LSA_REPLY = /^\s*(no[\s-]*answer|noanswer|n\/a|na|vm|voice\s*mail|good|bad
    none open → never re-marks a lead that is already answered — the reply asks which lead.
    The confirmation of a several-lead reply is ONE text, one line per lead. ── */
 function lsaHint(code){ return code ? ' Reply GOOD ' + code + ' / BAD ' + code + '.' : ''; }
+/* LEADSADM (owner 12/9: "All leads go through admin and they assign them from the lead text or CRM"): the Owners' lead text names who
+   can take it, by title + first initial (_lib/leadsadm.js menu: the suggestion first, ≤ 4); "K7Q2 2" (or "GOOD K7Q2 2") assigns it */
+function LAD(){ return require('./leadsadm.js'); }
+function asgMenu(r, x, pp, field){ try { return LAD().menu(Object.assign({}, obj(x), obj(r)), arr(pp && pp.users), { field, owners: lsaAdmins() }); } catch (e) { return []; } }
+function asgTxt(code, m){ try { return LAD().menuText(code, m); } catch (e) { return ''; } }
+/* an Owner's "K7Q2 2": the lead is that person's now (the Lead Inbox, the CRM via gc_lsa_decisions) + the normal "assigned to you" */
+async function asgByText(ph, who, rec, n, o){
+  o = o || {}; const p = arr(rec.menu).find(m => +m.n === +n);
+  if (!p) { if (!o.quiet) { try { await sendL(ph, 'GrayCo: ' + rec.code + ' has no choice ' + n + '.' + asgTxt(rec.code, rec.menu) + ' Nothing saved.', leadNum()); } catch (e) {} } return { handled: true, staff: who.email, lsa: rec.leadId, assign: 'no such choice', n }; }
+  try { await _D.ack(rec.leadId, 'assigned by text (' + (who.name || who.email) + ')'); } catch (e) {}
+  const r = await _D.textAssign({ leadId: rec.leadId, field: p.field, name: p.name, email: p.email, by: who.name || who.email, byEmail: who.email, code: rec.code, lead: rec.name });
+  await _D.kvCas(SKEY, v => { const st = loadState(v); arr(st.lsa[ph]).forEach(x => { if (x.leadId === rec.leadId) x.sentTo = p.name; }); return st; }).catch(() => {});
+  if (!o.quiet) { try { await sendL(ph, 'GrayCo: ' + rec.code + ' ' + clip(rec.name, 40) + (r.inbox ? ' assigned to ' + p.t + ' — they are told.' : ' could not be found — assign it in the CRM.'), leadNum()); } catch (e) {} }
+  return { handled: true, staff: who.email, lsa: rec.leadId, assigned: p.name, field: p.field, as: p.t, saved: r };
+}
 function lsaHowto(code){ return ' GOOD ' + code + ' Pat = PM Pat. SEND ' + code + ' Pat = Pat calls first. BAD + why. NA = no answer.'; }
 async function lsaStateList(ph){ let list = []; await _D.kvCas(SKEY, v => { list = arr(loadState(v).lsa[ph]); return undefined; }).catch(() => {}); return list; }
 async function lsaOpen(list){
@@ -1055,7 +1088,9 @@ async function lsaApply(ph, who, isAdm, verb, rec, reason, o){
   /*LSAPM (owner 11/10: "can we reply with good, PM is and name the PM … or we can put good, PM's name"): "GOOD Pat",
     "GOOD, PM is Pat Miller", "GOOD K7Q2 pm pat" → the lead is assigned to that PM now (no approval wait) */
   let pm = null, pmAsked = '', notes = '';
-  if (good && reason) {
+  let mPick = null;   /* LEADSADM: "GOOD K7Q2 2" — choice 2 of the lead text */
+  if (good && reason && arr(rec.menu).length) { const n = LAD().pickNum(reason), m = n ? arr(rec.menu).find(z => +z.n === n) : null; if (m) { mPick = m; reason = s(reason).replace(/^\s*(?:#|no\.?\s*|option\s+)?[1-9]\b[\s,.;:-]*/i, ''); if (m.field !== 'estimator') pm = { name: m.name, email: m.email }; } }
+  if (good && reason && !mPick) {
     pmAsked = reason.replace(/^[\s,.:;-]*(the\s+)?(pm|project\s*manager)?[\s,.:;-]*(is|will\s+be|=)?[\s,.:;-]*/i, '').trim();
     /* LSANOTES (owner 11/10: "if I add any notes on the good lead also enter those in that job's project notes"): "GOOD Pat roof is 20 years old"
        → PM Pat + the note "roof is 20 years old" (the first 1–3 words that are one person's name; the rest is the note) */
@@ -1063,12 +1098,13 @@ async function lsaApply(ph, who, isAdm, verb, rec, reason, o){
     for (let k = Math.min(3, w.length); k >= 1 && !pm; k--) { const cand = w.slice(0, k).join(' ').replace(/[,.;:!-]+$/, ''); const hit = await pmByName(cand); if (hit) { pm = hit; notes = w.slice(k).join(' ').replace(/^[\s,.;:-]+/, '').replace(/^(?:is|as|will\s+be)?\s*(?:the\s+)?(?:pm|project\s*manager)\b[\s,.;:!-]*/i, '').trim(); } }   /* "GOOD Pat is pm" → no "is pm" note */
     if (!pm) notes = pmAsked.replace(/[.!]+$/, '');
   }
-  if (!good) notes = reason;
+  if (!good) notes = reason; else if (mPick) notes = s(reason).replace(/[.!]+$/, '');
   /* LEADWATCH (owner 11/19): "the suggested PM is THAT owner" — an owner's GOOD with no PM named → the owner who answered (role-based: the
      sender is Owner 1 / Owner 2 by role); GOOD <code> <PM> or SEND <code> <PM> gives it to someone else */
-  let selfPm = false; if (good && !pm && isAdm && lsaAdmins().indexOf(low(who.email)) >= 0) { let it0 = null; try { it0 = await _D.inboxLead(rec.leadId); } catch (e) {} if (!s(obj(it0).pm) && !s(obj(it0).estimator)) { const me = await pmByEmail(who.email); if (me) { pm = me; selfPm = true; } } }
+  let selfPm = false; if (good && !pm && !mPick && isAdm && lsaAdmins().indexOf(low(who.email)) >= 0) { let it0 = null; try { it0 = await _D.inboxLead(rec.leadId); } catch (e) {} if (!s(obj(it0).pm) && !s(obj(it0).estimator)) { const me = await pmByEmail(who.email); if (me) { pm = me; selfPm = true; } } }
   const r = await decide({ leadId: rec.leadId, name: rec.name, phone: rec.phone, code: rec.code, good, reason: good ? '' : (reason || 'no reason given'), by: who.name || who.email, byEmail: who.email, pm, notes, link: s(rec.link) || LSA_LEADS_URL, isLsa: rec.isLsa !== false });
   await _D.kvCas(SKEY, v => { const st = loadState(v); lsaMarkDone(st, rec.leadId, good ? 'good' : 'bad'); return st; }).catch(() => {});
+  if (mPick && mPick.field === 'estimator') { try { await asgByText(ph, who, rec, mPick.n, { quiet: true }); } catch (e) {} pm = { name: mPick.name, email: mPick.email }; }   /* LEADSADM: an estimator choice */
   let gc = null; if (good) { try { gc = await goodCust(rec.leadId, pm); } catch (e) {} }
   if (good && selfPm) { try { await pmReplied(rec.leadId); await goodLadder(rec.leadId); } catch (e) {} }   /* LEADWATCH: an owner who takes it himself has answered as its PM; an owner's GOOD <code> <PM> waits for that PM's reply */   /* CUSTTEXT2: "a PM will reach out shortly" · LEADWATCH: the GOOD ladder */
   let pmTx = null; if (good && pm && rec.isLsa !== false && low(pm.email) !== low(who.email)) { try { pmTx = await pmAssignText(pm, { leadId: rec.leadId, code: rec.code, name: rec.name, phone: rec.phone, notes, by: who.name || who.email, em: !!rec.em }); } catch (e) {} }   /* LSAFLOW2: the PM's GrayCo text */
@@ -1213,6 +1249,9 @@ async function lsaReply(ph, body, who){
     const rd = await lsaDisputed({ leadId: rec1.leadId, code: rec1.code, name: rec1.name, phone: rec1.phone, by: { name: who.name || who.email, email: who.email }, via: 'text', ph });
     return { handled: true, staff: who.email, lsa: rec1.leadId, disputed: true, already: !!rd.already, closed: rd.closed };
   }
+  /* LEADSADM: "K7Q2 2" — an Owner assigns from the choices on the lead text */
+  const asg = isAdm ? LAD().parseAssign(body) : null, asgRec = asg ? list.find(x => x.code === asg.code && arr(x.menu).length) : null;
+  if (asgRec) return asgByText(ph, who, asgRec, asg.n);
   /* LSASEND (owner 11/10: "send this lead automatically to a PM by saying send lead to PM, so they get assigned and call the lead, then they
      update the GrayCo text … they have to say good or bad and why; if it's bad that goes to admin or office for reasoning and approval"):
      an admin texts "SEND Pat" / "send lead to Pat" / "SEND K7Q2 Pat call after 3" → the lead is Pat's (not yet good), Pat gets the GrayCo text */
@@ -1734,8 +1773,9 @@ function sevenOk(t, hours){
 /* the overnight lead texts of one person → 1+ texts (≤ 1400 characters each), a line per lead */
 function bundleTexts(items){
   const lines = items.map(x => { const L0 = x.lsa || {}; let b = s(x.body || x.text).replace(/^🚨\s*/, '').replace(/^GrayCo( \(\+\d+ more\))?:\s*/, '');
-    b = b.replace(/\s*Reply GOOD [A-Z0-9]{4} \/ BAD [A-Z0-9]{4}\..*$/, '').replace(/\s*GOOD [A-Z0-9]{4} Pat = PM Pat\..*$/, '');
-    return (x.lsa && x.lsa.em ? '🚨 ' : '') + clip(b, 260); });
+    const asg = (/ Assign: reply [A-Z0-9]{4} \+ number — (?:[^.]|\.(?=\S))*\./.exec(b) || [''])[0];   /* LEADSADM: the assign choices stay on the line */
+    b = b.replace(/\s*Reply GOOD [A-Z0-9]{4} \/ BAD [A-Z0-9]{4}\..*$/, '').replace(/\s*GOOD [A-Z0-9]{4} Pat = PM Pat\..*$/, '').replace(asg, '');
+    return (x.lsa && x.lsa.em ? '🚨 ' : '') + clip(b, Math.max(120, 260 - asg.length)) + asg; });
   const codes = items.map(x => s(x.lsa && x.lsa.code)).filter(Boolean);
   const tail = codes.length ? ' Reply with the codes, e.g. ' + (codes.length >= 2 ? 'BAD ' + codes[0] + ', GOOD ' + codes[1] + ' Pat' : 'GOOD ' + codes[0] + ' Pat') + '.' : '';
   const out = []; let cur = 'GrayCo: ' + items.length + ' leads came in after hours —';
