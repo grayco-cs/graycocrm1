@@ -15,15 +15,25 @@
    skipped there (everywhere else it still asks).
 4. The CRM page's sales-pitch rules (RULES-BEGIN … RULES-END) are refreshed verbatim from netlify/functions/_lib/salesguard.js
    (APPRSMOOTH adds the revenue / growth-company pitch: a website "lead" selling GrayCo more revenue is screened, never a customer).
-Every anchor must occur exactly once; a second run prints "already patched".
+Every anchor must occur exactly once; a second run prints "already patched" (or, on a build with an older copy of the
+block, brings that copy up to tools/apprsmooth_block.js and changes nothing else).
 """
 import os, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 path = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, '..', 'index.html')
 MARK = '/* APPRSMOOTH */'
 src = open(path, encoding='utf-8').read()
+TAG = '<script id="gc-patch-apprsmooth">\n'
 if '__GC_PATCH_APPRSMOOTH__' in src:
-    print('already patched'); sys.exit(0)
+    # an earlier build of the block: brought up to tools/apprsmooth_block.js, word for word (the other changes stay as they are)
+    js = open(os.path.join(HERE, 'apprsmooth_block.js'), encoding='utf-8').read()
+    assert src.count(TAG) == 1, 'block tag count'
+    i = src.index(TAG) + len(TAG); j = src.index('</script>', i)
+    if src[i:j] == js:
+        print('already patched'); sys.exit(0)
+    src = src[:i] + js + src[j:]
+    open(path, 'w', encoding='utf-8').write(src)
+    print('APPRSMOOTH block updated to tools/apprsmooth_block.js'); sys.exit(0)
 assert 'APPRSMOOTH' not in src, 'the mark is already used'
 
 def once(a, b):

@@ -43,7 +43,11 @@ const BLOCK = fs.readFileSync(path.join(ROOT, 'tools/apprsmooth_block.js'), 'utf
   ok(rules(T) === rules(sg) && /patch APPRSMOOTH/.test(rules(T)), 'the CRM page\'s sales rules = salesguard.js\'s, word for word (with the APPRSMOOTH rules)');
   const calls = t => (t.match(/(^|[^.\w$])(alert|confirm|prompt)\s*\(/g) || []).length;
   let baseHtml = ''; try { baseHtml = execFileSync('git', ['-C', ROOT, 'show', baseRef() + ':index.html'], { encoding: 'utf8', maxBuffer: 256 << 20 }); } catch (e) {}
-  ok(baseHtml && !/__GC_PATCH_APPRSMOOTH__/.test(baseHtml) && calls(T) === calls(baseHtml) && calls(BLOCK) === 0, 'no new pop-ups: as many alert / confirm / prompt calls as before (' + calls(T) + '), none in the block', [calls(T), calls(baseHtml)]);
+  /* the build without this patch's own text (the block; the AP2 / APPRNOSEND lines carry no dialog either) — on a merged build the
+     commit before the patch is another branch, so its count is shown but not compared */
+  const noBlk = T.replace(/<script id="gc-patch-apprsmooth">[\s\S]*?<\/script>/, '').split('\n').filter(l => !/\/\* APPRSMOOTH \*\//.test(l)).join('\n');
+  const markLines = T.split('\n').filter(l => /\/\* APPRSMOOTH \*\//.test(l)).join('\n');
+  ok(baseHtml && !/__GC_PATCH_APPRSMOOTH__/.test(baseHtml) && calls(BLOCK) === 0 && calls(markLines) === 0 && calls(T) === calls(noBlk), 'no new pop-ups: no alert / confirm / prompt in the block or the changed lines (' + calls(T) + ' in the page, ' + calls(baseHtml) + ' before the patch)', [calls(T), calls(noBlk), calls(baseHtml)]);
   const src = BLOCK + fs.readFileSync(path.join(ROOT, 'tools/patch_APPRSMOOTH.py'), 'utf8');
   ok(!/setInterval\s*\(/.test(src) && !/fetch\s*\(/.test(src), 'no repeating timer and no cloud call in the block');
   ok(!/claude-|sonnet|opus|haiku|gpt-?\d/i.test(src) && !/navy|#1e3a8a|#172554|#1e1b4b|#0f2440|#0b1f3a|#14213d|#1e40af/i.test(src), 'no model names, no navy');
@@ -242,6 +246,7 @@ try {
       /* D. answer in place */
       console.log('D. answer in place');
       const d0 = c.dialogs.length;
+      await c.ev(() => { window.__asEmpty = []; const f = () => { const pg = document.querySelector('body > [data-gc-ap2="green"]'); if (pg && !pg.querySelector('._ap2Card')) window.__asEmpty.push(Math.round(performance.now())); if (!window.__asStop) requestAnimationFrame(f); }; requestAnimationFrame(f); });
       const y0 = await c.ev(sel => { const p = eval(sel); return { st: p.scrollTop, next: Math.round(p.querySelector('._ap2Card[data-id="appr_t4"], ._ap2Card:nth-of-type(2)').getBoundingClientRect().top) }; }, PAGE);
       await tap(c, '._ap2Card[data-id="appr_web_A1"] ._ap2Yes');
       await sleep(250);
@@ -266,6 +271,8 @@ try {
       const ns1 = await c.ev(sel => { const cd = eval(sel).querySelector('._ap2Card[data-id="appr_t2"]'); return { t: cd && (cd.innerText || '').replace(/\s+/g, ' ').trim(), sheet: !!document.getElementById('gc-fa-ask'), pages: [...document.body.children].filter(k => k.getAttribute && k.getAttribute('data-gc-ap2')).map(k => k.getAttribute('data-gc-ap2') + ':' + k.className + ':' + k.querySelectorAll('._ap2Card').length), any: [...document.querySelectorAll('._ap2Card[data-id="appr_t2"]')].map(x => x.className + ' in ' + (x.closest('body > *') || {}).className) }; }, PAGE);
       await sleep(7000);
       ok(hasNs && /nothing will be sent/.test(ns1.t || '') && !ns1.sheet && DECIDED.some(x => x.id === 'appr_t2' && x.op === 'approve' && x.noSend) && !DECIDED.some(x => x.id === 'appr_t2' && !x.noSend), '🔕 Approve, don\'t send: folds with Undo (no yes / no sheet), then recorded with nothing sent', { hasNs, ns1, DECIDED });
+      const emp = await c.ev(() => { window.__asStop = 1; return window.__asEmpty; });
+      ok(!emp.length, 'the customer e-mails never vanish from the page while decisions go through (the approval centre redraws its card when the count changes)', { frames: emp.length, at: emp.slice(0, 5) });
       ok(c.dialogs.length === d0, 'no alert / confirm / prompt the whole time', c.dialogs.slice(d0));
       ok(!c.errs.length, 'no page errors', c.errs.slice(0, 3));
       const st = await c.ev(() => window.__gcApprSmooth && window.__gcApprSmooth.state());

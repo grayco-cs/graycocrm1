@@ -30,8 +30,8 @@ var MO = (function(){
   } catch (e) {}
   return W.MutationObserver;
 })();
-var PEND = {}, OPEN = {}, FOCUS = null;
-var S = W.__gcApprSmooth = { settles: 0, cards: 0, decided: 0, undone: 0, committed: 0, errs: 0 };
+var PEND = {}, OPEN = {}, FOCUS = null, KEEP = {};
+var S = W.__gcApprSmooth = { settles: 0, kept: 0, cards: 0, decided: 0, undone: 0, committed: 0, errs: 0 };
 function s(v){ return v == null ? '' : String(v).trim(); }
 function warn(e){ S.errs++; try { console.warn('[GC APPRSMOOTH]', e && e.message || e); } catch (x) {} }
 function page(){
@@ -187,6 +187,15 @@ function settle(){
       }
     }
     var sec = card.querySelector('._gcAp2Sec');
+    /* the approval centre redraws its whole card when the count changes (after every decision): that wiped the customer e-mails,
+       and patch AP2 put them back up to a second later — the list vanished and came back. The same list goes back at once, where
+       it was (AP2 then updates it in place, as for any change) */
+    if (!sec && KEEP.sec && KEEP.page === p && !KEEP.sec.isConnected) {
+      var ref = KEEP.afterPill ? card.querySelector(':scope > [data-gc-appr-total]') : null;
+      ref = ref ? ref.nextSibling : (card.children[2] || null);
+      card.insertBefore(KEEP.sec, ref); sec = KEEP.sec; S.kept++;
+    }
+    if (sec) { var pv = sec.previousElementSibling; KEEP = { sec: sec, page: p, afterPill: !!(pv && pv.hasAttribute('data-gc-appr-total')) }; }
     if (sec) {
       sec.classList.add('gc-as-sec');
       var hd = sec.firstElementChild, all = sec.querySelector('._ap2All');
@@ -335,7 +344,7 @@ var CSS = (function(){
 })();
 function css(){ if (D.getElementById('gc-apprsmooth-css')) return; var st = D.createElement('style'); st.id = 'gc-apprsmooth-css'; st.textContent = CSS; (D.head || H).appendChild(st); }
 css();
-S.state = function(){ return { on: !!page(), settles: S.settles, cards: S.cards, decided: S.decided, undone: S.undone, committed: S.committed, errs: S.errs, pending: Object.keys(PEND).map(function(k){ return k + ':' + PEND[k].op + ':' + PEND[k].phase; }) }; };
+S.state = function(){ return { on: !!page(), settles: S.settles, kept: S.kept, cards: S.cards, decided: S.decided, undone: S.undone, committed: S.committed, errs: S.errs, pending: Object.keys(PEND).map(function(k){ return k + ':' + PEND[k].op + ':' + PEND[k].phase; }) }; };
 S.settle = run; S.undo = undo; S.commitAll = commitAll;
 try { console.log('[GC] patch APPRSMOOTH: the phone Approvals page — no jumps, compact cards, answer in place with ↩ Undo'); } catch (e) {}
 })(window, document);
