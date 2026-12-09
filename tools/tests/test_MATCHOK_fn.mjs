@@ -109,7 +109,7 @@ const INV = (body) => 'INVOICE\nQ&Z Demo Plumbing LLC\nInvoice #: 702\nDate: 12/
 let sv;
 try {
   sv = await server(INV('Job: 123 Demo St, Memphis TN 38117\nRough-in plumbing'));
-  ok(sv && !sv.certain && sv.route === 'match' && sv.job && sv.job.pid === 'P_KIT', 'D6 server: the street address alone → 🧾 Match this invoice with that job suggested (not booked)', sv && { route: sv.route, why: sv.why, certain: sv.certain, job: sv.job && sv.job.pid });
+  ok(sv && sv.certain && sv.route === 'book' && sv.job && sv.job.pid === 'P_KIT', 'D6 server: the exact street address of ONE job → booked on it (JOBMATCH, owner 12/9: "matching from address pos and dates")', sv && { route: sv.route, why: sv.why, certain: sv.certain, job: sv.job && sv.job.pid });
   sv = await server(INV('PO #: T501\nRough-in plumbing'));
   ok(sv && sv.certain && sv.job && sv.job.pid === 'P_KIT', 'D7 server: the PO → certain', sv && { route: sv.route, why: sv.why, certain: sv.certain });
   sv = await server(INV('Rough-in plumbing'));
