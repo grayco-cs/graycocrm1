@@ -337,6 +337,64 @@ Phases 0–3 ship with zero visible change. Phase 4 is the first owner-visible s
   - `test_POSACCESS` checks that the core matches the catalog, the owner-only rules, that `derive()` agrees with `staff-role`, `office-access`, `mm` and the payroll rule for all 27 people, the `access.staff` answers, that the patch is idempotent, that the page's `GC.can` equals the server's answer, and that nothing reads it yet.
 - **What the snapshot shows** (useful for Phase 6): of the 74 distinct client `isAdmin()` definitions, 19 already answer **true for an office profile** and 24 for an office person known only from the people list. 8 to 11 definitions cannot run outside the page and are recorded as `ERR`.
 
+### 4c. What POSTEAM shipped (12/9) — "we are hiring, give new people roles"
+
+The Owner (12/9): *"We are hiring new people soon, we need more PMs, estimators etc. Make sure when we add people we can give them roles — what they get, what texts etc. We are growing fast, make sure my CRM has room for us to grow."* This is Phase 3 + Phase 4 + a first slice of Phase 5, built on the "works like" rule so **nothing changes for anyone already in the CRM**.
+
+**How it stays safe.** A position writes **today's access fields** (gc_staff `role` / `admin_tier` / `profile` / `payroll`, the people-list `role` / `title` / `payType`). Every existing check (the 132 `isAdmin()` copies, `gcStaffAuth`, MYSCOPE, the RLS functions) keeps reading what it reads today. A built-in position nobody edited changes nothing (`test_POSITIONS0` still passes: 4780 / 0). The alert table feeds `notifyprefs` only for a position an Owner edited or created.
+
+**Files**
+- `netlify/functions/_lib/positions-team.js` — pure rules, run by the server and copied verbatim into the page (`window.__GC_POSTEAM__`): the 85 powers with plain-English labels (`CAP_INFO`), the "Add a person" picker (the Owner's 14 positions + Office, APM, Senior Insurance PM, Mitigation Manager, Field Supervisor, Environmental Tech), the legacy fields each position writes, the alert table (`ALERT_KINDS` = `notifyprefs.KINDS`; levels text / push / in-app / off), routing modes, tabs per "works like", `preview()`, `effective()` (built-in + Owner edits, or custom), the grant guards (`guardEdit` / `guardAssign`: Owner-only powers never leave the Owner tier; an Executive never grants what he lacks), `pickLeast()`.
+- `netlify/functions/_lib/positions-store.js` — the tables (`gc_positions`, `gc_position_cfg`, `gc_position_audit`), `positionOf()`, `holders()`, `save` (version check + audit + re-sync of the legacy fields of everyone holding the position), `reset`, `create`, `archive` (refused while anyone holds it), `setRouting` (Owners only), `assign`, `addPerson`.
+- `netlify/functions/positions.js` — GET list / history (Owners, Executives; the office can read); POST `add-person`, `assign`, `save`, `reset`, `create`, `archive`, `routing`.
+- `netlify/functions/_lib/seats.js` — `loadOf` (open items per person, last 30 days), `bidPick`, `rolePick`, `ctx`.
+- `docs/positions.sql` — the 3 tables (service-key writes only; staff read; the audit table is append-only even for the service key) + `gc_staff.position_id / cap_add / cap_remove / start_date / pay_kind`, with the OK check list. **Not run yet.** Until it is, ➕ Add a person still works on today's fields, and the editor / routing say "run docs/positions.sql first".
+- `tools/patch_POSTEAM.py` → the `gc-patch-posteam` block (before MULTICO): ⚙ Admin → **🧩 Team & positions** with inline tabs ➕ Add a person · 🧩 Positions · 🔔 Alerts table · 🔀 Routing · 👥 People · 📜 History. Teal, no navy, no pop-ups, phone-first.
+- `_lib/positions-core.js` + `docs/positions-catalog.json`: 3 new presets the Owner named — `roofing_manager` (works like a PM, Senior Roofing PM seat), `sales_canvasser` (base), `bookkeeper` (office-manager powers, money.bank).
+- Changed: `bid-inbox.js routeLead` (bids via `seats.bidPick`, insurance / roofing via `seats.rolePick`), `_lib/notifyprefs.js` (position alert defaults + approval duties for edited / custom positions), `_lib/terminate.js` (N people per record).
+
+**➕ Add a person** (Owners and Executives with the Team grant): name, title, cell, e-mail, position (picker + "Custom…"), start date, hourly / salary. The preview shows what the person gets **before** saving: desktop + phone tabs, data scope ("only his own bids" for an Estimator), approvals, texts / alerts by type, quiet hours (6 PM–7 AM; Owners until 9 PM), routing seats. Owners can tick per-person extra powers (`cap_add` / `cap_remove`, each logged). Save writes gc_staff + the people list and creates the sign-in through the same temp-password / must-change-password path Team access uses. An Executive is inserted as staff first and then raised with `exec.setTier('executive')`, so he is never an Owner for a moment.
+
+**🧩 Positions editor** (Owners; an Executive only with an Owner-given `positions.manage`): checklist of powers grouped by area, data scope, alert table, "Works like"; **Save** applies to everyone in the position (their legacy fields are re-synced) and is logged; **Reset to default**; **➕ Custom position** (needs a "works like" base; Owner-only powers can't be ticked); archive (never purge; refused while held).
+
+**🔔 Alert table**: position × alert type → Text / Push / In-app / Off (+ e-mail where the type has it). It becomes the `notifyprefs` default for that position; each person's own 🔔 settings (`gc_notify_prefs`) still win. Quiet hours unchanged.
+
+**Many people per position — the single-seat audit** (every place one person was assumed):
+
+| Spot | Where | Before | Now |
+|---|---|---|---|
+| Senior Estimator (bids, bid invitations) | `_lib/estimator.js` + `bid-inbox.js routeLead` | Seat holder; several estimators and no seat → **nobody** ("Pick a Senior Estimator") | Seat as before; no seat → the **least-busy estimator** (never a PM). Owner option "spread": always least-busy. Each estimator still sees only his own bids (MYSCOPE). |
+| Senior Insurance PM | `_lib/lead-roles.js`, routeLead | Seat; no seat → nobody | Seat as before; no seat → nobody, unless an Owner sets "spread" → least-busy Insurance PM |
+| Senior Roofing PM | `_lib/lead-roles.js`, routeLead | Seat; no seat → nobody | **Unchanged**: seat or nobody. Owner rule: the CRM suggests a roofing manager to an Owner, never auto-assigns, so no "spread" mode here. |
+| Senior PM (approved jobs) | `people.js` route | Seat, else all PMs | Already N-safe — unchanged |
+| Owner 1 / Owner 2 | `_lib/owners.js` | Seats; "the owners" = all Owners | Already N-safe — unchanged; any one Owner is enough for risky actions |
+| Marketing Manager (LSA turn) | `mmmsg.managers` | A list | Already a group — unchanged |
+| Office / Office Manager | To-Do by role, office-kinds | Role groups | Already groups — unchanged; new Bookkeeper / custom office positions join via "works like Office" |
+| Mitigation / on-call | `emergency.js`, on-call rota | Lists / rota | Already lists — unchanged |
+| Plan pickup / plan questions | `ppalert` | The bid's estimator; questions → office + all estimators | Already per-record / group — unchanged |
+| Approval duties | `apprping`, `notifyprefs` duties | By job PM / role groups | Group lists; an edited / custom position's `approvals.*` powers now set the duty defaults |
+| Call order | `callorder` slots | One person per slot by design + a "senior" kind | By design — unchanged |
+| TERMINATE reassignment | `_lib/terminate.js` | A field holding "A, B" was cleared whole; lead `coAssignees` were not handled | Removes **only** the person leaving; the others keep the record; a record left with nobody goes to the Owners' **To assign** list; Undo puts him back in either case |
+| LSA default PM | `smsalert` setting | One setting | **Not changed** (claude/lsamm area) — see "left" |
+| Client `_gcDefEst` / `_gcRoleHolders` | index.html | Read the seat | **Not changed** — the page still shows the seat; the server routes the ambiguous case |
+| Approved-job setup items | claude/setupto | — | Not touched (that branch's area) |
+| Payroll, commission, scoreboard | — | Per person | Already N-safe |
+
+**Deviations from section 2.3**
+- `gc_positions` stores the position body as one `data jsonb` (caps, scope, alerts, works-like, label) instead of separate columns: the editor saves one diff and the audit row keeps before / after.
+- The staff-admin "add a sign-in" steps are repeated in `positions-store.addPerson` (same temp-password + must-change path) rather than calling `staff-admin.js`, so Team access is untouched while other branches work there. Phase 2 folds them together.
+- Alert levels **Push** and **In-app** are stored and shown, but today's paths only branch on text vs. no text (push follows the person's 🔔 settings). Push vs. in-app gating comes with Phase 5.
+
+**What's left**
+1. Run `docs/positions.sql` on Supabase (then the editor, alert table, routing and history go live).
+2. Phase 2 server consolidation (43 `gcStaffAuth` copies → `access.staff`; one add-a-sign-in path).
+3. Phase 5 rest: push / in-app levels gating; the client `_gcDefEst` / `_gcRoleHolders` copies showing the least-busy pick; the LSA default PM as a group (after claude/lsamm); a "suggest a Roofing Manager" card for Owners when roofing has no seat and there are several.
+4. Phase 6: screens reading caps (today a custom position works through "works like").
+5. Phase 7 data scope (hide on screen) for custom scopes, then **7b the server lock** — not started; today an Estimator's "only his own bids" is MYSCOPE's on-screen filter.
+6. Per-person extras (`cap_add` / `cap_remove`) are stored, logged and shown in the preview, but today only `positions.manage` (an Owner letting one Executive edit positions) changes behavior; the rest take effect as Phase 6 moves screens onto caps. The payroll flag follows the position, not the per-person extras.
+
+**Tests**: `test_POSTEAM_fn` (server: add a person + preview, editor guards, custom positions, the alert table into notifyprefs, N-people routing incl. routeLead with 3 estimators, TERMINATE with 2 PMs + undo), `test_POSTEAM` (page, phone + wide, screenshots), `test_POSACCESS` (updated for the new presets / readers), `test_POSITIONS0` unchanged.
+
 ### 4b. Phase 9 — Role workspaces (planned 12/7, not built)
 
 The Owner wants a Superintendent, a Foreman and everyone else to have their own pages, in the CRM and in the app, for the work of their title. Each position gets:

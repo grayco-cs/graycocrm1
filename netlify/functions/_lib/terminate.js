@@ -158,17 +158,22 @@ function clearRec(kind, r, P, code, at){
   if (r.termAssign && r.termAssign.code === code) return { info: infoOf(kind, r, r.termAssign.was) };   /* done on an earlier try */
   if (!K.open(r)) return null;
   const was = {}, out = Object.assign({}, r);
-  K.names.forEach(f => { const em = K.emails[f]; if ((s(r[f]) && samePerson(r[f], P)) || (em && P.email && low(r[em]) === P.email && s(r[f]))) { was[f] = r[f]; out[f] = ''; if (em && em in r) { was[em] = r[em]; out[em] = ''; } } });
+  K.names.forEach(f => { const em = K.emails[f];
+    /* POSTEAM: a field naming several people ("PM A, PM B" — two PMs on one job) loses only this person; the others stay on it */
+    const many = namesOf(r[f]); if (many.length > 1 && many.some(n => samePerson(n, P))) { was[f] = r[f]; out[f] = many.filter(n => !samePerson(n, P)).join(', '); if (em && P.email && low(r[em]) === P.email) { was[em] = r[em]; out[em] = ''; } return; }
+    if ((s(r[f]) && samePerson(r[f], P)) || (em && P.email && low(r[em]) === P.email && s(r[f]))) { was[f] = r[f]; out[f] = ''; if (em && em in r) { was[em] = r[em]; out[em] = ''; } } });
+  /* POSTEAM: a lead's second people (coAssignees: [{ name, email }]) — only this person comes off */
+  if (Array.isArray(r.coAssignees) && r.coAssignees.some(c => c && (samePerson(c.name, P) || (P.email && low(c.email) === P.email)))) { was.coAssignees = r.coAssignees; out.coAssignees = r.coAssignees.filter(c => !(c && (samePerson(c.name, P) || (P.email && low(c.email) === P.email)))); }
   Object.keys(K.emails).forEach(f => { const em = K.emails[f]; if (P.email && low(r[em]) === P.email && !(em in was)) { was[em] = r[em]; out[em] = ''; } });
   K.lists.forEach(f => { const l = namesOf(r[f]); if (l.some(n => samePerson(n, P))) { was[f] = r[f]; out[f] = l.filter(n => !samePerson(n, P)).join(', '); } });
   if (!Object.keys(was).length) return null;
   out.termAssign = { code, at, was, wasName: P.name, wasEmail: P.email };
   out.updatedAt = at; if ('savedAt' in r || kind === 'job') out.savedAt = at;
-  if (K.fe) { const fe = Object.assign({}, obj(r._fe)); Object.keys(was).forEach(f => { if (K.lists.indexOf(f) < 0) fe[f] = { v: '', at, by: 'Owner (text): terminated', was: [s(was[f])].filter(Boolean) }; }); out._fe = fe; }
+  if (K.fe) { const fe = Object.assign({}, obj(r._fe)); Object.keys(was).forEach(f => { if (K.lists.indexOf(f) < 0 && f !== 'coAssignees') fe[f] = { v: s(out[f]), at, by: 'Owner (text): terminated', was: [s(was[f])].filter(Boolean) }; }); out._fe = fe; }
   return { rec: out, info: infoOf(kind, r, was) };
 }
 const ROLE_LABEL = { pm: 'PM', projectManager: 'PM', pmName: 'PM', superintendent: 'Superintendent', super: 'Superintendent', foreman: 'Foreman', estimator: 'Estimator', apm: 'APM',
-  assignedTo: 'Assigned', owner: 'Lead owner', assignee: 'Assigned', crewLead: 'Crew lead', assignees: 'To-do', step: 'Approver' };
+  assignedTo: 'Assigned', owner: 'Lead owner', coAssignees: 'Second person', assignee: 'Assigned', crewLead: 'Crew lead', assignees: 'To-do', step: 'Approver' };
 function infoOf(kind, r, was){
   const store = kind === 'inbox' ? INBOX : kind === 'todo' ? TASKS : kind === 'approval' ? APPR : KINDS[kind].key;
   const label = kind === 'todo' ? clip(r.label, 70) : kind === 'approval' ? clip((s(r.title) || s(r.kind).replace(/_/g, ' ')) + (s(r.jobName) ? ' — ' + s(r.jobName) : ''), 70) : kind === 'inbox' ? clip(s(r.title || r.address), 70) : KINDS[kind].label(r);
@@ -324,7 +329,9 @@ async function undo(ownerEmail, code){
   const give = (store, f) => updateRecs(store, r => { if (!(r.termAssign && r.termAssign.code === code)) return null; if (r.termAssign.undoneAt) return { info: { id: s(r.id), back: !!r.termAssign.back } };
     const e = mine.find(x => x.store === store && x.recId === s(r.id)); if (!e) return null; const y = f(r); if (!y) return { rec: Object.assign({}, r, { termAssign: Object.assign({}, r.termAssign, { undoneAt: at, back: false }) }), info: { id: s(r.id), back: false } };
     y.termAssign = Object.assign({}, r.termAssign, { undoneAt: at, back: true }); y.updatedAt = at; return { rec: y, info: { id: s(r.id), back: true } }; });
-  const stillEmpty = (r, was) => Object.keys(was).every(f => f === 'apm' || /Email$/.test(f) || f === 'steps' || f === 'step' || !s(r[f]));
+  const stillEmpty = (r, was) => { const ta = obj(r.termAssign), P = { n: norm(ta.wasName), email: low(ta.wasEmail) };
+    return Object.keys(was).every(f => f === 'apm' || /Email$/.test(f) || f === 'steps' || f === 'step' || f === 'coAssignees' || !s(r[f])
+      || (namesOf(was[f]).length > 1 && s(r[f]) === namesOf(was[f]).filter(n => !samePerson(n, P)).join(', ')));   /* POSTEAM: the other people on it stayed */ };
   for (const kind of Object.keys(KINDS)) {
     const K = KINDS[kind];
     try { const w = await give(K.key, r => { const was = obj(r.termAssign.was); if (!stillEmpty(r, was)) return null;
