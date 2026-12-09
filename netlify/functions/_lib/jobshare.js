@@ -58,6 +58,21 @@ function jobFiles(data, pid){
   const SD = data.gc_sub_docs && typeof data.gc_sub_docs === 'object' && !Array.isArray(data.gc_sub_docs) ? data.gc_sub_docs : {};
   Object.keys(SD).forEach(function(id){ const c = SD[id] && SD[id].coi; if (!c || typeof c !== 'object') return; const sb = SUBS.find(function(z){ return s(z.id) === id; });
     add('coi', id, c.ref, c.data, Object.assign({}, c, { name: 'COI — ' + s(sb && (sb.company || sb.name) || id), cat: 'certificate of insurance' }), { subFacing: true, onJob: !!subIds[id] }); });
+  /* patch DOCEDIT: an edited version (✏️ Edit before sending — projectDocs.editOf = "<k>:<id>" of the paper it was made from) is
+     the same paper: it keeps every block its original has (a sub-cost paper stays one whatever it is called now, a photo kept from
+     the customer stays kept) — the original's file is looked up in this same job's list, along the whole chain of edits */
+  const byKey = {}; out.forEach(function(f){ byKey[f.k + ':' + f.id] = f; });
+  out.forEach(function(f){
+    if (f.k !== 'doc') return;
+    let o = f, seen = {};
+    while (o && s(o.meta && o.meta.editOf) && !seen[o.k + ':' + o.id]) { seen[o.k + ':' + o.id] = 1; o = byKey[s(o.meta.editOf)] || null;
+      if (!o) break;
+      const c = classify(o);
+      if (c.subCost) f.subCost = true;
+      if (c.price) f.price = true;
+      if (o.photo) { f.photo = true; f.custOk = f.custOk !== false && c.custOk; f.subOk = f.subOk !== false && c.subOk; }
+    }
+  });
   return out;
 }
 function classify(f){
