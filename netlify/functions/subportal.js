@@ -3051,10 +3051,11 @@ async function crmSubs(){
   let sbk = null; try { sbk = await SBK().matcher(); } catch (e) { sbk = null; }   /* patch SUBBLOCK: a ⛔ blocked sub reads as ⛔ Do not use (never offered) */
   /* patch AUTO7: each sub's scorecard (0–100 + a letter) — the best first when picking who gets the bid package */
   let more = {}; try { more = await kvRead(['schedule', 'punch', 'gc_warranty_tickets', 'gc_sub_ratings']); } catch (e) {}
+  let fv = null; try { fv = await require('./_lib/subfav.js').flagger(); } catch (e) { fv = null; }   /* patch SUGGESTINV: ⭐ favorites (the ⭐ Preferred flag) starred on the bid site / a suggested row count at once */
   const FA = require('./_lib/fa-core.js');
   return crmSubList(data).filter(function(r){ return s(r.id); }).map(function(r){
     let sc = null; try { sc = FA.subScore(r, { schedule: more.schedule, punch: more.punch, tickets: more.gc_warranty_tickets, ratings: more.gc_sub_ratings }); } catch (e) {}
-    return { id: s(r.id), name: s(r.name || r.company), company: s(r.company), email: low(r.email), phone: s(r.phone), trade: s(r.trade || r.cat), score: sc ? sc.score : null, grade: sc ? sc.letter : '', flag: sbk && [r.email, r.contactEmail].some(function(x){ return !!sbk(x); }) ? 'dnu' : /^(preferred|dnu)$/.test(low(r.subFlag)) ? low(r.subFlag) : '', subBlocked: sbk && [r.email, r.contactEmail].some(function(x){ return !!sbk(x); }) ? true : undefined, pending: crmSubApproved(r) ? undefined : (low(r.portal && r.portal.status) || 'pending') };   /* patch SUBAPPR */
+    return { id: s(r.id), name: s(r.name || r.company), company: s(r.company), email: low(r.email), phone: s(r.phone), trade: s(r.trade || r.cat), score: sc ? sc.score : null, grade: sc ? sc.letter : '', flag: sbk && [r.email, r.contactEmail].some(function(x){ return !!sbk(x); }) ? 'dnu' : (fv ? fv(r.subFlag, { id: r.id, email: r.email, contactEmail: r.contactEmail, subFlagAt: r.subFlagAt }) : /^(preferred|dnu)$/.test(low(r.subFlag)) ? low(r.subFlag) : ''), favAt: s(r.subFlagAt) || undefined, subBlocked: sbk && [r.email, r.contactEmail].some(function(x){ return !!sbk(x); }) ? true : undefined, pending: crmSubApproved(r) ? undefined : (low(r.portal && r.portal.status) || 'pending') };   /* patch SUBAPPR */
   }).sort(function(a, b){ const fw = function(x){ return x.flag === 'preferred' ? 1 : x.flag === 'dnu' ? -1 : 0; };   /* patch DEPTH1: ⭐ Preferred first, ⛔ Do not use last */
     return fw(b) - fw(a) || (b.score == null ? -1 : b.score) - (a.score == null ? -1 : a.score) || a.name.localeCompare(b.name); });
 }
@@ -3320,6 +3321,41 @@ async function inviteClean(who, body){
   job.updatedAt = at; rows.push(rowFor('jobs', job));
   await upsertRows(rows, who.email);
   return { ok: true, dry: false, jobTrades: want, remove: drop.map(function(x){ return Object.assign({}, x, { whyText: say[x.why] }); }), removed: drop.length, keptNoTrade: noTrade.length };
+}
+/* ═══ patch SUGGESTINV: 📨 Suggested invites on the bid site's staff job page — the CRM's own list (bid-hub suggestFor: the invite picker's
+   rows, trade + service area + license + not invited, ranked by past bids / awards). Who: bid-site staff whose role invites subs — an admin /
+   Owner, an Executive, the office, an estimator, a PM or an APM (by role, never a name), or this job's PM. Read only: nothing is sent here. */
+async function sgMay(who, job){
+  if (!who || !who.isAdmin) return false;
+  const pr = await bmRole(who, job); if (pr.can) return true;
+  let txt = low(who.staff && who.staff.role);
+  try { const r = await fetch(sbUrl() + '/rest/v1/gc_staff?select=profile,role,admin_tier&email=eq.' + encodeURIComponent(who.email), { headers: H() });
+    if (r.ok) arr(await r.json()).forEach(function(row){ txt += ' ' + low(row.profile) + ' ' + low(row.role) + ' ' + low(row.admin_tier); }); } catch (e) {}
+  try { const u = (await crmUsers()).find(function(x){ return x && low(x.email) === who.email && x.active !== false; }); if (u) txt += ' ' + low(u.role) + ' ' + low(u.profile) + ' ' + low(u.title); } catch (e) {}
+  return require('./_lib/suggestinv.js').mayRole(txt);
+}
+/* ⭐ star / unstar a favorite sub (the CRM's ⭐ Preferred flag) — same roles as the suggestions; bid-hub subStar does it (and logs who / when) */
+async function subStar(who, body){
+  if (!who.isAdmin) throw Fail(403, 'GrayCo staff only.');
+  if (!(await sgMay(who, null))) throw Fail(403, 'Only an admin, an Executive, the office, an estimator, a PM or an APM stars a favorite sub.');
+  const r = await require('./bid-hub.js')._test.subStar({ email: low(who.email), name: s(who.profile && who.profile.name) }, { crmId: s(body.crmId), email: low(body.email), company: s(body.company), on: body.on !== false });
+  if (r.code) throw Fail(r.code, r.error);
+  return r;
+}
+/* the ⭐ list for the bid site's approved subs (e-mail / CRM id → on) */
+async function subFavs(who){
+  if (!who.isAdmin) throw Fail(403, 'GrayCo staff only.');
+  const FV = require('./_lib/subfav.js'); const canStar = await sgMay(who, null);
+  let crm = []; try { crm = (await crmSubs()).filter(function(c){ return c.flag === 'preferred'; }).map(function(c){ return { crmId: c.id, email: c.email }; }); } catch (e) {}
+  return { ok: true, canStar: canStar, favs: crm.concat((await FV.list()).filter(function(f){ return f.on && !f.crmId; }).map(function(f){ return { crmId: '', email: f.email }; })) };
+}
+async function inviteSuggest(who, body){
+  if (!who.isAdmin) throw Fail(403, 'GrayCo staff only.');
+  const job = await bmJob(body.jobId);
+  if (!(await sgMay(who, job))) throw Fail(403, 'Only an admin, an Executive, the office, an estimator, a PM or an APM sees the suggested invites.');
+  const r = await require('./bid-hub.js')._test.suggestFor(s(job.id));
+  if (r.code) throw Fail(r.code, r.error);
+  return r;
 }
 /* ═══ patch INVITEPICK (owner 12/3 "invite subs i should be able to type companies here or names of companies pms sub names etc"): the bid
    site's ✉ Invite subs search — the same CRM Subs list as MANUALBID's "sub not listed" picker (crmSubs: ⭐ first, ⛔ Do-not-use dropped here),
@@ -4244,6 +4280,9 @@ exports.handler = async function (event) {
     if (action === 'paper-notes' || action === 'paper-typed') return J(200, await require('./_lib/denynote.js').bidSite(who, body, action, Object.assign({ getRow: getRow }, who.profile && !who.isAdmin ? pwDeps(who.profile.id, who.profile) : {})));   /* patch DENYNOTE: ⚠ a COI / W-9 GrayCo denied + ✍ Enter it by hand (the signed-in sub's own company only) */
     if (action === 'takeoffs') return J(200, await takeoffsAct(who, body));   /* patch MEASURE */
     if (action === 'invite-send') return J(200, await inviteSend(who, body));
+    if (action === 'invite-suggest') return J(200, await inviteSuggest(who, body));
+    if (action === 'sub-star') return J(200, await subStar(who, body));   /* patch SUGGESTINV: ⭐ favorite */
+    if (action === 'sub-favs') return J(200, await subFavs(who));   /* patch SUGGESTINV: 📨 Suggested invites (read only — the send is invite-send on a person's click) */
     if (action === 'invite-archive') return J(200, await inviteArchive(who, body));
     if (action === 'sub-block') return J(200, await subBlockAct(who, body));   /* patch SUBBLOCK: ⛔ Block this sub (forever) · ✅ Unblock · the list (staff; by role) */
     if (action === 'invite-sendnow') return J(200, await inviteSendNow(who, body));   /* patch INVITEHOLD: ⏰ Send now on a held invite (admin) */   /* patch BIDINVITE2: ✕ on an invite row — archived, the link stops working */

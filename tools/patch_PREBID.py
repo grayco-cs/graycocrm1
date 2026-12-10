@@ -38,14 +38,14 @@ src = once(src, "+ (W._gcBidCoi ? W._gcBidCoi.chip(l, bc) : '') /* patch BIDCOI 
            "+ (W._gcBidCoi ? W._gcBidCoi.chip(l, bc) : '') /* patch BIDCOI */ + (W._gcPreBid ? W._gcPreBid.chip(l) : '') /* patch PREBID */")
 src = once(src, "  if (UI.mi) { var d = distOf(l); if (d == null || d > UI.mi) return false; }",
            "  if (UI.mi) { var d = distOf(l); if (d == null || d > UI.mi) return false; }\n  if (UI.pb && !(W._gcPreBid && W._gcPreBid.upcoming(l))) return false;   /* patch PREBID */")
-src = once(src, "function anyFilter(){ return !!(UI.k || UI.un || UI.wk",
-           "function anyFilter(){ return !!(UI.pb /* patch PREBID */ || UI.k || UI.un || UI.wk")
-src = once(src, "['un', 'wk', 'd7', 'nc', 'exp', 'closed', 'imp', 'arch'].forEach(function(k){ UI[k] = false; });",
-           "['un', 'wk', 'd7', 'nc', 'exp', 'closed', 'imp', 'arch', 'pb'].forEach(function(k){ UI[k] = false; });")
-src = once(src, "JSON.stringify([UI.k, UI.un, UI.wk, UI.d7,",
-           "JSON.stringify([UI.pb, UI.k, UI.un, UI.wk, UI.d7,")
-src = once(src, "else if (k === 'un' || k === 'wk') UI[k] = !UI[k];",
-           "else if (k === 'un' || k === 'wk' || k === 'pb') UI[k] = !UI[k];")
+src = once(src, "function anyFilter(){ return !!(UI.k || UI.un || ",   # PORTALSTAGE puts UI.pk after UI.un: the anchor stops there
+           "function anyFilter(){ return !!(UI.pb /* patch PREBID */ || UI.k || UI.un || ")
+src = once(src, "'closed', 'imp', 'arch'].forEach(function(k){ UI[k] = false; });",   # PORTALSTAGE adds 'pk' earlier in this list
+           "'closed', 'imp', 'arch', 'pb'].forEach(function(k){ UI[k] = false; });")
+src = once(src, "JSON.stringify([UI.k, UI.un, ",   # PORTALSTAGE puts UI.pk after UI.un
+           "JSON.stringify([UI.pb, UI.k, UI.un, ")
+src = once(src, "else if (k === 'un' || k === 'wk'",   # PORTALSTAGE adds || k === 'pk' after this
+           "else if (k === 'un' || k === 'wk' || k === 'pb'")
 src = once(src, "      + chipB('wk', '⏰ Due this week', UI.wk, 'Bid due from today through Sunday')",
            "      + chipB('wk', '⏰ Due this week', UI.wk, 'Bid due from today through Sunday')\n      + chipB('pb', '🚶 Pre-bid', !!UI.pb, 'Leads with a pre-bid / site walk meeting still to come (⚠ = mandatory)')   /* patch PREBID */")
 

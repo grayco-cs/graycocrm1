@@ -23,6 +23,7 @@ import { setCurLang, curLang, dloc, fmtDate, fmtDateTime, Tx, txOf, tradeName, t
 import { LicBox, licErr, licUpload, LicDocFields, licProfileErr } from './TradeLic.jsx';   // patch TRADELIC: Electrical / HVAC / new-construction Plumbing need the license (number + file)
 import { TradeChips as StTradeChips, AreaPicker, areaHas, areaOut, areaFrom, tradesPickedFrom, tradesOut, FinishProfile, finishMissing, AreaFlag, TC as stTC } from './SubTrades.jsx';   // patch SUBTRADES: the master trade list, the service-area picker, "Finish your profile"
 import { SpDesc, SpPrices, SpProfileCard, SpBanner, SpStaffBar, SpStaffBox, SpEstimateRefs, spFilter, spSignupErr, spRowsOut, spTermsOut, spBlankRow } from './SubPrice.jsx';   // patch SUBPRICE: what a sub does + their prices
+import { SuggestInv, FavStar, useFavs } from './SuggestInv.jsx';   // patch SUGGESTINV: 📨 Suggested invites (the CRM's list, one click sends through invite-send)
 import '../../invite-fit.js';   // patch BIDINVITE2: window._gcInviteFit — the same invitee / trade rules as the server and the CRM
 /* patch BIDES: Ls('English', 'Español') — the words of a screen in the language picked (the T dictionary is for the shared ones) */
 const Ls = (en, es) => curLang() === 'es' ? es : en;
@@ -6576,7 +6577,9 @@ function PendingSubs({ t, users, setUsers, showToast }) {
    ============================================================ */
 function ApprovedSubs({ t, users, setUsers, subDocs, showToast }) {
   const [spF, setSpF] = useState({ q: '', trade: '', has: false });   /* patch SUBPRICE: trade / has prices / search */
-  const approvedAll = users.filter(u => u.role === 'sub' && u.approved), approved = spFilter(approvedAll, spF);
+  const fv = useFavs();   /* patch SUGGESTINV: ⭐ favorites (the CRM's ⭐ Preferred flag) — star / unstar, "⭐ Favorites" shows only them */
+  const [favOnly, setFavOnly] = useState(false);
+  const approvedAll = users.filter(u => u.role === 'sub' && u.approved), approved = spFilter(approvedAll, spF).filter(u => !favOnly || fv.isFav(u));
   const [viewingDocs, setViewingDocs] = useState(null);  // user whose docs we're viewing
   const [viewingWork, setViewingWork] = useState(null);  // user whose CRM work & pay we're viewing
   const [crmSubs, setCrmSubs] = useState(null);          // the CRM's subcontractor list, for linking
@@ -6660,6 +6663,7 @@ function ApprovedSubs({ t, users, setUsers, subDocs, showToast }) {
     <div>
       <SectionHeader icon={Users} title={t.approvedSubs} count={approved.length} />
       <SpStaffBar users={approvedAll} f={spF} setF={setSpF} />
+      <div style={{ margin: '0 0 10px' }}><button type="button" data-fav-only="1" aria-pressed={favOnly} onClick={() => setFavOnly(!favOnly)} style={{ border: `1px solid ${favOnly ? '#D4A017' : '#E2E8F0'}`, background: favOnly ? '#FFFBEB' : '#fff', color: '#1F2937', borderRadius: 999, padding: '5px 12px', fontWeight: 700, fontSize: 12.5, minHeight: 34, cursor: 'pointer' }}>⭐ {Ls('Favorites', 'Favoritos')} ({approvedAll.filter(u => fv.isFav(u)).length})</button></div>   {/* patch SUGGESTINV */}
       <div style={{ display: 'grid', gap: 10, gridTemplateColumns: 'repeat(auto-fill, minmax(340px, 1fr))' }}>
         {approved.map(u => {
           const check = hasCurrentRequired(u.id, subDocs || {});
@@ -6667,7 +6671,7 @@ function ApprovedSubs({ t, users, setUsers, subDocs, showToast }) {
           return (
             <Card key={u.id}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'start', marginBottom: 8 }}>
-                <div style={{ fontFamily: styles.fontDisplay, fontSize: 18, fontWeight: 600 }}>{u.company}</div>
+                <div style={{ display: 'flex', gap: 8, alignItems: 'center', minWidth: 0 }}>{fv.canStar ? <FavStar on={fv.isFav(u)} busy={fv.busy === u.id} name={u.company} onToggle={() => fv.toggle(u, showToast)} data={{ 'data-sub-star': u.id }} /> : (fv.isFav(u) ? <span data-sub-fav={u.id} title={Ls('Favorite', 'Favorito')}>⭐</span> : null)}<div style={{ fontFamily: styles.fontDisplay, fontSize: 18, fontWeight: 600 }}>{u.company}</div></div>   {/* patch SUGGESTINV: ☆ / ⭐ */}
                 {check.ok
                   ? <Badge color={styles.green}>✓ {Ls('Docs', 'Documentos')}</Badge>
                   : <Badge color={styles.red}>! {Ls('Docs', 'Documentos')}</Badge>}
@@ -8149,6 +8153,7 @@ function InvitePanel({ t, job, invites, addInvite, setInvites, showToast, users 
       <div style={{ fontSize: 12, color: styles.text2, marginBottom: 10, lineHeight: 1.5 }}>
         {t.inviteHint2}
       </div>
+      <SuggestInv job={job} setInvites={setInvites} showToast={showToast} />   {/* patch SUGGESTINV: 📨 Suggested invites */}
       <InvitePick t={t} job={job} invites={invites} setInvites={setInvites} users={users} showToast={showToast} />   {/* patch INVITEPICK: one search box (company / person / trade / e-mail) */}
       {/* patch INVGROUPS: 👥 Pick several — bulk invite + saved groups */}
       <InviteBulk t={t} job={job} invites={invites} setInvites={setInvites} users={users} showToast={showToast} crmDir={crmDir} loadDir={loadDir} />
@@ -8264,6 +8269,7 @@ function InvitePick({ t, job, invites, setInvites, users, showToast }) {
   const [nm, setNm] = useState({});              /* person key → the e-mail being typed for a sub with none */
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
+  const [favOnly, setFavOnly] = useState(false);   /* patch SUGGESTINV: ⭐ Favorites — every starred sub (the ⭐ Preferred flag), no typing */
   const asked = useRef(false);
   function load() {
     if (asked.current) return; asked.current = true;
@@ -8299,17 +8305,19 @@ function InvitePick({ t, job, invites, setInvites, users, showToast }) {
   const ql = q.trim().toLowerCase();
   const typed = ipTyped(q);
   const hits = React.useMemo(() => {
-    if (!dir || ql.length < 2) return [];
+    if (!dir || (ql.length < 2 && !favOnly)) return [];
     const res = [];
     cos.forEach(co => {
+      if (favOnly && co.flag !== 'preferred') return;
+      if (ql.length < 2) { res.push({ co, p: co.people.length === 1 ? co.people[0] : null, r: 0 }); if (co.people.length > 1) co.people.forEach(p => res.push({ co, p, under: true, r: 0 })); return; }
       const cn = co.company.toLowerCase();
       if (cn.includes(ql) || co.trades.some(x => String(x).toLowerCase().includes(ql))) { const r0 = cn.startsWith(ql) ? 0 : cn.includes(ql) ? 1 : 2; res.push({ co, p: co.people.length === 1 ? co.people[0] : null, r: r0 });
         if (co.people.length > 1) co.people.forEach(p => res.push({ co, p, under: true, r: r0 }));   /* patch SUBCO: "<Company> — 2 people" (all) + each person under it (just that one) */
         return; }
       co.people.forEach(p => { if ((p.name + ' ' + p.email + ' ' + p.role).toLowerCase().includes(ql)) res.push({ co, p, r: p.name.toLowerCase().startsWith(ql) ? 0 : 1 }); });
     });
-    return res.sort((a, b) => (a.co.flag === 'preferred' ? 0 : 1) - (b.co.flag === 'preferred' ? 0 : 1) || a.r - b.r || a.co.company.localeCompare(b.co.company) || (a.under ? 1 : 0) - (b.under ? 1 : 0)).slice(0, 24);
-  }, [dir, cos, ql]);
+    return res.sort((a, b) => (a.co.flag === 'preferred' ? 0 : 1) - (b.co.flag === 'preferred' ? 0 : 1) || a.r - b.r || a.co.company.localeCompare(b.co.company) || (a.under ? 1 : 0) - (b.under ? 1 : 0)).slice(0, favOnly && ql.length < 2 ? 80 : 24);
+  }, [dir, cos, ql, favOnly]);
   function add(list) {
     const fresh = list.filter(p => p.email && stateOf(p) === 'ok');
     if (!fresh.length) return 0;
@@ -8407,10 +8415,11 @@ function InvitePick({ t, job, invites, setInvites, users, showToast }) {
           placeholder={t.ipPlaceholder || 'Company, person, trade or e-mail'} value={q}
           onFocus={load} onChange={e => { setQ(e.target.value); setMsg(''); load(); }}
           onKeyDown={e => { if (e.key !== 'Enter') return; e.preventDefault(); if (typed.length) addTyped(); else if (hits.length === 1) tapHit(hits[0]); }} />
+        <button type="button" data-ip-fav="1" aria-pressed={favOnly} onClick={() => { setFavOnly(!favOnly); load(); }} title={Ls('Show every ⭐ favorite sub', 'Ver todos los subs ⭐ favoritos')} style={{ border: `1px solid ${favOnly ? '#D4A017' : styles.border}`, background: favOnly ? '#FFFBEB' : '#fff', color: '#1F2937', borderRadius: 999, padding: '0 12px', fontWeight: 700, fontSize: 13, minHeight: 40, cursor: 'pointer' }}>⭐ {Ls('Favorites', 'Favoritos')}</button>
         <Btn size="md" icon={Send} onClick={send} disabled={busy} data-invite-send="1">{busy ? '…' : (t.inviteSend || 'Invite') + (tray.length ? ' (' + (tray.length + typed.filter(e => !inTray(e)).length) + ')' : '')}</Btn>
       </div>
       {denied && <div data-ip-denied="1" style={{ ...small, color: '#B45309', marginBottom: 6 }}>{denied}</div>}
-      {!denied && ql.length >= 2 && (
+      {!denied && (ql.length >= 2 || favOnly) && (
         <div data-ip-hits="1" style={{ border: `1px solid ${styles.border}`, borderRadius: 8, background: '#fff', marginBottom: 8, overflow: 'hidden' }}>
           {typed.length > 0 && <button type="button" data-ip-addmail="1" onClick={addTyped} style={{ display: 'block', width: '100%', textAlign: 'left', padding: '8px 10px', border: 'none', borderBottom: `1px solid ${styles.border}`, background: '#FFFBEB', cursor: 'pointer', fontSize: 13, ...wrap }}>
             ＋ {t.ipAddMail || 'Add'} <b>{typed.join(', ')}</b></button>}
