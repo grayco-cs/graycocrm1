@@ -2889,13 +2889,16 @@ function JobList({ t, jobs, user, users, invites, onOpen, bids }) {
 
 /* patch BIDEST: the people who can be a job's PM / estimator (GrayCo staff on the bid site), the Senior Estimator (the CRM's
    Admin → 🧮 Senior Estimator setting, marked by the server), and a commercial bid job (type commercial or not set) */
-function staffPick(users) { return (users || []).filter(u => u && u.role === 'admin'); }
-function seniorEstimatorOf(users) { return staffPick(users).find(u => u.seniorEstimator) || null; }
+/* patch PICKROLES (owner 12/10: "All APMs can estimate, so can PMs. If you're just an estimator you can only estimate."): kind 'est' / 'pm' →
+   the people the CRM's roles allow there (the server marks each GrayCo person pick: { est, pm } — _lib/pickroles.js); pickOnly people
+   (picked by the CRM's roles, no bid-site profile) are only for these pickers */
+function staffPick(users, kind) { const a = (users || []).filter(u => u && u.role === 'admin'); return kind && a.some(u => u.pick) ? a.filter(u => !u.pick || u.pick[kind]) : a.filter(u => !u.pickOnly); }
+function seniorEstimatorOf(users) { return staffPick(users, 'est').find(u => u.seniorEstimator) || null; }
 function commercialJob(j) { const v = String((j && j.projectType) || '').toLowerCase(); return !v || v === 'commercial'; }
 /* ✎ Edit Job Details: a PM / estimator id that is not one of the people in the list is no pick at all (the select used to SHOW the
    first person while the form held '' — "Please select an Estimator." with an estimator on screen); a commercial job with none → the Senior Estimator */
 function pickOrDefault(id, users, job, isEst) {
-  const list = staffPick(users);
+  const list = staffPick(users, isEst ? 'est' : 'pm');   /* patch PICKROLES */
   if (id && list.some(u => u.id === id)) return id;
   if (isEst && commercialJob(job)) { const se = seniorEstimatorOf(users); if (se) return se.id; }
   return '';
@@ -4179,7 +4182,7 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
               <select style={inputStyle} value={editForm.pmId} data-edit-pm="1"
                 onChange={e => setEditForm({ ...editForm, pmId: e.target.value })}>
                 {!editForm.pmId && <option value="">{t.selectPerson}</option>}
-                {staffPick(users).map(u => (
+                {staffPick(users, 'pm').map(u => (
                   <option key={u.id} value={u.id}>{u.name}{u.title ? ` — ${u.title}` : ''}</option>
                 ))}
               </select>
@@ -4188,7 +4191,7 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
               <select style={inputStyle} value={editForm.estimatorId} data-edit-est="1"
                 onChange={e => setEditForm({ ...editForm, estimatorId: e.target.value })}>
                 {!editForm.estimatorId && <option value="">{t.selectPerson}</option>}
-                {staffPick(users).map(u => (
+                {staffPick(users, 'est').map(u => (
                   <option key={u.id} value={u.id}>{u.name}{u.title ? ` — ${u.title}` : ''}</option>
                 ))}
               </select>
@@ -5502,7 +5505,7 @@ function TradeScopesEditor({ t, tradeScopes, setTradeScopes, showToast }) {
    ============================================================ */
 function AddJob({ t, jobs, setJobs, user, users, showToast, setView, onOpen }) {
   const [form, setForm] = useState({
-    title: '', address: '', bidDueDate: '', pmId: user.id, estimatorId: (seniorEstimatorOf(users) || user).id,   /* patch BIDEST: a new (commercial) bid job → the Senior Estimator */
+    title: '', address: '', bidDueDate: '', pmId: staffPick(users, 'pm').some(u => u.id === user.id) ? user.id : '', estimatorId: (seniorEstimatorOf(users) || (staffPick(users, 'est').some(u => u.id === user.id) ? user : {})).id || '',   /* patch PICKROLES */   /* patch BIDEST: a new (commercial) bid job → the Senior Estimator */
    
     visibility: 'public', bidResultsSharing: 'private',
     grayCoRole: 'gc', tradesSought: '',
@@ -5754,7 +5757,7 @@ function AddJob({ t, jobs, setJobs, user, users, showToast, setView, onOpen }) {
             <select style={inputStyle} value={form.pmId}
               onChange={e => setForm({ ...form, pmId: e.target.value })}>
               <option value="">{t.selectPM}</option>
-              {users.filter(u => u.role === 'admin').map(u => (
+              {staffPick(users, 'pm').map(u => (
                 <option key={u.id} value={u.id}>
                   {u.name}{u.title ? ` — ${u.title}` : ''}
                 </option>
@@ -5765,7 +5768,7 @@ function AddJob({ t, jobs, setJobs, user, users, showToast, setView, onOpen }) {
             <select style={inputStyle} value={form.estimatorId}
               onChange={e => setForm({ ...form, estimatorId: e.target.value })}>
               <option value="">{Ls('Select estimator…', 'Elija el estimador…')}</option>
-              {users.filter(u => u.role === 'admin').map(u => (
+              {staffPick(users, 'est').map(u => (
                 <option key={u.id} value={u.id}>
                   {u.name}{u.title ? ` — ${u.title}` : ''}
                 </option>
@@ -7815,7 +7818,7 @@ function SubSettings({ t, user, subDocs, setSubDocs, bids, jobs, showToast, onSa
    TEAM PAGE — admins edit phone numbers and titles for PMs
    ============================================================ */
 function TeamPage({ t, users, setUsers, showToast }) {
-  const admins = users.filter(u => u.role === 'admin');
+  const admins = users.filter(u => u.role === 'admin' && !u.pickOnly);   /* patch PICKROLES: a pick-only person has no bid-site profile to edit */
   const [editing, setEditing] = useState(null);
   const [form, setForm] = useState({ phone: '', title: '' });
 
