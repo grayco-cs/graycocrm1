@@ -3080,7 +3080,7 @@ async function myWork(profile){
 
   const gone = deletedTest(data);
   const names = new Set([norm(crm.name), norm(crm.company)].filter(Boolean));
-  const isMine = function(name, subId){ return (subId && s(subId) === s(crm.id)) || (name && names.has(norm(name))); };
+  const isMine = function(name, subId, email){ return (subId && s(subId) === s(crm.id)) || (name && names.has(norm(name))) || (!subId && !!email && okEmail(low(email)) && low(email) === low(crm.email)); };   /* patch SUBJOB: + a row with no id typed with the record's e-mail */
   const projects = arr(data.projects).filter(function(p){ return !gone('projects', p.id); });
   const projById = {}; projects.forEach(function(p){ projById[s(p.id)] = p; });
   const crmUsers = arr(data.users);
@@ -3093,7 +3093,7 @@ async function myWork(profile){
   // Jobs: the CRM job's subcontractor list (project.subs[]), plus scopes of work sent to this sub.
   const jobs = [];
   projects.forEach(function(p){
-    arr(p.subs).filter(function(x){ return isMine(x.name, x.vendorId || x.subId) && !/^removed/i.test(s(x.status)) && !s(x.removedAt); }).forEach(function(x){   /* patch SUBJOBS: a Removed row leaves the list */
+    arr(p.subs).filter(function(x){ return isMine(x.name, x.vendorId || x.subId, x.email) && !/^removed/i.test(s(x.status)) && !s(x.removedAt); }).forEach(function(x){   /* patch SUBJOBS: a Removed row leaves the list */
       jobs.push({ id: s(p.id) + ':' + s(x.id), pid: s(p.id), job: s(p.name),   /* patch SUBSCHED: pid → 📅 My schedule for this job (the portal) */
         address: s(p.address || p.jobAddress), po: s(p.autoPO || p.po),
         trade: s(x.trade), status: s(x.status) || 'Bidding', scope: s(x.scope).slice(0, 4000), amount: money(x.bidAmt),

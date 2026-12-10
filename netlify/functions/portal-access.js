@@ -287,7 +287,9 @@ function rowIsSub(row, sub){
   const rid = s(row.subId || row.vendorId);
   if (rid) return subIdsOf(sub).indexOf(rid) > -1;
   const n = norm(row.name || row.sub || row.vendor || row.company);
-  return !!n && (n === norm(sub.name) || n === norm(sub.company) || (Array.isArray(sub.aliasNames) ? sub.aliasNames : []).some(function(a){ return norm(a) === n; }));   /* patch SUBMERGE: + a merged duplicate's name */
+  if (!!n && (n === norm(sub.name) || n === norm(sub.company) || (Array.isArray(sub.aliasNames) ? sub.aliasNames : []).some(function(a){ return norm(a) === n; }))) return true;   /* patch SUBMERGE: + a merged duplicate's name */
+  const re = low(row.email);   /* patch SUBJOB: a row with no id, typed with the sub's own e-mail (the CRM record's), is theirs */
+  return okEmail(re) && (re === low(sub.email) || re === low(sub.contactEmail));
 }
 function liveProjects(data){
   const gone = deletedTest(data);
@@ -2495,6 +2497,7 @@ async function staffAction(action, body, who){
     const op = s(body.op || 'status');
     if (op === 'revoke' || op === 'regenerate') await subLinkRevoke(sid);
     if (op === 'revoke') return { ok: true, active: false };
+    if (op === 'account') return { ok: true, account: await subHasPortal(data, sub) };   /* patch SUBJOB: the job row's "Not on the portal yet — 📨 Invite" */
     if (op === 'status') { const l = await subLinkActive(sid); return { ok: true, active: !!l, url: l ? linkFor(l.token) : '', viewed: l ? l.last_viewed_at : null, sent: l ? l.sent_at : null }; }
     const l = await subLinkCreate(sid, sub.name, me);
     return { ok: true, active: true, url: linkFor(l.token) };
@@ -2654,6 +2657,16 @@ const TEAM_VERIFY = 'Check your e-mail: tap the confirm link we sent to finish j
 function TEAM(){ return require('./_lib/portalteam.js'); }
 async function teamPrimaryOff(id, match){ try { return (await TEAM().find(id)).some(function(m){ return m.primary === true && m.status === 'removed' && match(m); }); } catch (e) { return false; } }
 async function bidProfById(pid){ try { const r = (await dbGet('sp_rows', 'select=data&collection=eq.users&id=' + eq(pid)))[0]; return r && r.data || null; } catch (e) { return null; } }
+/* patch SUBJOB: can this sub get into their portal now? a link they opened, a live partner (password / device) session, or an approved
+   bid-site sign-in tied to this record (the sign-in turns their portal on — subPortalAfterPassword). Reads only. */
+async function subHasPortal(data, sub){
+  if (!sub) return false;
+  const ids = subAliasIds(data, sub).filter(okId).slice(0, 20);
+  const l = await subLinkActive(s(sub.id)); if (l && l.last_viewed_at) return true;
+  if (ids.length) { const ss = await dbGet('gc_portal_session', 'select=id&kind=eq.partner&revoked=eq.false&sub_id=' + inq(ids) + '&limit=1'); if (ss.length) return true; }
+  const prof = await bidProfOfSub(data, sub);
+  return !!(prof && prof.approved === true && prof.bidsRevoked !== true && prof.signinDisabled !== true);
+}
 /* the bid-site profile behind a CRM sub (the same links crmSubOf honors), or null */
 async function bidProfOfSub(data, sub){
   if (sub && sub.bidOnly) { const rows = await dbGet('sp_rows', 'select=data&collection=eq.users&email=' + eq(low(sub.email))); return (rows[0] && rows[0].data) || null; }
