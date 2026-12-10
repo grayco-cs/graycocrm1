@@ -250663,7 +250663,11 @@ function officeHere(){ try { return !!(W._gcIsOfficeFull && W._gcIsOfficeFull())
 
 var STAT = { pending: ['⏳', 'Pending approval', 'p'], approved: ['✅', 'Approved', 'a'], denied: ['⛔', 'Denied / revoked', 'd'], disabled: ['🔒', 'Sign-in off', 'x'], orphan: ['⚠', 'Sign-in without a profile', 'o'] };
 var PAPERN = { w9: 'W-9', insurance_general: 'GL insurance', insurance_workers_comp: 'Workers\' comp', license: 'License', other: 'Other paper' };
-var FILT = [['all', 'All'], ['pending', '⏳ Pending'], ['approved', '✅ Approved'], ['disabled', '🔒 Off'], ['denied', '⛔ Denied'], ['unlinked', 'Not in CRM'], ['orphan', '⚠ No profile'], ['joinreq', '👥 Wants to join'], ['unconfirmed', '✉️ E-mail not confirmed']];   /* SIGNUPVERIFY: + sign-ups that have not confirmed their e-mail */   /* PORTALTEAM: + a free-mail sign-up asking to join a company */
+var FILT = [['all', 'All'], ['pending', '⏳ Pending'], ['approved', '✅ Approved'], ['disabled', '🔒 Off'], ['denied', '⛔ Denied'], ['unlinked', 'Not in CRM'], ['orphan', '⚠ No profile'], ['joinreq', '👥 Wants to join'], ['unconfirmed', '✉️ E-mail not confirmed'], ['removed', '🚫 Removed']];   /* __GC_PATCH_SUBSEC__: + 🚫 Removed (out of both sites for good; ↩ Restore = admin) */
+var SSEC = { list: null, canRestore: false, ask: '', busy: '', err: '', msg: '' };
+var SSEC_CSS = '#gc-sa .sa-gone{background:#fef2f2;border:1px solid #fecaca;color:#991b1b;border-radius:8px;padding:8px 10px;margin:8px 0;font-weight:700}'
+  + '#gc-sa button.sa-rs{background:#d4a017;color:#1f2937}#gc-sa button.sa-gr{background:#e5e7eb;color:#374151}#gc-sa .sa-ask{background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:8px 10px;margin-top:6px}'
+  + '#gc-sa .sa-rm td{color:#374151}#gc-sa .sa-rm .back{color:#166534;font-weight:700}';   /* SIGNUPVERIFY: + sign-ups that have not confirmed their e-mail */   /* PORTALTEAM: + a free-mail sign-up asking to join a company */
 var UI = { box: null, list: null, total: 0, counts: {}, page: 1, per: 50, q: '', f: 'all', err: '', busy: false, canEdit: false, log: null, seq: 0 };
 var SH = { id: '', g: null, err: '', busy: '', temp: null, crmSubs: null, del: false };
 
@@ -250700,6 +250704,8 @@ function paint(){
     + '<div class="bar"><input type="search" data-sa="q" placeholder="Search company, name, e-mail, phone, trade" aria-label="Search sub accounts" value="' + esc(UI.q) + '"><button type="button" class="g" data-sa="reload">↻ Refresh</button></div>'
     + '<div class="bar" role="tablist" aria-label="Filter">' + FILT.map(function(f){ var n = UI.counts[f[0]]; return '<button type="button" role="tab" aria-selected="' + (UI.f === f[0]) + '" class="' + (UI.f === f[0] ? 'on' : 'g') + '" data-sa="filter" data-f="' + f[0] + '">' + esc(f[1]) + (n != null ? ' (' + n + ')' : '') + '</button>'; }).join('') + '</div>';
   if (UI.err) h += '<div class="err">' + esc(UI.err) + '</div>';
+  if (SSEC.msg) h += '<div class="sa-gone" data-sa-gone role="status">🚫 ' + esc(SSEC.msg) + '</div>';   /* patch SUBSEC */
+  if (UI.f === 'removed') { box.innerHTML = h + removedHtml() + '</div>'; return; }
   if (UI.list === null) h += '<div class="w" data-sa-loading>Loading the accounts…</div>';
   else if (!UI.list.length) h += '<div class="w" data-sa-empty>No accounts' + (UI.q || UI.f !== 'all' ? ' match.' : ' yet.') + '</div>';
   else {
@@ -250719,7 +250725,28 @@ function paint(){
   box.innerHTML = h;
   if (focus) { var q = box.querySelector('[data-sa=q]'); if (q) { q.focus(); try { q.setSelectionRange(q.value.length, q.value.length); } catch (e) {} } }
 }
+/* patch SUBSEC: 🚫 Removed — out of the bid site and the GrayCo Portal for good; ↩ Restore = an admin (the server checks the role) */
+function removedHtml(){
+  if (!D.getElementById('gc-sa-ssec-css')) { var st = D.createElement('style'); st.id = 'gc-sa-ssec-css'; st.textContent = SSEC_CSS; D.head.appendChild(st); }
+  var h = '<div class="w" style="margin:6px 0">Accounts taken out for good: signed out of <b>bids.grayco-cs.com</b> and the <b>GrayCo Portal</b>, every link, code and invite ended, and they can\'t log back in. A new sign-up with the same e-mail, phone or company comes in flagged <b>⚠ Previously removed</b> and is never approved by itself. Their record is archived, never erased.' + (SSEC.canRestore ? '' : ' <b>Only an admin can ↩ Restore.</b>') + '</div>';
+  if (SSEC.err) h += '<div class="err">' + esc(SSEC.err) + '</div>';
+  if (SSEC.list === null) return h + '<div class="w" data-sa-loading>Loading…</div>';
+  if (!SSEC.list.length) return h + '<div class="w" data-sa-empty>No removed accounts.</div>';
+  return h + '<div class="tbl"><table class="sa-rm" data-sa-removed><thead><tr><th>Company</th><th>E-mail</th><th>Removed</th><th class="hide-s">Where / why</th><th>By</th><th></th></tr></thead><tbody>'
+    + SSEC.list.map(function(e){
+      var act = !SSEC.canRestore ? '' : SSEC.ask === e.id
+        ? '<div class="sa-ask" data-sa-rsask-box="' + esc(e.id) + '">Let <b>' + esc(e.company || e.email) + '</b> back in? A new sign-in is made and a “choose a new password” e-mail goes to them.<div class="acts" style="display:flex;gap:6px;margin-top:6px"><button type="button" class="sa-rs" data-sa="rsyes" data-id="' + esc(e.id) + '"' + (SSEC.busy ? ' disabled' : '') + '>' + (SSEC.busy ? esc(SSEC.busy) : '↩ Yes, restore') + '</button><button type="button" class="sa-gr" data-sa="rscancel">Cancel</button></div></div>'
+        : '<button type="button" class="sa-rs" data-sa="rsask" data-id="' + esc(e.id) + '">↩ Restore…</button>';
+      return '<tr data-sa-rm="' + esc(e.id) + '"><td><b>' + esc(e.company || '—') + '</b>' + (e.role === 'supplier' ? ' <span class="w">supplier</span>' : '') + '</td><td>' + esc(e.email || '—') + '</td><td>' + when(e.at, true) + '</td>'
+        + '<td class="hide-s">' + esc(e.on || '—') + (e.why ? '<div class="w">' + esc(e.why) + '</div>' : '') + '</td><td>' + esc(e.by || '—') + '</td><td>' + act + '</td></tr>';
+    }).join('') + '</tbody></table></div>';
+}
+function loadRemoved(){
+  SSEC.err = ''; return api('removed-list', {}).then(function(j){ SSEC.list = arr(j.removed); SSEC.canRestore = !!j.canRestore; UI.counts.removed = SSEC.list.length; paint(); },
+    function(e){ SSEC.list = SSEC.list || []; SSEC.err = e.message; paint(); });
+}
 function load(){
+  if (UI.f === 'removed') return loadRemoved();   /* patch SUBSEC */
   var seq = ++UI.seq; UI.err = '';
   var p = api('list', { q: UI.q, filter: UI.f, page: UI.page, per: UI.per }).then(function(j){ if (seq !== UI.seq) return; UI.list = arr(j.accounts); UI.total = j.total || 0; UI.counts = j.counts || {}; UI.canEdit = !!j.canEdit; paint(); },
     function(e){ if (seq !== UI.seq) return; UI.list = UI.list || []; UI.err = e.message; paint(); });
@@ -250733,6 +250760,11 @@ function onClick(ev){
   var b = ev.target.closest && ev.target.closest('[data-sa]'), row = ev.target.closest && ev.target.closest('[data-sa-row]');
   if (b) { var a = b.getAttribute('data-sa');
     if (a === 'filter') { UI.f = b.getAttribute('data-f'); UI.page = 1; UI.list = null; paint(); load(); }
+    else if (a === 'rsask') { SSEC.ask = b.getAttribute('data-id'); SSEC.err = ''; paint(); }   /* patch SUBSEC */
+    else if (a === 'rscancel') { SSEC.ask = ''; paint(); }
+    else if (a === 'rsyes' && !SSEC.busy) { var rid = b.getAttribute('data-id'); SSEC.busy = 'Restoring…'; paint();
+      api('restore', { removedId: rid }).then(function(j){ SSEC.busy = ''; SSEC.ask = ''; SSEC.msg = ''; toast('↩ Restored — ' + (j.mailed ? 'a “choose a new password” e-mail went to them.' : 'use 🔑 Reset to send them a password e-mail.')); loadRemoved(); },
+        function(e){ SSEC.busy = ''; SSEC.err = e.message; paint(); }); }
     else if (a === 'reload') { UI.list = null; paint(); load(); }
     else if (a === 'prev' && UI.page > 1) { UI.page--; load(); }
     else if (a === 'next') { UI.page++; load(); }
@@ -250848,8 +250880,8 @@ function paintSheet(){
       + arr(SH.crmSubs).map(function(c){ return '<option value="' + esc(c.id) + '"' + (r.crm && r.crm.id === c.id ? ' selected' : '') + '>' + esc(c.name) + (c.email ? ' · ' + esc(c.email) : '') + '</option>'; }).join('') + '</select>'
       + '<button type="button" data-sa-act="link"' + dis() + '>🔗 Link</button>' + (s(p.crmSubId) ? '<button type="button" class="g" data-sa-act="unlink"' + dis() + '>Unlink</button>' : '') + '</div>' + matchHint(g)
       + '<div class="w">Linking merges their contact details into that Subs record (never overwrites what you typed) and opens that record\'s jobs and pay in their sub portal.</div></div>';
-    h += '<h4>🗑 Delete account</h4><div class="box danger">' + (SH.del ? '<div>Deletes their sign-in and bid-site profile. <b>The CRM Subs record, its files and their bids stay.</b></div><label for="gc-sa-del">Type the company name to confirm: <b>' + esc(p.company || r.email) + '</b></label><input type="text" id="gc-sa-del" data-sa-del autocomplete="off">'
-      + '<label style="display:flex;gap:6px;align-items:center;font-weight:600;color:#0f172a"><input type="checkbox" data-sa-delpapers> Also delete their uploaded papers (My Documents)</label><label style="display:flex;gap:6px;align-items:center;font-weight:600;color:#0f172a"><input type="checkbox" data-sa-dellink checked> Also turn their sub-portal link off</label>'
+    h += '<h4>🗑 Delete account</h4><div class="box danger">' + (SH.del ? '<div data-sa-delsays>Removes them <b>for good</b>: signed out of the bid site and the GrayCo Portal at once (every session, link, code and invite ends) and they can\'t log back in. A new sign-up from them comes in flagged “⚠ Previously removed”. A copy is archived; <b>the CRM Subs record, its files and their bids stay.</b> Only an admin can ↩ Restore (🚫 Removed tab).</div><label for="gc-sa-del">Type the company name to confirm: <b>' + esc(p.company || r.email) + '</b></label><input type="text" id="gc-sa-del" data-sa-del autocomplete="off">'
+      + '<label style="display:flex;gap:6px;align-items:center;font-weight:600;color:#0f172a"><input type="checkbox" data-sa-delpapers> Also delete their uploaded papers (My Documents)</label>'
       + '<div class="acts" style="margin-top:8px"><button type="button" class="r" data-sa-act="delete"' + dis() + '>🗑 Delete for good</button><button type="button" class="g" data-sa-act="delcancel">Cancel</button></div>' : '<button type="button" class="r" data-sa-act="delask"' + dis() + '>🗑 Delete account…</button>') + '</div>';
   } else h += '<div class="note" style="margin-top:10px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:8px 10px">You can look; only an owner (Owner 1 or Owner 2) can reset a password or change this account.</div>';
   if (SH.busy) h += '<div class="w" data-sa-busy style="margin-top:8px">' + esc(SH.busy) + '</div>';
@@ -250915,9 +250947,9 @@ function sheetClick(ev){
     var conf = val('[data-sa-del]');
     var want = r.status === 'orphan' ? low(r.email) : low((g.profile || {}).company || r.email);
     if (low(conf).replace(/\s+/g, ' ').trim() !== want.replace(/\s+/g, ' ').trim()) { SH.err = 'Type ' + (r.status === 'orphan' ? 'the e-mail' : 'the company name') + ' exactly to confirm.'; return paintSheet(); }
-    var opts = { confirm: conf, papers: (m.querySelector('[data-sa-delpapers]') || {}).checked ? 'delete' : '', linkOff: !!(m.querySelector('[data-sa-dellink]') || {}).checked };
+    var opts = { confirm: conf, papers: (m.querySelector('[data-sa-delpapers]') || {}).checked ? 'delete' : '' };   /* patch SUBSEC: the portal link always goes off */
     SH.busy = 'Deleting…'; SH.err = ''; paintSheet();
-    return api('delete', Object.assign({ id: SH.id }, opts)).then(function(){ SH.busy = ''; closeSheet(); toast('🗑 Account deleted — the CRM Subs record stays'); load(); },
+    return api('delete', Object.assign({ id: SH.id }, opts)).then(function(j){ SH.busy = ''; var who = s((g.profile || {}).company || r.email); closeSheet(); SSEC.msg = (who ? who + ': ' : '') + s((j && j.line) || 'Removed — signed out of the bid site and GrayCo Portal; can\'t log back in.'); SSEC.list = null; toast(SSEC.msg); load(); },   /* patch SUBSEC */
       function(e){ SH.busy = ''; SH.err = e.message; paintSheet(); });
   }
 }

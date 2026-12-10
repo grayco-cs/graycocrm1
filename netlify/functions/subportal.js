@@ -30,7 +30,7 @@
 //
 // Data: table sp_rows (docs/subportal-setup.sql: RLS on, no rules — only this function, with the
 // service key, can read it) and the private bucket subportal-files. Files leave only as signed
-// links that run out after 8 hours, and only inside records the person may see.
+// links that run out after 1 hour (patch SUBSEC), and only inside records the person may see.
 //
 // Env: SUPABASE_URL, SUPABASE_SERVICE_KEY (already set), RESEND_API_KEY (already set; e-mail),
 //      ANTHROPIC_API_KEY (already set; plan reading), optional SUBPORTAL_NOTIFY (who hears about
@@ -69,7 +69,10 @@ const crypto = require('crypto');
 
 const BUCKET = 'subportal-files';
 const MAX_FILE = 50 * 1024 * 1024;
-const SIGN_SECS = 8 * 3600;
+/* patch SUBSEC: never stored for anyone to open from a signed link — web pages, scripts, programs (by name and by the type the browser says) */
+const BAD_UPLOAD = /\.(html?|xhtml|shtml|svgz?|xml|xsl|js|mjs|cjs|jsx|ts|php\d?|phtml|asp|aspx|jsp|cgi|pl|py|rb|sh|bash|bat|cmd|com|exe|msi|dll|scr|ps1|psm1|vbs|vbe|wsf|wsh|hta|jar|apk|app|dmg|lnk|reg|swf)$/i;
+const BAD_TYPE = /^(text\/html|application\/xhtml|image\/svg|text\/javascript|application\/(x-)?javascript|application\/x-(msdownload|sh|bat|php)|application\/java-archive)/i;
+const SIGN_SECS = 3600;   /* patch SUBSEC: a file link handed out runs out in 1 hour (was 8) — the page reloads them every minute, so a removed account's old links die soon; its API calls stop at once */
 const MAX_ROW = 900 * 1024;
 const OFFICE = 'office@grayco-cs.com';
 const OFFICE_PHONE = '901-585-0944';
@@ -640,10 +643,12 @@ async function whoAmI(event){
     return { email: t.email, uid: t.uid, staff: staff, profile: profile, isAdmin: true, isSub: false, approved: true };
   }
   await sbkRefuse([t.email, profile && profile.email]);   /* patch SUBBLOCK: a ⛔ blocked sub — refused on every request (open sessions end at once) */
-  { const tw = await teamWho(t, profile); if (tw) { await sbkRefuse([tw.profile && tw.profile.email]); return tw; } }   /* patch PORTALTEAM: a team member signs in as their company */
+  await goneRefuse({ profileId: profile && profile.id, authUserId: t.uid, email: t.email, createdAt: profile && profile.createdAt });   /* patch SUBSEC: a removed account — refused on every request */
+  { const tw = await teamWho(t, profile); if (tw) { await sbkRefuse([tw.profile && tw.profile.email]); await goneRefuse({ profileId: tw.profile && tw.profile.id, email: tw.profile && tw.profile.email, createdAt: tw.profile && tw.profile.createdAt }); return tw; } }   /* patch PORTALTEAM: a team member signs in as their company */
   if (!profile || (profile.role !== 'sub' && profile.role !== 'supplier')) return { email: t.email, uid: t.uid, staff: null, profile: null, isAdmin: false, isSub: false, approved: false };
   if (svUnconfirmed(profile)) throw Fail(403, SV_MSG);   /* SIGNUPVERIFY: nothing until the e-mail is confirmed */
   subAcctCheck(profile, t);   /* patch SUBACCT: turned off / signed out everywhere by an owner */
+  await crmGoneRefuse(profile);   /* patch SUBSEC: their CRM Subs record archived / marked removed → out of the bid site too */
   if (profile.authUserId !== t.uid) {
     profile = Object.assign({}, profile, { authUserId: t.uid });
     await upsertRows([rowFor('users', profile)], t.email);
@@ -676,6 +681,30 @@ async function teamWho(t, own){
   const out = Date.parse(s(m.signedOutAt)); if (out && t.at && t.at < out - 2000) throw Fail(401, 'Please sign in again.');
   return { email: t.email, uid: t.uid, staff: null, profile: comp, isAdmin: false, isSub: true, isSupplier: comp.role === 'supplier', approved: comp.approved === true,
     member: { id: s(m.id), name: s(m.name), email: low(m.email), company: s(m.company) } };
+}
+/* ── patch SUBSEC (owner 12/10: "if I take someone out of the portal they are out for good") — _lib/subgone.js ── */
+function GONE(){ return require('./_lib/subgone.js'); }
+/* patch SUBSEC: the CRM Subs record this account is linked to (crmSubId) was archived or marked removed → refused like a removed account
+   (the CRM data is cached 15 s by portal-access; a read failure lets the request through — the other checks still run) */
+async function crmGoneRefuse(p){ const id = String((p && p.crmSubId) || '').trim(); if (!id) return; let sub = null;
+  try { const PAx = require('./portal-access.js'); sub = PAx._acct.subById(await PAx._acct.crmData(), id); if (!sub || !PAx._crmGone(sub)) return; } catch (e) { return; }
+  throw Fail(401, GONE().MSG); }
+async function goneRefuse(o){ let h = null; try { h = await GONE().hit(o); } catch (e) { h = null; } if (h) throw Fail(401, GONE().MSG); }
+/* a deleted / denied account → out of both sites at once (sessions, links, invites, the removed list); the sign-in is deleted by the caller */
+async function goneCut(old, who, why, on){
+  try { return await GONE().cut(old, { email: who.email, name: s(who.profile && who.profile.name) }, { why: why, on: on }); }
+  catch (e) { console.warn('[subportal] remove', e.message); return null; }
+}
+/* the actions an account GrayCo has NOT approved yet (or a sign-up waiting on its e-mail confirm, team or not) may use: its own profile,
+   papers and the "waiting" page. Everything else — jobs, plans, bids, messages, questions, requests, takeoffs, files — is 403 until
+   GrayCo approves it (the load answers empty lists, as before). Staff are never limited here. */
+const PENDING_OK = ['me', 'load', 'save', 'upload', 'signup-resubmit', 'subprice-hist', 'doc-expiry', 'paper-notes', 'paper-typed', 'translate', 'my-bidstate', 'notes-read', 'bid-note', 'bid-intent', 'my-work'];
+const PENDING_SAVE = /^(users|subdocs:[A-Za-z0-9_.:-]+)$/;
+function pendingGate(who, action, body){
+  if (who.isAdmin || !who.isSub || who.approved) return;
+  const no = Fail(403, 'Your account is waiting for GrayCo to approve it.');
+  if (PENDING_OK.indexOf(action) < 0) throw no;
+  if (action === 'save' && !PENDING_SAVE.test(s(body && body.key))) throw no;
 }
 /* ── patch SUBBLOCK (owner 12/10: "remove him from everything forever") — _lib/subblock.js ── */
 function SBK(){ return require('./_lib/subblock.js'); }
@@ -1153,6 +1182,8 @@ async function saveCollection(who, key, upsert, del, ctx){
   }
   const notes = [];   // e-mails to send after the save
   const apprLog = [];   /* patch APPRDONE: sign-up decisions made here → 📜 approvals history, after the save */
+  const removedNow = [];   /* patch SUBSEC: accounts denied / deleted here → out of both sites, after the save */
+  let goneW = null;   /* patch SUBSEC: is this GrayCo person an admin by role (a previously removed sign-up needs one to approve it)? */
   let rows = [], dropKeys = [];
   const bfHide = {};   /* patch BIDFORM: the jobs this staff member was given without their staff-only files */
   if (who.isAdmin && key === 'jobs') { for (const id of Object.keys(existing)) { try { if (!(await staffSeesForms(who, existing[id].data, ctx))) bfHide[id] = true; } catch (e) {} } }
@@ -1179,6 +1210,12 @@ async function saveCollection(who, key, upsert, del, ctx){
         if (old) { rec.authUserId = old.authUserId; rec.createdAt = old.createdAt || rec.createdAt; }
         if (old) SP_FIELDS.forEach(function(k){ if (old[k] !== undefined) rec[k] = old[k]; else delete rec[k]; });   /* patch SUBPRICE: only the sub writes their description / prices */
         if (old) ['signinDisabled', 'signinDisabledAt', 'signinDisabledBy', 'signedOutAt', 'signedOutBy', 'tempPasswordAt', 'tempPasswordBy'].forEach(function(k){ if (old[k] !== undefined) rec[k] = old[k]; else delete rec[k]; });   /* patch SUBACCT: only Admin → 🔐 Sub portal accounts sets these */
+        if ((rec.role === 'sub' || rec.role === 'supplier') && rec.approved === true && old && old.approved !== true && old.prevRemoved) {   /* patch SUBSEC */
+          if (!goneW) goneW = await sbkWho(who);
+          if (!GONE().canRestore(goneW)) throw Fail(403, 'This sign-up was removed before (' + GONE().flagLine(old.prevRemoved) + '). Only an admin can approve it.');
+          rec.prevRemoved = Object.assign({}, old.prevRemoved, { approvedBy: who.email, approvedAt: new Date().toISOString() });
+          if (/^rm_/.test(s(old.prevRemoved.id))) { try { await GONE().release(old.prevRemoved.id, { email: who.email, name: goneW.name }, 'new sign-up approved', s(old.company)); } catch (e) {} }
+        } else if (old && old.prevRemoved) rec.prevRemoved = old.prevRemoved;
         if ((rec.role === 'sub' || rec.role === 'supplier') && rec.approved === true && old && old.approved !== true) { notes.push({ kind: 'approved', user: rec }); rec.mustFinish = true; rec.mustFinishAt = new Date().toISOString(); }   /* patch SUBTRADES: approved from now on → "Finish your profile" when the description / service area is missing */
         else if (old && old.mustFinish !== undefined) { rec.mustFinish = old.mustFinish; rec.mustFinishAt = old.mustFinishAt; }
         /* patch APPRDONE: approved / revoked on the bid site's own Pending Approvals / Approved Subs → stamped (who / where / when), so the CRM's
@@ -1204,6 +1241,7 @@ async function saveCollection(who, key, upsert, del, ctx){
         }
         dropKeys.push('users/' + id, 'subdocs/' + id);
         if (old.authUserId && !staff.has(low(old.email))) await deleteAuthUser(old.authUserId);
+        if (old.role === 'sub' || old.role === 'supplier') removedNow.push(old);   /* patch SUBSEC */
       }
     } else {
       let poD = null, poAll = [];   /* patch BIDPO: the CRM's lists for the PO of the jobs being saved */
@@ -1425,6 +1463,7 @@ async function saveCollection(who, key, upsert, del, ctx){
         if (old && old.user_id === me && !old.data.accepted) dropKeys.push('bids/' + id);
       });
     } else if (key === 'messages') {
+      if (!who.approved) throw Fail(403, 'Your account is waiting for GrayCo to approve it.');   /* patch SUBSEC: no message to GrayCo before approval */
       const crmRead = upsert.filter(function(x){ return /^crm_M/.test(s(x.id)) && Array.isArray(x.readBy) && x.readBy.indexOf(me) > -1; }).map(function(x){ return s(x.id).slice(4); });
       if (crmRead.length) await crmMarkRead(who, crmRead).catch(function(){});   /* patch SUBMSG: a CRM reply they opened → read in the CRM */
       for (const x of upsert) {
@@ -1485,8 +1524,10 @@ async function saveCollection(who, key, upsert, del, ctx){
   if (dropKeys.length) await deleteKeys(dropKeys);
   if (key === 'users' && (rows.length || dropKeys.length)) await PSUBS().mark('profile');   /* patch PORTALSUBS: the CRM's Subs list catches it within seconds */
   for (const a of apprLog) { try { await require('./_lib/apprping.js').audit(a); } catch (e) { console.warn('[subportal] appr log', e.message); } }   /* patch APPRDONE */
+  const removed = [];   /* patch SUBSEC: denied / deleted → out of the bid site AND the GrayCo Portal, for good (an admin can ↩ Restore) */
+  for (const old of removedNow) { const c = await goneCut(old, who, old.approved === true ? 'deleted on the bid site' : 'sign-up denied on the bid site', 'the bid site'); removed.push({ id: s(old.id), company: s(old.company), out: !!c }); }
   for (const n of notes) { try { await notify(n); } catch (e) { console.warn('[subportal] mail', e.message); } }
-  return { saved: rows.length, removed: dropKeys.length };
+  return Object.assign({ saved: rows.length, removed: dropKeys.length }, removed.length ? { gone: removed, goneLine: GONE().REMOVED_LINE } : {});
 }
 /* patch PLANREQ-E: a sub's answers to the job's bid form (only its own line ids; a price per line, a note) */
 function bidLines(v, job){
@@ -1591,11 +1632,12 @@ async function register(body){
   { const vr = teamRows.find(function(m){ return low(m.email) === email && m.primary !== true && m.status === 'verify'; });   /* SECURITY: signed up on the domain, not confirmed yet → a fresh 24-hour link to that mailbox */
     if (vr) { const nv = await TEAM().reVerify(vr, email); await teamConfirmMail(nv.member, nv.token); return { ok: true, approved: false, verify: true, joined: s(vr.companyName), message: TEAM_VERIFY_MSG }; } }
   if (teamRows.some(function(m){ return low(m.email) === email && m.primary !== true && (m.status === 'active' || m.status === 'requested'); })) throw Fail(409, 'That e-mail is already on a company\'s portal team. Sign in, or use "Forgot password".');
+  let prevGone = null; try { prevGone = await GONE().flagFor({ email: email, phone: p.phone, company: p.company, dbaName: p.dbaName }); } catch (e) { prevGone = null; }   /* patch SUBSEC: removed before? */
   const roleWanted = p.acctType === 'supplier' ? 'supplier' : 'sub';
   /* a sign-up GrayCo invited (link or an open invite to this e-mail) keeps its own invited account, as before */
   const invitedFirst = !!body.invite || (await listRows([eq('collection', 'invites'), eq('email', email)])).some(function(r){ return !(r.data || {}).usedAt; });
   const tmatch = invitedFirst ? {} : TEAM().signupMatch(email, p.company, users.map(function(r){ return r.data || {}; }).filter(function(u){ return u.role === roleWanted; }), sameCompany, teamRows);
-  if (tmatch.join) return teamJoin(email, pw, p, tmatch.join);
+  if (tmatch.join && !prevGone) return teamJoin(email, pw, p, tmatch.join);   /* patch SUBSEC: a previously removed person never joins a company by its domain */
   if (!body.force) {
     // Possible duplicates: only the company name and why it matched go back — no contact details.
     const digits = function(v){ return s(v).replace(/\D/g, ''); };
@@ -1619,6 +1661,7 @@ async function register(body){
     if (byMail[0]) { inv = byMail[0]; invited = true; }
   }
   const supplierAcct = p.acctType === 'supplier';
+  if (prevGone) invited = false;   /* patch SUBSEC: no invite / supplier auto-approval for someone removed before — a new request for an admin */
 
   const cr = await fetch(sbUrl() + '/auth/v1/admin/users', { method: 'POST', headers: H(),
     body: JSON.stringify({ email: email, password: pw, email_confirm: true, user_metadata: { name: s(p.name).slice(0, 80), portal: 'sub' } }) });
@@ -1633,8 +1676,8 @@ async function register(body){
   const profile = {
     id: 'u_' + Date.now().toString(36) + crypto.randomBytes(3).toString('hex'),
     authUserId: s(authUser.id || (authUser.user && authUser.user.id)),
-    username: email, email: email, role: p.acctType === 'supplier' ? 'supplier' : 'sub', approved: invited || supplierAcct,   /* patch SUPPLIER: a supplier account · patch BIDSITE3: approved at once */
-    approvedAuto: supplierAcct ? 'supplier' : invited ? (inv.job_id === 'signup' ? 'signup-link' : 'invited') : undefined,   /* patch BIDINVITE: + a 📨 sign-up link */
+    username: email, email: email, role: p.acctType === 'supplier' ? 'supplier' : 'sub', approved: !prevGone && (invited || supplierAcct),   /* patch SUBSEC */   /* patch SUPPLIER: a supplier account · patch BIDSITE3: approved at once */
+    approvedAuto: prevGone ? undefined : supplierAcct ? 'supplier' : invited ? (inv.job_id === 'signup' ? 'signup-link' : 'invited') : undefined,   /* patch BIDINVITE: + a 📨 sign-up link */
     name: clip(p.name, 80), phone: clip(p.phone, 40), contactTitle: clip(p.contactTitle, 80),
     company: clip(p.company, 120), dbaName: clip(p.dbaName, 120),
     businessAddress: clip(p.businessAddress), businessCity: clip(p.businessCity, 80),
@@ -1654,6 +1697,7 @@ async function register(body){
   stApply(profile, null, email);
   if (profile.approved === true) { profile.mustFinish = true; profile.mustFinishAt = profile.createdAt; }   /* patch SUBTRADES: approved from this release on */
   ['description', 'prices', 'pricesUpdatedAt'].concat(p.acctType === 'supplier' ? ['deliveryFee', 'minOrder'] : []).forEach(function(k){ if (spC.patch[k] !== undefined && spC.patch[k] !== null && spC.patch[k] !== '' && !(Array.isArray(spC.patch[k]) && !spC.patch[k].length)) profile[k] = spC.patch[k]; });   /* patch SUBPRICE */
+  if (prevGone) profile.prevRemoved = { id: s(prevGone.id), at: s(prevGone.at), why: s(prevGone.why), on: s(prevGone.on), match: prevGone.match, flaggedAt: profile.createdAt };   /* patch SUBSEC: "previously removed — <date>" on the request */
   if (tmatch.ask) profile.wantsJoin = { companyId: s(tmatch.ask.id), company: clip(tmatch.ask.company, 120), at: profile.createdAt };   /* patch PORTALTEAM */
   /* SIGNUPVERIFY (owner 11/23: "Yes subs should confirm their email"): only the invite link e-mailed to THIS address proves the mailbox;
      every other sign-up is held — no approval, no invited job, no papers token, no office card — until the confirm link is used */
@@ -1758,7 +1802,7 @@ async function svConfirmRow(u, via){   /* patch LATECODE: the confirm itself —
   const oc = u.onConfirm || {}, now = new Date().toISOString();
   const prof = Object.assign({}, u, { emailVerifiedAt: now, emailVerifiedVia: via });
   delete prof.emailVerify; delete prof.onConfirm;
-  if (oc.approved === true) { prof.approved = true; ['approvedAuto', 'invitedJobId', 'vetPending'].forEach(function(k){ if (oc[k] !== undefined) prof[k] = oc[k]; }); }
+  if (oc.approved === true && !prof.prevRemoved) { prof.approved = true; ['approvedAuto', 'invitedJobId', 'vetPending'].forEach(function(k){ if (oc[k] !== undefined) prof[k] = oc[k]; }); }
   await upsertRows([rowFor('users', prof)], low(prof.email));
   await PSUBS().mark('confirm');   /* patch PORTALSUBS */
   let bmInv = null;
@@ -1973,6 +2017,8 @@ async function resetPassword(body){
   const now = Date.now(), last = RESET_SEEN.get(email) || 0;
   if (now - last < 45e3) return { ok: true, sent: true };   /* one e-mail per address every 45 s (a double tap) */
   RESET_SEEN.set(email, now); if (RESET_SEEN.size > 2000) RESET_SEEN.clear();
+  { const ur = (await listRows([eq('collection', 'users'), eq('email', email)]).catch(function(){ return []; }))[0];   /* patch SUBSEC: a removed account gets no reset link (the same answer) */
+    if (await GONE().hit({ email: email, createdAt: ur && ur.data ? s(ur.data.createdAt) || '0' : '' }).catch(function(){ return null; })) return { ok: true, sent: true }; }
   const back = resetBack(body.back);
   let link = '';
   try {
@@ -2641,7 +2687,8 @@ async function notify(n){
         '<b>' + esc(u.company) + '</b>' + (u.dbaName ? ' (DBA ' + esc(u.dbaName) + ')' : ''),
         esc(u.name) + ' · ' + esc(u.email) + (u.phone ? ' · ' + esc(u.phone) : ''),
         u.trades && u.trades.length ? 'Trades: ' + esc(u.trades.join(', ')) : '',
-        u.role === 'supplier' ? 'A <b>supplier</b> (materials) account — approved automatically (supplier sign-ups need no approval). Link it to the CRM vendor under <b>Suppliers</b> on the bid site (bids.grayco-cs.com).' : u.approved ? 'They came from a job invite, so they already see that job. Please check them: <b>✅ Approvals → 🏗 Bid portal</b> (✅ Approve, or ✕ Deny to take their access away).' : 'They are signed in and waiting for your approval — they see no jobs until you approve them. In the CRM: <b>✅ Approvals → 🏗 Bid portal</b> (⚡ Approve, or 📋 Review first).'
+        u.prevRemoved ? '⚠ <b>' + esc(GONE().flagLine(u.prevRemoved)) + '</b> — this is a new request, not approved. Only an admin can approve it.' : '',   /* patch SUBSEC */
+        u.role === 'supplier' && u.prevRemoved ? '' : u.role === 'supplier' ? 'A <b>supplier</b> (materials) account — approved automatically (supplier sign-ups need no approval). Link it to the CRM vendor under <b>Suppliers</b> on the bid site (bids.grayco-cs.com).' : u.approved ? 'They came from a job invite, so they already see that job. Please check them: <b>✅ Approvals → 🏗 Bid portal</b> (✅ Approve, or ✕ Deny to take their access away).' : 'They are signed in and waiting for your approval — they see no jobs until you approve them. In the CRM: <b>✅ Approvals → 🏗 Bid portal</b> (⚡ Approve, or 📋 Review first).'
       ].filter(Boolean), u.role === 'supplier' ? { href: portalLink(), label: 'Open the bid site' } : { href: crmUrl(), label: 'Open ✅ Approvals' }));
   }
   if (n.kind === 'resubmitted') {   /* patch DENYREASON: a sign-up GrayCo sent back to fix is back → the office (the same route as a new sign-up; once per resubmit) */
@@ -4279,6 +4326,7 @@ exports.handler = async function (event) {
       return J(200, { user: who.isAdmin ? who.profile : require('./_lib/signupdeny.js').subView(who.profile) /* patch DENYREASON: no staff names */, role: who.isAdmin ? 'admin' : (who.isSupplier ? 'supplier' : 'sub'), owner: bidOwner, team: who.member ? { member: who.member.name, email: who.member.email } : undefined, finish: fin.length ? { missing: fin } : undefined });   /* patch PORTALTEAM · SUBTRADES · BIDUPD */
     }
     needSub(who, false);
+    pendingGate(who, action, body);   /* patch SUBSEC: not approved yet → only its own profile / papers / waiting page */
     if (action === 'signup-resubmit') {   /* patch DENYREASON: "Send it back to GrayCo" after a "wrong / missing info" denial — the sub's own sign-up only */
       if (who.isAdmin || !who.profile) return J(403, { error: 'Subcontractors only.' });
       const cur = await getRow('users', s(who.profile.id)); if (!cur || !cur.data) return J(404, { error: 'Your account was not found. Call GrayCo ' + OFFICE_PHONE + '.' });
@@ -4323,6 +4371,7 @@ exports.handler = async function (event) {
     if (action === 'upload') {
       const size = Number(body.size) || 0;
       if (size <= 0 || size > MAX_FILE) return J(413, { error: 'Files can be up to 50 MB.' });
+      if (BAD_UPLOAD.test(s(body.name)) || BAD_TYPE.test(s(body.type))) return J(415, { error: 'That kind of file cannot be uploaded. Send a PDF, a photo, a drawing or an Office file.' });   /* patch SUBSEC: no web pages / scripts / programs in the bucket */
       const path = (who.isAdmin ? 'staff/' + new Date().toISOString().slice(0, 7) : 'u/' + who.profile.id) + '/' +
         crypto.randomBytes(8).toString('hex') + '-' + safeName(body.name);
       const r = await fetch(sbUrl() + '/storage/v1/object/upload/sign/' + BUCKET + '/' + path.split('/').map(encodeURIComponent).join('/'), { method: 'POST', headers: H(), body: '{}' });

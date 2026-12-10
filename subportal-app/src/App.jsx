@@ -6578,7 +6578,8 @@ function PendingSubs({ t, users, setUsers, showToast }) {
   }
   function deny(id) {
     setUsers(users.filter(u => u.id !== id));
-    showToast(Ls('Request denied', 'Solicitud rechazada'));
+    /* patch SUBSEC: a denied sign-up is out of BOTH sites for good (the server cuts every session / link; only an admin's Restore lets them back) */
+    showToast(Ls("Removed — signed out of the bid site and GrayCo Portal; can't log back in.", 'Quitado — salió del sitio de ofertas y del GrayCo Portal; no puede volver a entrar.'));
   }
   return (
     <div>
@@ -6590,6 +6591,12 @@ function PendingSubs({ t, users, setUsers, showToast }) {
               <div style={{ flex: 1, minWidth: 240 }}>
                 <div style={{ fontFamily: styles.fontDisplay, fontSize: 18, fontWeight: 600 }}>{u.company}{u.role === 'supplier' && <span data-pending-supplier="1" style={{ marginLeft: 8 }}><Badge color={styles.accentDk || styles.accent}>🧱 {t.supplierL}</Badge></span>}</div>
                 <div style={{ fontSize: 14, marginTop: 4 }}>{u.name}</div>
+                {u.prevRemoved && u.prevRemoved.at && (   /* patch SUBSEC: this e-mail / phone / company was removed before — never approved by itself; only an admin approves it */
+                  <div data-prev-removed={u.id} style={{ marginTop: 6, padding: '6px 10px', borderRadius: 8, background: '#fdecea', color: '#b42318', fontSize: 13, fontWeight: 600 }}>
+                    ⚠ {Ls('Previously removed', 'Quitado antes')} — {String(u.prevRemoved.at).slice(0, 10)}{Array.isArray(u.prevRemoved.match) && u.prevRemoved.match.length ? ' (' + Ls('same ', 'mismo ') + u.prevRemoved.match.join(', ') + ')' : ''}
+                    <div style={{ fontWeight: 400, marginTop: 2 }}>{Ls('Only an admin can approve this one.', 'Solo un administrador puede aprobarla.')}</div>
+                  </div>
+                )}
                 <div style={{ fontSize: 13, color: styles.text2, marginTop: 6 }}>
                   <Mail size={12} style={{ verticalAlign: 'middle' }} /> {u.email}
                   {u.phone && <> • <Phone size={12} style={{ verticalAlign: 'middle' }} /> {u.phone}</>}
