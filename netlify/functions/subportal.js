@@ -222,7 +222,8 @@ async function fileUrl(who, body, ctx){
   const one = { name: s(f.name), type: s(f.type), fileRef: ref };
   await signAll(one);
   if (!/^https:\/\//.test(s(one.dataUrl))) throw Fail(404, 'No such file.');
-  return { ok: true, file: { name: one.name, type: one.type, url: one.dataUrl } };
+  /* patch PDFOPEN: url opens (the file store shows a PDF inline); downloadUrl is the same signed link served as an attachment */
+  return { ok: true, file: { name: one.name, type: one.type, url: one.dataUrl, downloadUrl: one.dataUrl + (/\?/.test(one.dataUrl) ? '&' : '?') + 'download=' + encodeURIComponent(one.name.replace(/[\r\n"]+/g, ' ') || 'file') } };
 }
 // What a subcontractor may change on their own profile. Never role, approval, e-mail or the CRM link.
 const SUB_PROFILE_FIELDS = ['name', 'phone', 'contactTitle', 'company', 'dbaName', 'businessAddress', 'businessCity',

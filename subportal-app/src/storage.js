@@ -206,13 +206,35 @@ export function sdel(key) {
 
 // ---- opening files ----------------------------------------------------------
 
+/* patch PDFOPEN (owner 12/10: "if its not too big of a file … we can have it were they can click to open too, or download"): a PDF on
+   the bid site has 📄 Open (the signed link, shown inline by the browser's PDF viewer) and ⬇ Download (the same signed link with the
+   file store's download= parameter — served as an attachment). Other file types keep their one button. */
+export function isPdfFile(f) {
+  if (!f) return false;
+  return /pdf/i.test(String(f.type || f.fileType || '')) || /\.pdf$/i.test(String(f.name || f.fileName || '').trim());
+}
+/** The signed link that the file store serves as a download (Content-Disposition: attachment; filename=…). */
+export function downloadUrl(url, name) {
+  const u = String(url || '');
+  if (!/^https:\/\//.test(u)) return u;
+  if (/[?&]download=/.test(u)) return u;
+  return u + (u.indexOf('?') > -1 ? '&' : '?') + 'download=' + encodeURIComponent(String(name || 'file').replace(/[\r\n"]+/g, ' ').trim() || 'file');
+}
+
 /**
  * Open or download a file the app holds: a picked file ("data:…") downloads;
  * a stored file opens its signed link in a new tab.
  */
-export function openFile(url, name) {
+export function openFile(url, name, opt) {
   if (!url) return false;
   const a = document.createElement('a');
+  if (opt && opt.download && !url.startsWith('data:') && !url.startsWith('blob:')) {
+    /* patch PDFOPEN: "⬇ Download" — the file store answers this link with Content-Disposition: attachment (its download= parameter),
+       so the file saves instead of opening; the page stays where it is */
+    a.href = downloadUrl(url, name); a.download = name || 'file'; a.rel = 'noopener';
+    document.body.appendChild(a); a.click(); setTimeout(() => a.remove(), 0);
+    return true;
+  }
   a.href = url;
   if (url.startsWith('data:') || url.startsWith('blob:')) a.download = name || 'file';
   else { a.target = '_blank'; a.rel = 'noopener'; }

@@ -278949,11 +278949,18 @@ function statusOf(j){
   return { c: '', t: 'No plan room login for this lead’s link' };
 }
 var KIND = [['plans', '📐 Plans'], ['specs', '📘 Specifications'], ['addenda', '📎 Addenda'], ['bidform', '🔒 Bid forms (staff only)']];
-function fileLi(f){
+/* patch PDFOPEN (owner 12/10): a PDF opens for Owners / executives (pdfOpen 'inline' from the server, with ⬇ Download beside it);
+   for every other role it downloads. Other file types are unchanged. */
+function ppIsPdf(ref, name){ return /\.pdf$/i.test(s(ref)) || /\.pdf$/i.test(s(name)); }
+function ppInline(j){ return !!(j && j.pdfOpen === 'inline'); }
+function fileLi(f, j){
   var meta = [f.site, when(f.at), mb(f.size), f.via === 'e-mail' ? 'from e-mail' : ''].filter(Boolean).join(' · ');
   var pre = (+f.addendum ? '<span class="add">Addendum ' + (+f.addendum) + '</span>' : '') + (f.vis === 'staff' ? '<span class="lock">staff only</span>' : '');
   if (f.linkOnly) return '<li>' + pre + '<a data-ppopen-url="' + esc(f.page) + '">' + esc(f.label || f.name) + '</a> <span class="mut">— ' + esc(f.why || 'open in plan room') + (meta ? ' · ' + esc(meta) : '') + '</span></li>';
-  return '<li>' + pre + '<a data-ppref="' + esc(f.ref) + '" data-ppname="' + esc(f.name) + '">' + esc(f.label || f.name) + '</a> <span class="mut">' + esc(meta) + '</span></li>';
+  var pdf = ppIsPdf(f.ref, f.name), inl = pdf && ppInline(j);   /* patch PDFOPEN */
+  return '<li>' + pre + '<a data-ppref="' + esc(f.ref) + '" data-ppname="' + esc(f.name) + '"' + (pdf ? ' data-pppdf="' + (inl ? 'open' : 'download') + '" title="' + (inl ? 'Open' : 'Download') + '"' : '') + '>' + esc(f.label || f.name) + '</a>'
+    + (inl ? ' <a data-ppdl="' + esc(f.ref) + '" data-ppname="' + esc(f.name) + '" style="font-size:11px;color:#475569">⬇ Download</a>' : '')
+    + ' <span class="mut">' + esc(meta) + '</span></li>';
 }
 function cardHtml(id, j){
   var st = statusOf(j), files = arr(j && j.files), canCheck = !!(j && j.canCheck);
@@ -278964,7 +278971,7 @@ function cardHtml(id, j){
   KIND.forEach(function(k){ var g = files.filter(function(f){ return (f.category === 'bidform' ? 'bidform' : f.kind) === k[0]; });
     if (k[0] === 'addenda') g.sort(function(a, b){ return (+a.addendum || 0) - (+b.addendum || 0); });
     else g.sort(function(a, b){ return s(a.sheet || a.name).localeCompare(s(b.sheet || b.name), undefined, { numeric: true }); });
-    if (g.length) h += '<div class="grp" data-ppgrp="' + k[0] + '"><div class="t">' + k[1] + ' (' + g.length + ')</div><ul>' + g.map(fileLi).join('') + '</ul></div>'; });
+    if (g.length) h += '<div class="grp" data-ppgrp="' + k[0] + '"><div class="t">' + k[1] + ' (' + g.length + ')</div><ul>' + g.map(function(f){ return fileLi(f, j); }).join('') + '</ul></div>'; });
   var ls = arr(j && j.listed);
   if (ls.length) h += '<details class="grp" data-pplisted><summary class="mut">' + ls.length + ' not downloaded — open in plan room</summary><ul>' + ls.map(function(x){ return '<li>' + (x.page ? '<a data-ppopen-url="' + esc(x.page) + '">' + esc(x.name) + '</a>' : esc(x.name)) + ' <span class="mut">' + esc([x.section, x.why].filter(Boolean).join(' — ')) + '</span></li>'; }).join('') + '</ul></details>';
   arr(j && j.notes).forEach(function(n){ h += '<div class="note" data-ppnote="' + esc(n.id) + '">👑 <b>' + esc(n.text) + '</b> <span class="mut">The CRM never registers by itself.</span><div style="margin-top:4px;display:flex;gap:6px;flex-wrap:wrap"><button type="button" data-ppopen-url="' + esc(n.url) + '">Open in ' + esc(n.site) + '</button><button type="button" data-pp="notedone" data-id="' + esc(n.id) + '">Registered — check again</button><button type="button" data-pp="notex" data-id="' + esc(n.id) + '">Not this one</button></div></div>'; });
@@ -278982,9 +278989,12 @@ function check(id, ctx){
 }
 function poll(id, n){ later(function(){ load(id, true).then(function(v){ var st = v && v.status; if (st && st.state === 'running' && n < 45) return poll(id, n + 1); BUSY[id] = false; paint(); toast('📐 ' + statusOf(v).t); }); }, n < 3 ? 3000 : 5000); }
 function onClick(ev, ctxOf){
-  var t = ev.target.closest ? ev.target.closest('[data-pp],[data-ppref],[data-ppopen-url]') : null; if (!t) return;
+  var t = ev.target.closest ? ev.target.closest('[data-pp],[data-ppref],[data-ppdl],[data-ppopen-url]') : null; if (!t) return;
   var ctx = ctxOf(); if (!ctx) return; ev.preventDefault(); ev.stopPropagation();
-  if (t.hasAttribute('data-ppref')) { try { W._gcOpenRef(t.getAttribute('data-ppref'), t.getAttribute('data-ppname')); } catch (e) { warn(e); } return; }
+  if (t.hasAttribute('data-ppdl')) { try { W._gcOpenRef(t.getAttribute('data-ppdl'), t.getAttribute('data-ppname'), { download: true }); } catch (e) { warn(e); } return; }   /* patch PDFOPEN */
+  if (t.hasAttribute('data-ppref')) { var rf = t.getAttribute('data-ppref'), nm = t.getAttribute('data-ppname'), jv = DATA[ctx.id] && DATA[ctx.id].v;
+    var dl = ppIsPdf(rf, nm) && !ppInline(jv);   /* patch PDFOPEN: a PDF downloads unless the server said this person opens it */
+    try { W._gcOpenRef(rf, nm, dl ? { download: true } : undefined); } catch (e) { warn(e); } return; }
   if (t.hasAttribute('data-ppopen-url')) { var u = t.getAttribute('data-ppopen-url'); if (/^https:\/\//.test(u)) W.open(u, '_blank', 'noopener'); return; }
   var k = t.getAttribute('data-pp');
   if (k === 'check') return check(ctx.id, ctx);
@@ -279070,7 +279080,7 @@ W._gcTodoExt.push(function(){ try { if (!ADM.v) { if (ppMayRead()) admLoad(); re
   arr(ADM.v.notes).forEach(function(n){ out.push({ key: 'planpick:n:' + n.id, cat: 'leads', prio: 'med', due: s(n.at).slice(0, 10), pid: '', title: '👑 ' + s(n.text) + ' — ' + s(n.title), sub: 'Plan pickup stopped: the plan room keeps the files for plan holders', vis: 'company', act: { l: 'Open the plan room', f: function(){ if (/^https:\/\//.test(s(n.url))) W.open(n.url, '_blank', 'noopener'); } } }); });
   return out; } catch (e) { warn(e); return []; } });
 
-W._gcPlanPick = { state: function(){ return { card: !!D.getElementById('gcpp-lead'), jobCard: !!D.getElementById('gcpp-job'), data: Object.keys(DATA), admin: !!ADM.v }; }, load: function(id){ return load(id, true); }, admin: function(){ return admLoad(true); }, paint: paint, statusOf: statusOf, cardHtml: cardHtml };
+W._gcPlanPick = { pdfInline: function(id){ return ppInline(DATA[s(id)] && DATA[s(id)].v); }, state: function(){ return { card: !!D.getElementById('gcpp-lead'), jobCard: !!D.getElementById('gcpp-job'), data: Object.keys(DATA), admin: !!ADM.v }; }, load: function(id){ return load(id, true); }, admin: function(){ return admLoad(true); }, paint: paint, statusOf: statusOf, cardHtml: cardHtml };
 try { console.log('[GC] patch PLANPICK: 📐 Plans on the lead and the bid job, ⚙ Admin settings → 📐 Plan rooms — _gcPlanPick.state()'); } catch (e) {}
 })(window);
 </script>
