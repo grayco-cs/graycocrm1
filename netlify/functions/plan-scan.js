@@ -40,6 +40,7 @@ const D = {
   ai: opts => require('./_lib/ai.js').ask(opts),
   aiReady: () => require('./_lib/ai.js').ready(),
   pdfText: (buf, o) => require('./_lib/pdftext.js').text(buf, o),
+  ocrRead: (buf, o) => require('./_lib/dbaocr.js').read(buf, o),   /* ARPLAN2: the DBA monthly report's scanned State Reviews table */
   users: async () => arr((await core().kvRead(['users'])).users),
   post: async msg => { const has = l => l.some(m => m && s(m.id) === msg.id); return core().kvListUpdate('gc_job_messages', l => has(l) ? null : { list: l.concat([msg]), check: has }); },
   routing: async () => require('./_lib/route.js').settings(),
@@ -53,10 +54,10 @@ function capN(k, d){ const n = parseInt(D.env(k), 10); return isFinite(n) && n >
 
 /* ── fetching, politely ── */
 function newCtx(opts){
-  const robots = {}, last = {}, stats = { requests: 0, bytes: 0, blocked: 0 };
+  const robots = {}, last = {}, delay = {}, stats = { requests: 0, bytes: 0, blocked: 0 };
   const robotsAllows = require('./bid-watch.js')._test.robotsAllows;
   async function raw(url, o){
-    const host = new URL(url).host, wait = (last[host] || 0) + (opts.gapMs == null ? 1500 : opts.gapMs) - D.now();
+    const host = new URL(url).host, wait = (last[host] || 0) + Math.max(opts.gapMs == null ? 1500 : opts.gapMs, delay[host] || 0) - D.now();
     if (wait > 0) await D.sleep(wait);
     last[host] = D.now(); stats.requests++;
     let ctl = null, timer = null; try { ctl = new AbortController(); timer = setTimeout(() => { try { ctl.abort(); } catch (e) {} }, o.ms || 20000); } catch (e) {}
@@ -78,7 +79,8 @@ function newCtx(opts){
     let u; try { u = new URL(url); } catch (e) { return { status: 0, why: 'bad address' }; }
     if (u.protocol !== 'https:' && u.protocol !== 'http:') return { status: 0, why: 'bad address' };
     if (!/(^|\.)api\.civicclerk\.com$|^webapi\.legistar\.com$/.test(u.host)) {   /* the two public APIs publish no robots.txt for their API hosts */
-      if (robots[u.host] === undefined) { const r = await raw(u.origin + '/robots.txt', { ms: 10000 }); robots[u.host] = r.status === 200 && /user-agent/i.test(s(r.text)) ? s(r.text) : ''; }
+      if (robots[u.host] === undefined) { const r = await raw(u.origin + '/robots.txt', { ms: 10000 }); robots[u.host] = r.status === 200 && /user-agent/i.test(s(r.text)) ? s(r.text) : '';
+        const cd = /^\s*crawl-delay\s*:\s*(\d+(?:\.\d+)?)/im.exec(robots[u.host]); if (cd) delay[u.host] = Math.min(30, +cd[1]) * 1000; }   /* ARPLAN2: a site's Crawl-delay (sas.arkansas.gov asks 10 s) */
       if (!robotsAllows(robots[u.host], u.pathname + u.search)) { stats.blocked++; return { status: 0, robots: true, why: 'robots.txt asks robots not to read it' }; }
     }
     return raw(url, o);
@@ -204,7 +206,8 @@ async function run(opts){
   }
 }
 
-/* ── PLANSCAN2: the State Building Commission's agendas + minutes, and the STREAM bid list (one record per SBC number); MS PPRB; AR AHECB (ARPLAN) ── */
+/* ── PLANSCAN2: the State Building Commission's agendas + minutes, and the STREAM bid list (one record per SBC number); MS PPRB; AR AHECB (ARPLAN);
+   AR Legislative Council reports + the DBA monthly report's State Reviews by OCR (ARPLAN2) ── */
 async function stateScan(ctx, cache, cacheNew, budget, found, o){
   const out = { at: nowIso(), ok: true, docs: 0, read: 0, projects: 0, error: '', sources: [] };
   const from = day(o.t0 - (o.first ? 120 : 45) * 864e5), docs = [];
@@ -222,7 +225,46 @@ async function stateScan(ctx, cache, cacheNew, budget, found, o){
     if (r.status !== 200 || !r.text) { out.sources.push({ url: ST.AR_AHECB_PAGE, ok: false }); out.error = out.error || 'the Arkansas Higher Education Coordinating Board page answered ' + (r.status || r.why || 'nothing'); }
     else { out.sources.push({ url: ST.AR_AHECB_PAGE, ok: true }); const arFirst = !Object.keys(obj(cache)).some(k => k.indexOf('https://adhe.edu/') === 0), fromAr = day(o.t0 - (arFirst ? 400 : 200) * 864e5);   /* it meets four times a year; the first pass looks back a year */
       ST.arDocs(r.text, ST.AR_AHECB_PAGE).filter(d => d.date >= fromAr).sort((a, b) => b.date.localeCompare(a.date)).slice(0, arFirst ? 12 : 4).forEach(d => { d.ar = true; arDocs.push(d); }); } }
-  docs.sort((a, b) => b.date.localeCompare(a.date)); out.docs = docs.length + arDocs.length;
+  /* ARPLAN2 — Arkansas's other state agencies: the Legislative Council's meeting page (Review Subcommittee + PEER reports, the DBA
+     monthly report) and the DBA's own Forms & Resources page (the newest monthly report, sometimes posted before the meeting) */
+  const alcDocs = [];
+  { const r = await ctx.get(ST.AR_ALC_PAGE);
+    if (r.status !== 200 || !r.text) { out.sources.push({ url: ST.AR_ALC_PAGE, ok: false }); out.error = out.error || 'the Arkansas Legislative Council meetings page answered ' + (r.status || r.why || 'nothing'); }
+    else { out.sources.push({ url: ST.AR_ALC_PAGE, ok: true }); const fromAl = day(o.t0 - 100 * 864e5);   /* monthly: the last three meetings (a report already read is skipped without a fetch; one left over by the OCR limit is read next pass) */
+      ST.alcDocs(r.text, ST.AR_ALC_PAGE).filter(d => d.meeting >= fromAl).sort((a, b) => b.meeting.localeCompare(a.meeting)).slice(0, 9).forEach(d => alcDocs.push(d)); } }
+  { const r = await ctx.get(ST.AR_DBA_PAGE);
+    if (r.status !== 200 || !r.text) { out.sources.push({ url: ST.AR_DBA_PAGE, ok: false }); }
+    else { out.sources.push({ url: ST.AR_DBA_PAGE, ok: true }); ST.dbaDocs(r.text, ST.AR_DBA_PAGE).slice(0, 1).forEach(d => { if (!alcDocs.some(x => x.src === 'dba' && x.month && x.month === d.month)) alcDocs.unshift(d); }); } }
+  docs.sort((a, b) => b.date.localeCompare(a.date)); out.docs = docs.length + arDocs.length + alcDocs.length;
+  let ocrLeft = 2;   /* OCR'd reports per pass (each one once: its words stay in the cache) */
+  for (const d of alcDocs) {
+    if (budget.docs <= 0 || D.now() > o.deadline - 20000) { out.partial = true; break; }
+    const c0 = obj(cache[d.fetch]); if (c0.h && (!o.reread || (d.src === 'dba' && !c0.ocr))) continue;   /* a published report does not change; a scanned one is OCR'd once, even on a re-read */
+    if (d.src === 'dba' && !(c0.ocr && o.reread) && (ocrLeft <= 0 || D.now() > o.deadline - 4 * 60e3)) { out.partial = true; continue; }
+    let ocr = null, ps = [], h = c0.h || '';
+    if (d.src === 'dba' && c0.ocr && o.reread) ocr = c0.ocr;   /* re-read: the words already read, never a second OCR */
+    else {
+      const r = await ctx.get(d.fetch, { bin: true, ms: 60000 }); budget.docs--;
+      if (r.status !== 200 || !r.buf) { out.error = out.error || (d.src === 'dba' ? 'a DBA monthly report' : 'a Legislative Council report') + ' answered ' + (r.status || r.why || (r.tooBig ? 'a file too big' : 'nothing')); continue; }
+      h = PS.sha(r.buf);
+      if (c0.h === h && !o.reread) { cacheNew[d.fetch] = Object.assign({}, c0, { seen: nowIso() }); continue; }
+      if (r.buf.slice(0, 5).toString('latin1') !== '%PDF-') { cacheNew[d.fetch] = { h, at: nowIso(), n: 0, why: 'not a PDF' }; continue; }
+      if (d.src === 'dba') {
+        ocrLeft--;
+        const t1 = D.now(), res = obj(await D.ocrRead(r.buf, { deadline: Math.min(o.deadline - 60000, D.now() + 5 * 60e3) }));
+        out.ocr = (out.ocr || []).concat([{ url: d.url, ms: +res.ms || (D.now() - t1), ok: !!res.ok, rows: arr(res.pages).reduce((n, pg) => n + arr(pg.rows).length, 0), error: s(res.error) }]);
+        if (!res.ok) { out.error = out.error || 'DBA monthly report: ' + (s(res.error) || 'not read'); if (/not installed/.test(s(res.error))) ocrLeft = 0; else cacheNew[d.fetch] = { h, at: nowIso(), n: 0, why: clip(res.error, 120) }; continue; }
+        ocr = { header: arr(res.header).map(x => clip(x, 60)), pages: arr(res.pages).map(pg => ({ page: pg.page, rows: arr(pg.rows).slice(0, 80).map(rw => arr(rw).map(c => clip(c, 200))) })) };
+      } else {
+        const text = D.pdfText(r.buf, { maxChars: 1500000 }) || ''; out.read++;
+        if (!text) { cacheNew[d.fetch] = { h, at: nowIso(), n: 0, why: 'no text (scanned?)' }; continue; }
+        ps = ST.alcProjects(ST.alcItems(text, d), d);
+      }
+    }
+    if (ocr) { ps = ST.dbaProjects(ST.dbaItems(ocr), d); out.read++; }
+    ps.forEach(p => found.push(p)); out.projects += ps.length;
+    cacheNew[d.fetch] = Object.assign({ h, at: nowIso(), n: ps.length, final: true }, ocr ? { ocr } : {});
+  }
   for (const d of docs.slice(0, 10).concat(arDocs)) {
     if (budget.docs <= 0 || D.now() > o.deadline - 20000) { out.partial = true; break; }
     const c0 = obj(cache[d.fetch]); if (c0.h && (c0.final || d.ms || d.ar) && !o.reread) continue;   /* a PPRB agenda PDF / an AHECB agenda book does not change */

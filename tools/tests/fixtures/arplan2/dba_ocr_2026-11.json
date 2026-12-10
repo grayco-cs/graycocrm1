@@ -1,0 +1,96 @@
+{
+"ok": true,
+"header": [
+"Project Number",
+"Agency Name",
+"Project Type",
+"Project Title",
+"Project Location",
+"Review Type",
+"\" Date Received",
+"Date Completed",
+"Current Status",
+"Current Est. Constr. Cost",
+"Building Area (sq ft}",
+"Cost per sq. ft.",
+"Design Firm Name",
+"Flood Plain Permit Required",
+"Date Permit Approved"
+],
+"pages": [
+{
+"page": 13,
+"rows": [
+[
+"4802602",
+"480 Department of\n-\nCarrection",
+"Emergency Bid",
+"Camera Project for\nVarner Unit,\nWrightsville and\nHawkins Units",
+"Wrightsville and\nGould AR",
+"NA",
+"",
+"",
+"Open for\nReview",
+"$3,000,000.00",
+"1",
+"$3,000,000.0\n0",
+"Pettit & Pettit\nConsulting\nEngineers:",
+"",
+""
+],
+[
+"4802615",
+"480 Department of\n-\nCorrection",
+"Public Bid",
+"PB unit Barracks 2 7",
+"890Free Lane\nDrive, Pine Bluff\nAR 71603",
+"NA",
+"",
+"",
+"Open for\nReview",
+"$499,750.00",
+"\u20184888",
+"$103.00",
+"Pat Sample",
+"",
+""
+],
+[
+"7102712",
+"710 Depargment of\n-\n! Human Services",
+"Other",
+"Repairs to Aquatic\nCenter CHDC",
+"150\nSiebenmorgen\nRD Conway AR\n72032",
+"NA",
+"",
+"",
+"Open for\nReview",
+"$1,600,000.00",
+"8056",
+"$199.00",
+"Lockeby & Assoc",
+"",
+""
+],
+[
+"7102713",
+"710 Department of\n-\nHuman Services",
+"Public Bid",
+"Replacement of\nRooftop HVAC Units\nat Donaghey South",
+"700 Main St,\nLittle Rock, AR\n72201",
+"NA",
+"",
+"",
+"~~ Open for\nReview",
+"$5,300,000.00",
+"158000",
+"$34.00",
+"Lockeby &\nAssociates, Ing",
+"",
+""
+]
+]
+}
+],
+"ms": 3132
+}

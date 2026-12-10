@@ -190,4 +190,4 @@ function text(buf, opt){
     return out.slice(0, opt.maxChars || 200000);
   } catch (e) { return ''; }
 }
-module.exports = { text };
+module.exports = { text, objects, ref };
