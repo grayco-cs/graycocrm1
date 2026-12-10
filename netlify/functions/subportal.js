@@ -1105,7 +1105,7 @@ async function loadKey(who, key, ctx){
 // A sub's own bids, plus — only where GrayCo turned on results sharing for that job — their
 // place among the bids (and, for "full", the amounts with no names). Nothing else of anyone else.
 async function bidsWithResults(sc){
-  const mine = sc.myBids.map(function(r){ const b = BPT().subView(clone(r.data), 'bids'); if (r._coworker || s(r.user_id) !== s(sc.me)) { b.coworker = s(r.data && (r.data.userName || r.data.userEmail)) || 'a coworker'; b.readOnly = true; } return b; });   /* patch BIDMANUAL: which parts were accepted, no GrayCo names · patch SUBCO: a coworker's bid (same company) — read-only */
+  const mine = sc.myBids.map(function(r){ const b = BRV().subView(BPT().subView(clone(r.data), 'bids'));   /* patch BIDPDF2: "Under review" / "Included" / "Not included" only */ if (r._coworker || s(r.user_id) !== s(sc.me)) { b.coworker = s(r.data && (r.data.userName || r.data.userEmail)) || 'a coworker'; b.readOnly = true; } return b; });   /* patch BIDMANUAL: which parts were accepted, no GrayCo names · patch SUBCO: a coworker's bid (same company) — read-only */
   const shareJobs = mine.map(function(b){ return sc.jobs[b.jobId] && sc.jobs[b.jobId].data; })
     .filter(function(j){ return j && j.bidResultsSharing && j.bidResultsSharing !== 'private'; })
     .map(function(j){ return j.id; });
@@ -1114,7 +1114,7 @@ async function bidsWithResults(sc){
   mine.forEach(function(b){
     const job = sc.jobs[b.jobId] && sc.jobs[b.jobId].data;
     if (!job || !job.bidResultsSharing || job.bidResultsSharing === 'private') return;
-    const sorted = all.filter(function(r){ return r.job_id === b.jobId && !bmGone(r.data); }).map(function(r){ return r.data; })   /* patch MANUALBID */
+    const sorted = all.filter(function(r){ return r.job_id === b.jobId && !bmGone(r.data) && (!BRV().held(r.data) || r.data.id === b.id); })   /* patch BIDPDF2: a bid waiting on the estimator (or not included) is not counted */.map(function(r){ return r.data; })   /* patch MANUALBID */
       .sort(function(x, y){ return num(x.amount) - num(y.amount); });
     b._rank = sorted.findIndex(function(x){ return x.id === b.id; }) + 1;
     b._total = sorted.length;
@@ -1306,15 +1306,16 @@ async function saveCollection(who, key, upsert, del, ctx){
           const old = existing[rec.id] && existing[rec.id].data;
           if (old && old.awardMailedAt && !rec.awardMailedAt) rec.awardMailedAt = old.awardMailedAt;
           /* patch BIDMANUAL: which parts were accepted is the server's (Accept → bid-parts); the old one-button yes / no makes every part follow */
-          if (old) { ['partState', 'acceptLog', 'accept', 'acceptedAmount', 'crmAwardedAt', 'crmAwardedBy', 'autoAward', 'appliedToJob', /* patch AWARDSUB: GrayCo's award / the CRM job link are the server's */ 'partial', 'fileAmounts', 'source', 'manual', 'enteredBy', 'enteredAt', 'invite', 'inviteLog', 'acceptMails', 'linkedAt', 'linkedVia'].concat(MB_KEEP).forEach(function(k){ if (old[k] !== undefined) rec[k] = old[k]; else delete rec[k]; });
+          if (old) { ['partState', 'acceptLog', 'accept', 'acceptedAmount', 'crmAwardedAt', 'crmAwardedBy', 'autoAward', 'appliedToJob', /* patch AWARDSUB: GrayCo's award / the CRM job link are the server's */ 'partial', 'fileAmounts', 'source', 'manual', 'enteredBy', 'enteredAt', 'invite', 'inviteLog', 'acceptMails', 'linkedAt', 'linkedVia', 'pdfReview', 'pdfReviewLog', 'archivedAt', 'archivedBy', 'archivedWhy' /* patch BIDPDF2: the estimator's decision is the server's */].concat(MB_KEEP).forEach(function(k){ if (old[k] !== undefined) rec[k] = old[k]; else delete rec[k]; });
             const yes = rec.accepted === true, no = rec.rejected === true;
+            if (yes && !(old.accepted === true) && BRV().held(old)) throw Fail(409, BRV().pending(old) ? 'This bid has no PDF — it needs the estimator\'s OK (✅ Approvals) before it can be accepted.' : 'This bid was not included (no PDF).');   /* patch BIDPDF2 */
             if (yes !== (old.accepted === true) || no !== (old.rejected === true)) { const keep = { acceptedAt: rec.acceptedAt, acceptedBy: rec.acceptedBy, rejectedAt: rec.rejectedAt, rejectedBy: rec.rejectedBy };
               BPT().setAll(rec, 'bids', yes ? 'accepted' : no ? 'declined' : 'open', { email: who.email, name: s(who.profile && who.profile.name) }, new Date().toISOString(), 'the whole bid (one button)'); Object.assign(rec, keep); } }
           if (rec.accepted === true && !(old && old.accepted === true) && !rec.awardMailedAt && !(old && old.manual) /* patch MANUALBID: a bid GrayCo entered by hand never e-mails the sub by itself */ && okEmail(low(rec.userEmail || (old && old.userEmail)))) { rec.awardMailedAt = new Date().toISOString(); notes.push({ kind: 'accepted-mail', email: low(rec.userEmail || old.userEmail), jobId: s(rec.jobId || (old && old.jobId)), quote: false }); }
         }
         rows.push(rowFor(key, rec));
       });
-      dropKeys = del.filter(function(id){ return existing[id] && !((key === 'bids' || key === 'mquotes') && existing[id].data && existing[id].data.manual); }).map(function(id){ return key + '/' + id; });   /* patch MANUALBID: a manual bid is withdrawn (archived), never deleted */
+      dropKeys = del.filter(function(id){ return existing[id] && !((key === 'bids' || key === 'mquotes') && existing[id].data && existing[id].data.manual) && !(key === 'bids' && BRV().held(existing[id].data)); }).map(function(id){ return key + '/' + id; });   /* patch MANUALBID: a manual bid is withdrawn (archived), never deleted */
       if (key === 'invites') {   /* patch BIDINVITE2: an invite is archived, never purged */
         dropKeys.forEach(function(k){ const d = existing[k.slice('invites/'.length)] && existing[k.slice('invites/'.length)].data; if (d && !d.archivedAt) rows.push(rowFor('invites', Object.assign({}, d, { archivedAt: new Date().toISOString(), archivedBy: who.email, archivedWhy: 'removed on the bid site' }))); });
         dropKeys = [];
@@ -1376,6 +1377,7 @@ async function saveCollection(who, key, upsert, del, ctx){
         const jobId = prev ? prev.jobId : s(x.jobId);
         if (prev && (prev.accepted || prev.rejected)) throw Fail(409, 'This bid has already been decided by GrayCo and can no longer be changed.');
         if (prev && prev.manual) throw Fail(409, 'GrayCo entered this bid from the one you sent them — send a new bid here, or message GrayCo to change it.');   /* patch BIDMANUAL */
+        if (prev && BRV().excluded(prev)) throw Fail(409, 'GrayCo did not include this bid. Message GrayCo if you want to send a new one.');   /* patch BIDPDF2: "Not included" is decided (kept, archived) */
         if (!sc.biddable[jobId]) throw Fail(403, 'This job is not open for bids.');
         checkRefs(x, prev, me);
         const b = Object.assign({}, prev || {}, {
@@ -1406,12 +1408,16 @@ async function saveCollection(who, key, upsert, del, ctx){
           else if (num(prev.amount) !== num(b.amount) || JSON.stringify(arr(prev.docs)) !== JSON.stringify(arr(b.docs)) || JSON.stringify(prev.lines || null) !== JSON.stringify(b.lines || null)) {
             b.late = true; b.lateAt = s(prev.lateAt) || lat; b.lateChangedAt = lat; if (!prev.late) b.lateEdit = true; lateEdit = true; }
         }
+        /* patch BIDPDF2 (owner 12/10): no PDF → "Needs estimator OK" (not counted until the estimator decides); a PDF added later → a normal bid */
+        const brv = BRV().onSave(prev, b, new Date().toISOString());
         if (!prev || lateEdit) notes.push({ kind: 'new-bid', bid: b, job: sc.jobs[jobId] && sc.jobs[jobId].data, lateEdit: lateEdit });
+        if (brv.queue) notes.push({ kind: 'bid-review', bid: b, job: sc.jobs[jobId] && sc.jobs[jobId].data });
+        if (brv.close) notes.push({ kind: 'bid-review-pdf', bid: Object.assign({}, b, { pdfReview: brv.prevReview }), by: p.company || p.name });
         rows.push(rowFor('bids', b));
       }
       del.forEach(function(id){
         const old = existing[id];
-        if (old && old.user_id === me && !old.data.accepted) dropKeys.push('bids/' + id);
+        if (old && old.user_id === me && !old.data.accepted && !BRV().excluded(old.data)) { dropKeys.push('bids/' + id); if (BRV().pending(old.data)) notes.push({ kind: 'bid-review-gone', bid: old.data, by: p.company || p.name }); }   /* patch BIDPDF2: a "Not included" bid is kept (archived), never purged */
       });
     } else if (key === 'messages') {
       const crmRead = upsert.filter(function(x){ return /^crm_M/.test(s(x.id)) && Array.isArray(x.readBy) && x.readBy.indexOf(me) > -1; }).map(function(x){ return s(x.id).slice(4); });
@@ -2231,6 +2237,7 @@ function prOpen(q){ return !!q && s(q.status) !== 'closed' && !s(q.closedAt) && 
 function prWhat(q, es){ const n = prNeeds(q && q.needs); return (n.length ? n : ['plans']).map(function(k){ return (es ? PR_NEEDS_ES : PR_NEEDS)[k]; }).join(', '); }
 function prAsk(q){ const n = prNeeds(q && q.needs); return !n.length || n.indexOf('plans') > -1 ? 'plans' : 'more info'; }
 function plansCount(job, items){ const V = SV(); return subPlans(items, job).length +   /* patch BIDFORM: a bid form alone is not "plans posted" */ arr(job && job.plansLinks).filter(function(l){ return /^https?:\/\//i.test(s(l && l.url)) && V.visible(l, 'link'); }).length; }   /* patch NOLINKS: only a link a sub can open is "plans posted" */
+function BRV(){ return require('./_lib/bidreview.js'); }   /* patch BIDPDF2 */
 function crmUrl(){ const v = s(process.env.CRM_URL).replace(/\/$/, ''); return (/^https:\/\//.test(v) ? v : 'https://crm.grayco-cs.com') + '/'; }
 /* what a sub sees of their own request (never who else asked) */
 function subReqView(q){ return q ? { jobId: s(q.jobId), at: s(q.at), needs: prNeeds(q.needs).length ? prNeeds(q.needs) : ['plans'], note: s(q.note), status: prOpen(q) ? 'open' : 'closed',
@@ -2593,6 +2600,9 @@ async function notify(n){
   if (n.kind === 'addendum-mail') return require('./_lib/bidmail.js').addendum(n.job, n.add);
   if (n.kind === 'accepted-mail') { const r = await getRow('jobs', n.jobId); return require('./_lib/bidmail.js').accepted(r ? r.data : { id: n.jobId, title: '' }, n.email, n.quote); }
   if (n.kind === 'plans-added') return notifyPlanRequests(n.jobId);   /* patch PLANREQ */
+  if (n.kind === 'bid-review') return BRV().queue(n.bid, n.job || {});   /* patch BIDPDF2: ✅ Approvals card + To-Do for the estimator (else the office) */
+  if (n.kind === 'bid-review-pdf') return BRV().pdfAdded(n.bid, n.by);
+  if (n.kind === 'bid-review-gone') return BRV().closeOut(n.bid, '🗑 The sub took the bid back', s(n.by), {}, 'rejected');
   if (n.kind === 'sf-done') return sfDone(n.what, n.id, n.by);   /* patch SUBFLOW */
   if (n.kind === 'crm-sitewalk') return crmSiteWalkPush(n.jobId, n.by);
   if (n.kind === 'job-assigned') return require('./_lib/jobassign.js').bidJob(n.old, n.job, n.who, { rowEmail: async function(id){ const r = await getRow('users', id); return r ? low(r.email || (r.data && r.data.email)) : ''; } });   /* patch ASSIGNNOTE */
@@ -3785,6 +3795,7 @@ async function bidParts(who, b){
   const id = s(b.id), row = okId(id) ? await getRow(kind, id) : null; if (!row) throw Fail(404, 'No such ' + (kind === 'mquotes' ? 'quote.' : 'bid.'));
   const job = await bmJob(row.data.jobId), perm = await bmRole(who, job); if (!perm.can) throw Fail(403, perm.why);
   if (b.preview) return { ok: true, parts: BPT().view(row.data, kind), summary: BPT().summary(row.data, kind) };   /* the picker */
+  if (kind === 'bids' && b.accept && BRV().held(row.data)) throw Fail(409, BRV().pending(row.data) ? 'This bid has no PDF — it needs the estimator\'s OK (✅ Approvals) before it can be accepted.' : 'This bid was not included (no PDF).');   /* patch BIDPDF2 */
   const by = { email: who.email, name: s(who.profile && who.profile.name) || who.email };
   const r = BPT().decide(row.data, kind, { accept: b.accept, decline: b.decline, reopen: b.reopen, amounts: b.amounts, reason: b.reason }, by);
   if (!r.ok) throw Fail(400, r.error);

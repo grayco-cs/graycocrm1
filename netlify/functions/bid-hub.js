@@ -525,11 +525,28 @@ async function scopeReview(who, b){
 }
 
 /* ── ONE list of a job's sub bids, from bids@, the bid portal and the sub portal ── */
+/* patch BIDPDF2: a bid with no PDF waits on the estimator (pending_review) or was not included (archived) — never in the leveling /
+   comparison / award list; ?subbids lists those under `held` (each with review: { state, to, decidedBy, reason }) */
+async function heldBids(jobId){
+  const BRV = require('./_lib/bidreview.js');
+  const rows = await SP.listRows([SP.eq('collection', 'bids'), SP.eq('job_id', jobId)]).catch(() => []);
+  return rows.map(r => r.data || {}).filter(b => b.id && !b.fromEmailBid && b.withdrawn !== true && BRV.held(b)).map(b => ({ source: 'portal', id: s(b.id), sub: s(b.userName), company: s(b.userCompany), email: low(b.userEmail),
+    trade: s(b.trade), amount: b.amount == null || b.amount === '' ? null : Number(b.amount), files: arr(b.docs).map(fileOut), at: s(b.submittedAt || b.updatedAt), scope: s(b.scope).slice(0, 3000), notes: s(b.notes).slice(0, 3000),
+    inclusions: s(b.inclusions).slice(0, 2000), exclusions: s(b.exclusions).slice(0, 2000), review: BRV.staffView(b), hasPdf: false }))
+    .sort((a, b) => (a.review.state === 'pending_review' ? 0 : 1) - (b.review.state === 'pending_review' ? 0 : 1) || s(b.at).localeCompare(s(a.at)));
+}
+async function bidReview(who, b){
+  const BRV = require('./_lib/bidreview.js');
+  if (!BRV.mayDecide(who)) return { code: 403, error: 'Only the estimator, the office or an admin decides on a bid with no PDF.' };
+  const row = await SP.getRow('bids', s(b.id)).catch(() => null); if (!row || (s(b.jobId) && row.job_id !== s(b.jobId))) return { code: 404, error: 'No such sub bid.' };
+  const r = await BRV.decide(s(b.id), b.include === true, { email: who.email, name: who.name }, s(b.reason), { via: 'bid hub' });
+  return r.ok ? r : { code: r.code || 400, error: r.error };
+}
 async function subBids(jobId){
   const [rows, us, raw] = await Promise.all([SP.listRows([SP.eq('collection', 'bids'), SP.eq('job_id', jobId)]).catch(() => []), users(), crmSubsRaw()]);
   const byId = {}, byEmail = {}; us.forEach(u => { if (u.id) byId[u.id] = u; if (u.email) byEmail[low(u.email)] = u; });
   const crmByEmail = {}; raw.forEach(r => { if (r && r.email) crmByEmail[low(r.email)] = r; });
-  const out = rows.map(r => r.data || {}).filter(b => b.id && !b.fromEmailBid && b.withdrawn !== true /* patch MANUALBID: a withdrawn manual bid is archived, not listed */).map(b => {   /* patch BIDSCOPE: an e-mailed bid's portal copy is listed once (as the e-mail) */
+  const out = rows.map(r => r.data || {}).filter(b => b.id && !b.fromEmailBid && b.withdrawn !== true /* patch MANUALBID: a withdrawn manual bid is archived, not listed */ && !require('./_lib/bidreview.js').held(b) /* patch BIDPDF2 */).map(b => {   /* patch BIDSCOPE: an e-mailed bid's portal copy is listed once (as the e-mail) */
     const u = byId[s(b.userId)] || byEmail[low(b.userEmail)] || {};
     const viaPortal = s(b.via) === 'portal' || !!(u.crmSubId || u.bidsRequested);
     const BPS = require('./_lib/bidparts.js').summary(b, 'bids');   /* patch BIDMANUAL: part of it accepted → the accepted amount everywhere (compare, estimate, award) */
@@ -1002,6 +1019,7 @@ async function award(who, b){
     const row = await SP.getRow('bids', id); if (!row || (s(b.jobId) && row.job_id !== s(b.jobId))) return { code: 404, error: 'No such sub bid.' };
     const d = row.data || {}, email = low(d.userEmail) || low((us.find(u => s(u.id) === s(d.userId)) || {}).email);
     if (on && d.withdrawn === true) return { code: 409, error: 'That bid was withdrawn — restore it on the bid site first.' };   /* patch MANUALBID */
+    if (on && require('./_lib/bidreview.js').held(d)) return { code: 409, error: require('./_lib/bidreview.js').pending(d) ? 'This bid has no PDF — the estimator must ✅ Include it first.' : 'This bid was not included (no PDF).' };   /* patch BIDPDF2 */
     if (d.manual && b.mail !== true) wantMail = false;   /* patch MANUALBID: a bid GrayCo entered by hand → the award e-mail only when a person ticks it */
     awardedTrade = s(d.trade); awardedEmail = email;
     if (on) out.mail = await mailTo(email, s(d.trade) || s(b.trade), (function(){ try { const sm = require('./_lib/bidparts.js').summary(d, 'bids'); return sm.state === 'partial' ? sm.amount : d.amount; } catch (e) { return d.amount; } })(), s(d.awardMailedAt));   /* patch BIDMANUAL: the accepted amount */
@@ -1019,7 +1037,7 @@ async function award(who, b){
     try {
       const tr = s(bid.trade).toLowerCase(), tag = 'award:' + id;
       (await SP.listRows([SP.eq('collection', 'bids'), SP.eq('job_id', row.job_id)])).forEach(function(r){ const o = r.data || {};
-        if (!o.id || o.id === id || s(o.trade).toLowerCase() !== tr || o.withdrawn === true /* patch MANUALBID */) return;
+        if (!o.id || o.id === id || s(o.trade).toLowerCase() !== tr || o.withdrawn === true /* patch MANUALBID */ || require('./_lib/bidreview.js').held(o) /* patch BIDPDF2 */) return;
         if (on && !o.accepted && !o.rejected) others.push(Object.assign({}, o, { rejected: true, rejectedAt: at, rejectedBy: tag, notSelected: true }));
         if (!on && o.rejected && o.rejectedBy === tag) others.push(Object.assign({}, o, { rejected: false, rejectedAt: '', rejectedBy: '', notSelected: false }));
       });
@@ -1660,7 +1678,7 @@ exports.handler = async function(event){
         let jobId = s(q.subbids) || L.portalApi().jobIdFor({ id: s(q.lead) });
         let jr = await jobRow(jobId).catch(() => null);
         if (!jr && !s(q.subbids)) { const hit = await leadJob(s(q.lead)).catch(() => null); if (hit) { jobId = s(hit.id); jr = hit; } }   /* EVE1208: the lead's REAL bid job */
-        return J(200, { ok: true, jobId, job: !!jr, bids: await subBids(jobId), sent: await sentScope(jobId), scopeReview: (jr && jr.scopeReview) || {}, scopeAsks: arr(jr && jr.scopeAsks).slice(-100) }, C);   /* patch BIDSCOPE: + the scope GrayCo sent · patch SUBSIMPLE: + reviewed lines, asks · EVE1208: job = is it a bid job yet */
+        return J(200, { ok: true, jobId, job: !!jr, bids: await subBids(jobId), held: await heldBids(jobId) /* patch BIDPDF2 */, sent: await sentScope(jobId), scopeReview: (jr && jr.scopeReview) || {}, scopeAsks: arr(jr && jr.scopeAsks).slice(-100) }, C);   /* patch BIDSCOPE: + the scope GrayCo sent · patch SUBSIMPLE: + reviewed lines, asks · EVE1208: job = is it a bid job yet */
       }
       if (q.portalcheck) { if (!who.admin && !who.estimator) return J(403, { error: 'Only an Owner or an estimator sees this.' }, C); return J(200, await portalCheck(), C); }   /* patch BIDFORM: 🔒 Portal check (read only) */
       if (q.posted) { const r = await postedView(who, s(q.posted)); return r.code ? J(r.code, { error: r.error }, C) : J(200, r, C); }   /* patch BIDPOST */
@@ -1688,6 +1706,7 @@ exports.handler = async function(event){
     else if (b.op === 'award') r = await award(who, b);
     else if (b.op === 'applied') r = await applied(who, b);   /* patch AWARDSUB */
     else if (b.op === 'bidread') r = await bidRead(who, b);   /* patch SUBSIMPLE */
+    else if (b.op === 'bidreview') r = await bidReview(who, b);   /* patch BIDPDF2: ✅ Include / ✖ Don't include a bid with no PDF */
     else if (b.op === 'scopeask') r = await scopeAsk(who, b);
     else if (b.op === 'scopereview') r = await scopeReview(who, b);
     else if (b.op === 'matreq') { try { r = await SP.matReqDecide({ email: who.email, name: who.name, admin: !!who.admin }, b); } catch (e) { r = { code: e.status || 500, error: e.message }; } }   /* patch BIDSITE3 F: approve → the PO draft / decline with a note */
@@ -1727,7 +1746,7 @@ exports.handler = async function(event){
     return J(e.status || 502, { error: e.status ? e.message : 'The bid portal could not be reached: ' + s(e && e.message) }, C);
   }
 };
-exports._test = { suggestFor, subStar, licFree, licWarnText, subBlock, subUnblock, bidItemRole, cleanBidItems, pmPicks, pmPick, fileVis, portalCheck, seesForms, visPick, tagJob, manageView, noticeMail, noteToJob, emailRows, awardsByJob, applied, awSel, awCrm, addendum, addendumEdit, subReply, canAnswer, bidRead, scopeAsk, scopeReview, readOut, papersSum, postjob, unpost, cleanup, postedView, posterRole, autoAdded, postedOnPurpose, validDay, jobsList, sentScope, awardMail, notSelectedMail, mailGate, pmOf, link, fileOut, amountOf, subBids, subsList, jobsList, invite, visibility, award, sweep, inviteMail, whoIs, archive, restore, manageView, audience, noticeMail, planreq, details, dueChanged, bidding, duplicate, subNotice, tradesPicked, resort, resortCount };
+exports._test = { heldBids, bidReview, suggestFor, subStar, licFree, licWarnText, subBlock, subUnblock, bidItemRole, cleanBidItems, pmPicks, pmPick, fileVis, portalCheck, seesForms, visPick, tagJob, manageView, noticeMail, noteToJob, emailRows, awardsByJob, applied, awSel, awCrm, addendum, addendumEdit, subReply, canAnswer, bidRead, scopeAsk, scopeReview, readOut, papersSum, postjob, unpost, cleanup, postedView, posterRole, autoAdded, postedOnPurpose, validDay, jobsList, sentScope, awardMail, notSelectedMail, mailGate, pmOf, link, fileOut, amountOf, subBids, subsList, jobsList, invite, visibility, award, sweep, inviteMail, whoIs, archive, restore, manageView, audience, noticeMail, planreq, details, dueChanged, bidding, duplicate, subNotice, tradesPicked, resort, resortCount };
 /* patch LOGOALL (owner 10/23: "should have our logo on it"): every customer / sub / GC e-mail this file sends
    straight to Resend gets the GrayCo shell (centered logo, office line, licenses). Internal @grayco-cs.com mail is untouched. */
 try { require('./_lib/brand.js').installResend(); } catch (e) {}

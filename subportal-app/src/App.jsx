@@ -75,8 +75,8 @@ const T = {
     downloadPlans: 'Download Plans',
     // Bid
     enterBid: 'Submit Bid', bidAmount: 'Bid Amount ($)',
-    bidAttachments: 'Attach Bid Documents (optional)',
-    bidAttachmentsHint: 'Attach your PDF proposal, breakdown, or exclusions letter.',
+    bidAttachments: 'Other bid files (optional)',
+    bidAttachmentsHint: 'A breakdown, photos, an exclusions letter…',
     bidScope: 'Scope Included in Bid', bidNotes: 'Bid Notes',
     bidSubmitted: 'Bid submitted successfully.',
     bidInc: 'Inclusions (what your price includes)', bidExc: 'Exclusions (what it does not include)',   /* patch BIDSITEOK */
@@ -416,8 +416,8 @@ const T = {
     analyzing: 'Analizando los planos con IA…',
     downloadPlans: 'Descargar Planos',
     enterBid: 'Enviar Oferta', bidAmount: 'Monto de la Oferta ($)',
-    bidAttachments: 'Adjuntar Documentos de Oferta (opcional)',
-    bidAttachmentsHint: 'Adjunte su propuesta PDF, desglose o carta de exclusiones.',
+    bidAttachments: 'Otros archivos de la oferta (opcional)',
+    bidAttachmentsHint: 'Un desglose, fotos, una carta de exclusiones…',
     bidScope: 'Alcance Incluido en la Oferta', bidNotes: 'Notas de la Oferta',
     bidSubmitted: 'Oferta enviada con éxito.',
     bidInc: 'Inclusiones (lo que incluye su precio)', bidExc: 'Exclusiones (lo que no incluye)',   /* patch BIDSITEOK */
@@ -905,6 +905,7 @@ function tradeSpell(x){ let v = String(x == null ? '' : x); TRADE_TYPOS.forEach(
 function TradeChips({ picked, onChange, kind }) { return <StTradeChips picked={picked} onChange={onChange} kind={kind} />; }
 const ACCEPT_DOCS = 'application/pdf,image/*,.heic,.heif,.doc,.docx,.rtf,.odt,.txt,.pages';
 /* patch PLANREQ-B (owner 11/12: "make sure I can add all types of files"): every common type on a bid job — 50 MB each, bigger → a 🔗 link */
+function bpIsPdf(d) { return !!d && (/pdf/i.test(String(d.type || '')) || /\.pdf$/i.test(String(d.name || d.fileName || ''))); }   /* patch BIDPDF2 */
 const ACCEPT_ALL = '.pdf,.png,.jpg,.jpeg,.gif,.webp,.heic,.heif,.tif,.tiff,.bmp,.doc,.docx,.xls,.xlsx,.xlsm,.csv,.ppt,.pptx,.txt,.rtf,.dwg,.dxf,.dwf,.zip,.msg,.eml,.odt,.ods,.pages,application/pdf,image/*';   /* patch SUBFLOW: + .msg / .eml / .odt / .ods / .pages (an addendum is often an e-mail) */
 /* patch NOTESCLEAN: the lines the CRM Lead Inbox wrote that subs must never see (who the GC / owner is, the draft note) */
 function cleanNotes(n) { return String(n || '').split('\n').filter(l => !/^\s*(from grayco construction services\b|draft from the crm lead inbox|gc:|owner:|bid #:|general contractor:)/i.test(l)).join('\n').replace(/^\s+|\s+$/g, ''); }
@@ -3655,7 +3656,10 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
   const [wcEx, setWcEx] = useState(!!(myBid && myBid.wcExempt));   /* patch BIDBLOCK: "I'm exempt / sole proprietor, no employees" */
   const srvPapers = usePaperState();
   const [bidBusy, setBidBusy] = useState(false);
-  const [bidDocs, setBidDocs] = useState(myBid?.docs || []);
+  /* patch BIDPDF2 (owner 12/10): "📎 Your bid (PDF)" — required; one or more PDFs, stored like every bid file (docs). No PDF → the estimator reviews it first */
+  const [bidPdfs, setBidPdfs] = useState(() => (myBid?.docs || []).filter(bpIsPdf));
+  const [bidDocs, setBidDocs] = useState(() => (myBid?.docs || []).filter(d => !bpIsPdf(d)));
+  const setBidPdfsOnly = (list) => { const ok = (list || []).filter(bpIsPdf); if (ok.length < (list || []).length) showToast(Ls('Only PDF files go in “Your bid (PDF)”.', 'Solo archivos PDF en “Su oferta (PDF)”.'), 'error'); setBidPdfs(ok); };
   const [bidLines, setBidLines] = useState(() => { const m = {}; ((myBid && myBid.lines) || []).forEach(l => { m[l.id] = { amount: l.amount == null ? '' : String(l.amount), note: l.note || '' }; }); return m; });   /* patch PLANREQ-E: the bid form's line items */
   // Load draft on mount (for subs only, no draft needed for admins on their own job)
   useEffect(() => {
@@ -3746,18 +3750,18 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
       userEmail: user.email, userPhone: user.phone,
       amount,
       scope: bidForm.scope, notes: bidForm.notes, inclusions: bidForm.inclusions || '', exclusions: bidForm.exclusions || '',
-      docs: bidDocs, lines: (job.bidForm || []).map(x => ({ id: x.id, amount: (bidLines[x.id] || {}).amount === '' || (bidLines[x.id] || {}).amount == null ? null : parseMoney((bidLines[x.id] || {}).amount), note: (bidLines[x.id] || {}).note || '' })),
+      docs: [...bidPdfs, ...bidDocs], lines: (job.bidForm || []).map(x => ({ id: x.id, amount: (bidLines[x.id] || {}).amount === '' || (bidLines[x.id] || {}).amount == null ? null : parseMoney((bidLines[x.id] || {}).amount), note: (bidLines[x.id] || {}).note || '' })),
       submittedAt: new Date().toISOString(),
       ...(wcEx ? { wcExempt: true } : {}),
       ...((attachTk ?? !!(myBid && myBid.takeoff)) ? { attachTakeoff: true } : (myBid && myBid.takeoff ? { attachTakeoff: false } : {})),   // patch MEASURE
     };
-    ['_rank', '_total', '_amounts', 'accept', 'partial', 'acceptedAmount'].forEach(k => { delete newBid[k]; });
+    ['_rank', '_total', '_amounts', 'accept', 'partial', 'acceptedAmount', 'reviewState'].forEach(k => { delete newBid[k]; });
     const next = myBid ? bids.map(b => b.id === myBid.id ? newBid : b) : [...bids, newBid];
     setBidBusy(true);
     const saved = await sset('bids', next);
     setBidBusy(false);
     if (!saved) { const m = lastSaveError('bids') || t.bidNotSent; setBidErr(m); setBidErrMail(!/can't go through until GrayCo has a valid/.test(m)); try { window.dispatchEvent(new Event('gc-papers-refresh')); } catch (e) { /* ignore */ } return; }   /* patch DENYNOTE: the banner shows the draft waiting */
-    setBids(next);
+    setBids(bidPdfs.length ? next : next.map(b => b.id === newBid.id && b.reviewState !== 'included' ? { ...b, reviewState: 'under_review' } : b));   /* patch BIDPDF2: no PDF → "Under review" at once */
     setBidForm({ amount: String(amount), scope: bidForm.scope || '', notes: bidForm.notes || '', inclusions: bidForm.inclusions || '', exclusions: bidForm.exclusions || '' });
     showToast(t.bidSubmitted);
     // Clean up the draft — bid is now the real thing
@@ -4769,6 +4773,8 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
                           {b.accepted && !b.partial && <Badge color={styles.green}>✓ {t.accepted}</Badge>}
                           {b.partial && <span data-bid-partial={b.id}><Badge color={styles.green}>✂ {bmLabel(b)}</Badge></span>}
                           {b.rejected && <Badge color={styles.red}>{t.rejected}</Badge>}
+                          {b.pdfReview && b.pdfReview.state === 'pending_review' && <span data-bid-held={b.id}><Badge color="#B45309">⏳ {Ls('Needs estimator OK (no PDF)', 'Falta el OK del estimador (sin PDF)')}</Badge></span>}
+                          {b.pdfReview && b.pdfReview.state === 'not_included' && <span data-bid-held={b.id}><Badge color={styles.red}>✖ {Ls('Not included (no PDF)', 'No incluida (sin PDF)')}</Badge></span>}
                           {b.late && <span data-latebid={b.id} title={b.lateChangedAt ? Ls('Changed after the due date', 'Cambiada después de la fecha límite') : Ls('Sent after the due date', 'Enviada después de la fecha límite')}><Badge color="#B45309">⏰ {t.lateBid}</Badge></span>}
                         </div>
                         <div style={{ fontSize: 12, color: styles.text2 }}>{b.userName} • {new Date(b.submittedAt).toLocaleString(dloc())}</div>
@@ -4834,7 +4840,7 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
 
                     {bmCan && <div style={{ marginTop: 10, display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                       {b.partial && <Btn size="sm" variant="success" data-bid-more={b.id} onClick={() => setBmPick(bmPick === b.id ? null : b.id)}>{Ls('Accept more / change', 'Aceptar más / cambiar')}</Btn>}
-                      {!b.accepted && !b.rejected && (
+                      {!b.accepted && !b.rejected && !(b.pdfReview && /^(pending_review|not_included)$/.test(b.pdfReview.state)) && (   /* patch BIDPDF2: the estimator decides first (✅ Approvals) */
                         <>
                           <Btn size="sm" variant="success" icon={Check} onClick={() => acceptBid(b)}>
                             {t.acceptBid}
@@ -4908,6 +4914,7 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
                   fontSize: 12, color: styles.blue, marginBottom: 12, fontWeight: 600,
                 }}>
                   ${(Number(myBid.amount) || 0).toLocaleString()} {t === T.es ? 'enviada el' : 'submitted'} {new Date(myBid.submittedAt).toLocaleDateString(dloc())}
+                  {myBid.reviewState && <BpReview state={myBid.reviewState} />}
                 </div>
               )}
               {!isAdmin && jobBids.filter(b => b.coworker).map(b => (   /* patch SUBCO: a coworker at the same company bid this job — read-only here */
@@ -4965,6 +4972,12 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
                   </label>
                   <div style={{ fontSize: 12, color: styles.text2, marginTop: 4 }}>{tkSum.slice(0, 8).map(r => `${r.name}: ${r.qty.toLocaleString('en-US')} ${r.unit}`).join(' · ')}{tkSum.length > 8 ? ' …' : ''}</div>
                 </div>)}
+              <div data-bid-pdf="1">
+                <AttachmentList t={t} label={<>{Ls('📎 Your bid (PDF)', '📎 Su oferta (PDF)')} <span style={{ color: styles.red }}>*</span></>} hint={Ls('One or more PDFs of your bid (50 MB each at most).', 'Uno o más PDF de su oferta (máximo 50 MB cada uno).')}
+                  btnLabel={Ls('Add PDF', 'Agregar PDF')} accept="application/pdf,.pdf" docs={bidPdfs} setDocs={setBidPdfsOnly} showToast={showToast} />
+                {bidPdfs.length === 0 && <div data-bid-nopdf="1" style={{ marginTop: -8, marginBottom: 12, fontSize: 12, color: '#92400E', background: '#FFFBEB', border: '1px solid #FCD34D', borderRadius: 6, padding: '6px 10px', lineHeight: 1.45 }}>
+                  {Ls('No PDF attached — the estimator will review before your bid is counted.', 'Sin PDF adjunto — el estimador la revisará antes de contar su oferta.')}</div>}
+              </div>
               <AttachmentList t={t} label={t.bidAttachments} hint={t.bidAttachmentsHint}
                 docs={bidDocs} setDocs={setBidDocs} showToast={showToast} />
               {user.role === 'sub' && (wcEx || (Array.isArray(srvPapers) ? srvPapers.some(p => p.key === 'wc') : missingPapers(user.id, subDocs, t).some(x => x.indexOf(t.docInsWC) === 0))) && (
@@ -4980,10 +4993,10 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
                 </div>)}
               {bidErr && <div data-bid-err="1" role="alert" style={{ background: '#FEE2E2', border: '1px solid #FCA5A5', color: '#7F1D1D', padding: '8px 12px', borderRadius: 6, fontSize: 13, marginBottom: 10, lineHeight: 1.45 }}>{bidErr}
                 {bidErrMail && <div data-bid-err-mail="1" style={{ marginTop: 6, fontWeight: 600 }}>{t === T.es ? 'Si sigue sin pasar, envíe su oferta por correo a ' : 'If it still won\'t go, e-mail your bid to '}<a href={'mailto:bids@grayco-cs.com?subject=' + encodeURIComponent('Bid: ' + (job.title || ''))} style={{ color: '#7F1D1D' }}>bids@grayco-cs.com</a>{t === T.es ? ' en su lugar.' : ' instead.'}</div>}</div>}
-              <Btn size="lg" icon={Send} style={{ width: '100%', justifyContent: 'center' }} data-bid-submit="1" disabled={bidBusy}
+              {myBid && myBid.reviewState === 'not_included' ? null : <Btn size="lg" icon={Send} style={{ width: '100%', justifyContent: 'center' }} data-bid-submit="1" disabled={bidBusy}
                 onClick={submitBid}>
                 {bidBusy ? t.bidSending : myBid ? (t === T.es ? 'Actualizar Oferta' : 'Update Bid') : t.enterBid}
-              </Btn>
+              </Btn>}
               {myBid && (
                 <Btn size="md" variant="ghost" icon={Mail}
                   onClick={emailBidToOffice}
@@ -5281,7 +5294,14 @@ function QuestionsPanel({ t, job, user, isAdmin, questions, setQuestions, jobs, 
    ATTACHMENT LIST — reusable file attach + list widget
    Used for job Scope Documents and Specification Documents
    ============================================================ */
-function AttachmentList({ t, label, hint, docs, setDocs, accept, showToast }) {
+/* patch BIDPDF2: the sub's bid status when it had no PDF — no e-mail or text, only this */
+function BpReview({ state }) {
+  const m = { under_review: ['⏳ ' + Ls('Under review', 'En revisión'), '#92400E', '#FEF3C7'], included: ['✓ ' + Ls('Included', 'Incluida'), '#065F46', '#DCFCE7'], not_included: ['✖ ' + Ls('Not included', 'No incluida'), '#991B1B', '#FEE2E2'] }[state];
+  if (!m) return null;
+  return <div data-bid-review={state} style={{ marginTop: 6 }}><span style={{ display: 'inline-block', fontSize: 12, fontWeight: 700, color: m[1], background: m[2], borderRadius: 999, padding: '2px 10px' }}>{m[0]}</span>
+    {state === 'under_review' && <span style={{ fontWeight: 500, marginLeft: 6, color: styles.text2 }}>{Ls('No PDF — the estimator reviews it before it is counted.', 'Sin PDF — el estimador la revisa antes de contarla.')}</span>}</div>;
+}
+function AttachmentList({ t, label, hint, docs, setDocs, accept, showToast, btnLabel }) {
   const fileRef = useRef();
 
   async function handleFiles(e) {
@@ -5332,7 +5352,7 @@ function AttachmentList({ t, label, hint, docs, setDocs, accept, showToast }) {
         accept={accept || ACCEPT_ALL}
         multiple onChange={handleFiles} style={{ display: 'none' }} />
       <Btn variant="ghost" size="sm" icon={Upload} onClick={() => fileRef.current.click()}>
-        {t.attachDoc}
+        {btnLabel || t.attachDoc}
       </Btn>
       {hint && <div style={{ fontSize: 11, color: styles.text2, marginTop: 4 }}>{hint}</div>}
       {docs.length > 0 && (
