@@ -54,11 +54,16 @@ const reset = () => { SET = null; delete TOLD.v; R._reset(); PREFS_OFF = []; MAI
     sub_signup: [EM.off], supplier_signup: [EM.off], sub_bid: [EM.pm, EM.est], sub_question: [EM.pm, EM.est], sub_message: [EM.pm, EM.est], plan_pickup: [EM.pm, EM.est],
     warranty: [EM.pm, EM.est], portal_message: [EM.pm, EM.est], selection: [EM.pm, EM.est], signature: [EM.pm, EM.est], planroom: [EM.off], hiring_resume: [EM.o2],
     report_owner_weekly: [EM.o1], report_scheduled: [EM.o1], report_health: [EM.o1], report_price_index: [EM.o1], report_marketing: [EM.o1],
-    emergency: [], approval_owner: [], planning_scan: [], big_money: [EM.o2]
+    emergency: [], approval_owner: [], planning_scan: [], job_assigned: [], big_money: [EM.o2]
   };
   const table = {};
   R.KINDS.forEach(k => { const r = R.route(k.id, Object.assign({}, ctx, { amount: 9000 })); table[k.id] = r.label + ' → ' + r.to.join(','); ok(JSON.stringify(r.to) === JSON.stringify(exp[k.id]), k.id + ' → ' + r.label + (r.to.length ? '' : ' (nobody by e-mail now)'), r); });
   ok(Object.keys(exp).length === R.KINDS.length, 'every kind in the table is checked', R.KINDS.map(k => k.id));
+  /* patch ASSIGNNOTE: job_assigned (group Team, default "the person assigned") — the person in the CRM + their work-hours text, never e-mail */
+  { const ja = R.route('job_assigned', Object.assign({}, ctx, { assignee: [EM.est] })), k = R.kindOf('job_assigned');
+    ok(k && k.group === 'Team' && k.def === 'assignee' && k.opts.join() === 'assignee,crm' && ja.target === 'assignee' && !ja.to.length && !ja.push.length && ja.crm.join() === EM.est,
+      'job_assigned (Team): the person assigned — 🔔 in the CRM, never e-mail / push', ja);
+    ok(R.targetOf('job_assigned', { targets: { job_assigned: 'crm' } }) === 'crm' && R.targetOf('job_assigned', { targets: { job_assigned: 'owners' } }) === 'assignee', 'job_assigned: an Owner may pick "In the CRM only" (no text); nothing else'); }
   const src = fs.readFileSync(path.join(SRC, '_lib/route.js'), 'utf8');
   ok(!/wjohnson|ngray|wesley|nick/i.test(src), 'route.js names nobody (roles / slots only)');
 
