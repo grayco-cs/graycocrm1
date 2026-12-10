@@ -808,7 +808,8 @@ function upsert(items, rec){
   if (!hit.bidRole) { const br = BR.roleOf(Object.assign({}, rec, hit)); if (br.role) { hit.bidRole = br.role; hit.bidRoleWhy = br.why; } }   /* patch PRIMESUB: an older item gets it when the project comes in again (quietly: no new revision, no re-draft for this alone) */
   const before = JSON.stringify(hit);
   const bmSeed = bmBid(rec) && bmBid(hit) ? BM.seedGcs(hit) : null, bmWas = s(hit.bidDue);   /* patch BIDMERGE: the GCs and the earliest due before this one */
-  const srcs = arr(hit.sources);
+  let srcs = arr(hit.sources);
+  if (!s(hit.source) || hit.source === 'Other') { const pr = planRoomSource(Object.assign({}, rec, hit)); if (pr) { hit.source = pr; srcs = srcs.filter(x => x && x.name !== 'Other'); if (!srcs.some(x => low(x.name) === low(pr))) srcs.unshift({ name: pr, at: s(hit.receivedAt) || t, ref: '' }); } }   /* patch LEADSRCPR: an older "Other" item from a known plan room, when the project comes in again */
   if (!srcs.some(x => low(x.name) === low(rec.source))) srcs.push({ name: rec.source, at: t, ref: rec.sourceRef || '' });
   hit.sources = srcs;
   hit.alsoOn = uniqBy(srcs.map(x => x.name).filter(n => n && low(n) !== low(hit.source)), x => low(x));
@@ -854,6 +855,15 @@ function guessType(text, source){
   return 'commercial';
 }
 function cleanSource(v, hint){ const x = SOURCES.find(z => low(z) === low(v)); if (hint && hint !== 'Bid platform' && SOURCES.indexOf(hint) >= 0 && (!x || x === 'Other' || x === 'GC direct')) return hint; return x || hint || 'Other'; }
+/* patch LEADSRCPR (12/8 "Town of Rossville … Trail Rehabilitation" came in as source "Other" though its bidRoleWhy named Memphis
+   Reprographics): a plan room the prime / sub rule (_lib/bid-role.js MRPRIME / PLANSCAN) already recognizes names the lead's source
+   when the e-mail reading left it "Other" — the plan room's own name, as the public bid watcher and bid-gcs already call it. */
+const PLANROOM_SRC = [[/^Memphis Reprographics plan room\b/i, 'MR plan room'], [/^A2H plan room\b/i, 'A2H plan room']];
+function planRoomSource(x){
+  let br; try { br = BR.roleOf(Object.assign({}, x, { bidRoleManual: false })); } catch (e) { return ''; }
+  const why = s(br && br.why); for (const p of PLANROOM_SRC) if (p[0].test(why)) return p[1];
+  return '';
+}
 function phone(v){ const d = s(v).replace(/[^\d]/g, ''); if (d.length === 11 && d[0] === '1') return '(' + d.slice(1, 4) + ') ' + d.slice(4, 7) + '-' + d.slice(7); if (d.length === 10) return '(' + d.slice(0, 3) + ') ' + d.slice(3, 6) + '-' + d.slice(6); return s(v); }
 function recordsFrom(mail, ai, links, hint, stored, rawRef){
   const leads = ai.ok ? ai.leads : [];
@@ -917,6 +927,7 @@ function recordsFrom(mail, ai, links, hint, stored, rawRef){
     }
     EW.tag(rec, [title, L.scope_summary, arr(L.trades).join(' '), L.notes, mail.subject, mail.text.slice(0, 3000)].join(' '));   /* patch LEADBOTH: ☢️ asbestos / lead / mold — the CRM lists it on Environmental (a GC bid also on Construction) */
     if (!rec.contact.email && mail.from.domain && !/grayco-cs\.com$/.test(mail.from.domain) && !boardOf(mail.from.domain)) rec.contact = { name: rec.contact.name || mail.from.name, email: mail.from.email, phone: rec.contact.phone };
+    if (!rec.source || rec.source === 'Other') { const pr = planRoomSource(rec); if (pr) rec.source = pr; }   /* patch LEADSRCPR */
     return rec;
   });
 }
@@ -2857,7 +2868,7 @@ exports.backgroundHandler = async function(event){
 };
 
 /* shared with bid-watch.js, and the test harness */
-exports._lib = { leadSigOf, liteList, KV_SIG, routeLead, releaseHolds, defaultAssign, holdPick, env, s, low, arr, nowIso, sha256, sb, sbUrl, svcH, kvRead, kvGet, kvCas, kvPut, upsert, afterStore, flushPortal, portalApi, alertsApi, findMatch, normTitle, normCity, normNum, itemId, isoDay, hhmm, dueOf, guessType, boardOf,
+exports._lib = { planRoomSource, leadSigOf, liteList, KV_SIG, routeLead, releaseHolds, defaultAssign, holdPick, env, s, low, arr, nowIso, sha256, sb, sbUrl, svcH, kvRead, kvGet, kvCas, kvPut, upsert, afterStore, flushPortal, portalApi, alertsApi, findMatch, normTitle, normCity, normNum, itemId, isoDay, hhmm, dueOf, guessType, boardOf,
   decodeEntities, htmlToText, DEFAULT_SETTINGS, KV, KV_SET, dbReady, sbKey, estimatorOf, isCommercial };
 exports._test = { bidDocsFromEmail, KV_BIDDOCS, radiusGate, miles, bidPath, noticeGate, cleanupPick, CLEANUP_REASON, BF, bidsKind, knownSubs, repliesApi, unsortedBidsMail, fetchPlans, leadItem, isCommercial, estimatorOf, subBidFromEmail, portalJobs, KV_SUBBIDS, svixOk, verified, forBids, forLeads, leadAddrs, forOrders, orderAddrs, otherInbox, ownOrAuto, linksOf, sourceHint, recordsFrom, extract, readMail, processEvent, applyAct, upsert, findMatch, trim, handoffSig, staffAuth, cleanSettings, LEAD_TOOL, afterStore, flushPortal, kvTable, resetKvTable: () => { KVT = null; } };
 /* patch WEB: website-intake.js keeps an applicant's résumé in crm-files the same way */
