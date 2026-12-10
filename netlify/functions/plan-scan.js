@@ -204,7 +204,7 @@ async function run(opts){
   }
 }
 
-/* ── PLANSCAN2: the State Building Commission's agendas + minutes, and the STREAM bid list (one record per SBC number) ── */
+/* ── PLANSCAN2: the State Building Commission's agendas + minutes, and the STREAM bid list (one record per SBC number); MS PPRB; AR AHECB (ARPLAN) ── */
 async function stateScan(ctx, cache, cacheNew, budget, found, o){
   const out = { at: nowIso(), ok: true, docs: 0, read: 0, projects: 0, error: '', sources: [] };
   const from = day(o.t0 - (o.first ? 120 : 45) * 864e5), docs = [];
@@ -217,16 +217,21 @@ async function stateScan(ctx, cache, cacheNew, budget, found, o){
   { const r = await ctx.get(ST.MS_PPRB_PAGE);   /* Mississippi: the PPRB agenda's Bureau of Building designer contracts */
     if (r.status !== 200 || !r.text) { out.sources.push({ url: ST.MS_PPRB_PAGE, ok: false }); out.error = out.error || 'the Mississippi PPRB agenda page answered ' + (r.status || r.why || 'nothing'); }
     else { out.sources.push({ url: ST.MS_PPRB_PAGE, ok: true }); ST.msDocs(r.text, ST.MS_PPRB_PAGE).filter(d => d.date >= from).slice(0, 3).forEach(d => { d.ms = true; docs.push(d); }); } }
-  docs.sort((a, b) => b.date.localeCompare(a.date)); out.docs = docs.length;
-  for (const d of docs.slice(0, 10)) {
+  const arDocs = [];
+  { const r = await ctx.get(ST.AR_AHECB_PAGE);   /* ARPLAN — Arkansas: the Higher Education Coordinating Board's quarterly agenda books + minutes */
+    if (r.status !== 200 || !r.text) { out.sources.push({ url: ST.AR_AHECB_PAGE, ok: false }); out.error = out.error || 'the Arkansas Higher Education Coordinating Board page answered ' + (r.status || r.why || 'nothing'); }
+    else { out.sources.push({ url: ST.AR_AHECB_PAGE, ok: true }); const arFirst = !Object.keys(obj(cache)).some(k => k.indexOf('https://adhe.edu/') === 0), fromAr = day(o.t0 - (arFirst ? 400 : 200) * 864e5);   /* it meets four times a year; the first pass looks back a year */
+      ST.arDocs(r.text, ST.AR_AHECB_PAGE).filter(d => d.date >= fromAr).sort((a, b) => b.date.localeCompare(a.date)).slice(0, arFirst ? 12 : 4).forEach(d => { d.ar = true; arDocs.push(d); }); } }
+  docs.sort((a, b) => b.date.localeCompare(a.date)); out.docs = docs.length + arDocs.length;
+  for (const d of docs.slice(0, 10).concat(arDocs)) {
     if (budget.docs <= 0 || D.now() > o.deadline - 20000) { out.partial = true; break; }
-    const c0 = obj(cache[d.fetch]); if (c0.h && (c0.final || d.ms) && !o.reread) continue;   /* a PPRB agenda PDF does not change */
-    const r = await ctx.get(d.fetch, { bin: true }); budget.docs--;
-    if (r.status !== 200 || !r.buf) { out.error = 'a State Building Commission PDF answered ' + (r.status || r.why || 'nothing'); continue; }
+    const c0 = obj(cache[d.fetch]); if (c0.h && (c0.final || d.ms || d.ar) && !o.reread) continue;   /* a PPRB agenda PDF / an AHECB agenda book does not change */
+    const r = await ctx.get(d.fetch, d.ar ? { bin: true, ms: 60000 } : { bin: true }); budget.docs--;
+    if (r.status !== 200 || !r.buf) { out.error = (d.ar ? 'an AHECB PDF' : 'a State Building Commission PDF') + ' answered ' + (r.status || r.why || (r.tooBig ? 'a file too big' : 'nothing')); continue; }
     const h = PS.sha(r.buf);
     if (c0.h === h && !o.reread) { cacheNew[d.fetch] = Object.assign({}, c0, { seen: nowIso() }); continue; }
-    const text = textOf(r); out.read++;
-    const ps = d.ms ? ST.msProjects(ST.msItems(text), d) : ST.sbcProjects(ST.sbcItems(text), d); ps.forEach(p => found.push(p)); out.projects += ps.length;
+    const text = d.ar ? (r.buf.slice(0, 5).toString('latin1') === '%PDF-' ? D.pdfText(r.buf, { maxChars: 1500000 }) || '' : '') : textOf(r); out.read++;   /* an agenda book runs to 400,000+ characters */
+    const ps = d.ar ? ST.arProjects(ST.arItems(text, d), d) : d.ms ? ST.msProjects(ST.msItems(text), d) : ST.sbcProjects(ST.sbcItems(text), d); ps.forEach(p => found.push(p)); out.projects += ps.length;
     cacheNew[d.fetch] = { h, at: nowIso(), n: ps.length, final: d.kind === 'minutes' };
   }
   /* the STREAM bid list: the same page bid-watch reads every day for the bid inbox; here only its SBC numbers' "out for bid" step */

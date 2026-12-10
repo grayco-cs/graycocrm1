@@ -1,5 +1,5 @@
 /* ============================================================================
-   GrayCo — PLANNING SCAN, the State of Tennessee's own building projects.   netlify/functions/_lib/planscan-state.js   (patch PLANSCAN2)
+   GrayCo — PLANNING SCAN, the State of Tennessee's own building projects.   netlify/functions/_lib/planscan-state.js   (patch PLANSCAN2; Arkansas: ARPLAN)
 
    Owner (12/10): "Can we scan the state building commission for public bids". State projects (universities, colleges, TWRA, parks,
    military, general services …) go through the State Building Commission (SBC) and its Executive Subcommittee (ESC) long before
@@ -169,4 +169,90 @@ function msProjects(items, doc){
   });
   return out;
 }
-module.exports = { MS_PPRB_PAGE, msDocs, msItems, msProjects, AGENDA_PAGE, MINUTES_PAGE, STREAM_PAGE, sbcDocs, sbcItems, sbcProjects, streamProjects, placeFor, stepOf, ymd };
+/* ── Arkansas (patch ARPLAN): the Higher Education Coordinating Board (AHECB, adhe.edu). A state college's building money is
+   approved here before it is designed or bid: each quarterly agenda book has an "Economic Feasibility of Bond / Loan / Debt Issue"
+   item per college (the college, the amount, what the money builds), and the minutes say it was approved. Only a college whose town
+   is in the place list (the 150-mile radius) is kept. Refunding-only and equipment-only items are skipped. Checked 12/10 and not used:
+   the Division of Building Authority's monthly report to the Legislative Council (its design-review list is a scanned picture, no
+   words) and the ASU System board's resolutions (scanned since 2026). ── */
+const AR_AHECB_PAGE = 'https://adhe.edu/about/arkansas-higher-education-coordinating-board';
+/* the meetings table: date cell, then its Agenda / Minutes links (Proposal / Synopsis skipped) */
+function arDocs(html, base){
+  const out = [], seen = {}, rows = s(html).split(/<tr\b/i).slice(1);
+  rows.forEach(row => {
+    const cell = /<td\b[^>]*>([\s\S]*?)<\/td>/i.exec(row); if (!cell) return;
+    const dm = /^\s*(\d{1,2})\/(\d{1,2})\/(\d{2}|\d{4})\s*$/.exec(cell[1].replace(/<[^>]+>|&nbsp;/g, ' ')); if (!dm) return;
+    const date = (dm[3].length === 2 ? '20' + dm[3] : dm[3]) + '-' + ('0' + dm[1]).slice(-2) + '-' + ('0' + dm[2]).slice(-2);
+    const re = /<a\b[^>]*href="([^"]+\.pdf)"[^>]*>([\s\S]*?)<\/a>/gi; let m;
+    while ((m = re.exec(row))) {
+      const label = s(m[2]).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim(), kind = /^minutes/i.test(label) ? 'minutes' : /^agenda/i.test(label) ? 'agenda' : '';
+      if (!kind) continue;
+      let url; try { url = new URL(m[1].replace(/&amp;/g, '&').replace(/ /g, '%20'), base).href; } catch (e) { continue; }
+      if (seen[url]) continue; seen[url] = 1;
+      out.push({ id: 'ahecb:' + url, body: 'Arkansas Higher Education Coordinating Board', date, kind, title: 'AHECB ' + (kind === 'minutes' ? 'minutes ' : 'agenda ') + date, url, fetch: url });
+    }
+  });
+  return out;
+}
+/* where each public college is (the item names the college, not the town); the place list then decides if it is in the radius */
+const AR_COLLEGE_TOWN = [[/mid-?south|\bASUMS\b/i, 'West Memphis'], [/arkansas state university\s*-?\s*newport|\bASUN\b/i, 'Newport'], [/three rivers|college of the ouachitas/i, 'Malvern'],
+  [/arkansas state university\s*-?\s*beebe|\bASUB\b/i, 'Beebe'], [/arkansas state university\s*-?\s*mountain home|\bASUMH\b/i, 'Mountain Home'], [/arkansas state university|\bASUJ?\b|\bA-State\b/i, 'Jonesboro'],
+  [/east arkansas community college|\bEACC\b/i, 'Forrest City'], [/arkansas northeastern college|\bANC\b/i, 'Blytheville'], [/phillips community college|\bPCCUA\b/i, 'Helena-West Helena'],
+  [/black river technical|\bBRTC\b/i, 'Pocahontas'], [/medical sciences|\bUAMS\b/i, 'Little Rock'], [/pulaski technical|\bUAPTC\b/i, 'North Little Rock'], [/little rock|\bUALR\b/i, 'Little Rock'],
+  [/pine bluff|\bUAPB\b/i, 'Pine Bluff'], [/southeast arkansas college|\bSEARK\b/i, 'Pine Bluff'], [/fort smith|\bUAFS\b/i, 'Fort Smith'], [/monticello|\bUAM\b/i, 'Monticello'],
+  [/community college at batesville|\bUACCB\b/i, 'Batesville'], [/morrilton|\bUACCM\b/i, 'Morrilton'], [/hope-texarkana|\bUAHT\b|\bUACCHT\b/i, 'Hope'], [/rich mountain|\bUACCRM\b/i, 'Mena'],
+  [/cossatot|\bUACC\b/i, 'De Queen'], [/fayetteville|\bUAF\b/i, 'Fayetteville'], [/central arkansas|\bUCA\b/i, 'Conway'], [/arkansas tech|\bATU\b/i, 'Russellville'],
+  [/henderson state|\bHSU\b/i, 'Arkadelphia'], [/southern arkansas university tech|\bSAUT\b/i, 'Camden'], [/southern arkansas university|\bSAUM?\b/i, 'Magnolia'],
+  [/national park college|\bNPC\b/i, 'Hot Springs'], [/school for mathematics|\bASMSA\b/i, 'Hot Springs'], [/north arkansas college|\bNORTHARK\b/i, 'Harrison'], [/ozarka/i, 'Melbourne'],
+  [/south arkansas college|\bSOUTHARK\b/i, 'El Dorado']];
+const AR_BUILD = /\b(construct\w*|renovat\w*|build\w*|replac\w*|addition|expan\w*|roof\w*|hvac|chiller|residence hall|housing|improvements? (to|of) (the )?[A-Z])/i;
+/* one agenda book / minutes → its feasibility items. An agenda book also carries the last meeting's minutes ("moved to approve"):
+   those are left to that meeting's own minutes, so a step is never dated to the wrong meeting. */
+function arItems(text, doc){
+  const T = s(text).replace(/\r/g, '').replace(/[‘’]/g, "'").replace(/[“”]/g, '"'), out = [];
+  const heads = [], re = /Economic Feasibility of (?:an? )?(Bond|Loan|Debt) Issues?\b/gi; let m;
+  while ((m = re.exec(T))) heads.push({ at: m.index, kind: m[1].toLowerCase(), end: m.index + m[0].length });
+  heads.forEach((h, i) => {
+    let c = T.slice(h.end, i + 1 < heads.length ? heads[i + 1].at : h.end + 6000);
+    const nx = /\nAgenda Item No\.?\s*\d+\s*\n/.exec(c); if (nx) c = c.slice(0, nx.index);
+    c = c.replace(/\nAgenda Item No\.?\s*\d+[^\n]*\d{4}\s*\n(?:\s*\n)*(?:\d+-\d+\s*\n)?/g, '\n');   /* page headers */
+    const flat = c.replace(/\s+/g, ' ').replace(/\s*-\s*(?=[A-Z])/g, '-').trim();
+    const approved = /moved to approve Agenda Item No\.?\s*\d+[^.]*\.[^.]{0,120}\bapproved\b/i.test(flat);
+    if (doc && doc.kind === 'agenda' && approved) return;   /* the earlier meeting's minutes inside an agenda book */
+    const im = /(?:^|\. |_ )(?:The )?([A-Z][A-Za-z.,&' -]{4,90}?)\s*\(\s*([A-Z][A-Z .-]{1,9}?)\s*\)\s*requests approval/.exec(flat);
+    const inst = im ? im[1].replace(/^.*\bThe\s+(?=[A-Z])/, '').replace(/^.*_\s*/, '').trim() : '', abbr = im ? im[2].replace(/\s+/g, '') : '';
+    const amt = (/not to exceed \$\s*([\d.,]+\s*(?:million|M)?)/i.exec(flat) || [])[1] || '';
+    const sq = /additional square footage of approximately ([\d,]+)\s*(?:gross\s+)?square feet/i.exec(flat);
+    /* what the money builds: each "will be used for / to …" that is not just "for auxiliary / E&G purposes" (an initial's "B." does not end it) */
+    const ur = /(?:proceeds|funds)[^.]{0,60}?will be used (?:to primarily fund:?|primarily for|for|to)\s+([^]+?)(?:(?<![\s.(][A-Z])\.(?=\s+[A-Z(])|\.$)/gi; let u, n0 = out.length;
+    while ((u = ur.exec(flat))) {
+      const use = u[1].trim(); if (/^(?:the )?(?:auxiliary|educational|e&g|both)\b[^;]{0,80}\bpurposes?\b/i.test(use)) continue;
+      if (/\brefund/i.test(use) && !AR_BUILD.test(use.replace(/refund\w*/gi, ''))) continue;   /* refunding only, no new money */
+      const first = use.split(/;\s*(?:and\s*)?\(b\)/i)[0].replace(/^\(a\)\s*/i, '').trim();
+      if (!AR_BUILD.test(first)) continue;   /* buying equipment / assets, not building */
+      const quoted = /\(the "([^"]{4,80})"\)/.exec(first);
+      let name = quoted ? (quoted[1].replace(/\bproject\b/i, '').trim().length < 12 && (abbr || inst) ? (abbr || inst) + ' ' : '') + quoted[1] : first.replace(/\s*\(the "[^"]*"\)/, '').replace(/\s+at\s+(?:[A-Z]{2,6}(?:\s?[A-Z])?|the [A-Z][^,;]{0,40}campus)\s*$/, '').replace(/^the\s+/i, '');
+      name = clip(name.charAt(0).toUpperCase() + name.slice(1), 120);
+      if (out.slice(n0).some(x => x.name === name)) continue;
+      out.push({ kind: h.kind, inst, abbr, amount: amt.trim(), use: clip(use, 600), name, sqft: sq && out.length === n0 ? +sq[1].replace(/,/g, '') : 0, approved });
+    }
+  });
+  return out;
+}
+function arProjects(items, doc){
+  const P = PS.places().places.filter(p => p.st === 'AR' && p.kind === 'city'), out = [], seen = {};
+  arr(items).forEach(it => {
+    it = Object.assign({}, it, { use: s(it.use).replace(/\S+@\S+/g, ' ').replace(/\(?\d{3}\)?[ .-]\d{3}-\d{4}/g, ' ').replace(/\s+/g, ' ').trim() });   /* never a contact's e-mail / phone */
+    const a = AR_COLLEGE_TOWN.find(x => x[0].test(it.inst + ' (' + it.abbr + ')')); if (!a) return;
+    const p = P.find(x => low(x.name) === low(a[1])); if (!p || !PS.nearestMetro(p.lat, p.lon)) return;
+    const k = low(it.name) + '|' + p.id; if (seen[k]) return; seen[k] = 1;
+    const what = it.kind === 'loan' ? 'loan' : it.kind === 'debt' ? 'debt issue' : 'bond issue';
+    out.push({ name: it.name, address: '', parcel: '', caseNos: [], owner: clip(it.inst, 80), architect: '', type: 'institutional', size: it.sqft ? { sqft: it.sqft } : {}, budget: 0,
+      desc: clip('Arkansas state college project — ' + (it.inst || 'a state college') + '. The Higher Education Coordinating Board ' + (doc.kind === 'minutes' && it.approved ? 'approved' : 'was asked to approve') + ' the economic feasibility of a '
+        + what + (it.amount ? ' not to exceed $' + it.amount : '') + ' for: ' + it.use + '.', 900),
+      step: { step: 'Financing approved (AHECB)', status: doc.kind === 'minutes' ? (it.approved ? 'approved' : 'discussed') : 'on agenda' },
+      place: p.id, placeName: p.name, county: '', st: 'AR', metro: p.metro, mi: p.mi, lat: p.lat, lon: p.lon, body: doc.body, date: doc.date, kind: doc.kind, url: doc.url, docTitle: doc.title, src: 'ahecb' });
+  });
+  return out;
+}
+module.exports = { AR_AHECB_PAGE, arDocs, arItems, arProjects, MS_PPRB_PAGE, msDocs, msItems, msProjects, AGENDA_PAGE, MINUTES_PAGE, STREAM_PAGE, sbcDocs, sbcItems, sbcProjects, streamProjects, placeFor, stepOf, ymd };
