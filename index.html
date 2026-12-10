@@ -307964,8 +307964,17 @@ function writeDocs(fn){
     var next = fn(all.slice()); if (!next) return false;
     try { if (W._setProjectDocs) W._setProjectDocs(function(prev){ return Array.isArray(prev) ? fn(prev.slice()) || prev : next; }); } catch (e) {}
     try { if (W._crm) W._crm.projectDocs = next; } catch (e) {}
+    /* 💾 Save is an explicit save: the new version goes to the cloud now, through the CRM's own upload (its tombstone strip and
+       data-loss guard), not the queue that waits while anyone types or taps — a Send right after must find it on the job (the
+       server reads the cloud). Bounded: a slow line never holds the editor; the queue still sends it later. */
+    var up = null;
+    try { if (typeof W._supaUpsertNow === 'function' && !(W.__gcFG && typeof W.__gcFG.isHeld === 'function' && W.__gcFG.isHeld('projectDocs'))) up = W._supaUpsertNow('projectDocs', next); } catch (e) { up = null; }
     try { if (W._supaUpsert) W._supaUpsert('projectDocs', next); } catch (e) {}
-    return Promise.resolve(W.idbSet ? W.idbSet('projectDocs', next) : null).then(function(){ return true; }, function(){ return true; });
+    S.push = { at: nowIso(), now: !!up };
+    return Promise.resolve(W.idbSet ? W.idbSet('projectDocs', next) : null).then(null, function(){}).then(function(){
+      if (!up || typeof up.then !== 'function') return true;
+      return Promise.race([Promise.resolve(up).then(function(){ S.push.done = nowIso(); return true; }, function(){ return true; }), new Promise(function(r){ later(function(){ r(true); }, 8000); })]);
+    });
   });
 }
 /* the new version and the original's link to it in ONE write (stamped, so the CRM's merge keeps both) */
@@ -308493,7 +308502,7 @@ D.addEventListener('click', function(e){
 
 wrapLists(); later(wrapLists, 1500);
 W._gcDocEdit = { canEdit: canEdit, why: why, open: open, money: moneyOf, rowBtn: rowBtn, openSource: openSource, decorateShare: decorateShare, current: current, currentDocs: currentDocs, swapItem: swapItem, kindOf: function(it){ return kindOf(srcOf(it, '')); },
-  ctx: function(){ return S.last; }, toUser: toUser, state: function(){ return { opens: S.opens, saves: S.saves.slice(-20), errs: S.errs.slice(-10), refused: S.refused.slice(-10), render: S.render, can: canEdit(), role: role() }; } };
+  ctx: function(){ return S.last; }, toUser: toUser, state: function(){ return { opens: S.opens, saves: S.saves.slice(-20), errs: S.errs.slice(-10), refused: S.refused.slice(-10), push: S.push || null, render: S.render, can: canEdit(), role: role() }; } };
 try { console.log('[GC] ✏️ Edit before sending: papers, PDFs, Word files — a new version, the original kept, nothing sent (patch DOCEDIT) — _gcDocEdit.state()'); } catch (e) {}
 })(window);
 </script>
