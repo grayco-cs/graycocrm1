@@ -97,6 +97,23 @@
 [functions."plan-scan-scheduled"]
   schedule = "23 8-12 * * 0"
 
+# patch ARPLAN2: the DBA monthly report to the Legislative Council is a scanned PDF; plan-scan-background reads its "State Reviews"
+# table by OCR (_lib/dbaocr.js, tesseract.js: WebAssembly, English data only). The package is shipped as files with this one
+# function (the code loads it by path, so esbuild leaves it out of every bundle): the three engines Node can pick (relaxed SIMD /
+# SIMD / plain, about 3.4 MB each; tesseract.js 7 in Node always loads these full builds, not the "-lstm" ones) and the compact
+# English data (2.9 MB); the other builds and the browser files stay out. About 13 MB unzipped, 6.5 MB zipped.
+# Without these files the scan still runs and only says the DBA report could not be read.
+[functions."plan-scan-background"]
+  included_files = [
+    "node_modules/tesseract.js/package.json", "node_modules/tesseract.js/src/**",
+    "node_modules/tesseract.js-core/package.json",
+    "node_modules/tesseract.js-core/tesseract-core-relaxedsimd.js", "node_modules/tesseract.js-core/tesseract-core-relaxedsimd.wasm",
+    "node_modules/tesseract.js-core/tesseract-core-simd.js", "node_modules/tesseract.js-core/tesseract-core-simd.wasm",
+    "node_modules/tesseract.js-core/tesseract-core.js", "node_modules/tesseract.js-core/tesseract-core.wasm",
+    "node_modules/@tesseract.js-data/eng/package.json", "node_modules/@tesseract.js-data/eng/4.0.0_best_int/eng.traineddata.gz",
+    "node_modules/bmp-js/**", "node_modules/is-url/**", "node_modules/regenerator-runtime/**", "node_modules/wasm-feature-detect/**"
+  ]
+
 # patch OWNWEEK: the Owners' 📅 Friday update — Fridays 7:12 AM Central (the function acts only in the 7 AM Central hour)
 [functions."owner-weekly-scheduled"]
   schedule = "12 12,13 * * 5"
