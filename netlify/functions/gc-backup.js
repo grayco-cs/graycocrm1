@@ -144,8 +144,12 @@ exports.handler = async function (event) {
     if (!who.ok) return { statusCode: who.statusCode, headers, body: JSON.stringify({ error: who.error }) };
     let rq0 = {}; try { rq0 = JSON.parse(event.body || '{}') || {}; } catch (e) {}
     const SR0 = require('./_lib/staff-role.js');
-    /* patch OWN1209: the one-time ↩ Restore priorities (read-only leadkeep) also runs for the office */
-    if (!SR0.isAdmin(who) && !(rq0.action === 'leadkeep' && SR0.isOfficeOrAdmin(who))) return { statusCode: 403, headers, body: JSON.stringify({ error: 'Admins only.' }) };
+    /* patch OWN1209: the one-time ↩ Restore priorities (read-only leadkeep) also runs for the office.
+       patch FN403: "the office" by the ONE office rule (_lib/office-access.js officeOrAdmin: the gc_staff row's role / profile, else the
+       people list's Office / Office Admin / Office Manager — the same rule as the CRM page's _gcIsOfficeFull). The staff check above
+       reads only email/name/role/active, so an office person whose office-ness is on the profile or the people list got 403 here while
+       the page ran the clean-up for them. Everything else in this function stays admins only. */
+    if (!SR0.isAdmin(who) && !(rq0.action === 'leadkeep' && await require('./_lib/office-access.js').officeOrAdmin(who))) return { statusCode: 403, headers, body: JSON.stringify({ error: 'Admins only.' }) };
   }
   if (!svcKey()) return { statusCode: 500, headers, body: JSON.stringify({ error: 'SUPABASE_SERVICE_KEY not set.' }) };
   /* SYNC-A history: POST {"action":"history","nights":10} from a signed-in ADMIN (checked above) returns the job
