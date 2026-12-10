@@ -29,7 +29,7 @@ H.cset('vendors', SUBS.map(([id, name, email, trade, flag]) => Object.assign({ i
 ADM.forEach(e => DB.gc_staff.push({ email: e, name: 'Demo Owner', role: 'admin', active: true }));
 
 /* ── the gc_sub_groups row: real CAS rules ── */
-const KEY = 'gc_sub_groups', CAS = { patches: 0, conflicts: 0, posts: 0, other: [], slow: 0, blankFor: null };
+const KEY = 'gc_sub_groups', CAS = { patches: 0, conflicts: 0, posts: 0, other: [], slow: 0, blankFor: null, log: [] };
 const row = () => H.cloud.get(KEY) || null;
 const groupsNow = () => { const r = row(); return r && r.value && r.value.groups ? Object.values(r.value.groups) : []; };
 const gByName = n => groupsNow().find(g => g.name === n) || null;
@@ -45,11 +45,11 @@ async function casRoute(C, tag){
       const x = row(); return r.fulfill({ status: 200, headers: hdr, body: JSON.stringify(x ? [{ value: x.value, updated_at: x.updated_at }] : []) });
     }
     if (m === 'PATCH' && keyQ === 'eq.' + KEY) {
-      CAS.patches++; const want = u.searchParams.get('updated_at'); const b = JSON.parse(body);
+      CAS.patches++; const want = u.searchParams.get('updated_at'); const b = JSON.parse(body); const L = { tag, m, t: Date.now(), want, by: (Object.values((b.value || {}).groups || {}).sort((x, y) => x.updatedAt < y.updatedAt ? 1 : -1)[0] || {}).updatedBy }; CAS.log.push(L);
       if (CAS.slow) await sleep(CAS.slow);
       const x = row();
-      if (!x || (want && want !== 'eq.' + x.updated_at)) { CAS.conflicts++; return r.fulfill({ status: 200, headers: hdr, body: '[]' }); }
-      const nx = { key: KEY, value: b.value, updated_at: stamp() }; H.cloud.set(KEY, nx);
+      L.done = Date.now(); if (!x || (want && want !== 'eq.' + x.updated_at)) { L.res = 'conflict'; CAS.conflicts++; return r.fulfill({ status: 200, headers: hdr, body: '[]' }); }
+      const nx = { key: KEY, value: b.value, updated_at: stamp() }; H.cloud.set(KEY, nx); L.res = 'written';
       return r.fulfill({ status: 200, headers: hdr, body: JSON.stringify([nx]) });
     }
     if ((m === 'POST' || m === 'PATCH') && body.indexOf('"' + KEY + '"') >= 0) {
@@ -180,9 +180,11 @@ try {
   const rc = groupsNow().find(g => g.id === gid);
   ok('22 two saves at the same moment on the same group: both land (the loser re-reads and re-applies its one change)', ra.ok && rb.ok && rc.name === 'Roofing crews' && rc.subs.slice().sort().join() === 'v2,v3,v4' && CAS.conflicts > c0 && groupsNow().length === 4, { ra, rb, rc, conflicts: CAS.conflicts - c0 });
   /* a blank answer from the cloud never writes */
-  const w0 = CAS.patches + CAS.posts; CAS.blankFor = 'B';
+  /* no save of either editor still running (check 22's are awaited; this makes sure), then B's reads come back blank */
+  await until(async () => !(await A.ev(() => window._gcSubGroups.state().saving)) && !(await B.ev(() => window._gcSubGroups.state().saving)), 10000);
+  const w0 = CAS.patches + CAS.posts, l0 = CAS.log.length; CAS.blankFor = 'B';
   const rbl = await B.ev(id => window._gcSubGroups.save(id, g => { g.subs = []; return g; }), gid); CAS.blankFor = null;
-  ok('23 a blank cloud answer (stale / emptied copy) → nothing written, the person is told', !rbl.ok && /did not come back/.test(rbl.msg) && CAS.patches + CAS.posts === w0 && groupsNow().find(g => g.id === gid).subs.length === 3, { rbl, w: CAS.patches + CAS.posts - w0 });
+  ok('23 a blank cloud answer (stale / emptied copy) → nothing written, the person is told', !rbl.ok && /did not come back/.test(rbl.msg) && CAS.patches + CAS.posts === w0 && !CAS.log.slice(l0).length && groupsNow().find(g => g.id === gid).subs.length === 3, { rbl, w: CAS.patches + CAS.posts - w0, after: CAS.log.slice(l0) });
 
   /* ═══ the sub's page ═══ */
   await A.ev(() => window._gcSubGroups.load(true));
