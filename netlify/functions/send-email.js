@@ -360,7 +360,7 @@ async function sendEstimate(body, who, key, headers){
   if (pick && pick !== me && !(snd.sig && String(snd.sig.email || '').toLowerCase() === pick && /PM/.test(snd.how))) {
     let u = null;
     try { const C = portalCore(), data = await C.crmData(true); u = (Array.isArray(data.users) ? data.users : []).find(function(x){ return x && String(x.email || '').toLowerCase() === pick; }) || null; } catch (e) { u = null; }
-    const okRole = u && u.active !== false && /^[^@\s<>"]+@grayco-cs\.com$/.test(pick) && !/^(office|billing|news|portal)@/.test(pick) && /admin|owner|estimat|project manager|\bpm\b/i.test(String(u.role || '') + ' ' + String(u.payType || ''));
+    const okRole = u && u.active !== false && /^[^@\s<>"]+@grayco-cs\.com$/.test(pick) && !/^(office|billing|news|portal)@/.test(pick) && /admin|owner|estimat|project manager|\bpm\b/i.test(require('./_lib/apmrole.js').gateText(String(u.role || '')) + ' ' + String(u.payType || ''));
     if (!okRole) return J(403, { error: 'You cannot send as ' + pick + ' — pick the PM, the estimator, an admin or yourself.' });
     const nm = cleanName(u.name) || pick.split('@')[0];
     snd = { from: nm + ' <' + pick + '>', replyTo: pick, bcc: [pick].concat(pick === me ? [] : [me]), sig: { email: pick, name: u.name }, how: 'picked by the sender' };

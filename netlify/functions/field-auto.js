@@ -79,8 +79,8 @@ async function unclaim(k){ await stateUpdate(function(st){ if (!st.done || !st.d
 /* ── 7 AM dispatch ── */
 async function supers(data){
   const out = {}, add = function(name, email){ name = s(name); email = low(email); if (!name || !okEmail(email)) return; out[email] = { name: name, email: email }; };
-  (await D.staff()).forEach(function(r){ if (r && r.active !== false && low(r.profile) === 'super') add(r.name || r.email.split('@')[0], r.email); });
-  arr(data.users).forEach(function(u){ if (u && u.active !== false && /superintendent|^super$/i.test(s(u.role))) add(u.name, u.email); });
+  (await D.staff()).forEach(function(r){ if (r && r.active !== false && (low(r.profile) === 'super' || low(r.profile) === 'apm')) add(r.name || r.email.split('@')[0], r.email); });
+  arr(data.users).forEach(function(u){ if (u && u.active !== false && (/superintendent|^super$/i.test(s(u.role)) || require('./_lib/apmrole.js').isApmRole(u.role))) add(u.name, u.email); });   /* APMROLE: an APM is also a super */
   return Object.keys(out).map(function(k){ return out[k]; });
 }
 function dispatchHtml(who, jobs, today){

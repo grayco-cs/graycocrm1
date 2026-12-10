@@ -150,7 +150,7 @@ var PICKER = [
   { id: 'bookkeeper', label: 'Bookkeeper' },
   { id: 'field_tech', label: 'Crew / hourly' },
   { id: 'office', label: 'Office' },
-  { id: 'apm', label: 'Assistant PM' },
+  { id: 'apm', label: 'Assistant Project Manager (APM)' },   /* APMROLE: PM + super — owns jobs, the super on others' */
   { id: 'senior_insurance_pm', label: 'Senior Insurance PM' },
   { id: 'mitigation_manager', label: 'Mitigation Manager' },
   { id: 'field_supervisor', label: 'Foreman / Crew Lead' },
@@ -168,7 +168,7 @@ var LEGACY = {
   bookkeeper: { role: 'staff', profile: 'office', payroll: true, peopleRole: 'Office' },
   pm: { role: 'staff', profile: 'pm', payroll: false, peopleRole: 'Project Manager' },
   senior_pm: { role: 'staff', profile: 'pm', payroll: false, peopleRole: 'Project Manager' },
-  apm: { role: 'staff', profile: 'apm', payroll: false, peopleRole: 'Assistant PM' },
+  apm: { role: 'staff', profile: 'apm', payroll: false, peopleRole: 'Assistant Project Manager' },   /* APMROLE: the Admin → Employees name */
   roofing_manager: { role: 'staff', profile: 'pm', payroll: false, peopleRole: 'Project Manager' },
   estimator: { role: 'staff', profile: 'estimator', payroll: false, peopleRole: 'Estimator' },
   senior_estimator: { role: 'staff', profile: 'estimator', payroll: false, peopleRole: 'Estimator' },
@@ -309,6 +309,7 @@ function routesOf(pos){
   if (id === 'roofing_manager') r.push('Residential roofing leads (Senior Roofing PM seat); on commercial roofing bids an Owner / the office gets a one-tap suggestion to add them');
   if (/insurance_pm$/.test(id)) r.push('Insurance / restoration leads (Senior Insurance PM seat); emergencies when nobody is on call');
   if (id === 'mitigation_manager') r.push('🚨 Emergencies, 📟 On call, the after-hours call order');
+  if (id === 'apm') r.push('Also the super on the jobs where they are the superintendent / APM: the daily log and the daily safety check (APMROLE)');
   if (/^(superintendent|field_supervisor|field_tech|env_tech)$/.test(id)) r.push('Jobs and schedule items they are on; 📟 On call when they are on the rota');
   if (/^(office|office_manager|bookkeeper)$/.test(id)) {
     r.push('The office To-Do: ⭐ LSA rating (first 24 h), plan-room requests, approved-job setup items, sub sign-ups');

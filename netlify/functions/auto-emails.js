@@ -90,7 +90,7 @@ async function whoIs(auth){
   try { data = await core().crmData(false); u = arr(data.users).find(function(x){ return x && low(x.email) === who.email; }) || null; } catch (e) { data = null; }
   if (!who.name && u) who.name = s(u.name);
   who.office = !who.admin && (/office/.test(low(auth.role)) || !!(u && u.active !== false && /office/i.test(s(u.role))));
-  who.pm = !!(u && u.active !== false && /project manager|(^|\W)pm(\W|$)|estimat/i.test(s(u.role) + ' ' + s(u.payType)));
+  who.pm = !!(u && u.active !== false && /project manager|(^|\W)pm(\W|$)|estimat/i.test(require('./_lib/apmrole.js').gateText(s(u.role)) + ' ' + s(u.payType)));
   return { who: who, data: data };
 }
 function myJobs(data, who){
