@@ -2629,6 +2629,7 @@ async function approvalAction(body, who){
     /* the CRM's automatic thank-you e-mail (job complete + paid): it waits here for the PM, then an admin.
        The recipient is the job's own customer e-mail (never one the page sends). */
     if (mktLib().isMktKind(body.kind)) return mktLib().queueForApproval(body, who, { queueApproval: queueApproval, officeTodo: officeTodo });   /* patch MKT */
+    if (require('./_lib/leadsrcq.js').handles(body.kind)) return require('./_lib/leadsrcq.js').queue(body, who, { queueApproval: queueApproval });   /* patch LEADSRC: the lead-source cards (Owner / Admin, never sent, never automatic) */
     if (s(body.kind) === 'invoice') return queueInvoiceMail(s(body.invoiceId), who);   /* patch AP2 */
     if (s(body.kind) === 'supplier_po') return supplierPoQueue(body, who);   /* patch ESTIN */
     if (s(body.kind) === 'portal_post' || s(body.kind) === 'announcement') return autaiQueue(body, who);   /* patch AUTAI */
@@ -2795,6 +2796,12 @@ async function approvalAction(body, who){
   const auditIt = async function(decision, item){ if (op !== 'approve' && op !== 'reject' && op !== 'record') return; try { await require('./_lib/apprping.js').audit({ key: 'ap2:' + id, src: 'queue', kind: s(it0.kind), title: s(it0.title) || s(it0.subject) || s(it0.kind), job: s(it0.jobName), decision: decision, by: me.by, email: me.email, role: me.role, device: me.device || '', since: s(it0.adminSince || it0.createdAt) }); } catch (e) {} };   /* AWAY */
   if (office && !officeAll && !it0.escalated && !it0.officeOk) { try { await escalateDue({ only: id }); } catch (e) {} }   /* patch APOFFICE4: not for her own kinds */
   const upd = async function(fn, check){ return kvListUpdate(AQ_KEY, function(l){ const x = l.find(function(y){ return s(y.id) === id; }); if (!x) return null; const ok = fn(x); if (ok === false) return { list: null, result: x }; x.updatedAt = new Date().toISOString(); return { list: l, check: function(l2){ const z = l2.find(function(y){ return s(y.id) === id; }); return !!(z && check(z)); }, result: x }; }); };
+  /* patch LEADSRC: a lead-source card is answered only with its own buttons (✅ GrayCo lead / 👤 own lead; an adjustment: add / none) by the
+     Owner / Admin role — never approved, recorded, edited or sent like a customer e-mail */
+  if (require('./_lib/leadsrcq.js').handles(it0.kind)) {
+    if (op === 'lsdone') return require('./_lib/leadsrcq.js').done(it0, body, who, { admin: admin, upd: upd });
+    return { status: 400, out: { ok: false, leadSource: true, error: 'Answer this one with its own buttons (✅ GrayCo lead / 👤 own lead).' } };
+  }
   if (op === 'reject') {
     const r = await upd(function(x){ if (x.status !== 'waiting' && !stale) return false; x.status = 'rejected'; x.rejectedBy = me.by; x.rejectedEmail = me.email; x.rejectedAt = now; x.reason = clip(body.reason, 500); }, function(z){ return z.status === 'rejected'; });
     if (!r.ok || !r.result || r.result.status !== 'rejected') return { status: 409, out: { ok: false, error: 'Could not record it — try again.', item: r.result } };

@@ -6,6 +6,13 @@
    POST { action: 'check', job }       → the rule's answer for a NEW job the CRM is about to save (staff)
    POST { action: 'log', entry }       → add a line to the lead-source log (admins: Apply / Keep / Change)
    GET  ?log=1                         → the last 200 log lines (admins)
+   patch LEADSRC (owner 12/10, the lead-source check — _lib/leadcheck.js):
+   GET  ?cfg=1                         → the "Lead-source check" switch { on, since } (staff)
+   POST { action: 'cfg', on }          → turn it on / off (the Owner / Admin role only)
+   POST { action: 'propose', job, creator } → GrayCo lead (matched …) / <creator>'s own lead (proposed), every store + the company e-mail
+   POST { action: 'matches', job }     → 🔎 Show matches with e-mail subjects / mailboxes (the Owner / Admin role; never a body)
+   POST { action: 'decision', entry }  → the decision archive gc_leadsrc_decisions (archived, never purged)
+   GET  ?review=1 also returns ownerMapped: jobs credited as an Owner / Admin's own lead (role or Owner seat) → GrayCo, never reviewed
    Nothing here changes a job: the CRM saves what an admin chose, and new jobs only (see tail SRC).
    ========================================================================== */
 /* ── GrayCo staff check (security build) ──────────────────────────────────────
@@ -148,20 +155,63 @@ async function rsNear(address, job){
   return out.filter(x => SRC.sharedBy(a, k, x));
 }
 async function lists(){
-  const kv = await kvRead(['leads', 'customers', 'users', 'gc_lead_inbox', 'gc_job_source', 'schedule', 'bids', 'gc_bid_board', 'gc_call_log', 'gc_mkt_calls', 'gc_text_log', 'gc_leads_archive', 'gc_leads_deleted']);
+  const kv = await kvRead(['leads', 'customers', 'users', 'gc_lead_inbox', 'gc_job_source', 'schedule', 'bids', 'gc_bid_board', 'gc_call_log', 'gc_mkt_calls', 'gc_text_log', 'gc_leads_archive', 'gc_leads_deleted',
+    'gc_job_messages', 'gc_plan_projects', 'gc_deleted_projects', 'gc_email_log', 'gc_approval_queue', LC.KEY, 'gc_owner_roles']);   /* patch LEADSRC: + texts / voicemails / 📥 Unsorted, plan room, deleted jobs, sent mail, the switch */
   const L = { projects: await readProjects(), leads: arr(kv.leads), customers: arr(kv.customers), inbox: await readInbox(kv), jobSource: obj(kv.gc_job_source), admins: SRC.adminsFrom(kv.users) };
   /* patch LEADSRC2: "never in the CRM ever" — archived and deleted leads (the deleted-leads archive) count too */
   L.archivedLeads = SRC.archivedFrom(kv.gc_leads_archive).concat(SRC.archivedFrom(kv.gc_leads_deleted));
   /* patch PMTRACK: "never in the CRM before" reads everything (archived leads, bids, appointments, calls, texts; address variants, phone, e-mail, name) */
   L.users = arr(kv.users);
+  L.kv = kv;   /* patch LEADSRC */
+  try { L.seats = require('./_lib/owners.js').resolve(L.users, [], kv.gc_owner_roles); } catch (e) { L.seats = []; }   /* patch LEADSRC: Owner 1 / Owner 2 seats (by role) */
   L.pt = PT.recordsFrom({ projects: L.projects, leads: L.leads, archivedLeads: L.archivedLeads, inbox: L.inbox, customers: L.customers, schedule: kv.schedule,
     bids: arr(kv.bids).concat(arr(kv.gc_bid_board)), calls: arr(kv.gc_call_log).concat(arr(kv.gc_mkt_calls)), texts: kv.gc_text_log });
   return L;
 }
 const PT = require('./_lib/pmtrack.js');
+const LC = require('./_lib/leadcheck.js');   /* patch LEADSRC (owner 12/10): the lead-source check */
+/* patch LEADSRC: every store the CRM has, for the matcher (customers + contacts, leads open / lost / archived / deleted, Lead Inbox (web forms, LSA,
+   leads@ / bids@, bid watch), calls / voicemails (CallRail, Twilio, LSA), texts, 📥 Unsorted, plan room / plan scan, bids, jobs (deleted ones too),
+   appointments) */
+function storesFrom(L){
+  const kv = L.kv || {}, msgs = LC.listOf(kv.gc_job_messages);
+  return { customers: L.customers, leads: L.leads, archivedLeads: L.archivedLeads, inbox: L.inbox, calls: arr(kv.gc_call_log).concat(LC.listOf(kv.gc_mkt_calls)),
+    texts: LC.listOf(kv.gc_text_log).concat(msgs.filter(m => m && s(m.pid || m.jobId) && /sms|text|voice|call/i.test(s(m.channel || m.kind || m.via || m.src)))),
+    unsorted: msgs.filter(m => m && !s(m.pid || m.jobId)), planroom: LC.listOf(kv.gc_plan_projects), bids: arr(kv.bids).concat(LC.listOf(kv.gc_bid_board)),
+    jobs: L.projects.concat(LC.listOf(kv.gc_deleted_projects)), schedule: LC.listOf(kv.schedule) };
+}
+/* patch LEADSRC: the company e-mail the CRM already keeps — metadata only, never a body: the mail index of every synced mailbox
+   (mail-all, gc_mail_index__<mailbox> + the CRM's own sends gc_mail_index__crm__<month>), the sent-mail log (gc_email_log) and the
+   customer e-mails sent from ✅ Approvals. No new outside access: nothing here asks Gmail. */
+async function mailRows(kv){
+  const rows = [];
+  try {
+    const X = require('./_lib/mailidx.js'), T = await X.table(), e = sbEnv();
+    const r = await fetch(e.url + '/rest/v1/' + T + '?select=key&key=like.gc_mail_index__*', { headers: svcH(e) });
+    const keys = r.ok ? arr(await r.json()).map(x => s(x && x.key)).filter(k => /^gc_mail_index__/.test(k)).slice(0, 120) : [];
+    for (const k of keys) { const v = arr(await X.get(k)); v.forEach(x => rows.push(x)); }
+  } catch (err) {}
+  arr(kv && kv.gc_email_log).forEach(x => { if (x && typeof x === 'object') rows.push(Object.assign({ src: 'crm', dir: 'out', mailbox: 'crm' }, x)); });
+  LC.listOf(kv && kv.gc_approval_queue).forEach(x => { if (x && x.status === 'sent' && /@/.test(s(x.to)) && x.channel !== 'sms') rows.push({ id: 'aq_' + s(x.id), at: x.sentAt || x.updatedAt, from: 'crm@grayco-cs.com', to: [x.to].concat(arr(x.toMore)), subject: x.subject, dir: 'out', src: 'crm', mailbox: 'crm' }); });
+  return rows;
+}
+async function proposeFor(job, creator, L, opt){
+  opt = opt || {};
+  const u = LC.userFor(L.users, creator);
+  const mail = opt.noMail ? [] : LC.collectMail(await mailRows(L.kv));
+  return LC.propose(job, { records: LC.collect(storesFrom(L)), mail: mail, mailChecked: !opt.noMail, users: L.users, seats: L.seats, creator: creator, creatorUser: u, at: opt.at });
+}
+const DEC_MAX = 4000;
+async function appendDecision(line){
+  const kv = await kvRead([LC.LOG_KEY]); let list = arr(kv[LC.LOG_KEY]).concat([line]);
+  if (list.length > DEC_MAX) { await kvWrite(LC.LOG_KEY + '__a' + Date.now().toString(36), list.slice(0, list.length - DEC_MAX / 2)); list = list.slice(list.length - DEC_MAX / 2); }   /* archived, never purged */
+  await kvWrite(LC.LOG_KEY, list);
+}
 /* patch PMTRACK (owner 12/4): a "PM's own" answer is checked again with the owner's rule — a PM-role user made it, and the customer / place
    was never in the CRM before; otherwise it is a GrayCo lead. An own lead is only ever "own lead — confirm" (needsConfirm). */
 function thorough(j, L, c){
+  /* patch LEADSRC (owner 12/10): an own-lead credit never goes to an Owner / Admin (role or Owner seat) — GrayCo lead */
+  if (c && c.source === 'self' && LC.isOwnerPerson(c.pm, L.users, L.seats)) return Object.assign({}, c, { source: 'company', pm: '', reason: 'GrayCo lead — ' + c.pm + ' is an Owner / Admin (no own-lead commission)', ownerRule: true });
   if (!c || c.source !== 'self' || c.origin === 'override') return c;
   const cr = PT.creditRule(j, { users: L.users, records: L.pt, ccPm: PT.isCcJob(j) ? s(j.createdByPm || j.leadOwner || j.broughtInBy || j.pm) : '' });
   if (cr.source === 'company') return Object.assign({}, c, { source: 'company', pm: '', reason: cr.why, evidence: cr.prior || null, rule: cr.rule });
@@ -178,12 +228,18 @@ async function handle(event){
     if (q.review) {
       if (!isAdmin(who)) return J(event, 403, { ok: false, error: 'Only an admin can review lead sources.' });
       const L = await lists(), rs = await readRoofScout();
-      const items = SRC.reviewList(L, rs, { jobSource: L.jobSource, admins: L.admins }).map(x => {   /* patch PMTRACK */
+      /* patch LEADSRC (owner 12/10): a job credited as an Owner / Admin's own lead is a GrayCo lead — never a review card; the CRM maps it
+         (ownerMapped) with no commission effect (owners and admins get no commission). The review keeps only real PM-vs-GrayCo questions. */
+      const ownerMapped = L.projects.map(j => { const r = j && !j.deleted ? LC.ownerRule(j, L.users, L.seats) : null; return r ? { id: s(j.id), name: s(j.name), po: s(j.autoPO || j.po), person: r.person, why: r.why } : null; }).filter(Boolean);
+      const skip = {}; ownerMapped.forEach(x => { skip[x.id] = 1; });
+      const items = SRC.reviewList(L, rs, { jobSource: L.jobSource, admins: L.admins }).filter(x => !skip[x.id] && !(x.computed === 'self' && LC.isOwnerPerson(x.computedPm, L.users, L.seats))).map(x => {   /* patch PMTRACK */
         if (x.computed !== 'self') return x; const j = L.projects.find(p => p && s(p.id) === x.id); const c = thorough(j, L, { source: 'self', pm: x.computedPm, reason: x.reason });
         return c.source === 'self' ? x : Object.assign({}, x, { computed: 'company', computedPm: '', reason: c.reason, evidence: c.evidence });
       }).filter(x => x.stored !== x.computed && !(x.stored === '(none)' && x.computed === 'company'));
-      return J(event, 200, { ok: true, items: items, checked: L.projects.length, roofscout: rs.length, at: new Date().toISOString() });
+      return J(event, 200, { ok: true, items: items, ownerMapped: ownerMapped, checked: L.projects.length, roofscout: rs.length, at: new Date().toISOString() });
     }
+    if (q.cfg) return J(event, 200, { ok: true, cfg: LC.cfgOf((await kvRead([LC.KEY]))[LC.KEY]), canChange: isAdmin(who) && !who.office });   /* patch LEADSRC */
+    if (q.decisions) { if (!isAdmin(who)) return J(event, 403, { ok: false, error: 'Admins only.' }); const kv = await kvRead([LC.LOG_KEY]); return J(event, 200, { ok: true, log: arr(kv[LC.LOG_KEY]).slice(-300) }); }
     if (q.log) {
       if (!isAdmin(who)) return J(event, 403, { ok: false, error: 'Admins only.' });
       const kv = await kvRead([LOG_KEY]);
@@ -205,6 +261,37 @@ async function handle(event){
     const c = thorough(j, L, SRC.classify(j, { records: SRC.recordsFrom(L), roofscout: await rsNear(j.address, j), admins: L.admins }));
     return J(event, 200, { ok: true, id: j.id, needsConfirm: !!c.needsConfirm, source: c.source, pm: c.pm, reason: c.reason, evidence: c.evidence, fields: SRC.fieldsFor(c) });
   }
+  /* ── patch LEADSRC (owner 12/10) ── */
+  if (b.action === 'cfg') {   /* the "Lead-source check" switch: only the Owner / Admin role (gated by role, never a name) */
+    if (!isAdmin(who) || who.office) return J(event, 403, { ok: false, error: 'Only the Owner / Admin role can change the lead-source check.' });
+    const kv = await kvRead([LC.KEY]), r = LC.setSwitch(kv[LC.KEY], b.on === true, { name: who.name || who.email, email: who.email, role: 'admin', isAdmin: true }, Date.now());
+    if (!r.ok) return J(event, 403, { ok: false, error: r.error });
+    await kvWrite(LC.KEY, r.cfg);
+    await appendDecision({ at: new Date().toISOString(), by: s(who.name) || who.email, action: 'switch', from: r.cfg.history.slice(-1)[0].from, to: r.cfg.history.slice(-1)[0].to });
+    return J(event, 200, { ok: true, cfg: r.cfg });
+  }
+  if (b.action === 'cfg-init') {   /* the first page that finds no setting: ON from now (jobs made before keep their values) */
+    const kv = await kvRead([LC.KEY]); if (kv[LC.KEY]) return J(event, 200, { ok: true, cfg: LC.cfgOf(kv[LC.KEY]) });
+    const c = LC.initCfg(null, Date.now()); await kvWrite(LC.KEY, c); return J(event, 200, { ok: true, cfg: c, made: true });
+  }
+  if (b.action === 'propose' || b.action === 'matches') {   /* the rule's answer for a new job (with the company e-mail); 'matches' = 🔎 Show matches */
+    const j = obj(b.job); if (!j.id) return J(event, 400, { ok: false, error: 'No job.' });
+    const admin = isAdmin(who);
+    if (b.action === 'matches' && !admin) return J(event, 403, { ok: false, error: 'Only the Owner / Admin role sees the matches.' });
+    const L = await lists(), cur = L.projects.find(x => x && s(x.id) === s(j.id)) || {};
+    const p = await proposeFor(Object.assign({}, cur, j), s(b.creator || j.createdBy || cur.createdBy), L, { at: b.at });
+    const vis = LC.matchesFor(p, admin);   /* subjects / mailboxes only for the Owner / Admin role; bodies never */
+    return J(event, 200, { ok: true, proposal: Object.assign({}, p, vis) });
+  }
+  if (b.action === 'decision') {   /* the archive of every lead-source decision (who, when, what matched, old → new) */
+    const en = obj(b.entry), act = s(en.action);
+    if (act !== 'proposed' && act !== 'card' && !isAdmin(who)) return J(event, 403, { ok: false, error: 'Only the Owner / Admin role decides a lead source.' });
+    const line = { at: new Date().toISOString(), by: s(who.name) || who.email, email: who.email, job: s(en.job).slice(0, 80), name: s(en.name).slice(0, 160), action: act.slice(0, 20),
+      from: s(en.from).slice(0, 20), to: s(en.to).slice(0, 20), owner: s(en.owner).slice(0, 80), matched: s(en.matched).slice(0, 400), note: s(en.note).slice(0, 300), adj: en.adj && typeof en.adj === 'object' ? en.adj : undefined };
+    if (!line.job || !/^(proposed|card|decided|recheck|adjust|adjust-ok|adjust-no|recalc|owner)$/.test(line.action)) return J(event, 400, { ok: false, error: 'A decision line needs a job and an action.' });
+    await appendDecision(line);
+    return J(event, 200, { ok: true, entry: line });
+  }
   if (b.action === 'log') {
     const en = obj(b.entry);
     if (s(en.action) !== 'auto' && !isAdmin(who) && !(/^(office|merge)$/.test(s(en.action)) && who.office)) return J(event, 403, { ok: false, error: 'Only an admin can change a lead source.' });   /* patch LEADSRC2: the office confirms a lead source / merges a duplicate (role, not a name) */   /* 'auto' = a new job the CRM set by the rule */
@@ -221,4 +308,4 @@ exports.handler = async function(event){
   try { return await handle(event || {}); }
   catch (e) { return J(event, 200, { ok: false, error: String(e && e.message || e) }); }
 };
-exports._t = { handle, readRoofScout, rsNear, lists };
+exports._t = { handle, readRoofScout, rsNear, lists, storesFrom, mailRows, proposeFor };

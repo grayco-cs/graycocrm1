@@ -138833,7 +138833,7 @@ window._gcApOfficeMe = officeMe;
 /* patch APOFFICE4 (owner 10/30): every customer / outside-facing approval is the office's own at once, at any step, and her
    approval is final; owner money / permission kinds never are. Same lists as netlify/functions/_lib/office-kinds.js. */
 var AP4K_OFFICE = ["portal_publish","portal_link","portal_docs","portal_post","weekly_update","sub_contact","gcp_link","invoice","final_invoice","final_reminder","payment_reminder","invoice_statement","maint_invoice","pay_app","gcp_payapp_invoice","proposal_send","sign_contract","contract","estimate_followup","maint_quote","selection_sign","walkthrough_sign","gcp_co_contract","document","thank_you","review_request","lead_first_contact","welcome","next_steps","appt_confirm","appt_reminder","closeout","checkup","progress_update","anniversary","warranty_check","cneeds_remind","winback","mail_followup","brain_email","maintenance","applicant_reply","lien_waiver","sub_lien_request","bp_notice","gcp_coi","gcp_inspect","mkt_campaign","newsletter","social_post","soc_week","mkt_neighbor","mkt_event","mkt_giveaway","mkt_outreach","mkt_page","lead_assign","assign_estimator","assign_pm","sub_doc_request","gcp_co_nudge","sign_co_nudge","maint_outreach","maint_repair","maint_reminder","preq_change","preq_project","preq_reply","preq_decline","portal_signup","w9_reply"];   /* patch OFFFIX1: lead assignment is office work */
-var AP4K_ADMIN = ["offer_letter","refcredit","refgift","mkt_payout","mkt_ad","mkt_addraft","mkt_experiment","mkt_feature"];
+var AP4K_ADMIN = ["lead_source","lead_source_adj","offer_letter","refcredit","refgift","mkt_payout","mkt_ad","mkt_addraft","mkt_experiment","mkt_feature"];
 var AP4K_ADMIN_RE = /payroll|pay_?run|pay_?stub|paycheck|pay_?week|pay_?change|pay_?rate|raise|wage|bank|cash|owner_?draw|^draw|delete|merge|staff|access|permission|role|override/, AP4K_PREFIX = /^sign_[a-z0-9_]+$/;
 function ap4kKind(x){ return low(x && typeof x === 'object' ? x.kind : x); }
 function adminOnlyKind(x){ var k = ap4kKind(x), m = (x && typeof x === 'object' && x.meta) || {}; return AP4K_ADMIN.indexOf(k) >= 0 || AP4K_ADMIN_RE.test(k) || m.payroll === true || m.adminOnly === true || !!(x && typeof x === 'object' && x.adminOnly === true); }
@@ -193147,6 +193147,9 @@ function classify(job, ctx){
     const o = j.leadSourceOverride;
     return { source: o.source, pm: o.source === 'self' ? (s(o.pm) || pmOf(j)) : '', origin: 'override', reason: 'Set by ' + (s(o.by) || 'an admin') + (o.at ? ' ' + ymd(ms(o.at)) : '') + (o.note ? ': ' + s(o.note) : ''), evidence: null };
   }
+  /* patch LEADSRC-CHECK (owner 12/10): the Owner / Admin's answer on the lead-source check stands */
+  const lsc = j.leadSrcCheck;
+  if (lsc && lsc.state === 'confirmed' && lsc.decided && /^(company|self)$/.test(s(lsc.decided.source))) return { source: lsc.decided.source, pm: lsc.decided.source === 'self' ? s(lsc.decided.owner) : '', origin: 'override', decided: true, reason: (lsc.decided.source === 'self' ? 'Own lead' : 'GrayCo lead') + ' — lead-source check, ' + (s(lsc.decided.by) || 'an admin'), evidence: null };
   /* patch PMTRACK: an Admin / Owner's Confirm / Not theirs on an own lead stands */
   const cl = j.ownLeadClaim;
   if (cl && cl.state === 'confirmed' && s(cl.pm)) return { source: 'self', pm: s(cl.pm), origin: 'override', decided: true, reason: 'Own lead — confirmed by ' + (s(cl.decidedBy) || 'an admin'), evidence: null };
@@ -193232,6 +193235,7 @@ function reviewList(lists, rs, opts){
   arr(lists.projects).forEach(function(j){
     if (!j || !j.id || j.deleted === true || CLOSED.test(s(j.status))) return;
     if (j.leadSourceOverride || ov[j.id]) return;   /* an admin already set this one by hand */
+    if (j.leadSrcCheck) return;   /* patch LEADSRC-CHECK: the lead-source check card answers this job */
     const c = classify(j, { records: recs, roofscout: rs, admins: opts.admins });
     const st = storedOf(j);
     if (st === c.source || (!st && c.source === 'company')) return;   /* no source yet reads as GrayCo in the engine */
@@ -259660,7 +259664,7 @@ function esc(v){ return String(v == null ? '' : v).replace(/[&<>"']/g, function(
 function warn(e){ try { console.warn('[GC AUTOAPPROVE]', e && e.message || e); } catch (x) {} }
 var TZ = 'America/Chicago', FN = '/.netlify/functions/portal';
 var DEF = { on: true, start: '2027-02-01', hours: 24, exclude: { price: true, ads: true, payments: true, security: true, legal: true } };
-var LBL = { price: '💲 price change', ads: 'paid ads / spends money', payments: 'payment or refund', security: 'security', legal: 'legal', hold: '⏸ on hold', review: 'thank-you / review request — a person always approves it', late: 'a lead reply is never sent a day late', january: 'a January card — a person approves or dismisses it',   /* patch GOLIVE2 */
+var LBL = { price: '💲 price change', ads: 'paid ads / spends money', payments: 'payment or refund', security: 'security', legal: 'legal', hold: '⏸ on hold', review: 'thank-you / review request — a person always approves it', leadsrc: 'lead-source decision — the Owner / Admin always answers it', late: 'a lead reply is never sent a day late', january: 'a January card — a person approves or dismisses it',   /* patch GOLIVE2 */
   adminOnly: 'owner money / permission decision', noSend: 'a PM asked not to send it', choice: 'someone must pick what to share', estimator: 'a bid with no PDF — the estimator decides', failed: 'the automatic send failed' };
 var EXN = [['price', '💲 Price changes (they keep their own 48 h admin → office / estimator rule)'], ['ads', '📣 Paid-ads drafts and anything that spends money'],
   ['payments', '💵 Payments and refunds'], ['security', '🛡 Items flagged security (staff access, sign-ins, portal sign-ups)'], ['legal', '⚖️ Items flagged legal']];
@@ -259707,6 +259711,7 @@ function excluded(x, c){
   if (x && x.onHold) return 'hold';
   if (/thank_?you|review_req/.test(k)) return 'review';   /* patch GOLIVE2 */
   if (k === 'lead_first_contact') return 'late';           /* patch GOLIVE2 */
+  if (/^lead_source/.test(k) || m.leadSource === true) return 'leadsrc';   /* patch LEADSRC (owner 12/10): the owner's, never automatic */
   if (m.january === true) return 'january';                /* patch GOLIVE2 JANUARY */
   if (c.exclude.price && (RE.price.test(k) || m.priceChange === true || /^💲/.test(t))) return 'price';
   if (c.exclude.ads && (RE.ads.test(k) || fl.indexOf('ad-spend') >= 0 || m.paidAds === true || m.spends === true || m.adSpend === true)) return 'ads';
@@ -300790,6 +300795,9 @@ function creditRule(job, ctx){
   var j = job || {};
   var o = j.leadSourceOverride;
   if (o && /^(company|self)$/.test(s(o.source))) return { source: o.source, pm: o.source === 'self' ? s(o.pm || j.leadOwner || j.pm) : '', decided: true, why: 'Set by ' + (s(o.by) || 'an admin'), rule: 'admin' };
+  /* patch LEADSRC-CHECK (owner 12/10): the Owner / Admin's answer on the lead-source check stands */
+  var lsc = j.leadSrcCheck;
+  if (lsc && lsc.state === 'confirmed' && lsc.decided && /^(company|self)$/.test(s(lsc.decided.source))) return { source: lsc.decided.source, pm: lsc.decided.source === 'self' ? s(lsc.decided.owner) : '', decided: true, why: (lsc.decided.source === 'self' ? 'Own lead' : 'GrayCo lead') + ' — lead-source check, ' + (s(lsc.decided.by) || 'an admin'), rule: 'lead-source check' };
   var c = j.ownLeadClaim;
   if (c && c.state === 'confirmed') return { source: 'self', pm: s(c.pm), decided: true, why: 'Own lead — confirmed by ' + (s(c.decidedBy) || 'an admin') + (c.decidedAt ? ' ' + ymd(ms(c.decidedAt)) : ''), rule: 'confirmed' };
   if (c && c.state === 'rejected') return { source: 'company', pm: '', decided: true, why: 'GrayCo lead — "not theirs" (' + (s(c.decidedBy) || 'an admin') + (c.decidedAt ? ' ' + ymd(ms(c.decidedAt)) : '') + ')', rule: 'rejected' };
@@ -300861,7 +300869,7 @@ function historyText(e){ return (LABEL[e.field] || e.field) + ': ' + (e.from || 
 
 /* ── a person-typed value (the _fe map) or an admin's decision: never changed by a rule ── */
 function personSet(j, f){ return !!(j && j._fe && j._fe[f] && typeof j._fe[f] === 'object' && 'v' in j._fe[f]); }
-function decided(j){ return !!(j && (j.leadSourceOverride || (j.ownLeadClaim && /^(confirmed|rejected)$/.test(s(j.ownLeadClaim.state))) || (j.pmTrackReview && j.pmTrackReview.decision))); }
+function decided(j){ return !!(j && (j.leadSourceOverride || (j.leadSrcCheck && j.leadSrcCheck.state === 'confirmed') /* patch LEADSRC-CHECK */ || (j.ownLeadClaim && /^(confirmed|rejected)$/.test(s(j.ownLeadClaim.state))) || (j.pmTrackReview && j.pmTrackReview.decision))); }
 
 /* ── past jobs for an admin: the PM / lead credit came only from GrayCo Photos (read-only) ── */
 var CLOSED = /^(lost|dead|cancell?ed|declined|archived)$/i;
@@ -300882,14 +300890,14 @@ function reviewItems(projects){
 /* past jobs whose stored credit disagrees with the rule (read-only; never the GrayCo-Photos ones above, never decided ones) */
 function disagreeItems(projects, ctx){
   return arr(projects).map(function(j){
-    if (!j || !j.id || j.deleted === true || decided(j) || ccOnly(j) || personSet(j, 'leadSource')) return null;
+    if (!j || !j.id || j.deleted === true || decided(j) || j.leadSrcCheck /* patch LEADSRC-CHECK */ || ccOnly(j) || personSet(j, 'leadSource')) return null;
     var st = storedOf(j); if (st !== 'self') return null;
     var c = creditRule(j, ctx); if (c.source === 'self') return null;
     return { id: s(j.id), pm: s(j.pm), po: s(j.autoPO || j.po), name: s(j.name), why: c.why, rule: c.rule };
   }).filter(Boolean);
 }
 /* own leads waiting for Confirm / Not theirs */
-function pendingItems(projects){ return arr(projects).filter(function(j){ return j && !j.deleted && j.ownLeadClaim && j.ownLeadClaim.state === 'pending'; }).map(function(j){ return { id: s(j.id), pm: s(j.ownLeadClaim.pm || j.pm), po: s(j.autoPO || j.po), name: s(j.name), why: s(j.ownLeadClaim.why) }; }); }
+function pendingItems(projects){ return arr(projects).filter(function(j){ return j && !j.deleted && !j.leadSrcCheck /* patch LEADSRC-CHECK: its own card */ && j.ownLeadClaim && j.ownLeadClaim.state === 'pending'; }).map(function(j){ return { id: s(j.id), pm: s(j.ownLeadClaim.pm || j.pm), po: s(j.autoPO || j.po), name: s(j.name), why: s(j.ownLeadClaim.why) }; }); }
 
 /* who may set the PM: Admin / Owner / Office; a PM only on a job he made himself as his own lead, and only to himself */
 function canSetPm(me, job, to){
@@ -314568,4 +314576,1069 @@ try { if (W._gcBidEst && W._gcBidEst.redraw && W._gcBidEst.redraw()) watch(); } 
 W._gcBidRedraw = { sig: sig, check: check, redraw: redraw, state: function(){ return { sig: LAST, boxes: BOXES.length, redraws: RUNS }; } };
 try { console.log('[GC] patch BIDREDRAW: 📊 All bids is drawn again when who is signed in (or their role) becomes known — _gcBidRedraw.state()'); } catch (e) {}
 })(window);
+</script>
+<script id="gc-patch-leadsrc-check">
+/* ============================================================================
+   leadcheck.js: IS IT A GRAYCO LEAD OR SOMEONE'S OWN? — the owner's lead-source check (patch LEADSRC, 12/10)
+
+   Owner (12/10): "Make sure any lead in our CRM that we give to a PM or anyone counts as a GrayCo lead. The rule 'if a PM
+   enters a job into the system it's his lead' isn't right anymore. It can be in our system, we tell him, he enters it, and
+   it's still ours. Only jobs that are not anywhere in our system are automatically that PM's lead. I do want to qualify
+   leads for a couple of months until we know this is working correctly. When it comes to money, P&L and commissions, it
+   needs to be exactly right to use." + "It can also look through our emails to see if we emailed them before etc."
+
+   THE RULE (one file: the server, lead-source.js, and the CRM page, window.GCLeadCheck, run the same code):
+     1. A new job / lead is matched against EVERYTHING the CRM had before it was made — customers (and their contacts),
+        leads (open, lost, archived, deleted), Lead Inbox / bid inbox items, calls / voicemails / texts (CallRail, Twilio,
+        LSA), web forms, LSA leads, plan room / bid-watch / plan-scan items, bids, earlier jobs, appointments, 📥 Unsorted,
+        and the company e-mail (the mail index of every synced mailbox, the CRM's sent-mail log, sent approvals).
+        Match on: phone (10 digits; +1 / dashes / dots / spaces ignored), e-mail (any case), street address (house number +
+        street + ZIP; unit, case, punctuation, suffix spelling ignored; a ZIP missing on one side still matches), and for
+        commercial work the customer / company name.
+     2. Any match → GrayCo lead: "GrayCo lead — first seen <date> via <channel>", the matched records listed.
+        No match anywhere → "<creator>'s own lead (proposed)". The creator's own earlier records of the same person (his own
+        lead, or customer / lead / job records he typed in for this same job in the two hours before) are not company records.
+        E-mail only in the creator's own mailbox (or sent by him alone) is shown as evidence ("PM's own earlier e-mail"), never
+        counted. Owner / Admin / Office entering it with nothing earlier → GrayCo lead (they are the company).
+        Gated by ROLE and by RECORD, never by a person's name.
+     3. "Lead-source check" switch (gc_kv gc_leadsrc_check, default ON; only the Owner / Admin role turns it off; no end date):
+        while ON every new job's answer is only PROPOSED (leadSrcCheck.state 'pending') and a ✅ Approvals card (kind
+        lead_source, Owner / Admin only, never automatic) asks: ✅ GrayCo lead / 👤 <PM>'s own lead / 🔎 Show matches.
+        Pending → every pay figure that depends on the lead source (commission, P&L commission line, PM pay) shows
+        "⏳ Lead source pending owner OK" and is LEFT OUT of payable totals and payroll — never guessed.
+     4. Every decision is logged (who, when, what matched, old → new); archived, never purged. Jobs made before the check
+        keep their values; "🔎 Re-check" only makes a card. A confirmed change: an unpaid commission is worked out again, a
+        paid one is never touched — an adjustment line waits for the owner's OK.
+   Pure: no I/O, no timers, no clock of its own (callers pass the time).
+   ========================================================================== */
+(function(root){
+'use strict';
+function s(v){ return v == null ? '' : String(v).trim(); }
+function low(v){ return s(v).toLowerCase(); }
+function arr(v){ return Array.isArray(v) ? v : []; }
+function r2(v){ var n = Number(v); return isFinite(n) ? Math.round(n * 100) / 100 : 0; }
+function ms(v){
+  if (v == null || v === '') return 0;
+  if (typeof v === 'number') return v < 1e12 ? v * 1000 : v;
+  var n = Number(v); if (isFinite(n) && s(v) !== '') return n < 1e12 ? n * 1000 : n;
+  var d = Date.parse(v); return isNaN(d) ? 0 : d;
+}
+function ymd(t){ var d = new Date(ms(t)); return isNaN(d) ? '' : (d.getUTCMonth() + 1) + '/' + d.getUTCDate() + '/' + d.getUTCFullYear(); }
+function iso(t){ var d = new Date(ms(t)); return isNaN(d) ? '' : d.toISOString(); }
+
+var KEY = 'gc_leadsrc_check', LOG_KEY = 'gc_leadsrc_decisions', ADJ_KEY = 'gc_commission_adjustments', KIND = 'lead_source', ADJ_KIND = 'lead_source_adj';
+var PENDING_TEXT = '⏳ Lead source pending owner OK';
+var SLACK = 60 * 1000, SAME_INTAKE = 2 * 3600 * 1000;
+
+/* ── keys ─────────────────────────────────────────────────────────────────── */
+function phoneKey(v){ var d = s(v).replace(/\D/g, ''); if (d.length === 11 && d[0] === '1') d = d.slice(1); return d.length === 10 && !/^(\d)\1{9}$/.test(d) && !/^[01]/.test(d) ? d : ''; }
+function emailKey(v){ var e = low(v).replace(/^mailto:/, ''); var m = /<([^>]+)>/.exec(e); if (m) e = m[1]; return /^[^@\s<>,;]+@[^@\s<>,;]+\.[a-z]{2,}$/.test(e) ? e : ''; }
+var PHONE_IN = /(?:\+?1[\s.\-]?)?\(?\b[2-9]\d{2}\)?[\s.\-]?\d{3}[\s.\-]?\d{4}\b/g;
+function phonesIn(text){ var out = []; (s(text).match(PHONE_IN) || []).forEach(function(x){ var k = phoneKey(x); if (k && out.indexOf(k) < 0) out.push(k); }); return out; }
+var EMAIL_IN = /[a-z0-9._%+\-]+@[a-z0-9.\-]+\.[a-z]{2,}/gi;
+function emailsIn(v){ var out = []; (Array.isArray(v) ? v : [v]).forEach(function(x){ if (x && typeof x === 'object') x = x.email || x.address || ''; (s(x).match(EMAIL_IN) || []).forEach(function(e){ e = low(e); if (out.indexOf(e) < 0) out.push(e); }); }); return out; }
+
+var SUF = { street: 'st', st: 'st', str: 'st', road: 'rd', rd: 'rd', avenue: 'ave', ave: 'ave', av: 'ave', drive: 'dr', dr: 'dr', drv: 'dr', lane: 'ln', ln: 'ln',
+  court: 'ct', ct: 'ct', crt: 'ct', boulevard: 'blvd', blvd: 'blvd', highway: 'hwy', hwy: 'hwy', place: 'pl', pl: 'pl', circle: 'cir', cir: 'cir', parkway: 'pkwy',
+  pkwy: 'pkwy', cove: 'cv', cv: 'cv', terrace: 'ter', ter: 'ter', trail: 'trl', trl: 'trl', way: 'way', wy: 'way', pass: 'ps', ps: 'ps', point: 'pt', pt: 'pt',
+  loop: 'lp', lp: 'lp', square: 'sq', sq: 'sq', crossing: 'xing', xing: 'xing', pike: 'pike', bend: 'bnd', bnd: 'bnd', ridge: 'rdg', rdg: 'rdg', hollow: 'holw', holw: 'holw',
+  glen: 'gln', gln: 'gln', creek: 'crk', crk: 'crk', plaza: 'plz', plz: 'plz', alley: 'aly', aly: 'aly', expressway: 'expy', expy: 'expy', freeway: 'fwy', fwy: 'fwy', run: 'run', row: 'row', walk: 'walk', path: 'path' };
+var DIR = { north: 'n', n: 'n', south: 's', s: 's', east: 'e', e: 'e', west: 'w', w: 'w', northeast: 'ne', ne: 'ne', northwest: 'nw', nw: 'nw', southeast: 'se', se: 'se', southwest: 'sw', sw: 'sw' };
+var UNIT = /^(apt|apartment|unit|ste|suite|bldg|building|lot|rm|room|fl|floor|spc|space|trlr|no)$/;
+var STATE = /^(tn|ms|ar|al|ga|ky|mo|tx|la|tennessee|mississippi|arkansas|alabama|georgia|kentucky|missouri|texas|louisiana|usa|us)$/;
+/* "123 N. Main Street, Apt 4, Bartlett, TN 38135" → { num:'123', street:'mainst', loose:'main', suf:'st', zip:'38135' } (null without a house number) */
+function addrKey(a){
+  var raw = low(a); if (!raw) return null;
+  var z = raw.match(/\b(\d{5})(?:-\d{4})?\b/g), t = raw.replace(/#\s*[\w\-]+/g, ' ').replace(/[.,;:()'"\/\\]/g, ' ').replace(/[^a-z0-9\- ]/g, ' ').replace(/\s+/g, ' ').trim();
+  var w = t.split(' '), i = 0;
+  while (i < w.length && !/^\d+[a-z]?(-\d+)?$/.test(w[i])) i++;
+  if (i >= w.length) return null;
+  var num = w[i].replace(/[a-z]$/, '').replace(/-.*$/, ''), rest = [];
+  for (var k = i + 1; k < w.length; k++) {
+    var x = w[k].replace(/^-+|-+$/g, ''); if (!x) continue;
+    if (UNIT.test(x)) { k++; continue; }
+    if (/^\d{5}$/.test(x) || STATE.test(x)) break;
+    if (DIR[x] && !rest.length) continue;   /* a direction before the street name is left out */
+    rest.push(x);
+  }
+  var si = -1; for (var q = rest.length - 1; q >= 1; q--) if (SUF[rest[q]]) { si = q; break; }
+  var name = si > 0 ? rest.slice(0, si) : rest.slice(0, 2), suf = si > 0 ? SUF[rest[si]] : '';
+  if (!name.length || !num) return null;
+  var zip = '';
+  if (z) { for (var y = z.length - 1; y >= 0; y--) { var zz = z[y].slice(0, 5); if (zz !== num) { zip = zz; break; } } }
+  return { num: num, street: name.join('') + suf, loose: name.join(''), suf: suf, zip: zip, words: rest.map(function(x){ return SUF[x] || x; }).join(' ') };
+}
+function sameAddr(a, b){
+  var x = a && typeof a === 'object' ? a : addrKey(a), y = b && typeof b === 'object' ? b : addrKey(b);
+  if (!x || !y || x.num !== y.num) return false;
+  if (x.zip && y.zip && x.zip !== y.zip) return false;
+  if (x.street === y.street) return true;
+  if ((!x.suf || !y.suf) && x.loose === y.loose && x.loose.length >= 4) return true;   /* "123 Oak Main" vs "123 Oak Main St" */
+  var xw = s(x.words), yw = s(y.words), sh = xw.length <= yw.length ? xw : yw, lg = sh === xw ? yw : xw;
+  return sh.replace(/ /g, '').length >= 4 && lg.indexOf(sh + ' ') === 0;   /* "123 Oak Hollow" (hollow read as a suffix) vs "123 Oak Hollow Pass": whole words only */
+}
+/* an address written inside free text (an e-mail subject / preview): "re: roof at 123 main st" */
+function addrInText(text, k){
+  if (!k) return false;
+  var t = ' ' + low(text).replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ') + ' ';
+  var m = t.indexOf(' ' + k.num + ' '); if (m < 0) return false;
+  var after = t.slice(m + k.num.length + 2).split(' ').filter(function(w){ return w && !DIR[w]; }).slice(0, 4).join('');
+  return after.indexOf(k.loose) === 0 && k.loose.length >= 4;
+}
+var NOISE = /^(mr|mrs|ms|dr|jr|sr|ii|iii|the|and|llc|inc|co|corp|corporation|company|ltd|lp|llp|pllc|of|residence|home|house|property|job|lead|new|project|roof|roofing|reroof|repair|renovation|reno)$/;
+function nameKey(v){ var w = low(v).replace(/&/g, ' ').replace(/[^a-z0-9 ]/g, ' ').split(/\s+/).filter(function(x){ return x && !NOISE.test(x); }); return w.sort().join(' '); }
+function sameName(a, b){ var x = nameKey(a), y = nameKey(b); return x.length >= 5 && x === y; }
+var COMM = /commerc|tenant|\bti\b|church|school|office|retail|warehouse|\bhoa\b|apartment|multi-?family|government|municipal|county|city of|hospital|clinic|restaurant|hotel|plant|industrial|bid/i;
+function isCommercial(r){
+  if (!r) return false;
+  if (r.isCommercial === true || r.commercial === true || s(r.bidRole) || s(r.gc) || (typeof r.company === 'string' && s(r.company))) return true;
+  return COMM.test([r.type, r.jobType, r.leadKind, r.category, r.segment, r.kind].map(s).join(' '));
+}
+
+/* ── a record reduced to what identifies the customer ─────────────────────── */
+var ADDR_F = ['address', 'jobAddress', 'siteAddress', 'street', 'propertyAddress', 'serviceAddress', 'location', 'customerAddress', 'billingAddress', 'addr', 'fullAddress'];
+var PHONE_F = ['phone', 'clientPhone', 'customerPhone', 'contactPhone', 'mobile', 'cell', 'phone2', 'altPhone', 'ownerPhone', 'callerNumber', 'caller', 'customerNumber', 'customer_phone_number', 'from', 'fromNumber', 'smsFrom', 'number', 'tel'];
+var EMAIL_F = ['email', 'clientEmail', 'customerEmail', 'contactEmail', 'email2', 'ownerEmail', 'fromEmail', 'replyTo'];
+var NAME_F = ['company', 'companyName', 'client', 'clientName', 'customer', 'customerName', 'contactName', 'callerName', 'homeowner', 'owner_name', 'insured', 'gc', 'name', 'title', 'project', 'projectName'];
+function idnOf(r){
+  var o = { addrs: [], phones: [], emails: [], names: [] };
+  function take(x){
+    if (!x || typeof x !== 'object') return;
+    ADDR_F.forEach(function(f){ var v = x[f]; if (v && typeof v !== 'object') { var k = addrKey(v); if (k) o.addrs.push(k); } });
+    PHONE_F.forEach(function(f){ var v = x[f]; if (v && typeof v !== 'object') { var k = phoneKey(v); if (k && o.phones.indexOf(k) < 0) o.phones.push(k); } });
+    EMAIL_F.forEach(function(f){ var v = x[f]; if (v && typeof v !== 'object') { var k = emailKey(v); if (k && o.emails.indexOf(k) < 0) o.emails.push(k); } });
+    NAME_F.forEach(function(f){ var v = x[f]; if (v && typeof v !== 'object') { var k = nameKey(v); if (k.length >= 5 && o.names.indexOf(k) < 0) o.names.push(k); } });
+    arr(x.phones).forEach(function(v){ var k = phoneKey(v && typeof v === 'object' ? v.number || v.phone : v); if (k && o.phones.indexOf(k) < 0) o.phones.push(k); });
+    arr(x.emails).forEach(function(v){ var k = emailKey(v && typeof v === 'object' ? v.email || v.address : v); if (k && o.emails.indexOf(k) < 0) o.emails.push(k); });
+  }
+  take(r);
+  [r && r.contact, r && r.leadExtra, r && r.data, r && r.customer, r && r.billing, r && r.site].forEach(take);
+  arr(r && r.contacts).forEach(take);   /* a customer's contacts */
+  return o;
+}
+function bornAt(r){
+  if (!r) return 0;
+  var c = [r.createdAt, r.created_at, r.receivedAt, r.received_at, r.created, r.dateAdded, r.ccCreatedAt, r.start_time, r.startTime, r.at, r.date, r.sentAt, r.leadExtra && r.leadExtra.receivedAt]
+    .map(ms).filter(function(x){ return x > 0; });
+  return c.length ? Math.min.apply(null, c) : 0;
+}
+
+/* ── the stores ───────────────────────────────────────────────────────────── */
+var STORES = {
+  customers: 'customer record', leads: 'lead', archivedLeads: 'lead (archived / deleted)', inbox: 'Lead Inbox', calls: 'phone call', voicemails: 'voicemail',
+  texts: 'text message', webforms: 'web form', lsa: 'Google LSA lead', planroom: 'plan room / bid watch', bids: 'bid', jobs: 'earlier job', schedule: 'appointment',
+  unsorted: '📥 Unsorted', mail: 'e-mail'
+};
+var OWNABLE = { customers: 1, leads: 1, archivedLeads: 1, jobs: 1, schedule: 1 };   /* records a person types in (the rest came in through a company channel) */
+function listOf(v){
+  if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { return []; } }
+  if (Array.isArray(v)) return v;
+  if (v && typeof v === 'object') {
+    var k = ['items', 'list', 'entries', 'rows', 'leads', 'calls', 'threads', 'messages', 'log', 'bids', 'projects'];
+    for (var i = 0; i < k.length; i++) if (Array.isArray(v[k[i]])) return v[k[i]];
+    var vals = Object.keys(v).map(function(x){ return v[x]; });
+    if (vals.length && vals.every(function(x){ return x && typeof x === 'object'; })) return vals.reduce(function(a, x){ return a.concat(Array.isArray(x) ? x : [x.rec && typeof x.rec === 'object' ? Object.assign({ deleted: true }, x.rec) : x]); }, []);
+  }
+  return [];
+}
+/* the channel a record came in through, in words */
+function channelOf(store, r){
+  var src = low([r.leadSource, r.source, r.origin, r.channel, r.kind, r.sourceChannel].map(s).join(' '));
+  if (store === 'leads' || store === 'inbox' || store === 'archivedLeads' || store === 'calls') {
+    if (/\blsa\b|local services/.test(src)) return 'Google LSA lead';
+    if (/website|web ?form|web\b|grayco-cs\.com/.test(src) || r.websiteLead) return 'web form';
+    if (/voicemail/.test(src) || r.voicemail || r.recordingUrl && /voicemail/.test(src)) return 'voicemail';
+    if (/text|sms/.test(src) || r.textMessage) return 'text message';
+    if (/call ?rail|missed call|phone|call\b/.test(src)) return 'phone call';
+    if (/plan ?room|bid ?watch|plan ?scan|dodge|buildingconnected|planhub|bid ?board|watch/.test(src)) return 'plan room / bid watch';
+    if (/roof ?scout/.test(src)) return 'RoofScout';
+    if (/referr/.test(src)) return 'referral';
+  }
+  return STORES[store] || store;
+}
+function ownerOf(r){   /* whose OWN lead a record is ('' = not anyone's own) */
+  var lc = r.leadSrcCheck;
+  if (lc && lc.state === 'confirmed' && lc.decided && lc.decided.source === 'self') return s(lc.decided.owner);
+  var c = r.ownLeadClaim; if (c && c.state === 'rejected') return '';
+  if (c && /^(pending|confirmed)$/.test(s(c.state)) && s(c.pm)) return s(c.pm);
+  var cs = low(r.commissionSource);
+  if (cs === 'self' || r.leadIsMine === true || r.ownLead === true || r.pmSourced === true) return s(r.leadOwner || r.broughtInBy || r.pm);
+  return '';
+}
+/* stores: { customers, leads, archivedLeads, inbox, calls, voicemails, texts, webforms, lsa, planroom, bids, jobs, schedule, unsorted } → records */
+function collect(stores){
+  stores = stores || {}; var out = [];
+  Object.keys(STORES).forEach(function(store){
+    if (store === 'mail') return;
+    listOf(stores[store]).forEach(function(r){
+      if (!r || typeof r !== 'object' || r.stub || r.demo === true) return;
+      if (store === 'unsorted' && s(r.pid || r.jobId)) return;
+      var idn = idnOf(r);
+      if (!idn.addrs.length && !idn.phones.length && !idn.emails.length && !idn.names.length) return;
+      var st = store;
+      if (store === 'calls' && (r.voicemail === true || /voicemail/i.test(s(r.type) + ' ' + s(r.kind)))) st = 'voicemails';
+      out.push({ store: st, channel: channelOf(st, r), id: s(r.id || r.key || r.sid || r.callSid || r.callId), at: bornAt(r), by: s(r.createdBy || r.addedBy || r.enteredBy),
+        own: OWNABLE[st] ? ownerOf(r) : '', intake: !OWNABLE[st] || !!(r.inboxId || r.websiteLead || r.grayCoLead === true || r.rsLeadId || r.partnerId),
+        idn: idn, name: s(r.name || r.title || r.client || r.company || r.contactName).slice(0, 60), gone: r.deleted === true || r.archived === true || /^(lost|archived|dead|junk)$/i.test(s(r.status) || s(r.stage)) });
+    });
+  });
+  return out;
+}
+/* the company e-mail (metadata only — never a body):
+   index rows { id, mailbox(es), at, from, to[], cc[], subject, snippet, dir, src } (mail-all's gc_mail_index__*),
+   gc_email_log { at, by, from, to, cc, subject }, sent approvals { sentAt, to, subject } → mail records */
+function collectMail(rows, opt){
+  opt = opt || {}; var dom = low(opt.domain || 'grayco-cs.com'), out = [], seen = {};
+  arr(rows).forEach(function(r){
+    if (!r || typeof r !== 'object') return;
+    var key = s(r.mid) ? 'm:' + low(r.mid) : s(r.id) ? 'i:' + s(r.id) : '';
+    var boxes = arr(r.mailboxes).length ? arr(r.mailboxes).map(low) : [low(r.mailbox || (r.src === 'crm' || r.resendId || r.kind === 'personal' ? 'crm' : ''))];
+    if (key && seen[key]) { var x = seen[key]; boxes.forEach(function(b){ if (b && x.mailboxes.indexOf(b) < 0) x.mailboxes.push(b); }); return; }
+    var parties = emailsIn([r.from]).concat(emailsIn(r.to), emailsIn(r.cc));
+    var ours = parties.filter(function(e){ return e.slice(-dom.length - 1) === '@' + dom; }), theirs = parties.filter(function(e){ return ours.indexOf(e) < 0; });
+    var text = s(r.subject) + ' ' + s(r.snippet || r.text || '');
+    var rec = { store: 'mail', channel: 'e-mail', id: s(r.id || r.mid), at: ms(r.at || r.sentAt || r.date || r.createdAt), mailboxes: boxes.filter(Boolean), from: emailsIn([r.from])[0] || '',
+      ours: ours, theirs: theirs, dir: r.dir === 'in' ? 'in' : (r.dir === 'out' || r.src === 'crm' || r.kind === 'personal' || r.sentAt ? 'out' : 'in'), src: s(r.src || (r.kind === 'personal' ? 'crm' : '')),
+      subject: s(r.subject).slice(0, 160), text: text, idn: { addrs: [], phones: phonesIn(text), emails: theirs, names: [] } };
+    if (key) seen[key] = rec;
+    out.push(rec);
+  });
+  return out;
+}
+
+/* ── matching ─────────────────────────────────────────────────────────────── */
+function samePerson(a, b){ var x = low(a), y = low(b); return !!x && !!y && x === y; }
+/* what a record and the job share → ['phone', 'e-mail', 'address', 'name'] */
+function viaOf(me, r, commercial, jobAddrs){
+  var v = [];
+  if (me.phones.some(function(p){ return r.idn.phones.indexOf(p) >= 0; })) v.push('phone');
+  if (me.emails.some(function(e){ return r.idn.emails.indexOf(e) >= 0; })) v.push('e-mail');
+  if (r.store === 'mail') { if (jobAddrs.some(function(k){ return addrInText(r.text, k); })) v.push('address'); }
+  else if (me.addrs.some(function(a){ return r.idn.addrs.some(function(b){ return sameAddr(a, b); }); })) v.push('address');
+  if (commercial) {
+    if (r.store === 'mail') { if (me.names.some(function(n){ return n.length >= 6 && nameKey(r.subject).indexOf(n) >= 0; })) v.push('name'); }
+    else if (me.names.some(function(n){ return r.idn.names.indexOf(n) >= 0; })) v.push('name');
+  }
+  return v;
+}
+/* ctx: { records (collect), mail (collectMail), at (the job's create time), creator, creatorEmail } → { matches, evidence } */
+function matchJob(job, ctx){
+  ctx = ctx || {};
+  var j = job || {}, at = ms(ctx.at) || bornAt(j) || 0, me = idnOf(j), commercial = isCommercial(j), creator = s(ctx.creator), cEmail = low(ctx.creatorEmail);
+  var selfIds = [s(j.id)].filter(Boolean), matches = [], evidence = [];
+  arr(ctx.records).forEach(function(r){
+    if (!r || selfIds.indexOf(r.id) >= 0) return;
+    if (!r.at || !at || r.at >= at - SLACK) return;   /* only what was in the CRM BEFORE it was made */
+    var via = viaOf(me, r, commercial, me.addrs); if (!via.length) return;
+    var m = { store: r.store, channel: r.channel, id: r.id, at: iso(r.at), via: via, name: r.name, gone: !!r.gone };
+    if (creator && r.own && samePerson(r.own, creator)) { m.why = 'the creator’s own earlier lead'; evidence.push(m); return; }
+    if (creator && !r.intake && samePerson(r.by, creator) && at - r.at < SAME_INTAKE && !r.own) { m.why = 'typed in by the creator for this same job'; evidence.push(m); return; }
+    matches.push(m);
+  });
+  arr(ctx.mail).forEach(function(r){
+    if (!r || !r.at || !at || r.at >= at - SLACK) return;   /* mail AFTER the job was made is ignored */
+    var via = viaOf(me, r, commercial, me.addrs); if (!via.length) return;
+    var m = { store: 'mail', channel: r.dir === 'out' ? 'e-mail sent' : 'e-mail received', id: r.id, at: iso(r.at), via: via, mailbox: r.mailboxes.join(', '), subject: r.subject, src: r.src };
+    var boxesMine = cEmail && r.mailboxes.length && r.mailboxes.every(function(b){ return b === cEmail || (b === 'crm' && r.from === cEmail); });
+    var oursMine = cEmail && r.ours.every(function(e){ return e === cEmail; });
+    if (boxesMine && oursMine) { m.why = 'PM’s own earlier e-mail'; m.pmOwnMail = true; evidence.push(m); return; }
+    matches.push(m);
+  });
+  var byAt = function(a, b){ return ms(a.at) - ms(b.at); };
+  return { matches: matches.sort(byAt), evidence: evidence.sort(byAt) };
+}
+
+/* ── people: by ROLE, never by a name ─────────────────────────────────────── */
+function roleText(u){ return low([u && u.role, u && u.title, u && u.profile, u && u.role2].map(s).join(' ')); }
+function isAdminOwner(u){ if (!u) return false; return low(u.payType) === 'owner' || !!(u.roles && (u.roles.admin || u.roles.owner)) || /^(admin|owner)$/.test(low(u.role)) || u.isOwner === true || u.isAdmin === true; }
+function isOffice(u){ if (!u) return false; return !!(u.roles && u.roles.office) || /\b(office|bookkeep|accounting|reception)\b/.test(roleText(u)) || /^office@/.test(low(u.email)); }
+function isPm(u){ return !!u && !isAdminOwner(u) && !isOffice(u) && /project manager|\bpm\b|\bapm\b|assistant pm|superintendent/.test(roleText(u)); }
+function kindOf(u){ return !u ? 'system' : isAdminOwner(u) || isOffice(u) ? 'office' : isPm(u) ? 'pm' : 'staff'; }
+function userFor(users, name){ var k = low(name); if (!k) return null; return arr(users).filter(function(u){ return u && (low(u.name) === k || low(u.email) === k); })[0] || null; }
+/* patch LEADSRC (owner 12/10: "any lead from nick or grayco means grayco leads" · "nick or wesley / admins … we dont get commission so make it
+   grayco lead"): a lead person with the Admin role or an Owner 1 / Owner 2 seat (seats = owners.js resolve(): ids / e-mails) — or GrayCo
+   itself — is a GrayCo lead, automatically. By ROLE / SEAT, never a name. An own-lead credit never goes to an owner / admin. */
+function isOwnerPerson(name, users, seats){
+  var k = low(name); if (!k) return false;
+  if (/^(grayco|gray co|grayco construction|company|the company|office)$/.test(k.replace(/[^a-z ]/g, '').trim())) return true;
+  var u = userFor(users, name);
+  if (u && isAdminOwner(u) && !isOffice(u)) return true;
+  return arr(seats).some(function(x){ return x && ((u && s(x.id) && s(x.id) === s(u.id)) || (low(x.email) && (low(x.email) === k || (u && low(x.email) === low(u.email)))) || (low(x.name) && low(x.name) === k)); });
+}
+/* the person a job's stored own-lead credit is for */
+function leadPersonOf(j){ if (!j) return ''; var c = j.ownLeadClaim; return s(j.leadOwner || j.broughtInBy || (c && c.state !== 'rejected' && c.pm) || j.pm); }
+/* an existing job credited as the own lead of an owner / admin / GrayCo → { person, why } (map it to GrayCo, no card, no commission effect) */
+function ownerRule(j, users, seats){
+  if (!j || storedOf(j) !== 'self') return null;
+  var lc = j.leadSrcCheck; if (lc && lc.state === 'confirmed' && lc.decided && lc.decided.source === 'company') return null;
+  var who = leadPersonOf(j); if (!isOwnerPerson(who, users, seats)) return null;
+  return { person: who, why: 'GrayCo lead — ' + who + ' is an Owner / Admin (owners and admins get no own-lead commission)' };
+}
+function ownerFields(j, rule, now){
+  var t = iso(now) || new Date(0).toISOString(), lc0 = j && j.leadSrcCheck && typeof j.leadSrcCheck === 'object' ? j.leadSrcCheck : { v: 1, log: [] };
+  var entry = { at: t, by: 'auto (owner / admin rule)', action: 'owner', from: storedOf(j), to: 'company', owner: '', matched: s(rule && rule.why) };
+  var f = { commissionSource: 'company', pmSourced: false, selfGenerated: false, leadIsMine: false, ownLead: false, graycoOrigin: true, broughtInBy: '', leadOwner: '',
+    leadSource: 'GrayCo', leadSourceTag: 'GrayCo lead', leadSourceWhy: s(rule && rule.why), leadSourceAt: t, leadSourceV: 3,
+    leadSrcCheck: Object.assign({}, lc0, { state: 'confirmed', ownerRule: true, decided: { source: 'company', owner: '', by: 'auto (owner / admin rule)', at: t, note: s(rule && rule.why) }, log: arr(lc0.log).concat([entry]) }) };
+  if (j && j.ownLeadClaim && s(j.ownLeadClaim.state) !== 'rejected') f.ownLeadClaim = Object.assign({}, j.ownLeadClaim, { state: 'rejected', decidedBy: 'auto (owner / admin rule)', decidedAt: t, rule: 'owner / admin lead' });
+  return { fields: f, entry: Object.assign({ job: s(j && j.id), name: s(j && j.name).slice(0, 120) }, entry) };
+}
+/* a company intake ON the job itself (it came in through a channel, not typed in) */
+function intakeOf(j){
+  if (!j) return '';
+  if (j.rsLeadId || /^LEAD_RS_/.test(s(j.id))) return 'RoofScout';
+  if (j.inboxId || j.leadInboxId) return 'Lead Inbox';
+  if (j.websiteLead) return 'web form';
+  if (j.partnerId || j.partnerCode) return 'partner';
+  if (/^(website|api|watch|email|partner|partner-bid|referral|phone|missed-call|sms|voice|marketing|lsa|bid)$/i.test(s(j.origin))) return s(j.origin);
+  return '';
+}
+
+/* → { proposed:'company'|'self', owner, creator, creatorKind, label, why, first, matches, evidence, at } */
+function propose(job, ctx){
+  ctx = ctx || {};
+  var j = job || {}, at = ms(ctx.at) || bornAt(j), u = ctx.creatorUser || userFor(ctx.users, ctx.creator), creator = s(u ? u.name : ctx.creator), kind = ctx.creatorKind || kindOf(u);
+  var M = matchJob(j, { records: ctx.records, mail: ctx.mail, at: at, creator: creator, creatorEmail: low(ctx.creatorEmail || (u && u.email)) });
+  var base = { creator: creator, creatorKind: kind, matches: M.matches.slice(0, 25), evidence: M.evidence.slice(0, 15), matchCount: M.matches.length, at: iso(at), mailChecked: !!ctx.mailChecked };
+  var intake = intakeOf(j);
+  if (creator && isOwnerPerson(creator, ctx.users || (u ? [u] : []), ctx.seats)) return Object.assign(base, { proposed: 'company', owner: '', ownerRule: true, first: M.matches[0] ? { at: M.matches[0].at, channel: M.matches[0].channel } : null,
+    label: 'GrayCo lead — an Owner / Admin’s lead', why: creator + ' is an Owner / Admin (owners and admins get no own-lead commission)' });   /* owner 12/10: no card */
+  if (intake) return Object.assign(base, { proposed: 'company', owner: '', first: { at: iso(at), channel: intake }, label: 'GrayCo lead — came in via ' + intake, why: 'it came in through a company channel (' + intake + ')' });
+  if (M.matches.length) { var f = M.matches[0];
+    return Object.assign(base, { proposed: 'company', owner: '', first: { at: f.at, channel: f.channel }, label: 'GrayCo lead — first seen ' + ymd(f.at) + ' via ' + f.channel,
+      why: 'matched ' + M.matches.length + ' earlier record' + (M.matches.length === 1 ? '' : 's') + ' (' + f.via.join(', ') + ')' }); }
+  if (kind === 'office') return Object.assign(base, { proposed: 'company', owner: '', first: null, label: 'GrayCo lead — entered by Owner / Admin / Office', why: 'no earlier record; the office / an admin made it' });
+  if (kind === 'system' || !creator) return Object.assign(base, { proposed: 'company', owner: '', first: null, label: 'GrayCo lead — not made by a person on the team', why: 'no earlier record; no team member made it' });
+  return Object.assign(base, { proposed: 'self', owner: creator, first: null, label: creator + '’s own lead (proposed)', why: 'no match anywhere in the CRM' + (ctx.mailChecked ? ' or the company e-mail' : '') });
+}
+
+/* ── the switch ───────────────────────────────────────────────────────────── */
+function cfgOf(v){
+  if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { v = null; } }
+  v = v && typeof v === 'object' ? v : {};
+  return { on: v.on !== false, since: s(v.since), by: s(v.by), at: s(v.at), history: arr(v.history).slice(-200) };
+}
+/* only the Owner / Admin role may change it → { ok, cfg } | { ok:false, error } */
+function setSwitch(cur, on, user, now){
+  if (!isAdminOwner(user)) return { ok: false, error: 'Only the Owner / Admin role can change the lead-source check.' };
+  var c = cfgOf(cur), t = iso(now) || new Date(0).toISOString(), was = c.on;
+  c.history = c.history.concat([{ at: t, by: s(user.name || user.email), from: was ? 'on' : 'off', to: on ? 'on' : 'off' }]);
+  c.on = !!on; c.by = s(user.name || user.email); c.at = t;
+  if (on && (!was || !c.since)) c.since = t;   /* jobs made from now on are checked */
+  return { ok: true, cfg: c };
+}
+/* the first time the page sees no setting: ON from this moment (jobs made before it keep their values) */
+function initCfg(cur, now){ var c = cfgOf(cur); if (!c.since && c.on) { c.since = iso(now); c.history = c.history.concat([{ at: c.since, by: 'default', from: '', to: 'on' }]); } return c; }
+
+/* ── pending / decided ───────────────────────────────────────────────────── */
+/* pending = a lead-source answer waits for the owner. A job made while the check is ON and not yet stamped is pending too. */
+function isPending(job, cfg){
+  if (!job) return false;
+  var lc = job.leadSrcCheck;
+  if (lc && typeof lc === 'object') return lc.state === 'pending';
+  var c = cfg ? cfgOf(cfg) : null;
+  if (!c || !c.on || !c.since) return false;
+  var t = bornAt(job); return !!t && t >= ms(c.since) && !(job.leadSourceOverride && job.leadSourceOverride.source);
+}
+function storedOf(j){
+  if (!j) return '';
+  var cs = low(j.commissionSource);
+  if (cs === 'self') return 'self';
+  if (cs === 'company' || cs === 'grayco') return 'company';
+  if (j.graycoOrigin === true || j.assignedByAdmin === true) return 'company';
+  if (j.pmSourced === true || j.leadIsMine === true || j.ownLead === true) return 'self';
+  return '';
+}
+function slimMatch(m){ var o = { store: s(m.store), channel: s(m.channel), id: s(m.id).slice(0, 120), at: s(m.at), via: arr(m.via).slice(0, 4) };
+  if (m.name) o.name = s(m.name).slice(0, 60); if (m.mailbox) o.mailbox = s(m.mailbox).slice(0, 160); if (m.subject) o.subject = s(m.subject).slice(0, 160); if (m.why) o.why = s(m.why); if (m.pmOwnMail) o.pmOwnMail = true; if (m.gone) o.gone = true; return o; }
+function summary(p){ return p ? (p.proposed === 'company' ? 'GrayCo lead' : (p.owner + '’s own lead')) + ' — ' + s(p.why) : ''; }
+/* the fields a new job gets: pending while the check is ON; otherwise decided at once by the rule (logged as automatic) */
+function stampFields(job, p, o){
+  o = o || {}; var t = iso(o.now) || new Date(0).toISOString();
+  var lc = { v: 1, state: o.on === false ? 'confirmed' : 'pending', at: t, creator: s(p.creator), creatorKind: s(p.creatorKind), proposed: p.proposed, owner: s(p.owner), label: s(p.label), why: s(p.why),
+    first: p.first || null, matches: arr(p.matches).map(slimMatch), evidence: arr(p.evidence).map(slimMatch), mailChecked: !!p.mailChecked, cardId: '',
+    log: [{ at: t, by: 'auto', action: 'proposed', from: storedOf(job) || '', to: p.proposed, owner: s(p.owner), matched: summary(p) }] };
+  if (p.ownerRule) { var d0 = decisionFields(Object.assign({}, job, { leadSrcCheck: lc }), 'company', { name: 'auto (owner / admin rule)' }, t, s(p.why)); d0.fields.leadSrcCheck.ownerRule = true; return d0.fields; }   /* owner 12/10: never a card */
+  if (o.on === false) {
+    var d = decisionFields(Object.assign({}, job, { leadSrcCheck: lc }), p.proposed === 'self' ? 'self' : 'company', { name: 'auto (check off)' }, t, 'the check was off: the rule decided');
+    return d.fields;
+  }
+  return { leadSrcCheck: lc };
+}
+/* an Owner / Admin's decision → { fields, entry } (the fields every pay engine reads, the job's leadSrcCheck closed with the log line) */
+function decisionFields(job, choice, user, now, note){
+  var j = job || {}, t = iso(now) || new Date(0).toISOString(), by = s(user && (user.name || user.email)) || 'an admin';
+  var lc0 = j.leadSrcCheck && typeof j.leadSrcCheck === 'object' ? j.leadSrcCheck : { v: 1, log: [] };
+  var owner = choice === 'self' ? s(lc0.owner || (j.ownLeadClaim && j.ownLeadClaim.pm) || lc0.creator || j.createdBy || j.pm) : '';
+  var from = lc0.state === 'confirmed' && lc0.decided ? lc0.decided.source : (storedOf(j) || '');
+  var entry = { at: t, by: by, action: 'decided', from: from, to: choice, owner: owner, matched: summary(lc0.proposed ? lc0 : null) || s(lc0.why), note: s(note).slice(0, 300),
+    proposed: s(lc0.proposed), matches: arr(lc0.matches).length };
+  var lc = Object.assign({}, lc0, { state: 'confirmed', decided: { source: choice, owner: owner, by: by, at: t, note: s(note).slice(0, 300) }, log: arr(lc0.log).concat([entry]) });
+  var f;
+  if (choice === 'self') f = { commissionSource: 'self', pmSourced: true, selfGenerated: true, leadIsMine: true, ownLead: true, graycoOrigin: false, assignedByAdmin: false, broughtInBy: owner, leadOwner: owner,
+    leadSource: 'Self-generated (' + owner + ')', leadSourceTag: 'PM’s own lead', leadSourceWhy: owner + '’s own lead — confirmed by ' + by, leadSourceAt: t, leadSourceV: 3,
+    ownLeadClaim: Object.assign({}, j.ownLeadClaim || {}, { pm: owner, state: 'confirmed', decidedBy: by, decidedAt: t, rule: 'lead-source check' }) };
+  else f = { commissionSource: 'company', pmSourced: false, selfGenerated: false, leadIsMine: false, ownLead: false, graycoOrigin: true, broughtInBy: '', leadOwner: '',
+    leadSource: 'GrayCo', leadSourceTag: 'GrayCo lead', leadSourceWhy: (lc0.label && lc0.proposed === 'company' ? lc0.label : 'GrayCo lead') + ' — confirmed by ' + by, leadSourceAt: t, leadSourceV: 3 };
+  if (choice !== 'self' && j.ownLeadClaim && s(j.ownLeadClaim.state) !== 'rejected') f.ownLeadClaim = Object.assign({}, j.ownLeadClaim, { state: 'rejected', decidedBy: by, decidedAt: t, rule: 'lead-source check' });
+  f.leadSrcCheck = lc;
+  return { fields: f, entry: Object.assign({ job: s(j.id), name: s(j.name).slice(0, 120) }, entry) };
+}
+function canDecide(user){ return isAdminOwner(user); }
+
+/* ── the ✅ Approvals card ─────────────────────────────────────────────────── */
+function cardFor(job, p, o){
+  o = o || {}; var j = job || {}, who = p.proposed === 'self' ? s(p.owner) : s(p.creator);
+  var re = !!o.recheck, id = 'appr_leadsrc_' + s(j.id) + (re ? '_re' + s(o.stamp || '').replace(/[^0-9a-z]/gi, '').slice(0, 14) : '');
+  var what = p.proposed === 'company' ? 'GrayCo lead (matched ' + (p.first ? p.first.channel : 'a company channel') + ')' : s(p.owner) + '’s own lead (no match found)';
+  return { id: id, kind: KIND, title: 'Confirm lead source: ' + (s(j.name) || s(j.id)) + ' — Proposed: ' + what, pid: s(j.id), jobName: s(j.name),
+    subject: 'Confirm lead source', html: '', channel: 'decision',
+    meta: { leadSource: true, adminOnly: true, recheck: re, proposed: p.proposed, owner: s(p.owner), creator: s(p.creator), creatorKind: s(p.creatorKind), label: s(p.label), why: s(p.why),
+      first: p.first || null, matches: arr(p.matches).map(slimMatch), evidence: arr(p.evidence).map(slimMatch), mailChecked: !!p.mailChecked, pmName: who, stored: storedOf(j) } };
+}
+/* what a person may see of a match: subjects / mailboxes only for the Owner / Admin role; never a message body */
+function matchesFor(card, admin){
+  var m = (card && card.meta) || card || {};
+  function cut(x){ var o = Object.assign({}, x); if (!admin) { delete o.subject; delete o.mailbox; } delete o.text; delete o.snippet; delete o.body; return o; }
+  return { matches: arr(m.matches).map(cut), evidence: arr(m.evidence).map(cut) };
+}
+
+/* ── money: a decision never changes a paid commission ───────────────────── */
+/* entry = gc_commission_paid[pid] (or none); checkStatus = its check's status ('entered' = not written yet); newAmount = the engine's
+   answer with the new source → { action: 'none' | 'recalc' | 'adjust', from, to, delta } */
+function commissionEffect(o){
+  o = o || {};
+  var e = o.entry, to = s(o.newSource) === 'self' ? 'self' : 'gray';
+  if (!e || typeof e !== 'object') return { action: 'none' };   /* nothing worked out yet: the normal run uses the new source */
+  if (s(e.source) === to) return { action: 'none' };              /* it was already worked out on this source */
+  var paid = s(o.checkStatus) !== 'entered';                     /* a written / signed / missing check counts as paid: never changed silently */
+  if (!paid) return { action: 'recalc', from: r2(e.amount), to: r2(o.newAmount) };
+  return { action: 'adjust', from: r2(e.amount), to: r2(o.newAmount), delta: r2(r2(o.newAmount) - r2(e.amount)) };
+}
+function adjustmentLine(job, eff, user, now, why){
+  var t = iso(now) || new Date(0).toISOString();
+  return { id: 'cadj_' + s(job && job.id) + '_' + t.replace(/[^0-9]/g, '').slice(0, 14), jobId: s(job && job.id), jobName: s(job && job.name).slice(0, 120), pm: s(job && (job.pm || job.soldBy)),
+    paid: r2(eff.from), correct: r2(eff.to), delta: r2(eff.delta), status: 'awaiting owner OK', at: t, by: s(user && (user.name || user.email)), why: s(why).slice(0, 300) };
+}
+/* payable totals: a pending job's amount is never in them */
+function payableTotal(rows, pendingOf){
+  var tot = 0, pend = [];
+  arr(rows).forEach(function(r){ if (!r) return; if (pendingOf(r)) { pend.push(r); return; } tot = r2(tot + r2(r.amount)); });
+  return { total: tot, pending: pend, pendingText: pend.length ? PENDING_TEXT : '' };
+}
+
+/* ── 📊 Leads given to PMs (owner 12/10: "i need to make sure we can keep track of all our leads to our pms") ─────────────
+   One row per lead handed to a PM (a person on the people list whose role is a PM / APM / estimator / sales — by ROLE): the day it was
+   given (assignedAt, else when it arrived), the PM, GrayCo or the PM's own (this file's rule: the owner's decision, else the PM's own only
+   when confirmed or still proposed with no match; an Owner / Admin is never an own lead), the stage (lead / appointment / estimate sent /
+   signed / lost), days since the last touch (call / text / e-mail / visit / appointment / estimate logged on the lead or its job), and the
+   value once signed (the job's contract + approved change orders when the caller gives contractOf, else the job's contract amount).
+   Per PM: given, contacted (a touch after it was given), appointment (or further), signed, close % (signed ÷ decided = signed + lost, the
+   📊 scoreboard's rule). ⚠ = an open lead with no touch for 3 days or more. The lead's source channel is filled only for admin: true.
+   D = { leads, projects, users, now, from, to (YYYY-MM-DD), pm, admin, contractOf, sourceOf } */
+var STALE_DAYS = 3;
+var PMISH = /project manager|\bpm\b|\bapm\b|assistant pm|estimat|sales|superintendent/i;
+function dayOf(t){ var d = new Date(t - 6 * 3600e3); return isNaN(d) ? '' : d.toISOString().slice(0, 10); }   /* Memphis day (CST; close enough for a date filter) */
+function lastTouchOf(l, p){
+  var best = 0;
+  function see(v){ var t = ms(v); if (t > best) best = t; }
+  [l, p].forEach(function(x){ if (!x) return;
+    arr(x.activity).forEach(function(a){ if (!/^(system|auto|status|edit)$/i.test(s(a.type || a.kind))) see(a.at || a.date); });
+    arr(x.calls).forEach(function(a){ see(a.at || a.date); }); arr(x.followUps).forEach(function(a){ see(a.at || a.date); }); arr(x.contactLog).forEach(function(a){ see(a.at || a.date); });
+    arr(x.texts).forEach(function(a){ see(a.at || a.date); }); arr(x.emails).forEach(function(a){ see(a.at || a.sentAt || a.date); });
+    see(x.contactedAt); see(x.firstContactAt); see(x.lastContactAt); see(x.lastTouchAt); see(x.apptSetAt); see(x.estimateSentAt); see(x.proposalSentAt); see(x.signedAt); });
+  return best;
+}
+function stageOfLead(l, p){
+  var st = low(l.stage || l.status), ps = low(p && (p.status || p.stage));
+  if (/lost|dead|declin|no ?bid|junk/.test(st) || (p && /lost|cancel|declin/.test(ps))) return 'lost';
+  if (/won|sold|signed/.test(st) || (p && (/^(approved|active|in progress|scheduled|complete|completed|closed|sold|signed|won)$/.test(ps) || s(p.signedAt) || s(p.contractSignedAt)))) return 'signed';
+  if (/estimate|quote|proposal|negotiat|sent/.test(st) || s(l.estimateSentAt) || s(l.proposalSentAt) || (p && (s(p.estimateSentAt) || s(p.proposalSentAt)))) return 'estimate sent';
+  if (/visit|appoint|inspect|measure/.test(st) || s(l.apptDate) || s(l.apptSetAt) || (p && s(p.apptDate))) return 'appointment';
+  return 'lead';
+}
+var STAGE_RANK = { lead: 0, appointment: 1, 'estimate sent': 2, signed: 3, lost: -1 };
+function sourceKind(l, p, users){
+  var x = p && (p.leadSrcCheck || storedOf(p)) ? p : l;
+  var lc = x.leadSrcCheck;
+  if (lc && lc.state === 'confirmed' && lc.decided) return lc.decided.source === 'self' && !isOwnerPerson(lc.decided.owner, users) ? { k: 'own', t: s(lc.decided.owner) + '’s own lead', ok: true } : { k: 'grayco', t: 'GrayCo lead', ok: true };
+  if (lc && lc.state === 'pending') return { k: 'pending', t: PENDING_TEXT + ' (proposed ' + (lc.proposed === 'self' ? 'own lead' : 'GrayCo') + ')', ok: false };
+  var who = leadPersonOf(x);
+  if (storedOf(x) === 'self' && !isOwnerPerson(who, users)) { var cl = x.ownLeadClaim, conf = !cl || cl.state === 'confirmed'; return { k: 'own', t: who + '’s own lead' + (conf ? '' : ' (to confirm)'), ok: conf }; }
+  var ll = l && l.leadSrcLead; if (ll && ll.proposed === 'self' && !isOwnerPerson(ll.owner, users) && !storedOf(x)) return { k: 'own', t: s(ll.owner) + '’s own lead (proposed)', ok: false };
+  return { k: 'grayco', t: 'GrayCo lead', ok: true };
+}
+function contractOfJob(p){ if (!p) return 0; var keys = ['contractAmount', 'contract', 'contractTotal', 'contractValue', 'soldPrice', 'price', 'value', 'amount', 'total']; for (var i = 0; i < keys.length; i++) { var v = Number(String(p[keys[i]] == null ? '' : p[keys[i]]).replace(/[$,\s]/g, '')); if (isFinite(v) && v > 0) return v; } return 0; }
+function handedRows(D){
+  D = D || {};
+  var nowMs = ms(D.now) || Date.now(), users = arr(D.users), from = s(D.from), to = s(D.to), only = low(D.pm);
+  var pmUser = function(n){ var u = userFor(users, n); return u && u.active !== false && !isAdminOwner(u) && !isOffice(u) && PMISH.test(roleText(u)) ? u : null; };
+  var jobBy = {}, jobByLead = {};
+  arr(D.projects).forEach(function(p){ if (!p || p.deleted) return; jobBy[s(p.id)] = p; [p.leadId, p.fromLeadId, p.sourceLeadId].forEach(function(k){ if (s(k)) jobByLead[s(k)] = p; }); });
+  var rows = [];
+  arr(D.leads).forEach(function(l){
+    if (!l || l.deleted || l._deleted || l.demo === true || l.test === true || s(l.mergedInto)) return;
+    var pmName = s(l.pm || l.assignedTo || l.estimator || l.apm); if (!pmName) return;
+    var u = pmUser(pmName); if (!u) return;                     /* handed to a PM-role person (never an Owner / Admin / the office) */
+    var given = ms(l.assignedAt || l.pmAssignedAt || l.handedAt) || bornAt(l); if (!given) return;
+    var gd = dayOf(given); if ((from && gd < from) || (to && gd > to)) return;
+    if (only && low(u.name) !== only) return;
+    var p = jobByLead[s(l.id)] || jobBy[s(l.jobId || l.projectId || l.convertedTo || l.convertedJobId)] || null;
+    var stage = stageOfLead(l, p), last = lastTouchOf(l, p), touchedAfter = last >= given - SLACK, ref = Math.max(last, given);
+    var days = Math.max(0, Math.floor((nowMs - ref) / DAY_MS)), open = stage !== 'signed' && stage !== 'lost';
+    var src = sourceKind(l, p, users);
+    var val = 0; if (stage === 'signed' && p) { try { val = typeof D.contractOf === 'function' ? Number(D.contractOf(p)) || 0 : 0; } catch (e) { val = 0; } if (!val) val = contractOfJob(p); }
+    var r = { id: s(l.id), jobId: p ? s(p.id) : '', name: s(l.name || l.client || l.title).slice(0, 80), pm: s(u.name), given: gd, givenAt: iso(given), kind: src.k, kindText: src.t, kindOk: src.ok,
+      stage: stage, contacted: touchedAfter && last > 0, lastTouch: last ? iso(last) : '', days: days, stale: open && days >= STALE_DAYS, value: stage === 'signed' ? r2(val) : null };
+    if (D.admin === true) { try { r.source = s(typeof D.sourceOf === 'function' ? D.sourceOf(l, p) : (l.leadSource || l.source || l.origin)); } catch (e) { r.source = ''; } }
+    rows.push(r);
+  });
+  rows.sort(function(a, b){ return a.given < b.given ? 1 : a.given > b.given ? -1 : (a.name < b.name ? -1 : 1); });
+  var by = {};
+  rows.forEach(function(r){ var x = by[r.pm] || (by[r.pm] = { pm: r.pm, given: 0, contacted: 0, appt: 0, signed: 0, lost: 0, stale: 0, value: 0, grayco: 0, own: 0, pending: 0 });
+    x.given++; if (r.contacted || STAGE_RANK[r.stage] >= 1) x.contacted++; if (STAGE_RANK[r.stage] >= 1) x.appt++; if (r.stage === 'signed') { x.signed++; x.value = r2(x.value + (r.value || 0)); } if (r.stage === 'lost') x.lost++;
+    if (r.stale) x.stale++; x[r.kind === 'own' ? 'own' : r.kind === 'pending' ? 'pending' : 'grayco']++; });
+  var totals = Object.keys(by).sort().map(function(k){ var x = by[k]; x.closePct = x.signed + x.lost ? Math.round(x.signed / (x.signed + x.lost) * 1000) / 10 : null; return x; });
+  var all = { pm: 'All PMs', given: 0, contacted: 0, appt: 0, signed: 0, lost: 0, stale: 0, value: 0, grayco: 0, own: 0, pending: 0 };
+  totals.forEach(function(x){ Object.keys(all).forEach(function(k){ if (k !== 'pm') all[k] = k === 'value' ? r2(all[k] + x[k]) : all[k] + x[k]; }); });
+  all.closePct = all.signed + all.lost ? Math.round(all.signed / (all.signed + all.lost) * 1000) / 10 : null;
+  return { rows: rows, totals: totals, all: all, from: from, to: to, pm: s(D.pm), staleDays: STALE_DAYS };
+}
+var DAY_MS = 864e5;
+
+var API = { KEY: KEY, LOG_KEY: LOG_KEY, ADJ_KEY: ADJ_KEY, KIND: KIND, ADJ_KIND: ADJ_KIND, PENDING_TEXT: PENDING_TEXT, STORES: STORES,
+  phoneKey: phoneKey, emailKey: emailKey, phonesIn: phonesIn, addrKey: addrKey, sameAddr: sameAddr, addrInText: addrInText, nameKey: nameKey, sameName: sameName, isCommercial: isCommercial,
+  idnOf: idnOf, bornAt: bornAt, collect: collect, collectMail: collectMail, listOf: listOf, matchJob: matchJob, propose: propose, intakeOf: intakeOf,
+  isAdminOwner: isAdminOwner, isOffice: isOffice, isOwnerPerson: isOwnerPerson, leadPersonOf: leadPersonOf, ownerRule: ownerRule, ownerFields: ownerFields, isPm: isPm, kindOf: kindOf, userFor: userFor,
+  cfgOf: cfgOf, setSwitch: setSwitch, initCfg: initCfg, isPending: isPending, storedOf: storedOf, stampFields: stampFields, decisionFields: decisionFields, canDecide: canDecide,
+  cardFor: cardFor, matchesFor: matchesFor, commissionEffect: commissionEffect, adjustmentLine: adjustmentLine, payableTotal: payableTotal, handedRows: handedRows, lastTouchOf: lastTouchOf, stageOfLead: stageOfLead, STALE_DAYS: STALE_DAYS, ymd: ymd, ms: ms, r2: r2 };
+if (typeof module !== 'undefined' && module.exports) module.exports = API;
+if (root) root.GCLeadCheck = API;
+})(typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : null));
+/* ═══ patch LEADSRC (__GC_PATCH_LEADSRC_CHECK__) ═══ the owner's lead-source check (12/10).
+   Owner: "Make sure any lead in our CRM that we give to a PM or anyone counts as a GrayCo lead … Only jobs that are not anywhere in our
+   system are automatically that PM's lead. I do want to qualify leads for a couple of months until we know this is working correctly.
+   When it comes to money, P&L and commissions, it needs to be exactly right to use." The rule is window.GCLeadCheck
+   (netlify/functions/_lib/leadcheck.js, the same file the server runs). Here, in the page:
+     · a NEW job (made here — LEADSRC2's atCreate — or arriving from the server) is matched at once against the page's lists, then by the
+       server against every store and the company e-mail (lead-source.js 'propose'); while the "Lead-source check" switch is ON the answer
+       is only PROPOSED: job.leadSrcCheck.state 'pending' and a ✅ Approvals card (kind lead_source, Owner / Admin, never automatic):
+       ✅ GrayCo lead · 👤 <PM>'s own lead · 🔎 Show matches.
+     · pending → "⏳ Lead source pending owner OK" on every pay figure that depends on the lead source, and LEFT OUT of payable totals:
+       _gcCalcCommission (statement), _gcQueueCommissionForJob (payroll / check run — never queued), _gcJobCommission, _gcCommissionForJob,
+       _gcPmJobPay / _gcMyPayRow (PM pay), _gcSourceGatedPay / _gcMatrixPay / _gcSourceAwarePay (My Pay, the P&L commission line).
+     · a decision is saved on the job (the fields every engine reads) with its log line (who, when, what matched, old → new), archived on the
+       server (gc_leadsrc_decisions). An unpaid commission is worked out again; a paid one is never touched — an adjustment line waits on
+       ✅ Approvals for the owner's OK. Jobs made before the check keep their values; "🔎 Re-check" (Owner / Admin) only makes a card.
+     · ✏️ Edit Project, under the PM: the job's lead-source line + 🔎 Re-check. Admin warnings: "⏳ Lead sources pending owner OK (N)" →
+       a side panel with the switch (only the Owner / Admin role can turn it off) and the pending jobs.
+   Role-gated (never a name). No pop-ups. No timers that reach the cloud: the cloud is asked only when a new job appears, when a person taps,
+   and once when the page opens (the switch). Console: window._gcLeadChk */
+(function(){
+'use strict';
+var W = window, D = document;
+if (W._gcLeadChk) return;
+var LC = W.GCLeadCheck; if (!LC) return;
+var ST = W.__GC_NATIVE_SETTIMEOUT__ || W.setTimeout, RI = W.__GC_NATIVE_SETINTERVAL__ || W.setInterval;
+var PEND = LC.PENDING_TEXT;
+function s(v){ return v == null ? '' : String(v).trim(); }
+function low(v){ return s(v).toLowerCase(); }
+function arr(v){ return Array.isArray(v) ? v : []; }
+function esc(v){ return s(v).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function nowIso(){ return new Date().toISOString(); }
+function crm(){ return W._crm || {}; }
+function users(){ return arr(crm().users); }
+function projects(){ return arr(crm().projects); }
+function job(id){ return projects().filter(function(p){ return p && s(p.id) === s(id); })[0] || null; }
+function lsJ(k, d){ try { var v = JSON.parse(localStorage.getItem(k) || 'null'); return v == null ? d : v; } catch (e) { return d; } }
+function lsPut(k, v){ try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+function money(v){ return '$' + LC.r2(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+/* the signed-in person: Owner / Admin by ROLE (the sign-in's admin flag, or the people list's role), never a name */
+function me(){
+  var m = {}; try { m = W._gcPmTrack ? W._gcPmTrack.me() : {}; } catch (e) {}
+  var em = ''; try { em = low(W.__GC_AUTH__ && W.__GC_AUTH__.email && W.__GC_AUTH__.email()); } catch (e) {}
+  var u = m.u || LC.userFor(users(), em) || {};
+  var authAdmin = false; try { authAdmin = !!(W.__GC_AUTH__ && W.__GC_AUTH__.isAdmin && W.__GC_AUTH__.isAdmin()); } catch (e) {}
+  var admin = (LC.isAdminOwner(u) || authAdmin || !!m.admin) && !LC.isOffice(u) && !/^office@/.test(em);
+  return { u: u, name: s(u.name || m.name), email: em || low(u.email), admin: admin, priv: admin || !!m.priv || LC.isOffice(u) };
+}
+function post(fn, body){
+  return W.fetch('/.netlify/functions/' + fn, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), cache: 'no-store' })
+    .then(function(r){ return r.json().catch(function(){ return { ok: false, error: 'bad answer (' + r.status + ')' }; }); }, function(e){ return { ok: false, error: 'No internet' }; });
+}
+function get(q){ return W.fetch('/.netlify/functions/lead-source?' + q, { cache: 'no-store' }).then(function(r){ return r.json(); }).catch(function(){ return { ok: false }; }); }
+
+/* ── the switch (read once when the page opens; kept on this computer for the next opening) ── */
+var CFG = LC.cfgOf(lsJ('gc_leadsrc_cfg', null)), CFG_OK = !!lsJ('gc_leadsrc_cfg', null), CAN = false;
+function setCfg(c){ CFG = LC.cfgOf(c); CFG_OK = true; lsPut('gc_leadsrc_cfg', CFG); }
+function loadCfg(){
+  return get('cfg=1').then(function(j){
+    if (!j || !j.ok) return CFG;
+    CAN = !!j.canChange;
+    if (!s(j.cfg && j.cfg.since) && j.cfg && j.cfg.on !== false) return post('lead-source', { action: 'cfg-init' }).then(function(k){ if (k && k.ok) setCfg(k.cfg); return CFG; });
+    setCfg(j.cfg); return CFG;
+  });
+}
+function cfgNow(){ return CFG_OK ? CFG : null; }
+function pending(j){ return LC.isPending(j, cfgNow()); }
+
+/* ── what the page has, for the matcher (the server checks every store and the e-mail as well) ── */
+function stores(){
+  var c = crm(), un = []; try { un = W._gcMsgUnsorted ? arr(W._gcMsgUnsorted()) : []; } catch (e) {}
+  var arch = []; try { arch = W._gcLeadSrc2 && W._gcLeadSrc2.archivedLeads ? arr(W._gcLeadSrc2.archivedLeads()) : []; } catch (e) {}
+  return { customers: arr(c.customers).length ? c.customers : arr(W._graycoCustomers), leads: arr(c.leads).length ? c.leads : arr(W._gcLeadsState), archivedLeads: arch,
+    inbox: arr(W._gcLeadInboxItems || W._gcInboxItems), calls: arr(W._gcCallLog), texts: arr(W._gcTextThreads), unsorted: un,
+    bids: [].concat(arr(c.bids), arr(W._gcBidsState)), jobs: projects(), schedule: arr(c.schedule) };
+}
+function creatorOf(j){ return s(j && (j.createdByPm || j.createdBy || j.enteredBy || j.addedBy)); }
+function localProposal(j, creator){
+  var who = s(creator) || creatorOf(j), u = LC.userFor(users(), who);
+  return LC.propose(j, { records: LC.collect(stores()), mail: [], mailChecked: false, users: users(), creator: who, creatorUser: u, at: LC.bornAt(j) || Date.now() });
+}
+function slimJob(j){ var o = {}; ['id', 'name', 'client', 'clientName', 'customer', 'company', 'address', 'jobAddress', 'city', 'zip', 'phone', 'clientPhone', 'email', 'clientEmail', 'type', 'jobType', 'leadKind', 'bidRole', 'gc', 'isCommercial',
+  'createdAt', 'created', 'createdBy', 'createdByPm', 'leadId', 'customerId', 'inboxId', 'leadInboxId', 'websiteLead', 'rsLeadId', 'partnerId', 'origin', 'source', 'commissionSource'].forEach(function(k){ if (j && j[k] != null && typeof j[k] !== 'object') o[k] = j[k]; });
+  if (j && j.contact && typeof j.contact === 'object') o.contact = { name: j.contact.name, phone: j.contact.phone, email: j.contact.email }; return o; }
+
+/* ── saving a job through the CRM's own list (the history added, like PMTRACK) ── */
+function manual(what){ try { W.__GC_MANUAL_SAVE__ = true; if (W._gcManualNow) W._gcManualNow(what); } catch (e) {} ST.call(W, function(){ try { W.__GC_MANUAL_SAVE__ = false; } catch (e) {} }, 1500); }
+function saveJob(id, fn, meta){
+  var set = W._setProjects; var ok = false, PT = W.GCPmTrackCore;
+  var put = function(prev){ return arr(prev).map(function(p){
+    if (!p || s(p.id) !== s(id)) return p;
+    var q = fn(Object.assign({}, p)); if (!q) return p;
+    try { if (PT) q = PT.withHistory(p, q, meta || { auto: 'lead-source check' }); } catch (e) {}
+    q.updatedAt = q.savedAt = nowIso(); ok = true; return q; }); };
+  manual('lead source');
+  try { if (typeof set === 'function') set(put); } catch (e) {}
+  try { if (Array.isArray(crm().projects)) crm().projects = put(crm().projects); } catch (e) {}
+  try { if (W._gcPushAll) W._gcPushAll(); } catch (e) {}
+  return ok;
+}
+function logDecision(entry){ return post('lead-source', { action: 'decision', entry: entry }); }
+
+/* ══ 1. a new job: proposed at once, then the server's full answer, then the card ══ */
+function born(j){ return LC.bornAt(j); }
+function isNewJob(j){ var c = cfgNow(); return !!(j && c && c.since && born(j) >= LC.ms(c.since)); }
+function stampNew(j, creator){
+  if (!j || typeof j !== 'object' || j.leadSrcCheck || !CFG_OK) return j;
+  if (!born(j)) j = Object.assign({}, j, { createdAt: j.createdAt || nowIso() });
+  var c = cfgNow(); if (!c || !c.since || born(j) < LC.ms(c.since)) return j;   /* made before the check: it keeps its values */
+  try {
+    var p = localProposal(j, creator);
+    var o = Object.assign({}, j, LC.stampFields(j, p, { on: c.on, now: Date.now() }));
+    if (!c.on) return o;   /* the check is off: the rule decided at once (logged on the job) */
+    ST.call(W, function(){ refine(s(o.id), creator); }, 400);
+    return o;
+  } catch (e) { return j; }
+}
+var BUSY = {};
+/* the server's answer (every store + the company e-mail), then the ✅ Approvals card */
+function refine(id, creator){
+  if (BUSY[id]) return; BUSY[id] = 1;
+  var j0 = job(id); if (!j0 || !j0.leadSrcCheck || j0.leadSrcCheck.state !== 'pending' || s(j0.leadSrcCheck.cardId)) { delete BUSY[id]; return; }
+  var cr = s(creator) || s(j0.leadSrcCheck.creator) || creatorOf(j0);
+  post('lead-source', { action: 'propose', job: slimJob(j0), creator: cr, at: j0.leadSrcCheck.at && born(j0) ? new Date(born(j0)).toISOString() : '' }).then(function(r){
+    var p = r && r.ok && r.proposal ? r.proposal : null, j = job(id); if (!j || !j.leadSrcCheck) return null;
+    if (p) {
+      var cur = j.leadSrcCheck, again = LC.stampFields(j, p, { on: true, now: Date.now() }).leadSrcCheck;
+      saveJob(id, function(q){ q.leadSrcCheck = Object.assign({}, cur, { proposed: again.proposed, owner: again.owner, label: again.label, why: again.why, first: again.first, matches: again.matches, evidence: again.evidence,
+        mailChecked: again.mailChecked, log: arr(cur.log).concat([{ at: nowIso(), by: 'auto', action: 'proposed', from: cur.proposed, to: again.proposed, owner: again.owner, matched: 'the server checked every store' + (again.mailChecked ? ' and the company e-mail' : '') + ': ' + again.why }]) }); return q; },
+        { auto: 'lead-source check (server)', why: again.label });
+    }
+    var j2 = job(id) || j, lc = j2.leadSrcCheck;
+    return post('portal', { action: 'approval', op: 'queue', kind: LC.KIND, projectId: id, job: { id: id, name: s(j2.name), commissionSource: s(j2.commissionSource) }, proposal: lc }).then(function(q){
+      if (q && q.ok) { saveJob(id, function(x){ x.leadSrcCheck = Object.assign({}, x.leadSrcCheck, { cardId: s(q.id) }); return x; }, { auto: 'lead-source check', why: 'card on ✅ Approvals' });
+        logDecision({ job: id, name: s(j2.name), action: 'card', to: lc.proposed, owner: lc.owner, matched: lc.label + ' — ' + lc.why });
+        try { if (W._gcApprovalsRefresh) W._gcApprovalsRefresh(); } catch (e) {} }
+    });
+  }).then(function(){ delete BUSY[id]; }, function(){ delete BUSY[id]; });
+}
+/* jobs that arrived from elsewhere (the server's GrayCo Photos import, another computer) and were not stamped yet — looked at when the
+   page's lists change (no timer of its own); only the office / admins' pages, or the job's own creator, do it */
+function sweepNew(){
+  try {
+    if (!CFG_OK || !CFG.since) return 0;
+    var m = me(); if (!m.name) return 0;
+    var n = 0;
+    projects().forEach(function(j){
+      if (!j || !j.id || j.deleted) return;
+      if (j.leadSrcCheck) { if (j.leadSrcCheck.state === 'pending' && !s(j.leadSrcCheck.cardId) && (m.priv || low(j.leadSrcCheck.creator) === low(m.name))) refine(s(j.id)); return; }
+      if (!isNewJob(j) || !(m.priv || low(creatorOf(j)) === low(m.name))) return;
+      var st = stampNew(j, creatorOf(j)); if (st === j || !st.leadSrcCheck) return;
+      saveJob(s(j.id), function(q){ return Object.assign(q, { leadSrcCheck: st.leadSrcCheck }, CFG.on ? {} : st); }, { auto: 'lead-source check', why: st.leadSrcCheck.label }); n++;
+    });
+    return n;
+  } catch (e) { return 0; }
+}
+var SW_T = 0; function sweepSoon(){ if (SW_T) return; SW_T = ST.call(W, function(){ SW_T = 0; sweepNew(); ownerSweep(); }, 1500); }
+
+/* owner 12/10 ("any lead from nick or grayco means grayco leads" · "nick or wesley / admins … we dont get commission so make it grayco lead"):
+   a job credited as the own lead of an Owner / Admin (by ROLE; the Owner 1 / 2 seats are admins) or of GrayCo itself is mapped to a GrayCo
+   lead — no card, no review line, no commission effect (owners / admins get no commission; a paid entry is never touched). Logged.
+   Done by the Owner / Admin's page only, when the lists change (no timer of its own). */
+function ownerSweep(){
+  try {
+    var m = me(); if (!m.admin) return 0; var n = 0, U = users();
+    projects().forEach(function(j){
+      if (!j || !j.id || j.deleted) return;
+      var r = LC.ownerRule(j, U, []); if (!r) return;
+      var d = LC.ownerFields(j, r, Date.now());
+      if (saveJob(s(j.id), function(q){ return Object.assign(q, d.fields); }, { auto: 'owner / admin lead → GrayCo', why: r.why })) { logDecision(d.entry); n++; }
+    });
+    return n;
+  } catch (e) { return 0; }
+}
+
+/* ══ 2. the money: pending is never paid, never guessed ══ */
+function pendingCalc(opts){
+  var o = opts || {};
+  return { pm: s(o.pm), source: 'pending', pending: true, revenue: LC.r2(o.revenue), msTax: 0, overheadPct: 0, overhead: 0, expenses: LC.r2(o.expenses), profit: 0, pmPct: 0, pmShare: 0, graycoShare: 0,
+    gated: true, gateReason: PEND + ' — the commission is worked out once the owner confirms GrayCo lead or the PM’s own lead.', structureUsed: PEND,
+    steps: [{ label: 'Job revenue', amount: LC.r2(o.revenue), note: '' }, { label: PEND, amount: 0, note: 'not in payable totals or payroll until the owner confirms the lead source', bold: true }] };
+}
+function decidedOf(j){ var lc = j && j.leadSrcCheck; return lc && lc.state === 'confirmed' && lc.decided ? lc.decided : null; }
+var WRAP = {
+  _gcCalcCommission: function(f){ return function(opts){
+    var j = opts && opts.jobId ? job(opts.jobId) : null;
+    if (j && pending(j)) return pendingCalc(opts);
+    var d = decidedOf(j); if (d) opts = Object.assign({}, opts, { source: d.source === 'self' ? 'self' : 'gray' });   /* the owner's decision, not the job's source words */
+    return f.call(this, opts); }; },
+  _gcQueueCommissionForJob: function(f){ return function(pid){
+    var j = job(pid); if (j && pending(j)) return Promise.resolve({ ok: false, pending: true, why: PEND });
+    return f.apply(this, arguments); }; },
+  _gcJobCommission: function(f){ return function(jb){
+    var r = f.apply(this, arguments);
+    if (jb && pending(jb) && r && typeof r === 'object') return Object.assign({}, r, { commission: 0, ready: false, pending: true, netProfit: r.grossProfit, note: PEND });
+    return r; }; },
+  _gcCommissionForJob: function(f){ return function(jb){
+    var r = f.apply(this, arguments);
+    if (jb && pending(jb) && r && typeof r === 'object') { var o = Object.assign({}, r, { pending: true, note: PEND, sourceLabel: PEND }); ['pmShare', 'pmAmount', 'amount', 'pay'].forEach(function(k){ if (k in o) o[k] = 0; }); return o; }
+    return r; }; },
+  _gcPmJobPay: function(f){ return function(jb){
+    if (jb && pending(jb)) return { job: s(jb.id), runner: s(jb.pm || jb.soldBy), bringer: '', billed: 0, costs: 0, margin: 0, kind: '', method: 'pending', pool: 0, runnerAmt: 0, bringerAmt: 0, toGrayCo: 0,
+      pending: true, note: PEND, shareOf: function(){ return 0; } };
+    return f.apply(this, arguments); }; },
+  _gcResolvePayStructure: function(f){ return function(jb, pu){
+    var d = decidedOf(jb);
+    if (d) jb = Object.assign({}, jb, d.source === 'self' ? { ownLead: true, leadIsMine: true, graycoOrigin: false, assignedByAdmin: false, addedBy: '', createdBy: '', isTPA: false } : { graycoOrigin: true, ownLead: false, leadIsMine: false, leadOwner: '', leadType: '', addedBy: '', createdBy: '', enteredBy: '', ccOwner: '' });   /* the old "a PM entered it = his lead" rule never reads a decided GrayCo job */
+    return f.call(this, jb, pu); }; },
+  _gcLeadSrcOwns: function(f){ return function(p){ if (p && (p.leadSrcCheck || isNewJob(p))) return true; return f.apply(this, arguments); }; }
+};
+/* the book engines walk the job list: they get it without the pending jobs, and say which were left out */
+['_gcSourceGatedPay', '_gcMatrixPay', '_gcSourceAwarePay'].forEach(function(nm){
+  WRAP[nm] = function(f){ return function(){
+    var c = W._crm, all = c && Array.isArray(c.projects) ? c.projects : null, out;
+    if (!all) return f.apply(this, arguments);
+    var left = all.filter(function(p){ return p && pending(p); });
+    if (!left.length) return f.apply(this, arguments);
+    c.projects = all.filter(function(p){ return !(p && pending(p)); });
+    try { out = f.apply(this, arguments); } finally { if (W._crm === c) c.projects = all; }
+    if (out && typeof out === 'object') { out.pendingJobs = left.map(function(p){ return { id: s(p.id), name: s(p.name), pm: s(p.pm) }; }); out.pendingNote = PEND; }
+    return out; }; };
+});
+function wrapAll(){
+  var miss = 0;
+  Object.keys(WRAP).forEach(function(nm){
+    var f = W[nm]; if (typeof f !== 'function') { miss++; return; }
+    if (f.__leadsrc) return;
+    var w = WRAP[nm](f); Object.keys(f).forEach(function(k){ try { w[k] = f[k]; } catch (e) {} }); w.__leadsrc = true; w.__leadsrcOrig = f;
+    try { W[nm] = w; } catch (e) {}
+  });
+  return miss;
+}
+/* other patches re-wrap these now and then: looked at again for a minute after the page opens (this page only, nothing reaches the cloud) */
+var WT = 0, WI = RI.call(W, function(){ wrapAll(); if (++WT > 60) { try { clearInterval(WI); } catch (e) {} } }, 1000);
+wrapAll();
+/* a lead's tag ("GrayCo lead" / "own lead") says pending while it is */
+function wrapTag(){ var L2 = W._gcLeadSrc2; if (!L2 || !L2.tagOf || L2.tagOf.__leadsrc) return; var t = L2.tagOf;
+  L2.tagOf = function(r){ if (r && pending(r)) return { self: false, text: PEND, why: s(r.leadSrcCheck && r.leadSrcCheck.label) }; return t.apply(this, arguments); }; L2.tagOf.__leadsrc = true; }
+/* LEADSRC2's atCreate (a job a person makes here) → stamped at once */
+function wrapCreate(){ var L2 = W._gcLeadSrc2; if (!L2 || !L2.atCreate || L2.atCreate.__leadsrc) return !!L2; var a = L2.atCreate;
+  L2.atCreate = function(rec, kind){ var o = a.apply(this, arguments); try { if (kind === 'job') o = stampNew(o, me().name); else if (kind === 'lead' && o && !o.leadSrcLead && CFG_OK) { var p = localProposal(o, me().name);
+    o = Object.assign({}, o, { leadSrcLead: { at: nowIso(), proposed: p.proposed, owner: p.owner, label: p.label, why: p.why, matches: arr(p.matches).slice(0, 10).map(function(m){ return { store: m.store, channel: m.channel, at: m.at, via: m.via }; }) } }); } } catch (e) {} return o; };
+  L2.atCreate.__leadsrc = true; return true; }
+
+/* ══ 3. the decision ══ */
+function itemOf(id){ try { var q = W._gcCustApprovals ? W._gcCustApprovals() : null; return q ? arr(q.all).filter(function(x){ return x && s(x.id) === s(id); })[0] || null : null; } catch (e) { return null; } }
+function checkStatus(id){ var q = lsJ('gc_check_queue', []); var c = arr(q).filter(function(x){ return x && s(x.id) === s(id); })[0]; return c ? s(c.status) : ''; }
+function paidLog(){ var l = lsJ('gc_commission_paid', {}); return l && !Array.isArray(l) && typeof l === 'object' ? l : {}; }
+/* what a confirmed change does to a commission already worked out (never a paid one by itself) */
+function moneyAfter(j, choice, m){
+  var pid = s(j.id), e = paidLog()[pid]; if (!e) return Promise.resolve({ action: 'none' });
+  var calc = null;
+  try { calc = W._gcCalcCommission ? W._gcCalcCommission({ pm: s(e.pm), source: choice === 'self' ? 'self' : 'gray', revenue: e.revenue, expenses: e.expenses, isMS: Number(e.msTax) > 0, jobId: pid }) : null; } catch (x) { calc = null; }
+  if (!calc) return Promise.resolve({ action: 'none', why: 'the commission rules are not loaded' });
+  var eff = LC.commissionEffect({ entry: e, checkStatus: checkStatus(e.checkId), newSource: choice, newAmount: calc.pmShare });
+  if (eff.action === 'recalc') {
+    /* not paid yet: the waiting check and the old working are archived (never purged), then the normal run works it out again */
+    var log = paidLog(), q = lsJ('gc_check_queue', []), arch = lsJ('gc_commission_recalc_archive', []);
+    var old = arr(q).filter(function(c){ return c && s(c.jobId) === pid && /commission/i.test(s(c.type)) && s(c.status) === 'entered'; });
+    arch.push({ at: nowIso(), by: m.name, jobId: pid, why: 'lead source confirmed ' + choice, entry: log[pid], checks: old });
+    lsPut('gc_commission_recalc_archive', arch.slice(-2000));
+    lsPut('gc_check_queue', arr(q).filter(function(c){ return old.indexOf(c) < 0; }));
+    delete log[pid]; lsPut('gc_commission_paid', log);
+    try { if (W._supaUpsert) { W._supaUpsert('gc_commission_paid', log); W._supaUpsert('gc_check_queue', lsJ('gc_check_queue', [])); W._supaUpsert('gc_commission_recalc_archive', lsJ('gc_commission_recalc_archive', [])); } } catch (x) {}
+    logDecision({ job: pid, name: s(j.name), action: 'recalc', from: s(e.source), to: choice, note: 'unpaid commission ' + money(eff.from) + ' worked out again' });
+    return Promise.resolve(W._gcQueueCommissionForJob ? W._gcQueueCommissionForJob(pid) : null).then(function(r){ return Object.assign(eff, { result: r }); }, function(){ return eff; });
+  }
+  if (eff.action === 'adjust') {
+    var line = LC.adjustmentLine(j, eff, m.u, Date.now(), 'lead source confirmed ' + (choice === 'self' ? 'own lead' : 'GrayCo lead') + ' after the commission was paid');
+    logDecision({ job: pid, name: s(j.name), action: 'adjust', from: s(e.source), to: choice, note: 'paid ' + money(eff.from) + ', correct ' + money(eff.to) + ' — adjustment waits for the owner', adj: line });
+    return post('portal', { action: 'approval', op: 'queue', kind: LC.ADJ_KIND, projectId: pid, job: { id: pid, name: s(j.name) }, adj: line }).then(function(){ try { if (W._gcApprovalsRefresh) W._gcApprovalsRefresh(); } catch (x) {} return Object.assign(eff, { line: line }); });
+  }
+  return Promise.resolve(eff);
+}
+/* choice 'company' | 'self'; card = the ✅ Approvals item (or null from the panel) */
+function decide(jobId, choice, card, note){
+  var m = me(); if (!m.admin) return Promise.resolve({ ok: false, error: 'Only the Owner / Admin role decides a lead source.' });
+  if (!/^(company|self)$/.test(choice)) return Promise.resolve({ ok: false, error: 'GrayCo lead or own lead?' });
+  var j = job(jobId); if (!j) return Promise.resolve({ ok: false, error: 'The job is not on this computer’s list yet — try again in a moment.' });
+  var cm = (card && card.meta) || {};
+  if (!j.leadSrcCheck || cm.recheck) {   /* a re-check of a job made before the check: the card carries the proposal */
+    j = Object.assign({}, j, { leadSrcCheck: Object.assign({}, j.leadSrcCheck || { v: 1, log: [] }, { state: 'pending', proposed: s(cm.proposed), owner: s(cm.owner), creator: s(cm.creator), label: s(cm.label), why: s(cm.why),
+      matches: arr(cm.matches), evidence: arr(cm.evidence), log: arr(j.leadSrcCheck && j.leadSrcCheck.log).concat([{ at: s(card && card.createdAt) || nowIso(), by: s(cm.by) || 'an admin', action: 'recheck', from: LC.storedOf(j), to: s(cm.proposed), matched: s(cm.label) }]) }) });
+  }
+  if (choice === 'self' && !s(j.leadSrcCheck.owner)) j.leadSrcCheck.owner = s(cm.pmName || cm.creator || j.leadSrcCheck.creator || j.createdBy || j.pm);
+  if (choice === 'self' && LC.isOwnerPerson(j.leadSrcCheck.owner, users(), [])) return Promise.resolve({ ok: false, error: j.leadSrcCheck.owner + ' is an Owner / Admin — owners and admins get no own-lead commission; it is a GrayCo lead.' });   /* owner 12/10 */
+  var d = LC.decisionFields(j, choice, m.u.name ? m.u : { name: m.name }, Date.now(), note);
+  var before = job(jobId);
+  saveJob(jobId, function(q){ return Object.assign(q, d.fields); }, { by: m.name, why: 'Lead source: ' + (choice === 'self' ? d.fields.leadOwner + '’s own lead' : 'GrayCo lead') + ' (owner’s check)' });
+  logDecision(d.entry);
+  var closing = card && card.id && W._gcApprovalAct ? Promise.resolve(W._gcApprovalAct(card.id, 'lsdone', { choice: choice, note: s(note) })) : Promise.resolve(null);
+  return closing.then(function(){ return moneyAfter(Object.assign({}, before, d.fields), choice, m); }).then(function(money){ return { ok: true, fields: d.fields, money: money }; });
+}
+/* an adjustment line, after the owner's OK: more owed → a commission check on the next run; less → noted as owed back (never taken by itself) */
+function adjust(card, add){
+  var m = me(); if (!m.admin) return Promise.resolve({ ok: false, error: 'Only the Owner / Admin role answers an adjustment.' });
+  var a = (card && card.meta && card.meta.adj) || null; if (!a) return Promise.resolve({ ok: false, error: 'No adjustment.' });
+  var rec = null;
+  if (add) {
+    var list = lsJ(LC.ADJ_KEY, []); list.push(Object.assign({}, a, { status: a.delta >= 0 ? 'check queued' : 'owed back — the owner settles it', okBy: m.name, okAt: nowIso() })); lsPut(LC.ADJ_KEY, list);
+    try { if (W._supaUpsert) W._supaUpsert(LC.ADJ_KEY, list); } catch (e) {}
+    if (a.delta > 0 && W._gcDraftCheck) rec = W._gcDraftCheck({ dir: 'out', emp: s(a.pm), amount: LC.r2(a.delta), type: 'commission', ref: 'Commission adjustment — ' + s(a.jobId) + ' (lead source confirmed by ' + m.name + ')', jobId: s(a.jobId) });
+  }
+  logDecision({ job: s(a.jobId), action: add ? 'adjust-ok' : 'adjust-no', note: (add ? 'adjustment ' : 'no adjustment: ') + money(a.delta) + (rec ? ' (check ' + s(rec.id) + ')' : ''), adj: a });
+  return Promise.resolve(W._gcApprovalAct ? W._gcApprovalAct(card.id, 'lsdone', { choice: add ? 'add' : 'none' }) : null).then(function(){ return { ok: true, check: rec }; });
+}
+/* 🔎 Re-check (Owner / Admin): the matcher runs, a card is made — nothing on the job changes */
+function recheck(jobId){
+  var m = me(); if (!m.admin) return Promise.resolve({ ok: false, error: 'Only the Owner / Admin role re-checks a lead source.' });
+  var j = job(jobId); if (!j) return Promise.resolve({ ok: false, error: 'No such job.' });
+  var cr = creatorOf(j);
+  return post('lead-source', { action: 'propose', job: slimJob(j), creator: cr, at: born(j) ? new Date(born(j)).toISOString() : '' }).then(function(r){
+    var p = r && r.ok && r.proposal ? r.proposal : localProposal(j, cr);
+    return post('portal', { action: 'approval', op: 'queue', kind: LC.KIND, recheck: true, projectId: s(j.id), job: { id: s(j.id), name: s(j.name), commissionSource: s(j.commissionSource) }, proposal: p }).then(function(q){
+      logDecision({ job: s(j.id), name: s(j.name), action: 'recheck', from: LC.storedOf(j), to: p.proposed, owner: p.owner, matched: p.label + ' — ' + p.why });
+      try { if (W._gcApprovalsRefresh) W._gcApprovalsRefresh(); } catch (e) {}
+      return { ok: !!(q && q.ok), proposal: p, card: q && q.id, error: q && q.error };
+    });
+  });
+}
+/* 🔎 Show matches: the Owner / Admin get the full list from the server (e-mail subject, mailbox); everyone else what the card holds */
+function matchesHtml(list, ev){
+  function row(x){ return '<li data-lsm="' + esc(x.store) + '">' + esc(LC.ymd(x.at)) + ' · <b>' + esc(x.channel) + '</b>' + (x.name ? ' “' + esc(x.name) + '”' : '') + (x.gone ? ' (archived / lost)' : '') + ' — same ' + esc(arr(x.via).join(', ')) +
+    (x.mailbox ? ' · mailbox ' + esc(x.mailbox) : '') + (x.subject ? ' · “' + esc(x.subject) + '”' : '') + (x.why ? ' <i>(' + esc(x.why) + ')</i>' : '') + '</li>'; }
+  return (list.length ? '<ul class="gcls-ul">' + list.map(row).join('') + '</ul>' : '<div class="gcls-mut">No earlier record anywhere in the CRM' + '.</div>') +
+    (ev.length ? '<div class="gcls-mut" style="margin-top:4px">Evidence only (not counted):</div><ul class="gcls-ul">' + ev.map(row).join('') + '</ul>' : '');
+}
+function showMatches(box, card){
+  var cm = (card && card.meta) || {}, m = me(), local = LC.matchesFor(cm, m.admin);
+  box.innerHTML = matchesHtml(local.matches, local.evidence) + (m.admin ? '<div class="gcls-mut" data-lsm-live>Looking at the e-mail subjects…</div>' : '');
+  if (!m.admin) return;
+  var j = job(card.jobId || card.pid) || { id: card.jobId || card.pid };
+  post('lead-source', { action: 'matches', job: slimJob(j), creator: s(cm.creator) || creatorOf(j), at: born(j) ? new Date(born(j)).toISOString() : '' }).then(function(r){
+    if (r && r.ok && r.proposal) box.innerHTML = matchesHtml(arr(r.proposal.matches), arr(r.proposal.evidence)) + (r.proposal.mailChecked ? '' : '<div class="gcls-mut">The company e-mail could not be read just now.</div>');
+    else { var l = box.querySelector('[data-lsm-live]'); if (l) l.textContent = 'The server did not answer — the list above is what the card holds.'; }
+  });
+}
+
+/* ══ 4. ✅ Approvals: the card's own buttons ══ */
+function css(){
+  if (D.getElementById('gcls-css')) return;
+  var st = D.createElement('style'); st.id = 'gcls-css';
+  st.textContent = '.gcls-box{margin-top:8px;padding:10px 12px;border-radius:12px;background:#f0fdfa;border:1px solid #99f6e4;color:#1f2937;font:14px Arial,sans-serif}' +
+    '.gcls-box b{color:#111827}.gcls-mut{color:#4b5563;font-size:12.5px}.gcls-ul{margin:4px 0 0;padding-left:18px;font-size:12.5px;color:#1f2937}' +
+    '.gcls-b{min-height:40px;padding:8px 14px;border-radius:10px;border:1px solid #cbd5e1;background:#fff;color:#111827;font-weight:800;cursor:pointer;margin:8px 8px 0 0;font-size:14px}' +
+    '.gcls-b.go{background:#0f766e;border-color:#0f766e;color:#fff}.gcls-b.own{background:#7c3aed;border-color:#7c3aed;color:#fff}.gcls-b[disabled]{opacity:.55;cursor:default}' +
+    '.gcls-msg{margin-top:6px;font-weight:700;color:#b91c1c}.gcls-ok{margin-top:6px;font-weight:700;color:#047857}' +
+    '#gcls-panel{position:fixed;top:0;right:0;bottom:0;width:min(560px,100vw);z-index:100250;background:#fff;color:#1f2937;box-shadow:-8px 0 24px rgba(0,0,0,.18);overflow:auto;padding:14px 16px;box-sizing:border-box;font:14px Arial,sans-serif}' +
+    '#gcls-panel h2{font-size:17px;margin:0 0 6px}#gcls-panel h3{font-size:14.5px;margin:14px 0 4px}.gcls-row{border:1px solid #e5e7eb;border-radius:10px;padding:8px 10px;margin:6px 0}' +
+    '.gcls-x{float:right;border:none;background:#e5e7eb;border-radius:8px;padding:8px 12px;font-weight:800;cursor:pointer;min-height:36px}.gcls-sw{display:flex;align-items:center;gap:10px;padding:10px;border:1px solid #e5e7eb;border-radius:10px;background:#f9fafb}' +
+    '.gcls-pend{display:inline-block;background:#fef3c7;color:#92400e;border-radius:999px;padding:2px 9px;font:800 12px Arial,sans-serif}';
+  D.head.appendChild(st);
+}
+function cardBlock(x){
+  var cm = x.meta || {}, m = me(), adj = x.kind === LC.ADJ_KIND, wait = x.status === 'waiting';
+  var h = '<div class="gcls-box" data-gcls-card="' + esc(x.id) + '">';
+  if (adj) {
+    var a = cm.adj || {};
+    h += '<div><b>💲 Commission already paid</b> — paid ' + esc(money(a.paid)) + ', correct with the confirmed lead source ' + esc(money(a.correct)) + ' (' + (a.delta >= 0 ? '+' : '−') + esc(money(Math.abs(a.delta))) + ').</div>' +
+      '<div class="gcls-mut">' + esc(a.why) + '. Nothing changes until you answer. ' + (a.delta >= 0 ? 'Add → a commission check for the difference on the next run.' : 'Add → noted as owed back; nothing is taken from a check by itself.') + '</div>';
+    if (wait && m.admin) h += '<button type="button" class="gcls-b go" data-gcls-do="add">✅ Add adjustment line</button><button type="button" class="gcls-b" data-gcls-do="none">✖ No adjustment</button>';
+  } else {
+    var pmName = s(cm.pmName || cm.owner || cm.creator) || 'the PM';
+    h += '<div><b>' + (cm.proposed === 'company' ? '🏢 Proposed: GrayCo lead' : '👤 Proposed: ' + esc(s(cm.owner)) + '’s own lead') + '</b>' + (cm.recheck ? ' <span class="gcls-mut">(🔎 re-check of an existing job — nothing changed yet)</span>' : '') + '</div>' +
+      '<div class="gcls-mut">' + esc(cm.label) + ' · ' + esc(cm.why) + (cm.mailChecked ? ' · company e-mail checked' : ' · company e-mail not checked') + '</div>' +
+      '<div class="gcls-mut">' + esc(PEND) + ': its commission, P&amp;L line and PM pay stay out of payable totals until you answer.</div>';
+    if (wait && m.admin) h += '<button type="button" class="gcls-b go" data-gcls-do="company">✅ GrayCo lead</button>' + (LC.isOwnerPerson(pmName, users(), []) ? '' : '<button type="button" class="gcls-b own" data-gcls-do="self">👤 ' + esc(pmName) + '’s own lead</button>');
+    h += '<button type="button" class="gcls-b" data-gcls-do="matches">🔎 Show matches (' + (arr(cm.matches).length + arr(cm.evidence).length) + ')</button><div data-gcls-matches></div>';
+  }
+  if (!wait) h += '<div class="gcls-ok">✓ ' + esc(x.decision ? (x.decision.choice === 'self' ? 'own lead' : x.decision.choice === 'company' ? 'GrayCo lead' : x.decision.choice) + ' — ' + x.decision.by : s(x.status)) + '</div>';
+  else if (!m.admin) h += '<div class="gcls-mut">The Owner / Admin answers this one.</div>';
+  return h + '<div data-gcls-say></div></div>';
+}
+function decorate(){
+  lgEnsure();
+  try {
+    var cards = D.querySelectorAll('._apCard[data-id^="appr_leadsrc_"],._ap2Card[data-id^="appr_leadsrc_"],[data-ap^="appr_leadsrc_"],.apx-row[data-k^="ap2:appr_leadsrc_"]');   /* every ✅ Approvals list shape */
+    if (!cards.length) return;
+    css();
+    Array.prototype.forEach.call(cards, function(el){
+      var k = el.getAttribute('data-k'), id = el.getAttribute('data-id') || el.getAttribute('data-ap') || (k ? k.slice(4) : ''), x = itemOf(id);
+      if (!x || !/^lead_source/.test(s(x.kind))) return;
+      var sig = x.status + '|' + s(x.decision && x.decision.choice);
+      var box = el.querySelector('[data-gcls-card]');
+      if (box && box.getAttribute('data-sig') === sig) return;
+      Array.prototype.forEach.call(el.querySelectorAll('button,textarea,input,._apBody'), function(b){ if (!b.closest('[data-gcls-card]')) b.style.display = 'none'; });   /* the e-mail buttons do not apply */
+      Array.prototype.forEach.call(el.querySelectorAll('div,span,p'), function(z){ if (z.closest('[data-gcls-card]') || z.querySelector('[data-gcls-card]')) return; var tx = s(z.textContent);
+        if (tx.length < 240 && /^(Approve sends|.*Goes to the customer$|→ goes to the office)/i.test(tx)) z.style.display = 'none'; });   /* nothing is sent and the office never answers it */
+      var wrap = D.createElement('div'); wrap.innerHTML = cardBlock(x); var nb = wrap.firstChild; nb.setAttribute('data-sig', sig);
+      if (box) box.replaceWith(nb); else el.appendChild(nb);
+    });
+  } catch (e) {}
+}
+D.addEventListener('click', function(ev){
+  var b = ev.target && ev.target.closest && ev.target.closest('[data-gcls-do]'); if (!b) return;
+  var box = b.closest('[data-gcls-card]'); if (!box) return;
+  ev.preventDefault(); ev.stopPropagation();
+  var x = itemOf(box.getAttribute('data-gcls-card')), a = b.getAttribute('data-gcls-do'), say = box.querySelector('[data-gcls-say]');
+  if (!x) return;
+  if (a === 'matches') { var mb = box.querySelector('[data-gcls-matches]'); if (mb.innerHTML) { mb.innerHTML = ''; return; } showMatches(mb, x); return; }
+  Array.prototype.forEach.call(box.querySelectorAll('[data-gcls-do]'), function(z){ if (z.getAttribute('data-gcls-do') !== 'matches') z.disabled = true; });
+  var pr = a === 'add' || a === 'none' ? adjust(x, a === 'add') : decide(s(x.jobId || x.pid), a, x);
+  pr.then(function(r){
+    if (!r || !r.ok) { say.className = 'gcls-msg'; say.textContent = (r && r.error) || 'Not saved — try again.'; Array.prototype.forEach.call(box.querySelectorAll('[data-gcls-do]'), function(z){ z.disabled = false; }); return; }
+    say.className = 'gcls-ok';
+    var mo = r.money || {};
+    say.textContent = a === 'company' ? '✓ Saved: GrayCo lead.' : a === 'self' ? '✓ Saved: own lead.' : a === 'add' ? '✓ Adjustment line added.' : '✓ No adjustment.';
+    if (mo.action === 'recalc') say.textContent += ' The unpaid commission is worked out again.';
+    if (mo.action === 'adjust') say.textContent += ' The commission was already paid — an adjustment line waits for your OK on ✅ Approvals.';
+  });
+}, true);
+var MO_T = 0;
+try { new MutationObserver(function(){ if (MO_T) return; MO_T = ST.call(W, function(){ MO_T = 0; decorate(); }, 120); }).observe(D.documentElement, { childList: true, subtree: true }); } catch (e) {}
+
+/* ══ 5. ✏️ Edit Project: the job's lead-source line + 🔎 Re-check ══ */
+function statusText(j){
+  var lc = j && j.leadSrcCheck;
+  if (lc && lc.state === 'pending') return { pend: true, t: PEND + ' — proposed: ' + s(lc.label) };
+  if (lc && lc.decided) return { t: (lc.decided.source === 'self' ? '👤 ' + s(lc.decided.owner) + '’s own lead' : '🏢 GrayCo lead') + ' — confirmed by ' + s(lc.decided.by) + ' ' + LC.ymd(lc.decided.at) };
+  if (pending(j)) return { pend: true, t: PEND + ' — being checked' };
+  var st = LC.storedOf(j); return { t: (st === 'self' ? '👤 Own lead' : st === 'company' ? '🏢 GrayCo lead' : 'Lead source not set') + ' (set before the lead-source check)' };
+}
+function wrapUnder(){
+  var P = W._gcPmTrack; if (!P || !P.under || P.under.__leadsrc) return !!P;
+  var u0 = P.under;
+  P.under = function(e, j, z){
+    var a = u0.apply(this, arguments);
+    try {
+      var base = j || z; if (!e || !base || !base.id) return a;
+      var st = statusText(base), m = me(), kids = [e.jsx('span', { 'data-gcls-line': s(base.id), style: st.pend ? { background: '#fef3c7', color: '#92400e', borderRadius: 999, padding: '2px 9px', fontWeight: 800 } : { fontWeight: 700 }, children: st.t })];
+      if (m.admin) kids.push(e.jsx('button', { type: 'button', 'data-gcls-recheck': s(base.id), style: { marginLeft: 8, fontSize: 11.5, padding: '4px 10px', borderRadius: 8, border: '1px solid #94a3b8', background: '#fff', color: '#111827', fontWeight: 800, cursor: 'pointer', minHeight: 30 },
+        onClick: function(ev){ var t = ev.currentTarget; t.disabled = true; t.textContent = 'Checking…'; recheck(base.id).then(function(r){ t.textContent = r && r.ok ? '✓ Card on ✅ Approvals' : '⚠ ' + ((r && r.error) || 'try again'); }); }, children: '🔎 Re-check' }));
+      var mine = e.jsx('div', { 'data-gcls-under': s(base.id), style: { marginTop: 6, fontSize: 12, color: '#374151' }, children: kids });
+      return a ? e.jsxs('div', { children: [a, mine] }) : mine;
+    } catch (x) { return a; }
+  };
+  P.under.__leadsrc = true; return true;
+}
+
+/* ══ 6. the panel: the switch + the jobs waiting ══ */
+function pendingJobs(){ return projects().filter(function(j){ return j && !j.deleted && pending(j); }); }
+function openPanel(){
+  css(); var old = D.getElementById('gcls-panel'); if (old) old.remove();
+  var p = D.createElement('aside'); p.id = 'gcls-panel'; p.setAttribute('aria-label', 'Lead-source check');
+  function paint(){
+    var m = me(), L = pendingJobs(), c = CFG;
+    p.innerHTML = '<button type="button" class="gcls-x" data-a="close" aria-label="Close">✕</button><h2>🏷 Lead-source check</h2>' +
+      '<div class="gcls-sw"><b style="flex:1">Lead-source check is ' + (c.on ? 'ON' : 'OFF') + '</b>' +
+      (m.admin ? '<button type="button" class="gcls-b ' + (c.on ? '' : 'go') + '" data-a="toggle" style="margin:0">' + (c.on ? 'Turn off' : 'Turn on') + '</button>' : '<span class="gcls-mut">Only the Owner / Admin role can change it.</span>') + '</div>' +
+      '<div class="gcls-mut" style="margin-top:6px">' + (c.on ? 'Every new job’s lead source is only proposed and waits for the Owner / Admin on ✅ Approvals. Until then its commission, P&amp;L line and PM pay show “' + esc(PEND) + '” and are left out of payable totals and payroll.' : 'New jobs get the rule’s answer at once (logged). Jobs still waiting stay waiting.') + (c.since ? ' Checking jobs made since ' + esc(LC.ymd(c.since)) + '.' : '') + '</div>' +
+      '<h3>' + esc(PEND) + ' (' + L.length + ')</h3>' + (L.map(function(j){ var lc = j.leadSrcCheck || {}; return '<div class="gcls-row" data-id="' + esc(j.id) + '"><b>' + esc(j.name || j.id) + '</b>' + (j.pm ? ' <span class="gcls-mut">· PM ' + esc(j.pm) + '</span>' : '') +
+        '<div class="gcls-mut">' + esc(lc.label || 'being checked') + (lc.why ? ' — ' + esc(lc.why) : '') + '</div>' +
+        (m.admin && lc.state === 'pending' ? '<button type="button" class="gcls-b go" data-a="company">✅ GrayCo lead</button><button type="button" class="gcls-b own" data-a="self">👤 ' + esc(lc.owner || lc.creator || 'PM') + '’s own lead</button>' : '') + '<div data-say></div></div>'; }).join('') || '<div class="gcls-mut">None.</div>');
+  }
+  p.addEventListener('click', function(ev){
+    var b = ev.target && ev.target.closest && ev.target.closest('[data-a]'); if (!b) return;
+    var a = b.getAttribute('data-a');
+    if (a === 'close') { p.remove(); return; }
+    if (a === 'toggle') { b.disabled = true; post('lead-source', { action: 'cfg', on: !CFG.on }).then(function(r){ if (r && r.ok) setCfg(r.cfg); else { var e2 = D.createElement('div'); e2.className = 'gcls-msg'; e2.textContent = (r && r.error) || 'Not changed.'; b.parentNode.appendChild(e2); } paint(); }); return; }
+    var row = b.closest('[data-id]'), id = row && row.getAttribute('data-id'); if (!id) return;
+    var lc = (job(id) || {}).leadSrcCheck || {}, card = lc.cardId ? itemOf(lc.cardId) : null;
+    b.disabled = true;
+    decide(id, a, card).then(function(r){ var sy = row.querySelector('[data-say]'); if (!r.ok) { sy.className = 'gcls-msg'; sy.textContent = r.error; b.disabled = false; return; } ST.call(W, paint, 60); });
+  });
+  paint(); D.body.appendChild(p); return p;
+}
+W._gcAdmExtraWarnings = W._gcAdmExtraWarnings || [];
+W._gcAdmExtraWarnings.push(function(){
+  if (!me().admin) return [];
+  var n = pendingJobs().length; if (!n) return [];
+  return [{ id: 'leadsrc-pending', level: 'amber', key: 'leadsrc', title: PEND + ' (' + n + ')', text: 'New jobs whose lead source waits for you. Their commission, P&L line and PM pay are left out of payable totals until you answer.', fixes: [{ label: 'Open', run: openPanel }] }];
+});
+
+/* ══ 7. 📊 Lead scoreboard → "📋 Leads given to PMs" (owner 12/10: "i need to make sure we can keep track of all our leads to our pms") ══
+   Owner / Admin only (the scoreboard's own gate: the real admin sign-in, not "view as"). One row per lead handed to a PM (GCLeadCheck.handedRows):
+   date given, PM, GrayCo or PM's own (this check's rule), stage, days since the last touch (⚠ 3+ days on an open lead), value once signed;
+   filters by PM and date range; per-PM totals (given, contacted, appointment, signed, close %). The lead's source channel (plan room, …)
+   is shown here only because the section is admin-only (LEADHIDE). Worked out on this page from its own lists — nothing reaches the cloud. */
+var LG = { pm: '', from: '', to: '' };
+function lgAdmin(){ try { var G = W._gcLeadScore && W._gcLeadScore.gate ? W._gcLeadScore.gate() : null; return !!(G && G.admin) && me().admin; } catch (e) { return false; } }
+function lgDay(t){ return new Date(t - 6 * 3600e3).toISOString().slice(0, 10); }
+function lgData(){
+  var c = crm(), leads = arr(c.leads).length ? c.leads : arr(W._gcLeadsState);
+  if (!LG.to) LG.to = lgDay(Date.now()); if (!LG.from) LG.from = lgDay(Date.now() - 89 * 864e5);
+  return LC.handedRows({ leads: leads, projects: projects(), users: users(), now: Date.now(), from: LG.from, to: LG.to, pm: LG.pm, admin: lgAdmin(),
+    contractOf: typeof W._gcContractWithCOs === 'function' ? function(p){ return W._gcContractWithCOs(p.id); } : null });
+}
+function lgHtml(){
+  var R = lgData(), pms = users().filter(function(u){ return u && u.active !== false && LC.isPm(u) || (u && /estimat|sales/i.test(s(u.role)) && !LC.isAdminOwner(u)); }).map(function(u){ return s(u.name); });
+  R.totals.forEach(function(x){ if (pms.indexOf(x.pm) < 0) pms.push(x.pm); });
+  var pct = function(v){ return v == null ? '—' : v + '%'; }, dol = function(v){ return v == null ? '—' : '$' + Math.round(v).toLocaleString('en-US'); };
+  var STG = { lead: 'Lead', appointment: 'Appointment', 'estimate sent': 'Estimate sent', signed: 'Signed', lost: 'Lost' };
+  var h = '<h3>📋 Leads given to PMs <span class="lsc-mut">(Owner / Admin only)</span></h3>' +
+    '<div class="lsg-f" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:6px 0"><label>PM <select data-lsg-pm><option value="">All PMs</option>' + pms.map(function(n){ return '<option value="' + esc(n) + '"' + (n === LG.pm ? ' selected' : '') + '>' + esc(n) + '</option>'; }).join('') + '</select></label>' +
+    '<label>Given from <input type="date" data-lsg-from value="' + esc(LG.from) + '"></label><label>to <input type="date" data-lsg-to value="' + esc(LG.to) + '"></label></div>' +
+    '<div class="lsc-mut">GrayCo or PM’s own = the lead-source check (an Owner / Admin is never an own lead). Contacted = a call / text / e-mail / visit / appointment / estimate logged after it was given. Close % = signed ÷ (signed + lost). ⚠ = an open lead with no touch for ' + R.staleDays + '+ days.</div>' +
+    '<div class="lsc-scroll"><table class="lsc-t" data-lsg-totals><thead><tr><th style="text-align:left;padding:7px 8px">PM</th><th style="padding:7px 8px">Given</th><th style="padding:7px 8px">Contacted</th><th style="padding:7px 8px">Appointment</th><th style="padding:7px 8px">Signed</th><th style="padding:7px 8px">Close %</th><th style="padding:7px 8px">GrayCo / own</th><th style="padding:7px 8px">⚠ No touch ' + R.staleDays + '+ d</th><th style="padding:7px 8px">Signed value</th></tr></thead><tbody>' +
+    R.totals.concat(R.totals.length > 1 ? [R.all] : []).map(function(x){ return '<tr data-lsg-pmrow="' + esc(x.pm) + '"' + (x.pm === 'All PMs' ? ' class="lsc-tot"' : '') + '><td class="lsc-name">' + esc(x.pm) + '</td><td>' + x.given + '</td><td>' + x.contacted + '</td><td>' + x.appt + '</td><td>' + x.signed + '</td><td>' + pct(x.closePct) + '</td><td>' + x.grayco + ' / ' + x.own + (x.pending ? ' · ' + x.pending + ' ⏳' : '') + '</td><td>' + (x.stale ? '<span class="lsc-chip">⚠ ' + x.stale + '</span>' : '0') + '</td><td>' + dol(x.value) + '</td></tr>'; }).join('') +
+    (R.totals.length ? '' : '<tr><td class="lsc-name" colspan="9">No leads given to a PM in these dates.</td></tr>') + '</tbody></table></div>' +
+    '<div class="lsc-scroll" style="margin-top:8px"><table class="lsc-t" data-lsg-rows><thead><tr><th style="text-align:left;padding:7px 8px">Given</th><th style="text-align:left;padding:7px 8px">Lead</th><th style="text-align:left;padding:7px 8px">PM</th><th style="text-align:left;padding:7px 8px">GrayCo / own</th><th style="text-align:left;padding:7px 8px">Stage</th><th style="padding:7px 8px">Days since last touch</th><th style="padding:7px 8px">Value (signed)</th>' + (R.rows.some(function(r){ return 'source' in r; }) ? '<th style="text-align:left;padding:7px 8px">Source</th>' : '') + '</tr></thead><tbody>' +
+    R.rows.map(function(r){ return '<tr data-lsg-row="' + esc(r.id) + '"' + (r.stale ? ' class="lsc-nudge"' : '') + '><td class="lsc-name">' + esc(r.given) + '</td><td class="lsc-name">' + esc(r.name || r.id) + '</td><td class="lsc-name">' + esc(r.pm) + '</td><td class="lsc-name">' + esc(r.kindText) + '</td><td class="lsc-name">' + esc(STG[r.stage] || r.stage) + '</td><td>' + (r.stale ? '<span class="lsc-chip" data-lsg-stale>⚠ ' + r.days + ' d</span>' : r.days + ' d') + '</td><td>' + (r.value == null ? '—' : dol(r.value)) + '</td>' + ('source' in r ? '<td class="lsc-name">' + esc(r.source || '—') + '</td>' : '') + '</tr>'; }).join('') + '</tbody></table></div>';
+  return h;
+}
+function lgPaint(){ var b = D.querySelector('#gc-lsc-ov [data-lsg-box]'); if (b) b.innerHTML = lgHtml(); }
+function lgEnsure(){
+  try {
+    var ov = D.getElementById('gc-lsc-ov'); if (!ov || ov.querySelector('[data-lsg-box]')) return;
+    if (!lgAdmin()) return;
+    var box = ov.querySelector('.lsc-box') || ov, b = D.createElement('div'); b.setAttribute('data-lsg-box', '1'); b.style.marginTop = '12px'; b.style.borderTop = '2px solid #e2e8f0';
+    box.appendChild(b); lgPaint();
+    b.addEventListener('change', function(ev){ var x = ev.target; if (!x) return;
+      if (x.hasAttribute('data-lsg-pm')) LG.pm = s(x.value); else if (x.hasAttribute('data-lsg-from')) LG.from = s(x.value); else if (x.hasAttribute('data-lsg-to')) LG.to = s(x.value); else return;
+      if (LG.from && LG.to && LG.from > LG.to) { var z = LG.from; LG.from = LG.to; LG.to = z; } lgPaint(); });
+  } catch (e) {}
+}
+
+/* ── start ── */
+function start(){ wrapAll(); wrapTag(); wrapCreate(); wrapUnder(); }
+start();
+D.addEventListener('DOMContentLoaded', start); W.addEventListener('load', function(){ start(); ST.call(W, function(){ loadCfg().then(function(){ sweepNew(); ownerSweep(); }); }, 2500); });
+try { if (W.__GC_ON_CHANGE__) W.__GC_ON_CHANGE__(sweepSoon); } catch (e) {}
+D.addEventListener('visibilitychange', function(){ if (!D.hidden) sweepSoon(); });
+
+W._gcLeadChk = { cfg: function(){ return CFG; }, loadCfg: loadCfg, setCfg: setCfg, pending: pending, stampNew: stampNew, refine: refine, sweep: sweepNew, ownerSweep: ownerSweep, decide: decide, adjust: adjust, recheck: recheck,
+  localProposal: localProposal, pendingJobs: pendingJobs, handed: lgData, handedPaint: lgPaint, handedSet: function(o){ Object.assign(LG, o || {}); lgPaint(); return lgData(); }, open: openPanel, decorate: decorate, wrapAll: wrapAll, me: me, moneyAfter: moneyAfter };
+try { console.log('[GC] 🏷 Lead-source check (patch LEADSRC) — _gcLeadChk'); } catch (e) {}
+})();
 </script>

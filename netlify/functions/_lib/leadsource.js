@@ -131,6 +131,9 @@ function classify(job, ctx){
     const o = j.leadSourceOverride;
     return { source: o.source, pm: o.source === 'self' ? (s(o.pm) || pmOf(j)) : '', origin: 'override', reason: 'Set by ' + (s(o.by) || 'an admin') + (o.at ? ' ' + ymd(ms(o.at)) : '') + (o.note ? ': ' + s(o.note) : ''), evidence: null };
   }
+  /* patch LEADSRC-CHECK (owner 12/10): the Owner / Admin's answer on the lead-source check stands */
+  const lsc = j.leadSrcCheck;
+  if (lsc && lsc.state === 'confirmed' && lsc.decided && /^(company|self)$/.test(s(lsc.decided.source))) return { source: lsc.decided.source, pm: lsc.decided.source === 'self' ? s(lsc.decided.owner) : '', origin: 'override', decided: true, reason: (lsc.decided.source === 'self' ? 'Own lead' : 'GrayCo lead') + ' — lead-source check, ' + (s(lsc.decided.by) || 'an admin'), evidence: null };
   /* patch PMTRACK: an Admin / Owner's Confirm / Not theirs on an own lead stands */
   const cl = j.ownLeadClaim;
   if (cl && cl.state === 'confirmed' && s(cl.pm)) return { source: 'self', pm: s(cl.pm), origin: 'override', decided: true, reason: 'Own lead — confirmed by ' + (s(cl.decidedBy) || 'an admin'), evidence: null };
@@ -216,6 +219,7 @@ function reviewList(lists, rs, opts){
   arr(lists.projects).forEach(function(j){
     if (!j || !j.id || j.deleted === true || CLOSED.test(s(j.status))) return;
     if (j.leadSourceOverride || ov[j.id]) return;   /* an admin already set this one by hand */
+    if (j.leadSrcCheck) return;   /* patch LEADSRC-CHECK: the lead-source check card answers this job */
     const c = classify(j, { records: recs, roofscout: rs, admins: opts.admins });
     const st = storedOf(j);
     if (st === c.source || (!st && c.source === 'company')) return;   /* no source yet reads as GrayCo in the engine */
