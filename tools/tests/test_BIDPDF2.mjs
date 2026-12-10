@@ -395,6 +395,9 @@ else {
   let C = null;
   try {
     C = await HN.computer('EST', { build: ROOT });
+    let lastNav = Date.now(); C.page().on('framenavigated', f => { if (f === C.page().mainFrame()) lastNav = Date.now(); });
+    /* the CRM settled as the estimator: the sign-in reloads are over, the page's scripts are in, the signed-in person is known */
+    const settled = async (ms) => { const t0 = Date.now(); while (Date.now() - t0 < (ms || 90000)) { const ok = await C.ev(() => !!(window._gcBidHeld && window._gcBidAmt && window._gcBidRedraw && window._gcSys && window._gcSys.state && window._gcSys.state().role)).catch(() => false); if (ok && Date.now() - lastNav > 3000) return true; await HN.sleep(300); } return false; };
     await HN.signIn(C, EST, 30000);
     await HN.waitFor(C, () => { const a = window._gcCustApprovals && window._gcCustApprovals(); return a && (a.mine || []).some(x => x.kind === 'bid_review'); }, null, 90000);
     await t('CRM: the estimator\'s ✅ Approvals card — "✅ Include" / "✖ Don\'t include", reason box, nothing sent, waits for the estimator', async () => {
@@ -416,12 +419,27 @@ else {
     });
     await t('CRM: 📊 All bids — the held bids: "⏳ Needs estimator OK — not counted yet" with ✅ Include / ✖ Don\'t include, and "✖ Not included (archived)"', async () => {
       const held = await BH.heldBids('j_clinic');
-      const v = await C.ev(h => { const box = document.createElement('div'); box.id = 'bh-test'; box.style.cssText = 'position:fixed;top:60px;left:20px;z-index:2147483000;background:#fff;padding:12px;width:760px'; document.body.appendChild(box);
-        window._gcBidHeld.paint(box, h.concat([{ id: 'b_wait', company: 'Sample Tile Co', amount: 4300, trade: 'Drywall', at: new Date().toISOString(), files: [], review: { state: 'pending_review', to: 'Demo Estimator', toRole: 'estimator' } }]), 'j_clinic');
-        return { t: box.innerText, inc: !!box.querySelector('[data-bidheld="inc"][data-id="b_wait"]'), exc: !!box.querySelector('[data-bidheld="exc"][data-id="b_wait"]') }; }, held);
+      yes(await settled(), 'the CRM is settled as the estimator');   /* under load the sign-in reload can come late; a reload wipes this test's box */
+      await C.ev(h => { const box = document.createElement('div'); box.id = 'bh-test'; box.style.cssText = 'position:fixed;top:60px;left:20px;z-index:2147483000;background:#fff;padding:12px;width:760px'; document.body.appendChild(box);
+        window._gcBidHeld.paint(box, h.concat([{ id: 'b_wait', company: 'Sample Tile Co', amount: 4300, trade: 'Drywall', at: new Date().toISOString(), files: [], review: { state: 'pending_review', to: 'Demo Estimator', toRole: 'estimator' } }]), 'j_clinic'); }, held);
+      /* patch BIDREDRAW: drawn before the signed-in estimator's record is known, the box is drawn again (with the buttons) once it is */
+      await HN.waitFor(C, () => !!document.querySelector('#bh-test [data-bidheld="inc"][data-id="b_wait"]'), null, 60000);
+      const v = await C.ev(() => { const box = document.getElementById('bh-test'); return { t: box.innerText, inc: !!box.querySelector('[data-bidheld="inc"][data-id="b_wait"]'), exc: !!box.querySelector('[data-bidheld="exc"][data-id="b_wait"]') }; });
       yes(v.inc && v.exc && /Needs estimator OK — not counted yet \(1\)/.test(v.t) && /Not included \(archived\)/.test(v.t), JSON.stringify(v).slice(0, 400));
       if (SHOTS) { const el = await C.page().$('#bh-test'); await el.scrollIntoViewIfNeeded(); await el.screenshot({ path: path.join(SHOTS, 'bidpdf2_7_bidhub_held.png') }); }
       await C.ev(() => document.getElementById('bh-test').remove());
+    });
+    await t('CRM (BIDREDRAW): drawn while the signed-in person is not known yet → no buttons; once known → drawn again with ✅ Include / ✖ Don\'t include', async () => {
+      const held = await BH.heldBids('j_clinic');
+      const v = await C.ev(h => { const me = window._gcMeNow; window._gcMeNow = null;   /* the record not loaded yet (as just after the page opens) */
+        const box = document.createElement('div'); box.id = 'bh-race'; box.style.cssText = 'position:fixed;top:60px;left:20px;z-index:2147483000;background:#fff;padding:12px;width:760px'; document.body.appendChild(box);
+        window._gcBidHeld.paint(box, h.concat([{ id: 'b_race', company: 'Sample Race Co', amount: 5100, trade: 'Drywall', at: new Date().toISOString(), files: [], review: { state: 'pending_review', to: 'Demo Estimator', toRole: 'estimator' } }]), 'j_clinic');
+        const before = !!box.querySelector('[data-bidheld="inc"][data-id="b_race"]'); window.__raceMe = me; return { before, role: window._gcSys.state().role }; }, held);
+      yes(!v.before && !v.role, 'no buttons while nobody is known ' + JSON.stringify(v));
+      await C.ev(() => { window._gcMeNow = window.__raceMe; delete window.__raceMe; });   /* the record arrives */
+      const after = await HN.waitFor(C, () => !!document.querySelector('#bh-race [data-bidheld="inc"][data-id="b_race"]') && !!document.querySelector('#bh-race [data-bidheld="exc"][data-id="b_race"]'), null, 10000);
+      yes(after, 'drawn again with the buttons once the estimator is known');
+      await C.ev(() => document.getElementById('bh-race').remove());
     });
     await t('CRM (BIDPDF3): 📊 All bids — the PDF bid with no amount: "📎 See PDF" (one tap opens it), after the priced bid, not the low bid; 🏆 Award there', async () => {
       const BHC = []; HN.onFn('bid-hub', async ({ body, query }) => {
@@ -429,8 +447,14 @@ else {
         if (query && query.subbids) return { ok: true, jobId: query.subbids, bids: await BH.subBids(query.subbids), held: await BH.heldBids(query.subbids) };
         return { ok: true };
       });
+      await HN.waitFor(C, () => !!(window._gcSys && window._gcSys.state && window._gcSys.state().role), null, 60000);
+      await C.ev(() => { window.__raceMe = window._gcMeNow; window._gcMeNow = null; });   /* patch BIDREDRAW: opened while the signed-in person is not known yet */
       await C.ev(() => { [...document.querySelectorAll('body > div')].filter(ov => ov.style && ov.style.position === 'fixed' && /My Approvals/.test((ov.textContent || '').slice(0, 300))).forEach(ov => ov.remove()); window._gcBidEst.open('j_lev'); });   /* the ✅ Approvals window from the tests above is closed first */
       const ok = await HN.waitFor(C, () => !!document.querySelector('[data-bidamt-cell="b_lev_pdf"]'), null, 30000); yes(ok, 'the See PDF cell');
+      const pre = await C.ev(() => { const c = document.querySelector('[data-bidamt-cell="b_lev_pdf"]'); return { enter: !!c.querySelector('[data-bidamt-in]'), award: !!c.closest('tr').querySelector('[data-be="award"]') }; });
+      yes(!pre.enter && !pre.award, 'BIDREDRAW: no ✎ Enter amount / 🏆 Award while nobody is known ' + JSON.stringify(pre));
+      await C.ev(() => { window._gcMeNow = window.__raceMe; delete window.__raceMe; });   /* the record arrives → the window is drawn again */
+      yes(await HN.waitFor(C, () => { const c = document.querySelector('[data-bidamt-cell="b_lev_pdf"]'); return !!(c && c.querySelector('[data-bidamt-in]') && c.closest('tr').querySelector('[data-be="award"]')); }, null, 10000), 'BIDREDRAW: drawn again with ✎ Enter amount and 🏆 Award once the estimator is known');
       const v = await C.ev(() => { const rows = [...document.querySelectorAll('tr[data-be-bid]')]; const c = document.querySelector('[data-bidamt-cell="b_lev_pdf"]'); const tr = c.closest('tr');
         return { order: rows.map(r => r.getAttribute('data-be-bid')), see: c.querySelector('[data-bidamt="pdf"]').innerText, enter: !!c.querySelector('[data-bidamt-in]'), low: tr.classList.contains('low'), award: !!tr.querySelector('[data-be="award"]'), noLow: !!document.querySelector('tr[data-be-bid="portal:b_lev_none"] [data-be-low], tr[data-be-bid="subportal:b_lev_none"] [data-be-low]') }; });
       yes(/b_lev_none$/.test(v.order[0]) && /b_lev_pdf$/.test(v.order[1]) && /See PDF/.test(v.see) && v.enter && !v.low && v.award, JSON.stringify(v));
