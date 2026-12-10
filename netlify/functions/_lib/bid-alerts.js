@@ -83,8 +83,11 @@ function make(d){
       link: s(it.link) || (arr(it.plansLinks)[0] || {}).url || '', files: arr(it.files).length,
       /* patch WEB: a lead from the website form / instant roof price (no bid due date, no "due to") */
       website: isWebsite(it), partner: isPartner(it), lsa: /google\s*lsa|local\s*services/i.test([it.source, it.leadSource, it.leadExtra && it.leadExtra.leadSource].map(s).join(' ')) || s(it.leadExtra && it.leadExtra.lsaCheck) === 'pending', lsaCall: !!(it.lsaCall || (it.leadExtra && it.leadExtra.lsaCall)),   /* LSAOFFICE */ form: s(it.websiteForm || (it.leadExtra && it.leadExtra.websiteForm)), contact: it.contact && typeof it.contact === 'object' ? it.contact : null,
-      said: LM().collect(it), call: LM().contactOf(it) };   /* patch LEADMAILMSG */
+      said: LM().collect(it), call: LM().contactOf(it),   /* patch LEADMAILMSG */
+      said2: (() => { try { return require('./leadinfo.js').short(it, 170); } catch (e) { return ''; } })() };   /* LEADINFO: what they said, for the phone push */
   }
+  /* LEADINFO: one lead's push body = its title + what they said (≤ 240) */
+  function pb(list, body){ const x = list.length === 1 ? list[0] : null; return x && s(x.said2) ? (s(x.title).slice(0, 70) + '\n' + s(x.said2)).slice(0, 240) : s(body).slice(0, 180); }
   function isWebsite(l){ return !!(l && (s(l.origin) === 'website' || l.websiteLead || (l.leadExtra && l.leadExtra.websiteLead) || /^website\b/i.test(s(l.source)) || isPartner(l))); }
   /* patch API: a lead a partner posted with its GrayCo code (partner-api.js) — handled like a website lead */
   function isPartner(l){ return !!(l && (s(l.origin) === 'partner' || l.partnerLead || (l.leadExtra && l.leadExtra.partnerLead))); }
@@ -211,7 +214,7 @@ function make(d){
       + (list.some(x => !x.bidDue) ? ' <b>No bid due date was found' + (n === 1 ? '' : ' for some') + ' — add it on the lead so the 1-hour reminder can go out.</b>' : ''), list.map(rowHtml).join(''), FOOT, n === 1 ? LM().buttons(list[0].call) : '');
     const text = subject + '\n\n' + (n === 1 && !list[0].gc && !list[0].bidDue ? LM().boxText(list[0].said) + '\n' : '') + list.map(x => '- ' + x.title + ' (' + [x.type, x.source, [x.city, x.state].filter(Boolean).join(', ')].filter(Boolean).join(', ') + ') — ' + dueLine(x) + (x.assignee ? ' — assigned to ' + x.assignee : '') + (x.link ? '\n  ' + x.link : '')).join('\n') + '\n\nOpen Leads: ' + site() + '/#leads';
     const push = { title: (n === 1 ? 'New lead: ' + list[0].title : n + ' new leads: ' + list[0].title + ' + ' + (n - 1) + ' more').slice(0, 100),
-      body: list.slice(0, 3).map(x => x.title.slice(0, 60) + ' — ' + dueLine(x)).join('\n').slice(0, 180), tag: 'lead-new-' + list[0].id };
+      body: pb(list, list.slice(0, 3).map(x => x.title.slice(0, 60) + ' — ' + dueLine(x)).join('\n')), tag: 'lead-new-' + list[0].id };   /* LEADINFO */
     return { subject, html, text, push, leadKey: n === 1 ? list[0].key : '' };
   }
   function mailRemind(x, kind){
@@ -256,14 +259,14 @@ function make(d){
       const h = frame('GrayCo — missed call', (n === 1 ? 'Someone called GrayCo and nobody answered' : n + ' calls were not answered') + '. They got the automatic text ("Sorry we missed your call…"). It is a GrayCo lead on the Leads tab, <b>not assigned to anyone yet</b> — assign it to a PM and call them back.', list.map(rowHtml).join(''),
         'Sent to the lead-alert address list (Leads ⚙ settings) for every missed call that is not an existing customer.', n === 1 ? LM().buttons(list[0].call) : '');
       const t = subj + '\n\n' + (n === 1 ? LM().boxText(list[0].said) + '\n' : '') + list.map(x => { const c = x.contact || {}; return '- ' + x.title + (c.phone ? ' · ' + c.phone : '') + (x.detail ? '\n  ' + x.detail : ''); }).join('\n') + '\n\nAssign it to a PM: ' + site() + '/#leads';
-      return { area: 'area:Leads', leadKey: n === 1 ? list[0].key : '', replyTo: '', subject: subj, html: h, text: t, push: { title: subj.slice(0, 100), body: list.slice(0, 3).map(x => x.title.slice(0, 80)).join('\n').slice(0, 180), tag: 'lead-new-' + list[0].id } };
+      return { area: 'area:Leads', leadKey: n === 1 ? list[0].key : '', replyTo: '', subject: subj, html: h, text: t, push: { title: subj.slice(0, 100), body: pb(list, list.slice(0, 3).map(x => x.title.slice(0, 80)).join('\n')), tag: 'lead-new-' + list[0].id } };
     }
     if (list.every(x => x.lsa)) {   /* LSAOFFICE: a Google Local Services lead / call is not "a website form" */
       const call = list.every(x => x.lsaCall), subj = ((call ? '📞 Google LSA call: ' : '🔎 Google LSA lead: ') + (n === 1 ? list[0].title : n + ' leads')).slice(0, 250);
       const h = frame('GrayCo — Google LSA ' + (call ? 'call to the office' : 'lead'), (call ? 'Someone called the office (585) through Google Local Services. The owners (Owner 1 / Owner 2) already got it by text. <b>Office: fill in the lead</b> — in the CRM: Leads → <b>📞 Google calls</b> → <b>📝 Fill in the lead</b>: 👍 / 👎 / ❓, what they need, then <b>➡ Send to PM</b> (or send it to an admin to assign).' : 'A Google Local Services lead came in. Owner 1 and Owner 2 got it by text (they answer GOOD / BAD there). It is on the Leads tab.'), list.map(rowHtml).join(''),
         'Office copy of a Google LSA lead.', n === 1 ? LM().buttons(list[0].call) : '');
       const tx = subj + '\n\n' + (n === 1 ? LM().boxText(list[0].said) + '\n' : '') + list.map(x => { const c = x.contact || {}; return '- ' + x.title + (c.phone ? ' · ' + c.phone : ''); }).join('\n') + '\n\n' + site() + '/#leads';
-      return { area: 'area:Leads', leadKey: n === 1 ? list[0].key : '', replyTo: '', subject: subj, html: h, text: tx, push: { title: subj.slice(0, 100), body: list.slice(0, 3).map(x => x.title.slice(0, 80)).join('\n').slice(0, 180), tag: 'lead-new-' + list[0].id } };
+      return { area: 'area:Leads', leadKey: n === 1 ? list[0].key : '', replyTo: '', subject: subj, html: h, text: tx, push: { title: subj.slice(0, 100), body: pb(list, list.slice(0, 3).map(x => x.title.slice(0, 80)).join('\n')), tag: 'lead-new-' + list[0].id } };
     }
     const api = list.every(x => x.partner), from = api ? Array.from(new Set(list.map(x => x.source).filter(Boolean))).join(', ') : '';   /* patch API */
     const subject = (api ? (n === 1 ? '🔌 New lead from ' + from + ': ' + list[0].title : '🔌 ' + n + ' new leads from ' + from + ': ' + list.map(x => x.title).join(' · '))
@@ -271,7 +274,7 @@ function make(d){
     const html = frame('GrayCo — new ' + (api ? 'lead' : 'website lead') + (n === 1 ? '' : 's'), (api ? esc(from) + ' sent ' + (n === 1 ? 'a lead' : n + ' leads') + ' through the GrayCo partner API' : list.every(x => x.form === 'Text message') ? (n === 1 ? 'Someone texted the GrayCo number' : n + ' people texted the GrayCo number') : n === 1 ? 'Someone filled in a form on grayco-cs.com' : n + ' forms came in from grayco-cs.com') + '. It is a GrayCo lead on the Leads tab, <b>not assigned to anyone yet</b> — assign it to a PM.', list.map(rowHtml).join(''),
       'Sent to the lead-alert address list (Leads ⚙ settings) for every ' + (api ? 'lead a partner sends' : 'website lead') + '.', n === 1 ? LM().buttons(list[0].call) : '');
     const text = subject + '\n\n' + (n === 1 ? LM().boxText(list[0].said) + '\n' : '') + list.map(x => { const c = x.contact || {}; return '- ' + x.title + ' (' + [x.form || x.type, x.source].filter(Boolean).join(', ') + ')' + ((c.phone || c.email) ? '\n  ' + [c.name, c.phone, c.email].filter(Boolean).join(' · ') : '') + (x.detail ? '\n  ' + x.detail : ''); }).join('\n') + '\n\nNot assigned yet — assign it to a PM: ' + site() + '/#leads';
-    return { area: 'area:Leads', leadKey: n === 1 ? list[0].key : '', replyTo: n === 1 ? s((list[0].contact || {}).email) : '', subject, html, text, push: { title: subject.slice(0, 100), body: list.slice(0, 3).map(x => x.title.slice(0, 80)).join('\n').slice(0, 180), tag: 'lead-new-' + list[0].id } };
+    return { area: 'area:Leads', leadKey: n === 1 ? list[0].key : '', replyTo: n === 1 ? s((list[0].contact || {}).email) : '', subject, html, text, push: { title: subject.slice(0, 100), body: pb(list, list.slice(0, 3).map(x => x.title.slice(0, 80)).join('\n')), tag: 'lead-new-' + list[0].id } };
   }
   /* extra: the assigned estimator / PM; only: just these people (not the admins) */
   /* TEXTFIRST (owner 11/10: "I don't want a million notifications … one or the other, and text is the easiest for lead notifications and
@@ -758,7 +761,7 @@ function make(d){
   function mailAssigned(x){
     const subject = ('Assigned to you: ' + x.title + ' — ' + dueLine(x)).slice(0, 250);
     const html = frame('GrayCo — a lead assigned to you', 'This lead is assigned to you' + (x.assignedBy ? ' by ' + esc(x.assignedBy) : '') + '. ' + (x.bidDue ? 'The bid is due <b>' + esc(fmtDue(x.bidDue)) + '</b>' + (x.dueToCompany ? ' to <b>' + esc(x.dueToCompany) + '</b>' : '') + '.' : '<b>No bid due date yet — add it on the lead.</b>'), rowHtml(x), FOOT);
-    return { leadKey: x.key, subject, html, text: subject + '\n\n' + x.title + ' — ' + dueLine(x) + '\n' + site() + '/#leads', push: { title: subject.slice(0, 100), body: (x.title + ' — ' + dueLine(x)).slice(0, 180), tag: 'lead-asg-' + x.key } };
+    return { leadKey: x.key, subject, html, text: subject + '\n\n' + x.title + ' — ' + dueLine(x) + '\n' + site() + '/#leads', push: { title: subject.slice(0, 100), body: x.said2 ? pb([x], '') : (x.title + ' — ' + dueLine(x)).slice(0, 180), tag: 'lead-asg-' + x.key } };   /* LEADINFO */
   }
   async function notifyAssigned(lead, o){
     o = o || {};

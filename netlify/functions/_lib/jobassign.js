@@ -79,7 +79,7 @@ function fmtDue(d, t){
 function dueOf(due){ due = s(due); const m = /^(\d{4}-\d{2}-\d{2})(?:[T ](\d{1,2}:\d{2}))?/.exec(due); return m ? fmtDue(m[1], m[2]) : ''; }
 function noticeText(it, name){
   return '📌 @' + name + ' — you are the ' + ROLE[it.role] + ' on ' + (it.where ? it.where + ' ' : '') + '“' + clip(it.title || 'a job', 120) + '”'
-    + ' · ' + (it.due ? 'bid due ' + it.due : 'no bid due date yet') + (it.byName ? ' · assigned by ' + clip(it.byName, 40) : '') + '. Open: ' + it.link;
+    + ' · ' + (it.due ? 'bid due ' + it.due : 'no bid due date yet') + (it.byName ? ' · assigned by ' + clip(it.byName, 40) : '') + '. ' + (it.said ? 'They said: ' + it.said + ' ' : '') + 'Open: ' + it.link;   /* LEADINFO: a lead — what the customer said */
 }
 function textBody(it){
   const head = 'GrayCo: you are the ' + ROLE[it.role] + ' on ', tail = (it.due ? ' — bid due ' + it.due : '') + (it.byName ? ' (by ' + clip(it.byName.split(/\s+/)[0], 20) + ')' : '') + ' — open: ' + bare(it.link);
@@ -165,7 +165,7 @@ async function leadNotice(lead, assigneeEmail, o){
   const est = !!s(lead.estimator) && (low(lead.estimatorEmail) === low(assigneeEmail) || !s(lead.pm) || o.est === true);
   const link = site() + '/#leads&lead=' + encodeURIComponent(/^LI-/.test(id) ? 'LEADIN-' + id.slice(3) : id);
   return announce([{ key: 'lead:' + id, role: est ? 'est' : 'pm', email: low(assigneeEmail), title: s(lead.name || lead.title), where: 'the lead', due: dueOf(lead.bidDue || lead.bidDueDate),
-    link, pid: id, by: low(o.by), byName: s(o.byName || lead.assignedBy), noText: true }]);
+    link, pid: id, by: low(o.by), byName: s(o.byName || lead.assignedBy), noText: true, said: (() => { try { return require('./leadinfo.js').short(lead, 240); } catch (e) { return ''; } })() }]);   /* LEADINFO */
 }
 
 /* ── CRM jobs (gc_kv "projects"): the 10-minute alerts run compares each job's PM / estimator with what it saw last time ──
