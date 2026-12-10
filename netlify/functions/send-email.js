@@ -257,6 +257,35 @@ async function sendPersonal(body, who, key, headers){
    e-mail names another GC on the list, or says "multiple contractors" / "other bidders". Logged (gc_email_log). */
 function bidFromAddr(){ return String(process.env.BID_SEND_FROM || 'bids@grayco-cs.com').trim().toLowerCase(); }
 const BID_MULTI = /\bmultiple\s+(?:general\s+)?(?:contractors|gcs|bidders)\b|\bother\s+(?:bidders|general\s+contractors|contractors|gcs)\b|\ball\s+(?:bidders|gcs)\b|\bseveral\s+(?:contractors|gcs|bidders)\b/i;
+/* patch GCNOTEXT (owner 12/10: "we dont text gcs our portal we can email the company email on file with our bid and thats it"):
+   the ONE way a GC / commercial customer gets their portal link — one line in our bid e-mail, and only when the bid goes to the
+   COMPANY e-mail on file (the job's customer record's own e-mail; never a contact / personal address found elsewhere). The job
+   is body.pid itself, or the job made from that lead. No job, no customer record, another address → no link (the bid still goes).
+   A link the browser sent (body.portalUrl) is never used on a bid. → { html: the line, pid } or null */
+async function bidPortalLine(body, to){
+  try {
+    const ref = String(body && body.pid || '').trim(); if (!ref || !Array.isArray(to) || to.length !== 1) return null;
+    const C = portalCore(), data = await C.crmData(true) || {};
+    const list = function(k){ return Array.isArray(data[k]) ? data[k].filter(function(x){ return x && typeof x === 'object'; }) : []; };
+    const low = function(v){ return String(v == null ? '' : v).trim().toLowerCase(); };
+    let p = C.findProject(data, ref);
+    if (!p) {
+      const lead = list('leads').find(function(l){ return String(l.id) === ref; }) || null;
+      const cand = list('projects').find(function(x){ return String(x.leadId || '') === ref || String(x.fromLeadId || '') === ref || (lead && (String(x.id) === String(lead.projectId || '') || String(x.id) === String(lead.convertedTo || ''))); });
+      p = cand ? C.findProject(data, cand.id) : null;
+    }
+    if (!p || p.deleted || p.importedHistory === true || p.historyOnly === true || p.noSend === true) return null;
+    const custs = list('customers').filter(function(c){ return !c.deleted; });
+    const cust = (String(p.customerId || '') && custs.find(function(c){ return String(c.id) === String(p.customerId); }))
+      || custs.find(function(c){ const n = low(c.company || c.name); return !!n && n === low(p.client) && (!low(body.gc) || n === low(body.gc)); }) || null;
+    const onFile = cust ? low(cust.email) : '';
+    if (!onFile || !EMAIL_RE.test(onFile) || onFile !== low(to[0])) return null;
+    const token = await C.createFor(String(p.id), 'bid e-mail (company e-mail on file)');
+    if (!/^[A-Za-z0-9_-]{8,}$/.test(String(token || ''))) return null;
+    const link = 'https://portal.grayco-cs.com/#t=' + token;   /* the portal's own address, never a crm. one (as _lib/welcome.js) */
+    return { pid: String(p.id), html: '<p>Your GrayCo project portal: <a href="' + link + '">' + link + '</a></p>' };
+  } catch (e) { return null; }
+}
 async function sendBid(body, who, key, headers){
   const me = String(who.email || '').toLowerCase(), bidsAt = bidFromAddr();
   if (!/@grayco-cs\.com$/.test(me)) return { statusCode: 403, headers, body: JSON.stringify({ error: 'Your sign-in (' + me + ') is not a @grayco-cs.com address.' }) };
@@ -277,7 +306,8 @@ async function sendBid(body, who, key, headers){
   /* our own Message-ID (lead + GC in it): the GC's reply names it in In-Reply-To, so bid-inbox.js files it on that GC's row */
   const tok = function(v){ return String(v || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 60) || 'x'; };
   const messageId = '<bid.' + tok(body.pid) + '.' + tok(body.gcId).slice(0, 20) + '.' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8) + '@grayco-cs.com>';
-  const payload = { from: name.replace(/[,;]/g, ' ').trim() + ' <' + bidsAt + '>', reply_to: bidsAt, to: to, subject: subject, html: await shellOut(html, who, body), headers: { 'X-GrayCo-CRM': 'bid-send', 'Message-ID': messageId } };
+  const pl = await bidPortalLine(body, to);   /* patch GCNOTEXT: the portal link, only to the company e-mail on file */
+  const payload = { from: name.replace(/[,;]/g, ' ').trim() + ' <' + bidsAt + '>', reply_to: bidsAt, to: to, subject: subject, html: await shellOut(html + (pl ? pl.html : ''), who, Object.assign({}, body, { portalUrl: '' })), headers: { 'X-GrayCo-CRM': 'bid-send', 'Message-ID': messageId } };
   if (me !== bidsAt) payload.bcc = [me];
   if (att.files.length) payload.attachments = att.files;
   let data = {}, resp, ownId = true;
@@ -294,7 +324,7 @@ async function sendBid(body, who, key, headers){
   if (!resp.ok) return { statusCode: resp.status, headers, body: JSON.stringify({ error: (data && data.message) || 'Send failed' }) };
   const entry = { id: 'em_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7), at: new Date().toISOString(), kind: 'bid',
     by: name, from: bidsAt, sender: me, to: to, cc: [], subject: subject, text: html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 300),
-    pid: String(body.pid || '').slice(0, 80), customer: String(body.gc || '').slice(0, 120), about: 'bid', messageId: ownId ? messageId : '',
+    pid: String(body.pid || '').slice(0, 80), customer: String(body.gc || '').slice(0, 120), about: 'bid', messageId: ownId ? messageId : '', portalLink: pl ? true : undefined,
     attachments: att.files.map(function(f){ return f.filename; }), resendId: data && data.id || '' };
   let logged = false; try { logged = await logSent(entry); } catch (e) {}
   await noteEstAttachments(body, { to: to.join(', '), by: name, byEmail: me, via: 'bid', emailId: entry.id, pid: body.pid });   /* patch ESTPDF */
@@ -554,4 +584,5 @@ exports.handler = async function (event) {
     return CP.gate(event, _handler, { auth: gcStaffAuth, headers: function(ev){ return gcCors(ev, 'POST, OPTIONS'); },
       collect: function(b){ return { emails: [].concat(b.to || [], b.cc || [], b.bcc || []) }; } });
   }; }
-exports._jobshare = { sendJobShare: sendJobShare };   /* patch FIELDSIMPLE (tests) */
+exports._jobshare = { sendJobShare: sendJobShare };
+exports._bid = { sendBid: sendBid, bidPortalLine: bidPortalLine };   /* patch GCNOTEXT (tests) */   /* patch FIELDSIMPLE (tests) */

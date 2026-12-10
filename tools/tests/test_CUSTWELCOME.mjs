@@ -169,14 +169,15 @@ const SAYS = { homeowner: /sign your estimate and change orders, and pay invoice
   addAppt('S-g', { pid: 'P-g', date: '2027-01-07', time: '09:00', address: '4 Granite Way', assignee: 'Pat Miller', assigneeEmail: EM.pat });
   addCust('C-u', 'Uma Unknown', '9015558105', 'uma@example.com', ''); addJob('P-u', 'Uma Porch', 'C-u', 'estimating', { pm: 'Pat Miller' });
   r = await run();
-  const who = [['9015558101', 'hanna@example.com', 'homeowner'], ['9015558102', 'ira@example.com', 'insurance'], ['9015558103', 'office@parkline.example', 'pm'], ['9015558104', 'pm@granitegc.example', 'gc'], ['9015558105', 'uma@example.com', '']];
-  ok(SMS.length === 5 && MAIL.length === 5 && who.every(([p, e]) => smsTo(p).length === 1 && mailTo(e).length === 1), '5 new customers → exactly one text + one e-mail each, to their own number / address, nobody else', { to: SMS.map(x => x.To), mail: MAIL.map(x => x.to) });
+  /* patch GCNOTEXT (owner 12/10): a GC / commercial customer is never texted and gets no separate welcome e-mail (the link goes with our bid) */
+  const who = [['9015558101', 'hanna@example.com', 'homeowner'], ['9015558102', 'ira@example.com', 'insurance'], ['9015558103', 'office@parkline.example', 'pm'], ['9015558105', 'uma@example.com', '']];
+  ok(SMS.length === 4 && MAIL.length === 4 && who.every(([p, e]) => smsTo(p).length === 1 && mailTo(e).length === 1), '4 new customers → exactly one text + one e-mail each, to their own number / address, nobody else', { to: SMS.map(x => x.To), mail: MAIL.map(x => x.to) });
   const miss = who.filter(([p, e, k]) => !(SAYS[k].test(smsTo(p)[0].Body) && String(mailTo(e)[0].text).startsWith(smsTo(p)[0].Body)));
   ok(!miss.length, 'each one worded for its kind (the e-mail\'s plain text starts with the text)', miss.map(([p, e, k]) => [k, smsTo(p)[0].Body, mailTo(e)[0].text]));
-  ok(/^Welcome to GrayCo! Your appointment: Thu 1\/7 at 9:00 AM at 4 Granite Way/.test(smsTo('9015558104')[0].Body), 'the GC\'s welcome carries its appointment (one message, as before)', smsTo('9015558104')[0].Body);
+  ok(!smsTo('9015558104').length && !mailTo('pm@granitegc.example').length && ((store().cust || {})['C-g'] || {}).welcome.status === 'skipped', 'the new GC (with an appointment): no text, no separate e-mail — held (GCNOTEXT)', ((store().cust || {})['C-g'] || {}).welcome);
   ok(MAIL.every(m => m.from === 'GrayCo Construction Services <portal@grayco-cs.com>' && m.reply_to === EM.pat), 'same sender, replies to the PM');
   T += 10 * 60e3; r = await run();
-  ok(SMS.length === 5 && MAIL.length === 5, 'the next run: nothing again');
+  ok(SMS.length === 4 && MAIL.length === 4, 'the next run: nothing again');
 
   console.log('4. repeat customers: unchanged rule');
   SMS.length = 0; MAIL.length = 0; T += 3600e3;
@@ -198,11 +199,11 @@ const SAYS = { homeowner: /sign your estimate and change orders, and pay invoice
   addCust('C-w', 'Westgate Builders', '9015558301', 'pm@westgate.example', 'General Contractor'); addJob('P-w', 'Westgate Clinic', 'C-w', 'estimating', { pm: 'Pat Miller' });
   r = await run(); ok(!SMS.length && !MAIL.length, 'Saturday: the GC welcome waits');
   T = CT('2027-01-11 08:05'); r = await run();
-  ok(smsTo('9015558301').length === 1 && SAYS.gc.test(smsTo('9015558301')[0].Body) && mailTo('pm@westgate.example').length === 1, 'Monday 8:05: it goes, worded for a GC');
+  ok(!smsTo('9015558301').length && !mailTo('pm@westgate.example').length, 'Monday 8:05: a GC still gets no text and no separate e-mail (GCNOTEXT)', { n: SMS.length, m: MAIL.length });
 
   console.log('6. no crm. link anywhere');
   const all = ALLS.map(x => x.Body).join('\n') + ALLM.map(x => x.html + x.text).join('\n');
-  ok(ALLS.length >= 9 && !/crm\.grayco-cs\.com/.test(all), 'no crm.grayco-cs.com in any of the ' + ALLS.length + ' texts / ' + ALLM.length + ' e-mails');
+  ok(ALLS.length >= 6 && !/crm\.grayco-cs\.com/.test(all), 'no crm.grayco-cs.com in any of the ' + ALLS.length + ' texts / ' + ALLM.length + ' e-mails');
   console.log('\n' + pass + ' passed, ' + fail + ' failed');
   process.exit(fail ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });

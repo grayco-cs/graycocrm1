@@ -187,7 +187,9 @@ const run = async () => { save(); P.reset(); return W.tick({}); };
   addCust('C-pmg', 'Parkside Property Management', '9015557902', 'pm@parkside.example', 'property_manager'); addJob('P-pmg1', 'Parkside Unit 4', 'C-pmg', 'estimating', { pm: 'Pat Miller' });
   addCust('C-ins', 'Ivy Insured', '9015557903', 'ivy@example.com', 'insurance'); addJob('P-ins1', 'Ivy Water Loss', 'C-ins', 'estimating', { pm: 'Pat Miller' });
   r = await run();
-  ok(smsTo('9015557901').length === 1 && /Welcome to GrayCo/.test(smsTo('9015557901')[0].Body), 'a NEW GC gets the welcome', smsTo('9015557901'));
+  /* patch GCNOTEXT (owner 12/10): a GC / commercial customer is never texted, and gets no separate welcome e-mail (the link goes with our bid) */
+  ok(!smsTo('9015557901').length && !mailTo('gc@granite.example').length, 'a NEW GC: no welcome text and no welcome e-mail (GCNOTEXT)', { n: smsTo('9015557901').length, m: mailTo('gc@granite.example').length });
+  { const g = ((store().cust || {})['C-gc'] || {}).welcome || {}; ok(g.status === 'skipped', 'the GC welcome is held (not sent), with the reason logged', g); }
   ok(smsTo('9015557902').length === 1 && smsTo('9015557903').length === 1, 'a new property manager and a new insurance customer get the welcome too');
   SMS.length = 0; T += 3600e3;
   addJob('P-gc2', 'Granite Warehouse', 'C-gc', 'estimating'); addJob('P-pmg2', 'Parkside Unit 9', 'C-pmg', 'estimating'); addJob('P-ins2', 'Ivy Roof Claim', 'C-ins', 'estimating');
@@ -205,7 +207,7 @@ const run = async () => { save(); P.reset(); return W.tick({}); };
   let st9 = await W.status({ custId: 'C-unk' });
   ok(st9.hint && st9.hint.why === 'set customer type' && st9.hint.pid === 'P-unk1', 'staff see the hint "set customer type" (with a Send button on the page)', st9.hint);
   r = await W.manual({ op: 'send', custId: 'C-gc', pid: 'P-gc2', kind: 'newproj' }, { name: 'Olive Office', email: EM.off, office: true, role: 'office' });
-  ok(r.ok && smsTo('9015557901').length === 1 && /Granite Warehouse/.test(smsTo('9015557901')[0].Body), 'a manual send to a GC works', r);
+  ok(!r.ok && !smsTo('9015557901').length && /GC \/ commercial/.test(r.why || r.error), 'a manual "new project" text to a GC → not sent (GCNOTEXT: never a text to a GC)', r);
 
   console.log('10. triggers: a new lead → nothing; estimating with no appointment → welcome; a signed job with no welcome → welcome');
   SMS.length = 0; MAIL.length = 0; T = CT('2027-01-13 10:00');
