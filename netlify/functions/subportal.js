@@ -1316,6 +1316,7 @@ async function saveCollection(who, key, upsert, del, ctx){
         if (mine.spBannerOffAt !== undefined) mine.spBannerOffAt = s(mine.spBannerOffAt).slice(0, 30) || (p.spBannerOffAt || undefined);
         await spArchive(me, c.archived, who.email);
         const nx = stApply(Object.assign({}, p, mine, c.patch, { updatedAt: now }), p, who.email);   /* patch SUBTRADES: areas / services cleaned, the old typed trades archived */
+        { const V = await tlVocab(); if (TRC().licNeed(sa(nx.trades), V).length) { const sd = await getRow('subdocs', me); TL().profileAdd(nx, p, arr(sd && sd.data && sd.data.items), p.lang, V); } }   /* patch TRADELIC: adding Electrical / HVAC / new-construction Plumbing needs the license on file */
         if (stMustFinish(p) && !stMissing(nx).length) { nx.finishedAt = now; }
         rows.push(rowFor('users', nx));
         ctx.stQueue = nx;
@@ -1485,6 +1486,7 @@ async function saveKeyed(who, key, value, ctx){
     if (!who.isAdmin) { needSub(who, false); if (parts[1] !== who.profile.id) throw Fail(403, 'Not your documents.'); }
     const old = await getRow('subdocs', parts[1]);
     value = arr(value).filter(function(d){ return d && !d.fromCrm; });   /* patch PAPERS1: what the CRM has on file is shown, never saved back here */
+    value.forEach(function(d){ TL().cleanPaper(d); });   /* patch TRADELIC: a license's trades / number cleaned */
     if (!who.isAdmin) checkRefs({ items: arr(value) }, old && old.data, who.profile.id);
     { const CR = require('./_lib/coiread.js'), had0 = {}; arr(old && old.data && old.data.items).forEach(function(d){ if (d && d.id) had0[s(d.id)] = d; });   /* patch COIREAD: a paper's read kept with its seal checked here ("read automatically" vs "typed by sub"); an old paper keeps what it had */
       value.forEach(function(d){ if (!d || typeof d !== 'object') return; const o = had0[s(d.id)]; if (o && o.docRead) { d.docRead = o.docRead; if (o.expFrom) d.expFrom = o.expFrom; if (s(d.expirationDate).slice(0, 10) !== s(o.expirationDate).slice(0, 10)) { d.docRead = Object.assign({}, o.docRead, { typed: arr(o.docRead.typed).concat(['exp']) }); d.expFrom = d.expirationDate ? 'typed' : ''; } return; } if (!o && (d.docRead || d.expUnknown || d.atSignup)) CR.stamp(d); if (d.expUnknown === true && d.expirationDate) delete d.expUnknown; }); }
@@ -1551,6 +1553,7 @@ async function register(body){
       e.extra = { code: 'profile_required', missing: miss }; throw e; } }
   const spC = SP().cleanProfile({ description: p.description, prices: p.prices, deliveryFee: p.deliveryFee, minOrder: p.minOrder }, {}, { now: spNow, needDesc: true, by: email });
   if (spC.errors.length) throw Fail(400, spC.errors.join(' '));
+  const tlLics = await TL().signup(p, tlDeps(), await tlVocab());   /* patch TRADELIC: Electrical / HVAC / new-construction Plumbing → the license (number + file, not expired) or no account */
   if (await staffByEmail(email)) throw Fail(409, 'That is a GrayCo staff e-mail. Sign in with your CRM password instead.');
   /* patch PORTALTEAM: a business e-mail on an approved company's domain joins that company at once (its access, its jobs); a free-mail
      sign-up naming an approved company asks to join it (the office decides in 🔐 Sub portal accounts) and keeps its own sign-up meanwhile */
@@ -1630,6 +1633,7 @@ async function register(body){
   if (svProven) { profile.emailVerifiedAt = profile.createdAt; profile.emailVerifiedVia = 'invite-link'; }
   try { await upsertRows([rowFor('users', profile)], email); }
   catch (e) { if (profile.authUserId) await deleteAuthUser(profile.authUserId); throw e; }
+  if (tlLics.length) { try { await TL().saveSignup(profile, tlLics, tlDeps()); } catch (e) { console.warn('[subportal] license papers', e.message); } }   /* patch TRADELIC: the license(s) → My Documents */
   await PSUBS().mark('signup');   /* patch PORTALSUBS: a new sign-up → the CRM's Subs list within seconds */
   await TRV().queueFrom(profile);   /* patch SUBTRADES: a typed trade / area nobody knows → ✅ Approvals (the office) */
   if (svTok) { const sent = await svMail(profile, svTok); await svText(profile, svCode); return { ok: true, approved: false, verify: true, sent: !!sent, message: SV_MSG }; }   /* SIGNUPVERIFY · LATECODE: + the code by GrayCo text */
@@ -1799,6 +1803,10 @@ function tradeSpell(x){ let v = String(x == null ? '' : x); TRADE_TYPOS.forEach(
    (every typed trade became a button) is replaced by that. */
 function TRC(){ return require('./_lib/trades.js'); }
 function TRV(){ return require('./_lib/tradereview.js'); }
+/* patch TRADELIC: Electrical / HVAC / new-construction Plumbing need the license on file (_lib/tradelic.js; the rule in /trades-core.js) */
+function TL(){ return require('./_lib/tradelic.js'); }
+function tlDeps(){ return { sbUrl: sbUrl, H: H, anonKey: anonKey, BUCKET: BUCKET, MAX_FILE: MAX_FILE, safeName: safeName, getRow: getRow, upsertRows: upsertRows }; }
+async function tlVocab(){ try { return await TRV().vocab(); } catch (e) { return {}; } }
 async function tradeList(kind){
   const V = await TRV().vocab().catch(function(){ return {}; });
   /* the vocab without who decided (the page only needs the words) */
@@ -3188,6 +3196,21 @@ async function inviteSend(who, body){
     const bl = await ivBlockedMap(); const keep2 = emails.filter(function(e){ return !bl(e); }); skippedBlocked = emails.length - keep2.length; emails.length = 0; keep2.forEach(function(e){ emails.push(e); });
     if (!emails.length) return { ok: true, invites: [], mailed: 0, skippedDnu: skippedDnu, skippedBlocked: skippedBlocked, mailOff: false };
   }
+  /* patch TRADELIC: a sub with Electrical / HVAC / new-construction Plumbing and no license on file — a bulk / saved-group invite skips them
+     for this job's licensed trades; one picked by hand is invited with a warning (nothing is sent to anyone about it) */
+  let licSkipped = [], licWarn = [];
+  try {
+    const want = jobTrades(jr.data), HB = require('./bid-hub.js')._test, pool = await HB.subsList(jobId), by = {};
+    pool.forEach(function(x){ if (x && x.email && !by[x.email]) by[x.email] = x; });
+    const hit = function(x, list){ return !want.length || IV().tradeHit(list, want); };
+    const keep = [];
+    emails.forEach(function(e){ const x = by[e]; const need = x ? (Array.isArray(x.licNeeded) ? x.licNeeded : []) : [];
+      if (!need.length || !hit(x, need.map(function(id){ return TRC().label(id, 'en'); }))) { keep.push(e); return; }
+      const row = { email: e, company: s(x.company), trades: s(x.licNeededText) };
+      if (body.skipDnu && want.length && !IV().tradeHit(HB.licFree(x).trades, want)) licSkipped.push(row); else { licWarn.push(row); keep.push(e); } });
+    emails.length = 0; keep.forEach(function(e){ emails.push(e); });
+    if (!emails.length) return { ok: true, invites: [], mailed: 0, skippedDnu: skippedDnu, skippedBlocked: skippedBlocked, mailOff: false, licSkipped: licSkipped, licSkippedMsg: '⚠ Not invited — no license on file: ' + licSkipped.map(function(x){ return (x.company || x.email) + ' (' + x.trades + ')'; }).join('; ') };
+  } catch (e) { console.warn('[subportal] license check', e.message); }
   const asSup = s(body.as) === 'supplier';
   const coName = emails.length === 1 ? s(body.company).slice(0, 120) : '';   /* patch INVCO: the company name typed / picked on Invite subs */
   const BM = require('./_lib/bidmail.js'), sw = await BM.cfg();
@@ -3210,7 +3233,9 @@ async function inviteSend(who, body){
     await upsertRows([rowFor('jobs', Object.assign({}, jr.data, { draft: false, visibility: 'private', status: isDraft(jr.data) ? 'open' : jr.data.status, openedPrivateAt: jr.data.openedPrivateAt || at, openedBy: who.email, autoPrivate: false, personOpenedAt: jr.data.personOpenedAt || at, personOpenedBy: who.email, updatedAt: at }))], who.email);
   }
   await upsertRows(rows, who.email);
-  return { ok: true, invites: out, mailed: mailed, queued: queued, sendsAt: sendsAt, mailOff: !sw.invite, skippedDnu: skippedDnu, skippedBlocked: skippedBlocked, subBlocked: subBlocked.map(function(x){ return x.email; }), subBlockedMsg: SBK().sayStaff(subBlocked) || undefined };
+  return { ok: true, invites: out, mailed: mailed, queued: queued, sendsAt: sendsAt, mailOff: !sw.invite, skippedDnu: skippedDnu, skippedBlocked: skippedBlocked, subBlocked: subBlocked.map(function(x){ return x.email; }), subBlockedMsg: SBK().sayStaff(subBlocked) || undefined,
+    licSkipped: licSkipped.length ? licSkipped : undefined, licSkippedMsg: licSkipped.length ? '⚠ Not invited — no license on file: ' + licSkipped.map(function(x){ return (x.company || x.email) + ' (' + x.trades + ')'; }).join('; ') : undefined,
+    licWarn: licWarn.length ? licWarn : undefined, licWarnMsg: licWarn.length ? require('./bid-hub.js')._test.licWarnText(licWarn) : undefined };   /* patch TRADELIC */
 }
 /* ═══ patch BIDINVITE2 (owner 12/4: a town permit office, two dumpster-rental companies and a drywall sub were invited to an HVAC / plumbing
    job — "none of these should be here"):
@@ -4045,6 +4070,10 @@ exports.handler = async function (event) {
       if (limited('docread|' + ipOf(event), 30)) return J(429, { error: 'Too many tries. Wait a few minutes and try again.' });
       return J(200, await require('./_lib/coiread.js').readUpload(body));
     }
+    if (action === 'signup-lic-upload') {   /* patch TRADELIC: the sign-up's license file goes up before the account exists (pre/lic/…, a ticket for register) */
+      if (limited('licup|' + ipOf(event), 20)) return J(429, { error: 'Too many tries. Wait a few minutes and try again.' });
+      return J(200, await TL().preUpload(body, tlDeps()));
+    }
     if (action === 'signup-upload' || action === 'signup-papers') {   /* patch SIGNUPPAPERS */
       if (limited(ipOf(event), 60)) return J(429, { error: 'Too many tries. Wait a few minutes and try again.' });
       return J(200, action === 'signup-upload' ? await signupUpload(body) : await signupPapers(body));
@@ -4228,7 +4257,15 @@ exports.handler = async function (event) {
       if (!who.isAdmin) return J(403, { error: 'GrayCo staff only.' });
       if (body.contacts) return J(200, await invitePickDir(who, body));   /* patch INVITEPICK: + each sub's contacts, for one job's ✉ Invite subs */
       const raw0 = {}; crmSubList(await crmData()).forEach(function(r){ if (s(r.id)) raw0[s(r.id)] = r; });   /* patch BIDINVITE2: noInvite — the invite pickers leave them out */
-      return J(200, { subs: (await crmSubs()).filter(function(c){ return !c.pending || body.withPending === true; }).map(function(c){ const why = IV().blocked(Object.assign({}, raw0[c.id] || {}, { email: c.email, name: c.name, company: c.company, trade: c.trade })); return why ? Object.assign({}, c, { noInvite: why }) : c; }) });
+      /* patch TRADELIC: "⚠ License needed" — Electrical / HVAC / new-construction Plumbing with no license file (the CRM record's, the bid-site account's papers) */
+      const tlV = await tlVocab(), tlU = {}, tlD = {};
+      try { (await listRows([eq('collection', 'users')])).forEach(function(r){ const d = r.data || {}; if (d.role === 'sub' && okEmail(low(d.email))) tlU[low(d.email)] = d; });
+        (await listRows([eq('collection', 'subdocs')])).forEach(function(r){ tlD[s(r.id)] = r.data && Array.isArray(r.data.items) ? r.data.items : []; }); } catch (e) {}
+      const tlOf = function(c){ try { const r = raw0[c.id] || {}, u = tlU[c.email] || null;
+        const tr = TRC().split(sa(r.trades).concat([c.trade]).concat(u ? sa(u.trades) : []));
+        const miss = TRC().licMissing(tr, { files: arr(r.files), license: r.license, licenseNumbers: r.licenseNumbers, licenseExp: r.licenseExp, papersCrm: arr(u && u.papersCrm), items: u ? tlD[s(u.id)] || [] : [] }, undefined, tlV);
+        return miss.length ? { licNeeded: miss, licNeededText: TRC().licLabel(miss, 'en', tlV) } : null; } catch (e) { return null; } };
+      return J(200, { subs: (await crmSubs()).filter(function(c){ return !c.pending || body.withPending === true; }).map(function(c){ const why = IV().blocked(Object.assign({}, raw0[c.id] || {}, { email: c.email, name: c.name, company: c.company, trade: c.trade })); const lic = tlOf(c); const o = lic ? Object.assign({}, c, lic) : c; return why ? Object.assign({}, o, { noInvite: why }) : o; }) });
     }
     if (action === 'ai-plans') {
       if (!who.isAdmin) return J(403, { error: 'GrayCo staff only.' });

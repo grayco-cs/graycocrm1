@@ -20,6 +20,7 @@ import { BnStaff, BnBadge, BnSubBanner, BnBell } from './BidNotes.jsx';   // pat
 import { CrmMatches, CrmExtras, applyFill, staffIdOf } from './BsFill.jsx';
 import { SignupFix, sfShows } from './SignupFix.jsx';   // patch DENYREASON: what to fix after a denied sign-up + Send it back   // patch BSFILL: the new-job form fills from the CRM, never a second job
 import { setCurLang, curLang, dloc, fmtDate, fmtDateTime, Tx, txOf, tradeName, tradeDict, projectTypeName, useTxStore, useStaticLang, statusName } from './i18n.jsx';   // patch BIDES: Spanish dates, lists and GrayCo's typed words
+import { LicBox, licErr, licUpload, LicDocFields, licProfileErr } from './TradeLic.jsx';   // patch TRADELIC: Electrical / HVAC / new-construction Plumbing need the license (number + file)
 import { TradeChips as StTradeChips, AreaPicker, areaHas, areaOut, areaFrom, tradesPickedFrom, tradesOut, FinishProfile, finishMissing, AreaFlag, TC as stTC } from './SubTrades.jsx';   // patch SUBTRADES: the master trade list, the service-area picker, "Finish your profile"
 import { SpDesc, SpPrices, SpProfileCard, SpBanner, SpStaffBar, SpStaffBox, SpEstimateRefs, spFilter, spSignupErr, spRowsOut, spTermsOut, spBlankRow } from './SubPrice.jsx';   // patch SUBPRICE: what a sub does + their prices
 import '../../invite-fit.js';   // patch BIDINVITE2: window._gcInviteFit — the same invitee / trade rules as the server and the CRM
@@ -2276,6 +2277,7 @@ function AuthScreen({ t, lang, setLang, mode, setMode, onLogin, showToast }) {
   const [duplicateWarning, setDuplicateWarning] = useState(null);  // { matches: [{company, dbaName, reasons}] } or null
   const [papers, setPapers] = useState({ w9c: '', w9: null, glc: '', gl: null, glExp: '', wcc: '', wc: null, wcExp: '', lics: [{ state: '', type: '', number: '', exp: '', file: null }] });   /* patch SIGNUPPAPERS */
   const ppReads = useRef(new Set());   /* patch COIREAD: the papers being read right now (Request Access waits for them, 25 s at most) */
+  const [lics, setLics] = useState({});   /* patch TRADELIC: { <trade id>: { number, state, expires, file, read, same } } */
   const [showPw, setShowPw] = useState(false);
   const [error, setError] = useState('');
   const [verifyNote, setVerifyNote] = useState(null);   /* patch PORTALTAPS: "check your e-mail to confirm" after Request Access */
@@ -2355,17 +2357,24 @@ function AuthScreen({ t, lang, setLang, mode, setMode, onLogin, showToast }) {
        the company description, prices and service area stay on the account it replaces, so they are not asked for here */
     if (!reacct) { setSpShowErr(true); const spE = spSignupErr(spDesc, spRows, spTerms, form.acctType); if (spE) { setError(spE); return; } }   /* patch SUBPRICE */
     if (!reacct && !areaHas(suArea)) { setSpShowErr(true); setError(Ls('Pick where you work (at least one service area, or "Will travel").', 'Escoja dónde trabaja (al menos un área de servicio, o "Viajo").')); return; }   /* patch SUBTRADES: required */
+    if (!reacct && form.acctType !== 'supplier') { const le = licErr(tradesList, lics); if (le) { setError(le); try { const el = document.querySelector('[data-lic-box]'); if (el) el.scrollIntoView({ block: 'center' }); } catch (e) { /* ignore */ } return; } }   /* patch TRADELIC: the license for Electrical / HVAC / new-construction Plumbing */
     /* patch COIREAD: a paper still being read is waited for (25 s at most); a COI never holds the sign-up back for its date — read from the
        paper, typed next to it, or (not found) left blank for GrayCo to check. "I have it — will send later" never blocks. */
     let papersNow = papers;
     if (ppReads.current.size) { setBusy(true); await Promise.race([Promise.all(Array.from(ppReads.current)), new Promise(r => setTimeout(r, 25000))]); setBusy(false);
       papersNow = await new Promise(res => setPapers(p => { res(p); return p; })); }
     const papersDocs = signupDocs(papersNow, t);   /* patch SIGNUPPAPERS */
+    let licenses = [];   /* patch TRADELIC: each license file goes up first; the server checks it (no license → no account) */
+    if (!reacct && form.acctType !== 'supplier') {
+      setBusy(true);
+      try { licenses = await licUpload(tradesList, lics); } catch (e) { setBusy(false); setError((e && e.message) || Ls('The license file did not upload. Try again.', 'El archivo de la licencia no se subió. Intente otra vez.')); return; }
+      setBusy(false);
+    }
     const profileData = {
       name: form.name, phone: form.phone, company: form.company,
       businessCity: form.businessCity, businessState: form.businessState,
       numEmployees: form.numEmployees, ...areaOut(suArea, form.businessCity),   /* patch SUBTRADES */
-      trades: tradesList, lang, papersClaimed: papersDocs.claimed,
+      trades: tradesList, lang, papersClaimed: papersDocs.claimed, licenses,   /* patch TRADELIC */
       acctType: form.acctType === 'supplier' ? 'supplier' : 'sub',   /* patch SUPPLIER */
       spForm: true, description: spDesc, prices: spRowsOut(spRows).map(r => form.acctType === 'supplier' ? { ...r, trade: '' } : r),   /* patch SUBPRICE */
       ...(form.acctType === 'supplier' ? spTermsOut(spTerms) : {}),
@@ -2409,7 +2418,8 @@ function AuthScreen({ t, lang, setLang, mode, setMode, onLogin, showToast }) {
     // Signed up: sign straight in
     const login = await authSignIn(form.email, form.password);
     if (login.user && papersDocs.docs.length) {   /* patch SIGNUPPAPERS: saved as their My Documents (the bid-papers check reads these) */
-      try { await saveSubDocs(login.user.id, papersDocs.docs); showToast(t.ppSaved); } catch (e) { /* they can add them in My Documents */ }
+      /* patch TRADELIC: the license(s) the server already saved at sign-up stay (added to, never written over) */
+      try { let have = []; if (licenses.length) { try { have = (await loadSubDocs(login.user.id)) || []; } catch (e) { have = []; } } await saveSubDocs(login.user.id, have.concat(papersDocs.docs)); showToast(t.ppSaved); } catch (e) { /* they can add them in My Documents */ }
     }
     if (login.user) {
       showToast(result.approved ? t.signupComplete : t.accountPending);
@@ -2596,6 +2606,8 @@ function AuthScreen({ t, lang, setLang, mode, setMode, onLogin, showToast }) {
                 <TradeChips picked={form.tradesPicked || {}} kind={form.acctType} onChange={tp => setForm({ ...form, tradesPicked: tp })} />
                 <input style={{ ...inputStyle, marginTop: 6 }} data-su="tradeOther" placeholder={t.tradeOther || 'Other trade(s) — type them here'} value={form.trades} onChange={e => setForm({ ...form, trades: e.target.value })} />
               </Field>
+              {form.acctType !== 'supplier' && !reacct && <LicBox lics={lics} setLics={setLics} defState={form.businessState}
+                trades={Object.keys(form.tradesPicked || {}).filter(k => form.tradesPicked[k]).concat(String(form.trades || '').split(/[,;\n]+/).map(x => x.trim()).filter(Boolean))} />}   {/* patch TRADELIC */}
               <AreaPicker value={suArea} onChange={v => { setSuArea(v); if (error) setError(''); }} city={form.businessCity} showErr={spShowErr} required />   {/* patch SUBTRADES: required, a picker */}
               {/* patch SUBPRICE (owner 12/9): what the company does (required) + their prices (optional) */}
               <SpDesc value={spDesc} onChange={v => { setSpDesc(v); if (error) setError(''); }} kind={form.acctType} showErr={spShowErr} />
@@ -6666,6 +6678,8 @@ function ApprovedSubs({ t, users, setUsers, subDocs, showToast }) {
                   {u.trades.map(tr => <Badge key={tr} color={styles.blue}>{tradeSpell(tr)}</Badge>)}
                 </div>
               )}
+              {(() => { try { const T = stTC(); const miss = T && T.licMissing ? T.licMissing(u.trades || [], { items: subDocs?.[u.id] || [], papersCrm: u.papersCrm || [] }, undefined, window._gcTradesVocab || null) : [];   /* patch TRADELIC: ⚠ License needed (not auto-invited to those trades) */
+                return miss.length ? <div data-sub-lic={u.id} style={{ marginTop: 8, fontSize: 12, fontWeight: 700, color: '#92400E', background: '#FEF3C7', border: '1px solid #FCD34D', borderRadius: 999, padding: '2px 9px', display: 'inline-block' }}>⚠ {Ls('License needed', 'Falta licencia')}: {T.licLabel(miss, curLang() === 'es' ? 'es' : 'en', window._gcTradesVocab || null)}</div> : null; } catch (e) { return null; } })()}
               <SpStaffBox u={u} />   {/* patch SUBPRICE */}
               <Field label="CRM record (jobs, pay, 1099)">
                 <select style={{ ...inputStyle, marginTop: 4 }} value={u.crmSubId || ''}
@@ -7144,7 +7158,7 @@ function TradeNeed({ t, onSave, showToast }) {
     </Card>
   );
 }
-function CompanyProfileCard({ t, user, onSave, showToast }) {
+function CompanyProfileCard({ t, user, onSave, showToast, docs }) {
   const fields = ['name', 'phone', 'contactTitle', 'company', 'dbaName', 'businessAddress', 'businessCity',
     'businessState', 'businessZip', 'website', 'serviceArea', 'licenseNumbers', 'yearsInBusiness', 'numEmployees'];
   const fromUser = () => {
@@ -7160,6 +7174,7 @@ function CompanyProfileCard({ t, user, onSave, showToast }) {
   const set = k => e => setForm({ ...form, [k]: e.target.value });
   function save() {
     if (!form.name.trim() || !form.company.trim()) { showToast(Ls('Name and company are required.', 'El nombre y la compañía son obligatorios.'), 'error'); return; }
+    { const le = user.role === 'sub' ? licProfileErr(user.trades, tradesOut(cpTr.picked, cpTr.other), docs) : ''; if (le) { showToast(le, 'error'); return; } }   /* patch TRADELIC: adding a licensed trade needs the license on file (the server checks it too) */
     onSave({
       ...form,
       businessState: form.businessState.toUpperCase().slice(0, 2),
@@ -7424,6 +7439,7 @@ function SubSettings({ t, user, subDocs, setSubDocs, bids, jobs, showToast, onSa
     if (typeMeta?.expires && !form.expirationDate) {
       showToast(Ls('This document type requires an expiration date.', 'Este tipo de documento necesita fecha de vencimiento.'), 'error'); return;
     }
+    if (form.type === 'license' && !String(form.licNumber || '').trim()) { showToast(Ls('Type the license number.', 'Escriba el número de licencia.'), 'error'); return; }   /* patch TRADELIC */
     const newDoc = {
       id: newId('d'),
       type: form.type,
@@ -7434,6 +7450,7 @@ function SubSettings({ t, user, subDocs, setSubDocs, bids, jobs, showToast, onSa
       dataUrl: form.file.dataUrl,
       expirationDate: form.expirationDate || null,
       uploadedAt: new Date().toISOString(),
+      ...(form.type === 'license' ? { licNumber: String(form.licNumber || '').trim(), licState: String(form.licState || '').trim().toUpperCase().slice(0, 2), licTrades: form.licTrades || [] } : {}),   /* patch TRADELIC: the number + the trades it covers */
     };
     // Remove any existing doc of the same required type (replace it)
     const typeIsRequired = DOC_TYPES.find(d => d.id === form.type)?.required;
@@ -7490,7 +7507,7 @@ function SubSettings({ t, user, subDocs, setSubDocs, bids, jobs, showToast, onSa
   return (
     <div>
       <SectionHeader icon={Settings} title={t.mySettings} count={docs.length} />
-      {(user.role === 'sub' || user.role === 'supplier') && onSaveProfile && <CompanyProfileCard t={t} user={user} onSave={onSaveProfile} showToast={showToast} />}
+      {(user.role === 'sub' || user.role === 'supplier') && onSaveProfile && <CompanyProfileCard t={t} user={user} onSave={onSaveProfile} showToast={showToast} docs={docs} />}
       {(user.role === 'sub' || user.role === 'supplier') && onSaveProfile && <SpProfileCard user={user} onSave={onSaveProfile} showToast={showToast} />}   {/* patch SUBPRICE */}
       {(user.role === 'sub' || user.role === 'supplier') && a2hsAvailable() && (   /* patch A2HS: the permanent link in My Settings */
         <div id="bids-a2-settings" style={{ marginBottom: 18, padding: '12px 14px', border: `1px dashed ${styles.border}`, borderRadius: styles.radius, background: '#fff', display: 'flex', gap: 10, alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', fontSize: 14 }}>
@@ -7608,6 +7625,7 @@ function SubSettings({ t, user, subDocs, setSubDocs, bids, jobs, showToast, onSa
               ))}
             </select>
           </Field>
+          {form.type === 'license' && <LicDocFields value={form} onChange={v => setForm(f => ({ ...f, licNumber: v.licNumber, licState: v.licState, licTrades: v.licTrades }))} userTrades={user.trades} />}   {/* patch TRADELIC */}
           {form.type === 'other' && (
             <Field label={t.docLabel}>
               <input style={inputStyle} value={form.label}
@@ -7784,6 +7802,8 @@ function igTrades(v) { return (Array.isArray(v) ? v : String(v || '').split(/\s*
    a permit / government office or a rental / service vendor (dumpster, porta-john, equipment) is offered or bulk-invited */
 const IVF = () => (typeof window !== 'undefined' && window._gcInviteFit) || null;
 function igTradeHit(trades, wanted) { const F = IVF(); return F ? F.tradeHit(trades, wanted) : trades.some(tr => tradeMine(tr, wanted)); }
+/* patch TRADELIC: a sub's trades minus the licensed ones (Electrical / HVAC / new-construction Plumbing) it has no license on file for */
+function igLicFree(x) { const T = stTC(), need = (x && x.licNeeded) || []; if (!need.length || !T) return (x && x.trades) || []; return (x.trades || []).filter(tr => !T.canonOne(tr, window._gcTradesVocab || null).ids.some(id => need.indexOf(id) > -1)); }
 function ivBlocked(x) { const F = IVF(); return (x && x.noInvite) || (F ? F.blocked(x) : ''); }
 const invLive = i => !!i && !i.archivedAt;   /* a removed (archived) invite is no invite */
 function igNextName(groups) { let n = 1; const used = new Set(groups.map(g => String(g.name).toLowerCase())); while (used.has('group ' + n)) n++; return 'Group ' + n; }
@@ -7816,10 +7836,11 @@ function InviteBulk({ t, job, invites, setInvites, users, showToast, crmDir, loa
       if (!o.company && x.company) o.company = x.company; if (!o.name && x.name) o.name = x.name;
       igTrades(x.trades).forEach(tr => { if (!o.trades.some(y => y.toLowerCase() === tr.toLowerCase())) o.trades.push(tr); });
       if (x.kind === 'supplier') o.kind = 'supplier'; if (x.flag === 'dnu' || (x.flag === 'preferred' && o.flag !== 'dnu')) o.flag = x.flag;
-      if (!o.blocked) o.blocked = ivBlocked({ email: e, name: x.name, company: x.company, trades: igTrades(x.trades), noInvite: x.noInvite }); };   /* patch BIDINVITE2 */
+      if (!o.blocked) o.blocked = ivBlocked({ email: e, name: x.name, company: x.company, trades: igTrades(x.trades), noInvite: x.noInvite });   /* patch BIDINVITE2 */
+      if (Array.isArray(x.licNeeded) && x.licNeeded.length) { o.licNeeded = x.licNeeded; o.licText = x.licNeededText || ''; } };   /* patch TRADELIC: ⚠ License needed */
     (users || []).forEach(u => { if (u && (u.role === 'sub' || u.role === 'supplier')) { put(u.email, { name: u.name, company: u.company, trades: Array.isArray(u.trades) ? u.trades : u.trade, kind: u.role });
       try { const T = stTC(), o = m[String(u.email || '').toLowerCase().trim()]; if (T && o) { const f = T.areaFit(job, u, window._gcTradesVocab); if (f === 'in' || !o.area) o.area = f; } } catch (e) { /* ignore */ } } });   /* patch SUBTRADES: 📍 their service area vs the job */
-    (crmDir || []).forEach(c => put(c.email, { name: c.name, company: c.company || c.name, trades: c.trade, flag: c.flag, noInvite: c.noInvite }));
+    (crmDir || []).forEach(c => put(c.email, { name: c.name, company: c.company || c.name, trades: c.trade, flag: c.flag, noInvite: c.noInvite, licNeeded: c.licNeeded, licNeededText: c.licNeededText }));
     (crmDir || []).forEach(c => { const o = m[String(c.email || '').toLowerCase().trim()]; if (o && c.area && c.area !== 'unknown' && o.area !== 'in') o.area = c.area; });
     Object.keys(recent).forEach(e => { const i = recent[e].inv; put(e, { company: i.company, kind: i.as === 'supplier' ? 'supplier' : 'sub' }); });
     (groups || []).forEach(g => (g.members || []).forEach(x => put(x.email, { name: x.name, company: x.company })));
@@ -7856,7 +7877,7 @@ function InviteBulk({ t, job, invites, setInvites, users, showToast, crmDir, loa
     if (k === 'recent') { setView('recent'); pickMany(ofKind.filter(x => recent[x.email]), ''); return; }
     setView('');
     if (k === 'all') pickMany(ofKind);
-    else if (k === 'trades') pickMany(ofKind.filter(x => igTradeHit(x.trades, jobTrades)));
+    else if (k === 'trades') pickMany(ofKind.filter(x => igTradeHit(igLicFree(x), jobTrades)));   /* patch TRADELIC: not for a licensed trade without the license on file (tick them by hand if you must) */
     else if (k === 'preferred') pickMany(ofKind.filter(x => x.flag === 'preferred'));
   }
   function toggle(x) { if (!usable(x)) return; setConfirmN(false); setSel(p => { const n = { ...p }; if (n[x.email]) delete n[x.email]; else n[x.email] = x; return n; }); }
@@ -7893,7 +7914,8 @@ function InviteBulk({ t, job, invites, setInvites, users, showToast, crmDir, loa
     for (const [k, part] of parts) {
       try {
         const r = await api('invite-send', { jobId: job.id, emails: part.map(x => x.email), as: k, skipDnu: true });
-        (r.invites || []).forEach(g => got.push(g)); st.mailed += r.mailed || 0; st.queued = (st.queued || 0) + (r.queued || 0); st.skipped += (r.skippedDnu || 0) + (r.skippedBlocked || 0);
+        (r.invites || []).forEach(g => got.push(g)); st.mailed += r.mailed || 0; st.queued = (st.queued || 0) + (r.queued || 0); st.skipped += (r.skippedDnu || 0) + (r.skippedBlocked || 0) + ((r.licSkipped || []).length);
+        if (r.licSkippedMsg || r.licWarnMsg) showToast([r.licSkippedMsg, r.licWarnMsg].filter(Boolean).join(' '), 'error');   /* patch TRADELIC */
       } catch (e) { st.failed += part.length; showToast(e.message || Ls('Could not send some invites.', 'No se pudieron enviar algunas invitaciones.'), 'error'); }
       st.done += part.length; setProg({ ...st });
     }
@@ -7963,6 +7985,7 @@ function InviteBulk({ t, job, invites, setInvites, users, showToast, crmDir, loa
                       <input type="checkbox" data-ig-check={x.email} checked={on} disabled={!!inv} onChange={() => toggle(x)} style={{ width: 18, height: 18, flex: '0 0 auto' }} />
                       <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                         <strong>{x.flag === 'preferred' ? '⭐ ' : ''}{label(x)}</strong> <AreaFlag fit={x.area} short />
+                        {x.licNeeded && x.licNeeded.length > 0 && <span data-ig-lic={x.email} title={Ls('No license on file for ', 'Sin licencia en archivo para ') + (x.licText || '') + Ls(' — not auto-picked; you may still invite them.', ' — no se escoge solo; aún puede invitarlo.')} style={{ marginLeft: 6, fontSize: 11, fontWeight: 700, color: '#92400E', background: '#FEF3C7', border: '1px solid #FCD34D', borderRadius: 999, padding: '1px 7px' }}>⚠ {Ls('License needed', 'Falta licencia')}{x.licText ? ': ' + x.licText : ''}</span>}
                         <span style={{ color: styles.text2, fontSize: 12 }}> · {x.email}{x.trades.length > 1 ? ' · ' + x.trades.join(', ') : ''}{view === 'recent' && recent[x.email] ? ' · 🕘 ' + new Date(recent[x.email].at).toLocaleDateString(dloc()) : ''}</span>
                       </span>
                       {inv && <span style={{ fontSize: 11, color: styles.green, fontWeight: 700, flex: '0 0 auto' }}>{t.igInvitedL || 'Invited'}</span>}
@@ -8068,6 +8091,7 @@ function InvitePanel({ t, job, invites, addInvite, setInvites, showToast, users 
       setInvites(prev => { const next = [...prev.filter(i => !got.some(g => g.id === i.id)), ...got]; try { rememberLoaded(['invites'], { invites: next }); } catch (e) {} return next; });
       setEmail(''); setCompany('');
       showToast(r.mailed ? t.inviteMailed + ' (' + r.mailed + ')' + invQueuedNote(r.queued) : (r.queued ? '✉️' + invQueuedNote(r.queued) : t.inviteNotMailed));   /* patch INVITEHOLD */
+      if (r.licWarnMsg) showToast(r.licWarnMsg, 'error');   /* patch TRADELIC: invited by hand without a license on file — said, not blocked */
     } catch (e) { showToast(e.message || Ls('Could not send the invite.', 'No se pudo enviar la invitación.'), 'error'); }
     setBusy(false);
   }
@@ -8332,9 +8356,9 @@ function InvitePick({ t, job, invites, setInvites, users, showToast }) {
     const skip = list.filter(x => invitedHere[x.email] || onJob.has(x.email)), go = list.filter(x => !skip.includes(x));
     if (!go.length) { setMsg(skip.map(x => x.email).join(', ') + ' — ' + (t.ipAlready || 'already invited / bid in on this job')); return; }
     setBusy(true); setMsg('');
-    const got = []; let mailed = 0, failed = 0, err = '', queued = 0;
+    const got = [], lw = []; let mailed = 0, failed = 0, err = '', queued = 0;   /* patch TRADELIC: lw — ⚠ License needed warnings */
     for (const x of go) {
-      try { const r = await api('invite-send', { jobId: job.id, emails: [x.email], as: x.kind === 'supplier' ? 'supplier' : 'sub', company: String(x.company || '').trim().slice(0, 120) }); (r.invites || []).forEach(g => got.push(g)); mailed += r.mailed || 0; queued += r.queued || 0; }
+      try { const r = await api('invite-send', { jobId: job.id, emails: [x.email], as: x.kind === 'supplier' ? 'supplier' : 'sub', company: String(x.company || '').trim().slice(0, 120) }); (r.invites || []).forEach(g => got.push(g)); mailed += r.mailed || 0; queued += r.queued || 0; if (r.licWarnMsg) lw.push(r.licWarnMsg); }
       catch (e) { failed++; err = e.message || Ls('Could not send the invite.', 'No se pudo enviar la invitación.'); }
     }
     if (got.length) setInvites(prev => { const next = [...prev.filter(i => !got.some(g => g.id === i.id)), ...got]; try { rememberLoaded(['invites'], { invites: next }); } catch (e) {} return next; });
@@ -8343,6 +8367,7 @@ function InvitePick({ t, job, invites, setInvites, users, showToast }) {
     if (typed.length && typed.every(e => done.has(e) || invitedHere[e] || onJob.has(e))) setQ('');
     setMsg([got.length ? '✉ ' + got.length + ' ' + (t.igInvited || 'invited') : '', skip.length ? skip.length + ' ' + (t.ipSkipped || 'already invited — not sent again') : '', failed ? '⚠ ' + failed + ' ' + (t.ipFailed || 'not sent') + ' — ' + err : ''].filter(Boolean).join(' · '));
     if (failed) showToast(err, 'error'); else showToast(mailed ? t.inviteMailed + ' (' + mailed + ')' + invQueuedNote(queued) : (queued ? '✉️' + invQueuedNote(queued) : t.inviteNotMailed));   /* patch INVITEHOLD */
+    if (lw.length) setMsg(m => [m, lw.join(' ')].filter(Boolean).join(' · '));   /* patch TRADELIC */
     setBusy(false);
   }
   const jobTrades = mbJobTrades(job);

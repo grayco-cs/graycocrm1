@@ -16,7 +16,9 @@ const R = {
   w9:      { en: 'W-9 missing', es: 'Falta el W-9', fixEn: 'Upload a signed W-9.', fixEs: 'Suba un W-9 firmado.', paper: 'w9' },
   company: { en: 'Wrong company info', es: 'Información de la compañía incorrecta', fixEn: 'Check your company name, address, phone and contact person.', fixEs: 'Revise el nombre de su compañía, dirección, teléfono y contacto.' },
   trade:   { en: 'Wrong trade', es: 'Oficio incorrecto', fixEn: 'Pick the trades your company actually does.', fixEs: 'Escoja los oficios que su compañía realmente hace.' },
-  license: { en: 'Contractor license', es: 'Licencia de contratista', fixEn: 'Add your contractor license (state, type and number).', fixEs: 'Agregue su licencia de contratista (estado, tipo y número).', paper: 'license' },
+  /* patch TRADELIC: the license the sign-up asks for (Electrical / HVAC / new-construction Plumbing) — 📷 Upload it opens My Documents → License */
+  license: { en: 'Contractor license (required for Electrical, HVAC and new-construction Plumbing)', es: 'Licencia de contratista (obligatoria para Electricidad, HVAC y Plomería — construcción nueva)',
+    fixEn: 'Upload your state contractor license: the file (PDF or photo) and its number, and tick the trades it covers. An expired license counts as missing.', fixEs: 'Suba su licencia estatal de contratista: el archivo (PDF o foto) y su número, y marque los oficios que cubre. Una licencia vencida cuenta como faltante.', paper: 'license' },
   other:   { en: 'Other', es: 'Otro', fixEn: 'See GrayCo\'s note.', fixEs: 'Vea la nota de GrayCo.' }
 };
 const W = {
