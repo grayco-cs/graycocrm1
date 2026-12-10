@@ -636,6 +636,25 @@ async function subsList(jobId){
   let bl = null; try { bl = await SBK().matcher(); } catch (e) { bl = null; }
   return bl ? out.filter(x => !bl(x.email)) : out;
 }
+/* patch SUGGESTINV (owner: "the CRM puts together the invite list and a person sends it with one click" — "dont auto email yet"): the
+   📨 Suggested invites list for ONE bid job — read only (nothing is sent, saved or scheduled here). The rows are the invite picker's own
+   (subsList: ⛔ Do not use / ⛔ blocked / unapproved / permit office / rental vendor already out), ranked by _lib/suggestinv.js. The send is
+   the existing path on a person's click (op invite here; invite-send on the bid site) — INVITEHOLD, quiet hours, SUBBLOCK, the log. */
+async function suggestFor(jobId){
+  const row = s(jobId) && await SP.getRow('jobs', s(jobId));
+  if (!row || !row.data || GONE.test(s(row.data.status))) return { code: 404, error: 'No such bid job.' };
+  const job = row.data, SG = require('./_lib/suggestinv.js');
+  const [pool, raw, us, bids, plans] = await Promise.all([subsList(s(jobId)), crmSubsRaw(), users(), SP.listRows([SP.eq('collection', 'bids')]).catch(() => []), SP.plansOf(s(jobId)).catch(() => [])]);
+  const rawById = {}; raw.forEach(r => { if (r && r.id) rawById[s(r.id)] = r; });
+  const uById = {}; us.forEach(u => { if (u && u.id) uById[s(u.id)] = u; });
+  let mail = []; try { mail = arr(await L.kvGet(T.KV_SUBBIDS)).filter(x => x && !MQS().isOwnRec(x)).map(x => { try { return MQS().fixRec(x); } catch (e) { return x; } }); } catch (e) { mail = []; }
+  let V = {}; try { V = await require('./_lib/tradereview.js').vocab(); } catch (e) { V = {}; }
+  let nPlans = 0; try { nPlans = SP.plansCount(job, plans); } catch (e) { nPlans = arr(plans).length; }
+  let hold = null; try { const SN = require('./_lib/subnotify.js'), set = await SN.settings(), t = SN._D.now(); const held = SN.quiet(t, set) && s(process.env.SUB_BID_HOLD_OFF) !== '1'; hold = { held, sendsAt: held ? new Date(SN.nextOpen(t, set)).toISOString() : '' }; } catch (e) { hold = null; }
+  let licRule = false; try { licRule = typeof require('./_lib/trades.js').licMissing === 'function'; } catch (e) { licRule = false; }   /* claude/tradelic: the picker rows carry licNeeded */
+  const r = SG.build(job, pool, { recOf: x => rawById[s(x.crmId)] || null, userOf: x => uById[s(x.portalUserId)] || null, history: SG.history(bids, mail, awSel), licRule, plans: nPlans, hold, vocab: V });
+  return Object.assign({ ok: true, jobId: s(jobId), title: s(job.title) }, r);
+}
 /* patch INVITEHOLD: an invite whose e-mail waits for 7:00 AM (stamped by _lib/bidinvite.js; cleared when it goes / is dropped; never shown hours late) */
 function invHeld(d){ const t = Date.parse(s(d && d.sendsAt)); return isFinite(t) && t > Date.now() - 3 * 3600e3; }
 /* patch INVITEHOLD: ⏰ "Send now" on a held invite (who may invite may send it now) — { jobId, email } | { inviteId } */
@@ -1591,6 +1610,7 @@ exports.handler = async function(event){
         return J(200, { ok: true, blocks: q.all ? all : all.filter(b => b.active), mail: who.canBlock && q.mail ? (await SBK().mailList()).slice(0, 50).map(x => ({ id: x.id, at: x.at, inbox: x.inbox, from: x.from, subject: x.subject, files: arr(x.files).length, blockId: x.blockId })) : undefined,
           me: { email: who.email, canBlock: who.canBlock, canUnblock: who.canUnblock } }, C);
       }
+      if (q.suggest) { if (!who.canInvite) return J(403, { error: 'Only an admin, an estimator or the office invites subs.' }, C); const r = await suggestFor(s(q.suggest)); return r.code ? J(r.code, { error: r.error }, C) : J(200, r, C); }   /* patch SUGGESTINV: 📨 Suggested invites (read only) */
       if (q.subs) { if (!who.canInvite) return J(403, { error: 'Only an admin, an estimator or the office invites subs.' }, C); return J(200, { ok: true, subs: await subsList(s(q.job)) }, C); }
       return J(400, { error: 'What do you want?' }, C);
     }
@@ -1640,7 +1660,7 @@ exports.handler = async function(event){
     return J(e.status || 502, { error: e.status ? e.message : 'The bid portal could not be reached: ' + s(e && e.message) }, C);
   }
 };
-exports._test = { subBlock, subUnblock, bidItemRole, cleanBidItems, pmPicks, pmPick, fileVis, portalCheck, seesForms, visPick, tagJob, manageView, noticeMail, noteToJob, emailRows, awardsByJob, applied, awSel, awCrm, addendum, addendumEdit, subReply, canAnswer, bidRead, scopeAsk, scopeReview, readOut, papersSum, postjob, unpost, cleanup, postedView, posterRole, autoAdded, postedOnPurpose, validDay, jobsList, sentScope, awardMail, notSelectedMail, mailGate, pmOf, link, fileOut, amountOf, subBids, subsList, jobsList, invite, visibility, award, sweep, inviteMail, whoIs, archive, restore, manageView, audience, noticeMail, planreq, details, dueChanged, bidding, duplicate, subNotice, tradesPicked, resort, resortCount };
+exports._test = { suggestFor, subBlock, subUnblock, bidItemRole, cleanBidItems, pmPicks, pmPick, fileVis, portalCheck, seesForms, visPick, tagJob, manageView, noticeMail, noteToJob, emailRows, awardsByJob, applied, awSel, awCrm, addendum, addendumEdit, subReply, canAnswer, bidRead, scopeAsk, scopeReview, readOut, papersSum, postjob, unpost, cleanup, postedView, posterRole, autoAdded, postedOnPurpose, validDay, jobsList, sentScope, awardMail, notSelectedMail, mailGate, pmOf, link, fileOut, amountOf, subBids, subsList, jobsList, invite, visibility, award, sweep, inviteMail, whoIs, archive, restore, manageView, audience, noticeMail, planreq, details, dueChanged, bidding, duplicate, subNotice, tradesPicked, resort, resortCount };
 /* patch LOGOALL (owner 10/23: "should have our logo on it"): every customer / sub / GC e-mail this file sends
    straight to Resend gets the GrayCo shell (centered logo, office line, licenses). Internal @grayco-cs.com mail is untouched. */
 try { require('./_lib/brand.js').installResend(); } catch (e) {}

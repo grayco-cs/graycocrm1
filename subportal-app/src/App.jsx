@@ -22,6 +22,7 @@ import { SignupFix, sfShows } from './SignupFix.jsx';   // patch DENYREASON: wha
 import { setCurLang, curLang, dloc, fmtDate, fmtDateTime, Tx, txOf, tradeName, tradeDict, projectTypeName, useTxStore, useStaticLang, statusName } from './i18n.jsx';   // patch BIDES: Spanish dates, lists and GrayCo's typed words
 import { TradeChips as StTradeChips, AreaPicker, areaHas, areaOut, areaFrom, tradesPickedFrom, tradesOut, FinishProfile, finishMissing, AreaFlag, TC as stTC } from './SubTrades.jsx';   // patch SUBTRADES: the master trade list, the service-area picker, "Finish your profile"
 import { SpDesc, SpPrices, SpProfileCard, SpBanner, SpStaffBar, SpStaffBox, SpEstimateRefs, spFilter, spSignupErr, spRowsOut, spTermsOut, spBlankRow } from './SubPrice.jsx';   // patch SUBPRICE: what a sub does + their prices
+import { SuggestInv } from './SuggestInv.jsx';   // patch SUGGESTINV: 📨 Suggested invites (the CRM's list, one click sends through invite-send)
 import '../../invite-fit.js';   // patch BIDINVITE2: window._gcInviteFit — the same invitee / trade rules as the server and the CRM
 /* patch BIDES: Ls('English', 'Español') — the words of a screen in the language picked (the T dictionary is for the shared ones) */
 const Ls = (en, es) => curLang() === 'es' ? es : en;
@@ -8124,6 +8125,7 @@ function InvitePanel({ t, job, invites, addInvite, setInvites, showToast, users 
       <div style={{ fontSize: 12, color: styles.text2, marginBottom: 10, lineHeight: 1.5 }}>
         {t.inviteHint2}
       </div>
+      <SuggestInv job={job} setInvites={setInvites} showToast={showToast} />   {/* patch SUGGESTINV: 📨 Suggested invites */}
       <InvitePick t={t} job={job} invites={invites} setInvites={setInvites} users={users} showToast={showToast} />   {/* patch INVITEPICK: one search box (company / person / trade / e-mail) */}
       {/* patch INVGROUPS: 👥 Pick several — bulk invite + saved groups */}
       <InviteBulk t={t} job={job} invites={invites} setInvites={setInvites} users={users} showToast={showToast} crmDir={crmDir} loadDir={loadDir} />
