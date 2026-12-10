@@ -101,7 +101,8 @@ const BD = require('./_lib/bid-due.js');
 const BF = require('./_lib/bid-filter.js');   /* patch BIDFILTER: the always-on construction gate */
 const EW = require('./_lib/envwords.js');   /* patch LEADBOTH: the ☢️ asbestos / lead / mold words (kept + tagged) */
 const BR = require('./_lib/bid-role.js');   /* patch PRIMESUB: 🏛 prime (to the owner) or 🔧 sub (to a GC) */
-const BM = require('./_lib/bid-merge.js');   /* patch BIDMERGE: one lead per project, every GC and trade on it */
+const BM = require('./_lib/bid-merge.js');
+const DSY = require('./_lib/bid-duesync.js');   /* patch DUEFIX: when an addendum may move a bid due date */   /* patch BIDMERGE: one lead per project, every GC and trade on it */
 const BG = require('./_lib/bid-gcs.js');   /* patch BIDGCS: who is a GC (not a plan room / architect / owner), which link is whose, junk links out */
 
 const KV = 'gc_lead_inbox', KV_SET = 'gc_lead_inbox_settings', KV_NOTE = 'gc_lead_inbox_notices';
@@ -284,7 +285,7 @@ function liteItem(x){
   ['id', 'status', 'rev', 'title', 'source', 'sourceKind', 'type', 'origin', 'websiteLead', 'websiteForm', 'address', 'city', 'state', 'zip', 'bidDue', 'bidDueWas', 'preBid', 'preBidLocation', 'preBidMandatory',
    'bidNumber', 'gc', 'owner', 'scope', 'estValue', 'contact', 'pm', 'pmEmail', 'estimator', 'estimatorEmail', 'pid', 'leadId', 'hold', 'flag', 'addendumCount', 'needsReview', 'rawRef', 'portal',
    'bidRole', 'bidRoleWhy', 'dueToCompany', 'dueToContact', 'dueToEmail', 'dueToPhone', 'submitMethod', 'submitWhere', 'dueSnippet', 'receivedAt', 'updatedAt', 'importedAt', 'assignedBy', 'assignedAt',
-   'autoAssignedAt', 'leadExtra', 'alsoOn', 'questionsDue', 'planRoom', 'planPick'].forEach(k => { if (x[k] !== undefined && x[k] !== null && x[k] !== '') o[k] = x[k]; });
+   'autoAssignedAt', 'leadExtra', 'alsoOn', 'questionsDue', 'planRoom', 'planPick', 'bidDueAt', 'bidDueBy', 'bidDueManual', 'bidDueAddendum'].forEach(k =>   /* + patch DUEFIX: who set the date, when */ { if (x[k] !== undefined && x[k] !== null && x[k] !== '') o[k] = x[k]; });
   o.trades = arr(x.trades).slice(0, 40); o.notes = arr(x.notes).slice(-8);   /* patch BIDMERGE: 40 trades (was 12) */
   if (arr(x.gcs).length) o.gcs = arr(x.gcs).slice(0, 40);   /* patch BIDMERGE: every GC on the project */
   if (arr(x.history).length) o.history = arr(x.history).slice(-20);   /* patch BIDMERGE: the quiet "+1 GC" lines */
@@ -821,11 +822,20 @@ function upsert(items, rec){
   hit.watchKeys = uniqBy(arr(hit.watchKeys).concat(arr(rec.watchKeys)), x => x);
   hit.trades = uniqBy(arr(hit.trades).concat(arr(rec.trades)), x => low(x)).slice(0, 20);
   if (rec.envScope) { hit.envScope = true; hit.envWords = uniqBy(arr(hit.envWords).concat(arr(rec.envWords)), x => low(x)).slice(0, 8); hit.tags = uniqBy(arr(hit.tags).concat(arr(rec.tags)), x => x).slice(0, 12); }   /* patch LEADBOTH: ☢️ */
+  let dueMove = null;   /* patch DUEFIX: an addendum that moved the bid due date (staff are told) */
   if (rec.addendum) {
+    /* patch DUEFIX (owner 12/10: "it keeps going back to this … i keep changing it"): an addendum e-mail read again (an old one, a reminder
+       quoting the original date) put the item's OLD bid date back over the date a person set — and kept the person's stamp, so the lead
+       and the bid site job took it as a newer person's change. Now only a NEW addendum with a date that has not passed moves it; it is
+       stamped as the addendum's own change (bidDueAt / bidDueBy / bidDueAddendum), logged on the item, and staff are told. */
+    const may = rec.bidDue && rec.bidDue !== hit.bidDue ? DSY.addendumMay(hit, rec) : null;
     hit.addenda = arr(hit.addenda); if (!hit.addenda.some(a => a.n === rec.addendum)) hit.addenda.push({ n: rec.addendum, at: t, subject: rec.sourceRef || '' });
     hit.addendumCount = Math.max(hit.addendumCount || 0, rec.addendum);
     hit.flag = 'Addendum #' + hit.addendumCount + ' received';
-    if (rec.bidDue && rec.bidDue !== hit.bidDue) { hit.bidDueWas = hit.bidDue; hit.bidDue = rec.bidDue; hit.flag += ' — bid date changed'; }
+    if (may && may.ok) { dueMove = { from: s(hit.bidDue), to: s(rec.bidDue), why: 'Addendum #' + rec.addendum, manual: !!hit.bidDueManual };
+      hit.bidDueWas = hit.bidDue; hit.bidDue = rec.bidDue; hit.bidDueAt = t; hit.bidDueBy = 'Addendum #' + rec.addendum; hit.bidDueAddendum = rec.addendum; hit.flag += ' — bid date changed';
+      hit.history = arr(hit.history).concat([{ at: t, type: 'due', text: ('📅 Bid due ' + (dueMove.from || 'none') + ' → ' + dueMove.to + ' (Addendum #' + rec.addendum + ')' + (dueMove.manual ? ' — replaces the date a person set' : '')).slice(0, 300) }]).slice(-40); }
+    else if (may) hit.history = arr(hit.history).concat([{ at: t, type: 'due', text: ('📅 Kept bid due ' + (s(hit.bidDue) || 'none') + ' — Addendum #' + rec.addendum + ' says ' + s(rec.bidDue) + ' (' + may.why + ')').slice(0, 300) }]).slice(-40);
   } else if (rec.bidDue && (!hit.bidDue || (s(hit.bidDue).length === 10 && rec.bidDue.length > 10 && rec.bidDue.slice(0, 10) === hit.bidDue && !hit.bidDueManual))) hit.bidDue = rec.bidDue;   /* LA: a later notice gives the time */
   fill(hit, rec, ['owner', 'gc', 'address', 'city', 'state', 'zip', 'preBid', 'preBidLocation', 'scope', 'bidNumber', 'contact', 'estValue', 'rawRef',
     'dueToCompany', 'dueToContact', 'dueToEmail', 'dueToPhone', 'submitMethod', 'submitWhere']);
@@ -835,7 +845,7 @@ function upsert(items, rec){
   if (JSON.stringify(hit) === before) return { items: trim(items), action: 'same', id: hit.id };
   hit.rev = (hit.rev || 1) + 1; hit.updatedAt = t;
   const prNew = !prHad && arr(hit.plansLinks).some(l => isRoomLink(l && l.url));   /* patch LEADSRCPR: its plan-room page just arrived → the 📐 read + plan pickup */
-  return Object.assign({ items: trim(items), action: rec.addendum ? 'addendum' : 'merged', id: hit.id }, soon ? { sooner: soon } : {}, prNew ? { prNew: true } : {});
+  return Object.assign({ items: trim(items), action: rec.addendum ? 'addendum' : 'merged', id: hit.id }, soon ? { sooner: soon } : {}, prNew ? { prNew: true } : {}, dueMove ? { dueMove } : {});   /* + patch DUEFIX */
 }
 /* keep the list small: oldest finished items go first; dismissed ones shrink to a stub (enough to never re-import) */
 function stub(it){ return { id: it.id, status: it.status, title: it.title, city: it.city, bidDue: it.bidDue, bidNumber: it.bidNumber, source: it.source, watchKeys: it.watchKeys, portal: it.portal, emailIds: arr(it.emailIds).slice(-5), reason: it.reason, by: it.by, mergedInto: it.mergedInto, updatedAt: it.updatedAt, stub: true }; }
@@ -1445,7 +1455,7 @@ async function radiusGate(leads, settings){
   const recs = recordsFrom(mail, ai, links, hint, stored, raw.ref, pj);
   const results = []; let stored2 = [];
   try {
-    await kvCas(KV, v => { let items = arr(v); results.length = 0; recs.forEach(r => { const o = upsert(items, r); items = o.items; results.push({ action: o.action, id: o.id, title: r.title, sooner: o.sooner, prNew: o.prNew }); });   /* patch BIDMERGE: + sooner */ stored2 = items; return items; });
+    await kvCas(KV, v => { let items = arr(v); results.length = 0; recs.forEach(r => { const o = upsert(items, r); items = o.items; results.push({ action: o.action, id: o.id, title: r.title, sooner: o.sooner, prNew: o.prNew, dueMove: o.dueMove }); });   /* patch BIDMERGE: + sooner · DUEFIX: + dueMove */ stored2 = items; return items; });
   } catch (e) { return { status: 503, body: { ok: false, error: 'GrayCo could not store this yet (' + (e && e.message) + ') — retry.' } }; }
   const after = await afterStore(results, stored2, { group: true });   /* one e-mail → one alert, listing every new lead it brought */
   let plans = null; try { plans = await planPickMail(mail, results); } catch (e) { plans = { error: s(e && e.message).slice(0, 160) }; }   /* patch PLANPICK: a plan-room e-mail's plan links → the lead */
@@ -1535,6 +1545,9 @@ async function afterStore(results, items, opt){
   /* patch BIDMERGE: another trade / GC for a project we have is quiet; only an earlier bid due than the project had sends one short note */
   const soon = arr(results).filter(r => r && r.sooner && r.action !== 'added' && byId[r.id] && byId[r.id].status !== 'dismissed');
   if (soon.length) { try { out.sooner = await alertsApi().notifySooner(soon.map(r => Object.assign({}, byId[r.id], { dueWas: r.sooner.from }))); } catch (e) { out.sooner = { error: s(e && e.message) }; } }
+  /* patch DUEFIX: a new addendum moved the bid due date (never silently): the same short note to the lead's people (once per item and date) */
+  const moved = arr(results).filter(r => r && r.dueMove && !(r.sooner) && byId[r.id] && byId[r.id].status !== 'dismissed');
+  if (moved.length) { try { out.dueMoved = await alertsApi().notifySooner(moved.map(r => Object.assign({}, byId[r.id], { dueWas: r.dueMove.from, dueWhy: r.dueMove.why + (r.dueMove.manual ? ' — it replaces the date a person set; check it' : '') }))); } catch (e) { out.dueMoved = { error: s(e && e.message) }; } }
   return out;
 }
 const PLAN_FILE_RE = /\.(pdf|zip|dwg|dxf|png|jpe?g|tiff?|docx?|xlsx?)(\?|#|$)/i, PLAN_MAX = 25 * 1024 * 1024;

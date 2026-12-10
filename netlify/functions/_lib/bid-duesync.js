@@ -38,9 +38,27 @@ const GONE = /^(archived|deleted)$/i;
 function stamp(job){ return Math.max(ms(job.dueSetAt), ms(job.lastPostedAt), ms(job.postedAt), ms(job.createdAt)); }
 function isLeadJob(job){ return !!(job && job.leadInbox && s(job.leadInbox.id)); }
 
+/* patch DUEFIX (owner 12/10: "it keeps going back to this for some reason i keep changing it" — the bid site job kept going back to
+   05/12/2026, months past): the day in Chicago (GrayCo's bid dates are local days) */
+function today(now){ const t = now ? new Date(now) : new Date(); try { return t.toLocaleString('sv-SE', { timeZone: 'America/Chicago' }).slice(0, 10); } catch (e) { return t.toISOString().slice(0, 10); } }
+/* a sync never moves a live (today or later) bid due date into the past: an old date coming back is a stale copy, not a change */
+function stalePast(cur, next, now){ cur = day(cur); next = day(next); const t = today(now); return !!(cur && next && cur >= t && next < t); }
+/* an addendum may move a bid due date only when it is a NEW addendum (a higher number than any seen — never an old one read again), its
+   date is not in the past, and it is not the date the bid already moved away from. it: the Lead Inbox item (before the addendum is added) */
+function addendumMay(it, rec, now){
+  it = it || {}; rec = rec || {};
+  const n = Number(rec.addendum) || 0, seen = Math.max(Number(it.addendumCount) || 0, ...(Array.isArray(it.addenda) ? it.addenda : []).map(a => Number(a && a.n) || 0));
+  const to = day(rec.bidDue), cur = day(it.bidDue);
+  if (!to) return { ok: false, why: 'no date' };
+  if (n && n <= seen && cur) return { ok: false, why: 'addendum #' + n + ' was already read' };
+  if (to < today(now) && (!cur || cur >= today(now))) return { ok: false, why: 'its date ' + to + ' has passed' };
+  if (it.bidDueManual && day(it.bidDueWas) === to && cur !== to) return { ok: false, why: to + ' is the date a person already changed' };
+  return { ok: true };
+}
 function plan(job, c){
   job = job || {}; c = c || {};
   const n = parse(c.due); if (!n.date || GONE.test(s(job.status))) return null;
+  if (stalePast(job.bidDueDate, n.date, c.now)) return null;   /* patch DUEFIX: never back to a date that has passed */
   const our = day(job.ourDue) ? { date: day(job.ourDue), time: hm(job.ourDueTime) } : null;
   if (our && our.date === n.date && our.time === n.time) return null;   /* already in step */
   if (c.auto) { if (s(job.dueSetAt) || our || !isLeadJob(job)) return null; }   /* automatic: only a Lead Inbox copy nobody ever set by hand */
@@ -68,4 +86,4 @@ function apply(job, p, o){
   }
   return job;
 }
-module.exports = { plan, apply, parse, subDue, stamp };
+module.exports = { plan, apply, parse, subDue, stamp, today, stalePast, addendumMay };   /* + patch DUEFIX */
