@@ -522,7 +522,8 @@ async function staffList(){
 }
 /* patch PMG: a GrayCo person's phone / title from the CRM's people list (gc_kv "users") */
 async function crmUsers(){ try { const d = await kvRead(['users']); return arr(d.users); } catch (e) { return []; } }
-function fromCrm(list, email){ const u = list.find(function(x){ return low(x.email) === low(email); }); return u ? { name: s(u.name), phone: s(u.phone || u.cell || u.mobile), title: s(u.title || u.role) } : {}; }
+function crmPhone(u){ return require('./_lib/staffphone.js').raw(u); }   /* STAFFPHONE: the one effective staff phone (phone → cell → mobile → …) */
+function fromCrm(list, email){ const u = list.find(function(x){ return low(x.email) === low(email); }); return u ? { name: s(u.name), phone: crmPhone(u), title: s(u.title || u.role) } : {}; }
 async function knownStaff(email){ return KNOWN_STAFF[email] || fromCrm(await crmUsers(), email); }
 /* patch CONTACTPHONE (owner 12/10: "phone numbers should be here"): a GrayCo person's bid-site profile keeps the phone it had when it was
    made — a work phone / title added later on the CRM's people list is filled in at read time (nothing rewritten). Only the public staff
@@ -3009,7 +3010,7 @@ async function bidContactFor(job){
   if (!okEmail(em) && s(job.estimatorId)) { try { const st = (await staffList()).find(function(x){ return staffId(x.email) === s(job.estimatorId); }); if (st) { em = low(st.email); name = s(st.name); } } catch (e) {} }
   if (okEmail(em)) {
     let u = null; try { u = arr((await kvRead(['users'])).users).find(function(x){ return x && low(x.email) === em; }) || null; } catch (e) {}
-    return { name: name || s(u && u.name) || em.split('@')[0], phone: hid(em) ? '' : s(u && (u.phone || u.cell || u.mobile)), email: em, role: 'estimator' };
+    return { name: name || s(u && u.name) || em.split('@')[0], phone: hid(em) ? '' : crmPhone(u), email: em, role: 'estimator' };   /* STAFFPHONE */
   }
   return { name: 'GrayCo office', phone: OFFICE_PHONE, email: OFFICE, role: 'office' };
 }
@@ -3059,7 +3060,7 @@ async function myWork(profile){
   const pmOf = function(p){
     const n = s(p.pm || p.projectManager);
     const u = crmUsers.find(function(x){ return n && low(x.name) === low(n); }) || {};
-    return { name: n, phone: s(u.phone || u.cell || u.mobile), email: low(u.email) };
+    return { name: n, phone: crmPhone(u), email: low(u.email) };   /* STAFFPHONE */
   };
 
   // Jobs: the CRM job's subcontractor list (project.subs[]), plus scopes of work sent to this sub.

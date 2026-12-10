@@ -291,7 +291,7 @@ function staffList(pp){
   const by = {}, owners = ownerEmails();
   arr(pp.users).forEach(u => {
     const e = low(u.email); if (!staffEmail(e) || !isActiveUser(u)) return;
-    const ph0 = phone10(u.phone || u.cell || u.mobile || u.cellPhone), prev = by[e];   /* PHONESAVE: `phone` (what every editor writes) first; two records of one e-mail (a built-in "Office" default beside the real one) — the one WITH a number counts */
+    const ph0 = require('./staffphone.js').of(u), prev = by[e];   /* STAFFPHONE: the first number in any phone field (phone → cell → mobile → …) */   /* PHONESAVE: `phone` (what every editor writes) first; two records of one e-mail (a built-in "Office" default beside the real one) — the one WITH a number counts */
     by[e] = { email: e, name: s(u.name) || e, phone: (ph0.length === 10 || !prev) ? ph0 : prev.phone, admin: /^admin$/i.test(s(u.role)) || low(u.payType) === 'owner' || !!(prev && prev.admin), u };
   });
   arr(pp.staff).forEach(r => {
@@ -1553,7 +1553,7 @@ async function lsaPmText(lead, x){
   const email = low(x && x.assigneeEmail), pmName = s(x && x.assignee) || (named ? '' : 'pm'); if (!pmName) return { skipped: 'no PM' };
   let pp = {}; try { pp = await _D.people(); } catch (e) {}
   const u = arr(pp.users).find(y => y && (low(y.email) === email || low(y.name) === low(pmName))) || {};
-  const pmPh = phone10(u.cell || u.mobile || u.phone);
+  const pmPh = require('./staffphone.js').of(u);   /* STAFFPHONE */
   if (await _D.paused()) return { skipped: 'data-entry mode' };
   const opt = await _D.optouts(); if (opt[ph]) return { skipped: 'texted STOP' };
   if (await _D.consentNo(ph)) return { skipped: 'declined texts' };
@@ -2050,8 +2050,8 @@ async function pmAssignText(pm, o){
    step (owner hours: 9 PM–7 AM → 8:30 PM) — lsaAgeCheck keeps only its office To-Do then, so the Owners never get two */
 const LSA_DISPUTE_WINDOW_H = 48, LSA_WARN_LEFT_H = 4, LSA_ESC_STEP_MS = 3600e3;
 const ESC_STEPS = ['pm', 'office', 'marketing', 'owners'];
-function roleDirect(pp, rx){ return arr(pp.users).filter(u => u && isActiveUser(u) && rx.test([u.role, u.title, u.profile].map(s).join(' ')) && phone10(u.cell || u.mobile || u.phone || u.cellPhone).length === 10)
-  .map(u => ({ email: low(u.email), phone: phone10(u.cell || u.mobile || u.phone || u.cellPhone), name: s(u.name) })); }
+function roleDirect(pp, rx){ return arr(pp.users).filter(u => u && isActiveUser(u) && rx.test([u.role, u.title, u.profile].map(s).join(' ')) && require('./staffphone.js').of(u).length === 10)   /* STAFFPHONE */
+  .map(u => ({ email: low(u.email), phone: require('./staffphone.js').of(u), name: s(u.name) })); }
 async function escTargets(step, x){
   let pp = {}; try { pp = await _D.people(); } catch (e) {}
   if (step === 'pm') { const e = low(obj(x).pmEmail); return e ? { only: [e], direct: [] } : { only: [], direct: [] }; }
