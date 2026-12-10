@@ -100,7 +100,7 @@ try {
   console.log('3. no price is made up');
   const SENT = []; await M.ev(() => { window.__qeProc = []; const E = window._gcEstin; const f = E.process; E.process = function(e, force){ window.__qeProc.push({ id: e && e.id, force: !!force, hold: e && e.estinHold, now: e && e.estinNow }); return Promise.resolve({ ok: true, state: 'waiting', pid: e && e.pid, reqId: 'SRQ1' }); }; E.process.__orig = f; });
   await pg.locator('#gc-qe [data-qe="send"]').tap(); await sleep(500);
-  const s3 = await M.ev(() => ({ st: document.querySelector('#gc-qe [data-qe-st]').textContent, proc: window.__qeProc.length, prices: [...document.querySelectorAll('#gc-qe [data-qe-price]')].map(i => i.value) }));
+  const s3 = await M.ev(() => ({ st: document.querySelector('#gc-qe [data-qe-msg]').textContent, proc: window.__qeProc.length, prices: [...document.querySelectorAll('#gc-qe [data-qe-price]')].map(i => i.value) }));
   ok(/Add a price first/.test(s3.st) && s3.proc === 0, 'Send with no price: "Add a price first", nothing sent', s3);
   ok(s3.prices.every(v => v === ''), 'the prices are still empty (nothing filled them)', s3.prices);
   const blankHtml = await M.ev(() => window._gcQuickEst.html(window._gcQuickEst.build()));
@@ -109,9 +109,9 @@ try {
   console.log('4. prices, terms → 💾 Save');
   await pg.fill('#gc-qe [data-qe-price="0"]', '15200'); await pg.fill('#gc-qe [data-qe-price="1"]', '2900');
   await pg.fill('#gc-qe [data-qe-f="exc"]', 'Rotten fascia beyond the decking line is extra.');
-  await pg.selectOption('#gc-qe-pay', 'receipt'); await pg.locator('#gc-qe [data-qe-f="final"]').check(); await pg.fill('#gc-qe [data-ps-f="v"][data-i="0"]', '250'); /* PAYTERMS: the deposit is the schedule's first row */
+  await pg.selectOption('#gc-qe-pay', 'receipt'); await pg.locator('#gc-qe [data-qe-f="final"]').check(); /* ESTPAYFIX: a new residential estimate of $10,000 or more starts 10% / 40% / 50% (on by default) */
   await pg.locator('#gc-qe [data-qe="save"]').tap();
-  const saved = await H.waitFor(M, () => { const b = document.querySelector('#gc-qe [data-qe-st]'); return b && /Saved ✓/.test(b.textContent) ? b.textContent : null; }, null, 8000);
+  const saved = await H.waitFor(M, () => { const b = document.querySelector('#gc-qe [data-qe-msg]'); return b && /Saved ✓/.test(b.textContent) ? b.textContent : null; }, null, 8000);
   ok(/^Saved ✓/.test(saved || ''), 'Save → "Saved ✓"', saved);
   const id = await M.ev(() => window._gcQuickEst.state().cur.id);
   const e1 = await M.ev(id => (window._gcEstimatesState || window._crm.estimates || []).find(e => e.id === id) || null, id);
@@ -130,7 +130,7 @@ try {
   ok(pv && pv.trades.length === 2 && /^Roofing - \$15,200\.00 :: Tear off and haul away 27 squares of existing roofing \(2 layers\)\./.test(pv.trades[0]) && /Install 30 squares of architectural shingles/.test(pv.trades[0]) && /Replace 3 sheets of rotten decking/.test(pv.trades[0]) && /^Painting \/ drywall - \$2,900\.00 :: Paint 520 SF of ceilings/.test(pv.trades[1]), 'scope: the numbered trades with their lines and the typed prices', pv && pv.trades);
   ok(/The total amount of this Proposal is: \$18,100\.00/.test(T), 'the total', (T.match(/The total amount[^\n]*/) || [])[0]);
   ok(/Project Exclusions[\s\S]*Rotten fascia beyond the decking line is extra\./i.test(T), 'Project Exclusions (typed)');
-  ok(/Deposit at signing: \$250 · 50% [^·]*\(\$9,050 less the \$250 deposit\)/.test(T) && /payment terms are: due on receipt\. Final payment is due on completion\./.test(T), 'the deposit and the payment terms', (T.match(/payment terms are[^\n]*/) || [])[0]);
+  ok(/10% deposit at signing: \$1,810 · 40% at 50% complete: \$7,240 · 50% at completion: \$9,050/.test(T) && /payment terms are: due on receipt\. Final payment is due on completion\./.test(T), 'the deposit and the payment terms', (T.match(/payment terms are[^\n]*/) || [])[0]);
   ok(/Customer print:/.test(T) && /Customer Signature:/.test(T), 'the signature lines');
   ok(pv && pv.btns.some(b => /Print \/ Save as PDF/.test(b)) && pv.btns.some(b => /Word/.test(b)), 'Print / Save as PDF and ⬇ Word (.doc)', pv && pv.btns);
   if (SHOTS) await pg.screenshot({ path: path.join(SHOTS, 'quickest_pdf.png') });
@@ -140,11 +140,11 @@ try {
   const fn0 = M.fn.length;
   await M.ev(() => { const P = window._gcPause; window.__pz = P.state; P.state = function(){ const s = window.__pz(); s.paused = true; return s; }; });
   await pg.locator('#gc-qe [data-qe="send"]').tap(); await sleep(1200);
-  const s6a = await M.ev(() => ({ st: document.querySelector('#gc-qe [data-qe-st]').textContent, proc: window.__qeProc.length }));
+  const s6a = await M.ev(() => ({ st: document.querySelector('#gc-qe [data-qe-msg]').textContent, proc: window.__qeProc.length }));
   ok(/Data-entry mode is on/.test(s6a.st) && s6a.proc === 0, 'Data-entry mode on: saved, nothing sent', s6a);
   await M.ev(() => { window._gcPause.state = window.__pz; });
   await pg.locator('#gc-qe [data-qe="send"]').tap();
-  const s6 = await H.waitFor(M, () => { const b = document.querySelector('#gc-qe [data-qe-st]'); return b && /sent for approval/.test(b.textContent) ? { st: b.textContent, proc: window.__qeProc } : null; }, null, 8000);
+  const s6 = await H.waitFor(M, () => { const b = document.querySelector('#gc-qe [data-qe-msg]'); return b && /sent for approval/.test(b.textContent) ? { st: b.textContent, proc: window.__qeProc } : null; }, null, 8000);
   ok(s6 && s6.proc.length === 1 && s6.proc[0].id === id && s6.proc[0].force === false && s6.proc[0].hold === false && s6.proc[0].now === true, 'Send → patch ESTIN\'s door (the proposal + ONE ✅ Approvals item), not forced', s6);
   ok(s6 && /Nothing goes to the customer until it is approved/.test(s6.st), '"sent for approval … nothing goes to the customer until it is approved"', s6 && s6.st);
   const other = M.fn.slice(fn0).map(f => f.name).filter(n => /mail|sms|text|twilio|notify|send|portal/i.test(n));

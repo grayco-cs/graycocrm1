@@ -45,7 +45,7 @@ function toast(m){
 function off(){ try { return W.localStorage.getItem('gc_fieldsimple_off') === '1'; } catch (e) { return false; } }
 function role(){ try { return W._gcRP && typeof W._gcRP.role === 'function' ? s(W._gcRP.role()) : ''; } catch (e) { return ''; } }
 function realAdmin(){ try { return !!(W.__GC_AUTH__ && W.__GC_AUTH__.isAdmin && W.__GC_AUTH__.isAdmin()); } catch (e) { return false; } }
-function pmRole(){ var r = role(); return /project\s*manager|\bapm\b|assistant\s*p/i.test(r) && !/admin|owner|office/i.test(r); }
+function pmRole(){ var r = role(); return (/project\s*manager|\bapm\b|assistant\s*p|\bpm\b/i.test(r) || !!(W._gcApmRole && W._gcApmRole(r))) && !/admin|owner|office/i.test(r); }   /* patch ESTPAYFIX: every PM-type role (Roofing PM, Senior PM, APM) */
 var VWC = 0;   /* APPRLAG: the window's width, read once and again after a resize / turn (reading it after a change lays the page out) */
 W.addEventListener('resize', function(){ VWC = 0; }); W.addEventListener('orientationchange', function(){ VWC = 0; });
 function phone(){ if (!VWC) VWC = W.innerWidth || 0; var w = Math.min(VWC || 9999, (W.screen && W.screen.width) || 9999); return w > 0 && w <= 600; }

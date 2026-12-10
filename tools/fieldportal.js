@@ -79,7 +79,7 @@ W._gcFPJobsLoading = function(){ return !allJobs().length; };
 /* ── who gets which button (PROJLEAK's rule; never wider) ── */
 function seesAll(){ try { if (typeof W._gcProjSeesAll === 'function') return !!W._gcProjSeesAll(); } catch (e) {} return false; }
 function own(p){ return !!p && scoped([p]).length > 0; }
-function pmRole(){ return /project manager|\bapm\b|assistant p/i.test(role()); }
+function pmRole(){ return /project manager|\bapm\b|assistant p|\bpm\b/i.test(role()); }   /* patch ESTPAYFIX */
 function perms(p){
   var all = seesAll(), mine = all || own(p), pm = !all && mine && pmRole();
   return { cust: all || pm, sub: all || pm, photos: mine, msg: mine };
