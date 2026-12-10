@@ -310,7 +310,7 @@ async function feed(email, items){
    APPRHIST: what leaves the live list (older than 60 days, or past 2000) is first ARCHIVED — appended to gc_appr_audit_arch_<year>
    (never purged) — and only an entry the archive holds is taken off the live list. The decisions: approved · denied · recorded
    (approved, not sent) · answered (a plan / info request) · merged / kept (same sub? — merged / different subs). */
-const ARCH = 'gc_appr_audit_arch_', DECISIONS = { approved: 1, denied: 1, recorded: 1, answered: 1, merged: 1, kept: 1 };
+const ARCH = 'gc_appr_audit_arch_', DECISIONS = { approved: 1, denied: 1, recorded: 1, answered: 1, merged: 1, kept: 1, closed: 1 };   /* patch APPRDONE: closed — already done elsewhere */
 function aid(x){ return s(x && x.id) || (s(x && x.key) + '|' + s(x && x.at) + '|' + low(x && x.email)); }
 async function archive(items){
   const by = {}, done = {};

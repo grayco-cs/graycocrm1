@@ -365,15 +365,38 @@ async function reacctList(who){
   if (!reqs.length) return { ok: true, requests: [], canDecide: !!who.admin };
   const docs = await papersAll(), bidsBy = {};
   try { (await SP().listRows([SP().eq('collection', 'bids')])).forEach(function(r){ const u = s(r.user_id || (r.data && r.data.userId)); const d = r.data || {}; if (u && d.draft !== true && d.deleted !== true) bidsBy[u] = (bidsBy[u] || 0) + 1; }); } catch (e) {}
-  const out = [];
+  const out = [], closed = [], AS = require('./_lib/apprdone.js');
   for (const r of reqs) {
-    const row = await SP().getRow('users', s(r.oldId)).catch(function(){ return null; }), p = row && row.data;
+    let row = null, rowErr = false; try { row = await SP().getRow('users', s(r.oldId)); } catch (e) { rowErr = true; }
+    const p = row && row.data;
     const a = p ? await authUser(p.authUserId).catch(function(){ return null; }) : null;
+    /* patch APPRDONE: already done another way (the quick fix, deleted / archived, signed in since, already applied) → no card; an owner's
+       look closes it for good (status 'closed', kept; 📜 approvals history "closed — already done on … by …") */
+    const done = rowErr ? null : AS.reacctDone(r, p && (p.role === 'sub' || p.role === 'supplier') ? p : null, a);
+    if (done) {
+      if (who.admin) { try { const c = await RA.close(r, done, who.email); if (c) { closed.push(Object.assign(RA.view(c), { done: done, company: s(p && p.company) || s(r.new && r.new.company) })); await reacctLog(who, c, done, p); } } catch (e) { console.warn('[sub-accounts] reacct close', e.message); } }
+      continue;
+    }
     out.push(Object.assign(RA.view(r), { old: p ? { id: s(p.id), company: s(p.company), name: s(p.name), trades: (Array.isArray(p.trades) ? p.trades : []).map(s).filter(Boolean).slice(0, 12),
       status: statusOf(p, a, false), lastSignInAt: a ? a.lastSignInAt : '', hasLogin: !!a, createdAt: s(p.createdAt), papers: papersOut(docs[s(p.id)]), bids: bidsBy[s(p.id)] || 0,
       signinOff: p.signinDisabled === true, crmSubId: s(p.crmSubId) } : null }));
   }
-  return { ok: true, requests: out, canDecide: !!who.admin };
+  return { ok: true, requests: out, closed: closed, canDecide: !!who.admin };
+}
+/* patch APPRDONE: a closed new-account request → 📜 approvals history (once: the request is no longer pending) + this account's log */
+async function reacctLog(who, c, done, prof){
+  const AS = require('./_lib/apprdone.js'), line = AS.closedLine(done);
+  try { await require('./_lib/apprping.js').audit({ key: 'bp:ra:' + s(c.id), src: 'bp', kind: 'New account request', title: '🔁 ' + (s(prof && prof.company) || s(c.request && c.request.company) || 'a sub') + ' — new bid-site account', decision: done.status === 'approved' ? 'approved' : 'closed', by: s(who.name) || low(who.email), email: low(who.email), role: who.admin ? 'admin' : 'office', note: line }); } catch (e) {}
+  if (prof) { try { await audit(who, 'reacct-close', prof, line); } catch (e) {} }
+}
+/* patch APPRDONE: after the quick fix / a delete on one account — its open new-account requests that are done now are closed */
+async function reacctCloseFor(who, prof, force){
+  try {
+    const RA = require('./_lib/subreacct.js'), a = prof && prof.authUserId ? await authUser(prof.authUserId).catch(function(){ return null; }) : null;
+    const list = await RA.closeFor(s(prof && prof.id), force && force.gone ? null : prof, a, who.email, force || null);
+    for (const c of list) await reacctLog(who, c, c.done, prof);
+    return list.length;
+  } catch (e) { console.warn('[sub-accounts] reacct close', e.message); return 0; }
 }
 /* ═══ end patch PORTALTEAM ═══ */
 
@@ -456,11 +479,12 @@ async function act(action, body, who, event){
     let ended = 0; try { ended = await endSessions(await PA().crmData(true), prof); } catch (e) {}
     await audit(who, 'set-password', prof, (gen ? 'temporary password generated' : 'temporary password typed by staff') + (next.suggestPasswordChange ? ' · asked to change it' : '') + ' · old sign-ins ended');
     const out = { ok: true, set: true, mustChange: next.suggestPasswordChange, ended: ended };
+    out.reacctClosed = await reacctCloseFor(who, next);   /* patch APPRDONE: the quick fix — their open 🔁 new-account request is done (closed, kept) */
     if (gen) out.password = pw;   /* shown ONCE in the CRM; never stored or logged */
     return out;
   }
   if (action === 'approve') {
-    const r = await require('./portal-access.js').handler({ httpMethod: 'POST', headers: { authorization: hdr(event, 'authorization'), origin: hdr(event, 'origin') }, body: JSON.stringify({ action: 's-bids-approve', id: prof.id, approve: body.approve !== false }) });
+    const r = await require('./portal-access.js').handler({ httpMethod: 'POST', headers: { authorization: hdr(event, 'authorization'), origin: hdr(event, 'origin') }, body: JSON.stringify({ action: 's-bids-approve', id: prof.id, approve: body.approve !== false, where: '🔐 Sub portal accounts' }) });   /* patch APPRDONE: where it was decided */
     let j = {}; try { j = JSON.parse(r.body || '{}'); } catch (e) {}
     if (r.statusCode !== 200 || !j.ok) throw Fail(r.statusCode >= 400 ? r.statusCode : 502, j.error || 'Not saved.');
     await audit(who, body.approve !== false ? 'approve' : 'deny', prof, body.approve !== false ? 'approved for the bid site (approval e-mail sent)' : 'denied / bid site access revoked');
@@ -515,6 +539,7 @@ async function act(action, body, who, event){
       if (!r.ok && r.status !== 404) throw Fail(502, 'The sign-in could not be deleted (' + r.status + '). Nothing was removed.');
     }
     let ended = 0; try { ended = await endSessions(data, prof); } catch (e) {}
+    try { const nowA = new Date().toISOString(); await SP().upsertRows([SP().rowFor('acctarch', Object.assign({}, prof, { id: s(prof.id) + '.' + Date.now().toString(36), profileId: s(prof.id), archivedAt: nowA, archivedBy: low(who.email), archivedOn: '🔐 Sub portal accounts', archivedWhy: 'account deleted in 🔐 Sub portal accounts' }))], who.email); } catch (e) { console.warn('[sub-accounts] archive copy', e.message); }   /* patch APPRDONE: a copy is kept for good (never purged) */
     const keys = ['users/' + s(prof.id)].concat(body.papers === 'delete' ? ['subdocs/' + s(prof.id)] : []);
     const d = await fetch(sbUrl() + '/rest/v1/sp_rows?key=in.(' + keys.map(function(k){ return '"' + k.replace(/"/g, '') + '"'; }).join(',') + ')', { method: 'DELETE', headers: H({ Prefer: 'return=minimal' }) });
     if (!d.ok) throw Fail(502, 'The sign-in was deleted but the profile could not be (' + d.status + '). Try Delete again.');
@@ -522,6 +547,7 @@ async function act(action, body, who, event){
     if (body.linkOff === true) { const pid = portalIdOf(data, prof); if (pid) { try { await PA().subLinkRevoke(pid); linkOff = true; } catch (e) {} } }
     else { const sbp = okEmail(low(prof.email)) ? PA().bidSubId(prof.email) : ''; if (sbp && !PA().subById(data, sbp) && !PA().crmSubOf(data, prof)) { try { await PA().subLinkRevoke(sbp); linkOff = true; } catch (e) {} } }   /* a bid-only sub's portal has nothing left behind it */
     try { await setOff(prof, data, false, who); } catch (e) {}
+    await reacctCloseFor(who, prof, { status: 'closed', why: 'the old account was deleted', where: '🔐 Sub portal accounts', by: s(who.name) || low(who.email), at: new Date().toISOString(), gone: true });   /* patch APPRDONE */
     await audit(who, 'delete', prof, 'account deleted (sign-in + profile' + (body.papers === 'delete' ? ' + My Documents' : '') + ')' + (linkOff ? ' · sub portal link off' : '') + ' · CRM sub record kept');
     return { ok: true, deleted: true, ended: ended, linkOff: linkOff };
   }

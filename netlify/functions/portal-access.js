@@ -2351,6 +2351,16 @@ function isAdmin(who){ return require('./_lib/staff-role.js').isAdmin(who); }   
 const VET_SINCE = '2026-11-09';
 function SR(){ return require('./_lib/staff-role.js'); }
 function vetDue(u){ return !!u && u.approved === true && u.bidsRevoked !== true && !u.bidsApprovedAt && !u.vettedAt && (u.vetPending === true || (!!s(u.invitedJobId) && s(u.createdAt) >= VET_SINCE)); }
+/* patch APPRDONE: the sign-up cards — the rule above (owner 11/11: "when accounts are created I want to approve them from admin approvals":
+   every sub who signed up on the bid site and is not approved or denied yet; SIGNUPVERIFY: not before the e-mail is confirmed; SUBSIGNUP:
+   + joined from an invite, not checked yet) minus the ones already done (_lib/apprdone.js). done(list) gets the done ones. */
+function signupCards(data, profiles, done){
+  const AS = require('./_lib/apprdone.js');
+  const r = AS.signups(profiles, { base: function(u){ return u.role === 'sub' && u.bidsRevoked !== true && (u.approved !== true || vetDue(u)) && !SVF().svUnconfirmed(u); }, vetDue: vetDue,
+    knownSub: function(u){ try { const c = crmSubOf(data, u); return c && !/^(bid )?portal$/i.test(s(c.source)) && c.portalHold !== true && !/^SBP/.test(s(c.id)) ? c : null; } catch (e) { return null; } } });
+  if (typeof done === 'function') done(r.done);
+  return r.open;
+}
 function officeUser(data, who){ const u = arr(data && data.users).find(function(x){ return x && low(x.email) === low(who && who.email); }); return !!(u && u.active !== false && /office/i.test(s(u.role)) && !/marketing/i.test(s(u.role))); }
 function canApproveFor(data, who, pid){
   if (isAdmin(who)) return true;
@@ -2383,14 +2393,16 @@ async function staffAction(action, body, who){
     const waiting = (await dbGet('gc_sub_scope', 'select=id,project_id,sub_id,kind,title,total,version,created_by,updated_at&status=eq.waiting&limit=500')).map(function(x){
       return Object.assign({}, x, { canApprove: canApproveFor(data, who, x.project_id) }); });
     let bidsReq = [];
-    try { bidsReq = (await dbGet('sp_rows', 'select=id,data&collection=eq.users&order=key.asc')).map(function(r){ return r.data || {}; })
-      /* owner 11/11: "when accounts are created I want to approve them from admin approvals" — every sub who signed up on the bid site
-         (Request Access, or from the sub portal) and is not approved or denied yet */
-      .filter(function(u){ return u.role === 'sub' && u.bidsRevoked !== true && (u.approved !== true || vetDue(u)) && !SVF().svUnconfirmed(u); })   /* SIGNUPVERIFY: no card before the e-mail is confirmed */   /* SUBSIGNUP: + joined from an invite, not checked yet */
+    try { bidsReq = signupCards(data, (await dbGet('sp_rows', 'select=id,data&collection=eq.users&order=key.asc')).map(function(r){ return r.data || {}; }))   /* patch APPRDONE: never a card for a sign-up already done (s-signups answers the done ones) */
       .map(function(u){ return { id: s(u.id), company: s(u.company), name: s(u.name), email: low(u.email), crmSubId: s(u.crmSubId), at: s(u.bidsRequestedAt || u.createdAt), phone: s(u.phone), trades: (Array.isArray(u.trades) ? u.trades : []).map(s).filter(Boolean).slice(0, 6) /* SUBSIGNUP: arr() keeps objects only — the trades (text) were always dropped */, selfSignup: u.bidsRequested !== true, claimed: u.papersClaimed || null, city: s(u.businessCity), state: s(u.businessState), area: s(u.serviceArea), crew: u.numEmployees || null, vet: u.approved === true, invited: !!s(u.invitedJobId),
         finishMissing: (function(){ const m = []; if (!s(u.description)) m.push('description'); if (!require('./_lib/trades.js').hasArea(u)) m.push('serviceArea'); return m; })() /* patch SUBTRADES: the approval card's "Will be asked to finish" line */ }; }); } catch (e) {}
     try { bidsReq = await withPapers(bidsReq); } catch (e) {}   /* patch SIGNUPPAPERS: 📎 Papers + ⚡ Ready for quick approval */
     return { ok: true, events: events, unread: unread, links: links, waiting: waiting, bids: bidsReq, codes: relays, text: textReady(), admin: isAdmin(who), me: me, at: new Date().toISOString() };
+  }
+  if (action === 's-signups') {   /* patch APPRDONE: the sign-up cards only (read only — files nothing): a computer whose minute check is stuck re-checks its cards */
+    if (!SR().isOfficeOrAdmin(who) && !officeUser(data, who)) throw Fail(403, 'Only an admin or the office sees new subs.');
+    const done = []; const open = signupCards(data, (await dbGet('sp_rows', 'select=id,data&collection=eq.users&order=key.asc')).map(function(r){ return r.data || {}; }), function(d){ arr(d).forEach(function(x){ done.push(x); }); });
+    return { ok: true, ids: open.map(function(u){ return s(u.id); }), done: done, at: new Date().toISOString() };
   }
   if (action === 's-thread') {
     if (!okId(body.projectId) || !/^(c|s:[A-Za-z0-9_.:-]{1,80})$/.test(s(body.party))) throw Fail(400, 'Bad request');
@@ -2540,8 +2552,13 @@ async function staffAction(action, body, who){
     if (body.approve !== false && SVF().svUnconfirmed(r.data)) throw Fail(409, 'This sign-up has not confirmed its e-mail yet — it can be approved once they tap the link (🔐 Sub portal accounts → Resend).');   /* SIGNUPVERIFY */
     const ok = body.approve !== false, now = new Date().toISOString();
     const already = (r.data || {}).approved === true && (r.data || {}).bidsRevoked !== true;   /* SUBSIGNUP: joined from an invite — already in; this is GrayCo's check */
-    const prof = Object.assign({}, r.data, ok ? { approved: true, bidsRevoked: false, bidsApprovedAt: now, bidsApprovedBy: me, vetPending: false, vettedAt: now, vettedBy: me, mustFinish: (r.data || {}).mustFinish === true || !already, mustFinishAt: (r.data || {}).mustFinishAt || now } : { approved: false, bidsRevoked: true, bidsRevokedAt: now, bidsRevokedBy: me, vetPending: false });
+    const where = require('./_lib/apprdone.js').whereOf(body.where) || '✅ Approvals';   /* patch APPRDONE: who / where / when — every computer closes the card */
+    const prof0 = Object.assign({}, r.data, ok ? { approved: true, bidsRevoked: false, bidsApprovedAt: now, bidsApprovedBy: me, vetPending: false, vettedAt: now, vettedBy: me, mustFinish: (r.data || {}).mustFinish === true || !already, mustFinishAt: (r.data || {}).mustFinishAt || now } : { approved: false, bidsRevoked: true, bidsRevokedAt: now, bidsRevokedBy: me, vetPending: false });
+    const d0 = r.data || {};
+    if (ok ? (already && !vetDue(d0)) : (d0.bidsRevoked === true && d0.approved !== true)) return { ok: true, approved: ok, already: true, decidedOn: s(d0.bidsDecidedOn), decidedBy: s(d0.bidsDecidedBy || (ok ? d0.bidsApprovedBy : d0.bidsRevokedBy)) };   /* patch APPRDONE: decided already (another computer / page) — nothing is done twice, no second e-mail */
+    const prof = require('./_lib/apprdone.js').stamp(prof0, ok, where, me, now);
     await dbPost('sp_rows?on_conflict=key', [{ key: r.key, collection: 'users', id: r.id, user_id: r.id, email: low(prof.email), data: prof, updated_at: now, updated_by: who.email }], 'resolution=merge-duplicates,return=minimal');
+    try { await require('./_lib/apprping.js').audit({ key: 'bp:su:' + s(r.id), src: 'bp', kind: 'Sub sign-up', title: (ok ? 'Sign-up approved: ' : 'Sign-up denied: ') + (s(prof.company) || s(prof.name) || 'a sub'), decision: ok ? 'approved' : 'denied', by: me, email: low(who.email), role: isAdmin(who) ? 'admin' : 'office', note: 'on ' + where }); } catch (e) {}   /* patch APPRDONE: every path is in 📜 approvals history (the Approvals tab's own log of the same decision is a duplicate there and is dropped) */
     if (ok) {   /* patch BPFAST: the papers copy and the approval e-mail run side by side (the Approve click waited for both, one after the other) */
       const L = MAIL[lang(prof.lang)];
       await Promise.all([ (async function(){ try { prof.papersCrm = await papersToCrm(r.id); if (prof.papersCrm.length) await dbPost('sp_rows?on_conflict=key', [{ key: r.key, collection: 'users', id: r.id, user_id: r.id, email: low(prof.email), data: prof, updated_at: new Date().toISOString(), updated_by: who.email }], 'resolution=merge-duplicates,return=minimal'); } catch (e) {} })(),   /* patch SIGNUPPAPERS: the papers go with them into the CRM's Subs */
