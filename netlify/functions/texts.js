@@ -369,15 +369,15 @@ exports.handler = async function(event){
       const target = low((m === 'POST' ? b.email : qs.email) || who.email);
       const self = target === low(who.email), boss = !!(who.admin || who.office);
       if (!self && !boss) return J(403, { ok: false, error: 'You can see only your own notifications.' }, C);
-      if (m === 'POST' && qs.welcome) {
-        if (!who.admin) return J(403, { ok: false, error: 'Only an admin sends the welcome text.' }, C);
-        const r = await SA.welcome(target, who.email); return J(200, r, C);
+      if (m === 'POST' && qs.welcome) {   /* WELCOMEPROFILE: admins and the office (by role); { preview: true } = the exact text, nothing sent; { id } = a person with no company e-mail */
+        if (!boss) return J(403, { ok: false, error: 'Only an admin or the office sends the welcome text.' }, C);
+        const r = await SA.welcome(s(b.id) && !s(b.email) ? s(b.id) : target, who.email, { preview: !!b.preview, byId: !!s(b.id) && !s(b.email), byAdmin: !!who.admin }); return J(200, r, C);
       }
       if (m === 'POST') { const r = await SA.savePerson(target, b.patch || {}, { email: low(who.email), admin: !!who.admin, office: !!who.office }); if (!r.ok) return J(r.code || 400, r, C); }
       let v = await SA.personView(target); if (!v) return J(404, { ok: false, error: 'Not an active staff member.' }, C);
       /* PHONESAVE: a cell that is only in the alerts settings goes onto the CRM record (the person, an owner or the office — by role) */
       if (v.cell && v.cell.alerts && !v.cell.crm && (self || boss)) { try { await SA.usersPhone(target, v.cell.alerts, who.email); v = (await SA.personView(target)) || v; } catch (e) {} }
-      return J(200, Object.assign({ ok: true, canAppr: !!who.admin, canEdit: self || boss, canWelcome: !!who.admin, self }, v), C);
+      return J(200, Object.assign({ ok: true, canAppr: !!who.admin, canEdit: self || boss, canWelcome: !!(who.admin || who.office), self }, v), C);
     }
     /* patch SMSALERT: Admin → 📱 Text alerts to cell phones (admins) — gc_lead_inbox_kv "gc_sms_alerts" */
     if (qs.alerts) {

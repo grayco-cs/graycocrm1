@@ -417,17 +417,31 @@ async function cellOf(email){ email = low(email); let pp = {}; try { pp = await 
 /* NOTIFYPROF (owner 12/1): "📨 Send welcome text" on an employee's profile (an admin presses it) — ONE staff text from the staff-alerts
    number. A staff text (tag 'staff'): it goes in data-entry mode like every staff alert (_lib/pause PASS_TAGS); never to a phone
    that texted STOP; logged in the text log (TEXTLOG). Never a customer. */
-async function welcome(email, by){
-  email = low(email); if (!staffEmail(email)) return { ok: false, why: 'not a staff e-mail' };
-  if (env('SMS_ALERTS_OFF') === '1') return { ok: false, why: 'staff texts are off (SMS_ALERTS_OFF)' };
+async function welcome(email, by, o){
+  o = o || {}; const key = s(email), ek = low(email);
+  if (!staffEmail(ek) && !(o.byId && key)) return { ok: false, why: 'not a staff e-mail' };
+  if (env('SMS_ALERTS_OFF') === '1' && !o.preview) return { ok: false, why: 'staff texts are off (SMS_ALERTS_OFF)' };
   let pp = {}; try { pp = await _D.people(); } catch (e) {}
-  const x = staffList(pp).find(y => y.email === email); if (!x) return { ok: false, why: 'not an active staff member' };
-  const ph = await cellOf(email); if (!ph) return { ok: false, why: x.name + ' has no cell number — add it in their profile first' };
+  /* WELCOMEPROFILE: a person on the people list with no @grayco-cs.com e-mail (a new field hire) is found by their record id */
+  let x = staffEmail(ek) ? staffList(pp).find(y => y.email === ek) : null, ph = '';
+  if (!x && o.byId) { const u = arr(pp.users).find(y => s(y.id) === key && y.deleted !== true && isActiveUser(y)); if (u) { x = { email: low(u.email), name: s(u.name) || 'there', u }; ph = phone10(require('./staffphone.js').of(u)); if (ph.length !== 10) ph = ''; } }
+  if (!x) return { ok: false, why: 'not an active staff member' };
+  if (!ph && staffEmail(x.email)) ph = await cellOf(x.email);
+  if (!ph) return { ok: false, noCell: true, why: x.name + ' has no cell number — add it in their profile first' };
   const opt = await _D.optouts(); if (opt[ph]) return { ok: false, why: tidy(ph) + ' texted STOP — they must text START to the GrayCo number first', to: tidy(ph) };
   const first = s(x.name).split(/\s+/)[0] || 'there';
-  const body = 'GrayCo: Welcome to GrayCo texts, ' + first + '! You\'ll get your lead and job alerts here. Reply STOP to turn them off.';
-  let r = null; try { r = await sendL(ph, body, fromNum(), 'staff', { who: x.name, email, kind: 'staff', type: 'welcome', by: low(by) }); } catch (e) { r = { ok: false, why: s(e && e.message) }; }
-  return r && r.ok ? { ok: true, to: tidy(ph), text: body } : { ok: false, why: s(r && (r.why || r.error)) || 'Twilio did not send it', to: tidy(ph) };
+  /* WELCOMEPROFILE (owner 12/10): "Finish your profile (2 min): <link>" inside this same text while 👋 New-hire profile link is on */
+  const HP = require('./hireprof.js'); let hp = null;
+  try { if (await HP._D.isOn()) hp = await HP.prepare((x.u && x.u.id) || x.email); } catch (e) { hp = null; }
+  const body = 'GrayCo: Welcome to GrayCo texts, ' + first + '! You\'ll get your lead and job alerts here.' + (hp ? ' ' + HP.line(hp.link) + '.' : '') + ' Reply STOP to turn them off.';
+  const qe = x.email || ('id:' + key);
+  let quiet = false; try { const SQ = require('./staffquiet.js'), ow = {}; require('./owners.js').admins(arr(pp.users), arr(pp.staff)).forEach(y => { ow[low(y.email)] = true; });
+    quiet = SQ.quietFor(now(), Object.assign({}, await SQ.settings(), { sat: false, sun: false }), qe, ow); } catch (e) { quiet = false; }
+  if (o.preview) return { ok: true, preview: true, to: tidy(ph), text: body, quiet, until: quiet ? '7 AM' : '', link: hp ? hp.link : '', sentAt: hp ? hp.sentAt : '', doneAt: hp ? hp.doneAt : '' };
+  /* QUIET6: through the staff quiet hours (an employee 6 PM → 7 AM) — held for 7 AM, never an extra text */
+  let r = null; try { r = await staffDirect(ph, body, { email: qe, text: body.replace(/^GrayCo:\s*/, ''), ctx: { who: x.name, email: x.email, kind: 'staff', type: 'welcome', by: low(by) } }); } catch (e) { r = { ok: false, why: s(e && e.message) }; }
+  if (r && r.ok && hp) { try { await HP.activate(hp.id, hp.n, by, !!o.byAdmin); } catch (e) {} }
+  return r && r.ok ? { ok: true, to: tidy(ph), text: body, held: !!r.held, until: r.held ? '7 AM' : '', link: hp ? hp.link : '' } : { ok: false, why: s(r && (r.why || r.error)) || 'Twilio did not send it', to: tidy(ph) };
 }
 
 /* QUIET6 (owner 12/8: "No texts after 6 PM for any employees unless emergency; admin can get them up to 9 PM"): a proactive text

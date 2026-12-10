@@ -1,0 +1,373 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Finish your GrayCo profile</title>
+<link rel="manifest" href="/crm.webmanifest">
+<link rel="apple-touch-icon" href="/crm-icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="GrayCo">
+<meta name="theme-color" content="#14532d">
+<!-- patch WELCOMEPROFILE (owner 12/10): the page a new hire opens from the "Welcome to GrayCo" text. One person, a signed link
+     (7 days, the newest only). Saves only these profile fields; never SSN, bank, tax or W-4 (payroll onboarding, from the office). -->
+<style>
+:root{--g:#15803d;--g2:#14532d;--line:#d1d5db;--mut:#6b7280;--bg:#f6f7f5;--bad:#b91c1c}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:#111827;font:16px/1.4 Inter,system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif}
+header{background:var(--g2);color:#fff;padding:calc(14px + env(safe-area-inset-top,0px)) 16px 16px;position:relative}
+header h1{font-size:21px;margin:30px 0 4px}
+header p{margin:0;color:#d1fae5;font-size:14px}
+.lang{position:absolute;top:calc(12px + env(safe-area-inset-top,0px));right:12px;min-height:40px;min-width:44px;padding:0 12px;border-radius:20px;border:1px solid rgba(255,255,255,.5);background:transparent;color:#fff;font:600 13px inherit;font-family:inherit;cursor:pointer}
+.lang b{color:#bbf7d0}
+main{max-width:560px;margin:0 auto;padding:12px 16px 40px}
+.card{background:#fff;border:1px solid #e5e7eb;border-radius:14px;padding:14px;margin:12px 0}
+.card h2{font-size:15px;margin:0 0 10px;color:var(--g2)}
+label{display:block;font-size:13px;font-weight:600;color:#374151;margin:10px 0 4px}
+label .opt{font-weight:400;color:var(--mut)}
+input[type=text],input[type=password],input[type=tel],input[type=email],input[type=date],select{width:100%;min-height:46px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;font:16px inherit;font-family:inherit;background:#fff;color:#111827}
+input:focus,select:focus{outline:2px solid #86efac;border-color:var(--g)}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.row3{display:grid;grid-template-columns:2fr 1fr 1fr;gap:10px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:4px}
+.chips label{display:inline-flex;align-items:center;gap:6px;margin:0;padding:9px 12px;border:1px solid var(--line);border-radius:999px;font-weight:500;background:#fff;min-height:42px}
+.chips input{width:18px;height:18px;margin:0;accent-color:var(--g)}
+.chips label:has(input:checked){border-color:var(--g);background:#f0fdf4}
+.photo{display:flex;align-items:center;gap:12px}
+.photo .pic{width:72px;height:72px;border-radius:50%;background:#e5e7eb center/cover no-repeat;display:flex;align-items:center;justify-content:center;font-size:28px;color:#9ca3af;flex-shrink:0}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:#fff;font:600 15px inherit;font-family:inherit;color:#111827;cursor:pointer}
+.btn.pri{background:var(--g);border-color:var(--g);color:#fff;width:100%;min-height:54px;font-size:17px}
+.btn[disabled]{opacity:.6}
+.cards{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.cards img{width:84px;height:56px;object-fit:cover;border-radius:6px;border:1px solid var(--line)}
+.mut{color:var(--mut);font-size:13px}
+.pay{background:#f0fdf4;border:1px solid #bbf7d0;border-radius:12px;padding:12px 14px;margin:14px 0;font-size:14px;color:#14532d}
+.msg{min-height:22px;margin:10px 0;font-size:14px}
+.msg.bad{color:var(--bad)} .msg.ok{color:var(--g)}
+.done{text-align:center;padding:30px 10px}
+.done .big{font-size:48px}
+[hidden]{display:none!important}
+.steps{display:flex;gap:6px;margin:14px 0 0}.steps span{flex:1;height:5px;border-radius:3px;background:rgba(255,255,255,.3)}.steps span.on{background:#bbf7d0}
+.pw{position:relative}.pw input{padding-right:52px}
+.eye{position:absolute;right:4px;top:50%;transform:translateY(-50%);min-width:44px;min-height:40px;border:0;background:transparent;font-size:20px;cursor:pointer}
+.meter{height:6px;border-radius:3px;background:#e5e7eb;margin-top:8px;overflow:hidden}.meter i{display:block;height:100%;width:0;background:var(--bad)}
+.how{display:flex;gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid #f1f5f9}.how:last-child{border-bottom:0}
+.how .n{width:30px;height:30px;border-radius:50%;background:var(--g);color:#fff;font-weight:700;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.how .ic{width:46px;height:46px;border-radius:10px;border:1px solid var(--line);display:flex;align-items:center;justify-content:center;flex-shrink:0;background:#fff}
+.how .ic svg{width:26px;height:26px;stroke:#2563eb;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.how b{font-weight:700}
+</style>
+</head>
+<body>
+<header>
+  <h1 data-t="title">Finish your GrayCo profile</h1>
+  <p id="hi" data-t="sub">About 2 minutes. It helps us get your shirts, gear and paperwork right.</p>
+  <div class="steps" aria-hidden="true"><span id="st1" class="on"></span><span id="st2"></span><span id="st3"></span></div>
+</header>
+<main>
+  <div id="err" class="card" hidden><div class="msg bad" id="errMsg"></div></div>
+  <form id="pwStep" class="card" hidden novalidate>
+    <h2 id="pwHead">Welcome</h2>
+    <p class="mut" id="pwSay"></p>
+    <label for="pw" id="pwLab" data-t="pwNew">Make a password</label>
+    <div class="pw"><input type="password" id="pw" autocomplete="new-password" maxlength="72"><button type="button" class="eye" id="eye" aria-label="Show password">👁</button></div>
+    <div id="pwHelp"><div class="meter"><i id="meter"></i></div><div class="mut" id="strength"></div></div>
+    <div class="msg" id="pwMsg" role="status"></div>
+    <button type="submit" class="btn pri" id="pwGo" data-t="pwGo">Set password and sign in</button>
+  </form>
+  <form id="f" hidden autocomplete="on" novalidate>
+    <section class="card">
+      <h2 data-t="sAbout">About you</h2>
+      <div class="photo"><div class="pic" id="pic">👤</div>
+        <div><button type="button" class="btn" id="picBtn" data-t="photoBtn">📷 Add a photo</button> <span class="mut" data-t="opt">(optional)</span>
+        <input type="file" id="picFile" accept="image/*" hidden></div></div>
+      <label for="aka"><span data-t="pref">Preferred name</span> <span class="opt" data-t="prefHint">(what the crew calls you)</span></label>
+      <input type="text" id="aka" name="aka" maxlength="40" autocomplete="nickname">
+      <label for="phone" data-t="cell">Cell phone</label>
+      <input type="tel" id="phone" name="phone" inputmode="tel" autocomplete="tel">
+      <label for="personalEmail"><span data-t="pemail">Personal e-mail</span> <span class="opt" data-t="opt">(optional)</span></label>
+      <input type="email" id="personalEmail" name="personalEmail" inputmode="email" autocomplete="email">
+    </section>
+    <section class="card">
+      <h2 data-t="sHome">Home address</h2>
+      <label for="address" data-t="street">Street</label>
+      <input type="text" id="address" name="address" autocomplete="street-address">
+      <div class="row3">
+        <div><label for="city" data-t="city">City</label><input type="text" id="city" name="city" autocomplete="address-level2"></div>
+        <div><label for="state" data-t="state">State</label><input type="text" id="state" name="state" maxlength="20" autocomplete="address-level1"></div>
+        <div><label for="zip" data-t="zip">ZIP</label><input type="text" id="zip" name="zip" inputmode="numeric" maxlength="10" autocomplete="postal-code"></div>
+      </div>
+    </section>
+    <section class="card">
+      <h2 data-t="sEmerg">Emergency contact</h2>
+      <label for="emergName" data-t="ename">Name</label>
+      <input type="text" id="emergName" name="emergName">
+      <div class="row">
+        <div><label for="emergPhone" data-t="ephone">Phone</label><input type="tel" id="emergPhone" name="emergPhone" inputmode="tel"></div>
+        <div><label for="emergRelation" data-t="erel">Relation</label><input type="text" id="emergRelation" name="emergRelation" data-ph="erelPh"></div>
+      </div>
+    </section>
+    <section class="card">
+      <h2 data-t="sGear">Shirts &amp; gear</h2>
+      <div class="row">
+        <div><label for="shirtSize" data-t="shirt">Shirt size</label><select id="shirtSize" name="shirtSize"><option value="">—</option></select></div>
+        <div><label for="bootSize"><span data-t="boot">Boot size</span> <span class="opt" data-t="opt">(optional)</span></label><input type="text" id="bootSize" name="bootSize" maxlength="6" inputmode="decimal"></div>
+      </div>
+      <label data-t="ppe">T-shirt / PPE you need</label>
+      <div class="chips" id="ppe"></div>
+    </section>
+    <section class="card">
+      <h2 data-t="sSkills">Skills &amp; certifications</h2>
+      <div class="chips" id="certs"></div>
+      <label for="certOther"><span data-t="other">Other</span> <span class="opt" data-t="opt">(optional)</span></label>
+      <input type="text" id="certOther" maxlength="120" data-ph="otherCertPh">
+      <label><span data-t="cardPics">Photos of your cards</span> <span class="opt" data-t="opt">(optional)</span></label>
+      <button type="button" class="btn" id="cardBtn" data-t="cardBtn">📷 Add card photo</button>
+      <input type="file" id="cardFile" accept="image/*" hidden>
+      <div class="cards" id="cardList"></div>
+      <div class="mut" id="cardNote"></div>
+    </section>
+    <section class="card">
+      <h2 data-t="sDrive">Driving</h2>
+      <label data-t="dl">Driver's license?</label>
+      <div class="chips"><label><input type="radio" name="hasDL" value="yes"> <span data-t="yes">Yes</span></label><label><input type="radio" name="hasDL" value="no"> <span data-t="no">No</span></label></div>
+      <div id="dlExpBox" hidden><label for="licExp" data-t="dlExp">License expires</label><input type="date" id="licExp" name="licExp"><div class="mut" data-t="noNumber">We don't need the license number.</div></div>
+      <div class="row">
+        <div><label for="vehicle"><span data-t="veh">Vehicle</span> <span class="opt" data-t="opt">(optional)</span></label><input type="text" id="vehicle" name="vehicle" maxlength="60" data-ph="vehPh"></div>
+        <div><label for="vehiclePlate"><span data-t="plate">Plate</span> <span class="opt" data-t="opt">(optional)</span></label><input type="text" id="vehiclePlate" name="vehiclePlate" maxlength="12"></div>
+      </div>
+    </section>
+    <section class="card">
+      <h2 data-t="sLang">Languages you speak</h2>
+      <div class="chips" id="langs"></div>
+      <label for="langOther"><span data-t="other">Other</span> <span class="opt" data-t="opt">(optional)</span></label>
+      <input type="text" id="langOther" maxlength="60">
+    </section>
+    <div class="pay" id="payLine">🧾 <span data-t="pay">Payroll papers come separately from the office.</span></div>
+    <div class="msg" id="msg" role="status"></div>
+    <button type="submit" class="btn pri" id="saveBtn" data-t="save">Save my profile</button>
+    <p class="mut" id="expLine" style="text-align:center"></p>
+  </form>
+  <section id="app" hidden>
+    <div class="card"><h2 data-t="appHead">Put GrayCo on your phone</h2><p class="mut" data-t="appSay">Then GrayCo opens like an app — one tap from your home screen.</p>
+      <div id="appIos" hidden>
+        <div class="how"><div class="n">1</div><div class="ic"><svg viewBox="0 0 24 24"><path d="M12 3v12"/><path d="M8 7l4-4 4 4"/><path d="M5 11v9h14v-9"/></svg></div><div data-h="ios1">Tap <b>Share</b> ⬆ at the bottom of Safari.</div></div>
+        <div class="how"><div class="n">2</div><div class="ic"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M12 8v8M8 12h8"/></svg></div><div data-h="ios2">Scroll down and tap <b>Add to Home Screen</b>.</div></div>
+        <div class="how"><div class="n">3</div><div class="ic" style="font-weight:700;color:#2563eb">Add</div><div data-h="ios3">Tap <b>Add</b> (top right).</div></div>
+      </div>
+      <div id="appAnd" hidden>
+        <button type="button" class="btn pri" id="installBtn" hidden data-t="install">📲 Install app</button>
+        <div id="andMenu">
+          <div class="how"><div class="n">1</div><div class="ic" style="font-size:24px;font-weight:700;color:#2563eb">⋮</div><div data-h="and1">Tap the <b>⋮</b> menu (top right of Chrome).</div></div>
+          <div class="how"><div class="n">2</div><div class="ic"><svg viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M12 8v8M9 13l3 3 3-3"/></svg></div><div data-h="and2">Tap <b>Install app</b> or <b>Add to Home screen</b>.</div></div>
+          <div class="how"><div class="n">3</div><div class="ic" style="font-weight:700;color:#2563eb">Install</div><div data-h="and3">Tap <b>Install</b>.</div></div>
+        </div>
+      </div>
+      <div id="appOther" hidden class="mut" data-t="appOther">On your phone, open this page in Safari (iPhone) or Chrome (Android) to add GrayCo to your home screen.</div>
+      <div class="msg ok" id="appMsg"></div>
+    </div>
+    <button type="button" class="btn pri" id="doneBtn" data-t="done">Done — open GrayCo</button>
+  </section>
+</div>
+</main>
+<script>
+(function(){
+'use strict';
+var FN = '/.netlify/functions/hire-profile';
+var T = {
+  en: { title: 'Finish your GrayCo profile', sub: 'About 2 minutes. It helps us get your shirts, gear and paperwork right.', hi: 'Hi {n}! About 2 minutes. It helps us get your shirts, gear and paperwork right.',
+    welcome: 'Welcome, {n}!', welcome0: 'Welcome!', pwSaySet: 'First, make your GrayCo password. You will use it to sign in to the GrayCo app.', pwSayIn: 'You already have a GrayCo password. Type it to sign in.',
+    pwNew: 'Make a password', pwOld: 'Your GrayCo password', pwGo: 'Set password and sign in', pwGoIn: 'Sign in', pwRule: 'At least {m} characters.', pwShow: 'Show password', pwHide: 'Hide password',
+    weak: 'Too short', ok: 'OK — longer is stronger', good: 'Good', strong: 'Strong', short: 'Use at least {m} characters.', signing: 'Signing in…',
+    sAbout: 'About you', photoBtn: '📷 Add a photo', photoChange: '📷 Change photo', opt: '(optional)', pref: 'Preferred name', prefHint: '(what the crew calls you)', cell: 'Cell phone', pemail: 'Personal e-mail',
+    sHome: 'Home address', street: 'Street', city: 'City', state: 'State', zip: 'ZIP', sEmerg: 'Emergency contact', ename: 'Name', ephone: 'Phone', erel: 'Relation', erelPh: 'Wife, dad, friend…',
+    sGear: 'Shirts & gear', shirt: 'Shirt size', boot: 'Boot size', ppe: 'T-shirt / PPE you need', sSkills: 'Skills & certifications', other: 'Other', otherCertPh: 'Forklift, welding cert…',
+    cardPics: 'Photos of your cards', cardBtn: '📷 Add card photo', cardMax: 'Up to 3 photos.', sDrive: 'Driving', dl: "Driver's license?", yes: 'Yes', no: 'No', dlExp: 'License expires',
+    noNumber: "We don't need the license number.", veh: 'Vehicle', vehPh: '2018 Ford F-150', plate: 'Plate', sLang: 'Languages you speak', pay: 'Payroll papers come separately from the office.',
+    save: 'Save my profile', saving: 'Saving…', saved: '✓ Saved', badPhone: 'Check the phone numbers (10 digits).', badEmail: 'Check the e-mail.', net: 'Could not reach GrayCo — check your signal and try again.',
+    ask: 'Ask the office for a new link.', wrongpw: 'That is not your GrayCo password.', slow: 'Too many tries — wait an hour, or ask the office.',
+    appHead: 'Put GrayCo on your phone', appSay: 'Then GrayCo opens like an app — one tap from your home screen.', install: '📲 Install app', installed: '✓ Installed — find GrayCo on your home screen.',
+    ios1: 'Tap <b>Share</b> ⬆ at the bottom of Safari.', ios2: 'Scroll down and tap <b>Add to Home Screen</b>.', ios3: 'Tap <b>Add</b> (top right).',
+    and1: 'Tap the <b>⋮</b> menu (top right of Chrome).', and2: 'Tap <b>Install app</b> or <b>Add to Home screen</b>.', and3: 'Tap <b>Install</b>.',
+    appOther: 'On your phone, open GrayCo in Safari (iPhone) or Chrome (Android) to add it to your home screen.', done: 'Done — open GrayCo',
+    ppeL: { tshirt: 'T-shirts', hardhat: 'Hard hat', glasses: 'Safety glasses', gloves: 'Gloves', vest: 'Hi-vis vest', boots: 'Work boots', harness: 'Fall harness', ear: 'Ear plugs', resp: 'Dust mask / respirator' },
+    certL: { osha10: 'OSHA 10', osha30: 'OSHA 30', rrp: 'EPA Lead (RRP)', fall: 'Fall protection', cpr: 'First aid / CPR', forklift: 'Forklift', lift: 'Aerial / scissor lift', cdl: 'CDL', scaffold: 'Scaffold' },
+    langL: { en: 'English', es: 'Spanish' } },
+  es: { title: 'Complete su perfil de GrayCo', sub: 'Unos 2 minutos. Nos ayuda con sus camisas, equipo y papeles.', hi: '¡Hola {n}! Unos 2 minutos. Nos ayuda con sus camisas, equipo y papeles.',
+    welcome: '¡Bienvenido, {n}!', welcome0: '¡Bienvenido!', pwSaySet: 'Primero, cree su contraseña de GrayCo. La usará para entrar a la app de GrayCo.', pwSayIn: 'Ya tiene una contraseña de GrayCo. Escríbala para entrar.',
+    pwNew: 'Cree una contraseña', pwOld: 'Su contraseña de GrayCo', pwGo: 'Guardar contraseña y entrar', pwGoIn: 'Entrar', pwRule: 'Al menos {m} caracteres.', pwShow: 'Mostrar contraseña', pwHide: 'Ocultar contraseña',
+    weak: 'Muy corta', ok: 'Bien — más larga es más segura', good: 'Buena', strong: 'Fuerte', short: 'Use al menos {m} caracteres.', signing: 'Entrando…',
+    sAbout: 'Sobre usted', photoBtn: '📷 Agregar foto', photoChange: '📷 Cambiar foto', opt: '(opcional)', pref: 'Nombre preferido', prefHint: '(como le dice el equipo)', cell: 'Celular', pemail: 'Correo personal',
+    sHome: 'Dirección de casa', street: 'Calle', city: 'Ciudad', state: 'Estado', zip: 'Código postal', sEmerg: 'Contacto de emergencia', ename: 'Nombre', ephone: 'Teléfono', erel: 'Parentesco', erelPh: 'Esposa, papá, amigo…',
+    sGear: 'Camisas y equipo', shirt: 'Talla de camisa', boot: 'Talla de bota', ppe: 'Camisetas / equipo de protección que necesita', sSkills: 'Oficios y certificaciones', other: 'Otro', otherCertPh: 'Montacargas, soldadura…',
+    cardPics: 'Fotos de sus tarjetas', cardBtn: '📷 Agregar foto de tarjeta', cardMax: 'Hasta 3 fotos.', sDrive: 'Manejo', dl: '¿Tiene licencia de manejo?', yes: 'Sí', no: 'No', dlExp: 'La licencia vence',
+    noNumber: 'No necesitamos el número de licencia.', veh: 'Vehículo', vehPh: 'Ford F-150 2018', plate: 'Placa', sLang: 'Idiomas que habla', pay: 'Los papeles de nómina llegan aparte, de la oficina.',
+    save: 'Guardar mi perfil', saving: 'Guardando…', saved: '✓ Guardado', badPhone: 'Revise los teléfonos (10 dígitos).', badEmail: 'Revise el correo.', net: 'No se pudo conectar con GrayCo — revise su señal e intente otra vez.',
+    ask: 'Pida un enlace nuevo a la oficina.', wrongpw: 'Esa no es su contraseña de GrayCo.', slow: 'Demasiados intentos — espere una hora o pregunte a la oficina.',
+    appHead: 'Ponga GrayCo en su teléfono', appSay: 'Así GrayCo se abre como una app — con un toque desde su pantalla de inicio.', install: '📲 Instalar app', installed: '✓ Instalada — busque GrayCo en su pantalla de inicio.',
+    ios1: 'Toque <b>Compartir</b> ⬆ abajo en Safari.', ios2: 'Baje y toque <b>Agregar a pantalla de inicio</b>.', ios3: 'Toque <b>Agregar</b> (arriba a la derecha).',
+    and1: 'Toque el menú <b>⋮</b> (arriba a la derecha en Chrome).', and2: 'Toque <b>Instalar app</b> o <b>Agregar a la pantalla principal</b>.', and3: 'Toque <b>Instalar</b>.',
+    appOther: 'En su teléfono, abra GrayCo en Safari (iPhone) o Chrome (Android) para agregarlo a su pantalla de inicio.', done: 'Listo — abrir GrayCo',
+    ppeL: { tshirt: 'Camisetas', hardhat: 'Casco', glasses: 'Lentes de seguridad', gloves: 'Guantes', vest: 'Chaleco reflejante', boots: 'Botas de trabajo', harness: 'Arnés', ear: 'Tapones de oído', resp: 'Cubrebocas / respirador' },
+    certL: { osha10: 'OSHA 10', osha30: 'OSHA 30', rrp: 'EPA Plomo (RRP)', fall: 'Protección contra caídas', cpr: 'Primeros auxilios / RCP', forklift: 'Montacargas', lift: 'Plataforma elevadora', cdl: 'CDL', scaffold: 'Andamios' },
+    langL: { en: 'Inglés', es: 'Español' } }
+};
+/* stored values are in English (staff read them); the page shows them in the chosen language */
+var PPE = ['tshirt', 'hardhat', 'glasses', 'gloves', 'vest', 'boots', 'harness', 'ear', 'resp'], CERT = ['osha10', 'osha30', 'rrp', 'fall', 'cpr', 'forklift', 'lift', 'cdl', 'scaffold'], LANGS = ['en', 'es'];
+var SHIRTS = ['S', 'M', 'L', 'XL', '2XL', '3XL', '4XL'];
+function $(id){ return document.getElementById(id); }
+function s(v){ return v == null ? '' : String(v).trim(); }
+function lsGet(k){ try { return localStorage.getItem(k); } catch (e) { return null; } }
+function lsSet(k, v){ try { localStorage.setItem(k, v); } catch (e) {} }
+/* EN / ES: the button exists ONLY for a person whose record says Speaks Spanish; everyone starts in English */
+var LANG = 'en', ES_OK = false, FIRST = '', MODE = 'set', PWMIN = 10;
+var tok = (location.hash.match(/[#&]t=([A-Za-z0-9_.-]+)/) || [])[1] || '';
+var photo = null, cards = [], STEP = '';
+function t(k){ return (T[LANG] || T.en)[k] || T.en[k] || k; }
+function chips(box, keys, labels, name){ box.innerHTML = keys.map(function(k){ return '<label><input type="checkbox" name="' + name + '" value="' + k + '"> <span data-c="' + name + ':' + k + '">' + labels[k] + '</span></label>'; }).join(''); }
+function langBtn(){
+  if (!ES_OK || $('langBtn')) return;
+  var b = document.createElement('button'); b.type = 'button'; b.className = 'lang'; b.id = 'langBtn'; b.setAttribute('aria-label', 'English / Español');
+  b.onclick = function(){ LANG = LANG === 'es' ? 'en' : 'es'; lsSet('gc_lang_hire', LANG); paint(); };
+  document.querySelector('header').insertBefore(b, document.querySelector('header').firstChild);
+}
+function setEs(on){ ES_OK = !!on; var pick = lsGet('gc_lang_hire'); LANG = ES_OK && pick === 'es' ? 'es' : 'en'; langBtn(); paint(); }   /* flagged: English first, the button to switch (remembered); not flagged: English, no button */
+function paint(){
+  document.documentElement.lang = LANG;
+  if ($('langBtn')) $('langBtn').innerHTML = LANG === 'es' ? 'EN / <b>ES</b>' : '<b>EN</b> / ES';
+  document.querySelectorAll('[data-t]').forEach(function(el){ el.textContent = t(el.getAttribute('data-t')); });
+  document.querySelectorAll('[data-h]').forEach(function(el){ el.innerHTML = t(el.getAttribute('data-h')); });
+  document.querySelectorAll('[data-ph]').forEach(function(el){ el.placeholder = t(el.getAttribute('data-ph')); });
+  document.querySelectorAll('[data-c]').forEach(function(el){ var p = el.getAttribute('data-c').split(':'); var L = p[0] === 'ppe' ? t('ppeL') : p[0] === 'cert' ? t('certL') : t('langL'); el.textContent = L[p[1]]; });
+  if (FIRST && STEP === 'prof') $('hi').textContent = t('hi').replace('{n}', FIRST);
+  $('pwHead').textContent = FIRST ? t('welcome').replace('{n}', FIRST) : t('welcome0');
+  $('pwSay').textContent = MODE === 'signin' ? t('pwSayIn') : t('pwSaySet') + ' ' + t('pwRule').replace('{m}', PWMIN);
+  $('pwLab').textContent = MODE === 'signin' ? t('pwOld') : t('pwNew');
+  $('pwGo').textContent = MODE === 'signin' ? t('pwGoIn') : t('pwGo');
+  $('pwHelp').hidden = MODE === 'signin';
+  $('eye').setAttribute('aria-label', $('pw').type === 'password' ? t('pwShow') : t('pwHide'));
+  strength();
+  if (photo) $('picBtn').textContent = t('photoChange');
+  $('cardNote').textContent = cards.length >= 3 ? t('cardMax') : '';
+  if (!$('err').hidden) $('errMsg').textContent = t('ask');
+  document.title = t('title');
+}
+function show(step){
+  STEP = step; ['pwStep', 'f', 'app', 'err'].forEach(function(id){ $(id).hidden = true; });
+  $(step === 'pw' ? 'pwStep' : step === 'prof' ? 'f' : step === 'app' ? 'app' : 'err').hidden = false;
+  $('st1').className = 'on'; $('st2').className = step === 'prof' || step === 'app' ? 'on' : ''; $('st3').className = step === 'app' ? 'on' : '';
+  if (step === 'app') { $('hi').textContent = ''; $('pwHead').textContent = ''; }
+  paint(); window.scrollTo(0, 0);
+}
+/* a used / run-out / replaced / bad link: one line, no name, no account details */
+function ask(){ show('err'); $('errMsg').textContent = t('ask'); }
+/* ── STEP 1: password ── */
+function score(p){ var n = 0; if (p.length >= PWMIN) n++; if (p.length >= 14) n++; if (/[a-z]/.test(p) && /[A-Z]/.test(p)) n++; if (/\d/.test(p)) n++; if (/[^A-Za-z0-9]/.test(p)) n++; return p.length < PWMIN ? 0 : Math.min(3, n); }
+function strength(){ var p = $('pw').value, k = score(p), m = $('meter'); m.style.width = (p ? [20, 50, 75, 100][k] : 0) + '%'; m.style.background = ['#b91c1c', '#d97706', '#65a30d', '#15803d'][k]; $('strength').textContent = p ? t(['weak', 'ok', 'good', 'strong'][k]) + (p.length < PWMIN ? ' — ' + t('pwRule').replace('{m}', PWMIN) : '') : t('pwRule').replace('{m}', PWMIN); }
+$('pw').addEventListener('input', strength);
+$('eye').onclick = function(){ var i = $('pw'); i.type = i.type === 'password' ? 'text' : 'password'; this.textContent = i.type === 'password' ? '👁' : '🙈'; paint(); };
+function keep(ses){
+  var u = ses.user || {}, now = Date.now();
+  lsSet('gc_auth_v1', JSON.stringify({ access_token: ses.access_token, refresh_token: ses.refresh_token, expires_at: ses.expires_at || Math.floor(now / 1000) + (ses.expires_in || 3600),
+    email: s(u.email).toLowerCase(), uid: u.id || '', role: '', roleKnown: false, marketing: false, validatedAt: now }));
+  lsSet('gc_auth_last_active', String(now)); lsSet('gc_auth_last_email', s(u.email).toLowerCase());
+}
+function bearer(){ try { var j = JSON.parse(lsGet('gc_auth_v1') || 'null'); return j && j.access_token ? j.access_token : ''; } catch (e) { return ''; } }
+$('pwStep').addEventListener('submit', function(ev){
+  ev.preventDefault(); var p = $('pw').value, m = $('pwMsg'); m.className = 'msg';
+  if (MODE !== 'signin' && p.length < PWMIN) { m.className = 'msg bad'; m.textContent = t('short').replace('{m}', PWMIN); return; }
+  $('pwGo').disabled = true; m.textContent = t('signing');
+  fetch(FN, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'claim', t: tok, password: p }) }).then(function(r){ return r.json(); }).then(function(d){
+    $('pwGo').disabled = false;
+    if (!d || !d.ok) { if (d && /^(bad|expired|replaced|used|off|owner|noaccess)$/.test(d.code || '')) return ask(); m.className = 'msg bad'; m.textContent = d && d.code === 'short' ? t('short').replace('{m}', PWMIN) : d && (d.code === 'wrongpw' || d.code === 'slow') ? t(d.code) : t('net'); return; }
+    keep(d.session); $('pw').value = ''; tok = '';
+    try { history.replaceState(null, '', location.pathname); } catch (e) {}
+    loadMe();
+  }, function(){ $('pwGo').disabled = false; m.className = 'msg bad'; m.textContent = t('net'); });
+});
+/* ── STEP 2: profile (saved as the signed-in person) ── */
+function shrink(file, max, q, cb){
+  var r = new FileReader();
+  r.onload = function(ev){ var im = new Image(); im.onload = function(){ var w = im.width, h = im.height, k = Math.min(1, max / Math.max(w, h)); var c = document.createElement('canvas'); c.width = Math.round(w * k); c.height = Math.round(h * k); c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); cb(c.toDataURL('image/jpeg', q)); }; im.src = ev.target.result; };
+  r.readAsDataURL(file);
+}
+$('picBtn').onclick = function(){ $('picFile').click(); };
+$('picFile').onchange = function(){ var f = this.files && this.files[0]; if (!f) return; shrink(f, 200, 0.8, function(d){ photo = d; $('pic').style.backgroundImage = 'url(' + d + ')'; $('pic').textContent = ''; paint(); }); };
+$('cardBtn').onclick = function(){ if (cards.length < 3) $('cardFile').click(); };
+function drawCards(){ $('cardList').innerHTML = cards.map(function(c, i){ return '<img alt="card ' + (i + 1) + '" src="' + c.data + '">'; }).join(''); paint(); }
+$('cardFile').onchange = function(){ var f = this.files && this.files[0]; if (!f) return; shrink(f, 1000, 0.7, function(d){ cards.push({ name: s(f.name).slice(0, 60), data: d }); drawCards(); }); this.value = ''; };
+document.addEventListener('change', function(ev){ if (ev.target && ev.target.name === 'hasDL') $('dlExpBox').hidden = ev.target.value !== 'yes'; });
+function setChecks(name, vals, map){
+  var L = s(vals).split(/\s*,\s*/).filter(Boolean), rest = [];
+  L.forEach(function(v){ var k = Object.keys(map).filter(function(x){ return map[x].toLowerCase() === v.toLowerCase(); })[0]; var el = k && document.querySelector('input[name="' + name + '"][value="' + k + '"]'); if (el) el.checked = true; else rest.push(v); });
+  return rest.join(', ');
+}
+function getChecks(name, map, other){ var v = Array.prototype.map.call(document.querySelectorAll('input[name="' + name + '"]:checked'), function(x){ return map[x.value]; }); if (s(other)) v.push(s(other)); return v.join(', '); }
+function fill(d){
+  var f = d.fields || {};
+  ['aka', 'phone', 'personalEmail', 'address', 'city', 'state', 'zip', 'emergName', 'emergPhone', 'emergRelation', 'bootSize', 'vehicle', 'vehiclePlate', 'licExp'].forEach(function(k){ if (f[k] != null) $(k).value = f[k]; });
+  $('shirtSize').innerHTML = '<option value="">—</option>' + SHIRTS.map(function(x){ return '<option' + (f.shirtSize === x ? ' selected' : '') + '>' + x + '</option>'; }).join('');
+  $('certOther').value = setChecks('cert', f.certs, T.en.certL);
+  $('langOther').value = setChecks('lang', f.languages, T.en.langL);
+  setChecks('ppe', f.ppeNeeds, T.en.ppeL);
+  if (f.hasDL) { var r = document.querySelector('input[name="hasDL"][value="' + f.hasDL + '"]'); if (r) r.checked = true; $('dlExpBox').hidden = f.hasDL !== 'yes'; }
+  if (f.photo) { photo = f.photo; $('pic').style.backgroundImage = 'url(' + f.photo + ')'; $('pic').textContent = ''; }
+}
+function loadMe(){
+  var b = bearer(); if (!b) return ask();
+  fetch(FN + '?me=1', { headers: { Authorization: 'Bearer ' + b }, cache: 'no-store' }).then(function(r){ return r.json(); }).then(function(d){
+    if (!d || !d.ok) return ask();
+    FIRST = d.first || FIRST; fill(d); setEs(d.es); show('prof');
+  }, function(){ ask(); });
+}
+function d10(v){ var d = s(v).replace(/\D/g, ''); return d.length === 11 && d[0] === '1' ? d.slice(1) : d; }
+$('f').addEventListener('submit', function(ev){
+  ev.preventDefault();
+  var m = $('msg'); m.className = 'msg';
+  var ph = [$('phone').value, $('emergPhone').value].filter(function(v){ return s(v); });
+  if (ph.some(function(v){ return d10(v).length !== 10; })) { m.className = 'msg bad'; m.textContent = t('badPhone'); return; }
+  var pe = s($('personalEmail').value); if (pe && !/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(pe)) { m.className = 'msg bad'; m.textContent = t('badEmail'); return; }
+  var dl = (document.querySelector('input[name="hasDL"]:checked') || {}).value || '';
+  var fields = { aka: $('aka').value, phone: $('phone').value, personalEmail: pe, address: $('address').value, city: $('city').value, state: $('state').value, zip: $('zip').value,
+    emergName: $('emergName').value, emergPhone: $('emergPhone').value, emergRelation: $('emergRelation').value, shirtSize: $('shirtSize').value, bootSize: $('bootSize').value,
+    vehicle: $('vehicle').value, vehiclePlate: $('vehiclePlate').value, hasDL: dl, licExp: dl === 'yes' ? $('licExp').value : '',
+    certs: getChecks('cert', T.en.certL, $('certOther').value), languages: getChecks('lang', T.en.langL, $('langOther').value), ppeNeeds: getChecks('ppe', T.en.ppeL, '') };
+  if (photo) fields.photo = photo;
+  var body = { action: 'save', fields: fields }; if (cards.length) body.cards = cards;
+  $('saveBtn').disabled = true; m.textContent = t('saving');
+  fetch(FN, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + bearer() }, body: JSON.stringify(body) }).then(function(r){ return r.json(); }).then(function(d){
+    $('saveBtn').disabled = false;
+    if (!d || !d.ok) { m.className = 'msg bad'; m.textContent = s(d && d.error) || t('net'); return; }
+    m.className = 'msg ok'; m.textContent = t('saved'); appStep();
+  }, function(){ $('saveBtn').disabled = false; m.className = 'msg bad'; m.textContent = t('net'); });
+});
+/* ── STEP 3: put GrayCo on the phone ── */
+var deferred = null;
+window.addEventListener('beforeinstallprompt', function(e){ e.preventDefault(); deferred = e; if (STEP === 'app') { $('installBtn').hidden = false; $('andMenu').hidden = true; } });
+window.addEventListener('appinstalled', function(){ $('appMsg').textContent = t('installed'); });
+function device(){ var ua = navigator.userAgent || ''; if (/iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)) return 'ios'; if (/Android/.test(ua)) return 'android'; return 'other'; }
+function appStep(){
+  var d = device();
+  /* the home-screen icon opens the CRM home, not this page (iPhone keeps the address shown when Add is tapped) */
+  try { history.replaceState(null, '', '/'); } catch (e) {}
+  $('appIos').hidden = d !== 'ios'; $('appAnd').hidden = d !== 'android'; $('appOther').hidden = d !== 'other';
+  $('installBtn').hidden = !deferred; $('andMenu').hidden = !!deferred;
+  document.body.setAttribute('data-device', d);
+  show('app');
+}
+$('installBtn').onclick = function(){ if (!deferred) return; deferred.prompt(); deferred.userChoice.then(function(c){ if (c && c.outcome === 'accepted') $('appMsg').textContent = t('installed'); deferred = null; $('installBtn').hidden = true; }, function(){}); };
+$('doneBtn').onclick = function(){ location.href = '/'; };
+/* ── start ── */
+chips($('ppe'), PPE, T.en.ppeL, 'ppe'); chips($('certs'), CERT, T.en.certL, 'cert'); chips($('langs'), LANGS, T.en.langL, 'lang');
+paint();
+if (tok) fetch(FN + '?t=' + encodeURIComponent(tok), { cache: 'no-store' }).then(function(r){ return r.json(); }).then(function(d){
+  if (!d || !d.ok) { if (bearer()) return loadMe(); return ask(); }   /* already signed in on this phone (the link was used here) → the profile */
+  FIRST = d.first || ''; MODE = d.mode === 'signin' ? 'signin' : 'set'; PWMIN = d.pwMin || 10; setEs(d.es); show('pw');
+}, function(){ show('err'); $('errMsg').textContent = t('net'); });
+else if (bearer()) loadMe(); else ask();
+})();
+</script>
+</body>
+</html>
