@@ -22,6 +22,7 @@ const crypto = require('crypto');
 const PS = require('./_lib/planscan.js');
 const AD = require('./_lib/planscan-adapters.js');
 const ST = require('./_lib/planscan-state.js');   /* PLANSCAN2: the State Building Commission + STREAM */
+const MS = require('./_lib/planscan-ms.js');   /* OXFORD: Mississippi state work near Oxford (IHL board books, Bureau of Building in-design lists) */
 const { K, s, low, arr, obj, clip } = PS;
 const UA = 'Mozilla/5.0 (compatible; agenda-reader/1.0; read-only)';
 const GC_DEFAULT_ORIGINS = 'https://graycocrm1.netlify.app,https://crm.grayco-cs.com';
@@ -141,6 +142,9 @@ async function run(opts){
   if (!opts.only && (st0.stateWeek !== week || opts.fresh) || opts.state === true) {
     try { stateOut = await stateScan(ctx, cache, cacheNew, budget, found, { t0, first: !st0.stateWeek, deadline, reread: opts.reread === true }); docsRead += stateOut.read; }
     catch (e) { stateOut = { at: nowIso(), ok: false, error: clip(e && e.message || e, 160), docs: 0, read: 0, projects: 0 }; }
+    /*OXFORD*/ try { const mo = await msNearOxford(ctx, cache, cacheNew, budget, found, { t0, deadline, reread: opts.reread === true }); docsRead += mo.read;
+      if (stateOut) { stateOut.ms = { docs: mo.docs, read: mo.read, projects: mo.projects, error: mo.error, partial: !!mo.partial }; stateOut.projects = (+stateOut.projects || 0) + mo.projects; stateOut.sources = arr(stateOut.sources).concat(mo.sources); } }
+    catch (e) { if (stateOut) stateOut.ms = { error: clip(e && e.message || e, 160) }; }
   }
   while (queue.length && n < maxPlaces && budget.docs > 0 && D.now() < deadline - 20000) {
     const id = queue.shift(), p = byId[id]; n++;
@@ -282,6 +286,41 @@ async function stateScan(ctx, cache, cacheNew, budget, found, o){
     if (r.status === 200 && r.text) { const bids = require('./bid-watch.js')._test.parseAccordion(r.text, ST.STREAM_PAGE, {}); const ps = ST.streamProjects(bids); ps.forEach(p => found.push(p)); out.projects += ps.length; out.stream = { bids: bids.length, kept: ps.length }; out.sources.push({ url: ST.STREAM_PAGE, ok: true }); }
     else { out.sources.push({ url: ST.STREAM_PAGE, ok: false }); out.error = out.error || 'the STREAM bid list answered ' + (r.status || r.why || 'nothing'); }
   } catch (e) { out.error = out.error || 'STREAM: ' + clip(e && e.message, 100); }
+  return out;
+}
+
+/* ── OXFORD: Mississippi state work near Oxford (_lib/planscan-ms.js), with the weekly state pass ──
+   · the IHL board book of each recent meeting (one PDF a month; a book never changes once read): Ole Miss capital projects
+   · the Bureau of Building's current-projects list of each state institution near Oxford: a GS number newly in design, reported once */
+async function msNearOxford(ctx, cache, cacheNew, budget, found, o){
+  const out = { docs: 0, read: 0, projects: 0, error: '', sources: [] }, today = day(o.t0);
+  const r = await ctx.get(MS.IHL_PAGE);
+  if (r.status !== 200 || !r.text) { out.sources.push({ url: MS.IHL_PAGE, ok: false }); out.error = 'the IHL board meetings page answered ' + (r.status || r.why || 'nothing'); }
+  else {
+    out.sources.push({ url: MS.IHL_PAGE, ok: true });
+    const first = !Object.keys(obj(cache)).some(k => k.indexOf('https://www.mississippi.edu/') === 0), from = day(o.t0 - (first ? 100 : 45) * 864e5);
+    const docs = MS.ihlDocs(r.text, MS.IHL_PAGE).filter(d => d.date >= from && d.date <= today).sort((a, b) => b.date.localeCompare(a.date)).slice(0, first ? 3 : 2);
+    out.docs = docs.length;
+    for (const d of docs) {
+      if (budget.docs <= 0 || D.now() > o.deadline - 20000) { out.partial = true; break; }
+      const c0 = obj(cache[d.fetch]); if (c0.h && !o.reread) continue;   /* a board book does not change */
+      const g = await ctx.get(d.fetch, { bin: true, ms: 60000 }); budget.docs--;
+      if (g.status !== 200 || !g.buf) { out.error = out.error || 'an IHL board book answered ' + (g.status || g.why || (g.tooBig ? 'a file too big' : 'nothing')); continue; }
+      const text = g.buf.slice(0, 5).toString('latin1') === '%PDF-' ? (await D.pdfText(g.buf, { maxChars: 1500000 })) || '' : ''; out.read++;
+      const ps = MS.ihlProjects(MS.ihlItems(text, d), d); ps.forEach(p => found.push(p)); out.projects += ps.length;
+      cacheNew[d.fetch] = { h: PS.sha(g.buf), at: nowIso(), n: ps.length, final: true };
+    }
+  }
+  const KEY = 'bob:near-oxford', prev = obj(obj(cache[KEY]).gs), now = Object.assign({}, prev);
+  for (const n of MS.BOB_NEAR) {
+    if (D.now() > o.deadline - 20000) { out.partial = true; break; }
+    const url = MS.BOB_BASE + n.code, g = await ctx.get(url);
+    if (g.status !== 200 || !g.text) { out.sources.push({ url, ok: false }); out.error = out.error || 'the Bureau of Building projects list answered ' + (g.status || g.why || 'nothing'); continue; }
+    out.sources.push({ url, ok: true });
+    const items = MS.bobDesign(g.text, n).filter(it => !prev[it.gs]); items.forEach(it => { now[it.gs] = today; });
+    const ps = MS.bobProjects(items, { date: today, url, title: 'Bureau of Building current projects — ' + n.inst }); ps.forEach(p => found.push(p)); out.projects += ps.length;
+  }
+  cacheNew[KEY] = { h: 'gs-list', at: nowIso(), seen: nowIso(), gs: now };
   return out;
 }
 

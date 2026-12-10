@@ -127,6 +127,26 @@ const SOURCES = [
   { id: 'mata', name: 'MATA (Memphis Area Transit Authority) — current solicitations', label: 'MATA', owner: 'Memphis Area Transit Authority', city: 'Memphis', state: 'TN', auto: true, kind: 'links', noComments: true, url: 'https://www.matatransit.com/doing-business/' },
   { id: 'astate', name: 'Arkansas State University — bids, RFPs and results', label: 'Arkansas State University', owner: 'Arkansas State University', city: 'Jonesboro', state: 'AR', auto: true, kind: 'links',
     url: 'https://kb.astate.edu/books/current-bids-legal-notice-bid-results/page/bids-rfp-and-results' },
+  /*OXFORD*/ /* owner 12/10: "scan the City of Oxford, MS and Mississippi state work near Oxford". Each official site below was checked
+     from the build container on 2026-12-10 (robots.txt first, then one read of its home / purchasing page). Only Lafayette County
+     School District posts its requests for proposals on a public page that robots may read (an Apptegy page: the document links under
+     its "Request for Proposals" heading — docLinks). The others have no bid list, block readers, or use a sign-in portal; their bids
+     are on Mississippi's procurement search (ms.gov/dfa/contract_bid_search — a Cloudflare challenge to robots, so never read here),
+     Central Bidding, Plan House and the newspapers' legal notices → the sign-ups below (all to leads@grayco-cs.com). State building
+     work near Oxford is read as planning (plan-scan.js: PPRB, IHL board books, Bureau of Building in-design lists). */
+  { id: 'lafayette-schools', name: 'Lafayette County School District (Oxford MS) — requests for proposals', label: 'Lafayette County Schools', owner: 'Lafayette County School District', city: 'Oxford', state: 'MS', auto: true, kind: 'apptegy', docLinks: true, url: 'https://www.gocommodores.org/page/finance-department/' },
+  { id: 'loc-oxford', name: 'City of Oxford MS — bids (incl. Oxford Utilities)', label: 'City of Oxford MS', auto: false, local: true, url: 'https://www.oxfordms.net/email-notifications',
+    how: 'oxfordms.net has no bid list (12/10: its Public Notices page carries only commission hearing notices); City of Oxford and Oxford Utilities bids are posted on Mississippi\'s procurement search and in the Oxford Eagle\'s legal notices. 1) oxfordms.net → E-mail Notifications → sign up leads@grayco-cs.com for "Board of Aldermen meeting agendas" (the board authorizes each bid advertisement there; the agendas are also read by the planning scan). 2) Ask the City Clerk / Purchasing to add leads@grayco-cs.com to the bidders list for construction / roofing / building repair. 3) Register in MAGIC (see "Mississippi — MAGIC procurement").' },
+  { id: 'loc-lafayette-county', name: 'Lafayette County MS — bids (Board of Supervisors)', label: 'Lafayette County MS', auto: false, local: true, url: 'https://lafayettems.com/',
+    how: 'lafayettems.com has no bid page (12/10); county bids are advertised in the Oxford Eagle\'s legal notices (marketplace.oxfordeagle.com → Public Notices) and on Mississippi\'s procurement search. Ask the Board of Supervisors\' office (Chancery Building, 300 N. Lamar Blvd., Oxford) to put leads@grayco-cs.com on the bidders list for construction / building work; a person can glance at the Oxford Eagle public notices weekly.' },
+  { id: 'loc-oxford-schools', name: 'Oxford School District — bids', label: 'Oxford School District', auto: false, local: true, url: 'https://www.oxfordsd.org/',
+    how: 'oxfordsd.org answers robots with a "Just a moment…" browser check (12/10), so it is not read here. Its construction bids (e.g. school additions / renovations) are posted on Mississippi\'s procurement search: register in MAGIC (see "Mississippi — MAGIC procurement") and ask the district\'s Business Office to add leads@grayco-cs.com to its bidders list.' },
+  { id: 'loc-tupelo', name: 'City of Tupelo — Plan House bid room + Central Bidding', label: 'City of Tupelo', auto: false, local: true, url: 'https://www.tupelomsbids.com/',
+    how: 'Tupelo posts its bids on its Plan House room (tupelomsbids.com) and Central Bidding (both linked from tupeloms.gov → Departments → Finance → Online Bidding Portal). The Plan House room refuses automated readers ("Access Denied") and its terms forbid systematic collecting, so it is not read here. tupelomsbids.com → Register / Login → Get Started: free account with leads@grayco-cs.com, then follow / turn on notices for City of Tupelo public bids; also follow the City of Tupelo on Central Bidding (see "Central Bidding").' },
+  { id: 'loc-holly-springs-batesville-new-albany', name: 'Holly Springs, Batesville, New Albany MS — bids', label: 'Holly Springs / Batesville / New Albany', auto: false, local: true, url: '',
+    how: 'hollyspringsms.gov and batesvillems.gov have no bid page (12/10, page lists checked) and New Albany has no city website we could find; their bids are on Mississippi\'s procurement search and in the local papers (Batesville: The Panolian legal notices). Ask each City Clerk (Holly Springs City Hall; Batesville City Hall, 103 College St.; New Albany City Hall, 101 W. Bankhead St.) to add leads@grayco-cs.com to the bidders list, and register in MAGIC (see "Mississippi — MAGIC procurement").' },
+  { id: 'loc-ms-colleges-near-oxford', name: 'Northwest MS CC (Senatobia / Oxford), Itawamba CC (Fulton / Tupelo), Northeast MS CC (Booneville), Holmes CC (Grenada) — bids', label: 'MS community colleges near Oxford', auto: false, local: true, url: 'https://www.centralbidding.com/register/',
+    how: 'northwestms.edu answers robots with a "Just a moment…" browser check; iccms.edu, nemcc.edu and holmescc.edu have no bid page (12/10). Their construction bids are on Mississippi\'s procurement search and Central Bidding (Itawamba takes e-bids there). Follow Northwest Mississippi Community College, Itawamba Community College, Northeast Mississippi Community College and Holmes Community College on Central Bidding (see "Central Bidding") with leads@grayco-cs.com, and register in MAGIC. Their state-funded building projects are also followed in the planning scan (Bureau of Building in-design list).' },
   /*PLANSCAN3*/ /* owner 12/9: "Are we scanning Fayette and Tipton county's bid boards too" + the big ones in the Nashville / Little Rock
      radii. Each page below was read from the build container on 2026-12-09 (robots.txt first — all allow Bids.aspx — then the page;
      the CivicPlus "Bid Postings" reader found its bids; no sign-in, no terms against automated reading). */
@@ -141,7 +161,7 @@ const SOURCES = [
   { id: 'paragould', name: 'City of Paragould AR — bid postings', label: 'City of Paragould', owner: 'City of Paragould', city: 'Paragould', state: 'AR', auto: true, kind: 'civic', url: 'https://www.paragouldcityar.gov/Bids.aspx' },
   { id: 'loc-horn-lake', name: 'City of Horn Lake MS — bids', label: 'City of Horn Lake', auto: false, local: true, url: 'https://www.hornlake.org/bids/',
     how: 'hornlake.org/bids is a vendor portal whose list our reader cannot parse yet (12/10). Sign up as a vendor there for e-mailed bid notices.' },
-  { id: 'loc-ms-ar-near-memphis', name: 'Hernando, Tupelo, Oxford, Batesville, Blytheville, Wynne, Holly Springs, Forrest City, Osceola, Earle, Helena-West Helena; Tunica, Tate, Panola, Marshall, Lafayette, Crittenden, St. Francis, Craighead, Mississippi counties — bids', label: 'MS / AR towns near Memphis', auto: false, local: true, url: '',
+  { id: 'loc-ms-ar-near-memphis', name: 'Hernando, Blytheville, Wynne, Forrest City, Osceola, Earle, Helena-West Helena; Tunica, Tate, Panola, Marshall, Crittenden, St. Francis, Craighead, Mississippi counties — bids (Oxford, Lafayette County, Tupelo, Batesville, Holly Springs: see their own entries)', label: 'MS / AR towns near Memphis', auto: false, local: true, url: '',
     how: 'No public bid list found on these official sites on 12/10 (no Bids page; Hernando answers 403 to robots; Craighead County\'s certificate does not verify; several counties have no website we could find). Their bids reach us through the e-mailed invitations and the newspapers\' legal notices.' },
   /*PLANSCAN3*/ /* not read (checked 12/9) — e-mail alerts / a person instead */
   { id: 'little-rock-bonfire', name: 'City of Little Rock — Bonfire bid portal', label: 'City of Little Rock', auto: false, url: 'https://littlerock.bonfirehub.com/portal/?tab=openOpportunities',
@@ -367,7 +387,7 @@ function parseCivicBids(html, base){
 /* PLANSCAN2: Apptegy town / school sites (townofarlington.org): the page's content is a JSON string in the page
    (window.clientWorkStateTemp = JSON.parse("…")); each accordion panel (CONTENT_NODE_PANEL) is one solicitation —
    its heading is the title ("… (due Sept. 17, 2026 @ 2pm CST)"), the text inside is the advertisement. */
-function parseApptegy(html, base){
+function parseApptegy(html, base, opt){
   const H = String(html || ''), out = [], seen = {};
   const k = H.indexOf('clientWorkStateTemp'); if (k < 0) return out;
   const i0 = H.indexOf('JSON.parse("', k); if (i0 < 0 || i0 - k > 40) return out;
@@ -392,6 +412,39 @@ function parseApptegy(html, base){
       return;
     }
     Object.keys(x).forEach(q => walk(x[q]));
+  })(page);
+  if (opt && opt.docLinks) apptegyDocs(page, base).forEach(x => { if (!seen[x.id]) { seen[x.id] = 1; out.push(x); } });   /* OXFORD */
+  return out;
+}
+/* OXFORD: an Apptegy page that lists its bids as plain text (a "Request for Proposals" heading, then a document link under it —
+   Lafayette County School District's finance page): each PDF / Word link in a text block counts when its own words, its
+   sub-heading or its section heading name a solicitation. Staff names are separate headings and never kept; "questions …"
+   sentences, phones and e-mails are dropped from the context. */
+function apptegyDocs(page, base){
+  const out = [], seen = {}; let section = '', sub = '';
+  const clean = t => htmlToText(t).replace(/\S+@\S+/g, ' ').replace(/\(?\b\d{3}\)?[ .-]\d{3}-\d{4}\b/g, ' ').replace(/[^.]*\b(?:questions?|contact|inquiries)\b[^.]*\.?/gi, ' ').replace(/\s+/g, ' ').trim();
+  const isBid = t => SOLICIT_RE.test(t) || /\bbids?\b|\bproposals?\b/i.test(t);
+  (function walk(x, type){
+    if (!x || typeof x !== 'object') return;
+    if (Array.isArray(x)) { x.forEach(y => walk(y, type)); return; }
+    if (x.type) type = x.type;
+    if (x.content && typeof x.content.html === 'string') {
+      const h = x.content.html;
+      if (type === 'CONTENT_NODE_HEADING') { const txt = htmlToText(h).replace(/\s+/g, ' ').trim(); if (/<h[1-3]\b/i.test(h)) { section = txt; sub = ''; } else sub = txt; }
+      else {
+        const re = /<a\b[^>]*href\s*=\s*["']([^"']+\.(?:pdf|docx?)(?:\?[^"']*)?)["'][^>]*>([\s\S]*?)<\/a>/gi; let m;
+        while ((m = re.exec(h))) {
+          const text = htmlToText(m[2]).replace(/\s+/g, ' ').trim(), url = absUrl(m[1], base);
+          if (!url || !(isBid(text) || isBid(sub) || isBid(section))) continue;
+          const title = (text.length >= 6 && !GENERIC.test(text) ? text : sub || text || section).replace(/\.(pdf|docx?)$/i, '').slice(0, 180);
+          const ctx = clean([section, sub, h].filter(x => htmlToText(x).trim()).join(' — ')).slice(0, 600);
+          const id = 'ad' + sha256(url.replace(/[#?].*$/, '')).slice(0, 14);
+          if (!title || seen[id]) continue; seen[id] = 1;
+          out.push({ id, title, number: numberOf(text) || numberOf(ctx), due: firstDue(ctx), url, context: ctx, status: CLOSED_RE.test(text) ? 'closed' : '' });
+        }
+      }
+    }
+    Object.keys(x).forEach(q => { if (q !== 'content') walk(x[q], type); });
   })(page);
   return out;
 }
@@ -691,7 +744,7 @@ async function runAll(opts){
       st.http = page.status;
       if (page.status === 304) { st.why = 'no change since the last look'; st.parsed = prev.parsed || 0; st.etag = prev.etag; st.lastModified = prev.lastModified; st.ok = true; }
       else if (page.status === 200) {
-        items = src.kind === 'rss' ? parseRss(page.text) : src.kind === 'civic' ? parseCivicBids(page.text, src.url) : src.kind === 'rka' ? parseRka(page.text, src.url) : src.kind === 'stream' ? parseAccordion(page.text, src.url, { near: src.near }) : src.kind === 'apptegy' ? parseApptegy(page.text, src.url) : src.kind === 'blocks' ? parseBlocks(page.text, src.url, src.blocks) : parseLinks(page.text, src.url, { hrefRe: src.hrefRe, anyRow: src.anyRow, docs: src.docs, noComments: src.noComments });
+        items = src.kind === 'rss' ? parseRss(page.text) : src.kind === 'civic' ? parseCivicBids(page.text, src.url) : src.kind === 'rka' ? parseRka(page.text, src.url) : src.kind === 'stream' ? parseAccordion(page.text, src.url, { near: src.near }) : src.kind === 'apptegy' ? parseApptegy(page.text, src.url, src) : src.kind === 'blocks' ? parseBlocks(page.text, src.url, src.blocks) : parseLinks(page.text, src.url, { hrefRe: src.hrefRe, anyRow: src.anyRow, docs: src.docs, noComments: src.noComments });
         if (src.kind === 'civic' && !items.length) items = parseLinks(page.text, src.url, {});
         /*RSSPAGES*/ if (src.kind === 'rss' && src.html && items.length && !items.some(i => /bid/i.test(s(i.url) + ' ' + s(i.link)))) items = [];   /* the feed now lists the county's web pages, not bids (DeSoto 11/2026): read the Bids page instead */   /* a CivicPlus page laid out differently */
         if (!items.length && src.kind === 'rss' && src.html) {   /* feed empty or switched off: the listing page */
@@ -781,4 +834,4 @@ exports.runAll = runAll;
 exports.SOURCES = SOURCES;
 /* patch BW */
 exports.testRead = testRead; exports.samKey = samKey; exports.samKeySet = samKeySet; exports.samTest = samTest; exports.cleanCustom = cleanCustom; exports.customSources = customSources; exports.samSettings = samSettings; exports.SAM_DEFAULT = SAM_DEFAULT; exports.urlOk = urlOk;
-exports._test = { bcRecord, parseApptegy, parseBlocks, EMPTY_RE, parseRka, BF, parseAccordion, samRun, samRecord, safeRe, urlOk, testRead, cleanCustom, customSources, chiDay, parseLinks, parseRss, parseCivicBids, robotsAllows, matchWords, toRecord, firstDue, numberOf, bcRecord, bcRun, seal, unseal, expired, UA };
+exports._test = { bcRecord, parseApptegy, apptegyDocs, parseBlocks, EMPTY_RE, parseRka, BF, parseAccordion, samRun, samRecord, safeRe, urlOk, testRead, cleanCustom, customSources, chiDay, parseLinks, parseRss, parseCivicBids, robotsAllows, matchWords, toRecord, firstDue, numberOf, bcRecord, bcRun, seal, unseal, expired, UA };

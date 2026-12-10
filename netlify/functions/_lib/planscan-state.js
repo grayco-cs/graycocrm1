@@ -155,11 +155,9 @@ function msItems(text){
   return out;
 }
 function msProjects(items, doc){
-  const P = PS.places().places.filter(p => p.st === 'MS');
   const out = [];
   arr(items).forEach(it => {
-    const city = (/^([A-Z][A-Za-z .'-]+?),\s*Mississippi/.exec(it.loc) || [])[1] || '';
-    const p = city && P.find(x => x.kind === 'city' && low(x.name) === low(city)); if (!p) return;
+    const p = require('./planscan-ms.js').msPlace(it.loc, it.agency); if (!p) return;   /* OXFORD: + "University, Mississippi" (Ole Miss), a county, or the agency's town */
     const size = PS.sizeOf(it.scope);
     out.push({ name: clip(it.title, 120), address: '', parcel: '', caseNos: ['GS# ' + it.gs], owner: clip(it.agency, 80), architect: clip(it.professional, 80), type: 'institutional', size,
       budget: it.budget ? +it.budget.replace(/,/g, '') : 0,

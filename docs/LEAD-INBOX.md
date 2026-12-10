@@ -55,6 +55,23 @@ Not read, and why: Germantown and Collierville town sites, Germantown and Arling
 13. **TN Edison** (unchanged): register in Edison with the roofing / building repair codes. (The state's supplier-information page refused the build's check on 12/4.)
 14. **SAM.gov key** (optional): get a free api.data.gov key for SAM.gov and enter it in the CRM (🔎 Bid boards) or as `SAM_API_KEY` on Netlify.
 
+### Added 12/10 (patch OXFORD) — "the City of Oxford, MS and Mississippi state work near Oxford"
+
+Checked from the build on 2026-12-10 (robots.txt, then one read of each site's home / purchasing page):
+
+- **Read automatically:** Lafayette County School District — gocommodores.org/page/finance-department/ (`apptegy` with `docLinks`: a PDF / Word link under its "Request for Proposals" heading is a bid; staff names, phones and "questions to …" sentences are never kept). Nothing was posted on 12/10.
+- **Not read, and why:** oxfordms.net (no bid list; Public Notices holds commission hearings only), lafayettems.com, oxfordutilities.com, hollyspringsms.gov, batesvillems.gov, iccms.edu, nemcc.edu, holmescc.edu (no bid page); New Albany (no city site found); oxfordsd.org and northwestms.edu (a "Just a moment…" browser check); Tupelo's Plan House room tupelomsbids.com ("Access Denied", terms forbid systematic collecting); Mississippi's procurement search ms.gov/dfa/contract_bid_search (a Cloudflare challenge) — where almost all of these post their bids.
+- **Planning (weekly, plan-scan.js, no new timer):** the MS PPRB agenda now also keeps Ole Miss items located "University, Mississippi", by county, or by the agency alone; the IHL board books (mississippi.edu/about/board-meetings: Ole Miss project initiations, design approvals, "approved to advertise"); the Bureau of Building current-projects lists (current-projects.dfa.ms.gov) for Ole Miss, Northwest MS CC, Itawamba CC, Northeast MS CC, Coahoma CC and Holmes CC (Grenada work): a GS number with a designer and no contractor is "in design". The Community College Board's minutes were checked and not used (no building approvals; latest posted June 2026).
+
+Sign-ups (all with **leads@grayco-cs.com**):
+
+15. **City of Oxford (and Oxford Utilities).** oxfordms.net → E-mail Notifications → "Board of Aldermen meeting agendas"; ask the City Clerk / Purchasing to add leads@ to the bidders list.
+16. **Lafayette County.** Ask the Board of Supervisors' office (Chancery Building, 300 N. Lamar Blvd., Oxford) for the bidders list; county bids run in the Oxford Eagle's public notices (marketplace.oxfordeagle.com → Public Notices) — a person checks them weekly.
+17. **Oxford School District.** Ask the Business Office for the bidders list; its construction bids come through MAGIC (step 5).
+18. **City of Tupelo.** tupelomsbids.com → Register / Login → Get Started (free account); follow the City of Tupelo on Central Bidding too.
+19. **Holly Springs, Batesville, New Albany.** Ask each City Clerk to add leads@ to the bidders list (Batesville also advertises in The Panolian).
+20. **Northwest MS CC, Itawamba CC, Northeast MS CC, Holmes CC.** Follow each on Central Bidding; their bids are also on the state search (MAGIC, step 5).
+
 
 ## What happens to every new opportunity
 
