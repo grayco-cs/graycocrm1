@@ -6,7 +6,7 @@
 //   B. a PM posts → nothing (no priority, no admin-post notice)
 //   C. saved again / a bid-site re-save → nothing new, the priority not forced again
 //   D. a person's later manual priority is kept; taken off + put back on by an Owner → 10 again (a re-post)
-//   E. no estimator anywhere → every active estimator (by role) — never the office, a PM, a sub
+//   E. no estimator anywhere (bid job, lead, CRM job) → NOBODY is told (open to all); still priority 10; the job's log: "No estimator — open to all"
 //   F. the estimator IS the poster → no self-notice; the same save names the estimator → ONE combined notice (no second assignment notice)
 //   G. after work hours → the notice only; ⚙ "In the CRM only" → the notice only
 //   H. 📢 Put selected on bid portal (several leads, one by one) → each lead 10 + its estimator told
@@ -119,11 +119,13 @@ const post = (tok, l, extra) => hub(tok, Object.assign({ op: 'postjob', leadId: 
   r = await post(OT, LEADS[0], { jobId: J1 });
   ok('D3 an Owner puts it back on → 10 again (newer than the 4) + the estimator told again', r.code === 200 && r.j.adminPost && keepOf('L1').f.prio.v === 10 && keepOf('L1').f.prio.at === r.j.adminPost.at && forE(apMsgs(), EST).length === 2 && to(EST).length === 2, { r: r.j, k: keepOf('L1') });
 
-  console.log('E. no estimator anywhere → every estimator (by role)');
+  console.log('E. no estimator anywhere → nobody told (open to all)');
   const sE = SMS.length;
   r = await post(OT, LEADS[2]);
   const J3 = r.j.jobId, e3 = apMsgs().filter(x => x.bidJobId === J3);
-  ok('E1 both active estimators get the notice (+ "nobody is the estimator yet") and a text', r.code === 200 && keepOf('L3').f.prio.v === 10 && e3.length === 2 && forE(e3, EST).length === 1 && forE(e3, EST2).length === 1 && /nobody is the estimator yet/.test(e3[0].text) && SMS.length === sE + 2, { e3, SMS: SMS.slice(sE) });
+  const j3 = rowData('jobs/' + J3) || {}, l3 = (j3.log || []).filter(x => x && x.what === 'No estimator — open to all');
+  ok('E1 priority 10 still goes on; nobody gets a notice or a text', r.code === 200 && keepOf('L3').f.prio.v === 10 && !!j3.adminPost && j3.adminPost.prio === 10 && e3.length === 0 && SMS.length === sE && r.j.adminPost && r.j.adminPost.told === 0, { e3, SMS: SMS.slice(sE), r: r.j });
+  ok('E1b the job\'s log says "No estimator — open to all" (once), by the auto rule', l3.length === 1 && l3[0].by === AP.BY && !(j3.log || []).some(x => x && /the estimator was told/.test(String(x.what || ''))), j3.log);
   ok('E2 never the office, a PM, the poster or a sub (a sub listed as "Estimator" in the people list)', ![OFF, PM, OWN, SUB].some(e => forE(e3, e).length) && !SMS.some(x => /9015554099|9015554006|9015554005/.test(x.To)), e3.map(x => x.notify));
 
   console.log('F. no self-notice; one combined notice');

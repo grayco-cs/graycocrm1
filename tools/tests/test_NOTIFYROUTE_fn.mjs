@@ -65,11 +65,11 @@ const reset = () => { SET = null; delete TOLD.v; R._reset(); PREFS_OFF = []; MAI
       'job_assigned (Team): the person assigned — 🔔 in the CRM, never e-mail / push', ja);
     ok(R.targetOf('job_assigned', { targets: { job_assigned: 'crm' } }) === 'crm' && R.targetOf('job_assigned', { targets: { job_assigned: 'owners' } }) === 'assignee', 'job_assigned: an Owner may pick "In the CRM only" (no text); nothing else'); }
   /* patch ADMINPOST: admin_post (group Team, default "the job's estimator") — the estimator in the CRM + a work-hours text, never e-mail;
-     nobody is the estimator → every estimator (by role) */
+     nobody is the estimator → nobody (owner 12/10: the job is open to all) */
   { const k = R.kindOf('admin_post'), a1 = R.route('admin_post', Object.assign({}, ctx, { estimator: [EM.est], estimators: [EM.est, EM.pm] })), a2 = R.route('admin_post', Object.assign({}, ctx, { estimator: [], estimators: [EM.est, EM.pm] }));
     ok(k && k.group === 'Team' && k.def === 'estimator' && k.opts.join() === 'estimator,crm' && a1.target === 'estimator' && !a1.to.length && !a1.push.length && a1.crm.join() === EM.est,
       'admin_post (Team): the job\'s estimator — 🔔 in the CRM, never e-mail / push', a1);
-    ok(a2.via === 'estimators' && a2.crm.join() === [EM.est, EM.pm].join() && !a2.to.length && /no estimator/.test(a2.why), 'admin_post: no estimator on the job → every estimator (by role)', a2);
+    ok(a2.via === 'estimator' && !a2.crm.length && !a2.to.length && !a2.push.length && /no estimator/.test(a2.why) && /open to all/.test(a2.why), 'admin_post: no estimator on the job → nobody (open to all), never every estimator', a2);
     ok(R.targetOf('admin_post', { targets: { admin_post: 'crm' } }) === 'crm' && R.targetOf('admin_post', { targets: { admin_post: 'office' } }) === 'estimator', 'admin_post: an Owner may pick "In the CRM only" (no text); nothing else'); }
   const src = fs.readFileSync(path.join(SRC, '_lib/route.js'), 'utf8');
   ok(!/wjohnson|ngray|wesley|nick/i.test(src), 'route.js names nobody (roles / slots only)');
