@@ -62,7 +62,7 @@ async function three(){ await web('W1', 'Jo Smith', '9015550111'); await web('W2
   reset();
   await SA.leads([{ id: 'LSA1', key: 'LSA1', title: 'Roof', source: 'Google LSA', contact: { name: 'Pat Smith', phone: '(901) 555-0211' } }], { LSA1: { id: 'LSA1', source: 'Google LSA', leadExtra: { leadSource: 'Google LSA', lsaCheck: 'pending' } } }, () => false);
   let b = (to(WES)[0] || {}).body || '';
-  ok(b.indexOf('Google LSA lead ' + code('LSA1')) > 0 && b.indexOf('Reply GOOD ' + code('LSA1') + ' / BAD ' + code('LSA1') + '.') > 0 && b.length <= 300, 'Google LSA lead: code + "Reply GOOD <code> / BAD <code>" (≤ 300)', b);
+  ok(b.indexOf('Google LSA lead ' + code('LSA1')) > 0 && b.indexOf('Reply GOOD ' + code('LSA1') + ' / BAD ' + code('LSA1') + '.') > 0 && b.length <= 459, 'Google LSA lead: code + "Reply GOOD <code> / BAD <code>" (≤ 459 — LEADINFO: 3 segments with what they said)', b);
   ok(!to('9015550211').some(x => /Reply GOOD/.test(x.body)), 'the customer never sees the GOOD / BAD hint', to('9015550211'));
   sent.length = 0;
   await web('W0', 'Gina Web', '9015550212');
@@ -97,7 +97,7 @@ async function three(){ await web('W1', 'Jo Smith', '9015550111'); await web('W2
   t += 31 * 864e5; sent.length = 0;
   await web('W9', 'Old Timer', '9015550218');
   b = (to(WES)[0] || {}).body || '';
-  ok(new RegExp('^GrayCo: GrayCo website lead ' + code('W9') + ' from \\(901\\) 555-0218 Old Timer\\. crm\\.test/#leads&lead=W9 Reply GOOD ' + code('W9') + ' / BAD ' + code('W9') + '\\.( Assign: reply ' + code('W9') + ' \\+ number — .*\\.)?$').test(b), 'after 30 days: no how-to, the short hint stays', b);
+  ok(new RegExp('^GrayCo: GrayCo website lead ' + code('W9') + ' from \\(901\\) 555-0218 Old Timer\\.\\n[^\\n]*\\nListen / read all: crm\\.test/#leads&lead=W9 Reply GOOD ' + code('W9') + ' / BAD ' + code('W9') + '\\.( Assign: reply ' + code('W9') + ' \\+ number — .*\\.)?$').test(b), 'after 30 days: no how-to, the short hint stays', b);
   /* SEND → the PM's text */
   sent.length = 0;
   let r = await txt(WES, 'SEND ' + code('W9') + ' Steven');

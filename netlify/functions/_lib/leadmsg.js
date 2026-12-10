@@ -35,6 +35,7 @@ function shared(f){
   put('service', f.service); put('property', f.property); put('bestTime', f.bestTime, 120); put('damageDate', f.damageDate, 60);
   put('company', f.company, 120); put('project', f.project, 200); put('buildings', f.buildings, 120); put('plan', f.plan, 120); put('urgency', f.urgency, 60);
   put('howHeard', f.howHeard, 120); put('page', f.page, 300); put('position', f.position, 120);
+  { const cf = low(f.claimFiled); if (/^(y|yes|true|filed|already)/.test(cf)) o.claim = 'yes'; else if (/^(n|no|false|not)/.test(cf)) o.claim = 'no'; }   /* LEADINFO: insurance claim yes / no only (never the carrier / claim #) — for the lead text */
   const links = [f.plansLink].concat(arr(f.photos), arr(f.attachments), arr(f.files)).map(x => url(x && typeof x === 'object' ? x.url || x.href : x)).filter(Boolean).slice(0, 20);
   if (links.length) o.links = links;
   const a = obj(f.attrib), at = {}; ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term', 'gclid', 'fbclid', 'gc', 'ref'].forEach(k => { if (s(a[k])) at[k] = cut(a[k], 120); });

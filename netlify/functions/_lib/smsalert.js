@@ -641,7 +641,7 @@ async function notify(o){
   if ((out.sent || out.skipped.held) && o.lsa && o.lsa.isLsa && !o.lsa.fu) {   /* LSADIRECT: what the first text already carried (no follow-up for it) */
     const body0 = s(typeof o.body === 'function' ? o.body(0, { newbie: false }) : o.text), lid = s(o.lsa.leadId);
     await _D.kvCas(SKEY, v => { const st = loadState(v); st.lsaFu = obj(st.lsaFu); const mk = obj(st.lsaFu[lid]);
-      st.lsaFu[lid] = Object.assign({}, mk, { phone: mk.phone || phone10(o.lsa.phone).length === 10, rec: mk.rec || /▶ (?!Google LSA:)/.test(body0), sum: mk.sum || /📝/.test(body0), at: mk.at || at }); return st; }).catch(() => {});
+      st.lsaFu[lid] = Object.assign({}, mk, { phone: mk.phone || phone10(o.lsa.phone).length === 10, rec: mk.rec || /▶ (?!Google LSA:)/.test(body0), sum: mk.sum || /📝/.test(body0) || !!o.lsa.tx, at: mk.at || at }); return st; }).catch(() => {});   /* LEADINFO: tx — the transcript's own words went in the first text (no 📝 follow-up for it) */
   }
   if (out.sent && o.lsa) {   /* LSATEXT: the phones that got this LSA lead can answer GOOD / BAD (72 h) */
     const adm = lsaAdmins(), ph2 = go.filter(g => out.to.indexOf(g.email) >= 0 && (!o.lsa.adminsOnly || adm.indexOf(low(g.email)) >= 0)).map(g => g.phone);   /* LEADTXT: an emergency / NEW LEAD code answers from the admins' cells only */
@@ -893,11 +893,22 @@ async function leads(list, raw, isEm){
         const more2 = (cb.at ? ' Called ' + cb.at + '.' : '') + (cb.sum ? ' 📝 ' + clip(cb.sum, 120) : '') + (cb.rec ? ' ▶ ' + cb.rec : '');   /* LSADIRECT */
         const room2 = room - more2.length;
         if (lsaL) {   /* LSACALLLINK: the phone and the recording / Google LSA link always; the excerpt, the summary, the how-to, the call note go first */
-          const said2 = said && !callNote && !cb.sum ? ' says "' + clip(said, 90) + '"' : '', sum2 = cb.sum ? ' 📝 ' + clip(cb.sum, 120) : '', how = (!g || g.newbie !== false) ? lsaHowto(code) : '';
-          return fitMax([head, '.', cb.at ? ' Called ' + cb.at + '.' : '', lsaRecTxt(rl), ' ' + link + lsaHint(code) + at1], [said2, callNote, sum2, '', how]);
+          const how = (!g || g.newbie !== false) ? lsaHowto(code) : '', LM = LI().MAX;
+          /* LEADINFO: what they said (the transcript / the voicemail / Google's message, the source + facts) and "Listen / read all: <the lead>" in place of the AI summary */
+          const fixed = [head, '.', cb.at ? ' Called ' + cb.at + '.' : '', lsaRecTxt(rl), lsaHint(code) + at1], used = fixed.join('').length;
+          /* the words first: the call note, then the how-to, only while what they said still fits whole */
+          const full = liPart(liRec(r, x), { link, room: 9999 }).length, note2 = used + full + callNote.length <= LM ? callNote : '', how2 = used + full + note2.length + how.length <= LM ? how : '';
+          const info = liPart(liRec(r, x), { link, room: LM - used - note2.length - how2.length }) || ' ' + link;
+          return fitMax(fixed, ['', note2, '', info, how2], LM);
         }
+        { const LM = LI().MAX, rec0 = liRec(r, x), how = (!g || g.newbie !== false) ? lsaHowto(code) : '', tail0 = lsaHint(code) + at1;   /* LEADINFO: ' says "…".' + the source / facts + "Listen / read all: <the lead>" */
+          const o3 = { link, pre: ' says "', post: '"' }, full = liPart(rec0, Object.assign({ room: 9999 }, o3)).length;
+          const note2 = head.length + full + callNote.length + tail0.length <= LM ? callNote : '', how2 = head.length + full + note2.length + tail0.length + how.length <= LM ? how : '';   /* the words before the call note and the how-to */
+          const info = liPart(rec0, Object.assign({ room: LM - head.length - note2.length - tail0.length - how2.length - 1 }, o3));
+          if (info) return head + (/^ says "/.test(info) ? '' : '.') + note2 + info + tail0 + how2; }
         return head + (said && !callNote && !cb.sum && room2 > 12 ? ' says "' + clip(said, room2) + '".' : '.') + callNote + more2 + ' ' + link + tail; };   /* LEADLINK */
-      try { out.push(await notify({ type: 'lead', lsa: { leadId: s(x.id), code, name: clip(name, 60), phone: callPh, link: s(obj(r.leadExtra).lsaLink || r.lsaLink), said: clip(s(msg).replace(/\s+/g, ' '), 140), em: !!em, isLsa: lsaL, label, menu: am }, text: lt(0), body: lt, link, only: lsaAdmins(), kind: em ? 'emerg' : lsaL ? 'lsa' : 'resi', thread: ph ? 'p:' + ph : 'lsa:' + s(x.id), emergency: em }));   /* NOTIFYPROF: kind — the profile switches add / take off people */   /* a texter's lead and their first text collapse into one alert */ } catch (e) { out.push({ error: s(e && e.message) }); }
+      let liTx = false; try { const li0 = LI().info(liRec(r, x)); liTx = !!li0.words && /^(call|voicemail)$/.test(li0.kind); } catch (e) {}   /* LEADINFO */
+      try { out.push(await notify({ type: 'lead', lsa: { leadId: s(x.id), code, name: clip(name, 60), phone: callPh, link: s(obj(r.leadExtra).lsaLink || r.lsaLink), said: clip(s(msg).replace(/\s+/g, ' '), 140), em: !!em, isLsa: lsaL, label, menu: am, tx: liTx || undefined }, text: lt(0), body: lt, link, only: lsaAdmins(), kind: em ? 'emerg' : lsaL ? 'lsa' : 'resi', thread: ph ? 'p:' + ph : 'lsa:' + s(x.id), emergency: em }));   /* NOTIFYPROF: kind — the profile switches add / take off people */   /* a texter's lead and their first text collapse into one alert */ } catch (e) { out.push({ error: s(e && e.message) }); }
       const custTxt = await require('./automations.js').isOn('lead_qualify_text').catch(() => false);   /* CUSTTEXT2 (owner 11/19): the qualify ask is ON again ("they'll vet our calls better") — its own switch */
       if (custTxt && lsaL && !obj(r.leadExtra).lsaCall) try { out.push({ lsaAsk: await lsaAsk(callPh, { leadId: s(x.id), code, name, em, svc: s(obj(r.leadExtra).service || r.service || x.title) }) }); } catch (e) { out.push({ lsaAskError: s(e && e.message) }); }   /* LSAFLOW */
       else if (custTxt && !lsaL && /website lead/i.test(label) && callPh.length === 10) try { out.push({ webAsk: await webAsk(callPh, { leadId: s(x.id), name, em, svc: s(obj(r.leadExtra).service || r.service || '') }) }); } catch (e) { out.push({ webAskError: s(e && e.message) }); }   /* WEBTEXT */
@@ -921,7 +932,7 @@ async function leads(list, raw, isEm){
     const code = only ? '' : lsaCode(x.id), adm = lsaAdmins();
     const nm0 = code ? asgMenu(r, x, ppA, 'pm') : [];   /* LEADSADM */
     const hintFor = g => (code && (!g || !g.email || adm.indexOf(low(g.email)) >= 0)) ? lsaHint(code) + asgTxt(code, nm0) : '';
-    const body = (more, g) => leadText(head, more, clip(name, 40) + (callPh.length === 10 ? ' ' + tidy(callPh) : ''), msg, tail + hintFor(g));
+    const body = (more, g) => leadText(head, more, clip(name, 40) + (callPh.length === 10 ? ' ' + tidy(callPh) : ''), msg, tail + hintFor(g), { rec: liRec(r, x), link, after: tail.slice(link.length) + hintFor(g) });   /* LEADINFO */
     const text = body(0);
     const lsaO = code ? { leadId: s(x.id), code, name: clip(name, 60), phone: callPh, link: '', said: clip(s(msg).replace(/\s+/g, ' '), 140), em: !!em, isLsa: false, label: em ? 'emergency lead' : label, codeOnly: true, adminsOnly: true, menu: nm0 } : undefined;
     try { out.push(await notify({ type: 'lead', text, body, link, only, lsa: lsaO, thread: ph ? 'p:' + ph : 'lead:' + s(x.key || x.id), mine: [x.assigneeEmail].concat(x.coEmails || []).filter(Boolean), emergency: em,
@@ -978,7 +989,12 @@ function lsaPhoneTxt(ph){ ph = phone10(ph); return ph.length === 10 ? tidy(ph) :
 function lsaRecLink(r, x){ const cb = lsaCallBits(r, x); if (cb.rec) return { url: cb.rec, ours: /#leads&lead=/.test(cb.rec) }; const it = Object.assign({}, obj(x), obj(r), { leadExtra: Object.assign({}, obj(obj(x).leadExtra), obj(obj(r).leadExtra)) }); return { url: lsaLinkOf(it), lsa: true }; }
 function lsaRecTxt(rl){ return rl && rl.url ? (rl.lsa ? ' ▶ Google LSA: ' : ' ▶ ') + rl.url : ''; }
 /* ≤ 300 characters: the fixed parts (code, phone, links) always stay; the optional ones go first, in order (the excerpt first) */
-function fitMax(fixed, opt){ const parts = opt.slice(); const join = () => fixed.map((f, i) => f + (parts[i] || '')).join(''); let out = join(); while (out.length > MAX && parts.some(Boolean)) { const k = parts.findIndex(Boolean); parts[k] = ''; out = join(); } return out.length > MAX ? clip(out, MAX) : out; }
+function fitMax(fixed, opt, max){ max = max || MAX; const parts = opt.slice(); const join = () => fixed.map((f, i) => f + (parts[i] || '')).join(''); let out = join(); while (out.length > max && parts.some(Boolean)) { const k = parts.findIndex(Boolean); parts[k] = ''; out = join(); } return out.length > max ? clip(out, max) : out; }   /* LEADINFO: max — a lead text with what they said goes to LI().MAX (3 segments) */
+/* LEADINFO (owner 12/10: "i need the messages and what they say … when we get the lead text so i know some info on the project before i call
+   back"): what the customer said (_lib/leadinfo.js) — their words / the transcript / the voicemail, the source + key facts, "Listen / read all" */
+function LI(){ return require('./leadinfo.js'); }
+function liRec(r, x){ return Object.assign({}, obj(x), obj(r), { leadExtra: Object.assign({}, obj(obj(x).leadExtra), obj(obj(r).leadExtra)) }); }
+function liPart(rec, o){ try { return LI().part(rec, o); } catch (e) { return ''; } }
 function isLsaLead(r, x){ const it = Object.assign({}, r || {}, x || {}), ex = obj(it.leadExtra); return it.lsaCheck === 'pending' || ex.lsaCheck === 'pending' || /google\s*lsa|local\s*services/i.test([it.source, it.leadSource, ex.leadSource].map(s).join(' ')); }
 function lsaCode(id){ const h = require('crypto').createHash('sha256').update(s(id)).digest('hex'), A = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; let c = ''; for (let i = 0; i < 4; i++) c += A[parseInt(h.slice(i * 2, i * 2 + 2), 16) % A.length]; return c; }
 function lsaAdmins(){ return ownerEmails(); }   /* OWNERROLE: Owner 1 and Owner 2 (by role) */
@@ -1571,8 +1587,12 @@ async function lsaPmText(lead, x){
   return { sent: !!(r && r.ok), to: ph, pm: pmName, january: r && r.january || undefined };
 }
 /* "<head>: <who> — "<message…>" <link>" in ≤ 300 characters; the message is what gets trimmed */
-function leadText(head, more, who, msg, link){
+function leadText(head, more, who, msg, link, li){
   const h = head + (more ? ' (+' + more + ' more)' : '') + ': ' + who, tail = ' ' + link;
+  if (li && li.rec) {   /* LEADINFO: — "what they said" + the source / facts + "Listen / read all: <the lead>" (3 segments at most) */
+    const after = String(li.after == null ? '' : li.after), part = liPart(li.rec, { link: li.link, room: LI().MAX - h.length - after.length, pre: ' — "', post: '"' });
+    if (part) return h + part + after;
+  }
   msg = s(msg).replace(/\s+/g, ' ');
   if (!msg) return clip(h, MAX - tail.length) + tail;
   const room = MAX - h.length - tail.length - 5;   /* ' — "' + '"' */
@@ -1700,8 +1720,12 @@ async function pmLeadText(pm, lead, o){
   const waitPm = LWc().waitState(Object.assign({}, ex, l)) === 'pm';
   const said = s(msg).replace(/\s+/g, ' '), head = waitPm ? 'GrayCo: new lead sent to you — open to review and make it a lead: ' + (await lwLinkFor(leadId)) + ' · ' + label + ' ' + code + ': ' + w.line + (job ? ' · ' + job : '') + (addr ? ' · ' + addr : '')
     : 'GrayCo: ' + label + ' ' + code + ' for you' + (byN ? ' from ' + clip(byN.split(/\s+/)[0], 20) : '') + ': ' + w.line + (job ? ' · ' + job : '') + (addr ? ' · ' + addr : '');
-  const tail = waitPm ? ' (✅ Make it a lead or Not a lead on that page.)' : ' CRM: ' + (await lwLinkFor(leadId)) + ' Call them, then tap ✅ Contacted on the lead (or reply here with what they said — it goes on the lead).', room = MAX - head.length - tail.length - 4;
-  const text = head + (said && room > 16 ? ' "' + clip(said, room) + '"' : '') + tail;
+  /* LEADINFO: what they said + the source / facts; "Listen / read all: <the lead>" (the job link stays as "CRM:" once there is a job) */
+  const crmL = await lwLinkFor(leadId), leadL = lwLink(leadId), isLead = crmL === leadL;
+  const tail = waitPm ? ' (✅ Make it a lead or Not a lead on that page.)' : (isLead ? '' : ' CRM: ' + crmL) + ' Call them, then tap ✅ Contacted on the lead (or reply here with what they said — it goes on the lead).', room = MAX - head.length - tail.length - 4;
+  const liR = Object.assign({}, l, { leadExtra: Object.assign({ said: obj(l.said) }, ex) });
+  const info = liPart(liR, { link: waitPm ? '' : leadL, room: LI().MAX - head.length - tail.length, pre: ' "', post: '"' });
+  const text = info ? head + info + tail : head + (said && room > 16 ? ' "' + clip(said, room) + '"' : '') + (waitPm ? '' : ' CRM: ' + crmL) + tail;
   const res = await notify({ type: 'assigned', text, body: () => text, link: site() + '/#leads', only: [em], mine: [em], thread: 'lead:' + leadId + ':pm:' + em, leadId, hold: true, sqOnly: true, emergency: emg,
     lsa: { leadId: s(l.inboxId) || leadId, code, name: w.nm, phone: w.ph, link: '', said: '', em: emg, isLsa: false, fu: true, label, staffEmail: em, staffName: s(pm.name), codeOnly: false, adminsOnly: false, done: '' } });   /* the PM's replies: BAD / info notes */
   if (s(l.inboxId)) { try { await escStart(s(l.inboxId), 'reply', { code, name: w.nm, phone: w.ph, link: '', pmName: s(pm.name), item: { pm: s(pm.name), pmEmail: em } }, { sent0: true, again: true }); } catch (e) {} }   /* LEADWATCH: the PM must reply */
@@ -1859,7 +1883,7 @@ async function lsaFollowUp(leadId){
     Object.keys(st.lsa).forEach(k => { if (arr(st.lsa[k]).some(y => y && y.leadId === leadId && !y.codeOnly)) sentTo.push(k); });
     /* held for 7 AM: put the news in the held text itself */
     Object.keys(st.held).forEach(e => arr(st.held[e]).forEach(h => { if (!h || !h.lsa || h.lsa.leadId !== leadId) return;
-      const add = (have.phone && !/\(\d{3}\) \d{3}-\d{4}/.test(s(h.body)) ? ' 📞 ' + tidy(ph) : '') + (have.rec && !/▶/.test(s(h.body)) ? ' ▶ ' + cb.rec : '') + (have.sum && !/📝/.test(s(h.body)) ? ' 📝 ' + clip(cb.sum, 120) : '');
+      const add = (have.phone && !/\(\d{3}\) \d{3}-\d{4}/.test(s(h.body)) ? ' 📞 ' + tidy(ph) : '') + (have.rec && !/▶/.test(s(h.body)) ? ' ▶ ' + cb.rec : '') + (have.sum && !/📝/.test(s(h.body)) && !h.lsa.tx ? ' 📝 ' + clip(cb.sum, 120) : '');   /* LEADINFO: not when the held text has the transcript's own words */
       if (add) { h.body = clip(s(h.body) + add, 700); h.text = clip(s(h.text) + add, 200); if (have.phone) h.lsa.phone = ph; heldFix++; } }));
     if (heldFix) { st.lsaFu[leadId] = Object.assign({}, mark, { phone: mark.phone || have.phone, rec: mark.rec || have.rec, sum: mark.sum || have.sum }); return st; }   /* the 7 AM text carries it */
     const want = { phone: have.phone && !mark.phone, rec: have.rec && !mark.rec, sum: have.sum && !mark.sum && !mark.rec };
@@ -2033,8 +2057,13 @@ async function pmAssignText(pm, o){
   await _D.kvCas(SKEY, v => { const st = loadState(v); claim = false; if (low(obj(st.lsaPmTx[leadId]).pm) === em) return undefined; st.lsaPmTx[leadId] = { pm: em, at: new Date(now()).toISOString() }; claim = true; return st; }).catch(() => { claim = true; });
   if (!claim) return { already: true };
   /* LSACALLLINK: the number (or "no number yet — open lead") + the recording / Google LSA link always; the notes are shortened first */
-  const text = fitMax(['GrayCo: Google LSA lead ' + code + ' for you' + (byN ? ' from ' + clip(byN.split(/\s+/)[0], 20) : '') + ': ' + nm + ' 📞 ' + lsaPhoneTxt(ph) + (job ? ' · ' + job : '') + lsaRecTxt(lsaRecLink(x, x)), ' CRM: ' + (await lwLinkFor(leadId)) + ' Reply BAD ' + code + ' <reason> if it\'s not a real lead.'],
-    [notes ? ' Notes: ' + notes : '', '']);
+  /* LEADINFO: what the caller said (transcript / voicemail / Google message) + facts, "Listen / read all: <the lead>"; the office's notes after it */
+  const crmL = await lwLinkFor(leadId), leadL = lwLink(leadId), LM = LI().MAX;
+  const f0 = 'GrayCo: Google LSA lead ' + code + ' for you' + (byN ? ' from ' + clip(byN.split(/\s+/)[0], 20) : '') + ': ' + nm + ' 📞 ' + lsaPhoneTxt(ph) + (job ? ' · ' + job : '') + lsaRecTxt(lsaRecLink(x, x));
+  const f1 = (crmL === leadL ? '' : ' CRM: ' + crmL) + ' Reply BAD ' + code + ' <reason> if it\'s not a real lead.';
+  const notes2 = notes && notes !== cb.sum ? ' Notes: ' + clip(notes, 120) : '';   /* the office's / an admin's own notes (not the AI summary) */
+  const info = liPart(x, { link: leadL, room: LM - f0.length - f1.length - notes2.length }) || ' CRM: ' + crmL;
+  const text = fitMax([f0, f1], [info, notes2], LM);
   const res = await notify({ type: 'assigned', text, body: () => text, link: site() + '/#leads', only: [em], mine: [em], thread: 'lsa:' + leadId + ':pm:' + em, leadId, hold: true, sqOnly: true, emergency: emg,
     lsa: { leadId, code, name: nm, phone: ph, link: lsaLinkOf(x), said: '', em: emg, isLsa: true, fu: true, label: 'Google LSA lead', staffEmail: em, staffName: s(pm.name), codeOnly: false, adminsOnly: false, done: '' } });
   /* LEADWATCH (owner 11/19): "the PM must reply" — no reply is not good any more: the reply ladder (this text = the PM's step; 1 hour apart the office,

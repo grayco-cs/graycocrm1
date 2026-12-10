@@ -165,7 +165,7 @@ const BARTLETT = { id: 'LI-a3dfebd4', title: 'Generator-Animal Shelter', source:
   T = THU10 + 25 * H; W1 = Object.assign({}, W1, { pm: 'Pat Miller', pmEmail: EM.pat, assignedAt: iso(T), assignedBy: 'Ann Owner' }); PH1 = Object.assign({}, PH1, { contactedAt: iso(T), stage: 'Contacted' });
   const n1 = await A.notifyAssigned(W1, { by: EM.o1 });
   const pt = (toPh(PAT)[0] || {}).Body || '';
-  ok(/^GrayCo: GrayCo website lead [A-Z0-9]{4} for you from Ann: Cus Tomer1 📞 \(901\) 555-7002/.test(pt) && /CRM: crm\.grayco-cs\.com\/#leads&lead=LEADIN-w1/.test(pt) && /Roof leak over the kitchen/.test(pt), 'assigned → Pat gets the GrayCo lead text: name, 📞 number, what they asked, the CRM link', { pt, n1 });
+  ok(/^GrayCo: GrayCo website lead [A-Z0-9]{4} for you from Ann: Cus Tomer1 📞 \(901\) 555-7002/.test(pt) && /(CRM|Listen \/ read all): crm\.grayco-cs\.com\/#leads&lead=LEADIN-w1/.test(pt) && /Roof leak over the kitchen/.test(pt), 'assigned → Pat gets the GrayCo lead text: name, 📞 number, what they asked, the CRM link', { pt, n1 });
   ok(!MAIL.some(m => (m.to || []).concat(m.to).includes(EM.pat)), 'texted → no e-mail to Pat for it (TEXTFIRST)', MAIL.map(m => m.to));
   SMS.length = 0; await A.notifyAssigned(W1, { by: EM.o1 }); await SA.assigned({ key: 'LEADIN-w1', assignee: 'Pat Miller', assigneeEmail: EM.pat, title: W1.name }, W1);
   ok(!toPh(PAT).length, 'once per lead and PM');
