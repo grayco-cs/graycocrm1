@@ -100,8 +100,8 @@ try {
   }, RID);
   ok('A2 ✏️ EDIT → Role offers the created role right after its base ("Field Coordinator (works like Project Manager)")', !!ed.opts && ed.opts.findIndex(o => o.v === 'role:' + RID) === ed.opts.findIndex(o => o.v === 'Project Manager') + 1 && ed.opts.some(o => /Field Coordinator \(works like Project Manager\)/.test(o.t)), ed);
   ok('A2 assigning it keeps the base role on the record (role Project Manager) + roleId; the Employees list shows "Field Coordinator"', ed.v === 'role:' + RID && ed.role === 'Project Manager' && ed.roleId === RID && /Field Coordinator/.test(ed.cell), ed);
-  await H.waitFor(A, e => { const u = (window._crm.users || []).find(x => x.email === e); return !!(u && u.roleId); }, FC, 5000); await H.sleep(4000);
-  const cu = userRec(FC);
+  await H.waitFor(A, e => { const u = (window._crm.users || []).find(x => x.email === e); return !!(u && u.roleId); }, FC, 5000);
+  let cu = userRec(FC); for (let i = 0; i < 30 && !(cu && cu.roleId); i++) { await H.sleep(1000); cu = userRec(FC); }   /* the cloud write is debounced; slow under load */
   ok('A2 the people list in the cloud has it (role Project Manager, roleId)', cu.role === 'Project Manager' && cu.roleId === RID, cu);
   /* the gates in the page */
   const gt = await A.ev(rid => { const u = window._crm.users.find(x => x.email === 'fcoord@grayco-cs.com'); const box = document.createElement('div'); box.style.cssText = 'position:fixed;left:-5000px;top:0'; document.body.appendChild(box); window._gcPmgRender(box);
@@ -131,8 +131,12 @@ try {
   const ol = (roles().order || {}).list || [];
   ok('A6 the default order before any move: built-ins in today\'s order, the created role after its base', !before.ordered && before.order.slice(0, 3).join('|') === 'Admin|Project Manager|' + RID, before.order);
   ok('A6 ↑ / ↓ reorder: the created role is #1, Office Manager moved one down — saved in the cloud (gc_roles.order)', ol[0] === RID && ol.indexOf('Office Manager') === mv.st.order.indexOf('Office Manager') && ol.indexOf('Office Manager') > before.order.indexOf('Office Manager') && mv.rows[0] === 'Project Coordinator', { ol, rows: mv.rows });
-  const emp = await A.ev(async () => { await __emp('Pat Pm'); return [...document.querySelectorAll('#root tbody tr')].filter(__vis).map(tr => (tr.innerText || '').split('\n')[0].trim()).filter(Boolean); });
-  ok('A7 the Employees list sorts by the saved rank (the created role first, then Admin …)', emp[0] && /Fran Coord/.test(emp[0]) && emp.findIndex(x => /Olive Owner/.test(x)) === 1, emp);
+  const emp = await A.ev(async () => {
+    window._setView('dashboard'); await __sleep(800); await __emp('Pat Pm');   /* a fresh Employees render */
+    const NAMES = ['Olive Owner', 'Pat Pm', 'Fran Coord', 'Sam Super', 'Ed Est', 'Oona Office'];
+    return [...document.querySelectorAll('#root tbody tr')].filter(__vis).filter(tr => [...tr.querySelectorAll('button')].some(b => (b.innerText || '').trim() === 'EDIT'))
+      .map(tr => NAMES.find(n => (tr.innerText || '').includes(n)) || '').filter(Boolean); });
+  ok('A7 the Employees list sorts by the saved rank (the created role first, then Admin …)', emp[0] === 'Fran Coord' && emp[1] === 'Olive Owner' && emp.indexOf('Oona Office') > emp.indexOf('Sam Super'), emp);
   /* ➕ Add a person */
   const ap = await A.ev(async rid => { const box = document.createElement('div'); document.body.appendChild(box); window._gcPosTeam.render(box); await __sleep(800);
     const sel = box.querySelector('select[data-f="position"]'); const o = sel && [...sel.options].find(x => x.value === 'role:' + rid);
@@ -175,7 +179,17 @@ try {
   await P.ev(async () => { await __pmg(); document.getElementById('gc-roleadm').scrollIntoView({ block: 'start' }); });
   await H.sleep(800);
   const fit = await P.ev(() => ({ sw: document.getElementById('gc-roleadm').scrollWidth, cw: document.getElementById('gc-roleadm').clientWidth, vw: window.innerWidth, btn: (() => { const b = document.querySelector('#gc-roleadm .ra-ord button'); const r = b.getBoundingClientRect(); return [r.width, r.height]; })() }));
-  await P.page().screenshot({ path: path.join(SHOTS, 'roleadmin_phone.png') });
+  const ckv = await P.ev(() => [...document.querySelectorAll('#gc-roleadm .ck input')].every(i => { const r = i.getBoundingClientRect(), s = getComputedStyle(i); return r.width >= 16 && r.height >= 16 && s.opacity !== '0' && s.visibility !== 'hidden'; }));
+  ok('P1b on a phone the Can estimate / Can be PM checkboxes are visible', ckv, ckv);
+  await P.ev(() => { document.querySelectorAll('body > *').forEach(n => { const s = getComputedStyle(n); if ((s.position === 'fixed' || s.position === 'sticky') && !n.contains(document.getElementById('gc-roleadm'))) n.style.visibility = 'hidden'; }); });
+  const ckRow = await P.ev(() => [...document.querySelectorAll('#gc-roleadm .ck input')].every(i => { const a = i.getBoundingClientRect(), b = i.parentElement.getBoundingClientRect(); return a.top - b.top < 8; }));
+  ok('P1c on a phone each checkbox sits beside the top line of its label', ckRow, ckRow);
+  /* the app scrolls an inner pane, so grow the phone screen to the section's height for one shot of the whole section */
+  const vp = P.page().viewportSize(), hh = await P.ev(() => document.getElementById('gc-roleadm').getBoundingClientRect().height);
+  await P.page().setViewportSize({ width: vp.width, height: Math.ceil(hh) + 400 }); await H.sleep(900);
+  const box = await P.ev(() => { const el = document.getElementById('gc-roleadm'); el.scrollIntoView({ block: 'start' }); const r = el.getBoundingClientRect(); return { x: Math.max(0, r.left), y: Math.max(0, r.top), width: Math.min(r.width, innerWidth), height: Math.min(r.height, innerHeight - Math.max(0, r.top)) }; });
+  await P.page().screenshot({ path: path.join(SHOTS, 'roleadmin_phone.png'), clip: box });
+  await P.page().setViewportSize(vp);
   ok('P1 on a phone: the section fits the width; ↑ / ↓ are thumb-size', fit.sw <= fit.cw + 1 && fit.btn[0] >= 40 && fit.btn[1] >= 36, fit);
 } catch (e) { ok('the CRM run finished', false, String(e && e.stack || e)); }
 for (const c of OPEN) { try { await c.close(); } catch (e) {} }
