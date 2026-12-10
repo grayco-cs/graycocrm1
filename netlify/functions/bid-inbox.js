@@ -808,6 +808,7 @@ function upsert(items, rec){
   if (!hit.bidRole) { const br = BR.roleOf(Object.assign({}, rec, hit)); if (br.role) { hit.bidRole = br.role; hit.bidRoleWhy = br.why; } }   /* patch PRIMESUB: an older item gets it when the project comes in again (quietly: no new revision, no re-draft for this alone) */
   const before = JSON.stringify(hit);
   const bmSeed = bmBid(rec) && bmBid(hit) ? BM.seedGcs(hit) : null, bmWas = s(hit.bidDue);   /* patch BIDMERGE: the GCs and the earliest due before this one */
+  const prHad = arr(hit.plansLinks).some(l => isRoomLink(l && l.url));   /* patch LEADSRCPR */
   let srcs = arr(hit.sources);
   if (!s(hit.source) || hit.source === 'Other') { const pr = planRoomSource(Object.assign({}, rec, hit)); if (pr) { hit.source = pr; srcs = srcs.filter(x => x && x.name !== 'Other'); if (!srcs.some(x => low(x.name) === low(pr))) srcs.unshift({ name: pr, at: s(hit.receivedAt) || t, ref: '' }); } }   /* patch LEADSRCPR: an older "Other" item from a known plan room, when the project comes in again */
   if (!srcs.some(x => low(x.name) === low(rec.source))) srcs.push({ name: rec.source, at: t, ref: rec.sourceRef || '' });
@@ -833,7 +834,8 @@ function upsert(items, rec){
   const soon = bmSeed ? bmFold(hit, rec, bmSeed, bmWas, t) : null;   /* patch BIDMERGE */
   if (JSON.stringify(hit) === before) return { items: trim(items), action: 'same', id: hit.id };
   hit.rev = (hit.rev || 1) + 1; hit.updatedAt = t;
-  return Object.assign({ items: trim(items), action: rec.addendum ? 'addendum' : 'merged', id: hit.id }, soon ? { sooner: soon } : {});
+  const prNew = !prHad && arr(hit.plansLinks).some(l => isRoomLink(l && l.url));   /* patch LEADSRCPR: its plan-room page just arrived → the 📐 read + plan pickup */
+  return Object.assign({ items: trim(items), action: rec.addendum ? 'addendum' : 'merged', id: hit.id }, soon ? { sooner: soon } : {}, prNew ? { prNew: true } : {});
 }
 /* keep the list small: oldest finished items go first; dismissed ones shrink to a stub (enough to never re-import) */
 function stub(it){ return { id: it.id, status: it.status, title: it.title, city: it.city, bidDue: it.bidDue, bidNumber: it.bidNumber, source: it.source, watchKeys: it.watchKeys, portal: it.portal, emailIds: arr(it.emailIds).slice(-5), reason: it.reason, by: it.by, mergedInto: it.mergedInto, updatedAt: it.updatedAt, stub: true }; }
@@ -858,14 +860,16 @@ function cleanSource(v, hint){ const x = SOURCES.find(z => low(z) === low(v)); i
 /* patch LEADSRCPR (12/8 "Town of Rossville … Trail Rehabilitation" came in as source "Other" though its bidRoleWhy named Memphis
    Reprographics): a plan room the prime / sub rule (_lib/bid-role.js MRPRIME / PLANSCAN) already recognizes names the lead's source
    when the e-mail reading left it "Other" — the plan room's own name, as the public bid watcher and bid-gcs already call it. */
-const PLANROOM_SRC = [[/^Memphis Reprographics plan room\b/i, 'MR plan room'], [/^A2H plan room\b/i, 'A2H plan room']];
+const PLANROOM_SRC = [[/^Memphis Reprographics plan room\b/i, 'MR'], [/^A2H plan room\b/i, 'A2H']];   /* → PP_SRC: the names the plan-room list leads already carry */
 function planRoomSource(x){
   let br; try { br = BR.roleOf(Object.assign({}, x, { bidRoleManual: false })); } catch (e) { return ''; }
-  const why = s(br && br.why); for (const p of PLANROOM_SRC) if (p[0].test(why)) return p[1];
+  const why = s(br && br.why); for (const p of PLANROOM_SRC) if (p[0].test(why)) return PP_SRC[p[1]];
   return '';
 }
 function phone(v){ const d = s(v).replace(/[^\d]/g, ''); if (d.length === 11 && d[0] === '1') return '(' + d.slice(1, 4) + ') ' + d.slice(4, 7) + '-' + d.slice(7); if (d.length === 10) return '(' + d.slice(0, 3) + ') ' + d.slice(3, 6) + '-' + d.slice(6); return s(v); }
-function recordsFrom(mail, ai, links, hint, stored, rawRef){
+function DL(){ return require('./_lib/digestlinks.js'); }   /* patch LEADSRCPR: each project's own plan-room link */
+function isRoomLink(u){ try { const c = PRL().classify(s(u)); return c.ok && c.kind === 'repro'; } catch (e) { return false; } }
+function recordsFrom(mail, ai, links, hint, stored, rawRef, pj){
   const leads = ai.ok ? ai.leads : [];
   const subj = mail.subject.replace(/^((re|fw|fwd)\s*:\s*)+/i, '').trim();
   const base = leads.length ? leads : [{ project_name: subj || '(no subject)', _unread: true }];
@@ -927,15 +931,18 @@ function recordsFrom(mail, ai, links, hint, stored, rawRef){
     }
     EW.tag(rec, [title, L.scope_summary, arr(L.trades).join(' '), L.notes, mail.subject, mail.text.slice(0, 3000)].join(' '));   /* patch LEADBOTH: ☢️ asbestos / lead / mold — the CRM lists it on Environmental (a GC bid also on Construction) */
     if (!rec.contact.email && mail.from.domain && !/grayco-cs\.com$/.test(mail.from.domain) && !boardOf(mail.from.domain)) rec.contact = { name: rec.contact.name || mail.from.name, email: mail.from.email, phone: rec.contact.phone };
+    /* patch LEADSRCPR: a plan-room digest lists many projects — this project's own plan-room page (its slug / link text names it) */
+    if (arr(pj).length && !rec.plansLinks.some(l => isRoomLink(l && l.url))) { const pl = DL().pickFor(title, pj, { single: base.length === 1 }); if (pl) rec.plansLinks.unshift({ url: pl.url, label: 'Plan room project page', board: pl.board, host: pl.host }); }
     if (!rec.source || rec.source === 'Other') { const pr = planRoomSource(rec); if (pr) rec.source = pr; }   /* patch LEADSRCPR */
     return rec;
   });
 }
 function fileKind(name){ const n = low(name); if (/addend/.test(n)) return 'addendum'; if (/spec|manual|project ?book/.test(n)) return 'specs'; if (/plan|drawing|dwg|sheet|arch|a\d{1,3}\b|s\d{1,3}\b/.test(n)) return 'plans'; if (/itb|ifb|rfp|rfq|invitation|bid form|proposal form/.test(n)) return 'bid docs'; return 'other'; }
-function rawText(mail){
+function rawText(mail, pj){
+  const pl = arr(pj).length ? '\n\nPlan room project links (patch LEADSRCPR):\n' + arr(pj).map(l => l.url + (l.label ? '  [' + s(l.label).slice(0, 100) + ']' : '')).join('\n') : '';
   return 'From: ' + (mail.from.name ? mail.from.name + ' ' : '') + '<' + mail.from.email + '>\nTo: ' + mail.to.map(x => x.email).join(', ') + (mail.cc.length ? '\nCc: ' + mail.cc.map(x => x.email).join(', ') : '')
     + '\nDate: ' + (mail.date || '') + '\nSubject: ' + mail.subject + '\nAttachments: ' + (mail.files.map(f => f.name).concat(mail.skipped.map(x => x.name + ' (not kept: ' + x.why + ')')).join(', ') || 'none')
-    + '\n\n' + mail.text;
+    + '\n\n' + mail.text + pl;
 }
 const BID_WORDS = /\b(bid|bids|bidding|rfp|rfq|itb|ifb|invitation|addend(um|a)|plans?|specs?|specifications|proposal|pre-?bid|solicitation|tender|scope of work)\b/i;
 
@@ -1433,11 +1440,12 @@ async function radiusGate(leads, settings){
   /* the files, then the e-mail itself as a text document */
   const stored = [];
   for (const f of mail.files) { const st = await storeFile(f.buf, f.type, f.name); stored.push({ ref: st.ref, hash: st.hash, name: f.name, type: f.type, size: f.size, stored: st.stored, kind: fileKind(f.name) }); }
-  const raw = await storeFile(Buffer.from(rawText(mail), 'utf8'), 'text/plain', 'email.txt');
-  const recs = recordsFrom(mail, ai, links, hint, stored, raw.ref);
+  let pj = []; try { pj = await DL().projectLinks(mail, { fetch: exports._fetch || fetch, budgetMs: opts.inline ? 5000 : 15000 }); } catch (e) { pj = []; }   /* patch LEADSRCPR */
+  const raw = await storeFile(Buffer.from(rawText(mail, pj), 'utf8'), 'text/plain', 'email.txt');
+  const recs = recordsFrom(mail, ai, links, hint, stored, raw.ref, pj);
   const results = []; let stored2 = [];
   try {
-    await kvCas(KV, v => { let items = arr(v); results.length = 0; recs.forEach(r => { const o = upsert(items, r); items = o.items; results.push({ action: o.action, id: o.id, title: r.title, sooner: o.sooner }); });   /* patch BIDMERGE: + sooner */ stored2 = items; return items; });
+    await kvCas(KV, v => { let items = arr(v); results.length = 0; recs.forEach(r => { const o = upsert(items, r); items = o.items; results.push({ action: o.action, id: o.id, title: r.title, sooner: o.sooner, prNew: o.prNew }); });   /* patch BIDMERGE: + sooner */ stored2 = items; return items; });
   } catch (e) { return { status: 503, body: { ok: false, error: 'GrayCo could not store this yet (' + (e && e.message) + ') — retry.' } }; }
   const after = await afterStore(results, stored2, { group: true });   /* one e-mail → one alert, listing every new lead it brought */
   let plans = null; try { plans = await planPickMail(mail, results); } catch (e) { plans = { error: s(e && e.message).slice(0, 160) }; }   /* patch PLANPICK: a plan-room e-mail's plan links → the lead */
@@ -1454,14 +1462,14 @@ async function afterStore(results, items, opt){
   const out = { portal: [], alerts: null };
   const byId = {}; arr(items).forEach(x => { if (x && x.id) byId[x.id] = x; });
   const touched = []; const seen = {};
-  arr(results).forEach(r => { if (r && /^(added|merged|addendum)$/.test(r.action) && byId[r.id] && !seen[r.id]) { seen[r.id] = 1; touched.push({ it: byId[r.id], action: r.action }); } });
+  arr(results).forEach(r => { if (r && /^(added|merged|addendum)$/.test(r.action) && byId[r.id] && !seen[r.id]) { seen[r.id] = 1; touched.push({ it: byId[r.id], action: r.action, prNew: !!r.prNew }); } });
   if (!touched.length) return out;
   /* patch LEADS: plans that are a plain public file link (a PDF / ZIP / drawing) are stored in the CRM too;
      a link that needs a login or is a web page stays a link (always kept on the lead) */
   try { await fetchPlans(touched.map(t => t.it)); } catch (e) {}
   /* patch PLANROOM: a new lead from a PUBLIC plan room (MR plan room, RKA, Barge — ReproConnect) gets its project page read once
      (the pre-bid, questions deadline, scope, bonds / insurance …), rate-limited; anything else waits for a person's ↻ */
-  try { out.planRoom = await planRoomAuto(touched.filter(t => t.action === 'added').map(t => t.it)); } catch (e) { out.planRoom = { error: s(e && e.message) }; }
+  try { out.planRoom = await planRoomAuto(touched.filter(t => t.action === 'added' || t.prNew).map(t => t.it));   /* patch LEADSRCPR: + a lead whose plan-room page just arrived */ } catch (e) { out.planRoom = { error: s(e && e.message) }; }
   /* patch BIDPOST (owner 11/12: "make it where I have to put jobs into the bid portal, nothing goes automatic"): a new lead no
      longer becomes a bid portal draft by itself. A person posts it (CRM: 📢 Put on bid portal). BID_PORTAL_AUTO=1 brings the old way back. */
   const BP = portalApi();
@@ -2870,7 +2878,7 @@ exports.backgroundHandler = async function(event){
 /* shared with bid-watch.js, and the test harness */
 exports._lib = { planRoomSource, leadSigOf, liteList, KV_SIG, routeLead, releaseHolds, defaultAssign, holdPick, env, s, low, arr, nowIso, sha256, sb, sbUrl, svcH, kvRead, kvGet, kvCas, kvPut, upsert, afterStore, flushPortal, portalApi, alertsApi, findMatch, normTitle, normCity, normNum, itemId, isoDay, hhmm, dueOf, guessType, boardOf,
   decodeEntities, htmlToText, DEFAULT_SETTINGS, KV, KV_SET, dbReady, sbKey, estimatorOf, isCommercial };
-exports._test = { bidDocsFromEmail, KV_BIDDOCS, radiusGate, miles, bidPath, noticeGate, cleanupPick, CLEANUP_REASON, BF, bidsKind, knownSubs, repliesApi, unsortedBidsMail, fetchPlans, leadItem, isCommercial, estimatorOf, subBidFromEmail, portalJobs, KV_SUBBIDS, svixOk, verified, forBids, forLeads, leadAddrs, forOrders, orderAddrs, otherInbox, ownOrAuto, linksOf, sourceHint, recordsFrom, extract, readMail, processEvent, applyAct, upsert, findMatch, trim, handoffSig, staffAuth, cleanSettings, LEAD_TOOL, afterStore, flushPortal, kvTable, resetKvTable: () => { KVT = null; } };
+exports._test = { rawText, bidDocsFromEmail, KV_BIDDOCS, radiusGate, miles, bidPath, noticeGate, cleanupPick, CLEANUP_REASON, BF, bidsKind, knownSubs, repliesApi, unsortedBidsMail, fetchPlans, leadItem, isCommercial, estimatorOf, subBidFromEmail, portalJobs, KV_SUBBIDS, svixOk, verified, forBids, forLeads, leadAddrs, forOrders, orderAddrs, otherInbox, ownOrAuto, linksOf, sourceHint, recordsFrom, extract, readMail, processEvent, applyAct, upsert, findMatch, trim, handoffSig, staffAuth, cleanSettings, LEAD_TOOL, afterStore, flushPortal, kvTable, resetKvTable: () => { KVT = null; } };
 /* patch WEB: website-intake.js keeps an applicant's résumé in crm-files the same way */
 exports._lib.storeFile = storeFile;
 exports._lib.handOffJson = function(obj){ return handOff(JSON.stringify(obj)); };   /* patch SUBINV: mail-all-sync → the office@ mailbox reader in the background */

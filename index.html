@@ -140685,7 +140685,7 @@ var CSS = '#gc-ldi,#gc-ldi *,#gc-ldi-pb,#gc-ldi-pb *{box-sizing:border-box}#gc-l
   + '@media (max-width:480px){#gc-ldi .grid{grid-template-columns:1fr;padding:8px}#gc-ldi .fl select{flex:1 1 45%}#gc-ldi .hd small{flex-basis:100%}}';
 function ensureCss(){ if (document.getElementById('gc-ldi-css')) return; var st = document.createElement('style'); st.id = 'gc-ldi-css'; st.textContent = CSS + (lxOff() ? '' : LX_CSS); document.head.appendChild(st); }   /* patch INBOXLIST: + LX_CSS */
 
-var SRC_LIST = ['BuildingConnected', 'PlanHub', 'A&B Planroom', 'RKA Planroom', 'MR plan room', 'A2H plan room', 'GC direct', 'Government', 'RoofScout', 'Website (grayco-cs.com)', 'Business Brain', 'Other'];   /* patch WEB */ /* patch LEADSRCPR */
+var SRC_LIST = ['BuildingConnected', 'PlanHub', 'A&B Planroom', 'RKA Planroom', 'MR Plan Room', 'A2H Plan Room', 'GC direct', 'Government', 'RoofScout', 'Website (grayco-cs.com)', 'Business Brain', 'Other'];   /* patch WEB */ /* patch LEADSRCPR */
 function opt(v, l, cur){ return '<option value="' + esc(v) + '"' + (v === cur ? ' selected' : '') + '>' + esc(l) + '</option>'; }
 function docLinks(l){
   var h = '';
