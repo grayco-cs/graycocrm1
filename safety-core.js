@@ -498,33 +498,33 @@ function facts(p, extra){
    opt: { res: true } = optional on residential (shown, never counted missing). Job scope = p.isCommercial === true (or p.commercial === true) → commercial; anything else → residential. */
 var RULES = [
   { id: 'jha', mode: 'every', scope: 'both', gate: { com: 'warn', res: 'warn' }, when: 'resto', docs: ['jha'], who: 'pm', before: true,
-    t: T('Every mitigation / restoration job, before work starts (and again when conditions change) — residential uses the quick layout', 'Todo trabajo de mitigación / restauración, antes de empezar (y de nuevo si cambian las condiciones) — residencial usa la versión rápida') },
-  { id: 'ecard', mode: 'every', scope: 'both', gate: { com: 'warn', res: 'warn' }, opt: { res: true }, when: 'field', docs: ['ecard'], who: 'pm', before: true,
+    t: T('Every mitigation / restoration job, before work starts (and again when conditions change) — residential: the quick layout, optional', 'Todo trabajo de mitigación / restauración, antes de empezar (y de nuevo si cambian las condiciones) — residencial usa la versión rápida') },
+  { id: 'ecard', mode: 'every', scope: 'both', gate: { com: 'opt', res: 'opt' }, when: 'field', docs: ['ecard'], who: 'pm', before: true,
     t: T('Every field job: the site emergency card (address, two exits, meeting point, nearest hospital) — optional on residential', 'Todo trabajo de campo: la tarjeta de emergencia (dirección, dos salidas, punto de reunión, hospital más cercano) — opcional en residencial') },
-  { id: 'subs', mode: 'every', scope: 'com', gate: { com: 'warn', res: 'warn' }, when: 'subs', docs: ['sub_ack'], who: 'subs',
-    t: T('Subcontractors assigned to a commercial field job: each signs the subcontractor safety acknowledgment (the PM makes sure)', 'Subcontratistas asignados a un trabajo comercial: cada uno firma el acuse de seguridad (el PM se asegura)') },
-  { id: 'chem', mode: 'every', scope: 'com', gate: { com: 'warn', res: 'warn' }, when: 'field', docs: ['chemlist'], who: 'pm',
+  { id: 'subs', mode: 'every', scope: 'com', gate: { com: 'opt', res: 'opt' }, when: 'subs', docs: ['sub_ack'], who: 'subs',
+    t: T('Subcontractors on a field job: the subcontractor safety acknowledgment, once a year per sub (kept on the sub record)', 'Subcontratistas asignados a un trabajo comercial: cada uno firma el acuse de seguridad (el PM se asegura)') },
+  { id: 'chem', mode: 'every', scope: 'com', gate: { com: 'opt', res: 'opt' }, when: 'field', docs: ['chemlist'], who: 'pm',
     t: T('Commercial job start: the chemical / SDS list for the job (from 🧪 Materials & SDS)', 'Inicio de trabajo comercial: la lista de químicos / SDS del trabajo (de 🧪 Materiales y SDS)') },
-  { id: 'daily', mode: 'every', scope: 'com', gate: { com: 'warn', res: 'warn' }, fill: { com: 'superpm', res: 'pm' }, when: 'field', docs: ['daily', 'signin'], who: 'super', daily: true,
+  { id: 'daily', mode: 'every', scope: 'com', gate: { com: 'warn', res: 'warn' }, fill: { com: 'super', res: 'pm' }, when: 'field', docs: ['daily', 'signin'], who: 'super', daily: true,
     t: T('Commercial job, each work day: the daily safety check in the daily log (hazards changed? PPE in use? crew sign-in / toolbox talk; incidents or near misses)', 'Trabajo comercial, cada día de trabajo: la revisión diaria de seguridad en el registro diario (¿cambiaron los peligros? ¿EPP en uso? asistencia / charla; incidentes o casi-accidentes)') },
-  { id: 'train', mode: 'auto', scope: 'person', gate: { com: 'warn', res: 'warn' }, when: 'resto', docs: ['course:safety-program'], who: 'crew',
+  { id: 'train', mode: 'auto', scope: 'person', gate: { com: 'opt', res: 'opt' }, when: 'resto', docs: ['course:safety-program'], who: 'crew',
     t: T('Restoration job: everyone assigned has finished the Restoration Safety Program and signed the acknowledgment (once per person)', 'Trabajo de restauración: todos los asignados terminaron el Programa de Seguridad y firmaron el acuse (una vez por persona)') },
-  { id: 'lead', mode: 'auto', scope: 'both', gate: { com: 'warn', res: 'warn' }, when: 'pre1978', docs: ['renovate_right', 'sign_lead'], who: 'pm',
+  { id: 'lead', mode: 'auto', scope: 'both', gate: { com: 'opt', res: 'opt' }, when: 'pre1978', docs: ['renovate_right', 'sign_lead'], who: 'pm',
     t: T('Built before 1978 (or a lead job): lead RRP items — the Renovate Right pamphlet given by staff, lead signs in English and Spanish, the ☣️ Lead & asbestos card (matters most on pre-1978 homes and child-occupied buildings)', 'Construido antes de 1978 (o trabajo con plomo): requisitos RRP de plomo — el folleto Renovate Right lo entrega el personal, letreros de plomo en inglés y español, la tarjeta ☣️ (sobre todo casas antes de 1978 y lugares con niños)') },
-  { id: 'asb', mode: 'auto', scope: 'both', gate: { com: 'warn', res: 'warn' }, when: 'asb', docs: ['asb_test'], who: 'pm', before: true,
+  { id: 'asb', mode: 'auto', scope: 'both', gate: { com: 'opt', res: 'opt' }, when: 'asb', docs: ['asb_test'], who: 'pm', before: true,
     t: T('Built before 1981 (or year unknown with demolition), or suspect materials named: test suspect materials (accredited inspector) before disturbing', 'Construido antes de 1981 (o año desconocido con demolición), o materiales sospechosos: probar los materiales sospechosos (inspector acreditado) antes de tocarlos') },
-  { id: 'bbp', mode: 'auto', scope: 'person', gate: { com: 'warn', res: 'warn' }, when: 'cat3', docs: ['course:safety-program#bbp', 'hepb'], who: 'crew',
+  { id: 'bbp', mode: 'auto', scope: 'person', gate: { com: 'opt', res: 'opt' }, when: 'cat3', docs: ['course:safety-program#bbp', 'hepb'], who: 'crew',
     t: T('Category 3 / sewage / trauma: each assigned tech has bloodborne pathogens training and the hepatitis B vaccine offered within 10 working days of assignment (per person)', 'Categoría 3 / aguas negras / trauma: cada técnico asignado tiene la capacitación de patógenos de la sangre y se le ofreció la vacuna contra la hepatitis B dentro de 10 días hábiles (por persona)') },
-  { id: 'mold', mode: 'auto', scope: 'both', gate: { com: 'warn', res: 'warn' }, when: 'mold', docs: ['jha:ppe-mold'], who: 'pm',
+  { id: 'mold', mode: 'auto', scope: 'both', gate: { com: 'opt', res: 'opt' }, when: 'mold', docs: ['jha:ppe-mold'], who: 'pm',
     t: T('Mold: a mold PPE level picked on the job hazard assessment', 'Moho: un nivel de EPP para moho escogido en la evaluación de peligros') },
-  { id: 'fire', mode: 'auto', scope: 'both', gate: { com: 'warn', res: 'warn' }, when: 'fire', docs: ['jha:ppe-fire'], who: 'pm',
+  { id: 'fire', mode: 'auto', scope: 'both', gate: { com: 'opt', res: 'opt' }, when: 'fire', docs: ['jha:ppe-fire'], who: 'pm',
     t: T('Fire / smoke: the fire and smoke PPE level picked on the job hazard assessment', 'Fuego / humo: el nivel de EPP de fuego y humo escogido en la evaluación de peligros') },
-  { id: 'ozone', mode: 'auto', scope: 'both', gate: { com: 'warn', res: 'warn' }, when: 'odor', docs: ['sign_ozone'], who: 'pm',
+  { id: 'ozone', mode: 'auto', scope: 'both', gate: { com: 'opt', res: 'opt' }, when: 'odor', docs: ['sign_ozone'], who: 'pm',
     t: T('Odor treatment / ozone: the ozone "do not enter" sign posted on every entry', 'Tratamiento de olor / ozono: el letrero de ozono "no entrar" en cada entrada') },
-  { id: 'incident', mode: 'every', scope: 'both', gate: { com: 'warn', res: 'warn' }, fill: { com: 'super', res: 'pm' }, when: 'incident', docs: ['incident'], who: 'pm',
+  { id: 'incident', mode: 'every', scope: 'both', gate: { com: 'opt', res: 'opt' }, fill: { com: 'superpm', res: 'pm' }, when: 'incident', docs: ['incident'], who: 'pm',
     t: T('Something happened on the job (injury, exposure, near miss): the incident report and OSHA 301 details (the PM is copied), then the review', 'Pasó algo en el trabajo (lesión, exposición, casi-accidente): el reporte de incidente y los detalles OSHA 301, luego la revisión') }
 ];
-var FILLS = ['pm', 'super', 'superpm'], FILL_T = { pm: T('PM', 'PM'), super: T('Super', 'Superintendente'), superpm: T('Super, then PM', 'Superintendente, luego PM') };
+var FILLS = ['pm', 'super', 'superpm'], FILL_T = { pm: T('PM', 'PM'), super: T('Super / APM (not due if none)', 'Superintendente / APM (no aplica si no hay)'), superpm: T('Super, then PM', 'Superintendente, luego PM') };
 /* who fills it, per scope (a job with no super → the PM) */
 function fillOf(r, cfg, sc){ var c = obj(obj(obj(cfg).rules)[r.id]), v = c[sc === 'com' ? 'fillCom' : 'fillRes']; return FILLS.indexOf(v) >= 0 ? v : (obj(r.fill)[sc === 'com' ? 'com' : 'res'] || 'pm'); }
 /* the daily safety check (a "Safety" section inside the job's daily log: log.safetyCheck) */
@@ -537,7 +537,7 @@ var DAILY = [
 function dailyComplete(c){ c = obj(c); return DAILY.every(function(d){ return !!s(c[d[0]]); }) && !!s(obj(c.sig).name); }
 function isWorkday(d){ var x = ymd(d); if (!x) return false; var w = new Date(x + 'T12:00:00Z').getUTCDay(); return w !== 0 && w !== 6; }
 function prevWorkday(d){ var x = ymd(d); for (var i = 0; i < 7; i++) { x = addDays(x, -1); if (isWorkday(x)) return x; } return x; }
-var WHO = { super: T('Super (the PM if no super)', 'Superintendente (el PM si no hay)'), pm: T('Job PM (or APM / job lead)', 'PM del trabajo (o APM / líder)'), lead: T('Job PM (or APM / job lead)', 'PM del trabajo (o APM / líder)'), crew: T('Each assigned worker (the PM makes sure)', 'Cada trabajador asignado (el PM se asegura)'), subs: T('Each subcontractor (the PM makes sure)', 'Cada subcontratista (el PM se asegura)') };
+var WHO = { super: T('Super / APM (not due if none)', 'Superintendente / APM (no aplica si no hay)'), pm: T('Job PM (or APM / job lead)', 'PM del trabajo (o APM / líder)'), lead: T('Job PM (or APM / job lead)', 'PM del trabajo (o APM / líder)'), crew: T('Each assigned worker (the PM makes sure)', 'Cada trabajador asignado (el PM se asegura)'), subs: T('Each subcontractor (the PM makes sure)', 'Cada subcontratista (el PM se asegura)') };
 var MODES = ['every', 'auto', 'ask', 'off'];
 var MODE_T = { every: T('Every job', 'Todo trabajo'), auto: T('Auto when the job matches', 'Automático si el trabajo coincide'), ask: T('Ask first (approval)', 'Preguntar primero (aprobación)'), off: T('Off', 'Apagado') };
 var SCOPES = ['com', 'res', 'both'], SCOPE_T = { com: T('Commercial', 'Comercial'), res: T('Residential', 'Residencial'), both: T('Both', 'Ambos'), person: T('Per person (any job)', 'Por persona (cualquier trabajo)') };
@@ -546,7 +546,9 @@ function jobScope(p){ p = obj(p); return p.isCommercial === true || p.commercial
 /* cfg = gc_kv gc_safety_cfg { rules: { id: { mode, scope, gateCom, gateRes, askTo } } }; a job's own override (admins, with a reason) wins: p.safety.over[id] = { mode, why, by, at } */
 function modeOf(r, cfg, p){ var o = obj(obj(obj(obj(p).safety).over)[r.id]); if (MODES.indexOf(o.mode) >= 0) return o.mode; var c = obj(obj(obj(cfg).rules)[r.id]); return MODES.indexOf(c.mode) >= 0 ? c.mode : r.mode; }
 function scopeOf(r, cfg){ if (r.scope === 'person') return 'person'; var c = obj(obj(obj(cfg).rules)[r.id]); return SCOPES.indexOf(c.scope) >= 0 ? c.scope : r.scope; }
-function gateOf(r, cfg, sc){ var c = obj(obj(obj(cfg).rules)[r.id]), k = sc === 'com' ? 'gateCom' : 'gateRes', v = c[k] || c.gate; return v === 'block' ? 'block' : v === 'warn' ? 'warn' : (obj(r.gate)[sc === 'com' ? 'com' : 'res'] || 'warn'); }
+/* owner 12/10 (final): RESIDENTIAL — nothing is required; every paper is there if needed ('opt'). An admin may still make one Warn / Block. */
+function gateOf(r, cfg, sc){ var c = obj(obj(obj(cfg).rules)[r.id]), k = sc === 'com' ? 'gateCom' : 'gateRes', v = c[k] || (sc === 'com' ? c.gate : ''); if (v === 'block' || v === 'warn' || v === 'opt') return v; return sc === 'com' ? (obj(r.gate).com || 'opt') : 'opt'; }
+/* owner 12/10 (final trim): COMMERCIAL requires only the JHA (the PM, once) and the daily check (the super / APM); everything else is optional */
 function askToOf(r, cfg){ var c = obj(obj(obj(cfg).rules)[r.id]); return ASK_TO.indexOf(c.askTo) >= 0 ? c.askTo : 'pm'; }
 function ruleOn(r, f){ if (r.when === 'subs') return f.subs.length > 0 && f.field; return !!f[r.when]; }
 /* residential gets the quick job hazard assessment: only the key checks */
@@ -558,11 +560,12 @@ function evaluate(p, extra, ctx){
     if (!f.active) return;
     var mode = modeOf(r, ctx.cfg, p), match = ruleOn(r, f), ask = obj(obj(S.ask)[r.id]);
     if (mode === 'off') return;
-    var sc = scopeOf(r, ctx.cfg); if (sc !== 'person' && sc !== 'both' && sc !== f.scope && !obj(obj(S.over)[r.id]).mode) return;
+    var sc = scopeOf(r, ctx.cfg), resOpt = gateOf(r, ctx.cfg, f.scope) === 'opt';
+    if (!resOpt && sc !== 'person' && sc !== 'both' && sc !== f.scope && !obj(obj(S.over)[r.id]).mode) return;   /* optional: every paper is listed (there if needed) */
     if (r.when === 'incident') { if (!match) return; }
     else if (mode === 'every') { if (!(f.field && (r.when !== 'subs' || f.subs.length))) return; }
     else if (!match) return;
-    var row = { id: r.id, rule: r, docs: r.docs, who: r.who, people: [], status: 'missing', note: '', mode: mode, gate: gateOf(r, ctx.cfg, f.scope), match: match, fill: fillOf(r, ctx.cfg, f.scope), scope: sc, optional: !!obj(r.opt)[f.scope], askTo: askToOf(r, ctx.cfg) };
+    var row = { id: r.id, rule: r, docs: r.docs, who: r.who, people: [], status: 'missing', note: '', mode: mode, gate: gateOf(r, ctx.cfg, f.scope), match: match, fill: fillOf(r, ctx.cfg, f.scope), scope: sc, optional: resOpt, askTo: askToOf(r, ctx.cfg) };
     if (mode === 'ask' && ask.state !== 'approved') { if (ask.state === 'denied') return; row.status = 'ask'; rows.push(row); return; }
     if (r.id === 'jha') { row.status = j && jhaComplete(j) ? 'done' : 'missing'; if (j) row.note = 'v' + arr(S.jha).filter(function(x){ return x && !x.void; }).length + ' · ' + s(obj(j.sig).name) + ' · ' + ymd(j.at); }
     else if (r.id === 'ecard') { var e = obj(S.ecard); row.status = s(e.address) && s(e.exit1) && s(e.exit2) && s(e.meet) && s(e.hospital) ? 'done' : 'missing'; }
@@ -587,22 +590,37 @@ function evaluate(p, extra, ctx){
     else if (r.id === 'mold') { row.status = j && /^mold_/.test(s(j.ppe)) ? 'done' : 'missing'; }
     else if (r.id === 'fire') { row.status = j && s(j.ppe) === 'fire' ? 'done' : 'missing'; }
     else if (r.id === 'ozone') { row.status = obj(S.marks).ozone ? 'done' : 'missing'; }
+    else if (r.id === 'daily' && f.scope === 'com' && extra && Array.isArray(extra.supers) && !extra.supers.length) { row.status = 'notdue'; row.note = 'no super / APM on the job — not due (never the PM\'s)'; }
     else if (r.id === 'daily') { var dl = obj(ctx.daily); if (!isWorkday(td)) { row.status = 'done'; row.note = 'not a work day'; } else { row.status = dailyComplete(dl.today) ? 'done' : 'missing'; } row.prevMissing = !!dl.known && isWorkday(prevWorkday(td)) && !dailyComplete(dl.prev) && !!dl.prevExpected; if (row.status === 'missing') row.note = 'today ' + td; }
     else if (r.id === 'chem') { row.status = obj(S.marks).chem ? 'done' : 'missing'; }
     else if (r.id === 'signin') { row.status = obj(S.marks).signin ? 'done' : 'missing'; row.note = s(obj(obj(S.marks).signin).note); }
     else if (r.id === 'incident') { var inc = arr(p.incidents); row.people = inc.map(function(x){ var rv = obj(x.review); return { name: s(x.type) + ' · ' + ymd(x.date || x.at), ok: !!rv.by, why: rv.by ? '' : 'review waiting' }; }); row.status = row.people.every(function(x){ return x.ok; }) ? 'done' : 'missing'; }
     else if (r.id === 'subs') {
       var acks = obj(S.subAck);
-      row.people = f.subs.map(function(n){ var a = obj(acks[low(n)]); return { name: n, ok: !!a.at, why: a.at ? '' : 'not signed', at: ymd(a.at), signer: s(a.signer) }; });
+      var subAck = obj(obj(extra).subAck);   /* once per sub per year, on the sub record: { lowname: { at, signer } } */
+      row.people = f.subs.map(function(n){ var a = obj(subAck[low(n)]); if (!a.at) a = obj(acks[low(n)]); var okA = !!a.at && addMonths(ymd(a.at), 12) > td; return { name: n, ok: okA, why: okA ? '' : a.at ? 'signed ' + ymd(a.at) + ' — over a year ago' : 'not signed this year', at: ymd(a.at), signer: s(a.signer) }; });
       row.status = row.people.every(function(x){ return x.ok; }) ? 'done' : 'missing';
     }
-    if (row.optional && row.status === 'missing') row.status = 'optional';
-    var since = ymd(obj(S.missSince)[r.id]); if (row.status === 'missing' && since) { row.since = since; row.stale = workDaysBetween(since, td) > 2; }
+    if (row.optional && row.status !== 'done') row.status = 'optional';
+    var since = ymd(obj(S.missSince)[r.id]) || ymd(obj(obj(ctx.miss)[s(p.id)])[r.id]);   /* the nightly sweep's stamp (gc_kv gc_safety_miss) when nobody opened the job */ if (row.status === 'missing' && since) { row.since = since; row.stale = workDaysBetween(since, td) > 2; }
     rows.push(row);
   });
   var miss = rows.filter(function(r){ return r.status === 'missing'; }).length;
   var block = rows.filter(function(r){ return r.status === 'missing' && r.gate === 'block' && r.rule.before; });
   return { facts: f, rows: rows, missing: miss, ok: !miss, block: block, asks: rows.filter(function(r){ return r.status === 'ask'; }) };
+}
+
+/* the nightly sweep (server, _lib/envcomp.js run): which job-level papers are missing on active COMMERCIAL jobs, to stamp the day they
+   went missing (gc_kv gc_safety_miss) — no message is sent; the CRM turns > 2 work days into the Safety Coordinator's To-Do line */
+var JOB_RULES = ['jha'];   /* owner 12/10 (final): the JHA is the only job-level paper required (commercial) */
+function sweep(projects, cfg, prev, td, extraOf){
+  td = ymd(td) || ymd(new Date().toISOString()); prev = obj(prev); var out = {};
+  arr(projects).forEach(function(p){
+    if (!p || p.deleted || jobScope(p) !== 'com') return; var E = evaluate(p, extraOf ? extraOf(p) : { company: s(p.companyId), subs: arr(p.subs).map(function(x){ return s(x && typeof x === 'object' ? (x.name || x.company) : x); }).filter(Boolean) }, { cfg: cfg, today: td });
+    var m = {}, old = obj(prev[s(p.id)]); E.rows.forEach(function(r){ if (JOB_RULES.indexOf(r.id) >= 0 && r.status === 'missing') m[r.id] = ymd(old[r.id]) || ymd(obj(obj(p.safety).missSince)[r.id]) || td; });
+    if (Object.keys(m).length) out[s(p.id)] = m;
+  });
+  return out;
 }
 
 /* ═════════════ 4 · DATES ═════════════ */
@@ -856,7 +874,7 @@ function paper(id, lang, ctx){
 
 var API = { s: s, L: L, UI: UI, FILES: FILES, COURSES: COURSES, PROGRAM: PROGRAM, HST: HST, courses: courses, courseIn: courseIn, HQ: HQ, ACK_TEXT: ACK_TEXT,
   JHA: JHA, PPE_LEVELS: PPE_LEVELS, jhaItems: jhaItems, jhaComplete: jhaComplete, latest: latest,
-  words: words, facts: facts, RULES: RULES, MODES: MODES, MODE_T: MODE_T, modeOf: modeOf, gateOf: gateOf, fillOf: fillOf, FILLS: FILLS, FILL_T: FILL_T, DAILY: DAILY, dailyComplete: dailyComplete, isWorkday: isWorkday, prevWorkday: prevWorkday, scopeOf: scopeOf, askToOf: askToOf, jobScope: jobScope, SCOPES: SCOPES, SCOPE_T: SCOPE_T, ASK_TO: ASK_TO, ASK_T: ASK_T, JHA_QUICK: JHA_QUICK, workDaysBetween: workDaysBetween, WHO: WHO, ruleOn: ruleOn, evaluate: evaluate,
+  words: words, facts: facts, RULES: RULES, MODES: MODES, MODE_T: MODE_T, modeOf: modeOf, gateOf: gateOf, sweep: sweep, JOB_RULES: JOB_RULES, fillOf: fillOf, FILLS: FILLS, FILL_T: FILL_T, DAILY: DAILY, dailyComplete: dailyComplete, isWorkday: isWorkday, prevWorkday: prevWorkday, scopeOf: scopeOf, askToOf: askToOf, jobScope: jobScope, SCOPES: SCOPES, SCOPE_T: SCOPE_T, ASK_TO: ASK_TO, ASK_T: ASK_T, JHA_QUICK: JHA_QUICK, workDaysBetween: workDaysBetween, WHO: WHO, ruleOn: ruleOn, evaluate: evaluate,
   addDays: addDays, addWorkingDays: addWorkingDays, hepbDue: hepbDue, addMonths: addMonths, refreshDue: refreshDue, postWindow: postWindow, keepUntil: keepUntil,
   OUTCOMES: OUTCOMES, SEVERE: SEVERE, recordable: recordable, severe: severe, classify: classify, summary300A: summary300A,
   HEPB_DECL: HEPB_DECL, APX_D: APX_D, PAPERS: PAPERS, paperTitle: paperTitle, paper: paper, CO: CO };

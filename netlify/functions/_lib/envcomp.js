@@ -318,6 +318,12 @@ async function run(data, deps){
   });
   if (jobLines.length) { let off = []; try { off = users.filter(function(u){ return u && u.active !== false && /office/i.test(s(u.role)) && okEmail(u.email); }).map(function(u){ return low(u.email); }); } catch (e) {}
     deps.__q = (deps.__q || []).concat([{ to: Array.from(new Set(priv.concat(off, pms))), subject: '🛡 Environmental compliance: ' + jobLines.length + ' item' + (jobLines.length === 1 ? '' : 's') + ' need attention', html: '<ul>' + jobLines.map(function(l){ return '<li>' + l + '</li>'; }).join('') + '</ul><p>Open the job → 🛡 Compliance (each is a checklist item to confirm with the state program).</p>' }]); }
+  /* d. patch SAFETYTRAIN: the commercial safety-papers check in this nightly sweep (owner 12/10) — stamps the day each job-level paper went
+     missing (gc_kv gc_safety_miss); sends nothing (the CRM shows the chip / one To-Do line; > 2 work days → the Safety Coordinator's To-Do) */
+  try { const SC = require('../../../safety-core.js'); const prevM = obj(obj(await kv(deps, 'gc_safety_miss')).jobs), cfgS = obj(await kv(deps, 'gc_safety_cfg'));
+    const jobsM = SC.sweep(arr(data.projects).filter(function(p){ return p && !/lost|cancel|dead|archiv|complete|closed/i.test(s(p.status)); }), cfgS, prevM, t);
+    if (JSON.stringify(jobsM) !== JSON.stringify(prevM)) await deps.kvCas('gc_safety_miss', function(){ return { at: nowIso(), jobs: jobsM }; });
+    out.safety = Object.keys(jobsM).length; } catch (e) { out.safetyError = String(e && e.message || e); }
   for (const m of arr(deps.__q)) { const r = await deps.mail(m.to, m.subject, m.html).catch(function(){ return { ok: false }; }); if (r && r.ok) out.mailed++; }
   for (const it of arr(deps.__todos)) await deps.todo(it).catch(function(){});
   deps.__q = []; deps.__todos = [];
