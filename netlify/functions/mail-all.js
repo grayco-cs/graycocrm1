@@ -78,6 +78,7 @@ async function syncBox(box, state, match, deadline){
   /* patch SUBINV: invoices / receipts / orders in the office@ mailbox → queued for the money readers */
   try { st.money = await require('./_lib/money-box.js').queue(box, rows); } catch (e) {}
   try { st.sentPdf = await require('./_lib/sent-pdf.js').queue(box, rows); } catch (e) {}   /* patch SENTPDF: PDFs GrayCo staff e-mail out → kept in the CRM */
+  try { st.resumes = await require('./_lib/resumemail.js').queue(box, rows); } catch (e) {}   /* patch RESUMES: job applications / résumés e-mailed in → the Hiring board */
   st.at = new Date().toISOString(); st.n = rows.length; st.err = rows.length < ids.length && Date.now() > deadline ? 'time ran out — the rest next run' : '';
   if (rows.length < ids.length && Date.now() > deadline) st.historyId = hid || '';   /* not all read: keep the old point so nothing is skipped */
   return st;
@@ -116,7 +117,16 @@ async function runSync(opts){
       if (!bg && deadline - Date.now() > 4000) await SP.drain({ budgetMs: deadline - Date.now() - 2000, max: 3 });
     }
   } catch (e) {}
-  return { ok: true, synced: Object.keys(done).length, boxes: boxes.length, errors: Object.keys(done).filter(k => done[k].err).length, moneyQueued: money, sentPdfQueued: sentQ };
+  /* patch RESUMES: the queued applications are read in the background too (the files are fetched and judged there) */
+  let resQ = 0; Object.keys(done).forEach(k => { resQ += done[k].resumes || 0; });
+  try {
+    const RM = require('./_lib/resumemail.js'), q3 = await require('./portal.js')._core.kvListRead(RM.QKEY);
+    if (q3 && q3.list.some(x => x && !x.done)) {
+      const bg = await require('./bid-inbox.js')._lib.handOffJson({ type: 'resume.pull' });
+      if (!bg && deadline - Date.now() > 4000) await RM.drain({ budgetMs: deadline - Date.now() - 2000, max: 3 });
+    }
+  } catch (e) {}
+  return { ok: true, resumesQueued: resQ, synced: Object.keys(done).length, boxes: boxes.length, errors: Object.keys(done).filter(k => done[k].err).length, moneyQueued: money, sentPdfQueued: sentQ };
 }
 
 /* links an admin made + the PM rule */

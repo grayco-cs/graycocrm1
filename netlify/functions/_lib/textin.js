@@ -1,0 +1,419 @@
+/* ============================================================================
+   GrayCo — 📱 TEXT IT IN (patch TEXTIN).   netlify/functions/_lib/textin.js
+
+   Owner 12/9: "I should be able to text plans, documents, whatever I want into the GrayCo text too" — the same way e-mailing
+   bids@ works (patch BIDPDF, _lib/biddocs.js).
+
+   Called by missed-call.js (the Twilio "A message comes in" webhook, signature already checked there) for every text in,
+   right after STOP / blocked numbers / the Owners' commands and BEFORE the staff text commands (clock-out, lead codes …).
+
+   WHO: the sender's phone is the phone / cell on exactly ONE active GrayCo staff record (users list; a @grayco-cs.com address,
+     not a sub / customer / vendor / marketing profile — by role, never a name). Anyone else → null: the text goes on exactly as
+     before (customers, subs, leads, unknown numbers — nothing new is ever sent to them).
+
+   A STAFF TEXT WITH FILES (MMS: photos, PDFs, any file Twilio passes on):
+     · each file is downloaded server-side from Twilio (Basic auth: the account SID + token) and kept like every CRM file:
+       crm-files/<sha256>.<ext> (bid-inbox.js storeFile). Twilio's limits: at most 10 files and 5 MB in all per text (carriers
+       often shrink photos); a file that does not come whole is said plainly in the answer.
+     · WHERE IT GOES — exact evidence only, never a guess. The words of this text, else the texts this person sent in the last
+       10 minutes (newest first), else the place their previous texted-in files went in those 10 minutes:
+         a CRM job     its PO / job number, its street address (house number + street name), its customer's full name, its
+                       full job name;
+         a bid job     _lib/bidshow.js exactJob (the bid id, PO, full project name, street, plan-room link) — as bids@ does;
+         a lead        its 4-character code (the one on lead texts) or its street / full name;
+         a receipt     the word "receipt" → the receipts intake (the same as e-mailing receipts@: read, placed on its job by
+                       PO / address, waits in the office's review — _lib/money-mail.js fromEmail);
+         General       the word "general" ("general", "for general", "general files") → kept as General files.
+       Two different places named, or none → "📱 Texted in" (the CRM's inbox: open each file, "Attach to job / bid / lead…")
+       + ONE Office To-Do for that text. A bid job linked to the named CRM job counts once (plans / specs words → the bid job).
+     · ON A JOB: the files are on the job (🔒 staff only until someone adds them to the job's Documents and shares them),
+       the job's Job Messages + 💬 timeline say "📱 texted in <date> by <name>", and the job's PM / estimator get the usual
+       in-CRM notice (🔔 For you — routing: _lib/route.js 'portal_message', the owner's setting; nobody → the office).
+       A bid job: subportal.js bdAttach (the bid site's Plans & Documents, 🔒 GrayCo only until shared, the job's log).
+     · ONE short answer back to the sender only (an immediate answer to their own text, any hour):
+         "GrayCo: Got 3 files → Bell Tower Hunting Club — Plans & Documents (🔒 staff only)."
+         "GrayCo: Got it — not sure which job, it's in 📱 Texted in. Text the PO or street address in the next 10 min to file it."
+       Never to a phone that texted STOP. When the background run is late (> 10 min) inside the person's quiet hours
+       (_lib/staffquiet.js: employees 6 PM–7 AM, Owners until 9 PM) nothing is texted.
+   A STAFF TEXT WITHOUT FILES: remembered for 10 minutes as context (by the person's e-mail — no phone numbers kept) and
+     otherwise goes on exactly as before — UNLESS files they texted in the last 10 minutes are waiting in 📱 Texted in and this
+     text names exactly one place: then those files are filed there, one answer, and the text is done.
+   STORE: gc_kv "gc_textin" (newest 400; staff read it through textin.js) — { id, at, by: { email, name }, text, ctx, files,
+     skipped, status: filed | unfiled | done, target: { kind, id, title, why }, ... }. Context: the service-only
+     gc_lead_inbox_kv "gc_textin_ctx".
+   Tests: tools/tests/test_TEXTIN.mjs swaps _D.
+   ========================================================================== */
+'use strict';
+const crypto = require('crypto');
+
+const KEY = 'gc_textin', CTX = 'gc_textin_ctx', KEEP = 400, WINDOW_MS = 10 * 60e3;
+const MAX_FILES = 10, MAX_TOTAL = 5 * 1024 * 1024;   /* Twilio MMS: 10 media, 5 MB per message */
+const LIMIT_TEXT = 'Texts carry at most 10 files and 5 MB in all (phones often shrink photos) — e-mail big plans to bids@ or upload them in the CRM.';
+
+function s(v){ return v == null ? '' : String(v).trim(); }
+function low(v){ return s(v).toLowerCase(); }
+function arr(v){ if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { return []; } } return Array.isArray(v) ? v.filter(x => x && typeof x === 'object') : []; }
+function obj(v){ if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { v = null; } } return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; }
+function clip(v, n){ v = s(v).replace(/\s+/g, ' '); return v.length > n ? v.slice(0, Math.max(0, n - 1)) + '…' : v; }
+function env(k){ return s(process.env[k]); }
+function phone10(v){ const d = s(v).replace(/\D/g, ''); return d.length === 11 && d[0] === '1' ? d.slice(1) : d; }
+function staffEmail(e){ return /^[a-z0-9._%+-]+@(in\.)?grayco-cs\.com$/.test(low(e)); }
+function site(){ return (env('CRM_URL') || 'https://crm.grayco-cs.com').replace(/\/$/, ''); }
+function hash(v){ return crypto.createHash('sha256').update(String(v)).digest('hex').slice(0, 16); }
+function norm(t){ return ' ' + low(t).replace(/&/g, ' and ').replace(/['’`]/g, '').replace(/[^a-z0-9]+/g, ' ').trim() + ' '; }
+function md(iso){ const d = new Date(iso); try { return new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', month: 'numeric', day: 'numeric' }).format(d); } catch (e) { return iso.slice(5, 10); } }
+function hm(iso){ const d = new Date(iso); try { return new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', hour: 'numeric', minute: '2-digit' }).format(d).replace(/\s/g, '').toLowerCase(); } catch (e) { return iso.slice(11, 16); } }
+function core(){ return require('../portal.js')._core; }
+function L(){ return require('../bid-inbox.js')._lib; }
+function MC(){ return require('../missed-call.js')._test; }
+
+/* ── dependencies (tests swap these) ── */
+const _D = {
+  now: () => Date.now(),
+  people: async () => obj(await core().kvRead(['users'])),
+  data: async () => obj(await core().kvRead(['projects', 'leads', 'gc_deleted_projects', 'users'])),
+  bidJobs: async () => { try { return await L().portalJobs(); } catch (e) { return []; } },
+  /* one Twilio media file (Basic auth — the account's own credentials; the redirect to Twilio's file store drops the header) */
+  media: async url => {
+    const sid = env('TWILIO_ACCOUNT_SID'), tok = env('TWILIO_AUTH_TOKEN');
+    if (!/^https:\/\/api\.twilio\.com\//.test(s(url))) return { ok: false, why: 'not a Twilio file' };
+    const r = await fetch(url, { headers: { Authorization: 'Basic ' + Buffer.from(sid + ':' + tok).toString('base64') }, redirect: 'follow' });
+    if (!r.ok) return { ok: false, why: 'Twilio ' + r.status };
+    const buf = Buffer.from(await r.arrayBuffer());
+    return { ok: true, buf, type: low(s(r.headers && r.headers.get && r.headers.get('content-type')).split(';')[0]) };
+  },
+  store: (buf, type, name) => L().storeFile(buf, type, name),
+  listRead: async key => { const r = await core().kvListRead(key); return r ? r.list : []; },
+  listUpdate: (key, f) => core().kvListUpdate(key, f),
+  kvGet: k => L().kvGet(k),
+  kvCas: (k, f) => L().kvCas(k, f),
+  optedOut: async ph => { try { return !!(await MC().stateGet()).optout[phone10(ph)]; } catch (e) { return false; } },
+  sms: (ph, body, from) => require('./custquiet.js').run('staff', () => MC().sendSms(ph, body, from)),
+  quiet: async (email, ms) => { try { return await require('./staffquiet.js').isQuietFor(email, ms); } catch (e) { return false; } },
+  bdAttach: (jobId, files, meta) => require('../subportal.js')._hub.bdAttach(jobId, files, meta),
+  comms: (pid, o) => require('./comms.js').addMessage(pid, o),
+  leadlog: (leadId, entry) => require('./leadlog.js').add(require('./leadlog.js').tok(leadId), entry),
+  officeTodo: (id, label, note, extra) => core().officeTodo(id, label, note, extra),
+  notifyTo: async emails => { try { return (await require('./route.js').routeNow('portal_message', { job: emails })).to; } catch (e) { return emails; } },
+  receipt: async mail => require('./money-mail.js').fromEmail(mail, 'receipt', require('./money-box.js').moneyDeps((b, t, n) => L().storeFile(b, t, n), { via: '📱 text' })),
+  handOff: async params => {
+    const base = (env('URL') || env('DEPLOY_PRIME_URL')).replace(/\/$/, ''), key = env('TWILIO_AUTH_TOKEN');
+    if (!base || !key || env('TEXTIN_INLINE') === '1') return false;
+    const raw = JSON.stringify({ type: 'textin', p: params }), ts = String(Date.now());
+    try { const r = await fetch(base + '/.netlify/functions/textin-background', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-ti-ts': ts, 'x-ti-sig': sigOf(ts, raw) }, body: raw }); return r.status === 202 || r.ok; }
+    catch (e) { return false; }
+  }
+};
+function sigOf(ts, raw){ return crypto.createHmac('sha256', 'textin-handoff:' + env('TWILIO_AUTH_TOKEN')).update(ts + '.' + raw, 'utf8').digest('hex'); }
+function handoffOk(headers, raw, nowMs){
+  const h = {}; Object.keys(headers || {}).forEach(k => { h[low(k)] = s(headers[k]); });
+  const ts = h['x-ti-ts'], got = h['x-ti-sig'];
+  if (!env('TWILIO_AUTH_TOKEN') || !ts || !got || Math.abs((nowMs || Date.now()) - parseInt(ts, 10)) > 120000) return false;
+  const want = sigOf(ts, raw);
+  return want.length === got.length && crypto.timingSafeEqual(Buffer.from(want), Buffer.from(got));
+}
+
+/* ── who: ONE active GrayCo staff record with this phone (role gate: never a sub / customer / vendor / marketing profile) ── */
+const EXTERNAL = /\b(sub|subcontractor|customer|client|vendor|supplier|homeowner|marketing|agency|portal)\b/i;
+function isStaffUser(u){
+  if (!u || !staffEmail(u.email)) return false;
+  let active = true; try { active = require('./people.js').isActive(u); } catch (e) { active = u.active !== false; }
+  if (!active) return false;
+  if (EXTERNAL.test([u.role, u.profile, u.type, u.kind].map(s).join(' ')) || u.isSub || u.isCustomer || u.marketing === true) return false;
+  return true;
+}
+function staffOf(users, ph){
+  ph = phone10(ph); if (ph.length !== 10) return null;
+  const hits = arr(users).filter(u => [u.phone, u.cell, u.mobile, u.cellPhone].map(phone10).indexOf(ph) >= 0);
+  const staff = hits.filter(isStaffUser), emails = Array.from(new Set(staff.map(u => low(u.email))));
+  if (emails.length !== 1 || hits.some(u => !isStaffUser(u) && low(u.email) !== emails[0])) return null;   /* shared / ambiguous phone: not this */
+  const u = staff[0];
+  return { email: emails[0], name: s(u.name) || emails[0], role: s(u.role), id: s(u.id) };
+}
+
+/* ── where: exact evidence only ── */
+const DOCWORDS = /\b(plans?|drawings?|specs?|specifications?|addend(?:um|a)|bid (?:form|documents?|set)|blueprints?)\b/i;
+const RECEIPT = /\b(receipts?|rcpts?)\b/i;
+const GENERAL = /(^|\s)(general|for general|general files?|general docs?)(\s|$|[.!])/i;
+const SUF = /^(st|street|rd|road|dr|drive|ave|avenue|ln|lane|ct|court|blvd|boulevard|way|pl|place|pkwy|parkway|hwy|highway|cir|circle|trl|trail|cv|cove|ter|terrace|loop|pike)$/i;
+function streetKey(a){ const m = /^\s*(\d{1,6})\s+(?:(?:n|s|e|w|north|south|east|west)\.?\s+)?([A-Za-z0-9]+)(?:\s+([A-Za-z]+))?/.exec(s(a)); if (!m || /^\d+$/.test(m[2]) || SUF.test(m[2])) return ''; return norm(m[1] + ' ' + m[2]); }
+function jobDead(p, dead){ return !p || p.id == null || !s(p.id) || dead[s(p.id)] || p.deleted === true || p._deleted === true || !!s(p.mergedInto) || /^(lost|dead|cancell?ed|declined|deleted|void|merged)$/i.test(s(p.status)); }
+function liveJobs(data){ const dead = {}; (Array.isArray(data.gc_deleted_projects) ? data.gc_deleted_projects : []).forEach(x => { dead[s(x && typeof x === 'object' ? x.id : x)] = 1; }); return arr(data.projects).filter(p => !jobDead(p, dead)); }
+function openLeads(data){ let ok = l => !!l && !l.deleted; try { ok = require('./leadscore.js').openLead || ok; } catch (e) {} return arr(data.leads).filter(l => { try { return ok(l); } catch (e) { return false; } }); }
+function fullName(v){ const n = norm(v).trim(); return n.split(' ').filter(w => w.length >= 2).length >= 2 && n.length >= 6 ? ' ' + n + ' ' : ''; }
+function leadCode(id){ const h = crypto.createHash('sha256').update(s(id)).digest('hex'), A = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; let c = ''; for (let i = 0; i < 4; i++) c += A[parseInt(h.slice(i * 2, i * 2 + 2), 16) % A.length]; return c; }   /* smsalert.js lsaCode */
+function jobTitle(p){ return s(p.name || p.client || p.address) || 'job'; }
+function jobPO(p){ return s(p.autoPO || p.po || p.poNumber); }
+/* every place this one text names → [{ kind, id, title, why, raw }] */
+function hitsIn(text, ctx){
+  const raw = s(text), nh = norm(raw), out = [];
+  if (!raw) return out;
+  const JM = require('./jobmatch.js'), T = JM.poTokens(raw);
+  const add = (kind, id, title, why, x) => { const h = out.find(o => o.kind === kind && o.id === id); if (h) { if (h.why.indexOf(why) < 0) h.why.push(why); return; } out.push({ kind, id, title, why: [why], raw: x }); };
+  ctx.jobs.forEach(p => {
+    const nums = JM.jobNums(p).filter(k => T[k]); if (nums.length) add('job', s(p.id), jobTitle(p), 'PO ' + nums[0], p);
+    const sk = streetKey(p.address || p.jobAddress || p.siteAddress); if (sk && nh.indexOf(sk) >= 0) add('job', s(p.id), jobTitle(p), 'address ' + sk.trim(), p);
+    const cn = fullName(p.client || p.customer || p.clientName); if (cn && nh.indexOf(cn) >= 0) add('job', s(p.id), jobTitle(p), 'customer ' + cn.trim(), p);
+    const jn = fullName(p.name); if (jn && jn.trim().length >= 8 && nh.indexOf(jn) >= 0) add('job', s(p.id), jobTitle(p), 'job name', p);
+  });
+  /* the full street with its suffix (jobmatch: Rd = Road …) — one certain job */
+  try { const m = JM.match({ text: raw }, ctx.jobs); if (m && m.certain && m.by === 'address') { const p = ctx.jobs.find(x => s(x.id) === m.pid); if (p) add('job', s(p.id), jobTitle(p), m.why, p); } } catch (e) {}
+  try { const BS = require('./bidshow.js'), m = BS.exactJob({ id: 'text', subject: raw, text: '', files: [] }, ctx.bids); if (m) { const b = ctx.bids.find(j => s(j.id) === s(m.jobId)) || {}; add('bid', s(m.jobId), s(m.jobTitle) || s(b.title) || 'bid job', m.why.join(' + '), b); } } catch (e) {}
+  const codes = {}; (raw.match(/\b[A-Z0-9]{4}\b/g) || []).forEach(c => { if (/\d/.test(c) || /\blead\s+[A-Za-z0-9]{4}\b/i.test(raw)) codes[c] = 1; });
+  (raw.match(/\blead\s+([A-Za-z0-9]{4})\b/gi) || []).forEach(x => { codes[x.slice(-4).toUpperCase()] = 1; });
+  ctx.leads.forEach(l => {
+    const t = s(l.name || l.client || l.customer || l.title) || 'lead';
+    if ([leadCode(l.id), s(l.lsaCode), s(l.code)].filter(c => /^[A-Z0-9]{4}$/.test(c)).some(c => codes[c])) add('lead', s(l.id), t, 'lead code', l);
+    const sk = streetKey(l.address || l.jobAddress); if (sk && nh.indexOf(sk) >= 0) add('lead', s(l.id), t, 'address ' + sk.trim(), l);
+    const cn = fullName(l.client || l.customer || l.contactName || l.name); if (cn && nh.indexOf(cn) >= 0) add('lead', s(l.id), t, 'name ' + cn.trim(), l);
+  });
+  return out;
+}
+/* the ONE place a text names, or { unsure, cands } / null (nothing named) */
+function decide(text, ctx){
+  let hits = hitsIn(text, ctx);
+  if (!hits.length) return null;
+  /* one place counted once: a bid job linked to the named CRM job; a lead that became the named job */
+  const jobs = hits.filter(h => h.kind === 'job');
+  if (jobs.length === 1) {
+    const J = jobs[0], linkedBid = h => h.kind === 'bid' && [s(h.raw && h.raw.raw && h.raw.raw.crmProjectId), s(h.raw && h.raw.crmProjectId)].indexOf(J.id) >= 0;
+    const linkedLead = h => h.kind === 'lead' && (s(J.raw.leadId) === h.id || s(h.raw.projectId || h.raw.pid || h.raw.convertedTo) === J.id);
+    const bid = hits.filter(linkedBid);
+    if (bid.length === 1 && DOCWORDS.test(text)) hits = hits.filter(h => h.kind !== 'job' && !linkedLead(h));
+    else hits = hits.filter(h => !linkedBid(h) && !linkedLead(h));
+  }
+  if (hits.length === 1) { const h = hits[0]; return { kind: h.kind, id: h.id, title: h.title, why: h.why.join(' + ') }; }
+  return { unsure: true, why: hits.length + ' places named', cands: hits.slice(0, 6).map(h => ({ kind: h.kind, id: h.id, title: h.title, why: h.why.join(' + ') })) };
+}
+function intent(text){ if (RECEIPT.test(text)) return 'receipt'; if (GENERAL.test(' ' + text + ' ')) return 'general'; return ''; }
+
+/* ── context (last 10 minutes, by e-mail) ── */
+async function ctxRead(email){
+  let v = {}; try { v = obj(await _D.kvGet(CTX)); } catch (e) { v = {}; }
+  const cut = _D.now() - WINDOW_MS;
+  return arr(v[low(email)]).filter(x => Date.parse(x.at || 0) >= cut);
+}
+async function ctxAdd(email, row){
+  const cut = _D.now() - WINDOW_MS, e = low(email);
+  try { await _D.kvCas(CTX, v => { const o = obj(v); Object.keys(o).forEach(k => { o[k] = arr(o[k]).filter(x => Date.parse(x.at || 0) >= cut); if (!o[k].length) delete o[k]; });
+    const l = arr(o[e]); if (row.sid && l.some(x => x.sid === row.sid)) return undefined; o[e] = l.concat([row]).slice(-8); return o; }); } catch (e2) {}
+}
+
+/* ── a file's name: "Texted 12-9 3.41pm photo 1.jpg" ── */
+const EXT = { 'image/jpeg': 'jpg', 'image/jpg': 'jpg', 'image/png': 'png', 'image/gif': 'gif', 'image/webp': 'webp', 'image/heic': 'heic', 'image/heif': 'heif', 'image/tiff': 'tif', 'image/bmp': 'bmp',
+  'application/pdf': 'pdf', 'video/mp4': 'mp4', 'video/3gpp': '3gp', 'video/quicktime': 'mov', 'audio/amr': 'amr', 'audio/mpeg': 'mp3', 'audio/mp4': 'm4a', 'text/vcard': 'vcf', 'text/x-vcard': 'vcf',
+  'text/csv': 'csv', 'text/plain': 'txt', 'application/msword': 'doc', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx', 'application/vnd.ms-excel': 'xls',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx', 'application/zip': 'zip', 'application/rtf': 'rtf' };
+function kindWord(type){ return /^image\//.test(type) ? 'photo' : type === 'application/pdf' ? 'document' : /^video\//.test(type) ? 'video' : /^audio\//.test(type) ? 'audio' : 'file'; }
+function nameFor(type, i, at){ const d = md(at).replace('/', '-'); return 'Texted ' + d + ' ' + hm(at).replace(':', '.') + ' ' + kindWord(type) + ' ' + (i + 1) + '.' + (EXT[type] || 'bin'); }
+
+/* ── the inbound hook (missed-call.js): null = not ours, the text goes on as before ── */
+async function inbound(p, opt){
+  opt = opt || {};
+  const ph = phone10(p && p.From); if (ph.length !== 10) return null;
+  const n = Math.max(0, parseInt(p.NumMedia, 10) || 0), body = s(p.Body), sid = s(p.MessageSid || p.SmsSid);
+  let who = null; try { who = staffOf((await _D.people()).users, ph); } catch (e) { who = null; }
+  if (!who) return null;
+  const at = new Date(_D.now()).toISOString();
+  if (!n) {
+    if (!body) return null;
+    /* files they texted in the last 10 minutes still waiting → this text may name their place */
+    const waiting = (await listOf()).filter(x => x && x.status === 'unfiled' && low(x.by && x.by.email) === who.email && Date.parse(x.at || 0) >= _D.now() - WINDOW_MS && !arr(x.files).every(f => !f.ref));
+    await ctxAdd(who.email, { at, body: clip(body, 500), sid });
+    if (!waiting.length) return null;
+    const ctx = await placesCtx(), d = decide(body, ctx), it = intent(body);
+    const target = d && !d.unsure ? d : it === 'general' ? { kind: 'general', id: 'general', title: 'General', why: 'the word general' } : null;
+    if (!target) return null;
+    const done = [];
+    for (const x of waiting) { const r = await fileTo(x, target, { by: who, how: 'their next text' }); if (r && r.ok) done.push(r); }
+    const files = done.reduce((a, r) => a + (r.files || 0), 0);
+    const reply = 'GrayCo: Filed ' + files + ' file' + (files === 1 ? '' : 's') + ' → ' + placeLabel(done.length ? done[0].target : target) + '.';
+    const sent = await answer(ph, reply, p.To, who, at);
+    return { handled: true, kind: 'context', staff: who.email, filed: done.length, target, reply, sent };
+  }
+  /* files: hand the slow part to the background function (answers Twilio at once); inline when that is not available */
+  if (sid && (await listOf()).some(x => x && x.id === 'TI_' + sid)) return { handled: true, staff: who.email, skipped: 'already handled' };
+  if (!opt.inline && await _D.handOff(p)) return { handled: true, staff: who.email, background: true };
+  return processMms(p, who);
+}
+async function listOf(){ try { return arr(await _D.listRead(KEY)); } catch (e) { return []; } }
+async function placesCtx(){
+  let data = {}; try { data = await _D.data(); } catch (e) { data = {}; }
+  let bids = []; try { bids = arr(await _D.bidJobs()); } catch (e) { bids = []; }
+  return { data, jobs: liveJobs(data), leads: openLeads(data), bids };
+}
+function placeLabel(t){
+  if (!t) return '📱 Texted in';
+  if (t.kind === 'bid') return s(t.title) + ' — Plans & Documents';
+  if (t.kind === 'job') return s(t.title) + (t.po ? ' (PO ' + t.po + ')' : '') + ' — job files';
+  if (t.kind === 'lead') return 'lead ' + s(t.title);
+  if (t.kind === 'receipt') return '🧾 Receipts' + (t.title ? ' (' + t.title + ')' : '');
+  if (t.kind === 'general') return 'General files';
+  return s(t.title);
+}
+async function answer(ph, text, to, who, atIso){
+  try { if (await _D.optedOut(ph)) return { ok: false, skipped: 'texted STOP' }; } catch (e) {}
+  const late = _D.now() - Date.parse(atIso || 0) > WINDOW_MS;
+  if (late) { try { if (await _D.quiet(who.email, _D.now())) return { ok: false, skipped: 'quiet hours (late)' }; } catch (e) {} }
+  const from = phone10(to); try { return await _D.sms(ph, text, from.length === 10 ? '+1' + from : ''); } catch (e) { return { ok: false, why: s(e && e.message) }; }
+}
+
+/* ── one MMS from a staff phone: keep the files, decide, file, answer ── */
+async function processMms(p, who){
+  const ph = phone10(p.From), sid = s(p.MessageSid || p.SmsSid) || hash(ph + '|' + s(p.Body) + '|' + new Date(_D.now()).toISOString().slice(0, 16));
+  const id = 'TI_' + sid, body = s(p.Body), at = new Date(_D.now()).toISOString();
+  if ((await listOf()).some(x => x && x.id === id)) return { handled: true, staff: who.email, skipped: 'already handled' };
+  const n = Math.min(MAX_FILES, Math.max(0, parseInt(p.NumMedia, 10) || 0));
+  const files = [], skipped = [], keep = []; let total = 0;
+  for (let i = 0; i < n; i++) {
+    const url = s(p['MediaUrl' + i]); let type = low(s(p['MediaContentType' + i]).split(';')[0]);
+    if (/smil/.test(type)) continue;   /* the carrier's layout part, not a file */
+    let r = null; try { r = await _D.media(url); } catch (e) { r = { ok: false, why: 'download failed' }; }
+    if (!r || !r.ok || !r.buf || !r.buf.length) { skipped.push({ name: kindWord(type) + ' ' + (i + 1), why: s(r && r.why) || 'did not come through' }); continue; }
+    if (!type || type === 'application/octet-stream') type = s(r.type) || type || 'application/octet-stream';
+    if (type === 'image/jpg') type = 'image/jpeg';
+    total += r.buf.length;
+    if (r.buf.length > MAX_TOTAL || total > MAX_TOTAL * 1.2) { skipped.push({ name: kindWord(type) + ' ' + (i + 1), why: 'over 5 MB' }); continue; }
+    if (type === 'text/plain' && r.buf.length < 4000) { const t = r.buf.toString('utf8').trim(); if (t && t !== body) { keep.push(t); continue; } }   /* a carrier's text part: words, not a file */
+    const name = nameFor(type, files.length, at);
+    let st = null; try { st = await _D.store(r.buf, type, name); } catch (e) { st = { stored: false, why: 'storage unreachable' }; }
+    if (!st || !st.stored || !st.ref) { skipped.push({ name, why: s(st && st.why) || 'not kept' }); continue; }
+    files.push({ name, type, size: r.buf.length, ref: st.ref, sha: s(st.hash), buf: r.buf });
+  }
+  const said = [body].concat(keep).filter(Boolean).join('\n');
+  const prev = await ctxRead(who.email);
+  const recent = (await listOf()).filter(x => x && x.id !== id && low(x.by && x.by.email) === who.email && Date.parse(x.at || 0) >= _D.now() - WINDOW_MS).sort((a, b) => s(b.at).localeCompare(s(a.at)));
+  const ctx = await placesCtx();
+  if (body) await ctxAdd(who.email, { at, body: clip(body, 500), sid });
+  /* where: this text's words → the last 10 minutes' texts (newest first) → where their previous files went */
+  let target = null, how = '', unsure = null, it = intent(said);
+  const tries = [{ t: said, how: 'this text' }].concat(prev.slice().reverse().map(x => ({ t: s(x.body), how: 'their text at ' + hm(x.at) })));
+  for (const t of tries) {
+    if (!t.t) continue;
+    if (t !== tries[0] && it === 'general') break;   /* "general" in this text wins over an earlier text */
+    if (!it) it = intent(t.t);
+    const d = decide(t.t, ctx);
+    if (d && d.unsure) { unsure = d; break; }
+    if (d) { target = d; how = t.how; break; }
+  }
+  if (!target && !unsure && recent.length && recent[0].target && recent[0].status === 'filed' && !said) { target = Object.assign({}, recent[0].target); how = 'with their files at ' + hm(recent[0].at); }
+  if (it === 'receipt' && files.length) target = { kind: 'receipt', id: 'receipt', title: '', why: 'the word receipt', job: target && target.kind === 'job' ? target : null };
+  else if (!target && !unsure && it === 'general') target = { kind: 'general', id: 'general', title: 'General', why: 'the word general' };
+  const rec = { id, at, by: { email: who.email, name: who.name }, text: clip(body, 1500), ctx: prev.slice(-4).map(x => ({ at: x.at, body: clip(x.body, 300) })),
+    files: files.map(f => ({ name: f.name, type: f.type, size: f.size, ref: f.ref, sha: f.sha })), skipped: skipped.slice(0, 10), status: 'unfiled', target: null, cands: unsure ? unsure.cands : [] };
+  if (keep.length) rec.text = clip([body].concat(keep).filter(Boolean).join(' · '), 1500);
+  const saved = await save(rec);
+  if (!saved) return { handled: true, staff: who.email, error: 'could not save' };
+  if (saved === 'dup') return { handled: true, staff: who.email, skipped: 'already handled' };
+  let res = null;
+  if (target && files.length) res = await fileTo(rec, target, { by: who, how, bufs: files, said });
+  const placed = res && res.ok;
+  if (!placed && files.length) {
+    try { await _D.officeTodo('textin_' + id, '📱 ' + clip(who.name, 40) + ' texted in ' + files.length + ' file' + (files.length === 1 ? '' : 's') + ' — attach to a job / bid / lead', (rec.text ? '"' + clip(rec.text, 160) + '" — ' : '') + (unsure ? 'It names more than one place (' + unsure.cands.map(c => c.title).join(' / ') + '). ' : 'No job, bid or lead is named exactly. ') + 'CRM → 📱 Texted in (' + site() + '/?textin=1) → open each file → Attach to…', { kind: 'textin', textinId: id }); } catch (e) {}
+  }
+  /* the answer */
+  const nf = files.length, big = skipped.filter(k => /5 MB|did not come|Twilio 413/.test(k.why)).length, lost = skipped.length;
+  let reply = '';
+  if (!nf) reply = 'GrayCo: Your file' + (n === 1 ? '' : 's') + ' did not come through. ' + LIMIT_TEXT;
+  else if (placed) reply = 'GrayCo: Got ' + nf + ' file' + (nf === 1 ? '' : 's') + ' → ' + placeLabel(res.target) + (res.target.kind === 'job' || res.target.kind === 'bid' ? ' (🔒 staff only)' : '') + '.';
+  else reply = 'GrayCo: Got it — not sure which job, it\'s in 📱 Texted in. Text the PO or street address in the next 10 min to file it.';
+  if (nf && lost) reply += ' ' + lost + ' file' + (lost === 1 ? '' : 's') + ' did not come through' + (big ? '' : '') + '. ' + LIMIT_TEXT;
+  const sent = await answer(ph, reply, p.To, who, at);
+  return { handled: true, staff: who.email, id, files: nf, skipped: lost, target: placed ? res.target : null, unsure: !placed, reply, sent };
+}
+async function save(rec){
+  const has = l => l.some(x => x && x.id === rec.id);
+  try { const w = await _D.listUpdate(KEY, l => has(l) ? null : { list: l.concat([rec]).slice(-KEEP), check: has }); return w && w.unchanged ? 'dup' : !!(w && w.ok !== false); } catch (e) { return false; }
+}
+async function patch(id, f){
+  let out = null;
+  try { await _D.listUpdate(KEY, l => { const x = l.find(y => y && y.id === id); if (!x) return null; f(x); out = x; return { list: l, check: l2 => l2.some(y => y && y.id === id && s(y.status) === s(x.status)) }; }); } catch (e) {}
+  return out;
+}
+
+/* ── put a texted-in item on its place (also the CRM's "Attach to…") → { ok, target, files } ── */
+async function fileTo(rec, t, o){
+  o = o || {};
+  const by = o.by || rec.by || {}, name = s(by.name) || s(by.email) || 'someone', day = md(rec.at), files = arr(rec.files).filter(f => f.ref);
+  const names = files.map(f => f.name).join(', ');
+  const line = '📱 texted in ' + day + ' by ' + s(rec.by && rec.by.name || name) + ': ' + files.length + ' file' + (files.length === 1 ? '' : 's') + (rec.text ? ' — "' + clip(rec.text, 200) + '"' : '');
+  const target = { kind: t.kind, id: s(t.id), title: s(t.title), why: s(t.why) };
+  let ctxData = null; const dataNow = async () => ctxData || (ctxData = (await placesCtx()).data);
+  if (t.kind === 'job') {
+    const data = await dataNow(), p = arr(data.projects).find(x => s(x.id) === target.id);
+    if (!p) return { ok: false, error: 'No such job.' };
+    target.title = jobTitle(p); const po = jobPO(p); if (po) target.po = po;
+    /* the job's 💬 timeline (staff only) with the files */
+    try { await _D.comms(target.id, { id: 'textin_' + rec.id, kind: 'note', dir: 'in', at: rec.at, from: s(rec.by && rec.by.email), fromName: s(rec.by && rec.by.name), subject: '📱 Texted in', text: line, files: files.map(f => ({ name: f.name, ref: f.ref, type: f.type, size: f.size })) }); } catch (e) {}
+    /* Job Messages + the usual in-CRM notice to the job's PM / estimator (route.js; the sender never) */
+    const users = arr(data.users), emails = [];
+    try { const pm = core().pmOf(data, p); if (pm && pm.email) emails.push(low(pm.email)); } catch (e) { const u = users.find(x => low(x.name) === low(p.pm || p.projectManager)); if (u) emails.push(low(u.email)); }
+    [p.estimator, p.estimatorName].forEach(n0 => { const u = users.find(x => s(n0) && (low(x.name) === low(n0) || low(x.email) === low(n0))); if (u) emails.push(low(u.email)); });
+    if (s(p.pmEmail)) emails.push(low(p.pmEmail)); if (s(p.estimatorEmail)) emails.push(low(p.estimatorEmail));
+    let to = []; try { const r0 = await _D.notifyTo(Array.from(new Set(emails))); to = (Array.isArray(r0) ? r0 : []).map(low); } catch (e) { to = emails; }
+    const tell = Array.from(new Set(to)).filter(e => e && e !== low(rec.by && rec.by.email)).map(e => { const u = users.find(x => low(x.email) === e); return u ? { id: s(u.id) || e, e, n: s(u.name) || e, why: 'mention' } : null; }).filter(Boolean);
+    const msg = { id: 'TI_' + hash(rec.id + '|' + target.id), pid: target.id, authorId: s(rec.by && rec.by.email), authorName: '📱 ' + s(rec.by && rec.by.name || name) + ' (texted in)', authorEmail: s(rec.by && rec.by.email),
+      text: line + ' · ' + names.slice(0, 300) + ' — CRM → 📱 Texted in', tags: tell.map(x => x.id), mentions: tell.map(x => ({ id: x.id, e: x.e, n: x.n })), notify: tell, at: new Date(_D.now()).toISOString(), source: 'textin', textin: rec.id };
+    try { const has = l => l.some(x => x && x.id === msg.id); await _D.listUpdate('gc_job_messages', l => has(l) ? null : { list: l.concat([msg]), check: has }); } catch (e) {}
+    target.told = tell.map(x => x.e);
+  } else if (t.kind === 'bid') {
+    let a = null;
+    try { a = await _D.bdAttach(target.id, files, { id: rec.id, sender: s(rec.by && rec.by.name || name), at: rec.at, via: '📱 text' }); } catch (e) { return { ok: false, error: s(e && e.message) || 'Not attached.' }; }
+    if (a && a.jobTitle) target.title = s(a.jobTitle);
+    target.attached = { files: a && a.files, already: a && a.already, notCopied: a && a.notCopied };
+  } else if (t.kind === 'lead') {
+    const data = await dataNow(), l = arr(data.leads).find(x => s(x.id) === target.id);
+    if (!l) return { ok: false, error: 'No such lead.' };
+    target.title = s(l.name || l.client || l.customer || l.title) || target.title;
+    try { await _D.leadlog(target.id, { id: 'textin_' + rec.id, kind: 'note', dir: 'in', via: '📱 text', at: rec.at, from: { name: s(rec.by && rec.by.name), email: s(rec.by && rec.by.email) }, to: [], cc: [], subject: '📱 Texted in by ' + s(rec.by && rec.by.name), text: line, files: files.map(f => f.name) }); } catch (e) {}
+  } else if (t.kind === 'receipt') {
+    let bufs = arr(o.bufs);
+    if (!bufs.length) { for (const f of files) { try { const b = await require('./invmail.js').loadRef(f.ref); if (b && b.length) bufs.push(Object.assign({}, f, { buf: b })); } catch (e) {} } }
+    const mail = { id: rec.id, messageId: '<' + rec.id + '@text.grayco>', from: { email: s(rec.by && rec.by.email), name: s(rec.by && rec.by.name) }, subject: clip(o.said || rec.text || 'Receipt texted in', 200) || 'Receipt texted in',
+      text: [o.said || rec.text].concat(arr(rec.ctx).map(x => x.body)).filter(Boolean).join('\n'), date: rec.at, files: bufs.filter(f => f.buf).map(f => ({ name: f.name, type: f.type, size: f.size, buf: f.buf })), skipped: [] };
+    let r = null; try { r = await _D.receipt(mail); } catch (e) { return { ok: false, error: s(e && e.message) || 'Receipt not kept.' }; }
+    if (!r || r.ok === false || r.ignored) return { ok: false, error: s(r && (r.ignored || r.error)) || 'Receipt not kept.' };
+    target.title = s(r.job) || ''; target.moneyId = s(r.id); target.route = s(r.route);
+  } else if (t.kind === 'general') {
+    target.title = 'General';
+  } else return { ok: false, error: 'Pick a job, bid or lead.' };
+  const at = new Date(_D.now()).toISOString();
+  await patch(rec.id, x => { x.status = 'filed'; x.target = target; x.filedAt = at; x.filedBy = o.byCrm ? s(o.byCrm) : 'text (' + (o.how || 'exact match') + ')'; });
+  if (o.byCrm) { try { await _D.listUpdate('gc_office_tasks', l => { const tk = l.find(y => y && y.id === 'textin_' + rec.id && !y.done); if (!tk) return null; tk.done = true; tk.doneAt = at; tk.doneBy = s(o.byCrm); tk.updatedAt = at; return { list: l, check: () => true }; }); } catch (e) {} }
+  else { try { await _D.listUpdate('gc_office_tasks', l => { const tk = l.find(y => y && y.id === 'textin_' + rec.id && !y.done); if (!tk) return null; tk.done = true; tk.doneAt = at; tk.doneBy = 'filed by text'; tk.updatedAt = at; return { list: l, check: () => true }; }); } catch (e) {} }
+  return { ok: true, target, files: files.length };
+}
+
+/* ── the CRM's 📱 Texted in (textin.js) ── */
+async function list(o){
+  o = o || {};
+  let items = (await listOf()).slice().reverse();
+  if (o.pid) items = items.filter(x => x.target && x.target.kind === 'job' && s(x.target.id) === s(o.pid));
+  return items.slice(0, 150);
+}
+async function choices(){
+  const ctx = await placesCtx();
+  const st = a => s(a).split(',')[0].trim();
+  return { jobs: ctx.jobs.filter(p => !/^(complete|completed|closed|archived|paid)$/i.test(s(p.status))).map(p => ({ id: s(p.id), name: jobTitle(p), po: jobPO(p), street: st(p.address || p.jobAddress) })).slice(0, 800),
+    bids: ctx.bids.map(b => ({ id: s(b.id), title: s(b.title), po: s(b.po) })).slice(0, 500),
+    leads: ctx.leads.map(l => ({ id: s(l.id), name: s(l.name || l.client || l.customer || l.title) || 'Lead', street: st(l.address) })).slice(0, 500) };
+}
+async function act(who, b){
+  b = obj(b);
+  const x = (await listOf()).find(y => y && y.id === s(b.id)); if (!x) return { code: 404, error: 'That texted-in item is gone.' };
+  const me = s(who && (who.name || who.email)) || 'staff';
+  if (s(b.op) === 'done') { const y = await patch(x.id, z => { z.status = 'done'; z.doneBy = me; z.doneAt = new Date(_D.now()).toISOString(); });
+    try { await _D.listUpdate('gc_office_tasks', l => { const tk = l.find(t => t && t.id === 'textin_' + x.id && !t.done); if (!tk) return null; tk.done = true; tk.doneBy = me; tk.updatedAt = new Date(_D.now()).toISOString(); return { list: l, check: () => true }; }); } catch (e) {}
+    return { ok: true, item: y }; }
+  if (s(b.op) === 'docs') { const y = await patch(x.id, z => { z.inDocs = arr(b.docIds).map(s).slice(0, 20); z.inDocsBy = me; z.inDocsAt = new Date(_D.now()).toISOString(); }); return { ok: true, item: y }; }
+  if (s(b.op) !== 'attach') return { code: 400, error: 'Unknown action.' };
+  const kind = s(b.kind), id = s(b.targetId).slice(0, 120);
+  if (['job', 'bid', 'lead', 'general'].indexOf(kind) < 0) return { code: 400, error: 'Pick a job, bid or lead.' };
+  if (kind !== 'general' && !id) return { code: 400, error: 'Pick a job, bid or lead.' };
+  if (x.status === 'filed' && x.target && x.target.kind === kind && s(x.target.id) === id) return { ok: true, item: x, already: true };
+  const r = await fileTo(x, { kind, id: kind === 'general' ? 'general' : id, title: s(b.title).slice(0, 200), why: 'attached by ' + me }, { byCrm: me });
+  if (!r.ok) return { code: 409, error: r.error || 'Not attached.' };
+  return { ok: true, item: (await listOf()).find(y => y && y.id === x.id) || null, target: r.target };
+}
+
+module.exports = { KEY, CTX, WINDOW_MS, MAX_FILES, MAX_TOTAL, LIMIT_TEXT, inbound, processMms, fileTo, decide, hitsIn, intent, staffOf, isStaffUser, streetKey, nameFor, placeLabel, list, choices, act, handoffOk, sigOf, leadCode, _D };

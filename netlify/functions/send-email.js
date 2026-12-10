@@ -435,7 +435,8 @@ async function sendJobShare(body, who, key, headers, deps){
   const p = (Array.isArray(data.projects) ? data.projects : []).find(function(x){ return x && String(x.id) === pid; });
   if (!p) return out(404, { ok: false, error: 'That job is not in the CRM.' });
   const aud = JS.audienceOf(data, p, to[0], String(body.audience || ''));
-  const chk = JS.check(data, pid, body.items, aud);
+  const gcW = body.closeout === true && JS.gcSide(data, p, to[0]);   /* patch CLOSEOUT: a 📦 closeout package to the job's GC side may carry the sub lien waivers a person ticked (nothing else opens) */
+  const chk = JS.check(data, pid, body.items, aud, { gcWaivers: gcW });
   if (!chk.ok) return out(403, { ok: false, audience: aud, blocked: chk.blocked, error: chk.blocked.length ? 'Not sent — ' + chk.blocked.map(function(b){ return b.name + ': ' + b.why; }).join('; ') + '.' : 'Pick the files first.' });
   const att = [], links = [], noFile = [];
   chk.docs.forEach(function(f){
@@ -457,7 +458,7 @@ async function sendJobShare(body, who, key, headers, deps){
   let j = {}; try { j = JSON.parse(res.body || '{}'); } catch (e) {}
   if (res.statusCode === 200 && j.ok) {
     const entry = { id: 'sh_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7), at: new Date().toISOString(), via: 'email', pid: pid, by: String(who.name || who.email || ''), byEmail: String(who.email || '').toLowerCase(),
-      to: to[0], audience: aud, docs: chk.docs.map(function(f){ return { k: f.k, id: f.id, name: JS.fileName(f) }; }), subject: subject, emailId: j.entry && j.entry.id || '' };
+      to: to[0], audience: aud, closeout: body.closeout === true || undefined, gcSide: gcW || undefined, docs: chk.docs.map(function(f){ return { k: f.k, id: f.id, name: JS.fileName(f) }; }), subject: subject, emailId: j.entry && j.entry.id || '' };
     await JS.log(core, entry);
     j.share = entry; j.audience = aud;
     return out(200, j);

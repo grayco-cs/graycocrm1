@@ -47,7 +47,12 @@ function build(o){
   o = o || {};
   const invId = s(o.inv && o.inv.id);
   const inv = escObj(o.inv), proj = escObj(o.proj);
-  const window = { _gcDocHeader: function(h){ return docHeader(Object.assign({}, h, { whiteLogo: o.whiteLogo })); } };   /* the CRM's global, for the verbatim block */
+  const window = { _gcDocHeader: function(h){ return docHeader(Object.assign({}, h, { whiteLogo: o.whiteLogo })); },
+    _gcPoChip: function(p){   /* patch THEIRPO: as the CRM's _gcPoChip (p is already escaped here) */
+      const f = function(ks){ for (const k of ks) if (s(p[k]).trim()) return s(p[k]).trim(); return ''; };
+      const our = s(p.autoPO || p.po), po = f(['customerPO', 'customerPo', 'clientPO', 'clientPo', 'custPO', 'gcPO']), job = f(['customerJobNo']);
+      if (!po && !job) return our ? ' &middot; PO ' + our : '';
+      return (our ? ' &middot; Our PO ' + our : '') + (po ? ' &middot; Their PO ' + po : '') + (job ? ' &middot; Their job # ' + job : ''); } };   /* the CRM's globals, for the verbatim block */
   /* ── as in index.html _gcViewInvoicePDF ── */
   const amt = parseFloat(inv.amt) || 0;
   const invNum = s(o.number) ? esc(o.number) : (inv.po ? ('INV-' + inv.po) : ('INV-' + String(invId).slice(-6)));   /* o.number: an invoice the CRM numbers itself (maintenance plans) */
@@ -135,7 +140,7 @@ function build(o){
         '<div class="body">',
           '<div class="anim d3"><div class="lbl2">Bill To</div><div class="name">'+(_acct.name||proj.client||'—')+'</div>',
           '<div class="line">'+(_acct.apContact?('Attn: '+_acct.apContact+' &middot; '):'')+(_acct.apAddress||proj.address||'')+(_acct.apEmail?('<br>'+_acct.apEmail):'')+(_acct.apPhone?(' &middot; '+_acct.apPhone):'')+'</div>',
-          (proj.name?('<div class="chip">'+proj.name+(proj.autoPO?(' &middot; PO '+proj.autoPO):'')+'</div>'):'')+'</div>',
+          (proj.name?('<div class="chip">'+proj.name+(window._gcPoChip?window._gcPoChip(proj):(proj.autoPO?(' &middot; PO '+proj.autoPO):''))/* THEIRPO */+'</div>'):'')+'</div>',
           '<table><thead><tr><th>Description</th><th>Amount</th></tr></thead><tbody>',
             '<tr><td><div class="desc-main">'+((inv.drawType||inv.desc||'Construction services')+(proj.name?(' — '+proj.name):''))+'</div>'+(inv.desc&&inv.drawType&&inv.desc!==inv.drawType?('<div class="desc-sub">'+inv.desc+'</div>'):'')+'</td><td>'+fmt(amt)+'</td></tr>',
           '</tbody></table>',

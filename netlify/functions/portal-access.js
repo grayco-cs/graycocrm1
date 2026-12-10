@@ -386,7 +386,8 @@ async function papersToCrm(userId, onlyIds){
       const p = await fetch(sbUrl() + '/storage/v1/object/crm-files/' + path, { method: 'POST', headers: Object.assign(keyHeaders(svcKey()), { 'Content-Type': s(d.fileType) || 'application/octet-stream', 'x-upsert': 'false' }), body: buf });
       if (!p.ok && p.status !== 409) continue;
       out.push({ id: 'SBPAP_' + s(d.id), kind: KIND[d.type], ref: 'sb:crm-files/' + path, name: clip(d.fileName || d.label, 160), type: s(d.fileType), exp: s(d.expirationDate).slice(0, 10), exempt: d.wcExempt === true,
-        licState: s(d.licState), licType: clip(d.licType, 80), licNumber: clip(d.licNumber, 60), at: new Date().toISOString() });
+        licState: s(d.licState), licType: clip(d.licType, 80), licNumber: clip(d.licNumber, 60), at: new Date().toISOString(),
+        read: require('./_lib/coiread.js').forCrm(d) || undefined, expUnknown: d.expUnknown === true || undefined });   /* patch COIREAD: what was read on the paper ("read automatically" / "typed by sub") */
     } catch (e) {}
   }
   return out;
@@ -402,7 +403,7 @@ async function bidPapersToCrm(profile, ids){
   const files = await papersToCrm(s(profile.id), ids);
   let n = 0;
   for (const f of files) {
-    await addEvent('paper', sub, null, { paper: f.kind, exp: f.exp, exempt: f.exempt || undefined, files: [{ ref: f.ref, name: f.name, type: f.type }], from: 'bids',
+    await addEvent('paper', sub, null, { paper: f.kind, exp: f.exp, exempt: f.exempt || undefined, files: [{ ref: f.ref, name: f.name, type: f.type }], from: 'bids', read: f.read || undefined,   /* patch COIREAD */
       lic: f.kind === 'license' ? { state: f.licState, type: f.licType, number: f.licNumber } : undefined });
     n++;
   }

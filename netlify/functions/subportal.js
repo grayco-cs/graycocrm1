@@ -1331,6 +1331,8 @@ async function saveKeyed(who, key, value, ctx){
     const old = await getRow('subdocs', parts[1]);
     value = arr(value).filter(function(d){ return d && !d.fromCrm; });   /* patch PAPERS1: what the CRM has on file is shown, never saved back here */
     if (!who.isAdmin) checkRefs({ items: arr(value) }, old && old.data, who.profile.id);
+    { const CR = require('./_lib/coiread.js'), had0 = {}; arr(old && old.data && old.data.items).forEach(function(d){ if (d && d.id) had0[s(d.id)] = d; });   /* patch COIREAD: a paper's read kept with its seal checked here ("read automatically" vs "typed by sub"); an old paper keeps what it had */
+      value.forEach(function(d){ if (!d || typeof d !== 'object') return; const o = had0[s(d.id)]; if (o && o.docRead) { d.docRead = o.docRead; if (o.expFrom) d.expFrom = o.expFrom; if (s(d.expirationDate).slice(0, 10) !== s(o.expirationDate).slice(0, 10)) { d.docRead = Object.assign({}, o.docRead, { typed: arr(o.docRead.typed).concat(['exp']) }); d.expFrom = d.expirationDate ? 'typed' : ''; } return; } if (!o && (d.docRead || d.expUnknown || d.atSignup)) CR.stamp(d); if (d.expUnknown === true && d.expirationDate) delete d.expUnknown; }); }
     row = { collection: 'subdocs', id: parts[1], user_id: parts[1], data: { items: arr(value) } };
     if (!who.isAdmin) {   /* patch PAPERS1: a new paper → the CRM sub record (the same road as the sub portal's Papers → ✅ Approvals Read & confirm) */
       const had = new Set(arr(old && old.data && old.data.items).map(function(d){ return s(d && d.id); }));
@@ -1696,10 +1698,13 @@ function cleanPaper(x, id){
   const ref = s(x && x.fileRef); if (!type || ref.indexOf('u/' + id + '/') !== 0 || /\.\./.test(ref)) return null;
   const exempt = type === 'insurance_workers_comp' && x.wcExempt === true;
   const exp = day10(x.expirationDate);
-  if ((type === 'insurance_general' || (type === 'insurance_workers_comp' && !exempt)) && !exp) return null;   /* insurance needs its expiration date */
+  if ((type === 'insurance_general' || (type === 'insurance_workers_comp' && !exempt)) && !exp && x.expUnknown !== true) return null;   /* insurance needs its expiration date — patch COIREAD: or "not found on the paper" (GrayCo checks it; the file is never dropped) */
   const o = { id: 'd' + crypto.randomBytes(5).toString('hex'), type: type, label: s(x.label).slice(0, 120), fileName: s(x.fileName).slice(0, 160) || 'file', fileSize: Number(x.fileSize) || 0, fileType: s(x.fileType).slice(0, 80),
     fileRef: ref, expirationDate: exp || null, uploadedAt: new Date().toISOString(), atSignup: true };
   if (exempt) { o.wcExempt = true; o.label = o.label || 'Workers\' comp exemption (sole proprietor)'; }
+  if (!exp && x.expUnknown === true && /^insurance_/.test(type)) o.expUnknown = true;   /* patch COIREAD */
+  if (x.docRead && typeof x.docRead === 'object') { o.docRead = x.docRead; if (Array.isArray(x.docRead.typed)) o.docRead.typed = x.docRead.typed; }
+  require('./_lib/coiread.js').stamp(o);
   if (type === 'license') { o.licState = s(x.licState).toUpperCase().slice(0, 2); o.licType = s(x.licType).slice(0, 80); o.licNumber = s(x.licNumber).slice(0, 60); o.label = o.label || ['License', o.licState, o.licType, o.licNumber].filter(Boolean).join(' '); }
   return o;
 }
@@ -2717,6 +2722,7 @@ async function bdAttach(jobId, files, meta){
   meta = meta || {};
   const r = await getRow('jobs', s(jobId)); if (!r || !r.data) throw Fail(404, 'No such bid job.');
   const job = Object.assign({}, r.data), at = new Date().toISOString(), day = s(meta.at || at).slice(0, 10), sender = s(meta.sender) || 'someone';
+  const txt = /^📱/.test(s(meta.via));   /* patch TEXTIN: texted in to the GrayCo number (meta.via '📱 text') */
   const strs = function(v){ return Array.isArray(v) ? v.filter(function(x){ return typeof x === 'string'; }) : []; };
   const had = {}; strs(job.crmFileRefs).forEach(function(x){ had[x] = 1; });
   const copied = [], failed = [], already = [];
@@ -2725,18 +2731,18 @@ async function bdAttach(jobId, files, meta){
     if (had[ref]) { already.push(s(f.name)); continue; }
     let cp = null;
     try { cp = await require('./bid-inbox.js')._lib.portalApi()._copyFile({ ref: ref, name: s(f.name) || 'file.pdf', type: s(f.type), size: Number(f.size) || 0, kind: 'plans' }); } catch (e) { cp = { why: s(e && e.message) }; }
-    if (cp && cp.fileRef) { had[ref] = 1; copied.push({ name: cp.name, size: cp.size, type: cp.type, fileRef: cp.fileRef, category: require('./_lib/biddocs.js').category(f.name), vis: 'staff', date: day, at: at, by: 'bids@ (' + sender + ')', fromEmail: { via: s(meta.via) || 'bids@', at: s(meta.at) || at, by: sender, id: s(meta.id) } }); }
+    if (cp && cp.fileRef) { had[ref] = 1; copied.push({ name: cp.name, size: cp.size, type: cp.type, fileRef: cp.fileRef, category: require('./_lib/biddocs.js').category(f.name), vis: 'staff', date: day, at: at, by: (txt ? '📱 text' : 'bids@') + ' (' + sender + ')', fromEmail: { via: s(meta.via) || 'bids@', at: s(meta.at) || at, by: sender, id: s(meta.id) } }); }
     else failed.push({ name: s(f.name), why: s(cp && cp.why) || 'not copied' });
   }
   if (!copied.length) return { ok: true, files: 0, already: already, notCopied: failed };
   const items = (await plansOf(job.id).catch(function(){ return []; })).concat(copied);
   job.plans = arr(job.plans).concat(copied.map(function(x){ return { name: x.name, size: x.size || 0, type: s(x.type), category: s(x.category), date: x.date, vis: 'staff' }; }));
   job.crmFileRefs = Object.keys(had).slice(0, 200);
-  job.log = arr(job.log).concat([{ at: at, by: 'bids@', what: '📎 ' + copied.length + ' file(s) from bids@ ' + day + ' by ' + sender + ' (🔒 GrayCo only until shared): ' + copied.map(function(x){ return x.name; }).join(', ').slice(0, 400) }]).slice(-300);
+  job.log = arr(job.log).concat([{ at: at, by: txt ? '📱 text' : 'bids@', what: (txt ? '📱 texted in ' + day + ' by ' + sender + ': ' + copied.length + ' file(s)' : '📎 ' + copied.length + ' file(s) from bids@ ' + day + ' by ' + sender) + ' (🔒 GrayCo only until shared): ' + copied.map(function(x){ return x.name; }).join(', ').slice(0, 400) }]).slice(-300);
   job.updatedAt = at;
-  await upsertRows([rowFor('jobs', job), { collection: 'plans', id: job.id, job_id: job.id, data: { items: items } }], 'bids@');
+  await upsertRows([rowFor('jobs', job), { collection: 'plans', id: job.id, job_id: job.id, data: { items: items } }], txt ? '📱 text' : 'bids@');
   try { const sfC = await planReqContacts(job).catch(function(){ return []; });
-    await sfTell(job, { kind: 'doc', id: s(meta.id) || at, company: sender, what: 'e-mailed ' + copied.length + ' document' + (copied.length === 1 ? '' : 's') + ' to bids@ (' + copied.map(function(x){ return x.name; }).join(', ').slice(0, 200) + ')', hint: 'They are on the bid job (bid site → the job → Plans & Documents), 🔒 GrayCo only until you share them.', contacts: nrContacts(sfC, await nrRoute('sub_bid', sfC, { noPrefs: true })) }); } catch (e) {}
+    await sfTell(job, { kind: 'doc', id: s(meta.id) || at, company: sender, what: (txt ? 'texted in ' + copied.length + ' file' + (copied.length === 1 ? '' : 's') + ' (' + copied.map(function(x){ return x.name; }).join(', ').slice(0, 200) + ')' : 'e-mailed ' + copied.length + ' document' + (copied.length === 1 ? '' : 's') + ' to bids@ (' + copied.map(function(x){ return x.name; }).join(', ').slice(0, 200) + ')'), hint: 'They are on the bid job (bid site → the job → Plans & Documents), 🔒 GrayCo only until you share them.', contacts: nrContacts(sfC, await nrRoute('sub_bid', sfC, { noPrefs: true })) }); } catch (e) {}
   return { ok: true, files: copied.length, already: already, notCopied: failed, jobTitle: s(job.title) };
 }
 /* the jobs save: what BSFILL needs before the records are written (async) → { links, pm } ; a duplicate new job throws 409 */
@@ -3821,6 +3827,10 @@ exports.handler = async function (event) {
     if (action === 'trade-list') {   /* patch SIGNUPPAPERS: the sign-up's trade buttons — GrayCo's list + the trades of the CRM's subs */
       if (limited(ipOf(event), 60)) return J(429, { error: 'Too many tries.' });
       return J(200, await tradeList(s(body.kind) === 'supplier' ? 'supplier' : s(body.kind) === 'sub' ? 'sub' : ''));   /* patch SUBTRADES: the master list (grouped) + the service areas */
+    }
+    if (action === 'signup-doc-read') {   /* patch COIREAD: a COI / workers' comp exemption picked on the sign-up is read at once (nothing kept; about that file only) */
+      if (limited('docread|' + ipOf(event), 30)) return J(429, { error: 'Too many tries. Wait a few minutes and try again.' });
+      return J(200, await require('./_lib/coiread.js').readUpload(body));
     }
     if (action === 'signup-upload' || action === 'signup-papers') {   /* patch SIGNUPPAPERS */
       if (limited(ipOf(event), 60)) return J(429, { error: 'Too many tries. Wait a few minutes and try again.' });

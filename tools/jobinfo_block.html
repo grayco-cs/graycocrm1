@@ -304,6 +304,7 @@ function infoForm(p){
     '<div class="gcji-card"><div class="gcji-k">Project</div>' +
     fld('Job name', inp('name', p.name, 'autocomplete="off"', ro)) +
     fld('PO / job #', '<div class="gcji-row">' + inp(pf, p[pf], 'autocomplete="off"', ro) + (s(p[pf]) ? '<button type="button" class="gcji-sm" data-ji-copy="' + esc(p[pf]) + '">Copy</button>' : '') + '</div>') +
+    fld('Their PO # (GC / owner)', inp('customerPO', W._gcTheirPo ? W._gcTheirPo(p).po : s(p.customerPO), 'autocomplete="off" placeholder="Leave blank if they have none"', ro)) + fld('Their job / contract #', inp('customerJobNo', W._gcTheirPo ? W._gcTheirPo(p).job : s(p.customerJobNo), 'autocomplete="off" placeholder="Optional"', ro)) +   /* THEIRPO */
     fld('Job address', '<div class="gcji-row">' + inp('address', p.address || p.jobAddress, 'autocomplete="street-address"', ro) + (s(p.address) ? '<a class="gcji-sm" href="https://maps.apple.com/?q=' + encodeURIComponent(s(p.address)) + '" target="_blank" rel="noopener">🗺 Map</a>' : '') + '</div>') +
     fld('Type', '<select data-f="type"' + (ro ? ' disabled' : '') + '>' + types.map(function(t){ return opt(t, t, t === ty); }).join('') + '</select>') +
     fld('PM', '<select data-f="pm"' + (ro || !all ? ' disabled' : '') + '>' + opt('', 'Unassigned', !s(p.pm)) + users.map(function(u){ return opt(u.name, u.name, low(u.name) === low(p.pm)); }).join('') + (s(p.pm) && !users.some(function(u){ return low(u.name) === low(p.pm); }) ? opt(p.pm, p.pm, true) : '') + '</select>', !all && ed ? '<div class="gcji-hint">The office or an admin changes the PM.</div>' : '') +
@@ -341,6 +342,7 @@ function saveInfo(p, box){
   if (!canEdit(p)) return Promise.resolve({ ok: false, why: 'Only the office, an admin or the job\'s own PM can change the job info.' });
   var patch = {}, at = nowIso(), me = myName(), pf = poField(p);
   var F = { name: 'name', address: 'address', type: 'type', startDate: 'startDate', endDate: 'endDate', notes: 'notes' }; F[pf] = pf;
+  F.customerPO = 'customerPO'; F.customerJobNo = 'customerJobNo';   /* THEIRPO */
   if (seesAll()) F.pm = 'pm';
   Object.keys(F).forEach(function(f){ var v = val(box, f); if (v == null) return; var cur = f === 'startDate' || f === 'endDate' ? s(p[f]).slice(0, 10) : s(p[f]); if (v !== cur) patch[f] = v; });
   if ('name' in patch && !patch.name) return Promise.resolve({ ok: false, why: 'The job needs a name.' });

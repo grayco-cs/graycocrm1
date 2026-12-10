@@ -536,7 +536,7 @@ exports.handler = async function(event){
   }
 
   /* ── admin doors ── */
-  if (qs.settings === '1' || qs.list === '1' || qs.file || qs.act === 'imported') {
+  if (qs.settings === '1' || qs.list === '1' || qs.file || qs.act === 'imported' || qs.resumes || qs.act === 'resume') {   /* patch RESUMES: + the Maybe résumés */
     const who = await staff(event);
     if (!who.ok) return J(event, who.code || 401, { ok: false, error: who.error });
     if (qs.settings === '1' && m === 'GET') { const cfg = await priceSettings(); return J(event, 200, { ok: true, roofPriceRanges: cfg || PRICE_SEED, seeded: !cfg, priced: pricesSet(cfg) }); }
@@ -551,7 +551,14 @@ exports.handler = async function(event){
       if (!r.ok) return J(event, 502, { ok: false, error: 'Could not save (' + r.status + ').' });
       return J(event, 200, { ok: true, roofPriceRanges: clean, priced: pricesSet(clean) });
     }
-    if (qs.list === '1') return J(event, 200, { ok: true, apps: (await listApps()).map(a => Object.assign({}, a, { resume: a.resume ? { name: a.resume.name, type: a.resume.type, size: a.resume.size, stored: !!a.resume.ref, why: a.resume.why || '' } : null })) });
+    /* patch RESUMES: a résumé e-mailed in is already in the CRM's file store — the candidate takes its reference (no download here) */
+    if (qs.list === '1') return J(event, 200, { ok: true, apps: (await listApps()).map(a => Object.assign({}, a, { resume: a.resume ? (a.via === 'email' ? { name: a.resume.name, type: a.resume.type, size: a.resume.size, stored: false, ref: a.resume.ref || '', hash: a.resume.hash || '', why: a.resume.why || '' } : { name: a.resume.name, type: a.resume.type, size: a.resume.size, stored: !!a.resume.ref, why: a.resume.why || '' }) : null })) });
+    if (qs.resumes === 'maybe' && m === 'GET') return J(event, 200, { ok: true, rows: await require('./_lib/resumemail.js').maybeList() });
+    if (qs.act === 'resume' && m === 'POST') {
+      let b = {}; try { b = JSON.parse(event.body || '{}'); } catch (e) {}
+      const r = await require('./_lib/resumemail.js').decide(s(b.id), s(b.do), who.email);
+      return J(event, r.ok ? 200 : 400, r);
+    }
     if (qs.file) {
       const a = (await appsAll()).find(x => x && x.id === s(qs.file));
       if (!a || !a.resume || !a.resume.ref) return J(event, 404, { ok: false, error: 'No résumé.' });

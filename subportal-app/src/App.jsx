@@ -278,6 +278,12 @@ const T = {
     ppT: 'Your papers — optional', ppWhy: 'Upload these now for faster approval — a PDF or a phone photo is fine. With your W-9, general liability and workers’ comp on file, GrayCo can approve you and you can bid right away. No files handy? Tick “I have it — will send later”.',
     ppW9: 'W-9', ppGl: 'General liability certificate (COI)', ppWc: 'Workers’ comp certificate (COI)', ppExp: 'Expiration date', ppExempt: 'Exempt / sole proprietor — upload the TN workers’ comp exemption form instead',
     ppLic: 'Licenses', ppLicState: 'State', ppLicType: 'Type', ppLicNum: 'Number', ppLicAdd: '+ Add another license', ppExpNeed: 'Add the expiration date for: ', ppSaved: 'Your papers were uploaded.',
+    /* patch COIREAD */ ppUpEx: 'Upload exemption', ppUpExHint: 'A state workers’ comp exemption (TN Construction Services Provider, AR / MS) or a sole-proprietor exemption', ppReading: 'Reading {f}…', ppReadOk: 'Read from your file', ppExpires: 'expires', ppChange: 'Change file', ppChosen: 'chosen',
+    ppNoExp: 'We couldn’t find the expiration date on {f} — type it here.', ppNoRead: 'We couldn’t read {f} automatically — type the expiration date here.', ppBig: '{f} is too big to read here — type the expiration date.', ppNoType: 'We can’t read this kind of file automatically — type the expiration date.',
+    ppBlankOk: 'Can’t find it? Leave it blank — GrayCo will check the paper.', ppFixIt: 'Wrong? Fix it here — your file is what GrayCo checks.', ppInsurer: 'Insurance company', ppPolicy: 'Policy number', ppExNum: 'Exemption number', ppState: 'State',
+    ppMoved: '{f} is a workers’ comp exemption, not a general liability certificate — we put it under Workers’ comp. Pick your general liability certificate here, or choose “I have it — will send later”.',
+    ppAsCoi: '{f} is a workers’ comp insurance certificate — we put it under 📎 Upload.', ppAsEx: '{f} is a workers’ comp exemption — we put it under 📎 Upload exemption.',
+    ppAlso: 'Also on {f} — filled in for you', ppUndo: 'Not this — undo', ppExKind: { tn_csp: 'Construction Services Provider exemption', sole_prop: 'sole-proprietor exemption', non_coverage: 'certificate of non-coverage', exempt: 'exemption' },
     signupDocsHint: 'You can upload these now to speed things up, or add them later from My Documents. Note: W-9, General Liability, and Workers Comp are all REQUIRED before you can submit any bids.',
     legalCompanyName: 'Legal Company Name',
     legalCompanyNameHint: 'The exact name that appears on your W-9 and insurance certificates.',
@@ -592,6 +598,12 @@ const T = {
     ppT: 'Sus documentos — opcional', ppWhy: 'Súbalos ahora para una aprobación más rápida. Con el W-9, el seguro de responsabilidad general y el de compensación de trabajadores, GrayCo puede aprobarlo y usted puede licitar de inmediato. También puede agregarlos después en Mis Documentos.',
     ppW9: 'W-9', ppGl: 'Certificado de responsabilidad general (COI)', ppWc: 'Certificado de compensación de trabajadores (COI)', ppExp: 'Fecha de vencimiento', ppExempt: 'Exento / propietario único — suba el formulario de exención de TN',
     ppLic: 'Licencias', ppLicState: 'Estado', ppLicType: 'Tipo', ppLicNum: 'Número', ppLicAdd: '+ Agregar otra licencia', ppExpNeed: 'Agregue la fecha de vencimiento de: ', ppSaved: 'Sus documentos se subieron.',
+    /* patch COIREAD */ ppUpEx: 'Subir exención', ppUpExHint: 'Una exención estatal de compensación al trabajador (TN Construction Services Provider, AR / MS) o de propietario único', ppReading: 'Leyendo {f}…', ppReadOk: 'Leído de su archivo', ppExpires: 'vence', ppChange: 'Cambiar archivo', ppChosen: 'elegido',
+    ppNoExp: 'No encontramos la fecha de vencimiento en {f} — escríbala aquí.', ppNoRead: 'No pudimos leer {f} automáticamente — escriba la fecha de vencimiento aquí.', ppBig: '{f} es muy grande para leerlo aquí — escriba la fecha de vencimiento.', ppNoType: 'No podemos leer este tipo de archivo automáticamente — escriba la fecha de vencimiento.',
+    ppBlankOk: '¿No la encuentra? Déjela en blanco — GrayCo revisará el documento.', ppFixIt: '¿Algo mal? Corríjalo aquí — GrayCo revisa su archivo.', ppInsurer: 'Compañía de seguros', ppPolicy: 'Número de póliza', ppExNum: 'Número de exención', ppState: 'Estado',
+    ppMoved: '{f} es una exención de compensación al trabajador, no un certificado de responsabilidad general — lo pusimos en Compensación al trabajador. Elija aquí su certificado de responsabilidad general, o “Lo tengo — lo envío después”.',
+    ppAsCoi: '{f} es un certificado de seguro de compensación al trabajador — lo pusimos en 📎 Subir.', ppAsEx: '{f} es una exención de compensación al trabajador — la pusimos en 📎 Subir exención.',
+    ppAlso: 'También en {f} — lo llenamos por usted', ppUndo: 'No es esto — deshacer', ppExKind: { tn_csp: 'exención Construction Services Provider', sole_prop: 'exención de propietario único', non_coverage: 'certificado de no cobertura', exempt: 'exención' },
     signupDocsHint: 'Puede subirlos ahora o después desde Mis Documentos. Nota: W-9, Responsabilidad General y Compensación Laboral son REQUERIDOS antes de ofertar.',
     legalCompanyName: 'Razón Social',
     legalCompanyNameHint: 'El nombre exacto que aparece en su W-9 y certificados de seguro.',
@@ -844,15 +856,37 @@ function readPicked(f) {
     const r = new FileReader(); r.onload = () => res({ name: f.name, size: f.size, type: f.type, dataUrl: r.result }); r.onerror = rej; r.readAsDataURL(f);
   });
 }
+/* patch COIREAD: what the reader found for one paper row (k: 'gl' | 'wc') — the policy line, or the exemption */
+function ppMain(read, k, exempt) {
+  if (!read) return null;
+  if (exempt) return read.exempt || null;
+  return (read.policies || []).find(p => p && p.kind === k) || null;
+}
+function ppDocRead(p, k, exempt) {   /* the read kept on the paper + what the sub typed / changed */
+  const r = p[k + 'Read']; if (!r) return undefined;
+  const m = ppMain(r, k, exempt) || {}, typed = [];
+  if ((p[k + 'Exp'] || '') !== (m.expires || '')) typed.push('exp');
+  if (p[k + 'Ins'] != null && p[k + 'Ins'] !== (exempt ? (m.state || '') : (m.insurer || ''))) typed.push(exempt ? 'state' : 'insurer');
+  if (p[k + 'Pol'] != null && p[k + 'Pol'] !== (exempt ? (m.number || '') : (m.policyNumber || ''))) typed.push(exempt ? 'number' : 'policy');
+  return { ...r, typed };
+}
 function signupDocs(p, t) {
-  /* each paper: '' (not answered), 'later' (says they have it — not on file), 'upload' (a file), and for WC 'exempt' */
+  /* each paper: '' (not answered), 'later' (says they have it — not on file), 'upload' (a file), and for WC 'exempt' (sole proprietor) / 'exemptup' (an exemption certificate)
+     patch COIREAD: a COI is never held back for its date — the date read from the paper, or typed, or (not found) blank and marked for GrayCo to check */
   const docs = [], missingExp = [], now = new Date().toISOString(), claimed = { w9: false, gl: false, wc: false, wcExempt: false };
   const mk = (type, file, extra) => ({ id: newId('d'), type, label: '', fileName: file.name, fileSize: file.size, fileType: file.type, dataUrl: file.dataUrl, expirationDate: null, uploadedAt: now, atSignup: true, ...extra });
+  const ins = (k, exempt) => { const o = {}; const r = ppDocRead(p, k, exempt); if (r) o.docRead = r; if (!p[k + 'Exp']) o.expUnknown = true;
+    const iv = p[k + 'Ins'], pv = p[k + 'Pol']; if (!exempt) { if (iv) o.insurer = iv; if (pv) o.policyNumber = pv; } else { if (iv) o.exState = iv; if (pv) o.exNumber = pv; } return o; };
   if (p.w9c === 'later' || (p.w9c === 'upload' && !p.w9)) claimed.w9 = true; else if (p.w9c === 'upload') docs.push(mk('w9', p.w9, { label: 'W-9' }));
-  if (p.glc === 'later' || (p.glc === 'upload' && !p.gl)) claimed.gl = true; else if (p.glc === 'upload') { if (!p.glExp) missingExp.push('GL'); else docs.push(mk('insurance_general', p.gl, { label: 'General liability COI', expirationDate: p.glExp })); }
+  if (p.glc === 'later' || (p.glc === 'upload' && !p.gl)) claimed.gl = true;
+  else if (p.glc === 'upload') docs.push(mk('insurance_general', p.gl, { label: 'General liability COI', expirationDate: p.glExp || null, ...ins('gl', false) }));
   if (p.wcc === 'later' || (p.wcc === 'upload' && !p.wc)) claimed.wc = true;
-  else if (p.wcc === 'upload') { if (!p.wcExp) missingExp.push('WC'); else docs.push(mk('insurance_workers_comp', p.wc, { label: 'Workers\' comp COI', expirationDate: p.wcExp })); }
-  else if (p.wcc === 'exempt') { claimed.wcExempt = true; if (p.wc) docs.push(mk('insurance_workers_comp', p.wc, { label: 'Workers\' comp exemption (sole proprietor)', wcExempt: true })); }
+  else if (p.wcc === 'upload') docs.push(mk('insurance_workers_comp', p.wc, { label: 'Workers\' comp COI', expirationDate: p.wcExp || null, ...ins('wc', false) }));
+  else if (p.wcc === 'exempt' || p.wcc === 'exemptup') {
+    claimed.wcExempt = true;
+    if (p.wc) { const ex = ppMain(p.wcRead, 'wc', true); const o = ins('wc', true); delete o.expUnknown;   /* an exemption may have no end date */
+      docs.push(mk('insurance_workers_comp', p.wc, { label: p.wcc === 'exempt' ? 'Workers\' comp exemption (sole proprietor)' : ['Workers\' comp exemption', (p.wcIns || (ex && ex.state) || '').toUpperCase(), ex && ex.kind === 'tn_csp' ? '(Construction Services Provider)' : ''].filter(Boolean).join(' '), wcExempt: true, expirationDate: p.wcExp || null, ...o })); }
+  }
   (p.lics || []).slice(0, 1).forEach(l => { if (l.file) docs.push(mk('license', l.file, { label: ['License', (l.state || '').toUpperCase(), l.type, l.number].filter(Boolean).join(' '), licState: (l.state || '').toUpperCase().slice(0, 2), licType: l.type, licNumber: l.number, expirationDate: null })); });
   return { docs, missingExp, claimed };
 }
@@ -870,34 +904,121 @@ function cleanNotes(n) { return String(n || '').split('\n').filter(l => !/^\s*(f
 const ALL_RE = /\.(pdf|png|jpe?g|gif|webp|heic|heif|tiff?|bmp|docx?|xlsx?|xlsm|csv|pptx?|txt|rtf|dwg|dxf|dwf|zip|msg|eml|odt|ods|pages)$/i;
 /* patch SUBFLOW: "Addendum 2.pdf" / "ADD-01 …" / "Addendum #3" → its number (0: an addendum, no number); null: not an addendum (the server's addendumNum) */
 function addendumNum(n) { const w = String(n || '').replace(/\.[A-Za-z0-9]{1,5}$/, '').replace(/_+/g, ' '); const m = /\baddend(?:um|a)\b\s*(?:no\.?|number|#)?\s*0*(\d{1,2})\b/i.exec(w) || /(?:^|[^A-Za-z])add\s*[-#.]?\s*0*(\d{1,2})(?:\b|[^0-9])/i.exec(w); if (m) return parseInt(m[1], 10); return /\baddend(?:um|a)\b/i.test(w) ? 0 : null; }
-function SignupPapers({ t, papers, setPapers, w9Only }) {
+/* patch COIREAD: the file as the reader takes it — a PDF as is (4 MB at most here), a photo made smaller first; null + why when it can't go */
+function ppLoadImg(src) { return new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = src; }); }
+async function ppPayload(f) {
+  const isPdf = /pdf/i.test(f.type || '') || /\.pdf$/i.test(f.name || '');
+  const isImg = /^image\//i.test(f.type || '') || /\.(jpe?g|png|webp|gif|heic|heif)$/i.test(f.name || '');
+  if (!isPdf && !isImg) return { skip: 'type' };
+  const b64 = String(f.dataUrl || '').split(',')[1] || '';
+  if (isPdf) return f.size > 4.2e6 ? { skip: 'big' } : { file: b64, mime: 'application/pdf' };
+  if (f.size <= 3.2e6 && /^image\/(jpeg|png|webp|gif)$/i.test(f.type || '')) return { file: b64, mime: f.type };
+  try {
+    const img = await ppLoadImg(f.dataUrl), sc = Math.min(1, 2200 / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+    const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(img.naturalWidth * sc)); c.height = Math.max(1, Math.round(img.naturalHeight * sc));
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    const u = c.toDataURL('image/jpeg', 0.85); if (u.length > 5.6e6) return { skip: 'big' };
+    return { file: u.split(',')[1], mime: 'image/jpeg' };
+  } catch (e) { return { skip: 'type' }; }
+}
+const ppDay = v => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(v || '')); return m ? m[2] + '/' + m[3] + '/' + m[1] : ''; };
+const ppF = (s, f) => String(s || '').split('{f}').join(f || '');
+function SignupPapers({ t, papers, setPapers, w9Only, reads }) {
   const [pickErr, setPickErr] = useState(null);
+  /* patch COIREAD: read a COI / an exemption the moment it is picked (k: the row; want: gl | wc | wcx) */
+  const readDoc = (k, v, want) => {
+    const tok = Math.random().toString(36).slice(2);
+    setPapers(p => ({ ...p, [k + 'Rs']: 'reading', [k + 'Tok']: tok, [k + 'Read']: null, [k + 'Note']: '', [k + 'Ins']: null, [k + 'Pol']: null }));
+    const job = (async () => {
+      let r = null, why = '';
+      try {
+        const pl = await ppPayload(v);
+        if (pl.skip) why = pl.skip;
+        else { const a = await api('signup-doc-read', { file: pl.file, mime: pl.mime, name: v.name, size: v.size, want }, { anonymous: true }); if (a && a.ok && a.read) r = a.read; else why = a && a.big ? 'big' : 'fail'; }
+      } catch (e) { why = 'fail'; }
+      setPapers(p => (p[k + 'Tok'] !== tok ? p : ppApply(p, k, v, r, why, want, t)));
+    })();
+    if (reads && reads.current) { reads.current.add(job); job.finally(() => reads.current.delete(job)); }
+  };
   const pick = async (key, e, i) => {
     const f = e.target.files && e.target.files[0];
+    let v = null;
     try {
-      const v = await readPicked(f);
-      if (i == null) setPapers(p => ({ ...p, [key]: v }));
+      v = await readPicked(f);
+      if (i == null) setPapers(p => ({ ...p, [key]: v, ...(key === 'wc' ? { wcFrom: '' } : {}), ...(key === 'gl' ? { glFrom: '' } : {}) }));
       else setPapers(p => ({ ...p, lics: p.lics.map((l, j) => j === i ? { ...l, file: v } : l) }));
     } catch (err) { setPickErr({ k: key, msg: (f && f.name) + ': ' + err.message }); e.target.value = ''; return; }   /* patch SUBUX: said inline, not a browser pop-up */
     setPickErr(null);
+    if (v && (key === 'gl' || key === 'wc')) readDoc(key, v, key === 'gl' ? 'gl' : (papers.wcc === 'upload' ? 'wc' : 'wcx'));
   };
   const setLic = (k, v) => setPapers(p => ({ ...p, lics: p.lics.map((l, j) => j === 0 ? { ...l, [k]: v } : l) }));
+  const small = { fontSize: 12.5, lineHeight: 1.45 };
   const Row = ({ k, label, exp, exempt }) => {
-    const c = papers[k + 'c'];
-    const opt = (v, txt) => (
-      <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 14, minHeight: 40, cursor: 'pointer' }}>
-        <input type="radio" style={{ width: 20, height: 20 }} name={'pp_' + k} data-pp={k + '_' + v} checked={c === v} onChange={() => setPapers(p => ({ ...p, [k + 'c']: v }))} /> {txt}
+    const c = papers[k + 'c'], file = papers[k], rs = papers[k + 'Rs'], rd = papers[k + 'Read'];
+    const exMode = k === 'wc' && (c === 'exempt' || c === 'exemptup');
+    const m = ppMain(rd, k, exMode);
+    const opt = (v, txt, hint) => (
+      <label title={hint || undefined} style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 14, minHeight: 40, cursor: 'pointer' }}>
+        <input type="radio" style={{ width: 20, height: 20 }} name={'pp_' + k} data-pp={k + '_' + v} checked={c === v} onChange={() => setPapers(p => {
+          const n = { ...p, [k + 'c']: v };
+          if (k === 'wc' && p.wc && p.wcRead && (v === 'upload') !== (p.wcc === 'upload')) n.wcExp = (ppMain(p.wcRead, 'wc', v !== 'upload') || {}).expires || (p.wcExpSrc === 'typed' ? p.wcExp : '');
+          return n;
+        })} /> {txt}
       </label>);
+    const fileBox = (
+      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+        {file ? <>
+          <span data-pp-file={k} style={{ fontSize: 13.5, fontWeight: 600, wordBreak: 'break-all' }}>📎 {file.name} <span style={{ color: styles.green }}>✓ {t.ppChosen}</span></span>
+          <label style={{ fontSize: 13, color: styles.blue, textDecoration: 'underline', cursor: 'pointer', minHeight: 32, display: 'inline-flex', alignItems: 'center' }}>{t.ppChange}
+            <input type="file" accept={ACCEPT_DOCS} data-pp={k} style={{ position: 'absolute', width: 1, height: 1, opacity: 0 }} onChange={e => pick(k, e)} /></label>
+        </> : <input type="file" accept={ACCEPT_DOCS} data-pp={k} onChange={e => pick(k, e)} />}
+      </div>);
+    const readLine = () => {
+      if (!file) return null;
+      if (papers[k + 'From']) {
+        const src = papers[k + 'From'] === 'gl' ? papers.gl : papers.wc;
+        return <div data-pp-also={k} style={{ ...small, color: styles.green, fontWeight: 600 }}>✓ {ppF(t.ppAlso, (src || file).name)}: {k === 'wc' ? 'WC' : 'GL'} {t.ppExpires} {ppDay(papers[k + 'Exp'])}{' '}
+          <button type="button" data-pp-undo={k} onClick={() => setPapers(p => ({ ...p, [k + 'c']: p[k + 'FromPrev'] || '', [k]: null, [k + 'Read']: null, [k + 'Exp']: '', [k + 'From']: '', [k + 'Rs']: '' }))} style={{ border: 0, background: 'none', color: styles.blue, textDecoration: 'underline', cursor: 'pointer', fontSize: 12.5, padding: 0 }}>{t.ppUndo}</button></div>;
+      }
+      if (rs === 'reading') return <div data-pp-read={k} data-pp-state="reading" style={{ ...small, color: styles.text2 }}>⏳ {ppF(t.ppReading, file.name)}</div>;
+      if (m && m.expires && papers[k + 'Exp'] === m.expires) {
+        const what = exMode ? [(m.state || ''), (t.ppExKind || {})[m.kind] || '', m.number ? '#' + m.number : ''].filter(Boolean).join(' ') : (k === 'wc' ? 'WC' : 'GL');
+        return <div data-pp-read={k} data-pp-state="ok" style={{ ...small, color: styles.green, fontWeight: 600 }}>{t.ppReadOk}: {what} {t.ppExpires} {ppDay(m.expires)} ✓</div>;
+      }
+      if (rs === 'done' || rs === 'fail') {
+        const why = papers[k + 'Why'];
+        const msg = why === 'big' ? ppF(t.ppBig, file.name) : why === 'type' ? t.ppNoType : (rd ? ppF(t.ppNoExp, file.name) : ppF(t.ppNoRead, file.name));
+        if (papers[k + 'Exp'] && papers[k + 'ExpSrc'] === 'typed') return null;
+        if (exMode && rd && m && !m.expires && (m.number || m.state)) return <div data-pp-read={k} data-pp-state="ok" style={{ ...small, color: styles.green, fontWeight: 600 }}>{t.ppReadOk}: {[(m.state || ''), (t.ppExKind || {})[m.kind] || '', m.number ? '#' + m.number : ''].filter(Boolean).join(' ')} ✓</div>;
+        return <div data-pp-read={k} data-pp-state="noexp" role="status" style={{ ...small, color: '#92400E', fontWeight: 600 }}>⚠ {msg}</div>;
+      }
+      return null;
+    };
+    const showExp = exp && file && (c === 'upload' || c === 'exemptup' || c === 'exempt');
+    const details = rd && m && !papers[k + 'From'] && (m.insurer || m.policyNumber || m.number || m.state);
     return (
       <div data-pp-row={k} style={{ padding: '8px 0', borderTop: `1px dashed ${styles.border}` }}>
         <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 4 }}>{label}</div>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 16px' }}>
-          {opt('later', t.ppLater)}{opt('upload', '📎 ' + t.ppUpload)}{exempt && opt('exempt', t.ppExemptS)}
+          {opt('later', t.ppLater)}{opt('upload', '📎 ' + t.ppUpload)}{exempt && opt('exemptup', '📎 ' + t.ppUpEx, t.ppUpExHint)}{exempt && opt('exempt', t.ppExemptS)}
         </div>
-        {(c === 'upload' || c === 'exempt') && <div style={{ display: 'grid', gridTemplateColumns: exp && c === 'upload' ? '1fr 160px' : '1fr', gap: 8, marginTop: 6 }}>
-          <input type="file" accept={ACCEPT_DOCS} data-pp={k} onChange={e => pick(k, e)} />
+        {exempt && c === 'exemptup' && <div style={{ ...small, color: styles.text2, marginTop: 2 }}>{t.ppUpExHint}</div>}
+        {papers[k + 'Note'] && <div data-pp-note={k} role="status" style={{ ...small, color: '#92400E', fontWeight: 600, marginTop: 4 }}>{papers[k + 'Note']}</div>}
+        {(c === 'upload' || c === 'exempt' || c === 'exemptup') && <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: 6, marginTop: 6 }}>
+          {fileBox}
           {pickErr && pickErr.k === k && <div data-pp-err={k} role="alert" style={{ color: styles.red, fontSize: 13, fontWeight: 600 }}>{pickErr.msg}</div>}
-          {exp && c === 'upload' && <input style={inputStyle} type="date" title={t.ppExp} aria-label={t.ppExp} data-pp={k + 'e'} value={papers[k + 'Exp']} onChange={e => setPapers(p => ({ ...p, [k + 'Exp']: e.target.value }))} />}
+          {readLine()}
+          {(showExp || (exp && c === 'upload')) && <label style={{ ...small, color: styles.text2, maxWidth: 260 }}>{t.ppExp}
+            <input style={{ ...inputStyle, ...(file && (rs === 'done' || rs === 'fail') && !papers[k + 'Exp'] && !exMode ? { borderColor: '#D97706', boxShadow: '0 0 0 2px #FDE68A' } : {}) }} type="date" title={t.ppExp} aria-label={t.ppExp} data-pp={k + 'e'} value={papers[k + 'Exp']}
+              onChange={e => { const v = e.target.value; setPapers(p => ({ ...p, [k + 'Exp']: v, [k + 'ExpSrc']: 'typed' })); }} /></label>}
+          {file && (rs === 'done' || rs === 'fail') && !papers[k + 'Exp'] && !exMode && <div style={{ ...small, color: styles.text2 }}>{t.ppBlankOk}</div>}
+          {details && <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 8 }}>
+            <label style={{ ...small, color: styles.text2 }}>{exMode ? t.ppState : t.ppInsurer}
+              <input style={inputStyle} data-pp={k + 'ins'} value={papers[k + 'Ins'] != null ? papers[k + 'Ins'] : (exMode ? (m.state || '') : (m.insurer || ''))} onChange={e => { const v = e.target.value; setPapers(p => ({ ...p, [k + 'Ins']: v })); }} /></label>
+            <label style={{ ...small, color: styles.text2 }}>{exMode ? t.ppExNum : t.ppPolicy}
+              <input style={inputStyle} data-pp={k + 'pol'} value={papers[k + 'Pol'] != null ? papers[k + 'Pol'] : (exMode ? (m.number || '') : (m.policyNumber || ''))} onChange={e => { const v = e.target.value; setPapers(p => ({ ...p, [k + 'Pol']: v })); }} /></label>
+          </div>}
+          {details && <div style={{ ...small, color: styles.text2 }}>{t.ppFixIt}</div>}
         </div>}
       </div>
     );
@@ -922,6 +1043,32 @@ function SignupPapers({ t, papers, setPapers, w9Only }) {
       </div>}
     </div>
   );
+}
+/* patch COIREAD: put what was read on the rows — never over a date the sub typed; an exemption picked as GL goes to WC; a GL
+   certificate that also lists workers' comp fills WC too (when WC was not answered or "will send later") */
+function ppApply(p, k, v, r, why, want, T_) {
+  const n = { ...p, [k + 'Rs']: r ? 'done' : 'fail', [k + 'Read']: r, [k + 'Why']: why || '' };
+  const setExp = (key, val) => { if (!(n[key + 'Exp'] && n[key + 'ExpSrc'] === 'typed')) { n[key + 'Exp'] = val || ''; n[key + 'ExpSrc'] = val ? 'read' : ''; } };
+  if (!r) return n;
+  T_ = T_ || {};
+  const pol = kind => (r.policies || []).find(x => x && x.kind === kind) || null;
+  if (k === 'gl' && r.kind === 'wc_exempt') {   /* an exemption picked as the GL certificate */
+    const ex = r.exempt || {};
+    Object.assign(n, { glc: '', gl: null, glRead: null, glRs: '', glExp: '', glExpSrc: '', glNote: ppF(T_.ppMoved, v.name),
+      wcc: 'exemptup', wc: v, wcRead: r, wcRs: 'done', wcWhy: '', wcExp: ex.expires || '', wcExpSrc: ex.expires ? 'read' : '', wcFrom: '', wcIns: null, wcPol: null, wcNote: '' });
+    return n;
+  }
+  if (k === 'wc' && r.kind === 'wc_exempt' && n.wcc === 'upload') { n.wcc = 'exemptup'; n.wcNote = ppF(T_.ppAsEx, v.name); }
+  if (k === 'wc' && r.kind === 'coi' && pol('wc') && n.wcc !== 'upload') { n.wcc = 'upload'; n.wcNote = ppF(T_.ppAsCoi, v.name); }
+  const exMode = k === 'wc' && (n.wcc === 'exempt' || n.wcc === 'exemptup');
+  const m = ppMain(r, k, exMode);
+  setExp(k, m && m.expires);
+  /* the same certificate also lists the other coverage → that row too */
+  const o = k === 'gl' ? 'wc' : 'gl', op = pol(o);
+  if (op && op.expires && (n[o + 'c'] === '' || n[o + 'c'] === 'later') && !n[o]) {
+    Object.assign(n, { [o + 'c']: 'upload', [o]: v, [o + 'Read']: r, [o + 'Rs']: 'done', [o + 'Why']: '', [o + 'Exp']: op.expires, [o + 'ExpSrc']: 'read', [o + 'From']: k, [o + 'FromPrev']: n[o + 'c'], [o + 'Ins']: null, [o + 'Pol']: null, [o + 'Note']: '' });
+  }
+  return n;
 }
 
 /* ============================================================
@@ -2115,6 +2262,7 @@ function AuthScreen({ t, lang, setLang, mode, setMode, onLogin, showToast }) {
   const [spShowErr, setSpShowErr] = useState(false);
   const [duplicateWarning, setDuplicateWarning] = useState(null);  // { matches: [{company, dbaName, reasons}] } or null
   const [papers, setPapers] = useState({ w9c: '', w9: null, glc: '', gl: null, glExp: '', wcc: '', wc: null, wcExp: '', lics: [{ state: '', type: '', number: '', exp: '', file: null }] });   /* patch SIGNUPPAPERS */
+  const ppReads = useRef(new Set());   /* patch COIREAD: the papers being read right now (Request Access waits for them, 25 s at most) */
   const [showPw, setShowPw] = useState(false);
   const [error, setError] = useState('');
   const [verifyNote, setVerifyNote] = useState(null);   /* patch PORTALTAPS: "check your e-mail to confirm" after Request Access */
@@ -2194,8 +2342,12 @@ function AuthScreen({ t, lang, setLang, mode, setMode, onLogin, showToast }) {
        the company description, prices and service area stay on the account it replaces, so they are not asked for here */
     if (!reacct) { setSpShowErr(true); const spE = spSignupErr(spDesc, spRows, spTerms, form.acctType); if (spE) { setError(spE); return; } }   /* patch SUBPRICE */
     if (!reacct && !areaHas(suArea)) { setSpShowErr(true); setError(Ls('Pick where you work (at least one service area, or "Will travel").', 'Escoja dónde trabaja (al menos un área de servicio, o "Viajo").')); return; }   /* patch SUBTRADES: required */
-    const papersDocs = signupDocs(papers, t);   /* patch SIGNUPPAPERS */
-    if (papersDocs.missingExp.length) { setError(t.ppExpNeed + papersDocs.missingExp.join(', ')); return; }
+    /* patch COIREAD: a paper still being read is waited for (25 s at most); a COI never holds the sign-up back for its date — read from the
+       paper, typed next to it, or (not found) left blank for GrayCo to check. "I have it — will send later" never blocks. */
+    let papersNow = papers;
+    if (ppReads.current.size) { setBusy(true); await Promise.race([Promise.all(Array.from(ppReads.current)), new Promise(r => setTimeout(r, 25000))]); setBusy(false);
+      papersNow = await new Promise(res => setPapers(p => { res(p); return p; })); }
+    const papersDocs = signupDocs(papersNow, t);   /* patch SIGNUPPAPERS */
     const profileData = {
       name: form.name, phone: form.phone, company: form.company,
       businessCity: form.businessCity, businessState: form.businessState,
@@ -2451,7 +2603,7 @@ function AuthScreen({ t, lang, setLang, mode, setMode, onLogin, showToast }) {
               </Field>
 
               {/* patch SIGNUPPAPERS: the papers, optional — for faster approval */}
-              <SignupPapers t={t} papers={papers} setPapers={setPapers} w9Only={form.acctType === 'supplier'} />
+              <SignupPapers t={t} papers={papers} setPapers={setPapers} w9Only={form.acctType === 'supplier'} reads={ppReads} />
             </>
           )}
 
