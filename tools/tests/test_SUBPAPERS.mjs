@@ -44,7 +44,7 @@ async function sp(email, body){ const r = await F.sp.handler({ httpMethod: 'POST
   const gl = L.find(d => d.fromCrm && d.type === 'insurance_general'), wc = L.find(d => d.fromCrm && d.type === 'insurance_workers_comp'), w9 = L.find(d => d.fromCrm && d.type === 'w9');
   ok('A1 My Documents reads the CRM sub record: the newer GL (COI good through ' + DAY(300) + ', its file signed to open), WC and W-9 show as "On file with GrayCo"; the old bid-site GL stays listed',
     ld.st === 200 && gl && gl.expirationDate === DAY(300) && /crm-files\/c{64}\.pdf/.test(gl.dataUrl || '') && wc && wc.expirationDate === DAY(250) && w9 && L.some(d => d.id === 'd_old') && L.indexOf(gl) < L.findIndex(d => d.id === 'd_old'), L);
-  const bid = await sp('a@sub.test', { action: 'save', key: 'bids', upsert: [{ id: 'b1', jobId: 'J1', amount: 1000, docs: [] }] });
+  const bid = await sp('a@sub.test', { action: 'save', key: 'bids', upsert: [{ id: 'b1', jobId: 'J1', amount: 1000, scope: 'Per plans', exclusions: 'None' /* patch BIDPDF3: no PDF → required */, docs: [] }] });
   ok('A2 a bid passes the papers check on what the CRM has on file (the bid site alone has only an expired GL)', bid.st === 200 && !!rowData('bids/b1'), bid);
   /* save My Documents back with the CRM items in it (as the page does) + a NEW workers' comp paper */
   const items = L.concat([{ id: 'd_wc2', type: 'insurance_workers_comp', label: 'WC', fileName: 'new-wc.pdf', fileType: 'application/pdf', fileRef: 'u/u_a/new-wc.pdf', expirationDate: DAY(365), uploadedAt: new Date().toISOString() }]);

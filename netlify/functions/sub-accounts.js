@@ -28,10 +28,16 @@
 //   link      { id, crmSubId | '' }      → the CRM sub this account belongs to (profile.crmSubId — the strong link the portal and
 //                                          the Subs sync honor, patch SUBSYNC); '' unlinks
 //   portal-link { id, on: true|false }   → the sub portal link of that CRM sub (or the bid-only sub) on / off
-//   delete    { id, confirm, papers?: 'delete', linkOff?: true } → confirm = the company name (or the e-mail when there is no
+//   delete    { id, confirm, papers?: 'delete' } → confirm = the company name (or the e-mail when there is no
 //                                          company). Deletes the Supabase sign-in + the profile row (+ their My Documents row
-//                                          when asked). The CRM Subs record, its files, and their bids stay.
+//                                          when asked); a copy is archived (acctarch). patch SUBSEC: REMOVED FOR GOOD — out of the bid
+//                                          site AND the GrayCo Portal (every session, link, code and invite ends; _lib/subgone.js);
+//                                          only an admin's ↩ Restore lets them back. The CRM Subs record, its files, and their bids stay.
 //   log       {}                         → the audit list (who did what, when — never a password)
+//   removed-list { all? }                → (patch SUBSEC) the accounts removed for good (_lib/subgone.js): who, when, where, why; the office looks
+//   restore   { removedId, why? }        → (patch SUBSEC) ADMIN only (by role): the profile comes back from its archived copy (same id: papers,
+//                                          bids, company link), a NEW sign-in is made (the old one was deleted) and a "choose a new password"
+//                                          e-mail goes to them; the removal is released (kept, with its history); the GrayCo Portal link is on again
 //   team-set  { id, op: add|remove|restore|approve|deny|invite, memberId?, name?, email?, phone? }   (patch PORTALTEAM — owners AND the
 //                                          office: 👥 the company's team; approve / deny = a free-mail "wants to join <Company>";
 //                                          staff may remove the last active person; nothing is ever deleted)
@@ -73,6 +79,7 @@ function PA(){ return require('./portal-access.js')._acct; }
 function SR(){ return require('./_lib/staff-role.js'); }
 function TEAM(){ return require('./_lib/portalteam.js'); }   /* patch PORTALTEAM */
 function SP_SV(){ return require('./subportal.js')._sv; }   /* SIGNUPVERIFY */
+function GONE(){ return require('./_lib/subgone.js'); }   /* patch SUBSEC */
 
 /* ── who is asking: a CRM sign-in on the GrayCo staff list (the same check as portal-access.js gcStaffAuth) ── */
 async function staffAuth(event){
@@ -359,6 +366,40 @@ async function teamSet(body, who){
   return Object.assign({ ok: true, team: await teamOf(data, prof) }, res);
 }
 function PAcore(){ return require('./portal-access.js')._core; }
+/* ═══ patch SUBSEC: ↩ Restore a removed account (an admin by role) ═══ */
+async function restoreRemoved(body, who){
+  const e = await GONE().getOne(s(body.removedId));
+  if (!e) throw Fail(404, 'That removed account is not on the list.');
+  if (e.active === false) return { ok: true, already: true };
+  const email = low(e.email), now = new Date().toISOString();
+  const live = okEmail(email) ? (await SP().listRows([SP().eq('collection', 'users'), SP().eq('email', email)]))[0] : null;
+  if (live && live.data && s(live.data.id) !== s(e.profileId)) throw Fail(409, 'A new sign-up with ' + email + ' is waiting — approve or deny that one (it is flagged "previously removed").');
+  let prof = live && live.data ? Object.assign({}, live.data) : null;
+  if (!prof) {
+    const arch = (await SP().listRows([SP().eq('collection', 'acctarch')])).map(function(r){ return r.data || {}; }).filter(function(a){ return s(a.profileId) === s(e.profileId); })
+      .sort(function(a, b){ return s(b.archivedAt).localeCompare(s(a.archivedAt)); })[0];
+    if (!arch) throw Fail(409, 'The archived copy of this account is missing — nothing was changed. Ask them to sign up again.');
+    prof = Object.assign({}, arch, { id: s(arch.profileId) });
+    ['profileId', 'archivedAt', 'archivedBy', 'archivedOn', 'archivedWhy', 'archivedLogin', 'oldAuthUserId'].forEach(function(k){ delete prof[k]; });
+  }
+  /* a sign-in: the removed one was deleted → a new one with the same e-mail (a random password nobody sees; they choose theirs by e-mail) */
+  let authId = '';
+  if (okEmail(email)) {
+    const cr = await fetch(sbUrl() + '/auth/v1/admin/users', { method: 'POST', headers: H(), body: JSON.stringify({ email: email, password: crypto.randomBytes(24).toString('base64url') + 'a1', email_confirm: true, user_metadata: { name: s(prof.name).slice(0, 80), portal: 'sub' } }) });
+    if (cr.ok) { const j = await cr.json().catch(function(){ return {}; }); authId = s(j.id || (j.user && j.user.id)); }
+    else { const a = (await authUsers().catch(function(){ return []; })).find(function(x){ return x && x.email === email; }); if (a) { authId = a.id; try { await authPut(a.id, { ban_duration: 'none' }); } catch (x) {} } }
+  }
+  if (!authId) throw Fail(502, 'The sign-in could not be made again — nothing was changed. Try again.');
+  Object.assign(prof, { authUserId: authId, signedOutAt: now, signedOutBy: who.email, restoredAt: now, restoredBy: who.email, signinDisabled: false });
+  delete prof.signinDisabledAt; delete prof.signinDisabledBy;
+  await saveProfile(prof, who);
+  await GONE().release(e.id, who, 'restored', s(body.why));
+  await GONE().unOff(e.profileId);
+  let linkOn = false; try { const data = await PA().crmData(true), pid = portalIdOf(data, prof); if (pid) { await PA().subLinkCreate(pid, s(prof.company || prof.name), who.name || who.email); linkOn = true; } } catch (x) {}
+  let mailed = false; try { mailed = await resetLink(prof); } catch (x) { mailed = false; }
+  await audit(who, 'restore', prof, '↩ restored (was removed ' + s(e.at).slice(0, 10) + ') · new sign-in made · "choose a new password" e-mail ' + (mailed ? 'sent' : 'NOT sent — use 🔑 Reset') + (linkOn ? ' · sub portal link on' : ''));
+  return { ok: true, restored: true, id: s(prof.id), mailed: !!mailed, linkOn: linkOn };
+}
 /* ═══ patch SUBREACCT: "Request a new account" — the pending requests, each with the old account next to it ═══ */
 async function reacctList(who){
   const RA = require('./_lib/subreacct.js'), reqs = await RA.list();
@@ -439,6 +480,8 @@ async function act(action, body, who, event){
   if (action === 'reacct-decide') { needAdmin(who); const RA = require('./_lib/subreacct.js'), out = await RA.decide(who, body);
     if (!out.already) { const v = out.request || {}; await audit(who, out.status === 'approved' ? 'new account approved' : 'new account denied', { id: v.oldId, company: v.request && v.request.company }, out.status === 'approved' ? 'old sign-in archived (kept), new sign-in made with the same e-mail; account record, papers and bids kept · "Your new account is ready" ' + (out.mailed ? 'e-mailed' : 'NOT e-mailed (they see it on the bid site)') : 'request not approved'); }
     return out; }
+  if (action === 'removed-list') return { ok: true, removed: await GONE().list({ all: body.all === true }), canRestore: GONE().canRestore(who) };   /* patch SUBSEC: owners and the office look */
+  if (action === 'restore') { needAdmin(who); if (!GONE().canRestore(who)) throw Fail(403, 'Only an admin restores a removed account.'); return restoreRemoved(body, who); }   /* patch SUBSEC */
   if (action === 'verify-resend') {   /* SIGNUPVERIFY: owners and the office re-send the confirm link (it goes only to the sign-up's own e-mail) */
     const prof = await profileOf(body.id);
     if (!SP_SV().svUnconfirmed(prof)) return { ok: true, already: true };
@@ -534,6 +577,11 @@ async function act(action, body, who, event){
     const want = norm(prof.company) || low(prof.email);
     if (!want || norm(body.confirm) !== want) throw Fail(400, 'Type the company name exactly (' + (s(prof.company) || low(prof.email)) + ') to confirm.');
     const data = await PA().crmData(true);
+    /* patch SUBSEC (owner 12/10: "if I take someone out of the portal they are out for good"): out of BOTH sites at once — every portal link /
+       session / code / invite of the ids it ran under, the GrayCo Portal's sign-in-off list, the removed list checked on every request
+       (was: the sub-portal link only when ticked, and the sign-in-off switch was turned back OFF here). FIRST: a failure here deletes nothing. */
+    const cut = await GONE().cut(prof, who, { ids: idsOf(data, prof), why: 'account deleted in 🔐 Sub portal accounts', on: '🔐 Sub portal accounts' });
+    const linkOff = !!(cut && cut.done && cut.done.links);
     if (s(prof.authUserId)) {
       const r = await fetch(sbUrl() + '/auth/v1/admin/users/' + encodeURIComponent(s(prof.authUserId)), { method: 'DELETE', headers: H() });
       if (!r.ok && r.status !== 404) throw Fail(502, 'The sign-in could not be deleted (' + r.status + '). Nothing was removed.');
@@ -543,13 +591,9 @@ async function act(action, body, who, event){
     const keys = ['users/' + s(prof.id)].concat(body.papers === 'delete' ? ['subdocs/' + s(prof.id)] : []);
     const d = await fetch(sbUrl() + '/rest/v1/sp_rows?key=in.(' + keys.map(function(k){ return '"' + k.replace(/"/g, '') + '"'; }).join(',') + ')', { method: 'DELETE', headers: H({ Prefer: 'return=minimal' }) });
     if (!d.ok) throw Fail(502, 'The sign-in was deleted but the profile could not be (' + d.status + '). Try Delete again.');
-    let linkOff = false;
-    if (body.linkOff === true) { const pid = portalIdOf(data, prof); if (pid) { try { await PA().subLinkRevoke(pid); linkOff = true; } catch (e) {} } }
-    else { const sbp = okEmail(low(prof.email)) ? PA().bidSubId(prof.email) : ''; if (sbp && !PA().subById(data, sbp) && !PA().crmSubOf(data, prof)) { try { await PA().subLinkRevoke(sbp); linkOff = true; } catch (e) {} } }   /* a bid-only sub's portal has nothing left behind it */
-    try { await setOff(prof, data, false, who); } catch (e) {}
     await reacctCloseFor(who, prof, { status: 'closed', why: 'the old account was deleted', where: '🔐 Sub portal accounts', by: s(who.name) || low(who.email), at: new Date().toISOString(), gone: true });   /* patch APPRDONE */
-    await audit(who, 'delete', prof, 'account deleted (sign-in + profile' + (body.papers === 'delete' ? ' + My Documents' : '') + ')' + (linkOff ? ' · sub portal link off' : '') + ' · CRM sub record kept');
-    return { ok: true, deleted: true, ended: ended, linkOff: linkOff };
+    await audit(who, 'delete', prof, 'removed for good (sign-in + profile' + (body.papers === 'delete' ? ' + My Documents' : '') + '; copy archived) · signed out of the bid site and GrayCo Portal' + (linkOff ? ' · sub portal link off' : '') + ' · CRM sub record kept');
+    return { ok: true, deleted: true, removed: true, ended: ended, linkOff: linkOff, line: GONE().REMOVED_LINE, removedId: cut && cut.entry && cut.entry.id };
   }
   throw Fail(400, 'Unknown action.');
 }
@@ -576,7 +620,7 @@ exports.handler = async function(event){
     }
     if (!who.admin && !who.office) return reply(403, { ok: false, error: 'Only an owner (Owner 1 or Owner 2) — or the office, to look — opens sub portal accounts.' });
     const out = await act(action, body, who, event);
-    if (['list', 'log', 'crm-subs', 'get', 'crm-feed', 'doc-link', 'reacct-list'].indexOf(action) < 0) { try { await PS().mark('account'); } catch (e) {} }   /* patch PORTALSUBS: the CRM's Subs list catches the change */
+    if (['list', 'log', 'crm-subs', 'get', 'crm-feed', 'doc-link', 'reacct-list', 'removed-list'].indexOf(action) < 0) { try { await PS().mark('account'); } catch (e) {} }   /* patch PORTALSUBS: the CRM's Subs list catches the change */
     return reply(200, out);
   } catch (e) {
     if (e && e.status) return reply(e.status, { ok: false, error: e.message });
@@ -584,4 +628,4 @@ exports.handler = async function(event){
     return reply(500, { ok: false, error: 'Something went wrong. Try again.' });
   }
 };
-exports._t = { crmFeed: crmFeed, docLink: docLink, genPassword: genPassword, checkPassword: checkPassword, statusOf: statusOf, papersOut: papersOut, FILTERS: FILTERS };
+exports._t = { restoreRemoved: restoreRemoved, crmFeed: crmFeed, docLink: docLink, genPassword: genPassword, checkPassword: checkPassword, statusOf: statusOf, papersOut: papersOut, FILTERS: FILTERS };

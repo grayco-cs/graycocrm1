@@ -34,7 +34,7 @@ const NOTE = 'Auto-approved after 24 h (no answer)';
 const DEFAULTS = { on: true, start: '2027-02-01', hours: 24, exclude: { price: true, ads: true, payments: true, security: true, legal: true } };
 const OPEN_H = 8, CLOSE_H = 18, REMIND_MS = 4 * 3600e3, REMIND_OPEN_H = 7;
 const EXCL_LABEL = { price: '💲 price change', ads: 'paid ads / spends money', payments: 'payment or refund', security: 'security', legal: 'legal',
-  hold: '⏸ on hold', review: 'thank-you / review request — a person always approves it', late: 'a lead reply is never sent a day late', january: 'a January card — a person approves or dismisses it', adminOnly: 'owner money / permission decision', noSend: 'a PM asked not to send it', choice: 'someone must pick what to share', failed: 'the automatic send failed' };
+  hold: '⏸ on hold', review: 'thank-you / review request — a person always approves it', late: 'a lead reply is never sent a day late', january: 'a January card — a person approves or dismisses it', adminOnly: 'owner money / permission decision', noSend: 'a PM asked not to send it', choice: 'someone must pick what to share', estimator: 'a bid with no PDF — the estimator decides', failed: 'the automatic send failed' };
 
 function s(v){ return v == null ? '' : String(v).trim(); }
 function low(v){ return s(v).toLowerCase(); }
@@ -112,6 +112,7 @@ function excluded(x, cfg){
   try { if (require('./office-kinds.js').isAdminOnly(x)) return 'adminOnly'; } catch (e) {}
   if (x && x.noSendAsk) return 'noSend';
   if (k === 'sub_contact') return 'choice';
+  if (k === 'bid_review') return 'estimator';   /* patch BIDPDF2: a bid with no PDF waits for the estimator — never by itself */
   if (x && x.autoFailed) return 'failed';
   return '';
 }
