@@ -52,6 +52,10 @@ const PAUSE_MS = 1500, TIMEOUT_MS = 10000, MAX_PAGE = 3 * 1024 * 1024, CONCURREN
                 listed so the CRM can show how to sign up.                         */
 /* West Tennessee counties / towns within about 100 miles of Memphis (STREAM lists the whole state) */
 const TN_WEST = /\b(Shelby|Fayette|Tipton|Lauderdale|Haywood|Hardeman|Madison|Crockett|Dyer|Gibson|Chester|Henderson|McNairy|Obion|Weakley|Hardin|Memphis|Millington|Bartlett|Germantown|Collierville|Covington|Somerville|Union City|Dyersburg)\b/;
+/* PLANSCAN3 (owner 12/9: "anything within 150 miles of Memphis, Little Rock and Nashville"): the State's STREAM list is kept for West
+   AND Middle Tennessee — the counties / cities within ~150 miles of Nashville join the West TN list (state work in East TN still stays out) */
+const TN_MIDDLE = /\b(Davidson|Nashville|Williamson|Rutherford|Sumner|Wilson|Montgomery|Maury|Robertson|Dickson|Cheatham|Bedford|Coffee|Franklin|Warren|Putnam|Lawrence|Giles|Marshall|Lincoln|Hickman|Humphreys|Houston|Stewart|Benton|Carroll|Perry|Wayne|Lewis|Decatur|Moore|Cannon|DeKalb|Smith|Macon|Trousdale|Clay|Jackson|Overton|White|Van Buren|Grundy|Murfreesboro|Clarksville|Columbia|Cookeville|Tullahoma|Lebanon|Gallatin|Hendersonville|Brentwood|Smyrna|Shelbyville|Manchester|McMinnville|Pulaski|Fayetteville|Lewisburg|Springfield|Dover|Camden|Huntingdon|Waverly|Centerville|Lawrenceburg|Hohenwald|Linden|Waynesboro|Sewanee|Winchester)\b/;
+const TN_NEAR = new RegExp(TN_WEST.source + '|' + TN_MIDDLE.source);
 const SOURCES = [
   /*BARGEROOM*/ { id: 'barge-planroom', name: 'Barge Design Solutions — public plan room', label: 'Barge Design (public owner)', owner: '', city: '', state: '', type: 'government',
     auto: true, kind: 'rka', companyIs: 'owner', radius: true, url: 'https://bidding.bargedesign.com/projects/public', noAi: true },
@@ -84,7 +88,7 @@ const SOURCES = [
   { id: 'desoto-county', name: 'DeSoto County MS — bid postings', label: 'DeSoto County', owner: 'DeSoto County Board of Supervisors', city: 'Hernando', state: 'MS',
     auto: true, kind: 'rss', url: 'https://www.desotocountyms.gov/RSSFeed.aspx?ModID=76&CID=All-bids.xml', html: 'https://www.desotocountyms.gov/Bids.aspx' },
   { id: 'tn-stream', name: 'State of Tennessee — STREAM construction bid list (West TN projects)', label: 'State of TN (STREAM)', owner: 'State of Tennessee (STREAM)', city: '', state: 'TN',
-    auto: true, kind: 'stream', near: TN_WEST, url: 'https://www.tn.gov/generalservices/stream/stream/contractors/construction-bid-list.html' },
+    auto: true, kind: 'stream', near: TN_NEAR, url: 'https://www.tn.gov/generalservices/stream/stream/contractors/construction-bid-list.html' },
   { id: 'tn-cpo', name: 'State of Tennessee — Central Procurement Office invitations to bid', label: 'State of TN (CPO)', owner: 'State of Tennessee (Central Procurement Office)', city: '', state: 'TN',
     auto: true, kind: 'links', url: 'https://www.tn.gov/generalservices/procurement/central-procurement-office--cpo-/supplier-information/invitations-to-bid--itb-.html' },
   { id: 'arkansas-osp', name: 'State of Arkansas — current solicitations', label: 'State of AR', owner: 'State of Arkansas (Office of State Procurement)', city: '', state: 'AR',
@@ -123,6 +127,37 @@ const SOURCES = [
   { id: 'mata', name: 'MATA (Memphis Area Transit Authority) — current solicitations', label: 'MATA', owner: 'Memphis Area Transit Authority', city: 'Memphis', state: 'TN', auto: true, kind: 'links', noComments: true, url: 'https://www.matatransit.com/doing-business/' },
   { id: 'astate', name: 'Arkansas State University — bids, RFPs and results', label: 'Arkansas State University', owner: 'Arkansas State University', city: 'Jonesboro', state: 'AR', auto: true, kind: 'links',
     url: 'https://kb.astate.edu/books/current-bids-legal-notice-bid-results/page/bids-rfp-and-results' },
+  /*PLANSCAN3*/ /* owner 12/9: "Are we scanning Fayette and Tipton county's bid boards too" + the big ones in the Nashville / Little Rock
+     radii. Each page below was read from the build container on 2026-12-09 (robots.txt first — all allow Bids.aspx — then the page;
+     the CivicPlus "Bid Postings" reader found its bids; no sign-in, no terms against automated reading). */
+  { id: 'williamson-county-tn', name: 'Williamson County TN — bid postings', label: 'Williamson County TN', owner: 'Williamson County, TN', city: 'Franklin', state: 'TN', auto: true, kind: 'civic', url: 'https://www.williamsoncounty-tn.gov/Bids.aspx' },
+  { id: 'gallatin', name: 'City of Gallatin — bid postings', label: 'City of Gallatin', owner: 'City of Gallatin', city: 'Gallatin', state: 'TN', auto: true, kind: 'civic', url: 'https://www.gallatintn.gov/Bids.aspx' },
+  { id: 'mt-juliet', name: 'City of Mt. Juliet — bid postings', label: 'City of Mt. Juliet', owner: 'City of Mt. Juliet', city: 'Mt. Juliet', state: 'TN', auto: true, kind: 'civic', url: 'https://www.mtjuliet-tn.gov/Bids.aspx' },
+  { id: 'cookeville', name: 'City of Cookeville — bid postings', label: 'City of Cookeville', owner: 'City of Cookeville', city: 'Cookeville', state: 'TN', auto: true, kind: 'civic', url: 'https://www.cookeville-tn.gov/Bids.aspx' },
+  { id: 'cabot', name: 'City of Cabot AR — bid postings', label: 'City of Cabot', owner: 'City of Cabot', city: 'Cabot', state: 'AR', auto: true, kind: 'civic', url: 'https://www.cabotar.gov/Bids.aspx' },
+  /*PLANSCAN2 (owner 12/10: "MS and Arkansas closer to Memphis"): CivicPlus bid pages, robots.txt allows, read daily (no open bids on 12/10) */
+  { id: 'west-memphis', name: 'City of West Memphis AR — bid postings', label: 'City of West Memphis', owner: 'City of West Memphis', city: 'West Memphis', state: 'AR', auto: true, kind: 'civic', url: 'https://www.westmemphisar.gov/Bids.aspx' },
+  { id: 'marion-ar', name: 'City of Marion AR — bid postings', label: 'City of Marion', owner: 'City of Marion', city: 'Marion', state: 'AR', auto: true, kind: 'civic', url: 'https://www.marionar.gov/Bids.aspx' },
+  { id: 'paragould', name: 'City of Paragould AR — bid postings', label: 'City of Paragould', owner: 'City of Paragould', city: 'Paragould', state: 'AR', auto: true, kind: 'civic', url: 'https://www.paragouldcityar.gov/Bids.aspx' },
+  { id: 'loc-horn-lake', name: 'City of Horn Lake MS — bids', label: 'City of Horn Lake', auto: false, local: true, url: 'https://www.hornlake.org/bids/',
+    how: 'hornlake.org/bids is a vendor portal whose list our reader cannot parse yet (12/10). Sign up as a vendor there for e-mailed bid notices.' },
+  { id: 'loc-ms-ar-near-memphis', name: 'Hernando, Tupelo, Oxford, Batesville, Blytheville, Wynne, Holly Springs, Forrest City, Osceola, Earle, Helena-West Helena; Tunica, Tate, Panola, Marshall, Lafayette, Crittenden, St. Francis, Craighead, Mississippi counties — bids', label: 'MS / AR towns near Memphis', auto: false, local: true, url: '',
+    how: 'No public bid list found on these official sites on 12/10 (no Bids page; Hernando answers 403 to robots; Craighead County\'s certificate does not verify; several counties have no website we could find). Their bids reach us through the e-mailed invitations and the newspapers\' legal notices.' },
+  /*PLANSCAN3*/ /* not read (checked 12/9) — e-mail alerts / a person instead */
+  { id: 'little-rock-bonfire', name: 'City of Little Rock — Bonfire bid portal', label: 'City of Little Rock', auto: false, url: 'https://littlerock.bonfirehub.com/portal/?tab=openOpportunities',
+    how: 'Little Rock posts its bids on Bonfire (littlerock.bonfirehub.com), whose robots.txt says "Disallow: /", so it is not read here. littlerock.bonfirehub.com → Register (free vendor account) with leads@grayco-cs.com and the construction / roofing commodity codes; Bonfire e-mails each new opportunity to leads@ (bids@ / leads@ mail already becomes a lead).' },
+  { id: 'pulaski-county-ar', name: 'Pulaski County AR — purchasing (Ion Wave)', label: 'Pulaski County AR', auto: false, url: 'https://www.pulaskicounty.net/purchasing/',
+    how: 'Pulaski County takes bids on Arkansas Ion Wave (arkansas.ionwave.net, a sign-in; robots refuse readers), so it is not read here. arkansas.ionwave.net → Supplier Registration (free) with leads@grayco-cs.com and the construction codes; the county\'s "Bidding Specifications" page lists the documents.' },
+  { id: 'nashville-metro', name: 'Metro Nashville — procurement solicitations (iSupplier)', label: 'Metro Nashville', auto: false, url: 'https://www.nashville.gov/departments/finance/procurement',
+    how: 'Metro Nashville\'s solicitations are in its supplier portal (a sign-in), so they are not read here. nashville.gov/departments/finance/procurement → Supplier Registration (free) with leads@grayco-cs.com and the construction / roofing commodity codes; Metro e-mails new solicitations to registered suppliers.' },
+  { id: 'loc-covington', name: 'City of Covington TN — bids (legal notices)', label: 'City of Covington', auto: false, local: true, url: 'https://www.covingtontn.gov/',
+    how: 'covingtontn.gov (robots allow it) has no bid list on 12/9 — no Bids page, no bid links; city bids are advertised in The Leader (Covington). Call City Hall (Purchasing) to be put on the bidders list with leads@grayco-cs.com.' },
+  { id: 'loc-atoka', name: 'Town of Atoka — bids', label: 'Town of Atoka', auto: false, local: true, how: 'townofatoka.com answered with an expired security certificate on 12/9, so it is not read here. Ask Town Hall to add leads@grayco-cs.com to its bidders list; bids are also advertised in The Leader.' },
+  { id: 'loc-somerville', name: 'Town of Somerville — bids', label: 'Town of Somerville', auto: false, local: true, how: 'somervilletn.org answers robots with a "Just a moment…" browser check, so it is not read here. Fayette County\'s public notices page (read above) carries most Somerville / county bid notices.' },
+  { id: 'loc-oakland', name: 'Town of Oakland TN — bids', label: 'Town of Oakland', auto: false, local: true, url: 'https://www.oaklandtn.gov/',
+    how: 'oaklandtn.gov has no bid list (no Bids page, no bid links on 12/9). Ask Town Hall to add leads@grayco-cs.com to its bidders list; Fayette County\'s public notices page (read above) carries many Oakland notices.' },
+  { id: 'bid-hosts', name: 'Bid hosts — Bonfire, BidNet Direct, DemandStar, OpenGov Procurement, Periscope (BidSync), Bid Express', label: 'Bid hosts', auto: false,
+    how: 'These hosts keep their bid lists behind a vendor sign-in (or ask robots not to read them), so they are not read here. Each has a free vendor registration that e-mails new bids from the agencies you follow: register each with leads@grayco-cs.com, the construction / roofing / renovation codes and the TN / AR / MS agencies. The e-mails become leads through bids@ / leads@ like any other invitation (duplicates merge).' },
   /* e-mail alerts only */
   { id: 'mlgw', name: 'MLGW — Bid Notification System / iSupplier', label: 'MLGW', auto: false, url: 'https://www.mlgw.com/purchasingcontracting',
     how: 'MLGW\'s bid list is behind a sign-in (public.mlgw.org/bidtracker is a log-in page), so it is not read here. mlgw.com/purchasingcontracting → Current Bid Solicitations → MLGW Bid Notification Service (https://public.mlgw.org/bidtracker/) → New Users: create an account with leads@grayco-cs.com; to bid, also register on the MLGW iSupplier Portal (New Suppliers) linked on that page.' },

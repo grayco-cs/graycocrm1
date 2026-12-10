@@ -88,6 +88,8 @@ function fontsOf(objs, resDict, memo){
       const tu = f && ref((/\/ToUnicode\s+(\d+\s+\d+\s+R)/.exec(f) || [])[1]);
       if (tu != null && objs[tu] && objs[tu].stream) memo[num] = cmap(latin(objs[tu].stream));
       else if (f && /Identity-H/.test(f)) memo[num] = { map: {}, bytes: 2 };
+      /* a simple font (not Type0) always shows one byte a letter, whatever its CMap's code space says */
+      if (memo[num] && f && !/\/Subtype\s*\/Type0/.test(f) && memo[num].bytes !== 1) { const m1 = {}; Object.keys(memo[num].map).forEach(h => { const k = h.slice(-2); if (m1[k] == null || h.length <= 2) m1[k] = memo[num].map[h]; }); memo[num] = { map: m1, bytes: 1 }; }
     }
     fonts[name] = memo[num]; return m;
   });

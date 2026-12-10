@@ -47,7 +47,8 @@ const TARGETS = {
   owners: 'Owner 1 + Owner 2',
   crm: 'In the CRM only (no e-mail / push)',
   digest: 'Owners — one 7 AM digest',
-  keep: 'Emergency routing (unchanged)'
+  keep: 'Emergency routing (unchanged)',
+  estimators: 'Estimators (else the admins) — in the CRM only'   /* patch PLANSCAN */
 };
 /* the table: id, label, group, def (default target), opts (the targets an Owner may pick), pref (the person's own 🔔 e-mail switch,
    notifyprefs.js filterMail — '' = none), fixed (shown, not changeable) */
@@ -73,6 +74,8 @@ const KINDS = [
   { id: 'report_marketing', group: 'Reports', label: 'Marketing reports', def: 'owner1', opts: REPORT_OPTS, area: 'Marketing' },
   { id: 'emergency', group: 'Owners', label: 'Emergencies (water / fire / mold leads, urgent customer issues)', def: 'keep', opts: ['keep'], fixed: true, pref: 'emerg', area: 'Leads' },
   { id: 'approval_owner', group: 'Owners', label: 'Approvals waiting on an Owner', def: 'digest', opts: ['digest', 'crm'], pref: 'approvals', area: 'Approvals' },
+  /* patch PLANSCAN: the weekly 🏛 planning-commission scan — ONE notice per run, in the CRM only (🔔 For you), never e-mail / text */
+  { id: 'planning_scan', group: 'Leads', label: 'Weekly planning-commission scan: new projects (🔔 in the CRM only)', def: 'estimators', opts: ['estimators', 'office', 'crm'], area: 'Leads', crmOnly: true },
   { id: 'big_money', group: 'Owners', label: 'Big money: sub / supplier invoice, change order or payment at or above the amount below', def: 'owners', opts: ['owners', 'owner1', 'owner2', 'office', 'crm'], area: 'Billing' }
 ];
 const BY_ID = {}; KINDS.forEach(k => { BY_ID[k.id] = k; });
@@ -119,10 +122,12 @@ function route(kind, ctx){
   else if (target === 'owner1' || target === 'owner2') { const e = target === 'owner1' ? o1 : o2; if (e) list = [e]; else { list = officeOf(ctx); via = 'office'; why = (target === 'owner1' ? 'Owner 1' : 'Owner 2') + ' is not set — the office'; } }
   else if (target === 'owners') { list = [o1, o2].filter(Boolean); if (!list.length) { list = officeOf(ctx); via = 'office'; why = 'Owner 1 / Owner 2 are not set — the office'; } }
   else if (target === 'keep') list = arr(ctx.keep).map(low).filter(okEmail);
+  else if (target === 'estimators') { list = arr(ctx.estimators).map(low).filter(okEmail); if (!list.length) { list = arr(ctx.admins).map(low).filter(okEmail); via = 'admins'; why = 'no estimator — the admins'; } }   /* patch PLANSCAN */
   else list = [];   /* crm / digest: nobody now */
   const to = target === 'keep' ? collapse(list, ctx, { readers: {} }, dropped) : collapse(list, ctx, set, dropped);   /* emergencies: as today */
   /* a push goes to the person's own devices (a mailbox read on someone's phone is not their push): everyone routed, once each */
   const push = collapse(list, ctx, { readers: {} }, []);
+  if (k && k.crmOnly) return { kind: s(kind), target, via, label: via === 'admins' ? 'Admins — in the CRM only' : (TARGETS[via] || via), to: [], push: [], crm: to, why, dropped, bigMoney: set.bigMoney };   /* patch PLANSCAN: never e-mail / push — who sees it in 🔔 For you */
   return { kind: s(kind), target, via, label: TARGETS[via] || via, to, push, why, dropped, bigMoney: set.bigMoney };
 }
 /* one copy per mailbox: aliases / +tags / in. copies collapse; the reader of a mailbox on the same alert is dropped (decision 5) */
