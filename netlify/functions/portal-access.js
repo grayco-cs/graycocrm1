@@ -2103,6 +2103,8 @@ async function pBidJobs(sub){
   const reqs = {};   /* patch PLANREQ: their own 📩 requests only */
   if (ids.length) { try { (await HUB().listRows([HUB().eq('collection', 'planreqs'), HUB().eq('user_id', s(c.profile.id))])).forEach(function(r){ reqs[s(r.job_id)] = HUB().subReqView(r.data); }); } catch (e) {} }
   const views = {}; ids.forEach(function(id){ views[id] = HUB().subJobView(sc.jobs[id].data || {}, trades, planRaw[id]);   /* patch BIDFORM: + the plan list's 🔒 marks */ if (arr(views[id].tradeScopes).some(function(x){ return arr(x.files).length; })) signQ.push(views[id].tradeScopes); if (arr(views[id].addenda).length) signQ.push(views[id].addenda); });   /* patch SUBFLOW: + the published addenda's files */
+  try { const gv = await HUB().phoneGateJobs(ids.map(function(id){ return views[id]; }), {}); ids.forEach(function(id, i){ views[id] = gv[i]; }); } catch (e) {   /* patch CONTACTPHONE2: never an admin / owner / executive's phone to a sub */
+    ids.forEach(function(id){ const c = views[id] && views[id].contacts; if (c && typeof c === 'object') { views[id] = Object.assign({}, views[id], { contacts: Object.assign({}, c, { pmPhone: '', estPhone: '' }) }); } }); }   /* the rule cannot be checked → no saved phone at all */
   if (signQ.length) { try { await HUB().signAll(signQ); } catch (e) {} }   /* patch PLANREQ-C: their trades' scope files, as 8-hour links */
   let bst = { notes: [], intents: {} }; try { bst = await require('./_lib/bidintent.js').stateOf(c.profile.id, ids, low(c.profile.email)); } catch (e) {}   /* patch BIDREMIND2 */
   const jobs = ids.map(function(id){
