@@ -1,0 +1,264 @@
+<script id="gc-patch-planscan">
+/* __GC_PATCH_PLANSCAN__ (tools/patch_PLANSCAN.py) — 🏛 PLANNING PIPELINE (owner 12/9: "Can we scan city planning commissions every week for
+   what jobs are being planned and going through the steps. I want to do anything within 150 miles of Memphis, Little Rock and Nashville.")
+   A view on Leads (the "🏛 Planning pipeline" button next to 🏗 Permitted jobs): the projects the weekly server scan
+   (netlify/functions/plan-scan.js) found in the planning commission / zoning / design review / council agendas and minutes — each card
+   with its step history (rezoning → site plan → plat …), the agenda links, the applicant / engineer when the agenda names them;
+   filters: metro (Memphis / Little Rock / Nashville), state, type, step, size, search. "➕ Make a lead" makes a normal CRM lead (source
+   "Planning commission – <City>"); "Not for us" archives it (kept, never purged; "↩ Bring back"). 🗺 Coverage: every city and county in
+   the radius — covered by which agenda platform, last scanned, errors; admins / the office add a jurisdiction's agenda address there.
+   Who: admins, the office and estimators (by role, never a name). No alerts from here; no browser timer (it loads when opened).
+   window._gcPlanScan = { mount, canSee, load, state, makeLead, archive, leadOf, coverage } */
+(function(W){
+'use strict';
+var D = W.document;
+if (W._gcPlanScan) return;
+var FN = '/.netlify/functions/plan-scan';
+var ST = W.__GC_NATIVE_SETTIMEOUT__ || W.__GC_RAW_SETTIMEOUT__ || W.setTimeout;
+function s(v){ return v == null ? '' : String(v).trim(); }
+function low(v){ return s(v).toLowerCase(); }
+function arr(v){ return Array.isArray(v) ? v : []; }
+function obj(v){ return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; }
+function esc(v){ return s(v).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function lsGet(k){ try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }
+function lsSet(k, v){ try { localStorage.setItem(k, v); } catch (e) {} }
+function admin(){ try { return !!(W.__GC_AUTH__ && W.__GC_AUTH__.isAdmin && W.__GC_AUTH__.isAdmin()); } catch (e) { return false; } }
+function meU(){ try { return (typeof W._gcMeUser === 'function' ? W._gcMeUser() : null) || {}; } catch (e) { return {}; } }
+function me(){ var u = meU(); try { return s(u.name) || s(W.__GC_AUTH__ && W.__GC_AUTH__.email()) || lsGet('grayco_user'); } catch (e) { return s(u.name); } }
+function role(){ try { return s(W._gcRP && W._gcRP.role && W._gcRP.role()); } catch (e) { return ''; } }
+/* who sees it: admins, the office, estimators (never the Marketing Manager alone) */
+function canSee(){
+  if (admin()) return true;
+  try { if (W._gcIsOfficeFull && W._gcIsOfficeFull()) return true; } catch (e) {}
+  var u = meU(), txt = [role(), u.role, u.profile, u.title, u.position].map(s).join(' ');
+  return /\boffice\b|estimat/i.test(txt);
+}
+function hash(t){ var h = 5381; t = s(t); for (var i = 0; i < t.length; i++) h = ((h << 5) + h + t.charCodeAt(i)) >>> 0; return h.toString(36); }
+function day(d){ d = s(d).slice(0, 10); if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return ''; var p = d.split('-'); return +p[1] + '/' + +p[2] + '/' + p[0].slice(2); }
+function when(iso){ var t = Date.parse(iso); if (!isFinite(t)) return ''; try { return new Date(t).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); } catch (e) { return s(iso).slice(0, 16); } }
+var METRO = { memphis: 'Memphis', littlerock: 'Little Rock', nashville: 'Nashville' };
+var TYPE = { commercial: ['Commercial', '#b45309'], multifamily: ['Multifamily', '#7c3aed'], industrial: ['Industrial', '#475569'], institutional: ['Institutional', '#0f766e'], subdivision: ['Subdivision', '#15803d'], renovation: ['Renovation', '#be123c'] };
+var SIZES = [['', 'Any size'], ['sf10', '10,000+ sq ft'], ['sf50', '50,000+ sq ft'], ['u20', '20+ units'], ['u100', '100+ units'], ['ac5', '5+ acres'], ['ac20', '20+ acres'], ['any', 'Size stated']];
+function sizeLine(z){ z = obj(z); return [z.sqft ? Math.round(z.sqft).toLocaleString('en-US') + ' sq ft' : '', z.units ? z.units + ' units' : '', z.lots ? z.lots + ' lots' : '', z.acres ? z.acres + ' acres' : '', z.stories ? z.stories + ' stories' : ''].filter(Boolean).join(' · '); }
+function sizeOk(z, f){ z = obj(z); if (!f) return true; if (f === 'any') return !!sizeLine(z); var n = +f.replace(/\D/g, ''); if (/^sf/.test(f)) return +z.sqft >= n * 1000; if (/^u/.test(f)) return +z.units >= n || +z.lots >= n; if (/^ac/.test(f)) return +z.acres >= n; return true; }
+var toastEl = null, toastN = 0;
+function toast(msg, bad){
+  if (!toastEl) { toastEl = D.createElement('div'); toastEl.id = 'gc-ps-toast'; toastEl.setAttribute('data-gc-keep', '1'); toastEl.setAttribute('role', 'status'); D.body.appendChild(toastEl); }
+  toastEl.textContent = msg; toastEl.className = bad ? 'bad' : ''; toastEl.style.display = 'block';
+  var my = ++toastN; ST.call(W, function(){ if (my === toastN && toastEl) toastEl.style.display = 'none'; }, 4200);
+}
+function call(body){
+  return W.fetch(FN, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), cache: 'no-store' })
+    .then(function(r){ return r.json().catch(function(){ return { ok: false, error: 'The planning scan answered ' + r.status + '.' }; }); }, function(){ return { ok: false, error: 'Could not reach the planning scan.' }; });
+}
+
+/* ── state ── */
+var S = { items: [], status: {}, canEdit: false, at: 0, loading: false, err: '', el: null, busy: {}, open: {}, cov: null, covOpen: false, covF: { q: '', show: 'all' }, covEdit: '', lim: 60,
+  f: { metro: '', st: '', type: '', step: '', size: '', show: 'new', q: '' } };
+try { var fv = JSON.parse(lsGet('gc_ps_f') || 'null'); if (fv && typeof fv === 'object') Object.keys(S.f).forEach(function(k){ if (typeof fv[k] === 'string') S.f[k] = fv[k]; }); } catch (e) {}
+function saveF(){ lsSet('gc_ps_f', JSON.stringify(S.f)); }
+function load(){
+  if (S.loading) return Promise.resolve(S);
+  S.loading = true;
+  return call({ action: 'list' }).then(function(r){
+    S.loading = false; S.at = Date.now();
+    if (!r || !r.ok) { S.err = s(r && r.error) || 'Could not load the planning pipeline.'; draw(); return S; }
+    S.err = ''; S.items = arr(r.items); S.status = r.status || {}; S.canEdit = !!r.canEdit; S.aiReady = !!r.aiReady;
+    draw(); return S;
+  });
+}
+function loadCov(){ return call({ action: 'coverage' }).then(function(r){ if (!r || !r.ok) { toast(s(r && r.error) || 'Could not load the coverage.', true); return; } S.cov = r; draw(); }); }
+
+/* ── CSS (no navy: slate, gold, green) ── */
+function css(){
+  if (D.getElementById('gc-ps-css')) return;
+  var st = D.createElement('style'); st.id = 'gc-ps-css';
+  st.textContent = '#gc-ps{color:#0f172a;font:13px/1.45 Inter,Arial,sans-serif;padding:4px 2px 30px}#gc-ps .hd{display:flex;align-items:center;gap:8px;flex-wrap:wrap}#gc-ps .hd h2{margin:0;font-size:20px}#gc-ps .sp{flex:1}#gc-ps .mut,#gc-ps-cov .mut{color:#64748b;font-size:12px}'
+    + '#gc-ps button.ps{border:1px solid #cbd5e1;background:#fff;color:#0f172a;border-radius:8px;padding:6px 11px;font:600 12.5px Inter,Arial,sans-serif;cursor:pointer;white-space:nowrap}#gc-ps button.ps.p{background:#15803d;border-color:#15803d;color:#fff}#gc-ps button.ps.g{background:#fef3c7;border-color:#d4a017;color:#713f12}#gc-ps button.ps:disabled{opacity:.55;cursor:default}'
+    + '#gc-ps .stat{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}#gc-ps .chip{border:1px solid #e2e8f0;border-radius:999px;padding:3px 10px;background:#f8fafc;font-size:12px}#gc-ps .chip b{font-weight:800}'
+    + '#gc-ps .flt{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:6px 0 10px}#gc-ps .flt select,#gc-ps .flt input,#gc-ps-cov select,#gc-ps-cov input{border:1px solid #cbd5e1;border-radius:8px;padding:6px 8px;font:12.5px Inter,Arial,sans-serif;background:#fff;max-width:220px}'
+    + '#gc-ps .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:10px}#gc-ps .card{border:1px solid #e2e8f0;border-radius:12px;background:#fff;padding:12px 13px;display:flex;flex-direction:column;gap:6px;min-width:0}'
+    + '#gc-ps .card.lead{border-color:#86efac;background:#f0fdf4}#gc-ps .card.arch{opacity:.65}#gc-ps .card h3{margin:0;font-size:15px;line-height:1.3;overflow-wrap:anywhere}#gc-ps .row{display:flex;gap:6px;flex-wrap:wrap;align-items:center}'
+    + '#gc-ps .ty{display:inline-block;border-radius:999px;padding:1px 8px;color:#fff;font:700 11px Inter,Arial,sans-serif}#gc-ps .pl{color:#334155;font-size:12.5px}#gc-ps .sz{font-weight:700;color:#0f172a}#gc-ps .who{font-size:12px;color:#334155}'
+    + '#gc-ps .now{display:inline-block;background:#fef3c7;color:#713f12;border-radius:8px;padding:2px 8px;font-weight:700;font-size:12px}#gc-ps .nx{display:inline-block;background:#dcfce7;color:#14532d;border-radius:8px;padding:2px 8px;font-weight:700;font-size:12px}'
+    + '#gc-ps ol.tl{list-style:none;margin:2px 0 0;padding:0 0 0 12px;border-left:2px solid #e2e8f0}#gc-ps ol.tl li{position:relative;margin:0 0 5px;padding-left:8px;font-size:12px}#gc-ps ol.tl li:before{content:"";position:absolute;left:-18px;top:5px;width:9px;height:9px;border-radius:50%;background:#cbd5e1}'
+    + '#gc-ps ol.tl li.ok:before{background:#16a34a}#gc-ps ol.tl li.no:before{background:#dc2626}#gc-ps ol.tl li.wait:before{background:#d4a017}#gc-ps .desc{font-size:12px;color:#475569;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}#gc-ps .desc.open{-webkit-line-clamp:unset;display:block}'
+    + '#gc-ps a,#gc-ps-cov a{color:#1d4ed8;text-decoration:none}#gc-ps .acts{display:flex;gap:6px;flex-wrap:wrap;margin-top:2px}#gc-ps .err{background:#fef2f2;color:#7f1d1d;border-radius:8px;padding:8px;margin:8px 0}#gc-ps .empty{padding:24px;text-align:center;color:#64748b;border:1px dashed #cbd5e1;border-radius:12px}'
+    + '#gc-ps-cov{border:1px solid #e2e8f0;background:#f8fafc;border-radius:12px;padding:10px 12px;margin:8px 0 12px}#gc-ps-cov h4{margin:0 0 6px;font-size:14px}#gc-ps-cov .tw{overflow:auto;max-height:420px;border:1px solid #e2e8f0;border-radius:8px;background:#fff}'
+    + '#gc-ps-cov table{border-collapse:collapse;width:100%;min-width:760px}#gc-ps-cov th{position:sticky;top:0;background:#f1f5f9;text-align:left;font-size:11.5px;color:#475569;padding:6px;white-space:nowrap}#gc-ps-cov td{padding:6px;border-top:1px solid #f1f5f9;font-size:12px;vertical-align:top}#gc-ps-cov tr.no td{color:#64748b}#gc-ps-cov .bad{color:#b91c1c}'
+    + '#gc-ps-cov .ed{display:flex;gap:6px;flex-wrap:wrap;align-items:center;background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:6px;margin-top:4px}#gc-ps-cov .ed input{min-width:260px}'
+    + '#gc-ps-toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);z-index:100300;background:#14532d;color:#fff;padding:9px 14px;border-radius:10px;font:600 13px Inter,Arial,sans-serif;display:none;max-width:90vw}#gc-ps-toast.bad{background:#7f1d1d}'
+    + '@media (max-width:640px){#gc-ps .grid{grid-template-columns:1fr}#gc-ps .flt select,#gc-ps .flt input{max-width:none;flex:1 1 40%}#gc-ps-cov .ed input{min-width:0;flex:1 1 100%}}';
+  (D.head || D.documentElement).appendChild(st);
+}
+
+/* ── the list ── */
+function shown(){
+  var f = S.f, q = low(f.q);
+  return S.items.filter(function(x){
+    if (f.show === 'new' && x.state !== 'new') return false;
+    if (f.show === 'lead' && x.state !== 'lead') return false;
+    if (f.show === 'archived' && x.state !== 'archived') return false;
+    if (f.show === 'open' && x.state === 'archived') return false;
+    if (f.metro && x.metro !== f.metro) return false;
+    if (f.st && x.st !== f.st) return false;
+    if (f.type && (x.type || 'other') !== f.type) return false;
+    if (f.step && !arr(x.steps).some(function(t){ return t.step === f.step; })) return false;
+    if (!sizeOk(x.size, f.size)) return false;
+    if (q && [x.name, x.address, x.placeName, x.applicant, x.owner, x.developer, x.engineer, x.architect, x.desc, arr(x.caseNos).join(' ')].join(' ').toLowerCase().indexOf(q) < 0) return false;
+    return true;
+  }).sort(function(a, b){ return s(b.updatedAt).localeCompare(s(a.updatedAt)); });
+}
+function opts(list, cur, any){ return '<option value="">' + esc(any) + '</option>' + list.map(function(o){ return '<option value="' + esc(o[0]) + '"' + (o[0] === cur ? ' selected' : '') + '>' + esc(o[1]) + '</option>'; }).join(''); }
+function stCls(t){ return /approved|recommended|passed|granted|3rd reading/i.test(t) ? 'ok' : /denied|withdrawn/i.test(t) ? 'no' : /deferred|on agenda|reading|hearing/i.test(t) ? 'wait' : ''; }
+function card(x){
+  var ty = TYPE[x.type], steps = arr(x.steps), last = steps[steps.length - 1] || {}, z = sizeLine(x.size), busy = !!S.busy[x.key];
+  var who = [['Applicant', x.applicant], ['Developer', x.developer], ['Owner', x.owner], ['Engineer', x.engineer], ['Architect', x.architect]].filter(function(w){ return s(w[1]); });
+  var today = new Date().toISOString().slice(0, 10);
+  return '<div class="card' + (x.state === 'lead' ? ' lead' : x.state === 'archived' ? ' arch' : '') + '" data-ps-k="' + esc(x.key) + '">'
+    + '<div class="row">' + (ty ? '<span class="ty" style="background:' + ty[1] + '">' + esc(ty[0]) + '</span>' : '') + (z ? '<span class="sz">' + esc(z) + '</span>' : '') + '</div>'
+    + '<h3>' + esc(x.name || x.address || 'Project') + '</h3>'
+    + '<div class="pl">📍 ' + esc([x.address, x.placeName + ', ' + x.st].filter(Boolean).join(' · ')) + ' <span class="mut">· ' + esc(METRO[x.metro] || '') + (x.mi != null ? ' area, ' + x.mi + ' mi' : '') + '</span></div>'
+    + (arr(x.caseNos).length ? '<div class="mut">Case ' + esc(arr(x.caseNos).slice(0, 4).join(' · ')) + '</div>' : '')
+    + (who.length ? '<div class="who">' + who.map(function(w){ return esc(w[0]) + ': <b>' + esc(w[1]) + '</b>'; }).join(' · ') + '</div>' : '')
+    + '<div class="row"><span class="now">' + esc((last.step || 'Review') + ' – ' + (last.status || '')) + (last.date ? ' ' + esc(day(last.date)) : '') + '</span>'
+    + (x.nextHearing && x.nextHearing >= today ? '<span class="nx">Next: ' + esc(day(x.nextHearing)) + '</span>' : '') + '</div>'
+    + '<ol class="tl" aria-label="Steps">' + steps.slice().reverse().slice(0, S.open[x.key] ? 30 : 4).map(function(t){ return '<li class="' + stCls(t.status) + '"><b>' + esc(t.step) + '</b> – ' + esc(t.status) + ' <span class="mut">' + esc(day(t.date)) + ' · ' + esc(t.body) + '</span>' + (t.url ? ' <a href="' + esc(t.url) + '" target="_blank" rel="noopener">agenda ↗</a>' : '') + '</li>'; }).join('') + '</ol>'
+    + (steps.length > 4 ? '<a href="#" data-ps-a="more" data-k="' + esc(x.key) + '">' + (S.open[x.key] ? 'Fewer steps' : 'All ' + steps.length + ' steps') + '</a>' : '')
+    + (x.desc ? '<div class="desc' + (S.open[x.key] ? ' open' : '') + '">' + esc(x.desc) + '</div>' : '')
+    + '<div class="acts">' + (x.state === 'lead' ? '<span class="nx">✓ Lead made</span>' : x.state === 'archived' ? '<button type="button" class="ps" data-ps-a="back" data-k="' + esc(x.key) + '"' + (busy ? ' disabled' : '') + '>↩ Bring back</button>'
+      : '<button type="button" class="ps p" data-ps-a="lead" data-k="' + esc(x.key) + '"' + (busy ? ' disabled' : '') + '>➕ Make a lead</button><button type="button" class="ps" data-ps-a="arch" data-k="' + esc(x.key) + '"' + (busy ? ' disabled' : '') + '>Not for us</button>')
+    + '<a class="mut" style="margin-left:auto" href="https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent([x.address, x.placeName, x.st].filter(Boolean).join(', ')) + '" target="_blank" rel="noopener">🗺 Map</a></div></div>';
+}
+function covHtml(){
+  var c = S.cov; if (!c) return '<div id="gc-ps-cov"><span class="mut">Loading the coverage…</span></div>';
+  var t = c.totals || {}, f = S.covF, q = low(f.q);
+  var rows = arr(c.rows).filter(function(r){ if (f.show === 'covered' && !r.covered) return false; if (f.show === 'uncovered' && r.covered) return false; if (f.show === 'errors' && !r.error) return false; if (q && (low(r.name) + ' ' + low(r.st) + ' ' + low(r.platform)).indexOf(q) < 0) return false; return true; });
+  var plats = Object.keys(obj(t.byPlatform)).map(function(k){ return esc((c.platforms || {})[k] || k) + ' ' + t.byPlatform[k]; }).join(' · ');
+  return '<div id="gc-ps-cov"><h4>🗺 Coverage — every city and county within 150 miles of Memphis, Little Rock or Nashville</h4>'
+    + '<div class="mut"><b>' + (t.inRadius || 0) + '</b> in the radius (' + (t.cities || 0) + ' cities / towns, ' + (t.counties || 0) + ' counties) · <b>' + (t.covered || 0) + '</b> covered' + (plats ? ' (' + plats + ')' : '') + ' · <b>' + (t.uncovered || 0) + '</b> not covered yet · ' + (t.scanned || 0) + ' scanned · ' + (t.errors || 0) + ' with an error</div>'
+    + '<div class="row" style="margin:6px 0"><select data-ps-cf="show" aria-label="Show">' + [['all', 'All'], ['covered', 'Covered'], ['uncovered', 'Not covered'], ['errors', 'With an error']].map(function(o){ return '<option value="' + o[0] + '"' + (f.show === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select>'
+    + '<input type="search" data-ps-cf="q" placeholder="City / county…" value="' + esc(f.q) + '" aria-label="Find a jurisdiction"><span class="mut">' + rows.length + ' shown · biggest first</span></div>'
+    + '<div class="tw"><table><thead><tr><th>Jurisdiction</th><th>Pop.</th><th>Metro</th><th>Agenda source</th><th>Last scanned</th><th>Read / projects</th><th>Note</th></tr></thead><tbody>'
+    + rows.slice(0, 400).map(function(r){
+        return '<tr class="' + (r.covered ? '' : 'no') + '" data-ps-cid="' + esc(r.id) + '"><td><b>' + esc(r.name) + '</b>, ' + esc(r.st) + (r.kind === 'county' ? ' <span class="mut">county</span>' : '') + '</td><td>' + (+r.pop || 0).toLocaleString('en-US') + '</td><td>' + esc(METRO[r.metro] || r.metro) + ' · ' + r.mi + ' mi</td>'
+          + '<td>' + (r.platform ? (r.url ? '<a href="' + esc(r.url) + '" target="_blank" rel="noopener">' + esc((c.platforms || {})[r.platform] || r.platform) + '</a>' : esc(r.platform)) + (r.manual ? ' <span class="mut">(added in the CRM)</span>' : '') : '<span class="mut">—</span>')
+          + (S.canEdit ? ' <a href="#" data-ps-a="cedit" data-id="' + esc(r.id) + '">' + (r.platform ? 'change' : '＋ Add a source') + '</a>' : '') + (S.covEdit === r.id ? edHtml(r) : '') + '</td>'
+          + '<td>' + (r.at ? esc(when(r.at)) : '<span class="mut">not yet</span>') + '</td><td>' + (r.at ? r.read + ' / ' + r.projects : '') + '</td><td class="' + (r.error ? 'bad' : 'mut') + '">' + esc(r.error || r.why) + '</td></tr>';
+      }).join('') + '</tbody></table></div></div>';
+}
+function edHtml(r){
+  var P = (S.cov && S.cov.platforms) || {};
+  return '<div class="ed" data-ps-ed="' + esc(r.id) + '"><select data-ps-e="platform" aria-label="Platform">' + Object.keys(P).map(function(k){ return '<option value="' + esc(k) + '"' + (k === (r.platform || 'agendacenter') ? ' selected' : '') + '>' + esc(P[k]) + '</option>'; }).join('') + '</select>'
+    + '<input type="url" data-ps-e="url" placeholder="https://… the agendas page" value="' + esc(r.url) + '" aria-label="Agenda address"><button type="button" class="ps p" data-ps-a="csave" data-id="' + esc(r.id) + '">Save</button>'
+    + (r.manual ? '<button type="button" class="ps" data-ps-a="creset" data-id="' + esc(r.id) + '">Use the built-in</button>' : '') + '<button type="button" class="ps" data-ps-a="cclose">Close</button></div>';
+}
+function draw(){
+  var el = S.el; if (!el || !el.isConnected) return;
+  css();
+  var all = S.items, st = S.status || {}, f = S.f, list = shown();
+  var states = {}; all.forEach(function(x){ if (x.st) states[x.st] = 1; });
+  var stepsAll = {}; all.forEach(function(x){ arr(x.steps).forEach(function(t){ stepsAll[t.step] = 1; }); });
+  var n = { new: 0, lead: 0, archived: 0 }; all.forEach(function(x){ n[x.state] = (n[x.state] || 0) + 1; });
+  var last = arr(st.runs)[arr(st.runs).length - 1];
+  var ae = D.activeElement, refocus = ae && el.contains(ae) && ae.getAttribute ? (ae.getAttribute('data-ps-f') || ae.getAttribute('data-ps-cf')) : '', caret = ae && ae.type === 'search' ? ae.selectionStart : null;
+  var h = '<div class="hd"><h2>🏛 Planning pipeline</h2><span class="mut">Projects moving through planning, zoning and council within 150 miles of Memphis, Little Rock and Nashville · read every Sunday · nobody is contacted</span><span class="sp"></span>'
+    + '<button type="button" class="ps g" data-ps-a="cov" aria-expanded="' + S.covOpen + '">🗺 Coverage</button>' + (S.canEdit ? '<button type="button" class="ps" data-ps-a="run"' + (st.running ? ' disabled' : '') + '>' + (st.running ? 'Scanning…' : '↻ Scan now') + '</button>' : '') + '</div>'
+    + '<div class="stat"><span class="chip">This week: <b>' + (+st.weekAdded || 0) + '</b> new · <b>' + (+st.weekUpdated || 0) + '</b> moved a step</span><span class="chip">Last scan: <b>' + (st.lastRun ? esc(when(st.lastRun)) : 'not yet') + '</b>' + (last ? ' · ' + last.places + ' places, ' + last.docs + ' agendas read' : '') + (st.left ? ' · ' + st.left + ' left this week' : '') + '</span>'
+    + '<span class="chip">' + n.new + ' new · ' + n.lead + ' made leads · ' + n.archived + ' not for us</span>' + (S.aiReady === false ? '<span class="chip">Plain reader (no AI key on the server)</span>' : '') + '</div>'
+    + (S.covOpen ? covHtml() : '')
+    + '<div class="flt" role="group" aria-label="Filters">'
+    + '<select data-ps-f="show" aria-label="Show">' + [['new', 'New'], ['open', 'New + made leads'], ['lead', 'Made leads'], ['archived', 'Not for us'], ['all', 'Everything']].map(function(o){ return '<option value="' + o[0] + '"' + (f.show === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select>'
+    + '<select data-ps-f="metro" aria-label="Metro">' + opts([['memphis', 'Memphis'], ['littlerock', 'Little Rock'], ['nashville', 'Nashville']], f.metro, 'Every metro') + '</select>'
+    + '<select data-ps-f="st" aria-label="State">' + opts(Object.keys(states).sort().map(function(k){ return [k, k]; }), f.st, 'Every state') + '</select>'
+    + '<select data-ps-f="type" aria-label="Type">' + opts(Object.keys(TYPE).map(function(k){ return [k, TYPE[k][0]]; }).concat([['other', 'Other']]), f.type, 'Every type') + '</select>'
+    + '<select data-ps-f="step" aria-label="Step">' + opts(Object.keys(stepsAll).sort().map(function(k){ return [k, k]; }), f.step, 'Any step') + '</select>'
+    + '<select data-ps-f="size" aria-label="Size">' + SIZES.map(function(o){ return '<option value="' + o[0] + '"' + (f.size === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select>'
+    + '<input type="search" data-ps-f="q" placeholder="Search name, address, applicant, case #…" value="' + esc(f.q) + '" aria-label="Search"><span class="mut">' + list.length + ' shown</span></div>'
+    + (S.err ? '<div class="err">' + esc(S.err) + '</div>' : '')
+    + (list.length ? '<div class="grid">' + list.slice(0, S.lim).map(card).join('') + '</div>' + (list.length > S.lim ? '<div style="text-align:center;margin:10px"><button type="button" class="ps" data-ps-a="lim">Show more (' + (list.length - S.lim) + ')</button></div>' : '')
+      : '<div class="empty">' + (S.loading ? 'Loading…' : all.length ? 'Nothing matches these filters.' : 'No projects yet — the first scan runs Sunday early morning.') + '</div>');
+  el.innerHTML = '<div id="gc-ps">' + h + '</div>';
+  S.paints = (S.paints || 0) + 1;
+  if (refocus) { var x = el.querySelector('[data-ps-f="' + refocus + '"],[data-ps-cf="' + refocus + '"]'); if (x) { try { x.focus(); if (caret != null) x.setSelectionRange(caret, caret); } catch (e) {} } }
+}
+function find(k){ for (var i = 0; i < S.items.length; i++) if (S.items[i].key === k) return S.items[i]; return null; }
+function setState(k, state, leadId){
+  S.busy[k] = true; draw();
+  return call({ action: 'set-state', key: k, state: state, leadId: leadId || '' }).then(function(r){
+    delete S.busy[k];
+    if (!r || !r.ok) { toast(s(r && r.error) || 'Could not save that.', true); draw(); return null; }
+    var x = find(k); if (x) Object.assign(x, r.item || { state: state }); draw(); return r.item;
+  });
+}
+/* the CRM lead made from a project (the normal Leads fields) */
+function leadOf(x){
+  var at = new Date().toISOString(), ty = TYPE[x.type] ? TYPE[x.type][0] : 'Commercial';
+  var steps = arr(x.steps).map(function(t){ return '· ' + t.step + ' – ' + t.status + (t.date ? ' ' + day(t.date) : '') + (t.body ? ' (' + t.body + ')' : '') + (t.url ? ' ' + t.url : ''); });
+  var note = ['🏛 From the planning pipeline (' + s(x.placeName) + ', ' + s(x.st) + ').', x.address ? 'Address: ' + x.address : '', arr(x.caseNos).length ? 'Case: ' + arr(x.caseNos).join(', ') : '', sizeLine(x.size) ? 'Size: ' + sizeLine(x.size) : '',
+    x.applicant ? 'Applicant: ' + x.applicant : '', x.developer ? 'Developer: ' + x.developer : '', x.owner ? 'Owner: ' + x.owner : '', x.engineer ? 'Engineer: ' + x.engineer : '', x.architect ? 'Architect: ' + x.architect : '',
+    x.nextHearing ? 'Next hearing: ' + day(x.nextHearing) : '', 'Steps:', steps.join('\n'), x.desc ? 'From the agenda: ' + x.desc : ''].filter(Boolean).join('\n');
+  var l = { id: 'LPLN_' + hash(x.key), name: s(x.name) || s(x.address) || 'Planning project', company: s(x.developer) || s(x.applicant) || s(x.owner) || s(x.name), contact: '', phone: '', email: '',
+    address: s(x.address).replace(/\s*\(unnumbered\)$/, ''), city: /county$/i.test(s(x.placeName)) ? '' : s(x.placeName), county: s(x.county), state: s(x.st), zip: '',
+    projectType: ty === 'Renovation' ? 'Commercial' : ty, type: ty === 'Subdivision' ? 'Commercial' : (ty === 'Renovation' ? 'Commercial' : ty === 'Multifamily' || ty === 'Industrial' || ty === 'Institutional' ? 'Commercial' : ty), sector: x.type === 'industrial' ? 'Industrial' : 'Commercial',
+    estValue: 0, priority: 'Medium', source: 'Planning commission – ' + s(x.placeName), stage: 'new', status: 'new', leadKind: 'Planning', trades: [],
+    created: at.slice(0, 10), createdAt: at, updatedAt: at, addedBy: me(), note: note, planKey: x.key, planCaseNos: arr(x.caseNos).slice(0, 6), planNextHearing: s(x.nextHearing), planLinks: arr(x.links).slice(0, 6) };
+  if (x.lat && x.lon) { l.lat = +x.lat; l.lng = +x.lon; }
+  return l;
+}
+function leadsNow(){ var l = null; try { if (typeof W._setLeads === 'function') W._setLeads(function(prev){ if (Array.isArray(prev)) l = prev; return prev; }); } catch (e) {} return l || arr(W._crm && W._crm.leads); }
+function makeLead(k){
+  var x = find(k); if (!x || S.busy[k]) return Promise.resolve(null);
+  var l = leadOf(x), have = leadsNow().concat(arr(W._crm && W._crm.leads)).filter(function(y){ return y && (y.id === l.id || (y.planKey && y.planKey === x.key)); })[0];
+  if (have) { toast('Already a lead: ' + s(have.name || have.company) + '.'); return setState(k, 'lead', have.id); }
+  if (typeof W._setLeads !== 'function') { toast('The Leads list is not ready yet — try again in a moment.', true); return Promise.resolve(null); }
+  try { W.__GC_MANUAL_SAVE__ = true; if (W._gcManualNow) W._gcManualNow('planning lead'); } catch (e) {}
+  S.busy[k] = true; draw();
+  var kit = W._gcLeadsHubKit, pushed = null;
+  var mut = function(prev){ prev = arr(prev); if (prev.some(function(y){ return y && y.id === l.id; })) return null; pushed = prev.concat([l]); return pushed; };
+  var p = kit && kit.setLeads ? kit.setLeads(mut) : new Promise(function(res){ try { W._setLeads(function(prev){ var n = mut((prev || []).slice()); if (!n) { res(false); return prev; } res(true); try { if (W.idbSet) W.idbSet('leads', n); if (W._supaUpsert) W._supaUpsert('leads', n); } catch (e) {} return n; }); } catch (e) { res(false); } });
+  return Promise.resolve(p).then(function(){
+    delete S.busy[k];
+    try { if (Array.isArray(pushed) && typeof W._supaUpsertNow === 'function') ST.call(W, function(){ try { W._supaUpsertNow('leads', pushed); } catch (e) {} }, 300); } catch (e) {}
+    try { if (W._crm && Array.isArray(W._crm.leads) && !W._crm.leads.some(function(y){ return y && y.id === l.id; })) W._crm.leads = W._crm.leads.concat([l]); } catch (e) {}
+    ST.call(W, function(){ try { W.__GC_MANUAL_SAVE__ = false; } catch (e) {} }, 1500);
+    toast('➕ Lead made: ' + l.name + '.');
+    return setState(k, 'lead', l.id).then(function(){ return l; });
+  }, function(e){ delete S.busy[k]; draw(); toast('Could not add the lead: ' + s(e && e.message), true); return null; });
+}
+function archive(k){ return setState(k, 'archived').then(function(it){ if (it) toast('Moved to "Not for us" (kept — "Not for us" shows it).'); return it; }); }
+
+/* ── events (one listener on the box) ── */
+function wire(el){
+  if (el.__gcPs) return; el.__gcPs = true;
+  el.addEventListener('click', function(e){
+    var b = e.target && e.target.closest ? e.target.closest('[data-ps-a]') : null; if (!b || !el.contains(b)) return;
+    var a = b.getAttribute('data-ps-a'), k = b.getAttribute('data-k'); e.preventDefault();
+    if (a === 'lead') makeLead(k);
+    else if (a === 'arch') archive(k);
+    else if (a === 'back') setState(k, 'new');
+    else if (a === 'more') { S.open[k] = !S.open[k]; draw(); }
+    else if (a === 'lim') { S.lim += 60; draw(); }
+    else if (a === 'cov') { S.covOpen = !S.covOpen; draw(); if (S.covOpen && !S.cov) loadCov(); }
+    else if (a === 'cedit') { S.covEdit = S.covEdit === b.getAttribute('data-id') ? '' : b.getAttribute('data-id'); draw(); }
+    else if (a === 'cclose') { S.covEdit = ''; draw(); }
+    else if (a === 'csave' || a === 'creset') {
+      var id = b.getAttribute('data-id'), box = el.querySelector('[data-ps-ed="' + id + '"]'), body = { action: 'source-set', id: id };
+      if (a === 'csave') { body.platform = box.querySelector('[data-ps-e="platform"]').value; body.url = box.querySelector('[data-ps-e="url"]').value; }
+      b.disabled = true;
+      call(body).then(function(r){ if (!r || !r.ok) { b.disabled = false; toast(s(r && r.error) || 'Could not save the source.', true); return; } toast(a === 'csave' ? '✓ Source saved — it is read on the next scan.' : '✓ Back to the built-in source.'); S.covEdit = ''; loadCov(); });
+    }
+    else if (a === 'run') { b.disabled = true; call({ action: 'run' }).then(function(r){ if (!r || !r.ok) { b.disabled = false; toast(s(r && r.error) || 'Could not start the scan.', true); return; } S.status.running = true; toast('↻ Scan started — new projects show here in a few minutes.'); draw(); }); }
+  });
+  el.addEventListener('change', function(e){ var t = e.target; if (!t || !t.getAttribute) return; var f = t.getAttribute('data-ps-f'), cf = t.getAttribute('data-ps-cf'); if (f && f !== 'q') { S.f[f] = t.value; S.lim = 60; saveF(); draw(); } if (cf && cf !== 'q') { S.covF[cf] = t.value; draw(); } });
+  el.addEventListener('input', function(e){ var t = e.target; if (!t || !t.getAttribute) return; var f = t.getAttribute('data-ps-f'), cf = t.getAttribute('data-ps-cf'); if (f === 'q') { S.f.q = t.value; saveF(); draw(); } if (cf === 'q') { S.covF.q = t.value; draw(); } });
+}
+function mount(el){
+  if (!el) return; S.el = el; wire(el); css();
+  if (!S.at || Date.now() - S.at > 5 * 60e3) { draw(); load(); } else draw();
+}
+W._gcPlanScan = { mount: mount, canSee: canSee, load: load, makeLead: makeLead, archive: archive, leadOf: leadOf, coverage: function(){ S.covOpen = true; draw(); return loadCov(); }, draw: draw,
+  state: function(){ return { items: S.items.length, shown: shown().length, f: Object.assign({}, S.f), err: S.err, paints: S.paints || 0, covOpen: S.covOpen, cov: S.cov && S.cov.totals, mounted: !!(S.el && S.el.isConnected) }; } };
+try { console.log('[GC] patch PLANSCAN: 🏛 Planning pipeline on Leads — _gcPlanScan.state()'); } catch (e) {}
+})(window);
+</script>
