@@ -45,7 +45,7 @@ function J(code, body, C){ return { statusCode: code, headers: Object.assign({ '
 async function whoIs(event){
   const who = await T.staffAuth(event); if (!who.ok) return who;
   let prof = '';
-  try { const r = await L.sb('gc_staff?select=profile,role&email=eq.' + encodeURIComponent(who.email)); if (r.ok) { const row = arr(await r.json())[0]; prof = low(row && (s(row.profile) + ' ' + s(row.role))); } } catch (e) {}
+  try { const r = await L.sb('gc_staff?select=profile,role,admin_tier&email=eq.' + encodeURIComponent(who.email)); if (r.ok) { const row = arr(await r.json())[0]; prof = low(row && (s(row.profile) + ' ' + s(row.role))); who.tier = low(row && row.admin_tier); } } catch (e) {}
   who.estimator = /estimat/.test(prof + ' ' + who.role);
   /* patch LEADBP (owner 11/12: "Glenn needs to [put leads on the bid portal] too"): the CRM's people list (Admin → Employees, role "Estimator")
      counts too — the gc_staff row of an estimator often says only "staff" */
@@ -54,6 +54,11 @@ async function whoIs(event){
   who.prof = prof;   /* patch ESTTYPES: the bid-item post reads the profile too */
   who.canInvite = who.admin || who.estimator || who.office;
   who.canPublic = who.admin || who.estimator;
+  /* patch SUGGESTINV (owner 12/10): inviting subs (✉️ Invite subs, 📨 Suggested invites) and ⭐ starring a favorite sub — an admin, an
+     Executive, the office, an estimator, a PM or an APM (by role, never a name; the bid site's staff invite the same) */
+  who.canInviteSubs = !!(who.canInvite || who.exec || who.tier === 'executive');
+  if (!who.canInviteSubs) { let t = prof + ' ' + low(who.role); try { const d = await crmLists(); const u = arr(d.users).find(x => x && low(x.email) === who.email && x.active !== false); if (u) t += ' ' + low(s(u.role) + ' ' + s(u.profile) + ' ' + s(u.title)); } catch (e) {} who.canInviteSubs = require('./_lib/suggestinv.js').mayRole(t); }
+  who.canStar = who.canInviteSubs;
   who.canBlock = SBK().canBlock(who); who.canUnblock = SBK().canUnblock(who);   /* patch SUBBLOCK: Owners / Executives / the office block, Owners unblock (by role) */
   return who;
 }
@@ -584,6 +589,7 @@ async function subsList(jobId){
   /* patch SUBSYNC (owner: "subs … we already have in the CRM — make sure we don't duplicate if they use the same phone number, name, email
      etc. — make it merge"): each approved bid-site account is matched to the CRM's Subs / Vendors with the shared matcher (sub-match.js:
      link → e-mail → phone → company name; a similar name or two candidates = "🔗 Same sub?" for an owner, never merged on its own) */
+  let fvB = null; try { fvB = await require('./_lib/subfav.js').flagger(); } catch (e) { fvB = null; }   /* patch SUGGESTINV: ⭐ a bid-site account starred */
   let dec = {}; try { dec = (await SP.kvRead(['gc_sub_same'])).gc_sub_same || {}; if (typeof dec === 'string') dec = JSON.parse(dec); } catch (e) { dec = {}; }
   const recs = [], recSeen = {};
   arr(data && data.vendors).concat(arr(data && data.subs)).forEach(r => { const id = r && s(r.id); if (!id || recSeen[id] || deleted(id)) return; recSeen[id] = 1; recs.push(r); });
@@ -625,7 +631,7 @@ async function subsList(jobId){
     if (c && low(c.subFlag) === 'dnu') return;
     const dupOf = c && out.some(x => x.crmId === s(c.id)) ? s(c.id) : '';   /* the CRM row above already stands for them (lists show one) */
     const noInvite = IV.blocked(Object.assign({}, c || {}, { email: e, name: s(u.name), company: s(u.company), dbaName: s(u.dbaName), trades: arr(u.trades) }));   /* patch BIDINVITE2 */
-    out.push({ noInvite: noInvite || undefined, email: e, name: s(u.name), company: s(u.company), trade: arr(u.trades)[0] || '', trades: arr(u.trades), flag: '', grade: '', score: null, lang: langOf(u, c), onBidSite: true, invited: !!invited[e], invitedCount: invN[e] || 0,
+    out.push({ noInvite: noInvite || undefined, email: e, name: s(u.name), company: s(u.company), trade: arr(u.trades)[0] || '', trades: arr(u.trades), flag: fvB ? fvB('', { email: e }) : '', grade: '', score: null, lang: langOf(u, c), onBidSite: true, invited: !!invited[e], invitedCount: invN[e] || 0,
       notInCrm: !c, crmDeleted: !c && deleted(u.crmSubId), phone: s(u.phone), portalUserId: s(u.id), papers: arr(u.papersCrm).slice(0, 20), crmId: s(c && c.id), city: s(u.businessCity), state: s(u.businessState), address: s(u.businessAddress), zip: s(u.businessZip), licenses: s(u.licenseNumbers),
       contact: s(u.name), license: s(u.licenseNumbers), dba: s(u.dbaName), website: s(u.website), approvedAt: s(u.bidsApprovedAt), pp: papersSum(c, u.papersCrm),   /* BIDSUBS: what the CRM needs to add them */
       matchedBy: c ? (m.kind === 'strong' ? m.why : 'linked') : '', dupOf, sameSub: !c && m.kind === 'weak' ? m.cands.map(x => ({ id: s(x.rec.id), name: s(x.rec.name || x.rec.company), why: x.why })) : undefined });
@@ -654,6 +660,22 @@ async function subsList(jobId){
    📨 Suggested invites list for ONE bid job — read only (nothing is sent, saved or scheduled here). The rows are the invite picker's own
    (subsList: ⛔ Do not use / ⛔ blocked / unapproved / permit office / rental vendor already out), ranked by _lib/suggestinv.js. The send is
    the existing path on a person's click (op invite here; invite-send on the bid site) — INVITEHOLD, quiet hours, SUBBLOCK, the log. */
+/* patch SUGGESTINV: ⭐ star / unstar a favorite sub (= the ⭐ Preferred flag) — _lib/subfav.js logs who and when. A ⛔ blocked / Do-not-use
+   sub cannot be starred. b: { crmId, email, company, on } */
+async function subStar(who, b){
+  const email = low(b.email), crmId = s(b.crmId);
+  if (!crmId && !SP.okEmail(email)) return { code: 400, error: 'Which sub? It needs a CRM record or an e-mail.' };
+  if (b.on !== false) {
+    try { if (SP.okEmail(email) && (await SBK().isBlocked(email))) return { code: 409, error: 'This sub is ⛔ blocked — it cannot be a favorite.' }; } catch (e) {}
+    if (crmId) { try { const c = (await crmRanked()).find(x => s(x.id) === crmId); if (c && c.flag === 'dnu') return { code: 409, error: 'This sub is marked ⛔ Do not use — it cannot be a favorite.' }; } catch (e) {} }
+  }
+  let name = ''; try { const d = await crmLists(); const u = arr(d.users).find(x => x && low(x.email) === who.email); name = s(u && u.name); } catch (e) {}
+  const r = await require('./_lib/subfav.js').star({ crmId: crmId, email: email, company: s(b.company), on: b.on !== false }, { email: who.email, name: name || s(who.name) });
+  if (!r.ok) return { code: r.code || 400, error: r.error };
+  try { SP.crmCacheReset && SP.crmCacheReset(); } catch (e) {}
+  return { ok: true, fav: r.fav };
+}
+const SAY_INV = 'Only an admin, an Executive, the office, an estimator, a PM or an APM invites subs.';   /* patch SUGGESTINV */
 async function suggestFor(jobId){
   const row = s(jobId) && await SP.getRow('jobs', s(jobId));
   if (!row || !row.data || GONE.test(s(row.data.status))) return { code: 404, error: 'No such bid job.' };
@@ -1623,7 +1645,7 @@ exports.handler = async function(event){
         const all = (await jobsList()).filter(j => !j.deleted && (j.autoDraft || j.autoOpenedTouched));
         return J(200, { ok: true, autoOpened: all.length, nowDrafts: all.filter(j => j.autoDraft).length, subTouched: all.filter(j => j.autoOpenedTouched).map(j => ({ id: j.id, title: j.title, po: j.po, visibility: j.visibility, touch: j.subTouch })) }, C);
       }
-      if (q.jobs) return J(200, { ok: true, jobs: await jobsList(), me: { email: who.email, admin: who.admin, estimator: who.estimator, office: who.office, canInvite: who.canInvite, canPublic: who.canPublic, canBlock: who.canBlock, canUnblock: who.canUnblock } }, C);
+      if (q.jobs) return J(200, { ok: true, jobs: await jobsList(), me: { email: who.email, admin: who.admin, estimator: who.estimator, office: who.office, canInvite: who.canInvite, canInviteSubs: who.canInviteSubs, canStar: who.canStar, canPublic: who.canPublic, canBlock: who.canBlock, canUnblock: who.canUnblock } }, C);
       if (q.subbids || q.lead) {
         let jobId = s(q.subbids) || L.portalApi().jobIdFor({ id: s(q.lead) });
         let jr = await jobRow(jobId).catch(() => null);
@@ -1638,19 +1660,20 @@ exports.handler = async function(event){
         return J(200, { ok: true, requests: all.filter(x => who.admin || (x.pmEmail && x.pmEmail === low(who.email))), me: { email: who.email, admin: !!who.admin } }, C);
       }
       if (q.pmpicks) { const r = await pmPicks(who); return r.code ? J(r.code, { error: r.error }, C) : J(200, r, C); }   /* patch BSPMAPPR: PM picks waiting on an Owner (bid site) */
+      if (q.subfavs) { const FV = require('./_lib/subfav.js'); return J(200, { ok: true, favs: await FV.list(), log: who.canStar ? await FV.log(100) : [], me: { canStar: !!who.canStar } }, C); }   /* patch SUGGESTINV: ⭐ favorites (the CRM keeps its ⭐ Preferred marks in step) */
       if (q.subblocks) {   /* patch SUBBLOCK: the blocked subs (any staff: the pickers hide them) + who may block / unblock; the quiet mail log for those who may block */
         const all = await SBK().list();
         return J(200, { ok: true, blocks: q.all ? all : all.filter(b => b.active), mail: who.canBlock && q.mail ? (await SBK().mailList()).slice(0, 50).map(x => ({ id: x.id, at: x.at, inbox: x.inbox, from: x.from, subject: x.subject, files: arr(x.files).length, blockId: x.blockId })) : undefined,
           me: { email: who.email, canBlock: who.canBlock, canUnblock: who.canUnblock } }, C);
       }
-      if (q.suggest) { if (!who.canInvite) return J(403, { error: 'Only an admin, an estimator or the office invites subs.' }, C); const r = await suggestFor(s(q.suggest)); return r.code ? J(r.code, { error: r.error }, C) : J(200, r, C); }   /* patch SUGGESTINV: 📨 Suggested invites (read only) */
-      if (q.subs) { if (!who.canInvite) return J(403, { error: 'Only an admin, an estimator or the office invites subs.' }, C); return J(200, { ok: true, subs: await subsList(s(q.job)) }, C); }
+      if (q.suggest) { if (!who.canInviteSubs) return J(403, { error: SAY_INV }, C); const r = await suggestFor(s(q.suggest)); return r.code ? J(r.code, { error: r.error }, C) : J(200, r, C); }   /* patch SUGGESTINV: 📨 Suggested invites (read only) */
+      if (q.subs) { if (!who.canInviteSubs) return J(403, { error: SAY_INV }, C); return J(200, { ok: true, subs: await subsList(s(q.job)) }, C); }
       return J(400, { error: 'What do you want?' }, C);
     }
     if (event.httpMethod !== 'POST') return J(405, { error: 'Method not allowed' }, C);
     let b; try { b = JSON.parse(event.body || '{}'); } catch (e) { return J(400, { error: 'Not JSON.' }, C); }
     let r;
-    if (b.op === 'invite') r = who.canInvite ? await invite(who, b) : { code: 403, error: 'Only an admin, an estimator or the office invites subs.' };
+    if (b.op === 'invite') r = who.canInviteSubs ? await invite(who, b) : { code: 403, error: SAY_INV };
     else if (b.op === 'visibility') r = await visibility(who, b);
     else if (b.op === 'award') r = await award(who, b);
     else if (b.op === 'applied') r = await applied(who, b);   /* patch AWARDSUB */
@@ -1658,8 +1681,9 @@ exports.handler = async function(event){
     else if (b.op === 'scopeask') r = await scopeAsk(who, b);
     else if (b.op === 'scopereview') r = await scopeReview(who, b);
     else if (b.op === 'matreq') { try { r = await SP.matReqDecide({ email: who.email, name: who.name, admin: !!who.admin }, b); } catch (e) { r = { code: e.status || 500, error: e.message }; } }   /* patch BIDSITE3 F: approve → the PO draft / decline with a note */
-    else if (b.op === 'invitenow') r = who.canInvite ? await inviteNow(who, b) : { code: 403, error: 'Only an admin, an estimator or the office invites subs.' };   /* patch INVITEHOLD */
+    else if (b.op === 'invitenow') r = who.canInviteSubs ? await inviteNow(who, b) : { code: 403, error: SAY_INV };   /* patch INVITEHOLD */
     else if (b.op === 'signuplink') r = who.canInvite ? await require('./_lib/bidinvite.js').signupLink(Object.assign({}, b, { by: who.email })) : { code: 403, error: 'Only an admin, an estimator or the office sends sign-up links.' };   /* patch BIDINVITE: 📨 Send sign-up link */
+    else if (b.op === 'substar') r = who.canStar ? await subStar(who, b) : { code: 403, error: 'Only an admin, an Executive, the office, an estimator, a PM or an APM stars a favorite sub.' };   /* patch SUGGESTINV: ⭐ favorite */
     else if (b.op === 'subblock') r = await subBlock(who, b);   /* patch SUBBLOCK: ⛔ Block this sub (forever) */
     else if (b.op === 'subunblock') r = await subUnblock(who, b);   /* patch SUBBLOCK: ✅ Unblock (Owners) */
     else if (b.op === 'sweep') r = await sweep(who);
@@ -1693,7 +1717,7 @@ exports.handler = async function(event){
     return J(e.status || 502, { error: e.status ? e.message : 'The bid portal could not be reached: ' + s(e && e.message) }, C);
   }
 };
-exports._test = { suggestFor, licFree, licWarnText, subBlock, subUnblock, bidItemRole, cleanBidItems, pmPicks, pmPick, fileVis, portalCheck, seesForms, visPick, tagJob, manageView, noticeMail, noteToJob, emailRows, awardsByJob, applied, awSel, awCrm, addendum, addendumEdit, subReply, canAnswer, bidRead, scopeAsk, scopeReview, readOut, papersSum, postjob, unpost, cleanup, postedView, posterRole, autoAdded, postedOnPurpose, validDay, jobsList, sentScope, awardMail, notSelectedMail, mailGate, pmOf, link, fileOut, amountOf, subBids, subsList, jobsList, invite, visibility, award, sweep, inviteMail, whoIs, archive, restore, manageView, audience, noticeMail, planreq, details, dueChanged, bidding, duplicate, subNotice, tradesPicked, resort, resortCount };
+exports._test = { suggestFor, subStar, licFree, licWarnText, subBlock, subUnblock, bidItemRole, cleanBidItems, pmPicks, pmPick, fileVis, portalCheck, seesForms, visPick, tagJob, manageView, noticeMail, noteToJob, emailRows, awardsByJob, applied, awSel, awCrm, addendum, addendumEdit, subReply, canAnswer, bidRead, scopeAsk, scopeReview, readOut, papersSum, postjob, unpost, cleanup, postedView, posterRole, autoAdded, postedOnPurpose, validDay, jobsList, sentScope, awardMail, notSelectedMail, mailGate, pmOf, link, fileOut, amountOf, subBids, subsList, jobsList, invite, visibility, award, sweep, inviteMail, whoIs, archive, restore, manageView, audience, noticeMail, planreq, details, dueChanged, bidding, duplicate, subNotice, tradesPicked, resort, resortCount };
 /* patch LOGOALL (owner 10/23: "should have our logo on it"): every customer / sub / GC e-mail this file sends
    straight to Resend gets the GrayCo shell (centered logo, office line, licenses). Internal @grayco-cs.com mail is untouched. */
 try { require('./_lib/brand.js').installResend(); } catch (e) {}

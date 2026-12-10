@@ -9,6 +9,9 @@
 //      a blocked sub picked by hand is still refused (SUBBLOCK); the hold shows on the list before sending
 //   B. the bid site (invite-suggest): the same list; by role (Owner / Executive / office / estimator / PM / APM yes; field staff and a sub no);
 //      the send through invite-send
+//   F. owner 12/10: ⭐ favorites (= the ⭐ Preferred flag) — star / unstar from the CRM (op substar) and the bid site (sub-star) by role,
+//      logged (who / when); starred first + ticked (even with no service area on file), unless a license is needed; ⛔ cannot be starred;
+//      the CRM invite permission now has PM / APM / Executive (by role), the same as the bid site
 //   W. the wiring: the CRM patch (once, idempotent, no popups, no navy, no timers), the rebuilt bundle, the old bundle kept
 import fs from 'fs'; import path from 'path'; import os from 'os'; import { execFileSync } from 'child_process';
 import { createRequire } from 'module';
@@ -57,7 +60,7 @@ ok('A3 ranked: awards first (Alpha), then past bids (Beta)', em[0] === 'a@alpha.
 const a = A0.rows[0], b = A0.rows[1];
 ok('A4 the why says trade • area: "Painting • serves Collierville, Shelby County, TN • 🏆 1 award"; no area on file says so', a.why === 'Painting • serves Collierville, Shelby County, TN • 🏆 1 award' && /^Painting • no service area on file • 3 past bids$/.test(b.why), [a.why, b.why]);
 const sp = A0.rows.find(x => x.email === 'e@spark.test'), two = A0.rows.find(x => x.email === 'c1@two.test');
-ok('A5 Electrical with no license on file → "⚠ License needed — Electrical", NOT ticked; the others ticked', sp.license && sp.license.join() === 'Electrical' && sp.tick === false && sp.licenseText === '⚠ License needed — Electrical' && A0.rows.filter(x => x !== sp).every(x => x.tick), sp);
+ok('A5 Electrical with no license on file → "⚠ License needed — Electrical", NOT ticked; no service area on file (Beta) → NOT ticked; the others ticked', sp.license && sp.license.join() === 'Electrical' && sp.tick === false && sp.licenseText === '⚠ License needed — Electrical' && b.tick === false && A0.rows.filter(x => x !== sp && x !== b).every(x => x.tick), A0.rows.map(x => [x.email, x.tick]));
 ok('A6 one row per company (the main person), "2 people"', two.people === 2 && !em.includes('c2@two.test'));
 const A1 = SG.build(job, pool.map(x => x.coId === 'E' ? Object.assign({}, x, { license: 'TN-ELEC-123' }) : x), { recOf: x => recs[x.coId] || null, licRule: false });
 ok('A7 a license on file → no flag, ticked (no tradelic: the row\'s own license fields)', A1.rows.find(x => x.email === 'e@spark.test').tick === true);
@@ -68,6 +71,12 @@ ok('A9 a painting-only job: an electrician who also paints is not flagged (the l
 const A4 = SG.build(Object.assign({}, job, { tradesSought: '' }), pool, {});
 ok('A10 a job with no trades → nobody (noTrades), never everybody', A4.rows.length === 0 && A4.noTrades === true);
 ok('A11 roles: admin / Owner / Executive / office / estimator / PM / APM yes; field staff, marketing, a sub no', ['admin', 'Owner', 'executive', 'Office Manager', 'Estimator', 'PM', 'APM', 'Project Manager', 'Assistant Project Manager'].every(SG.mayRole) && !['staff', 'Field Tech', 'marketing', 'sub', ''].some(SG.mayRole));
+const A5 = SG.build(job, pool.map(x => x.coId === 'B' || x.coId === 'E' ? Object.assign({}, x, { flag: 'preferred' }) : x), { recOf: x => recs[x.coId] || null, history: { 'a@alpha.test': { bids: 1, awards: 1 } }, licRule: false });
+const fE = A5.rows.map(x => x.email), fB = A5.rows.find(x => x.email === 'b@beta.test'), fS = A5.rows.find(x => x.email === 'e@spark.test');
+ok('A13 ⭐ favorites first (above awards / bids), ticked even with no service area on file; a ⭐ that needs a license stays unticked', fE.indexOf('b@beta.test') < 2 && fE.indexOf('e@spark.test') < 2 && fE[2] === 'a@alpha.test' && fB.fav === true && fB.tick === true && /^⭐ favorite • /.test(fB.why) && fS.fav === true && fS.tick === false, A5.rows.map(x => [x.email, x.fav, x.tick]));
+const FV = require(path.join(FN, '_lib/subfav.js'));
+const fIdx = { byKey: { 'c:v1': { key: 'c:v1', crmId: 'v1', on: true, at: '2027-01-02T00:00:00Z' }, 'e:z@z.test': { key: 'e:z@z.test', email: 'z@z.test', on: false, at: '2027-01-02T00:00:00Z' } }, byEmail: { 'z@z.test': { on: false, at: '2027-01-02T00:00:00Z' } } };
+ok('A14 the ⭐ read: the newest wins (a star after the record\'s flag, a flag set after the star); ⛔ Do not use always stays', FV.flagIn(fIdx, '', { id: 'v1' }) === 'preferred' && FV.flagIn(fIdx, '', { id: 'v1', subFlagAt: '2027-01-03T00:00:00Z' }) === '' && FV.flagIn(fIdx, 'preferred', { email: 'z@z.test', subFlagAt: '2027-01-01T00:00:00Z' }) === '' && FV.flagIn(fIdx, 'dnu', { id: 'v1' }) === 'dnu' && FV.flagIn(fIdx, 'preferred', { id: 'nope' }) === 'preferred');
 ok('A12 plumbing: general plumbing needs no license; "Plumbing — new construction" does (no tradelic)', SG.licFallback(['Plumbing'], {}).length === 0 && SG.licFallback(['Plumbing — new construction'], {}).join() === 'Plumbing — new construction' && SG.licFallback(['HVAC'], {}).join() === 'HVAC');
 
 /* ═══ S. the CRM ═══ */
@@ -114,20 +123,23 @@ const hubCall = async (who, method, body, qs) => { const ra = BI._test.staffAuth
 const OWNER = { email: 'owner@grayco-cs.com', name: 'Demo Owner', admin: true, role: 'admin' }, CREW = { email: 'crew@grayco-cs.com', name: 'Crew Member', admin: false, role: 'staff' }, EST = { email: 'est@grayco-cs.com', name: 'Ed Est', admin: false, role: 'estimator' };
 const rowsBefore = JSON.stringify(DB.sp_rows), kvBefore = JSON.stringify([...W.H.cloud.keys()].sort());
 let r = await hubCall(OWNER, 'GET', null, { suggest: 'J1' });
-const list = (r.j.rows || []), E = list.map(x => x.email);
+const list = (r.j.rows || []), E = list.map(x => x.email), rowOf0 = e => list.find(x => x.email === e) || {};
 ok('S1 200: the suggested list for the job', r.code === 200 && r.j.ok && list.length > 0, r);
 ok('S2 in: Alpha, Beta, Delta (⭐), Spark, Licensed Electric, Two Person Paint (one row), Site Painters (bid-site only)', ['alpha@alphapaint.test', 'beta@betapaint.test', 'delta@deltapaint.test', 'spark@sparkelec.test', 'lic@licelec.test', 'one@twopaint.test', 'site@sitepaint.test'].every(e => E.includes(e)) && E.length === 7, E);
 ok('S3 out: ⛔ Do not use, ⛔ blocked, unapproved sign-up, permit office, other trade, outside the area, inactive, already invited, the 2nd person at a company', !['bad@badpaint.test', 'blk@blockpaint.test', 'pend@pendpaint.test', 'codes@townofdemo.tn.gov', 'wall@walldry.test', 'gamma@gammapaint.test', 'old@oldpaint.test', 'inv@invpaint.test', 'two@twopaint.test'].some(e => E.includes(e)), E);
-ok('S4 ranked by past awards then bids: Alpha (1 award) first, Beta (2 bids) second, then ⭐ Delta', E[0] === 'alpha@alphapaint.test' && E[1] === 'beta@betapaint.test' && E[2] === 'delta@deltapaint.test', E);
+ok('S4 ranked: ⭐ Delta (the existing ⭐ Preferred flag) first, then past awards (Alpha), then past bids (Beta)', E[0] === 'delta@deltapaint.test' && E[1] === 'alpha@alphapaint.test' && E[2] === 'beta@betapaint.test' && rowOf0('delta@deltapaint.test').fav === true, E);
 const rowOf = e => list.find(x => x.email === e) || {};
 ok('S5 each row says why: trade • area ("Painting • serves Collierville, Shelby County, TN • 🏆 1 award"); Beta has no area on file', rowOf('alpha@alphapaint.test').why === 'Painting • serves Collierville, Shelby County, TN • 🏆 1 award' && /^Painting • no service area on file • 2 past bids$/.test(rowOf('beta@betapaint.test').why), [rowOf('alpha@alphapaint.test').why, rowOf('beta@betapaint.test').why]);
-ok('S6 Spark Electric (no license) → ⚠ License needed — Electrical, not ticked; Licensed Electric ticked; everyone else ticked', rowOf('spark@sparkelec.test').tick === false && /License needed — Electrical/.test(rowOf('spark@sparkelec.test').licenseText) && rowOf('lic@licelec.test').tick === true && list.filter(x => x.email !== 'spark@sparkelec.test').every(x => x.tick), list.map(x => [x.email, x.tick, x.licenseText]));
+ok('S6 Spark Electric (no license) → ⚠ License needed — Electrical, not ticked; Beta (no service area on file) → not ticked; Licensed Electric and the others ticked', rowOf('spark@sparkelec.test').tick === false && /License needed — Electrical/.test(rowOf('spark@sparkelec.test').licenseText) && rowOf('beta@betapaint.test').tick === false && rowOf('lic@licelec.test').tick === true && list.filter(x => x.email !== 'spark@sparkelec.test' && x.email !== 'beta@betapaint.test').every(x => x.tick), list.map(x => [x.email, x.tick, x.area, x.licenseText]));
 ok('S7 the counts: 1 already invited, 1 outside the area, 1 other trade, 1 inactive', r.j.counts.invited === 1 && r.j.counts.area === 1 && r.j.counts.trade === 1 && r.j.counts.inactive === 1, r.j.counts);
 ok('S8 no plans on the job → plans 0 (the page shows the soft warning); hold off by day', r.j.plans === 0 && r.j.hold && r.j.hold.held === false, { plans: r.j.plans, hold: r.j.hold });
 ok('S9 reading it sends nothing and saves nothing (no e-mail, the rows and the cloud keys unchanged)', MAIL.length === 0 && JSON.stringify(DB.sp_rows) === rowsBefore && JSON.stringify([...W.H.cloud.keys()].sort()) === kvBefore);
 ok('S10 no phone numbers in the answer (only what the list shows)', !/555-01/.test(JSON.stringify(r.j)));
 const rc = await hubCall(CREW, 'GET', null, { suggest: 'J1' }), re = await hubCall(EST, 'GET', null, { suggest: 'J1' }), rn = await hubCall(OWNER, 'GET', null, { suggest: 'NOPE' });
-ok('S11 by role: field staff → 403 (nothing listed); an estimator → 200; an unknown job → 404', rc.code === 403 && !rc.j.rows && re.code === 200 && (re.j.rows || []).length === 7 && rn.code === 404, [rc.code, re.code, rn.code]);
+const PM = { email: 'pm@grayco-cs.com', name: 'Pat PM', admin: false, role: 'staff' }, APM = { email: 'apm@grayco-cs.com', name: 'Ann APM', admin: false, role: 'staff' }, EXEC = { email: 'exec@grayco-cs.com', name: 'Eve Exec', admin: true, exec: true, role: 'admin' };
+const rp = await hubCall(PM, 'GET', null, { suggest: 'J1' }), ra2 = await hubCall(APM, 'GET', null, { suggest: 'J1' }), rx = await hubCall(EXEC, 'GET', null, { suggest: 'J1' }), rps = await hubCall(PM, 'GET', null, { subs: '1', job: 'J1' }), rj = await hubCall(PM, 'GET', null, { jobs: '1' });
+ok('S11 by role: field staff → 403 (nothing listed); an estimator → 200; an unknown job → 404', rc.code === 403 && !rc.j.rows && /PM or an APM/.test(rc.j.error) && re.code === 200 && (re.j.rows || []).length === 7 && rn.code === 404, [rc.code, re.code, rn.code, rc.j.error]);
+ok('S13 owner 12/10: a PM, an APM (CRM people list role) and an Executive (admin_tier) invite in the CRM too — the list, the picker, me.canInviteSubs', rp.code === 200 && ra2.code === 200 && rx.code === 200 && rps.code === 200 && rj.j.me && rj.j.me.canInviteSubs === true && rj.j.me.canStar === true, [rp.code, ra2.code, rx.code, rps.code, rj.j.me]);
 putRow('jobs', 'J1', Object.assign({}, rowsOf('jobs').find(x => x.id === 'J1').data, { plansLinks: [{ url: 'https://www.dropbox.com/s/demo/plans.pdf', label: 'Plans' }] }), { job_id: 'J1' });
 r = await hubCall(OWNER, 'GET', null, { suggest: 'J1' });
 ok('S12 a plan link (Dropbox) on the job → plans > 0 (no warning)', r.j.plans > 0, r.j.plans);
@@ -140,12 +152,12 @@ const D0 = SN._D.now; const EVE = CST('2027-01-13', 18, 30); SN._D.now = () => E
 r = await hubCall(OWNER, 'GET', null, { suggest: 'J1' });
 ok('P1 at 6:30 PM the list says the invites would wait: hold.held, sendsAt 7:00 AM Central', r.j.hold && r.j.hold.held === true && r.j.hold.sendsAt === new Date(CST('2027-01-14', 7)).toISOString(), r.j.hold);
 const ticked = (r.j.rows || []).filter(x => x.tick).map(x => x.email);
-const p1 = await hubCall(OWNER, 'POST', { op: 'invite', jobId: 'J1', emails: ticked });
-ok('P2 📨 Send N invites → op invite with exactly the ticked (6): 6 invited, 0 e-mailed, 6 wait for 7:00 AM', p1.code === 200 && p1.j.invited === 6 && p1.j.mailed === 0 && p1.j.queued === 6 && p1.j.sendsAt === new Date(CST('2027-01-14', 7)).toISOString() && MAIL.length === 0, p1.j);
+const p1 = await hubCall(PM, 'POST', { op: 'invite', jobId: 'J1', emails: ticked });
+ok('P2 📨 Send N invites (a PM, owner 12/10) → op invite with exactly the ticked (5): 5 invited, 0 e-mailed, 5 wait for 7:00 AM', p1.code === 200 && p1.j.invited === 5 && p1.j.mailed === 0 && p1.j.queued === 5 && p1.j.sendsAt === new Date(CST('2027-01-14', 7)).toISOString() && MAIL.length === 0, p1.j);
 const live = rowsOf('invites').filter(x => x.job_id === 'J1' && !(x.data || {}).archivedAt).map(x => x.email).sort();
-ok('P3 the invite rows: the 6 + the one before; Spark Electric (unticked) not invited; each new row ⏰ sendsAt', live.length === 7 && !live.includes('spark@sparkelec.test') && ticked.every(e => (rowsOf('invites').find(x => x.job_id === 'J1' && x.email === e) || { data: {} }).data.sendsAt), live);
+ok('P3 the invite rows: the 5 + the one before; Spark Electric and Beta (unticked) not invited; each new row ⏰ sendsAt', live.length === 6 && !live.includes('spark@sparkelec.test') && !live.includes('beta@betapaint.test') && ticked.every(e => (rowsOf('invites').find(x => x.job_id === 'J1' && x.email === e) || { data: {} }).data.sendsAt), live);
 r = await hubCall(OWNER, 'GET', null, { suggest: 'J1' });
-ok('P4 the list afterwards: only Spark Electric is left (the others are "already invited")', (r.j.rows || []).map(x => x.email).join() === 'spark@sparkelec.test' && r.j.counts.invited === 7, { rows: (r.j.rows || []).map(x => x.email), c: r.j.counts });
+ok('P4 the list afterwards: only Beta and Spark Electric are left (the others are "already invited")', (r.j.rows || []).map(x => x.email).sort().join() === 'beta@betapaint.test,spark@sparkelec.test' && r.j.counts.invited === 6, { rows: (r.j.rows || []).map(x => x.email), c: r.j.counts });
 const p2 = await hubCall(OWNER, 'POST', { op: 'invite', jobId: 'J1', emails: ['blk@blockpaint.test'] });
 ok('P5 a ⛔ blocked sub sent by hand through the same path → refused (SUBBLOCK), nothing saved', p2.code === 409 && !rowsOf('invites').some(x => x.email === 'blk@blockpaint.test'), p2);
 SN._D.now = () => CST('2027-01-14', 7, 2); SN._reset();
@@ -170,6 +182,34 @@ ok('B3 Send (bid site) → invite-send, the existing path: 2 invites, e-mailed b
 const bo2 = await call('tk-owner', { action: 'invite-suggest', jobId: 'J2' });
 ok('B4 …and they drop off the list', !(bo2.b.rows || []).some(x => x.email === 'alpha@alphapaint.test' || x.email === 'beta@betapaint.test') && (bo2.b.rows || []).length === 4, (bo2.b.rows || []).map(x => x.email));
 
+/* ═══ F. ⭐ favorites ═══ */
+console.log('\nF. ⭐ favorites (owner 12/10)');
+putRow('jobs', 'J3', { id: 'J3', title: 'Demo Gym Paint', address: '9 Demo Rd, Memphis, TN 38103', city: 'Memphis', county: 'Shelby', state: 'TN', status: 'open', visibility: 'private', draft: false, bidDueDate: DAY(20), tradesSought: 'Painting', createdAt: ago(4) }, { job_id: 'J3' });
+const MB0 = MAIL.length;
+const s1 = await hubCall(PM, 'POST', { op: 'substar', crmId: 'v_beta', email: 'beta@betapaint.test', company: 'Beta Painting', on: true });
+const s2 = await hubCall(EXEC, 'POST', { op: 'substar', crmId: 'v_delta', email: 'delta@deltapaint.test', company: 'Delta Painting', on: false });
+const s3 = await call('tk-apm', { action: 'sub-star', email: 'site@sitepaint.test', company: 'Site Painters', on: true });
+ok('F1 a PM stars Beta (CRM), an Executive unstars Delta (the old ⭐ Preferred), an APM stars Site Painters (a bid-site account) — each logged with who and when', s1.code === 200 && s1.j.fav.on === true && s1.j.fav.by === 'pm@grayco-cs.com' && !!s1.j.fav.at && s2.code === 200 && s2.j.fav.on === false && s2.j.fav.by === 'exec@grayco-cs.com' && s3.code === 200 && s3.b.fav.on === true && s3.b.fav.key === 'e:site@sitepaint.test' && s3.b.fav.by === 'apm@grayco-cs.com', [s1, s2, s3]);
+const lg = await hubCall(OWNER, 'GET', null, { subfavs: '1' });
+ok('F2 the log: 3 changes, newest first, who + when + on / off', lg.code === 200 && lg.j.log.length === 3 && lg.j.log.map(x => x.by).join() === 'apm@grayco-cs.com,exec@grayco-cs.com,pm@grayco-cs.com' && lg.j.log.every(x => x.at && typeof x.on === 'boolean'), lg.j.log);
+const f3 = await hubCall(OWNER, 'GET', null, { suggest: 'J3' }), F3 = (f3.j.rows || []), F3e = F3.map(x => x.email), fr = e => F3.find(x => x.email === e) || {};
+ok('F3 Suggested invites: the starred (Beta, Site Painters) first and ticked — Beta even with no service area on file; Delta no longer ⭐ (after Alpha)', F3e.slice(0, 2).sort().join() === 'beta@betapaint.test,site@sitepaint.test' && fr('beta@betapaint.test').tick === true && fr('beta@betapaint.test').fav === true && fr('site@sitepaint.test').fav === true && fr('delta@deltapaint.test').fav !== true && F3e.indexOf('alpha@alphapaint.test') < F3e.indexOf('delta@deltapaint.test'), F3.map(x => [x.email, x.fav, x.tick]));
+const bsub = await call('tk-owner', { action: 'invite-suggest', jobId: 'J3' }), bsE = (bsub.b.rows || []).map(x => x.email);
+ok('F4 the bid site shows the same order', bsE.slice(0, 2).sort().join() === 'beta@betapaint.test,site@sitepaint.test', bsE);
+const pk = await hubCall(OWNER, 'GET', null, { subs: '1', job: 'J3' }), pkf = (pk.j.subs || []).filter(x => x.flag === 'preferred').map(x => x.email).sort();
+ok('F5 the invite picker reads the same ⭐ (the ⭐ Favorites filter): Beta, Site Painters — not Delta', pkf.join() === 'beta@betapaint.test,site@sitepaint.test', pkf);
+const fv = await call('tk-est', { action: 'sub-favs' });
+ok('F6 the bid site\'s approved subs read the ⭐ list (an estimator may star)', fv.code === 200 && fv.b.canStar === true && fv.b.favs.some(f => f.email === 'site@sitepaint.test') && fv.b.favs.some(f => f.crmId === 'v_beta') && !fv.b.favs.some(f => f.crmId === 'v_delta'), fv.b);
+const n1 = await hubCall(CREW, 'POST', { op: 'substar', crmId: 'v_alpha', email: 'alpha@alphapaint.test', on: true }), n2 = await call('tk-crew', { action: 'sub-star', email: 'alpha@alphapaint.test', on: true }), n3 = await call('tk-u_site', { action: 'sub-star', email: 'alpha@alphapaint.test', on: true });
+ok('F7 field staff (CRM and bid site) and a sub cannot star', n1.code === 403 && n2.code === 403 && n3.code >= 401, [n1.code, n2.code, n3.code]);
+const n4 = await hubCall(OWNER, 'POST', { op: 'substar', crmId: 'v_bad', email: 'bad@badpaint.test', on: true }), n5 = await hubCall(OWNER, 'POST', { op: 'substar', crmId: 'v_blk', email: 'blk@blockpaint.test', on: true });
+ok('F8 a ⛔ Do-not-use or ⛔ blocked sub cannot be starred (409)', n4.code === 409 && n5.code === 409, [n4.j, n5.j]);
+W.H.cset('vendors', W.H.cget ? W.H.cget('vendors').map(v => v.id === 'v_beta' ? Object.assign({}, v, { subFlag: '', subFlagAt: new Date(Date.now() + 60e3).toISOString() }) : v) : []);
+try { require(path.join(FN, 'subportal.js'))._hub.poCacheClear(); } catch (e) {}
+const f9 = await hubCall(OWNER, 'GET', null, { suggest: 'J3' });
+ok('F9 a newer change on the CRM record (⭐ Preferred → Normal on the sub\'s page) wins over an older star', !W.H.cget || ((f9.j.rows || []).find(x => x.email === 'beta@betapaint.test') || {}).fav !== true, (f9.j.rows || []).map(x => [x.email, x.fav]));
+ok('F10 starring sent nothing (no e-mail)', MAIL.length === MB0, MAIL.length - MB0);
+
 /* ═══ W. the wiring ═══ */
 console.log('\nW. the wiring');
 const html = fs.readFileSync(path.join(BUILD, 'index.html'), 'utf8');
@@ -182,10 +222,12 @@ ok('W3 the patch is idempotent ("already patched")', /already patched/.test(out2
 const spIdx = fs.readFileSync(path.join(BUILD, 'subportal/index.html'), 'utf8'), bn = (/assets\/(index-[\w-]+\.js)/.exec(spIdx) || [])[1] || '';
 const bundle = bn ? fs.readFileSync(path.join(BUILD, 'subportal/assets', bn), 'utf8') : '';
 ok('W4 the rebuilt bid site bundle has 📨 Suggested invites (invite-suggest, then invite-send)', /invite-suggest/.test(bundle) && /data-sugg-send/.test(bundle) && /Suggested invites/.test(bundle), bn);
-ok('W5 the previous bundle file is kept (an open tab still loads)', fs.existsSync(path.join(BUILD, 'subportal/assets/index--la-kyiQ.js')));
+ok('W5 the previous bundle files are kept (an open tab still loads)', ['index--la-kyiQ.js', 'index-0Swl2NCG.js', 'index-DkyUqxtq.js'].every(f => fs.existsSync(path.join(BUILD, 'subportal/assets', f))) && bn && !['index--la-kyiQ.js', 'index-0Swl2NCG.js', 'index-DkyUqxtq.js'].includes(bn), bn);
 const jsx = fs.readFileSync(path.join(BUILD, 'subportal-app/src/SuggestInv.jsx'), 'utf8');
 ok('W6 the bid-site component: no timers, no popups, no navy', !/setInterval|setTimeout/.test(jsx) && !/\b(alert|confirm|prompt)\s*\(/.test(jsx) && !/#140665|#1F0F7D|#0A0338|navy/i.test(jsx));
 const lib = fs.readFileSync(path.join(FN, '_lib/suggestinv.js'), 'utf8');
+ok('W8 the CRM block: ☆ / ⭐ on suggested rows, 👷 Subs rows (+ ⭐ Favorites only) and the sub\'s page; op substar; Select all skips ⚠ License; ⭐ Favorites in the picker', /op: 'substar'/.test(blk) && /window\._gcSuggestInv\.starBtn\(w\)/.test(html) && /window\._gcSuggestInv\.favBar\(\)/.test(html) && /W\._gcSuggestInv\.starBtn\(sb, true\)/.test(html) && /if \(!x\.license\) S\.tick\[x\.email\] = true/.test(blk) && /data-sys="favonly"/.test(html) && /BP\.me && BP\.me\.canInviteSubs/.test(html));
+ok('W9 the bid-site bundle: ☆ / ⭐ (sub-star, sub-favs), Select all skips the license rows', /sub-star/.test(bundle) && /sub-favs/.test(bundle) && /data-sugg-fav-only/.test(bundle) && /data-fav-only/.test(bundle) && /data-ip-fav/.test(bundle));
 ok('W7 the server list never sends, saves or schedules anything', !/sendMail|upsertRows|enqueue|kvSet|fetch\(/.test(lib));
 
 const bad = R.filter(x => !x).length;

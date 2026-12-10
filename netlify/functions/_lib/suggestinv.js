@@ -12,12 +12,13 @@
        permit offices / rental vendors are already out; a CRM record marked inactive / archived is left out here)
      · one of its trades IS one of the job's trades (whole trades, /invite-fit.js — the same rule as "Invite all")
      · its service area covers where the job is (city / county / state — /trades-core.js areaFit); a sub with no area on file is
-       still suggested ("no service area on file"); one whose area does NOT cover the job is left out (counted)
+       still suggested but NOT ticked ("no service area on file"); one whose area does NOT cover the job is left out (counted)
      · not already invited to this job
      · a licensed trade (Electrical, HVAC, new-construction Plumbing) with no license on file → "⚠ License needed", NOT ticked.
        With claude/tradelic merged the picker rows carry licNeeded (the papers / CRM files / bid-site documents rule); without it, a
        row's own license fields (license / licenses) are read.
-   Ranked: awards, then bids on past bid jobs, then ⭐ Preferred, then "in their area" before "no area on file", then the name.
+   Ranked: ⭐ favorites (the ⭐ Preferred flag — always ticked unless they need a license; owner 12/10), then awards, then bids on past
+   bid jobs, then "in their area" before "no area on file", then the name.
 
    build(job, pool, o) → { jobTrades, rows, counts, plans, hold }   (pure — the tests call it directly)
      pool: the invite picker's rows (bid-hub subsList); o: { recOf(row) → the CRM record | null, userOf(row) → the bid-site account | null,
@@ -110,14 +111,16 @@ function build(job, pool, o){
     if (lic.length) counts.license++;
     const emails = list.map(x => low(x.email)).concat(...list.map(x => arr(x.alsoEmails).map(low)));
     const h = emails.reduce((a, e) => { const v = hist[e] || {}; a.bids += +v.bids || 0; a.awards += +v.awards || 0; return a; }, { bids: 0, awards: 0 });
+    const fav = list.some(x => low(x.flag) === 'preferred');   /* ⭐ a favorite (the ⭐ Preferred flag) — first, and ticked unless it needs a license */
     const why = [hitJob.join(', ') || hitSub.join(', '), area === 'in' ? 'serves ' + (placeOf(job) || 'the job\'s area') : 'no service area on file'];
+    if (fav) why.unshift('⭐ favorite');
     if (h.awards) why.push('🏆 ' + h.awards + ' award' + (h.awards === 1 ? '' : 's')); else if (h.bids) why.push(h.bids + ' past bid' + (h.bids === 1 ? '' : 's'));
     const coName = s(main.company) || s(main.name) || low(main.email);
     out.push({ email: low(main.email), company: coName, name: (n => low(n) === low(coName) ? '' : n)(s(main.person || main.contact || (main.name !== main.company ? main.name : ''))), trades: hitSub.slice(0, 4),
-      jobTrades: hitJob, area, flag: s(main.flag), onBidSite: !!main.onBidSite, lang: main.lang === 'es' ? 'es' : 'en', bids: h.bids, awards: h.awards,
-      license: lic.length ? lic : undefined, licenseText: lic.length ? '⚠ License needed — ' + lic.join(', ') : undefined, tick: !lic.length, why: why.join(' • '), people: list.length > 1 ? list.length : undefined });
+      jobTrades: hitJob, area, flag: fav ? 'preferred' : s(main.flag), fav, crmId: s(main.crmId) || undefined, onBidSite: !!main.onBidSite, lang: main.lang === 'es' ? 'es' : 'en', bids: h.bids, awards: h.awards,
+      license: lic.length ? lic : undefined, licenseText: lic.length ? '⚠ License needed — ' + lic.join(', ') : undefined, tick: !lic.length && (fav || area === 'in'), why: why.join(' • '), people: list.length > 1 ? list.length : undefined });
   });
-  out.sort((a, b) => b.awards - a.awards || b.bids - a.bids || (a.flag === 'preferred' ? 0 : 1) - (b.flag === 'preferred' ? 0 : 1) || (a.area === 'in' ? 0 : 1) - (b.area === 'in' ? 0 : 1) || (a.license ? 1 : 0) - (b.license ? 1 : 0) || a.company.localeCompare(b.company));
+  out.sort((a, b) => (a.fav ? 0 : 1) - (b.fav ? 0 : 1) || b.awards - a.awards || b.bids - a.bids || (a.flag === 'preferred' ? 0 : 1) - (b.flag === 'preferred' ? 0 : 1) || (a.area === 'in' ? 0 : 1) - (b.area === 'in' ? 0 : 1) || (a.license ? 1 : 0) - (b.license ? 1 : 0) || a.company.localeCompare(b.company));
   return { jobTrades: names, rows: out.slice(0, 300), counts, plans: o.plans, hold: o.hold || null, place: placeOf(job) };
 }
 

@@ -6,7 +6,10 @@
    · ticked by default, Select all / None, ONE "📨 Send N invites" → invite-send (the existing path: INVITEHOLD 6 PM – 7 AM → 7:00 AM, quiet
      hours, SUBBLOCK, ⛔ Do not use skipped, the send log), in chunks of ≤100
    · "⏰ Sends 7:00 AM" when the invites would wait; "No plans on this job yet — subs may skip it" (never blocks)
-   Loads only when a person opens it — no timers, no popups. Staff only (the server answers 403 to anyone else). */
+   Loads only when a person opens it — no timers, no popups. Staff only (the server answers 403 to anyone else).
+   Owner 12/10: no service area on file → suggested but NOT ticked; "Select all" skips the "⚠ License needed" rows (one can still be ticked
+   by hand, with the warning); ⭐ favorites (= the CRM's ⭐ Preferred flag): ☆ / ⭐ on each row (subportal action sub-star → bid-hub
+   subStar, logged with who / when), starred subs first and ticked unless they need a license; "⭐ Favorites" shows only them. */
 import React, { useState } from 'react';
 import { api } from './auth.js';
 import { rememberLoaded } from './storage.js';
@@ -32,14 +35,28 @@ export function SuggestInv({ job, setInvites, showToast }) {
   const [tick, setTick] = useState({});
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState({ t: '', bad: false });
-  async function load() {
+  const [favOnly, setFavOnly] = useState(false);
+  const [starBusy, setStarBusy] = useState('');
+  async function load(keep, starred) {
     setErr('');
-    try { const x = await api('invite-suggest', { jobId: job.id }); setR(x); const tk = {}; (x.rows || []).forEach(y => { if (y.tick) tk[y.email] = true; }); setTick(tk); }
+    try { const x = await api('invite-suggest', { jobId: job.id }); setR(x);
+      setTick(prev => { const tk = {}; (x.rows || []).forEach(y => { if (keep && y.email in prev && y.email !== starred) { if (prev[y.email]) tk[y.email] = true; } else if (y.tick) tk[y.email] = true; }); return tk; }); }
     catch (e) { setR(null); setErr(e.message || Ls('Could not put the list together.', 'No se pudo armar la lista.')); }
   }
   function toggle() { if (!open && !r) load(); setOpen(!open); }
-  const rows = (r && r.rows) || [];
-  const picked = rows.filter(x => tick[x.email]).map(x => x.email);
+  const allRows = (r && r.rows) || [];
+  const favN = allRows.filter(x => x.fav).length;
+  const rows = favOnly ? allRows.filter(x => x.fav) : allRows;
+  async function star(x) {
+    if (starBusy) return;
+    setStarBusy(x.email);
+    try { await api('sub-star', { crmId: x.crmId || '', email: x.email, company: x.company, on: !x.fav });
+      setMsg({ t: (x.fav ? '☆ ' : '⭐ ') + x.company + ' ' + (x.fav ? Ls('is no longer a favorite', 'ya no es favorito') : Ls('is a favorite', 'es favorito')), bad: false });
+      await load(true, x.email); }
+    catch (e) { setMsg({ t: e.message || Ls('Could not save the star.', 'No se pudo guardar la estrella.'), bad: true }); }
+    setStarBusy('');
+  }
+  const picked = allRows.filter(x => tick[x.email]).map(x => x.email);
   const n = picked.length;
   async function send() {
     if (!n || busy) return;
@@ -61,7 +78,7 @@ export function SuggestInv({ job, setInvites, showToast }) {
     setMsg({ t, bad: !got.length || failed > 0 });
     if (showToast) showToast(t, got.length ? undefined : 'error');
     setBusy(false);
-    await load();   /* the ones just invited drop off */
+    await load(true);   /* the ones just invited drop off */
   }
   const pill = { border: `1px solid ${C.line}`, background: C.white, borderRadius: 999, padding: '5px 12px', cursor: 'pointer', fontWeight: 700, fontSize: 12.5, minHeight: 34, color: C.text };
   return (
@@ -77,24 +94,26 @@ export function SuggestInv({ job, setInvites, showToast }) {
             <>
               <div data-sugg-what="1" style={{ color: C.text2, fontSize: 12.5, marginBottom: 6 }}>
                 {(r.jobTrades || []).length ? <>{Ls('For', 'Para')} <b>{(r.jobTrades || []).join(', ')}</b>{r.place ? ' ' + Ls('in', 'en') + ' ' + r.place : ''}. </> : null}
-                {Ls('Approved subs in these trades whose service area covers the job (or who have none on file), not invited yet — best first (past awards, then past bids). Nothing is sent until you press Send.',
-                  'Subs aprobados de estos oficios cuya zona de servicio cubre el trabajo (o sin zona registrada), aún no invitados — los mejores primero. No se envía nada hasta que presione Enviar.')}
+                {Ls('Approved subs in these trades whose service area covers the job (or who have none on file), not invited yet — ⭐ favorites first, then past awards, then past bids. Nothing is sent until you press Send.',
+                  'Subs aprobados de estos oficios cuya zona de servicio cubre el trabajo (o sin zona registrada), aún no invitados — ⭐ favoritos primero, luego premios y ofertas anteriores. No se envía nada hasta que presione Enviar.')}
               </div>
               {r.noTrades && <div data-sugg-notrades="1" style={{ background: C.goldBg, border: `1px solid ${C.goldLine}`, color: C.amberTx, borderRadius: 8, padding: '8px 10px', fontWeight: 600 }}>{Ls('This job has no trades listed yet — add them to get suggestions.', 'Este trabajo aún no tiene oficios — agréguelos para ver sugerencias.')}</div>}
               {!r.noTrades && !rows.length && <div data-sugg-none="1" style={{ margin: '8px 0' }}><b>{Ls('Nobody new to suggest.', 'Nadie nuevo que sugerir.')}</b><div style={{ color: C.text2, fontSize: 12.5 }}>{leftText(r.counts)}</div></div>}
               {rows.length > 0 && (
                 <>
                   <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', margin: '8px 0 6px' }}>
-                    <button type="button" data-sugg-all="1" disabled={busy} onClick={() => { const tk = {}; rows.forEach(x => { tk[x.email] = true; }); setTick(tk); setMsg({ t: '', bad: false }); }} style={pill}>☑ {Ls('Select all', 'Todos')}</button>
+                    <button type="button" data-sugg-all="1" disabled={busy} onClick={() => { const tk = {}; rows.forEach(x => { if (!x.license) tk[x.email] = true; }); setTick(tk); setMsg({ t: '', bad: false }); }} title={Ls('Every row but the ⚠ License needed ones (tick those by hand)', 'Todas menos las de ⚠ Licencia (márquelas a mano)')} style={pill}>☑ {Ls('Select all', 'Todos')}</button>
                     <button type="button" data-sugg-none-btn="1" disabled={busy} onClick={() => { setTick({}); setMsg({ t: '', bad: false }); }} style={pill}>☐ {Ls('None', 'Ninguno')}</button>
-                    <span data-sugg-count={n} style={{ marginLeft: 'auto', fontWeight: 800, fontSize: 12.5, color: '#065F46', background: '#ECFDF5', border: '1px solid #A7F3D0', borderRadius: 999, padding: '2px 10px' }}>{n} {Ls('of', 'de')} {rows.length} {Ls('ticked', 'marcados')}</span>
+                    {favN > 0 && <button type="button" data-sugg-fav-only="1" aria-pressed={favOnly} onClick={() => setFavOnly(!favOnly)} style={{ ...pill, borderColor: favOnly ? C.gold : C.line, background: favOnly ? C.goldBg : C.white }}>⭐ {Ls('Favorites', 'Favoritos')} ({favN})</button>}
+                    <span data-sugg-count={n} style={{ marginLeft: 'auto', fontWeight: 800, fontSize: 12.5, color: '#065F46', background: '#ECFDF5', border: '1px solid #A7F3D0', borderRadius: 999, padding: '2px 10px' }}>{n} {Ls('of', 'de')} {allRows.length} {Ls('ticked', 'marcados')}</span>
                   </div>
                   <div data-sugg-list="1" style={{ border: `1px solid ${C.line}`, borderRadius: 10, background: C.white, maxHeight: rows.length > 10 ? 520 : 'none', overflow: 'auto' }}>
                     {rows.map(x => (
                       <label key={x.email} data-sugg-row={x.email} style={{ display: 'flex', gap: 10, alignItems: 'flex-start', padding: '9px 10px', borderBottom: `1px solid #F1F5F9`, cursor: 'pointer', background: x.license ? C.goldBg : C.white }}>
                         <input type="checkbox" data-sugg-tick={x.email} checked={!!tick[x.email]} disabled={busy} onChange={e => { const v = e.target.checked; setTick(tk => ({ ...tk, [x.email]: v })); setMsg({ t: '', bad: false }); }} style={{ width: 18, height: 18, marginTop: 3, flex: 'none', accentColor: C.teal }} />
+                        <FavStar on={!!x.fav} busy={starBusy === x.email} name={x.company} onToggle={() => star(x)} data={{ 'data-sugg-star': x.email }} />
                         <span style={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>
-                          <b>{x.flag === 'preferred' ? '⭐ ' : ''}{x.company}</b>{x.name ? <span style={{ color: C.text2 }}> · {x.name}</span> : null}<span style={{ color: C.text2 }}> · {x.email}</span>
+                          <b>{x.company}</b>{x.name ? <span style={{ color: C.text2 }}> · {x.name}</span> : null}<span style={{ color: C.text2 }}> · {x.email}</span>
                           {x.people ? <span style={{ color: C.text2 }}> ({x.people} {Ls('people at this company — the main contact gets it', 'personas en esta compañía — el contacto principal la recibe')})</span> : null}
                           <span data-sugg-why="1" style={{ display: 'block', color: '#0F766E', fontSize: 12.5, marginTop: 2 }}>{x.why}</span>
                           {x.license && <span data-sugg-lic="1" style={{ display: 'inline-block', marginTop: 4, background: '#FEF3C7', border: '1px solid #F59E0B', color: C.amberTx, borderRadius: 999, padding: '1px 9px', fontWeight: 700, fontSize: 11.5 }}>{x.licenseText || '⚠ License needed'} — {Ls('not ticked', 'sin marcar')}</span>}
@@ -120,5 +139,33 @@ export function SuggestInv({ job, setInvites, showToast }) {
       )}
     </div>
   );
+}
+/* ☆ / ⭐ — a favorite sub (the ⭐ Preferred flag); a real button (not the row's checkbox) */
+export function FavStar({ on, busy, name, onToggle, data }) {
+  return (
+    <button type="button" {...(data || {})} data-fav-on={on ? '1' : '0'} aria-pressed={on} disabled={busy}
+      title={on ? Ls('⭐ Favorite — tap to unstar', '⭐ Favorito — toque para quitar') : Ls('☆ Star as a favorite', '☆ Marcar como favorito')}
+      aria-label={(on ? Ls('Unstar ', 'Quitar estrella a ') : Ls('Star ', 'Marcar ')) + (name || '')}
+      onClick={e => { e.preventDefault(); e.stopPropagation(); if (!busy && onToggle) onToggle(); }}
+      style={{ flex: 'none', border: `1px solid ${on ? C.gold : C.line}`, background: on ? C.goldBg : C.white, color: on ? '#B8860B' : C.text2, borderRadius: 999, width: 34, height: 34, fontSize: 17, lineHeight: '30px', cursor: busy ? 'default' : 'pointer', padding: 0, opacity: busy ? 0.5 : 1 }}>
+      {on ? '⭐' : '☆'}
+    </button>
+  );
+}
+/* the bid site's ⭐ list (subportal sub-favs) for the approved subs page */
+export function useFavs() {
+  const [st, setSt] = useState({ favs: [], canStar: false, at: 0 });
+  const [busy, setBusy] = useState('');
+  async function reload() { try { const x = await api('sub-favs', {}); setSt({ favs: x.favs || [], canStar: !!x.canStar, at: Date.now() }); } catch (e) { setSt(p => ({ ...p, at: Date.now() })); } }
+  React.useEffect(() => { reload(); }, []);
+  const low = v => String(v || '').trim().toLowerCase();
+  function isFav(u) { return st.favs.some(f => (f.crmId && u.crmSubId && String(f.crmId) === String(u.crmSubId)) || (f.email && f.email === low(u.email))); }
+  async function toggle(u, showToast) {
+    if (busy) return; const on = !isFav(u); setBusy(u.id || u.email);
+    try { await api('sub-star', { crmId: u.crmSubId || '', email: low(u.email), company: u.company || '', on }); await reload(); if (showToast) showToast((on ? '⭐ ' : '☆ ') + (u.company || u.email) + ' ' + (on ? Ls('is a favorite', 'es favorito') : Ls('is no longer a favorite', 'ya no es favorito'))); }
+    catch (e) { if (showToast) showToast(e.message || Ls('Could not save the star.', 'No se pudo guardar la estrella.'), 'error'); }
+    setBusy('');
+  }
+  return { isFav, toggle, canStar: st.canStar, loaded: !!st.at, busy, n: st.favs.length };
 }
 export default SuggestInv;

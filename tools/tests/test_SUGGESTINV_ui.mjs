@@ -6,7 +6,9 @@
 //      job yet — subs may skip it", "⏰ Sends 7:00 AM", "📨 Send N invites" → ONE op invite with exactly the ticked → held, nothing e-mailed;
 //      the list then drops them; no dialogs / page errors; a phone fits (no sideways scroll); field staff → the server's refusal, nothing sent
 //   S. the bid site (built subportal/): staff job page → ✉️ Invite subs → 📨 Suggested invites → the same list → Send → invite-send
-//   Screenshots (deviceScaleFactor 2): <shots>/suggestinv_1.png (the CRM), <shots>/suggestinv_2.png (the bid site)
+//   F. owner 12/10 ⭐ favorites: ☆ → ⭐ on a suggested row (op substar; the row moves up and is ticked), on a 👷 Subs row (the CRM record's
+//      ⭐ Preferred flag set; "⭐ Favorites only" hides the rest), on the bid site's approved subs (sub-star; "⭐ Favorites" filter)
+//   Screenshots (deviceScaleFactor 2): <shots>/suggestinv_1.png (the CRM), <shots>/suggestinv_2.png (the bid site), <shots>/suggestinv_3.png (the stars)
 import path from 'path'; import fs from 'fs'; import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const W = await import('./qaa_world.mjs');
@@ -98,10 +100,11 @@ try {
   await p.click('[data-gcsi-open="J1"]');
   await p.waitForSelector('[data-gcsi-list]', { timeout: 20000 });
   const rows = await p.$$eval('[data-gcsi-row]', l => l.map(e => e.getAttribute('data-gcsi-row')));
-  ok('C1 📨 Suggested invites → the list: Alpha (🏆 award), Beta (past bid), ⭐ Delta, Spark, Site Painters — never ⛔ Do not use / ⛔ blocked / other trade / outside the area', rows.join() === 'alpha@alphapaint.test,beta@betapaint.test,delta@deltapaint.test,site@sitepaint.test,spark@sparkelec.test', rows);
+  ok('C1 📨 Suggested invites → the list: ⭐ Delta first, Alpha (🏆 award), Beta (past bid), Site Painters, Spark — never ⛔ Do not use / ⛔ blocked / other trade / outside the area', rows.join() === 'delta@deltapaint.test,alpha@alphapaint.test,beta@betapaint.test,site@sitepaint.test,spark@sparkelec.test', rows);
   ok('C2 each row says why (trade • area): "Painting • serves Collierville, Shelby County, TN • 🏆 1 award"; the company name is not repeated as a person', !/Beta Painting · Beta Painting/.test(await txt(p, '[data-gcsi-row="beta@betapaint.test"]')) && /Painting • serves Collierville, Shelby County, TN • 🏆 1 award/.test(await txt(p, '[data-gcsi-row="alpha@alphapaint.test"]')) && /Painting • no service area on file • 1 past bid/.test(await txt(p, '[data-gcsi-row="beta@betapaint.test"]')));
-  ok('C3 "⚠ License needed — Electrical — not ticked" on Spark; the others ticked; "4 of 5 ticked"; "📨 Send 4 invites"', /⚠ License needed — Electrical — not ticked/.test(await txt(p, '[data-gcsi-row="spark@sparkelec.test"]')) && !(await p.isChecked('[data-gcsi-tick="spark@sparkelec.test"]'))
-    && await p.isChecked('[data-gcsi-tick="alpha@alphapaint.test"]') && /4 of 5 ticked/.test(await txt(p, '[data-gcsi-count]')) && /📨 Send 4 invites/.test(await txt(p, '[data-gcsi="send"]')));
+  ok('C3 "⚠ License needed — Electrical — not ticked" on Spark; Beta (no service area on file) not ticked; the others ticked; "3 of 5 ticked"; "📨 Send 3 invites"', /⚠ License needed — Electrical — not ticked/.test(await txt(p, '[data-gcsi-row="spark@sparkelec.test"]')) && !(await p.isChecked('[data-gcsi-tick="spark@sparkelec.test"]'))
+    && !(await p.isChecked('[data-gcsi-tick="beta@betapaint.test"]')) && await p.isChecked('[data-gcsi-tick="alpha@alphapaint.test"]') && /3 of 5 ticked/.test(await txt(p, '[data-gcsi-count]')) && /📨 Send 3 invites/.test(await txt(p, '[data-gcsi="send"]')));
+  ok('C3b ⭐ Delta shows a ⭐ (a favorite); the others ☆', /⭐/.test(await txt(p, '[data-gcsi-row="delta@deltapaint.test"] [data-gcfav-star]')) && /☆/.test(await txt(p, '[data-gcsi-row="alpha@alphapaint.test"] [data-gcfav-star]')));
   ok('C4 no plans on the job → "⚠ No plans on this job yet — subs may skip it" above the button (it does not block)', /No plans on this job yet — subs may skip it/.test(await txt(p, '[data-gcsi-noplans]')) && !(await p.isDisabled('[data-gcsi="send"]')));
   ok('C5 6:30 PM → "⏰ Sends 7:00 AM" next to the button', /⏰ Sends 7:00 AM/.test(await txt(p, '[data-gcsi-hold]')));
   ok('C6 reading the list sent nothing and made no invite', MAIL.length === 0 && invRows('J1').length === 0 && HUB.every(h => /^GET /.test(h)), HUB);
@@ -109,16 +112,19 @@ try {
   await p.click('[data-gcsi="none"]');
   ok('C7 ☐ None → 0 ticked, "📨 Send 0 invites" disabled', /0 of 5 ticked/.test(await txt(p, '[data-gcsi-count]')) && await p.isDisabled('[data-gcsi="send"]'));
   await p.click('[data-gcsi="all"]');
-  ok('C8 ☑ Select all → 5 of 5 (incl. the ⚠ one — a person may)', /5 of 5 ticked/.test(await txt(p, '[data-gcsi-count]')) && await p.isChecked('[data-gcsi-tick="spark@sparkelec.test"]'));
+  ok('C8 ☑ Select all → 4 of 5: every row but the ⚠ License needed one', /4 of 5 ticked/.test(await txt(p, '[data-gcsi-count]')) && !(await p.isChecked('[data-gcsi-tick="spark@sparkelec.test"]')) && await p.isChecked('[data-gcsi-tick="beta@betapaint.test"]'));
+  await p.click('[data-gcsi-tick="spark@sparkelec.test"]');
+  ok('C8b ticking the ⚠ one by hand still works (5 of 5), the warning stays on the row', /5 of 5 ticked/.test(await txt(p, '[data-gcsi-count]')) && await p.isChecked('[data-gcsi-tick="spark@sparkelec.test"]') && /License needed/.test(await txt(p, '[data-gcsi-row="spark@sparkelec.test"]')));
   await p.click('[data-gcsi-tick="spark@sparkelec.test"]'); await p.click('[data-gcsi-tick="beta@betapaint.test"]');
   ok('C9 untick two → "📨 Send 3 invites"', /📨 Send 3 invites/.test(await txt(p, '[data-gcsi="send"]')));
   await p.click('[data-gcsi="send"]');
   await until(async () => /invited/.test(await txt(p, '[data-gcsi-msg]')));
-  const posts = HUB.filter(h => /^POST /.test(h)).map(h => JSON.parse(h.slice(5)));
+  const posts = HUB.filter(h => /^POST /.test(h)).map(h => JSON.parse(h.slice(5))).filter(x => x.op !== 'substar');
   ok('C10 ONE op invite with exactly the 3 ticked (the existing path)', posts.length === 1 && posts[0].op === 'invite' && posts[0].jobId === 'J1' && posts[0].emails.slice().sort().join() === 'alpha@alphapaint.test,delta@deltapaint.test,site@sitepaint.test', posts);
   ok('C11 held: "✉️ 3 invited · ⏰ Sends 7:00 AM (3 wait for the morning)"; nothing e-mailed; 3 invite rows', /✉️ 3 invited · ⏰ Sends 7:00 AM \(3 wait/.test(await txt(p, '[data-gcsi-msg]')) && MAIL.length === 0 && invRows('J1').join() === 'alpha@alphapaint.test,delta@deltapaint.test,site@sitepaint.test', [await txt(p, '[data-gcsi-msg]'), MAIL.length, invRows('J1')]);
   await until(async () => (await p.$$('[data-gcsi-row]')).length === 2);
   ok('C12 the list then shows only the two not sent (Beta, Spark)', (await p.$$eval('[data-gcsi-row]', l => l.map(e => e.getAttribute('data-gcsi-row')).join())) === 'beta@betapaint.test,spark@sparkelec.test');
+  ok('C12b nobody was starred by any of that (no op substar)', !HUB.some(h => /substar/.test(h)));
   await p.keyboard.press('Escape');
   ok('C13 Esc closes it; no dialogs, no page errors', !(await p.$('#gcsi-ov')) && dialogs === 0 && errs.length === 0, errs);
   await p.context().close();
@@ -132,9 +138,48 @@ try {
   const pc = await crmPage();
   await pc.click('[data-gcsi-open="J1"]');
   await pc.waitForSelector('[data-gcsi-err]', { timeout: 20000 });
-  ok('C15 field staff (may not invite) → the server says so; no list, no Send', /Only an admin, an estimator or the office/.test(await txt(pc, '[data-gcsi-err]')) && !(await pc.$('[data-gcsi="send"]')));
+  ok('C15 field staff (may not invite) → the server says so; no list, no Send', /Only an admin, an Executive, the office, an estimator, a PM or an APM/.test(await txt(pc, '[data-gcsi-err]')) && !(await pc.$('[data-gcsi="send"]')));
   await pc.context().close();
   WHO = { email: OWN, name: 'Demo Owner', admin: true, role: 'admin' };
+
+  console.log('\nF. ⭐ favorites (CRM)');
+  putRow('jobs', 'J3', { id: 'J3', title: 'Demo Gym Paint', address: '9 Demo Rd, Memphis, TN 38103', city: 'Memphis', county: 'Shelby', state: 'TN', status: 'open', visibility: 'private', draft: false, bidDueDate: DAY(30), tradesSought: 'Painting', postedAt: ago(4), postedBy: OWN, createdAt: ago(4) }, { job_id: 'J3' });
+  const pf = await crmPage({ width: 1100, height: 1000 });
+  await pf.evaluate(() => { document.getElementById('b').innerHTML = window._gcSuggestInv.btn('J3', 'Demo Gym Paint'); });
+  await pf.click('[data-gcsi-open="J3"]'); await pf.waitForSelector('[data-gcsi-list]', { timeout: 20000 });
+  const f0r = await pf.$$eval('[data-gcsi-row]', l => l.map(e => e.getAttribute('data-gcsi-row')));
+  ok('F1 Demo Gym Paint: ⭐ Delta, Alpha, Beta (no area — not ticked), Site Painters', f0r.join() === 'delta@deltapaint.test,alpha@alphapaint.test,beta@betapaint.test,site@sitepaint.test' && !(await pf.isChecked('[data-gcsi-tick="beta@betapaint.test"]')), f0r);
+  await pf.click('[data-gcsi-row="beta@betapaint.test"] [data-gcfav-star]');
+  await until(async () => (await pf.$$eval('[data-gcsi-row]', l => l.map(e => e.getAttribute('data-gcsi-row')).join())).startsWith('beta@') || (await pf.$$eval('[data-gcsi-row]', l => l[1] && l[1].getAttribute('data-gcsi-row'))) === 'beta@betapaint.test');
+  const f1r = await pf.$$eval('[data-gcsi-row]', l => l.map(e => e.getAttribute('data-gcsi-row')));
+  const sp1 = HUB.filter(h => /substar/.test(h)).map(h => JSON.parse(h.slice(5)));
+  ok('F2 ☆ on Beta → ONE op substar (crmId v_beta, on) → ⭐ Beta moves up with the favorites and is ticked (no area on file, but a favorite); "is a favorite" toast', sp1.length === 1 && sp1[0].crmId === 'v_beta' && sp1[0].on === true && f1r.slice(0, 2).sort().join() === 'beta@betapaint.test,delta@deltapaint.test' && await pf.isChecked('[data-gcsi-tick="beta@betapaint.test"]') && /⭐/.test(await txt(pf, '[data-gcsi-row="beta@betapaint.test"] [data-gcfav-star]')) && /Beta Painting is a favorite/.test(JSON.stringify(await pf.evaluate(() => window.TOASTS))), { f1r, sp1 });
+  await pf.click('[data-gcsi="fav"]');
+  ok('F3 "⭐ Favorites (2)" shows only the starred', (await pf.$$eval('[data-gcsi-row]', l => l.map(e => e.getAttribute('data-gcsi-row')).sort().join())) === 'beta@betapaint.test,delta@deltapaint.test');
+  await pf.click('[data-gcsi="fav"]');
+  await pf.screenshot({ path: path.join(SHOTS, 'suggestinv_3.png'), fullPage: false });
+  const lg = (await F.hub.handler({ httpMethod: 'GET', headers: {}, queryStringParameters: { subfavs: '1' }, body: '' }).catch(() => null));
+  const FVm = require(path.join(BUILD, 'netlify/functions/_lib/subfav.js')), lg2 = await FVm.log(10);
+  ok('F4 logged: who (the Owner) and when', lg2.length === 1 && lg2[0].by === OWN && lg2[0].on === true && !!lg2[0].at && lg2[0].crmId === 'v_beta', lg2);
+  await pf.keyboard.press('Escape');
+  /* the 👷 Subs list: a row's ☆ / ⭐ and "⭐ Favorites only" (the CRM's own table, here as plain rows) */
+  await pf.evaluate(() => {
+    window._crm = { vendors: [{ id: 'v_alpha', name: 'Alpha Painting', email: 'alpha@alphapaint.test', isSub: true, subFlag: '' }, { id: 'v_delta', name: 'Delta Painting', email: 'delta@deltapaint.test', isSub: true, subFlag: 'preferred' }, { id: 'v_bad', name: 'Bad Paint', email: 'bad@badpaint.test', isSub: true, subFlag: 'dnu' }], subs: [] };
+    const G = window._gcSuggestInv, rows = window._crm.vendors;
+    document.getElementById('host').insertAdjacentHTML('afterend', '<div id="subs" style="margin-top:12px;background:#fff;border:1px solid #e2e8f0;border-radius:10px;padding:12px"><h3 style="margin:0 0 6px">👷 Subs</h3><div id="fbar">' + G.favBar() + '</div><table class="gc-subcomp"><thead><tr><th>Name</th></tr></thead><tbody>'
+      + rows.map(r => '<tr data-row="' + r.id + '"><td><b>' + r.name + '</b><div data-gcfav-row="' + r.id + '">' + G.starBtn(r) + '</div></td></tr>').join('') + '</tbody></table></div>');
+  });
+  await until(() => pf.evaluate(() => window._gcSuggestInv.favs().length > 0));
+  ok('F5 👷 Subs rows: ☆ Alpha, ⭐ Delta; none on a ⛔ Do-not-use sub', /☆/.test(await txt(pf, '[data-gcfav-row="v_alpha"]')) && /⭐/.test(await txt(pf, '[data-gcfav-row="v_delta"]')) && !(await pf.$('[data-gcfav-row="v_bad"] [data-gcfav-star]')));
+  await pf.click('[data-gcfav-row="v_alpha"] [data-gcfav-star]');
+  await until(async () => /⭐/.test(await txt(pf, '[data-gcfav-row="v_alpha"]')));
+  const recA = await pf.evaluate(() => window._crm.vendors.find(v => v.id === 'v_alpha'));
+  ok('F6 ☆ on Alpha\'s row → op substar → ⭐; the CRM record\'s ⭐ Preferred flag set (who / when on it too)', /⭐/.test(await txt(pf, '[data-gcfav-row="v_alpha"]')) && recA.subFlag === 'preferred' && !!recA.subFlagAt && /Demo Owner|owner@/.test(recA.subFlagBy), recA);
+  await pf.check('[data-gcfav-only]');
+  ok('F7 "⭐ Favorites only" hides the rows that are not starred', await pf.isVisible('tr[data-row="v_alpha"]') && await pf.isVisible('tr[data-row="v_delta"]') && !(await pf.isVisible('tr[data-row="v_bad"]')));
+  await pf.uncheck('[data-gcfav-only]');
+  ok('F8 no dialogs, no page errors, no e-mail', dialogs === 0 && errs.length === 0 && MAIL.length === 0, errs);
+  await pf.context().close();
 
   console.log('\nS. the bid site');
   const ctx = await W.bidsCtx(browser, BUILD, F, 'desktop', { deviceScaleFactor: 2 });
@@ -147,19 +192,31 @@ try {
   await P.click('[data-sugg-open]');
   await P.waitForSelector('[data-sugg-list]', { timeout: 20000 });
   const srows = await P.$$eval('[data-sugg-row]', l => l.map(e => e.getAttribute('data-sugg-row')));
-  ok('S2 the same list as the CRM (Memphis job): Alpha, Beta, Delta, Site Painters, Spark', srows.join() === 'alpha@alphapaint.test,beta@betapaint.test,delta@deltapaint.test,site@sitepaint.test,spark@sparkelec.test', srows);
+  ok('S2 the same list as the CRM (Memphis job): the ⭐ ones first (Alpha, Beta, Delta — starred above), then Site Painters, Spark', srows.slice(0, 3).sort().join() === 'alpha@alphapaint.test,beta@betapaint.test,delta@deltapaint.test' && srows.slice(3).join() === 'site@sitepaint.test,spark@sparkelec.test', srows);
   ok('S3 why (trade • area), "⚠ License needed" unticked, the plans warning, "⏰ Sends 7:00 AM", "📨 Send 4 invites"', /Painting • serves Memphis, Shelby County, TN/.test(await txt(P, '[data-sugg-row="alpha@alphapaint.test"]')) && /License needed — Electrical/.test(await txt(P, '[data-sugg-row="spark@sparkelec.test"]'))
-    && !(await P.isChecked('[data-sugg-tick="spark@sparkelec.test"]')) && /No plans on this job yet — subs may skip it/.test(await txt(P, '[data-sugg-noplans]')) && /Sends 7:00 AM/.test(await txt(P, '[data-sugg-hold]')) && /Send 4 invites/.test(await txt(P, '[data-sugg-send]')));
+    && !(await P.isChecked('[data-sugg-tick="spark@sparkelec.test"]')) && /No plans on this job yet — subs may skip it/.test(await txt(P, '[data-sugg-noplans]')) && /Sends 7:00 AM/.test(await txt(P, '[data-sugg-hold]')) && /Send 4 invites/.test(await txt(P, '[data-sugg-send]')) && /⭐/.test(await txt(P, '[data-sugg-star="beta@betapaint.test"]')) && /☆/.test(await txt(P, '[data-sugg-star="site@sitepaint.test"]')));
   await P.locator('[data-sugg]').scrollIntoViewIfNeeded();
   await P.locator('[data-sugg]').screenshot({ path: path.join(SHOTS, 'suggestinv_2.png') });
   await P.click('[data-sugg-none-btn]');
   ok('S4 None → Send disabled', await P.isDisabled('[data-sugg-send]'));
-  await P.click('[data-sugg-all]'); await P.click('[data-sugg-tick="spark@sparkelec.test"]');
+  await P.click('[data-sugg-all]');
+  ok('S4b Select all skips the ⚠ License needed row (4 of 5)', !(await P.isChecked('[data-sugg-tick="spark@sparkelec.test"]')) && /4 of 5/.test(await txt(P, '[data-sugg-count]')));
   await P.click('[data-sugg-send]');
   await until(async () => /invited/.test(await txt(P, '[data-sugg-msg]')), 20000);
   ok('S5 Send → invite-send (the existing path): 4 invited, held for 7:00 AM, nothing e-mailed; rows made', /4 invited · ⏰ Sends 7:00 AM \(4\)/.test(await txt(P, '[data-sugg-msg]')) && MAIL.length === 0 && invRows('J2').join() === 'alpha@alphapaint.test,beta@betapaint.test,delta@deltapaint.test,site@sitepaint.test', [await txt(P, '[data-sugg-msg]'), invRows('J2')]);
   await until(async () => (await P.$$('[data-sugg-row]')).length === 1);
   ok('S6 the list then shows only Spark Electric; the job\'s invite list shows the 4', (await P.$$eval('[data-sugg-row]', l => l.map(e => e.getAttribute('data-sugg-row')).join())) === 'spark@sparkelec.test' && !!(await until(() => P.$('[data-invite-row="alpha@alphapaint.test"]'), 10000)));
+  /* ⭐ on the bid site's approved subs */
+  await P.click('text=' + 'Approved Subs').catch(() => {});
+  await P.waitForSelector('[data-sub-star]', { timeout: 20000 });
+  ok('S8 approved subs: a ☆ / ⭐ on each (Site Painters ☆) and "⭐ Favorites"', /☆/.test(await txt(P, '[data-sub-star="u_site"]')) && !!(await P.$('[data-fav-only]')));
+  await P.click('[data-sub-star="u_site"]');
+  await until(async () => /⭐/.test(await txt(P, '[data-sub-star="u_site"]')), 15000);
+  const lg3 = await require(path.join(BUILD, 'netlify/functions/_lib/subfav.js')).log(10);
+  ok('S9 ☆ → ⭐ Site Painters (sub-star, logged: the Owner, when; a bid-site account → by e-mail)', /⭐/.test(await txt(P, '[data-sub-star="u_site"]')) && lg3[0] && lg3[0].key === 'e:site@sitepaint.test' && lg3[0].by === OWN && lg3[0].on === true, lg3[0]);
+  await P.click('[data-fav-only]');
+  ok('S10 "⭐ Favorites" shows only the starred approved subs', (await P.$$('[data-sub-star]')).length === 1);
+  await P.click('[data-fav-only]');
   ok('S7 no dialogs, no page errors', dialogs === 0 && errs.length === 0, errs);
   await ctx.close();
 } catch (e) { ok('no crash: ' + String(e && e.message).slice(0, 300), false); }
