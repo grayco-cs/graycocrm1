@@ -507,6 +507,35 @@ async function pmHoldIt(rec, who, unsure){
     assignees: [who.email], assignee: name, forUser: who.email, personal: true, shared: false, office: false, prio: 'low', quiet: true, kind: 'textin', textinId: rec.id, due: ymdC(at), addedBy: '📱 Texted in', addedAt: at, createdAt: at, updatedAt: at, done: false });
   return { ask: !asked };
 }
+/* patch PMTEXT2 (owner 12/10): a words-only staff text (no PO, no file) from a filing role (admin / office / PM / APM / super /
+   estimator — never crew, customers or subs) whose sender has exactly ONE open job → that job's notes + Job Messages + one line back.
+   missed-call.js asks this LAST among the staff paths (PO-first job note, estimate drafts, appointments, alert answers, clock-out
+   all come first). 0 or several open jobs, a PO in the words, a one-word "ok" → null (today's behaviour; never "Which PO?"). */
+const ACK = /^\s*(?:(?:ok(?:ay)?|k|thanks?|thank you|thx|ty|yes|yep|yeah|no|nope|got it|will do|on it|sounds good|cool|great|perfect|👍|👌|✅)[\s,.!]*)+$/i;
+async function wordsOnly(p){
+  const ph = phone10(p && p.From), body = s(p && p.Body), sid = s(p && (p.MessageSid || p.SmsSid));
+  if (ph.length !== 10 || !body || (parseInt(p.NumMedia, 10) || 0) > 0) return null;
+  if (ACK.test(body) || body.replace(/[^A-Za-z0-9]+/g, ' ').trim().split(' ').filter(Boolean).length < 2) return null;
+  let who = null; try { who = await whoIs(ph); } catch (e) { who = null; }
+  if (!who || !who.pm) return null;
+  const ctx = await placesCtx();
+  if (PT().poJobs(body, ctx.jobs).length) return null;
+  const job = PT().onlyJob(who, ctx.jobs); if (!job) return null;
+  const at = new Date(_D.now()).toISOString(), po = jobPO(job), id = 'TW_' + (sid || hash(ph + '|' + body + '|' + at.slice(0, 16)));
+  if ((await listOf()).some(x => x && x.id === 'PT_' + id)) return { handled: true, staff: who.email, skipped: 'already handled' };
+  const jm = await _D.listRead('gc_job_messages').catch(() => []);
+  if (arr(jm).some(m => m && m.id === 'PT_' + id)) return { handled: true, staff: who.email, skipped: 'already handled' };
+  const note = clip(body, 1000), row = { id: 'TN_' + (po || s(job.id)) + '_' + hash(id + '|note'), pid: s(job.id), po: po || '', text: note, by: who.name, byEmail: who.email, at, via: '📱 text (their only open job)' };
+  let ok = false; try { ok = !!(await _D.textNote(row)); } catch (e) { ok = false; }
+  if (!ok) return null;   /* not kept: today's path takes it */
+  const data = ctx.data, tell = await tellFor(data, job, { by: { email: who.email } });
+  await msgUpsert({ id: 'PT_' + id, pid: s(job.id), authorId: who.email, authorName: '📱 ' + who.name + ' (text)', authorEmail: who.email,
+    text: '📝 Note by text (their only open job): ' + note, tags: tell.map(x => x.id), mentions: tell.map(x => ({ id: x.id, e: x.e, n: x.n })), notify: tell, at, source: 'pmtext', po, note, filed: [], held: false });
+  try { await _D.comms(s(job.id), { id: 'textnote_' + id, kind: 'note', dir: 'in', at, from: who.email, fromName: who.name, subject: '📱 Note by text', text: note }); } catch (e) {}
+  const reply = 'GrayCo: Got it — ' + (po || jobTitle(job)) + ': note → Notes.';
+  const sent = await answer(ph, reply, p.To, who, at);
+  return { handled: true, kind: 'words only', staff: who.email, pid: s(job.id), po, reply, sent };
+}
 /* who on the job hears (🔔 For you): its PM / estimator through the owner's routing (route.js 'portal_message'); never the sender */
 async function tellFor(data, p, rec){
   const users = arr(data.users), emails = [];
@@ -598,4 +627,4 @@ async function act(who, b){
   return { ok: true, item: (await listOf()).find(y => y && y.id === x.id) || null, target: r.target };
 }
 
-module.exports = { whoIs, pmFile, HOLD_MS, KEY, CTX, WINDOW_MS, MAX_FILES, MAX_TOTAL, LIMIT_TEXT, inbound, processMms, fileTo, decide, hitsIn, intent, staffOf, isStaffUser, streetKey, nameFor, placeLabel, list, choices, act, handoffOk, sigOf, leadCode, _D };
+module.exports = { wordsOnly, whoIs, pmFile, HOLD_MS, KEY, CTX, WINDOW_MS, MAX_FILES, MAX_TOTAL, LIMIT_TEXT, inbound, processMms, fileTo, decide, hitsIn, intent, staffOf, isStaffUser, streetKey, nameFor, placeLabel, list, choices, act, handoffOk, sigOf, leadCode, _D };

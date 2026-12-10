@@ -228,6 +228,36 @@ const again = mms(PAT, 'S251 photos', [I(11)]); n0 = SMS.length;
 await TI.inbound(again, { inline: true }); const r2 = await TI.inbound(again, { inline: true });
 ok(r2 && r2.skipped === 'already handled' && SMS.length === n0 + 1, 'a retried webhook is handled once', r2);
 
+/* ── I. words only (PMTEXT2) ── */
+section('I. words only, no PO, no file → the sender\'s only open job (notes + Job Messages + one line)');
+NOW += 60 * 60e3; delete OPTOUT[ANN];
+let nn = NOTES.length; n0 = SMS.length;
+const w = { From: '+1' + ERIN, To: '+19015550100', Body: 'Walked the roof today, decking soft near the chimney', MessageSid: 'SMw1', NumMedia: '0' };
+r = await TI.wordsOnly(w);
+keep('words only, estimator with one open job', r);
+ok(r && r.handled && r.pid === 'p3' && r.po === 'T601', 'only open job → T601', r);
+ok(NOTES.length === nn + 1 && NOTES[nn].pid === 'p3' && NOTES[nn].text === w.Body, 'the words → the job\'s notes', NOTES[nn]);
+m = list('gc_job_messages').find(x => x.id === 'PT_TW_SMw1');
+ok(m && m.pid === 'p3' && /Note by text/.test(m.text) && m.text.indexOf(w.Body) >= 0, 'kept in Job Messages on the job', m);
+ok(SMS.length === n0 + 1 && lastSms().to === ERIN && lastSms().body === 'GrayCo: Got it — T601: note → Notes.', 'one line back', lastSms());
+const again2 = await TI.wordsOnly(w);
+ok(again2 && again2.skipped === 'already handled' && SMS.length === n0 + 1 && NOTES.length === nn + 1, 'a retried webhook is handled once');
+nn = NOTES.length; n0 = SMS.length;
+ok(await TI.wordsOnly({ From: '+1' + PAT, To: '+19015550100', Body: 'Crew is running late this morning', MessageSid: 'SMw2', NumMedia: '0' }) === null, 'several open jobs → null (today\'s behaviour, no "Which PO?")');
+ok(await TI.wordsOnly({ From: '+1' + CAL, To: '+19015550100', Body: 'Crew is running late this morning', MessageSid: 'SMw3', NumMedia: '0' }) === null, 'crew → null');
+ok(await TI.wordsOnly({ From: '+1' + CUST, To: '+19015550100', Body: 'When are you coming back out', MessageSid: 'SMw4', NumMedia: '0' }) === null, 'a customer → null');
+ok(await TI.wordsOnly({ From: '+1' + ERIN, To: '+19015550100', Body: 'T601 dumpster pulled', MessageSid: 'SMw5', NumMedia: '0' }) === null, 'a PO in the words → null (the PO-first job note path)');
+ok(await TI.wordsOnly({ From: '+1' + ERIN, To: '+19015550100', Body: 'ok thanks', MessageSid: 'SMw6', NumMedia: '0' }) === null && await TI.wordsOnly({ From: '+1' + ERIN, To: '+19015550100', Body: 'Ok', MessageSid: 'SMw7', NumMedia: '0' }) === null, 'a one-word / "ok thanks" acknowledgement → null');
+ok(NOTES.length === nn && SMS.length === n0, 'nothing noted, nothing texted for those');
+OPTOUT[ERIN] = true;
+r = await TI.wordsOnly({ From: '+1' + ERIN, To: '+19015550100', Body: 'Ordered the ridge vent for Thursday', MessageSid: 'SMw8', NumMedia: '0' });
+keep('words only, sender texted STOP (built but NOT sent)', r);
+ok(r && r.handled && NOTES.length === nn + 1 && SMS.length === n0 && r.sent && r.sent.skipped === 'texted STOP', 'STOP: noted on the job, no answer', r && r.sent);
+delete OPTOUT[ERIN];
+const mcSrc = fs.readFileSync(FN + '/missed-call.js', 'utf8');
+const iW = mcSrc.indexOf('.wordsOnly(p)'), iSA = mcSrc.indexOf('SA().staffInbound(ph, body'), iTO = mcSrc.indexOf("textclockout.js').live(");
+ok(iW > iSA && iW > iTO && iSA > 0 && iTO > 0, 'missed-call asks it after the PO note / estimate / appointment / alert-answer / clock-out paths');
+
 /* ── H. the page ── */
 section('H. the page patch');
 const tmp = path.join(os.tmpdir(), 'pmtext_idx_' + process.pid + '.html');
