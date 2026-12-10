@@ -41,7 +41,7 @@ function analyze(data, t){
   const out = [];
   const dead = {}; (Array.isArray(data.gc_deleted_projects) ? data.gc_deleted_projects : []).forEach(function(x){ dead[s(x)] = 1; });
   /* 1. duplicate customers: same e-mail, same phone, or same name + same street number/name */
-  const cust = arr(data.customers).filter(function(c){ return c.id && c.deleted !== true && !c._deleted; });
+  const cust = arr(data.customers).filter(function(c){ return c.id && c.deleted !== true && !c._deleted && !(c.archived === true && s(c.mergedInto)); });   /* patch DUPGROUP: a record merged into another (archived) is not a duplicate */
   const parent = {}; function find(x){ while (parent[x] !== x) { parent[x] = parent[parent[x]]; x = parent[x]; } return x; }
   function union(a, b){ a = find(a); b = find(b); if (a !== b) parent[b] = a; }
   cust.forEach(function(c){ parent[s(c.id)] = s(c.id); });
