@@ -94,7 +94,7 @@ function isMerged(id){ id = s(id); if (!id) return false; var e = STORE.merges[i
 var REFK = { subId: 1, vendorId: 1, crmSubId: 1, subcontractorId: 1, awardedSubId: 1, awardSubId: 1 };
 function refsFix(map){
   if (!Object.keys(map).length) return 0; var total = 0;
-  [['projects', '_setProjects'], ['schedule', '_setSchedule'], ['expenses', '_setExpenses']].forEach(function(L){
+  [['projects', '_setProjects'], ['schedule', '_setSchedule'], ['expenses', '_setExpenses'], ['invoices', '_setInvoices'], ['projectDocs', '_setProjectDocs']].forEach(function(L){   /* patch SUBMERGE2 */ 
     var list = arr(W._crm && W._crm[L[0]]), hit = false;
     var walk = function(o, depth, fix){ if (!o || typeof o !== 'object' || depth > 3) return o; var c = null;
       Object.keys(o).forEach(function(k){ var v = o[k];
@@ -141,8 +141,15 @@ function fold(cur, why){
   if (!M || !staff() || !ready() || busy()) return cur;
   if (!TRIED) { loadStore().then(function(){ run('archive read'); }); return cur; }
   cur = cur.filter(function(r){ return r && !tomb(r.id); });
+  cur = fullerFix(cur);   /* patch SUBMERGE2: a merged record keeps the fuller name of its person ("Luis" → "Luis Cancino") */
   var pairs = pairsOf(cur);
   return pairs.length ? doMerge(cur, pairs, why || 'load') : (function(){ try { refsFix(refMap()); } catch (e) { warn(e); } return cur; })();   /* a job / schedule item loaded after the merge: its old sub id → the main record */
+}
+function fullerFix(cur){   /* patch SUBMERGE2: once per record, idempotent (the fuller name makes it say nothing the next time); the short name kept on contactShortWas */
+  var M = SM(), fu = {}; if (!M || !M.fullerContact) return cur;
+  try { cur.forEach(function(r){ var n = r && M.fullerContact(r); if (n) fu[s(r.id)] = n; }); if (!Object.keys(fu).length) return cur;
+    var at = nowIso(), fix = function(r){ var n = r && fu[s(r.id)]; return n && M.fullerContact(r) === n ? Object.assign({}, r, { contact: n, contactShortWas: s(r.contact), updatedAt: at, savedAt: at }) : r; };
+    setList(function(prev){ return arr(prev).map(fix); }); pushList(); return cur.map(fix); } catch (e) { warn(e); return cur; }
 }
 function pairsOf(cur){
   var M = SM(), pairs = [];

@@ -577,11 +577,16 @@ async function subsList(jobId){
     /* patch SUBCO (Owner 12/9: "same company — 2 people … send to both; when I say a first name, send to that one"): each other person at this company
        with an e-mail is its own pickable row (coId = the company) — a company pick is all of them, a person pick is that one e-mail */
     SM.peopleOf(rr).forEach(p => {
-      const pe = low(p.email); if (!SP.okEmail(pe) || seen[pe]) return; seen[pe] = 1;
+      const pe = low(p.email);
+      /* patch SUBMERGE2: the same person's other e-mail (two records merged: "Luis" + "Luis Cancino") is NOT its own row — it rides on the
+         person's row (alsoEmails: an invite gives it the job's access too; the e-mail itself goes to the row's e-mail) */
+      const also = arr(p.alsoEmails).map(low).filter(x => SP.okEmail(x) && !seen[x] && x !== pe);
+      if (also.length && SP.okEmail(pe)) { const row = out.find(x => x.email === pe && x.coId === s(c.id)); if (row) { also.forEach(x => { seen[x] = 1; }); row.alsoEmails = arr(row.alsoEmails).concat(also); if (!row.onBidSite) row.onBidSite = also.some(x => us.some(u => low(u.email) === x && u.role === 'sub' && u.approved)); if (also.some(x => invited[x])) row.invited = true; return; } }
+      if (!SP.okEmail(pe) || seen[pe]) return; seen[pe] = 1; also.forEach(x => { seen[x] = 1; });
       const pu = us.find(x => low(x.email) === pe), base = out[out.length - 1].email === c.email ? out[out.length - 1] : null;
       out.push({ noInvite: noInvite || undefined, email: pe, name: p.name || s(pu && pu.name), company: c.company || c.name || '', trade: arr(p.trades)[0] || c.trade || '', trades: uniqTrades(arr(p.trades).length ? p.trades : (base ? base.trades : [])),
         flag: c.flag, grade: c.grade, score: c.score, lang: langOf(pu, rr), onBidSite: !!(pu && pu.approved), invited: !!invited[pe], invitedCount: invN[pe] || 0, crmId: s(c.id), portalUserId: s(pu && pu.id),
-        contact: p.name, phone: s(p.phone), coId: s(c.id), person: p.name, role: s(p.role), entity: s(p.entity), contactOf: s(c.id), pp: base ? base.pp : papersSum(rr, null) });
+        contact: p.name, phone: s(p.phone), coId: s(c.id), person: p.name, role: s(p.role), entity: s(p.entity), contactOf: s(c.id), pp: base ? base.pp : papersSum(rr, null), alsoEmails: also.length ? also : undefined /* patch SUBMERGE2 */ });
     });
   });
   us.filter(u => u.role === 'sub' && u.approved && SP.okEmail(low(u.email)) && !seen[low(u.email)]).forEach(u => {
@@ -649,6 +654,14 @@ async function invite(who, b){
     if (!byEmail[t.email]) rows.push(SP.rowFor('invites', inv));
     sent.push({ t, inv });
   }
+  /* patch SUBMERGE2: a merged sub's other e-mail(s) for the same person get the job's access too (they sign in to the bid site with either);
+     the invite e-mail goes to the picked e-mail only (one recipient per send) */
+  let alsoN = 0;
+  for (const t of targets) for (const ae of arr(t.alsoEmails).map(low).filter(SP.okEmail)) {
+    if (byEmail[ae] || ae === t.email) continue;
+    const inv = { id: 'i_' + Date.now().toString(36) + crypto.randomBytes(4).toString('hex'), jobId, email: ae, token: crypto.randomBytes(16).toString('hex'), createdAt: at, createdBy: who.email, createdByName: who.name || who.email, via: 'crm', aliasOf: t.email };
+    byEmail[ae] = inv; rows.push(SP.rowFor('invites', inv)); alsoN++;
+  }
   if (rows.length) await SP.upsertRows(rows, who.email);
   let mailed = 0, es = 0;
   const BM = require('./_lib/bidmail.js'), sw = await BM.cfg();   /* patch BIDSITE3: Admin → 📧 Bid site e-mails → Invite e-mail */
@@ -663,7 +676,7 @@ async function invite(who, b){
     try { if (await require('./_lib/bidinvite.js').sendMail(x.t.email, m, { jobId: jobId, lang: isEs ? 'es' : 'en' })) { mailed++; x.inv.mailedAt = nowIso(); } } catch (e) {}   /* patch SUBQUIET: a sub we picked → urgent */
   }
   try { const st = sent.filter(x => x.inv.mailedAt).map(x => SP.rowFor('invites', x.inv)); if (st.length) await SP.upsertRows(st, who.email); } catch (e) {}
-  return { ok: true, invited: rows.length, mailed, spanish: es, to: sent.length, visibility: job.draft ? 'draft' : (job.visibility || 'public'), mailOff: !sw.invite };
+  return { ok: true, invited: rows.length - alsoN, alsoAccess: alsoN || undefined, mailed, spanish: es, to: sent.length, visibility: job.draft ? 'draft' : (job.visibility || 'public'), mailOff: !sw.invite };
 }
 
 async function visibility(who, b){

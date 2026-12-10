@@ -66,7 +66,7 @@ function match(x, list, opts){
     var why = [];
     if (xe.length && emailsOf(r).some(function(e){ return xe.indexOf(e) > -1; })) why.push('e-mail');
     if (xp.length && phonesOf(r).some(function(p){ return xp.indexOf(p) > -1; })) why.push('phone');
-    if (xc.length && cosOf(r).some(function(c){ return xc.indexOf(c) > -1; })) why.push('company name');
+    if (xc.length && (cosOf(r).some(function(c){ return xc.indexOf(c) > -1; }) || sameCompact(xc, cosOf(r)) /* patch SUBMERGE2: spacing */)) why.push('company name');
     if (why.length) hits.push({ rec: r, why: why.join(' + ') });
   });
   if (hits.length === 1) return { kind: 'strong', rec: hits[0].rec, why: hits[0].why, cands: hits };
@@ -274,29 +274,103 @@ function whenOf(r){
 function pairKey(a, b){ return [s(a), s(b)].sort().join('|'); }
 function isSubRec(r){ return r.isSub === true || (r.isSub !== false && !!r.portal); }
 function hasContact(r){ return emailsReal(r).length > 0 || phonesOf(r).length > 0; }
-function relate(a, b){
-  var ca = cosOf(a), cb = cosOf(b), same = ca.some(function(c){ return cb.indexOf(c) > -1; }), simi = !same && ca.some(function(c){ return cb.some(function(d){ return similarCo(c, d); }); });
+function relate(a, b, ctx){
+  var ca = cosOf(a), cb = cosOf(b), same = ca.some(function(c){ return cb.indexOf(c) > -1; }) || sameCompact(ca, cb)   /* patch SUBMERGE2: "Uniteddrywall" = "United Drywall" */, simi = !same && ca.some(function(c){ return cb.some(function(d){ return similarCo(c, d); }); });
   var ea = emailsReal(a), eb = emailsReal(b), em = ea.some(function(e){ return eb.indexOf(e) > -1; });
   var pa = phonesOf(a), pb = phonesOf(b), ph = pa.some(function(p){ return pb.indexOf(p) > -1; });
   var la = linksOf(a), lb = linksOf(b), ia = idsOf(a), ib = idsOf(b);
   var ln = la.some(function(x){ return lb.indexOf(x) > -1; }) || ia.some(function(x){ return ib.indexOf(x) > -1; });
   var noName = !ca.length || !cb.length, why = [];
+  var sg = dupSignals(a, b, ea, eb);   /* patch SUBMERGE2: same contact first name / same trade / near-identical e-mail */
+  var phOk = ph && phoneSolo(a, b, pa, pb, ctx);   /* patch SUBMERGE2: the same phone alone is enough (not a shared office line, not GrayCo's own, not two separate company domains) */
   if (same) why.push('same company name'); else if (simi) why.push('similar company name');
   if (em) why.push('same e-mail'); if (ph) why.push('same phone'); if (ln) why.push('same portal sign-in');
+  if (same) sg.why.forEach(function(w){ why.push(w); });
   var sameKind = isSubRec(a) === isSubRec(b);
-  var certain = sameKind && ((same && (em || ph || ln || !hasContact(a) || !hasContact(b))) || ((em || ln) && (same || simi || noName)));
+  var certain = sameKind && ((same && (em || ph || ln || sg.any || !hasContact(a) || !hasContact(b))) || ((em || ln) && (same || simi || noName)) || phOk);
   var unsure = !certain && (same || ((simi || noName) && (em || ph || ln)) || (em || ln) || (ph && (simi || same)));
   return { certain: certain, unsure: unsure, why: why.join(' + ') || 'same company name' };
 }
+/* ── patch SUBMERGE2 (owner 12/10, the invite picker: "Uniteddrywall construction · Luis · uniteddrywall@gmail.com" and "Uniteddrywall
+   construction · Luis Cancino · uniteddrywalll.construction@gmail.com" — "same guy should've merged it better"): the same company name
+   (normalized; spacing too) with nothing ELSE identical was only ever a "Possible duplicate" card, and the e-mails were on gmail (a free-mail
+   domain proves nothing). Now the same name + ONE supporting signal is certain: the same contact first name, a trade in common, or e-mails
+   that are near-identical (the part before @ without dots / digits / "construction"-like words, edit distance ≤ 2; never info@ / office@ …).
+   The same phone (last 10 digits) alone is certain too — unless 3+ records share it (an office line / answering service), it is GrayCo's
+   own number, or the two have different company e-mail domains (two legal entities: SUBCO's Combine, never auto). */
+var EML_WORDS = /(constructions?|contracting|contractors?|services?|company|enterprises?|builders?|group)/g;
+var GENERIC_LOCAL = { info: 1, office: 1, admin: 1, sales: 1, contact: 1, billing: 1, accounts: 1, accounting: 1, estimating: 1, estimates: 1, estimate: 1, bids: 1, bid: 1, service: 1,
+  support: 1, hello: 1, mail: 1, email: 1, team: 1, jobs: 1, ap: 1, ar: 1, invoices: 1, invoice: 1, payables: 1, owner: 1, quotes: 1, quote: 1, help: 1, dispatch: 1, scheduling: 1, hr: 1, payroll: 1 };
+var GC_PHONES = { '9015850944': 1 };
+function compactCo(c){ return s(c).replace(/ /g, ''); }
+function sameCompact(ca, cb){ var A = ca.map(compactCo).filter(function(c){ return c.length >= 4; }), B = cb.map(compactCo); return A.some(function(c){ return B.indexOf(c) > -1; }); }
+function emailCore(e){ var l = low(e).split('@')[0].replace(/\+.*$/, '').replace(EML_WORDS, ' '); return l.split(/[^a-z]+/).filter(function(t){ return t && !/^(llc|inc|corp|co|ltd)$/.test(t); }).join(''); }
+function editDist(a, b, max){
+  if (Math.abs(a.length - b.length) > max) return max + 1;
+  var prev = [], cur, i, j; for (j = 0; j <= b.length; j++) prev[j] = j;
+  for (i = 1; i <= a.length; i++) { cur = [i]; var lo = cur[0];
+    for (j = 1; j <= b.length; j++) { cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); if (cur[j] < lo) lo = cur[j]; }
+    if (lo > max) return max + 1; prev = cur; }
+  return prev[b.length];
+}
+function nearEmail(ea, eb){
+  return ea.some(function(x){ return eb.some(function(y){
+    if (x === y) return false; var a = emailCore(x), b = emailCore(y);
+    if (a.length < 5 || b.length < 5 || GENERIC_LOCAL[a] || GENERIC_LOCAL[b] || GENERIC_LOCAL[x.split('@')[0]] || GENERIC_LOCAL[y.split('@')[0]]) return false;
+    return editDist(a, b, 2) <= 2; }); });
+}
+function pName(v){ return low(v).replace(/[^a-z ]+/g, ' ').replace(/\s+/g, ' ').trim(); }
+function contactNames(r){
+  var co = cosOf(r);
+  return [r.contact, r.contactName].concat(arr(r.contacts).map(function(c){ return c && typeof c === 'object' ? c.name : ''; })).map(pName)
+    .filter(function(n, i, a){ return n && a.indexOf(n) === i && co.indexOf(normCo(n)) < 0; });   /* a "contact" that is only the company name is no person */
+}
+function firstName(n){ var f = pName(n).split(' ')[0] || ''; return f.length >= 2 ? f : ''; }
+/* "Luis" ~ "Luis Cancino" (one is the other's first word / leading words); "Luis Cancino" ~ "luis cancino" */
+function samePersonName(a, b){
+  a = pName(a); b = pName(b); if (!a || !b) return false; if (a === b) return true;
+  var A = a.split(' '), B = b.split(' '); if (A[0] !== B[0] || A[0].length < 2) return false;
+  var S = A.length <= B.length ? A : B, L = S === A ? B : A;
+  return S.every(function(w, i){ return L[i] === w || (i > 0 && w.length === 1 && L[i] && L[i][0] === w); });
+}
+function dupSignals(a, b, ea, eb){
+  var why = [];
+  var na = contactNames(a).map(firstName).filter(Boolean), nb = contactNames(b).map(firstName).filter(Boolean);
+  if (na.some(function(f){ return nb.indexOf(f) > -1; })) why.push('same contact first name');
+  var ta = tradesOfRec(a).map(low), tb = tradesOfRec(b).map(low);
+  if (ta.some(function(t){ return tb.indexOf(t) > -1; })) why.push('same trade');
+  if (nearEmail(ea || emailsReal(a), eb || emailsReal(b))) why.push('near-identical e-mail');
+  return { any: why.length > 0, why: why };
+}
+function phoneSolo(a, b, pa, pb, ctx){
+  var shared = pa.filter(function(p){ return pb.indexOf(p) > -1 && !GC_PHONES[p] && !(ctx && ctx.phoneN && ctx.phoneN[p] > 2); });
+  if (!shared.length) return false;
+  var da = {}, db = {}; emailsReal(a).forEach(function(e){ if (!freeMail(e)) da[domainOf(e)] = 1; }); emailsReal(b).forEach(function(e){ if (!freeMail(e)) db[domainOf(e)] = 1; });
+  var ka = Object.keys(da), kb = Object.keys(db);
+  if (ka.length && kb.length && !ka.some(function(d){ return db[d]; })) return false;
+  return true;
+}
+/* a merged record whose main contact is the short form of a person the merge brought in ("Luis" + contact "Luis Cancino") → the fuller name
+   ('' = nothing to do; never a name a person typed, never across a Combine's legal entities). The CRM's load (gc-patch-submerge fold) applies it once. */
+function fullerContact(r){
+  if (!r || (r._fe && r._fe.contact) || !arr(r.subMerges).length) return '';
+  var c = s(r.contact).replace(/\s+/g, ' '); if (!c) return ''; var best = '';
+  arr(r.contacts).forEach(function(x){ if (!x || typeof x !== 'object' || s(x.entityId)) return; var n = s(x.name).replace(/\s+/g, ' ');
+    if (samePersonName(c, n) && pName(n).length > pName(best || c).length) best = n; });
+  return best;
+}
+/* how complete a record is (the main record of a merge: the CRM's own, then the oldest, then the most complete) */
+function fullness(r){ var n = 0; Object.keys(r || {}).forEach(function(k){ var v = r[k]; if (!emptyV(v) && v !== false) n += Array.isArray(v) ? Math.min(v.length, 5) : 1; }); return n; }
 function dupPlan(list, opts){
   opts = opts || {}; var tomb = opts.tomb || function(){ return false; }, ns = opts.notSame || {}, seen = {};
   var L = arr(list).filter(function(r){ if (!r || !s(r.id) || seen[s(r.id)] || tomb(r.id) || r.archived === true || s(r.mergedInto)) return false; seen[s(r.id)] = 1; return isSubRec(r) || r.isSub === false && !!(r.portal || r.bidPortalUserId); });
   var no = function(a, b){ return !!ns[pairKey(a.id, b.id)] || arr(a.subNotSame).indexOf(s(b.id)) > -1 || arr(b.subNotSame).indexOf(s(a.id)) > -1; };
   var par = {}, find = function(x){ while (par[x] && par[x] !== x) x = par[x]; return x; }, why = {}, review = [];
   L.forEach(function(r){ par[s(r.id)] = s(r.id); });
+  var ctx = { phoneN: {} }; L.forEach(function(r){ phonesOf(r).forEach(function(p){ ctx.phoneN[p] = (ctx.phoneN[p] || 0) + 1; }); });   /* patch SUBMERGE2: a phone on 3+ records is a shared line */
   for (var i = 0; i < L.length; i++) for (var j = i + 1; j < L.length; j++) {
     var a = L[i], b = L[j]; if (no(a, b)) continue;
-    var x = relate(a, b);
+    var x = relate(a, b, ctx);
     if (x.certain) { var ra = find(s(a.id)), rb = find(s(b.id)); if (ra !== rb) par[rb] = ra; why[s(a.id) + '|' + s(b.id)] = x.why; }
     else if (x.unsure) review.push({ a: a, b: b, why: x.why, key: pairKey(a.id, b.id) });
   }
@@ -307,8 +381,8 @@ function dupPlan(list, opts){
     /* a group may never hold two records staff said are different (A~B, B~C, but A ≠ C): then nothing in it is merged on its own */
     var bad = g.some(function(a, i){ return g.some(function(b, j){ return j > i && no(a, b); }); });
     if (bad) { review.push({ a: g[0], b: g[1], why: 'same company (but staff said two of these are not the same)', key: pairKey(g[0].id, g[1].id) }); return; }
-    g = g.slice().sort(function(a, b){ return (madeByPortal(a) ? 1 : 0) - (madeByPortal(b) ? 1 : 0) || whenOf(a) - whenOf(b) || s(a.id).localeCompare(s(b.id)); });
-    var w = []; g.slice(1).forEach(function(d){ var y = relate(g[0], d); w.push(y.why); });
+    g = g.slice().sort(function(a, b){ return (madeByPortal(a) ? 1 : 0) - (madeByPortal(b) ? 1 : 0) || whenOf(a) - whenOf(b) || fullness(b) - fullness(a) /* patch SUBMERGE2 */ || s(a.id).localeCompare(s(b.id)); });
+    var w = []; g.slice(1).forEach(function(d){ var y = relate(g[0], d, ctx); w.push(y.why); });
     groups.push({ main: g[0], dups: g.slice(1), why: w[0] || 'same company' });
   });
   var inG = {}; groups.forEach(function(g){ [g.main].concat(g.dups).forEach(function(r){ inG[s(r.id)] = 1; }); });
@@ -321,7 +395,7 @@ function fileSig(f){ if (!f || typeof f !== 'object') return 'x:' + JSON.stringi
 function contactSig(c){ return c && typeof c === 'object' ? 'c:' + (low(c.email) || phone10(c.phone) || low(c.name)) : 'x:' + JSON.stringify(c); }
 function jsig(x){ try { return JSON.stringify(x); } catch (e) { return String(x); } }
 var NOMERGE = { id: 1, _fe: 1, subMerges: 1, subNotSame: 1, updatedAt: 1, savedAt: 1, createdAt: 1, created: 1, addedDate: 1, source: 1, portal: 1, portalMore: 1, portalSays: 1, portalHold: 1,
-  _mergedFrom: 1, mergedFrom: 1, _payBlock: 1, _blockNotified: 1, archived: 1, mergedInto: 1, mergedIntoName: 1, mergedAt: 1, mergedBy: 1, bidPortalLinkedAt: 1, putBackAt: 1 };
+  _mergedFrom: 1, mergedFrom: 1, contactShortWas: 1 /* patch SUBMERGE2 */, _payBlock: 1, _blockNotified: 1, archived: 1, mergedInto: 1, mergedIntoName: 1, mergedAt: 1, mergedBy: 1, bidPortalLinkedAt: 1, putBackAt: 1 };
 var TRUEWINS = { w9: 1, coi: 1, wc: 1, wcExempt: 1, lien: 1, subAgreement: 1, bondLetter: 1, bond: 1, onBidSite: 1, doNotUse: 1, dnu: 1 };
 var LATER = { insExp: 1, coiExp: 1, glExp: 1, wcExp: 1, licenseExp: 1, autoInsExp: 1, umbExp: 1 };
 function phoneSig(x){ return phone10(x) || s(x); }
@@ -349,6 +423,7 @@ function mergeSubs(main, dup, o){
     if (typeof dv === 'boolean' || typeof mv === 'boolean') { if (dv !== mv) conflicts.push({ field: k, kept: mv, other: dv }); return; }
     var same = k === 'phone' ? phone10(mv) === phone10(dv) : low(mv).replace(/\s+/g, ' ') === low(dv).replace(/\s+/g, ' ');
     if (same) return;
+    if ((k === 'contact' || k === 'contactName') && samePersonName(mv, dv) && pName(dv).length > pName(mv).length) { conflicts.push({ field: k, kept: dv, other: mv }); setK(k, dv); return; }   /* patch SUBMERGE2: the fuller name of the same person ("Luis" → "Luis Cancino") */
     if (LATER[k] && !mfe && /^\d{4}-\d{2}-\d{2}/.test(s(dv)) && s(dv).slice(0, 10) > s(mv).slice(0, 10)) { setK(k, dv); if (dtyped) fe[k] = dfe[k]; return; }
     if (LATER[k] && !dtyped) return;   /* an older date that nobody typed: nothing to keep */
     if (k === 'note' || k === 'notes') { if (low(mv).indexOf(low(dv)) < 0) setK(k, s(mv) + '\n— from ' + dName + ': ' + s(dv)); return; }
@@ -519,8 +594,12 @@ function peopleOf(r){
     if (!e && !ph && !nm) return;
     var k = e ? 'e:' + e : ph ? 'p:' + ph : 'n:' + low(nm);
     var o = idx[k] || (!e && nm ? out.filter(function(x){ return low(x.name) === low(nm); })[0] : null) || (e && nm ? out.filter(function(x){ return !x.email && low(x.name) === low(nm); })[0] : null);
+    /* patch SUBMERGE2: the same person under a second e-mail ("Luis" uniteddrywall@… / "Luis Cancino" uniteddrywalll.construction@…) → ONE person,
+       the other e-mail kept on them (alsoEmails: it signs in and gets the invite's access too); never across two legal entities (SUBCO Combine) */
+    if (!o && e && nm) o = out.filter(function(x){ return x.email && x.email !== e && samePersonName(x.name, nm) && (!s(p.entityId) || !s(x.entityId) || s(x.entityId) === s(p.entityId)); })[0] || null;
+    if (o && e && o.email && o.email !== e) { if (o.alsoEmails.indexOf(e) < 0) o.alsoEmails.push(e); idx['e:' + e] = o; if (pName(nm).length > pName(o.name).length) o.name = nm; if (!o.phone && ph) o.phone = s(p.phone); else if (ph && phone10(o.phone) !== ph && o.alsoPhones.indexOf(s(p.phone)) < 0) o.alsoPhones.push(s(p.phone)); return; }
     if (o) { if (!o.name && nm) o.name = nm; if (!o.email && e) { o.email = e; o.key = 'e:' + e; idx[o.key] = o; } if (!o.phone && ph) o.phone = s(p.phone); if (!o.role && s(p.role)) o.role = s(p.role); if (!o.trades.length && p.trades && p.trades.length) o.trades = p.trades; return; }
-    o = { key: k, name: nm, email: e, phone: ph ? s(p.phone) : '', role: s(p.role), trades: arr(p.trades), entity: s(p.entity), entityId: s(p.entityId), primary: !!p.primary };
+    o = { key: k, name: nm, email: e, phone: ph ? s(p.phone) : '', role: s(p.role), trades: arr(p.trades), entity: s(p.entity), entityId: s(p.entityId), primary: !!p.primary, alsoEmails: [], alsoPhones: [] };
     idx[k] = o; out.push(o);
   };
   add({ name: r.contact || r.contactName, email: r.email, phone: r.phone, role: r.contactTitle || r.title, trades: [], entity: s(r.legalName || r.name || r.company), entityId: s(r.id), primary: true });
@@ -538,7 +617,7 @@ function coItems(list, o){
     var co = s(r.name || r.company) || s(r.id), al = [s(r.company), s(r.dba), s(r.dbaName)].concat(arr(r.aliasNames).map(s), arr(r.entities).map(function(x){ return s(x && x.name); })).filter(function(x){ return x && low(x) !== low(co); });
     var ct = tradesOfRec(r), flag = /^(preferred|dnu)$/.test(low(r.subFlag)) ? low(r.subFlag) : '';
     var pp = peopleOf(r); if (!pp.length) pp = [{ key: 'r:' + s(r.id), name: '', email: '', phone: '', role: '', trades: [], primary: true }];
-    pp.forEach(function(p){ out.push({ key: p.email || p.key + '@' + s(r.id), coId: s(r.id), company: co, aliases: al, name: p.name, email: p.email, phone: p.phone, role: p.role, trades: p.trades.length ? p.trades : ct, coTrades: ct, entity: p.entity, primary: p.primary, flag: flag, rec: r }); });
+    pp.forEach(function(p){ out.push({ key: p.email || p.key + '@' + s(r.id), coId: s(r.id), company: co, aliases: al, name: p.name, email: p.email, alsoEmails: arr(p.alsoEmails) /* patch SUBMERGE2 */, phone: p.phone, role: p.role, trades: p.trades.length ? p.trades : ct, coTrades: ct, entity: p.entity, primary: p.primary, flag: flag, rec: r }); });
   });
   return out;
 }
@@ -615,7 +694,8 @@ function coPlan(list, opts){
   return out.sort(function(x, y){ return y.why.split('+').length - x.why.split('+').length || coNameOf(x.a).localeCompare(coNameOf(y.a)); });
 }
 var API = { portalApply: portalApply, portalMerge: portalMerge, portalRec: portalRec, portalBlock: portalBlock, match: match, merge: merge, normCo: normCo, phone10: phone10, emailsOf: emailsOf, phonesOf: phonesOf, keyOf: keyOf, sbpId: sbpId, similarCo: similarCo,
-  dupPlan: dupPlan, relate: relate, mergeSubs: mergeSubs, undoMerge: undoMerge, resplit: resplit, papersOf: papersOf, staffOnly: staffOnly, resolve: resolve, resolveName: resolveName, mergedIdsOf: mergedIdsOf, fileSig: fileSig, pairKey: pairKey,   /* patch SUBMERGE */
+  dupPlan: dupPlan, relate: relate, dupSignals: dupSignals, nearEmail: nearEmail, fullerContact: fullerContact, samePersonName: samePersonName, emailCore: emailCore,   /* patch SUBMERGE2 */
+  mergeSubs: mergeSubs, undoMerge: undoMerge, resplit: resplit, papersOf: papersOf, staffOnly: staffOnly, resolve: resolve, resolveName: resolveName, mergedIdsOf: mergedIdsOf, fileSig: fileSig, pairKey: pairKey,   /* patch SUBMERGE */
   peopleOf: peopleOf, coItems: coItems, coSearch: coSearch, coPlan: coPlan, coRelate: coRelate, freeMail: freeMail, domainOf: domainOf, tradesOfRec: tradesOfRec };   /* patch SUBCO */
 if (typeof module !== 'undefined' && module.exports) module.exports = API;
 if (root) root._gcSubMatch = API;
