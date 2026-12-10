@@ -864,7 +864,7 @@ function reachBlock(){
   return h('div', { class: 'muted', id: 'gcReach', style: 'margin-top:10px' }, [h('b', { text: es ? 'Cómo comunicarse con nosotros' : 'How to reach us' }), h('br'),
     es ? 'Preguntas o citas: oficina (901) 585-0944, texto (901) 582-8255 o su Portal GrayCo.' : 'Questions or scheduling: office (901) 585-0944, text (901) 582-8255, or your GrayCo Portal.', h('br'),
     es ? 'Pagos y facturación: ' : 'Payments and billing: ', h('a', { href: 'mailto:billing@grayco-cs.com', text: 'billing@grayco-cs.com' }), h('br'),
-    es ? 'Reclamos de seguro: ' : 'Insurance claims: ', h('a', { href: 'mailto:claims@grayco-cs.com', text: 'claims@grayco-cs.com' }), h('br'),
+    V && V.insJob ? (es ? 'Reclamos de seguro: ' : 'Insurance claims: ') : null, V && V.insJob ? h('a', { href: 'mailto:claims@grayco-cs.com', text: 'claims@grayco-cs.com' }) : null, V && V.insJob ? h('br') : null,   /* patch PORTALKIND: only on a job marked insurance (the server's V.insJob) */
     es ? 'Emergencia (agua, fuego): llame al (901) 582-8255 (24/7).' : 'Emergency (water, fire): call (901) 582-8255 (24/7).']);   /* patch CUSTPORTAL (owner 11/02): the emergency line is 582-8255; the office stays 585-0944 */
 }   /* EMAILMAP-patch */
 function infoCard(){

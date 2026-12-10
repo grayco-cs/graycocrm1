@@ -153,15 +153,42 @@ function publishedOf(store){
 }
 
 /* ── which jobs ───────────────────────────────────────────────────────────────────────────────────────── */
-const INS_TYPE = /insurance|restoration|mitigation|water\s*damage|fire\s*damage|smoke\s*damage|storm\s*damage|flood|mold\s*remediation|\bclaim\b/i;
-function claimOf(data, pid){ return arr(data && data.gc_claims).find(function(c){ return c.deleted !== true && s(c.projectId) === s(pid); }) || null; }
-/* an insurance / restoration / mitigation job */
+/* patch PORTALKIND (owner 12/10: "insurance claim tab is only on insurance jobs roofing jobs that are marked insurance etc, some roofing
+   in cash non insurance"): a job is an insurance job ONLY when it is MARKED that way —
+     · isInsurance set by a person (or made from a claim) — final either way; isInsurance false always rules it out;
+     · an insurance / restoration / mitigation job type (water / fire / smoke damage, flood, mold remediation);
+     · a claim number or the customer's insurance company on the job, or a claim record (gc_claims, patch BB2);
+     · a GrayCo Mitigation job (companyId 'mitigation').
+   Never a guess: roofing alone is NOT insurance, nor "storm" / "hail" / "claim" words, nor the CRM's automatic word-guess tag
+   (isInsurance true with insuranceTaggedBy 'auto' — it reads the scope / source for words like hail, storm, deductible): that
+   tag counts only when the job also meets one of the rules above. */
+const INS_TYPE = /insurance|restoration|mitigation|water\s*(damage|loss|extraction)|fire\s*(damage|loss)|smoke\s*damage|flood|mold\s*remediation/i;
+const CLAIM_KEYS = ['claimNumber', 'claimNo', 'claimNum', 'claim_number', 'insClaimNumber', 'insuranceClaimNumber'];
+const CARRIER_KEYS = ['insCarrier', 'carrier', 'insurer', 'insuranceCompany', 'insuranceCarrier', 'insCompany', 'insuranceCo', 'carrierName'];
+function claimOf(data, pid){ return arr(data && data.gc_claims).find(function(c){ return c && c.deleted !== true && s(c.projectId) === s(pid); }) || null; }
+function insTypeText(p){ return [p.type, p.jobType, p.jobTypeLabel, p.jobKind].filter(function(v){ return typeof v === 'string'; }).join(' '); }
+function mitigationCo(p){ try { return require('./job-auto.js').companyOf(p) === 'mitigation'; } catch (e) { return s(p.companyId) === 'mitigation'; } }
+/* the job's own marks (everything but the isInsurance flag) */
+function insMarks(p, data){
+  if (INS_TYPE.test(insTypeText(p))) return 'type';
+  if (CLAIM_KEYS.some(function(k){ return s(p[k]).length >= 2 && !/^(n\/?a|none|tbd|-+|0+)$/i.test(s(p[k])); })) return 'claim number';
+  if (CARRIER_KEYS.some(function(k){ return s(p[k]).length >= 3 && !/^(n\/?a|none|tbd|cash|self[\s-]*pay|no insurance|-+)$/i.test(s(p[k])); })) return 'insurance company';
+  if (mitigationCo(p)) return 'mitigation company';
+  if (claimOf(data, p.id)) return 'claim record';
+  return '';
+}
+/* an insurance / restoration / mitigation job (the claim card, insurance wording, the welcome kind) */
 function insuranceType(p, data){
   if (!p) return false;
-  if (p.isInsurance === true) return true;
   if (p.isInsurance === false) return false;   /* ruled out by hand on the job — final, as everywhere in the CRM */
-  if (INS_TYPE.test([p.type, p.jobType, p.jobTypeLabel].filter(function(v){ return typeof v === 'string'; }).join(' '))) return true;
-  return !!claimOf(data, p.id);   /* a claim record (patch BB2) makes it an insurance job; a bare claim number does not (INSP rule) */
+  if (p.isInsurance === true && s(p.insuranceTaggedBy) !== 'auto') return true;   /* set by a person, or made from a claim */
+  return !!insMarks(p, data);
+}
+function whyInsurance(p, data){
+  if (!p) return '';
+  if (p.isInsurance === false) return '';
+  if (p.isInsurance === true && s(p.insuranceTaggedBy) !== 'auto') return 'marked insurance';
+  return insMarks(p, data);
 }
 /* job.features (per-job customer features, patch ESTPDF's branch): { claimHelp: true | false } or a list of the ones on.
    Missing → the job type decides (ON for insurance-type jobs). */
@@ -265,4 +292,4 @@ function forEditor(store){
 }
 
 module.exports = { KEY, TITLE, FOOTER, LAWYER_NOTE, LIMITS, DEFAULT_STEPS, DEFAULT_QA, DEFAULT_INTRO, defaults, clean, publishedOf,
-  insuranceType, featureSetting, eligible, view, scrubWords, noticeText, forEditor, isDefaultText, AUTO_FROM_INSP };
+  insuranceType, whyInsurance, INS_TYPE, featureSetting, eligible, view, scrubWords, noticeText, forEditor, isDefaultText, AUTO_FROM_INSP };
