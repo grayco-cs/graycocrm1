@@ -1141,6 +1141,7 @@ async function saveCollection(who, key, upsert, del, ctx){
     }
   }
   const notes = [];   // e-mails to send after the save
+  const apprLog = [];   /* patch APPRDONE: sign-up decisions made here → 📜 approvals history, after the save */
   let rows = [], dropKeys = [];
   const bfHide = {};   /* patch BIDFORM: the jobs this staff member was given without their staff-only files */
   if (who.isAdmin && key === 'jobs') { for (const id of Object.keys(existing)) { try { if (!(await staffSeesForms(who, existing[id].data, ctx))) bfHide[id] = true; } catch (e) {} } }
@@ -1169,11 +1170,27 @@ async function saveCollection(who, key, upsert, del, ctx){
         if (old) ['signinDisabled', 'signinDisabledAt', 'signinDisabledBy', 'signedOutAt', 'signedOutBy', 'tempPasswordAt', 'tempPasswordBy'].forEach(function(k){ if (old[k] !== undefined) rec[k] = old[k]; else delete rec[k]; });   /* patch SUBACCT: only Admin → 🔐 Sub portal accounts sets these */
         if ((rec.role === 'sub' || rec.role === 'supplier') && rec.approved === true && old && old.approved !== true) { notes.push({ kind: 'approved', user: rec }); rec.mustFinish = true; rec.mustFinishAt = new Date().toISOString(); }   /* patch SUBTRADES: approved from now on → "Finish your profile" when the description / service area is missing */
         else if (old && old.mustFinish !== undefined) { rec.mustFinish = old.mustFinish; rec.mustFinishAt = old.mustFinishAt; }
+        /* patch APPRDONE: approved / revoked on the bid site's own Pending Approvals / Approved Subs → stamped (who / where / when), so the CRM's
+           ✅ Approvals card closes on every computer and 📜 history shows it; a revoked sub is DENIED (bidsRevoked), never a "new sign-up" card again */
+        if ((rec.role === 'sub' || rec.role === 'supplier') && old && (old.approved === true) !== (rec.approved === true)) {
+          const nowA = new Date().toISOString(), byA = s(who.profile && who.profile.name) || who.email, okA = rec.approved === true;
+          if (okA) Object.assign(rec, { bidsRevoked: false, bidsApprovedAt: nowA, bidsApprovedBy: byA, vetPending: false, vettedAt: nowA, vettedBy: byA });
+          else Object.assign(rec, { bidsRevoked: true, bidsRevokedAt: nowA, bidsRevokedBy: byA });
+          Object.assign(rec, require('./_lib/apprdone.js').stamp({}, okA, 'the bid site', byA, nowA));
+          apprLog.push.apply(apprLog, [{ key: 'bp:su:' + s(rec.id), src: 'bp', kind: rec.role === 'supplier' ? 'Supplier sign-up' : 'Sub sign-up', title: (okA ? 'Sign-up approved: ' : 'Access revoked: ') + (s(rec.company) || s(rec.name) || 'a sub'), decision: okA ? 'approved' : 'denied', by: byA, email: low(who.email), role: 'admin', note: 'on the bid site' }]);
+        }
         rows.push(rowFor('users', rec));
       }
       for (const id of del) {
         const old = existing[id] && existing[id].data;
         if (!old || old.role === 'admin') continue;
+        /* patch APPRDONE: Deny / delete on the bid site — a copy of the account is kept for good (collection 'acctarch', as the 🔁 new-account
+           archive), and the decision goes in 📜 approvals history (the CRM's ✅ Approvals card closes: the sign-up is gone from the list) */
+        if (old.role === 'sub' || old.role === 'supplier') {
+          const nowD = new Date().toISOString(), byD = s(who.profile && who.profile.name) || who.email;
+          rows.push(rowFor('acctarch', Object.assign({}, old, { id: s(old.id) + '.' + Date.now().toString(36), profileId: s(old.id), archivedAt: nowD, archivedBy: low(who.email), archivedOn: 'the bid site', archivedWhy: old.approved === true ? 'deleted on the bid site' : 'sign-up denied on the bid site' })));
+          if (old.approved !== true) apprLog.push.apply(apprLog, [{ key: 'bp:su:' + s(old.id), src: 'bp', kind: old.role === 'supplier' ? 'Supplier sign-up' : 'Sub sign-up', title: 'Sign-up denied: ' + (s(old.company) || s(old.name) || 'a sub'), decision: 'denied', by: byD, email: low(who.email), role: 'admin', note: 'on the bid site (account removed — a copy is archived)' }]);
+        }
         dropKeys.push('users/' + id, 'subdocs/' + id);
         if (old.authUserId && !staff.has(low(old.email))) await deleteAuthUser(old.authUserId);
       }
@@ -1455,6 +1472,7 @@ async function saveCollection(who, key, upsert, del, ctx){
   await upsertRows(rows, who.email);
   if (dropKeys.length) await deleteKeys(dropKeys);
   if (key === 'users' && (rows.length || dropKeys.length)) await PSUBS().mark('profile');   /* patch PORTALSUBS: the CRM's Subs list catches it within seconds */
+  for (const a of apprLog) { try { await require('./_lib/apprping.js').audit(a); } catch (e) { console.warn('[subportal] appr log', e.message); } }   /* patch APPRDONE */
   for (const n of notes) { try { await notify(n); } catch (e) { console.warn('[subportal] mail', e.message); } }
   return { saved: rows.length, removed: dropKeys.length };
 }

@@ -49,7 +49,7 @@ function unseal(v){ try { const p = s(v).split('.'); if (p.length !== 3) return 
 /* ── what is shown of a request (never the password, the key or the confirm hash) ── */
 function view(r){
   const n = r.new || {};
-  return { id: s(r.id), status: s(r.status), at: s(r.createdAt), oldId: s(r.oldId), decidedAt: s(r.decidedAt), decidedBy: s(r.decidedBy), note: s(r.note),
+  return { id: s(r.id), status: s(r.status), at: s(r.createdAt), oldId: s(r.oldId), decidedAt: s(r.decidedAt), decidedBy: s(r.decidedBy), note: s(r.note), closedWhy: s(r.closedWhy), closedOn: s(r.closedOn), closedBy: s(r.closedBy),   /* patch APPRDONE */
     request: { name: s(n.name), company: s(n.company), contactTitle: s(n.contactTitle), city: s(n.businessCity), state: s(n.businessState), trades: arr(n.trades).map(s).filter(Boolean), lang: n.lang === 'es' ? 'es' : 'en', phoneSame: !!r.phoneSame, why: s(r.why) } };
 }
 async function rowsOf(filter){
@@ -90,7 +90,29 @@ async function status(body){
   if (!/^ra_[a-z0-9]{6,30}$/.test(id) || k.length < 20) return { ok: false };
   const row = await SP().getRow(COLL, id), r = row && row.data;
   if (!r || !same(r.keyHash, sha(k))) return { ok: false };
-  return { ok: true, status: s(r.status), at: s(r.decidedAt || r.createdAt), message: r.status === 'denied' ? 'Request not approved — call the office ' + OFFICE_PHONE + '.' : '' };
+  return { ok: true, status: s(r.status), at: s(r.decidedAt || r.createdAt), message: r.status === 'denied' ? 'Request not approved — call the office ' + OFFICE_PHONE + '.' : r.status === 'closed' ? 'GrayCo already fixed your account — sign in with your e-mail (if the password does not work, call the office ' + OFFICE_PHONE + ').' : '' };
+}
+/* patch APPRDONE: a pending request that is already done another way (_lib/apprdone.js reacctDone: a temporary password set on the old
+   account after the request, the request already applied, the old account deleted / archived, a sign-in to it after the request) →
+   CLOSED: status 'closed' (kept for good, never purged; the sealed password wiped), closedWhy / closedOn / closedBy, a line in its log.
+   Idempotent: only a pending request changes. done = { why, where, by, at, status } (status 'approved' = it was already applied). */
+async function close(r0, done, by){
+  if (!r0 || r0.status !== 'pending' || !done) return null;
+  const r = Object.assign({}, r0), now = new Date().toISOString(), AS = require('./apprdone.js');
+  Object.assign(r, { status: done.status === 'approved' ? 'approved' : 'closed', decidedAt: now, decidedBy: low(by) || 'apprdone', closedWhy: s(done.why), closedOn: s(done.where), closedBy: s(done.by), closedAt: now, note: clip(AS.closedLine(done), 300) });
+  delete r.pwSealed;
+  r.log = arr(r.log).concat([{ at: now, by: low(by) || 'apprdone', what: AS.closedLine(done) }]).slice(-20);
+  await save(r, low(by) || r.email);
+  return r;
+}
+/* the open requests of one account that are done now (after the 🔐 Sub portal accounts quick fix / delete) → closed */
+async function closeFor(profileId, old, auth, by, force){
+  const AS = require('./apprdone.js'), out = [];
+  for (const r of await rowsOf(function(d){ return s(d.oldId) === s(profileId) && d.status === 'pending'; })) {
+    const d = force || AS.reacctDone(r, old, auth); if (!d) continue;
+    const c = await close(r, d, by); if (c) out.push(Object.assign(view(c), { done: d, company: s(old && old.company) || s(r.new && r.new.company) }));
+  }
+  return out;
 }
 
 /* ═══ the CRM (sub-accounts.js: owners decide, the office looks) ═══ */
@@ -238,4 +260,4 @@ async function decide(who, body){
   const sent = await readyMail(next, v.token);
   return { ok: true, status: 'approved', mailed: !!sent, archivedId: arch.id, request: view(r) };
 }
-module.exports = { COLL, ARCH, ARCH_DOMAIN, request, status, list, ofProfile, decide, view, seal, unseal, welcomeHtml };
+module.exports = { COLL, ARCH, ARCH_DOMAIN, request, status, list, ofProfile, decide, view, seal, unseal, welcomeHtml, close, closeFor };
