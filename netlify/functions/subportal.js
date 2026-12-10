@@ -83,6 +83,7 @@ function isDraft(j){ return !!j && (j.draft === true || low(j.status) === 'draft
 /* patch BIDAUTO: a job the old automatic way opened (autoPrivate / openedBy 'auto') that no person put on the bid portal reads as a draft for
    every sub — unless the sub was invited to it or already bid / quoted on it (a sub who touched it keeps it) */
 function autoOpened(j){ try { return require('./_lib/bid-portal.js').autoOpened(j); } catch (e) { return false; } }
+function APOST(){ return require('./_lib/adminpost.js'); }   /* patch ADMINPOST */
 /* patch SYS2: deleted from the CRM's 🏗 Bid portal tab (a soft delete, restorable for 30 days) — no sub sees it any more */
 function isGone(j){ return !!j && (low(j.status) === 'archived' || !!j.archivedAt); }
 /* patch SYS2: what a sub sees of a bid job — trade scopes of their own trades only (all of them when they gave no trade),
@@ -1179,7 +1180,12 @@ async function saveCollection(who, key, upsert, del, ctx){
     } else {
       let poD = null, poAll = [];   /* patch BIDPO: the CRM's lists for the PO of the jobs being saved */
       if (key === 'jobs' && upsert.length) { try { poD = await poData(); poAll = (await listRows([eq('collection', 'jobs')])).map(function(r){ return r.data || {}; }); } catch (e) { poD = null; } }
-      const bsf = key === 'jobs' && upsert.length ? await bsfPrep(who, upsert, existing, poAll, ctx) : { links: {}, pmRule: {} };   /* patch BSFILL: no second job; "Use this" links the CRM record */
+      const bsf = key === 'jobs' && upsert.length ? await bsfPrep(who, upsert, existing, poAll, ctx) : { links: {}, pmRule: {} };
+      /* patch ADMINPOST (owner 12/10: "if admin post a job in portal it is auto priority 10 and notified to estimator"): is the GrayCo person
+         saving an Owner / admin / executive by ROLE (every GrayCo person is "admin" on the bid site — that is not it)? Asked only when a job
+         here could be going on the portal now (_lib/adminpost.js) */
+      let apPoster = null;
+      if (key === 'jobs' && upsert.some(function(r){ return r && !APOST().onPortal(existing[r.id] && existing[r.id].data); })) { try { apPoster = await APOST().posterOf({ email: who.email, name: s(who.profile && who.profile.name) }); } catch (e) { apPoster = null; } }   /* patch BSFILL: no second job; "Use this" links the CRM record */
       if (key === 'questions') {
         const jobNums = {};
         for (const rec0 of upsert) {
@@ -1265,8 +1271,13 @@ async function saveCollection(who, key, upsert, del, ctx){
           if (old && (s(old.bidDueDate).slice(0, 10) !== s(rec.bidDueDate).slice(0, 10) || s(old.bidDueTime) !== s(rec.bidDueTime))) { delete rec.dueSetVia; if (!isDraft(old)) delete rec.dueNotify; }   /* patch BIDDUE: a person's own change here (the subs are told just below) */
           if (old && !isDraft(old) && (s(old.bidDueDate).slice(0, 10) !== s(rec.bidDueDate).slice(0, 10) || s(old.bidDueTime) !== s(rec.bidDueTime)))   /* patch PLANREQ-D: the bid due date changed on the bid site */
             notes.push({ kind: 'due-changed', jobId: rec.id, from: s(old.bidDueDate).slice(0, 10) ? s(old.bidDueDate).slice(0, 10) + (s(old.bidDueTime) ? ' ' + s(old.bidDueTime) : '') : 'no due date', who: { email: who.email, name: s(who.profile && who.profile.name) || who.email } });   /* patch PLANREQ: a 🔗 plan link added on the bid site → whoever asked hears */
+          /* patch ADMINPOST: put on the portal now (new live / ▶ Publish / back from archived) by an Owner / admin → priority 10 + the estimator's notice
+             (one notice with the assignment below when this save also named them) */
+          APOST().keep(old, rec);
+          const apAt = apPoster ? APOST().stamp(old, rec, apPoster, new Date().toISOString()) : '';
+          if (apAt) notes.push({ kind: 'admin-post', old: old ? Object.assign({}, old, { contacts: Object.assign({}, old.contacts || {}) }) : null, job: rec, poster: apPoster, who: { email: who.email, name: s(who.profile && who.profile.name) || who.email } });
           /* patch ASSIGNNOTE (owner 12/10): the PM / estimator picked here → that person's 🔔 notice (+ a text in work hours), once — _lib/jobassign.js */
-          if (!isDraft(rec) && !isGone(rec) && (!old || s(old.pmId) !== s(rec.pmId) || low(old.pmEmail) !== low(rec.pmEmail) || s(old.estimatorId) !== s(rec.estimatorId) || JSON.stringify(old.contacts || null) !== JSON.stringify(rec.contacts || null)))
+          if (!apAt && !isDraft(rec) && !isGone(rec) && (!old || s(old.pmId) !== s(rec.pmId) || low(old.pmEmail) !== low(rec.pmEmail) || s(old.estimatorId) !== s(rec.estimatorId) || JSON.stringify(old.contacts || null) !== JSON.stringify(rec.contacts || null)))
             notes.push({ kind: 'job-assigned', old: old ? Object.assign({}, old, { contacts: Object.assign({}, old.contacts || {}) }) : null, job: rec, who: { email: who.email, name: s(who.profile && who.profile.name) || who.email } });
         }
         if (key === 'messages' && !existing[rec.id] && rec.senderRole !== 'sub' && rec.recipientSubId) notes.push({ kind: 'message-to-sub', msg: rec });
@@ -2498,6 +2509,11 @@ async function notify(n){
   if (n.kind === 'sf-done') return sfDone(n.what, n.id, n.by);   /* patch SUBFLOW */
   if (n.kind === 'crm-sitewalk') return crmSiteWalkPush(n.jobId, n.by);
   if (n.kind === 'job-assigned') return require('./_lib/jobassign.js').bidJob(n.old, n.job, n.who, { rowEmail: async function(id){ const r = await getRow('users', id); return r ? low(r.email || (r.data && r.data.email)) : ''; } });   /* patch ASSIGNNOTE */
+  if (n.kind === 'admin-post') {   /* patch ADMINPOST: priority 10 + the estimator's notice, then the assignment notices (never twice for one person) */
+    const o = { rowEmail: async function(id){ const r = await getRow('users', id); return r ? low(r.email || (r.data && r.data.email)) : ''; } };
+    let ar = null; try { ar = await APOST().after(n.old, n.job, n.poster, o); } catch (e) { ar = null; }
+    return require('./_lib/jobassign.js').bidJob(n.old, n.job, n.who, Object.assign({}, o, ar && ar.skip ? { skip: ar.skip } : {}));
+  }
   if (n.kind === 'details-changed') {   /* patch BIDPO: ✎ Edit Job Details changed the site walk / questions deadline → the same update as 📂 Manage → Details */
     const r = await getRow('jobs', n.jobId); if (!r) return;
     const H = require('./bid-hub.js')._test, job = Object.assign({}, r.data);

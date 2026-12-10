@@ -54,7 +54,7 @@ const reset = () => { SET = null; delete TOLD.v; R._reset(); PREFS_OFF = []; MAI
     sub_signup: [EM.off], supplier_signup: [EM.off], sub_bid: [EM.pm, EM.est], sub_question: [EM.pm, EM.est], sub_message: [EM.pm, EM.est], plan_pickup: [EM.pm, EM.est],
     warranty: [EM.pm, EM.est], portal_message: [EM.pm, EM.est], selection: [EM.pm, EM.est], signature: [EM.pm, EM.est], planroom: [EM.off], hiring_resume: [EM.o2],
     report_owner_weekly: [EM.o1], report_scheduled: [EM.o1], report_health: [EM.o1], report_price_index: [EM.o1], report_marketing: [EM.o1],
-    emergency: [], approval_owner: [], planning_scan: [], job_assigned: [], big_money: [EM.o2]
+    emergency: [], approval_owner: [], planning_scan: [], job_assigned: [], admin_post: [], big_money: [EM.o2]
   };
   const table = {};
   R.KINDS.forEach(k => { const r = R.route(k.id, Object.assign({}, ctx, { amount: 9000 })); table[k.id] = r.label + ' → ' + r.to.join(','); ok(JSON.stringify(r.to) === JSON.stringify(exp[k.id]), k.id + ' → ' + r.label + (r.to.length ? '' : ' (nobody by e-mail now)'), r); });
@@ -64,6 +64,13 @@ const reset = () => { SET = null; delete TOLD.v; R._reset(); PREFS_OFF = []; MAI
     ok(k && k.group === 'Team' && k.def === 'assignee' && k.opts.join() === 'assignee,crm' && ja.target === 'assignee' && !ja.to.length && !ja.push.length && ja.crm.join() === EM.est,
       'job_assigned (Team): the person assigned — 🔔 in the CRM, never e-mail / push', ja);
     ok(R.targetOf('job_assigned', { targets: { job_assigned: 'crm' } }) === 'crm' && R.targetOf('job_assigned', { targets: { job_assigned: 'owners' } }) === 'assignee', 'job_assigned: an Owner may pick "In the CRM only" (no text); nothing else'); }
+  /* patch ADMINPOST: admin_post (group Team, default "the job's estimator") — the estimator in the CRM + a work-hours text, never e-mail;
+     nobody is the estimator → every estimator (by role) */
+  { const k = R.kindOf('admin_post'), a1 = R.route('admin_post', Object.assign({}, ctx, { estimator: [EM.est], estimators: [EM.est, EM.pm] })), a2 = R.route('admin_post', Object.assign({}, ctx, { estimator: [], estimators: [EM.est, EM.pm] }));
+    ok(k && k.group === 'Team' && k.def === 'estimator' && k.opts.join() === 'estimator,crm' && a1.target === 'estimator' && !a1.to.length && !a1.push.length && a1.crm.join() === EM.est,
+      'admin_post (Team): the job\'s estimator — 🔔 in the CRM, never e-mail / push', a1);
+    ok(a2.via === 'estimators' && a2.crm.join() === [EM.est, EM.pm].join() && !a2.to.length && /no estimator/.test(a2.why), 'admin_post: no estimator on the job → every estimator (by role)', a2);
+    ok(R.targetOf('admin_post', { targets: { admin_post: 'crm' } }) === 'crm' && R.targetOf('admin_post', { targets: { admin_post: 'office' } }) === 'estimator', 'admin_post: an Owner may pick "In the CRM only" (no text); nothing else'); }
   const src = fs.readFileSync(path.join(SRC, '_lib/route.js'), 'utf8');
   ok(!/wjohnson|ngray|wesley|nick/i.test(src), 'route.js names nobody (roles / slots only)');
 
