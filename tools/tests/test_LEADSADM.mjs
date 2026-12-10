@@ -9,7 +9,7 @@
 //   C. the Owners' new-lead text offers "Assign: reply <code> + number — 1 = <title initial> (suggested), …" (a bid: the estimators);
 //      the Owner's reply "<code> 2" assigns it (the Lead Inbox, gc_lsa_decisions for the CRM) and fires "assigned to you"; "GOOD <code> 1"
 //      works for a Google LSA lead; a PM's "<code> 2" does nothing; a wrong number saves nothing
-//   D. 5 PM: an unassigned commercial lead / bid → the lead estimator; one an Owner assigned before 5 PM is left as is; a residential
+//   D. 5 PM (AUTOASG: 24 h after it came in, then 5 PM that work day): an unassigned commercial lead / bid → the lead estimator; one an Owner assigned before 5 PM is left as is; a residential
 //      lead stays unassigned (no default PM); several estimators and no seat → nobody
 //   E. the speed-to-lead "not assigned" nudge is a CRM To-Do for the Owners (no text)
 //   F. the CRM page (offline harness; GC_NO_BROWSER=1 skips): the Leads list shows "Unassigned — Assign ▾" to an Owner, the picker
@@ -160,7 +160,7 @@ async function add(it){ const l = getKv('gc_lead_inbox') || []; l.push(it); setK
     /* a bid: the one Senior Estimator → the 5 PM lead-estimator hold (unassigned until then) */
     const pb = await add(bid('LI-bid1'));
     const b1 = item('LI-bid1');
-    ok(unassigned(b1, EM.est) && LA.autoOk(b1.hold) && b1.hold.until === LH.holdUntil(T), 'commercial bid → unassigned until 5 PM; the lead estimator held for 5 PM (autoEst)', { pb, hold: b1.hold });
+    ok(unassigned(b1, EM.est) && LA.autoOk(b1.hold) && b1.hold.until === LH.autoDue(b1, T) && b1.hold.until === '2026-12-09T23:00:00.000Z', 'commercial bid (Tue 2 PM) → unassigned; the lead estimator held for Wed 5 PM (AUTOASG: 24 h, then 5 PM; autoEst)', { pb, hold: b1.hold });
     /* the past-customer offers, the event sign-up, claims@: suggested by their code (no person set) */
     const rd = f => fs.readFileSync(path.join(SRC, f), 'utf8');
     const care = rd('_lib/care11.js'), gcp = rd('_lib/gcp.js'), mkt = rd('_lib/mkt2.js'), clm = rd('_lib/claim-lead.js'), alr = rd('_lib/bid-alerts.js');
@@ -260,10 +260,13 @@ async function add(it){ const l = getKv('gc_lead_inbox') || []; l.push(it); setK
     await A.notifyNew([item('LI-c2')], { source: 'BuildingConnected' });
     const c2c = SA._lsaCode('LI-c2'); await reply(O1, c2c + ' 1');   /* Owner 1 gives it to the Senior Estimator before 5 */
     const before = JSON.stringify(item('LI-c2'));
-    T = Date.parse('2026-12-08T22:30:00Z');   /* 4:30 PM */
+    T = Date.parse('2026-12-08T23:01:00Z');   /* AUTOASG: Tue 5:01 PM — the old rule's time, now nothing */
+    let r00 = await BI._lib.releaseHolds([]);
+    ok(!item('LI-c1').estimator && !(r00.assigned || []).length, 'Tue 5:01 PM (the old same-day 5 PM): still unassigned (AUTOASG)', r00);
+    T = Date.parse('2026-12-09T22:30:00Z');   /* Wed 4:30 PM */
     let r0 = await BI._lib.releaseHolds([]);
-    ok(!item('LI-c1').estimator && !(r0.assigned || []).length, '4:30 PM: still unassigned', r0);
-    SMS.length = 0; T = Date.parse('2026-12-08T23:01:00Z');   /* 5:01 PM */
+    ok(!item('LI-c1').estimator && !(r0.assigned || []).length, 'Wed 4:30 PM: still unassigned', r0);
+    SMS.length = 0; T = Date.parse('2026-12-09T23:01:00Z');   /* Wed 5:01 PM (AUTOASG: 24 h after Tue 2 PM, then 5 PM) */
     const r1 = await BI._lib.releaseHolds([]);
     const c1 = item('LI-c1');
     ok(c1.estimator === 'Eddie Est' && c1.estimatorEmail === EM.est && !c1.pm && c1.hold.state === 'auto', '5:01 PM: the unassigned commercial bid → the lead estimator (never a PM)', { r1, c1: { est: c1.estimator, pm: c1.pm, hold: c1.hold } });
@@ -273,10 +276,10 @@ async function add(it){ const l = getKv('gc_lead_inbox') || []; l.push(it); setK
     const r1i = item('LI-r1'), r2i = item('LI-r2');
     ok(unassigned(r1i, EM.pat) && !r1i.lwSent && !r2i.pm && !r2i.estimator && !r2i.lwSent, 'the residential leads stay unassigned after 5 PM (no suggested PM, no default PM)', { r1: r1i.pm, r2: r2i.pm, h: r1i.hold });
     ok(!toPh(PAT).length && !toPh(O2).some(m => /sent to you|assigned to you/.test(m.Body)), 'no PM / Owner 2 "sent to you" text', SMS.map(m => [m.To.slice(-4), m.Body.slice(0, 60)]));
-    T = Date.parse('2026-12-09T23:05:00Z'); await BI._lib.releaseHolds([]);
+    T = Date.parse('2026-12-10T23:05:00Z'); await BI._lib.releaseHolds([]);
     ok(!item('LI-r1').pm && !item('LI-r2').pm, 'the next day at 5 PM: still nobody', [item('LI-r1').pm, item('LI-r2').pm]);
     /* the CRM's own commercial lead (no inbox item): its 5 PM release is the CRM's; the server only sends the notice */
-    const crmL = [{ id: 'L-crm1', name: 'Warehouse reroof', leadKind: 'Commercial', hold: LA.estHold({ name: 'Eddie Est', email: EM.est, label: 'Senior Estimator' }, T - 3600e3, 'bid', iso(T - 60e3)) },
+    const crmL = [{ id: 'L-crm1', name: 'Warehouse reroof', leadKind: 'Commercial', hold: LA.estHold({ name: 'Eddie Est', email: EM.est, label: 'Senior Estimator' }, T - 30 * 3600e3, 'bid', iso(T - 60e3)) },   /* AUTOASG: held 30 h ago → due */
       { id: 'L-crm2', name: 'Kitchen', hold: LA.suggestion({ field: 'pm', name: 'Pat Miller', email: EM.pat, label: 'Senior Roofing PM' }, T - 3600e3, 'x') }];
     const r2 = await BI._lib.releaseHolds(crmL);
     ok(r2.crmOnly === 1 && r2.notified === 1, 'a CRM-only lead: the lead-estimator hold is released (its notice), the PM suggestion is never due', r2);
