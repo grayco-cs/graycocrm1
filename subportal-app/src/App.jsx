@@ -24,6 +24,7 @@ import { LicBox, licErr, licUpload, LicDocFields, licProfileErr } from './TradeL
 import { TradeChips as StTradeChips, AreaPicker, areaHas, areaOut, areaFrom, tradesPickedFrom, tradesOut, FinishProfile, finishMissing, AreaFlag, TC as stTC } from './SubTrades.jsx';   // patch SUBTRADES: the master trade list, the service-area picker, "Finish your profile"
 import { SpDesc, SpPrices, SpProfileCard, SpBanner, SpStaffBar, SpStaffBox, SpEstimateRefs, spFilter, spSignupErr, spRowsOut, spTermsOut, spBlankRow } from './SubPrice.jsx';   // patch SUBPRICE: what a sub does + their prices
 import { SuggestInv, FavStar, useFavs } from './SuggestInv.jsx';   // patch SUGGESTINV: 📨 Suggested invites (the CRM's list, one click sends through invite-send)
+import '../../threadwho-core.js';   // patch NOUNKNOWN: window._gcThreadWho — who a thread is with (never "Unknown"), the same rules as the server and the CRM
 import '../../invite-fit.js';   // patch BIDINVITE2: window._gcInviteFit — the same invitee / trade rules as the server and the CRM
 /* patch BIDES: Ls('English', 'Español') — the words of a screen in the language picked (the T dictionary is for the shared ones) */
 const Ls = (en, es) => curLang() === 'es' ? es : en;
@@ -75,8 +76,8 @@ const T = {
     downloadPlans: 'Download Plans',
     // Bid
     enterBid: 'Submit Bid', bidAmount: 'Bid Amount ($)',
-    bidAttachments: 'Attach Bid Documents (optional)',
-    bidAttachmentsHint: 'Attach your PDF proposal, breakdown, or exclusions letter.',
+    bidAttachments: 'Other bid files (optional)',
+    bidAttachmentsHint: 'A breakdown, photos, an exclusions letter…',
     bidScope: 'Scope Included in Bid', bidNotes: 'Bid Notes',
     bidSubmitted: 'Bid submitted successfully.',
     bidInc: 'Inclusions (what your price includes)', bidExc: 'Exclusions (what it does not include)',   /* patch BIDSITEOK */
@@ -416,8 +417,8 @@ const T = {
     analyzing: 'Analizando los planos con IA…',
     downloadPlans: 'Descargar Planos',
     enterBid: 'Enviar Oferta', bidAmount: 'Monto de la Oferta ($)',
-    bidAttachments: 'Adjuntar Documentos de Oferta (opcional)',
-    bidAttachmentsHint: 'Adjunte su propuesta PDF, desglose o carta de exclusiones.',
+    bidAttachments: 'Otros archivos de la oferta (opcional)',
+    bidAttachmentsHint: 'Un desglose, fotos, una carta de exclusiones…',
     bidScope: 'Alcance Incluido en la Oferta', bidNotes: 'Notas de la Oferta',
     bidSubmitted: 'Oferta enviada con éxito.',
     bidInc: 'Inclusiones (lo que incluye su precio)', bidExc: 'Exclusiones (lo que no incluye)',   /* patch BIDSITEOK */
@@ -905,6 +906,19 @@ function tradeSpell(x){ let v = String(x == null ? '' : x); TRADE_TYPOS.forEach(
 function TradeChips({ picked, onChange, kind }) { return <StTradeChips picked={picked} onChange={onChange} kind={kind} />; }
 const ACCEPT_DOCS = 'application/pdf,image/*,.heic,.heif,.doc,.docx,.rtf,.odt,.txt,.pages';
 /* patch PLANREQ-B (owner 11/12: "make sure I can add all types of files"): every common type on a bid job — 50 MB each, bigger → a 🔗 link */
+function bpIsPdf(d) { return !!d && (/pdf/i.test(String(d.type || '')) || /\.pdf$/i.test(String(d.name || d.fileName || ''))); }   /* patch BIDPDF2 */
+/* patch BIDPDF3 (owner 12/10: "If they put their PDF in they don't have to type in the prices, exclusions etc. It's only required if no PDF."):
+   a PDF bid may have no typed amount — "📎 See PDF" in its place (never $0, never a guess), listed after the priced bids */
+function bpPriced(b) { const n = Number(b && b.amount); return !!b && b.amount != null && b.amount !== '' && isFinite(n) && n > 0; }
+function bpPdfOf(b) { return ((b && b.docs) || []).find(bpIsPdf) || null; }
+function bpUsd(b) { return bpPriced(b) ? '$' + Number(b.amount).toLocaleString() : Ls('📎 See PDF', '📎 Ver PDF'); }
+function BpSeePdf({ b, style }) {
+  const f = bpPdfOf(b);
+  const st = { fontSize: 14, fontWeight: 700, color: styles.accent, textDecoration: 'none', ...(style || {}) };
+  if (!f) return <span data-bid-seepdf={b && b.id} style={{ ...st, color: styles.text2 }}>{Ls('no amount yet', 'sin monto aún')}</span>;
+  return f.dataUrl ? <a data-bid-seepdf={b.id} href={f.dataUrl} target="_blank" rel="noopener" download={f.name} style={st}>📎 {Ls('See PDF', 'Ver PDF')}</a>
+    : <span data-bid-seepdf={b.id} style={st}>📎 {Ls('See PDF', 'Ver PDF')}</span>;
+}
 const ACCEPT_ALL = '.pdf,.png,.jpg,.jpeg,.gif,.webp,.heic,.heif,.tif,.tiff,.bmp,.doc,.docx,.xls,.xlsx,.xlsm,.csv,.ppt,.pptx,.txt,.rtf,.dwg,.dxf,.dwf,.zip,.msg,.eml,.odt,.ods,.pages,application/pdf,image/*';   /* patch SUBFLOW: + .msg / .eml / .odt / .ods / .pages (an addendum is often an e-mail) */
 /* patch NOTESCLEAN: the lines the CRM Lead Inbox wrote that subs must never see (who the GC / owner is, the draft note) */
 function cleanNotes(n) { return String(n || '').split('\n').filter(l => !/^\s*(from grayco construction services\b|draft from the crm lead inbox|gc:|owner:|bid #:|general contractor:)/i.test(l)).join('\n').replace(/^\s+|\s+$/g, ''); }
@@ -2215,6 +2229,9 @@ function LangToggle({ lang, setLang }) {
 function AuthScreen({ t, lang, setLang, mode, setMode, onLogin, showToast }) {
   // An invite link (?invite=…&job=…): invited subs are approved right away and pre-linked to the job
   const [inviteInfo, setInviteInfo] = useState(null);
+  /* patch INVITEMODE: the person picked Log In / Request Access / Forgot password here — the invite's answer (it comes back late on a slow
+     phone, and again after every Log Out while ?invite= is in the address) never switches the form back to Request Access under them */
+  const modePicked = useRef(false);
   /* patch LATECODE: after a sign-up that must confirm — the e-mail link, or the 6-digit code GrayCo texted to the cell they typed */
   const [svWait, setSvWait] = useState(null);   // { email, cell }
   const [svCode, setSvCode] = useState('');
@@ -2248,7 +2265,7 @@ function AuthScreen({ t, lang, setLang, mode, setMode, onLogin, showToast }) {
       if (!info || !info.ok) return;
       setInviteInfo({ invite: { email: info.email }, job: { title: info.jobTitle } });
       if (info.email) setForm(f => ({ ...f, email: f.email || info.email }));
-      setMode('register');
+      if (!modePicked.current) setMode('register');   /* patch INVITEMODE */
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -2536,13 +2553,13 @@ function AuthScreen({ t, lang, setLang, mode, setMode, onLogin, showToast }) {
             </div>
           )}
           <div style={{ display: 'flex', gap: 8, marginBottom: 24, borderBottom: `1px solid ${styles.border}` }}>
-            <button type="button" role="tab" aria-selected={mode === 'login'} onClick={() => { setMode('login'); setError(''); }} style={{
+            <button type="button" role="tab" aria-selected={mode === 'login'} onClick={() => { modePicked.current = true; setMode('login'); setError(''); }} style={{
               flex: 1, padding: '12px 0', background: 'transparent', border: 'none', cursor: 'pointer',
               fontWeight: 700, fontSize: 14, color: mode === 'login' ? styles.accent : styles.text2,
               borderBottom: `3px solid ${mode === 'login' ? styles.accent : 'transparent'}`,
               marginBottom: -1, fontFamily: styles.fontBody,
             }}>{t.login}</button>
-            <button type="button" role="tab" aria-selected={mode === 'register'} onClick={() => { setMode('register'); setError(''); }} style={{
+            <button type="button" role="tab" aria-selected={mode === 'register'} onClick={() => { modePicked.current = true; setMode('register'); setError(''); }} style={{
               flex: 1, padding: '12px 0', background: 'transparent', border: 'none', cursor: 'pointer',
               fontWeight: 700, fontSize: 14, color: mode === 'register' ? styles.accent : styles.text2,
               borderBottom: `3px solid ${mode === 'register' ? styles.accent : 'transparent'}`,
@@ -2684,7 +2701,7 @@ function AuthScreen({ t, lang, setLang, mode, setMode, onLogin, showToast }) {
           </Btn>
           {mode !== 'register' && (
             <div style={{ textAlign: 'center', marginTop: 14 }}>
-              <button type="button" onClick={() => { setError(''); setMode(mode === 'forgot' ? 'login' : 'forgot'); }} style={{
+              <button type="button" onClick={() => { modePicked.current = true; setError(''); setMode(mode === 'forgot' ? 'login' : 'forgot'); }} style={{
                 background: 'transparent', border: 'none', color: styles.accentDk, cursor: 'pointer',
                 fontSize: 13, fontWeight: 600, padding: 4,
               }}>{mode === 'forgot' ? '← ' + t.login : t.forgotPassword}</button>
@@ -2872,13 +2889,16 @@ function JobList({ t, jobs, user, users, invites, onOpen, bids }) {
 
 /* patch BIDEST: the people who can be a job's PM / estimator (GrayCo staff on the bid site), the Senior Estimator (the CRM's
    Admin → 🧮 Senior Estimator setting, marked by the server), and a commercial bid job (type commercial or not set) */
-function staffPick(users) { return (users || []).filter(u => u && u.role === 'admin'); }
-function seniorEstimatorOf(users) { return staffPick(users).find(u => u.seniorEstimator) || null; }
+/* patch PICKROLES (owner 12/10: "All APMs can estimate, so can PMs. If you're just an estimator you can only estimate."): kind 'est' / 'pm' →
+   the people the CRM's roles allow there (the server marks each GrayCo person pick: { est, pm } — _lib/pickroles.js); pickOnly people
+   (picked by the CRM's roles, no bid-site profile) are only for these pickers */
+function staffPick(users, kind) { const a = (users || []).filter(u => u && u.role === 'admin'); return kind && a.some(u => u.pick) ? a.filter(u => !u.pick || u.pick[kind]) : a.filter(u => !u.pickOnly); }
+function seniorEstimatorOf(users) { return staffPick(users, 'est').find(u => u.seniorEstimator) || null; }
 function commercialJob(j) { const v = String((j && j.projectType) || '').toLowerCase(); return !v || v === 'commercial'; }
 /* ✎ Edit Job Details: a PM / estimator id that is not one of the people in the list is no pick at all (the select used to SHOW the
    first person while the form held '' — "Please select an Estimator." with an estimator on screen); a commercial job with none → the Senior Estimator */
 function pickOrDefault(id, users, job, isEst) {
-  const list = staffPick(users);
+  const list = staffPick(users, isEst ? 'est' : 'pm');   /* patch PICKROLES */
   if (id && list.some(u => u.id === id)) return id;
   if (isEst && commercialJob(job)) { const se = seniorEstimatorOf(users); if (se) return se.id; }
   return '';
@@ -3655,7 +3675,12 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
   const [wcEx, setWcEx] = useState(!!(myBid && myBid.wcExempt));   /* patch BIDBLOCK: "I'm exempt / sole proprietor, no employees" */
   const srvPapers = usePaperState();
   const [bidBusy, setBidBusy] = useState(false);
-  const [bidDocs, setBidDocs] = useState(myBid?.docs || []);
+  /* patch BIDPDF2 (owner 12/10): "📎 Your bid (PDF)" — required; one or more PDFs, stored like every bid file (docs). No PDF → the estimator reviews it first */
+  const [bidPdfs, setBidPdfs] = useState(() => (myBid?.docs || []).filter(bpIsPdf));
+  const [bidDocs, setBidDocs] = useState(() => (myBid?.docs || []).filter(d => !bpIsPdf(d)));
+  const setBidPdfsOnly = (list) => { const ok = (list || []).filter(bpIsPdf); if (ok.length < (list || []).length) showToast(Ls('Only PDF files go in “Your bid (PDF)”.', 'Solo archivos PDF en “Su oferta (PDF)”.'), 'error'); setBidPdfs(ok); if (ok.length) { setBidMiss([]); setBidErr(e => /^(No PDF attached|Sin PDF adjunto)/.test(e || '') ? '' : e); } };   /* patch BIDPDF3: a PDF → nothing is missing any more */
+  const [bidMiss, setBidMiss] = useState([]);   /* patch BIDPDF3: no PDF → the empty required boxes, marked in the form */
+  const hasBidPdf = bidPdfs.length > 0;
   const [bidLines, setBidLines] = useState(() => { const m = {}; ((myBid && myBid.lines) || []).forEach(l => { m[l.id] = { amount: l.amount == null ? '' : String(l.amount), note: l.note || '' }; }); return m; });   /* patch PLANREQ-E: the bid form's line items */
   // Load draft on mount (for subs only, no draft needed for admins on their own job)
   useEffect(() => {
@@ -3737,28 +3762,45 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
          and says why; the words come back below */
     }
     const amount = parseMoney(bidForm.amount);
-    if (!(amount > 0)) { setBidErr(t.bidAmountNeed); showToast(t.bidAmountNeed, 'error'); return; }
+    /* patch BIDPDF3: with the bid PDF every box is optional; no PDF → Bid Amount, Scope Included and Exclusions (said in the form, no pop-up) */
+    if (hasBidPdf) {
+      setBidMiss([]);
+      if (String(bidForm.amount || '').trim() && !(amount > 0)) { setBidErr(t.bidAmountNeed); return; }
+    } else {
+      const miss = [];
+      if (!(amount > 0)) miss.push('amount');
+      if (!String(bidForm.scope || '').trim()) miss.push('scope');
+      if (!String(bidForm.exclusions || '').trim()) miss.push('exclusions');
+      setBidMiss(miss);
+      if (miss.length) {
+        const nm = { amount: Ls('Bid Amount', 'Monto de la Oferta'), scope: Ls('Scope Included', 'Alcance Incluido'), exclusions: Ls('Exclusions', 'Exclusiones') };
+        const l = miss.map(k => nm[k]);
+        setBidErr(Ls('No PDF attached — fill in ', 'Sin PDF adjunto — llene ') + (l.length > 1 ? l.slice(0, -1).join(', ') + Ls(' and ', ' y ') + l[l.length - 1] : l[0]) + Ls(' (or attach your bid PDF).', ' (o adjunte el PDF de su oferta).'));
+        return;
+      }
+    }
     const newBid = {
       ...(myBid || {}),
       id: myBid ? myBid.id : newId('b'),
       jobId: job.id, userId: user.id,
       userName: user.name, userCompany: user.company,
       userEmail: user.email, userPhone: user.phone,
-      amount,
+      amount: amount > 0 ? amount : null,   /* patch BIDPDF3: a PDF bid may leave it blank */
       scope: bidForm.scope, notes: bidForm.notes, inclusions: bidForm.inclusions || '', exclusions: bidForm.exclusions || '',
-      docs: bidDocs, lines: (job.bidForm || []).map(x => ({ id: x.id, amount: (bidLines[x.id] || {}).amount === '' || (bidLines[x.id] || {}).amount == null ? null : parseMoney((bidLines[x.id] || {}).amount), note: (bidLines[x.id] || {}).note || '' })),
+      docs: [...bidPdfs, ...bidDocs], lines: (job.bidForm || []).map(x => ({ id: x.id, amount: (bidLines[x.id] || {}).amount === '' || (bidLines[x.id] || {}).amount == null ? null : parseMoney((bidLines[x.id] || {}).amount), note: (bidLines[x.id] || {}).note || '' })),
       submittedAt: new Date().toISOString(),
       ...(wcEx ? { wcExempt: true } : {}),
       ...((attachTk ?? !!(myBid && myBid.takeoff)) ? { attachTakeoff: true } : (myBid && myBid.takeoff ? { attachTakeoff: false } : {})),   // patch MEASURE
     };
-    ['_rank', '_total', '_amounts', 'accept', 'partial', 'acceptedAmount'].forEach(k => { delete newBid[k]; });
+    ['_rank', '_total', '_amounts', 'accept', 'partial', 'acceptedAmount', 'reviewState'].forEach(k => { delete newBid[k]; });
     const next = myBid ? bids.map(b => b.id === myBid.id ? newBid : b) : [...bids, newBid];
     setBidBusy(true);
     const saved = await sset('bids', next);
     setBidBusy(false);
     if (!saved) { const m = lastSaveError('bids') || t.bidNotSent; setBidErr(m); setBidErrMail(!/can't go through until GrayCo has a valid/.test(m)); try { window.dispatchEvent(new Event('gc-papers-refresh')); } catch (e) { /* ignore */ } return; }   /* patch DENYNOTE: the banner shows the draft waiting */
-    setBids(next);
-    setBidForm({ amount: String(amount), scope: bidForm.scope || '', notes: bidForm.notes || '', inclusions: bidForm.inclusions || '', exclusions: bidForm.exclusions || '' });
+    setBids(bidPdfs.length ? next : next.map(b => b.id === newBid.id && b.reviewState !== 'included' ? { ...b, reviewState: 'under_review' } : b));   /* patch BIDPDF2: no PDF → "Under review" at once */
+    setBidMiss([]);
+    setBidForm({ amount: amount > 0 ? String(amount) : '', scope: bidForm.scope || '', notes: bidForm.notes || '', inclusions: bidForm.inclusions || '', exclusions: bidForm.exclusions || '' });
     showToast(t.bidSubmitted);
     // Clean up the draft — bid is now the real thing
     sdel(draftKey).catch(() => {});
@@ -3911,7 +3953,7 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
       ccList.push(estimator.email);
     }
     const cc = ccList.join(',');
-    const subject = `Bid Submission — ${job.title}${job.address ? ' — ' + job.address : ''} — $${myBid.amount.toLocaleString()}`;
+    const subject = `Bid Submission — ${job.title}${job.address ? ' — ' + job.address : ''} ${bpPriced(myBid) ? ' — $' + Number(myBid.amount).toLocaleString() : ''}`;
     const lines = [
       `Subcontractor Portal — Bid Submission`,
       ``,
@@ -3927,7 +3969,7 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
       `Email:    ${user.email}`,
       user.phone ? `Phone:    ${user.phone}` : '',
       ``,
-      `Bid Amount: $${myBid.amount.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}`,
+      bpPriced(myBid) ? `Bid Amount: $${Number(myBid.amount).toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}` : `Bid Amount: see the attached bid PDF`,   /* patch BIDPDF3 */
       ``,
       myBid.scope ? `Scope included:\n${myBid.scope}\n` : '',
       myBid.notes ? `Notes / exclusions:\n${myBid.notes}\n` : '',
@@ -4140,7 +4182,7 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
               <select style={inputStyle} value={editForm.pmId} data-edit-pm="1"
                 onChange={e => setEditForm({ ...editForm, pmId: e.target.value })}>
                 {!editForm.pmId && <option value="">{t.selectPerson}</option>}
-                {staffPick(users).map(u => (
+                {staffPick(users, 'pm').map(u => (
                   <option key={u.id} value={u.id}>{u.name}{u.title ? ` — ${u.title}` : ''}</option>
                 ))}
               </select>
@@ -4149,7 +4191,7 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
               <select style={inputStyle} value={editForm.estimatorId} data-edit-est="1"
                 onChange={e => setEditForm({ ...editForm, estimatorId: e.target.value })}>
                 {!editForm.estimatorId && <option value="">{t.selectPerson}</option>}
-                {staffPick(users).map(u => (
+                {staffPick(users, 'est').map(u => (
                   <option key={u.id} value={u.id}>{u.name}{u.title ? ` — ${u.title}` : ''}</option>
                 ))}
               </select>
@@ -4769,13 +4811,15 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
                           {b.accepted && !b.partial && <Badge color={styles.green}>✓ {t.accepted}</Badge>}
                           {b.partial && <span data-bid-partial={b.id}><Badge color={styles.green}>✂ {bmLabel(b)}</Badge></span>}
                           {b.rejected && <Badge color={styles.red}>{t.rejected}</Badge>}
+                          {b.pdfReview && b.pdfReview.state === 'pending_review' && <span data-bid-held={b.id}><Badge color="#B45309">⏳ {Ls('Needs estimator OK (no PDF)', 'Falta el OK del estimador (sin PDF)')}</Badge></span>}
+                          {b.pdfReview && b.pdfReview.state === 'not_included' && <span data-bid-held={b.id}><Badge color={styles.red}>✖ {Ls('Not included (no PDF)', 'No incluida (sin PDF)')}</Badge></span>}
                           {b.late && <span data-latebid={b.id} title={b.lateChangedAt ? Ls('Changed after the due date', 'Cambiada después de la fecha límite') : Ls('Sent after the due date', 'Enviada después de la fecha límite')}><Badge color="#B45309">⏰ {t.lateBid}</Badge></span>}
                         </div>
                         <div style={{ fontSize: 12, color: styles.text2 }}>{b.userName} • {new Date(b.submittedAt).toLocaleString(dloc())}</div>
                       </div>
                       <div style={{
                         fontFamily: styles.fontDisplay, fontSize: 22, fontWeight: 700, color: styles.accent,
-                      }}>{b.partial ? <span data-bid-acc={b.id}>${(Number(b.acceptedAmount) || 0).toLocaleString()} <span style={{ fontSize: 13, color: styles.text2, fontWeight: 500 }}>{Ls('of', 'de')} ${(Number(b.amount) || 0).toLocaleString()}</span></span> : b.amountUnread ? <span data-bid-noamt={b.id} style={{ fontSize: 14, color: '#B45309' }}>{b.docs && b.docs.length ? Ls('❓ amount not found — open the file', '❓ monto no encontrado — abra el archivo') : Ls('❓ amount not stated', '❓ monto no indicado')}</span> : <span>{'$' + (Number(b.amount) || 0).toLocaleString()}{b.basis ? <span data-bid-basis={b.id} style={{ fontSize: 13, color: styles.text2, fontWeight: 600 }}> {b.basis}</span> : null}</span>}</div>
+                      }}>{b.partial ? <span data-bid-acc={b.id}>${(Number(b.acceptedAmount) || 0).toLocaleString()} <span style={{ fontSize: 13, color: styles.text2, fontWeight: 500 }}>{Ls('of', 'de')} ${(Number(b.amount) || 0).toLocaleString()}</span></span> : b.amountUnread ? <span data-bid-noamt={b.id} style={{ fontSize: 14, color: '#B45309' }}>{b.docs && b.docs.length ? Ls('❓ amount not found — open the file', '❓ monto no encontrado — abra el archivo') : Ls('❓ amount not stated', '❓ monto no indicado')}</span> : b.source !== 'email' && !bpPriced(b) ? <BpSeePdf b={b} /> : <span>{'$' + (Number(b.amount) || 0).toLocaleString()}{b.basis ? <span data-bid-basis={b.id} style={{ fontSize: 13, color: styles.text2, fontWeight: 600 }}> {b.basis}</span> : null}</span>}</div>
                     </div>
                     <BmManualTag kind="bids" rec={b} onRecord={bmPut} />
                     {b.source === 'manual' && <MbTools rec={b} job={job} users={users} me={user.name || user.email} canEnter={bmCan} onPut={bmPut} onGone={rec => setBids(list => list.filter(x => x.id !== rec.id))} showToast={showToast} noTag />}   {/* patch MANUALBID: ✎ Edit / 🗄 Withdraw / History */}
@@ -4834,7 +4878,7 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
 
                     {bmCan && <div style={{ marginTop: 10, display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                       {b.partial && <Btn size="sm" variant="success" data-bid-more={b.id} onClick={() => setBmPick(bmPick === b.id ? null : b.id)}>{Ls('Accept more / change', 'Aceptar más / cambiar')}</Btn>}
-                      {!b.accepted && !b.rejected && (
+                      {!b.accepted && !b.rejected && !(b.pdfReview && /^(pending_review|not_included)$/.test(b.pdfReview.state)) && (   /* patch BIDPDF2: the estimator decides first (✅ Approvals) */
                         <>
                           <Btn size="sm" variant="success" icon={Check} onClick={() => acceptBid(b)}>
                             {t.acceptBid}
@@ -4908,6 +4952,7 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
                   fontSize: 12, color: styles.blue, marginBottom: 12, fontWeight: 600,
                 }}>
                   ${(Number(myBid.amount) || 0).toLocaleString()} {t === T.es ? 'enviada el' : 'submitted'} {new Date(myBid.submittedAt).toLocaleDateString(dloc())}
+                  {myBid.reviewState && <BpReview state={myBid.reviewState} />}
                 </div>
               )}
               {!isAdmin && jobBids.filter(b => b.coworker).map(b => (   /* patch SUBCO: a coworker at the same company bid this job — read-only here */
@@ -4922,11 +4967,20 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
                   <BmPartsList rec={myBid} />
                 </div>
               )}
-              <Field label={t.bidAmount} required>
-                <input style={inputStyle} type="text" inputMode="decimal" autoComplete="off" data-bid-amount="1"
-                  placeholder="0.00"
+              {/* patch BIDPDF3: the bid PDF first — it decides which boxes are required */}
+              <div data-bid-pdf="1">
+                <AttachmentList t={t} label={<>{Ls('📎 Your bid (PDF)', '📎 Su oferta (PDF)')} <span style={{ color: styles.red }}>*</span></>} hint={Ls('One or more PDFs of your bid (50 MB each at most).', 'Uno o más PDF de su oferta (máximo 50 MB cada uno).')}
+                  btnLabel={Ls('Add PDF', 'Agregar PDF')} accept="application/pdf,.pdf" docs={bidPdfs} setDocs={setBidPdfsOnly} showToast={showToast} />
+                {bidPdfs.length === 0 && <div data-bid-nopdf="1" style={{ marginTop: -8, marginBottom: 12, fontSize: 12, color: '#92400E', background: '#FFFBEB', border: '1px solid #FCD34D', borderRadius: 6, padding: '6px 10px', lineHeight: 1.45 }}>
+                  {Ls('No PDF attached — the estimator will review before your bid is counted.', 'Sin PDF adjunto — el estimador la revisará antes de contar su oferta.')}</div>}
+                {bidPdfs.length > 0 && <div data-bid-pdfcovers="1" style={{ marginTop: -8, marginBottom: 12, fontSize: 12, color: '#166534', background: '#F0FDF4', border: '1px solid #86EFAC', borderRadius: 6, padding: '6px 10px', lineHeight: 1.45 }}>
+                  {Ls('Your PDF covers it — typing these is optional.', 'Su PDF lo cubre — escribir estos datos es opcional.')}</div>}   {/* patch BIDPDF3 */}
+              </div>
+              <Field label={t.bidAmount} required={!hasBidPdf}>
+                <input style={{ ...inputStyle, ...(!hasBidPdf && bidMiss.includes('amount') ? { borderColor: styles.red, boxShadow: '0 0 0 1px ' + styles.red } : {}) }} type="text" inputMode="decimal" autoComplete="off" data-bid-amount="1" data-miss={!hasBidPdf && bidMiss.includes('amount') ? '1' : undefined}
+                  placeholder={hasBidPdf ? Ls('optional — in your PDF', 'opcional — en su PDF') : '0.00'}
                   value={bidForm.amount}
-                  onChange={e => { setBidErr(''); setBidForm({ ...bidForm, amount: e.target.value }); }} />
+                  onChange={e => { setBidErr(''); setBidMiss(m => m.filter(k => k !== 'amount')); setBidForm({ ...bidForm, amount: e.target.value }); }} />
               </Field>
               {(job.bidForm || []).length > 0 && (
                 <div data-bidform-lines="1" style={{ marginBottom: 14 }}>
@@ -4937,20 +4991,20 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
                       <input type="text" inputMode="decimal" placeholder="$" data-bidline-amount={x.id} value={(bidLines[x.id] || {}).amount || ''} onChange={e => setBidLines({ ...bidLines, [x.id]: { ...(bidLines[x.id] || {}), amount: e.target.value } })} style={{ ...inputStyle, width: 110, padding: '6px 8px' }} />
                     </div>))}
                 </div>)}
-              <Field label={t.bidScope}>
-                <textarea style={{ ...inputStyle, minHeight: 80, resize: 'vertical' }} data-bid-scope="1"
+              <Field label={t.bidScope} required={!hasBidPdf}>
+                <textarea style={{ ...inputStyle, minHeight: 80, resize: 'vertical', ...(!hasBidPdf && bidMiss.includes('scope') ? { borderColor: styles.red, boxShadow: '0 0 0 1px ' + styles.red } : {}) }} data-bid-scope="1" data-miss={!hasBidPdf && bidMiss.includes('scope') ? '1' : undefined}
                   value={bidForm.scope}
-                  onChange={e => setBidForm({ ...bidForm, scope: e.target.value })} />
+                  onChange={e => { setBidMiss(m => m.filter(k => k !== 'scope')); setBidForm({ ...bidForm, scope: e.target.value }); }} />
               </Field>
               <Field label={t.bidInc}>
                 <textarea style={{ ...inputStyle, minHeight: 56, resize: 'vertical' }} data-bid-inclusions="1"
                   value={bidForm.inclusions || ''}
                   onChange={e => setBidForm({ ...bidForm, inclusions: e.target.value })} />
               </Field>
-              <Field label={t.bidExc}>
-                <textarea style={{ ...inputStyle, minHeight: 56, resize: 'vertical' }} data-bid-exclusions="1"
+              <Field label={t.bidExc} required={!hasBidPdf}>
+                <textarea style={{ ...inputStyle, minHeight: 56, resize: 'vertical', ...(!hasBidPdf && bidMiss.includes('exclusions') ? { borderColor: styles.red, boxShadow: '0 0 0 1px ' + styles.red } : {}) }} data-bid-exclusions="1" data-miss={!hasBidPdf && bidMiss.includes('exclusions') ? '1' : undefined}
                   value={bidForm.exclusions || ''}
-                  onChange={e => setBidForm({ ...bidForm, exclusions: e.target.value })} />
+                  onChange={e => { setBidMiss(m => m.filter(k => k !== 'exclusions')); setBidForm({ ...bidForm, exclusions: e.target.value }); }} />
               </Field>
               <Field label={t.bidNotes}>
                 <textarea style={{ ...inputStyle, minHeight: 60, resize: 'vertical' }} data-bid-notes="1"
@@ -4980,10 +5034,10 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
                 </div>)}
               {bidErr && <div data-bid-err="1" role="alert" style={{ background: '#FEE2E2', border: '1px solid #FCA5A5', color: '#7F1D1D', padding: '8px 12px', borderRadius: 6, fontSize: 13, marginBottom: 10, lineHeight: 1.45 }}>{bidErr}
                 {bidErrMail && <div data-bid-err-mail="1" style={{ marginTop: 6, fontWeight: 600 }}>{t === T.es ? 'Si sigue sin pasar, envíe su oferta por correo a ' : 'If it still won\'t go, e-mail your bid to '}<a href={'mailto:bids@grayco-cs.com?subject=' + encodeURIComponent('Bid: ' + (job.title || ''))} style={{ color: '#7F1D1D' }}>bids@grayco-cs.com</a>{t === T.es ? ' en su lugar.' : ' instead.'}</div>}</div>}
-              <Btn size="lg" icon={Send} style={{ width: '100%', justifyContent: 'center' }} data-bid-submit="1" disabled={bidBusy}
+              {myBid && myBid.reviewState === 'not_included' ? null : <Btn size="lg" icon={Send} style={{ width: '100%', justifyContent: 'center' }} data-bid-submit="1" disabled={bidBusy}
                 onClick={submitBid}>
                 {bidBusy ? t.bidSending : myBid ? (t === T.es ? 'Actualizar Oferta' : 'Update Bid') : t.enterBid}
-              </Btn>
+              </Btn>}
               {myBid && (
                 <Btn size="md" variant="ghost" icon={Mail}
                   onClick={emailBidToOffice}
@@ -5001,7 +5055,7 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
                   ? (myBid._amounts
                       ? myBid._amounts.map((x, i) => ({ id: x.mine ? myBid.id : 'other' + i, amount: x.amount, accepted: x.accepted, userCompany: x.mine ? myBid.userCompany : '' }))
                       : Array.from({ length: myBid._total }, (_, i) => ({ id: i + 1 === myBid._rank ? myBid.id : 'other' + i, amount: 0 })))
-                  : jobBids.slice().sort((a, b) => a.amount - b.amount);
+                  : jobBids.slice().sort((a, b) => rankAmt(a) - rankAmt(b));
                 const myRank = sortedBids.findIndex(b => b.id === myBid.id) + 1;
                 const winning = sortedBids.find(b => b.accepted) || sortedBids[0];
                 const sharing = job.bidResultsSharing;
@@ -5028,7 +5082,7 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
                         )}
                       </div>
                       <div style={{ fontSize: 12, color: styles.text2, marginTop: 4 }}>
-                        {t === T.es ? 'Su oferta:' : 'Your bid:'} <strong>${myBid.amount.toLocaleString()}</strong>
+                        {t === T.es ? 'Su oferta:' : 'Your bid:'} <strong>{bpPriced(myBid) ? '$' + Number(myBid.amount).toLocaleString() : Ls('in your PDF', 'en su PDF')}</strong>
                       </div>
                     </div>
 
@@ -5051,7 +5105,7 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
                               fontWeight: isMe ? 600 : 400,
                             }}>
                               <span>{i + 1}. {isMe ? `${b.userCompany} (${t === T.es ? 'usted' : 'you'})` : `${t === T.es ? 'Oferta' : 'Bid'} #${i + 1}`}</span>
-                              <span>${b.amount.toLocaleString()}</span>
+                              <span>{b.amount == null ? Ls('in a PDF', 'en un PDF') : '$' + Number(b.amount).toLocaleString()}</span>
                             </div>
                           );
                         })}
@@ -5181,7 +5235,7 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
             {/* In-portal messages — admin sees every sub's thread on this job */}
             <MessagesPanel t={t} job={job} user={user} users={users}
               messages={messages} setMessages={setMessages}
-              isAdmin={true} showToast={showToast} />
+              isAdmin={true} showToast={showToast} onLink={setView ? () => setView('subs') : null} />   {/* patch NOUNKNOWN: ➕ Link to… → 🔨 Subcontractors (the bid site's own list) */}
 
             {/* Activity log */}
             <ActivityPanel t={t} job={job} activity={activity} bids={bids} users={users} me={user.name || user.email} canEnter={bmCan} onPut={bmPut} onGone={rec => setBids(list => list.filter(b => b.id !== rec.id))} showToast={showToast} />
@@ -5281,7 +5335,14 @@ function QuestionsPanel({ t, job, user, isAdmin, questions, setQuestions, jobs, 
    ATTACHMENT LIST — reusable file attach + list widget
    Used for job Scope Documents and Specification Documents
    ============================================================ */
-function AttachmentList({ t, label, hint, docs, setDocs, accept, showToast }) {
+/* patch BIDPDF2: the sub's bid status when it had no PDF — no e-mail or text, only this */
+function BpReview({ state }) {
+  const m = { under_review: ['⏳ ' + Ls('Under review', 'En revisión'), '#92400E', '#FEF3C7'], included: ['✓ ' + Ls('Included', 'Incluida'), '#065F46', '#DCFCE7'], not_included: ['✖ ' + Ls('Not included', 'No incluida'), '#991B1B', '#FEE2E2'] }[state];
+  if (!m) return null;
+  return <div data-bid-review={state} style={{ marginTop: 6 }}><span style={{ display: 'inline-block', fontSize: 12, fontWeight: 700, color: m[1], background: m[2], borderRadius: 999, padding: '2px 10px' }}>{m[0]}</span>
+    {state === 'under_review' && <span style={{ fontWeight: 500, marginLeft: 6, color: styles.text2 }}>{Ls('No PDF — the estimator reviews it before it is counted.', 'Sin PDF — el estimador la revisa antes de contarla.')}</span>}</div>;
+}
+function AttachmentList({ t, label, hint, docs, setDocs, accept, showToast, btnLabel }) {
   const fileRef = useRef();
 
   async function handleFiles(e) {
@@ -5332,7 +5393,7 @@ function AttachmentList({ t, label, hint, docs, setDocs, accept, showToast }) {
         accept={accept || ACCEPT_ALL}
         multiple onChange={handleFiles} style={{ display: 'none' }} />
       <Btn variant="ghost" size="sm" icon={Upload} onClick={() => fileRef.current.click()}>
-        {t.attachDoc}
+        {btnLabel || t.attachDoc}
       </Btn>
       {hint && <div style={{ fontSize: 11, color: styles.text2, marginTop: 4 }}>{hint}</div>}
       {docs.length > 0 && (
@@ -5444,7 +5505,7 @@ function TradeScopesEditor({ t, tradeScopes, setTradeScopes, showToast }) {
    ============================================================ */
 function AddJob({ t, jobs, setJobs, user, users, showToast, setView, onOpen }) {
   const [form, setForm] = useState({
-    title: '', address: '', bidDueDate: '', pmId: user.id, estimatorId: (seniorEstimatorOf(users) || user).id,   /* patch BIDEST: a new (commercial) bid job → the Senior Estimator */
+    title: '', address: '', bidDueDate: '', pmId: staffPick(users, 'pm').some(u => u.id === user.id) ? user.id : '', estimatorId: (seniorEstimatorOf(users) || (staffPick(users, 'est').some(u => u.id === user.id) ? user : {})).id || '',   /* patch PICKROLES */   /* patch BIDEST: a new (commercial) bid job → the Senior Estimator */
    
     visibility: 'public', bidResultsSharing: 'private',
     grayCoRole: 'gc', tradesSought: '',
@@ -5696,7 +5757,7 @@ function AddJob({ t, jobs, setJobs, user, users, showToast, setView, onOpen }) {
             <select style={inputStyle} value={form.pmId}
               onChange={e => setForm({ ...form, pmId: e.target.value })}>
               <option value="">{t.selectPM}</option>
-              {users.filter(u => u.role === 'admin').map(u => (
+              {staffPick(users, 'pm').map(u => (
                 <option key={u.id} value={u.id}>
                   {u.name}{u.title ? ` — ${u.title}` : ''}
                 </option>
@@ -5707,7 +5768,7 @@ function AddJob({ t, jobs, setJobs, user, users, showToast, setView, onOpen }) {
             <select style={inputStyle} value={form.estimatorId}
               onChange={e => setForm({ ...form, estimatorId: e.target.value })}>
               <option value="">{Ls('Select estimator…', 'Elija el estimador…')}</option>
-              {users.filter(u => u.role === 'admin').map(u => (
+              {staffPick(users, 'est').map(u => (
                 <option key={u.id} value={u.id}>
                   {u.name}{u.title ? ` — ${u.title}` : ''}
                 </option>
@@ -5857,7 +5918,7 @@ function MyBids({ t, bids, jobs, user, onOpen }) {
                 </div>
                 <div style={{
                   fontFamily: styles.fontDisplay, fontSize: 24, fontWeight: 700, color: styles.accent,
-                }}>${b.amount.toLocaleString()}</div>
+                }}>{bpPriced(b) ? '$' + Number(b.amount).toLocaleString() : <BpSeePdf b={b} style={{ fontSize: 16 }} />}</div>
               </div>
             </Card>
           );
@@ -6519,7 +6580,7 @@ function AllBids({ t, bids, jobs, users, onOpen }) {
         {Object.entries(grouped).map(([jobId, jobBids]) => {
           const job = jobs.find(j => j.id === jobId);
           if (!job) return null;
-          const sorted = [...jobBids].sort((a, b) => a.amount - b.amount);
+          const sorted = [...jobBids].sort((a, b) => rankAmt(a) - rankAmt(b));   /* patch BIDPDF3: no amount yet → after the priced bids */
           const low = sorted[0];
           return (
             <Card key={jobId}>
@@ -6530,7 +6591,7 @@ function AllBids({ t, bids, jobs, users, onOpen }) {
                     margin: 0, textTransform: 'uppercase',
                   }}>{job.title}</h3>
                   <div style={{ fontSize: 13, color: styles.text2, marginTop: 4 }}>
-                    {jobBids.length} {jobBids.length === 1 ? t.bid : t.bids} • Low: ${low.amount.toLocaleString()} ({low.userCompany})
+                    {jobBids.length} {jobBids.length === 1 ? t.bid : t.bids} • Low: {bpUsd(low)} ({low.userCompany})
                   </div>
                 </div>
                 <Btn size="sm" variant="ghost" onClick={() => onOpen(job)}>{t.view}</Btn>
@@ -6550,7 +6611,7 @@ function AllBids({ t, bids, jobs, users, onOpen }) {
                       {i === 0 && <Badge color={styles.accent} bg="#FCD34D">{Ls('LOW', 'MÁS BAJA')}</Badge>}
                     </div>
                     <div style={{ fontWeight: 700, fontFamily: styles.fontDisplay, fontSize: 17 }}>
-                      ${b.amount.toLocaleString()}
+                      {bpPriced(b) ? '$' + Number(b.amount).toLocaleString() : <BpSeePdf b={b} />}
                     </div>
                   </div>
                 ))}
@@ -6577,7 +6638,8 @@ function PendingSubs({ t, users, setUsers, showToast }) {
   }
   function deny(id) {
     setUsers(users.filter(u => u.id !== id));
-    showToast(Ls('Request denied', 'Solicitud rechazada'));
+    /* patch SUBSEC: a denied sign-up is out of BOTH sites for good (the server cuts every session / link; only an admin's Restore lets them back) */
+    showToast(Ls("Removed — signed out of the bid site and GrayCo Portal; can't log back in.", 'Quitado — salió del sitio de ofertas y del GrayCo Portal; no puede volver a entrar.'));
   }
   return (
     <div>
@@ -6589,6 +6651,12 @@ function PendingSubs({ t, users, setUsers, showToast }) {
               <div style={{ flex: 1, minWidth: 240 }}>
                 <div style={{ fontFamily: styles.fontDisplay, fontSize: 18, fontWeight: 600 }}>{u.company}{u.role === 'supplier' && <span data-pending-supplier="1" style={{ marginLeft: 8 }}><Badge color={styles.accentDk || styles.accent}>🧱 {t.supplierL}</Badge></span>}</div>
                 <div style={{ fontSize: 14, marginTop: 4 }}>{u.name}</div>
+                {u.prevRemoved && u.prevRemoved.at && (   /* patch SUBSEC: this e-mail / phone / company was removed before — never approved by itself; only an admin approves it */
+                  <div data-prev-removed={u.id} style={{ marginTop: 6, padding: '6px 10px', borderRadius: 8, background: '#fdecea', color: '#b42318', fontSize: 13, fontWeight: 600 }}>
+                    ⚠ {Ls('Previously removed', 'Quitado antes')} — {String(u.prevRemoved.at).slice(0, 10)}{Array.isArray(u.prevRemoved.match) && u.prevRemoved.match.length ? ' (' + Ls('same ', 'mismo ') + u.prevRemoved.match.join(', ') + ')' : ''}
+                    <div style={{ fontWeight: 400, marginTop: 2 }}>{Ls('Only an admin can approve this one.', 'Solo un administrador puede aprobarla.')}</div>
+                  </div>
+                )}
                 <div style={{ fontSize: 13, color: styles.text2, marginTop: 6 }}>
                   <Mail size={12} style={{ verticalAlign: 'middle' }} /> {u.email}
                   {u.phone && <> • <Phone size={12} style={{ verticalAlign: 'middle' }} /> {u.phone}</>}
@@ -7750,7 +7818,7 @@ function SubSettings({ t, user, subDocs, setSubDocs, bids, jobs, showToast, onSa
    TEAM PAGE — admins edit phone numbers and titles for PMs
    ============================================================ */
 function TeamPage({ t, users, setUsers, showToast }) {
-  const admins = users.filter(u => u.role === 'admin');
+  const admins = users.filter(u => u.role === 'admin' && !u.pickOnly);   /* patch PICKROLES: a pick-only person has no bid-site profile to edit */
   const [editing, setEditing] = useState(null);
   const [form, setForm] = useState({ phone: '', title: '' });
 
@@ -8547,7 +8615,22 @@ function InvitePick({ t, job, invites, setInvites, users, showToast }) {
    Future CRM integration: messages carry `graycoRecipients` (PM + Estimator + office
    ids) so the CRM can route them to the right person's alert queue.
    ============================================================ */
-function MessagesPanel({ t, job, user, users, messages, setMessages, isAdmin, showToast }) {
+/* patch NOUNKNOWN (owner 12/10: "Unknown · 1 msg · 15h ago" — "No one should be unknown"): a staff thread's name, best first —
+   the account on the staff list, else what the server worked out (threadWho: the account even when unconfirmed / deleted, a CRM
+   contact on its phone / e-mail), else the sender's own company / name, else the phone / e-mail, else "Sub portal message". */
+function spThreadWho(key, thread, users) {
+  const TW = (typeof window !== 'undefined' && window._gcThreadWho) || null;
+  const good = v => (TW ? TW.goodName(v) : String(v || '').trim());
+  const u = (users || []).find(x => x && x.id === key);
+  const un = u ? (good(u.company) || good(u.name)) : '';
+  if (un) return { label: un, matched: true, note: '' };
+  const w = (thread || []).map(m => m && m.threadWho).filter(x => x && x.label).pop();
+  if (w) return { label: w.label, matched: !!w.matched, note: w.note || '' };
+  if (TW) { const r = TW.resolve({ id: key, phone: u && u.phone, email: u && u.email, name: (thread || []).filter(m => m && m.senderRole !== 'admin' && m.senderId === key).map(m => good(m.senderCompany) || good(m.senderName)).filter(Boolean).pop(), channel: 'subportal' }, TW.index({}));
+    return { label: r.label, matched: false, note: '' }; }
+  return { label: 'Sub portal message', matched: false, note: '' };
+}
+function MessagesPanel({ t, job, user, users, messages, setMessages, isAdmin, showToast, onLink }) {
   const jobMessages = messages.filter(m => m.jobId === job.id);
 
   // Mark messages read by this user on mount and on new message
@@ -8683,7 +8766,7 @@ function MessagesPanel({ t, job, user, users, messages, setMessages, isAdmin, sh
                 {subThreadKeys.map(key => {
                   const thread = threads[key];
                   const lastMsg = thread[thread.length - 1];
-                  const subUser = users.find(u => u.id === key);
+                  const who = spThreadWho(key, thread, users);   /* patch NOUNKNOWN */
                   const unread = thread.filter(m => !(m.readBy || []).includes(user.id) && m.senderId !== user.id).length;
                   return (
                     <button key={key} onClick={() => setActiveSubThread(key)}
@@ -8694,7 +8777,7 @@ function MessagesPanel({ t, job, user, users, messages, setMessages, isAdmin, sh
                         borderRadius: 6, fontFamily: styles.fontBody,
                       }}>
                       <div style={{ fontWeight: 700, fontSize: 12, letterSpacing: '-0.01em' }}>
-                        {subUser ? (subUser.company || subUser.name) : 'Unknown'}
+                        <span data-tw-label={who.matched ? 'matched' : 'other'}>{who.label}</span>
                         {unread > 0 && (
                           <span style={{
                             marginLeft: 6, background: styles.red, color: '#fff',
@@ -8713,6 +8796,14 @@ function MessagesPanel({ t, job, user, users, messages, setMessages, isAdmin, sh
               <div style={{ display: 'flex', flexDirection: 'column' }}>
                 {activeSubThread ? (
                   <>
+                    {(() => { const w = spThreadWho(activeSubThread, threads[activeSubThread], users); return (   /* patch NOUNKNOWN: who this is, and ➕ Link to… when not a known contact */
+                      <div data-tw-head="1" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 8, fontSize: 12 }}>
+                        <b style={{ fontSize: 13 }}>{w.label}</b>
+                        {w.note && <span style={{ color: styles.text3 }}>· {w.note}</span>}
+                        {!w.matched && onLink && <button type="button" data-tw-link="1" onClick={() => onLink(activeSubThread)}
+                          style={{ marginLeft: 'auto', padding: '3px 9px', fontSize: 11, fontWeight: 600, border: `1px solid ${styles.border}`, borderRadius: 999, background: '#fff', cursor: 'pointer', fontFamily: 'inherit' }}>
+                          ➕ {Ls('Link to…', 'Vincular a…')}</button>}
+                      </div>); })()}
                     <div style={{ maxHeight: 300, overflow: 'auto', paddingRight: 4, marginBottom: 10 }}>
                       {threads[activeSubThread].map(m => <MessageBubble key={m.id} m={m} />)}
                     </div>

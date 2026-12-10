@@ -30,7 +30,7 @@
 //
 // Data: table sp_rows (docs/subportal-setup.sql: RLS on, no rules — only this function, with the
 // service key, can read it) and the private bucket subportal-files. Files leave only as signed
-// links that run out after 8 hours, and only inside records the person may see.
+// links that run out after 1 hour (patch SUBSEC), and only inside records the person may see.
 //
 // Env: SUPABASE_URL, SUPABASE_SERVICE_KEY (already set), RESEND_API_KEY (already set; e-mail),
 //      ANTHROPIC_API_KEY (already set; plan reading), optional SUBPORTAL_NOTIFY (who hears about
@@ -69,7 +69,10 @@ const crypto = require('crypto');
 
 const BUCKET = 'subportal-files';
 const MAX_FILE = 50 * 1024 * 1024;
-const SIGN_SECS = 8 * 3600;
+/* patch SUBSEC: never stored for anyone to open from a signed link — web pages, scripts, programs (by name and by the type the browser says) */
+const BAD_UPLOAD = /\.(html?|xhtml|shtml|svgz?|xml|xsl|js|mjs|cjs|jsx|ts|php\d?|phtml|asp|aspx|jsp|cgi|pl|py|rb|sh|bash|bat|cmd|com|exe|msi|dll|scr|ps1|psm1|vbs|vbe|wsf|wsh|hta|jar|apk|app|dmg|lnk|reg|swf)$/i;
+const BAD_TYPE = /^(text\/html|application\/xhtml|image\/svg|text\/javascript|application\/(x-)?javascript|application\/x-(msdownload|sh|bat|php)|application\/java-archive)/i;
+const SIGN_SECS = 3600;   /* patch SUBSEC: a file link handed out runs out in 1 hour (was 8) — the page reloads them every minute, so a removed account's old links die soon; its API calls stop at once */
 const MAX_ROW = 900 * 1024;
 const OFFICE = 'office@grayco-cs.com';
 const OFFICE_PHONE = '901-585-0944';
@@ -576,7 +579,7 @@ function phoneGateUsers(list, hidden){
 async function phoneGateJobs(list, ctx){
   const hidden = await phoneHidden(ctx);
   if (!ctx.staffIdEmail) { const m = {}; (await listRows([eq('collection', 'users')]).catch(function(){ return []; })).forEach(function(r){ if (r && r.data && r.data.role === 'admin') m[s(r.data.id || r.id)] = low(r.data.email); });
-    (await staffList().catch(function(){ return []; })).forEach(function(x){ if (!m[staffId(x.email)]) m[staffId(x.email)] = x.email; }); ctx.staffIdEmail = m; }
+    (await pickPeople(await staffList().catch(function(){ return []; }))).all.forEach(function(x){ if (!m[staffId(x.email)]) m[staffId(x.email)] = x.email; }); ctx.staffIdEmail = m; }   /* patch PICKROLES: + pick-only people */
   const ids = ctx.staffIdEmail;
   return arr(list).map(function(v){
     const c = v && v.contacts;
@@ -640,10 +643,12 @@ async function whoAmI(event){
     return { email: t.email, uid: t.uid, staff: staff, profile: profile, isAdmin: true, isSub: false, approved: true };
   }
   await sbkRefuse([t.email, profile && profile.email]);   /* patch SUBBLOCK: a ⛔ blocked sub — refused on every request (open sessions end at once) */
-  { const tw = await teamWho(t, profile); if (tw) { await sbkRefuse([tw.profile && tw.profile.email]); return tw; } }   /* patch PORTALTEAM: a team member signs in as their company */
+  await goneRefuse({ profileId: profile && profile.id, authUserId: t.uid, email: t.email, createdAt: profile && profile.createdAt });   /* patch SUBSEC: a removed account — refused on every request */
+  { const tw = await teamWho(t, profile); if (tw) { await sbkRefuse([tw.profile && tw.profile.email]); await goneRefuse({ profileId: tw.profile && tw.profile.id, email: tw.profile && tw.profile.email, createdAt: tw.profile && tw.profile.createdAt }); return tw; } }   /* patch PORTALTEAM: a team member signs in as their company */
   if (!profile || (profile.role !== 'sub' && profile.role !== 'supplier')) return { email: t.email, uid: t.uid, staff: null, profile: null, isAdmin: false, isSub: false, approved: false };
   if (svUnconfirmed(profile)) throw Fail(403, SV_MSG);   /* SIGNUPVERIFY: nothing until the e-mail is confirmed */
   subAcctCheck(profile, t);   /* patch SUBACCT: turned off / signed out everywhere by an owner */
+  await crmGoneRefuse(profile);   /* patch SUBSEC: their CRM Subs record archived / marked removed → out of the bid site too */
   if (profile.authUserId !== t.uid) {
     profile = Object.assign({}, profile, { authUserId: t.uid });
     await upsertRows([rowFor('users', profile)], t.email);
@@ -676,6 +681,30 @@ async function teamWho(t, own){
   const out = Date.parse(s(m.signedOutAt)); if (out && t.at && t.at < out - 2000) throw Fail(401, 'Please sign in again.');
   return { email: t.email, uid: t.uid, staff: null, profile: comp, isAdmin: false, isSub: true, isSupplier: comp.role === 'supplier', approved: comp.approved === true,
     member: { id: s(m.id), name: s(m.name), email: low(m.email), company: s(m.company) } };
+}
+/* ── patch SUBSEC (owner 12/10: "if I take someone out of the portal they are out for good") — _lib/subgone.js ── */
+function GONE(){ return require('./_lib/subgone.js'); }
+/* patch SUBSEC: the CRM Subs record this account is linked to (crmSubId) was archived or marked removed → refused like a removed account
+   (the CRM data is cached 15 s by portal-access; a read failure lets the request through — the other checks still run) */
+async function crmGoneRefuse(p){ const id = String((p && p.crmSubId) || '').trim(); if (!id) return; let sub = null;
+  try { const PAx = require('./portal-access.js'); sub = PAx._acct.subById(await PAx._acct.crmData(), id); if (!sub || !PAx._crmGone(sub)) return; } catch (e) { return; }
+  throw Fail(401, GONE().MSG); }
+async function goneRefuse(o){ let h = null; try { h = await GONE().hit(o); } catch (e) { h = null; } if (h) throw Fail(401, GONE().MSG); }
+/* a deleted / denied account → out of both sites at once (sessions, links, invites, the removed list); the sign-in is deleted by the caller */
+async function goneCut(old, who, why, on){
+  try { return await GONE().cut(old, { email: who.email, name: s(who.profile && who.profile.name) }, { why: why, on: on }); }
+  catch (e) { console.warn('[subportal] remove', e.message); return null; }
+}
+/* the actions an account GrayCo has NOT approved yet (or a sign-up waiting on its e-mail confirm, team or not) may use: its own profile,
+   papers and the "waiting" page. Everything else — jobs, plans, bids, messages, questions, requests, takeoffs, files — is 403 until
+   GrayCo approves it (the load answers empty lists, as before). Staff are never limited here. */
+const PENDING_OK = ['me', 'load', 'save', 'upload', 'signup-resubmit', 'subprice-hist', 'doc-expiry', 'paper-notes', 'paper-typed', 'translate', 'my-bidstate', 'notes-read', 'bid-note', 'bid-intent', 'my-work'];
+const PENDING_SAVE = /^(users|subdocs:[A-Za-z0-9_.:-]+)$/;
+function pendingGate(who, action, body){
+  if (who.isAdmin || !who.isSub || who.approved) return;
+  const no = Fail(403, 'Your account is waiting for GrayCo to approve it.');
+  if (PENDING_OK.indexOf(action) < 0) throw no;
+  if (action === 'save' && !PENDING_SAVE.test(s(body && body.key))) throw no;
 }
 /* ── patch SUBBLOCK (owner 12/10: "remove him from everything forever") — _lib/subblock.js ── */
 function SBK(){ return require('./_lib/subblock.js'); }
@@ -931,6 +960,15 @@ async function crmVendors(){
   }).sort(function(a, b){ return a.name.localeCompare(b.name); });
 }
 
+/* patch NOUNKNOWN: who each bid-site message thread is with, for staff — from every account row (confirmed or not), the archived copy of
+   a deleted one, then the CRM's people (only when an account has no name); read-only */
+function twAnnotate(all){
+  return require('./_lib/threadwho.js').annotate(all, {
+    users: async function(){ return (await listRows([eq('collection', 'users')])).map(function(r){ return r.data; }); },
+    arch: async function(){ return (await listRows([eq('collection', 'acctarch')])).map(function(r){ return r.data; }); },
+    crm: async function(){ return kvRead(['subs', 'vendors', 'customers', 'users', 'leads']); }
+  }).catch(function(e){ console.warn('[subportal] threadwho', e.message); return all; });
+}
 async function staffUsers(){
   const [rows, staff] = await Promise.all([listRows([eq('collection', 'users')]), staffList()]);
   // Everyone on the staff list gets a profile, so they can be picked as PM / estimator.
@@ -944,11 +982,61 @@ async function staffUsers(){
   });
   if (add.length) { await upsertRows(add.map(function(u){ return rowFor('users', u); }), 'subportal'); }
   const active = new Set(staff.map(function(x){ return x.email; }));
-  return staffFill(rows.map(function(r){ return r.data; }).filter(function(u){ return !svUnconfirmed(u); }).concat(add).map(function(u){   /* SIGNUPVERIFY: an unconfirmed sign-up is no one's card yet */
+  return pickMark(await staffFill(rows.map(function(r){ return r.data; }).filter(function(u){ return !svUnconfirmed(u); }).concat(add).map(function(u){   /* SIGNUPVERIFY: an unconfirmed sign-up is no one's card yet */
     // someone taken off the staff list stops showing as a GrayCo contact
     if (u.role === 'admin' && !active.has(low(u.email))) return Object.assign({}, u, { role: 'former' });
     return u;
-  }));   /* patch CONTACTPHONE */
+  })), staff);   /* patch CONTACTPHONE */   /* patch PICKROLES: pick.est / pick.pm */
+}
+/* patch PICKROLES (owner 12/10: "I added a new APM and superintendent that also can estimate. All APMs can estimate, so can PMs. If
+   you're just an estimator you can only estimate."): the bid site's PM / Estimator pickers follow the CRM's roles (_lib/pickroles.js —
+   the same rule as the CRM's pickers), never every sign-in on the staff list. Each GrayCo person on the list is marked
+   pick: { est, pm } from their CRM people record (role, second role "Also works as", "Can estimate") and their gc_staff row (admin
+   tier / profile). A person the CRM's people list can pick who has no GrayCo profile here (no sign-in on the staff list yet, or their
+   e-mail is a sub's bid-site account — a 1099 superintendent's) is listed for the pickers too (pickOnly: nothing is written, it gives
+   no access; the job keeps their st_ id, resolved through pickPeople). By role or the flag, never a name. */
+function PR(){ return require('./_lib/pickroles.js'); }
+async function pickPeople(staff){
+  let crm = []; try { crm = await crmUsers(); } catch (e) { crm = []; }
+  const st = arr(staff), on = {}; st.forEach(function(x){ if (x && x.email) on[low(x.email)] = x; });
+  const extra = crm.filter(function(u){ const e = low(u && u.email); return u && okEmail(e) && !on[e] && u.active !== false && (PR().canEstimate(u) || PR().canPm(u)); })
+    .map(function(u){ return { email: low(u.email), name: s(u.name), role: 'crm', active: true }; });
+  return { crm: crm, all: st.concat(extra), extra: extra };
+}
+async function pickMark(list, staff){
+  const pp = await pickPeople(staff), byE = {}; pp.crm.forEach(function(u){ const e = low(u && u.email); if (e && !byE[e]) byE[e] = u; });
+  const stE = {}; arr(staff).forEach(function(x){ if (x && x.email) stE[low(x.email)] = x; });
+  const mark = function(email, extra){ const p = PR().person(byE[email] || null, stE[email] || extra || null); return { est: PR().canEstimate(p), pm: PR().canPm(p) }; };
+  const out = arr(list).map(function(u){ return u && u.role === 'admin' ? Object.assign({}, u, { pick: mark(low(u.email)) }) : u; });
+  const have = {}; out.forEach(function(u){ if (u && u.role === 'admin') have[low(u.email)] = 1; });
+  pp.all.forEach(function(x){
+    const e = low(x.email); if (have[e] || !okEmail(e) || KNOWN_STAFF[e]) return;
+    const c = byE[e] || {}, pick = mark(e); if (!pick.est && !pick.pm) return;
+    have[e] = 1;
+    const at = out.findIndex(function(u){ return u && s(u.id) === staffId(e); });   /* their old profile (taken off the sign-in list) */
+    if (at > -1) { out[at] = Object.assign({}, out[at], { role: 'admin', approved: true, pickOnly: true, pick: pick }); return; }
+    out.push({ id: staffId(e), email: e, role: 'admin', approved: true, pickOnly: true, name: s(c.name) || s(x.name) || e, phone: crmPhone(c) || '', title: s(c.title || c.role),
+      company: 'GrayCo Construction Services', trades: [], pick: pick });
+  });
+  return out;
+}
+/* a save that changes a bid job's estimator / PM (or the PM waiting for an Owner): a GrayCo person the rule does not allow there is refused
+   (an id that is no GrayCo person here — an old pick — is left as it is) */
+function pickWants(rec, old){
+  const ch = function(k){ return !!(rec && s(rec[k]) && s(rec[k]) !== s(old && old[k])); };
+  const pend = rec && rec.pmPending && typeof rec.pmPending === 'object' && s(rec.pmPending.id) && !(old && old.pmPending && s(old.pmPending.id) === s(rec.pmPending.id)) ? s(rec.pmPending.id) : '';
+  return { est: ch('estimatorId'), pm: ch('pmId'), pend: pend, any: ch('estimatorId') || ch('pmId') || !!pend };
+}
+/* the people index, read once per save (before the save's own loop) */
+async function pickLoad(ctx){ if (!ctx.pickIdx) { const m = {}; (await staffUsers()).forEach(function(u){ if (u && u.role === 'admin' && u.pick) m[s(u.id)] = u; }); ctx.pickIdx = m; } return ctx.pickIdx; }
+function pickCheck(rec, old, ctx){
+  const w = pickWants(rec, old); if (!w.any || !ctx || !ctx.pickIdx) return;
+  const ch = function(k){ return k === 'estimatorId' ? w.est : w.pm; }, pend = w.pend;
+  const idx = ctx.pickIdx, no = function(id, kind){ const u = idx[s(id)]; return u && !u.pick[kind] ? u : null; };
+  let u = ch('estimatorId') && no(rec.estimatorId, 'est');
+  if (u) throw Fail(400, s(u.name) + ' cannot be the estimator: estimators, Project Managers, APMs, Owners and people marked "Can estimate" are.');
+  u = (ch('pmId') && no(rec.pmId, 'pm')) || (pend && no(pend, 'pm'));
+  if (u) throw Fail(400, s(u.name) + ' cannot be the PM: Project Managers, APMs and Owners are (an estimator only estimates).');
 }
 
 /* patch BIDEST (owner 11/19: "Estimator on bid portal should always default to [the Senior Estimator] when they are commercial bids, so his number is next
@@ -1023,6 +1111,7 @@ async function loadKey(who, key, ctx){
         return estFill(vw, ctx);   /* patch BIDEST */
       }
       const all = (await listRows([eq('collection', key)])).map(function(r){ return r.data; }).filter(function(d){ return !((key === 'bids' || key === 'mquotes') && bmGone(d)); });   /* patch MANUALBID: a withdrawn manual bid is kept (archived), listed only under Withdrawn */
+      if (key === 'messages') return twAnnotate(all);   /* patch NOUNKNOWN: each thread's name (never "Unknown") — _lib/threadwho.js */
       return key === 'bids' ? embMerge(all) : all;   /* patch BIDSITEOK: + the bids e-mailed to bids@ (staff only) */
     }
     const sc = ctx.scope || (ctx.scope = await subScope(who));
@@ -1105,7 +1194,7 @@ async function loadKey(who, key, ctx){
 // A sub's own bids, plus — only where GrayCo turned on results sharing for that job — their
 // place among the bids (and, for "full", the amounts with no names). Nothing else of anyone else.
 async function bidsWithResults(sc){
-  const mine = sc.myBids.map(function(r){ const b = BPT().subView(clone(r.data), 'bids'); if (r._coworker || s(r.user_id) !== s(sc.me)) { b.coworker = s(r.data && (r.data.userName || r.data.userEmail)) || 'a coworker'; b.readOnly = true; } return b; });   /* patch BIDMANUAL: which parts were accepted, no GrayCo names · patch SUBCO: a coworker's bid (same company) — read-only */
+  const mine = sc.myBids.map(function(r){ const b = BRV().subView(BPT().subView(clone(r.data), 'bids'));   /* patch BIDPDF2: "Under review" / "Included" / "Not included" only */ if (r._coworker || s(r.user_id) !== s(sc.me)) { b.coworker = s(r.data && (r.data.userName || r.data.userEmail)) || 'a coworker'; b.readOnly = true; } return b; });   /* patch BIDMANUAL: which parts were accepted, no GrayCo names · patch SUBCO: a coworker's bid (same company) — read-only */
   const shareJobs = mine.map(function(b){ return sc.jobs[b.jobId] && sc.jobs[b.jobId].data; })
     .filter(function(j){ return j && j.bidResultsSharing && j.bidResultsSharing !== 'private'; })
     .map(function(j){ return j.id; });
@@ -1114,12 +1203,12 @@ async function bidsWithResults(sc){
   mine.forEach(function(b){
     const job = sc.jobs[b.jobId] && sc.jobs[b.jobId].data;
     if (!job || !job.bidResultsSharing || job.bidResultsSharing === 'private') return;
-    const sorted = all.filter(function(r){ return r.job_id === b.jobId && !bmGone(r.data); }).map(function(r){ return r.data; })   /* patch MANUALBID */
-      .sort(function(x, y){ return num(x.amount) - num(y.amount); });
+    const sorted = all.filter(function(r){ return r.job_id === b.jobId && !bmGone(r.data) && (!BRV().held(r.data) || r.data.id === b.id); })   /* patch BIDPDF2: a bid waiting on the estimator (or not included) is not counted */.map(function(r){ return r.data; })   /* patch MANUALBID */
+      .sort(function(x, y){ const px = BRV().priced(x), py = BRV().priced(y); return (py - px) || num(x.amount) - num(y.amount); });   /* patch BIDPDF3: "no amount yet" (a PDF bid) after the priced bids */
     b._rank = sorted.findIndex(function(x){ return x.id === b.id; }) + 1;
     b._total = sorted.length;
     if (job.bidResultsSharing === 'full') {
-      b._amounts = sorted.map(function(x){ return { amount: num(x.amount), accepted: !!x.accepted, mine: x.id === b.id }; });
+      b._amounts = sorted.map(function(x){ return { amount: BRV().priced(x) && !x.amountStaff ? num(x.amount) : null, accepted: !!x.accepted, mine: x.id === b.id }; });
     }
   });
   return mine;
@@ -1143,6 +1232,8 @@ async function saveCollection(who, key, upsert, del, ctx){
   }
   const notes = [];   // e-mails to send after the save
   const apprLog = [];   /* patch APPRDONE: sign-up decisions made here → 📜 approvals history, after the save */
+  const removedNow = [];   /* patch SUBSEC: accounts denied / deleted here → out of both sites, after the save */
+  let goneW = null;   /* patch SUBSEC: is this GrayCo person an admin by role (a previously removed sign-up needs one to approve it)? */
   let rows = [], dropKeys = [];
   const bfHide = {};   /* patch BIDFORM: the jobs this staff member was given without their staff-only files */
   if (who.isAdmin && key === 'jobs') { for (const id of Object.keys(existing)) { try { if (!(await staffSeesForms(who, existing[id].data, ctx))) bfHide[id] = true; } catch (e) {} } }
@@ -1169,6 +1260,12 @@ async function saveCollection(who, key, upsert, del, ctx){
         if (old) { rec.authUserId = old.authUserId; rec.createdAt = old.createdAt || rec.createdAt; }
         if (old) SP_FIELDS.forEach(function(k){ if (old[k] !== undefined) rec[k] = old[k]; else delete rec[k]; });   /* patch SUBPRICE: only the sub writes their description / prices */
         if (old) ['signinDisabled', 'signinDisabledAt', 'signinDisabledBy', 'signedOutAt', 'signedOutBy', 'tempPasswordAt', 'tempPasswordBy'].forEach(function(k){ if (old[k] !== undefined) rec[k] = old[k]; else delete rec[k]; });   /* patch SUBACCT: only Admin → 🔐 Sub portal accounts sets these */
+        if ((rec.role === 'sub' || rec.role === 'supplier') && rec.approved === true && old && old.approved !== true && old.prevRemoved) {   /* patch SUBSEC */
+          if (!goneW) goneW = await sbkWho(who);
+          if (!GONE().canRestore(goneW)) throw Fail(403, 'This sign-up was removed before (' + GONE().flagLine(old.prevRemoved) + '). Only an admin can approve it.');
+          rec.prevRemoved = Object.assign({}, old.prevRemoved, { approvedBy: who.email, approvedAt: new Date().toISOString() });
+          if (/^rm_/.test(s(old.prevRemoved.id))) { try { await GONE().release(old.prevRemoved.id, { email: who.email, name: goneW.name }, 'new sign-up approved', s(old.company)); } catch (e) {} }
+        } else if (old && old.prevRemoved) rec.prevRemoved = old.prevRemoved;
         if ((rec.role === 'sub' || rec.role === 'supplier') && rec.approved === true && old && old.approved !== true) { notes.push({ kind: 'approved', user: rec }); rec.mustFinish = true; rec.mustFinishAt = new Date().toISOString(); }   /* patch SUBTRADES: approved from now on → "Finish your profile" when the description / service area is missing */
         else if (old && old.mustFinish !== undefined) { rec.mustFinish = old.mustFinish; rec.mustFinishAt = old.mustFinishAt; }
         /* patch APPRDONE: approved / revoked on the bid site's own Pending Approvals / Approved Subs → stamped (who / where / when), so the CRM's
@@ -1194,6 +1291,7 @@ async function saveCollection(who, key, upsert, del, ctx){
         }
         dropKeys.push('users/' + id, 'subdocs/' + id);
         if (old.authUserId && !staff.has(low(old.email))) await deleteAuthUser(old.authUserId);
+        if (old.role === 'sub' || old.role === 'supplier') removedNow.push(old);   /* patch SUBSEC */
       }
     } else {
       let poD = null, poAll = [];   /* patch BIDPO: the CRM's lists for the PO of the jobs being saved */
@@ -1204,6 +1302,7 @@ async function saveCollection(who, key, upsert, del, ctx){
          here could be going on the portal now (_lib/adminpost.js) */
       let apPoster = null;
       if (key === 'jobs' && upsert.some(function(r){ return r && !APOST().onPortal(existing[r.id] && existing[r.id].data); })) { try { apPoster = await APOST().posterOf({ email: who.email, name: s(who.profile && who.profile.name) }); } catch (e) { apPoster = null; } }   /* patch BSFILL: no second job; "Use this" links the CRM record */
+      if (key === 'jobs' && upsert.some(function(r){ return r && pickWants(r, existing[r.id] && existing[r.id].data).any; })) await pickLoad(ctx);   /* patch PICKROLES */
       if (key === 'questions') {
         const jobNums = {};
         for (const rec0 of upsert) {
@@ -1266,6 +1365,7 @@ async function saveCollection(who, key, upsert, del, ctx){
           if (old) { rec._pmSaw = !!(rec.pmDecided && old.pmDecided && s(rec.pmDecided.at) === s(old.pmDecided.at));   /* patch BSPMAPPR: did this page load the job after the PM was decided? */
             ['pmDecided', 'pmDeclined'].forEach(function(k){ if (old[k] !== undefined) rec[k] = old[k]; else delete rec[k]; }); }   /* … they are the server's own (a page never writes them) */
           bsfPm(rec, old, bsf.pmRule[rec.id], who); delete rec._pmName; delete rec._pmSaw;
+          pickCheck(rec, old, ctx);   /* patch PICKROLES */
           if (poD && arr(poD.projects).length && !isGone(rec)) { const pr = BPO().apply(rec, poD, { jobs: poAll.concat(rows.map(function(x){ return x.data; })), by: who.email }); Object.keys(rec).forEach(function(k){ if (!(k in pr.job)) delete rec[k]; }); Object.assign(rec, pr.job); }
           /* the site walk / questions deadline set on ✎ Edit Job Details: kept clean; subs who can see the job hear through the same
              automatic update as 📂 Manage → Details (on the bid site at once, the e-mail waits on ✅ Approvals) */
@@ -1298,6 +1398,7 @@ async function saveCollection(who, key, upsert, del, ctx){
           if (!apAt && !isDraft(rec) && !isGone(rec) && (!old || s(old.pmId) !== s(rec.pmId) || low(old.pmEmail) !== low(rec.pmEmail) || s(old.estimatorId) !== s(rec.estimatorId) || JSON.stringify(old.contacts || null) !== JSON.stringify(rec.contacts || null)))
             notes.push({ kind: 'job-assigned', old: old ? Object.assign({}, old, { contacts: Object.assign({}, old.contacts || {}) }) : null, job: rec, who: { email: who.email, name: s(who.profile && who.profile.name) || who.email } });
         }
+        if (key === 'messages') delete rec.threadWho;   /* patch NOUNKNOWN: the thread's name is worked out on each load, never stored */
         if (key === 'messages' && !existing[rec.id] && rec.senderRole !== 'sub' && rec.recipientSubId) notes.push({ kind: 'message-to-sub', msg: rec });
         if (key === 'invites') { const old = existing[rec.id] && existing[rec.id].data;   /* patch BIDINVITE2: a stale page never un-archives a removed invite */
           if (old && old.archivedAt) ['archivedAt', 'archivedBy', 'archivedWhy', 'token'].forEach(function(k){ rec[k] = old[k]; });
@@ -1306,15 +1407,16 @@ async function saveCollection(who, key, upsert, del, ctx){
           const old = existing[rec.id] && existing[rec.id].data;
           if (old && old.awardMailedAt && !rec.awardMailedAt) rec.awardMailedAt = old.awardMailedAt;
           /* patch BIDMANUAL: which parts were accepted is the server's (Accept → bid-parts); the old one-button yes / no makes every part follow */
-          if (old) { ['partState', 'acceptLog', 'accept', 'acceptedAmount', 'crmAwardedAt', 'crmAwardedBy', 'autoAward', 'appliedToJob', /* patch AWARDSUB: GrayCo's award / the CRM job link are the server's */ 'partial', 'fileAmounts', 'source', 'manual', 'enteredBy', 'enteredAt', 'invite', 'inviteLog', 'acceptMails', 'linkedAt', 'linkedVia'].concat(MB_KEEP).forEach(function(k){ if (old[k] !== undefined) rec[k] = old[k]; else delete rec[k]; });
+          if (old) { ['partState', 'acceptLog', 'accept', 'acceptedAmount', 'crmAwardedAt', 'crmAwardedBy', 'autoAward', 'appliedToJob', /* patch AWARDSUB: GrayCo's award / the CRM job link are the server's */ 'partial', 'fileAmounts', 'source', 'manual', 'enteredBy', 'enteredAt', 'invite', 'inviteLog', 'acceptMails', 'linkedAt', 'linkedVia', 'pdfReview', 'pdfReviewLog', 'amountStaff', 'amountLog', 'archivedAt', 'archivedBy', 'archivedWhy' /* patch BIDPDF2: the estimator's decision is the server's */].concat(MB_KEEP).forEach(function(k){ if (old[k] !== undefined) rec[k] = old[k]; else delete rec[k]; });
             const yes = rec.accepted === true, no = rec.rejected === true;
+            if (yes && !(old.accepted === true) && BRV().held(old)) throw Fail(409, BRV().pending(old) ? 'This bid has no PDF — it needs the estimator\'s OK (✅ Approvals) before it can be accepted.' : 'This bid was not included (no PDF).');   /* patch BIDPDF2 */
             if (yes !== (old.accepted === true) || no !== (old.rejected === true)) { const keep = { acceptedAt: rec.acceptedAt, acceptedBy: rec.acceptedBy, rejectedAt: rec.rejectedAt, rejectedBy: rec.rejectedBy };
               BPT().setAll(rec, 'bids', yes ? 'accepted' : no ? 'declined' : 'open', { email: who.email, name: s(who.profile && who.profile.name) }, new Date().toISOString(), 'the whole bid (one button)'); Object.assign(rec, keep); } }
           if (rec.accepted === true && !(old && old.accepted === true) && !rec.awardMailedAt && !(old && old.manual) /* patch MANUALBID: a bid GrayCo entered by hand never e-mails the sub by itself */ && okEmail(low(rec.userEmail || (old && old.userEmail)))) { rec.awardMailedAt = new Date().toISOString(); notes.push({ kind: 'accepted-mail', email: low(rec.userEmail || old.userEmail), jobId: s(rec.jobId || (old && old.jobId)), quote: false }); }
         }
         rows.push(rowFor(key, rec));
       });
-      dropKeys = del.filter(function(id){ return existing[id] && !((key === 'bids' || key === 'mquotes') && existing[id].data && existing[id].data.manual); }).map(function(id){ return key + '/' + id; });   /* patch MANUALBID: a manual bid is withdrawn (archived), never deleted */
+      dropKeys = del.filter(function(id){ return existing[id] && !((key === 'bids' || key === 'mquotes') && existing[id].data && existing[id].data.manual) && !(key === 'bids' && BRV().held(existing[id].data)); }).map(function(id){ return key + '/' + id; });   /* patch MANUALBID: a manual bid is withdrawn (archived), never deleted */
       if (key === 'invites') {   /* patch BIDINVITE2: an invite is archived, never purged */
         dropKeys.forEach(function(k){ const d = existing[k.slice('invites/'.length)] && existing[k.slice('invites/'.length)].data; if (d && !d.archivedAt) rows.push(rowFor('invites', Object.assign({}, d, { archivedAt: new Date().toISOString(), archivedBy: who.email, archivedWhy: 'removed on the bid site' }))); });
         dropKeys = [];
@@ -1376,13 +1478,20 @@ async function saveCollection(who, key, upsert, del, ctx){
         const jobId = prev ? prev.jobId : s(x.jobId);
         if (prev && (prev.accepted || prev.rejected)) throw Fail(409, 'This bid has already been decided by GrayCo and can no longer be changed.');
         if (prev && prev.manual) throw Fail(409, 'GrayCo entered this bid from the one you sent them — send a new bid here, or message GrayCo to change it.');   /* patch BIDMANUAL */
+        if (prev && BRV().excluded(prev)) throw Fail(409, 'GrayCo did not include this bid. Message GrayCo if you want to send a new one.');   /* patch BIDPDF2: "Not included" is decided (kept, archived) */
         if (!sc.biddable[jobId]) throw Fail(403, 'This job is not open for bids.');
+        /* patch BIDPDF3 (owner 12/10: "If they put their PDF in they don't have to type in the prices, exclusions etc. It's only required if
+           no PDF."): no PDF → Bid Amount, Scope Included and Exclusions are required (the words come back to the form); a PDF → all optional.
+           After the papers / open-for-bids checks, so those are said first. */
+        { const m = BRV().needs(Object.assign({}, prev || {}, { amount: BRV().subAmount(prev, x).amount, scope: s(x.scope), docs: arr(x.docs) }, x.exclusions !== undefined ? { exclusions: s(x.exclusions) } : {}));
+          if (m.length) throw Fail(400, BRV().needSay(m)); }
         checkRefs(x, prev, me);
         const b = Object.assign({}, prev || {}, {
           id: x.id, jobId: jobId, userId: me, userName: p.name, userCompany: p.company, userEmail: p.email, userPhone: p.phone || '',
-          amount: num(x.amount), scope: s(x.scope).slice(0, 20000), notes: s(x.notes).slice(0, 20000),
+          amount: BRV().subAmount(prev, x).amount, scope: s(x.scope).slice(0, 20000), notes: s(x.notes).slice(0, 20000),   /* patch BIDPDF3: blank with a PDF → null ("📎 See PDF"), never 0 */
           docs: arr(x.docs), submittedAt: x.submittedAt || new Date().toISOString(), updatedAt: new Date().toISOString()
         });
+        if (!BRV().subAmount(prev, x).staff) { delete b.amountStaff; }   /* patch BIDPDF3: their own number replaces GrayCo's ✎ Enter amount (the log stays) */
         if (pwNotes[jobId] && pwNotes[jobId].length) b.papersCheck = pwNotes[jobId].slice(0, 6); else delete b.papersCheck;   /* patch BIDBLOCK: let through — for GrayCo to check */
         if (x.wcExempt === true) b.wcExempt = true;
         ['trade', 'inclusions', 'exclusions', 'notesOwn'].forEach(function(k){ if (x[k] !== undefined) b[k] = s(x[k]).slice(0, k === 'trade' ? 80 : 4000); });   /* patch BIDMULTI: the sub portal's bid form (the bid site's own page leaves them as they are) */
@@ -1406,14 +1515,19 @@ async function saveCollection(who, key, upsert, del, ctx){
           else if (num(prev.amount) !== num(b.amount) || JSON.stringify(arr(prev.docs)) !== JSON.stringify(arr(b.docs)) || JSON.stringify(prev.lines || null) !== JSON.stringify(b.lines || null)) {
             b.late = true; b.lateAt = s(prev.lateAt) || lat; b.lateChangedAt = lat; if (!prev.late) b.lateEdit = true; lateEdit = true; }
         }
+        /* patch BIDPDF2 (owner 12/10): no PDF → "Needs estimator OK" (not counted until the estimator decides); a PDF added later → a normal bid */
+        const brv = BRV().onSave(prev, b, new Date().toISOString());
         if (!prev || lateEdit) notes.push({ kind: 'new-bid', bid: b, job: sc.jobs[jobId] && sc.jobs[jobId].data, lateEdit: lateEdit });
+        if (brv.queue) notes.push({ kind: 'bid-review', bid: b, job: sc.jobs[jobId] && sc.jobs[jobId].data });
+        if (brv.close) notes.push({ kind: 'bid-review-pdf', bid: Object.assign({}, b, { pdfReview: brv.prevReview }), by: p.company || p.name });
         rows.push(rowFor('bids', b));
       }
       del.forEach(function(id){
         const old = existing[id];
-        if (old && old.user_id === me && !old.data.accepted) dropKeys.push('bids/' + id);
+        if (old && old.user_id === me && !old.data.accepted && !BRV().excluded(old.data)) { dropKeys.push('bids/' + id); if (BRV().pending(old.data)) notes.push({ kind: 'bid-review-gone', bid: old.data, by: p.company || p.name }); }   /* patch BIDPDF2: a "Not included" bid is kept (archived), never purged */
       });
     } else if (key === 'messages') {
+      if (!who.approved) throw Fail(403, 'Your account is waiting for GrayCo to approve it.');   /* patch SUBSEC: no message to GrayCo before approval */
       const crmRead = upsert.filter(function(x){ return /^crm_M/.test(s(x.id)) && Array.isArray(x.readBy) && x.readBy.indexOf(me) > -1; }).map(function(x){ return s(x.id).slice(4); });
       if (crmRead.length) await crmMarkRead(who, crmRead).catch(function(){});   /* patch SUBMSG: a CRM reply they opened → read in the CRM */
       for (const x of upsert) {
@@ -1474,8 +1588,10 @@ async function saveCollection(who, key, upsert, del, ctx){
   if (dropKeys.length) await deleteKeys(dropKeys);
   if (key === 'users' && (rows.length || dropKeys.length)) await PSUBS().mark('profile');   /* patch PORTALSUBS: the CRM's Subs list catches it within seconds */
   for (const a of apprLog) { try { await require('./_lib/apprping.js').audit(a); } catch (e) { console.warn('[subportal] appr log', e.message); } }   /* patch APPRDONE */
+  const removed = [];   /* patch SUBSEC: denied / deleted → out of the bid site AND the GrayCo Portal, for good (an admin can ↩ Restore) */
+  for (const old of removedNow) { const c = await goneCut(old, who, old.approved === true ? 'deleted on the bid site' : 'sign-up denied on the bid site', 'the bid site'); removed.push({ id: s(old.id), company: s(old.company), out: !!c }); }
   for (const n of notes) { try { await notify(n); } catch (e) { console.warn('[subportal] mail', e.message); } }
-  return { saved: rows.length, removed: dropKeys.length };
+  return Object.assign({ saved: rows.length, removed: dropKeys.length }, removed.length ? { gone: removed, goneLine: GONE().REMOVED_LINE } : {});
 }
 /* patch PLANREQ-E: a sub's answers to the job's bid form (only its own line ids; a price per line, a note) */
 function bidLines(v, job){
@@ -1580,11 +1696,12 @@ async function register(body){
   { const vr = teamRows.find(function(m){ return low(m.email) === email && m.primary !== true && m.status === 'verify'; });   /* SECURITY: signed up on the domain, not confirmed yet → a fresh 24-hour link to that mailbox */
     if (vr) { const nv = await TEAM().reVerify(vr, email); await teamConfirmMail(nv.member, nv.token); return { ok: true, approved: false, verify: true, joined: s(vr.companyName), message: TEAM_VERIFY_MSG }; } }
   if (teamRows.some(function(m){ return low(m.email) === email && m.primary !== true && (m.status === 'active' || m.status === 'requested'); })) throw Fail(409, 'That e-mail is already on a company\'s portal team. Sign in, or use "Forgot password".');
+  let prevGone = null; try { prevGone = await GONE().flagFor({ email: email, phone: p.phone, company: p.company, dbaName: p.dbaName }); } catch (e) { prevGone = null; }   /* patch SUBSEC: removed before? */
   const roleWanted = p.acctType === 'supplier' ? 'supplier' : 'sub';
   /* a sign-up GrayCo invited (link or an open invite to this e-mail) keeps its own invited account, as before */
   const invitedFirst = !!body.invite || (await listRows([eq('collection', 'invites'), eq('email', email)])).some(function(r){ return !(r.data || {}).usedAt; });
   const tmatch = invitedFirst ? {} : TEAM().signupMatch(email, p.company, users.map(function(r){ return r.data || {}; }).filter(function(u){ return u.role === roleWanted; }), sameCompany, teamRows);
-  if (tmatch.join) return teamJoin(email, pw, p, tmatch.join);
+  if (tmatch.join && !prevGone) return teamJoin(email, pw, p, tmatch.join);   /* patch SUBSEC: a previously removed person never joins a company by its domain */
   if (!body.force) {
     // Possible duplicates: only the company name and why it matched go back — no contact details.
     const digits = function(v){ return s(v).replace(/\D/g, ''); };
@@ -1608,6 +1725,7 @@ async function register(body){
     if (byMail[0]) { inv = byMail[0]; invited = true; }
   }
   const supplierAcct = p.acctType === 'supplier';
+  if (prevGone) invited = false;   /* patch SUBSEC: no invite / supplier auto-approval for someone removed before — a new request for an admin */
 
   const cr = await fetch(sbUrl() + '/auth/v1/admin/users', { method: 'POST', headers: H(),
     body: JSON.stringify({ email: email, password: pw, email_confirm: true, user_metadata: { name: s(p.name).slice(0, 80), portal: 'sub' } }) });
@@ -1622,8 +1740,8 @@ async function register(body){
   const profile = {
     id: 'u_' + Date.now().toString(36) + crypto.randomBytes(3).toString('hex'),
     authUserId: s(authUser.id || (authUser.user && authUser.user.id)),
-    username: email, email: email, role: p.acctType === 'supplier' ? 'supplier' : 'sub', approved: invited || supplierAcct,   /* patch SUPPLIER: a supplier account · patch BIDSITE3: approved at once */
-    approvedAuto: supplierAcct ? 'supplier' : invited ? (inv.job_id === 'signup' ? 'signup-link' : 'invited') : undefined,   /* patch BIDINVITE: + a 📨 sign-up link */
+    username: email, email: email, role: p.acctType === 'supplier' ? 'supplier' : 'sub', approved: !prevGone && (invited || supplierAcct),   /* patch SUBSEC */   /* patch SUPPLIER: a supplier account · patch BIDSITE3: approved at once */
+    approvedAuto: prevGone ? undefined : supplierAcct ? 'supplier' : invited ? (inv.job_id === 'signup' ? 'signup-link' : 'invited') : undefined,   /* patch BIDINVITE: + a 📨 sign-up link */
     name: clip(p.name, 80), phone: clip(p.phone, 40), contactTitle: clip(p.contactTitle, 80),
     company: clip(p.company, 120), dbaName: clip(p.dbaName, 120),
     businessAddress: clip(p.businessAddress), businessCity: clip(p.businessCity, 80),
@@ -1643,6 +1761,7 @@ async function register(body){
   stApply(profile, null, email);
   if (profile.approved === true) { profile.mustFinish = true; profile.mustFinishAt = profile.createdAt; }   /* patch SUBTRADES: approved from this release on */
   ['description', 'prices', 'pricesUpdatedAt'].concat(p.acctType === 'supplier' ? ['deliveryFee', 'minOrder'] : []).forEach(function(k){ if (spC.patch[k] !== undefined && spC.patch[k] !== null && spC.patch[k] !== '' && !(Array.isArray(spC.patch[k]) && !spC.patch[k].length)) profile[k] = spC.patch[k]; });   /* patch SUBPRICE */
+  if (prevGone) profile.prevRemoved = { id: s(prevGone.id), at: s(prevGone.at), why: s(prevGone.why), on: s(prevGone.on), match: prevGone.match, flaggedAt: profile.createdAt };   /* patch SUBSEC: "previously removed — <date>" on the request */
   if (tmatch.ask) profile.wantsJoin = { companyId: s(tmatch.ask.id), company: clip(tmatch.ask.company, 120), at: profile.createdAt };   /* patch PORTALTEAM */
   /* SIGNUPVERIFY (owner 11/23: "Yes subs should confirm their email"): only the invite link e-mailed to THIS address proves the mailbox;
      every other sign-up is held — no approval, no invited job, no papers token, no office card — until the confirm link is used */
@@ -1747,7 +1866,7 @@ async function svConfirmRow(u, via){   /* patch LATECODE: the confirm itself —
   const oc = u.onConfirm || {}, now = new Date().toISOString();
   const prof = Object.assign({}, u, { emailVerifiedAt: now, emailVerifiedVia: via });
   delete prof.emailVerify; delete prof.onConfirm;
-  if (oc.approved === true) { prof.approved = true; ['approvedAuto', 'invitedJobId', 'vetPending'].forEach(function(k){ if (oc[k] !== undefined) prof[k] = oc[k]; }); }
+  if (oc.approved === true && !prof.prevRemoved) { prof.approved = true; ['approvedAuto', 'invitedJobId', 'vetPending'].forEach(function(k){ if (oc[k] !== undefined) prof[k] = oc[k]; }); }
   await upsertRows([rowFor('users', prof)], low(prof.email));
   await PSUBS().mark('confirm');   /* patch PORTALSUBS */
   let bmInv = null;
@@ -1962,6 +2081,8 @@ async function resetPassword(body){
   const now = Date.now(), last = RESET_SEEN.get(email) || 0;
   if (now - last < 45e3) return { ok: true, sent: true };   /* one e-mail per address every 45 s (a double tap) */
   RESET_SEEN.set(email, now); if (RESET_SEEN.size > 2000) RESET_SEEN.clear();
+  { const ur = (await listRows([eq('collection', 'users'), eq('email', email)]).catch(function(){ return []; }))[0];   /* patch SUBSEC: a removed account gets no reset link (the same answer) */
+    if (await GONE().hit({ email: email, createdAt: ur && ur.data ? s(ur.data.createdAt) || '0' : '' }).catch(function(){ return null; })) return { ok: true, sent: true }; }
   const back = resetBack(body.back);
   let link = '';
   try {
@@ -2159,7 +2280,7 @@ async function plansImport(who, body){
 async function estimatorEmail(job){
   const id = s(job && job.estimatorId);
   if (id) {
-    const st = await staffList(); const hit = st.find(function(x){ return staffId(x.email) === id; }); if (hit) return hit.email;
+    const st = (await pickPeople(await staffList())).all; const hit = st.find(function(x){ return staffId(x.email) === id; }); if (hit) return hit.email;   /* patch PICKROLES */
     const r = await getRow('users', id); if (r && r.email) return low(r.email);
   }
   return defaultEstimatorEmail();   /* patch EST4: the Senior Estimator (the Estimator role / Leads ⚙), never a name */
@@ -2231,6 +2352,7 @@ function prOpen(q){ return !!q && s(q.status) !== 'closed' && !s(q.closedAt) && 
 function prWhat(q, es){ const n = prNeeds(q && q.needs); return (n.length ? n : ['plans']).map(function(k){ return (es ? PR_NEEDS_ES : PR_NEEDS)[k]; }).join(', '); }
 function prAsk(q){ const n = prNeeds(q && q.needs); return !n.length || n.indexOf('plans') > -1 ? 'plans' : 'more info'; }
 function plansCount(job, items){ const V = SV(); return subPlans(items, job).length +   /* patch BIDFORM: a bid form alone is not "plans posted" */ arr(job && job.plansLinks).filter(function(l){ return /^https?:\/\//i.test(s(l && l.url)) && V.visible(l, 'link'); }).length; }   /* patch NOLINKS: only a link a sub can open is "plans posted" */
+function BRV(){ return require('./_lib/bidreview.js'); }   /* patch BIDPDF2 */
 function crmUrl(){ const v = s(process.env.CRM_URL).replace(/\/$/, ''); return (/^https:\/\//.test(v) ? v : 'https://crm.grayco-cs.com') + '/'; }
 /* what a sub sees of their own request (never who else asked) */
 function subReqView(q){ return q ? { jobId: s(q.jobId), at: s(q.at), needs: prNeeds(q.needs).length ? prNeeds(q.needs) : ['plans'], note: s(q.note), status: prOpen(q) ? 'open' : 'closed',
@@ -2240,7 +2362,7 @@ async function planReqContacts(job){
   const out = [], seen = {};
   const add = function(email, name, role){ email = low(email); if (!okEmail(email)) return; if (seen[email]) { if (seen[email].roles.indexOf(role) < 0) seen[email].roles.push(role); return; } seen[email] = { email: email, name: s(name), roles: [role], crmId: '' }; out.push(seen[email]); };
   let crm = {}; try { crm = await kvRead(['users', 'projects', 'leads']); } catch (e) { crm = {}; }
-  let staff = []; try { staff = await staffList(); } catch (e) { staff = []; }
+  let staff = []; try { staff = (await pickPeople(await staffList())).all; } catch (e) { staff = []; }   /* patch PICKROLES: + pick-only people */
   const users = arr(crm.users).filter(function(u){ return u && u.active !== false; });
   const byName = function(n){ n = low(n); return n ? users.find(function(u){ return low(u.name) === n; }) || null : null; };
   const byStaffId = function(id){ id = s(id); return id ? staff.find(function(x){ return staffId(x.email) === id; }) || null : null; };
@@ -2593,6 +2715,9 @@ async function notify(n){
   if (n.kind === 'addendum-mail') return require('./_lib/bidmail.js').addendum(n.job, n.add);
   if (n.kind === 'accepted-mail') { const r = await getRow('jobs', n.jobId); return require('./_lib/bidmail.js').accepted(r ? r.data : { id: n.jobId, title: '' }, n.email, n.quote); }
   if (n.kind === 'plans-added') return notifyPlanRequests(n.jobId);   /* patch PLANREQ */
+  if (n.kind === 'bid-review') return BRV().queue(n.bid, n.job || {});   /* patch BIDPDF2: ✅ Approvals card + To-Do for the estimator (else the office) */
+  if (n.kind === 'bid-review-pdf') return BRV().pdfAdded(n.bid, n.by);
+  if (n.kind === 'bid-review-gone') return BRV().closeOut(n.bid, '🗑 The sub took the bid back', s(n.by), {}, 'rejected');
   if (n.kind === 'sf-done') return sfDone(n.what, n.id, n.by);   /* patch SUBFLOW */
   if (n.kind === 'crm-sitewalk') return crmSiteWalkPush(n.jobId, n.by);
   if (n.kind === 'job-assigned') return require('./_lib/jobassign.js').bidJob(n.old, n.job, n.who, { rowEmail: async function(id){ const r = await getRow('users', id); return r ? low(r.email || (r.data && r.data.email)) : ''; } });   /* patch ASSIGNNOTE */
@@ -2630,7 +2755,8 @@ async function notify(n){
         '<b>' + esc(u.company) + '</b>' + (u.dbaName ? ' (DBA ' + esc(u.dbaName) + ')' : ''),
         esc(u.name) + ' · ' + esc(u.email) + (u.phone ? ' · ' + esc(u.phone) : ''),
         u.trades && u.trades.length ? 'Trades: ' + esc(u.trades.join(', ')) : '',
-        u.role === 'supplier' ? 'A <b>supplier</b> (materials) account — approved automatically (supplier sign-ups need no approval). Link it to the CRM vendor under <b>Suppliers</b> on the bid site (bids.grayco-cs.com).' : u.approved ? 'They came from a job invite, so they already see that job. Please check them: <b>✅ Approvals → 🏗 Bid portal</b> (✅ Approve, or ✕ Deny to take their access away).' : 'They are signed in and waiting for your approval — they see no jobs until you approve them. In the CRM: <b>✅ Approvals → 🏗 Bid portal</b> (⚡ Approve, or 📋 Review first).'
+        u.prevRemoved ? '⚠ <b>' + esc(GONE().flagLine(u.prevRemoved)) + '</b> — this is a new request, not approved. Only an admin can approve it.' : '',   /* patch SUBSEC */
+        u.role === 'supplier' && u.prevRemoved ? '' : u.role === 'supplier' ? 'A <b>supplier</b> (materials) account — approved automatically (supplier sign-ups need no approval). Link it to the CRM vendor under <b>Suppliers</b> on the bid site (bids.grayco-cs.com).' : u.approved ? 'They came from a job invite, so they already see that job. Please check them: <b>✅ Approvals → 🏗 Bid portal</b> (✅ Approve, or ✕ Deny to take their access away).' : 'They are signed in and waiting for your approval — they see no jobs until you approve them. In the CRM: <b>✅ Approvals → 🏗 Bid portal</b> (⚡ Approve, or 📋 Review first).'
       ].filter(Boolean), u.role === 'supplier' ? { href: portalLink(), label: 'Open the bid site' } : { href: crmUrl(), label: 'Open ✅ Approvals' }));
   }
   if (n.kind === 'resubmitted') {   /* patch DENYREASON: a sign-up GrayCo sent back to fix is back → the office (the same route as a new sign-up; once per resubmit) */
@@ -2687,7 +2813,7 @@ async function notify(n){
     return sendMail(rtB.to.filter(function(e){ return !estQ || low(e) !== estQ; }), (lt ? '⏰ Late bid — ' : 'New bid — ') + s(n.job.title) + ' — ' + b.userCompany,
       mailHtml((lt ? '⏰ Late bid on ' : 'New bid on ') + s(n.job.title), [
         lt ? '<b>' + esc(lt) + '</b> (due ' + esc(s(n.job.bidDueDate) + (s(n.job.bidDueTime) ? ' ' + s(n.job.bidDueTime) : '')) + ').' : '',
-        '<b>' + esc(b.userCompany) + '</b> (' + esc(b.userName) + ') bid <b>$' + num(b.amount).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + '</b>.',
+        '<b>' + esc(b.userCompany) + '</b> (' + esc(b.userName) + ') bid ' + (BRV().priced(b) ? '<b>$' + num(b.amount).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + '</b>.' : '— <b>the amount is in their PDF</b> (📎 See PDF).'),   /* patch BIDPDF3 */
         b.scope ? 'Scope: ' + esc(b.scope.slice(0, 600)) : ''
       ].filter(Boolean), { href: portalLink(), label: 'Review the bid' }));
   }
@@ -3106,7 +3232,7 @@ async function spCtx(ctx){
   const bt = SPL().bossTest({ staff: st, users: users, owners: (process.env.OWNER_EMAILS || '').split(','), officeEmails: offi });
   if (!ctx.spIds && ctx.staffIdEmail) ctx.spIds = ctx.staffIdEmail;
   if (!ctx.spIds) { const m = {}; try { (await listRows([eq('collection', 'users')])).forEach(function(r){ if (r && r.data && r.data.role === 'admin') m[s(r.data.id || r.id)] = low(r.data.email || r.email); }); } catch (e) {}
-    st.forEach(function(x){ if (!m[staffId(x.email)]) m[staffId(x.email)] = x.email; }); ctx.spIds = m; }
+    (await pickPeople(st)).all.forEach(function(x){ if (!m[staffId(x.email)]) m[staffId(x.email)] = x.email; }); ctx.spIds = m; }   /* patch PICKROLES */
   const ids = ctx.spIds;
   ctx.sp = { users: users, leads: arr(crm.leads), projects: arr(crm.projects), officeEmails: offi, idEmail: function(id){ return s(ids[s(id)]); },
     isBoss: function(p){ p = p && typeof p === 'object' ? p : { email: p }; return bt(p) || (!!low(p.email) && hid(low(p.email))); } };
@@ -3785,6 +3911,7 @@ async function bidParts(who, b){
   const id = s(b.id), row = okId(id) ? await getRow(kind, id) : null; if (!row) throw Fail(404, 'No such ' + (kind === 'mquotes' ? 'quote.' : 'bid.'));
   const job = await bmJob(row.data.jobId), perm = await bmRole(who, job); if (!perm.can) throw Fail(403, perm.why);
   if (b.preview) return { ok: true, parts: BPT().view(row.data, kind), summary: BPT().summary(row.data, kind) };   /* the picker */
+  if (kind === 'bids' && b.accept && BRV().held(row.data)) throw Fail(409, BRV().pending(row.data) ? 'This bid has no PDF — it needs the estimator\'s OK (✅ Approvals) before it can be accepted.' : 'This bid was not included (no PDF).');   /* patch BIDPDF2 */
   const by = { email: who.email, name: s(who.profile && who.profile.name) || who.email };
   const r = BPT().decide(row.data, kind, { accept: b.accept, decline: b.decline, reopen: b.reopen, amounts: b.amounts, reason: b.reason }, by);
   if (!r.ok) throw Fail(400, r.error);
@@ -4268,6 +4395,7 @@ exports.handler = async function (event) {
       return J(200, { user: who.isAdmin ? who.profile : require('./_lib/signupdeny.js').subView(who.profile) /* patch DENYREASON: no staff names */, role: who.isAdmin ? 'admin' : (who.isSupplier ? 'supplier' : 'sub'), owner: bidOwner, team: who.member ? { member: who.member.name, email: who.member.email } : undefined, finish: fin.length ? { missing: fin } : undefined });   /* patch PORTALTEAM · SUBTRADES · BIDUPD */
     }
     needSub(who, false);
+    pendingGate(who, action, body);   /* patch SUBSEC: not approved yet → only its own profile / papers / waiting page */
     if (action === 'signup-resubmit') {   /* patch DENYREASON: "Send it back to GrayCo" after a "wrong / missing info" denial — the sub's own sign-up only */
       if (who.isAdmin || !who.profile) return J(403, { error: 'Subcontractors only.' });
       const cur = await getRow('users', s(who.profile.id)); if (!cur || !cur.data) return J(404, { error: 'Your account was not found. Call GrayCo ' + OFFICE_PHONE + '.' });
@@ -4312,6 +4440,7 @@ exports.handler = async function (event) {
     if (action === 'upload') {
       const size = Number(body.size) || 0;
       if (size <= 0 || size > MAX_FILE) return J(413, { error: 'Files can be up to 50 MB.' });
+      if (BAD_UPLOAD.test(s(body.name)) || BAD_TYPE.test(s(body.type))) return J(415, { error: 'That kind of file cannot be uploaded. Send a PDF, a photo, a drawing or an Office file.' });   /* patch SUBSEC: no web pages / scripts / programs in the bucket */
       const path = (who.isAdmin ? 'staff/' + new Date().toISOString().slice(0, 7) : 'u/' + who.profile.id) + '/' +
         crypto.randomBytes(8).toString('hex') + '-' + safeName(body.name);
       const r = await fetch(sbUrl() + '/storage/v1/object/upload/sign/' + BUCKET + '/' + path.split('/').map(encodeURIComponent).join('/'), { method: 'POST', headers: H(), body: '{}' });
@@ -4468,4 +4597,6 @@ function ctYear(ms){ try { return +new Intl.DateTimeFormat('en-US', { timeZone: 
 exports._notifyroute = { notify: function(n){ return notify(n); }, nrJob: nrJob, nrContacts: nrContacts };   /* patch NOTIFYROUTE: tests */
 Object.assign(exports._hub, { bdAttach });   /* patch BIDPDF */
 Object.assign(exports._hub, { schedKvUpd });   /* patch PREBID: the pre-bid meeting on the people's schedules (_lib/prebid.js) writes the CRM schedule the same way */
+Object.assign(exports._hub, { signAll });   /* patch BIDPDF3: 📊 All bids opens a bid-site bid PDF (a signed link, staff only) */
 Object.assign(exports._hub, { subBlockApply, subBlockUndo, subBlockAct, sbkWho });   /* patch SUBBLOCK */
+exports._pick = { pickPeople, pickMark, pickCheck, pickLoad, pickWants, staffUsers };   /* patch PICKROLES (tests) */

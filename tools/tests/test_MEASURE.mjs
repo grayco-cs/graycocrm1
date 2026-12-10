@@ -91,7 +91,7 @@ async function sp(email, body){
     op.st === 200 && /crm-files\/abc123\.pdf/.test(op.d.file.url) && op.d.job === 'Demo Kitchen' && tput.st === 200 && trow && trow.job_id === 'crm.P9' && trow.data.file.name === 'Kitchen Plans.pdf' && tbad.st === 403, [op, tput, trow, tbad]);
   /* 📐 Attach my takeoff on a bid (papers on file first, as for every bid) */
   putRow('subdocs', 'u_a', { items: ['w9', 'insurance_general', 'insurance_workers_comp'].map(t => ({ id: 'd' + t, type: t, fileName: t + '.pdf', fileRef: 'u/u_a/' + t + '.pdf', expirationDate: t === 'w9' ? null : DAY(200) })) }, { user_id: 'u_a' });
-  const bid = await sp('a@sub.test', { action: 'save', key: 'bids', upsert: [{ id: 'b_a1', jobId: 'J_PUB', amount: 5000, notes: 'see PDF', docs: [], attachTakeoff: true }] });
+  const bid = await sp('a@sub.test', { action: 'save', key: 'bids', upsert: [{ id: 'b_a1', jobId: 'J_PUB', amount: 5000, scope: 'Walls per plans', exclusions: 'Paint' /* patch BIDPDF3: no PDF → required */, notes: 'see PDF', docs: [], attachTakeoff: true }] });
   const b = rowData('bids/b_a1') || {};
   ok('A8 📐 Attach my takeoff → the bid carries the totals of THEIR saved takeoffs on that job (Wall A 10 LF), made on the server', bid.st === 200 && (b.takeoff || []).length === 1 && b.takeoff[0].name === 'Wall A' && b.takeoff[0].qty === 10 && !!b.takeoffAt, [bid, b]);
 }
