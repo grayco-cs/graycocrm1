@@ -284,6 +284,10 @@ function check(doc, pid, jobs, opt){
   var st = docStreets(d, opt), ps = jobStreet(P);
   if (st.length && ps && !st.some(function(a){ return sameStreet(a, ps); }) && !mine) return { state: 'conflict', why: 'the invoice says ' + st[0].label + '; ' + jobName(P) + ' is at ' + ps.label, label: '⚠ Job doesn\'t match the invoice address — pick the job', match: m };
   if (st.length && !ps && m.certain && m.pid !== s(pid) && m.by !== 'date') return { state: 'conflict', why: 'the invoice says ' + st[0].label + ' — that is ' + jobName(all.filter(function(p){ return s(p.id) === m.pid; })[0]) + '; this job has no street address on file', label: '⚠ Job doesn\'t match the invoice address — pick the job', match: m };
+  /* patch INVJOB2 (owner 12/10: bill #1530 "214 Lakeview rd Somerville tn 38068" sat on a job whose address is a city only — "its matching
+     it wrong"): the invoice names a full street, this job has NO street on file and its PO is not on the invoice → nothing ties it
+     here: not "not confirmed" but "❓ Pick the job" (unset: a finder's guess is taken off; a pick made after this warning stands) */
+  if (st.length && !ps && !mine) return { state: 'conflict', unset: true, why: 'the invoice says ' + st[0].label + (st[0].zip ? ' ' + st[0].zip : '') + '; ' + jobName(P) + ' has no street address on file (a city only) and its PO is not on the invoice' + (m.noJobAt ? ' — no job at ' + m.noJobAt : ''), label: '❓ Pick the job', match: m };
   if (opt.byPerson) return { state: 'picked', why: 'picked by ' + (s(opt.byPerson) === 'true' ? 'a person' : s(opt.byPerson)), label: '✓ job picked by ' + (s(opt.byPerson) === 'true' ? 'a person' : s(opt.byPerson)), match: m };
   var why = m.certain ? 'the invoice points to ' + jobName(all.filter(function(p){ return s(p.id) === m.pid; })[0]) + ' (' + m.why + ')'
     : st.length && ps ? m.why : st.length ? 'the invoice says ' + st[0].label + ' and ' + jobName(P) + ' has no street address on file' : 'nothing on the invoice (PO, address or date) ties it to ' + jobName(P);
