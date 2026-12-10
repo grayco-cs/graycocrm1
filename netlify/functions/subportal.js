@@ -515,6 +515,19 @@ async function staffList(){
 async function crmUsers(){ try { const d = await kvRead(['users']); return arr(d.users); } catch (e) { return []; } }
 function fromCrm(list, email){ const u = list.find(function(x){ return low(x.email) === low(email); }); return u ? { name: s(u.name), phone: s(u.phone || u.cell || u.mobile), title: s(u.title || u.role) } : {}; }
 async function knownStaff(email){ return KNOWN_STAFF[email] || fromCrm(await crmUsers(), email); }
+/* patch CONTACTPHONE (owner 12/10: "phone numbers should be here"): a GrayCo person's bid-site profile keeps the phone it had when it was
+   made — a work phone / title added later on the CRM's people list is filled in at read time (nothing rewritten). Only the public staff
+   fields (name / title / work phone / work e-mail); never anything else from the people list. */
+async function staffFill(list){
+  if (!list.some(function(u){ return u && u.role === 'admin' && (!s(u.phone) || !s(u.title)); })) return list;
+  const crm = await crmUsers();
+  return list.map(function(u){
+    if (!u || u.role !== 'admin' || (s(u.phone) && s(u.title))) return u;
+    const k = KNOWN_STAFF[low(u.email)] || fromCrm(crm, u.email);
+    if (!k.phone && !k.title) return u;
+    return Object.assign({}, u, { phone: s(u.phone) || s(k.phone), title: s(u.title) || s(k.title) });
+  });
+}
 async function staffByEmail(email){
   const list = await staffList();
   return list.find(function(x){ return x.email === email; }) || null;
@@ -802,11 +815,11 @@ async function staffUsers(){
   });
   if (add.length) { await upsertRows(add.map(function(u){ return rowFor('users', u); }), 'subportal'); }
   const active = new Set(staff.map(function(x){ return x.email; }));
-  return rows.map(function(r){ return r.data; }).filter(function(u){ return !svUnconfirmed(u); }).concat(add).map(function(u){   /* SIGNUPVERIFY: an unconfirmed sign-up is no one's card yet */
+  return staffFill(rows.map(function(r){ return r.data; }).filter(function(u){ return !svUnconfirmed(u); }).concat(add).map(function(u){   /* SIGNUPVERIFY: an unconfirmed sign-up is no one's card yet */
     // someone taken off the staff list stops showing as a GrayCo contact
     if (u.role === 'admin' && !active.has(low(u.email))) return Object.assign({}, u, { role: 'former' });
     return u;
-  });
+  }));   /* patch CONTACTPHONE */
 }
 
 /* patch BIDEST (owner 11/19: "Estimator on bid portal should always default to [the Senior Estimator] when they are commercial bids, so his number is next
@@ -887,8 +900,8 @@ async function loadKey(who, key, ctx){
     if (key === 'users') {
       const all = await listRows([eq('collection', 'users')]);
       const staff = new Set((await staffList()).map(function(x){ return x.email; }));
-      return all.filter(function(r){ return r.id === sc.me || (r.data.role === 'admin' && staff.has(low(r.email))); })
-        .map(function(r){ return r.id === sc.me ? r.data : pick(r.data, STAFF_PUBLIC_FIELDS); });
+      return staffFill(all.filter(function(r){ return r.id === sc.me || (r.data.role === 'admin' && staff.has(low(r.email))); })
+        .map(function(r){ return r.id === sc.me ? r.data : pick(r.data, STAFF_PUBLIC_FIELDS); }));   /* patch CONTACTPHONE: a staff member's work phone / title from the CRM people list */
     }
     if (key === 'mquotes') return sc.supplier ? sc.myQuotes.filter(function(r){ return !bmGone(r.data); }).map(function(r){ return BPT().subView(r.data, 'mquotes'); }) : [];   /* patch BIDMANUAL: which lines were accepted, no GrayCo names */   /* patch SUPPLIER: their own quotes only */
     if (key === 'jobs' && sc.supplier) {   /* patch SUPPLIER */

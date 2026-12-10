@@ -3053,7 +3053,7 @@ function liveContacts(job, users) {
   const c0 = job.contacts || {}, U = users || [], low = v => String(v || '').trim().toLowerCase();
   const one = (id, name, phone, email) => {
     const u = id ? U.find(x => x.id === id) : null;
-    if (u) return { n: u.name || '', p: u.phone || '', e: u.email || '' };
+    if (u) return { n: u.name || '', p: u.phone || ((low(name) && low(name) === low(u.name)) || (low(email) && low(email) === low(u.email)) ? phone || '' : ''), e: u.email || '' };   /* patch CONTACTPHONE: no phone on the person → the one saved on the job for that same person */
     if (id || !name) return { n: '', p: '', e: '' };   /* assigned to someone the list does not have → nothing stale */
     return { n: name, p: phone || '', e: email || '' };
   };
@@ -3064,6 +3064,10 @@ function liveContacts(job, users) {
   const es = one(job.estimatorId, c0.estName, c0.estPhone, c0.estEmail);
   return { pmName: pm.n, pmPhone: pm.p, pmEmail: pm.e, estName: es.n, estPhone: es.p, estEmail: es.e };
 }
+/* patch CONTACTPHONE (owner 12/10: "phone numbers should be here"): the job page's PROJECT CONTACTS block and the job cards show the same
+   phone as Bid details — the person's own, else the phone saved on the job for that same person (the server fills a staff member's work
+   phone from the CRM people list). */
+function withPhone(person, phone) { return person && !person.phone && phone ? { ...person, phone } : person; }
 function BidDetails({ t, job, users }) {
   useTxStore();
   const w = job.siteWalk || {}, r = job.requirements || {}, c = liveContacts(job, users);
@@ -3096,8 +3100,9 @@ function BidDetails({ t, job, users }) {
 function JobCard({ t, job, user, users, onClick, myBidExists, bidCount }) {
   const di = dueInfo(job.bidDueDate, t);
   const dueText = di.text, dueColor = di.color;
-  const pm = users?.find(u => u.id === job.pmId);
-  const estimator = users?.find(u => u.id === job.estimatorId);
+  const lc = liveContacts(job, users);
+  const pm = withPhone(users?.find(u => u.id === job.pmId), lc.pmPhone);
+  const estimator = withPhone(users?.find(u => u.id === job.estimatorId), lc.estPhone);
 
   function ContactRow({ person, role }) {
     if (!person) return null;
@@ -4263,9 +4268,10 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
 
           {/* PROJECT CONTACTS — PM + Estimator, prominent so subs can reach out */}
           {(() => {
-            const pm = users.find(u => u.id === job.pmId);
+            const lc = liveContacts(job, users);   /* patch CONTACTPHONE */
+            const pm = withPhone(users.find(u => u.id === job.pmId), lc.pmPhone);
             /* patch BIDCONTACT: while bidding the server leaves the PM out — the estimator is the contact, else GrayCo's office */
-            const estimator = users.find(u => u.id === job.estimatorId) || (job.contactOffice && !pm ? { id: 'office', name: 'GrayCo Construction Services', title: t === T.es ? 'Oficina' : 'Office', phone: '901-585-0944', email: 'office@grayco-cs.com' } : null);
+            const estimator = withPhone(users.find(u => u.id === job.estimatorId), lc.estPhone) || (job.contactOffice && !pm ? { id: 'office', name: 'GrayCo Construction Services', title: t === T.es ? 'Oficina' : 'Office', phone: '901-585-0944', email: 'office@grayco-cs.com' } : null);
             const samePerson = pm && estimator && pm.id === estimator.id;
             if (!pm && !estimator) return null;
 
@@ -4321,7 +4327,7 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
                 marginBottom: 16, background: '#fff', color: styles.text,
               }}>
                 {samePerson ? (
-                  <ContactBlock person={pm} role={`${t.projectManager} & ${t.estimator}`} isFirst={false} />
+                  <ContactBlock person={withPhone(pm, estimator.phone)} role={`${t.projectManager} & ${t.estimator}`} isFirst={false} />
                 ) : (
                   <>
                     <ContactBlock person={pm} role={t.projectManager} isFirst={true} />
