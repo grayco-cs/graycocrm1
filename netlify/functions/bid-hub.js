@@ -312,6 +312,9 @@ async function postjob(who, b){
   const role = (await posterRole(who, { pid, leadId }, job)) || (isBI ? await bidItemRole(who) : '');
   if (!role) return { code: 403, error: isBI ? 'Owners, executives, the office, estimators and project managers post bid items.' : 'Only an Owner, the office, an estimator, or the PM of this job puts it on the bid portal.' };
   const title = (isBI && job && s(job.title)) ? s(job.title) : s(b.title).slice(0, 200); if (!title) return { code: 400, error: 'Give the job a title.' };   /* ESTTYPES: bid items never rename a posted job */
+  /* patch PRIO10 (owner 12/10: "only priority 10 jobs go on the portal"): a lead below priority 10 (or none) is not put ON the portal —
+     an Owner / admin / executive may (ADMINPOST makes it 10); a job already on the portal stays and can be edited (_lib/prio10.js) */
+  { const pg = await P10().gate(who, { leadId: leadId || s(job && job.crmLeadId), pid: pid || s(job && job.crmProjectId), job, inboxItem: s(b.inboxItem) }); if (pg) return pg; }
   const keep = (k, v) => b[k] === undefined && job ? v : undefined;   /* a field not sent keeps what the job has */
   let vis = (isBI && job && b.visibility === undefined) ? (s(job.visibility) === 'public' ? 'public' : 'private') : s(b.visibility) === 'public' ? 'public' : 'private', due = b.due === undefined && job ? validDay(job.bidDueDate) : validDay(b.due);
   if (s(b.due) && !due) return { code: 400, error: 'The bid due date is not a date.' };
@@ -415,6 +418,7 @@ function BSPM(){ return require('./_lib/bspmappr.js'); }
 /* patch ASSIGNNOTE (owner 12/10: "when we get assigned to jobs we get notified in crm and text if during work hours") — _lib/jobassign.js */
 function JASG(){ return require('./_lib/jobassign.js'); }
 function APOST(){ return require('./_lib/adminpost.js'); }   /* patch ADMINPOST */
+function P10(){ return require('./_lib/prio10.js'); }   /* patch PRIO10 */
 const JASG_OPTS = { rowEmail: async id => { const r = await SP.getRow('users', id); return r ? low(r.email || (r.data && r.data.email)) : ''; } };
 async function pmPeople(){ let staff = [], users = []; try { staff = await SP.staffList(); } catch (e) {} try { users = arr((await crmLists()).users); } catch (e) {} return { staff, users }; }
 async function pmPicks(who){
@@ -1668,7 +1672,7 @@ exports.handler = async function(event){
     else if (b.op === 'resort') r = await resort(who, b);   /* patch PLANREQ-I */   /* patch PLANREQ-E: ⏸ Close bidding / ▶ Reopen */
     else if (b.op === 'duplicate') r = await duplicate(who, b);   /* patch PLANREQ-E: 📋 Duplicate */
     else return J(400, { error: 'Unknown action.' }, C);
-    return r.code ? J(r.code, Object.assign({ error: r.error }, r.subBlocked ? { subBlocked: r.subBlocked } : {}, r.duplicate ? { duplicate: true, existingId: r.existingId, existingTitle: r.existingTitle } : {}, r.already ? { already: true } : {}), C) : J(200, r, C);   /* patch BSFILL: + the job it duplicates · patch BSPMAPPR: + already decided */
+    return r.code ? J(r.code, Object.assign({ error: r.error }, r.subBlocked ? { subBlocked: r.subBlocked } : {}, r.duplicate ? { duplicate: true, existingId: r.existingId, existingTitle: r.existingTitle } : {}, r.already ? { already: true } : {}, r.prio10 ? { prio10: r.prio10 } : {}), C) : J(200, r, C);   /* patch BSFILL: + the job it duplicates · patch BSPMAPPR: + already decided */
   } catch (e) {
     return J(e.status || 502, { error: e.status ? e.message : 'The bid portal could not be reached: ' + s(e && e.message) }, C);
   }
