@@ -115,7 +115,7 @@ function CR(){ return require('./_lib/custreach.js'); }   /* patch CUSTREACH: ho
 function VP(){ return require('./_lib/visitportal.js'); }   /* patch VISITPORTAL: the first visit (the job's lead, every CompanyCam project, 🔒 staff only) */
 /* patch CUSTQUIET: an approved item that goes to a customer / sub / GC waits for 7 AM in the window; a staff-only one does not */
 const CQ_STAFF_KINDS = { announcement: 1, preq_change: 1, preq_project: 1 };   /* patch PORTALREQ: a portal request's own card is staff-only (its reply / decline note is held) */
-function cqHoldsKind(kind){ return !CQ_STAFF_KINDS[s(kind)]; }
+function cqHoldsKind(kind){ return !CQ_STAFF_KINDS[s(kind)] && s(kind) !== 'autoemail'; }   /* patch APPRSEND: a person's Send click on an ✉️ Auto e-mail goes at once */
 try { require('./_lib/brand.js').installResend(); } catch (e) {}   /* patch AUT2: every customer e-mail gets the GrayCo shell */
 
 const OFFICE_PHONE = '901-585-0944';
@@ -2270,6 +2270,7 @@ async function aqSend0(item, now){
     const jp = d && findProject(d, item.jobId), k = jp ? JA.blockedKind(jp, item.kind, jaAdmin(d)) : '';
     if (k) return { ok: false, off: k, error: 'Turned off for this job (⚙ Automations) — not sent. Turn it back on on the job to send it.' };
   }
+  if (s(item.kind) === 'autoemail') return require('./_lib/autoemail.js').onApproved(item, now);   /* patch APPRSEND: ✉️ Auto e-mails — from the person (Gmail), every guard */
   if (s(item.kind) === 'portal_publish') return gateOnApproved(item, now);
   if (s(item.kind) === 'portal_signup') return require('./portal-access.js')._signup.onApproved(item, now);   /* patch PORTALSIGNUP: approved → the person may open that job; their "you are connected" e-mail */
   if (/^preq_/.test(s(item.kind))) return require('./_lib/portalreq.js').onApproved(item, now);   /* patch PORTALREQ: a reply / "not possible" note shows in the customer's My requests (no e-mail) */
@@ -3103,6 +3104,8 @@ async function autoApproveDue(opts){
     .sort(function(a, b){ return s(a.createdAt).localeCompare(s(b.createdAt)) || s(a.id).localeCompare(s(b.id)); });
   const out = { ok: true, sent: 0, scheduled: 0, failed: 0, items: [] };
   for (const x of due.slice(0, 25)) {
+    /* patch APPRSEND: an ✉️ Auto e-mail sent without a click waits while its sender is in their quiet hours (employees 6 PM, Owners 9 PM – 7 AM) */
+    if (s(x.kind) === 'autoemail') { let q = false; try { const AS = require('./_lib/apprsend.js'); q = await AS.quietNow(await AS.senderFor(x), nowMs); } catch (e) { q = false; } if (q) { out.quiet = (out.quiet || 0) + 1; continue; } }
     const one = await autoSendOne(x.id, cfg, nowMs);
     if (one.skipped) continue;
     if (one.scheduled) out.scheduled++; else if (one.ok) out.sent++; else out.failed++;

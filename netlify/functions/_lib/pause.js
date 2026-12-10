@@ -267,7 +267,9 @@ async function guardedFetch(raw, url, opts){
     let CQ = null; try { CQ = require('./custquiet.js'); } catch (e) { CQ = null; }
     if (CQ) { const held = await CQ.guard(target, o); if (held) return held; }
   }
-  const res = await raw.call(globalThis, url, opts);
+  /* patch APPRSEND: an approved ✉️ Auto e-mail goes from the person (Gmail as them, else Reply-To them) — AFTER every guard above */
+  let SA = null; if (lk === 'email') { try { SA = require('./apprsend.js'); if (!SA.senderOf()) SA = null; } catch (e) { SA = null; } }
+  const res = SA ? await SA.deliver(raw, url, opts) : await raw.call(globalThis, url, opts);
   if (lk) await logSend(lk, o, res && res.ok ? 'sent' : 'failed', res);
   return res;
 }
