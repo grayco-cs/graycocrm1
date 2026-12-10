@@ -117,7 +117,7 @@ async function journey(browser, kind, S){
   /* GrayCo invites the sub by e-mail (the job's Invite box — the e-mail goes at once, ⏸ data-entry mode or not) */
   const A = await newPage(await mkCtx(browser, 'desktop'), 'https://bids.test/', 'staff-invite');
   await W.bidsLogin(A, OWN, 'Owner-Pass-1');
-  await A.waitForSelector('[data-jobtab="pastdue"]', { timeout: 30000 }); await A.click('[data-jobtab="pastdue"]');
+  await A.waitForSelector('[data-jobtab="closed"]', { timeout: 30000 }); await A.click('[data-jobtab="closed"]');
   await openJob(A, 'Belltower Club');
   await A.waitForSelector('[data-invite-email]', { timeout: 15000 });
   await A.fill('[data-invite-email]', S.email); await A.click('[data-invite-send]');
@@ -269,9 +269,9 @@ try {
 try {
   const A = await newPage(await mkCtx(C.b, 'desktop'), 'https://bids.test/', 'staff');
   await W.bidsLogin(A, OWN, 'Owner-Pass-1');
-  await A.waitForSelector('[data-jobtab="pastdue"]', { timeout: 30000 });
-  ok('E1 staff: the past-due Belltower job is under "⏰ Past due (n)"', /Past due \([1-9]/.test(await text(A, '[data-jobtab="pastdue"]')));
-  await A.click('[data-jobtab="pastdue"]');
+  await A.waitForSelector('[data-jobtab="closed"]', { timeout: 30000 });
+  ok('E1 staff: the past-due Belltower job is under "Closed (n)" (JOBFILT)', /Closed \([1-9]/.test(await text(A, '[data-jobtab="closed"]')));
+  await A.click('[data-jobtab="closed"]');
   await openJob(A, 'Belltower Club');
   await A.waitForSelector('[data-mb-card="' + subA.id + '"] [data-mb-bid]', { timeout: 20000 }).catch(() => {});
   ok('E2 Activity: Ann\'s card shows "✓ Bid $47,900" (not "No bid yet")', /✓ Bid \$47,900/.test(await text(A, '[data-mb-card="' + subA.id + '"]')) && !(await A.$('[data-mb-nobid="' + subA.id + '"]')), await text(A, '[data-mb-card="' + subA.id + '"]'));
@@ -361,7 +361,7 @@ try {
   /* the page reports by itself */
   W.H.cset('gc_bidsite_errlog', { rows: [] });
   const P = await newPage(await mkCtx(C.b, 'desktop'), 'https://bids.test/', 'errrep');
-  await W.bidsLogin(P, OWN, 'Owner-Pass-1'); await P.waitForSelector('[data-jobtab="pastdue"]', { timeout: 30000 });   /* staff (Ann was rate-limited by I4) */
+  await W.bidsLogin(P, OWN, 'Owner-Pass-1'); await P.waitForSelector('[data-jobtab="closed"]', { timeout: 30000 });   /* staff (Ann was rate-limited by I4) */
   await P.evaluate(() => setTimeout(() => { throw new Error('demo crash for the log'); }, 0));
   ok('I8 the bid site reports an uncaught error by itself (message + build, no timers)', !!(await until(() => rowsL().some(x => /demo crash for the log/.test(x.msg) && /^index-/.test(x.build)))), rowsL());
   await P.evaluate(() => window.__gcBidsApi && window.__gcBidsApi('no-such-action', {}).catch(() => {}));

@@ -102,7 +102,7 @@ try {
     const ctx = await W.bidsCtx(C.b, BUILD, F, kind);
     const A = await ctx.newPage(); A.on('pageerror', e => errs.push(kind + ': ' + String(e.message).slice(0, 200))); A.on('dialog', d => { dialogs++; d.dismiss().catch(() => {}); });
     await A.goto('https://bids.test/'); await W.bidsLogin(A, OWN, 'Owner-Pass-1');
-    await A.waitForSelector('[data-jobtab="pastdue"]', { timeout: 30000 }); await A.click('[data-jobtab="pastdue"]');
+    await A.waitForSelector('[data-jobtab="closed"]', { timeout: 30000 }); await A.click('[data-jobtab="closed"]');
     await openJob(A, 'Cordova Club');
     await A.waitForSelector('[data-mq="em_' + e1.id + '"]', { timeout: 20000 }).catch(() => {});
     const card = await text(A, '[data-mb-card="m:em_' + e1.id + '"]');

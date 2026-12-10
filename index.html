@@ -192586,7 +192586,15 @@ function modal(html){
 function closeModal(){ var m = D.getElementById('gcsys-modal'); if (m) m.remove(); }
 
 /* ═════════════ 🏗 BID PORTAL ═════════════ */
-var BP = { jobs: null, me: null, err: '', busy: false, f: 'open', q: '', at: 0, swept: false };
+var BP = { jobs: null, me: null, err: '', busy: false, f: '', q: '', at: 0, swept: false, vis: jfLoad('vis'), st: jfLoad('st') };   /* patch JOBFILT */
+/* patch JOBFILT: Who sees it (all / private / public) and Status (all / open / closed), kept per device; BP.f = '' (the list) or a
+   special view (draft / archived / deleted) */
+function jfLoad(k){ var v = ''; try { v = localStorage.getItem(k === 'vis' ? 'gc_jobfilt_vis' : 'gc_jobfilt_st') || ''; } catch (e) {}
+  return k === 'vis' ? (/^(private|public)$/.test(v) ? v : 'all') : (/^(all|closed)$/.test(v) ? v : 'open'); }
+function jfSave(k, v){ try { localStorage.setItem(k === 'vis' ? 'gc_jobfilt_vis' : 'gc_jobfilt_st', v); } catch (e) {} }
+function jfClosed(j){ return !!j.deleted || /^(closed|won|lost|awarded|archived)$/i.test(s(j.status)) || !!j.biddingClosed || pastDue(j); }
+function jfVisOk(j, v){ return v === 'all' || j.visibility === v; }
+function jfStOk(j, v){ return v === 'all' || (v === 'closed') === jfClosed(j); }
 function loadJobs(force){
   if (BP.busy || (!force && BP.jobs && Date.now() - BP.at < 60000)) return;
   BP.busy = true;
@@ -192602,13 +192610,9 @@ function shown(){
   return arr(BP.jobs).filter(function(j){
     if (BP.f === 'deleted') { if (!j.deleted || j.archived) return false; }   /* patch SYS2 */
     else if (BP.f === 'archived') { if (!j.archived) return false; }   /* patch BIDPOST: 🗄 Archived (auto-added, taken off) */
-    else if (j.deleted) return false;
-    if (BP.f === 'open' && /^(closed|won|lost|awarded)$/i.test(j.status)) return false;
-    if (BP.f === 'open' && pastDue(j)) return false;   /* patch LATEBID: past the sub due date → off the default list */
-    if (BP.f === 'pastdue' && (!pastDue(j) || j.visibility === 'draft' || /^(closed|won|lost|awarded)$/i.test(j.status))) return false;
-    if (BP.f === 'private' && j.visibility !== 'private') return false;
-    if (BP.f === 'public' && j.visibility !== 'public') return false;
+    else if (j.deleted && (BP.f || !j.archived)) return false;   /* patch JOBFILT: an archived job is Closed on the list */
     if (BP.f === 'draft' && j.visibility !== 'draft') return false;
+    if (!BP.f && !(jfVisOk(j, BP.vis) && jfStOk(j, BP.st))) return false;   /* patch JOBFILT */
     return !q || low(j.title + ' ' + j.address + ' ' + j.po + ' ' + j.trades).indexOf(q) > -1;
   });
 }
@@ -192682,7 +192686,14 @@ function drawRows(){
   var fbar = m.querySelector('[data-sys-filters]'), box = m.querySelector('[data-sys-rows]'); if (!box) return;
   var all = arr(BP.jobs), cnt = function(f){ var o = BP.f; BP.f = f; var n = shown().length; BP.f = o; return n; };
   var q0 = BP.q; BP.q = '';
-  fbar.innerHTML = [['open', 'Open'], ['pastdue', '⏰ Past due'], ['private', '🔒 Private'], ['public', '🌐 Public'], ['draft', '📝 Drafts'], ['all', 'All'], ['archived', '🗄 Archived'], ['deleted', '🗑 Deleted']].map(function(x){ return '<button type="button" class="b' + (BP.f === x[0] ? ' on' : '') + '" data-sys="f" data-f="' + x[0] + '">' + x[1] + (BP.jobs ? ' (' + cnt(x[0]) + ')' : '') + '</button>'; }).join('');
+  /* patch JOBFILT: Who sees it · Status (counts: the other group's pick applied) · the special views */
+  var cntG = function(k, v){ var o = BP[k], of = BP.f; BP[k] = v; BP.f = ''; var n = shown().length; BP[k] = o; BP.f = of; return n; };
+  var chip = function(on, attrs, label, n){ return '<button type="button" class="b jf' + (on ? ' on' : '') + '" data-sys="f" ' + attrs + ' aria-pressed="' + (on ? 'true' : 'false') + '">' + label + (BP.jobs ? ' (' + n + ')' : '') + '</button>'; };
+  if (!D.getElementById('gcjf-css')) { var jst = D.createElement('style'); jst.id = 'gcjf-css'; jst.setAttribute('data-gc-keep', '1'); jst.textContent = '.gcsys .b.jf.on{background:#fffbeb;border-color:#d4a017;color:#1b1640}.gcsys .jfl{font-size:12px;font-weight:700;color:#6b6787;margin-left:4px}.gcsys .jfsep{width:1px;align-self:stretch;background:#e7e3f2;margin:0 4px}'; D.head.appendChild(jst); }
+  fbar.setAttribute('data-jobfilt', '1');
+  fbar.innerHTML = '<span class="jfl">Who sees it</span>' + [['anyvis', 'all', 'All'], ['private', 'private', '🔒 Private'], ['public', 'public', '🌐 Public']].map(function(x){ return chip(!BP.f && BP.vis === x[1], 'data-f="' + x[0] + '" data-jf-vis="' + x[1] + '"', x[2], cntG('vis', x[1])); }).join('')
+    + '<span class="jfsep"></span><span class="jfl">Status</span>' + [['all', 'all', 'All'], ['open', 'open', 'Open'], ['closed', 'closed', 'Closed']].map(function(x){ return chip(!BP.f && BP.st === x[1], 'data-f="' + x[0] + '" data-jf-st="' + x[1] + '"', x[2], cntG('st', x[1])); }).join('')
+    + '<span class="jfsep"></span>' + [['draft', '📝 Drafts'], ['archived', '🗄 Archived'], ['deleted', '🗑 Deleted']].map(function(x){ return chip(BP.f === x[0], 'data-f="' + x[0] + '"', x[1], cnt(x[0])); }).join('');
   BP.q = q0;
   if (BP.err && !BP.jobs) { box.innerHTML = '<div class="mut" style="color:#b91c1c">' + esc(BP.err) + '</div>'; return; }
   if (!BP.jobs) { box.innerHTML = '<div class="mut">Loading the bid jobs…</div>'; return; }
@@ -192866,7 +192877,9 @@ function onClick(ev){
   if (a === 'close') return closeModal();
   if (a === 'openbids') return W.open('https://bids.grayco-cs.com/', '_blank', 'noopener');
   if (a === 'refresh') { BP.at = 0; return loadJobs(true); }
-  if (a === 'f') { BP.f = t.getAttribute('data-f'); return drawRows(); }
+  if (a === 'f') { var fv = t.getAttribute('data-jf-vis'), fs = t.getAttribute('data-jf-st'), ff = t.getAttribute('data-f');   /* patch JOBFILT */
+    if (fv) { BP.vis = fv; jfSave('vis', fv); BP.f = ''; } else if (fs) { BP.st = fs; jfSave('st', fs); BP.f = ''; } else BP.f = BP.f === ff ? '' : ff;
+    return drawRows(); }
   if (a === 'bpmode') return setBpMode(t.getAttribute('data-m'));   /* patch BIDEST */
   if (a === 'cleanup') {   /* patch BIDPOST */
     return fn('bid-hub', { op: 'cleanup', dry: true }).then(function(r){
