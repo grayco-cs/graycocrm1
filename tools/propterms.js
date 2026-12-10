@@ -380,9 +380,10 @@ function jobHook(p, est, isNew){
     if (isNew || !p.payTerms || p.payTermsFrom) { p.payTerms = P.key === 'custom' ? 'net' + P.days : P.key; p.payTermsDays = P.days; p.payTermsLabel = P.label; p.payTermsFrom = s(est.id); p.payTermsAt = p.payTermsAt && p.payTermsFrom === s(est.id) ? p.payTermsAt : now; p.payTermsFinal = P.final || ''; }   /* patch PROPFIX */
     if (isNew) { var stJ = state(Object.assign({}, est, { pid: p.id })), pl = stJ.plan;
       p.drawPlan = { key: pl.key, label: pl.label, total: pl.total, draws: pl.draws, _fe: pl.person, from: s(est.id), at: now }; p.drawMode = pl.key === 'ins' ? 'insurance' : 'plan';
+      if (pl.rows) { p.drawPlan.rows = JSON.parse(JSON.stringify(pl.rows)); p.drawPlan.v = 2; }   /* patch PAYTERMS: the proposal's rows are the job's billing milestones */
       p.drawSchedule = pl.key === 'nc' ? 'inspections' : pl.key === 'c1040' ? '10/40/40/10' : pl.key === 'g25254010' ? '25/25/40/10' : pl.key === 'r203050' ? '20/30/50' : ''; }
-    else if (p.drawPlan && s(p.drawPlan.from) === s(est.id) && !p.drawPlan._jobFe) { var pl2 = state(Object.assign({}, est, { pid: p.id })).plan; if (pl2.key !== p.drawPlan.key || pl2.total !== p.drawPlan.total) { p.drawPlan = Object.assign({}, p.drawPlan, { key: pl2.key, label: pl2.label, total: pl2.total, draws: pl2.draws, _fe: pl2.person, at: now }); p.drawSchedule = pl2.key === 'c1040' ? '10/40/40/10' : pl2.key === 'r203050' ? '20/30/50' : ''; } }
-    if (isNew && kindOf(p, est) === 'insurance') { p.drawMode = 'insurance'; p.drawSchedule = ''; p.drawNote = 'Draws follow the insurance claim: the carrier\'s payments as they are released (ACV, supplements, recoverable depreciation) plus the deductible — no fixed percentages.'; }
+    else if (p.drawPlan && s(p.drawPlan.from) === s(est.id) && !p.drawPlan._jobFe && !Object.keys(invoicedIds(p.id)).length) { var pl2 = state(Object.assign({}, est, { pid: p.id })).plan; if (pl2.key !== p.drawPlan.key || pl2.total !== p.drawPlan.total || JSON.stringify(pl2.rows || null) !== JSON.stringify(p.drawPlan.rows || null)) { p.drawPlan = Object.assign({}, p.drawPlan, { key: pl2.key, label: pl2.label, total: pl2.total, draws: pl2.draws, _fe: pl2.person, at: now, rows: pl2.rows ? JSON.parse(JSON.stringify(pl2.rows)) : undefined });   /* patch PAYTERMS: an invoiced plan is never re-drawn */ p.drawSchedule = pl2.key === 'c1040' ? '10/40/40/10' : pl2.key === 'r203050' ? '20/30/50' : ''; } }
+    if (isNew && kindOf(p, est) === 'insurance' && p.drawPlan && p.drawPlan.key === 'ins') { /* patch PAYTERMS: only when the proposal's plan is "as the carrier pays" */ p.drawMode = 'insurance'; p.drawSchedule = ''; p.drawNote = 'Draws follow the insurance claim: the carrier\'s payments as they are released (ACV, supplements, recoverable depreciation) plus the deductible — no fixed percentages.'; }
   } catch (x) { warn(x); }
   return p;
 }
@@ -484,7 +485,16 @@ function ncRows(p){ var o = p && p.drawPlan && p.drawPlan.ncSplit; return o && A
 function inspPassed(p, type){
   try { var L = W._gcInsp2 && W._gcInsp2.list ? arr(W._gcInsp2.list(p.id, true)) : []; return L.some(function(r){ return r && !r.archived && (low(r.type) === type || low(r.kind) === type) && (low(r.status) === 'passed' || low(r.result) === 'passed'); }); } catch (e) { return false; }
 }
+/* patch PAYTERMS (owner 12/9): "Proposal template all require 100 deposit / 50/50 as default pay" — residential (homes, roofing for a home,
+   insurance, paint / drywall, service): $100 deposit at signing, 50% at the agreed halfway mark (less the $100), 50% at final; commercial
+   (owner-direct, GC, a GC's sub, new construction / build-out): 10% deposit / 40% at 50% complete / 40% at substantial completion / 10% Net
+   30 after completion. Mitigation keeps its $100 + the approved balance. Every other plan stays a PM's pick. The 12/4 version: planAutoV1. */
 function planAuto(kind, cust, total, key){
+  if (kind === 'mitigation') return 'mit';
+  if (key === COMGC || key === COM || kind === 'commercial' || kind === 'newcon' || cust === 'gc' || (kind === 'roofing' && cust === 'commercial')) return 'c1040';
+  return 'dep5050';
+}
+function planAutoV1(kind, cust, total, key){   /* archived (owner 12/4) — not used since patch PAYTERMS */
   if (kind === 'insurance') return 'ins';
   if (key === COMGC) return 'g25254010';
   if (kind === 'mitigation') return 'mit';
@@ -498,10 +508,13 @@ function deductibleOf(p){ var d = num(p && (p.deductible || (p.claim && p.claim.
 /* the draws with their amounts (to the cent; the last one takes the rounding) */
 /* the insurance-approved amount recorded on the job (mitigation's final draw) */
 function approvedOf(p){ var a = num(p && (p.insApproved || p.insuranceApproved || p.approvedAmount || (p.claim && (p.claim.approved || p.claim.approvedAmount)))); return a > 0 ? a : 0; }
-function drawsOf(key, total, p){
+function drawsOf(key, total, p, rowsIn){
   total = r2(total); var out = [];
+  var RW = null; try { if (W._gcPayTerms && W._gcPayTerms.familyOf(key)) RW = rowsIn && rowsIn.length ? rowsIn : (p && p.drawPlan && p.drawPlan.key === key && Array.isArray(p.drawPlan.rows) && p.drawPlan.rows.length ? p.drawPlan.rows : null); } catch (x) {}   /* patch PAYTERMS: the schedule's rows (a job made before keeps its old draws) */
+  if (RW) out = W._gcPayTerms.draws(RW, total, rowsIn ? null : p);
   var pcts = function(L){ var run = 0; L.forEach(function(d, i){ var a = i === L.length - 1 ? r2(total - run) : r2(total * d[0] / 100); run = r2(run + a); out.push({ id: 'd' + (i + 1), pct: d[0], amount: a, ms: d[1], label: d[2] }); }); };
-  if (key === 'c1040') pcts([[10, 'signing', '10% deposit'], [40, 'pct50', '40%'], [40, 'complete', '40%'], [10, 'punch', '10% retainage']]);
+  if (RW) { /* patch PAYTERMS */ }
+  else if (key === 'c1040') pcts([[10, 'signing', '10% deposit'], [40, 'pct50', '40%'], [40, 'complete', '40%'], [10, 'punch', '10% retainage']]);
   else if (key === 'mit') { var md = Math.min(drawCfg().mitDeposit, total), ap = approvedOf(p), bal = r2((ap > 0 ? ap : total) - md);
     out.push({ id: 'd1', amount: r2(md), ms: 'mitstart', label: 'Deposit' }); out.push({ id: 'd2', amount: Math.max(0, bal), ms: 'mitdone', label: 'Balance', pending: !(ap > 0) }); }
   else if (key === 'nc') { var dep20 = r2(total * 0.2), run2 = dep20, rows = ncRows(p); out.push({ id: 'd1', pct: 20, amount: dep20, ms: 'ncdep', label: '20% deposit' });
@@ -517,9 +530,11 @@ function drawsOf(key, total, p){
 function planOf(e, st){
   var dp = e && e.drawPlan && typeof e.drawPlan === 'object' ? e.drawPlan : null, p = st.job, total = num(e && e.totalCharge) || lineItems(e).reduce(function(a, x){ return a + x.charge; }, 0);
   var key = dp && dp._fe && PLANS[dp.key] ? dp.key : planAuto(st.kind, st.cust, total, st.key);
-  return { key: key, label: PLANS[key], person: !!(dp && dp._fe && PLANS[dp.key]), total: r2(total), draws: drawsOf(key, total, p) };
+  var rows = null, own = false; try { if (W._gcPayTerms && W._gcPayTerms.familyOf(key)) { own = !!(dp && dp._fe && dp.key === key && Array.isArray(dp.rows) && dp.rows.length); rows = own ? W._gcPayTerms.clean(dp.rows) : W._gcPayTerms.defaultRows(key, st.key); } } catch (x) {}   /* patch PAYTERMS: the template's default, or the PM's own rows */
+  return { key: key, label: own ? 'Custom — ' + PLANS[key] : PLANS[key], person: !!(dp && dp._fe && PLANS[dp.key]), total: r2(total), draws: drawsOf(key, total, p, rows), rows: rows };
 }
 function drawLine(d){
+  if (d.row && W._gcPayTerms) return W._gcPayTerms.line(d) + '.';   /* patch PAYTERMS */
   if (d.ms === 'ncdep') return '20% deposit — ' + money(d.amount) + ', due before work begins.';
   if (/^insp:/.test(s(d.ms))) return d.label + ' — ' + (+num(d.pct).toFixed(2)) + '% — ' + money(d.amount) + '.';
   if (d.ms === 'mitstart') return money(d.amount) + ' ' + MS.mitstart + '.';
@@ -530,6 +545,7 @@ function drawLine(d){
   return d.label + (amt ? ' — ' + amt : '') + ', ' + MS[d.ms] + '.';
 }
 function scheduleHtml(plan){
+  if (plan.rows && W._gcPayTerms) return '<h2 data-gc-pt-draws="' + esc(plan.key) + '">Payment schedule</h2><div class="small" data-gc-pt-paysched="1">' + esc(W._gcPayTerms.text(W._gcPayTerms.calc(plan.rows, plan.total))) + '</div>';   /* patch PAYTERMS: the schedule, plainly */
   if (plan.key === 'nc') return '<h2 data-gc-pt-draws="nc">Payment schedule</h2><div class="small" data-gc-pt-ncintro="1">20% deposit due before work begins. Remaining payments are due as each inspection is passed:</div><ul class="notes small" data-gc-pt-drawlist="1">' + plan.draws.map(function(d){ return '<li data-pt-draw="' + esc(d.id) + '">' + esc(drawLine(d)) + '</li>'; }).join('') + '</ul>';
   return '<h2 data-gc-pt-draws="' + esc(plan.key) + '">Payment schedule</h2><ul class="notes small" data-gc-pt-drawlist="1">' + plan.draws.map(function(d){ return '<li data-pt-draw="' + esc(d.id) + '">' + esc(drawLine(d)) + '</li>'; }).join('') + '</ul>';
 }
@@ -542,6 +558,8 @@ function punchDone(p){
   return L.length > 0 && L.every(function(x){ return x.done === true || /^(done|complete)/i.test(s(x.status)); });
 }
 function reached(d, p, pct){
+  var rcd = p && p.drawPlan && p.drawPlan.reached; if (rcd && rcd[d.id]) return true;   /* patch PAYTERMS: staff marked it reached */
+  if (d.row && d.ms === 'mark') return d.atPct > 0 && pct >= d.atPct;
   if (d.ms === 'signing' || d.ms === 'mitstart' || d.ms === 'ncdep') return true;
   if (/^insp:/.test(s(d.ms))) return inspPassed(p, s(d.ms).slice(5));
   if (d.ms === 'mitdone') return pct >= 100 || /complete|done/i.test(s(p.status)) || p.mitigationComplete === true;
@@ -553,20 +571,22 @@ function reached(d, p, pct){
 function baseOf(p){ return num(p.contract) || num(p.contractAmt) || num(p.bidAmount) || num(p.drawPlan && p.drawPlan.total); }
 function drawsDue(p, pct){
   var dp = p && p.drawPlan; if (!dp || !PLANS[dp.key]) return [];
+  try { if (W._gcPayTerms && W._gcPayTerms.contractWins(p)) return []; } catch (x) {}   /* patch PAYTERMS: pay applications / retainage — the contract wins */
   var done = invoicedIds(p.id), ds = drawsOf(dp.key, baseOf(p), p);
   return ds.filter(function(d){ return d.amount > 0 && !done[d.id] && reached(d, p, pct); });
 }
 function makeDrawInvoice(p, pct, why){
   var due = drawsDue(p, pct); if (!due.length) return null;
   if (p.drawPlan.key !== 'mit' && pastDue(p) && !p.stopWorkOverride && due.some(function(d){ return d.ms !== 'punch'; })) return null;   /* ⛔ a draw is past due: the next one waits until it is paid (or an admin overrides) */
-  if (!(W._gcAutoGate ? W._gcAutoGate('progress_autodraw', 1, [s(p.name || p.id)]) : true)) return null;   /* the owner's 🤖 switch: OFF → held, no draft */
+  if (why !== 'milestone' && !(W._gcAutoGate ? W._gcAutoGate('progress_autodraw', 1, [s(p.name || p.id)]) : true)) return null;   /* the owner's 🤖 switch: OFF → held, no draft (patch PAYTERMS: a person's ✓ Mark reached is not automation) */
   var today = ymd(new Date()), amt = r2(due.reduce(function(a, d){ return a + d.amount; }, 0)), ret = due.filter(function(d){ return d.ms === 'punch'; })[0];
-  var parts = due.map(function(d){ return /^insp:/.test(s(d.ms)) ? d.label.replace(/^Draw at /, '') : d.ms === 'ncdep' ? '20% deposit' : d.ms === 'mitstart' ? money(d.amount) + ' at the start' : d.ms === 'mitdone' ? 'balance at completion' + (d.pending ? ' (final amount follows the insurance approval)' : '') : d.pct ? d.pct + '%' + (d.ms === 'signing' ? ' deposit' : d.ms === 'punch' ? ' retainage' : '') : d.label; });
+  var parts = due.map(function(d){ return d.row && W._gcPayTerms ? W._gcPayTerms.short(d) : /^insp:/.test(s(d.ms)) ? d.label.replace(/^Draw at /, '') : d.ms === 'ncdep' ? '20% deposit' : d.ms === 'mitstart' ? money(d.amount) + ' at the start' : d.ms === 'mitdone' ? 'balance at completion' + (d.pending ? ' (final amount follows the insurance approval)' : '') : d.pct ? d.pct + '%' + (d.ms === 'signing' ? ' deposit' : d.ms === 'punch' ? ' retainage' : '') : d.label; });
   var n = Math.max(0, Math.round(num(p.payTermsDays != null ? p.payTermsDays : 15)));
   var inv = { id: 'INV' + Date.now() + Math.random().toString(36).slice(2, 5), pid: p.id, type: 'client', drawType: 'Draw plan', drawIds: due.map(function(d){ return d.id; }), drawLines: due.map(function(d){ return { id: d.id, desc: drawLine(d), amt: d.amount }; }),
     client: p.client || '', customer: p.client || '', po: p.autoPO || p.po || '', autoPO: p.autoPO || p.po || '', project: p.name || '',
     desc: 'Draw ready — job at ' + Math.round(pct) + '%: ' + money(amt) + ' (' + parts.join(' + ') + ')', amt: amt, date: today,
     due: (function(){ var ds = drawsOf(p.drawPlan.key, baseOf(p), p), last = ds[ds.length - 1], fin = p.payTermsFinal === 'completion' && last && due.some(function(d){ return d.id === last.id; });   /* patch PROPFIX: final payment due on completion */
+      var nr = due.filter(function(d){ return d.row && d.net > 0; })[0]; if (nr) return plus(s(p.completionDate || p.completedAt || p.completedDate || today).slice(0, 10), nr.net);   /* patch PAYTERMS: commercial's final 10% — Net 30 after completion */
       if (fin) return ret ? s(p._punchClearedAt || today).slice(0, 10) : today;
       return ret ? plus(s(p._punchClearedAt || today).slice(0, 10), 30) : plus(today, n); })(), payTerms: ret ? 'net30' : s(p.payTerms), termsStamp: 'draw-plan', status: 'draft', createdBy: 'draw-plan', why: why || 'pct' };
   if (typeof W._setInvoices === 'function') W._setInvoices(function(l){ return (Array.isArray(l) ? l : []).concat([inv]); });
@@ -771,7 +791,7 @@ function paint(){
     (canPref() ? '<div class="add"><button type="button" class="b" data-pt-mydef>⭐ Save as my default</button><span data-pt-mydef-msg style="font-size:12px;color:#166534;align-self:center">' + esc(st.prefMsg || '') + '</span></div>' : '') +
     (k === 'custom' ? ' <input type="number" id="ej-pt-days" min="0" max="365" style="width:90px" aria-label="Days" value="' + esc(st.pay ? st.pay.days : '') + '"> days' : '') +
     '<label class="l" for="ej-pt-draw">Draw schedule</label><select id="ej-pt-draw">' + Object.keys(PLANS).map(function(k2){ return '<option value="' + k2 + '"' + (k2 === S2.plan.key ? ' selected' : '') + '>' + esc(PLANS[k2]) + (k2 === S2.plan.key && !S2.plan.person ? ' (default)' : '') + '</option>'; }).join('') + '</select>' +
-    '<div class="sec" style="font-weight:500">' + S2.plan.draws.map(function(d){ return esc(drawLine(d)); }).join('<br>') + '</div>' +
+    (S2.plan.rows && W._gcPayTerms ? W._gcPayTerms.editorHtml('builder', { key: S2.plan.key, rows: S2.plan.rows, total: S2.plan.total, tplKey: S2.key }) : '<div class="sec" style="font-weight:500">' + S2.plan.draws.map(function(d){ return esc(drawLine(d)); }).join('<br>') + '</div>') +   /* patch PAYTERMS: the schedule editor */
     (rev ? '' : '<div class="note" data-pt-norev>⭐ No Google review link for this company — add your Google review link in settings (📣 Marketing / the company\'s Marketing accounts) and it prints with its QR.</div>') +
     sec('note', 'Notes') + sec('excl', 'Exclusions') + sec('clause', 'Contract clauses') +
     (isAdmin() ? '<button type="button" class="b" data-pt-rules>⚙ Rules (admin)</button>' : '');
@@ -830,7 +850,7 @@ function onSave(est){
     else { var P = payOf(Object.assign({}, est, { payTerms: null }), tplKey(est)); est.payTerms = { key: P.key, days: P.days, label: P.label, _fe: false, by: 'default' }; }
     if (st.phone) est.clientPhone = st.phone;
     if (st.draw && st.draw._fe) est.drawPlan = Object.assign({}, st.draw);
-    else { est.drawPlan = { key: state(est).plan.key, _fe: false, by: 'default' }; }
+    else { var plD = state(est).plan; est.drawPlan = { key: plD.key, _fe: false, by: 'default' }; if (plD.rows) est.drawPlan.rows = JSON.parse(JSON.stringify(plD.rows)); }   /* patch PAYTERMS: the template's rows travel with the estimate */
     st.estId = s(est.id);
   } catch (x) { warn(x); }
 }
