@@ -426,6 +426,16 @@ function APOST(){ return require('./_lib/adminpost.js'); }   /* patch ADMINPOST 
 function P10(){ return require('./_lib/prio10.js'); }   /* patch PRIO10 */
 const JASG_OPTS = { rowEmail: async id => { const r = await SP.getRow('users', id); return r ? low(r.email || (r.data && r.data.email)) : ''; } };
 async function pmPeople(){ let staff = [], users = []; try { staff = await SP.staffList(); } catch (e) {} try { users = arr((await crmLists()).users); } catch (e) {} return { staff, users }; }
+/* patch PICKROLES (owner 12/10): the PM an Owner picks here is a Project Manager, an APM or an Owner (_lib/pickroles.js — the CRM's
+   PM pickers' rule; a pure estimator only estimates). A person on neither list (typed by hand) is left to the Owner. → '' or their name */
+function pickNoPm(pm, pp){
+  pm = pm && typeof pm === 'object' ? pm : {}; const e = low(pm.email), n = low(pm.name);
+  const u = arr(pp.users).find(x => x && ((e && low(x.email) === e) || (!e && n && low(x.name) === n))) || null;
+  const st = arr(pp.staff).find(x => x && low(x.email) === (e || low(u && u.email))) || null;
+  if (!u && !st) return '';
+  const PR = require('./_lib/pickroles.js');
+  return PR.canPm(PR.person(u, st)) ? '' : (s(pm.name) || s(u && u.name) || e);
+}
 async function pmPicks(who){
   if (!who.admin) return { code: 403, error: 'Only an Owner approves the PM.' };
   const rows = (await SP.listRows([SP.eq('collection', 'jobs')])).map(r => r.data || {}), pp = await pmPeople();
@@ -436,6 +446,7 @@ async function pmPick(who, b){
   const job = await jobRow(b.jobId); if (!job) return { code: 404, error: 'No such bid job.' };
   const act = s(b.act), pp = await pmPeople(), asgBefore = Object.assign({}, job, { contacts: Object.assign({}, job.contacts || {}) });   /* patch ASSIGNNOTE */
   if (act === 'other' && !(b.pm && (s(b.pm.email) || s(b.pm.name)))) return { code: 400, error: 'Pick the PM.' };
+  if (act === 'other') { const no = pickNoPm(b.pm, pp); if (no) return { code: 400, error: no + ' cannot be the PM: Project Managers, APMs and Owners are (an estimator only estimates).' }; }   /* patch PICKROLES */
   const r = BSPM().decide(job, act, { who: { email: who.email, name: s(who.name) }, pm: b.pm && typeof b.pm === 'object' ? { name: s(b.pm.name).slice(0, 120), email: low(b.pm.email).slice(0, 160) } : null,
     pendingAt: s(b.pendingAt), staff: pp.staff, users: pp.users, at: nowIso(), via: 'crm' });
   if (r.code) return Object.assign({ code: r.code, error: r.error }, r.already ? { already: true } : {});
@@ -1731,4 +1742,5 @@ exports._test = { suggestFor, subStar, licFree, licWarnText, subBlock, subUnbloc
 /* patch LOGOALL (owner 10/23: "should have our logo on it"): every customer / sub / GC e-mail this file sends
    straight to Resend gets the GrayCo shell (centered logo, office line, licenses). Internal @grayco-cs.com mail is untouched. */
 try { require('./_lib/brand.js').installResend(); } catch (e) {}
+exports._test.pickNoPm = pickNoPm;   /* patch PICKROLES (tests) */
 exports._ops = { postjob, addendum };   /* patch PPLOGIN: 📢 Ready to post (bid-inbox) posts through the same postjob / addendum */

@@ -77,10 +77,15 @@ var TITLES = [
 function shortTitle(t){ t = s(t); for (var i = 0; i < TITLES.length; i++) if (TITLES[i][0].test(t)) return TITLES[i][1]; return ''; }
 function roleText(u){ return [u && u.title, u && u.jobTitle, u && u.role, u && u.profile, u && u.position].map(s).join(' '); }
 function initial(name){ var f = s(name).split(/\s+/)[0] || ''; return f ? f.charAt(0).toUpperCase() : '?'; }
-/* who can take a lead of this field: 'estimator' → estimators; 'pm' → PMs / APMs / superintendents (never the office, never an owner) */
+/* who can take a lead of this field: 'estimator' → estimators; 'pm' → PMs / APMs (never the office, never an owner); patch PICKROLES below */
+/* patch PICKROLES (owner 12/10: "All APMs can estimate, so can PMs. If you're just an estimator you can only estimate."): the CRM's
+   picker rule (_lib/pickroles.js; the page's copy is window._gcPickRoles): 'estimator' → Estimator / PM / APM (role or second role) or
+   "Can estimate"; 'pm' → PM / APM (never someone who is only an estimator). The Owners are never offered (they assign). */
+function PRL(){ if (typeof module !== 'undefined' && module.exports) { try { return require('./pickroles.js'); } catch (e) { return null; } } return (root && root._gcPickRoles) || null; }
 function canTake(u, field, owners){
   if (!u || !s(u.name) || u.active === false || u.departed || u.deleted) return false;
   var e = low(u.email); if (e && arr(owners).indexOf(e) >= 0) return false;
+  var P = PRL(); if (P) return field === 'estimator' ? P.canEstimate(u) : P.canPm(u);   /* patch PICKROLES */
   var x = roleText(u);
   if (/office|reception|bookkeep|accounting|marketing/i.test(x)) return false;
   if (field === 'estimator') return /estimat/i.test(x);

@@ -576,7 +576,7 @@ function phoneGateUsers(list, hidden){
 async function phoneGateJobs(list, ctx){
   const hidden = await phoneHidden(ctx);
   if (!ctx.staffIdEmail) { const m = {}; (await listRows([eq('collection', 'users')]).catch(function(){ return []; })).forEach(function(r){ if (r && r.data && r.data.role === 'admin') m[s(r.data.id || r.id)] = low(r.data.email); });
-    (await staffList().catch(function(){ return []; })).forEach(function(x){ if (!m[staffId(x.email)]) m[staffId(x.email)] = x.email; }); ctx.staffIdEmail = m; }
+    (await pickPeople(await staffList().catch(function(){ return []; }))).all.forEach(function(x){ if (!m[staffId(x.email)]) m[staffId(x.email)] = x.email; }); ctx.staffIdEmail = m; }   /* patch PICKROLES: + pick-only people */
   const ids = ctx.staffIdEmail;
   return arr(list).map(function(v){
     const c = v && v.contacts;
@@ -944,11 +944,61 @@ async function staffUsers(){
   });
   if (add.length) { await upsertRows(add.map(function(u){ return rowFor('users', u); }), 'subportal'); }
   const active = new Set(staff.map(function(x){ return x.email; }));
-  return staffFill(rows.map(function(r){ return r.data; }).filter(function(u){ return !svUnconfirmed(u); }).concat(add).map(function(u){   /* SIGNUPVERIFY: an unconfirmed sign-up is no one's card yet */
+  return pickMark(await staffFill(rows.map(function(r){ return r.data; }).filter(function(u){ return !svUnconfirmed(u); }).concat(add).map(function(u){   /* SIGNUPVERIFY: an unconfirmed sign-up is no one's card yet */
     // someone taken off the staff list stops showing as a GrayCo contact
     if (u.role === 'admin' && !active.has(low(u.email))) return Object.assign({}, u, { role: 'former' });
     return u;
-  }));   /* patch CONTACTPHONE */
+  })), staff);   /* patch CONTACTPHONE */   /* patch PICKROLES: pick.est / pick.pm */
+}
+/* patch PICKROLES (owner 12/10: "I added a new APM and superintendent that also can estimate. All APMs can estimate, so can PMs. If
+   you're just an estimator you can only estimate."): the bid site's PM / Estimator pickers follow the CRM's roles (_lib/pickroles.js —
+   the same rule as the CRM's pickers), never every sign-in on the staff list. Each GrayCo person on the list is marked
+   pick: { est, pm } from their CRM people record (role, second role "Also works as", "Can estimate") and their gc_staff row (admin
+   tier / profile). A person the CRM's people list can pick who has no GrayCo profile here (no sign-in on the staff list yet, or their
+   e-mail is a sub's bid-site account — a 1099 superintendent's) is listed for the pickers too (pickOnly: nothing is written, it gives
+   no access; the job keeps their st_ id, resolved through pickPeople). By role or the flag, never a name. */
+function PR(){ return require('./_lib/pickroles.js'); }
+async function pickPeople(staff){
+  let crm = []; try { crm = await crmUsers(); } catch (e) { crm = []; }
+  const st = arr(staff), on = {}; st.forEach(function(x){ if (x && x.email) on[low(x.email)] = x; });
+  const extra = crm.filter(function(u){ const e = low(u && u.email); return u && okEmail(e) && !on[e] && u.active !== false && (PR().canEstimate(u) || PR().canPm(u)); })
+    .map(function(u){ return { email: low(u.email), name: s(u.name), role: 'crm', active: true }; });
+  return { crm: crm, all: st.concat(extra), extra: extra };
+}
+async function pickMark(list, staff){
+  const pp = await pickPeople(staff), byE = {}; pp.crm.forEach(function(u){ const e = low(u && u.email); if (e && !byE[e]) byE[e] = u; });
+  const stE = {}; arr(staff).forEach(function(x){ if (x && x.email) stE[low(x.email)] = x; });
+  const mark = function(email, extra){ const p = PR().person(byE[email] || null, stE[email] || extra || null); return { est: PR().canEstimate(p), pm: PR().canPm(p) }; };
+  const out = arr(list).map(function(u){ return u && u.role === 'admin' ? Object.assign({}, u, { pick: mark(low(u.email)) }) : u; });
+  const have = {}; out.forEach(function(u){ if (u && u.role === 'admin') have[low(u.email)] = 1; });
+  pp.all.forEach(function(x){
+    const e = low(x.email); if (have[e] || !okEmail(e) || KNOWN_STAFF[e]) return;
+    const c = byE[e] || {}, pick = mark(e); if (!pick.est && !pick.pm) return;
+    have[e] = 1;
+    const at = out.findIndex(function(u){ return u && s(u.id) === staffId(e); });   /* their old profile (taken off the sign-in list) */
+    if (at > -1) { out[at] = Object.assign({}, out[at], { role: 'admin', approved: true, pickOnly: true, pick: pick }); return; }
+    out.push({ id: staffId(e), email: e, role: 'admin', approved: true, pickOnly: true, name: s(c.name) || s(x.name) || e, phone: crmPhone(c) || '', title: s(c.title || c.role),
+      company: 'GrayCo Construction Services', trades: [], pick: pick });
+  });
+  return out;
+}
+/* a save that changes a bid job's estimator / PM (or the PM waiting for an Owner): a GrayCo person the rule does not allow there is refused
+   (an id that is no GrayCo person here — an old pick — is left as it is) */
+function pickWants(rec, old){
+  const ch = function(k){ return !!(rec && s(rec[k]) && s(rec[k]) !== s(old && old[k])); };
+  const pend = rec && rec.pmPending && typeof rec.pmPending === 'object' && s(rec.pmPending.id) && !(old && old.pmPending && s(old.pmPending.id) === s(rec.pmPending.id)) ? s(rec.pmPending.id) : '';
+  return { est: ch('estimatorId'), pm: ch('pmId'), pend: pend, any: ch('estimatorId') || ch('pmId') || !!pend };
+}
+/* the people index, read once per save (before the save's own loop) */
+async function pickLoad(ctx){ if (!ctx.pickIdx) { const m = {}; (await staffUsers()).forEach(function(u){ if (u && u.role === 'admin' && u.pick) m[s(u.id)] = u; }); ctx.pickIdx = m; } return ctx.pickIdx; }
+function pickCheck(rec, old, ctx){
+  const w = pickWants(rec, old); if (!w.any || !ctx || !ctx.pickIdx) return;
+  const ch = function(k){ return k === 'estimatorId' ? w.est : w.pm; }, pend = w.pend;
+  const idx = ctx.pickIdx, no = function(id, kind){ const u = idx[s(id)]; return u && !u.pick[kind] ? u : null; };
+  let u = ch('estimatorId') && no(rec.estimatorId, 'est');
+  if (u) throw Fail(400, s(u.name) + ' cannot be the estimator: estimators, Project Managers, APMs, Owners and people marked "Can estimate" are.');
+  u = (ch('pmId') && no(rec.pmId, 'pm')) || (pend && no(pend, 'pm'));
+  if (u) throw Fail(400, s(u.name) + ' cannot be the PM: Project Managers, APMs and Owners are (an estimator only estimates).');
 }
 
 /* patch BIDEST (owner 11/19: "Estimator on bid portal should always default to [the Senior Estimator] when they are commercial bids, so his number is next
@@ -1204,6 +1254,7 @@ async function saveCollection(who, key, upsert, del, ctx){
          here could be going on the portal now (_lib/adminpost.js) */
       let apPoster = null;
       if (key === 'jobs' && upsert.some(function(r){ return r && !APOST().onPortal(existing[r.id] && existing[r.id].data); })) { try { apPoster = await APOST().posterOf({ email: who.email, name: s(who.profile && who.profile.name) }); } catch (e) { apPoster = null; } }   /* patch BSFILL: no second job; "Use this" links the CRM record */
+      if (key === 'jobs' && upsert.some(function(r){ return r && pickWants(r, existing[r.id] && existing[r.id].data).any; })) await pickLoad(ctx);   /* patch PICKROLES */
       if (key === 'questions') {
         const jobNums = {};
         for (const rec0 of upsert) {
@@ -1266,6 +1317,7 @@ async function saveCollection(who, key, upsert, del, ctx){
           if (old) { rec._pmSaw = !!(rec.pmDecided && old.pmDecided && s(rec.pmDecided.at) === s(old.pmDecided.at));   /* patch BSPMAPPR: did this page load the job after the PM was decided? */
             ['pmDecided', 'pmDeclined'].forEach(function(k){ if (old[k] !== undefined) rec[k] = old[k]; else delete rec[k]; }); }   /* … they are the server's own (a page never writes them) */
           bsfPm(rec, old, bsf.pmRule[rec.id], who); delete rec._pmName; delete rec._pmSaw;
+          pickCheck(rec, old, ctx);   /* patch PICKROLES */
           if (poD && arr(poD.projects).length && !isGone(rec)) { const pr = BPO().apply(rec, poD, { jobs: poAll.concat(rows.map(function(x){ return x.data; })), by: who.email }); Object.keys(rec).forEach(function(k){ if (!(k in pr.job)) delete rec[k]; }); Object.assign(rec, pr.job); }
           /* the site walk / questions deadline set on ✎ Edit Job Details: kept clean; subs who can see the job hear through the same
              automatic update as 📂 Manage → Details (on the bid site at once, the e-mail waits on ✅ Approvals) */
@@ -2159,7 +2211,7 @@ async function plansImport(who, body){
 async function estimatorEmail(job){
   const id = s(job && job.estimatorId);
   if (id) {
-    const st = await staffList(); const hit = st.find(function(x){ return staffId(x.email) === id; }); if (hit) return hit.email;
+    const st = (await pickPeople(await staffList())).all; const hit = st.find(function(x){ return staffId(x.email) === id; }); if (hit) return hit.email;   /* patch PICKROLES */
     const r = await getRow('users', id); if (r && r.email) return low(r.email);
   }
   return defaultEstimatorEmail();   /* patch EST4: the Senior Estimator (the Estimator role / Leads ⚙), never a name */
@@ -2240,7 +2292,7 @@ async function planReqContacts(job){
   const out = [], seen = {};
   const add = function(email, name, role){ email = low(email); if (!okEmail(email)) return; if (seen[email]) { if (seen[email].roles.indexOf(role) < 0) seen[email].roles.push(role); return; } seen[email] = { email: email, name: s(name), roles: [role], crmId: '' }; out.push(seen[email]); };
   let crm = {}; try { crm = await kvRead(['users', 'projects', 'leads']); } catch (e) { crm = {}; }
-  let staff = []; try { staff = await staffList(); } catch (e) { staff = []; }
+  let staff = []; try { staff = (await pickPeople(await staffList())).all; } catch (e) { staff = []; }   /* patch PICKROLES: + pick-only people */
   const users = arr(crm.users).filter(function(u){ return u && u.active !== false; });
   const byName = function(n){ n = low(n); return n ? users.find(function(u){ return low(u.name) === n; }) || null : null; };
   const byStaffId = function(id){ id = s(id); return id ? staff.find(function(x){ return staffId(x.email) === id; }) || null : null; };
@@ -3106,7 +3158,7 @@ async function spCtx(ctx){
   const bt = SPL().bossTest({ staff: st, users: users, owners: (process.env.OWNER_EMAILS || '').split(','), officeEmails: offi });
   if (!ctx.spIds && ctx.staffIdEmail) ctx.spIds = ctx.staffIdEmail;
   if (!ctx.spIds) { const m = {}; try { (await listRows([eq('collection', 'users')])).forEach(function(r){ if (r && r.data && r.data.role === 'admin') m[s(r.data.id || r.id)] = low(r.data.email || r.email); }); } catch (e) {}
-    st.forEach(function(x){ if (!m[staffId(x.email)]) m[staffId(x.email)] = x.email; }); ctx.spIds = m; }
+    (await pickPeople(st)).all.forEach(function(x){ if (!m[staffId(x.email)]) m[staffId(x.email)] = x.email; }); ctx.spIds = m; }   /* patch PICKROLES */
   const ids = ctx.spIds;
   ctx.sp = { users: users, leads: arr(crm.leads), projects: arr(crm.projects), officeEmails: offi, idEmail: function(id){ return s(ids[s(id)]); },
     isBoss: function(p){ p = p && typeof p === 'object' ? p : { email: p }; return bt(p) || (!!low(p.email) && hid(low(p.email))); } };
@@ -4468,3 +4520,4 @@ function ctYear(ms){ try { return +new Intl.DateTimeFormat('en-US', { timeZone: 
 exports._notifyroute = { notify: function(n){ return notify(n); }, nrJob: nrJob, nrContacts: nrContacts };   /* patch NOTIFYROUTE: tests */
 Object.assign(exports._hub, { bdAttach });   /* patch BIDPDF */
 Object.assign(exports._hub, { subBlockApply, subBlockUndo, subBlockAct, sbkWho });   /* patch SUBBLOCK */
+exports._pick = { pickPeople, pickMark, pickCheck, pickLoad, pickWants, staffUsers };   /* patch PICKROLES (tests) */
