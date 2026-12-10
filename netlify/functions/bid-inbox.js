@@ -2670,8 +2670,8 @@ exports.handler = async function(event){
       const list = raw.slice(-200).reverse().map(x => { if (!x || typeof x !== 'object') return x; try { const y = SBX.fixRec(x), v = MQ.view(x); return Object.assign({}, x, { sub: y.sub, fwdBy: y.fwdBy || x.fwdBy, own: v.own, quote: MQ.crmView(v) }); } catch (e) { return x; } });
       let pj = []; try { pj = await portalJobs(); } catch (e) {}
       const jobs = pj.map(j => ({ id: j.id, title: j.title, po: j.po }));
-      try { const BS = require('./_lib/bidshow.js'); list.forEach((x, i) => { if (x && typeof x === 'object' && !x.own && !s(x.jobId)) list[i] = BS.place(x, pj); }); } catch (e) {}   /* patch BIDSHOW: exactly named → on that bid job (read only) */
-      return J(200, { ok: true, items: list, jobs, unmatched: list.filter(x => x && x.status === 'unmatched').length, unsorted: list.filter(x => x && x.status === 'unsorted').length }, C);
+      try { const BS = require('./_lib/bidshow.js'); if (pj.length) list.forEach((x, i) => { if (x && typeof x === 'object' && !x.own) list[i] = BS.settle(x, pj); }); } catch (e) {}   /* patch MAILQUOTE2: a scored guess not backed by the e-mail → Needs a job */   /* patch BIDSHOW: exactly named → on that bid job (read only) */
+      return J(200, { ok: true, items: list, jobs, unmatched: list.filter(x => x && x.status === 'unmatched').length, needsJob: list.filter(x => x && x.status === 'unmatched' && !x.own && x.kind !== 'unsorted').length, canMove: require('./_lib/bidmove.js').canMove(who), unsorted: list.filter(x => x && x.status === 'unsorted').length }, C);
     }
     let b; try { b = JSON.parse(rawBody(event) || '{}'); } catch (e) { return J(400, { error: 'Not JSON.' }, C); }
     const op = s(b.op); let out = null, err = '';
@@ -2701,9 +2701,11 @@ exports.handler = async function(event){
       const x2 = arr(await kvGet(KV_SUBBIDS)).find(y => y && y.id === s(b.id));
       return J(200, { ok: true, changes: res && res.changes, item: x2 ? Object.assign({}, x2, { quote: require('./_lib/mailquote.js').crmView(require('./_lib/mailquote.js').view(x2)) }) : null }, C);
     }
+    /* patch MAILQUOTE2: a move goes to a real bid job (its title from the job itself); "" = back to Needs a job */
+    if (op === 'assign' && s(b.jobId)) { let pj2 = []; try { pj2 = await portalJobs(); } catch (e) {} const j2 = pj2.find(j => j.id === s(b.jobId)); if (pj2.length && !j2) return J(400, { error: 'That bid job was not found.' }, C); if (j2) b.jobTitle = j2.title; }
     await kvCas(KV_SUBBIDS, v => { const l = arr(v); const x = l.find(y => y && y.id === s(b.id)); if (!x) { err = 'No such sub bid.'; return undefined; }
       if (op === 'assign' && require('./_lib/subbids.js').isOwnRec(x)) { err = 'This is GrayCo\'s own e-mail, not a sub\'s bid — it cannot go on a bid job.'; return undefined; }   /* patch MAILQUOTE */
-      if (op === 'assign') { x.jobId = s(b.jobId).slice(0, 80); x.jobTitle = s(b.jobTitle).slice(0, 200); x.status = x.jobId ? 'matched' : 'unmatched'; x.match = 'picked by ' + who.email; }
+      if (op === 'assign') { const MV = require('./_lib/bidmove.js'); if (!MV.canMove(who)) { err = MV.NO_ROLE; return undefined; } const r = MV.apply(x, { jobId: b.jobId, jobTitle: b.jobTitle }, who, b.why); if (!r.ok) { err = r.error; return undefined; } }   /* patch MAILQUOTE2: role-gated; every move kept on the record (x.jobLog), never purged */
       else if (op === 'done') { x.status = 'handled'; x.handledBy = who.email; x.handledAt = nowIso(); }
       else if (op === 'sub') { x.kind = 'sub'; x.status = x.jobId ? 'matched' : 'unmatched'; x.match = 'sorted by ' + who.email; }   /* patch BIDSEND: "it is a sub bid" */
       else { err = 'Unknown action.'; return undefined; }

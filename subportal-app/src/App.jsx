@@ -4689,7 +4689,7 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
                     {b.source === 'manual' && <MbTools rec={b} job={job} users={users} me={user.name || user.email} canEnter={bmCan} onPut={bmPut} onGone={rec => setBids(list => list.filter(x => x.id !== rec.id))} showToast={showToast} noTag />}   {/* patch MANUALBID: ✎ Edit / 🗄 Withdraw / History */}
                     {b.trade && b.source === 'manual' && <div style={{ fontSize: 12, color: styles.text2, marginTop: 4 }}>{Ls('Trade', 'Oficio')}: {tradeDict(b.trade) || b.trade}{b.validUntil ? Ls(' · valid until ', ' · válida hasta ') + b.validUntil : ''}</div>}
                     {b.source === 'email' && <div data-bid-email={b.id} style={{ fontSize: 12, marginTop: 4, color: styles.text2 }}>{emailBidTag(b)}{b.amountUnread ? Ls(' · the amount was not found in the e-mail — open the file', ' · no se encontró el monto en el e-mail — abra el archivo') : ''}</div>}   {/* patch BIDSITEOK */}
-                    {b.source === 'email' && b.quote && <MqQuote b={b} onPut={bmPut} showToast={showToast} />}   {/* patch MAILQUOTE */}
+                    {b.source === 'email' && b.quote && <MqQuote b={b} onPut={bmPut} showToast={showToast} job={job} jobs={jobs} canMove={bmCan} onMoved={rec => setBids(list => list.filter(x => !(x.source === 'email' && (x.emailBidId === rec.emailBidId || x.id === rec.id))))} />}   {/* patch MAILQUOTE */}   {/* patch MAILQUOTE2: + ↔ Move to another job */}
                     {b.inclusions && <div data-bid-inc={b.id} style={{ fontSize: 13, marginTop: 4, color: styles.text2 }}><strong>{Ls('Included:', 'Incluye:')}</strong> {b.inclusions}</div>}
                     {b.exclusions && <div style={{ fontSize: 13, marginTop: 4, color: styles.text2 }}><strong>{Ls('Excluded:', 'Excluye:')}</strong> {b.exclusions}</div>}
                     <BmPartsList rec={b} />
@@ -8779,10 +8779,38 @@ function rankAmt(b) { const n = Number(b && b.amount); return b && !b.amountUnre
    amount / basis / trade inline (logged who / when). Staff only — e-mailed bids never load for a sub. */
 function mqUsd(n) { return n == null || !isFinite(Number(n)) ? '—' : '$' + Number(n).toLocaleString('en-US', { maximumFractionDigits: 2 }); }
 function mqChip(b) {
-  const amt = b.amountUnread ? (b.docs && b.docs.length ? Ls('❓ amount not found', '❓ monto no encontrado') : Ls('❓ amount not stated', '❓ monto no indicado')) : '$' + (Number(b.amount) || 0).toLocaleString() + (b.basis ? ' ' + b.basis : '');
+  const amt = b.amountUnread ? (b.docs && b.docs.length ? Ls('❓ Amount not found — check the attachment', '❓ Monto no encontrado — revise el adjunto') : Ls('❓ amount not stated', '❓ monto no indicado')) : '$' + (Number(b.amount) || 0).toLocaleString() + (b.basis ? ' ' + b.basis : '');
   return '✓ Bid ' + amt + ((b.tradeText || b.trade) ? ' · ' + (b.tradeText || b.trade) : '') + (b.check && !b.amountUnread ? Ls(' · ❓ check amount', ' · ❓ revisar monto') : '');
 }
-function MqQuote({ b, onPut, showToast }) {
+/* patch MAILQUOTE2 (owner 12/10: "this is for belltower not this job"): ↔ Move to another job — on every e-mailed bid card, for staff who manage
+   bids (admin / estimator / office / the job's PM — the server checks the role, bid-perm here hides it from the rest). The move is kept on the
+   e-mail's record (who / when / from → to); "Needs a job" sends it back to the CRM's Leads → 📨 Sub bids to be picked. Nothing is deleted. */
+function MqMove({ b, job, jobs, onMoved, showToast }) {
+  const [open, setOpen] = useState(false);
+  const [to, setTo] = useState('');
+  const [busy, setBusy] = useState(false);
+  const list = (jobs || []).filter(j => j && j.id && j.id !== (job && job.id) && !j.deleted && !j.deletedAt && !/^(deleted|archived)$/i.test(j.status || '')).sort((a, c) => String(a.title || '').localeCompare(String(c.title || '')));
+  async function go() {
+    setBusy(true);
+    try { const r = await api('email-bid-move', { id: b.id, jobId: to === '__none' ? '' : to }); setOpen(false); showToast(r && r.to ? Ls('Moved to ', 'Movida a ') + (r.toTitle || r.to) : Ls('Moved to Needs a job (CRM → Leads → 📨 Sub bids)', 'Movida a "Necesita un trabajo"')); if (onMoved) onMoved(b); }
+    catch (e) { showToast(e.message || Ls('Not moved', 'No se movió')); }
+    setBusy(false);
+  }
+  if (!open) return <button type="button" data-mq-move={b.id} onClick={() => setOpen(true)} style={{ marginTop: 6, marginLeft: 6, fontSize: 12, padding: '6px 10px', border: `1px solid ${styles.border}`, borderRadius: 6, background: '#fff', cursor: 'pointer' }}>{Ls('↔ Move to another job', '↔ Mover a otro trabajo')}</button>;
+  return (
+    <div data-mq-moveform={b.id} style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', marginTop: 6 }}>
+      <select data-mq-moveto aria-label={Ls('Move to', 'Mover a')} value={to} onChange={e => setTo(e.target.value)} style={{ maxWidth: '100%', padding: 6, border: `1px solid ${styles.border}`, borderRadius: 6, fontSize: 16 }}>
+        <option value="">{Ls('Pick the job it is for…', 'Elija el trabajo…')}</option>
+        <option value="__none">{Ls('⚠ Not sure — Needs a job', '⚠ No sé — Necesita un trabajo')}</option>
+        {list.map(j => <option key={j.id} value={j.id}>{(j.title || j.id) + (j.poNumber || j.po ? ' (PO ' + (j.poNumber || j.po) + ')' : '')}</option>)}
+      </select>
+      <button type="button" data-mq-movego disabled={busy || !to} onClick={go} style={{ padding: '6px 12px', borderRadius: 6, border: 'none', background: styles.accent, fontWeight: 700, cursor: 'pointer' }}>{Ls('Move', 'Mover')}</button>
+      <button type="button" onClick={() => setOpen(false)} style={{ padding: '6px 10px', borderRadius: 6, border: `1px solid ${styles.border}`, background: '#fff', cursor: 'pointer' }}>{Ls('Cancel', 'Cancelar')}</button>
+      <span style={{ color: styles.text2, fontSize: 12 }}>{Ls('The move is kept on the bid (who / when / from → to).', 'El cambio queda registrado en la oferta.')}</span>
+    </div>
+  );
+}
+function MqQuote({ b, onPut, showToast, job, jobs, canMove, onMoved }) {
   const q = b.quote || {};
   const [ed, setEd] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -8800,7 +8828,7 @@ function MqQuote({ b, onPut, showToast }) {
   return (
     <div data-mq={b.id} style={{ marginTop: 8, fontSize: 13 }}>
       {(b.staffNotes || []).map((n, k) => <div key={k} data-mq-note={b.id} style={{ background: '#FEF9C3', border: '1px solid #FDE68A', borderRadius: 6, padding: '4px 8px', marginBottom: 4 }}><strong>📝 Note from {(n.by && (n.by.name || n.by.email)) || 'GrayCo'}:</strong> <span style={{ whiteSpace: 'pre-wrap' }}>{n.text}</span></div>)}
-      {(q.check || q.mismatch) && <div data-mq-check={b.id} style={{ color: '#B45309', fontWeight: 700, marginBottom: 4 }}>{q.check ? Ls('❓ check amount', '❓ revisar monto') + (q.checkWhy ? ' — ' + q.checkWhy : '') : ''}{q.mismatch ? (q.check ? ' · ' : '') + '⚠ ' + q.mismatchText + Ls(' (the stated total is kept)', ' (se guarda el total indicado)') : ''}</div>}
+      {(q.check || q.mismatch) && <div data-mq-check={b.id} style={{ color: '#B45309', fontWeight: 700, marginBottom: 4 }}>{q.check ? (q.notFound ? '❓ ' + q.notFound : Ls('❓ check amount', '❓ revisar monto') + (q.checkWhy ? ' — ' + q.checkWhy : '')) : ''}{q.mismatch ? (q.check ? ' · ' : '') + '⚠ ' + q.mismatchText + Ls(' (the stated total is kept)', ' (se guarda el total indicado)') : ''}</div>}
       {q.basis && <div data-mq-basis={b.id} style={{ color: styles.text2 }}><strong>{Ls('Basis:', 'Base:')}</strong> {mqUsd(b.amount)} {q.basis} — not the whole-job number{(q.quantities || []).length ? ' · ' + q.quantities.map(x => x.text).join(' · ') : ''}</div>}
       {!q.basis && (q.quantities || []).length > 0 && <div style={{ color: styles.text2 }}><strong>{Ls('Counts in the e-mail:', 'Cuenta en el e-mail:')}</strong> {q.quantities.map(x => x.text).join(' · ')}</div>}
       {items.length > 0 && <table data-mq-items={b.id} style={{ width: '100%', borderCollapse: 'collapse', marginTop: 4 }}><tbody>
@@ -8818,6 +8846,7 @@ function MqQuote({ b, onPut, showToast }) {
       {b.scope && <div style={{ marginTop: 6 }}><strong>{Ls('Scope:', 'Alcance:')}</strong> <span style={{ whiteSpace: 'pre-wrap' }}>{b.scope}</span></div>}
       {b.emailText && <details data-mq-orig={b.id} style={{ marginTop: 4 }}><summary>{Ls('✉ Original e-mail', '✉ E-mail original')}</summary><div style={{ whiteSpace: 'pre-wrap', color: styles.text2, fontSize: 12 }}>{b.emailText}</div></details>}
       {(q.log || []).length > 0 && <div data-mq-log={b.id} style={{ color: styles.text2, fontSize: 12, marginTop: 4 }}>✎ {q.log.map(l => (l.byName || l.by) + ' ' + new Date(l.at).toLocaleString(dloc()) + ': ' + Object.keys(l.changes || {}).map(k => k + ' ' + (l.changes[k][0] == null || l.changes[k][0] === '' ? '—' : l.changes[k][0]) + ' → ' + (l.changes[k][1] == null || l.changes[k][1] === '' ? '—' : l.changes[k][1])).join(', ')).join(' · ')}</div>}
+      {!ed && canMove && job && <MqMove b={b} job={job} jobs={jobs} onMoved={onMoved} showToast={showToast} />}
       {!ed && <button type="button" data-mq-edit={b.id} onClick={() => setEd({ amount: b.amountUnread ? '' : String(b.amount), basis: b.basis || '', trade: b.trade || '' })} style={{ marginTop: 6, fontSize: 12, padding: '6px 10px', border: `1px solid ${styles.border}`, borderRadius: 6, background: '#fff', cursor: 'pointer' }}>{Ls('✎ Fix amount / basis / trade', '✎ Corregir monto / base / oficio')}</button>}
       {ed && <div data-mq-form={b.id} style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', marginTop: 6 }}>
         <input data-mq-amt aria-label="Amount" inputMode="decimal" value={ed.amount} onChange={e => setEd({ ...ed, amount: e.target.value })} placeholder="Amount" style={{ width: 120, padding: 6, border: `1px solid ${styles.border}`, borderRadius: 6, fontSize: 16 }} />

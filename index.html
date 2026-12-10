@@ -184106,18 +184106,23 @@ function load(force){
   if (SB.busy) return force ? SB.p.then(function(){ return load(true); }) : SB.p;
   if (!force && Date.now() - SB.at < 120000) return Promise.resolve(SB);
   SB.busy = true;
-  SB.p = api('GET').then(function(j){ SB.items = arr(j.items); SB.jobs = arr(j.jobs); SB.unmatched = +j.unmatched || 0; SB.at = Date.now(); SB.err = ''; SB.busy = false; chip(); return SB; },
+  SB.p = api('GET').then(function(j){ SB.items = arr(j.items); SB.jobs = arr(j.jobs); SB.unmatched = +j.unmatched || 0; SB.canMove = j.canMove !== false; SB.at = Date.now();   /* patch MAILQUOTE2 */ SB.err = ''; SB.busy = false; chip(); return SB; },
     function(e){ SB.busy = false; SB.err = s(e && e.message); return SB; });
   return SB.p;
 }
 function canSee(){ var m = me(); return isAdmin() || isEst(m) || /project manager|^pm$|apm|office/i.test(s(m.role)); }
+W._gcSbCanMove = function(){ try { return canSee() && SB.canMove !== false; } catch (e) { return false; } };   /* patch MAILQUOTE2: by role, never by name */
+W._gcSbJobs = function(){ return load(false).then(function(){ return SB.jobs.slice(); }); };   /* patch MAILQUOTE2 */
 function row(x){
   var who = x.sub ? (x.sub.company ? esc(x.sub.company) + ' · ' : '') + esc(x.sub.name) + ' <span class="em">' + esc(x.sub.email) + '</span>' : '';
   if (x.fwdBy && x.fwdBy.email) who += ' <span class="em" data-sb-fwd="' + esc(x.id) + '">· ✉ forwarded by ' + esc(x.fwdBy.name || x.fwdBy.email) + '</span>';   /* patch BIDSITEOK */
   var files = arr(x.files).map(function(f, i){ return f.ref ? '<button type="button" class="lk" data-sbf="' + esc(x.id) + '|' + i + '">📎 ' + esc(f.name) + '</button>' : '<span class="em">📎 ' + esc(f.name) + ' (not kept)</span>'; }).join(' ');
   var job = x.jobId ? '<b>' + esc(x.jobTitle || x.jobId) + '</b>' + (x.match ? ' <span class="em">(' + esc(x.match) + ')</span>' : '') + (x.autoMatched ? ' <span class="em" data-sb-auto="' + esc(x.id) + '">✓ on the bid site</span>' : '')
-    : '<span style="color:#b45309;font-weight:700">No matching bid job</span>';
-  var pick = '<select data-sbj="' + esc(x.id) + '"><option value="">' + (x.jobId ? 'Change job…' : 'Attach to bid…') + '</option>'   /* patch BIDSHOW */ + SB.jobs.map(function(j){ return '<option value="' + esc(j.id) + '">' + esc(j.title || j.id) + (j.po ? ' (PO ' + esc(j.po) + ')' : '') + '</option>'; }).join('') + '</select>';
+    : '<span style="color:#b45309;font-weight:700" data-sb-needs="' + esc(x.id) + '">⚠ Needs a job</span> <span class="em">— the e-mail does not name its job clearly; pick it below</span>'   /* __GC_PATCH_MAILQUOTE2__ — patch MAILQUOTE2 */
+      + (x.wasJob && x.wasJob.jobId ? ' <span class="em" data-sb-was="' + esc(x.id) + '">(it was put on <b>' + esc(x.wasJob.jobTitle || x.wasJob.jobId) + '</b> by a guess — not named in the e-mail)</span>' : '');
+  var mv = arr(x.jobLog), mvl = mv.length ? mv[mv.length - 1] : null;
+  if (mvl) job += ' <span class="em" data-sb-moved="' + esc(x.id) + '">· ↔ moved by ' + esc(mvl.byName || mvl.by) + ' ' + esc(s(mvl.at).slice(0, 16).replace('T', ' ')) + ' from ' + esc((mvl.from && (mvl.from.jobTitle || mvl.from.jobId)) || 'Needs a job') + (mv.length > 1 ? ' (' + mv.length + ' moves kept)' : '') + '</span>';
+  var pick = SB.canMove === false ? '' : '<select data-sbj="' + esc(x.id) + '" aria-label="' + (x.jobId ? 'Move to another job' : 'Pick the job') + '"><option value="">' + (x.jobId ? '↔ Move to another job…' : 'Attach to bid…') + '</option>' + (x.jobId ? '<option value="__none">⚠ Not sure — Needs a job</option>' : '')   /* patch MAILQUOTE2 */   /* patch BIDSHOW */ + SB.jobs.map(function(j){ return '<option value="' + esc(j.id) + '">' + esc(j.title || j.id) + (j.po ? ' (PO ' + esc(j.po) + ')' : '') + '</option>'; }).join('') + '</select>';
   return '<div class="gc-sb-row' + (x.status === 'handled' ? ' done' : '') + '"><div>' + who + ' <span class="em">· ' + esc(s(x.at).slice(0, 16).replace('T', ' ')) + '</span></div>'
     + '<div>' + job + '</div><div class="em">' + esc(x.subject) + '</div>' + (files ? '<div>' + files + '</div>' : '')
     + (W._gcMqRow ? W._gcMqRow(x) : '') /* patch MAILQUOTE */ + '<div class="acts">' + (x.own ? '' : pick) + (x.status !== 'handled' ? ' <button type="button" data-sbd="' + esc(x.id) + '">✓ Handled</button>' : ' <span class="em">handled</span>') + '</div></div>';
@@ -184131,7 +184136,9 @@ W._gcRenderSubBids = function(el){
     var open = SB.items.filter(function(x){ return x && x.status !== 'handled'; }), done = SB.items.filter(function(x){ return x && x.status === 'handled'; }).slice(0, 10);
     setHTML(el, '<div class="em" style="margin-bottom:6px">Sub bids: subcontractors e-mail their prices to <b>bids@grayco-cs.com</b> (or submit them in the bid portal). GCs\' replies to Our bids also come to bids@ and are filed on their lead. Bid invitations (Leads) go to <b>leads@grayco-cs.com</b>.</div>'
       + (SB.err ? '<div style="color:#b91c1c">' + esc(SB.err) + '</div>' : '')
-      + (open.length ? open.map(row).join('') : '<div class="em">No sub bids waiting.</div>')
+      + (function(){ var nj = open.filter(function(x){ return x && !x.jobId && x.status === 'unmatched' && !x.own && x.kind !== 'unsorted'; }), rest = open.filter(function(x){ return nj.indexOf(x) < 0; });   /* patch MAILQUOTE2 */
+          return (nj.length ? '<div data-sb-needsbox style="margin:6px 0;padding:6px 8px;border:1px solid #fcd34d;background:#fffbeb;border-radius:8px"><b>⚠ Needs a job (' + nj.length + ')</b> <span class="em">— the e-mail does not clearly name the job (subject, body, attachment or thread). Pick it; nothing is guessed.</span>' + nj.map(row).join('') + '</div>' : '')
+            + (rest.length ? rest.map(row).join('') : nj.length ? '' : '<div class="em">No sub bids waiting.</div>'); })()
       + (done.length ? '<details><summary>Handled (' + done.length + ')</summary>' + done.map(row).join('') + '</details>' : '') + '<div data-bd-box></div>');
     try { if (W._gcBidDocs) W._gcBidDocs(el.querySelector('[data-bd-box]')); } catch (e) {}   /* patch BIDPDF */
     try { if (W._gcBidNote) W._gcBidNote.decorateSb(el, SB.items); } catch (e) {}   /* patch BIDNOTE: 💬 comment / ask the sub under each e-mailed bid */
@@ -184143,8 +184150,9 @@ W._gcRenderSubBids = function(el){
     };
     el.onchange = function(ev){
       var sel = ev.target; if (!sel || !sel.hasAttribute('data-sbj') || !sel.value) return;
-      var j = SB.jobs.filter(function(x){ return x.id === sel.value; })[0] || {};
-      api('POST', { op: 'assign', id: sel.getAttribute('data-sbj'), jobId: sel.value, jobTitle: j.title || '' }).then(function(){ W._gcRenderSubBids(el); }, function(e){ alert(s(e && e.message)); });
+      var j = SB.jobs.filter(function(x){ return x.id === sel.value; })[0] || {}, to = sel.value === '__none' ? '' : sel.value;   /* patch MAILQUOTE2 */
+      sel.disabled = true;
+      api('POST', { op: 'assign', id: sel.getAttribute('data-sbj'), jobId: to, jobTitle: j.title || '' }).then(function(){ W._gcRenderSubBids(el); }, function(e){ sel.disabled = false; var r = sel.closest('.acts'), m = r && r.querySelector('.gc-sb-mvmsg'); if (r && !m) { m = document.createElement('span'); m.className = 'gc-sb-mvmsg'; m.style.color = '#b91c1c'; r.appendChild(m); } if (m) m.textContent = ' Not moved: ' + s(e && e.message); });
     };
   });
 };
@@ -293884,7 +293892,7 @@ W._gcMqRow = function(x){
   var q = x && x.quote; if (!q) return '';
   if (x.own || q.own) return '<div class="gc-mq gc-mq-own" data-mq-own="' + esc(x.id) + '">GrayCo\'s own e-mail (a bid request / mailing / reply) — not a sub bid; it never goes on a bid job.</div>';
   var amt = q.amount;
-  var h = '<div class="gc-mq" data-mq-row="' + esc(x.id) + '">' + notes(q) + '<div><b data-mq-amount>' + (amt == null ? (q.hasFile ? '❓ amount not found — open the file' : '❓ amount not stated') : usd(amt) + (q.basis ? ' ' + esc(q.basis) : '')) + '</b>'
+  var h = '<div class="gc-mq" data-mq-row="' + esc(x.id) + '">' + notes(q) + '<div><b data-mq-amount>' + (amt == null ? '❓ ' + esc(q.notFound || (q.hasFile ? 'Amount not found — check the attachment' : 'Amount not found — no price in the e-mail'))   /* patch MAILQUOTE2 */ : usd(amt) + (q.basis ? ' ' + esc(q.basis) : '')) + '</b>'
     + (arr(q.trades).length ? ' <span class="mu">· ' + esc(q.trades.join(' + ')) + '</span>' : '') + (q.bidder && (q.bidder.name || q.bidder.company) ? ' <span class="mu">· ' + esc([q.bidder.name, q.bidder.company, q.bidder.phone].filter(Boolean).join(' · ')) + '</span>' : '') + '</div>'
     + breakdown(q, amt)
     + (q.fileReadState === 'queued' && amt == null ? '<div class="mu">📄 The attached file is being read…</div>' : '')
@@ -293897,7 +293905,8 @@ W._gcMqRow = function(x){
 W._gcMqCell = function(b){
   css();
   var q = b && b.quote; if (!q) return '';
-  return '<div class="gc-mq" data-mq-cell="' + esc(b.id) + '">' + notes(q) + (b.amount == null ? '<div class="ck">' + (q.hasFile ? '❓ amount not found — open the file' : '❓ amount not stated') + '</div>' : '') + (b.basis ? '<div data-mq-cell-basis><b>' + esc(b.basis) + '</b></div>' : '') + breakdown(Object.assign({}, q, { basis: '' }), b.amount, b.rowItems) + '</div>';
+  var mvb = b.emailId && typeof W._gcSbCanMove === 'function' && W._gcSbCanMove() ? '<div class="gc-mq-f" data-mqc-mvbox="' + esc(b.emailId) + '"><button type="button" data-mqc-move="' + esc(b.emailId) + '">↔ Move to another job</button></div>' : '';   /* patch MAILQUOTE2 */
+  return '<div class="gc-mq" data-mq-cell="' + esc(b.id) + '">' + notes(q) + (b.amount == null ? '<div class="ck">❓ ' + esc(q.notFound || (q.hasFile ? 'Amount not found — check the attachment' : 'Amount not found — no price in the e-mail')) + '</div>' : '') + mvb + (b.basis ? '<div data-mq-cell-basis><b>' + esc(b.basis) + '</b></div>' : '') + breakdown(Object.assign({}, q, { basis: '' }), b.amount, b.rowItems) + '</div>';
 };
 /* ➕ Add to estimate: what the line says (no made-up labor / prices) */
 W._gcMqDesc = function(b){
@@ -293937,6 +293946,26 @@ D.addEventListener('click', function(ev){
   if (b.hasAttribute('data-mqc-read')) {
     b.disabled = true;
     api({ op: 'read', id: b.getAttribute('data-mqc-read') }).then(function(r){ say(b, r && r.queued ? '📄 Reading — open this list again in a minute.' : 'The reader could not start just now — try again.', !(r && r.queued)); }, function(e){ b.disabled = false; say(b, s(e && e.message), true); });
+  }
+});
+/* patch MAILQUOTE2: ↔ Move to another job from a job's bids (📊 All bids) */
+D.addEventListener('click', function(ev){
+  var b = ev.target && ev.target.closest ? ev.target.closest('[data-mqc-move],[data-mqc-mvgo],[data-mqc-mvx]') : null; if (!b) return;
+  ev.preventDefault();
+  var f = b.closest('.gc-mq-f'); if (!f) return;
+  if (b.hasAttribute('data-mqc-mvx')) { f.innerHTML = '<button type="button" data-mqc-move="' + esc(b.getAttribute('data-mqc-mvx')) + '">↔ Move to another job</button>'; return; }
+  if (b.hasAttribute('data-mqc-move')) {
+    var id = b.getAttribute('data-mqc-move'); b.disabled = true;
+    Promise.resolve(typeof W._gcSbJobs === 'function' ? W._gcSbJobs() : []).then(function(jobs){
+      f.innerHTML = '<select data-mqc-mvto aria-label="Move to"><option value="">Pick the job it is for…</option><option value="__none">⚠ Not sure — Needs a job</option>' + arr(jobs).map(function(j){ return '<option value="' + esc(j.id) + '">' + esc(j.title || j.id) + (j.po ? ' (PO ' + esc(j.po) + ')' : '') + '</option>'; }).join('') + '</select>'
+        + '<button type="button" class="go" data-mqc-mvgo="' + esc(id) + '">Move</button><button type="button" data-mqc-mvx="' + esc(id) + '">Cancel</button><span class="mu">The move is kept on the bid (who / when / from → to).</span>';
+    }, function(e){ b.disabled = false; say(b, s(e && e.message), true); });
+    return;
+  }
+  if (b.hasAttribute('data-mqc-mvgo')) {
+    var sel = f.querySelector('[data-mqc-mvto]'), v = sel ? sel.value : ''; if (!v) { say(b, 'Pick the job first.', true); return; }
+    b.disabled = true;
+    api({ op: 'assign', id: b.getAttribute('data-mqc-mvgo'), jobId: v === '__none' ? '' : v }).then(function(){ f.innerHTML = '<span class="mu" data-mqc-moved>↔ Moved' + (v === '__none' ? ' to Needs a job (Leads → 📨 Sub bids)' : '') + ' — open the job\'s bids again to see it there.</span>'; }, function(e){ b.disabled = false; say(b, 'Not moved: ' + s(e && e.message), true); });
   }
 });
 W._gcMq = { state: function(){ return { css: !!D.getElementById('gc-mq-css') }; } };

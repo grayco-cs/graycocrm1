@@ -26,7 +26,8 @@ function needs(x){
   if (x.read && typeof x.read === 'object') return false;
   if (x.readQueuedAt && Date.now() - Date.parse(x.readQueuedAt) < 6 * 3600e3) return false;
   if (x.amount != null && x.amount !== '') return false;
-  try { const MQ = require('./mailquote.js'); if (MQ.read(s(x.text), { subject: s(x.subject) }).total != null) return false; if (require('./subbids.js').isOwnRec(x)) return false; } catch (e) {}
+  /* patch MAILQUOTE2 (owner 12/10: "the real amount is in the PDF"): a quote file is ALWAYS read — its total wins over the body */
+  try { if (require('./subbids.js').isOwnRec(x)) return false; } catch (e) {}
   return !!fileOf(x);
 }
 async function fileBuf(f){

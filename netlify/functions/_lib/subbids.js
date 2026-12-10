@@ -78,18 +78,56 @@ const ASKS_US = /\b(?:please (?:bid|quote|price)|request(?:ing)? (?:a |your )?(?
 const STOP = { the: 1, and: 1, for: 1, with: 1, from: 1, project: 1, bid: 1, bids: 1, proposal: 1, quote: 1, job: 1, new: 1, phase: 1, building: 1, construction: 1, re: 1, fw: 1, fwd: 1, inc: 1, llc: 1, our: 1, your: 1, this: 1, that: 1 };
 function words(t){ return low(t).replace(/[^a-z0-9 ]+/g, ' ').split(/\s+/).filter(w => w.length >= 3 && !STOP[w]); }
 function streetKey(a){ const m = /^\s*(\d+)\s+([A-Za-z]+)/.exec(s(a)); return m ? (m[1] + ' ' + m[2]).toLowerCase() : ''; }
+/* patch MAILQUOTE2 (owner 12/10: a forwarded bid with a vague body — "Appreciate you letting us give you a quote!" — landed on the wrong job:
+   "this is for belltower not this job"). The job evidence is read from the e-mail's own WORDS only (_lib/mailnoise.js jobText): the sub's
+   signature, street address, town, Google-Maps links ("…/maps/search/41+County+Road…" made "county" + "search" = a job's name), phones and
+   e-mails never name a job. The job's name counts only when most of it is there (2+ of its words AND at least half of them, or the
+   whole name); its street address only as whole words ("3 county" is not in "63 county"). Not clearly named → no job: it waits in
+   "Needs a job" (CRM → Leads → 📨 Sub bids) for a person to pick. */
+function jobHay(mail){
+  let t = s(mail && mail.text).slice(0, 8000); try { t = require('./mailnoise.js').jobText(t); } catch (e) {}
+  return s(mail && mail.subject) + '\n' + t.slice(0, 5000) + '\n' + arr(mail && mail.files).map(f => s(f && f.name)).join('\n');
+}
+const GENERIC_W = /^(?:county|counties|church|school|schools|office|offices|building|apartments?|warehouse|clubhouse|station|center|centre|parking|drainage|paving|asphalt|renovation|remodel|addition|improvements?|elementary|district|medical|clinic|hospital|restaurant|community|regional|national|memorial|baptist|methodist|catholic|estimate|commercial|residential|interior|exterior|roofing|concrete|plumbing|electrical|mechanical|sitework|excavation|demolition|replacement|construction|facility|facilities|library|housing|village|gardens?|terrace|heights|crossing|landing|subdivision|phase|private|public|street|avenue|highway|courthouse|sheriffs?|department|services|stadium|terminal|airport|storage|industrial|lighting|upgrades?|repairs?|general|central|western|eastern|northern|southern|american|international)$/;
+function nameHit(tw, hw, h){
+  if (!tw.length) return 0;
+  const hit = tw.filter(w => hw[w]).length;
+  if (tw.length === 1) return hit;
+  /* the name's first two words, together ("Bell Tower" / "belltower" — how people write it): the job is named */
+  const flat = ' ' + h.replace(/[^a-z0-9]+/g, ' ') + ' ';
+  if (tw.length >= 2 && (flat.indexOf(' ' + tw[0] + ' ' + tw[1] + ' ') >= 0 || flat.indexOf(' ' + tw[0] + tw[1] + ' ') >= 0)) return Math.max(hit, 2);
+  /* …or its first word alone when that word is a real name ("Belltower" for "Belltower Club - Clubhouse"), never a common word */
+  if (tw[0].length >= 7 && !/\d/.test(tw[0]) && !GENERIC_W.test(tw[0]) && hw[tw[0]]) return Math.max(hit, 2);
+  if (hit >= 2 && hit / tw.length >= 0.5) return hit;
+  if (hit >= 2 && (' ' + h.replace(/[^a-z0-9]+/g, ' ') + ' ').indexOf(' ' + tw.join(' ') + ' ') >= 0) return hit;
+  return 0;
+}
+function evidence(h, hw, j, from){
+  let sc = 0; const why = [];
+  const po = low(j.po); if (po && po.length >= 3 && new RegExp('\\b' + po.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b').test(h)) { sc += 10; why.push('PO'); }
+  const sk = streetKey(j.address); if (sk && new RegExp('(^|[^a-z0-9])' + sk.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '($|[^a-z0-9])').test(h)) { sc += 4; why.push('address'); }
+  if (from && arr(j.invited).map(low).indexOf(from) >= 0) { sc += 2; why.push('invited'); }   /* patch MAILQUOTE: being invited alone is not evidence (owner: "bids@ don't go to jobs just randomly") */
+  const tw = words(j.title).filter((w, i, a) => a.indexOf(w) === i);
+  const hit = nameHit(tw, hw, h);
+  if (hit >= 2) { sc += Math.min(8, hit * 2) + (hit / tw.length >= 0.6 ? 1 : 0); why.push('title'); } else if (tw.length === 1 && hit === 1) { sc += 2; why.push('title'); }
+  return { sc, why };
+}
+/* is this job CLEARLY named in the e-mail (its PO, street address or most of its name, from the e-mail's own words)? */
+function named(mail, j){
+  if (!j) return [];
+  const h = low(jobHay(mail)), hw = {}; words(h).forEach(w => { hw[w] = 1; });
+  const notes = arr(mail && mail.staffNotes).map(n => s(n && n.text)).join('\n');
+  const nh = low(notes), nw = {}; words(nh).forEach(w => { nw[w] = 1; });
+  const a = evidence(h, hw, j, '').why, b = notes ? evidence(nh, nw, j, '').why : [];
+  return Array.from(new Set(a.concat(b)));
+}
 function matchJob(mail, jobs){
-  const h = low(hay(mail)), from = low(mail && mail.from && mail.from.email);
+  const h = low(jobHay(mail)), from = low(mail && mail.from && mail.from.email);
   const hw = {}; words(h).forEach(w => { hw[w] = 1; });
   let best = null, second = 0;
   arr(jobs).forEach(j => {
     if (!j || !j.id) return;
-    let sc = 0; const why = [];
-    const po = low(j.po); if (po && po.length >= 3 && new RegExp('\\b' + po.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b').test(h)) { sc += 10; why.push('PO'); }
-    const sk = streetKey(j.address); if (sk && h.indexOf(sk) >= 0) { sc += 4; why.push('address'); }
-    if (from && arr(j.invited).map(low).indexOf(from) >= 0) { sc += 2; why.push('invited'); }   /* patch MAILQUOTE: being invited alone is not evidence (owner: "bids@ don't go to jobs just randomly") */
-    const tw = words(j.title).filter((w, i, a) => a.indexOf(w) === i);
-    if (tw.length) { const hit = tw.filter(w => hw[w]).length; const f = hit / tw.length; if (hit >= 2) { sc += Math.min(8, hit * 2) + (f >= 0.6 ? 1 : 0); why.push('title'); } else if (tw.length === 1 && hit === 1) { sc += 2; why.push('title'); } }
+    const e = evidence(h, hw, j, from), sc = e.sc, why = e.why;
     if (!best || sc > best.score) { second = best ? best.score : 0; best = { job: j, score: sc, why }; } else if (sc > second) second = sc;
   });
   if (!best || best.score < 4 || best.score === second) return null;   /* too weak or a tie: the estimator decides */
@@ -217,4 +255,4 @@ function isOwnRec(x){
   if (/\bbids\+unsubscribe@/i.test(s(y.text)) && !y.fwdBy) return true;
   return false;
 }
-module.exports = { matchJobNoted, stripSig, isOwnRec, fixRec, isGrayCoName, isBidInvite, isInviteForBids, isSubBid, matchJob, subName, words, streetKey, unforward, isStaffEmail, INVITE, HOMEOWNER };
+module.exports = { named, jobHay, matchJobNoted, stripSig, isOwnRec, fixRec, isGrayCoName, isBidInvite, isInviteForBids, isSubBid, matchJob, subName, words, streetKey, unforward, isStaffEmail, INVITE, HOMEOWNER };

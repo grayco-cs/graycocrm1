@@ -3506,7 +3506,7 @@ function embLib(){ const BI = require('./bid-inbox.js'); return { kvGet: BI._lib
 async function embItems(){ try { const L = embLib(), SBX = require('./_lib/subbids.js');
   let raw = arr(await L.kvGet(L.KEY)).filter(function(x){ return x && s(x.id) && x.kind !== 'unsorted' && !SBX.isOwnRec(x); });
   /* patch BIDSHOW: an e-mailed bid with no job that names ONE bid job exactly (its id, PO, full name, street address) is on it — read at load time, nothing written */
-  if (raw.some(function(x){ return !s(x.jobId); })) { let jobs = []; try { jobs = (await listRows([eq('collection', 'jobs')])).map(function(r){ return r.data || {}; }); } catch (e) { jobs = []; } raw = require('./_lib/bidshow.js').placeAll(raw, jobs); }
+  if (raw.length) { let jobs = []; try { jobs = (await listRows([eq('collection', 'jobs')])).map(function(r){ return r.data || {}; }); } catch (e) { jobs = []; } if (jobs.length) raw = require('./_lib/bidshow.js').placeAll(raw, jobs); }   /* patch MAILQUOTE2: + a scored guess the e-mail does not back is off its job (Needs a job) */
   return raw.filter(function(x){ return s(x.jobId); }); } catch (e) { return []; } }   /* patch MAILQUOTE: GrayCo's own mail is never a bid */
 /* patch MAILQUOTE: the e-mailed bid read at load time (_lib/mailquote.js) for ONE job — its own job, or another job one of its lines names
    (an e-mail pricing several jobs: "<id>~j-<job>") */
@@ -3624,6 +3624,23 @@ async function embQuoteEdit(who, b){
   const x2 = (await embItems()).find(function(y){ return s(y.id) === sp.id; }) || x;
   const ent = sp.part ? ((await embExpand([x2])).find(function(e){ return e.part === sp.part; }) || { x: x2, jobId: s(x2.jobId), part: '' }) : { x: x2, jobId: s(x2.jobId), part: '' };
   return { ok: true, changes: res.changes, record: (await embRecords([ent]))[0] };
+}
+/* patch MAILQUOTE2 (owner 12/10: "this is for belltower not this job"): ↔ Move an e-mailed bid to another bid job (or back to "Needs a job",
+   jobId '') — staff who manage bids on the job it is on (bmRole: admin / estimator / office / that job's PM; by role, never by name); the move
+   is kept on the record (x.jobLog, _lib/bidmove.js) — nothing is deleted. The whole e-mail moves (all its trade rows). */
+async function embMove(who, b){
+  const sp = embMQ().splitId(s(b.id).replace(/^em_/, '')), L = embLib();
+  const x = (await embItems()).find(function(y){ return s(y.id) === sp.id; }); if (!x) throw Fail(404, 'No such bid.');
+  const job = await bmJob(x.jobId), perm = await bmRole(who, job); if (!perm.can) throw Fail(403, perm.why);
+  const to = s(b.jobId).slice(0, 80); let toJob = null;
+  if (to) { const r = await getRow('jobs', to).catch(function(){ return null; }); toJob = r && r.data; if (!toJob || toJob.deleted || toJob.deletedAt || /^(deleted|archived)$/i.test(s(toJob.status))) throw Fail(404, 'That bid job was not found.'); }
+  let res = null;
+  await L.kvCas(L.KEY, function(v){ const l = arr(v); const y = l.find(function(z){ return z && s(z.id) === sp.id; }); if (!y) return undefined;
+    if (!s(y.jobId) && s(x.jobId)) { y.jobId = s(x.jobId); y.jobTitle = s(x.jobTitle); y.match = s(x.match); }   /* it was on this job at load time (exact placement): the move starts from there */
+    res = require('./_lib/bidmove.js').apply(y, { jobId: to, jobTitle: toJob ? s(toJob.title) : '' }, { email: who.email, name: s(who.profile && who.profile.name) || who.email }, b.why);
+    return res.ok && !res.same ? l : undefined; });
+  if (!res || !res.ok) throw Fail(400, (res && res.error) || 'Not moved.');
+  return { ok: true, same: !!res.same, id: s(b.id), from: s(x.jobId), to: to, toTitle: toJob ? s(toJob.title) : '' };
 }
 
 /* ═══ patch BIDSITEOK: client error reporting — "some subs say it doesnt work". The bid site POSTs its own uncaught errors and its failed calls
@@ -3975,12 +3992,13 @@ exports.handler = async function (event) {
     if (action === 'invite-send') return J(200, await inviteSend(who, body));
     if (action === 'invite-archive') return J(200, await inviteArchive(who, body));   /* patch BIDINVITE2: ✕ on an invite row — archived, the link stops working */
     if (action === 'invite-clean') return J(200, await inviteClean(who, body));       /* patch BIDINVITE2: 🧹 remove the invites that don't fit the job's trades */
-    if (action === 'bid-perm' || action === 'bid-parts' || action === 'bid-manual' || action === 'bid-invite' || action === 'bid-acct' || action === 'bid-manual-edit' || action === 'bid-manual-withdraw' || action === 'bid-manual-gone' || action === 'email-bid-quote') {   /* patch BIDMANUAL */   /* patch MAILQUOTE: + email-bid-quote */
+    if (action === 'bid-perm' || action === 'bid-parts' || action === 'bid-manual' || action === 'bid-invite' || action === 'bid-acct' || action === 'bid-manual-edit' || action === 'bid-manual-withdraw' || action === 'bid-manual-gone' || action === 'email-bid-quote' || action === 'email-bid-move') {   /* patch BIDMANUAL */   /* patch MAILQUOTE2: + email-bid-move */   /* patch MAILQUOTE: + email-bid-quote */
       if (!who.isAdmin) return J(403, { error: 'GrayCo staff only.' });
       if (action === 'bid-perm') { const pr = await bmRole(who, await bmJob(body.jobId)); return J(200, { ok: true, can: pr.can, role: pr.role, why: pr.why || '', trades: BPT().TRADES, via: BPT().VIA }); }
       if (action === 'bid-acct') return J(200, Object.assign({ ok: true }, await bmAccount({ email: body.email, company: body.company, phone: body.phone }), okEmail(low(body.email)) && await bmCustomer(low(body.email)) ? { customer: true } : {}));
       if (action === 'bid-parts') return J(200, await bidParts(who, body));
       if (action === 'email-bid-quote') return J(200, await embQuoteEdit(who, body));   /* patch MAILQUOTE */
+      if (action === 'email-bid-move') return J(200, await embMove(who, body));   /* patch MAILQUOTE2: ↔ Move to another job */
       if (action === 'bid-manual') return J(200, await bidManual(who, body));
       if (action === 'bid-manual-edit') return J(200, await bidManualEdit(who, body));   /* patch MANUALBID */
       if (action === 'bid-manual-withdraw') return J(200, await bidManualWithdraw(who, body));

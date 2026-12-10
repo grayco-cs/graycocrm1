@@ -25,6 +25,12 @@
      · check     — "❓ check amount": nothing that reads as money, only bare numbers, or a number that could be a phone / zip / date.
                    Phone numbers, zip codes, dates, years and counts are never read as money.
    Quoted reply history ("On … wrote:", "-----Original Message-----", Outlook "From: … Sent:") is cut off; a forwarded wrapper is unwrapped.
+   patch MAILQUOTE2 (owner 12/10: "$166,460 summed" read from a signature — the street, the Google-Maps links, the zip, the phone's URL
+   form): the signature block ("--", "Sent from my…", a sign-off line with no $ price after it) and every contact line (links, mailto / tel,
+   phones, e-mails, street addresses, "City, ST 12345", zips — _lib/mailnoise.js) are never read for money; a number written without $
+   (no commas / cents / "k" / "dollars") counts only on a line that clearly prices something ("Labor: 4500", "Price: 18500", "Drywall -
+   9800") — never summed from a bare line. Nothing real → no amount ("Amount not found — check the attachment"); the attached file is
+   then read by the document reader (_lib/emailbidread.js). No price is ever made up.
 
    view(x) → the e-mailed bid record (gc_sub_bids_email item) read at LOAD time (bids already stored read the same way; nothing is written)
              with GrayCo's own corrections on top (x.quoteEdit: amount / basis / trade, per trade row too — every change logged who / when).
@@ -224,7 +230,7 @@ function pricedPieces(L, tm){
 }
 
 /* ── the bidder from the signature block ─────────────────────────────────── */
-const CO_WORDS = /\b(?:llc|l\.l\.c\.|inc\.?|incorporated|co\.|company|corp\.?|corporation|ltd|construction|contracting|contractors?|services|builders?|kitchens?|bath|cabinets?|granite|countertops?|roofing|electric(?:al)?|plumbing|mechanical|hvac|drywall|painting|flooring|tile|concrete|masonry|insulation|siding|gutters?|glass|doors?|windows?|landscap\w*|cleaning|enterprises?|group|solutions|interiors?|designs?|supply|surfaces|&)\b/i;
+const CO_WORDS = /\b(?:llc|l\.l\.c\.|inc\.?|incorporated|co\.|company|corp\.?|corporation|ltd|construction|contracting|contractors?|services|builders?|kitchens?|bath|cabinets?|granite|countertops?|roofing|electric(?:al)?|plumbing|mechanical|hvac|drywall|painting|flooring|tile|concrete|masonry|insulation|siding|gutters?|glass|doors?|windows?|landscap\w*|cleaning|enterprises?|group|solutions|interiors?|designs?|supply|surfaces|excavat\w*|grading|paving|asphalt|sitework|dirt\s*work|hauling|trucking|&)\b/i;
 const STRONG_CO = /\b(?:llc|l\.l\.c\.|inc\.?|incorporated|co\.|company|corp\.?|corporation|ltd|construction|contracting|contractors?|services|builders?|kitchen\s*&\s*bath|cabinets?|granite|countertops?|roofing|electric(?:al)?|plumbing|mechanical|hvac|drywall|painting|flooring|concrete|masonry|insulation|siding|gutters?|glass|windows?|doors|landscap\w*|cleaning|enterprises?|group|solutions|interiors?|supply|surfaces|source)\b/i;
 const PHONE_SIG = /(?:\+?1[\s.-]?)?\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}\b/;
 const NAME_LINE = /^[A-Z][a-zA-Z'.-]+(?:\s+[A-Z]\.?)?(?:\s+[A-Z][a-zA-Z'.-]+){1,2}$/;
@@ -233,7 +239,7 @@ function isGeneric(email){ const e = low(email); return !e || GENERIC_BOX.test(e
 function signature(lines){
   /* the last lines after the prices: name, company, phone (GrayCo's own never) */
   const tail = []; let i = lines.length - 1;
-  for (; i >= 0 && tail.length < 8; i--) { const L = s(lines[i]); if (!L) { if (tail.length >= 2) break; continue; } if (moneyIn(L).length) break; tail.unshift(L); }
+  for (; i >= 0 && tail.length < 8; i--) { const L = s(lines[i]); if (!L) { if (tail.length >= 2) break; continue; } if (MN().linkish(L) || /maps\/(?:search|place|dir)\//i.test(L)) continue; if (moneyIn(L).length && !MN().contactLine(L)) break; tail.unshift(L); }   /* patch MAILQUOTE2: links / addresses in it */
   const out = { name: '', company: '', phone: '', email: '' };
   tail.forEach(function(L){
     if (/grayco/i.test(L)) return;
@@ -248,13 +254,26 @@ function signature(lines){
   return out;
 }
 
+/* patch MAILQUOTE2: does this line clearly price something? "<words naming work / a price> [: = - … tab] <number>" */
+const PRICE_WORD = /\b(?:price|pricing|cost|bid|quote|quoted|total|sum|lump|amount|base|labor|labour|material|materials|install(?:ation|ed)?|supply|furnish|equipment|mobilization|mob|fee|charge|tax|freight|delivery|permit|precio|costo|monto|mano de obra|materiales)\b/i;
+function clearlyPriced(L, p){
+  const lab = s(p && (p.before || p.label));
+  if (!/[A-Za-z]{3,}/.test(lab) || MN().contactLine(L)) return false;
+  if (!(PRICE_WORD.test(lab) || tradeOf(lab))) return false;
+  return /[A-Za-z)][^\d$]*?(?::|=|\s[-–]\s|\.{2,}|\t|\s{2,}|\s(?:is|of|at|for)\s)\s*\d/i.test(L) || /^\s*(?:[-*•]\s*)?[A-Za-z][A-Za-z &\/]{2,40}\s+\d[\d,]*(?:\.\d{1,2})?\s*$/.test(L);
+}
 /* ── read: the whole e-mail ──────────────────────────────────────────────── */
 function read(text, opt){
   opt = opt || {};
   const body = clean(text), subject = s(opt.subject);
-  const lines = body.split('\n');
+  const lines0 = body.split('\n');
+  /* patch MAILQUOTE2: contact lines (links, phones, e-mails, addresses, zips) are never money; the signature block is cut (a sign-off
+     line counts only when no $ price comes after it) */
+  const lines = lines0.map(function(L){ return MN().contactLine(L) ? '' : L.replace(/<?\b(?:https?:\/\/|www\.)[^\s<>]*>?|<?\b(?:mailto|tel|sms):[^\s<>]*>?/gi, ' '); });
+  (function(){ const at = MN().sigAt(lines); if (at < 0) return; const after = lines.slice(at + 1).join('\n'); if (/^\s*--\s*$/.test(lines[at]) || /^\s*(?:sent from my|get outlook|enviado desde)/i.test(lines[at]) || !/\$\s?\d/.test(after)) for (let k = at + 1; k < lines.length; k++) lines[k] = ''; })();
+  let dropped = 0;
   const items = [], totals = [], subtotals = [], alternates = [], exclusions = [], inclusions = [], notes = [], quantities = [], pre = [];
-  let cur = null, section = '', seenPrice = false, weakOnly = true, any = 0, basisHints = [];
+  let cur = null, section = '', seenPrice = false, dollarSeen = false, weakOnly = true, any = 0, basisHints = [];
   const add = function(list, t){ t = clip(labelClean(t), 240); if (t && list.indexOf(t) < 0 && list.length < 40) list.push(t); };
   const splitList = function(t){ return s(t).split(/\s*[;,]\s*(?=[A-Za-z])|\s+-\s+/).map(s).filter(Boolean); };
   let sigFrom = lines.length;
@@ -300,6 +319,7 @@ function read(text, opt){
     /* a priced line */
     any++;
     if (strongToks.length) weakOnly = false;
+    if (toks.some(function(k){ return k.dollar; })) dollarSeen = true;   /* patch MAILQUOTE2 */
     seenPrice = true;
     const pieces = pricedPieces(L, toks);
     const isAlt = section === 'alt' || ALT.test(L) || ALT_IN.test(L);
@@ -320,17 +340,20 @@ function read(text, opt){
       if (lineBasis) basisHints.unshift({ b: lineBasis, from: 'total', text: L });
       cur = null; continue;
     }
-    pieces.forEach(function(p){
+    /* patch MAILQUOTE2: a number with no $ / commas / cents / "k" counts only when the line clearly prices something */
+    const pcs = pieces.filter(function(p){ if (p.strong || clearlyPriced(L, p)) return true; dropped++; return false; });
+    if (!pcs.length) { if (!strongToks.length) any--; cur = null; continue; }
+    pcs.forEach(function(p){
       const it = { id: 'q' + (items.length + 1), label: clip(p.label, 200) || 'Item ' + (items.length + 1), amount: p.amount, trade: tradeOf(p.label), scope: [], strong: p.strong };
       if (p.spec) it.spec = p.spec;
       if (lineBasis) { it.basis = lineBasis; basisHints.push({ b: lineBasis, from: 'item', text: L }); }
       items.push(it); cur = { kind: 'item', target: it, scope: it.scope };
     });
-    if (pieces.length > 1) cur = null;
+    if (pcs.length > 1) cur = null;
   }
   /* the scope lines can name the trade when the label does not ("Labor: $8k" under a drywall heading stays without one) */
   items.forEach(function(it){ if (!it.trade) { const t = tradeOf(it.scope.join(' ')); if (t && !/^(?:labor|labour|material|materials|install(?:ation)?|tax|freight|delivery|permit|mobilization)$/i.test(it.label)) it.trade = t; } });
-  const sig = signature(lines);
+  const sig = signature(lines0);   /* patch MAILQUOTE2: the whole signature (its phone) */
   /* the total */
   const sum = r2(items.reduce(function(t, it){ return t + it.amount; }, 0));
   let total = null, totalSource = 'none', totalLabel = '', mismatch = false;
@@ -355,7 +378,7 @@ function read(text, opt){
   if (!basis && total != null) { const b2 = basisIn(subject); if (b2 && !/^per (?:SF|LF)$/.test(b2)) { basis = b2; basisText = subject; } }
   /* confidence */
   let check = false, checkWhy = '';
-  if (total == null) { check = true; checkWhy = any ? 'no total found' : 'no amount found in the e-mail'; }
+  if (total == null) { check = true; checkWhy = any ? 'no total found' : dropped ? 'no amount found in the e-mail (numbers without $ that do not price anything were not counted)' : 'no amount found in the e-mail'; }
   else if (weakOnly) { check = true; checkWhy = 'the amount is a bare number (no $) — check it'; }
   else if (stated && !stated.strong && items.length === 0) { check = true; checkWhy = 'the total is a bare number — check it'; }
   else if (total >= 5e7) { check = true; checkWhy = 'a very large amount — check it'; }
@@ -366,7 +389,7 @@ function read(text, opt){
     items: items.map(function(it){ const o = { id: it.id, label: it.label, amount: it.amount, trade: it.trade, scope: it.scope.slice(0, 20) }; if (it.basis) o.basis = it.basis; if (it.spec) o.spec = it.spec; return o; }),
     trades: trades, basis: basis, basisText: clip(basisText, 160), quantities: quantities,
     exclusions: exclusions, inclusions: inclusions, alternates: alternates.slice(0, 20), notes: notesOut,
-    bidder: sig, check: check, checkWhy: checkWhy, preamble: pre.slice(0, 10).map(function(p){ return clip(p, 160); })
+    bidder: sig, check: check, checkWhy: checkWhy, ignoredBare: dropped, dollar: dollarSeen && total != null, preamble: pre.slice(0, 10).map(function(p){ return clip(p, 160); })
   };
 }
 
@@ -384,6 +407,7 @@ function readRec(x){
 }
 function slug(t){ return low(t).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 30) || 'x'; }
 function SBL(){ return require('./subbids.js'); }
+function MN(){ return require('./mailnoise.js'); }
 /* a PDF / file read by the document reader (_lib/bidread.js) — x.read: { status, total, lines?, scopeItems, inclusions, exclusions, … } */
 function fileRead(x){ const r = x && x.read; return r && typeof r === 'object' && r.status === 'read' ? r : null; }
 function view(x, job){
@@ -394,10 +418,16 @@ function view(x, job){
   const fr = fileRead(x);
   out.file = fr ? { total: fr.total == null ? null : r2(Number(fr.total)), file: s(fr.file), at: s(fr.at), lines: arr(fr.lines).slice(0, 60), scopeItems: arr(fr.scopeItems).slice(0, 40), inclusions: arr(fr.inclusions).slice(0, 40), exclusions: arr(fr.exclusions).slice(0, 40), alternates: arr(fr.alternates).slice(0, 20), clarifications: arr(fr.clarifications).slice(0, 20), validity: s(fr.validity), schedule: s(fr.schedule) } : null;
   out.fileReadState = x && x.read && typeof x.read === 'object' ? s(x.read.status) || 'read' : x && x.readQueuedAt ? 'queued' : '';
-  if (q.total == null && fr && fr.total != null && isFinite(Number(fr.total))) {
+  /* patch MAILQUOTE2 (owner 12/10: "the real amount is in the PDF"): the attached quote's total (read by the document reader) WINS over
+     the body; with a quote file not read yet, the body counts only when it prices lines with $ — else no amount ("check the attachment") */
+  const quoteFile = !!require('./emailbidread.js').fileOf(x);
+  if (fr && fr.total != null && isFinite(Number(fr.total)) && Number(fr.total) > 0) {
+    if (q.total != null) { out.bodyTotal = q.total; out.bodyItems = out.items; out.items = []; out.mismatch = false; out.mismatchText = Math.abs(q.total - Number(fr.total)) > 0.5 ? 'the e-mail body says ' + usd(q.total) + ' (the attachment is used)' : ''; }
     out.total = r2(Number(fr.total)); out.totalSource = 'file'; out.check = false; out.checkWhy = '';
     if (!out.items.length && arr(fr.lines).length) out.items = arr(fr.lines).slice(0, 60).map(function(l, i){ const a = num(l.amount); return { id: 'f' + (i + 1), label: clip(l.desc || l.item || '', 200) || 'Line ' + (i + 1), amount: a == null ? 0 : a, trade: tradeOf(l.desc), scope: [], spec: [l.qty != null && l.qty !== '' ? l.qty + (l.unit ? ' ' + l.unit : '') : '', num(l.unitPrice) != null ? '@ ' + usd(num(l.unitPrice)) : ''].filter(Boolean).join(' '), fromFile: true }; }).filter(function(it){ return it.amount > 0; });
     if (!out.trades.length) { const tt = tradeOf(arr(fr.scopeItems).join(' ')); if (tt) out.trades = [tt]; }
+  } else if (quoteFile && q.total != null && !q.dollar) {
+    out.bodyTotal = q.total; out.total = null; out.totalSource = 'none'; out.items = []; out.check = true;
   }
   /* several jobs in one e-mail: only THIS job's lines */
   const fj = job ? forJob(out, job) : { multi: false, on: true };
@@ -409,7 +439,8 @@ function view(x, job){
   const eAmt = num(e.amount);
   out.amount = eAmt != null ? eAmt : legacy != null ? legacy : base;
   if (eAmt != null || legacy != null) { out.totalSource = 'edited'; out.check = false; out.checkWhy = ''; }
-  if (out.amount == null) { out.check = true; if (!out.checkWhy) out.checkWhy = 'no amount found'; }
+  out.hasFile = arr(x && x.files).some(function(f){ return f && /pdf|image|sheet|excel|word|officedocument/i.test(s(f.type) + ' ' + s(f.name).replace(/.*\.(pdf|xlsx?|docx?|png|jpe?g|heic)$/i, '$1 pdf')); });
+  if (out.amount == null) { out.check = true; out.notFound = out.hasFile ? 'Amount not found — check the attachment' : 'Amount not found — no price in the e-mail'; out.checkWhy = out.notFound; }   /* patch MAILQUOTE2: never a number made up */
   if (e.basis !== undefined) out.basis = s(e.basis).slice(0, 60);
   if (s(e.trade)) out.trades = [s(e.trade)];
   out.trade = s(e.trade) || s(x && x.trade) || out.trades[0] || '';
@@ -420,7 +451,6 @@ function view(x, job){
   out.own = SBL().isOwnRec(x);
   out.staffNotes = (arr(x && x.staffNotes).length ? arr(x.staffNotes) : arr(x0.staffNotes)).slice(-20).map(function(n){ return { at: s(n.at), by: { email: low(n.by && n.by.email), name: s(n.by && n.by.name) }, text: s(n.text).slice(0, 1500) }; }).filter(function(n){ return n.text; });
   out.scopeText = scopeText(x0.text);
-  out.hasFile = arr(x && x.files).some(function(f){ return f && /pdf|image|sheet|excel|word|officedocument/i.test(s(f.type) + ' ' + s(f.name).replace(/.*\.(pdf|xlsx?|docx?|png|jpe?g|heic)$/i, '$1 pdf')); });
   out.rows = fj.multi ? [{ key: '', trade: out.trade, amount: out.amount, items: fj.items, basis: out.basis }] : rowsOf(out, e, x);
   return out;
 }
@@ -498,13 +528,13 @@ function scopeText(text){
   let t = clean(text).replace(DISCLAIMER, '');
   const lines = t.split('\n'); let cut = lines.length;
   for (let i = lines.length - 1; i > 0; i--) { if (moneyIn(lines[i]).some(function(m){ return m.dollar; })) break; if (CLOSING.test(lines[i])) { cut = i; break; } }
-  return lines.slice(0, cut).join('\n').replace(/\n{3,}/g, '\n\n').trim().slice(0, 3000);
+  return lines.slice(0, cut).filter(function(L){ return !MN().linkish(L); }).join('\n').replace(/\n{3,}/g, '\n\n').trim().slice(0, 3000);   /* patch MAILQUOTE2: no bare link lines */
 }
 /* what the CRM / bid site show (no raw preamble, no internal flags) */
 function crmView(v){
   if (!v) return null;
   return { amount: v.amount, amountText: v.amountText, total: v.total, totalSource: v.totalSource, totalLabel: v.totalLabel, itemsSum: v.itemsSum, mismatch: !!v.mismatch, mismatchText: v.mismatchText,
     basis: v.basis, basisText: v.basisText, quantities: v.quantities, trade: v.trade, trades: v.trades, items: v.items, exclusions: v.exclusions, inclusions: v.inclusions, alternates: v.alternates, notes: v.notes,
-    bidder: v.bidder, staffNotes: v.staffNotes || [], check: !!v.check, checkWhy: v.checkWhy, own: !!v.own, scopeText: v.scopeText, file: v.file, fileReadState: v.fileReadState, hasFile: !!v.hasFile, multiJob: v.multiJob, rows: v.rows, edited: v.edited, log: v.log, read: v.read };
+    bidder: v.bidder, staffNotes: v.staffNotes || [], check: !!v.check, checkWhy: v.checkWhy, notFound: v.notFound || '', own: !!v.own, scopeText: v.scopeText, file: v.file, fileReadState: v.fileReadState, hasFile: !!v.hasFile, multiJob: v.multiJob, rows: v.rows, edited: v.edited, log: v.log, read: v.read };
 }
 module.exports = { crmView, forJob, scopeText, read, view, rows: function(x){ return view(x).rows; }, edit, splitId, bidderOf, tradeOf, basisIn, moneyIn, clean, isGeneric, usd };

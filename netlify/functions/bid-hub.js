@@ -506,7 +506,7 @@ async function subBids(jobId){
   const job0 = await jobFor(jobId) || { id: jobId };
   try { await require('./_lib/emailbidread.js').queue(arr(await L.kvGet(T.KV_SUBBIDS).catch(() => [])).filter(x => x && x.jobId === jobId), { kvCas: L.kvCas, KEY: T.KV_SUBBIDS, handOff: L.handOffJson }); } catch (e) {}   /* patch MAILQUOTE */
   let emAll = arr(await L.kvGet(T.KV_SUBBIDS).catch(() => []));
-  if (emAll.some(x => x && !s(x.jobId))) { try { emAll = require('./_lib/bidshow.js').placeAll(emAll, (await SP.listRows([SP.eq('collection', 'jobs')])).map(r => r.data || {})); } catch (e) {} }   /* patch BIDSHOW: exact PO / name / address / bid id, read at load time */
+  if (emAll.some(x => x && typeof x === 'object')) { try { emAll = require('./_lib/bidshow.js').placeAll(emAll, (await SP.listRows([SP.eq('collection', 'jobs')])).map(r => r.data || {})); } catch (e) {} }   /* patch BIDSHOW: exact PO / name / address / bid id, read at load time */
   emAll.filter(x => x && x.kind !== 'unsorted' && s(x.jobId) && !MQS().isOwnRec(x)).forEach(x => {   /* patch MAILQUOTE: read at load time (mailquote.js) */
     emailRows(x, job0).forEach(r => { const sub = r.sub, q = r.quote;
       out.push({ source: 'email', id: r.id, part: r.part || undefined, emailId: s(x.id), sub: s(sub.name), company: s(sub.company), email: low(sub.email), trade: r.trade || tradeOf(byEmail[low(sub.email)], crmByEmail, sub.email),

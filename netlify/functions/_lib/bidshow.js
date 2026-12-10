@@ -47,7 +47,8 @@ function poHit(po, raw){
 }
 function streetKey(a){ const m = /^\s*(\d+)\s+([A-Za-z0-9]+)(?:\s+([A-Za-z]+))?/.exec(s(a)); return m ? norm(m[1] + ' ' + m[2] + (m[3] && !/^(st|street|rd|road|dr|drive|ave|avenue|ln|lane|ct|court|blvd|way|pl|place|pkwy|hwy|cir|trl)$/i.test(m[3]) ? ' ' + m[3] : '')) : ''; }
 /* the e-mail's own words: subject, body, GrayCo's forward note; file NAMES too (a sub's PDF is often named after the project) */
-function hayOf(x){ return [s(x && x.subject), s(x && x.text).slice(0, 6000), arr(x && x.staffNotes).map(n => s(n && n.text)).join('\n'), arr(x && x.files).map(f => s(f && f.name)).join('\n')].join('\n'); }
+function bodyWords(t){ try { return require('./mailnoise.js').jobText(t); } catch (e) { return s(t); } }   /* patch MAILQUOTE2: never the signature / links / addresses */
+function hayOf(x){ return [s(x && x.subject), bodyWords(s(x && x.text).slice(0, 8000)).slice(0, 6000), arr(x && x.staffNotes).map(n => s(n && n.text)).join('\n'), arr(x && x.files).map(f => s(f && f.name)).join('\n')].join('\n'); }
 function hitsFor(x, list){
   const raw = low(hayOf(x)), nh = norm(hayOf(x)), out = [];
   list.forEach(j => {
@@ -78,11 +79,36 @@ function place(x, jobs){
   const m = exactJob(x, jobs); if (!m) return x;
   return Object.assign({}, x, { jobId: m.jobId, jobTitle: m.jobTitle, match: m.match, status: x.status === 'handled' ? 'handled' : 'matched', autoMatched: true });
 }
-function placeAll(items, jobs){ return arr(items).map(x => (x && typeof x === 'object' ? place(x, jobs) : x)); }
+function placeAll(items, jobs){ return arr(items).map(x => (x && typeof x === 'object' ? settle(x, jobs) : x)); }
+/* -- patch MAILQUOTE2 (owner 12/10: "this is for belltower not this job") --
+   An e-mail put on a job by the arrival-time SCORED guess (its match only "title" / "address" / "invited") is checked again at load
+   time (nothing written): when the job is not clearly named in the e-mail's own words (_lib/subbids.js named: its PO, street address or
+   most of its name; never the sub's signature, town or map links) and not by an exact load-time hit, the bid is off that job and
+   waits in "Needs a job" (CRM: Leads, Sub bids): needsJob, with the job it had (wasJob). A job picked / moved by a person, named in
+   GrayCo's note or by an exact PO / name / address / PDF match stays. */
+const GUESS = /^(?:title|address|invited)(?:,\s*(?:title|address|invited))*$/i;
+function recheck(x, jobs){
+  if (!x || !s(x.jobId) || x.kind === 'unsorted' || x.kind === 'reply' || !GUESS.test(s(x.match))) return x;
+  const j = arr(jobs).map(info).find(y => y.id === s(x.jobId));
+  if (!j) return x;   /* the job is not in the list (old / other posting): leave it */
+  const mail = { subject: s(x.subject), text: s(x.text), files: arr(x.files), staffNotes: arr(x.staffNotes) };
+  let ok = [];
+  try { ok = require('./subbids.js').named(mail, { id: j.id, title: j.title, po: j.po, address: j.address }); } catch (e) { return x; }
+  if (ok.some(w => w !== 'invited')) return x;
+  if (hitsFor(x, [j]).length) return x;
+  return Object.assign({}, x, { jobId: '', jobTitle: '', leadId: '', status: x.status === 'handled' ? 'handled' : 'unmatched', match: '', needsJob: true,
+    wasJob: { jobId: s(x.jobId), jobTitle: s(x.jobTitle), match: s(x.match), why: 'the job is not named in the e-mail (subject, body, attachment or thread)' } });
+}
+/* recheck, then the exact load-time placement for one with no job */
+function settle(x, jobs){
+  const y = recheck(x, jobs); if (!y || s(y.jobId)) return y;
+  const z = place(y, jobs); if (z !== y && s(z.jobId)) { const o = Object.assign({}, z); delete o.needsJob; return o; }
+  return y;
+}
 function source(b){
   if (!b) return '';
   if (b.source === 'email' || b.viaEmail || /^em_/.test(s(b.id))) return 'E-mail';
   if (b.manual || b.source === 'manual') { const e = b.enteredBy || {}; const n = s(e.name) || s(e.email) || s(b.enteredByName); return 'Entered by ' + (n || 'GrayCo'); }
   return 'Portal';
 }
-module.exports = { twins, exactJob, place, placeAll, source, _t: { poHit, streetKey, info, norm, linkKey } };
+module.exports = { twins, exactJob, place, placeAll, settle, recheck, source, _t: { poHit, streetKey, info, norm, linkKey } };
