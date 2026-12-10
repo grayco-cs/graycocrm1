@@ -61,8 +61,8 @@ const _D = {
 /* ── the people: active GrayCo staff only (smsalert staffList: @grayco-cs.com, active) ── */
 async function index(){
   let pp = {}; try { pp = await _D.people(); } catch (e) { pp = {}; }
-  const list = SA().staffList(pp), ix = { byEmail: {}, byId: {}, byName: {}, byUid: {}, uid: {} };
-  list.forEach(x => { const e = low(x.email); if (!e) return; ix.byEmail[e] = { email: e, name: s(x.name) || e.split('@')[0] }; ix.byId[staffId(e)] = e; if (s(x.name)) ix.byName[low(x.name)] = e; });
+  const list = SA().staffList(pp), ix = { byEmail: {}, byId: {}, byName: {}, byUid: {}, uid: {}, role: {}, admin: {} };   /* PORTALSTAGE: + role, admin */
+  list.forEach(x => { const e = low(x.email); if (!e) return; ix.byEmail[e] = { email: e, name: s(x.name) || e.split('@')[0] }; ix.role[e] = s(x.role) + ' ' + arr(pp.users).filter(u => u && low(u.email) === e).map(u => [u.role, u.profile, u.title].map(s).join(' ')).join(' '); ix.admin[e] = !!x.admin; ix.byId[staffId(e)] = e; if (s(x.name)) ix.byName[low(x.name)] = e; });
   arr(pp.users).forEach(u => { const e = low(u && u.email); if (u && ix.byEmail[e]) { if (s(u.id)) { ix.byUid[s(u.id)] = e; if (!ix.uid[e]) ix.uid[e] = s(u.id); } if (s(u.name) && !ix.byName[low(u.name)]) ix.byName[low(u.name)] = e; } });
   return ix;
 }
@@ -191,4 +191,55 @@ async function sweepCrm(projects, opts){
   return Object.assign({ changed: changed.length }, r);
 }
 
-module.exports = { KEY, ROLE, announce, bidJob, bidChanges, leadNotice, sweepCrm, index, who, fmtDue, textBody, noticeText, threadOf, staffId, _D };
+/* ── patch PORTALSTAGE (owner 12/10): a lead's 👤 estimator invite and 🙋 self pick-up ──
+   leadInvite(lead, email, actor): the invited person (active GrayCo staff with an estimator / PM / APM role, or an admin) gets a 🔔 For you
+     notice "… invites you to estimate the lead …, tap ✅ Accept" and a text ONLY in work hours (the job_assigned route: "In the CRM only" =
+     no text; staffquiet.js; nothing is held). Once per lead and person (the ledger). Never to the person who sent it.
+   leadPickup(lead, actor): "🙋 <person> picked up the lead … as its estimator" — a 🔔 notice to the admins (not the person, if an admin);
+     no text. Once per lead and person. */
+const EST_ROLE = /estimat|project manager|\bpm\b|\bapm\b|assistant (pm|project)/i;
+function leadLink(id){ return site() + '/#leads&lead=' + encodeURIComponent(/^LI-/.test(id) ? 'LEADIN-' + id.slice(3) : id); }
+async function onceFor(k, e){ let claim = false; await _D.kvCas(KEY, v => { const st = obj(v); st.told = obj(st.told); claim = false; if (st.told[k]) return undefined; st.told[k] = { e, at: new Date(_D.now()).toISOString() }; claim = true; return st; }); return claim; }
+function msgId(p, k){ return p + require('crypto').createHash('sha256').update(k).digest('hex').slice(0, 14); }
+async function leadInvite(lead, email, actor, opts){
+  lead = obj(lead); actor = obj(actor); opts = opts || {}; const id = s(lead.id), out = { told: 0, texted: 0 };
+  if (!id) return Object.assign(out, { why: 'no lead' });
+  const ix = opts.ix || await index(), e = who(ix, email), by = who(ix, actor.email) || low(actor.email);
+  if (!e) return Object.assign(out, { why: 'not active GrayCo staff' });
+  if (!(ix.admin[e] || EST_ROLE.test(s(ix.role[e])))) return Object.assign(out, { why: 'not an estimator, PM or APM' });
+  if (by && by === e) return Object.assign(out, { why: 'invited themselves' });
+  let first = false; try { first = await onceFor('lead:' + id + '|invite|' + e, e); } catch (er) { return Object.assign(out, { why: 'the ledger could not be written' }); }
+  if (!first) return Object.assign(out, { why: 'already invited' });
+  const t = _D.now(), at = new Date(t).toISOString(), p = ix.byEmail[e], uid = s(ix.uid[e]), link = leadLink(id), title = clip(lead.name || lead.title || 'a lead', 120);
+  const byName = clip(s(actor.name) || (ix.byEmail[by] && ix.byEmail[by].name) || '', 40), due = dueOf(lead.bidDue || lead.bidDueDate);
+  const msg = { id: msgId('M_INV_', id + '|' + e + '|' + at), pid: id, authorId: 'job-assign', authorName: 'Job assignments',
+    text: '🙋 @' + p.name + ' — ' + (byName ? byName + ' invites you' : 'you are invited') + ' to estimate the lead “' + title + '” · ' + (due ? 'bid due ' + due : 'no bid due date yet') + '. Open the lead and tap ✅ Accept to be its estimator: ' + link,
+    tags: [uid || e], mentions: [{ id: uid, e, n: p.name }], notify: [{ id: uid, e, n: p.name, why: 'mention' }], at, source: 'job-assign', link, role: ROLE.est };
+  try { if (await _D.post(msg)) out.told = 1; } catch (er) {}
+  let target = 'assignee'; try { target = (await _D.target()) || 'assignee'; } catch (er) {}
+  if (target === 'crm') out.text = 'in the CRM only (⚙ 🔔 Who gets alerts)';
+  else if (!(await _D.textsOn())) out.text = 'staff texts are off';
+  else if (await _D.quiet(e, t)) out.text = 'outside work hours — the 🔔 notice only';
+  else { const head = 'GrayCo: ' + (byName ? byName.split(/\s+/)[0] + ' invites you' : 'you are invited') + ' to estimate ', tail = ' — accept on the lead: ' + bare(link);
+    let r = null; try { r = await _D.text(e, head + clip(title, Math.max(20, Math.min(90, MAX - head.length - tail.length))) + tail, link); } catch (er) { r = { sent: 0, why: s(er && er.message) }; }
+    out.text = r && r.sent ? 'sent' : (r && r.why) || 'not sent'; if (r && r.sent) out.texted = 1; }
+  return Object.assign(out, { email: e });
+}
+async function leadPickup(lead, actor, opts){
+  lead = obj(lead); actor = obj(actor); opts = opts || {}; const id = s(lead.id), out = { told: 0 };
+  if (!id) return Object.assign(out, { why: 'no lead' });
+  const ix = opts.ix || await index(), by = who(ix, actor.email) || low(actor.email);
+  const admins = Object.keys(ix.admin).filter(e => ix.admin[e] && e !== by);
+  if (!admins.length) return Object.assign(out, { why: 'no admin to tell' });
+  let first = false; try { first = await onceFor('lead:' + id + '|pickup|' + by, by); } catch (er) { return Object.assign(out, { why: 'the ledger could not be written' }); }
+  if (!first) return Object.assign(out, { why: 'already told' });
+  const at = new Date(_D.now()).toISOString(), link = leadLink(id), name = clip(s(actor.name) || (ix.byEmail[by] && ix.byEmail[by].name) || by || 'Someone', 40);
+  const ppl = admins.map(e => ({ id: s(ix.uid[e]), e, n: ix.byEmail[e].name }));
+  const msg = { id: msgId('M_PICK_', id + '|' + by + '|' + at), pid: id, authorId: 'job-assign', authorName: 'Job assignments',
+    text: '🙋 ' + name + ' picked up the lead “' + clip(lead.name || lead.title || 'a lead', 120) + '” as its estimator (nobody was assigned in time). ' + ppl.map(x => '@' + x.n).join(' ') + ' · Open: ' + link,
+    tags: ppl.map(x => x.id || x.e), mentions: ppl, notify: ppl.map(x => Object.assign({}, x, { why: 'mention' })), at, source: 'job-assign', link, role: ROLE.est };
+  try { if (await _D.post(msg)) out.told = ppl.length; } catch (er) {}
+  return Object.assign(out, { to: admins });
+}
+
+module.exports = { KEY, ROLE, announce, bidJob, bidChanges, leadNotice, sweepCrm, index, who, fmtDue, textBody, noticeText, threadOf, staffId, leadInvite, leadPickup, EST_ROLE, _D };   /* PORTALSTAGE: + leadInvite, leadPickup */

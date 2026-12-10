@@ -76,7 +76,7 @@ function spendIn(rows, from, to, today){
 }
 function disputed(x){ var d = x && x.leadSourceDisputed; return !!(d && typeof d === 'object' && !d.resolved); }
 function assigneeOf(l, p){ return s(l ? (l.pm || l.estimator || l.apm || l.assignedTo) : '') || s(p ? (p.pm || p.estimator || p.projectManager) : ''); }
-function stageOf(l){ var st = low(l && (l.stage || l.status)); if (/won|sold|signed/.test(st)) return 'won'; if (/lost|dead|declin|no ?bid/.test(st)) return 'lost'; if (/negotiat/.test(st)) return 'neg'; if (/estimate|quote|proposal|submit|sent/.test(st)) return 'est'; if (/site|visit|appoint|inspect|measure/.test(st)) return 'visit'; if (/contact/.test(st)) return 'contacted'; return 'new'; }
+function stageOf(l){ var st = low(l && (l.stage || l.status)); if (/won|sold|signed/.test(st)) return 'won'; if (/lost|dead|declin|no ?bid/.test(st)) return 'lost'; if (/negotiat/.test(st)) return 'neg'; if (/estimate|quote|proposal|submit|sent/.test(st)) return 'est'; if (/estimating/.test(st)) return 'estg'; if (/portal/.test(st)) return 'portal'; if (/site|visit|appoint|inspect|measure/.test(st)) return 'visit'; if (/contact/.test(st)) return 'contacted'; return 'new'; }
 function arrivedMs(l, p){
   var x = l || p || {}, ex = (l && l.leadExtra) || {};
   var c = [x.receivedAt, ex.receivedAt, x.inboxAt, x.createdAt, x.created, x.date];
@@ -132,7 +132,7 @@ function compute(D){
     var appt = est || st === 'visit' || !!(l && (s(l.apptDate) || s(l.apptSetAt)));
     var who = assigneeOf(l, p);
     var r = { id: s(o.id), kind: o.kind, date: o.date, source: src, channel: o.channel, bid: !!o.bid, who: who, won: !!o.won, lost: !!o.lost, value: o.won ? r2(num(o.value)) : 0,
-      appt: appt, est: est, stage: o.won ? 'Signed' : o.lost ? 'Lost' : ({ new: 'New', contacted: 'Contacted', visit: 'Site visit', est: 'Estimate sent', neg: 'Negotiating', won: 'Won', lost: 'Lost' }[st] || 'Open'), label: o.label, jobId: o.jobId || '' };
+      appt: appt, est: est, stage: o.won ? 'Signed' : o.lost ? 'Lost' : ({ new: 'New', contacted: 'Contacted', visit: 'Site visit', portal: 'On portal', estg: 'Estimating', est: 'Estimate sent', neg: 'Negotiating', won: 'Won', lost: 'Lost' }[st] || 'Open'), label: o.label, jobId: o.jobId || '' };
     /* first contact (leads only) */
     if (l && !o.bid || l && o.bid && needs) {
       var ok = true; if (needs) { try { ok = !!needs(l); } catch (e) { ok = !o.bid; } }
