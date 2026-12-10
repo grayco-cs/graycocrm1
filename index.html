@@ -1438,6 +1438,10 @@ function check(doc, pid, jobs, opt){
   var st = docStreets(d, opt), ps = jobStreet(P);
   if (st.length && ps && !st.some(function(a){ return sameStreet(a, ps); }) && !mine) return { state: 'conflict', why: 'the invoice says ' + st[0].label + '; ' + jobName(P) + ' is at ' + ps.label, label: '⚠ Job doesn\'t match the invoice address — pick the job', match: m };
   if (st.length && !ps && m.certain && m.pid !== s(pid) && m.by !== 'date') return { state: 'conflict', why: 'the invoice says ' + st[0].label + ' — that is ' + jobName(all.filter(function(p){ return s(p.id) === m.pid; })[0]) + '; this job has no street address on file', label: '⚠ Job doesn\'t match the invoice address — pick the job', match: m };
+  /* patch INVJOB2 (owner 12/10: bill #1530 "214 Lakeview rd Somerville tn 38068" sat on a job whose address is a city only — "its matching
+     it wrong"): the invoice names a full street, this job has NO street on file and its PO is not on the invoice → nothing ties it
+     here: not "not confirmed" but "❓ Pick the job" (unset: a finder's guess is taken off; a pick made after this warning stands) */
+  if (st.length && !ps && !mine) return { state: 'conflict', unset: true, why: 'the invoice says ' + st[0].label + (st[0].zip ? ' ' + st[0].zip : '') + '; ' + jobName(P) + ' has no street address on file (a city only) and its PO is not on the invoice' + (m.noJobAt ? ' — no job at ' + m.noJobAt : ''), label: '❓ Pick the job', match: m };
   if (opt.byPerson) return { state: 'picked', why: 'picked by ' + (s(opt.byPerson) === 'true' ? 'a person' : s(opt.byPerson)), label: '✓ job picked by ' + (s(opt.byPerson) === 'true' ? 'a person' : s(opt.byPerson)), match: m };
   var why = m.certain ? 'the invoice points to ' + jobName(all.filter(function(p){ return s(p.id) === m.pid; })[0]) + ' (' + m.why + ')'
     : st.length && ps ? m.why : st.length ? 'the invoice says ' + st[0].label + ' and ' + jobName(P) + ' has no street address on file' : 'nothing on the invoice (PO, address or date) ties it to ' + jobName(P);
@@ -1608,11 +1612,15 @@ function index(projects){
    ctx: { jobs | idx, rules (default: setRules), invs (client invoices, for an invoice number), extra:[{pid, why, score, how}], usual } */
 function decide(item, ctx){
   ctx = ctx || {}; item = item || {};
+  /* patch INVJOB2: a PO a finder / an import copied from a job (QuickBooks bills have no PO field) is not "on it" */
+  if ((item.po || item.poRef) && (item.poFromJob || item.autoLinked === true || item.importedHistory === true || /quickbooks/i.test(s(item.source)) || /^QB:/.test(s(item.qbKey)))) item = Object.assign({}, item, { po: '', poRef: '' });
   var X = ctx.idx || index(ctx.jobs || ctx.projects), text = textOf(item), T = tokens(text);
   /* 1. an exact job number / PO of ONE live job */
   var hits = [], seen = {};
   Object.keys(T).forEach(function(k){ arr(X.byNum[k]).forEach(function(J){ if (J.live && !seen[J.id]) { seen[J.id] = 1; hits.push({ J: J, n: k }); } }); });
   var own = poN(item.po || item.poRef); if (own && X.byNum[own]) arr(X.byNum[own]).forEach(function(J){ if (J.live && !seen[J.id]) { seen[J.id] = 1; hits.push({ J: J, n: own }); } });
+  /* patch INVJOB2: one job's number, but the street address on it is ANOTHER job's (not this one's) → a question, the address's job first */
+  if (hits.length === 1) { var ij2 = poVsAddr(text, hits[0], X); if (ij2) { var ij2c = candidates(item, Object.assign({}, ctx, { idx: X }), []); if (hits[0].J.live && !ij2c.some(function(c){ return c.pid === hits[0].J.id; })) ij2c.push({ pid: hits[0].J.id, name: hits[0].J.name, score: 55, why: 'job number ' + hits[0].n + ' is on it (but the street address is another job\'s)', how: 'po-addr' }); return { auto: false, pid: '', how: '', why: ij2, cands: ij2c.slice(0, 3) }; } }
   if (hits.length === 1) return { auto: true, pid: hits[0].J.id, how: 'po', why: 'job number / PO ' + hits[0].n + ' is on it', cands: [] };
   /* 2. an exact invoice number (money in: a payment naming its invoice; a QuickBooks invoice # already on one job) */
   var inv = invoiceFor(item, ctx.invs);
@@ -1623,6 +1631,13 @@ function decide(item, ctx){
   /* everything else: a question */
   var why = hits.length > 1 ? 'the numbers of ' + hits.length + ' jobs are on it' : inv && inv.why ? inv.why : 'no job number, PO, invoice number or remembered rule on it';
   return { auto: false, pid: '', how: '', why: why, cands: candidates(item, Object.assign({}, ctx, { idx: X }), hits) };
+}
+/* patch INVJOB2: the PO's job vs the street address on the item — '' when they agree (or no other job's street is on it) */
+function poVsAddr(text, hit, X){
+  var ks = keysIn(text), J = hit.J; if (!ks.length) return '';
+  if (J.street && ks.some(function(k){ return k.n === J.street.n && k.st === J.street.st; })) return '';
+  var O = null; ks.some(function(k){ return arr(X.byHouse[k.n]).some(function(o){ if (o !== J && o.live && o.street && o.street.st === k.st) { O = o; return true; } return false; }); });
+  return O ? 'job number / PO ' + hit.n + ' is ' + J.name + ', but the street address ' + addrTxt(O) + ' on it is ' + O.name + ' — pick the job' : '';
 }
 /* an invoice number written on it → the one client invoice with that number (a payment: not more than it still owes) */
 function invoiceFor(item, invs){
@@ -10278,7 +10293,7 @@ W.__GC_STATUSFIX__ = { isTerm:isTerm, norm:norm, sig:sig, stampChanged:stampChan
   firstYear:firstYear, jobYearOf:jobYearOf, stats:function(){ return Object.assign({}, stats); }, _last:LAST };
 })(window);
 </script>
-<!-- GrayCo CRM Build: 33.513-2026-12-10-r188 -->
+<!-- GrayCo CRM Build: 33.514-2026-12-10-r189 -->
 <script>
 /* ===== PERFORMANCE GOVERNOR (must run first) — tames dozens of timers + observers ===== */
 (function(){
@@ -11256,7 +11271,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   window.GC.isUserActive = function(){ return window.__GC_IS_ACTIVE__; };
 
   console.log("[GC] Conservative perf guards active.");
-  console.log("[GC] Build 33.513-2026-12-10-r188");
+  console.log("[GC] Build 33.514-2026-12-10-r189");
   console.log("[GC] Paid-to-date badges DISABLED — use 💎 → 💰 Project Payments.");
 })();
 
@@ -11304,7 +11319,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   // This used to do parseInt("33.1-2026-07-10-v71") -> 33 and compare it against
   // a unix timestamp, so the test was always false and the update bar NEVER
   // appeared. Anyone leaving the CRM open kept running an old build forever.
-  var BUILD_ID = "33.513-2026-12-10-r188"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
+  var BUILD_ID = "33.514-2026-12-10-r189"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
   window.__GC_BUILD_ID__ = BUILD_ID;
   try{ localStorage.setItem('gc_build_id', BUILD_ID); }catch(e){}
 
@@ -179335,7 +179350,7 @@ function rowSub(a, mine, now){
   var t = Date.parse(a.submittedAt || a.createdAt || a.at || a.date || 0) || num(a.queuedAt) || now;
   return { key: 'sub:' + id, id: id, src: 'sub', kind: 'sub_invoice', kindL: 'Sub invoice', icon: '🔧', title: 'Sub invoice — ' + (unEnt(a.sub || a.subName || a.vendor) || 'Sub') + (a.desc ? ' · ' + unEnt(a.desc).slice(0, 60) : ''),   /* INVJOB: unEnt */
     pid: s(a.pid), job: jobLine(p, a.jobName), pm: s(a.pmName) || s(p && p.pm), step: 'pm', waits: 'PM ' + ((s(a.pmName) || s(p && p.pm)) ? (s(a.pmName) || s(p && p.pm)) + ' ' : '') + 'or the office',   /* patch APOFFICE */ since: t, clock: '', amount: num(a.amt || a.amount), mine: mine,
-    escalated: false, chain: (function(){ var v = null; try { v = W._gcJobMatchUI ? W._gcJobMatchUI.state(a) : null; } catch (e) {} var j = !v ? '' : v.state === 'conflict' ? '⚠ Job doesn\'t match the invoice ' + (/PO/.test(v.label) ? 'PO' : 'address') + ' — pick the job (' + v.why + ')' : v.state === 'none' ? '❓ Needs a job' + (v.noJobAt ? ' — No job at ' + v.noJobAt + ': pick a job or create one' : v.found ? ' (' + v.found + ')' : '') : v.label;   /* patch JOBMATCH */
+    escalated: false, chain: (function(){ var v = null; try { v = W._gcJobMatchUI ? W._gcJobMatchUI.state(a) : null; } catch (e) {} var j = !v ? '' : v.state === 'conflict' && v.unset ? '❓ Pick the job — ' + v.why : v.state === 'none' && v.was ? '❓ Pick the job' + (v.noJobAt ? ' — No job at ' + v.noJobAt + ': pick a job or create one' : '') + ' · the CRM had guessed ' + s(v.was.line || v.was.name) + ' — taken off' : v.state === 'conflict' ? '⚠ Job doesn\'t match the invoice ' + (/PO/.test(v.label) ? 'PO' : 'address') + ' — pick the job (' + v.why + ')' : v.state === 'none' ? '❓ Needs a job' + (v.noJobAt ? ' — No job at ' + v.noJobAt + ': pick a job or create one' : v.found ? ' (' + v.found + ')' : '') : v.label;   /* patch JOBMATCH */
       return [j, a.kickedBackToPm ? '↩ sent back by ' + s(a.deniedBy) : ''].filter(Boolean).join(' · '); })(),
     approve: (mine || adminLike()) && !(W._gcJobMatchUI && W._gcJobMatchUI.block(id)) ? { l: '✅ Approve', mode: (typeof W._gcSubPayBlocked === 'function' && W._gcSubPayBlocked(id)) ? undefined : 'defer', f: function(){ return call('_gcPmDecideSub', id, true, ''); } } : null, jobPick: s(a.pid) && !(W._gcJobMatchUI && W._gcJobMatchUI.block(id)) ? '' : 'sub',   /* patch PAYFAST: a stopped one opens the pay-check window at once */
     open: { l: 'Open / Edit', f: function(){ panelAt('[data-sub="' + cssq(id) + '"]'); } }, edit: { l: '✏️ Open sub invoice', form: 'sub' },
@@ -180033,7 +180048,8 @@ function editFormHtml(r){
   function f(name, label, val, type){ return '<label class="apx-ef"><span>' + label + '</span><input data-apx-ef="' + name + '" type="' + (type || 'text') + '" value="' + esc(val == null ? '' : val) + '"></label>'; }
   var h = '<div class="apx-edit" data-apx-editk="' + esc(r.key) + '"><div class="apx-et">' + esc(r.edit.l.replace(/^✏️ Open /, 'Edit ')) + '</div>';
   if (form === 'exp') h += f('vendor', 'Vendor / payee', x.vendor || x.payee || '') + f('amt', 'Amount ($)', x.amt != null ? x.amt : x.amount, 'number') + f('date', 'Date', s(x.date).slice(0, 10), 'date') + f('cat', 'Category', x.cat || x.category || '') + f('desc', 'Description', x.desc || x.description || x.memo || '');
-  else h += (form === 'inv' ? f('invNum', 'Invoice #', x.invNum || '') : f('sub', 'Sub', x.sub || x.subName || x.vendor || '')) + f('amt', 'Amount ($)', x.amt != null ? x.amt : x.amount, 'number') + f('desc', 'Description', x.desc || x.drawType || '') + f('dueDate', 'Due date', s(x.dueDate || x.due).slice(0, 10), 'date');
+  else h += (form === 'inv' ? f('invNum', 'Invoice #', x.invNum || '') : f('sub', 'Sub', unEnt(x.sub || x.subName || x.vendor || ''))) + f('amt', 'Amount ($)', x.amt != null ? x.amt : x.amount, 'number') + f('desc', 'Description', x.desc || x.drawType || '') + f('dueDate', 'Due date', s(x.dueDate || x.due).slice(0, 10), 'date');
+  if (form === 'sub') h += ij2JobField(r, recFor(r) || {});   /* patch INVJOB2: the job */
   if (!recFor(r)) h += '<div class="apx-warn">This record is not on this computer yet — reload and try again.</div>';
   return h + '<div class="apx-bs"><button type="button" class="apx-b go" data-apx-esave="' + esc(r.key) + '">💾 Save</button><button type="button" class="apx-b op" data-apx-ecancel="1">Close</button></div></div>';
 }
@@ -180052,7 +180068,8 @@ function saveEdit(r, box){
     try { if (W._setInvoices) W._setInvoices(function(list){ return (list || []).map(function(iv){ return iv && s(iv.id) === iid ? Object.assign({}, iv, ip) : iv; }); }); } catch (e) { warn(e); }
     if (r.src === 'sub') { try { var sq = JSON.parse(localStorage.getItem('gc_sub_approvals') || '[]').map(function(a){ return a && (s(a.invId) === iid || s(a.id) === iid) ? Object.assign({}, a, { amt: amt !== undefined ? amt : a.amt, desc: v.desc || a.desc, sub: v.sub || a.sub }) : a; }); localStorage.setItem('gc_sub_approvals', JSON.stringify(sq)); } catch (e) { warn(e); } }
   }
-  EDIT = { key: '' }; toast('💾 Saved — check it, then approve.'); fresh(); paintSoon();
+  var ij2m = ''; try { ij2m = ij2Save(r, v); } catch (e) { warn(e); }   /* patch INVJOB2: the job field */
+  EDIT = { key: '' }; toast(ij2m ? '💾 Saved — ' + ij2m + '.' : '💾 Saved — check it, then approve.'); fresh(); paintSoon();
 }
 
 /* ── drawing ──────────────────────────────────────────────────────────────── */
@@ -180665,6 +180682,59 @@ function pinHtml(withQueue){
     + poH + (!withQueue && q > 0 ? '<div class="apx-pin-n">✉️ ' + q + ' customer e-mail' + (q === 1 ? '' : 's') + ' / text' + (q === 1 ? '' : 's') + ' to approve — right below.</div>' : '') };
 }
 
+/* __GC_PATCH_INVJOB2__ */
+/* patch INVJOB2 (owner 12/10, ✅ Approvals "Sub invoice — Q&A Construction LLC · QuickBooks bill #1530 — 214 Lakeview rd Somerville tn 38068"
+   on "PO T724 · ROTC Cordova": "its matching it wrong here be able to edit where and match it to correct job"). ✏ Edit sub invoice has a
+   Job field: the job now and what the matcher says, a search (PO, job name, address, customer) with the matcher's likely jobs first.
+   Save moves the invoice there everywhere (the invoice + its PO, its approval row, its Sub Invoice expense = job costs / the sub pay list,
+   the QuickBooks class it carried), logs "job changed from X to Y by <who>" and marks the job picked by a person (no "Job not confirmed").
+   Admins, the office and PMs (by role) change it; anyone else sees it read-only. */
+var EJ = { key: '', q: '', pid: null };
+function ij2Can(){ var u = meUser(); return realAdmin() || adminLike() || isOfficePerson() || !!(u && /^(pm|project ?manager)$/i.test(s(u.role))); }
+function ij2Lbl(p){ var c = s(p && (p.client || p.customer || p.clientName)); return jobLabel(p) + (c && low(jobLabel(p)).indexOf(low(c)) < 0 ? ' — ' + c : ''); }
+function ij2State(r, x){ try { var J = W._gcJobMatchUI; if (!J) return null; var a = null; try { a = JSON.parse(localStorage.getItem('gc_sub_approvals') || '[]').filter(function(z){ return z && (s(z.invId) === s(r.id) || s(z.id) === s(r.id)); })[0] || null; } catch (e) {} return J.state(a || Object.assign({}, x, { invId: s(r.id), id: s(r.id) })); } catch (e) { return null; } }
+function ij2List(r, v){
+  var sel = s(EJ.pid), q = s(EJ.q), seen = {}, out = [];
+  function item(p, why){ if (!p || seen[s(p.id)]) return; seen[s(p.id)] = 1; out.push('<button type="button" class="apx-jpo' + (s(p.id) === sel ? ' on' : '') + '" data-apx-ejp="' + esc(p.id) + '">' + (s(p.id) === sel ? '✓ ' : '') + esc(ij2Lbl(p).slice(0, 110)) + (why ? '<span class="apx-ejw">' + esc(why.slice(0, 110)) + '</span>' : '') + '</button>'); }
+  if (!q) { if (v) arr(v.cands).forEach(function(c){ item(proj(c.pid), '★ ' + s(c.why)); }); if (!out.length) return '<div class="apx-jpn">Type to search every job — PO, job name, address or customer.</div>'; return out.join('') + '<div class="apx-jpn">Not here? Type to search every job.</div>'; }
+  pickMatches(q).forEach(function(p){ item(p, ''); });
+  return out.length ? out.join('') : '<div class="apx-jpn">No job matches “' + esc(q) + '”.</div>';
+}
+function ij2JobField(r, x){
+  if (EJ.key !== r.key) EJ = { key: r.key, q: '', pid: null };
+  var cur = s(x.pid || r.pid), sel = EJ.pid != null ? s(EJ.pid) : cur, p = proj(sel), v = ij2State(r, x), gw = x._jobGuessWas && typeof x._jobGuessWas === 'object' ? x._jobGuessWas : null;
+  var st = '';
+  if (sel !== cur) st = '<div class="apx-ejs ch">Will move from ' + esc(cur ? (proj(cur) ? jobLabel(proj(cur)) : cur) : 'no job') + ' — 💾 Save to move it (logged).</div>';
+  else if (v) st = '<div class="apx-ejs ' + (v.state === 'ok' || v.state === 'picked' ? 'ok' : 'q') + '">' + esc(v.label) + (v.state === 'ok' || v.state === 'picked' ? '' : ' — ' + esc(v.why)) + (gw && !cur ? ' · the CRM had guessed ' + esc(s(gw.line || gw.name)) + ' — taken off' : '') + '</div>';
+  var h = '<div class="apx-ef apx-ej" data-apx-ej="' + esc(r.key) + '"><span>Job</span><input type="hidden" data-apx-ef="pid" value="' + esc(sel) + '">'
+    + '<div class="apx-ejcur" data-apx-ejcur="1">' + (p ? '📍 ' + esc(ij2Lbl(p).slice(0, 120)) : '❓ No job yet — pick one') + '</div>' + st;
+  if (!ij2Can()) return h + '<div class="apx-jpn">Only an admin, the office or a PM changes the job.</div></div>';
+  return h + '<input type="search" class="apx-eji" data-apx-ejq="' + esc(r.key) + '" placeholder="Search PO, job name, address, customer…" value="' + esc(EJ.q) + '" autocomplete="off" aria-label="Search for the job">'
+    + '<div class="apx-jpl" data-apx-ejl="1">' + ij2List(r, v) + '</div></div>';
+}
+/* 💾 Save: the job moves (or is confirmed) when a job was picked in the field */
+function ij2Save(r, v){
+  var picked = EJ.key === r.key && EJ.pid != null ? s(EJ.pid) : ''; EJ = { key: '', q: '', pid: null };
+  if (r.src !== 'sub' || !picked || !ij2Can() || !W._gcJobMatchUI || typeof W._gcJobMatchUI.stamp !== 'function') return '';
+  var iid = s((r.edit && r.edit.invId) || r.id), x = recFor(r) || {}, from = s(x.pid || r.pid), p = proj(picked); if (!p) return '';
+  if (!W._gcJobMatchUI.stamp(iid, picked, 'edit')) return '';
+  return from === picked ? 'the job is confirmed: ' + jobLabel(p).slice(0, 60) : 'moved to ' + jobLabel(p).slice(0, 60) + ' (logged)';
+}
+D.addEventListener('input', function(ev){
+  var t = ev.target; if (!t || !t.getAttribute || !t.hasAttribute('data-apx-ejq')) return;
+  if (EJ.key !== t.getAttribute('data-apx-ejq')) return;
+  EJ.q = t.value; var box = t.closest('.apx-ej'), l = box && box.querySelector('[data-apx-ejl]'), r = rowByKey(EJ.key);
+  if (l && r) l.innerHTML = ij2List(r, ij2State(r, recFor(r) || {}));
+}, true);
+D.addEventListener('click', function(ev){
+  var t = ev.target; if (!t || !t.closest) return; var b = t.closest('[data-apx-ejp]'); if (!b) return;
+  ev.preventDefault(); ev.stopPropagation();
+  var box = b.closest('.apx-ej'), r = rowByKey(EJ.key); if (!box || !r) return;
+  EJ.pid = b.getAttribute('data-apx-ejp');
+  var x = recFor(r) || {}, h = D.createElement('div'); h.innerHTML = ij2JobField(r, x);
+  var nb = h.firstChild; if (nb) { box.parentNode.replaceChild(nb, box); }
+}, true);
+
 /* ── wiring (one delegated listener) ──────────────────────────────────────── */
 D.addEventListener('click', function(ev){
   var t = ev.target; if (!t || !t.closest) return;
@@ -180878,7 +180948,7 @@ css.textContent = ''
   + '.apx-bulk{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 10px;font-size:13px;color:#334155}.apx-bulk .apx-b[disabled]{opacity:.5;cursor:default}'
   + '.apx-b.ed{color:#0f2440;border-color:#94a3b8;background:#f1f5f9}.apx-row.apx-flash{outline:3px solid #f59e0b;outline-offset:2px}'
   + '#apx-back{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(84px + env(safe-area-inset-bottom,0px));z-index:100300;background:#0f2440;color:#fff;border:none;border-radius:999px;padding:12px 20px;font:800 15px Inter,-apple-system,Arial,sans-serif;box-shadow:0 6px 20px rgba(0,0,0,.3);cursor:pointer}'
-  + '.apx-edit{margin-top:10px;padding:10px;border:1px solid #cbd5e1;border-radius:10px;background:#f8fafc}.apx-et{font-weight:800;margin:0 0 6px;color:#0f2440}'
+  + '.apx-ej{margin-top:4px}.apx-ejcur{font-size:14px;font-weight:700;color:#0f172a;padding:2px 0}.apx-ejs{font-size:12px;padding:5px 8px;border-radius:7px;margin:3px 0;line-height:1.35}.apx-ejs.ok{background:#ecfdf5;color:#166534}.apx-ejs.q{background:#fffbeb;color:#92400e}.apx-ejs.ch{background:#f0fdf4;color:#166534;font-weight:700}.apx-eji{width:100%;box-sizing:border-box;padding:8px;border:1px solid #cbd5e1;border-radius:8px;font-size:14px;min-height:38px;margin-top:4px}.apx-ej .apx-jpl{max-height:240px}.apx-jpo.on{border-color:#16a34a;background:#f0fdf4;font-weight:700}.apx-ejw{display:block;font-size:11.5px;color:#64748b;font-weight:400;margin-top:2px}.apx-edit{margin-top:10px;padding:10px;border:1px solid #cbd5e1;border-radius:10px;background:#f8fafc}.apx-et{font-weight:800;margin:0 0 6px;color:#0f2440}'
   + '.apx-ef{display:flex;flex-direction:column;gap:2px;font-size:12px;color:#475569;margin:0 0 6px}.apx-ef input{padding:8px;border:1px solid #cbd5e1;border-radius:8px;font-size:14px;min-height:36px;box-sizing:border-box;width:100%}'
   + '.apx-undo button{margin-left:10px;background:#fff;color:#0f2440;border:none;border-radius:6px;padding:4px 10px;font-weight:800;cursor:pointer}';
 (D.head || D.documentElement).appendChild(css);
@@ -307419,6 +307489,10 @@ function state(aOrId){
   if (r.state === 'conflict' && by && a.jmPick && s(a.jmPick.pid) === pid) r = Object.assign({}, r, { state: 'picked', label: '✓ job picked by ' + by, why: 'picked by ' + by + ' (' + r.why + ')' });
   var v = { id: id, pid: pid, state: r.state, label: r.label, why: r.why, found: JM.foundText(r.match), noJobAt: s(r.match && r.match.noJobAt), cands: arr(r.match && r.match.cands), best: r.match && r.match.certain ? s(r.match.pid) : '',
     block: r.state === 'conflict' || r.state === 'none' };
+  /* __GC_PATCH_INVJOB2__: a finder's guess with nothing behind it → "❓ Pick the job", the guess taken off; the guess taken off earlier → the same words */
+  if (r.unset && v.state === 'conflict') { v.unset = true; v.label = '❓ Pick the job'; v.auto = ij2Auto(iv, a) || ij2Stale(iv, a); if (v.auto) ij2UnsetSoon(id, v); }
+  var ij2w = iv && iv._jobGuessWas && typeof iv._jobGuessWas === 'object' ? iv._jobGuessWas : a && a.jobGuessWas && typeof a.jobGuessWas === 'object' ? a.jobGuessWas : null;
+  if (!pid && ij2w) { v.was = ij2w; v.label = '❓ Pick the job'; }
   C = { k: key, p: P, v: v };
   return v;
 }
@@ -307438,10 +307512,16 @@ function card(a){
   if (!v) return { badge: a && a.matched ? '<span style="color:#22c55e;font-size:11px;">✓ matched</span>' : '<span style="color:#f59e0b;font-size:11px;">⚠ check</span>', body: '', block: false };
   var badge, body = '';
   if (v.state === 'ok' || v.state === 'picked') badge = '<span class="gc-jm-badge" data-jm-state="' + v.state + '" style="color:#22c55e;font-size:11px;text-align:right;">' + esc(v.label) + '</span>';
+  else if (v.state === 'conflict' && v.unset) badge = '<span class="gc-jm-badge" data-jm-state="conflict" style="color:#f59e0b;font-size:11px;font-weight:700;">❓ Pick the job</span>';   /* patch INVJOB2 */
   else if (v.state === 'conflict') badge = '<span class="gc-jm-badge" data-jm-state="conflict" style="color:#fca5a5;font-size:11px;font-weight:700;">⚠ wrong job?</span>';
+  else if (v.state === 'none' && v.was) badge = '<span class="gc-jm-badge" data-jm-state="none" style="color:#f59e0b;font-size:11px;font-weight:700;">❓ Pick the job</span>';   /* patch INVJOB2 */
   else if (v.state === 'none') badge = '<span class="gc-jm-badge" data-jm-state="none" style="color:#f59e0b;font-size:11px;font-weight:700;">❓ Needs a job</span>';
   else badge = '<span class="gc-jm-badge" data-jm-state="unsure" style="color:#f59e0b;font-size:11px;">❓ not confirmed</span>';
-  if (v.state === 'conflict') body = '<div class="gc-jm-box" data-jm-box="conflict" style="background:#3a1a1a;border-left:3px solid #dc2626;color:#fecaca;font-size:12px;padding:8px 10px;border-radius:6px;margin-bottom:8px;">'
+  /* patch INVJOB2: "❓ Pick the job" — the job was a guess */
+  if (v.state === 'conflict' && v.unset || v.state === 'none' && v.was) body = '<div class="gc-jm-box" data-jm-box="pick" style="background:#2a2110;border-left:3px solid #f59e0b;color:#fde68a;font-size:12px;padding:8px 10px;border-radius:6px;margin-bottom:8px;">'
+    + '<div style="font-weight:800;">❓ Pick the job</div><div style="margin-top:2px;">' + esc(v.state === 'none' ? (v.noJobAt ? 'No job at ' + v.noJobAt + ' — pick a job or create one' : v.why) : v.why) + '</div>'
+    + (v.was ? '<div style="margin-top:2px;">The CRM had guessed ' + esc(s(v.was.line || v.was.name)) + ' — taken off (no guessing).</div>' : '') + picker(v) + '<div style="margin-top:4px;">Approve waits until the job is picked.</div></div>';
+  else if (v.state === 'conflict') body = '<div class="gc-jm-box" data-jm-box="conflict" style="background:#3a1a1a;border-left:3px solid #dc2626;color:#fecaca;font-size:12px;padding:8px 10px;border-radius:6px;margin-bottom:8px;">'
     + '<div style="font-weight:800;">⚠ Job doesn\'t match the invoice ' + (/PO/.test(v.label) ? 'PO' : 'address') + ' — pick the job</div><div style="margin-top:2px;">' + esc(v.why) + '</div>'
     + (v.noJobAt ? '<div style="margin-top:2px;">No job at ' + esc(v.noJobAt) + ' — pick a job or create one</div>' : '') + picker(v) + '<div style="margin-top:4px;color:#fca5a5;">Approve waits until the job is right.</div></div>';
   else if (v.state === 'none') body = '<div class="gc-jm-box" data-jm-box="none" style="background:#2a2110;border-left:3px solid #f59e0b;color:#fde68a;font-size:12px;padding:8px 10px;border-radius:6px;margin-bottom:8px;">'
@@ -307457,8 +307537,8 @@ function stamp(id, pid, how){
   id = s(id); pid = s(pid); if (!id || !pid) return false;
   var p = projects().filter(function(x){ return s(x.id) === pid; })[0]; if (!p) return false;
   var at = new Date().toISOString(), by = me(), mark = { pid: pid, by: by, at: at, how: how || 'approvals' };
-  try { var q = queue().map(function(a){ return s(a.invId) === id || s(a.id) === id ? Object.assign({}, a, { pid: pid, pmName: s(p.pm) || s(a.pmName), matched: true, certain: true, jmPick: mark, updatedAt: at }) : a; }); localStorage.setItem('gc_sub_approvals', JSON.stringify(q)); } catch (e) {}
-  try { if (W._setInvoices) W._setInvoices(function(list){ return (list || []).map(function(iv){ return iv && s(iv.id) === id ? Object.assign({}, iv, { pid: pid, po: s(p.autoPO || p.po) || iv.po, poFromJob: true, pidManual: true, _matchConfirmed: true, _jobCertain: true, _jmPick: mark, linkedBy: 'picked on ✅ Approvals by ' + by, updatedAt: at }) : iv; }); }); } catch (e) {}
+  try { var q = queue().map(function(a){ return s(a.invId) === id || s(a.id) === id ? Object.assign({}, a, { pid: pid, pmName: s(p.pm) || s(a.pmName), matched: true, certain: true, jmPick: mark, jobName: jobName(p), jobLog: ij2Logs(a.jobLog).concat([{ at: at, by: by, how: how || 'approvals', from: s(a.pid), to: pid, text: ij2Text(invOf(id) || a, p, by) }]), updatedAt: at }) : a; }); localStorage.setItem('gc_sub_approvals', JSON.stringify(q)); } catch (e) {}
+  try { if (W._setInvoices) W._setInvoices(function(list){ return (list || []).map(function(iv){ return iv && s(iv.id) === id ? Object.assign({}, iv, { pid: pid, po: s(p.autoPO || p.po) || iv.po, poFromJob: true, pidManual: true, _matchConfirmed: true, _jobCertain: true, _jmPick: mark, linkedBy: 'picked on ✅ Approvals by ' + by, updatedAt: at }, ij2Change(iv, p, by, at, how)) : iv; }); }); } catch (e) {}
   try { if (W._setExpenses) W._setExpenses(function(list){ return (list || []).map(function(e){ return e && s(e.subInvId) === id && s(e.pid) !== pid ? Object.assign({}, e, { pid: pid, po: s(p.autoPO || p.po) || e.po, _jobSetBy: 'approvals', updatedAt: at }) : e; }); }); } catch (e) {}
   try { if (W._gcSyncQueues) W._gcSyncQueues(); } catch (e) {}
   C = { k: '', v: null };
@@ -307508,7 +307588,64 @@ D.addEventListener('click', function(e){
   }
   try { if (W._gcAPX && typeof W._gcAPX.refresh === 'function') W._gcAPX.refresh(); } catch (er) {}
 }, true);
-W._gcJobMatchUI = { state: state, card: card, pick: pick, stamp: stamp, block: function(id){ try { var v = state(id); return !!(v && v.block); } catch (e) { return false; } }, guard: guard };
+/* patch INVJOB2 — the ✅ Approvals re-check, part 2 (owner 12/10: "its matching it wrong here be able to edit where and match it to correct job").
+   · a saved job the invoice does not support — the invoice names a street, the job has none on file (a city only) and its PO is not on it —
+     is "❓ Pick the job", not "Job not confirmed". When a FINDER put it there (autoLinked / auto-routed / auto-matched, never a person), the
+     guess is taken off (pid '' on the invoice, its approval row and its Sub Invoice expense; noAutoLink so no finder puts it back), with
+     the old job kept on the record (_jobGuessWas) and a line in its linkLog. Nothing is deleted.
+   · every pick (the card's picker, 📍 Job, ✏ Edit's Job field) writes "job changed from X to Y by <who>" in the invoice's linkLog and the
+     approval row's jobLog, keeps the QuickBooks class / Customer:Job it carried (qbFieldsWas) and sets them to the new job. */
+var IJ2 = { ug: {} };
+function ij2PoN(v){ return s(v).toUpperCase().replace(/[^A-Z0-9]/g, ''); }
+function ij2Logs(v){ return Array.isArray(v) ? v.filter(function(x){ return x && typeof x === 'object'; }) : []; }
+function ij2Job(pid){ pid = s(pid); return pid ? projects().filter(function(x){ return s(x.id) === pid; })[0] || null : null; }
+/* put on its job by a finder (not by a person) */
+function ij2Auto(iv, a){
+  if (!iv || !s(iv.pid)) return false;
+  if (iv.pidManual === true || iv._matchConfirmed || iv._jmPick || iv._linkReviewed || iv.autoLinkOk) return false;
+  if (a && (a.jmPick || s(a._officeMatchedBy))) return false;
+  if (/person|manual|picked|re-check|review|moved by|approvals|edit/i.test(s(iv.linkedBy) + ' ' + s(iv.autoLinkWhy))) return false;
+  return iv.autoLinked === true || iv._autoRouted === true || iv.autoMatched === true;
+}
+/* the invoice's guess was taken off, but its approval row (or expense) came back with it from an older copy */
+function ij2Stale(iv, a){ var gw = iv && iv._jobGuessWas; return !!(iv && !s(iv.pid) && gw && typeof gw === 'object' && a && s(a.pid) && s(a.pid) === s(gw.pid) && !a.jmPick); }
+/* take a finder's guess off: the invoice, its approval row, its Sub Invoice expense */
+function ij2Unset(id, v){
+  id = s(id); var iv = invOf(id), a = rowOf(id), stale = ij2Stale(iv, a); if (!iv || !(stale || ij2Auto(iv, a))) return false;
+  var old = stale ? s(a.pid) : s(iv.pid), p = ij2Job(old), at = new Date().toISOString(), jpo = s(p && (p.autoPO || p.po));
+  var was = stale ? iv._jobGuessWas : { pid: old, name: p ? jobName(p) : old, po: jpo, line: p ? jobLine(p) : old, why: s(v && v.why), at: at, by: 'the CRM (no guessing)' };
+  var log = { at: at, by: 'the CRM', how: 'unset', from: old, to: '', text: 'job taken off — ' + was.line + ' was a guess (' + was.why + '); pick the job' };
+  try { var q = queue().map(function(x){ return (s(x.invId) === id || s(x.id) === id) && s(x.pid) === old ? Object.assign({}, x, { pid: '', matched: false, certain: false, jobNameWas: s(x.jobName), jobName: '', jobGuessWas: was, jobLog: ij2Logs(x.jobLog).concat([log]), updatedAt: at }) : x; }); localStorage.setItem('gc_sub_approvals', JSON.stringify(q)); } catch (e) {}
+  if (!stale) try { if (W._setInvoices) W._setInvoices(function(list){ return (list || []).map(function(x){ return x && s(x.id) === id && s(x.pid) === old ? Object.assign({}, x, { pid: '', po: ij2PoN(x.po) && ij2PoN(x.po) === ij2PoN(jpo) ? '' : x.po, poWas: s(x.po), autoLinked: false, noAutoLink: true, _jobCertain: false, _jobGuess: '', _jobGuessName: '', _jobGuessWas: was, linkLog: ij2Logs(x.linkLog).concat([log]), updatedAt: at }) : x; }); }); } catch (e) {}
+  try { if (W._setExpenses) W._setExpenses(function(list){ return (list || []).map(function(e){ return e && s(e.subInvId) === id && s(e.pid) === old ? Object.assign({}, e, { pid: '', pidWas: old, _jobSetBy: 'job taken off — no guessing', updatedAt: at }) : e; }); }); } catch (e) {}
+  try { if (W._gcSyncQueues) W._gcSyncQueues(); } catch (e) {}
+  try { console.log('[GC] INVJOB2: ' + id + ' — ' + log.text); } catch (e) {}
+  return true;
+}
+function ij2UnsetSoon(id, v){
+  var k = id + '|' + s(v && v.pid); if (IJ2.ug[k]) return; IJ2.ug[k] = 1;
+  Promise.resolve().then(function(){ var did = false; try { did = ij2Unset(id, v); } catch (e) {} if (!did) return; C = { k: '', v: null }; try { if (W._gcAPX && typeof W._gcAPX.refresh === 'function') W._gcAPX.refresh(); } catch (e) {} });
+}
+/* "job changed from X to Y by <who>" (or "job confirmed: …" when it stays) */
+function ij2Text(iv, p, by){
+  var from = s(iv && iv.pid), fp = ij2Job(from), gw = iv && iv._jobGuessWas && typeof iv._jobGuessWas === 'object' ? iv._jobGuessWas : iv && iv.jobGuessWas && typeof iv.jobGuessWas === 'object' ? iv.jobGuessWas : null;
+  var fromT = from ? (fp ? jobLine(fp) : from) : gw ? 'no job (the guess ' + s(gw.line || gw.name) + ' was taken off)' : 'no job';
+  return from === s(p.id) ? 'job confirmed: ' + jobLine(p) + ' by ' + by : 'job changed from ' + fromT + ' to ' + jobLine(p) + ' by ' + by;
+}
+/* the fields a pick adds: the log line, the QuickBooks class / Customer:Job kept and set to the new job */
+function ij2Change(iv, p, by, at, how){
+  var from = s(iv.pid);
+  var o = { linkLog: ij2Logs(iv.linkLog).concat([{ at: at, by: by, how: how || 'approvals', from: from, to: s(p.id), text: ij2Text(iv, p, by) }]), noAutoLink: false };
+  if (/edit/i.test(s(how))) o.linkedBy = 'set in ✏ Edit sub invoice by ' + by;
+  if (from !== s(p.id)) {
+    var was = {}, nm = jobName(p);
+    ['qbClass', 'qbJob', 'qbProject'].forEach(function(k){ if (s(iv[k]) && s(iv[k]) !== nm) { was[k] = iv[k]; o[k] = nm; } });
+    if (/:/.test(s(iv.qbCust))) { var nc = s(iv.qbCust).split(':')[0].trim() + ':' + nm; if (nc !== s(iv.qbCust)) { was.qbCust = iv.qbCust; o.qbCust = nc; } }
+    if (Object.keys(was).length) o.qbFieldsWas = ij2Logs(iv.qbFieldsWas).concat([Object.assign({ at: at, by: by }, was)]);
+  }
+  return o;
+}
+W._gcJobMatchUI = { setJob: function(id, pid, how){ return stamp(id, pid, how || 'edit'); }, unsetGuess: ij2Unset, autoPlaced: ij2Auto, state: state, card: card, pick: pick, stamp: stamp, block: function(id){ try { var v = state(id); return !!(v && v.block); } catch (e) { return false; } }, guard: guard };
 try { console.log('[GC] 🧭 Sub invoices: job by PO / address / date, re-checked on ✅ Approvals (patch JOBMATCH)'); } catch (e) {}
 })(typeof window !== 'undefined' ? window : null, typeof document !== 'undefined' ? document : null);
 </script>

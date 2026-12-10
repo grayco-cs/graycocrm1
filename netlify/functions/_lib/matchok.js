@@ -153,11 +153,15 @@ function index(projects){
    ctx: { jobs | idx, rules (default: setRules), invs (client invoices, for an invoice number), extra:[{pid, why, score, how}], usual } */
 function decide(item, ctx){
   ctx = ctx || {}; item = item || {};
+  /* patch INVJOB2: a PO a finder / an import copied from a job (QuickBooks bills have no PO field) is not "on it" */
+  if ((item.po || item.poRef) && (item.poFromJob || item.autoLinked === true || item.importedHistory === true || /quickbooks/i.test(s(item.source)) || /^QB:/.test(s(item.qbKey)))) item = Object.assign({}, item, { po: '', poRef: '' });
   var X = ctx.idx || index(ctx.jobs || ctx.projects), text = textOf(item), T = tokens(text);
   /* 1. an exact job number / PO of ONE live job */
   var hits = [], seen = {};
   Object.keys(T).forEach(function(k){ arr(X.byNum[k]).forEach(function(J){ if (J.live && !seen[J.id]) { seen[J.id] = 1; hits.push({ J: J, n: k }); } }); });
   var own = poN(item.po || item.poRef); if (own && X.byNum[own]) arr(X.byNum[own]).forEach(function(J){ if (J.live && !seen[J.id]) { seen[J.id] = 1; hits.push({ J: J, n: own }); } });
+  /* patch INVJOB2: one job's number, but the street address on it is ANOTHER job's (not this one's) → a question, the address's job first */
+  if (hits.length === 1) { var ij2 = poVsAddr(text, hits[0], X); if (ij2) { var ij2c = candidates(item, Object.assign({}, ctx, { idx: X }), []); if (hits[0].J.live && !ij2c.some(function(c){ return c.pid === hits[0].J.id; })) ij2c.push({ pid: hits[0].J.id, name: hits[0].J.name, score: 55, why: 'job number ' + hits[0].n + ' is on it (but the street address is another job\'s)', how: 'po-addr' }); return { auto: false, pid: '', how: '', why: ij2, cands: ij2c.slice(0, 3) }; } }
   if (hits.length === 1) return { auto: true, pid: hits[0].J.id, how: 'po', why: 'job number / PO ' + hits[0].n + ' is on it', cands: [] };
   /* 2. an exact invoice number (money in: a payment naming its invoice; a QuickBooks invoice # already on one job) */
   var inv = invoiceFor(item, ctx.invs);
@@ -168,6 +172,13 @@ function decide(item, ctx){
   /* everything else: a question */
   var why = hits.length > 1 ? 'the numbers of ' + hits.length + ' jobs are on it' : inv && inv.why ? inv.why : 'no job number, PO, invoice number or remembered rule on it';
   return { auto: false, pid: '', how: '', why: why, cands: candidates(item, Object.assign({}, ctx, { idx: X }), hits) };
+}
+/* patch INVJOB2: the PO's job vs the street address on the item — '' when they agree (or no other job's street is on it) */
+function poVsAddr(text, hit, X){
+  var ks = keysIn(text), J = hit.J; if (!ks.length) return '';
+  if (J.street && ks.some(function(k){ return k.n === J.street.n && k.st === J.street.st; })) return '';
+  var O = null; ks.some(function(k){ return arr(X.byHouse[k.n]).some(function(o){ if (o !== J && o.live && o.street && o.street.st === k.st) { O = o; return true; } return false; }); });
+  return O ? 'job number / PO ' + hit.n + ' is ' + J.name + ', but the street address ' + addrTxt(O) + ' on it is ' + O.name + ' — pick the job' : '';
 }
 /* an invoice number written on it → the one client invoice with that number (a payment: not more than it still owes) */
 function invoiceFor(item, invs){
