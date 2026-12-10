@@ -463,6 +463,25 @@ function invBalance(r){
   const paid = typeof r.paid === 'number' ? r.paid : num(r.amountPaid || r.paidAmount || r.partialPaid || r.paidAmt);   /* patch PORTALQA: the CRM's payment ledger writes partialPaid */
   return money(Math.max(0, amt - paid));
 }
+/* patch PAYTERMS (owner 12/9): the job's payment schedule from its signed proposal (the same math as the CRM — _lib/payterms.js): each payment,
+   its state from the invoices the customer can see (never a draft), what is due next; approved change orders move the remaining payments.
+   A contract billed by pay applications (G702) or retainage: not shown (the contract wins). */
+function paySchedView(p, invoices, cos){
+  try {
+    const PT = require('./_lib/payterms.js'), dp = p && p.drawPlan;
+    if (!dp || !PT.familyOf(dp.key)) return null;
+    if (arr(p.payApps).some(function(a){ return a && !a.removed; }) || arr(p.sov).length || num(p.retainagePct) > 0 || num(p.retainage) > 0) return null;
+    const rows = Array.isArray(dp.rows) && dp.rows.length ? dp.rows : (dp.key === 'c1040' ? PT.defaults('com') : null); if (!rows) return null;
+    const base = num(p.contract) || num(p.contractAmt) || num(p.contractAmount) || num(dp.total); if (!(base > 0)) return null;
+    const coSum = arr(cos).reduce(function(t, c){ return t + num(c.amt != null ? c.amt : (c.amount != null ? c.amount : c.total)); }, 0);
+    const coBilled = arr(invoices).filter(function(r){ return s(r.drawType) === 'change_order'; }).reduce(function(t, r){ return t + invAmount(r); }, 0);
+    const ids = function(r){ return Array.isArray(r.drawIds) ? r.drawIds.map(s).filter(Boolean) : []; };   /* this file's arr() keeps objects only */
+    const vis = arr(invoices).filter(function(r){ return ids(r).length; }).map(function(r){ return { drawIds: ids(r), drawLines: arr(r.drawLines).map(function(l){ return { id: s(l && l.id), amt: num(l && l.amt) }; }), amt: invAmount(r), balance: invBalance(r), due: ymd(r.dueDate || r.due), number: invNumber(r) }; });
+    const v = PT.custView(rows, base, vis, money(base + coSum - coBilled)); if (!v) return null;
+    return { total: v.total, text: clip(v.text, 900), next: v.next ? { id: clip(v.next.id, 20), label: clip(v.next.label, 200), short: clip(v.next.short, 160), amount: money(v.next.amount), state: v.next.state, due: v.next.due, number: v.next.number } : null,
+      rows: v.rows.slice(0, 20).map(function(r){ return { id: clip(r.id, 20), label: clip(r.label, 200), short: clip(r.short, 160), amount: money(r.amount), state: r.state, due: r.due, number: r.number }; }) };
+  } catch (e) { return null; }
+}
 function invFinal(r){ return r.isFinal === true || r.final === true || /^final/i.test(s(r.drawType)) || /^final/i.test(s(r.draw)); }
 /* patch AUT3: the job's real stage (the CRM moves it: status, the progress slider, schedule milestones) and the
    schedule-template steps the customer may see (p.schedPlan.steps with portal: true) */
@@ -732,8 +751,10 @@ function sizeOnlyReview(d){
   return true;
 }
 function reviewHides(d){ return !!d && d.needsReview === true && !sizeOnlyReview(d); }
+function MPP(){ return require('./_lib/moneypaper.js'); }   /* patch DOCEDIT2: an edited copy of an estimate / invoice / change order / pay app PDF is never shown */
 function docShown(d, pid, shownEst){
   if (!d || pidOf(d) !== pid) return false;
+  if (MPP().blockedEdit(d)) return false;   /* patch DOCEDIT2 */
   if (reviewHides(d) || d.deleted === true) return false;   /* patch PORTALFIX: was any needsReview */
   if (secHides(d)) return false;   /* patch PORTALFIX3: never an index / README, never a paper left in 📂 Unsorted */
   if (estinDocHidden(d)) return false;   /* patch ESTIN */
@@ -985,6 +1006,9 @@ async function signReqsList(data){
   return arr(l);
 }
 async function docVerOf(data, docs){
+  /* patch DOCEDIT2: an estimate / invoice / change order / pay app is never taken off by a hand-edited copy of its PDF */
+  try { const bad = {}; const all = arr(data && data.projectDocs); all.forEach(function(d){ if (MPP().blockedEdit(d, all)) bad[s(d.id)] = 1; });
+    if (Object.keys(bad).length) docs = arr(docs).filter(function(d){ return !bad[s(d && d.id)]; }).map(function(d){ return d && bad[s(d.replacedBy)] ? Object.assign({}, d, { replacedBy: '', replacedAt: '' }) : d; }); } catch (e) {}
   try { return DV().resolve(docs, { reqs: await signReqsList(data) }); } catch (e) { return { byId: {}, chains: {}, of: function(){ return null; } }; }
 }
 async function verDocs(data, p){
@@ -1119,6 +1143,7 @@ async function buildView(data, p, opts){
     .sort(function(a, b){ return a.date < b.date ? -1 : 1; });
   const paid = money(payments.reduce(function(t, x){ return t + x.amount; }, 0));
   const due = money(invOut.reduce(function(t, x){ return t + x.balance; }, 0));
+  const paySched = paySchedView(p, invoices, cos);   /* patch PAYTERMS */
 
   const stage = stageOf(p, { invoices: invoices, openPunch: openPunch, proposals: ests.length + (pgOk ? 1 : 0), leadStage: lead && (lead.stage || lead.status) });
   const ccId = ccIdOf(p);
@@ -1133,7 +1158,7 @@ async function buildView(data, p, opts){
     pm: { name: clip(pmName, 60), phone: clip(pmUser.phone || pmUser.cell || pmUser.mobile || '', 40), email: clip(pmUser.email || '', 120) },
     money: { contract: contract, changeOrders: cos.map(function(c){ return { title: clip(c.desc || c.description || c.title || c.name || 'Change order', 120), amount: money(num(c.amt != null ? c.amt : (c.amount != null ? c.amount : c.total))), date: ymd(c.date || c.approvedDate || c.savedAt) }; }),
       invoices: invOut, payments: payments, paid: paid, due: due,
-      finalInvoice: invOut.filter(function(x){ return x.isFinal; }).slice(-1)[0] || null },
+      finalInvoice: invOut.filter(function(x){ return x.isFinal; }).slice(-1)[0] || null, schedule: paySched || undefined },   /* patch PAYTERMS: the payment schedule — what is due next */
     posts: posts.map(function(x){ return { id: clip(x.id, 40), at: s(x.at).slice(0, 25), by: firstName(x.by), text: clip(x.text, 2000),
       photos: arr(x.files).map(function(f){ return signed[f.ref] || ''; }).filter(Boolean).slice(0, 12),
       weekly: x.src === 'weekly_update' || /^pp_aq_appr_weekly_/.test(s(x.id)) ? true : undefined }; }),   /* patch PORTALDEF: 📰 the weekly update is its own row in 🌐 Portal defaults */
@@ -1450,6 +1475,7 @@ function insGroupOf(d){
 /* insurance job: the claim papers show by themselves (each can be turned off); internal ones never */
 function insDocShown(d, pid, shownEst){
   if (!d || pidOf(d) !== pid || reviewHides(d) || d.deleted === true) return false;   /* patch PORTALFIX */
+  if (MPP().blockedEdit(d)) return false;   /* patch DOCEDIT2 */
   if (secHides(d)) return false;   /* patch PORTALFIX3 */
   if (insInternal(d)) return false;
   if (estinDocHidden(d)) return false;   /* patch ESTIN */

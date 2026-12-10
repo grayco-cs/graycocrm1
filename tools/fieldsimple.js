@@ -532,7 +532,7 @@ function docsHtml(L){
         '<button type="button" class="t" data-fs-d="view">' + esc(it.t) + '<small>' + esc([it.sub, it.at ? s(it.at).slice(0, 10) : ''].filter(Boolean).join(' · ')) + (it.shown ? ' · <span class="vis">👁 Customer sees it</span>' : '') + '</small></button></div>' +
         '<div class="b">' + (it.url && !dl ? '<a href="' + esc(it.url) + '" target="_blank" rel="noopener">🔗 Open</a>' : '<button type="button" data-fs-d="dl"' + (dl ? '' : ' disabled') + '>⬇️ Download</button>') +
         '<button type="button" data-fs-d="print"' + (pr || it.k === 'paper' ? '' : ' disabled') + '>🖨 Print</button>' +
-        '<button type="button" data-fs-d="mail"' + (sd ? '' : ' disabled') + '>✉️ E-mail</button><button type="button" data-fs-d="text"' + (sd ? '' : ' disabled') + '>💬 Text</button></div></div>';
+        '<button type="button" data-fs-d="mail"' + (sd ? '' : ' disabled') + '>✉️ E-mail</button><button type="button" data-fs-d="text"' + (sd ? '' : ' disabled') + '>💬 Text</button>' + (W._gcDocEdit ? W._gcDocEdit.rowBtn(it, 'data-gcde-fs', 'grid-column:1/-1') : '') + '</div></div>';   /* DOCEDIT: ✏️ Edit (an estimate / invoice / change order / pay app: its own editor) */
     }).join('');
   });
   if (!L.length) h += '<div class="m">No papers on this job yet — ＋ Add documents puts the first one here.</div>';
@@ -652,6 +652,7 @@ function shareSheet(via, L, p){
     '<div class="st" data-fs-st role="status"></div>';
   var o = sheet((mail ? '✉️ E-mail' : '💬 Text') + ' — ' + s(p.name), h, '<button type="button" class="pri" data-fs-send disabled>' + (mail ? '✉️ Send e-mail' : '💬 Send text') + '</button>', 'gc-fs-sh2');
   o.setAttribute('data-fs-share', via);
+  try { if (W._gcDocEdit) W._gcDocEdit.decorateShare(o, L, p); } catch (e) { warn(e); }   /* DOCEDIT: ✏️ Edit before sending */
   var pick = function(){ var r = o.querySelector('input[name="gcfs-to"]:checked'); return r ? r.value : ''; };
   var paint = function(){ var v = pick(); o.querySelector('[data-fs-typed]').hidden = v !== 'typed'; o.querySelector('[data-fs-send]').disabled = !v; };
   o.addEventListener('change', paint); paint();

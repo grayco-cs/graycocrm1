@@ -1437,6 +1437,16 @@ function coSignCard(){
 }
 window._gcPortalPayRefresh = function(){ if (V && TAB === 'pay') draw(); };
 /* ── INVOICES & PAYMENTS ── */
+/* patch PAYTERMS (owner 12/9): the payment schedule from the signed proposal — what is due next, then each payment */
+var PS_PILL = { paid: 'ok', due: 'due', next: 'now', later: 'skip' };
+function payTermsCard(sc){
+  var nx = sc.next, es = LANG === 'es';
+  return h('section', { class: 'card', id: 'gcPaySched', 'data-ps-portal': '1' }, [h('h2', { text: es ? '💵 Calendario de pagos' : '💵 Payment schedule' }),
+    nx ? h('div', { class: 'how', 'data-ps-next': nx.id }, [h('b', { text: (nx.state === 'due' ? 'Due now: ' : 'Next payment: ') + usd(nx.amount) }),
+      h('span', { text: ' — ' + nx.short + (nx.state === 'due' ? (nx.number ? ' · invoice ' + nx.number : '') + (nx.due ? ' · due ' + dt(nx.due) : '') : ' · we send the invoice when it is reached') })])
+      : h('div', { class: 'muted', 'data-ps-next': '', text: 'Every payment on the schedule is made — thank you!' })]
+    .concat((sc.rows || []).map(function(r){ return h('div', { class: 'line', 'data-ps-row': r.id }, [h('span', { text: r.label }), h('span', { class: 'pill ' + (PS_PILL[r.state] || 'skip'), text: r.state === 'paid' ? 'Paid' : r.state === 'due' ? 'Invoiced' : r.state === 'next' ? 'Next' : 'Later' })]); })));
+}
 function pay(){
   if (V.insurance) return [payRetCard(), coSignCard()].filter(Boolean).concat(insPay());   /* patch INSP */   /* patch PORTALPAY: + the return message, change orders to sign */
   var m = V.money || {}, out = [payRetCard(), coSignCard()].filter(Boolean);
@@ -1450,6 +1460,7 @@ function pay(){
     h('div', { class: 'how' }, [h('b', { text: 'How to pay' }),
       h('span', null, ['Pay by ', h('b', { text: 'check' }), ' made out to ' + coName() + ', or ', h('b', { text: 'cash' }), ' — hand it to your Project Manager' + (V.pm && V.pm.name ? ' (' + V.pm.name + ')' : '') + ', or ', h('b', { text: 'direct deposit' }), ' (call ' + OFFICE + ' or e-mail billing@grayco-cs.com for our bank details). Every payment shows on your ', h('b', { text: 'final invoice' }), '.'])].concat(payCardH()))   /* patch PAYDD + PAYCARD */
   ]));
+  if (m.schedule && (m.schedule.rows || []).length) out.push(payTermsCard(m.schedule));   /* patch PAYTERMS */
   var fi = m.finalInvoice;
   out.push(h('section', { class: 'card' }, [h('div', { class: 'row' }, [h('h2', { text: 'Final invoice' }), fi ? h('span', { class: 'pill ' + (fi.balance > 0 ? 'due' : 'ok'), text: fi.balance > 0 ? 'Balance ' + usd(fi.balance) : 'Paid — thank you!' }) : null]),
     fi ? h('div', { class: 'muted', text: (fi.number ? 'Invoice ' + fi.number + ' · ' : '') + dt(fi.date) + ' · ' + usd(fi.amount) }) : null,
