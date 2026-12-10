@@ -13,7 +13,9 @@ Cause: the readers did not agree on where a staff number lives, and two edit for
     empty phone — and PHONESAVE stamps that change (phoneAt = now), so the empty number then beat the real one in every merge.
 What this changes in index.html (the server side is in netlify/functions/_lib/staffphone.js and its readers):
   • a new block (tools/staffphone_block.js) after PHONESAVE: window._gcStaffPhone = Cell for texts → phone → cell → mobile → …
-    (the same order as the server); the Employees list shows where a number came from when it is not the Phone field;
+    (the same order as the server); the Employees list shows where a number came from when it is not the Phone field; the
+    Cell-for-texts numbers are read ONCE per page open, only when an owner / the office opens Employees, a 👁 profile or ✏️ EDIT
+    (no timer);
   • the Employees list Phone column, the 👁 profile (header + Personal Info) and My Profile read it;
   • ✏️ EDIT / Edit My Info open with it and never save a blank (or unchanged old) number over one the box did not show.
 Each anchor must occur exactly once; a re-run prints "already patched".
@@ -48,12 +50,13 @@ html = rep(html, 'e.jsx("td",{style:{padding:"6px 10px"},children:ye.phone||"—
            'e.jsx("td",{style:{padding:"6px 10px"},children:(window._gcStaffPhoneCell?window._gcStaffPhoneCell(ye):ye.phone)||"—"})/* STAFFPHONE */',
            'employees phone column')
 
-# 3. the 👁 profile: header line + Personal Info
+# 3. the 👁 profile: header line + Personal Info (_gcStaffPhoneView: also the one-time Cell-for-texts read for owners / the office)
+SV = 'window._gcStaffPhoneView'
 html = rep(html, 'ye.phone?` · ${ye.phone}`:""',
-           '(' + SP + '?' + SP + '(ye):ye.phone)?` · ${(' + SP + '?' + SP + '(ye):ye.phone)}`:""/* STAFFPHONE */',
+           '(' + SV + '?' + SV + '(ye):ye.phone)?` · ${(' + SV + '?' + SV + '(ye):ye.phone)}`:""/* STAFFPHONE */',
            'profile header')
 html = rep(html, 'e.jsx(Te,{l:"Phone",v:ye.phone})',
-           'e.jsx(Te,{l:"Phone",v:(' + SP + '?' + SP + '(ye):ye.phone)})/* STAFFPHONE */',
+           'e.jsx(Te,{l:"Phone",v:(' + SV + '?' + SV + '(ye):ye.phone)})/* STAFFPHONE */',
            'profile personal info')
 
 # 4. ✏️ EDIT: open with the effective number; Save never blanks / rolls back a number the box did not show

@@ -129,10 +129,16 @@ const rowText = name => A.ev(n => { const tr = __row(n); return tr ? tr.innerTex
 ok(await openEmployees(), '⚙ Admin → 👤 Employees opens with the team list');
 ok(/\(901\) 555-0111 \(cell\)/.test(await rowText('Pam Cellonly')), 'a number kept in `cell` shows on the list, marked "(cell)"', await rowText('Pam Cellonly'));
 ok(/\(901\) 555-0177/.test(await rowText('Kim Keep')) && !/\(cell/.test(await rowText('Kim Keep')), 'a number in Phone shows as before, unmarked');
-await A.ev(() => { window._gcStaffPhoneRead(); }); await sleep(2500);
+await sleep(2500);   /* the list's first draw read the 🔔 cells once (no timer) */
 await A.ev(async () => { const b = __btn('Back to Employees'); if (b) b.click(); window._setView('dashboard'); await new Promise(z => setTimeout(z, 800)); });
 await openEmployees();
 ok(ALERTS >= 1 && /\(901\) 555-0144 \(cell for texts\)/.test(await rowText('Eli Textsonly')), 'a number only in the 🔔 Cell for texts (read for the Owner) shows, marked "(cell for texts)"', { ALERTS, row: await rowText('Eli Textsonly') });
+const N0 = await A.ev(() => window.__gcStaffPhoneTextsRead || 0);
+await A.ev(async () => { const b = __btn('Back to Employees'); if (b) b.click(); window._setView('dashboard'); await new Promise(z => setTimeout(z, 800)); });
+await openEmployees(); await sleep(1500);
+ok(ALERTS === 1 && N0 === 1 && (await A.ev(() => window.__gcStaffPhoneTextsRead || 0)) === 1, 'the Cell-for-texts read happens once per page open (opening Employees again reads nothing)', { ALERTS, N0 });
+const timerSrc = (T.split('<script id="gc-patch-staffphone">')[1] || '').split('</script>')[0];
+ok(!/setTimeout|setInterval|SETTIMEOUT|ST\.call/.test(timerSrc), 'the STAFFPHONE block has no timers');
 ok(/—/.test(await rowText('Nora Nophone')) && !/555/.test(await rowText('Nora Nophone')), 'nobody\'s number → "—"');
 
 const editRow = name => A.ev(async n => {

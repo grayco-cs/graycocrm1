@@ -13,12 +13,12 @@
        computer or the server stays), and an unchanged box sends nothing either (a newer number saved elsewhere is not put back to
        the old one). Clearing a number that was in the box still clears it.
    API: window._gcStaffPhone(u) → "(xxx) xxx-xxxx" | '' · _gcStaffPhoneSrc(u) → { phone, field } · _gcStaffPhoneCell(u) ·
-        _gcStaffPhoneOpen(u) · _gcStaffPhoneForm(rec, out) · _gcStaffPhoneTexts (the 🔔 cells read for owners / the office) */
+        _gcStaffPhoneView(u) · _gcStaffPhoneOpen(u) · _gcStaffPhoneForm(rec, out) · _gcStaffPhoneTexts (the 🔔 cells, read once per page
+   open for owners / the office — only when the Employees list, a 👁 profile or ✏️ EDIT is drawn; no timer) */
 (function(){
 'use strict';
 if (window.__GC_PATCH_STAFFPHONE__) return; window.__GC_PATCH_STAFFPHONE__ = true;
 var W = window;
-var ST = W.__GC_NATIVE_SETTIMEOUT__ || W.__GC_RAW_SETTIMEOUT__ || W.setTimeout;
 var FIELDS = ['phone', 'cell', 'mobile', 'cellPhone', 'smsPhone', 'notifyPhone', 'textPhone', 'workPhone', 'phoneNumber'];
 var LABEL = { texts: 'cell for texts', cell: 'cell', mobile: 'mobile', cellPhone: 'cell', smsPhone: 'cell for texts', notifyPhone: 'cell for texts',
   textPhone: 'cell for texts', workPhone: 'work phone', phoneNumber: 'phone', 'profile.phone': 'profile', 'profile.cell': 'profile', 'profile.mobile': 'profile', other: 'other record' };
@@ -51,7 +51,7 @@ W._gcStaffPhone = function(u){ var r = src(u); return r.phone ? tidy(r.phone) : 
 try { if (W._gcPhoneSave) W._gcPhoneSave.phone = W._gcStaffPhone; } catch (e) {}
 /* the Employees list cell: the number, and where it came from when that is not the Phone field */
 W._gcStaffPhoneCell = function(u){
-  var r = src(u); if (!r.phone) { want(); return ''; }
+  want(); var r = src(u); if (!r.phone) return '';
   return tidy(r.phone) + (r.field && r.field !== 'phone' ? ' (' + (LABEL[r.field] || r.field) + ')' : '');
 };
 /* the flyer / job-sheet lookup for a named person (patch FLY) */
@@ -67,7 +67,7 @@ W._gcStaffPhoneCell = function(u){
 /* ── the edit forms: never a blank (or old) number over one the box did not show ── */
 var OPENED = {};
 function keyOf(u){ return u ? (low(u.email) || ('id:' + s(u.id))) : ''; }
-W._gcStaffPhoneOpen = function(u){ var p = W._gcStaffPhone(u), k = keyOf(u); if (k) OPENED[k] = d10(p); return p; };
+W._gcStaffPhoneOpen = function(u){ want(); var p = W._gcStaffPhone(u), k = keyOf(u); if (k) OPENED[k] = d10(p); return p; };
 function latest(rec){
   if (!rec) return rec; var id = s(rec.id), em = low(rec.email);
   return users().filter(function(x){ return x && ((id && s(x.id) === id) || (!id && em && low(x.email) === em)); })[0] || rec;
@@ -89,23 +89,24 @@ W._gcStaffPhoneForm = function(rec, out){
   } catch (e) { return out; }
 };
 
-/* ── the 🔔 "📱 Cell for texts" numbers (owners / the office): read once in a while ── */
-var lastAt = 0, busy = false;
+/* the 👁 profile: the same number (and the one-time read below) */
+W._gcStaffPhoneView = function(u){ want(); return W._gcStaffPhone(u); };
+
+/* ── the 🔔 "📱 Cell for texts" numbers (owners / the office): read ONCE per page open, only when ⚙ Admin → Employees, a 👁 profile
+   or the ✏️ EDIT form is drawn; kept for this page session. No timer, nothing read in the background. ── */
+var done = false;
 function boss(){ try { return !!(W._gcPhoneSave && W._gcPhoneSave.boss && W._gcPhoneSave.boss()); } catch (e) { return false; } }
 function want(){
-  if (busy || Date.now() - lastAt < 10 * 60e3 || !boss() || typeof W.fetch !== 'function') return;
-  busy = true; lastAt = Date.now();
-  ST.call(W, function(){
-    try {
-      W.fetch('/.netlify/functions/texts?alerts=1', { credentials: 'same-origin' }).then(function(r){ return r.ok ? r.json() : null; }).then(function(j){
-        busy = false; var ppl = j && j.settings && j.settings.people; if (!ppl || typeof ppl !== 'object') return;
-        Object.keys(ppl).forEach(function(e){ var d = d10(ppl[e] && ppl[e].phone); if (/@/.test(e) && d.length === 10) TX[low(e)] = d; });
-        W.__gcStaffPhoneTextsRead = (W.__gcStaffPhoneTextsRead || 0) + 1;
-      }, function(){ busy = false; });
-    } catch (e) { busy = false; }
-  }, 0);
+  if (done || !boss() || typeof W.fetch !== 'function') return;
+  done = true;
+  try {
+    W.fetch('/.netlify/functions/texts?alerts=1', { credentials: 'same-origin' }).then(function(r){ return r.ok ? r.json() : null; }).then(function(j){
+      var ppl = j && j.settings && j.settings.people; if (!ppl || typeof ppl !== 'object') return;
+      Object.keys(ppl).forEach(function(e){ var d = d10(ppl[e] && ppl[e].phone); if (/@/.test(e) && d.length === 10) TX[low(e)] = d; });
+      W.__gcStaffPhoneTextsRead = (W.__gcStaffPhoneTextsRead || 0) + 1;
+    }, function(){});
+  } catch (e) {}
 }
-W._gcStaffPhoneRead = function(){ lastAt = 0; want(); };
 try { console.log('[GC] 📞 One effective staff phone: Cell for texts → phone → cell / mobile → … (patch STAFFPHONE)'); } catch (e) {}
 })();
 </script>
