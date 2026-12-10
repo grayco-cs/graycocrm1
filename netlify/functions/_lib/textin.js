@@ -66,6 +66,7 @@ function hm(iso){ const d = new Date(iso); try { return new Intl.DateTimeFormat(
 function core(){ return require('../portal.js')._core; }
 function L(){ return require('../bid-inbox.js')._lib; }
 function MC(){ return require('../missed-call.js')._test; }
+function PT(){ return require('./pmtext.js'); }   /* patch PMTEXT */
 
 /* ── dependencies (tests swap these) ── */
 const _D = {
@@ -96,6 +97,16 @@ const _D = {
   officeTodo: (id, label, note, extra) => core().officeTodo(id, label, note, extra),
   notifyTo: async emails => { try { return (await require('./route.js').routeNow('portal_message', { job: emails })).to; } catch (e) { return emails; } },
   receipt: async mail => require('./money-mail.js').fromEmail(mail, 'receipt', require('./money-box.js').moneyDeps((b, t, n) => L().storeFile(b, t, n), { via: '📱 text' })),
+  /* patch PMTEXT */
+  alertCells: async () => { const v = obj(await L().kvGet('gc_sms_alerts')), o = {}; Object.keys(obj(v.people)).forEach(e => { const d = phone10(obj(v.people[e]).phone); if (d.length === 10) o[low(e)] = d; }); return o; },
+  /* a paper's words: the PDF's own (pdftext), a scan by the existing AI reader when it is set up (doc-post textOf) */
+  readText: async (buf, ext, type) => { try { return await require('../doc-post.js')._t.textOf(buf, ext, type); } catch (e) { return { text: '' }; } },
+  loadRef: async ref => require('./invmail.js').loadRef(ref),
+  /* one job document = its own gc_kv row "doc:<id>" (how the CRM syncs every document: each computer pulls new rows); never over one */
+  docRow: async rec => { const r = await L().sb('gc_kv?on_conflict=key', { method: 'POST', headers: { Prefer: 'resolution=ignore-duplicates,return=minimal' }, body: JSON.stringify({ key: 'doc:' + rec.id, value: rec, updated_at: new Date(_D.now()).toISOString() }) }); return !!(r && r.ok); },
+  photoAdd: rec => core().photoRecAdd(rec),
+  money: async (mail, kind) => require('./money-mail.js').fromEmail(mail, kind, require('./money-box.js').moneyDeps((b, t, n) => L().storeFile(b, t, n), { via: '📱 text' })),
+  textNote: async row => { const w = await core().kvListUpdate('gc_text_notes', l => l.some(x => x && x.id === row.id) ? null : { list: l.concat([row]).slice(-1000), check: l2 => l2.some(x => x && x.id === row.id) }); return !!(w && w.ok); },
   handOff: async params => {
     const base = (env('URL') || env('DEPLOY_PRIME_URL')).replace(/\/$/, ''), key = env('TWILIO_AUTH_TOKEN');
     if (!base || !key || env('TEXTIN_INLINE') === '1') return false;
@@ -122,13 +133,27 @@ function isStaffUser(u){
   if (EXTERNAL.test([u.role, u.profile, u.type, u.kind].map(s).join(' ')) || u.isSub || u.isCustomer || u.marketing === true) return false;
   return true;
 }
-function staffOf(users, ph){
+/* patch PMTEXT: every number on the record (STAFFPHONE — phone, cell, mobile, cellPhone, smsPhone, notifyPhone, textPhone, workPhone,
+   phoneNumber, profile.*) and the person's 🔔 "📱 Cell for texts" (cells: { email: 10 digits }, gc_sms_alerts) */
+function phonesOf(u, cells){
+  const SP = require('./staffphone.js'), out = SP.FIELDS.map(f => phone10(u[f]));
+  const pr = u.profile && typeof u.profile === 'object' ? u.profile : null; if (pr) ['phone', 'cell', 'mobile'].forEach(f => out.push(phone10(pr[f])));
+  const c = cells && staffEmail(u.email) ? phone10(cells[low(u.email)]) : ''; if (c) out.push(c);
+  return out.filter(d => d.length === 10);
+}
+function staffOf(users, ph, cells){
   ph = phone10(ph); if (ph.length !== 10) return null;
-  const hits = arr(users).filter(u => [u.phone, u.cell, u.mobile, u.cellPhone].map(phone10).indexOf(ph) >= 0);
+  const hits = arr(users).filter(u => phonesOf(u, cells).indexOf(ph) >= 0);
   const staff = hits.filter(isStaffUser), emails = Array.from(new Set(staff.map(u => low(u.email))));
   if (emails.length !== 1 || hits.some(u => !isStaffUser(u) && low(u.email) !== emails[0])) return null;   /* shared / ambiguous phone: not this */
   const u = staff[0];
-  return { email: emails[0], name: s(u.name) || emails[0], role: s(u.role), id: s(u.id) };
+  return { email: emails[0], name: s(u.name) || emails[0], role: s(u.role), id: s(u.id), pm: PT().canFile(u) };   /* PMTEXT: may file each item by text (by role) */
+}
+/* the sender (the people list + the 🔔 alerts cells) */
+async function whoIs(ph){
+  let users = []; try { users = (await _D.people()).users; } catch (e) { return null; }
+  let cells = {}; try { cells = obj(await _D.alertCells()); } catch (e) { cells = {}; }
+  return staffOf(users, ph, cells);
 }
 
 /* ── where: exact evidence only ── */
@@ -212,16 +237,33 @@ async function inbound(p, opt){
   opt = opt || {};
   const ph = phone10(p && p.From); if (ph.length !== 10) return null;
   const n = Math.max(0, parseInt(p.NumMedia, 10) || 0), body = s(p.Body), sid = s(p.MessageSid || p.SmsSid);
-  let who = null; try { who = staffOf((await _D.people()).users, ph); } catch (e) { who = null; }
+  let who = null; try { who = await whoIs(ph); } catch (e) { who = null; }
   if (!who) return null;
   const at = new Date(_D.now()).toISOString();
   if (!n) {
     if (!body) return null;
     /* files they texted in the last 10 minutes still waiting → this text may name their place */
-    const waiting = (await listOf()).filter(x => x && x.status === 'unfiled' && low(x.by && x.by.email) === who.email && Date.parse(x.at || 0) >= _D.now() - WINDOW_MS && !arr(x.files).every(f => !f.ref));
+    /* (patch PMTEXT: items held for a PO wait 48 hours) */
+    const waiting = (await listOf()).filter(x => x && x.status === 'unfiled' && low(x.by && x.by.email) === who.email && Date.parse(x.at || 0) >= _D.now() - (x.held && !x.held.done ? HOLD_MS : WINDOW_MS) && !arr(x.files).every(f => !f.ref));
     await ctxAdd(who.email, { at, body: clip(body, 500), sid });
     if (!waiting.length) return null;
-    const ctx = await placesCtx(), d = decide(body, ctx), it = intent(body);
+    const ctx = await placesCtx();
+    /* patch PMTEXT: their answer with the PO ("Z3797", "PO 3797") → every waiting item is filed on that job, item by item; one answer */
+    if (who.pm) {
+      const pj = PT().poJobs(body, ctx.jobs);
+      let job = pj.length === 1 ? pj[0] : null;
+      if (!job && !pj.length) { const d0 = decide(body, ctx); if (d0 && !d0.unsure && d0.kind === 'job') { const p0 = ctx.jobs.find(x => s(x.id) === d0.id); if (p0) job = { p: p0, why: d0.why }; } }
+      if (job) {
+        const target = jobT(job.p, job.why), all = []; let noted = false;
+        for (let i = 0; i < waiting.length; i++) { const r = await pmFile(waiting[i], target, { by: who, how: 'their next text', extra: body, noNote: noted }); if (r && r.ok) { all.push.apply(all, r.items); if (r.note) noted = true; } }
+        if (all.length) {
+          const reply = PT().reply(target.po || target.title, all, { note: noted, title: target.title });
+          const sent = await answer(ph, reply, p.To, who, at);
+          return { handled: true, kind: 'po answer', staff: who.email, filed: waiting.length, target, items: all, reply, sent };
+        }
+      }
+    }
+    const d = decide(body, ctx), it = intent(body);
     const target = d && !d.unsure ? d : it === 'general' ? { kind: 'general', id: 'general', title: 'General', why: 'the word general' } : null;
     if (!target) return null;
     const done = [];
@@ -297,14 +339,48 @@ async function processMms(p, who){
     if (d) { target = d; how = t.how; break; }
   }
   if (!target && !unsure && recent.length && recent[0].target && recent[0].status === 'filed' && !said) { target = Object.assign({}, recent[0].target); how = 'with their files at ' + hm(recent[0].at); }
-  if (it === 'receipt' && files.length) target = { kind: 'receipt', id: 'receipt', title: '', why: 'the word receipt', job: target && target.kind === 'job' ? target : null };
+  /* patch PMTEXT: a PM / APM / super / estimator / the office / an admin (by role) — the PO anywhere ("PO 3797" too), else their only open
+     job; each item is read and goes to its own spot on the job. No job → "Which PO?" once and the items wait in 📥 Unsorted. */
+  let pmGo = false, pmHold = false;
+  if (who.pm && files.length && it !== 'general' && !(target && (target.kind === 'bid' || target.kind === 'lead'))) {
+    const pj = PT().poJobs(said, ctx.jobs);
+    if (pj.length === 1) { target = jobT(pj[0].p, pj[0].why); unsure = null; how = how || 'this text'; }
+    else if (pj.length > 1) { target = null; unsure = { unsure: true, why: pj.length + ' POs named', cands: pj.slice(0, 6).map(x => ({ kind: 'job', id: s(x.p.id), title: jobTitle(x.p), why: x.why })) }; }
+    if (!target && !unsure && it !== 'receipt') { const oj = PT().onlyJob(who, ctx.jobs); if (oj) { target = jobT(oj, 'their only open job'); how = 'their only open job'; } }
+    if (target && target.kind === 'job') pmGo = true;
+    else if (!target && !(it === 'receipt' && !unsure)) pmHold = true;
+    if (pmGo || pmHold) for (const f of files) {
+      let read = null;
+      if (/^application\/pdf$|word|excel|spreadsheet|msword|rtf|csv/.test(f.type) && !(PT().keywords(said).filter(k => k !== 'photo' && k !== 'note').length === 1)) {
+        try { read = await _D.readText(f.buf, EXT[f.type] || 'bin', f.type); } catch (e) { read = null; }
+      }
+      f.cls = PT().classify(f, said, read);
+    }
+  }
+  if (it === 'receipt' && files.length && !pmGo && !pmHold) target = { kind: 'receipt', id: 'receipt', title: '', why: 'the word receipt', job: target && target.kind === 'job' ? target : null };
   else if (!target && !unsure && it === 'general') target = { kind: 'general', id: 'general', title: 'General', why: 'the word general' };
   const rec = { id, at, by: { email: who.email, name: who.name }, text: clip(body, 1500), ctx: prev.slice(-4).map(x => ({ at: x.at, body: clip(x.body, 300) })),
-    files: files.map(f => ({ name: f.name, type: f.type, size: f.size, ref: f.ref, sha: f.sha })), skipped: skipped.slice(0, 10), status: 'unfiled', target: null, cands: unsure ? unsure.cands : [] };
+    files: files.map(f => Object.assign({ name: f.name, type: f.type, size: f.size, ref: f.ref, sha: f.sha }, f.cls ? { cls: f.cls } : {})), skipped: skipped.slice(0, 10), status: 'unfiled', target: null, cands: unsure ? unsure.cands : [] };
+  if (pmHold) rec.held = { at, why: unsure ? s(unsure.why) : 'no PO named' };   /* patch PMTEXT: waits in 📥 Unsorted for the PO */
   if (keep.length) rec.text = clip([body].concat(keep).filter(Boolean).join(' · '), 1500);
   const saved = await save(rec);
   if (!saved) return { handled: true, staff: who.email, error: 'could not save' };
   if (saved === 'dup') return { handled: true, staff: who.email, skipped: 'already handled' };
+  /* patch PMTEXT */
+  if (pmGo) {
+    const r = await pmFile(rec, target, { by: who, how, bufs: files, said });
+    let reply0 = r.ok ? r.reply : 'GrayCo: Got it — it\'s in 📱 Texted in (the job could not be opened just now). Text the PO again in a minute to file it.';
+    const lost0 = skipped.length; if (lost0) reply0 += ' ' + lost0 + ' file' + (lost0 === 1 ? '' : 's') + ' did not come through. ' + LIMIT_TEXT;
+    const sent0 = await answer(ph, reply0, p.To, who, at);
+    return { handled: true, staff: who.email, id, files: files.length, skipped: lost0, target: r.ok ? r.target : null, items: r.items, note: r.note, reply: reply0, sent: sent0 };
+  }
+  if (pmHold) {
+    const r = await pmHoldIt(rec, who, unsure);
+    let reply0 = r.ask ? PT().ASK_PO + (files.length === 1 ? 'it' : 'them') + ' (held in 📥 Unsorted).' : '';
+    const lost0 = skipped.length; if (reply0 && lost0) reply0 += ' ' + lost0 + ' file' + (lost0 === 1 ? '' : 's') + ' did not come through. ' + LIMIT_TEXT;
+    const sent0 = reply0 ? await answer(ph, reply0, p.To, who, at) : { ok: false, skipped: 'asked already' };
+    return { handled: true, staff: who.email, id, files: files.length, skipped: lost0, target: null, held: true, unsure: true, reply: reply0, sent: sent0 };
+  }
   let res = null;
   if (target && files.length) res = await fileTo(rec, target, { by: who, how, bufs: files, said });
   const placed = res && res.ok;
@@ -331,6 +407,115 @@ async function patch(id, f){
   return out;
 }
 
+/* ── patch PMTEXT: each item in its spot on the job (_lib/pmtext.js says what and where) ── */
+const HOLD_MS = 48 * 3600e3, ASK_AGAIN_MS = 30 * 60e3;
+function jobT(p, why){ const t = { kind: 'job', id: s(p.id), title: jobTitle(p), why: s(why) }; const po = jobPO(p); if (po) t.po = po; return t; }
+function ymdC(iso){ try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago' }).format(new Date(iso)); } catch (e) { return s(iso).slice(0, 10); } }
+function itemNoun(x){ return /^image\//.test(low(x.type)) ? 'photo' : low(x.type) === 'application/pdf' ? 'PDF' : /^video\//.test(low(x.type)) ? 'video' : 'file'; }
+async function msgUpsert(msg, check){
+  try { return await _D.listUpdate('gc_job_messages', l => { const m = l.find(x => x && x.id === msg.id);
+    if (m) { if (check && check(m)) return null; const was = s(m.pid); Object.assign(m, msg); if (was !== s(msg.pid)) { m.movedFrom = was || '📥 Unsorted'; m.movedAt = new Date(_D.now()).toISOString(); } return { list: l, check: l2 => l2.some(x => x && x.id === msg.id && s(x.pid) === s(msg.pid)) }; }
+    return { list: l.concat([msg]), check: l2 => l2.some(x => x && x.id === msg.id) }; }); } catch (e) { return null; }
+}
+async function todoDone(ids, by){
+  const at = new Date(_D.now()).toISOString();
+  try { await _D.listUpdate('gc_office_tasks', l => { let n = 0; l.forEach(tk => { if (tk && ids.indexOf(tk.id) >= 0 && !tk.done) { tk.done = true; tk.doneAt = at; tk.doneBy = by; tk.updatedAt = at; n++; } }); return n ? { list: l, check: () => true } : null; }); } catch (e) {}
+}
+async function todoAdd(item){
+  try { await _D.listUpdate('gc_office_tasks', l => l.some(x => x && x.id === item.id) ? null : { list: l.concat([item]), check: l2 => l2.some(x => x && x.id === item.id) }); } catch (e) {}
+}
+/* file one texted-in record on a job, item by item → { ok, target, items, note, reply, files } */
+async function pmFile(rec, t, o){
+  o = o || {};
+  const data = (await placesCtx()).data, p = arr(data.projects).find(x => s(x.id) === s(t.id));
+  if (!p) return { ok: false, error: 'No such job.' };
+  const by = rec.by || {}, name = s(by.name) || s(by.email) || 'staff', email = low(by.email), po = jobPO(p), at = new Date(_D.now()).toISOString(), day = md(rec.at);
+  const target = { kind: 'job', id: s(p.id), title: jobTitle(p), why: s(t.why) }; if (po) target.po = po;
+  const said = [s(o.said || rec.text), s(o.extra)].filter(Boolean).join('\n');
+  const extraKw = o.extra ? PT().keywords(o.extra).filter(k => k !== 'note') : [];
+  const files = arr(rec.files).filter(f => f.ref), bufs = arr(o.bufs), items = [], count = {};
+  const bufOf = async f => { const b = bufs.find(x => x.ref === f.ref); if (b && b.buf) return b.buf; try { return await _D.loadRef(f.ref); } catch (e) { return null; } };
+  for (let i = 0; i < files.length; i++) {
+    const f = files[i];
+    let c = f.cls || PT().classify(f, said, null);
+    if (extraKw.length) { const c2 = PT().classify(f, o.extra, null); if (c2.by === 'words') c = c2; }   /* the answer's own paper word wins ("Z3797 contract") */
+    const sl = PT().slotOf(c), k = c.kind; count[k] = (count[k] || 0) + 1;
+    const ext = low(s(f.name).split('.').pop()) || 'bin';
+    const it = { name: f.name, type: f.type, ref: f.ref, size: f.size || 0, kind: k, label: sl.label, where: sl.where, why: s(c.why), check: !!sl.check, ok: false };
+    if (sl.photo) {
+      const id = 'ph_text_' + hash(rec.id + '|' + f.ref + '|' + target.id);
+      const ph = { id, jobId: target.id, ref: f.ref, thumbRef: f.ref, tag: 'During', note: clip(said, 300), by: name, byKey: 'staff:' + email, source: 'text', label: 'Texted in', labels: ['Texted in', name, ymdC(rec.at)],
+        at: rec.at, addedAt: at, updatedAt: at, lat: null, lng: null, shared: false, shareSet: false, hideSubs: true, annotatedRef: '', pairId: '', hash: s(f.sha), srcHash: s(f.sha), size: f.size || 0, fileName: f.name, textin: rec.id };
+      try { it.ok = !!(await _D.photoAdd(ph)); } catch (e) { it.ok = false; }
+      if (it.ok) it.photoId = id;
+    } else if (sl.money) {
+      /* a bill / a receipt → the same intake as e-mailing invoices@ / receipts@ (read, placed by the PO, waits for approval — never paid here) */
+      const buf = await bufOf(f);
+      const mail = { id: rec.id + '_' + i, messageId: '<' + rec.id + '_' + i + '@text.grayco>', from: { email, name }, subject: clip((po ? 'PO ' + po + ' — ' : '') + sl.label + ' texted in by ' + name, 200),
+        text: [said, po ? 'PO ' + po : '', s(p.address || p.jobAddress)].filter(Boolean).join('\n'), date: rec.at, files: buf ? [{ name: f.name, type: f.type, size: f.size, buf }] : [], skipped: [] };
+      let r = null; if (buf) { try { r = await _D.money(mail, sl.money); } catch (e) { r = null; } }
+      if (r && r.ok !== false && !r.ignored) { it.ok = true; it.moneyId = s(r.id); if (r.route) it.route = s(r.route); }
+    } else {
+      /* a paper → the job's Documents in its category, 🔒 not shared (portalShare false) — its own synced row "doc:<id>" */
+      const id = 'DOCtx' + hash(rec.id + '|' + f.ref + '|' + target.id);
+      const nm = (sl.check ? '❓ Check type — ' : '') + (po ? po + ' ' : '') + (sl.check ? 'texted file' : sl.label.toLowerCase()) + (c.signed ? ' (signed)' : '') + ' ' + day.replace('/', '-') + (count[k] > 1 ? ' (' + count[k] + ')' : '') + '.' + ext;
+      const doc = { id, pid: target.id, cat: sl.cat || 'Other', name: nm, size: f.size || 0, type: f.type || 'application/octet-stream', ref: f.ref, uploaded: ymdC(at), uploadedAt: at, by: name, byEmail: email,
+        confirmed: false, portalShare: false, source: 'text', textinId: rec.id, note: clip(said, 200), textKind: k, updatedAt: at, savedAt: at };
+      if (c.signed) doc.signed = true;   /* a signed contract / CO / customer PO (the text or the paper says so): the 💲 contract reader may use it — a typed contract always wins */
+      if (sl.check) { doc.checkType = true; doc.tags = ['Check type']; doc.checkWhy = s(c.why); }
+      try { it.ok = !!(await _D.docRow(doc)); } catch (e) { it.ok = false; }
+      if (it.ok) it.docId = id;
+    }
+    items.push(it);
+  }
+  /* the words → the job's notes (the same store as a "PO note" text, JOBNOTE: the CRM adds it to the job's notes, dated and signed) */
+  let note = '';
+  const nt = PT().noteText(o.extra != null && o.noteFrom === 'extra' ? o.extra : said, po);
+  if (nt && !o.noNote) { const row = { id: 'TN_' + (po || target.id) + '_' + hash(rec.id + '|note'), pid: target.id, po: po || '', text: nt, by: name, byEmail: email, at, via: '📱 text', textin: rec.id };
+    try { if (await _D.textNote(row)) note = nt; } catch (e) {} }
+  /* ❓ Check type: ONE quiet To-Do for the sender (nobody else) */
+  const checks = items.filter(x => x.check && x.ok);
+  if (checks.length) await todoAdd({ id: 'pmtext_check_' + rec.id, label: '❓ Check type — ' + checks.length + ' item' + (checks.length === 1 ? '' : 's') + ' you texted for ' + (po ? 'PO ' + po : target.title),
+    note: 'The CRM could not tell what ' + (checks.length === 1 ? 'this paper is' : 'these papers are') + ' (' + checks.map(x => x.why).filter(Boolean).join('; ') + '). It is in the job\'s Documents as "❓ Check type" — open it and set its category. Nothing else was done with it.',
+    pid: target.id, assignees: [email], assignee: name, forUser: email, personal: true, shared: false, office: false, prio: 'low', quiet: true, kind: 'pmtext_check', textinId: rec.id, due: ymdC(at), addedBy: '📱 Texted in', addedAt: at, createdAt: at, updatedAt: at, done: false });
+  /* Job Messages: ONE message per text, with where each item went (the one held in 📥 Unsorted moves to the job) */
+  const tell = await tellFor(data, p, rec);
+  const lines = items.map(x => '• ' + itemNoun(x) + ' → ' + (x.ok ? x.where : x.label + ' — not filed (📱 Texted in)'));
+  if (note) lines.push('• note → Job notes');
+  const msg = { id: 'PT_' + rec.id, pid: target.id, authorId: email, authorName: '📱 ' + name + ' (texted in)', authorEmail: email,
+    text: '📱 Texted in ' + day + ' by ' + name + (rec.text ? ': "' + clip(rec.text, 300) + '"' : '') + (o.extra ? ' · then "' + clip(o.extra, 120) + '"' : '') + '\n' + lines.join('\n'),
+    tags: tell.map(x => x.id), mentions: tell.map(x => ({ id: x.id, e: x.e, n: x.n })), notify: tell, at: rec.at, source: 'pmtext', textin: rec.id, po,
+    filed: items.map(x => ({ n: itemNoun(x), name: x.name, type: x.type, ref: x.ref, kind: x.kind, label: x.label, where: x.where, ok: x.ok, check: x.check || undefined, docId: x.docId, photoId: x.photoId, moneyId: x.moneyId })), note: note || undefined, held: false };
+  await msgUpsert(msg, m => s(m.pid) === target.id && Array.isArray(m.filed) && m.filed.length && !m.held);
+  try { await _D.comms(target.id, { id: 'textin_' + rec.id, kind: 'note', dir: 'in', at: rec.at, from: email, fromName: name, subject: '📱 Texted in', text: msg.text, files: items.map(x => ({ name: x.name, ref: x.ref, type: x.type, size: x.size })) }); } catch (e) {}
+  const allOk = items.every(x => x.ok);
+  target.told = tell.map(x => x.e);
+  await patch(rec.id, x => { x.status = allOk ? 'filed' : 'unfiled'; x.target = target; x.items = items; x.note = note || undefined; x.filedAt = at; x.filedBy = o.byCrm ? s(o.byCrm) : 'text (' + (o.how || 'PO') + ')'; if (x.held) x.held.done = at; });
+  await todoDone(['textin_' + rec.id, 'pmtext_hold_' + rec.id], o.byCrm ? s(o.byCrm) : 'filed by text');
+  return { ok: true, target, items, note, files: items.filter(x => x.ok).length, reply: PT().reply(po || target.title, items, { note: !!note, title: target.title }) };
+}
+/* no job: keep it in 📥 Unsorted (Job Messages with no job), labeled; ask "Which PO?" once (→ { ask }) */
+async function pmHoldIt(rec, who, unsure){
+  const at = new Date(_D.now()).toISOString(), name = s(who.name) || who.email, files = arr(rec.files).filter(f => f.ref);
+  const asked = (await listOf()).some(x => x && x.id !== rec.id && x.held && s(x.held.asked) && !x.held.done && x.status === 'unfiled' && low(x.by && x.by.email) === who.email && Date.parse(x.held.asked) >= _D.now() - ASK_AGAIN_MS);
+  await patch(rec.id, x => { x.held = Object.assign({}, x.held || {}, { asked: asked ? '' : at }); });
+  const lines = files.map(f => '• ' + itemNoun(f) + (f.cls ? ' (reads as ' + PT().slotOf(f.cls).label + ')' : ''));
+  await msgUpsert({ id: 'PT_' + rec.id, pid: '', authorId: who.email, authorName: '📱 ' + name + ' (texted in)', authorEmail: who.email,
+    text: '📥 Waiting for the PO — ' + name + ' texted ' + PT().noun(files) + (rec.text ? ': "' + clip(rec.text, 300) + '"' : '') + (unsure && arr(unsure.cands).length ? ' (names ' + unsure.cands.map(c => c.title).join(' / ') + ')' : '') + '. Held until they text the PO — or attach it in 📱 Texted in.\n' + lines.join('\n'),
+    tags: [], at: rec.at, source: 'pmtext', textin: rec.id, held: true, filed: [] });
+  await todoAdd({ id: 'pmtext_hold_' + rec.id, label: '📥 ' + PT().noun(files) + ' you texted are waiting for a PO', note: 'Text the job\'s PO to the GrayCo number (just the PO) and they are filed — or CRM → 📱 Texted in (' + site() + '/?textin=1) → Attach to job.',
+    assignees: [who.email], assignee: name, forUser: who.email, personal: true, shared: false, office: false, prio: 'low', quiet: true, kind: 'textin', textinId: rec.id, due: ymdC(at), addedBy: '📱 Texted in', addedAt: at, createdAt: at, updatedAt: at, done: false });
+  return { ask: !asked };
+}
+/* who on the job hears (🔔 For you): its PM / estimator through the owner's routing (route.js 'portal_message'); never the sender */
+async function tellFor(data, p, rec){
+  const users = arr(data.users), emails = [];
+  try { const pm = core().pmOf(data, p); if (pm && pm.email) emails.push(low(pm.email)); } catch (e) { const u = users.find(x => low(x.name) === low(p.pm || p.projectManager)); if (u) emails.push(low(u.email)); }
+  [p.estimator, p.estimatorName].forEach(n0 => { const u = users.find(x => s(n0) && (low(x.name) === low(n0) || low(x.email) === low(n0))); if (u) emails.push(low(u.email)); });
+  if (s(p.pmEmail)) emails.push(low(p.pmEmail)); if (s(p.estimatorEmail)) emails.push(low(p.estimatorEmail));
+  let to = []; try { const r0 = await _D.notifyTo(Array.from(new Set(emails))); to = (Array.isArray(r0) ? r0 : []).map(low); } catch (e) { to = emails; }
+  return Array.from(new Set(to)).filter(e => e && e !== low(rec.by && rec.by.email)).map(e => { const u = users.find(x => low(x.email) === e); return u ? { id: s(u.id) || e, e, n: s(u.name) || e, why: 'mention' } : null; }).filter(Boolean);
+}
 /* ── put a texted-in item on its place (also the CRM's "Attach to…") → { ok, target, files } ── */
 async function fileTo(rec, t, o){
   o = o || {};
@@ -339,6 +524,8 @@ async function fileTo(rec, t, o){
   const line = '📱 texted in ' + day + ' by ' + s(rec.by && rec.by.name || name) + ': ' + files.length + ' file' + (files.length === 1 ? '' : 's') + (rec.text ? ' — "' + clip(rec.text, 200) + '"' : '');
   const target = { kind: t.kind, id: s(t.id), title: s(t.title), why: s(t.why) };
   let ctxData = null; const dataNow = async () => ctxData || (ctxData = (await placesCtx()).data);
+  /* patch PMTEXT: a PM's items (read when they came in) go item by item, also when the office attaches them in 📱 Texted in */
+  if (t.kind === 'job' && files.some(f => f.cls)) { const r = await pmFile(rec, t, o); return r.ok ? { ok: true, target: r.target, files: r.files, items: r.items } : r; }
   if (t.kind === 'job') {
     const data = await dataNow(), p = arr(data.projects).find(x => s(x.id) === target.id);
     if (!p) return { ok: false, error: 'No such job.' };
@@ -346,12 +533,7 @@ async function fileTo(rec, t, o){
     /* the job's 💬 timeline (staff only) with the files */
     try { await _D.comms(target.id, { id: 'textin_' + rec.id, kind: 'note', dir: 'in', at: rec.at, from: s(rec.by && rec.by.email), fromName: s(rec.by && rec.by.name), subject: '📱 Texted in', text: line, files: files.map(f => ({ name: f.name, ref: f.ref, type: f.type, size: f.size })) }); } catch (e) {}
     /* Job Messages + the usual in-CRM notice to the job's PM / estimator (route.js; the sender never) */
-    const users = arr(data.users), emails = [];
-    try { const pm = core().pmOf(data, p); if (pm && pm.email) emails.push(low(pm.email)); } catch (e) { const u = users.find(x => low(x.name) === low(p.pm || p.projectManager)); if (u) emails.push(low(u.email)); }
-    [p.estimator, p.estimatorName].forEach(n0 => { const u = users.find(x => s(n0) && (low(x.name) === low(n0) || low(x.email) === low(n0))); if (u) emails.push(low(u.email)); });
-    if (s(p.pmEmail)) emails.push(low(p.pmEmail)); if (s(p.estimatorEmail)) emails.push(low(p.estimatorEmail));
-    let to = []; try { const r0 = await _D.notifyTo(Array.from(new Set(emails))); to = (Array.isArray(r0) ? r0 : []).map(low); } catch (e) { to = emails; }
-    const tell = Array.from(new Set(to)).filter(e => e && e !== low(rec.by && rec.by.email)).map(e => { const u = users.find(x => low(x.email) === e); return u ? { id: s(u.id) || e, e, n: s(u.name) || e, why: 'mention' } : null; }).filter(Boolean);
+    const tell = await tellFor(data, p, rec);
     const msg = { id: 'TI_' + hash(rec.id + '|' + target.id), pid: target.id, authorId: s(rec.by && rec.by.email), authorName: '📱 ' + s(rec.by && rec.by.name || name) + ' (texted in)', authorEmail: s(rec.by && rec.by.email),
       text: line + ' · ' + names.slice(0, 300) + ' — CRM → 📱 Texted in', tags: tell.map(x => x.id), mentions: tell.map(x => ({ id: x.id, e: x.e, n: x.n })), notify: tell, at: new Date(_D.now()).toISOString(), source: 'textin', textin: rec.id };
     try { const has = l => l.some(x => x && x.id === msg.id); await _D.listUpdate('gc_job_messages', l => has(l) ? null : { list: l.concat([msg]), check: has }); } catch (e) {}
@@ -416,4 +598,4 @@ async function act(who, b){
   return { ok: true, item: (await listOf()).find(y => y && y.id === x.id) || null, target: r.target };
 }
 
-module.exports = { KEY, CTX, WINDOW_MS, MAX_FILES, MAX_TOTAL, LIMIT_TEXT, inbound, processMms, fileTo, decide, hitsIn, intent, staffOf, isStaffUser, streetKey, nameFor, placeLabel, list, choices, act, handoffOk, sigOf, leadCode, _D };
+module.exports = { whoIs, pmFile, HOLD_MS, KEY, CTX, WINDOW_MS, MAX_FILES, MAX_TOTAL, LIMIT_TEXT, inbound, processMms, fileTo, decide, hitsIn, intent, staffOf, isStaffUser, streetKey, nameFor, placeLabel, list, choices, act, handoffOk, sigOf, leadCode, _D };

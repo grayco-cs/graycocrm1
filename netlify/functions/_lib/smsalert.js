@@ -199,6 +199,7 @@ const _D = {
     const w = await core().kvListUpdate('gc_office_tasks', l => { n = 0; l.forEach(x => { if (x && want[s(x.id)] && !x.done) { x.done = true; x.doneAt = x.updatedAt = at; x.resolution = clip(why, 120); n++; } }); return n ? { list: l, check: l2 => l2.every(y => !(y && want[s(y.id)] && !y.done)) } : null; });
     return { ok: !!(w && w.ok), closed: n }; },
   jobs: () => core().kvRead(['projects', 'gc_deleted_projects']),   /* JOBNOTE */
+  jobMsg: async m => { const w = await core().kvListUpdate('gc_job_messages', l => l.some(x => x && x.id === m.id) ? null : { list: l.concat([m]), check: l2 => l2.some(x => x && x.id === m.id) }); return !!(w && w.ok); },   /* PMTEXT */
   /* LEADWATCH: the customer's portal link for the PM (made if the job has none; nothing goes to the customer; the job's access rules decide) */
   portalLink: async pid => { const C = core(); let data = {}; try { data = await C.kvRead(['projects']); } catch (e) {} const job = arr(data.projects).find(p => p && s(p.id) === s(pid)); if (!job) return '';
     try { if (C.jaAllows && !C.jaAllows(data, job, 'portalLink')) return ''; } catch (e) {} const row = await C.activeFor(s(pid)); const tok = row ? row.token : await C.createFor(s(pid), 'LEADWATCH: PM lead text'); return tok ? C.linkFor(null, tok) : ''; },
@@ -735,7 +736,7 @@ async function staffInbound0(ph, body, sid){
   if (!byPhone[ph]) {   /*LSASEND: a PM who was sent an LSA lead answers from his cell even when he is not on the alerts list */
     let held0 = []; await _D.kvCas(SKEY, v => { held0 = arr(loadState(v).lsa[ph]).filter(x => x && x.staffEmail); return undefined; }).catch(() => {});
     if (!held0.length) {   /* JOBNOTE: any active staff cell may text "S251 note…" */
-      const sx = (/^\s*#?\s*[A-Za-z]\d{3,5}\b/.test(s(body)) || /^\s*rated\b/i.test(s(body)) ||   /* LSAMM: any staff cell may text RATED <code> */ require('./apptparse.js').KIND.test(s(body)) || require('./esttext.js').looks(s(body))) ? list.find(x => phone10(x.phone) === ph) : null;   /* + APPTTEXT: any staff cell · + ESTFLOW: an estimate by text */
+      const sx = (/^\s*(?:p\.?\s?o\.?\s*#?\s*:?\s*)?#?\s*[A-Za-z]-?\d{3,5}\b/i.test(s(body)) ||   /* PMTEXT: "PO Z3797 …" too */ /^\s*rated\b/i.test(s(body)) ||   /* LSAMM: any staff cell may text RATED <code> */ require('./apptparse.js').KIND.test(s(body)) || require('./esttext.js').looks(s(body))) ? list.find(x => phone10(x.phone) === ph) : null;   /* + APPTTEXT: any staff cell · + ESTFLOW: an estimate by text */
       let sx2 = sx; if (!sx2) { try { if (await PTX().claims(ph, body)) sx2 = list.find(x => phone10(x.phone) === ph) || null; } catch (e) { sx2 = null; } }   /* PORTALTEXT: a staff cell answering a portal code */
       if (!sx2) return null;
       byPhone[ph] = { email: sx2.email, name: sx2.name || '' };
@@ -1392,8 +1393,8 @@ async function jobNote(ph, body, who){
     const po0 = s(f.job.autoPO || f.job.po || f.job.poNumber) || s(f.job.id);
     body = po0 + ' ' + nmx[2];
   }
-  const m = /^\s*#?\s*([A-Za-z]\d{3,5})\b[\s:,.;-]*([\s\S]+)$/.exec(s(body)); if (!m || s(m[2]).length < 2) return null;
-  const po = m[1].toUpperCase(), note = s(m[2]).slice(0, 1000);
+  const m = /^\s*(?:p\.?\s?o\.?\s*#?\s*:?\s*)?#?\s*([A-Za-z]-?\d{3,5})\b[\s:,.;-]*([\s\S]+)$/i.exec(s(body)); if (!m || s(m[2]).length < 2) return null;   /* PMTEXT: "PO Z3797 …", "z-3797 …" too */
+  const po = m[1].toUpperCase().replace('-', ''), note = s(m[2]).slice(0, 1000);
   let data = {}; try { data = await _D.jobs(); } catch (e) { return null; }
   const del = arr(data.gc_deleted_projects).map(x => s(x && (x.id || x))).concat(Array.isArray(data.gc_deleted_projects) ? data.gc_deleted_projects.map(String) : []);
   const jobs = (Array.isArray(data.projects) ? data.projects : []).filter(j => j && j.id && !j.deleted && del.indexOf(s(j.id)) < 0 && [j.autoPO, j.po, j.poNumber].some(x => s(x).toUpperCase() === po));
@@ -1403,6 +1404,8 @@ async function jobNote(ph, body, who){
   if (lsaAdmins().indexOf(email) < 0 && !mine) { try { await sendL(ph, 'GrayCo: ' + po + ' is not one of your jobs — note not added.', fromNum()); } catch (e) {} return { handled: true, staff: email, jobNote: 'not yours', po }; }
   const at = new Date(now()).toISOString(), row = { id: 'TN_' + po + '_' + at.replace(/\D/g, '').slice(0, 14), pid: s(j.id), po, text: note, by: s(who.name) || email, byEmail: email, at };
   let ok = false; try { ok = await _D.textNote(row); } catch (e) {}
+  /* PMTEXT: the text itself is kept in the job's Job Messages too (staff only) */
+  if (ok) { try { await _D.jobMsg({ id: row.id, pid: row.pid, authorId: email, authorName: '📱 ' + (s(who.name) || email) + ' (text)', authorEmail: email, text: '📝 Note by text: ' + note, tags: [], at, source: 'jobnote', po }); } catch (e) {} }
   try { await sendL(ph, ok ? 'GrayCo: added to ' + po + ' ' + clip(j.name, 40) + ' notes. ' + site().replace(/^https?:\/\//, '') + '/?jobmsg=' + encodeURIComponent(s(j.id)) : 'GrayCo: could not save the note on ' + po + ' — try again or add it in the CRM.', fromNum()); } catch (e) {}
   return { handled: true, staff: email, jobNote: ok ? 'added' : 'failed', po, pid: s(j.id) };
 }
