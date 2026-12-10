@@ -88,7 +88,7 @@ function isHeld(l){ return !!(l && l.hold && l.hold.state === 'held' && s(l.hold
 /* patch LSAFLOW (owner 11/10: "once the lead is good send it to admin for approval and who to be PM"): a Google LSA lead never
    auto-assigns at 5 PM — Owner 1 / Owner 2 mark it good (text or CRM), then an admin approves or picks the PM */
 function lsaWait(l){ if (!l) return false; var ex = l.leadExtra || {}; return /google\s*lsa|local\s*services/i.test([l.source, l.leadSource, ex.leadSource].map(s).join(' ')) || /^(pending|good|bad|pm_good|pm_bad|no_answer)$/.test(s(l.lsaCheck || ex.lsaCheck)); }
-function isDue(l, now){ return isHeld(l) && !lsaWait(l) && Date.parse(l.hold.until) <= (typeof now === 'number' ? now : Date.now()); }
+function isDue(l, now){ return isHeld(l) && !lsaWait(l) && !giveWait(l) && dueAt(l) <= (typeof now === 'number' ? now : Date.now()); }   /* patch AUTOASG: dueAt, giveWait */
 
 /* ── GrayCo lead or the PM's own? ── */
 /* company channels, RoofScout and anything the CRM / marketing made — these always win */
@@ -212,16 +212,70 @@ function dueItems(items, crmLeads, now){
     if (assignee(it) || /^(dismissed|merged)$/.test(s(it.status))) { drop.push({ id: it.id, why: assignee(it) ? 'assigned' : s(it.status) }); return; }
     var c = byInbox[it.id];
     if (c && (assignee(c) || (c.hold && c.hold.state && c.hold.state !== 'held'))) { drop.push({ id: it.id, why: 'changed in the CRM', crm: c }); return; }
-    if (Date.parse(it.hold.until) <= t && !lsaWait(it)) assign.push(it);   /* patch LSAFLOW */
+    if (dueAt(it) <= t && !lsaWait(it) && !giveWait(c)) assign.push(it);   /* patch LSAFLOW */   /* patch AUTOASG: dueAt; the office's 👤 Give to… waits for an admin */
   });
   /* a lead the CRM held itself (no Lead Inbox item, e.g. Roof Ignite): the notice goes out from here, the CRM writes it */
   arr(crmLeads).forEach(function(l){ if (l && !l.inboxId && isDue(l, t) && !l.deleted && !l._deleted) crmOnly.push(l); });
   return { assign: assign, drop: drop, crmOnly: crmOnly };
 }
 
+/* ── patch AUTOASG (owner 12/10: "auto assign to estimator after 24 hours and then the end of that day — it used to be end of day, now
+   I want to have more time to give it to another PM or estimator") ──
+   The one clock auto-assign (leadsadm.js estHold: a commercial lead / bid → the lead estimator, autoEst) now waits until 24 hours after
+   the lead came in, then the END of that work day: 5:00 PM Central. 24 hours past 5 PM → 5 PM the next work day; a Saturday / Sunday →
+   Monday 5 PM. Lead in Mon 10 AM → Tue 5 PM; Mon 6 PM → Wed 5 PM; Thu 6 PM / Fri 10 AM → Mon 5 PM.
+   "Came in" = the earliest of the lead's own stamps (createdAt / receivedAt / …) and the hold's start. Never earlier than the old rule
+   (5 PM of the work day the hold started), so a lead held long after it came in still waits for that day's 5 PM. Holds stored before
+   this release are re-timed the same way (dueAt), whatever their old `until` says. Until then the lead stays unassigned; any person's
+   assignment ends it (isHeld); an office 👤 Give to… waiting for an admin pauses it (giveWait). Only autoEst holds — the other
+   suggestions are never assigned by the clock (LEADSADM). */
+var AUTO_H = 24, PICK_GAP = 3600e3;
+function workday(dow){ return dow >= 1 && dow <= 5; }
+/* born (ms) → the auto-assign time (ISO): 24 h later, then 5:00 PM Central that work day (or the next one) */
+function autoUntil(born){
+  var b = typeof born === 'number' && isFinite(born) && born > 0 ? born : Date.now(), w = ct(b + AUTO_H * 3600e3), k = 0;
+  if (!(workday(w.dow) && w.h * 60 + w.mi <= END_H * 60 + END_M)) { k = 1; while (!workday((w.dow + k) % 7)) k++; }
+  var day = new Date(Date.UTC(w.y, w.mo - 1, w.d + k));
+  return new Date(ctMs(day.getUTCFullYear(), day.getUTCMonth() + 1, day.getUTCDate(), END_H, END_M)).toISOString();
+}
+function isAutoHold(h){ return !!(h && h.state === 'held' && h.autoEst === true && h.field === 'estimator'); }
+function msOf(v){ var t = typeof v === 'number' ? v : Date.parse(s(v)); return isFinite(t) && t > 0 ? t : 0; }
+/* when the lead came in: its earliest stamp, or the hold's start if that is earlier */
+function cameIn(l, at){ var b = bornMs(l), a = msOf(at != null ? at : l && l.hold && l.hold.at); return a && (!b || a < b) ? a : b; }
+/* the auto-assign time (ISO) of lead l whose hold starts at `at` (ms or ISO; default: its hold's start) */
+function autoDue(l, at){
+  var a = msOf(at != null ? at : l && l.hold && l.hold.at), b = cameIn(l, a || null);
+  var t = Date.parse(autoUntil(b || a || Date.now()));
+  if (a) t = Math.max(t, Date.parse(holdUntil(a)));
+  return new Date(t).toISOString();
+}
+/* when a held lead is due (ms; NaN = never by the clock) */
+function dueAt(l){
+  var h = l && l.hold; if (!h) return NaN;
+  if (isAutoHold(h) && (msOf(h.at) || bornMs(l))) return Date.parse(autoDue(l));
+  return Date.parse(s(h.until));
+}
+/* the office asked an admin to give it to someone (PORTALSTAGE estGive): the clock waits for that answer */
+function giveWait(l){ return !!(l && l.estGive && s(l.estGive.name)); }
+/* PORTALSTAGE's 🙋 Pick up never opens before the auto-assign: no suggested person → no earlier than the auto-assign time of the
+   lead's clock (the same moment at most); a suggested person → one hour after it (the 10-minute sweep assigns first). base = its own time */
+function pickAt(l, base){
+  var b0 = msOf(base), b = cameIn(l); if (!b) return b0;
+  var h = l && l.hold, sug = !!(h && h.state === 'held' && s(h.name));
+  var auto = sug && isAutoHold(h) ? dueAt(l) : Date.parse(autoUntil(b));
+  if (!isFinite(auto)) return b0;
+  return Math.max(b0, sug ? auto + PICK_GAP : auto);
+}
+/* "Tue 5:00 PM" (+ " 12/15" when more than 6 days from now) */
+function autoLabel(ms, now){
+  var t = msOf(ms); if (!t) return '5:00 PM'; var a = ct(t), n = typeof now === 'number' ? now : Date.now();
+  return ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][a.dow] + (Math.abs(t - n) > 6 * 864e5 ? ' ' + a.mo + '/' + a.d : '') + ' ' + (a.h % 12 || 12) + ':' + ('0' + a.mi).slice(-2) + ' ' + (a.h < 12 ? 'AM' : 'PM');
+}
+
 var API = { V: 1, TZ: TZ, ct: ct, ctMs: ctMs, holdUntil: holdUntil, whenLabel: whenLabel, isEmergency: isEmergency, dueSoon: dueSoon, assignee: assignee, isHeld: isHeld, isDue: isDue,
   companyWhy: companyWhy, ccWhy: ccWhy, personKind: personKind, normAddr: normAddr, earlierCompany: earlierCompany, decideSource: decideSource, storedSource: storedSource,
-  ownFields: ownFields, companyFields: companyFields, noHoldWhy: noHoldWhy, holdFor: holdFor, releaseFields: releaseFields, dueItems: dueItems };
+  ownFields: ownFields, companyFields: companyFields, noHoldWhy: noHoldWhy, holdFor: holdFor, releaseFields: releaseFields, dueItems: dueItems,
+  autoUntil: autoUntil, autoDue: autoDue, dueAt: dueAt, cameIn: cameIn, isAutoHold: isAutoHold, giveWait: giveWait, pickAt: pickAt, autoLabel: autoLabel, AUTO_H: AUTO_H };   /* patch AUTOASG */
 if (typeof module !== 'undefined' && module.exports) module.exports = API;
 else root._gcLeadHoldCore = API;
 })(this);

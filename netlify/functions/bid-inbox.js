@@ -1548,7 +1548,7 @@ async function afterStore(results, items, opt){
     const mine = added.filter(it => !it.pm && !it.estimator && est.email && isCommercial(it) && !require('./_lib/lead-roles.js').insProgram(it));   /* LEADROUTE2: an insurance program bid → the Senior Insurance PM below */
     if (mine.length) {
       const ids = {}, hl = {}, at = nowIso();
-      mine.forEach(it => { ids[it.id] = 1; const h = holdPick(it, { field: 'estimator', name: est.name, email: est.email, label: 'Senior Estimator', k: 'bid', why: 'commercial / government bid → the lead estimator (theirs at 5 PM unless an Owner assigns it first)', autoEst: !!(est.found && !est.ambiguous && !est.none) }); if (h) { hl[it.id] = h; it.hold = h; it.leadRole = 'bid'; } });   /* LEADSADM (owner 12/9): only suggested — an Owner assigns it (text or CRM) */
+      mine.forEach(it => { ids[it.id] = 1; const h = holdPick(it, { field: 'estimator', name: est.name, email: est.email, label: 'Senior Estimator', k: 'bid', why: 'commercial / government bid → the lead estimator (theirs 24 h after it came in, at 5 PM that work day, unless an Owner assigns it first)', autoEst: !!(est.found && !est.ambiguous && !est.none) }); if (h) { hl[it.id] = h; it.hold = h; it.leadRole = 'bid'; } });   /* LEADSADM (owner 12/9): only suggested — an Owner assigns it (text or CRM) */
       await kvCas(KV, v => { const list = arr(v); let ch = false; list.forEach(x => { if (x && ids[x.id] && !x.estimator) { if (hl[x.id] && !x.hold) { x.hold = hl[x.id]; x.leadRole = 'bid'; ch = true; } } }); return ch ? list : undefined; });   /* LEADSADM: never assigned here */
       out.estimator = { name: est.name, email: est.email, n: mine.length, held: Object.keys(hl).length };
     }
@@ -1661,7 +1661,7 @@ function holdPick(it, pick){
   if (!pick || !s(pick.name)) return null;
   if (it && it.hold && it.hold.state) return null;
   const now = typeof exports._now === 'function' ? exports._now() : Date.now(), LA = require('./_lib/leadsadm.js');
-  if (pick.autoEst && pick.field === 'estimator') return LA.estHold(pick, now, pick.why, require('./_lib/lead-hold.js').holdUntil(now));   /* the one exception: the lead estimator at 5 PM */
+  if (pick.autoEst && pick.field === 'estimator') return LA.estHold(pick, now, pick.why, require('./_lib/lead-hold.js').autoDue(it, now));   /* the one exception: the lead estimator — patch AUTOASG: 24 h after it came in, then 5 PM that work day */
   return LA.suggestion(pick, now, pick.why);
 }
 /* the 10-minute run (bid-alerts.js): held Lead Inbox items whose deadline passed go to the suggested person (+ the
@@ -1689,7 +1689,7 @@ async function releaseHolds(crmLeads){
           if (c && !x.pm && !x.estimator && LH.assignee(c)) { if (c.estimator) { x.estimator = s(c.estimator); x.estimatorEmail = low(c.estimatorEmail); } else { x.pm = s(c.pm || c.apm); x.pmEmail = low(c.pmEmail); } x.assignedBy = s(c.assignedBy) || 'CRM'; x.assignedAt = s(c.assignedAt) || nowIso(); }
           if (x.hold.state === 'auto') out.assigned.push(Object.assign({}, x));   /* the CRM released it itself: the notice still goes from here (once) */
           x.rev = (x.rev || 1) + 1; x.updatedAt = nowIso(); ch = true; return; }
-        if (want[x.id] && !LH.assignee(x) && Date.parse(x.hold.until) <= now) { const LW0 = require('./_lib/lead-watch.js'), xl = Object.assign({}, x.leadExtra, x);
+        if (want[x.id] && !LH.assignee(x) && LH.dueAt(x) <= now) {   /* patch AUTOASG: dueAt (24 h, then 5 PM) */ const LW0 = require('./_lib/lead-watch.js'), xl = Object.assign({}, x.leadExtra, x);
           if (LW0.lsaUnmarked(xl)) return;   /* patch LEADMAKE: a Google LSA lead waits for 👍 / 👎 */
           Object.assign(x, LH.releaseFields(x, 'auto', '', now)); if (x.status === 'new') x.status = 'imported';
           if (x.hold.field !== 'estimator' && LW0.isCustomer(xl)) x.lwSent = { at: new Date(now).toISOString(), to: s(x.pm), how: 'hold' };   /* patch LEADMAKE: sent to the PM — not a lead until a person makes it one */ x.rev = (x.rev || 1) + 1; x.updatedAt = nowIso(); out.assigned.push(Object.assign({}, x)); ch = true; }
@@ -1772,7 +1772,7 @@ async function routeLead(id){
   const SE = require('./_lib/seats.js');
   if (k === 'bid') { const est = await estimatorOf(); const c = await SE.ctx('bid').catch(() => ({ mode: 'seat' })); const p = SE.bidPick(est, all, c.mode, Date.now()); if (p) { h = { name: p.name, email: p.email, label: p.label, autoEst: p.how === 'seat' && !!est.found && !est.ambiguous }; field = 'estimator'; } }   /* LEADSADM: only the lead estimator (never "spread") goes at 5 PM */
   else if (k === 'insurance' || k === 'roofing') { await roles(); const c = await SE.ctx(k).catch(() => ({ mode: 'seat', holders: [] })); h = SE.rolePick(k, LR.holder(k, team, users), c.holders, all, c.mode, Date.now()); if (h) h = { name: h.name, email: h.email, label: h.label }; }
-  const at = nowIso(), hd = h ? holdPick(it, { field, name: h.name, email: h.email, label: h.label, k, autoEst: !!h.autoEst && k === 'bid', why: h.autoEst ? 'commercial bid → the lead estimator (theirs at 5 PM unless an Owner assigns it first)' : h.why || (k === 'bid' ? 'bid → ' : k + ' lead → ') + (/least/i.test(s(h.label)) ? 'the least-busy ' + (field === 'estimator' ? 'estimator' : 'holder of the position') : 'the ' + s(h.label)) }) : null;
+  const at = nowIso(), hd = h ? holdPick(it, { field, name: h.name, email: h.email, label: h.label, k, autoEst: !!h.autoEst && k === 'bid', why: h.autoEst ? 'commercial bid → the lead estimator (theirs 24 h after it came in, at 5 PM that work day, unless an Owner assigns it first)' : h.why || (k === 'bid' ? 'bid → ' : k + ' lead → ') + (/least/i.test(s(h.label)) ? 'the least-busy ' + (field === 'estimator' ? 'estimator' : 'holder of the position') : 'the ' + s(h.label)) }) : null;
   const patch = hd ? { hold: hd, leadRole: k } : {};   /* LEADSADM (owner 12/9): the seat / "spread" pick is only a suggestion — an Owner assigns */
   if (LR.coRole(it, k) === 'roofing') { await roles(); const r = LR.holder('roofing', team, users); if (r && r.email !== low(h ? h.email : '')) patch.coAssignees = [{ name: r.name, email: r.email, role: 'roofing', label: r.label, at }]; }   /* the Senior Roofing PM too: a commercial roofing bid, a storm / water lead about a roof */
   let done = false;

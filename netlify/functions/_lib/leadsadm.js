@@ -45,6 +45,8 @@ function estHold(pick, now, why, until){
   h.adminOnly = false; h.autoEst = true; h.until = s(until); return h;
 }
 /* may the clock release this hold? only the lead-estimator commercial one */
+/* patch AUTOASG (owner 12/10): the lead estimator's auto-assign is 24 hours after the lead came in, then 5:00 PM that work day (a weekend → Monday 5 PM):
+   lead-hold.js autoDue / dueAt (holds stored before keep counting from when the lead came in) */
 function autoOk(h){ return !!(h && h.state === 'held' && h.autoEst === true && h.field === 'estimator' && s(h.until)); }
 function isSuggestion(h){ return !!(h && h.state === 'held'); }
 /* the lead's person, if any */
@@ -57,7 +59,7 @@ function plan(l, r, C, fresh){
   if (C && ((C.ccWhy && C.ccWhy(l)) || (C.storedSource && C.storedSource(l) === 'self'))) return { r: null };
   if (!r || r.release || (l.hold && l.hold.state) || !fresh) return { r: null };
   var t = Date.now(), why = r.why || (r.label ? 'the ' + r.label + ' for this kind of lead' : '');
-  if (r.k === 'bid' && r.field === 'estimator' && C && C.holdUntil) return { r: null, hold: estHold(r, t, 'commercial bid → the lead estimator (theirs at 5 PM unless an Owner assigns it first)', C.holdUntil(t)) };
+  if (r.k === 'bid' && r.field === 'estimator' && C && C.holdUntil) return { r: null, hold: estHold(r, t, 'commercial bid → the lead estimator (theirs 24 h after it came in, at 5 PM that work day, unless an Owner assigns it first)', C.autoDue ? C.autoDue(l, t) : C.holdUntil(t)) };   /* patch AUTOASG */
   return { r: null, hold: suggestion(r, t, why) };
 }
 /* ── the assign choices for the Owner's lead text ── */

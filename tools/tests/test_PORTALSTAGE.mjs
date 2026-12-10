@@ -91,7 +91,7 @@ const LEADS = [
   L('PS32', { name: 'Demo Sycamore Plaza — office gives', estimator: '', createdAt: ago(5) }),
   L('PS33', { name: 'Demo Chestnut Barn — admin gives', estimator: '', createdAt: ago(5) }),
   L('PS34', { name: 'Demo Dogwood Court — not open yet', estimator: '', createdAt: ago(10) }),
-  L('PS35', { name: 'Demo Laurel Yard — open to pick up', estimator: '', createdAt: ago(144) }),
+  L('PS35', { name: 'Demo Laurel Yard — open to pick up', estimator: '', createdAt: ago(200) }),   // AUTOASG: past the routing pass's 7 days (no fresh lead-estimator hold, whose auto-assign pick-up must wait for)
   L('PS36', { name: 'Demo Olive Mill — estimate by the PM', estimator: '', createdAt: ago(5) })];
 const E = (id, o) => Object.assign({ id, name: 'Demo estimate ' + id, status: 'draft', createdAt: at, updatedAt: at, lines: [{ desc: 'Demo line', qty: 1 }] }, o);
 const ESTIMATES = [E('E13', { leadId: 'PS13', name: 'Roof v2', num: '1042', createdBy: 'Demo PM' }), E('E36', { leadId: 'PS36', name: 'Olive Mill roof', createdBy: 'Demo PM' }), E('E14', { leadId: 'PS14' }), E('E15', { pid: 'PS15' }), E('E16', { leadId: 'PS16', status: 'Sent', sentDate: ago(3) }),
@@ -390,7 +390,7 @@ for (let i = 0; i < 40 && !(((cget('leads') || []).find(l => l.id === 'PS31') ||
   ok('S1 a senior estimator (by role): starts, invites and picks up; gives only through an admin (no 👤 Give to…)', can && can.start && can.invite && can.pick && !can.give, can);
   await S.ev(() => window._gcLeadsHub.open('PS35')); await sleep(1300);
   const d35 = await drawer(S);
-  ok('S2 the lead panel (PS35, unassigned 6 days): 📐 Start estimate, 👤 Invite estimator…, 🙋 Pick up this lead', d35 && ['📐 Start estimate', '👤 Invite estimator…', '🙋 Pick up this lead'].every(x => d35.btn.includes(x)), d35 && d35.btn);
+  ok('S2 the lead panel (PS35, unassigned 8 days): 📐 Start estimate, 👤 Invite estimator…, 🙋 Pick up this lead', d35 && ['📐 Start estimate', '👤 Invite estimator…', '🙋 Pick up this lead'].every(x => d35.btn.includes(x)), d35 && d35.btn);
   if (SHOTDIR) ok('S3 screenshot portalstage_3.png (the lead panel with the buttons)', await shotEl(S, path.join(SHOTDIR, 'portalstage_3.png'), '#gcl-drawer [data-gcl-se]', 1000));
   /* ✅ Accept */
   await S.ev(() => window._gcLeadsHub.open('PS31')); await sleep(1200);
