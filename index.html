@@ -278976,18 +278976,23 @@ function load(id, force){
   var q = '&id=' + encodeURIComponent(id) + (DATA[id].url ? '&url=' + encodeURIComponent(DATA[id].url) : '');
   return api(q).then(function(j){ DATA[id] = { v: j, t: Date.now(), url: DATA[id].url }; later(paint, 10); return j; });
 }
+function shortName(n){ return s(n).replace(/\s*\(.*\)\s*$/, '') || 'plan room'; }
 function statusOf(j){
   var st = (j && j.status) || null, site = j && j.site;
   if (st && st.state === 'running') return { c: 'warn', t: '⏳ Checking the plan room…' };
-  if (site && !site.set && (!st || st.state === 'needs-login' || !st.state)) return { c: 'bad', t: 'Needs login — add ' + site.userVar + ' / ' + site.passVar + ' on Netlify' };
+  /* patch PLANFIX2 */ /* link only (PlanHub, BuildingConnected), no login, a plan room that wants a person, not run yet */
+  if ((site && site.kind === 'linkonly') || (st && st.state === 'linkonly')) return { c: 'warn', t: 'Open in ' + s((site && site.name) || (st && st.site) || 'the plan room') + ' to download', why: s((site && site.blocked) || (st && st.msg)) };
+  if (site && !site.set && (!st || st.state === 'needs-login' || !st.state)) return { c: 'bad', t: 'Needs ' + shortName(site.name) + ' login — add it in 📐 Plan rooms' };
   if (st && st.state === 'ok') return { c: 'ok', t: s(st.msg) || ('Signed in to ' + s(st.site) + ' ✓') };
   if (st && st.state === 'partial') return { c: 'warn', t: s(st.msg) };
-  if (st && st.state === 'captcha') return { c: 'bad', t: 'Captcha — needs a person' };
-  if (st && st.state === 'twofa') return { c: 'bad', t: 'Two-step code — needs a person' };
-  if (st && st.state === 'planholder') return { c: 'warn', t: 'Plan holders only — an Owner decides' };
+  if (st && st.state === 'captcha') return { c: 'bad', t: 'Plan room asks for a person — a captcha ("are you human?") at ' + shortName(st.site) + '; open it yourself', why: s(st.msg) };
+  if (st && st.state === 'twofa') return { c: 'bad', t: 'Plan room asks for a person — a two-step code at ' + shortName(st.site), why: s(st.msg) };
+  if (st && st.state === 'planholder') return { c: 'warn', t: 'Plan room asks for a person — plan holders only; an Owner decides' };
+  if (st && st.state === 'badlogin') return { c: 'bad', t: shortName(st.site) + ' did not accept the login — check it in 📐 Plan rooms', why: s(st.msg) };
+  if (st && st.state === 'needs-login') return { c: 'bad', t: 'Needs ' + shortName(st.site) + ' login — add it in 📐 Plan rooms' };
   if (st && st.state) return { c: 'bad', t: s(st.msg) || st.state };
-  if (site && site.set) return { c: '', t: site.name + ': login set — not checked yet' };
-  return { c: '', t: 'No plan room login for this lead’s link' };
+  if (site && site.set) return { c: 'warn', t: 'Not run yet — next run ' + s((j && j.nextRun) || 'about 5:15 AM Central') + (j && j.canCheck ? ' (or 🔄 Check for new plans now)' : '') };
+  return { c: '', t: 'No plan-room link on this lead yet' + (j && j.mails ? ' — 🔄 Re-read the bid e-mail to look for it' : '') };
 }
 var KIND = [['plans', '📐 Plans'], ['specs', '📘 Specifications'], ['addenda', '📎 Addenda'], ['bidform', '🔒 Bid forms (staff only)']];
 /* patch PDFOPEN (owner 12/10): a PDF opens for Owners / executives (pdfOpen 'inline' from the server, with ⬇ Download beside it);
@@ -279006,9 +279011,11 @@ function fileLi(f, j){
 function cardHtml(id, j){
   var st = statusOf(j), files = arr(j && j.files), canCheck = !!(j && j.canCheck);
   var h = '<div class="h"><b>📐 Plans</b><span class="st ' + st.c + '" data-ppstatus>' + esc(st.t) + '</span>'
-    + (canCheck ? '<button type="button" class="pri" data-pp="check"' + (BUSY[id] ? ' disabled' : '') + '>' + (BUSY[id] ? '⏳ Checking…' : '🔄 Check for new plans') + '</button>' : '') + '</div>';
+    + (canCheck ? '<button type="button" class="pri" data-pp="check"' + (BUSY[id] ? ' disabled' : '') + '>' + (BUSY[id] ? '⏳ Checking…' : '🔄 Check for new plans') + '</button>' : '')
+    + (j && j.canReread && j.mails ? '<button type="button" data-pp="reread"' + (BUSY['rr:' + id] ? ' disabled' : '') + '>' + (BUSY['rr:' + id] ? '⏳ Reading…' : '🔄 Re-read the bid e-mail') + '</button>' : '') + '</div>';   /* patch PLANFIX2 */
+  if (st.why) h += '<div class="mut" data-ppwhy>' + esc(st.why) + '</div>';   /* patch PLANFIX2: why the CRM cannot get them itself */
   if (j && j.error) h += '<div class="mut">' + esc(j.error) + '</div>';
-  if (!files.length) h += '<div class="mut" data-ppnone>No plan files yet.' + (j && j.site && j.site.set ? '' : ' Plans arrive by themselves once the plan room’s login is on Netlify, or when a plan-room e-mail is forwarded to bids@grayco-cs.com.') + '</div>';
+  if (!files.length) h += '<div class="mut" data-ppnone>No plan files yet.' + (j && j.site && j.site.kind === 'linkonly' ? '' : j && j.site && j.site.set ? '' : ' Plans arrive by themselves once the plan room’s login is saved in 📐 Plan rooms, or when a plan-room e-mail is forwarded to bids@grayco-cs.com.') + '</div>';
   KIND.forEach(function(k){ var g = files.filter(function(f){ return (f.category === 'bidform' ? 'bidform' : f.kind) === k[0]; });
     if (k[0] === 'addenda') g.sort(function(a, b){ return (+a.addendum || 0) - (+b.addendum || 0); });
     else g.sort(function(a, b){ return s(a.sheet || a.name).localeCompare(s(b.sheet || b.name), undefined, { numeric: true }); });
@@ -279028,6 +279035,16 @@ function check(id, ctx){
     BUSY[id] = false; load(id, true).then(function(v){ var st = statusOf(v); toast('📐 ' + st.t, st.c === 'bad'); });
   });
 }
+/* patch PLANFIX2: 🔄 Re-read the bid e-mail — the stored e-mail copies → the project links again */
+function reread(id){
+  if (/^crm:/.test(id) || BUSY['rr:' + id]) return; BUSY['rr:' + id] = true; paint();
+  api('', { op: 'reread', id: id }).then(function(j){
+    BUSY['rr:' + id] = false;
+    if (j.error) { toast('📐 ' + j.error, true); paint(); return; }
+    var a = arr(j.added); toast(a.length ? '📐 Link added: ' + a.map(function(x){ return x.label; }).join(', ') + ' — the lead shows it in a minute' : '📐 ' + s(j.why || 'No new link in the stored e-mail.'), !a.length);
+    load(id, true);
+  });
+}
 function poll(id, n){ later(function(){ load(id, true).then(function(v){ var st = v && v.status; if (st && st.state === 'running' && n < 45) return poll(id, n + 1); BUSY[id] = false; paint(); toast('📐 ' + statusOf(v).t); }); }, n < 3 ? 3000 : 5000); }
 function onClick(ev, ctxOf){
   var t = ev.target.closest ? ev.target.closest('[data-pp],[data-ppref],[data-ppdl],[data-ppopen-url]') : null; if (!t) return;
@@ -279039,6 +279056,7 @@ function onClick(ev, ctxOf){
   if (t.hasAttribute('data-ppopen-url')) { var u = t.getAttribute('data-ppopen-url'); if (/^https:\/\//.test(u)) W.open(u, '_blank', 'noopener'); return; }
   var k = t.getAttribute('data-pp');
   if (k === 'check') return check(ctx.id, ctx);
+  if (k === 'reread') return reread(ctx.id);   /* patch PLANFIX2 */
   if (k === 'notedone' || k === 'notex') return api('', { op: 'note', id: t.getAttribute('data-id'), done: k === 'notedone' }).then(function(j){ if (j.error) return toast('📐 ' + j.error, true); if (k === 'notedone') check(ctx.id, ctx); else load(ctx.id, true); });
 }
 
@@ -279206,6 +279224,7 @@ function listHtml(where){
   var c = j.can || {}, h = '';
   h += '<div class="mut">The CRM signs in to a plan room with GrayCo’s own account and brings in the plans, specs and addenda (never plan holder lists or submission pages; it never submits or registers). Logins are kept on the server, locked; a password is never shown again or sent to a browser. New plans and addenda are looked for every day at about 5:15 AM Central (texts wait until 7 AM).' + (j.roomsWhy ? ' <b class="bad">' + esc(j.roomsWhy) + '</b>' : '') + '</div>';
   arr(j.sites).forEach(function(x){
+    if (x.kind === 'linkonly') { h += '<div class="rm" data-gcppl-site="' + esc(x.key) + '" data-gcppl-linkonly="1"><div class="nm">' + esc(x.name) + ' <span class="pill">link only</span><div class="mut" style="font-weight:400;overflow-wrap:anywhere">' + esc(s(x.login).replace(/^https:\/\//, '')) + '</div></div><div class="lg"><span class="warn">🔗 Each lead gets its own ' + esc(x.name) + ' project link; open it there to download.</span> <span class="mut">' + esc(x.blocked) + '</span></div></div>'; return; }   /* patch PLANFIX2 */
     var id = where + ':' + x.key, bt = '';
     if (x.set && c.test) bt += '<button type="button" data-gcppl="test" data-key="' + esc(x.key) + '"' + (UI.busy === 'test:' + x.key ? ' disabled' : '') + '>' + (UI.busy === 'test:' + x.key ? '⏳ Signing in…' : 'Test sign-in') + '</button>';
     if (!x.set && !x.saved && c.add) bt += '<button type="button" class="pri" data-gcppl="open" data-id="' + esc(id) + '">＋ Add login</button>';

@@ -96,7 +96,7 @@ const deps = (F, extra) => Object.assign({ fetch: F.f, env: envF(), storeFile: s
   const ac = st2.find(x => x.key === 'ACME'); if (prev === undefined) delete process.env.PLANROOM_ACME_URL;
   ok('B2 any other plan room: PLANROOM_<KEY>_URL / _USER / _PASS (half set = not set)', ac && !ac.set && ac.userSet && !ac.passSet && ac.urlVar === 'PLANROOM_ACME_URL', ac);
   ok('B3 status never carries a value', !JSON.stringify(st).includes(PASS) && !JSON.stringify(st).includes(USER));
-  ok('B4 siteFor: mrplanroom.com → MR; a2hplanroom.com → A2H; buildingconnected → none', PP.siteFor(JSU, envF()).key === 'MR' && PP.siteFor('https://www.a2hplanroom.com/projects/1/details/x', envF()).key === 'A2H' && !PP.siteFor('https://app.buildingconnected.com/x', envF()));
+  ok('B4 siteFor: mrplanroom.com → MR; a2hplanroom.com → A2H; buildingconnected → link only (patch PLANFIX2)', PP.siteFor(JSU, envF()).key === 'MR' && PP.siteFor('https://www.a2hplanroom.com/projects/1/details/x', envF()).key === 'A2H' && PP.siteFor('https://app.buildingconnected.com/x', envF()).kind === 'linkonly');
 }
 /* ── C. sign in + pick up ── */
 let FIRST = null;

@@ -55,8 +55,17 @@ const BUILTIN = [
   { key: 'MR', name: 'MR Plan Room (Memphis Reprographics)', hosts: /(^|\.)(mrplanroom\.com|memphisreprographics\.com)$/i, login: 'https://www.mrplanroom.com/auth/login', kind: 'repro' },
   { key: 'A2H', name: 'A2H Plan Room', hosts: /(^|\.)a2hplanroom\.com$/i, login: 'https://www.a2hplanroom.com/auth/login', kind: 'repro' },
   { key: 'RKA', name: 'RKA Plan Room', hosts: /(^|\.)rkaplanroom\.(build|com)$/i, login: 'https://www.rkaplanroom.build/auth/login', kind: 'repro' },
-  { key: 'BARGE', name: 'Barge Design plan room', hosts: /(^|\.)bargedesign\.com$/i, login: 'https://bidding.bargedesign.com/auth/login', kind: 'repro' }
+  { key: 'BARGE', name: 'Barge Design plan room', hosts: /(^|\.)bargedesign\.com$/i, login: 'https://bidding.bargedesign.com/auth/login', kind: 'repro' },
+  /* patch PLANFIX2 (owner 12/10: "PlanHub and BuildingConnected are plan rooms like those too"): listed as plan rooms, each lead gets
+     its own project link from their e-mails, but LINK ONLY — the CRM never signs in to them or downloads from them: */
+  { key: 'PLANHUB', name: 'PlanHub', hosts: /(^|\.)(planhub\.com|planhubprojects\.com)$/i, login: 'https://app.planhub.com/login', kind: 'linkonly',
+    blocked: 'PlanHub’s terms of use forbid robots, scrapers and any other automated tool on the platform (and its sign-in is a script-only app, no sign-in form) — open the project in PlanHub to download the plans.' },
+  { key: 'BC', name: 'BuildingConnected', hosts: /(^|\.)buildingconnected\.com$/i, login: 'https://app.buildingconnected.com/login', kind: 'linkonly',
+    blocked: 'BuildingConnected signs in through Autodesk (single sign-on with a robot check) and its robots.txt shuts out every automated visitor — open the project in BuildingConnected to download the plans.' }
 ];
+/* patch PLANFIX2: a plan room the CRM only links to (PlanHub, BuildingConnected) */
+function isLinkOnly(site){ return !!site && site.kind === 'linkonly'; }
+function linkOnlyMsg(site){ return 'Open in ' + site.name + ' to download — ' + s(site.blocked || 'the CRM does not sign in there.'); }
 
 function s(v){ return v == null ? '' : String(v).trim(); }
 function low(v){ return s(v).toLowerCase(); }
@@ -91,16 +100,18 @@ function sites(env){
   return out.map(x => Object.assign(x, { userVar: 'PLANROOM_' + x.key + '_USER', passVar: 'PLANROOM_' + x.key + '_PASS', urlVar: 'PLANROOM_' + x.key + '_URL' }));
 }
 function siteFor(url, env){ const h = hostOf(url); if (!h) return null; return sites(env).find(x => x.hosts.test(h)) || null; }
+/* patch PLANFIX2: the lead's plan room — one the CRM can sign in to first, a link-only one (PlanHub, BuildingConnected) last */
+function siteOfLinks(urls, env){ let lo = null; for (const u of arr(urls)) { const st = siteFor(u, env); if (!st) continue; if (!isLinkOnly(st)) return { site: st, url: u }; if (!lo) lo = { site: st, url: u }; } return lo; }
 /* patch PPLOGIN: the CRM's saved login first, then Netlify */
-function credsOf(site, env){ env = typeof env === 'function' ? env : envOf({ env }); const R = roomsOf(env), c = R && R.logins && R.logins[site.key];
+function credsOf(site, env){ if (isLinkOnly(site)) return null; env = typeof env === 'function' ? env : envOf({ env }); const R = roomsOf(env), c = R && R.logins && R.logins[site.key];
   if (c && s(c.user) && s(c.pass)) return { user: s(c.user), pass: s(c.pass), src: 'crm' };
   const u = env(site.userVar), p = env(site.passVar); return u && p ? { user: u, pass: p, src: 'env' } : null; }
 /* where the login is from — without decrypting it ('crm' | 'env' | '') */
-function srcOf(site, env){ const R = roomsOf(env); if (R && ((R.logins && R.logins[site.key]) || (R.saved && R.saved[site.key] && !(R.bad && R.bad[site.key])))) return 'crm'; return env(site.userVar) && env(site.passVar) ? 'env' : ''; }
+function srcOf(site, env){ if (isLinkOnly(site)) return ''; const R = roomsOf(env); if (R && ((R.logins && R.logins[site.key]) || (R.saved && R.saved[site.key] && !(R.bad && R.bad[site.key])))) return 'crm'; return env(site.userVar) && env(site.passVar) ? 'env' : ''; }
 /* set / not set, where from, the masked login (CRM) and the variable names — never a value */
 function status(env){ env = typeof env === 'function' ? env : envOf({ env }); const R = roomsOf(env);
   return sites(env).map(x => { const m = (R && R.meta && R.meta[x.key]) || {}, src = srcOf(x, env);
-    return { key: x.key, name: x.name, kind: x.kind, login: x.login, custom: !!x.custom, userVar: x.userVar, passVar: x.passVar, urlVar: x.urlVar, set: !!src, src, envSet: !!(env(x.userVar) && env(x.passVar)),
+    return { key: x.key, name: x.name, kind: x.kind, blocked: s(x.blocked), login: x.login, custom: !!x.custom, userVar: x.userVar, passVar: x.passVar, urlVar: x.urlVar, set: !!src, src, envSet: !!(env(x.userVar) && env(x.passVar)),
       userSet: !!env(x.userVar), passSet: !!env(x.passVar), saved: !!(R && R.saved && R.saved[x.key]), unreadable: !!(R && R.bad && R.bad[x.key]),
       userMask: R && R.saved && R.saved[x.key] ? s(m.userMask) : '', savedAt: s(m.savedAt), savedBy: s(m.savedBy), test: m.test || null }; }); }
 /* how to fix a refused login: where it came from */
@@ -412,12 +423,13 @@ async function fetchOne(S, row, cls, have, deps, extra){
 
 /* ── one lead: sign in, list, download what is a plan ─────────────────────── */
 function linksOfItem(item){ return arr(item && item.plansLinks).map(l => s(l && l.url)).concat(arr(item && item.gcs).map(g => s(g && g.link))).concat([s(item && item.planRoom && item.planRoom.url)]).filter(u => /^https:\/\//i.test(u)); }
-function siteOfItem(item, env){ for (const u of linksOfItem(item)) { const st = siteFor(u, env); if (st) return { site: st, url: u }; } return null; }
+function siteOfItem(item, env){ return siteOfLinks(linksOfItem(item), env); }   /* patch PLANFIX2: a sign-in plan room before a link-only one */
 async function pickup(item, deps){
   deps = deps || {}; const env = envOf(deps);
   const so = deps.url ? { site: siteFor(deps.url, env), url: deps.url } : siteOfItem(item, env);
   if (!so || !so.site) return { state: 'none', msg: 'No plan room link on this lead that the CRM knows how to sign in to.' };
   const site = so.site;
+  if (isLinkOnly(site)) return { state: 'linkonly', site: site.name, siteKey: site.key, msg: linkOnlyMsg(site), files: [], listed: [], url: so.url };   /* patch PLANFIX2: never signs in there */
   if (!credsOf(site, env)) return { state: 'needs-login', site: site.name, siteKey: site.key, msg: needs(site), files: [], listed: [] };
   deps.sessions = deps.sessions || {};
   const S = deps.sessions[site.key] || (deps.sessions[site.key] = session(site, deps));
@@ -487,6 +499,7 @@ async function fromMail(mail, item, deps){
   const links = mailLinks(mail);
   for (const l of links) {
     const c = PR.classify(l.url), site = siteFor(l.url, env);
+    if (isLinkOnly(site)) { out.notes.push(linkOnlyMsg(site) + ' ' + l.url); continue; }   /* patch PLANFIX2: nothing is fetched from PlanHub / BuildingConnected */
     if (c.ok && c.kind === 'repro' && !/\.(pdf|zip)(\?|$)/i.test(l.url) && !/download/i.test(l.url)) {
       if (!site) { out.notes.push('Plan room project page (no login known for ' + c.host + '): ' + l.url); continue; }
       const r = await pickup(item, Object.assign({}, deps, { url: l.url, have }));
@@ -532,4 +545,4 @@ function canSeeStaff(who, item){
 }
 function visibleFiles(files, who, item){ const ok = canSeeStaff(who, item); return arr(files).filter(f => ok || !isStaffOnly(f)); }
 
-module.exports = { listOpen, parseProjects, listUrl, sites, siteFor, status, credsOf, srcOf, fixHint, needs, classify, labelOf, robotsAll, pickup, login, listProject, parseRows, parseLinks, mailLinks, isPlanMail, refOf, matchLead, fromMail, canSeeStaff, visibleFiles, isStaffOnly, scrub, LIM, _t: { session, req, loginBody, passwordForm, sheetOf, addendumOf, fetchOne, normT } };
+module.exports = { isLinkOnly, linkOnlyMsg, siteOfLinks, listOpen, parseProjects, listUrl, sites, siteFor, status, credsOf, srcOf, fixHint, needs, classify, labelOf, robotsAll, pickup, login, listProject, parseRows, parseLinks, mailLinks, isPlanMail, refOf, matchLead, fromMail, canSeeStaff, visibleFiles, isStaffOnly, scrub, LIM, _t: { session, req, loginBody, passwordForm, sheetOf, addendumOf, fetchOne, normT } };

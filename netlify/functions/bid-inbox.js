@@ -814,7 +814,7 @@ function upsert(items, rec){
   if (!srcs.some(x => low(x.name) === low(rec.source))) srcs.push({ name: rec.source, at: t, ref: rec.sourceRef || '' });
   hit.sources = srcs;
   hit.alsoOn = uniqBy(srcs.map(x => x.name).filter(n => n && low(n) !== low(hit.source)), x => low(x));
-  hit.plansLinks = uniqBy(arr(hit.plansLinks).concat(arr(rec.plansLinks)), l => low(l.url).replace(/[#?].*$/, '')).slice(0, 30);
+  hit.plansLinks = uniqBy(arr(hit.plansLinks).concat(arr(rec.plansLinks)), l => ppLinkKey(l && l.url)).slice(0, 30);   /* patch PLANFIX2: two e-mail tracker links are two links */
   hit.files = uniqBy(arr(hit.files).concat(arr(rec.files)), f => f.hash || f.ref).slice(0, 80);
   hit.emails = uniqBy(arr(hit.emails).concat(arr(rec.emails)), e => e.id || e.subject + e.date).slice(-30);
   hit.emailIds = uniqBy(arr(hit.emailIds).concat(arr(rec.emailIds)), x => x).slice(-60);
@@ -868,6 +868,8 @@ function planRoomSource(x){
 }
 function phone(v){ const d = s(v).replace(/[^\d]/g, ''); if (d.length === 11 && d[0] === '1') return '(' + d.slice(1, 4) + ') ' + d.slice(4, 7) + '-' + d.slice(7); if (d.length === 10) return '(' + d.slice(0, 3) + ') ' + d.slice(3, 6) + '-' + d.slice(6); return s(v); }
 function DL(){ return require('./_lib/digestlinks.js'); }   /* patch LEADSRCPR: each project's own plan-room link */
+/* patch PLANFIX2: a link's key for "the same link": the address without its query — except a mail click tracker, whose query IS the link */
+function ppLinkKey(u){ u = low(u).replace(/#.*$/, ''); return /\/(ls|wf)\/click\b|\/ss\/c\/|[?&]upn=/.test(u) ? u : u.replace(/\?.*$/, ''); }
 function isRoomLink(u){ try { const c = PRL().classify(s(u)); return c.ok && c.kind === 'repro'; } catch (e) { return false; } }
 function recordsFrom(mail, ai, links, hint, stored, rawRef, pj){
   const leads = ai.ok ? ai.leads : [];
@@ -932,7 +934,9 @@ function recordsFrom(mail, ai, links, hint, stored, rawRef, pj){
     EW.tag(rec, [title, L.scope_summary, arr(L.trades).join(' '), L.notes, mail.subject, mail.text.slice(0, 3000)].join(' '));   /* patch LEADBOTH: ☢️ asbestos / lead / mold — the CRM lists it on Environmental (a GC bid also on Construction) */
     if (!rec.contact.email && mail.from.domain && !/grayco-cs\.com$/.test(mail.from.domain) && !boardOf(mail.from.domain)) rec.contact = { name: rec.contact.name || mail.from.name, email: mail.from.email, phone: rec.contact.phone };
     /* patch LEADSRCPR: a plan-room digest lists many projects — this project's own plan-room page (its slug / link text names it) */
-    if (arr(pj).length && !rec.plansLinks.some(l => isRoomLink(l && l.url))) { const pl = DL().pickFor(title, pj, { single: base.length === 1 }); if (pl) rec.plansLinks.unshift({ url: pl.url, label: 'Plan room project page', board: pl.board, host: pl.host }); }
+    { const bl = arr(pj).filter(l => l && l.kind === 'board'); const pb = bl.length ? DL().pickFor(title, bl, { single: base.length === 1 }) : null;   /* patch PLANFIX2: this project's own PlanHub / BuildingConnected link */
+      if (pb && !rec.plansLinks.some(l => s(l && l.url) === pb.url)) rec.plansLinks.unshift({ url: pb.url, label: pb.board + ' project page' + (pb.tracked ? ' (e-mail link)' : ''), board: pb.board, host: pb.host }); }
+    if (arr(pj).filter(l => l && l.kind !== 'board').length && !rec.plansLinks.some(l => isRoomLink(l && l.url))) { const pl = DL().pickFor(title, arr(pj).filter(l => l && l.kind !== 'board'), { single: base.length === 1 }); if (pl) rec.plansLinks.unshift({ url: pl.url, label: 'Plan room project page', board: pl.board, host: pl.host }); }
     if (!rec.source || rec.source === 'Other') { const pr = planRoomSource(rec); if (pr) rec.source = pr; }   /* patch LEADSRCPR */
     return rec;
   });
@@ -1821,18 +1825,21 @@ async function planRoomRun(b, by, opt){
 async function planRoomAuto(added, opt){
   if (env('PLANROOM_AUTO') === '0') return { off: true };
   const want = arr(added).filter(it => it && it.id && !it.planRoom && it.status !== 'dismissed' && PRL().autoUrl(it)).slice(0, 2);
+  /* patch PLANFIX2: the plan pickup is not only for the (at most two) leads the 📐 read takes: every new / just-linked lead on a plan room (up to 5) */
+  const pick = arr(added).filter(it => it && it.id && it.status !== 'dismissed' && !it.stub).filter(it => { try { return !!PPL().siteOfLinks(arr(it.plansLinks).map(l => s(l && l.url)).concat(arr(it.gcs).map(g => s(g && g.link))), null); } catch (e) { return false; } }).slice(0, 5);
   const out = { read: 0, skipped: 0 };
-  if (!want.length) return out;
+  if (!want.length && !pick.length) return out;
   /* the watcher / the e-mail path keep their own time: the reading is handed to the background function when there is one */
-  if (!(opt && opt.inline) && await handOff(JSON.stringify({ type: 'planroom.auto', ids: want.map(x => x.id) }))) return { handedOff: want.length };
+  if (!(opt && opt.inline) && await handOff(JSON.stringify({ type: 'planroom.auto', ids: uniqBy(want.concat(pick).map(x => x.id), x => x).slice(0, 5) }))) return { handedOff: want.length || pick.length };
   for (const it of want) {
     if (!(await prBudget('auto'))) { out.skipped++; out.why = 'hourly limit'; continue; }
     try { const r = await planRoomRun({ id: it.id, url: PRL().autoUrl(it) }, 'Plan room (automatic)', { budgetMs: 20000 }); if (r && r.ok) out.read++; } catch (e) { out.error = s(e && e.message); }
   }
   /* patch PLANPICK: then the plans themselves, where GrayCo has a login for that plan room */
-  try { const E = await ppEnv(false), ids = want.filter(x => { const so = ppSiteOf(x, E); return so && PPL().srcOf(so, E); }).map(x => x.id); if (ids.length) out.plans = await planPickRun(ids, { by: 'Plan pickup (new lead)', budgetMs: 300000 });
+  try { const E = await ppEnv(false), all = uniqBy(want.concat(pick), x => x.id), ids = all.filter(x => { const so = ppSiteOf(x, E); return so && PPL().srcOf(so, E); }).map(x => x.id); if (ids.length) out.plans = await planPickRun(ids, { by: 'Plan pickup (new lead)', budgetMs: 300000 });
+    for (const x of all) { const b = ppBlocked(ppSiteOf(x, E), E); if (b) { try { await ppMark(x.id, Object.assign({ by: 'Plan pickup (new lead)' }, b)); } catch (e) {} } }   /* patch PLANFIX2: "needs the login" / "open in PlanHub" on the lead */
     /* patch PPLOGIN: a new lead from a plan room the CRM has no login for → the Owners (one per plan room per day) */
-    for (const x of want) { const so = ppSiteOf(x, E); if (so && !PPL().srcOf(so, E)) { try { await PPA().notify({ kind: 'site', item: x, siteKey: so.key, siteName: so.name, state: 'needs-login', msg: 'no login saved — a new lead (' + s(x.title).slice(0, 80) + ') is on this plan room. Add the login in 📐 Plan rooms so its plans come in by themselves.' }); } catch (e) {} } }
+    for (const x of want) { const so = ppSiteOf(x, E); if (so && !PPL().isLinkOnly(so) && !PPL().srcOf(so, E)) { try { await PPA().notify({ kind: 'site', item: x, siteKey: so.key, siteName: so.name, state: 'needs-login', msg: 'no login saved — a new lead (' + s(x.title).slice(0, 80) + ') is on this plan room. Add the login in 📐 Plan rooms so its plans come in by themselves.' }); } catch (e) {} } }
   } catch (e) { out.plansError = s(e && e.message); }
   return out;
 }
@@ -1855,7 +1862,21 @@ function PPA(){ return require('./_lib/ppalert.js'); }
 async function ppEnv(decrypt){ const E = k => env(k); try { const L = await PPLG().load(); if (L.ok) E.rooms = PPLG().rooms(L.rec, { decrypt: !!decrypt, check: !decrypt }); else E.roomsWhy = L.why; } catch (e) { E.roomsWhy = 'Could not read the plan-room logins.'; } return E; }
 /* the plan-pickup alerts for one lead's result (never stops the pickup) */
 async function ppAlerts(it, r, prev, sender){ const out = []; try { for (const ev of PPA().eventsOf(it, r, prev)) { try { out.push(await PPA().notify(ev, sender)); } catch (e) {} } } catch (e) {} return out; }
-function ppSiteOf(it, E){ for (const u of arr(it && it.plansLinks).map(l => s(l && l.url)).concat(arr(it && it.gcs).map(g => s(g && g.link)))) { const st = PPL().siteFor(u, E); if (st) return st; } return null; }
+function ppSiteOf(it, E){ const so = PPL().siteOfLinks(arr(it && it.plansLinks).map(l => s(l && l.url)).concat(arr(it && it.gcs).map(g => s(g && g.link)), [s(it && it.planRoom && it.planRoom.url)]), E); return so ? so.site : null; }   /* patch PLANFIX2: + the 📐 plan room read's page; a sign-in plan room before a link-only one (PlanHub, BuildingConnected) */
+/* patch PLANFIX2: a status for a lead the pickup did not open (no login yet / link only) — written only when it changes, no alert */
+async function ppMark(itemId, st){
+  itemId = s(itemId); if (!itemId || !st) return false; let ch = false;
+  const rec = { state: s(st.state), msg: s(st.msg).slice(0, 300), site: s(st.site), siteKey: s(st.siteKey), at: nowIso(), by: s(st.by) || 'Plan pickup', added: 0, n: 0, forms: 0, addenda: 0, url: s(st.url) };
+  await kvCas(KV_PP, v => { v = v && typeof v === 'object' ? v : {}; v.leads = v.leads && typeof v.leads === 'object' ? v.leads : {}; const o = v.leads[itemId];
+    if (o && o.state === rec.state && s(o.msg) === rec.msg) return undefined;
+    if (o && /^(ok|partial)$/.test(s(o.state)) && rec.state !== 'linkonly') return undefined;   /* plans already in: keep that status */
+    v.leads[itemId] = Object.assign({}, rec, o ? { n: o.n || 0, forms: o.forms || 0, addenda: o.addenda || 0 } : {}); ch = true; return v; });
+  if (ch && !/^crm:/.test(itemId)) { try { await kvCas(KV, v => { const list = arr(v); const x = list.find(y => y && y.id === itemId); if (!x) return undefined; x.planPick = { state: rec.state, msg: rec.msg, site: rec.site, n: (x.planPick && x.planPick.n) || 0, at: rec.at }; return list; }); } catch (e) {} }
+  return ch;
+}
+/* patch PLANFIX2: the status a lead shows when the pickup cannot open its plan room by itself */
+function ppBlocked(so, E){ const P = PPL(); if (!so) return null; if (P.isLinkOnly(so)) return { state: 'linkonly', site: so.name, siteKey: so.key, msg: P.linkOnlyMsg(so) }; if (!P.credsOf(so, E) && !P.srcOf(so, E)) return { state: 'needs-login', site: so.name, siteKey: so.key, msg: 'Needs the ' + so.name + ' login — add it in 📐 Plan rooms; the plans then come in by themselves.' }; return null; }
+const PP_NEXT = 'about 5:15 AM Central';
 async function ppStore(id){ const v = await kvGet(ppKey(id)); return v && typeof v === 'object' ? v : { files: [], listed: [] }; }
 function ppCentralDay(ms){ try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(ms)); } catch (e) { return new Date(ms).toISOString().slice(0, 10); } }
 /* patch PPLOGIN: 📢 Ready to post (_lib/ppready.js) — one bid portal draft per lead once its plans are in; bid-hub's own postjob / addendum */
@@ -1889,13 +1910,17 @@ async function ppSave(itemId, r, by, extra){
 /* the leads with a plan room the CRM can sign in to: pickup, one site session per run */
 async function planPickRun(ids, opt){
   opt = opt || {}; if (env('PLANPICK_OFF') === '1') return { off: true };
-  const items = arr(await kvGet(KV)), out = { checked: 0, added: 0, states: {} }, deps = ppDeps({ budgetMs: opt.budgetMs || 600000, by: s(opt.by) || 'Plan pickup', env: opt.env || await ppEnv(true) }); deps.sessions = {};
-  for (const id of arr(ids).map(s).slice(0, 40)) {
+  const dl = +opt.deadline || 0, left = dl ? Math.max(15000, dl - Date.now()) : 0;   /* patch PLANFIX2: one deadline for the whole run (the background function stops at 15 minutes) */
+  const items = arr(await kvGet(KV)), out = { checked: 0, added: 0, states: {} }, deps = ppDeps({ budgetMs: left ? Math.min(opt.budgetMs || 600000, left) : (opt.budgetMs || 600000), by: s(opt.by) || 'Plan pickup', env: opt.env || await ppEnv(true) }); deps.sessions = {};
+  const list = arr(ids).map(s).slice(0, 40);
+  for (const id of list) {
+    if (dl && Date.now() > dl - Math.min(20000, (opt.budgetMs || 600000) / 4)) { out.more = list.slice(list.indexOf(id)); break; }   /* patch PLANFIX2: the rest wait for the next run */
     let it = items.find(x => x && x.id === id) || (opt.pseudo && opt.pseudo[id]);
     if (!it) continue;
     const have = arr((await ppStore(id)).files);
     const r = await PPL().pickup(it, Object.assign(deps, { have, url: opt.url || undefined }));
     if (r.state === 'none') { out.states[id] = 'none'; continue; }
+    if (r.state === 'linkonly') { await ppMark(id, Object.assign({ by: deps.by }, r)); out.states[id] = 'linkonly'; continue; }   /* patch PLANFIX2: PlanHub / BuildingConnected — link only, no alert */
     await ppSave(id, r, deps.by, { title: s(it.title) });
     if (opt.alerts !== false) await ppAlerts(it, r, have, opt.sender);   /* patch PPLOGIN: 📐 Plans in / Addendum N / the plan room needs an Owner */
     if (opt.ready !== false) { const rd = await ppReady(it, r); if (rd) { out.ready = out.ready || {}; out.ready[id] = rd.state || rd.error; } }   /* patch PPLOGIN: 📢 Ready to post */
@@ -1903,18 +1928,40 @@ async function planPickRun(ids, opt){
   }
   return out;
 }
-/* the nightly look for new addenda: open bids, bid date not passed, a plan room with a login */
+/* the nightly look for new addenda: open bids, bid date not passed, a plan room with a login.
+   patch PLANFIX2 (owner 12/10: "can't find plans on leads" — the MR plan room lead "72535 - Hangar 1 & 2 Demolition" had its link and no plans):
+   the leads that NEVER had a pickup go first (an older lead whose link came before the plan pickup existed, or before its login was saved,
+   was only ever looked at here, after the already-picked ones, inside one cap); one deadline for the whole run (the plan-room list step and
+   its new-lead pickups used to take their own time, and the background function stops at 15 minutes); a lead whose plan room has no login
+   yet, or is link-only (PlanHub, BuildingConnected), gets that status on its 📐 Plans instead of nothing. The first run after this change is
+   the one-time catch-up: up to 40 leads (planPickRun's own cap) instead of PLANPICK_NIGHTLY_MAX. */
+function ppNever(st){ return !st || !/^(ok|partial|captcha|twofa|planholder|badlogin)$/.test(s(st.state)); }
 async function planPickNightly(opt){
   opt = opt || {}; if (env('PLANPICK_OFF') === '1') return { off: true };
+  const t0 = Date.now(), deadline = t0 + (opt.budgetMs || 780000);
   const now = exports._now ? exports._now() : Date.now(), today = ppCentralDay(now), E = await ppEnv(true);   /* patch PPLOGIN: the CRM's logins first */
-  let list = null; try { list = await planRoomLeads({ env: E, budgetMs: Math.min(300000, (opt.budgetMs || 780000) / 2) }); } catch (e) { list = { error: s(e && e.message).slice(0, 160) }; }   /* patch PPLOGIN: new projects on the plan rooms first */
+  let list = null; try { list = await planRoomLeads({ env: E, budgetMs: Math.min(300000, (opt.budgetMs || 780000) / 2), deadline: t0 + (opt.budgetMs || 780000) / 2 }); } catch (e) { list = { error: s(e && e.message).slice(0, 160) }; }   /* patch PPLOGIN: new projects on the plan rooms first */
   const fresh = {}; arr(list && list.ids).forEach(id => { fresh[id] = 1; });
-  const items = arr(await kvGet(KV)).filter(x => x && !fresh[x.id]).filter(x => x && x.id && !x.stub && /^(new|imported)$/.test(s(x.status)));
-  const due = items.filter(x => { const d = s(x.bidDue).slice(0, 10); if (/^\d{4}-\d{2}-\d{2}$/.test(d)) return d >= today; return now - Date.parse(s(x.receivedAt) || 0) < 45 * 864e5; })
-    .filter(x => { const so = ppSiteOf(x, E); return so && PPL().credsOf(so, E); })
-    .slice(0, +env('PLANPICK_NIGHTLY_MAX') || 25);
-  const r = await planPickRun(due.map(x => x.id), { by: 'Plan pickup (nightly)', budgetMs: opt.budgetMs || 780000, env: E });
-  return Object.assign({ open: due.length }, r, list ? { list } : {});
+  const pp = (await kvGet(KV_PP)) || {}, seen = (pp.leads && typeof pp.leads === 'object') ? pp.leads : {};
+  const open = ppOpenLeads(arr(await kvGet(KV)), today, now).filter(x => !fresh[x.id]);
+  const out = { open: 0, blocked: 0, marked: 0 }, can = [];
+  for (const x of open) {
+    const so = ppSiteOf(x, E); if (!so) continue;
+    const b = ppBlocked(so, E);
+    if (b) { out.blocked++; try { if (await ppMark(x.id, Object.assign({ by: 'Plan pickup (nightly)' }, b))) out.marked++; } catch (e) {} continue; }
+    can.push(x);
+  }
+  const catchup = !pp.catchupPlanfix2, cap = catchup ? 40 : (+env('PLANPICK_NIGHTLY_MAX') || 25);
+  const never = can.filter(x => ppNever(seen[x.id])), again = can.filter(x => !ppNever(seen[x.id])).sort((a, b) => s((seen[a.id] || {}).at).localeCompare(s((seen[b.id] || {}).at)));
+  const due = never.concat(again).slice(0, cap);
+  out.open = due.length; out.never = never.length; out.catchup = catchup;
+  const r = await planPickRun(due.map(x => x.id), { by: 'Plan pickup (nightly)', budgetMs: opt.budgetMs || 780000, env: E, deadline });
+  if (catchup) { try { await kvCas(KV_PP, v => { v = v && typeof v === 'object' ? v : {}; v.catchupPlanfix2 = nowIso(); return v; }); } catch (e) {} }
+  return Object.assign(out, r, list ? { list } : {});
+}
+/* open bid leads whose bid date has not passed (no bid date: 45 days from when it came in) */
+function ppOpenLeads(items, today, now){
+  return arr(items).filter(x => x && x.id && !x.stub && /^(new|imported)$/.test(s(x.status))).filter(x => { const d = s(x.bidDue).slice(0, 10); if (/^\d{4}-\d{2}-\d{2}$/.test(d)) return d >= today; return now - Date.parse(s(x.receivedAt) || 0) < 45 * 864e5; });
 }
 /* ── patch PPLOGIN (owner 12/8: "they go in the same way BuildingConnected does, we want the texts"): the projects on GrayCo's
    signed-in plan rooms (their open-for-bid list, _lib/planpick.js listOpen) become bid leads exactly as a BuildingConnected
@@ -1997,7 +2044,7 @@ async function ppListPickup(results, stored, opt){
   const auto = added.filter(it => !it.planRoom && it.status !== 'dismissed' && PRL().autoUrl(it)).slice(0, 2).map(it => it.id);
   const rest = added.filter(it => auto.indexOf(it.id) < 0 && it.ppProject).map(it => it.id);
   if (!rest.length) return { n: 0 };
-  return Object.assign({ n: rest.length }, await planPickRun(rest, { by: 'Plan pickup (new plan-room lead)', budgetMs: (opt && opt.budgetMs) || 300000, env: opt && opt.env }));
+  return Object.assign({ n: rest.length }, await planPickRun(rest, { by: 'Plan pickup (new plan-room lead)', budgetMs: (opt && opt.budgetMs) || 300000, env: opt && opt.env, deadline: opt && opt.deadline }));   /* patch PLANFIX2: + deadline */
 }
 async function planRoomLeads(opt){
   opt = opt || {};
@@ -2052,6 +2099,41 @@ async function planPickMail(mail, results){
 function pdfOpenOf(R){ return R && (R.owner || R.exec) ? 'inline' : 'download'; }
 async function ppWho(who){ const w = Object.assign({}, who); if (!w.admin && !w.office) w.estimator = await isEstimator(w.email); return w; }
 function ppMayCheck(w, it){ return !!(w.admin || w.office || (it && low(it.estimatorEmail) === low(w.email)) || (w.estimator && !(it && s(it.estimatorEmail)))); }
+/* ── patch PLANFIX2: 🔄 Re-read the bid e-mail — the lead's stored e-mail copies (crm-files text: the text part + the project links the
+   reading found) → the link extraction again (plan-room, PlanHub and BuildingConnected project links; nothing is fetched from those sites).
+   A link the stored copy does not hold cannot be got back: the HTML part of an e-mail was never kept. ── */
+function ppRawRefs(it){ return uniqBy([s(it && it.rawRef)].concat(arr(it && it.emails).map(e => s(e && e.rawRef))).filter(r => /^sb:crm-files\/[A-Za-z0-9._-]+$/.test(r)), x => x).slice(-10); }
+function ppMayReread(who, R){ return !!(who && (who.admin || who.office || who.estimator || (R && (R.pm || R.estimator || R.office || R.owner || R.exec)))); }
+async function ppLoadRef(ref){
+  if (exports._test && exports._test.loadRef) return exports._test.loadRef(ref);
+  const m = /^sb:crm-files\/(.+)$/.exec(s(ref)); if (!m) return null;
+  try { const r = await fetch(sbUrl() + '/storage/v1/object/crm-files/' + m[1], { headers: svcH() }); if (!r.ok) return null; return Buffer.from(await r.arrayBuffer()); } catch (e) { return null; }
+}
+async function ppReread(id, by){
+  const items = arr(await kvGet(KV)), it = items.find(x => x && x.id === id);
+  if (!it) return { code: 404, error: 'No Lead Inbox record for this lead — it did not come from a bid e-mail.' };
+  const refs = ppRawRefs(it);
+  if (!refs.length) return { ok: true, read: 0, found: 0, added: [], why: 'No stored copy of a bid e-mail on this lead.' };
+  const seenMail = {}; let read = 0; const kinds = { repro: [], board: [] };
+  for (const ref of refs) {
+    const buf = await ppLoadRef(ref); if (!buf || !buf.length) continue; read++;
+    const text = buf.toString('utf8').slice(0, 400000), fm = /^From:[^\n<]*<([^>\s]+)>/m.exec(text), from = low(fm ? fm[1] : '');
+    const pj = await DL().projectLinks({ text, html: '', from: { email: from, domain: from.replace(/^.*@/, '') } }, {});   /* no fetch: nothing is followed */
+    const mates = items.filter(x => x && (s(x.rawRef) === ref || arr(x.emails).some(e => s(e && e.rawRef) === ref))).length;
+    seenMail[ref] = mates;
+    pj.forEach(l => { const k = l.kind === 'board' ? 'board' : 'repro'; if (!kinds[k].some(y => y.url === l.url)) kinds[k].push(Object.assign({ mates }, l)); });
+  }
+  if (!read) return { ok: true, read: 0, found: 0, added: [], why: 'The stored e-mail copy could not be read.' };
+  const pick = list => { if (!list.length) return null; const p = DL().pickFor(it.title, list); if (p) return p; return list.length === 1 && list[0].mates <= 1 ? list[0] : null; };
+  const want = [pick(kinds.repro), pick(kinds.board)].filter(Boolean);
+  const found = kinds.repro.length + kinds.board.length, have = {}; arr(it.plansLinks).forEach(l => { have[ppLinkKey(l && l.url)] = 1; });
+  const add = want.filter(l => !have[ppLinkKey(l.url)]).map(l => ({ url: l.url, label: l.kind === 'board' ? l.board + ' project page' + (l.tracked ? ' (e-mail link)' : '') : 'Plan room project page', board: l.board, host: l.host, via: 'Re-read by ' + s(by).slice(0, 60) }));
+  if (!add.length) return { ok: true, read, found, added: [], why: found ? (want.length ? 'The lead already has that link.' : 'The e-mail lists ' + found + ' project link' + (found === 1 ? '' : 's') + ', but none is surely this project — open the e-mail and add the link by hand.') : 'The stored copy of the e-mail holds no plan-room, PlanHub or BuildingConnected project link (only its text part was kept, and a link that was only in its HTML cannot be got back).' };
+  let after = null;
+  await kvCas(KV, v => { const list = arr(v); const x = list.find(y => y && y.id === id); if (!x) return undefined; x.plansLinks = add.concat(arr(x.plansLinks)).slice(0, 30); x.history = arr(x.history).concat([{ at: nowIso(), type: 'reread', text: ('🔄 Re-read the bid e-mail (' + s(by).slice(0, 60) + '): ' + add.map(l => l.label).join(', ')).slice(0, 300) }]).slice(-40); x.rev = (x.rev || 1) + 1; x.updatedAt = nowIso(); after = x; return list; });
+  let plans = null; if (after) { try { plans = await planRoomAuto([after]); } catch (e) { plans = { error: s(e && e.message).slice(0, 160) }; } }   /* a plan-room link → the 📐 read + the plan pickup; PlanHub / BuildingConnected → "open in …" */
+  return { ok: true, read, found, added: add.map(l => ({ url: l.url, label: l.label, board: l.board })), plans: plans ? { handedOff: plans.handedOff || 0, read: plans.read || 0 } : null };
+}
 async function planPickApi(event, qs, C){
   const who0 = await (exports._test.staffAuth || staffAuth)(event); if (!who0.ok) return J(who0.code, { error: who0.error }, C);
   if (!dbReady()) return J(500, { error: 'Supabase is not configured on Netlify.' }, C);
@@ -2071,8 +2153,9 @@ async function planPickApi(event, qs, C){
     const so = it ? ppSiteOf(it, E) : (s(qs.url) ? P.siteFor(s(qs.url), E) : null);
     const src = so ? P.srcOf(so, E) : '';
     return J(200, { ok: true, id, files: P.visibleFiles(st.files, who, it), hidden: arr(st.files).length - P.visibleFiles(st.files, who, it).length, listed: arr(st.listed).slice(0, 200), status: (pp.leads || {})[id] || null,
-      site: so ? { key: so.key, name: so.name, userVar: so.userVar, passVar: so.passVar, set: !!src, src } : null, canCheck: ppMayCheck(who, it), notes: who.admin ? arr(pp.notes).filter(n => n.state === 'open' && n.itemId === id) : [],
-      can, addRoom: !src ? ppSuggest(it, s(qs.url), so) : null, pdfOpen: pdfOpenOf(R) }, C);
+      site: so ? { key: so.key, name: so.name, userVar: so.userVar, passVar: so.passVar, set: !!src, src, kind: so.kind, blocked: s(so.blocked) } : null, canCheck: ppMayCheck(who, it) && !(so && P.isLinkOnly(so)), notes: who.admin ? arr(pp.notes).filter(n => n.state === 'open' && n.itemId === id) : [],
+      can, addRoom: !src && !(so && P.isLinkOnly(so)) ? ppSuggest(it, s(qs.url), so) : null, pdfOpen: pdfOpenOf(R),
+      nextRun: PP_NEXT, open: !!(it && /^(new|imported)$/.test(s(it.status))), mails: it ? ppRawRefs(it).length : 0, canReread: !!it && ppMayReread(who, R) }, C);   /* patch PLANFIX2 */
   }
   let b; try { b = JSON.parse(rawBody(event) || '{}'); } catch (e) { return J(400, { error: 'Not JSON.' }, C); }
   const op = s(b.op), by = s(who.name) || who.email;
@@ -2091,6 +2174,11 @@ async function planPickApi(event, qs, C){
     if (b.inline !== true && !pseudo && await handOff(JSON.stringify({ type: 'planpick.run', ids: [it.id], by }))) { await ppSave(it.id, { state: 'running', msg: '⏳ Checking the plan room…', site: s(((pp.leads || {})[it.id] || {}).site) }, by); return J(202, { ok: true, started: true, id: it.id }, C); }
     const r = await planPickRun([it.id], { by, budgetMs: 20000, pseudo, sender: who });
     return J(200, { ok: true, result: r, status: ((await kvGet(KV_PP)) || {}).leads ? ((await kvGet(KV_PP)).leads || {})[it.id] : null }, C);
+  }
+  if (op === 'reread') {   /* patch PLANFIX2: 🔄 Re-read the bid e-mail */
+    if (!ppMayReread(who, R)) return J(403, { error: 'Owners, the office, PMs and estimators re-read a bid e-mail.' }, C);
+    const r = await ppReread(s(b.id).slice(0, 100), by);
+    return r.code ? J(r.code, { error: r.error }, C) : J(200, r, C);
   }
   if (op === 'answer') {
     if (!(who.admin || who.office || who.estimator)) return J(403, { error: 'The office or an estimator picks the lead.' }, C);
@@ -2128,7 +2216,7 @@ async function ppRole(who){
 }
 function ppCan(R){ const add = R.owner || R.exec || R.office || R.pm; return { add, test: add, change: R.owner || R.exec, request: !add }; }
 /* the page's view of the plan rooms: no variable values, no login, no password */
-function ppSitesView(list){ return arr(list).map(x => ({ key: x.key, name: x.name, kind: x.kind, login: x.login, custom: !!x.custom, set: !!x.set, src: x.src, envSet: !!x.envSet, saved: !!x.saved, unreadable: !!x.unreadable, userMask: x.userMask, savedAt: x.savedAt, savedBy: x.savedBy, test: x.test ? { state: s(x.test.state), msg: s(x.test.msg), at: s(x.test.at) } : null, userVar: x.userVar, passVar: x.passVar, urlVar: x.urlVar, userSet: !!x.userSet, passSet: !!x.passSet })); }
+function ppSitesView(list){ return arr(list).map(x => ({ key: x.key, name: x.name, kind: x.kind, blocked: s(x.blocked), login: x.login, custom: !!x.custom, set: !!x.set, src: x.src, envSet: !!x.envSet, saved: !!x.saved, unreadable: !!x.unreadable, userMask: x.userMask, savedAt: x.savedAt, savedBy: x.savedBy, test: x.test ? { state: s(x.test.state), msg: s(x.test.msg), at: s(x.test.at) } : null, userVar: x.userVar, passVar: x.passVar, urlVar: x.urlVar, userSet: !!x.userSet, passSet: !!x.passSet })); }
 function ppHostOk(h){ return /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(h) && !/^(localhost|.*\.local|.*\.internal|.*\.localdomain)$/.test(h) && !/^\d+\.\d+\.\d+\.\d+$/.test(h) && !/(^|\.)grayco-cs\.com$|(^|\.)supabase\.co$|(^|\.)netlify\.app$/.test(h); }
 function ppUrlOk(u){ try { const x = new URL(s(u)); return x.protocol === 'https:' && !x.username && !x.password && ppHostOk(low(x.hostname)) ? x : null; } catch (e) { return null; } }
 /* "＋ Add this plan room": the name and sign-in page from the lead's link (the person can change both) */
@@ -2173,6 +2261,7 @@ async function ppLoginApi(op, b, who, R, can, C){
         custom = { custom: true, name: s(b.name).replace(/[<>]/g, '').slice(0, 80) || host + ' plan room', login: x.href, hosts: [host].concat(lhost && lhost !== host ? [lhost] : []), kind: repro && repro.ok && repro.kind === 'repro' ? 'repro' : 'generic' };
         site = { key, name: custom.name }; }
     }
+    if (P.isLinkOnly(site)) return J(400, { error: site.name + ' is link only: ' + s(site.blocked) + ' No login is kept for it.' }, C);   /* patch PLANFIX2 */
     const src = site.userVar ? P.srcOf(site, E) : '';
     if (src && !can.change) return J(403, { error: 'A login is already saved for ' + site.name + '. Owners and executives change or remove it.' }, C);
     const sv = await L.save(site.key, custom, user, pass, me);
@@ -2197,6 +2286,7 @@ async function ppLoginApi(op, b, who, R, can, C){
     if (!can.test) return J(403, { error: 'Owners, executives, the office and PMs test a plan-room sign-in.' }, C);
     const key = s(b.key).toUpperCase(), E3 = await ppEnv(true), site = P.sites(E3).find(x => x.key === key);
     if (!site) return J(404, { error: 'No such plan room.' }, C);
+    if (P.isLinkOnly(site)) return J(200, { ok: true, key, state: 'linkonly', msg: P.linkOnlyMsg(site) }, C);   /* patch PLANFIX2: never signed in to */
     if (!P.credsOf(site, E3)) return J(200, { ok: true, key, state: 'needs-login', msg: 'No login saved for ' + site.name + ' yet.' }, C);
     if (!(await prBudget('hand'))) return J(429, { error: 'Plan rooms were opened 60 times in the last hour — try again in a while.' }, C);
     let lg; try { const S = P._t.session(site, ppDeps({ env: E3 })); lg = await P.login(S); } catch (e) { lg = { state: 'error', msg: 'The sign-in could not be tried just now.' }; }
