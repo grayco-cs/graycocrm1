@@ -374,7 +374,8 @@ function mailItem(rec, data){
   const from = low(rec.forwardedBy && /@/.test(rec.forwardedBy) ? rec.forwardedBy : rec.from);
   const u = arr(data.users).filter(function(x){ return low(x.email) === from; })[0];
   const sb = !u ? arr(data.vendors).concat(arr(data.subs)).filter(function(x){ return from && low(x.email) === from; })[0] : null;
-  const by = u ? { kind: /project manager|\bpm\b/i.test(require('./apmrole.js').gateText(s(u.role))) ? 'pm' : /office/i.test(s(u.role)) ? 'office' : /admin/i.test(s(u.role)) ? 'admin' : 'crew', name: s(u.name), email: from }
+  const ur = require('./roles.js').gateText(u && u.role, data);   /* patch ROLEADMIN: a created role reads as its base */
+  const by = u ? { kind: /project manager|\bpm\b/i.test(require('./apmrole.js').gateText(ur)) ? 'pm' : /office/i.test(ur) ? 'office' : /admin/i.test(ur) ? 'admin' : 'crew', name: s(u.name), email: from }
     : sb ? { kind: 'sub', name: s(sb.company || sb.name), subId: s(sb.id), email: from } : { kind: 'unknown', name: s(rec.fromName) || from, email: '' };
   return { key: 'mail:' + s(rec.id), src: 'mail', mailId: s(rec.id), amt: num(rd.total), vendor: s(rd.vendor) || s(rec.fromName), date: ymd(rd.date) || ymd(rec.at), po: s(rec.po || rd.po), pid: '', by: by, merchantAddr: s(rd.vendorAddress || rd.storeAddress) };
 }
