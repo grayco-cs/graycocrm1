@@ -235508,6 +235508,9 @@ W._gcPortalReq = { get: function(id){ return CACHE[id] && CACHE[id].d; }, list: 
 if (window.__GC_PATCH_OWNWEEK__) return; window.__GC_PATCH_OWNWEEK__ = true;
 var W = window, D = document, SI = W.__GC_NATIVE_SETINTERVAL__ || W.setInterval;
 var FN = '/.netlify/functions/owner-weekly', REFRESH = 30 * 60e3;
+/* __GC_PATCH_FN403__ patch FN403: owner-weekly.js answers the Owner tier only (an admin who is not an Executive, by ROLE). Anyone else
+   never asks (no 403 on a PM's dashboard); while the sign-in's role is still loading nobody asks yet. */
+function ownerMe(){ try { var m = W.__gcExec && W.__gcExec.me && W.__gcExec.me(); return !!(m && m.known && m.owner); } catch (e) { return false; } }
 function s(v){ return v == null ? '' : String(v).trim(); }
 function esc(v){ return s(v).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
 function off(){ try { return W.localStorage.getItem('gc_ownweek_off') === '1'; } catch (e) { return false; } }
@@ -235563,7 +235566,7 @@ function load(){
       function(e){ S.at = Date.now(); S.busy = false; S.err = s(e && e.message); });
 }
 function tick(force){
-  if (off()) { var o = D.getElementById('gc-ownweek'); if (o) o.remove(); return; }
+  if (off() || !ownerMe()) { var o = D.getElementById('gc-ownweek'); if (o) o.remove(); return; }   /* FN403: Owners only */
   var host = findHost(); if (!host) return;
   if (S.owner === null || Date.now() - S.at > REFRESH) { if (!S.busy) load(); if (S.owner === null) return; }
   if (S.owner !== true) return;
@@ -250473,7 +250476,24 @@ function api(body){
     .then(function(r){ return r.json().catch(function(){ return {}; }).then(function(j){ return { ok: r.ok && j && j.ok !== false, status: r.status, data: j || {} }; }); });
 }
 var ST = { items: [], decided: [], route: '', as: '', mine: false, may: null, at: 0, vocab: null, groups: null, areaGroups: null, busy: false };
+/* patch FN403: the same rule as _lib/tradereview.js may() — an admin, the office, or an executive by role / title; a PM / field seat
+   never (positions: pm, senior_pm, apm, insurance_pm, senior_insurance_pm, superintendent, field_supervisor, field_tech, env_tech).
+   Anyone else does not ask (was: two 403s on every PM dashboard). Role not known yet → not asked yet. */
+var FN403_PMF = { pm: 1, senior_pm: 1, apm: 1, insurance_pm: 1, senior_insurance_pm: 1, superintendent: 1, field_supervisor: 1, field_tech: 1, env_tech: 1 };
+function mayAsk(){
+  try {
+    var m = W.__gcExec && W.__gcExec.me && W.__gcExec.me(); if (!m || !m.known) return false;
+    if (m.admin) return true;
+    if (W._gcIsOfficeFull && W._gcIsOfficeFull()) return true;
+    var pos = W.GC && typeof W.GC.position === 'function' ? W.GC.position() : null; if (pos && FN403_PMF[s(pos.id)]) return false;
+    var A = W.__GC_AUTH__, se = A && A.session ? A.session() : null, em = s(se && se.email).toLowerCase();
+    var u = arr(W._crm && W._crm.users).filter(function(x){ return x && em && s(x.email).toLowerCase() === em; })[0] || {};
+    var tx = [se && se.role, u.role, u.profile, u.title, u.payType].map(function(x){ return s(x).toLowerCase(); }).join(' ');
+    return /\b(exec|executive|president|vp|vice president|ceo|coo|cfo)\b/.test(tx) || /\boffice\b/.test(tx) || (/\b(admin|administrator|owner)\b/.test(tx) && !/office admin/.test(tx));
+  } catch (e) { return false; }
+}
 function refresh(force){
+  if (!mayAsk()) return Promise.resolve(ST);   /* FN403 */
   if (ST.may === false && !force) return Promise.resolve(ST);
   if (ST.busy || (!force && Date.now() - ST.at < 120000)) return Promise.resolve(ST);
   ST.busy = true;
@@ -312562,6 +312582,15 @@ function status(row, value, by){
 
 /* has the sub a portal login? (one check per sub per page load) */
 var ACCT = {};
+/* patch FN403: portal-access.js crmSubs — isSub true, or a Subs-list record with isSub unset; never a deleted one */
+function portalKnows(sb){
+  var id = s(sb && sb.id); if (!id) return false;
+  try { if (typeof W._gcIsTombstoned === 'function' && (W._gcIsTombstoned('vendors', id) || W._gcIsTombstoned('subs', id))) return false; } catch (e) {}
+  if (sb.isSub === true) return true;
+  if (sb.isSub !== undefined) return false;
+  var L = W._crm && Array.isArray(W._crm.subs) ? W._crm.subs : [];
+  return L.some(function(r){ return !!r && s(r.id) === id; });
+}
 function check(id){
   if (ACCT[id]) return;
   ACCT[id] = { state: 'checking' };
@@ -312576,6 +312605,7 @@ function noteHtml(row){
   var j = SJ(); if (!j || !row || j.isRemoved(row) || /reject|declin/i.test(s(row.status))) return '';
   var sb = match(row);
   if (!sb) return '<span class="gcsjb-n gcsjb-warn">Not tied to a sub in the Subs list — not in any portal</span>';
+  if (!portalKnows(sb)) return '';   /* patch FN403: a supplier / a record the server does not list as a sub — no s-link (was a 404) */
   var id = s(sb.id), a = ACCT[id];
   if (!a) { check(id); a = ACCT[id]; }
   if (a.state === 'yes') return '<span class="gcsjb-n gcsjb-ok">✓ In their portal</span>';
