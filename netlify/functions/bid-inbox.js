@@ -2213,7 +2213,7 @@ async function planPickApi(event, qs, C){
     if (qs.ready) { if (!(R.owner || R.exec || R.office || R.estimator)) return J(403, { error: 'Owners, executives, the office and estimators only.' }, C);   /* patch PPLOGIN: 📢 Ready to post */
       try { return J(200, { ok: true, drafts: await PPR().list(Object.assign({}, R, { email: who.email, name: who.name }), ppReadyCtx()) }, C); } catch (e) { return J(500, { error: 'Could not read the drafts.' }, C); } }
     if (qs.admin) {
-      if (!LH().isSrcAdmin(who0)) return J(403, { error: 'The plan-room list is for the Owners / Admins.', srcHidden: true }, C);   /* patch LEADHIDE (was: + executives, the office, PMs, estimators) */
+      if (!LH().isSrcAdmin(who0)) return J(403, { error: 'The plan-room list is for the Owners / Admins and the office.', srcHidden: true }, C);   /* patch LEADHIDE (was: + executives, the office, PMs, estimators) */
       let log = []; if (can.change) { try { const L = await PPLG().load(); if (L.ok) log = PPLG().logOf(L.rec); } catch (e) {} }
       return J(200, { ok: true, sites: ppSitesView(P.status(E)), can, roomsWhy: s(E.roomsWhy), log, notes: who.admin ? arr(pp.notes).filter(n => n.state === 'open') : [], questions: arr(pp.questions).filter(q => q.state === 'open'), leads: Object.keys(pp.leads || {}).slice(0, 200).map(k => Object.assign({ id: k }, pp.leads[k])) }, C);
     }
@@ -2229,8 +2229,8 @@ async function planPickApi(event, qs, C){
   }
   let b; try { b = JSON.parse(rawBody(event) || '{}'); } catch (e) { return J(400, { error: 'Not JSON.' }, C); }
   const op = s(b.op), by = s(who.name) || who.email;
-  if (/^(login\.|room\.)/.test(op) && !LH().isSrcAdmin(who0)) return J(403, { error: 'Plan-room logins are for the Owners / Admins.' }, C);   /* patch LEADHIDE */
-  if ((op === 'reread' || op === 'answer' || op === 'note') && !LH().isSrcAdmin(who0)) return J(403, { error: 'Only an Owner / Admin can do that (it shows where the lead came from).' }, C);   /* patch LEADHIDE */
+  if (/^(login\.|room\.)/.test(op) && !LH().isSrcAdmin(who0)) return J(403, { error: 'Plan-room logins are for the Owners / Admins and the office.' }, C);   /* patch LEADHIDE */
+  if ((op === 'reread' || op === 'answer' || op === 'note') && !LH().isSrcAdmin(who0)) return J(403, { error: 'Only an Owner / Admin or the office can do that (it shows where the lead came from).' }, C);   /* patch LEADHIDE */
   if (/^(login\.|room\.)/.test(op)) return ppLoginApi(op, b, who, R, can, C);   /* patch PPLOGIN */
   if (/^ready\./.test(op)) {   /* patch PPLOGIN: 📢 Ready to post — 📢 Post / ✕ Not for portal / ✏️ Review posted */
     const RR = Object.assign({}, R, { email: who.email, name: who.name }), id = s(b.id).slice(0, 100), X = ppReadyCtx();
@@ -2803,7 +2803,7 @@ exports.handler = async function(event){
   /* patch BW: 🔎 Bid boards — the built-in boards, the admins' own, their last run and SAM.gov */
   if (event.httpMethod === 'GET' && qs.sources) {
     const who = await staffAuth(event); if (!who.ok) return J(who.code, { error: who.error }, C);
-    if (!LH().isSrcAdmin(who)) return J(403, { error: 'Only an Owner / Admin sees the bid boards.' }, C);   /* patch LEADHIDE (was: + the office, OFFICEFULL) */
+    if (!LH().isSrcAdmin(who)) return J(403, { error: 'Only an Owner / Admin or the office sees the bid boards.' }, C);   /* patch LEADHIDE (was: + the office, OFFICEFULL) */
     const BW = require('./bid-watch.js');
     const settings = Object.assign({}, DEFAULT_SETTINGS, (await kvGet(KV_SET)) || {});
     const pub = x => ({ id: x.id, name: x.name, label: x.label || '', auto: !!x.auto, kind: x.kind || (x.auto ? 'links' : 'email'), url: x.url || '', how: x.how || '', local: !!x.local, unverified: !!x.unverified });
@@ -2896,14 +2896,19 @@ exports.handler = async function(event){
     const BT = require('./_lib/bidto.js'), adm = LH().isSrcAdmin(who);
     try {
       if (event.httpMethod === 'GET') {
-        if (s(qs.lead)) { const r = await BT.recipient(s(qs.lead).slice(0, 120), s(qs.gc).slice(0, 40)); return J(200, { ok: true, to: r.to, from: r.from, gc: r.gc, job: r.job, locked: !adm, canEdit: adm }, C); }
+        if (s(qs.lead)) { const r = await BT.recipient(s(qs.lead).slice(0, 120), s(qs.gc).slice(0, 40));
+          return J(200, Object.assign({ ok: true, to: r.to, from: r.from, gc: r.gc, job: r.job, locked: !adm, canEdit: adm, roomOnly: !!r.roomOnly, due: r.due }, adm ? { room: r.room, roomLink: r.roomLink, roomWhy: r.roomWhy, roomManual: r.roomManual } : {}), C); }   /* plan-room-only: the room for Admin / Office only */
         const set = (await kvGet(BT.KEY)) || {}; const out = {}; Object.keys(set).forEach(k => { if (set[k] && set[k].to) out[k] = adm ? set[k] : { to: set[k].to }; });
         return J(200, { ok: true, set: out, canEdit: adm }, C);
       }
       let b; try { b = JSON.parse(rawBody(event) || '{}'); } catch (e) { return J(400, { error: 'Not JSON.' }, C); }
+      if (s(b.op) === 'ready') {   /* patch LEADHIDE (owner 12/10 (2)): "Ready to submit" → ONE ✅ card for Admin / Office */
+        const rc = await BT.readyCard(s(b.leadId).slice(0, 120), s(b.gcId).slice(0, 40), { estId: s(b.estId), estName: s(b.estName).slice(0, 160), amount: +b.amount || 0, pdf: b.pdf }, who);
+        return J(rc.ok ? 200 : (rc.code || 503), rc.ok ? { ok: true, card: rc.id, msg: 'Sent to the office: they submit it on the plan room (✅ Approvals). Nothing was e-mailed.' } : { error: rc.error || 'Could not reach the approvals list — try again.' }, C);
+      }
       if (s(b.op) === 'need') { const r = await BT.recipient(s(b.leadId), s(b.gcId)); if (r.to) return J(200, { ok: true, to: r.to, from: r.from }, C);
         const c = await BT.needCard(s(b.leadId), s(b.gcId), { job: r.job || s(b.job), gc: r.gc || s(b.gc) }, who); return J(200, { ok: c.ok, need: true, card: c.id }, C); }
-      if (!adm) return J(403, { error: 'Only an Owner / Admin can change who a bid goes to.' }, C);
+      if (!adm) return J(403, { error: 'Only an Owner / Admin or the office can change who a bid goes to.' }, C);
       const r = await BT.setRecipient(s(b.leadId), s(b.gcId), s(b.to), s(who.name) || who.email);
       return J(r.ok ? 200 : 400, r.ok ? r : { error: r.error }, C);
     } catch (e) { return J(503, { error: 'Could not read the bid e-mail just now.' }, C); }
@@ -2913,7 +2918,7 @@ exports.handler = async function(event){
     const who = await (exports._test.staffAuth || staffAuth)(event); if (!who.ok) return J(who.code, { error: who.error }, C);
     if (!dbReady()) return J(500, { error: 'Supabase is not configured on Netlify.' }, C);
     if (event.httpMethod === 'GET') { const k = s(qs.key).slice(0, 120); const v = await kvGet(KV_PR); const r = v && v.reads && typeof v.reads === 'object' ? v.reads[k] : null; return J(200, { ok: true, key: k, read: r && !LH().isSrcAdmin(who) ? LH().redactRec(r) : (r || null) }, C); }   /* patch LEADHIDE */
-    if (!LH().isSrcAdmin(who)) return J(403, { error: 'Plan-room details are for the Owners / Admins — the plans themselves are under 📐 Plans.', srcHidden: true }, C);   /* patch LEADHIDE */
+    if (!LH().isSrcAdmin(who)) return J(403, { error: 'Plan-room details are for the Owners / Admins and the office — the plans themselves are under 📐 Plans.', srcHidden: true }, C);   /* patch LEADHIDE */
     let b; try { b = JSON.parse(rawBody(event) || '{}'); } catch (e) { return J(400, { error: 'Not JSON.' }, C); }
     const op = s(b.op) || 'read', by = s(who.name) || who.email;
     if (op === 'check') { const c = PRL().classify(s(b.url)); return J(200, { ok: true, kind: c.kind, public: !!c.ok, board: s(c.board), why: s(c.why), todo: s(c.todo) }, C); }
@@ -2960,13 +2965,13 @@ exports.handler = async function(event){
     let b; try { b = JSON.parse(rawBody(event) || '{}'); } catch (e) { return J(400, { error: 'Not JSON.' }, C); }
     /* patch BW: "Test read" — one look at a page now, nothing kept */
     if (qs.testread) {
-      if (!LH().isSrcAdmin(who)) return J(403, { error: 'Only an Owner / Admin tests a bid board.' }, C);   /* patch LEADHIDE */
+      if (!LH().isSrcAdmin(who)) return J(403, { error: 'Only an Owner / Admin or the office tests a bid board.' }, C);   /* patch LEADHIDE */
       try { const r = await require('./bid-watch.js').testRead(b, { settings: await kvGet(KV_SET), fetchImpl: exports._fetch }); return J(200, r, C); }
       catch (e) { return J(502, { ok: false, why: 'Could not read it: ' + s(e && e.message) }, C); }
     }
     /* patch BW: add / change / remove an admin's own bid board (built-ins can only be switched off) */
     if (qs.boards) {
-      if (!LH().isSrcAdmin(who)) return J(403, { error: 'Only an Owner / Admin changes the bid boards.' }, C);   /* patch LEADHIDE */
+      if (!LH().isSrcAdmin(who)) return J(403, { error: 'Only an Owner / Admin or the office changes the bid boards.' }, C);   /* patch LEADHIDE */
       const BW = require('./bid-watch.js'), op = s(b.op);
       /* the SAM.gov key, entered here: kept sealed server-side; only its last 4 come back */
       if (op === 'samkey') {
@@ -3003,11 +3008,11 @@ exports.handler = async function(event){
       return J(200, { ok: true, source: done, todo }, C);
     }
     if (qs.settings) {
-      if (!LH().isSrcAdmin(who)) return J(403, { error: 'Only an Owner / Admin changes the bid watcher.' }, C);   /* patch LEADHIDE */
+      if (!LH().isSrcAdmin(who)) return J(403, { error: 'Only an Owner / Admin or the office changes the bid watcher.' }, C);   /* patch LEADHIDE */
       try { const r = await kvCas(KV_SET, v => cleanSettings(b, v)); return J(200, { ok: true, settings: r.value, estimator: await estimatorOf(r.value) }, C); } catch (e) { return J(/look right/.test(s(e.message)) ? 400 : 503, { error: s(e.message) }, C); }
     }
     if (qs.watch) {
-      if (!LH().isSrcAdmin(who)) return J(403, { error: 'Only an Owner / Admin runs the bid watcher by hand.' }, C);   /* patch LEADHIDE */
+      if (!LH().isSrcAdmin(who)) return J(403, { error: 'Only an Owner / Admin or the office runs the bid watcher by hand.' }, C);   /* patch LEADHIDE */
       const body = JSON.stringify({ type: 'watch.run', by: who.email, source: s(b.source) });
       if (await handOff(body)) return J(202, { ok: true, started: true }, C);
       try { const out = await require('./bid-watch.js').runAll({ only: s(b.source), budgetMs: 20000 }); return J(200, out, C); } catch (e) { return J(502, { error: 'The watcher could not run: ' + s(e.message) }, C); }

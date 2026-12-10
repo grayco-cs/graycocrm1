@@ -1,5 +1,5 @@
 -- ═════════════════════════════════════════════════════════════════════════════
--- GrayCo CRM — LEADHIDE: where a lead came from is for the Owners / Admins only
+-- GrayCo CRM — LEADHIDE: where a lead came from is for the Owners / Admins and the office only
 -- Safe to run any number of times.   Supabase → SQL Editor → New query → paste ALL → Run.
 -- Run it AFTER docs/security-data.sql and docs/admin-data.sql (it needs gc_json_of,
 -- gc_is_admin and gc_admin_kv).
@@ -68,11 +68,18 @@ declare
   p        jsonb;
   id       text;
   changed  boolean := false;
+  is_office boolean := false;
 begin
   begin c := nullif(current_setting('request.jwt.claims', true), '')::jsonb; exception when others then c := null; end;
   if c is null or coalesce(c ->> 'role', '') not in ('anon', 'authenticated') then actor := 'server';
   elsif public.gc_is_admin() then actor := 'admin';
-  else actor := 'staff'; end if;
+  else
+    actor := 'staff';
+    -- owner 12/10 (2): the office (office role / Office Admin) sees and keeps the sources too.
+    -- gc_is_office_full() comes from docs/office-full-access.sql; without it, the office counts as staff.
+    begin execute 'select public.gc_is_office_full()' into is_office; exception when others then is_office := false; end;
+    if coalesce(is_office, false) then actor := 'admin'; end if;
+  end if;
 
   was_str := (not is_text) and raw_new is not null and jsonb_typeof(raw_new) = 'string';
   v_new := public.gc_json_of(raw_new);

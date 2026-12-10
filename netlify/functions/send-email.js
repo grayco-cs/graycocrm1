@@ -268,7 +268,7 @@ async function sendBid(body, who, key, headers){
      an ✅ Approvals card for the Owners / Admins and nothing is sent */
   { const LHA = require('./_lib/leadhide.js').isSrcAdmin(who);
     let ck; try { ck = await require('./_lib/bidto.js').checkSend(body, who, LHA); } catch (e) { ck = { ok: false, code: 503, error: 'The CRM cannot check the bid e-mail just now — try again.' }; }
-    if (!ck.ok) return { statusCode: ck.code || 403, headers, body: JSON.stringify({ error: ck.error, needRecipient: !!ck.need, card: ck.card || '', to: ck.to || '' }) }; }
+    if (!ck.ok) return { statusCode: ck.code || 403, headers, body: JSON.stringify({ error: ck.error, needRecipient: !!ck.need, roomOnly: !!ck.roomOnly, card: ck.card || '', to: ck.to || '' }) }; }
   const subject = String(body.subject || '').trim().slice(0, 250), html = String(body.html || '');
   if (!subject || !html.trim()) return { statusCode: 400, headers, body: JSON.stringify({ error: 'Add a subject and a message.' }) };
   const plain = (subject + ' ' + html.replace(/<[^>]+>/g, ' ')).replace(/&amp;/g, '&').replace(/\s+/g, ' ');

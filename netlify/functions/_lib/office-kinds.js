@@ -23,6 +23,8 @@ function low(v){ return s(v).toLowerCase(); }
 const OFFICE_KINDS = [
   /* customer portal */
   'portal_publish', 'portal_link', 'portal_docs', 'portal_post', 'weekly_update', 'sub_contact', 'gcp_link',
+  /* patch LEADHIDE (owner 12/10 (2)): plan-room bids — "flag that to admin or office" */
+  'bid_portal_submit', 'bid_recipient',
   /* invoices, statements, payment reminders */
   'invoice', 'final_invoice', 'final_reminder', 'payment_reminder', 'invoice_statement', 'maint_invoice', 'pay_app', 'gcp_payapp_invoice',
   /* proposals, estimates, papers to sign */

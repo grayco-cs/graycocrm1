@@ -518,8 +518,8 @@ const SOURCES = { nashville: 'Nashville / Davidson Co. (Metro open data)', memph
 async function staffAction(body, who, headers){
   const action = s(body.action);
   const admin = who.admin === true || who.office === true;
-  /* patch LEADHIDE (owner 12/10): the permit scan is a lead source — Owners / Admins only (was: + the office, estimators, marketing) */
-  if (!require('./_lib/leadhide.js').isSrcAdmin(who)) return reply(403, headers, { ok: false, srcHidden: true, error: 'The permit scan is for the Owners / Admins.' });
+  /* patch LEADHIDE (owner 12/10): the permit scan is a lead source — Owners / Admins and the office (owner 12/10 (2)); not estimators / marketing */
+  if (!require('./_lib/leadhide.js').isSrcAdmin(who)) return reply(403, headers, { ok: false, srcHidden: true, error: 'The permit scan is for the Owners / Admins and the office.' });
   if (action === 'list') {
     const [items, st, S] = await Promise.all([D.kvGet(K.LEADS), D.kvGet(K.STATUS), settings()]);
     const all = arr(items), n = { new: 0, lead: 0, dismissed: 0, filtered: 0 };

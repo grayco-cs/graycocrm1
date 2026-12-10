@@ -2268,6 +2268,7 @@ async function reachSend(item, now){
   return rc.route === 'portal' ? { ok: true, posted: true, via: 'portal', push: res.push || null } : { ok: true, via: 'text' };
 }
 async function aqSend(item, now){
+  if (item && s(item.kind) === 'bid_portal_submit') return { ok: false, error: 'Nothing is e-mailed from a plan-room bid card — submit it on the plan room, then tap Submitted ✓.' };   /* patch LEADHIDE */
   if (item && s(item.kind) === 'bid_recipient') return { ok: false, error: 'Nothing is e-mailed from a "Bid recipient needed" card — put the bid e-mail in To and approve.' };   /* patch LEADHIDE */
   /* patch GOLIVE2 JANUARY: a time-sensitive card (an appointment notice, the 1-hour reminder) past its deadline is never sent late */
   const exp = Date.parse(s(item && item.meta && item.meta.expiresAt));
@@ -2846,15 +2847,28 @@ async function approvalAction(body, who){
   /* patch LEADHIDE: "Bid recipient needed — <job>" (_lib/bidto.js needCard): an Owner / Admin puts the GC's bid e-mail in To and approves →
      it becomes that bid's "Send bid to" address (kept server-side). Nothing is ever e-mailed from this card. */
   if (s(it0.kind) === 'bid_recipient') {
-    if (!admin) return { status: 403, out: { ok: false, adminOnly: true, error: 'Only an Owner / Admin sets who a bid goes to.' } };
+    if (!admin && !office) return { status: 403, out: { ok: false, adminOnly: true, error: 'Only an Owner / Admin or the office sets who a bid goes to.' } };
     const bto = low(s((edit && edit.to) || it0.to)).split(/[,;\s]+/)[0];
     if (!/^[^@\s,;<>"]+@[^@\s,;<>"]+\.[a-z]{2,}$/i.test(bto)) return { status: 400, out: { ok: false, error: 'Put the GC\u2019s bid e-mail in To first, then approve.' } };
-    const m0 = it0.meta || {}, sr = await require('./_lib/bidto.js').setRecipient(s(m0.leadId), s(m0.gcId), bto, me.by);
+    const m0 = it0.meta || {}, sr = s(m0.leadId) ? await require('./_lib/bidto.js').setRecipient(s(m0.leadId), s(m0.gcId), bto, me.by) : { ok: true };   /* no lead on the card: the card is the record */
     if (!sr.ok) return { status: 400, out: { ok: false, error: sr.error } };
     const rb = await upd(function(x){ if (x.status !== 'waiting' && !stale) return false; x.to = bto; x.status = 'recorded'; x.noSend = true; x.recordOnly = true; x.recordedBy = me.by; x.recordedEmail = me.email; x.recordedAt = now; x.sentNote = 'Send bid to: ' + bto; x.approvals = (x.approvals || []).concat([Object.assign({ step: x.step, noSend: true }, me)]); }, function(z){ return z.status === 'recorded' && z.recordedAt === now; });
     if (!rb.ok || !rb.result || rb.result.status !== 'recorded') return { status: 409, out: { ok: false, error: 'Could not record it — look again.', item: rb.result } };
     await auditIt('approved');
     return { status: 200, out: { ok: true, recorded: true, sent: false, bidTo: bto, item: rb.result } };
+  }
+  /* patch LEADHIDE (owner 12/10 (2)): "Submit bid on <plan room> — <job>" (_lib/bidto.js readyCard): Admin / Office submit it on the
+     plan room, then approve = "Submitted ✓" (body.confirmation: the plan room's confirmation #). Kept server-side (gc_bid_submitted);
+     the CRM page that approved it moves the lead on (bid submitted). Nothing is e-mailed from this card. */
+  if (s(it0.kind) === 'bid_portal_submit') {
+    if (!admin && !office) return { status: 403, out: { ok: false, adminOnly: true, error: 'The Owners / Admins or the office submit plan-room bids.' } };
+    const m0 = it0.meta || {}, conf = s(body.confirmation || (edit && edit.confirmation)).slice(0, 120);
+    const sr = s(m0.leadId) ? await require('./_lib/bidto.js').submitted(s(m0.leadId), s(m0.gcId), { by: me.by, email: me.email, confirmation: conf, room: s(m0.room), card: id }) : { ok: true };   /* a card with no lead: the card itself is the record */
+    if (!sr.ok) return { status: 400, out: { ok: false, error: sr.error } };
+    const rb = await upd(function(x){ if (x.status !== 'waiting' && !stale) return false; x.status = 'recorded'; x.noSend = true; x.recordOnly = true; x.recordedBy = me.by; x.recordedEmail = me.email; x.recordedAt = now; x.submittedAt = now; x.confirmation = conf; x.sentNote = 'Submitted on ' + s(m0.room || 'the plan room') + ' ✓' + (conf ? ' — confirmation # ' + conf : '') + ' (' + me.by + ')'; x.approvals = (x.approvals || []).concat([Object.assign({ step: x.step, noSend: true, submitted: true }, me)]); }, function(z){ return z.status === 'recorded'; });
+    if (!rb.ok || !rb.result || rb.result.status !== 'recorded') return { status: 409, out: { ok: false, error: 'Could not record it — look again.', item: rb.result } };
+    await auditIt('approved');
+    return { status: 200, out: { ok: true, recorded: true, sent: false, submitted: true, leadId: s(m0.leadId), gcId: s(m0.gcId), confirmation: conf, item: rb.result } };
   }
   if (body.noSend === true) return approveNoSend(it0, body, me, { admin: admin, office: office, stale: stale, now: now, upd: upd });   /* APPRNOSEND: */
   const subcSel = s(it0.kind) === 'sub_contact' ? subcLib().sanitizeSel(body.share) : null;   /* patch SUBCONTACT: approving = the picker's selection */

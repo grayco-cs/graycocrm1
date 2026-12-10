@@ -232,7 +232,7 @@ function make(d){
   async function lhAdmins(){
     if (LHA && now() - LHA_AT < 60000) return LHA;
     const SR = require('./staff-role.js'), set = {};
-    try { const r = await sb('gc_staff?select=email,role,active,profile'); if (r && r.ok) arr(await r.json()).forEach(x => { if (x && x.active !== false && SR.isAdmin(x)) set[low(x.email)] = 1; }); } catch (e) {}
+    try { const r = await sb('gc_staff?select=email,role,active,profile'); if (r && r.ok) arr(await r.json()).forEach(x => { if (x && x.active !== false && require('./leadhide.js').isSrcAdmin(Object.assign({ ok: true }, x))) set[low(x.email)] = 1; }); } catch (e) {}
     SR.ownerEmails().concat(s(env('LEAD_ADMINS')).split(',').map(low)).filter(Boolean).forEach(e => { set[e] = 1; });
     LHA = set; LHA_AT = now(); return set;
   }

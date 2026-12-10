@@ -69,7 +69,9 @@ async function ctx(leadId, gcId){
 async function recipient(leadId, gcId){
   const c = await ctx(leadId, gcId);
   const p = LH.pickBidTo({ lead: c.lead || { id: c.leadId }, item: c.item, row: c.row, set: c.set, leadId: c.leadId, gcId: c.gcId, trustRow: false });
-  return Object.assign({ leadId: c.leadId, gcId: c.gcId, gc: s(c.row && c.row.company) || s(c.lead && (c.lead.dueToCompany || c.lead.gc)), job: s(c.lead && (c.lead.name || c.lead.title)), found: !!c.lead }, p);
+  const ro = LH.roomOnly(c.lead || {}, c.item);
+  return Object.assign({ leadId: c.leadId, gcId: c.gcId, gc: s(c.row && c.row.company) || s(c.lead && (c.lead.dueToCompany || c.lead.gc)), job: s(c.lead && (c.lead.name || c.lead.title)), found: !!c.lead,
+    due: s(c.lead && (c.lead.bidDue || c.lead.bidDueDate)) || s(c.item && c.item.bidDue), roomOnly: ro.on, roomWhy: ro.why, roomManual: ro.manual, room: ro.room, roomLink: ro.link }, p);
 }
 /* an Owner / Admin sets (or clears) the address */
 async function setRecipient(leadId, gcId, to, by){
@@ -88,7 +90,7 @@ async function needCard(leadId, gcId, info, who){
   const html = '<p><b>' + esc(s(who && (who.name || who.email)) || 'Someone') + '</b> wants to send the bid for <b>' + esc(job) + '</b>' + (gc ? ' to <b>' + esc(gc) + '</b>' : '') + ', but the CRM has no bid e-mail for it (none on the invitation / bid form, no contact e-mail).</p>'
     + '<p>Put the GC’s bid e-mail in <b>To</b> and approve: it becomes this bid’s <b>Send bid to</b> address. Nothing is e-mailed from this card.</p>';
   const ok = await _D.queueApproval({ id, kind: 'bid_recipient', title: 'Bid recipient needed — ' + job + (gc ? ' (' + gc + ')' : ''), pid: '', jobName: job, pm: null, to: '', subject: 'Send bid to: ' + job,
-    html, attachments: [], priority: 'high', meta: { leadId: s(leadId), gcId: s(gcId), gc, by: low(who && who.email) } });
+    html, attachments: [], priority: 'high', officeOk: true, meta: { leadId: s(leadId), gcId: s(gcId), gc, by: low(who && who.email) } });
   return { ok: !!ok, id };
 }
 /* send-email.js mode 'bid': may this person send to this address? → { ok } | { ok: false, code, error, need?, to? } */
@@ -99,6 +101,7 @@ async function checkSend(body, who, admin){
   if (!leadId) return { ok: false, code: 409, error: 'This bid is not on a lead yet — the CRM cannot tell who it goes to. Ask an admin.' };
   if (!_D.ready()) return { ok: false, code: 503, error: 'The CRM cannot check the bid e-mail just now (database not set up) — try again or ask an admin.' };
   let r; try { r = await recipient(leadId, gcId); } catch (e) { return { ok: false, code: 503, error: 'The CRM cannot check the bid e-mail just now — try again.' }; }
+  if (r.roomOnly) return { ok: false, code: 409, roomOnly: true, error: 'GrayCo office submits this bid on the plan room — tap "Ready to submit" when the estimate is done. Nothing was e-mailed.' };
   if (!r.to) {
     let card = { ok: false }; try { card = await needCard(leadId, gcId, { job: r.job, gc: r.gc }, who); } catch (e) {}
     return { ok: false, code: 409, need: true, card: card.ok ? card.id : '', error: 'No bid e-mail is known for ' + (r.gc || 'this GC') + ' — an admin has been asked (✅ Approvals: "Bid recipient needed — ' + (r.job || 'this bid') + '"). The bid waits; nothing was sent.' };
@@ -106,4 +109,55 @@ async function checkSend(body, who, admin){
   if (to !== r.to) return { ok: false, code: 403, to: r.to, error: 'This bid goes to ' + r.to + ' (the bid e-mail on file). Only an Owner / Admin can change who it goes to.' };
   return { ok: true, to: r.to, from: r.from };
 }
-module.exports = { KEY, recipient, setRecipient, needCard, checkSend, ctx, _D };
+/* ── owner 12/10 (2): "For the jobs with plan rooms if they require no email and only entering on the plan room then flag that to
+   admin or office". The PM / estimator taps "Ready to submit" → ONE ✅ Approvals card for the Owners / Admins and the office
+   (officeOk): "Submit bid on <plan room> — <job>, due <date>" with the plan-room link, the estimate PDF and the amount. They mark it
+   "Submitted ✓" (a confirmation # if there is one) → kept in gc_bid_submitted (server-only) + the CRM moves the lead on.
+   Due within 24 h and still waiting → the card turns urgent and the admins / the office get ONE text / push (the 5-minute
+   approvals run, appr-ping-scheduled.js). ── */
+const SUB_KEY = 'gc_bid_submitted';
+function cardId(leadId, gcId){ return 'appr_bidsub_' + s(leadId).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 60) + '_' + (s(gcId).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 20) || 'x'); }
+function dueTxt(d){ d = s(d); if (!d) return 'no due date'; const t = Date.parse(d.length === 10 ? d + 'T12:00:00' : d); return isFinite(t) ? new Date(t).toLocaleString('en-US', { timeZone: 'America/Chicago', month: 'short', day: 'numeric', year: 'numeric', hour: d.length === 10 ? undefined : 'numeric', minute: d.length === 10 ? undefined : '2-digit' }) : d; }
+function dueMs(d){ d = s(d); if (!d) return NaN; return Date.parse(d.length === 10 ? d + 'T17:00:00-06:00' : d); }
+function money(n){ n = +n; return isFinite(n) && n > 0 ? '$' + n.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 }) : ''; }
+async function readyCard(leadId, gcId, o, who){
+  o = o || {};
+  const r = await recipient(leadId, gcId);
+  if (!r.found) return { ok: false, code: 404, error: 'That lead was not found.' };
+  if (!r.roomOnly) return { ok: false, code: 409, error: 'This bid is sent by e-mail (📤 Send bid) — it is not a plan-room-only bid.' };
+  const esc = v => s(v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const amt = money(o.amount), job = r.job || 'a bid', id = cardId(leadId, gcId);
+  const html = '<p><b>' + esc(s(who && (who.name || who.email)) || 'The estimator') + '</b> finished the estimate — the bid is <b>ready to submit on ' + esc(r.room) + '</b> (this bid is not e-mailed: ' + esc(r.roomWhy) + ').</p>'
+    + '<p>Job: <b>' + esc(job) + '</b>' + (r.gc ? ' · GC: <b>' + esc(r.gc) + '</b>' : '') + '<br>Due: <b>' + esc(dueTxt(r.due)) + '</b>' + (amt ? '<br>Amount: <b>' + esc(amt) + '</b>' : '') + (s(o.estName) ? '<br>Estimate: ' + esc(o.estName) : '') + '</p>'
+    + (r.roomLink ? '<p>Plan room: <a href="' + esc(r.roomLink) + '">' + esc(r.room) + ' — open the project</a></p>' : '<p>Plan room: ' + esc(r.room) + ' (no link on the lead)</p>')
+    + '<p>Submit it there, then tap <b>Submitted ✓</b> (add the confirmation # if the plan room gives one). Nothing is e-mailed from this card.</p>';
+  const pdf = obj(o.pdf), att = s(pdf.content) && s(pdf.content).length < 6e6 ? [{ filename: s(pdf.filename).slice(0, 120) || 'GrayCo Bid.pdf', content: s(pdf.content) }] : [];
+  const ok = await _D.queueApproval({ id, kind: 'bid_portal_submit', title: 'Submit bid on ' + r.room + ' — ' + job + ', due ' + dueTxt(r.due), pid: '', jobName: job, pm: null, to: '', subject: 'Submit bid on ' + r.room + ' — ' + job,
+    html, attachments: att, priority: 'high', officeOk: true, meta: { leadId: s(leadId), gcId: s(gcId), gc: r.gc, room: r.room, roomLink: r.roomLink, due: r.due, amount: +o.amount || 0, estId: s(o.estId), by: low(who && who.email), byName: s(who && who.name) } });
+  return { ok: !!ok, id, due: r.due };
+}
+async function submitted(leadId, gcId, info){
+  info = info || {};
+  const k = s(leadId) + '|' + (s(gcId) || '*');
+  const r = await _D.kvSrvCas(SUB_KEY, v => { const m = obj(v); m[k] = { at: new Date(_D.now()).toISOString(), by: s(info.by).slice(0, 120), email: low(info.email), confirmation: s(info.confirmation).slice(0, 120), room: s(info.room).slice(0, 120), card: s(info.card) }; return m; });
+  return r.ok ? { ok: true, key: k } : { ok: false, error: 'Could not save it — try again.' };
+}
+/* the 5-minute approvals run: a plan-room bid due within 24 h and still waiting → urgent, ONE text / push to the admins + the office */
+async function escalateRoom(o){
+  o = o || {}; const now = _D.now(), core = o.core || require('../portal.js')._core, hit = [];
+  const r = await core.kvListUpdate(core.AQ_KEY, function(l){
+    let ch = false;
+    l.forEach(x => { if (!x || x.kind !== 'bid_portal_submit' || x.status !== 'waiting' || x.escalatedDueAt) return;
+      const d = dueMs(x.meta && x.meta.due); if (!isFinite(d) || d - now > 24 * 3600e3) return;
+      x.escalatedDueAt = new Date(now).toISOString(); x.priority = 'urgent'; x.urgency = 'urgent'; if (!/^⚠️/.test(s(x.title))) x.title = '⚠️ DUE ' + (d < now ? 'PASSED' : 'WITHIN 24 H') + ' — ' + s(x.title);
+      hit.push({ id: x.id, title: x.title }); ch = true; });
+    return ch ? { list: l, check: function(a){ return hit.every(h => a.some(y => y && y.id === h.id && y.escalatedDueAt)); } } : null; });
+  if (!hit.length) return { ok: true, escalated: 0 };
+  let told = 0;
+  try { const to = await (o.staff || _D.srcStaff)(); const SA = o.sms || require('./smsalert.js');
+    for (const h of hit) { const text = 'GrayCo: ' + h.title + ' — not submitted yet. ✅ Approvals: ' + (env('CRM_URL') || 'https://crm.grayco-cs.com').replace(/\/$/, '') + '/#approvals';
+      try { await SA.notify({ type: 'approval', text, body: () => text, only: to, mine: to, thread: 'bidsub:' + h.id }); told++; } catch (e) {} } } catch (e) {}
+  return { ok: r.ok, escalated: hit.length, told };
+}
+_D.srcStaff = async () => { const r = await sb('gc_staff?select=email,role,active,profile'); const rows = r.ok ? await r.json() : []; return arr(rows).filter(x => x && x.active !== false && LH.isSrcAdmin(Object.assign({ ok: true }, x))).map(x => low(x.email)).filter(Boolean); };
+module.exports = { KEY, SUB_KEY, recipient, setRecipient, needCard, checkSend, ctx, readyCard, submitted, escalateRoom, cardId, _D };
