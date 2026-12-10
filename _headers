@@ -41,3 +41,7 @@
 /lobby.html
   Content-Security-Policy: frame-ancestors 'self'; object-src 'none'; base-uri 'self'; frame-src https://www.youtube.com https://www.youtube-nocookie.com https://open.spotify.com; script-src 'self' 'unsafe-inline' https://www.youtube.com https://s.ytimg.com https://open.spotify.com
   Permissions-Policy: camera=(self), microphone=(self), geolocation=(self), payment=(), usb=(), autoplay=(self "https://www.youtube.com" "https://www.youtube-nocookie.com" "https://open.spotify.com")
+
+# patch WELCOMEPROFILE: the CRM's app manifest (Add to Home Screen / Install app) with its own type
+/crm.webmanifest
+  Content-Type: application/manifest+json
