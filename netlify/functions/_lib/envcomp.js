@@ -162,6 +162,22 @@ async function medOp(who, body, deps){
     const L = []; Object.keys(store.people).forEach(function(e){ arr(store.people[e].removals).forEach(function(r){ if (r && !r.deleted && ymd(r.start)) L.push(Object.assign({ email: e, name: s(store.people[e].name) }, r)); }); });
     return { code: 200, out: { ok: true, removals: L, rules: R.removal } };
   }
+  /* patch SAFETYTRAIN: incident / near-miss reports. Any staff member reports one (the PM / super on the job); the OSHA 300 / 301 details stay
+     here (the private store), read only by admins and the Office Manager; kept 5 years+ — never deleted (archive only). A serious one
+     (death 8 h; hospital admission, amputation, eye 24 h) alerts the Safety Coordinator + the owners (_lib/safetyalert.js, quiet hours kept). */
+  if (op === 'incident') {
+    const r0 = obj(body.rec), id = uid('IC');
+    const rec = { id, refId: clip(r0.refId, 60), pid: clip(body.pid, 80), job: clip(body.job, 160), email: low(body.email), name: clip(body.name, 120), type: clip(r0.type, 40), date: ymd(r0.date) || t, time: clip(r0.time, 10), what: clip(r0.what, 2000), body: clip(r0.body, 300), treat: clip(r0.treat, 300), where: clip(r0.where, 200),
+      outcome: obj(r0.outcome), severe: obj(r0.severe), privacy: !!r0.privacy, by: clip(who.name || me, 120), byEmail: me, at: nowIso() };
+    if (!rec.what) return { code: 400, out: { ok: false, error: 'Describe what happened.' } };
+    store.incidents = arr(store.incidents).concat([rec]); await save();
+    let alert = null; try { alert = await (deps.safetyAlert || require('./safetyalert.js').severe)(rec, { name: who.name || me, email: me }); } catch (e) { alert = { error: String(e && e.message || e) }; }
+    return { code: 200, out: { ok: true, id, alerted: alert ? alert.told || 0 : 0 } };
+  }
+  if (op === 'incidents') {
+    if (!priv) return { code: 403, out: { ok: false, error: 'Admins and the Office Manager only.' } };
+    return { code: 200, out: { ok: true, cases: arr(store.incidents).filter(function(x){ return x && !x.archived; }) } };
+  }
   if (op === 'add') {
     const email = low(body.email || me), cat = s(body.cat), rec0 = obj(body.rec);
     if (!okEmail(email) && email.indexOf('@') < 0) return { code: 400, out: { ok: false, error: 'Which worker? (their e-mail)' } };

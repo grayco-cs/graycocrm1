@@ -52,7 +52,7 @@ function texts(method, q, body){ return W.fetch('/.netlify/functions/texts?' + q
 /* ── language: EN / ES per person (this computer) ── */
 function lkey(){ return 'gc_lang_' + slug(myEmail() || 'me'); }
 function lang(){ var v = lsGet(lkey(), null); if (v === 'es' || v === 'en') return v; try { return localStorage.getItem('gc_lang') === 'es' ? 'es' : 'en'; } catch (e) { return 'en'; } }
-function setLang(l){ lsSet(lkey(), l === 'es' ? 'es' : 'en'); register(); try { if (W._gcTrain && W._gcTrain.render) W._gcTrain.render(); } catch (e) {} paintJob(true); if (HUB.el) hubPaint(); }
+function setLang(l){ lsSet(lkey(), l === 'es' ? 'es' : 'en'); register(); try { if (W._gcTrain && W._gcTrain.render) W._gcTrain.render(); } catch (e) {} paintJob(true); if (HUB.el) hubPaint(); var j2 = D.getElementById('gcsf-jha'); if (j2) jhaForm(j2.getAttribute('data-pid'), { redo: !!j2.getAttribute('data-redo'), full: !!j2.getAttribute('data-full') }); }
 function t(o){ return C() ? C().L(o, lang()) : s(o && o.en); }
 function tr(en, es){ return lang() === 'es' ? es : en; }
 function langBtn(a){ return '<button type="button" class="gcsf-lang" data-sf="lang"' + (a ? ' ' + a : '') + ' aria-label="' + tr('Cambiar a español', 'Switch to English') + '">' + tr('🌐 ES', '🌐 EN') + '</button>'; }
@@ -69,7 +69,7 @@ function isOn(r){ return !!(r && r.on !== false); }
 
 /* the course card's extras (patch TRAIN modCard hooks) */
 function courseTop(m){
-  var K = C(); if (!K) return ''; var h = '<div class="gcsf-ct">' + langBtn('data-sf-m="' + esc(m.id) + '"');
+  var K = C(); if (!K) return ''; var h = '<div class="gcsf-ct"><img src="' + esc(logoSrc()) + '" alt="GrayCo" style="height:34px;width:auto;margin-right:6px">' + langBtn('data-sf-m="' + esc(m.id) + '"');
   arr(m.files).forEach(function(f){ h += '<a class="gctr-btn" style="text-decoration:none;display:inline-block" href="' + esc(f.url) + '" target="_blank" rel="noopener">📄 ' + esc(f.name) + '</a>'; });
   if (arr(m.encouraged).length) h += '<span class="gcsf-tag">⭐ ' + esc(t(K.UI.encouraged)) + '</span>';
   if (m.gate === 'restoration') h += '<span class="gcsf-tag">🦺 ' + esc(t(K.UI.beforeFirst)) + '</span>';
@@ -133,11 +133,49 @@ function crewOf(p){
   return out;
 }
 function leadOf(p){ for (var i = 0; i < LEAD_F.length; i++) { var n = names(p[LEAD_F[i]])[0]; if (n) { var u = userBy(n); return { name: s(u && u.name) || n, email: low(u && u.email) }; } } return { name: '', email: '' }; }
+/* supers: the superintendent OR an APM (owner 12/10: "APMs are also supers"), by role key — the role or role2 "Also works as" */
+var SUPER_F = ['fieldLead', 'jobLead', 'superintendent', 'super', 'supervisor', 'apm', 'assistantPm', 'assistantPM', 'foreman', 'crewLead'];
+function roleKeys(u){ var out = []; [s(u && u.role), s(u && u.role2)].forEach(function(r){ r = low(r); if (!r) return; if (/assistant|\bapm\b/.test(r)) out.push('apm'); else if (/super/.test(r)) out.push('super'); }); return out; }
+function isSuperU(u){ return roleKeys(u).length > 0; }
+function supersOf(p){
+  var lead = names(p.fieldLead || p.jobLead)[0], lu = lead && userBy(lead); if (lu && isSuperU(lu)) return [{ name: s(lu.name), email: low(lu.email) }];
+  var out = [], seen = {}; SUPER_F.concat(CREW_F).forEach(function(f){ names(p[f]).forEach(function(n){ var u = userBy(n); if (!u || !isSuperU(u) || seen[low(u.email)]) return; seen[low(u.email)] = 1; out.push({ name: s(u.name), email: low(u.email) }); }); });
+  return out;
+}
+function fillers(p, r){ var f = r.fill || 'pm', sup = supersOf(p); if ((f === 'super' || f === 'superpm') && sup.length) return sup; return [leadOf(p)]; }
+function SBk(){ try { return W._gcRP && W._gcRP.site ? W._gcRP.site() : null; } catch (e) { return null; } }
+function dailyOf(p){ var sb = SBk(), td = today(), K = C(); if (!sb || !K) return { known: false }; var g = function(d){ try { return obj(obj(sb.logGet(p.id, d)).safetyCheck); } catch (e) { return {}; } };
+  var pv = K.prevWorkday(td), st = s(p.startDate || p.start || p.startedAt).slice(0, 10); return { known: true, today: g(td), prev: g(pv), prevExpected: !!st && st <= pv }; }
+function workStarted(p){ var K = C(); if (!K || !K.isWorkday(today())) return false; try { var sb = SBk(); if (sb && sb.logGet(p.id, today())) return true; } catch (e) {} try { var cl = W._gcFieldDay ? W._gcFieldDay(p.id) : null; if (cl && cl.started) return true; } catch (e) {} return false; }
 function subsOf(p){ return arr(p.subs).filter(function(x){ return x && !/reject|declin|remov/i.test(s(x.status)); }).map(function(x){ return s(typeof x === 'object' ? (x.name || x.company) : x); }).filter(Boolean); }
 function companyOf(p){ try { if (W._gcCo && W._gcCo.ofJob) return s(W._gcCo.ofJob(p)); } catch (e) {} return s(p.companyId) || 'construction'; }
 function kindsOf(p){ try { var E = W._gcEnvCompCore; return E && E.detectKinds ? arr(E.detectKinds(p, { company: companyOf })) : []; } catch (e) { return []; } }
 function extraOf(p){ return { company: companyOf(p), kinds: kindsOf(p), crew: crewOf(p), subs: subsOf(p) }; }
-function evalJob(p){ var K = C(); if (!K || !p) return null; return K.evaluate(p, extraOf(p), { train: TRAIN, people: obj(PPL.people), today: today(), cfg: CFG }); }
+function evalJob(p){ var K = C(); if (!K || !p) return null; var E = K.evaluate(p, extraOf(p), { train: TRAIN, people: obj(PPL.people), today: today(), cfg: CFG, daily: dailyOf(p) });
+  /* the daily check only shows once the work day has started (the daily log is open / 7 am) — no timer */
+  E.rows.forEach(function(r){ r.fillers = fillers(p, r); if (r.id === 'daily' && r.status === 'missing' && !workStarted(p)) { r.status = 'later'; } });
+  E.missing = E.rows.filter(function(r){ return r.status === 'missing'; }).length; E.ok = !E.missing; return E; }
+function dailyForm(pid){
+  var K = C(), p = proj(pid), sb = SBk(); if (!K || !p) return; var cur = {}; try { cur = obj(obj(sb && sb.logGet(pid, today())).safetyCheck); } catch (e) {}
+  var inner = '<div class="m">' + esc(s(p.name)) + ' · ' + today() + ' — ' + tr('saved as the "Safety" section of today\'s daily log.', 'se guarda como la sección "Seguridad" del registro diario de hoy.') + '</div>'
+    + K.DAILY.map(function(d){ return '<h4>' + esc(t(d[1])) + '</h4>' + d[2].map(function(o){ return '<label style="display:inline-block;margin-right:14px"><input type="radio" name="gcsf-d-' + d[0] + '" value="' + o[0] + '"' + (cur[d[0]] === o[0] ? ' checked' : '') + '> ' + esc(t(o[1])) + '</label>'; }).join(''); }).join('')
+    + '<h4>' + tr('Notes (optional)', 'Notas (opcional)') + '</h4><textarea data-d="note">' + esc(s(cur.note)) + '</textarea><label>' + tr('Type your full name to sign', 'Escriba su nombre completo para firmar') + ' <input data-d="signer" value="' + esc(myName()) + '"></label>'
+    + '<div class="m">' + tr('Incident or near miss? Report it in 🦺 → Incidents (the PM is copied).', '¿Incidente o casi-accidente? Repórtelo en 🦺 → Incidentes (se copia al PM).') + '</div>';
+  var ov = modal('🗓 ' + tr('Daily safety check', 'Revisión diaria de seguridad'), inner, { id: 'gcsf-daily', acts: '<button type="button" data-sf="paper" data-id="signin">🖨 ' + tr('Sign-in sheet', 'Hoja de asistencia') + '</button><button type="button" class="pri" data-sfd="save">✍ ' + tr('Save to the daily log', 'Guardar en el registro diario') + '</button>' });
+  ov.setAttribute('data-pid', pid);
+  ov.querySelector('[data-sfd]').onclick = function(){
+    var o = {}; K.DAILY.forEach(function(d){ var x = ov.querySelector('input[name="gcsf-d-' + d[0] + '"]:checked'); if (x) o[d[0]] = x.value; });
+    o.note = s(ov.querySelector('[data-d="note"]').value); var nm = s(ov.querySelector('[data-d="signer"]').value);
+    if (K.DAILY.some(function(d){ return !o[d[0]]; })) { errIn(ov, tr('Answer all four.', 'Conteste las cuatro.')); return; } if (nm.length < 3) { errIn(ov, tr('Type your full name to sign.', 'Escriba su nombre completo para firmar.')); return; }
+    o.sig = { name: nm, email: myEmail(), at: nowIso() }; o.at = nowIso();
+    var okd = false; try { if (sb) { var lg = sb.logStart(pid, today()); if (lg && lg.signedAt) { errIn(ov, tr('Today\'s daily log is already signed.', 'El registro de hoy ya está firmado.')); return; } if (lg) { sb.logSet(pid, lg.id, { safetyCheck: o }); okd = true; } } } catch (e) { warn(e); }
+    if (!okd) saveJob(pid, function(S){ S.daily = obj(S.daily); S.daily[today()] = o; });
+    ov.remove(); toast(tr('🗓 Daily safety check saved in today\'s daily log.', '🗓 Revisión diaria guardada en el registro de hoy.')); paintJob(true);
+  };
+}
+/* inside the daily log (patch SITEBOOK hook): the Safety section */
+W._gcSafetyLogHtml = function(p, lg){ var K = C(); if (!K || !p || K.jobScope(p) !== 'com') return ''; var c = obj(lg && lg.safetyCheck);
+  return '<div class="lb">🦺 Safety</div><div class="m">' + (c.sig ? K.DAILY.map(function(d){ var o = d[2].filter(function(x){ return x[0] === c[d[0]]; })[0]; return esc(t(d[1])) + ' <b>' + esc(o ? t(o[1]) : '—') + '</b>'; }).join(' · ') + ' — ✍ ' + esc(c.sig.name) : tr('Daily safety check not done yet.', 'Revisión diaria sin hacer.')) + (lg && lg.signedAt ? '' : ' <button type="button" class="gc-rp-btn" data-sf="daily" data-pid="' + esc(p.id) + '">🗓 ' + tr('Daily safety check', 'Revisión diaria') + '</button>') + '</div>'; };
 
 /* ── the look (no navy) ── */
 function css(){
@@ -145,7 +183,7 @@ function css(){
   st.textContent = '.gcsf{border:1px solid #d6d3d1;border-radius:12px;background:#fff;margin:10px 0;padding:10px 12px;font:13.5px/1.4 Inter,Arial,sans-serif;color:#1c1917}'
     + '.gcsf h3{margin:0 0 6px;font-size:15px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}.gcsf .chip{display:inline-block;border-radius:999px;padding:1px 8px;font:700 11.5px Arial;border:1px solid}'
     + '.gcsf .ok{background:#dcfce7;color:#166534;border-color:#86efac}.gcsf .miss{background:#fee2e2;color:#991b1b;border-color:#fca5a5}.gcsf .ask{background:#fef3c7;color:#92400e;border-color:#fcd34d}.gcsf .chk{background:#e0f2fe;color:#075985;border-color:#7dd3fc}'
-    + '.gcsf table{width:100%;border-collapse:collapse}.gcsf td,.gcsf th{border-top:1px solid #e7e5e4;padding:6px 5px;vertical-align:top;text-align:left;font-size:13px}.gcsf th{font-size:11.5px;color:#57534e;text-transform:uppercase;letter-spacing:.03em}'
+    + '.gcsf table{width:100%;border-collapse:collapse}.gcsf td:first-child{min-width:220px}.gcsf td,.gcsf th{border-top:1px solid #e7e5e4;padding:6px 5px;vertical-align:top;text-align:left;font-size:13px}.gcsf th{font-size:11.5px;color:#57534e;text-transform:uppercase;letter-spacing:.03em}'
     + '.gcsf button,.gcsf-m button,.gcsf-lang,.gcsf-ct button{border:1px solid #a8a29e;background:#fafaf9;color:#1c1917;border-radius:8px;padding:4px 9px;font:600 12.5px Arial;cursor:pointer;min-height:30px;margin:2px 3px 2px 0}'
     + '.gcsf button.pri,.gcsf-m button.pri{background:#b45309;border-color:#b45309;color:#fff}.gcsf .ppl{font-size:12px;color:#44403c}.gcsf .ppl b{font-weight:700}.gcsf .why{color:#991b1b}.gcsf .m{color:#57534e;font-size:12px}'
     + '.gcsf-ov{position:fixed;inset:0;background:rgba(28,25,23,.45);z-index:2147483100;display:flex;align-items:flex-start;justify-content:center;overflow:auto;padding:24px 10px}'
@@ -158,6 +196,8 @@ function css(){
     + '.gcsf-warn{background:#fef3c7;border:1px solid #fcd34d;color:#78350f;border-radius:8px;padding:6px 8px;margin:6px 0}.gcsf-bad{background:#fee2e2;border:1px solid #fca5a5;color:#7f1d1d;border-radius:8px;padding:6px 8px;margin:6px 0}'
     + '.gcsf-ok{background:#f0fdf4;border:1px solid #86efac;color:#14532d;border-radius:8px;padding:6px 8px;margin:6px 0}.gcsf-sign{margin:6px 0}.gcsf-sign input{border:1px solid #d6d3d1;border-radius:7px;padding:6px;font:14px Arial}'
     + '.gcsf-ct{display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin:4px 0 8px}.gcsf-tag{display:inline-block;background:#fef3c7;color:#78350f;border-radius:999px;padding:2px 9px;font:700 11.5px Arial}'
+    + '.gcsf-chip{display:inline-block;margin-left:6px;padding:1px 7px;border-radius:999px;background:#fef3c7;color:#92400e;border:1px solid #fcd34d;font:700 11px Arial;vertical-align:middle;white-space:nowrap}'
+    + '#gcsf-hub select{max-width:150px;font-size:12.5px;padding:4px}#gcsf-hub td:first-child{min-width:190px;max-width:260px}'
     + '.gcsf-err{color:#991b1b;font-weight:700;font-size:12.5px;margin-top:4px}'
     + '@media (max-width:640px){.gcsf-m{padding:10px}.gcsf td,.gcsf th,.gcsf-m td,.gcsf-m th{font-size:12px}.gcsf-hide-s{display:none}}';
   (D.head || D.documentElement).appendChild(st);
@@ -170,19 +210,25 @@ function modal(title, inner, opt){
   D.body.appendChild(ov); return ov;
 }
 function errIn(ov, m){ var e = ov && ov.querySelector('[data-err]'); if (e) e.textContent = m || ''; }
-function openPaper(id, lng, ctx){ var K = C(); if (!K) return; var h = K.paper(id, lng || lang(), ctx || {}); if (!h) return; try { if (W._gcOpenDocHTML) { W._gcOpenDocHTML(h); return; } } catch (e) {} var w = W.open('', '_blank'); if (w) { w.document.write(h); w.document.close(); } }
+function logoSrc(){ try { return s(W.GC_LOGO_PRINT || W.GC_LOGO_B64) || '/grayco-logo.jpg'; } catch (e) { return '/grayco-logo.jpg'; } }
+function brand(ctx){ ctx = Object.assign({}, ctx || {}); try { if (!ctx.head && typeof W._gcDocHeader === 'function') ctx.head = W._gcDocHeader({}); } catch (e) {} ctx.logo = ctx.logo || logoSrc(); return ctx; }
+function openPaper(id, lng, ctx){ var K = C(); if (!K) return; var h = K.paper(id, lng || lang(), brand(ctx)); if (!h) return; try { if (W._gcOpenDocHTML) { W._gcOpenDocHTML(h); return; } } catch (e) {} var w = W.open('', '_blank'); if (w) { w.document.write(h); w.document.close(); } }
 function coordName(){ return COORD.set ? COORD.name || COORD.email : ''; }
 
 /* ═════ the job's 🦺 Safety docs panel ═════ */
 var DOC_BTNS = { jha: ['jha', '📋', 'Job hazard assessment', 'Evaluación de peligros'], ecard: ['ecard', '🚑', 'Site emergency card', 'Tarjeta de emergencia'], sign_ozone: ['sign_ozone', '🪧', 'Ozone sign', 'Letrero de ozono'], sign_lead: ['sign_lead', '🪧', 'Lead sign', 'Letrero de plomo'],
-  sub_ack: ['sub_ack', '✍', 'Sub acknowledgment', 'Acuse del subcontratista'], hepb: ['hepb', '💉', 'Hepatitis B offer', 'Oferta hepatitis B'], renovate_right: ['', '📗', 'Renovate Right (staff hand it over — ☣️ card)', 'Renovate Right (lo entrega el personal — tarjeta ☣️)'], asb_test: ['', '🧪', 'Asbestos test before disturbing', 'Prueba de asbesto antes de tocar'] };
-function statusChip(st){ var K = C(); return st === 'done' ? '<span class="chip ok">✅ ' + tr('Done', 'Listo') + '</span>' : st === 'ask' ? '<span class="chip ask">⏳ ' + tr('Waiting for approval', 'Esperando aprobación') + '</span>' : st === 'check' ? '<span class="chip chk">☑ ' + tr('Check the ☣️ card', 'Revise la tarjeta ☣️') + '</span>' : st === 'nobody' ? '<span class="chip chk">' + tr('Nobody assigned yet', 'Nadie asignado aún') + '</span>' : st === 'optional' ? '<span class="chip chk">' + tr('Optional (residential)', 'Opcional (residencial)') + '</span>' : '<span class="chip miss">⚠ ' + tr('Missing', 'Falta') + '</span>'; }
+  sub_ack: ['sub_ack', '✍', 'Sub acknowledgment', 'Acuse del subcontratista'], hepb: ['hepb', '💉', 'Hepatitis B offer', 'Oferta hepatitis B'], renovate_right: ['', '📗', 'Renovate Right (staff hand it over — ☣️ card)', 'Renovate Right (lo entrega el personal — tarjeta ☣️)'], asb_test: ['', '🧪', 'Asbestos test before disturbing', 'Prueba de asbesto antes de tocar'], signin: ['signin', '🖨', 'Sign-in sheet', 'Hoja de asistencia'], daily: ['', '🗓', 'Daily safety check (daily log)', 'Revisión diaria de seguridad (registro diario)'], chemlist: ['chemlist', '🧪', 'Chemical / SDS list for the job', 'Lista de químicos / SDS del trabajo'] };
+var RN = { jha: ['Job hazard assessment (JHA)', 'Evaluación de peligros (JHA)'], ecard: ['Site emergency card', 'Tarjeta de emergencia'], subs: ['Sub safety acknowledgment', 'Acuse de seguridad del subcontratista'], chem: ['Chemical / SDS list for the job', 'Lista de químicos / SDS'], daily: ['Daily safety check (daily log)', 'Revisión diaria de seguridad'],
+  train: ['Restoration Safety Program training', 'Capacitación del Programa de Seguridad'], lead: ['Lead RRP items (pre-1978)', 'Requisitos de plomo RRP (antes de 1978)'], asb: ['Asbestos test prompt (pre-1981 / suspect)', 'Prueba de asbesto (antes de 1981 / sospechoso)'], bbp: ['Bloodborne pathogens + hepatitis B offer', 'Patógenos de la sangre + oferta de hepatitis B'],
+  mold: ['Mold PPE level on the JHA', 'Nivel de EPP para moho'], fire: ['Fire / smoke PPE level on the JHA', 'Nivel de EPP de fuego / humo'], ozone: ['Ozone "do not enter" sign', 'Letrero de ozono "no entrar"'], incident: ['Incident / near-miss report + review', 'Reporte de incidente + revisión'] };
+function rn(id){ var x = RN[id]; return x ? tr(x[0], x[1]) : id; }
+function statusChip(st){ var K = C(); return st === 'done' ? '<span class="chip ok">✅ ' + tr('Done', 'Listo') + '</span>' : st === 'ask' ? '<span class="chip ask">⏳ ' + tr('Waiting for approval', 'Esperando aprobación') + '</span>' : st === 'check' ? '<span class="chip chk">☑ ' + tr('Check the ☣️ card', 'Revise la tarjeta ☣️') + '</span>' : st === 'nobody' ? '<span class="chip chk">' + tr('Nobody assigned yet', 'Nadie asignado aún') + '</span>' : st === 'later' ? '<span class="chip chk">' + tr('After the work day starts', 'Cuando empiece el día') + '</span>' : st === 'optional' ? '<span class="chip chk">' + tr('Optional (residential)', 'Opcional (residencial)') + '</span>' : '<span class="chip miss">⚠ ' + tr('Missing', 'Falta') + '</span>'; }
 function amPm(p){ var l = leadOf(p), me = myEmail(); return !!((l.email && l.email === me) || (l.name && low(l.name) === low(myName()))); }
 function canApprove(p, r){ var to = r.askTo || 'pm'; return admin() || (to === 'pm' && amPm(p)) || (to === 'coord' && isCoord()); }
 function panelHtml(p, E){
   var K = C(), f = E.facts, lead = leadOf(p), ad = admin() || isCoord();
   var facts = [f.scope === 'com' ? tr('COMMERCIAL', 'COMERCIAL') : tr('RESIDENTIAL', 'RESIDENCIAL') + (f.scopeSet ? '' : tr(' (not set on the job — treated as residential)', ' (sin marcar — se trata como residencial)')), f.resto ? tr('restoration', 'restauración') : '', f.cat3 ? 'Cat 3' : '', f.mold ? tr('mold', 'moho') : '', f.fire ? tr('fire', 'fuego') : '', f.odor ? tr('odor / ozone', 'olor / ozono') : '', f.year ? tr('built ', 'construido ') + f.year : tr('year built unknown', 'año desconocido'), f.subs.length ? f.subs.length + ' sub' + (f.subs.length > 1 ? 's' : '') : ''].filter(Boolean).join(' · ');
-  var h = '<h3>🦺 ' + tr('Safety docs', 'Documentos de seguridad') + ' ' + (E.missing ? '<span class="chip miss">' + E.missing + tr(' missing', ' faltan') + '</span>' : '<span class="chip ok">✅ ' + tr('all done', 'todo listo') + '</span>') + (E.block.length ? '<span class="chip miss">⛔ ' + tr('blocks clock-in', 'bloquea la entrada') + '</span>' : '') + langBtn() + '<button type="button" data-sf="hub">' + tr('🦺 Safety program', '🦺 Programa') + '</button></h3>'
+  var h = '<h3>🦺 ' + tr('Safety docs', 'Documentos de seguridad') + ' ' + (E.missing ? '<span class="gcsf-chip">' + chipHtml(E.missing) + '</span>' : '<span class="chip ok">✅ ' + tr('all done', 'todo listo') + '</span>') + (E.block.length ? '<span class="chip miss">⛔ ' + tr('blocks clock-in', 'bloquea la entrada') + '</span>' : '') + langBtn() + '<button type="button" data-sf="hub">' + tr('🦺 Safety program', '🦺 Programa') + '</button></h3>'
     + '<div class="m">' + esc(facts) + ' · ' + tr('Job PM: ', 'PM del trabajo: ') + '<b>' + esc(lead.name || tr('not set', 'sin asignar')) + '</b> · ' + tr('Nothing here is ever sent to the customer.', 'Nada de esto se envía al cliente.') + '</div>';
   h += '<table><tr><th>' + tr('When', 'Cuándo') + '</th><th>' + tr('Documents', 'Documentos') + '</th><th class="gcsf-hide-s">' + tr('Who signs', 'Quién firma') + '</th><th>' + tr('Status', 'Estado') + '</th></tr>';
   E.rows.forEach(function(r){
@@ -193,6 +239,8 @@ function panelHtml(p, E){
       if (d === 'jha') return '<button type="button" class="pri" data-sf="jha">📋 ' + tr(C().latest(obj(p.safety).jha) ? 'Open / redo' : 'Fill in', C().latest(obj(p.safety).jha) ? 'Abrir / repetir' : 'Llenar') + ' — ' + tr(b[2], b[3]) + '</button>';
       if (d === 'ecard') return '<button type="button" class="pri" data-sf="ecard">🚑 ' + tr(b[2], b[3]) + '</button>';
       if (d === 'sign_ozone' || d === 'sign_lead') return '<button type="button" data-sf="paper" data-id="' + d + '">' + b[1] + ' ' + tr(b[2], b[3]) + ' (EN/ES)</button>' + (d === 'sign_ozone' ? '<button type="button" data-sf="mark" data-k="ozone">' + tr('✓ Posted', '✓ Puesto') + '</button>' : '');
+      if (d === 'daily') return '<button type="button" class="pri" data-sf="daily">🗓 ' + tr('Daily safety check (in the daily log)', 'Revisión diaria (en el registro diario)') + '</button>';
+      if (d === 'chemlist') return '<button type="button" data-sf="paper" data-id="chemlist">🧪 ' + tr('Chemical / SDS list', 'Lista de químicos / SDS') + '</button><button type="button" data-sf="mark" data-k="chem">' + tr('✓ List done for this job', '✓ Lista lista para este trabajo') + '</button>';
       if (d === 'signin') return '<button type="button" data-sf="paper" data-id="signin">🖨 ' + tr('Sign-in sheet (EN/ES)', 'Hoja de asistencia (EN/ES)') + '</button><button type="button" data-sf="mark" data-k="signin">' + tr('✓ Toolbox talk held', '✓ Charla realizada') + '</button>';
       if (d === 'incident') return '<button type="button" data-sf="hub" data-tab="inc">🚑 ' + tr('Incident report / review', 'Reporte / revisión de incidente') + '</button>';
       if (d === 'sub_ack') return '<button type="button" data-sf="paper" data-id="sub_ack">✍ ' + tr(b[2], b[3]) + ' (EN/ES)</button>';
@@ -203,9 +251,9 @@ function panelHtml(p, E){
     }).join(' ');
     var ppl = r.people.length ? '<div class="ppl">' + r.people.map(function(x){ return (x.ok ? '✅ ' : '⚠ ') + '<b>' + esc(x.name) + '</b>' + (x.why ? ' — <span class="why">' + esc(x.why) + '</span>' : '') + (r.id === 'subs' && !x.ok ? ' <button type="button" data-sf="subsign" data-n="' + esc(x.name) + '">' + tr('✍ Record signed', '✍ Anotar firmado') + '</button>' : ''); }).join('<br>') + '</div>' : '';
     var who = t(K.WHO[r.who]) + (r.who === 'lead' && lead.name ? ': ' + esc(lead.name) : '');
-    var mode = '<div class="m">' + esc(t(K.MODE_T[r.mode])) + ' · ' + esc(t(K.SCOPE_T[r.scope] || K.SCOPE_T.both)) + (r.stale ? ' · <b class="why">' + tr('missing since ' + r.since + ' — escalated to the Safety Coordinator', 'falta desde ' + r.since + ' — avisado al Coordinador') + '</b>' : '') + (r.rule.before ? ' · ' + (r.gate === 'block' ? tr('⛔ Block before work', '⛔ Bloquear antes de trabajar') : tr('Warn before work', 'Avisar antes de trabajar')) : '') + (obj(obj(p.safety).over)[r.id] ? ' · ' + tr('override', 'cambio') + ': ' + esc(obj(p.safety.over[r.id]).why) : '') + '</div>';
+    var mode = '<div class="m">' + esc(t(K.MODE_T[r.mode])) + ' · ' + esc(t(K.SCOPE_T[r.scope] || K.SCOPE_T.both)) + (r.stale ? ' · <b class="why">' + tr('missing since ' + r.since + ' — on the Safety Coordinator\'s To-Do', 'falta desde ' + r.since + ' — en los pendientes del Coordinador') + '</b>' : '') + (r.rule.before ? ' · ' + (r.gate === 'block' ? tr('⛔ Block before work', '⛔ Bloquear antes de trabajar') : tr('Warn before work', 'Avisar antes de trabajar')) : '') + (obj(obj(p.safety).over)[r.id] ? ' · ' + tr('override', 'cambio') + ': ' + esc(obj(p.safety.over[r.id]).why) : '') + '</div>';
     var askB = r.status === 'ask' && canApprove(p, r) ? '<br><button type="button" class="pri" data-sf="approve" data-r="' + r.id + '">✅ ' + tr('Approve', 'Aprobar') + '</button><button type="button" data-sf="deny" data-r="' + r.id + '">✗ ' + tr('No', 'No') + '</button>' : '';
-    h += '<tr data-rule="' + r.id + '"><td>' + esc(t(r.rule.t)) + mode + (r.note ? '<div class="m">' + esc(r.note) + '</div>' : '') + '</td><td>' + docs + ppl + '</td><td class="gcsf-hide-s">' + who + '</td><td>' + statusChip(r.status) + askB + (admin() ? '<br><button type="button" data-sf="over" data-r="' + r.id + '">⚙ ' + tr('Override', 'Cambiar') + '</button>' : '') + '</td></tr>';
+    h += '<tr data-rule="' + r.id + '"><td><b>' + esc(rn(r.id)) + '</b><div class="m">' + esc(t(r.rule.t)) + '</div>' + mode + (r.note ? '<div class="m">' + esc(r.note) + '</div>' : '') + '</td><td>' + docs + ppl + '</td><td class="gcsf-hide-s">' + who + '</td><td>' + statusChip(r.status) + askB + (admin() ? '<br><button type="button" data-sf="over" data-r="' + r.id + '">⚙ ' + tr('Override', 'Cambiar') + '</button>' : '') + '</td></tr>';
   });
   if (!E.rows.length) h += '<tr><td colspan="4" class="m">' + tr('No safety papers needed for this job right now.', 'Este trabajo no necesita documentos de seguridad por ahora.') + '</td></tr>';
   h += '</table>';
@@ -243,7 +291,8 @@ function checkJob(p){
     if (out.length) escalate(p, 'stale', out.map(function(r){ return t(r.rule.t).split(':')[0] + ' (' + tr('missing since ', 'falta desde ') + r.since + ')'; }));
   } catch (e) { warn(e); }
 }
-function escalate(p, kind, items){ return fnPost('envcomp', { op: 'safetyesc', pid: s(p.id), job: s(p.name), kind: kind, items: items, pm: leadOf(p).name }).then(function(j){ return j; }); }
+/* escalations are To-Do lines only (owner 12/10: no texts / e-mails / digests for missing safety papers) — kept on the job: S.esc (stale) and S.overLog (overrides) */
+function escalate(){ return null; }
 W._gcSafetyCheckJob = function(pid){ var p = proj(pid); if (p) checkJob(p); };
 /* Cat 3 / trauma: the first day each person is on it starts their 10-working-day hepatitis B clock (kept on the job) */
 function stampAssigned(p){
@@ -251,7 +300,20 @@ function stampAssigned(p){
   E.facts.crew.forEach(function(c){ if (c.email && !have[c.email]) add[c.email] = today(); });
   if (Object.keys(add).length) saveJob(p.id, function(S){ S.bbpAssigned = Object.assign({}, obj(S.bbpAssigned), add); });
 }
-try { if (typeof W.__GC_BEAT === 'function') W.__GC_BEAT('safety docs (SAFETYTRAIN)', function(){ paintJob(false); }); } catch (e) { warn(e); }
+/* the small amber chip on the job's row / card in the Projects list (owner 12/10: "⚠ 1 safety doc" — no popups, bars or sounds) */
+var CHIPC = {};
+function chipFor(p){ var k = s(p.updatedAt) + '|' + s(CFG.updatedAt) + '|' + today(); var c = CHIPC[p.id]; if (c && c.k === k) return c.n; var E = null; try { E = evalJob(p); } catch (e) {} var n = E ? E.missing : 0; CHIPC[p.id] = { k: k, n: n }; return n; }
+function chipHtml(n){ return n ? '⚠ ' + n + tr(' safety doc' + (n > 1 ? 's' : ''), n > 1 ? ' docs de seguridad' : ' doc de seguridad') : ''; }
+function paintChips(){
+  try { if (D.hidden || !C()) return; var els = D.querySelectorAll('[data-co-job]'); if (!els.length) return; css();
+    Array.prototype.forEach.call(els, function(el){ if (el.closest('#gcsf-job')) return; var pid = el.getAttribute('data-co-job'), p = proj(pid); var host = el.parentElement; if (!p || !host) return;
+      var n = chipFor(p), cur = host.querySelector(':scope > .gcsf-chip'); var h = chipHtml(n);
+      if (!n) { if (cur) cur.remove(); return; }
+      if (!cur) { cur = D.createElement('span'); cur.className = 'gcsf-chip'; cur.setAttribute('data-gcsf-chip', pid); cur.setAttribute('role', 'status'); el.insertAdjacentElement('afterend', cur); }
+      if (cur.textContent !== h) { cur.textContent = h; cur.title = tr('Missing safety papers — open the job → 🦺 Safety docs', 'Faltan documentos de seguridad — abra el trabajo → 🦺'); } });
+  } catch (e) { W.__gcSfErr = String(e && e.stack || e); }
+}
+try { if (typeof W.__GC_BEAT === 'function') W.__GC_BEAT('safety docs (SAFETYTRAIN)', function(){ paintJob(false); paintChips(); }); } catch (e) { warn(e); }
 
 /* ═════ the job hazard assessment ═════ */
 function jhaForm(pid, opt){
@@ -305,7 +367,7 @@ function startGuard(p, go){
     var miss = E.rows.filter(function(r){ return r.status === 'missing' && r.rule.before; }); if (!miss.length) return false;
     var block = miss.filter(function(r){ return r.gate === 'block'; }), ov2 = obj(obj(p.safety).startOk)[today()];
     var list = miss.map(function(r){ return '• ' + t(r.rule.t); }).join('\n');
-    if (!block.length || ov2) { toast('⚠ ' + tr('Before work: ', 'Antes de trabajar: ') + miss.map(function(r){ return t({ en: r.docs[0] === 'jha' ? 'job hazard assessment' : r.docs[0] === 'ecard' ? 'site emergency card' : 'asbestos test', es: r.docs[0] === 'jha' ? 'evaluación de peligros' : r.docs[0] === 'ecard' ? 'tarjeta de emergencia' : 'prueba de asbesto' }); }).join(', ') + tr(' not done yet.', ' sin hacer.')); return false; }
+    if (!block.length || ov2) return false;   /* Warn: nothing pops up — the amber chip on the job and one To-Do line (owner 12/10) */
     var ov = modal('⛔ ' + tr('Safety papers first', 'Primero los documentos de seguridad'), '<div class="gcsf-bad" style="white-space:pre-line">' + esc(tr('These must be signed before work starts on this job:\n', 'Esto se firma antes de empezar en este trabajo:\n') + list) + '</div>'
       + (admin() ? '<label>' + tr('Admin override — reason', 'Cambio de administrador — razón') + '<br><input data-sfo-why style="width:100%"></label>' : '<div class="m">' + tr('An admin can let you start with a reason.', 'Un administrador puede dejarle empezar con una razón.') + '</div>'),
       { id: 'gcsf-block', acts: '<button type="button" class="pri" data-sfb="jha">📋 ' + tr('Fill in now', 'Llenar ahora') + '</button>' + (admin() ? '<button type="button" data-sfb="ok">' + tr('Override and start', 'Cambiar y empezar') + '</button>' : '') });
@@ -322,7 +384,7 @@ function startGuard(p, go){
 
 /* ═════ 🦺 Safety (the hub) ═════ */
 var HUB = { el: null, tab: 'docs', med: null, inc: null };
-function open(tab){ if (tab) HUB.tab = tab; pull().then(function(){ if (HUB.el) hubPaint(); }); if (!COORD.at) { COORD.at = 1; pullCoord().then(function(){ if (HUB.el) hubPaint(); }); } HUB.el = modal('🦺 ' + tr('Restoration Safety Program', 'Programa de Seguridad en Restauración'), '', { id: 'gcsf-hub' }); hubPaint(); return HUB.el; }
+function open(tab){ if (tab) HUB.tab = tab; later(function(){ var m = D.querySelector('#gcsf-hub .gcsf-m'); if (m) m.style.maxWidth = '1320px'; }, 0); pull().then(function(){ if (HUB.el) hubPaint(); }); if (!COORD.at) { COORD.at = 1; pullCoord().then(function(){ if (HUB.el) hubPaint(); }); } HUB.el = modal('🦺 ' + tr('Restoration Safety Program', 'Programa de Seguridad en Restauración'), '', { id: 'gcsf-hub' }); hubPaint(); return HUB.el; }
 var TABS = [['docs', '📄', 'Documents', 'Documentos'], ['rules', '⚙', 'Rules', 'Reglas'], ['people', '👥', 'People', 'Personal'], ['mine', '✍', 'My papers', 'Mis documentos'], ['inc', '🚑', 'Incidents', 'Incidentes'], ['coord', '🦺', 'Safety Coordinator', 'Coordinador de Seguridad']];
 function hubPaint(){
   var ov = D.getElementById('gcsf-hub'); if (!ov) { HUB.el = null; return; } HUB.el = ov; var K = C(); if (!K) return;
@@ -343,14 +405,15 @@ function tabDocs(){
 function tabRules(){
   var K = C(), ad = admin(), h = '<h4>' + tr('How each paper is added to jobs', 'Cómo se agrega cada documento a los trabajos') + '</h4><div class="m">' + tr('Checked when a job is opened, created or saved (type, year built, water category, mold, fire / odor, crew, subs) and in the nightly sweep — never on a new timer. Commercial / residential comes from the job\'s Commercial box; a job without it counts as residential. Customers never get anything.', 'Se revisa al abrir, crear o guardar un trabajo y en la revisión nocturna — nunca con un reloj nuevo. Comercial / residencial sale de la casilla Comercial del trabajo; sin ella cuenta como residencial. Los clientes nunca reciben nada.') + '</div>';
   var gsel = function(r, k, v){ if (!r.before) return '<span class="m">—</span>'; if (!ad) return v === 'block' ? tr('⛔ Block', '⛔ Bloquear') : tr('Warn', 'Avisar'); return '<select data-sf-g' + k + '="' + r.id + '" aria-label="' + k + '"><option value="warn"' + (v === 'warn' ? ' selected' : '') + '>' + tr('Warn', 'Avisar') + '</option><option value="block"' + (v === 'block' ? ' selected' : '') + '>' + tr('⛔ Block (admin override)', '⛔ Bloquear (cambio de admin)') + '</option></select>'; };
-  h += '<div style="overflow-x:auto"><table><tr><th>' + tr('Rule → documents', 'Regla → documentos') + '</th><th>' + tr('Mode', 'Modo') + '</th><th>' + tr('Applies to', 'Aplica a') + '</th><th>' + tr('Before work — commercial', 'Antes — comercial') + '</th><th>' + tr('Before work — residential', 'Antes — residencial') + '</th><th>' + tr('Who signs / does it', 'Quién firma / lo hace') + '</th><th>' + tr('"Ask first" goes to', '"Preguntar" va a') + '</th></tr>';
+  h += '<div style="overflow-x:auto"><table><tr><th>' + tr('Rule → documents', 'Regla → documentos') + '</th><th>' + tr('Mode', 'Modo') + '</th><th>' + tr('Applies to', 'Aplica a') + '</th><th>' + tr('Before work — commercial', 'Antes — comercial') + '</th><th>' + tr('Before work — residential', 'Antes — residencial') + '</th><th>' + tr('Who fills it — commercial', 'Quién lo llena — comercial') + '</th><th>' + tr('Who fills it — residential', 'Quién lo llena — residencial') + '</th><th>' + tr('Who signs', 'Quién firma') + '</th><th>' + tr('"Ask first" goes to', '"Preguntar" va a') + '</th></tr>';
+  var fsel = function(r, k){ var v = K.fillOf(r, CFG, k); if (!ad) return esc(t(K.FILL_T[v])); return '<select data-sf-f' + k + '="' + r.id + '" aria-label="fill ' + k + '">' + K.FILLS.map(function(x){ return '<option value="' + x + '"' + (x === v ? ' selected' : '') + '>' + esc(t(K.FILL_T[x])) + '</option>'; }).join('') + '</select>'; };
   K.RULES.forEach(function(r){
     var m = K.modeOf(r, CFG, {}), sc = K.scopeOf(r, CFG), at = K.askToOf(r, CFG);
     var mSel = ad ? '<select data-sf-mode="' + r.id + '">' + K.MODES.map(function(x){ return '<option value="' + x + '"' + (x === m ? ' selected' : '') + '>' + esc(t(K.MODE_T[x])) + '</option>'; }).join('') + '</select>' : esc(t(K.MODE_T[m]));
     var sSel = sc === 'person' ? '<span class="m">' + esc(t(K.SCOPE_T.person)) + '</span>' : ad ? '<select data-sf-scope="' + r.id + '">' + K.SCOPES.map(function(x){ return '<option value="' + x + '"' + (x === sc ? ' selected' : '') + '>' + esc(t(K.SCOPE_T[x])) + '</option>'; }).join('') + '</select>' : esc(t(K.SCOPE_T[sc]));
     var aSel = ad ? '<select data-sf-askto="' + r.id + '">' + K.ASK_TO.map(function(x){ return '<option value="' + x + '"' + (x === at ? ' selected' : '') + '>' + esc(t(K.ASK_T[x])) + '</option>'; }).join('') + '</select>' : esc(t(K.ASK_T[at]));
     var resNote = obj(r.opt).res ? '<div class="m">' + tr('optional on residential', 'opcional en residencial') + '</div>' : '';
-    h += '<tr data-rule="' + r.id + '"><td><b>' + esc(t(r.t)) + '</b><div class="m">' + r.docs.map(function(d){ return esc(/^course:/.test(d) ? tr('🎓 Restoration Safety Program', '🎓 Programa de Seguridad') : /^jha:/.test(d) ? tr('PPE level on the JHA', 'nivel de EPP en la evaluación') : DOC_BTNS[d] && K.paperTitle(d, lang()) === d ? tr(DOC_BTNS[d][2], DOC_BTNS[d][3]) : K.paperTitle(d, lang())); }).join(' · ') + '</div></td><td>' + mSel + '</td><td>' + sSel + '</td><td>' + gsel(r, 'com', K.gateOf(r, CFG, 'com')) + '</td><td>' + gsel(r, 'res', K.gateOf(r, CFG, 'res')) + resNote + '</td><td>' + esc(t(K.WHO[r.who])) + '</td><td>' + aSel + '</td></tr>';
+    h += '<tr data-rule="' + r.id + '"><td><b title="' + esc(t(r.t)) + '">' + esc(rn(r.id)) + '</b><div class="m">' + r.docs.map(function(d){ return esc(/^course:/.test(d) ? tr('🎓 Restoration Safety Program', '🎓 Programa de Seguridad') : /^jha:/.test(d) ? tr('PPE level on the JHA', 'nivel de EPP en la evaluación') : DOC_BTNS[d] && K.paperTitle(d, lang()) === d ? tr(DOC_BTNS[d][2], DOC_BTNS[d][3]) : K.paperTitle(d, lang())); }).join(' · ') + '</div></td><td>' + mSel + '</td><td>' + sSel + '</td><td>' + gsel(r, 'com', K.gateOf(r, CFG, 'com')) + '</td><td>' + gsel(r, 'res', K.gateOf(r, CFG, 'res')) + resNote + '</td><td>' + fsel(r, 'com') + '</td><td>' + fsel(r, 'res') + '</td><td>' + esc(t(K.WHO[r.who])) + '</td><td>' + aSel + '</td></tr>';
   });
   h += '</table></div>' + (ad ? '<div class="acts" style="position:static"><button type="button" class="pri" data-sf="saverules">' + tr('Save rules', 'Guardar reglas') + '</button></div>' : '<div class="m">' + tr('Admins change the rules.', 'Los administradores cambian las reglas.') + '</div>');
   h += '<h4>' + tr('Who does what', 'Quién hace qué') + '</h4><ul><li>' + tr('The job\'s PM (or APM / job lead) fills in the JHA, the emergency card, incident reports and the OSHA 301 details, adds the job\'s chemicals / SDS, and makes sure the assigned techs and subs sign. The PM gets the to-dos.', 'El PM del trabajo (o APM / líder) llena la evaluación, la tarjeta de emergencia, los reportes de incidentes y los detalles OSHA 301, agrega los químicos / SDS del trabajo y se asegura de que los técnicos y subcontratistas firmen. El PM recibe los pendientes.') + '</li>'
@@ -425,12 +488,13 @@ D.addEventListener('click', function(e){
   e.preventDefault(); e.stopPropagation();
   var ov = b.closest('.gcsf-ov'), job = b.closest('#gcsf-job'), pid = job ? job.getAttribute('data-pid') : openPid(), p = pid ? proj(pid) : null;
   if (a === 'x') { if (ov) ov.remove(); if (ov && ov.id === 'gcsf-hub') HUB.el = null; return; }
-  if (a === 'lang') { setLang(lang() === 'es' ? 'en' : 'es'); var j2 = D.getElementById('gcsf-jha'); if (j2) jhaForm(j2.getAttribute('data-pid'), { redo: !!j2.getAttribute('data-redo'), full: !!j2.getAttribute('data-full') }); return; }
+  if (a === 'lang') { setLang(lang() === 'es' ? 'en' : 'es'); return; }
   if (a === 'hub') { open(b.getAttribute('data-tab') || HUB.tab); return; }
   if (a === 'tab') { HUB.tab = b.getAttribute('data-tab'); hubPaint(); return; }
   if (a === 'train') { try { W._gcTrain.open(); } catch (x) {} return; }
   if (a === 'jha') { if (p) jhaForm(p.id); return; }
   if (a === 'ecard') { if (p) ecardForm(p.id); return; }
+  if (a === 'daily') { var dp = b.getAttribute('data-pid') || (p && p.id); if (dp) dailyForm(dp); return; }
   if (a === 'paper') { var id = b.getAttribute('data-id'), ctx = { job: p ? { name: p.name, address: p.address } : {}, coordinator: coordName(), person: myName(), date: today(), trainer: myName(), course: tr('GrayCo Restoration Safety Program', 'Programa de Seguridad en Restauración de GrayCo') };
     if (id === 'chemlist' || id === 'label') { try { var ms = W._gcSds && W._gcSds.list ? arr(W._gcSds.list()) : []; ctx.materials = ms.map(function(m){ return { name: s(m.name), use: s(m.use || m.for || m.purpose), hazards: s(m.hazards), sds: !!s(m.sds || m.sdsUrl), signal: s(m.signal), ppe: s(m.ppe), dont: arr(m.donts || m.dont).join('; ') || s(m.dont), maker: s(m.maker || m.brand) }; }); ctx.material = ctx.materials[0] || {}; } catch (x) {} }
     if (id === 'osha300' || id === 'osha300a') { oshaPrint(id); return; }
@@ -450,7 +514,7 @@ D.addEventListener('click', function(e){
     o3.querySelector('[data-sfo]').onclick = function(){ var m = s(o3.querySelector('[data-m]').value), w = s(o3.querySelector('[data-w]').value); if (w.length < 3) { errIn(o3, tr('Write the reason.', 'Escriba la razón.')); return; }
       saveJob(p.id, function(S){ S.over = obj(S.over); if (m) S.over[rid2] = { mode: m, why: w, by: myName(), at: nowIso() }; else delete S.over[rid2]; S.overLog = arr(S.overLog).concat([{ kind: 'override', rule: rid2, mode: m || 'company', why: w, by: myName(), at: nowIso() }]); }); o3.remove(); }; return; }
   if (a === 'saverules' && admin()) { var ch = {}, ov2 = b.closest('.gcsf-m'); Array.prototype.forEach.call(ov2.querySelectorAll('[data-sf-mode]'), function(el){ ch[el.getAttribute('data-sf-mode')] = { mode: el.value }; });
-    [['data-sf-scope', 'scope'], ['data-sf-gcom', 'gateCom'], ['data-sf-gres', 'gateRes'], ['data-sf-askto', 'askTo']].forEach(function(q){ Array.prototype.forEach.call(ov2.querySelectorAll('[' + q[0] + ']'), function(el){ ch[el.getAttribute(q[0])][q[1]] = el.value; }); });
+    [['data-sf-scope', 'scope'], ['data-sf-gcom', 'gateCom'], ['data-sf-gres', 'gateRes'], ['data-sf-askto', 'askTo'], ['data-sf-fcom', 'fillCom'], ['data-sf-fres', 'fillRes']].forEach(function(q){ Array.prototype.forEach.call(ov2.querySelectorAll('[' + q[0] + ']'), function(el){ ch[el.getAttribute(q[0])][q[1]] = el.value; }); });
     saveCfg(function(c){ var what = []; Object.keys(ch).forEach(function(id){ var prev = obj(c.rules[id]); var diff = Object.keys(ch[id]).filter(function(k){ return prev[k] !== ch[id][k]; }); if (diff.length) what.push(id + ': ' + diff.map(function(k){ return k + '=' + ch[id][k]; }).join(' ')); c.rules[id] = Object.assign({}, prev, ch[id]); }); if (what.length) c.log = c.log.concat([{ at: nowIso(), by: myName(), what: what.join(', ') }]); return c; }).then(function(){ toast(tr('⚙ Safety rules saved.', '⚙ Reglas guardadas.')); hubPaint(); paintJob(true); }); return; }
   if (a === 'ack') { var key = b.getAttribute('data-k'), nm = s((D.querySelector('[data-sf-ackname="' + key + '"]') || {}).value); if (nm.length < 3) { toast(tr('Type your full name to sign.', 'Escriba su nombre completo para firmar.'), true); return; }
     try { W._gcTrain.tick(key, true, { sig: { name: nm, email: myEmail(), at: nowIso(), lang: lang() } }); W._gcTrain.render(); } catch (x) { warn(x); } toast(tr('✍ Signed. Your trainer signs next.', '✍ Firmado. Ahora firma su instructor.')); return; }
@@ -485,21 +549,30 @@ function oshaPrint(id){
 /* ── the To-Do: what each person must do (built when the To-Do is built — no timer) ── */
 W._gcTodoExt = arr(W._gcTodoExt);
 function todo(){
-  var K = C(); if (!K) return []; var out = [], me = myEmail(), mn = low(myName()), ad = admin() || isCoord();
+  /* ONE quiet line per job for the person who fills it (owner 12/10: "Warn is small and not interrupting"): the PM, or the super / APM for the
+     daily check; a daily check still missing the next work day adds the PM; > 2 work days missing or a ⛔ Block overridden → one line for the
+     Safety Coordinator (the owners while none is set). No texts, e-mails or digests. */
+  var K = C(); if (!K) return []; var out = [], me = myEmail(), mn = low(myName()), ad = admin(), coordMe = isCoord() || (!COORD.set && ad);
+  var isMe = function(x){ return (x.email && x.email === me) || (!x.email && x.name && low(x.name) === mn); };
   projects().forEach(function(p){
     if (!p || !p.id) return; var E; try { E = evalJob(p); } catch (e) { return; } if (!E || !E.rows.length) return;
-    var lead = leadOf(p), amLead = (lead.email && lead.email === me) || (lead.name && low(lead.name) === mn);
+    var mine = [], lead = leadOf(p), esc0 = [];
     E.rows.forEach(function(r){
-      if (r.status === 'missing' && r.who === 'lead' && amLead) out.push({ key: 'sf:' + p.id + ':' + r.id, cat: 'jobs', thing: 'safety|' + p.id + '|' + r.id, prio: r.rule.before ? 'high' : 'med', due: today(), title: '🦺 ' + t(r.rule.t).split(':')[0] + ' — ' + s(p.name), sub: tr('Safety docs on the job', 'Documentos de seguridad en el trabajo'), who: [myName()], vis: 'who', act: { l: '🦺 ' + tr('Open', 'Abrir'), f: function(){ try { if (W._gcOpenProjectById) W._gcOpenProjectById(p.id); } catch (e) {} if (r.id === 'jha') jhaForm(p.id); else if (r.id === 'ecard') ecardForm(p.id); } } });
-      if (r.status === 'ask' && ad) out.push({ key: 'sfask:' + p.id + ':' + r.id, cat: 'jobs', thing: 'safetyask|' + p.id + '|' + r.id, prio: 'med', due: today(), title: '✅ ' + tr('Approve safety paper: ', 'Aprobar documento: ') + t(r.rule.t).split(':')[0] + ' — ' + s(p.name), sub: tr('Ask-first rule matched this job', 'La regla de preguntar primero coincide'), who: [myName()], vis: 'who', act: { l: tr('Open the job', 'Abrir el trabajo'), f: function(){ try { if (W._gcOpenProjectById) W._gcOpenProjectById(p.id); } catch (e) {} } } });
-      if (r.id === 'bbp' && ad) r.people.forEach(function(x){ if (x.late || (!x.offered && x.due)) out.push({ key: 'sfhb:' + x.email, cat: 'jobs', thing: 'safetyhb|' + x.email, prio: x.late ? 'high' : 'med', due: x.due, title: '💉 ' + tr('Offer the hepatitis B vaccine to ', 'Ofrecer la vacuna de hepatitis B a ') + x.name + tr(' by ', ' antes del ') + x.due + (x.late ? tr(' (LATE)', ' (TARDE)') : ''), sub: s(p.name), who: [myName()], vis: 'who', act: { l: '🦺', f: function(){ open('people'); } } }); });
+      if (r.status === 'missing' && arr(r.fillers).some(isMe)) mine.push(r);
+      else if (r.id === 'daily' && r.prevMissing && isMe(lead)) mine.push(r);
+      if (r.status === 'missing' && r.who !== 'lead' && r.who !== 'pm' && r.id !== 'daily' && isMe(lead) && mine.indexOf(r) < 0) mine.push(r);   /* the PM makes sure the techs / subs sign */
+      if (r.status === 'ask' && ((r.askTo === 'pm' && isMe(lead)) || (r.askTo === 'admin' && ad) || (r.askTo === 'coord' && isCoord()))) mine.push(r);
+      if (r.stale) esc0.push(r);
     });
+    if (mine.length) out.push({ key: 'sf:' + p.id, cat: 'jobs', thing: 'safety|' + p.id, prio: 'low', due: today(), title: '⚠ ' + mine.length + tr(' safety doc' + (mine.length > 1 ? 's' : ''), mine.length > 1 ? ' documentos de seguridad' : ' documento de seguridad') + ' — ' + s(p.name), sub: mine.map(function(r){ return rn(r.id) + (r.status === 'ask' ? tr(' (approve)', ' (aprobar)') : ''); }).join(' · '), who: [myName()], vis: 'who', act: { l: '🦺 ' + tr('Open', 'Abrir'), f: function(){ try { if (W._navToJob) W._navToJob(p.id); } catch (e) {} } } });
+    var ov = arr(obj(p.safety).overLog).filter(function(x){ return x && x.kind === 'start' && s(x.at).slice(0, 10) >= K.addDays(today(), -14); });
+    if (coordMe && (esc0.length || ov.length)) out.push({ key: 'sfesc:' + p.id, cat: 'jobs', thing: 'safetyesc|' + p.id, prio: 'low', due: today(), title: '🦺 ' + tr('Safety escalation — ', 'Aviso de seguridad — ') + s(p.name), sub: esc0.map(function(r){ return rn(r.id) + tr(' missing since ', ' falta desde ') + r.since; }).concat(ov.map(function(x){ return tr('⛔ Block overridden by ', '⛔ Bloqueo pasado por ') + x.by + ': ' + x.why; })).join(' · ') + ' · PM: ' + (lead.name || '—'), who: [myName()], vis: 'who', act: { l: '🦺', f: function(){ try { if (W._navToJob) W._navToJob(p.id); } catch (e) {} } } });
+    if (ad || isCoord() || priv()) { var bb = E.rows.filter(function(r){ return r.id === 'bbp'; })[0]; if (bb) bb.people.forEach(function(x){ if (x.late) out.push({ key: 'sfhb:' + x.email, cat: 'jobs', thing: 'safetyhb|' + x.email, prio: 'low', due: x.due, title: '💉 ' + tr('Hepatitis B offer late: ', 'Oferta de hepatitis B tarde: ') + x.name + ' (' + x.due + ')', sub: s(p.name), who: [myName()], vis: 'who', act: { l: '🦺', f: function(){ open('people'); } } }); }); }
   });
   var seen = {}; out = out.filter(function(x){ if (seen[x.key]) return false; seen[x.key] = 1; return true; });
-  /* yearly refreshers (respirators, bloodborne pathogens) — the person's own */
-  try { var TPp = TP(); K.PROGRAM.parts.forEach(function(pt){ if (!pt.refresh) return; var r = TPp && TPp.done && TPp.done[PROG + '|' + pt.id]; if (!r || r.on === false || !r.at) return; var due = K.refreshDue(r.refreshedAt || r.at, pt.refresh); if (due && due <= today()) out.push({ key: 'sfref:' + pt.id, cat: 'jobs', thing: 'safetyref|' + pt.id, prio: 'med', due: due, title: '⏰ ' + tr('Yearly refresher: ', 'Repaso anual: ') + t(pt.title), sub: tr('🎓 Restoration Safety Program', '🎓 Programa de Seguridad'), who: [myName()], vis: 'who', act: { l: '🎓', f: function(){ try { W._gcTrain.open(); } catch (e) {} } } }); }); } catch (e) {}
-  /* the 300A (January: get it certified; Feb 1 – Apr 30: posted) — admins / Office Manager */
-  if (priv()) { var pw = K.postWindow(today()); if (pw.phase !== 'off') out.push({ key: 'sf300a:' + pw.year, cat: 'jobs', thing: 'safety300a|' + pw.year, prio: pw.phase === 'prep' ? 'med' : 'low', due: pw.phase === 'prep' ? pw.from : pw.to, title: '📊 OSHA 300A ' + pw.year + ': ' + (pw.phase === 'prep' ? tr('an owner certifies it; post it at the office by ', 'un dueño lo certifica; publíquelo antes del ') + pw.from : tr('posted at the office until ', 'publicado en la oficina hasta el ') + pw.to), sub: tr('Keep 5 years', 'Guardar 5 años'), who: [myName()], vis: 'who', act: { l: '🦺', f: function(){ open('inc'); } } }); }
+  try { var TPp = TP(); K.PROGRAM.parts.forEach(function(pt){ if (!pt.refresh) return; var r = TPp && TPp.done && TPp.done[PROG + '|' + pt.id]; if (!r || r.on === false || !r.at) return; var due = K.refreshDue(r.refreshedAt || r.at, pt.refresh); if (due && due <= today()) out.push({ key: 'sfref:' + pt.id, cat: 'jobs', thing: 'safetyref|' + pt.id, prio: 'low', due: due, title: '⏰ ' + tr('Yearly refresher: ', 'Repaso anual: ') + t(pt.title), sub: tr('🎓 Restoration Safety Program', '🎓 Programa de Seguridad'), who: [myName()], vis: 'who', act: { l: '🎓', f: function(){ try { W._gcTrain.open(); } catch (e) {} } } }); }); } catch (e) {}
+  /* the yearly 300A reminder (February posting) — the Safety Coordinator (the owners while none is set) */
+  if (coordMe) { var pw = K.postWindow(today()); if (pw.phase !== 'off') out.push({ key: 'sf300a:' + pw.year, cat: 'jobs', thing: 'safety300a|' + pw.year, prio: 'low', due: pw.phase === 'prep' ? pw.from : pw.to, title: '📊 OSHA 300A ' + pw.year + ': ' + (pw.phase === 'prep' ? tr('an owner certifies it; post it at the office by ', 'un dueño lo certifica; publíquelo antes del ') + pw.from : tr('posted at the office until ', 'publicado en la oficina hasta el ') + pw.to), sub: tr('Keep 5 years', 'Guardar 5 años'), who: [myName()], vis: 'who', act: { l: '🦺', f: function(){ open('inc'); } } }); }
   return out;
 }
 W._gcTodoExt.push(function(){ try { return todo(); } catch (e) { warn(e); return []; } });
@@ -507,7 +580,8 @@ W._gcTodoExt.push(function(){ try { return todo(); } catch (e) { warn(e); return
 /* start: one read of the setting, the people list and the seat (no timers) */
 later(function(){ pull(); pullCoord(); }, 4000);
 
-W._gcSafety = { open: open, lang: lang, setLang: setLang, evalJob: evalJob, paintJob: function(){ paintJob(true); }, jhaForm: jhaForm, ecardForm: ecardForm, paper: openPaper, startGuard: startGuard, todo: todo, courseTop: courseTop, partExtra: partExtra, trainDecor: trainDecor,
+function mount(pid, host){ var p = proj(pid); if (!p || !host) return null; css(); var E = evalJob(p); var el = D.getElementById('gcsf-job'); if (el) el.remove(); el = D.createElement('div'); el.id = 'gcsf-job'; el.className = 'gcsf'; el.setAttribute('data-gc-keep', '1'); el.setAttribute('data-pid', pid); el.innerHTML = panelHtml(p, E); host.appendChild(el); return el; }
+W._gcSafety = { open: open, mount: mount, brand: brand, paintChips: paintChips, lang: lang, setLang: setLang, evalJob: evalJob, paintJob: function(){ paintJob(true); }, jhaForm: jhaForm, ecardForm: ecardForm, paper: openPaper, startGuard: startGuard, todo: todo, courseTop: courseTop, partExtra: partExtra, trainDecor: trainDecor,
   coordinator: function(){ return COORD; }, crewOf: crewOf, register: register, trainOf: trainOf,
   state: function(){ return { core: !!C(), lang: lang(), coord: COORD, cfg: CFG, panel: !!D.getElementById('gcsf-job'), hub: !!D.getElementById('gcsf-hub'), err: W.__gcSfErr || '' }; } };
 try { console.log('[GC] 🦺 Restoration Safety Program: courses, job safety docs, papers EN/ES (patch SAFETYTRAIN) — _gcSafety.state()'); } catch (e) {}

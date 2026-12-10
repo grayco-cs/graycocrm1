@@ -319,6 +319,19 @@ exports.handler = async function(event){
       const saved = await L().kvGet(O.KEY);
       return J(200, { ok: true, owners: O.resolve(pp.users, pp.staff, saved), admins, saved: saved || null }, C);
     }
+    if (qs.safetyrole) {   /* patch SAFETYTRAIN: the 🦺 Safety Coordinator seat (Team roles) — a setting that points at a person; any staff reads it, an admin sets it */
+      const SAF = require('./_lib/safetyalert.js'); let pp = {}; try { pp = await require('./_lib/smsalert.js')._D.people(); } catch (e) {}
+      const staffL = [].concat(Array.isArray(pp.users) ? pp.users : [], Array.isArray(pp.staff) ? pp.staff : []).filter(u => u && low(u.email) && u.active !== false);
+      if (m === 'POST') {
+        if (!who.admin) return J(403, { ok: false, error: 'Only an admin can set the Safety Coordinator.' }, C);
+        let b = {}; try { b = JSON.parse(event.body || '{}') || {}; } catch (e) { return J(400, { ok: false, error: 'Not JSON.' }, C); }
+        const e0 = low(b.email), u = staffL.find(x => low(x.email) === e0);
+        if (e0 && !u) return J(400, { ok: false, error: 'That person is not active GrayCo staff.' }, C);
+        await L().kvCas(SAF.ROLE_KEY, () => ({ email: e0, name: u ? String(u.name || '') : '', by: low(who.email), at: nowIso() }));
+      }
+      const v = await SAF.seat();
+      return J(200, { ok: true, holder: v ? { email: v.email, name: v.name || (staffL.find(x => low(x.email) === v.email) || {}).name || '' } : null }, C);
+    }
     if (qs.lsaleads || qs.lsaintake || qs.lsaassign || qs.lsapm) {
       const mktLsa = (who.ok && (who.marketing === true || /marketing/i.test(String(who.role || '') + ' ' + String(who.profile || ''))));   /* patch LSAMKTMARK: marketing marks Good / Bad like the office */
       if (!(who.admin || who.office || mktLsa)) return J(403, { ok: false, error: 'Only an admin, the office or marketing can do this.' }, C);

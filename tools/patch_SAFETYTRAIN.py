@@ -34,6 +34,14 @@ once("+ (typeof W._gcOwnersHtml === 'function' ? W._gcOwnersHtml() : '')",
 # 7 · field ⏱ clock-in / start on a job: Block or Warn
 once("var go = function(q){ var d = dayOf(q.id); if (!d.started) {",
      "var go = function(q, sfOk){ if (!sfOk && W._gcSafety && W._gcSafety.startGuard && W._gcSafety.startGuard(q, function(x){ go(x, true); })) return;   /* patch SAFETYTRAIN */\n        var d = dayOf(q.id); if (!d.started) {")
+# 8 · the daily log: a "Safety" section (the commercial daily safety check, stored on the log as safetyCheck)
+once("'portalPostedBy', 'vlSavedAt'];   /* VOICELOG */ return setIn(pid, 'logs', id",
+     "'portalPostedBy', 'vlSavedAt', 'safetyCheck'];   /* VOICELOG + SAFETYTRAIN */ return setIn(pid, 'logs', id")
+once("f('safety', 'Safety notes', lg.safety, 'textarea', dis) + '</div>' +",
+     "f('safety', 'Safety notes', lg.safety, 'textarea', dis) + '</div>' + (W._gcSafetyLogHtml ? W._gcSafetyLogHtml(p, lg) : '') + /* SAFETYTRAIN */")
+# 9 · 📁 Company documents → Safety: the owner's two PDFs (appended, so the existing entries keep their ids)
+once('"What to buy for one portable decon unit; vendors and prices to fill in."]].forEach(function(x, i){ E.push({ id: \'envdocs_\' + i',
+     '"What to buy for one portable decon unit; vendors and prices to fill in."], ["safety", "/company-docs/5b7e2c90d41a8f36/GrayCo_Restoration_Safety_Program.pdf", "GrayCo Restoration Safety Program (owner 12/10)", "Water, fire and mold restoration: JHA, PPE, respirators, HazCom, bloodborne pathogens, lead / asbestos / mold, site safety, emergencies, incidents, records. The 🎓 course follows it section by section."], ["safety", "/company-docs/5b7e2c90d41a8f36/HST_Study_Guide.pdf", "HST Study Guide (IICRC Health & Safety Technician prep)", "Optional study guide with 18 practice questions — the 🎓 HST Study Guide course."]].forEach(function(x, i){ E.push({ id: \'envdocs_\' + i')
 block = open(os.path.join(HERE, 'safetytrain_block.js'), encoding='utf-8').read()
 assert '</script' not in block
 src = src.rstrip('\n') + '\n<script src="safety-core.js"></script>   <!-- SAFETYTRAIN: the content, papers and job rules (the server requires the same file) -->\n<script ' + MARK + '>\n/* __GC_PATCH_SAFETYTRAIN__ */\n' + block.rstrip('\n') + '\n</script>\n'

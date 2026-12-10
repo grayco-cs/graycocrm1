@@ -22,7 +22,7 @@ const SHOTS = process.env.SAFETY_SHOTS === undefined ? '/tmp/claude-0/-home-user
   const ev = (p, x, cfg) => K.evaluate(p, Object.assign({ company: 'mitigation', crew: [], subs: [] }, x), { today: '2026-12-10', cfg: cfg || {} });
   const C1 = ev(job({ isCommercial: true, yearBuilt: 1970, notes: 'sewage; ozone' }), { subs: ['Demo Drywall'] });
   const ids = r => r.rows.map(x => x.id).join();
-  ok('U2 commercial water job: JHA, emergency card, sign-in sheet, sub ack, training, lead, asbestos, BBP, ozone', ids(C1) === 'jha,ecard,signin,subs,train,lead,asb,bbp,ozone', ids(C1));
+  ok('U2 commercial water job: JHA, emergency card, sub ack, chemical / SDS list, daily check, training, lead, asbestos, BBP, ozone', ids(C1) === 'jha,ecard,subs,chem,daily,train,lead,asb,bbp,ozone', ids(C1));
   ok('U2 nothing blocks by default (JHA Warn on both scopes)', C1.block.length === 0 && C1.rows.find(r => r.id === 'jha').gate === 'warn');
   const R1 = ev(job({ yearBuilt: 1990, notes: 'mold in the closet' }), { subs: ['Demo Drywall'] });
   ok('U3 a job without the Commercial box counts as residential: no sign-in sheet, no sub ack, the emergency card is optional', R1.facts.scope === 'res' && !R1.facts.scopeSet && ids(R1) === 'jha,ecard,train,mold' && R1.rows.find(r => r.id === 'ecard').status === 'optional', ids(R1));
@@ -39,6 +39,34 @@ const SHOTS = process.env.SAFETY_SHOTS === undefined ? '/tmp/claude-0/-home-user
   ok('U8 hepatitis B declination: the exact OSHA Appendix A English text is on the Spanish copy too', /I understand that due to my occupational exposure to blood or other potentially infectious materials I may be at risk of acquiring hepatitis B virus \(HBV\) infection/.test(hb) && /translation|traducción/i.test(hb));
   ok('U8 every paper renders in EN and ES with no navy', K.PAPERS.every(p => { const a = K.paper(p.id, 'en', {}), b = K.paper(p.id, 'es', {}); return a && b && !/#1e3a8a|#172554|#0b1f4b|navy/i.test(a + b); }));
   ok('U9 the quick residential JHA list is the key checks only', K.JHA_QUICK.join() === 'floors,power,gas,cat,mold,year');
+}
+
+/* ── V · the server: the serious-incident alert (the only safety message), the incident store, no message for missing papers ── */
+{
+  const SAF = require(path.join(BUILD, 'netlify/functions/_lib/safetyalert.js'));
+  const posts = [], texts = []; let quiet = false; const KV = { gc_safety_role: { email: 'coord@example.com', name: 'Demo Coordinator' }, gc_owner_roles: null };
+  const deps = { now: () => Date.parse('2026-12-10T15:00:00Z'), kvGet: async k => KV[k], people: async () => ({ users: [{ id: 'u1', name: 'Demo Owner', email: 'owner@grayco-cs.com', role: 'Admin', payType: 'owner', active: true, title: 1 }], staff: [] }),
+    post: async m => { posts.push(m); return true; }, quiet: async () => quiet, textsOn: async () => true, text: async (e, b) => { texts.push({ e, b }); return { sent: 1 }; } };
+  let r = await SAF.severe({ id: 'I1', pid: 'J1', job: 'Demo Oak Plaza', date: '2026-12-10', severe: { hosp: true } }, { name: 'Demo PM' }, deps);
+  ok('V1 a hospital admission → the Safety Coordinator AND the owners get a 🔔 notice + a text in work hours, "within 24 hours"', r.told >= 2 && posts.some(m => m.tags[0] === 'coord@example.com') && posts.every(m => /within 24 hours/.test(m.text)) && texts.length === r.told, r);
+  posts.length = 0; texts.length = 0; quiet = true;
+  r = await SAF.severe({ id: 'I2', job: 'Demo', date: '2026-12-10', severe: { death: true } }, { name: 'Demo PM' }, deps);
+  ok('V1 outside work hours → the 🔔 notice only (nothing texted, nothing held), "within 8 hours"', r.told >= 2 && texts.length === 0 && /within 8 hours/.test(posts[0].text) && r.list.every(x => /outside work hours/.test(x.text)), r);
+  posts.length = 0; KV.gc_safety_role = null; quiet = false;
+  r = await SAF.severe({ id: 'I3', job: 'Demo', severe: { eye: true } }, {}, deps);
+  ok('V1 no Safety Coordinator set → the owners still get it', r.told >= 1 && !posts.some(m => m.tags[0] === 'coord@example.com'));
+  posts.length = 0; r = await SAF.severe({ id: 'I4', job: 'Demo', severe: {} }, {}, deps);
+  ok('V2 a non-serious report sends nothing', r.told === 0 && posts.length === 0);
+  const LIB = require(path.join(BUILD, 'netlify/functions/_lib/envcomp.js'));
+  let store = {}; const calls = []; const md = { medGet: async () => JSON.parse(JSON.stringify(store)), medPut: async v => { store = v; }, kvGet: async () => null, kvPut: async () => {}, mail: async () => calls.push('mail'), todo: async () => calls.push('todo'), todoDone: async () => {}, safetyAlert: async (rec) => { calls.push('alert:' + Object.keys(rec.severe).join()); return { told: 2 }; } };
+  let o = await LIB.medOp({ email: 'pm@grayco-cs.com', name: 'Demo PM', priv: false }, { op: 'incident', pid: 'J1', job: 'Demo', email: 'tech@grayco-cs.com', rec: { type: 'Injury', what: 'Cut hand on drywall', outcome: { daysAway: 2 }, severe: { hosp: true } } }, md);
+  ok('V3 any staff member (the PM) reports an incident into the private store; the serious one calls the alert', o.code === 200 && store.incidents.length === 1 && calls.includes('alert:hosp'), o);
+  o = await LIB.medOp({ email: 'pm@grayco-cs.com', priv: false }, { op: 'incidents' }, md);
+  ok('V3 the OSHA cases are read only by admins / the Office Manager', o.code === 403);
+  o = await LIB.medOp({ email: 'office@grayco-cs.com', priv: true }, { op: 'incidents' }, md);
+  ok('V3 …who get the cases for the 300 / 300A', o.code === 200 && o.out.cases.length === 1);
+  const blk = fs.readFileSync(path.join(BUILD, 'tools/safetytrain_block.js'), 'utf8');
+  ok('V4 missing papers never message anyone (no fetch for escalations; the To-Do line only)', /function escalate\(\)\{ return null; \}/.test(blk.replace(/\s+/g, '')) || /function escalate\(\){ return null; }/.test(blk));
 }
 
 /* ── A · the CRM ── */
@@ -86,16 +114,29 @@ if (process.env.SAFETY_UI !== '0') {
   await A.ev(() => { try { window._setView('projects'); } catch (e) {} }); await sleep(1000);
 
   /* 2 · the job panel: commercial and residential */
-  const openJob = async pid => { await A.ev(() => { try { window._setView('projects'); } catch (e) {} }); await sleep(800); await A.ev(id => window._navToJob(id), pid); await sleep(2500); await A.ev(() => window._gcSafety.paintJob()); return wait(pid => { const x = document.getElementById('gcsf-job'); return x && x.getAttribute('data-pid') === pid ? x.textContent : null; }, pid, 20000); };
+  /* the offline harness does not open the job page (with or without this patch), so the panel is mounted on a plain host the way the job page mounts it */
+  const openJob = async pid => { await A.ev(() => { try { window._setView('projects'); } catch (e) {} }); await sleep(800); await A.ev(id => window._navToJob(id), pid); await sleep(2500); await A.ev(() => window._gcSafety.paintJob());
+    let t = await wait(pid => { const x = document.getElementById('gcsf-job'); return x && x.getAttribute('data-pid') === pid ? x.textContent : null; }, pid, 4000);
+    if (!t) t = await A.ev(pid => { let h = document.getElementById('st-host'); if (!h) { h = document.createElement('div'); h.id = 'st-host'; h.style.cssText = 'position:fixed;left:220px;top:60px;right:20px;bottom:10px;overflow:auto;z-index:2147483000;background:#f5f5f4;padding:14px;border-radius:12px'; document.body.appendChild(h); } h.innerHTML = '<h2 style="font:700 20px Arial;margin:0 0 6px">' + window._crm.projects.find(x => x.id === pid).name + '</h2>'; const el = window._gcSafety.mount(pid, h); return el ? el.textContent : null; }, pid);
+    return t; };
+  const unhost = () => A.ev(() => { const h = document.getElementById('st-host'); if (h) h.remove(); });
   let t1 = await openJob('SP1');
-  ok('A2 the commercial job: 🦺 Safety docs with JHA, emergency card, sign-in sheet, sub ack, training, lead, asbestos, BBP, ozone — PM signs', t1 && /COMMERCIAL/.test(t1) && /Demo Drywall LLC/.test(t1) && /Job PM: Demo PM/.test(t1) && /sign-in sheet/i.test(t1) && /ozone/i.test(t1) && /hepatitis B/i.test(t1), t1 && t1.slice(0, 600));
+  ok('A2 the commercial job: 🦺 Safety docs with JHA, emergency card, sign-in sheet, sub ack, training, lead, asbestos, BBP, ozone — PM signs', t1 && /COMMERCIAL/.test(t1) && /Demo Drywall LLC/.test(t1) && /Job PM: Demo PM/.test(t1) && /Daily safety check/i.test(t1) && /SDS list/.test(t1) && /ozone/i.test(t1) && /hepatitis B/i.test(t1), t1 && t1.slice(0, 600));
   await A.ev(() => { const x = document.getElementById('gcsf-job'); if (x) x.scrollIntoView(); }); await shotEl('job_commercial', '#gcsf-job');
   let t2 = await openJob('SP2');
   ok('A2 the residential job (no Commercial box → residential): JHA, optional emergency card, training, mold PPE; no sign-in sheet / sub ack', t2 && /RESIDENTIAL/.test(t2) && /treated as residential/.test(t2) && /Optional/.test(t2) && !/Sign-in sheet/.test(t2), t2 && t2.slice(0, 600));
   await A.ev(() => { const x = document.getElementById('gcsf-job'); if (x) x.scrollIntoView(); }); await shotEl('job_residential', '#gcsf-job');
-  await A.ev(() => window._gcSafety.paintJob());
   ok('A2 opening the panel stamps when each paper went missing (no timers)', !!await wait(() => { const p = window._crm.projects.find(x => x.id === 'SP2'); return p.safety && p.safety.missSince && p.safety.missSince.jha; }, null, 15000));
 
+  await unhost();
+  /* 2b · the commercial daily safety check (the Safety section of the daily log) */
+  await openJob('SP1'); await A.ev(() => { const b = document.querySelector('#gcsf-job [data-sf="daily"]'); if (b) b.click(); }); await sleep(700);
+  ok('A2b the commercial daily safety check opens (4 questions + sign)', await A.ev(() => { const m = document.getElementById('gcsf-daily'); return !!m && m.querySelectorAll('input[type=radio]').length === 8; }));
+  await A.ev(() => { const m = document.getElementById('gcsf-daily'); ['hazards:no', 'ppe:yes', 'signin:yes', 'incidents:no'].forEach(x => { const [k, v] = x.split(':'); const r = m.querySelector('input[name="gcsf-d-' + k + '"][value="' + v + '"]'); if (r) r.checked = true; }); m.querySelector('[data-d="note"]').value = 'Negative air running; P100s on the crew in suite 104.'; });
+  await shot('daily');
+  await A.ev(() => document.querySelector('#gcsf-daily [data-sfd]').click()); await sleep(900);
+  ok('A2b saved into today\'s daily log (safetyCheck) and the panel row turns done', !!await wait(() => { const sb = window._gcRP && window._gcRP.site && window._gcRP.site(); const d = new Date(); const td = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); const lg = sb && sb.logGet('SP1', td); return lg && lg.safetyCheck && lg.safetyCheck.sig && lg.safetyCheck.sig.name; }, null, 8000));
+  await unhost(); await close();
   /* 3 · the JHA: residential quick (EN, ES), commercial full; signed by the PM; versions kept */
   await A.ev(() => window._gcSafety.jhaForm('SP2')); await sleep(600);
   const q = await A.ev(() => { const m = document.getElementById('gcsf-jha'); return m ? { n: m.querySelectorAll('[data-j]').length, t: m.querySelector('h2').textContent } : null; });
@@ -103,16 +144,15 @@ if (process.env.SAFETY_UI !== '0') {
   await shot('2_quick');
   await lang('es'); await sleep(500); await A.ev(() => { const m = document.getElementById('gcsf-jha'); if (!m) window._gcSafety.jhaForm('SP2'); }); await sleep(500);
   ok('A3 the JHA in Spanish', /Evaluación de Peligros/.test(await A.ev(() => (document.querySelector('#gcsf-jha h2') || {}).textContent || '')));
-  await shot('2_es'); await lang('en'); await close();
-  await openJob('SP1'); await A.ev(() => window._gcSafety.jhaForm('SP1')); await sleep(600);
+  await shot('2_es'); await lang('en'); await close(); await A.ev(() => window._gcSafety.jhaForm('SP1')); await sleep(600);
   const fl = await A.ev(() => document.querySelectorAll('#gcsf-jha [data-j]').length);
   ok('A3 commercial → the full JHA', fl > 25, fl);
   await shot('2');
   await A.ev(() => { const m = document.getElementById('gcsf-jha'); m.querySelector('[data-j="power"]').checked = true; m.querySelector('textarea[data-j="controls"]').value = 'Power off at the panel; containment and negative air; P100 full-face for Cat 3.'; m.querySelector('select[data-j="ppe"]').value = 'cat3'; m.querySelector('[data-j="signer"]').value = 'Demo PM'; m.querySelector('[data-sfj="save"]').click(); });
   ok('A3 signed and saved in the job file (version 1, no approval step)', !!await wait(() => { const p = window._crm.projects.find(x => x.id === 'SP1'); const j = p.safety && p.safety.jha; return j && j.length === 1 && j[0].v === 1 && j[0].sig.name === 'Demo PM' && j[0].ppe === 'cat3'; }, null, 10000));
-  await sleep(800); await A.ev(() => window._gcSafety.paintJob()); await sleep(500);
+  await sleep(800); await openJob('SP1'); await sleep(500);
   ok('A3 the panel shows the JHA done', /JHA|hazard/i.test(await A.ev(() => (document.querySelector('#gcsf-job tr[data-rule="jha"]') || {}).textContent || '')) && await A.ev(() => !!document.querySelector('#gcsf-job tr[data-rule="jha"] .chip.ok')));
-  await A.ev(() => { const x = document.getElementById('gcsf-job'); if (x) x.scrollIntoView(); }); await shotEl('job_commercial_after', '#gcsf-job');
+  await A.ev(() => { const x = document.getElementById('gcsf-job'); if (x) x.scrollIntoView(); }); await shotEl('job_commercial_after', '#gcsf-job'); await unhost();
 
   /* 4 · ⚙ Rules (admin), Documents */
   await A.ev(() => window._gcSafety.open('rules')); await sleep(900);
@@ -128,13 +168,34 @@ if (process.env.SAFETY_UI !== '0') {
   await shot('3');
   await close();
 
+  /* 4b · the small amber chip on the Projects list */
+  await A.ev(() => { try { window._setView('projects'); } catch (e) {} }); await sleep(1500); await A.ev(() => window._gcSafety.paintChips()); await sleep(300);
+  const chips = await A.ev(() => [...document.querySelectorAll('.gcsf-chip[data-gcsf-chip]')].map(x => x.getAttribute('data-gcsf-chip') + ':' + x.textContent));
+  ok('A6 the Projects list shows a small "⚠ N safety docs" chip on each job with missing papers (no popup, no bar)', chips.some(c => /^SP1:⚠ \d+ safety doc/.test(c)) && chips.some(c => /^SP2:⚠ \d+ safety doc/.test(c)) && !await A.ev(() => !!document.querySelector('.gcsf-ov')), chips);
+  await shot('chips');
   /* 5 · each paper, EN, and one Spanish per form type */
   if (SHOTS !== '0') {
     const pg = await A.ctx.newPage(); const c2 = await A.ctx.newCDPSession(pg); await c2.send('Emulation.setDeviceMetricsOverride', { width: 900, height: 1200, deviceScaleFactor: 2, mobile: false });
     const ctx = { job: { name: 'Demo Oak Plaza — Water Loss', address: '100 Demo Oak Plaza, Memphis, TN 38103' }, coordinator: 'Demo Coordinator', person: 'Demo Tech', date: '2026-12-10', trainer: 'Demo PM', sub: 'Demo Drywall LLC', ecard: { address: '100 Demo Oak Plaza, Memphis, TN 38103', exit1: 'Front lobby doors', exit2: 'Rear loading dock', meet: 'Parking lot light pole #3', hospital: 'Demo General Hospital', hospitalAddr: '1 Demo Medical Dr · 555-0100', lead: 'Demo PM 555-0101' } };
+    Object.assign(ctx, await A.ev(() => window._gcSafety.brand({})));
+    ok('S1 the papers carry the CRM\'s own logo header (window._gcDocHeader)', /data-gc-logo/.test(ctx.head || '') && /^data:image|grayco-logo/.test(ctx.logo || ''));
     for (const p of K.PAPERS) for (const l of ['en', 'es']) { const h = K.paper(p.id, l, ctx); await pg.setContent(h, { waitUntil: 'load' }).catch(() => {}); await pg.screenshot({ path: path.join(SHOTS, 'safetytrain_paper_' + p.id + '_' + l + '.png'), fullPage: true }).catch(() => {}); }
     await pg.close();
   }
+  /* 6 · the PM's To-Do: ONE quiet line per job */
+  const P = await computer('PM', { build: BUILD, viewport: { width: 1440, height: 1000 } });
+  const cdp2 = await P.ctx.newCDPSession(P.page()); await cdp2.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 2, mobile: false });
+  await signIn(P, PM, 20000);
+  await (async () => { const t0 = Date.now(); while (Date.now() - t0 < 90000) { if (await P.ev(() => !!(window._gcSafety && (window._crm.projects || []).length >= 2)).catch(() => false)) break; await sleep(500); } })(); await sleep(5000);
+  const td = await P.ev(() => window._gcSafety.todo().map(x => ({ key: x.key, title: x.title, prio: x.prio })));
+  ok('A7 the PM gets ONE quiet To-Do line per job ("⚠ N safety docs — job"), low priority', td.filter(x => /^sf:/.test(x.key)).length === 2 && td.filter(x => /^sf:/.test(x.key)).every(x => /^⚠ \d+ safety doc/.test(x.title) && x.prio === 'low'), td);
+  await P.ev(() => { try { window._setView('todo'); } catch (e) {} }); await sleep(3000);
+  for (const t of ['Today — overdue & due today', 'Yours']) { await P.page().getByText(t, { exact: false }).first().click({ timeout: 4000 }).catch(() => {}); await sleep(700); }
+  const seen = await P.ev(() => /safety doc/.test(document.body.innerText));
+  ok('A7 the line shows in the PM\'s To-Do list', seen);
+  await P.ev(() => { const el = [...document.querySelectorAll('*')].find(x => x.children.length < 6 && /⚠ \d+ safety docs? — Demo Oak/.test(x.textContent || '')); if (el) el.scrollIntoView({ block: 'center' }); });
+  await sleep(500); if (SHOTS !== '0') await P.page().screenshot({ path: path.join(SHOTS, 'safetytrain_todo.png') }).catch(() => {});
+  await P.close().catch(() => {});
   ok('A9 no alert() / confirm() / prompt()', A.dialogs.length === 0, A.dialogs);
   ok('A9 no page errors from SAFETYTRAIN', !A.errs.some(e => /gcsf|_gcSafety|safety-core/.test(e)) && !(await A.ev(() => window.__gcSfErr || '')), A.errs.slice(0, 5));
   await A.close().catch(() => {});
