@@ -14,7 +14,9 @@
 //   K. the schedule (owner 12/10: "put that in Owner 2's and the PM's schedule"): assign → the assignee's + Owner 2's row; the PM is Owner 2 →
 //      one row; reassigned → moved (the old one archived, Owner 2's kept); the date moved → updated in place; passed → nothing; idempotent
 //      (stable ids, no second write); the Owner 2 seat empty → the assignee only; found later → added; the assign notice path adds at
-//      once; a bid job; a person's deletion stays; cleared → archived; no text, no e-mail, no notice from the schedule
+//      once; a bid job; a person's deletion stays; cleared → archived; no text, no e-mail, no notice from the schedule.
+//      Owner 12/10: the PM AND the estimator both get it (one row per person, deduped); the Owner 1 SEAT is skipped when only the
+//      estimator (kept as the PM); a reassign of either role moves only that role's row
 // Usage: node tools/tests/test_PREBID_fn.mjs [worktree]
 import path from 'path'; import zlib from 'zlib'; import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
@@ -237,28 +239,35 @@ const ofJob = (l, id) => l.filter(m => m.pid === id);
   await SA._D.kvCas('gc_owner_roles', () => ({ owner1: 'u1', owner2: 'u6' }));
   SL.push({ id: 'K2', name: 'Demo Maple Tower', stage: 'New Lead', estimator: 'Demo Estimator', estimatorEmail: EST, pm: 'Demo PM', pmEmail: PM, preBid: '2026-12-21T09:00', preBidLocation: 'Maple Tower lobby', preBidMandatory: false });
   k = await sk();
-  ok('K3 assigned (PM + estimator) with Owner 2 set → TWO rows: the PM\'s (the assignee) and Owner 2\'s — not the estimator, not Owner 1', rowsOf('K2').length === 2 && rowsOf('K2', PM).length === 1 && rowsOf('K2', ADM).length === 1 && !rowsOf('K2', EST).length && !rowsOf('K2', OWN).length && k.owner2 === 'set'
+  ok('K3 BOTH GET IT: a PM + an estimator with Owner 2 set → THREE rows — the PM\'s, the estimator\'s and Owner 2\'s (one each), not Owner 1', rowsOf('K2').length === 3 && rowsOf('K2', PM).length === 1 && rowsOf('K2', EST).length === 1 && rowsOf('K2', ADM).length === 1 && !rowsOf('K2', OWN).length && k.owner2 === 'set'
+    && JSON.stringify(rowsOf('K2', PM)[0].prebidFor) === '["pm"]' && JSON.stringify(rowsOf('K2', EST)[0].prebidFor) === '["est"]' && /the estimator/.test(rowsOf('K2', EST)[0].notes)
     && rowsOf('K2', ADM)[0].title === 'Pre-bid meeting — Demo Maple Tower' && rowsOf('K2', ADM)[0].mandatory === false && /Owner 2/.test(rowsOf('K2', ADM)[0].notes), rowsOf('K2'));
   ok('K4 … and the lead already on the schedule now gets Owner 2\'s row too (the estimator\'s stays)', rowsOf('K1').length === 2 && rowsOf('K1', ADM).length === 1 && rowsOf('K1', EST)[0].id === r1.id, rowsOf('K1'));
   SL.push({ id: 'K3', name: 'Demo Spruce Yard', stage: 'New Lead', estimator: 'Demo Estimator', estimatorEmail: EST, pm: 'Demo Admin', pmEmail: ADM, preBid: '2026-12-22T14:00', preBidLocation: 'Spruce gate', preBidMandatory: true });
   await sk();
   const k3 = rowsOf('K3');
-  ok('K5 the PM IS Owner 2 → ONE row (as the PM and Owner 2)', k3.length === 1 && k3[0].assigneeEmail === ADM && JSON.stringify(k3[0].prebidFor) === '["assignee","owner2"]' && /PM and Owner 2/.test(k3[0].notes), k3);
+  ok('K5 DEDUPE: the PM IS Owner 2 → ONE row for them (as the PM and Owner 2) + the estimator\'s', k3.length === 2 && rowsOf('K3', ADM).length === 1 && JSON.stringify(rowsOf('K3', ADM)[0].prebidFor) === '["pm","owner2"]' && /the PM and Owner 2/.test(rowsOf('K3', ADM)[0].notes) && rowsOf('K3', EST).length === 1, k3);
   const snap = JSON.stringify(sch()), nRows = sch().length;
   await sk(); await sk(); await PX.scheduleLead(SL[1]); await PX.scheduleLead(SL[2]);
   ok('K6 idempotent: more runs and the assign path again → not one row more, nothing rewritten (the same ids)', JSON.stringify(sch()) === snap && sch().length === nRows, sch().length - nRows);
   ok('K7 the stable id is per bid + person', PX.schedId('lead:K2', PM) === rowsOf('K2', PM)[0].id && PX.schedId('lead:K2', PM) !== PX.schedId('lead:K2', ADM) && PX.schedId('lead:K2', PM) !== PX.schedId('lead:K3', PM));
   /* reassigned: the PM is now Estimator Two */
-  const adm0 = JSON.stringify(rowsOf('K2', ADM)[0]), pmId = rowsOf('K2', PM)[0].id;
+  const adm0 = JSON.stringify(rowsOf('K2', ADM)[0]), est0 = JSON.stringify(rowsOf('K2', EST)[0]), pmId = rowsOf('K2', PM)[0].id;
   SL[1] = Object.assign({}, SL[1], { pm: 'Demo Estimator Two', pmEmail: EST2 });
   await sk();
   const old = pre().find(x => x.id === pmId);
-  ok('K8 reassigned → the old PM\'s row is ARCHIVED (kept, never purged), the new PM gets theirs, Owner 2\'s row is untouched', old && old.deleted === true && old.archived === true && /reassigned/.test(old.archivedWhy) && rowsOf('K2', EST2).length === 1 && !rowsOf('K2', PM).length && JSON.stringify(rowsOf('K2', ADM)[0]) === adm0, { old, rows: rowsOf('K2') });
+  ok('K8 the PM reassigned → only the old PM\'s row is ARCHIVED (kept, never purged), the new PM gets theirs; the estimator\'s and Owner 2\'s rows are untouched', old && old.deleted === true && old.archived === true && /reassigned/.test(old.archivedWhy) && rowsOf('K2', EST2).length === 1 && !rowsOf('K2', PM).length && JSON.stringify(rowsOf('K2', ADM)[0]) === adm0 && JSON.stringify(rowsOf('K2', EST)[0]) === est0, { old, rows: rowsOf('K2') });
   /* the date moves (an addendum / a rescan) */
   SL[1] = Object.assign({}, SL[1], { preBid: '2026-12-23T13:30', preBidLocation: 'Maple Tower, room 2' });
   const n8 = sch().length; await sk();
   const mv = rowsOf('K2');
-  ok('K9 the meeting moved → both rows updated IN PLACE (same ids, the new date / time / place, a history line), no new rows', sch().length === n8 && mv.length === 2 && mv.every(x => x.date === '2026-12-23' && x.time === '13:30' && x.endTime === '14:30' && x.address === 'Maple Tower, room 2' && (x.history || []).some(h => /moved .* → /.test(h.text))) && mv.some(x => x.assigneeEmail === EST2) && mv.some(x => x.assigneeEmail === ADM), mv);
+  ok('K9 the meeting moved → every row updated IN PLACE (same ids, the new date / time / place, a history line), no new rows', sch().length === n8 && mv.length === 3 && mv.every(x => x.date === '2026-12-23' && x.time === '13:30' && x.endTime === '14:30' && x.address === 'Maple Tower, room 2' && (x.history || []).some(h => /moved .* → /.test(h.text))) && mv.some(x => x.assigneeEmail === EST2) && mv.some(x => x.assigneeEmail === ADM), mv);
+  /* the estimator reassigned to the PM: dedupe to one row for them; only the old estimator's row moves */
+  const estId = rowsOf('K2', EST)[0].id, adm1 = JSON.stringify(rowsOf('K2', ADM)[0]);
+  SL[1] = Object.assign({}, SL[1], { estimator: 'Demo Estimator Two', estimatorEmail: EST2 });
+  await sk();
+  const oldE = pre().find(x => x.id === estId);
+  ok('K9b the estimator reassigned to the PM → the old estimator\'s row archived; ONE row for the new person (PM + estimator); Owner 2\'s untouched', oldE && oldE.archived === true && oldE.deleted === true && rowsOf('K2').length === 2 && rowsOf('K2', EST2).length === 1 && JSON.stringify(rowsOf('K2', EST2)[0].prebidFor) === '["pm","est"]' && JSON.stringify(rowsOf('K2', ADM)[0]) === adm1, rowsOf('K2'));
   /* a meeting already passed */
   SL.push({ id: 'K4', name: 'Demo Walnut Gym', stage: 'New Lead', estimator: 'Demo Estimator', estimatorEmail: EST, preBid: '2026-12-14T10:00', preBidMandatory: true });
   await sk(); await PX.scheduleLead(SL[SL.length - 1]);
@@ -285,6 +294,15 @@ const ofJob = (l, id) => l.filter(m => m.pid === id);
   SJ = [J9];
   const s14 = JSON.stringify(sch()); await sk();
   ok('K15 … and the 10-minute run agrees with it (nothing changes)', JSON.stringify(sch()) === s14);
+  /* the Owner 1 seat (Team roles: owner1 = u1): skipped when ONLY the estimator, kept when the PM */
+  SL.push({ id: 'K7', name: 'Demo Alder Works', stage: 'New Lead', estimator: 'Demo Owner', estimatorEmail: OWN, preBid: '2026-12-29T10:00', preBidLocation: 'Alder Works', preBidMandatory: true },
+    { id: 'K8', name: 'Demo Beech Point', stage: 'New Lead', estimator: 'Demo Estimator', estimatorEmail: EST, pm: 'Demo Owner', pmEmail: OWN, preBid: '2026-12-29T13:00', preBidLocation: 'Beech Point', preBidMandatory: false },
+    { id: 'K9', name: 'Demo Cherry Hall', stage: 'New Lead', estimator: 'Demo Owner', estimatorEmail: OWN, pm: 'Demo PM', pmEmail: PM, preBid: '2026-12-30T09:00', preBidLocation: 'Cherry Hall', preBidMandatory: false });
+  await sk();
+  ok('K15b OWNER 1 SKIP: Owner 1 (by seat) as the only estimator → no row for them, Owner 2\'s only', !rowsOf('K7', OWN).length && rowsOf('K7').length === 1 && rowsOf('K7', ADM).length === 1, rowsOf('K7'));
+  ok('K15c Owner 1 as the PM → their row stays (+ the estimator\'s + Owner 2\'s)', rowsOf('K8', OWN).length === 1 && JSON.stringify(rowsOf('K8', OWN)[0].prebidFor) === '["pm"]' && rowsOf('K8', EST).length === 1 && rowsOf('K8', ADM).length === 1 && rowsOf('K8').length === 3, rowsOf('K8'));
+  ok('K15d Owner 1 as the estimator with another PM → the PM\'s + Owner 2\'s rows, none for Owner 1', rowsOf('K9').length === 2 && rowsOf('K9', PM).length === 1 && rowsOf('K9', ADM).length === 1 && !rowsOf('K9', OWN).length, rowsOf('K9'));
+  ok('K15e the seat, not the person\'s admin rights: an admin who is NOT in the Owner 1 seat keeps an estimator row', PX.schedWant([{ gk: 'lead:x', leadId: 'x', title: 'Demo X', m: { at: '2026-12-30T09:00' }, est: OWN, pm: '', jobIds: [] }], { byEmail: { [OWN]: { name: 'Demo Owner' } } }, '', T, '').length === 1);
   /* a person deleted their row in the CRM (its tombstone) → it is not put back */
   const delId = rowsOf('K5', EST2)[0].id;
   W.H.cset('schedule', sch().filter(x => x.id !== delId));
@@ -294,7 +312,7 @@ const ofJob = (l, id) => l.filter(m => m.pid === id);
   SL[0] = Object.assign({}, SL[0], { preBid: '', preBidCleared: true, preBidBy: 'Demo Estimator' });
   SL[2] = Object.assign({}, SL[2], { stage: 'Lost' });
   await sk({ tombs: { ['schedule:' + delId]: 'x' } });
-  ok('K17 the meeting cleared / the lead lost → its rows archived (still in the list, never purged)', !rowsOf('K1').length && !rowsOf('K3').length && pre().filter(x => (x.leadId === 'K1' || x.leadId === 'K3') && x.archived === true && x.deleted === true).length === 3, pre().filter(x => x.leadId === 'K1' || x.leadId === 'K3'));
+  ok('K17 the meeting cleared / the lead lost → its rows archived (still in the list, never purged)', !rowsOf('K1').length && !rowsOf('K3').length && pre().filter(x => (x.leadId === 'K1' || x.leadId === 'K3') && x.archived === true && x.deleted === true).length === 4, pre().filter(x => x.leadId === 'K1' || x.leadId === 'K3'));
   /* the meeting passes: its rows stay as they were (history, not archived) */
   const before = JSON.stringify(rowsOf('K2')); T = CT('2026-12-23', '15:00'); await sk({ tombs: { ['schedule:' + delId]: 'x' } });
   ok('K18 after the meeting the rows stay on the schedule as they were', JSON.stringify(rowsOf('K2')) === before && rowsOf('K2').length === 2);

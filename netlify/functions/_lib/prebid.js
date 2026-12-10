@@ -243,15 +243,17 @@ async function sweep(src, opts){
    WHERE  the CRM's own schedule list (gc_kv "schedule" — the one every staff member's 📅 Schedule shows, the 📅 Schedule to Phone feed
           (calendar-feed.js) reads, so a phone / Google Calendar subscribed to that feed shows it too). Written the way the bid site's site
           walk is written (subportal schedKvUpd: re-read before and after, never over a newer chunked copy). No new channel.
-   WHO    (a) the assigned person: the lead's / bid job's PM, else its estimator (an active GrayCo staff member — never a sub, a customer);
+   WHO    (a) the assigned people: the lead's / bid job's PM AND its estimator (owner 12/10; active GrayCo staff — never a sub, a customer),
+              except the Owner 1 seat when it is only the estimator (Owner 1 assigns and estimates; Owner 2 covers meetings) — its row
+              stays when Owner 1 is the PM;
           (b) whoever holds the Owner 2 seat (by role: _lib/owners.js — ⚙ Team roles, else an admin titled "Owner 2"; never a name,
-              never guessed). The seat empty → only (a). The same person in both → ONE entry.
+              never guessed). The seat empty → only (a). The same person in several roles → ONE entry.
    WHAT   ONE row per bid + person, id SCH_prebid_<hash(bid|e-mail)> (a retry / a second run / a second computer never doubles it):
           "Pre-bid meeting — <job> (MANDATORY)", the date / time (Central wall time, 1 hour), the place, mandatory, a link to the lead / bid
           job; staff only (no CRM job id, internal, never a customer or a sub portal).
    WHEN   every bid-alerts run (10 minutes — the assign paths: the CRM's assign, AUTOASG, the lead-watch switch, the bid hub; a meeting
           found later by bid-watch / plan-scan / the plan room / an addendum) + at once from the assign notices (jobassign.js).
-          Reassigned → the old assignee's row is archived (never purged), the new one gets theirs, Owner 2's stays.
+          Reassigned (either role) → only that person's row is archived (never purged), the new one gets theirs, the rest stay.
           The meeting moved → the rows are updated in place. Already passed → nothing added (and past rows are left as they were).
           The meeting cleared / the lead closed → the rows are archived. A row a person deleted (its tombstone) is not put back; a row a
           person edited is left alone until the meeting itself changes.
@@ -260,21 +262,26 @@ async function sweep(src, opts){
 const SCHED_BY = 'Pre-bid meetings', SCHED_SRC = 'prebid';
 function schedId(gk, email){ return 'SCH_prebid_' + crypto.createHash('sha256').update(s(gk) + '|' + low(email)).digest('hex').slice(0, 16); }
 function plusHour(hm){ const m = /^(\d{2}):(\d{2})$/.exec(s(hm)); if (!m) return ''; const h = Math.min(23, +m[1] + 1); return (h < 10 ? '0' : '') + h + ':' + m[2]; }
-/* the assigned person: the PM, else the estimator (the lead's own first, then the bid job's) */
+/* the assigned people (the lead's own first, then the bid job's). Owner 12/10: the PM AND the estimator both get it */
 function assigneeOf(g){ return low(g.pm || g.jobPm || g.est || g.jobEst || ''); }
+function pmOf(g){ return low(g.pm || g.jobPm || ''); }
+function estOf(g){ return low(g.est || g.jobEst || ''); }
 /* the rows the schedule should hold for these groups (only meetings still to come) */
-function schedWant(groups, ix, owner2, t){
+function schedWant(groups, ix, owner2, t, owner1){
   const out = [];
   for (const g of groups) {
     if (!g || !g.m || !s(g.m.at) || PB.passed(g.m, t)) continue;
-    const a = assigneeOf(g), o2 = ix.byEmail[low(owner2)] ? low(owner2) : '';
-    const who = {}; if (a && ix.byEmail[a]) who[a] = ['assignee']; if (o2) who[o2] = (who[o2] || []).concat(['owner2']);
+    const pm = pmOf(g), est = estOf(g), o1 = low(owner1), o2 = ix.byEmail[low(owner2)] ? low(owner2) : '';
+    /* one row per person (deduped): the PM, the estimator — except the Owner 1 seat when only the estimator (Owner 1 assigns and
+       estimates; Owner 2 covers the meetings) — and the Owner 2 seat. By seat / role, never by name. */
+    const who = {}, add = (e, r) => { if (e && ix.byEmail[e]) who[e] = (who[e] || []).concat([r]); };
+    add(pm, 'pm'); if (!(o1 && est === o1 && pm !== o1)) add(est, 'est'); add(o2, 'owner2');
     const at = s(g.m.at), date = at.slice(0, 10), time = /T(\d{2}:\d{2})/.test(at) ? at.slice(11, 16) : '', link = linkFor(g), mand = g.m.mandatory === true;
     for (const e of Object.keys(who)) {
       const name = s(ix.byEmail[e].name) || e, roles = who[e];
       const row = { pid: '', date, time, endTime: plusHour(time), type: 'meeting', title: 'Pre-bid meeting — ' + clip(g.title || 'bid', 90) + (mand ? ' (MANDATORY)' : ''),
         address: clip(g.m.where, 240), mandatory: mand,
-        notes: (mand ? '⚠ MANDATORY pre-bid meeting. ' : 'Pre-bid meeting. ') + (s(g.m.where) ? 'Where: ' + clip(g.m.where, 160) + '. ' : '') + 'On your schedule as ' + roles.map(r => r === 'owner2' ? 'Owner 2' : 'the ' + (e === low(g.pm || g.jobPm) ? 'PM' : 'estimator')).join(' and ') + '. Open the ' + (g.leadId ? 'lead' : 'bid job') + ': ' + link,
+        notes: (mand ? '⚠ MANDATORY pre-bid meeting. ' : 'Pre-bid meeting. ') + (s(g.m.where) ? 'Where: ' + clip(g.m.where, 160) + '. ' : '') + 'On your schedule as ' + roles.map(r => r === 'owner2' ? 'Owner 2' : r === 'pm' ? 'the PM' : 'the estimator').join(' and ') + '. Open the ' + (g.leadId ? 'lead' : 'bid job') + ': ' + link,
         link, leadId: g.leadId || '', bidJobId: g.jobId || (g.jobIds[0] || ''), assignee: name, assigneeEmail: e, schedFor: name, vendor: '',
         notify: false, portal: false, internal: true, staffOnly: true, customerVisible: false, draft: false, scope: 'company', source: SCHED_SRC,
         prebidKey: g.gk, prebidFor: roles, preBidAt: at };
@@ -306,14 +313,14 @@ function schedMutate(list, want, opts){
   list.forEach((r, i) => {
     if (!r || s(r.source) !== SCHED_SRC || !s(r.prebidKey) || wantIds[s(r.id)] || r.deleted === true || r.archived === true || !scope(s(r.prebidKey))) return;
     const still = want.some(w => w.gk === s(r.prebidKey));
-    list[i] = Object.assign({}, r, { deleted: true, archived: true, archivedAt: at, archivedBy: SCHED_BY, archivedWhy: still ? 'reassigned — the pre-bid meeting moved to the new assignee' : 'the pre-bid meeting was cleared, or the lead / bid closed', updatedAt: at, savedAt: at });
+    list[i] = Object.assign({}, r, { deleted: true, archived: true, archivedAt: at, archivedBy: SCHED_BY, archivedWhy: still ? 'reassigned — the pre-bid meeting moved to the new PM / estimator' : 'the pre-bid meeting was cleared, or the lead / bid closed', updatedAt: at, savedAt: at });
     res.archived++;
   });
   if (!res.added && !res.updated && !res.archived) return null;
   const check = l => want.every(w => tombs['schedule:' + w.id] || arr(l).some(x => x && s(x.id) === w.id)) ;
   return { list, check, result: res };
 }
-async function owner2Of(pp){ try { const o = await SA().loadOwners(pp); const h = require('./owners.js').holder(o, 2); return h ? low(h.email) : ''; } catch (e) { return ''; } }
+async function seatsOf(pp){ try { const o = await SA().loadOwners(pp), O = require('./owners.js'), h1 = O.holder(o, 1), h2 = O.holder(o, 2); return { owner1: h1 ? low(h1.email) : '', owner2: h2 ? low(h2.email) : '' }; } catch (e) { return { owner1: '', owner2: '' }; } }
 /* one run. src = { leads, items, jobs, tombs }; opts.only = [group keys] → those bids only (no other row is touched) */
 async function schedule(src, opts){
   src = src || {}; opts = opts || {};
@@ -321,10 +328,10 @@ async function schedule(src, opts){
   const t = _D.now(), out = { added: 0, updated: 0, archived: 0, kept: 0 };
   const ix = opts.ix || await _D.index();
   let pp = {}; try { pp = await _D.people(); } catch (e) { pp = {}; }
-  const owner2 = await owner2Of(pp);
+  const seats = await seatsOf(pp), owner2 = seats.owner2;
   const all = groupsOf(src, ix), only = Array.isArray(opts.only) ? opts.only : null;
   const groups = only ? all.filter(g => only.indexOf(g.gk) > -1) : all;
-  const want = schedWant(groups, ix, owner2, t);
+  const want = schedWant(groups, ix, owner2, t, seats.owner1);
   const live = {}; want.forEach(w => { live[w.gk] = 1; });
   const passed = {}; all.forEach(g => { if (g.m && s(g.m.at) && PB.passed(g.m, t)) passed[g.gk] = 1; });
   /* a full run decides every bid's rows (an empty lead list — a failed read — decides none); one record: only that bid, only when it has a meeting to come */
@@ -344,4 +351,4 @@ async function scheduleJob(job, opts){ job = obj(job); if (!s(job.id)) return { 
 function view(rec, opt){ const m = PB.of(rec, opt); return m ? Object.assign({}, m, { banner: PB.banner(m), passed: PB.passed(m, _D.now()) }) : null; }
 
 module.exports = { KEY, PB, fillItem, mergeItem, fromMail, groupsOf, stepsAt, prevWorkDay, whenLabel, noticeOf, textOf, todoId, sweep, view, _D,
-  SCHED_BY, schedId, schedWant, schedMutate, schedule, scheduleLead, scheduleJob, assigneeOf };   /* + the pre-bid meeting on the schedules (owner 12/10) */
+  SCHED_BY, schedId, schedWant, schedMutate, schedule, scheduleLead, scheduleJob, assigneeOf, pmOf, estOf };   /* + the pre-bid meeting on the schedules (owner 12/10) */
