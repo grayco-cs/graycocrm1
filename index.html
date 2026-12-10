@@ -10293,7 +10293,7 @@ W.__GC_STATUSFIX__ = { isTerm:isTerm, norm:norm, sig:sig, stampChanged:stampChan
   firstYear:firstYear, jobYearOf:jobYearOf, stats:function(){ return Object.assign({}, stats); }, _last:LAST };
 })(window);
 </script>
-<!-- GrayCo CRM Build: 33.518-2026-12-10-r193 -->
+<!-- GrayCo CRM Build: 33.519-2026-12-10-r194 -->
 <script>
 /* ===== PERFORMANCE GOVERNOR (must run first) — tames dozens of timers + observers ===== */
 (function(){
@@ -11271,7 +11271,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   window.GC.isUserActive = function(){ return window.__GC_IS_ACTIVE__; };
 
   console.log("[GC] Conservative perf guards active.");
-  console.log("[GC] Build 33.518-2026-12-10-r193");
+  console.log("[GC] Build 33.519-2026-12-10-r194");
   console.log("[GC] Paid-to-date badges DISABLED — use 💎 → 💰 Project Payments.");
 })();
 
@@ -11319,7 +11319,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   // This used to do parseInt("33.1-2026-07-10-v71") -> 33 and compare it against
   // a unix timestamp, so the test was always false and the update bar NEVER
   // appeared. Anyone leaving the CRM open kept running an old build forever.
-  var BUILD_ID = "33.518-2026-12-10-r193"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
+  var BUILD_ID = "33.519-2026-12-10-r194"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
   window.__GC_BUILD_ID__ = BUILD_ID;
   try{ localStorage.setItem('gc_build_id', BUILD_ID); }catch(e){}
 
@@ -207580,6 +207580,33 @@ W._gcInvMail = { load: load, state: M, open: function(){ M.open = true; load(tru
 try { console.log('[GC] 📥 Possible invoices from e-mail + 📭 Owner 1/Owner 2/office mail connection (patch INVMAIL)'); } catch (e) {}
 })();
 </script>
+<script id="gc-patch-todojump2">
+/* __GC_PATCH_TODOJUMP2__ — ONE OWNER FOR THE ORDER OF THE TO-DO'S TOP BLOCKS (owner: "lagging back and forth here").
+   Several add-ons each wanted THEIR block to be the one right before the To-Do list and moved it there every 1.5-2 s, which
+   moved the others' out of place: the blocks swapped for ever. _gcTodoSlot(host, mount) puts them in ONE order right above the
+   list and moves nothing while that order holds. Used by MONEY (📥), POGUARD (🧾), SENTLOG (📬), OWNERTODO (🔧, 📧). */
+(function(){
+if (window.__GC_PATCH_TODOJUMP2__) return; window.__GC_PATCH_TODOJUMP2__ = true;
+var D = document, ORDER = ['gc-money-needs', 'gc-poguard-chip', 'gc-sl-todo', 'gc-ot', 'gc-mm'], N = { checks: 0, moves: 0 };
+function slot(host, mount){
+  var par = mount && mount.parentElement; if (!host || !par) return false;
+  N.checks++;
+  var list = ORDER.indexOf(host.id) < 0 ? [host] : ORDER.map(function(id){ return id === host.id ? host : D.getElementById(id); }).filter(function(e){ return e && (e === host || e.parentElement === par); });
+  var good = true, prev = null;
+  for (var i = 0; i < list.length && good; i++) {
+    var e = list[i];
+    if (e.parentElement !== par || !(e.compareDocumentPosition(mount) & 4) || (prev && !(prev.compareDocumentPosition(e) & 4))) good = false;
+    prev = e;
+  }
+  if (good) return true;
+  list.forEach(function(e){ par.insertBefore(e, mount); });   /* all at once, in order, right above the list */
+  N.moves++;
+  return true;
+}
+window._gcTodoSlot = slot;
+slot.order = ORDER; slot.state = function(){ return { checks: N.checks, moves: N.moves, order: ORDER.slice() }; };
+})();
+</script>
 <script id="gc-patch-ownertodo">
 /* __GC_PATCH_OWNERTODO__ — THE OWNER'S SETUP STEPS ON THE ADMINS' TO-DO, AND RECEIPTS / SUB INVOICES BY E-MAIL
    Owner (10/24): "don't i have owner setup to do? should show those in wesley and nicks todo also" ·
@@ -207815,9 +207842,10 @@ function paint(){
       else if (t.hasAttribute('data-ot-open')) { ev.preventDefault(); var oi = ITEMS.filter(function(x){ return x.id === t.getAttribute('data-ot-open'); })[0]; try { if (oi && typeof W[oi.open] === 'function') W[oi.open](); } catch (e) {} }   /* patch PERMITS2 */
     });
   }
+  if (W._gcTodoSlot) W._gcTodoSlot(host, mount); else {   /* patch TODOJUMP2: one owner for the order */
   var anchor = D.getElementById('gc-exp2-todo');
   var before = anchor && anchor.parentElement === mount.parentElement ? anchor : mount;
-  if (host.parentElement !== mount.parentElement || host.nextElementSibling !== before) mount.parentElement.insertBefore(host, before);
+  if (host.parentElement !== mount.parentElement || host.nextElementSibling !== before) mount.parentElement.insertBefore(host, before); }
   var sig = JSON.stringify([OS.done, OS.checks]);
   if (sig === OS.sig) return; OS.sig = sig;
   host.innerHTML = cardHtml(); host.open = OS.open;
@@ -207872,10 +207900,11 @@ function paintMM(){
   if (!mount || !n) { if (host) host.remove(); return; }
   css();
   if (!host) { host = D.createElement('div'); host.id = 'gc-mm'; host.setAttribute('data-gc-keep', '1'); host.setAttribute('data-gc-linked', '1'); host.addEventListener('click', function(ev){ if (ev.target.closest && ev.target.closest('[data-mm-open]')) openReceipts(); }); }
+  if (W._gcTodoSlot) W._gcTodoSlot(host, mount); else {   /* patch TODOJUMP2 */
   var before = D.getElementById('gc-exp2-todo'); before = before && before.parentElement === mount.parentElement ? before : mount;
-  if (host.parentElement !== mount.parentElement || host.nextElementSibling !== before) mount.parentElement.insertBefore(host, before);
+  if (host.parentElement !== mount.parentElement || host.nextElementSibling !== before) mount.parentElement.insertBefore(host, before); }
   var html = '<button type="button" class="gcx-b gcx-p" data-mm-open style="border:1px solid #0f766e;background:#0f766e;color:#fff;border-radius:8px;padding:7px 12px;font-weight:700;cursor:pointer">📧 Receipts e-mailed in (' + n + ')</button>';
-  if (host.innerHTML !== html) host.innerHTML = html;
+  if (host.__tjSig !== html) { host.__tjSig = html; host.innerHTML = html; }   /* patch TODOJUMP2: innerHTML never reads back the same string ("data-mm-open") -- it was re-written every tick */
 }
 function jobOptions(sel){
   return '<option value="">— pick the job —</option>' + (window._gcNewJobOpt ? window._gcNewJobOpt() : '') + '<option value="__office"' + (sel === '__office' ? ' selected' : '') + '>Office / overhead (no job)</option>' + projects().filter(function(p){ return !/^(completed?|closed|lost|cancel+ed|dead|archived)$/i.test(s(p.status)); }).map(function(p){ var l = (p.autoPO ? 'PO ' + p.autoPO + ' · ' : '') + s(p.name); return '<option value="' + esc(p.id) + '"' + (sel === p.id ? ' selected' : '') + '>' + esc(l) + '</option>'; }).join('');
@@ -208420,7 +208449,7 @@ function paint(force){
   if (!mount || !moneyPerson()) { if (host) { host.remove(); lastSig = ''; } return; }   /* patch OFFICEFIX: gone with the To-Do list; drawn again on return */
   if (!host) { host = D.createElement('div'); host.id = 'gc-money-needs'; host.setAttribute('data-gc-keep', '1'); host.setAttribute('data-gc-linked', '1'); host.style.cssText = 'display:flex;gap:6px;flex-wrap:wrap;margin:6px 0';
     host.addEventListener('click', function(ev){ var b = ev.target.closest && ev.target.closest('[data-mn]'); if (!b) return; if (b.getAttribute('data-mn') === 'needs') openNeeds(); else openImport(b.getAttribute('data-mn') === 'bank' ? { mode: 'bank' } : null); }); }
-  if (host.parentElement !== mount.parentElement) mount.parentElement.insertBefore(host, mount);
+  if (W._gcTodoSlot) W._gcTodoSlot(host, mount); else if (host.parentElement !== mount.parentElement) mount.parentElement.insertBefore(host, mount);   /* patch TODOJUMP2 */
   var html = '<button type="button" data-mn="needs" style="border:1px solid #b45309;background:#b45309;color:#fff;border-radius:8px;padding:7px 12px;font-weight:700;cursor:pointer">📥 Needs a job (' + n + ')</button>';   /* patch TODOTOP: the imports are on Accounting */
   if (force || html !== lastSig) { host.innerHTML = html; lastSig = html; }
 }
@@ -214837,9 +214866,10 @@ function todoChip(){
     host.addEventListener('click', function(ev){ if (ev.target.closest && ev.target.closest('[data-sl-go]')) open({ tab: 'waiting' }); }); }
   var html = '<button type="button" data-sl-go style="border:1px solid ' + (c.overdue ? '#b45309' : '#0369a1') + ';background:' + (c.overdue ? '#b45309' : '#0369a1') + ';color:#fff;border-radius:8px;padding:7px 12px;font-weight:700;cursor:pointer">📬 Waiting on a reply (' + c.waiting + (c.overdue ? ' · ' + c.overdue + ' to follow up' : '') + ')</button>';
   if (host.__slSig !== html) { host.__slSig = html; host.innerHTML = html; }
+  if (W._gcTodoSlot) W._gcTodoSlot(host, mount); else {   /* patch TODOJUMP2 */
   var anchor = D.getElementById('gc-mm') || D.getElementById('gc-exp2-todo');
   var before = anchor && anchor.parentElement === mount.parentElement ? anchor : mount;
-  if (host.parentElement !== mount.parentElement || host.nextElementSibling !== before) mount.parentElement.insertBefore(host, before);
+  if (host.parentElement !== mount.parentElement || host.nextElementSibling !== before) mount.parentElement.insertBefore(host, before); }
 }
 function paintMounts(){ try { omStrip(); } catch (e) {} try { todoChip(); } catch (e) {} try { if (EC && EC.isConnected) emailCenterCard(EC.parentElement.closest('.gcm-root') || EC.parentElement); } catch (e) {} }
 /* one light tick: only when a place it shows is on screen; the follow-ups are read when one opens and every 3 minutes */
@@ -263070,7 +263100,7 @@ function paintChip(){
   if (!mount || !n) { if (host) { host.remove(); chipSig = ''; } return; }
   if (!host) { host = D.createElement('div'); host.id = 'gc-poguard-chip'; host.setAttribute('data-gc-keep', '1'); host.setAttribute('data-gc-linked', '1'); host.style.cssText = 'display:inline-flex;gap:6px;margin:6px 6px 6px 0';
     host.addEventListener('click', function(ev){ if (ev.target.closest && ev.target.closest('[data-pgc]')) open(); }); chipSig = ''; }
-  if (host.parentElement !== mount.parentElement) mount.parentElement.insertBefore(host, mount);
+  if (W._gcTodoSlot) W._gcTodoSlot(host, mount); else if (host.parentElement !== mount.parentElement) mount.parentElement.insertBefore(host, mount);   /* patch TODOJUMP2 */
   var html = '<button type="button" data-pgc="1" style="border:1px solid #9a3412;background:#9a3412;color:#fff;border-radius:8px;padding:7px 12px;font-weight:700;cursor:pointer">🧾 No PO (' + n + ')</button>';
   if (html !== chipSig) { host.innerHTML = html; chipSig = html; }
 }
