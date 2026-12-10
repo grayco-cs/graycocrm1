@@ -1,12 +1,10 @@
-// test_PRIO10_fn.mjs [worktree] — patch PRIO10 (owner 12/10: "only priority 10 jobs go on the portal" — both meanings).
+// test_PRIO10_fn.mjs [worktree] — patch PRIO10 (owner 12/10: "only priority 10 jobs go on the portal"; "all 10s don't auto become in portals").
 // Offline: the REAL bid-hub.js (postjob, op prio10, unpost) on qaa_world's in-memory Supabase, the real adminpost / jobassign / route /
 // staffquiet / smsalert / ppready / bsfill / prio10; Twilio answered here (recorded, never sent). Made-up people, leads and files; roles only.
 //   A. the gate: below 10 / no priority → 409 "Only priority 10 leads go on the bid portal — set it to 10 first" (sheet, bulk, Ready to post);
 //      10 → posted; the newest of the lead's stamp and gc_lead_keep wins; an Owner / Executive may post any lead (ADMINPOST: → 10);
 //      a job already on the portal stays and saves; a CRM job (pid) post is not a lead post
-//   B. a person sets 10 → posted automatically (🔒 private, plans copied, bid forms not); the estimator told once (the ADMINPOST-style notice +
-//      a work-hours text), never the setter; no estimator → nobody told + "No estimator — open to all"; never an invite; never a job a person
-//      took off; never a closed lead; not twice
+//   B. setting a lead to 10 puts nothing on the portal by itself (owner 12/10) — a person still posts it
 // Usage: node tools/tests/test_PRIO10_fn.mjs [worktree]
 import path from 'path'; import crypto from 'crypto'; import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
@@ -29,7 +27,7 @@ const AUTO = require(path.join(FN, '_lib/automations.js'));
 AUTO._t.setStore({ get: async k => k === AUTO.KEY ? Object.assign(AUTO.defaults(), { staff_text_alerts: true }) : null, put: async () => true });
 const SA = require(path.join(FN, '_lib/smsalert.js')), SQ = require(path.join(FN, '_lib/staffquiet.js')), JA = require(path.join(FN, '_lib/jobassign.js')), RT = require(path.join(FN, '_lib/route.js')), AP = require(path.join(FN, '_lib/adminpost.js')), P10 = require(path.join(FN, '_lib/prio10.js')), PPR = require(path.join(FN, '_lib/ppready.js'));
 let T = Date.parse('2026-12-10T10:00:00-06:00');   /* a Thursday, 10 AM Central */
-const clock = () => T; SA._D.now = clock; SQ.D.now = clock; JA._D.now = clock; AP._D.now = clock; RT._D.now = clock; P10._D.now = clock;
+const clock = () => T; SA._D.now = clock; SQ.D.now = clock; JA._D.now = clock; AP._D.now = clock; RT._D.now = clock;
 const CT = (d, hm) => Date.parse('2026-12-' + d + 'T' + hm + ':00-06:00');
 const tokOf = e => { const t = 'tk-' + crypto.randomBytes(4).toString('hex'); TOK[t] = e; return t; };
 const hub = async (tok, body, qs) => { const r = await F.hub.handler(Object.assign({ httpMethod: body ? 'POST' : 'GET', headers: { origin: 'https://app.local', authorization: 'Bearer ' + tok }, queryStringParameters: qs || {} }, body ? { body: JSON.stringify(body) } : {})); let j = {}; try { j = JSON.parse(r.body); } catch (e) {} return { code: r.statusCode, j }; };
@@ -74,7 +72,6 @@ const OT = tokOf(OWN), ET = tokOf(EST), E2T = tokOf(EST2), PT = tokOf(PM), XT = 
 const P = v => typeof v === 'string' ? JSON.parse(v) : v;
 const MSG = 'Only priority 10 leads go on the bid portal — set it to 10 first';
 const msgs = () => (P(W.H.cget('gc_job_messages')) || []);
-const pMsgs = () => msgs().filter(m => m && m.source === 'prio10-post');
 const apMsgs = () => msgs().filter(m => m && m.source === 'admin-post');
 const forE = (l, e) => l.filter(m => (m.notify || []).some(n => n.e === e));
 const to = e => SMS.filter(x => String(x.To).replace(/\D/g, '').endsWith(CELL[e]));
@@ -126,54 +123,19 @@ const invites = () => rowsOf('invites').length + rowsOf('invitations').length;
   r = await PPR.post('D2', RE, ctx);
   ok('A14 📢 Ready to post a priority-10 lead → posted', r.ok === true && drafts.D2.state === 'posted', r);
 
-  console.log('B. a person sets a lead to priority 10 → on the bid portal by itself');
-  const s0 = SMS.length, i0 = invites(), m0 = MAIL.length;
-  T = CT(10, '10:30'); const at1 = new Date(T).toISOString();
-  r = await hub(OT, { op: 'prio10', leadId: 'B1', at: at1 });
-  const JB1 = r.j.jobId, jb1 = rowData('jobs/' + JB1) || {};
-  ok('B1 an Owner sets B1 (was 6) to 10 → posted, 🔒 private, the history lines', r.code === 200 && r.j.posted === true && !!JB1 && jb1.visibility === 'private' && jb1.crmLeadId === 'B1' && r.j.log.join('|') === 'Auto: priority 10 → posted on bid portal' && !r.j.noEstimator, r.j);
-  ok('B2 the person\'s 10 is in the person-set record (their time, their name)', keepOf('B1') && keepOf('B1').f.prio.v === 10 && keepOf('B1').f.prio.at === at1 && keepOf('B1').f.prio.by === 'Demo Owner', keepOf('B1'));
-  ok('B3 the plans copied the way postjob does (the plan file + the Drive link; a bid form never)', r.j.files === 1 && (jb1.crmFileRefs || []).join() === 'sb:crm-files/leads/plans-a.pdf' && (jb1.plansLinks || []).some(x => x.url === 'https://drive.example.test/plans') && /Roof replacement/.test(jb1.scope) && /roof/i.test(jb1.tradesSought), { r: r.j, refs: jb1.crmFileRefs, links: jb1.plansLinks, scope: jb1.scope, tr: jb1.tradesSought });
-  ok('B4 stamped as an automatic priority-10 post (not an Owner post: no adminPost)', jb1.prio10 && jb1.prio10.auto === true && jb1.prio10.by === OWN && !jb1.adminPost && (jb1.log || []).some(x => /Auto: priority 10 → posted on bid portal/.test(x.what)), jb1.prio10);
-  let m = forE(pMsgs(), EST);
-  ok('B5 the estimator: ONE 🔔 "📢 … on the bid portal — priority 10" notice + ONE work-hours text', m.length === 1 && /📢 “Demo Beech Lofts” is on the bid portal — priority 10 \(set by Demo Owner, posted automatically\)/.test(m[0].text) && m[0].text.indexOf('?open=' + JB1) > 0 && SMS.slice(s0).filter(x => x.To.endsWith(CELL[EST])).length === 1 && /Demo Beech Lofts is on the bid portal — priority 10/.test(SMS.slice(s0)[0].Body), { m, s: SMS.slice(s0) });
-  ok('B6 the Owner who set it hears nothing; no admin-post notice; nobody else; no invite, no e-mail', !forE(msgs(), OWN).length && !apMsgs().some(x => x.bidJobId === JB1) && SMS.length === s0 + 1 && invites() === i0 && MAIL.length === m0, { SMS: SMS.slice(s0), MAIL: MAIL.length - m0 });
-  r = await hub(OT, { op: 'prio10', leadId: 'B1', at: new Date(T + 1000).toISOString() });
-  ok('B7 set to 10 again → not posted twice, nobody told again', r.code === 200 && r.j.posted === false && /already on/.test(r.j.why) && jobsFor('B1').length === 1 && forE(pMsgs(), EST).length === 1 && SMS.length === s0 + 1, r.j);
-
-  const nB = msgs().length, sB = SMS.length;
-  r = await hub(ET, { op: 'prio10', leadId: 'B2', at: new Date(T).toISOString() });
-  ok('B8 the lead\'s own estimator sets it → posted; never told about his own click', r.code === 200 && r.j.posted === true && msgs().length === nB && SMS.length === sB, { r: r.j, m: msgs().slice(nB) });
-  r = await hub(E2T, { op: 'prio10', leadId: 'B3', at: new Date(T).toISOString() });
-  ok('B9 nobody is the estimator → posted, NOBODY told (open to all), the lead\'s history says so', r.code === 200 && r.j.posted === true && r.j.noEstimator === true && r.j.log.join('|') === 'Auto: priority 10 → posted on bid portal|No estimator — open to all' && msgs().length === nB && SMS.length === sB && (rowData('jobs/' + r.j.jobId).log || []).some(x => x.what === 'No estimator — open to all'), { r: r.j, m: msgs().slice(nB) });
-  for (const id of ['B4', 'B5', 'B6']) { r = await hub(OT, { op: 'prio10', leadId: id, at: new Date(T).toISOString() }); ok('B10 ' + byId(id).name + ' (Lost / Won / archived) → not posted', r.code === 200 && r.j.posted === false && /archived, Lost or Won/.test(r.j.why) && !jobsFor(id).length, r.j); }
-  r = await hub(PT, { op: 'prio10', leadId: 'B7', at: new Date(T).toISOString() });
-  ok('B11 a PM cannot set a priority → 403, nothing posted', r.code === 403 && !jobsFor('B7').length, r);
-
-  /* a person takes it off → never put back by itself */
-  r = await hub(OT, { op: 'unpost', jobId: JB1 });
-  ok('B12 a person takes B1 off the portal → recorded on the job', r.code === 200 && rowData('jobs/' + JB1).personOff && rowData('jobs/' + JB1).personOff.by === OWN, rowData('jobs/' + JB1));
-  T = CT(10, '11:00');
+  console.log('B. setting a lead to 10 puts nothing on the portal by itself (owner 12/10: "all 10s don\'t auto become in portals")');
+  const s0 = SMS.length, i0 = invites(), m0 = MAIL.length, n0 = msgs().length, j0 = rowsOf('jobs').length;
   r = await hub(OT, { op: 'prio10', leadId: 'B1', at: new Date(T).toISOString() });
-  ok('B13 … set to 10 again later → not re-posted (a person took it off)', r.code === 200 && r.j.posted === false && /took its bid job off/.test(r.j.why) && /archived/.test(rowData('jobs/' + JB1).status), r.j);
-  r = await post(OT, byId('B1'), { jobId: JB1 });
-  ok('B14 … a person can still put it back with 📢', r.code === 200 && rowData('jobs/' + JB1).status === 'open', r);
-
-  /* quiet hours: the notice only */
-  T = CT(10, '19:30'); const sQ = SMS.length;
-  r = await hub(OT, { op: 'prio10', leadId: 'B7', at: new Date(T).toISOString() });
-  ok('B15 7:30 PM → posted, the estimator\'s 🔔 notice, no text, nothing held', r.code === 200 && r.j.posted && forE(pMsgs(), EST2).length === 1 && SMS.length === sQ, { r: r.j, SMS: SMS.slice(sQ) });
-  T = CT(11, '10:00');
-  await RT.save({ targets: { admin_post: 'crm' } }, OWN); RT._reset();
-  r = await hub(OT, { op: 'prio10', leadId: 'B8', at: new Date(T).toISOString() });
-  ok('B16 ⚙ "In the CRM only" (admin_post) → the notice, no text', r.code === 200 && r.j.posted && forE(pMsgs(), EST2).length === 2 && SMS.length === sQ, SMS.slice(sQ));
-  await RT.save({ targets: {} }, OWN); RT._reset();
-  r = await hub(OT, { op: 'postjob', leadId: 'B8', title: 'x', auto: 'prio10' });
-  ok('B17 a request body cannot fake the automatic path (B8 is on already: a plain save, no stamp change)', r.code === 200 && (rowData('jobs/' + r.j.jobId) || {}).prio10.at === (rowData('jobs/' + r.j.jobId) || {}).prio10.at && !r.j.prio10, r.j);
+  ok('B1 there is no automatic-post action on the server', r.code === 400 && rowsOf('jobs').length === j0, r);
+  W.H.cset('leads', LEADS.map(l => l.id === 'B1' ? Object.assign({}, l, { priority: 10, prioritySetAt: new Date(T).toISOString(), prioritySetBy: 'Demo Estimator' }) : l));
+  await new Promise(r0 => setTimeout(r0, 30)); T += 31000;
+  ok('B2 a lead set to 10 stays off the portal until a person posts it', !jobsFor('B1').length && rowsOf('jobs').length === j0 && msgs().length === n0 && SMS.length === s0);
+  r = await post(ET, byId('B1'));
+  ok('B3 … then the estimator\'s 📢 puts it on (it is a 10 now)', r.code === 200 && jobsFor('B1').length === 1, r);
 
   console.log('Z. staff only');
   const staffCells = Object.values(CELL);
-  ok('Z1 every text went to a staff cell, from the alerts number; no e-mail; no invite', SMS.every(x => staffCells.some(c => String(x.To).endsWith(c)) && x.From === '+19015550099') && MAIL.length === m0 && invites() === i0, SMS.map(x => [x.To, x.From]));
+  ok('Z1 every text went to a staff cell, from the alerts number; no e-mail; no invite', SMS.every(x => staffCells.some(c => String(x.To).endsWith(c)) && x.From === '+19015550099') && !MAIL.length && !invites(), SMS.map(x => [x.To, x.From]));
   const pass = R.filter(Boolean).length;
   console.log(`\nPRIO10_fn ${pass}/${R.length} passed`);
   process.exit(pass === R.length ? 0 : 1);

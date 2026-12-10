@@ -187767,7 +187767,7 @@ function setPriority(id, p){
   if (prioOf(l0) === p) return Promise.resolve(true);
   var at = nowIso();
   return patchLead(id, function(l){ var was = prioOf(l); if (was === p) return; /* PRIODUP: the same number again → no line */ l.priority = p; l.prioritySetAt = at; l.prioritySetBy = myName() || myEmail(); logAct(l, 'priority', 'Priority ' + (was ? was + ' → ' : '') + p); })
-    .then(function(ok){ toast(ok ? '⭐ Priority ' + p : 'Could not save — try again'); if (ok && p === 10 && W._gcPrio10) { try { W._gcPrio10.auto(id, at); } catch (e) {} }   /* patch PRIO10 B */ if (ok) { HUB_SIG = ''; redraw(); try { var pushed = LEADS_NOW; later(function(){ if (typeof W._supaUpsertNow === 'function' && Array.isArray(pushed)) W._supaUpsertNow('leads', pushed); }, 300); } catch (e) {} } return ok; });   /* patch HOT2c: a priority is one click — to the cloud now, not when the drawer closes */
+    .then(function(ok){ toast(ok ? '⭐ Priority ' + p : 'Could not save — try again'); if (ok) { HUB_SIG = ''; redraw(); try { var pushed = LEADS_NOW; later(function(){ if (typeof W._supaUpsertNow === 'function' && Array.isArray(pushed)) W._supaUpsertNow('leads', pushed); }, 300); } catch (e) {} } return ok; });   /* patch HOT2c: a priority is one click — to the cloud now, not when the drawer closes */
 }
 function dueSort(l){ var t = dueMs(l); return isFinite(t) ? t : 9e15; }
 /* "Most important first": priority 10 → 1 (none last), the same priority by bid due date (soonest first, none last), then the newest */
@@ -253948,8 +253948,8 @@ function bulkPost(ids){
   }); }, Promise.resolve()).then(function(){ toast('📢 ' + done + ' on the bid portal (🔒 private)' + (skip ? ' · ' + skip + ' already there' : '') + (low10 ? ' · ' + low10 + ' not posted: ' + P10.MSG : '') + (fail.length ? ' · not posted: ' + fail.slice(0, 2).join('; ') : ''), (!!fail.length || !!low10) && !done); jobs(true); });
 }
 D.addEventListener('click', function(ev){ var b = ev.target && ev.target.closest && ev.target.closest('[data-gclu-bp]'); if (!b) return; ev.preventDefault(); ev.stopPropagation(); if (ev.stopImmediatePropagation) ev.stopImmediatePropagation(); open({ leadId: b.getAttribute('data-gclu-bp') }); }, true);
-/* patch PRIO10 v1 */ /* ── patch PRIO10: only priority 10 leads go on the bid portal (A) · a person's priority 10 puts it there (B) ── */
-var P10 = { MSG: 'Only priority 10 leads go on the bid portal — set it to 10 first', busy: {} };
+/* patch PRIO10 v1 */ /* ── patch PRIO10: only priority 10 leads go on the bid portal (a person still posts it) ── */
+var P10 = { MSG: 'Only priority 10 leads go on the bid portal — set it to 10 first' };
 function p10Admin(){   /* by role, as the server (_lib/adminpost.js posterOf): admin / owner / executive */
   if (isAdmin()) return true;
   try { if (W._gcIsExecEmail && W._gcIsExecEmail(myEmail())) return true; } catch (e) {}
@@ -253976,31 +253976,7 @@ function p10Banner(box, c, job){
   var pr = p10Prio(c.l); n.textContent = '⭐ ' + P10.MSG + (pr ? ' (this lead is priority ' + pr + ').' : ' (this lead has no priority yet).');
   var head = box.firstElementChild; box.insertBefore(n, head ? head.nextSibling : box.firstChild);
 }
-/* the lead's history (the pages own the lead list): one line each, never twice for the same bid job */
-function p10Log(leadId, lines, jobId){
-  lines = arr(lines).filter(Boolean); if (!leadId || !lines.length || typeof W._setLeads !== 'function') return;
-  var at = new Date().toISOString(), by = myName() || myEmail();
-  try { W._setLeads(function(list){ return arr(list).map(function(l){ if (!l || s(l.id) !== s(leadId)) return l;
-    var a = arr(l.activity).slice(); lines.forEach(function(t){ if (a.some(function(x){ return x && x.type === 'portal' && x.text === t && s(x.jobId) === s(jobId); })) return; a.push({ type: 'portal', text: t, at: at, by: by, jobId: s(jobId) }); });
-    return Object.assign({}, l, { activity: a.slice(-200), subPortal: jobId ? Object.assign({}, l.subPortal || {}, { jobId: jobId, visibility: 'private', state: 'private', at: at, by: myEmail(), auto: 'prio10' }) : l.subPortal, updatedAt: at }); }); });
-    later(function(){ try { if (W._supaUpsertNow && Array.isArray(crm().leads)) W._supaUpsertNow('leads', crm().leads); } catch (e) {} }, 700); } catch (e) { warn(e); }
-}
-/* B: a person just set the lead to 10 (one call per click — never a timer) */
-function p10Auto(leadId, at){
-  leadId = s(leadId); if (!leadId || P10.busy[leadId]) return Promise.resolve(null);
-  var l = lead(leadId); if (l && p10On(postedFor({ leadId: leadId }))) return Promise.resolve(null);
-  P10.busy[leadId] = 1;
-  return fn('bid-hub', { op: 'prio10', leadId: leadId, at: s(at) }).then(function(r){ delete P10.busy[leadId];
-    if (r && r.posted) {
-      p10Log(leadId, r.log, r.jobId);
-      toast('📢 Priority 10 — on the bid portal (🔒 private · invite subs from 📂 Manage)' + (r.files ? ' · ' + r.files + ' file(s) shared' : '') + (r.noEstimator ? ' · No estimator — open to all' : ''));
-      JOBS.at = 0; jobs(true).then(paint);
-      try { if (W._gcSys && W._gcSys.bp) W._gcSys.bp.load(true); } catch (e) {}
-    }
-    return r;
-  }, function(e){ delete P10.busy[leadId]; warn(e); toast('Priority 10 saved — it could not go on the bid portal by itself (' + s(e && e.message) + '). Use 📢 Put on bid portal.', true); return null; });
-}
-W._gcPrio10 = { MSG: P10.MSG, blocked: p10Blocked, prio: p10Prio, admin: p10Admin, auto: p10Auto, log: p10Log, banner: p10Banner };
+W._gcPrio10 = { MSG: P10.MSG, blocked: p10Blocked, prio: p10Prio, admin: p10Admin, banner: p10Banner };
 W._gcBidPost = { ctx: ctxOf, upload: upload, filesUI: function(){ return UI.files.slice(); }, bulk: bulkPost, canBulk: function(){ return isAdmin() || isEst() || /office/i.test(role()); }, open: open, close: close, canPost: function(c){ return canPost(ctxOf(c)); }, jobs: jobs, paint: paint, todo: function(){ QA.at = 0; return todoItems(); }, trades: tradeList, tradeGroups: tradeGroups, tradeChips: tradeChips,   /* patch SITETRADES */
   state: function(){ return { jobs: JOBS.list ? JOBS.list.length : null, at: JOBS.at, admin: isAdmin(), est: isEst(), me: myEmail(), name: myName(), ticks: TICK }; } };
 try { console.log('[GC] patch BIDPOST: 📢 Put on bid portal (estimate / job / lead; admin, estimator, the job\'s PM) — nothing goes on by itself — _gcBidPost.state()'); } catch (e) {}
