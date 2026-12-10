@@ -284261,7 +284261,9 @@ function hdr(c, extra){ var h = { 'Content-Type': 'application/json' }; if (c.k)
 function readRow(){
   var c = creds();
   try {
-    return W.fetch(c.u + '/rest/v1/gc_kv?key=eq.' + encodeURIComponent(KEY) + '&select=value,updated_at', { headers: hdr(c), cache: 'no-store' })
+    /* a signal: never answered from the page's shared-read copy (kept ~2 s) — the read before a save must be the cloud's row NOW */
+    var sig = typeof AbortController === 'function' ? new AbortController().signal : undefined;
+    return W.fetch(c.u + '/rest/v1/gc_kv?key=eq.' + encodeURIComponent(KEY) + '&select=value,updated_at', { headers: hdr(c), cache: 'no-store', signal: sig })
       .then(function(r){ if (!r || !r.ok) return { ok: false }; return r.json().then(function(rows){
         if (!Array.isArray(rows)) return { ok: false };
         if (!rows.length) return { ok: true, exists: false, value: null, at: '' };
