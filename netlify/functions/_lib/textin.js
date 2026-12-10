@@ -339,14 +339,14 @@ async function processMms(p, who){
     if (d) { target = d; how = t.how; break; }
   }
   if (!target && !unsure && recent.length && recent[0].target && recent[0].status === 'filed' && !said) { target = Object.assign({}, recent[0].target); how = 'with their files at ' + hm(recent[0].at); }
-  /* patch PMTEXT: a PM / APM / super / estimator / the office / an admin (by role) — the PO anywhere ("PO 3797" too), else their only open
-     job; each item is read and goes to its own spot on the job. No job → "Which PO?" once and the items wait in 📥 Unsorted. */
+  /* patch PMTEXT: a PM / APM / super / estimator / the office / an admin (by role) — the PO anywhere ("PO 3797" too); each item is read
+     and goes to its own spot on the job. No job → "Which PO?" once and the items wait in 📥 Unsorted (PMTEXT4, owner 12/10: never the
+     sender's "only open job", however many jobs they have). */
   let pmGo = false, pmHold = false;
   if (who.pm && files.length && it !== 'general' && !(target && (target.kind === 'bid' || target.kind === 'lead'))) {
     const pj = PT().poJobs(said, ctx.jobs);
     if (pj.length === 1) { target = jobT(pj[0].p, pj[0].why); unsure = null; how = how || 'this text'; }
     else if (pj.length > 1) { target = null; unsure = { unsure: true, why: pj.length + ' POs named', cands: pj.slice(0, 6).map(x => ({ kind: 'job', id: s(x.p.id), title: jobTitle(x.p), why: x.why })) }; }
-    if (!target && !unsure && it !== 'receipt') { const oj = PT().onlyJob(who, ctx.jobs); if (oj) { target = jobT(oj, 'their only open job'); how = 'their only open job'; } }
     if (target && target.kind === 'job') pmGo = true;
     else if (!target && !(it === 'receipt' && !unsure)) pmHold = true;
     if (pmGo || pmHold) for (const f of files) {

@@ -11,8 +11,8 @@
      an APM, a superintendent or an estimator (canFile). Other staff (crew, field) keep TEXTIN as it was.
    WHICH JOB: the job's PO anywhere in the words — "Z3797", "z-3797", "PO 3797", "PO# 3797" (poJobs: _lib/jobmatch.js poTokens + a
      "PO <digits>" form that must fit exactly ONE job's PO digits); else (textin.js) the street / customer / job name TEXTIN reads;
-     else the sender's ONLY open job (onlyJob: PM / APM / estimator / super on exactly one open job); else "Which PO?" once and the
-     items wait in 📥 Unsorted until a text with the PO comes.
+     never the sender's "only open job" (PMTEXT4, owner 12/10); else "Which PO?" once and the items wait in 📥 Unsorted until a
+     text with the PO comes.
    WHAT EACH ITEM IS (classify): words in the text win ("estimate", "contract", "CO", "invoice", "receipt", "permit", "photos",
      "note" …); a PDF is read (_lib/pdftext.js words → _lib/docpost.js parse, the same reader 📄 Post a document uses); a picture with
      no paper word is a job photo. A paper the reader is not sure of → the job's Documents as "❓ Check type" + a quiet To-Do for the
@@ -58,19 +58,6 @@ function poJobs(text, jobs){
 }
 /* a text that is ONLY a PO ("Z3797", "PO 3797", "#Z3797.") */
 function justPo(text){ return /^\s*(?:p\.?\s?o\.?\s*(?:#|no\.?|number)?\s*[:#]?\s*)?#?\s*[a-z]{0,2}-?\d{3,6}\s*[.!]*\s*$/i.test(s(text)); }
-
-/* ── the sender's only open job ── */
-const CLOSED = /^(complete|completed|closed|archived|paid|warranty|lost|dead|cancell?ed|declined|deleted|void|merged)$/i;
-function mine(p, who){
-  const e = low(who && who.email), n = low(who && who.name);
-  const names = [p.pm, p.apm, p.estimator, p.superintendent, p.super, p.pmName, p.projectManager, p.estimatorName, p.apmName].map(low).filter(Boolean);
-  return names.some(x => x === n || x === e) || [p.pmEmail, p.apmEmail, p.estimatorEmail, p.superEmail].map(low).indexOf(e) >= 0
-    || arr(p.team).some(t => low(t.email) === e) || (Array.isArray(p.apms) && p.apms.map(low).some(x => x === n || x === e));
-}
-function onlyJob(who, jobs){
-  const l = arr(jobs).filter(p => !CLOSED.test(s(p.status)) && mine(p, who));
-  return l.length === 1 ? l[0] : null;
-}
 
 /* ── words → what the items are ── */
 const KW = [
@@ -184,4 +171,4 @@ function reply(po, items, o){
 }
 const ASK_PO = 'GrayCo: Which PO? Text just the job\'s PO (like Z3797) and I\'ll file ';
 
-module.exports = { canFile, poOf, poJobs, justPo, onlyJob, mine, keywords, classify, fromParse, slotOf, noteText, reply, noun, SLOT, KW, ASK_PO };
+module.exports = { canFile, poOf, poJobs, justPo, keywords, classify, fromParse, slotOf, noteText, reply, noun, SLOT, KW, ASK_PO };
