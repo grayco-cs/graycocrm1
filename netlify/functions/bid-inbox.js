@@ -1293,6 +1293,17 @@ async function processEventCore(evt, opts){
     let pn = null; if (!ownOrAuto(mail)) { try { const PMX = require('./_lib/permitmail.js'); if (PMX.isNotice(mail)) pn = await PMX.fromEmail(mail); } catch (e) { pn = { error: s(e && e.message).slice(0, 120) }; } }
     return { status: 200, body: Object.assign({ inbox: 'history' }, jr, br ? { bidReply: br } : {}, im ? { invmail: im } : {}, ll && ll.stored ? { leadlog: { stored: true, added: ll.added } } : {}, pn ? { permitNotice: pn } : {}) }; } }
   catch (e) { return { status: 503, body: { ok: false, error: 'The e-mail history could not store this yet (' + (e && e.message) + ') — retry.' } }; }
+  /* patch SUBBLOCK: mail from a ⛔ blocked sub (its e-mail or company domain — the original sender of a staff forward too) to bids@ /
+     invoices@ / receipts@ is KEPT (files stored, gc_kv gc_sub_blocked_mail) and marked "⛔ blocked sub" — never put on a job, never a
+     bid / invoice / lead, nobody is told (one quiet log line). GrayCo's own mail and auto-replies are not looked at. */
+  if ((mk || forBids(mail, data)) && !ownOrAuto(mail)) {
+    let bh = null; try { const SBK = require('./_lib/subblock.js'), m2b = require('./_lib/subbids.js').unforward(mail); bh = await SBK.hit(mail.from.email) || await SBK.hit(m2b && m2b.from && m2b.from.email); } catch (e) { bh = null; }
+    if (bh) {
+      if (!dbReady()) return { status: 503, body: { ok: false, error: 'database not configured' } };
+      try { return { status: 200, body: Object.assign({ inbox: 'blocked-sub', blockedSub: true }, await blockedSubMail(mail, mk ? (mk === 'receipt' ? 'receipts@' : 'invoices@') : 'bids@', bh)) }; }
+      catch (e) { return { status: 503, body: { ok: false, error: 'GrayCo could not keep this e-mail yet (' + s(e && e.message).slice(0, 120) + ') — retry.' } }; }
+    }
+  }
   /* patch OWNERTODO: receipts@ / invoices@ — a receipt or a sub's invoice for the CRM (never a lead, a bid or an order) */
   { const MM = require('./_lib/money-mail.js');
     if (mk) {
@@ -1384,6 +1395,15 @@ async function processEventCore(evt, opts){
     return fwdDropped(mail, 'leads@', r0);   /* patch ACCTMAIL2: not a lead → the office e-mail */
   }
   return fwdDropped(mail, toLeads ? 'leads@' : 'bids@', await bidPath(mail, opts));   /* patch ACCTMAIL2: not a bid opportunity / not construction → the office e-mail */
+}
+/* patch SUBBLOCK: a ⛔ blocked sub's e-mail — kept with its files, marked, on no job, nobody told */
+async function blockedSubMail(mail, inbox, bh){
+  const id = 'sbk_' + itemId('blocked|' + (mail.messageId || mail.id || (mail.from.email + mail.subject + mail.date)));
+  const files = [];
+  for (const f of arr(mail.files)) { const st = await storeFile(f.buf, f.type, f.name); files.push({ name: f.name, type: f.type, size: f.size, ref: st.ref, stored: st.stored }); }
+  const rec = { id, at: nowIso(), inbox, mark: '⛔ blocked sub', blockId: s(bh.id), from: { email: low(mail.from.email), name: s(mail.from.name) }, subject: s(mail.subject).slice(0, 240),
+    text: s(mail.text).slice(0, 3000), files, skipped: arr(mail.skipped).slice(0, 20), messageId: s(mail.messageId).slice(0, 300) };
+  return require('./_lib/subblock.js').keepMail(rec);
 }
 /* patch INVMAIL: one copy of a watched mailbox's message → the invoice detector → the invoices@ intake / receipts / 📥 Possible invoices */
 async function invmailTake(mail, boxes, road, opts, kind){

@@ -224,6 +224,16 @@ async function guardedFetch(raw, url, opts){
       }
     }
   }
+  /* patch SUBBLOCK: a ⛔ blocked sub (_lib/subblock.js) — never an e-mail or a text from the CRM, whatever the tag (no "send anyway"):
+     their address is taken off the e-mail (nothing left → skipped, logged "blocked sub"), a text to their number is skipped */
+  if (lk) {
+    let SBK = null; try { SBK = require('./subblock.js'); } catch (e) { SBK = null; }
+    if (SBK) {
+      let g = null; try { g = await SBK.guard(lk, o); } catch (e) { g = null; }
+      if (g && g.fake) { await logSend(lk, o, 'blocked sub', g.fake); return g.fake; }
+      if (g && g.opts) { o = g.opts; opts = g.opts; }
+    }
+  }
   /* patch OWNERDEC C: a person whose e-mail / texts are switched off (_lib/contactpref.js) — their address is taken off the
      e-mail, or the send is skipped (logged "blocked"); a staff member's "send anyway" runs inside contactpref.allow() */
   if (lk) {

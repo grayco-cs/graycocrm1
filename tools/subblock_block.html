@@ -1,0 +1,240 @@
+<script id="gc-patch-subblock">
+/* patch SUBBLOCK (owner 12/10, an invite row "<sub e-mail> · … [Copy Link] ✕": "remove him from everything forever").
+   ⛔ Block this sub (forever) — Owners, Executives and the office (by role, from the server's answer — never a name); ✅ Unblock — Owners.
+     • on the sub's page (the company record): a red "⛔ Blocked sub" panel when blocked (since / by / why · ✅ Unblock for Owners),
+       else "⛔ Block this sub (forever)";
+     • on the Subs list: each row gets a ⛔ Block button; blocked rows are HIDDEN by default — "⛔ Show blocked (n)" above the list shows
+       them (marked ⛔ Blocked);
+     • the confirm panel (in the page, never a popup): exactly which e-mail is blocked, "Also block everyone @<domain>" (ticked by default
+       unless it is a public mail domain — gmail / yahoo / outlook …), an optional reason, what happens, [⛔ Block forever] [Cancel].
+   The block itself is the server's (netlify/functions/bid-hub.js op subblock → _lib/subblock.js): invites on open bid jobs removed,
+   never invited again, bid-site sign-in refused, no e-mail / text from the CRM, their mail to bids@ / invoices@ kept but marked.
+   The CRM record is marked too (subBlocked + ⛔ Do not use, its old flag kept for Unblock) so every CRM picker that hides ⛔ Do not use
+   hides it. Nothing is deleted: past bids, invoices, lien waivers, COIs, payments and history stay on past jobs.
+   window._gcSubBlock = { load(force), list(), hit(email), recHit(rec), detailHtml(rec), rowChip(rec), rowBtn(rec), cardsHtml(), open(o), repaint() } */
+(function(W){
+'use strict';
+if (W._gcSubBlock) return;
+var D = W.document, ST = W.__GC_NATIVE_SETTIMEOUT__ || W.__GC_RAW_SETTIMEOUT__ || W.setTimeout;
+function later(f, ms){ return ST.call(W, f, ms || 0); }
+function s(v){ return v == null ? '' : String(v).trim(); }
+function low(v){ return s(v).toLowerCase(); }
+function arr(v){ return Array.isArray(v) ? v : []; }
+function esc(v){ return s(v).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function warn(e){ try { console.warn('[GC SUBBLOCK]', e && e.message || e); } catch (x) {} }
+function toast(m, bad){ try { if (W._gcToast) return W._gcToast(m, bad); } catch (e) {} try { console.log('[GC SUBBLOCK] ' + m); } catch (e) {} }
+function okEmail(e){ return /^[^@\s,;<>"]+@[^@\s,;<>"]+\.[a-z]{2,}$/i.test(s(e)); }
+function domainOf(e){ var a = low(e), i = a.lastIndexOf('@'); return i > 0 ? a.slice(i + 1) : ''; }
+var PUBLIC = ['gmail.com', 'googlemail.com', 'yahoo.com', 'ymail.com', 'rocketmail.com', 'outlook.com', 'hotmail.com', 'live.com', 'msn.com', 'aol.com', 'icloud.com', 'me.com', 'mac.com',
+  'comcast.net', 'att.net', 'sbcglobal.net', 'bellsouth.net', 'verizon.net', 'charter.net', 'cox.net', 'earthlink.net', 'frontier.com', 'windstream.net', 'centurylink.net', 'spectrum.net',
+  'protonmail.com', 'proton.me', 'pm.me', 'gmx.com', 'gmx.net', 'mail.com', 'zoho.com', 'yandex.com', 'aim.com', 'juno.com', 'netzero.net', 'optonline.net', 'roadrunner.com', 'rr.com', 'twc.com',
+  'q.com', 'embarqmail.com', 'outlook.es', 'hotmail.es', 'yahoo.es', 'yahoo.com.mx', 'hotmail.com.mx', 'live.com.mx', 'prodigy.net.mx', 'fastmail.com', 'hey.com', 'tutanota.com', 'duck.com'];
+function publicDomain(d){ d = low(d); return !d || PUBLIC.indexOf(d) > -1 || /^(yahoo|hotmail|outlook|live|gmail|aol|icloud)\./.test(d); }
+function staffDomain(d){ return /(^|\.)grayco-cs\.com$/i.test(low(d)); }
+function domainBlockable(e){ var d = domainOf(e); return !!d && !publicDomain(d) && !staffDomain(d); }
+function fmtDay(iso){ var t = Date.parse(s(iso)); if (!isFinite(t)) return ''; try { return new Date(t).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }); } catch (e) { return s(iso).slice(0, 10); } }
+
+var CSS = '.gcsb-btn{display:inline-flex;align-items:center;gap:4px;padding:6px 10px;min-height:32px;border:1px solid #b91c1c;border-radius:8px;background:#fff;color:#b91c1c;font:700 12px Inter,Arial,sans-serif;cursor:pointer;margin:4px 6px 0 0;white-space:nowrap}'
+  + '.gcsb-btn:hover{background:#fef2f2}.gcsb-btn.solid{background:#b91c1c;color:#fff}.gcsb-btn.solid:hover{background:#991b1b}.gcsb-btn.ok{border-color:#15803d;color:#15803d}.gcsb-btn.ok:hover{background:#f0fdf4}'
+  + '.gcsb-btn.plain{border-color:#cbd5e1;color:#334155}.gcsb-btn.plain:hover{background:#f8fafc}.gcsb-btn.sm{padding:3px 8px;min-height:26px;font-size:11px;margin:0 0 0 4px}.gcsb-btn[disabled]{opacity:.55;cursor:default}'
+  + '.gcsb-box{border:1px solid #fecaca;border-left:4px solid #b91c1c;border-radius:8px;background:#fef2f2;color:#1f2937;padding:10px 12px;margin-top:12px;font:12.5px/1.5 Inter,Arial,sans-serif}'
+  + '.gcsb-box b.t{color:#b91c1c;font-size:13.5px}.gcsb-m{color:#64748b;font-size:12px}'
+  + '.gcsb-chip{display:inline-block;border-radius:999px;padding:0 8px;font:800 10.5px/1.7 Inter,Arial,sans-serif;background:#b91c1c;color:#fff;margin-top:2px}'
+  + '.gcsb-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:8px 0;font:12.5px/1.4 Inter,Arial,sans-serif;color:#334155}'
+  + '.gcsb-bar label{display:inline-flex;align-items:center;gap:6px;font-weight:700;cursor:pointer}.gcsb-bar input{width:16px;height:16px}'
+  + '.gcsb-ov{position:fixed;inset:0;z-index:100060;background:rgba(15,23,42,.55);display:flex;align-items:flex-start;justify-content:center;overflow:auto;padding:24px 12px;font-family:Inter,-apple-system,Segoe UI,Arial,sans-serif}'
+  + '.gcsb-pn{background:#fff;color:#1f2937;width:100%;max-width:520px;border-radius:14px;box-shadow:0 20px 60px rgba(0,0,0,.35);border-top:6px solid #b91c1c;padding:16px 18px;box-sizing:border-box}'
+  + '.gcsb-pn h3{margin:0 0 4px;font-size:17px;color:#b91c1c}.gcsb-pn .who{font-size:13px;color:#334155;margin-bottom:10px}.gcsb-pn label.r{display:flex;gap:8px;align-items:flex-start;margin:6px 0;font-size:13px;cursor:pointer}'
+  + '.gcsb-pn input[type=checkbox],.gcsb-pn input[type=radio]{width:18px;height:18px;margin-top:1px;flex:none}.gcsb-pn textarea{width:100%;box-sizing:border-box;min-height:56px;border:1px solid #cbd5e1;border-radius:8px;padding:7px 9px;font:13px Inter,Arial,sans-serif;resize:vertical}'
+  + '.gcsb-pn ul{margin:8px 0 10px;padding-left:18px;font-size:12.5px;color:#334155}.gcsb-pn li{margin:2px 0}.gcsb-pn .em{font-weight:800;word-break:break-all}.gcsb-pn .err{color:#b91c1c;font-weight:700;margin-top:6px}'
+  + '.gcsb-pn .acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}.gcsb-pn .acts .gcsb-btn{min-height:40px;padding:8px 16px;font-size:13.5px;margin:0}'
+  + 'body:not(.gcsb-show) table.gc-subcomp tr:has([data-gcsb-blocked="1"]){display:none}'
+  + 'table.gc-subcomp tr:has([data-gcsb-blocked="1"]){background:#fef2f2 !important;opacity:.85}'
+  + '@media(max-width:600px){.gcsb-ov{padding:0}.gcsb-pn{max-width:none;min-height:100%;border-radius:0}}';
+(function css(){ try { if (D.getElementById('gc-subblock-css')) return; var st = D.createElement('style'); st.id = 'gc-subblock-css'; st.setAttribute('data-gc-keep', '1'); st.textContent = CSS; (D.head || D.documentElement).appendChild(st); } catch (e) { warn(e); } })();
+
+/* ── the list (the server's) ── */
+var S = { blocks: [], me: { canBlock: false, canUnblock: false }, at: 0, busy: null, idx: { email: {}, domain: {} } };
+function index(){ var e = {}, d = {}; S.blocks.forEach(function(b){ if (!b || b.active === false) return; if (okEmail(b.email)) e[low(b.email)] = b; if (s(b.domain) && !publicDomain(b.domain) && !staffDomain(b.domain)) d[low(b.domain)] = b; }); S.idx = { email: e, domain: d }; }
+function hit(email){ var a = low(email); if (!okEmail(a) || staffDomain(domainOf(a))) return null; return S.idx.email[a] || S.idx.domain[domainOf(a)] || null; }
+function emailsOf(r){ if (!r) return []; var l = [r.email, r.contactEmail, r.repEmail].concat(arr(r.contacts).map(function(c){ return c && c.email; }), arr(r.altEmails), arr(r.entities).map(function(x){ return x && x.email; }));
+  var out = []; l.forEach(function(e){ e = low(e); if (okEmail(e) && out.indexOf(e) < 0) out.push(e); }); return out; }
+function recHit(r){ if (!r) return null; var l = emailsOf(r); for (var i = 0; i < l.length; i++) { var h = hit(l[i]); if (h) return h; }
+  var sb = r.subBlocked; if (sb && sb.id && !sb.unblockedAt) { var x = S.blocks.filter(function(b){ return b.id === sb.id && b.active !== false; })[0]; if (x) return x; }
+  return S.blocks.filter(function(b){ return b.active !== false && s(b.crmSubId) && s(b.crmSubId) === s(r.id); })[0] || null; }
+function load(force){
+  if (S.busy) return S.busy;
+  if (!force && S.at && Date.now() - S.at < 60000) return Promise.resolve(S.blocks);
+  S.busy = W.fetch('/.netlify/functions/bid-hub?subblocks=1&all=1', { cache: 'no-store' }).then(function(r){ return r.json().then(function(j){ return { ok: r.ok, j: j }; }); })
+    .then(function(x){ S.busy = null; if (!x.ok || !x.j || !x.j.ok) return S.blocks; S.blocks = arr(x.j.blocks); S.me = x.j.me || S.me; S.at = Date.now(); index(); later(repaint, 0); later(syncRecs, 50); return S.blocks; })
+    .catch(function(e){ S.busy = null; warn(e); return S.blocks; });
+  return S.busy;
+}
+function post(body){
+  return W.fetch('/.netlify/functions/bid-hub', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), cache: 'no-store' })
+    .then(function(r){ return r.json().catch(function(){ return {}; }).then(function(j){ if (!r.ok || !j || j.ok === false) throw new Error((j && j.error) || ('The server answered ' + r.status)); return j; }); });
+}
+
+/* ── the CRM record (subBlocked + ⛔ Do not use; its old flag kept for Unblock) ── */
+function crm(){ return W._crm || {}; }
+function crmList(){ var a = arr(crm().vendors), b = arr(crm().subs), seen = {}; return (b === a ? a : a.concat(b)).filter(function(r){ var k = r && r.id != null ? s(r.id) : ''; if (!k || seen[k]) return false; seen[k] = 1; return true; }); }
+function byId(id){ return crmList().filter(function(r){ return s(r.id) === s(id); })[0] || null; }
+function saveRec(id, fn){
+  var c = crm(), key = arr(c.subs).length ? 'subs' : 'vendors', list = arr(c[key]).slice();
+  var i = list.findIndex(function(x){ return x && String(x.id) === String(id); });
+  if (i < 0) return false;
+  var next = Object.assign({}, list[i]); if (fn(next) === false) return false; next.updatedAt = new Date().toISOString(); list[i] = next;
+  var set = (W.__GC_RAW_SETTERS__ && W.__GC_RAW_SETTERS__._setSubs) || W.__GC_SET_SUBLIST__ || W._setSubs;
+  try { if (set) set(function(prev){ return arr(prev).map(function(x){ return x && String(x.id) === String(id) ? next : x; }); }); } catch (e) { warn(e); }
+  try { c.subs = (key === 'subs' ? list : c.subs); c.vendors = (key === 'vendors' ? list : c.vendors); } catch (e) {}
+  return next;
+}
+function markRec(r, b){
+  return saveRec(r.id, function(o){
+    if (o.subBlocked && o.subBlocked.id === b.id && !o.subBlocked.unblockedAt && low(o.subFlag) === 'dnu') return false;   /* already marked */
+    if (!(o.subBlocked && !o.subBlocked.unblockedAt)) o.subBlockPrevFlag = s(o.subFlag);
+    o.subBlocked = { id: b.id, email: b.email, domain: b.domain || '', at: b.at, by: b.byName || b.by, reason: b.reason || '' };
+    o.subFlag = 'dnu'; o.subFlagBy = b.byName || b.by; o.subFlagAt = b.at;
+  });
+}
+function unmarkRec(r, b){
+  return saveRec(r.id, function(o){
+    if (!o.subBlocked || o.subBlocked.unblockedAt) return false;
+    o.subBlockedHistory = arr(o.subBlockedHistory).concat([Object.assign({}, o.subBlocked, { unblockedAt: b.unblockedAt || new Date().toISOString(), unblockedBy: b.unblockedBy || '' })]).slice(-20);
+    delete o.subBlocked; o.subFlag = s(o.subBlockPrevFlag); delete o.subBlockPrevFlag; o.subFlagAt = new Date().toISOString();
+  });
+}
+/* a staff computer keeps the CRM marks in step with the server's list (a block made on the bid site, an Unblock) — only Owners / the office */
+function syncRecs(){
+  try {
+    if (!S.me.canBlock) return;
+    crmList().forEach(function(r){ if (!r || r.isSub === false) return; var h = recHit(r), m = r.subBlocked && !r.subBlocked.unblockedAt ? r.subBlocked : null;
+      if (h && !(m && m.id === h.id && low(r.subFlag) === 'dnu')) markRec(r, h);
+      else if (!h && m) { var b = S.blocks.filter(function(x){ return x.id === m.id; })[0]; if (b && b.active === false) unmarkRec(r, b); } });
+  } catch (e) { warn(e); }
+}
+
+/* ── what the pages show ── */
+function blockedHtml(b, r){
+  return '<div class="gcsb-box" data-gcsb-panel="' + esc(b.id) + '"><b class="t">⛔ Blocked sub — removed from everything</b>'
+    + '<div>' + esc(b.email) + (b.domain ? ' · <b>everyone @' + esc(b.domain) + '</b>' : '') + '</div>'
+    + '<div class="gcsb-m">Blocked ' + esc(fmtDay(b.at)) + (b.byName || b.by ? ' by ' + esc(b.byName || b.by) : '') + (b.reason ? ' — “' + esc(b.reason) + '”' : '') + '</div>'
+    + '<div class="gcsb-m">Never invited, no sign-in on the bid site / sub portal, no e-mail or text from the CRM. Their mail to bids@ / invoices@ is kept but marked. Past bids, invoices, lien waivers, COIs and payments stay on past jobs.</div>'
+    + (S.me.canUnblock ? '<button type="button" class="gcsb-btn ok" data-gcsb-act="unblock" data-id="' + esc(b.id) + '" data-rec="' + esc(r ? r.id : '') + '">✅ Unblock</button>' : '<div class="gcsb-m">Only an Owner can unblock.</div>')
+    + '</div>';
+}
+function detailHtml(r){
+  try {
+    if (!r) return '';
+    if (!S.at) { later(function(){ load(); }, 0); return ''; }
+    var h = recHit(r);
+    if (h) return blockedHtml(h, r);
+    if (!S.me.canBlock || !emailsOf(r).length) return '';
+    return '<div style="margin-top:12px"><button type="button" class="gcsb-btn" data-gcsb-act="ask" data-rec="' + esc(r.id) + '">⛔ Block this sub (forever)</button></div>';
+  } catch (e) { warn(e); return ''; }
+}
+function rowChip(r){ try { if (!S.at) { later(function(){ load(); }, 0); return ''; } var h = recHit(r); return h ? '<span class="gcsb-chip" data-gcsb-blocked="1" title="Blocked ' + esc(fmtDay(h.at)) + '">⛔ Blocked</span>' : ''; } catch (e) { warn(e); return ''; } }
+function rowBtn(r){ try { if (!S.at || !S.me.canBlock || !r || recHit(r) || !emailsOf(r).length) return ''; return '<button type="button" class="gcsb-btn sm" data-gcsb-act="ask" data-rec="' + esc(r.id) + '" title="Block this sub (forever)">⛔ Block</button>'; } catch (e) { warn(e); return ''; } }
+function showOn(){ return D.body && D.body.classList.contains('gcsb-show'); }
+function cardsHtml(){
+  try {
+    if (!S.at) { later(function(){ load(); }, 0); return ''; }
+    var act = S.blocks.filter(function(b){ return b.active !== false; }); if (!act.length) return '';
+    var noRec = act.filter(function(b){ return !crmList().some(function(r){ return recHit(r) === b; }); });
+    return '<div class="gcsb-bar" data-gcsb-bar="1"><label><input type="checkbox" data-gcsb-act="show"' + (showOn() ? ' checked' : '') + '> ⛔ Show blocked (' + act.length + ')</label>'
+      + '<span class="gcsb-m">Blocked subs are hidden from this list and from every sub picker.</span></div>'
+      + (showOn() && noRec.length ? '<div class="gcsb-box" data-gcsb-norec="1"><b class="t">⛔ Blocked — not on this list</b>' + noRec.map(function(b){ return '<div style="margin-top:4px">' + esc(b.company || b.name || b.email) + ' · ' + esc(b.email) + (b.domain ? ' · everyone @' + esc(b.domain) : '') + ' <span class="gcsb-m">' + esc(fmtDay(b.at)) + (b.byName ? ' by ' + esc(b.byName) : '') + '</span>'
+        + (S.me.canUnblock ? ' <button type="button" class="gcsb-btn ok sm" data-gcsb-act="unblock" data-id="' + esc(b.id) + '">✅ Unblock</button>' : '') + '</div>'; }).join('') + '</div>' : '');
+  } catch (e) { warn(e); return ''; }
+}
+function repaint(){
+  try {
+    [].forEach.call(D.querySelectorAll('[data-gcsb-host]'), function(h){ var r = byId(h.getAttribute('data-gcsb-host')); var x = r ? detailHtml(r) : ''; if (h.innerHTML !== x) h.innerHTML = x; });
+    [].forEach.call(D.querySelectorAll('[data-gcsb-row]'), function(h){ var r = byId(h.getAttribute('data-gcsb-row')); var x = r ? rowChip(r) : ''; if (h.innerHTML !== x) h.innerHTML = x; });
+    [].forEach.call(D.querySelectorAll('[data-gcsb-rowbtn]'), function(h){ var r = byId(h.getAttribute('data-gcsb-rowbtn')); var x = r ? rowBtn(r) : ''; if (h.innerHTML !== x) h.innerHTML = x; });
+    [].forEach.call(D.querySelectorAll('[data-gcsb-cards]'), function(h){ var x = cardsHtml(); if (h.innerHTML !== x) h.innerHTML = x; });
+  } catch (e) { warn(e); }
+}
+
+/* ── the confirm panel (in the page) ── */
+var P = null;
+function close(){ try { if (P && P.parentNode) P.parentNode.removeChild(P); } catch (e) {} P = null; }
+/* o: { rec } (a CRM sub) or { email, name, company } (an e-mail only) */
+function open(o){
+  o = o || {}; close();
+  if (!S.me.canBlock) { toast('Only an Owner, an Executive or the office blocks a sub.', true); return; }
+  var r = o.rec || null, emails = r ? emailsOf(r) : [low(o.email)].filter(okEmail);
+  if (!emails.length) { toast('This sub has no e-mail on file — add one first.', true); return; }
+  var name = s(o.company) || s(r && (r.name || r.company)) || s(o.name) || emails[0];
+  var pick = emails[0];
+  P = D.createElement('div'); P.className = 'gcsb-ov'; P.setAttribute('data-gcsb-ov', '1');
+  function body(){
+    var dom = domainOf(pick), canDom = domainBlockable(pick);
+    return '<div class="gcsb-pn" role="dialog" aria-label="Block this sub" data-gcsb-pn="1">'
+      + '<h3>⛔ Block this sub forever?</h3><div class="who"><b>' + esc(name) + '</b></div>'
+      + (emails.length > 1 ? '<div style="font-size:12.5px;font-weight:700;margin-bottom:2px">Block exactly this e-mail:</div>' + emails.map(function(e){ return '<label class="r"><input type="radio" name="gcsb-em" data-gcsb-em="' + esc(e) + '"' + (e === pick ? ' checked' : '') + '> <span class="em">' + esc(e) + '</span></label>'; }).join('')
+        : '<div style="font-size:13px">E-mail: <span class="em" data-gcsb-email="1">' + esc(pick) + '</span></div>')
+      + (canDom ? '<label class="r"><input type="checkbox" data-gcsb-dom="1" checked> <span>Also block everyone <b>@' + esc(dom) + '</b></span></label>'
+        : '<div class="gcsb-m" style="margin:6px 0">' + (dom && staffDomain(dom) ? 'A GrayCo address cannot be blocked.' : '@' + esc(dom) + ' is a public mail service — only this one address is blocked.') + '</div>')
+      + '<div style="font-size:12.5px;font-weight:700;margin-top:8px">Why? <span class="gcsb-m" style="font-weight:400">(optional — kept with the block)</span></div><textarea data-gcsb-why="1" maxlength="300" placeholder="Reason"></textarea>'
+      + '<ul><li>Taken off every open bid job’s invite list, Invite all and trade matching — never invited again.</li><li>Bid site and sub portal sign-in refused; open sessions and invite links stop.</li>'
+      + '<li>No e-mails or texts from the CRM (invites, reminders, awards, plan notices).</li><li>Their e-mails to bids@ / invoices@ are kept but marked “⛔ blocked sub” — not put on jobs.</li>'
+      + '<li>Nothing is deleted: past bids, invoices, lien waivers, COIs and payments stay on past jobs. An Owner can unblock.</li></ul>'
+      + '<div class="err" data-gcsb-err="1" style="display:none"></div>'
+      + '<div class="acts"><button type="button" class="gcsb-btn solid" data-gcsb-go="1">⛔ Block forever</button><button type="button" class="gcsb-btn plain" data-gcsb-no="1">Cancel</button></div></div>';
+  }
+  P.innerHTML = body();
+  P.addEventListener('click', function(ev){
+    var t = ev.target;
+    if (t === P || (t.closest && t.closest('[data-gcsb-no]'))) { close(); return; }
+    var em = t.closest && t.closest('[data-gcsb-em]'); if (em) { pick = em.getAttribute('data-gcsb-em'); var why = P.querySelector('[data-gcsb-why]'), w0 = why ? why.value : ''; P.innerHTML = body(); var w1 = P.querySelector('[data-gcsb-why]'); if (w1) w1.value = w0; return; }
+    var go = t.closest && t.closest('[data-gcsb-go]'); if (!go || go.disabled) return;
+    var domBox = P.querySelector('[data-gcsb-dom]'), why2 = P.querySelector('[data-gcsb-why]'), err = P.querySelector('[data-gcsb-err]');
+    go.disabled = true; go.textContent = '⏳ Blocking…';
+    var phones = r ? [r.phone, r.cell, r.mobile, r.repPhone].concat(arr(r.contacts).map(function(c){ return c && c.phone; })).filter(function(x){ return s(x); }) : [];
+    post({ op: 'subblock', email: pick, domain: !!(domBox && domBox.checked), reason: why2 ? s(why2.value) : '', name: s(r && (r.contact || r.contactName)) || s(o.name), company: name, crmSubId: r ? s(r.id) : '', phones: phones })
+      .then(function(j){
+        var b = j.block; S.blocks = S.blocks.filter(function(x){ return x.id !== b.id; }).concat([b]); index();
+        crmList().forEach(function(x){ if (recHit(x) === b || (r && s(x.id) === s(r.id))) markRec(x, b); });
+        close(); var a = j.applied || {};
+        toast('⛔ ' + name + ' is blocked' + (a.invites ? ' — ' + a.invites + ' invite' + (a.invites === 1 ? '' : 's') + ' removed from ' + a.jobs + ' open bid job' + (a.jobs === 1 ? '' : 's') : '') + (a.error ? ' (' + a.error + ')' : '') + '.');
+        later(repaint, 30); load(true); if (o.done) try { o.done(j); } catch (e) {}
+      })
+      .catch(function(e){ go.disabled = false; go.textContent = '⛔ Block forever'; if (err) { err.style.display = ''; err.textContent = e.message || 'Could not block.'; } });
+  });
+  D.body.appendChild(P);
+  return P;
+}
+function unblock(id, recId, btn){
+  if (!S.me.canUnblock) { toast('Only an Owner unblocks a sub.', true); return; }
+  var host = btn && btn.parentNode;
+  if (btn && !btn.getAttribute('data-sure')) {   /* inline Yes / No — never a popup */
+    btn.setAttribute('data-sure', '1'); btn.textContent = '✅ Yes, unblock';
+    var no = D.createElement('button'); no.type = 'button'; no.className = 'gcsb-btn plain sm'; no.textContent = 'No'; no.setAttribute('data-gcsb-unno', '1');
+    no.onclick = function(){ btn.removeAttribute('data-sure'); btn.textContent = '✅ Unblock'; try { no.parentNode.removeChild(no); } catch (e) {} };
+    if (host) host.insertBefore(no, btn.nextSibling); return;
+  }
+  if (btn) { btn.disabled = true; btn.textContent = '⏳'; }
+  post({ op: 'subunblock', id: id }).then(function(j){
+    var b = j.block; S.blocks = S.blocks.map(function(x){ return x.id === b.id ? b : x; }); index();
+    crmList().forEach(function(x){ if (x.subBlocked && x.subBlocked.id === b.id) unmarkRec(x, b); });
+    toast('✅ ' + (b.company || b.email) + ' is unblocked (invite them again if you want them on a job).'); later(repaint, 30); load(true);
+  }).catch(function(e){ if (btn) { btn.disabled = false; btn.textContent = '✅ Unblock'; } toast(e.message || 'Could not unblock.', true); });
+}
+D.addEventListener('click', function(ev){
+  var t = ev.target && ev.target.closest ? ev.target.closest('[data-gcsb-act]') : null; if (!t || (P && P.contains(t))) return;
+  var a = t.getAttribute('data-gcsb-act');
+  if (a === 'ask') { ev.preventDefault(); ev.stopPropagation(); var r = byId(t.getAttribute('data-rec')); if (r) open({ rec: r }); else if (t.getAttribute('data-email')) open({ email: t.getAttribute('data-email'), company: t.getAttribute('data-company') }); }
+  else if (a === 'unblock') { ev.preventDefault(); ev.stopPropagation(); unblock(t.getAttribute('data-id'), t.getAttribute('data-rec'), t); }
+}, true);
+D.addEventListener('change', function(ev){
+  var t = ev.target; if (!t || !t.getAttribute || t.getAttribute('data-gcsb-act') !== 'show') return;
+  try { D.body.classList.toggle('gcsb-show', !!t.checked); } catch (e) {} try { sessionStorage.setItem('gc_subblock_show', t.checked ? '1' : ''); } catch (e) {}
+  later(repaint, 0);
+}, true);
+try { if (sessionStorage.getItem('gc_subblock_show') === '1') D.body.classList.add('gcsb-show'); } catch (e) {}
+(function start(n){ if (W._crm && W.__GC_AUTH__) { load(); return; } if (n < 90) later(function(){ start(n + 1); }, 2000); })(0);
+W._gcSubBlock = { load: load, list: function(){ return S.blocks.slice(); }, me: function(){ return S.me; }, hit: hit, recHit: recHit, emailsOf: emailsOf, detailHtml: detailHtml, rowChip: rowChip, rowBtn: rowBtn,
+  cardsHtml: cardsHtml, open: open, close: close, repaint: repaint, syncRecs: syncRecs, domainBlockable: domainBlockable, _S: S, _index: index };
+})(window);
+</script>

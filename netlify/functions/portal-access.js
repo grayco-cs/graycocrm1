@@ -250,13 +250,20 @@ async function subResolve(data, id){
 }
 /* patch SUBSESS: the sub behind a session / link, sure: not found in a cached or half-read copy of the CRM records → read them
    again; still not found while a piece of them could not be read → 503 (try again), never "not active" (that signs the sub out). */
+/* patch SUBBLOCK: a ⛔ blocked sub (_lib/subblock.js — its e-mail, a contact's, or its company domain) opens nothing here: no link, code, password or device session */
+async function subBlockCheck(sub){
+  if (!sub) return;
+  const em = [sub.email, sub.contactEmail, sub.repEmail].concat(Array.isArray(sub.contacts) ? sub.contacts.map(function(c){ return c && c.email; }) : []);
+  let h = null; try { h = await require('./_lib/subblock.js').anyHit(em); } catch (e) { h = null; }
+  if (h) throw Fail(403, require('./_lib/subblock.js').MSG);
+}
 async function subSure(data, id){
   let sub = await subResolve(data, id);
-  if (sub) { subAliasIds(data, sub); subOffCheck(data, id, sub); return { data: data, sub: sub }; }   /* patch SUBJOBS: + alias ids */
+  if (sub) { subAliasIds(data, sub); subOffCheck(data, id, sub); await subBlockCheck(sub); return { data: data, sub: sub }; }   /* patch SUBJOBS: + alias ids */
   const again = await crmData(true);
   sub = await subResolve(again, id);
   if (!sub && again._partial) throw Fail(503, 'The portal cannot read GrayCo\'s records just now. Try again in a minute.');
-  if (sub) { subAliasIds(again, sub); subOffCheck(again, id, sub); }   /* patch SUBACCT; patch SUBJOBS: + alias ids */
+  if (sub) { subAliasIds(again, sub); subOffCheck(again, id, sub); await subBlockCheck(sub); }   /* patch SUBACCT; patch SUBJOBS: + alias ids */
   return { data: again, sub: sub };
 }
 /* patch SUBACCT (owner 11/13): an account an owner turned off in Admin → 🔐 Sub portal accounts (sub-accounts.js: gc_kv gc_sub_signin_off,

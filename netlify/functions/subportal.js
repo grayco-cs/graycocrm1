@@ -420,6 +420,13 @@ async function getRow(collection, id){
 async function upsertRows(rows, who){
   if (!rows.length) return;
   const now = new Date().toISOString();
+  /* patch SUBBLOCK: the one door every invite is saved through — an invite to a ⛔ blocked sub's e-mail (or their company's domain) is
+     never live: saved archived ("⛔ blocked sub"), so no link, no job view, no reminder (the callers refuse it with a message first) */
+  if (rows.some(function(x){ return x && x.collection === 'invites' && x.data && !x.data.archivedAt; })) {
+    let bl = null; try { bl = await SBK().matcher(); } catch (e) { bl = null; }
+    if (bl) rows = rows.map(function(x){ if (!x || x.collection !== 'invites' || !x.data || x.data.archivedAt || !bl(low(x.data.email))) return x;
+      return rowFor('invites', Object.assign({}, x.data, { archivedAt: now, archivedBy: s(who) || 'subblock', archivedWhy: '⛔ blocked sub', blockedSub: true })); });
+  }
   for (let i = 0; i < rows.length; i += 200) {
     const part = rows.slice(i, i + 200).map(function(x){
       return { key: x.collection + '/' + x.id, collection: x.collection, id: x.id, job_id: x.job_id || null,
@@ -630,7 +637,8 @@ async function whoAmI(event){
     }
     return { email: t.email, uid: t.uid, staff: staff, profile: profile, isAdmin: true, isSub: false, approved: true };
   }
-  { const tw = await teamWho(t, profile); if (tw) return tw; }   /* patch PORTALTEAM: a team member signs in as their company */
+  await sbkRefuse([t.email, profile && profile.email]);   /* patch SUBBLOCK: a ⛔ blocked sub — refused on every request (open sessions end at once) */
+  { const tw = await teamWho(t, profile); if (tw) { await sbkRefuse([tw.profile && tw.profile.email]); return tw; } }   /* patch PORTALTEAM: a team member signs in as their company */
   if (!profile || (profile.role !== 'sub' && profile.role !== 'supplier')) return { email: t.email, uid: t.uid, staff: null, profile: null, isAdmin: false, isSub: false, approved: false };
   if (svUnconfirmed(profile)) throw Fail(403, SV_MSG);   /* SIGNUPVERIFY: nothing until the e-mail is confirmed */
   subAcctCheck(profile, t);   /* patch SUBACCT: turned off / signed out everywhere by an owner */
@@ -666,6 +674,75 @@ async function teamWho(t, own){
   const out = Date.parse(s(m.signedOutAt)); if (out && t.at && t.at < out - 2000) throw Fail(401, 'Please sign in again.');
   return { email: t.email, uid: t.uid, staff: null, profile: comp, isAdmin: false, isSub: true, isSupplier: comp.role === 'supplier', approved: comp.approved === true,
     member: { id: s(m.id), name: s(m.name), email: low(m.email), company: s(m.company) } };
+}
+/* ── patch SUBBLOCK (owner 12/10: "remove him from everything forever") — _lib/subblock.js ── */
+function SBK(){ return require('./_lib/subblock.js'); }
+async function sbkRefuse(list, es){ let h = null; try { h = await SBK().anyHit(list); } catch (e) { h = null; } if (h) throw Fail(401, SBK().say(h, es)); }
+/* who may block on the bid site (staff only): an Owner, an Executive or the office — by role (gc_staff / office rules), never a name */
+async function sbkWho(who){
+  if (!who || !who.isAdmin) return { ok: false };
+  let row = null; try { const r = await fetch(sbUrl() + '/rest/v1/gc_staff?select=*&email=eq.' + encodeURIComponent(who.email), { headers: H() }); if (r.ok) row = arr(await r.json())[0] || null; } catch (e) { row = null; }
+  if (!row || row.active === false) return { ok: false };
+  const role = low(row.role || 'staff'), admin = require('./_lib/staff-role.js').isAdmin({ role: role, email: who.email }, s(process.env.LEAD_ADMINS));
+  let office = false; if (!admin) { try { office = await require('./_lib/office-access.js').isOffice(who.email, { row: row }); } catch (e) { office = false; } }
+  return { ok: true, email: who.email, name: s(row.name) || s(who.profile && who.profile.name) || who.email, role: role, admin: admin, office: office, exec: low(row.admin_tier) === 'executive' };
+}
+/* a block's effect on the bid site (bid-hub.js op subblock calls this; never deletes anything):
+   · every live invite to that e-mail / domain on an OPEN bid job (and every 📨 sign-up link) is archived "⛔ blocked sub" — its link stops;
+   · their bid-site accounts: signedOutAt now (every open session ends) + blockedSub, and the sign-in itself is banned at Supabase;
+   · their phone numbers (accounts + the CRM sub records) → returned, so texts to them are refused too.
+   Past bids, quotes, papers, messages, jobs: untouched (records stay on past jobs). */
+function sbkMatch(entry){ const e = low(entry.email), d = low(entry.domain); return function(x){ x = low(x).replace(/^archived:/, ''); return !!x && (x === e || (!!d && x.slice(x.lastIndexOf('@') + 1) === d)); }; }
+async function sbkBan(uid, on){
+  if (!/^[0-9a-f-]{20,60}$/i.test(s(uid))) return false;
+  try { const r = await fetch(sbUrl() + '/auth/v1/admin/users/' + encodeURIComponent(s(uid)), { method: 'PUT', headers: H(), body: JSON.stringify({ ban_duration: on ? '876000h' : 'none' }) }); return r.ok; } catch (e) { return false; }
+}
+async function subBlockApply(entry, by){
+  const m = sbkMatch(entry), at = new Date().toISOString();
+  const [invs, jobs, users] = await Promise.all([listRows([eq('collection', 'invites')]), listRows([eq('collection', 'jobs')]), listRows([eq('collection', 'users')])]);
+  const open = {}; jobs.forEach(function(r){ const j = r.data || {}; if (!isGone(j) && CLOSED.indexOf(low(j.status)) < 0 && low(j.status) !== 'awarded') open[s(r.id || j.id)] = 1; });
+  const rows = [], jobSet = {};
+  invs.forEach(function(r){ const d = r.data || {}; if (d.archivedAt || !m(d.email)) return; const jid = s(d.jobId || r.job_id);
+    if (jid !== 'signup' && !open[jid]) return;   /* a closed / past job's invite is history — left as it was (the link is refused anyway) */
+    if (jid !== 'signup') jobSet[jid] = 1;
+    rows.push(rowFor('invites', Object.assign({}, d, { archivedAt: at, archivedBy: s(by) || 'subblock', archivedWhy: '⛔ blocked sub', blockedSub: true }))); });
+  const phones = [], accts = []; let banned = 0;
+  for (const r of users) { const u = r.data || {}; if ((u.role !== 'sub' && u.role !== 'supplier') || !m(u.email) || /@([a-z0-9-]+\.)*grayco-cs\.com$/i.test(low(u.email))) continue;
+    accts.push(s(u.id)); if (s(u.phone)) phones.push(s(u.phone)); if (s(u.cell)) phones.push(s(u.cell));
+    rows.push(rowFor('users', Object.assign({}, u, { signedOutAt: at, blockedSub: { id: s(entry.id), at: at, by: s(by) } })));
+    if (u.authUserId && await sbkBan(u.authUserId, true)) banned++; }
+  try { crmSubList(await crmData()).forEach(function(r){ const em = [r.email, r.contactEmail, r.repEmail].concat(arr(r.contacts).map(function(c){ return c && c.email; })).concat(Array.isArray(r.altEmails) ? r.altEmails : []);
+    if (s(entry.crmSubId) && s(r.id) === s(entry.crmSubId) || em.some(m)) { [r.phone, r.cell, r.mobile, r.repPhone].concat(arr(r.contacts).map(function(c){ return c && c.phone; })).forEach(function(p){ if (s(p)) phones.push(s(p)); }); } }); } catch (e) {}
+  if (rows.length) await upsertRows(rows, s(by) || 'subblock');
+  return { invites: rows.filter(function(x){ return x.collection === 'invites'; }).length, jobs: Object.keys(jobSet).length, accounts: accts.length, banned: banned, phones: Array.from(new Set(phones)) };
+}
+/* ✅ Unblock (Owners): the accounts may sign in again (the archived invites stay archived — invite them again if wanted) */
+async function subBlockUndo(entry, by){
+  const m = sbkMatch(entry), at = new Date().toISOString(), rows = []; let unbanned = 0;
+  for (const r of await listRows([eq('collection', 'users')])) { const u = r.data || {}; if ((u.role !== 'sub' && u.role !== 'supplier') || !m(u.email)) continue;
+    const nu = Object.assign({}, u, { unblockedAt: at, unblockedBy: s(by) }); delete nu.blockedSub; rows.push(rowFor('users', nu));
+    if (u.authUserId && await sbkBan(u.authUserId, false)) unbanned++; }
+  if (rows.length) await upsertRows(rows, s(by) || 'subblock');
+  return { accounts: rows.length, unbanned: unbanned };
+}
+/* the bid site's staff side: the blocked list + ⛔ Block / ✅ Unblock (the same rules as the CRM) */
+async function subBlockAct(who, body){
+  const w = await sbkWho(who);
+  if (!w.ok) throw Fail(403, 'GrayCo staff only.');
+  const op = s(body.op) || 'list', K = SBK();
+  if (op === 'list') return { ok: true, blocks: (await K.list()).filter(function(b){ return b.active || body.all === true; }), canBlock: K.canBlock(w), canUnblock: K.canUnblock(w) };
+  if (op === 'block') {
+    const r = await K.block({ email: body.email, domain: body.domain, reason: body.reason, name: body.name, company: body.company, crmSubId: body.crmSubId }, w);
+    if (!r.ok) throw Fail(r.code || 400, r.error);
+    let ap = null; try { ap = await subBlockApply(r.block, w.email); await K.noteApplied(r.id, { invites: ap.invites, jobs: ap.jobs, accounts: ap.accounts, banned: ap.banned }, ap.phones); } catch (e) { ap = { error: s(e && e.message).slice(0, 160) }; }
+    return { ok: true, block: K.view(r.block), already: r.already, applied: ap && { invites: ap.invites, jobs: ap.jobs, accounts: ap.accounts, error: ap.error } };
+  }
+  if (op === 'unblock') {
+    const r = await K.unblock(body.id, w, body.why); if (!r.ok) throw Fail(r.code || 400, r.error);
+    let un = null; try { un = await subBlockUndo(r.block, w.email); } catch (e) { un = { error: s(e && e.message).slice(0, 160) }; }
+    return { ok: true, block: K.view(r.block), undone: un };
+  }
+  throw Fail(400, 'Block, unblock or list?');
 }
 function needSub(who, approvedOnly){
   if (who.isAdmin) return;
@@ -1632,6 +1709,7 @@ async function svConfirm(token){
   return svConfirmRow(u, 'link');
 }
 async function svConfirmRow(u, via){   /* patch LATECODE: the confirm itself — the link or the texted code */
+  await sbkRefuse([u && u.email], u && u.lang === 'es');   /* patch SUBBLOCK: a confirm link of a ⛔ blocked sub opens nothing */
   const oc = u.onConfirm || {}, now = new Date().toISOString();
   const prof = Object.assign({}, u, { emailVerifiedAt: now, emailVerifiedVia: via });
   delete prof.emailVerify; delete prof.onConfirm;
@@ -2914,12 +2992,13 @@ function bidContactLine(c, es){
 }
 async function crmSubs(){
   const data = await crmData();
+  let sbk = null; try { sbk = await SBK().matcher(); } catch (e) { sbk = null; }   /* patch SUBBLOCK: a ⛔ blocked sub reads as ⛔ Do not use (never offered) */
   /* patch AUTO7: each sub's scorecard (0–100 + a letter) — the best first when picking who gets the bid package */
   let more = {}; try { more = await kvRead(['schedule', 'punch', 'gc_warranty_tickets', 'gc_sub_ratings']); } catch (e) {}
   const FA = require('./_lib/fa-core.js');
   return crmSubList(data).filter(function(r){ return s(r.id); }).map(function(r){
     let sc = null; try { sc = FA.subScore(r, { schedule: more.schedule, punch: more.punch, tickets: more.gc_warranty_tickets, ratings: more.gc_sub_ratings }); } catch (e) {}
-    return { id: s(r.id), name: s(r.name || r.company), company: s(r.company), email: low(r.email), phone: s(r.phone), trade: s(r.trade || r.cat), score: sc ? sc.score : null, grade: sc ? sc.letter : '', flag: /^(preferred|dnu)$/.test(low(r.subFlag)) ? low(r.subFlag) : '', pending: crmSubApproved(r) ? undefined : (low(r.portal && r.portal.status) || 'pending') };   /* patch SUBAPPR */
+    return { id: s(r.id), name: s(r.name || r.company), company: s(r.company), email: low(r.email), phone: s(r.phone), trade: s(r.trade || r.cat), score: sc ? sc.score : null, grade: sc ? sc.letter : '', flag: sbk && [r.email, r.contactEmail].some(function(x){ return !!sbk(x); }) ? 'dnu' : /^(preferred|dnu)$/.test(low(r.subFlag)) ? low(r.subFlag) : '', subBlocked: sbk && [r.email, r.contactEmail].some(function(x){ return !!sbk(x); }) ? true : undefined, pending: crmSubApproved(r) ? undefined : (low(r.portal && r.portal.status) || 'pending') };   /* patch SUBAPPR */
   }).sort(function(a, b){ const fw = function(x){ return x.flag === 'preferred' ? 1 : x.flag === 'dnu' ? -1 : 0; };   /* patch DEPTH1: ⭐ Preferred first, ⛔ Do not use last */
     return fw(b) - fw(a) || (b.score == null ? -1 : b.score) - (a.score == null ? -1 : a.score) || a.name.localeCompare(b.name); });
 }
@@ -3067,6 +3146,11 @@ async function inviteSend(who, body){
   if (!jr || isGone(jr.data)) throw Fail(404, 'No such bid job.');
   const emails = Array.from(new Set(arr([]).concat(Array.isArray(body.emails) ? body.emails : [body.email]).map(low).filter(okEmail))).slice(0, 100);
   if (!emails.length) throw Fail(400, 'Enter an e-mail address.');
+  /* patch SUBBLOCK: a ⛔ blocked sub is never invited — refused with a message (a bulk invite skips them and says so) */
+  let subBlocked = [];
+  { const bl = await SBK().matcher(); subBlocked = emails.filter(function(e){ return !!bl(e); }).map(function(e){ return { email: e, hit: bl(e) }; });
+    if (subBlocked.length) { const keep = emails.filter(function(e){ return !bl(e); }); if (!keep.length) { const ex = Fail(409, SBK().sayStaff(subBlocked)); ex.extra = { code: 'sub_blocked', blocked: subBlocked.map(function(x){ return x.email; }) }; throw ex; }
+      emails.length = 0; keep.forEach(function(e){ emails.push(e); }); } }
   let skippedDnu = 0, skippedBlocked = 0;
   if (body.skipDnu) {   /* patch INVGROUPS: a bulk invite never reaches a ⛔ Do-not-use sub (a saved group could still hold one) */
     let dnu = {}; try { (await crmSubs()).forEach(function(c){ if (c.flag === 'dnu' && c.email) dnu[c.email] = 1; }); } catch (e) { dnu = {}; }
@@ -3097,7 +3181,7 @@ async function inviteSend(who, body){
     await upsertRows([rowFor('jobs', Object.assign({}, jr.data, { draft: false, visibility: 'private', status: isDraft(jr.data) ? 'open' : jr.data.status, openedPrivateAt: jr.data.openedPrivateAt || at, openedBy: who.email, autoPrivate: false, personOpenedAt: jr.data.personOpenedAt || at, personOpenedBy: who.email, updatedAt: at }))], who.email);
   }
   await upsertRows(rows, who.email);
-  return { ok: true, invites: out, mailed: mailed, queued: queued, sendsAt: sendsAt, mailOff: !sw.invite, skippedDnu: skippedDnu, skippedBlocked: skippedBlocked };
+  return { ok: true, invites: out, mailed: mailed, queued: queued, sendsAt: sendsAt, mailOff: !sw.invite, skippedDnu: skippedDnu, skippedBlocked: skippedBlocked, subBlocked: subBlocked.map(function(x){ return x.email; }), subBlockedMsg: SBK().sayStaff(subBlocked) || undefined };
 }
 /* ═══ patch BIDINVITE2 (owner 12/4: a town permit office, two dumpster-rental companies and a drywall sub were invited to an HVAC / plumbing
    job — "none of these should be here"):
@@ -3542,6 +3626,7 @@ async function bmInviteSend(who, kind, rec, job){
   if (s(rec.userId)) return { state: 'on-portal', why: 'They are on the GrayCo portal already.' };
   if (!okEmail(email)) return done({ state: 'no-email', why: 'No e-mail on this bid — add one to invite them.' });
   if (await bmCustomer(email)) return done({ state: 'refused', why: 'That e-mail belongs to a customer — GrayCo never sends a bid-site invite to a customer.' });
+  if (await SBK().isBlocked(email)) return done({ state: 'refused', why: '⛔ Blocked sub — GrayCo never invites them (the bid is kept).' });   /* patch SUBBLOCK */
   const acct = await bmAccount({ email: email, company: rec.userCompany, phone: rec.contactPhone });
   if (acct.onPortal) { Object.assign(rec, { userId: acct.userId, userEmail: acct.email || email, linkedVia: 'match: ' + acct.why, linkedAt: at }); return done({ state: 'on-portal', why: 'Already on the portal (' + acct.company + ') — the bid is on their account.' }); }
   const BI = require('./_lib/bidinvite.js');
@@ -3889,6 +3974,8 @@ exports.handler = async function (event) {
   if (!body || typeof body !== 'object') return J(400, { error: 'Invalid request' });
   const action = s(body.action);
   try {
+    /* patch SUBBLOCK: sign-up / resend / reset / new-account requests for a ⛔ blocked sub's e-mail (or company domain) are refused */
+    if (/^(register|signup-resend|signup-confirm-code|reset-password|reacct-request)$/.test(action) && okEmail(low(body.email))) await sbkRefuse([low(body.email)], body.lang === 'es' || (body.profile && body.profile.lang === 'es'));
     if (action === 'register') {
       if (limited(ipOf(event), 24)) return J(429, { error: 'Too many tries. Wait a few minutes and try again.' });   /* SUBREORDER: the form's e-mail check is a 2nd call per tap (was 12) */
       return J(200, await register(body));
@@ -3937,6 +4024,7 @@ exports.handler = async function (event) {
       if (limited(ipOf(event), 40)) return J(429, { error: 'Too many tries. Wait a few minutes.' });
       const inv = await findInvite(body.invite, body.job);
       if (!inv) return J(200, { ok: false });
+      if (await SBK().isBlocked(low(inv.data && inv.data.email))) return J(200, { ok: false });   /* patch SUBBLOCK: a blocked sub's link is no link */
       if (inv.job_id === 'signup') return J(200, { ok: true, email: /^sms:/.test(s(inv.data.email)) ? '' : s(inv.data.email), jobTitle: 'the GrayCo bid site — every public bid job' });   /* patch BIDINVITE: a 📨 sign-up link */
       const job = await getRow('jobs', inv.job_id);
       return J(200, { ok: true, email: s(inv.data.email), jobTitle: job && !isDraft(job.data) ? s(job.data.title) : '' });
@@ -4071,6 +4159,7 @@ exports.handler = async function (event) {
     if (action === 'takeoffs') return J(200, await takeoffsAct(who, body));   /* patch MEASURE */
     if (action === 'invite-send') return J(200, await inviteSend(who, body));
     if (action === 'invite-archive') return J(200, await inviteArchive(who, body));
+    if (action === 'sub-block') return J(200, await subBlockAct(who, body));   /* patch SUBBLOCK: ⛔ Block this sub (forever) · ✅ Unblock · the list (staff; by role) */
     if (action === 'invite-sendnow') return J(200, await inviteSendNow(who, body));   /* patch INVITEHOLD: ⏰ Send now on a held invite (admin) */   /* patch BIDINVITE2: ✕ on an invite row — archived, the link stops working */
     if (action === 'invite-clean') return J(200, await inviteClean(who, body));       /* patch BIDINVITE2: 🧹 remove the invites that don't fit the job's trades */
     if (action === 'bid-perm' || action === 'bid-parts' || action === 'bid-manual' || action === 'bid-invite' || action === 'bid-acct' || action === 'bid-manual-edit' || action === 'bid-manual-withdraw' || action === 'bid-manual-gone' || action === 'email-bid-quote' || action === 'email-bid-move') {   /* patch BIDMANUAL */   /* patch MAILQUOTE2: + email-bid-move */   /* patch MAILQUOTE: + email-bid-quote */
@@ -4146,3 +4235,4 @@ Object.assign(exports._hub, { staffList, staffId, crmUsers, crmSubApproved, bidC
 function ctYear(ms){ try { return +new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', year: 'numeric' }).format(new Date(ms == null ? Date.now() : ms)); } catch (e) { return new Date(ms == null ? Date.now() : ms).getUTCFullYear(); } }   /* patch YEARROLL */
 exports._notifyroute = { notify: function(n){ return notify(n); }, nrJob: nrJob, nrContacts: nrContacts };   /* patch NOTIFYROUTE: tests */
 Object.assign(exports._hub, { bdAttach });   /* patch BIDPDF */
+Object.assign(exports._hub, { subBlockApply, subBlockUndo, subBlockAct, sbkWho });   /* patch SUBBLOCK */

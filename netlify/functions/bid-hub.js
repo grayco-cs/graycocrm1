@@ -32,6 +32,7 @@ const IV = require('./_lib/invitable.js');   /* patch BIDINVITE2: who may be off
 const { s, low, arr, nowIso } = L;
 
 const GONE = /^(deleted|archived)$/i;
+function SBK(){ return require('./_lib/subblock.js'); }   /* patch SUBBLOCK: ⛔ Block this sub (forever) */
 function hdr(e, k){ const h = (e && e.headers) || {}; return String(h[k] || h[k.toLowerCase()] || ''); }
 function cors(event){
   const allowed = (process.env.SITE_ORIGIN || 'https://graycocrm1.netlify.app,https://crm.grayco-cs.com').split(',').map(x => x.trim().replace(/\/$/, '')).filter(Boolean);
@@ -53,6 +54,7 @@ async function whoIs(event){
   who.prof = prof;   /* patch ESTTYPES: the bid-item post reads the profile too */
   who.canInvite = who.admin || who.estimator || who.office;
   who.canPublic = who.admin || who.estimator;
+  who.canBlock = SBK().canBlock(who); who.canUnblock = SBK().canUnblock(who);   /* patch SUBBLOCK: Owners / Executives / the office block, Owners unblock (by role) */
   return who;
 }
 
@@ -603,7 +605,10 @@ async function subsList(jobId){
       matchedBy: c ? (m.kind === 'strong' ? m.why : 'linked') : '', dupOf, sameSub: !c && m.kind === 'weak' ? m.cands.map(x => ({ id: s(x.rec.id), name: s(x.rec.name || x.rec.company), why: x.why })) : undefined });
   });
   out.forEach(x => { const h = heldOf[x.email]; if (h) Object.assign(x, h); });   /* patch INVITEHOLD: ⏰ Sends 7:00 AM + Send now on the row */
-  return out;
+  /* patch SUBBLOCK: a ⛔ blocked sub (its e-mail or its company domain) is never in the picker, Invite all or trade matching (the CRM
+     ones already read as ⛔ Do not use — SP.crmSubs; this catches a bid-site account or a person at a blocked domain) */
+  let bl = null; try { bl = await SBK().matcher(); } catch (e) { bl = null; }
+  return bl ? out.filter(x => !bl(x.email)) : out;
 }
 /* patch INVITEHOLD: an invite whose e-mail waits for 7:00 AM (stamped by _lib/bidinvite.js; cleared when it goes / is dropped; never shown hours late) */
 function invHeld(d){ const t = Date.parse(s(d && d.sendsAt)); return isFinite(t) && t > Date.now() - 3 * 3600e3; }
@@ -648,13 +653,21 @@ async function invite(who, b){
   const trades = arr(b.trades).map(low).map(x => x.trim()).filter(Boolean).slice(0, 20);
   if (b.all && !trades.length) return { code: 400, error: 'Pick the trades first — "Invite all" invites only the subs in the trades you pick.', needTrades: true };   /* patch BIDINVITE2 */
   const pool = await subsList(jobId);
+  const bl = await SBK().matcher(); let preBlocked = [];   /* patch SUBBLOCK */
   let targets;
   if (b.all) targets = pool.filter(x => !x.dupOf && !x.noInvite && tradeHit(x, trades));   /* patch BIDINVITE2: never a permit office / rental vendor */   /* patch SUBSYNC: a bid-site account linked to a CRM sub is that sub (one e-mail) */
   else {
     const want = Array.from(new Set(arr(b.emails).map(low).filter(SP.okEmail)));
+    preBlocked = want.filter(e => bl(e)).map(e => ({ email: e, hit: bl(e) }));   /* patch SUBBLOCK: said by name, before ⛔ Do not use drops them */
     const dnu = {}; (await crmRanked()).forEach(c => { if (c.flag === 'dnu' && c.email) dnu[c.email] = 1; });
     targets = want.filter(e => !dnu[e]).map(e => pool.find(x => x.email === e) || { email: e, name: '', company: '', lang: 'en', invited: false });
   }
+  /* patch SUBBLOCK: a ⛔ blocked sub is never invited — every one picked blocked → refused with the message; some → the rest go, it says who not */
+  const blocked = preBlocked.concat(targets.filter(x => bl(x.email) && !preBlocked.some(y => y.email === x.email)).map(x => ({ email: x.email, hit: bl(x.email) })));
+  if (blocked.length) {
+    targets = targets.filter(x => !bl(x.email));
+  }
+  if (blocked.length && !targets.length) return { code: 409, error: SBK().sayStaff(blocked), subBlocked: blocked.map(x => x.email) };
   if (!b.resend) targets = targets.filter(x => !x.invited);
   targets = targets.slice(0, 300);
   if (!targets.length) return { ok: true, invited: 0, mailed: 0, skipped: 'everyone picked is already invited (or there was no one in those trades)' };
@@ -684,7 +697,7 @@ async function invite(who, b){
     try { if (await require('./_lib/bidinvite.js').sendMail(x.t.email, m, { jobId: jobId, lang: isEs ? 'es' : 'en', inv: x.inv, link })) { mailed++; x.inv.mailedAt = nowIso(); } else if (x.inv.sendsAt) { queued++; sendsAt = x.inv.sendsAt; } } catch (e) {}   /* patch INVITEHOLD: 6 PM – 7 AM → 7:00 AM */   /* patch SUBQUIET: a sub we picked → urgent */
   }
   try { const st = sent.filter(x => x.inv.mailedAt || x.inv.sendsAt).map(x => SP.rowFor('invites', x.inv)); if (st.length) await SP.upsertRows(st, who.email); } catch (e) {}
-  return { ok: true, invited: rows.length, mailed, queued, sendsAt, spanish: es, to: sent.length, visibility: job.draft ? 'draft' : (job.visibility || 'public'), mailOff: !sw.invite };
+  return { ok: true, invited: rows.length, mailed, queued, sendsAt, spanish: es, to: sent.length, visibility: job.draft ? 'draft' : (job.visibility || 'public'), mailOff: !sw.invite, subBlocked: blocked.length ? blocked.map(x => x.email) : undefined, subBlockedMsg: SBK().sayStaff(blocked) || undefined };
 }
 
 async function visibility(who, b){
@@ -1488,6 +1501,30 @@ async function noticeAgain(who, b){   /* "Send now" after ⏸ ended: queue the h
   logTo(job, who, '📣 Update e-mail: ' + p.notice.status); await saveJob(job, who); return { ok: true, notice: p.notice };
 }
 
+/* ── patch SUBBLOCK (owner 12/10: "remove him from everything forever") ──────────────────────────────────────────────────────────
+   op subblock { email, domain (true = everyone @ that company's domain; never a public mail domain), reason, name, company, crmSubId, phones[] }
+     → the block (_lib/subblock.js) + its effect (subportal.js subBlockApply): live invites on open bid jobs archived "⛔ blocked sub", the
+       bid-site accounts signed out and their sign-in banned, their phones added so texts are refused too. Nothing is deleted.
+   op subunblock { id, why } → Owners only; the accounts may sign in again (archived invites stay archived). */
+async function subBlock(who, b){
+  const K = SBK();
+  if (!who.canBlock) return { code: 403, error: 'Only an Owner, an Executive or the office blocks a sub.' };
+  const r = await K.block({ email: b.email, domain: b.domain, reason: b.reason, name: b.name, company: b.company, crmSubId: b.crmSubId, phones: b.phones }, who);
+  if (!r.ok) return { code: r.code || 400, error: r.error };
+  let ap = null;
+  try { ap = await SP.subBlockApply(r.block, who.email); await K.noteApplied(r.id, { invites: ap.invites, jobs: ap.jobs, accounts: ap.accounts, banned: ap.banned }, ap.phones); }
+  catch (e) { ap = { error: 'Blocked — but the bid site could not be cleaned up just now (' + s(e && e.message).slice(0, 120) + '). The block itself works; block again to retry the clean-up.' }; }
+  return { ok: true, already: r.already, block: K.view(r.block), applied: ap && { invites: ap.invites || 0, jobs: ap.jobs || 0, accounts: ap.accounts || 0, error: ap.error } };
+}
+async function subUnblock(who, b){
+  const K = SBK();
+  if (!who.canUnblock) return { code: 403, error: 'Only an Owner unblocks a sub.' };
+  const r = await K.unblock(b.id, who, b.why);
+  if (!r.ok) return { code: r.code || 400, error: r.error };
+  let un = null; try { un = await SP.subBlockUndo(r.block, who.email); } catch (e) { un = { error: s(e && e.message).slice(0, 120) }; }
+  return { ok: true, block: K.view(r.block), undone: un };
+}
+
 exports.handler = async function(event){
   event = event || {}; const C = cors(event); const q = event.queryStringParameters || {};
   if (event.httpMethod === 'OPTIONS') return J(200, {}, C);
@@ -1500,7 +1537,7 @@ exports.handler = async function(event){
         const all = (await jobsList()).filter(j => !j.deleted && (j.autoDraft || j.autoOpenedTouched));
         return J(200, { ok: true, autoOpened: all.length, nowDrafts: all.filter(j => j.autoDraft).length, subTouched: all.filter(j => j.autoOpenedTouched).map(j => ({ id: j.id, title: j.title, po: j.po, visibility: j.visibility, touch: j.subTouch })) }, C);
       }
-      if (q.jobs) return J(200, { ok: true, jobs: await jobsList(), me: { email: who.email, admin: who.admin, estimator: who.estimator, office: who.office, canInvite: who.canInvite, canPublic: who.canPublic } }, C);
+      if (q.jobs) return J(200, { ok: true, jobs: await jobsList(), me: { email: who.email, admin: who.admin, estimator: who.estimator, office: who.office, canInvite: who.canInvite, canPublic: who.canPublic, canBlock: who.canBlock, canUnblock: who.canUnblock } }, C);
       if (q.subbids || q.lead) {
         let jobId = s(q.subbids) || L.portalApi().jobIdFor({ id: s(q.lead) });
         let jr = await jobRow(jobId).catch(() => null);
@@ -1515,6 +1552,11 @@ exports.handler = async function(event){
         return J(200, { ok: true, requests: all.filter(x => who.admin || (x.pmEmail && x.pmEmail === low(who.email))), me: { email: who.email, admin: !!who.admin } }, C);
       }
       if (q.pmpicks) { const r = await pmPicks(who); return r.code ? J(r.code, { error: r.error }, C) : J(200, r, C); }   /* patch BSPMAPPR: PM picks waiting on an Owner (bid site) */
+      if (q.subblocks) {   /* patch SUBBLOCK: the blocked subs (any staff: the pickers hide them) + who may block / unblock; the quiet mail log for those who may block */
+        const all = await SBK().list();
+        return J(200, { ok: true, blocks: q.all ? all : all.filter(b => b.active), mail: who.canBlock && q.mail ? (await SBK().mailList()).slice(0, 50).map(x => ({ id: x.id, at: x.at, inbox: x.inbox, from: x.from, subject: x.subject, files: arr(x.files).length, blockId: x.blockId })) : undefined,
+          me: { email: who.email, canBlock: who.canBlock, canUnblock: who.canUnblock } }, C);
+      }
       if (q.subs) { if (!who.canInvite) return J(403, { error: 'Only an admin, an estimator or the office invites subs.' }, C); return J(200, { ok: true, subs: await subsList(s(q.job)) }, C); }
       return J(400, { error: 'What do you want?' }, C);
     }
@@ -1531,6 +1573,8 @@ exports.handler = async function(event){
     else if (b.op === 'matreq') { try { r = await SP.matReqDecide({ email: who.email, name: who.name, admin: !!who.admin }, b); } catch (e) { r = { code: e.status || 500, error: e.message }; } }   /* patch BIDSITE3 F: approve → the PO draft / decline with a note */
     else if (b.op === 'invitenow') r = who.canInvite ? await inviteNow(who, b) : { code: 403, error: 'Only an admin, an estimator or the office invites subs.' };   /* patch INVITEHOLD */
     else if (b.op === 'signuplink') r = who.canInvite ? await require('./_lib/bidinvite.js').signupLink(Object.assign({}, b, { by: who.email })) : { code: 403, error: 'Only an admin, an estimator or the office sends sign-up links.' };   /* patch BIDINVITE: 📨 Send sign-up link */
+    else if (b.op === 'subblock') r = await subBlock(who, b);   /* patch SUBBLOCK: ⛔ Block this sub (forever) */
+    else if (b.op === 'subunblock') r = await subUnblock(who, b);   /* patch SUBBLOCK: ✅ Unblock (Owners) */
     else if (b.op === 'sweep') r = await sweep(who);
     else if (b.op === 'link') r = await link(who, b);   /* patch BIDEST */
     else if (b.op === 'postjob') r = await postjob(who, b);
@@ -1557,12 +1601,12 @@ exports.handler = async function(event){
     else if (b.op === 'resort') r = await resort(who, b);   /* patch PLANREQ-I */   /* patch PLANREQ-E: ⏸ Close bidding / ▶ Reopen */
     else if (b.op === 'duplicate') r = await duplicate(who, b);   /* patch PLANREQ-E: 📋 Duplicate */
     else return J(400, { error: 'Unknown action.' }, C);
-    return r.code ? J(r.code, Object.assign({ error: r.error }, r.duplicate ? { duplicate: true, existingId: r.existingId, existingTitle: r.existingTitle } : {}, r.already ? { already: true } : {}), C) : J(200, r, C);   /* patch BSFILL: + the job it duplicates · patch BSPMAPPR: + already decided */
+    return r.code ? J(r.code, Object.assign({ error: r.error }, r.subBlocked ? { subBlocked: r.subBlocked } : {}, r.duplicate ? { duplicate: true, existingId: r.existingId, existingTitle: r.existingTitle } : {}, r.already ? { already: true } : {}), C) : J(200, r, C);   /* patch BSFILL: + the job it duplicates · patch BSPMAPPR: + already decided */
   } catch (e) {
     return J(e.status || 502, { error: e.status ? e.message : 'The bid portal could not be reached: ' + s(e && e.message) }, C);
   }
 };
-exports._test = { bidItemRole, cleanBidItems, pmPicks, pmPick, fileVis, portalCheck, seesForms, visPick, tagJob, manageView, noticeMail, noteToJob, emailRows, awardsByJob, applied, awSel, awCrm, addendum, addendumEdit, subReply, canAnswer, bidRead, scopeAsk, scopeReview, readOut, papersSum, postjob, unpost, cleanup, postedView, posterRole, autoAdded, postedOnPurpose, validDay, jobsList, sentScope, awardMail, notSelectedMail, mailGate, pmOf, link, fileOut, amountOf, subBids, subsList, jobsList, invite, visibility, award, sweep, inviteMail, whoIs, archive, restore, manageView, audience, noticeMail, planreq, details, dueChanged, bidding, duplicate, subNotice, tradesPicked, resort, resortCount };
+exports._test = { subBlock, subUnblock, bidItemRole, cleanBidItems, pmPicks, pmPick, fileVis, portalCheck, seesForms, visPick, tagJob, manageView, noticeMail, noteToJob, emailRows, awardsByJob, applied, awSel, awCrm, addendum, addendumEdit, subReply, canAnswer, bidRead, scopeAsk, scopeReview, readOut, papersSum, postjob, unpost, cleanup, postedView, posterRole, autoAdded, postedOnPurpose, validDay, jobsList, sentScope, awardMail, notSelectedMail, mailGate, pmOf, link, fileOut, amountOf, subBids, subsList, jobsList, invite, visibility, award, sweep, inviteMail, whoIs, archive, restore, manageView, audience, noticeMail, planreq, details, dueChanged, bidding, duplicate, subNotice, tradesPicked, resort, resortCount };
 /* patch LOGOALL (owner 10/23: "should have our logo on it"): every customer / sub / GC e-mail this file sends
    straight to Resend gets the GrayCo shell (centered logo, office line, licenses). Internal @grayco-cs.com mail is untouched. */
 try { require('./_lib/brand.js').installResend(); } catch (e) {}

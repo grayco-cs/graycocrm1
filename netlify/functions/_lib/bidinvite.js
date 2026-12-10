@@ -81,6 +81,7 @@ async function signupLink(o, deps){
   if (wantMail && !SP().okEmail(email)) return { code: 400, error: 'Enter the sub\'s e-mail address.' };
   if (wantText && ph.length !== 10) return { code: 400, error: 'Enter the sub\'s cell number (10 digits).' };
   if (!wantMail && !wantText) return { code: 400, error: 'E-mail, text, or both?' };
+  if (email) { let bh = null; try { bh = await require('./subblock.js').hit(email); } catch (e) { bh = null; } if (bh) return { code: 409, error: require('./subblock.js').sayStaff([{ email: email, hit: bh }]), subBlocked: [email] }; }   /* patch SUBBLOCK */
   const acct = email ? (await accounts())[email] : null;
   if (acct) return { ok: true, already: true, approved: acct.approved === true, role: acct.role, note: 'That e-mail already has a bid-site account' + (acct.approved === true ? ' (approved)' : ' (waiting for approval — approve it in 🔐 Sub portal accounts)') + '.' };
   const key = email || ('sms:' + ph);

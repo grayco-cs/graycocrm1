@@ -8034,6 +8034,25 @@ function InvitePanel({ t, job, invites, addInvite, setInvites, showToast, users 
   const [rmAsk, setRmAsk] = useState('');        /* patch BIDINVITE2: the inline "Remove? Yes / No" (was a blocking confirm) */
   const [rmBusy, setRmBusy] = useState('');
   const [clean, setClean] = useState(null);      /* patch BIDINVITE2: 🧹 { busy, list, kept, done, err } */
+  /* patch SUBBLOCK (owner 12/10: "remove him from everything forever"): ⛔ on an invite row — Owners / Executives / the office (the server
+     says who, by role); an inline panel: exactly this e-mail, "Also block everyone @domain" (ticked unless public mail), an optional reason */
+  const [sbk, setSbk] = useState(null);          /* { canBlock, canUnblock } */
+  const [blkAsk, setBlkAsk] = useState(null);    /* { id, email, dom, why, busy, err } */
+  React.useEffect(() => { let on = true; api('sub-block', { op: 'list' }).then(r => { if (on) setSbk({ canBlock: !!r.canBlock, canUnblock: !!r.canUnblock }); }).catch(() => {}); return () => { on = false; }; }, []);
+  const SB_PUBLIC = /^(gmail|googlemail|yahoo|ymail|rocketmail|outlook|hotmail|live|msn|aol|icloud|me|mac|comcast|att|sbcglobal|bellsouth|verizon|charter|cox|earthlink|frontier|windstream|centurylink|spectrum|protonmail|proton|pm|gmx|mail|zoho|yandex|aim|juno|netzero|optonline|roadrunner|rr|twc|q|embarqmail|prodigy|fastmail|hey|tutanota|duck)\./;
+  function sbDom(e) { const d = String(e || '').toLowerCase().split('@')[1] || ''; return d && !SB_PUBLIC.test(d) && !/(^|\.)grayco-cs\.com$/.test(d) ? d : ''; }
+  async function blockGo() {
+    const a = blkAsk; if (!a || a.busy) return;
+    setBlkAsk({ ...a, busy: true, err: '' });
+    try {
+      const r = await api('sub-block', { op: 'block', email: a.email, domain: !!(a.dom && sbDom(a.email)), reason: (a.why || '').trim().slice(0, 300), company: a.company || '' });
+      const d = r.block && r.block.domain, e0 = String(a.email).toLowerCase(), at = new Date().toISOString();
+      setInvites(prev => { const next = prev.map(i => { const ie = String(i.email || '').toLowerCase(); return !i.archivedAt && (ie === e0 || (d && ie.split('@')[1] === d)) ? { ...i, archivedAt: at, archivedWhy: '⛔ blocked sub' } : i; }); try { rememberLoaded(['invites'], { invites: next }); } catch (e) {} return next; });
+      setBlkAsk(null);
+      const ap = r.applied || {};
+      showToast('⛔ ' + Ls('Blocked', 'Bloqueado') + ': ' + a.email + (d ? ' + @' + d : '') + (ap.invites ? ' — ' + ap.invites + ' ' + Ls('invites removed', 'invitaciones quitadas') : ''));
+    } catch (e) { setBlkAsk({ ...a, busy: false, err: e.message || Ls('Could not block.', 'No se pudo bloquear.') }); }
+  }
 
   /* patch BIDSITE3 (owner 11/20): Invite → the server makes the invite and e-mails it at once ("GrayCo invited you to bid: <project>") */
   async function addOne() {
@@ -8135,8 +8154,8 @@ function InvitePanel({ t, job, invites, addInvite, setInvites, showToast, users 
         </div>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-          {jobInvites.map(inv => (
-            <div key={inv.id} style={{
+          {jobInvites.map(inv => (<React.Fragment key={inv.id}>
+            <div style={{
               display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6,
               padding: '8px 10px', background: styles.cream, borderRadius: 4,
               fontSize: 12, border: `1px solid ${styles.border}`,
@@ -8162,8 +8181,32 @@ function InvitePanel({ t, job, invites, addInvite, setInvites, showToast, users 
                   background: 'transparent', border: 'none', cursor: 'pointer', color: styles.red, padding: 2,
                 }}><X size={14} /></button>
               )}
+              {sbk && sbk.canBlock ? (
+                <button type="button" data-invite-block={inv.email} title={Ls('Block this sub (forever)', 'Bloquear a este sub (para siempre)')} onClick={() => setBlkAsk({ id: inv.id, email: inv.email, company: inv.company || '', dom: !!sbDom(inv.email), why: '' })} style={{
+                  background: '#fff', border: `1px solid ${styles.red}`, color: styles.red, borderRadius: 4, padding: '4px 7px', fontSize: 11, fontWeight: 800, cursor: 'pointer', whiteSpace: 'nowrap',
+                }}>⛔ {Ls('Block', 'Bloquear')}</button>
+              ) : null}
             </div>
-          ))}
+            {blkAsk && blkAsk.id === inv.id ? (
+              <div data-invite-block-ask={inv.email} style={{ border: `1px solid #fecaca`, borderLeft: `4px solid ${styles.red}`, background: '#fef2f2', borderRadius: 6, padding: '10px 12px', fontSize: 12.5, lineHeight: 1.5 }}>
+                <div style={{ fontWeight: 800, color: styles.red, fontSize: 14 }}>⛔ {Ls('Block this sub forever?', '¿Bloquear a este sub para siempre?')}</div>
+                <div style={{ wordBreak: 'break-all' }}>{inv.company ? <strong>{inv.company} · </strong> : null}<strong>{inv.email}</strong></div>
+                {sbDom(inv.email) ? (
+                  <label style={{ display: 'flex', gap: 6, alignItems: 'center', margin: '6px 0', cursor: 'pointer' }}>
+                    <input type="checkbox" data-invite-block-dom={inv.email} checked={!!blkAsk.dom} onChange={e => setBlkAsk({ ...blkAsk, dom: e.target.checked })} style={{ width: 16, height: 16 }} />
+                    <span>{Ls('Also block everyone', 'Bloquear también a todos')} <strong>@{sbDom(inv.email)}</strong></span>
+                  </label>
+                ) : <div style={{ color: styles.text2, margin: '4px 0' }}>{Ls('Public mail domain — only this one address is blocked.', 'Dominio de correo público — solo se bloquea esta dirección.')}</div>}
+                <textarea value={blkAsk.why} maxLength={300} placeholder={Ls('Reason (optional)', 'Motivo (opcional)')} onChange={e => setBlkAsk({ ...blkAsk, why: e.target.value })} style={{ width: '100%', boxSizing: 'border-box', minHeight: 44, border: `1px solid ${styles.border}`, borderRadius: 4, padding: 6, fontSize: 12 }} />
+                <div style={{ color: styles.text2, marginTop: 4 }}>{Ls('Off every open bid job, never invited again, no sign-in, no e-mail or text from GrayCo. Their past bids, invoices and papers stay on past jobs. An Owner can unblock.', 'Fuera de todo trabajo abierto, nunca invitado otra vez, sin acceso, sin correos ni textos de GrayCo. Sus ofertas, facturas y papeles pasados se quedan. Un dueño puede desbloquear.')}</div>
+                {blkAsk.err ? <div style={{ color: styles.red, fontWeight: 700, marginTop: 4 }}>{blkAsk.err}</div> : null}
+                <div style={{ display: 'flex', gap: 6, marginTop: 8 }}>
+                  <button type="button" data-invite-block-yes={inv.email} disabled={!!blkAsk.busy} onClick={blockGo} style={{ background: styles.red, color: '#fff', border: 'none', borderRadius: 999, padding: '7px 14px', fontWeight: 800, cursor: 'pointer' }}>{blkAsk.busy ? '⏳' : '⛔ ' + Ls('Block forever', 'Bloquear para siempre')}</button>
+                  <button type="button" data-invite-block-no={inv.email} onClick={() => setBlkAsk(null)} style={{ background: '#fff', border: `1px solid ${styles.border}`, borderRadius: 999, padding: '7px 14px', fontWeight: 700, cursor: 'pointer' }}>{Ls('Cancel', 'Cancelar')}</button>
+                </div>
+              </div>
+            ) : null}
+          </React.Fragment>))}
         </div>
       )}
     </Card>
