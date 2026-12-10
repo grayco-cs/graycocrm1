@@ -22,7 +22,7 @@ function xmlEsc(v){ return s(v).replace(/[<>&"']/g, function(c){ return { '<': '
 
 function ready(env){ return !!(env('TWILIO_ACCOUNT_SID') && env('TWILIO_AUTH_TOKEN') && phone10(env('TWILIO_FROM'))); }
 function userOf(users, who){ return arr(users).find(function(u){ return u && low(u.email) === low(who.email) && u.active !== false; }) || null; }
-function userPhone(u){ return phone10(u && (u.cell || u.mobile || u.phone)); }
+function userPhone(u){ return phone10(require('./staffphone.js').of(u)); }   /* STAFFPHONE: the one effective staff phone */
 function custPhone(p){ return phone10(p && (p.clientPhone || p.customerPhone || p.phone)); }
 function onJob(p, name){ const n = low(name); return !!n && [p.pm, p.apm, p.assistantPm, p.superintendent, p.superName, p.estimator, p.soldBy, p.mitTech, p.tech].some(function(x){ return low(x) === n; }); }
 function canCall(who, user, p){ return !!(who && (who.admin || who.office)) || onJob(p, user && user.name); }

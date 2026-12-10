@@ -60,7 +60,7 @@ function managers(pp){
   arr(pp.staff).forEach(function(r){
     const e = low(r.email); if (!e || seen[e] || low(r.profile) !== 'marketing' || r.mkt_active !== true) return;
     const u = userBy[e] || {}; if (u.email && (u.departed || u.terminated || u.disabled === true)) return;   /* let go: no thread */
-    seen[e] = 1; out.push({ email: e, name: s(u.name) || s(r.name) || e.split('@')[0], cell: d10(u.cell || u.mobile || u.cellPhone || u.phone) });
+    seen[e] = 1; out.push({ email: e, name: s(u.name) || s(r.name) || e.split('@')[0], cell: d10(require('./staffphone.js').of(u)) });   /* STAFFPHONE */
   });
   return out.map(function(m){ if (m.cell.length !== 10) m.cell = ''; return m; });
 }

@@ -26,7 +26,7 @@ function arr(v){ if (typeof v === 'string') { try { v = JSON.parse(v); } catch (
 function phone10(v){ const d = s(v).replace(/\D/g, ''); return d.length === 11 && d[0] === '1' ? d.slice(1) : d.length === 10 ? d : ''; }
 function okEmail(e){ return /^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(s(e)); }
 function active(u){ return !!u && u.active !== false && u.departed !== true && u.fired !== true && u.deleted !== true && !/^(terminated|inactive|former|departed|fired)$/i.test(s(u.status)); }
-function phoneOf(u){ return u ? phone10(u.cell || u.mobile || u.phone || u.phoneNumber || u.tel) : ''; }
+function phoneOf(u){ return u ? phone10(require('./staffphone.js').of(u) || u.tel) : ''; }   /* STAFFPHONE */
 
 /* the chain from plain data (pure — tested): [{ step, name, email, phone }] — no repeats, never our own number */
 function build(o){
