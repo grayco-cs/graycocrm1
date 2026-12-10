@@ -64,7 +64,7 @@ const KINDS = [
   ['paper_denied', 'Papers', 0, 'Paper not accepted', 'GrayCo did not accept an uploaded COI / W-9.'],
   ['paper_request', 'Papers', 0, 'W-9 / COI request', 'A bid waiting on papers, or a request for a W-9 / COI.'],
   ['payment_problem', 'Pay', 1, 'Payment problem', 'Something stops their payment (an invoice sent back, a check problem).'],
-  ['lien_waiver', 'Pay', 1, 'Lien waiver to sign (needed to get paid)', 'The automatic waiver request — its private link is not in the portal, and they are not paid without it.']
+  ['lien_waiver', 'Pay', 1, 'Lien waiver to sign (needed to get paid)', 'The automatic waiver request — the waiver is in their GrayCo Portal to sign (this e-mail is the notice), and they are not paid without it.']
 ];
 const TRANSACTIONAL = { password_reset: 1, signup_confirm: 1, signin_code: 1, account_approved: 1, team_join: 1 };
 const BY = {}; KINDS.forEach(function(k){ BY[k[0]] = { kind: k[0], group: k[1], on: !!k[2], label: k[3], rule: k[4] }; });

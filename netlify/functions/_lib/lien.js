@@ -13,7 +13,13 @@
      • The sub portal is never mentioned to a customer; nothing here goes to a customer at all.
    Data (gc_kv): "gc_lien_waivers" (list; the link's token is kept only as a SHA-256 hash), "gc_lien_settings"
    ({ subs: { <subKey>: true }, jobs: { <pid>: true } }), changed only through kvListUpdate / this file.
-   The waiver wording is a plain conditional / final release — have GrayCo's lawyer check it (owner checklist). */
+   The waiver wording is a plain conditional / final release — have GrayCo's lawyer check it (owner checklist).
+   patch SUBPAPERS (owner 12/10): every waiver is in the sub's GrayCo Portal whatever the e-mail does (no e-mail on file → a full record,
+   status no_email; ⏸ data-entry mode → the records are still made, only the sends wait). COMMERCIAL jobs (p.isCommercial / p.commercial)
+   are ON by default — conditional per pay (as before), an UNCONDITIONAL one after the payment is recorded (portal only, never e-mailed:
+   status 'posted'), the final at closeout — but only for approvals / payments / closeouts AFTER settings.comSince (stamped by the first
+   run of this release; never a backfill). A job turned off is kept in settings.jobsOff (archived, never purged). The existing waiver
+   e-mails are unchanged. */
 'use strict';
 const crypto = require('crypto');
 const A = require('./auto-common.js');
@@ -28,22 +34,40 @@ function signLink(token){ return A.crmBase() + '/.netlify/functions/lien?t=' + e
 function portalLink(w){ return require('../portal-access.js')._core.portalBase() + '/#job=' + encodeURIComponent(s(w.pid)) + '&sign=' + encodeURIComponent('lw:' + s(w.id)); }
 function subKey(subId, name){ return s(subId) ? 'id:' + s(subId) : 'n:' + low(name).replace(/\s+/g, ' '); }
 function isSubInv(r){ return /sub/.test(low(r.type)) || (!s(r.type) && !!(r.sub || r.subId)); }
-function approvedAt(r, appr){
+function approvedRaw(r, appr){   /* patch SUBPAPERS: the approval's own time (ISO when there is one) — approvedAt() is its day */
   if (!r || r.deleted === true || r._pmDenied === true || /denied|void|deleted|cancel|declin/.test(low(r.status))) return '';
   const a = appr && /approved|paid|scheduled|written/.test(low(appr.status)) ? appr : null;
   if (!(a || r._pmApproved === true || /approved|paid|scheduled|written/.test(low(r.status)))) return '';
-  return ymd((a && (a.pmDecidedAt || a.decidedAt || a.approvedAt)) || r._pmDecidedAt || r.approvedAt || r.paidDate || r.date || r.created || r.createdAt);
+  return s((a && (a.pmDecidedAt || a.decidedAt || a.approvedAt)) || r._pmDecidedAt || r.approvedAt || r.paidDate || r.date || r.created || r.createdAt);
 }
-function closedAt(p){
+function approvedAt(r, appr){ const v = approvedRaw(r, appr); return v ? ymd(v) : ''; }
+function closedRaw(p){
   if (!p || p.importedHistory === true || p.noSend === true || p.historyOnly === true) return '';
   const done = num(p.pct) >= 100 || s(p.jobStage) === 'complete' || /^(complete|completed|closed|done)$/i.test(s(p.status));
-  return done ? ymd(p.completedAt || p.completionDate || p.closeoutAt || p.substantialAt || p.updatedAt) : '';
+  return done ? s(p.completedAt || p.completionDate || p.closeoutAt || p.substantialAt || p.updatedAt) : '';
 }
+function closedAt(p){ const v = closedRaw(p); return v ? ymd(v) : ''; }
+/* patch SUBPAPERS: the payment recorded on a sub's invoice (paid status or a paid date) — when */
+function paidRaw(r, appr){
+  if (!r || r.deleted === true || r._pmDenied === true || /denied|void|deleted|cancel|declin/.test(low(r.status))) return '';
+  const st = low(r.status) + ' ' + low(appr && appr.status), d = s(r.paidAt || r.paidDate || r.datePaid || r.checkDate || (appr && appr.paidAt));
+  if (/unpaid|partial/.test(st) && !s(r.paidDate || r.paidAt)) return '';
+  return (/paid/.test(st) || !!s(r.paidDate || r.paidAt)) ? d : '';
+}
+function isCommercial(p){ return !!p && (p.isCommercial === true || p.commercial === true); }   /* the same test as 🦺 safety-core.js (job scope) */
+/* strictly after the start stamp: a full time is compared as a time; a date alone must be a LATER day (an event that day could be older) */
+function after(v, since){
+  v = s(v); since = s(since); if (!v || !since) return false;
+  if (v.length > 10 && isFinite(Date.parse(v))) return Date.parse(v) > Date.parse(since);
+  return v.slice(0, 10) > since.slice(0, 10);
+}
+function isOn(v){ return v === true || !!(v && typeof v === 'object' && v.on !== false); }
 async function settings(){
   const C = A.core(); let v = null;
   try { v = (await C.kvRead([SKEY]))[SKEY]; } catch (e) {}
   if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { v = null; } }
-  return { subs: (v && v.subs && typeof v.subs === 'object') ? v.subs : {}, jobs: (v && v.jobs && typeof v.jobs === 'object') ? v.jobs : {} };
+  const o = function(k){ return (v && v[k] && typeof v[k] === 'object') ? v[k] : {}; };
+  return { subs: o('subs'), jobs: o('jobs'), jobsOff: o('jobsOff'), comSince: s(v && v.comSince) };   /* patch SUBPAPERS: jobsOff, comSince */
 }
 function sbUrl(){ return (process.env.SUPABASE_URL || 'https://ieeonhpfahmwwecizdut.supabase.co').replace(/\/$/, ''); }
 function svc(){ return s(process.env.SUPABASE_SERVICE_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY); }
@@ -55,12 +79,15 @@ async function writeSettings(next){
 }
 async function toggle(kind, key, on, who){
   const cur = await settings();
-  const next = { subs: Object.assign({}, cur.subs), jobs: Object.assign({}, cur.jobs), by: s(who && (who.name || who.email)), at: new Date().toISOString() };
+  const next = { subs: Object.assign({}, cur.subs), jobs: Object.assign({}, cur.jobs), jobsOff: Object.assign({}, cur.jobsOff), comSince: cur.comSince || undefined, by: s(who && (who.name || who.email)), at: new Date().toISOString() };
   const m = kind === 'job' ? next.jobs : next.subs;
   if (on) m[key] = { on: true, by: next.by, at: next.at }; else delete m[key];
+  if (kind === 'job') { if (on) delete next.jobsOff[key]; else next.jobsOff[key] = { off: true, by: next.by, at: next.at }; }   /* patch SUBPAPERS: a commercial job turned off stays off */
   return (await writeSettings(next)) ? next : null;
 }
-function onFor(st, subId, subName, pid){ return !!(st.jobs[s(pid)] || st.subs[subKey(subId, subName)] || (subName && st.subs[subKey('', subName)])); }
+function onFor(st, subId, subName, pid){ return !!(isOn(st.jobs[s(pid)]) || isOn(st.subs[subKey(subId, subName)]) || (subName && isOn(st.subs[subKey('', subName)]))); }
+/* patch SUBPAPERS: ON by default for a commercial job (not turned off) — only for events after comSince (the caller checks the time) */
+function comOn(st, p){ return !!(st && st.comSince && isCommercial(p) && !(st.jobsOff || {})[s(p.id)]); }
 async function list(){ const C = A.core(); const cur = await C.kvListRead(KEY); return cur ? cur.list : null; }
 /* the sub's contact, from the CRM's subs / vendors lists */
 function subContact(data, subId, name){
@@ -73,6 +100,7 @@ function subContact(data, subId, name){
 function waiverText(w){
   if (s(w.wording)) { try { return require('./offfeat.js').fill(w.wording, { AMOUNT: usd(w.amount), JOB: s(w.jobName) + (w.jobAddress ? ', ' + s(w.jobAddress) : ''), THROUGH: s(w.through), INVOICE: w.invNum ? ' (invoice ' + s(w.invNum) + ')' : '', PAYER: 'GrayCo Construction Services', CLAIMANT: s(w.sub), DATE: s(w.createdAt).slice(0, 10) }); } catch (e) {} }   /* patch OFFFEAT: the office's edited wording, frozen on the waiver when it was asked for */
   const amt = usd(w.amount), job = esc(w.jobName) + (w.jobAddress ? ', ' + esc(w.jobAddress) : '');
+  if (w.kind === 'unconditional') return '<p><b>Unconditional Waiver and Release on Progress Payment</b></p><p>The undersigned has been paid <b>' + amt + '</b> by GrayCo Construction Services for labor, services, equipment or materials furnished to the job of <b>' + job + '</b> through <b>' + esc(w.through || '') + '</b>' + (w.invNum ? ' (invoice ' + esc(w.invNum) + ')' : '') + ', and releases any mechanic’s lien, notice, stop notice or payment bond right the undersigned has on that job to the extent of that payment.</p><p>It does not cover retention, extras or work after that date, or amounts not yet paid. Sign this only once the payment has been received.</p>';   /* patch SUBPAPERS */
   if (w.kind === 'final') return '<p><b>Conditional Waiver and Release on Final Payment</b></p><p>Upon receipt by the undersigned of a payment from GrayCo Construction Services in the amount of <b>' + amt + '</b>, this document becomes effective to release any mechanic’s lien, notice, stop notice or payment bond right the undersigned has on the job of <b>' + job + '</b>, for all labor, services, equipment and materials furnished to that job.</p><p>This release is conditional: it has no effect unless and until that payment is actually received.</p>';
   return '<p><b>Conditional Waiver and Release on Progress Payment</b></p><p>Upon receipt by the undersigned of a payment from GrayCo Construction Services in the amount of <b>' + amt + '</b> for labor, services, equipment or materials furnished to the job of <b>' + job + '</b> through <b>' + esc(w.through || '') + '</b>' + (w.invNum ? ' (invoice ' + esc(w.invNum) + ')' : '') + ', this document becomes effective to release any mechanic’s lien, notice, stop notice or payment bond right the undersigned has on that job, to the extent of that payment only.</p><p>It does not cover retention, extras or work after that date, or amounts not yet paid. This release is conditional: it has no effect unless and until that payment is actually received.</p>';
 }
@@ -86,7 +114,7 @@ function requestHtml(w, link){
 }
 async function contacted(email){
   const l = await list() || [];
-  if (l.some(function(w){ return low(w.subEmail) === low(email) && /^(sent|signed|uploaded)$/.test(s(w.status)); })) return true;
+  if (l.some(function(w){ return low(w.subEmail) === low(email) && w.portalOnly !== true && /^(sent|signed|uploaded)$/.test(s(w.status)); })) return true;   /* patch SUBPAPERS: a portal-only waiver was never e-mailed */
   const C = A.core(), q = await C.kvListRead(C.AQ_KEY);
   return !!(q && q.list.some(function(x){ return x && x.kind === KIND && x.status === 'sent' && low(x.to) === low(email); }));
 }
@@ -126,19 +154,26 @@ async function request(o, data){
   data = data || await C.crmData(true);
   const p = o.pid ? C.findProject(data, o.pid) : null;
   const sc = subContact(Object.assign({ subs: [], vendors: [] }, data), o.subId, o.sub);
-  const id = o.kind === 'final' ? 'LWf_' + s(o.pid) + '_' + subKey(sc.id, sc.name).replace(/[^A-Za-z0-9_.:-]/g, '_') : 'LWc_' + s(o.invId);
+  const id = o.kind === 'final' ? 'LWf_' + s(o.pid) + '_' + subKey(sc.id, sc.name).replace(/[^A-Za-z0-9_.:-]/g, '_') : o.kind === 'unconditional' ? 'LWu_' + s(o.invId) : 'LWc_' + s(o.invId);
   const cur = await list(); if (!cur) return { ok: false, error: 'The waiver list could not be read.' };
   const had = cur.find(function(w){ return s(w.id) === id; });
   if (had && had.status !== 'no_email' && !o.again) return { ok: true, already: true, waiver: strip(had) };
-  if (!sc.email) {
-    await A.todo('lien_noemail_' + id, '📝 Lien waiver for ' + (sc.name || 'a sub') + ' — no e-mail on file', { pid: o.pid, by: 'CRM (lien waivers)', note: 'Add the sub’s e-mail (Subs tab), then press Request lien waiver again.' });
-    if (!had) await C.kvListUpdate(KEY, function(l){ return l.some(function(w){ return s(w.id) === id; }) ? null : { list: l.concat([{ id: id, kind: o.kind, status: 'no_email', pid: s(o.pid), sub: sc.name, subId: sc.id, createdAt: new Date().toISOString() }]), check: function(l2){ return l2.some(function(w){ return s(w.id) === id; }); } }; });
-    return { ok: false, noEmail: true, error: 'No e-mail on file for ' + (sc.name || 'this sub') + '.' };
-  }
   const token = newToken(), now = new Date().toISOString();
-  const w = { id: id, kind: o.kind === 'final' ? 'final' : 'conditional', invId: s(o.invId), invNum: s(o.invNum), pid: s(o.pid), jobName: s(p && p.name), jobAddress: s(p && (p.address || p.jobAddress)),
+  const w = { id: id, kind: o.kind === 'final' ? 'final' : o.kind === 'unconditional' ? 'unconditional' : 'conditional', invId: s(o.invId), invNum: s(o.invNum), pid: s(o.pid), jobName: s(p && p.name), jobAddress: s(p && (p.address || p.jobAddress)),
     sub: sc.name, subId: sc.id, subEmail: sc.email, amount: Math.round(num(o.amount) * 100) / 100, through: ymd(o.through) || now.slice(0, 10), tokenHash: hash(token),
     status: 'new', requestedBy: s(o.by) || 'CRM (automatic)', createdAt: now, updatedAt: now };
+  if (o.auto) w.auto = s(o.auto);   /* patch SUBPAPERS: 'commercial' = made by the commercial default */
+  /* patch SUBPAPERS (owner 12/10: "lien waivers show in the portal whatever the e-mail does"): no e-mail on file → the FULL waiver is saved
+     (status no_email — it is in their portal to sign); the office to-do is as before. An UNCONDITIONAL waiver is portal only: never e-mailed. */
+  const portalOnly = w.kind === 'unconditional';
+  if (!sc.email || portalOnly) {
+    if (!sc.email && !portalOnly) await A.todo('lien_noemail_' + id, '📝 Lien waiver for ' + (sc.name || 'a sub') + ' — no e-mail on file', { pid: o.pid, by: 'CRM (lien waivers)', note: 'It waits in their GrayCo Portal. Add the sub’s e-mail (Subs tab), then press Request lien waiver again.' });
+    delete w.tokenHash; w.status = portalOnly ? 'posted' : 'no_email'; if (portalOnly) w.portalOnly = true;
+    if (!had || had.status === 'no_email') await C.kvListUpdate(KEY, function(l){ const h2 = l.find(function(x){ return s(x.id) === id; }); if (h2 && h2.status !== 'no_email') return null;
+      return { list: l.filter(function(x){ return s(x.id) !== id; }).concat([w]), check: function(l2){ return l2.some(function(x){ return s(x.id) === id && x.createdAt === now; }); } }; });
+    if (portalOnly) return { ok: true, posted: true, waiver: strip(w) };
+    return { ok: false, noEmail: true, error: 'No e-mail on file for ' + (sc.name || 'this sub') + ' — it waits in their GrayCo Portal.', waiver: strip(w) };
+  }
   try { const Wd = await require('./offfeat.js').wording(), wk = w.kind === 'final' ? 'sub_final' : 'sub_conditional'; if (Wd.custom[wk]) w.wording = Wd.texts[wk]; } catch (e) {}   /* patch OFFFEAT: edited wording (else the built-in text below) */
   const put = await C.kvListUpdate(KEY, function(l){ let rest = l.filter(function(x){ return s(x.id) !== id; });
     /* patch PORTALDOCS (owner 12/2): "Request again" never overwrites the earlier waiver any more. It is archived under <id>_v<n>: a SIGNED /
@@ -194,11 +229,14 @@ function strip(w){ const o = Object.assign({}, w); delete o.tokenHash; delete o.
 async function run(opts){
   opts = opts || {};
   const C = A.core(), rep = { ok: true, requested: 0, queued: 0, sent: 0, noEmail: 0 };
-  if (await A.paused()) return Object.assign(rep, { dataEntryMode: true });
-  try { if (!A.central().wd.match(/Sat|Sun/)) rep.subSign = await require('./subsign.js').flushHeld(); } catch (e) {}   /* patch PORTALDOCS2: held "to sign" notices — no new timer */
-  const tally = async function(res){ if (res.queued) rep.queued++; else if (res.held) rep.held = (rep.held || 0) + 1; else if (res.sent) rep.sent++; else if (res.noEmail) rep.noEmail++; if (!res.already) rep.requested++; };
+  /* patch SUBPAPERS (owner 12/10): ⏸ data-entry mode no longer stops the pass — the waivers are still made (they are in the portal);
+     only the sends wait (the held notices / held requests below, and request() itself sends nothing while paused) */
+  const paused = await A.paused();
+  if (paused) rep.dataEntryMode = true;
+  try { if (!paused && !A.central().wd.match(/Sat|Sun/)) rep.subSign = await require('./subsign.js').flushHeld(); } catch (e) {}   /* patch PORTALDOCS2: held "to sign" notices — no new timer */
+  const tally = async function(res){ if (res.queued) rep.queued++; else if (res.held) rep.held = (rep.held || 0) + 1; else if (res.sent) rep.sent++; else if (res.noEmail) rep.noEmail++; else if (res.posted) rep.posted = (rep.posted || 0) + 1; if (!res.already) rep.requested++; };
   /* held requests: once that sub has been contacted, send them (each with a fresh link) */
-  for (const w of (await list() || [])) {
+  for (const w of (paused ? [] : (await list() || []))) {
     if (s(w.status) !== 'new' || !okEmail(w.subEmail)) continue;
     if (!(await contacted(w.subEmail))) {   /* made while paused, never queued: the first request goes to approvals now */
       const q0 = await C.kvListRead(C.AQ_KEY);
@@ -219,28 +257,43 @@ async function run(opts){
     if (sent.ok) rep.sent++;
   }
   const st = await settings();
-  if (!Object.keys(st.subs).length && !Object.keys(st.jobs).length) return Object.assign(rep, { off: 'no sub or job has lien waivers turned on' });
+  /* patch SUBPAPERS: the commercial default starts now — the first run of this release stamps comSince; nothing before it is ever asked */
+  if (!st.comSince) { const stamp = new Date().toISOString(); if (await writeSettings(Object.assign({}, st, { comSince: stamp }))) st.comSince = stamp; }
   const data = await C.crmData(true);
   const extra = await C.kvRead(['subs', 'vendors', 'gc_sub_approvals']);
   Object.assign(data, { subs: extra.subs, vendors: extra.vendors });
+  try { rep.safety = await require('./subsign.js').safetyRun(data); } catch (e) { rep.safety = { error: s(e && e.message) }; }   /* patch SUBPAPERS: the yearly safety acknowledgment (portal only) */
+  const pById = {}; arr(data.projects).forEach(function(p){ if (p && s(p.id)) pById[s(p.id)] = p; });
+  const anyCom = !!st.comSince && Object.keys(pById).some(function(k){ return comOn(st, pById[k]); });
+  if (!Object.keys(st.subs).length && !Object.keys(st.jobs).length && !anyCom) return Object.assign(rep, { off: 'no sub or job has lien waivers turned on' });
   const appr = {}; arr(extra.gc_sub_approvals).forEach(function(a){ if (a && a.invId) appr[s(a.invId)] = a; });
   const have = {}; (await list() || []).forEach(function(w){ have[s(w.id)] = 1; });
   const invs = C.listOf(data, ['invs', 'invoices']).filter(isSubInv);
   for (const r of invs) {
     const at = approvedAt(r, appr[s(r.id)]); if (!at || at < SINCE || r.importedHistory === true) continue;
-    if (!onFor(st, r.subId, r.sub, pidOf(r)) || have['LWc_' + s(r.id)]) continue;
-    await tally(await request({ kind: 'conditional', invId: s(r.id), invNum: s(r.invNum || r.num || r.number), pid: pidOf(r), sub: s(r.sub || r.vendor), subId: s(r.subId), amount: num(r.amt != null ? r.amt : r.amount), through: r.date || r.invDate || at }, data));
-    have['LWc_' + s(r.id)] = 1;
+    const pj = pById[pidOf(r)], explicit = onFor(st, r.subId, r.sub, pidOf(r)), dflt = comOn(st, pj);
+    const base = { invId: s(r.id), invNum: s(r.invNum || r.num || r.number), pid: pidOf(r), sub: s(r.sub || r.vendor), subId: s(r.subId), amount: num(r.amt != null ? r.amt : r.amount) };
+    if ((explicit || (dflt && after(approvedRaw(r, appr[s(r.id)]), st.comSince))) && !have['LWc_' + s(r.id)]) {
+      await tally(await request(Object.assign({ kind: 'conditional', through: r.date || r.invDate || at, auto: explicit ? undefined : 'commercial' }, base), data));
+      have['LWc_' + s(r.id)] = 1;
+    }
+    /* patch SUBPAPERS: NEW — the unconditional waiver once the payment is recorded (after comSince only, for every job with waivers on) */
+    const pd = paidRaw(r, appr[s(r.id)]);
+    if (pd && (explicit || dflt) && after(pd, st.comSince) && !have['LWu_' + s(r.id)]) {
+      await tally(await request(Object.assign({ kind: 'unconditional', through: r.date || r.invDate || at, auto: explicit ? undefined : 'commercial' }, base), data));
+      have['LWu_' + s(r.id)] = 1;
+    }
   }
   for (const p of arr(data.projects)) {
     const ca = closedAt(p); if (!ca || ca < SINCE) continue;
+    const comNew = comOn(st, p) && after(s(p.completedAt || p.completionDate || p.closeoutAt || p.substantialAt), st.comSince);   /* patch SUBPAPERS: a commercial job CLOSED after comSince (its close date — never updatedAt, which any later edit moves) */
     const bySub = {};
     invs.forEach(function(r){ if (pidOf(r) !== s(p.id) || !approvedAt(r, appr[s(r.id)])) return; const k = subKey(r.subId, r.sub); (bySub[k] = bySub[k] || { sub: s(r.sub || r.vendor), subId: s(r.subId), amount: 0 }).amount += num(r.amt != null ? r.amt : r.amount); });
     for (const k of Object.keys(bySub)) {
-      const b = bySub[k]; if (!onFor(st, b.subId, b.sub, p.id)) continue;
+      const b = bySub[k]; if (!onFor(st, b.subId, b.sub, p.id) && !comNew) continue;
       const fid = 'LWf_' + s(p.id) + '_' + k.replace(/[^A-Za-z0-9_.:-]/g, '_');
       if (have[fid]) continue;
-      await tally(await request({ kind: 'final', pid: s(p.id), sub: b.sub, subId: b.subId, amount: b.amount, through: ca }, data));
+      await tally(await request({ kind: 'final', pid: s(p.id), sub: b.sub, subId: b.subId, amount: b.amount, through: ca, auto: onFor(st, b.subId, b.sub, p.id) ? undefined : 'commercial' }, data));
       have[fid] = 1;
     }
   }
@@ -297,4 +350,5 @@ async function fromPortal(rec, signed){
   });
   return !!(r && r.ok);
 }
-module.exports = { portalLink, fromPortal, contacted, list, patch: patchWaiver, requestHtml, run, request, onApproved, sign, upload, byToken, forCrm, override, toggle, settings, waiverText, subKey, onFor, approvedAt, closedAt, KEY, SKEY, KIND, SINCE, hash, strip };
+module.exports = { portalLink, fromPortal, contacted, list, patch: patchWaiver, requestHtml, run, request, onApproved, sign, upload, byToken, forCrm, override, toggle, settings, waiverText, subKey, onFor, approvedAt, closedAt, KEY, SKEY, KIND, SINCE, hash, strip,
+  comOn, isCommercial, after, paidRaw, approvedRaw, closedRaw, isOn };   /* patch SUBPAPERS */
