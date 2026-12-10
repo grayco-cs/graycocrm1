@@ -141,7 +141,7 @@ ok('C4 the paper was not in the portal → "show in the portal" is not ticked fo
 await A.ev(() => document.querySelector('#gc-de [data-de="save"]').click());
 await waitIn(A, () => !document.getElementById('gc-de'), null, 60000);
 const st1 = await A.ev(() => window._gcDocEdit.state());
-const recH = await cloudDoc(d => d.editOf === 'doc:DH'); await cloudDoc(d => d.id === 'DH' && d.editedTo);
+const recH = await cloudDoc(d => d.editOf === 'doc:DH', 8000); await cloudDoc(d => d.id === 'DH' && d.editedTo, 8000);   /* the note was just typed: the push must not wait out the 45 s typing pause */
 ok('C5 💾 Save → a new version on the job (PDF, "Edited by", the note), in the cloud', !!recH && /\.pdf$/.test(recH.name) && recH.type === 'application/pdf' && /^sb:crm-files\/[0-9a-f]{64}\.pdf$/.test(recH.ref) && recH.editedBy === 'Wesley Johnson' && recH.editNote === 'Term changed to 2 years' && recH.portalShare === false, { recH, st1 });
 ok('C5 …the PDF was made from the edited page (both changes), and the edited page is kept with the version', st1.render && /2 years \(edited\)/.test(st1.render.text) && /Added by staff/.test(st1.render.text) && !/1 year\b/.test(st1.render.text) && recH && /2 years \(edited\)/.test(Buffer.from(recH.editHtml.split(',')[1], 'base64').toString('utf8')), st1.render);
 const orgH = docs().find(d => d.id === 'DH');
@@ -191,7 +191,7 @@ const pdfP = recP ? await docText(A, recP.ref) : null;
 ok('D3 a new PDF version: 1 page, the typed words and the date on it', pdfP && pdfP.pages === 1 && /EDITED NOTE 42/.test(pdfP.text) && /\d{2}\/\d{2}\/\d{4}/.test(pdfP.text), pdfP && { pages: pdfP.pages, text: pdfP.text.slice(0, 300) });
 ok('D3 …white-out is real: the covered words are gone from the file (the page was made flat), page 2 is gone', pdfP && !/SECRETWORD/.test(pdfP.text) && !/Page two/.test(pdfP.text), pdfP && pdfP.text.slice(0, 300));
 ok('D4 the original PDF is kept (archived, file untouched, editedTo the new one)', recP && orgP && orgP.deleted !== true && orgP.data === PDF2 && orgP.editedTo === (recP && recP.id));
-ok('D5 portal: the edited version is in the customer\'s portal, the old one came off (replacedBy)', recP && recP.portalShare === true && recP.portalLive === true && orgP.portalShare === false && orgP.replacedBy === recP.id, { rec: recP && { ps: recP.portalShare, pl: recP.portalLive }, org: orgP && { ps: orgP.portalShare, rb: orgP.replacedBy, et: orgP.editedTo }, mem: await A.ev(() => (window._crm.projectDocs || []).filter(d => d.pid === 'P1').map(d => d.id + ':' + (d.editOf || '') + ':' + (d.editedTo || '') + ':' + d.portalShare)) });
+ok('D5 portal: the edited version is in the customer\'s portal, the old one came off (replacedBy)', recP && recP.portalShare === true && recP.portalLive === true && orgP.portalShare === false && orgP.replacedBy === recP.id, { rec: recP && { ps: recP.portalShare, pl: recP.portalLive }, org: orgP && { ps: orgP.portalShare, rb: orgP.replacedBy, et: orgP.editedTo }, mem: await A.ev(() => ((window._gcProjectDocs && window._gcProjectDocs.length ? window._gcProjectDocs : window._crm && window._crm.projectDocs) || []).filter(d => d.pid === 'P1').map(d => d.id + ':' + (d.editOf || '') + ':' + (d.editedTo || '') + ':' + d.portalShare)) });
 const DV = require(path.join(ROOT, 'docver-core.js')), shared = docs().filter(d => d.pid === 'P1' && d.portalShare === true && d.deleted !== true), dres = DV.resolve(shared), dv = shared.filter(d => !DV.hidden(dres, d.id)).map(d => d.id);   /* what portal.js reads: shared papers, the version rule applied */
 ok('D5 …what the portal reads (papers shared with the customer) is the edited one only', dv.length === 1 && dv[0] === (recP && recP.id), dv);
 
@@ -199,7 +199,7 @@ ok('D5 …what the portal reads (papers shared with the customer) is the edited 
 await A.ev(() => window._gcPortal.docs('P1'));
 const qs = await waitIn(A, () => { const b = document.querySelector('.gcq-share[data-id]'); if (!b) return null; const ids = [...document.querySelectorAll('.gcq-share')].map(c => c.getAttribute('data-id')); return { ids, edits: document.querySelectorAll('[data-gcde-q]').length, src: document.querySelectorAll('[data-gcde-src]').length }; }, null, 15000);
 ok('E1 🏠 What the customer sees: the newest versions only, each with ✏️ Edit (none on the signed contract; the estimate / invoice → their own editor)', qs && !qs.ids.includes('DP') && !qs.ids.includes('DH') && qs.ids.includes(recP && recP.id) && qs.edits === qs.ids.length - 1 - qs.ids.filter(i => /^D(EST|INV)$/.test(i)).length && qs.src >= 2, qs);
-const why = await A.ev(() => window._gcDocEdit.why({ k: 'doc', id: 'DSIG', d: (window._crm.projectDocs || []).find(d => d.id === 'DSIG') }));
+const why = await A.ev(() => window._gcDocEdit.why({ k: 'doc', id: 'DSIG', d: ((window._gcProjectDocs && window._gcProjectDocs.length ? window._gcProjectDocs : window._crm && window._crm.projectDocs) || []).find(d => d.id === 'DSIG') }));
 ok('E2 a signed paper can\'t be edited (and says why)', /Signed/.test(why), why);
 const papers = await A.ev(() => window._gcFP2.papers('P1').then(l => l.filter(x => x.k === 'doc').map(x => x.id + '|' + (x.edited ? 'edited' : ''))));
 ok('E3 the job\'s paper list (FIELDPORTAL2, read by 📄 Documents / closeout): the edited versions, marked; the originals not listed', papers.includes((recP && recP.id) + '|edited') && papers.includes((recH && recH.id) + '|edited') && !papers.some(x => /^D[HP]\|/.test(x)), papers);
@@ -213,7 +213,7 @@ await A.ev(() => window._gcFieldSimple.docs('P1'));
 const gr = await waitIn(A, () => { const r = document.querySelector('.gc-fs-sheet [data-fs-key="doc:DEST"]'), i = document.querySelector('.gc-fs-sheet [data-fs-key="doc:DINV"]'); return r && i && { est: r.innerText, inv: i.innerText, estBtn: !!r.querySelector('[data-gcde-src="est"][data-gcde-sid="E9"]'), invBtn: !!i.querySelector('[data-gcde-src="inv"]'), edit: !!(r.querySelector('[data-gcde-fs]') || i.querySelector('[data-gcde-fs]')) }; }, null, 15000);
 ok('G1 📄 Documents: the estimate\'s PDF and the invoice PDF say "Change this in the … itself" with a button to that editor — no ✏️ Edit', gr && gr.estBtn && gr.invBtn && !gr.edit && /Change this in the estimate itself/.test(gr.est) && /Change this in the invoice itself/.test(gr.inv), gr);
 await shot(A, 'docedit_moneyblock');
-const gref = await A.ev(async () => { const d = window._crm.projectDocs.find(x => x.id === 'DEST'); const r = await window._gcDocEdit.open({ k: 'doc', id: 'DEST', d }, { pid: 'P1' }); return { r, open: !!document.getElementById('gc-de'), why: window._gcDocEdit.state().refused.slice(-1)[0] }; });
+const gref = await A.ev(async () => { const d = ((window._gcProjectDocs && window._gcProjectDocs.length ? window._gcProjectDocs : window._crm && window._crm.projectDocs) || []).find(x => x.id === 'DEST'); const r = await window._gcDocEdit.open({ k: 'doc', id: 'DEST', d }, { pid: 'P1' }); return { r, open: !!document.getElementById('gc-de'), why: window._gcDocEdit.state().refused.slice(-1)[0] }; });
 ok('G2 the editor refuses the estimate\'s PDF (opened any way) and says where to change it', gref.r === null && !gref.open && /estimate itself/.test(gref.why && gref.why.why), gref);
 await A.ev(() => document.querySelector('.gc-fs-sheet [data-fs-key="doc:DEST"] [data-gcde-src]').click());
 const gopen = await waitIn(A, () => window.__gEst.length && { est: window.__gEst.slice(), sheet: !!document.querySelector('.gc-fs-sheet'), src: window._gcDocEdit.state().sources || null }, null, 5000);
@@ -246,13 +246,13 @@ const B = await computer('sbiffle@grayco-cs.com', { build: BUILD });
 await libs(B);
 await signIn(B, 'sbiffle@grayco-cs.com', 20000);
 await waitIn(B, () => window._gcDocEdit && window._gcRP && window._gcRP.role(), null, 60000);
-const crew = await B.ev(async () => { const d = (window._crm.projectDocs || []).find(x => x.pid === 'P1' && !x.editedTo && !x.signedAt) || { id: 'DX', pid: 'P1', name: 'Demo.pdf', type: 'application/pdf', data: 'data:application/pdf;base64,JVBERi0=' }; const r = await window._gcDocEdit.open({ k: 'doc', id: d.id, d }, { pid: 'P1' }); return { role: window._gcRP.role(), can: window._gcDocEdit.canEdit(), r, open: !!document.getElementById('gc-de'), why: window._gcDocEdit.why({ k: 'doc', id: d.id, d }) }; });
+const crew = await B.ev(async () => { const d = ((window._gcProjectDocs && window._gcProjectDocs.length ? window._gcProjectDocs : window._crm && window._crm.projectDocs) || []).find(x => x.pid === 'P1' && !x.editedTo && !x.signedAt) || { id: 'DX', pid: 'P1', name: 'Demo.pdf', type: 'application/pdf', data: 'data:application/pdf;base64,JVBERi0=' }; const r = await window._gcDocEdit.open({ k: 'doc', id: d.id, d }, { pid: 'P1' }); return { role: window._gcRP.role(), can: window._gcDocEdit.canEdit(), r, open: !!document.getElementById('gc-de'), why: window._gcDocEdit.why({ k: 'doc', id: d.id, d }) }; });
 ok('F1 a crew sign-in (role Crew): no editing — the editor refuses and says it is for the staff who send papers', crew.role === 'Crew' && !crew.can && crew.r === null && !crew.open && /staff who send/.test(crew.why), crew);
 await B.close();
 const P = await computer('pm@grayco-cs.com', { build: BUILD, mobile: true });
 await libs(P);
 await signIn(P, 'pm@grayco-cs.com', 20000);
-await waitIn(P, () => window._gcDocEdit && window._gcRP && window._gcRP.role() && (window._crm.projectDocs || []).length >= 3, null, 60000);
+await waitIn(P, () => window._gcDocEdit && window._gcRP && window._gcRP.role() && ((window._gcProjectDocs && window._gcProjectDocs.length ? window._gcProjectDocs : window._crm && window._crm.projectDocs) || []).length >= 3, null, 60000);
 const pm = await P.ev(() => ({ role: window._gcRP.role(), can: window._gcDocEdit.canEdit() }));
 ok('F2 a PM (role Project Manager) may edit', pm.can === true, pm);
 await P.ev(d => { window._gcDocEdit.open({ k: 'doc', id: d.id, d }, { pid: 'P1' }); }, docs().find(x => x.editOf === 'doc:DP'));
