@@ -1281,6 +1281,10 @@ async function processEventCore(evt, opts){
      thrown away ("newsletter" / "not a job e-mail") with a 200 and no trace. The same e-mail twice is kept once (Message-ID). */
   const mk = require('./_lib/money-mail.js').kindOf(recipients(mail, data), mail.headers);
   try { const CM = require('./_lib/comms.js'); if (!mk && (CM.isJournal(mail, data, recipients(mail, data)) || CM.isBccCopy(recipients(mail, data), forBids(mail, data) || forLeads(mail, data)))) { if (!dbReady()) return { status: 503, body: { ok: false, error: 'database not configured' } };
+    /* patch SUBBLOCK: the history copy of a ⛔ blocked sub's e-mail → the quiet blocked-sub log only: never the job's e-mail
+       history, a lead, a bid reply, the invoice detector or a permit — nobody told */
+    { const bh0 = await blockedSender(mail);
+      if (bh0) return { status: 200, body: Object.assign({ inbox: 'blocked-sub', via: 'history', blockedSub: true }, await blockedSubMail(mail, 'mail@ (e-mail history copy)', bh0)) }; }
     /* patch BIDSEND: a GC's answer to one of our bids that came by the routing rule is filed on its lead too */
     let br = null; if (!/@(in\.)?grayco-cs\.com$/i.test(mail.from.email) && !ownOrAuto(mail)) br = await repliesApi().handle(mail, { via: 'e-mail history', isSub: await knownSubs() });
     /* patch INVMAIL: the history copy of mail to the owners (Owner 1 / Owner 2) / office@ is read for invoices too (the job history keeps its copy) */
@@ -1396,6 +1400,12 @@ async function processEventCore(evt, opts){
   }
   return fwdDropped(mail, toLeads ? 'leads@' : 'bids@', await bidPath(mail, opts));   /* patch ACCTMAIL2: not a bid opportunity / not construction → the office e-mail */
 }
+/* patch SUBBLOCK: the block entry when a ⛔ blocked sub sent this (its own address, or the original sender of a forward) — else null.
+   GrayCo's own addresses are never a blocked sub (subblock.js). Fails open (null). */
+async function blockedSender(mail){
+  try { const SBK = require('./_lib/subblock.js'); let bh = await SBK.hit(mail && mail.from && mail.from.email); if (bh) return bh;
+    const m2 = require('./_lib/subbids.js').unforward(mail); return m2 && m2.from ? await SBK.hit(m2.from.email) : null; } catch (e) { return null; }
+}
 /* patch SUBBLOCK: a ⛔ blocked sub's e-mail — kept with its files, marked, on no job, nobody told */
 async function blockedSubMail(mail, inbox, bh){
   const id = 'sbk_' + itemId('blocked|' + (mail.messageId || mail.id || (mail.from.email + mail.subject + mail.date)));
@@ -1407,6 +1417,11 @@ async function blockedSubMail(mail, inbox, bh){
 }
 /* patch INVMAIL: one copy of a watched mailbox's message → the invoice detector → the invoices@ intake / receipts / 📥 Possible invoices */
 async function invmailTake(mail, boxes, road, opts, kind){
+  /* patch SUBBLOCK: the invoice detector never reads a ⛔ blocked sub's mail (no invoice, no receipt, no 📥 Possible invoices) —
+     the mail is kept in the quiet blocked-sub log instead, nobody told */
+  { const bh = await blockedSender(mail);
+    if (bh) { const k = await blockedSubMail(mail, (boxes[0] || 'a GrayCo mailbox') + (road === 'history' ? ' (e-mail history copy)' : ' (mailbox copy)'), bh);
+      return Object.assign({ ok: true, kept: false, invmail: 'blocked-sub', blockedSub: true, mark: '⛔ blocked sub' }, { logged: k && k.id }); } }
   const IM = require('./_lib/invmail.js');
   const via = (boxes[0] || 'a GrayCo mailbox') + (road === 'history' ? ' (e-mail history copy)' : ' (mailbox copy)');
   const r = await IM.take(mail, { boxes, road, via, storeFile, kind: kind || '', moneyDeps: extra => require('./_lib/money-box.js').moneyDeps(storeFile, Object.assign({ rerun: !!(opts && opts.rerun) }, extra || {})) });

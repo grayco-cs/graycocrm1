@@ -212,6 +212,9 @@ async function confirm(token){
   if (!m) throw Fail(400, 'That confirm link was already used or is not right. Sign in, or sign up again to get a new one.');
   if (m.status !== 'verify') throw Fail(403, 'This sign-up can\'t be confirmed any more. Call GrayCo 901-585-0944.');
   if (Date.parse(s(m.verifyExp)) < D.now()) throw Fail(410, 'That confirm link has run out (24 hours). Sign up again with the same e-mail to get a new one.');
+  /* patch SUBBLOCK: a ⛔ blocked sub's e-mail / company domain is never confirmed onto a team (the link stays unused, no access) */
+  { let bh = null; try { bh = await require('./subblock.js').hit(m.email); } catch (e) { bh = null; }
+    if (bh) { try { console.log('[subblock] team confirm refused — a blocked sub'); } catch (e) {} throw Fail(403, require('./subblock.js').MSG); } }
   m.status = 'active'; m.verifiedAt = nowIso(); delete m.verifyHash; delete m.verifyExp;
   logAdd(m, { email: m.email, name: m.name, role: 'signup' }, 'confirmed their e-mail');
   await put(m, m.email);

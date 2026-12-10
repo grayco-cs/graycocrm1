@@ -157,6 +157,31 @@ ok('E3 nobody was told (no e-mail went out for either)', SENT.length === 2);
 const ml = await hub(T.own, 'GET', { subblocks: '1', mail: '1' });
 ok('E4 the quiet log is readable by those who may block (GET ?subblocks&mail)', ml.code === 200 && (ml.b.mail || []).length === 2 && ml.b.mail.every(m => m.blockId === b1.b.block.id), ml.b.mail);
 
+/* ── E5–E8. the e-mail history copy (mail@), the invoice detector's mailbox copy, the team confirm link ── */
+const CMm = require(FN + '/_lib/comms.js'), IMm = require(FN + '/_lib/invmail.js');
+const fj0 = CMm.fromJournal, tk0 = IMm.take; let fjN = 0, tkN = 0;
+CMm.fromJournal = async () => { fjN++; return { ok: true, inbox: 'history', stored: 1 }; };
+IMm.take = async () => { tkN++; return { invmail: 'ignore', ignored: 'demo' }; };
+const ev = (from, to, id, extra) => ({ type: 'email.received', data: Object.assign({ from, to, subject: 'Re: Demo job j_open', text: 'About the job. Invoice 77 attached, amount due $1,200.', message_id: '<' + id + '@demo.test>', headers: [], created_at: new Date().toISOString(), attachments: [] }, extra || {}) });
+const jA = await BI._test.processEvent(ev('Dusty Demo <' + SUB + '>', [CMm.journalAddrs()[0]], 'blk3'), { inline: true });
+const kept3 = (H.cloud.get('gc_sub_blocked_mail') || { value: [] }).value;
+ok('E5 the mail@ history copy of their e-mail: the quiet blocked log only — not the job e-mail history, no bid reply, no invoice read', jA.status === 200 && jA.body.inbox === 'blocked-sub' && jA.body.via === 'history' && fjN === 0 && tkN === 0 && kept3.length === 3 && kept3[2].inbox === 'mail@ (e-mail history copy)' && kept3[2].mark === '⛔ blocked sub', { jA, fjN, tkN, n: kept3.length });
+const jB = await BI._test.processEvent(ev('Good Sub <fresh@goodsub.test>', [CMm.journalAddrs()[0]], 'ok3'), { inline: true });
+ok('E6 another sender\'s history copy still goes to the job e-mail history', jB.status === 200 && jB.body.inbox === 'history' && fjN === 1, { jB, fjN });
+const cA = await BI._test.processEvent(ev('Pat <' + MATE + '>', [IMm.copyAddrs()[0]], 'blk4'), { inline: true });
+const kept4 = (H.cloud.get('gc_sub_blocked_mail') || { value: [] }).value;
+ok('E7 the invoice detector\'s mailbox copy from the blocked domain: skipped (no invoice / receipt / 📥 Possible invoices), kept in the quiet log', cA.status === 200 && cA.body.invmail === 'blocked-sub' && cA.body.blockedSub === true && tkN === 0 && kept4.length === 4 && /mailbox copy/.test(kept4[3].inbox), { cA, tkN, n: kept4.length });
+const cB = await BI._test.processEvent(ev('Good Sub <fresh@goodsub.test>', [IMm.copyAddrs()[0]], 'ok4'), { inline: true });
+ok('E8 another sender\'s mailbox copy is still read by the invoice detector', cB.status === 200 && tkN === 1 && cB.body.invmail !== 'blocked-sub', { cB, tkN });
+CMm.fromJournal = fj0; IMm.take = tk0;
+const teamTok = () => { const t = crypto.randomBytes(32).toString('base64url'); return { t, h: crypto.createHash('sha256').update(t).digest('hex') }; };
+const tb = teamTok(), tg = teamTok(), exp = new Date(Date.now() + 3600e3).toISOString();
+putRow('team', 'tm_blk', { id: 'tm_blk', company: 'sub:demo', companyName: 'Demo Interiors LLC', email: 'newhand@demointeriors.test', name: 'New Hand', status: 'verify', verifyHash: tb.h, verifyExp: exp }, { user_id: 'sub:demo', email: 'newhand@demointeriors.test' });
+putRow('team', 'tm_ok', { id: 'tm_ok', company: 'sub:good', companyName: 'Good Sub Co', email: 'kim@goodsub.test', name: 'Kim', status: 'verify', verifyHash: tg.h, verifyExp: exp }, { user_id: 'sub:good', email: 'kim@goodsub.test' });
+const tc1 = await sp('', { action: 'team-confirm', token: tb.t });
+const tc2 = await sp('', { action: 'team-confirm', token: tg.t });
+ok('E9 a team confirm link for the blocked domain is refused (stays unconfirmed, no access); another company\'s still works', tc1.code === 403 && /closed/i.test(String(tc1.b.error)) && rowData('team/tm_blk').status === 'verify' && tc2.code === 200 && rowData('team/tm_ok').status === 'active', { tc1, tc2: tc2.code, s: rowData('team/tm_ok').status });
+
 /* ── F. ✅ Unblock ── */
 const u0 = await hub(T.exe, 'POST', null, { op: 'subunblock', id: b1.b.block.id });
 const u1 = await hub(T.off, 'POST', null, { op: 'subunblock', id: b1.b.block.id });
