@@ -54,7 +54,7 @@ function realAdmin(){ try { return !!(W.__GC_AUTH__ && W.__GC_AUTH__.isAdmin && 
 var MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 function fmtDay(v){ var t = s(v); if (!/^\d{4}-\d{2}-\d{2}/.test(t)) return ''; var d = new Date(t); if (isNaN(d)) return ''; return MON[d.getMonth()] + ' ' + d.getDate() + ', ' + d.getFullYear(); }
 function todayUS(){ var d = new Date(); return ('0' + (d.getMonth() + 1)).slice(-2) + '/' + ('0' + d.getDate()).slice(-2) + '/' + d.getFullYear(); }
-var S = { opens: 0, saves: [], errs: [], last: null, render: null, refused: [] };
+var S = { opens: 0, saves: [], errs: [], last: null, render: null, refused: [], sources: [] };
 
 /* ── who: staff who send papers (by role, never a name) ── */
 var CAN = /admin|owner|exec|office|project\s*manager|\bp\.?m\b|\bapm\b|assistant\s*p|estimat|insurance|mitigation|superintendent|\bsuper\b|sales|billing|account|bookkeep|manager|coordinator/i;
@@ -75,7 +75,7 @@ function live(d){ return !!d && d.deleted !== true; }
 function newer(d, docs){ var to = s(d && d.editedTo); if (!to) return null; return arr(docs).filter(function(x){ return s(x.id) === to && live(x); })[0] || null; }
 function newest(d, docs){ var seen = {}, cur = d; while (cur && !seen[s(cur.id)]) { seen[s(cur.id)] = 1; var n = newer(cur, docs); if (!n) return cur; cur = n; } return cur; }
 /* records list → only the current versions (an archived original whose edit is on the job is left out) */
-function currentDocs(list){ var L = arr(list), rep = {}; L.concat(memDocs()).forEach(function(d){ if (live(d) && s(d.editOf)) rep[s(d.editOf)] = 1; }); return L.filter(function(d){ return !rep['doc:' + s(d.id)]; }); }
+function currentDocs(list){ var L = arr(list), rep = {}; L.concat(memDocs()).forEach(function(d){ if (live(d) && s(d.editOf) && !blockedEdit(d, L.concat(memDocs()))) rep[s(d.editOf)] = 1; }); return L.filter(function(d){ return !rep['doc:' + s(d.id)] && !blockedEdit(d, L.concat(memDocs())); }); }
 function editLine(d){ return d && s(d.editedAt) ? '✏️ Edited by ' + (s(d.editedBy) || 'staff') + ' · ' + fmtDay(d.editedAt) : ''; }
 /* UI items (📄 Documents, closeout, the share sheets): the originals an edit on the job replaces are left out; edits say so */
 function current(list, pid, more){
@@ -84,8 +84,8 @@ function current(list, pid, more){
   docs.forEach(function(d){ seen[s(d.id)] = 1; });
   /* records the list itself carries, and (from the wrapped lists) the saved copy: the memory list can lag a sync */
   L.map(function(it){ return it && it.d; }).concat(arr(more)).forEach(function(d){ if (d && s(d.id) && !seen[s(d.id)]) { seen[s(d.id)] = 1; docs.push(d); } });
-  docs.forEach(function(d){ if (live(d) && s(d.editOf) && (!pid || s(d.pid) === s(pid))) h[s(d.editOf)] = d; });
-  return L.filter(function(it){ var by = h[s(it.k) + ':' + s(it.id)]; return !by || s(by.id) === s(it.id); }).map(function(it){
+  docs.forEach(function(d){ if (live(d) && s(d.editOf) && !blockedEdit(d, docs) && (!pid || s(d.pid) === s(pid))) h[s(d.editOf)] = d; });
+  return L.filter(function(it){ var by = h[s(it.k) + ':' + s(it.id)]; return (!by || s(by.id) === s(it.id)) && !(it.k === 'doc' && blockedEdit(it.d || docs.filter(function(x){ return s(x.id) === s(it.id); })[0], docs)); }).map(function(it){
     var d = it.k === 'doc' ? (it.d && it.d.editedAt ? it.d : docs.filter(function(x){ return s(x.id) === s(it.id) && x.editedAt; })[0]) : null;
     if (d && !it.__gcde) { it.__gcde = true; it.edited = { by: s(d.editedBy), at: s(d.editedAt), note: s(d.editNote) }; it.sub = [editLine(d), s(it.sub)].filter(Boolean).join(' · '); }
     return it;
@@ -96,6 +96,73 @@ function wrapLists(){
   if (F && typeof F.papers === 'function' && !F.papers.__gcde) { var o1 = F.papers; F.papers = function(pid){ return Promise.resolve(o1.apply(this, arguments)).then(function(l){ return allDocs().then(function(m){ return current(l, pid, m); }, function(){ return current(l, pid); }); }); }; F.papers.__gcde = true; }
   var M = W._gcJobPapersMore;
   if (typeof M === 'function' && !M.__gcde) { W._gcJobPapersMore = function(p, have){ var pid = typeof p === 'object' ? s(p && p.id) : s(p); return Promise.resolve(M.apply(this, arguments)).then(function(l){ return allDocs().then(function(m){ return current(l, pid, m); }, function(){ return current(l, pid); }); }); }; W._gcJobPapersMore.__gcde = true; }
+}
+
+/* ── patch DOCEDIT2 (owner 12/9): estimates, invoices, change orders and pay apps are never edited here — not even their PDF on the
+   job. Their numbers live in their own editors; the button opens that editor instead. netlify/functions/_lib/moneypaper.js has the
+   same core (the server refuses to send or show a hand-edited copy). ── */
+/* MONEYPAPER-CORE ▼ (the same text in tools/docedit.js) */
+var MP_WORD = function(re){ return new RegExp('(^|[^a-z0-9])(' + re + ')(?=[^a-z0-9]|$)', 'i'); };
+var MP_KINDS = [
+  { k: 'payapp', label: 'pay app', ids: ['payAppId', 'payappId', 'drawId', 'g702Id'], kind: /^(pay[ _-]?apps?|pay[ _-]?application|draws?|g70[23]|aia)$/i, name: MP_WORD('pay[\\s_-]*app(lication)?s?|(aia[\\s_-]*)?g70[23]') },
+  { k: 'co', label: 'change order', ids: ['coId', 'changeOrderId'], kind: /^(co|cos|change[ _-]?orders?)$/i, name: MP_WORD('change[\\s_-]*orders?|co[\\s_]*(#|no\\.?)?[\\s_-]*\\d+') },
+  { k: 'inv', label: 'invoice', ids: ['invoiceId', 'invId'], kind: /^(inv|invs|invoices?|invoicepdf|invoice[ _-]?pdf|bill|billing)$/i, name: MP_WORD('invoices?|inv[\\s_]*(#|no\\.?)[\\s_-]*\\d+') },
+  { k: 'est', label: 'estimate', ids: ['estimateId', 'estId', 'proposalId'], kind: /^(est|ests|estimates?|proposals?|estimate[ _-]?builder|est[ _-]?pdf|estin)$/i, name: MP_WORD('estimates?|proposals?') }
+];
+var MP_FIELDS = ['kind', 'docKind', 'type', 'docType', 'source', 'src', 'from', 'gen', 'generator', 'madeBy', 'madeFrom', 'cat', 'category', 'portalSection'];
+var MP_NAMES = ['name', 'fileName', 'title', 'editOfName', 'originalName'];
+/* a job paper (a projectDocs record, or a list item { k, id, t, d }) → { k: 'est'|'inv'|'co'|'payapp', label, id } or null */
+function moneyPaper(x){
+  if (!x || typeof x !== 'object') return null;
+  var str = function(v){ return v == null || typeof v === 'object' ? '' : String(v).trim(); };
+  var d = x.d && typeof x.d === 'object' ? x.d : x, i, j, m;
+  if (x.d || x.k) { for (i = 0; i < MP_KINDS.length; i++) if (MP_KINDS[i].k === str(x.k)) return { k: MP_KINDS[i].k, label: MP_KINDS[i].label, id: str(x.id) }; }
+  for (i = 0; i < MP_KINDS.length; i++) { m = MP_KINDS[i];
+    for (j = 0; j < m.ids.length; j++) if (str(d[m.ids[j]])) return { k: m.k, label: m.label, id: str(d[m.ids[j]]) }; }
+  for (i = 0; i < MP_KINDS.length; i++) { m = MP_KINDS[i];
+    for (j = 0; j < MP_FIELDS.length; j++) if (m.kind.test(str(d[MP_FIELDS[j]]))) return { k: m.k, label: m.label, id: '' }; }
+  var names = MP_NAMES.map(function(f){ return str(d[f]); }).concat([str(x.t), str(x.name)]).filter(Boolean).join(' | ');
+  for (i = 0; i < MP_KINDS.length; i++) { m = MP_KINDS[i]; if (m.name.test(names)) return { k: m.k, label: m.label, id: '' }; }
+  return null;
+}
+/* an edited copy (✏️ Edit before sending) of one of those papers — never valid; with the job's records, along the whole chain of edits */
+function blockedEdit(d, list){
+  var seen = {}, cur = d, L = Array.isArray(list) ? list : [];
+  if (!d || typeof d !== 'object' || !String(d.editOf || '').trim()) return false;
+  while (cur && typeof cur === 'object' && !seen[String(cur.id)]) { seen[String(cur.id)] = 1; if (moneyPaper(cur)) return true;
+    var eo = String(cur.editOf || '').trim(); if (!eo) return false; cur = L.filter(function(x){ return x && 'doc:' + String(x.id) === eo; })[0]; }
+  return false;
+}
+/* MONEYPAPER-CORE ▲ */
+function moneyOf(it){
+  it = it || {}; var m = moneyPaper(it); if (m) return m;
+  var rec = it.d && it.d.id ? it.d : (it.k === 'doc' || (!it.k && it.id)) ? memDocs().filter(function(x){ return s(x.id) === s(it.id); })[0] : null;
+  var seen = {};
+  while (rec && !seen[s(rec.id)]) { seen[s(rec.id)] = 1; m = moneyPaper(rec); if (m) { if (!m.id && m.k === 'est') m.id = s(rec.estimateId || rec.estId); return m; }
+    var eo = s(rec.editOf); if (!/^doc:/.test(eo)) break; rec = memDocs().filter(function(x){ return 'doc:' + s(x.id) === eo; })[0]; }
+  return null;
+}
+var SRC_BTN = { est: '📐 Open the estimate', inv: '🧾 Open the invoice', co: '△ Open the change order', payapp: '🏗 Open the pay apps' };
+function moneyWhy(m){ return 'Change this in the ' + m.label + ' itself — its PDF is not edited here (the numbers live in the ' + m.label + ').'; }
+function srcBtn(m, pid, style){ return '<button type="button" class="gcde-eb" data-gcde-src="' + esc(m.k) + '" data-gcde-sid="' + esc(m.id || '') + '" data-gcde-pid="' + esc(pid || '') + '"' + (style ? ' style="' + style + '"' : '') + '>' + SRC_BTN[m.k] + '</button>'; }
+/* the buttons a paper row gets: ✏️ Edit, or (estimate / invoice / change order / pay app) the way to its own editor, or nothing */
+function rowBtn(it, attr, style, pid){
+  if (!canEdit()) return '';
+  var m = moneyOf(it); if (m) { var rec = srcOf(it, pid || ''); return '<small class="gcde-mp" style="' + (style || '') + ';display:block;color:#4b5563;font-size:12.5px">' + esc(moneyWhy(m)) + '</small>' + srcBtn(m, rec.pid, style); }
+  return why(it) ? '' : '<button type="button" ' + attr + (style ? ' style="' + style + '"' : '') + '>✏️ Edit' + (/data-gcde-fs/.test(attr) ? ' before sending' : '') + '</button>';
+}
+/* opens the paper's own editor: the estimate in the builder, the invoices / change orders tab, the job's pay apps */
+function openSource(k, id, pid, from){
+  S.sources.push({ k: k, id: id, pid: pid });
+  try { if (pid) W._gcCurrentJob = pid; } catch (e) {}
+  try { var el = from; var top = null; while (el && el !== D.body) { if (el.id === 'gc-de' || (W.getComputedStyle && W.getComputedStyle(el).position === 'fixed')) top = el; el = el.parentElement; } if (top) top.remove(); } catch (e) {}
+  try {
+    if (k === 'est' && id && typeof W._gcOpenEstimateInBuilder === 'function') { W._gcOpenEstimateInBuilder(id); return 'builder'; }
+    if (k === 'payapp' && pid && typeof W._gcGoToTaskJob === 'function') { W._gcGoToTaskJob(pid); toast('Pay apps: on the job → 🧰 Job tools → 🏗 Pay apps.'); return 'job'; }
+    var v = { est: 'estimates', inv: 'invoices', co: 'changeorders', payapp: 'invoices' }[k];
+    if (v && typeof W._setView === 'function') { W._setView(v); return v; }
+  } catch (e) { warn(e); }
+  toast('Open it from its own tab and change it there.'); return '';
 }
 
 /* ── one paper: what it is, and whether it can be edited ── */
@@ -134,6 +201,7 @@ function why(it){
   if (it.k === 'plan' || it.big) return 'A big plan set — download it, change it on the computer, and add the new set.';
   if (it.k === 'sign') return 'A signature request — edit the paper it was made from, then send a new request.';
   if (it.k === 'link' || (it.url && !it.ref && !(it.d && (it.d.data || it.d.ref)))) return 'A link (Google Doc) — edit it where it lives.';
+  var mp = moneyOf(it); if (mp) return moneyWhy(mp);   /* patch DOCEDIT2 */
   var src = srcOf(it, '');
   if (signedNow(src)) return 'Signed — it can\'t be changed (it would no longer be what was signed). Make a new paper and send that.';
   if (it.k === 'paper') return W._gcDocLib && W._gcDocLib.render ? '' : 'The paper maker is still loading — try again in a moment.';
@@ -167,6 +235,8 @@ function carry(d){ var o = {}; Object.keys(d || {}).forEach(function(k){ if (!NO
 function stem(n){ return s(n).replace(/\.(pdf|html?|docx?|png|jpe?g|xlsx?|csv|txt)$/i, '') || 'Document'; }
 function saveVersion(ctx, blob, o){
   var src = ctx.src, pid = src.pid, now = nowIso();
+  var mp0 = moneyOf(src.item || {}) || moneyPaper(src.rec || {}) || moneyPaper({ name: src.name });   /* patch DOCEDIT2: never a version of a money paper */
+  if (mp0) return Promise.reject(new Error(moneyWhy(mp0)));
   var name = o.name || (stem(src.name) + '.pdf');
   if (src.k === 'paper') { var pj = proj(pid); if (pj && pj.name && name.indexOf(s(pj.name)) < 0) name = stem(name) + ' — ' + s(pj.name).replace(/[\\/:*?"<>|]+/g, '-') + '.pdf'; }
   return storeFile(blob, name, pid).then(function(meta){
@@ -616,7 +686,7 @@ function toast(m){
 function rowHtml(it, i){
   var w = why(it), e = it.edited || (it.d && it.d.editedAt ? { by: it.d.editedBy, at: it.d.editedAt } : null);
   return '<div class="r" data-gcde-row="' + i + '"><span class="n">' + esc(it.name || it.t) + (e ? '<small>✏️ Edited by ' + esc(e.by || 'staff') + ' · ' + esc(fmtDay(e.at)) + ' — this version is sent</small>' : '') + '</span>' +
-    (w ? '<span class="no">' + esc(w) + '</span>' : '<button type="button" data-gcde-i="' + i + '">✏️ Edit</button>') + '</div>';
+    (moneyOf(it) ? '<span class="no">' + esc(w) + '</span>' + srcBtn(moneyOf(it), srcOf(it, '').pid) : w ? '<span class="no">' + esc(w) + '</span>' : '<button type="button" data-gcde-i="' + i + '">✏️ Edit</button>') + '</div>';
 }
 /* 📄 Documents → ✉️ E-mail / 💬 Text (FIELDSIMPLE's sheet): the files going, each with ✏️ Edit */
 function decorateShare(o, L, p){
@@ -647,6 +717,9 @@ function closeoutBox(){
 D.addEventListener('click', function(e){
   var t = e.target; if (!t || !t.closest) return;
   if (t.closest('[data-cl-a="send"]')) { later(closeoutBox, 0); later(closeoutBox, 250); return; }
+  /* patch DOCEDIT2: an estimate / invoice / change order / pay app → its own editor */
+  var sb = t.closest('[data-gcde-src]');
+  if (sb) { e.preventDefault(); e.stopPropagation(); openSource(s(sb.getAttribute('data-gcde-src')), s(sb.getAttribute('data-gcde-sid')), s(sb.getAttribute('data-gcde-pid')), sb); return; }
   /* 📄 Documents rows (FIELDSIMPLE): ✏️ Edit */
   var fb = t.closest('[data-gcde-fs]');
   if (fb) {
@@ -677,7 +750,7 @@ D.addEventListener('click', function(e){
 }, false);
 
 wrapLists(); later(wrapLists, 1500);
-W._gcDocEdit = { canEdit: canEdit, why: why, open: open, decorateShare: decorateShare, current: current, currentDocs: currentDocs, swapItem: swapItem, kindOf: function(it){ return kindOf(srcOf(it, '')); },
+W._gcDocEdit = { canEdit: canEdit, why: why, open: open, money: moneyOf, rowBtn: rowBtn, openSource: openSource, decorateShare: decorateShare, current: current, currentDocs: currentDocs, swapItem: swapItem, kindOf: function(it){ return kindOf(srcOf(it, '')); },
   ctx: function(){ return S.last; }, toUser: toUser, state: function(){ return { opens: S.opens, saves: S.saves.slice(-20), errs: S.errs.slice(-10), refused: S.refused.slice(-10), render: S.render, can: canEdit(), role: role() }; } };
 try { console.log('[GC] ✏️ Edit before sending: papers, PDFs, Word files — a new version, the original kept, nothing sent (patch DOCEDIT) — _gcDocEdit.state()'); } catch (e) {}
 })(window);

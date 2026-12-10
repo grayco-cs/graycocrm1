@@ -9,6 +9,9 @@
 //      a new PDF version, the original kept; it was in the portal → the edited version is there now, the old one off.
 //   E. the portal sheet (What the customer sees) and the job's lists show the newest version; a signed paper can't be edited.
 //   F. role gate: a crew sign-in gets no ✏️ and the editor refuses; a PM gets it (phone, full screen).
+//   G. patch DOCEDIT2 (owner 12/9): estimates, invoices, change orders and pay apps are never edited here — not even their PDF in
+//      📄 Documents: "Change this in the … itself" + a button to that editor; the save path refuses; the server never sends or shows
+//      a hand-edited copy (B3–B6, node).
 import path from 'path'; import fs from 'fs'; import os from 'os'; import { execFileSync } from 'child_process'; import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const R = []; const ok = (n, c, i) => { R.push(!!c); console.log((c ? 'PASS ' : 'FAIL ') + n + (i !== undefined && !c ? '  ' + JSON.stringify(i).slice(0, 900) : '')); };
@@ -41,6 +44,30 @@ const JS = require(path.join(ROOT, 'netlify/functions/_lib/jobshare.js'));
   ok('B1 an edited sub invoice renamed "Plumbing.pdf" is still a sub paper — never to a customer (and the edit of the edit too)', !c1.ok && /sub-cost/.test(JSON.stringify(c1.blocked)) && !c2.ok, { c1, c2 });
   ok('B2 an edited ordinary paper (warranty) goes to the customer', c3.ok && c3.docs[0].id === 'E3', c3);
 }
+{ /* patch DOCEDIT2 — the server side */
+  const MP = require(path.join(ROOT, 'netlify/functions/_lib/moneypaper.js'));
+  const core = t => { const a = t.indexOf('/* MONEYPAPER-CORE ▼'), b = t.indexOf('/* MONEYPAPER-CORE ▲ */'); return a >= 0 && b > a ? t.slice(a, b) : null; };
+  const srv = fs.readFileSync(path.join(ROOT, 'netlify/functions/_lib/moneypaper.js'), 'utf8');
+  ok('B3 the money-paper rule is the same text in the page (tools/docedit.js) and the server (_lib/moneypaper.js)', !!core(srv) && core(srv) === core(NEWJS));
+  const yes = [[{ estimateId: 'E9', name: 'Kitchen.pdf' }, 'est'], [{ kind: 'invoice', name: 'x.pdf' }, 'inv'], [{ cat: 'Change Orders', name: 'x.pdf' }, 'co'], [{ source: 'estimate_builder', name: 'x.pdf' }, 'est'],
+    [{ kind: 'pay_app', name: 'x.pdf' }, 'payapp'], [{ name: 'GrayCo_Proposal_Framing.pdf' }, 'est'], [{ name: 'Invoice 1042.pdf' }, 'inv'], [{ name: 'Change Order 2 - Demo Kitchen.pdf' }, 'co'], [{ name: 'CO #3.pdf' }, 'co'],
+    [{ name: 'Pay App 4.pdf' }, 'payapp'], [{ name: 'AIA G702 - March.pdf' }, 'payapp'], [{ name: 'G703 continuation.pdf' }, 'payapp'], [{ name: 'Estimate_Demo.pdf' }, 'est'], [{ k: 'inv', id: 'I1', t: 'Invoice 7' }, 'inv'], [{ k: 'co', id: 'C1' }, 'co'],
+    [{ name: 'Edited.pdf', editOfName: 'Invoice 55.pdf' }, 'inv']];
+  const no = [{ name: 'Warranty — Demo Kitchen.pdf', type: 'application/pdf' }, { name: 'Final inspection report.pdf', cat: 'Closeout' }, { name: 'Mold disclosure.pdf' }, { name: 'Cover letter.pdf' }, { name: 'Lien waiver.pdf' }, { name: 'Scope of work.pdf', cat: 'Documents' }, { name: 'Coordinates.pdf' }, { name: 'Invoicing policy.pdf' }];
+  const bad = yes.filter(([d, k]) => !(MP.moneyPaper(d) && MP.moneyPaper(d).k === k)).map(x => x[0]).concat(no.filter(d => MP.moneyPaper(d)));
+  ok('B4 estimates / invoices / change orders / pay apps are told apart by ids, kind / type / source / category, then the file name; ordinary papers are not', bad.length === 0, bad);
+  const data = { projects: [{ id: 'P1', name: 'Demo Kitchen', client: 'Sample Homeowner', clientEmail: 'homeowner@example.com' }],
+    projectDocs: [{ id: 'ESTPDF', pid: 'P1', name: 'GrayCo Proposal - Demo Kitchen.pdf', estimateId: 'E9', ref: 'sb:crm-files/' + 'f'.repeat(64) + '.pdf', portalShare: true, replacedBy: 'X1', replacedAt: '2026-12-01' },
+      { id: 'X1', pid: 'P1', name: 'Scope.pdf', ref: 'sb:crm-files/' + '1'.repeat(64) + '.pdf', editOf: 'doc:ESTPDF', editOfName: 'GrayCo Proposal - Demo Kitchen.pdf', portalShare: true },
+      { id: 'X3', pid: 'P1', name: 'Scope v3.pdf', ref: 'sb:crm-files/' + '3'.repeat(64) + '.pdf', editOf: 'doc:X1', portalShare: true },
+      { id: 'X2', pid: 'P1', name: 'Invoice 1042.pdf', ref: 'sb:crm-files/' + '2'.repeat(64) + '.pdf', editOf: 'doc:NOPE', portalShare: true }] };
+  const c4 = JS.check(data, 'P1', [{ k: 'doc', id: 'X1' }], 'customer'), c5 = JS.check(data, 'P1', [{ k: 'doc', id: 'X2' }], 'customer'), c6 = JS.check(data, 'P1', [{ k: 'doc', id: 'ESTPDF' }], 'customer'), c7 = JS.check(data, 'P1', [{ k: 'doc', id: 'X3' }], 'customer');
+  ok('B5 a hand-edited copy of an estimate PDF (even renamed "Scope.pdf"), or of an invoice, (and an edit of that edit) is refused by the send; the estimate\'s own PDF still goes', !c4.ok && /change it in the estimate itself/.test(JSON.stringify(c4.blocked)) && !c5.ok && /invoice/.test(JSON.stringify(c5.blocked)) && !c7.ok && c6.ok, { c4, c5, c6, c7 });
+  const PO = require(path.join(ROOT, 'netlify/functions/portal.js'));
+  const shown = data.projectDocs.filter(d => PO._estin.docShown(d, 'P1', {})).map(d => d.id);
+  const dv = await PO._core.docVerOf({ projectDocs: data.projectDocs, gc_sign_requests: [] }, data.projectDocs.filter(d => d.id === 'ESTPDF'));
+  ok('B6 the portal never shows such a copy, and it never takes the estimate\'s PDF off', !shown.includes('X1') && !shown.includes('X2') && shown.includes('ESTPDF') && MP.blockedEdit(data.projectDocs[2], data.projectDocs) && !(dv.of('ESTPDF') && dv.of('ESTPDF').state === 'replaced'), { shown, st: dv.of('ESTPDF') });
+}
 
 /* ═══ the world (made up) ═══ */
 const L = require(path.join(ROOT, 'vendor/pdf-lib-1.17.1.min.js'));
@@ -55,7 +82,9 @@ cset('projects', [{ id: 'P1', name: 'Demo Kitchen', client: 'Sample Homeowner', 
 cset('projectDocs', [
   { id: 'DH', pid: 'P1', name: 'Warranty — Demo Kitchen.html', cat: 'Warranty Docs', type: 'text/html', data: 'data:text/html;base64,' + Buffer.from(PAPER).toString('base64'), size: PAPER.length, uploaded: now.slice(0, 10), uploadedAt: now, by: 'Office', fromTemplate: 'gen:warranty' },
   { id: 'DP', pid: 'P1', name: 'Final inspection report.pdf', cat: 'Closeout', type: 'application/pdf', data: PDF2, uploadedAt: now, by: 'Office', portalShare: true, portalLive: true, portalLiveAt: now },
-  { id: 'DSIG', pid: 'P1', name: 'Contract.pdf', cat: 'Contracts', type: 'application/pdf', data: IMG, uploadedAt: now, signedAt: now, by: 'Office' }]);
+  { id: 'DSIG', pid: 'P1', name: 'Contract.pdf', cat: 'Contracts', type: 'application/pdf', data: IMG, uploadedAt: now, signedAt: now, by: 'Office' },
+  { id: 'DEST', pid: 'P1', name: 'GrayCo_Proposal_Demo_Kitchen.pdf', cat: 'Estimates', type: 'application/pdf', data: IMG, uploadedAt: now, by: 'Office', estimateId: 'E9' },
+  { id: 'DINV', pid: 'P1', name: 'Invoice 1042.pdf', cat: 'Documents', type: 'application/pdf', data: IMG, uploadedAt: now, by: 'Office' }]);
 const MAIL = [];
 const WHO = { ok: true, email: 'wjohnson@grayco-cs.com', name: 'Wesley Johnson' };
 const SE = require(path.join(ROOT, 'netlify/functions/send-email.js'));
@@ -91,6 +120,7 @@ ok('C0 an admin may edit (by role)', await A.ev(() => window._gcDocEdit.canEdit(
 await A.ev(() => { document.body.dispatchEvent(new Event('pointerdown', { bubbles: true })); window._gcFieldSimple.docs('P1'); });
 const rows = await waitIn(A, () => { const o = document.querySelector('.gc-fs-sheet[data-fs-files="docs"]'); return o && o.querySelector('[data-fs-key="doc:DH"]') && o.querySelector('[data-fs-key="doc:DP"]') && [...o.querySelectorAll('[data-fs-key]')].map(r => r.getAttribute('data-fs-key') + '=' + !!r.querySelector('[data-gcde-fs]')); }, null, 20000);
 ok('C1 📄 Documents: ✏️ Edit on the paper and the PDF, none on the signed contract', rows && rows.includes('doc:DH=true') && rows.includes('doc:DP=true') && rows.includes('doc:DSIG=false'), rows);
+ok('C1 …none on the estimate\'s PDF or the invoice PDF either (DOCEDIT2)', rows && rows.includes('doc:DEST=false') && rows.includes('doc:DINV=false'), rows);
 await A.ev(() => document.querySelector('[data-fs-key="doc:DH"] [data-fs-d="mail"]').click());
 const share = await waitIn(A, () => { const o = document.querySelector('[data-fs-share="mail"]'); return o && o.querySelector('[data-gcde-share] [data-gcde-i]') && o.innerText; }, null, 8000);
 ok('C2 ✉️ E-mail: the file going has ✏️ Edit next to it', !!share && /Edit before sending/.test(share), share);
@@ -167,14 +197,48 @@ ok('D5 …what the portal reads (papers shared with the customer) is the edited 
 
 /* ═══ E — the portal sheet, the lists, signed ═══ */
 await A.ev(() => window._gcPortal.docs('P1'));
-const qs = await waitIn(A, () => { const b = document.querySelector('.gcq-share[data-id]'); if (!b) return null; const ids = [...document.querySelectorAll('.gcq-share')].map(c => c.getAttribute('data-id')); return { ids, edits: document.querySelectorAll('[data-gcde-q]').length }; }, null, 15000);
-ok('E1 🏠 What the customer sees: the newest versions only, each with ✏️ Edit (none on the signed contract)', qs && !qs.ids.includes('DP') && !qs.ids.includes('DH') && qs.ids.includes(recP && recP.id) && qs.edits === qs.ids.length - 1, qs);
+const qs = await waitIn(A, () => { const b = document.querySelector('.gcq-share[data-id]'); if (!b) return null; const ids = [...document.querySelectorAll('.gcq-share')].map(c => c.getAttribute('data-id')); return { ids, edits: document.querySelectorAll('[data-gcde-q]').length, src: document.querySelectorAll('[data-gcde-src]').length }; }, null, 15000);
+ok('E1 🏠 What the customer sees: the newest versions only, each with ✏️ Edit (none on the signed contract; the estimate / invoice → their own editor)', qs && !qs.ids.includes('DP') && !qs.ids.includes('DH') && qs.ids.includes(recP && recP.id) && qs.edits === qs.ids.length - 1 - qs.ids.filter(i => /^D(EST|INV)$/.test(i)).length && qs.src >= 2, qs);
 const why = await A.ev(() => window._gcDocEdit.why({ k: 'doc', id: 'DSIG', d: (window._crm.projectDocs || []).find(d => d.id === 'DSIG') }));
 ok('E2 a signed paper can\'t be edited (and says why)', /Signed/.test(why), why);
 const papers = await A.ev(() => window._gcFP2.papers('P1').then(l => l.filter(x => x.k === 'doc').map(x => x.id + '|' + (x.edited ? 'edited' : ''))));
 ok('E3 the job\'s paper list (FIELDPORTAL2, read by 📄 Documents / closeout): the edited versions, marked; the originals not listed', papers.includes((recP && recP.id) + '|edited') && papers.includes((recH && recH.id) + '|edited') && !papers.some(x => /^D[HP]\|/.test(x)), papers);
 ok('E4 nothing was e-mailed except the one Send', MAIL.length === mail0 + 1);
 ok('E5 no page errors', A.errs.length === 0, A.errs);
+
+/* ═══ G — estimates / invoices / change orders / pay apps (DOCEDIT2) ═══ */
+await A.ev(() => { document.querySelectorAll('.gc-fs-sheet').forEach(o => o.remove()); const sh = document.querySelector('[id^="gcq-docs"]'); if (sh) sh.remove();
+  window.__gEst = []; window._gcOpenEstimateInBuilder = function(id){ window.__gEst.push(id); }; window.__gView = []; const sv = window._setView; window._setView = function(v){ window.__gView.push(v); }; window.__gSv = sv; });
+await A.ev(() => window._gcFieldSimple.docs('P1'));
+const gr = await waitIn(A, () => { const r = document.querySelector('.gc-fs-sheet [data-fs-key="doc:DEST"]'), i = document.querySelector('.gc-fs-sheet [data-fs-key="doc:DINV"]'); return r && i && { est: r.innerText, inv: i.innerText, estBtn: !!r.querySelector('[data-gcde-src="est"][data-gcde-sid="E9"]'), invBtn: !!i.querySelector('[data-gcde-src="inv"]'), edit: !!(r.querySelector('[data-gcde-fs]') || i.querySelector('[data-gcde-fs]')) }; }, null, 15000);
+ok('G1 📄 Documents: the estimate\'s PDF and the invoice PDF say "Change this in the … itself" with a button to that editor — no ✏️ Edit', gr && gr.estBtn && gr.invBtn && !gr.edit && /Change this in the estimate itself/.test(gr.est) && /Change this in the invoice itself/.test(gr.inv), gr);
+await shot(A, 'docedit_moneyblock');
+const gref = await A.ev(async () => { const d = window._crm.projectDocs.find(x => x.id === 'DEST'); const r = await window._gcDocEdit.open({ k: 'doc', id: 'DEST', d }, { pid: 'P1' }); return { r, open: !!document.getElementById('gc-de'), why: window._gcDocEdit.state().refused.slice(-1)[0] }; });
+ok('G2 the editor refuses the estimate\'s PDF (opened any way) and says where to change it', gref.r === null && !gref.open && /estimate itself/.test(gref.why && gref.why.why), gref);
+await A.ev(() => document.querySelector('.gc-fs-sheet [data-fs-key="doc:DEST"] [data-gcde-src]').click());
+const gopen = await waitIn(A, () => window.__gEst.length && { est: window.__gEst.slice(), sheet: !!document.querySelector('.gc-fs-sheet'), src: window._gcDocEdit.state().sources || null }, null, 5000);
+ok('G3 the button opens that estimate in the estimate builder (the sheet steps aside)', gopen && gopen.est[0] === 'E9' && !gopen.sheet, gopen);
+await A.ev(() => window._gcFieldSimple.docs('P1'));
+await waitIn(A, () => document.querySelector('.gc-fs-sheet [data-fs-key="doc:DINV"] [data-gcde-src]'), null, 15000);
+await A.ev(() => document.querySelector('.gc-fs-sheet [data-fs-key="doc:DINV"] [data-gcde-src]').click());
+const gv = await waitIn(A, () => window.__gView.length && window.__gView.slice(), null, 5000);
+ok('G3 …the invoice\'s button opens 🧾 Invoices', gv && gv[0] === 'invoices', gv);
+await A.ev(() => window._gcFieldSimple.docs('P1'));
+await waitIn(A, () => document.querySelector('.gc-fs-sheet [data-fs-key="doc:DINV"] [data-fs-d="mail"]'), null, 15000);
+await A.ev(() => document.querySelector('.gc-fs-sheet [data-fs-key="doc:DINV"] [data-fs-d="mail"]').click());
+const gs = await waitIn(A, () => { const o = document.querySelector('[data-fs-share="mail"] [data-gcde-share]'); return o && { t: o.innerText, edit: !!o.querySelector('[data-gcde-i]'), src: !!o.querySelector('[data-gcde-src="inv"]') }; }, null, 8000);
+ok('G4 ✉️ E-mail with the invoice PDF: no ✏️ Edit, "Change this in the invoice itself" + its button (it can still be sent as it is)', gs && !gs.edit && gs.src && /invoice itself/.test(gs.t), gs);
+await A.ev(() => document.querySelectorAll('.gc-fs-sheet').forEach(o => o.remove()));
+/* the save path: an editor already open on a paper that turns out to be an invoice can't save a version */
+const n0 = docs().length;
+await A.ev(d => { window._gcDocEdit.open({ k: 'doc', id: d.id, d }, { pid: 'P1' }); }, docs().find(x => x.editOf === 'doc:DP'));
+await waitIn(A, () => window._gcDocEdit.ctx() && window._gcDocEdit.ctx().save && document.querySelectorAll('#gc-de .gcde-pg canvas').length >= 1, null, 30000);
+await A.ev(() => { const c = window._gcDocEdit.ctx(); c.src.name = 'Invoice 77.pdf'; c.src.item = { k: 'doc', id: c.src.id, d: Object.assign({}, c.src.rec, { name: 'Invoice 77.pdf' }) }; c.dirty = true; document.querySelector('#gc-de [data-de="save"]').click(); });
+const gsave = await waitIn(A, () => { const t = (document.querySelector('#gc-de .gcde-st') || {}).textContent || ''; return /Not saved/.test(t) && t; }, null, 15000);
+await sleep(800);
+ok('G5 the save path refuses a version of an invoice ("Not saved — Change this in the invoice itself"); nothing new on the job', /Not saved — Change this in the invoice itself/.test(gsave || '') && docs().length === n0, { gsave, n0, n: docs().length });
+await A.ev(() => { const o = document.getElementById('gc-de'); if (o) o.remove(); window._setView = window.__gSv; });
+ok('G6 no page errors', A.errs.length === 0, A.errs);
 await A.close();
 
 /* ═══ F — role gate ═══ */

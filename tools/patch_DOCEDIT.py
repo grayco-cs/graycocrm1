@@ -16,6 +16,9 @@ What changes in index.html
     file has ✏️ Edit.
   · 🏠 Customer portal → "What the customer sees" (patch Q): the list leaves out an original that has an edited version, each file
     has ✏️ Edit.
+  · patch DOCEDIT2: estimates, invoices, change orders and pay apps are never edited here (not even their PDF on the job) — their row
+    says "Change this in the … itself" with a button to that editor; the server refuses / hides a hand-edited copy
+    (netlify/functions/_lib/moneypaper.js).
 Idempotent: a re-run prints "already patched". Anchors are asserted to occur exactly once.
 """
 import os, sys
@@ -32,7 +35,7 @@ FS = [
   "  o.setAttribute('data-fs-share', via);\n  try { if (W._gcDocEdit) W._gcDocEdit.decorateShare(o, L, p); } catch (e) { warn(e); }   /* DOCEDIT: ✏️ Edit before sending */\n"),
  ('documents row: ✏️ Edit',
   "'<button type=\"button\" data-fs-d=\"mail\"' + (sd ? '' : ' disabled') + '>✉️ E-mail</button><button type=\"button\" data-fs-d=\"text\"' + (sd ? '' : ' disabled') + '>💬 Text</button></div></div>';",
-  "'<button type=\"button\" data-fs-d=\"mail\"' + (sd ? '' : ' disabled') + '>✉️ E-mail</button><button type=\"button\" data-fs-d=\"text\"' + (sd ? '' : ' disabled') + '>💬 Text</button>' + (W._gcDocEdit && !W._gcDocEdit.why(it) ? '<button type=\"button\" data-gcde-fs style=\"grid-column:1/-1\">✏️ Edit before sending</button>' : '') + '</div></div>';   /* DOCEDIT */"),
+  "'<button type=\"button\" data-fs-d=\"mail\"' + (sd ? '' : ' disabled') + '>✉️ E-mail</button><button type=\"button\" data-fs-d=\"text\"' + (sd ? '' : ' disabled') + '>💬 Text</button>' + (W._gcDocEdit ? W._gcDocEdit.rowBtn(it, 'data-gcde-fs', 'grid-column:1/-1') : '') + '</div></div>';   /* DOCEDIT: ✏️ Edit (an estimate / invoice / change order / pay app: its own editor) */"),
 ]
 PAGE = [
  ('compose: the job files are the current versions (with their id)',
@@ -41,7 +44,7 @@ PAGE = [
   "    .map(function(d){ var ext = (s(d.ref).match(/\\.([a-z]+)$/i) || [])[1] || 'pdf'; var nm = s(d.name || d.title || 'file').replace(/[\\\\/\\r\\n]/g, ' '); if(!new RegExp('\\\\.' + ext + '$', 'i').test(nm)) nm += '.' + ext; return { ref: d.ref, filename: nm.slice(0, 140), id: d.id, edited: !!d.editedAt }; }).slice(0, 40);"),
  ('compose: ✏️ Edit next to each file',
   "<input type=\"checkbox\" class=\"_cmFile\" data-i=\"' + i + '\"> 📎 ' + esc(f.filename) + '</label>'",
-  "<input type=\"checkbox\" class=\"_cmFile\" data-i=\"' + i + '\"> 📎 ' + esc(f.filename) + (f.edited ? ' <small style=\"color:#0f766e\">✏️ edited</small>' : '') + (window._gcDocEdit && f.id && window._gcDocEdit.canEdit() ? ' <button type=\"button\" class=\"gcde-eb\" data-gcde-cm=\"' + i + '\" style=\"margin-left:auto\">✏️ Edit</button>' : '') + '</label>'"),
+  "<input type=\"checkbox\" class=\"_cmFile\" data-i=\"' + i + '\"> 📎 ' + esc(f.filename) + (f.edited ? ' <small style=\"color:#0f766e\">✏️ edited</small>' : '') + (window._gcDocEdit && f.id ? ' ' + window._gcDocEdit.rowBtn({ k: 'doc', id: f.id }, 'class=\"gcde-eb\" data-gcde-cm=\"' + i + '\"', 'margin-left:auto') : '') + '</label>'"),
  ('compose: the sheet lets the editor swap a file',
   "  document.body.appendChild(ov);\n  var q = function(sel){ return ov.querySelector(sel); };\n  var close = function(){ ov.remove(); };\n",
   "  document.body.appendChild(ov);\n  var q = function(sel){ return ov.querySelector(sel); };\n  var close = function(){ ov.remove(); };\n"
@@ -51,7 +54,7 @@ PAGE = [
   "  var docs = await jobDocs(pid);\n  try { if (window._gcDocEdit) docs = window._gcDocEdit.currentDocs(docs); } catch (e) {}   /* DOCEDIT: the newest version of an edited paper */\n  var links = (Array.isArray(p.portalLinks)"),
  ('portal sheet: ✏️ Edit on each file',
   "'<input type=\"checkbox\" class=\"gcq-share\" data-id=\"' + esc(d.id) + '\"'",
-  "(window._gcDocEdit && window._gcDocEdit.canEdit() && !window._gcDocEdit.why({ k: 'doc', id: d.id, d: d }) ? '<button type=\"button\" class=\"gcde-eb\" data-gcde-q=\"' + esc(d.id) + '\">✏️ Edit</button>' : '') + '<input type=\"checkbox\" class=\"gcq-share\" data-id=\"' + esc(d.id) + '\"'"),
+  "(window._gcDocEdit ? window._gcDocEdit.rowBtn({ k: 'doc', id: d.id, d: d }, 'class=\"gcde-eb\" data-gcde-q=\"' + esc(d.id) + '\"') : '') + '<input type=\"checkbox\" class=\"gcq-share\" data-id=\"' + esc(d.id) + '\"'"),
 ]
 
 def apply(t, edits, where, must=True):

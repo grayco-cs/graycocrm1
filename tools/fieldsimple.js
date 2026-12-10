@@ -532,7 +532,7 @@ function docsHtml(L){
         '<button type="button" class="t" data-fs-d="view">' + esc(it.t) + '<small>' + esc([it.sub, it.at ? s(it.at).slice(0, 10) : ''].filter(Boolean).join(' · ')) + (it.shown ? ' · <span class="vis">👁 Customer sees it</span>' : '') + '</small></button></div>' +
         '<div class="b">' + (it.url && !dl ? '<a href="' + esc(it.url) + '" target="_blank" rel="noopener">🔗 Open</a>' : '<button type="button" data-fs-d="dl"' + (dl ? '' : ' disabled') + '>⬇️ Download</button>') +
         '<button type="button" data-fs-d="print"' + (pr || it.k === 'paper' ? '' : ' disabled') + '>🖨 Print</button>' +
-        '<button type="button" data-fs-d="mail"' + (sd ? '' : ' disabled') + '>✉️ E-mail</button><button type="button" data-fs-d="text"' + (sd ? '' : ' disabled') + '>💬 Text</button>' + (W._gcDocEdit && !W._gcDocEdit.why(it) ? '<button type="button" data-gcde-fs style="grid-column:1/-1">✏️ Edit before sending</button>' : '') + '</div></div>';   /* DOCEDIT */
+        '<button type="button" data-fs-d="mail"' + (sd ? '' : ' disabled') + '>✉️ E-mail</button><button type="button" data-fs-d="text"' + (sd ? '' : ' disabled') + '>💬 Text</button>' + (W._gcDocEdit ? W._gcDocEdit.rowBtn(it, 'data-gcde-fs', 'grid-column:1/-1') : '') + '</div></div>';   /* DOCEDIT: ✏️ Edit (an estimate / invoice / change order / pay app: its own editor) */
     }).join('');
   });
   if (!L.length) h += '<div class="m">No papers on this job yet — ＋ Add documents puts the first one here.</div>';

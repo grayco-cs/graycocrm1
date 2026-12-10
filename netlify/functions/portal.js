@@ -732,8 +732,10 @@ function sizeOnlyReview(d){
   return true;
 }
 function reviewHides(d){ return !!d && d.needsReview === true && !sizeOnlyReview(d); }
+function MPP(){ return require('./_lib/moneypaper.js'); }   /* patch DOCEDIT2: an edited copy of an estimate / invoice / change order / pay app PDF is never shown */
 function docShown(d, pid, shownEst){
   if (!d || pidOf(d) !== pid) return false;
+  if (MPP().blockedEdit(d)) return false;   /* patch DOCEDIT2 */
   if (reviewHides(d) || d.deleted === true) return false;   /* patch PORTALFIX: was any needsReview */
   if (secHides(d)) return false;   /* patch PORTALFIX3: never an index / README, never a paper left in 📂 Unsorted */
   if (estinDocHidden(d)) return false;   /* patch ESTIN */
@@ -985,6 +987,9 @@ async function signReqsList(data){
   return arr(l);
 }
 async function docVerOf(data, docs){
+  /* patch DOCEDIT2: an estimate / invoice / change order / pay app is never taken off by a hand-edited copy of its PDF */
+  try { const bad = {}; const all = arr(data && data.projectDocs); all.forEach(function(d){ if (MPP().blockedEdit(d, all)) bad[s(d.id)] = 1; });
+    if (Object.keys(bad).length) docs = arr(docs).filter(function(d){ return !bad[s(d && d.id)]; }).map(function(d){ return d && bad[s(d.replacedBy)] ? Object.assign({}, d, { replacedBy: '', replacedAt: '' }) : d; }); } catch (e) {}
   try { return DV().resolve(docs, { reqs: await signReqsList(data) }); } catch (e) { return { byId: {}, chains: {}, of: function(){ return null; } }; }
 }
 async function verDocs(data, p){
@@ -1450,6 +1455,7 @@ function insGroupOf(d){
 /* insurance job: the claim papers show by themselves (each can be turned off); internal ones never */
 function insDocShown(d, pid, shownEst){
   if (!d || pidOf(d) !== pid || reviewHides(d) || d.deleted === true) return false;   /* patch PORTALFIX */
+  if (MPP().blockedEdit(d)) return false;   /* patch DOCEDIT2 */
   if (secHides(d)) return false;   /* patch PORTALFIX3 */
   if (insInternal(d)) return false;
   if (estinDocHidden(d)) return false;   /* patch ESTIN */
