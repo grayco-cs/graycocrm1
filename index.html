@@ -187874,7 +187874,8 @@ W._gcLeadPriority = {
 };
 function typeOf(l){ var t = low(l.leadKind || l.type); if (/gov/.test(t)) return 'government'; if (/commerc/.test(t)) return 'commercial'; if (/insur|storm|claim/.test(t)) return 'insurance'; if (/mitig|water|fire/.test(t)) return 'mitigation'; return t ? 'residential' : 'residential'; }
 var TYPE_IC = { residential: '🏠', commercial: '🏢', government: '🏛', insurance: '🛡', mitigation: '💧' };
-function srcOf(l){ return s(l.source || l.leadSource) || 'Other'; }
+function srcOf(l){ if (window._gcLH && window._gcLH.hide()) return 'GrayCo lead';   /* patch LEADHIDE: the source is for the Owners / Admins */
+  return s(l.source || l.leadSource) || 'Other'; }
 function srcIc(l){ var x = low(srcOf(l)); if (/website|leads@|web/.test(x)) return '🌐'; if (/referr/.test(x)) return '🎁'; if (/partner|api|realtor|agent/.test(x)) return '🔌'; if (/missed|call|phone/.test(x)) return '📞'; if (/roofscout/.test(x)) return '🛰'; if (/google|lsa|facebook|ad/.test(x)) return '📣'; if (/bid|county|city|state|mscs|mscaa|board|buildingconnected|planhub|sam/.test(x)) return '🏗'; return '•'; }
 /* patch LEADSRC (owner 11/12: "do all my website and text leads have a spot in leads, are they just mixed in? I'd like to sort by how we got
    the lead, where it's from"): HOW a lead came in, read from the lead (nothing saved in bulk): a person's pick (sourceChannel, office /
@@ -187909,7 +187910,8 @@ function chanOf0(l){
   if (s(l.addedBy || l.createdBy || l.enteredBy)) return 'manual';
   return 'unknown';
 }
-function chanBadge(l, big){ var c = CHAN_BY[chanOf(l)] || CHAN_BY.unknown, raw = s(l.source || l.leadSource); return '<span class="gcl-src" data-gcl-src="' + c[0] + '" title="' + esc('Came in: ' + c[2] + (raw && low(raw) !== low(c[2]) ? ' — ' + raw : '') + (l.sourceChannel ? ' (set by ' + s(l.sourceSetBy || 'the office') + ')' : '')) + '" style="display:inline-flex;align-items:center;gap:3px;padding:0 6px;border-radius:999px;background:#f1f5f9;border:1px solid #e2e8f0;color:#334155;font:600 ' + (big ? '12px' : '11px') + '/1.7 Arial;white-space:nowrap">' + c[1] + ' ' + esc(c[2]) + '</span>'; }
+function chanBadge(l, big){ if (window._gcLH && window._gcLH.hide()) return window._gcLH.badge(big);   /* patch LEADHIDE */
+  var c = CHAN_BY[chanOf(l)] || CHAN_BY.unknown, raw = s(l.source || l.leadSource); return '<span class="gcl-src" data-gcl-src="' + c[0] + '" title="' + esc('Came in: ' + c[2] + (raw && low(raw) !== low(c[2]) ? ' — ' + raw : '') + (l.sourceChannel ? ' (set by ' + s(l.sourceSetBy || 'the office') + ')' : '')) + '" style="display:inline-flex;align-items:center;gap:3px;padding:0 6px;border-radius:999px;background:#f1f5f9;border:1px solid #e2e8f0;color:#334155;font:600 ' + (big ? '12px' : '11px') + '/1.7 Arial;white-space:nowrap">' + c[1] + ' ' + esc(c[2]) + '</span>'; }
 function chKey(){ return 'gc_leads_ch:' + (myEmail() || 'me'); }
 function chPick(){ if (UI.ch === undefined) { try { UI.ch = localStorage.getItem(chKey()) || ''; } catch (e) { UI.ch = ''; } if (!CHAN_BY[UI.ch]) UI.ch = ''; } return UI.ch; }
 function chSave(){ try { localStorage.setItem(chKey(), UI.ch || ''); } catch (e) {} }
@@ -188217,7 +188219,7 @@ function kpis0(){
     { k: 'win', n: (won + lost) ? Math.round(100 * won / (won + lost)) + '%' : '—', l: 'Win rate · 90 days (' + won + '/' + (won + lost) + ')' },
     { k: 'pipe', n: money(pipe), l: 'Open pipeline (' + open.length + ' leads)' },
     { k: 'src', n: Object.keys(by).length, l: 'Sources · 30 d: ' + top, t: 'Where leads came from in the last 30 days' }
-  ];
+  ].filter(function(k){ return k.k !== 'src' || !(window._gcLH && window._gcLH.hide()); });   /* patch LEADHIDE */
 }
 function kpis(){   /* patch HOT2: + "Needs priority" for admins */
   var k = kpis0(); if (!isAdmin()) return k;
@@ -189783,7 +189785,7 @@ function drawerHtml0(l){
     + '<div class="kv"><span>Address:</span> ' + esc([l.address, l.city, l.state, l.zip].filter(Boolean).join(', ') || '—') + '</div>'
     + (function(){ try { var C = W._gcCo; if (!C || !C.leadCos || C.ofLead(l) === 'environmental') return ''; var on = C.leadCos(l).indexOf('environmental') > -1;   /* patch LEADBOTH: "Also show on Environmental" (admins; stored on this lead) */
         return '<div class="kv"><span data-gc-lb-row="1">☢️ Environmental:</span> ' + (adm ? '<label style="cursor:pointer"><input type="checkbox" data-d="alsoenv"' + (on ? ' checked' : '') + '> Also show on Environmental</label>' : (on ? 'also on the Environmental Leads page' : '—')) + (on ? ' ' + C.bothChip(l) : '') + '</div>'; } catch (e) { return ''; } })()
-    + (function(){ var ed = false; try { ed = isAdmin() || officeAsg() || myScope().why === 'office'; } catch (e) {} var raw = s(l.source || l.leadSource);   /* patch LEADSRC: how it came in (office / admin can change it) */
+    + (function(){ var ed = false; try { ed = isAdmin() || officeAsg() || myScope().why === 'office'; } catch (e) {} var raw = s(l.source || l.leadSource); if (window._gcLH && window._gcLH.hide()) { ed = false; raw = ''; }   /* patch LEADHIDE */   /* patch LEADSRC: how it came in (office / admin can change it) */
         return '<div class="kv"><span>📡 Came in:</span> ' + chanBadge(l, true) + (raw ? ' <span class="note">' + esc(raw) + '</span>' : '') + (ed ? ' <select data-d="srcch" aria-label="How the lead came in"><option value="">✎ change…</option>' + CHANS.filter(function(c){ return c[0] !== 'unknown'; }).map(function(c){ return '<option value="' + c[0] + '">' + c[1] + ' ' + esc(c[2]) + '</option>'; }).join('') + '</select>' : '') + '</div>'; })()
     + '<div class="row"><select data-d="stage" aria-label="Stage">' + STAGES.map(function(st){ return '<option' + (st === stageOf(l) ? ' selected' : '') + '>' + st + '</option>'; }).join('') + '</select>'
     + (!contacted(l) && !closed(l) ? '<button type="button" class="b" data-d="contacted">✅ Contacted</button>' : '')
@@ -191957,6 +191959,8 @@ function sendOne(key, gcId, o){
   var c = ctxOf(key); if (!c) return Promise.reject(new Error('That lead / estimate was not found.'));
   var list = listFor(key), b = list.filter(function(x){ return x.id === gcId; })[0];
   if (!b) return Promise.reject(new Error('That GC is not on the list.'));
+  if (W._gcLH && W._gcLH.hide()) { if (!o.__lh) return W._gcLH.prefetch(c.lead ? s(c.lead.id) : '', [b]).then(function(){ return sendOne(key, gcId, Object.assign({}, o, { __lh: 1 })); });   /* patch LEADHIDE: To = the server's "Send bid to" */
+    b = W._gcLH.lock(c.lead ? s(c.lead.id) : '', [b])[0]; if (!EMAIL_RE.test(s(b.email))) return W._gcLH.need(c.lead ? s(c.lead.id) : '', b, projectName(c)).then(function(m){ throw new Error(s(b.company) + ': ' + m); }); }
   if (!EMAIL_RE.test(s(b.email))) return Promise.reject(new Error(s(b.company) + ': add the contact\'s e-mail first.'));
   var est = (o.estId && estById(o.estId)) || c.ests[0]; if (!est) return Promise.reject(new Error('Link or save an estimate first — the proposal comes from it.'));
   var d = o.draft || draftFor(c, b, o);
@@ -192094,7 +192098,7 @@ function gcRow(b, i, priceOk, leadId, leadNo){
   return '<div class="gc' + (chg ? ' chg' : '') + '" data-gc="' + esc(b.id) + '"><div class="row"><b>' + (i + 1) + '.</b> ' + stChip(b.status) + (chg ? '<span class="gcbs-chg">Bid change</span>' : '') + (b.sentAt ? '<span class="note">sent ' + esc(s(b.sentAt).slice(0, 16).replace('T', ' ')) + (b.sentBy ? ' by ' + esc(b.sentBy) : '') + '</span>' : '') + '<span style="flex:1"></span><button type="button" class="b red" data-del="' + esc(b.id) + '" aria-label="Remove this GC">✕</button></div>'
     + '<div class="grid">'
     + '<label>Company<input data-f="company" value="' + esc(b.company) + '"></label><label>Contact<input data-f="contact" value="' + esc(b.contact) + '"></label>'
-    + '<label>E-mail<input data-f="email" type="email" value="' + esc(b.email) + '"></label><label>Phone<input data-f="phone" value="' + esc(b.phone) + '"></label>'
+    + (W._gcLH && W._gcLH.hide() && leadId ? W._gcLH.toField(leadId, b) : '<label>E-mail<input data-f="email" type="email" value="' + esc(b.email) + '"></label>')   /* patch LEADHIDE */ + '<label>Phone<input data-f="phone" value="' + esc(b.phone) + '"></label>'
     + '<label>GC\'s bid / project #<input data-f="bidNo" value="' + esc(b.bidNo) + '" placeholder="' + esc(leadNo || '') + '"></label>'
     + '<label>Bid due (this GC)<input data-f="due" type="datetime-local" value="' + esc(dtLocal(b.due)) + '"></label>'
     + '<label>Submit by<select data-f="method">' + METHODS.map(function(m){ return '<option value="' + m[0] + '"' + (s(b.method) === m[0] ? ' selected' : '') + '>' + m[1] + '</option>'; }).join('') + '</select></label>'
@@ -192114,7 +192118,7 @@ function readRows(o, list){
 function openList(key){
   var c = ctxOf(key); if (!c) { toast('That lead / estimate was not found.', true); return; }
   key = c.key;
-  refresh(false).then(function(){
+  refresh(false).then(function(){ return W._gcLH && W._gcLH.hide() && c.lead ? W._gcLH.prefetch(s(c.lead.id), listFor(key)) : null; }).then(function(){   /* patch LEADHIDE */
     var list = listFor(key), priceOk = canPrice(), leadId = c.lead ? s(c.lead.id) : '';
     function draw(){
       var o = pop('🏢 Bidding to — ' + projectName(c), '<div class="note">Every GC this bid goes to. Each one gets its <b>own</b> e-mail and its <b>own</b> proposal — never another GC\'s name, never "multiple contractors".</div>'
@@ -192134,10 +192138,11 @@ function openList(key){
     draw();
   });
 }
-function openSend(key, pre){
+function openSend(key, pre){   /* patch LEADHIDE: a non-admin's GC list carries the server's "Send bid to" first */
+  var c0 = ctxOf(key); if (c0 && W._gcLH && W._gcLH.hide() && !(pre && pre.__lh)) { W._gcLH.prefetch(c0.lead ? s(c0.lead.id) : '', listFor(c0.key)).then(function(){ openSend(key, Object.assign({}, pre || {}, { __lh: 1 })); }); return; }
   pre = pre || {};
   var c = ctxOf(key); if (!c) return; key = c.key;
-  var list = listFor(key);
+  var list = W._gcLH ? W._gcLH.lock(c.lead ? s(c.lead.id) : '', listFor(key)) : listFor(key);   /* patch LEADHIDE */
   if (!list.length) { toast('Add the GCs on "Bidding to" first.', true); openList(key); return; }
   var ests = c.ests, needAppr = settings().approval && !isAdmin();
   var pick = pre.ids || list.filter(function(b){ return EMAIL_RE.test(s(b.email)) && b.status === 'not sent'; }).map(function(b){ return b.id; });
@@ -192153,11 +192158,11 @@ function openSend(key, pre){
       + list.map(function(b){
         var d = drafts[b.id], bad = problems(d.subject + '\n' + d.body, list, b), ok = EMAIL_RE.test(s(b.email));
         return '<div class="gc" data-gc="' + esc(b.id) + '"><div class="row"><label style="flex-direction:row;align-items:center;gap:6px;font-size:14px;color:#1b1640"><input type="checkbox" data-pick' + (pick.indexOf(b.id) >= 0 ? ' checked' : '') + (ok ? '' : ' disabled') + '> <b>' + esc(s(b.company) || 'GC') + '</b></label> ' + stChip(b.status)
-          + '<span class="note">' + (ok ? esc(s(b.contact) ? b.contact + ' · ' : '') + esc(b.email) : '<span class="err">no e-mail — add it on Bidding to</span>') + ' · due ' + esc(fmtDue(b.due)) + (num(b.price) ? ' · price ' + money(num(b.price)) : '') + '</span></div>'
+          + '<span class="note">' + (ok ? esc(s(b.contact) ? b.contact + ' · ' : '') + (b.lhLocked ? 'Send bid to: ' : '') + esc(b.email) + (b.lhLocked ? ' 🔒' : '') : (b.lhLocked ? '<span class="err">no bid e-mail on file</span> <button type="button" class="b" data-lhneed="' + esc(b.id) + '" data-lhlead="' + esc(c.lead ? s(c.lead.id) : '') + '" data-lhgc="' + esc(b.company) + '">Ask an admin</button>' : '<span class="err">no e-mail — add it on Bidding to</span>')) + ' · due ' + esc(fmtDue(b.due)) + (num(b.price) ? ' · price ' + money(num(b.price)) : '') + '</span></div>'
           + '<label>Subject<input data-d="subject" value="' + esc(d.subject) + '"></label><label>Message<textarea data-d="body">' + esc(d.body) + '</textarea></label>'
           + (bad.length ? '<div class="err">⚠️ ' + esc(bad.join('; ')) + '</div>' : '')
           + '<div class="row"><span class="note">📎 ' + esc(pdfName(c, b)) + '</span><span style="flex:1"></span><button type="button" class="b" data-pdf="' + esc(b.id) + '">👁 PDF</button>'
-          + (ok ? '<button type="button" class="b" data-gm="' + esc(b.id) + '">Open in Gmail instead</button>' + (needAppr ? '' : '<button type="button" class="b pri" data-one="' + esc(b.id) + '">📤 Send to ' + esc(s(b.company) || 'this GC') + '</button>') : '') + '</div>'
+          + (ok ? (b.lhLocked ? '' : '<button type="button" class="b" data-gm="' + esc(b.id) + '">Open in Gmail instead</button>') + (needAppr ? '' : '<button type="button" class="b pri" data-one="' + esc(b.id) + '">📤 Send to ' + esc(s(b.company) || 'this GC') + '</button>') : '') + '</div>'
           + '<div class="note" data-res="' + esc(b.id) + '"></div></div>';
       }).join('')
       + '<div class="row"><span style="flex:1"></span>' + (needAppr ? '<span class="note">Bid e-mails need an admin\'s approval (Admin → 📤 Bid e-mails).</span><button type="button" class="b gold" data-ask>Ask an admin to approve</button>' : '<button type="button" class="b gold" data-all>📤 Send all (one e-mail per GC)</button>') + '</div>');
@@ -252099,6 +252104,7 @@ function canSee(){
   if (admin()) return true;
   try { if (W._gcIsOfficeFull && W._gcIsOfficeFull()) return true; } catch (e) {}
   var u = meU(), txt = [role(), u.role, u.profile, u.title, u.position].map(s).join(' ');
+  if (W._gcLH) return W._gcLH.sees();   /* patch LEADHIDE: where leads come from — the Owners / Admins only */
   return /\boffice\b|estimat|marketing/i.test(txt);
 }
 function shOn(){ var sh = S.settings && S.settings.shovels; return !!(sh && sh.on === true); }
@@ -252794,6 +252800,7 @@ function canSee(){
   if (admin()) return true;
   try { if (W._gcIsOfficeFull && W._gcIsOfficeFull()) return true; } catch (e) {}
   var u = meU(), txt = [role(), u.role, u.profile, u.title, u.position].map(s).join(' ');
+  if (W._gcLH) return W._gcLH.sees();   /* patch LEADHIDE: where leads come from — the Owners / Admins only */
   return /\boffice\b|estimat/i.test(txt);
 }
 function hash(t){ var h = 5381; t = s(t); for (var i = 0; i < t.length; i++) h = ((h << 5) + h + t.charCodeAt(i)) >>> 0; return h.toString(36); }
@@ -280373,6 +280380,8 @@ function load(id, force){
 }
 function shortName(n){ return s(n).replace(/\s*\(.*\)\s*$/, '') || 'plan room'; }
 function statusOf(j){
+  if (j && j.srcHidden) { var s0 = s(j.status && j.status.state); if (s0 === 'running') return { c: 'warn', t: '⏳ Getting the plans…' };   /* patch LEADHIDE */
+    return s0 === 'ok' || s0 === 'partial' || arr(j.files).some(function(f){ return f && f.ref; }) ? { c: 'ok', t: 'Plans stored in the CRM' } : { c: 'warn', t: 'Ask an admin for the plans' }; }
   var st = (j && j.status) || null, site = j && j.site;
   if (st && st.state === 'running') return { c: 'warn', t: '⏳ Checking the plan room…' };
   /* patch PLANFIX2 */ /* link only (PlanHub, BuildingConnected), no login, a plan room that wants a person, not run yet */
@@ -280395,6 +280404,7 @@ var KIND = [['plans', '📐 Plans'], ['specs', '📘 Specifications'], ['addenda
 function ppIsPdf(ref, name){ return /\.pdf$/i.test(s(ref)) || /\.pdf$/i.test(s(name)); }
 function ppInline(j){ return !!(j && j.pdfOpen === 'inline'); }
 function fileLi(f, j){
+  if (f.askAdmin) return '<li>' + esc(f.label || f.name) + ' <span class="mut">— ' + esc(f.why || 'Ask an admin for the plans') + '</span></li>';   /* patch LEADHIDE */
   var meta = [f.site, when(f.at), mb(f.size), f.via === 'e-mail' ? 'from e-mail' : ''].filter(Boolean).join(' · ');
   var pre = (+f.addendum ? '<span class="add">Addendum ' + (+f.addendum) + '</span>' : '') + (f.vis === 'staff' ? '<span class="lock">staff only</span>' : '');
   if (f.linkOnly) return '<li>' + pre + '<a data-ppopen-url="' + esc(f.page) + '">' + esc(f.label || f.name) + '</a> <span class="mut">— ' + esc(f.why || 'open in plan room') + (meta ? ' · ' + esc(meta) : '') + '</span></li>';
@@ -280410,13 +280420,13 @@ function cardHtml(id, j){
     + (j && j.canReread && j.mails ? '<button type="button" data-pp="reread"' + (BUSY['rr:' + id] ? ' disabled' : '') + '>' + (BUSY['rr:' + id] ? '⏳ Reading…' : '🔄 Re-read the bid e-mail') + '</button>' : '') + '</div>';   /* patch PLANFIX2 */
   if (st.why) h += '<div class="mut" data-ppwhy>' + esc(st.why) + '</div>';   /* patch PLANFIX2: why the CRM cannot get them itself */
   if (j && j.error) h += '<div class="mut">' + esc(j.error) + '</div>';
-  if (!files.length) h += '<div class="mut" data-ppnone>No plan files yet.' + (j && j.site && j.site.kind === 'linkonly' ? '' : j && j.site && j.site.set ? '' : ' Plans arrive by themselves once the plan room’s login is saved in 📐 Plan rooms, or when a plan-room e-mail is forwarded to bids@grayco-cs.com.') + '</div>';
+  if (!files.length) h += '<div class="mut" data-ppnone>No plan files yet.' + (j && j.site && j.site.kind === 'linkonly' ? '' : j && j.site && j.site.set ? '' : (j && j.srcHidden ? ' Ask an admin for the plans.' : ' Plans arrive by themselves once the plan room’s login is saved in 📐 Plan rooms, or when a plan-room e-mail is forwarded to bids@grayco-cs.com.')) + '</div>';
   KIND.forEach(function(k){ var g = files.filter(function(f){ return (f.category === 'bidform' ? 'bidform' : f.kind) === k[0]; });
     if (k[0] === 'addenda') g.sort(function(a, b){ return (+a.addendum || 0) - (+b.addendum || 0); });
     else g.sort(function(a, b){ return s(a.sheet || a.name).localeCompare(s(b.sheet || b.name), undefined, { numeric: true }); });
     if (g.length) h += '<div class="grp" data-ppgrp="' + k[0] + '"><div class="t">' + k[1] + ' (' + g.length + ')</div><ul>' + g.map(function(f){ return fileLi(f, j); }).join('') + '</ul></div>'; });
   var ls = arr(j && j.listed);
-  if (ls.length) h += '<details class="grp" data-pplisted><summary class="mut">' + ls.length + ' not downloaded — open in plan room</summary><ul>' + ls.map(function(x){ return '<li>' + (x.page ? '<a data-ppopen-url="' + esc(x.page) + '">' + esc(x.name) + '</a>' : esc(x.name)) + ' <span class="mut">' + esc([x.section, x.why].filter(Boolean).join(' — ')) + '</span></li>'; }).join('') + '</ul></details>';
+  if (ls.length) h += '<details class="grp" data-pplisted><summary class="mut">' + ls.length + (j && j.srcHidden ? ' not downloaded — ask an admin for the plans' : ' not downloaded — open in plan room') + '</summary><ul>' + ls.map(function(x){ return '<li>' + (x.page ? '<a data-ppopen-url="' + esc(x.page) + '">' + esc(x.name) + '</a>' : esc(x.name)) + ' <span class="mut">' + esc([x.section, x.why].filter(Boolean).join(' — ')) + '</span></li>'; }).join('') + '</ul></details>';
   arr(j && j.notes).forEach(function(n){ h += '<div class="note" data-ppnote="' + esc(n.id) + '">👑 <b>' + esc(n.text) + '</b> <span class="mut">The CRM never registers by itself.</span><div style="margin-top:4px;display:flex;gap:6px;flex-wrap:wrap"><button type="button" data-ppopen-url="' + esc(n.url) + '">Open in ' + esc(n.site) + '</button><button type="button" data-pp="notedone" data-id="' + esc(n.id) + '">Registered — check again</button><button type="button" data-pp="notex" data-id="' + esc(n.id) + '">Not this one</button></div></div>'; });
   if (j && j.hidden) h += '<div class="mut">' + j.hidden + ' staff-only bid form' + (j.hidden === 1 ? '' : 's') + ' — for Owners, the office, estimators and the assigned PM.</div>';
   return h;
@@ -313503,4 +313513,191 @@ W._gcCoUserChips = function(u, e){
 W._gcWelcomeUI = { inline: function(row, o){ if (!canSend()) return; var u = ((W._crm && W._crm.users) || []).filter(function(x){ return x && low(x.email) === low(o.email); })[0] || { email: o.email, name: o.name, id: '' }; preview(row, { u: u, inline: true }, null); }, canSend: canSend };
 try { console.log('[GC] 📱 Send welcome text + new-hire profile chips (patch WELCOMEPROFILE)'); } catch (e) {}
 })();
+</script>
+<script id="gc-patch-leadhide-src">
+/* __GC_PATCH_LEADHIDE_SRC__ */
+/* ============================================================================
+   GrayCo — LEAD SOURCES ARE FOR THE OWNERS (patch LEADHIDE; owner 12/10: "I don't really want employees knowing where we are getting
+   these leads from … How can we not show the plan rooms etc. to employees other than admin?").
+   window._gcLH: sees() — an Owner / Admin (the sign-in's gc_staff role, never a name); hide() — everybody else (and before the
+   role is known). For them, on screen only (nothing saved changes):
+     · plan-room / bid-site / scan names → "GrayCo lead", their links → "(link)", "via / found on / first seen … <board>" → gone,
+       in every text the CRM draws (lead pages, history, 💬 timeline, To-Dos, notices, search results), in print windows and in
+       CSV / text / HTML exports; a plan-room link never opens ("Ask an admin for the plans");
+     · the Leads hub's source / channel filters, the Sources KPI and 📐 Plan rooms are gone;
+     · 📤 Send bid: "Send bid to 🔒" = the server's address (bid-inbox ?bidto=1), none → "Ask an admin" (✅ Approvals).
+   The servers strip the same things from what they send a non-admin (netlify/functions/_lib/leadhide.js).
+   No timers: one MutationObserver.
+   ========================================================================== */
+(function(W){
+'use strict';
+if (W._gcLH) return;
+var D = W.document, NEUTRAL = 'GrayCo lead', ASK = 'Ask an admin for the plans';
+function s(v){ return v == null ? '' : String(v).trim(); }
+function low(v){ return s(v).toLowerCase(); }
+function arr(v){ return Array.isArray(v) ? v : []; }
+function esc(v){ return s(v).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function toast(m, bad){ try { if (W._gcSys && W._gcSys.toast) return W._gcSys.toast(m, bad); if (W._gcToast) W._gcToast(m); } catch (e) {} }
+var EMAIL_RE = /^[^@\s,;<>"]+@[^@\s,;<>"]+\.[a-z]{2,}$/i;
+
+/* ── who ── */
+function state(){
+  try { var a = W.__GC_SEC2 && W.__GC_SEC2.access && W.__GC_SEC2.access(); if (a && a.known) return a.admin ? 'admin' : 'staff'; } catch (e) {}
+  try { if (W.__GC_AUTH__ && W.__GC_AUTH__.isAdmin && W.__GC_AUTH__.isAdmin()) return 'admin'; } catch (e) {}
+  return 'unknown';
+}
+function sees(){ return state() === 'admin'; }
+function hide(){ return state() !== 'admin'; }
+
+/* ── the names and links (the same list as the server's) ── */
+var BOARDS = ['BuildingConnected', 'Building Connected', 'PlanHub', 'Plan Hub', 'iSqFt', 'ConstructConnect', 'Construct Connect', 'Dodge Data', 'Dodge', 'BidClerk',
+  'Blue Book', 'BlueBook', 'SmartBid', 'Procore', 'Pipeline Suite', 'PlanetBids', 'Planet Bids', 'BidNet', 'DemandStar', 'Periscope', 'BidSync',
+  'Bid Express', 'QuestCDN', 'Quest CDN', 'OpenGov', 'Ion Wave', 'IonWave', 'Central Bidding', 'Central Auction House', 'SAM.gov', 'iSupplier',
+  'SAP Ariba', 'Ariba', 'ARBuy', 'MAGIC procurement', 'BuySpeed', 'Vendor Registry', 'Plan House', 'MR Plan Room', 'Memphis Reprographics',
+  'A2H Plan Room', 'RKA Plan Room', 'A&B Planroom', 'RKA Planroom', 'Barge Design plan room', 'West Tennessee Plan Room', 'WT Plan Room', 'Shovels',
+  'Legistar', 'CivicClerk', 'PrimeGov', 'Municode', 'Granicus', 'Develop 901'];
+var HOSTS = /\b(?:[a-z0-9-]+\.)*(?:buildingconnected|planhub|planhubprojects|isqft|constructconnect|dodge(?:data)?|bidclerk|thebluebook|smartbidnet|procore|planetbids|bidnetdirect|demandstar|bonfirehub|periscopeholdings|bidsync|bidexpress|questcdn|opengov|ionwave|centralbidding|centralauctionhouse|sam|mrplanroom|memphisreprographics|a2hplanroom|rkaplanroom|bargedesign|wtplanroom|planhouse|shovels|legistar|civicclerk|primegov|municodemeetings|granicus)\.(?:com|net|org|gov|build|io|us)\b/i;
+var BIDISH = /plan\s*room|planroom|bid\s*(?:board|site|portal)|connect|hub\b|portal|reprograph|procure|purchasing|\.com\b|\.gov\b|\.org\b/i;
+var GENERIC = /^(other|unknown|grayco|grayco lead|website|web|e-?mail|phone|text|manual|referral|lead inbox|companycam|quickbooks|roofscout|crm|api|watch)$/i;
+var RX = null, RXN = -1, VIA = null;
+function escRx(t){ return String(t).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
+function names(){
+  var L = []; try { L = arr(W._crm && W._crm.leads); } catch (e) {}
+  if (RX && RXN === L.length) return RX;
+  var seen = {}, list = BOARDS.slice();
+  L.forEach(function(l){ if (!l) return; [l.source, l.leadSource, l.subSource, l.portal, l.portalName].forEach(function(v){ v = s(v); if (v.length >= 4 && v.length <= 60 && !GENERIC.test(v) && BIDISH.test(v) && !seen[low(v)]) { seen[low(v)] = 1; list.push(v); } }); });
+  list = list.filter(function(x){ return s(x).length >= 3; }).sort(function(a, b){ return b.length - a.length; });
+  var alt = list.map(escRx).join('|');
+  RX = new RegExp('(?:^|\\b)(?:' + alt + ')(?![a-z0-9])', 'gi');
+  VIA = new RegExp('\\s*\\(?\\b(?:(?:first\\s+)?(?:seen|found|posted|listed|received|imported|came\\s+in)\\s+)?(?:via|on|from|through)\\s+(?:' + alt + ')(?![a-z0-9])\\)?', 'gi');
+  RXN = L.length; return RX;
+}
+function scrub(t){
+  if (t == null) return t; var x = String(t); if (x.length < 3) return x;
+  if (/https?:\/\//i.test(x)) x = x.replace(/https?:\/\/[^\s<>"')\]]+/gi, function(u){ return HOSTS.test(u) ? '(link)' : u; });
+  var rx = names(); rx.lastIndex = 0; if (!rx.test(x)) return x;
+  VIA.lastIndex = 0; x = x.replace(VIA, ''); rx.lastIndex = 0; x = x.replace(rx, NEUTRAL);
+  return x.replace(/GrayCo lead(?:\s*[·,/]?\s*GrayCo lead)+/g, NEUTRAL);
+}
+function scrubHtml(h){   /* an HTML string: names and links only (tags stay whole) */
+  if (h == null) return h; var x = String(h);
+  x = x.replace(/https?:\/\/[^\s<>"')\]]+/gi, function(u){ return HOSTS.test(u) ? '#' : u; });
+  var rx = names(); rx.lastIndex = 0; return x.replace(rx, NEUTRAL);
+}
+
+/* ── the page: text, titles and links (one MutationObserver; nothing when an Owner / Admin is signed in) ── */
+var SKIP = /^(SCRIPT|STYLE|TEXTAREA|INPUT|NOSCRIPT|CODE|PRE)$/;
+function skipEl(el){ for (var e = el, n = 0; e && n < 40; e = e.parentElement, n++) { if (SKIP.test(e.nodeName) || e.isContentEditable || (e.hasAttribute && e.hasAttribute('data-gclh-skip'))) return true; } return false; }
+function fixText(tn){ var v = tn.nodeValue; if (!v || v.length < 3) return; var p = tn.parentElement; if (!p || skipEl(p)) return; var w = scrub(v); if (w !== v) tn.nodeValue = w; }
+function fixEl(el){
+  if (!el || el.nodeType !== 1) return;
+  var t = el.getAttribute('title'); if (t) { var w = scrub(t); if (w !== t) el.setAttribute('title', w); }
+  if (el.nodeName === 'A') { var h = el.getAttribute('href'); if (h && HOSTS.test(h)) { el.removeAttribute('href'); el.setAttribute('data-gclh-link', '1'); el.setAttribute('title', ASK); } }
+}
+function walk(root){
+  if (!root) return;
+  if (root.nodeType === 3) return fixText(root);
+  if (root.nodeType !== 1 || SKIP.test(root.nodeName)) return;
+  fixEl(root);
+  var tw = D.createTreeWalker(root, 5 /* element + text */, null), n;
+  while ((n = tw.nextNode())) { if (n.nodeType === 3) fixText(n); else fixEl(n); }
+}
+var ON = false;
+function mark(){ var st = state(), b = D.body; if (b) { b.classList.toggle('gc-lh-staff', st !== 'admin'); } return st; }
+function onMut(list){
+  if (mark() !== 'staff') return;
+  if (!ON) { ON = true; walk(D.body); return; }
+  for (var i = 0; i < list.length; i++) { var m = list[i];
+    if (m.type === 'characterData') fixText(m.target);
+    else if (m.type === 'attributes') fixEl(m.target);
+    else for (var j = 0; j < m.addedNodes.length; j++) walk(m.addedNodes[j]); }
+}
+function start(){
+  if (!D.body) return D.addEventListener('DOMContentLoaded', start);
+  css();
+  /* the browser's own MutationObserver (this page's is coalesced and paused while someone moves the mouse — a source would show for
+     that long): from a blank frame of this page */
+  var MO = null; try { var fr = D.createElement('iframe'); fr.id = 'gclh-mo'; fr.setAttribute('data-gc-keep', '1'); fr.setAttribute('aria-hidden', 'true'); fr.tabIndex = -1; fr.style.cssText = 'display:none';
+    D.documentElement.appendChild(fr); MO = fr.contentWindow && fr.contentWindow.MutationObserver; } catch (e) {}
+  try { new (MO || W.MutationObserver)(onMut).observe(D.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['title', 'href'] }); } catch (e) {}
+  onMut([]);
+}
+function css(){
+  if (D.getElementById('gclh-css')) return; var st = D.createElement('style'); st.id = 'gclh-css'; st.setAttribute('data-gc-keep', '1');
+  st.textContent = 'body.gc-lh-staff [data-gcl-f="src"],body.gc-lh-staff [data-gcl-f="ch"],body.gc-lh-staff [data-gcl-kpi="src"],body.gc-lh-staff [data-gcppl-leads],body.gc-lh-staff #gcppl-leads,body.gc-lh-staff .gcpr .acts,body.gc-lh-staff .gcpr [data-prlinks]{display:none!important}'
+    + '[data-gclh-link]{cursor:not-allowed;text-decoration:none}.gclh-to{display:flex;flex-direction:column;gap:2px}.gclh-to input{background:#f1f5f9;color:#334155}.gclh-to .lk{font-size:11px;color:#64748b}';
+  D.head.appendChild(st);
+}
+
+/* ── clicks: a plan-room link never opens; "Ask an admin" (bid e-mail) ── */
+D.addEventListener('click', function(ev){
+  if (!hide()) return;
+  var t = ev.target && ev.target.closest ? ev.target.closest('[data-ppopen-url],[data-gclh-link],a[href],[data-lhneed]') : null; if (!t) return;
+  if (t.hasAttribute('data-lhneed')) { ev.preventDefault(); ev.stopPropagation(); t.disabled = true; need(t.getAttribute('data-lhlead'), { id: t.getAttribute('data-lhneed'), company: t.getAttribute('data-lhgc') }).then(function(m){ toast('📤 ' + m); }); return; }
+  var u = t.getAttribute('data-ppopen-url') || t.getAttribute('href') || '';
+  if (t.hasAttribute('data-ppopen-url') || t.hasAttribute('data-gclh-link') || HOSTS.test(u)) { ev.preventDefault(); ev.stopPropagation(); toast('📐 ' + ASK); return; }
+  if (t.hasAttribute('download') && /^data:text\/(csv|plain|html)/i.test(u)) {   /* a CSV / text export by data: link */
+    try { var i = u.indexOf(','), head = u.slice(0, i + 1), body = decodeURIComponent(u.slice(i + 1)); var w = /html/i.test(head) ? scrubHtml(body) : scrub(body); if (w !== body) t.setAttribute('href', head + encodeURIComponent(w)); } catch (e) {}
+  }
+}, true);
+
+/* ── window.open: never a plan room; a print / preview window gets the same names out ── */
+(function(){
+  var OO = W.open; if (typeof OO !== 'function' || OO.__gclh) return;
+  var NW = function(u){
+    if (!hide()) return OO.apply(W, arguments);
+    if (HOSTS.test(s(u))) { toast('📐 ' + ASK); return null; }
+    var w = OO.apply(W, arguments);
+    if (w && (!s(u) || /^about:blank/i.test(s(u)))) { try { var d = w.document, ow = d.write, owl = d.writeln; d.write = function(){ return ow.apply(d, [].map.call(arguments, scrubHtml)); }; d.writeln = function(){ return owl.apply(d, [].map.call(arguments, scrubHtml)); }; } catch (e) {} }
+    return w;
+  };
+  NW.__gclh = true; W.open = NW;
+})();
+
+/* ── exports: a CSV / text / HTML file made in the browser ── */
+(function(){
+  var OB = W.Blob; if (typeof OB !== 'function' || OB.__gclh) return;
+  var LB = function(parts, opts){
+    try { if (hide() && opts && /^(text\/(csv|plain|html|tab-separated-values)|application\/(csv|vnd\.ms-excel))/i.test(s(opts.type)) && Array.isArray(parts)) {
+      var html = /html|ms-excel/i.test(s(opts.type)); parts = parts.map(function(p){ return typeof p === 'string' ? (html ? scrubHtml(p) : scrub(p)) : p; }); } } catch (e) {}
+    return parts === undefined ? new OB() : new OB(parts, opts);
+  };
+  LB.prototype = OB.prototype; LB.__gclh = true;
+  try { W.Blob = LB; } catch (e) {}
+})();
+
+/* ── "Send bid to": the server's address, locked for non-admins ── */
+var BT = {};
+function btKey(lead, gc){ return s(lead) + '|' + s(gc); }
+function api(q, body){
+  return W.fetch('/.netlify/functions/bid-inbox?bidto=1' + (q || ''), { method: body ? 'POST' : 'GET', headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined, cache: 'no-store' })
+    .then(function(r){ return r.json().catch(function(){ return {}; }).then(function(j){ j = j || {}; if (!r.ok && !j.error) j.error = 'The server answered ' + r.status; return j; }); }, function(){ return { error: 'Cannot reach the server.' }; });
+}
+function prefetch(lead, list){
+  lead = s(lead); if (!lead) return Promise.resolve(null);
+  return Promise.all(arr(list).map(function(b){ var k = btKey(lead, b && b.id);
+    return api('&lead=' + encodeURIComponent(lead) + '&gc=' + encodeURIComponent(s(b && b.id))).then(function(j){ BT[k] = { to: EMAIL_RE.test(s(j.to)) ? low(j.to) : '', err: s(j.error) }; return BT[k]; }); }));
+}
+function lock(lead, list){
+  if (!hide()) return list;
+  return arr(list).map(function(b){ var r = BT[btKey(lead, b && b.id)] || { to: '' }; return Object.assign({}, b, { email: lead ? r.to : '', lhLocked: true }); });
+}
+function toField(lead, b){
+  var r = BT[btKey(lead, b && b.id)] || { to: '' };
+  return '<label class="gclh-to">Send bid to 🔒<input data-lhto type="email" readonly value="' + esc(r.to) + '" placeholder="no bid e-mail on file" title="From the GC’s bid invitation — only an Owner / Admin changes it">'
+    + '<span class="lk">' + (r.to ? 'Set from the bid invitation — only an Owner / Admin changes it.' : 'No bid e-mail on file — <button type="button" class="b" data-lhneed="' + esc(b && b.id) + '" data-lhlead="' + esc(lead) + '" data-lhgc="' + esc(b && b.company) + '">Ask an admin</button>') + '</span></label>';
+}
+function need(lead, b, job){
+  if (!s(lead)) return Promise.resolve('This bid is not on a lead yet — ask an admin to send it.');
+  return api('', { op: 'need', leadId: s(lead), gcId: s(b && b.id), gc: s(b && b.company), job: s(job) }).then(function(j){
+    if (EMAIL_RE.test(s(j.to))) { BT[btKey(lead, b && b.id)] = { to: low(j.to) }; return 'The bid e-mail is ' + low(j.to) + ' — open 📤 Send bid again.'; }
+    return j.error ? j.error : 'No bid e-mail is known — an admin has been asked (✅ Approvals: "Bid recipient needed"). The bid waits; nothing was sent.'; });
+}
+function badge(big){ return '<span class="gcl-src" data-gcl-src="grayco" title="' + NEUTRAL + '" style="display:inline-flex;align-items:center;gap:3px;padding:0 6px;border-radius:999px;background:#f1f5f9;border:1px solid #e2e8f0;color:#334155;font:600 ' + (big ? '12px' : '11px') + '/1.7 Arial;white-space:nowrap">🏷 ' + NEUTRAL + '</span>'; }
+
+W._gcLH = { sees: sees, hide: hide, state: state, scrub: scrub, scrubHtml: scrubHtml, badge: badge, prefetch: prefetch, lock: lock, toField: toField, need: need, NEUTRAL: NEUTRAL, ASK: ASK,
+  st: function(){ return { state: state(), on: ON, cached: Object.keys(BT).length, cls: !!(D.body && D.body.classList.contains('gc-lh-staff')) }; } };
+start();
+try { console.log('[GC] 🏷 Lead sources for the Owners / Admins only (patch LEADHIDE) — _gcLH.st()'); } catch (e) {}
+})(window);
 </script>

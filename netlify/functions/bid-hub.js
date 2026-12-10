@@ -1655,7 +1655,7 @@ exports.handler = async function(event){
         const all = (await jobsList()).filter(j => !j.deleted && (j.autoDraft || j.autoOpenedTouched));
         return J(200, { ok: true, autoOpened: all.length, nowDrafts: all.filter(j => j.autoDraft).length, subTouched: all.filter(j => j.autoOpenedTouched).map(j => ({ id: j.id, title: j.title, po: j.po, visibility: j.visibility, touch: j.subTouch })) }, C);
       }
-      if (q.jobs) return J(200, { ok: true, jobs: await jobsList(), me: { email: who.email, admin: who.admin, estimator: who.estimator, office: who.office, canInvite: who.canInvite, canInviteSubs: who.canInviteSubs, canStar: who.canStar, canPublic: who.canPublic, canBlock: who.canBlock, canUnblock: who.canUnblock } }, C);
+      if (q.jobs) return J(200, { ok: true, jobs: require('./_lib/leadhide.js').isSrcAdmin(who) ? await jobsList() : (await jobsList()).map(j => { const o = Object.assign({}, j); delete o.source; return o; }),   /* patch LEADHIDE */ me: { email: who.email, admin: who.admin, estimator: who.estimator, office: who.office, canInvite: who.canInvite, canInviteSubs: who.canInviteSubs, canStar: who.canStar, canPublic: who.canPublic, canBlock: who.canBlock, canUnblock: who.canUnblock } }, C);
       if (q.subbids || q.lead) {
         let jobId = s(q.subbids) || L.portalApi().jobIdFor({ id: s(q.lead) });
         let jr = await jobRow(jobId).catch(() => null);
@@ -1664,7 +1664,7 @@ exports.handler = async function(event){
       }
       if (q.portalcheck) { if (!who.admin && !who.estimator) return J(403, { error: 'Only an Owner or an estimator sees this.' }, C); return J(200, await portalCheck(), C); }   /* patch BIDFORM: 🔒 Portal check (read only) */
       if (q.posted) { const r = await postedView(who, s(q.posted)); return r.code ? J(r.code, { error: r.error }, C) : J(200, r, C); }   /* patch BIDPOST */
-      if (q.manage) { if (!who.canInvite && !(await posterRole(who, {}, await jobRow(s(q.manage)))))  return J(403, { error: 'Only an admin, an estimator or the office manages a bid job.' }, C); const r = await manageView(s(q.manage), who); return r.code ? J(r.code, { error: r.error }, C) : J(200, r, C); }   /* patch SYS2 */
+      if (q.manage) { if (!who.canInvite && !(await posterRole(who, {}, await jobRow(s(q.manage)))))  return J(403, { error: 'Only an admin, an estimator or the office manages a bid job.' }, C); const r = await manageView(s(q.manage), who); if (!r.code && r.job && !require('./_lib/leadhide.js').isSrcAdmin(who)) { r.job = require('./_lib/leadhide.js').redactBidJob(r.job); r.activity = arr(r.activity).map(x => require('./_lib/leadhide.js').redactEntry(x)); }   /* patch LEADHIDE: no plan room / source for non-admins */ return r.code ? J(r.code, { error: r.error }, C) : J(200, r, C); }   /* patch SYS2 */
       if (q.matreqs) {   /* patch BIDSITE3 F: the subs' "Request more materials" waiting — an admin sees every one, a PM those of their jobs */
         const all = await SP.matReqsOpen();
         return J(200, { ok: true, requests: all.filter(x => who.admin || (x.pmEmail && x.pmEmail === low(who.email))), me: { email: who.email, admin: !!who.admin } }, C);

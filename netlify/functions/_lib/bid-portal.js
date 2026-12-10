@@ -122,12 +122,12 @@ function make(d){
     /* patch NOTESCLEAN (owner 11/23: "take this out and let me edit notes too, but take out they are GC"): the notes subs read never name
        the GC / owner / bid board, never carry the lead's internal notes or the source links, and no "From GrayCo" line — only what a sub
        needs (pre-bid). The draft line (admins only) stays until the job is opened. */
-    const out = opened ? [] : ['Draft from the CRM Lead Inbox — ' + (s(item.source) || 'lead') + '. Check it, then open it to invited subs (private) or publish it from the CRM (Leads → the lead → 🏗 Sub bid portal).'];
+    const out = opened ? [] : ['Draft from the CRM Lead Inbox (GrayCo lead). Check it, then open it to invited subs (private) or publish it from the CRM (Leads → the lead → 🏗 Sub bid portal).'];   /* patch LEADHIDE: never the source's name */
     if (item.preBid) out.push('Pre-bid: ' + item.preBid.replace('T', ' ') + (item.preBidLocation ? ' at ' + item.preBidLocation : '') + (item.preBidMandatory ? ' (MANDATORY)' : ''));
     if (opened) return out.join('\n').slice(0, 6000);
     if (item.gc) out.push('GC: ' + item.gc); if (item.owner) out.push('Owner: ' + item.owner); if (item.bidNumber) out.push('Bid #: ' + item.bidNumber);
     if (item.flag) out.push(item.flag);
-    arr(item.plansLinks).slice(0, 8).forEach(l => out.push((l.board || l.label || 'Link') + ': ' + l.url));
+    arr(item.plansLinks).slice(0, 8).filter(l => require('./leadhide.js').crmLink(l && l.url)).forEach(l => out.push('Plans: ' + l.url));   /* patch LEADHIDE: never a plan room's page (the plans are on the job, 📐 PLANPICK) */
     arr(item.notes).slice(-6).forEach(n => out.push(s(n)));
     return out.join('\n').slice(0, 6000);
   }

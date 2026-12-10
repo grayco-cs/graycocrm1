@@ -80,7 +80,7 @@ function msgLabel(r){
 }
 
 /* ── what is on the lead → { kind, label, words, cut, pending, facts[] } ── */
-function info(rec){
+function info(rec, o){
   const r = merged(rec), ex = obj(r.leadExtra), said = Object.assign({}, obj(r.said), obj(ex.said));
   const recs = arr(ex.callRecs).filter(x => x && typeof x === 'object'), tr = obj(ex.callTranscript), trText = s(tr.text);
   const vm = s(tr.kind) === 'voicemail' || (!!recs.length && recs.every(x => s(x.kind) === 'voicemail'));
@@ -97,9 +97,12 @@ function info(rec){
   let words = kind === 'call' || kind === 'voicemail' ? one(mask(raw)) : clean(raw);
   const pending = !trText && (recs.length > 0 || /^https:\/\//.test(s(ex.lsaRecUrl)));
   if (!label) label = pending ? (vm ? 'Voicemail' : lsa ? 'Google LSA call' : 'Call') : ex.missedCall || r.missedCall ? 'Missed call' : lsa ? 'Google LSA' : msgLabel(r);
+  /* patch LEADHIDE (owner 12/10): for a non-admin (o.admin === false) never the source / channel — "GrayCo lead", or what the recording is */
+  const hide = !!(o && o.admin === false);
+  if (hide) { label = kind === 'call' ? 'Call transcript' : kind === 'voicemail' || (pending && vm) ? 'Voicemail' : pending ? 'Call' : 'GrayCo lead'; try { words = require('./leadhide.js').staffText(words, require('./leadhide.js').namesOf(r)); } catch (e) {} }
   /* the key facts, each only when it is there */
   const facts = [];
-  const svc = one(said.service || ex.service || ex.lsaJob || r.service || r.projectType || r.websiteForm || ex.websiteForm);
+  const svc = one(said.service || ex.service || ex.lsaJob || r.service || r.projectType || (hide ? '' : r.websiteForm || ex.websiteForm));
   if (svc && low(svc) !== low(label)) facts.push(clip(svc, 40));
   const addr = one(r.address), town = [one(r.city), one(r.state)].filter(Boolean).join(', ');
   const where = addr ? (town && low(addr).indexOf(low(one(r.city))) < 0 ? addr + ', ' + town : addr) : town;
@@ -113,7 +116,7 @@ function info(rec){
 /* ── the text part: room = the characters left for it (the head and the tail are the caller's) ──
    "Said (Website form): "…"\nRoof repair · 12 Oak St, Bartlett, TN · Best time: mornings\nListen / read all: <link>" */
 function part(rec, o){
-  o = o || {}; const i = info(rec), link = s(o.link).replace(/^https?:\/\//, '');
+  o = o || {}; const i = info(rec, o), link = s(o.link).replace(/^https?:\/\//, '');
   const tail = link ? '\nListen / read all: ' + link : '';
   const note = i.pending ? ' (' + (i.vm ? 'voicemail' : 'call') + ' recorded; transcript will be on the lead)' : '';
   const facts = [i.label + note].concat(i.facts).join(' · ');
@@ -128,8 +131,8 @@ function part(rec, o){
   return out;
 }
 /* a one-line version for a phone push / the 🔔 notice (no link: the notice / push opens the lead) */
-function short(rec, n){
-  const i = info(rec); n = n || 160;
+function short(rec, n, o){
+  const i = info(rec, o); n = n || 160;   /* patch LEADHIDE: o.admin === false → no source */
   const f = [i.label + (i.pending ? ' (recorded; transcript on the lead)' : '')].concat(i.facts).join(' · ');
   if (!i.words && !i.facts.length && !i.pending) return '';
   return (i.words ? '"' + clip(i.words, Math.max(40, n - f.length - 4)) + '" ' : '') + '(' + f + ')';

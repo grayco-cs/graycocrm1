@@ -263,6 +263,12 @@ async function sendBid(body, who, key, headers){
   const to = emails(body.to);
   if (to.length !== 1 || !EMAIL_RE.test(to[0])) return { statusCode: 400, headers, body: JSON.stringify({ error: 'A bid goes to ONE GC contact per e-mail — check the "To" address.' }) };
   if (emails(body.cc).length || emails(body.bcc).length) return { statusCode: 400, headers, body: JSON.stringify({ error: 'A bid is never copied to anyone else — each GC gets its own e-mail.' }) };
+  /* patch LEADHIDE (owner 12/10: "make sure who we are sending to … is automatically the e-mail for the bid"): a non-admin's bid goes to
+     the bid's own "Send bid to" address only (_lib/bidto.js: an admin's choice → the invite's bid e-mail → the contact's); none known →
+     an ✅ Approvals card for the Owners / Admins and nothing is sent */
+  { const LHA = require('./_lib/leadhide.js').isSrcAdmin(who);
+    let ck; try { ck = await require('./_lib/bidto.js').checkSend(body, who, LHA); } catch (e) { ck = { ok: false, code: 503, error: 'The CRM cannot check the bid e-mail just now — try again.' }; }
+    if (!ck.ok) return { statusCode: ck.code || 403, headers, body: JSON.stringify({ error: ck.error, needRecipient: !!ck.need, card: ck.card || '', to: ck.to || '' }) }; }
   const subject = String(body.subject || '').trim().slice(0, 250), html = String(body.html || '');
   if (!subject || !html.trim()) return { statusCode: 400, headers, body: JSON.stringify({ error: 'Add a subject and a message.' }) };
   const plain = (subject + ' ' + html.replace(/<[^>]+>/g, ' ')).replace(/&amp;/g, '&').replace(/\s+/g, ' ');

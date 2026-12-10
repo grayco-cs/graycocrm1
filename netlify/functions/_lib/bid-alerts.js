@@ -226,7 +226,25 @@ function make(d){
     return { subject, html, text, leadKey: x.key, push: { title: subject.slice(0, 100), body: (x.title + ' — ' + dueTxt(x.bidDue)).slice(0, 180), tag: 'lead-due-' + x.key } };
   }
 
+  /* patch LEADHIDE (owner 12/10): an alert e-mail / phone push to someone who is not an Owner / Admin never names where the lead came
+     from (the board, the plan room, the channel) — the admins get it as before */
+  let LHA = null, LHA_AT = 0;
+  async function lhAdmins(){
+    if (LHA && now() - LHA_AT < 60000) return LHA;
+    const SR = require('./staff-role.js'), set = {};
+    try { const r = await sb('gc_staff?select=email,role,active,profile'); if (r && r.ok) arr(await r.json()).forEach(x => { if (x && x.active !== false && SR.isAdmin(x)) set[low(x.email)] = 1; }); } catch (e) {}
+    SR.ownerEmails().concat(s(env('LEAD_ADMINS')).split(',').map(low)).filter(Boolean).forEach(e => { set[e] = 1; });
+    LHA = set; LHA_AT = now(); return set;
+  }
+  function lhMail(m){ const L = require('./leadhide.js'); return Object.assign({}, m, { subject: L.staffText(m.subject), html: L.staffText(m.html, [], { html: true }), text: L.staffText(m.text) }); }
   async function sendMail(to, m){
+    const A = await lhAdmins(), adm = arr(to).filter(e => A[low(e)]), staff = arr(to).filter(e => !A[low(e)]);
+    if (!staff.length) return sendMail0(to, m);
+    const r2 = await sendMail0(staff, lhMail(m));
+    if (!adm.length) return r2;
+    const r1 = await sendMail0(adm, m); return r1.ok && r2.ok ? { ok: true } : (r1.ok ? r2 : r1);
+  }
+  async function sendMail0(to, m){
     const key = env('RESEND_API_KEY'); if (!key) return { ok: false, why: 'RESEND_API_KEY is not set' };
     if (!to.length) return { ok: false, why: 'no alert e-mail addresses' };
     try {
@@ -242,9 +260,12 @@ function make(d){
     if (!pub || !priv) return { sent: 0, why: 'phone push is not set up (patch TD)' };
     const wp = d.webPush || loadWebPush(); if (!wp) return { sent: 0, why: 'web-push is not installed' };
     try { wp.setVapidDetails(env('VAPID_SUBJECT') || 'mailto:office@grayco-cs.com', pub, priv); } catch (e) { return { sent: 0, why: 'bad VAPID keys' }; }
-    const payload = JSON.stringify({ title: p.title, body: p.body, link: s(p.link) || site() + '/#leads', tag: p.tag });
+    const payload0 = JSON.stringify({ title: p.title, body: p.body, link: s(p.link) || site() + '/#leads', tag: p.tag });
+    const payloadS = JSON.stringify({ title: require('./leadhide.js').staffText(p.title), body: require('./leadhide.js').staffText(p.body), link: s(p.link) || site() + '/#leads', tag: p.tag });   /* patch LEADHIDE */
+    const A = await lhAdmins();
     let sent = 0;
     for (const email of to) {
+      const payload = A[low(email)] ? payload0 : payloadS;
       let subs = [];
       try { const r = await sb('gc_kv?select=value&key=eq.' + encodeURIComponent('gc_push_subs__' + email)); const rows = r.ok ? await r.json() : []; let v = rows && rows[0] ? rows[0].value : []; if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { v = []; } } subs = arr(v).filter(x => x && x.endpoint && x.keys); } catch (e) {}
       for (const sub of subs) { try { await wp.sendNotification({ endpoint: sub.endpoint, keys: sub.keys }, payload, { TTL: 86400 }); sent++; } catch (e) {} }

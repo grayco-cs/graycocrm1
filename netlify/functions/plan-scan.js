@@ -397,7 +397,8 @@ function coverageRows(st, overrides){
 }
 async function staffAction(body, who, headers){
   const action = s(body.action), role = await roleOf(who), canEdit = role === 'admin' || role === 'office';
-  if (!role) return reply(403, headers, { ok: false, error: 'The planning pipeline is for the admins, the office and the estimators.' });
+  /* patch LEADHIDE (owner 12/10): where leads come from is for the Owners / Admins only (was: + the office and the estimators) */
+  if (!role || !require('./_lib/leadhide.js').isSrcAdmin(who)) return reply(403, headers, { ok: false, srcHidden: true, error: 'The planning pipeline is for the Owners / Admins.' });
   if (action === 'list') {
     const [items, st] = await Promise.all([D.kvGet(K.PROJECTS), D.kvGet(K.STATUS)]);
     const all = arr(items), counts = { new: 0, lead: 0, archived: 0 }; all.forEach(x => { counts[x.state] = (counts[x.state] || 0) + 1; });

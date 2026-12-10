@@ -131,7 +131,7 @@ const listen = id => 'Listen / read all: crm.test/#leads&lead=' + id;
   await SA.pmAssignText({ name: 'Pat Miller', email: 'pat@grayco-cs.com' }, { leadId: 'LI-g9', item: G, by: 'Wesley Johnson' });
   b = (to(PAT)[0] || {}).body || '';
   SAMPLES.push(['PM Google LSA text (assigned)', b]);
-  ok(/Google LSA lead [A-Z0-9]{4} for you from Wesley/.test(b) && /"Hi, I found you on Google\./.test(b) && /Listen \/ read all: crm\.test\/#leads&lead=LEADIN-g9/.test(b) && /Reply BAD/.test(b) && b.length <= 459, 'PM LSA text: the transcript words, Listen / read all, Reply BAD', b);
+  ok(/GrayCo lead [A-Z0-9]{4} for you from Wesley/.test(b) && !/Google LSA|Local Services/i.test(b) &&   /* LEADHIDE: a PM's text never names the channel */ /"Hi, I found you on Google\./.test(b) && /Listen \/ read all: crm\.test\/#leads&lead=LEADIN-g9/.test(b) && /Reply BAD/.test(b) && b.length <= 459, 'PM LSA text: the transcript words, Listen / read all, Reply BAD', b);
   const sh = LI.short(W, 170);
   SAMPLES.push(['Phone push / 🔔 For you line', 'Ann Lee\n' + sh]);
   ok(/^"Shingles blew off .*" \(Website form · Roof repair · 45 Elm Ave, Germantown, TN · Best time: mornings\)$/.test(sh) && sh.length <= 200, 'the push / 🔔 line: their words + the source / facts', sh);

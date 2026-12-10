@@ -2268,6 +2268,7 @@ async function reachSend(item, now){
   return rc.route === 'portal' ? { ok: true, posted: true, via: 'portal', push: res.push || null } : { ok: true, via: 'text' };
 }
 async function aqSend(item, now){
+  if (item && s(item.kind) === 'bid_recipient') return { ok: false, error: 'Nothing is e-mailed from a "Bid recipient needed" card — put the bid e-mail in To and approve.' };   /* patch LEADHIDE */
   /* patch GOLIVE2 JANUARY: a time-sensitive card (an appointment notice, the 1-hour reminder) past its deadline is never sent late */
   const exp = Date.parse(s(item && item.meta && item.meta.expiresAt));
   if (isFinite(exp) && Date.parse(s(now) || new Date().toISOString()) >= exp) return { ok: false, expired: true, error: 'Expired — ' + (s(item.meta.expireWhy) || 'its time passed') + '. Not sent (never sent late).' };
@@ -2842,6 +2843,19 @@ async function approvalAction(body, who){
     return { status: 200, out: { ok: true, saved: true, item: re.result } };
   }
   if (op !== 'approve') return { status: 400, out: { ok: false, error: 'Bad request' } };
+  /* patch LEADHIDE: "Bid recipient needed — <job>" (_lib/bidto.js needCard): an Owner / Admin puts the GC's bid e-mail in To and approves →
+     it becomes that bid's "Send bid to" address (kept server-side). Nothing is ever e-mailed from this card. */
+  if (s(it0.kind) === 'bid_recipient') {
+    if (!admin) return { status: 403, out: { ok: false, adminOnly: true, error: 'Only an Owner / Admin sets who a bid goes to.' } };
+    const bto = low(s((edit && edit.to) || it0.to)).split(/[,;\s]+/)[0];
+    if (!/^[^@\s,;<>"]+@[^@\s,;<>"]+\.[a-z]{2,}$/i.test(bto)) return { status: 400, out: { ok: false, error: 'Put the GC\u2019s bid e-mail in To first, then approve.' } };
+    const m0 = it0.meta || {}, sr = await require('./_lib/bidto.js').setRecipient(s(m0.leadId), s(m0.gcId), bto, me.by);
+    if (!sr.ok) return { status: 400, out: { ok: false, error: sr.error } };
+    const rb = await upd(function(x){ if (x.status !== 'waiting' && !stale) return false; x.to = bto; x.status = 'recorded'; x.noSend = true; x.recordOnly = true; x.recordedBy = me.by; x.recordedEmail = me.email; x.recordedAt = now; x.sentNote = 'Send bid to: ' + bto; x.approvals = (x.approvals || []).concat([Object.assign({ step: x.step, noSend: true }, me)]); }, function(z){ return z.status === 'recorded' && z.recordedAt === now; });
+    if (!rb.ok || !rb.result || rb.result.status !== 'recorded') return { status: 409, out: { ok: false, error: 'Could not record it — look again.', item: rb.result } };
+    await auditIt('approved');
+    return { status: 200, out: { ok: true, recorded: true, sent: false, bidTo: bto, item: rb.result } };
+  }
   if (body.noSend === true) return approveNoSend(it0, body, me, { admin: admin, office: office, stale: stale, now: now, upd: upd });   /* APPRNOSEND: */
   const subcSel = s(it0.kind) === 'sub_contact' ? subcLib().sanitizeSel(body.share) : null;   /* patch SUBCONTACT: approving = the picker's selection */
   if (s(it0.kind) === 'sub_contact' && subcLib().selectionProblem(body.share)) return { status: 400, out: { ok: false, pick: true, error: subcLib().selectionProblem(body.share) } };

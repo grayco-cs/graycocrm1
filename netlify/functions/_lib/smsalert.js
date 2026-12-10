@@ -631,7 +631,7 @@ async function notify(o){
          every lead text (LSA too) waits outside business hours / quiet hours and goes out when the office opens; emergencies go now */
       const sqNow = sqFor(e);   /* QUIET6 */
       if (!o.emergency && !lsaNow && (sqNow || (quietNow(p, t, hours) && !(morning && (o.type === 'lead' || o.lsa) && !(!p.qOff && inQuiet(p, t)))))) {
-        if (o.hold || o.type === 'lead' || sqNow) { const l = Array.isArray(st.held[e]) ? st.held[e] : []; const body0 = typeof o.body === 'function' ? o.body(0, { newbie: true, email: e }) : o.text;
+        if (o.hold || o.type === 'lead' || sqNow) { const l = Array.isArray(st.held[e]) ? st.held[e] : []; const body0 = (b0 => admins[e] ? b0 : lhStaff(b0, o))(typeof o.body === 'function' ? o.body(0, { newbie: true, email: e }) : o.text);   /* patch LEADHIDE: a held text too */
           if (l.length < 25 && !l.some(x => x.text === o.text)) l.push({ at, text: clip(o.text, 200), body: clip(body0, 600), link: s(o.link), kind: s(o.type), lsa: o.lsa || null, from: (o.type === 'lead' || o.lsa) ? 'lead' : 'alert', sq: o.sqOnly ? true : undefined, leadId: o.force && !o.lsa ? s(o.leadId) || undefined : undefined });   /* ASGTEXT: leadId — the 7 AM send goes on the lead too */   /* patch JOBMSG: sq = sent once the staff quiet hours end (7 AM) */ st.held[e] = l; skip.held.push(e); }
         else skip.quiet.push(e);
         return;
@@ -648,7 +648,8 @@ async function notify(o){
   Object.keys(skip).forEach(k => { if (skip[k].length) out.skipped[k] = skip[k].slice(); });
   if (o.dry) return Object.assign(out, { dry: true, to: go.map(g => g.email), skipped: Object.assign({}, out.skipped, { held: undefined }) });
   for (const g of go) {
-    const body = typeof o.body === 'function' ? o.body(g.more, g) : compose(g.more, o.text, o.link);
+    let body = typeof o.body === 'function' ? o.body(g.more, g) : compose(g.more, o.text, o.link);
+    if (!admins[g.email]) body = lhStaff(body, o);   /* patch LEADHIDE: no lead source / plan room / channel to a non-admin's phone */
     let r = { ok: false }; try { r = await sendL(g.phone, body, (o.type === 'lead' || o.lsa) ? leadNum() : fromNum(), undefined, { who: g.name, leadId: s((o.lsa && o.lsa.leadId) || (o.replyTo && o.replyTo.leadId) || o.leadId), code: s(o.lsa && o.lsa.code), type: s(o.type) }); } catch (e) { r = { ok: false, why: s(e && e.message) }; }
     if (r && r.ok) { out.sent++; out.to.push(g.email); }
     else { out.failed = (out.failed || 0) + 1; }
@@ -1008,6 +1009,8 @@ function fitMax(fixed, opt, max){ max = max || MAX; const parts = opt.slice(); c
 /* LEADINFO (owner 12/10: "i need the messages and what they say … when we get the lead text so i know some info on the project before i call
    back"): what the customer said (_lib/leadinfo.js) — their words / the transcript / the voicemail, the source + key facts, "Listen / read all" */
 function LI(){ return require('./leadinfo.js'); }
+/* patch LEADHIDE (owner 12/10): a non-admin's text never names where the lead came from (_lib/leadhide.js staffText) */
+function lhStaff(body, o){ try { return require('./leadhide.js').staffText(body, [], { channel: !!(o && (o.type === 'lead' || o.type === 'assigned' || o.lsa || o.leadId)) }); } catch (e) { return body; } }
 function liRec(r, x){ return Object.assign({}, obj(x), obj(r), { leadExtra: Object.assign({}, obj(obj(x).leadExtra), obj(obj(r).leadExtra)) }); }
 function liPart(rec, o){ try { return LI().part(rec, o); } catch (e) { return ''; } }
 function isLsaLead(r, x){ const it = Object.assign({}, r || {}, x || {}), ex = obj(it.leadExtra); return it.lsaCheck === 'pending' || ex.lsaCheck === 'pending' || /google\s*lsa|local\s*services/i.test([it.source, it.leadSource, ex.leadSource].map(s).join(' ')); }
