@@ -313,8 +313,17 @@ async function postjob(who, b){
   if (!role) return { code: 403, error: isBI ? 'Owners, executives, the office, estimators and project managers post bid items.' : 'Only an Owner, the office, an estimator, or the PM of this job puts it on the bid portal.' };
   const title = (isBI && job && s(job.title)) ? s(job.title) : s(b.title).slice(0, 200); if (!title) return { code: 400, error: 'Give the job a title.' };   /* ESTTYPES: bid items never rename a posted job */
   const keep = (k, v) => b[k] === undefined && job ? v : undefined;   /* a field not sent keeps what the job has */
-  const vis = (isBI && job && b.visibility === undefined) ? (s(job.visibility) === 'public' ? 'public' : 'private') : s(b.visibility) === 'public' ? 'public' : 'private', due = b.due === undefined && job ? validDay(job.bidDueDate) : validDay(b.due);
+  let vis = (isBI && job && b.visibility === undefined) ? (s(job.visibility) === 'public' ? 'public' : 'private') : s(b.visibility) === 'public' ? 'public' : 'private', due = b.due === undefined && job ? validDay(job.bidDueDate) : validDay(b.due);
   if (s(b.due) && !due) return { code: 400, error: 'The bid due date is not a date.' };
+  /* patch DUEFIX (owner 12/10: "it keeps going back to this … i keep changing it"): the 📢 sheet sends the date it was drawn with (baseDue
+     'YYYY-MM-DD|HH:MM'). A sheet opened before the date moved elsewhere (the bid site's ✎ Edit Job Details, 📂 Manage, an addendum), or a
+     sheet draft restored from earlier, sends that old date back — when the sheet did not change the date, the job's newer date stays. */
+  let dueKeep = false;
+  if (job && typeof b.baseDue === 'string' && b.due !== undefined) { const bd = b.baseDue.split('|'), bday = validDay(bd[0]), btm = s(bd[1]);
+    const curK = validDay(job.bidDueDate) + '|' + s(job.bidDueTime), baseK = bday + '|' + btm;
+    if (due + '|' + s(b.dueTime) === baseK && curK !== baseK) dueKeep = true; }
+  if (dueKeep) { due = validDay(job.bidDueDate); b = Object.assign({}, b, { dueTime: s(job.bidDueTime) }); }
+  const dueFrom = job ? validDay(job.bidDueDate) + '|' + s(job.bidDueTime) : '';
   if (vis === 'public' && !due) return { code: 400, error: 'Add a bid due date — a public bid job needs one (or post it private, for invited subs only).' };
   let trades = Array.from(new Set(arr(b.trades).map(x => s(x).slice(0, 60)).filter(Boolean))).slice(0, 30);
   /* patch ESTTYPES: bid items — ONLY the selected scopes go up; a job already on the portal keeps the bid-item trades posted before (adds, never
@@ -336,6 +345,10 @@ async function postjob(who, b){
     status: /^(closed|won|lost|awarded)$/i.test(s(job.status)) ? job.status : 'open', postedAt: job.postedAt || at, postedBy: job.postedBy || who.email, postedByName: job.postedByName || s(who.name) || who.email,
     lastPostedAt: at, lastPostedBy: who.email, crmProjectId: pid || s(job.crmProjectId), crmProjectName: s(b.projectName).slice(0, 200) || s(job.crmProjectName), crmLeadId: leadId || s(job.crmLeadId), crmEstId: estId || s(job.crmEstId),
     pmEmail: low(b.pmEmail).slice(0, 160) || s(job.pmEmail), pmName: s(b.pmName).slice(0, 120) || s(job.pmName), plansLinks: links0 !== undefined ? arr(links0) : cleanLinks(b.links), autoPrivate: false, updatedAt: at });
+  /* patch DUEFIX: a date a person picked on the 📢 sheet is a person's date (stamped — a Lead Inbox update or the CRM's older lead date never
+     puts an older one back); a stale sheet's date was not taken (dueKeep) — logged */
+  if (!isNew && dueFrom !== validDay(job.bidDueDate) + '|' + s(job.bidDueTime)) { job.dueSetAt = at; job.dueSetBy = who.email; delete job.dueSetVia; logTo(job, who, '⏰ Bid due ' + (dueFrom.replace('|', ' ').trim() || 'none') + ' → ' + (s(job.bidDueDate) + ' ' + s(job.bidDueTime)).trim() + ' (📢 bid portal sheet)'); }
+  if (dueKeep) logTo(job, who, '⏰ Bid due kept ' + (s(job.bidDueDate) + ' ' + s(job.bidDueTime)).trim() + ' — the 📢 sheet still showed ' + s(b.baseDue).replace('|', ' ').trim() + ' (the date moved since it was opened)');
   /* patch PLANREQ-F (owner 11/12): OUR bid due (to the GC / owner — the lead's date, staff only) is kept apart from the SUB due date subs see */
   job.tradesPicked = true;   /* patch PLANREQ-H: a person picked them on the sheet */
   if (isBI) {   /* patch ESTTYPES: each selected bid item's scope text on its trade; the record of what was posted (staff only) */

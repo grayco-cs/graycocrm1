@@ -10293,7 +10293,7 @@ W.__GC_STATUSFIX__ = { isTerm:isTerm, norm:norm, sig:sig, stampChanged:stampChan
   firstYear:firstYear, jobYearOf:jobYearOf, stats:function(){ return Object.assign({}, stats); }, _last:LAST };
 })(window);
 </script>
-<!-- GrayCo CRM Build: 33.514-2026-12-10-r189 -->
+<!-- GrayCo CRM Build: 33.515-2026-12-10-r190 -->
 <script>
 /* ===== PERFORMANCE GOVERNOR (must run first) — tames dozens of timers + observers ===== */
 (function(){
@@ -11271,7 +11271,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   window.GC.isUserActive = function(){ return window.__GC_IS_ACTIVE__; };
 
   console.log("[GC] Conservative perf guards active.");
-  console.log("[GC] Build 33.514-2026-12-10-r189");
+  console.log("[GC] Build 33.515-2026-12-10-r190");
   console.log("[GC] Paid-to-date badges DISABLED — use 💎 → 💰 Project Payments.");
 })();
 
@@ -11319,7 +11319,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   // This used to do parseInt("33.1-2026-07-10-v71") -> 33 and compare it against
   // a unix timestamp, so the test was always false and the update bar NEVER
   // appeared. Anyone leaving the CRM open kept running an old build forever.
-  var BUILD_ID = "33.514-2026-12-10-r189"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
+  var BUILD_ID = "33.515-2026-12-10-r190"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
   window.__GC_BUILD_ID__ = BUILD_ID;
   try{ localStorage.setItem('gc_build_id', BUILD_ID); }catch(e){}
 
@@ -140022,7 +140022,15 @@ function fromItem(it, prev){
   }
   l.source = s(it.source) || 'Lead Inbox'; if (!(prev && prev.leadKindManual)) l.leadKind = KIND[low(it.type)] || 'Commercial';   /* patch LEADKINDKEEP: a type a person picked stays */
   if (it.bidRole && !l.bidRoleManual) { l.bidRole = s(it.bidRole); l.bidRoleWhy = s(it.bidRoleWhy); }   /* patch PRIMESUB: the server's prime / sub (a person's choice stays) */
-  l.inboxId = it.id; l.inboxRev = it.rev || 1; if (!l.inboxAt && s(it.receivedAt)) l.inboxAt = s(it.receivedAt);   /* patch LEADSEE: when it reached the inbox */ l.bidDue = (prev && prev.bidDueManual && (s(it.bidDue) === s(prev.bidDueInboxWas) || s(it.bidDue) === s(prev.bidDue))) ? s(prev.bidDue) : s(it.bidDue);   /* LA: a date typed on the lead stays */ l.bidDueWas = s(it.bidDueWas); l.preBid = s(it.preBid); l.bidNumber = s(it.bidNumber);
+  l.inboxId = it.id; l.inboxRev = it.rev || 1; if (!l.inboxAt && s(it.receivedAt)) l.inboxAt = s(it.receivedAt);   /* patch LEADSEE: when it reached the inbox */ /* patch DUEFIX v1 */ (function(){   /* LA: a date typed on the lead stays — unless the Lead Inbox's own date is NEWER (a person there, or a new addendum, stamped) */
+    var pm = !!(prev && prev.bidDueManual && s(prev.bidDue)), id = s(it.bidDue), pd = pm ? s(prev.bidDue) : '';
+    var tms = function(v){ var t = Date.parse(s(v)); return isFinite(t) ? t : 0; };
+    var td = (function(){ try { return new Date().toLocaleString('sv-SE', { timeZone: 'America/Chicago' }).slice(0, 10); } catch (e) { return new Date().toISOString().slice(0, 10); } })();
+    var newer = pm && id && (it.bidDueManual === true || Number(it.bidDueAddendum) > 0) && tms(it.bidDueAt) > tms(prev.bidDueAt) && !(id.slice(0, 10) < td && pd.slice(0, 10) >= td);
+    if (pm && id !== pd && !newer) { l.bidDue = pd; l.bidDueWas = s(prev.bidDueWas); return; }   /* the person's date stays (and its own stamp) */
+    l.bidDue = id; l.bidDueWas = s(it.bidDueWas);
+    if (pm && id !== pd) { l.bidDueAt = s(it.bidDueAt); l.bidDueBy = s(it.bidDueBy) || 'Lead Inbox'; if (Number(it.bidDueAddendum) > 0 && !it.bidDueManual) l.bidDueVia = 'addendum'; else delete l.bidDueVia; }   /* stamped as the inbox's change, never with the old person's time */
+  })(); l.preBid = s(it.preBid); l.bidNumber = s(it.bidNumber);
   ['dueToCompany', 'dueToContact', 'dueToEmail', 'dueToPhone', 'submitMethod', 'submitWhere'].forEach(function(f){ if (!s(l[f]) && s(it[f])) l[f] = s(it[f]); });   /* LA: who it is due to */
   if (s(it.dueSnippet) && !(prev && prev.bidDueManual)) l.dueSnippet = s(it.dueSnippet).slice(0, 300);   /* patch DUESEEN: the e-mail's words for the due date */
   if (it.estimator) { l.estimator = s(it.estimator); l.estimatorEmail = s(it.estimatorEmail); }
@@ -253448,7 +253456,7 @@ var DF = ['gcbp-title', 'gcbp-due', 'gcbp-duet', 'gcbp-addr', 'gcbp-scope', 'gcb
 function dkey(c){ c = c || UI.c || {}; return 'bidpost_' + (c.estId ? 'e:' + c.estId : c.pid ? 'p:' + c.pid : 'l:' + s(c.leadId)); }
 function snap(){
   var m = D.getElementById('gcbp-modal'); if (!m || !UI.c || !m.querySelector('#gcbp-title')) return null;
-  var d = { vis: UI.vis, trades: Object.keys(UI.trades).filter(function(t){ return UI.trades[t]; }).sort(), f: {}, files: [] };
+  var d = { baseDue: UI.baseDue, vis: UI.vis, trades: Object.keys(UI.trades).filter(function(t){ return UI.trades[t]; }).sort(), f: {}, files: [] };
   DF.forEach(function(id){ var e = D.getElementById(id); d.f[id] = e ? String(e.value || '') : ''; });
   m.querySelectorAll('[data-bp-file]').forEach(function(x){ var f = UI.files[+x.getAttribute('data-bp-file')]; if (f && x.checked && !x.disabled) d.files.push(f.ref || f.link); });
   return d;
@@ -253461,7 +253469,8 @@ function keepSoon(){ if (dT) return; dT = later(function(){ dT = 0; keep(); }, 2
 try { W.addEventListener('pagehide', keep); W.addEventListener('beforeunload', keep); } catch (e) {}
 function restore(box){
   var d = W._gcSheetDraft(dkey()).load(24 * 3600e3); if (!d) return false;
-  DF.forEach(function(id){ var e = D.getElementById(id); if (e && d.f && typeof d.f[id] === 'string') e.value = d.f[id]; });
+  var dueOk = (d.baseDue == null && UI.baseDue == null) || d.baseDue === UI.baseDue;   /* patch DUEFIX: the job's date moved since this draft → the draft's date is not put back */
+  DF.forEach(function(id){ if (!dueOk && (id === 'gcbp-due' || id === 'gcbp-duet')) return; var e = D.getElementById(id); if (e && d.f && typeof d.f[id] === 'string') e.value = d.f[id]; });
   UI.vis = d.vis === 'public' ? 'public' : 'private';
   box.querySelectorAll('input[name="gcbp-vis"]').forEach(function(r){ r.checked = r.value === UI.vis; }); box.querySelectorAll('[data-bp-vis] label').forEach(function(x){ var r = x.querySelector('input'); x.classList.toggle('on', !!(r && r.checked)); });
   UI.trades = {}; var wrap = box.querySelector('[data-bp-trades]');
@@ -253558,7 +253567,7 @@ function draw(pj, jl){
   var our = (J && J.ourDue) ? { date: J.ourDue, time: s(J.ourDueTime) } : ourDueOf(l || (e && e.leadId ? lead(e.leadId) : null) || p);   /* patch PLANREQ-F */
   UI.ourOld = ''; if (!J && our.date) { var td0 = new Date(), today0 = td0.getFullYear() + '-' + ('0' + (td0.getMonth() + 1)).slice(-2) + '-' + ('0' + td0.getDate()).slice(-2); if (our.date < today0) { UI.ourOld = our.date; our = { date: '', time: '' }; } }   /* patch BIDPLANS: a bid date that has passed is an old one — not our bid due */
   var due = (J && J.due) || subDue(our.date), dueT = (J && J.due) ? s(J.dueTime) : our.time;
-  UI.our = our;
+  UI.our = our; UI.baseDue = J ? s(J.due) + '|' + s(J.dueTime) : null;   /* patch DUEFIX: the date this sheet was drawn with */
   var scope = J ? s(J.scope) : scopeText(c), specs = J ? s(J.specs) : '';
   var refs = {}; arr(J && J.crmFileRefs).forEach(function(r){ refs[r] = 1; }); var links = {}; arr(J && J.links).forEach(function(x){ links[s(x.url)] = 1; });
   var tl = tradeList(); arr(J && J.trades).forEach(function(t){ if (!tl.some(function(x){ return low(x) === low(t); })) tl.push(t); });
@@ -253604,7 +253613,7 @@ function post(){
   var m = D.getElementById('gcbp-modal'); if (!m) return; var c = UI.c, err = m.querySelector('[data-bp-err]'), go = m.querySelector('[data-bp="post"]');
   var trades = Object.keys(UI.trades).filter(function(t){ return UI.trades[t]; });
   var body = { op: 'postjob', jobId: UI.job && UI.job.id || '', pid: c.pid, leadId: c.leadId, estId: c.estId, title: val('gcbp-title'), address: val('gcbp-addr'), visibility: UI.vis, trades: trades,
-    due: val('gcbp-due'), dueTime: val('gcbp-duet'), ourDue: s(UI.our && UI.our.date), ourDueTime: s(UI.our && UI.our.time), scope: val('gcbp-scope'), specs: val('gcbp-specs'), projectName: c.p ? [s(c.p.autoPO), s(c.p.name)].filter(Boolean).join(' · ') : '', po: s(c.p && c.p.autoPO) };
+    due: val('gcbp-due'), dueTime: val('gcbp-duet'), baseDue: typeof UI.baseDue === 'string' ? UI.baseDue : undefined, ourDue: s(UI.our && UI.our.date), ourDueTime: s(UI.our && UI.our.time), scope: val('gcbp-scope'), specs: val('gcbp-specs'), projectName: c.p ? [s(c.p.autoPO), s(c.p.name)].filter(Boolean).join(' · ') : '', po: s(c.p && c.p.autoPO) };
   var pmN = s(c.p && c.p.pm) || s(c.l && (c.l.pm || c.l.estimator)), pmU = arr(crm().users).filter(function(u){ return u && pmN && low(u.name) === low(pmN); })[0];
   body.pmName = pmN; body.pmEmail = low(pmU && pmU.email) || low(c.p && c.p.pmEmail);
   var files = [], links = arr(UI.job && UI.job.links).slice();
@@ -253751,6 +253760,8 @@ function syncWants(){
     var l = leadOfJob(j, X); if (!l) return;
     var o = ourDueOf(l); if (!o.date) return;
     if (s(j.ourDue) ? (o.date === s(j.ourDue) && o.time === s(j.ourDueTime)) : (o.date === s(j.due) && (!o.time || o.time === s(j.dueTime)))) return;   /* in step */
+    var tdy = (function(){ try { return new Date().toLocaleString('sv-SE', { timeZone: 'America/Chicago' }).slice(0, 10); } catch (e) { return new Date().toISOString().slice(0, 10); } })();
+    if (o.date < tdy && s(j.due) >= tdy) return;   /* patch DUEFIX: an old (passed) lead date never goes over the bid site's live date */
     var manual = !!(l.bidDueManual && s(l.bidDueAt)), auto = false;
     if (manual) { if (dms(l.bidDueAt) <= Math.max(dms(j.dueSetAt), dms(j.lastPostedAt), dms(j.postedAt), dms(j.createdAt))) return; }   /* the bid site's date is newer: it stays */
     else { if (!s(j.leadId) || s(j.crmLeadId) || s(j.ourDue) || s(j.dueSetAt)) return; auto = true; }   /* an automatic date: only a Lead Inbox copy nobody set by hand */

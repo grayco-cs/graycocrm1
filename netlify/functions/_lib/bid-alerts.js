@@ -457,7 +457,13 @@ function make(d){
   }
   /* patch BIDMERGE (owner 11/02): another trade or another GC for a project we already have is NOT a new lead and sends nothing —
      except when it brings the project's earliest bid due SOONER: then one short note, once per project and new date */
-  function mailSooner(x, was){
+  function mailSooner(x, was, why){
+    if (why) {   /* patch DUEFIX: a new addendum moved the date (sooner or later) */
+      const subject = ('📅 Bid due date changed (' + why.split(' — ')[0] + '): ' + x.title + ' — now ' + fmtDue(x.bidDue) + (was ? ' (was ' + fmtDue(was) + ')' : '')).slice(0, 250);
+      const html = frame('GrayCo — bid due date changed', '<b>' + esc(x.title) + '</b> is now due <b>' + esc(fmtDue(x.bidDue)) + '</b>' + (was ? ' (was ' + esc(fmtDue(was)) + ')' : '') + ' — ' + esc(why) + '.', rowHtml(x), FOOT);
+      const text = subject + '\n\n' + x.title + ' — ' + dueLine(x) + (was ? ' (was ' + fmtDue(was) + ')' : '') + ' — ' + why + '\n\nOpen Leads: ' + site() + '/#leads';
+      return { subject, html, text, leadKey: x.key, push: { title: subject.slice(0, 100), body: (x.title + ' — now ' + fmtDue(x.bidDue)).slice(0, 180), tag: 'lead-due-' + x.key } };
+    }
     const subject = ('📅 Bid due date moved sooner: ' + x.title + ' — now ' + fmtDue(x.bidDue) + (was ? ' (was ' + fmtDue(was) + ')' : '')).slice(0, 250);
     const gcs = arr(x.gcs).length > 1 ? ' It is on ' + arr(x.gcs).length + ' GCs\' invitations; the lead lists them all.' : '';
     const html = frame('GrayCo — bid due date moved sooner', 'A new invitation for <b>' + esc(x.title) + '</b> is due <b>' + esc(fmtDue(x.bidDue)) + '</b>' + (was ? ' — sooner than ' + esc(fmtDue(was)) : '') + '.' + esc(gcs), rowHtml(x), FOOT);
@@ -480,8 +486,8 @@ function make(d){
       const x = Object.assign(entry(it), { gcs: arr(it.gcs) });
       /* OWNWEEK (owner 12/9): the due date changed on an Estimator's bid → his batched e-mail (_lib/estmail.js (e)), not a separate one */
       let asg = [x.assigneeEmail].concat(x.coEmails || []).filter(Boolean);
-      try { const q = await require('./estmail.js').add({ id: 'due:' + s(x.key) + ':' + s(x.bidDue), kind: 'gc', est: low(x.assigneeEmail), bid: s(x.key), title: x.title, line: 'Bid due date moved sooner: ' + fmtDue(x.bidDue) + (it.dueWas ? ' (was ' + fmtDue(it.dueWas) + ')' : ''), due: s(x.bidDue).slice(0, 10) }); if (q && q.est) asg = asg.filter(e => low(e) !== low(x.assigneeEmail)); } catch (e) {}
-      const r = await deliver(mailSooner(x, s(it.dueWas)), asg, null, null, { kind: 'bids', assigned: [x.assigneeEmail].filter(Boolean) });   /* NOTIFYPROF */
+      try { const q = await require('./estmail.js').add({ id: 'due:' + s(x.key) + ':' + s(x.bidDue), kind: 'gc', est: low(x.assigneeEmail), bid: s(x.key), title: x.title, line: (s(it.dueWhy) ? 'Bid due date changed (' + s(it.dueWhy).split(' — ')[0] + '): ' : 'Bid due date moved sooner: ') + fmtDue(x.bidDue) + (it.dueWas ? ' (was ' + fmtDue(it.dueWas) + ')' : ''),   /* + patch DUEFIX */ due: s(x.bidDue).slice(0, 10) }); if (q && q.est) asg = asg.filter(e => low(e) !== low(x.assigneeEmail)); } catch (e) {}
+      const r = await deliver(mailSooner(x, s(it.dueWas), s(it.dueWhy)), asg, null, null, { kind: 'bids', assigned: [x.assigneeEmail].filter(Boolean) });   /* NOTIFYPROF */
       out.messages++; if (r.ok) out.sent++; else out.why = r.why;
     }
     return out;
