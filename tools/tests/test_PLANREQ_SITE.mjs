@@ -145,7 +145,7 @@ const S = await page(D); await login(S, 'sam@sampledrywall.test', 'Sub-Pass-123'
 await openJob(S, 'Sample Clinic Remodel (no plans yet)');
 await S.waitForSelector('[data-planreq-open="big"]', { timeout: 20000 });
 const b1 = await S.evaluate(() => ({ btn: document.querySelector('[data-planreq-open="big"]').textContent, box: document.getElementById('plans-request').innerText }));
-ok('1 a job with no plans: "📐 Plans coming soon" (patch BIDPLANS) + the "📩 Request plans / more info" button (optional)', /📩 Request plans \/ more info/.test(b1.btn) && /Plans coming soon/.test(b1.box), b1);
+ok('1 a job with no plans: "📐 Plans coming soon" (patch BIDPLANS) + "📄 Request plans" (patch SUBPLANS) + the "📩 Request more info" link (optional)', /📩 Request more info/.test(b1.btn) && /📄 Request plans/.test(b1.box) && /Plans coming soon/.test(b1.box), b1);
 await S.evaluate(() => document.getElementById('plans-request').scrollIntoView({ block: 'center' }));
 await shot(S, 'pr01_bidsite_sub_noplans_button');
 await S.click('[data-planreq-open="big"]');
@@ -160,10 +160,10 @@ await shot(S, 'pr02_bidsite_sub_request_form');
 await S.click('[data-plans="ask"]');
 await S.waitForSelector('[data-plans="asked"]', { timeout: 20000 });
 const q1 = await waitFor(() => rowOf('planreqs/j_np__u_sam'));
-ok('1 sent: "✓ Request sent … Plans, Site walk / access" on the page', /Request sent .*: Plans, Site walk \/ access/.test(await S.textContent('[data-plans="asked"]')), await S.textContent('[data-plans="asked"]'));
+ok('1 sent: "✓ Requested — the estimator will add plans here" on the page (patch SUBPLANS)', /Requested — the estimator will add plans here/.test(await S.textContent('[data-plans="asked"]')), await S.textContent('[data-plans="asked"]'));
 ok('1 the request is saved (who, needs, note, phone from the profile), open', q1 && q1.status === 'open' && q1.needs.join() === 'plans,sitewalk' && q1.phone === '901-555-0141' && /walk-through/.test(q1.note), q1);
 const td = kvl('gc_office_tasks').find(x => x.id === 'planreq_j_np__u_sam'), jm = kvl('gc_job_messages').find(x => x.planReqId === 'j_np__u_sam');
-ok('1 the PM\'s To-Do "📩 Sample Drywall LLC asked for plans — Sample Clinic Remodel (no plans yet)" and a 💬 Job Messages post naming @Sample PM', td && td.label === '📩 Sample Drywall LLC asked for plans — Sample Clinic Remodel (no plans yet)' && td.assignees.join() === 'samplepm@grayco-cs.com' && jm && /^📩 @Sample PM — Sample Drywall LLC/.test(jm.text) && jm.notify[0].e === 'samplepm@grayco-cs.com', { td, jm });
+ok('1 the To-Do "📩 Sample Drywall LLC asked for plans — Sample Clinic Remodel (no plans yet)" and a 💬 Job Messages post — the PM here is an ADMIN and there is no estimator → the office (patch SUBPLANS), never the admin', td && td.label === '📩 Sample Drywall LLC asked for plans — Sample Clinic Remodel (no plans yet)' && td.assignees.join() === 'office@grayco-cs.com' && jm && /^📩 @Office — Sample Drywall LLC/.test(jm.text) && jm.notify[0].e === 'office@grayco-cs.com', { td, jm });
 await shot(S, 'pr03_bidsite_sub_request_sent');
 /* 2. a job with plans: the small link; the phone */
 const S2 = await page(D); await openJob(S2, 'Sample Office Refresh (has plans)');

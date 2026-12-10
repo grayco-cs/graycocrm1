@@ -159,6 +159,7 @@ const T = {
     lastActivity: 'Last Activity', noActivity: 'No activity yet.',
     markWon: 'Mark Won', markLost: 'Mark Lost', wonJob: 'WON', lostJob: 'LOST',
     noPlansYet: 'No plans yet.', requestPlans: "Request plans — I'm interested in bidding", plansNoneYet: 'GrayCo is getting the plans ready — they will show right here. You don\'t need to ask; use the button only if you want a note when they are posted or need something else.', plansSoon: '📐 Plans coming soon', noPlansStaff: 'No plans uploaded yet — add plans (subs see "Plans coming soon").', plansNotePh: 'Note for GrayCo (optional) — e.g. your trade or what you need',
+    spReqBtn: '📄 Request plans', spReqd: 'Requested — the estimator will add plans here', spPlanQ: 'Plans & scope questions', spEst: 'Estimator', spOffice: 'the GrayCo office',   /* patch SUBPLANS */
     prBtn: '📩 Request plans / more info', prSmall: '📩 Request more info', prTitle: 'Request plans / more info', prWhat: 'What do you need?', prPlans: 'Plans', prSpecs: 'Specs', prSitewalk: 'Site walk / access', prOther: 'Other',
     prNotePh: 'Note for GrayCo (optional) — e.g. which sheets, your trade, best time for a walk', prFrom: 'From (your profile)', prSend: 'Send request', prCancel: 'Cancel', prPickOne: 'Tick what you need.', prOtherNote: 'Write what you need.',
     prSent: 'Request sent — the job\'s PM / estimator will get back to you.', prOpen: 'Request sent {d}', prWaiting: 'GrayCo\'s PM / estimator has it — you will hear back here and by e-mail.', prPosted: 'Plans are now posted — see them below.',
@@ -494,6 +495,7 @@ const T = {
     lastActivity: 'Última Actividad', noActivity: 'Sin actividad aún.',
     markWon: 'Marcar Ganado', markLost: 'Marcar Perdido', wonJob: 'GANADO', lostJob: 'PERDIDO',
     noPlansYet: 'Todavía no hay planos.', requestPlans: 'Pedir planos — quiero cotizar', plansNoneYet: 'GrayCo está preparando los planos — aparecerán aquí mismo. No necesita pedirlos; use el botón solo si quiere un aviso cuando estén publicados o necesita otra cosa.', plansSoon: '📐 Planos próximamente', noPlansStaff: 'Todavía no se han subido planos — agregue los planos (los subs ven "Planos próximamente").', plansNotePh: 'Nota para GrayCo (opcional) — por ejemplo su oficio o lo que necesita',
+    spReqBtn: '📄 Pedir planos', spReqd: 'Pedido — el estimador pondrá los planos aquí', spPlanQ: 'Preguntas de planos y alcance', spEst: 'Estimador', spOffice: 'la oficina de GrayCo',   /* patch SUBPLANS */
     prBtn: '📩 Pedir planos / más información', prSmall: '📩 Pedir más información', prTitle: 'Pedir planos / más información', prWhat: '¿Qué necesita?', prPlans: 'Planos', prSpecs: 'Especificaciones', prSitewalk: 'Visita al sitio / acceso', prOther: 'Otro',
     prNotePh: 'Nota para GrayCo (opcional) — p. ej. qué hojas, su oficio, mejor hora para la visita', prFrom: 'De (su perfil)', prSend: 'Enviar pedido', prCancel: 'Cancelar', prPickOne: 'Marque lo que necesita.', prOtherNote: 'Escriba lo que necesita.',
     prSent: 'Pedido enviado — el gerente / estimador del trabajo le responderá.', prOpen: 'Pedido enviado {d}', prWaiting: 'El gerente / estimador de GrayCo lo tiene — le responderán aquí y por correo.', prPosted: 'Los planos ya están publicados — véalos abajo.',
@@ -3500,6 +3502,11 @@ function AddendumEdit({ t, job, a, showToast, setJobs, onClose }) {
   );
 }
 
+function pc0(job) { return !!(job && job.planContact); }
+function PlanContactLine({ t, pc }) {   /* patch SUBPLANS */
+  return (<div data-plancontact={pc.role === 'office' ? 'office' : 'estimator'} style={{ fontSize: 13, color: styles.text2, marginBottom: 6 }}>{t.spPlanQ}: <b style={{ color: styles.text }}>{pc.role === 'office' ? t.spOffice : t.spEst + ' ' + (pc.name || '')}</b>
+    {pc.phone ? <> · <a href={`tel:${String(pc.phone).replace(/[^\d+]/g, '')}`} style={{ color: styles.accentDk || styles.primary, fontWeight: 700 }}>📞 {pc.phone}</a></> : null}</div>);
+}
 function PlansRequests({ t, job, user, isAdmin, showToast, onAdded, onLink, onAddendum }) {
   const [reqs, setReqs] = useState(null);
   const [note, setNote] = useState('');
@@ -3514,6 +3521,12 @@ function PlansRequests({ t, job, user, isAdmin, showToast, onAdded, onLink, onAd
     api('load', { keys: ['planreqs'] }).then(r => { if (!off) setReqs(((r && r.data && r.data.planreqs) || []).filter(q => q.jobId === job.id)); }).catch(() => { if (!off) setReqs([]); });
     return () => { off = true; };
   }, [job.id]);
+  async function askPlans() {   /* patch SUBPLANS: no plans → one tap asks the estimator for them */
+    setErr(''); setBusy(true);
+    try { const r = await api('request-plans', { jobId: job.id, needs: ['plans'], note: '' }); setReqs([...(reqs || []).filter(q => q.jobId !== job.id), r.request || { jobId: job.id, status: 'open', needs: ['plans'] }]); showToast(t.spReqd); }
+    catch (e) { setErr(e.message); showToast(e.message, 'error'); }
+    setBusy(false);
+  }
   async function ask() {
     const picked = PR_KEYS.filter(k => needs[k]);
     setErr('');
@@ -3594,19 +3607,27 @@ function PlansRequests({ t, job, user, isAdmin, showToast, onAdded, onLink, onAd
     return (
       <div id="plans-request" data-planreq-small="1" style={{ marginBottom: 10 }}>
         {status && <div style={{ marginBottom: 6, padding: 10, borderRadius: 8, background: styles.cream, border: `1px solid ${styles.border}` }}>{status}</div>}
+        {pc0(job) && <PlanContactLine t={t} pc={job.planContact} />}
         {!mineOpen && !form && <button type="button" data-planreq-open="small" onClick={() => setForm(true)} style={{ background: 'none', border: 0, padding: '6px 0', color: styles.accentDk || styles.primary, fontWeight: 700, cursor: 'pointer', fontSize: 14, textDecoration: 'underline' }}>{mine ? t.prAgain : t.prSmall}</button>}
         {formBox}
       </div>);
   }
+  const pc = job.planContact;   /* patch SUBPLANS: who to ask about plans / scope — the estimator, else the office line (never an Owner / Admin) */
+  const planLine = pc ? <div style={{ marginTop: 8 }}><PlanContactLine t={t} pc={pc} /></div> : null;
   return (
     <div id="plans-request" data-planreq-big="1" data-plans-soon="1" style={{ marginBottom: 12, padding: 12, borderRadius: 8, background: '#FFFBEB', border: `1px solid ${styles.accent}` }}>
       {!mineOpen && <div data-plans-soon-title="1" style={{ fontWeight: 700, fontSize: 15, marginBottom: 4 }}>{t.plansSoon}</div>}
-      {status}
+      {mineOpen && (mine.needs || ['plans']).indexOf('plans') > -1 ? <div data-plans="asked" data-spreq="open" style={{ fontWeight: 600 }}>✓ {t.spReqd}</div> : status}
+      {err && !form && <div role="alert" data-planreq-err="1" style={{ color: '#B91C1C', fontSize: 13 }}>{err}</div>}
       {!mineOpen && !form && <>
         <div style={{ fontSize: 13, margin: status ? '8px 0' : '0 0 8px' }}>{t.plansNoneYet}</div>
-        <Btn variant="ghost" size="sm" data-planreq-open="big" onClick={() => setForm(true)}>{mine ? t.prAgain : t.prBtn}</Btn>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+          <Btn variant="ghost" size="sm" data-spreq="btn" disabled={busy} onClick={askPlans}>{t.spReqBtn}</Btn>
+          <button type="button" data-planreq-open="big" onClick={() => setForm(true)} style={{ background: 'none', border: 0, padding: '6px 0', color: styles.accentDk || styles.primary, fontWeight: 700, cursor: 'pointer', fontSize: 14, textDecoration: 'underline' }}>{mine ? t.prAgain : t.prSmall}</button>
+        </div>
       </>}
       {formBox}
+      {planLine}
     </div>
   );
 }

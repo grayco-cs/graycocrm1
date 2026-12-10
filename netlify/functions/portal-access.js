@@ -303,6 +303,23 @@ function pmOf(data, p){
   if (u.name && !require('./_lib/people.js').isActive(u)) { const h = require('./_lib/people.js').seniorPm(data.users, data.gc_senior_pm); u = h || {}; n = h ? s(h.name) : ''; }
   return { name: n || 'GrayCo office', phone: s(u.phone || u.cell || u.mobile) || OFFICE_PHONE, email: low(u.email) || OFFICE_EMAIL };
 }
+/* patch SUBPLANS (owner 12/10: "I just had a sub call me about plans. I don't want that to happen as the admin even if I'm PM. He should call
+   the estimator, or he can request plans if there are no plans."): a sub's view never names a person whose ROLE is Owner / Admin / Executive
+   as their PM / contact — even when that person IS the job's PM — the office's main line instead; plans / scope questions → the estimator
+   (subportal.js subPlanContact: the job's, else the bid's / lead's; else the office). The rule cannot be checked → the office line. */
+const SUB_OFFICE = { name: 'GrayCo office', phone: OFFICE_PHONE, email: OFFICE_EMAIL, office: true };
+async function subPmGate(){
+  let isB = null; try { isB = await HUB().subBoss({}); } catch (e) { isB = null; }
+  return function(pm){
+    if (!pm || typeof pm !== 'object' || (!s(pm.name) && !s(pm.email))) return pm;
+    if (low(pm.email) === low(OFFICE_EMAIL) && (!s(pm.name) || pm.name === 'GrayCo office')) return pm;
+    return !isB || isB({ email: low(pm.email), name: s(pm.name) }) ? Object.assign({}, SUB_OFFICE) : pm;
+  };
+}
+async function subPlanFor(p){
+  let c = null; try { c = await HUB().subPlanContact({ id: 'crm:' + s(p.id), crmProjectId: s(p.id), crmLeadId: s(p.leadId || p.fromLeadId), contacts: {} }, {}); } catch (e) { c = null; }
+  return c ? { role: c.role === 'office' ? 'office' : 'estimator', name: clip(c.name, 120), phone: clip(c.phone, 40), email: okEmail(low(c.email)) ? low(c.email) : '' } : { role: 'office', name: SUB_OFFICE.name, phone: OFFICE_PHONE, email: OFFICE_EMAIL };
+}
 function settingsOf(data){ const v = data.gc_sub_portal_settings; return (v && typeof v === 'object' && !Array.isArray(v)) ? v : {}; }
 
 /* ── files: the CRM's private bucket (content-addressed: sb:crm-files/<sha256>.<ext>) ── */
@@ -1412,6 +1429,7 @@ async function custMsgNotify(p, msgId, text){
 }
 async function pHome(ctx){
   const sub = ctx.sub, data = ctx.data, pids = ctx.jobs.map(function(p){ return s(p.id); });
+  const pmGate = await subPmGate();   /* patch SUBPLANS */
   const events = await dbGet('gc_sub_event', 'select=id,kind,project_id,data,applied_at,created_at&sub_id=' + eq(sub.id) + '&kind=in.(paper,punch)&order=created_at.desc&limit=200');
   const unread = await unreadFor(pids, 's:' + sub.id);
   const today = new Date().toISOString().slice(0, 10), week = new Date(Date.now() + 7 * 864e5).toISOString().slice(0, 10);
@@ -1435,7 +1453,7 @@ async function pHome(ctx){
     ok: true, kind: 'partner', lang: lang(sub.lang),
     me: { name: s(sub.contact) || s(sub.name), company: s(sub.company || sub.name), trade: s(sub.trade || sub.cat) },
     office: { phone: OFFICE_PHONE, email: OFFICE_EMAIL },
-    jobs: ctx.jobs.map(function(p){ const r = rowFor(p, sub); const pm = pmOf(data, p);
+    jobs: ctx.jobs.map(function(p){ const r = rowFor(p, sub); const pm = pmGate(pmOf(data, p));   /* patch SUBPLANS */
       return { id: s(p.id), name: s(p.name), address: s(p.address), maps: SW().mapsOf(p.address), po: SW().poOf(p), status: s(r.status) || 'Awarded', start: ymd(r.startDate || p.startDate), end: ymd(r.endDate || p.endDate),
         pct: num(r.pct), unread: unread[s(p.id)] || 0,
         scopes: ctx.scopes.filter(function(x){ return s(x.project_id) === s(p.id); }).map(function(x){ const o = scopeOut(x, {}); return { id: o.id, kind: o.kind, title: o.title, total: o.total, status: o.status }; }),   /* patch SUBSIMPLE: their scope / COs on the job card */
@@ -1521,7 +1539,8 @@ async function pJob(ctx, pid){
     photoRule: await photoState(ctx, p).then(function(g){ return { need: g.need, have: g.have, days: g.days, invoiceOk: g.ok, message: g.message || '', afterNeed: g.afterNeed, afterHave: g.afterHave }; }, function(){ return null; }),
     insurance: p.isInsurance === true || /insurance|claim|mitigation|water|fire|storm/i.test(s(p.type || p.jobType || p.projectType)),   /* SUBAFTER: only a yes/no (never the carrier or the claim) — for the "video before you start" tip */
     care: p.companyId === 'mitigation' || /fire|smoke|water|flood|mitigat|board|tarp|storm|sewage|emergency/i.test(s(p.type || p.jobType || p.projectType) + ' ' + s(p.name)),   /* CARE (owner 11/11): an emergency loss — the "how we treat this customer" card (a yes/no only) */
-    pm: pmOf(data, p), office: { phone: OFFICE_PHONE, email: OFFICE_EMAIL },
+    pm: (await subPmGate())(pmOf(data, p)), office: { phone: OFFICE_PHONE, email: OFFICE_EMAIL },   /* patch SUBPLANS: never an Owner / Admin as the PM */
+    plan: await subPlanFor(p),   /* patch SUBPLANS: who to ask about plans / scope */
     schedule: schedFor(data, [p], sub).filter(function(x){ return !x.fromSub; }),   /* patch SUBSCHED: the sub's own entries show in mySched */
     mySched: await SSCH().partner(ctx, { projectId: p.id, op: 'list' }, schedDeps(data)).catch(function(){ return null; }),
     scopes: scopes.filter(function(x){ return x.kind !== 'co'; }).map(function(x){ return scopeOut(x, signed); }),
@@ -1543,6 +1562,7 @@ async function pJob(ctx, pid){
     signPapers: await SSG().forSub(sub, [s(p.id)]).catch(function(){ return []; })   /* patch PORTALDOCS2 */
   };
   try { out.ssched = SY().subView(data, p, sub, Object.values(((await x10Lib().kvGet(SY().KEY)) || {}).list || {}), todayCentral(), rowIsSub); } catch (e) { out.ssched = null; }   /* patch SCHEDSYNC: 📅 Your schedule on <job> */
+  try { out.planReq = await HUB().jobPlanReqState(s(sub.id), s(p.id), arr(out.docs).length > 0); } catch (e) { out.planReq = null; }   /* patch SUBPLANS: their 📄 Request plans */
   try { const ix = await inspOf(ctx, p); out.inspections = ix.list; out.inspReqs = ix.reqs; out.inspTypes = IN2().TYPES.map(function(t){ return { k: t[0], l: t[1] }; }); } catch (e) { out.inspections = []; out.inspReqs = []; }   /* patch INSPECT2 */
   return out;
 }
@@ -1871,6 +1891,7 @@ async function partnerAction(action, body, ctx){
   if (action === 'p-sched-req') return SY().partner(ctx, body, syDeps(ctx.data));   /* patch SCHEDSYNC */
   if (action === 'p-sched') return SSCH().partner(ctx, body, schedDeps(ctx.data));   /* patch SUBSCHED: 📅 My schedule for this job (list / save / cancel) */
   if (action === 'p-bid-zip') return pBidZip(sub, body);   /* patch SUBFLOW: ⬇ All plans (ZIP) */
+  if (action === 'p-plan-request') return pPlanRequest(ctx, body);   /* patch SUBPLANS: 📄 Request plans on an awarded job with none shared */
   if (action === 'p-bid-request') return pBidRequest(sub, body);   /* patch PLANREQ: 📩 Request plans / more info */           /* patch BIDPOST: ❓ Ask a question about a job */         /* patch SUBBIDS: send / update their bid (papers first) */
   throw Fail(400, 'Bad request');
 }
@@ -2114,7 +2135,7 @@ async function pBidJobs(sub){
   if (ids.length) { try { (await HUB().listRows([HUB().eq('collection', 'planreqs'), HUB().eq('user_id', s(c.profile.id))])).forEach(function(r){ reqs[s(r.job_id)] = HUB().subReqView(r.data); }); } catch (e) {} }
   const views = {}; ids.forEach(function(id){ views[id] = HUB().subJobView(sc.jobs[id].data || {}, trades, planRaw[id]);   /* patch BIDFORM: + the plan list's 🔒 marks */ if (arr(views[id].tradeScopes).some(function(x){ return arr(x.files).length; })) signQ.push(views[id].tradeScopes); if (arr(views[id].addenda).length) signQ.push(views[id].addenda); });   /* patch SUBFLOW: + the published addenda's files */
   try { const gv = await HUB().phoneGateJobs(ids.map(function(id){ return views[id]; }), {}); ids.forEach(function(id, i){ views[id] = gv[i]; }); } catch (e) {   /* patch CONTACTPHONE2: never an admin / owner / executive's phone to a sub */
-    ids.forEach(function(id){ const c = views[id] && views[id].contacts; if (c && typeof c === 'object') { views[id] = Object.assign({}, views[id], { contacts: Object.assign({}, c, { pmPhone: '', estPhone: '' }) }); } }); }   /* the rule cannot be checked → no saved phone at all */
+    ids.forEach(function(id){ const c = views[id] && views[id].contacts; if (c && typeof c === 'object') { views[id] = Object.assign({}, views[id], { contacts: {}, contactOffice: true, planContact: { role: 'office', name: SUB_OFFICE.name, phone: OFFICE_PHONE, email: OFFICE_EMAIL } }); } }); }   /* patch SUBPLANS: nobody named at all */   /* the rule cannot be checked → no saved phone at all */
   if (signQ.length) { try { await HUB().signAll(signQ); } catch (e) {} }   /* patch PLANREQ-C: their trades' scope files, as 8-hour links */
   let bst = { notes: [], intents: {} }; try { bst = await require('./_lib/bidintent.js').stateOf(c.profile.id, ids, low(c.profile.email)); } catch (e) {}   /* patch BIDREMIND2 */
   const jobs = ids.map(function(id){
@@ -2128,8 +2149,10 @@ async function pBidJobs(sub){
       addenda: arr(j.addenda).filter(function(a){ return a && a.publishedAt; }).sort(function(a, b){ return (Number(b.num) || 0) - (Number(a.num) || 0); }).slice(0, 30).map(function(a){ return { num: Number(a.num) || 0, title: clip(a.title, 200), date: ymd(a.date), text: clip(a.text, 8000), dueTo: clip(a.dueTo, 30), updatedAt: clip(a.updatedAt, 40),   /* patch ADDEDIT: "Updated <date>" */
         files: arr(a.files).slice(0, 20).map(function(f){ return /^https:\/\//.test(s(f.dataUrl)) ? { name: clip(f.name, 160) || 'Addendum', url: f.dataUrl } : null; }).filter(Boolean) }; }),   /* patch SUBFLOW: 📎 Addenda (as on the bid site) */
       intent: s(bst.intents[s(id)]), reminder: bst.notes.filter(function(n){ return n.jobId === s(id) && !n.readAt; })[0] || null,   /* patch BIDREMIND2: ✋ / 🚫 and the 🔔 bid-due reminder */
+      plan: j.planContact ? { role: j.planContact.role === 'office' ? 'office' : 'estimator', name: clip(j.planContact.name, 120), phone: clip(j.planContact.phone, 40), email: okEmail(low(j.planContact.email)) ? low(j.planContact.email) : '' } : { role: 'office', name: SUB_OFFICE.name, phone: OFFICE_PHONE, email: OFFICE_EMAIL },   /* patch SUBPLANS */
       messages: (msgs[id] || []).sort(function(a, b){ return s(a.at).localeCompare(s(b.at)); }).slice(-40), pastDue: !!HUB().dueOver(sc.jobs[id].data || {}), lateBid: open && !!(sc.late && sc.late[id]) };   /* patch SUBFLOW · LATEBID: past due and still on their list → a ⏰ late bid */
   });
+  try { const g = await subPmGate(); jobs.forEach(function(j){ if (j.myBid && j.myBid.award && j.myBid.award.pm) { const pm = g(j.myBid.award.pm); j.myBid.award.pm = pm && pm.office ? { name: pm.name, phone: pm.phone, email: pm.email } : pm; } }); } catch (e) {}   /* patch SUBPLANS: an award saved with an Owner / Admin as the PM */
   jobs.forEach(function(j){ if (bnT[j.id]) j.bidNotes = bnT[j.id]; if (j.myBid && mine[j.id] && mine[j.id].emailed) j.myBid.emailed = true; });   /* patch BIDNOTE */
   jobs.sort(function(a, b){ return (b.canBid ? 1 : 0) - (a.canBid ? 1 : 0) || (b.invited ? 1 : 0) - (a.invited ? 1 : 0) || (a.bidDueDate || '9').localeCompare(b.bidDueDate || '9'); });
   return { ok: true, linked: true, approved: true, url: bidsBase(), docs: docs, jobs: jobs.slice(0, 60), reminders: bst.notes.filter(function(n){ return !n.readAt && (!n.jobId || ids.indexOf(n.jobId) > -1); }).slice(0, 10),   /* patch SUBQUIET: + job-less notices */ me: { company: clip(c.profile.company, 160), name: clip(c.profile.name, 120), phone: clip(c.profile.phone, 40), email: low(c.profile.email), trades: (Array.isArray(c.profile.trades) ? c.profile.trades : []).map(function(x){ return clip(x, 60); }).slice(0, 20) } };   /* patch PLANREQ: the request form shows who it is from; PLANREQ-T: their trades ("Your trade") */
@@ -2172,6 +2195,16 @@ async function pBidZip(sub, body){   /* patch SUBFLOW: every plan file of a bid 
   if (!c.sc.jobs[jobId]) throw Fail(403, 'That job is not open to you.');
   const r = await HUB().plansZip(c.who, { jobId: jobId }, { scope: c.sc });
   return { ok: true, url: r.url, name: r.name, files: r.files };
+}
+/* patch SUBPLANS: 📄 Request plans on a job of theirs that has no plans / documents shared with subs → the estimator's (else the office's)
+   🔔 notice + To-Do + a 💬 Job Messages post (subportal.js requestJobPlans) — one open request per sub per job; no text, no e-mail */
+async function pPlanRequest(ctx, body){
+  const sub = ctx.sub, p = ctx.jobs.find(function(j){ return s(j.id) === s(body.projectId); });
+  if (!p) throw Fail(404, 'That job is not one of yours.');
+  if ((await subDocs(ctx.data, p, sub)).length) throw Fail(409, 'This job already has plans — open them under Plans & documents.');
+  const r = await HUB().requestJobPlans({ subId: s(sub.id), company: s(sub.company || sub.name), name: s(sub.contact) || s(sub.name), phone: s(sub.phone), email: low(sub.email),
+    pid: s(p.id), job: s(p.name), crmLeadId: s(p.leadId || p.fromLeadId), lang: lang(sub.lang) });
+  return { ok: true, already: !!r.already, request: r.request };
 }
 async function pBidRequest(sub, body){   /* patch PLANREQ: the bid site's request (one open per sub per job; the PM + estimator hear) */
   const jobId = bidJobId(body.jobId); if (!jobId) throw Fail(400, 'Pick a job.');
@@ -2896,6 +2929,7 @@ exports.handler = async function (event) {
       if (action === 'c-jobs') return reply(200, await withToSign(await customerAction(action, body, pids, event)));   /* patch PORTALFIX2: "✍️ N to sign" on the job switcher */
       return reply(200, await customerAction(action, body, pids, event));   /* patch PORTALTEAM: + event (who is writing) */
     }
+    if (action === 'p-plan-request' && limited(ip, 'bid')) return reply(429, { ok: false, error: 'Too many requests sent from here. Wait a few minutes.' });   /* patch SUBPLANS */
     if (action === 'p-bid-request' && limited(ip, 'bid')) return reply(429, { ok: false, error: 'Too many requests sent from here. Wait a few minutes.' });   /* patch PLANREQ */
     if (action === 'p-bid-ask' && limited(ip, 'bid')) return reply(429, { ok: false, error: 'Too many questions sent from here. Wait a few minutes.' });   /* patch BIDPOST */
     if (action === 'p-insp-req' && limited(ip, 'sched')) return reply(429, { ok: false, error: 'Too many requests sent from here. Wait a few minutes.' });   /* patch INSPECT2 */
@@ -2944,3 +2978,4 @@ exports._match = { crmSubOf: crmSubOf, subResolve: subResolve, partnerMatch: par
 /* patch SUBACCT: Admin → 🔐 Sub portal accounts (netlify/functions/sub-accounts.js) uses the same links, matcher and records */
 exports._acct = { crmData: function(f){ return crmData(f); }, crmSubs: crmSubs, subById: subById, crmSubOf: crmSubOf, bidSubId: bidSubId, linkFor: linkFor,
   subLinkActive: function(){ return subLinkActive.apply(null, arguments); }, subLinkCreate: function(){ return subLinkCreate.apply(null, arguments); }, subLinkRevoke: function(){ return subLinkRevoke.apply(null, arguments); }, subOff: subOff };
+exports._subplans = { subPmGate: subPmGate, subPlanFor: subPlanFor, pPlanRequest: function(){ return pPlanRequest.apply(null, arguments); }, pJob: function(){ return pJob.apply(null, arguments); }, pHome: function(){ return pHome.apply(null, arguments); } };   /* patch SUBPLANS: tests */

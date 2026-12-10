@@ -865,14 +865,16 @@ function awardMail(o, es){
     '¡Felicidades! GrayCo Construction Services le adjudicó ' + (trade ? '<b>' + SP.esc(trade) + '</b> en ' : '') + '<b>' + SP.esc(title) + '</b>' + (s(o.job.address) ? ' (' + SP.esc(o.job.address) + ')' : '') + '.',
     amt ? 'Su oferta: <b>' + amt + '</b>' : '',
     s(o.po || o.job.poNumber) ? 'PO del trabajo: <b>' + SP.esc(s(o.po || o.job.poNumber)) + '</b> (póngalo en cada factura y recibo)' : '',   /* patch BIDPO */
-    pmBits ? 'Su gerente de proyecto en GrayCo: <b>' + pmBits + '</b>' : '',
+    pmBits ? (pm.role === 'office' ? 'Su contacto en GrayCo: <b>' : 'Su gerente de proyecto en GrayCo: <b>') + pmBits + '</b>' : '',
+    o.plan ? SP.esc(require('./_lib/subplans.js').line(o.plan, true)) : '',   /* patch SUBPLANS */
     'Próximos pasos: GrayCo le enviará su contrato de subcontratista / el alcance para firmar en su Portal GrayCo.',
     ex.length ? '<b>Por favor confirme esto antes de finalizar:</b><br>' + exHtml : ''
   ] : [
     'Congratulations! GrayCo Construction Services has awarded you ' + (trade ? '<b>' + SP.esc(trade) + '</b> on ' : '') + '<b>' + SP.esc(title) + '</b>' + (s(o.job.address) ? ' (' + SP.esc(o.job.address) + ')' : '') + '.',
     amt ? 'Your bid: <b>' + amt + '</b>' : '',
     s(o.po || o.job.poNumber) ? 'Job PO: <b>' + SP.esc(s(o.po || o.job.poNumber)) + '</b> (put it on every invoice and receipt)' : '',   /* patch BIDPO */
-    pmBits ? 'Your GrayCo project manager: <b>' + pmBits + '</b>' : '',
+    pmBits ? (pm.role === 'office' ? 'Your GrayCo contact: <b>' : 'Your GrayCo project manager: <b>') + pmBits + '</b>' : '',
+    o.plan ? SP.esc(require('./_lib/subplans.js').line(o.plan, false)) : '',   /* patch SUBPLANS */
     'Next steps: GrayCo will send your sub agreement / scope to sign in your GrayCo Portal.',
     ex.length ? '<b>Please confirm these before we finalize:</b><br>' + exHtml : ''
   ];
@@ -943,7 +945,11 @@ async function award(who, b){
   if (!who.canPublic) return { code: 403, error: 'Only an admin or an estimator marks a sub bid awarded.' };
   const on = b.on !== false, id = s(b.id), at = nowIso(), src = s(b.source);
   const found = await jobRow(b.jobId).catch(() => null), job = found || { id: s(b.jobId), title: '' };
-  const pm = pmOf(b, who), exclusions = cleanList(b.exclusions);
+  let pm = pmOf(b, who), planC = null; const exclusions = cleanList(b.exclusions);
+  /* patch SUBPLANS: the award e-mail / the sub's 🏆 never names an Owner / Admin / Executive (by role) as the PM — even when they are the
+     job's PM or the one awarding (the fallback) → the office line; + who to ask about plans / scope (the estimator, else the office) */
+  if (on) { try { if (require('./_lib/subplans.js').subPm(pm, await SP.subBoss({})) === null) pm = Object.assign({}, SP.SP_OFFICE); } catch (e) { pm = Object.assign({}, SP.SP_OFFICE); }
+    try { planC = await SP.subPlanContact(job, {}); } catch (e) { planC = null; } }
   let wantMail = on && b.mail !== false;
   const awardPo = on ? s(b.po) ? s(b.po).toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 30) : s(job.poNumber).toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 30) : '';   /* patch BIDMULTI: the job's PO for the awarded sub (the CRM sends its job's) · patch BIDPO: none sent → the bid job's PO (= the CRM job's) */
   const us = on ? await users() : [], uByEmail = {}; us.forEach(u => { if (u && u.email) uByEmail[low(u.email)] = u; });
@@ -956,7 +962,7 @@ async function award(who, b){
     if (!SP.okEmail(low(email))) return { sent: false, skipped: 'no e-mail address on this bid' };
     if (!(await require('./_lib/bidmail.js').cfg()).accepted) return { sent: false, skipped: 'switched off (Admin → 📧 Bid site e-mails → Your bid / quote was accepted)' };   /* patch BIDSITE3 */
     const gate = await mailGate(true); if (gate) return { sent: false, skipped: gate };
-    const es = (await langFor(email)) === 'es', m = awardMail({ job, trade, amount, pm, exclusions, po: awardPo }, es);
+    const es = (await langFor(email)) === 'es', m = awardMail({ job, trade, amount, pm, exclusions, po: awardPo, plan: planC }, es);
     const ok = await sendOne(low(email), m, 'award', { jobId: s(job.id), lang: es ? 'es' : 'en', ref: 'award|' + s(job.id) + '|' + low(trade) });   /* patch SUBQUIET: urgent */
     return ok ? { sent: true, to: low(email), lang: es ? 'es' : 'en', mailedAt: at } : { sent: false, skipped: 'the e-mail could not be sent' };
   }

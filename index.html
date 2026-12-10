@@ -10293,7 +10293,7 @@ W.__GC_STATUSFIX__ = { isTerm:isTerm, norm:norm, sig:sig, stampChanged:stampChan
   firstYear:firstYear, jobYearOf:jobYearOf, stats:function(){ return Object.assign({}, stats); }, _last:LAST };
 })(window);
 </script>
-<!-- GrayCo CRM Build: 33.529-2026-12-10-r204 -->
+<!-- GrayCo CRM Build: 33.530-2026-12-10-r205 -->
 <script>
 /* ===== PERFORMANCE GOVERNOR (must run first) — tames dozens of timers + observers ===== */
 (function(){
@@ -11271,7 +11271,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   window.GC.isUserActive = function(){ return window.__GC_IS_ACTIVE__; };
 
   console.log("[GC] Conservative perf guards active.");
-  console.log("[GC] Build 33.529-2026-12-10-r204");
+  console.log("[GC] Build 33.530-2026-12-10-r205");
   console.log("[GC] Paid-to-date badges DISABLED — use 💎 → 💰 Project Payments.");
 })();
 
@@ -11319,7 +11319,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   // This used to do parseInt("33.1-2026-07-10-v71") -> 33 and compare it against
   // a unix timestamp, so the test was always false and the update bar NEVER
   // appeared. Anyone leaving the CRM open kept running an old build forever.
-  var BUILD_ID = "33.529-2026-12-10-r204"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
+  var BUILD_ID = "33.530-2026-12-10-r205"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
   window.__GC_BUILD_ID__ = BUILD_ID;
   try{ localStorage.setItem('gc_build_id', BUILD_ID); }catch(e){}
 
@@ -49586,21 +49586,30 @@ function generateHTML(docId, filled){
     ].join(''), 'Sub Scope of Work');
 
   case 'sub_scope_email':
+  var jEst = (function(){ /*SUBPLANS*/ /* the estimator (the job's, else its lead's) — never an Owner / Admin by role; none → the office */
+    var n = String(j.estimator||j.estimatorName||'').trim();
+    if (!n && (j.leadId||j.fromLeadId)) { try { var ls = (window._crm&&window._crm.leads)||window.leads||[]; var l = (Array.isArray(ls)?ls:[]).filter(function(x){ return x && String(x.id)===String(j.leadId||j.fromLeadId); })[0]; if (l) n = String(l.estimator||'').trim(); } catch(e){} }
+    var own = null; try { own = (typeof window._gcOwnerNames==='function' ? window._gcOwnerNames() : null).map(function(x){ return String(x||'').trim().toLowerCase(); }); } catch(e){ own = null; }
+    if (!n || !own || own.indexOf(n.toLowerCase()) >= 0) return '';
+    return n;
+  })();
+  var jEstSig = jEst ? esc(jEst)+', Estimator' : 'GrayCo Estimating';
     return printDoc([
       header('SUBCONTRACTOR SCOPE REQUEST','Email Template — copy, customize, and send'),
       '<p style="background:#f0f4f8;padding:10px;font-size:10px"><b>How to Use:</b> Fill in the highlighted fields — project address, trade scope, deadline, and your contact info. Send one email per trade. Keep a copy in the CRM under the job record. Follow up within 24 hours if no response.</p>',
       '<div class="hdr">Email Template</div>',
       '<table><tr><td><b>TO:</b></td><td>[Sub company email]</td></tr>'+
-        '<tr><td><b>FROM:</b></td><td>'+jPM+' — GrayCo Construction Services &lt;'+GC.email+'&gt;</td></tr>'+
+        '<tr><td><b>FROM:</b></td><td>'+jEstSig+' — GrayCo Construction Services &lt;'+GC.email+'&gt;</td></tr>'+
         '<tr><td><b>SUBJECT:</b></td><td>Scope Request — '+esc(jName)+' / '+jAddr+'</td></tr></table>',
       '<table><tr><td><p>Hi [Sub Name],</p>'+
         '<p>GrayCo Construction Services is currently estimating the following project and would like to include your pricing:</p>'+
         '<p><b>Project:</b> '+esc(jName)+'<br><b>Address:</b> '+jAddr+'<br><b>Trade Needed:</b> [Trade/Scope Description]<br><b>Estimated Start:</b> [Start Date]<br><b>Estimated Duration:</b> [Duration]</p>'+
         '<p><b>Scope Summary:</b><br>'+esc(j.scope||'[Describe the work needed in detail — no GrayCo pricing should be shared]')+'</p>'+
         '<p>Please provide your best pricing by <b>[DEADLINE DATE]</b>. Send your price for our bids to bids@grayco-cs.com (put the project name in the subject). If you are awarded the work, send all invoices and pay requests to invoices@grayco-cs.com (include the job name/PO).</p>'+
-        '<p>If you have any questions or need to visit the site before pricing, contact me directly:</p>'+
-        '<p>'+jPM+'<br>GrayCo Construction Services<br>'+GC.phone+'<br>'+GC.email+'</p>'+
-        '<p>Thank you,<br>'+jPM+'<br>GrayCo Construction Services</p>'+
+        '<p>Questions about the plans or the scope, or need to visit the site before pricing? '+(jEst ? 'Contact our estimator:' : 'Contact our estimating team at the office:')+'</p>'+
+        '<p>'+jEstSig+'<br>GrayCo Construction Services<br>'+GC.phone+'<br>'+GC.email+'</p>'+
+        '<p>No plans with this e-mail? Reply and ask for them — the estimator will send them.</p>'+
+        '<p>Thank you,<br>'+jEstSig+'<br>GrayCo Construction Services</p>'+
       '</td></tr></table>',
     ].join(''), 'Sub Scope Email Template');
 
