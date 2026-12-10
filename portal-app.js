@@ -374,6 +374,7 @@ function needRow(n, short){   /* patch SUBHOME2: short = a line under today's jo
   else if (n.kind === 'coi-expiring') label = t('nCoiSoon', { d: n.days });
   else if (n.kind === 'paper-expiring' || n.kind === 'paper-expired') label = t(n.kind === 'paper-expired' ? 'nPaperRanOut' : 'nPaperSoon', { p: t('pp_' + n.paper), date: dt(n.exp) });   /* patch AUTOIDEAS B */
   else if (n.kind === 'w9') label = t('nW9');
+  else if (n.kind === 'paper-missing') label = t('nNeedPaper', { p: t('pp_' + n.paper) });   /* patch SUBPAPERS */
   else if (n.kind === 'paper-rejected') label = (n.paper === 'w9' ? t('w9') : t('coi')) + ' — ' + dnRej(n.reason);   /* patch DENYNOTE: dnRej */   /* patch SUBDOCDENY */
   if (n.pid) go = function(){ openJob(n.pid, n.kind === 'scope' ? 'scope' : n.kind === 'co' ? 'cos' : n.kind === 'punch' ? 'punch' : n.kind === 'message' ? 'messages' : 'overview'); };
   else go = function(){ goTab('papers'); };
@@ -389,6 +390,9 @@ function jobRow(j){
 }
 /* patch AUTOIDEAS B (owner 12/4): the paper-expiry notice on Home (30 / 15 days before; no e-mail) */
 Object.assign(L.en, { nPaperSoon: 'Your {p} expires on {date} — upload the new one', nPaperRanOut: 'Your {p} ran out on {date} — upload the new one', pp_coi: 'COI (insurance certificate)', pp_wc: 'workers’ comp certificate', pp_license: 'contractor license', pp_w9: 'W-9' });
+/* patch SUBPAPERS (owner 12/10): no COI / workers' comp on file while on an active job → "GrayCo needs your …" (Papers) */
+Object.assign(L.en, { nNeedPaper: 'GrayCo needs your {p}' });
+Object.assign(L.es, { nNeedPaper: 'GrayCo necesita su {p}' });
 Object.assign(L.es, { nPaperSoon: 'Su {p} vence el {date} — suba el nuevo', nPaperRanOut: 'Su {p} venció el {date} — suba el nuevo', pp_coi: 'COI (certificado de seguro)', pp_wc: 'certificado de compensación al trabajador', pp_license: 'licencia de contratista', pp_w9: 'W-9' });
 /* patch SUBBIDS (owner 11/11): 📋 Jobs to bid — GrayCo's open bid jobs and the sub's own bid, right here (p-bidjobs / p-bid-save).
    Not joined yet → "Join GrayCo bids" (p-bids: a password, then GrayCo approves the company). Papers first: W-9, GL, WC. */
@@ -1137,6 +1141,7 @@ function spSheet(x){
   var sh = sheet('✍️ ' + x.label + ' — ' + x.job, [window.gcDocHead ? window.gcDocHead() : null,
     h('h3', { text: x.title + (x.version > 1 ? ' (v' + x.version + ')' : '') }), x.amount ? h('div', { class: 'row total' }, [h('span', { class: 'muted', text: LANG === 'es' ? 'Monto' : 'Amount' }), h('b', { text: usd(x.amount) })]) : null,
     x.hasDoc ? h('button', { type: 'button', class: 'btn', 'data-read-paper': x.id, text: '📄 ' + (LANG === 'es' ? 'Leer el documento' : 'Read the document'), on: { click: function(){ spFile(x, 'doc'); } } }) : null,
+    x.text ? h('div', { class: 'card', 'data-paper-text': x.id, style: 'white-space:pre-wrap;max-height:45vh;overflow:auto;font-size:14px;line-height:1.5', text: x.text }) : null,   /* patch SUBPAPERS: the safety acknowledgment's words */
     (esg ? esg.el : null), field(t('signName'), nm), field(LANG === 'es' ? 'Cargo (dueño, gerente…)' : 'Title (owner, office manager…)', ti), h('div', { class: 'muted', text: t('signDraw') }), pad.el,
     h('button', { type: 'button', class: 'btn', text: t('signClear'), on: { click: function(){ pad.clear(); } } }),
     h('label', { class: 'fld', style: 'display:flex;gap:8px;align-items:flex-start' }, [ag, h('span', { text: LANG === 'es' ? 'Leí este documento y lo firmo por mi empresa. Mi nombre escrito es mi firma.' : 'I have read this document and sign it for my company. My typed name is my signature.' })]), go, msg]);

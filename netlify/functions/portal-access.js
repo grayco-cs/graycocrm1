@@ -1199,6 +1199,7 @@ async function partnerCtx(sess){
   if (!sub) throw Fail(404, NOT_ACTIVE);
   const scopes = await dbGet('gc_sub_scope', 'select=*&sub_id=' + eq(sub.id) + '&status=in.(published,accepted,question)');
   const scopePids = new Set(scopes.map(function(x){ return s(x.project_id); }));
+  try { (await SSG().pendingPids(sub.id)).forEach(function(pid){ scopePids.add(pid); }); } catch (e) {}   /* patch SUBPAPERS: a job with a paper waiting for their signature is in their portal (like a scope; a Removed row still takes it off) */
   const schedPids = schedSubPids(data, sub);   /* patch SCHEDSUB (owner 12/4): a sub scheduled on a job sees it in their portal */
   const jobs = liveProjects(data).filter(function(p){
     return subOnJob(p, sub, scopePids) || staffJob(p, sub) || schedOnJob(p, sub, schedPids);   /* patch SUP1099 · patch SUBJOBS: subOnJob (a Removed row takes the job off) */
@@ -1449,6 +1450,8 @@ async function pHome(ctx){
   paperNeeds(papers).forEach(function(n){ needs.push(n); });
   ['coi', 'w9'].forEach(function(k){ const x = papers[k]; if (x.rejected && !x.sent) needs.push({ kind: 'paper-rejected', paper: k, reason: x.rejected.reason }); });   /* patch SUBDOCDENY */
   if (!papers.w9.onFile && !papers.w9.sent && !sub.bidOnly) needs.push({ kind: 'w9' });   /* BIDONLY: their papers are on the bid site (📋 Jobs to bid shows them) */
+  /* patch SUBPAPERS (owner 12/10): no COI / workers' comp on file at all while they are on an active job → "GrayCo needs your …" (portal only) */
+  if (!sub.bidOnly && ctx.jobs.some(function(p){ return !/complete|closed|done|warrant|archiv|void/i.test(s(p.status)); })) ['coi', 'wc'].forEach(function(k){ const x = papers[k] || {}; if (!x.onFile && !x.sent) needs.push({ kind: 'paper-missing', paper: k }); });
   return {
     ok: true, kind: 'partner', lang: lang(sub.lang),
     me: { name: s(sub.contact) || s(sub.name), company: s(sub.company || sub.name), trade: s(sub.trade || sub.cat) },
@@ -2471,6 +2474,7 @@ async function staffAction(action, body, who){
     const pid = s(sc.projectId), sid = s(sc.subId);
     if (!okId(pid) || !okId(sid)) throw Fail(400, 'Pick the job and the sub.');
     if (!subById(data, sid)) throw Fail(404, 'That sub is not in the CRM.');
+    if (s(body.auto) === 'sub-added') return subAddedDraft(data, who, me, pid, sid, sc);   /* patch SUBPAPERS: the automatic agreement draft (once per job + sub) */
     const now = new Date().toISOString(), clean = cleanScope(sc), total = money(sc.total);
     const status = body.submit ? 'waiting' : 'draft';
     if (sc.id) {
@@ -2501,6 +2505,7 @@ async function staffAction(action, body, who){
       await msgInsert(x.project_id, 's:' + x.sub_id, 'gc', me, (x.kind === 'co' ? '📋 GrayCo sent you a change order to review and sign: ' : '📋 GrayCo sent you a scope to review and sign: ') + clip(x.title, 160) + ' (v' + x.version + '). Open it under Scope.' + (chg ? '\n\n' + chg : ''), [], { notify: false }); } catch (e) {}   /* patch SUBTHREAD: in the thread too (the e-mail below is the notice) */
     /* the e-mail to the sub is part of this approval (the PM's click); a sub link is made if there is none */
     let mailed = false;
+    if (autoDraft(x)) return { ok: true, status: 'published', mailed: false, texted: false, portalOnly: true };   /* patch SUBPAPERS: the automatic draft — the PM's tap puts it in the portal; no e-mail, no text */
     if (okEmail(sub.email)) {
       const link = await subLinkCreate(sub.id, sub.name, me);
       const L = MAIL[lang(sub.lang)];
@@ -2971,6 +2976,25 @@ exports._docver = { subDocPick: subDocPick };
 exports._addr = { reset: function(){ ADDR_BAD.clear(); hits.clear(); kvCache = null; }, signin: function(b, ip){ return addrSignin(b, ip || 'test'); } };   /* patch ESTFLOW: tests */
 exports._subjobs = { rowLive: rowLive, subOnJob: subOnJob, schedSubPids: schedSubPids, schedOnJob: schedOnJob, rowIsSub: rowIsSub, subAliasIds: subAliasIds, previewAllowed: previewAllowed, cPreviewAllowed: cPreviewAllowed, previewRole: previewRole, custPreviewRole: custPreviewRole, previewOf: function(t, k){ return previewOf(t, k); }, weekendCT: weekendCT, PREVIEW_READ: PREVIEW_READ, CPREVIEW_READ: CPREVIEW_READ };   /* patch SUBJOBS: tests */   /* patch PORTALDOCS: tests */
 exports._sched = { schedFor: schedFor, bidJobsFor: bidJobsFor };
+/* ═══ patch SUBPAPERS (owner 12/10: a sub added to a job → a sub agreement draft that waits on the PM's ✅ Approvals) ═══
+   The CRM's gc:sub-added listener (Sub/Vendor table, ➕ Add to a job, award-on-win) calls s-scope-save with auto 'sub-added'. Staff roles
+   only (admin / office / PM / APM — never a name). ONE per job + sub: none is made when any scope already exists for them on that job;
+   the id is fixed by job + sub, so a retry (or a second open CRM) never makes a second one. It is saved 'waiting' — never in the portal
+   until the PM taps Approve (s-scope-approve), and that tap sends no e-mail and no text for it. */
+function autoDraft(x){ return !!(x && x.data && typeof x.data === 'object' && x.data.source === 'sub-added'); }
+async function subAddedDraft(data, who, me, pid, sid, sc){
+  if (!previewRole(data, who)) throw Fail(403, 'Only an admin, the office or a PM makes a sub agreement draft.');
+  const p = liveProjects(data).find(function(x){ return s(x.id) === pid; }); if (!p) throw Fail(404, 'That job is not in the CRM.');
+  const id = 'SSCA' + sha(pid + '|' + sid).slice(0, 24);
+  const had = await dbGet('gc_sub_scope', 'select=id,status,kind&project_id=' + eq(pid) + '&sub_id=' + eq(sid) + '&kind=eq.scope&limit=5');
+  if (had.length) return { ok: true, already: true, id: s(had[0].id), status: s(had[0].status) };
+  const now = new Date().toISOString(), clean = cleanScope(sc);
+  clean.source = 'sub-added'; if (!clean.title) clean.title = clip('Sub agreement — ' + s(p.name), 160);
+  try { await dbPost('gc_sub_scope', { id: id, project_id: pid, sub_id: sid, kind: 'scope', version: 1, status: 'waiting', title: clean.title, data: clean, total: money(sc.total), created_by: me, created_at: now, updated_at: now }); }
+  catch (e) { if (e && (e.code === 409 || e.status === 409)) return { ok: true, already: true, id: id }; throw e; }
+  return { ok: true, id: id, version: 1, status: 'waiting', draft: true };
+}
+exports._subpapers = { autoDraft: autoDraft, subAddedDraft: subAddedDraft, dbPost: function(){ return dbPost.apply(null, arguments); }, dbGet: function(){ return dbGet.apply(null, arguments); } };
 exports._schedMissed = async function(){ const data = await crmData(true); return SY().missedRun(syDeps(data)); };   /* patch SCHEDSYNC: the 15-minute clock's "no check-in by noon on a confirmed day" */   /* patch VOICESCHED: tests · BIDLIST */
 exports._bids = { myBidOut: myBidOut, awardOut: awardOut, bidHasPdf: bidHasPdf, readAfterSave: function(){ return bidReadAfterSave.apply(null, arguments); } };   /* patch BIDSCOPE: tests */
 exports._signup = { onApproved: function(item, now){ return SUL().onApproved(item, now, suDeps()); }, onRejected: function(item, me){ return SUL().onRejected(item, me, suDeps()); } };   /* patch PORTALSIGNUP: portal.js (✅ Approvals) */

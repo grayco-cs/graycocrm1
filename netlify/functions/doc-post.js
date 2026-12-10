@@ -92,7 +92,7 @@ exports.handler = async function(event){
       return J(200, { ok: true, items: out });
     }
     if (act === 'sign-post') {
-      const r = await SS.create({ pid: b.pid, subId: b.subId, sub: b.sub, kind: b.kind, title: b.title, docRef: b.docRef, docName: b.docName, amount: b.amount, invId: b.invId, through: b.through, docSlot: b.docSlot, urgent: b.urgent === true, holdMs: +b.holdMs || 0, by: by });
+      const r = await SS.create({ pid: b.pid, subId: b.subId, sub: b.sub, kind: b.kind, title: b.title, docRef: b.docRef, docName: b.docName, amount: b.amount, invId: b.invId, through: b.through, docSlot: b.docSlot, urgent: b.urgent === true, holdMs: +b.holdMs || 0, portalOnly: b.portalOnly === true, by: by });   /* + patch SUBPAPERS: portalOnly (the field sub agreement) — in the portal, never e-mailed */
       return J(r.ok ? 200 : (r.status || 502), r);
     }
     if (act === 'undo') { const r = await SS.undo(s(b.id), by); return J(r.ok ? 200 : 409, r); }

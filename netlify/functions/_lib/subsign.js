@@ -22,6 +22,11 @@
               signature, the date, the IP, the E-SIGN record, the original file's SHA-256) stored in crm-files; a lien waiver for a check
               clears "⚠ no lien waiver yet" (the waiver list gets the signed file); the PM / office get a to-do; the sub a short
               "Signed — download your copy in the portal" e-mail. A replaced version can never be signed.
+   patch SUBPAPERS (owner 12/10): forSub() also lists the waivers not e-mailed (new / waiting_approval / no_email / posted) as waiting for
+   their signature; pendingPids() puts a job with a paper waiting for this sub in their portal (portal-access partnerCtx); a paper made
+   with portalOnly is never e-mailed; safetyRun() — the yearly 🦺 safety acknowledgment (commercial jobs only, kind safety_ack, slot
+   safety:<year>, the words of safety-core paper('sub_ack') EN / ES): in the portal only, signed there → a gc_sub_event 'safety_ack'
+   the CRM files on the sub (sub.safetyAck), so 🦺 Safety docs shows it done.
    ========================================================================== */
 'use strict';
 const crypto = require('crypto');
@@ -29,7 +34,7 @@ const A = require('./auto-common.js');
 const { s, low, esc, usd, num, arr, clip, okEmail } = A;
 const KEY = 'gc_sub_sign', KIND = 'sub_sign_request';
 const OFFICE_FROM = 'GrayCo Construction Services <office@grayco-cs.com>';
-const LABELS = { lien: 'Lien waiver', sub_agreement: 'Sub agreement', change_order: 'Change order', work_order: 'Work order', scope: 'Scope of work', doc: 'Document' };
+const LABELS = { lien: 'Lien waiver', sub_agreement: 'Sub agreement', change_order: 'Change order', work_order: 'Work order', scope: 'Scope of work', doc: 'Document', safety_ack: 'Safety acknowledgment' };   /* + patch SUBPAPERS */
 function DV(){ return require('../../../docver-core.js'); }
 function L(){ return require('./lien.js'); }
 function PA(){ return require('../portal-access.js')._core; }
@@ -162,23 +167,34 @@ async function create(o, data){
   });
   if (!put.ok) return { ok: false, status: 503, error: 'Could not save it just now — try again.' };
   /* ↩ Undo (3 minutes after an automatic post): nothing goes out before then — release() sends it, or the hourly pass */
-  const m = o.holdMs > 0 ? { state: 'held_undo', until: new Date(Date.now() + Math.min(+o.holdMs, 10 * 60e3)).toISOString() } : await notify(rec);
+  const m = o.portalOnly === true ? { state: 'portal', at: now, quiet: true } : o.holdMs > 0 ? { state: 'held_undo', until: new Date(Date.now() + Math.min(+o.holdMs, 10 * 60e3)).toISOString() } : await notify(rec);   /* patch SUBPAPERS: portalOnly — in the portal, never e-mailed */
   await patch(rec.id, function(x){ x.mail = m; });
   return { ok: true, id: rec.id, version: rec.version, note: note, mail: m.state, link: deepLink(rec) };
 }
 /* what the sub's portal shows: their papers to sign (pending), the signed ones (⬇ Download), a replaced one points to the newest */
-function out(x){
+function out(x, lang){
   return { id: x.id, pid: s(x.pid), job: s(x.jobName), po: s(x.po), kind: x.kind, label: x.label, title: x.title, amount: x.amount, version: x.version || 1, status: x.status,
-    at: s(x.createdAt).slice(0, 10), signedAt: x.signed ? s(x.signed.at).slice(0, 10) : '', signedName: x.signed ? s(x.signed.name) : '', replacedBy: s(x.replacedBy), hasDoc: !!s(x.docRef), src: x.src || 'ss' };
+    at: s(x.createdAt).slice(0, 10), signedAt: x.signed ? s(x.signed.at).slice(0, 10) : '', signedName: x.signed ? s(x.signed.name) : '', replacedBy: s(x.replacedBy), hasDoc: !!s(x.docRef), src: x.src || 'ss',
+    text: x.text && typeof x.text === 'object' ? s((lang === 'es' && x.text.es) || x.text.en) || undefined : undefined };   /* patch SUBPAPERS: a paper with its words on it (the safety acknowledgment) */
 }
+/* patch SUBPAPERS: the waiver's name (+ unconditional) and the statuses that wait for the sub's signature in the portal */
+function lienTitle(x){ return (x.kind === 'final' ? 'Final' : x.kind === 'unconditional' ? 'Unconditional' : 'Conditional') + ' lien waiver'; }
+const LW_PENDING = /^(new|waiting_approval|no_email|posted|sent)$/;
 async function forSub(sub, pids){
   const mine = function(x){ return x && s(x.subId) === s(sub.id) && (!pids || pids.indexOf(s(x.pid)) > -1); };
-  const a = (await list() || []).filter(mine).filter(function(x){ return x.status !== 'void'; }).map(out);
-  let w = []; try { w = (await L().list() || []).filter(function(x){ return mine(x) && /^(sent|signed|uploaded|replaced)$/.test(s(x.status)) && x.kind !== 'override'; }).map(function(x){
-    return { id: 'lw:' + x.id, pid: s(x.pid), job: s(x.jobName), po: '', kind: 'lien', label: 'Lien waiver', title: (x.kind === 'final' ? 'Final' : 'Conditional') + ' lien waiver' + (x.invNum ? ' — invoice ' + x.invNum : ''),
-      amount: x.amount, version: x.version || 1, status: x.status === 'sent' ? 'pending' : x.status === 'uploaded' ? 'signed' : x.status, at: s(x.createdAt).slice(0, 10),
+  const a = (await list() || []).filter(mine).filter(function(x){ return x.status !== 'void'; }).map(function(x){ return out(x, s(sub.lang)); });
+  let w = []; try { w = (await L().list() || []).filter(function(x){ return mine(x) && (LW_PENDING.test(s(x.status)) || /^(signed|uploaded|replaced)$/.test(s(x.status))) && x.kind !== 'override'; }).map(function(x){   /* patch SUBPAPERS: + new / waiting_approval / no_email / posted */
+    return { id: 'lw:' + x.id, pid: s(x.pid), job: s(x.jobName), po: '', kind: 'lien', label: 'Lien waiver', title: lienTitle(x) + (x.invNum ? ' — invoice ' + x.invNum : ''),
+      amount: x.amount, version: x.version || 1, status: LW_PENDING.test(s(x.status)) ? 'pending' : x.status === 'uploaded' ? 'signed' : x.status, at: s(x.createdAt).slice(0, 10),
       signedAt: s(x.signedAt || x.uploadedAt).slice(0, 10), signedName: s(x.signerName), replacedBy: x.replacedBy ? 'lw:' + x.replacedBy : '', hasDoc: false, src: 'lien' }; }); } catch (e) {}
   return a.concat(w).sort(function(x, y){ return (x.status === 'pending' ? 0 : 1) - (y.status === 'pending' ? 0 : 1) || (x.at < y.at ? 1 : -1); });
+}
+/* patch SUBPAPERS (owner 12/10: show papers for jobs the sub isn't tied to): the jobs where a paper waits for this sub's signature */
+async function pendingPids(subId){
+  const out = new Set(); if (!s(subId)) return out;
+  (await list() || []).forEach(function(x){ if (x && s(x.subId) === s(subId) && x.status === 'pending' && s(x.pid)) out.add(s(x.pid)); });
+  try { (await L().list() || []).forEach(function(x){ if (x && s(x.subId) === s(subId) && LW_PENDING.test(s(x.status)) && x.kind !== 'override' && s(x.pid)) out.add(s(x.pid)); }); } catch (e) {}
+  return out;
 }
 function signedPdf(o){
   const b = [{ t: 'title', text: 'GrayCo Construction Services' }, { t: 'p', text: o.label + ' — signed', bold: true, size: 12 }, { t: 'gap', h: 4 },
@@ -216,7 +232,7 @@ async function sign(ctx, b){
     if (!w) return { ok: false, status: 404, error: 'That paper is not yours.' };
     if (s(w.status) === 'replaced') return { ok: false, status: 409, replaced: true, to: 'lw:' + s(w.replacedBy), error: 'This document was replaced — sign the new one.' };
     if (/^(signed|uploaded)$/.test(s(w.status))) return { ok: true, already: true };
-    const pdf = signedPdf({ label: 'Lien waiver', job: w.jobName, address: w.jobAddress, sub: w.sub, title: (w.kind === 'final' ? 'Final' : 'Conditional') + ' lien waiver', lines: [String(L().waiverText(w)).replace(/<[^>]+>/g, ' ').replace(/&[a-z#0-9]+;/gi, ' ').replace(/\s+/g, ' ').trim()], amount: w.amount,
+    const pdf = signedPdf({ label: 'Lien waiver', job: w.jobName, address: w.jobAddress, sub: w.sub, title: lienTitle(w), lines: [String(L().waiverText(w)).replace(/<[^>]+>/g, ' ').replace(/&[a-z#0-9]+;/gi, ' ').replace(/\s+/g, ' ').trim()], amount: w.amount,
       statement: 'I have read this waiver and sign it for ' + w.sub + '. My typed name is my signature.', esign: esign, name: name, title2: clip(b.title, 80), strokes: strokes, when: central(now), ip: ip, ref: w.id });
     const ref = await upload(pdf);
     const x = await L().patch(w.id, function(y){ if (/^(signed|uploaded|replaced)$/.test(s(y.status))) return false; y.status = 'signed'; y.signedAt = now; y.signerName = name; y.signerTitle = clip(b.title, 80); y.ip = ip; y.agent = ua; y.esign = esign; y.via = 'portal'; if (ref) y.file = { ref: ref, name: 'Signed lien waiver — ' + clip(w.jobName, 60) + '.pdf' }; });
@@ -229,12 +245,15 @@ async function sign(ctx, b){
   if (rec.status === 'replaced') return { ok: false, status: 409, replaced: true, to: s(rec.replacedBy), error: 'This document was replaced — sign the new one.' };
   if (rec.status === 'signed') return { ok: true, already: true };
   if (rec.status !== 'pending') return { ok: false, status: 409, error: 'This paper does not need your signature any more.' };
+  const sa = rec.kind === 'safety_ack' && rec.text ? s((s(sub.lang) === 'es' && rec.text.es) || rec.text.en) : '';   /* patch SUBPAPERS: the words they read, on the signed copy */
   const pdf = signedPdf({ label: rec.label, job: rec.jobName, address: rec.jobAddress, po: rec.po, sub: rec.sub, title: rec.title, amount: rec.amount, docName: rec.docName,
-    docHash: (/([0-9a-f]{64})/.exec(s(rec.docRef)) || [])[1] || '', esign: esign, name: name, title2: clip(b.title, 80), strokes: strokes, when: central(now), ip: ip, ref: rec.id });
+    docHash: (/([0-9a-f]{64})/.exec(s(rec.docRef)) || [])[1] || '', esign: esign, name: name, title2: clip(b.title, 80), strokes: strokes, when: central(now), ip: ip, ref: rec.id,
+    lines: sa ? sa.split(/\n+/).filter(Boolean).slice(0, 80) : undefined, statement: sa ? 'I have read this safety acknowledgment and sign it for ' + rec.sub + '. My typed name is my signature.' : undefined });
   const ref = await upload(pdf);
   const x = await patch(rec.id, function(y){ if (y.status !== 'pending') return false; y.status = 'signed'; y.signed = { name: name, title: clip(b.title, 80), at: now, ip: ip, ua: ua, esign: esign, ref: ref, docName: 'Signed — ' + clip(rec.title, 100) + '.pdf' }; });
   if (!x) return { ok: false, status: 409, error: 'Could not save it — try again.' };
   if (rec.kind === 'lien' && s(rec.invId)) { try { await L().fromPortal(rec, x.signed); } catch (e) {} }   /* the pay list: "⚠ no lien waiver yet" clears */
+  if (rec.kind === 'safety_ack') { try { await safetySigned(rec, x.signed); } catch (e) {} }   /* patch SUBPAPERS: → sub.safetyAck (the CRM files it) */
   await afterSign(Object.assign({}, rec, { ref: ref }), name);
   return { ok: true, signed: true, signedAt: now, copy: !!ref };
 }
@@ -245,6 +264,7 @@ async function afterSign(rec, name){
     await A.todo('subsign_done_' + rec.id, '✅ ' + rec.sub + ' signed: ' + rec.title + ' — ' + (rec.jobName || 'job'), { pid: rec.pid, email: pm && pm.email, name: pm && pm.name, by: 'Sub portal', prio: 'normal',
       note: 'Signed in the GrayCo Portal by ' + name + '. The signed copy is on the job’s documents (the CRM files it) and in the sub’s portal.' });
   } catch (e) {}
+  if (rec.kind === 'safety_ack') return;   /* patch SUBPAPERS: portal only — no "Signed" e-mail for the safety acknowledgment */
   try { if (okEmail(rec.subEmail) && !(await A.paused())) await gateMail(rec.subEmail, 'Signed — ' + rec.title, A.shell('✅ Signed', '<p>Thank you — <b>' + esc(rec.title) + '</b> for <b>' + esc(rec.jobName) + '</b> is signed.</p><p>Your signed copy is in your GrayCo Portal (✍️ Papers → ⬇ Download signed copy) any time.</p>')); } catch (e) {}
 }
 /* ⬇ the signed copy (or the paper itself) — this sub's own only */
@@ -282,4 +302,61 @@ async function release(id){
   const m = await notify(rec); await patch(rec.id, function(x){ x.mail = m; });
   return { ok: true, mail: m.state };
 }
-module.exports = { undo, release, KEY, KIND, LABELS, kindOf, slotOf, deepLink, mailHtml, create, notify, onApproved, flushHeld, forSub, sign, fileRef, signedForCrm, list, contacted, weekend };
+/* ═══ patch SUBPAPERS: the yearly 🦺 safety acknowledgment as a portal e-sign (commercial jobs only) ═══
+   A sub on an ACTIVE commercial job (p.isCommercial / p.commercial — safety-core's job scope; a live row, not bidding / removed) whose
+   sub.safetyAck is missing or 12 months old (and no signed one in this list within 12 months) gets ONE paper: kind safety_ack, slot
+   safety:<year>, the words of safety-core paper('sub_ack') in English and Spanish. Portal only — no e-mail, no text. Run by the existing
+   hourly lien pass (lien.js run) — no new timer. */
+function SC(){ return require('../../../safety-core.js'); }
+function paperText(html){
+  return s(html).replace(/<(style|script|head)[^>]*>[\s\S]*?<\/\1>/gi, ' ').replace(/<br\s*\/?>/gi, '\n').replace(/<\/(p|div|h1|h2|h3|li|tr|table|ul)>/gi, '\n').replace(/<li[^>]*>/gi, '• ')
+    .replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&[a-z#0-9]+;/gi, ' ')
+    .split('\n').map(function(x){ return x.replace(/\s+/g, ' ').trim(); }).filter(Boolean).join('\n').slice(0, 8000);
+}
+function ackText(sub, p, lang){ try { return paperText(SC().paper('sub_ack', lang, { sub: s(sub.company || sub.name), job: { name: s(p.name), address: s(p.address) } })); } catch (e) { return ''; } }
+function addMonths(d, n){ try { return SC().addMonths(d, n); } catch (e) { const x = new Date(d + 'T12:00:00Z'); x.setUTCMonth(x.getUTCMonth() + n); return x.toISOString().slice(0, 10); } }
+function comJob(p){ return !!p && (p.isCommercial === true || p.commercial === true); }
+function activeJob(p){ return !!p && p.deleted !== true && p.importedHistory !== true && p.historyOnly !== true && !/complete|closed|done|cancel|lost|dead|warrant|archiv|void|lead|bid|estimat|prospect/i.test(s(p.status)); }
+function liveRow(r){ return !!r && r.deleted !== true && !s(r.removedAt) && !/reject|declin|^removed|bid|lost/i.test(s(r.status)); }
+function fresh(at, today){ at = s(at).slice(0, 10); return !!at && addMonths(at, 12) > today; }
+async function safetyRun(data, nowIso){
+  const now = nowIso || new Date().toISOString(), today = A.ymd(now), year = today.slice(0, 4);
+  const all = arr(data && data.subs).concat(arr(data && data.vendors));
+  const want = {};
+  arr(data && data.projects).forEach(function(p){
+    if (!comJob(p) || !activeJob(p)) return;
+    arr(p.subs).forEach(function(r){ if (!liveRow(r)) return;
+      const nm = low(r.name || r.sub || r.vendor), sb = all.find(function(x){ return x && s(r.subId) && s(x.id) === s(r.subId); }) || all.find(function(x){ return x && nm && (low(x.name) === nm || low(x.company) === nm); });
+      if (sb && s(sb.id) && !want[s(sb.id)]) want[s(sb.id)] = { sub: sb, p: p }; });
+  });
+  const cur = await list() || [];
+  const add = [];
+  Object.keys(want).forEach(function(id){
+    const sb = want[id].sub, p = want[id].p;
+    if (fresh(sb.safetyAck && sb.safetyAck.at, today)) return;
+    if (cur.some(function(x){ return x && x.kind === 'safety_ack' && s(x.subId) === id && x.status === 'signed' && fresh(x.signed && x.signed.at, today); })) return;
+    if (cur.some(function(x){ return x && x.kind === 'safety_ack' && s(x.subId) === id && x.slot === 'safety:' + year && x.status !== 'void'; })) return;
+    const en = ackText(sb, p, 'en'), es = ackText(sb, p, 'es'); if (!en) return;
+    let title = 'Subcontractor Safety Acknowledgment'; try { title = SC().paperTitle('sub_ack', 'en'); } catch (e) {}
+    add.push({ id: ID(), pid: s(p.id), jobName: s(p.name), jobAddress: s(p.address || p.jobAddress), po: s(p.autoPO || p.po), subId: id, sub: s(sb.company || sb.name), contact: s(sb.contact || sb.contactName), subEmail: low(sb.email || sb.contactEmail),
+      kind: 'safety_ack', label: LABELS.safety_ack, title: clip(title + ' — ' + year, 140), docRef: '', docName: '', amount: null, invId: '', status: 'pending', version: 1, createdAt: now, by: 'CRM (yearly safety acknowledgment)',
+      slot: 'safety:' + year, year: +year, text: es ? { en: en, es: es } : { en: en }, mail: { state: 'portal', at: now, quiet: true } });
+  });
+  if (!add.length) return { made: 0 };
+  const r = await A.core().kvListUpdate(KEY, function(l){
+    const fresh2 = add.filter(function(n){ return !l.some(function(x){ return x && x.kind === 'safety_ack' && s(x.subId) === n.subId && x.slot === n.slot && x.status !== 'void'; }); });
+    if (!fresh2.length) return null;
+    /* last year's one, never signed: archived as replaced (its link opens the new one) — one paper waits, never two */
+    fresh2.forEach(function(n){ l.forEach(function(x){ if (x && x.kind === 'safety_ack' && s(x.subId) === n.subId && x.status === 'pending' && x.slot !== n.slot) { x.status = 'replaced'; x.replacedBy = n.id; x.replacedAt = now; x.replacedByVersion = 1; } }); });
+    return { list: l.concat(fresh2), check: function(l2){ return fresh2.every(function(n){ return l2.some(function(x){ return x && x.id === n.id; }); }); } };
+  });
+  return { made: r && r.ok ? add.length : 0 };
+}
+/* signed in the portal → a gc_sub_event the CRM files on the sub record (sub.safetyAck + the signed copy) — never written to the CRM's lists from here */
+async function safetySigned(rec, signed){
+  const PAx = require('../portal-access.js')._subpapers;
+  await PAx.dbPost('gc_sub_event', { id: 'SAK_' + s(rec.id), kind: 'safety_ack', project_id: null, sub_id: s(rec.subId),
+    data: { subName: s(rec.sub), at: s(signed && signed.at), signer: s(signed && signed.name) + (signed && signed.title ? ', ' + s(signed.title) : ''), year: +rec.year || +s(signed && signed.at).slice(0, 4), ref: s(signed && signed.ref), subSignId: s(rec.id), title: s(rec.title), via: 'portal' } });
+}
+module.exports = { undo, release, KEY, KIND, LABELS, kindOf, slotOf, deepLink, mailHtml, create, notify, onApproved, flushHeld, forSub, sign, fileRef, signedForCrm, list, contacted, weekend,
+  pendingPids, safetyRun, safetySigned, paperText, lienTitle, LW_PENDING };   /* + patch SUBPAPERS */
