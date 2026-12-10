@@ -285,7 +285,7 @@ function liteItem(x){
   ['id', 'status', 'rev', 'title', 'source', 'sourceKind', 'type', 'origin', 'websiteLead', 'websiteForm', 'address', 'city', 'state', 'zip', 'bidDue', 'bidDueWas', 'preBid', 'preBidLocation', 'preBidMandatory',
    'bidNumber', 'gc', 'owner', 'scope', 'estValue', 'contact', 'pm', 'pmEmail', 'estimator', 'estimatorEmail', 'pid', 'leadId', 'hold', 'flag', 'addendumCount', 'needsReview', 'rawRef', 'portal',
    'bidRole', 'bidRoleWhy', 'dueToCompany', 'dueToContact', 'dueToEmail', 'dueToPhone', 'submitMethod', 'submitWhere', 'dueSnippet', 'receivedAt', 'updatedAt', 'importedAt', 'assignedBy', 'assignedAt',
-   'autoAssignedAt', 'leadExtra', 'alsoOn', 'questionsDue', 'planRoom', 'planPick', 'bidDueAt', 'bidDueBy', 'bidDueManual', 'bidDueAddendum'].forEach(k =>   /* + patch DUEFIX: who set the date, when */ { if (x[k] !== undefined && x[k] !== null && x[k] !== '') o[k] = x[k]; });
+   'autoAssignedAt', 'leadExtra', 'alsoOn', 'questionsDue', 'planRoom', 'planPick', 'bidDueAt', 'bidDueBy', 'bidDueManual', 'bidDueAddendum', 'preBidSource', 'preBidFoundAt', 'preBidAuto'].forEach(k =>   /* + patch DUEFIX: who set the date, when */ { if (x[k] !== undefined && x[k] !== null && x[k] !== '') o[k] = x[k]; });
   o.trades = arr(x.trades).slice(0, 40); o.notes = arr(x.notes).slice(-8);   /* patch BIDMERGE: 40 trades (was 12) */
   if (arr(x.gcs).length) o.gcs = arr(x.gcs).slice(0, 40);   /* patch BIDMERGE: every GC on the project */
   if (arr(x.history).length) o.history = arr(x.history).slice(-20);   /* patch BIDMERGE: the quiet "+1 GC" lines */
@@ -837,6 +837,7 @@ function upsert(items, rec){
       hit.history = arr(hit.history).concat([{ at: t, type: 'due', text: ('📅 Bid due ' + (dueMove.from || 'none') + ' → ' + dueMove.to + ' (Addendum #' + rec.addendum + ')' + (dueMove.manual ? ' — replaces the date a person set' : '')).slice(0, 300) }]).slice(-40); }
     else if (may) hit.history = arr(hit.history).concat([{ at: t, type: 'due', text: ('📅 Kept bid due ' + (s(hit.bidDue) || 'none') + ' — Addendum #' + rec.addendum + ' says ' + s(rec.bidDue) + ' (' + may.why + ')').slice(0, 300) }]).slice(-40);
   } else if (rec.bidDue && (!hit.bidDue || (s(hit.bidDue).length === 10 && rec.bidDue.length > 10 && rec.bidDue.slice(0, 10) === hit.bidDue && !hit.bidDueManual))) hit.bidDue = rec.bidDue;   /* LA: a later notice gives the time */
+  try { PBX().mergeItem(hit, rec, t); } catch (e) {}   /* patch PREBID: a blank meeting gets this one; a NEW addendum's meeting replaces one the reading set (never a person's) */
   fill(hit, rec, ['owner', 'gc', 'address', 'city', 'state', 'zip', 'preBid', 'preBidLocation', 'scope', 'bidNumber', 'contact', 'estValue', 'rawRef',
     'dueToCompany', 'dueToContact', 'dueToEmail', 'dueToPhone', 'submitMethod', 'submitWhere']);
   if (rec.contact && hit.contact && !s(hit.contact.email) && s(rec.contact.email)) hit.contact = rec.contact;
@@ -914,7 +915,6 @@ function recordsFrom(mail, ai, links, hint, stored, rawRef, pj){
     if (bidDue && bidDue !== aiDue) notes.push('Bid due read from the e-mail text: "' + s(tx.label) + ' ' + s(tx.written) + '".');
     if (!bidDue) notes.push('Bid due date: NOT FOUND in the e-mail — add it on the lead (Leads → Bid due).');
     if (!ai.ok) notes.push('Not read by the AI (' + ai.why + ') — open the e-mail and fill in the details.');
-    if (L.prebid_mandatory) notes.push('Pre-bid meeting is MANDATORY.');
     if (L.bond_required) notes.push('Bid bond required.');
     if (L.prevailing_wage) notes.push('Prevailing wage.');
     if (s(L.notes)) notes.push(s(L.notes).slice(0, 400));
@@ -940,6 +940,14 @@ function recordsFrom(mail, ai, links, hint, stored, rawRef, pj){
       const fv = cands.length ? BG.kindOf(BM.gcOf(rec).name, ev) : null;
       if (fv && fv.kind) rec.gcKind = { kind: fv.kind, sure: fv.sure, why: fv.why };
       rec.plansLinks = BG.cleanLinks(rec.plansLinks, { gc: gi >= 0 ? cands[gi] : '' });
+    }
+    { /* patch PREBID: the pre-bid / site walk meeting in the e-mail's own words (plain rules, Central time) — fills what the AI left out; it is
+         "mandatory" only when the words say mandatory / required (a digest of several projects: only the words around this project's name) */
+      let pm = null; try { pm = PBX().fromMail(allText, title, base.length > 1, ref); } catch (e) { pm = null; }
+      const P0 = PBX().PB;
+      if (pm && (!rec.preBid || rec.preBid.slice(0, 10) === pm.at.slice(0, 10))) { if (s(rec.preBid).length <= pm.at.length) rec.preBid = pm.at; if (!rec.preBidLocation) rec.preBidLocation = s(pm.where).slice(0, 240); rec.preBidMandatory = pm.mandatory === true; rec.preBidSource = s(pm.source).slice(0, 300); }
+      else if (rec.preBid) { const k = /\b(?:pre[\s-]?bid|pre[\s-]?proposal|site[\s-]+(?:walk|visit)|job[\s-]?walk|walk[\s-]?through)\b/i.exec(allText); rec.preBidMandatory = !!(rec.preBidMandatory && k && P0.mandatoryIn(allText.slice(Math.max(0, k.index - 120), k.index + 400))); rec.preBidSource = ('E-mail: ' + mail.subject).slice(0, 300); }
+      if (rec.preBid) { rec.preBidFoundAt = nowIso(); rec.preBidAuto = rec.preBid; if (rec.preBidMandatory) rec.notes.push('Pre-bid meeting is MANDATORY.'); }
     }
     EW.tag(rec, [title, L.scope_summary, arr(L.trades).join(' '), L.notes, mail.subject, mail.text.slice(0, 3000)].join(' '));   /* patch LEADBOTH: ☢️ asbestos / lead / mold — the CRM lists it on Environmental (a GC bid also on Construction) */
     if (!rec.contact.email && mail.from.domain && !/grayco-cs\.com$/.test(mail.from.domain) && !boardOf(mail.from.domain)) rec.contact = { name: rec.contact.name || mail.from.name, email: mail.from.email, phone: rec.contact.phone };
@@ -1802,6 +1810,7 @@ async function flushPortal(){
    one page at a time with a pause between requests (_lib/planroom.js). PLANROOM_AUTO=0 turns the automatic read off. */
 const KV_PR = 'gc_planroom_reads';
 function PRL(){ return require('./_lib/planroom.js'); }
+function PBX(){ return require('./_lib/prebid.js'); }   /* patch PREBID */
 function prDeps(extra){ return Object.assign({ fetch: exports._fetch || fetch, ai: exports._ai || require('./_lib/ai.js'), now: exports._now }, extra || {}); }
 function prKey(b){ return s(b.id) ? 'item:' + s(b.id) : s(b.leadId) ? 'lead:' + s(b.leadId).slice(0, 80) : s(b.jobId) ? 'job:' + s(b.jobId).slice(0, 80) : ''; }
 /* one more run, if the hour allows → true; kind 'auto' | 'hand' */
@@ -1955,6 +1964,16 @@ async function ppSave(itemId, r, by, extra){
   if (!/^crm:/.test(itemId)) { try { await kvCas(KV, v => { const list = arr(v); const x = list.find(y => y && y.id === itemId); if (!x) return undefined; x.planPick = { state: st.state, msg: st.msg, site: st.site, n: st.n, forms: st.forms, addenda: st.addenda, at: st.at }; return list; }); } catch (e) {} }
   return st;
 }
+/* patch PREBID: a picked-up spec / addendum PDF that names a pre-bid meeting → the item (a blank, or one the reading set; never a person's;
+   an addendum's meeting replaces an older reading) — the CRM lead takes it on its next pull, the 10-minute run alerts */
+async function ppPreBid(itemId, r){
+  const hits = arr(r && r.files).filter(f => f && f.preBid && s(f.preBid.at)); if (!hits.length || /^crm:/.test(s(itemId))) return false;
+  hits.sort((a, b) => (+b.preBid.addendum || 0) - (+a.preBid.addendum || 0));
+  let ch = false;
+  try { await kvCas(KV, v => { const list = arr(v), x = list.find(y => y && y.id === itemId); if (!x) return undefined; const f = hits[0].preBid;
+    ch = PBX().fillItem(x, f, { source: f.source, addendum: +f.addendum > 0 }); if (!ch) return undefined; x.rev = (x.rev || 1) + 1; x.updatedAt = nowIso(); return list; }); } catch (e) { ch = false; }
+  return ch;
+}
 /* the leads with a plan room the CRM can sign in to: pickup, one site session per run */
 async function planPickRun(ids, opt){
   opt = opt || {}; if (env('PLANPICK_OFF') === '1') return { off: true };
@@ -1970,6 +1989,7 @@ async function planPickRun(ids, opt){
     if (r.state === 'none') { out.states[id] = 'none'; continue; }
     if (r.state === 'linkonly') { await ppMark(id, Object.assign({ by: deps.by }, r)); out.states[id] = 'linkonly'; continue; }   /* patch PLANFIX2: PlanHub / BuildingConnected — link only, no alert */
     await ppSave(id, r, deps.by, { title: s(it.title) });
+    await ppPreBid(id, r);   /* patch PREBID */
     if (opt.alerts !== false) await ppAlerts(it, r, have, opt.sender);   /* patch PPLOGIN: 📐 Plans in / Addendum N / the plan room needs an Owner */
     if (opt.ready !== false) { const rd = await ppReady(it, r); if (rd) { out.ready = out.ready || {}; out.ready[id] = rd.state || rd.error; } }   /* patch PPLOGIN: 📢 Ready to post */
     out.checked++; out.added += arr(r.files).length; out.states[id] = r.state;
@@ -2139,6 +2159,7 @@ async function planPickMail(mail, results){
   const r = await PPL().fromMail(mail, m.item, ppDeps({ have, by: 'Plan pickup (e-mail)', budgetMs: 600000, env: await ppEnv(true) }));
   const st = await ppSave(m.item.id, Object.assign({ site: '', siteKey: '' }, r), 'Plan pickup (e-mail)', { title: s(m.item.title), via: 'e-mail' });
   await ppAlerts(m.item, r, have);   /* patch PPLOGIN */
+  await ppPreBid(m.item.id, r);   /* patch PREBID */
   return { itemId: m.item.id, how: m.how, added: arr(r.files).length, state: st && st.state };
 }
 /* patch PDFOPEN (owner 12/10: "me as the admin i want to open up pdfs from here, everyone else make them download"): how a PDF on the
@@ -2239,6 +2260,7 @@ async function planPickApi(event, qs, C){
     const r = await PPL().fromMail(mail, it, ppDeps({ have: have0, by: by + ' (e-mail answer)', budgetMs: 20000, env: await ppEnv(true) }));
     const st = await ppSave(it.id, r, by, { title: s(it.title), via: 'e-mail' });
     await ppAlerts(it, r, have0, who);   /* patch PPLOGIN */
+    await ppPreBid(it.id, r);   /* patch PREBID */
     return J(200, { ok: true, added: arr(r.files).length, status: st }, C);
   }
   if (op === 'note') {
