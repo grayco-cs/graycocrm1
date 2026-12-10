@@ -188995,7 +188995,7 @@ W._gcPortalStage = { STAGE: PS_STAGE, EST_STAGE: ES_STAGE, run: function(){ retu
   plan: function(list, jobs, plans){ return psPlan(list || rawLeads0(), arr(jobs), arr(crm().projects), null, esCtx(plans)); }, jobFor: psJobFor, jobOn: psJobOn,
   estFor: function(l, jobs, plans){ return esFor(l, esCtx(plans), arr(jobs), arr(crm().projects)); }, eligible: psEligible, estEligible: esEligible,
   state: function(){ return Object.assign({ moved: PS.n, movedEst: PS.ne, busy: PS.busy, se: Object.assign({}, SE.n) }, PS.last || {}); },
-  start: seStart, active: seActive, openAt: seOpenAt, when: seWhen, pickable: sePickable, invite: seInvite, accept: seAccept, pick: sePick, give: seGive, decide: seDecide, rows: seRows, creator: seCreator,
+  people: sePeople /* patch LEADNUDGE: the 👤 Give to… people */, start: seStart, active: seActive, openAt: seOpenAt, when: seWhen, pickable: sePickable, invite: seInvite, accept: seAccept, pick: sePick, give: seGive, decide: seDecide, rows: seRows, creator: seCreator,
   can: function(){ return { start: seCanStart(), invite: seCanInvite(), give: seCanGive(), needsOk: seNeedsOk(), pick: seCanPick(), role: seMyRole() }; } };
 /* ── patch PORTALSTAGE (owner 12/10): "for estimator to start estimating he has to click from the lead in crm"; "if we start a lead and
    someone clicks on it makes an estimate then we're estimating and it's that person's lead"; "leads get assigned 48 hours or if that falls
@@ -190390,7 +190390,7 @@ W._gcLeadsHubKit = { all: function(){ return rawLeads().filter(function(l){ retu
   imported: importedL, archived: archivedL, shut: shut, stageOf: stageOf, value: value, isAdmin: isAdmin,
   me: function(){ return myName() || myEmail(); }, receivedMs: function(l){ return receivedMs(l) || born(l); }, typeOf: typeOf,   /* patch LCLEAN */
   coiRow: function(l){ var r = lcRow(l); return { role: r.role, pk: r.pk, bc: lcBidCell(l, r, lcGcGroups()) }; } };   /* patch BIDCOI */
-W._gcLeadsHub = { kit: W._gcLeadsHubKit, redraw: redraw, open: openDrawer, close: closeDrawer, moveStage: moveStage, markContacted: markContacted, patchLead: patchLead, unassigned: unassignedCount, ui: function(){ return UI; }, scopeFromEstimate: scopeFromEstimate, scopeFromLines: scopeFromLines, xactFor: xactFor, sweep: sweepPortal, autoAssign: autoAssignBids, autoState: function(id){ var l = id ? leads().filter(function(x){ return x.id === id; })[0] : null; return { busy: AUTO_BUSY, tries: AUTO_TRIES, at: AUTO_AT, last: AUTO_LAST, lead: l ? { assignee: assignee(l), bid: isBidL(l), shut: shut(l), updatedAt: l.updatedAt } : null }; }, isBid: isBidL, picker: openPicker, canAssign: canAssignAll, assign: assign,   /* patch ASSIGNFIX B */ filtered: function(){ return filtered().map(function(l){ return l.id; }); } };
+W._gcLeadsHub = { kit: W._gcLeadsHubKit, redraw: redraw, people: people /* patch LEADNUDGE: the Assign ▾ people */, open: openDrawer, close: closeDrawer, moveStage: moveStage, markContacted: markContacted, patchLead: patchLead, unassigned: unassignedCount, ui: function(){ return UI; }, scopeFromEstimate: scopeFromEstimate, scopeFromLines: scopeFromLines, xactFor: xactFor, sweep: sweepPortal, autoAssign: autoAssignBids, autoState: function(id){ var l = id ? leads().filter(function(x){ return x.id === id; })[0] : null; return { busy: AUTO_BUSY, tries: AUTO_TRIES, at: AUTO_AT, last: AUTO_LAST, lead: l ? { assignee: assignee(l), bid: isBidL(l), shut: shut(l), updatedAt: l.updatedAt } : null }; }, isBid: isBidL, picker: openPicker, canAssign: canAssignAll, assign: assign,   /* patch ASSIGNFIX B */ filtered: function(){ return filtered().map(function(l){ return l.id; }); } };
 var n0 = 0;
 function tick(){ try { if (D.hidden) return; css(); mount(); luTick(); navBadge(); if (view() === 'leads') loadEsts(); if (view() === 'leads' && ++n0 % 20 === 3) sweepPortal(); } catch (e) { warn(e); } }
 /* patch HOT2: the head-estimator backfill keeps its own 3-second timeout loop — the interval governors hold tick()
@@ -278071,6 +278071,10 @@ try { console.log('[GC] 📑 papers: older jobs keep the basics · suggested · 
                       act ends the wait: ✅ Make it a lead (lwMade), a GOOD on a Google lead, an assignment / stage move by a person;
                       ✕ Not a lead archives it (lwNot, never deleted).
         makeFields / notLeadFields — what those two buttons write (a person's values: stamped in _fe, never overwritten by older copies)
+   6. patch LEADNUDGE (owner 12/10: "be able to push the notification or switch PMs/estimators on the job"): an owner's 🔁 Switch on the
+      card (l.lwSwitch = { at, by, field, from, to }, every switch kept in l.lwSwitchLog) restarts the clock for the NEW person: asgAt is
+      never earlier than the switch while that person is still the lead's person (the earliest-stamp rule below keeps the first
+      assignment otherwise). A 🔔 Nudge (l.lwNudge / l.lwNudgeLog) changes nothing here: it is not a contact.
    Pure: no I/O, no names, no e-mails. Nothing here contacts anyone.
    ========================================================================== */
 (function(root){
@@ -278164,7 +278168,9 @@ function asgAt(l){
   var c = [ms(l.assignedAt), ms(l.autoAssignedAt), ms(obj(l.hold).state && obj(l.hold).state !== 'held' ? obj(l.hold).doneAt : '')];
   arr(l.activity).forEach(function(a){ if (a && /lead assigned|assigned to/i.test(s(a.text))) c.push(ms(a.at)); });
   c = c.filter(function(x){ return isFinite(x); });
-  return c.length ? Math.min.apply(null, c) : NaN;
+  var m = c.length ? Math.min.apply(null, c) : NaN, sw = obj(l.lwSwitch), sa = ms(sw.at);   /* patch LEADNUDGE: 🔁 Switch restarts the new person's clock */
+  if (isFinite(sa) && s(sw.to) && low(sw.to) === low(assignee(l))) return isFinite(m) ? Math.max(m, sa) : sa;
+  return m;
 }
 var SYS_BY = /lead inbox|system|website|server|crm|auto|grayco text/i, SYS_KIND = /creat|assign|import|added|system|auto/i;
 function pmOwn(l){   /* a Google LSA verdict the lead's PM gave himself (an owner's GOOD while assigning is not the PM's call) */
@@ -278397,7 +278403,7 @@ var KC = { nopm: ['👤', '#9a3412', '#ffedd5'], nopm24: ['👤', '#991b1b', '#f
 var LR = { done: {}, clr: {}, ask: 0, last: null };
 var LRB = 'min-height:36px;padding:0 12px;border-radius:9px;font:700 13px Inter,Arial,sans-serif;cursor:pointer;';
 function actsHtml(l){ var id = esc(l.id);
-  return '<button type="button" data-lw-done="' + id + '" title="I reached out to them: marks the lead contacted (the same as ✅ Contacted on the lead)" style="' + LRB + 'border:1px solid #16a34a;background:#f0fdf4;color:#166534">✓ Contacted</button>'
+  return lnActs(l) /* patch LEADNUDGE */ + '<button type="button" data-lw-done="' + id + '" title="I reached out to them: marks the lead contacted (the same as ✅ Contacted on the lead)" style="' + LRB + 'border:1px solid #16a34a;background:#f0fdf4;color:#166534">✓ Contacted</button>'
     + '<button type="button" data-lw-clear="' + id + '" title="Take it off this card for good. It comes back only if something new happens on the lead. The lead itself is kept." style="' + LRB + 'border:1px solid #cbd5e1;background:#fff;color:#475569">✕ Clear</button>'; }
 function clearAllHtml(L){
   if (LR.ask > Date.now()) return '<span data-lw-confirm="1" style="margin-left:auto;display:inline-flex;flex-wrap:wrap;gap:6px;align-items:center;font:600 12.5px Inter,Arial,sans-serif;color:#7f1d1d">Clear all ' + L.length + '?'
@@ -278410,14 +278416,14 @@ function rowHtml(z){
   var what = r.k === 'nopm' || r.k === 'nopm24' ? 'No PM — came in ' + C.ago(r.h) + ' ago' : 'Not contacted — ' + esc(s(l.pm || l.estimator || l.apm)) + ' has had it ' + C.ago(r.h);
   return '<div class="lw-row" data-lw-row="' + esc(l.id) + '" style="display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;border-top:1px solid #fecaca;padding:7px 0">'
     + '<span style="flex:1 1 220px;min-width:0"><b>' + esc(nm) + '</b>' + (s(l.name) && s(l.name) !== nm ? ' <span style="color:#475569">· ' + esc(s(l.name).slice(0, 60)) + '</span>' : '')
-    + '<span style="display:block;font-size:12.5px;color:#475569">' + esc(C.LABEL[C.kindOf(l)] || 'Lead') + ' · <span style="display:inline-block;border-radius:999px;padding:0 7px;font-weight:800;color:' + k[1] + ';background:' + k[2] + '">' + k[0] + ' ' + what + '</span></span></span>'
+    + '<span style="display:block;font-size:12.5px;color:#475569">' + esc(C.LABEL[C.kindOf(l)] || 'Lead') + ' · <span style="display:inline-block;border-radius:999px;padding:0 7px;font-weight:800;color:' + k[1] + ';background:' + k[2] + '">' + k[0] + ' ' + what + '</span></span>' + lnLine(l) /* patch LEADNUDGE */ + '</span>'
     + (ph ? '<a href="tel:' + esc(ph.replace(/\D/g, '')) + '" style="color:#1d4ed8;font-weight:800;text-decoration:none;min-height:36px;display:inline-flex;align-items:center">📞 ' + esc(ph) + '</a>' : '')
-    + '<button type="button" data-lw-open="' + esc(l.id) + '" style="min-height:36px;padding:0 12px;border-radius:9px;border:1px solid #cbd5e1;background:#fff;color:#241968;font:700 13px Inter,Arial,sans-serif;cursor:pointer">Open</button>' + actsHtml(l) + '</div>';
+    + '<button type="button" data-lw-open="' + esc(l.id) + '" style="min-height:36px;padding:0 12px;border-radius:9px;border:1px solid #cbd5e1;background:#fff;color:#241968;font:700 13px Inter,Arial,sans-serif;cursor:pointer">Open</button>' + actsHtml(l) + lnPanel(l) /* patch LEADNUDGE */ + '</div>';
 }
 function cardHtml(L, kind){
   var more = L.length > 8 ? '<div style="font-size:12.5px;color:#7f1d1d;padding-top:6px">+ ' + (L.length - 8) + ' more</div>' : '';
   return '<div style="font:800 15px Inter,Arial,sans-serif;color:#7f1d1d;display:flex;align-items:center;gap:8px">🚨 Leads at risk <span style="display:inline-block;min-width:20px;padding:0 6px;border-radius:10px;background:#dc2626;color:#fff;font-size:12px;line-height:20px;text-align:center">' + L.length + '</span>' + clearAllHtml(L) + '</div>'
-    + '<div style="font-size:12.5px;color:#7f1d1d;margin:2px 0 4px">No PM ' + C.NOPM_H + ' h after it came in, or not marked contacted ' + C.PM_H + ' h after it was assigned. Every company\'s leads. ✕ Clear takes one off for good (it comes back if something new happens on it).</div>'
+    + '<div style="font-size:12.5px;color:#7f1d1d;margin:2px 0 4px">No PM ' + C.NOPM_H + ' h after it came in, or not marked contacted ' + C.PM_H + ' h after it was assigned. Every company\'s leads. ✕ Clear takes one off for good (it comes back if something new happens on it). 🔔 Nudge reminds the person on it (once an hour); 🔁 Switch gives it to someone else.</div>'
     + L.slice(0, 8).map(rowHtml).join('') + more;
 }
 var BOX = 'margin:0 0 10px;padding:10px 12px;border-radius:12px;border:2px solid #fca5a5;background:#fef2f2;font:14px Inter,Arial,sans-serif;color:#0f172a;box-sizing:border-box;max-width:100%';
@@ -278493,6 +278499,119 @@ D.addEventListener('click', function(e){
   LR.ask = 0;
   if (v === 'yes') { lrClear(list().map(function(z){ return z.l.id; }), true); return; }
   lrRepaint();
+}, true);
+
+/* __GC_PATCH_LEADNUDGE__ */
+/* patch LEADNUDGE (owner 12/10, on this card: "be able to push the notification or switch PMs/estimators on the job etc"). Owners /
+   admins only, like the card (roles, never names).
+   🔔 Nudge — ONE reminder to the person the row names (its PM, else estimator, else APM) through the staff routing (bid-inbox ?lwnudge=1 →
+     _lib/leadnudge.js: 🔔 For you every time; a push — held for the 7 AM bundle in quiet hours; a text only in work hours, per their own
+     switch; ⚙ 🔔 Who gets alerts → "lead_nudge"). Never the customer. At most one per lead per hour (the server's ledger decides; the
+     button is off until then). Who and when is kept on the lead: lwNudge { at, by, byEmail, to, field } + every nudge in lwNudgeLog
+     (never trimmed). A nudge is not a contact: the clock goes on. No one on the lead → no Nudge (per LEADSADM the admins assign —
+     they are the ones looking at this card); the row's 🔁 Assign does that.
+   🔁 Switch — an inline PM / estimator picker on the row. Saving reuses the existing paths: the PM through the Leads page's assign (the
+     Assign ▾ picker's own save: assignedAt, history, ASGTEXT text + 🔔 notice via bid-inbox ?notify=1), the estimator through PORTALSTAGE's
+     👤 Give to… (admins directly; the office's pick waits for an admin's ✅ Approvals OK). When the lead's person changes, lwSwitch
+     { at, by, field, from, to } restarts the clock for the new person (lead-watch.js asgAt); every switch is kept in lwSwitchLog. */
+var LN = { n: {}, busy: {}, open: '', pm: '', est: '', last: null };
+function lnTime(v){ var d = new Date(v); if (isNaN(d)) return ''; var t = d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }), n = new Date();
+  return d.toDateString() === n.toDateString() ? t : (d.getMonth() + 1) + '/' + d.getDate() + ' ' + t; }
+function lnLast(l){ var a = obj(l && l.lwNudge), b = LN.n[s(l && l.id)]; if (b && (!s(a.at) || s(b.at) > s(a.at))) return b; return s(a.at) ? a : null; }
+function lnFresh(l){ var x = lnLast(l), t = x ? Date.parse(x.at) : NaN; return isFinite(t) && Date.now() - t < 3600e3 ? x : null; }
+function lnWho(l){ return s(l && (l.pm || l.estimator || l.apm)); }
+function lnLine(l){ var x = lnLast(l); if (!x) return '';
+  return '<span data-lw-nudged="' + esc(l.id) + '" style="display:block;font-size:12px;color:#6b7280">🔔 Nudged ' + esc(lnTime(x.at)) + (s(x.by) ? ' by ' + esc(x.by) : '') + (s(x.to) && s(x.to) !== lnWho(l) ? ' (to ' + esc(x.to) + ')' : '') + '</span>'; }
+function lnActs(l){
+  var id = esc(l.id), who = lnWho(l), f = lnFresh(l), b = '';
+  if (who) {
+    if (LN.busy[s(l.id)]) b += '<button type="button" disabled style="' + LRB + 'border:1px solid #cbd5e1;background:#f8fafc;color:#64748b;cursor:default">Sending…</button>';
+    else if (f) b += '<button type="button" disabled data-lw-nudge="' + id + '" title="Nudged ' + esc(lnTime(f.at)) + (s(f.by) ? ' by ' + esc(f.by) : '') + ' — one nudge an hour" style="' + LRB + 'border:1px solid #e2e8f0;background:#f8fafc;color:#64748b;cursor:default">🔔 Nudged ' + esc(lnTime(f.at)) + '</button>';
+    else b += '<button type="button" data-lw-nudge="' + id + '" title="Remind ' + esc(who) + ' about this lead: 🔔 in the CRM, plus a push and a text in work hours (their own settings). Never the customer. Once an hour." style="' + LRB + 'border:1px solid #f59e0b;background:#fffbeb;color:#92400e">🔔 Nudge</button>';
+  }
+  b += '<button type="button" data-lw-switch="' + id + '" aria-expanded="' + (LN.open === s(l.id)) + '" title="' + (who ? 'Switch the PM and / or estimator on this lead' : 'Give this lead to a PM or estimator') + '" style="' + LRB + 'border:1px solid #93c5fd;background:' + (LN.open === s(l.id) ? '#dbeafe' : '#eff6ff') + ';color:#1e40af">' + (who ? '🔁 Switch' : '🔁 Assign') + '</button>';
+  return b;
+}
+function lnPmList(){ var H = W._gcLeadsHub, a = []; try { a = H && typeof H.people === 'function' ? arr(H.people()) : []; } catch (e) { a = []; } return a.map(s).filter(Boolean); }
+function lnEstList(){ var P = W._gcPortalStage, a = []; try { a = P && typeof P.people === 'function' ? arr(P.people()) : []; } catch (e) { a = []; } return a.map(function(u){ return s(u && u.name); }).filter(Boolean); }
+function lnOpts(names, cur, none){
+  var seen = {}, out = '<option value=""' + (cur ? '' : ' selected') + '>' + esc(none) + '</option>';
+  if (cur && !names.some(function(n){ return low(n) === low(cur); })) names = [cur].concat(names);
+  names.forEach(function(n){ if (seen[low(n)]) return; seen[low(n)] = 1; out += '<option value="' + esc(n) + '"' + (low(n) === low(cur) ? ' selected' : '') + '>' + esc(n) + '</option>'; });
+  return out;
+}
+function lnPanel(l){
+  if (LN.open !== s(l.id)) return '';
+  var PS = W._gcPortalStage, ask = false; try { ask = !!(PS && PS.can && PS.can().needsOk); } catch (e) {}
+  var SEL = 'min-height:36px;max-width:100%;padding:0 8px;border:1px solid #cbd5e1;border-radius:8px;background:#fff;color:#0f172a;font:600 13px Inter,Arial,sans-serif';
+  return '<div data-lw-swpanel="' + esc(l.id) + '" style="flex:1 1 100%;display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;padding:8px 10px;margin-top:2px;border:1px solid #bfdbfe;border-radius:10px;background:#fff">'
+    + '<label style="display:inline-flex;align-items:center;gap:6px;font:700 12.5px Inter,Arial,sans-serif;color:#334155">PM <select data-lw-swpm aria-label="Project manager" style="' + SEL + '">' + lnOpts(lnPmList(), LN.pm, '— no PM —') + '</select></label>'
+    + '<label style="display:inline-flex;align-items:center;gap:6px;font:700 12.5px Inter,Arial,sans-serif;color:#334155">Estimator <select data-lw-swest aria-label="Estimator" style="' + SEL + '">' + lnOpts(lnEstList(), LN.est, '— no estimator —') + '</select></label>'
+    + '<button type="button" data-lw-swsave="' + esc(l.id) + '" style="' + LRB + 'border:1px solid #1d4ed8;background:#2563eb;color:#fff">' + (ask ? '⏳ Ask an admin' : 'Save') + '</button>'
+    + '<button type="button" data-lw-swx="1" style="' + LRB + 'border:1px solid #cbd5e1;background:#fff;color:#475569">Cancel</button>'
+    + '<span style="flex:1 1 100%;font-size:12px;color:#64748b">The new person gets the usual assignment notice' + (ask ? '; an estimator pick waits for an admin’s OK' : '') + '. Their 24 h clock starts now.</span></div>';
+}
+function lnLead(id){ return leads().filter(function(x){ return s(x.id) === s(id); })[0] || null; }
+function lnSave(id, f){
+  try { if (W._gcLeadsHub && typeof W._gcLeadsHub.patchLead === 'function') return Promise.resolve(W._gcLeadsHub.patchLead(id, f)); } catch (e) {}
+  return new Promise(function(res){ try { if (typeof W._setLeads !== 'function') return res(false);
+    W._setLeads(function(list){ return arr(list).map(function(l){ if (!l || s(l.id) !== s(id)) return l; var y = Object.assign({}, l); f(y); y.updatedAt = new Date().toISOString(); return y; }); }); res(true); } catch (e) { res(false); } });
+}
+function lnToast(t){ try { if (typeof W._gcToast === 'function') return W._gcToast(t); } catch (e) {} }
+function lnFn(body){
+  return W.fetch('/.netlify/functions/bid-inbox?lwnudge=1', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), cache: 'no-store' })
+    .then(function(r){ return r.json().catch(function(){ return {}; }).then(function(j){ j = obj(j); j.__code = r.status; return j; }); });
+}
+function lnNudge(id){
+  id = s(id); var l = lnLead(id);
+  if (!admin() || !l || LN.busy[id] || lnFresh(l) || !lnWho(l)) return Promise.resolve(false);
+  LN.busy[id] = 1; lrRepaint();
+  return lnFn({ lead: l }).then(function(j){
+    delete LN.busy[id];
+    if (j.ok && j.rec) {
+      var rec = { at: s(j.rec.at) || new Date().toISOString(), by: s(j.rec.by) || myName(), byEmail: myEmail(), to: s(j.rec.to), field: s(j.rec.field), k: (riskOf(l) || {}).k || '' };
+      LN.n[id] = rec; LN.last = { id: id, rec: rec, how: j.rec.how };
+      var h = obj(j.rec.how); lnToast('🔔 Nudged ' + (rec.to || 'them') + ' — 🔔 in the CRM' + (/^sent$/.test(s(h.push)) ? ', push sent' : /held/.test(s(h.push)) ? ', push at 7 AM' : '') + (/^sent$/.test(s(h.text)) ? ', texted' : ''));
+      lrRepaint();
+      return lnSave(id, function(x){ x.lwNudge = rec; x.lwNudgeLog = arr(x.lwNudgeLog).concat([rec]); }).then(function(){ lrRepaint(); return true; }, function(){ return true; });
+    }
+    if (j.__code === 429 && s(j.last)) { LN.n[id] = { at: s(j.last), by: s(obj(l.lwNudge).by), to: lnWho(l) }; }
+    lnToast(s(j.error || j.why) || 'Could not nudge just now — try again.'); lrRepaint(); return false;
+  }, function(){ delete LN.busy[id]; lnToast('Could not nudge just now — try again.'); lrRepaint(); return false; });
+}
+function lnSwitch(id, pm, est){
+  id = s(id); pm = s(pm); est = s(est); var l0 = lnLead(id), H = W._gcLeadsHub, PS = W._gcPortalStage;
+  if (!admin() || !l0) return Promise.resolve(false);
+  var from = { pm: s(l0.pm), est: s(l0.estimator), who: lnWho(l0) }, did = [], at = new Date().toISOString(), p = Promise.resolve();
+  if (pm && low(pm) !== low(from.pm) && H && typeof H.assign === 'function' && (typeof H.canAssign !== 'function' || H.canAssign()))
+    p = p.then(function(){ return H.assign(id, pm); }).then(function(ok){ if (ok) did.push('pm'); });
+  if (est && low(est) !== low(from.est) && PS && typeof PS.give === 'function')
+    p = p.then(function(){ return PS.give(id, est); }).then(function(r){ if (r === 'given') did.push('estimator'); else if (r === 'asked') did.push('asked'); });
+  return p.then(function(){
+    LN.open = ''; LN.pm = ''; LN.est = '';
+    var real = did.filter(function(x){ return x !== 'asked'; });
+    if (!real.length) { lrRepaint(); return did.length ? 'asked' : false; }
+    /* what was just saved (the synced list may not have it yet) */
+    var nPm = did.indexOf('pm') >= 0 ? pm : from.pm, nEst = did.indexOf('estimator') >= 0 ? est : from.est, to = s(nPm || nEst || l0.apm), moved = !!to && low(to) !== low(from.who);
+    var rec = { at: at, by: myName() || myEmail() || 'owner', byEmail: myEmail(), field: real.join('+'), from: from.who, to: to, pm: nPm, estimator: nEst };
+    return lnSave(id, function(x){ if (moved) x.lwSwitch = rec; x.lwSwitchLog = arr(x.lwSwitchLog).concat([rec]); }).then(function(){ LAST.at = 0; lrRepaint(); return 'switched'; });
+  }, function(){ lrRepaint(); return false; });
+}
+D.addEventListener('click', function(e){
+  var t = e.target && e.target.closest ? e.target.closest('[data-lw-nudge],[data-lw-switch],[data-lw-swsave],[data-lw-swx]') : null; if (!t) return;
+  e.preventDefault(); e.stopPropagation();
+  if (!admin()) return;
+  if (t.hasAttribute('data-lw-nudge')) { if (!t.disabled) lnNudge(t.getAttribute('data-lw-nudge')); return; }
+  if (t.hasAttribute('data-lw-switch')) { var id = s(t.getAttribute('data-lw-switch')), l = lnLead(id);
+    if (LN.open === id) LN.open = ''; else { LN.open = id; LN.pm = s(l && l.pm); LN.est = s(l && l.estimator); } lrRepaint(); return; }
+  if (t.hasAttribute('data-lw-swx')) { LN.open = ''; lrRepaint(); return; }
+  var pn = t.closest('[data-lw-swpanel]'), sp = pn && pn.querySelector('[data-lw-swpm]'), se = pn && pn.querySelector('[data-lw-swest]');
+  t.disabled = true; t.textContent = 'Saving…';
+  lnSwitch(t.getAttribute('data-lw-swsave'), sp ? sp.value : LN.pm, se ? se.value : LN.est);
+}, true);
+D.addEventListener('change', function(e){
+  var t = e.target; if (!t || !t.closest || !t.closest('[data-lw-swpanel]')) return;
+  if (t.hasAttribute('data-lw-swpm')) LN.pm = s(t.value); if (t.hasAttribute('data-lw-swest')) LN.est = s(t.value);
 }, true);
 
 /* ── the company filter never hides a lead at risk ── */
@@ -278962,7 +279081,7 @@ SI.call(W, function(){ try { subSweep(); } catch (e) {} }, 9000);
 
 SI.call(W, paint, 2000);
 ST.call(W, paint, 800);
-W._gcLeadWatch = { core: C, list: list, clear: lrClear, contacted: lrDone, clearState: function(){ return { ask: LR.ask > Date.now(), local: Object.keys(LR.clr), done: Object.keys(LR.done), last: LR.last }; },   /* patch LEADRISK */ jobSweep: jobSweep, subSweep: subSweep, subPlan: subPlan, subState: function(){ return SUBQ; }, notCustomer: notCustomer, custName: custName, fakeCleanup: fakeCleanup, fakePlan: fakePlan, fakeState: function(){ return FJ; }, jobs: function(){ return JOBQ; }, goodLead: goodLead, badLead: badLead, approve: approveNow, makeJob: makeJob, apprList: apprList, inScope: inScope, mayMakeJobs: mayMakeJobs, markGood: markGood, notePaint: notePaint,   /* patch GOODJOB */ risk: riskOf, todoDrop: todoDrop, filterRaw: filterRaw, personMade: personMade, srcDay: srcDay, keep: keep, hidden: function(){ return { n: OLD.n, by: OLD.why, show: OLD.show }; }, showOld: showOld, paint: paint,
+W._gcLeadWatch = { core: C, list: list, clear: lrClear, nudge: lnNudge, switchLead: lnSwitch, nudgeState: function(){ return LN; },   /* patch LEADNUDGE */ contacted: lrDone, clearState: function(){ return { ask: LR.ask > Date.now(), local: Object.keys(LR.clr), done: Object.keys(LR.done), last: LR.last }; },   /* patch LEADRISK */ jobSweep: jobSweep, subSweep: subSweep, subPlan: subPlan, subState: function(){ return SUBQ; }, notCustomer: notCustomer, custName: custName, fakeCleanup: fakeCleanup, fakePlan: fakePlan, fakeState: function(){ return FJ; }, jobs: function(){ return JOBQ; }, goodLead: goodLead, badLead: badLead, approve: approveNow, makeJob: makeJob, apprList: apprList, inScope: inScope, mayMakeJobs: mayMakeJobs, markGood: markGood, notePaint: notePaint,   /* patch GOODJOB */ risk: riskOf, todoDrop: todoDrop, filterRaw: filterRaw, personMade: personMade, srcDay: srcDay, keep: keep, hidden: function(){ return { n: OLD.n, by: OLD.why, show: OLD.show }; }, showOld: showOld, paint: paint,
   state: function(){ return { atRisk: list().map(function(z){ return { id: z.l.id, k: z.r.k, h: z.r.h, kind: C.kindOf(z.l) }; }), hidden: OLD.n, by: OLD.why, cut: cut(), admin: admin(), office: office() }; } };
 try { console.log('[GC] 🚨 leads at risk + To-Do only from now on (patch LEADWATCH) — _gcLeadWatch'); } catch (e) {}
 })(window);

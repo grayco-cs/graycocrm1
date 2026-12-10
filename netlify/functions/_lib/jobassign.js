@@ -48,12 +48,12 @@ const _D = {
   quiet: async (email, ms) => require('./staffquiet.js').isQuietFor(email, ms),
   textsOn: async () => { if (s(process.env.SMS_ALERTS_OFF) === '1') return false; try { return await require('./automations.js').isOn('staff_text_alerts'); } catch (e) { return false; } },
   /* one staff text, now (the caller checked work hours): the person's own cell, the alerts number, tagged 'staff', in the text log */
-  text: async (email, body, link) => {
+  text: async (email, body, link, type) => {   /* patch LEADNUDGE: + type (the text log's tag) */
     const S = SA(); let set = {}; try { set = await S.load(); } catch (e) { set = {}; }
     const row = obj(set.people)[email]; if (row && row.on === false) return { sent: 0, why: 'their texts are switched off' };
     const ph = await S.cellOf(email); if (!ph) return { sent: 0, why: 'no cell on their CRM record' };
     let opt = {}; try { opt = await S._D.optouts(); } catch (e) { opt = {}; } if (opt[ph]) return { sent: 0, why: 'texted STOP' };
-    const r = await S.staffDirect(ph, body, { email, link, ctx: { type: 'job_assigned' } });
+    const r = await S.staffDirect(ph, body, { email, link, ctx: { type: s(type) || 'job_assigned' } });
     return r && r.ok && !r.held ? { sent: 1 } : { sent: 0, why: r && r.held ? 'quiet hours' : s(r && (r.why || r.error)) || 'not sent' };
   }
 };

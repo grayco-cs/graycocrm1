@@ -2917,6 +2917,16 @@ exports.handler = async function(event){
       x.rev = (x.rev || 1) + 1; x.updatedAt = at; return list; }); } catch (e) {} }
     try { const r = await alertsApi().notifyAssigned(lead, { by: who.email, byName: who.name, manual }); return J(200, Object.assign({ ok: true }, r), C); } catch (e) { return J(503, { error: s(e && e.message) }, C); }
   }
+  /* patch LEADNUDGE: 🔔 Nudge on the 🚨 Leads at risk card — the person on the lead (🔔 + push + a work-hours text, once an hour; _lib/leadnudge.js).
+     Admins / the office (by role). Never the customer. */
+  if (qs.lwnudge) {
+    const who = await (exports._test.staffAuth || staffAuth)(event); if (!who.ok) return J(who.code, { error: who.error }, C);
+    if (!(who.admin || who.office)) return J(403, { error: 'Only an admin or the office nudges a lead.' }, C);
+    let b; try { b = JSON.parse(rawBody(event) || '{}'); } catch (e) { return J(400, { error: 'Not JSON.' }, C); }
+    const lead = b && b.lead; if (!lead || !s(lead.id)) return J(400, { error: 'No lead.' }, C);
+    try { const r = await require('./_lib/leadnudge.js').nudge(lead, { email: who.email, name: who.name }); return J(r.ok ? 200 : (r.code || 400), r.ok ? r : Object.assign({ error: r.why }, r), C); }
+    catch (e) { return J(503, { error: s(e && e.message) }, C); }
+  }
   /* patch PORTALSTAGE: 👤 an estimator invite (🔔 + a work-hours text) and 🙋 a lead picked up (🔔 to the admins) — _lib/jobassign.js */
   if (qs.estinvite || qs.estpickup) {
     const who = await staffAuth(event); if (!who.ok) return J(who.code, { error: who.error }, C);

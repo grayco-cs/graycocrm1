@@ -33,6 +33,10 @@
                       act ends the wait: ✅ Make it a lead (lwMade), a GOOD on a Google lead, an assignment / stage move by a person;
                       ✕ Not a lead archives it (lwNot, never deleted).
         makeFields / notLeadFields — what those two buttons write (a person's values: stamped in _fe, never overwritten by older copies)
+   6. patch LEADNUDGE (owner 12/10: "be able to push the notification or switch PMs/estimators on the job"): an owner's 🔁 Switch on the
+      card (l.lwSwitch = { at, by, field, from, to }, every switch kept in l.lwSwitchLog) restarts the clock for the NEW person: asgAt is
+      never earlier than the switch while that person is still the lead's person (the earliest-stamp rule below keeps the first
+      assignment otherwise). A 🔔 Nudge (l.lwNudge / l.lwNudgeLog) changes nothing here: it is not a contact.
    Pure: no I/O, no names, no e-mails. Nothing here contacts anyone.
    ========================================================================== */
 (function(root){
@@ -126,7 +130,9 @@ function asgAt(l){
   var c = [ms(l.assignedAt), ms(l.autoAssignedAt), ms(obj(l.hold).state && obj(l.hold).state !== 'held' ? obj(l.hold).doneAt : '')];
   arr(l.activity).forEach(function(a){ if (a && /lead assigned|assigned to/i.test(s(a.text))) c.push(ms(a.at)); });
   c = c.filter(function(x){ return isFinite(x); });
-  return c.length ? Math.min.apply(null, c) : NaN;
+  var m = c.length ? Math.min.apply(null, c) : NaN, sw = obj(l.lwSwitch), sa = ms(sw.at);   /* patch LEADNUDGE: 🔁 Switch restarts the new person's clock */
+  if (isFinite(sa) && s(sw.to) && low(sw.to) === low(assignee(l))) return isFinite(m) ? Math.max(m, sa) : sa;
+  return m;
 }
 var SYS_BY = /lead inbox|system|website|server|crm|auto|grayco text/i, SYS_KIND = /creat|assign|import|added|system|auto/i;
 function pmOwn(l){   /* a Google LSA verdict the lead's PM gave himself (an owner's GOOD while assigning is not the PM's call) */

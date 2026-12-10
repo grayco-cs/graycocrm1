@@ -93,6 +93,11 @@ const KINDS = [
      text in work hours (staffquiet.js) and reminders the work day before (8 AM) and 7 AM that day; never e-mail, never a sub or a customer
      (_lib/prebid.js). "In the CRM only" = the 🔔 notices (and the To-Do), no texts. */
   { id: 'prebid', group: 'Team', label: 'Pre-bid meeting on a bid — admins + its estimator / PM (🔔 in the CRM; a MANDATORY one also a text in work hours + reminders the work day before and 7 AM that day; never e-mail)', def: 'team', opts: ['team', 'crm'], area: 'Bids', crmOnly: true },
+  /* patch LEADNUDGE (owner 12/10: "be able to push the notification or switch PMs/estimators on the job"): an Owner's 🔔 Nudge on a lead at
+     risk — the person on the lead (its PM, else its estimator): 🔔 For you every time; a phone push (quiet hours: held for the 7 AM bundle,
+     staffquiet.js) and a text only in work hours, per their own 📱 text switch; never e-mail, never the customer (_lib/leadnudge.js).
+     "In the CRM only" = the 🔔 notice, no push, no text. */
+  { id: 'lead_nudge', group: 'Team', label: 'An Owner nudged you about a lead at risk (🔔 in the CRM every time; a push + a text only in work hours; never e-mail)', def: 'assignee', opts: ['assignee', 'crm'], area: 'Leads', crmOnly: true },
   { id: 'big_money', group: 'Owners', label: 'Big money: sub / supplier invoice, change order or payment at or above the amount below', def: 'owners', opts: ['owners', 'owner1', 'owner2', 'office', 'crm'], area: 'Billing' }
 ];
 const BY_ID = {}; KINDS.forEach(k => { BY_ID[k.id] = k; });
