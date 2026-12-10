@@ -121,7 +121,7 @@ function STORE_put(id){ W.STORE.set('subportal-files/u/' + id + '/bond.pdf', Buf
     { id: 'C1', isSub: true, name: 'Kilo Drywall', email: 'pm@grayco-cs.com', phone: '901-555-0501' },
     { id: 'C2', isSub: true, name: 'Lima Electric', email: 'pm@grayco-cs.com', phone: '901-555-0502' },                                  /* only GrayCo's own e-mail in common */
     { id: 'D1', isSub: true, name: 'Mike Masonry', phone: '901-555-0601', email: 'mm@mike.test' },
-    { id: 'D2', isSub: true, name: 'Mike Masonry & Stone', phone: '901-555-0601' },                                                      /* similar name + phone → not sure */
+    { id: 'D2', isSub: true, name: 'Mike Masonry & Stone', phone: '901-555-0601', email: 'office@mikestone.test' },                      /* similar name + phone, but two company e-mail domains → not sure (patch SUBMERGE2: a phone alone is certain otherwise) */
     { id: 'E1', isSub: true, name: 'Echo Glass', email: 'e@echo.test', subNotSame: ['E2'] },
     { id: 'E2', isSub: true, name: 'Echo Glass', email: 'e@echo.test' }];                                                                /* staff said: not the same */
   const P = SM.dupPlan(L, {});
@@ -156,11 +156,18 @@ const OLD = [
   { id: 'V_DP', isSub: true, name: 'Delta Paint', email: 'dp@delta.test', phone: '901-555-0303', updatedAt: old },
   { id: 'V_DP2', isSub: true, name: 'Delta Paint Co', email: 'other@deltapaint2.test', phone: '901-555-0304', updatedAt: old },
   { id: 'V_MM', isSub: true, name: 'Mike Masonry', email: 'mm@mike.test', phone: '901-555-0601', updatedAt: old },
-  { id: 'V_MM2', isSub: true, name: 'Mike Masonry & Stone', phone: '901-555-0601', updatedAt: old },
+  { id: 'V_MM2', isSub: true, name: 'Mike Masonry & Stone', phone: '901-555-0601', email: 'office@mikestone.test', updatedAt: old },
+  /* patch SUBMERGE2: the owner's pair (made-up e-mails) — the same name, same first name, same trades, near-identical gmail-style e-mails → merged on load */
+  { id: 'V_UD1', isSub: true, name: 'Uniteddrywall construction', contact: 'Luis', email: 'uniteddrywall@freemail-demo.test', trade: 'Drywall, Paint, Siding', createdAt: '2025-02-01T10:00:00Z', updatedAt: old },
+  { id: 'V_UD2', isSub: true, name: 'Uniteddrywall construction', contact: 'Luis Cancino', email: 'uniteddrywalll.construction@freemail-demo.test', trade: 'Drywall, Paint, Siding', createdAt: '2025-08-01T10:00:00Z', updatedAt: old,
+    files: [{ id: 'ud1', kind: 'coi', name: 'ud-coi.pdf', ref: 'sb:crm-files/' + H64('8') + '.pdf', exp: day(120) }] },
+  /* … and how it is live: already merged by the old rules, the short name kept, the fuller one only on the merged-in contact */
+  { id: 'V_LU', isSub: true, name: 'Lumen Drywall Demo', contact: 'Lou', email: 'lumendw@freemail-demo.test', altEmails: ['lumendw2@freemail-demo.test'], trade: 'Drywall', updatedAt: old,
+    contacts: [{ name: 'Lou Cantor', email: 'lumendw2@freemail-demo.test', role: 'from merged record', source: 'merge', at: old }], subMerges: [{ id: 'V_LUold', name: 'Lumen Drywall Demo', at: old, by: 'auto', auto: true, why: 'same company name + same phone', was: {}, added: {} }] },
   { id: 'V_K', isSub: true, name: 'Kappa Tile', email: 'k@kappa.test', phone: '901-555-0707', updatedAt: old },
   { id: 'V_O', isSub: true, name: 'Other Sub Co', email: 'o@other.test', phone: '901-555-0808', updatedAt: old, files: [{ id: 'o1', kind: 'other', name: 'other.pdf', ref: 'sb:crm-files/' + H64('7') + '.pdf' }] }];
 cset('vendors', OLD);
-cset('projects', [{ id: 'P1', name: 'Demo Roof Job', status: 'Active', subs: [{ subId: 'SBPofficeabroofingtest', name: "America's Best Roofing LLC", amount: 1000 }] }]);
+cset('projects', [{ id: 'P1', name: 'Demo Roof Job', status: 'Active', subs: [{ subId: 'SBPofficeabroofingtest', name: "America's Best Roofing LLC", amount: 1000 }] }, { id: 'P2', name: 'Demo Drywall Job', status: 'Active', subs: [{ subId: 'V_UD2', name: 'Uniteddrywall construction' }] }]);
 const FEED = [{ portalUserId: 'u_ab', email: 'office@abroofing.test', role: 'sub', status: 'approved', company: "America's Best Roofing LLC", contact: 'Andy Best', phone: '(901) 555-0101', trades: ['Roofing', 'Gutters'], signupAt: old, approvedAt: old, lastSignInAt: now, bids: 2, quotes: 0, team: [],
     docs: [{ id: 'pd1', kind: 'coi', type: 'insurance_general', label: 'General liability COI', name: 'gl.pdf', exp: day(250), at: day(-3), file: true }] },
   { portalUserId: 'u_k', email: 'k@kappa.test', role: 'sub', status: 'approved', company: 'Kappa Tile', contact: 'Kim Kappa', phone: '901-555-0707', trades: ['Tile'], signupAt: old, approvedAt: old, lastSignInAt: now, bids: 0, quotes: 0, team: [], docs: [] }];
@@ -203,7 +210,14 @@ ok('B1 one admin load, nothing pressed: clean in ' + tClean + ' s and still clea
   ok('B1e an old job that pointed at the duplicate\'s id now points at the main record; the resolver finds it by the old id and the old name',
     P1 && P1.subs[0].subId === 'V_AB' && (await A.ev(() => [window._gcSubResolve('SBPofficeabroofingtest').id, window._gcSubResolve("America's Best Roofing LLC").id].join())) === 'V_AB,V_AB', P1);
   ok('B1f a portal account that was not linked (Kappa Tile, same e-mail) is linked to its CRM record — no new record', k.bidPortalUserId === 'u_k' && L.filter(v => /kappa/i.test(v.name)).length === 1, k);
-  ok('B1g not sure → nothing merged: Delta Paint ×2 (nothing in common) and Mike Masonry ~ Mike Masonry & Stone (same phone) stay separate', !!byId(L, 'V_DP') && !!byId(L, 'V_DP2') && !!byId(L, 'V_MM') && !!byId(L, 'V_MM2'));
+  ok('B1g not sure → nothing merged: Delta Paint ×2 (nothing in common) and Mike Masonry ~ Mike Masonry & Stone (same phone, two company e-mail domains) stay separate', !!byId(L, 'V_DP') && !!byId(L, 'V_DP2') && !!byId(L, 'V_MM') && !!byId(L, 'V_MM2'));
+  const ud = byId(L, 'V_UD1') || {}, udm = (ud.subMerges || [])[0] || {}, udst = ((cget('gc_sub_merges') || {}).merges || {}).V_UD2 || {};
+  const P2 = await A.ev(() => JSON.parse(JSON.stringify((window._crm.projects || []).find(p => p.id === 'P2') || null)));
+  ok('B1h patch SUBMERGE2 — the owner\'s pair ("Uniteddrywall construction" Luis / Luis Cancino, two gmail-style e-mails) merged on load: ONE record (the older), the fuller contact name, BOTH e-mails, the COI file, the job → the main record; the other archived (mergedInto)',
+    !byId(L, 'V_UD2') && L.filter(v => /uniteddrywall/i.test(v.name)).length === 1 && ud.contact === 'Luis Cancino' && ud.email === 'uniteddrywall@freemail-demo.test' && (ud.altEmails || []).includes('uniteddrywalll.construction@freemail-demo.test')
+    && (ud.files || []).some(f => f.name === 'ud-coi.pdf') && /same contact first name/.test(udm.why) && udst.dup && udst.dup.mergedInto === 'V_UD1' && P2 && P2.subs[0].subId === 'V_UD1', { ud, udm, P2 });
+  const lu = byId(L, 'V_LU') || {};
+  ok('B1i patch SUBMERGE2 — a record the old rules already merged gets the fuller name of its person ("Lou" → "Lou Cantor", the short one kept on contactShortWas), once', lu.contact === 'Lou Cantor' && lu.contactShortWas === 'Lou' && (cget('vendors') || []).some(v => v && v.id === 'V_LU' && v.contact === 'Lou Cantor'), lu);
 }
 /* B2 — the Subs tab + the sub's page */
 await A.ev(() => window._setView('subs'));

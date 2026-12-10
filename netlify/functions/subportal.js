@@ -2968,6 +2968,7 @@ function crmSubList(data){
     if (!isSub) return;
     const id = s(r.id);
     if (id && (gone('subs', id) || gone('vendors', id))) return;
+    if (r.archived === true && s(r.mergedInto)) return;   /* patch SUBMERGE2: a duplicate merged into another record (archived, kept in gc_sub_merges) is never its own sub */
     const k = id ? 'id:' + id : 'nm:' + norm(r.name || r.company);
     if (seen[k]) return;
     seen[k] = 1;
