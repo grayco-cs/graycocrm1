@@ -132,7 +132,10 @@ async function deliver(email, recs, approvals, base){
   const url = one ? (s(one.url || one.link) || base + '/#apx=mine') : base + '/#apx=mine';
   const p = await SP.send([email], { title: title, body: body, url: url, tag: 'gc-morning', count: n }, { noAway: true, noQuiet: true });
   if (p && Array.isArray(p.to) && p.to.indexOf(low(email)) >= 0) { out.pushed = 1; out.how = 'push'; }
-  const mails = (recs || []).filter(function(x){ return x.kind === 'mail' && s(x.html); });
+  let mails = (recs || []).filter(function(x){ return x.kind === 'mail' && s(x.html); });
+  /* patch NOTIFYONCE (owner 12/10: "notifications in one place"): the morning push reached them → no second copy by e-mail (the items are in
+     the CRM; the push lists them). ⚡ notify_once OFF = the push + the held e-mails, as before */
+  if (out.pushed && mails.length) { let once = false; try { once = await require('./notifyonce.js').on(); } catch (e) { once = false; } if (once) { out.once = mails.length; mails = []; } }
   if (mails.length || !out.pushed) {
     const html = A.shell(mails.length === 1 && !out.pushed ? s(mails[0].subject) : '🌙 From overnight (held until 7 AM): ' + n,
       (out.pushed ? '' : '<ul style="padding-left:18px">' + all.slice(0, 60).map(function(t){ return '<li>' + A.esc(t) + '</li>'; }).join('') + '</ul><p><a href="' + A.esc(base + '/#apx=mine') + '">Open my approvals</a></p>') +
@@ -141,6 +144,8 @@ async function deliver(email, recs, approvals, base){
     const r = await A.staffMail(email, subj, html, { noAway: true, noQuiet: true });
     if (r && r.ok) { out.mailed = 1; if (out.how === 'none') out.how = 'email'; }
   }
+  /* patch NOTIFYONCE: this morning's approvals reached them here → the 7 AM digest (auto-digest.js) does not repeat them the same morning */
+  if (approvals && approvals.length && (out.pushed || out.mailed)) { try { const NO = require('./notifyonce.js'); if (await NO.on()) await NO.claim(email, 'appr-morning|' + NO.ymd(NO._D.now()), { ch: out.how }); } catch (e) {} }
   return out;
 }
 function _reset(){ CACHE = null; OCACHE = null; }

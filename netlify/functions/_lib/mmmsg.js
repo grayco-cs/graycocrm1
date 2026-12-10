@@ -48,6 +48,7 @@ const _D = {
   sms: function(to10, body){ return require('./smsalert.js')._D.send(to10, body, undefined, 'staff'); },
   push: function(emails, payload, opts){ return require('./staffpush.js').send(emails, payload, opts); },
   text: function(o){ return require('./smsalert.js').notify(o); },
+  once: function(){ return require('./notifyonce.js').on(); },   /* patch NOTIFYONCE */
   scrub: function(t){ try { return require('./mm.js').scrubText(String(t)); } catch (e) { return String(t); } }
 };
 
@@ -151,7 +152,10 @@ async function notifyAdmins(list, msg, mm, t){
   arr(P && P.to ? P.to.map(function(e){ return { e: e }; }) : []).forEach(function(x){ if (res[low(x.e)]) res[low(x.e)].pushed = true; });
   (Array.isArray(P && P.held) ? P.held : []).forEach(function(e){ if (res[low(e)]) res[low(e)].held = true; });
   let T = null;
-  try { T = await _D.text({ type: 'jobmsg', only: go, emergency: emergency, hold: true, sqOnly: true, thread: 'mmmsg:' + mm.email, text: head + ': ' + clip(msg.text, 160), link: link,
+  /* patch NOTIFYONCE (owner 12/10: "notifications in one place"): ONE phone notification — the text only for whoever the push did not reach;
+     a 🚨 message keeps both; ⚡ notify_once OFF = both, as before */
+  let tTo = go; if (!emergency) { try { if (await _D.once()) tTo = require('./notifyonce.js').notPushed(go, P); } catch (e) { tTo = go; } }
+  if (tTo.length) try { T = await _D.text({ type: 'jobmsg', only: tTo, emergency: emergency, hold: true, sqOnly: true, thread: 'mmmsg:' + mm.email, text: head + ': ' + clip(msg.text, 160), link: link,
     body: function(m2){ return textBody(m2 || 0, head, msg.text, link); } }); } catch (e) { T = null; }
   (Array.isArray(T && T.to) ? T.to : []).forEach(function(e){ if (res[low(e)]) res[low(e)].texted = true; });
   arr(obj(T && T.skipped).held ? obj(T.skipped).held.map(function(e){ return { e: e }; }) : []).forEach(function(x){ if (res[low(x.e)]) res[low(x.e)].held = true; });

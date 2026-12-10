@@ -40,7 +40,8 @@ const _D = {
   text: function(o){ return require('./smsalert.js').notify(o); },
   stateCas: function(f){ return require('../bid-inbox.js')._lib.kvCas(STATE, f); },
   /* patch PORTALTEXT: a customer's portal message → the coded text (_lib/portaltext.js) instead of the plain staff text alert */
-  portalText: function(o){ return require('./portaltext.js').queue(o); }
+  portalText: function(o){ return require('./portaltext.js').queue(o); },
+  once: function(){ return require('./notifyonce.js').on(); }   /* patch NOTIFYONCE: ⚡ notify_once */
 };
 
 /* ── people (the same rules as the page's patch JOBMENTION) ── */
@@ -188,6 +189,10 @@ async function run(who, b){
   const emergency = /^\s*🚨/.test(msg) || b.emergency === true;
   let quiet = false; if (!emergency) { try { quiet = !!(await _D.quiet(t)); } catch (e) { quiet = false; } }
   out.quiet = quiet;
+  /* patch NOTIFYONCE (owner 12/10: "i only need to see notifications in one place"): ONE phone notification per person — the push; the text
+     only for whoever the push did not reach (sent or held for the 7 AM bundle). A 🚨 message keeps both. ⚡ notify_once OFF = both, as before */
+  let once = false; if (!emergency) { try { once = await _D.once(); } catch (e) { once = false; } }
+  if (once) out.once = true;
   /* the phone push (held by staffpush for the 7 AM bundle inside the quiet hours) */
   const byMore = {}; go.forEach(function(e){ const m = more[e] || 0; (byMore[m] = byMore[m] || []).push(e); });
   const res = {}; go.forEach(function(e){ res[e] = { email: e, name: nameOf[e] || e, why: whyOf[e] || '', pushed: false, texted: false, held: false }; });
@@ -201,7 +206,8 @@ async function run(who, b){
     let T = null;
     if (portal) { T = { to: (ptx && Array.isArray(ptx.queued) ? ptx.queued : []).filter(function(e){ return byMore[m].indexOf(e) >= 0; }) }; } else
     try {
-      T = await _D.text({ type: 'jobmsg', only: byMore[m], emergency: emergency, hold: true, sqOnly: true, thread: 'jobmsg:' + pid,
+      const tTo = once ? require('./notifyonce.js').notPushed(byMore[m], P) : byMore[m];   /* NOTIFYONCE */
+      T = !tTo.length ? { to: [], skipped: {}, once: 'pushed' } : await _D.text({ type: 'jobmsg', only: tTo, emergency: emergency, hold: true, sqOnly: true, thread: 'jobmsg:' + pid,
         text: head + ': ' + clip(msg, 160), link: link, body: function(more2){ return textBody((+m || 0) + (more2 || 0), head, msg, link); } });
     } catch (e) { T = { error: s(e && e.message) }; }
     (Array.isArray(T && T.to) ? T.to : []).forEach(function(e){ if (res[low(e)]) res[low(e)].texted = true; });

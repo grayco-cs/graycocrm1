@@ -148,7 +148,7 @@ global.fetch = async (url, init) => {
   return res(200, []);
 };
 /* push / text: the job-message notifier's own hooks (its rules — who, 🌙 quiet, throttle — stay real) */
-const JMN = require(path.join(FN, '_lib/jobmsgnotify.js'));
+const JMN = require(path.join(FN, '_lib/jobmsgnotify.js')); JMN._D.once = async () => false;   /* patch NOTIFYONCE: this file checks the push + text rules with ⚡ notify_once OFF (the behaviour before it); test_NOTIFYONCE_fn.mjs checks ON */
 const PUSH = [], TEXT = []; let QUIET = false;
 Object.assign(JMN._D, { data: async () => ({ users: KV.users, projects: KV.projects }), away: async () => ({}), quiet: async () => QUIET,
   push: async (emails, payload, opts) => { PUSH.push({ emails: emails.slice(), payload, opts }); return QUIET && !(opts && opts.emergency) ? { to: [], held: emails.slice() } : { to: emails.slice() }; },

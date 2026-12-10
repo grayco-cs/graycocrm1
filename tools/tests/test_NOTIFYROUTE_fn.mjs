@@ -223,8 +223,13 @@ const reset = () => { SET = null; delete TOLD.v; R._reset(); PREFS_OFF = []; MAI
   OW._D.mail = async (t, sj) => { SENT.mail.push({ to: t, sj }); return { ok: true }; }; OW._D.push = async t => { SENT.push.push(t); return { ok: true }; }; OW._D.text = async o => { SENT.text.push(o); return { sent: 1 }; };
   const KVO = {}; OW._D.kvCas = async (k, f) => { const v = f(KVO[k]); if (v !== undefined) KVO[k] = v; return v; }; OW._D.kvGet = async k => KVO[k] || null;
   OW._D.people = async () => ({ users: USERS, staff: [] }); OW._D.crm = async () => ({ users: USERS, projects: [], leads: [] }); OW._D.kvRead = async () => ({}); OW._D.holds = async () => []; OW._D.tax = async () => null;
+  /* patch NOTIFYONCE (owner 12/10: one place per notification, ⚡ notify_once ON by default): the Friday update is a report → the e-mail only */
+  OW._D.once = async () => true;
   const fr = await OW.run({ force: true, now: Date.parse('2026-12-11T13:12:00Z') });
-  ok(SENT.mail.length === 1 && SENT.mail[0].to.join() === EM.o1 && SENT.push[0].join() === EM.o1 && (SENT.text[0] || {}).only.join() === EM.o1, 'the Friday update: Owner 1 only (e-mail, push, text) — Owner 2 reads it on the Home card', { fr, SENT });
+  ok(SENT.mail.length === 1 && SENT.mail[0].to.join() === EM.o1 && !SENT.push.length && !SENT.text.length, 'the Friday update: Owner 1 only, the e-mail only (notify_once ON) — Owner 2 reads it on the Home card', { fr, SENT });
+  OW._D.once = async () => false; SENT.mail.length = 0; KVO.gc_owner_weekly = null;
+  const fr2 = await OW.run({ force: true, now: Date.parse('2026-12-11T13:12:00Z') });
+  ok(SENT.mail.length === 1 && SENT.mail[0].to.join() === EM.o1 && SENT.push[0].join() === EM.o1 && (SENT.text[0] || {}).only.join() === EM.o1, 'notify_once OFF: the Friday update as before — Owner 1 only (e-mail, push, text)', { fr2, SENT });
 
   console.log('\nFINAL ROUTING TABLE (defaults):'); Object.keys(table).forEach(k => console.log('  ' + k.padEnd(20) + ' ' + table[k].replace(/[a-z.]+@grayco-cs\.com/g, m => ({ [EM.o1]: '<Owner 1>', [EM.o2]: '<Owner 2>', [EM.off]: '<office@>', [EM.pm]: '<PM>', [EM.est]: '<Estimator>' }[m] || m))));
   console.log('\n' + pass + ' passed, ' + fail + ' failed');

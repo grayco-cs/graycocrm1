@@ -111,6 +111,7 @@ const TEXTS = [];
 let TEXT_OK = true, NOW = at(TODAY, '10:00');
 PG.D.text = async (email, text, link) => { TEXTS.push({ email, text, link }); return { sent: TEXT_OK ? 1 : 0 }; };
 PG.D.now = () => NOW;
+require(path.join(FN, '_lib/notifyonce.js'))._D.isOn = async () => false; /* patch NOTIFYONCE: this file checks the channel rules with ⚡ notify_once OFF (the behaviour before it); test_NOTIFYONCE_fn.mjs checks ON */
 const SQ = require(path.join(FN, '_lib/staffquiet.js')); SQ.D.now = () => NOW;   /* QUIET: the staff quiet window follows the test clock */
 const reset = () => { SENT.push.length = 0; SENT.mail.length = 0; SENT.google.length = 0; TEXTS.length = 0; try { C._reset(); } catch (e) {} AW.reset(); SP._reset(); SQ._reset(); };
 const qItem = (id, o) => Object.assign({ id, kind: 'final_invoice', title: 'QA invoice ' + id, jobId: JOB.id, jobName: JOB.name, pm: 'Pat Mason', pmEmail: P, to: 'cust@example.test', steps: ['pm', 'admin'], step: 'admin', approvals: [], status: 'waiting', createdAt: iso(NOW - 3600e3), updatedAt: iso(NOW - 3600e3), adminSince: iso(NOW - 3600e3), meta: {} }, o || {});

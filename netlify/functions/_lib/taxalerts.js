@@ -85,6 +85,7 @@ async function run(opts){
     keep = (await require('./ownweek.js').routine('tax', keep, { title: Object.keys(all).length + ' tax deadline' + (Object.keys(all).length === 1 ? '' : 's'), lines: Object.keys(all).slice(0, 8) })).to; } catch (e) {}
     Object.keys(box).forEach(function(e){ if (keep.indexOf(low(e)) < 0) { rep.owners = (rep.owners || []).concat([e]); delete box[e]; } }); }
   const offc = {}; people.office.forEach(function(e){ offc[low(e)] = 1; });
+  let once = false; try { once = await require('./notifyonce.js').on(); } catch (e) { once = false; }   /* patch NOTIFYONCE */
   for (const email of Object.keys(box)) {
     const l = box[email]; rep.to[email] = l.map(function(a){ return a.title; });
     const over = l.filter(function(a){ return a.stage === 'over'; }).length;
@@ -98,6 +99,13 @@ async function run(opts){
       const t = await require('./smsalert.js').notify({ type: 'approvals', text: l.length === 1 ? l[0].title.replace(/^🧾\s*/, '') : l.length + ' tax deadlines need you' + (over ? ' (' + over + ' overdue)' : '') + '.', link: base + '/#taxes', thread: 'tax', mine: [email], daily: true });
       rep.texted += (t && t.sent) || 0; if (t && t.sent) continue;   /* TEXTFIRST: texted → no e-mail / push too */
     } catch (e) {}
+    /* patch NOTIFYONCE (owner 12/10: "i only need to see notifications in one place"): the To-Do is in the CRM; ONE outside nudge — the text
+       (above, when they chose it), else the push, else the e-mail. ⚡ notify_once OFF = e-mail + push, as before */
+    if (once) {
+      let ps = 0; try { const p1 = await C.pushTo([email], { title: clip(subject.replace(' — GrayCo CRM', ''), 110), body: l.slice(0, 3).map(function(a){ return clip(a.title.replace(/^🧾\s*/, ''), 70); }).join(' · '), tag: 'gc-tax' }); ps = (p1 && p1.sent) || 0; rep.pushed += ps; } catch (e) {}
+      if (!ps) { const m1 = await A.staffMail(email, subject, html, { now: now }); if (m1 && m1.ok) rep.mailed++; }
+      continue;
+    }
     const m = await A.staffMail(email, subject, html, { now: now }); if (m && m.ok) rep.mailed++;   /* QUIET: the run's clock */
     try { const p = await C.pushTo([email], { title: clip(subject.replace(' — GrayCo CRM', ''), 110), body: l.slice(0, 3).map(function(a){ return clip(a.title.replace(/^🧾\s*/, ''), 70); }).join(' · '), tag: 'gc-tax' }); rep.pushed += (p && p.sent) || 0; } catch (e) {}
   }

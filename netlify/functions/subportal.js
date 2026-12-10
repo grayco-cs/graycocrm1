@@ -2347,9 +2347,15 @@ async function requestPlans(who, body, ctx){
     'Contact: ' + esc([rec.name, rec.phone, rec.email].filter(Boolean).join(' · ')) + (rec.trade ? ' · ' + esc(rec.trade) : ''),
     'Sent to ' + esc(contacts.map(function(c){ return c.name + ' (' + c.roles.join(', ') + ')'; }).join(', ')) + '.',
     'Answer it in the CRM: 🏗 Bid portal → 📂 Manage → 💬 Q&A (↩ Reply or ✅ Mark sent) — or add the plans / a plan link there; everyone who asked is told when they are posted.'];
+  /* patch NOTIFYONCE (owner 12/10: "i only need to see notifications in one place"): a plan request is something to DO — its ✅ To-Do + the
+     job-message notification (below) are the place; the e-mail goes only when the To-Do could not be written. ⚡ notify_once OFF = as before */
+  let onceP = false; try { onceP = await require('./_lib/notifyonce.js').on(); } catch (e) { onceP = false; }
+  let crm = onceP ? await planReqCrm(job, rec, contacts).catch(function(){ return {}; }) : null;
+  if (!onceP || !s(crm && crm.todoId)) {
   try { const to = notOffice(contacts.map(function(c){ return c.email; }));   /* patch OFFICEMAIL: the office has the To-Do + 🔔 post */
     rec.mailed = to.length ? !!(await sendMail(to, title, mailHtml(title.replace(/^📩 /, ''), lines.filter(Boolean), { href: crmUrl(), label: 'Open the CRM' }))) : false; } catch (e) { rec.mailed = false; }
-  const crm = await planReqCrm(job, rec, contacts).catch(function(){ return {}; });
+  } else rec.mailed = false;
+  if (!crm) crm = await planReqCrm(job, rec, contacts).catch(function(){ return {}; });
   /* patch SUBFLOW: the push + staff text go through the job-message rules (🌙 staff quiet hours, 🏖 Away) — was a raw push at any hour */
   if (!contacts.some(function(c){ return c.roles.indexOf('Office') > -1; })) try { rec.ping = !!(await sfPing(s(crm.pid) || sfPid(job), s(crm.msgId) || ('planreq_' + rec.id), contacts, rec.company + ' (' + (rec.via === 'portal' ? 'sub portal' : 'bid site') + ') on ' + s(job.title), '📩 ' + rec.company + ' asked for ' + prWhat(rec).toLowerCase() + (rec.note ? ': ' + rec.note : ''))).ok; } catch (e) {}
   Object.assign(rec, { msgId: s(crm.msgId), todoId: s(crm.todoId), threadPid: s(crm.pid) });

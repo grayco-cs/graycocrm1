@@ -438,11 +438,12 @@ async function postJobMsg(msg){
   try { return await core().kvListUpdate('gc_job_messages', l => has(l) ? null : { list: l.concat([msg]), check: has }); } catch (e) { return { ok: false, error: s(e && e.message) }; }
 }
 async function commsAdd(pid, o){ if (!pid) return; try { await require('./_lib/comms.js').addMessage(pid, o); } catch (e) {} }
-async function relayMail(set, extra, subject, html, text){
+async function relayMail(set, extra, subject, html, text, skip){
   const key = env('RESEND_API_KEY'); if (!key) return { ok: false, why: 'RESEND_API_KEY is not set' };
   let to = SMS().staffOnly(set.relayTo).concat(arrL(extra).map(low).filter(Boolean));
   if (set.relayAdmins) { try { to = to.concat(await L().alertsApi().recipients([])); } catch (e) {} }
   to = Array.from(new Set(to.map(low).filter(Boolean)));
+  if (Array.isArray(skip) && skip.length) { const sk = skip.map(low); const n0 = to.length; to = to.filter(e => sk.indexOf(e) < 0); if (n0 && !to.length) return { ok: true, why: 'told by text / push (notify_once)' }; }   /* patch NOTIFYONCE */
   if (!to.length) return { ok: false, why: 'nobody to tell' };
   try {
     const r = await fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
@@ -773,7 +774,15 @@ async function inboundSms(p){
   if (!(who && who.kind === 'staff') && !(rt.urgent && out.newLead && out.action === 'added')) {   /* patch EMERG: a new emergency lead is alerted by the lead path (once) */
     let offEmails = []; if (rt.office) { try { offEmails = core().officeEmails(data); } catch (e) {} }
     if (rt.urgent) { try { offEmails = offEmails.concat(await L().alertsApi().recipients([])); } catch (e) {} if (!offEmails.length) offEmails = ['office@grayco-cs.com']; }   /* patch EMERG: + every admin */
-    const pushList = Array.from(new Set(rt.to.map(x => low(x.email)).concat(offEmails).filter(Boolean)));
+    let pushList = Array.from(new Set(rt.to.map(x => low(x.email)).concat(offEmails).filter(Boolean)));
+    /* patch NOTIFYONCE (owner 12/10: "i only need to see notifications in one place"): a customer waiting live → ONE phone notification per
+       person: whoever just got the staff text alert (or has it held) gets no push on top; an urgent (🚨) text keeps both (safety).
+       ⚡ notify_once OFF = push to everyone, as before */
+    if (!rt.urgent && pushList.length) { try { if (await require('./_lib/notifyonce.js').on()) { const cA = out.cellAlerts || {}, tx = [].concat(arrL(cA.to), arrL(cA.skipped && cA.skipped.held)).map(low);
+      out.once = { texted: tx.slice() }; pushList = pushList.filter(e => tx.indexOf(e) < 0);
+      if (pushList.length) { const sp = await require('./_lib/staffpush.js').send(pushList, { title: '📱 Text from ' + clip(shown, 60), body: clip(body, 160), tag: 'sms-' + ph, url: site() + '/?jobmsg=' + encodeURIComponent(pid || 'unsorted') });
+        out.push = { sent: sp.sent || 0 }; out.once.pushed = arrL(sp.to).concat(arrL(sp.held)).map(low); }
+      pushList = []; } } catch (e) {} }
     if (pushList.length) { try { out.push = await core().pushTo(pushList, { title: (rt.urgent ? '🚨 ' : '📱 ') + 'Text from ' + clip(shown, 60), body: clip(body, 160), tag: 'sms-' + ph, url: '/?jobmsg=' + encodeURIComponent(pid || 'unsorted') }); } catch (e) { out.push = { ok: false }; } }
     if ((rt.urgent || !reply || menu.needHuman) && trd.action !== 'todo') {   /* patch TEXTROUTE: the which-project To-Do is the office's To-Do · patch SMSMENU: a menu answer that still needs a person counts too */
       const tid = 'SMSR_' + ph, names = rt.to.map(x => s(x.name)).filter(Boolean);
@@ -807,7 +816,9 @@ async function inboundSms(p){
     + (reply ? '<p style="color:#475569">Automatic answer sent: <i>' + esc(reply) + '</i></p>' : '<p style="color:#475569">No automatic answer (' + esc(why || 'none') + ') — please text them back.</p>')
     + '<p style="margin-top:18px"><a href="' + esc(link) + '" style="background:#d4a017;color:#1b1640;padding:10px 16px;border-radius:6px;text-decoration:none;font-weight:700">Reply in the CRM</a></p>'
     + '<p style="font-size:12px;color:#64748b">Replying to this e-mail does not reach them — answer from the CRM (Job Messages → 📱 Text them) so it goes out from the GrayCo number.</p></div></div>';
-  out.mail = await relayMail(set, extra, subj, LM().telify(html), subj + '\n\n' + body + '\n\n' + (convo.text ? convo.text + '\n' : '') + (reply ? 'Auto-answer: ' + reply + '\n\n' : '') + 'Reply in the CRM: ' + link);
+  /* patch NOTIFYONCE: the e-mail relay only to whoever the text alert / the push did not reach (a mailbox, no phone); 🚨 keeps everyone */
+  const onceSkip = !emerg && out.once ? [].concat(arrL(out.once.texted), arrL(out.once.pushed)) : [];
+  out.mail = await relayMail(set, extra, subj, LM().telify(html), subj + '\n\n' + body + '\n\n' + (convo.text ? convo.text + '\n' : '') + (reply ? 'Auto-answer: ' + reply + '\n\n' : '') + 'Reply in the CRM: ' + link, onceSkip);
   return out;
 }
 

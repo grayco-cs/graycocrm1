@@ -304,6 +304,17 @@ function make(d){
     /* QUIET (owner 11/16: "From 9 [PM] – 6 [AM] only call-outs and emergency notifications go through; all else wait until 7 AM"): a
        lead / bid e-mail + push is held for the 7 AM bundle (_lib/staffquiet.js); the 🚨 emergency alert goes now */
     try { const SQ = require('./staffquiet.js'); if (to.length && !SQ.emergency({ subject: m.subject, title: m.push && m.push.title }) && await SQ.isQuiet(now())) { await SQ.hold(to, { kind: 'mail', title: m.push && m.push.title || m.subject, body: m.push && m.push.body, subject: m.subject, html: m.html, url: m.link || '' }); return { ok: true, why: 'quiet hours — held until 7 AM', to, pushed: 0, held: true }; } } catch (e) {}
+    /* patch NOTIFYONCE (owner 12/10: "i only need to see notifications in one place"; owner 10/21: "I just want one when I get a new lead"):
+       ONE channel per person — the push to whoever has a phone saved, the e-mail only to the rest (a mailbox, no phone). A 🚨 emergency keeps
+       the e-mail + push to everyone (safety). ⚡ notify_once OFF = e-mail + push to everyone, as before */
+    let once = false; if (to.length && !(pk && pk.kind === 'emerg')) { try { once = !require('./staffquiet.js').emergency({ subject: m.subject, title: m.push && m.push.title }) && await require('./notifyonce.js').on(); } catch (e) { once = false; } }
+    if (once) {
+      const pushedL = []; let sentN = 0, pw = '';
+      for (const e of to) { let p1 = null; try { p1 = await push([e], m.push); } catch (x) { p1 = null; } if (p1 && p1.sent) { pushedL.push(e); sentN += p1.sent; } else if (p1 && p1.why) pw = p1.why; }
+      const mailTo = to.filter(e => pushedL.indexOf(e) < 0);
+      const r1 = mailTo.length ? await sendMail(mailTo, m) : { ok: true, why: 'pushed' };
+      return { ok: r1.ok, why: r1.why, to, mailed: mailTo, pushedTo: pushedL, pushed: sentN, pushWhy: pw || undefined, prefDropped, once: true };
+    }
     const r = (!only && !to.length && (MAIL_OFF || true)) ? { ok: true, why: 'lead e-mails are off' } : await sendMail(to, m);   /* PMBID */
     const p = await push(to.length ? to : (MAIL_OFF ? ['office@grayco-cs.com'] : to), m.push);   /* the push goes out even when the e-mail could not */
     return { ok: r.ok, why: r.why, to, pushed: p.sent, pushWhy: p.why, prefDropped };
@@ -427,7 +438,8 @@ function make(d){
     const out = { sent: 0, messages: 0, failed: 0, to: [] }; if (sgDrop) out.salesblock = sgDrop;
     /* TEXTFIRST: the lead texts go out FIRST; whoever got the text gets no lead e-mail / push for it (the 🚨 emergency path keeps its e-mail + calls) */
     try { out.cell = await require('./smsalert.js').leads(mine, raw0, isEm); } catch (e) { out.cell = { error: s(e && e.message) }; }   /* patch SMSALERT: text alerts to staff cells */
-    const texted = Array.from(new Set([].concat.apply([], arr(out.cell).map(c => Array.isArray(c && c.to) ? c.to : [])).map(low)));
+    let onceT = false; try { onceT = await require('./notifyonce.js').on(); } catch (e) { onceT = false; }   /* patch NOTIFYONCE: a text held for 7 AM counts as texted (no 7 AM push / e-mail on top) */
+    const texted = Array.from(new Set([].concat.apply([], arr(out.cell).map(c => [].concat(Array.isArray(c && c.to) ? c.to : [], onceT && c && c.skipped && Array.isArray(c.skipped.held) ? c.skipped.held : []))).map(low)));
     for (const g of groups) {
       /* patch LSAMAIL (owner 11/10: "LSA e-mails need to go to Nick and Wesley, both admins, so they can state whether it's a good lead or
          not, also office gets those e-mails"): a Google Local Services lead → the assignee + the admins (OWNER_EMAILS, default Owner 1 and
@@ -799,7 +811,8 @@ function make(d){
     /* ASGTEXT: what the text did (sent / held to 7 AM / not) — a manual assignment that could not text (no cell) may be tried again */
     { const texted = !!(cell && (cell.sent > 0 || (cell.skipped && arr(cell.skipped.held).length) || cell.already || cell.held));
       if (texted !== manual) await kvCas(KA, v => { const st = loadState(v); const r0 = st.asgText && st.asgText[ak]; if (!r0 || r0.e !== x.assigneeEmail) return undefined; r0.texted = texted; return st; }).catch(() => {}); }   /* patch SMSALERT */   /* LEADWATCH: + the lead, for the PM's GrayCo lead text */   /* TEXTFIRST: the text first — texted → no e-mail too */
-    const r = await deliver(mailAssigned(x), null, [x.assigneeEmail], cell && Array.isArray(cell.to) ? cell.to : [], coBid ? { kind: 'bids' } : { kind: 'assigned', assigned: [x.assigneeEmail] });   /* NOTIFYPROF */
+    let onceA = false; try { onceA = await require('./notifyonce.js').on(); } catch (e) { onceA = false; }   /* patch NOTIFYONCE: a text held for 7 AM counts as texted */
+    const r = await deliver(mailAssigned(x), null, [x.assigneeEmail], [].concat(cell && Array.isArray(cell.to) ? cell.to : [], onceA && cell && cell.skipped && Array.isArray(cell.skipped.held) ? cell.skipped.held : []), coBid ? { kind: 'bids' } : { kind: 'assigned', assigned: [x.assigneeEmail] });   /* NOTIFYPROF */
     if (!r.ok) await kvCas(KA, v => { const st = loadState(v); if (st.assigned) delete st.assigned[k]; return st; }).catch(() => {});
     try { await require('./smsalert.js').lsaPmText(lead, x); } catch (e) {}   /* CUSTTEXT2: "a PM will reach out shortly" (lead_good_text, ON; the PM's name only with lead_good_text_pm) */   /* NOCUSTTEXT (owner 11/19): off unless switched on */   /* patch LSAFLOW: the LSA customer gets the PM's name and number */
     return { sent: r.ok ? 1 : 0, to: r.to, why: r.why || '', cell, noCell: !!(cell && cell.noCell), noCellName: cell && cell.noCell ? x.assignee : undefined, coBid: coBid || undefined };

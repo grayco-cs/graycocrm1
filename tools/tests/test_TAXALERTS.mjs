@@ -61,6 +61,7 @@ if (!ONLY_BROWSER) {
   });
   const AW = require(path.join(FN, 'auto-wins.js'));
   const TX = require(path.join(FN, '_lib/taxalerts.js'));
+  require(path.join(FN, '_lib/notifyonce.js'))._D.isOn = async () => false;   /* patch NOTIFYONCE: this file checks the e-mail + push rules with ⚡ notify_once OFF (the behaviour before it); test_NOTIFYONCE_fn.mjs checks ON */
   const runDay = async (ymd, hour) => { const before = MAILS.length; const out = await AW._run({ part: 'tax', now: centralAt(ymd, hour == null ? 8 : hour) }); return { out: out.tax, mails: MAILS.slice(before) }; };
   const again = async (ymd) => { const before = MAILS.length; const out = await TX.run({ now: centralAt(ymd, 9) }); return { out, mails: MAILS.slice(before) }; };
   const to = (mails, email) => mails.filter(m => m.to.indexOf(email) >= 0);

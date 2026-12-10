@@ -223,9 +223,14 @@ async function runTickets(){
     const subject = require('./_lib/mailtag.js').tag(C.withJob('⏰ Warranty ticket not answered in 48 hours' + (x.pm ? ' (PM ' + x.pm + ')' : ''), p), to, 'area:Warranty');
     const html = frame('GrayCo — a customer has waited 48 hours', '<p><b>' + esc(x.job) + '</b>' + (x.address ? ' · ' + esc(x.address) : '') + '</p><p style="white-space:pre-wrap">' + esc(x.text) + '</p><p>Reported ' + esc(new Date(x.createdAt).toLocaleString('en-US', { timeZone: TZ })) + ' through the customer portal. ' + (x.pm ? 'PM: ' + esc(x.pm) + '. ' : 'No PM on the job. ') + (x.inWarranty === false ? 'Out of warranty.' : 'In warranty.') + '</p>' +
       '<p><a href="' + site() + '/#todo" style="background:#d4a017;color:#1b1640;padding:10px 16px;border-radius:6px;text-decoration:none;font-weight:700">Open To-Do</a></p>');
+    /* patch NOTIFYONCE (owner 12/10: "notifications in one place"): the PM gets ONE — the push, else the e-mail (the office has the To-Do).
+       ⚡ notify_once OFF = e-mail + push, as before */
+    let once = false; try { once = await require('./_lib/notifyonce.js').on(); } catch (e) { once = false; }
+    if (once) { let ps = 0; try { const p1 = await D.push(to, { title: '⏰ Warranty ticket waiting 48 h', body: clip(x.job + ' — ' + x.text, 160), tag: 'wt-' + x.id }); ps = (p1 && p1.sent) || 0; } catch (e) {}
+      if (ps) { sent++; continue; } }
     const r = await D.mail({ from: 'GrayCo CRM <noreply@grayco-cs.com>', to: to, subject: subject, html: html, headers: { 'X-GrayCo-CRM': 'warranty-48h' } });
     if (!r.ok) { await unclaim(k); continue; }
-    await D.push(to, { title: '⏰ Warranty ticket waiting 48 h', body: clip(x.job + ' — ' + x.text, 160), tag: 'wt-' + x.id });
+    if (!once) await D.push(to, { title: '⏰ Warranty ticket waiting 48 h', body: clip(x.job + ' — ' + x.text, 160), tag: 'wt-' + x.id });
     sent++;
   }
   return { sent: sent };

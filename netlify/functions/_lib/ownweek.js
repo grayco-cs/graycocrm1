@@ -72,6 +72,7 @@ const _D = {
   mail: (to, subject, html) => require('./auto-common.js').staffMail(to, subject, html, { noAway: true, noQuiet: true }),   /* amounts: never to an away Owner's cover */
   push: (to, p) => require('./staffpush.js').send(to, p, { noAway: true, noQuiet: true }),
   text: o => SA().notify(o),
+  once: () => require('./notifyonce.js').on(),   /* patch NOTIFYONCE */
   todo: async task => { const has = l => l.some(x => x && s(x.id) === task.id); return core().kvListUpdate('gc_office_tasks', l => has(l) ? null : { list: l.concat([task]), check: has }); }
 };
 
@@ -303,6 +304,10 @@ async function run(o){
   if (!owners.length) return Object.assign(out, { skipped: 'no Owner set' });
   const subject = '📅 Friday update — ' + md(m.from) + ' to ' + md(m.to) + (m.needN ? ' · ' + m.needN + ' need' + (m.needN === 1 ? 's' : '') + ' you' : '');
   try { out.mail = await _D.mail(owners, subject, h); } catch (e) { out.mail = { error: s(e && e.message) }; }
+  /* patch NOTIFYONCE (owner 12/10: "i only need to see notifications in one place"): the Friday update is a report (a record) — the e-mail
+     only; the Home card is the in-CRM place. ⚡ notify_once OFF = e-mail + push + text, as before */
+  let once = false; try { once = !!(await _D.once()); } catch (e) { once = false; }
+  if (once && out.mail && out.mail.ok) { out.once = 'e-mail only (the report); the Home card in the CRM'; return out; }   /* the e-mail failed → the push / text below, as before */
   try { out.push = await _D.push(owners, { title: '📅 Your Friday update', body: m.needN ? m.needN + ' thing' + (m.needN === 1 ? '' : 's') + ' need you · open the Home card' : 'Nothing waits on you · open the Home card', url: site() + '/#home', tag: 'gc-ownweek' }); } catch (e) { out.push = { error: s(e && e.message) }; }
   const text = textOf(m);
   try { out.text = await _D.text({ type: 'friday', ownerOk: true, noAway: true, only: owners, text, body: () => text, link: site() + '/#home', thread: 'own:friday', daily: true, hold: true }); } catch (e) { out.text = { error: s(e && e.message) }; }

@@ -29,7 +29,7 @@ globalThis.fetch = async (u) => { throw new Error('no network in tests: ' + Stri
 let pass = 0, fail = 0;
 async function t(name, fn){ try { await fn(); pass++; console.log('  ✓', name); } catch (e) { fail++; console.log('  ✗', name, '\n     ', e && e.stack ? e.stack.split('\n').slice(0, 4).join('\n      ') : e); } }
 
-const JM = require(path.join(FN, '_lib/jobmsgnotify.js'));
+const JM = require(path.join(FN, '_lib/jobmsgnotify.js')); JM._D.once = async () => false; /* patch NOTIFYONCE: this file checks the channel rules with ⚡ notify_once OFF (the behaviour before it); test_NOTIFYONCE_fn.mjs checks ON */
 const SA = require(path.join(FN, '_lib/smsalert.js'));
 const AW = require(path.join(FN, '_lib/away.js'));
 const SQ = require(path.join(FN, '_lib/staffquiet.js'));

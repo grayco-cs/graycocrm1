@@ -13,7 +13,7 @@ import fs from 'fs'; import path from 'path'; import { createRequire } from 'mod
 const require = createRequire(import.meta.url);
 const build = path.resolve(process.argv[2] || '.');
 let pass = 0, fail = 0; const ok = (c, m, info) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ FAIL ' + m + (info !== undefined ? '  ' + JSON.stringify(info).slice(0, 600) : '')); } };
-const MSG = require(path.join(build, 'netlify/functions/_lib/mmmsg.js'));
+const MSG = require(path.join(build, 'netlify/functions/_lib/mmmsg.js')); MSG._D.once = async () => false; /* patch NOTIFYONCE: this file checks the channel rules with ⚡ notify_once OFF (the behaviour before it); test_NOTIFYONCE_fn.mjs checks ON */
 const CL = require(path.join(build, 'netlify/functions/_lib/calllead.js'));
 const MM = require(path.join(build, 'netlify/functions/_lib/mktmath.js'));
 

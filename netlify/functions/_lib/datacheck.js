@@ -207,8 +207,14 @@ async function morning(core, opts){
      notice; the Owners see it in the Friday update */
   try { to = (await require('./ownweek.js').routine('datacheck', to, { title: text, lines: full.top.slice(0, 5).map(function(t){ return t.label + ' (' + t.count + ')'; }) })).to; } catch (e) {}
   const rep = { ok: true, needInfo: full.needInfo, to: to, mailed: 0, pushed: 0, off: [] };
+  /* patch NOTIFYONCE (owner 12/10: "i only need to see notifications in one place typically unless ive already stated i need it in one of
+     those"): the in-CRM alert below is the one place — someone who never set their own choice on the 🧾 board gets no e-mail / push for
+     it; a person who saved their own e-mail / push / in-app choice keeps exactly what they chose. ⚡ notify_once OFF = e-mail + push, as before */
+  let once = false; try { once = await require('./notifyonce.js').on(); } catch (e) { once = false; }
+  if (once) rep.inApp = [];
   for (const email of to) {
     const pf = prefs[email] || {};
+    if (once && !prefs[email]) { rep.inApp.push(email); continue; }   /* NOTIFYONCE: in the CRM only */
     if (pf.mail === false) rep.off.push(email + ':mail'); else { const m = await A.staffMail(email, text + ' — GrayCo CRM', html, { now: now }); if (m.ok) rep.mailed++; }
     if (pf.push === false) rep.off.push(email + ':push'); else { try { const p = await core.pushTo([email], { title: text, body: full.top.slice(0, 3).map(function(t){ return t.label + ' (' + t.count + ')'; }).join(' · '), tag: 'gc-datafull' }); rep.pushed += (p && p.sent) || 0; } catch (e) {} }
   }

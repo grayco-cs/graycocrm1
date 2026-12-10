@@ -99,7 +99,7 @@ async function run(opts){
   await A.loadStaff();   /* patch OFFICEFIX: staff = @grayco-cs.com or a gc_staff staff e-mail (the Marketing Manager) */
   const C = A.core(), now = opts.now != null ? opts.now : Date.now(), c = A.central(now);
   if (c.wd === 'Sun') return { ok: true, skipped: 'Sunday' };
-  const got = await collect(now), box = got.box, opt = got.opt, nameOf = got.nameOf, base = got.base;
+  const got = await (module.exports.collect || collect)(now), box = got.box, opt = got.opt, nameOf = got.nameOf, base = got.base;
   const rep = { ok: true, people: 0, mailed: 0, pushed: 0, items: 0 };
   /* OWNWEEK (owner 12/9: "No approval texts or pushes to Owners … no 8 AM reminder"): an Owner (owners.js admins(), by role) gets no
      morning digest — the ✅ Approvals page / badge and the Friday update; the office gets no text (its e-mail digest stays) */
@@ -111,6 +111,12 @@ async function run(opts){
   try { const R = require('./route.js'), set = await R.settings(); ownDigest = R.targetOf('approval_owner', set) === 'digest';
     if (ownDigest) { let ol = []; try { ol = await require('./smsalert.js').loadOwners(); } catch (e) { ol = []; }
       R.collapse(Object.keys(box).filter(function(e){ return own[low(e)]; }), { settings: set, owners: ol }, set).forEach(function(e){ ownKeep[low(e)] = true; }); } } catch (e) { ownDigest = false; }
+  /* patch NOTIFYONCE (owner 12/10: "i only need to see notifications in one place typically"): ONE channel per person for the digest —
+     an Owner: the e-mail only (owner 12/9: "No approval texts or pushes to Owners"); anyone the approval pings reach by phone (push or
+     text) while they are on: nothing more (their 8 AM "Still waiting" is the one reminder — owner 11/19 "I don't need 3 reminders");
+     everyone else: the push, else the e-mail. ⚡ notify_once OFF = e-mail + push, as before. */
+  const NO = require('./notifyonce.js'); let once = false; try { once = await NO.on(); } catch (e) { once = false; }
+  if (once) rep.once = { skipped: 0, pushOnly: 0, mailOnly: 0 };
   for (const email of Object.keys(box)) {
     if (own[low(email)] && !(ownDigest && ownKeep[low(email)])) { rep.owners = (rep.owners || 0) + 1; continue; }
     const isOwn = !!own[low(email)];
@@ -128,6 +134,16 @@ async function run(opts){
     else if (pingsOn()) { let tb = false; try { tb = await require('./smsalert.js').textable(email); } catch (e) { tb = false; } if (tb) { rep.leftToPing = (rep.leftToPing || 0) + 1; continue; } }
     else if (!offc[low(email)]) { let tx = 0; try { const c = await require('./smsalert.js').approvals(email, list.length); tx = c.sent || 0; rep.texted = (rep.texted || 0) + tx; } catch (e) {}   /* patch SMSALERT: one text a day at most */
       if (tx) continue; }   /* TEXTFIRST (owner 11/10: "one or the other … text, not e-mails"): texted → no e-mail / push too */
+    if (once) {   /* NOTIFYONCE */
+      if (isOwn) { const m1 = await A.staffMail(email, subject, html, { now: now }); if (m1.ok) rep.mailed++; rep.once.mailOnly++; continue; }
+      if (pingsOn()) { let reach = await NO.pushable(email); if (!reach) { try { reach = !offc[low(email)] && await require('./smsalert.js').textable(email); } catch (e) { reach = false; } }
+        if (reach) { rep.once.skipped++; continue; } }
+      if (!(await NO.claim(email, 'appr-morning|' + NO.ymd(now), { ch: 'digest' }))) { rep.once.skipped++; continue; }   /* the 7 AM bundle already carried this morning's approvals to them (same channel twice) */
+      let ps = 0; try { const p1 = await C.pushTo([email], { title: subject.replace(' — GrayCo CRM', ''), body: list.slice(0, 3).map(function(x){ return clip(x.title, 60); }).join(' · '), tag: 'gc-digest' }); ps = (p1 && p1.sent) || 0; rep.pushed += ps; } catch (e) {}
+      if (ps) { rep.once.pushOnly++; continue; }
+      const m2 = await A.staffMail(email, subject, html, { now: now }); if (m2.ok) rep.mailed++; rep.once.mailOnly++;
+      continue;
+    }
     const m = await A.staffMail(email, subject, html, { now: now }); if (m.ok) rep.mailed++;   /* QUIET: the run's clock */
     try { const p = await C.pushTo([email], { title: subject.replace(' — GrayCo CRM', ''), body: list.slice(0, 3).map(function(x){ return clip(x.title, 60); }).join(' · '), tag: 'gc-digest' }); rep.pushed += p.sent || 0; } catch (e) {}
   }

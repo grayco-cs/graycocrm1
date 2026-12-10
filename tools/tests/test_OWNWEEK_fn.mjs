@@ -94,7 +94,7 @@ function world2(){ world(); setKv('users', getKv('users').concat([{ id: 'u-ex', 
   { id: 'u-est', name: 'Eddie Est', email: EM.est, role: 'Estimator', title: 'Estimator', cell: ESTC, active: true }])); }
 const OWNERS_PH = [O1, O2];
 const ownersTexted = () => SMS.filter(x => OWNERS_PH.some(p => String(x.To).replace(/\D/g, '').endsWith(p)));
-const OW = require(path.join(SRC, '_lib/ownweek.js'));
+const OW = require(path.join(SRC, '_lib/ownweek.js')); OW._D.once = async () => false; /* patch NOTIFYONCE: this file checks the channel rules with ⚡ notify_once OFF (the behaviour before it); test_NOTIFYONCE_fn.mjs checks ON */
 const EMX = require(path.join(SRC, '_lib/estmail.js'));
 const NPX = require(path.join(SRC, '_lib/notifyprefs.js'));
 const JMN = require(path.join(SRC, '_lib/jobmsgnotify.js'));
