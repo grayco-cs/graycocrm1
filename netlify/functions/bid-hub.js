@@ -631,6 +631,20 @@ async function subsList(jobId){
       matchedBy: c ? (m.kind === 'strong' ? m.why : 'linked') : '', dupOf, sameSub: !c && m.kind === 'weak' ? m.cands.map(x => ({ id: s(x.rec.id), name: s(x.rec.name || x.rec.company), why: x.why })) : undefined });
   });
   out.forEach(x => { const h = heldOf[x.email]; if (h) Object.assign(x, h); });   /* patch INVITEHOLD: ⏰ Sends 7:00 AM + Send now on the row */
+  /* patch TRADELIC: Electrical / HVAC / new-construction Plumbing with no license on file (the CRM record's license file, the papers copied
+     from the bid site, the bid site's own My Documents; an expired one = none) → "⚠ License needed" on the row, and Invite all skips them
+     for those trades (a person may still invite them — with a warning). Read only: nothing is sent to the sub. */
+  try {
+    const TC = require('./_lib/trades.js'); let V = {}; try { V = await require('./_lib/tradereview.js').vocab(); } catch (e) { V = {}; }
+    const docs = {}; (await SP.listRows([SP.eq('collection', 'subdocs')]).catch(() => [])).forEach(r => { if (r && r.id) docs[s(r.id)] = arr(r.data && r.data.items); });
+    const uById = {}; us.forEach(u => { if (u && u.id) uById[s(u.id)] = u; });
+    out.forEach(x => {
+      const rr = rawById[s(x.crmId)] || {}, u = uById[s(x.portalUserId)] || null;
+      const rec = { files: arr(rr.files), license: rr.license, licenseNumbers: rr.licenseNumbers, licenseExp: rr.licenseExp, licExpiration: rr.licExpiration, papersCrm: arr(u && u.papersCrm), items: u ? docs[s(u.id)] || [] : [] };
+      const miss = TC.licMissing(TC.split(arr(x.trades).concat([x.trade])), rec, undefined, V);
+      if (miss.length) { x.licNeeded = miss; x.licNeededText = TC.licLabel(miss, 'en', V); }
+    });
+  } catch (e) { console.warn('[bid-hub] license check', e.message); }
   /* patch SUBBLOCK: a ⛔ blocked sub (its e-mail or its company domain) is never in the picker, Invite all or trade matching (the CRM
      ones already read as ⛔ Do not use — SP.crmSubs; this catches a bid-site account or a person at a blocked domain) */
   let bl = null; try { bl = await SBK().matcher(); } catch (e) { bl = null; }
@@ -675,6 +689,14 @@ function tradeHit(sub, trades){
   if (!trades.length) return false;
   return IV.tradeHit(arr(sub.trades).concat([sub.trade]), trades);
 }
+/* patch TRADELIC: the sub's trades without the licensed ones it has no license for (Invite all matches on these) */
+function licFree(sub){
+  const need = arr(sub && sub.licNeeded); if (!need.length) return sub;
+  const TC = require('./_lib/trades.js');
+  const keep = TC.split(arr(sub.trades).concat([sub.trade])).filter(t => !TC.canonOne(t).ids.some(id => need.indexOf(id) > -1));
+  return Object.assign({}, sub, { trades: keep, trade: '' });
+}
+function licWarnText(list){ return list.length ? '⚠ License needed — no license on file for ' + list.map(x => (x.company || x.email) + ' (' + x.trades + ')').join('; ') + '. Invited anyway; GrayCo should get their license before awarding.' : ''; }
 function inviteMail(job, link, es, contactLine){   /* patch BIDCONTACT: + the estimator (never the PM) while bidding */
   const title = s(job.title) || 'GrayCo job', due = s(job.bidDueDate) ? (s(job.bidDueDate) + (s(job.bidDueTime) ? ' ' + s(job.bidDueTime) : '')) : '';
   const tag = [s(job.poNumber), s(job.address)].filter(Boolean).join(' · ');
@@ -700,7 +722,11 @@ async function invite(who, b){
   const pool = await subsList(jobId);
   const bl = await SBK().matcher(); let preBlocked = [];   /* patch SUBBLOCK */
   let targets;
-  if (b.all) targets = pool.filter(x => !x.dupOf && !x.noInvite && tradeHit(x, trades));   /* patch BIDINVITE2: never a permit office / rental vendor */   /* patch SUBSYNC: a bid-site account linked to a CRM sub is that sub (one e-mail) */
+  let licSkipped = [], licWarn = [];   /* patch TRADELIC */
+  if (b.all) {
+    targets = pool.filter(x => !x.dupOf && !x.noInvite && tradeHit(licFree(x), trades));   /* patch BIDINVITE2: never a permit office / rental vendor */   /* patch SUBSYNC: a bid-site account linked to a CRM sub is that sub (one e-mail) */   /* patch TRADELIC: not for a licensed trade without the license */
+    licSkipped = pool.filter(x => !x.dupOf && !x.noInvite && arr(x.licNeeded).length && !x.invited && tradeHit(x, trades) && !tradeHit(licFree(x), trades)).map(x => ({ email: x.email, company: x.company, trades: s(x.licNeededText) }));
+  }
   else {
     const want = Array.from(new Set(arr(b.emails).map(low).filter(SP.okEmail)));
     preBlocked = want.filter(e => bl(e)).map(e => ({ email: e, hit: bl(e) }));   /* patch SUBBLOCK: said by name, before ⛔ Do not use drops them */
@@ -715,7 +741,12 @@ async function invite(who, b){
   if (blocked.length && !targets.length) return { code: 409, error: SBK().sayStaff(blocked), subBlocked: blocked.map(x => x.email) };
   if (!b.resend) targets = targets.filter(x => !x.invited);
   targets = targets.slice(0, 300);
-  if (!targets.length) return { ok: true, invited: 0, mailed: 0, skipped: 'everyone picked is already invited (or there was no one in those trades)' };
+  if (!b.all) {   /* patch TRADELIC: a person picked them — allowed, with a warning when the job's trades hit the licensed trade they have no license for */
+    const jt = trades.length ? trades : arr(job.tradesSought).map(x => s(x && typeof x === 'object' ? x.trade : x)).concat(typeof job.tradesSought === 'string' ? job.tradesSought.split(/\s*,\s*/) : []).filter(Boolean);
+    const TC = require('./_lib/trades.js');
+    licWarn = targets.filter(x => arr(x.licNeeded).length && (!jt.length || IV.tradeHit(x.licNeeded.map(id => TC.label(id, 'en')), jt))).map(x => ({ email: x.email, company: x.company, trades: s(x.licNeededText) }));
+  }
+  if (!targets.length) return { ok: true, invited: 0, mailed: 0, skipped: 'everyone picked is already invited (or there was no one in those trades)', licSkipped: licSkipped.length ? licSkipped : undefined };
   if (job.draft === true || low(job.status) === 'draft' || BPX.autoOpened(job)) {   /* an invite opens a draft as PRIVATE: only invited subs see it (patch BIDAUTO: + a job the old automatic way opened — a person puts it on now) */
     Object.assign(job, { draft: false, visibility: 'private', status: /^(closed|won|lost|awarded)$/i.test(s(job.status)) ? job.status : 'open', openedPrivateAt: job.openedPrivateAt || nowIso(), openedBy: who.email, autoPrivate: false, personOpenedAt: job.personOpenedAt || nowIso(), personOpenedBy: who.email, updatedAt: nowIso() });
     await SP.upsertRows([SP.rowFor('jobs', job)], who.email);
@@ -750,7 +781,9 @@ async function invite(who, b){
     try { if (await require('./_lib/bidinvite.js').sendMail(x.t.email, m, { jobId: jobId, lang: isEs ? 'es' : 'en', inv: x.inv, link })) { mailed++; x.inv.mailedAt = nowIso(); } else if (x.inv.sendsAt) { queued++; sendsAt = x.inv.sendsAt; } } catch (e) {}   /* patch INVITEHOLD: 6 PM – 7 AM → 7:00 AM */   /* patch SUBQUIET: a sub we picked → urgent */
   }
   try { const st = sent.filter(x => x.inv.mailedAt || x.inv.sendsAt).map(x => SP.rowFor('invites', x.inv)); if (st.length) await SP.upsertRows(st, who.email); } catch (e) {}
-  return { ok: true, invited: rows.length - alsoN, alsoAccess: alsoN || undefined, mailed, queued, sendsAt, spanish: es, to: sent.length, visibility: job.draft ? 'draft' : (job.visibility || 'public'), mailOff: !sw.invite, subBlocked: blocked.length ? blocked.map(x => x.email) : undefined, subBlockedMsg: SBK().sayStaff(blocked) || undefined };
+  return { ok: true, invited: rows.length - alsoN, alsoAccess: alsoN || undefined, mailed, queued, sendsAt, spanish: es, to: sent.length, visibility: job.draft ? 'draft' : (job.visibility || 'public'), mailOff: !sw.invite, subBlocked: blocked.length ? blocked.map(x => x.email) : undefined, subBlockedMsg: SBK().sayStaff(blocked) || undefined,
+    licSkipped: licSkipped.length ? licSkipped : undefined, licSkippedMsg: licSkipped.length ? '⚠ Not invited — no license on file: ' + licSkipped.map(x => (x.company || x.email) + ' (' + x.trades + ')').join('; ') + '. Invite them by hand if you must.' : undefined,
+    licWarn: licWarn.length ? licWarn : undefined, licWarnMsg: licWarnText(licWarn) || undefined };   /* patch TRADELIC */
 }
 
 async function visibility(who, b){
@@ -1660,7 +1693,7 @@ exports.handler = async function(event){
     return J(e.status || 502, { error: e.status ? e.message : 'The bid portal could not be reached: ' + s(e && e.message) }, C);
   }
 };
-exports._test = { suggestFor, subBlock, subUnblock, bidItemRole, cleanBidItems, pmPicks, pmPick, fileVis, portalCheck, seesForms, visPick, tagJob, manageView, noticeMail, noteToJob, emailRows, awardsByJob, applied, awSel, awCrm, addendum, addendumEdit, subReply, canAnswer, bidRead, scopeAsk, scopeReview, readOut, papersSum, postjob, unpost, cleanup, postedView, posterRole, autoAdded, postedOnPurpose, validDay, jobsList, sentScope, awardMail, notSelectedMail, mailGate, pmOf, link, fileOut, amountOf, subBids, subsList, jobsList, invite, visibility, award, sweep, inviteMail, whoIs, archive, restore, manageView, audience, noticeMail, planreq, details, dueChanged, bidding, duplicate, subNotice, tradesPicked, resort, resortCount };
+exports._test = { suggestFor, licFree, licWarnText, subBlock, subUnblock, bidItemRole, cleanBidItems, pmPicks, pmPick, fileVis, portalCheck, seesForms, visPick, tagJob, manageView, noticeMail, noteToJob, emailRows, awardsByJob, applied, awSel, awCrm, addendum, addendumEdit, subReply, canAnswer, bidRead, scopeAsk, scopeReview, readOut, papersSum, postjob, unpost, cleanup, postedView, posterRole, autoAdded, postedOnPurpose, validDay, jobsList, sentScope, awardMail, notSelectedMail, mailGate, pmOf, link, fileOut, amountOf, subBids, subsList, jobsList, invite, visibility, award, sweep, inviteMail, whoIs, archive, restore, manageView, audience, noticeMail, planreq, details, dueChanged, bidding, duplicate, subNotice, tradesPicked, resort, resortCount };
 /* patch LOGOALL (owner 10/23: "should have our logo on it"): every customer / sub / GC e-mail this file sends
    straight to Resend gets the GrayCo shell (centered logo, office line, licenses). Internal @grayco-cs.com mail is untouched. */
 try { require('./_lib/brand.js').installResend(); } catch (e) {}

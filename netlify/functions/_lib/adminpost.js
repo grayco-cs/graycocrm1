@@ -19,16 +19,17 @@
         a job record that does carry one (job.priority) gets 10 too.
      2. a 🔔 For you notice to the job's ESTIMATOR (the bid job's estimator / contacts, else the linked CRM lead's / job's estimator):
           "📢 <Owner | the executive's title> put “<job>” on the bid portal — priority 10 · bid due <date>"
-        + a TEXT in work hours only (staffquiet.js; outside them nothing is sent or held). Nobody is the estimator → every active
-        estimator (by role). ⚙ 🔔 Who gets alerts → "admin_post" (_lib/route.js): default "the job's estimator", or "In the CRM
-        only" (the notice, no text). Never e-mail; never a sub or a customer (active @grayco-cs.com staff only); never the poster.
+        + a TEXT in work hours only (staffquiet.js; outside them nothing is sent or held). Nobody is the estimator (the bid job, the
+        linked lead, the CRM job) → NOBODY is told (owner 12/10: the job is open to all); the priority 10 still goes on and the job's
+        log says "No estimator — open to all". ⚙ 🔔 Who gets alerts → "admin_post" (_lib/route.js): default "the job's estimator",
+        or "In the CRM only" (the notice, no text). Never e-mail; never a sub or a customer (active @grayco-cs.com staff only); never the poster.
         The same save also made them the estimator / PM → ONE combined notice ("· you are the Estimator") — jobassign.js is told
         to skip them (its ledger still notes the assignment, so it is never sent later either).
    Tests: tools/tests/test_ADMINPOST_fn.mjs
    ========================================================================== */
 'use strict';
 const crypto = require('crypto');
-const PRIO = 10, BY = 'Auto: posted by an Owner/admin', KEEP = 'gc_lead_keep';
+const PRIO = 10, BY = 'Auto: posted by an Owner/admin', KEEP = 'gc_lead_keep', NOEST = 'No estimator — open to all';
 function s(v){ return v == null ? '' : String(v).trim(); }
 function low(v){ return s(v).toLowerCase(); }
 function arr(v){ if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { return []; } } return Array.isArray(v) ? v : []; }
@@ -46,6 +47,10 @@ const _D = {
   tier: email => require('./exec.js').tierFor(email),
   crm: async () => require('../portal.js')._core.kvRead(['leads', 'projects']),
   post: msg => JA()._D.post(msg),
+  /* one line on the bid job's 🗂 Activity log (the row is saved again; the save that stamped it is already done) */
+  logJob: async (id, line) => { const SP = require('../subportal.js')._hub, r = await SP.getRow('jobs', id); if (!r || !r.data) return false;
+    const job = Object.assign({}, r.data); job.log = arr(job.log).concat([line]).slice(-300); job.updatedAt = new Date(_D.now()).toISOString();
+    await SP.upsertRows([SP.rowFor('jobs', job)], 'admin-post'); return true; },
   quiet: (e, ms) => JA()._D.quiet(e, ms),
   textsOn: () => JA()._D.textsOn(),
   text: (e, body, link) => JA()._D.text(e, body, link),
@@ -109,7 +114,7 @@ function stamp(old, job, poster, at){
   at = s(at) || new Date(_D.now()).toISOString();
   job.adminPost = { at, by: BY, prio: PRIO, tier: poster.exec ? 'executive' : 'owner', who: poster.email };
   if ('priority' in job) job.priority = PRIO;
-  job.log = arr(job.log).concat([{ at, by: BY, what: '⭐ Priority ' + PRIO + ' — put on the bid portal by ' + (poster.exec ? 'an Executive' : 'an Owner / admin') + '; the estimator was told' }]).slice(-300);
+  job.log = arr(job.log).concat([{ at, by: BY, what: '⭐ Priority ' + PRIO + ' — put on the bid portal by ' + (poster.exec ? 'an Executive' : 'an Owner / admin') }]).slice(-300);
   return at;
 }
 /* a page that saves the job it loaded never drops the stamp */
@@ -135,7 +140,7 @@ async function leadPrio(leadId, at){
   return { ok: did, why: did ? '' : 'a newer priority is already set' };
 }
 
-/* ── who hears: the job's estimator, else every active estimator (route default) — never the poster ── */
+/* ── who hears: the job's estimator only (none on the bid job, the lead or the CRM job → nobody) — never the poster ── */
 async function estimatorOf(job, ix, opts){
   let e = ''; try { e = s((await JA().bidChanges(null, job, ix, opts || {})).est); } catch (er) { e = ''; }
   if (e) return e;
@@ -148,16 +153,11 @@ async function estimatorOf(job, ix, opts){
   if (p) e = W(ix, p.estimatorEmail) || W(ix, p.estimator);
   return e || '';
 }
-async function estimatorsRole(){
-  let pp = {}; try { pp = await _D.people(); } catch (e) { pp = {}; }
-  try { return SA().staffList(pp).filter(x => x && x.role === 'estimator').map(x => low(x.email)); } catch (e) { return []; }
-}
-
 /* ── words ── */
 const ROLE = { est: 'Estimator', pm: 'Project Manager' };
 function noticeText(it){
   return '📢 ' + it.title + ' put “' + clip(it.job || 'a job', 120) + '” on the bid portal — priority ' + PRIO + ' · ' + (it.due ? 'bid due ' + it.due : 'no bid due date yet')
-    + (it.roles.length ? ' · you are the ' + it.roles.map(r => ROLE[r]).join(' and ') : it.all ? ' · nobody is the estimator yet' : '') + '. Open: ' + it.link;
+    + (it.roles.length ? ' · you are the ' + it.roles.map(r => ROLE[r]).join(' and ') : '') + '. Open: ' + it.link;
 }
 function textBody(it){
   const head = 'GrayCo: 📢 ' + it.title + ' put ', tail = ' on the bid portal — priority ' + PRIO + (it.due ? ' · bid due ' + it.due : '') + (it.roles.length ? ' · you are the ' + it.roles.map(r => ROLE[r]).join(' and ') : '') + ' — open: ' + bare(it.link);
@@ -172,9 +172,12 @@ async function after(old, job, poster, opts){
   try { out.lead = s(job.crmLeadId) ? await leadPrio(job.crmLeadId, ap.at) : { ok: false, why: 'no CRM lead on the job' }; } catch (e) { out.lead = { ok: false, why: s(e && e.message) }; }
   const ix = opts.ix || await JA().index(), me = low(poster.email);
   const est = await estimatorOf(job, ix, opts);
-  let list = [], all = false;
-  if (est) list = [est];
-  else { const r = RT().route('admin_post', { estimator: [], estimators: await estimatorsRole() }); list = arr(r.crm); all = r.via === 'estimators'; }
+  if (!est) {   /* owner 12/10: no estimator → nobody is told; the job is open to all (the priority 10 above still stands) */
+    out.noEstimator = true;
+    try { out.logged = await _D.logJob(s(job.id), { at: ap.at, by: BY, what: NOEST }); } catch (e) { out.logged = false; }
+    return out;
+  }
+  let list = [est];
   list = list.map(low).filter((e, i, a) => e && e !== me && a.indexOf(e) === i && ix.byEmail[e]);   /* active GrayCo staff only; never the poster */
   out.to = list; if (!list.length) return out;
   /* the same save made them the estimator / PM → one combined notice (jobassign skips them) */
@@ -185,7 +188,7 @@ async function after(old, job, poster, opts){
   const t = _D.now();
   for (const e of list) {
     const roles = ['est', 'pm'].filter(r => low(ch[r]) === e), name = ix.byEmail[e].name, uid = s(ix.uid[e]);
-    const it = { title: poster.title, job: s(job.title), due, link, roles, all };
+    const it = { title: poster.title, job: s(job.title), due, link, roles };
     const rec = { email: e, roles };
     const msg = { id: 'M_APOST_' + crypto.createHash('sha256').update(s(job.id) + '|' + ap.at + '|' + e).digest('hex').slice(0, 14),
       pid: s(job.crmProjectId) || s(job.crmLeadId) || ('bidjob:' + s(job.id)), authorId: 'admin-post', authorName: 'Bid portal', text: '@' + name + ' ' + noticeText(it), tags: [uid || e],
@@ -202,4 +205,4 @@ async function after(old, job, poster, opts){
   return out;
 }
 
-module.exports = { PRIO, BY, KEEP, gcKvCas, onPortal, posterOf, stamp, keep, leadKeys, leadPrio, estimatorOf, estimatorsRole, noticeText, textBody, after, _D };
+module.exports = { PRIO, BY, KEEP, NOEST, gcKvCas, onPortal, posterOf, stamp, keep, leadKeys, leadPrio, estimatorOf, noticeText, textBody, after, _D };

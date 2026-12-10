@@ -31,7 +31,7 @@ const IV = require(path.join(BUILD, 'invite-fit.js'));
 W.H.resetCloud(); W.H.cset('leads', []); W.H.cset('schedule', []); W.H.cset('users', [{ id: 'c1', name: 'Demo Owner', email: 'owner@grayco-cs.com', role: 'Admin' }]);
 /* the CRM's Subs / Vendors (made up) */
 W.H.cset('vendors', [
-  { id: 'v1', name: 'Cool Air HVAC', email: 'hvac@cool.test', trade: 'HVAC', isSub: true, subFlag: 'preferred' },
+  { id: 'v1', name: 'Cool Air HVAC', email: 'hvac@cool.test', trade: 'HVAC', isSub: true, subFlag: 'preferred', files: [{ id: 'lic1', kind: 'license', ref: 'sb:crm-files/demo-lic.pdf', name: 'license.pdf', exp: '2099-01-01' }] /* patch TRADELIC: HVAC needs a license on file to be auto-invited */ },
   { id: 'v2', name: 'Pipe Pros', email: 'plumb@pipe.test', trade: 'Plumbing', isSub: true },
   { id: 'v3', name: 'Wall Drywall', email: 'dw@wall.test', trade: 'Drywall', isSub: true, subFlag: 'preferred' },
   { id: 'v4', name: 'Town Building Codes', email: 'buildingcodes@townofdemo.tn.gov', trade: '', isSub: true },
@@ -40,7 +40,7 @@ W.H.cset('vendors', [
   { id: 'v7', name: 'Bad Plumbing', email: 'bad@plumb.test', trade: 'Plumbing', isSub: true, subFlag: 'dnu' },
   { id: 'v8', name: 'Pl Typo Co', email: 'pl@typo.test', trade: 'Pl', isSub: true },
   { id: 'v9', name: 'Air Guys', email: 'air@guys.test', trade: 'Air', isSub: true },
-  { id: 'v10', name: 'Heat & Air Pros', email: 'heat@air.test', trade: 'Heating & Air', isSub: true }]);
+  { id: 'v10', name: 'Heat & Air Pros', email: 'heat@air.test', trade: 'Heating & Air', isSub: true, files: [{ id: 'lic1', kind: 'license', ref: 'sb:crm-files/demo-lic.pdf', name: 'license.pdf', exp: '2099-01-01' }] /* patch TRADELIC: HVAC needs a license on file to be auto-invited */ }]);
 DB.gc_staff.push({ email: 'owner@grayco-cs.com', name: 'Demo Owner', role: 'admin', active: true });
 putRow('users', 'st_owner', { id: 'st_owner', email: 'owner@grayco-cs.com', name: 'Demo Owner', role: 'admin', approved: true, company: 'GrayCo Construction Services' }, { user_id: 'st_owner', email: 'owner@grayco-cs.com' });
 TOK['tk-owner'] = 'owner@grayco-cs.com'; ACC['owner@grayco-cs.com'] = { pw: 'x', id: 'auth-owner' };

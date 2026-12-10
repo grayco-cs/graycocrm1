@@ -38,8 +38,10 @@ const REASONS = {
              fixEn: 'Check your company name, address, phone and contact person on your profile.', fixEs: 'Revise el nombre de su compañía, dirección, teléfono y persona de contacto en su perfil.', short: 'company info' },
   trade:   { en: 'Wrong trade', es: 'Oficio incorrecto',
              fixEn: 'Pick the trades your company actually does on your profile.', fixEs: 'Escoja en su perfil los oficios que su compañía realmente hace.', short: 'trade' },
-  license: { en: 'Contractor license', es: 'Licencia de contratista',
-             fixEn: 'Add your contractor license (state, type and number) in My Documents.', fixEs: 'Agregue su licencia de contratista (estado, tipo y número) en Mis Documentos.', paper: 'license', short: 'license' },
+  /* patch TRADELIC: the same license rule as the sign-up — Electrical, HVAC and new-construction Plumbing need it on file (the file + number) */
+  license: { en: 'Contractor license (required for Electrical, HVAC and new-construction Plumbing)', es: 'Licencia de contratista (obligatoria para Electricidad, HVAC y Plomería — construcción nueva)',
+             fixEn: 'Upload your state contractor license in My Documents → License: the license file (PDF or photo) and its number, and tick the trades it covers. Electrical, HVAC and new-construction Plumbing need it; an expired license counts as missing.',
+             fixEs: 'Suba su licencia estatal de contratista en Mis Documentos → Licencia: el archivo (PDF o foto) y su número, y marque los oficios que cubre. Electricidad, HVAC y Plomería — construcción nueva la necesitan; una licencia vencida cuenta como faltante.', paper: 'license', short: 'license' },
   other:   { en: 'Other', es: 'Otro',
              fixEn: 'See the note from GrayCo below.', fixEs: 'Vea la nota de GrayCo abajo.', short: 'other' }
 };
@@ -165,7 +167,7 @@ function docsOf(items, signed, coiread){
       const exempt = d.type === 'insurance_workers_comp' && d.wcExempt === true;
       return { id: s(d.id), type: s(d.type), label: exempt ? 'Workers\' comp exemption' : (TYPE_LABEL[s(d.type)] || 'Document'), title: clip(d.label, 120), name: name, fileType: clip(d.fileType, 80),
         kind: kindOf(name, d.fileType), url: s(signed[ref]) || '', at: s(d.uploadedAt), exp: s(d.expirationDate).slice(0, 10), expUnknown: d.expUnknown === true || undefined, exempt: exempt || undefined,
-        lic: d.type === 'license' ? { state: s(d.licState), type: clip(d.licType, 80), number: clip(d.licNumber, 60) } : undefined,
+        lic: d.type === 'license' ? { state: s(d.licState), type: clip(d.licType, 80), number: clip(d.licNumber, 60), trades: arr(d.licTrades).map(s).filter(Boolean).slice(0, 6) } : undefined,   /* patch TRADELIC: + the trades it covers */
         read: read && (read.insurer || read.policy || read.eff || read.readExp || read.eachOcc || read.aggregate || read.wcEach || read.exemptKind || arr(read.also).length) ? read : undefined };
     });
 }
