@@ -108,7 +108,7 @@ ok('C7 the Owner can set the cap (2 a day)', k1.mail === 'sent' && k2.mail === '
 
 /* ── D. quiet hours ── */
 reset({ now: AT(20) });
-const q1 = await SN.send({ kind: 'award', to: 'night@demo.test', subject: 'Awarded at night', html: '<p>N</p>', send: mailFn });
+const q1 = await SN.send({ kind: 'payment_problem', to: 'night@demo.test', subject: 'Payment problem at night', html: '<p>N</p>', send: mailFn });   /* patch INVITEHOLD (owner 12/10): a BID-SITE notice (award, invite …) now waits for 7 AM — e-mail too (test_INVITEHOLD_fn.mjs); every other urgent e-mail still goes at once */
 const q2 = await SN.send({ kind: 'schedule_change', ctx: { hoursLeft: 12 }, phone: '9015550103', text: 'Tomorrow moved to 9 AM', portalDone: true, sendText: textFn });
 ok('D1 8 PM: an urgent text waits (no texts 6 PM – 7 AM); an urgent e-mail goes at once', q1.mail === 'sent' && q2.text === 'queued' && W.mail.length === 1 && W.text.length === 0, [q1, q2]);
 const q3 = await SN.send({ kind: 'password_reset', to: 'night@demo.test', subject: 'Reset', html: '<p>r</p>', send: mailFn });

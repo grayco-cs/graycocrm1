@@ -744,5 +744,7 @@
 
 # patch SUBQUIET: sub notices that waited (quiet hours 6 PM – 7 AM Central, or the one-e-mail-a-day cap) go in one bundled
 # e-mail / text per sub; hourly — the run itself sends nothing in quiet hours
+# patch INVITEHOLD (owner 12/10): bid-site invites / notices made 6 PM – 7 AM wait here too (e-mail and text) — hourly at :02, so the
+# first run out of quiet hours is 7:02 AM Central (CDT or CST: the run reads the Chicago clock); each held item goes once
 [functions."sub-notify-scheduled"]
-  schedule = "7 * * * *"
+  schedule = "2 * * * *"

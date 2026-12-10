@@ -82,6 +82,9 @@ export async function sbFetch(url, init){
 export function install(){
   Object.assign(process.env, { SUPABASE_URL: 'https://sb.test', SUPABASE_SERVICE_KEY: 'svc-test', SUPABASE_ANON_KEY: 'anon-test', PORTAL_MAIL_OFF: '1', SITE_ORIGIN: 'https://app.local,https://bids.test' });
   delete process.env.RESEND_API_KEY; delete process.env.BID_PORTAL_AUTO;
+  /* patch INVITEHOLD: bid-site e-mails made 6 PM – 7 AM Central wait for 7 AM — a test that is not about the clock must not depend on the hour
+     it runs at (test_INVITEHOLD_fn.mjs turns the hold back on and moves the clock itself) */
+  if (process.env.SUB_BID_HOLD_OFF === undefined) process.env.SUB_BID_HOLD_OFF = '1';
   globalThis.fetch = async (url, init) => { const u = new URL(String(url)); if (u.host === 'sb.test') return sbFetch(String(url), init); return res(404, {}); };
 }
 export function fns(BUILD){
