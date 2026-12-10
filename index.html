@@ -198040,6 +198040,7 @@ function draw(box, o, opts){
 function render(box, email, opts){
   box.innerHTML = '<div class="gcnp-mut">Loading notifications…</div>';
   return j(FN + '&email=' + encodeURIComponent(s(email).toLowerCase())).then(function(o){
+    if (box.hasAttribute('data-email') && box.getAttribute('data-email') !== s(email).toLowerCase()) return o;   /* patch NPFIX */ /* an older load — another person is open now */
     if (!o || !o.ok) { box.innerHTML = '<div class="gcnp-bad" style="font-size:12px">🔔 Notifications could not be loaded (' + esc((o && o.error) || 'no answer') + ').</div>'; return o; }
     draw(box, o, opts); return o;
   });
@@ -198057,8 +198058,12 @@ function scan(){
   for (var i = 0; i < bs.length; i++) {
     if (s(bs[i].textContent) !== '📋 Personal Info') continue;
     var info = bs[i].parentElement, grid = info && info.parentElement; if (!grid || !grid.parentNode) continue;
-    var email = emailIn(info); if (!email) continue;
+    var email = emailIn(info);
     var sec = grid.nextElementSibling && grid.nextElementSibling.hasAttribute('data-gc-notifprof') ? grid.nextElementSibling : null;
+    if (!email) {   /* NPFIX: no e-mail on this profile — never show the last person's switches */
+      if (sec && sec.getAttribute('data-email') !== '') { sec.setAttribute('data-email', ''); sec.innerHTML = '<div class="gcnp-mut" style="font-size:12px;padding:8px 0">🔔 Notifications: add a @grayco-cs.com e-mail to this person (✏️ EDIT) to set their texts and e-mails.</div>'; }
+      continue;
+    }
     if (sec && sec.getAttribute('data-email') === email) continue;
     if (!sec) { sec = D.createElement('div'); sec.setAttribute('data-gc-notifprof', '1'); grid.parentNode.insertBefore(sec, grid.nextSibling); }
     sec.setAttribute('data-email', email);
