@@ -80,30 +80,30 @@ const PMW = { ok: true, email: 'pplanner@grayco-cs.com', name: 'Pat Planner', ad
 const OTHER = { ok: true, email: 'ozzie@grayco-cs.com', name: 'Ozzie Other', admin: false, estimator: false, canPublic: false, canInvite: false };
 const ask = (u, jobId, needs, note) => HUBX.requestPlans(whoSub(u), { jobId, needs, note }, {});
 
-await t('a request on a job with NO plans → one e-mail to the PM + the estimator (staff only), naming the sub, what they need and the note', async () => {
+await t('a request on a job with NO plans → one e-mail to the ESTIMATOR only (patch SUBPLANS: never the PM), naming the sub, what they need and the note', async () => {
   MAIL.length = 0;
   const r = await ask(SUB, 'j_noplans', ['plans', 'sitewalk'], 'Need the full set and a walk-through time.');
   yes(r.ok && !r.already && r.request.status === 'open', JSON.stringify(r));
   eq(r.request.needs, ['plans', 'sitewalk']);
   eq(MAIL.length, 1, 'one e-mail');
-  eq(MAIL[0].to.slice().sort(), ['gestimator@grayco-cs.com', 'pplanner@grayco-cs.com']);
+  eq(MAIL[0].to.slice().sort(), ['gestimator@grayco-cs.com']);   /* patch SUBPLANS: the estimator only */
   yes(/Sample Drywall LLC asked for plans — Sample Clinic Remodel/.test(MAIL[0].subject), MAIL[0].subject);
   yes(/Plans, Site walk \/ access/.test(MAIL[0].html) && /Need the full set/.test(MAIL[0].html) && /901-555-0141/.test(MAIL[0].html) && /sam@sampledrywall\.test/.test(MAIL[0].html), 'contents');
   yes(!/\$\d/.test(MAIL[0].html), 'no price');
 });
-await t('… a 💬 Job Messages post on the CRM project\'s thread naming @Pat Planner @Gus Estimator (notify list → 🔔 For you)', async () => {
+await t('… a 💬 Job Messages post on the CRM project\'s thread naming @Gus Estimator (patch SUBPLANS: not the PM; notify list → 🔔 For you)', async () => {
   const msgs = kvList('gc_job_messages'), m = msgs.find(x => x.planReqId === 'j_noplans__u_sam');
   yes(m, 'message posted');
   eq(m.pid, 'P1');
-  yes(/^📩 @Pat Planner @Gus Estimator — Sample Drywall LLC/.test(m.text), m.text);
-  eq(m.notify.map(x => x.e + ':' + x.why).sort(), ['gestimator@grayco-cs.com:mention', 'pplanner@grayco-cs.com:mention']);
-  eq(m.notify.map(x => x.id).sort(), ['U_est', 'U_pm'], 'the CRM people ids (tags)');
+  yes(/^📩 @Gus Estimator — Sample Drywall LLC/.test(m.text), m.text);
+  eq(m.notify.map(x => x.e + ':' + x.why).sort(), ['gestimator@grayco-cs.com:mention']);
+  eq(m.notify.map(x => x.id).sort(), ['U_est'], 'the CRM people ids (tags)');
 });
-await t('… and a To-Do "📩 Sample Drywall LLC asked for plans — Sample Clinic Remodel" for both of them (not done)', async () => {
+await t('… and a To-Do "📩 Sample Drywall LLC asked for plans — Sample Clinic Remodel" for the estimator (not done)', async () => {
   const td = kvList('gc_office_tasks').find(x => x.id === 'planreq_j_noplans__u_sam');
   yes(td && !td.done, JSON.stringify(td));
   eq(td.label, '📩 Sample Drywall LLC asked for plans — Sample Clinic Remodel');
-  eq(td.assignees.slice().sort(), ['gestimator@grayco-cs.com', 'pplanner@grayco-cs.com']);
+  eq(td.assignees.slice().sort(), ['gestimator@grayco-cs.com']);
   eq([td.kind, td.pid, td.bidJobId, td.prio], ['planreq', 'P1', 'j_noplans', 'high']);
 });
 await t('one open request per sub per job: asking again → "already", no second e-mail / message / To-Do', async () => {
@@ -120,12 +120,14 @@ await t('only approved subs, only jobs open to them for bids; "Other" needs a no
   await no(() => ask(SUB2, 'j_lead', ['other'], ''), /Write what you need/);
   await no(() => HUBX.requestPlans({ isAdmin: true, email: 'wjohnson@grayco-cs.com', profile: {} }, { jobId: 'j_noplans' }, {}), /for subcontractors/);
 });
-await t('who hears: the CRM lead\'s PM + estimator; no one set → the poster; nobody at all → the office (To-Do, no e-mail) — not the Senior Estimator (MYSCOPE)', async () => {
+await t('who hears: the CRM lead\'s estimator; no estimator → the office, never the (admin) poster (patch SUBPLANS); nobody at all → the office (To-Do, no e-mail) — not the Senior Estimator (MYSCOPE)', async () => {
   MAIL.length = 0;
-  await ask(SUB, 'j_lead', ['specs'], ''); eq(MAIL[0].to.slice().sort(), ['gestimator@grayco-cs.com', 'lleadpm@grayco-cs.com'], 'lead');
+  await ask(SUB, 'j_lead', ['specs'], ''); eq(MAIL[0].to.slice().sort(), ['gestimator@grayco-cs.com'], 'lead');
   eq(kvList('gc_job_messages').find(x => x.planReqId === 'j_lead__u_sam').pid, 'L1', 'the lead\'s thread');
   yes(/asked for more info/.test(MAIL[0].subject), 'specs only → "more info": ' + MAIL[0].subject);
-  await ask(SUB, 'j_poster', ['plans'], ''); eq(MAIL[1].to, ['wjohnson@grayco-cs.com'], 'poster');
+  await ask(SUB, 'j_poster', ['plans'], ''); eq(MAIL.length, 1, 'the poster (an admin) is not e-mailed — the office To-Do instead');
+  yes((kvList('gc_office_tasks') || []).some(x => x.planReqId === 'j_poster__u_sam' && (x.assignees || []).join() === 'office@grayco-cs.com'), 'poster job → the office');
+  MAIL.push(MAIL[0]);   /* keep the counts below as they were */
   await ask(SUB, 'j_nobody', ['plans'], ''); eq(MAIL.length, 2, 'nobody on the job → no e-mail to the Senior Estimator (the one person with the Estimator role): the office (MYSCOPE)');
   yes((kvList('gc_office_tasks') || []).some(x => x.planReqId === 'j_nobody__u_sam' && (x.assignees || []).indexOf('office@grayco-cs.com') > -1), 'the office To-Do (Senior Estimator seat held): ' + JSON.stringify((kvList('gc_office_tasks') || []).map(x => [x.planReqId, x.assignees])));
   eq(kvList('gc_job_messages').find(x => x.planReqId === 'j_nobody__u_sam').pid, 'bidjob:j_nobody', 'no CRM job / lead → the bid job\'s own thread');
@@ -138,7 +140,7 @@ await t('⏸ data-entry mode: the request e-mail to staff still goes (staff only
   setPause(true); MAIL.length = 0;
   const r = await ask(SUB2, 'j_noplans', ['plans'], 'Paint scope?');
   yes(r.ok && !r.already, JSON.stringify(r));
-  eq(MAIL.length, 1, 'sent while paused'); eq(MAIL[0].to.slice().sort(), ['gestimator@grayco-cs.com', 'pplanner@grayco-cs.com']);
+  eq(MAIL.length, 1, 'sent while paused'); eq(MAIL[0].to.slice().sort(), ['gestimator@grayco-cs.com']);   /* patch SUBPLANS: the estimator only */
 });
 await t('NOLINKS (owner 11/24): a 🔗 plan-room link added → GrayCo only: the requests stay open, no notice to subs', async () => {
   MAIL.length = 0;
