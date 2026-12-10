@@ -9,7 +9,7 @@ import {
 } from 'lucide-react';
 
 // Records and files go through the portal's server function (it filters what each person sees)
-import { sget as _sget, sset as _sset, sdel as _sdel, sloadMany, COLLECTIONS, openFile, uploadDataUrl,
+import { sget as _sget, sset as _sset, sdel as _sdel, sloadMany, COLLECTIONS, openFile, isPdfFile, uploadDataUrl,
   saveGeneration, savesPending, setSaveErrorHandler, rememberLoaded, uploadBlob, lastSaveError } from './storage.js';
 import { authToken, signIn as authSignIn, signUp as authSignUp, signOut as authSignOut, changePassword as authChangePw,
   checkPassword, getCurrentUser, inviteInfo as fetchInviteInfo, requestPasswordReset, takeRecoveryFromUrl, api, keepSignedIn, onSignedOut, hasSession } from './auth.js';
@@ -367,7 +367,7 @@ const T = {
     allCurrent: 'All documents are current.',
     daysUntilExp: 'days until expiration',
     /* patch BIDES */ weGC: "We're GC", weSub: "We're a Sub", poShort: "PO", dueOn: "Due", planOne: "plan", planMany: "plans",
-    /* patch BIDES */ grayCoIsThe: "GrayCo is the", downloadBtn: "Download",
+    /* patch BIDES */ grayCoIsThe: "GrayCo is the", downloadBtn: "Download", openPdf: "Open", dlPdf: "⬇ Download",   /* patch PDFOPEN */
     /* patch BIDES */ andWord: "&",
     /* patch BIDES */ notesSaved: "Notes saved — subs see them now.", igRecent: "Recent invitees", igNoTrade: "No trade on file", igDnuNote: "in this group marked Do not use — not invited", igBlockedNote: "in this group are not subs (permit office / rental vendor) — not invited", igAlready: "already invited to this job", igNeedName: "Give the group a name.", igNoneSel: "Pick someone first.", igDeleted: "Group deleted (kept in the archive).", igInvited: "invited", igSuppliers: "suppliers", igSubs: "subs", igPick: "Pick several", igPickHint: "all subs, this job’s trades, ⭐ Preferred, recent invitees, your groups", igAllSup: "All suppliers", igAll: "All subs", igJobTrades: "This job’s trades", igPreferred: "Preferred", igClear: "Clear", igEdit: "Rename / edit", igEditHint: "Tick / untick below to add or remove, then", igDelete: "Delete group", igSearch: "Search name, e-mail, trade", igAnyTrade: "Every trade", igNoRecent: "Nobody invited to another bid job in the last 90 days.", igNobody: "Nobody with an e-mail here yet.", igInvitedL: "Invited", igSelected: "selected", igSaveAs: "Save as group", igInvite: "Invite", igConfirm: "Invite {n} {who}?", igConfirm2: "They each get the e-mail now.", igYes: "Yes, send", igDone: "Done", igSending: "Sending…", igSkipped: "Do not use — not sent", igFailed: "not sent (try again)", invRemoved: "Invite removed — the link no longer works.", invCleaned: "invites removed", invCleanBtn: "Remove invites that don’t match this job’s trades", invKeptNoTrade: "kept (no trade on file)", invCleanNone: "Every invite fits this job’s trades.", invCleanQ: "Remove {n} invites?", invCleanHint: "Their links stop working; the records are kept.", invRemove: "remove", no: "No", invArchivedN: "removed", invRemoveQ: "Remove?", invRemoveT: "Remove this invite (the link stops working)", ipAlready: "already invited / bid in on this job", ipBadMail: "Type a full e-mail address.", ipNoneNew: "Nobody new to add.", ipPickOrMail: "Pick someone from the list, or type a full e-mail address.", ipTypeFirst: "Type a company, person, trade or e-mail.", ipSkipped: "already invited — not sent again", ipFailed: "not sent", ipInvited: "invited", ipOnJob: "bid in — on the job", ipPicked: "on the list", ipNoMail: "no e-mail — add one", ipAdd: "Add", ipNoMailHint: "Used for this invite. To keep it, add it on the sub's card in the CRM's Subs.", ipPlaceholder: "Company, person, trade or e-mail", ipAddMail: "Add", ipLoading: "Loading the CRM's subs…", ipNoHit: "No sub matches — keep typing, or type their e-mail.", ipPeople: "people", ipTick: "tick who", ipCan: "to invite", ipSite: "Bid site", ipAllOf: "Invite all", ipSubsWord: "subs", ipWhoTrade: "Who would be invited —", ipTickWho: "tick who to invite", ipNoneTrade: "No subs with this trade in the CRM or on the bid site.", ipAddMailFor: "add an e-mail", ipAddTicked: "Add the ticked", ipAllCo: "All at this company", ipToInvite: "To invite", ipTapInvite: "tap Invite to e-mail them", ipCoOpt: "Company (optional)", ipRemove: "Remove",
   },
@@ -684,7 +684,7 @@ const T = {
     allCurrent: 'Todos los documentos están vigentes.',
     daysUntilExp: 'días hasta el vencimiento',
     /* patch BIDES */ weGC: "Somos el GC", weSub: "Somos sub", poShort: "OC", dueOn: "Vence", planOne: "plano", planMany: "planos",
-    /* patch BIDES */ grayCoIsThe: "GrayCo es el", downloadBtn: "Descargar",
+    /* patch BIDES */ grayCoIsThe: "GrayCo es el", downloadBtn: "Descargar", openPdf: "Abrir", dlPdf: "⬇ Descargar",   /* patch PDFOPEN */
     /* patch BIDES */ andWord: "y",
     /* patch BIDES */ notesSaved: "Notas guardadas — los subs ya las ven.", igRecent: "Invitados recientes", igNoTrade: "Sin oficio registrado", igDnuNote: "en este grupo marcados No usar — no invitados", igBlockedNote: "en este grupo no son subs (oficina de permisos / renta de equipo) — no invitados", igAlready: "ya invitados a este trabajo", igNeedName: "Póngale nombre al grupo.", igNoneSel: "Primero elija a alguien.", igDeleted: "Grupo eliminado (guardado en el archivo).", igInvited: "invitados", igSuppliers: "proveedores", igSubs: "subs", igPick: "Elegir varios", igPickHint: "todos los subs, los oficios de este trabajo, ⭐ Preferidos, invitados recientes, sus grupos", igAllSup: "Todos los proveedores", igAll: "Todos los subs", igJobTrades: "Oficios de este trabajo", igPreferred: "Preferidos", igClear: "Limpiar", igEdit: "Renombrar / editar", igEditHint: "Marque / desmarque abajo para agregar o quitar, luego", igDelete: "Eliminar grupo", igSearch: "Buscar nombre, e-mail, oficio", igAnyTrade: "Todos los oficios", igNoRecent: "Nadie invitado a otro trabajo en los últimos 90 días.", igNobody: "Todavía no hay nadie con e-mail aquí.", igInvitedL: "Invitado", igSelected: "seleccionados", igSaveAs: "Guardar como grupo", igInvite: "Invitar", igConfirm: "¿Invitar a {n} {who}?", igConfirm2: "Cada uno recibe el e-mail ahora.", igYes: "Sí, enviar", igDone: "Listo", igSending: "Enviando…", igSkipped: "No usar — no enviado", igFailed: "no enviado (intente de nuevo)", invRemoved: "Invitación eliminada — el enlace ya no funciona.", invCleaned: "invitaciones eliminadas", invCleanBtn: "Quitar invitaciones que no coinciden con los oficios de este trabajo", invKeptNoTrade: "conservadas (sin oficio registrado)", invCleanNone: "Todas las invitaciones coinciden con los oficios de este trabajo.", invCleanQ: "¿Quitar {n} invitaciones?", invCleanHint: "Sus enlaces dejan de funcionar; los registros se guardan.", invRemove: "quitar", no: "No", invArchivedN: "eliminadas", invRemoveQ: "¿Quitar?", invRemoveT: "Quitar esta invitación (el enlace deja de funcionar)", ipAlready: "ya invitado / ya ofertó en este trabajo", ipBadMail: "Escriba un e-mail completo.", ipNoneNew: "No hay nadie nuevo que agregar.", ipPickOrMail: "Elija a alguien de la lista o escriba un e-mail completo.", ipTypeFirst: "Escriba una compañía, persona, oficio o e-mail.", ipSkipped: "ya invitado — no se envió de nuevo", ipFailed: "no enviado", ipInvited: "invitado", ipOnJob: "ya ofertó — en el trabajo", ipPicked: "en la lista", ipNoMail: "sin e-mail — agregue uno", ipAdd: "Agregar", ipNoMailHint: "Se usa para esta invitación. Para guardarlo, agréguelo en la ficha del sub en Subs del CRM.", ipPlaceholder: "Compañía, persona, oficio o e-mail", ipAddMail: "Agregar", ipLoading: "Cargando los subs del CRM…", ipNoHit: "Ningún sub coincide — siga escribiendo o escriba su e-mail.", ipPeople: "personas", ipTick: "marque a quién", ipCan: "invitar", ipSite: "Sitio de licitaciones", ipAllOf: "Invitar a todos los de", ipSubsWord: "(subs)", ipWhoTrade: "A quiénes se invitaría —", ipTickWho: "marque a quién invitar", ipNoneTrade: "No hay subs de este oficio en el CRM ni en el sitio de licitaciones.", ipAddMailFor: "agregue un e-mail", ipAddTicked: "Agregar los marcados", ipAllCo: "Todos en esta compañía", ipToInvite: "Por invitar", ipTapInvite: "toque Invitar para enviarles el e-mail", ipCoOpt: "Compañía (opcional)", ipRemove: "Quitar",
   }
@@ -1148,6 +1148,14 @@ input:focus, textarea:focus, select:focus { outline: 2px solid ${styles.accent};
 /* ============================================================
    REUSABLE UI
    ============================================================ */
+/* patch PDFOPEN: a PDF gets 📄 Open (inline in the browser) + ⬇ Download (served as an attachment); any other file keeps its own button */
+function PdfBtns({ t, f, url, onUse, children }) {
+  if (!url || !isPdfFile(f)) return children;
+  return <span data-pdfbtns="1" style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap', flexShrink: 0 }}>
+    <Btn size="sm" icon={FileText} data-pdf-open="1" onClick={() => { openFile(url, f.name || f.fileName); if (onUse) onUse(); }}>{t.openPdf}</Btn>
+    <Btn size="sm" variant="ghost" data-pdf-save="1" onClick={() => { openFile(url, f.name || f.fileName, { download: true }); if (onUse) onUse(); }}>{t.dlPdf}</Btn>
+  </span>;
+}
 const Btn = ({ variant = 'primary', children, icon: Icon, size = 'md', style, ...props }) => {
   const base = {
     display: 'inline-flex', alignItems: 'center', gap: 8, justifyContent: 'center',
@@ -3647,7 +3655,7 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
     setZipBusy(false);
   }
 
-  async function downloadPlan(plan) {
+  async function downloadPlan(plan, dl) {   /* patch PDFOPEN: dl → ⬇ Download (saved as a file), else 📄 Open */
     // Find the hydrated plan (with dataUrl) by filename match
     let dataUrl = plan.dataUrl;
     if (!dataUrl && fullPlans) {
@@ -3655,7 +3663,7 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
       dataUrl = hydrated?.dataUrl;
     }
     if (!dataUrl) { showToast(t === T.es ? 'El archivo del plano no está disponible' : 'Plan file not available', 'error'); return; }
-    openFile(dataUrl, plan.name);
+    openFile(dataUrl, plan.name, dl ? { download: true } : undefined);
     logDownload(plan.name);  // track for admin activity view
   }
 
@@ -4360,10 +4368,11 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
                           </div>
                         </div>
                         {isAdmin && <VisToggle t={t} item={doc} kind="scope" onChange={v => setVis('scopeDocs', doc, v)} />}
+                        <PdfBtns t={t} f={doc} url={doc.dataUrl} onUse={() => logDownload(doc.name)}>{/* patch PDFOPEN */}
                         <Btn size="sm" icon={Download} onClick={() => {
                           openFile(doc.dataUrl, doc.name);
                           logDownload(doc.name);
-                        }}>{t.downloadBtn}</Btn>
+                        }}>{t.downloadBtn}</Btn></PdfBtns>
                       </div>
                     );
                   })}
@@ -4397,10 +4406,11 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
                           </div>
                         </div>
                         {isAdmin && <VisToggle t={t} item={doc} kind="spec" onChange={v => setVis('specDocs', doc, v)} />}
+                        <PdfBtns t={t} f={doc} url={doc.dataUrl} onUse={() => logDownload(doc.name)}>{/* patch PDFOPEN */}
                         <Btn size="sm" icon={Download} onClick={() => {
                           openFile(doc.dataUrl, doc.name);
                           logDownload(doc.name);
-                        }}>{t.downloadBtn}</Btn>
+                        }}>{t.downloadBtn}</Btn></PdfBtns>
                       </div>
                     );
                   })}
@@ -4443,7 +4453,7 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
                       {(ts.files || []).map((f, i) => (
                         <div key={f.fileRef || i} data-scopefile={f.name} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, padding: '8px 12px', background: styles.cream, borderRadius: 6, border: `1px solid ${styles.border}`, fontSize: 13 }}>
                           <span style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}><FileText size={16} color={styles.accent} style={{ flexShrink: 0 }} /><span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{f.name}</span></span>
-                          {f.dataUrl && <Btn size="sm" icon={Download} onClick={() => openFile(f.dataUrl, f.name)}>{t.downloadPlans}</Btn>}
+                          {f.dataUrl && <PdfBtns t={t} f={f} url={f.dataUrl}>{/* patch PDFOPEN */}<Btn size="sm" icon={Download} onClick={() => openFile(f.dataUrl, f.name)}>{t.downloadPlans}</Btn></PdfBtns>}
                         </div>))}
                     </div>}
                   </div>
@@ -4478,10 +4488,15 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
                       {(a.files || []).length > 0 && (
                         <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 8 }}>
                           {a.files.map((f, i) => (
-                            <a key={i} href={f.dataUrl} target="_blank" rel="noopener" onClick={() => logDownload(f.name)}
+                            <span key={i} style={{ display: 'inline-flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                            <a href={f.dataUrl} target="_blank" rel="noopener" onClick={() => logDownload(f.name)}
                               style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, color: styles.accent, fontWeight: 600, textDecoration: 'none' }}>
                               <FileText size={14} /> {f.name}
                             </a>
+                            {/* patch PDFOPEN: the name opens the PDF; ⬇ saves it */}
+                            {isPdfFile(f) && f.dataUrl && <a href="#" data-add-save={i} onClick={e => { e.preventDefault(); openFile(f.dataUrl, f.name, { download: true }); logDownload(f.name); }}
+                              style={{ fontSize: 12, color: styles.text2, fontWeight: 600, textDecoration: 'none' }}>{t.dlPdf}</a>}
+                            </span>
                           ))}
                         </div>
                       )}
@@ -4606,9 +4621,13 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
                           📐 {t.measure}
                         </Btn>
                       )}
-                      <Btn size="sm" icon={Download} data-plan-dl={i} onClick={() => downloadPlan(plan)}>
+                      {isPdfFile(plan) ? <>
+                        {/* patch PDFOPEN: a PDF — 📄 Open in the browser (data-plan-dl kept: the open link) + ⬇ Download */}
+                        <Btn size="sm" icon={FileText} data-plan-dl={i} data-plan-open={i} onClick={() => downloadPlan(plan)}>{t.openPdf}</Btn>
+                        <Btn size="sm" variant="ghost" data-plan-save={i} onClick={() => downloadPlan(plan, true)}>{t.dlPdf}</Btn>
+                      </> : <Btn size="sm" icon={Download} data-plan-dl={i} onClick={() => downloadPlan(plan)}>
                         {t.downloadPlans}
-                      </Btn>
+                      </Btn>}
                     </div>
                   </div>
                 ))}

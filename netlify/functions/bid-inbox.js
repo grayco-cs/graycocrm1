@@ -2046,6 +2046,10 @@ async function planPickMail(mail, results){
   await ppAlerts(m.item, r, have);   /* patch PPLOGIN */
   return { itemId: m.item.id, how: m.how, added: arr(r.files).length, state: st && st.state };
 }
+/* patch PDFOPEN (owner 12/10: "me as the admin i want to open up pdfs from here, everyone else make them download"): how a PDF on the
+   📐 Plans list opens for this person — by role, never a name: Owners (admin) and executives → 'inline' (opens in the CRM's viewer, with
+   ⬇ Download beside it); every other staff role → 'download' (saved as a file, no viewer). Other file types are not affected. */
+function pdfOpenOf(R){ return R && (R.owner || R.exec) ? 'inline' : 'download'; }
 async function ppWho(who){ const w = Object.assign({}, who); if (!w.admin && !w.office) w.estimator = await isEstimator(w.email); return w; }
 function ppMayCheck(w, it){ return !!(w.admin || w.office || (it && low(it.estimatorEmail) === low(w.email)) || (w.estimator && !(it && s(it.estimatorEmail)))); }
 async function planPickApi(event, qs, C){
@@ -2068,7 +2072,7 @@ async function planPickApi(event, qs, C){
     const src = so ? P.srcOf(so, E) : '';
     return J(200, { ok: true, id, files: P.visibleFiles(st.files, who, it), hidden: arr(st.files).length - P.visibleFiles(st.files, who, it).length, listed: arr(st.listed).slice(0, 200), status: (pp.leads || {})[id] || null,
       site: so ? { key: so.key, name: so.name, userVar: so.userVar, passVar: so.passVar, set: !!src, src } : null, canCheck: ppMayCheck(who, it), notes: who.admin ? arr(pp.notes).filter(n => n.state === 'open' && n.itemId === id) : [],
-      can, addRoom: !src ? ppSuggest(it, s(qs.url), so) : null }, C);
+      can, addRoom: !src ? ppSuggest(it, s(qs.url), so) : null, pdfOpen: pdfOpenOf(R) }, C);
   }
   let b; try { b = JSON.parse(rawBody(event) || '{}'); } catch (e) { return J(400, { error: 'Not JSON.' }, C); }
   const op = s(b.op), by = s(who.name) || who.email;
@@ -2888,6 +2892,7 @@ exports._test.processEvent = processEvent;
 exports._test.planRoomRun = planRoomRun; exports._test.planRoomAuto = planRoomAuto; exports._test.prBudget = prBudget; exports._test.KV_PR = KV_PR;   /* patch PLANROOM */
 exports._test.outcomeOf = outcomeOf; exports._test.logLine = logLine; exports._test.KV_RECV = KV_RECV;   /* patch MAILFIX */
 exports._test.estimateMail = estimateMail; exports._test.forEstimates = forEstimates;   /* patch ESTIN: tests */   /* patch MAILC: tests */
+exports._test.pdfOpenOf = pdfOpenOf;   /* patch PDFOPEN */
 exports._test.planPickRun = planPickRun; exports._test.planPickNightly = planPickNightly; exports._test.planPickMail = planPickMail; exports._test.KV_PP = KV_PP; exports._test.ppKey = ppKey;   /* patch PLANPICK */
 exports._lib.planPickNightly = planPickNightly; exports._lib.planRoomLeads = planRoomLeads; exports._lib.planRoomLeadsDaily = planRoomLeadsDaily;   /* patch PPLOGIN */
 exports._test.planRoomLeads = planRoomLeads; exports._test.planRoomLeadsDaily = planRoomLeadsDaily; exports._test.ppListRecord = ppListRecord; exports._test.KV_PPLIST = KV_PPLIST;
