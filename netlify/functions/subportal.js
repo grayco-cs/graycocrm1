@@ -931,6 +931,15 @@ async function crmVendors(){
   }).sort(function(a, b){ return a.name.localeCompare(b.name); });
 }
 
+/* patch NOUNKNOWN: who each bid-site message thread is with, for staff — from every account row (confirmed or not), the archived copy of
+   a deleted one, then the CRM's people (only when an account has no name); read-only */
+function twAnnotate(all){
+  return require('./_lib/threadwho.js').annotate(all, {
+    users: async function(){ return (await listRows([eq('collection', 'users')])).map(function(r){ return r.data; }); },
+    arch: async function(){ return (await listRows([eq('collection', 'acctarch')])).map(function(r){ return r.data; }); },
+    crm: async function(){ return kvRead(['subs', 'vendors', 'customers', 'users', 'leads']); }
+  }).catch(function(e){ console.warn('[subportal] threadwho', e.message); return all; });
+}
 async function staffUsers(){
   const [rows, staff] = await Promise.all([listRows([eq('collection', 'users')]), staffList()]);
   // Everyone on the staff list gets a profile, so they can be picked as PM / estimator.
@@ -1023,6 +1032,7 @@ async function loadKey(who, key, ctx){
         return estFill(vw, ctx);   /* patch BIDEST */
       }
       const all = (await listRows([eq('collection', key)])).map(function(r){ return r.data; }).filter(function(d){ return !((key === 'bids' || key === 'mquotes') && bmGone(d)); });   /* patch MANUALBID: a withdrawn manual bid is kept (archived), listed only under Withdrawn */
+      if (key === 'messages') return twAnnotate(all);   /* patch NOUNKNOWN: each thread's name (never "Unknown") — _lib/threadwho.js */
       return key === 'bids' ? embMerge(all) : all;   /* patch BIDSITEOK: + the bids e-mailed to bids@ (staff only) */
     }
     const sc = ctx.scope || (ctx.scope = await subScope(who));
@@ -1298,6 +1308,7 @@ async function saveCollection(who, key, upsert, del, ctx){
           if (!apAt && !isDraft(rec) && !isGone(rec) && (!old || s(old.pmId) !== s(rec.pmId) || low(old.pmEmail) !== low(rec.pmEmail) || s(old.estimatorId) !== s(rec.estimatorId) || JSON.stringify(old.contacts || null) !== JSON.stringify(rec.contacts || null)))
             notes.push({ kind: 'job-assigned', old: old ? Object.assign({}, old, { contacts: Object.assign({}, old.contacts || {}) }) : null, job: rec, who: { email: who.email, name: s(who.profile && who.profile.name) || who.email } });
         }
+        if (key === 'messages') delete rec.threadWho;   /* patch NOUNKNOWN: the thread's name is worked out on each load, never stored */
         if (key === 'messages' && !existing[rec.id] && rec.senderRole !== 'sub' && rec.recipientSubId) notes.push({ kind: 'message-to-sub', msg: rec });
         if (key === 'invites') { const old = existing[rec.id] && existing[rec.id].data;   /* patch BIDINVITE2: a stale page never un-archives a removed invite */
           if (old && old.archivedAt) ['archivedAt', 'archivedBy', 'archivedWhy', 'token'].forEach(function(k){ rec[k] = old[k]; });

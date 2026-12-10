@@ -24,6 +24,7 @@ import { LicBox, licErr, licUpload, LicDocFields, licProfileErr } from './TradeL
 import { TradeChips as StTradeChips, AreaPicker, areaHas, areaOut, areaFrom, tradesPickedFrom, tradesOut, FinishProfile, finishMissing, AreaFlag, TC as stTC } from './SubTrades.jsx';   // patch SUBTRADES: the master trade list, the service-area picker, "Finish your profile"
 import { SpDesc, SpPrices, SpProfileCard, SpBanner, SpStaffBar, SpStaffBox, SpEstimateRefs, spFilter, spSignupErr, spRowsOut, spTermsOut, spBlankRow } from './SubPrice.jsx';   // patch SUBPRICE: what a sub does + their prices
 import { SuggestInv, FavStar, useFavs } from './SuggestInv.jsx';   // patch SUGGESTINV: 📨 Suggested invites (the CRM's list, one click sends through invite-send)
+import '../../threadwho-core.js';   // patch NOUNKNOWN: window._gcThreadWho — who a thread is with (never "Unknown"), the same rules as the server and the CRM
 import '../../invite-fit.js';   // patch BIDINVITE2: window._gcInviteFit — the same invitee / trade rules as the server and the CRM
 /* patch BIDES: Ls('English', 'Español') — the words of a screen in the language picked (the T dictionary is for the shared ones) */
 const Ls = (en, es) => curLang() === 'es' ? es : en;
@@ -5160,7 +5161,7 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
             {/* In-portal messages — admin sees every sub's thread on this job */}
             <MessagesPanel t={t} job={job} user={user} users={users}
               messages={messages} setMessages={setMessages}
-              isAdmin={true} showToast={showToast} />
+              isAdmin={true} showToast={showToast} onLink={setView ? () => setView('subs') : null} />   {/* patch NOUNKNOWN: ➕ Link to… → 🔨 Subcontractors (the bid site's own list) */}
 
             {/* Activity log */}
             <ActivityPanel t={t} job={job} activity={activity} bids={bids} users={users} me={user.name || user.email} canEnter={bmCan} onPut={bmPut} onGone={rec => setBids(list => list.filter(b => b.id !== rec.id))} showToast={showToast} />
@@ -8526,7 +8527,22 @@ function InvitePick({ t, job, invites, setInvites, users, showToast }) {
    Future CRM integration: messages carry `graycoRecipients` (PM + Estimator + office
    ids) so the CRM can route them to the right person's alert queue.
    ============================================================ */
-function MessagesPanel({ t, job, user, users, messages, setMessages, isAdmin, showToast }) {
+/* patch NOUNKNOWN (owner 12/10: "Unknown · 1 msg · 15h ago" — "No one should be unknown"): a staff thread's name, best first —
+   the account on the staff list, else what the server worked out (threadWho: the account even when unconfirmed / deleted, a CRM
+   contact on its phone / e-mail), else the sender's own company / name, else the phone / e-mail, else "Sub portal message". */
+function spThreadWho(key, thread, users) {
+  const TW = (typeof window !== 'undefined' && window._gcThreadWho) || null;
+  const good = v => (TW ? TW.goodName(v) : String(v || '').trim());
+  const u = (users || []).find(x => x && x.id === key);
+  const un = u ? (good(u.company) || good(u.name)) : '';
+  if (un) return { label: un, matched: true, note: '' };
+  const w = (thread || []).map(m => m && m.threadWho).filter(x => x && x.label).pop();
+  if (w) return { label: w.label, matched: !!w.matched, note: w.note || '' };
+  if (TW) { const r = TW.resolve({ id: key, phone: u && u.phone, email: u && u.email, name: (thread || []).filter(m => m && m.senderRole !== 'admin' && m.senderId === key).map(m => good(m.senderCompany) || good(m.senderName)).filter(Boolean).pop(), channel: 'subportal' }, TW.index({}));
+    return { label: r.label, matched: false, note: '' }; }
+  return { label: 'Sub portal message', matched: false, note: '' };
+}
+function MessagesPanel({ t, job, user, users, messages, setMessages, isAdmin, showToast, onLink }) {
   const jobMessages = messages.filter(m => m.jobId === job.id);
 
   // Mark messages read by this user on mount and on new message
@@ -8662,7 +8678,7 @@ function MessagesPanel({ t, job, user, users, messages, setMessages, isAdmin, sh
                 {subThreadKeys.map(key => {
                   const thread = threads[key];
                   const lastMsg = thread[thread.length - 1];
-                  const subUser = users.find(u => u.id === key);
+                  const who = spThreadWho(key, thread, users);   /* patch NOUNKNOWN */
                   const unread = thread.filter(m => !(m.readBy || []).includes(user.id) && m.senderId !== user.id).length;
                   return (
                     <button key={key} onClick={() => setActiveSubThread(key)}
@@ -8673,7 +8689,7 @@ function MessagesPanel({ t, job, user, users, messages, setMessages, isAdmin, sh
                         borderRadius: 6, fontFamily: styles.fontBody,
                       }}>
                       <div style={{ fontWeight: 700, fontSize: 12, letterSpacing: '-0.01em' }}>
-                        {subUser ? (subUser.company || subUser.name) : 'Unknown'}
+                        <span data-tw-label={who.matched ? 'matched' : 'other'}>{who.label}</span>
                         {unread > 0 && (
                           <span style={{
                             marginLeft: 6, background: styles.red, color: '#fff',
@@ -8692,6 +8708,14 @@ function MessagesPanel({ t, job, user, users, messages, setMessages, isAdmin, sh
               <div style={{ display: 'flex', flexDirection: 'column' }}>
                 {activeSubThread ? (
                   <>
+                    {(() => { const w = spThreadWho(activeSubThread, threads[activeSubThread], users); return (   /* patch NOUNKNOWN: who this is, and ➕ Link to… when not a known contact */
+                      <div data-tw-head="1" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 8, fontSize: 12 }}>
+                        <b style={{ fontSize: 13 }}>{w.label}</b>
+                        {w.note && <span style={{ color: styles.text3 }}>· {w.note}</span>}
+                        {!w.matched && onLink && <button type="button" data-tw-link="1" onClick={() => onLink(activeSubThread)}
+                          style={{ marginLeft: 'auto', padding: '3px 9px', fontSize: 11, fontWeight: 600, border: `1px solid ${styles.border}`, borderRadius: 999, background: '#fff', cursor: 'pointer', fontFamily: 'inherit' }}>
+                          ➕ {Ls('Link to…', 'Vincular a…')}</button>}
+                      </div>); })()}
                     <div style={{ maxHeight: 300, overflow: 'auto', paddingRight: 4, marginBottom: 10 }}>
                       {threads[activeSubThread].map(m => <MessageBubble key={m.id} m={m} />)}
                     </div>

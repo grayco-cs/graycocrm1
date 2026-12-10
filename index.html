@@ -194324,7 +194324,7 @@ W._gcMsgUnsortedHtml = function(){
     + '<b style="color:#9a3412">📥 Unsorted — pick a job (' + u.length + ')</b><div style="font-size:12px;color:#7c2d12;margin:2px 0 8px">These messages were saved without a job (or their job was deleted). Pick the right job so they show on its thread.</div>'
     + u.slice(0, 40).map(function(m){
       return '<div class="gc-qa-urow" style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:6px 0;border-top:1px solid #fde7d0">'
-        + '<div style="flex:1 1 220px;min-width:0;font-size:13px"><b>' + esc(m.authorName || 'Someone') + '</b> <span style="color:#64748b;font-size:11px">' + esc(s(m.at).slice(0, 10)) + '</span><div style="overflow-wrap:anywhere">' + esc(s(m.text).slice(0, 240)) + '</div></div>'
+        + '<div style="flex:1 1 220px;min-width:0;font-size:13px"><b>' + esc(W._gcMsgWho ? W._gcMsgWho(m) : (m.authorName || 'Message')) + '</b> <span style="color:#64748b;font-size:11px">' + esc(s(m.at).slice(0, 10)) + '</span><div style="overflow-wrap:anywhere">' + esc(s(m.text).slice(0, 240)) + '</div></div>'
         + '<select data-qa-pick="' + esc(m.id) + '" style="max-width:100%;padding:6px;border:1px solid #cbd5e1;border-radius:6px;font-size:12px"><option value="">Pick a job…</option>' + opts + '</select>'
         + '<button type="button" data-qa-move="' + esc(m.id) + '" style="padding:6px 10px;border:0;border-radius:6px;background:#1b1640;color:#fff;font-weight:700;cursor:pointer">Move</button>'
         + leadBtns(m) + '</div>';
@@ -229671,7 +229671,7 @@ function msgPaint(o, pid){
   var box = o.querySelector('[data-fs-msgs]'); if (!box) return;
   var me = jmMe(), mid = s(me.id || me.email || me.name), L = jmOf(pid);
   o.__n = L.length;
-  box.innerHTML = L.length ? L.map(function(m){ var mine = s(m.authorId) === mid; return '<div class="bub' + (mine ? ' me' : '') + '"><small>' + esc(mine ? 'You' : (m.authorName || 'Someone')) + ' · ' + esc(jmWhen(m.at)) + '</small>' + esc(m.text) + '</div>'; }).join('') :
+  box.innerHTML = L.length ? L.map(function(m){ var mine = s(m.authorId) === mid; return '<div class="bub' + (mine ? ' me' : '') + '"><small>' + esc(mine ? 'You' : (W._gcMsgWho ? W._gcMsgWho(m) : (m.authorName || 'Message'))) + ' · ' + esc(jmWhen(m.at)) + '</small>' + esc(m.text) + '</div>'; }).join('') :
     '<div class="empty">No messages on this job yet. Write the first one below — the team sees it on the job.</div>';
   var bd = o.querySelector('.bd'); if (bd) later(function(){ bd.scrollTop = bd.scrollHeight; }, 0);
 }
@@ -249018,6 +249018,7 @@ W._gcBigPlans = { paint: paint, load: load, state: S, upload: upload, archive: a
 </script>
 <script src="sub-match.js"></script>
 <script src="invite-fit.js"></script>   <!-- patch BIDINVITE2: who may be offered as a bid invitee, whole-trade matching (the server and the bid site use the same file) -->   <!-- patch SUBSYNC: the one sub matcher (the server requires the same file) -->
+<script src="threadwho-core.js"></script>   <!-- patch NOUNKNOWN: who a conversation is with (the server and the bid site use the same file) -->
 <script src="trades-core.js"></script>   <!-- patch SUBTRADES: the master trade list + service areas (the server and the bid site use the same file) -->
 <script src="subprice-core.js"></script>   <!-- patch SUBPRICE: what a sub does + their prices (the server and the bid site use the same file) -->
 <script id="gc-patch-bidsubs">
@@ -283465,6 +283466,42 @@ W._gcSubflow = { btn: btn, what: what, sheet: sheet, addenda: addenda };
 try { console.log('[GC] ↩ Reply to the sub from the job thread (patch SUBFLOW): _gcSubflow'); } catch (e) {}
 })(window, document);
 </script>
+<script id="gc-patch-nounknown">
+/* __GC_PATCH_NOUNKNOWN__ — who wrote a job message, never "Unknown" / "Someone" (owner 12/10: "No one should be unknown").
+   window._gcMsgWho(m): the message's own name when it is a real name (as before); else a CRM contact on its phone / e-mail
+   (customers, subs + their contacts, vendors, staff, leads — /threadwho-core.js), else "(901) 555-0123" / the e-mail, else the
+   channel. Reads only what the page already has (window._crm, the Leads list); no cloud read, no timer. */
+(function(W){
+'use strict';
+if (W.__GC_PATCH_NOUNKNOWN__) return; W.__GC_PATCH_NOUNKNOWN__ = true;
+var GC_NO = '9015828255';
+function s(v){ return v == null ? '' : String(v).trim(); }
+function arr(v){ return Array.isArray(v) ? v : []; }
+var IX = { sig: '', idx: null };
+function leads(){ var L = []; try { if (typeof W._gcLaLeads === 'function') L = arr(W._gcLaLeads()); } catch (e) {} if (!L.length) try { L = arr((W._crm || {}).leads); } catch (e) {} return L; }
+function index(TW){
+  var c = {}; try { c = W._crm || {}; } catch (e) {}
+  var L = leads(), sig = [arr(c.customers).length, arr(c.subs).length, arr(c.vendors).length, arr(c.users).length, L.length].join('|');
+  if (IX.idx && IX.sig === sig) return IX.idx;
+  var idx = null; try { idx = TW.index({ customers: c.customers, subs: c.subs, vendors: c.vendors, staff: c.users, leads: L }); } catch (e) { idx = TW.index({}); }
+  IX = { sig: sig, idx: idx }; return idx;
+}
+function phoneOf(TW, m){
+  var l = [m.dir === 'out' ? m.smsTo : m.smsFrom, m.smsFrom, m.smsTo, m.from, m.callerPhone, m.phone].map(TW.ph10).filter(function(x){ return x && x !== GC_NO; });
+  return l[0] || (/^sms:(\d{10})$/.exec(s(m.authorId)) || [])[1] || '';
+}
+function channelOf(m){ var a = s(m.authorId); return s(m.channel) || s(m.source) || (/^bidsite:/.test(a) ? 'bidsite' : /^sub:/.test(a) ? 'subportal' : /^sms:/.test(a) ? 'sms' : ''); }
+W._gcMsgWho = function(m){
+  m = m || {}; var raw = s(m.authorName), TW = W._gcThreadWho;
+  if (!TW) return raw || 'Message';
+  if (TW.goodName(raw)) return raw;
+  var tail = (/\((bid site|sub portal|text|texted in)\)\s*$/i.exec(raw) || [''])[0];
+  var em = TW.emailOf(m.emailFrom || m.fromEmail || m.authorEmail || '');
+  var r = TW.resolve({ phone: phoneOf(TW, m), email: em, name: s(m.callerName || m.cnam || m.fromName), channel: channelOf(m) }, index(TW));
+  return r.label + (tail && r.kind !== 'channel' ? ' ' + tail : '');
+};
+})(window);
+</script>
 <script id="gc-patch-msgroute">
 /* __GC_PATCH_MSGROUTE__ — 💬 Messages: ➡ Send to… and ↩ Reply on every message card, bid-site messages filed by bid job
    (owner 12/1: "these messages need to be able for admin to send them to the correct PM, estimator, office, whoever" and
@@ -283714,7 +283751,7 @@ function soon(){ ST.call(W, decorate, 0); }
 var GOPEN = {};
 function cardHtml(m){
   return '<div class="gcmr-card" data-mr-card="' + esc(m.id) + '" style="background:#fff;border:1px solid #e2e8f0;border-radius:8px;padding:8px 10px;margin:6px 0 0;font:13px Arial,sans-serif;color:#1e293b">'
-    + '<div><b>' + esc(m.authorName || 'Someone') + '</b> <span style="color:#64748b;font-size:11px">' + esc(when(m.at) || s(m.at).slice(0, 10)) + '</span></div>'
+    + '<div><b>' + esc(W._gcMsgWho ? W._gcMsgWho(m) : (m.authorName || 'Message')) + '</b> <span style="color:#64748b;font-size:11px">' + esc(when(m.at) || s(m.at).slice(0, 10)) + '</span></div>'
     + '<div style="overflow-wrap:anywhere;white-space:pre-wrap">' + esc(s(m.text).slice(0, 600)) + '</div>' + barHtml(m, 'bid') + '</div>';
 }
 function groupsHtml(){
