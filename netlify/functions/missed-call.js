@@ -460,6 +460,11 @@ async function inboundSms(p){
   try { if (await require('./_lib/salesguard.js').def().blocked({ phone: ph }, { via: 'sms', text: body })) return { blocked: true }; } catch (e) {}   /* patch SALESBLOCK: a blocked number — no reply, lead or alert (logged, counted) */
   try { const lk = await require('./_lib/exec.js').smsLock(ph, body, (to, t) => sendSms(to, t)); if (lk) return Object.assign({ execLock: true }, lk); } catch (e) {}   /* patch EXEC: "LOCK <code>" from an Owner's cell locks that Executive */
   try { const tm = await require('./_lib/terminate.js').smsTerminate(ph, body, (to, t) => require('./_lib/custquiet.js').run('staff', () => sendSms(to, t)), s(p.MessageSid || p.SmsSid)); if (tm) return Object.assign({ terminate: true }, tm); } catch (e) {}   /* patch TERMINATE: "TERMINATE <name>" / "UNDO <code>" from an Owner's cell */
+  /* patch TEXTIN (owner 12/9: "I should be able to text plans, documents, whatever I want into the GrayCo text too"): a text WITH FILES
+     from ONE active staff phone (by role) → the files are kept and filed on the job / bid / lead / receipts the words name exactly, else
+     📱 Texted in (_lib/textin.js); one answer to the sender. A staff text without files is only remembered as context (10 min) — unless
+     it names the place for files they just texted. Customers, subs and unknown numbers: nothing changes. */
+  try { const ti = await require('./_lib/textin.js').inbound(p); if (ti && ti.handled) return Object.assign({ textIn: true }, ti); } catch (e) {}
   /* patch TEXTOUT (owner 12/9): an HOURLY employee (pay record) texting "out" / "out 5" / "clock out at 4:45" from their own
      phone on file → clocked out at that exact time (replaces an auto clock-out); ONE answer back to them, nothing else sent.
      Before the staff commands, so "out" is never relayed to a customer. Anyone else / any other text goes on as before. */
