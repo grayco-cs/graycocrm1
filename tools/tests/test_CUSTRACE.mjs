@@ -37,6 +37,16 @@ const until = async (fn, ms) => { const t0 = Date.now(); let v; while (Date.now(
 const screen = X => X.ev(() => { let l = null; try { const f = window.__gcSetCustomersNow || window._setCustomers; f(p => { l = p; return p; }); } catch (e) {} return (Array.isArray(l) ? l : []).map(c => c && { id: c.id, phone: c.phone, name: c.name }); });
 const noTwice = list => { const ids = list.map(c => c && c.id), ph = list.map(c => c && digits(c.phone)).filter(Boolean); return new Set(ids).size === ids.length && new Set(ph).size === ph.length; };
 const OPEN = [];
+/* patch APPTINFO: "✅ Before you book" on a new appointment for a lead / a new customer — fill what it still asks for (customer type, first +
+   last name, mobile or e-mail, street / city / ZIP, type of work); the new-customer boxes are written from it. Returns false when it is not there. */
+const aiFill = async (page, sc, v = {}) => {
+  const P = sc + ' .gcai'; if (!(await page.locator(P).count())) return false;
+  const D = Object.assign({ kind: 'homeowner', first: 'Demo', last: 'Person', phone: '(901) 555-0199', street: '1 Demo St', city: 'Memphis', zip: '38133', trade: 'Roofing' }, v);
+  if (!(await page.locator(P + ' [data-gcai-kind][aria-pressed="true"]').count())) { await page.locator(P + ' [data-gcai-kind="' + D.kind + '"]').click(); await page.waitForTimeout(150); }
+  for (const f of ['first', 'last', 'company', 'phone', 'email', 'street', 'city', 'zip']) { const L = page.locator(P + ' [data-gcai-f="' + f + '"]'); if (D[f] && await L.count() && (v[f] !== undefined || !(await L.inputValue()))) await L.fill(D[f]); }
+  const T = page.locator(P + ' [data-gcai-f="trade"]'); if (await T.count() && !(await T.inputValue())) await T.selectOption(D.trade);
+  await page.waitForTimeout(300); return true;
+};
 try {
   world();
   console.log('1. GrayCo Field: the cloud\'s customer list held while she types, let go by her Save');
@@ -54,14 +64,15 @@ try {
   await page.locator('#_gcJobPick .gc-pmf-q [data-pmf-a="appt"]').tap();
   await H.waitFor(F, () => !!document.querySelector('.gc-pmf-sheet[data-pmf-sheet="form"] [data-f="with"]'), null, 15000);
   await page.selectOption(SH + '[data-f="with"]', 'new'); await sleep(300);
+  if (!(await aiFill(page, SH, { first: 'Field', last: 'Sample Customer', phone: '(901) 555-0188', email: 'field.sample@example.com', street: '88 Sample Way', city: 'Memphis' }))) {
   await page.locator(SH + '[data-f="cname"]').tap();   /* she is in the form */
   await page.fill(SH + '[data-f="cname"]', 'Field Sample Customer');
   await page.fill(SH + '[data-f="cphone"]', '(901) 555-0188');
   await page.fill(SH + '[data-f="cemail"]', 'field.sample@example.com');
-  await page.fill(SH + '[data-f="caddr"]', '88 Sample Way, Memphis TN');
+  await page.fill(SH + '[data-f="caddr"]', '88 Sample Way, Memphis TN'); }
   await page.fill(SH + '[data-f="date"]', ymd(2));
   await page.fill(SH + '[data-f="time"]', '10:30');
-  await page.locator(SH + '[data-f="caddr"]').tap();
+  await page.locator(SH + ((await page.locator(SH + '.gcai').count()) ? '.gcai [data-gcai-f="street"]' : '[data-f="caddr"]')).tap();
   await sleep(3500);   /* past the 3 s after her last tap on a button */
   /* the office adds a customer; the phone's pull brings the cloud's list in while she is still typing */
   H.cset('customers', [C1, C2, C3]);

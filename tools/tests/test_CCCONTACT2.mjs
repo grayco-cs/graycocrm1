@@ -68,8 +68,10 @@ resetCloud();
 cset('users', [{ id: 'u1', name: 'Wesley Johnson', email: 'wjohnson@grayco-cs.com', role: 'Admin', payType: 'owner', active: true }]);
 cset('projects', [{ id: 'P1', name: 'Zedd Demo Job', client: 'Zedd Demo', clientPhone: '9015550111', address: '1 Demo St', status: 'active', createdAt: at, updatedAt: at }]);
 cset('customers', [{ id: 'C1', name: 'Demo Customer LLC', phone: '9015550170', createdAt: at, updatedAt: at }]);
-cset('leads', [{ id: 'L1', name: 'Zedd No Contact', stage: 'New Lead', status: 'new', source: 'Website', createdAt: at, updatedAt: at },
-  { id: 'L2', name: 'Demo Has Phone', phone: '(901) 555-0172', stage: 'New Lead', status: 'new', source: 'Website', createdAt: at, updatedAt: at }]);
+/* patch APPTINFO: the rest of "✅ Before you book" is on both leads (customer type, name, job address, type of work) — only the phone / e-mail is the question here */
+const AI = { customerType: 'Homeowner', type: 'Roofing', address: '12 Demo St, Memphis, TN 38133' };
+cset('leads', [{ id: 'L1', name: 'Zedd No Contact', contactName: 'Zedd Nocontact', ...AI, stage: 'New Lead', status: 'new', source: 'Website', createdAt: at, updatedAt: at },
+  { id: 'L2', name: 'Demo Has Phone', contactName: 'Demo Hasphone', ...AI, phone: '(901) 555-0172', stage: 'New Lead', status: 'new', source: 'Website', createdAt: at, updatedAt: at }]);
 const REV = [];
 onFn('companycam-webhook', ({ query, body }) => { if (query.proxy === 'review') { REV.push(body); return { ok: true }; } return { ok: true, review: [{ cc: '7102', kind: 'contact', name: 'Demo Fence', address: '102 Demo Ave', why: 'no customer phone or e-mail in CompanyCam. Type one here (or add it in CompanyCam) and it becomes a job on the next sync.' }], state: {} }; });
 const A = await computer('wjohnson@grayco-cs.com', { build: BUILD });
