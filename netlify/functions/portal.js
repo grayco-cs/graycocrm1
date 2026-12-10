@@ -858,7 +858,7 @@ function gateExempt(p, key, rec){
   const tag = low([rec.kind, rec.docType, rec.tmpl, rec.template, rec.genKind, rec.portalAuto].filter(function(v){ return typeof v === 'string'; }).join(' '));
   const isWa = /\bwork_auth\b/.test(tag) || /work[\s_-]*auth/i.test(s(rec.name) + ' ' + s(rec.cat));
   if (!isWa) return false;
-  return !!(p && (isInsJob(p) || p.isInsurance === true || s(p.claimId) || s(p.claimNumber) || s(p.claimNo)));
+  return !!(p && (isInsJob(p) || (p.isInsurance !== false && (s(p.claimId) || s(p.claimNumber) || s(p.claimNo)))));   /* patch PORTALKIND: not on a job ruled out / only word-guessed */
 }
 /* may this thing be on the job's portal page? (sync: the gate read last; buildView / notices read it first) */
 /* patch PORTALPOL (owner 11/19: "Plans/documents can skip approval in portal"): a paper STAFF put in the portal themselves — uploaded
@@ -1187,7 +1187,9 @@ async function buildView(data, p, opts){
     if (AJ.isAcct(p)) { const byId = {}; invOut.forEach(function(x){ byId[s(x.id)] = x; }); view.workOrders = AJ.custView(p, listOf(data, ['invs', 'invoices']).filter(function(i){ return !!byId[s(i && i.id)]; }), byId);   /* patch PORTALQA: a work order's state from the invoices the customer sees (a draft never makes it "Invoiced") */ view.job.account = true; }
   } catch (e) {}   /* patch VISITPORTAL: 🏠 Your first visit — the date, who came (first name + role), what we found */
   try { require('./_lib/portaled.js').attach(view, p); } catch (e) {}   /* patch PORTALED: the portal editor's summary, checklist, scopes, milestones (PORTALPOL: no carrier rewrite — the customer's own insurance company is shown) */
-  view.job.insurance = portalInsDetails(data, p);   /* patch PORTALPOL: "Your insurance" in the project details (carrier, claim number, adjuster — when stored) */
+  const insMarked = CH().insuranceType(p, data);   /* patch PORTALKIND: only a job MARKED insurance gets insurance content (_lib/claimhelp.js insuranceType) */
+  view.insJob = insMarked;   /* the page's "Insurance claims" contact line */
+  view.job.insurance = insMarked ? portalInsDetails(data, p) : null;   /* patch PORTALPOL: "Your insurance" in the project details (carrier, claim number, adjuster — when stored); PORTALKIND: never on a cash / non-insurance job */
   if (ins) {   /* patch INSP: the insurance-claim view */
     insTagDocs(view.docs, pdocs, signed);
     view.insurance = insuranceView(data, p, { stage: stage, cos: cos, invoices: invoices, docs: view.docs,
@@ -1214,7 +1216,7 @@ async function buildView(data, p, opts){
   }
   /* patch PORTALPOL (owner 11/19: "we can show the name of their insurance company; we also get claim number etc."): the customer's own
      carrier is no longer replaced; a TPA / program / adjusting company still reads "your insurance company" */
-  if (style.gc) { delete view.job.insurance; return chAttach(scrub(view, carrierWords(p).concat(claimWords(data, pid, false), portalInsWords(data, p))), data, p, null); }   /* PORTALPOL: a GC (we are the sub) is not the insured — its page stays as it was, no carrier */
+  if (style.gc) { delete view.job.insurance; return scrub(view, carrierWords(p).concat(claimWords(data, pid, false), portalInsWords(data, p))); }   /* patch PORTALKIND: no "🛡 Your insurance claim" for a GC (the GC is not the insured) */   /* PORTALPOL: a GC (we are the sub) is not the insured — its page stays as it was, no carrier */
   try {   /* patch PORTALFIX3: 1, 2, 3 … in display order (section, date posted, title) — an estimate shown as its own card first keeps no
      number in the list; the sections shown (never an empty one); the same list as the CRM's "Portal documents" (staff action portal-docs) */
     const P = PSEC(), estIds = {}, estT = {}; arr(view.estimates).forEach(function(x){ if (x.id) estIds[s(x.id)] = 1; if (x.title) estT[s(x.title)] = 1; });
@@ -1270,7 +1272,7 @@ async function claimHelpAction(body, who){
     let data = {}; try { data = await crmData(true); } catch (e) {}
     const pid = s(body.projectId), cloud = pid ? findProject(data, pid) : null;
     const j = body.job && typeof body.job === 'object' ? body.job : {};
-    const pick = {}; ['type', 'jobType', 'isInsurance', 'claimNumber', 'dateOfLoss', 'adjusterName', 'adjusterPhone', 'portalShowAdjuster', 'features', 'claimHelp', 'insCarrier', 'carrier', 'name'].forEach(function(k){ if (j[k] !== undefined) pick[k] = j[k]; });
+    const pick = {}; ['type', 'jobType', 'isInsurance', 'insuranceTaggedBy', 'claimNo', 'insuranceCompany', 'companyId', 'claimNumber', 'dateOfLoss', 'adjusterName', 'adjusterPhone', 'portalShowAdjuster', 'features', 'claimHelp', 'insCarrier', 'carrier', 'name'].forEach(function(k){ if (j[k] !== undefined) pick[k] = j[k]; });
     const p = Object.assign({ id: pid || 'preview', type: 'Insurance Claim' }, cloud || {}, pick);
     let inspNow = null;
     try { if (!s((p.claimHelp || {}).step) && (isInsJob(p) || (p.isInsurance !== false && !!insClaim(data, p.id)))) { const v0 = await buildView(data, Object.assign({}, p, { claimHelp: {} })); inspNow = v0 && v0.insurance ? v0.insurance.now : null; } } catch (e) {}
@@ -1281,6 +1283,7 @@ async function claimHelpAction(body, who){
     if (!/^[A-Za-z0-9_.:-]{1,80}$/.test(pid)) return { status: 400, out: { ok: false, error: 'Open a job first.' } };
     const st = await chStoreRead(), data = await crmData(true), p = findProject(data, pid);
     if (!p) return { status: 404, out: { ok: false, retry: true, error: 'The job is not in the cloud yet — try again in a minute.' } };
+    if (!L.eligible(p, data)) return { status: 400, out: { ok: false, error: 'This job is not marked insurance (or its claim help is off) — the customer does not see the claim steps.' } };   /* patch PORTALKIND */
     const text = L.noticeText(L.publishedOf(st), p, s(body.step) || s((p.claimHelp || {}).step), body.note != null ? body.note : (p.claimHelp || {}).note);
     if (!text) return { status: 400, out: { ok: false, error: 'Pick the claim step first.' } };
     const clean = L.scrubWords({ t: text }, chWords(data, p)).t;
@@ -1412,8 +1415,8 @@ const COMMON_CARRIERS = /\b(state\s*farm|allstate|usaa|liberty\s*mutual|nationwi
 
 function isInsJob(p){
   if (!p) return false;
-  if (p.isInsurance === true) return true;
   if (p.isInsurance === false) return false;   /* ruled out by hand — final, as in the CRM */
+  if (p.isInsurance === true) return s(p.insuranceTaggedBy) !== 'auto' || CH().insuranceType(p, null);   /* patch PORTALKIND: the CRM's automatic word-guess tag alone is not "marked insurance" */
   return /insurance\s*claim/i.test(s(p.type) + ' ' + s(p.jobType));
 }
 function insClaim(data, pid){ return arr(data && data.gc_claims).find(function(c){ return c && c.deleted !== true && s(c.projectId) === s(pid); }) || null; }
@@ -4042,7 +4045,14 @@ exports.handler = async function (event) {
 function welcomeOf(data, p, row){
   const WL = require('./_lib/welcome.js');
   let c = null; try { c = WL._t.customerOf(data, 'job', p); } catch (e) { c = null; }
-  const kind = WL.custKind(c, p, null) || '';
+  let kind = WL.custKind(c, p, null) || '';
+  /* patch PORTALKIND: the insurance welcome only on a job MARKED insurance (welcome.js custKind also reads loose words — water, fire,
+     storm, hail, claim — and the CRM's automatic insurance tag); a marked insurance homeowner job always gets it */
+  try {
+    const marked = CH().insuranceType(p, data), gc = portalStyle(data, p).gc;
+    if (kind === 'insurance' && !marked) kind = gc ? 'gc' : 'homeowner';
+    else if ((kind === 'homeowner' || kind === '') && marked && !gc) kind = 'insurance';
+  } catch (e) {}
   const del = {}; arr(data.gc_deleted_projects).forEach(function(x){ del[s(x)] = 1; });
   const cid = s(p.customerId || p.custId) || s(c && c.cust && c.cust.id), em = low(p.clientEmail || p.customerEmail);
   const jobs = arr(data.projects).filter(function(x){

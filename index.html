@@ -233699,14 +233699,25 @@ function openAdmin(){
 }
 
 /* ══ 2. the job: "🛡 Claim step: <step> ▾" + "👁 What the customer sees" ════════════════════════════════════ */
-var INS_TYPE = /insurance|restoration|mitigation|water\s*damage|fire\s*damage|smoke\s*damage|storm\s*damage|flood|mold\s*remediation|\bclaim\b/i;
+/* patch PORTALKIND (owner 12/10): the portal server's rule (_lib/claimhelp.js insuranceType) — insurance only when MARKED:
+   isInsurance set by a person (not the automatic word-guess tag alone), an insurance / restoration / mitigation type, a claim number
+   or the customer's insurance company on the job, a claim record, or a GrayCo Mitigation job. Roofing alone never. */
+var INS_TYPE = /insurance|restoration|mitigation|water\s*(damage|loss|extraction)|fire\s*(damage|loss)|smoke\s*damage|flood|mold\s*remediation/i;
+var INS_CLAIM_KEYS = ['claimNumber', 'claimNo', 'claimNum', 'claim_number', 'insClaimNumber', 'insuranceClaimNumber'];
+var INS_CARRIER_KEYS = ['insCarrier', 'carrier', 'insurer', 'insuranceCompany', 'insuranceCarrier', 'insCompany', 'insuranceCo', 'carrierName'];
 function hasClaim(p){ try { var l = W._gcClaims && typeof W._gcClaims.list === 'function' ? W._gcClaims.list() : []; return arr(l).some(function(c){ return c.deleted !== true && String(c.projectId) === String(p.id); }); } catch (e) { return false; } }
+function insMarks(p){
+  if (INS_TYPE.test([p.type, p.jobType, p.jobTypeLabel, p.jobKind].filter(function(v){ return typeof v === 'string'; }).join(' '))) return true;
+  if (INS_CLAIM_KEYS.some(function(k){ return s(p[k]).length >= 2 && !/^(n\/?a|none|tbd|-+|0+)$/i.test(s(p[k])); })) return true;
+  if (INS_CARRIER_KEYS.some(function(k){ return s(p[k]).length >= 3 && !/^(n\/?a|none|tbd|cash|self[\s-]*pay|no insurance|-+)$/i.test(s(p[k])); })) return true;
+  if (s(p.companyId) === 'mitigation') return true;
+  return hasClaim(p);
+}
 function insuranceType(p){
   if (!p) return false;
-  if (p.isInsurance === true) return true;
   if (p.isInsurance === false) return false;
-  if (INS_TYPE.test([p.type, p.jobType, p.jobTypeLabel].filter(function(v){ return typeof v === 'string'; }).join(' '))) return true;
-  return hasClaim(p);   /* a bare claim number does not make an insurance job (patch INSP rule) */
+  if (p.isInsurance === true && s(p.insuranceTaggedBy) !== 'auto') return true;
+  return insMarks(p);
 }
 function featureSetting(p){
   var f = p && p.features;
@@ -233755,7 +233766,7 @@ function setFeature(pid, on){
   return saveProject(pid, function(x){ x.features = Object.assign({}, x.features && typeof x.features === 'object' && !Array.isArray(x.features) ? x.features : {}, { claimHelp: !!on }); });
 }
 function jobForPreview(p){
-  var o = {}; ['type', 'jobType', 'isInsurance', 'claimNumber', 'dateOfLoss', 'adjusterName', 'adjusterPhone', 'portalShowAdjuster', 'features', 'claimHelp', 'name'].forEach(function(k){ if (p[k] !== undefined) o[k] = p[k]; });
+  var o = {}; ['type', 'jobType', 'isInsurance', 'insuranceTaggedBy', 'claimNo', 'insCarrier', 'carrier', 'insuranceCompany', 'companyId', 'claimNumber', 'dateOfLoss', 'adjusterName', 'adjusterPhone', 'portalShowAdjuster', 'features', 'claimHelp', 'name'].forEach(function(k){ if (p[k] !== undefined) o[k] = p[k]; });
   return o;
 }
 function stepName(p){

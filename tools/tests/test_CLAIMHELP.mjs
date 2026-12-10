@@ -171,7 +171,8 @@ await t('which jobs', async () => {
   ok(!E({ id: 'i', type: 'Fire Damage', isInsurance: false }), 'a job marked "not insurance" by hand: off');
   ok(!E({ id: 'j', type: 'Insurance Claim', features: { claimHelp: false } }) && E({ id: 'k', type: 'Insurance Claim', features: { claimHelp: true } }) && E({ id: 'l', type: 'Insurance Claim', features: { otherThing: true } }), 'job.features.claimHelp decides when set; other features leave the default ON');
   ok(!E({ id: 'm', type: 'Residential Reno', features: { claimHelp: true } }), 'the feature alone does not make a regular job an insurance job');
-  ok(E({ id: 'n', type: 'Residential Reno' }, { gc_claims: [{ projectId: 'n' }] }) && !E({ id: 'o', type: 'Residential', claimNumber: 'X1' }), 'a job with a claim record counts; a regular job with only a claim number does not (INSP rule: its claim number is never shown)');
+  ok(E({ id: 'n', type: 'Residential Reno' }, { gc_claims: [{ projectId: 'n' }] }) && E({ id: 'o', type: 'Residential', claimNumber: 'X1' }), 'a job with a claim record counts; patch PORTALKIND (owner 12/10): a claim number on the job marks it insurance too');
+  ok(!E({ id: 'r', type: 'Residential Roofing' }) && !E({ id: 's', type: 'Roof replacement', isInsurance: true, insuranceTaggedBy: 'auto' }) && !E({ id: 't', type: 'Storm damage roof' }) && !E({ id: 'u', type: 'Warranty claim' }), 'patch PORTALKIND: roofing alone, the automatic word-guess tag, "storm" / "claim" words: off');
   ok(E({ id: 'p', type: 'Insurance Claim', features: ['claimHelp'] }) && !E({ id: 'q', type: 'Insurance Claim', features: ['estPdf'] }), 'job.features as a list of what is on');
 });
 let V = null;
