@@ -474,6 +474,10 @@ async function inboundSms(p){
     return Object.assign({ textClockOut: true }, tx); } } catch (e) {}
   try { const sa = await SA().staffInbound(ph, body, s(p.MessageSid || p.SmsSid)); if (sa) return Object.assign({ cellAlerts: true }, sa); } catch (e) {}   /* patch SMSALERT: a staff cell in the alerts table — a reply to the last alert, never a lead */
   if (START.test(body)) { await stateCas(st => { delete st.optout[ph]; return true; }); return { optin: true }; }
+  /* patch PMTEXT2 (owner 12/10): a words-only text (no PO, no file) from a PM / APM / super / estimator / office / admin with exactly ONE open
+     job → that job's notes + Job Messages + one line back. Last of the staff paths (PO note, estimate drafts, appointments, alert answers and
+     clock-out come first); anyone else, 0 or several open jobs → as before. */
+  if (!SMS().HELP.test(body)) { try { const wo = await require('./_lib/textin.js').wordsOnly(p); if (wo && wo.handled) return Object.assign({ textNote: true }, wo); } catch (e) {} }
   try { await SA().lsaCustomer(ph, body); } catch (e) {}   /* patch LSAFLOW: a Google LSA lead's YES to the qualify text (the normal path goes on) */
   try { await SA().reachReply(ph, body); } catch (e) {}   /* patch CUSTREACH: PORTAL / TEXT / EMAIL — how they want updates (saved; the normal path goes on) */
   /* Twilio retries a webhook it thinks failed: the same message is handled once */
