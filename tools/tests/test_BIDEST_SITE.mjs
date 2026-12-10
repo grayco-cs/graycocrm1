@@ -21,7 +21,7 @@ const now = new Date().toISOString(), DAY = n => new Date(Date.now() + n * 864e5
 W.H.resetCloud(); W.H.cset('projects', []); W.H.cset('leads', []); W.H.cset('schedule', []);
 W.H.cset('users', [{ id: 'c1', name: 'Demo Owner', email: 'owner@grayco-cs.com', role: 'Admin' }]);
 DB.lkv.set('gc_lead_inbox_settings', { key: 'gc_lead_inbox_settings', value: { estimator: { name: 'Est Beta', email: 'estb@grayco-cs.com' } }, updated_at: now });
-DB.gc_staff.push({ email: 'owner@grayco-cs.com', name: 'Demo Owner', role: 'admin', active: true }, { email: 'aaa@grayco-cs.com', name: 'Aaa First', role: 'admin', active: true }, { email: 'estb@grayco-cs.com', name: 'Est Beta', role: 'admin', active: true });
+DB.gc_staff.push({ email: 'owner@grayco-cs.com', name: 'Demo Owner', role: 'admin', active: true }, { email: 'aaa@grayco-cs.com', name: 'Aaa First', role: 'admin', active: true }, { email: 'estb@grayco-cs.com', name: 'Est Beta', role: 'estimator', active: true });   /* CONTACTPHONE2: an estimator, not an admin (an admin's phone never reaches a sub) */
 const staffRow = (id, email, name, phone, title) => putRow('users', id, { id, email, name, phone, title, role: 'admin', approved: true, company: 'GrayCo Construction Services' }, { user_id: id, email });
 staffRow('st_owner', 'owner@grayco-cs.com', 'Demo Owner', '901-555-0100', 'Owner');
 staffRow('st_aaa', 'aaa@grayco-cs.com', 'Aaa First', '901-555-0101', 'Office');

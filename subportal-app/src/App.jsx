@@ -107,6 +107,7 @@ const T = {
     bid: 'Bid', bids: 'Bids',
     chooseFile: 'Choose plan files (PDF, ZIP, DWG, images)…',
     projectManager: 'Project Manager',
+    msgUsPortal: 'Message us on the portal',
     estimator: 'Estimator',
     // Estimating
     estimating: 'Estimating', estimateBuilder: 'Estimate Builder',
@@ -441,6 +442,7 @@ const T = {
     bid: 'Oferta', bids: 'Ofertas',
     chooseFile: 'Elegir archivos de planos (PDF, ZIP, DWG, imágenes)…',
     projectManager: 'Gerente de Proyecto',
+    msgUsPortal: 'Escríbanos en el portal',
     estimator: 'Estimador',
     // Estimating
     estimating: 'Estimación', estimateBuilder: 'Constructor de Estimación',
@@ -3075,7 +3077,7 @@ function liveContacts(job, users) {
 /* patch CONTACTPHONE (owner 12/10: "phone numbers should be here"): the job page's PROJECT CONTACTS block and the job cards show the same
    phone as Bid details — the person's own, else the phone saved on the job for that same person (the server fills a staff member's work
    phone from the CRM people list). */
-function withPhone(person, phone) { return person && !person.phone && phone ? { ...person, phone } : person; }
+function withPhone(person, phone) { return person && !person.phone && !person.msgOnly && phone ? { ...person, phone } : person; }   /* CONTACTPHONE2: never onto an admin (msgOnly) */
 function BidDetails({ t, job, users }) {
   useTxStore();
   const w = job.siteWalk || {}, r = job.requirements || {}, c = liveContacts(job, users);
@@ -4314,6 +4316,15 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
                       }}>
                         <Phone size={14} /> {person.phone}
                       </a>
+                    )}
+                    {person.msgOnly && !person.phone && !isAdmin && !isSupplier && (   /* patch CONTACTPHONE2: an admin's phone never goes to a sub — the job's message thread instead */
+                      <button type="button" data-msg-us="1" onClick={() => { const el = document.getElementById('job-messages'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); setTimeout(() => { const d = document.querySelector('[data-msg="draft"]'); if (d) d.focus({ preventScroll: true }); }, 400); }} style={{
+                        display: 'inline-flex', alignItems: 'center', gap: 6,
+                        padding: '10px 14px', background: styles.accent, color: styles.navy, border: 'none', cursor: 'pointer',
+                        borderRadius: 6, fontWeight: 700, fontSize: 14, fontFamily: styles.fontBody,
+                      }}>
+                        💬 {t.msgUsPortal}
+                      </button>
                     )}
                     {person.email && (
                       <a href={`mailto:${person.email}`} style={{
@@ -8524,7 +8535,7 @@ function MessagesPanel({ t, job, user, users, messages, setMessages, isAdmin, sh
   }
 
   return (
-    <Card style={{ marginTop: 12 }}>
+    <Card style={{ marginTop: 12 }} id={isAdmin ? undefined : 'job-messages'}>
       <h3 style={{ ...sectionTitleStyle, marginTop: 0 }}>
         <MessageSquare size={18} /> {t.messages}
         {jobMessages.length > 0 && (
