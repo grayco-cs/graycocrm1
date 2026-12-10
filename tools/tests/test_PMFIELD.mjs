@@ -148,6 +148,8 @@ const dash = c => c.ev(() => { const d = document.querySelector('#_gcJobPick .gc
 const jobPage = async (c, pid) => {
   await c.ev(id => { try { if (window._gcClaims && window._gcClaims.close) window._gcClaims.close(); } catch (e) {} document.querySelectorAll('#_gcJobPick,._gcSheetOv,.gc-ra-sheet,.gcfp-sheet,#_gcJobDash,.gcbb-ov,#gc-mws-sheet').forEach(o => o.remove()); window._gcJobDashboard(id); }, pid);
   await H.waitFor(c, () => !!document.querySelector('#_gcJobDash .gcfp-grid[data-fm-kind]'), null, 10000); await sleep(1500);
+  /* an environmental job's own buttons (🧪 / 🏷) are added by patch PMFIELD's 0.7 s check: on a busy machine give it time */
+  await H.waitFor(c, () => { const g = document.querySelector('#_gcJobDash .gcfp-grid[data-fm-kind]'); return !g || g.getAttribute('data-fm-kind') !== 'env' || !!g.querySelector('.gc-pmf-jt'); }, null, 10000);
   return c.ev(() => { const g = document.querySelector('#_gcJobDash .gcfp-grid'); const key = b => b.getAttribute('data-fm') || b.getAttribute('data-fp') || b.getAttribute('data-fn') || (b.classList.contains('gc-pmf-jt') ? 'pmf:' + (b.getAttribute('data-bid') || b.getAttribute('data-pmf-a')) : b.className);
     return { kind: g.getAttribute('data-fm-kind'), top: [...g.children].filter(x => x.tagName === 'BUTTON' && !x.classList.contains('gcfm-ov') && !x.hasAttribute('data-fm-more') && !x.hasAttribute('data-ji-rest') && x.getAttribute('data-fn') !== 'info').map(key), label:   /* patch JOBINFO: every tile shows (no More toggle); "top" = the type's own tiles, ✏️ Job info (tile 1) aside */ (g.previousElementSibling || {}).textContent }; });
 };

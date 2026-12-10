@@ -131,7 +131,7 @@ function css(){
     'html._fieldmode.gc-phone-nodesk:not(.gc-ps-off) #gc-fh-tabs>button.ap>.c{width:auto!important;height:auto!important;border:0!important;box-shadow:none!important;background:none!important;color:inherit!important}',
     'html._fieldmode.gc-phone-nodesk:not(.gc-ps-off) #gc-pu-dock{order:99!important;flex:1 1 auto!important;width:auto!important;min-width:0!important;height:auto!important;margin:0!important;padding:0!important;display:flex!important;align-items:stretch!important;justify-content:center!important;gap:0!important}',
     'html._fieldmode.gc-phone-nodesk:not(.gc-ps-off) #gc-pu-dock>.gc-pu-dk{flex:1 1 auto;display:flex!important;flex-direction:column-reverse!important;align-items:center!important;justify-content:center!important;gap:2px!important;min-width:0;padding:5px 0 4px!important}',
-    'html._fieldmode.gc-phone-nodesk:not(.gc-ps-off) #gc-pu-dock>.gc-pu-dk:not(:has(button)){display:none!important}',
+    'html._fieldmode.gc-phone-nodesk:not(.gc-ps-off) #gc-pu-dock>.gc-pu-dk:empty{display:none!important}',
     'html._fieldmode.gc-phone-nodesk:not(.gc-ps-off) #gc-pu-dock .gc-pu-l{white-space:nowrap;font:700 11.5px -apple-system,Inter,Arial,sans-serif!important;color:#6b7280!important;line-height:1.15}',
     'html._fieldmode.gc-phone-nodesk:not(.gc-ps-off) #gc-pu-dock #_gcFieldHubBtn{width:24px!important;height:24px!important;min-width:24px!important;min-height:24px!important;border-radius:12px!important;font-size:13px!important;line-height:24px!important;margin:0!important}',
     /* (a phone's 44 px tap-size rule can make it 44 tall: the extra overlaps the row, it does not grow it) */
