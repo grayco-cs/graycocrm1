@@ -14,7 +14,7 @@
      kind 'company' — the company office line (brand.js BRAND.phone, (901) 585-0944)
      kind 'phone'   — a typed number
      kind 'person'  — a person in the CRM's people list (gc_kv "users": id / e-mail / name) → their phone / cell / mobile
-     kind 'senior'  — whoever is the Senior PM right now (Admin → 👥 Team roles & Senior PM, gc_kv "gc_senior_pm")
+     kind 'senior'  — whoever is the Senior PM right now (Admin → 👥 Team roles, gc_kv "gc_senior_pm")
    resolved when the call comes in, so a new phone number or a new Senior PM needs no change here.
    Skipped at call time: a slot that is off or empty (no General Manager yet), a person no longer active, a number equal
    to the caller's, to one of our Twilio numbers, or to the line the call was forwarded from (ForwardedFrom /

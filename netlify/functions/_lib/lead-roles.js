@@ -2,7 +2,7 @@
    GrayCo — LEAD ROLES: a new lead goes, by its TYPE, to the person holding that lead role.   (patch HOT2, owner 10/22)
    netlify/functions/_lib/lead-roles.js
 
-   The roles are data, never names in code — Admin → Admin settings → 👥 Team roles & Senior PM, kept in
+   The roles are data, never names in code — Admin → Admin settings → 👥 Team roles, kept in
    gc_kv "gc_team_settings".leadRoles:
      • Senior Estimator    — commercial / government / bid invitations (EST4: _lib/estimator.js; not stored here)
      • Senior Insurance PM — insurance claims and restoration (water, fire, mold, storm damage, mitigation)  { insurancePm: { email, name } }
